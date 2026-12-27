@@ -19,10 +19,10 @@ the rows:
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
   duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
-  `group-back-…` for three that are to arrive together). `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
-- **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
-  most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
+  `group-back-…` for three that are to arrive together). `jerk` has no enclosures for a motion of its own: every call computes on exact numbers.
+- **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk and of the end) and exact numbers of at
+  most 259 limbs, a sample of a shared motion at most 600 and 336, and each gives the same bits as its counted form.
+  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,671 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
@@ -70,11 +70,10 @@ REPEATS = 5
 FORGED = 400
 MOST_TRIED = 600
 MOST_LIMBS = 259
-MOST_TRIED_SHARED = 300
 MOST_LIMBS_SHARED = 336
 # The proved limits on the steps of a call: `sample_cycle_counted`, `follow_counted` and `stop_counted`.
-MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_675_235, "recycled": 2_675_235,
-              "group": 2_433_036, "group-timed": 2_433_036, "share": 2_432_867,
+MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_675_671, "recycled": 2_675_671,
+              "group": 2_433_354, "group-timed": 2_433_354, "share": 2_433_185, "led": 2_464_354, "led_ended": 31_530, "led_jerk": 272_787,
               "stop": 3_186_081, "ended": 28_193}
 # What a way back adds to a cycle, for a start outside the limits.
 WAY_BACK = 93_000
@@ -86,13 +85,33 @@ PINNED = {
     ("forged-8", "cycle"): 4770,
     ("forged-11", "cycle"): 6449,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
-    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 5231,
-    ("loop-pjgeneral-45", "recycled"): 3499,
+    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 4765,
+    ("midway-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "recycled"): 3129,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
-    ("share-264", "share"): 3886,
-    ("share-689", "share"): 4488,
-    ("share-costliest", "share"): 7761,
+    ("outside-0", "timed"): 52,
+    ("led-end", "led"): 21,
+    ("led-end", "led_ended"): 5,
+    ("led-end", "led_jerk"): 19,
+    ("led-top", "led"): 516,
+    ("led-top", "led_jerk"): 145,
+    ("share-145", "share"): 3281,
+    ("share-434", "share"): 3313,
+    ("share-costliest", "share"): 7779,
 }
+# The most that the median time of these rows may be of that of `share`, whose words are counted. With exact numbers in place of the
+# enclosures it is 4.7, 0.68 and 4.5 times as long.
+QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "group-back-sample": 2.8}
+# The same within one case, where a time is the median of few calls: up to 3.8 and 0.8 were seen. Without enclosures many jerks take over 2.
+QUICK_ALONE = {"share_sample": 5, "share_jerk": 1.6}
+# And without the time of its own `share`, which can be slow too. The state is compared with 300 more than the steps of that row, at the median
+# time of such a step: 0.27 to 3.7 were seen. It is also compared with the median `share`, which is less for a row of many steps: up to 13 were
+# seen. The jerk is compared with the median `share`: 0.09 to 2.3 were seen, and 0.3 for the named case.
+QUICK_STATE = 10
+QUICK_STATE_ANY = 40
+QUICK_JERK = 5
+QUICK_JERK_CASE = {"share-costliest": 1}
+# The jerk of this case takes 0.02 of its long `share`, and 0.056 on exact numbers.
+QUICK_CASE = {("share-costliest", "share_jerk"): 0.04}
 # One joint and a group with a way back, which have to be answered.
 LED = "way-back-fixed"
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
@@ -109,7 +128,8 @@ PARTS = {
     "sample": ("duration", "sample", "jerk", "cycle", "ended"),
     "back": BACK,
     "words": ("sample", "jerk", "cycle", "ended", "duration"),
-    "share": ("share", "share_jerk"),
+    "share": ("share", "share_sample", "share_jerk"),
+    "led": ("led", "led_ended", "led_jerk"),
     "stop": ("stop",),
     "plan": ("plan",),
     "vector": ("vector",),
@@ -117,10 +137,10 @@ PARTS = {
 # What a kind prints when its first call (the plan, or the start of the controller) is refused.
 REFUSED_AS = {"follow": "follow", "brake": "follow", "sample": "sample"}
 # Parts in which no call may ask for memory, and those that report a counted cycle.
-FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "share", "share_jerk", *MAY_REFUSE}
-COUNTED = {"follow", "after", "own-recycled", "cycle", "group", "group-timed", "share", *TIMED}
-# The parts whose cycles sample a shared motion: three exact searches, and the bound on the length of its numbers.
-SHARED = {"group", "group-timed", "share"}
+FREE = {"follow", "after", "sample", "jerk", "cycle", "ended", "duration", "share", "share_sample", "share_jerk", "led", "led_ended", "led_jerk", *MAY_REFUSE}
+COUNTED = {"follow", "after", "own-recycled", "cycle", "group", "group-timed", "share", "led", *TIMED}
+# The parts whose cycles sample a shared motion, with the bound on the length of its numbers.
+SHARED = {"group", "group-timed", "share", "led"}
 # The cycles before a stop within a motion: few, so that the motion is still under way.
 EARLY = (1, 2, 3, 5, 8, 13, 21)
 # Shared motions of arbitrary words.
@@ -204,6 +224,14 @@ def fill(rng, kind, words, duration):
         words[9] = bits(part(.3))
 
 
+WORDS = "t j p0 v0 a0 pf vf af weight l0 l1 l2 l3 l4 h0 h1 h2 h3 h4 rp rv ra rvf raf num den".split()
+
+
+def led(kind, **numbers):
+    """A shared motion of this kind, its other words 0, after a way back of one second at rest."""
+    return f"{kind} 0 {' '.join(str(bits(numbers.get(word, 0.0))) for word in WORDS)} 2 0 0 0 0 {bits(1.0)} 0 {bits(1.0)}"
+
+
 def unreversed(row, words):
     """Makes the phases of the row not negative: the 13 words of a trajectory, p0 to w4."""
     number = lambda word: struct.unpack("<d", struct.pack("<Q", word))[0]
@@ -284,6 +312,9 @@ def cases():
     for i in range(SHARES):
         out.append(f"share-{i} share {share(shares, i)} {REPEATS}")
     out.append(f"share-costliest share {COSTLIEST}")
+    out.append(f"led-end led {led(3, t=2.0, j=1.0, num=1.0, den=1.0)} 3 {bits(1.0)} {REPEATS}")
+    top = sys.float_info.max
+    out.append(f"led-top led {led(1, t=2.0, j=1.0, l0=1.0, rv=-3 / 128, p0=top, num=top, den=0.5)} 11 {bits(0.125)} {REPEATS}")
     for i in range(STARTS):
         *motion, _, cycle = share(shares, i).split()
         out.append(f"{STARTED}{i} share {' '.join(motion)} 0 {cycle} {REPEATS}")
@@ -374,9 +405,9 @@ def check(case_text, row_text, pinned=PINNED):
             if part in FREE and (n["allocations"] or n["most"]):
                 failures.append(f"{name} {part}: {n['allocations']} requests for memory in {n['calls']} calls, "
                                 f"{n['most']} in one")
-            most_tried, most_limbs = (MOST_TRIED_SHARED, MOST_LIMBS_SHARED) if part in SHARED else (MOST_TRIED, MOST_LIMBS_SHARED if part in TIMED else MOST_LIMBS)
-            if part in COUNTED and n["tried"] > most_tried:
-                failures.append(f"{name} {part}: {n['tried']} words tried in one cycle, over {most_tried}")
+            most_limbs = MOST_LIMBS_SHARED if part in SHARED or part in TIMED else MOST_LIMBS
+            if part in COUNTED and n["tried"] > MOST_TRIED:
+                failures.append(f"{name} {part}: {n['tried']} words tried in one cycle, over {MOST_TRIED}")
             if part in COUNTED and n["limbs"] > most_limbs:
                 failures.append(f"{name} {part}: an exact number of {n['limbs']} limbs, over {most_limbs}")
             most_steps = MOST_STEPS.get(part, 0) + (WAY_BACK if name.startswith("outside-") and part != "stop" else 0)
@@ -401,6 +432,27 @@ def check(case_text, row_text, pinned=PINNED):
     for part in sorted({p for parts in PARTS.values() for p in parts}):
         if not any(code == "ok" for _, code, _ in ran.get(part, [])):
             failures.append(f"{part}: no case in which every call succeeded")
+    times = {part: [n["usual"] for _, code, n in ran.get(part, []) if code == "ok" and n["calls"]] for part in ("share", *QUICK)}
+    for part, most in QUICK.items():
+        if times["share"] and times[part] and statistics.median(times[part]) > most * statistics.median(times["share"]):
+            failures.append(f"{part}: {statistics.median(times[part]):.0f} ns, over {most} times the {statistics.median(times['share']):.0f} ns of share: "
+                            "the enclosures did not decide")
+    counted = [n for _, code, n in ran.get("share", []) if code == "ok" and n["calls"]]
+    step = statistics.median(n["usual"] / (300 + n["steps"]) for n in counted) if counted else 0
+    for part, limit in QUICK_ALONE.items():
+        for name, code, n in ran.get(part, []):
+            most = QUICK_CASE.get((name, part), limit)
+            other, reference = rows.get((name, "share"), ("", {"usual": 0, "steps": 0}))
+            if code == other == "ok" and n["usual"] > most * reference["usual"]:
+                failures.append(f"{name} {part}: {n['usual']} ns, over {most} times the {reference['usual']} ns of its share")
+            median = (statistics.median(times["share"] or [0]), "of the median share")
+            if part == "share_sample":
+                limits = ((QUICK_STATE, step * (300 + reference["steps"]), "that its steps take"), (QUICK_STATE_ANY, *median))
+            else:
+                limits = ((QUICK_JERK_CASE.get(name, QUICK_JERK), *median),)
+            for most, usual, what in limits:
+                if code == "ok" and counted and n["usual"] > most * usual:
+                    failures.append(f"{name} {part}: {n['usual']} ns, over {most} times the {usual:.0f} ns {what}")
     for part in ("follow", "stop"):
         if not any(n["tried"] for _, _, n in ran.get(part, [])):
             failures.append(f"{part}: no call reported a word tried, so the counts were not tested")
@@ -429,7 +481,7 @@ def summary(ran):
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
              "Longest exact number, limbs | Counted cycles on exact numbers | Most steps in a call | Usual time, ns | Worst time, ns |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", *BACK, "stop", "plan", "vector"):
+    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_sample", "share_jerk", "led", "led_ended", "led_jerk", "cycle", "ended", "sample", "jerk", "duration", *BACK, "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
             continue

@@ -3,21 +3,28 @@
 // One motion in two parts at the time on a loop's clock: chapters 4 and 6 of spec/motion.md. Without a way back every function
 // here is that of joint_modes::clock. A cycle that follows calls the allocator nowhere here.
 
-use joint_modes::clock::{self as within, Clock, time};
+use joint_modes::clock::{self as within, Clock, near_time, time};
 use joint_modes::motion::{Motion as Main, rate};
 use motion::input::{Error, State};
 use motion::rate::jerk_at;
 use motion::sample::summed;
 use outside::parts::{self, led, start, upward};
 use ramps::fixed::{F, at_most, blank, set_decode, set_difference, set_sum, set_times};
+use ramps::guess::short;
+use ramps::near::{self, N};
 use shared_motion::jerk as shared;
+use shared_motion::near::state;
 use shared_motion::sample::{Shared, read};
 
 use crate::motion::Motion;
 
+// The bits of the infinity.
+const INFINITY: u64 = 9218868437227405312;
+
 ghost { from Rattle.joint_modes.specs.Clock use Reached, Regular, on };
-ghost { from Rattle.ramps.specs use counted as at_least };
-ghost { from Rattle.joint_modes.types use Own };
+ghost { from Rattle.motion.specs use value };
+ghost { from Rattle.ramps.specs use Each, counted as at_least };
+ghost { from Rattle.joint_modes.types use Own, Shared };
 ghost { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Seen, Shown, Slid, ending, sampling, turning };
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
@@ -81,10 +88,119 @@ fn place(at: &mut F, from: &mut F, past: &mut F, m: &Motion, clock: &Clock, cycl
     at_most(from, at, work)
 }
 
-/// The state at the time on the clock, each value rounded toward zero, and what it cost: the number of words tried, and the length in
-/// limbs of the longest exact number of the state. With `whole` the motion was planned to last a whole number of cycles, and its last
-/// cycle is at its end, as in joint_modes::clock. The fourth result is the number of steps: as there without a way back, and with one at most
-/// 31,000 more, those of the time on the clock and of the end of the way back.
+// Whether enclosures tell that the choice of `slides` changes nothing: it is false, or the time is the end. `low` is meant to be a word a little below the end of the whole.
+#[total]
+fn clear(at: &N, from: &N, x: &Shared, low: u64) -> bool
+    ensures { result ≡ true → (¬ (Slid x.now from.now at.now)) ⊎ (at.now ≡ from.now ⊞ value x.now.t) }
+{
+    let end = near::plus(from, &near::decode(x.t));
+    if let Some(false) = near::at_most(at, &end) {
+        return true;
+    }
+    if let (Some(true), Some(true)) = (near::at_most(at, &end), near::at_most(&end, at)) {
+        return true;
+    }
+    if low >= INFINITY {
+        return false;
+    }
+    let low = near::decode(low);
+    if let (Some(false), Some(true)) = (near::at_most(&end, &low), near::at_most(at, &low)) { true } else { false }
+}
+
+// What `place` finds, where enclosures tell: whether the main part has begun, and the time since then.
+#[total]
+fn near_place(m: &Motion, x: &Shared, clock: &Clock, cycle: f64, whole: bool) -> Option<(bool, N)>
+    requires { (m.now.lead.kind ≢ 0) × (m.now.main ≡ Shared x.now) }
+    ensures { Each result λ r. Instant whole m.now clock.now cycle (r.1 ⊞ specs.begins m.now.lead) }
+    ensures begun { Each result λ r. r.0 ≡ true → qzero ≼ r.1 }
+    ensures before { Each result λ r. r.0 ≡ false → r.1 ≺ qzero }
+    ensures time { Each result λ r. r.1 ⊞ specs.begins m.now.lead ≡ on clock.now cycle }
+{
+    let at = near_time(clock, cycle);
+    let from = near::plus(&near::decode(m.lead.d1), &near::decode(m.lead.d2));
+    if whole {
+        if !clear(&at, &from, x, short(m.lead.d1, m.lead.d2, x.t)) {
+            return None;
+        }
+    }
+    let past = near::sub(&at, &from);
+    let begun = near::at_most(&near::constant(0, 0), &past)?;
+    Some((begun, past))
+}
+
+// The state of a joint in a group, once `near_place` has found the time `past` since its main part began, or that it has not: on
+// enclosures, and on exact numbers only where those cannot tell.
+#[total]
+fn sample_near(m: &Motion, x: &Shared, begun: bool, past: &N, clock: &Clock, cycle: f64, whole: bool) -> (Result<State, Error>, u64, u64, u64)
+    requires { Regular cycle }
+    requires led { (m.now.lead.kind ≢ 0) × (m.now.main ≡ Shared x.now) }
+    requires place { Instant whole m.now clock.now cycle (past.now ⊞ specs.begins m.now.lead) }
+    requires begun { begun ≡ true → qzero ≼ past.now }
+    requires before { begun ≡ false → past.now ≺ qzero }
+    requires time { past.now ⊞ specs.begins m.now.lead ≡ on clock.now cycle }
+    ensures exact { Seen whole m.now clock.now cycle result.0 }
+    ensures bounds { (t : _) → Instant whole m.now clock.now cycle t → specs.BoundsOn m.now t result.0 }
+    ensures arrives { (t : _) → Instant whole m.now clock.now cycle t → specs.ArrivesOn m.now t result.0 }
+    ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ result.0 }
+    ensures most { result.1 ≤ 600 }
+    ensures limbs { Reached m.now.main result.2 }
+    ensures steps { result.3 ≤ sampling m.now }
+    ensures least { result.1 ≤ result.3 }
+    ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 6 ≤ result.3 }
+{
+    if !begun {
+        return within::sample(&Main::Own(led(&m.lead)), clock, cycle, false);
+    }
+    let quick = state(x, past);
+    // A step for each word tried, and one for each phase that the two walks may pass.
+    let mut work = quick.1 + 18;
+    if let Some(found) = quick.0 {
+        return (Ok(found), quick.1, 0, work);
+    }
+    let mut at = blank();
+    let mut from = blank();
+    let mut time = blank();
+    // The time is that on the clock: the end is not searched for.
+    place(&mut at, &mut from, &mut time, m, clock, cycle, false, &mut work);
+    let got = read(x, &time, &mut work);
+    (got.0, quick.1 + got.1, got.2, work)
+}
+
+// The same without enclosures for the time.
+#[total]
+fn sample_exact(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<State, Error>, u64, u64, u64)
+    requires { Regular cycle }
+    requires led { m.now.lead.kind ≢ 0 }
+    ensures exact { Seen whole m.now clock.now cycle result.0 }
+    ensures bounds { (t : _) → Instant whole m.now clock.now cycle t → specs.BoundsOn m.now t result.0 }
+    ensures arrives { (t : _) → Instant whole m.now clock.now cycle t → specs.ArrivesOn m.now t result.0 }
+    ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ result.0 }
+    ensures most { result.1 ≤ 600 }
+    ensures limbs { Reached m.now.main result.2 }
+    ensures steps { result.3 ≤ sampling m.now }
+    ensures least { result.1 ≤ result.3 }
+    ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 6 ≤ result.3 }
+{
+    let mut work = 0;
+    let mut at = blank();
+    let mut from = blank();
+    let mut past = blank();
+    if !place(&mut at, &mut from, &mut past, m, clock, cycle, whole, &mut work) {
+        let back = within::sample(&Main::Own(led(&m.lead)), clock, cycle, false);
+        return (back.0, back.1, back.2, work.saturating_add(back.3));
+    }
+    let got = match m.main {
+        Main::Own(main) => parts::sample_main(&parts::Motion { main, lead: m.lead }, &at, &from, &mut work),
+        Main::Shared(x) => read(&x, &past, &mut work),
+    };
+    (got.0, got.1, got.2, work)
+}
+
+/// The state at the time on the clock, each value rounded toward zero, and what it cost: the number of words tried
+/// for the state, without those for the end of the whole, and the length in limbs of the longest exact number of the state.
+/// With `whole` the motion was planned to last a whole number of cycles, and its last cycle is at its end, as in joint_modes::clock.
+/// The fourth result is the number of steps: as there without a way back, and with one at most 31,000 more: those of the time on the
+/// clock, of the end of the way back, of the search for the end of the whole with `whole`, and of a main part whose times are longer.
 #[total]
 pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<State, Error>, u64, u64, u64)
     requires { Regular cycle }
@@ -101,19 +217,12 @@ pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<Sta
     if m.lead.kind == 0 {
         return within::sample(&m.main, clock, cycle, whole);
     }
-    let mut work = 0;
-    let mut at = blank();
-    let mut from = blank();
-    let mut past = blank();
-    if !place(&mut at, &mut from, &mut past, m, clock, cycle, whole, &mut work) {
-        let back = within::sample(&Main::Own(led(&m.lead)), clock, cycle, false);
-        return (back.0, back.1, back.2, work.saturating_add(back.3));
+    if let Main::Shared(x) = &m.main {
+        if let Some((begun, past)) = near_place(m, x, clock, cycle, whole) {
+            return sample_near(m, x, begun, &past, clock, cycle, whole);
+        }
     }
-    let got = match m.main {
-        Main::Own(main) => parts::sample_main(&parts::Motion { main, lead: m.lead }, &at, &from, &mut work),
-        Main::Shared(x) => read(&x, &past, &mut work),
-    };
-    (got.0, got.1, got.2, work)
+    sample_exact(m, clock, cycle, whole)
 }
 
 /// Whether the motion has ended by the time on the clock, compared exactly, with `whole` as for `sample`.
@@ -126,6 +235,21 @@ pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64)
 {
     if m.lead.kind == 0 {
         return within::ended(&m.main, clock, cycle, whole, work);
+    }
+    if let Main::Shared(x) = &m.main {
+        if let Some((_, past)) = near_place(m, x, clock, cycle, whole) {
+            if let Some(over) = near::at_most(&near::decode(x.t), &past) {
+                // An operation on enclosures has no loop and is no step. Five are counted for `least`.
+                *work = work.saturating_add(5);
+                return over;
+            }
+            let mut at = blank();
+            let mut from = blank();
+            let mut time = blank();
+            place(&mut at, &mut from, &mut time, m, clock, cycle, false, work);
+            set_decode(&mut at, x.t, work);
+            return at_most(&at, &time, work);
+        }
     }
     let mut at = blank();
     let mut from = blank();
@@ -141,6 +265,28 @@ pub fn ended(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64)
     at_most(&from, &at, work)
 }
 
+// The same without enclosures.
+#[total]
+fn jerk_exact(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) -> f64
+    requires { Regular cycle × Shown whole m.now clock.now cycle }
+    requires led { m.now.lead.kind ≢ 0 }
+    ensures exact { (t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t result }
+    ensures only { (r : _) → ((t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t r) → r ≡ result }
+    ensures steps { work.new + 118 ≤ work.old + turning m.now }
+    ensures least { at_least work.old 4 ≤ work.new }
+{
+    let mut at = blank();
+    let mut from = blank();
+    let mut past = blank();
+    if !place(&mut at, &mut from, &mut past, m, clock, cycle, whole, work) {
+        return within::jerk(&Main::Own(led(&m.lead)), clock, cycle, false, work);
+    }
+    match m.main {
+        Main::Own(x) => jerk_at(&x, &past, work),
+        Main::Shared(x) => shared::jerk_at(&x, &past, work),
+    }
+}
+
 /// The jerk from the time on the clock on, with `whole` as for `sample`: that of the way back, which is exact, or that of the main part
 /// as joint_modes::clock says it. A motion that has a state at that time has a jerk: nothing is refused.
 #[total]
@@ -154,14 +300,20 @@ pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) 
     if m.lead.kind == 0 {
         return within::jerk(&m.main, clock, cycle, whole, work);
     }
-    let mut at = blank();
-    let mut from = blank();
-    let mut past = blank();
-    if !place(&mut at, &mut from, &mut past, m, clock, cycle, whole, work) {
-        return within::jerk(&Main::Own(led(&m.lead)), clock, cycle, false, work);
+    if let Main::Shared(x) = &m.main {
+        if let Some((begun, past)) = near_place(m, x, clock, cycle, whole) {
+            if !begun {
+                return within::jerk(&Main::Own(led(&m.lead)), clock, cycle, false, work);
+            }
+            if let Some(found) = shared::jerk_near(x, &past, work) {
+                return found;
+            }
+            let mut at = blank();
+            let mut from = blank();
+            let mut time = blank();
+            place(&mut at, &mut from, &mut time, m, clock, cycle, false, work);
+            return shared::jerk_at(x, &time, work);
+        }
     }
-    match m.main {
-        Main::Own(x) => jerk_at(&x, &past, work),
-        Main::Shared(x) => shared::jerk_at(&x, &past, work),
-    }
+    jerk_exact(m, clock, cycle, whole, work)
 }
