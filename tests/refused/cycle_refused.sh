@@ -1,7 +1,7 @@
 #!/bin/bash
-# The contracts of a following cycle in rattle/motion, and of the test in its raise.rt, against wrong programs: tests/refused/cycle_refused.sh
-# At the end, the same for the count of the search of rattle/ramps, for two answers of rattle/velocity and for the searches of
-# rattle/fixed_duration_state.
+# The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
+# At the end, the same for the count of the search of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, two answers of
+# rattle/velocity and the searches of rattle/fixed_duration_state.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -54,7 +54,7 @@ failed_goals() {
 import re, sys
 KINDS = re.compile(r"""error:\ (?:
     `[\w-]+`\ has\ goals\ that\ its\ tactic\ doesn't\ prove\n
-  | (?:computed\ as\ far\ as\ they\ go|as\ printed),\ the\ two\ types\ differ\ only\ where\b
+  | (?:computed\ as\ far\ as\ they\ go|as\ printed),\ the\ two\ types\ (?:differ\ only|first\ differ)\ where\b
   | expected\ type\ `[^\n]*`,\ but\ this\ has\ type\ `
   | [^\n]*`omega`:\ the\ goal\ does\ not\ follow\ from\ what\ it\ read
   | [^\n]*`grind_qf`\ finds\ no\ proof
@@ -100,14 +100,6 @@ refused() {
     fi
   fi
   restore
-}
-
-# next_package NAME: the trials from here on change this package.
-next_package() {
-  package=$1
-  rm -rf "$keep/src" "$keep/proofs"
-  cp -R "$package/src" "$package/proofs" "$keep"
-  accepted "$package as it is"
 }
 
 # accepted NAME: the package as changed before the call must pass.
@@ -245,38 +237,11 @@ sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, 
   "$package/proofs/Counting.antt"
 accepted "a search on enclosures that reports 1 wherever it stops without a word"
 
-# ---- The test that lets `plan` leave out the solve under raised limits (src/raise.rt).
-next_package motion
-# The share of the time that is asked for stands in the program and in the proof, and is changed in both. So these trials fail or pass at
-# the arithmetic of `too-late`, and not because the two differ.
-share() {
-  change proofs/Early.antt "share = 1151796703139985410 //" "share = $1 //" || failures=$((failures + 1))
-}
-# A motion of a third of the time saves enough, but does not arrive in a quarter of it.
-share 288230376151711744
-refused "a raise given up because nothing arrives in a quarter of the time" "too-late" src/raise.rt \
-  "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 288230376151711744;"
-# The solver's row can be shorter than the least time by its rounding, so the bare 1024 / 1025 is not enough.
-share 1151796703138937857
-refused "a raise given up at the bare share of the time" "too-late" src/raise.rt \
-  "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 1151796703138937857;"
-# A larger share gives up less often.
-share 1151796703139985411
-change src/raise.rt "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 1151796703139985411;" || failures=$((failures + 1))
-accepted "a raise given up at a share that is larger by 2^-60"
-# Next to a sampled state whose limits miss it by a rounding a raise saves most of the time (tests/attacks/late), and both of these give it up.
-refused "a raise given up because some motion arrives early enough" "raise-hopeless-returns" src/raise.rt \
-  "        Some(late) => late," "        Some(late) => !late,"
-refused "a raise given up where the enclosures do not tell" "raise-hopeless-returns" src/raise.rt \
-  "        Some(late) => late,
-        None => false," "        Some(late) => late,
-        None => true,"
-# The mirrored row starts and ends at the negated accelerations, so its length would be too small where the acceleration falls.
-refused "a length of the held motion that forgets the mirror" "raise-hopeless-returns" src/raise.rt \
-  "&if down { near::minus(ends) } else { ends }" "&ends"
-
 # ---- The motion of a joint in a group, in rattle/shared_motion.
-next_package shared_motion
+package=shared_motion
+rm -rf "$keep/src" "$keep/proofs"
+cp -R "$package/src" "$package/proofs" "$keep"
+accepted "shared_motion as it is"
 
 # Without a jerk limit the acceleration is that of the phase that begins (specs.coded), as for a joint on its own.
 refused "a sample with the acceleration of the phase that ends at a switch" "sample-sped-returns" src/sample.rt \
@@ -294,7 +259,30 @@ refused "a row with a phase of negative length" "sample-fills-returns" src/sampl
     }
 " ""
 
+# On enclosures a comparison can have no answer, and then the walk has none.
+refused "a phase that ends where nobody knows whether it does" "near-pass-returns" src/near.rt \
+  "            Some(stops) => stops,
+            None => return false," "            Some(stops) => stops,
+            None => false,"
+# At a switch the rate is that of the phase that begins (specs.coded), while the state stops in the one that ends.
+refused "a rate on enclosures of the phase that ends at a switch" "near-pass-returns" src/near.rt \
+  "        let goes = match at_most(&zero(), &rest) {
+            Some(goes) => goes," "        let goes = match at_most(&rest, &zero()) {
+            Some(stops) => !stops,"
+refused "a state on enclosures of a walk that has not arrived" "near-levelled-returns" src/near.rt \
+  "    if x.done { Some((x.a, x.w, x.d)) } else { None }" "    Some((x.a, x.w, x.d))"
+refused "a jerk on enclosures after the end" "near-jolted-returns" src/near.rt \
+  "    if at_most(&decode(m.t), t)? || m.kind > 1 {" "    if m.kind > 1 {"
+refused "a motion on enclosures whose rows are not looked at" "near-formed-returns" src/near.rt \
+  "    if let Some(_) = runs(m, &j) { true } else { false }" "    true"
+
 # ---- The counted search of rattle/ramps: its number is specs.probes of the word returned, and at most 93.
+next_package() {
+  package=$1
+  rm -rf "$keep/src" "$keep/proofs"
+  cp -R "$package/src" "$package/proofs" "$keep"
+  accepted "$package as it is"
+}
 next_package ramps
 
 refused "a search of ramps that does not add one per probe" "motion-search-returns-clause-count" src/motion.rt \
@@ -312,6 +300,22 @@ refused "a step of ramps that grows fourfold" "motion-pick-returns" src/motion.r
 refused "a probe next to the lower end in place of the midpoint" "motion-pick-returns" src/motion.rt \
   "if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }" \
   "if step < hi - lo { (lo + step, wider) } else { (lo + 1, step) }"
+
+# ---- The clock of rattle/joint_modes. The last of a whole number of cycles is at the end of a motion, whose duration is rounded up.
+next_package joint_modes
+
+refused "a last cycle on enclosures at its own time" "clock-near_place-returns" src/clock.rt \
+  "    if near::at_most(&at, &end)? { Some(end) } else { Some(at) }" "    Some(at)"
+
+# ---- The same after a way back. A time next to the end may have to move to it, and before its start the main part has no state.
+next_package outside_joints
+
+refused "a time next to the end on enclosures that is not moved" "clock-clear-returns" src/clock.rt \
+  "(near::at_most(&end, &low), near::at_most(at, &low)) { true } else { false }" "(near::at_most(&end, &low), near::at_most(at, &low)) { true } else { true }"
+refused "a time before the end on enclosures taken for the end" "clock-clear-returns" src/clock.rt \
+  "(near::at_most(at, &end), near::at_most(&end, at))" "(near::at_most(at, &end), near::at_most(at, &end))"
+refused "a time on enclosures before the main part" "motion-past-returns" src/motion.rt \
+  "    if let Some(true) = near::at_most(&near::constant(0, 0), &out) { Some(out) } else { None }" "    Some(out)"
 
 # ---- rattle/velocity. From 0 to 7001 at acceleration 1 takes too long, so false is wrong; inputs that are accepted
 # are not InvalidInput.
@@ -348,4 +352,4 @@ refused "an acceleration on enclosures that may pass the limit" "near-gentle-ret
   "    at_most(&x, &z.r)" "    Some(true)"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 52 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 56 ]

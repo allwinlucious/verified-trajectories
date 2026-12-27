@@ -185,7 +185,7 @@ pub mod extended;
 mod guess;
 pub mod input;
 pub mod jerk;
-mod near;
+pub mod near;
 pub mod plan;
 pub mod raise;
 pub mod rate;
@@ -208,23 +208,39 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use ℚ, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
 const INFINITY: u64 =
   9218868437227405312;
-#[total] pub fn state(tr: &Trajectory, t: f64) ->(Option<State>, u64)
+#[total] pub fn signed(down: bool, x: u64) -> N
+  ensures { result ≡ specs.signed down (specs.value x) }
+#[total] pub fn turned(jerk: u32, l: &N) -> N
+  ensures { result ≡ specs.sign jerk ⊠ l.now }
+#[total] pub fn advance(a: &N, w: &N, d: &N, jerk: u32, l: &N) ->(N, N, N)
+  ensures
+    { (b : ℚ) → specs.state-is result.0 result.1 (b ⊞ result.2) (specs.advance (specs.sign jerk) l.now (a.now, w.now
+  , b ⊞ d.now)) }
+#[total] #[inline(always)] pub fn empty(x: &N) -> bool
+  ensures { result ≡ true → x.now ≡ 0 // (2 ^ 0) }
+#[total] pub fn toward(d: N, y: &N, b: u64) ->(Option<u64>, u64)
+  requires positive { specs.Positive y.now }
+  ensures { Each result.0 λ w. specs.Toward w y.now (y.now ⊠ specs.value b ⊞ d) }
+  ensures most { result.1 ≤ 100 }
+#[total] pub(crate) fn state(tr: &Trajectory, t: f64) ->(Option<State>, u64)
   requires { specs.Proper tr.now
   × specs.Finite (to_bits t) }
   ensures { Each result.0 λ out. specs.Sampled tr.now t (Ok out) }
   ensures most { result.1 ≤ 300 }
-#[total] pub fn state_at(tr: &Trajectory, count: u64, cycle: f64) ->(Option<State>, u64)
+#[total] pub(crate) fn state_at(tr: &Trajectory, count: u64, cycle: f64) ->(Option<State>, u64)
   requires { specs.Proper tr.now
   × specs.Finite (to_bits cycle) }
   ensures { Each result.0 λ out. specs.SampledCycle tr.now count cycle (Ok out) }
   ensures most { result.1 ≤ 300 }
-#[total] pub fn ended(tr: &Trajectory, count: u64, cycle: f64) -> Option<bool>
+#[total] pub(crate) fn ended(tr: &Trajectory, count: u64, cycle: f64) -> Option<bool>
   ensures { Known result (specs.ended-by tr.now count cycle) }
-#[total] pub fn lasts(tr: &Trajectory) ->(Option<f64>, u64)
+#[total] pub(crate) fn lasts(tr: &Trajectory) ->(Option<f64>, u64)
   requires { specs.Proper tr.now }
   ensures { Each result.0 λ out. specs.Lasts tr.now (Ok out) }
   ensures most { result.1 ≤ 100 }
-#[total] pub fn state_tick(tr: &Trajectory, ticks: u128) ->(Option<State>, u64)
+#[total] pub fn instant(ticks: u128) -> N
+  ensures { result ≡ specs.tick ticks }
+#[total] pub(crate) fn state_tick(tr: &Trajectory, ticks: u128) ->(Option<State>, u64)
   requires { specs.Proper tr.now }
   ensures { Each result.0 λ out. specs.SampledTick tr.now ticks (Ok out) }
   ensures most { result.1 ≤ 300 }
@@ -301,20 +317,17 @@ const ONE: u64 =
 
 == rattle/motion/src/raise.rt
 #![dialect(Rattle)]
-use position_jerk_general::{ guess, near_solve };
 use ramps::input::within;
 use ramps::nat::{ at_most, constant, decode, times };
-use ramps::near;
-use crate::extended::extended;
 use crate::input::{ Control, Error, Input, Limits };
 use crate::plan::{ INFINITY, direct, zero };
 use crate::reason::turns;
 use crate::sample::{ Trajectory, length };
 ghost { from Rattle.motion.specs use Planned as Direct, Safe as Kept_direct };
 ghost
-  { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, Counts, Final, Useless, lift as
-  lift_of, lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes
-  as goes_as, roomy as roomy_as }
+  { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, Final, Useless, lift as lift_of,
+  lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes as
+  goes_as, roomy as roomy_as }
   ;
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 pub const CAP: u64 =

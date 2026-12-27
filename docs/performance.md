@@ -113,7 +113,7 @@ Asked for the same state, both gave the same duration for all 12,000 new targets
 `differing`). There the speed of one joint would pass its limit by less than `1e-16` while its acceleration runs out, and Ruckig's motion
 takes about twice as long. After that the two loops are in different states.
 
-A motion that joints share has [no enclosures](../rattle/ramps/): every sample computes on exact numbers, about 6 µs for each joint.
+A motion that joints share is sampled on [enclosures](../rattle/shared_motion/src/near.rt) too, and on exact numbers only where those cannot tell. These times are from before that.
 A cycle of 7 joints that arrive together thus takes 4% of a period of 1 ms, and one that plans again 16%.
 The slowest such cycle observed took 40% (401 µs). The 222 µs in the table, 22%, are the slowest cycle when each counts at its fastest round.
 
@@ -558,6 +558,15 @@ such times do not compare the two. Rattle is built [as described here](reproduce
   docker compose run --rm -v "$git:$git" rattle python3 packaging/release.py
   docker compose run --rm rattle python3 tools/library_speed.py --json build/library-speed.json
   ```
+
+- **A pull request next to `main`:** the job `slower` of [`rattle.yml`](../.github/workflows/rattle.yml) runs the library of the pull request
+  and that of `main` on the same seeded moves, without Ruckig: plans, samples and control cycles of one and seven joints. It fails if a kind
+  of call needs over 2% more instructions, counted by valgrind, or over 25% more time with every round slower than all of `main`'s, unless
+  the pull request has the label `slower-on-purpose`. The same library gives the same count to the last instruction; its times differed by
+  up to 3.4% in four runs on GitHub. If the calls of the tool do not build with the headers of `main`, nothing is compared, and the job fails
+  too without that label. All moves are in position control, in the least time and with the same limits both ways: velocity control, minimum
+  durations, lines, limits per direction, stops and the way back into the limits are not compared. By hand, for two folders that each have `libmotion.so` and its `include/`, with valgrind installed:
+  `python3 tools/library_speed.py guard MAIN HERE`.
 
 - **The hard cases of a control cycle:** [`tools/cycle_speed.cpp`](determinism-and-running-time.md#the-allocator-counted).
 

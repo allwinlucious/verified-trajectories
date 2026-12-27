@@ -484,25 +484,10 @@ that of `j` twice. With 1024 steps of `2⁻⁵²` and the error of the solver it
 `3·1024·2⁻⁵² + 2⁻⁴³ ≈ 8·10⁻¹³`, and the rest is room for the rounding of the state. From about 1330 steps on there is none.
 Near `10⁹` the raise stops, since no limit from there on is accepted.
 
-**Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
-[specification](../spec/motion.md#promise-a-start-next-to-a-jump), the start within the raised limits among them; for every other input the
-first answer stands, and nothing below applies. A raise counts only if it makes the motion shorter by a factor of `1 + 2⁻¹⁰`. So in position
-control with finite limits on speed, acceleration and jerk, equal in both directions, the library first asks, with the test of the [search
-for the least time](#decide-exactly-round-once), whether any motion to the target under the limits raised by 1024 steps arrives within
-`1024/1025` of the time `T` that it has. If none does, the answer stands. The solver may answer a hair sooner than the least time, by its
-rounding, so the time asked for is longer by a share of `2⁻⁴⁰` and by `2⁻¹⁰⁰⁰/j`. The library solves again as before where
-
-- there is no such motion under the limits as given within 7000 s, or the enclosures cannot tell;
-- one of the motions of this chapter seems to end within a rounding error of the target, however long it takes. There the solver may
-  answer for the end of that motion, sooner than any motion to the target itself.
-
-**Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than a listed one gets
-further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal limits); and that where the test before the
-second solve says no, an answer that the contract allows under the raised limits, the one for the target itself, does not count
-([`Early`](../rattle/motion/proofs/Early.antt)). That the second solve would have given this answer, and not one for a nearby end, rests on
-the unproved search for such ends. [Tests](../tests/attacks/late/src/lib.rt) compare the words with those of a planner that solves at every
-raise it tries. The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found wherever it is
-allowed is tested.
+**Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than
+a listed one gets further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal
+limits). The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found
+wherever it is allowed is tested.
 
 ## 5. Stopping, and getting back within the limits
 
