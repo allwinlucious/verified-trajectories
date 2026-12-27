@@ -104,3 +104,48 @@ pub extern "C" fn fast_judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
 pub extern "C" fn fast_judge_plain_group(joints: &[Joint], moves: &[Ramps]) -> u32 {
     plain::judge_group(joints, moves)
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_raised_plan(input: &Request, out: &mut MaybeUninit<Motion>, tries: &mut u32) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match crate::one::plan_raised(&input.current, &input.target, &input.limits, tries) {
+        Ok(q) => {
+            let r = q.row;
+            let (p, z, h, k) = if q.back { (r.z, r.p, r.k, r.h) } else { (r.p, r.z, r.h, r.k) };
+            let (s, t) = (input.current, input.target);
+            *out = MaybeUninit::new(Motion {
+                row: 3,
+                flip: if q.down { 1 } else { 0 },
+                words: [s.p, s.v, s.a, t.p, t.v, t.a, q.jerk, 0.0, p, z, h, k, r.c],
+                lead: 0,
+                down: 0,
+                way: [0.0; 6],
+            });
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_raised_plain(input: &Request, out: &mut MaybeUninit<Ramps>, tries: &mut u32) -> u32 {
+    match plain::plan_raised(&input.current, &input.target, &input.limits, tries) {
+        Ok(q) => {
+            *out = MaybeUninit::new(q);
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], tries: &mut u32) -> u32 {
+    plain::plan_group_raised(joints, out, tries)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_raised_group(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
+    group::plan_group_raised(joints, out, tries)
+}

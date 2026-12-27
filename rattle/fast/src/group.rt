@@ -5,6 +5,7 @@
 use crate::group_answer::{Mix, gentle, moved, need};
 use crate::group_check::{Move, Task, middle, seconds, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole};
 use crate::level::{Row, Sums, View, view};
+use crate::one::{contained, lifted};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
 use crate::one_check::{LASTS, Root, Stretch, accept, ends, least, stretch};
 use crate::plain::{Joint, MOST};
@@ -24,9 +25,9 @@ struct Known {
 const NONE: D = D { h: 0.0, l: 0.0 };
 const NO_ROW: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
 const EMPTY: Known = Known {
-    s: Sums { u: NONE, w: NONE, q0: NONE, q1: NONE, d2: NONE, speed: NONE, a0: 0.0, af: 0.0, cap: 0.0, jerk: 0.0, mass: 0.0, size: 0.0, moving: false },
+    s: Sums { u: NONE, w: NONE, q0: NONE, q1: NONE, d2: NONE, speed: NONE, a0: 0.0, af: 0.0, cap: 0.0, jerk: 0.0, mass: 0.0, size: 0.0, moving: false, room: 0.0 },
     v: View { l: 0.0, r: 0.0, e: 0.0, x2: 0.0, b: 0.0, f: 0.0, cap: 0.0, free: 0.0, back: false, down: false },
-    at: Stretch { from: 0.0, to: 0.0, first: 0.0, shut: false, ends: 0, why: 0 },
+    at: Stretch { from: 0.0, to: 0.0, first: 0.0, shut: false, ends: 0, why: 0, near: false },
     root: Root { kind: 0, x: 0.0 },
     time: NONE,
 };
@@ -166,7 +167,7 @@ fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f6
 }
 
 #[inline(always)]
-fn together(joints: &[Joint], out: &mut [Move]) -> Result<(), u32> {
+fn together(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<(), u32> {
     let n = joints.len();
     if (n > MOST) | (out.len() != n) {
         return Err(why::INPUT);
@@ -182,6 +183,7 @@ fn together(joints: &[Joint], out: &mut [Move]) -> Result<(), u32> {
         let (v, at) = stretch(&s, true);
         let root = if at.ends != 0 { Root { kind: 0, x: 0.0 } } else { guess(&v, s.speed.h, &at) };
         own[i] = if at.ends != 0 { at.first / s.jerk } else { (length(&v, s.speed.h, &root) + v.f - v.b) / s.jerk };
+        *near |= at.near;
         known[i] = Known { s, v, at, root, time: NONE };
     }
     let mut time = slowest(&mut known, &mut own, n)?;
@@ -193,6 +195,7 @@ fn together(joints: &[Joint], out: &mut [Move]) -> Result<(), u32> {
         for i in 0..n {
             if let Some(later) = join(&mut known[i], time, own[i] >= time * 0.99999999999999, &mut out[i])? {
                 time = later;
+                *near = true;
                 own[i] = later;
                 again = true;
                 break;
@@ -206,7 +209,7 @@ fn together(joints: &[Joint], out: &mut [Move]) -> Result<(), u32> {
 }
 
 pub fn plan_group(joints: &[Joint], out: &mut [Move]) -> u32 {
-    match together(joints, out) {
+    match together(joints, out, &mut false) {
         Ok(()) => why::DONE,
         Err(code) => code,
     }
@@ -245,4 +248,39 @@ pub fn judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
         };
     }
     all
+}
+
+pub fn plan_group_raised(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
+    let mut near = false;
+    if let Err(code) = together(joints, out, &mut near) {
+        return code;
+    }
+    let (mut starts, mut goes) = (false, false);
+    for q in joints {
+        starts |= (q.current.v != 0.0) | (q.current.a != 0.0);
+        goes |= (q.target.v != 0.0) | (q.target.a != 0.0);
+    }
+    if !(near & starts & goes) {
+        return why::DONE;
+    }
+    *tries = 1;
+    let mut wide = [joints[0]; MOST];
+    let mut other = [out[0]; MOST];
+    let n = joints.len();
+    for i in 0..n {
+        wide[i] = joints[i];
+        let l = lifted(&joints[i].limits);
+        if contained(&joints[i].current, &l) {
+            wide[i].limits = l;
+        }
+    }
+    if together(&wide[..n], &mut other[..n], &mut near).is_err() {
+        return why::DONE;
+    }
+    if other[0].time * 1.0009765626 <= out[0].time {
+        for i in 0..n {
+            out[i] = other[i];
+        }
+    }
+    why::DONE
 }
