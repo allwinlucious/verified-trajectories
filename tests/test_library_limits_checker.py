@@ -149,6 +149,41 @@ class States(unittest.TestCase):
                 with self.subTest(loop.__name__), self.assertRaisesRegex(ValueError, "the jerk is past its limit"):
                     loop(random.Random(1), 1)
 
+    def test_a_loop_that_reads_a_written_out_limit(self):
+        class Controller:
+            off = 0.0
+
+            def __init__(self, cycle):
+                pass
+
+            def update(self, *_, v_min=None, **__):
+                return SimpleNamespace(state=State(0.0, 0.0, 0.0 if v_min is None else self.off), finished=False, new_calculation=False)
+
+            def stop(self, **_):
+                pass
+
+        with patch.object(checker.motion, "Controller", Controller):
+            self.assertEqual(checker.written_out(random.Random(1), 2), 400)
+            Controller.off = 5e-324
+            with self.assertRaisesRegex(ValueError, "a loop with -v_max and -a_max"):
+                checker.written_out(random.Random(1), 2)
+
+    def test_limits_that_must_change_nothing(self):
+        def refuses(when):
+            def call(*_, v_max, v_min=None, **__):
+                raise checker.motion.TrajectoryDuration() if when(v_max, v_min) else checker.motion.NoMotion()
+            return call
+
+        given = dict(current=(0.0, 0.0, 0.0), target=(0.0, 1.0, 0.0), v_max=1.0, a_max=1.0, j_max=1.0, control="velocity", v_min=-0.5, a_min=-1.0)
+        with patch.object(checker.motion, "plan", refuses(lambda hi, lo: False)):
+            self.assertEqual(checker.directed(given), "the same limits in both directions")
+        with patch.object(checker.motion, "plan", refuses(lambda hi, lo: lo not in (None, -hi))), self.assertRaisesRegex(ValueError, "a speed limit that is not read"):
+            checker.directed(given)
+        for name, call in (("plan", lambda: checker.directed(given)), ("stop", lambda: checker.directed_stops(60, 7))):
+            with self.subTest(name), patch.object(checker.motion, name, refuses(lambda hi, lo: lo == -hi)), self.assertRaisesRegex(ValueError, "-v_max and -a_max"):
+                with patch.object(checker.velocity, "stop_cases", lambda *_: [("", (0.0, 0.0, -1.0, 1.0, -2.0, 2.0, 4.0))]):
+                    call()
+
 
 if __name__ == "__main__":
     unittest.main()

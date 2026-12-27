@@ -63,6 +63,11 @@ def attempt(call):
         return error
 
 
+def answer(got):
+    """An answer to compare: the bits of a motion, or the error and its reason."""
+    return bytes(got._raw) if isinstance(got, motion.Trajectory) else (type(got), repr(getattr(got, "reason", None)))
+
+
 def both_ways(call, given, got):
     """The same limits written out for both directions change no bit of an answer, and no reason of a refusal, but where an upper
     limit is negative: a positive lower one always differs."""
@@ -542,7 +547,10 @@ def one_input(job):
 def directed(c):
     if not any(read_sizes(c).values()):
         alone = {name: x for name, x in c.items() if name not in ("v_min", "a_min")}
-        both_ways(motion.plan, alone, attempt(lambda: motion.plan(**alone)))
+        got = attempt(lambda: motion.plan(**alone))
+        both_ways(motion.plan, alone, got)
+        if c["control"] == "velocity":                     # its speed limits may differ, and are not read
+            require(answer(attempt(lambda: motion.plan(**c))) == answer(got), "a speed limit that is not read", c, got)
         return "the same limits in both directions"
     placed = c["control"] == "position"
     expected, reason, got = broken(c), motion.check(**c), attempt(lambda: motion.plan(**c))
@@ -648,7 +656,12 @@ def directed_stops(count, seed):
     seen = Counter()
     for _, (v0, a0, v_lo, v_hi, lo, hi, j) in [*velocity.stop_cases(count, seed), *starts_past(count//5, seed)]:
         limits = dict(v_max=v_hi, a_max=hi, j_max=j, v_min=v_lo, a_min=lo)
-        if not v_lo or not lo or (v_lo == -v_hi and lo == -hi):
+        if not v_lo or not lo:                             # Python refuses a lower limit of 0
+            continue
+        if v_lo == -v_hi and lo == -hi:
+            alone = dict(current=(1.0, v0, a0), v_max=v_hi, a_max=hi, j_max=j)
+            both_ways(motion.stop, alone, attempt(lambda: motion.stop(**alone)))
+            seen["the same limits in both directions"] += 1
             continue
         case, move = (v0, a0, v_lo, v_hi, lo, hi, j), (v0, a0, 0.0, 0.0, lo, hi, j)
         got = attempt(lambda: motion.stop((1.0, v0, a0), **limits))
@@ -673,7 +686,7 @@ def directed_stops(count, seed):
         require(type(through) is type(got) if isinstance(got, motion.Error) else through is None, "the controller's stop", case, through)
         seen[status] += 1
     require(all(seen[x] for x in ("a stop within the limits", "a change to rest", "a wrong stop", "past an acceleration limit",
-                                "a rounding past an acceleration limit", "the acceleration limits are the same")), "a kind of stop was not met", seen)
+                                "a rounding past an acceleration limit", "the acceleration limits are the same", "the same limits in both directions")), "a kind of stop was not met", seen)
     return seen
 
 
@@ -717,6 +730,27 @@ def directed_loops(rng, count):
                 break
     require(2*rested > count and kept > 0, "hardly a stop came to rest", rested, kept)
     return cycles, rested
+
+
+def written_out(rng, count):
+    """Two loops side by side, one with -v_max and -a_max written out: every command and the stop have the same bits."""
+    bits = lambda out: (*(struct.pack("d", x) for x in out.state), out.finished, out.new_calculation)  # noqa: E731
+    cycles = 0
+    for _ in range(count):
+        v, a, j = 10**rng.uniform(-1, 1), 10**rng.uniform(-0.5, 1.5), 10**rng.uniform(1, 3)
+        limits, control = dict(v_max=v, a_max=a, j_max=j), rng.choice(("position", "velocity"))
+        pair = [(motion.Controller(0.005), given) for given in (limits, dict(limits, v_min=-v, a_min=-a))]
+        state, target, stop = motion.State(0, 0, 0), (1.0, 0.5*v, 0.0), rng.randrange(1, 60)
+        for cycle in range(200):
+            if cycle == stop:
+                for controller, given in pair:
+                    controller.stop(**given)
+            elif rng.random() < 0.1:
+                target = (rng.uniform(-1, 1), rng.uniform(-0.9, 0.9)*v, 0.0)
+            one, other = (controller.update(state, target, **given, control=control) for controller, given in pair)
+            require(bits(one) == bits(other), "a loop with -v_max and -a_max", limits, control, cycle, one, other)
+            state, cycles = one.state, cycles + 1
+    return cycles
 
 
 def lone_joints():
@@ -1087,6 +1121,7 @@ def directions(pool):
     wrong += [f"no input with differing limits is {kind}" for kind in needed if not seen[kind]]
     rng = random.Random(6)
     stopped, (cycles, rested) = directed_stops(1000, 7), directed_loops(rng, 40)
+    same = written_out(random.Random(9), 20)
     lone_joints()
     refused_together()
     print(f"limits per direction on lines: {dict(sorted(named_on_lines(random.Random(8), 6000).items()))}")
@@ -1095,7 +1130,7 @@ def directions(pool):
     wrong += [f"no group of the kind {kind}" for kind in ("time position", "time velocity", "time both controls", "line position", "line velocity") if groups[kind] < 10]
     followed_, braked = directed_groups_followed(rng, 60)
     print(f"limits per direction in groups: {dict(sorted(groups.items()))}, {followed_} cycles followed, {braked} stops on the way")
-    print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest")
+    print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest, {same} cycles with the lower limits written out")
     return wrong
 
 
