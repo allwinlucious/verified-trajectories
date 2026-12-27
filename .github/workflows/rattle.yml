@@ -260,6 +260,40 @@ jobs:
       - name: Install the packages in clean containers and run the Python, C++ and Rust examples, C++ with CMake and pkg-config too
         run: packaging/release_smoke.sh
 
+  # The example for MoveIt 2, against the archive that the job proofs packaged. The last job refuses a job that was skipped, so where nothing
+  # that it depends on changed, this one runs and only its steps are left out.
+  moveit:
+    needs: proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # with the first parent: main before the merge, of a pull request too
+
+      - name: Look whether the library, its packages or the example changed
+        id: look
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || ! git diff --quiet HEAD^1 HEAD -- include rattle packaging examples/moveit .github/workflows/rattle.yml; then
+            echo "changed=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Take the packages that the job proofs built
+        if: steps.look.outputs.changed == 'yes'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+
+      - name: Run MoveIt's own tests of its smoothing and random waypoints against the adapter
+        if: steps.look.outputs.changed == 'yes'
+        shell: bash
+        run: |
+          tar -xf programs.tar build/release
+          examples/moveit/test.sh | tee moveit.log
+          sed -nE 's/^[0-9]+: (\|.*)?$/\1/p' moveit.log >> "$GITHUB_STEP_SUMMARY"
+
   # The programs' answers with exact arithmetic.
   answers:
     needs: proofs
@@ -541,7 +575,7 @@ jobs:
 
   # The check that main requires. It runs even when a job failed, as a skipped check would count as passed.
   rattle:
-    needs: [proofs, attacks, patterns, library, packages, answers, answers-limits, answers-durations]
+    needs: [proofs, attacks, patterns, library, packages, moveit, answers, answers-limits, answers-durations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

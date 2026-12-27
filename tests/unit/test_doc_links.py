@@ -18,7 +18,7 @@ KNOWN_PAGES = {
     "examples/README.md", "examples/blender/README.md", "examples/blender/delta/README.md",
     "examples/blender/hand/README.md", "examples/blender/humanoid/README.md", "examples/delta/README.md",
     "examples/franka/README.md", "examples/gantry/README.md", "examples/humanoid/README.md",
-    "examples/library/README.md", "examples/rail/README.md", "examples/two_joint_arm/README.md", "spec/motion.md",
+    "examples/library/README.md", "examples/moveit/README.md", "examples/rail/README.md", "examples/two_joint_arm/README.md", "spec/motion.md",
     "tests/attacks/README.md",
 }
 MD_LINK = re.compile(r"""\]\(([^()\s]+)\)""")

@@ -9,7 +9,7 @@ answer raise `motion.InvalidInput`, which says [what is wrong](#why-an-input-is-
 ## Install it
 
 [Installing the library](install.md) covers the packaged shared library, header and Python wheel, which need no
-Rattle, and their platform limits.
+Rattle, and their platform limits. [`examples/moveit/`](../examples/moveit/README.md) uses the package to smooth the trajectories of MoveIt 2.
 
 ## Build it
 
