@@ -8,9 +8,11 @@ use controller::control::{self, Controller, Output};
 use joint_loop::places::Place;
 use joint_loop::several::{self, Held};
 use group_motion::group::Pace;
+use outside::parts::Lead;
 use outside_joints::clock::sample as sample_motion;
 use outside_joints::joints::plan_joints_at;
 use outside_joints::motion::{self as led, Motion as Led};
+use joint_modes::clock::Clock;
 use joint_modes::joints::{Error as JointError, Joint, Mode};
 use joint_modes::motion::Motion;
 use joint_modes::timing::{LEAST_TIME, Timing};
@@ -303,6 +305,19 @@ fn led_motions(id: &str, parts: [&str; 3], motions: &Vec<Led>, samples: u64) {
     row(id, parts[0], codes[0], &mut lasts);
     row(id, parts[1], codes[1], &mut states);
     row(id, parts[2], codes[2], &mut jerks);
+}
+
+/// The words of a shared motion, from the field `at` on: its kind, `down` and 26 words.
+fn shared_words(fields: &Vec<&str>, at: usize) -> Shared {
+    let w = |i: usize| word(fields, at + 2 + i);
+    Shared {
+        kind: word(fields, at) as u32,
+        down: word(fields, at + 1) as u32,
+        t: w(0), j: w(1), p0: w(2), v0: w(3), a0: w(4), pf: w(5), vf: w(6), af: w(7), weight: w(8),
+        l0: w(9), l1: w(10), l2: w(11), l3: w(12), l4: w(13),
+        h0: w(14), h1: w(15), h2: w(16), h3: w(17), h4: w(18),
+        rp: w(19), rv: w(20), ra: w(21), rvf: w(22), raf: w(23), num: w(24), den: w(25),
+    }
 }
 
 /// The way from `from` to `to`, divided by the number of the joint.
@@ -664,15 +679,7 @@ pub fn lines() {
             row(id, "duration", code, &mut m);
         } else if kind == "share" {
             // id kind kind down words(26) count cycle repeats: a shared motion that no solver need have made.
-            let w = |i: usize| word(&fields, 4 + i);
-            let motion = Shared {
-                kind: word(&fields, 2) as u32,
-                down: word(&fields, 3) as u32,
-                t: w(0), j: w(1), p0: w(2), v0: w(3), a0: w(4), pf: w(5), vf: w(6), af: w(7), weight: w(8),
-                l0: w(9), l1: w(10), l2: w(11), l3: w(12), l4: w(13),
-                h0: w(14), h1: w(15), h2: w(16), h3: w(17), h4: w(18),
-                rp: w(19), rv: w(20), ra: w(21), rvf: w(22), raf: w(23), num: w(24), den: w(25),
-            };
+            let motion = shared_words(&fields, 2);
             let count = word(&fields, 30);
             let cycle = number(&fields, 31);
             let repeats = word(&fields, 32);
@@ -697,6 +704,20 @@ pub fn lines() {
                 i += 1;
             }
             row(id, "share", code, &mut m);
+            // The same at that time in seconds, rounded.
+            let mut m = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = shared::sample(&motion, (count as f64) * cycle);
+                after(&mut m, from);
+                if let Err(error) = answer {
+                    code = name(error);
+                }
+                i += 1;
+            }
+            row(id, "share_sample", code, &mut m);
             // Its jerk at the time of that cycle, rounded, and a cycle later.
             let mut m = meter(repeats as usize);
             let mut code = "ok";
@@ -712,6 +733,43 @@ pub fn lines() {
                 i += 1;
             }
             row(id, "share_jerk", code, &mut m);
+        } else if kind == "led" {
+            // id kind words(28) lead(8) count cycle repeats: a cycle of a shared motion with a way back, planned in whole cycles.
+            let main = Motion::Shared(shared_words(&fields, 2));
+            let w = |i: usize| word(&fields, 30 + i);
+            let lead = Lead { kind: w(0) as u32, down: w(1) as u32, p0: w(2), v0: w(3), a0: w(4), rate: w(5), d1: w(6), d2: w(7) };
+            let motion = Led { main, lead };
+            let clock = Clock { count: word(&fields, 38), passed: 0 };
+            let cycle = number(&fields, 39);
+            let repeats = word(&fields, 40);
+            let mut states = meter(repeats as usize);
+            let mut ends = meter(repeats as usize);
+            let mut jerks = meter(repeats as usize);
+            let mut code = "ok";
+            let mut i = 0;
+            while i < repeats {
+                let from = before();
+                let answer = sample_motion(&motion, &clock, cycle, true);
+                after(&mut states, from);
+                counted(&mut states, answer.1, answer.2, answer.3);
+                if let Err(error) = answer.0 {
+                    code = name(error);
+                }
+                let mut work = 0;
+                let from = before();
+                outside_joints::clock::ended(&motion, &clock, cycle, true, &mut work);
+                after(&mut ends, from);
+                counted(&mut ends, 0, 0, work);
+                let mut work = 0;
+                let from = before();
+                outside_joints::clock::jerk(&motion, &clock, cycle, true, &mut work);
+                after(&mut jerks, from);
+                counted(&mut jerks, 0, 0, work);
+                i += 1;
+            }
+            row(id, "led", code, &mut states);
+            row(id, "led_ended", code, &mut ends);
+            row(id, "led_jerk", code, &mut jerks);
         } else if kind == "stop" {
             // id kind state(3) limits(3) repeats
             let from_state = state(&fields, 2);
