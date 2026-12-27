@@ -20,5 +20,16 @@ cd "$scratch"
 # Only the statements are compiled outside the sandbox, and before any proof.
 lake build Promises
 lake env lean --run "$lean_dir/scripts/PromiseNames.lean" "$lean_dir/promises.txt" > comparator.json
-lake comparator
+lake comparator || {
+  cat >&2 <<'END'
+::error::The library does not prove what lean/Promises.lean states. The first error above names the theorem or definition.
+- Changed on purpose in lean/Trajectories: write it in lean/Promises.lean as it is there now. A theorem there may say
+  more than before; if it says less, a promise becomes weaker, and that has to be decided first.
+- Renamed or removed ("PANIC ... Constant ... not found in environment"): the same, and its line in lean/promises.txt.
+- A name with "_proof_": lean/scripts/PromiseHelpers.lean says how such names arise.
+- An axiom, a kernel or a build error: the proof has to be repaired, not lean/Promises.lean.
+Then run it again, in lean/: docker compose run --rm comparator. More: docs/lean-gates.md.
+END
+  exit 1
+}
 echo "COMPARE_OK $(wc -l < "$lean_dir/promises.txt") theorems"

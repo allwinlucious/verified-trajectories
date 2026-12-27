@@ -9,7 +9,7 @@ a test that plants faults and expects the gate to fail.
 | Package check, [`check_packages.sh`](../lean/scripts/check_packages.sh) | a package is not at its recorded commit, has a changed or added file, or its compiled files differ from [`lean/packages.sha256`](../lean/packages.sha256) | [`test_packages.sh`](../lean/scripts/test_packages.sh): a compiled file with other bytes; a new compiled file; a changed source |
 | Axiom check, [`CheckAxioms.lean`](../lean/scripts/CheckAxioms.lean) | a declaration uses `sorry` or an axiom beyond `propext`, `Classical.choice`, `Quot.sound` | [`test_check_axioms.sh`](../lean/scripts/test_check_axioms.sh): a `sorry`, an axiom, a source that nothing imports |
 | Kernel replay, [`replay.sh`](../lean/scripts/replay.sh) | Lean's kernel refuses a declaration of a compiled `Trajectories` module | [`test_replay.sh`](../lean/scripts/test_replay.sh): a "proof" of `False` written into a compiled file past the kernel, in this library and in a second one; a source that was not compiled; a build that is out of date |
-| Comparison, [`compare.sh`](../lean/scripts/compare.sh) | the library does not prove a statement of [`Promises.lean`](../lean/Promises.lean) word for word, a definition differs from the one written there, a proof uses another axiom, one of two kernels refuses it, or the theorems of the file are not those that [`promises.txt`](../lean/promises.txt) names | [`test_compare.sh`](../lean/scripts/test_compare.sh): one more hypothesis; another definition under the same theorem; an axiom; a `sorry`; a "proof" of `False` past the kernel; a definition in `Promises.lean` that nothing compares; a theorem missing from it, and one that is not in the list |
+| Comparison, [`compare.sh`](../lean/scripts/compare.sh) | the library does not prove a statement of [`Promises.lean`](../lean/Promises.lean) word for word, a definition differs from the one written there, a proof uses another axiom, one of two kernels refuses it, or the theorems of the file are not those that [`promises.txt`](../lean/promises.txt) names | [`test_compare.sh`](../lean/scripts/test_compare.sh): one more hypothesis; another name; another definition under the same theorem; an axiom; a `sorry`; a "proof" of `False` past the kernel; a definition in `Promises.lean` that nothing compares; a theorem missing from it, and one that is not in the list |
 
 To run them, in `lean/`:
 
@@ -40,6 +40,8 @@ in `lean/` after `lake build`:
 ```
 docker compose run --rm -e LEAN_STATEMENTS=update lean lake env lean scripts/Statements.lean
 ```
+
+If the theorem or definition also stands in [`Promises.lean`](../lean/Promises.lean), change it there as well.
 
 The script also fails if a module is imported that is not `Trajectories`, the toolchain's or a listed package's, so
 that nothing outside the reach of the other gates can stand under a statement.

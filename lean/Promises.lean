@@ -842,7 +842,7 @@ theorem exists_stop_iff (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) :
       |v0| ≤ vMax ∧ |a0| ≤ aMax ∧ |v0 + a0 * |a0| / (2 * j)| ≤ vMax := sorry
 
 /-- There is a shortest stop, and no velocity limit makes it longer. -/
-theorem optimal_stop (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax) (ha0 : |a0| ≤ aMax)
+theorem optimal_stop (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax) (ha0 : |a0| ≤ aMax)
     (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧ IsLeast {T | Allowed v0 a0 aMax j T} Topt := sorry
 
