@@ -436,8 +436,10 @@ ROOMY = 999999999.  # the largest speed limit under which every state of a raise
 
 
 def under_way(case):
-    """Whether the joint starts in motion and has a target in motion, no limit is zero, and its speeds stay clear of 1e9 under a raise."""
-    return 0 not in (case[7:] if case[0] == "position" else case[8:]) and any(case[2:4]) and any(case[5:7]) and (case[0] == "velocity" or case[7] == INF or case[7] <= ROOMY)
+    """Whether the joint starts in motion and has a target in motion, no limit is zero, and its speeds stay clear of 1e9 under a raise.
+    Without a jerk limit the start acceleration does not count."""
+    starts = case[2] or case[9] != INF and case[3]
+    return 0 not in (case[7:] if case[0] == "position" else case[8:]) and bool(starts) and any(case[5:7]) and (case[0] == "velocity" or case[7] == INF or case[7] <= ROOMY)
 
 
 def contained(case):
