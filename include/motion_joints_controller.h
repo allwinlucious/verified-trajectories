@@ -71,8 +71,9 @@ uint32_t motion_joints_controller_init(motion_joints_head *MOTION_RESTRICT head,
  * of one, see motion_controller_update_timed. A joint that is at rest at its target has arrived in the first cycle whatever they are, and
  * one that is MOTION_OFF does not read them. min_duration counts for each joint from the cycle in which that joint is planned. A
  * min_duration that is negative or not finite is MOTION_INVALID_INPUT without a joint, also if no joint would use it.
+ * Only a mode or a control that does not exist comes before it: that is MOTION_INVALID_INPUT with the first such joint.
  * `cycle` has to be 0 or the controller's own cycle time, for durations in whole control cycles; others are MOTION_INVALID_INPUT without a
- * joint. The state of the first cycle in which such a joint reports `finished` is then its target (in velocity control the target's
+ * joint, also if a mode or a control does not exist. The state of the first cycle in which such a joint reports `finished` is then its target (in velocity control the target's
  * velocity and acceleration), unless the cycle time is changed on the way.
  * Another value of min_duration or cycle plans every joint again. Pass each commanded state
  * back as that joint's `current`. A joint whose fields are all as they were then keeps its motion, also while others are planned
