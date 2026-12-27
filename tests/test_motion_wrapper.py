@@ -129,6 +129,31 @@ class Wrapper(unittest.TestCase):
         motion.plan_axes(**{name: iter(values) for name, values in good.items()})
         self.assertEqual(self.call.call_args.args[2], 2)
         self.call.reset_mock()
+        for call, more in ((motion.plan_axes, {}), (motion.plan_axes, dict(line=True)), (motion.check_axes, {}), (motion.shortest_times, {})):
+            for twice in (("start", "target"), ("v_max", "j_max")):
+                shared = iter([1, 2, 3, 4])
+                with self.subTest(call=call, twice=twice), self.assertRaisesRegex(motion.InvalidInput, f"^{twice[1]} is the same iterator"):
+                    call(**{**good, **dict.fromkeys(twice, shared)}, **more)
+
+            def broken():
+                yield 0
+                raise TypeError("no number here")
+
+            class Sized:
+                def __len__(self):
+                    return 2
+
+                def __iter__(self):
+                    return broken()
+
+            for values in (broken(), Sized()):
+                with self.subTest(call=call, values=values), self.assertRaisesRegex(motion.InvalidInput, "^target .*no number here"):
+                    call(**{**good, "target": values}, **more)
+        self.call.assert_not_called()
+        again = range(1, 3)  # not an iterator: it can be read twice
+        motion.plan_axes(**dict.fromkeys(good, again))
+        self.call.assert_called_once()
+        self.call.reset_mock()
         for line in (0, 1, 2, None, "False", [], math.nan):
             with self.subTest(line=line), self.assertRaises(motion.InvalidInput):
                 motion.plan_axes(**good, line=line)

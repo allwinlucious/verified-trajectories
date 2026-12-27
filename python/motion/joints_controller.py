@@ -68,7 +68,7 @@ class JointController(_Locked):
     """Call `update` once per cycle of `cycle` seconds (1e-6 to 1e3).
 
     Any thread may call `stop`, `release` and `set_cycle` while another calls `update`. A stop that begins during an `update` brakes from the
-    next one on."""
+    next one on. A signal handler may call `stop` only: a `set_cycle` or a `release` that interrupts an `update` can be lost or make it fail."""
 
     def __init__(self, cycle):
         head, self._places = _controller(1, _number("cycle", cycle))

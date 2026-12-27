@@ -48,7 +48,9 @@ uint32_t motion_first_time_at(const motion_trajectory *MOTION_RESTRICT trajector
 /* The first time from `after` on at which the motion has the speed `speed`, with its sign, in the same way. The speed 0 asks
  * where the motion stands or turns back. Without a limit on the acceleration and the jerk the speed jumps at the start and at the end: the
  * speeds that a jump passes over, and that of the state before the motion, are never found. A motion that takes no time has only the speed that
- * motion_sample gives at 0, and the target speed. The end counts as having the target speed, which motion_sample gives there. */
+ * motion_sample gives at 0, and the target speed. The end counts as having the target speed, which motion_sample gives there.
+ * A joint that follows another one on a line starts with the speed of that one times its ratio, which can differ from its current.v by a hair.
+ * So for the speed current.v the answer can be later than 0, or found = 0. */
 uint32_t motion_first_time_at_speed(const motion_trajectory *MOTION_RESTRICT trajectory, double speed, double after,
                                     motion_instant *MOTION_RESTRICT out);
 
