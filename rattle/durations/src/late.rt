@@ -1,13 +1,20 @@
 #![dialect(Rattle)]
 
-// The search of `durations`, for joints that each have their own beginning. A common time t leaves each joint the largest binary64
+// The search of `plan`, for joints that each have their own beginning. A common time t leaves each joint the largest binary64
 // number that is not above t minus its beginning, and that is the duration that its solver is asked for.
 
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌ };
 
+ghost {
+  from Rattle.durations.specs.Late use
+    Above, All, Allowed, Arrives, At, Before, Begins, Found, Least, Moves, Nonnegative, One, Paced, Stepped,
+    Valid, Zip, exact, last, starts-at as starts_at, value
+};
+
 use crate::rest::{rest, until};
-use any_joints::step::{Joint, Motion, all_valid, needed, step};
-use durations::grid::{cycle, first, inside, least, next, word};
+use crate::step::{Joint, Motion, all_valid, needed, step};
+use crate::grid::{cycle, first, inside, least, next, word};
+use crate::plan::Error;
 use ramps::nat::{at_most, constant, decode};
 
 /// A joint, and the two numbers whose sum is the time at which it begins.
@@ -18,39 +25,30 @@ pub struct Late {
     pub d2: u64,
 }
 
-/// The two ways a request is refused.
-#[derive(Copy, Clone, Drop)]
-pub enum Error {
-    /// No joint, or a number outside the accepted range.
-    InvalidInput,
-    /// No time that the setting allows is possible up to 7000 s.
-    TrajectoryDuration,
-}
-
 /// The number of the common time (its own word, or the number of cycles), that time as a word, and for each joint its own duration, as a
 /// word, and its motion.
 pub type Answer = (u64, u64, Vec<(u64, Motion)>);
 
 #[total]
 fn positive(d: u64) -> bool
-    ensures { result ≡ true → specs.Nonnegative (specs.value d) }
-    ensures back { result ≡ false → ¬ (specs.Nonnegative (specs.value d)) }
+    ensures { result ≡ true → Nonnegative (value d) }
+    ensures back { result ≡ false → ¬ (Nonnegative (value d)) }
 {
     at_most(&constant(0, 0), &decode(d))
 }
 
 #[total]
 fn valid(l: &Late) -> bool
-    ensures { result ≡ true → specs.Valid l.now }
-    ensures back { result ≡ false → ¬ (specs.Valid l.now) }
+    ensures { result ≡ true → Valid l.now }
+    ensures back { result ≡ false → ¬ (Valid l.now) }
 {
     all_valid(&[l.joint]) && positive(l.d1) && positive(l.d2)
 }
 
 #[total]
 fn every(ls: &[Late]) -> bool
-    ensures { result ≡ true → specs.All specs.Valid ls.now }
-    ensures back { result ≡ false → ¬ (specs.All specs.Valid ls.now) }
+    ensures { result ≡ true → All Valid ls.now }
+    ensures back { result ≡ false → ¬ (All Valid ls.now) }
 {
     for l in ls {
         if !valid(l) {
@@ -64,8 +62,8 @@ fn every(ls: &[Late]) -> bool
 #[total]
 fn one<level l>(late: &Late, t: u64) -> Result<(u64, Motion), Option<u64>>
     where l >= 1, logic l
-    requires { specs.Valid late.now × (t ≤ specs.last) }
-    ensures { specs.One late.now t result }
+    requires { Valid late.now × (t ≤ last) }
+    ensures { One late.now t result }
 {
     let left = match rest(t, late.d1, late.d2) {
         None => return Err(until(0, late.d1, late.d2)),
@@ -81,8 +79,8 @@ fn one<level l>(late: &Late, t: u64) -> Result<(u64, Motion), Option<u64>>
 #[total]
 fn all<level l>(ls: &[Late], t: u64) -> Result<Vec<(u64, Motion)>, Option<u64>>
     where l >= 1, logic l
-    requires { specs.All specs.Valid ls.now × (t ≤ specs.last) }
-    ensures { specs.Stepped ls.now t result }
+    requires { All Valid ls.now × (t ≤ last) }
+    ensures { Stepped ls.now t result }
 {
     let mut out = Vec::with_capacity(ls.len());
     let mut i = 0;
@@ -101,10 +99,10 @@ fn all<level l>(ls: &[Late], t: u64) -> Result<Vec<(u64, Motion)>, Option<u64>>
 fn search<level l>(ls: &[Late], g: Option<u64>, m: u64, k: u64, t: u64) -> Option<Answer>
     where l >= 1, logic l
     requires {
-        specs.All specs.Valid ls.now × specs.Paced g × specs.Allowed g k × specs.At g k t × (specs.value m ≼ specs.exact g k)
-        × specs.Before g ls.now m k
+        All Valid ls.now × Paced g × Allowed g k × At g k t × (value m ≼ exact g k)
+        × Before g ls.now m k
     }
-    ensures { specs.Found specs.Begins g ls.now m result }
+    ensures { Found Begins g ls.now m result }
 {
     match all(ls, t) {
         Ok(found) => Some((k, t, found)),
@@ -123,18 +121,18 @@ fn search<level l>(ls: &[Late], g: Option<u64>, m: u64, k: u64, t: u64) -> Optio
 #[total]
 fn settle<level l>(late: &Late, t: u64, found: (u64, Motion)) -> (u64, Motion)
     where l >= 1, logic l
-    requires { specs.Valid late.now × (t ≤ specs.last) × specs.Begins t late.now found }
-    ensures { specs.Moves t late.now result }
+    requires { Valid late.now × (t ≤ last) × Begins t late.now found }
+    ensures { Moves t late.now result }
 {
-    prove! { specs.Above (specs.starts-at late.now ⊞ specs.value found.0) (Some t) };
+    prove! { Above (starts_at late.now ⊞ value found.0) (Some t) };
     (found.0, needed(&[late.joint], found.0, &[found.1])[0])
 }
 
 #[total]
 fn settled<level l>(ls: &[Late], t: u64, found: &[(u64, Motion)]) -> Vec<(u64, Motion)>
     where l >= 1, logic l
-    requires { specs.All specs.Valid ls.now × (t ≤ specs.last) × specs.Zip (specs.Begins t) ls.now found.now }
-    ensures { specs.Zip (specs.Moves t) ls.now result }
+    requires { All Valid ls.now × (t ≤ last) × Zip (Begins t) ls.now found.now }
+    ensures { Zip (Moves t) ls.now result }
 {
     let mut out = Vec::with_capacity(ls.len());
     let mut i = 0;
@@ -148,8 +146,8 @@ fn settled<level l>(ls: &[Late], t: u64, found: &[(u64, Motion)]) -> Vec<(u64, M
 #[total]
 fn plan<level l>(ls: &[Late], g: Option<u64>, m: u64) -> Option<Answer>
     where l >= 1, logic l
-    requires { specs.All specs.Valid ls.now × specs.Paced g × specs.Least m }
-    ensures { specs.Found specs.Moves g ls.now m result }
+    requires { All Valid ls.now × Paced g × Least m }
+    ensures { Found Moves g ls.now m result }
 {
     if !at_most(&decode(m), &constant(7000, 0)) {
         return None;
@@ -172,7 +170,7 @@ fn plan<level l>(ls: &[Late], g: Option<u64>, m: u64) -> Option<Answer>
 #[total]
 pub fn arrive<level l>(ls: &[Late], g: Option<u64>, m: u64) -> Result<Answer, Error>
     where l >= 1, logic l
-    ensures { specs.Arrives g ls.now m result }
+    ensures { Arrives g ls.now m result }
 {
     let paced = match g {
         None => true,

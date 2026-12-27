@@ -10,8 +10,7 @@ change before a useful bound can be proved, and the order of the work that is le
 the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **Two calls for one joint have one proved limit on all of their exact work:** a stop, from every state that is not outside the limits,
 [at most 3,186,081 steps](../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop) (1,857,203 where it runs no search; for limits as they usually are, not for an infinite or a zero acceleration limit, or a zero jerk limit), and a cycle that follows its motion,
 [at most 1,168,340, or 2,675,235 for a motion planned with a timing, and 93,000 more with a way back](../spec/determinism-and-running-time.md#the-work-of-a-following-cycle). Such a cycle computes in buffers of 340 limbs, on numbers of
-at most 260, and asks for no memory, which is tested ([spec](../spec/determinism-and-running-time.md#a-following-cycle)). In `recovery`, `multi_axis` and `plan` no clause counts the work inside a probe. The pattern for both is a small package,
-[`rattle/determinism_and_steps`](../rattle/determinism_and_steps/NOTES.md). For the rest, planning above all, equal bits are tested
+at most 260, and asks for no memory, which is tested ([spec](../spec/determinism-and-running-time.md#a-following-cycle)). In `recovery`, `multi_axis` and `plan` no clause counts the work inside a probe. For the rest, planning above all, equal bits are tested
 ([`tests/check_repeat.py`](../tests/check_repeat.py)), and the step counts below are read from the code and from a model of the search rule
 ([`tests/search_probes.py`](../tests/search_probes.py)).
 
@@ -59,10 +58,9 @@ bound of the width of the first bracket, `2·10^17` to `9.2·10^18` probes. The 
 | `(word of 1e-6, word of 1e9)`: `multi_axis`, the speed along a line | eightfold | 78 |
 
 `tests/test_search_probes.py` checks these numbers, checks the model against trying every answer and every guess
-on small brackets, and checks that the model has the constants of the pattern's counted search. That the pattern's
-search still has the text of `ramps/src/motion.rt` is printed by `python tests/search_probes.py compare`. The
+on small brackets, and checks that the model has the constants of the search of `ramps/src/motion.rt`. The
 other copies of the rule were read by hand. For the first row **93 is proved**: for the shipped search of `ramps`,
-which counts, and in the pattern package; for every bracket inside it.
+which counts; for every bracket inside it.
 
 **Inputs that reach it.** A guess of 0, or any guess at or beyond an end, with an answer far from that end. A
 duration of one second in `(0, word of 2^44)` with a guess of 0 takes 84 probes. The guess functions return 0 when
@@ -187,11 +185,11 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fixed_duration_general | `src/check.rt` | `halve` | recursion | 1 | halvings left | 429 together with `lower` | a whole solve of one joint in a given duration |
 | fixed_duration_general | `src/check.rt` | `halve_middle` | recursion | 1 | halvings left | 429 together with `lower`, and never beside `halve` | a whole solve of the middle |
 | fixed_duration_general | `src/directional.rt` | `descend` | recursion | 1 | eight times the halvings left, and the halvings at a time | 6 steps of 64 halvings, 7 of 8 and 7 of one, and one more that ends each kind: 23 | one question to the exact table of both directions |
-| any_joints | `src/step.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
-| any_joints | `src/step.rt` | `step` | loop | 1 | `length joints - i` | `n` | one step of one joint |
-| any_joints | `src/step.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` at most |
+| durations | `src/step.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
+| durations | `src/step.rt` | `step` | loop | 1 | `length joints - i` | `n` | one step of one joint |
+| durations | `src/step.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` at most |
 | durations | `src/grid.rt` | `over` | recursion | 1 | `left`: 33 | 33 | one exact compare |
-| durations | `src/plan.rt` | `search` | recursion | 1 | `remaining`: `16 n` | `16 n + 1` durations asked, in the contract | one `step` of `any_joints`, one `over` |
+| durations | `src/plan.rt` | `search` | recursion | 1 | `remaining`: `16 n` | `16 n + 1` durations asked, in the contract | one `step` of `durations::step`, one `over` |
 | fixed_duration_state | `src/solve.rt` | `level` | recursion | 1 | `left`: 63 | 63 | one exact test |
 | fixed_duration_state | `src/solve.rt` | `slope` | recursion | 1 | `left`: 63 | 63 | one exact test |
 | fixed_duration_state | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test |
@@ -247,10 +245,10 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/slices.rt` | `group_stays` | loop | 1 | `length joints - i` | `n`, or up to the first joint of the group that changed | compares of one joint |
 | joint_loop | `src/slices.rt` | `first_leaves` | loop | 2 | `n - i`, and `n - k` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | joint_loop | `src/slices.rt` | `calculate` | loop | 2 | `length joints - i` | `n` | one copy of a joint, or of a motion |
-| late_durations | `src/plan.rt` | `every` | loop | 1 | the joints left | `n` | one test |
-| late_durations | `src/plan.rt` | `all` | loop | 1 | `length ls - i` | `n`, or up to the first joint without a motion at that time | one `step` of `any_joints` for one joint, and the duration that the time leaves it, on exact numbers |
-| late_durations | `src/plan.rt` | `settled` | loop | 1 | `length ls - i` | `n` | one `needed` of `any_joints` for one joint |
-| late_durations | `src/plan.rt` | `search` | recursion | 1 | the words up to that of 7000 s: each round asks for a later time | no better bound in the contract. Each round passes one place where a joint is blocked, of which `durations` counts at most 16 for a joint; that this carries over is not proved | one `all` |
+| durations | `src/late.rt` | `every` | loop | 1 | the joints left | `n` | one test |
+| durations | `src/late.rt` | `all` | loop | 1 | `length ls - i` | `n`, or up to the first joint without a motion at that time | one `step` of `durations::step` for one joint, and the duration that the time leaves it, on exact numbers |
+| durations | `src/late.rt` | `settled` | loop | 1 | `length ls - i` | `n` | one `needed` of `durations::step` for one joint |
+| durations | `src/late.rt` | `search` | recursion | 1 | the words up to that of 7000 s: each round asks for a later time | no better bound in the contract. Each round passes one place where a joint is blocked, of which `durations` counts at most 16 for a joint; that this carries over is not proved | one `all` |
 | outside_joints | `src/joints.rt` | `one_strays` | loop | 1 | the joints left | `n` | one `check` |
 | outside_joints | `src/joints.rt` | `all_ready` | loop | 1 | the joints left | `n` | one way back of `outside`, for a joint outside |
 | outside_joints | `src/joints.rt` | `late` | loop | 1 | the joints left | `n` | one test |
@@ -331,7 +329,7 @@ paths, read from the code:
   runs three searches whose every probe is a loop over the joints.
 - `plan_joints` plans every joint alone and then the group with `plan_axes`, or with `group_motion` if it moves or has a setting: the searches of [`durations`](../rattle/durations/NOTES.md), which end after a stated number of steps. Its own loops are over the joints, and one is
   over all pairs of them.
-- With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then the common time by the rounds of `late_durations`. That they end is proved. That there are at most `17 n + 1` for `n` joints is an argument in [the spec](../spec/start-outside.md), point 10, not proved.
+- With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then the common time by the rounds of `durations::late`. That they end is proved. That there are at most `17 n + 1` for `n` joints is an argument in [the spec](../spec/start-outside.md), point 10, not proved.
   Where a joint has no speed or acceleration limit, or a zero limit, there can be a second such search, for the joints that surely keep below the numbers in their place. Joints on a line are one joint in both.
 - The loop for several joints (`joint_loop`) runs for each joint what the one-joint `update` runs, or one sample of its motion in the group. Its own loops are over the joints, and in a
   cycle that plans one is over all pairs of them. Its C functions work in the caller's places and touch only those of the joints in use.
@@ -380,7 +378,7 @@ functions run only on narrow conditions (near `7000 s`, near the capacity of a m
 
 | What | Why no useful bound can be proved as it is | The change |
 |---|---|---|
-| Every search but that of `ramps`, that of `recovery`, the two of `multi_axis` and the two of `motion`, which have it (16 recursions and 2 loops were counted, these among them) | The measure is the width of the bracket | **Program**: the search returns its count, as the pattern does, and its caller drops it. One addition per probe. Or proofs only: a measure of the pattern's kind, which then appears in no theorem. A plain bisection after a failed guess would lower 85 to about 64, at the cost of the two-probe case |
+| Every search but that of `ramps`, that of `recovery`, the two of `multi_axis` and the two of `motion`, which have it (16 recursions and 2 loops were counted, these among them) | The measure is the width of the bracket | **Program**: the search returns its count, as that of `ramps` does, and its caller drops it. One addition per probe. Or proofs only: a measure of the kind of `ramps`, which then appears in no theorem. A plain bisection after a failed guess would lower 85 to about 64, at the cost of the two-probe case |
 | The limb loops of `ramps` on the heap | Each operation bounds the length of its result (`limbs`), but the solvers do not carry the bound to their searches. **Done for the cycle**, in buffers (`ramps::fixed`) | **Contracts and proofs**: the clause `limbs` at each use in the solvers; then numbers that the caller lends, as in the cycle ([what the forms cost](../rattle/ramps/NOTES.md#numbers-without-the-heap)) |
 | The older numbers | Lengths and depths follow from sizes that their users do not state; recursion uses a frame per word | **Program**: replace them by the limb numbers, as the moving-state solvers already did. Otherwise size clauses through their seven users |
 | The allocator | Its work is not a step of this code, and a refusal aborts. **Out of `sample`, `duration`, `sample_cycle`, `ended` and the `update` that follows**; still in `plan`, `stop` and the solvers | **Program**: as above |
@@ -436,7 +434,7 @@ separate line of work: each step also states one answer for the functions it tou
    count. `velocity_state`, which answers position control without a jerk limit too, inherits the counted search of `ramps`; under limits per direction
    `velocity_state` adds its own search for a shortened last ramp, counted too (at most 63 probes after each solve). `position` and
    `position_jerk` need the older numbers replaced. `position_jerk_general` gets a
-   count in each of its searches (the pattern's proof with the bracket of each); the float loops are ranges.
+   count in each of its searches (the proof of `ramps` with the bracket of each); the float loops are ranges.
 5. **The solvers for several joints**: `multi_axis` and `plan_axes`, with the number of joints as a parameter
    of the bound and a `requires` on it where only `ffi` bounds it today.
 
@@ -451,7 +449,6 @@ step on a named machine.
     docker compose run --rm py python -m unittest discover -s tests -p 'test_loop_inventory.py'
     docker compose run --rm py python -m unittest discover -s tests -p 'test_repeat_checker.py'
     docker compose run --rm py python tests/search_probes.py            # the worst cases of the model
-    docker compose run --rm py python tests/search_probes.py compare    # the pattern's search against the shipped one
     docker compose run --rm py python tests/loops.py compare            # the sources against the table above; fails on a difference
     docker compose run --rm rattle python3 tests/check_repeat.py        # needs build/libmotion.so
     docker compose run --rm py python -m unittest discover -s tests -p 'test_cycle_cost_checker.py'
@@ -475,6 +472,6 @@ The answers of two builds of the library, bit for bit:
     MOTION_LIBRARY=build/libmotion.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/answers_digest.py write > build/after.txt
     docker compose run --rm py python tests/answers_digest.py compare build/before.txt build/after.txt
 
-The proofs of the pattern: `bazel build //determinism_and_steps` in `rattle/`, as for every crate
-([reproduce.md](reproduce.md)), and `tests/pattern_refused.sh` for the wrong programs that its contracts refuse;
-`tests/cycle_refused.sh` does the same for the contracts of a following cycle in `motion`. Both change a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
+The proofs of the two theorems of `velocity`: `bazel build //velocity` in `rattle/`, as for every crate
+([reproduce.md](reproduce.md)).
+`tests/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.

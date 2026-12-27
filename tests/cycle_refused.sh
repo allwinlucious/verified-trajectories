@@ -8,7 +8,7 @@
 #
 # The changes are made in a copy of rattle/ in build/refused/cycle (tests/on_a_copy.sh), never in the sources that are checked out.
 # BAZEL is the command to use, "bazel" if unset; OPTIONS holds the options for all its commands and
-# BUILD_OPTIONS those that only a build takes, as in tests/pattern_refused.sh. Needs python3.
+# BUILD_OPTIONS those that only a build takes. Needs python3.
 set -uo pipefail
 . "$(dirname "$0")/on_a_copy.sh"
 work_on_a_copy cycle motion

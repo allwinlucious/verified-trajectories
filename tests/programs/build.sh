@@ -10,7 +10,7 @@
 # build and takes the link away again. The program lands in build/.
 #
 # BAZEL is the command to use, "bazel" if unset; OPTIONS holds the options for all its commands and
-# BUILD_OPTIONS those that only a build takes, as in tests/pattern_refused.sh.
+# BUILD_OPTIONS those that only a build takes.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 programs=(cycle_cost)
