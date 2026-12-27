@@ -1,14 +1,18 @@
 #![dialect(Rattle)]
 
-// One joint in exactly a given duration, for joints in velocity control or without a jerk limit. All tests are exact.
+// One joint in exactly a given duration, for joints in velocity control or without a jerk limit. A test compares enclosures, and exact numbers where
+// those do not tell.
 
+use crate::near::{self, Block, Climb, Rate};
 use ramps::input::{finite, limit, within};
 use position_jerk_general::model::leq;
+use position_jerk_general::solve::probe;
 use ramps::nat::{D, at_most, constant, copy, decode, difference, minus, plus, sub, times};
+use ramps::near as rough;
 use std::marker::Model;
 
 ghost { use Rattle.fixed_duration_state.specs.Both as wide };
-ghost { from reals.Rational.Rat use leb as qleb, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use leb as qleb, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌//◌ };
 
 /// One joint, as binary64 words. `p` and `q` are the start and the target of the integral of x, `u` and `w` the start and the
 /// end of x, `m` its limit and `r` the limit on its rate. With `ramp`, a speed goes from `p` to `q` at one acceleration of at most
@@ -225,9 +229,9 @@ fn barred(q: Both, down: bool, t: u64) -> bool
     !reaches(&n, &b, &c, &m, &span(q, before)) && !reaches(&n, &b, &c, &m, &span(q, t))
 }
 
-// Whether the joint is blocked at t in the way k.
+// Whether the joint is blocked at t in the way k, on exact numbers.
 #[total]
-fn stands(q: Both, k: Way, t: u64) -> bool
+fn stands_exact(q: Both, k: Way, t: u64) -> bool
     ensures { result ≡ wide.stands q k t }
 {
     match k {
@@ -237,32 +241,167 @@ fn stands(q: Both, k: Way, t: u64) -> bool
     }
 }
 
-// The last word of [lo, hi) with a level that fits: at most `left` steps.
+// Only `Short` is a way of a joint with `ramp`.
 #[total]
-fn level(e: &D, b: &D, c: &D, m: &D, s: &D, lo: u64, hi: u64, left: u64) -> u64
-    requires { (e.now.1 ≤ 2148) × (b.now.1 ≤ 1074) × (c.now.1 ≤ 1074) × (m.now.1 ≤ 1074) × (s.now.1 ≤ 2148) }
-    requires bracket { (lo < hi) × (hi < 2 ^ 63) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) }
-    requires low { specs.fits e.now.0 b.now.0 c.now.0 m.now.0 s.now.0 (specs.value lo) ≡ true }
-    requires high { specs.fits e.now.0 b.now.0 c.now.0 m.now.0 s.now.0 (specs.value hi) ≡ false }
-    ensures { specs.Split (λ x. specs.fits e.now.0 b.now.0 c.now.0 m.now.0 s.now.0 (specs.value x)) hi result }
+fn block(q: Both, k: Way) -> Block
+    requires { (q.0 ≡ false) ⊎ (k ≡ types.Short) }
+    ensures { (t : ℕ) → wide.holds result t ≡ wide.stands q k t }
 {
-    if hi == lo + 1 { return lo; }
-    let mid = lo + (hi - lo) / 2;
-    if fits(e, b, c, m, s, &decode(mid)) { level(e, b, c, m, s, mid, hi, left - 1) } else { level(e, b, c, m, s, lo, mid, left - 1) }
+    let r = rough::decode(q.r);
+    let down = match k {
+        Way::Short => {
+            let o = rough::constant(0, 0);
+            let n = if q.ramp { rough::sub(&rough::decode(q.q), &rough::decode(q.p)) } else { rough::sub(&rough::decode(q.w), &rough::decode(q.u)) };
+            return Block { short: true, r, n, b: rough::copy(&o), c: rough::copy(&o), m: o };
+        }
+        Way::High => false,
+        Way::Low => true,
+    };
+    let way = rough::sub(&rough::decode(q.q), &rough::decode(q.p));
+    let e = near::turned(down, rough::times(&r, &way));
+    let b = near::turned(down, rough::decode(q.u));
+    let c = near::turned(down, rough::decode(q.w));
+    let n = near::need(&e, &b, &c);
+    Block { short: false, r, n, b, c, m: rough::decode(limit_of(q, down)) }
 }
 
-// The last word of [lo, hi) that is an acceleration small enough: at most `left` steps.
 #[total]
-fn slope(e: &D, r: &D, t: &D, lo: u64, hi: u64, left: u64) -> u64
-    requires { (e.now.1 ≤ 2148) × (r.now.1 ≤ 1074) × (t.now.1 ≤ 1074) }
-    requires bracket { (lo < hi) × (hi < 2 ^ 63) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) }
-    requires low { specs.gentle e.now.0 r.now.0 t.now.0 (specs.value lo) ≡ true }
-    requires high { specs.gentle e.now.0 r.now.0 t.now.0 (specs.value hi) ≡ false }
-    ensures { specs.Split (λ x. specs.gentle e.now.0 r.now.0 t.now.0 (specs.value x)) hi result }
+fn holds(q: Both, k: Way, z: &Block, t: u64) -> bool
+    requires same { (t : ℕ) → wide.holds z.now t ≡ wide.stands q k t }
+    ensures { result ≡ wide.stands q k t }
+{
+    match near::holds(z, t) { Some(x) => x, None => stands_exact(q, k, t) }
+}
+
+#[total]
+fn stands(q: Both, k: Way, t: u64) -> bool
+    ensures { result ≡ wide.stands q k t }
+{
+    if q.ramp {
+        match k { Way::Short => {} _ => { return false; } }
+    }
+    holds(q, k, &block(q, k), t)
+}
+
+#[total]
+fn climb(q: Both, down: bool, t: u64) -> Climb
+    ensures { result ≡ wide.climb q down t }
+{
+    let r = rough::decode(q.r);
+    let way = rough::sub(&rough::decode(q.q), &rough::decode(q.p));
+    Climb {
+        e: near::turned(down, rough::times(&r, &way)),
+        b: near::turned(down, rough::decode(q.u)),
+        c: near::turned(down, rough::decode(q.w)),
+        m: rough::decode(limit_of(q, down)),
+        s: rough::times(&r, &rough::decode(t)),
+    }
+}
+
+#[total]
+fn climbs(q: Both, down: bool, t: u64, z: &Climb, x: u64) -> bool
+    requires same { z.now ≡ wide.climb q down t }
+    ensures { result ≡ wide.climbs (wide.climb q down t) x }
+{
+    if let Some(r) = near::fits(z, x) { return r; }
+    let e = turned(down, times(&decode(q.r), &way(q)));
+    let b = turned(down, decode(q.u));
+    let c = turned(down, decode(q.w));
+    fits(&e, &b, &c, &decode(limit_of(q, down)), &span(q, t), &decode(x))
+}
+
+#[total]
+fn rate(q: Both, down: bool, t: u64) -> Rate
+    ensures { result ≡ wide.rate q down t }
+{
+    let way = rough::sub(&rough::decode(q.q), &rough::decode(q.p));
+    Rate { e: near::turned(down, way), r: rough::decode(q.r), t: rough::decode(t) }
+}
+
+#[total]
+fn rates(q: Both, down: bool, t: u64, z: &Rate, x: u64) -> bool
+    requires same { z.now ≡ wide.rate q down t }
+    ensures { result ≡ wide.rates (wide.rate q down t) x }
+{
+    if let Some(r) = near::gentle(z, x) { return r; }
+    gentle(&turned(down, way(q)), &decode(q.r), &decode(t), &decode(x))
+}
+
+// The next word that a search over (lo, hi) tests, and the step after it. It leaves at most 2^(left - 1) words on either side, so that `left` tests are
+// always enough. Within that it goes to a word a little below the guess while the words below are many, and then as `probe` does.
+#[total]
+fn pick(lo: u64, hi: u64, guess: u64, step: u64, left: u64) -> (u64, u64)
+    requires { (lo + 1 < hi) × (hi ≤ 4746794007248502784) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (0 < step) × (step ≤ 4805340802404319232) }
+    ensures inside { (0 < left) × (lo < result.0) × (result.0 < hi) }
+    ensures halves { (result.0 ≤ lo + 2 ^ (left - 1)) × (hi ≤ result.0 + 2 ^ (left - 1)) }
+    ensures step { (0 < result.1) × (result.1 ≤ 4805340802404319232) }
+{
+    let half = 1u64 << (left - 1) as u32;
+    let next = if guess < hi && guess > lo && guess - lo > half / 2 && guess - lo > 1048576 { (guess - 1048576, step) } else { probe(lo, hi, guess, step) };
+    if next.0 - lo > half {
+        (lo + half, step)
+    } else if hi - next.0 > half {
+        (hi - half, step)
+    } else {
+        next
+    }
+}
+
+// The last word of [lo, hi) with a level that fits: at most `left` tests.
+#[total]
+fn level(q: Both, down: bool, t: u64, z: &Climb, guess: u64, step: u64, lo: u64, hi: u64, left: u64) -> u64
+    requires same { z.now ≡ wide.climb q down t }
+    requires bracket { (lo < hi) × (hi ≤ 4746794007248502784) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (0 < step) × (step ≤ 4805340802404319232) }
+    requires low { wide.climbs (wide.climb q down t) lo ≡ true }
+    requires high { wide.climbs (wide.climb q down t) hi ≡ false }
+    ensures { specs.Split (wide.climbs (wide.climb q down t)) hi result }
 {
     if hi == lo + 1 { return lo; }
-    let mid = lo + (hi - lo) / 2;
-    if gentle(e, r, t, &decode(mid)) { slope(e, r, t, mid, hi, left - 1) } else { slope(e, r, t, lo, mid, left - 1) }
+    let next = pick(lo, hi, guess, step, left);
+    let mid = next.0;
+    if climbs(q, down, t, z, mid) { level(q, down, t, z, guess, next.1, mid, hi, left - 1) } else { level(q, down, t, z, guess, next.1, lo, mid, left - 1) }
+}
+
+// The last word of [lo, hi) that is an acceleration small enough: at most `left` tests.
+#[total]
+fn slope(q: Both, down: bool, t: u64, z: &Rate, guess: u64, step: u64, lo: u64, hi: u64, left: u64) -> u64
+    requires same { z.now ≡ wide.rate q down t }
+    requires bracket { (lo < hi) × (hi ≤ 4746794007248502784) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (0 < step) × (step ≤ 4805340802404319232) }
+    requires low { wide.rates (wide.rate q down t) lo ≡ true }
+    requires high { wide.rates (wide.rate q down t) hi ≡ false }
+    ensures { specs.Split (wide.rates (wide.rate q down t)) hi result }
+{
+    if hi == lo + 1 { return lo; }
+    let next = pick(lo, hi, guess, step, left);
+    let mid = next.0;
+    if rates(q, down, t, z, mid) { slope(q, down, t, z, guess, next.1, mid, hi, left - 1) } else { slope(q, down, t, z, guess, next.1, lo, mid, left - 1) }
+}
+
+#[total]
+fn falls(q: Both) -> bool
+    ensures { result ≡ wide.falls q }
+{
+    let p = rough::decode(q.p);
+    match rough::at_most(&p, &rough::decode(q.q)) { Some(x) => !x, None => !leq(&decode(q.p), &decode(q.q)) }
+}
+
+#[total]
+fn dips(q: Both, t: u64) -> bool
+    ensures { result ≡ wide.dips q t }
+{
+    let z = climb(q, false, t);
+    if let Some(x) = near::cover(&z.b, &z.c, &z.s, &rough::constant(0, 0)) {
+        if let Some(y) = rough::at_most(&x, &z.e) { return !y; }
+    }
+    !leq(&cover(&decode(q.u), &decode(q.w), &span(q, t), &constant(0, 0)), &times(&decode(q.r), &way(q)))
+}
+
+#[total]
+fn idle(q: Both, down: bool, t: u64, z: &Rate) -> bool
+    requires { z.now ≡ wide.rate q down t }
+    ensures { result ≡ qleb (specs.turned down (wide.way q)) (0 // 1) }
+{
+    match rough::at_most(&z.e, &rough::constant(0, 0)) { Some(x) => x, None => leq(&turned(down, way(q)), &constant(0, 0)) }
 }
 
 // The motion in a duration that no way blocks.
@@ -274,19 +413,15 @@ fn row(q: Both, t: u64) -> (bool, u64)
     // 2^31, more than twice every limit.
     let top = 4746794007248502784;
     if q.ramp {
-        let down = !leq(&decode(q.p), &decode(q.q));
-        let e = turned(down, way(q));
+        let down = falls(q);
+        let z = rate(q, down, t);
         // Nothing to change: no acceleration, also for the duration 0.
-        if leq(&e, &constant(0, 0)) { return (false, 0); }
-        return (down, slope(&e, &decode(q.r), &decode(t), 0, top, 63));
+        if idle(q, down, t, &z) { return (false, 0); }
+        return (down, slope(q, down, t, &z, near::guess_slope(&z, q.r), 1, 0, top, 63));
     }
-    let s = span(q, t);
-    let whole = times(&decode(q.r), &way(q));
-    let down = !leq(&cover(&decode(q.u), &decode(q.w), &s, &constant(0, 0)), &whole);
-    let e = turned(down, whole);
-    let b = turned(down, decode(q.u));
-    let c = turned(down, decode(q.w));
-    (down, level(&e, &b, &c, &decode(limit_of(q, down)), &s, 0, top, 63))
+    let down = dips(q, t);
+    let z = climb(q, down, t);
+    (down, level(q, down, t, &z, near::guess_level(&z), 1, 0, top, 63))
 }
 
 // The motion in the duration t, or one way in which there is none.
@@ -301,12 +436,13 @@ fn ask(q: Both, t: u64) -> Result<(bool, u64), Way>
     Ok(row(q, t))
 }
 
-// The last word of [lo, hi) at which the joint is blocked in the way k: at most `left` steps.
+// The last word of [lo, hi) at which the joint is blocked in the way k: at most `left` tests.
 #[total]
-fn release(q: Both, k: Way, lo: u64, hi: u64, left: u64) -> u64
+fn release(q: Both, k: Way, z: &Block, guess: u64, step: u64, lo: u64, hi: u64, left: u64) -> u64
+    requires same { (t : ℕ) → wide.holds z.now t ≡ wide.stands q k t }
     requires {
-        (lo < hi) × (hi ≤ specs.last + 1) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (wide.stands q k lo ≡ true)
-        × ((hi ≡ specs.last + 1) ⊎ (wide.stands q k hi ≡ false))
+        (lo < hi) × (hi ≤ specs.last + 1) × (hi ≤ lo + 2 ^ left) × (left ≤ 63) × (0 < step) × (step ≤ 4805340802404319232)
+        × (wide.stands q k lo ≡ true) × ((hi ≡ specs.last + 1) ⊎ (wide.stands q k hi ≡ false))
     }
     ensures {
         (lo ≤ result) × (result < hi) × (wide.stands q k result ≡ true)
@@ -314,8 +450,9 @@ fn release(q: Both, k: Way, lo: u64, hi: u64, left: u64) -> u64
     }
 {
     if hi == lo + 1 { return lo; }
-    let mid = lo + (hi - lo) / 2;
-    if stands(q, k, mid) { release(q, k, mid, hi, left - 1) } else { release(q, k, lo, mid, left - 1) }
+    let next = pick(lo, hi, guess, step, left);
+    let mid = next.0;
+    if holds(q, k, z, mid) { release(q, k, z, guess, next.1, mid, hi, left - 1) } else { release(q, k, z, guess, next.1, lo, mid, left - 1) }
 }
 
 // The word after the durations that are blocked in the way k, from t on, or None if there is none up to 7000 s.
@@ -325,13 +462,14 @@ fn leave<level l>(q: Both, k: Way, t: u64) -> Option<u64>
     requires { wide.Valid q × (t ≤ specs.last) × (wide.stands q k t ≡ true) }
     ensures { wide.Left q t k result }
 {
-    let end = release(q, k, t, 4664418596095524865, 63);
+    let z = block(q, k);
+    let end = release(q, k, &z, near::guess_release(&z), 1, t, 4664418596095524865, 63);
     if end == 4664418596095524864 { None } else { Some(end + 1) }
 }
 
 /// The joint is asked for the duration t: its motion, or the next number to ask for, or None if nothing is left up to
 /// 7000 s. No possible duration lies between t and that number, and the joint leaves one of its 3 ways to be blocked for
-/// good. At most 63 steps either way.
+/// good. At most 63 tests of a search either way.
 #[total]
 pub fn step_both<level l>(q: Both, t: u64) -> Result<(bool, u64), Option<u64>>
     where l >= 1, logic l
