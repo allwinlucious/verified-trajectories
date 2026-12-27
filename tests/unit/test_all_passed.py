@@ -17,7 +17,8 @@ def run(workflow, last, needs, script=SCRIPT):
 
 class AllPassed(unittest.TestCase):
     FILE, LAST = "rattle.yml", "rattle"
-    JOBS = ["proofs", "attacks", "patterns", "library", "packages", "moveit", "answers", "answers-limits", "answers-durations"]
+    JOBS = ["proofs", "attacks", "patterns", "library", "packages", "moveit", "answers", "answers-limits", "answers-durations",
+            "main-library", "slower"]
 
     def setUp(self):
         self.text = (ROOT / ".github/workflows" / self.FILE).read_text()
