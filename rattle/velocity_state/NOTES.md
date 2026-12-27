@@ -147,7 +147,7 @@ rows in fractions: everything it checks for a change of velocity, the extremes o
 exactly the right starts are refused. `samestops` compares equal limits with `brake`: the same starts refused, and the
 same least time within the proved roundings of both.
 
-Not done: the library, its C and Python interfaces and the control loops do not offer this stop yet.
+The motion library uses this stop ([`sides.rt`](../motion/src/sides.rt)).
 
 ## Position control without a jerk limit
 

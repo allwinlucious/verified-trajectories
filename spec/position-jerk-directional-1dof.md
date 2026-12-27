@@ -12,8 +12,8 @@ explicit test for a duration, and the touch criterion without the quartic. With 
 `a_min = −a_max` it is the problem of [position-jerk-general-1dof.md](position-jerk-general-1dof.md).
 
 **Status.** The solver is the crate [`rattle/position_jerk_directional`](../rattle/position_jerk_directional/NOTES.md),
-proved for every input with no axiom and no unproved module. It is a text program of its own and not part of the
-motion library. [Proof status](#proof-status) lists what is proved and what is tested.
+proved for every input with no axiom and no unproved module. It has a text program of its own, and the motion
+library calls it for joints whose limits differ by direction. [Proof status](#proof-status) lists what is proved and what is tested.
 
 ## Accepted input range and errors
 
