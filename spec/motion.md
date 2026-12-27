@@ -859,7 +859,7 @@ proved, for `Line` and for a `LimitRange` that only the group has. In C and Pyth
 comes before the errors of planning. In `motion_plan_joints` and in `update` of the Python controller it also comes before a
 minimum duration that is negative or not finite. `plan_joints` in Python is the exception: it refuses a setting that is not a
 finite time above 0 before it reads the joints. An update of the C controller outside a protective stop (a stop reads no entry
-and no setting, chapter 7) refuses in this order: the call itself (changed floating-point settings, no controller or no place
+and no setting, chapter 7), passed the controller as it was set up, with all its places, refuses in this order: the call itself (changed floating-point settings, no controller or no place
 for the flags, or sizes of the arrays that do not fit: no entry, more entries than the controller has places, or an `out_count`
 other than their number), with no joint; a `cycle` of the settings that is neither 0 nor that of the controller, with no joint;
 a mode or a control that does not exist; a minimum duration that is negative or not finite, with no joint; and then the errors of
