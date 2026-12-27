@@ -1,6 +1,6 @@
 # What CI checks about the Lean proofs
 
-[`.github/workflows/lean.yml`](../.github/workflows/lean.yml) builds [`lean/`](../lean/) and runs four gates. Each has
+[`.github/workflows/lean.yml`](../.github/workflows/lean.yml) builds [`lean/`](../lean/) and runs five gates. Each has
 a test that plants faults and expects the gate to fail.
 
 | Gate | It fails when | Faults its test plants |
@@ -9,6 +9,7 @@ a test that plants faults and expects the gate to fail.
 | Package check, [`check_packages.sh`](../lean/scripts/check_packages.sh) | a package is not at its recorded commit, has a changed or added file, or its compiled files differ from [`lean/packages.sha256`](../lean/packages.sha256) | [`test_packages.sh`](../lean/scripts/test_packages.sh): a compiled file with other bytes; a new compiled file; a changed source |
 | Axiom check, [`CheckAxioms.lean`](../lean/scripts/CheckAxioms.lean) | a declaration uses `sorry` or an axiom beyond `propext`, `Classical.choice`, `Quot.sound` | [`test_check_axioms.sh`](../lean/scripts/test_check_axioms.sh): a `sorry`, an axiom, a source that nothing imports |
 | Kernel replay, [`replay.sh`](../lean/scripts/replay.sh) | Lean's kernel refuses a declaration of a compiled `Trajectories` module | [`test_replay.sh`](../lean/scripts/test_replay.sh): a "proof" of `False` written into a compiled file past the kernel, in this library and in a second one; a source that was not compiled; a build that is out of date |
+| Comparison, [`compare.sh`](../lean/scripts/compare.sh) | the library does not prove a statement of [`Promises.lean`](../lean/Promises.lean) word for word, a definition differs from the one written there, a proof uses another axiom, one of two kernels refuses it, or the theorems of the file are not those that [`promises.txt`](../lean/promises.txt) names | [`test_compare.sh`](../lean/scripts/test_compare.sh): one more hypothesis; another name; another definition under the same theorem; an axiom; a `sorry`; a "proof" of `False` past the kernel; a definition in `Promises.lean` that nothing compares; a theorem missing from it, and one that is not in the list |
 
 To run them, in `lean/`:
 
@@ -19,6 +20,7 @@ docker compose run --rm lean lake build
 docker compose run --rm lean lake env lean scripts/Statements.lean
 docker compose run --rm lean lake env lean scripts/CheckAxioms.lean
 docker compose run --rm lean scripts/replay.sh
+docker compose run --rm comparator
 ```
 
 ## The statement lock
@@ -38,6 +40,8 @@ in `lean/` after `lake build`:
 ```
 docker compose run --rm -e LEAN_STATEMENTS=update lean lake env lean scripts/Statements.lean
 ```
+
+If the theorem or definition also stands in [`Promises.lean`](../lean/Promises.lean), change it there as well.
 
 The script also fails if a module is imported that is not `Trajectories`, the toolchain's or a listed package's, so
 that nothing outside the reach of the other gates can stand under a statement.
@@ -95,12 +99,56 @@ metaprogram, the option `debug.skipKernelTC` or a changed file put there without
 **It does not guarantee:**
 
 - anything against a bug in the kernel. It is the same kernel as in the build, run again, not a second
-  implementation; its own documentation calls it "not an external verifier".
+  implementation; its own documentation calls it "not an external verifier". A second one checks the main theorems
+  ([below](#the-comparison-with-promiseslean)).
 - that what the modules import is sound. The packages are taken as their compiled files say. `replay.sh --fresh`
   replays those too; CI does so only on a manual run with `fresh_replay` ticked.
 - anything about `unsafe` and `partial` definitions, which it skips. No theorem can use them.
 - anything about axioms, which it accepts (the axiom check refuses them), or about which statements are proved (the
   statement lock does that).
+
+## The comparison with `Promises.lean`
+
+[`lean/Promises.lean`](../lean/Promises.lean) is the file to read for what is proved. It has the 32 main theorems
+without proofs, one for each promise of [`spec/motion.md`](../spec/motion.md) that is proved in Lean and two for corners
+([`spec/blend.md`](../spec/blend.md)), with every definition that they rest on, about 1,000 lines in all. It imports Mathlib and nothing of the
+library. `lake comparator`, a part of Lean since 4.35, compiles that file and then the library, in a sandbox, writes both to
+text files, and compares the statements and each definition under them. Then it gives the library's proofs of these theorems,
+with everything from Mathlib that they use, to Lean's kernel and to [nanoda](https://github.com/ammkrn/nanoda_lib), a kernel
+written separately in Rust. The toolchain contains both. `docker compose run --rm comparator` needs nothing before it: the
+service `packages`, in a container with Docker's default protections, first downloads the packages and runs the package check. If
+that fails, `docker compose logs packages` says why. [`promises.txt`](../lean/promises.txt) names the theorems, so that none can drop
+out of the file unseen.
+
+**It guarantees**, for these theorems, that the library proves what stands in the file, with `propext`, `Classical.choice` and
+`Quot.sound` only, and that a fault in one of the two kernels alone cannot let a wrong proof through.
+
+**It adds** to the other gates the second kernel, the check of what the proofs use from Mathlib, and a file that somebody can
+read. The other gates stay, as each covers what this one does not: the statement lock and the axiom check cover every public
+theorem, the kernel replay every declaration of the library, and `replay.sh --fresh` all of Mathlib that is imported.
+
+**It does not guarantee:**
+
+- anything about the Rattle programs, their contracts or the binary. It is about real numbers only. That a contract says
+  the same as a theorem here is [argued in prose](lean-to-antt.md).
+- that the statements are the right ones, or that none is missing. Left out are cases of the theorems in the file (equal limits in
+  both directions with their own formulas) and what `spec/blend.md` states with a jerk limit.
+- the meaning of Mathlib's definitions, such as the integral. The same compiled Mathlib is under the file and under the
+  library.
+- anything against a fault that both kernels share, or in the program that compares.
+
+A proof inside a definition is written as `omitted` in the file, or as its own proof, and only its statement is compared. Lean
+names such proofs after the definition that needs them first in a module.
+[`PromiseHelpers.lean`](../lean/scripts/PromiseHelpers.lean) gives them the library's names. So the gate can also fail when nothing
+changed in meaning: a message about a name that ends in `_proof_1` or the like means that a definition was moved or added, and
+that a heading of `Promises.lean` or the list in that file has to follow.
+
+The packages in `lean/.lake` have to belong to root, as `docker compose run` leaves them: the sandbox cannot read another
+user's files that only their owner may read.
+
+An image of Lean 4.35 built before this gate has no `bwrap`: run `docker compose build` once. On Linux with AppArmor,
+as on Ubuntu, the sandbox may need
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` first.
 
 ## Downloads
 
@@ -108,12 +156,12 @@ The Lean jobs and [`lean/Dockerfile`](../lean/Dockerfile) fix what they fetch as
 
 | Download | Fixed by |
 |---|---|
-| Lean toolchain, with `leanchecker` and the cache's unpacking program | SHA-256 of the release archive, checked before unpacking |
+| Lean toolchain, with `leanchecker`, `lake comparator`, `nanoda` and the cache's unpacking program | SHA-256 of the release archive, checked before unpacking |
 | `actions/checkout`, `actions/cache` | commit |
 | Mathlib and the other packages' sources | commit, in [`lake-manifest.json`](../lean/lake-manifest.json); checked again by the package check |
 | Mathlib's compiled files | no hash on the way; SHA-256 in `lean/packages.sha256`, checked before anything loads them |
 | Debian base image (Dockerfile) | digest |
-| Debian packages (Dockerfile) | apt's signature check only; versions are not fixed |
+| Debian packages (Dockerfile), with `bwrap`, the sandbox of `lake comparator` | SHA-256 of the release files of a dated archive (snapshot.debian.org), which hold the hashes of all packages |
 | The build of this project, restored from the Actions cache | **no hash.** Only a run on `main` writes it, and only the very same sources get it back |
 
 The last line saves a build of about ten minutes. The statement lock and the kernel replay run on what is restored, so
@@ -122,8 +170,8 @@ from what the sources would build; whoever can write the cache of `main` could m
 
 ## Time
 
-The gates run in three jobs side by side: `statements` (with the package check's test), `axioms` and `replay`. Then
-`build`, the check that `main` requires, passes only if all three did. Measured on a 4-processor x86-64 virtual machine
+The gates run in four jobs side by side: `statements` (with the package check's test), `axioms`, `replay` and `comparator`. Then
+`build`, the check that `main` requires, passes only if all four did. Measured on a 4-processor x86-64 virtual machine
 (Azure), in one run of all of them:
 
 | Step | Time |
@@ -137,3 +185,8 @@ The gates run in three jobs side by side: `statements` (with the package check's
 So the slowest job, the axiom check's, took about 33 minutes there. That machine is slower than GitHub's runners seem to
 be (the whole workflow before these gates took 11 to 19 minutes on GitHub), but the new workflow has not run on
 GitHub yet.
+
+`docker compose run --rm comparator`, with the 32 theorems, was measured on a PC with 4 of its processors, on a checkout without
+`lean/.lake` and with the image already built: 8 min 11 s in all. Of these, 4 min 51 s fetch, unpack and check the packages, which
+depends on the network and takes up to 0.8 GB of memory, and 3 min 9 s are the comparison itself, with up to 2.1 GB (2.5 GB with the
+file cache). `lean/.lake` then has 7.3 GB. The gate's test took about 2 min with 3 processors.
