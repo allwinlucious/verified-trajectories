@@ -1,10 +1,10 @@
 #![dialect(Rattle)]
 
-use ramps::input::{finite, limit_counted as limit};
+use ramps::input::{finite, inside_counted as inside, limit_counted as limit};
 // The operations and checks that count their steps, under their short names.
 use ramps::jump::{closes_counted as closes, jumps_counted as jumps, ramp_word_counted as ramp_word, saves_counted as saves, scale_counted as scale};
 use ramps::nat::{
-    D, at_most_counted as at_most, constant_counted as constant, decode_counted as decode, minus_counted as minus, plus_counted as plus,
+    D, at_most_counted as at_most, constant_counted as constant, copy_counted as copy, decode_counted as decode, minus_counted as minus, plus_counted as plus,
     sub_counted as sub, times_counted as times,
 };
 
@@ -23,27 +23,21 @@ fn peak(b: &D, c: &D, work: &mut u64) -> D
     ensures { specs.Max b.now.0 c.now.0 result.0 }
     ensures size { result.1 ≤ 1074 }
     ensures limbs { (b.now.2 ≤ 17) × (c.now.2 ≤ 17) → result.2 ≤ 18 }
-    ensures work { (b.now.2 ≤ 17) × (c.now.2 ≤ 17) → work.new ≤ work.old + 281 }
+    ensures work { (b.now.2 ≤ 17) × (c.now.2 ≤ 17) → work.new ≤ work.old + 104 }
     ensures least { specs.counted work.old 1 ≤ work.new }
 {
-    if at_most(b, c, work) { plus(c, &constant(0, 0, work), work) } else { plus(b, &constant(0, 0, work), work) }
+    if at_most(b, c, work) { copy(c, work) } else { copy(b, work) }
 }
 
-// The phase times of the least change by exactly d within [-low, a], each rounded down, for inputs that are already
-// checked: `low` is the word of |a_min|. The first ramp goes up to at most a, or down to at most -low. The words `from`
-// and `to`, whose difference d is near, are only for the unproved guesses.
+// `ideal` over exact numbers.
 #[total]
-fn ideal<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+fn slow(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
     -> Result<(u64, u64, u64, bool), Error>
-    where l >= 1, logic l
-    requires { (d.now.1 ≤ 3222) × (specs.BoundsIn a0 af low a j) }
+    requires { d.now.1 ≤ 3222 }
     requires room { tried.old ≤ 1000000 }
-    ensures fits { specs.ExactlyIn d.now.0 a0 af low a j result }
-    ensures exact { specs.ExactIn d.now.0 a0 af low a j result }
-    ensures pinned { specs.PinnedIn d.now.0 a0 af low a j result }
-    ensures shorter { specs.Shortens d.now.0 a0 af low a j result }
+    ensures { specs.Direct d.now.0 a0 af low a j result }
     ensures steps { tried.new ≤ tried.old + 279 }
-    ensures work { d.now.2 ≤ 18 → work.new ≤ work.old + 1390561 }
+    ensures work { d.now.2 ≤ 18 → work.new ≤ work.old + 1390207 }
     ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
     ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
     ensures onward { tried.old ≤ tried.new }
@@ -71,6 +65,37 @@ fn ideal<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u64,
             None => Err(Error::TrajectoryDuration),
         }
     }
+}
+
+// The phase times of the least change by exactly d within [-low, a], each rounded down, for inputs that are already
+// checked: `low` is the word of |a_min|. The first ramp goes up to at most a, or down to at most -low. The words `from`
+// and `to`, whose difference d is near, are only for the unproved guesses.
+#[total]
+fn ideal<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
+    -> Result<(u64, u64, u64, bool), Error>
+    where l >= 1, logic l
+    requires { (d.now.1 ≤ 3222) × (specs.BoundsIn a0 af low a j) }
+    requires room { tried.old ≤ 1000000 }
+    ensures fits { specs.ExactlyIn d.now.0 a0 af low a j result }
+    ensures exact { specs.ExactIn d.now.0 a0 af low a j result }
+    ensures pinned { specs.PinnedIn d.now.0 a0 af low a j result }
+    ensures shorter { specs.Shortens d.now.0 a0 af low a j result }
+    ensures steps { tried.new ≤ tried.old + 279 }
+    ensures work { d.now.2 ≤ 18 → work.new ≤ work.old + 1390561 }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+{
+    // `tried` counts the words of the path that answers. Those that the enclosures tried are steps on either path.
+    if let Some(e) = ramps::nat::enclosed_counted(d, work) {
+        let r = crate::near::ideal(&e, from, to, a0, af, low, a, j);
+        *work = work.saturating_add(r.1);
+        if let Some(p) = r.0 {
+            *tried += r.1;
+            return p;
+        }
+    }
+    slow(d, from, to, a0, af, low, a, j, tried, work)
 }
 
 // How far the last ramp may fall, seen in the direction of the first ramp, whose time is the word `first`: from the
@@ -132,6 +157,9 @@ fn exactly<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u6
 {
     match ideal(d, from, to, a0, af, low, a, j, tried, work) {
         Ok(q) => {
+            if crate::near::falls(a0, low, a, j, q) {
+                return Ok(q);
+            }
             let rate = decode(j, work);
             let room = fall(a0, low, a, j, q.0, q.3, work);
             if at_most(&times(&rate, &decode(q.2, work), work), &room, work) {
@@ -247,7 +275,8 @@ pub fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: 
     between_counted(d, from, to, a0, af, a, j, &mut tried, &mut work)
 }
 
-/// The same, and adds to `tried` how many words its searches tried, at most 837, and to `work` the steps of the exact numbers.
+/// The same, and adds to `tried` how many words its searches tried, without those of enclosures that did not tell, at most 837, and to `work`
+/// the steps of the exact numbers and one for each number that the enclosures try.
 #[total]
 pub fn between_counted<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
     -> Result<(u64, u64, u64, bool), Error>
@@ -265,27 +294,9 @@ pub fn between_counted<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: 
     between_sides(d, from, to, a0, af, a, a, j, tried, work)
 }
 
-// A finite number in [-low, a].
-#[total]
-fn inside(x: u64, low: u64, a: u64, work: &mut u64) -> bool
-    ensures { result ≡ true → specs.Inside x low a }
-    ensures back { result ≡ false → ¬ (specs.Inside x low a) }
-    ensures steps { work.new ≤ work.old + 154 }
-    ensures grows { work.old ≤ work.new }
-{
-    if !finite(x) {
-        return false;
-    }
-    let v = decode(x, work);
-    if !at_most(&v, &decode(a, work), work) {
-        return false;
-    }
-    at_most(&minus(decode(low, work), work), &v, work)
-}
-
 /// The fastest change of velocity within the acceleration limits [-low, a], which are both given as positive numbers,
-/// and adds to `tried` how many words its searches tried: up to three solves of at most 279, and after each at most 63
-/// words to shorten the last ramp. `work` gets the steps of the exact numbers: at most 4,527,183. With `low == a` no ramp is shortened,
+/// and adds to `tried` how many words its searches tried, without those of enclosures that did not tell: up to three solves of at most 279, and after each at most 63
+/// words to shorten the last ramp. `work` gets the steps of the exact numbers and one for each number that the enclosures try: at most 4,527,183. With `low == a` no ramp is shortened,
 /// and it is `fastest_counted`: at most 837 words and 4,241,982 steps (`plain`, `plain_work`).
 #[total]
 pub fn sides_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, low: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
@@ -351,8 +362,8 @@ pub fn fastest<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64)
     fastest_counted(v0, a0, vf, af, a, j, &mut tried, &mut work)
 }
 
-/// The same, and adds to `tried` how many words its searches tried: up to three solves of at most 279. `work` gets the steps of the exact
-/// numbers: at most 4,241,982. A change to an acceleration of 0 takes one solve (`single`): at most 279 words and 1,395,792 steps. It is the
+/// The same, and adds to `tried` how many words its searches tried, without those of enclosures that did not tell: up to three solves of at most 279. `work` gets the steps of the exact
+/// numbers and one for each number that the enclosures try: at most 4,241,982. A change to an acceleration of 0 takes one solve (`single`): at most 279 words and 1,395,792 steps. It is the
 /// program for limits per direction with the same limit in both, and its contract is proved from that one.
 #[total]
 pub fn fastest_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, a: u64, j: u64, tried: &mut u64, work: &mut u64)
@@ -386,7 +397,7 @@ pub fn fastest_directional<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64,
     fastest_directional_counted(v0, a0, vf, af, lo, hi, j, &mut tried, &mut work)
 }
 
-/// The same, and adds to `tried` how many words its searches tried, at most 1,026, and to `work` the steps of the exact numbers, at most
+/// The same, and adds to `tried` the words tried, as `sides_counted` does, at most 1,026, and to `work` those steps, at most
 /// 4,527,183. A change to an acceleration of 0 takes one solve (`single`): at most 342 words and 1,490,859 steps.
 #[total]
 pub fn fastest_directional_counted<level l>(v0: u64, a0: u64, vf: u64, af: u64, lo: u64, hi: u64, j: u64, tried: &mut u64, work: &mut u64)
@@ -453,7 +464,7 @@ pub fn stop_directional<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u
     stop_directional_counted(v0, a0, lower, upper, lo, hi, j, &mut tried, &mut work)
 }
 
-/// The same, and adds to `tried` how many words its searches tried, at most 342, and to `work` the steps of the exact numbers.
+/// The same, and adds to `tried` the words tried, as `sides_counted` does, at most 342, and to `work` those steps.
 #[total]
 pub fn stop_directional_counted<level l>(v0: u64, a0: u64, lower: u64, upper: u64, lo: u64, hi: u64, j: u64, tried: &mut u64, work: &mut u64)
     -> Result<(u64, u64, u64, bool), Error>

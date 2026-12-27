@@ -471,7 +471,7 @@ abbrev pub Fastest : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Profile →
 Fastest v0 a0 vf af a j p = FastestAt (scale v0 vf) (value vf ⊟ value v0) a0 af a j p
 ```
 
-[rattle/velocity_state/src/check.rt:342-346](../rattle/velocity_state/src/check.rt#L342-L346)
+[rattle/velocity_state/src/check.rt:353-357](../rattle/velocity_state/src/check.rt#L353-L357)
 
 ```rt
 #[total]
@@ -511,7 +511,7 @@ Between o d v0 vf a j (Err InvalidInput) = Lift ⊥
 Between o d v0 vf a j (Err TrajectoryDuration) = RefusedAt d v0 vf a j
 ```
 
-[rattle/velocity_state/src/check.rt:238-243](../rattle/velocity_state/src/check.rt#L238-L243)
+[rattle/velocity_state/src/check.rt:266-271](../rattle/velocity_state/src/check.rt#L266-L271)
 
 ```rt
 #[total]
