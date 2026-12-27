@@ -41,8 +41,8 @@ public:
     }
     const std::size_t slower = std::count_if(report.slower.begin(), report.slower.end(), [](double times) { return times > 1; });
     if (report.stretched > 0 || slower > 0)
-      RCLCPP_WARN(logger, "To keep the limits, %zu segments take longer and %zu waypoints are passed slower than given: %.2f s instead of %.2f s.",
-                  report.stretched, slower, response.trajectory->getDuration(), before);
+      RCLCPP_WARN(logger, "To keep the limits, %zu segments take longer and %zu waypoints are passed slower than given: %.2f s, %.2g s longer.",
+                  report.stretched, slower, response.trajectory->getDuration(), response.trajectory->getDuration() - before);
     response.error_code = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
   }
 };

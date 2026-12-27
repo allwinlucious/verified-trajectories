@@ -21,6 +21,6 @@ struct Slowing
   std::vector<double> least;   // what the solver was asked for, for the segment that ends in each waypoint
 };
 
-// `given` are the times from the waypoint before. The first and the last waypoint stay as they are.
+// `given` are the times from the waypoint before. The first and the last waypoint are not slowed down.
 Slowing slow_down(const std::vector<States>& waypoints, const std::vector<double>& given, const Limits& limits, const Solver& solver);
 }  // namespace motion_moveit_adapter

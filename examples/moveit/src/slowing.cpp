@@ -15,6 +15,7 @@ constexpr int MOST_STEPS = 41;      // 1.1⁴¹ is just below 50
 constexpr double ROUNDING = 1e-6;   // by which share time parameterization may pass a limit
 constexpr double WORTH = 1e-3;      // s, a smaller gain does not count
 constexpr double LONGEST = 7000;    // s, the longest motion of the library
+constexpr double SAME = 1e-9;       // s, a shorter growth is rounding
 
 using Steps = std::vector<int>;
 
@@ -71,7 +72,7 @@ public:
       const motion::Result<double> time = ask(steps, i);
       if (!time.ok())
         return failed(out, i, motion::text(time.error()));
-      out.report.stretched += time.value() > given_[i] + WORTH;
+      out.report.stretched += time.value() > given_[i] + SAME;
     }
     return out;
   }

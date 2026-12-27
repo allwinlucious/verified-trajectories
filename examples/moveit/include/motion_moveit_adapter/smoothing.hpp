@@ -27,13 +27,14 @@ struct Report
 {
   std::string error;           // empty: done
   std::vector<double> slower;  // for each waypoint, how many times slower than given it is passed
-  std::size_t stretched = 0;   // segments that take longer than given, by more than 1 ms
+  std::size_t stretched = 0;   // segments that take longer than given, by more than 1e-9 s
   std::size_t refused = 0;     // how often the library had no motion
 };
 
 // Plans each segment from waypoint to waypoint with all joints arriving together, no sooner than given, and replaces the trajectory
 // by samples of these motions. All waypoints stay among them, with the given positions. Those between the first and the last are passed
 // slower, in steps of 1.1 times up to 50 times, where the library has no motion otherwise or where that makes the whole shorter.
+// Speeds and accelerations up to a share of 1e-6 past a limit are cut to it, but for the first waypoint, also those of the last.
 // After an error the trajectory is as it was. `sample_period` is the longest time between two points of the result, in seconds.
 Report smooth(robot_trajectory::RobotTrajectory& trajectory, const Limits& limits, double sample_period = 0.01);
 }  // namespace motion_moveit_adapter
