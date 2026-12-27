@@ -391,7 +391,7 @@ while True:
 ### A loop without a controller
 
 A loop that plans in every cycle calls [`replan`](../rattle/outside/src/replan.rt) (`motion_replan` in C). With `plan` alone it may
-never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is [proved](../spec/motion.md#promise-planning-in-every-cycle-arrives) that then the motion ends, for up to `2⁵³` cycles, if the caller passes the commanded state back, keeps the target, the limits and one nominal cycle time, and gets a state from `sample` in every cycle. The motion is held together with the input it was planned for
+never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is [proved](../spec/motion.md#promise-planning-in-every-cycle-arrives) that then the motion ends, for up to `2⁵³` cycles, if the caller passes the commanded state back, keeps the target, the limits and one nominal cycle time from `1e-6` to `1e3` s (`replan` refuses any other as invalid), and gets a state from `sample` in every cycle. The motion is held together with the input it was planned for
 (`motion_held` in C, the `Trajectory` itself in Python), so a changed target or limit gives a new motion or an error. That is about the numbers that the control reads:
 velocity control reads neither the target position nor `v_max` and `v_min`, so a change of those alone can keep the motion.
 Each joint needs its own held motion and its own count. After an error the motion
