@@ -1,0 +1,550 @@
+#![dialect(Rattle)]
+
+// `read` over the enclosures of ramps, which need no memory from the heap. An answer is `None` where a comparison is
+// not known, and otherwise the one that the exact numbers of sample.rt give.
+//
+// The position is kept as its difference from a word's, as in motion::near. The state in a phase is not walked to from one
+// phase to the next. It is the state without any jerk, and for every change of the jerk on the way what that adds.
+
+ghost { from Rattle.ramps.specs use Each, Known };
+ghost { from Rattle.shared_motion.specs.Near use Meets, added };
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, neg, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+
+use crate::sample::{Shared, four, jumps, named};
+use motion::input::State;
+use motion::near::toward;
+use ramps::input::finite;
+use ramps::near::{N, at_most, constant, copy, decode, minus, plus, sub, times};
+
+type Phase = (N, u32);
+
+type Room = [Phase; 9];
+
+#[total]
+#[inline(always)]
+fn zero() -> N
+    ensures { result ≡ qzero }
+{
+    constant(0, 0)
+}
+
+#[total]
+fn empty() -> Room
+{
+    [(zero(), 0), (zero(), 0), (zero(), 0), (zero(), 0), (zero(), 0), (zero(), 0), (zero(), 0), (zero(), 0), (zero(), 0)]
+}
+
+// Writes one phase behind the first n, and returns how many there are then.
+#[total]
+#[inline(always)]
+fn add(out: &mut Room, n: usize, len: N, code: u32) -> usize
+    requires { n < 9 }
+    ensures { take result out.new ≡ take n out.old ++ ((len, code) ∷ []) }
+    ensures count { result ≡ n + 1 }
+{
+    out[n] = (len, code);
+    n + 1
+}
+
+#[total]
+#[inline(always)]
+fn signed(down: bool, x: &N) -> N
+    ensures { result ≡ specs.signed down x.now }
+{
+    if down { minus(copy(x)) } else { copy(x) }
+}
+
+#[total]
+#[inline(always)]
+fn negative(x: &N) -> Option<bool>
+    ensures { Known result (specs.negative x.now) }
+{
+    Some(!at_most(&zero(), x)?)
+}
+
+// The row numbered n < 3, or any other one as 2.
+#[total]
+fn ramps(out: &mut Room, n0: usize, down: bool, n: u64, p: &N, z: &N, h: &N, k: &N, b: &N, f: &N, s: &N) -> usize
+    requires { n0 ≤ 1 }
+    ensures { take result out.new ≡ take n0 out.old ++ specs.ramps down n p.now z.now h.now k.now b.now f.now s.now }
+    ensures count { (n0 < result) × (result ≤ n0 + 7) }
+{
+    let up: u32 = if down { 2 } else { 1 };
+    let back: u32 = if down { 1 } else { 2 };
+    let first = sub(p, &signed(down, b));
+    let last = plus(z, &signed(down, f));
+    let both = plus(p, z);
+    let rest = sub(s, &plus(&plus(&plus(&plus(&first, h), &both), k), &last));
+    let n1 = add(out, n0, first, up);
+    if n == 1 {
+        let n2 = add(out, n1, copy(h), 0);
+        let n3 = add(out, n2, copy(p), back);
+        let n4 = add(out, n3, rest, 0);
+        let n5 = add(out, n4, copy(z), back);
+        let n6 = add(out, n5, copy(k), 0);
+        add(out, n6, last, up)
+    } else if n == 0 {
+        let n2 = add(out, n1, rest, 0);
+        let n3 = add(out, n2, both, back);
+        let n4 = add(out, n3, copy(k), 0);
+        add(out, n4, last, up)
+    } else {
+        let n2 = add(out, n1, copy(h), 0);
+        let n3 = add(out, n2, both, back);
+        let n4 = add(out, n3, rest, 0);
+        add(out, n4, last, up)
+    }
+}
+
+// The phases of the row n, p, z, h, k, as `row` of phases.rt.
+#[total]
+fn row(out: &mut Room, down: bool, n: u64, p: &N, z: &N, h: &N, k: &N, b: &N, f: &N, s: &N) -> Option<usize>
+    ensures { Each result λ r. take r out.new ≡ specs.row down n p.now z.now h.now k.now b.now f.now s.now }
+    ensures count { Each result λ r. (0 < r) × (r ≤ 9) }
+{
+    if n < 3 {
+        return Some(ramps(out, 0, down, n, p, z, h, k, b, f, s));
+    }
+    let low = negative(b)?;
+    let falls = negative(f)?;
+    let open = signed(low, b);
+    let close = signed(falls, f);
+    let inner = sub(s, &plus(&open, &close));
+    let o = zero();
+    let n1 = add(out, 0, open, if low { 1 } else { 2 });
+    let n2 = ramps(out, n1, down, n - 3, p, z, h, k, &o, &o, &inner);
+    Some(add(out, n2, close, if falls { 2 } else { 1 }))
+}
+
+// From u to the level that is x beyond it, and from there to w, as `level` of phases.rt.
+#[total]
+fn level(out: &mut Room, down: bool, x: &N, u: &N, w: &N, s: &N) -> Option<usize>
+    ensures { Each result λ r. take r out.new ≡ specs.level down x.now u.now w.now s.now }
+    ensures count { Each result λ r. (0 < r) × (r ≤ 9) }
+{
+    let gap = sub(&plus(&signed(down, u), x), &signed(down, w));
+    let under = negative(&gap)?;
+    let last = signed(under, &gap);
+    let hold = sub(s, &plus(x, &last));
+    let n1 = add(out, 0, copy(x), if down { 2 } else { 1 });
+    let n2 = add(out, n1, hold, 0);
+    Some(add(out, n2, last, if under != down { 1 } else { 2 }))
+}
+
+// Whether no phase from i on is known to be negative or not known.
+#[total]
+fn onward(ps: &[Phase], i: usize) -> bool
+    requires { i ≤ length ps.now }
+    ensures { result ≡ true → specs.Onward (drop i ps.now) }
+{
+    if i >= ps.len() {
+        return true;
+    }
+    match at_most(&zero(), &ps[i].0) {
+        Some(true) => onward(ps, i + 1),
+        _ => false,
+    }
+}
+
+// x with the rate of the code times y.
+#[total]
+#[inline(always)]
+fn towards(x: N, code: u32, y: &N) -> N
+    ensures { result ≡ x ⊞ specs.sign code ⊠ y.now }
+{
+    if code == 1 {
+        plus(&x, y)
+    } else if code == 2 {
+        sub(&x, y)
+    } else {
+        x
+    }
+}
+
+// x without the rate of the code times y.
+#[total]
+#[inline(always)]
+fn against(x: N, code: u32, y: &N) -> N
+    ensures { result ≡ x ⊟ specs.sign code ⊠ y.now }
+{
+    if code == 1 {
+        sub(&x, y)
+    } else if code == 2 {
+        plus(&x, y)
+    } else {
+        x
+    }
+}
+
+// What the changes of the rate from the phase i on add by the time s, where the rate before was `from`.
+#[total]
+fn bends(ps: &[Phase], i: usize, from: u32, s: &N, a: N, w: N, d: N) -> Option<(N, N, N)>
+    requires { (i < length ps.now) × (s.now ≼ specs.lengths (drop i ps.now)) }
+    ensures { Each result λ r. (x : _) → added (r.0 ⊟ a) (r.1 ⊟ w) (r.2 ⊟ d) (specs.advance (specs.sign from) s.now x) ≡ (specs.at (drop i ps.now) s.now x).0 }
+{
+    let p = &ps[i];
+    let ss = times(s, s);
+    let sss = times(&ss, s);
+    let next_a = against(towards(a, p.1, s), from, s);
+    let next_w = against(towards(w, p.1, &ss), from, &ss);
+    let next_d = against(towards(d, p.1, &sss), from, &sss);
+    if i + 1 >= ps.len() {
+        return Some((next_a, next_w, next_d));
+    }
+    let left = sub(s, &p.0);
+    if at_most(&left, &zero())? {
+        return Some((next_a, next_w, next_d));
+    }
+    bends(ps, i + 1, p.1, &left, next_a, next_w, next_d)
+}
+
+// The state at the time s after the acceleration b, the speed w and the position 0, with what the changes of the rate add.
+#[total]
+fn moved(b: &N, w: &N, s: &N, x: &(N, N, N)) -> (N, N, N)
+    ensures {
+        (q : ℚ) → specs.state-is result.0 result.1 (q ⊞ result.2)
+            (added x.now.0 x.now.1 x.now.2 (specs.advance qzero s.now (b.now, w.now, q)))
+    }
+{
+    let next = plus(w, &times(b, s));
+    let way = times(&times(&constant(3, 0), s), &plus(w, &next));
+    (plus(b, &x.0), plus(&next, &times(&constant(1, 1), &x.1)), plus(&way, &x.2))
+}
+
+#[total]
+fn mixed(m: &N, x: &N, y: &N) -> N
+    ensures { result ≡ specs.mixed m.now x.now y.now }
+{
+    plus(x, &times(m, &sub(y, x)))
+}
+
+// Whether none of the first n phases is known to be negative or not known.
+#[total]
+fn keeps(ps: &Room, n: usize) -> bool
+    requires { n ≤ 9 }
+    ensures { result ≡ true → specs.Onward (take n ps.now) }
+{
+    onward(&ps[..n], 0)
+}
+
+// What the changes of the rate add over the first n phases, which begin without one.
+#[total]
+fn over(ps: &Room, n: usize, s: &N) -> Option<(N, N, N)>
+    requires { (0 < n) × (n ≤ 9) × (s.now ≼ specs.lengths (take n ps.now)) }
+    ensures { Each result λ r. (x : _) → added r.0 r.1 r.2 (specs.advance qzero s.now x) ≡ (specs.at (take n ps.now) s.now x).0 }
+{
+    bends(&ps[..n], 0, 0, s, zero(), zero(), zero())
+}
+
+#[total]
+#[inline(always)]
+fn nothing(x: u64) -> bool
+    ensures { result ≡ true → specs.value x ≡ qzero }
+{
+    x == 0 || x == 9223372036854775808
+}
+
+// Whether the row n has no hold in the place of what is left of the duration: then its phases last as long as that.
+#[total]
+fn lasts(n: u64, h: u64, k: u64) -> bool
+    ensures {
+        result ≡ true → (down : Bool) (p z b f s : ℚ)
+            → specs.lengths (specs.row down n p z (specs.value h) (specs.value k) b f s) ≡ s
+    }
+{
+    let i = if n < 3 { n } else { n - 3 };
+    if i == 1 { true } else if i == 0 { nothing(h) } else { nothing(k) }
+}
+
+// Whether a row takes the duration `all` with no phase of negative length.
+#[total]
+fn row_runs(down: bool, n: u64, p: u64, z: u64, h: u64, k: u64, b: &N, f: &N, all: &N) -> bool
+    ensures { result ≡ true → specs.Fills all.now (specs.row down n (specs.value p) (specs.value z) (specs.value h) (specs.value k) b.now f.now all.now) }
+{
+    if !lasts(n, h, k) {
+        return false;
+    }
+    let mut ps = empty();
+    match row(&mut ps, down, n, &decode(p), &decode(z), &decode(h), &decode(k), b, f, all) {
+        Some(n) => keeps(&ps, n),
+        None => false,
+    }
+}
+
+#[total]
+fn level_runs(down: bool, x: &N, u: &N, w: &N, all: &N) -> bool
+    ensures { result ≡ true → specs.Fills all.now (specs.level down x.now u.now w.now all.now) }
+{
+    let mut ps = empty();
+    match level(&mut ps, down, x, u, w, all) {
+        Some(n) => keeps(&ps, n),
+        None => false,
+    }
+}
+
+// Whether the rows are known to take the duration, with no phase of negative length.
+#[total]
+fn runs(m: &Shared, all: &N) -> bool
+    requires { (m.now.kind ≤ 4) × (all.now ≡ specs.whole m.now) }
+    ensures { result ≡ true → specs.Rows-fill m.now.kind m.now }
+{
+    if m.kind >= 3 {
+        return true;
+    }
+    if m.kind == 0 {
+        let b = decode(m.ra);
+        let f = decode(m.raf);
+        return row_runs(true, m.l0, m.l1, m.l2, m.l3, m.l4, &b, &f, all) && row_runs(false, m.h0, m.h1, m.h2, m.h3, m.h4, &b, &f, all);
+    }
+    let x = decode(m.l0);
+    if m.kind == 1 {
+        return level_runs(m.down == 1, &x, &decode(m.ra), &decode(m.raf), all);
+    }
+    if let Some(true) = at_most(all, &x) {
+        return true;
+    }
+    level_runs(m.down == 1, &x, &decode(m.rv), &decode(m.rvf), all)
+}
+
+#[total]
+fn blended(m: &Shared, j: &N, all: &N, s: &N) -> Option<(N, N, N)>
+    requires { (j.now ≡ specs.value m.now.j) × (all.now ≡ specs.whole m.now) × (s.now ≼ all.now) }
+    ensures { Each result λ r. specs.Rows-fill 0 m.now × Meets m.now r.0 r.1 r.2 (specs.blended m.now s.now) }
+{
+    if !lasts(m.l0, m.l3, m.l4) || !lasts(m.h0, m.h3, m.h4) {
+        return None;
+    }
+    let b = decode(m.ra);
+    let f = decode(m.raf);
+    let mut ps = empty();
+    let low = row(&mut ps, true, m.l0, &decode(m.l1), &decode(m.l2), &decode(m.l3), &decode(m.l4), &b, &f, all)?;
+    if !keeps(&ps, low) {
+        return None;
+    }
+    let x = over(&ps, low, s)?;
+    let high = row(&mut ps, false, m.h0, &decode(m.h1), &decode(m.h2), &decode(m.h3), &decode(m.h4), &b, &f, all)?;
+    if !keeps(&ps, high) {
+        return None;
+    }
+    let y = over(&ps, high, s)?;
+    let g = decode(m.weight);
+    let both = (mixed(&g, &x.0, &y.0), mixed(&g, &x.1, &y.1), mixed(&g, &x.2, &y.2));
+    Some(moved(&b, &times(j, &decode(m.rv)), s, &both))
+}
+
+#[total]
+fn levelled(m: &Shared, j: &N, all: &N, s: &N) -> Option<(N, N, N)>
+    requires { (j.now ≡ specs.value m.now.j) × (all.now ≡ specs.whole m.now) × (s.now ≼ all.now) }
+    ensures { Each result λ r. specs.Rows-fill 1 m.now × Meets m.now r.0 r.1 r.2 (specs.levelled m.now s.now) }
+{
+    let b = decode(m.ra);
+    let mut ps = empty();
+    let n = level(&mut ps, m.down == 1, &decode(m.l0), &b, &decode(m.raf), all)?;
+    if !keeps(&ps, n) {
+        return None;
+    }
+    let x = over(&ps, n, s)?;
+    Some(moved(&b, &times(j, &decode(m.rv)), s, &x))
+}
+
+// The code of the rate of the phase that holds the time s, of those from i on.
+#[total]
+fn turning(ps: &[Phase], i: usize, s: &N) -> Option<u32>
+    requires { i ≤ length ps.now }
+    ensures { Known result (specs.coded (drop i ps.now) s.now) }
+{
+    if i >= ps.len() {
+        return Some(0);
+    }
+    let p = &ps[i];
+    if !at_most(&p.0, s)? {
+        return Some(p.1);
+    }
+    turning(ps, i + 1, &sub(s, &p.0))
+}
+
+#[total]
+fn code_at(ps: &Room, n: usize, s: &N) -> Option<u32>
+    requires { n ≤ 9 }
+    ensures { Known result (specs.coded (take n ps.now) s.now) }
+{
+    turning(&ps[..n], 0, s)
+}
+
+#[total]
+fn sped(m: &Shared, j: &N, all: &N, s: &N) -> Option<(N, N, N)>
+    requires { (j.now ≡ specs.value m.now.j) × (all.now ≡ specs.whole m.now) × (s.now ≼ all.now) }
+    ensures { Each result λ r. specs.Rows-fill 2 m.now × Meets m.now r.0 r.1 r.2 (specs.sped m.now s.now) }
+{
+    let v = decode(m.rv);
+    let x = decode(m.l0);
+    let mut ps = empty();
+    let n = level(&mut ps, m.down == 1, &x, &v, &decode(m.rvf), all)?;
+    if !keeps(&ps, n) && !at_most(all, &x)? {
+        return None;
+    }
+    let way = moved(&v, &zero(), s, &over(&ps, n, s)?);
+    let code = code_at(&ps, n, s)?;
+    Some((towards(zero(), code, j), times(j, &way.0), times(&times(&constant(6, 0), j), &way.1)))
+}
+
+// The reference joint, the time s after the start.
+#[total]
+fn reference(m: &Shared, j: &N, all: &N, s: &N) -> Option<(N, N, N)>
+    requires { (j.now ≡ specs.value m.now.j) × (all.now ≡ specs.whole m.now) × (s.now ≼ all.now) × (m.now.kind ≤ 4) }
+    ensures { Each result λ r. specs.Rows-fill m.now.kind m.now × Meets m.now r.0 r.1 r.2 (specs.reference m.now s.now) }
+{
+    if m.kind == 0 {
+        blended(m, j, all, s)
+    } else if m.kind == 1 {
+        levelled(m, j, all, s)
+    } else if m.kind == 2 {
+        sped(m, j, all, s)
+    } else {
+        let x = signed(m.down == 1, &decode(m.l0));
+        let none = (zero(), zero(), zero());
+        if m.kind == 3 {
+            Some(moved(&x, &times(j, &decode(m.rv)), s, &none))
+        } else {
+            Some(moved(&zero(), &times(j, &x), s, &none))
+        }
+    }
+}
+
+// This joint while it follows the reference, times the denominator of the scale. The position is past that of the word p0.
+#[total]
+fn own(m: &Shared, j: &N, all: &N, s: &N) -> Option<(N, N, N)>
+    requires { (j.now ≡ specs.value m.now.j) × (all.now ≡ specs.whole m.now) × (s.now ≼ all.now) × (m.now.kind ≤ 4) }
+    ensures {
+        Each result λ r. specs.Rows-fill m.now.kind m.now
+            × specs.state-is r.0 r.1 (specs.value m.now.den ⊠ specs.square m.now ⊠ specs.value m.now.p0 ⊞ r.2) (specs.own m.now (specs.reference m.now s.now))
+    }
+{
+    let n = decode(m.num);
+    let r = reference(m, j, all, s)?;
+    Some((times(&n, &r.0), times(&n, &r.1), times(&n, &r.2)))
+}
+
+// The state from the end on, the time l after it.
+#[total]
+fn ended(m: &Shared, j: &N, den: &N, all: &N, l: &N) -> Option<(N, N, N, u64)>
+    requires { (j.now ≡ specs.value m.now.j) × (den.now ≡ specs.value m.now.den) × (all.now ≡ specs.whole m.now) × (m.now.kind ≤ 4) }
+    ensures {
+        Each result λ r. specs.Rows-fill m.now.kind m.now
+            × specs.state-is r.0 r.1 (specs.value m.now.den ⊠ specs.square m.now ⊠ specs.value r.3 ⊞ r.2) (specs.advance qzero l.now (specs.arrived m.now))
+    }
+{
+    let a = times(den, &decode(m.af));
+    let w = times(den, &times(j, &decode(m.vf)));
+    let r = moved(&a, &w, l, &(zero(), zero(), zero()));
+    if m.kind == 0 || m.kind == 2 || m.kind == 4 {
+        if !runs(m, all) {
+            return None;
+        }
+        return Some((r.0, r.1, r.2, m.pf));
+    }
+    let last = own(m, j, all, all)?;
+    Some((r.0, r.1, plus(&last.2, &r.2), m.p0))
+}
+
+// The exact state at the time t ≥ 0. Its position is that of the word that comes with it and what is past it.
+#[total]
+fn exact(m: &Shared, j: &N, den: &N, t: &N) -> Option<(N, N, N, u64)>
+    requires { (j.now ≡ specs.value m.now.j) × (den.now ≡ specs.value m.now.den) × (qzero ≺ j.now) × (m.now.kind ≤ 4) }
+    ensures {
+        Each result λ r. specs.Rows-fill m.now.kind m.now
+            × specs.state-is r.0 r.1 (specs.value m.now.den ⊠ specs.square m.now ⊠ specs.value r.3 ⊞ r.2) (specs.exact m.now t.now)
+    }
+{
+    let end = decode(m.t);
+    let all = times(j, &end);
+    if m.kind != 4 && at_most(t, &zero())? {
+        // Without a jerk limit the exact numbers know the acceleration there.
+        if jumps(m) || !runs(m, &all) {
+            return None;
+        }
+        return Some((times(den, &decode(m.a0)), times(den, &times(j, &decode(m.v0))), zero(), m.p0));
+    }
+    if at_most(&end, t)? {
+        return ended(m, j, den, &all, &times(j, &sub(t, &end)));
+    }
+    let r = own(m, j, &all, &times(j, t))?;
+    Some((r.0, r.1, r.2, m.p0))
+}
+
+#[total]
+fn positive(x: &N) -> bool
+    ensures { result ≡ true → qzero ≺ x.now }
+{
+    match at_most(x, &zero()) {
+        Some(false) => true,
+        _ => false,
+    }
+}
+
+// Whether the words are known to be a motion but for its rows.
+#[total]
+fn worded(m: &Shared, j: &N, den: &N) -> bool
+    requires { (j.now ≡ specs.value m.now.j) × (den.now ≡ specs.value m.now.den) }
+    ensures { result ≡ true → specs.Rows-fill m.now.kind m.now → specs.Formed m.now }
+    ensures signs { result ≡ true → (qzero ≺ j.now) × (qzero ≺ den.now) × (m.now.kind ≤ 4) }
+{
+    if !(named(m) && four(m.p0, m.v0, m.a0, m.pf) && four(m.vf, m.af, m.t, m.j) && four(m.weight, m.l0, m.l1, m.l2)
+        && four(m.l3, m.l4, m.h1, m.h2) && four(m.h3, m.h4, m.rp, m.rv) && four(m.ra, m.rvf, m.raf, m.num) && finite(m.den)
+        && positive(j) && positive(den))
+    {
+        return false;
+    }
+    match at_most(&zero(), &decode(m.t)) {
+        Some(true) => true,
+        _ => false,
+    }
+}
+
+/// Whether the words are known to be such a motion.
+#[total]
+pub fn formed(m: &Shared) -> bool
+    ensures { result ≡ true → specs.Formed m.now }
+{
+    let j = decode(m.j);
+    worded(m, &j, &decode(m.den)) && runs(m, &times(&j, &decode(m.t)))
+}
+
+/// What `read` returns, where the enclosures tell; the number of words tried; and whether the words are known to be such a motion:
+/// where they are not, no word was tried.
+#[total]
+pub fn state(m: &Shared, t: &N) -> (Option<State>, u64, bool)
+    ensures { Each result.0 λ out. specs.Read m.now t.now (Ok out) }
+    ensures most { result.1 ≤ 300 }
+    ensures formed { result.2 ≡ true → specs.Formed m.now }
+    ensures none { result.2 ≡ false → (result.1 ≡ 0) × (result.0 ≡ None) }
+{
+    let j = decode(m.j);
+    let den = decode(m.den);
+    if !worded(m, &j, &den) {
+        return (None, 0, false);
+    }
+    let end = match exact(m, &j, &den, t) {
+        Some(end) => end,
+        None => return (None, 0, false),
+    };
+    let speed = times(&den, &j);
+    let square = times(&den, &times(&constant(6, 0), &times(&j, &j)));
+    let got_a = toward(end.0, &den, 0);
+    let got_v = toward(end.1, &speed, 0);
+    let got_p = toward(end.2, &square, end.3);
+    let tried = got_a.1 + got_v.1 + got_p.1;
+    let a = match got_a.0 {
+        Some(x) => x,
+        None => return (None, tried, true),
+    };
+    let v = match got_v.0 {
+        Some(x) => x,
+        None => return (None, tried, true),
+    };
+    let p = match got_p.0 {
+        Some(x) => x,
+        None => return (None, tried, true),
+    };
+    (Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }), tried, true)
+}
