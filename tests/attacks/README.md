@@ -3,7 +3,7 @@
 A proof only shows that a program meets its contract. It says nothing if the contract also admits a wrong program. So each
 folder here but two holds deliberately wrong programs, and Rattle accepts them: they are proved to meet the clauses that a crate
 published before, or a part of its contract where the row says so. Beside them are proofs that the clauses added since refuse their answers. `joint_modes` and `joint_loop`
-have only proofs of what the contract refuses: no wrong program was found for the first, and those for the second are in `new_joint_loop` and `last_joint`.
+have only proofs of what the contract refuses: no wrong program was found for the first, and those for the second are in `new_joint_loop`, `last_joint` and `early_fault`.
 
 If a contract changes, these packages show whether it still refuses the wrong programs. Nothing here is shipped: the
 packages are linked into `rattle/` only while they build.
@@ -52,6 +52,7 @@ The first comment of each `src/lib.rt` (`src/attack.rt` for velocity and recover
 | [stop](stop/src/other.rt), `uncounted` | no wrong motion: the counters of words and steps stay as they were | `tries`: an answer that needed a search has tried two words or more |
 | [last_joint](last_joint/src/wrong.rt), `last_refused` | no wrong motion, another error: of several joints that cannot stop, the last is named and not the first | `Stopped`, in which every joint before the one named has a stop ([`later-joint-refused`](joint_loop/proofs/Refused.antt)), and `only` |
 | [last_entry](last_entry/src/wrong.rt), `last_unasked` | no wrong motion, another error: of several joints whose mode or control does not exist, the last is named and not the first. It calls the C interface, so no test runs it | `Unasked`, in which every entry before the one named asks for a joint ([`last-refused`](last_entry/proofs/First.antt), and `only-the-first-in-the-loop` for the loop) |
+| [early_fault](early_fault/src/wrong.rt), `planned_first` | no wrong motion, another error: with a minimum duration that is negative or not finite, the loop for several joints gives an error of the planner, such as `Line` with a joint, and not `InvalidInput` without one | `Uncalculated`, in which an error of the planner needs a timing that is one ([`planned-refused`](early_fault/proofs/Early.antt), and `only-unnamed` for the contract of `update`) |
 | [axes](axes/src/lib.rt) | the library's `plan_axes`, and through it the C function `motion_plan_axes`, leaves out a joint that has at most 2⁻²⁷ to go | `Arrived` in `Planned` |
 | [motion](motion/src/wrong.rt) | the library's `plan` answers "do not move, for 0 s" to moves of at most 2⁻²⁷ from rest to rest | `RestKeeps`, `Arrives` in `RestSolved` |
 | [unlimited](unlimited/src/lib.rt) | with infinite or zero limits: refuses everything for its range, calls every move impossible or every input invalid, says that every joint is there already, plans with a limit of 1 where there is none, or takes a limit that is not a number for a missing one. For many inputs the first contract allowed these answers, except the limit of 1 | the kind of the input in every clause; the named check of `LimitRange`; `stand` and `Quickest` for the limit of 1 |

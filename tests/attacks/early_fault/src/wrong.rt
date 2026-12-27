@@ -1,0 +1,56 @@
+#![dialect(Rattle)]
+
+use controller::control::Mode;
+use joint_loop::several::{Head, Held};
+use joint_loop::slices::calculate;
+use joint_modes::joints::{Error, Fault, Joint};
+use joint_modes::timing::{Timing, pace_of, timely};
+use outside_joints::timing::plan_joints_each;
+
+ghost { from Rattle.joint_loop.specs.Places use seen };
+
+/// The calculation of the loop, but a controller that follows nothing asks the planner first and looks at the timing then.
+#[total]
+pub fn planned_first<level l>(head: &Head, held: &[Held], joints: &[Joint], timing: &Timing) -> Result<Vec<Held>, Fault>
+    where l >= 1, logic l
+    requires { length held.now ≡ length joints.now }
+    ensures before { specs.CalculatesBefore (seen head.now held.now) joints.now timing.now result }
+{
+    if timely(timing) {
+        return calculate(head, held, joints, timing);
+    }
+    if let Mode::Following = head.mode {
+        return calculate(head, held, joints, timing);
+    }
+    match plan_joints_each(joints, pace_of(timing, head.cycle)) {
+        Ok(_) => Err(Fault { error: Error::InvalidInput, joint: None }),
+        Err(fault) => {
+            let joint = match fault.joint {
+                Some(m) => if m < joints.len() { Some(m) } else { None },
+                None => None,
+            };
+            Err(Fault { error: fault.error, joint })
+        }
+    }
+}
+
+#[test]
+fn blames_a_joint_for_the_minimum() {
+    use ::controller::control::Output;
+    use joint_loop::places::Place;
+    use joint_loop::several::{controller, place};
+    use joint_modes::joints::Mode as Way;
+    use motion::input::{Control, Input, Limits, State};
+    let mut places: [Place<Held, Output>; 2] = [place(); 2];
+    let Ok(head) = controller(&mut places, 0.001) else { panic!() };
+    let held = [places[0].now, places[1].now];
+    let limits = Limits { v_max: 1.0, a_max: 2.0, j_max: 10.0, v_min: 0.0, a_min: 0.0 };
+    let joint = |v: f64| Joint {
+        mode: Way::Line,
+        input: Input { control: Control::Position, current: State { p: 0.0, v, a: 0.0 }, target: State { p: 10.0, v: 0.0, a: 0.0 }, limits },
+    };
+    let joints = [joint(1.0), joint(0.0)];
+    let least = Timing { least: -1.0, whole: false };
+    assert!(matches!(calculate(&head, &held, &joints, &least), Err(Fault { error: Error::InvalidInput, joint: None })));
+    assert!(matches!(planned_first(&head, &held, &joints, &least), Err(Fault { error: Error::Line, joint: Some(1) })));
+}
