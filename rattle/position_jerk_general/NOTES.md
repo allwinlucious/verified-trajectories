@@ -244,4 +244,4 @@ binary, so its last column is the version whose input checks were still exact:
 The output is byte-identical throughout. Before it left out tests that nothing reads and probed [guesses](#guesses) first, the binary took 1.2 to 5.1 ms on the Xeon.
 
 **Nothing bounds the time of a call.** With subnormal accelerations the enclosures often don't tell and the exact solver starts over: known slow inputs take up to
-0.6 ms on the cloud machine, as before the enclosures. [Why, and what was done](../../docs/general-solver-speed.md).
+0.6 ms on the cloud machine, as before the enclosures. [Why, and what was done](../../docs/speed.md#how-the-solvers-became-faster).

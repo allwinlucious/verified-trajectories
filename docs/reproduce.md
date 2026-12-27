@@ -77,7 +77,7 @@ docker compose run --rm rattle python3 tests/stress.py position_jerk_general \
 
 ```sh
 examples/run.sh front-page                                      # the two figures of docs/math.md on the fastest move, and the rail's
-docker compose run --rm py python tools/benchmark.py front-page # the speed figure of docs/benchmark.md, from docs/benchmark-native.json
+docker compose run --rm py python tools/benchmark.py front-page # the speed figure of docs/speed.md, from docs/benchmark-native.json
 docker compose run --rm py python tools/benchmark.py animate
 examples/blender/run.sh humanoid final 1800 128                 # the README's two loops; needs Blender
 examples/blender/run.sh arm final 1800 128
@@ -153,4 +153,4 @@ docker compose run --rm py python tools/benchmark.py ruckig
 ```
 
 Speed is measured on native x86-64 Linux with [`jobs/bench_job.sh`](../jobs/bench_job.sh)
-([results](benchmark.md)).
+([results](speed.md)).

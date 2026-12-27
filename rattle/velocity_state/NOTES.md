@@ -231,7 +231,7 @@ End to end, including reading and writing text, on the 20,310 generated cases:
 | Where measured | Before | Now | Ruckig harness |
 |---|---:|---:|---:|
 | x86-64 cloud machine (Modal, gVisor, CPU not reported) | 228 µs | 7.6 µs | 8.0 µs |
-| AMD Ryzen 7 9850X3D, native ([benchmark](../../docs/benchmark.md)), startup included | 112 µs | 2.9 µs | 3.0 µs |
+| AMD Ryzen 7 9850X3D, native ([benchmark](../../docs/speed.md)), startup included | 112 µs | 2.9 µs | 3.0 µs |
 | Apple Silicon Mac, x86-64 emulated in Docker | 163 µs | 3.2 µs | not measured |
 
 Medians of 9 runs on the cloud machine and 7 on the Mac, less the run on empty input, and of 5 on the Ryzen. The output is byte-identical

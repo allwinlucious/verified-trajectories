@@ -22,7 +22,7 @@ limits exists, limits in `[1e-6, 1e9)`, a stop of at most `7e3 s`, the two error
 - A stop that is asked for again during a stop is common, so its states have float tests too. At full deceleration there is
   no first ramp, and `reaches` compares `b` itself with the limit. On the last ramp only that ramp is left and `q` is `b²` up
   to rounding: `turns`, the sign of the compensated difference of the two products, says which side the state is on. That took the time of
-  such a call from 40–65 µs to about 50 ns ([benchmark](../../docs/benchmark.md#the-stop-and-velocity-since)).
+  such a call from 40–65 µs to about 50 ns ([benchmark](../../docs/speed.md#the-stop-and-velocity-since)).
 - What `attempt` declines takes the older path in `src/motion.rt` described above: states near the smallest floats, and states a rounding
   past the last ramp of a stop, where the other first jerk is the right one and `q` is tiny.
 - `src/check.rt` decides which inputs are accepted (see "The accepted inputs" below), and `src/nat.rt` holds the
@@ -195,5 +195,5 @@ The build checks the theorem of the library `//brake:brake`, which the motion li
   off. On random stops that path had a median of 4.0, on inputs without the states that slow down already.
   With `--expect`, CI fails if random stops get less accurate again, which the contract would allow.
 
-The stop has not been timed on the PC of [docs/benchmark.md](../../docs/benchmark.md) since; that page also has the
-[timings on other machines](../../docs/benchmark.md#the-stop-and-velocity-since).
+The stop has not been timed on the PC of [docs/speed.md](../../docs/speed.md) since; that page also has the
+[timings on other machines](../../docs/speed.md#the-stop-and-velocity-since).

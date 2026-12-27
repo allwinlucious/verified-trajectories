@@ -12,7 +12,7 @@ is always built with `--unproved` and has **no verdict**.
   Python `ctypes` ~0.76 µs per call.
 - To retain the standalone executable's safety verdict and solver proofs, drive it over
   stdin/stdout pipes (~11 µs/call in one long-running process, ~0.72 µs/case native file
-  throughput per `docs/benchmark.md`). The verdict gives no service or protocol guarantee.
+  throughput per `docs/speed.md`). The verdict gives no service or protocol guarantee.
   Spawning one process per call costs milliseconds.
 - For a joined library, validate inputs in the Rattle wrapper. To check function proofs,
   supply the specs and proofs, set `proved = True` and explicitly build the library target.
@@ -97,7 +97,7 @@ Measured in the x86-64 Linux container (Ubuntu 24.04 under OrbStack on Apple sil
 | Python one-line stdin/stdout round-trip to verified binary, one process | 11.4 µs (11.2–11.7) |
 | Python spawning verified binary per call | 23.6 ms (23.5–24.0) |
 
-The container is emulated; `docs/benchmark.md` gives native x86-64 numbers (4.4 ns/call
+The container is emulated; `docs/speed.md` gives native x86-64 numbers (4.4 ns/call
 velocity solver, 0.27 ms startup), so the spawn number is inflated here. Python 3.12 in
 the image has no `Python.h` (`python3-dev` absent), so `ctypes` is the zero-dependency
 Python caller; a CPython/pybind11 extension would remove most of the ~0.7 µs marshalling

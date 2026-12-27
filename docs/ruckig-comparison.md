@@ -11,7 +11,7 @@ continuous integration gives Ruckig, random cases over the whole accepted range 
 to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **409,270 cases**, of
 which Ruckig answers 398,807. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
 for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers (for
-speed see [benchmark.md](benchmark.md)). The guaranteed stop was compared again later that day, under emulation, when it
+speed see [speed.md](speed.md)). The guaranteed stop was compared again later that day, under emulation, when it
 began to accept every state that can stop. All its inputs now cover those states too. Raw results: [ruckig-range.json](ruckig-range.json),
 [ruckig-replay.json](ruckig-replay.json).
 
@@ -80,11 +80,11 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   profile beyond it; those inputs are not compared.
 - **Position, jerk limit, moving states.** These rows are of a binary that is gone since 2026-12-26: `position_jerk_general`
   [answers the same inputs](../spec/position-jerk-state-1dof.md#who-answers-it), with a proved end error of `2⁻⁴³` of the speed limit times the duration instead of `2⁻⁴⁹`.
-- **Speed for moving states: no current comparison.** In the [full benchmark](benchmark.md#the-moving-state-binaries) the
+- **Speed for moving states: no current comparison.** In the [full benchmark](speed.md#the-moving-state-binaries) the
   versions of that time took 11 times (`position_jerk_state`) and 7 times (`position_jerk_general`) as long as Ruckig end to
   end, text included, and `velocity_state` and `position_state` about as long. All four have
-  become faster since ([general solver](general-solver-speed.md#done-enclosures-first),
-  [the other three](general-solver-speed.md#done-the-shared-faster-numbers)) and were not timed next to Ruckig again.
+  become faster since ([general solver](speed.md#enclosures-first),
+  [the other three](speed.md#shared-faster-numbers)) and were not timed next to Ruckig again.
 
 ## Where Ruckig differs from the spec
 
@@ -130,8 +130,8 @@ The comparisons from any state are also in their specs, each with its known diff
 (`position_jerk_general`) is newer than the tables above and not in them. On CI's 20,019 generated cases its durations are
 within 1.88 ulp of the optimum and Ruckig's within 10.4, except for one case of identical states, where Ruckig takes 4 s and
 the optimum is 0. An earlier version was slower than Ruckig, end to end, text included: 25 µs against 3.8 µs a case on a
-Ryzen 7 9850X3D ([benchmark](benchmark.md#the-moving-state-binaries)). The current one is
-[faster](general-solver-speed.md#done-enclosures-first) and has not been timed next to Ruckig. The wide range has not been
+Ryzen 7 9850X3D ([benchmark](speed.md#the-moving-state-binaries)). The current one is
+[faster](speed.md#enclosures-first) and has not been timed next to Ruckig. The wide range has not been
 compared.
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner

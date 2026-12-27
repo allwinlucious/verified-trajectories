@@ -18,7 +18,7 @@
 #   build/benchmark-native.md    (host metadata, Ruckig commit, and markdown tables)
 #   docs/media/benchmark-{light,dark}.png  (updated figures, marked native x86-64)
 #
-# When committing native numbers, update docs/benchmark.md in the same commit as docs/media/benchmark-{light,dark}.png.
+# When committing native numbers, update docs/speed.md in the same commit as docs/media/benchmark-{light,dark}.png.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

@@ -90,7 +90,7 @@ Time per call for one joint, next to [Ruckig](https://github.com/pantor/ruckig) 
 
 These are special cases with a solver of their own, while Ruckig runs its general one. For jerk-limited moves of a joint
 that is already moving, Ruckig was 7 to 11 times faster when last measured, on older versions and including text I/O.
-[Setup and all numbers](docs/benchmark.md), [accuracy](docs/ruckig-comparison.md).
+[Setup and all numbers](docs/speed.md), [accuracy](docs/ruckig-comparison.md).
 
 ## Building
 
