@@ -55,8 +55,8 @@ def controller_bounds(name):
 
 
 def expected_work():
-    """The rows of the table in spec/motion.md: how each begins, and its other cells as they have to be written: the
-    steps, the numbers tried and the words."""
+    """The rows of the table in spec/motion.md: its cells as they have to be written, the call with its
+    conditions, the steps, the numbers tried and the words."""
     text = (ROOT / "statements" / "controller.txt").read_text()
     follow = contract("controller", "follow_counted")
     if "ensures steps { result.3 ≤ specs.steps-of c.now }" not in follow or "ensures limbs { result.2 ≤ specs.longest-of c.now }" not in follow:
@@ -81,20 +81,22 @@ def expected_work():
         if f"ensures {clause} {{ {form} }}" not in " ".join(contract("motion", "stop_counted").split()):
             raise AssertionError(f"motion stop_counted: {clause}")
     rows = [
-        ("a cycle of a controller for one joint", own, tried, short),
+        ("a cycle of a controller for one joint that follows a motion", own, tried, short),
         ("the same, planned with a timing", shared, tried, long),
         ("the same two for a motion with a way back", f"{back:,} more", tried, "as above"),
         ("a sample at a cycle, one joint", *sample("motion")),
         ("a sample at a cycle, a joint in a group in motion", *sample("shared_motion")),
-        ("a `stop` from within its limits", searchless, 0, ""),
-        ("one with a finite `a_max`", searchless, 0, ""),
-        ("the same limits, from any other state", stop("work", "Ordinary limits.now → work.new ≤ work.old + N"),
+        ("a `stop` under equal limits from within them, all three finite and none of them 0",
+         searchless, 0, ""),
+        ("one under equal limits with a finite `a_max`, where neither `a_max` nor `j_max` is 0: from `a0 = 0`, or without a jerk limit",
+         searchless, 0, ""),
+        ("the same limits, from any other state without a way back", stop("work", "Ordinary limits.now → work.new ≤ work.old + N"),
          stop("single", "Ordinary limits.now → tried.new ≤ tried.old + N"), ""),
-        ("one with an `a_max` that is `∞` or 0", "none", any_stop, ""),
+        ("one under equal limits with an `a_max` that is `∞` or 0, or a `j_max` of 0", "none", any_stop, ""),
         ("a `stop` under limits per direction", "none", any_stop, ""),
         ("a `stop` with a way back, and every call that plans", "none", "none", ""),
     ]
-    return [(start, [c if isinstance(c, str) else f"{c:,}" for c in cells]) for start, *cells in rows]
+    return [[c if isinstance(c, str) else f"{c:,}" for c in row] for row in rows]
 
 
 class WorkInTheSpec(unittest.TestCase):
@@ -105,10 +107,9 @@ class WorkInTheSpec(unittest.TestCase):
         rows = [[c.strip() for c in line.strip("|").split("|")] for line in self.section.splitlines() if line.startswith("|")][2:]
         wanted = expected_work()
         self.assertEqual(len(rows), len(wanted))
-        for (call, *cells), (start, numbers) in zip(rows, wanted):
-            with self.subTest(call=call):
-                self.assertTrue(call.startswith(start), start)
-                self.assertEqual(cells, numbers)
+        for row, cells in zip(rows, wanted):
+            with self.subTest(call=cells[0]):
+                self.assertEqual(row, cells)
 
     def test_what_a_cycle_took_is_what_the_cycle_test_expects(self):
         checker = (ROOT / "tests" / "check_cycle_cost.py").read_text()

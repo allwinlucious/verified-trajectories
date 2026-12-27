@@ -812,9 +812,11 @@ as a whole did:
 | `SpeedLimit` | one that would pass its speed limit | never |
 | `NoMotion`, `Unbounded`, `LimitRange` | one for which `plan` answers so, or whose missing limit might be needed | `LimitRange` for joints on a line |
 
-The number of the joint has 32 bits in C. The program names the first such joint of the step that fails: the ways back come first
-(chapter 4), then each joint alone, then the group, then the speed limit until the last joint ends. So a joint that
-is too far outside is named before one with an invalid target, wherever the two stand in the list.
+The number of the joint has 32 bits in C. The program names the first such joint of the step that fails: the ways back come
+first (chapter 4), then each joint alone, then the group, then the speed limit until the last joint ends. So a joint that is too
+far outside is named before one with an invalid target, wherever the two stand in the list. Among the ways back, that of a line
+comes before those of single joints: if the joint that leads it has none, that joint is named, also when an earlier joint off
+the line has none either.
 
 For joints that start within their limits, and for the main parts, that it is the first is proved for a joint that has no motion
 alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is tested, not
@@ -1169,7 +1171,7 @@ They refuse with `InvalidInput`, and only for this:
 
 | Question | Refused |
 |---|---|
-| each | numbers that are **no motion**: one is not finite, a choice among kinds or signs is none that exists, the jerk is not positive, the duration or a phase has a negative length, the ratio of a joint in a group to its reference has a denominator that is not positive, the phases of such a joint do not take its whole duration, or the way back has a negative time or a rate that is not positive; for `extrema`, `first_time_at`, `first_time_at_speed` and `phases` also every motion with a way back |
+| each | numbers that are **no motion**: one is not finite, a choice among kinds or signs is none that exists, the jerk is not positive, the duration or a phase has a negative length, the ratio of a joint in a group to its reference has a denominator that is not positive, the phases of such a joint do not take its whole duration, or the way back is none: a time in it has a negative sign, its rate is not positive, or it only holds and yet has a first time other than 0; for `extrema`, `first_time_at`, `first_time_at_speed` and `phases` also every motion with a way back |
 | `sample` | a time that is negative or not finite; a state too large for binary64 |
 | `duration` | a duration too large for binary64 |
 | `jerk` | a time that is negative or not finite |
@@ -1588,10 +1590,10 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | the same two for a motion with a way back | 93,000 more | 600 | as above |
 | a sample at a cycle, one joint | 1,110,000 | 600 | 259 |
 | a sample at a cycle, a joint in a group in motion | 2,432,867 | 300 | 336 |
-| a `stop` from within its limits, all three finite and none of them 0 | 1,857,203 | 0 | |
-| one with a finite `a_max`, where neither `a_max` nor `j_max` is 0: from `a0 = 0`, or without a jerk limit | 1,857,203 | 0 | |
+| a `stop` under equal limits from within them, all three finite and none of them 0 | 1,857,203 | 0 | |
+| one under equal limits with a finite `a_max`, where neither `a_max` nor `j_max` is 0: from `a0 = 0`, or without a jerk limit | 1,857,203 | 0 | |
 | the same limits, from any other state without a way back | 3,186,081 | 279 | |
-| one with an `a_max` that is `∞` or 0, or a `j_max` of 0 | none | 837 | |
+| one under equal limits with an `a_max` that is `∞` or 0, or a `j_max` of 0 | none | 837 | |
 | a `stop` under limits per direction | none | 837 | |
 | a `stop` with a way back, and every call that plans | none | none | |
 
