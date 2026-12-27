@@ -769,10 +769,9 @@ far and comes back. What all motions to a target have in common is the accelerat
 halves the acceleration limit as long as a motion of the duration `T` still ends near enough to the target, and calls
 the last limit `P`. The halving also stops at the end accelerations, and at a floor far below any real acceleration.
 
-The allowed errors are measured by the motion within `P`, by its speeds and by the time, and not by the given limits
-alone. So a small move under large limits has a small allowance, until the move is so small that the floor sets it. The
-exact rule has several cases: [the contract](../rattle/fixed_duration_general/specs/Contract.antt) states it, and [the
-table of the specification](../spec/motion.md#11-all-tolerances) has the numbers.
+`P` is there for the allowed errors: they should follow the motion, and not large limits that it does not use. The exact
+rule has several cases: [the contract](../rattle/fixed_duration_general/specs/Contract.antt) states it, and [the table
+of the specification](../spec/motion.md#11-all-tolerances) has the numbers.
 
 **The end accelerations are set apart.** `P` cannot be below `|a0|`. Under a large jerk limit an end acceleration is
 gone in no time and says nothing about the motion, but `P T²` would be huge. For `a0 = 131072` and `T = 7000 s` under
