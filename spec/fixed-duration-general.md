@@ -757,8 +757,9 @@ number at `T` for the target `D` itself, with no allowance. With equal limits it
 *Which answer of one joint.* The contract of the request for one joint admits more than one answer near the edge of
 its tolerances, and the clauses 1 and 3 are stated with it: the motion of a joint in 1 meets that contract, and in 3
 that contract admits an answer that is no motion. That the text of each joint is, byte for byte, what the request
-for one joint answers at `T`, and that this answer for the joint `i` in 3 is no motion, follows from the source,
-where the group calls that very function, and is tested on every answered group. It is not proved.
+for one joint answers at `T` follows from the source, where the group calls that very function, and is tested on
+every answered group. That this answer for the joint `i` in 3 is no motion follows from the source too. Neither is
+proved.
 
 **What these guarantees leave open, and why they are worded so.**
 
@@ -770,10 +771,10 @@ where the group calls that very function, and is tested on every answered group.
 * *Exact motions, not `ok`.* The promise about earlier durations is the one of [Several joints](#several-joints):
   it speaks of motions that end exactly on target. A duration below `T` at which every joint would be `ok` only by
   its allowance is passed over; that is allowed, and no error.
-* *At `T` itself* the guarantee is the answer of each joint. That a joint with equal limits has an exact motion
-  there is not promised, as it is not in [Several joints](#several-joints).
-* *`ErrorUndecided`* is the answer of the same name for one joint, handed on with the place of the joint. In the
-  contract the answer of that joint is "no motion": the proof does not rule out that it is `ErrorImpossible`, which
+* *At `T` itself* the guarantee is, for each joint, an answer that meets its contract. That a joint with equal limits
+  has an exact motion there is not promised, as it is not in [Several joints](#several-joints).
+* *`ErrorUndecided`* is the answer of the same name for one joint, handed on with the place of the joint. The contract
+  of that joint admits "no motion" as its answer there: the proof does not rule out that it is `ErrorImpossible`, which
   would say that the rule with its allowance refuses a target that the table reaches without one. The checker
   requires `ErrorUndecided` there.
 

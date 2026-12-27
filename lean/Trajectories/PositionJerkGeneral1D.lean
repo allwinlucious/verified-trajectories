@@ -86,7 +86,7 @@ theorem Domain.upper (dom : Domain v a w f A T) (hv : Safe v a V A) (hw : Safe w
 
 def Root (D v a w f V A T : ℝ) : Prop := Directional.Root D v a w f V A A T
 
-theorem root_iff_upper (ha : 0 < A) (hv : 0 < V) (_hs : Safe v a V A) :
+theorem root_iff_upper (ha : 0 < A) (hv : 0 < V) :
     Root D v a w f V A T ↔ Upper D v a w f V A T :=
   Directional.root_iff_upper ha ha hv
 

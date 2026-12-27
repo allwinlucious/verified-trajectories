@@ -710,16 +710,6 @@ open PositionJerkState1D (vel ramps area)
 
 variable {D vMax aMax jMax T M : ℝ} {a : ℝ → ℝ}
 
-/-- A motion that attains the peak velocity `M` needs time for a full rise and fall.
-Its distance is bounded by the area of that S-curve with a cruise at `M`. -/
-theorem Moves.peak_bounds (h : Moves D vMax aMax jMax T a) (ha : 0 < aMax) (hj : 0 < jMax)
-    (_hM : 0 ≤ M) (hmax : ∀ s ∈ Icc 0 T, velocity a s ≤ M)
-    {tm : ℝ} (htm : tm ∈ Icc 0 T) (hpeak : velocity a tm = M) :
-    2 * tr aMax jMax M ≤ T ∧ D ≤ M * (T - tr aMax jMax M) := by
-  have b := PositionJerkState1D.Motion.peak_at h ha hj htm (by simpa only [vel, zero_add, hpeak] using hmax)
-  simp only [vel, zero_add, hpeak, ramps, area, sub_zero] at b
-  exact ⟨by linarith [b.1], by linarith [b.2]⟩
-
 /-! ### Minimization over the peak velocity -/
 
 private lemma tr_short {w : ℝ} (hw : w ≤ aMax ^ 2 / jMax) :

@@ -784,8 +784,8 @@ def check(inputs, outputs, narrow_outputs):
     print(dict(counts))
     print({what: seen[what] for what in sorted(seen) if what not in counts})
     missing = [what for what in REQUIRED if not seen[what]]
-    assert not missing, f"no case of: {', '.join(missing)}"
     assert not undecided, f"{undecided[0]}: a request without an answer"
+    assert not missing, f"no case of: {', '.join(missing)}"
 
 
 def narrow_rows(path):

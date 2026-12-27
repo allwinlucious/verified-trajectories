@@ -209,7 +209,7 @@ at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
 `specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
 least duration is over `7000 s`.
 
-[lean/Trajectories/PositionJerk1D.lean:957-958](../lean/Trajectories/PositionJerk1D.lean#L957-L958)
+[lean/Trajectories/PositionJerk1D.lean:947-948](../lean/Trajectories/PositionJerk1D.lean#L947-L948)
 
 ```lean
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
@@ -281,7 +281,7 @@ duration by `7e3 s`, which the Lean theorem, having no cap, does not.
 [lean/Trajectories/Brake.lean:259-262](../lean/Trajectories/Brake.lean#L259-L262)
 
 ```lean
-theorem optimal_stop (_hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
+theorem optimal_stop (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
     (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧
       IsLeast {T | Allowed v0 a0 aMax j T} Topt := by

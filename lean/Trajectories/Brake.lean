@@ -256,7 +256,7 @@ private theorem G_eq_neg_H : G a0 aMax j T = fun s => -H (-a0) aMax j T s := by
 
 /-- **The optimal stop.** Under the hypotheses of `exists_stop`, the least stopping time
 exists and is the least allowed duration. -/
-theorem optimal_stop (_hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
+theorem optimal_stop (ha : 0 < aMax) (hj : 0 < j) (hv0 : |v0| ≤ vMax)
     (ha0 : |a0| ≤ aMax) (hstate : |v0 + a0 * |a0| / (2 * j)| ≤ vMax) :
     ∃ Topt, IsLeast {T | ∃ a, Stops v0 a0 vMax aMax j T a} Topt ∧
       IsLeast {T | Allowed v0 a0 aMax j T} Topt := by
