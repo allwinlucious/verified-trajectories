@@ -75,10 +75,7 @@ and `|a| ≤ a_max`. The library takes different ones too, and chapter 9 says wh
 about equal limits. Where a theorem covers different limits, the page says so.
 
 **Without a jerk limit** (`j_max = ∞`) the acceleration may jump. It is then no part of the state: `a0` is not read, and `af` has
-to be 0. Joints on a line (chapter 5) aside, there is one exception, open as
-[issue #199](https://github.com/allwinlucious/verified-trajectories/issues/199): the question whether a start is in motion, in *a
-start next to a jump* (chapter 3), reads `a0` here too. So with `v0 = 0` an `a0` other than 0 can get the joint, or its group,
-raised limits, and with them a shorter motion, or one in place of `TrajectoryDuration`.
+to be 0. Only for joints on a line (chapter 5) `a0` can count here too.
 
 **Control.** What has to be reached is one of two things:
 
@@ -486,6 +483,10 @@ On the way to a target in motion the limits are raised by a hair if that avoids 
 - This is done if the start is within the raised limits, its settled speed included, and the motion under them is shorter by a
   factor of at least `1 + 2⁻¹⁰`, or exists within 7000 s where there was none.
 - `k` is the smallest for which that holds, in the sense that it does not hold for `k − 1`.
+- A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not count, because
+  it is not read: a request gets the same answer whatever that field holds. So with `v0 = 0` a move that needs a hair more than
+  7000 s is `TrajectoryDuration`, and so is a group in which no joint starts in motion. Such requests were answered before if `a0`
+  was not 0.
 - For one joint it is never done from rest or to rest, with a zero limit, or in position control with a finite `v_max` above
   `999999999`.
 
