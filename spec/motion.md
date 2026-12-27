@@ -1771,8 +1771,8 @@ A promise that is not in this list has a proof behind it, named under its headin
 - For joints from rest to rest (`plan_axes`), nothing says that a faster joint spends the common duration well. A joint with a
   move of 0 m takes 0 s. Without `line` each other joint takes the phases of its own fastest move, and for a faster one every
   phase time is stretched by the same factor and then rounded up by itself (`multi_axis together: exact`), so the durations
-  agree as [promised](#promise-arriving-together) and not bit for bit. With `line` the joints have the same phase times
-  (`multi_axis straight`). No other aim is stated for it.
+  agree as [promised](#promise-arriving-together) and not bit for bit. With `line` the joints that move have the same
+  phase times (`multi_axis straight`). No other aim is stated for it.
 
 **What is tested and not proved**
 
