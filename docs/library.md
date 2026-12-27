@@ -24,11 +24,13 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 
 ## Call it
 
+[Short numbered examples](../examples/library/README.md#one-subject-each) show one subject each, in Python and in C++ (the one about your own vector types only in C++), with a picture of the motion.
+
 The same move in [Python](../examples/library/move.py), [C++](../examples/library/move.cpp) and
 [Rust](../examples/library/move.rs), and the same control loop in [Python](../examples/library/loop.py),
 [C++](../examples/library/loop.cpp) and [Rust](../examples/library/loop.rs). There is one for several joints too
-([Python](../examples/library/joints.py), [C++](../examples/library/joints.cpp), [Rust](../examples/library/joints.rs)). This builds and runs them all and checks
-that the three languages print the same numbers, as CI does:
+([Python](../examples/library/joints.py), [C++](../examples/library/joints.cpp), [Rust](../examples/library/joints.rs)). This builds and runs them all, the
+numbered ones too, and checks that the languages print the same numbers, as CI does:
 
 ```sh
 docker compose -f examples/docker-compose.yml run --rm library examples/library/run.sh

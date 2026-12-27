@@ -2,8 +2,9 @@
 # Builds and runs the same move, and the same control loops for one joint and for three, in Python, C++ and Rust, and checks that all
 # three print the same numbers. Also checks the headers from C99, with tests/motion_header.c,
 # tests/motion_controller_header.c and tests/motion_joints_controller_header.c.
-# And that the library notices changed floating-point settings, with tests/float_settings.c and tests/float_settings.rs.
-# On x86-64 Linux with python3, gcc, g++ and rustc; the library is MOTION_LIBRARY, or build/libmotion.so. In Docker:
+# Runs the numbered examples in Python and C++ and compares what they print with numbers.txt.
+# Checks that the library notices changed floating-point settings, with tests/float_settings.c and tests/float_settings.rs.
+# On x86-64 Linux with python3, gcc, g++, rustc and Eigen; the library is MOTION_LIBRARY, or build/libmotion.so. In Docker:
 #     docker compose -f examples/docker-compose.yml run --rm library examples/library/run.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -24,6 +25,25 @@ gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -O2 -ffast-math -DFAST_MATH -Iincl
 "$work/c"
 rustc --edition 2021 -D warnings -L "$work" tests/float_settings.rs -o "$work/rust"
 "$work/rust"
+
+# The numbered examples: Python and C++ print the same, and what numbers.txt says.
+for source in examples/library/[0-9][0-9]_*.cpp; do
+  name=$(basename "$source" .cpp)
+  g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iinclude -isystem /usr/include/eigen3 "$source" -L"$work" -lmotion -o "$work/cpp"
+  echo "== $name"
+  "$work/cpp" | tee "$work/cpp.txt"
+  [ "$name" = 11_vectors ] || python3 "examples/library/$name.py" | diff "$work/cpp.txt" - >&2 ||
+    { echo "$name: Python (>) differs from C++ (<)" >&2; exit 1; }
+done > "$work/numbers.txt"
+diff examples/library/numbers.txt "$work/numbers.txt" || { echo "the numbered examples (>) print other numbers than numbers.txt (<)" >&2; exit 1; }
+echo "numbered examples: the same in Python and C++, and as recorded"
+
+# Example 10 with a joint that needs 10,000 s to get back to 1 m/s: it prints that error, not the rule about the start.
+slow='{MOTION_TIME, MOTION_POSITION, {0, 2, 0}, {1, 0, 0}, {1, 0.0001, INFINITY}};'
+{ echo '#include <cmath>'; sed "s|^    joints\[1\] = .*|    joints[1] = $slow|" examples/library/10_errors.cpp; } > "$work/slow.cpp"
+g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iinclude "$work/slow.cpp" -L"$work" -lmotion -o "$work/cpp"
+"$work/cpp" | tee "$work/cpp.txt"
+grep -q "joint 1: .*7000 s" "$work/cpp.txt" || { echo "10_errors.cpp does not name the joint and the 7000 s" >&2; exit 1; }
 
 # Prints the reason of a refusal, the jerk and the joints' own times.
 python3 examples/library/reasons.py

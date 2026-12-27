@@ -188,6 +188,18 @@ static void errors() {
     } catch (const std::runtime_error &error) {
         CHECK(std::strstr(error.what(), "joint 1"));
     }
+    CHECK(motion::check({MOTION_POSITION, {0, 0, 0}, {1, 1.5, 0}, {2, 5, 10}}).rule == MOTION_RULE_NONE);  // an accepted target in motion
+    // Coming back to 1 m/s takes 10,000 s. That is the error, also where check() names the start outside the limits.
+    joints[0].target = {1, 0, 0};
+    joints[1] = {MOTION_TIME, MOTION_POSITION, {0, 2, 0}, {1, 0, 0}, {1, .0001, INFINITY}};
+    const auto slow = motion::plan_joints(joints);
+    CHECK(slow.error() == Error::trajectory_duration && slow.joint() == 1);
+    CHECK(motion::check({MOTION_POSITION, joints[1].current, joints[1].target, joints[1].limits}).rule != MOTION_RULE_NONE);
+    // A joint can be named although it breaks no rule alone.
+    joints[1] = {MOTION_TIME, MOTION_POSITION, {0, 0, 1e-7}, {0, 0, 1e-7}, {1, 1, 0}};
+    const auto unexplained = motion::plan_joints(joints);
+    CHECK(unexplained.error() == Error::invalid_input && unexplained.joint() == 1);
+    CHECK(motion::check({MOTION_POSITION, joints[1].current, joints[1].target, joints[1].limits}).rule == MOTION_RULE_NONE);
     CHECK(std::strstr(motion::text(Error(77)), "not know"));  // a code of a later library
     CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {0, 3, 20}}).error() == Error::no_motion);
     CHECK(motion::plan({MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {INFINITY, INFINITY, INFINITY}}).error() == Error::unbounded);
@@ -327,6 +339,13 @@ static void joints_with_modes() {
     CHECK(planned > 300 && refused > 100 && named > 100);
 }
 
+struct Point {  // a caller's own type
+    double x, y, z;
+    static std::size_t size() { return 3; }
+    double &operator[](std::size_t i) { return i == 0 ? x : i == 1 ? y : z; }
+    const double &operator[](std::size_t i) const { return i == 0 ? x : i == 1 ? y : z; }
+};
+
 template <class V>
 static motion::Joints from(const V &x, const V &zero, const V &one) {
     return motion::Joints(3).current(x, zero, zero).target(zero, zero, zero).limits(one, one, one);
@@ -344,6 +363,15 @@ static void containers() {
     strided.current(rows.row(0), rows.row(1), rows.row(1)).target(rows.row(1), rows.row(1), rows.row(1));
     strided.limits(rows.row(2), rows.row(2), rows.row(2));
     CHECK(same(expected, strided));
+
+    // The move of examples/library/11_vectors.cpp, planned as a whole, half a second in.
+    const Eigen::Vector3d zero = Eigen::Vector3d::Zero(), v_max(1, 1, .5), a_max(3, 3, 2), j_max(20, 20, 20);
+    const auto move = motion::plan_joints(motion::Joints(3).limits(v_max, a_max, j_max).target(Point{.8, -.3, .2}, zero, zero)).value();
+    Point at{}, speed{}, change{};
+    CHECK(move.sample(.5, at, speed, change).ok());
+    char printed[80];
+    std::snprintf(printed, sizeof printed, "%.4f %.4f %.4f", at.x, at.y, at.z);
+    CHECK(std::strcmp(printed, "0.2583 -0.0861 0.0592") == 0);
 
     const auto plan = motion::plan_joints(expected).value();
     std::vector<double> p(3), v(3), a(3);
