@@ -1,0 +1,269 @@
+#![dialect(Rattle)]
+
+// Answers for a group that waits for a way back. Each met the contract of `meet`, `together` or `follow` as it was. Where a program has nothing wrong to
+// say, it answers as the library does. proofs/Waiting.antt: what refuses them.
+
+use durations::late::{Late as Asked, arrive};
+use durations::step::Joint as Question;
+use group_motion::ask::write;
+use group_motion::group::{Pace, chosen, proper, questions};
+use group_motion::line::{Error as Stuck, Fault as Refusal, Member, den};
+use group_motion::steady::{Date, dates, inert};
+use group_motion::wide::{narrow, wide};
+use joint_modes::joints::{Error, Fault, Joint, Mode, crowd, each_alone, grouped, place};
+use joint_modes::motion::Motion as Main;
+use motion::input::{Control, Input, Limits, State};
+use motion::sample::rounded;
+use outside::parts::{Lead, none};
+use outside_joints::joints::plan_joints_at;
+use outside_joints::line::{Drawn, draw, follow};
+use outside_joints::meet::meet;
+use outside_joints::together::together;
+use ramps::nat::{decode, times};
+use shared_motion::sample::Shared;
+
+const HIGH: u64 = 9223372036854775808;
+const INFINITY: u64 = 9218868437227405312;
+const LAST: u64 = 4664418596095524864;
+const THOUSAND: u64 = 4652007308841189376;
+// The largest pattern of 63 bits. As a number of the specs it is nearly 2¹⁰²⁵.
+const MOST: u64 = 9223372036854775807;
+
+/// Every group is an invalid input.
+#[total]
+pub fn invalid<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Refusal>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length inputs.now }
+    ensures { specs.Met-before inputs.now leads.now pace result }
+{
+    if let Ok(_) = questions(inputs) {
+        return Err(Refusal { error: Stuck::InvalidInput, joint: None });
+    }
+    meet(inputs, leads, pace)
+}
+
+/// An infinite minimum duration takes more than 7000 s.
+#[total]
+pub fn endless<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Refusal>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length inputs.now }
+    ensures { specs.Met-before inputs.now leads.now pace result }
+{
+    if let Pace::AtLeast(m) = pace {
+        if m.to_bits() == INFINITY {
+            if let Ok(_) = questions(inputs) {
+                return Err(Refusal { error: Stuck::TrajectoryDuration, joint: None });
+            }
+        }
+    }
+    meet(inputs, leads, pace)
+}
+
+/// A negative minimum duration is none.
+#[total]
+pub fn negative<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Refusal>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length inputs.now }
+    ensures { specs.Met-before inputs.now leads.now pace result }
+{
+    if let Pace::AtLeast(m) = pace {
+        if m.to_bits() >= HIGH {
+            if let Ok(found) = meet(inputs, leads, Pace::Fastest) {
+                return Ok(found);
+            }
+        }
+    }
+    meet(inputs, leads, pace)
+}
+
+/// One joint arrives after one cycle of more than 1000 s.
+#[total]
+pub fn long_cycle<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Refusal>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length inputs.now }
+    ensures { specs.Met-before inputs.now leads.now pace result }
+{
+    if let Pace::Cycles(x) = pace {
+        let c = x.0.to_bits();
+        if inputs.len() == 1 && x.1.to_bits() == 0 && c > THOUSAND && c <= LAST && leads[0].d1 != 0 && leads[0].d1 < HIGH && !inert(&inputs[0]) {
+            if let Ok(asked) = questions(inputs) {
+                let late = [Asked { joint: asked[0], d1: leads[0].d1, d2: leads[0].d2 }];
+                if let Ok(r) = arrive(&late, None, c) {
+                    if r.0 == c {
+                        let mut out = Vec::with_capacity(1);
+                        out.push(write(&inputs[0], r.2[0].0, asked[0], r.2[0].1));
+                        return Ok((1, out));
+                    }
+                }
+            }
+        }
+    }
+    meet(inputs, leads, pace)
+}
+
+/// Joint 0 has a zero limit and one time at which it arrives. Joint 1 is named for a limit that it does not have, though it can arrive at that time.
+#[total]
+pub fn doubts<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Shared>), Refusal>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length inputs.now }
+    ensures { specs.Met-before inputs.now leads.now pace result }
+{
+    if inputs.len() == 2 && proper(pace) {
+        if let Ok(asked) = questions(inputs) {
+            if let Date::At(t) = dates(inputs, &asked) {
+                if let Some(_) = chosen(pace, t) {
+                    if wide(&inputs[0], asked[0], t) && !wide(&inputs[1], asked[1], t) {
+                        let rest = [Asked { joint: asked[0], d1: leads[0].d1, d2: leads[0].d2 }];
+                        if let Ok(r) = arrive(&rest, None, t) {
+                            if r.0 == t {
+                                return Err(Refusal { error: Stuck::LimitRange, joint: Some(1) });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    meet(inputs, leads, pace)
+}
+
+// The ways back of the joints of the group.
+#[total]
+fn led(joints: &[Joint], leads: &[Lead]) -> Vec<Lead>
+    requires { length leads.now ≡ length joints.now }
+    ensures { result ≡ specs.led-by joints.now leads.now }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) { out.push(leads[i]); }
+        i += 1;
+    }
+    out
+}
+
+// The first joint on the line that begins at another time than after `front`.
+#[total]
+fn first_split(members: &[Member], leads: &[Lead], front: &Lead) -> Option<usize>
+    requires { length leads.now ≡ length members.now }
+    ensures { specs.First-split members.now leads.now front.now result }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && !(leads[i].d1 == front.d1 && leads[i].d2 == front.d2) { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+/// The joints on the line are compared with the last joint of the group, on the line or not.
+#[total]
+pub fn splits<level l>(joints: &[Joint], leads: &[Lead], pace: Pace) -> Result<(u64, Vec<Main>), Fault>
+    where l >= 1, logic l
+    requires { length leads.now ≡ length joints.now }
+    ensures { specs.Meets-before joints.now leads.now pace result }
+{
+    let group = crowd(joints);
+    let starts = led(joints, leads);
+    if starts.len() != 0 {
+        let front = starts[starts.len() - 1];
+        if let Some(k) = first_split(&group, &starts, &front) {
+            return Err(Fault { error: Error::Line, joint: Some(place(joints, k)) });
+        }
+    }
+    together(joints, leads, pace)
+}
+
+/// A joint does not follow the one that leads if the speed of that one is too large for binary64 at a ratio that is not its own.
+#[total]
+pub fn unfollowed(drawn: &Drawn, input: &Input) -> Option<(Lead, State)>
+    ensures { specs.Followed-before drawn.now input.now result }
+{
+    let d = den(drawn.aim.c, &drawn.aim.own, input);
+    if rounded(&times(&decode(drawn.state.v.to_bits()), &decode(MOST)), &decode(d)).0.is_none() {
+        return None;
+    }
+    follow(drawn, input)
+}
+
+fn joint(mode: Mode, v: f64, target: f64) -> Joint {
+    Joint {
+        mode,
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v, a: 0.0 },
+            target: State { p: target, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 },
+        },
+    }
+}
+
+// From 2 m/s to 1 m/s in two seconds, for limits of 1.
+fn back() -> Lead {
+    let joints = [joint(Mode::Time, 2.0, 5.0)];
+    match plan_joints_at(&joints, Pace::Fastest) {
+        Ok(plan) => plan.motions[0].lead,
+        Err(_) => none(),
+    }
+}
+
+fn after(target: f64) -> Input { joint(Mode::Time, 1.0, target).input }
+
+#[test]
+fn calls_a_group_invalid() {
+    let inputs = [after(5.0), joint(Mode::Time, 0.0, 1.0).input];
+    let leads = [back(), none()];
+    assert!(leads[0].kind == 1);
+    assert!(matches!(invalid(&inputs, &leads, Pace::Fastest), Err(Refusal { error: Stuck::InvalidInput, joint: None })));
+    assert!(meet(&inputs, &leads, Pace::Fastest).is_ok());
+}
+
+#[test]
+fn takes_settings_out_of_range() {
+    let inputs = [after(5.0)];
+    let leads = [back()];
+    assert!(negative(&inputs, &leads, Pace::AtLeast(-1.0)).is_ok());
+    assert!(matches!(meet(&inputs, &leads, Pace::AtLeast(-1.0)), Err(Refusal { error: Stuck::InvalidInput, joint: None })));
+    assert!(matches!(endless(&inputs, &leads, Pace::AtLeast(f64::INFINITY)), Err(Refusal { error: Stuck::TrajectoryDuration, joint: None })));
+    assert!(matches!(meet(&inputs, &leads, Pace::AtLeast(f64::INFINITY)), Err(Refusal { error: Stuck::InvalidInput, joint: None })));
+    assert!(matches!(long_cycle(&inputs, &leads, Pace::Cycles((2000.0, 0.0))), Ok(x) if x.0 == 1 && x.1.len() == 1));
+    assert!(matches!(meet(&inputs, &leads, Pace::Cycles((2000.0, 0.0))), Err(Refusal { error: Stuck::InvalidInput, joint: None })));
+}
+
+#[test]
+fn names_a_joint_that_arrives() {
+    // Joint 0 keeps its speed for 5000 s. Joint 1 could reach 1e9 m/s in that time, and has a motion that does not.
+    let coasts = Input { limits: Limits { v_max: 1.0, a_max: 0.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 },
+        target: State { p: 2500.0, v: 0.5, a: 0.0 }, ..joint(Mode::Time, 0.5, 2500.0).input };
+    let free = Input { limits: Limits { v_max: f64::INFINITY, a_max: 1e6, j_max: 1e6, v_min: 0.0, a_min: 0.0 }, ..after(5.0) };
+    let inputs = [coasts, free];
+    let leads = [none(), back()];
+    assert!(matches!(doubts(&inputs, &leads, Pace::Fastest), Err(Refusal { error: Stuck::LimitRange, joint: Some(1) })));
+    assert!(meet(&inputs, &leads, Pace::Fastest).is_ok());
+}
+
+#[test]
+fn compares_with_a_joint_off_the_line() {
+    let joints = [joint(Mode::Line, 0.0, 2.0), joint(Mode::Line, 0.0, 1.0), joint(Mode::Time, 1.0, 5.0)];
+    let leads = [none(), none(), back()];
+    assert!(matches!(splits(&joints, &leads, Pace::Fastest), Err(Fault { error: Error::Line, joint: Some(0) })));
+    assert!(together(&joints, &leads, Pace::Fastest).is_ok());
+    // With a single joint on the line too.
+    assert!(matches!(splits(&joints[1..3], &leads[1..3], Pace::Fastest), Err(Fault { error: Error::Line, joint: Some(0) })));
+    assert!(together(&joints[1..3], &leads[1..3], Pace::Fastest).is_ok());
+    // The whole request, with the start of the last joint outside.
+    let asked = [joints[0], joints[1], joint(Mode::Time, 2.0, 5.0)];
+    assert!(plan_joints_at(&asked, Pace::Fastest).is_ok());
+}
+
+#[test]
+fn leaves_a_joint_behind() {
+    let members = [Member { line: true, input: joint(Mode::Line, 1.5, 9.0).input }, Member { line: true, input: joint(Mode::Line, 0.75, 4.5).input }];
+    match draw(&members) {
+        Ok(Some(drawn)) => {
+            assert!(unfollowed(&drawn, &members[1].input).is_none());
+            assert!(follow(&drawn, &members[1].input).is_some());
+        }
+        _ => assert!(false),
+    }
+}

@@ -1,0 +1,479 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Waiting ⦃this_target : ThisTarget⦄ where
+
+-- The programs of src/waiting.rt meet the clauses as they were, and the present ones refuse their answers.
+from Prim.Native.Nat use suc, zero
+from Rattle.attack_outside_joints.crate.needs use
+    waiting-doubts-in_bounds-value-goal, waiting-doubts-in_bounds-value-3-goal, waiting-doubts-returns-then-r-t-goal, waiting-endless-returns-in-Ok-goal, waiting-first_split-returns-goal,
+    waiting-invalid-returns-in-Ok-goal, waiting-led-loop-i-preserved-goal, waiting-led-returns-goal, waiting-long_cycle-in_bounds-value-3-goal,
+    waiting-long_cycle-returns-then-r-c-goal, waiting-long_cycle-write-requires-goal, waiting-negative-returns-in-Ok-goal, waiting-splits-first_split-requires-goal,
+    waiting-unfollowed-returns-then-is_none-goal, waiting-unfollowed-rounded-requires-clause-positive-goal
+from Rattle.attack_outside_joints.specs.Waiting use Followed-before, Met-before, Refused-before, Together-before, Unfollowed-before
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.durations.specs.Late use All, All-able, Arrives, At, Begun, Inputs, Moves, Rest, Valid as Late-valid, Zip
+from Rattle.durations.specs.Step use F, JointV, last, MotionV, Valid
+from Rattle.durations.types use late-Late, plan-Error, InvalidInput as Unfit, TrajectoryDuration as Long
+from Rattle.group_motion.specs use All-dated, Allows, Asked, Asks, Bound, Chosen, First-narrow, In-step, Leads, Meets as Coasts-for, Proper, Questions, Referred, Wide, Written, bare, den, inert, lines, num
+from Rattle.group_motion.specs.Lemmas.Wide use from-none
+from Rattle.group_motion.specs.Loose use Freed, either-way
+from Rattle.group_motion.specs.Lines use key, part
+from Rattle.group_motion.types use Any, At as At-time, AtLeast, Cycles, Fastest, group-Pace, InvalidInput, LimitRange, line-Fault, line-Member, line-Reference, TrajectoryDuration
+use Rattle.joint_modes.specs as J
+from Rattle.joint_modes.specs.Lemmas.Lists use drop-at, drop-end, some-at, some-inside
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, motion-Motion as Main
+from Rattle.motion.specs use Rounded, value
+from Rattle.motion.specs.Lemmas.Rounding use toward-one
+from Rattle.motion.specs.Lemmas.Words use high, mono, nonneg, strict, value-one, zero-word
+from Rattle.motion.types use input-Input, input-State
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use First-split, Meets, Split, led-by
+from Rattle.outside_joints.specs.Aligned use Shares, Shifted, Unfollowed, follower
+from Rattle.outside_joints.specs.Meet use Common, Doubt, Earlier-none, Met, Never-common, Refused, late-one, lated
+from Rattle.outside_joints.types use line-Drawn
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_trans
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, length, true, ℕ, ⊤, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌&&◌
+from native.List use get_elem?
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘 as zeroᵣ, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘, leb as qleb, neg as qneg, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- Lists
+
+asked-length : (is : List input-Input) (qs : List JointV) → Asks is qs → length qs ≡ length is
+asked-length [] [] h = refl
+asked-length [] (q ∷ qs) h = absurd h
+asked-length (i ∷ is) [] h = absurd h
+asked-length (i ∷ is) (q ∷ qs) h = ap suc (asked-length is qs h.1)
+
+one-of : {A : Type 0} (xs : List A) (x : A) → length xs ≡ 1 → get_elem? xs 0 ≡ Some x → xs ≡ [ x ]
+one-of [] x n at = absurd omega
+one-of (y ∷ []) x n at = ap (λ z. [ z ]) (some-injective _ _ at)
+one-of (y ∷ z ∷ xs) x n at = absurd omega
+
+two-of : {A : Type 0} (xs : List A) (x y : A) → length xs ≡ 2 → get_elem? xs 0 ≡ Some x → get_elem? xs 1 ≡ Some y → xs ≡ x ∷ [ y ]
+two-of [] x y n a b = absurd omega
+two-of (u ∷ []) x y n a b = absurd omega
+two-of (u ∷ v ∷ []) x y n a b = ap₂ (λ a b. a ∷ [ b ]) (some-injective _ _ a) (some-injective _ _ b)
+two-of (u ∷ v ∷ w ∷ xs) x y n a b = absurd omega
+
+-- ---- `invalid`
+
+pub waiting-invalid-returns-in-Ok {𝓁} : waiting-invalid-returns-in-Ok-goal {𝓁}
+waiting-invalid-returns-in-Ok k =
+    inr (record { lower = (k.in-Ok.field-0, subst (Questions k.args.inputs.now) k.in-Ok.is k.questions.ensures.value, (9218868437227405312, λ h.
+      let finite = h.2.0 in omega (finite))) })
+
+all-begin : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) → Asks is qs → ((n : ℕ) (l : parts-Lead) → get_elem? ls n ≡ Some l → Begun l.d1 l.d2)
+    → All Late-valid (lated qs ls)
+all-begin is [] ls asks begun = tt
+all-begin [] (q ∷ qs) ls asks begun = absurd asks
+all-begin (i ∷ is) (q ∷ qs) [] asks begun = tt
+all-begin (i ∷ is) (q ∷ qs) (l ∷ ls) asks begun = ((asks.0.1, begun 0 l refl), all-begin is qs ls asks.1 (λ n l at. begun (suc n) l at))
+
+some-late : (qs : List JointV) (ls : List parts-Lead) → 0 < length qs → length ls ≡ length qs → 0 < length (lated qs ls)
+some-late [] ls some n = absurd (omega only (some))
+some-late (q ∷ qs) [] some n = absurd omega
+some-late (q ∷ qs) (l ∷ ls) some n = omega
+
+-- With a pace in range, a group whose joints begin at times that are not negative is no invalid input as a whole.
+pub no-invalid-group : (is : List input-Input) (ls : List parts-Lead) (pace : group-Pace) → Proper pace → 0 < length is → length ls ≡ length is
+    → ((n : ℕ) (l : parts-Lead) → get_elem? ls n ≡ Some l → Begun l.d1 l.d2) → ¬ (Refused is ls pace InvalidInput None)
+no-invalid-group is ls pace proper some n begun h = elim h.lower [
+      | inl out ↦ out proper
+      | inr (qs, asks, bad) ↦
+        let sizes = asked-length is qs asks in
+        let first : 0 < length (lated qs ls) = some-late qs ls (omega only (some, sizes)) (n ∙ sym sizes) in
+        let all = all-begin is qs ls asks begun in
+        elim bad [
+          | inl not ↦ not (by-pace pace proper first all)
+          | inr (t, small, not) ↦ not (first, all, ((let word : t < 9218868437227405312 = omega only (small) in omega (word)), nonneg t (omega only (small))), tt)
+        ]
+    ]
+  where
+    by-pace : (pace : group-Pace) → Proper pace → {xs : List late-Late} → 0 < length xs → All Late-valid xs
+        → Inputs (Rattle.outside_joints.specs.Meet.grid-of pace) xs (Rattle.outside_joints.specs.Meet.least-of pace)
+    by-pace Fastest p a b = (a, b, (omega, nonneg 0 omega), tt)
+    by-pace (AtLeast m) p a b = (a, b, p, tt)
+    by-pace (Cycles x) p a b = (a, b, p.0, p.1)
+
+-- ---- The numbers of the pace
+
+pub waiting-endless-returns-in-Ok {𝓁} : waiting-endless-returns-in-Ok-goal {𝓁}
+waiting-endless-returns-in-Ok k =
+    let is = k.args.inputs.now in
+    let ls = k.args.leads.now in
+    let m = k.in-AtLeast.field-0 in
+    let word : to_bits m ≡ 9218868437227405312 = sym k.to_bits.ensures.value ∙ k.if-to_bits-eq9218868437227405312.is in
+    subst (λ p. Met-before is ls p (Err (record { error = TrajectoryDuration; joint = None }))) (sym k.in-AtLeast.is)
+      (inr (k.in-Ok.field-0, record { lower = subst (Questions is) k.in-Ok.is k.questions.ensures.value }, λ i t small from at common.
+        strict i 9218868437227405312 (omega only (small)) omega (subst (λ w. value w ≼ value i) word from)))
+
+pub waiting-negative-returns-in-Ok {𝓁} : waiting-negative-returns-in-Ok-goal {𝓁}
+waiting-negative-returns-in-Ok k =
+    let is = k.args.inputs.now in
+    let ls = k.args.leads.now in
+    let m = k.in-AtLeast.field-0 in
+    let r = k.in-Ok.field-0 in
+    let big : 9223372036854775808 ≤ to_bits m = omega only (k.to_bits.ensures.value, k.if-to_bits-ge9223372036854775808.is) in
+    let (qs, i, t, ps, known, zip, writes, on, earlier) = subst (Met is ls Fastest) k.in-Ok.is k.meet.ensures.value in
+    let (asks, none, at, _, _) = known.lower in
+    let below : (n : ℕ) → n ≤ last → value (to_bits m) ≼ value n = λ n small.
+          let a = high (to_bits m) big in
+          let b = nonneg n (omega only (small)) in
+          lin (a & b) (reify atom) (unfold follows in tt) in
+    subst (λ p. Met-before is ls p (Ok r)) (sym k.in-AtLeast.is)
+      (inr (qs, i, t, ps, record { lower = (asks, none, at, below i (omega only (at.0, at.1))) }, zip, writes, on, λ j s less from at' common.
+        earlier j s less (subst (λ z. z ≼ value j) (sym zero-word) (nonneg j (omega only (at'.0, at'.1)))) at' common))
+
+-- One cycle of c seconds, for a joint that begins later than at once.
+one-cycle : (i : input-Input) (q : JointV) (l : parts-Lead) (x : Float × Float) (r : ℕ × ℕ × List (ℕ × MotionV)) (p : ℕ × MotionV) (g : sample-Shared) → inert i ≡ false
+    → Asked i q × Valid q → to_bits x.1 ≡ 0 → 0 < to_bits x.0 → to_bits x.0 ≤ last → l.d1 ≢ 0 → l.d1 < 9223372036854775808
+    → Arrives None [ late-one q l ] (to_bits x.0) (Ok r) → r.0 ≡ to_bits x.0 → r.2 ≡ [ p ] → Written i p.0 q p.1 g → Together-before [ i ] [ l ] (Cycles x) 1 [ g ]
+one-cycle i q l x r p g moves asked none some small later short (inputs, (found, zip, _)) same one written =
+    let c = to_bits x.0 in
+    let once : (1 // 1) ⊠ value c ≡ value c = ring (reify atom) (unfold alike in tt) in
+    let is-c : r.1 ≡ c = found.lower.1.0 ∙ same in
+    let zip' : Zip (Moves c) [ late-one q l ] [ p ] = subst₂ (λ t ps. Zip (Moves t) [ late-one q l ] ps) is-c one zip in
+    let first : c - 1 < c = omega only (some) in
+    let step = strict (c - 1) c first (omega only (small)) in
+    let up : At (Some c) 1 c = (small, lin once (reify atom) (unfold follows in tt), inr (λ back. step (lin (once & back) (reify atom) (unfold follows in tt)))) in
+    let least : value (to_bits x.1) ≼ (1 // 1) ⊠ value c =
+          let a = ap value none ∙ zero-word in let b = nonneg c (omega only (small)) in lin (a & b & once) (reify atom) (unfold follows in tt) in
+    ([ q ], 1, c, [ p ], record { lower = ((asked, tt), refl, up, least) }, zip', record { lower = (((omega only (zip'.0.0.lower.0.0, small)), written), refl) },
+     (λ n j y at at' on. absurd (still n j at on)), earlier)
+  where
+    still : (n : ℕ) (j : input-Input) → get_elem? [ i ] n ≡ Some j → inert j ≡ true → ⊥
+    still zero j at on = false≢true (sym moves ∙ ap inert (some-injective _ _ at) ∙ on)
+    still (suc n) j at on = grind (at)
+
+    earlier : Earlier-none (Cycles x) 1 [ i ] [ q ] [ l ]
+    earlier j t less from at (T, _, free) =
+        let none' : j ≡ 0 = omega only (less) in
+        let empty : Rattle.durations.specs.Grid.lasting j (to_bits x.0) ≡ 𝟘 = ap (λ j. Rattle.durations.specs.Grid.lasting j (to_bits x.0)) none' ∙ nothing (value (to_bits x.0)) in
+        let start : t ≡ 0 = elim at.2 [
+              | inl zero' ↦ zero'
+              | inr past ↦ absurd (past (subst (λ z. z ≼ value (t - 1)) (sym empty) (nonneg (t - 1) (omega only (at.0)))))
+            ] in
+        let left = subst (λ b. either-way b (Coasts-for T i) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) t (Some w)) × (S : ℝ) × Freed S i q × Lift {0, 1} (In-step w S))) moves free.0 in
+        let rest = left.1.lower in
+        let one' = strict 0 l.d1 (omega only (later)) (omega only (short)) in
+        let two = inputs.lower.1.0.1.1 in
+        let w-is = nonneg left.0 (omega only (rest.0, at.0)) in
+        let at-zero : value t ≡ 𝟘 = ap value start ∙ zero-word in
+        one' (lin (two & w-is & at-zero & rest.1 & zero-word) (reify atom) (unfold follows in tt))
+      where
+        nothing : (v : ℚ) → (0 // 1) ⊠ v ≡ 𝟘
+        nothing v = ring (reify atom) (unfold alike in tt)
+
+long-asks : {i : input-Input} {is : List input-Input} {qs : List JointV} {q : JointV} → is ≡ [ i ] → Asks is qs → get_elem? qs 0 ≡ Some q → (qs ≡ [ q ]) × (Asked i q × Valid q)
+long-asks {i} {is} {qs} {q} e asks at =
+    let asks' = subst (λ is. Asks is qs) e asks in
+    let one = one-of qs q (asked-length [ i ] qs asks') at in
+    (one, (subst (Asks [ i ]) one asks').0)
+
+pub waiting-long_cycle-in_bounds-value-3 {𝓁} : waiting-long_cycle-in_bounds-value-3-goal {𝓁}
+waiting-long_cycle-in_bounds-value-3 k =
+    let same : k.deref-then-r-c-2.result.now ≡ k.deref.result.now = grind (k.deref-then-r-c-2.ensures.value, k.deref.ensures.value) in
+    let inside = some-inside k.deref.result.now 0 k.element-value.value k.element-value.is in
+    subst (λ xs. 0 < length xs) (sym same) inside
+
+zip-one : (t : ℕ) (a : late-Late) (ps : List (ℕ × MotionV)) → Zip (Moves t) [ a ] ps → length ps ≡ 1
+zip-one t a [] h = absurd h.lower
+zip-one t a (p ∷ []) h = refl
+zip-one t a (p ∷ q ∷ ps) h = absurd h.1.lower
+
+pub waiting-long_cycle-write-requires {𝓁} : waiting-long_cycle-write-requires-goal {𝓁}
+waiting-long_cycle-write-requires k =
+    let r = k.in-Ok-arrive.field-0 in
+    let q = k.element-value.value in
+    let qs-is : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
+    let qs-is' : k.deref-then-r-c-2.result.now ≡ k.in-Ok.field-0 = grind (k.deref-then-r-c-2.ensures.value) in
+    let ps-is : k.deref-then-r-c.result.now ≡ r.2 = grind (k.deref-then-r-c.ensures.value) in
+    let ps-is' : k.deref-then-r-c-3.result.now ≡ r.2 = grind (k.deref-then-r-c-3.ensures.value) in
+    let is-one = one-of k.args.inputs.now k.element-inputs.value (sym k.len.ensures.value ∙ k.if-len-eq1.is) k.element-inputs.is in
+    let asks = subst (Questions k.args.inputs.now) k.in-Ok.is k.questions.ensures.value in
+    let at-q : get_elem? k.in-Ok.field-0 0 ≡ Some q = ap (λ xs. get_elem? xs 0) (sym qs-is) ∙ k.element-value.is in
+    let at-q' : get_elem? k.in-Ok.field-0 0 ≡ Some k.element-value-3.value = ap (λ xs. get_elem? xs 0) (sym qs-is') ∙ k.element-value-3.is in
+    let same-q = some-injective _ _ (sym at-q ∙ at-q') in
+    let asked = (long-asks is-one asks at-q).1 in
+    let found = subst (Arrives None [ late-one q k.element-leads.value ] k.to_bits-c.result) k.in-Ok-arrive.is k.arrive.ensures.value in
+    let one = zip-one r.1 (late-one q k.element-leads.value) r.2 found.1.1 in
+    let at-p = ap (λ xs. get_elem? xs 0) (sym ps-is) ∙ k.element-value-2.is in
+    let at-p' = ap (λ xs. get_elem? xs 0) (sym ps-is') ∙ k.element-value-4.is in
+    let same-p = some-injective _ _ (sym at-p ∙ at-p') in
+    let p = k.element-value-2.value in
+    let moves = subst (Zip (Moves r.1) [ late-one q k.element-leads.value ]) (one-of r.2 p one at-p) found.1.1 in
+    let early = found.1.0.lower.1 in
+    (subst (λ q. Asked k.element-inputs.value q) same-q asked.0, subst Valid same-q asked.1, omega only (moves.0.0.lower.0.0, early.1, early.0),
+     subst₂ (λ q m. Rattle.durations.specs.Step.Drives p.0 q m) same-q (ap (λ p. p.1) same-p) moves.0.1)
+
+pub waiting-long_cycle-returns-then-r-c {𝓁} : waiting-long_cycle-returns-then-r-c-goal {𝓁}
+waiting-long_cycle-returns-then-r-c k =
+    let r = k.in-Ok-arrive.field-0 in
+    let x = k.in-Cycles.field-0 in
+    let i = k.element-inputs.value in
+    let q = k.element-value.value in
+    let l = k.element-leads.value in
+    let p = k.element-value-2.value in
+    let qs-is : k.deref.result.now ≡ k.in-Ok.field-0 = grind (k.deref.ensures.value) in
+    let qs-is' : k.deref-then-r-c-2.result.now ≡ k.in-Ok.field-0 = grind (k.deref-then-r-c-2.ensures.value) in
+    let ps-is : k.deref-then-r-c.result.now ≡ r.2 = grind (k.deref-then-r-c.ensures.value) in
+    let ps-is' : k.deref-then-r-c-3.result.now ≡ r.2 = grind (k.deref-then-r-c-3.ensures.value) in
+    let single : length k.args.inputs.now ≡ 1 = sym k.len.ensures.value ∙ k.if-len-eq1.is in
+    let is-one = one-of k.args.inputs.now i single k.element-inputs.is in
+    let ls-one = one-of k.args.leads.now l (k.requires ∙ single) k.element-leads.is in
+    let asks = subst (Questions k.args.inputs.now) k.in-Ok.is k.questions.ensures.value in
+    let at-q : get_elem? k.in-Ok.field-0 0 ≡ Some q = ap (λ xs. get_elem? xs 0) (sym qs-is) ∙ k.element-value.is in
+    let at-q' : get_elem? k.in-Ok.field-0 0 ≡ Some k.element-value-3.value = ap (λ xs. get_elem? xs 0) (sym qs-is') ∙ k.element-value-3.is in
+    let same-q = some-injective _ _ (sym at-q ∙ at-q') in
+    let asked = (long-asks is-one asks at-q).1 in
+    let c-is : k.to_bits-c.result ≡ to_bits x.0 = k.to_bits-c.ensures.value in
+    let found = subst₂ (λ m a. Arrives None [ late-one q l ] m a) c-is k.in-Ok-arrive.is k.arrive.ensures.value in
+    let at-p = ap (λ xs. get_elem? xs 0) (sym ps-is) ∙ k.element-value-2.is in
+    let at-p' = ap (λ xs. get_elem? xs 0) (sym ps-is') ∙ k.element-value-4.is in
+    let same-p = some-injective _ _ (sym at-p ∙ at-p') in
+    let g = k.write.result in
+    let written : Written i p.0 q p.1 g = subst₂ (λ q m. Written i p.0 q m g) (sym same-q) (ap (λ p. p.1) (sym same-p)) k.write.ensures.value in
+    let out-is : k.borrow-push.new ≡ [ g ] = k.push.ensures.value ∙ ap (λ xs. xs ++ [ g ]) k.with_capacity-out.ensures.value in
+    let whole = one-cycle i q l x r p g (sym k.inert.ensures.value ∙ k.if-not-inert.is) asked (sym k.to_bits.ensures.value ∙ k.if-to_bits-eq0.is)
+          (omega only (c-is, k.if-c-gt4652007308841189376.is)) (omega only (c-is, k.if-c-le4664418596095524864.is)) k.if-d1-ne0.is k.if-d1-lt9223372036854775808.is
+          found (k.if-r-c.is ∙ c-is) (one-of r.2 p (zip-one r.1 (late-one q l) r.2 found.1.1) at-p) written in
+    subst (λ pace. Met-before k.args.inputs.now k.args.leads.now pace (Ok (1, k.borrow-push.new))) (sym k.in-Cycles.is)
+      (inr (subst (Together-before k.args.inputs.now k.args.leads.now (Cycles x) 1) (sym out-is)
+        (subst₂ (λ is ls. Together-before is ls (Cycles x) 1 [ g ]) (sym is-one) (sym ls-one) whole)))
+
+-- A motion of the group has a pace in range, and so has the answer that it takes too long.
+pub motions-in-range : (is : List input-Input) (ls : List parts-Lead) (pace : group-Pace) (r : ℕ × List sample-Shared) → Met is ls pace (Ok r) → Proper pace
+motions-in-range is ls pace r (_, _, _, _, known, _, _, _, _) = known.lower.4
+
+pub too-long-in-range : (is : List input-Input) (ls : List parts-Lead) (pace : group-Pace) → Refused is ls pace TrajectoryDuration None → Proper pace
+too-long-in-range is ls pace (_, known, _) = known.lower.1
+
+-- With another pace the group of `plan_joints` has the one error of the setting, or that of a joint alone.
+pub setting-is-named : (js : List joints-Joint) (ls : List parts-Lead) (pace : group-Pace) (r : _) → ¬ (Proper pace) → Meets js ls pace r
+    → (f : joints-Fault) × (r ≡ Err f) × ◌⊎◌ {1, 0} (J.EachAlone js (Err f)) (f ≡ record { error = Rattle.joint_modes.types.InvalidInput; joint = None })
+setting-is-named js ls pace (Ok r) out h = absurd (out h.0.lower)
+setting-is-named js ls pace (Err f) out (inl alone) = (f, refl, inl alone)
+setting-is-named js ls pace (Err f) out (inr (inl h)) = (f, refl, inr h.lower.1)
+setting-is-named js ls pace (Err f) out (inr (inr h)) = absurd (out h.0.lower)
+
+-- The minimum durations -1 and ∞, and the cycle of 2000 s.
+pub minus-one-is-out : (m : Float) → to_bits m ≡ 13830554455654793216 → ¬ (Proper (AtLeast m))
+unfolding Rattle.ramps.specs.magnitude ◌//◌ qleb qneg
+minus-one-is-out m is (_, up) = absurd (native.Rat.≤→leb _ _ (subst (λ w. 𝟘 ≼ value w) is up))
+
+pub infinity-is-out : (m : Float) → to_bits m ≡ 9218868437227405312 → ¬ (Proper (AtLeast m))
+infinity-is-out m is (finite, _) = omega (is, finite)
+
+pub long-cycle-is-out : (x : Float × Float) → to_bits x.0 ≡ 4656510908468559872 → ¬ (Proper (Cycles x))
+unfolding Rattle.ramps.specs.magnitude ◌//◌ qleb
+long-cycle-is-out x is (_, (_, _, down)) = absurd (native.Rat.≤→leb _ _ (subst (λ w. value w ≼ 1000 // 1) is down))
+
+-- ---- `doubts`
+
+named-second : (i j : input-Input) (q r : JointV) (l m : parts-Lead) (pace : group-Pace) (t n : ℕ) (a : ℕ × ℕ × List (ℕ × MotionV)) → Asks (i ∷ [ j ]) (q ∷ [ r ])
+    → Wide t i q → ¬ (Wide t j r) → All-dated (i ∷ [ j ]) 2 (At-time t) → Allows pace n t → Arrives None [ late-one q l ] t (Ok a) → a.0 ≡ t
+    → Refused-before (i ∷ [ j ]) (l ∷ [ m ]) pace LimitRange (Some 1)
+named-second i j q r l m pace t n a asks wide narrow dated allows found same =
+    (q ∷ [ r ], record { lower = asks }, (t, record { lower = ((j, r, refl, refl, narrow), none) },
+      ([ late-one q l ], record { lower = inl (wide, ([], refl, inr (narrow, refl))) }, dated.1, record { lower = (n, allows) },
+       (Ok a, found, record { lower = λ passes. passes same }))))
+  where
+    none : (k : ℕ) → k < 1 → ¬ (Rattle.group_motion.specs.Narrow-at t (i ∷ [ j ]) (q ∷ [ r ]) k)
+    none zero less (x, y, ax, ay, out) = out (subst₂ (Wide t) (some-injective _ _ ax) (some-injective _ _ ay) wide)
+    none (suc k) less at = absurd omega
+
+pub waiting-doubts-in_bounds-value {𝓁} : waiting-doubts-in_bounds-value-goal {𝓁}
+waiting-doubts-in_bounds-value k =
+    let same : k.deref-in-Some.result.now ≡ k.in-Ok.field-0 = grind (k.deref-in-Some.ensures.value) in
+    let sizes = ap length same ∙ asked-length _ _ (subst (Questions k.args.inputs.now) k.in-Ok.is k.questions.ensures.value) in
+    omega only (sizes, k.len.ensures.value, k.if-len-eq2.is)
+
+pub waiting-doubts-in_bounds-value-3 {𝓁} : waiting-doubts-in_bounds-value-3-goal {𝓁}
+waiting-doubts-in_bounds-value-3 k =
+    let same : k.deref-then-not-wide.result.now ≡ k.in-Ok.field-0 = grind (k.deref-then-not-wide.ensures.value) in
+    let sizes = ap length same ∙ asked-length _ _ (subst (Questions k.args.inputs.now) k.in-Ok.is k.questions.ensures.value) in
+    omega only (sizes, k.len.ensures.value, k.if-len-eq2.is)
+
+pub waiting-doubts-returns-then-r-t {𝓁} : waiting-doubts-returns-then-r-t-goal {𝓁}
+waiting-doubts-returns-then-r-t k =
+    let is = k.args.inputs.now in
+    let ls = k.args.leads.now in
+    let qs = k.in-Ok.field-0 in
+    let t = k.in-At.field-0 in
+    let i = k.element-inputs.value in
+    let j = k.element-inputs-2.value in
+    let q = k.element-value.value in
+    let r = k.element-value-2.value in
+    let l = k.element-leads.value in
+    let two : length is ≡ 2 = sym k.len.ensures.value ∙ k.if-len-eq2.is in
+    let asks : Asks is qs = subst (Questions is) k.in-Ok.is k.questions.ensures.value in
+    let q-is : k.deref-in-Some.result.now ≡ qs = grind (k.deref-in-Some.ensures.value) in
+    let r-is : k.deref-then-wide.result.now ≡ qs = grind (k.deref-then-wide.ensures.value) in
+    let q-is' : k.deref-then-not-wide.result.now ≡ qs = grind (k.deref-then-not-wide.ensures.value) in
+    let at-q : get_elem? qs 0 ≡ Some q = ap (λ xs. get_elem? xs 0) (sym q-is) ∙ k.element-value.is in
+    let at-r : get_elem? qs 1 ≡ Some r = ap (λ xs. get_elem? xs 1) (sym r-is) ∙ k.element-value-2.is in
+    let at-q' : get_elem? qs 0 ≡ Some k.element-value-3.value = ap (λ xs. get_elem? xs 0) (sym q-is') ∙ k.element-value-3.is in
+    let same-q = some-injective _ _ (sym at-q' ∙ at-q) in
+    let m = some-at ls 1 (omega only (two, k.requires)) in
+    let is-two = two-of is i j two k.element-inputs.is k.element-inputs-2.is in
+    let qs-two = two-of qs q r (asked-length is qs asks ∙ two) at-q at-r in
+    let ls-two = two-of ls l m.0 (k.requires ∙ two) k.element-leads.is m.1 in
+    let dated : All-dated is (length is) (At-time t) = subst (All-dated is (length is)) k.in-At.is k.dates.ensures.value in
+    let allowed = subst (Chosen k.args.pace t) k.in-Some.is k.chosen.ensures.value in
+    let found = subst₂ (λ q a. Arrives None [ late-one q l ] t a) same-q k.in-Ok-arrive.is k.arrive.ensures.value in
+    inr (subst₂ (λ is ls. Refused-before is ls k.args.pace LimitRange (Some 1)) (sym is-two) (sym ls-two)
+      (named-second i j q r l m.0 k.args.pace t k.in-Some.field-0 k.in-Ok-arrive.field-0 (subst₂ Asks is-two qs-two asks)
+        (k.wide.ensures.value k.if-wide.is) (k.wide-then-wide.ensures.back k.if-not-wide.is) (subst (λ is. All-dated is (length is) (At-time t)) is-two dated) allowed.0 found k.if-r-t.is))
+
+-- Where a joint with a zero limit gives the time t, no joint is named for a limit that it does not have if all have an exact motion for t.
+pub no-doubt-at-a-date : (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (pace : group-Pace) (t : ℕ) → All-dated is (length is) (At-time t)
+    → All-able t (lated qs ls) → ¬ (Doubt is qs ls pace t)
+no-doubt-at-a-date is qs ls pace t (small, (n, inside, (i, frozen, only)), _) able (_, _, inl (any, _)) =
+    let late = only (F (t + 1)) (any n i inside frozen (F (t + 1)) (later (t + 1) (omega only (small)))) in
+    strict t (t + 1) omega (omega only (small)) (rat_reflects _ _ late.1)
+  where
+    later : (m : ℕ) → m < 9223372036854775808 → zeroᵣ ≤ℝ F m
+    later m h = ≤_trans _ _ _ (from-none 0 omega) (rat_mono _ _ (mono 0 m omega h))
+no-doubt-at-a-date is qs ls pace t dated able (_, _, inr (_, _, (Ok a, found, passes), _)) =
+    let later = found.1.0.lower in
+    let less : t < a.0 = omega only (passes.lower, above t a.0 later.2 (omega only (dated.0)) (omega only (later.1.0, later.1.1))) in
+    found.1.2 t t less (≤-self (value t)) (refl, dated.0) able
+  where
+    ≤-self : (x : ℚ) → x ≼ x
+    ≤-self x = lin tt (reify atom) (unfold follows in tt)
+    above : (t k : ℕ) → value t ≼ value k → t < 9223372036854775808 → k < 9223372036854775808 → t ≤ k
+    above t k le ht hk =
+        let cases : (t ≤ k) ⊎ (k < t) = omega in
+        elim cases [ | inl fine ↦ fine | inr less ↦ absurd (strict k t less ht le) ]
+no-doubt-at-a-date is qs ls pace t dated able (_, _, inr (_, _, (Err Long, found, _), _)) =
+    found.1 t t dated.0 (let x = value t in lin tt (reify atom) (unfold follows in tt)) (refl, dated.0) able
+no-doubt-at-a-date is qs ls pace t dated able (_, _, inr (_, _, (Err Unfit, _, passes), _)) = absurd passes.lower
+
+-- ---- `splits`
+
+pub waiting-led-loop-i-preserved {𝓁} : waiting-led-loop-i-preserved-goal {𝓁}
+waiting-led-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let ls = k.args.leads.now in
+    let j = k.element-joints.value in
+    let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let place = some-at ls i (omega only (inside, k.requires)) in
+    let rest = led-by (drop (suc i) js) (drop (suc i) ls) in
+    let was : k.loop-i.out ++ (cond (J.grouped j) [ place.0 ] [] ++ rest) ≡ led-by js ls =
+        subst₂ (λ xs ys. k.loop-i.out ++ led-by xs ys ≡ led-by js ls) (drop-at js i j k.element-joints.is) (drop-at ls i place.0 place.1) k.loop-i.invariant.1 in
+    let told = λ (b : Bool) (on : J.grouped j ≡ b). subst (λ b. k.loop-i.out ++ (cond b [ place.0 ] [] ++ rest) ≡ led-by js ls) on was in
+    subst (λ n. (n ≤ length js) × (k.if-grouped.out ++ led-by (drop n js) (drop n ls) ≡ led-by js ls)) (sym next)
+      (inside, elim k.if-grouped.branch [
+        | inl w ↦
+          let same = some-injective _ _ (sym w.element-leads.is ∙ place.1) in
+          ap (λ out. out ++ rest) (w.out-is ∙ w.push.ensures.value ∙ ap (λ l. k.loop-i.out ++ [ l ]) same) ∙ append_assoc k.loop-i.out [ place.0 ] rest
+          ∙ told true (sym k.grouped.ensures.value ∙ w.if-grouped.is)
+        | inr w ↦ ap (λ out. out ++ rest) w.out-is ∙ told false (sym k.grouped.ensures.value ∙ w.if-grouped.is)
+      ])
+
+pub waiting-led-returns {𝓁} : waiting-led-returns-goal {𝓁}
+waiting-led-returns k =
+    let js = k.args.joints.now in
+    let end : drop k.loop-i.i js ≡ [] = drop-end _ k.loop-i.i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    sym (append-nil k.loop-i.out) ∙ subst (λ xs. k.loop-i.out ++ led-by xs (drop k.loop-i.i k.args.leads.now) ≡ led-by js k.args.leads.now) end k.loop-i.invariant.1
+
+pub waiting-first_split-returns {𝓁} : waiting-first_split-returns-goal {𝓁}
+waiting-first_split-returns k = λ n off.
+    let inside = some-inside k.args.members.now n off.0 off.2 in
+    k.loop-i.invariant.1 n (omega only (inside, k.loop-i-test.is, k.len.ensures.value)) off
+
+led-size : (js : List joints-Joint) (ls : List parts-Lead) → length ls ≡ length js → length (led-by js ls) ≡ length (J.crowd js)
+led-size [] ls h = refl
+led-size (j ∷ js) [] h = absurd omega
+led-size (j ∷ js) (l ∷ ls) h = go (J.grouped j) (led-size js ls omega)
+  where
+    go : (b : Bool) → length (led-by js ls) ≡ length (J.crowd js) → length (cond b [ l ] [] ++ led-by js ls) ≡ length (cond b [ J.member j ] [] ++ J.crowd js)
+    go true h = ap suc h
+    go false h = h
+
+pub waiting-splits-first_split-requires {𝓁} : waiting-splits-first_split-requires-goal {𝓁}
+waiting-splits-first_split-requires k =
+    let a : k.deref.result.now ≡ J.crowd k.args.joints.now = grind (k.deref.ensures.value) ∙ k.crowd-group.ensures.value in
+    let b : k.deref-then-len-ne0.result.now ≡ led-by k.args.joints.now k.args.leads.now = grind (k.deref-then-len-ne0.ensures.value) ∙ k.led-starts.ensures.value in
+    ap length b ∙ led-size _ _ k.requires ∙ sym (ap length a)
+
+-- While all joints on the line begin at one time, no joint is named for parting from it, whatever the others do.
+pub no-split-at-one-time : (js : List joints-Joint) (ls : List parts-Lead) (n d1 d2 : ℕ)
+    → ((k : ℕ) (m : line-Member) (l : parts-Lead) → get_elem? (J.crowd js) k ≡ Some m → m.line ≡ true → get_elem? (led-by js ls) k ≡ Some l → (l.d1 ≡ d1) × (l.d2 ≡ d2))
+    → ¬ (Split js ls n)
+no-split-at-one-time js ls n d1 d2 one (_, k, _, (r, l, ref, known)) =
+    let lead = ref.lower.2.2 in
+    let (m, b, am, ab, on, other) = known.lower.1.0 in
+    let a = one k m b am on ab in
+    let c = one r.n ref.lower.0 l lead.0.0 (both ref.lower.0.line _ lead.0.1) known.lower.0 in
+    other (a.0 ∙ sym c.0, a.1 ∙ sym c.1)
+  where
+    both : (x y : Bool) → x && y ≡ true → x ≡ true
+    both true y h = refl
+    both false y h = h
+
+-- Nor for a single joint on the line.
+pub no-split-alone : (js : List joints-Joint) (ls : List parts-Lead) (n : ℕ) → lines (J.crowd js) ≤ 1 → ¬ (Split js ls n)
+no-split-alone js ls n few (_, _, _, (_, _, ref, _)) = let many = ref.lower.2.0 in omega only (few, many)
+
+-- ---- `unfollowed`
+
+den-above : (c : ℕ) (r i : input-Input) → 𝟘 ≺ value (den c r i)
+den-above c r i = at (eqb x 0) refl
+  where
+    x : ℕ
+    x = bare (part (key c r i) r)
+    at : (b : Bool) → eqb x 0 ≡ b → 𝟘 ≺ value (cond b 4607182418800017408 x)
+    at true e = λ back. lin (value-one & back) (reify atom) (unfold follows in tt)
+    at false e = subst (λ z. z ≺ value x) zero-word (strict 0 x (let some : x ≢ 0 = grind (e) in omega) omega)
+
+pub waiting-unfollowed-rounded-requires-clause-positive {𝓁} : waiting-unfollowed-rounded-requires-clause-positive-goal {𝓁}
+waiting-unfollowed-rounded-requires-clause-positive k =
+    subst (λ y. 𝟘 ≺ y) (sym (k.decode-3.ensures.value ∙ ap value k.den-d.ensures.value)) (den-above k.args.drawn.now.aim.c k.args.drawn.now.aim.own k.args.input.now)
+
+pub waiting-unfollowed-returns-then-is_none {𝓁} : waiting-unfollowed-returns-then-is_none-goal {𝓁}
+waiting-unfollowed-returns-then-is_none k =
+    let d = k.args.drawn.now in
+    let i = k.args.input.now in
+    let none : k.rounded.result.0 ≡ None = empty k.rounded.result.0 (sym k.is_none.ensures.value ∙ k.if-is_none.is) in
+    let product = k.times.ensures.value ∙ ap₂ (λ x y. x ⊠ y) k.decode.ensures.value k.decode-2.ensures.value in
+    let bottom = k.decode-3.ensures.value ∙ ap value k.den-d.ensures.value in
+    inr (k.to_bits.result, 9223372036854775807,
+         subst (Rounded (value (den d.aim.c d.aim.own i)) (value k.to_bits.result ⊠ value 9223372036854775807)) none
+           (subst₂ (λ y q. Rounded y q k.rounded.result.0) bottom product k.rounded.ensures.value),
+         inr (inr (inl k.to_bits.ensures.value)))
+  where
+    empty : (o : Option ℕ) → elim o [ Some _ ↦ false | None ↦ true ] ≡ true → o ≡ None
+    empty (Some x) h = absurd (false≢true h)
+    empty None h = refl
+
+no-both : (y n m : ℕ) (w : ℕ) → Shifted y n m None → Shifted y n m (Some w) → ⊥
+no-both y n m w none some = some.4 none
+
+-- If the four numbers of the joint at its own ratio are within binary64, it is named only if it ends outside its limits with them.
+pub own-numbers-decide : (d : line-Drawn) (i : input-Input) (rate a0 v a : ℕ) → Shares d i rate a0 v a → Unfollowed d i
+    → O.Along (O.stood i) (follower d i (num d.aim.c d.aim.own i) rate a0) v a None
+own-numbers-decide d i rate a0 v a (s0, s1, s2, s3) (inl large) = elim large [
+      | inl x ↦ absurd (no-both _ _ _ _ x s0)
+      | inr (inl x) ↦ absurd (no-both _ _ _ _ x s1)
+      | inr (inr (inl x)) ↦ absurd (no-both _ _ _ _ x s2)
+      | inr (inr (inr x)) ↦ absurd (no-both _ _ _ _ x s3)
+    ]
+own-numbers-decide d i rate a0 v a (s0, s1, s2, s3) (inr (rate', a0', v', a', (t0, t1, t2, t3), h)) =
+    let y = den-above d.aim.c d.aim.own i in
+    let n = num d.aim.c d.aim.own i in
+    subst₂ (λ (p : ℕ × ℕ) (q : ℕ × ℕ). O.Along (O.stood i) (follower d i n p.0 p.1) q.0 q.1 None)
+      (ap₂ (λ x y. (x, y)) (toward-one _ _ _ _ y t0 s0) (toward-one _ _ _ _ y t1 s1)) (ap₂ (λ x y. (x, y)) (toward-one _ _ _ _ y t2 s2) (toward-one _ _ _ _ y t3 s3)) h

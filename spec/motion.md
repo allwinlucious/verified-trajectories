@@ -651,8 +651,15 @@ names that joint. The error is `Line` if the joints are not in one ratio, with o
 if no joint of the line has an acceleration or a jerk limit, with the first that starts outside. After that the error names the
 first joint that has no way back, which is `Line` for a joint that the way back on the line does not bring in.
 
+For a group that waits for a way back the contract also says that a refusal has its reason in the request. A setting out of
+range gets no motion, and no error but its own, that of a way back or that of a joint alone. A group is an unnamed
+`InvalidInput` only for such a setting. On a line the joints are compared with the one that leads, not with a joint off the
+line. And if a joint with a zero limit leaves one time, a missing limit is blamed only if nothing was found for that time. The
+program did so before the contract said it.
+
 - **Contract:** `outside_joints plan_joints_at: planned, bounded, kept` (`Recovered`, `Unready`, `Undrawn`);
-  `outside_joints meet` (`Met`); `durations late::arrive` (`Arrives`); `outside_joints draw` (`Drawing`), `outside_joints follow` (`Followed`).
+  `outside_joints meet` (`Met`), `outside_joints together` (`Meets`); `durations late::arrive` (`Arrives`);
+  `outside_joints draw` (`Drawing`), `outside_joints follow` (`Followed`).
 - **Tested, not proved:** that the joints of a line are on it at every instant of the way back, which follows from the rates and
   times.
 
