@@ -1,0 +1,76 @@
+#![dialect(Rust)]
+
+//! Sums and products of two binary64 numbers together with what their rounding loses.
+
+use std::marker::Model;
+
+/// It stands for `high + low`.
+#[derive(Copy, Clone, Drop)]
+pub struct Pair {
+    pub high: f64,
+    pub low: f64,
+}
+
+impl Model for Pair {
+    ghost Value = { specs.Pair };
+    ghost Pair = { λ high low. (high, low) };
+}
+
+/// `a + b`.
+#[inline(always)]
+#[total]
+pub fn two_sum(a: f64, b: f64) -> Pair
+    requires { specs.Upto 1000 a × specs.Upto 1000 b }
+    ensures sum { specs.IsSum a b result }
+{
+    let high = a + b;
+    let t = high - a;
+    Pair { high, low: (a - (high - t)) + (b - t) }
+}
+
+/// The same where `b` is no larger than `a`, or `a` is a whole number of the units of `b`.
+#[inline(always)]
+#[total]
+pub fn quick_two_sum(a: f64, b: f64) -> Pair
+    requires { specs.Upto 1000 a × specs.Upto 1000 b × specs.Leads a b }
+    ensures sum { specs.IsSum a b result }
+{
+    let high = a + b;
+    Pair { high, low: (a - high) + b }
+}
+
+/// `a * b`, by a fused step.
+#[inline(always)]
+#[total]
+pub fn two_prod(a: f64, b: f64) -> Pair
+    requires { specs.HasProduct a b }
+    ensures product { specs.IsProduct a b result }
+{
+    let high = a * b;
+    Pair { high, low: a.mul_add(b, -high) }
+}
+
+/// `a` as a sum of two floats of at most 26 digits each.
+#[inline(always)]
+#[total]
+pub fn halves(a: f64) -> Pair
+    requires { specs.Splits a }
+    ensures halves { specs.IsHalves a result }
+{
+    let c = 134217729.0 * a;
+    let high = c - (c - a);
+    Pair { high, low: a - high }
+}
+
+/// `a * b` without a fused step.
+#[inline(always)]
+#[total]
+pub fn two_prod_split(a: f64, b: f64) -> Pair
+    requires { specs.HasProduct a b × specs.Splits a × specs.Splits b × specs.Lossless a b }
+    ensures product { specs.Normal result × (specs.exact result ≡ specs.product a b) }
+{
+    let high = a * b;
+    let x = halves(a);
+    let y = halves(b);
+    Pair { high, low: x.high * y.high - high + x.high * y.low + x.low * y.high + x.low * y.low }
+}

@@ -1,0 +1,62 @@
+-- From the operations of the program to rounded rationals: a result that has to be a number is that number, bit for bit.
+from Prim.Native.Nat use ◌^◌
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, fits, inf, nan, rounded
+from RattleFloats.Proofs.ErrorFree use
+    Good, add_good, canonicalize_finite, div-fits, in_range, mul_good, mul_add_good, sqrt-fits, sub_good
+from RattleFloats.Proofs.FloatOps use div_val, sqrt_val
+from RattleFloats.Value use IsFinite, fl, root_to_round, val
+from RattleSep.Proofs.Floats use rounded_same
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from std.Path use ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub fl64 : ℚ → ℚ
+fl64 = fl binary64
+
+abbrev pub Word : Float → Type 0
+Word x = T (fits binary64 x)
+
+pub settled : (r s : Float) → canonicalize r ≡ s → Good s → r ≡ s
+settled (fin _ _ _) s is _ = is
+settled (inf _) s is good = absurd (subst IsFinite (sym is) good.0)
+settled (nan _ _ _) s is good = absurd (subst IsFinite (sym is) good.0)
+
+pub operand : (x : Float) → Good x → rounded binary64 x ≡ x
+operand x good = rounded_same binary64 x good.1 ∙ canonicalize_finite x good.0
+
+-- What an operation leaves in r: a number of the format with this value.
+abbrev pub Gives : Float → ℚ → Type 0
+Gives r q = Good r × (val r ≡ fl64 q)
+
+gives : (r s : Float) (q : ℚ) → canonicalize r ≡ s → Gives s q → Gives r q
+gives r s q is it = subst (λ z. Gives z q) (sym (settled r s is it.0)) it
+
+mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where
+  pub added : canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x + val y) ≤ nat (2 ^ 1020) → Gives r (val x + val y)
+  added is size = gives r _ _ (is ∙ ap₂ (F.add binary64) (operand x X) (operand y Y)) (add_good x y X Y size)
+
+  pub subtracted : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x - val y) ≤ nat (2 ^ 1020) → Gives r (val x - val y)
+  subtracted is size = gives r _ _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) (sub_good x y X Y size)
+
+  pub multiplied : canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x * val y) ≤ nat (2 ^ 1020) → Gives r (val x * val y)
+  multiplied is size = gives r _ _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) (mul_good x y X Y size)
+
+  pub divided : canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)
+      → ¬ (val y ≡ 𝟘) → abs (val x / val y) ≤ nat (2 ^ 1020) → Gives r (val x / val y)
+  divided is nonzero size =
+      let (finite, value) = div_val binary64 x y X.0 Y.0 nonzero (in_range _ size) in
+      gives r _ _ (is ∙ ap₂ (F.div binary64) (operand x X) (operand y Y)) ((finite, div-fits binary64 x y), value)
+
+  pub fused : (z : Float) → Good z → canonicalize r ≡ F.mul_add binary64 x y z
+      → abs (val x * val y + val z) ≤ nat (2 ^ 1020) → Gives r (val x * val y + val z)
+  fused z Z is size = gives r _ _ is (mul_add_good x y z X Y Z size)
+
+pub rooted : (x r : Float) → Good x → 𝟘 ≤ val x → canonicalize r ≡ F.sqrt binary64 x
+    → abs (root_to_round (val x)) ≤ nat (2 ^ 1020) → Gives r (root_to_round (val x))
+rooted x r X nonneg is size =
+    let (finite, value) = sqrt_val binary64 x X.0 nonneg (in_range _ size) in
+    gives r _ _ is ((finite, sqrt-fits binary64 x), value)

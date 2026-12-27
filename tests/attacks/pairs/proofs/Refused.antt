@@ -1,0 +1,146 @@
+-- The wrong sums and products of two floats, computed.
+from RattleGenerated.Prelude use ThisTarget
+mod Refused ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.attack_pairs.crate.needs use
+    wrong-rounded_product-returns-clause-refused-goal, wrong-skipping_sum-returns-clause-refused-goal,
+    wrong-uneven_product-returns-clause-refused-goal, wrong-unordered_sum-returns-clause-refused-goal
+from Rattle.attack_pairs.crate.proofs.Numbers use far_val, long_val, near_one_val, one_val, size, sizes, small_val, zero_val
+from Rattle.attack_pairs.specs use far, long, near_one, one, zero
+from Rattle.pairs.specs use part
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, nan, rounded
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleIeee.Bits use of_bits
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+settled : (r s : Float) → canonicalize r ≡ s → IsFinite s → r ≡ s
+settled (fin _ _ _) s is _ = is
+settled (inf _) s is good = absurd (subst IsFinite (sym is) good)
+settled (nan _ _ _) s is good = absurd (subst IsFinite (sym is) good)
+
+-- The operations of the programs.
+abbrev plus : Float → Float → Float
+plus x y = F.add binary64 (rounded binary64 x) (rounded binary64 y)
+
+abbrev minus : Float → Float → Float
+minus x y = F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+
+abbrev times : Float → Float → Float
+times x y = F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+
+-- What a step gives once its operands are known.
+known : (op : Float → Float → Float) (r x y u v : Float) → canonicalize r ≡ op x y → x ≡ u → y ≡ v
+    → IsFinite (op u v) → r ≡ op u v
+known op r x y u v from x_is y_is finite = settled r (op u v) (from ∙ ap₂ op x_is y_is) finite
+
+sum_high : val (plus one far) ≡ nat (2 ^ 60)
+unfolding val ◌//◌ neg
+sum_high = refl
+
+sum_low : val (plus (minus one (plus one far)) far) ≡ 𝟘
+unfolding val ◌//◌ neg
+sum_low = refl
+
+pub wrong-unordered_sum-returns-clause-refused {𝓁} : wrong-unordered_sum-returns-clause-refused-goal {𝓁}
+wrong-unordered_sum-returns-clause-refused k = λ a_is b_is (_, claimed).
+    let h_is = known plus _ _ _ one far k.add-high.ensures.value a_is b_is tt in
+    let t_is = known minus _ _ _ one (plus one far) k.sub.ensures.value a_is h_is tt in
+    let l_is = known plus _ _ _ (minus one (plus one far)) far k.add.ensures.value t_is b_is tt in
+    lin (claimed & ap val h_is & ap val l_is & ap val a_is & ap val b_is & one_val & far_val & sum_high & sum_low)
+      (reify atom) unfold follows in tt
+
+product_high : val (times near_one near_one) ≡ 536870913 // (2 ^ 29)
+unfolding val ◌//◌ neg
+product_high = refl
+
+pub wrong-rounded_product-returns-clause-refused {𝓁} : wrong-rounded_product-returns-clause-refused-goal {𝓁}
+wrong-rounded_product-returns-clause-refused k = λ a_is b_is (_, _, _, claimed, _).
+    let h_is = known times _ _ _ near_one near_one k.mul.ensures.value a_is b_is tt in
+    let product : val k.args.a * val k.args.b ≡ 1152921506754330625 // (2 ^ 60) =
+      ap₂ ◌*◌ (ap val a_is ∙ near_one_val) (ap val b_is ∙ near_one_val) ∙ lin tt (reify atom) unfold follows in tt in
+    lin (sizes (val k.mul.result + val zero - val k.args.a * val k.args.b) & claimed & product & ap val h_is & product_high & zero_val)
+      (reify atom) unfold follows in tt
+
+-- What the uneven split of `long` leaves in each step.
+abbrev factor : Float
+factor = of_bits binary64 4715268810125344768
+
+abbrev scaled : Float
+scaled = times factor long
+
+abbrev high_half : Float
+high_half = minus scaled (minus scaled long)
+
+abbrev low_half : Float
+low_half = minus long high_half
+
+abbrev first_rest : Float
+first_rest = minus (times high_half high_half) (times long long)
+
+abbrev second_rest : Float
+second_rest = plus first_rest (times high_half low_half)
+
+abbrev third_rest : Float
+third_rest = plus second_rest (times low_half high_half)
+
+abbrev last_rest : Float
+last_rest = plus third_rest (times low_half low_half)
+
+split_high : val (times long long) ≡ 150994947 // (2 ^ 26)
+unfolding val ◌//◌ neg
+split_high = refl
+
+split_low : val last_rest ≡ 𝟘
+unfolding val ◌//◌ neg
+split_low = refl
+
+pub wrong-uneven_product-returns-clause-refused {𝓁} : wrong-uneven_product-returns-clause-refused-goal {𝓁}
+wrong-uneven_product-returns-clause-refused k = λ a_is b_is claimed.
+    let high = known times _ _ _ long long k.mul-high.ensures.value a_is b_is tt in
+    let c = known times _ _ _ factor long k.mul-c.ensures.value refl a_is tt in
+    let c_less = known minus _ _ _ scaled long k.sub.ensures.value c a_is tt in
+    let ah = known minus _ _ _ scaled (minus scaled long) k.sub-ah.ensures.value c c_less tt in
+    let al = known minus _ _ _ long high_half k.sub-al.ensures.value a_is ah tt in
+    let d = known times _ _ _ factor long k.mul-d.ensures.value refl b_is tt in
+    let d_less = known minus _ _ _ scaled long k.sub-2.ensures.value d b_is tt in
+    let bh = known minus _ _ _ scaled (minus scaled long) k.sub-bh.ensures.value d d_less tt in
+    let bl = known minus _ _ _ long high_half k.sub-bl.ensures.value b_is bh tt in
+    let hh = known times _ _ _ high_half high_half k.mul.ensures.value ah bh tt in
+    let hl = known times _ _ _ high_half low_half k.mul-2.ensures.value ah bl tt in
+    let lh = known times _ _ _ low_half high_half k.mul-3.ensures.value al bh tt in
+    let ll = known times _ _ _ low_half low_half k.mul-4.ensures.value al bl tt in
+    let one = known minus _ _ _ (times high_half high_half) (times long long) k.sub-3.ensures.value hh high tt in
+    let two = known plus _ _ _ first_rest (times high_half low_half) k.add.ensures.value one hl tt in
+    let three = known plus _ _ _ second_rest (times low_half high_half) k.add-2.ensures.value two lh tt in
+    let four = known plus _ _ _ third_rest (times low_half low_half) k.add-3.ensures.value three ll tt in
+    let product : val k.args.a * val k.args.b ≡ 10133099362910209 // (2 ^ 52) =
+      ap₂ ◌*◌ (ap val a_is ∙ long_val) (ap val b_is ∙ long_val) ∙ lin tt (reify atom) unfold follows in tt in
+    lin (claimed & product & ap val high & split_high & ap val four & split_low) (reify atom) unfold follows in tt
+
+pub wrong-skipping_sum-returns-clause-refused {𝓁} : wrong-skipping_sum-returns-clause-refused-goal {𝓁}
+wrong-skipping_sum-returns-clause-refused k = λ a_is b_is claimed.
+    elim k.if-b-lt.branch [
+      | inl way ↦
+          let a_val = ap val a_is ∙ one_val in
+          let b_val = ap val b_is ∙ small_val in
+          let one_size = size 𝟙 𝟙 refl (lin tt (reify atom) unfold follows in tt) in
+          let small_size = size (part 45) _ refl (lin tt (reify atom) unfold follows in tt) in
+          let none = size 𝟘 𝟘 refl (O.≤_refl ℚ_algebra 𝟘) in
+          let zero_off : (x y s : ℚ) → x ≡ y → abs (x - y) ≤ nat 0 * part 52 * s = λ x y s is.
+            lin (ap abs {x = x - y} {y = 𝟘} (lin is (reify atom) unfold follows in tt) & none) (reify atom) unfold follows in tt in
+          let (_, _, off) = claimed 0 0 𝟙 (part 45) 𝟙 (part 45)
+              (k.requires.0, lin one_size (reify atom) unfold follows in tt, zero_off _ _ _ a_val)
+              (k.requires.1, lin small_size (reify atom) unfold follows in tt, zero_off _ _ _ b_val)
+              omega omega (lin tt (reify atom) unfold follows in tt) in
+          lin (off & sizes (val k.if-b-lt.value - (𝟙 + part 45)) & ap val way.value-is & a_val) (reify atom) unfold follows in tt
+      | inr way ↦
+          false≢true (sym way.if-b-lt.is ∙ ap (λ z. F.lt z (of_bits binary64 4472406533629990549)) b_is)
+    ]
