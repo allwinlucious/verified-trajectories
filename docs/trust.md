@@ -80,6 +80,11 @@ A proof shows that the code meets a statement, not that the statement is the rig
   [`motion`](../statements/motion.txt) and of [`group_motion`](../statements/group_motion.txt)). Next to a jump of the least
   time `plan` may answer a displacement a rounding away (`Aside` of
   [`position_jerk_general`](../statements/position_jerk_general.txt)). No running time is proved.
+- **That a loop which plans in every cycle arrives is a theorem beside the contracts.** No contract of `replan` says it. `arrives` proves it from
+  the contract alone: in [`motion`](../rattle/motion/proofs/Arrives.antt) for motions without a way back, and in
+  [`outside`](../rattle/outside/proofs/Arrives.antt), whose `replan` the library calls, for all, with the way back counted in the time left.
+  Both assume the loop that `Cycling` describes: it passes the state commanded last back, with the same request and cycle time,
+  and `sample` answers in every cycle. That it does is not proved: a state can be too large for binary64.
 
 ## The record of the statements
 
