@@ -1,13 +1,65 @@
 """Every relative link, image, srcset target and heading anchor in the repository's Markdown must resolve, and the
-README shows the library's Python example as it is."""
+README shows the library's Python example as it is. A page that is not in the list is refused, and so is a notes file."""
+import os
 import re
 import unittest
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = [p for d in (".", "docs", "spec", "rattle/*", "tools/*", "examples", "examples/*", "examples/*/*", "tests", "tests/*") for p in sorted(ROOT.glob(f"{d}/*.md"))]
+# Every Markdown file there is. A fact goes into one of them, not into a new one.
+KNOWN_PAGES = {
+    ".claude/skills/antt/SKILL.md", ".claude/skills/rattle/SKILL.md", ".claude/skills/rattle/references/errors.md",
+    ".claude/skills/rattle/references/large.md", ".claude/skills/rattle/references/lemmas.md", "CLAUDE.md",
+    "COMMERCIAL.md", "README.md", "docs/blend-astra.md", "docs/blends.md", "docs/clean-room.md",
+    "docs/determinism-and-running-time.md", "docs/install.md", "docs/lean-gates.md", "docs/lean-to-antt.md",
+    "docs/library.md", "docs/math.md", "docs/progress.md", "docs/reproduce.md",
+    "docs/ruckig-comparison.md", "docs/speed.md", "docs/trust.md", "docs/verified-code.md",
+    "examples/README.md", "examples/blender/README.md",
+    "examples/blender/hand/README.md", "examples/blender/humanoid/README.md", "examples/delta/README.md",
+    "examples/franka/README.md", "examples/gantry/README.md", "examples/humanoid/README.md",
+    "examples/library/README.md", "examples/rail/README.md", "examples/two_joint_arm/README.md", "spec/motion.md",
+    "tests/attacks/README.md",
+}
 MD_LINK = re.compile(r"""\]\(([^()\s]+)\)""")
 ATTRIBUTE = re.compile(r'(?<![-\w])(src|srcset|href)="([^"]+)"')
+
+
+def ignore_rules():
+    """(folder, pattern) for every line of the .gitignore files and of Git's local exclude file."""
+    git = ROOT / ".git"
+    if git.is_file():  # a linked worktree: the exclude file is in the repository that it belongs to
+        git = ROOT / git.read_text().split(":", 1)[1].strip()
+        if (git / "commondir").is_file():
+            git = git / (git / "commondir").read_text().strip()
+    for folder, source in (("", ROOT / ".gitignore"), ("lean/", ROOT / "lean/.gitignore"), ("", git / "info/exclude")):
+        for line in source.read_text().splitlines() if source.is_file() else []:
+            if line.strip() and not line.startswith("#"):
+                yield folder, line.strip()
+
+
+def ignored(path, is_folder, rules):
+    """Whether a rule leaves out this path. No rule here takes anything back with "!"."""
+    for folder, pattern in rules:
+        if not path.startswith(folder) or (pattern.endswith("/") and not is_folder):
+            continue
+        parts, wanted = path[len(folder):].split("/"), pattern.strip("/").split("/")
+        if "/" not in pattern.rstrip("/"):  # a name, at any depth
+            parts = parts[-1:]
+        if len(parts) == len(wanted) and all(map(fnmatchcase, parts, wanted)):
+            return True
+    return False
+
+
+def files():
+    """Every file below the root but the ignored ones. Needs no git and no repository."""
+    rules = list(ignore_rules())
+    for folder, folders, names in os.walk(ROOT):
+        here = Path(folder).relative_to(ROOT).as_posix()
+        here = "" if here == "." else here + "/"
+        folders[:] = [f for f in folders if f != ".git" and not ignored(here + f, True, rules)]
+        yield from (here + name for name in names if not ignored(here + name, False, rules))
 
 
 def references(text):
@@ -44,6 +96,14 @@ class DocLinks(unittest.TestCase):
                     self.assertTrue(target.exists(), "missing file")
                     if anchor and target.suffix == ".md":
                         self.assertIn(anchor, anchors(target))
+
+    def test_no_new_pages_or_notes_files(self):
+        found = list(files())
+        pages = {f for f in found if f.lower().endswith(".md")}
+        self.assertEqual(pages - KNOWN_PAGES, set(), "a new page: put the fact into a page there is")
+        self.assertEqual(KNOWN_PAGES - pages, set(), "a page that is gone: take it off the list")
+        notes = [f for f in found if re.search(r"(^|[/_.-])(notes?|todo|journal)([/_.-]|$)", f, re.I)]
+        self.assertEqual(notes, [], "no notes files")
 
     def test_readme_shows_the_library_example_that_ci_runs(self):
         example = (ROOT / "examples" / "library" / "move.py").read_text()

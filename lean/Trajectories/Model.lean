@@ -1,19 +1,14 @@
 /-
-A complete ordered field without type classes, for the translation to AnTT.
+A complete ordered field without type classes.
 
-Rattle's Lean-to-AnTT translator turns Mathlib's `ℝ` into a translated copy of Mathlib's real numbers. The
-Rattle crates state their contracts over AnTT's own Dedekind reals, which are another type. A theorem can
-cross from one to the other if its statement names nothing of Mathlib: it takes any type `R` with a zero, a
-one, an addition, a multiplication, a negation and an order as plain arguments, and the laws of a complete
-ordered field as hypotheses. AnTT's reals meet those laws with lemmas that its library already has.
-
-This file proves that such an `R` is the reals (`exists_same`), and gives the lemmas that carry a statement
-from `ℝ` to `R`. A solver's file then states its theorem once more over `R` (`Velocity1D.model`), and that
-statement is the one that is translated.
+A theorem whose statement takes any type `R` with a zero, a one, an addition, a multiplication, a negation and
+an order as plain arguments, and the laws of a complete ordered field as hypotheses, names nothing of
+Mathlib. This file proves that such an `R` is the reals (`exists_same`), and gives the lemmas that carry a
+statement from `ℝ` to `R`. A solver's file states its theorem once more over `R` (`Velocity1D.model`).
 
 The method and the list of laws are those of the Generalized Riemann Hypothesis example that ships with
-Rattle (`antt/mathlib/grh/Bridge.lean`, Copyright 2026 Anthropic PBC, Apache-2.0), so that the same AnTT
-lemmas discharge them. `linearOrder`, `exists_orderHom` and `exists_same` follow that file closely.
+Rattle (`antt/mathlib/grh/Bridge.lean`, Copyright 2026 Anthropic PBC, Apache-2.0). `linearOrder`,
+`exists_orderHom` and `exists_same` follow that file closely.
 -/
 import Mathlib.Algebra.Field.MinimalAxioms
 import Mathlib.Algebra.Order.CompleteField

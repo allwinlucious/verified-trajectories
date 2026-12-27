@@ -40,7 +40,7 @@ theorem tight_example :
   norm_num [duration, Jerk1D.tStar] at lt
   exact lt
 
-/-- Same data as the former eight-second claim. Every trip takes more
+/-- Every trip takes more
 than ten seconds. The charged stopped construction takes more than 18,
 and there is a rolling trip taking less than 18. -/
 theorem stop_example :

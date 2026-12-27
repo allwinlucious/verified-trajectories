@@ -283,7 +283,7 @@ Every motion of `plan`, `plan_axes` and `plan_joints` has the four methods, also
   are no phases, although `sample` goes on at its acceleration.
 - `extrema` answers for every motion that `plan` or `plan_joints` returns, and the first times for every finite position or speed and every time `after ≥ 0`.
 
-All of this is proved over the real numbers ([notes](../rattle/queries/NOTES.md)). The calls allocate and take many
+What this section calls proved is proved over the real numbers. The calls allocate and take many
 exact steps, so make them when planning, not in every control cycle.
 
 ## Once per control cycle
@@ -439,7 +439,7 @@ while True:
   every cycle, and the others still arrive on time. The joints that arrive together are the exception: if one of them changes, all of them are planned again.
 - With another number of joints than in the cycle before, every joint is planned again.
 - Such a group can get a new target while it moves: it is planned from the commanded states and arrives together. With `"line"` that raises `motion.NoLine` if no straight line
-  leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 ([measured](../rattle/joint_loop/NOTES.md#time-per-call)), and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
+  leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32, and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
 - **To a target in motion, change a joint only when it has a new target.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. Then the rule of
   [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves the detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
 - `controller.update(joints, min_duration=2.0)` lets no joint arrive before 2 s, counted from the cycle in which this request is new, and `whole_cycles=True`
@@ -576,19 +576,18 @@ For several joints, [`specs.Axes.Planned`](../rattle/motion/specs/Axes.antt) say
 time and sample: `|v|` and `|a|` within their limits with `5·2⁻⁵³` of relative room, the jerk limit, the end on the
 target within `1.2e-8 + 2⁻⁴⁷ D` for the longest distance `D` and within `24·2⁻⁵³ |d| + 2⁻¹⁰³⁴` for the joint's own
 distance `d`, and the target held from then on. The profiles are those
-of [`multi_axis`](../rattle/multi_axis/NOTES.md#what-is-proved), with its proof of the least time, for the distances
+of [`multi_axis`](../rattle/multi_axis/), with its proof of the least time, for the distances
 `target - start` rounded to binary64. That proof is about these rounded distances, not the exact ones. The C function's
 contract, [`AxesCall`](../rattle/ffi/specs/Axes.antt), says that it gives this answer for the first `count` joints,
 and zeros after them.
 
 For joints with modes, [`specs.Planned`](../rattle/joint_modes/specs/Lib.antt) says that each has the motion that `plan`,
-`plan_axes` or [`group_motion`](../rattle/group_motion/NOTES.md) promises, or goes on as it is if it is off, and when each error is given. `specs.Bounded` says that every joint
-controlled by position keeps its speed limit, with `2·10⁻¹²` of relative room, until the last one ends
-([notes](../rattle/joint_modes/NOTES.md)).
+`plan_axes` or [`group_motion`](../rattle/group_motion/) promises, or goes on as it is if it is off, and when each error is given. `specs.Bounded` says that every joint
+controlled by position keeps its speed limit, with `2·10⁻¹²` of relative room, until the last one ends.
 
 For the loop of several joints it is proved which joints are planned in a cycle, that every other one keeps its motion and so ends on time, that a caller who passes the
 commanded states back gets the samples of one plan, also if the cycle time changes on the way, that the time in its answers never goes down, that a joint planned with a timing has the motion that the timing allows, that every commanded state of a joint that is not off keeps the limits as above, also between motions that were planned at different times, that an error changes nothing, and that a stop from states within
-the limits keeps every joint's `a_max` and `v_max` exactly ([notes](../rattle/joint_loop/NOTES.md#what-is-proved)).
+the limits keeps every joint's `a_max` and `v_max` exactly.
 **Tested and not proved for several joints:** that with whole cycles each motion has `finished` in its cycle `n` and not before, over the whole loop. That is proved over the loop for one joint, and here only for
 a single motion that lasts `n` cycles; the loop is compared with a model.
 

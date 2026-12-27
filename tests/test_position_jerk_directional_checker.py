@@ -192,7 +192,7 @@ class AgainstRuckig(unittest.TestCase):
 
     def test_a_solver_that_refuses_valid_moves_fails(self):
         """Ruckig's rows are right and the solver refuses: as too long, where Ruckig takes seconds, or as invalid.
-        Before a review on 2026-12-25 every row that was not `ok` left the comparison, and a file of refusals passed."""
+        Every row that is not `ok` stays in the comparison, so a file of refusals does not pass."""
         whole = {name: self.good(name) for name in self.CASES}
         refusal, invalid = f"{checker.TOO_LONG} 0 0 0 0 0 0", f"{checker.INVALID} 0 0 0 0 0 0"
         for name, rows in (("every row too long", {name: refusal for name in self.CASES}),

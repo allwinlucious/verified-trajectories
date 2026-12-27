@@ -8,7 +8,7 @@ them with the exact reference of the checker (`least_time`, 100 digits) on rando
     python tests/stress_directional_jumps.py blind SEED N [wide|slow|tight|edge|crest]
         scan a range of targets, locate every jump by bisection, and match it with a place of the table
     python tests/stress_directional_jumps.py examples
-        the inputs of the review of 2026-12-25 and of docs/math.md, chapter 4, with their least times
+        inputs next to jumps and those of docs/math.md, chapter 4, with their least times
 
 `wide` has speed limits of 60, `tight` of at most 3, `slow` speeds below 0.6. `edge` has what random states never
 are: single ramps (between accelerations of one sign, through zero, from zero), equal states, rest to rest, and
@@ -359,7 +359,7 @@ def blind(seed, count, kind):
 
 
 def examples():
-    """The inputs that the review of 2026-12-25 and docs/math.md, chapter 4, name: (v0, a0, vf, af), the limits of the acceleration,
+    """Inputs next to jumps, with those of docs/math.md, chapter 4: (v0, a0, vf, af), the limits of the acceleration,
     the end of the motion, the sides of the table and the least times at the end, just below and just above."""
     wrong = 0
     for name, state, (n, p), end, step, sides, times in (

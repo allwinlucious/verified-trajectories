@@ -959,11 +959,8 @@ def ruckig_main():
 
 
 def front_page_main():
-    """The speed figure of docs/speed.md, from docs/benchmark-native.json: the closed-form solvers, as they were that day.
-
-    `velocity` and `brake` have changed since (docs/speed.md, "The stop and velocity, since").
-
-    The four state solvers (`moving_state` in the file) have changed since and were not timed next to Ruckig again."""
+    """The speed figure of docs/speed.md, from docs/benchmark-native.json: the closed-form solvers. docs/speed.md says
+    which binaries were timed."""
     results = json.loads((ROOT / "docs" / "benchmark-native.json").read_text())
     names = {"velocity": "Change of speed", "position": "Move, rest to rest", "scurve": "Change of speed, jerk limit",
              "position_jerk": "Move, rest to rest, jerk limit", "brake": "Emergency stop, jerk limit"}

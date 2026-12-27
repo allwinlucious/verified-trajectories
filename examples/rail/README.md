@@ -9,8 +9,8 @@
 
 | Move | Binary |
 |---|---|
-| Along the whole rail, rest to rest | [`position_jerk`](../../rattle/position_jerk/NOTES.md) |
-| Arrive at the first part already moving at the scanning speed of 0.4 m/s | [`position_jerk_general`](../../rattle/position_jerk_general/NOTES.md) |
+| Along the whole rail, rest to rest | [`position_jerk`](../../rattle/position_jerk/) |
+| Arrive at the first part already moving at the scanning speed of 0.4 m/s | [`position_jerk_general`](../../rattle/position_jerk_general/) |
 | Scan the parts at 0.4 m/s | `position_jerk_general`, with the velocity limit lowered to 0.4 m/s |
 | Turn round and pass a point behind at 0.5 m/s | `position_jerk_general` |
 | Turn round again and stop at home | `position_jerk_general` |

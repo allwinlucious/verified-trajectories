@@ -856,10 +856,14 @@ the line has none either.
 For joints that start within their limits, and for the main parts, that it is the first is proved for a joint that has no motion
 alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is tested, not
 proved, for `Line` and for a `LimitRange` that only the group has. In C and Python a mode or a value that cannot be read at all
-comes before the errors of planning. In both C calls and in `update` of the Python controller it also comes before a minimum
-duration that is negative or not finite. `plan_joints` in Python is the exception: it refuses a setting that is not a finite
-time above 0 before it reads the joints. In C, of the joints whose mode or control does not exist the first is named, in the
-control loop too. That is proved.
+comes before the errors of planning. In `motion_plan_joints` and in `update` of the Python controller it also comes before a
+minimum duration that is negative or not finite. `plan_joints` in Python is the exception: it refuses a setting that is not a
+finite time above 0 before it reads the joints. An update of the C controller outside a protective stop (a stop reads no entry
+and no setting, chapter 7), passed the controller as it was set up, with all its places, refuses in this order: the call itself (changed floating-point settings, no controller or no place
+for the flags, or sizes of the arrays that do not fit: no entry, more entries than the controller has places, or an `out_count`
+other than their number), with no joint; a `cycle` of the settings that is neither 0 nor that of the controller, with no joint;
+a mode or a control that does not exist; a minimum duration that is negative or not finite, with no joint; and then the errors of
+planning. In both C calls, of the joints whose mode or control does not exist the first is named. That is proved.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion raise::arrange`
   (`First-unasked`); `ffi motion_plan_joints`, `ffi motion_joints_controller_update` (`Unasked`).
@@ -999,8 +1003,8 @@ minimum duration* and *whole cycles* say.
   cycles. One case is excepted: a joint that its way back alone leaves at rest on its target has arrived then, also before the
   planned cycle and before the minimum duration.
 - **Errors.** A minimum that is negative or not finite is `InvalidInput` without a joint, also if no joint would use it, and
-  whatever the planner would say of the joints. Only a joint whose mode or control does not exist comes before it in C, and is
-  named (chapter 5). A `cycle` that is neither 0 nor that of the controller comes before both, without a joint. If a
+  whatever the planner would say of the joints. What the C controller refuses before it is in [*the joint to
+  blame*](#promise-the-joint-to-blame). If a
   joint that has to move cannot meet the timing, for example a minimum above 7000 s, the answer is `TrajectoryDuration`: with its
   name if it waits for no other, without a name if the group cannot.
 
@@ -1791,6 +1795,11 @@ A promise that is not in this list has a proof behind it, named under its headin
 - Of a motion with a way back only each part is the shortest, not the whole. The same holds for a group that waits for one.
 - No time in seconds is promised for any call, and no bound on the work of a call that plans.
 - Where an error lists more than one cause, which joint is named is proved only where the promise says "first".
+- For joints from rest to rest (`plan_axes`), nothing says that a faster joint spends the common duration well. A joint with a
+  move of 0 m takes 0 s. Without `line` each other joint takes the phases of its own fastest move, and for a faster one every
+  phase time is stretched by the same factor and then rounded up by itself (`multi_axis together: exact`), so the durations
+  agree as [promised](#promise-arriving-together) and not bit for bit. With `line` the joints that move have the same
+  phase times (`multi_axis straight`). No other aim is stated for it.
 
 **What is tested and not proved**
 

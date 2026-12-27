@@ -1,5 +1,5 @@
 /-
-Braking one axis within velocity, acceleration, and jerk limits (ROADMAP: braking).
+Braking one axis within velocity, acceleration, and jerk limits.
 
 First ramp the initial acceleration to zero. Then use a signed S-curve to bring
 the remaining velocity to zero. The ramp takes the velocity straight from `v0` to

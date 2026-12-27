@@ -1,4 +1,4 @@
-/- A rolling competitor for the old 150° example. A polynomial transverse
+/- A rolling competitor for the 150° example. A polynomial transverse
 velocity lets acceleration increase away from the middle, where the same
 angular rate allows more transverse acceleration. All constants are exact. -/
 import Trajectories.Blends.BlendAstraSharp

@@ -562,7 +562,7 @@ def cases(n=2000, seed=7):
                    rng.uniform(-1, 1)*small, rng.uniform(-1, 1)*small, -16., 8., -8., 16., 1., 2.**rng.uniform(0, 2))
     yield from hard_cases(n, random.Random(seed + 1))
     yield from hard_cases(n, random.Random(seed + 2), edge=True)
-    # Found by a review: the end speed is on a speed limit of 1e-6 and the duration at an end of the possible ones.
+    # The end speed is on a speed limit of 1e-6 and the duration at an end of the possible ones.
     # A cruise for what is left of the duration cannot hold that speed; a hold can.
     yield (-426776808.63295543, -249999999.99999902, 5e8, 1e-6, 500000055.0, -9e8, 1e-6, -8e8, 9e8, 5e8,
            3.414213827936587)
@@ -598,7 +598,7 @@ def cases(n=2000, seed=7):
     yield (0.31331408321211596, -0.0034410755418000237, -2.47289431439803e-09, -0.0004573114190172724,
            -4.669456477576085e-10, -456306844.7163195, 0.0002564119161843124, -109.94117403808367,
            0.14755054478624446, 89213946.50450741, 1222.0977033122579)
-    # Found by a review: the end speed on a speed limit of 1e-6, the start state where its own acceleration, taken
+    # The end speed on a speed limit of 1e-6, the start state where its own acceleration, taken
     # to zero, reaches that limit, and the duration at an end of the possible ones. The first switch is then on a0,
     # and only a hold after the second switch can take what is left of the duration: a cruise needs the second
     # switch rounded up for the end speed and down for the time. The others are of the same kind with the other

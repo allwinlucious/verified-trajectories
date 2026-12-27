@@ -35,7 +35,7 @@ def up(x, steps=1):
 
 def former(state, d1, d2):
     """Whether the allowances of the first contract hold: they were relative to the largest acceleration of the
-    input, max(|a0|, a_max, |a_min|), which a review found wide enough for the wrong answers below."""
+    input, max(|a0|, a_max, |a_min|), which are wide enough for the wrong answers below."""
     v0, a0, lo, hi, n, p, j = state
     r, h = Q(d1), Q(d2)
     a1 = a0 - j * r
@@ -49,7 +49,7 @@ def former(state, d1, d2):
             and 2 * j * (lo - tol) <= settled(v2, a1, j) <= 2 * j * (hi + tol))
 
 
-# The wrong answers of the review, kept as planted faults: (what the program does, case, ramp, rising). The hold is
+# Planted faults: (what the program does, case, ramp, rising). The hold is
 # the rest of the least duration, so the total is right. Each met the first contract.
 WIDE = (-9e8, 9e8, -9e8, 9e8, 5e8)
 FAULTS = [

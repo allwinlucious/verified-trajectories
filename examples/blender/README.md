@@ -7,8 +7,8 @@
 All are played in real time.
 
 **Everything that moves is planned by this repository's verified binaries:** joints that move together by
-[`multi_axis`](../../rattle/multi_axis/NOTES.md), those that move on their own (the Franka's fingers, the belts) by
-[`position_jerk`](../../rattle/position_jerk/NOTES.md). Their answers are recorded ([Franka](answers.json)), with the
+[`multi_axis`](../../rattle/multi_axis/), those that move on their own (the Franka's fingers, the belts) by
+[`position_jerk`](../../rattle/position_jerk/). Their answers are recorded ([Franka](answers.json)), with the
 binaries' SHA-256. The Franka's limits are those of the [Franka demo](../franka/README.md#limits).
 
 **The strip shows the speed of each joint**, as a share of that joint's own limit. All joints of a move start and stop

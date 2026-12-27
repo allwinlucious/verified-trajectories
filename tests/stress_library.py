@@ -379,7 +379,7 @@ class Library:
         self.lib.motion_sample.argtypes = [ctypes.POINTER(motion._Trajectory), ctypes.c_double,
                                            ctypes.POINTER(motion._State)]
         self.lib.motion_duration.argtypes = [ctypes.POINTER(motion._Trajectory), ctypes.POINTER(ctypes.c_double)]
-        if hasattr(self.lib, "motion_replan"):  # older builds have none
+        if hasattr(self.lib, "motion_replan"):
             self.lib.motion_replan.argtypes = [
                 ctypes.POINTER(motion._Held), ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(motion._Input)]
 

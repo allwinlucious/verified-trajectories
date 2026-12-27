@@ -275,7 +275,7 @@ class PositionChecker(unittest.TestCase):
                 check_optimal(Q(t), compare)
 
     def test_a_small_move_must_move(self):
-        # All of these passed the former fixed 1e-8, and the last two the floor of 2^-64 after it.
+        # A fixed allowance of 1e-8 would pass all of these, and a floor of 2^-64 the last two.
         for d in (9e-9, 1e-12, 2**-63, 2**-65, 2**-74):
             with self.subTest(d=d):
                 self.verify(d, 1, 1, 1, 0, 0, "profile misses its target", 1)

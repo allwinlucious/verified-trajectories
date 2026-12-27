@@ -592,7 +592,7 @@ def pjstate_extremes(n):
         yield d, v0, vf, v, a, j
 
 
-# The old arithmetic ended this move 7 units in the last place below -v_max: vf = -v_max and a first ramp
+# Rounded phase by phase, this move would end 7 units in the last place below -v_max: vf = -v_max and a first ramp
 # whose rounded rise and hold together fall short.
 PJSTATE_FLOOR = (1.0, -0.9999999999999999, -1.0, 1.0, 10.0, 1.9999999999999991)
 

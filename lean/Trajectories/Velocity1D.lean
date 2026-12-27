@@ -150,7 +150,7 @@ theorem path_isLeast_of_eq {a best : ℝ} (hmin : aMin < 0) (hmax : 0 < aMax)
     constructor <;>
       nlinarith [mul_le_mul_of_nonneg_right ha.1 hrs, mul_le_mul_of_nonneg_right ha.2 hrs]
 
-/-- **The theorem that is translated to AnTT** (`docs/lean-translator.md`): `path_isLeast_of_eq` in any
+/-- `path_isLeast_of_eq` in any
 complete ordered field `R`, given by its operations, its order and its laws, with nothing of Mathlib in the
 statement. `Model.exists_same` identifies `R` with the reals, and the proof carries `path_isLeast_of_eq`
 across. Read `add x (neg y)` as `x - y`, `¬ le x zero` as `0 < x` and `¬ le zero x` as `x < 0`.

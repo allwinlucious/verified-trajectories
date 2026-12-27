@@ -95,8 +95,7 @@ class JointController(_Locked):
         One that waits for no other has the limits of a group of one in `plan_joints`. A negative `min_duration` is refused also if no
         joint would use it.
 
-        A call that plans a group in motion takes longer than one that follows: 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32 in one
-        measurement, and several times that where a detour is saved. On the way to a target in motion, change a joint only when it has a new target, see docs/library.md.
+        A call that plans a group in motion takes longer than one that follows. On the way to a target in motion, change a joint only when it has a new target, see docs/library.md.
 
         During a protective stop the argument is not read: it brakes on whatever it is, None included. A stop
         that begins while it is read, as in a sensor that calls `stop` and then fails, brakes in this cycle too."""

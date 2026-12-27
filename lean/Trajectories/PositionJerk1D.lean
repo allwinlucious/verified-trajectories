@@ -1083,8 +1083,7 @@ theorem travels_isLeast {r h c : ℝ} (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < 
 /-! ### In any complete ordered field
 
 `model` is `travels_isLeast` in a complete ordered field `R` given by its operations, its order and its laws,
-with nothing of Mathlib in the statement: the form that Rattle's translator turns into a theorem about AnTT's
-reals (`docs/lean-translator.md`). `PrimitiveIn` and `TravelsIn` are `Primitive` and `Travels` in `R`. -/
+with nothing of Mathlib in the statement. `PrimitiveIn` and `TravelsIn` are `Primitive` and `Travels` in `R`. -/
 
 section Field
 
@@ -1243,7 +1242,7 @@ theorem modelIn (R : Type u) (zero one : R) (add mul : R → R → R) (neg : R �
     rw [hbest']
     exact h1
 
-/-- **The theorem that is translated to AnTT:** `travels_isLeast` in any complete ordered field `R`, with every
+/-- `travels_isLeast` in any complete ordered field `R`, with every
 definition written out. Read `add x (neg y)` as `x - y`, `¬ le x zero` as `0 < x`, and `r + r + (r + r) +
 (h + h) + c` as `4 r + 2 h + c`.
 

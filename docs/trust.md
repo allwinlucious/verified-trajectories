@@ -56,6 +56,13 @@ A proof shows that the code meets a statement, not that the statement is the rig
   the square of the duration. From the speed −16 and the acceleration 2¹⁷ over 0.85 in 7000 s, with the speed and the acceleration in [−2²⁹, 2²⁸] and the jerk limit 2²⁹, it is 0.854, so a motion
   that removes the acceleration and then stands still passes; the program ends 7.1e-5 from the target there. For one limit in both directions
   the contract refuses this.
+- **Two functions for one duration.** `moving_axes_general` gives the earliest common duration by two functions, `moving` and
+  `least_common_duration`, each bounded by its own contract. That the two give the same number is not stated.
+- **Widened limits and a given duration.** That widening one speed or acceleration limit never turns an answer of
+  `directional` into "impossible" is tested, not proved, for a request whose limits are already different or become different.
+- **One stop from outside the limits.** For a stop from a start that is outside the limits given for it, or with limits that differ
+  by direction, that the contract of `outside` has only one result is not proved (`Straight` of
+  [`joint_loop`](../statements/joint_loop.txt)).
 - **A given duration with limits per direction: when there is no answer.** `ErrorUndecided` is allowed only where the rule does not refuse,
   the search for rows finds none, and the solver for one limit returns an error for the narrowed limits. The contract has that search as a function of the input numbers
   ([`search`](../rattle/fixed_duration_general/specs/Search.antt)). The program searches only where the rule does not refuse, and there
@@ -166,8 +173,7 @@ together, and the comparison is a test.
   requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
   an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
   `outside_joints`, `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
-- **A trial outside the library rests on axioms**, and CI does not build it: [`translated/`](../translated/README.md) on two
-  axioms of logic. The crates in `rattle/` use none, which CI [checks](../.github/rattle_proofs.sh).
+- **No axiom.** The crates in `rattle/` use none, which CI [checks](../.github/rattle_proofs.sh).
 - Which joint the error `Line` names if several joints are not on the line with its reference, from a start within the limits (`group_motion`) or outside.
 - Two choices after a start outside the limits: which joint leads a line if no joint that can lead starts outside its own limits, and the sign of
   a speed of 0 in the state between the way back and the main part.

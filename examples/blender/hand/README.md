@@ -16,8 +16,8 @@ A frame takes about 11 s on a MacBook with an M5, so both themes take about 80 m
 
 It has 24 joints and 20 drives: the last two joints of each finger share one, as in the model, and each takes half of its angle. The maker says that the middle joint never bends less than the last one; here they bend equally.
 
-- **All together:** from pose to pose, every joint starts and arrives at the same moment, although one has 0.01 rad to go and another 2.83 rad (joints with no way to go stay still). These six moves are straight lines in the space of the joints, each planned as one by [`multi_axis`](../../../rattle/multi_axis/NOTES.md).
-- **One after another:** out of the fist, the thumb begins and each finger follows 0.15 s later. Here every joint is planned alone by [`position_jerk`](../../../rattle/position_jerk/NOTES.md) and takes the shortest time its own limits allow, so the lines in the strip cross.
+- **All together:** from pose to pose, every joint starts and arrives at the same moment, although one has 0.01 rad to go and another 2.83 rad (joints with no way to go stay still). These six moves are straight lines in the space of the joints, each planned as one by [`multi_axis`](../../../rattle/multi_axis/).
+- **One after another:** out of the fist, the thumb begins and each finger follows 0.15 s later. Here every joint is planned alone by [`position_jerk`](../../../rattle/position_jerk/) and takes the shortest time its own limits allow, so the lines in the strip cross.
 
 The recorded answers are in [`answers.json`](answers.json), the checks of every planned motion in [`checks.json`](checks.json).
 

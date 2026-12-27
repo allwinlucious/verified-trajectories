@@ -4,15 +4,14 @@
 
 `sample` and `duration` take any words. A word of infinity or NaN, a row that is not one of the
 seven, or a flip other than 0 or 1 is not a trajectory, and both must answer InvalidInput for it (`specs.Wellformed` in
-rattle/motion/specs/Lib.antt). Before that rule the exact arithmetic read such a word as a number of
-size 2^1024 or more and returned made-up finite values. Trajectories that `plan` made must still be
+rattle/motion/specs/Lib.antt). The exact arithmetic reads such a word as a number of size 2^1024
+or more, so without the refusal it would return made-up finite values. Trajectories that `plan` made must still be
 sampled.
 
 The same holds of the way back into the limits before a motion: words that a plan does not write are refused by every function,
 at every time, and so is a main part that is no motion at a time on the way back.
 
-It also checks the smallest moves without a jerk limit, relative to their own size: `plan` asks `position_state` for a
-move below 2^-74, and `position` left such a move where it was until 2026-12-25. check_library.py allows 1e-6 and cannot see
+It also checks the smallest moves without a jerk limit, relative to their own size. check_library.py allows 1e-6 and cannot see
 a motion that stands still.
 """
 import ctypes
@@ -178,7 +177,7 @@ def check():
         checked += 1
         failures.extend(f"{name}: {problem}" for problem in problems)
 
-    # The forged words of the review.
+    # Forged words.
     expect("row 0, j = inf, w1 = inf", refused(forged(j=INF, w1=INF)))
     expect("row 0, j = 4, w1 = inf", refused(forged(j=bits(4.0), w1=INF)))
     expect("row 0, j = 4, w1 = nan", refused(forged(j=bits(4.0), w1=NAN)))

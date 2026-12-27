@@ -216,7 +216,7 @@ REVIEW = ("position", 0., 0., 0., 1., 0., 0., 1., 1., INF)  # 2 s; at 1 s it is 
 
 
 def review_mistakes(library):
-    """The examples of the two reviews. 1000 cycles of 1 ms were commanded, and 2 ms, 1500 cycles or another motion are passed; or
+    """Examples of a wrong cycle time or count. 1000 cycles of 1 ms were commanded, and 2 ms, 1500 cycles or another motion are passed; or
     v_max is lowered from 1 to 0.6 m/s after 500 cycles, to 0.3, below the speed, or to a value that motion_plan refuses."""
     _, raw, _ = library.plan(REVIEW)
     state = library.sample(raw, 1000*.001)[1]

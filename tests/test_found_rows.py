@@ -235,7 +235,7 @@ class ClosedForm(unittest.TestCase):
                 self.assertEqual(self.ask(program, kind, *x)[0], "ErrorTrajectoryDuration")
 
     def test_a_tiny_distance_is_answered_with_a_profile_that_moves(self):
-        """Below 2^-74 `position` used to return the optimal duration with r = k = 0."""
+        """Below 2^-74 the optimal duration with r = k = 0 is no answer: `position` has to move."""
         for d in (down(2.0**-74), up(2.0**-74), 1e-300, 5e-324):
             self.assertGreater(float(self.ask("position", "position", d, 1, 1, 0, 0)[4]), 0)
             self.assertLess(float(self.ask("scurve", "jerk", 0, -d, 1, 1, 0)[4]), 0)

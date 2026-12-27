@@ -4,9 +4,9 @@ Robots in [MuJoCo](https://mujoco.org), moved by planned trajectories, with ever
 torque, drawn against its limits.
 
 **All six demos are planned by this repository's verified binaries.** The gantry passes through points while moving
-([`moving_axes_general`](../rattle/moving_axes_general/NOTES.md)); the other demos with several joints move from rest to rest
-([`multi_axis`](../rattle/multi_axis/NOTES.md)). The delta robot plans one number along a straight line in its motor angles
-([`position_jerk`](../rattle/position_jerk/NOTES.md)).
+([`moving_axes_general`](../rattle/moving_axes_general/)); the other demos with several joints move from rest to rest
+([`multi_axis`](../rattle/multi_axis/)). The delta robot plans one number along a straight line in its motor angles
+([`position_jerk`](../rattle/position_jerk/)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/franka-dark.gif">
