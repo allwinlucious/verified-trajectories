@@ -7,6 +7,7 @@ use pairs::exact::{Pair, quick_two_sum, two_prod, two_sum};
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, peak, view, way};
+use crate::plain_check::cover;
 use crate::twice::{max, min, neg, over, plus, scale, sqr, times};
 use crate::why;
 
@@ -73,15 +74,31 @@ fn ahead(u: f64, a: f64, g: f64) -> f64 {
     if a > 0.0 { u + g } else if a < 0.0 { g - u } else { 0.0 }
 }
 
-/// Whether the target's speed u, with the square q of its acceleration a still to lose, stays within the limit.
-#[inline(never)]
-fn within(u: Pair, a: f64, q: Pair, speed: Pair) -> bool {
-    subtract(speed, settled(u, a, q)).high >= 0.0
+/// The settled speed u + |a| a / 2 in the direction of a, and whether the pair is exact.
+#[inline(always)]
+fn settled(u: Pair, a: f64, q: Pair) -> (Pair, bool) {
+    (add(if a > 0.0 { u } else { neg(u) }, scale(q, 0.5)), (u.low == 0.0) & (q.low == 0.0))
 }
 
+/// Whether x is at most the limit, if that is certain: far from it the sign of the difference says so, and an exact x
+/// is compared digit by digit.
 #[inline(always)]
-fn settled(u: Pair, a: f64, q: Pair) -> Pair {
-    add(if a > 0.0 { u } else { neg(u) }, scale(q, 0.5))
+fn reaches(limit: Pair, x: Pair, exact: bool) -> Option<bool> {
+    let d = subtract(limit, x).high;
+    if d.abs() > 8.077935669463161e-28 * limit.high {
+        Some(d > 0.0)
+    } else if exact {
+        Some((x.high < limit.high) | ((x.high == limit.high) & (x.low <= limit.low)))
+    } else {
+        None
+    }
+}
+
+/// Whether the target's speed u, with the square q of its acceleration a still to lose, is surely within the limit.
+#[inline(never)]
+fn within(u: Pair, a: f64, q: Pair, speed: Pair) -> bool {
+    let (x, exact) = settled(u, a, q);
+    reaches(speed, x, exact) == Some(true)
 }
 
 const SHARE: f64 = 1.000000000000999; // what a start may be past its limits, less than 1 + 1e-12
@@ -92,11 +109,19 @@ pub fn counts(limit: f64, x: f64) -> f64 {
     if (x > limit) & (x <= limit * SHARE) { x } else { limit }
 }
 
-/// The same for the speed that is left once the start's acceleration is gone.
+/// The same for the speed that is left once the start's acceleration is gone, times the jerk limit: the limit is then
+/// that speed rounded up to a double. `given` is the limit before `counts`.
 #[inline(never)]
-fn counts_settled(u: Pair, a: f64, q: Pair, speed: Pair) -> Option<Pair> {
-    let x = settled(u, a, q);
-    if subtract(speed, x).high >= 0.0 { Some(speed) } else if x.high <= speed.high * SHARE { Some(x) } else { None }
+fn counts_settled(u: Pair, a: f64, q: Pair, speed: Pair, given: f64, jerk: f64) -> Option<Pair> {
+    let (x, exact) = settled(u, a, q);
+    if reaches(speed, x, exact)? {
+        return Some(speed);
+    }
+    if !(x.high <= given * jerk * 1.000000000000998) {
+        return None;
+    }
+    let up = two_prod(cover(over(x, jerk))?, jerk);
+    if reaches(up, x, exact)? { Some(up) } else { None }
 }
 
 /// The request as sums of two doubles that lose nothing, or why it is not for this check.
@@ -110,7 +135,7 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let cap = counts(limits.a_max, a0.abs());
     let top = counts(limits.v_max, v0.abs());
     let sized = sound(start.p) & sound(target.p) & sound(v0) & sound(vf) & sound(a0) & sound(af);
-    if !(sized & (v0.abs() <= top) & (vf.abs() <= top) & (a0.abs() <= cap) & (af.abs() <= cap)) {
+    if !(sized & (v0.abs() <= top) & (vf.abs() <= limits.v_max) & (a0.abs() <= cap) & (af.abs() <= limits.a_max)) {
         return Err(why::START);
     }
     let u = two_prod(v0, jerk);
@@ -121,7 +146,7 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let g0 = 0.5 * q0.high;
     let g1 = 0.5 * q1.high;
     if !(ahead(u.high, a0, g0) <= speed.high * 0.9999999999999991) {
-        speed = counts_settled(u, a0, q0, speed).ok_or(why::START)?;
+        speed = counts_settled(u, a0, q0, speed, limits.v_max, jerk).ok_or(why::START)?;
     }
     if !(ahead(w.high, -af, g1) <= speed.high * 0.9999999999999991) && !within(w, -af, q1, speed) {
         return Err(why::START);
@@ -183,6 +208,13 @@ fn past_exact(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f64, bool)
 pub fn gap(v: &View) -> f64 {
     let g = v.b * v.b - v.e;
     if (v.b > 0.0) & (g > 0.0) { g.sqrt() } else { 0.0 }
+}
+
+/// Whether rounding may decide if the target's acceleration f lies within the gap, or if there is one.
+#[inline(always)]
+fn unsure(v: &View, g: f64) -> bool {
+    let f = v.f.abs();
+    ((g > 0.0) & ((f - g).abs() < 1e-10 * g)) | ((v.b > 0.0) & (f != 0.0) & (f < 1e-6 * v.b) & (g < 1e-6 * v.b) & (v.e > 0.5 * v.b * v.b))
 }
 
 /// The waiting speed of the level -q, and what rounding may make of it.
@@ -356,7 +388,7 @@ pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
     }
     let g = gap(&up);
     let lens = (g > 0.0) & (up.f > g);
-    let mut doubt = if (g > 0.0) && ((up.f - g).abs() < 1e-10 * g) { why::LENS } else { 0 };
+    let mut doubt = if unsure(&up, g) { why::LENS } else { 0 };
     let mut at_gap = (g > 0.0) & !lens & (g >= -up.f);
     let mut y = if at_gap { g } else { -up.f };
     let mut v = up;
@@ -364,7 +396,7 @@ pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
     if x < 0.0 {
         v = view(s, true);
         let g = gap(&v);
-        if !lens & (g > 0.0) & (v.f > g) {
+        if unsure(&v, g) | (!lens & (g > 0.0) & (v.f > g)) {
             doubt = why::LENS;
         }
         at_gap = !lens & (g > 0.0) & (g >= -v.f);
@@ -395,11 +427,11 @@ pub struct At {
     long: f64,
 }
 
-/// The guess less f / slope, and whether that is within 2^-57 of the motion's length of the root.
+/// The guess less f / slope, and whether that is within 2^-60 of the motion's length of the root.
 #[inline(always)]
 pub fn near(x: f64, at: &At) -> (Pair, bool) {
     let step = at.f.high / at.slope;
-    let good = (at.slope > 0.0) && (at.bend * step * step + at.off <= 6.938893903907228e-18 * at.slope * at.long);
+    let good = (at.slope > 0.0) && (at.bend * step * step + at.off <= 8.673617379884035e-19 * at.slope * at.long);
     (two_sum(x, -step), good)
 }
 
@@ -416,7 +448,7 @@ pub fn at_free(s: &Sums, v: &View, x: f64) -> At {
         slope: (4.0 * t.high + 2.0 * c.high) * x - 2.0 * v.x2,
         bend: 6.0 * t.high + c.high.abs(),
         off: TINY * ((t.high + 4.0 * s.mass) * t.high + 2.0 * (s.size + v.x2.abs()) * x + s.mass * (2.0 * v.e + TINY * s.mass)),
-        long: 2.0 * x + v.f - v.b,
+        long: 2.0 * x - (v.b - v.f),
     }
 }
 
@@ -433,7 +465,7 @@ pub fn at_held(s: &Sums, v: &View, y: f64) -> At {
         slope: 2.0 * y * (square.high + sum.high + 2.0 * t.high) + 2.0 * a * (2.0 * v.r + 3.0 * t.high),
         bend: square.high + sum.high.abs() + 6.0 * t.high + 6.0 * a * y.abs(),
         off: TINY * ((s.mass + t.high) * (square.high + s.mass + t.high) + 2.0 * a * y.abs() * (2.0 * s.mass + t.high) + a * (s.size + v.x2.abs())),
-        long: 2.0 * y + a + (v.e + t.high) / a + v.f - v.b,
+        long: 2.0 * y + a + (v.e + t.high) / a - (v.b - v.f),
     }
 }
 
@@ -578,7 +610,7 @@ fn keeps(s: &Sums, v: &View, m: f64, q: &Row) -> bool {
 /// speed, it lands on the target, and it keeps the limits.
 #[inline(always)]
 pub fn faults(s: &Sums, v: &View, time: Pair, q: &Row, next: bool) -> u32 {
-    let whole = time.high + v.f - v.b;
+    let whole = time.high - (v.b - v.f);
     let m = q.p.mul_add(q.p + q.h, v.l);
     let n = q.z.mul_add(q.z + q.k, v.r);
     let may = allowed(s, v.down, m, q.p, q.z);
@@ -589,6 +621,12 @@ pub fn faults(s: &Sums, v: &View, time: Pair, q: &Row, next: bool) -> u32 {
         (x - v.x2).abs() + 8.881784197001252e-16 * s.size <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
         keeps(s, v, m, q),
     )
+}
+
+/// The words of a motion read backwards in time, or as they are.
+#[inline(always)]
+pub fn turned(back: bool, q: &Row) -> Row {
+    if back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { *q }
 }
 
 /// Whether this is the fastest motion. `root` is a hint: any other only makes the answer no.
@@ -602,7 +640,7 @@ pub fn check(start: &State, target: &State, limits: &Limits, down: bool, root: &
     }
     let time = if at.ends != 0 { ends(&s, &v, &at) } else { least(&s, &v, &at, root) };
     match time {
-        Some(time) => faults(&s, &v, time, q, at.ends != 0) == 0,
+        Some(time) => faults(&s, &v, time, &turned(v.back, q), at.ends != 0) == 0,
         None => false,
     }
 }
