@@ -137,7 +137,7 @@ compared.
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
 which the harness omits. A waypoint specifies a position to reach, while the
-[blend spec](../spec/blend.md) defines a zone around `B` that permits cutting the corner and bounds the
+[blend page](blends.md) defines a zone around `B` that permits cutting the corner and bounds the
 Euclidean magnitudes of speed, acceleration and jerk. [Ruckig tutorial](https://docs.ruckig.com/tutorial.html#intermediate-waypoints)
 
 The closest local Ruckig baseline is two straight rest-to-rest moves, `A → B` and `B → C`. For the three

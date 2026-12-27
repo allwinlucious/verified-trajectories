@@ -112,7 +112,7 @@ two acceleration envelopes the jerk limit allows (`optimal_stop`). `n` axes all 
 ## Blends through a corner
 
 The task is to move from `A` past a corner `B` to `C` without stopping and without touching `B`
-([spec](../spec/blend.md)). The motion obeys the stricter of the two segments' limits on speed `V`, acceleration `A`
+([the model and the proofs](blends.md)). The motion obeys the stricter of the two segments' limits on speed `V`, acceleration `A`
 and jerk `J`, as magnitudes in the plane. Not every result below has all three limits: each says which. There are two
 scenarios, with one constraint each:
 
@@ -166,7 +166,7 @@ compared follow the first leg forward into the circle, do anything inside it, an
   plan in the cases tried.
 - **Turn rate with an acceleration limit:** arc – straight – arc with `ρ = max(V/ω, V²/A)` is fastest
   (`turnAccel_isLeast`), for legs `L ≥ ρ tan(θ/2)` and either `V/ω ≥ V²/A` or `θ ≤ 120°`. For legs of different
-  lengths (`…2`) the condition is on the direction of the straight ([spec](../spec/blend.md#scenario-2-the-turn-rate)).
+  lengths (`…2`) the condition is on the direction of the straight ([the page](blends.md#scenario-2-the-turn-rate)).
 
 ### With the jerk limit everywhere
 
