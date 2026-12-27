@@ -493,8 +493,10 @@ for the least time](#decide-exactly-round-once), whether any motion to the targe
 rounding, so the time asked for is longer by a share of `2⁻⁴⁰` and by `2⁻¹⁰⁰⁰/j`. The library solves again as before where
 
 - there is no such motion under the limits as given within 7000 s, or the enclosures cannot tell;
-- one of the motions of this chapter seems to end within a rounding error of the target, however long it takes. There the solver may
-  answer for the end of that motion, sooner than any motion to the target itself.
+- the search for nearby ends, the one in floating point that the solver makes itself, names a motion of this chapter that ends within a
+  rounding error of the target, however long it takes. There the solver may answer for the end of that motion, sooner than any motion to
+  the target itself. The search does not find every such end: it leaves out a motion whose time times `j` is `10⁻⁶⁰` or less, and the solver
+  then does not answer for that end either.
 
 **Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than a listed one gets
 further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal limits); and that where the test before the

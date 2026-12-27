@@ -472,7 +472,7 @@ Read from the code:
   control between moving states runs `motion::sample::search` at most once, then the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
   and, where the enclosures cannot tell, its exact solver from the start (6 more).
 - Where the limits [may be raised](../spec/motion.md#promise-a-start-next-to-a-jump), `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12
-  solves in all. In position control with a jerk
+  solves in all (**proved**: `few` of `solves`). In position control with a jerk
   limit [one test without a search](math.md#a-rounding-error-must-not-cost-a-detour) mostly takes the place of the second solve. The same number holds for the joints that arrive
   together, with one solve of the group each time. There no such test is made, but before the second solve a search for a common time (`too_late`) runs once, and if the group cannot
   arrive early enough for that solve to count, there is only the first. From rest or to rest it is one solve.

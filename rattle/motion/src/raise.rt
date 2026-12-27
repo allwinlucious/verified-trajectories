@@ -183,7 +183,8 @@ fn hopeless<level l>(wider: &Input, slow: &Result<Trajectory, Error>) -> bool
     let v = wider.limits.v_max.to_bits();
     let a = wider.limits.a_max.to_bits();
     let d = near::sub(&near::decode(pf), &near::decode(p0));
-    // With an endless hold every motion that ends next to the target is found, also those that take longer than `slow`.
+    // The search for nearby ends that the solver makes too, here with an endless hold: so also of motions that take longer than `slow`. Both leave
+    // out a motion whose time times the jerk limit is 1e-60 or less.
     if guess::aside(near::lead(&d), p0, pf, u, b, w, f, a, j, Some((false, (0, 0, INFINITY, 0, 0)))).0 != 0 {
         return false;
     }
@@ -202,11 +203,14 @@ fn hopeless<level l>(wider: &Input, slow: &Result<Trajectory, Error>) -> bool
     }
 }
 
-// The answer under limits raised by k, if the start is within these and the answer counts against `slow`.
+// The answer under limits raised by k, if the start is within these and the answer counts against `slow`. `count` is the number of whole solves,
+// here and below.
 #[total]
-fn attempt<level l>(k: u64, input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory>
+fn attempt<level l>(k: u64, input: &Input, slow: &Result<Trajectory, Error>, count: &mut u64) -> Option<Trajectory>
     where l >= 1, logic l
     requires { k ≤ 1024 }
+    requires few { count.old < 100 }
+    ensures solves { count.new ≤ count.old + 1 }
     ensures some {
         (tr : _) → result ≡ Some tr
         → Direct (lifted_of k input.now) (Ok tr) × Kept_direct (lifted_of k input.now) (Ok tr) × Saves slow.now tr × Contained (lifted_of k input.now)
@@ -217,6 +221,7 @@ fn attempt<level l>(k: u64, input: &Input, slow: &Result<Trajectory, Error>) -> 
     if hopeless(&wider, slow) || !contained(&wider) {
         return None;
     }
+    *count += 1;
     match direct(&wider) {
         Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
         Err(_) => None,
@@ -226,16 +231,18 @@ fn attempt<level l>(k: u64, input: &Input, slow: &Result<Trajectory, Error>) -> 
 /// The answer under a raise by k that counts against `slow`, the answer under the limits as given. None if the largest does not
 /// count. The raise by k - 1 does not count. It is found by halving the raise 10 times.
 #[total]
-pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory>
+pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>, count: &mut u64) -> Option<Trajectory>
     where l >= 1, logic l
     requires { Direct input.now slow.now }
     requires way { Moves_on input.now }
     requires valid { ¬ (Final slow.now) }
     requires even { sided_as input.now ≡ false }
+    requires few { count.old ≡ 1 }
+    ensures solves { count.new ≤ 12 }
     ensures some { (tr : _) → result ≡ Some tr → Raised input.now (Ok tr) × Kept_raised input.now (Ok tr) }
     ensures none { result ≡ None → Useless 1024 input.now slow.now }
 {
-    let mut best = match attempt(CAP, input, slow) {
+    let mut best = match attempt(CAP, input, slow, count) {
         Some(quick) => quick,
         None => return None,
     };
@@ -244,7 +251,7 @@ pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>) -
     let mut width = CAP;
     while width > 1 {
         width = width / 2;
-        match attempt(low + width, input, slow) {
+        match attempt(low + width, input, slow, count) {
             Some(quick) => best = quick,
             None => low = low + width,
         }
