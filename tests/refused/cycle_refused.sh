@@ -1,6 +1,6 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
-# At the end, the same for the count of the search of rattle/ramps, for two answers of rattle/velocity and for the searches of
+# At the end, the same for the searches and the check of a limit of rattle/ramps, for two answers of rattle/velocity and for the searches of
 # rattle/fixed_duration_state.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
@@ -283,6 +283,16 @@ refused "a step of ramps that grows fourfold" "motion-pick-returns" src/motion.r
 refused "a probe next to the lower end in place of the midpoint" "motion-pick-returns" src/motion.rt \
   "if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }" \
   "if step < hi - lo { (lo + step, wider) } else { (lo + 1, step) }"
+# Where a comparison of enclosures does not tell, the word can be too low as well as too high.
+refused "a search on enclosures that takes a word that they cannot tell for too high" "near_motion-search-returns" src/near_motion.rt \
+  "        None => (None, 0),
+    };
+    (rest.0, rest.1 + 1)" "        None => search(x, y, q, root, lo, mid, guess, next.1),
+    };
+    (rest.0, rest.1 + 1)"
+# The first constant is the least word of a limit. The word below it is none.
+refused "a limit just below 1e-6" "input-limit_counted-returns" src/input.rt \
+  "4517329193108106637 <= x" "4517329193108106636 <= x"
 
 # ---- rattle/velocity. From 0 to 7001 at acceleration 1 takes too long, so false is wrong; inputs that are accepted
 # are not InvalidInput.
@@ -319,4 +329,4 @@ refused "an acceleration on enclosures that may pass the limit" "near-gentle-ret
   "    at_most(&x, &z.r)" "    Some(true)"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 45 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 47 ]
