@@ -3,7 +3,7 @@
 The path goes from `A` to `B`, then from `B` to `C`. The corner at `B` turns the direction of motion by an angle
 `θ ∈ (0, π)`. A blend replaces the sharp corner: the motion goes from `A` to `C` **without stopping at `B`**. The
 question is which blend is fastest. This page has the model, the proofs in words, and what is only computed;
-[the math page](math.md#blends-through-a-corner) has the results in short. The library plans no blends: no program and
+[the math page](math.md#8-blends-through-a-corner) has the results in short. The library plans no blends: no program and
 no contract here is about them. The results are about real numbers, for any positive limits `V, A, J, ω`.
 
 ## The motion and its limits

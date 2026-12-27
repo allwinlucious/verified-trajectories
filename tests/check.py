@@ -7,6 +7,20 @@
 Strict checks parse binary64 tokens and use exact fractions for every real
 quantity. Oracle comparisons use the 50- or 80-digit Decimal references and
 list the known differences where Ruckig's API differs from a spec.
+
+What each program answers to a line of tests/cases.py, which begins with the id. Durations are d, t, r, h and c, the
+jerk or acceleration of the first phase is k, and the last fields are the end as the program adds it up in binary64:
+
+    velocity                id ok t a v_end
+    position                id ok t r k x_end v_end             phases r, t - 2r, r with k, 0, -k
+    position, a row `jerk`  id ok t r k v_end a_end             the same one derivative higher
+    position_jerk           id ok r h c k x_end v_end a_end     phases r h r c r h r with k 0 -k 0 -k 0 k
+    brake                   id ok d1 j1 d2 j2 d3 j3 d4 j4 v_end a_end
+    velocity_state          id ok d1 d2 d3 k v_end a_end        phases with k, 0, -k; a row `pstate` ends p_end v_end
+    position_jerk_general   id ok sign p z h k c                rattle/position_jerk_general/NOTES.md, Output
+
+Where there is no answer the id is followed by the name of the error, or by `none` for a duration that is too short,
+and by zeros in place of the fields.
 """
 import argparse
 import math

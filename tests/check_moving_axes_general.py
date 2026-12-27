@@ -12,6 +12,9 @@ so neither samples nor the argument of the program (which durations can't be ski
 
 EXACT says for each answered case how many questions the enclosures leave to the exact numbers, at the answer and at two durations
 before it. No contract limits that: a program whose enclosures never tell would answer the same and only be slow.
+
+A case is `id movinggeneral n` and for each joint `D v0 a0 vf af V A J`. The answer is `id ok n T` and for each joint
+`P m ROW ROW` as in check_fixed_duration_general.py, or `id ErrorInvalidInput 0` or `id ErrorTrajectoryDuration 0`.
 """
 import math
 import random
