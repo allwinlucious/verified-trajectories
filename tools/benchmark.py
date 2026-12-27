@@ -1,6 +1,6 @@
 """Speed benchmark and all figure generation for the documentation.
 
-Benchmark modes (see docs/benchmark.md and jobs/bench_job.sh):
+Benchmark modes (see docs/speed.md and jobs/bench_job.sh):
     python tools/benchmark.py --native --ruckig ... --bin-dir ... --json FILE --plot FILE
     python tools/benchmark.py --ruckig build/ruckig-harness --bin-dir build -n 2000
 
@@ -1079,9 +1079,9 @@ def ruckig_main():
 
 
 def front_page_main():
-    """The speed figure of docs/benchmark.md, from docs/benchmark-native.json: the closed-form solvers, as they were that day.
+    """The speed figure of docs/speed.md, from docs/benchmark-native.json: the closed-form solvers, as they were that day.
 
-    `velocity` and `brake` have changed since (docs/benchmark.md, "The stop and velocity, since").
+    `velocity` and `brake` have changed since (docs/speed.md, "The stop and velocity, since").
 
     The four state solvers (`moving_state` in the file) have changed since and were not timed next to Ruckig again."""
     results = json.loads((ROOT / "docs" / "benchmark-native.json").read_text())

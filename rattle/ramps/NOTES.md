@@ -39,7 +39,7 @@ the overflow bounds of the callers are those of the former numbers, and so are t
 guesses, with nothing claimed.
 
 `velocity_state` and `position_jerk_general` use it.
-[Times before and after](../../docs/general-solver-speed.md#done-the-shared-faster-numbers).
+[Times before and after](../../docs/speed.md#shared-faster-numbers).
 
 The proof is in three files: [Limbs.antt](proofs/Limbs.antt) has one step of each loop as a fact about natural numbers,
 [Values.antt](proofs/Values.antt) says what these mean for rationals, and [Lib.antt](proofs/Lib.antt) applies both to the program.

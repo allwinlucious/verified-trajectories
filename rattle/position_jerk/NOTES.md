@@ -63,4 +63,4 @@ the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../
   120,018 moves down to `5e-324` m under limits from `1e-6` to just below `1e9`, and by `tests/range_test.py` on 31,290: no
   failures.
 - The comparison with Ruckig over this range is in [docs/ruckig-comparison.md](../../docs/ruckig-comparison.md).
-- Native timing of this code is in [docs/benchmark.md](../../docs/benchmark.md).
+- Native timing of this code is in [docs/speed.md](../../docs/speed.md).

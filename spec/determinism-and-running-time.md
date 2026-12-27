@@ -881,7 +881,7 @@ refusal aborts; these numbers do not show that. They are still measurements of 2
 1,254 sampled motions and 400 trajectories of arbitrary words on one machine, not bounds: single passes of a
 call were seen at 9 ms now and at 3 ms before, when the machine interrupted them.
 
-Sources of the first table: [benchmark.md](../docs/benchmark.md), [general-solver-speed.md](../docs/general-solver-speed.md), the
+Sources of the first table: [speed.md](../docs/speed.md), the
 notes of [`controller`](../rattle/controller/NOTES.md#time-per-call) and
 the former [`position_jerk_state`](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md#running-time). Random searches miss slow inputs:
 the inputs that make a search longest are those whose float guess is useless (a guess of 0 for an ordinary

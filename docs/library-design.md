@@ -212,8 +212,8 @@ boundary) on the simplest solver.
 
 ## Problems the design has to face
 
-- **Speed.** The closed-form solvers take 8–31 ns natively ([benchmark](benchmark.md)). The four solvers from moving
-  states search with exact arithmetic: 3 to 35 µs a case on average, end to end on generated cases, natively, before their [arithmetic became faster](general-solver-speed.md#done-the-shared-faster-numbers). For `position_jerk_state`, which `position_jerk_general` has replaced since, the notes
+- **Speed.** The closed-form solvers take 8–31 ns natively ([benchmark](speed.md)). The four solvers from moving
+  states search with exact arithmetic: 3 to 35 µs a case on average, end to end on generated cases, natively, before their [arithmetic became faster](speed.md#shared-faster-numbers). For `position_jerk_state`, which `position_jerk_general` has replaced since, the notes
   gave 15 ms under emulation on the slowest input found, well over a 1 ms cycle. Measure before
   promising a loop rate.
 - **Effective limits.** The library spec (proof obligation 5) needs a solver that adds no excess of its own beyond its
