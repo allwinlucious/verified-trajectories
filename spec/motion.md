@@ -646,13 +646,21 @@ leads, in the sense above.
 - A joint without a jerk limit takes the acceleration of the joint that leads, times its ratio. Until its `recovery` it can so
   pass its own `a_max`, even from a start within its limits. Pass such a joint with the acceleration that it has.
 
-The errors of the ways back come before all others. The line is looked at first. If the joint that leads has no way back, the error
-names that joint. The error is `Line` if the joints are not in one ratio, with one that is not in it with the joint that leads, and
-if no joint of the line has an acceleration or a jerk limit, with the first that starts outside. After that the error names the
-first joint that has no way back, which is `Line` for a joint that the way back on the line does not bring in.
+In the planner the errors of the ways back come before all others, also before that of a setting out of range. Python refuses a
+`min_duration` or `cycle` that is not a finite time above 0 before it asks the planner. Any other one, such as a cycle of 2000
+s, it passes on, and the order is that of the planner. The line is looked at first. If the joint that leads has no way back, the
+error names that joint. The error is `Line` if the joints are not in one ratio, with one that is not in it with the joint that
+leads, and if no joint of the line has an acceleration or a jerk limit, with the first that starts outside. After that the error
+names the first joint that has no way back, which is `Line` for a joint that the way back on the line does not bring in.
+
+In a group that waits for a way back, the planner gives a setting out of range no motion, and no error but that of the setting, of
+a way back or of a joint alone. With settings in range the search for the common time never calls the group as a whole an
+`InvalidInput`. Whether the joints on a line begin at one time is told by the joint that leads, not by one off the line. And if a
+joint with a zero limit leaves one time, a missing limit is blamed only if nothing was found for that time.
 
 - **Contract:** `outside_joints plan_joints_at: planned, bounded, kept` (`Recovered`, `Unready`, `Undrawn`);
-  `outside_joints meet` (`Met`); `durations late::arrive` (`Arrives`); `outside_joints draw` (`Drawing`), `outside_joints follow` (`Followed`).
+  `outside_joints meet` (`Met`), `outside_joints together` (`Meets`); `durations late::arrive` (`Arrives`);
+  `outside_joints draw` (`Drawing`), `outside_joints follow` (`Followed`).
 - **Tested, not proved:** that the joints of a line are on it at every instant of the way back, which follows from the rates and
   times.
 
@@ -848,8 +856,10 @@ the line has none either.
 For joints that start within their limits, and for the main parts, that it is the first is proved for a joint that has no motion
 alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is tested, not
 proved, for `Line` and for a `LimitRange` that only the group has. In C and Python a mode or a value that cannot be read at all
-comes before the errors of planning and before a minimum duration that is negative or not finite. In C, of the joints whose mode or
-control does not exist the first is named, in the control loop too. That is proved.
+comes before the errors of planning. In both C calls and in `update` of the Python controller it also comes before a minimum
+duration that is negative or not finite. `plan_joints` in Python is the exception: it refuses a setting that is not a finite
+time above 0 before it reads the joints. In C, of the joints whose mode or control does not exist the first is named, in the
+control loop too. That is proved.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion raise::arrange`
   (`First-unasked`); `ffi motion_plan_joints`, `ffi motion_joints_controller_update` (`Unasked`).
