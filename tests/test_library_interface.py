@@ -771,6 +771,45 @@ class FloatSettings(unittest.TestCase):
                 call()
 
 
+class WhichErrorOfAList(unittest.TestCase):
+    """The order of the errors that chapters 5 and 6 of spec/motion.md give, in the C calls for several joints."""
+    INVALID, NOWHERE = 1, 2**32 - 1
+
+    def answers(self, modes, least, cycle, speeds=(0, 0)):
+        """The status and the place from the loop, and from the plan, whose `cycle` can be any."""
+        module, call = motion.joints_controller, motion._function
+        joints = motion._requests([motion.Joint((0, v, 0), (10, 0, 0), 1, 2, 10, mode="line") for v in speeds])
+        for joint, mode in zip(joints, modes):
+            joint.mode = joint.mode if mode is None else mode
+        settings, place, answers = motion._Settings(least, cycle), ctypes.c_uint32(), []
+        head, places = module._controller(2, .001)
+        code = call("motion_joints_controller_update")(ctypes.byref(head), places, 2, joints, 2, ctypes.byref(settings), (module._Output * 2)(), 2,
+                                                       ctypes.byref(module._Flags()), ctypes.byref(place))
+        answers.append((code, place.value))
+        code = call("motion_plan_joints")(joints, 2, ctypes.byref(settings), (motion._Move * 2)(), 2, None, ctypes.byref(place))
+        return *answers, (code, place.value)
+
+    def test_a_mode_that_does_not_exist_comes_before_the_minimum(self):
+        for least in 0, -1, math.nan, math.inf:
+            for modes, first in ((9, None), 0), ((None, 9), 1), ((9, 8), 0):
+                with self.subTest(least=least, modes=modes):
+                    self.assertEqual(self.answers(modes, least, 0), ((self.INVALID, first),) * 2)
+
+    def test_the_cycle_of_the_loop_comes_before_the_mode(self):
+        loop, plan = self.answers((9, None), 0, .002)
+        self.assertEqual((loop, plan), ((self.INVALID, self.NOWHERE), (self.INVALID, 0)))
+
+    def test_the_minimum_comes_before_what_the_planner_says(self):
+        """These joints cannot go together on a line, and with a minimum that is none nobody asks."""
+        self.assertEqual(self.answers((None, None), 0, 0, (1, 0))[0], (self.no_line(), 1))
+        for least in -1, math.nan, math.inf:
+            with self.subTest(least=least):
+                self.assertEqual(self.answers((None, None), least, 0, (1, 0))[0], (self.INVALID, self.NOWHERE))
+
+    def no_line(self):
+        return int(re.search(r"#define MOTION_NO_LINE (\d+)", (ROOT/"include"/"motion.h").read_text()).group(1))
+
+
 class StopDuringAnUpdate(unittest.TestCase):
     """A stop that succeeds while an `update` runs: that update and every later one brake, whatever the list of joints is."""
     LIMITS = 1, 2, 10
@@ -850,6 +889,50 @@ class StopDuringAnUpdate(unittest.TestCase):
         with mock.patch.object(module, "_controller", interrupted):
             first = controller.update(joints)
         self.brakes(controller, stopped, joints, first)
+
+    def test_from_a_signal_handler_before_any_instruction(self):
+        """A trace gives the signal before each instruction of `update` in turn. Whatever the moment, a stop that succeeds is kept."""
+        moving, joints, _ = self.moving()
+        code = motion.JointController.update.__code__
+        for next_joints in self.lists(joints):
+            place, kept = 0, 0
+            while True:
+                controller, seen, succeeded = copy.copy(moving), 0, []
+
+                def handler(*_):
+                    try:
+                        self.stop(controller)
+                    except motion.InvalidInput:
+                        return  # told: the longer or shorter list is in use by now
+                    succeeded.append(True)
+
+                def trace(frame, event, _):
+                    nonlocal seen
+                    if frame.f_code is not code:
+                        return None
+                    frame.f_trace_opcodes = True
+                    if event == "opcode":
+                        if seen == place:
+                            signal.raise_signal(signal.SIGUSR1)
+                        seen += 1
+                    return trace
+                before, outer = signal.signal(signal.SIGUSR1, handler), sys.gettrace()
+                try:
+                    sys.settrace(trace)
+                    controller.update(next_joints)
+                finally:
+                    sys.settrace(outer)
+                    signal.signal(signal.SIGUSR1, before)
+                if seen <= place:  # every instruction has had its turn
+                    break
+                with self.subTest(joints=len(next_joints), instruction=place):
+                    if succeeded:
+                        kept += 1
+                        self.assertEqual(controller._raw.mode, 2)
+                        states = [controller.update(None).joints[0].state for _ in range(3)]
+                        self.assertLess(states[2].v, states[0].v)
+                place += 1
+            self.assertGreater(kept, 50)
 
     def test_an_exception_while_the_joints_are_read(self):
         for error in RuntimeError, KeyboardInterrupt:

@@ -73,6 +73,7 @@ class JointController(_Locked):
     def __init__(self, cycle):
         head, self._places = _controller(1, _number("cycle", cycle))
         super().__init__(head)
+        self._larger = {}  # the head and places that an `update` with more joints is about to put in: a stop empties it
 
     def __getstate__(self):
         with self._lock:
@@ -81,6 +82,7 @@ class JointController(_Locked):
     def __setstate__(self, state):
         head, self._places = state
         super().__setstate__(head)
+        self._larger = {}
 
     def update(self, joints, min_duration=None, whole_cycles=False):
         """The states to command now, for a list of `motion.Joint`, one or more. The list is read to its end first, so an iterator has
@@ -131,11 +133,19 @@ class JointController(_Locked):
                 except InvalidInput as error:
                     if request is None:
                         raise
+                    if self._raw.mode == _STOPPING:
+                        continue  # a signal handler has begun a stop, see below
                     raise _explained_joint(error, request) from None
                 if head is not self._raw:
+                    # The lock lets in a signal handler of this thread, before any instruction. A stop there is not replaced: before the
+                    # next line the mode shows it, and after that it empties `_larger`. The other `update` is one call of C, so nothing
+                    # comes between the look at `_larger` and the change.
+                    self._larger.update(_raw=head, _places=places)
                     if self._raw.mode == _STOPPING:
-                        continue  # a signal handler of this thread, which the lock lets in, has begun a stop: it is not replaced
-                    self._raw, self._places = head, places
+                        continue
+                    self.__dict__.update(self._larger)
+                    if head is not self._raw:
+                        continue
             break
         return JointsOutput([Output(State(one.state.p, one.state.v, one.state.a), bool(one.finished),
                                     bool(one.new_calculation), one.time, one.jerk) for one in out],
@@ -183,6 +193,7 @@ class JointController(_Locked):
                     raise
                 raise InvalidInput("motion_joints_controller_stop: no state was commanded yet, so there is nothing to stop. "
                                    "Call update first") from None
+            self._larger.clear()
 
     def release(self):
         """Ends a protective stop: the next `update` plans every joint from its current state."""
