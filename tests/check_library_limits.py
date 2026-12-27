@@ -930,15 +930,52 @@ def refused_together():
     for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):
         error = attempt(call)
         require(type(error) is motion.InvalidInput and error.joint == 1, "a start on a line outside limits that differ", error)
-    # The joints are in no ratio: the one that is named is the same as with equal limits.
-    group = [lined((0, 1.5, 0), end, *slow), lined((0, 0, 0), end, *quick, v_min=-10, a_min=-10)]
-    for joints in (group, [one._replace(v_min=None, a_min=None) for one in group]):
-        error = attempt(lambda: motion.plan_joints(joints))  # noqa: B023
-        require(type(error) is motion.NoLine and error.joint == 1, "a start outside on no line", error)
+    # In no ratio, the joint that is named is not in one with the first joint with equal limits outside. If there is none, the start outside comes first.
+    for group, kind, place in (([lined((0, 1.5, 0), end, *slow), lined((0, 0, 0), end, *quick, v_min=-10, a_min=-10)], motion.NoLine, 1),
+                               ([lined((0, 1.5, 0), end, *slow, v_min=-2), lined((0, 2, 0), end, *slow)], motion.NoLine, 0),
+                               ([lined((0, 0, 0), end, 4, 3, 100), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)], motion.InvalidInput, 1)):
+        error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
+        require(type(error) is kind and error.joint == place, "a start outside on no line", group, error)
     # Neither direction of the acceleration has a limit below 1e9 on this line, and they differ.
     group = [lined((0, 0, 0), (1e3, 0, 0), INF, INF, 10), lined((0, 0, 0), (1e-7, 0, 0), 1, 1e-3, 10, a_min=-5e-4)]
     error = attempt(lambda: motion.plan_joints(group))
     require(type(error) is motion.LimitRange and error.joint is None, "a line without a speed limit", error)
+
+
+def named_on_lines(rng, count):
+    """Groups on a line with limits per direction, where both kinds of joints, one or none start outside: the error, and that the joint it names is at fault."""
+    starts = ((0, 0, 0), (0, 0.5, 0), (0, 1.5, 0), (0, 2, 0), (0, 3.5, 0), (0, 0.9, 1), (0, -1.5, 0), (0, 0, 4), (0, 1.5, 2))
+    limits = ((1, 1, 1), (2, 3, 100), (4, 3, 100), (1, 10, 100), (10, 10, 1))
+    lower = ({}, {}, {"v_min": -10, "a_min": -10}, {"v_min": -0.5}, {"a_min": -2})
+    seen = Counter()
+    for _ in range(count):
+        start = rng.choice(starts)  # often the same for all, so that they are in one ratio
+        group = [Joint(rng.choice((start, start, rng.choice(starts))), (rng.choice((10, 10, 5, -10)), 0, 0), *rng.choice(limits), mode="line", **rng.choice(lower))
+                 for _ in range(rng.choice((2, 3)))]
+        differs = [one.v_min not in (None, -one.v_max) or one.a_min not in (None, -one.a_max) for one in group]
+        if not any(differs):
+            continue
+        alone = [attempt(lambda: motion.plan_joints([one])) for one in group]  # noqa: B023
+        out = [n for n, one in enumerate(alone) if not isinstance(one, motion.Error) and one[0].recovery > 0]
+        past = [n for n, one in enumerate(alone) if isinstance(one, motion.InvalidInput)]
+        require(all(not differs[n] for n in out) and all(differs[n] for n in past), "a start outside", group, alone)
+        numbers = [(one.current[1], one.current[2], one.target[0]) for one in group]
+        even = lambda n, m: all(numbers[n][i]*numbers[m][j] == numbers[n][j]*numbers[m][i] for i in range(3) for j in range(3))  # noqa: B023, E731
+        odd = [n for n in range(len(group)) if not even(n, out[0] if out else 0)]
+        error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
+        if past and not out:
+            good, kind = type(error) is motion.InvalidInput and error.joint in past, "outside limits that differ"
+        elif odd:
+            good = type(error) is motion.NoLine and (error.joint in odd if out else any(not even(error.joint, n) for n in range(len(group))))
+            kind = "no ratio, outside equal limits" if out else "no ratio"
+        elif out:
+            good, kind = type(error) is motion.NoLine and error.joint == out[0], "outside equal limits"
+        else:
+            good, kind = not isinstance(error, motion.Error) or type(error) is motion.NoLine, "none outside"
+        require(good, "the error of a line", kind, group, error)
+        seen[kind + (", others too" if past and out else "")] += 1
+    require(len(seen) == 7 and min(seen.values()) >= 10, "every kind of start on a line", seen)
+    return seen
 
 
 def directions(pool):
@@ -952,6 +989,7 @@ def directions(pool):
     stopped, (cycles, rested) = directed_stops(1000, 7), directed_loops(rng, 40)
     lone_joints()
     refused_together()
+    print(f"limits per direction on lines: {dict(sorted(named_on_lines(random.Random(8), 6000).items()))}")
     met = pool.map(one_group, range(600), chunksize=8)
     groups, wrong = Counter(good for good, _ in met if good), wrong + [why for _, why in met if why]
     wrong += [f"no group of the kind {kind}" for kind in ("time position", "time velocity", "time both controls", "line position", "line velocity") if groups[kind] < 10]
