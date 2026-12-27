@@ -894,7 +894,8 @@ class StopDuringAnUpdate(unittest.TestCase):
         """A trace gives the signal before each instruction of `update` in turn. Whatever the moment, a stop that succeeds is kept."""
         moving, joints, _ = self.moving()
         code = motion.JointController.update.__code__
-        for next_joints in self.lists(joints):
+        sys._getframe().f_trace_opcodes = True  # Python 3.12 gives no such event unless a frame asks before `settrace`
+        for next_joints in *self.lists(joints), self.off_the_line():
             place, kept = 0, 0
             while True:
                 controller, seen, succeeded = copy.copy(moving), 0, []
@@ -920,6 +921,8 @@ class StopDuringAnUpdate(unittest.TestCase):
                 try:
                     sys.settrace(trace)
                     controller.update(next_joints)
+                except motion.NoLine:
+                    self.assertEqual(len(next_joints), 3)
                 finally:
                     sys.settrace(outer)
                     signal.signal(signal.SIGUSR1, before)
@@ -933,6 +936,31 @@ class StopDuringAnUpdate(unittest.TestCase):
                         self.assertLess(states[2].v, states[0].v)
                 place += 1
             self.assertGreater(kept, 50)
+
+    def off_the_line(self):
+        """One joint more, and a request that the library refuses with NoLine."""
+        return [motion.Joint((0, speed, 0), (10, 0, 0), *self.LIMITS, mode="line") for speed in (1, 0, 0)]
+
+    def test_from_a_signal_handler_just_before_the_library_is_called(self):
+        """Then this update brakes, also if the library refuses what it was asked before."""
+        module, named = motion.joints_controller, motion.joints_controller._named
+        for i in range(4):
+            controller, joints, stopped = self.moving()
+            joints, calls = (*self.lists(joints), self.off_the_line())[i], []
+
+            def interrupted(name, *arguments):
+                if name == "motion_joints_controller_update" and not calls:
+                    calls.append(name)
+                    signal.raise_signal(signal.SIGUSR1)
+                return named(name, *arguments)
+            before = signal.signal(signal.SIGUSR1, lambda *_: self.stop(controller))
+            self.addCleanup(signal.signal, signal.SIGUSR1, before)
+            with self.subTest(joints=i):
+                with mock.patch.object(module, "_named", interrupted):
+                    first = controller.update(joints)
+                self.brakes(controller, stopped, joints, first)
+        with self.assertRaises(motion.NoLine):
+            self.moving()[0].update(self.off_the_line())
 
     def test_an_exception_while_the_joints_are_read(self):
         for error in RuntimeError, KeyboardInterrupt:

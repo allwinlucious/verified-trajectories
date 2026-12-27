@@ -19,7 +19,7 @@ again. What is proved: chapters 6 and 7 of spec/motion.md.
 import ctypes
 from typing import NamedTuple
 
-from . import (InvalidInput, State, _explained_joint, _explained_stop, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
+from . import (Error, InvalidInput, State, _explained_joint, _explained_stop, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
                _number, _raise, _requests, _Settings, _wrong)
 from .controller import _IDLE, _Locked, _STOPPING, Output, _Output, _timing
 
@@ -130,12 +130,14 @@ class JointController(_Locked):
                 try:
                     _named("motion_joints_controller_update", ctypes.byref(head), places, len(places), request, count, settings,
                            out, len(out), ctypes.byref(flags))
-                except InvalidInput as error:
+                except Error as error:
                     if request is None:
                         raise
                     if self._raw.mode == _STOPPING:
-                        continue  # a signal handler has begun a stop, see below
-                    raise _explained_joint(error, request) from None
+                        continue  # a signal handler has begun a stop, see below: it brakes, whatever is wrong with the joints
+                    if isinstance(error, InvalidInput):
+                        raise _explained_joint(error, request) from None
+                    raise
                 if head is not self._raw:
                     # The lock lets in a signal handler of this thread, before any instruction. A stop there is not replaced: before the
                     # next line the mode shows it, and after that it empties `_larger`. The other `update` is one call of C, so nothing
