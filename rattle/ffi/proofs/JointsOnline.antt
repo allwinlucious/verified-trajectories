@@ -12,13 +12,13 @@ from Rattle.joint_modes.specs.Settle use arrives, arriving, chosen, settled
 from Rattle.joint_modes.types use InvalidInput, joints-Fault, joints-Joint, timing-Timing
 from Rattle.motion_ffi.crate.needs use
     joints_online-heard-loop-i-preserved-goal, joints_online-heard-returns-goal, joints_online-hand_over-loop-i-preserved-goal,
-    joints_online-hand_over-returns-goal, joints_online-serve-returns-goal, joints_online-serve-returns-then-len-len-goal,
+    joints_online-hand_over-returns-goal, joints_online-serve-returns-goal, joints_online-serve-returns-in-Err-goal, joints_online-serve-returns-then-len-len-goal,
     joints_online-serve-returns-then-size-len-goal, joints_online-motion_joints_controller_init-loop-i-preserved-goal,
     joints_online-motion_joints_controller_init-returns-goal, joints_online-motion_joints_controller_release-returns-goal,
     joints_online-motion_joints_controller_update-returns-goal
 from Rattle.motion_ffi.crate.proofs.Handing use all-written, drop-end, length-set, none-some, same-written, written
-from Rattle.motion_ffi.crate.proofs.Joints use asks-length, settled-length
-from Rattle.motion_ffi.specs.Joints use Asked-for, Asks, Places, Unasked, asked-joint, flags, is-no-group, is-no-own, joint-code, motion-in, no-group, pack, place, settings-meant
+from Rattle.motion_ffi.crate.proofs.Joints use asked-next, asks-length, settled-length
+from Rattle.motion_ffi.specs.Joints use Asked-before, Asked-for, Asks, Places, Unasked, asked-joint, flags, is-no-group, is-no-own, joint-code, motion-in, no-group, pack, place, settings-meant
 from Rattle.motion_ffi.specs.Axes use no-main as no-own
 from Rattle.motion.types use sample-Trajectory
 from Rattle.shared_motion.types use sample-Shared
@@ -113,7 +113,7 @@ joints_online-heard-loop-i-preserved k =
     let asked : asked-joint e ≡ Some j = sym k.joint_of.ensures.value ∙ k.in-Some.is in
     let on : i + 1 ≡ suc i = omega in
     let next : k.i.result ≡ suc i = k.i.is ∙ on in
-    let (raw, asks, moving) = inv.1 in
+    let (raw, asks, moving) = inv.2 in
       let all : (k.after-if-moving.value ≡ (arriving raw || arrives j)) =
           elim k.after-if-moving.branch [
             | inl w ↦
@@ -130,6 +130,7 @@ joints_online-heard-loop-i-preserved k =
               w.value-is ∙ sym (ap₂ (λ a b. a || b) no not-it)
           ] in
       (omega only (k.i.is, k.loop-i-test.is, k.len.ensures.value),
+       subst (Asked-before es) (sym next) (asked-next es i e j k.element-entries.is asked inv.1),
        (raw ++ [ j ],
         subst (λ n. Asks (take n es) (raw ++ [ j ])) (sym next) (asks-snoc es i e j raw k.element-entries.is asked asks),
         all ∙ sym (arriving-snoc raw j)))
@@ -139,7 +140,7 @@ joints_online-heard-returns k =
     let es = k.args.entries.now in
     let inv = k.loop-i.invariant in
     let at-end : k.loop-i.i ≡ length es = omega only (inv.0, k.loop-i-test.is, k.len.ensures.value) in
-    let (raw, asks, moving) = inv.1 in
+    let (raw, asks, moving) = inv.2 in
     let found : (raw' : List joints-Joint) × Asks es raw' × (k.loop-i.moving ≡ arriving raw') =
         (raw, subst (λ xs. Asks xs raw) (ap (λ n. take n es) at-end ∙ take-length es) asks, moving) in
     found
@@ -263,18 +264,27 @@ puts (Err f) (Ok d) ps' os os' x told h size = absurd told
 puts (Err f) (Err g) ps' os os' x told (outs, is) size =
     subst (Put (Err f) os os') (sym is) (ap (λ e. joint-code e.error) told, ap (λ e. place e.joint) told, outs)
 
+-- An entry of a list that was heard to its end asks for a joint.
+all-heard : (es : List joints-Entry) (raw : List joints-Joint) (n : ℕ) (e : joints-Entry) → Asks es raw → get_elem? es n ≡ Some e → asked-joint e ≡ None → ⊥
+all-heard [] raw n e asks at none = absurd (grind (at))
+all-heard (x ∷ es) [] n e asks at none = absurd asks
+all-heard (x ∷ es) (j ∷ raw) nought e asks at none = absurd (grind only (sym asks.0 ∙ ap asked-joint (some-injective _ _ at) ∙ none))
+all-heard (x ∷ es) (j ∷ raw) (suc n) e asks at none = all-heard es raw n e asks.1 at none
+
 unserved : (m : joints_online-Head) (h : several-Head) (ps : List Spot) (es : List joints-Entry) (s : Option joints-Settings) (outs : ℕ) (moving : Bool)
-    (f : joints-Fault) → m ≡ stored h → Refused decoded (picked moving) h (nows ps) es f
+    (w : timing-Timing) (f : joints-Fault) → Ready h ps es s outs moving w → m ≡ stored h → Refused decoded (picked moving) h (nows ps) es f
     → (at : ℕ) × Unserved m (nows ps) es s outs at × (joint-code f.error ≡ 1) × (place f.joint ≡ at)
-unserved m h ps es s outs moving f is (inl (inl (inl less), un)) =
+unserved m h ps es s outs moving w f ready is (inl (inl (inl less), un)) =
     (place None, inl (inr (h, is, inl less), refl), ap (λ e. joint-code e.error) un, ap (λ e. place e.joint) un)
-unserved m h ps es s outs moving f is (inl (inl (inr (no-stop, less)), un)) =
+unserved m h ps es s outs moving w f ready is (inl (inl (inr (no-stop, less)), un)) =
     (place None, inl (inr (h, is, inr (inr (inr (no-stop, inr (inl less))))), refl), ap (λ e. joint-code e.error) un, ap (λ e. place e.joint) un)
-unserved m h ps es s outs moving f is (inl (inr broken, un)) =
+unserved m h ps es s outs moving w f ready is (inl (inr broken, un)) =
     (place None, inl (inr (h, is, inr (inl broken)), refl), ap (λ e. joint-code e.error) un, ap (λ e. place e.joint) un)
-unserved m h ps es s outs moving f is (inr (no-stop, (i, ((e, at, bad), _), un))) =
-    (place (Some i), inr (h, is, no-stop, (i, (e, at, not-one (eqb e.mode 5) moving (asked-joint e) bad), refl)),
-     ap (λ e. joint-code e.error) un, ap (λ e. place e.joint) un)
+unserved m h ps es s outs moving w f ready is (inr (no-stop, (i, ((e, at, bad), _), _))) = absurd (never ready)
+  where
+    never : Ready h ps es s outs moving w → ⊥
+    never (inl (stop, _)) = no-stop stop
+    never (inr (_, _, _, _, (raw, asks, _))) = all-heard es raw i e asks at (not-one (eqb e.mode 5) moving (asked-joint e) bad)
 
 served : (old after : joints_online-Head) (h h' : several-Head) (ps ps' : List Spot) (es : List joints-Entry) (s : Option joints-Settings)
     (os os' : List (Option online-Cycle)) (moving : Bool) (w : timing-Timing) (d : Result several-Done joints-Fault) (x : Result joints_online-Flags (ℕ × ℕ))
@@ -285,7 +295,7 @@ served : (old after : joints_online-Head) (h h' : several-Head) (ps ps' : List S
 served old after h h' ps ps' es s os os' moving w (Ok d) x old-is after-is ready room outs (inl (f, is, _)) left handed = absurd (no-fault d f is)
 served old after h h' ps ps' es s os os' moving w (Err g) x old-is after-is ready room outs (inl (f, is, bad)) left (same, x-is) =
     let same-fault : g ≡ f = grind_qf only (is) in
-    let (at, why, code, there) = unserved old h ps es s (length os) moving f old-is bad in
+    let (at, why, code, there) = unserved old h ps es s (length os) moving w f ready old-is bad in
     (room, outs, inl (after-is, left.1, same, (at, why,
       subst (Refuses at) (sym x-is) (ap (λ e. joint-code e.error) same-fault ∙ code, ap (λ e. place e.joint) same-fault ∙ there))))
 served old after h h' ps ps' es s os os' moving w (Ok d) x old-is after-is ready room outs (inr (out, on, sound, within, limited, arrived, told)) left handed =
@@ -393,6 +403,22 @@ joints_online-serve-returns-then-len-len k =
             | inr w ↦ inr (inr (inl (λ is. w.if-len-len-else-len-len.is (w.len-else-len-len.ensures.value ∙ is ∙ sym w.len-else-len-len-2.ensures.value))))
           ])))), refl),
         (refl, refl))))
+
+pub joints_online-serve-returns-in-Err {𝓁} : joints_online-serve-returns-in-Err-goal {𝓁}
+joints_online-serve-returns-in-Err k =
+    let h = k.in-Some.field-0 in
+    let i = k.in-Err.field-0 in
+    let old-is = subst (Read stored k.args.memory.old) k.in-Some.is k.load-c.ensures.value in
+    let mode : (h.mode ≡ Idle) ⊎ ((h.mode ≡ Following) ⊎ (h.mode ≡ Released)) = elim k.in_default.is [ inl a ↦ inl a.is | inr b ↦ elim b [ inl a ↦ inr (inl a.is) | inr a ↦ inr (inr a.is) ] ] in
+    (ap length k.end-places, ap length k.end-out,
+     inl (k.end-memory, ap nows k.end-places, k.end-out,
+       (place (Some i),
+        inr (h, old-is, not-stopping h.mode mode,
+          (omega only (k.if-len-len.is, k.len-else-len-eq0.ensures.value, k.len-else-len-eq0-2.ensures.value, nows-length k.args.places.old),
+           sym k.len-else-len-len.ensures.value ∙ k.if-len-len-else-len-len.is ∙ k.len-else-len-len-2.ensures.value,
+           (k.in-Some-timing_of.field-0, sym k.timing_of-timing.ensures.value ∙ k.in-Some-timing_of.is)),
+          (i, rw k.in-Err.is at k.heard.ensures.value, refl)),
+        (refl, k.place_of.ensures.value))))
 
 reply-at : (ps : List Spot) (i : ℕ) (p : Spot) → get_elem? ps i ≡ Some p → get_elem? (replies ps) i ≡ Some p.answer
 reply-at [] i p at = absurd (none-some p i [] refl at)
