@@ -110,7 +110,9 @@ class JointController(_Locked):
                         raise
                     request = timing = None
             with self._lock:
-                if request is None and self._raw.mode != _STOPPING:
+                if self._raw.mode == _STOPPING:
+                    request = timing = None  # also if the stop has begun since the joints were read
+                elif request is None:
                     continue  # another thread has released it since: now the input counts
                 head, places = self._raw, self._places
                 if request is None:
@@ -130,7 +132,10 @@ class JointController(_Locked):
                     if request is None:
                         raise
                     raise _explained_joint(error, request) from None
-                self._raw, self._places = head, places
+                if head is not self._raw:
+                    if self._raw.mode == _STOPPING:
+                        continue  # a signal handler of this thread, which the lock lets in, has begun a stop: it is not replaced
+                    self._raw, self._places = head, places
             break
         return JointsOutput([Output(State(one.state.p, one.state.v, one.state.a), bool(one.finished),
                                     bool(one.new_calculation), one.time, one.jerk) for one in out],
@@ -141,9 +146,10 @@ class JointController(_Locked):
 
         The times add up exactly, and the `time` of an output never goes down. After 2**53 cycles of one motion `update` raises
         InvalidInput. So does this call after 2**56 s on one motion, and an `update` that would get there after a change."""
+        cycle = _number("cycle", cycle)  # before the lock: this can run code of the caller
         with self._lock:
             _raise("motion_joints_controller_set_cycle",
-                   _function("motion_joints_controller_set_cycle")(ctypes.byref(self._raw), self._places, len(self._places), _number("cycle", cycle)))
+                   _function("motion_joints_controller_set_cycle")(ctypes.byref(self._raw), self._places, len(self._places), cycle))
 
     def stop(self, limits):
         """The protective stop: from the next `update` on, every joint brakes to rest whatever the input is.

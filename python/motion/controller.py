@@ -133,8 +133,9 @@ class Controller(_Locked):
 
         The times add up exactly, and the `time` of the output never goes down. After 2**53 cycles of one motion `update` raises
         InvalidInput. So does this call after 2**56 s on one motion, and an `update` that would get there after a change."""
+        cycle = _number("cycle", cycle)  # before the lock: this can run code of the caller
         with self._lock:
-            _call("motion_controller_set_cycle", ctypes.byref(self._raw), _number("cycle", cycle))
+            _call("motion_controller_set_cycle", ctypes.byref(self._raw), cycle)
 
     def stop(self, v_max, a_max, j_max=math.inf, v_min=None, a_min=None):
         """The protective stop: from the next `update` on, brake to rest whatever its input is.

@@ -312,7 +312,8 @@ while True:
 - `controller.stop(v_max, a_max, j_max)` is the protective stop: from the next `update` on, the axis brakes to rest
   whatever the input says, until `controller.release()`. `motion.stop(state, ...)` gives the same stop as a trajectory.
   During a stop the arguments of `update` are not read, so they may be anything, `None` or a null pointer included.
-- `stop` and `release` may be called from any thread, also during an `update`: the Python controllers have a lock. The C functions have none, and there **calls on one
+- `stop` and `release` may be called from any thread, also during an `update`: the Python controllers have a lock. In Python a `stop` from a signal handler, or from an object that
+  `update` reads, is not lost either. The C functions have none, and there **calls on one
   controller must not overlap**: an `update` writes the whole controller back at its end, so a stop from another thread during it would be lost. In C, set an atomic flag in
   that thread, and let the control loop call the stop:
 
