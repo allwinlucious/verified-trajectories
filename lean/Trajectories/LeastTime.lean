@@ -1,3 +1,13 @@
+/-
+docs/math.md, chapter 3, "The least time" and "One check of the least time": what a few evaluations beside an answer
+prove, at jerk limit 1 (`units_iff` has the other jerk limits) and with equal limits in both directions.
+
+No motion is shorter than a level that misses its target, if the first level and the crest miss it too:
+`nothing_earlier`, and past a gap `nothing_earlier_gap`. The crest is in closed form (`held_crest`, `free_crest`,
+`clear_closed`), or any level near it will do (`clear_probe`). `root_least`: the first root is the least time.
+`first_le`, `first_answer`: nothing is shorter than the first motion. `root_near`: a computed value near zero is near
+the root, with the four polynomials of the levels and lower bounds of their slopes.
+-/
 import Trajectories.Blocked
 
 namespace Trajectories.LeastTime
@@ -245,7 +255,8 @@ private lemma chain_early (h1 : time A (r-l) y ≤ time A (r-l) b ∧ wait A l r
   unfold Below at *
   nlinarith [mul_nonneg (sub_nonneg.mpr h1.2.1) (sub_nonneg.mpr h2.1)]
 
-private lemma chain_early' (h1 : time A (r-l) y ≤ time A (r-l) b ∧ wait A l r b ≤ wait A l r y ∧ Below A l r b y)
+private lemma chain_early'
+    (h1 : time A (r-l) y ≤ time A (r-l) b ∧ wait A l r b ≤ wait A l r y ∧ Below A l r b y)
     (h2 : time A (r-l) b ≤ time A (r-l) u ∧ wait A l r u ≤ wait A l r b ∧ Below A l r u b) :
     Below A l r u y := by
   unfold Below at *
@@ -765,6 +776,21 @@ theorem clear_probe (hy : -A ≤ y) (h : Early A (r-l) c) (yc : y ≤ c) (cb : c
   obtain ⟨i, hi, e1, l1⟩ := exists_turn h L q
   exact clear_late ha lr (hc.trans hi.1) l1 (early ⟨yc.trans hi.1, hi.2.trans hu.2⟩ e1) m' u ⟨hi.2, hu.2⟩
 
+/-- **`clear_probe` for computed numbers:** `m` and `m'` are what the levels `c` and `b` miss the target by, up to the
+errors `d` and `d'`. The waiting speed at `c` is at most `s` in size, and the stretch takes at most the time `t`. -/
+theorem clear_computed {m m' d d' s t : ℝ} (hy : -A ≤ y) (h : Early A (r-l) c) (yc : y ≤ c) (cb : c ≤ b)
+    (hm : |m - (x - way A l r c)| ≤ d) (hs : |wait A l r c| ≤ s) (ht : time A (r-l) b - time A (r-l) y ≤ t)
+    (lt : d + 2*s*t < m) (hm' : |m' - (x - way A l r b)| ≤ d') (lt' : d' < m') : Clear A l r x y b := by
+  refine clear_probe ha lr hy h yc cb ?_ (misses hm' lt')
+  have he := sub_nonneg.mpr lr
+  have t1 := sub_nonneg.mpr (time_mono ha he (hy.trans yc) cb)
+  have t2 := sub_nonneg.mpr (time_mono ha he hy yc)
+  have s0 := (abs_nonneg _).trans hs
+  have k1 := mul_le_mul_of_nonneg_right (max_le s0 ((le_abs_self _).trans hs)) t1
+  have k2 := mul_le_mul_of_nonneg_right (max_le s0 ((neg_le_abs _).trans hs)) t2
+  have k3 := mul_le_mul_of_nonneg_left ht s0
+  linarith [(abs_le.mp hm).2]
+
 /-- **After a miss the way meets the target once,** from a late level on and from one on whose waiting speed is not
 positive: every level before a root misses. -/
 theorem before_root (hy : -A ≤ y) (h : Late A (r-l) y ∨ wait A l r y ≤ 0) (m : way A l r y < x)
@@ -943,7 +969,8 @@ private lemma free_found (ha : 0 < A) (yu : y ≤ u) (u0 : u ≤ 0) (g : r - l +
     have : 0 < p := n0.lt_of_ne fun e => by rw [← e] at n; linarith
     have : 0 < -y := by nlinarith
     linarith [mul_pos ‹0 < p› this]
-  obtain ⟨Q, k1, k2, k3, k4⟩ : ∃ Q, 0 < Q ∧ Q < y^2 ∧ 0 ≤ r + Q ∧ 3*Q^2 + (8*r-(r-l))*Q + 4*r^2 ≤ 0 := by
+  obtain ⟨Q, k1, k2, k3, k4⟩ :
+      ∃ Q, 0 < Q ∧ Q < y^2 ∧ 0 ≤ r + Q ∧ 3*Q^2 + (8*r-(r-l))*Q + 4*r^2 ≤ 0 := by
     have u2 : 0 < u^2 ∨ r < 0 := by
       rcases (sq_nonneg u).eq_or_lt with z | z
       · have : u = 0 := pow_eq_zero_iff two_ne_zero |>.mp z.symm
@@ -1034,6 +1061,664 @@ theorem clear_closed {x : ℝ} (ha : 0 < A) (lr : l ≤ r) (hy : -A ≤ y) (m : 
   · exact key j' (held_crest ha j).1 (held_crest ha j).2 (c j)
   · exact key j' (free_crest ha lr j).1 (free_crest ha lr j).2 (c' j)
   · exact clear_rising ha lr hy (fun u hu => j u hu.1) m'
+
+/-! ### Levels and motions -/
+
+variable {D v a w f V T c g x : ℝ}
+
+/-- Twice the way that a level has to go for the displacement `D`: `2 * W` in `docs/math.md`. -/
+def goal (D v a w f : ℝ) : ℝ := 2*(D + offset v a - offset w f)
+
+/-- The furthest motion of the duration `T` has the level `y` and the cruise `c`. -/
+def Row (v a w f V A T y c : ℝ) : Prop :=
+  -f ≤ y ∧ -A ≤ y ∧ a ≤ peak A (base w f - base v a) y ∧ 0 ≤ c ∧
+    (c = 0 ∨ (0 ≤ y ∧ base w f + fall A y = V)) ∧ (y ≤ 0 ∨ base w f + fall A y ≤ V) ∧
+    T + a - f = time A (base w f - base v a) y + c
+
+/-- The speeds are read so that `r` is not below `l`. At `l = r` a single rising line from `a` to `f` may be a
+motion; the last part says that it has a level, which it has not where `a ≤ f < 0`. The other reading, backwards in
+time, then passes. -/
+def Reads (v a w f : ℝ) : Prop :=
+  base v a ≤ base w f ∧ (base v a < base w f ∨ 0 ≤ f ∨ f < a)
+
+/-- One of the two readings always passes. -/
+theorem reads_or (v a w f : ℝ) : Reads v a w f ∨ Reads w (-f) v (-a) := by
+  unfold Reads base
+  rcases lt_trichotomy (v - a^2/2) (w - f^2/2) with h | h | h
+  · exact .inl ⟨h.le, .inl h⟩
+  · rcases le_or_gt 0 f with k | k
+    · exact .inl ⟨h.le, .inr (.inl k)⟩
+    rcases le_or_gt a 0 with j | j
+    · exact .inr ⟨by simpa using h.ge, .inr (.inl (by linarith))⟩
+    · exact .inl ⟨h.le, .inr (.inr (by linarith))⟩
+  · exact .inr ⟨by simpa using h.le, .inl (by simpa using h)⟩
+
+/-- A contact has a level. -/
+private lemma level_of_fits (ha : 0 < A) (hs : Reads v a w f) (sv : base v a ≤ V) {p z h k : ℝ}
+    (fit : Fits v a w f V A T p z h k c) :
+    ∃ y, Row v a w f V A T y c ∧ way A (base v a) (base w f) y + 2*V*c = goal (area v a w f p z h k c) v a w f := by
+  obtain ⟨⟨ap, fz, pz, pA, zA, h0, k0, c0, ph, zk, cp, ht⟩, eq, cv, cap⟩ := fit
+  have ex : ∃ m, m = base v a + gain p h := ⟨_, rfl⟩
+  obtain ⟨m, hm⟩ := ex
+  rw [← hm] at eq cv cap
+  have goal_eq : goal (area v a w f p z h k c) v a w f =
+      (m + base v a)*(2*p+h) + (m + base w f)*(2*z+k) + 2*m*c := by
+    unfold goal area; rw [← hm]; ring
+  rcases lt_or_ge p 0 with pn | p0
+  · -- A single line that rises through its whole length.
+    obtain rfl : h = 0 := ph.resolve_right (by linarith)
+    have z0 : 0 < z := by linarith
+    have zkn := mul_nonneg z0.le k0
+    unfold gain at hm eq
+    have e0 : base w f - base v a = 0 := by nlinarith [hs.1]
+    have zk0 : z*k = 0 := by nlinarith
+    obtain rfl : k = 0 := by
+      rcases mul_eq_zero.mp zk0 with q | q
+      · linarith
+      · exact q
+    have zp : z = -p := by nlinarith
+    obtain rfl : c = 0 := cp.resolve_right (by rintro ⟨q, -⟩; linarith)
+    have f0 : 0 ≤ f := by
+      rcases hs.2 with q | q | q
+      · linarith
+      · exact q
+      · linarith
+    have g0 : fall A 0 = 0 := by rw [fall_low ha.le]; ring
+    have t0 : time A (base w f - base v a) 0 = 0 := by rw [e0]; exact time_zero ha (by linarith) le_rfl
+    have p0' : peak A (base w f - base v a) 0 = 0 := by
+      rw [e0, (row_free ha ha.le (by nlinarith)).1]; simp
+    refine ⟨0, ⟨by linarith, by linarith, by rw [p0']; linarith, le_rfl, .inl rfl, .inl le_rfl, ?_⟩, ?_⟩
+    · rw [t0]; linarith
+    · rw [goal_eq]
+      unfold way
+      rw [p0', g0, e0, show hold A 0 0 = 0 from (row_free ha ha.le (by nlinarith)).2, min_eq_right ha.le,
+        max_eq_left (by linarith), zp]
+      obtain rfl : m = base w f + p^2 := by rw [eq, zp]; ring
+      have : base v a = base w f := by linarith
+      rw [this]; ring
+  have mz : min A (z+k) = z ∧ max 0 (z+k-A) = k := by
+    rcases zk with rfl | rfl
+    · rw [add_zero]; exact ⟨min_eq_right zA, max_eq_left (by linarith)⟩
+    · exact ⟨min_eq_left (by linarith), by rw [add_sub_cancel_left]; exact max_eq_right k0⟩
+  have fz' : fall A (z+k) = gain z k := by unfold fall; rw [mz.1, mz.2]
+  have pk : peak A (base w f - base v a) (z+k) = p ∧ hold A (base w f - base v a) (z+k) = h := by
+    unfold peak hold
+    rw [fz', show base w f - base v a + gain z k = gain p h by linarith, Blocked.ramp_gain ha p0 pA h0 ph]
+    exact ⟨rfl, rfl⟩
+  refine ⟨z+k, ⟨by linarith, ?_, by rw [pk.1]; exact ap, c0, ?_, ?_, ?_⟩, ?_⟩
+  · linarith
+  · rcases cv with q | q
+    · exact .inl q
+    rcases cp with q' | q'
+    · exact .inl q'
+    · exact .inr ⟨by linarith [q'.2], by rw [fz', ← eq, q]⟩
+  · rw [fz', ← eq]
+    rcases cap with q | q | q
+    · right
+      have p00 : p = 0 := le_antisymm q p0
+      have : h = 0 := ph.resolve_right (by rw [p00]; exact ha.ne)
+      rw [hm, p00, this]; unfold gain; linarith
+    · rcases zk with q' | q'
+      · left; linarith
+      · linarith
+    · exact .inr q
+  · unfold time; rw [pk.1, pk.2, mz.1, mz.2]; linarith
+  · unfold way
+    rw [pk.1, pk.2, mz.1, mz.2, goal_eq, fz', ← eq]
+    rcases cv with q | q
+    · rw [q]; ring
+    · rw [q]
+
+lemma safe_base (hv : Safe v a V A) : base v a ≤ V := by
+  unfold base; linarith [hv.2.2.2.1, sq_nonneg a]
+
+/-- **Every motion has a level that goes at least as far.** -/
+theorem exists_level (ha : 0 < A) (hv : Safe v a V A) (hw : Safe w (-f) V A) (hs : Reads v a w f)
+    (hm : ∃ g, BoundaryMotion D v a w f V A 1 T g) :
+    ∃ y c, Row v a w f V A T y c ∧ goal D v a w f ≤ way A (base v a) (base w f) y + 2*V*c := by
+  obtain ⟨_, m⟩ := hm
+  obtain ⟨U, p, z, h, k, c, fit, rfl⟩ := (domain_of_motion m).upper hv hw
+  obtain ⟨y, row, e⟩ := level_of_fits ha hs (safe_base hv) fit
+  refine ⟨y, c, row, ?_⟩
+  have := (Upper.greatest ⟨p, z, h, k, c, fit, rfl⟩ hv hw).2 ⟨_, m⟩
+  rw [e]; unfold goal; linarith
+
+/-- **The row of a level is a motion.** -/
+theorem Row.motion (ha : 0 < A) (hv : Safe v a V A) (hw : Safe w (-f) V A) (lr : base v a ≤ base w f)
+    (row : Row v a w f V A T y c) (e : way A (base v a) (base w f) y + 2*V*c = goal D v a w f) :
+    ∃ g, BoundaryMotion D v a w f V A 1 T g := by
+  obtain ⟨fy, Ay, ap, c0, cv, cap, t⟩ := row
+  have he : 0 ≤ base w f - base v a := sub_nonneg.mpr lr
+  have fn : 0 ≤ fall A y := by
+    rcases le_total 0 y with q | q
+    · exact fall_nonneg q ha
+    · rw [fall_low (by linarith)]; positivity
+  obtain ⟨p0, pA, h0, ph, gp⟩ := ramp_spec (g := base w f - base v a + fall A y) ha (by linarith)
+  have zk : max 0 (y-A) = 0 ∨ min A y = A := by
+    rcases le_total y A with q | q
+    · exact .inl (max_eq_left (by linarith))
+    · exact .inr (min_eq_left q)
+  have pz : 0 ≤ peak A (base w f - base v a) y + min A y := by
+    rcases le_total 0 y with q | q
+    · exact add_nonneg p0 (le_min ha.le q)
+    · have : -y ≤ peak A (base w f - base v a) y := by
+        refine le_min (by linarith) (Real.le_sqrt_of_sq_le ?_)
+        rw [fall_low (by linarith)]; nlinarith
+      rw [min_eq_right (by linarith)]; linarith
+  have eq : base v a + gain (peak A (base w f - base v a) y) (hold A (base w f - base v a) y) =
+      base w f + gain (min A y) (max 0 (y-A)) := by
+    have : gain (peak A (base w f - base v a) y) (hold A (base w f - base v a) y) = _ := gp
+    rw [this]; unfold fall; ring
+  have fit : Fits v a w f V A T (peak A (base w f - base v a) y) (min A y) (hold A (base w f - base v a) y)
+      (max 0 (y-A)) c := by
+    refine ⟨⟨ap, le_min (by linarith [hw.2.1]) fy, pz, pA, min_le_left _ _, h0, le_max_left _ _, c0, ph, zk, ?_,
+      by unfold time at t; linarith⟩, eq, ?_, ?_⟩
+    · rcases cv with q | q
+      · exact .inl q
+      · exact .inr ⟨p0, le_min ha.le q.1⟩
+    · rcases cv with q | q
+      · exact .inl q
+      · right; rw [eq]; exact q.2
+    · rcases cap with q | q
+      · exact .inr (.inl ((min_le_right _ _).trans q))
+      · right; right; rw [eq]; exact q
+  have m := fit.motion hv hw
+  have : area v a w f (peak A (base w f - base v a) y) (min A y) (hold A (base w f - base v a) y)
+      (max 0 (y-A)) c = D := by
+    unfold area
+    rw [eq]
+    unfold goal way fall at e
+    rcases cv with q | ⟨-, q⟩
+    · rw [q] at e ⊢; linarith
+    · unfold fall at q; rw [q] at e ⊢; linarith
+  rw [this] at m
+  exact ⟨_, m⟩
+
+lemma fall_lt (ha : 0 < A) (h : 0 ≤ y) (yu : y < u) : fall A y < fall A u := by
+  have f1 {t : ℝ} (q : A ≤ t) : fall A t = A*t := by
+    unfold fall gain; rw [min_eq_left q, max_eq_right (by linarith)]; ring
+  rcases le_total u A with q | q
+  · rw [fall_low (yu.le.trans q), fall_low q]; nlinarith
+  rcases le_total y A with q' | q'
+  · rw [fall_low q', f1 q]
+    rcases q'.eq_or_lt with rfl | k <;> nlinarith
+  · rw [f1 q', f1 q]; nlinarith
+
+section
+variable (ha : 0 < A) (hv : Safe v a V A) (hw : Safe w (-f) V A) (hs : Reads v a w f)
+include ha hv hw hs
+
+/-! ### The first motion -/
+
+omit ha hv hw hs in
+/-- **Every motion takes at least the change of its acceleration.** -/
+theorem change_le (hm : ∃ g, BoundaryMotion D v a w f V A 1 T g) : |f-a| ≤ T :=
+  (domain_of_motion hm.choose_spec).1
+
+omit ha hv hw hs in
+private lemma row_gap {y c : ℝ} (row : Row v a w f V A T y c) (a0 : 0 ≤ a) (aA : a ≤ A)
+    (lr : base v a ≤ base w f) (hg : g^2 ≤ a^2 - (base w f - base v a)) : y ≤ -g ∨ g ≤ y := by
+  obtain ⟨-, -, ap, -⟩ := row
+  rcases le_total A y with q | q
+  · right
+    have : g ≤ a := by nlinarith
+    linarith
+  have n : 0 ≤ base w f - base v a + y^2 := by nlinarith [sq_nonneg y]
+  have : a ≤ √(base w f - base v a + y^2) := by
+    unfold peak ramp at ap
+    rw [fall_low q] at ap
+    exact ap.trans (min_le_right _ _)
+  have := pow_le_pow_left₀ a0 this 2
+  rw [Real.sq_sqrt n] at this
+  by_contra! h
+  nlinarith
+
+omit ha in
+/-- The levels before `y` are no motions: they are below `-f`, or have a peak below `a`. -/
+def First (v a w f y : ℝ) : Prop :=
+  y ≤ -f ∨ (0 ≤ a ∧ 0 ≤ y ∧ f < y ∧ y^2 ≤ a^2 - (base w f - base v a))
+
+omit ha hv hw in
+private lemma first_level {y b c : ℝ} (aA : a ≤ A) (h : First v a w f y)
+    (row : Row v a w f V A T b c) : y ≤ b := by
+  rcases h with q | ⟨a0, y0, fy, q⟩
+  · exact q.trans row.1
+  · rcases row_gap row a0 aA hs.1 q with k | k
+    · linarith [row.1]
+    · exact k
+
+omit hv hw hs in
+private lemma time_change (he : e ≤ b) : time A e y ≤ time A b y := by
+  have := Blocked.ramp_le ha (add_le_add_left he (fall A y))
+  unfold time peak hold
+  linarith [this.1, this.2]
+
+/-- **Nothing is shorter than the first motion,** wherever it ends. Where the end speeds are met up to an error, `e`
+is a lower bound of the difference `r - l`. -/
+theorem first_le (h : First v a w f y) (hy : -A ≤ y) (he : e ≤ base w f - base v a)
+    (hm : ∃ g, BoundaryMotion D v a w f V A 1 T g) : time A e y ≤ T + a - f := by
+  obtain ⟨b, c, row, -⟩ := exists_level ha hv hw hs hm
+  have := time_mono ha (sub_nonneg.mpr hs.1) hy (first_level hs hv.2.1 h row)
+  have t := time_change ha (y := y) he
+  obtain ⟨-, -, -, c0, -, -, e⟩ := row
+  linarith
+
+/-- **The first motion is the answer to every target that it ends near enough to.** -/
+theorem first_answer {t : ℝ} (h : First v a w f y) (row : Row v a w f V A T y 0)
+    (near : |way A (base v a) (base w f) y - goal D v a w f| ≤ 2*t) :
+    (∃ d g, |d - D| ≤ t ∧ BoundaryMotion d v a w f V A 1 T g) ∧
+      ∀ T', (∃ g, BoundaryMotion D v a w f V A 1 T' g) → T ≤ T' := by
+  constructor
+  · obtain ⟨g, m⟩ := row.motion (D := way A (base v a) (base w f) y/2 - offset v a + offset w f) ha hv hw hs.1
+      (by unfold goal; ring)
+    refine ⟨_, g, ?_, m⟩
+    unfold goal at near
+    rw [abs_le] at near ⊢
+    constructor <;> linarith [near.1, near.2]
+  · intro T' hm
+    have := first_le ha hv hw hs h row.2.1 le_rfl hm
+    linarith [row.2.2.2.2.2.2]
+
+/-! ### Nothing earlier -/
+
+/-- **Past a gap:** if the levels up to `-g` miss the target and those between `-g` and `g` have a peak below `a`,
+a motion takes at least the time of the level `g`. -/
+theorem past_gap (hy : y ≤ -f) (a0 : 0 ≤ a) (g0 : 0 ≤ g) (hg : g^2 ≤ a^2 - (base w f - base v a))
+    (miss : Clear A (base v a) (base w f) (goal D v a w f) y (-g))
+    (hm : ∃ g, BoundaryMotion D v a w f V A 1 T g) : time A (base w f - base v a) g ≤ T + a - f := by
+  obtain ⟨b, c, row, far⟩ := exists_level ha hv hw hs hm
+  have he : 0 ≤ base w f - base v a := sub_nonneg.mpr hs.1
+  rcases row_gap row a0 hv.2.1 hs.1 hg with k | k
+  · rcases row.2.2.2.2.1 with q | q
+    · rw [q, mul_zero, add_zero] at far
+      exact absurd (miss b ⟨hy.trans row.1, k⟩) far.not_gt
+    · -- A cruise is at a level from zero on.
+      have b0 : b = g := by linarith [q.1]
+      obtain ⟨-, -, -, c0, -, -, e⟩ := row
+      rw [← b0]; linarith
+  · have := time_mono ha he (by linarith) k
+    obtain ⟨-, -, -, c0, -, -, e⟩ := row
+    linarith
+
+/-- **Onward:** from a level `y` that no motion is below, every level before `b` misses the target. Then a motion takes
+at least the time of the level `b` and, at the speed limit, of the cruise that is still short of the target. -/
+theorem onward {b q : ℝ} (hV : 0 < V)
+    (start : First v a w f y ∨ (time A (base w f - base v a) y ≤ T + a - f ∧
+      (0 < base w f - base v a ∨ 0 < y) ∧ (y ≤ 0 ∨ base w f + fall A y ≤ V)))
+    (hb : -A ≤ b) (miss : ∀ u ∈ Ico y b, way A (base v a) (base w f) u < goal D v a w f)
+    (cruise : q = 0 ∨ (0 ≤ b ∧ base w f + fall A b = V))
+    (last : way A (base v a) (base w f) b + 2*V*q ≤ goal D v a w f)
+    (hm : ∃ g, BoundaryMotion D v a w f V A 1 T g) :
+    time A (base w f - base v a) b + q ≤ T + a - f := by
+  obtain ⟨u, c, row, far⟩ := exists_level ha hv hw hs hm
+  have he : 0 ≤ base w f - base v a := sub_nonneg.mpr hs.1
+  have row' := row
+  obtain ⟨fu, Au, ap, c0, cv, cap, t⟩ := row'
+  by_contra! short
+  have yu : y ≤ u := by
+    rcases start with h | ⟨h1, h2, h3⟩
+    · exact first_level hs hv.2.1 h row
+    by_contra! uy
+    have lt := time_lt ha he Au uy h2
+    rcases cv with z | ⟨z, z'⟩
+    · linarith
+    · have := fall_lt ha z uy
+      rcases h3 with k | k <;> linarith
+  rcases lt_or_ge u b with ub | bu
+  · have m := miss u ⟨yu, ub⟩
+    rcases cv with z | ⟨z, z'⟩
+    · rw [z] at far; linarith
+    rcases cruise with k | ⟨-, k⟩
+    swap
+    · linarith [fall_lt ha z ub]
+    have L : Late A (base w f - base v a) u := by
+      rcases le_total (A^2) (base w f - base v a + u^2) with j | j
+      · exact .inl ⟨j, by linarith⟩
+      · exact .inr ⟨j, .inl z⟩
+    have tan := late_tangent ha hs.1 Au hb L (L.mono ha hs.1 Au ub.le)
+    have fast : V ≤ wait A (base v a) (base w f) u := by
+      unfold wait
+      have p0 : 0 ≤ peak A (base w f - base v a) u := (Blocked.ramp_nonneg ha _).1
+      have := mul_nonneg p0 (le_min ha.le z)
+      linarith
+    rw [k] at short last
+    have lt : c < time A (base w f - base v a) b - time A (base w f - base v a) u := by linarith
+    nlinarith [mul_lt_mul_of_pos_left lt hV, mul_nonneg (sub_nonneg.mpr fast) (c0.trans lt.le)]
+  · have tm := time_mono ha he hb bu
+    rcases cruise with k | ⟨k, k'⟩
+    · linarith
+    have ub : u = b := by
+      rcases bu.eq_or_lt with j | j
+      · exact j.symm
+      · rcases cap with i | i
+        · linarith
+        · linarith [fall_lt ha k j]
+    rw [ub] at far t
+    have : c < q := by linarith
+    nlinarith [mul_pos hV (sub_pos.mpr this)]
+
+/-- **The least time:** a row that reaches the target and that no motion is shorter than. -/
+theorem least_of_row (row : Row v a w f V A T y c)
+    (reach : way A (base v a) (base w f) y + 2*V*c = goal D v a w f)
+    (none : ∀ T', (∃ g, BoundaryMotion D v a w f V A 1 T' g) →
+      time A (base w f - base v a) y + c ≤ T' + a - f) :
+    IsLeast {T | ∃ g, BoundaryMotion D v a w f V A 1 T g} T :=
+  ⟨row.motion ha hv hw hs.1 reach, fun T' hm => by linarith [none T' hm, row.2.2.2.2.2.2]⟩
+
+end
+
+/-- **The root is the least time:** no motion is below the level `y`, the levels from `y` to `c` miss the target, the
+waiting speed has turned at `c`, and the row of a later level `b` reaches the target. -/
+theorem root_least {b : ℝ} (ha : 0 < A) (hV : 0 < V) (hv : Safe v a V A) (hw : Safe w (-f) V A) (hs : Reads v a w f)
+    (start : ∀ T', (∃ g, BoundaryMotion D v a w f V A 1 T' g) → First v a w f y ∨
+      (time A (base w f - base v a) y ≤ T' + a - f ∧ (0 < base w f - base v a ∨ 0 < y) ∧
+        (y ≤ 0 ∨ base w f + fall A y ≤ V)))
+    (hc : -A ≤ c) (yc : y ≤ c) (miss : Clear A (base v a) (base w f) (goal D v a w f) y c)
+    (turn : Late A (base w f - base v a) c ∨ wait A (base v a) (base w f) c ≤ 0)
+    (row : Row v a w f V A T b 0) (root : way A (base v a) (base w f) b = goal D v a w f) :
+    IsLeast {T | ∃ g, BoundaryMotion D v a w f V A 1 T g} T := by
+  refine least_of_row ha hv hw hs row (by rw [root]; ring) fun T' hm => ?_
+  refine onward ha hv hw hs hV (start T' hm) row.2.1 (fun u hu => ?_) (.inl rfl) (by rw [root]; simp) hm
+  rcases le_total u c with q | q
+  · exact miss u ⟨hu.1, q⟩
+  · exact before_root ha hs.1 hc turn (miss c ⟨yc, le_rfl⟩) root.le u ⟨q, hu.2⟩
+
+/-- **Nothing earlier, without a gap:** the first level, the crest if it lies between, and the level `b` miss the
+target. No motion takes less time than `b`, with a cruise that is still too short. -/
+theorem nothing_earlier {b q : ℝ} (ha : 0 < A) (hV : 0 < V) (hv : Safe v a V A) (hw : Safe w (-f) V A)
+    (hs : Reads v a w f) (hy : -A ≤ y) (hb : -A ≤ b) (first : First v a w f y)
+    (m : way A (base v a) (base w f) y < goal D v a w f) (m' : way A (base v a) (base w f) b < goal D v a w f)
+    (c1 : HeldCrest A (base v a) (base w f) → -heldCrest A (base w f) ∈ Icc y b →
+      way A (base v a) (base w f) (-heldCrest A (base w f)) < goal D v a w f)
+    (c2 : FreeCrest A (base v a) (base w f) → -√(freeCrest (base v a) (base w f)) ∈ Icc y b →
+      way A (base v a) (base w f) (-√(freeCrest (base v a) (base w f))) < goal D v a w f)
+    (cruise : q = 0 ∨ (0 ≤ b ∧ base w f + fall A b = V ∧
+      way A (base v a) (base w f) b + 2*V*q ≤ goal D v a w f))
+    (hm : ∃ g, BoundaryMotion D v a w f V A 1 T g) :
+    time A (base w f - base v a) b + q ≤ T + a - f := by
+  have k := clear_closed ha hs.1 hy m m' c1 c2
+  refine onward ha hv hw hs hV (.inl first) hb (fun u hu => k u ⟨hu.1, hu.2.le⟩)
+    (cruise.imp id fun h => ⟨h.1, h.2.1⟩) ?_ hm
+  rcases cruise with h | h
+  · rw [h]; linarith
+  · exact h.2.2
+
+/-- **Nothing earlier, past a gap:** up to the gap as in `nothing_earlier`. Behind the gap the same direction or the
+other one is short of its target: `D'` to `f'` is any reading of the same joint, and `y'` one of its levels that takes
+no longer than the end of the gap. -/
+theorem nothing_earlier_gap {b q D' v' a' w' f' y' : ℝ} (ha : 0 < A) (hV : 0 < V) (hv : Safe v a V A)
+    (hw : Safe w (-f) V A) (hs : Reads v a w f) (fA : f ≤ A) (a0 : 0 ≤ a) (g0 : 0 ≤ g)
+    (hg : g^2 ≤ a^2 - (base w f - base v a))
+    (m : way A (base v a) (base w f) (-f) < goal D v a w f)
+    (m' : way A (base v a) (base w f) (-g) < goal D v a w f)
+    (c1 : HeldCrest A (base v a) (base w f) → -heldCrest A (base w f) ∈ Icc (-f) (-g) →
+      way A (base v a) (base w f) (-heldCrest A (base w f)) < goal D v a w f)
+    (c2 : FreeCrest A (base v a) (base w f) → -√(freeCrest (base v a) (base w f)) ∈ Icc (-f) (-g) →
+      way A (base v a) (base w f) (-√(freeCrest (base v a) (base w f))) < goal D v a w f)
+    (hv' : Safe v' a' V A) (hw' : Safe w' (-f') V A) (hs' : Reads v' a' w' f')
+    (same : ∀ T, (∃ g, BoundaryMotion D v a w f V A 1 T g) → ∃ g, BoundaryMotion D' v' a' w' f' V A 1 T g)
+    (y0 : 0 < y') (hb : y' ≤ b) (slow : base w' f' + fall A y' ≤ V)
+    (behind : time A (base w' f' - base v' a') y' + f' - a' ≤ time A (base w f - base v a) g + f - a)
+    (n : way A (base v' a') (base w' f') y' < goal D' v' a' w' f')
+    (n' : way A (base v' a') (base w' f') b < goal D' v' a' w' f')
+    (cruise : q = 0 ∨ (base w' f' + fall A b = V ∧
+      way A (base v' a') (base w' f') b + 2*V*q ≤ goal D' v' a' w' f'))
+    (hm : ∃ g, BoundaryMotion D v a w f V A 1 T g) :
+    time A (base w' f' - base v' a') b + q ≤ T + a' - f' := by
+  have p := past_gap ha hv hw hs le_rfl a0 g0 hg
+    (clear_closed ha hs.1 (by linarith) m m' c1 c2) hm
+  have L : Late A (base w' f' - base v' a') y' := by
+    rcases le_total (A^2) (base w' f' - base v' a' + y'^2) with j | j
+    · exact .inl ⟨j, by linarith⟩
+    · exact .inr ⟨j, .inl y0.le⟩
+  have k := clear_late ha hs'.1 (by linarith) L n n'
+  refine onward ha hv' hw' hs' hV (.inr ⟨by linarith, .inr y0, .inr slow⟩) (by linarith)
+    (fun u hu => k u ⟨hu.1, hu.2.le⟩) (cruise.imp id fun h => ⟨by linarith, h.1⟩) ?_ (same T hm)
+  rcases cruise with h | h
+  · rw [h]; linarith
+  · exact h.2
+
+/-! ### The four readings of a joint, and its units -/
+
+/-- **Mirrored,** a joint has the same durations: this is the other direction. -/
+theorem mirror_iff {J : ℝ} : (∃ g, BoundaryMotion (-D) (-v) (-a) (-w) (-f) V A J T g) ↔
+    ∃ g, BoundaryMotion D v a w f V A J T g := by
+  have one {D v a w f : ℝ} (h : ∃ g, BoundaryMotion D v a w f V A J T g) :
+      ∃ g, BoundaryMotion (-D) (-v) (-a) (-w) (-f) V A J T g := by
+    obtain ⟨g, m⟩ := h
+    exact ⟨_, by simpa only [Recovery.Bounds.mirror, Recovery.Bounds.symmetric, neg_neg] using
+      Recovery.Motion.reflect m⟩
+  exact ⟨fun h => by simpa only [neg_neg] using one h, one⟩
+
+/-- **Backwards in time** a joint has the same durations: this is the reading for `r < l`. -/
+theorem back_iff {J : ℝ} (hV : 0 < V) (ha : 0 < A) (hJ : 0 < J) :
+    (∃ g, BoundaryMotion D w (-f) v (-a) V A J T g) ↔ ∃ g, BoundaryMotion D v a w f V A J T g := by
+  have one {D v a w f : ℝ} (h : ∃ g, BoundaryMotion D v a w f V A J T g) :
+      ∃ g, BoundaryMotion D w (-f) v (-a) V A J T g := by
+    obtain ⟨g, m⟩ := h
+    have r := Recovery.Motion.reverse (L := .symmetric V A J hV ha hJ) m
+    exact ⟨_, by simpa only [Recovery.Limits.reverse, Recovery.Limits.symmetric,
+      Recovery.Bounds.symmetric, neg_neg] using r⟩
+  exact ⟨fun h => by simpa only [neg_neg] using one h, one⟩
+
+private lemma stretch {J s : ℝ} (hs : 0 < s) {g : ℝ → ℝ} (m : BoundaryMotion D v a w f V A J T g) :
+    BoundaryMotion (s^2*D) (s*v) a (s*w) f (s*V) A (J/s) (s*T) (fun t => g (t/s)) := by
+  have inside {t : ℝ} (ht : t ∈ Icc 0 (s*T)) : t/s ∈ Icc 0 T :=
+    ⟨div_nonneg ht.1 hs.le, by rw [div_le_iff₀ hs]; linarith [ht.2]⟩
+  have speed (t : ℝ) : PositionJerkState1D.vel (s*v) (fun t => g (t/s)) t = s*PositionJerkState1D.vel v g (t/s) := by
+    unfold PositionJerkState1D.vel PositionJerk1D.velocity
+    rw [intervalIntegral.integral_comp_div (fun t => g t) hs.ne', zero_div, smul_eq_mul]; ring
+  have cancel : s*T/s = T := by field_simp
+  refine ⟨mul_nonneg hs.le m.time_nonneg, by simpa using m.acc_start, by simpa only [cancel] using m.acc_end,
+    fun x hx t ht => ?_, fun t ht => m.acc_bound _ (inside ht), fun t ht => ?_, ?_, ?_⟩
+  · refine (m.jerk _ (inside hx) _ (inside ht)).trans (le_of_eq ?_)
+    rw [← sub_div, abs_div, abs_of_pos hs]
+    ring
+  · rw [speed]
+    have := m.vel_bound _ (inside ht)
+    simp only [mem_Icc] at this ⊢
+    constructor <;> nlinarith [this.1, this.2]
+  · rw [speed, cancel, m.vel_end]
+  · have := m.displacement
+    simp_rw [speed]
+    rw [intervalIntegral.integral_const_mul,
+      intervalIntegral.integral_comp_div (fun t => PositionJerkState1D.vel v g t) hs.ne', zero_div, cancel, this,
+      smul_eq_mul]
+    ring
+
+/-- **Units in which the jerk limit is 1 and accelerations stay as they are:** speeds and times are multiplied by
+`J`, distances by `J ^ 2`. -/
+theorem units_iff {J : ℝ} (hJ : 0 < J) : (∃ g, BoundaryMotion (J^2*D) (J*v) a (J*w) f (J*V) A 1 (J*T) g) ↔
+    ∃ g, BoundaryMotion D v a w f V A J T g := by
+  constructor
+  · rintro ⟨g, m⟩
+    have := stretch (inv_pos.mpr hJ) m
+    refine ⟨fun t => g (t / J⁻¹), ?_⟩
+    convert this using 1 <;> field_simp
+  · rintro ⟨g, m⟩
+    have := stretch hJ m
+    rw [div_self hJ.ne'] at this
+    exact ⟨_, this⟩
+
+/-! ### Near a root -/
+
+section
+variable {F F' : ℝ → ℝ} {d s t z δ : ℝ}
+
+private lemma root_grow (hF : ∀ z ∈ Icc y b, HasDerivAt F (F' z) z) (slope : ∀ z ∈ Icc y b, s ≤ F' z)
+    {p q : ℝ} (hp : p ∈ Icc y b) (hq : q ∈ Icc y b) (pq : p ≤ q) : s*(q-p) ≤ F q - F p := by
+  refine (convex_Icc y b).mul_sub_le_image_sub_of_le_deriv (fun z hz => (hF z hz).continuousAt.continuousWithinAt)
+    (fun z hz => (hF z (interior_subset hz)).differentiableAt.differentiableWithinAt)
+    (fun z hz => ?_) p hp q hq pq
+  rw [(hF z (interior_subset hz)).deriv]; exact slope z (interior_subset hz)
+
+/-- **A small value is near the root,** where the slope is at least `s`. -/
+theorem root_close (hF : ∀ z ∈ Icc y b, HasDerivAt F (F' z) z) (hs : 0 < s) (slope : ∀ z ∈ Icc y b, s ≤ F' z)
+    (hx : x ∈ Icc y b) (hz : z ∈ Icc y b) (root : F z = 0) (small : |F x| ≤ d) : |x-z| ≤ d/s := by
+  rw [abs_le] at small
+  rw [le_div_iff₀ hs]
+  rcases le_total x z with h | h
+  · have := root_grow hF slope hx hz h
+    rw [abs_of_nonpos (by linarith)]; linarith
+  · have := root_grow hF slope hz hx h
+    rw [abs_of_nonneg (by linarith)]; linarith
+
+/-- **There is a root near a small value,** and it is the only one near it. Before it `F` is negative. -/
+theorem root_near (hF : ∀ z ∈ Icc (x-δ) (x+δ), HasDerivAt F (F' z) z) (hs : 0 < s)
+    (slope : ∀ z ∈ Icc (x-δ) (x+δ), s ≤ F' z) (small : |F x| ≤ d) (room : d ≤ s*δ) :
+    ∃ z, |x-z| ≤ d/s ∧ F z = 0 ∧ (∀ u ∈ Ico (x-δ) z, F u < 0) ∧ ∀ u ∈ Ioc z (x+δ), 0 < F u := by
+  have d0 : 0 ≤ d := (abs_nonneg _).trans small
+  have δ0 : 0 ≤ δ := by by_contra! c; nlinarith
+  have mono : StrictMonoOn F (Icc (x-δ) (x+δ)) := by
+    refine strictMonoOn_of_deriv_pos (convex_Icc _ _) (fun z hz => (hF z hz).continuousAt.continuousWithinAt)
+      fun z hz => ?_
+    rw [(hF z (interior_subset hz)).deriv]; exact hs.trans_le (slope z (interior_subset hz))
+  have hx : x ∈ Icc (x-δ) (x+δ) := ⟨by linarith, by linarith⟩
+  have hl : x-δ ∈ Icc (x-δ) (x+δ) := ⟨le_rfl, by linarith⟩
+  have hr : x+δ ∈ Icc (x-δ) (x+δ) := ⟨by linarith, le_rfl⟩
+  have k1 := root_grow hF slope hl hx hx.1
+  have k2 := root_grow hF slope hx hr hx.2
+  have sm := abs_le.mp small
+  obtain ⟨z, hz, root⟩ := intermediate_value_Icc (show x-δ ≤ x+δ by linarith)
+    (fun z hz => (hF z hz).continuousAt.continuousWithinAt)
+    (show (0:ℝ) ∈ Icc _ _ from ⟨by linarith, by linarith⟩)
+  exact ⟨z, root_close hF hs slope hx hz root small, root,
+    fun u hu => root ▸ mono ⟨hu.1, hu.2.le.trans hz.2⟩ hz hu.2,
+    fun u hu => root ▸ mono hz ⟨hz.1.trans hu.1.le, hu.2⟩ hu.1⟩
+
+end
+
+/-! ### The four equations of the last step
+
+`x` is what `goal` is, `t` the unknown. Each is the miss of a level times a positive factor. The last lemma of each
+group bounds the slope within `δ` of a computed `t` by numbers at `t`. -/
+
+/-- No hold, in `t = p + z`. -/
+def freePoly (l r x t : ℝ) : ℝ := t^4 + 4*(l+r)*t^2 - 2*x*t - (r-l)^2
+
+def freeSlope (l r x t : ℝ) : ℝ := 4*t^3 + 8*(l+r)*t - 2*x
+
+/-- A held peak, in the level `t`. -/
+def heldPoly (A l r x t : ℝ) : ℝ := (l+r+t^2)*(A^2+(r-l)+t^2) + 2*A*t*(2*r+t^2) - A*x
+
+def heldSlope (A l r t : ℝ) : ℝ := 2*t*(A^2 + (r-l) + (l+r) + 2*t^2) + 2*A*(2*r+3*t^2)
+
+/-- Both held, in the peak speed `t`. -/
+def bothPoly (A l r x t : ℝ) : ℝ := t^2 + A^2*t + (A^2*(l+r) - l^2 - r^2 - A*x)/2
+
+def bothSlope (A t : ℝ) : ℝ := 2*t + A^2
+
+/-- At the speed limit, in the cruise `t` after the level `y`. -/
+def cruisePoly (A l r x V y t : ℝ) : ℝ := way A l r y + 2*V*t - x
+
+variable {t z δ : ℝ}
+
+theorem free_deriv : HasDerivAt (freePoly l r x) (freeSlope l r x t) t := by
+  have := (((hasDerivAt_pow 4 t).add ((hasDerivAt_pow 2 t).const_mul (4*(l+r)))).sub
+    ((hasDerivAt_id t).const_mul (2*x))).sub_const ((r-l)^2)
+  refine this.congr_deriv ?_
+  unfold freeSlope; norm_num; ring
+
+theorem held_deriv : HasDerivAt (heldPoly A l r x) (heldSlope A l r t) t := by
+  have h2 := hasDerivAt_pow 2 t
+  have := (((h2.const_add (l+r)).mul (h2.const_add (A^2+(r-l)))).add
+    (((hasDerivAt_id t).const_mul (2*A)).mul (h2.const_add (2*r)))).sub_const (A*x)
+  refine this.congr_deriv ?_
+  unfold heldSlope; norm_num; ring
+
+theorem both_deriv : HasDerivAt (bothPoly A l r x) (bothSlope A t) t := by
+  have := ((hasDerivAt_pow 2 t).add ((hasDerivAt_id t).const_mul (A^2))).add_const ((A^2*(l+r) - l^2 - r^2 - A*x)/2)
+  refine this.congr_deriv ?_
+  unfold bothSlope; norm_num
+
+theorem cruise_deriv : HasDerivAt (cruisePoly A l r x V y) (2*V) t := by
+  have := (((hasDerivAt_id t).const_mul (2*V)).const_add (way A l r y)).sub_const x
+  exact this.congr_deriv (by simp)
+
+/-- **The slope without a hold.** -/
+theorem free_slope (h : |z-t| ≤ δ) :
+    freeSlope l r x t - δ*(12*(|t|+δ)^2 + 8*|l+r|) ≤ freeSlope l r x z := by
+  have δ0 := (abs_nonneg _).trans h
+  have hz : |z| ≤ |t| + δ := by linarith [abs_sub_abs_le_abs_sub z t]
+  have ht : |t| ≤ |t| + δ := by linarith
+  have e : freeSlope l r x t - freeSlope l r x z = -((z-t)*(4*(z^2+z*t+t^2) + 8*(l+r))) := by unfold freeSlope; ring
+  have b1 : |4*(z^2+z*t+t^2) + 8*(l+r)| ≤ 12*(|t|+δ)^2 + 8*|l+r| := by
+    have m (p q : ℝ) (hp : |p| ≤ |t|+δ) (hq : |q| ≤ |t|+δ) : |p*q| ≤ (|t|+δ)^2 := by
+      rw [abs_mul, sq]; exact mul_le_mul hp hq (abs_nonneg _) ((abs_nonneg _).trans hp)
+    have m1 := abs_le.mp (m z z hz hz)
+    have m2 := abs_le.mp (m z t hz ht)
+    have m3 := abs_le.mp (m t t ht ht)
+    have m4 := abs_le.mp (le_refl |l+r|)
+    rw [abs_le]; constructor <;> linarith [m1.1, m1.2, m2.1, m2.2, m3.1, m3.2, m4.1, m4.2]
+  have := (neg_le_abs _).trans ((abs_mul _ _).le.trans (mul_le_mul h b1 (abs_nonneg _) δ0))
+  linarith
+
+/-- **The slope with a held peak.** -/
+theorem held_slope (ha : 0 < A) (h : |z-t| ≤ δ) :
+    heldSlope A l r t - δ*(2*|A^2 + 2*r| + 12*(|t|+δ)^2 + 12*A*(|t|+δ)) ≤ heldSlope A l r z := by
+  have δ0 := (abs_nonneg _).trans h
+  have hz : |z| ≤ |t| + δ := by linarith [abs_sub_abs_le_abs_sub z t]
+  have ht : |t| ≤ |t| + δ := by linarith
+  have e : heldSlope A l r t - heldSlope A l r z =
+      -((z-t)*(2*(A^2+2*r) + 4*(z^2+z*t+t^2) + 6*A*(z+t))) := by unfold heldSlope; ring
+  have b1 : |2*(A^2+2*r) + 4*(z^2+z*t+t^2) + 6*A*(z+t)| ≤ 2*|A^2 + 2*r| + 12*(|t|+δ)^2 + 12*A*(|t|+δ) := by
+    have m (p q : ℝ) (hp : |p| ≤ |t|+δ) (hq : |q| ≤ |t|+δ) : |p*q| ≤ (|t|+δ)^2 := by
+      rw [abs_mul, sq]; exact mul_le_mul hp hq (abs_nonneg _) ((abs_nonneg _).trans hp)
+    have m1 := abs_le.mp (m z z hz hz)
+    have m2 := abs_le.mp (m z t hz ht)
+    have m3 := abs_le.mp (m t t ht ht)
+    have m4 := abs_le.mp (le_refl |A^2+2*r|)
+    have hz' := abs_le.mp hz
+    have ht' := abs_le.mp ht
+    have n1 := mul_le_mul_of_nonneg_left (show z + t ≤ 2*(|t|+δ) by linarith [hz'.2, ht'.2]) ha.le
+    have n2 := mul_le_mul_of_nonneg_left (show -(2*(|t|+δ)) ≤ z + t by linarith [hz'.1, ht'.1]) ha.le
+    rw [abs_le]; constructor <;> linarith [m1.1, m1.2, m2.1, m2.2, m3.1, m3.2, m4.1, m4.2]
+  have := (neg_le_abs _).trans ((abs_mul _ _).le.trans (mul_le_mul h b1 (abs_nonneg _) δ0))
+  linarith
+
+/-- **The slope with both holds.** At the speed limit the slope is `2 * V` everywhere. -/
+theorem both_slope (h : |z-t| ≤ δ) : bothSlope A t - 2*δ ≤ bothSlope A z := by
+  unfold bothSlope; linarith [(abs_le.mp h).1]
+
+/-- **The level of a sum `t` without a hold,** its duration and what it misses. -/
+theorem free_level (ha : 0 < A) (lr : l ≤ r) (ht : 0 < t) (top : (t + (r-l)/t)/2 ≤ A) :
+    time A (r-l) ((t - (r-l)/t)/2) = 2*t ∧ freePoly l r x t = 2*t*(way A l r ((t - (r-l)/t)/2) - x) := by
+  obtain ⟨n, hn⟩ : ∃ n, (r-l)/t = n := ⟨_, rfl⟩
+  have e : r - l = t*n := by rw [← hn]; field_simp
+  have n0 : 0 ≤ n := by rw [← hn]; exact div_nonneg (sub_nonneg.mpr lr) ht.le
+  rw [hn] at top ⊢
+  have sq : r - l + ((t-n)/2)^2 = ((t+n)/2)^2 := by rw [e]; ring
+  have yA : (t-n)/2 ≤ A := by linarith
+  obtain ⟨p, h⟩ := row_free (e := r-l) ha yA (by rw [sq]; exact pow_le_pow_left₀ (by linarith) top 2)
+  rw [sq, Real.sqrt_sq (by linarith)] at p
+  obtain rfl : r = l + t*n := by linarith
+  unfold time way freePoly
+  rw [p, h, fall_low yA, min_eq_right yA, max_eq_left (by linarith)]
+  constructor <;> ring
+
+/-- **A level with a held peak,** its duration and what it misses. -/
+theorem held_level (ha : 0 < A) (h : t ≤ A) (g : A^2 ≤ r - l + t^2) :
+    time A (r-l) t = ((t+A)^2 + (r-l))/A ∧ heldPoly A l r x t = A*(way A l r t - x) := by
+  obtain ⟨p, q, -⟩ := held_row ha h g
+  refine ⟨p, ?_⟩
+  rw [q]; unfold heldPoly; field_simp; ring
+
+/-- **A level with both holds,** its duration and what it misses, in terms of its peak speed. -/
+theorem both_level (ha : 0 < A) (h : A ≤ y) (g : A^2 ≤ r - l + fall A y) :
+    time A (r-l) y = (2*(r + fall A y) - l - r)/A + 2*A ∧
+      2*bothPoly A l r x (r + fall A y) = A*(way A l r y - x) := by
+  have f1 : fall A y = A*y := by unfold fall gain; rw [min_eq_left h, max_eq_right (by linarith)]; ring
+  have p : peak A (r-l) y = A ∧ hold A (r-l) y = (r - l + fall A y)/A - A := by
+    unfold peak hold; rw [Blocked.ramp_high ha g]; exact ⟨rfl, rfl⟩
+  unfold time way bothPoly
+  rw [p.1, p.2, f1, min_eq_left h, max_eq_right (by linarith)]
+  constructor <;> field_simp <;> ring
+
+/-- Near a held peak the duration changes at most four times as much as the level. -/
+theorem held_time (ha : 0 < A) (yu : y ≤ u) (hu : u ≤ A) (g : A^2 ≤ r - l + y^2)
+    (g' : A^2 ≤ r - l + u^2) : time A (r-l) u - time A (r-l) y ≤ 4*(u-y) := by
+  rw [(held_row ha hu g').1, (held_row ha (yu.trans hu) g).1, ← sub_div, div_le_iff₀ ha]
+  nlinarith [mul_nonneg (sub_nonneg.mpr yu) (show 0 ≤ 2*A - u - y by linarith)]
 
 end
 end Trajectories.LeastTime

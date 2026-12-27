@@ -43,6 +43,21 @@ theorem LeftEdge.mem_frontier (h : LeftEdge S T) : T ∈ frontier S := by
   rw [Real.dist_eq, abs_of_pos (sub_pos.mpr ht.2)]
   linarith [ht.1]
 
+/-- **What one axis cannot do, the group cannot:** no common duration is below `a`, and one axis has none from `a`
+up to `b`. With `a` below every duration, `b` is a bound of the slowest axis alone. -/
+theorem common_step {i : ι} {a b : ℝ} (h : ∀ t ∈ ⋂ i, F i, a ≤ t) (hi : ∀ t ∈ F i, a ≤ t → b ≤ t) :
+    ∀ t ∈ ⋂ i, F i, b ≤ t := fun t ht => hi t (mem_iInter.mp ht i) (h t ht)
+
+/-- **The common duration as a number of the set `B`,** such as binary64: if `T` is a bound `b` of the common durations
+rounded up in `B`, and every axis has a motion of the duration `T`, then `T` is the least common duration in `B`,
+and every common duration is above all numbers of `B` before `T`. -/
+theorem rounded_up_isLeast {B : Set ℝ} {b : ℝ} (h : ∀ t ∈ ⋂ i, F i, b ≤ t) (up : IsLeast (B ∩ Ici b) T)
+    (all : ∀ i, T ∈ F i) :
+    IsLeast (B ∩ ⋂ i, F i) T ∧ ∀ x ∈ B, x < T → ∀ t ∈ ⋂ i, F i, x < t := by
+  refine ⟨⟨⟨up.1.1, mem_iInter.mpr all⟩, fun t ht => up.2 ⟨ht.1, h t ht.2⟩⟩, fun x hx lt t ht => ?_⟩
+  by_contra! c
+  exact lt.not_ge (up.2 ⟨hx, (h t ht).trans c⟩)
+
 /-- With finitely many axes, the all-long-durations property survives intersection. -/
 theorem eventuallyAll_iInter [Finite ι] (h : ∀ i, EventuallyAll (F i)) : EventuallyAll (⋂ i, F i) := by
   choose B hB using h
