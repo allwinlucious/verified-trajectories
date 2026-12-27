@@ -182,7 +182,8 @@ typedef struct {
  *     // in every cycle, with the last commanded state in input.current:
  *     uint32_t code = motion_replan(&held, count, cycle, &input);
  *     if (code == MOTION_OK) count = 1; else if (code == MOTION_KEPT) count++; else ...
- *     motion_sample(&held.trajectory, (double)count * cycle, &input.current);  // command this state
+ *     if (motion_sample(&held.trajectory, (double)count * cycle, &input.current) != MOTION_OK) ...  // no state
+ *     // else command input.current
  * The answer is one of:
  *   MOTION_KEPT  go on with the motion held: *held is as it was.
  *   MOTION_OK    follow a new motion from its first cycle on: *held is that motion, with *input.
@@ -210,9 +211,14 @@ typedef struct {
  *
  * It is proved that a kept rest stays within the limits of *input, with the room that motion_plan has, if only
  * motion_replan wrote *held (MOTION_VELOCITY does not read v_max). It is also proved that a loop which passes the
- * commanded state back and changes nothing else has less time left after every cycle, by at least
- * `cycle`, and so ends on its target. The end is met by count * cycle, exactly. Where the rounded product is
- * less, the state commanded there can still be a rounding error of time before the end; the next is not. */
+ * commanded state back and changes nothing else, and in which motion_sample answers in every cycle, has less time
+ * left after every cycle, by at least `cycle`, and so its motion ends. motion_sample gives no state if one is too
+ * large for a double. From the end on the motion is the target: at rest it stands there, and a target in motion
+ * goes on, so a sample after the end can be past target.p. The theorem is `arrives`: in
+ * rattle/motion/proofs/Arrives.antt for motions without a way back into the limits, and in
+ * rattle/outside/proofs/Arrives.antt for all, the way back counted in the time left. The end is met by
+ * count * cycle, exactly. Where the rounded product is less, the state commanded there can still be a rounding
+ * error of time before the end; the next is not. */
 uint32_t motion_replan(motion_held *MOTION_RESTRICT held, uint64_t count, double cycle,
                        const motion_input *MOTION_RESTRICT input);
 
