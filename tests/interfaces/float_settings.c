@@ -3,7 +3,7 @@
  * caller's memory and the control word MXCSR as they were, and answer again, with the same bytes, once the settings are restored.
  * Rattle's logic knows only the default settings, so no proof can say this.
  * examples/library/run.sh builds and runs it, and builds it once more with -ffast-math and FAST_MATH, where the program starts with
- * wrong settings. tests/test_library_interface.py checks that TESTS names every function of the headers. */
+ * wrong settings. tests/unit/test_library_interface.py checks that TESTS names every function of the headers. */
 #include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>

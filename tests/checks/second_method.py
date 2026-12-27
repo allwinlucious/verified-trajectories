@@ -2,7 +2,7 @@
 
 It shares no code or equation solving with `pjgeneral_bounds`: `level_search` walks over all the profiles of the envelope
 with interval bounds, and `reach` finds the least and the greatest displacement of one duration from the pointwise bounds
-of the acceleration. tests/test_second_method_checker.py compares the two. No program is involved.
+of the acceleration. tests/unit/test_second_method_checker.py compares the two. No program is involved.
 """
 from decimal import Decimal as Dec
 from decimal import getcontext, localcontext

@@ -9,7 +9,7 @@
   differences.
 - **One place for each fact.** A fact goes into `spec/motion.md`, a contract or a page of `docs/`, once. There are no
   NOTES files and no plans; open work is in the issues. A comment says only what the code cannot say and what is true
-  now. CI refuses a new Markdown file and a notes file (`tests/test_doc_links.py`).
+  now. CI refuses a new Markdown file and a notes file (`tests/unit/test_doc_links.py`).
 - **Never weaken a proof to make it pass:** no `sorry` in Lean (CI checks `#print axioms`), no `axiom` or
   unproved module in Rattle without saying so in the README's trust section.
 - **Everything runs in Docker:** `docker compose run --rm py ...`, `docker compose run --rm -T ruckig`, and

@@ -157,7 +157,7 @@ bound of the width of the first bracket, `2·10^17` to `9.2·10^18` probes. The 
 | `(0, word of 1e9)` and `(0, word of 8192)`: `multi_axis` | eightfold | 84 |
 | `(word of 1e-6, word of 1e9)`: `multi_axis`, the speed along a line | eightfold | 78 |
 
-`tests/test_search_probes.py` checks these numbers, checks the model against trying every answer and every guess
+`tests/unit/test_search_probes.py` checks these numbers, checks the model against trying every answer and every guess
 on small brackets, and checks that the model has the constants of the search of `ramps/src/motion.rt`. The
 other copies of the rule were read by hand. For the first row **93 is proved**: for the shipped search of `ramps`,
 which counts; for every bracket inside it.
@@ -715,14 +715,14 @@ Open work is in [the issue on the work of a call](https://github.com/allwinlucio
 
 ## Checking
 
-    docker compose run --rm py python -m unittest discover -s tests -p 'test_search_probes.py'
-    docker compose run --rm py python -m unittest discover -s tests -p 'test_loop_inventory.py'
-    docker compose run --rm py python -m unittest discover -s tests -p 'test_repeat_checker.py'
+    docker compose run --rm py python -m unittest discover -s tests/unit -p 'test_search_probes.py'
+    docker compose run --rm py python -m unittest discover -s tests/unit -p 'test_loop_inventory.py'
+    docker compose run --rm py python -m unittest discover -s tests/unit -p 'test_repeat_checker.py'
     docker compose run --rm py python tests/checks/search_probes.py            # the worst cases of the model
     docker compose run --rm py python tests/checks/loops.py compare            # the sources against the table above; fails on a difference
     docker compose run --rm rattle python3 tests/checks/check_repeat.py        # needs build/libmotion.so
-    docker compose run --rm py python -m unittest discover -s tests -p 'test_cycle_cost_checker.py'
-    docker compose run --rm py python -m unittest discover -s tests -p 'test_answers_digest.py'
+    docker compose run --rm py python -m unittest discover -s tests/unit -p 'test_cycle_cost_checker.py'
+    docker compose run --rm py python -m unittest discover -s tests/unit -p 'test_answers_digest.py'
 
 The cost of a cycle (requests to the allocator, words tried, lengths, times):
 

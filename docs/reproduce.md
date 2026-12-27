@@ -233,7 +233,7 @@ file cache). `lean/.lake` then has 7.3 GB. The gate's test took about 2 min with
 
 ```sh
 docker compose build py ruckig   # first: some versions of Compose print a build that `run` starts to the output, here into the files
-docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*.py'
+docker compose run --rm -T py python -m unittest discover -s tests/unit -p 'test_*.py'
 
 # Ruckig against the spec
 mkdir -p build
@@ -273,7 +273,7 @@ Without the library and the programs, the first command of this section skips th
 ```sh
 docker compose run --rm rattle bash -c 'for p in rattle/bazel-bin/*/*_cli; do install -D -m 755 "$p" "build/bins/$(basename "$p" _cli)"; done'
 docker compose -f examples/docker-compose.yml build demo   # it has a C compiler and numpy
-docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests && python -m unittest \
+docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests/unit && python -m unittest \
   test_library_interface test_joint_modes_checker test_stress_replan test_found_rows test_text_programs'
 ```
 

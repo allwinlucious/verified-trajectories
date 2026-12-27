@@ -9,7 +9,7 @@ eightfold up to a cap in most crates.
 
 `worst` is the largest number of probes over every answer and every guess, by recursion on the rule. `count`
 follows one answer. Both run the model below, not the compiled code. The search of rattle/ramps proves a bound
-for the eightfold rule, and tests/test_search_probes.py checks the model against that bound.
+for the eightfold rule, and tests/unit/test_search_probes.py checks the model against that bound.
 """
 import struct
 import sys
