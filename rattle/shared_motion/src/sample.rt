@@ -11,6 +11,7 @@ ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 ghost { from Rattle.ramps.specs use counted as at_least };
 
 use crate::jerk::turning;
+use crate::near;
 use crate::phases::{Phase, Room, level, row, signed};
 use motion::input::{Error, State};
 use motion::sample::{advance, toward};
@@ -567,7 +568,7 @@ fn exact(ox: &mut F, ow: &mut F, oq: &mut F, m: &Shared, j: &F, t: &F,
 }
 
 #[total]
-fn four(a: u64, b: u64, c: u64, d: u64) -> bool
+pub(crate) fn four(a: u64, b: u64, c: u64, d: u64) -> bool
     ensures { result ≡ true → specs.Four a b c d }
     ensures back { result ≡ false → ¬ (specs.Four a b c d) }
 {
@@ -575,7 +576,7 @@ fn four(a: u64, b: u64, c: u64, d: u64) -> bool
 }
 
 #[total]
-fn named(m: &Shared) -> bool
+pub(crate) fn named(m: &Shared) -> bool
     ensures { result ≡ true → specs.Named m.now }
     ensures back { result ≡ false → ¬ (specs.Named m.now) }
 {
@@ -739,6 +740,9 @@ pub fn formed(m: &Shared) -> bool
     ensures { result ≡ true → specs.Formed m.now }
     ensures back { result ≡ false → ¬ (specs.Formed m.now) }
 {
+    if near::formed(m) {
+        return true;
+    }
     let mut work = 0;
     formed_counted(m, &mut work)
 }
@@ -858,8 +862,13 @@ pub fn time(t: u64, number: &mut F, zero: &mut F, work: &mut u64) -> bool
 pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
     ensures exact { specs.Sampled m.now t result }
 {
-    let mut work = 0;
     let bits = t.to_bits();
+    if finite(bits) {
+        if let Some(state) = near::state_from(m, &near::word(bits)) {
+            return Ok(state);
+        }
+    }
+    let mut work = 0;
     let mut at = blank();
     let mut zero = blank();
     if !time(bits, &mut at, &mut zero, &mut work) {
@@ -869,32 +878,38 @@ pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
     read(m, &at, &mut work).0
 }
 
-/// `sample_cycle`, and what it cost. The second result is the number of words that its three searches tried: at most 300.
-/// The third is the length in 64-bit limbs of the longest of the three exact numbers of the state, times the denominator:
-/// at most 336. Each number of the call is in a buffer of `ramps::buffer::ROOM` limbs. Every call computes on exact
-/// numbers: a shared motion has no enclosures. That the numbers reported are the work is read from the bodies.
+/// `sample_cycle`, and what it cost. The second result is the number of words that its searches tried: at most 300 on
+/// enclosures, and 300 more on exact numbers where those do not decide. The third is the length in 64-bit limbs of the
+/// longest of the three exact numbers of the state, times the denominator: at most 336, and 0 where the enclosures decide.
+/// Each exact number of the call is in a buffer of `ramps::buffer::ROOM` limbs. That the numbers reported are the work is
+/// read from the bodies.
 #[total]
 pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) -> (Result<State, Error>, u64, u64, u64)
     ensures exact { specs.SampledCycle m.now count cycle result.0 }
-    ensures most { result.1 ≤ 300 }
+    ensures most { result.1 ≤ 600 }
     ensures limbs { result.2 ≤ 336 }
-    ensures steps { result.3 ≤ 2432867 }
+    ensures steps { result.3 ≤ 2433185 }
     ensures least { result.1 ≤ result.3 }
     ensures passes { (state : _) → result.0 ≡ Ok state → result.1 + 3 ≤ result.3 }
 {
-    let mut work = 0;
     let bits = cycle.to_bits();
+    let quick = if finite(bits) { near::state_cycle(m, count, bits) } else { (None, 0) };
+    // A step for each word tried, and one for each phase that the two walks may pass.
+    let mut work = quick.1 + 18;
+    if let Some(state) = quick.0 {
+        return (Ok(state), quick.1, 0, work);
+    }
     let mut n = blank();
     let mut step = blank();
     if !time(bits, &mut n, &mut step, &mut work) {
-        return (Err(Error::InvalidInput), 0, 0, work);
+        return (Err(Error::InvalidInput), quick.1, 0, work);
     }
     let mut at = blank();
     set_constant(&mut n, count, 0, &mut work);
     set_decode(&mut step, bits, &mut work);
     set_times(&mut at, &n, &step, &mut work);
     let (state, tried, longest) = read(m, &at, &mut work);
-    (state, tried, longest, work)
+    (state, quick.1 + tried, longest, work)
 }
 
 /// The state at the time count · cycle, a product that is not rounded.

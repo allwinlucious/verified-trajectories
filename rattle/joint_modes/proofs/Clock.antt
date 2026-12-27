@@ -9,7 +9,10 @@ from Rattle.joint_modes.crate.needs use
     clock-snap-returns-goal, clock-turned-returns-then-count-goal, clock-sample_own-returns-then-passed-eq0-clause-arrives-goal,
     clock-sample_own-returns-clause-exact-goal, clock-sample-returns-clause-bounds-goal, clock-sample-returns-clause-arrives-goal,
     clock-since-returns-goal, clock-ended-returns-goal, clock-ended-returns-clause-back-goal,
-    clock-jerk-jerk_at-requires-clause-unnamed-1-goal, clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1-goal, clock-jerk-returns-clause-only-goal
+    clock-jerk-jerk_at-requires-clause-unnamed-1-goal, clock-jerk-returns-clause-only-goal,
+    clock-near_time-returns-goal, clock-ended_shared-returns-in-Some-goal, clock-ended_shared-returns-in-Some-clause-back-goal,
+    clock-ended_shared-returns-goal, clock-ended_shared-returns-clause-back-goal, clock-jerk_shared-jerk_near-requires-goal,
+    clock-jerk_shared-jerk_at-requires-clause-unnamed-1-goal
 from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds-at
 from Rattle.joint_modes.specs use Accelerates, Keeps-motion
 from Rattle.joint_modes.specs.Clock use
@@ -25,7 +28,7 @@ from Rattle.motion.specs use moment, tick, ticks-of, value
 from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
 use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
-from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path
 from Rattle.motion.specs.Lemmas.Words use value-to_bits
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleTriples.Tests use T
@@ -34,10 +37,13 @@ from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use val
 from RattleGenerated.Prelude use
     Bool, Err, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌&&◌, ◌⊎◌
+from native.Rat use leb→≤
 from native.Nat use div-add-mod', mod-lt, mul-pos, mul-le-mul_right, suc-mul
 from reals.Rational.Rat use ℚ, leb, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 from std.Bool use cond, false≢true, not
 from std.Logic use inl, inr
+from std.Option use some-injective
+from Rattle.ramps.specs use Known
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 -- ---- One cycle later.
@@ -261,7 +267,7 @@ clock-sample-returns-clause-bounds k =
     elim k.match-m.branch [
       | inl w ↦ subst₂ at (sym w.in-Own.is) (ap (λ x. x.0) (sym w.value-is)) w.sample_own.ensures.bounds
       | inr w ↦ subst₂ at (sym w.in-Shared.is) (ap (λ x. x.0) (sym w.value-is))
-          (shared-bounds-at _ _ _ (subst (λ t. S.Read w.in-Shared.field-0 t w.read-state.result.0) w.place.ensures.value w.read-state.ensures.value))
+          (shared-bounds-at _ _ _ w.sample_shared.ensures.exact)
     ]
 
 pub clock-sample-returns-clause-arrives {𝓁} : clock-sample-returns-clause-arrives-goal {𝓁}
@@ -272,7 +278,7 @@ clock-sample-returns-clause-arrives k =
     elim k.match-m.branch [
       | inl w ↦ subst₂ at (sym w.in-Own.is) (ap (λ x. x.0) (sym w.value-is)) w.sample_own.ensures.arrives
       | inr w ↦ subst₂ at (sym w.in-Shared.is) (ap (λ x. x.0) (sym w.value-is))
-          (shared-arrives-at _ _ _ (subst (λ t. S.Read w.in-Shared.field-0 t w.read-state.result.0) w.place.ensures.value w.read-state.ensures.value))
+          (shared-arrives-at _ _ _ w.sample_shared.ensures.exact)
     ]
 
 unrated : (t : ℚ) → value S.ONE ⊠ t ≡ t
@@ -285,8 +291,7 @@ clock-ended-returns k =
     let at = λ (m : motion-Motion) (b : Bool). b ≡ true → EndedAt m (instant k.args.whole m c δ) in
     elim k.match-m.branch [
       | inl w ↦ subst₂ at (sym w.in-Own.is) (sym w.value-is) w.ended_own.ensures.value
-      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is)
-          (λ h. subst₂ (λ x y. x ≼ y) w.set_decode.ensures.value (w.place.ensures.value ∙ sym (unrated _)) (w.at_most.ensures.value h))
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is) w.ended_shared.ensures.value
     ]
 
 pub clock-ended-returns-clause-back {𝓁} : clock-ended-returns-clause-back-goal {𝓁}
@@ -296,8 +301,7 @@ clock-ended-returns-clause-back k =
     let at = λ (m : motion-Motion) (b : Bool). b ≡ false → UnderwayAt m (instant k.args.whole m c δ) in
     elim k.match-m.branch [
       | inl w ↦ subst₂ at (sym w.in-Own.is) (sym w.value-is) w.ended_own.ensures.back
-      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is)
-          (λ h. subst₂ (λ x y. y ≺ x) w.set_decode.ensures.value (w.place.ensures.value ∙ sym (unrated _)) (w.at_most.ensures.back h))
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is) w.ended_shared.ensures.back
     ]
 
 pub clock-since-returns {𝓁} : clock-since-returns-goal {𝓁}
@@ -318,16 +322,54 @@ clock-jerk-jerk_at-requires-clause-unnamed-1 k =
     let read = subst Readable k.in-Own.is k.requires.1 in
     (read.0.0, (read.1, subst (λ t. Q0 ≼ t) (sym k.time.ensures.value) (on-nonneg k.args.clock.now k.args.cycle k.requires.0)))
 
-pub clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1 {𝓁} : clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1-goal {𝓁}
-clock-jerk-jerk_at-in-Shared-requires-clause-unnamed-1 k =
-    let m = k.in-Shared.field-0 in
-    let formed : S.Formed m = subst Readable k.in-Shared.is k.requires.1 in
-    let t = on k.args.clock.now k.args.cycle in
-    let before : Q0 ≼ t = on-nonneg k.args.clock.now k.args.cycle k.requires.0 in
-    (formed, subst (λ x. Q0 ≼ x) (sym k.place.ensures.value)
-        (elim (snap-is k.args.whole m t) [
-          | inl same ↦ subst (λ x. Q0 ≼ x) (sym same) before
-          | inr end ↦ subst (λ x. Q0 ≼ x) (sym end) formed.10 ]))
+-- The instant of a motion that has a state is not negative.
+begun : (whole : Bool) (m : sample-Shared) (c : clock-Clock) (δ : Float) → Regular δ → S.Formed m → Q0 ≼ instant whole (Shared m) c δ
+begun whole m c δ fine formed = elim (snap-is whole m (on c δ)) [
+      | inl same ↦ subst (λ x. Q0 ≼ x) (sym same) (on-nonneg c δ fine)
+      | inr end ↦ subst (λ x. Q0 ≼ x) (sym end) formed.10 ]
+
+pub clock-jerk_shared-jerk_near-requires {𝓁} : clock-jerk_shared-jerk_near-requires-goal {𝓁}
+clock-jerk_shared-jerk_near-requires k =
+    (k.requires.1, subst (λ x. Q0 ≼ x) (sym (k.near_place.ensures.value _ k.in-Some.is))
+        (begun k.args.whole k.args.x.now k.args.clock.now k.args.cycle k.requires.0 k.requires.1))
+
+pub clock-jerk_shared-jerk_at-requires-clause-unnamed-1 {𝓁} : clock-jerk_shared-jerk_at-requires-clause-unnamed-1-goal {𝓁}
+clock-jerk_shared-jerk_at-requires-clause-unnamed-1 k =
+    (k.requires.1, subst (λ x. Q0 ≼ x) (sym k.place.ensures.value)
+        (begun k.args.whole k.args.x.now k.args.clock.now k.args.cycle k.requires.0 k.requires.1))
+
+-- What the enclosures say of the end.
+over : (x y : ℚ) (r : Option Bool) (b : Bool) → Known r (leb x y) → r ≡ Some b → leb x y ≡ b
+over x y r b (inl e) h = absurd (grind_qf only (e, h))
+over x y r b (inr e) h = some-injective _ _ (sym e ∙ h)
+
+pub clock-ended_shared-returns-in-Some {𝓁} : clock-ended_shared-returns-in-Some-goal {𝓁}
+clock-ended_shared-returns-in-Some k h =
+    subst₂ (λ x y. x ≼ y) k.decode.ensures.value (k.near_place.ensures.value _ k.in-Some.is ∙ sym (unrated _))
+      (leb→≤ _ _ (of_path _ (over _ _ _ _ k.at_most.ensures.value k.in-Some-at_most.is ∙ h)))
+
+pub clock-ended_shared-returns-in-Some-clause-back {𝓁} : clock-ended_shared-returns-in-Some-clause-back-goal {𝓁}
+clock-ended_shared-returns-in-Some-clause-back k h =
+    subst₂ (λ x y. y ≺ x) k.decode.ensures.value (k.near_place.ensures.value _ k.in-Some.is ∙ sym (unrated _))
+      (λ below. false≢true (sym (over _ _ _ _ k.at_most.ensures.value k.in-Some-at_most.is ∙ h) ∙ leb_yes _ _ below))
+
+pub clock-ended_shared-returns {𝓁} : clock-ended_shared-returns-goal {𝓁}
+clock-ended_shared-returns k h =
+    subst₂ (λ x y. x ≼ y) k.set_decode.ensures.value (k.place.ensures.value ∙ sym (unrated _)) (k.at_most-2.ensures.value h)
+
+pub clock-ended_shared-returns-clause-back {𝓁} : clock-ended_shared-returns-clause-back-goal {𝓁}
+clock-ended_shared-returns-clause-back k h =
+    subst₂ (λ x y. y ≺ x) k.set_decode.ensures.value (k.place.ensures.value ∙ sym (unrated _)) (k.at_most-2.ensures.back h)
+
+pub clock-near_time-returns {𝓁} : clock-near_time-returns-goal {𝓁}
+clock-near_time-returns k =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    elim k.if-passed-eq0.branch [
+      | inl w ↦ w.value-is ∙ w.times.ensures.value ∙ ap₂ (λ a b. a ⊠ b) w.constant.ensures.value (w.decode.ensures.value ∙ ap value w.to_bits.ensures.value)
+          ∙ sym (on-count c δ w.if-passed-eq0.is)
+      | inr w ↦ w.value-is ∙ w.instant.ensures.value ∙ sym (on-ticks c δ w.if-passed-eq0.is)
+    ]
 
 pub clock-jerk-returns-clause-only {𝓁} : clock-jerk-returns-clause-only-goal {𝓁}
 clock-jerk-returns-clause-only k r h =
@@ -338,6 +380,5 @@ clock-jerk-returns-clause-only k r h =
       | inl w ↦ subst₂ at (sym w.in-Own.is) (sym w.value-is)
           (subst (λ t. JerkAt (Own w.in-Own.field-0) t w.jerk_at.result) w.time.ensures.value
             (w.jerk_at.ensures.exact, w.jerk_at.ensures.bounds, w.jerk_at.ensures.ends))
-      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is)
-          (subst (λ t. JerkAt (Shared w.in-Shared.field-0) t w.jerk_at-in-Shared.result) w.place.ensures.value w.jerk_at-in-Shared.ensures.value)
+      | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is) w.jerk_shared.ensures.exact
     ])
