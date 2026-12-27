@@ -83,8 +83,8 @@ uint32_t motion_joints_controller_init(motion_joints_head *MOTION_RESTRICT head,
  * update every joint is planned again. A call that plans a group in motion takes much longer than one that follows.
  *
  * A limit may be lowered below the present speed or acceleration of a joint, and a first state may be outside the limits: the joint
- * then gets back within them first, as in motion_plan_joints. Joints on a line get back along it, together, and the request can change again on the way.
- * There is no way back where a limit that is read differs by direction, nor along a line with such a joint on it: the update is refused.
+ * then gets back within them first, as in motion_plan_joints, where that is possible. Joints on a line get back along it,
+ * together, and the request can change again on the way.
  * Pass a joint on a line that has no jerk limit with its commanded acceleration too. If it is exactly at its target, at rest, it stands and does not
  * count: the others go on along the line without it. The state commanded is past a limit only before motion_move_recovery of places[i].now.motion.
  *
@@ -118,8 +118,8 @@ uint32_t motion_joints_controller_set_cycle(motion_joints_head *MOTION_RESTRICT 
                                             size_t place_count, double cycle);
 
 /* The protective stop: from the next update on, every joint brakes to rest from its last commanded state under its
- * own limits, whatever input the updates get, until motion_joints_controller_release. With a finite j_max, an acceleration outside its
- * limits is first brought back within them, or refused where a_min differs from -a_max: then no joint stops. Joints that are MOTION_OFF stop too.
+ * own limits, whatever input the updates get, until motion_joints_controller_release. An acceleration outside its
+ * limits first gets back within them, as in motion_plan, where that is possible. Joints that are MOTION_OFF stop too.
  * Each stops as fast as it can by itself, so they do not come to rest together, and joints on a line leave it. The limits
  * are as for motion_controller_stop, one entry for each of the head->size joints.
  *

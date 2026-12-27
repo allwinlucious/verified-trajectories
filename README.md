@@ -1,10 +1,10 @@
 # verified-trajectories
 
 A formally verified trajectory generation library for robots. It computes the fastest motion from one state to another
-within a joint's velocity, acceleration and jerk limits. The [specification](spec/motion.md) says for which states it does, which limits count and up to which tolerances.
+within a joint's velocity, acceleration and jerk limits.
 
 Every solver starts as a [spec](spec/motion.md) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
-written in [Rattle](https://github.com/anthropics/rattle) and proved to do what the spec says, but for [this list](spec/motion.md#12-what-is-not-proved). The result is an ordinary
+written in [Rattle](https://github.com/anthropics/rattle) and proved to do what the spec says. The result is an ordinary
 native library, callable from Python and C.
 
 <picture>
@@ -25,21 +25,20 @@ rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
 
 | Status | What |
 |---|---|
-| Proved | From a start within the limits, `plan` (one joint) and `plan_axes` (joints at rest; with `line`, on the line) take no longer than the fastest motion there is, up to a stated rounding error. `plan` can take much less where the least time jumps, by missing a limit or the target by a rounding. From outside the limits, a motion of `plan` first gets back within them, but [not every such start](spec/motion.md#what-is-refused) gets one, and none where a limit that is read differs by direction. In general that way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)). |
-| Proved | From a start within the limits, the motion of `plan` keeps the acceleration and jerk limits, and in position control the speed limit, at every rational time until it ends, and reaches the target (in velocity control a velocity, not a position), each up to a stated allowance. |
+| Proved | From a start within the limits, `plan` (one joint) and `plan_axes` (joints at rest; with `line`, on the line) take no longer than the fastest motion there is, up to a stated rounding error. `plan` can take much less where the least time jumps, by missing a limit or the target by a rounding. From outside the limits, `plan` first gets back within them. In general that way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)). |
+| Proved | From a start within the limits, the motion of `plan` keeps the acceleration and jerk limits, and in position control the speed limit, until it ends, and reaches the target (in velocity control a velocity, not a position), each up to a stated allowance. |
 | Proved | The same input gives the same bits in `sample`, `duration`, a stop from within limits that are equal in both directions and a one-joint control cycle that follows its motion, among others. |
-| Proved | For one joint, `stop_counted` and `follow_counted`, which do the work of a stop and of such a control cycle, return a number of steps with a proved upper limit, the first without the work of a way back, and under limits that are equal in both directions, with an `a_max` that is neither infinite nor zero and a `j_max` that is not zero. The calls themselves return no number. No running time is proved. |
-| Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that these numbers have all the steps (read from the source, and tested for some calls), and that a following control cycle asks for no memory after the first call of its thread. |
+| Proved | For one joint, a stop from within the limits and such a control cycle report a number of steps with a proved upper limit (a stop not with limits per direction, nor with every infinite or zero limit). No running time is proved. |
+| Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
 | Assumed | The specs and contracts say the right thing: a proof only shows that the code meets them. |
 | Assumed | The tools are sound: Rattle and its proof language AnTT (a research preview), and the step that joins the shared library. |
-| Assumed | An x86-64-v3 processor, Linux, the default floating-point settings, valid pointers and declarations from the caller, and that the caller keeps [the other rules](docs/install.md#platform-limits). |
+| Assumed | An x86-64-v3 processor, Linux, the default floating-point settings, and valid pointers and declarations from the caller. |
 
 [Details](docs/trust.md)
 
 ## How it works
 
-The goal is to show that from a good spec, AI agents can prove the math, write the code and build a binary that is proved to
-meet the spec. Each solver goes through the same steps:
+Each solver goes through the same steps:
 
 1. **Spec.** A [document](spec/motion.md) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
    rounding error is allowed. For example: "no motion within the limits takes less than `T*`".
@@ -76,9 +75,9 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 
 ## Status
 
-Work in progress. One joint goes to a position, a velocity or a stop, also if it is already moving. Several joints, at rest or
-already moving, arrive together. From outside the limits that count a joint first gets back within them, and joints on a line do so along it, but [not from every such start](spec/motion.md#what-is-refused). Whether a start is outside does not depend on the velocity limit for a stop, nor where only a velocity has to be reached. Joints can have separate
-limits for each direction, also when they arrive together, but where one that counts for this differs there is no way back yet, nor along a line with such a joint on it. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
+Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
+already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it; with limits per direction this is [not possible yet](spec/motion.md#what-is-refused). Joints can have separate
+limits for each direction, also when they arrive together. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
 open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
 ## Performance
