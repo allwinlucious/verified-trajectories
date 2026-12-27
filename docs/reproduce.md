@@ -8,6 +8,19 @@ not the full case files. The proofs come first; then the wrong programs, the ans
 by side, and a last job, `rattle`, fails unless all of them passed. On a pull request, proofs whose inputs did not change come
 from a cache ([what that rests on](trust.md#the-tools)).
 
+## From an archive
+
+Nothing here needs the history of the repository. One command makes an archive of the sources, and one unpacks it on two new systems, Debian and
+Fedora, and runs there from the archive alone the README's demo and program, the tests, the library and its examples, the packages, the Lean proofs, the
+crates of `rattle/` and the wrong programs that their contracts refuse. It does not build `translated/`:
+
+```sh
+mkdir -p build && git archive --prefix=verified-trajectories/ -o build/sources.tar.gz HEAD
+tools/check_archive.sh build/sources.tar.gz
+```
+
+It belongs before every release, and takes about three hours for both on 15 processors, most of it for downloads and proofs.
+
 ## The Lean proofs
 
 ```sh
@@ -19,7 +32,7 @@ docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axio
 docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
 docker compose run --rm lean lake env lean scripts/Statements.lean    # the statements are those of lean/statements.txt
 docker compose run --rm lean scripts/replay.sh                        # the kernel accepts the compiled modules again
-docker compose run --rm comparator                                   # two kernels accept the main theorems, as Promises.lean states them
+docker compose run --rm --no-deps comparator                         # two kernels accept the main theorems, as Promises.lean states them
 ```
 
 If the download stands still, stop it and run it again: it goes on from where it was. After an update of this repository,
@@ -37,6 +50,7 @@ docker compose run --rm lean sh -c 'for f in $(find Trajectories -name "*.lean" 
 ## The tests
 
 ```sh
+docker compose build py ruckig   # first: some versions of Compose print a build that `run` starts to the output, here into the files
 docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*.py'
 
 # Ruckig against the spec
@@ -72,6 +86,15 @@ docker compose run --rm rattle python3 tests/stress.py position_jerk_general \
   rattle/bazel-bin/position_jerk_general/position_jerk_general_cli --ruckig build/stress/ruckig-harness
 ```
 
+Without the library and the programs, the first command of this section skips the tests that ask them. With both built, and Ruckig's program from the block above, this runs those tests:
+
+```sh
+docker compose run --rm rattle bash -c 'for p in rattle/bazel-bin/*/*_cli; do install -D -m 755 "$p" "build/bins/$(basename "$p" _cli)"; done'
+docker compose -f examples/docker-compose.yml build demo   # it has a C compiler and numpy
+docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests && python -m unittest \
+  test_library_interface test_joint_modes_checker test_stress_replan test_found_rows test_text_programs'
+```
+
 `tests/stress_replan.py arrive` takes another program, [`loop.cpp`](../oracle/ruckig/loop.cpp); its first lines say how to build it.
 
 ## Figures
@@ -86,7 +109,7 @@ docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruck
 ```
 
 Each figure command writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
-The old numerical blend experiments were removed; they are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`.
+The old numerical blend experiments were removed; they are in [the history](https://github.com/allwinlucious/verified-trajectories/tree/c1d8366f72b7392b9a30ed93074f2595d282c488).
 
 ## The Rattle binaries
 
@@ -97,7 +120,18 @@ machine. With the compiler in `build/rattle-src/rattle/build/rattle`, the crates
 (the standard library once, about 15 minutes; then a crate in under a minute):
 
 ```sh
+tools/fetch_rattle.sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 //...'
+```
+
+The first command here is CI's check that no crate leaves out a proof. The others prove that the contracts refuse the wrong programs of
+[`tests/attacks/`](../tests/attacks/README.md) and of `tests/cycle_refused.sh`:
+
+```sh
+docker compose run --rm rattle .github/rattle_proofs.sh
+export BUILD_OPTIONS=--local_resources=memory=5000
+docker compose run --rm -e BUILD_OPTIONS rattle tests/attacks/run.sh
+docker compose run --rm -e BUILD_OPTIONS rattle tests/cycle_refused.sh
 ```
 
 Several clones on one machine can share what they have built and proved, so that a new clone does not prove the standard

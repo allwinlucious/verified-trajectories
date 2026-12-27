@@ -194,10 +194,11 @@ checkout, which checks the proofs; it trusts the Rattle sources and compiler tha
 
 ## Make the files
 
-In a checkout of the repository, on x86-64 Linux or emulated, with git, curl and Docker, and about 8 GB of free memory.
+In a checkout of the repository or an unpacked archive of it, on x86-64 Linux or emulated, with git, curl and Docker, and about 8 GB of free memory.
 The first command downloads Rattle's sources and compiler, pinned by SHA-256, into `build/rattle-src`. The second builds
 the library, checking its proofs, and packages it into `build/release/` with `SHA256SUMS`: 6 to 10 minutes
 on 16 processors, each time, since no earlier proof is used. The third installs the files in clean containers without network and runs the Python, C++ and Rust examples.
+The second needs the network the first time, when Docker builds its image and Bazel downloads the build rules that it uses, with the sums in `rattle/MODULE.bazel.lock`. The third needs it for the images of its containers.
 The files belong to root, as the container's user; reading and copying them needs no rights.
 
 ```sh
