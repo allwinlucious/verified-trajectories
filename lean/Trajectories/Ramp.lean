@@ -11,7 +11,7 @@ It is velocity control with a jerk limit (`x` is the acceleration, `D` the chang
   each direction. `gap_signs` says where a gap can lie.
 - `fastest_isLeast`: the least duration is `tStar`, an explicit formula, and a motion attains it.
 - `model` and `model_possible`: the least duration and the possible values of `D` in any complete ordered field,
-  without an integral, a square root or a division, for the translation to AnTT.
+  without an integral, a square root or a division.
 
 Everything is proved for the upper side. The lower side is its mirror, `x ↦ -x`.
 -/
@@ -898,7 +898,7 @@ private lemma exists_peak_iff : (∃ p r f, p ≤ L.hi ∧ L.up * r = p - b ∧ 
     rw [area] at h2
     linarith [e p]
 
-/-- **The least duration, in the form that is translated to AnTT** (`docs/lean-translator.md`): `fastest_isLeast` in
+/-- **The least duration in any complete ordered field:** `fastest_isLeast` in
 any complete ordered field `R`, with every definition written out. Read `add x (neg y)` as `x - y` and
 `¬ le x zero` as `0 < x`.
 
@@ -984,7 +984,7 @@ theorem model (R : Type u) (zero one : R) (add mul : R → R → R) (neg : R →
     · show φ up * φ f = -φ p - -φ c
       linarith
 
-/-- **The integrals that are possible in a given time, in the form that is translated to AnTT:** `exists_moves_iff` in
+/-- **The integrals that are possible in a given time:** `exists_moves_iff` in
 any complete ordered field `R`, with the notation of `model`.
 
 A motion of duration `T` exists exactly when `T` is at least the direct ramp's time `t0`, some peak `p` up to `hi` gives

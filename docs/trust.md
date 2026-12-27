@@ -152,8 +152,7 @@ together, and the comparison is a test.
   requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
   an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
   `outside_joints`, `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
-- **A trial outside the library rests on axioms**, and CI does not build it: [`translated/`](../translated/README.md) on two
-  axioms of logic. The crates in `rattle/` use none, which CI [checks](../.github/rattle_proofs.sh).
+- **No axiom.** The crates in `rattle/` use none, which CI [checks](../.github/rattle_proofs.sh).
 - Which joint the error `Line` names if several joints are not on the line with its reference, from a start within the limits (`group_motion`) or outside.
 - Two choices after a start outside the limits: which joint leads a line if no joint that can lead starts outside its own limits, and the sign of
   a speed of 0 in the state between the way back and the main part.
