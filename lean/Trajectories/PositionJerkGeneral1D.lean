@@ -305,7 +305,7 @@ theorem tClosed_eq_min' :
 
 end
 
-/-! ### All feasible durations (spec/many-axes-modes.md) -/
+/-! ### All feasible durations (docs/math.md, chapter 3) -/
 
 /-- **Every boundary of the feasible set is an envelope contact,** so it is one of the finitely many candidate
 roots, not only the first one. -/

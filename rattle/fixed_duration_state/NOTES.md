@@ -2,7 +2,7 @@
 
 [`solve::fixed`](src/solve.rt) gives a joint a motion of **exactly** the duration `T`, or says that there is none. It is for the three kinds of joint that
 [`fixed_duration_general`](../fixed_duration_general/NOTES.md) does not cover: position control without a jerk limit, and velocity control with one or without one.
-[spec/fixed-duration-state.md](../../spec/fixed-duration-state.md) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT. Everything is proved: no axioms, no unproved modules. [`durations`](../durations/NOTES.md) uses it for groups of joints.
+[The specification](../../spec/motion.md#one-joint-in-a-given-duration) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT. Everything is proved: no axioms, no unproved modules. [`durations`](../durations/NOTES.md) uses it for groups of joints.
 
 **The answer** is a direction and a number `δ`: `x`, the speed or the acceleration, goes from `u` to the level `u ± δ` at the full rate, stays there, and goes to `w` at the full rate.
 A velocity-controlled joint without a jerk limit keeps the one acceleration `± δ`.

@@ -1,6 +1,6 @@
 # Jerk-limited transfer with limits per direction
 
-[`check::fastest`](src/check.rt) solves the [spec](../../spec/position-jerk-directional-1dof.md): the fastest motion of
+[`check::fastest`](src/check.rt) solves [the general case](../../docs/math.md#the-least-time): the fastest motion of
 one joint from any state within the limits to any admissible target state, with a jerk limit `J` and separate limits in
 each direction, `v_min ≤ v ≤ v_max` and `a_min ≤ a ≤ a_max`. It is proved for **every** input, with no premise, no
 axiom and no unproved module. It is a text program of its own (`position_jerk_directional_cli`, rows
@@ -52,7 +52,7 @@ parts are in [`Contract.antt`](specs/Contract.antt). `T*` is the least time over
   the peak and the switch is `z = −√g`, so the acceleration falls from `a0` to `+√g`, and the trough is never held
   (one branch of `row_ramp` and of `row_sunk`). The row first written there has a peak below `a0` and is no motion.
   The row at the **upper** end, `z = +√g` or a trough held at `a'`, is `row_gap` of mode 7 only, and did not change.
-  The spec page says so under *Rows*.
+  [The mathematics](../../docs/math.md#decide-exactly-round-once) says so.
 
 ### What the allowances are parts of
 
@@ -106,8 +106,8 @@ kinds of motion: [`specs/Jump.antt`](specs/Jump.antt) lists the motions of at mo
 same as a single ramp through zero, the last motion before the gap and the first after it) since 2026-12-25, and the
 crests since 2026-12-26. `Fastest` in
 [`specs/Contract.antt`](specs/Contract.antt) is `Exact` for the displacement or `Nearby`: `Exact` for a number `e` at
-the end of such a motion, with the clauses of `Aside`. The spec states them under
-[*Near a jump of the least time*](../../spec/position-jerk-directional-1dof.md#near-a-jump-of-the-least-time).
+the end of such a motion, with the clauses of `Aside`. The reasons for them are under
+[*A rounding error must not cost a detour*](../../docs/math.md#a-rounding-error-must-not-cost-a-detour).
 
 **Where it is in the program.** [`src/check.rt`](src/check.rt): `solved` solves exactly, asks the guess
 `guess::aside` whether a listed motion ends within `2e-15` of the positions' sizes (it computes the ends of the
@@ -147,8 +147,8 @@ solver took 5.32 s to the number at `−29/6` and the general solver 3 s. Now bo
 * The checker's port of the two tests, and the stress test, which asks for the short motion beyond a crest and
   has states built around one (`crest`).
 
-The reason first given for leaving crests out, that a crest's end cannot be compared exactly, was wrong. The spec has
-the reasons for listing them, under [*Crests*](../../spec/position-jerk-directional-1dof.md#crests).
+The reason first given for leaving crests out, that a crest's end cannot be compared exactly, was wrong. They are
+among [the five places](../../docs/math.md#the-five-places).
 
 **`jumps` can hold where the least time does not jump.** The last motion before the gap, read in the other direction,
 is listed on the side on which quicker motions get further. `Slower` refuses the row there. The stress test's `rule`
@@ -157,10 +157,10 @@ compares only whether the least time jumps.
 **Tests.** [`tests/stress_directional_near.py`](../../tests/stress_directional_near.py): `rule` compares `jumps` with
 the table of jumps and the exact least time and fails when no jump was among the ends; `cases` and `check` ask for the
 short motion wherever the clauses allow it and for the exact answer elsewhere, and the program of the commit before
-the rule fails `check` on every target that gets the short motion now. The numbers of the run are in the spec. The
+the rule fails `check` on every target that gets the short motion now. The
 checker's generated cases hold three inputs next to a jump (`near_single_ramp`, `near_exact_too_long`, `near_crest`),
-and its own test their rows, right and wrong. The places where `T*` jumps are in the spec, under
-[*Where the least time jumps*](../../spec/position-jerk-directional-1dof.md#where-the-least-time-jumps), with the detours
+and its own test their rows, right and wrong. The places where `T*` jumps are under
+[*Where the least time jumps*](../../docs/math.md#4-where-the-least-time-jumps); the detours there are
 measured by [`tests/stress_directional_jumps.py`](../../tests/stress_directional_jumps.py).
 
 **The time of a plan with the rule is not measured natively.** It adds the guess to every plan, since 2026-12-26 with
@@ -191,7 +191,7 @@ used there with both limits equal. That is a change of `position_jerk_general`, 
    that the area asked for is a dyadic number.
 2. [`decide`](src/model.rt) chooses the direction and the side of the excluded levels by exact comparisons.
 3. [`arrive n s t`](src/model.rt) decides whether the least time of that mode is at most `t`, for a rational `t`, by
-   comparing integers after squaring away at most two square roots. It follows the four cases of the spec's table;
+   comparing integers after squaring away at most two square roots. It follows the cases of [the table](../../docs/math.md#the-least-time);
    the third, a held trough under a peak that is not held, is the one that symmetric limits do not have.
 4. [`least_time`](src/solve.rt) searches the binary64 words for the least one that passes.
 5. [`row`](src/solve.rt) reads the row off at that time: each word is the last one that passes an exact test of the
@@ -259,7 +259,7 @@ The same on 2026-12-26, with crests in the rule, on the 4,076 cases that CI gene
 | Every row and refusal (`check`) | 3,319 rows, 3 of them next to a jump of the least time, 107 invalid, 650 too long; 0 failures; the largest duration error is 0.957 of `2⁻⁵² T*` |
 | Symmetric limits against `position_jerk_general` (`agree`) | 467 cases: 450 rows compared, 346 the same word for word, 2 answers next to a jump, which both solvers give; 0 failures |
 | Ruckig (`against`) | 2,321 cases: 2,293 durations within `1e-9` of each other, 27 refused as longer than 7000 s, Ruckig longer in 1 (`near_single_ramp`); 0 failures |
-| The rule near a jump ([`tests/stress_directional_near.py`](../../tests/stress_directional_near.py) `rule`, `cases`, `check`) | `rule`: 150 pairs of states of each of six kinds, 0 differences. `check`: 858 targets beyond an end, 627 answered with the short motion, 316 of them beyond a crest, and 231 with the detour that the clauses ask for; 0 failures. The numbers of each kind are in the [spec](../../spec/position-jerk-directional-1dof.md#near-a-jump-of-the-least-time) |
+| The rule near a jump ([`tests/stress_directional_near.py`](../../tests/stress_directional_near.py) `rule`, `cases`, `check`) | `rule`: 150 pairs of states of each of six kinds, 0 differences. `check`: 858 targets beyond an end, 627 answered with the short motion, 316 of them beyond a crest, and 231 with the detour that the clauses ask for; 0 failures |
 | Wrong programs, with the two kinds of crest in the refusal proof | proved; its tests pass: the short motion 12 numbers beyond a crest is refused, and one number beyond it is what the solver gives |
 
 The reference of the least time is not exact: it is a 100-digit computation with relative tolerances of `1e-40`. With

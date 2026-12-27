@@ -1,5 +1,5 @@
 /-
-spec/limits-and-durations.md, sections 2 to 4, with a jerk limit: a current state outside the limits, the
+docs/math.md, chapters 5 and 6, with a jerk limit: a current state outside the limits, the
 minimum duration and the discrete duration.
 
 Limits differ by direction: `vMin ≤ v ≤ vMax`, `aMin ≤ a ≤ aMax`, jerk at most `j`. A motion is its
@@ -66,7 +66,7 @@ noncomputable def settled (L : Limits) (v x : ℝ) : ℝ := v + x * |x| / (2 * L
 def Within (L : Limits) (v x : ℝ) : Prop :=
   x ∈ Icc L.aMin L.aMax ∧ v ∈ Icc L.vMin L.vMax ∧ settled L v x ∈ Icc L.vMin L.vMax
 
-/-- A recovery of duration `T` from `(v0, a0)`: conditions 1 to 4 of the spec. -/
+/-- A recovery of duration `T` from `(v0, a0)`, a way back in chapter 5 of `docs/math.md`. -/
 structure Recovers (L : Limits) (v0 a0 T : ℝ) (a : ℝ → ℝ) : Prop where
   time_nonneg : 0 ≤ T
   acc_start : a 0 = a0
@@ -329,7 +329,7 @@ theorem eventually_motion (h : Within L v0 a0) (haf : af ∈ Icc L.aMin L.aMax)
 
 /-! ### A recovery exists -/
 
-/-- **A recovery satisfying conditions 1 to 4 always exists:** take the acceleration off at full jerk, then
+/-- **A recovery always exists:** take the acceleration off at full jerk, then
 stop. It ends at rest. -/
 theorem exists_recovery (L : Limits) (v0 a0 : ℝ) :
     ∃ T a, Recovers L v0 a0 T a ∧ vel v0 a T = 0 ∧ a T = 0 := by
@@ -898,7 +898,7 @@ theorem recovery_velocity_control_neg (h : a0 < L.aMin) :
       exact ⟨by linarith, by linarith⟩
   rwa [set_eq] at m
 
-/-! ### The worked recoveries of the spec, with all limits `1` -/
+/-! ### Two worked recoveries, with all limits `1` -/
 
 /-- All limits `1`, in both directions. -/
 def unit : Limits := ⟨⟨-1, 1, -1, 1, 1⟩, by norm_num, by norm_num, by norm_num, by norm_num,

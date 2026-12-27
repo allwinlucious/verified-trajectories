@@ -1,6 +1,6 @@
 # Position control, one axis
 
-The crate implements and proves [the spec](../../spec/position-1dof.md): finite `D ≥ 0` with no upper cap,
+The crate implements and proves [the fastest move without a jerk limit](../../docs/math.md#the-ramp-problem): finite `D ≥ 0` with no upper cap,
 `v_max, a_max ∈ [1e-6, 1e9)`, `t_f ∈ [1e-9, 7e3]`, and every other input rejected with `ErrorInvalidInput` or
 `ErrorTrajectoryDuration`.
 
@@ -26,7 +26,7 @@ of such a distance stood still for that duration.
 **`between`** is `fastest` for any arguments: it refuses an end that is not finite and a limit outside its range.
 
 **`with_duration`** returns `None` unless `fits(t_f, …)`, so it accepts exactly when `D ≤ C` and does not use the
-spec's `8·2⁻⁵³` margin. It takes the ramp `r = min(t_f/2, v_max/a_max)` in binary64 (the half is exact) and the
+`8·2⁻⁵³` margin that the contract allows. It takes the ramp `r = min(t_f/2, v_max/a_max)` in binary64 (the half is exact) and the
 acceleration `min(D / (r (t_f − r)), a_max)`.
 
 **`run_case`** is the verified entry point: it classifies the inputs, returns the error the spec states, and
@@ -45,7 +45,7 @@ rational statements agree with the corresponding real statements. `u = 2⁻⁵³
 | `Least` (on `run_case`) | What `Checked` leaves out, so that the entry point states all of it: the fastest profile takes the least time (`Optimal`) and `t = 0` when `D = 0`; a profile of a requested duration only where `D ≤ (1 + 8u) C(t_f)` (`Feasibility`), with a proof that a real motion of that duration exists exactly when `D ≤ C(t_f)` (`RealFeasibility`), so inside the `8u` margin a profile does not show that one exists; `None` only if `C(t_f) < D` over the reals; a refusal of the fastest motion only if `C(7e3) < D`. With `Checked` alone a profile of any duration up to `7e3 s` was an answer. |
 | `exact` (on `fits`, `fastest`, `between`, `with_duration` and `run_case`) | The result as a function of the inputs, word for word (`fits_in`, `quickest`, `joined`, `timed`, `answered`). The other clauses leave the ramp of a requested duration open: with them alone, a version that starts at the full acceleration, or one that stands still for a requested duration and a distance below `2⁻⁷⁴`, was right as well ([`tests/attacks/position`](../../tests/attacks/position/src/lib.rt)). The proof is in [`proofs/One.antt`](proofs/One.antt). |
 | `Found` (on `fastest`), `Between` (on `between`) | For `D = \|to − from\|` over the reals: a profile when `D ≤ C(7e3)`, within `Limits` and `Timing`, with `\|k r (t − r) − D\| ≤ 10u D`, `k = a_max` for `D > 0`, all fields 0 for `D = 0`, and the least time (`Optimal`); `ErrorTrajectoryDuration` when `C(7e3) < D`, with the proof that no real motion takes `7e3 s` or less. `Between` adds `ErrorInvalidInput`, only for inputs outside the ranges. |
-| `steps` (on `fits`, `fastest` and `between`) | The recursions of [`src/nat.rt`](src/nat.rt) count their steps in the parameter `work`: at most 67,994 in a call, proved in [`proofs/Work.antt`](proofs/Work.antt) ([what a step is](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). `run_case` and `with_duration` give no number. |
+| `steps` (on `fits`, `fastest` and `between`) | The recursions of [`src/nat.rt`](src/nat.rt) count their steps in the parameter `work`: at most 67,994 in a call, proved in [`proofs/Work.antt`](proofs/Work.antt) ([what a step is](../../docs/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). `run_case` and `with_duration` give no number. |
 | `Fits` | `fits` returns `true` only if `D ≤ C`, and `false` only if `C < D`. |
 | `#[total]`, `Finite` | The functions terminate without panicking. All returned fields are finite. |
 | `Limits` | `0 ≤ k ≤ a_max` and `k r ≤ (1 + 8u) v_max`. |
@@ -69,7 +69,7 @@ and the speed limit give `D ≤ a s² + v (T − 2s)`. Use `s = T/2` for the tri
 cap is reached. For attainment, `schedule` subtracts two shifted ramps, each clipped at the same height, and
 constructs their displacements. Delaying the start covers any longer time. `Motion.exists_moves_iff` applies the
 bound at the capacity ramp and proves the converse by showing that every cut allows at least that area. See
-[the spec](../../spec/position-1dof.md#real-motions-in-antt) for the correspondence with Lean's integral.
+[From Lean to AnTT](../../docs/lean-to-antt.md#position) for the correspondence with Lean's integral.
 
 `Optimum.optimum` constructs the real minimum and its rational square. For `x = D/v` and `y = v/a`, the two squared
 times are `4xy` and `(x+y)²`. Their difference is `(x−y)²`, so `Times.near` also covers a rounded comparison that

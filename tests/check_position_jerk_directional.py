@@ -1,4 +1,4 @@
-"""Cases and a checker for rattle/position_jerk_directional (spec/position-jerk-directional-1dof.md).
+"""Cases and a checker for rattle/position_jerk_directional (docs/math.md, chapter 3).
 
     python tests/check_position_jerk_directional.py cases [N [SEED]] > build/pjdirectional.txt
     python tests/check_position_jerk_directional.py check CASES RESULTS
@@ -230,7 +230,7 @@ def changes(case, fields):
 
 def replay(case, fields, tested=True):
     """Drives a row in fractions and checks the clause `Safe`, whose allowances are parts of the pace, and with
-    `tested` also the second bound of the spec, which is a smaller part of the row's changes of speed alone.
+    `tested` also a second bound, which is a smaller part of the row's changes of speed alone.
     Returns the duration."""
     d, u, b, w, f, lo, hi, n, p, j = case
     proved = SLACK * pace(case, fields)
@@ -254,7 +254,7 @@ def replay(case, fields, tested=True):
     return time
 
 
-# --- next to a jump of the least time (spec, *Near a jump of the least time*) ---------------------------------
+# --- next to a jump of the least time (spec, "a target next to a jump") ---------------------------------
 # The tests of rattle/position_jerk_directional/specs/Jump.antt and of the model, term by term. A side is
 # (asked, l, r, b, f, a, a', v, v'), as `prepared` makes it.
 
@@ -577,7 +577,7 @@ def edge_cases():
     yield "invalid_end_turns_under", (1, 0, 0, -0.75, 1, -1, 1, -1, 1, 1)
     yield "largest_limits", (1, 0, 0, 0, 0, -huge, huge, -huge, huge, huge)
     yield "least_limit_edge", (1e-9, 0, 0, 0, 0, -1e-6, 1e-6, -1e-6, 1e-6, 1e-6)
-    # Next to a jump of the least time (the spec, "Near a jump of the least time"). A single ramp from zero ends at 7/6
+    # Next to a jump of the least time (the spec, "a target next to a jump"). A single ramp from zero ends at 7/6
     # after 1 s, and the target is the number below: with symmetric limits, where `agree` reads the answer too, and with
     # a lower acceleration limit so small that the exact target takes more than 7000 s. Then a crest at -29/6 after
     # 3 s, where the target is the number at it, which takes 5.32 s exactly: both solvers list crests.
@@ -801,7 +801,7 @@ def against(case_path, result_path, ruckig_path, tolerance=1e-9):
     * a Ruckig trajectory that keeps the limits, reaches the target and takes less time than the row, by more than
       the tolerance: that would contradict the least time. One case is no failure and is counted by itself: the row
       takes the least time of the exact target, and Ruckig's duration is the least time of a binary64 number within
-      2^-49 of the target, across a jump of the least time. The spec ("Near a jump of the least time") allows the
+      2^-49 of the target, across a jump of the least time. The spec ("a target next to a jump") allows the
       short motion there under its clauses and does not ask for it: the exact answer is always right;
     * fewer than 95 % of the rows of the solver with a duration of Ruckig's within the tolerance. An error from
       Ruckig, a longer duration and a shorter one outside the limits or off the target all count as disagreeing: a

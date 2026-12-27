@@ -192,7 +192,7 @@ refused "a sample that takes words with a phase of negative length" "sample-well
 
 # ---- What the bounds of the counted cycle do not say. `most` and `limbs` say "at most": they bind the numbers
 # from above only, and `passes` binds the steps from below only as far as the words reported. That the numbers are the work is
-# read from the bodies, as the spec says.
+# read from the bodies (docs/determinism-and-running-time.md).
 change src/cycles.rt "    (state, tried, longest, work)" "    (state, 0, 0, 7)" || failures=$((failures + 1))
 accepted "a counted cycle that reports 0 words, a length of 0 and 7 steps"
 change src/cycles.rt "    let tried = before + got_a.1 + got_v.1 + got_p.1;" \

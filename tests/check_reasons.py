@@ -3,7 +3,7 @@
     docker compose run --rm rattle python3 tests/check_reasons.py
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. The rules are checked a second time here, in exact
-fractions, from the table in spec/library-and-online-loop.md. Many inputs are at the edge of a rule, and many are
+fractions, from the table in "the reason is the first rule broken" of spec/motion.md. Many inputs are at the edge of a rule, and many are
 small moves under limits near 1e9. Every rule has to be met, and every part has to have run.
 """
 import ctypes

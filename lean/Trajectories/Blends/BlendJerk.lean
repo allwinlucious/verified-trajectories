@@ -1,4 +1,4 @@
-/- Lower bounds for jerk-limited corner blends (spec/blend.md). -/
+/- Lower bounds for jerk-limited corner blends (docs/blends.md). -/
 import Trajectories.Blends.BlendZone
 import Trajectories.Blends.BlendAstraRate
 import Trajectories.Blends.BlendAstraUpper

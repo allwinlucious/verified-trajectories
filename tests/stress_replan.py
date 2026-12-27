@@ -69,7 +69,7 @@ def moves_on(case, old, new, step, room=0):
 
 
 def end_room(case, T):
-    """More than any route's stated end error, in velocity and in position: spec/library-and-online-loop.md."""
+    """More than any route's stated end error, in velocity and in position: the table in spec/motion.md, chapter 11."""
     speed = max(abs(Q(case[2])), abs(Q(case[5])), Q(case[7]) if case[0] == "position" else 0)
     return Q(1, 2**40)*(speed + Q(case[8]))*(1 + T)
 

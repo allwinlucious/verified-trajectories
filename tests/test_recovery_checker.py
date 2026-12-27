@@ -347,7 +347,7 @@ class Comparison(unittest.TestCase):
         self.assertFalse(ok, out)
         self.assertIn("WRONG: within the limits before the least recovery time", out)
         self.assertIn(run, out)
-        for column in (5, 6, 7):                                        # past bound 2, bound 3, the jerk limit
+        for column in (5, 6, 7):                                        # past the bound of the acceleration, of the speed, the jerk limit
             def cheats(r, w, column=column):
                 w = early(r, w)
                 return [*w[:column], "1e3", *w[column + 1:]] if r == run else w

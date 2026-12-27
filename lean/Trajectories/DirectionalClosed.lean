@@ -1,12 +1,12 @@
 /-
-spec/limits-and-durations.md, section 1, with a jerk limit: limits per direction, any jerk limit, from any state
+docs/math.md, chapter 3, "The least time": limits per direction, any jerk limit, from any state
 within the limits to any target that passes the directional condition.
 
 - `feasible_iff`: a motion of duration `T` exists exactly when `Feasible` holds, a test with comparisons and
   square roots only. `accel` is such a motion (`accel_motion`), with at most twelve switch times
   (`accel_phased`).
 - `closed_isLeast`: the least duration is `tClosed`, the least of the finitely many durations that the rows of
-  the spec's table give (`roots`, `roots_finite`, `tClosed_eq_min'`).
+  the table there give (`roots`, `roots_finite`, `tClosed_eq_min'`).
 - `tStar_isLeast_touch`: it is also the first duration at which the distance is exactly the furthest reach in
   one of the two directions, which needs no polynomial root to state.
 - `frontier_subset_roots`: every end of an interval of feasible durations is one of those candidates.
@@ -77,7 +77,7 @@ theorem safe_of_within (h : Within L v0 a0) :
   · rw [e]; exact div_le_div_of_nonneg_right s1 hj.le
   · rw [e]; exact div_le_div_of_nonneg_right s2 hj.le
 
-/-- A target that passes the directional condition of the spec, divided by the jerk limit and read backwards
+/-- A target that passes the condition for each direction, divided by the jerk limit and read backwards
 in time. -/
 theorem safe_of_target (haf : af ∈ Icc L.aMin L.aMax) (hvf : vf ∈ Icc L.vMin L.vMax)
     (hwf : vf - af * |af| / (2 * L.j) ∈ Icc L.vMin L.vMax) :

@@ -1,5 +1,5 @@
 """Cases and a checker for velocity control with acceleration limits per direction
-(spec/velocity-state-1dof.md, "Limits per direction"; `fastest_directional` of rattle/velocity_state).
+(spec/motion.md, "programs for limits per direction"; `fastest_directional` of rattle/velocity_state).
 
     python tests/check_velocity_directional.py cases [N [SEED]] > build/vdir.txt
     python tests/check_velocity_directional.py check CASES RESULTS
@@ -81,7 +81,7 @@ def valid(case):
 
 
 def compare_time(t, dv, a0, af, lo, hi, j):
-    """The sign of t - T*, exactly: the closed form of the spec, with the limit of the direction of the first ramp."""
+    """The sign of t - T*, exactly: the closed form of docs/math.md, chapter 2, with the limit of the direction of the first ramp."""
     side = cmp(2*j*dv, (a0 + af)*abs(af - a0))
     if not side:
         return cmp(j*t, abs(af - a0))
@@ -832,7 +832,7 @@ def same_stops(case_path, result_path, brake_path):
 # --- the checker checked -----------------------------------------------------------------------------------
 
 # Rows of the program (2026-12-25) for the cases beside them, and wrong rows for the same cases.
-# `at_a_jump` is the spec's example with a lower limit of -0.25: the target is one rounding short of the direct ramp's
+# `at_a_jump` has a lower limit of -0.25: the target is one rounding short of the direct ramp's
 # end, and the row is the ramp. `past_a_jump` lies 1e-13 short of it, which is no rounding error: the detour.
 RIGHT = (
     ("at_a_jump", (1.0, 0.1, 1.015, 0.2, -0.25, 100.0, 1.0), "ok 1.0000000000000001e-1 0.0000000000000000e0 3.1225022567582521e-18 1.0000000000000000e0 1.0149999999999999e0 2.0000000000000001e-1"),

@@ -3,8 +3,8 @@
 ## Different limits in each direction
 
 [`directional::directional`](src/directional.rt) takes a limit for each direction, `v_min, v_max, a_min, a_max`.
-The [spec](../../spec/fixed-duration-general.md#one-joint-with-different-limits-in-each-direction) has the request,
-the guarantees, the rule for "impossible" and the table. It is in this crate and not in one of its own because the
+The [spec](../../spec/motion.md#promise-a-given-duration-with-limits-per-direction) has
+the guarantees and the rule for "impossible", and [the mathematics](../../docs/math.md#a-limit-for-each-direction) the way to the answer. It is in this crate and not in one of its own because the
 answer for equal limits is this crate's `check::fixed`, called with the same words: one crate has both contracts, and
 the one for one limit is a case of the one for two.
 
@@ -63,7 +63,7 @@ can only become no answer.
 the target `D − R/2` and for the least far one at `D + R/2`, with `R` the allowance of the spec. `R/2` is the margin
 of a refusal for one limit, and the end of an answer may be `2R` off, as for one limit. `ErrorImpossible` is the
 rule for the given limits, and it is said of exactly `T`: a single possible duration that is no binary64 number,
-`1/3` in the example of the spec, is refused at both of its neighbours. That is decided.
+`1/3` in [the example](../../docs/verified-code.md#a-duration-that-no-binary64-number-is), is refused at both of its neighbours. That is decided.
 
 **The cap that the move needs** (`descend`). An allowance that is a share of the given limits is no share of the
 move: from rest to rest in 7000 s under limits of `9e8`, twice the allowance of the given limits is `1.43`, an
@@ -81,15 +81,14 @@ allowance is that of the larger one, and a move needs the smaller. With `a` in `
 to rest in 7000 s would keep a pair `[−3.1e-8, 2.5e7]` with twice the allowance `1.43`, more than the move. Under the
 cap the pair for that move is `[−8.9e-8, 8.9e-8]` and the end is within `9.9e-13`.
 
-**What is left,** each in the
-[spec](../../spec/fixed-duration-general.md#one-joint-with-different-limits-in-each-direction) with its numbers. The
+**What is left.** The
 cap is not lowered below an end acceleration, and different limits have no form *apart*: with `a0 = 1` the move of
 `1e-4` has the pair `[−1.7, 1.7]` and may end `1.9e-5` off. And next to the furthest motion, with limits far apart,
 the cap stays far above the smaller limit and the allowance is a larger share of the move, up to `2.5e-6` from rest to rest in the
 requests of the tests: the rule takes a cap as soon as a motion under it ends within half its allowance of the
 target, so a target within about `1e-6` of the furthest motion gets the furthest motion under the cap, which ends up
 to `3.4e-7` of the move before the furthest motion of the given limits. From rest to rest the share is bounded by an
-inequality that is an argument in the spec, not a clause of the contract; the checker holds every answer to it. It
+inequality that is [an argument](../../docs/math.md#a-limit-for-each-direction), not a clause of the contract; the checker holds every answer to it. It
 is `2⁻³⁴` of the move, as for one limit, under two conditions: `P` is at most four times the smaller acceleration
 limit, and `min(P T, V) ≤ 32 v` with `v` the speed limit in the direction of the move and `V` the larger one. Without
 the second, a move that a speed limit of `1e-6` holds up under another of `8e8` has `2R = 2.9e-7 |D|` with `P` far
@@ -108,13 +107,13 @@ nothing else is. From rest to rest over
 `2 + 1e-13` in 4 s with `J = 1`, `v` in `[−2, 2]`: `a` in `[−1, 1]` is `ok` as before, and `a` in
 `[−1.0000000000000002, 1]`, which was `ErrorImpossible` with the exact answer of the first version, is now `ok`
 with the weight 1. From different limits with rows of its own, a wider limit keeps `ok` because the motion within
-the given limits that was within `R/2` of the target still is. The cases that are left are in the spec: a `Narrowed` answer to different
+the given limits that was within `R/2` of the target still is. Two cases are left: a `Narrowed` answer to different
 limits when the narrower limit is widened, and equal limits of which both of a pair are widened.
 
 **Not proved.**
 
-* That an answer which passes the test keeps the limits *between* the tested points. The argument is in the
-  [spec](../../spec/fixed-duration-general.md#what-is-proved-and-how-it-is-tested); for one limit this step is the
+* That an answer which passes the test keeps the limits *between* the tested points. The argument is
+  [here](../../spec/motion.md#promise-a-given-duration-with-limits-per-direction); for one limit this step is the
   theorem `Drives`, for different limits it is not written in AnTT.
 * That `Undecided` never comes. No request of the tests gets it. The requests that are hardest for the roundings
   have an end speed on a speed limit of `1e-6` and the duration at an end of the possible ones: what is left of the
@@ -127,7 +126,7 @@ limits when the narrower limit is widened, and equal limits of which both of a p
   allowance of `1e-19` and the speed changes by `1e9` on the way.
 * That "the rule does not refuse" means a motion within `R/2` of the target, in AnTT. It is Lean's `side_within`
   about Lean's table; the contract has the translated table, and the proof of the program does not use the theorem.
-* The share of the move from rest to rest: an argument in the spec that the checker holds the answers to.
+* The share of the move from rest to rest: [an argument](../../docs/math.md#a-limit-for-each-direction) that the checker holds the answers to.
 * That `Narrowed` is given only where the rule refuses: tested.
 
 **The program.** [table.rt](src/table.rt) computes the table on exact binary fractions, with denominators cleared
@@ -153,8 +152,8 @@ more.
   rule refuses has to be the program's answer for the narrowed limits, byte for byte. For rows of its own the
   checker reads `P` as the cap, builds the pair under it itself, requires that the rule does not refuse that pair
   and that the cap cannot be halved again or the rule refuses the pair under half of it, and takes the limits and
-  the allowances of that pair for the rows. From rest to rest it also requires the share of the move that the spec
-  derives. 3839 answers have rows of
+  the allowances of that pair for the rows. From rest to rest it also requires the share of the move from [that
+  argument](../../docs/math.md#a-limit-for-each-direction). 3839 answers have rows of
   their own (1108 of them for a target beyond the furthest motion, within the allowance; 816 rows have a hold for
   what is left of the duration). 3122 of them are under a cap below the larger limit, in 1455 with the smaller
   limit as given and in 1667 with both lowered, and 717 have the limits as given; the halving ends
@@ -212,14 +211,13 @@ more.
   in acceleration, in speed and in both, moves from `1e-300` to `1e13`, speeds on a limit, and half of the targets
   next to the furthest motion. Every answer passes the checker, none is `ErrorUndecided`. The worst end against
   the exact best is `3.3e-7` of the move from rest to rest and `1.8e-6` with speeds at the ends, both where the
-  answer is the furthest motion under the cap; inside what the cap reaches it is `3.0e-11` from rest to rest. The
-  [spec](../../spec/fixed-duration-general.md#what-is-proved-and-how-it-is-tested) has the table.
+  answer is the furthest motion under the cap; inside what the cap reaches it is `3.0e-11` from rest to rest.
 
 ## Equal limits
 
 [`check::fixed`](src/check.rt) moves one joint from `(0, v0, a0)` to `(D, vf, af)` in exactly the duration `T`, under limits
 `V, A, J` on speed, acceleration and jerk, or says that this can't be done.
-[spec/fixed-duration-general.md](../../spec/fixed-duration-general.md) says in words what [`specs/Contract.antt`](specs/Contract.antt)
+[The specification](../../spec/motion.md#one-joint-in-a-given-duration) says in words what [`specs/Contract.antt`](specs/Contract.antt)
 says in AnTT. Everything is proved: no axioms, no unproved modules.
 
 **The answer** is a limit `P` on the acceleration that the motion needs, a weight `m` in `[0, 1]`, and two rows: the motion of
@@ -264,7 +262,7 @@ and what the error of the speed covers in the last ramp.
 
 The *step to `T`* is `T` and the real numbers between it and the binary64 number before it. **Every error is a share of the motion,**
 never of a limit alone: `P T²` and `P T` are the size of a motion that needs the acceleration `P`, and no motion is larger than `V T` and `V`. The smaller size counts. The reasons are in
-[the spec](../../spec/fixed-duration-general.md#errors-relative-to-the-motion). The first contract had only shares of `V T`, and a joint that never moves met it on small moves under limits near `1e9`. The second had only
+[the mathematics](../../docs/math.md#exactly-the-given-duration). The first contract had only shares of `V T`, and a joint that never moves met it on small moves under limits near `1e9`. The second had only
 shares of `P T²`, and such a joint met it on long cruises. The third had one `P` for the whole motion, which cannot be below an end acceleration. A program that removed `a0` in a
 quarter of a millisecond and then stood still for 7000 s met it, 0.85 m off the target. The program itself missed such targets by up to 0.6 mm. That is why the end ramps are set apart.
 [`tests/attacks/fixed_duration_general`](../../tests/attacks/fixed_duration_general/src/lib.rt) proves that this wrong program met the clauses from before, and that these refuse it.

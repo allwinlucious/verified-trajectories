@@ -1,5 +1,5 @@
 /-
-spec/limits-and-durations.md, sections 1, 3 and 4, with a jerk limit: several joints, each with its own limits
+docs/math.md, chapter 6, with a jerk limit: several joints, each with its own limits
 per direction.
 
 What a program can use directly is a finite set of candidate durations (`candidates`, `candidates_finite`: the

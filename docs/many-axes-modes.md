@@ -1,15 +1,15 @@
 # Many-axis modes: reference checker and Ruckig comparison
 
 The modes that the library has are compared with Ruckig in
-[the spec](../spec/many-axes-modes.md#compared-with-ruckig). This page is about an older reference for all modes.
+[the comparison](ruckig-comparison.md#the-modes-of-several-joints). This page is about an older reference for all modes.
 
 ## Removed reference
 
 `tests/modes.py` and its checkers and tests (`tests/test_modes_checker.py`, `tests/test_modes_properties_checker.py`) are in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`; they will come back with the library.
 
-The reference for [`spec/many-axes-modes.md`](../spec/many-axes-modes.md),
-[`spec/limits-and-durations.md`](../spec/limits-and-durations.md) and
-[`spec/library-and-online-loop.md`](../spec/library-and-online-loop.md) was
+The reference for [`spec/many-axes-modes.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/many-axes-modes.md),
+[`spec/limits-and-durations.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/limits-and-durations.md) and
+[`spec/library-and-online-loop.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/library-and-online-loop.md) was
 `tests/modes.py`, with unit tests in `tests/test_modes_checker.py`.  It was written
 from the spec alone and uses the same envelope formulation as the
 synchronized-position reference in `tests/check.py` without

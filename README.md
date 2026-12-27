@@ -3,7 +3,7 @@
 A formally verified trajectory generation library for robots. It computes the fastest motion from one state to another
 within a joint's velocity, acceleration and jerk limits.
 
-Every solver starts as a [spec](spec/) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
+Every solver starts as a [spec](spec/motion.md) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
 written in [Rattle](https://github.com/anthropics/rattle) and proved to do what the spec says. The result is an ordinary
 native library, callable from Python and C.
 
@@ -40,7 +40,7 @@ physics. [Source](examples/blender/README.md),
 
 Each solver goes through the same steps:
 
-1. **Spec.** A [document](spec/) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
+1. **Spec.** A [document](spec/motion.md) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
    rounding error is allowed. For example: "no motion within the limits takes less than `T*`".
 2. **Lean proof.** The spec is turned into [theorems](lean/Trajectories/) about real numbers, which are then proved. This
    settles whether the math is right, separately from any code.
@@ -114,7 +114,7 @@ docker compose run --rm lean sh -c \
 This checks the Lean part and downloads about 5 GB. [docs/reproduce.md](docs/reproduce.md) has the commands for the Rattle
 part and the tests. CI checks all proofs after every merge, and on a pull request those that it could change.
 
-What you should check yourself are the [specs](spec/): the proofs are only worth as much as what they prove. You also have
+What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
 Python wrappers, which are tested but not proved. Rattle code in one crate is built without proofs:
 `tests/programs/cycle_cost`, a test that counts memory requests. It is not part of the library. See [docs/trust.md](docs/trust.md).

@@ -100,7 +100,7 @@ class Checker(unittest.TestCase):
             minimum(0.0, [big], 0, 0.0, still)
 
     def test_a_change_of_speed_just_beyond_reach(self):
-        """Every joint has the guarantees 8 and 9 of the solver for one joint, in both settings."""
+        """Every joint has the clause `Last` of the solver for one joint, in both settings."""
         past = 2.0**-44
         joint = (1 + past, 1.0, 0.0, 1 - past, 0.0, *ONES)
         keeps = (1.0, 0.0, -1, 4, 0.0, 0.0, 0.0, 0.0, 1, 4, 0.0, 0.0, 0.0, 0.0)
