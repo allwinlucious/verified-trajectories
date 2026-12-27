@@ -550,7 +550,7 @@ def close(pairs, tolerance=1e-8):
 
 # Each judge gets the case, Ruckig's code, its duration and the rest of its row. It returns the least duration, whether
 # everything but the duration is right, how far the duration may be off (as a share of the least one), and the name of a
-# difference that docs/ruckig-comparison.md lists.
+# difference that docs/performance.md lists.
 
 def judge_ramp(case, code, t, ends, travel, speed, limit, target):
     peak, end = ends

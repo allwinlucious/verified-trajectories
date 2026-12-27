@@ -14,7 +14,7 @@ from check_moving_directional import (ALONE, FAR, GAP, LEVEL, SHORT, SOLO, STILL
 from check_position_jerk_directional import mirror, valid
 from common import INVALID
 
-THIRD = (Q(2, 27), 0, 1, Q(1, 2), 2, -1, 10, -1, 2, 3)     # the example of docs/verified-code.md: 1/3 s alone, then 5/3 s and more
+THIRD = (Q(2, 27), 0, 1, Q(1, 2), 2, -1, 10, -1, 2, 3)     # the example of docs/trust.md: 1/3 s alone, then 5/3 s and more
 
 # Answers of fixed_duration_general_cli, without the id.
 GAP0 = ("ok 1.0000000000000000e0 1.0000000000000000e0 -1 0 -1.0000000000000000e0 1.0000000000000000e0 "

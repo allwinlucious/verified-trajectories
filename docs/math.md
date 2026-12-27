@@ -7,8 +7,7 @@ solvers share, chapters 2 and 3 the two problems of a single joint, 4 the places
 starts outside the limits, 6 several joints, 7 the step from real numbers to binary64, and 8 blends.
 
 **Proved** at the end of a section names the theorems in [`lean/`](../lean/) (about real numbers) and the crates in
-[`rattle/`](../rattle/) (about the programs). What is only computed or tested is called so. For the programs see [The
-verified code](verified-code.md); for the statements of both side by side, [From Lean to AnTT](lean-to-antt.md).
+[`rattle/`](../rattle/) (about the programs). What is only computed or tested is called so. For the programs see [What is proved](trust.md#what-is-proved-crate-by-crate); for the statements of both side by side, [From Lean to AnTT](lean-to-antt.md).
 
 | Problem | The optimum | Lean | Proved program |
 |---|---|---|---|
@@ -30,7 +29,7 @@ verified code](verified-code.md); for the statements of both side by side, [From
 | Blend zone, acceleration limit, the turn fits, θ ≤ 120° | arc – straight – arc from the circle | ✅ `BlendZone` | ⬜ |
 | Blend zone, θ > 120° | slow slightly, catenary in velocity space | 🟡 computed, not proved | ⬜ |
 | Blend zone, tight | carry speed in, brake while turning | 🟡 bracket proved | ⬜ |
-| Blends, jerk limit everywhere | full speed, curvature ramped within the jerk limit | 🟡 bracket proved [under conditions](#with-the-jerk-limit-everywhere), gap `≤ τ(1 − cos(θ/2))` | ⬜ |
+| Blends, jerk limit everywhere | full speed, curvature ramped within the jerk limit | 🟡 bracket proved [under conditions](blends.md#what-is-proved-in-lean), gap `≤ τ(1 − cos(θ/2))` | ⬜ |
 
 ## 1. One idea for all solvers
 
@@ -776,7 +775,7 @@ So the bounds are shares of what the motion itself does. There are two forms:
 
 **One allowance per limit.** With a large limit upwards and a tiny one downwards, a ramp across both is rounded by a
 share of its length, and that can be a fifth of the tiny limit. The last ramp is then shortened to the longest one that
-keeps the small limit's own allowance ([an example](verified-code.md#two-acceleration-limits-of-very-different-size)).
+keeps the small limit's own allowance ([an example](trust.md#two-acceleration-limits-of-very-different-size)).
 
 ### Exactly the given duration
 
@@ -822,7 +821,7 @@ could turn an answer into a refusal. How wide it is, and which answers are allow
 contract](../rattle/fixed_duration_general/specs/Contract.antt) and, for limits per direction, in
 [`Lib`](../rattle/fixed_duration_general/specs/Lib.antt). A possible duration can stand alone and be no binary64 number,
 such as 1/3 s, and the two kinds of limits treat that differently ([an
-example](verified-code.md#a-duration-that-no-binary64-number-is)).
+example](trust.md#a-duration-that-no-binary64-number-is)).
 
 #### A limit for each direction
 
@@ -876,94 +875,34 @@ proved for the library ([`Track`](../rattle/shared_motion/proofs/Track.antt)) an
 ## 8. Blends through a corner
 
 No program plans blends yet, so this chapter is mathematics alone. The task is to move from `A` past a corner `B` to `C`
-without stopping and without touching `B` ([the model and the proofs](blends.md)). The motion obeys the stricter of the
-two segments' limits on speed `V`, acceleration `A` and jerk `J`, as magnitudes in the plane. Not every result below has
-all three limits: each says which. There are two scenarios, with one constraint each:
+without stopping and without touching `B`, within limits on speed `V`, acceleration `A` and jerk `J` as magnitudes in the plane.
+Either the path is free inside a circle of radius `r` around `B` and stays on the lines outside, or the tool's heading turns no
+faster than `ω`. [The page on blends](blends.md) has the model, the conditions of each result, the proofs and what is open.
 
-- **Blend zone:** inside the circle of radius `r` around `B` the path can be anything; outside, it stays on the lines.
-- **Turn rate:** the tool's heading turns no faster than `ω`, even when the tool is at rest.
-
-### The usual blend is not the fastest
-
-[`Blend.lean`](../lean/Trajectories/Blends/Blend.lean): with a speed limit and a turn-rate limit or a minimum turning
-radius, and no acceleration or jerk limit, a single arc tangent to both lines is **not** fastest where the legs are
-longer than the turn needs. Arc – straight – arc at full speed is: turn half the angle as tightly as allowed, cross
-straight, then turn the other half (`radius_isLeast`, `turnRate_isLeast`, for legs `L ≥ ρ tan(θ/2)` with `ρ` the
-tightest radius; `…2` for legs of different lengths, which also need the straight's direction `ψ` to have
-`|ψ| ≤ min(θ/2, π/2 − θ/2)`).
+**The usual blend is not the fastest.** Without acceleration and jerk limits a single arc tangent to both lines loses to arc –
+straight – arc at full speed: turn half the angle as tightly as allowed, cross straight, then turn the other half.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/blend-dark.gif">
   <img src="media/blend-light.gif" width="700" alt="Animation: two dots go from A to C past corner B at the same speed and the same tightest turning radius; the one on the usual tangent arc arrives at 3.18 s, the one turning early and crossing straight at 2.22 s">
 </picture>
 
-The lower bound for every blend is a calibration, `v_max ≥ u cos(φ − ψ) + ρ k(φ − ψ) φ'`, integrated over the motion. It
-needs no analysis beyond the fundamental theorem of calculus, and it also covers blends that loop.
-
-### The blend zone
-
-[`BlendZone.lean`](../lean/Trajectories/Blends/BlendZone.lean), with speed and acceleration limits and no jerk limit.
-The blends compared follow the first leg forward into the circle, do anything inside it, and follow the second leg
-forward out of it.
-
-- **The turn fits** (`r ≥ (V²/A) tan(θ/2)`, and both legs reach the circle) **and `θ ≤ 120°`:** full-speed arc –
-  straight – arc, starting where the path enters the circle, is fastest (`zone_isLeast`):
-  `T* = (L1 + L2 − 2r + 2r cos(θ/2))/V + (V/A)(θ − 2 sin(θ/2))`. The proof is a calibration in *velocity space*,
-  `G(v) = q²(2 − q)² K̃(φ) + q²(1 − q)² M̃(φ)`, which the removed blend experiments (in git history at
-  `c1d8366f72b7392b9a30ed93074f2595d282c488`) also check numerically.
-- **Above 120° that blend is no longer fastest** in a zone with room for the slowdown,
-  `(V²/A)(θ/2) ≤ r·min(cos(θ/2), sin(θ/2))`, and legs of at least `r`, however large the zone is beyond that
-  (`BlendZone.zone_not_optimal`: a slight inward slowdown is strictly faster). The threshold is exact: more than 60°
-  from the bisector, slowing down a little changes the time by `δ(2 cos φ − 1) < 0`. The fastest blend brakes slightly
-  on the leg and turns along a **catenary** in velocity space, `1 − v_x = C cosh((v_y − y0)/C)`, before rejoining full
-  speed (computed by the removed blend experiments, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`). It
-  never stops. This is computed two independent ways, but not proved:
+**With an acceleration limit** the same shape is fastest in a zone that the turn fits, up to a corner of exactly 120°. Above that a
+blend that slows down a little is faster. The fastest one is computed, not proved; it turns along a catenary in velocity space:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/blend-above-120-dark.png">
   <img src="media/blend-above-120-light.png" width="900" alt="Left: speed through the turn against the direction of motion for corners of 150, 165 and 178 degrees; each dips below full speed near the ends, to about 0.976, 0.926 and 0.857 V. Right: time saved over the full-speed blend, zero at 120 degrees and rising to 0.03 V/A at 178 degrees">
 </picture>
 
-- **Tight zones.** The obvious plan (brake, one arc at the speed that fits, speed up) is a proved upper bound where the
-  legs are long enough to brake and speed up (`slowArc_mem`), and for `θ ≤ 120°` the zone's size gives a lower bound
-  (`zone_lower_bound_tight`). That a tight zone forces a slowdown before it is proved only for
-  `r < V² sin²(θ/2) / (2A (1 + sin(θ/2)))`, for jerk-limited motions (`BlendAstra.tight_disk_slows`). Computed, not
-  proved: the optimum carries speed into the zone and brakes while turning, and is up to 3.6 % faster than the obvious
-  plan in the cases tried.
-- **Turn rate with an acceleration limit:** arc – straight – arc with `ρ = max(V/ω, V²/A)` is fastest
-  (`turnAccel_isLeast`), for legs `L ≥ ρ tan(θ/2)` and either `V/ω ≥ V²/A` or `θ ≤ 120°`. For legs of different lengths
-  (`…2`) the condition is on the direction of the straight ([the page](blends.md#scenario-2-the-turn-rate)).
-
-### With the jerk limit everywhere
-
-A jerk-limited motion cannot switch its sideways acceleration on at once, so the arcs above are only reached in the
-limit `J → ∞`. For the real problem:
-
-- **Lower bound** ([`BlendJerk.lean`](../lean/Trajectories/Blends/BlendJerk.lean)): every jerk-limited blend takes at
-  least the full-speed time without the jerk limit (`jerkZone_lower`, for `θ ≤ 120°` and `r` at most either leg;
-  `jerkRate_lower`, for equal legs and either `V/ω ≥ V²/A` or `θ ≤ 120°`). This holds in a general model where the path
-  may revisit the zone, reverse or stop, because the velocity-space calibration doesn't depend on where the point is.
-- **Upper bound** ([`BlendJerkUpper.lean`](../lean/Trajectories/Blends/BlendJerkUpper.lean)): a blend that never slows
-  down, with its turn rate ramped up and down linearly within the jerk limit, is feasible (`jerkZone_upper`,
-  `jerkRate_upper`), given that `J` can reach the turn rate without slowing (`J > A²/V` in a zone), that the ramp ends
-  within half the turn, and that the zone or the legs have room for it. Under those conditions and those of the lower
-  bound, the infimum of the blend times lies in `[zoneTime, zoneTime + E]` (for the turn rate, the same around its own
-  full-speed time), and a blend takes `zoneTime + E`; that some blend takes the infimum is not proved
-  (`jerkZone_bracket2`, `jerkRate_bracket2`). The gap is `E ≤ τ(1 − cos(θ/2))`, with `τ` the ramp time, so it is at most
-  `(2A/J)(1 − cos(θ/2))` for `J ≥ 2A²/V` (`jerk_gap_le`).
-- **Numerically** (removed blend experiment, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`), the optimum
-  is that construction, with the turn rate ramped as fast as the jerk limit allows. Whether it is exactly optimal is
-  open:
+**With the jerk limit too** the sideways acceleration cannot be switched on at once, so the arcs are only reached in the limit
+`J → ∞`. The time without the jerk limit is a proved lower bound, and a blend at full speed whose turn rate is ramped up and down
+is a proved upper bound. Computed is that the optimum is such a blend, ramped as fast as the jerk limit allows:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/blend-jerk-dark.png">
   <img src="media/blend-jerk-light.png" width="900" alt="Two panels, for 60 and 90 degree corners: time above the no-jerk optimum against the jerk limit, on a log scale. The full-speed construction's curve falls from 0.09 and 0.21 toward zero as J grows; the points of the direct numerical optimum lie on it">
 </picture>
-
-A separate attempt ([`docs/blend-astra.md`](blend-astra.md), `BlendAstra*.lean`) adds three results: exact jerk-limited
-optima for a family with matched legs, a proof that a tight enough zone (the bound above) forces a slowdown before it,
-and `T ≥ θ/ω` for every turn-rate trip, stops included. Turning on the spot costs time.
-
 
 ## 9. Open problems
 
@@ -974,7 +913,4 @@ and `T ≥ θ/ω` for every turn-rate trip, stops included. Turning on the spot 
   limit 1), and before that no bound is known.
 - **The way back in a narrow speed range:** an explicit fastest one. That one exists is proved.
 - **A given duration with limits per direction:** a proof that one of the roundings always passes the exact test.
-- **Blend zone above 120°:** prove the catenary blend optimal. An argument in velocity space alone can reach about 172°
-  at most; closer to 180° the proof has to use positions too.
-- **Jerk-limited blends:** prove the full-speed construction exactly optimal, closing the `O(A/J)` bracket.
-- **Tight zones:** find the exact optimum between the proved bounds.
+- **Blends:** [the list on their page](blends.md#open).

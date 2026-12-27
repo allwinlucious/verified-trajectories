@@ -2,7 +2,7 @@
 # Shows with `lake comparator` that Trajectories proves the statements of Promises.lean, about the definitions
 # written there, with the three standard axioms, and that Lean's kernel and nanoda both accept the proofs. The
 # theorems have to be those that promises.txt names. Run it after scripts/check_packages.sh: it compiles the project
-# itself, in a sandbox. What this does and does not guarantee is in docs/lean-gates.md. scripts/test_compare.sh tests it.
+# itself, in a sandbox. What this does and does not guarantee is in docs/reproduce.md. scripts/test_compare.sh tests it.
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/.."
@@ -28,7 +28,7 @@ lake comparator || {
 - Renamed or removed ("PANIC ... Constant ... not found in environment"): the same, and its line in lean/promises.txt.
 - A name with "_proof_": lean/scripts/PromiseHelpers.lean says how such names arise.
 - An axiom, a kernel or a build error: the proof has to be repaired, not lean/Promises.lean.
-Then run it again, in lean/: docker compose run --rm comparator. More: docs/lean-gates.md.
+Then run it again, in lean/: docker compose run --rm comparator. More: docs/reproduce.md.
 END
   exit 1
 }

@@ -3,14 +3,13 @@
 [The specification](../spec/motion.md#10-the-same-bits-again-and-limits-on-work) says what the library promises: the same input
 gives the same bits, and the work of some calls has a bound. This page says what lies behind that: when a contract admits one
 answer only, what a step is and how a number of steps becomes a theorem, every loop and recursion of the proved crates with its
-bounds, measured times, and what has no bound.
+bounds, and what has no bound. Measured times are on [the page on performance](performance.md#the-control-loop).
 
 **Where it stands.** Equal bits are proved for the six solver crates of [the table below](#one-result-crate-by-crate), for `sample`,
 `duration` and `sample_cycle` of `motion`, for a control cycle that follows its motion, and for a stop, of one joint and of several,
 [from every state that is not outside the limits given](#stops). The number of probes is proved for
-the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **Two calls for one joint have one proved limit on all of their exact work:** a stop, from every state that is not outside the limits,
-[at most 3,186,081 steps](#the-work-of-the-exact-numbers-in-a-stop) (1,857,203 where it runs no search; for equal limits as they usually are, not for an infinite or a zero acceleration limit, or a zero jerk limit), and a cycle that follows its motion,
-[at most 1,168,340, or 2,675,235 for a motion planned with a timing, and 93,000 more with a way back](#the-work-of-a-following-cycle). Such a cycle computes in buffers of 340 limbs, on numbers of
+the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **Two calls for one joint have one proved limit on all of their exact work** ([the numbers](../spec/motion.md#promise-the-work-is-bounded)): [a stop](#the-work-of-the-exact-numbers-in-a-stop), from every state that is not outside the limits
+(for equal limits as they usually are, not for an infinite or a zero acceleration limit, or a zero jerk limit), and [a cycle that follows its motion](#the-work-of-a-following-cycle). Such a cycle computes in buffers of 340 limbs, on numbers of
 at most 260, or 336 with a timing, and asks for no memory, which is [tested](#the-allocator-counted). In `recovery`, `multi_axis` and `plan` no clause counts the work inside a probe. For the rest, planning above all, equal bits are tested
 ([`tests/check_repeat.py`](../tests/check_repeat.py)), and the step counts below are read from the code and from a model of the search rule
 ([`tests/search_probes.py`](../tests/search_probes.py)).
@@ -72,9 +71,9 @@ have none.
 | recovery | proved: `exact` on `recover`. The guesses of `src/guess.rt` (private) have no contract and cannot reach the result | proved: at most 93 probes in each search, counted by the shipped `search`; that `recover` runs at most two is read from the code. The work in each probe has no proved bound: the limb loops of `ramps` |
 | multi_axis | proved: `exact` on `together`, `straight` and the functions below them | proved: at most 93 probes in each search, and the number that the shipped `last` and `first` return is the one the probe rule takes to that word (`count`). The work in each probe has no proved bound: `holds` runs over 4 caps, or `n` along a line, each with the limb loops of `ramps`. Nor have the loops over the joints, or the recursions of `position_jerk/src/exact.rt`, which `together` reaches through the fastest motion of a joint |
 | brake | proved: `exact` on `stop`. Below it, the clauses of `src/guess.rt` and of the private helpers `reaches`, `sound` and `slow` of `src/quick.rt` hold up to the bits of a NaN; `nat.rt` has one on `at_most` only, and `check.rt` none on `exact_room` and `magnitude` | no search. The loops of `careful` run at most 16 and 4 times: their ranges, and the fuel of the functions that `exact` names. The recursions of `src/nat.rt` count their steps: at most 1,788,924 in a stop, the 20 passes of `careful` included, **proved** (`steps` of `stop_counted`) |
-| motion | proved for `sample`, `duration` and `sample_cycle` (`only`), and for `check` and `check_axes` in [an attack package](../tests/attacks/reasons/src/only.rt). The contract of `jerk` admits one number there, not one word (one word for a joint of a group, in [another](../tests/attacks/queries/src/one_jerk.rt)), and that of `shortest_times` leaves a rounding. `stop`: proved for every state and all limits ([the cases](#stops)). `plan` and `plan_axes` are open | proved for `sample`, `duration` and `sample_cycle`: at most 100 probes in each search, on enclosures (`below` in `src/near.rt`) and on exact numbers (`search` in `src/sample.rt`), and at most 600 in one call (the clauses `most` of the private `read`; 100 for `duration`). A search that finds its word returns the count of the probe rule (`count`); for one that ends because an enclosure cannot tell, the count is that of some word (`stopped`), so in effect only the limit is stated. A probe on enclosures has no loop; an exact probe works on numbers of bounded length (the clauses `reach`): at most 260 limbs, in buffers. `stop`: no search within the limits, and at most 279 probes in a call elsewhere, or 837 with an infinite or a zero acceleration limit, or a zero jerk limit (the clauses `none` and `steps` of `stop_counted`; that an answer by search adds 2 or more is proved, `tries`; that each search adds its whole count is read from the code). Without such a limit all its exact numbers together take at most 3,186,081 steps (`work`), with one no clause limits them, and 1,857,203 where no search runs (`searchless`). A cycle (`sample_cycle_counted`) takes at most 1,110,000 steps (`steps`). For `plan` and `plan_axes` no clause gives a number |
+| motion | proved for `sample`, `duration` and `sample_cycle` (`only`), and for `check` and `check_axes` in [an attack package](../tests/attacks/reasons/src/only.rt). The contract of `jerk` admits one number there, not one word (one word for a joint of a group, in [another](../tests/attacks/queries/src/one_jerk.rt)), and that of `shortest_times` leaves a rounding. `stop`: proved for every state and all limits ([the cases](#stops)). `plan` and `plan_axes` are open | proved for `sample`, `duration` and `sample_cycle`: at most 100 probes in each search, on enclosures (`below` in `src/near.rt`) and on exact numbers (`search` in `src/sample.rt`), and at most 600 in one call (the clauses `most` of the private `read`; 100 for `duration`). A search that finds its word returns the count of the probe rule (`count`); for one that ends because an enclosure cannot tell, the count is that of some word (`stopped`), so in effect only the limit is stated. A probe on enclosures has no loop; an exact probe works on numbers of bounded length (the clauses `reach`): at most 260 limbs, in buffers. `stop`: no search within the limits, and at most 279 probes in a call elsewhere, or 837 with an infinite or a zero acceleration limit, or a zero jerk limit (the clauses `none` and `steps` of `stop_counted`; that an answer by search adds 2 or more is proved, `tries`; that each search adds its whole count is read from the code). Without such a limit all its exact numbers together have [a limit](../spec/motion.md#promise-the-work-is-bounded) (`work`, and `searchless` where no search runs), with one no clause limits them. A cycle (`sample_cycle_counted`) has one too (`steps`). For `plan` and `plan_axes` no clause gives a number |
 | outside | without a way back the answers are those of `motion`. The way back is one: `exact` of `recover`, or one length (`one-way-back` in [an attack package](../tests/attacks/outside/proofs/Lib.antt)), and one acceleration limit (the clause `Usable`). The state between the parts is one, but for the sign of a speed of 0 (`Moved`, [`one-state`](../tests/attacks/outside/proofs/Between.antt)). The main part from there rests on `plan`: open | as `motion`, `recover` and one search (`root`, below), read from the code: no bound on the whole |
-| controller | proved for `controller` (every field named), `release`, and an `update` that follows (`only`). `protective_stop`: proved from every state that is not outside the limits given (`Straight`), refusals included, also that of invalid limits and the one when nothing was commanded yet; from an acceleration past the limit as in the row `outside`. An `update` that plans rests on `plan`: open | a cycle that follows calls `sample`, `ended` and `jerk` of `outside_joints::clock`, once each: **at most 1,168,340 steps, or 2,675,235 for a motion planned with a timing, and with a way back at most 93,000 more, proved** (`steps` of `follow_counted`). `sample` tries at most 600 words, also from a start outside (the clause `most`), or 300 in a main part planned with a timing, and `follow_counted` returns this number. `ended` has no search. `jerk` has none either on a way back and for a motion planned without a timing; for one with a timing it rounds by one search of at most 100 words (proved for the search), whose words are not in that number and whose steps are. So a cycle tries at most 600, or 400 in a main part with a timing: these sums are read from the code. `protective_stop` calls `stop` once (read from the code): where that does not start outside, with the limits of `stop`; from outside it plans, which has none |
+| controller | proved for `controller` (every field named), `release`, and an `update` that follows (`only`). `protective_stop`: proved from every state that is not outside the limits given (`Straight`), refusals included, also that of invalid limits and the one when nothing was commanded yet; from an acceleration past the limit as in the row `outside`. An `update` that plans rests on `plan`: open | a cycle that follows calls `sample`, `ended` and `jerk` of `outside_joints::clock`, once each: **[a limit on the steps](../spec/motion.md#promise-the-work-is-bounded) is proved**, one for a motion of its own, one for a motion planned with a timing, and more with a way back (`steps` of `follow_counted`). `sample` tries at most 600 words, also from a start outside (the clause `most`), or 300 in a main part planned with a timing, and `follow_counted` returns this number. `ended` has no search. `jerk` has none either on a way back and for a motion planned without a timing; for one with a timing it rounds by one search of at most 100 words (proved for the search), whose words are not in that number and whose steps are. So a cycle tries at most 600, or 400 in a main part with a timing: these sums are read from the code. `protective_stop` calls `stop` once (read from the code): where that does not start outside, with the limits of `stop`; from outside it plans, which has none |
 | joint_loop | proved for `protective_stop` (`only`) where no joint is outside the limits given (`Straight`), errors included; else as in the row `outside`. a new `controller` (`Makes`) and `release` too: the contract names every field. For `update` and `set_cycle` none is proved | `protective_stop` calls `stop` once for each joint (read from the code): the limits of `stop` for each that is not outside. A cycle that follows has no number: the parts for one joint have one, and nothing adds them up over the joints |
 
 Three more crates that the library plans with, and what `joint_modes` adds, admit one result too: `position_jerk_general` (`found`: the result is the
@@ -118,7 +117,7 @@ the calls of the allocator.
 
 **A number of steps is not a time.** It bounds the instructions of this code. It does not bound the time of an instruction (caches, a
 division whose time depends on its operands, the clock rate), the allocator, a page fault, or the system taking the processor away.
-A bound in seconds needs an analysis of one machine on top. [The times below](#measured-times) are measurements.
+A bound in seconds needs an analysis of one machine on top. [The times](performance.md#the-control-loop) are measurements.
 
 Rattle's logic has no notion of a step: its threat model makes "no claims about time, memory usage or side channels". The measure that proves that a loop ends is a means of the proof and appears in no theorem. So **a count is in a
 theorem only if the program computes it**:
@@ -423,10 +422,10 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `move_recovery` | as `recovery` | none |
 | `move_jerk` | none for a joint outside a group that moves; in one, 1 on exact numbers (88), to round the jerk. **Proved: at most 100 words** in the search; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on exact numbers in buffers; nothing allocates |
 | `moves_duration`, `n` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
-| `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **at most 1,110,000 steps in all, proved**; the longest exact result has **at most 259 limbs, proved** |
+| `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
-| `stop` | none within the limits: that the counter does not change is **proved**, that `brake` has no search is read from its body. Outside them, velocity control: 2 or 3 (85), in one solve; **at most 279 probes in a call, proved**. With an infinite or a zero acceleration limit, or a zero jerk limit, position control's solver answers: **at most 837, proved** | float loops of 16 and 4; all exact numbers and those loops together **at most 3,186,081 steps, proved**, and 1,857,203 without a search. With an infinite or a zero acceleration limit, or a zero jerk limit, **no limit on the steps is proved** |
+| `stop` | none within the limits: that the counter does not change is **proved**, that `brake` has no search is read from its body. Outside them, velocity control: 2 or 3 (85), in one solve; **at most 279 probes in a call, proved**. With an infinite or a zero acceleration limit, or a zero jerk limit, position control's solver answers: **at most 837, proved** | float loops of 16 and 4; all exact numbers and those loops together have **[a proved limit](../spec/motion.md#promise-the-work-is-bounded)**, and a smaller one without a search. With an infinite or a zero acceleration limit, or a zero jerk limit, **no limit on the steps is proved** |
 | `plan_axes`, `n` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
 | `plan_joints`, `n` joints | `plan` for each joint, then `plan_axes` for the group, or the search for a common duration of [`durations`](../rattle/durations/) if it moves or has a setting | loops over the joints, and one over all pairs of joints with an exact comparison. Several joints on a line that move: at most 14 passes over the joints, and for each three quotients rounded down, a search of 88 probes each |
 | `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
@@ -438,7 +437,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `check_axes` | none | one loop of at most 20 over the rules for each joint |
 | `shortest_times` | per joint 1 on exact numbers (88; at most 100 proved, by the contract of the search), for the time rounded toward zero | `check_axes`, then a loop over the joints |
 | `controller`, `set_cycle`, `release`, `halt` | none | none |
-| `update` that follows | `sample`, `ended` and `jerk` of `outside_joints::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words after a way back, and `jerk` has one more search, to round it (none on the way back): at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle, **at most 1,168,340 steps in all, or 2,675,235 for a motion with a minimum duration or in whole cycles, and with a way back at most 93,000 more, proved**; nothing allocates |
+| `update` that follows | `sample`, `ended` and `jerk` of `outside_joints::clock`. **Proved: at most 600 words for the state, with results of at most 259 limbs, or 336 for a motion with a minimum duration or in whole cycles**, reported by `follow_counted`. For such a motion the state takes at most 300 words after a way back, and `jerk` has one more search, to round it (none on the way back): at most 100 words, proved for the search and not counted by `follow_counted`. So a cycle tries at most 600 words in all, by reading the code. For the other motions `jerk` has no search. The time in the answer has no search, before a change of the cycle time and after it: one product, or one conversion of 128 bits and one product | as those two, and the exact phase lengths of `jerk` in every cycle, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; nothing allocates |
 | `update_timed` | as `update`; when it plans with a timing, `plan_joints` for a group of one | as those |
 | `update` that plans | as `plan`, then as above | |
 | `protective_stop` | as `stop` | |
@@ -471,7 +470,7 @@ Read from the code:
 - `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.
-- `sample_cycle` does the same since 2026-12-25: the time `k·δ` as an enclosure of the exact product, then the
+- `sample_cycle` does the same: the time `k·δ` as an enclosure of the exact product, then the
   walk and three searches on enclosures (`near::state_at`), and the exact path only where a comparison cannot
   tell. Its searches count their words: at most 600 in a call, proved.
 - `ended` asks the enclosures first too (`near::ended`: seven phase lengths, two products, one comparison), and
@@ -481,7 +480,7 @@ Read from the code:
   tell.
 - The controller's `update`, when it follows, runs `sample`, `ended` and `jerk` of `outside_joints::clock`. So **a control cycle that
   follows runs at most six searches of at most 100 words each, in buffers of 340 limbs, and calls
-  nothing that allocates**, in at most 1,168,340 steps, proved, and 93,000 more with a way back. For a motion planned with a timing it is four: three for the state, and one that rounds the jerk, in at most 2,675,235 steps. `control::follow_counted` returns
+  nothing that allocates**, in [a proved number of steps](../spec/motion.md#promise-the-work-is-bounded). For a motion planned with a timing it is four: three for the state, and one that rounds the jerk. `control::follow_counted` returns
   the words of the state's searches and the length of its longest result; it does not count the words of the search of the jerk, only its steps, in the number of steps of the whole cycle. When it plans, it runs `plan`
   first, which is not covered.
 - `stop` runs `brake`: float code with loops of 16 and 4, and exact arithmetic of fixed shape on narrow
@@ -513,7 +512,7 @@ operand plus the gap between the two units. Each operation allocates one or two 
 capacity, so no `push` allocates again. `copy`, `tidy`, `add_at` and `sub_high` copy their operand limb by limb
 through `cloned`. **Every probe of every exact search allocates.**
 
-The value of a number of the heap carries its **window** in the contracts (since 2026-12-25): the number of whole limbs that it reaches to
+The value of a number of the heap carries its **window** in the contracts: the number of whole limbs that it reaches to
 either side of the point. A number has at most twice as many limbs as its window. A binary64 word has a window of at
 most 17, a product at most the sum of the windows, a sum at most the larger one and one more (the clauses `limbs` in
 `ramps/src/nat.rt`). The size `e`, which bounds the two exponents, adds up in sums too and reaches `2^51` in `motion`,
@@ -695,51 +694,6 @@ Loops with a minimum duration, in whole cycles, and after a change of the cycle 
 **What asks for memory, by design**: `plan`, `stop` and `protective_stop`, `replan`, the planners for
 several joints, the cycle of a loop that plans, `shortest_times`, and the questions
 of `queries`, whose legs are handed out in vectors.
-
-## Measured times
-
-Not bounds. Each is the slowest call seen in one run on one machine.
-
-| What | Slowest seen | Machine, date |
-|---|---|---|
-| `motion_sample` between the start and the end of 1,182 planned motions | 3 µs | Modal cloud x86-64, CPU not reported, 2026-12-24 |
-| `motion_sample` at ends of phases and after the end | 6.6 µs | same |
-| `motion_sample` on arbitrary words that `plan` never returned | 29 µs | same |
-| `motion_plan`, by kind of motion (means) | 0.04 to 10.3 µs | same |
-| `motion_controller_update` that plans, 99th percentile over eight motions | 57 µs | AMD EPYC 7763, shared cloud machine, 2026-12-24 |
-| `motion_controller_update` that follows: highest median of three runs over eight motions | 0.87 µs | AMD Ryzen 7 9850X3D, under other load, 2026-12-25 |
-| `motion_controller_stop`, 99th percentile | 0.26 µs | same |
-| `position_jerk_general`, a one-minute random search for slow inputs | 0.18 to 0.97 ms | Modal cloud and Xeon Gold 5218 |
-
-Random searches miss slow inputs: those that make a search longest are the ones whose guess is useless, and those are changes so small that a product underflows.
-More times are in [speed.md](speed.md).
-
-### A cycle before and after the numbers left the heap
-
-[`tools/cycle_speed.cpp`](../tools/cycle_speed.cpp) times every call of the cases of the allocator test through
-the C library, each call at its fastest of five passes, so that what is left is the work of the call and not
-an interruption. Three libraries in turn, three rounds, all with the same bits: one with the exact numbers on the heap (commit
-`c2c8fd3`), one with them in arrays that are returned by value (`2c32083`), and one with numbers that the caller lends (`97a36939`). Native x86-64,
-Intel Xeon 2.20 GHz, two cores of a shared cloud machine, 2026-12-25 ([data](cycle-speed.json)).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/cycle-speed-dark.png">
-  <img src="media/cycle-speed-light.png" alt="The usual and the slowest call of update, sample and duration in three libraries, on a logarithmic axis: the usual update that follows fell from 5.5 to 1.4 microseconds; its slowest call was 11 microseconds on the heap, 69 with arrays returned by value and 15 with lent numbers">
-</picture>
-
-| Call, in microseconds | Calls | Usual (median): heap → by value → lent | **Slowest**: heap → by value → lent |
-|---|---:|---:|---:|
-| `update` that follows | 197,549 | 5.5 → 1.4 → **1.4** | 11.0–11.2 → 68–71 → **14.8–15.5** |
-| `update` after a protective stop | 68,881 | 5.1 → 1.3 → 1.3 | 11.2–11.4 → 32–33 → **6.7–7.8** |
-| `sample` of a planned motion | 75,240 | 1.25 → 1.22 → 1.22 | 13.0–13.4 → 82–83 → **21.7–22.4** |
-| `sample` on arbitrary words | 2,000 | 1.65 → 1.64 → 1.63 | 28.2–28.6 → 88.5–88.8 → **27.0–27.3** |
-| `duration` | 1,254 | 1.52 → 0.52 → 0.47 | 2.7–2.8 → 17.0–17.2 → **3.5–3.8** |
-
-**The usual cycle is answered by the enclosures**, which the library on the heap did not ask in a cycle. **The slowest calls are those where an enclosure cannot tell**, which compute on
-exact numbers: 322 of the 197,549 following cycles. Right after the same call, with its code and its numbers in the caches, the slowest following cycle takes 9 µs, less than on the heap. In its place among the others it takes
-15 to 19 µs: an exact cycle comes once in some 600 and finds its code and its numbers outside the caches. That is accepted, for a cycle that asks for no memory.
-
-A sample of a shared motion takes 6.3 µs in the usual case where it took 3.6 µs on the heap: it has no enclosures, so every sample makes some 60 exact numbers, and making one copies its 2,760 bytes. At the 99th percentile both take 12 µs.
 
 ## What has no proved bound
 

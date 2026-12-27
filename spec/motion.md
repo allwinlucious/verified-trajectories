@@ -1689,7 +1689,7 @@ the call looks at the limits and the state again, and plans a way back if there 
 `TrajectoryDuration`, so does the call, at once.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
-5,231 steps in the tests. No step has a time in seconds; [times](../docs/determinism-and-running-time.md) are measured. A call
+5,231 steps in the tests. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from
