@@ -1,6 +1,6 @@
 /-
-spec/many-axes-modes.md, *Phase synchronization*, with the limits per direction of
-spec/limits-and-durations.md, section 1: several joints along a straight line.
+docs/math.md, chapter 6, "On a straight line", with limits per direction and a jerk limit:
+several joints along a straight line.
 
 Joint `i` follows `u i` times one scalar motion. Its limits hold exactly when the scalar motion holds the limits
 `lineLimits`: for each limit the tightest over the joints that move, where a joint with `u i < 0` gives its

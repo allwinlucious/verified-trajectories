@@ -32,7 +32,7 @@ docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axio
 docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
 docker compose run --rm lean lake env lean scripts/Statements.lean    # the statements are those of lean/statements.txt
 docker compose run --rm lean scripts/replay.sh                        # the kernel accepts the compiled modules again
-docker compose run --rm comparator                                   # two kernels accept the main theorems, as Promises.lean states them
+docker compose run --rm --no-deps comparator                         # two kernels accept the main theorems, as Promises.lean states them
 ```
 
 If the download stands still, stop it and run it again: it goes on from where it was. After an update of this repository,
@@ -125,13 +125,12 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 ```
 
 The first command here is CI's check that no crate leaves out a proof. The others prove that the contracts refuse the wrong programs of
-[`tests/attacks/`](../tests/attacks/README.md) and those in the two scripts:
+[`tests/attacks/`](../tests/attacks/README.md) and of `tests/cycle_refused.sh`:
 
 ```sh
 docker compose run --rm rattle .github/rattle_proofs.sh
 export BUILD_OPTIONS=--local_resources=memory=5000
 docker compose run --rm -e BUILD_OPTIONS rattle tests/attacks/run.sh
-docker compose run --rm -e BUILD_OPTIONS rattle tests/pattern_refused.sh
 docker compose run --rm -e BUILD_OPTIONS rattle tests/cycle_refused.sh
 ```
 
@@ -167,7 +166,7 @@ On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds 
 durations with Ruckig's (`sync`, `against`). [`tests/check_fixed_duration_general.py`](../tests/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/check_moving_directional.py`](../tests/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.
 
 [`tests/check_library_limits.py`](../tests/check_library_limits.py) checks infinite and zero limits through the shared library: it plans
-4,080 requests and compares each answer with an exact model of the [spec](../spec/unlimited-and-zero-limits.md), follows motions
+4,080 requests and compares each answer with an exact model of the [spec](../spec/motion.md#promise-a-missing-limit-is-no-limit), follows motions
 through the control loop, and changes targets and limits on the way:
 
 ```sh

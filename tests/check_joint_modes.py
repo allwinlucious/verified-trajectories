@@ -4,7 +4,7 @@
     ... check_joint_modes.py cases > cases.txt; (Ruckig's harness) < cases.txt > ruckig.txt
     MOTION_LIBRARY=... python tests/check_joint_modes.py against cases.txt ruckig.txt
 
-The checker decides from "The first version" in spec/many-axes-modes.md
+The checker decides from chapter 5 of spec/motion.md
 alone who answers for each joint and which joint an error names, asks `plan` or `plan_axes` for that answer (check_library.py and check_axes.py check
 those), and expects the same words. The motion of a joint that is off, and the speed of every joint until the last one
 has ended, it computes itself, in exact arithmetic.
@@ -12,7 +12,7 @@ has ended, it computes itself, in exact arithmetic.
 A group that starts or arrives moving has to get the motions that it gets without the other joints, and those are checked by themselves: one
 duration for all, the states at both ends, the limits, that position, speed and acceleration belong together, and on fractions
 (check_durations.py) that no shorter duration is possible, or no smaller number of cycles.
-A joint that starts outside its limits gets back within them first (spec/start-outside.md): by the way back that `plan` gives it alone, which
+A joint that starts outside its limits gets back within them first (spec/motion.md, chapter 4): by the way back that `plan` gives it alone, which
 check_outside.py checks. From the states at the ends of the ways back the rest of the group is checked in the same way.
 Of several joints on a line the checker finds the reference and its limits by the spec, and compares every other one with it.
 
@@ -20,8 +20,8 @@ Ruckig is used through its public interface, with one synchronization and one co
 motion of a joint by itself, and that of joints on a line, is only one, so its states are compared at several times. Of a group that is
 only to arrive together, the duration is compared.
 
-Three things that Ruckig does otherwise are told apart by its own answer, counted, and not compared (*Compared with
-Ruckig* in the spec): it leaves the line between two points at rest, it stretches a group to the end of a longer joint
+Three things that Ruckig does otherwise are told apart by its own answer, counted, and not compared (docs/ruckig-comparison.md,
+"The modes of several joints"): it leaves the line between two points at rest, it stretches a group to the end of a longer joint
 outside it, and it gives some joints that are off the position 0.
 """
 import itertools
@@ -211,7 +211,7 @@ def ratio(joint, reference, c):
     return Fraction(mine) / Fraction(its) if its != 0 else Fraction(1)
 
 
-MOMENT = Fraction(1, 10**12)  # a start may be off the line by what the reference does in this time, in seconds: "Who is on the line" in the spec
+MOMENT = Fraction(1, 10**12)  # a start may be off the line by what the reference does in this time, in seconds: "moving on one line" in the spec
 
 
 def on_line(joint, reference, c):
@@ -277,7 +277,7 @@ class Unseen(Exception):
 
 
 def line_back(members):
-    """The way back of several joints on a line, by point 15 of spec/start-outside.md: for each its state after it, when that is, and the words of
+    """The way back of several joints on a line, by spec/motion.md, chapter 4: for each its state after it, when that is, and the words of
     its way; or the error and the joint that it names; or None if they need none."""
     line = [i for i, joint in enumerate(members) if joint.mode == "line"]
     if len(line) < 2:
@@ -871,7 +871,7 @@ FIXED = [
     [REST, REST._replace(v_max=-1)], [REST, REST._replace(current=(math.nan, 0, 0), mode="off")],
     [REST._replace(current=(0, 0, math.inf), mode="off")], [REST._replace(target=(1e9, 0, 0), mode="independent"), REST],
     [REST, REST._replace(target=(1e9, 0, 0))],
-    # The spec's blocked example: both joints move, and the least common duration, 4 s, is not one of theirs.
+    # A blocked duration: both joints move, and the least common duration, 4 s, is not one of theirs.
     [Joint((0, 1, 0), (0, 1, 0), 1, 1), Joint((0, 0, 0), (1, 0, 0), 1, 1)],
     [Joint((0, 1, 0), (0, 1, 0), 1, 1, 1), REST],
     # Line with a joint that moves already, Line next to Time, and rest to rest without a jerk limit.
@@ -1058,7 +1058,7 @@ def axes_problems(rng, count=300):
 
 def moving_problems(rng, count=600):
     """`all_if_moving` is `time` for all that have it if a joint of the list arrives moving, and else `independent`; `moving_together`
-    is `time_if_necessary`. Spec: spec/loop-durations.md, "All together as soon as one arrives moving"."""
+    is `time_if_necessary`. Spec: spec/motion.md, "all together as soon as one arrives moving"."""
     def key(answer):
         return (str(answer), answer.joint) if isinstance(answer, str) else [words(one) for one in answer]
 

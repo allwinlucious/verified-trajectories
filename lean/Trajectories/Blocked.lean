@@ -1,5 +1,5 @@
 /-
-spec/many-axes-modes.md, "Where the common duration is": how the feasible durations of one jerk-limited axis lie.
+docs/math.md, chapter 6, "How the program searches": how the feasible durations of one jerk-limited axis lie.
 
 From the first duration on at which the furthest motion passes acceleration zero while it falls (`Steady`), the
 distance that can be reached, as a function of the duration, first falls and then rises. So each direction blocks
@@ -436,7 +436,7 @@ theorem steady_of_signs (dom : Domain v a w f A T) (a0 : 0 ≤ a) (f0 : f ≤ 0)
 
 end
 
-/-! ### Zero accelerations at both ends: spec/fixed-duration.md, "no gaps" -/
+/-! ### Zero accelerations at both ends: no gaps -/
 
 section
 variable (ha : 0 < A) (hV : 0 < V) (hv : Safe v 0 V A) (hw : Safe w 0 V A)

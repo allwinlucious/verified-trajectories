@@ -60,7 +60,7 @@ static void group(Group &g, uint32_t n) {
     }
 }
 
-// Groups with limits that the solvers do not get as they are given (spec/unlimited-and-zero-limits.md, spec/library-and-online-loop.md).
+// Groups with limits that the solvers do not get as they are given (spec/motion.md, chapters 2, 4 and 9).
 enum Kind { ORDINARY, INFINITE, ZERO, CRUISE, JUMP, HUGE_AND_TINY, ON_THE_WAY, KINDS };
 static const char *const NAMES[] = {"ordinary limits", "infinite limits", "a limit of zero", "next to a cruise, whose time the group takes",
                                     "next to a speed that jumps", "huge and tiny limits", "planned again on the way"};

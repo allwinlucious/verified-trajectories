@@ -16,7 +16,7 @@ can see.)
 Then every field that is documented as not read ("What is accepted" in spec/motion.md) gets other bits, NaN among them, and the
 answers have to be the same bytes: for one joint, for several and in both control loops, also next to 7000 s.
 
-This is the test of spec/determinism-and-running-time.md, "What is only tested". It runs one binary on one
+This is the test of "the same bits again" in spec/motion.md. It runs one binary on one
 machine in one floating-point environment; it says nothing about another of any of those.
 """
 import ctypes

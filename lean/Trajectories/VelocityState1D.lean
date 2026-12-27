@@ -1,6 +1,6 @@
 /-
 Time-optimal velocity control of one axis from any start state `(v0, a0)` to any target `(vf, af)`
-under acceleration and jerk limits (velocity from any state, spec/velocity-state-1dof.md).
+under acceleration and jerk limits (velocity from any state, docs/math.md, chapter 2).
 
 With `|a0|, |af| ≤ aMax`, `aMax > 0`, `j > 0`, a motion of duration `T` is its acceleration `a` on
 `[0, T]` with `a 0 = a0`, `a T = af`, `|a| ≤ aMax`, `|a s - a r| ≤ j * |s - r|`, and
@@ -108,7 +108,7 @@ private lemma tStar_eq (hj : 0 < j) :
 
 /-! ### Main theorems -/
 
-/-- **Time optimality (spec/velocity-state-1dof.md).** `tStar` is the least duration of any
+/-- **Time optimality.** `tStar` is the least duration of any
 admissible motion from `(v0, a0)` to `(vf, af)` under `|a| ≤ aMax` and `|jerk| ≤ j`. -/
 theorem fastest_isLeast (ha : 0 < aMax) (hj : 0 < j)
     (ha0 : |a0| ≤ aMax) (haf : |af| ≤ aMax) :
@@ -134,7 +134,7 @@ theorem tStar_zero_accel (ha : 0 < aMax) (hj : 0 < j) :
   rcases abs_choice (vf - v0) with e | e <;> rw [e]
   simpa only [neg_zero] using (PositionState1D.tStar_neg (vf - v0) 0 0 aMax j).symm
 
-/-! ### All feasible durations (spec/many-axes-modes.md, velocity control in a group) -/
+/-! ### All feasible durations (docs/math.md, chapter 6, velocity control in a group) -/
 
 /-- **A motion of duration `T` exists exactly when `T` is long enough to join the accelerations and `vf - v0`
 lies between the integrals of the two envelopes.** -/

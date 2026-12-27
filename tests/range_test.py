@@ -52,7 +52,7 @@ def check_text(program, case_text, result_text):
 
 
 # ---------------------------------------------------------------------------
-# Velocity control (spec/velocity-1dof.md)
+# Velocity control (docs/math.md, chapter 2)
 # ---------------------------------------------------------------------------
 
 def velocity_finite_times(t):
@@ -748,7 +748,7 @@ def pjstate_random_cases(rng, n):
 
 
 # ---------------------------------------------------------------------------
-# Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md)
+# Jerk-limited position between arbitrary states (docs/math.md, chapter 3)
 # ---------------------------------------------------------------------------
 
 PJGENERAL_JUMP = (-0.0019933333333333335, -0.1, 0, -0.099, 0.1, 0.1, 1, 5)

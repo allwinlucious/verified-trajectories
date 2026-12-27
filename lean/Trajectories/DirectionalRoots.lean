@@ -1,5 +1,5 @@
 /-
-spec/limits-and-durations.md, section 1: the table of the closed form with limits per direction, at jerk limit 1.
+docs/math.md, chapter 3, "The least time": the table of the closed form with limits per direction, at jerk limit 1.
 
 The phase durations are eliminated from the distance of an envelope contact (`DirectionalContact`). What is left
 is one row of the table for each kind of contact: `NoHold`, `OneHold` (top hold, and bottom hold with the ends

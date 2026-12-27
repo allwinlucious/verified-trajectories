@@ -1,6 +1,6 @@
 /* The C interface of the motion library: one joint or several, planned and sampled. It can be included
- * from C (C89 with <stdint.h>, or later) and C++. The behaviour is specified in spec/library-and-online-loop.md,
- * whose section "The first version" says what is proved and what is not.
+ * from C (C89 with <stdint.h>, or later) and C++. The behaviour is specified in spec/motion.md, which says
+ * for each promise what is proved and what is not.
  *
  * The library computes with the structs that are passed to it and keeps nothing between
  * calls. The library cannot check these rules for its pointers, and breaking one is undefined:
@@ -150,11 +150,11 @@ typedef struct {
 /* Plans a motion from input->current to input->target under input->limits: the solver for the
  * input answers, under its proved contract. It is proved that what motion_sample returns for
  * the answered motion stays within the limits and ends on the target, within stated bounds:
- * "The first version" in spec/library-and-online-loop.md. The speed limit is one of them in
+ * "Promise: within the limits" and "the least time, on the target" in spec/motion.md. The speed limit is one of them in
  * MOTION_POSITION only: MOTION_VELOCITY does not read v_max.
  *
  * From a current state outside the limits the joint first gets back within them in the least time in which it can, and then takes
- * the fastest motion from there. spec/start-outside.md says what holds on the way, and that the sum of the two times need not be the
+ * the fastest motion from there. Chapter 4 of spec/motion.md says what holds on the way, and that the sum of the two times need not be the
  * least. With a low speed limit, a_max^2 > 4 j_max v_max, the way back is the fastest under the smaller acceleration limit
  * 2 sqrt(j_max v_max), and one under a_max can take less time. A start that is so far outside that a rounding step of binary64 is
  * large against the limits is MOTION_INVALID_INPUT, although motion_check then names only one of the rules 17 to 19.
@@ -182,7 +182,8 @@ typedef struct {
  *     // in every cycle, with the last commanded state in input.current:
  *     uint32_t code = motion_replan(&held, count, cycle, &input);
  *     if (code == MOTION_OK) count = 1; else if (code == MOTION_KEPT) count++; else ...
- *     motion_sample(&held.trajectory, (double)count * cycle, &input.current);  // command this state
+ *     if (motion_sample(&held.trajectory, (double)count * cycle, &input.current) != MOTION_OK) ...  // no state
+ *     // else command input.current
  * The answer is one of:
  *   MOTION_KEPT  go on with the motion held: *held is as it was.
  *   MOTION_OK    follow a new motion from its first cycle on: *held is that motion, with *input.
@@ -211,9 +212,14 @@ typedef struct {
  *
  * It is proved that a kept rest stays within the limits of *input, with the room that motion_plan has, if only
  * motion_replan wrote *held (MOTION_VELOCITY does not read v_max). It is also proved that a loop which passes the
- * commanded state back and changes nothing else has less time left after every cycle, by at least
- * `cycle`, and so ends on its target. The end is met by count * cycle, exactly. Where the rounded product is
- * less, the state commanded there can still be a rounding error of time before the end; the next is not. */
+ * commanded state back and changes nothing else, and in which motion_sample answers in every cycle, has less time
+ * left after every cycle, by at least `cycle`, and so its motion ends. motion_sample gives no state if one is too
+ * large for a double. From the end on the motion is the target: at rest it stands there, and a target in motion
+ * goes on, so a sample after the end can be past target.p. The theorem is `arrives`: in
+ * rattle/motion/proofs/Arrives.antt for motions without a way back into the limits, and in
+ * rattle/outside/proofs/Arrives.antt for all, the way back counted in the time left. The end is met by
+ * count * cycle, exactly. Where the rounded product is less, the state commanded there can still be a rounding
+ * error of time before the end; the next is not. */
 uint32_t motion_replan(motion_held *MOTION_RESTRICT held, uint64_t count, double cycle,
                        const motion_input *MOTION_RESTRICT input);
 
@@ -313,7 +319,7 @@ uint32_t motion_check_axes(const motion_axis *MOTION_RESTRICT axes, size_t count
 uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t count, double *MOTION_RESTRICT times, size_t times_count);
 
 /* Joint modes: several joints in one call, each controlled by position or by velocity and each with its own mode, from any
- * state of motion to any other. All start at the same instant. "The first version" in spec/many-axes-modes.md says what
+ * state of motion to any other. All start at the same instant. Chapter 5 of spec/motion.md says what
  * each mode promises.
  *
  * The joints with MOTION_TIME or MOTION_LINE, and those with MOTION_TIME_IF_NECESSARY that have to arrive moving, are
@@ -334,8 +340,8 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * each as soon as it can if none does. A joint that is MOTION_OFF or MOTION_INDEPENDENT neither waits nor is waited for.
  *
  * A joint whose current state is outside its limits first gets back within them, in the least time in which it can by itself, as
- * in motion_plan, also with the smaller acceleration limit that a low speed limit needs there. Then the group arrives together, in the least common time that is left to all of them: "Several joints" in
- * spec/start-outside.md says what is least. min_duration and cycle are about the whole motion, the way back included.
+ * in motion_plan, also with the smaller acceleration limit that a low speed limit needs there. Then the group arrives together, in the least common time that is left to all of them: chapter 4
+ * of spec/motion.md says what is least. min_duration and cycle are about the whole motion, the way back included.
  * Several joints on a line get back together and stay on it: all with the same recovery, in the least time under the limits that hold for all
  * of them. (If these have an a_max of INFINITY, or a low v_max, it is the least with accelerations up to 2 sqrt(j_max v_max), as for one joint.) One of them
  * leads, and the others move at their ratios to it. So until motion_recovery ends, a joint with a j_max of INFINITY has the acceleration of the one that leads times

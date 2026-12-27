@@ -1,6 +1,6 @@
 /* The control loop for several joints, for C and C++: one call per control cycle for any number of joints, each with a mode,
  * a control and limits of its own, and a protective stop of all of them. The behaviour is specified in
- * spec/many-axes-loop.md, whose section "What is proved" says what is proved.
+ * spec/motion.md, chapters 6 and 7, which say what is proved.
  *
  * The caller owns the memory of a controller: a head, and an array with one place for each joint. Both are plain data; to save a
  * controller copy both. Give each call the head and all of its places. There may be more places than joints. The library keeps

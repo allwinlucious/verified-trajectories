@@ -1,11 +1,10 @@
 # Design: one motion library from the verified crates
 
 A proposal. A first slice of it is built: `plan`, `sample` and `duration` for one joint in
-[`rattle/motion`](../rattle/motion/), over the solver crates as they are (see *The first version* in the library
-spec). The module layout, the other functions and the moves of code below are still a proposal. It says how the solver crates in [`rattle/`](../rattle/) become one
-library, `motion`, that does what [the library spec](../spec/library-and-online-loop.md) asks. Many axes
-([modes](../spec/many-axes-modes.md)) and direction-dependent limits and duration settings
-([limits](../spec/limits-and-durations.md)) come later; this design only leaves room for them.
+[`rattle/motion`](../rattle/motion/), over the solver crates as they are ([what they promise](../spec/motion.md)). The module layout, the other functions and the moves of code below are still a proposal. It says how the solver crates in [`rattle/`](../rattle/) become one
+library, `motion`, that does what [the specification](../spec/motion.md) promises. Many axes
+([modes](../spec/motion.md#5-several-joints)) and direction-dependent limits and duration settings
+([limits](../spec/motion.md#9-limits-per-direction-and-programs-beside-the-library)) come later; this design only leaves room for them.
 
 The owner's decisions are recorded in *Open decisions* below: the accepted input range is this repository's own specification
 (limits below `1e9`, duration at most `7e3 s`, anything else rejected), accuracy is relative/ulp-floored as
@@ -23,13 +22,13 @@ have the new range and bounds, and so does `position_jerk_general`.
 Each solver crate is a proved library with a text program (`NAME_cli`) over it, and `motion` calls the libraries.
 Each solver proves that it is within limits and time-optimal over its own input range.
 
-| Library spec row | Existing solver | Gap |
+| Problem | Existing solver | Gap |
 |---|---|---|
 | velocity, no jerk limit | `velocity` | none for planning |
 | velocity, jerk limit | `velocity_state` (`position`, between two velocities, is the case `a0 = af = 0`) | none for planning |
 | position, no jerk limit | `velocity_state`, over the displacement (`position` is rest to rest) | none for planning |
 | position, jerk limit | `position_jerk_general` (it answers `a0 = af = 0` too, `position_jerk` is rest to rest) | speed: 4.4 to 7.0 µs a call on average by class of input on a cloud machine, 0.6 ms on the slowest input known; the version before its last change took 12 to 15 µs on an older Xeon |
-| stop | `brake` | not in the library spec |
+| stop | `brake` | none |
 
 The general solver, which the library's release waited for, is proved for every valid input
 ([notes](../rattle/position_jerk_general/NOTES.md)). `motion` proves that `plan` answers under the chosen solver's contract, that the exact state and every sample stay within the limits (with `2·10⁻¹²` of relative room) and end on the target within the answering solver's tolerance, and that `sample` returns the exact state of the planned phases, rounded toward zero; none proves position extrema, replanning or the library's error codes. The
@@ -215,7 +214,7 @@ boundary) on the simplest solver.
   states search with exact arithmetic: 3 to 35 µs a case on average, end to end on generated cases, natively, before their [arithmetic became faster](speed.md#shared-faster-numbers). For `position_jerk_state`, which `position_jerk_general` has replaced since, the notes
   gave 15 ms under emulation on the slowest input found, well over a 1 ms cycle. Measure before
   promising a loop rate.
-- **Effective limits.** The library spec (proof obligation 5) needs a solver that adds no excess of its own beyond its
+- **Effective limits.** The library needs a solver that adds no excess of its own beyond its
   tight relative allowance from its spec (the old `(1 + 1e-12)` was both too loose at `1e9` and not enough when its
   input is already an effective limit); `τ = 1e-12` remains only the state-acceptance tolerance for a measured state
   slightly past a limit. Each solver's contract has to be checked against the new relative/ulp bounds.
@@ -230,7 +229,7 @@ boundary) on the simplest solver.
   [wide-limit-bounds.md](wide-limit-bounds.md) shows. The specs and the verified crates have them.
 
 Spec changes come before code: `stop`, the stored state, the accepted range and the new accuracy bounds. The
-library spec's "Packaging" question is answered by the bindings trial: the importable C++/Python library ships
+bindings trial settled the packaging: the importable C++/Python library ships
 without a verdict, labelled as such, beside the verified control program.
 
 ## Open decisions
@@ -239,7 +238,7 @@ without a verdict, labelled as such, beside the verified control program.
 |---|---|
 | **Range.** What does the library accept? | **Decided:** limits in `[1e-6, 1e9)` (lower bound kept for proofs) and duration at most `7e3 s`; anything else is rejected with an error. This is this repository's own specification. Go beyond it wherever proofs allow, never narrower at the end; every one-axis binary has them |
 | **Accuracy at large values.** What do the tolerances promise? | **Decided:** relative to the value, ulp-floored, and as tight as [wide-limit-bounds.md](wide-limit-bounds.md) shows is achievable; fixed absolute decimals that binary64 cannot hold are replaced. The specs and every one-axis binary carry the new bounds |
-| **Replanning state.** Exact stored state, or the rounded sample that was returned? | **Decided by the library spec:** plan from the stored exact state at `k δ` (or the held exact target after `T`), keeping the stored trajectory when nothing changed and the timing settings are not stricter. Bounded representation of the exact state remains an open problem; the rounded-sample fallback is not used |
+| **Replanning state.** Exact stored state, or the rounded sample that was returned? | **Decided:** plan from the stored exact state at `k δ` (or the held exact target after `T`), keeping the stored trajectory when nothing changed and the timing settings are not stricter. Bounded representation of the exact state remains an open problem; the rounded-sample fallback is not used |
 | **General jerk-limited position.** Wait for it, or release without it? | **Decided:** wait. The library is released only after the general any-state solver is proved; do not ship a release returning `Unsupported` for nonzero `a0` or `af` |
 | **Unverified `.so`.** Ship an importable library with no verdict? | **Decided:** yes. The importable C++/Python library without a verdict ships too, labelled as such, beside the verified control program (which keeps the whole-program verdict) |
 | **Special-case solvers** (`position`, `position_jerk`) | Keep their crates until the speed measurement. Make one a fast path only if it is needed, otherwise delete it. `velocity` stays. `scurve` went on 2026-12-26: `position` answers its case. So did `position_jerk_state`: `position_jerk_general` answers its case |

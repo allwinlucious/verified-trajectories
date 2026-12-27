@@ -79,7 +79,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 - **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
   profile beyond it; those inputs are not compared.
 - **Position, jerk limit, moving states.** These rows are of a binary that is gone since 2026-12-26: `position_jerk_general`
-  [answers the same inputs](../spec/position-jerk-state-1dof.md#who-answers-it), with a proved end error of `2⁻⁴³` of the speed limit times the duration instead of `2⁻⁴⁹`.
+  answers the same inputs, with a proved end error of `2⁻⁴³` of the speed limit times the duration instead of `2⁻⁴⁹`.
 - **Speed for moving states: no current comparison.** In the [full benchmark](speed.md#the-moving-state-binaries) the
   versions of that time took 11 times (`position_jerk_state`) and 7 times (`position_jerk_general`) as long as Ruckig end to
   end, text included, and `velocity_state` and `position_state` about as long. All four have
@@ -109,7 +109,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   one, so since 2026-12-24 the specs allow a short motion too: the direct motion, and since 2026-12-25 for position from any state also the
   other motions that get further than all that take a little longer, where `T*` jumps between their end and
   the target by at least a thousandth of the duration, and that end is only a rounding error of the move away
-  ([reason](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)). At other inputs the answer is still the exact one.
+  ([reason](math.md#a-rounding-error-must-not-cost-a-detour)). At other inputs the answer is still the exact one.
   The counts here are from before that.
 
 ## Known differences that the checks accept
@@ -214,15 +214,12 @@ A stretch outside the limits that is shorter than a thousandth of the time passe
 |---|---:|---|
 | Velocity control, `with_duration` | 60,782 inputs, 47,537 in range | Ruckig met the requested time within the checker's tolerance on **33,575** inputs. On **13,962** it returned a longer profile because it treats the request as a minimum. |
 | Braking, proved bound and optimal stop | 24,749 states that can stop, 4,749 of them slowing down already | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **100.0000%**. A numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 24,749 states, with a worst relative difference of **4.2 × 10⁻⁹**. |
-| Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained in the spec](../spec/sync-ndof.md). |
+| Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained above](#known-differences-that-the-checks-accept). |
 
 The many-axis synchronization modes and per-axis settings have a separate exact reference and oracle run: see the
 [many-axes modes report](many-axes-modes.md) for the 12 disagreements found on 190 cases.
 
-The comparisons from any state are also in their specs, each with its known differences:
-[velocity](../spec/velocity-state-1dof.md), [position](../spec/position-state-1dof.md),
-[jerk-limited moving states](../spec/position-jerk-state-1dof.md) and
-[the general case](../spec/position-jerk-general-1dof.md). The verified binary for the general case
+The comparisons from any state, each with its known differences, are [above](#known-differences-that-the-checks-accept). The verified binary for the general case
 (`position_jerk_general`) is newer than the tables above and not in them. On CI's 20,019 generated cases its durations are
 within 1.88 ulp of the optimum and Ruckig's within 10.4, except for one case of identical states, where Ruckig takes 4 s and
 the optimum is 0. An earlier version was slower than Ruckig, end to end, text included: 25 µs against 3.8 µs a case on a

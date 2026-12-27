@@ -1,4 +1,4 @@
-"""Cases and an exact checker for rattle/fixed_duration_general (spec/fixed-duration-general.md).
+"""Cases and an exact checker for rattle/fixed_duration_general (spec/motion.md, "one joint in a given duration").
 
     python tests/check_fixed_duration_general.py cases [N] > build/fixed_general.txt
     python tests/check_fixed_duration_general.py check CASES RESULTS
@@ -6,10 +6,10 @@
 Every number of an answer is read as the binary64 value it prints. An accepted motion is checked on fractions: its two
 rows are driven phase by phase, with the limits decided at the ends of the phases and where the speed turns, and the
 end of their mix is compared with the target. There is no tolerance but the ones that the spec states. They are shares of
-the acceleration P that the answer names, and P is checked too: the solver finds no motion within P / 2 (guarantee 8), so none ends within 7 / 8 of
+the acceleration P that the answer names, and P is checked too: the solver finds no motion within P / 2 (`Last` of the contract), so none ends within 7 / 8 of
 the tolerance. That is tested on the exact reach, without the solver. An answer has one of two
 forms. In the form apart (row numbers from 3 on) P and the rows are those of the middle, between the ramps that remove and build up the
-end accelerations. The form whole is only right if the solver finds no middle (guarantee 9), and that is checked in the same way.
+end accelerations. The form whole is only right if the solver finds no middle (`Alone`), and that is checked in the same way.
 
 A refusal is checked at the end of its step, just after its beginning (which is not in it), and at every duration in it where the possible
 durations start or stop. Which durations are possible is decided exactly. How far a motion gets then is found by
@@ -35,7 +35,7 @@ SLACK = Q(1, 2**43)
 FLOOR = Q(1, 2**400)                                      # no lower limit on the acceleration is tried
 TINY = Q(1, 2**1022)
 # The solver finds every motion that ends within the whole tolerance, 2 of `reach`, but for the rounding of its rows. They are given an eighth for
-# that. The older guarantees 6 and 7 and a refusal speak of a quarter of the tolerance.
+# that. The clauses `Needed` and `NoMiddle` and a refusal speak of a quarter of the tolerance.
 FINDS = Q(7, 4)
 
 
@@ -277,7 +277,7 @@ def check_whole(joint, t, p, m, low, high):
     assert any(all(possible(s, x * j) for s in sides) for x in places(joint, t)), "no motion takes this long"
     x = (1 - Q(m)) * drive(joint, t, low) + Q(m) * drive(joint, t, high)
     assert abs(x - Q(joint[0])) <= 2 * reach(joint, Q(p), t), "misses the target"
-    # Guarantees 8 and 9, of which 6 and 7 are a part: the margin is larger, and the limit no smaller.
+    # `LastWhole` and `Alone`, of which `Needed` and `NoMiddle` are a part: the margin is larger, and the limit no smaller.
     if half >= FLOOR and half >= abs(Q(joint[2])) and half >= abs(Q(joint[4])):
         assert refused_rightly(under(given, half), t, half, FINDS), "half the limit would do"
     assert no_middle(given, t, first_limit(given, t)), "there is a middle"
@@ -300,7 +300,7 @@ def check_apart(joint, t, p, m, low, high):
     x = (1 - Q(m)) * ends[0] + Q(m) * ends[1]
     course = SLACK * v * lasting(joint, t)
     assert abs(x - d) <= min(2 * reach(narrow, Q(p), rest) + late * last, 2 * course), "misses the target"
-    if half >= FLOOR:                                      # guarantee 8, of which 6 is a part
+    if half >= FLOOR:                                      # `LastMiddle`, of which `Needed` is a part
         assert no_middle(joint, t, half), "half the limit would do"
 
 

@@ -126,7 +126,7 @@ def position_result(case, status, fields):
     require(0 <= 2*r <= t <= T_HI, "invalid phase durations")
     if requested:
         require(t == requested, "duration differs from request")
-        # Item 5 allows a margin, but the spec's range status says the crate decides D ≤ C exactly.
+        # The contract of rattle/position decides D ≤ C exactly.
         require(d <= room, "accepted a duration that the distance does not fit")
     if d == 0:
         require(r == k == 0 and (requested or t == 0), "invalid stationary profile")
@@ -330,7 +330,7 @@ def check(*args):
 
 
 # ---------------------------------------------------------------------------
-# Velocity control strict and oracle checker (spec/velocity-1dof.md)
+# Velocity control strict and oracle checker (docs/math.md, chapter 2)
 # ---------------------------------------------------------------------------
 
 def read_velocity_cases(path):
@@ -491,7 +491,7 @@ def check_velocity_results(cases, results):
 
 
 def velocity_markdown(name, r, worst_opt, n_cases):
-    lines = [f"# {name} against spec/velocity-1dof.md", "", f"{n_cases} cases.", "",
+    lines = [f"# {name} against the contract of rattle/velocity", "", f"{n_cases} cases.", "",
              "| Guarantee | Checked | Failed |", "|---|---:|---:|"]
     for item in sorted(r.checked):
         lines.append(f"| {item} | {r.checked[item]} | {len(r.failed[item])} |")
@@ -550,7 +550,7 @@ def close(pairs, tolerance=1e-8):
 
 # Each judge gets the case, Ruckig's code, its duration and the rest of its row. It returns the least duration, whether
 # everything but the duration is right, how far the duration may be off (as a share of the least one), and the name of a
-# difference that the spec lists.
+# difference that docs/ruckig-comparison.md lists.
 
 def judge_ramp(case, code, t, ends, travel, speed, limit, target):
     peak, end = ends

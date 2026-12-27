@@ -168,7 +168,7 @@ about a `motion_trajectory`, and with `motion_move_` for `motion_` the same abou
 
 - Limits are in `[1e-6, 1e9)`. Each may instead be infinity, for no limit, or 0, for what must never change
   ([more](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#a-joint-without-a-limit-or-with-a-limit-of-zero)), but not in `motion_plan_axes`, and for joints that arrive together
-  [not every kind](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/unlimited-and-zero-limits.md#joints-that-arrive-together) is possible.
+  [not every kind](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#promise-missing-limits-in-a-group) is possible.
 - With `j_max` infinite the target acceleration must be 0 and the current one is ignored.
 - Velocity control reaches the target velocity and acceleration, and ignores the target position and `v_max`.
 - States and targets must respect the limits (the current state to within a relative `1e-12`).

@@ -1,13 +1,13 @@
 # Motion: what this library promises
 
 This library computes how a robot joint gets from the state it is in to the state it should reach, as fast as its limits allow,
-for one joint or for any number of joints together. This page says which answers it gives and what they are worth. It does not say
-how they are found.
+for one joint or for any number of joints together. This page says which answers it gives and what they are worth. How they are
+found, and why nothing is faster, is in [docs/math.md](../docs/math.md).
 
 Chapters 1 and 2 have the definitions, the limits and the errors. Chapters 3 to 8 say what each function promises, for limits that
 are equal in both directions. Chapter 9 is about limits per direction, for one joint and for joints that arrive together, and about
 proved programs beside the library, such as one joint in a given duration. Chapter 10 is about equal bits and the work of a call. **All tolerances are in one table, in chapter 11, and all that is
-not proved is listed in chapter 12.** The older files of this folder still hold where a link leads to them.
+not proved is listed in chapter 12.**
 
 ## How to read this page
 
@@ -750,7 +750,8 @@ control the way `pf − p0`, are in one ratio to those of one of them, the **ref
 of these numbers may be off by a hair ([the table](#11-all-tolerances)).
 
 The ratio is told by the first of the numbers `v0`, `vf`, `af`, `a0` and the way, in this order, that is not 0 for all joints and
-by which all are on the line. A `v0` that is all rounding, at most what `a0` makes of it in `2⁻²⁰ s`, tells none. A joint without
+by which all are on the line, and the reference is the first joint with the largest of it, among those with a jerk limit if a joint
+of the line has one. A `v0` that is all rounding, at most what `a0` makes of it in `2⁻²⁰ s`, tells none. A joint without
 a jerk limit does not need its `a0` otherwise, but **pass such a joint with the acceleration that it has**: where neither speeds
 nor targets nor ways tell its ratio, that acceleration does, and without it the answer is `Line`.
 
@@ -778,8 +779,8 @@ the others take. After its own end it holds its target.
 
 ### Promise: off means not planned
 
-A joint that is `Off` goes on at its current acceleration, `v = v0 + a0·t`, for ever. Its target and limits are not read, and none
-of its limits is promised. Only its current state has to be finite. It never changes another joint's motion.
+A joint that is `Off` goes on at its current acceleration for ever: `v = v0 + a0·t` and `p = p0 + v0·t + a0·t²/2`, with `a0` also
+where it has no jerk limit. Its target and limits are not read, and none of its limits is promised. Only its current state has to be finite. It never changes another joint's motion.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Drifts`).
 
@@ -980,7 +981,8 @@ minimum duration* and *whole cycles* say.
   planned as a group of one, so two such joints can end at different times. A joint that stands, or is off, does not read it.
 - **It counts from the cycle that plans**, and a way back is part of what it counts (chapter 4). While the request stays the same,
   the minimum is not counted down. A new timing plans every joint again. A new target plans the joints that it plans anyway, and
-  the minimum counts in full for those, as it does for all after a release. A stop has no timing.
+  the minimum counts in full for those, as it does for all after a release. So with a target that changes in every cycle the end
+  moves on: to arrive at a fixed instant, pass the time that is left. A stop has no timing.
 - **With whole cycles `finished` comes in exactly the planned cycle**, and its command is that of the target. For this a `t` below
   `T`, but above the binary64 number before `T`, counts as `T`. If the cycle time changes on the way, the end can lie between two
   cycles. One case is excepted: a joint that its way back alone leaves at rest on its target has arrived then, also before the
@@ -1070,8 +1072,9 @@ and limits), and the current state is exactly the state that the held motion has
 binary64 number `k·δ`. And then `replan` does go on, unless a new motion would be strictly shorter than what is left of the old
 one. An error is returned only where going on is not allowed, and the motion held is then unchanged.
 
-If the caller passes back what it was given, the time that is left shrinks by at least `δ` in every cycle, so the joint arrives
-when the first motion would have, or before; rounding can add one cycle.
+If the caller passes back what it was given, and `sample` answers in every cycle (no state is too large for binary64), the time that
+is left shrinks by at least `δ` in every cycle, so the joint arrives when the first motion would have, or before; rounding can add
+one cycle.
 
 What `replan` answers keeps to the limits of the new input with the bounds of the table in chapter 3, on a way back with those of
 chapter 4, and to each limit by itself where they differ by direction (chapter 9). For a kept motion this holds if the motion held
@@ -1085,7 +1088,8 @@ to a jump*, and near a jump of the least time (chapter 3) the joint may never ar
 and nothing is promised about when that arrives.
 
 - **Contract:** `motion replan` (`Replanned`); `outside replan` (`Replanned`, `Safe`).
-- **Theorem:** `arrives` in [Arrives.antt](../rattle/motion/proofs/Arrives.antt), for up to `2⁵³` cycles.
+- **Theorem:** `arrives`, for up to `2⁵³` cycles: for motions without a way back in [motion](../rattle/motion/proofs/Arrives.antt), and
+  for all, with the way back counted in the time that is left, in [outside](../rattle/outside/proofs/Arrives.antt).
 
 ### What the loop does not do
 
@@ -1333,7 +1337,8 @@ The move of the example in chapter 6 (0 to 1 m, limits 1 and 1, no jerk limit) h
 
 ### Promise: the library takes limits per direction
 
-`v_min` and `a_min` are the limits in the negative direction. **0, of either sign, means the same as the other direction**, and so
+`v_min` and `a_min` are the limits in the negative direction, for a joint that can do more one way than the other, such as one that
+carries a weight up and down. **0, of either sign, means the same as the other direction**, and so
 does `−v_max` or `−a_max`: then every chapter before this one holds as it stands, and the answers have the same bits as without
 the two. (In Python leave them out for this, or write the negated limit; next to a limit that is not 0,
 0 is refused there.)
@@ -1420,7 +1425,7 @@ What a way back into such limits needs, and what of it there is:
 |---|---|---|---|
 | by position, with a range of speeds that is not very narrow, `2·j_max·(v_max − v_min) ≥ max(a_max, \|a_min\|)²` | as for equal limits, at the acceleration limit of its direction | the program `recovery recover`, proved | the step from its end to the main part with a bound on the rounding; the joints of a group that wait for it; the contracts of both control loops |
 | by position, with a narrower range | not worked out: as for a wide range it could pass the other speed limit | that a shortest one exists, in Lean | the program and its proof, and all of the line above |
-| by velocity, and a stop | the acceleration goes straight to its limit, in `(a0 − a_max)/j_max` | the formula ([spec](limits-and-durations.md#2-a-current-state-outside-the-limits)) | the same step and contracts |
+| by velocity, and a stop | the acceleration goes straight to its limit, in `(a0 − a_max)/j_max` from above and in `(a_min − a0)/j_max` from below | the formula | the same step and contracts |
 | on a line | that of the reference, with both limits of a joint exchanged if its ratio is negative | nothing | the first line for the reference, that the others end within their own limits, and a bound on how far they pass them on the way |
 
 - **Lean:** `Recovery.recovery_isLeast`, `Recovery.exists_stop`.

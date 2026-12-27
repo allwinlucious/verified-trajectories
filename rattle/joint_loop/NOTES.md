@@ -1,6 +1,6 @@
 # The online control loop, for several joints
 
-[Specification](../../spec/many-axes-loop.md)
+[Specification](../../spec/motion.md#promise-each-joint-keeps-its-own-motion)
 
 `update` is called once per control cycle with any number of joints, each with an input as for `plan` and a mode. It returns the state to
 command for each of them. `protective_stop` makes every joint brake whatever the input says, until `release`.
@@ -38,7 +38,7 @@ need it to arrive: it never plans a joint again whose request is unchanged and w
   answer `no-replan` in [`tests/attacks/joint_loop`](../../tests/attacks/joint_loop/proofs/Refused.antt), and `Model.keeps` in the checker.
 
 **Threads.** A call writes in the places that the caller gives, so calls on one controller must not overlap, or a stop is lost. The Python wrapper has a lock; C callers
-have [two ways](../../spec/many-axes-loop.md#the-protective-stop).
+have [two ways](../../spec/motion.md#6-the-control-loop).
 
 **Memory.** A cycle that follows works in the caller's places and asks for no memory: `sample`, `ended` and `jerk` compute their exact numbers in buffers of fixed size, as in the one-joint loop, also for a motion that a joint shares with its group.
 That is tested for three joints, with motions of their own and as a group, and not proved ([`tests/check_cycle_cost.py`](../../tests/check_cycle_cost.py)). A cycle that plans does ask: `plan_joints` returns a list, and the comparison of the speeds
@@ -115,7 +115,7 @@ These are measurements of a few motions, not a bound. **A new target for a group
 durations.
 
 **Planning a group in motion** was measured again on the same PC with a load of 3 to 7 from other work. *Before* has the
-[limits raised against a detour](../../spec/library-and-online-loop.md#a-start-that-misses-a-limit-by-its-rounding), which cost a second solve where a start and a target are in motion, but not yet the faster search: *now* enclosures are
+[limits raised against a detour](../../spec/motion.md#promise-a-start-next-to-a-jump), which cost a second solve where a start and a target are in motion, but not yet the faster search: *now* enclosures are
 asked before exact numbers, and guesses in binary64 say where a search starts ([how](../fixed_duration_general/NOTES.md#enclosures-first)). The medians of one size are 3.7 to 6.4 times as fast in each of three runs.
 [`tests/time_groups.cpp`](../../tests/time_groups.cpp) calls `motion_plan_joints` of both libraries in turn on the same random groups, each joint with limits of its own and half of the targets at rest.
 Next to a joint that a zero limit lets only go on, or whose speed jumps, nothing changes: such a joint is solved without enclosures and guesses (`group_motion` gives it its motion, and `fixed_duration_state` that of

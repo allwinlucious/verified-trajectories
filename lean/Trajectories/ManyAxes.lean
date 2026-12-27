@@ -1,5 +1,5 @@
 /-
-spec/many-axes-modes.md: the common duration of many axes.
+docs/math.md, chapter 6: the common duration of many axes.
 
 - A common duration always exists under the validity conditions, so the least one is attained with no
   nonemptiness hypothesis (position control with and without a jerk limit, velocity control, and groups that

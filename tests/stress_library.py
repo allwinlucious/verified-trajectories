@@ -2,7 +2,7 @@
 
     python tests/stress_library.py LIBRARY [--seconds 50] [--jobs 4] [--seed 1] [--ruckig HARNESS] [--out FILE]
 
-The model here is written from "The first version" of spec/library-and-online-loop.md. For each input it says which
+The model here is written from chapters 2 to 4 of spec/motion.md. For each input it says which
 error is due, reads the phases off the trajectory's words, and checks in rational arithmetic: the limits at every
 time, the end state against the table of the row that answered, the duration against the least time under the
 effective limits, that the words repeat the input, and that `sample` and `duration` return the exact values rounded
@@ -418,7 +418,7 @@ class Library:
         return self.lib.motion_duration(raw, out), out.value
 
 
-# ---- A start that misses a limit by its rounding: the section of that name in spec/library-and-online-loop.md.
+# ---- A start that misses a limit by its rounding: "a start next to a jump" in spec/motion.md.
 
 CAP = 1024  # the largest raise, in binary64 numbers
 TOP = math.nextafter(1e9, 0)  # the largest limit
@@ -558,7 +558,7 @@ def applied(x, limit_):
 
 
 def open_problem(case):
-    """What spec/unlimited-and-zero-limits.md asks for: an error or "still", or (kind, numbers) for its own checker."""
+    """What spec/motion.md, chapters 2 and 3, asks for with infinite and zero limits: an error or "still", or (kind, numbers) for its own checker."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     if control == "velocity" and j == INF:
         if not all(map(math.isfinite, (p0, v0, vf))) or af != 0:
@@ -770,7 +770,7 @@ def check_grid(library, case, plan, row, raw, T, n=24):
         before, last = t, got and tuple(map(Q, got))
 
 
-# ---- A start outside the limits (spec/start-outside.md)
+# ---- A start outside the limits (spec/motion.md, chapter 4)
 
 def number(word):
     return struct.unpack("d", struct.pack("Q", word))[0]
@@ -798,7 +798,7 @@ def refused(case):
 
 
 def stood(case):
-    """What the way back is asked for (point 11 of spec/start-outside.md): without a speed limit only the acceleration comes back, and
+    """What the way back is asked for (spec/motion.md, chapter 4): without a speed limit only the acceleration comes back, and
     without an acceleration limit it takes the largest number below 1e9."""
     control, *middle, v, a, j = case
     return ("velocity" if v == INF else control, *middle, v, min(a, open_limits.INSTEAD), j)
@@ -833,8 +833,8 @@ def seconds_back(case):
 
 
 def left_over(case):
-    """What the rounding of the times of the way back can leave at its end, as a share of what the spec allows (`Fine`, point 5 of
-    spec/start-outside.md): a start for which it is above 1 is refused."""
+    """What the rounding of the times of the way back can leave at its end, as a share of what the spec allows (`Fine` in
+    rattle/outside/specs/Lib.antt): a start for which it is above 1 is refused."""
     control, *_, v, a, j = case
     times = times_back(case)
     if times is None:
@@ -967,7 +967,7 @@ def check_outside(library, case, code, raw, rng):
     e = Q(1, 2**50)
     if raw.lead == 2:
         slip, over = Q(0), Q(a)*check_recovery.gap(d2)
-    else:  # `slip` and the most that `tol` can be, of spec/recovery-1dof.md
+    else:  # `slip` and the most that `tol` can be, of rattle/outside/specs/Lib.antt
         slip = Q(j)*check_recovery.gap(d1)
         over = (slow + 2*slip)*(2*check_recovery.gap(d1) + check_recovery.gap(d2)) + slip*d2 if control == "position" else 0
     fast = abs(Q(v0)) + (Q(v) if control == "position" else 0) + (0 if j == INF else (abs(Q(a0)) + Q(a))**2/Q(j))

@@ -47,7 +47,7 @@ RECORDED = [
 ]
 
 B = 2.0**-20
-# "The first version" of the spec, rule by rule: (case, what `plan` returns, the row that answers).
+# The spec, rule by rule: (case, what `plan` returns, the row that answers).
 RULES = [
     # Which solver answers.
     ((V, 0., 1., 9., 5., 2., 0., 1., 1., INF), "ok", "velocity"),

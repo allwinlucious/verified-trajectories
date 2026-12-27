@@ -2,7 +2,7 @@
 
 One joint whose user left out the speed or the acceleration limit, or set a limit to zero. The crate has no solver of its own: it calls
 [`velocity_state`](../velocity_state/NOTES.md#position-control-without-a-jerk-limit) or [`position_jerk_general`](../position_jerk_general/NOTES.md) once, with a limit that they take in place of the one
-that is not there, and then checks that this changed nothing. [spec/unlimited-and-zero-limits.md](../../spec/unlimited-and-zero-limits.md) says in words what
+that is not there, and then checks that this changed nothing. [The specification](../../spec/motion.md#promise-a-missing-limit-is-no-limit) says in words what
 [`specs/Lib.antt`](specs/Lib.antt) says in AnTT. Everything is proved: no axioms, no unproved modules.
 
 | Function of [`plan`](src/plan.rt) | For |
@@ -15,7 +15,7 @@ that is not there, and then checks that this changed nothing. [spec/unlimited-an
 ## What is proved
 
 All functions are total on any binary64 words, so they never panic and always return. A *motion* is any motion under the limits as given; an infinite limit asks
-nothing of it. The spec has two ordered tables that give every input exactly one kind (`PositionKind`, `RateKind`), and each answer names the kind that it is for.
+nothing of it. Two ordered tables give every input exactly one kind (`PositionKind`, `RateKind`), and each answer names the kind that it is for.
 
 | Result | Kind | What is proved |
 |---|---|---|
@@ -93,4 +93,4 @@ The comparison fails, also in CI, if a result of Ruckig that reaches the target 
 - Steady motions with a speed or acceleration below 1e-6 or from 1e9 on: `velocity_state` takes no such limit, so they are `LimitRange`.
 - Some moves with a jerk limit and no speed limit, with or without an acceleration limit, whose peak speed is between about 1/4 of 1e9 and 1e9: the check is not sharp
   there. With an acceleration limit this needs one above about 2.8e5. With a speed limit only moves with `v·j` above about 5e17 can be refused.
-- Several joints (see [`group_motion`](../group_motion/NOTES.md)), limits per direction, a given duration, states outside the limits. `plan` of the library calls the crate for one joint and refuses finite limits from 1e9 on ([spec](../../spec/unlimited-and-zero-limits.md#in-the-library)).
+- Several joints (see [`group_motion`](../group_motion/NOTES.md)), limits per direction, a given duration, states outside the limits. `plan` of the library calls the crate for one joint and refuses finite limits from 1e9 on ([spec](../../spec/motion.md#promise-a-missing-limit-is-no-limit)).

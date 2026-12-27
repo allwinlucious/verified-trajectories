@@ -1,4 +1,4 @@
-/* Every function of the C interface under changed floating-point settings (spec/floating-point-settings.md): each other rounding mode,
+/* Every function of the C interface under changed floating-point settings (spec/motion.md, chapter 2): each other rounding mode,
  * flush-to-zero, denormals-are-zero, and all of them together. A call has to return MOTION_FLOAT_SETTINGS, leave every byte of the
  * caller's memory and the control word MXCSR as they were, and answer again, with the same bytes, once the settings are restored.
  * Rattle's logic knows only the default settings, so no proof can say this.
