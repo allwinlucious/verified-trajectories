@@ -427,15 +427,15 @@ other libraries solve the problem. This is the brief, so anyone can see what was
 
 ### The brief
 
-As the first crate got it. Each problem had a page of its own then, this one [`spec/velocity-1dof.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/velocity-1dof.md), and the script that
-proved on a remote host was [`jobs/prove_job.sh`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/jobs/prove_job.sh):
+As the first crate got it, with the paths of that time. Each problem had a page of its own then, this one [`spec/velocity-1dof.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/velocity-1dof.md), and
+[`jobs/prove_job.sh`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/jobs/prove_job.sh) proved a crate on a remote host:
 
 > Implement `spec/velocity-1dof.md` in Rattle, in a crate in `rattle/`: the functions `fastest` and
 > `with_duration` with contracts that state the spec's phase 1 guarantees, proofs that Rattle checks, and
 > the binary `velocity` of the section "The program, for tests". Work from the spec, Rattle's skills and
 > Rattle's repository only; do not look at any other trajectory library. Build and prove with
 > `jobs/prove_job.sh` on the remote host, and iterate until the build passes with no unproved modules and
-> no axioms of your own. Then run the binary on `tests/checks/cases.py`'s cases and check it with `tests/checks/check.py
+> no axioms of your own. Then run the binary on `tests/cases.py`'s cases and check it with `tests/check.py
 > --strict`. Where the spec is ambiguous or can't be proved as written, stop and report it rather than
 > weakening a contract.
 
