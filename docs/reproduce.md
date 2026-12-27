@@ -283,11 +283,11 @@ docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests &
 
 ```sh
 examples/run.sh front-page                                      # the two figures of docs/math.md on the fastest move, and the rail's
-docker compose run --rm py python tools/benchmark.py front-page # the speed figure of docs/performance.md, from docs/benchmark-native.json
+docker compose run --rm py python tools/benchmark.py front-page # the speed figure of docs/performance.md, from docs/data/benchmark-native.json
 docker compose run --rm py python tools/benchmark.py animate
 examples/blender/run.sh humanoid final 1800 128                 # the README's two loops; needs Blender
 examples/blender/run.sh arm final 1800 128
-docker compose run --rm py python tools/benchmark.py ruckig     # from docs/ruckig-range.json
+docker compose run --rm py python tools/benchmark.py ruckig     # from docs/data/ruckig-range.json
 ```
 
 Each figure command writes a light and a dark version, which the docs embed for GitHub's light and dark pages.
@@ -381,7 +381,7 @@ With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) r
 `moving_axes_general`, `durations`, `recovery`, `queries` or `unlimited`) on eight kinds of cases,
 714,391 when the figures were last made, checks every answer strictly, the least durations included, and redraws the figure of the wiki's first page. It takes a few
 minutes. The number of cases, the SHA-256 of each binary and the three moves of the figure are in
-[`readme-figures.json`](readme-figures.json).
+[`readme-figures.json`](data/readme-figures.json).
 
 [`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the same six binaries with Ruckig over their whole input
 range ([results](performance.md#the-eight-binaries-over-their-whole-input-range)); [`tools/ruckig_replay.py`](../tools/ruckig_replay.py) then replays both

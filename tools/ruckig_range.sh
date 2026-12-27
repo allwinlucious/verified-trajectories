@@ -4,7 +4,7 @@
 #     tools/ruckig_range.sh            (needs the crates built, see docs/reproduce.md)
 # BIN: where the rattle service finds the binaries. PROJECT: the Docker project that holds Rattle's build cache.
 # PROGRAMS: only these, for example PROGRAMS=brake; the other records are kept.
-# Writes docs/ruckig-range.json.
+# Writes docs/data/ruckig-range.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=${BIN:-/work/rattle/bazel-bin}
@@ -67,7 +67,7 @@ python - <<'END'
 import json
 from pathlib import Path
 W = Path('$W')
-record = Path('docs/ruckig-range.json')
+record = Path('docs/data/ruckig-range.json')
 out = json.loads(record.read_text())
 out['sha256'].update(line.split() for line in (W / 'sha256').read_text().splitlines())
 for p in '$PROGRAMS'.split():

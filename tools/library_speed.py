@@ -1,6 +1,6 @@
 """Times the C library, its Python wrapper and multi_axis, on native x86-64 Linux with the crates built.
 
-    docker compose run --rm rattle python3 tools/library_speed.py --json docs/library-speed.json
+    docker compose run --rm rattle python3 tools/library_speed.py --json docs/data/library-speed.json
 
 The motions are those of tests/check_library.py; multi_axis plans one seeded move of 7 and one of 30 axes.
 Reported: the median over the runs with min and max, of the mean time per call.

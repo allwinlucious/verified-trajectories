@@ -3,7 +3,7 @@
     examples/run.sh front-page --only fastest
 
 In blue, a move computed by the proved binary position_jerk: 1 m from rest to rest, its phases as recorded in
-docs/readme-figures.json. In red, three attempts that arrive sooner. Each is the same kind of profile, worked out here
+docs/data/readme-figures.json. In red, three attempts that arrive sooner. Each is the same kind of profile, worked out here
 in ordinary Python to arrive at the earlier time by raising one of the three limits and keeping the other two, so it
 breaks exactly that one. `check` tests this in exact arithmetic. The attempts are examples: that *no* motion within the
 limits arrives sooner is the theorem (lean/Trajectories/PositionJerk1D.lean, `fastest_isLeast`).
@@ -45,7 +45,7 @@ LENGTH = SAY + DRAW + LOOK + 3 * (PUSH + HOLD + BACK)
 
 def proved():
     """The binary's answer and its limits."""
-    moves = json.loads((ROOT / "docs" / "readme-figures.json").read_text())["moves"]
+    moves = json.loads((ROOT / "docs" / "data" / "readme-figures.json").read_text())["moves"]
     move = next(m for m in moves if m["program"] == "position_jerk")
     return JointMotion(0.0, 0.0, [tuple(p) for p in move["phases"]]), tuple(move["limits"])
 

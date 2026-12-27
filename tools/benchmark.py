@@ -41,7 +41,7 @@ from matplotlib.patches import FancyBboxPatch  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 BUILD, MEDIA = ROOT / "build", ROOT / "docs" / "media"
-WORK, DATA = BUILD / "readme", ROOT / "docs" / "readme-figures.json"
+WORK, DATA = BUILD / "readme", ROOT / "docs" / "data" / "readme-figures.json"
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 import common  # noqa: E402
@@ -878,8 +878,8 @@ def orange(theme):
 
 
 def state_speed_main():
-    """Time per case of the two faster any-state binaries before and after, from docs/state-speed.json."""
-    times = json.loads((ROOT / "docs" / "state-speed.json").read_text())["us_per_case"]
+    """Time per case of the two faster any-state binaries before and after, from docs/data/state-speed.json."""
+    times = json.loads((ROOT / "docs" / "data" / "state-speed.json").read_text())["us_per_case"]
     bar_chart("state-speed", ((.92, "Time per case, before and after"),
                               (.84, "End to end on an x86-64 cloud machine. Shorter is faster.")),
               ["Velocity from any state", "Position from any state"],
@@ -890,8 +890,8 @@ def state_speed_main():
 
 
 def sample_speed_main():
-    """Time per call of the library's sample before and after, from docs/sample-speed.json."""
-    rows = json.loads((ROOT / "docs" / "sample-speed.json").read_text())["motions"]
+    """Time per call of the library's sample before and after, from docs/data/sample-speed.json."""
+    rows = json.loads((ROOT / "docs" / "data" / "sample-speed.json").read_text())["motions"]
     bar_chart("sample-speed", ((.93, "Time per sample, before and after"),
                                (.88, "Same output, bit for bit. Mean per call, native x86-64 cloud machine. Shorter is faster.")),
               [row["label"] for row in rows],
@@ -903,8 +903,8 @@ def sample_speed_main():
 
 
 def cycle_speed_main():
-    """The usual and the slowest call of a control cycle in three libraries, from docs/cycle-speed.json."""
-    parts = json.loads((ROOT / "docs" / "cycle-speed.json").read_text())["parts"]
+    """The usual and the slowest call of a control cycle in three libraries, from docs/data/cycle-speed.json."""
+    parts = json.loads((ROOT / "docs" / "data" / "cycle-speed.json").read_text())["parts"]
     rows = [(part["label"], which, part[which]) for part in parts for which in ("usual", "slowest")]
     bar_chart("cycle-speed", ((.96, "A call of the control cycle: the usual one and the slowest"),
                               (.93, "Same output, bit for bit. Each call at its fastest of five passes, native x86-64 cloud "
@@ -919,8 +919,8 @@ def cycle_speed_main():
 
 
 def ruckig_main():
-    """Median and 99th-percentile duration error of both, from docs/ruckig-range.json (tools/ruckig_range.sh)."""
-    results = json.loads((ROOT / "docs" / "ruckig-range.json").read_text())["results"]
+    """Median and 99th-percentile duration error of both, from docs/data/ruckig-range.json (tools/ruckig_range.sh)."""
+    results = json.loads((ROOT / "docs" / "data" / "ruckig-range.json").read_text())["results"]
     rows = [(PROGRAMS[p][0], results[p]["wide"]["groups"]["fastest"]) for p in PROGRAMS]
     for name, theme in THEMES.items():
         apply_theme(plt, theme)
@@ -959,9 +959,9 @@ def ruckig_main():
 
 
 def front_page_main():
-    """The speed figure of docs/performance.md, from docs/benchmark-native.json: the closed-form solvers. docs/performance.md says
+    """The speed figure of docs/performance.md, from docs/data/benchmark-native.json: the closed-form solvers. docs/performance.md says
     which binaries were timed."""
-    results = json.loads((ROOT / "docs" / "benchmark-native.json").read_text())
+    results = json.loads((ROOT / "docs" / "data" / "benchmark-native.json").read_text())
     names = {"velocity": "Change of speed", "position": "Move, rest to rest", "scurve": "Change of speed, jerk limit",
              "position_jerk": "Move, rest to rest, jerk limit", "brake": "Emergency stop, jerk limit"}
     rows = [(names[p["phase"]], *((p["both_solved"] or p)[k]["median_ns"] for k in ("rattle_solver", "ruckig_solver")))
@@ -1194,7 +1194,7 @@ STATES = {  # glyph, legend label
 }
 
 
-def load_status_config(path=ROOT / "docs" / "status.toml"):
+def load_status_config(path=ROOT / "docs" / "data" / "status.toml"):
     with open(path, "rb") as f:
         return tomllib.load(f)
 
@@ -1254,8 +1254,8 @@ def draw_status_matrix(ax, cfg, cells, changed, title, subtitle, theme):
 
 
 def general_speed_main():
-    """Mean time per call of the general jerk-limited solver after each step, from docs/general-solver-native.json."""
-    data = json.loads((ROOT / "docs" / "general-solver-native.json").read_text())
+    """Mean time per call of the general jerk-limited solver after each step, from docs/data/general-solver-native.json."""
+    data = json.loads((ROOT / "docs" / "data" / "general-solver-native.json").read_text())
     rows = data["classes"]
     for name, theme in THEMES.items():
         apply_theme(plt, theme)

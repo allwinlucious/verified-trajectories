@@ -47,7 +47,7 @@ def write_requests(name):
 
 def record(name):
     demo, asked = requests(name)
-    measured = json.loads((EXAMPLES.parent / "docs" / "readme-figures.json").read_text())["programs"]
+    measured = json.loads((EXAMPLES.parent / "docs" / "data" / "readme-figures.json").read_text())["programs"]
     measured = {row.get("binary", name): row for name, row in measured.items()}
     sums = dict(line.split() for line in (SOLVER / "sha256").read_text().splitlines())
     answers = {}
@@ -57,8 +57,8 @@ def record(name):
         note = ""
         if program in measured:
             same = sums[program] == measured[program]["sha256"]
-            note = (", the one measured in docs/readme-figures.json" if same else
-                    ", NOT the one measured in docs/readme-figures.json")
+            note = (", the one measured in docs/data/readme-figures.json" if same else
+                    ", NOT the one measured in docs/data/readme-figures.json")
         print(f"{program}: {len(lines)} answers from binary {sums[program][:12]}...{note}")
     if demo.planner.answers and demo.planner.answers != answers:
         print("the answers differ from the recorded ones")

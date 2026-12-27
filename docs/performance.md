@@ -27,7 +27,7 @@ All are x86-64 and run without emulation, unless a section says otherwise.
 ## The closed-form solvers and Ruckig
 
 Measured on 2026-12-24 on the Ryzen PC, one machine on one day, with binaries built and proved there. Raw timings and
-binary SHA-256 digests are in [`benchmark-native.json`](benchmark-native.json).
+binary SHA-256 digests are in [`benchmark-native.json`](data/benchmark-native.json).
 
 - **Ruckig:** [`oracle/ruckig/harness.cpp`](../oracle/ruckig/harness.cpp), Ruckig commit
   `4b30fdc917360740092b6a07baa263876d9ba15d`, `g++ -std=c++17 -O3 -DNDEBUG` (sha256
@@ -102,7 +102,7 @@ meets; Ruckig returns a longer profile for those.
 `brake` got a new, more accurate algorithm, and `velocity` now skips an exact comparison that it rarely needs. Both were
 timed on three rented machines, named by the model number that Linux reports: solver only, 9 runs, median with min–max,
 ns a call. Ruckig was not timed there, and these numbers do not compare with the Ryzen PC's, which is faster. Old and
-new, every run and the SHA-256 of each program and case file: [`stop-speed.json`](stop-speed.json).
+new, every run and the SHA-256 of each program and case file: [`stop-speed.json`](data/stop-speed.json).
 
 | Inputs | Machine | Old | New | Old, built with `o3 = True` |
 |---|---|---:|---:|---:|
@@ -132,7 +132,7 @@ but over the whole range the unproved one is 13 to 35% slower. For the new veloc
 
 **A stop during a stop** was made faster later the same day, with float tests for states that slow down already. One
 rented machine (AMD EPYC 7763), both proved programs with `o3 = True`, solver only, 9 runs in turn, median with min–max
-per call ([every run](stop-during-stop-speed.json)):
+per call ([every run](data/stop-during-stop-speed.json)):
 
 | Inputs | Before | After |
 |---|---:|---:|
@@ -179,7 +179,7 @@ about 15 ms.
 
 [`position_jerk_general`](../rattle/position_jerk_general/), mean µs a call of the compiled and proved binary,
 printing included, 300 cases of each class (129 edge cases), measured on 2026-12-24
-([data](general-solver-native.json)). This is before the rule at a jump.
+([data](data/general-solver-native.json)). This is before the rule at a jump.
 
 | Cases | Modal: mean | Modal: median | Xeon Gold: mean | Xeon Gold: median |
 |---|---:|---:|---:|---:|
@@ -251,7 +251,7 @@ any length, and searched each of the three values among all binary64 numbers. It
 [floating-point guess](../rattle/motion/src/guess.rt), and takes the exact numbers only where a comparison is not known,
 with the same output bit for bit on 1.1 million samples: of planned motions, at the ends of their phases, at odd times
 and of made-up words. That made it 11 to 17 times faster. Measured on 2026-12-24 on Modal, both libraries in turn, 3
-rounds of 7 runs each, median with min–max of the mean time per call ([data](sample-speed.json)):
+rounds of 7 runs each, median with min–max of the mean time per call ([data](data/sample-speed.json)):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/sample-speed-dark.png">
@@ -282,7 +282,7 @@ so close to a binary64 number that an enclosure cannot tell on which side. On wo
 ### An earlier library, and several axes
 
 The Ryzen PC timed the library and `multi_axis` only in older versions, from C++ with no text and from Python
-([data](library-speed.json)). There `sample` took 18–66 µs and `multi_axis` milliseconds; both are far faster now. On a shared cloud machine (2026-12-24, least of nine runs) `together` of `multi_axis` took 0.72 µs for 1 axis, 6.3 µs
+([data](data/library-speed.json)). There `sample` took 18–66 µs and `multi_axis` milliseconds; both are far faster now. On a shared cloud machine (2026-12-24, least of nine runs) `together` of `multi_axis` took 0.72 µs for 1 axis, 6.3 µs
 for 7 and 27 µs for 30 on ordinary moves, and `straight` 0.80, 4.9 and 20 µs.
 `fixed_duration_general` and `moving_axes_general` have not been timed natively.
 
@@ -314,7 +314,7 @@ Plans that take longer have their times where they are explained: [limits per di
 the C library, each call at its fastest of five passes, so that what is left is the work of the call and not
 an interruption. Three libraries in turn, three rounds, all with the same bits: one with the exact numbers on the heap (commit
 `c2c8fd3`), one with them in arrays that are returned by value (`2c32083`), and one with numbers that the caller lends (`97a36939`). Native x86-64,
-Intel Xeon 2.20 GHz, two cores of a shared cloud machine, 2026-12-25 ([data](cycle-speed.json)).
+Intel Xeon 2.20 GHz, two cores of a shared cloud machine, 2026-12-25 ([data](data/cycle-speed.json)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/cycle-speed-dark.png">
@@ -339,8 +339,8 @@ A sample of a shared motion takes 6.3 µs in the usual case where it took 3.6 µ
 
 The general solver took 1.2–5.1 ms a call by class of input on the Xeon Gold at first: about 97% of a call went into
 searches that tried 64 binary64 words one after the other, each with exact integers of about 34 limbs, and up to 275.
-The changes below kept its output. Data: [`general-solver-native.json`](general-solver-native.json), the
-[study's measurements and unproved prototypes](general-solver-speed.json) with their [figure](media/general-solver-speed-light.png), and a
+The changes below kept its output. Data: [`general-solver-native.json`](data/general-solver-native.json), the
+[study's measurements and unproved prototypes](data/general-solver-speed.json) with their [figure](media/general-solver-speed-light.png), and a
 [figure of the steps](media/general-solver-native-light.png).
 
 ### Guesses before exact probes
@@ -370,7 +370,7 @@ It took about 10 ms a case under emulation, because exact numbers kept zero limb
 searches visited tiny durations, where those numbers are longest; canonical numbers and guesses brought the mean of its
 20,046 cases from 9,646 to about 90 µs on a native Xeon at 2.1 GHz ([figure](media/pjstate-speed-light.png)). Every
 measured step, the times before by class of input and for edge inputs, and those of an unproved C prototype are in
-[`pjstate-speed.json`](pjstate-speed.json).
+[`pjstate-speed.json`](data/pjstate-speed.json).
 
 ### Velocity and position from any state
 
@@ -385,7 +385,7 @@ The same changes (64-bit limbs, sums aligned to the larger exponent, guesses fir
 | fewer copies and reallocations | 3.2 µs | 3.2 µs |
 
 A separate run on a Modal machine, end to end, went from 228.25 and 259.29 µs to 7.56 and 6.76 µs, beside 7.99 and
-6.66 µs for the Ruckig harness of that day, 2026-12-23 ([data](state-speed.json), [figure](media/state-speed-light.png)).
+6.66 µs for the Ruckig harness of that day, 2026-12-23 ([data](data/state-speed.json), [figure](media/state-speed-light.png)).
 
 ## The eight binaries over their whole input range
 
@@ -397,8 +397,8 @@ continuous integration gives Ruckig, random cases over the whole accepted range 
 to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **409,270 cases**, of
 which Ruckig answers 398,807. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
 for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers. The guaranteed stop was compared again later that day, under emulation, when it
-began to accept every state that can stop. All its inputs now cover those states too. Raw results: [ruckig-range.json](ruckig-range.json),
-[ruckig-replay.json](ruckig-replay.json).
+began to accept every state that can stop. All its inputs now cover those states too. Raw results: [ruckig-range.json](data/ruckig-range.json),
+[ruckig-replay.json](data/ruckig-replay.json).
 
 ### Durations
 
@@ -694,7 +694,7 @@ are of the current sources, not of the versions above.
   ```
 
 - **The library:** `docker compose run --rm rattle python3 tools/library_speed.py --json build/library-speed.json`, with
-  the crates built. [`library-speed.json`](library-speed.json) is the record of an older run.
+  the crates built. [`library-speed.json`](data/library-speed.json) is the record of an older run.
 - **The other measurements** (general solver, stop during a stop, jumps) have no script of their own in the repository;
   their data files and the text above say how they were made.
 

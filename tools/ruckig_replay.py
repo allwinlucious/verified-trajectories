@@ -1,5 +1,5 @@
 """Second look at tools/ruckig_range.sh's cases: both sides' end states in exact arithmetic, Ruckig's limits in
-exact arithmetic, and the large duration differences sorted by kind. Writes docs/ruckig-replay.json. Run after ruckig_range.sh (it reads build/ruckig-range/):
+exact arithmetic, and the large duration differences sorted by kind. Writes docs/data/ruckig-replay.json. Run after ruckig_range.sh (it reads build/ruckig-range/):
 
     docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruckig_replay.py [PROGRAM ...]
 
@@ -226,7 +226,7 @@ def chunk(job):
 
 
 def main():
-    record = ROOT / "docs" / "ruckig-replay.json"
+    record = ROOT / "docs" / "data" / "ruckig-replay.json"
     result = json.loads(record.read_text())
     with ProcessPoolExecutor() as pool:
         for program in sys.argv[1:] or PROGRAMS:

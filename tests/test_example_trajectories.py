@@ -44,7 +44,7 @@ class RecordedAnswers(unittest.TestCase):
                 self.check(VerifiedPlanner(ANSWERS), line)
 
     def test_answers_come_from_the_measured_binaries(self):
-        measured = json.loads((ROOT / "docs" / "readme-figures.json").read_text())["programs"]
+        measured = json.loads((ROOT / "docs" / "data" / "readme-figures.json").read_text())["programs"]
         self.assertEqual(self.recorded["sha256"].keys(), self.recorded["answers"].keys(), "an answer without its binary")
         # A row without `binary` is named by its program. Where `position_jerk_state` is such a row, position_jerk_general
         # has no digest in the figures and is not compared.

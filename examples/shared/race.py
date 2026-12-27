@@ -3,7 +3,7 @@
     examples/run.sh front-page --only race
 
 In blue, a move computed by the proved binary position_jerk: 1 m from rest to rest, its phases as recorded in
-docs/readme-figures.json. In grey, moves made up here in ordinary Python: gentler and lopsided ones, ones that stop on
+docs/data/readme-figures.json. In grey, moves made up here in ordinary Python: gentler and lopsided ones, ones that stop on
 the way, start backwards or overshoot. `field` checks each in exact arithmetic: to within 1e-9, it keeps the three
 limits and ends at rest on the target. That the grey ones all arrive later proves nothing. That *every* move within the
 limits does is the theorem (lean/Trajectories/PositionJerk1D.lean, `fastest_isLeast`).
