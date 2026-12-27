@@ -167,14 +167,21 @@ ghost { from Rattle.motion.specs use infinity };
 use motion::input::Input;
 use motion::raise::{ CAP, contained, goes, lifted, roomy, starts };
 use motion::sides::sided;
+use durations::step::{ Joint, step };
 use ramps::nat::{ at_most, constant, decode, times };
-use crate::group::{ Pace, Plan };
+use crate::group::{ Pace, Plan, questions };
 use crate::line;
-use crate::line::{ Error, Fault, Member };
+use crate::line::{ Error, Fault, Member, after, inputs, reference, second };
+use crate::steady::{ Date, dates };
 ghost
-  { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Lifts, Saves, Some-able as Able_in,
-  Under-way as Moves_on, Useless, some-goes as goes_some, some-starts as starts_some }
+  { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Early, Hopeless, Lifts, Put, Saves,
+  Some-able as Able_in, Under-way as Moves_on, Useless, some-goes as goes_some, some-starts as starts_some,
+  earliest as earliest_of }
   ;
+ghost { from Rattle.durations.specs.Step use After, Can, Each, Each1, F, Valid, last as last_word };
+ghost { from reals.Dedekind use ℝ };
+ghost { from reals.Dedekind.Real use ℝ_field };
+ghost { from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌ };
 #[total] pub fn able(input: &Input) -> bool
   ensures { result ≡ true → Able input.now }
   ensures back { result ≡ false → ¬ (Able input.now) }
@@ -1269,14 +1276,19 @@ First-narrow t is qs n =
 == rattle/group_motion/specs/Raise.antt
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true,
   ℕ, ⊤, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
-from Rattle.group_motion.specs use Arranged as Direct
-from Rattle.group_motion.types use group-Pace, group-Plan, line-Error, line-Fault, line-Member, InvalidInput,
-  Line, LimitRange, TrajectoryDuration
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.durations.specs.Step use Can, Each1, F, JointV, last
+from Rattle.group_motion.specs use Arranged as Direct, Asks, inputs, lines, Problem
+from Rattle.group_motion.types use group-Pace, group-Plan, AtLeast, Cycles, Fastest, line-Error, line-Fault,
+  line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
 from Rattle.motion.types use input-Input
 from Rattle.motion.specs use value
 from Rattle.motion.specs.Sides use sided
 from Rattle.motion.specs.Raise use CAP, Contained, goes, lifted, roomy, starts
 from native.List use get_elem?
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
 from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
 abbrev pub lifted-one : ℕ → line-Member → line-Member
 lifted-one k m =
@@ -1346,9 +1358,12 @@ Saves-for LimitRange =
   ⊥
 Saves-for TrajectoryDuration =
   ⊤
+abbrev pub Early : ℕ → ℕ → Type 0
+Early held t =
+  (1025 // 1) ⊠ value t ≼ (1024 // 1) ⊠ value held
 abbrev pub Saves : Result group-Plan line-Fault → group-Plan → Type 0
 Saves (Ok slow) quick =
-  (1025 // 1) ⊠ value quick.duration ≼ (1024 // 1) ⊠ value slow.duration
+  Early slow.duration quick.duration
 Saves (Err f) quick =
   Saves-for f.error
 abbrev pub Counts : Result group-Plan line-Fault → Result group-Plan line-Fault → Type 0
@@ -1356,13 +1371,40 @@ Counts slow (Ok quick) =
   Saves slow quick
 Counts slow (Err f) =
   ⊥
+abbrev pub Put : List line-Member → List input-Input → Type 0
+Put ms is =
+  ((lines ms ≤ 1)
+  × (is ≡ inputs ms))
+  ⊎ ((c : ℕ)
+  × (n : ℕ)
+  × (r : line-Member)
+  × Problem ms c n r is)
+abbrev pub earliest : group-Pace → ℕ
+earliest Fastest =
+  0
+earliest (AtLeast m) =
+  to_bits m
+earliest (Cycles (c, m)) =
+  to_bits m
+abbrev pub Too-late : List line-Member → group-Pace → ℕ → Type 1
+Too-late ms pace held =
+  (is : List input-Input)
+  × Put ms is
+  × ((qs : List JointV)
+  × Asks is qs
+  × ((T : ℝ) → F (earliest pace) ≤ℝ T → Each1 (Can T) qs → (t : ℕ) → t ≤ last → T ≤ℝ F t → ¬ (Early held t)))
+abbrev pub Hopeless : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Hopeless ms pace (Ok slow) =
+  Too-late ms pace slow.duration
+Hopeless ms pace (Err f) =
+  Lift ⊥
 abbrev pub Useless : ℕ → List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Useless k ms pace slow =
   ◌⊎◌ { 0, 1 } ((ls : List line-Member) → ¬ (Lifts k ms ls)) ((ls : List line-Member)
   × Lifts k ms ls
-  × ((r : Result group-Plan line-Fault)
+  × ◌⊎◌ { 1, 1 } ((r : Result group-Plan line-Fault)
   × Direct ls pace r
-  × (¬ (Counts slow r))))
+  × (¬ (Counts slow r))) (Hopeless ls pace slow))
 abbrev pub Kept : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Kept ms pace r =
   Direct ms pace r

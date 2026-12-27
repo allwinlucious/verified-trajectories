@@ -1,6 +1,6 @@
 -- What `Planned` refuses: a raise without need, one above the least, one above the cap, and a detour that a raise saves.
 from RattleGenerated.Prelude use Bool, Err, List, Ok, [], cond, Result, eqb, false, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
-from Rattle.attack_late.specs use Marked, Marked-first, Unjerked, Unmoved, lifted-all
+from Rattle.attack_late.specs use Able-first, Marked, Marked-first, Possible, Unjerked, Unmoved, lifted-all
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use PlannedAt, PlannedFor, extended, sign-bit, Zero, infinity, Planned as Direct
 from Rattle.motion.specs.Lemmas.Kinds use same-extended, same-frozen
@@ -10,7 +10,7 @@ from Rattle.motion.specs.Raise use CAP, Contained, Counts, Final, Kept, TOP, Lea
 from Rattle.motion.specs.Sides use Sided, sided, sided-at
 from Rattle.motion.types use Position, InvalidInput, input-Error, input-Input, sample-Trajectory
 from Rattle.group_motion.specs use Arranged as Exact, Asked, Asks, Coasted, Coasting, JointV, MotionV, Parted, Posed, Valid, Writes, Written, Wrote, inert, inputs, lines, stood
-from Rattle.group_motion.specs.Raise use Arranged, Counts as Counts-all, Least as Least-all, Lifts, Raised as Raised-all, Under-way as Moves-on, lifted-one, some-starts
+from Rattle.group_motion.specs.Raise use Arranged, Counts as Counts-all, Least as Least-all, Lifts, Hopeless, Raised as Raised-all, Under-way as Moves-on, lifted-one, some-starts
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Fault, line-Member
 from Rattle.durations.types use Jerky, Level, Mix, Plain, Skew, Uneven
 from Rattle.shared_motion.specs use Spanned, Ends, Formed, KeepsPositionPlain, KeepsVelocityJerk, Levelled
@@ -213,14 +213,25 @@ group-needless ms pace (Ok p) never (inl h) = h.0
 group-needless ms pace (Ok p) never (inr h) = absurd (never h.0)
 group-needless ms pace (Err f) never h = h.0
 
+-- where a motion is possible early enough, nobody can say that there is none,
+some-motion : (ls : List line-Member) (pace : group-Pace) (slow : Result group-Plan line-Fault) → Possible ls pace slow → ¬ (Hopeless ls pace slow)
+some-motion ls pace (Ok slow) some none =
+    let m = some none.0 none.1 none.2.0 none.2.1 in
+    none.2.2 m.0 m.1 m.2 m.3.0 m.3.1 m.3.2 m.3.3
+some-motion ls pace (Err f) some none = absurd none.lower
+
 -- and one that answers under limits as given a detour that the largest raise saves is that of a raise.
 pub group-detour : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Moves-on ms
     → ((ls : List line-Member) × Lifts 1024 ms ls)
     → ((quick : Result group-Plan line-Fault) (ls : List line-Member) → Lifts 1024 ms ls → Exact ls pace quick → Counts-all (Ok p) quick)
+    → ((ls : List line-Member) → Lifts 1024 ms ls → Possible ls pace (Ok p))
     → Arranged ms pace (Ok p) → Raised-all ms pace p
-group-detour ms pace p way start saves (inl h) =
-    elim h.1 [ | inl still ↦ absurd (still way) | inr r ↦ elim r [ | inl bad ↦ absurd bad | inr u ↦ elim u [ | inl off ↦ absurd (off start.0 start.1) | inr v ↦ let t = v.2 in absurd (t.2 (saves t.0 v.0 v.1 t.1)) ] ] ]
-group-detour ms pace p way start saves (inr h) = h
+group-detour ms pace p way start saves early (inl h) =
+    elim h.1 [ | inl still ↦ absurd (still way) | inr r ↦ elim r [ | inl bad ↦ absurd bad | inr u ↦ elim u [ | inl off ↦ absurd (off start.0 start.1) | inr v ↦ absurd (elim v.2 [
+      | inl t ↦ t.2 (saves t.0 v.0 v.1 t.1)
+      | inr none ↦ some-motion v.0 pace (Ok p) (early v.0 v.1) none
+    ]) ] ] ]
+group-detour ms pace p way start saves early (inr h) = h
 
 -- The jerk limit of the first joint, and the one that its motion carries.
 abbrev pub given : List line-Member → ℕ
@@ -384,8 +395,9 @@ pub all-not-least : (k : ℕ) (ms : List line-Member) (pace : group-Pace) (p : g
     → ((ls : List line-Member) × Lifts (k - 1) ms ls)
     → ((slow : Result group-Plan line-Fault) → (quick : Result group-Plan line-Fault) → (ls : List line-Member) → Lifts (k - 1) ms ls
         → Exact ms pace slow → Exact ls pace quick → Counts-all slow quick)
+    → ((slow : Result group-Plan line-Fault) (ls : List line-Member) → Lifts (k - 1) ms ls → Exact ms pace slow → Possible ls pace slow)
     → ¬ (Arranged ms pace (Ok p))
-all-not-least k ms pace p m big is start less h =
+all-not-least k ms pace p m big is start less early h =
     elim (seen ms pace p m h) [
       | inl q ↦ absurd (omega only (q, is, big))
       | inr q ↦
@@ -395,7 +407,33 @@ all-not-least k ms pace p m big is start less h =
           | inl one' ↦ absurd (omega only (one', big))
           | inr u ↦ elim u [
               | inl off ↦ off start.0 start.1
-              | inr v ↦ let t = v.2 in t.2 (less slow t.0 v.0 v.1 q.1.4.1 t.1)
+              | inr v ↦ elim v.2 [
+                  | inl t ↦ t.2 (less slow t.0 v.0 v.1 q.1.4.1 t.1)
+                  | inr none ↦ some-motion v.0 pace slow (early slow v.0 v.1 q.1.4.1) none
+                ]
             ]
         ]
     ]
+
+first-able : (k : ℕ) (ms ls : List line-Member) → Able-first ms → Lifts k ms ls → given ls ≡ given (lifted-all k ms)
+first-able k [] ls able w = absurd able
+first-able k (m ∷ ms) [] able w = absurd w
+first-able k (m ∷ ms) (l ∷ ls) able w = elim w.0 [ inl up ↦ ap (λ x. to_bits x.input.limits.j_max) up.2 | inr as-was ↦ absurd (as-was.0 able) ]
+
+-- A detour that the largest raise saves is no answer.
+pub all-detour : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Marked-first ms → Able-first ms → Moves-on ms → Exact ms pace (Ok p)
+    → ((ls : List line-Member) × Lifts 1024 ms ls)
+    → ((quick : Result group-Plan line-Fault) (ls : List line-Member) → Lifts 1024 ms ls → Exact ls pace quick → Counts-all (Ok p) quick)
+    → ((ls : List line-Member) → Lifts 1024 ms ls → Possible ls pace (Ok p))
+    → ¬ (Arranged ms pace (Ok p))
+all-detour ms pace p m able way own start saves early h =
+    let c = marked-near ms m in
+    let as-given' = one-group ms pace p c.0 own in
+    let raised = group-detour ms pace p way start saves early h in
+    let k = raised.1.2.0 in
+    let up = raised.1.2 in
+    let f = first-lifted k ms up.3.0 c.0 up.3.1 in
+    let o = one-group up.3.0 pace p f.0 up.3.2 in
+    let is = first-able k ms up.3.0 able up.3.1 in
+    let w = given-word k ms c.0 (omega only (c.1, up.2)) (ap limit-word (sym is) ∙ o.1) in
+    absurd (omega only (as-given'.0, o.0, is, w.0, up.1))
