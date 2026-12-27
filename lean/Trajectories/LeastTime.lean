@@ -4,9 +4,9 @@ prove, at jerk limit 1 (`units_iff` has the other jerk limits) and with equal li
 
 No motion is shorter than a level that misses its target, if the first level and the crest miss it too:
 `nothing_earlier`, and past a gap `nothing_earlier_gap`. The crest is in closed form (`held_crest`, `free_crest`,
-`clear_closed`), or any level near it will do (`clear_probe`). `root_least`: the first root is the least time.
-`first_le`, `first_answer`: nothing is shorter than the first motion. `root_near`: a computed value near zero is near
-the root, with the four polynomials of the levels and lower bounds of their slopes.
+`clear_closed`), or any level near it will do (`clear_probe`). `root_least`, and before the crest `root_least_early`:
+the first root is the least time. `first_le`, `first_answer`: nothing is shorter than the first motion. `root_near`: a
+computed value near zero is near the root, with the four polynomials of the levels and lower bounds of their slopes.
 -/
 import Trajectories.Blocked
 
@@ -861,16 +861,18 @@ end
 
 /-! ### The crest -/
 
-/-- The size of the level of a crest whose peak is held. -/
+/-- The size of the level at which the waiting speed is zero on the early levels, with a held peak. -/
 def heldCrest (A r : ℝ) : ℝ := (A/2 + √(A^2/4 - 4*r))/2
 
-/-- There is such a crest: the waiting speed turns negative while the peak is held. -/
+/-- There is such a level. It is a crest if `16 * r < A ^ 2`; at `16 * r = A ^ 2` the waiting speed only touches zero
+there, and the way grows on. -/
 def HeldCrest (A l r : ℝ) : Prop := 16*r ≤ A^2 ∧ A^2 ≤ r - l + heldCrest A r^2
 
-/-- The square of the size of the level of a crest without a hold. -/
+/-- The square of the size of the level at which the waiting speed is zero on the early levels, without a hold. -/
 def freeCrest (l r : ℝ) : ℝ := (√((8*r - (r-l))^2 - 48*r^2) - (8*r - (r-l)))/6
 
-/-- There is such a crest. -/
+/-- There is such a level. It is a crest but where the root in `freeCrest` is zero: there the waiting speed only
+touches zero. -/
 def FreeCrest (A l r : ℝ) : Prop :=
   8*r ≤ r - l ∧ 48*r^2 ≤ (8*r - (r-l))^2 ∧ 0 ≤ r + freeCrest l r ∧ r - l + freeCrest l r ≤ A^2
 
@@ -878,7 +880,7 @@ private lemma wait_free (ha : 0 < A) (h : y ≤ A) (g : r - l + y^2 ≤ A^2) :
     wait A l r y = r + y^2 + √(r-l+y^2)*y/2 := by
   unfold wait; rw [(row_free ha h g).1, fall_low h, min_eq_right h]
 
-/-- **The crest with a held peak, in closed form.** -/
+/-- **The crest with a held peak, in closed form:** an early level with the waiting speed zero. -/
 theorem held_crest (ha : 0 < A) (h : HeldCrest A l r) :
     Early A (r-l) (-heldCrest A r) ∧ wait A l r (-heldCrest A r) = 0 := by
   obtain ⟨h1, h2⟩ := h
@@ -890,7 +892,7 @@ theorem held_crest (ha : 0 < A) (h : HeldCrest A l r) :
   rw [(held_row ha (by linarith) g).2.2]
   unfold heldCrest; nlinarith
 
-/-- **The crest without a hold, in closed form.** -/
+/-- **The crest without a hold, in closed form:** an early level with the waiting speed zero. -/
 theorem free_crest (ha : 0 < A) (lr : l ≤ r) (h : FreeCrest A l r) :
     Early A (r-l) (-√(freeCrest l r)) ∧ wait A l r (-√(freeCrest l r)) = 0 := by
   obtain ⟨h1, h2, h3, h4⟩ := h
@@ -1000,8 +1002,8 @@ private lemma free_found (ha : 0 < A) (yu : y ≤ u) (u0 : u ≤ 0) (g : r - l +
   have : √(freeCrest l r) ≤ -y := Real.sqrt_le_iff.mpr ⟨by linarith, by rw [neg_sq]; exact top⟩
   linarith
 
-/-- **Where the waiting speed is not negative, it stays so or there is a crest further on,** at one of the two levels
-in closed form. -/
+/-- **Where the waiting speed is not negative, it stays so or is zero further on,** at one of the two early levels in
+closed form. -/
 theorem crest_or_rise (ha : 0 < A) (lr : l ≤ r) (hy : -A ≤ y) (up : 0 ≤ wait A l r y) :
     (HeldCrest A l r ∧ y ≤ -heldCrest A r) ∨ (FreeCrest A l r ∧ y ≤ -√(freeCrest l r)) ∨
       ∀ u, y ≤ u → 0 ≤ wait A l r u := by
@@ -1037,6 +1039,69 @@ theorem crest_or_rise (ha : 0 < A) (lr : l ≤ r) (hy : -A ≤ y) (up : 0 ≤ wa
     linarith [h1 k]
   · obtain ⟨k, k'⟩ := free_found ha b2 u0 (by rw [neg_sq, s]; linarith) lr k down
     linarith [h2 k]
+
+/-- **Up to the crest the way grows:** every level below an early one whose waiting speed is not negative gets less far.
+At `l = r` the early levels are one motion. -/
+theorem before_crest (ha : 0 < A) (lr : l < r) (h : Early A (r-l) b) (hu : -A ≤ u) (ub : u < b)
+    (up : 0 ≤ wait A l r b) : way A l r u < way A l r b := by
+  by_contra! far
+  have he := sub_pos.mpr lr
+  have hb := hu.trans ub.le
+  have b0 : b ≤ 0 := by rcases h with ⟨-, k⟩ | ⟨-, k, -⟩ <;> linarith
+  have E {v : ℝ} (hv : v ∈ Ioc u b) := h.mono ha lr.le (hu.trans hv.1.le) hv.2
+  have zero {v : ℝ} (hv : v ∈ Ioc u b) : wait A l r v = 0 := by
+    have k := hu.trans hv.1.le
+    have w := up.trans (wait_early ha lr.le h k hv.2)
+    have t := early_tangent ha lr.le k hu (E hv) (h.mono ha lr.le hu ub.le)
+    have t' := early_tangent ha lr.le hb k h (E hv)
+    have := mul_nonneg up (sub_nonneg.mpr (time_mono ha he.le k hv.2))
+    have lt := time_lt ha he.le hu hv.1 (.inl he)
+    by_contra q
+    nlinarith [mul_pos (lt_of_le_of_ne w (Ne.symm q)) (sub_pos.mpr lt)]
+  obtain ⟨s, s0, hs⟩ : ∃ s, 0 < s ∧ b = u + 4*s := ⟨(b-u)/4, by linarith, by ring⟩
+  have m1 : u + s ∈ Ioc u b := ⟨by linarith, by linarith⟩
+  have m2 : u + 2*s ∈ Ioc u b := ⟨by linarith, by linarith⟩
+  have m3 : u + 3*s ∈ Ioc u b := ⟨by linarith, by linarith⟩
+  have m4 : b ∈ Ioc u b := ⟨ub, le_rfl⟩
+  rcases le_total (A^2) (r - l + (u+2*s)^2) with g | g
+  · have g1 : A^2 ≤ r - l + (u+s)^2 := by nlinarith
+    have z1 := zero m1
+    have z2 := zero m2
+    rw [(held_row ha (by linarith) g1).2.2] at z1
+    rw [(held_row ha (by linarith) g).2.2] at z2
+    have low : 4*(u+2*s) ≤ -A := by
+      rcases E m2 with ⟨-, k⟩ | ⟨k, k', j⟩
+      · exact k
+      by_contra! q
+      have small : 16*(u+2*s)^2 < A^2 := by nlinarith
+      rw [show (u+2*s)^2 + (r-l) = A^2 by linarith] at j
+      have big : 15*A^2 < 16*(r-l) := by linarith
+      nlinarith [mul_pos (pow_pos ha 2) (sub_pos.mpr small), mul_pos (sub_pos.mpr big) (sub_pos.mpr big),
+        mul_pos (pow_pos ha 2) (sub_pos.mpr big)]
+    nlinarith
+  · have free {v : ℝ} (hv : v ∈ Ioc u b) (k : u + 2*s ≤ v) : 3*(v^2)^2 + (8*r-(r-l))*v^2 + 4*r^2 = 0 := by
+      have v0 := hv.2.trans b0
+      have g' : r - l + v^2 ≤ A^2 := by nlinarith
+      have z := zero hv
+      rw [wait_free ha (by linarith) g'] at z
+      have q := Real.sq_sqrt (show 0 ≤ r - l + v^2 by positivity)
+      have z' : (√(r-l+v^2)*v)^2 = (2*(r+v^2))^2 := by
+        rw [show √(r-l+v^2)*v = -(2*(r+v^2)) by linarith]; ring
+      rw [mul_pow, q] at z'
+      linarith
+    have z2 := free m2 le_rfl
+    have z3 := free m3 (by linarith)
+    have z4 := free m4 (by linarith)
+    have o3 : (u+3*s)^2 < (u+2*s)^2 := by nlinarith
+    have o4 : b^2 < (u+3*s)^2 := by nlinarith
+    generalize (u+2*s)^2 = P at *
+    generalize (u+3*s)^2 = Q at *
+    generalize b^2 = R at *
+    have k1 : 3*(P+Q) + (8*r-(r-l)) = 0 :=
+      (mul_eq_zero.mp (show (P-Q)*(3*(P+Q) + (8*r-(r-l))) = 0 by linarith)).resolve_left (by linarith)
+    have k2 : 3*(Q+R) + (8*r-(r-l)) = 0 :=
+      (mul_eq_zero.mp (show (Q-R)*(3*(Q+R) + (8*r-(r-l))) = 0 by linarith)).resolve_left (by linarith)
+    linarith
 
 /-- **The two ends and the crest are enough:** where they miss the target, everything between them does. -/
 theorem clear_closed {x : ℝ} (ha : 0 < A) (lr : l ≤ r) (hy : -A ≤ y) (m : way A l r y < x) (m' : way A l r b < x)
@@ -1422,6 +1487,25 @@ theorem root_least {b : ℝ} (ha : 0 < A) (hV : 0 < V) (hv : Safe v a V A) (hw :
   rcases le_total u c with q | q
   · exact miss u ⟨hu.1, q⟩
   · exact before_root ha hs.1 hc turn (miss c ⟨yc, le_rfl⟩) root.le u ⟨q, hu.2⟩
+
+/-- **The root before the crest is the least time:** no motion is below the level `y`, and the row of the level `b`
+reaches the target. Either an early level at or after `b` is beyond the target, or `b` is early itself and its waiting
+speed is not negative, as at the crest; with `l = r` such a `b` is the first motion (`first_answer`). -/
+theorem root_least_early {b : ℝ} (ha : 0 < A) (hV : 0 < V) (hv : Safe v a V A) (hw : Safe w (-f) V A)
+    (hs : Reads v a w f) (hy : -A ≤ y)
+    (start : ∀ T', (∃ g, BoundaryMotion D v a w f V A 1 T' g) → First v a w f y ∨
+      (time A (base w f - base v a) y ≤ T' + a - f ∧ (0 < base w f - base v a ∨ 0 < y) ∧
+        (y ≤ 0 ∨ base w f + fall A y ≤ V)))
+    (rising : (∃ c, b ≤ c ∧ Early A (base w f - base v a) c ∧
+        goal D v a w f < way A (base v a) (base w f) c) ∨
+      (base v a < base w f ∧ Early A (base w f - base v a) b ∧ 0 ≤ wait A (base v a) (base w f) b))
+    (row : Row v a w f V A T b 0) (root : way A (base v a) (base w f) b = goal D v a w f) :
+    IsLeast {T | ∃ g, BoundaryMotion D v a w f V A 1 T g} T := by
+  refine least_of_row ha hv hw hs row (by rw [root]; ring) fun T' hm => ?_
+  refine onward ha hv hw hs hV (start T' hm) row.2.1 (fun u hu => ?_) (.inl rfl) (by rw [root]; simp) hm
+  rcases rising with ⟨c, bc, E, far⟩ | ⟨lr, E, up⟩
+  · exact before_root_early ha hs.1 E row.2.1 bc root.le far u ⟨hy.trans hu.1, hu.2⟩
+  · exact root ▸ before_crest ha lr E (hy.trans hu.1) hu.2 up
 
 /-- **Nothing earlier, without a gap:** the first level, the crest if it lies between, and the level `b` miss the
 target. No motion takes less time than `b`, with a cruise that is still too short. -/

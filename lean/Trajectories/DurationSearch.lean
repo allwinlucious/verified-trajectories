@@ -48,15 +48,20 @@ up to `b`. With `a` below every duration, `b` is a bound of the slowest axis alo
 theorem common_step {i : ι} {a b : ℝ} (h : ∀ t ∈ ⋂ i, F i, a ≤ t) (hi : ∀ t ∈ F i, a ≤ t → b ≤ t) :
     ∀ t ∈ ⋂ i, F i, b ≤ t := fun t ht => hi t (mem_iInter.mp ht i) (h t ht)
 
-/-- **The common duration as a number of the set `B`,** such as binary64: if `T` is a bound `b` of the common durations
-rounded up in `B`, and every axis has a motion of the duration `T`, then `T` is the least common duration in `B`,
-and every common duration is above all numbers of `B` before `T`. -/
-theorem rounded_up_isLeast {B : Set ℝ} {b : ℝ} (h : ∀ t ∈ ⋂ i, F i, b ≤ t) (up : IsLeast (B ∩ Ici b) T)
-    (all : ∀ i, T ∈ F i) :
-    IsLeast (B ∩ ⋂ i, F i) T ∧ ∀ x ∈ B, x < T → ∀ t ∈ ⋂ i, F i, x < t := by
-  refine ⟨⟨⟨up.1.1, mem_iInter.mpr all⟩, fun t ht => up.2 ⟨ht.1, h t ht.2⟩⟩, fun x hx lt t ht => ?_⟩
+/-- **A bound rounded up:** if `T` is a bound `b` of the common durations rounded up in the set `B`, such as binary64,
+every common duration is above all numbers of `B` before `T`. `T` itself need not be one: the axes may arrive at it
+within a tolerance only. -/
+theorem before_rounded_up {B : Set ℝ} {b : ℝ} (h : ∀ t ∈ ⋂ i, F i, b ≤ t) (up : IsLeast (B ∩ Ici b) T) :
+    ∀ x ∈ B, x < T → ∀ t ∈ ⋂ i, F i, x < t := by
+  refine fun x hx lt t ht => ?_
   by_contra! c
   exact lt.not_ge (up.2 ⟨hx, (h t ht).trans c⟩)
+
+/-- **The common duration as a number of `B`:** if every axis has a motion of exactly this duration `T`, it is the least
+common duration in `B`. -/
+theorem rounded_up_isLeast {B : Set ℝ} {b : ℝ} (h : ∀ t ∈ ⋂ i, F i, b ≤ t) (up : IsLeast (B ∩ Ici b) T)
+    (all : ∀ i, T ∈ F i) : IsLeast (B ∩ ⋂ i, F i) T :=
+  ⟨⟨up.1.1, mem_iInter.mpr all⟩, fun t ht => up.2 ⟨ht.1, h t ht.2⟩⟩
 
 /-- With finitely many axes, the all-long-durations property survives intersection. -/
 theorem eventuallyAll_iInter [Finite ι] (h : ∀ i, EventuallyAll (F i)) : EventuallyAll (⋂ i, F i) := by
