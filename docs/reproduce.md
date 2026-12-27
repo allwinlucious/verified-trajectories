@@ -343,8 +343,18 @@ RATTLE_DISK_CACHE="${RATTLE_DISK_CACHE:?set it to the folder that your builds us
   docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
 ```
 
-On a remote host, [`tools/prove_job.sh`](../tools/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
-`python3 tests/checks/check.py velocity build/cases.txt results.txt --strict`.
+On a remote x86-64 Linux host, [`tools/prove_job.sh`](../tools/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs `velocity_cli` on `cases.txt`.
+It works in the folder that it is started in, and `OUT` is the absolute path of the folder for its results. With `HOST` set to the remote host:
+
+```sh
+mkdir -p build/job && docker compose run --rm -T py python tests/checks/cases.py velocity > build/job/cases.txt
+cp build/rattle-src/rattle/build/rattle tools/prove_job.sh build/job/
+tar -C rattle --exclude='./bazel-*' -cf build/job/crate.tar .
+scp -r build/job "$HOST:/tmp/proof-job"
+ssh "$HOST" 'cd /tmp/proof-job && OUT=/tmp/proof-output bash prove_job.sh'
+scp "$HOST:/tmp/proof-output/results.txt" build/job/
+docker compose run --rm -T py python tests/checks/check.py velocity build/job/cases.txt build/job/results.txt --strict
+```
 
 [`tests/checks/check_moving_axes_general.py`](../tests/checks/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
 durations with Ruckig's (`sync`, `against`). [`tests/checks/check_fixed_duration_general.py`](../tests/checks/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/checks/check_moving_directional.py`](../tests/checks/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.

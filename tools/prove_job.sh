@@ -47,19 +47,19 @@ set +e
 # Fixed heap and resources: in some containers (RWTH) the JVM and Bazel see the host's 64 cores and ~750 GB and
 # size themselves to it, and the container's memory limit then kills the build (exit 137).
 bazel --host_jvm_args=-Xmx${BAZEL_HEAP:-6g} build --jobs="$CORES" --local_resources=cpu="$CORES" \
-  --local_resources=memory="${BAZEL_MEM_MB:-12000}" //... 2>&1 | tee "$W/build.out"
-status=${PIPESTATUS[0]}
+  --local_resources=memory="${BAZEL_MEM_MB:-12000}" //...
+status=$?
 set -e
 echo "== bazel exit $status $(date -u)"
 [ $status -eq 0 ] || exit $status
 
-# Collect every built program that Bazel lists below its "Target //:x up-to-date:" lines (rattle_binary is a macro; its
-# rule kind is not "rattle_binary", so a cquery by kind finds nothing). Each has to have its proof verdict beside it.
-for bin in $(grep -oE '^ +bazel-bin/[^ ]+$' "$W/build.out"); do
-  [ -f "$bin" ] && [ -x "$bin" ] && [ -s "$bin.verdict" ] && install -m 755 "$bin" "$OUT/$(basename "$bin")"
+# Every program NAME/NAME_cli that was built, each with its proof verdict beside it.
+for bin in bazel-bin/*/*_cli; do
+  [ -f "$bin" ] && [ -x "$bin" ] && [ -s "$bin.verdict" ] || { echo "no built program with a proof verdict: $bin" >&2; exit 1; }
+  install -m 755 "$bin" "$OUT/$(basename "$bin")"
 done
 ls -l "$OUT"
-if [ -f "$IN/cases.txt" ] && [ -x "$OUT/velocity_cli" ]; then
+if [ -f "$IN/cases.txt" ]; then
   "$OUT/velocity_cli" < "$IN/cases.txt" > "$OUT/results.txt"
   wc -l "$OUT/results.txt"
 fi
