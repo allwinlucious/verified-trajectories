@@ -2,6 +2,7 @@
 README shows the library's Python example as it is. A page that is not in the list is refused, and so is a notes file."""
 import os
 import re
+import subprocess
 import unittest
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -62,6 +63,15 @@ def files():
         yield from (here + name for name in names if not ignored(here + name, False, rules))
 
 
+def tracked():
+    """The files in Git's index, also those added although a rule ignores them. Empty without Git or a repository."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return listed.split("\0")[:-1]
+
+
 def references(text):
     for link in MD_LINK.findall(text):
         yield link
@@ -98,7 +108,7 @@ class DocLinks(unittest.TestCase):
                         self.assertIn(anchor, anchors(target))
 
     def test_no_new_pages_or_notes_files(self):
-        found = list(files())
+        found = sorted({*files(), *tracked()})
         pages = {f for f in found if f.lower().endswith(".md")}
         self.assertEqual(pages - KNOWN_PAGES, set(), "a new page: put the fact into a page there is")
         self.assertEqual(KNOWN_PAGES - pages, set(), "a page that is gone: take it off the list")
