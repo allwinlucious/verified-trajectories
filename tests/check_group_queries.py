@@ -238,19 +238,39 @@ def get_back(joints):
     return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
 
 
-def may_raise(joints):
-    """Whether the limits of a group may be raised by a hair: some joint of it moves at the start, and some target is in motion."""
+def lifted(limit):
+    """A limit after the largest raise, 1024 binary64 numbers further and below 1e9. An infinite or a zero one stays."""
+    return one.number(min(one.word(limit) + 1024, one.word(1e9) - 1)) if 1e-6 <= limit < 1e9 else limit
+
+
+def able(joint):
+    """Whether the joint takes part in a raise: its speeds stay clear of 1e9, and the largest raise has room for its start (`Able` in
+    rattle/group_motion/specs/Raise.antt)."""
+    (_, u, b), placed = map(Q, joint.current), joint.control == "position"
+    v, a, j = map(lifted, (joint.v_max, joint.a_max, joint.j_max))
+    if placed and 999999999 < joint.v_max < math.inf or j < math.inf and a < math.inf and abs(b) > a:
+        return False
+    left = u + b * abs(b) / (2 * Q(j)) if 0 < j < math.inf else u
+    return not placed or v == math.inf or max(abs(u), abs(left)) <= v
+
+
+def jerk_limit(joints, i):
+    """What the jerk of joint i may reach: its limit, raised only if it has room and some joint of the group starts and some target is in motion."""
     group = [joint for joint in joints if grouped(joint)]
-    return any(any(joint.current[1:]) for joint in group) and any(any(joint.target[1:]) for joint in group)
+    moves = any(any(joint.current[1:]) for joint in group) and any(any(joint.target[1:]) for joint in group)
+    return lifted(joints[i].j_max) if moves and able(joints[i]) else joints[i].j_max
 
 
-def keeps_jerk(legs, limit, hair=False):
-    """Whether the jerk of a motion in a group keeps its limit: exactly, or up to 1e-12 of it where the limit may be raised."""
-    room = 1 + Q(1, 10**12) if hair else 1
-    return limit == math.inf or all(abs(6 * c[3]) <= Q(limit) * room for start, end, c in legs if start < end)
+def check_jerk_limit(trajectory, joints, i, tally):
+    """The jerk of a joint in a moving group keeps its limit, exactly."""
+    if not isinstance(trajectory, motion.GroupTrajectory) or trajectory._raw.lead or joints[i].j_max == math.inf:
+        return
+    most = max((abs(6 * c[3]) for start, end, c in legs_of(trajectory) if start < end), default=0)
+    require(most <= Q(jerk_limit(joints, i)), f"the jerk {float(most)} past its limit")
+    tally["the jerk limit", "kept" if most <= joints[i].j_max else "raised"] += 1
 
 
-def check_motion(rng, trajectory, given, tally, off=False, along=False, hair=False):
+def check_motion(rng, trajectory, given, tally, off=False, along=False):
     raw = trajectory._raw
     require(bool(raw.lead) == (along or outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
     if raw.lead:
@@ -263,8 +283,6 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False, hair=Fal
         target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
         held, owed = lambda: True, True
         check_samples(rng, trajectory, legs)
-        require(keeps_jerk(legs, given[9], hair), "a jerk past its limit")
-        tally["the jerk limit", "none" if given[9] == math.inf else "exact" if keeps_jerk(legs, given[9]) else "raised"] += 1
         if x["t"] == 0:
             check_at_once(trajectory, given)
             tally["no duration", "jumps" if before != final else "motions"] += 1
@@ -476,7 +494,8 @@ def check(count, seed):
             continue
         for i, trajectory in enumerate(plan):
             try:
-                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned, may_raise(joints))
+                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned)
+                check_jerk_limit(trajectory, joints, i, tally)
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
     for n in range(2 * count):
@@ -500,8 +519,9 @@ def check(count, seed):
         rest = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
         try:
             check_motion(rng, motion.plan(given[1:4], given[4:7], *given[7:], control=given[0]), given, tally)
-            for one_joint, trajectory in zip((joint, rest), motion.plan_joints([joint, rest])):
-                check_motion(rng, trajectory, arguments(one_joint), tally)
+            for i, trajectory in enumerate(motion.plan_joints([joint, rest])):
+                check_motion(rng, trajectory, arguments((joint, rest)[i]), tally)
+                check_jerk_limit(trajectory, [joint, rest], i, tally)
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"start outside: {type(error).__name__}: {error}: {given}")
     for (name, kind), amount in sorted(tally.items()):

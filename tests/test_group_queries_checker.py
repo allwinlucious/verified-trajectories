@@ -7,7 +7,7 @@ from fractions import Fraction as Q
 from types import SimpleNamespace
 
 import check_queries as one
-from check_group_queries import ANSWERS, KINDS, LIMITS, OUTSIDE, check_motion, cut, keeps_jerk, may_raise, missing, motion, outside, owes, shared_legs, speeds_of
+from check_group_queries import ANSWERS, FIELDS, KINDS, LIMITS, OUTSIDE, check_jerk_limit, check_motion, cut, missing, motion, outside, owes, shared_legs, speeds_of
 
 
 def shared(**changes):
@@ -26,19 +26,6 @@ class Legs(unittest.TestCase):
     def test_the_scale_of_a_line(self):
         whole, half = shared_legs(shared()), shared_legs(shared(den=Q(2)))
         self.assertEqual([[2 * c for c in leg[2]] for leg in half], [list(leg[2]) for leg in whole])
-
-    def test_the_jerk_limit_counts_the_scale_of_a_line(self):
-        legs = shared_legs(shared(kind=1, t=Q(1), l0=Q(1), rvf=Q(0), raf=Q(1), num=Q(2)))  # as tests/attacks/joint_modes/proofs/Jerks.antt
-        self.assertTrue(keeps_jerk(legs, 2.0))
-        for limit, hair in ((1.0, True), (2.0 - 1e-11, True), (2.0 - 1e-12, False), (math.nextafter(2.0, 0), False)):
-            self.assertFalse(keeps_jerk(legs, limit, hair))
-        self.assertTrue(keeps_jerk(legs, 2.0 - 1e-12, True))
-
-    def test_a_raise_needs_a_start_and_a_target_in_motion(self):
-        joint = lambda v, w, mode="time": motion.Joint((0.0, v, 0.0), (1.0, w, 0.0), 3.0, 1.0, 1.0, mode=mode)
-        self.assertTrue(may_raise([joint(1.0, 0.0), joint(0.0, 1.0)]))
-        for joints in ([joint(1.0, 0.0), joint(2.0, 0.0)], [joint(0.0, 1.0), joint(0.0, 0.0)], [joint(1.0, 0.0), joint(0.0, 1.0, "independent")]):
-            self.assertFalse(may_raise(joints))
 
     def test_the_speed_jumps(self):
         legs = shared_legs(shared(kind=4, down=1, l0=Q(1, 4), v0=Q(3), rv=Q(3), pf=Q(-1)))
@@ -60,6 +47,34 @@ class Legs(unittest.TestCase):
         self.assertEqual(cut(low, high, Q(1, 4)), [(Q(-1, 2), 1), (Q(1), 1), (Q(1, 2), 1)])
         with self.assertRaises(ValueError):
             cut(low, [(Q(1), Q(1))], Q(0))
+
+
+class Jerks(unittest.TestCase):
+    """A motion from the acceleration 0 to 2 in 1 s, twice as far as its reference: that of tests/attacks/joint_modes/proofs/Jerks.antt."""
+
+    def check(self, j, others=(), v=5.0, start=(0.0, 1.0, 0.0), target=(3.0, 2.0, 2.0)):
+        x = shared(kind=1, t=Q(1), l0=Q(1), raf=Q(1), num=Q(2))
+        words = [x["kind"] | int(x["down"]) << 32, *(one.word(float(x[name])) for name in FIELDS)]
+        trajectory = motion.GroupTrajectory.__new__(motion.GroupTrajectory)
+        trajectory._raw = SimpleNamespace(lead=0, words=[0] * 14 + words)
+        joint = motion.Joint(start, target, v, 4.0, j)
+        check_jerk_limit(trajectory, [joint, *others], 0, Counter())
+
+    def test_the_limit_is_exact(self):
+        self.check(2.0)
+        self.check(math.inf)
+        rest = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
+        below = math.nextafter(2.0, 0)
+        for j, how in ((1.0, {}), (below, {"start": (0.0, 0.0, 0.0)}), (below, {"target": (3.0, 0.0, 0.0)}), (below, {"others": [rest], "target": (3.0, 0.0, 0.0)}),
+                       (2.0 - 1e-12, {"v": 1e9}), (below, {"v": 999999999.5}), (below, {"v": 0.5}), (below, {"start": (0.0, 1.0, 4.1)}), (below, {"start": (0.0, 4.0, 3.0)})):
+            with self.subTest(j=j, how=how), self.assertRaisesRegex(ValueError, "past its limit"):
+                self.check(j, **how)
+
+    def test_a_raise_is_1024_numbers(self):
+        self.check(one.number(one.word(2.0) - 1024))
+        self.check(math.nextafter(2.0, 0), v=math.inf)
+        with self.assertRaisesRegex(ValueError, "past its limit"):
+            self.check(one.number(one.word(2.0) - 1025))
 
 
 class Times(unittest.TestCase):
