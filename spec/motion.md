@@ -646,16 +646,16 @@ leads, in the sense above.
 - A joint without a jerk limit takes the acceleration of the joint that leads, times its ratio. Until its `recovery` it can so
   pass its own `a_max`, even from a start within its limits. Pass such a joint with the acceleration that it has.
 
-The errors of the ways back come before all others. The line is looked at first. If the joint that leads has no way back, the error
+In Rust, C and C++ the errors of the ways back come before all others, also before that of a setting out of range. Python looks at
+the settings before it asks the planner, and raises `InvalidInput` for them first. The line is looked at first. If the joint that leads has no way back, the error
 names that joint. The error is `Line` if the joints are not in one ratio, with one that is not in it with the joint that leads, and
 if no joint of the line has an acceleration or a jerk limit, with the first that starts outside. After that the error names the
 first joint that has no way back, which is `Line` for a joint that the way back on the line does not bring in.
 
-For a group that waits for a way back the contract also says that a refusal has its reason in the request. A setting out of
-range gets no motion, and no error but its own, that of a way back or that of a joint alone. A group is an unnamed
-`InvalidInput` only for such a setting. On a line the joints are compared with the one that leads, not with a joint off the
-line. And if a joint with a zero limit leaves one time, a missing limit is blamed only if nothing was found for that time. The
-program did so before the contract said it.
+In a group that waits for a way back, the planner gives a setting out of range no motion, and no error but that of the setting, of
+a way back or of a joint alone. With settings in range the search for the common time never calls the group as a whole an
+`InvalidInput`. Whether the joints on a line begin at one time is told by the joint that leads, not by one off the line. And if a
+joint with a zero limit leaves one time, a missing limit is blamed only if nothing was found for that time.
 
 - **Contract:** `outside_joints plan_joints_at: planned, bounded, kept` (`Recovered`, `Unready`, `Undrawn`);
   `outside_joints meet` (`Met`), `outside_joints together` (`Meets`); `durations late::arrive` (`Arrives`);

@@ -24,10 +24,10 @@ from Rattle.joint_modes.types use joints-Fault, joints-Joint, motion-Motion as M
 from Rattle.motion.specs use Rounded, value
 from Rattle.motion.specs.Lemmas.Rounding use toward-one
 from Rattle.motion.specs.Lemmas.Words use high, mono, nonneg, strict, value-one, zero-word
-from Rattle.motion.types use input-Input, input-State
+from Rattle.motion.types use input-Input, input-State, Position, Velocity
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
-from Rattle.outside_joints.specs use First-split, Meets, Split, led-by
+from Rattle.outside_joints.specs use First-split, Meets, Readied, Readies, Split, Started, Starts, led-by, other-leads
 from Rattle.outside_joints.specs.Aligned use Shares, Shifted, Unfollowed, follower
 from Rattle.outside_joints.specs.Meet use Common, Doubt, Earlier-none, Met, Never-common, Refused, late-one, lated
 from Rattle.outside_joints.types use line-Drawn
@@ -105,6 +105,78 @@ no-invalid-group is ls pace proper some n begun h = elim h.lower [
     by-pace Fastest p a b = (a, b, (omega, nonneg 0 omega), tt)
     by-pace (AtLeast m) p a b = (a, b, p, tt)
     by-pace (Cycles x) p a b = (a, b, p.0, p.1)
+
+-- The ways back of the planner begin the main parts at times that are not negative.
+abbrev Begin-all : List parts-Lead → Type 0
+Begin-all [] = ⊤
+Begin-all (l ∷ ls) = Begun l.d1 l.d2 × Begin-all ls
+
+begin-at : (ls : List parts-Lead) → Begin-all ls → (n : ℕ) (l : parts-Lead) → get_elem? ls n ≡ Some l → Begun l.d1 l.d2
+begin-at [] h n l at = absurd (grind (at))
+begin-at (x ∷ ls) h zero l at = subst (λ l. Begun l.d1 l.d2) (some-injective _ _ at) h.0
+begin-at (x ∷ ls) h (suc n) l at = begin-at ls h.1 n l at
+
+short : (l : parts-Lead) → l.d1 < 9223372036854775808 → l.d2 < 9223372036854775808 → Begun l.d1 l.d2
+short l a b = (nonneg l.d1 a, nonneg l.d2 b)
+
+way-begins : (c : _) (u : Bool) (i : input-Input) (acc : ℕ) (l : parts-Lead) → O.WayAt c u i acc (Ok l) → Begun l.d1 l.d2
+way-begins Velocity u i acc l ((d, shed, _, is), _) = subst (λ l. Begun l.d1 l.d2) (sym is.lower) (nonneg d (let small = shed.lower.1 in omega (small)), nonneg 0 omega)
+way-begins Position true i acc l ((d, shed, _, is), _) = subst (λ l. Begun l.d1 l.d2) (sym is.lower) (nonneg 0 omega, nonneg d (let small = shed.lower.1 in omega (small)))
+way-begins Position false i acc l (_, (d1, d2, _, (_, plain), is)) = subst (λ l. Begun l.d1 l.d2) (sym is.lower) (nonneg d1 plain.lower.0, nonneg d2 plain.lower.1)
+
+started-begins : (o : Option line-Drawn) (j r : joints-Joint) (l : parts-Lead) → Started o j (Ok (r, l)) → Begun l.d1 l.d2
+started-begins o j r l h = go o h
+  where
+    off : Readied j (Ok (r, l)) → Begun l.d1 l.d2
+    off (inl h) = subst (λ l. Begun l.d1 l.d2) (sym h.lower.2) (nonneg 0 omega, nonneg 0 omega)
+    off (inr (_, (s, (acc, way, _), _))) = way-begins _ _ _ acc l way
+    go : (o : Option line-Drawn) → Started o j (Ok (r, l)) → Begun l.d1 l.d2
+    go None h = off h
+    go (Some d) (inl h) =
+        let (_, (_, _, _, _, _, _, along, _), _) = h.lower.1 in
+        let formed = along.0 in
+        short l formed.3 formed.4
+    go (Some d) (inr h) = off h.1
+
+starts-begin : (o : Option line-Drawn) (js rs : List joints-Joint) (ls : List parts-Lead) → Starts o js rs ls → Begin-all ls
+starts-begin o [] [] [] h = tt
+starts-begin o [] [] (l ∷ ls) h = absurd h.lower
+starts-begin o [] (r ∷ rs) ls h = absurd h.lower
+starts-begin o (j ∷ js) [] ls h = absurd h.lower
+starts-begin o (j ∷ js) (r ∷ rs) [] h = absurd h.lower
+starts-begin o (j ∷ js) (r ∷ rs) (l ∷ ls) h = (started-begins o j r l h.0, starts-begin o js rs ls h.1)
+
+led-begin : (js : List joints-Joint) (ls : List parts-Lead) → Begin-all ls → Begin-all (led-by js ls)
+led-begin [] ls h = tt
+led-begin (j ∷ js) [] h = tt
+led-begin (j ∷ js) (l ∷ ls) h = go (J.grouped j) (led-begin js ls h.1)
+  where
+    go : (b : Bool) → Begin-all (led-by js ls) → Begin-all (cond b [ l ] [] ++ led-by js ls)
+    go true rest = (h.0, rest)
+    go false rest = rest
+
+others-begin : (ms : List line-Member) (ls : List parts-Lead) → Begin-all ls → Begin-all (other-leads ms ls)
+others-begin [] ls h = tt
+others-begin (m ∷ ms) [] h = tt
+others-begin (m ∷ ms) (l ∷ ls) h = go m.line (others-begin ms ls h.1)
+  where
+    go : (b : Bool) → Begin-all (other-leads ms ls) → Begin-all (cond b [] [ l ] ++ other-leads ms ls)
+    go true rest = rest
+    go false rest = (h.0, rest)
+
+-- So with a pace in range no question of the planner for a common time is an invalid input as a whole: neither that of all joints of the group, nor that of a
+-- line, whose reference begins as some joint of the group does, with the joints off it.
+pub planner-asks-well : (js rs : List joints-Joint) (ls : List parts-Lead) (is : List input-Input) (pace : group-Pace) → Readies js rs ls → Proper pace → 0 < length is
+    → length (led-by rs ls) ≡ length is → ¬ (Refused is (led-by rs ls) pace InvalidInput None)
+planner-asks-well js rs ls is pace ready proper some n =
+    no-invalid-group is (led-by rs ls) pace proper some n (begin-at _ (led-begin rs ls (starts-begin ready.0 js rs ls ready.2)))
+
+pub planner-asks-well-on-a-line : (js rs : List joints-Joint) (ls : List parts-Lead) (is : List input-Input) (l : parts-Lead) (k : ℕ) (pace : group-Pace) → Readies js rs ls
+    → get_elem? (led-by rs ls) k ≡ Some l → Proper pace → 0 < length is → length (l ∷ other-leads (J.crowd rs) (led-by rs ls)) ≡ length is
+    → ¬ (Refused is (l ∷ other-leads (J.crowd rs) (led-by rs ls)) pace InvalidInput None)
+planner-asks-well-on-a-line js rs ls is l k pace ready at proper some n =
+    let all = led-begin rs ls (starts-begin ready.0 js rs ls ready.2) in
+    no-invalid-group is _ pace proper some n (begin-at (l ∷ other-leads (J.crowd rs) (led-by rs ls)) (begin-at _ all k l at, others-begin (J.crowd rs) (led-by rs ls) all))
 
 -- ---- The numbers of the pace
 
