@@ -1,0 +1,42 @@
+-- The loop that plans in every cycle, for motions that may have a way back. As in rattle/motion/specs/Replan.antt, over `Replanned`
+-- of this crate.
+from RattleGenerated.Prelude use Ok, Option, Result, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Replan use Pace, count-after, elapsed, here, motion-after, product, same, unlimited
+from Rattle.motion.types use input-Error, input-Input, input-State
+from Rattle.outside.specs use Planned, Replanned, Safe, Sampled, rest-of, restarted, span
+from Rattle.outside.types use parts-Motion, replan-Held
+from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+
+-- At the cycles n = 0, 1, 2, … the loop holds the motion h n with its input, has commanded k n of its cycles and, last, the state s n,
+-- which is the sample of that motion at the time `product (k n) δ`, on its way back or after it. It starts with what `plan` answers
+-- for the request i and commands the first cycle of it. In each cycle it passes the commanded state back and asks for the same.
+abbrev pub Cycling : input-Input → Float → (ℕ → replan-Held) → (ℕ → ℕ) → (ℕ → input-State)
+    → (ℕ → Result (Option replan-Held) input-Error) → Type 1
+Cycling i δ h k s r =
+    Pace (to_bits δ) × (Planned i (Ok (h 0).motion) × Safe i (Ok (h 0).motion)) × (k 0 ≡ 1)
+    × ((same i i ≡ true) × ((n : ℕ) → here (unlimited i.limits.j_max) (s n) (s n) ≡ true))
+    × ((n : ℕ) → Replanned (h n) (k n) δ (restarted i (s n)) (r n))
+    × ((n : ℕ) → h (n + 1) ≡ motion-after (r n) (h n))
+    × ((n : ℕ) → k (n + 1) ≡ count-after (r n) (k n))
+    × ((n : ℕ) → n < 2 ^ 53 → Sampled (h n).motion (product (k n) δ) (Ok (s n)))
+    × ((h 0).input ≡ i)
+
+-- The motion followed at the cycle n is one that `plan` promises for the request, from the first state and followed since, or from the
+-- state s m that was commanded k n cycles ago. The input held with it is the one it was planned for.
+abbrev pub Followed : input-Input → (ℕ → replan-Held) → (ℕ → ℕ) → (ℕ → input-State) → ℕ → Type 1
+Followed i h k s n =
+    (c : input-State) × Planned (restarted i c) (Ok (h n).motion) × Safe (restarted i c) (Ok (h n).motion)
+    × (((c ≡ i.current) × (k n ≡ n + 1)) ⊎ ((m : ℕ) × (m + k n ≡ n) × (c ≡ s m)))
+    × ((h n).input ≡ restarted i c)
+
+-- The motion has R seconds left after k cycles, what is left of its way back included.
+abbrev pub Left : parts-Motion → ℕ → ℕ → ℚ → Type 0
+Left m k cycle R = value m.main.j ⊠ R ≡ rest-of m k cycle
+
+-- The motion, its way back included, has ended by the time k δ, exactly.
+abbrev pub Over : parts-Motion → ℕ → ℕ → Type 0
+Over m k cycle = span m ≼ value m.main.j ⊠ elapsed k cycle
