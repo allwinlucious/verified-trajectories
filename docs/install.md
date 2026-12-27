@@ -1,13 +1,14 @@
 # Installing the library (0.1.0)
 
 A library that plans and samples the motion of one joint, or of any number of joints together. Using the packaged form needs no Rattle, Bazel or Lean.
-Nothing is published yet: there is no release to download and no package index has it, so the two files come from
-[making them yourself](#make-the-files).
+The files are on the [release page](https://github.com/allwinlucious/verified-trajectories/releases/tag/v0.1.0): [download them](#download), or [make them yourself](#make-the-files).
+No package index has the library.
 
 | File | What is in it |
 |---|---|
 | `motion-0.1.0-linux-x86_64.tar.gz` | `lib/libmotion.so`, the C headers and `motion.hpp` in `include/`, the files for [CMake and pkg-config](#cmake-and-pkg-config), this guide, the licenses |
 | `verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl` | the Python package `motion` with the library inside, the licenses |
+| `SHA256SUMS` | the SHA-256 of the two files |
 
 ## Platform limits
 
@@ -33,6 +34,20 @@ Free for noncommercial use under
 `Required Notice:` line too. `libmotion.so` also contains code of Rattle's runtime and standard library, under
 Apache-2.0 and the licenses of what that code adapts: see `licenses/rattle/`, which has the licenses and notices of
 Rattle's repository, laid out as they are there; `rattle/NOTICE` in it is about that library. There is no warranty.
+
+## Download
+
+The archive is for C, C++ and Rust, the wheel for Python. Leave out the one that you do not need:
+
+```sh
+from=https://github.com/allwinlucious/verified-trajectories/releases/download/v0.1.0
+curl -fLO "$from/motion-0.1.0-linux-x86_64.tar.gz"
+curl -fLO "$from/verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl"
+curl -fLO "$from/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+The last command says `OK` for each file that is there. It finds a damaged download. It does not show who made the files, since the sums come from the same page.
 
 ## Install
 

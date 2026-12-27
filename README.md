@@ -67,6 +67,18 @@ Each solver goes through the same steps:
 | [`packaging/`](packaging/) | what builds and checks a release |
 | [`tools/`](tools/) | measurements, figures and helpers |
 
+## Install
+
+For Python, on x86-64 Linux:
+
+```sh
+curl -fLO https://github.com/allwinlucious/verified-trajectories/releases/download/v0.1.0/verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+python3 -m venv venv
+venv/bin/pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+```
+
+[The install guide](docs/install.md) has the checksums, the archive for C, C++ and Rust, and what the machine has to be.
+
 ## Usage
 
 ```python
@@ -90,7 +102,7 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 
 ## Status
 
-Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
+Version 0.1.0. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
 already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it; with limits per direction this is [not possible yet](spec/motion.md#what-is-refused). Joints can have separate
 limits for each direction, also when they arrive together. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
 open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
