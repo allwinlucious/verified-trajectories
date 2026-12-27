@@ -195,7 +195,7 @@ are not covered by a proof, only that they end within their 96 bytes.
 ## A start outside the limits
 
 A measured state can be past a limit, and so can the present speed when a limit is lowered. `plan`, `replan` and `stop` then get back within the
-limits and take the fastest motion from there. The way back is the fastest one that brings the acceleration within its limit at the full jerk and keeps it there, and lets the speed get no further past its limit than taking the start acceleration away does:
+limits and take the fastest motion from there. The way back is the fastest one that brings the acceleration within its limit at the full jerk and keeps it there, and lets the speed get no further past its limit than taking all of the start acceleration away at the full jerk does:
 
 ```python
 motion.check((0, 2, 0), (5, 0, 0), v_max=1, a_max=1, j_max=10).text   # the current velocity is past the speed limit
@@ -208,7 +208,7 @@ slowing.recovery                                                      # 1.05 s, 
 - Until then the jerk limit holds, the acceleration goes from that of the start to the limit in the direction that brings the joint back and at most `2⁻¹⁸` of the limit past it
   (from `(0, 2, 0)` that is to `-a_max`), and the speed rises above the start's only while an
   acceleration that has the same direction is taken away. From then on every limit holds.
-- Each of the two parts is the fastest, the way back in [this sense](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind): in position control one that stays above `a_max` for longer could be shorter. Their sum need not be the least: a slower recovery can give a shorter whole. With a speed limit that is low for the acceleration limit
+- Each of the two parts is the fastest, the way back in [this sense](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind): in position control one that stays above `a_max` for longer could be shorter. Their sum need not be the least: a slower recovery can give a shorter whole. In position control with a jerk limit and a speed limit that is low for the acceleration limit
   (`a_max² > 4 j_max v_max`) the recovery is the fastest in this sense under the smaller acceleration limit `2 √(j_max v_max)`. Without `a_max` a finite number takes its place, so a faster one can exist.
 - A start that is so far outside that a rounding step of binary64 is large against the limits is refused as invalid. That can be so from about `4·10⁸` on for the product of two factors:
   that of the acceleration past its limit, and that of the speed past `v_max`. A factor counts as 1 where the limit holds.
@@ -221,7 +221,7 @@ slowing.recovery                                                      # 1.05 s, 
   with a speed or an acceleration. In C, `motion_plan_axes` takes positions only, so its joints start at rest.
 - **Several joints on a line stay on it** on the way back. They get back together, all with the same `recovery`, in the least time (in the sense above) in which the line can under the limits that hold for all of its joints, and go on along it. So a
   limit can be lowered below the present speed of a group on a line too. Their states have to be on one line, as for a start within the limits: `motion.NoLine` otherwise.
-  - Where these limits have no `a_max`, or a low `v_max`, it is the least time with accelerations up to `2√(j_max v_max)`, as for one joint: 15.97 s instead of 6.3 s from 100 m/s to 1 m/s at `j_max = 10`.
+  - In position control with a jerk limit, where these limits have no `a_max`, or a low `v_max`, it is the least time with accelerations up to `2√(j_max v_max)`, as for one joint: 15.97 s instead of 6.3 s from 100 m/s to 1 m/s at `j_max = 10`.
   - A joint without a `j_max` takes the acceleration of the joint that leads times its ratio during the way back, so it can pass its own `a_max` then, also if it starts within its limits.
   - Pass a joint without a `j_max` with the acceleration that it has, in a single call and in a loop. Where the speeds are near 0 and neither the targets nor the ways tell its ratio, its acceleration does. Without it the answer can be `motion.NoLine`, or the ratio can be off.
   - The exception: a joint without a `j_max` that is exactly at its target, at rest, stands, whatever its acceleration is. It does not count, so the others go on along the line without it, and there is no error.

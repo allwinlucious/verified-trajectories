@@ -621,7 +621,7 @@ exceeds it, and at the duration the motion has ended.
 
 | Error | When |
 |---|---|
-| `InvalidInput` | another rule of chapter 2 is broken as well (a target outside the limits is, as ever), the start is **too far outside**, or the way back ends at a number too large for binary64 |
+| `InvalidInput` | another rule of chapter 2 is broken as well (a target outside the limits is, as ever), the start is **too far outside** or outside limits that differ by direction ([chapter 9](#a-start-outside-limits-per-direction)), or the way back ends at a number too large for binary64 |
 | `TrajectoryDuration` | one of the two parts takes more than 7000 s; in a group that waits for a way back, and with a timing, both together |
 | `NoMotion` | a limit that is read is 0 |
 | `LimitRange` | a limit is `∞`, and the main part might need a number from `10⁹` on in its place |
@@ -1684,7 +1684,8 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | a `stop` under limits per direction | none | 837 | |
 | a `stop` with a way back, and every call that plans | none | none | |
 
-The rows of a `stop` are for one that is not refused by that function. What a call does after such a refusal is not counted.
+The rows of a `stop` count the work of `motion stop_counted`, also where that refuses the limits or the state. After a refusal the
+call looks at the limits and the state again, and plans a way back if there is one. That work is not counted.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
 5,231 steps in the tests. No step has a time in seconds; [times](../docs/determinism-and-running-time.md) are measured. A call

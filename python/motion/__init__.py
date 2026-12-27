@@ -531,8 +531,9 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     A sample at a jump gives the speed after it.
     From a state outside the limits the joint first gets back within them: until `recovery`, a limit may be exceeded.
     That is the fastest way back that brings the acceleration within its limit at the full jerk and keeps it there, and lets the
-    speed get no further past its limit than taking the start acceleration away does. In position control one that stays above a_max for longer
-    could be shorter. With a_max=math.inf a finite number takes its place, so a faster one can exist. With a low v_max, a_max**2 > 4 * j_max * v_max, it is the fastest in this sense
+    speed get no further past its limit than taking all of the start acceleration away at the full jerk does. In position control one that stays above a_max for longer
+    could be shorter. With a_max=math.inf a finite number takes its place, so a faster one can exist. In position control with a
+    jerk limit and a low v_max, a_max**2 > 4 * j_max * v_max, it is the fastest in this sense
     under the smaller acceleration limit 2 * sqrt(j_max * v_max), and it can take longer than one under a_max. `check` says whether a
     start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
     limit of 0 one outside raises NoMotion. An argument of the wrong shape or type raises
@@ -856,7 +857,7 @@ def plan_joints(joints, min_duration=None, cycle=None):
 
     A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
     arrives together. Joints with "line" get back together and stay on their line, all with the same
-    `recovery`, by the fastest way back, in the sense of `plan`, under the limits that hold for all (if these have no a_max, or a low v_max, the fastest with accelerations up to
+    `recovery`, by the fastest way back, in the sense of `plan`, under the limits that hold for all (in position control with a jerk limit, if these have no a_max, or a low v_max, the fastest with accelerations up to
     2 sqrt(j_max v_max)). Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
     its own a_max, also if it starts within its limits. Pass such a joint with the acceleration that it has: where the speeds are near 0 and neither the
     targets nor the ways tell its ratio, that does, and without it NoLine can be raised or the ratio be off. If it is exactly at its target, at rest, it stands and does not count. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it

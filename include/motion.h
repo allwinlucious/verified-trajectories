@@ -156,9 +156,9 @@ typedef struct {
  *
  * From a current state outside the limits the joint first gets back within them, and then takes the fastest motion from there. The way
  * back is the fastest of those that bring the acceleration within its limit at the full jerk and keep it there, and let the
- * speed get no further past its limit than taking current.a away does: in MOTION_POSITION one that stays above a_max for longer could be
+ * speed get no further past its limit than taking all of current.a away at the full jerk does: in MOTION_POSITION one that stays above a_max for longer could be
  * shorter. With an a_max of INFINITY a finite number takes its place, so a faster one can exist. Chapter 4 of spec/motion.md says what holds on the way, and that the sum of the two times need not be the
- * least. With a low speed limit, a_max^2 > 4 j_max v_max, the way back is the fastest in this sense under the smaller acceleration limit
+ * least. In MOTION_POSITION with a jerk limit and a low speed limit, a_max^2 > 4 j_max v_max, the way back is the fastest in this sense under the smaller acceleration limit
  * 2 sqrt(j_max v_max), and one under a_max can take less time. A start that is so far outside that a rounding step of binary64 is
  * large against the limits is MOTION_INVALID_INPUT, although motion_check then names only one of the rules 17 to 19.
  * A caller who wants no such motion asks motion_check: the rules 17 to 19 say that the current state is outside.
@@ -342,10 +342,10 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * each as soon as it can if none does. A joint that is MOTION_OFF or MOTION_INDEPENDENT neither waits nor is waited for.
  *
  * A joint whose current state is outside its limits first gets back within them by itself, by the same way back as
- * in motion_plan, also with the smaller acceleration limit that a low speed limit needs there. Then the group arrives together, in the least common time that is left to all of them: chapter 4
+ * in motion_plan, also with the smaller acceleration limit where that has one. Then the group arrives together, in the least common time that is left to all of them: chapter 4
  * of spec/motion.md says what is least. min_duration and cycle are about the whole motion, the way back included.
  * Several joints on a line get back together and stay on it: all with the same recovery, by the fastest way back, in the sense of motion_plan, under the limits that
- * hold for all of them. (If these have an a_max of INFINITY, or a low v_max, it is the fastest with accelerations up to 2 sqrt(j_max v_max), as for one joint.) One of them
+ * hold for all of them. (In MOTION_POSITION with a jerk limit, if these have an a_max of INFINITY, or a low v_max, it is the fastest with accelerations up to 2 sqrt(j_max v_max), as for one joint.) One of them
  * leads, and the others move at their ratios to it. So until motion_recovery ends, a joint with a j_max of INFINITY has the acceleration of the one that leads times
  * its ratio, which can pass its own a_max, also if it starts within its limits. Their states have to be on one line, as for a start within the limits, or the call is refused with MOTION_NO_LINE and the
  * joint is named. If the group waits for a way back, a joint of it with a v_max or an a_max of INFINITY is refused with MOTION_LIMIT_RANGE,
