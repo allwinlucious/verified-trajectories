@@ -529,7 +529,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     may be 0, for what must never change; NoMotion, Unbounded and LimitRange belong to such limits.
     With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start.
     A sample at a jump gives the speed after it.
-    From a state outside the limits, unless they differ by direction, the joint first gets back within them: until `recovery`, a limit may be exceeded.
+    From a state outside the limits, unless one that is read differs by direction, the joint first gets back within them: until `recovery`, a limit may be exceeded.
     In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk.
     "Promise: the way back is the shortest of its kind" in spec/motion.md has the exact condition. `check` says whether a
     start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
@@ -542,7 +542,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     `replan` or a controller: each plan on the way uses up some of that room.
 
     `v_min` and `a_min` are the limits in the negative direction, as negative numbers. Without them, and with -v_max and -a_max, both directions have the
-    same limits. Where they differ, all limits have to be finite and not 0, j_max too, no limit is raised as above, and a `current` past a limit by more than a relative 1e-12 of
+    same limits. Where one that is read differs, all limits have to be finite and not 0, j_max too, no limit is raised as above, and a `current` past a limit by more than a relative 1e-12 of
     the larger of the two raises InvalidInput: there is no way back into such limits. The acceleration passes them by at most 2e-12 of the larger
     one, and in position control, until the motion ends, the speed by 2e-11.
     """
@@ -600,7 +600,7 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
 def check(current, target, v_max, a_max, j_max=math.inf, control="position", v_min=None, a_min=None):
     """The first rule that these values break, as a Reason, or None if they break none.
 
-    The rules 17 to 19 say that the current state is outside the limits: `plan` then recovers first, unless a limit differs by direction. It refuses
+    The rules 17 to 19 say that the current state is outside the limits: `plan` then recovers first, unless a limit that is read differs by direction. It refuses
     every other one.
     A motion longer than 7000 s has no Reason, nor has an input for which `plan` raises NoMotion, Unbounded or LimitRange:
     it is not invalid. An argument of the wrong shape or type raises
@@ -764,7 +764,7 @@ class Joint(NamedTuple):
         all arrive together as soon as one of them arrives moving.
     mode="off": not planned. It goes on at its current acceleration; target and limits are not used and may be anything.
 
-    `v_min` and `a_min` are those of `plan`, in every mode. Where one differs from the other direction, the joint has to start within its limits, and all
+    `v_min` and `a_min` are those of `plan`, in every mode. Where one that is read differs from the other direction, the joint has to start within its limits, and all
     of them have to be finite and not 0. On a line, a joint without v_max or a_max next to such a one can raise LimitRange.
     A line with such a joint has no way back: NoLine if a joint with equal limits on it, or only the line, starts outside its limits.
     If only a joint whose limits differ does, it is InvalidInput.
@@ -852,8 +852,8 @@ def plan_joints(joints, min_duration=None, cycle=None):
     j_max are math.inf. Between the start and the end of the motion, both left out, the acceleration of a joint of such a
     group changes no faster than j_max allows, or within a relative 1e-12 of that if the limits were raised.
 
-    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion, unless they differ by direction (`Joint`). Then the group
-    arrives together. Joints with "line" get back together and stay on their line, all with the same
+    A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion, unless one that is read differs by direction. Then the group
+    arrives together. Joints with "line" get back together and stay on their line, unless such a limit of any of them differs (`Joint` says which error that is), all with the same
     `recovery`, under the limits that hold for all. Until then a joint without a j_max has the acceleration of the joint that leads times its ratio, which can pass
     its own a_max, also if it starts within its limits. Pass such a joint with the acceleration that it has: where the speeds are near 0 and neither the
     targets nor the ways tell its ratio, that does, and without it NoLine can be raised or the ratio be off. If it is exactly at its target, at rest, it stands and does not count. If their states are not on one line, that is NoLine. A joint with v_max or a_max math.inf raises LimitRange, as in every group, only if it

@@ -262,7 +262,7 @@ are not covered by a proof, only that they end within their 96 bytes.
 ## A start outside the limits
 
 A measured state can be past a limit, and so can the present speed when a limit is lowered. `plan`, `replan` and `stop` then get back within the
-limits and take the fastest motion from there. There is no way back into [limits that differ by direction](#limits-for-each-direction). In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)):
+limits and take the fastest motion from there. There is no way back where a limit that is read [differs by direction](#limits-for-each-direction). In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)):
 
 ```python
 motion.check((0, 2, 0), (5, 0, 0), v_max=1, a_max=1, j_max=10).text   # the current velocity is past the speed limit

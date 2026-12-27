@@ -84,7 +84,7 @@ uint32_t motion_joints_controller_init(motion_joints_head *MOTION_RESTRICT head,
  *
  * A limit may be lowered below the present speed or acceleration of a joint, and a first state may be outside the limits: the joint
  * then gets back within them first, as in motion_plan_joints. Joints on a line get back along it, together, and the request can change again on the way.
- * There is no way back into limits that differ by direction, nor along a line with such a joint on it: the update is refused.
+ * There is no way back where a limit that is read differs by direction, nor along a line with such a joint on it: the update is refused.
  * Pass a joint on a line that has no jerk limit with its commanded acceleration too. If it is exactly at its target, at rest, it stands and does not
  * count: the others go on along the line without it. The state commanded is past a limit only before motion_move_recovery of places[i].now.motion.
  *
@@ -119,7 +119,7 @@ uint32_t motion_joints_controller_set_cycle(motion_joints_head *MOTION_RESTRICT 
 
 /* The protective stop: from the next update on, every joint brakes to rest from its last commanded state under its
  * own limits, whatever input the updates get, until motion_joints_controller_release. An acceleration past
- * a_max is first brought back to it. Joints that are MOTION_OFF stop too.
+ * a_max is first brought back to it, or refused where a_min differs from -a_max: then no joint stops. Joints that are MOTION_OFF stop too.
  * Each stops as fast as it can by itself, so they do not come to rest together, and joints on a line leave it. The limits
  * are as for motion_controller_stop, one entry for each of the head->size joints.
  *

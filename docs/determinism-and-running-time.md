@@ -5,10 +5,10 @@ gives the same bits, and the work of some calls has a bound. This page says what
 answer only, what a step is and how a number of steps becomes a theorem, every loop and recursion of the proved crates with its
 bounds, and what has no bound. Measured times are on [the page on performance](performance.md#the-control-loop).
 
-**Where it stands.** Equal bits are proved for the six solver crates of [the table below](#one-result-crate-by-crate), for `sample`,
+**Where it stands.** Equal bits of the answers, not of the counters of steps, are proved for the six solver crates of [the table below](#one-result-crate-by-crate), for `sample`,
 `duration` and `sample_cycle` of `motion`, for a control cycle that follows its motion, and for a stop under limits that are equal in both directions, of one joint and of several,
 [from every state that is not outside the limits given](#stops). The number of probes is proved for
-the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **Two calls for one joint have one proved limit on all of their exact work** ([the numbers](../spec/motion.md#promise-the-work-is-bounded)): [a stop](#the-work-of-the-exact-numbers-in-a-stop), from every state that is not outside the limits
+the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **For two calls for one joint, `stop_counted` and `follow_counted` return a number of steps with a proved limit** ([the numbers](../spec/motion.md#promise-the-work-is-bounded)): [a stop](#the-work-of-the-exact-numbers-in-a-stop), from every state that is not outside the limits
 (for equal limits as they usually are, not for an infinite or a zero acceleration limit, or a zero jerk limit), and [a cycle that follows its motion](#the-work-of-a-following-cycle). Such a cycle computes in buffers of 340 limbs, on numbers of
 at most 260, or 336 with a timing, and asks for no memory, which is [tested](#the-allocator-counted). In `recovery`, `multi_axis` and `plan` no clause counts the work inside a probe. For the rest, planning above all, equal bits are tested
 ([`tests/check_repeat.py`](../tests/check_repeat.py)), and the step counts below are read from the code and from a model of the search rule
@@ -399,7 +399,7 @@ is at most 127 frames deep. Where an exact number is still alive at the call (`r
 
 Believed bounds, from the code and the model of the search rule. Proved for the shipped code are the 93 probes per search of
 `multi_axis` (in the row of `plan_axes`), of `ramps` (the rows of `plan` with 2 or 3 searches in a solve, and `stop`, with at most 279 in
-a call, or 837 with an infinite or a zero acceleration limit, or a zero jerk limit) and of `recovery`, which the library reaches from a start outside the limits, and 100 per search of `sample`,
+a call, or 837 with an infinite or a zero acceleration limit, a zero jerk limit, or limits per direction) and of `recovery`, which the library reaches from a start outside the limits, and 100 per search of `sample`,
 `duration` and `sample_cycle`: at most 600 in a call or in a cycle that follows (the clauses `most` in `rattle/motion/src`). The
 bracket of these searches reaches up to the word of infinity, so their proved limit is larger. The table with every loop is [above](#every-loop-and-recursion).
 
@@ -425,7 +425,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
-| `stop` | none within the limits: that the counter does not change is **proved**, that `brake` has no search is read from its body. Outside them, velocity control: 2 or 3 (85), in one solve; **at most 279 probes in a call, proved**. With an infinite or a zero acceleration limit, or a zero jerk limit, position control's solver answers: **at most 837, proved** | float loops of 16 and 4; all exact numbers and those loops together have **[a proved limit](../spec/motion.md#promise-the-work-is-bounded)**, and a smaller one without a search. With an infinite or a zero acceleration limit, or a zero jerk limit, **no limit on the steps is proved** |
+| `stop` | none within limits that are equal in both directions: that the counter does not change is **proved**, that `brake` has no search is read from its body. Outside them, velocity control: 2 or 3 (85), in one solve; **at most 279 probes in a call, proved** for limits that are equal in both directions. With an infinite or a zero acceleration limit, or a zero jerk limit, position control's solver answers: **at most 837, proved**, and no smaller number under limits per direction | float loops of 16 and 4; all exact numbers and those loops together have **[a proved limit](../spec/motion.md#promise-the-work-is-bounded)**, and a smaller one without a search. With an infinite or a zero acceleration limit, a zero jerk limit, or limits per direction, **no limit on the steps is proved** |
 | `plan_axes`, `n` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
 | `plan_joints`, `n` joints | `plan` for each joint, then `plan_axes` for the group, or the search for a common duration of [`durations`](../rattle/durations/) if it moves or has a setting | loops over the joints, and one over all pairs of joints with an exact comparison. Several joints on a line that move: at most 14 passes over the joints, and for each three quotients rounded down, a search of 88 probes each |
 | `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
@@ -569,8 +569,8 @@ which shortens a last ramp under limits per direction and counts only the operat
 The proofs ([brake](../rattle/brake/proofs/Work.antt), [position](../rattle/position/proofs/Work.antt), [ramps](../rattle/ramps/proofs/Steps.antt), [velocity_state](../rattle/velocity_state/proofs/Steps.antt)) go from
 operation to operation with one lemma for a sum, one for a product and one for a comparison. They use the lengths only.
 
-**The words tried in a stop: none, at most 279, or at most 837.** `Counted` in [`specs/Stop.antt`](../rattle/motion/specs/Stop.antt) names the stops that run no search: from every state within the limits, from
-every state without acceleration, and without a jerk limit. Another stop is one solve of three searches with at most 93 probes each. With an infinite or a zero acceleration limit, or a zero jerk limit, it is one call of
+**The words tried in a stop: none, at most 279, or at most 837.** `Counted` in [`specs/Stop.antt`](../rattle/motion/specs/Stop.antt) names the stops that run no search, under limits that are equal in both directions: from every state within the limits, from
+every state without acceleration, and without a jerk limit. Another stop under such limits is one solve of three searches with at most 93 probes each. With an infinite or a zero acceleration limit, or a zero jerk limit, it is one call of
 `rattle/unlimited`, whose bound is that of three solves. A stop ends without acceleration, where the least time has no jump, so `velocity_state` needs no second and third solve there; a change of speed in general can take all three.
 
 **With limits per direction** `longest` of [`velocity_state`](../rattle/velocity_state/src/check.rt) adds at most 63 probes to each solve, by halving, where the last ramp would end past the smaller of the two limits. So a solve tries at

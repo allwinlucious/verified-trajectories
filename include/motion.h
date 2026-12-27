@@ -92,7 +92,7 @@ typedef struct {
  * v_min and a_min are the limits in the negative direction. 0 means the same as the other direction, -v_max or -a_max, so {1, 3, 20} has equal
  * limits. In C a variable that is filled in field by field needs these two set as well; from C++14 on they start as 0.
  * Otherwise they are negative, from -1e-6 to above -1e9, and v_max, a_max and j_max are in [1e-6, 1e9) too: neither INFINITY nor 0.
- * MOTION_VELOCITY does not read v_min. With one of them different from the other direction:
+ * MOTION_VELOCITY does not read v_min. With one that is read different from the other direction:
  *   - a current state past a limit by more than a relative 1e-12 of the larger of the two is MOTION_INVALID_INPUT: there is no way back;
  *   - a passes its limits by at most 2e-12 of the larger of the two, and in MOTION_POSITION, until the motion ends, v its limits by 2e-11;
  *   - motion_plan_joints and both controllers take it together with other joints, on a line too, with a minimum duration and with whole cycles.
@@ -118,7 +118,7 @@ typedef struct motion_limits {
  *
  * The current state is within the limits if, up to a relative 1e-12, |a| <= a_max and, in position control, |v| <= v_max and,
  * with a jerk limit, |v + a |a| / (2 j_max)| <= v_max: it can stop without passing v_max. From a state outside them motion_plan,
- * motion_replan, motion_stop and motion_plan_joints first bring the joint back, see motion_recovery, but not into limits that differ by direction. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
+ * motion_replan, motion_stop and motion_plan_joints first bring the joint back, see motion_recovery, unless a limit that is read differs by direction. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
  *
  * If the current state and the target are both in motion, a rounded current state can miss a limit by a hair and need a
  * long detour. Where that saves at least 2^-10 of the time, the plan raises v_max, a_max and j_max by a number of units in the last
@@ -155,7 +155,7 @@ typedef struct {
  * MOTION_POSITION only: MOTION_VELOCITY does not read v_max.
  *
  * From a current state outside the limits the joint first gets back within them, and then takes the fastest motion from there.
- * Limits that differ by direction refuse such a state: MOTION_INVALID_INPUT.
+ * Where a limit that is read differs by direction, such a state is MOTION_INVALID_INPUT.
  * In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full
  * jerk. "Promise: the way back is the shortest of its kind" in spec/motion.md has the exact condition. The two parts together need not be the
  * shortest either. A start that is so far outside that a rounding step of binary64 is
@@ -340,9 +340,9 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * soon as they can. With MOTION_ALL_IF_MOVING on every joint, all arrive together as soon as one of them arrives moving, and
  * each as soon as it can if none does. A joint that is MOTION_OFF or MOTION_INDEPENDENT neither waits nor is waited for.
  *
- * A joint whose current state is outside its limits first gets back within them by itself, as in motion_plan, which refuses it where they differ by direction. Then the group arrives together, in the least common time that is left to all of them: chapter 4
+ * A joint whose current state is outside its limits first gets back within them by itself, as in motion_plan, which refuses it where a limit that is read differs by direction. Then the group arrives together, in the least common time that is left to all of them: chapter 4
  * of spec/motion.md says what is least. min_duration and cycle are about the whole motion, the way back included.
- * Several joints on a line get back together and stay on it: all with the same recovery, under the limits that
+ * Several joints on a line get back together and stay on it, unless such a limit of any of them differs by direction (motion_limits says which error that is): all with the same recovery, under the limits that
  * hold for all of them. One of them
  * leads, and the others move at their ratios to it. So until motion_recovery ends, a joint with a j_max of INFINITY has the acceleration of the one that leads times
  * its ratio, which can pass its own a_max, also if it starts within its limits. Their states have to be on one line, as for a start within the limits, or the call is refused with MOTION_NO_LINE and the

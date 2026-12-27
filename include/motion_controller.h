@@ -59,7 +59,7 @@ uint32_t motion_controller_init(motion_controller *controller, double cycle);
 /* One cycle. The first call plans from input->current. Pass the commanded state back as
  * input->current: while no other field changes either, the same motion is followed, and any change
  * plans again. From a state outside the limits, or with a limit lowered below the present speed, the joint first gets back within
- * them, as in motion_plan; limits that differ by direction refuse such a state (MOTION_INVALID_INPUT). On anything but MOTION_OK the controller and the output are left as they were.
+ * them, as in motion_plan; where a limit that is read differs by direction, such a state is refused (MOTION_INVALID_INPUT). On anything but MOTION_OK the controller and the output are left as they were.
  * During a protective stop the input is not read, so it may be null or hold any values: the stop goes
  * on. Otherwise a null input is MOTION_INVALID_INPUT. A null out always is. */
 uint32_t motion_controller_update(motion_controller *MOTION_RESTRICT controller,
@@ -99,13 +99,14 @@ uint32_t motion_controller_set_cycle(motion_controller *controller, double cycle
 /* The protective stop: from the next update on, the axis brakes to rest from the last commanded
  * state under these limits, whatever input the updates get, until motion_controller_release. All
  * limits are read, and each is in [1e-6, 1e9), or INFINITY for no limit, or 0, as in
- * motion_limits. The stop may pass v_max, also a v_max of 0. An acceleration past a_max first gets back within it, as in motion_plan.
+ * motion_limits. The stop may pass v_max, also a v_max of 0. An acceleration past a_max first gets back within it, as in motion_plan, unless a_min differs from -a_max.
  * Where v_min or a_min differs from the other direction, none is INFINITY or 0, and the stop keeps v_min and v_max from every state from which
  * that is possible. Where a_min differs, an acceleration past a limit by more than a relative 1e-12 of the larger of the two
  * is MOTION_INVALID_INPUT.
  * On anything but MOTION_OK the controller is left as it was, and DOES NOT STOP: check what it
  * returns. The causes:
- * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or an acceleration so far past a_max that motion_plan refuses it.
+ * - MOTION_INVALID_INPUT: no state commanded yet, a limit out of range, or an acceleration so far past a_max that motion_plan refuses it,
+ *   or, where a_min differs, past a limit by more than that 1e-12, however near.
  * - MOTION_TRAJECTORY_DURATION: a stop of more than 7000 s.
  * - MOTION_NO_MOTION: a_max or j_max is 0, and the axis cannot come to rest with it.
  * - MOTION_UNBOUNDED: the axis moves, and a_max and j_max are both INFINITY, so no stop is the fastest.
@@ -118,7 +119,7 @@ uint32_t motion_controller_stop(motion_controller *MOTION_RESTRICT controller,
 uint32_t motion_controller_release(motion_controller *controller);
 
 /* The fastest stop from a state, as a trajectory for motion_sample. The limits are as for
- * motion_controller_stop. An acceleration past a_max first gets back within it, as in motion_plan. */
+ * motion_controller_stop. An acceleration past a_max first gets back within it, or is refused, as there. */
 uint32_t motion_stop(const motion_state *MOTION_RESTRICT state, const motion_limits *MOTION_RESTRICT limits,
                      motion_trajectory *MOTION_RESTRICT out);
 
