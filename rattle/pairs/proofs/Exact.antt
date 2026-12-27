@@ -1,0 +1,141 @@
+-- The sums and the product with what their rounding loses.
+from RattleGenerated.Prelude use ThisTarget
+mod Exact ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.pairs.crate.needs use
+    exact-quick_two_sum-returns-clause-sum-goal, exact-two_prod-returns-clause-product-goal, exact-two_sum-returns-clause-sum-goal
+from Rattle.pairs.crate.proofs.Floats use Gives, Word, added, fl64, fused, multiplied, operand, settled
+from Rattle.pairs.crate.proofs.Sizes use both, eta, fl_zero, off, turned, u
+from Rattle.pairs.specs use HasProduct, IsProduct, IsSum, Leads, Normal, Upto, exact, part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, rounded
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, Held-val, Held-two^, add_good, canonicalize_finite, fast_sum_leads, product_exact, two_sum_exact
+from RattleFloats.Proofs.ExactSteps use Leads as Leading, Leads-of_≤
+from RattleFloats.Proofs.Held use fl_stays
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from RattleSep.Proofs.Floats use rounded_same
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+-- Operations on any floats, up to the bits of a NaN.
+add-is : (x y r : Float) → Word x → Word y → canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y)
+    → canonicalize r ≡ F.add binary64 (canonicalize x) (canonicalize y)
+add-is x y r X Y is = is ∙ ap₂ (F.add binary64) (rounded_same binary64 x X) (rounded_same binary64 y Y)
+
+sub-is : (x y r : Float) → Word x → Word y → canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+    → canonicalize r ≡ F.sub binary64 (canonicalize x) (canonicalize y)
+sub-is x y r X Y is = is ∙ ap₂ (F.sub binary64) (rounded_same binary64 x X) (rounded_same binary64 y Y)
+
+summed : (x y m : ℚ) → abs x ≤ m → abs y ≤ m → m + m ≤ nat (2 ^ 1020) → abs (x + y) ≤ nat (2 ^ 1020)
+summed x y m p q r = lin (O.abs-add ℚ_algebra x y & p & q & r) (reify atom) unfold follows in tt
+
+wide : power 1000 + power 1000 ≤ nat (2 ^ 1020)
+wide = lin tt (reify atom) unfold follows in tt
+
+-- The first float is the sum rounded and the second what is lost.
+closes : (a b h l : Float) → Gives h (val a + val b) → Good l → val l ≡ val a + val b + neg (val h) → IsSum a b (h, l)
+closes a b h l H L value =
+    let whole : val h + val l ≡ val a + val b = lin value (reify atom) unfold follows in tt in
+    ((H.0.0, L.0, H.1 ∙ ap fl64 (sym whole)), whole)
+
+pub exact-two_sum-returns-clause-sum {𝓁} : exact-two_sum-returns-clause-sum-goal {𝓁}
+exact-two_sum-returns-clause-sum k =
+    let a = k.args.a in
+    let b = k.args.b in
+    let A : Good a = (k.requires.0.0, k.ranges.a.0) in
+    let B : Good b = (k.requires.1.0, k.ranges.b.0) in
+    let H = added a b A B k.add-high.result k.add-high.ensures.value
+        (summed _ _ _ k.requires.0.1 k.requires.1.1 wide) in
+    let s = add-is _ _ _ A.1 B.1 k.add-high.ensures.value in
+    let t = sub-is _ _ _ k.add-high.range.0 A.1 k.sub-t.ensures.value in
+    let v = sub-is _ _ _ k.add-high.range.0 k.sub-t.range.0 k.sub.ensures.value in
+    let w = sub-is _ _ _ A.1 k.sub.range.0 k.sub-2.ensures.value in
+    let x = sub-is _ _ _ B.1 k.sub-t.range.0 k.sub-3.ensures.value in
+    let y = add-is _ _ _ k.sub-2.range.0 k.sub-3.range.0 k.add.ensures.value in
+    let ca = canonicalize_finite a A.0 in
+    let cb = canonicalize_finite b B.0 in
+    let (E, value) = two_sum_exact a b A B k.requires.0.1 k.requires.1.1 in
+    let h_is = settled _ _ (s ∙ ap₂ (F.add binary64) ca cb) (add_good a b A B (summed _ _ _ k.requires.0.1 k.requires.1.1 wide)).0 in
+    let l_is = settled k.add.result _ (rw (y, w, x, v, t, s, ca, cb) std.Path.refl) E in
+    closes a b _ _ H (subst Good (sym l_is) E) (ap val l_is ∙ value ∙ ap (λ z. val a + val b + neg (val z)) (sym h_is))
+
+pub leading : (a b : Float) → Good a → Good b → Leads a b → Leading binary64 (val a) (val b)
+leading a b A B it = elim it [
+  | inl small ↦ Leads-of_≤ binary64 _ _ (Held-val a A) (Held-val b B) small
+  | inr (j, m, n, is, short) ↦
+      RattleFloats.Proofs.ExactSteps.Leads-of_Multiple binary64 j _ _ (m, n, is) (Held-val b B) short
+]
+
+pub exact-quick_two_sum-returns-clause-sum {𝓁} : exact-quick_two_sum-returns-clause-sum-goal {𝓁}
+exact-quick_two_sum-returns-clause-sum k =
+    let a = k.args.a in
+    let b = k.args.b in
+    let A : Good a = (k.requires.0.0, k.ranges.a.0) in
+    let B : Good b = (k.requires.1.0, k.ranges.b.0) in
+    let size = summed _ _ _ k.requires.0.1 k.requires.1.1 wide in
+    let H = added a b A B k.add-high.result k.add-high.ensures.value size in
+    let s = add-is _ _ _ A.1 B.1 k.add-high.ensures.value in
+    let t = sub-is _ _ _ A.1 k.add-high.range.0 k.sub.ensures.value in
+    let y = add-is _ _ _ k.sub.range.0 B.1 k.add.ensures.value in
+    let ca = canonicalize_finite a A.0 in
+    let cb = canonicalize_finite b B.0 in
+    let (_, _, E, value) = fast_sum_leads a b A B (leading a b A B k.requires.2) k.requires.0.1 k.requires.1.1 in
+    let h_is = settled _ _ (s ∙ ap₂ (F.add binary64) ca cb) (add_good a b A B size).0 in
+    let l_is = settled k.add.result _ (rw (y, t, s, ca, cb) std.Path.refl) E in
+    closes a b _ _ H (subst Good (sym l_is) E) (ap val l_is ∙ value ∙ ap (λ z. val a + val b + neg (val z)) (sym h_is))
+
+-- ab, its rounding p and the rounding l of what p lacks.
+kept : (ab p l : ℚ) → p ≡ fl64 ab → l ≡ fl64 (ab + neg p) → abs ab ≤ part 968 → abs (p + l - ab) ≤ part 1073
+kept ab p l P L small =
+    let first = off ab in
+    let second = off (ab + neg p) in
+    let inner : abs (ab + neg p) ≤ u * abs ab + eta =
+      rw (P, turned ab (fl64 ab)) first in
+    let collect : p + l - ab ≡ fl64 (ab + neg p) - (ab + neg p) = lin L (reify atom) unfold follows in tt in
+    rw collect (lin (second & inner & small) (reify atom) unfold follows in tt)
+
+pub exact-two_prod-returns-clause-product {𝓁} : exact-two_prod-returns-clause-product-goal {𝓁}
+exact-two_prod-returns-clause-product k =
+    let a = k.args.a in
+    let b = k.args.b in
+    let p = k.mul-high.result in
+    let l = k.mul_add.result in
+    let ab = val a * val b in
+    let A : Good a = (k.requires.0, k.ranges.a.0) in
+    let B : Good b = (k.requires.1, k.ranges.b.0) in
+    let most = k.requires.2 in
+    let edge : power 1000 ≤ nat (2 ^ 1020) = lin wide (reify atom) unfold follows in tt in
+    let (P, pv) = multiplied a b A B p k.mul-high.ensures.value (reals.Rational.RatLaws.≤_trans _ _ _ most edge) in
+    let (M, mv) = Good-neg p P in
+    let ps : abs (val p) ≤ power 1000 =
+      subst (λ z. abs z ≤ power 1000) (sym pv) (fl_stays binary64 _ _ (Held-two^ 1000) most) in
+    let size : abs (ab + val (F.neg p)) ≤ nat (2 ^ 1020) =
+      summed _ _ _ most (rw (mv, O.abs-neg ℚ_algebra (val p)) ps) wide in
+    let (L, lv) = fused a b A B l (F.neg p) M k.mul_add.ensures.value size in
+    let low : val l ≡ fl64 (ab + neg (val p)) = lv ∙ ap (λ z. fl64 (ab + z)) mv in
+    let pair : val p + val l ≡ ab → Normal (p, l) × (val p + val l ≡ ab) =
+      λ whole. ((P.0, L.0, pv ∙ ap fl64 (sym whole)), whole) in
+    let large : part 968 ≤ abs ab → val p + val l ≡ ab = λ least.
+      let (_, _, E, value) = product_exact a b A B least most in
+      let p_is : p ≡ F.mul binary64 a b =
+        settled _ _ (k.mul-high.ensures.value ∙ ap₂ (F.mul binary64) (operand a A) (operand b B))
+          (RattleFloats.Proofs.ErrorFree.mul_good a b A B (reals.Rational.RatLaws.≤_trans _ _ _ most edge)).0 in
+      let l_is : l ≡ F.mul_add binary64 a b (F.neg (F.mul binary64 a b)) =
+        settled _ _ (k.mul_add.ensures.value ∙ ap (λ z. F.mul_add binary64 a b (F.neg z)) p_is) E in
+      lin (ap val l_is ∙ value ∙ ap (λ z. ab + neg (val z)) (sym p_is)) (reify atom) unfold follows in tt in
+    let none : ab ≡ 𝟘 → val p + val l ≡ ab = λ zero.
+      let first = pv ∙ fl_zero ab zero in
+      let second = low ∙ fl_zero (ab + neg (val p)) (lin (first & zero) (reify atom) unfold follows in tt) in
+      lin (first & second & zero) (reify atom) unfold follows in tt in
+    (P.0, L.0, pv,
+      elim (≤_dec (part 968) (abs ab)) [
+        | inl least ↦
+            both _ _ (lin (large least) (reify atom) unfold follows in tt) (lin (large least) (reify atom) unfold follows in tt)
+        | inr less ↦ kept ab (val p) (val l) pv low (lin less (reify atom) unfold follows in tt)
+      ],
+      elim [ inl zero ↦ pair (none zero) | inr least ↦ pair (large least) ])

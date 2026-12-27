@@ -1,0 +1,110 @@
+from Prim.Native.Nat use max, ℕ, ◌^◌
+use Prim.Native.Nat as N
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Value use fl, step
+pub from RattleFloats.Value use IsFinite, val
+pub from reals.Rational.Rat use neg
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Pair : Type 0
+Pair = Float × Float
+
+abbrev pub Less : ℚ → ℚ → Type 0
+Less x y = x < y
+
+-- 2 ^ n and 2 ^ -n
+abbrev pub power : ℕ → ℚ
+power n = nat (2 ^ n)
+
+abbrev pub part : ℕ → ℚ
+part n = 1 // (2 ^ n)
+
+abbrev pub Upto : ℕ → Float → Type 0
+Upto n a = IsFinite a × (abs (val a) ≤ power n)
+
+-- The number that a pair stands for. In a normal pair the first float is that number rounded, so the second is at most
+-- 2 ^ -53 of it.
+abbrev pub exact : Pair → ℚ
+exact p = val p.0 + val p.1
+
+abbrev pub Normal : Pair → Type 0
+Normal p = IsFinite p.0 × IsFinite p.1 × (val p.0 ≡ fl binary64 (exact p))
+
+abbrev pub Within : ℕ → Pair → Type 0
+Within n p = Normal p × (abs (exact p) ≤ power n)
+
+abbrev pub Apart : ℕ → Pair → Type 0
+Apart n p = part n ≤ abs (exact p)
+
+-- ---- Two floats
+
+abbrev pub IsSum : Float → Float → Pair → Type 0
+IsSum a b p = Normal p × (exact p ≡ val a + val b)
+
+-- |b| ≤ |a|, or a is a whole number of steps of which b has less than 2 ^ 53.
+abbrev pub Leads : Float → Float → Type 0
+Leads a b =
+    (abs (val b) ≤ abs (val a))
+    ⊎ ((j : ℕ) × (m : ℕ) × (n : ℕ) × (val a ≡ (nat m - nat n) * step binary64 j) × (abs (val b) < power 53 * step binary64 j))
+
+abbrev pub HasProduct : Float → Float → Type 0
+HasProduct a b = IsFinite a × IsFinite b × (abs (val a * val b) ≤ power 1000)
+
+-- The low part is exact unless it is too small for a float, and then it is off by at most twice the least float above 0.
+abbrev pub IsProduct : Float → Float → Pair → Type 0
+IsProduct a b p =
+    let ab = val a * val b in
+    IsFinite p.0 × IsFinite p.1 × (val p.0 ≡ fl binary64 ab)
+    × (abs (exact p - ab) ≤ part 1073)
+    × ((ab ≡ 𝟘) ⊎ (part 968 ≤ abs ab) → Normal p × (exact p ≡ ab))
+
+-- ---- Two pairs
+
+abbrev pub Near : ℚ → ℚ → Pair → Type 0
+Near error x p = Normal p × (abs (exact p - x) ≤ error)
+
+abbrev pub SumNear : ℚ → ℚ → Pair → Type 0
+SumNear x y = Near (part 100 * (abs x + abs y)) (x + y)
+
+abbrev pub ProductNear : Pair → Pair → Pair → Type 0
+ProductNear x y = Near (part 100 * abs (exact x * exact y) + part 1000) (exact x * exact y)
+
+abbrev pub QuotientNear : Pair → Pair → Pair → Type 0
+QuotientNear x y = Near (part 100 * abs (exact x / exact y) + part 600) (exact x / exact y)
+
+-- The square of the result is near x, so the result is within half of that share of the root.
+abbrev pub RootNear : Pair → Pair → Type 0
+RootNear x r =
+    Normal r × (𝟘 ≤ exact r)
+    × (𝟘 ≤ exact x → abs (exact r * exact r - exact x) ≤ part 100 * exact x + part 1000)
+    × (exact x ≤ 𝟘 → exact r ≡ 𝟘)
+
+-- ---- Plain floats
+
+-- a stands for the number x, whose terms have together at most the size s, and is off by at most n * 2 ^ -52 of that.
+abbrev pub Rounded : ℕ → Float → ℚ → ℚ → Type 0
+Rounded n a x s = IsFinite a × (abs x ≤ s) × (abs (val a - x) ≤ nat n * part 52 * s)
+
+abbrev pub Few : ℕ → Type 0
+Few n = N.◌≤◌ n (2 ^ 20)
+
+-- The range in which a sum or a product neither overflows nor loses digits below the least float.
+abbrev pub Fits : ℚ → Type 0
+Fits s = (part 960 ≤ s) × (s ≤ power 1000)
+
+abbrev pub Sums : Float → Float → Float → Type 0
+Sums a b c =
+    (n m : ℕ) (x y s t : ℚ) → Rounded n a x s → Rounded m b y t → Few n → Few m → s + t ≤ power 1000
+    → Rounded (N.◌+◌ (max n m) 1) c (x + y) (s + t)
+
+abbrev pub Differences : Float → Float → Float → Type 0
+Differences a b c =
+    (n m : ℕ) (x y s t : ℚ) → Rounded n a x s → Rounded m b y t → Few n → Few m → s + t ≤ power 1000
+    → Rounded (N.◌+◌ (max n m) 1) c (x - y) (s + t)
+
+abbrev pub Products : Float → Float → Float → Type 0
+Products a b c =
+    (n m : ℕ) (x y s t : ℚ) → Rounded n a x s → Rounded m b y t → Few n → Few m → Fits (s * t)
+    → Rounded (N.◌+◌ (N.◌+◌ n m) 1) c (x * y) (s * t)
