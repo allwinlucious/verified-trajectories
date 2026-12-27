@@ -1,0 +1,70 @@
+-- The clauses for a group that waits for a way back, as they were: beside the present answers, those that they admitted.
+from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, length, ℕ, ⊤, ◌<◌, ◌≡◌, ◌⊎◌
+from Rattle.durations.specs.Step use JointV, MotionV
+from Rattle.durations.specs.Late use At, Inputs, Moves, Zip, exact
+from Rattle.durations.types use late-Late
+from Rattle.group_motion.specs use Allows, Asks, Bound, First-narrow
+from Rattle.group_motion.types use group-Pace, line-Error, line-Fault, InvalidInput, Line as Unlined, LimitRange, TrajectoryDuration
+use Rattle.joint_modes.specs as J
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, motion-Motion as Main, Line
+from Rattle.motion.specs use value
+from Rattle.motion.types use input-Input, input-State
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use First-split, Meets, led-by
+from Rattle.outside_joints.specs.Aligned use Followed, Shifted
+from Rattle.outside_joints.specs.Meet use Earlier-none, Kept, Met, Never-common, Punctual, Unbarred, Writes, counting, grid-of, lated, least-of
+from Rattle.outside_joints.types use line-Drawn
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use den
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from reals.Rational.Rat use ◌≤◌ as ◌≼◌
+
+-- A motion, without a word on the numbers of the pace.
+abbrev pub Together-before : List input-Input → List parts-Lead → group-Pace → ℕ → List sample-Shared → Type 1
+Together-before is ls pace n gs =
+    (qs : List JointV) × (k : ℕ) × (t : ℕ) × (ps : List (ℕ × MotionV))
+    × Lift {0, 1} (Asks is qs × (n ≡ counting pace k) × At (grid-of pace) k t × (value (least-of pace) ≼ exact (grid-of pace) k))
+    × Zip (Moves t) (lated qs ls) ps × Lift {0, 1} (Writes is (lated qs ls) ps gs) × Punctual is ps × Earlier-none pace k is qs ls
+
+-- An invalid group for some time, whatever it is. A group that takes too long, without a word on the numbers of the pace. And a joint that is named for a limit
+-- that it does not have, at a time t that a joint with a zero limit gives: that the solvers found nothing for t was said only in a comment.
+abbrev pub Refused-before : List input-Input → List parts-Lead → group-Pace → line-Error → Option ℕ → Type 1
+Refused-before is ls pace InvalidInput None = Lift {0, 1} ((qs : List JointV) × Asks is qs × ((t : ℕ) × (¬ (Inputs None (lated qs ls) t))))
+Refused-before is ls pace TrajectoryDuration None = (qs : List JointV) × Lift {0, 1} (Asks is qs) × Never-common pace is qs ls
+Refused-before is ls pace LimitRange (Some n) =
+    (qs : List JointV) × Lift {0, 1} (Asks is qs)
+    × ((t : ℕ) × Lift {0, 1} (First-narrow t is qs n)
+       × ((ws : List late-Late) × Lift {0, 1} (Kept t is qs ls ws) × Bound is (length is) t × Lift {0, 1} ((k : ℕ) × Allows pace k t) × Unbarred ws t))
+Refused-before is ls pace InvalidInput (Some n) = Lift ⊥
+Refused-before is ls pace TrajectoryDuration (Some n) = Lift ⊥
+Refused-before is ls pace LimitRange None = Lift ⊥
+Refused-before is ls pace Unlined n = Lift ⊥
+
+abbrev pub Only-before : List input-Input → List parts-Lead → group-Pace → Result (ℕ × List sample-Shared) line-Fault → Type 1
+Only-before is ls pace (Ok r) = Together-before is ls pace r.0 r.1
+Only-before is ls pace (Err f) = Refused-before is ls pace f.error f.joint
+
+abbrev pub Met-before : List input-Input → List parts-Lead → group-Pace → Result (ℕ × List sample-Shared) line-Fault → Type 1
+Met-before is ls pace r = ◌⊎◌ {1, 1} (Met is ls pace r) (Only-before is ls pace r)
+
+-- Joint n is the first on the line that begins at another time than some joint of the group.
+abbrev pub Split-before : List joints-Joint → List parts-Lead → ℕ → Type 0
+Split-before js ls n =
+    (j : joints-Joint) × (get_elem? js n ≡ Some j) × (k : ℕ) × J.Place js k n
+    × ((l : parts-Lead) × (i : ℕ) × (get_elem? (led-by js ls) i ≡ Some l) × First-split (J.crowd js) (led-by js ls) l (Some k))
+
+abbrev pub Meets-before : List joints-Joint → List parts-Lead → group-Pace → Result (ℕ × List Main) joints-Fault → Type 1
+Meets-before js ls pace (Ok r) = Meets js ls pace (Ok r)
+Meets-before js ls pace (Err f) =
+    ◌⊎◌ {1, 0} (Meets js ls pace (Err f)) ((n : ℕ) × Split-before js ls n × (f ≡ record { error = Line; joint = Some n }))
+
+-- One of the four numbers of the joint that leads is too large at some ratio n, whatever it is.
+abbrev pub Unfollowed-before : line-Drawn → input-Input → Type 0
+Unfollowed-before d i =
+    (y : ℕ) × (n : ℕ) × Shifted y n (den d.aim.c d.aim.own i) None
+    × ((y ≡ d.lead.rate) ⊎ ((y ≡ d.lead.a0) ⊎ ((y ≡ to_bits d.state.v) ⊎ (y ≡ to_bits d.state.a))))
+
+abbrev pub Followed-before : line-Drawn → input-Input → Option (parts-Lead × input-State) → Type 0
+Followed-before d i (Some r) = Followed d i (Some r)
+Followed-before d i None = Followed d i None ⊎ Unfollowed-before d i
