@@ -14,6 +14,11 @@ end accelerations. The form whole is only right if the solver finds no middle (g
 A refusal is checked at the end of its step, just after its beginning (which is not in it), and at every duration in it where the possible
 durations start or stop. Which durations are possible is decided exactly. How far a motion gets then is found by
 bisection for the level of the duration, to a few hundred bits, so far below the margin of the spec.
+
+A case is `id fixedgeneral D v0 a0 vf af V A J T`. The answer is `id ok P m ROW ROW`, the least motion and then the
+furthest one, or `id ErrorInvalidInput` or `id ErrorImpossible`. A ROW is `sign n p z h k`: the sign of the first jerk,
+which length is what the others leave of T (0 the first hold, 1 the cruise, 2 the second hold, and 3 more in the form
+apart), the switches p and -z, and J times the two holds, 0 for the one that is left out.
 """
 import math
 import random

@@ -6,6 +6,10 @@
 Everything is decided on fractions. The end of an answer is the integral of its three pieces, added up here. A refusal is
 checked on the whole step to the duration: the furthest and the least motion are convex and concave in the duration, so the
 step is cut until each piece is blocked at both of its ends in one direction.
+
+A case is `id level P Q u w M R T`, a quantity from u to w within M that changes at most at the rate R and takes its
+integral from P to Q in the time T, or `id ramp P Q R T`, one constant rate. The answer is `id ok 1|-1 delta`: the level
+u + delta or u - delta, or the rate; or `id ErrorInvalidInput` or `id ErrorImpossible`.
 """
 import math
 import random

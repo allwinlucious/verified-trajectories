@@ -1,8 +1,10 @@
-# Spec: blending through a corner, A → B → C
+# Blending through a corner, A → B → C
 
 The path goes from `A` to `B`, then from `B` to `C`. The corner at `B` turns the direction of motion by an angle
 `θ ∈ (0, π)`. A blend replaces the sharp corner: the motion goes from `A` to `C` **without stopping at `B`**. The
-question is which blend is fastest, and the answer is proved.
+question is which blend is fastest. This page has the model, the proofs in words, and what is only computed;
+[the math page](math.md#8-blends-through-a-corner) has the results in short. The library plans no blends: no program and
+no contract here is about them. The results are about real numbers, for any positive limits `V, A, J, ω`.
 
 ## The motion and its limits
 
@@ -48,7 +50,7 @@ Exactly one blend constraint applies.
    direction of motion. It is continuous and obeys `|φ'| ≤ ω` at all times, **including at rest**, so turning on the
    spot costs time: at least `Δφ / ω`. A stop therefore never buys a free change of direction. (Under the other
    reading, where a stopped point can leave in any direction instantly, a stop can beat every rolling blend when `ω`
-   is small; an independent attempt proved such a 150° example. That is not this spec's model.)
+   is small; an independent attempt proved such a 150° example. That is not the model here.)
 
 Coordinates: `B` at the origin, the bisector of the corner along the x-axis, `c = cos(θ/2)`, `s = sin(θ/2)`.
 `AB` arrives with heading `−θ/2`, and `BC` leaves with heading `+θ/2`. Legs `L1 = |AB|`, `L2 = |BC|`.
@@ -202,25 +204,9 @@ the single arc tangent at `A` and `C`, at the constant speed `ω L / tan(θ/2)`,
 
 ## The earlier result: a minimum turning radius
 
-Before this spec settled on the zone, scenario 1 was a minimum turning radius `R`: `|φ'| ≤ u / R`, with no
+Before this page settled on the zone, scenario 1 was a minimum turning radius `R`: `|φ'| ≤ u / R`, with no
 acceleration limit. The same arc–straight–arc shape is optimal there (`radius_isLeast`, `radius_isLeast2`). It
 stays proved, but it is not one of the two scenarios.
-
-## Accepted input range and errors (not yet implemented)
-
-The proved results over the reals hold for any positive limits `V, A, J, ω` and finite geometry. A
-future solver accepts those positive limits in `[L_LO, 1e9)` with `L_LO = 1e-6` (kept because the
-finite-arithmetic proofs will need bounded reciprocals and ratios; the real proofs need only
-positivity), finite leg lengths, zone radius, and heading/turn-rate data with `r > 0` in the zone
-scenario, and trajectory durations at most `7e3 s`. Non-finite or out-of-range inputs, non-positive
-limits, or `r ≤ 0` in the zone scenario are `ErrorInvalidInput`; a valid case whose least duration
-exceeds `7e3 s` is `ErrorTrajectoryDuration`.
-
-**Range and accuracy status.** A future solver follows the same relative/ulp-floored accuracy rule as
-the other specs (fixed absolute decimals that binary64 cannot hold at `1e9` are replaced; see
-`docs/wide-limit-bounds.md`). No blend solver or binary exists yet; the one-axis binaries already accept this
-range. The Lean results and the
-numerical tools in `tools/` work in their stated units over the reals.
 
 ## Status
 
@@ -259,7 +245,7 @@ numerical tools in `tools/` work in their stated units over the reals.
     `[zoneTime, zoneTime + E]`, and some blend takes `zoneTime + E`. That some blend takes the infimum is not proved.
   - `jerk_gap_le`: `E ≤ τ(1 − cos(θ/2))`; for `J ≥ 2A²/V` that is at most `(2A/J)(1 − cos(θ/2))`.
   - `jerkRate_upper`, `jerkRate_bracket2`: the same for the turn-rate scenario, with `ρ = max(V/ω, V²/A)`.
-- Independent attempt ([`docs/blend-astra.md`](../docs/blend-astra.md)): exact jerk-limited optima for a family with
+- Independent attempt ([`blend-astra.md`](blend-astra.md)): exact jerk-limited optima for a family with
   matched legs, proved slowdown before a tight zone, jerk-limited constructions (upper bounds), and `T ≥ θ/ω` for every
   turn-rate trip, stops included.
 - Numerically (removed blend script, in git history at `c1d8366f72b7392b9a30ed93074f2595d282c488`): with the jerk limit, the optimum in a big zone

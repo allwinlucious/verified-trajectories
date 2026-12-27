@@ -112,6 +112,102 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   ([reason](../spec/position-jerk-general-1dof.md#near-a-jump-of-t)). At other inputs the answer is still the exact one.
   The counts here are from before that.
 
+## Known differences that the checks accept
+
+`tests/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
+the generated cases. It fails on a difference that is neither in this list nor within its tolerance. For durations
+that is 2 units of `2⁻⁵²` for velocity, and `2⁻¹⁰⁷⁴ s` more for times near the smallest binary64 numbers, 4 for the
+two problems `scurve` and `velocity_state` (velocity with a jerk limit) and for position from rest to rest without
+one, a relative `1e-10` for a given duration, and 1,000 units for the other rows. That is more than the differences
+seen, so a run that passes does not show the agreement of the table: that column is the largest difference of this
+run. The counts are from a run on x86-64 on 2026-12-27.
+
+| Problem | Cases | Largest difference otherwise | Known differences |
+|---|---:|---|---:|
+| Velocity | 81,079 | within 0.92 ulp | 6 empty profiles; 13,962 requests of a duration |
+| Velocity, jerk limit | 20,063 | within 1.54 ulp | 2 |
+| Position, jerk limit, rest to rest | 20,069 | within 3.35 ulp | 0 |
+| Velocity, any state | 20,310 | within 1.82 ulp of `T* + (abs a0 + abs af)/j` | 3, and 6 by cancellation |
+| Position, any state | 20,352 | within 133 ulp | 555 |
+| Position, any state, given duration | 1,513 | within a relative `1.22e-15` | 0 |
+| Position, jerk limit, moving states | 20,046 | within a relative `9.4e-15` | 4 |
+| Position, jerk limit, any state | 20,019 | within a relative `1.4e-15` | 1 |
+| Synchronized axes | 10,000 | within a relative `9.9e-16` | 3 |
+
+Most of them have one cause: `T*` [jumps](math.md#4-where-the-least-time-jumps) where the direct motion between the two
+states ends. A target within a rounding error of that end is on one side for the exact comparison and on the other for a
+tolerance.
+
+- **Velocity.** Ruckig reads a requested duration as a minimum and returns a longer profile where the request is too
+  short. For a change of one smallest number, `5e-324`, it returns a profile of no time, which does not move. A
+  profile between equal velocities may have any acceleration, since it takes no time. 17,484 inputs that need more than
+  7000 s are not compared.
+- **Velocity, jerk limit.** Where the change of velocity is just `a_max²/j_max`, Ruckig's peak acceleration is above `a_max`
+  by about `1e-13`, more than the programs here may be.
+- **Velocity, any state.**
+  - *At the jump* (2 cases): from `(0, 0.5)` to `(float(1/3), 1.5)` with the limits `a = 2`, `j = 3` the least time is 1 s and
+    Ruckig takes 1/3 s. From `(2⁻²⁰⁰, 2)` to `(1.5, 1)` with `a = 10`, `j = 1` it is 5 s against 1 s.
+  - *At the target already* (1 case): from `(0, 1)` to `(1e-16, 1)` the least time is about `1e-16 s`, and Ruckig returns 0 s
+    and leaves the velocity where it was.
+  - *Cancellation* (6 cases): where `T*` is far below `(abs a0 + abs af)/j`, the difference of two nearly equal numbers loses
+    digits. The error is up to `1.9e6` ulp of `T*`, and below 1 ulp of those numbers.
+- **Position, any state,** all within `1e-12 · max(1, abs D₀)` of the end `D₀` of the direct ramp:
+  - *At the jump, end speeds of one sign* (524 cases): Ruckig returns the direct ramp, where the least time is that of
+    stopping and coming back.
+  - *A distance of one smallest number* (6 cases): `v0 = vf = ±3`, `D = ±5e-324`. `T*` is about `1.7e-324 s`, and Ruckig
+    returns 0 s.
+  - *An end speed of 0* (5 cases): `T*` rises like a square root beyond `D₀`, by about `1e-8 s` for the next binary64
+    number. Ruckig returns the direct ramp.
+  - *End speeds of opposite signs* (19 cases): Ruckig returns its error `-110`, though there is a motion of about the time of
+    the direct ramp.
+  - *The long way round on the side where nothing jumps* (1 case, `p08836`): a rounding in Ruckig puts the target on the
+    other side. A build for arm64 did not do so.
+- **Position, jerk limit, moving states.** For `D = 0`, `V = 1`, `A = 2`, `J = 1` and `v0 = vf` equal to 1, −1 or 1/2 the joint
+  is at its target, and Ruckig takes a loop of `4√2`, `4√2` and 4 s. For `v0 = 1/2`, `vf = 3/2`, `V = A = 3`, `J = 9` and
+  `D = 0.6666666666666666`, just below 2/3, the least time is 1.461 s, and Ruckig returns the direct ramp of 2/3 s.
+- **Position, jerk limit, any state.** For `D = v0 = vf = 0` and `a0 = af = V = A = J = 1` the joint is at its target. Ruckig returns
+  4 s, the first duration above 0 in which there is a motion.
+- **Synchronized axes.** The three cases are made of that last joint alone, beside a joint at rest, and twice. The common
+  duration is 0 s and Ruckig returns 4 s, with every axis on target. In 600 of the 10,000 cases the common duration
+  is longer than the slowest axis needs alone, by up to 28.3 s, and Ruckig agrees on all of them.
+
+The other comparisons and their differences are beside the programs: [joints in one given
+duration](../rattle/moving_axes_general/NOTES.md#tests-and-time), [minimum durations and whole
+cycles](../rattle/durations/NOTES.md#compared-with-ruckig).
+
+### The modes of several joints
+
+[`tests/check_joint_modes.py`](../tests/check_joint_modes.py) gives the library and Ruckig the same calls. In 1,447 calls with
+1 to 32 joints 1,027 durations and 30,024 positions agree, the positions to `6.2e-13` (2026-12-25). Three things differ
+and are counted:
+
+- **The line.** In 301 of 387 calls with several joints on a line, Ruckig's joints are at different shares of their ways
+  at the same time, by more than `1e-6` of the way. In 191 of these they arrive earlier than any motion on the line.
+- **The speed limit after a joint's end.** In 119 calls Ruckig returns a motion in which a joint that has ended passes its
+  speed limit before the last one ends. The library answers `SpeedLimit`.
+- **Who sets the duration.** In 128 calls an independent joint takes longer than the group. Ruckig stretches the group to
+  the end of that joint. The library gives the group its own least time.
+
+For 143 of the 2,290 joints that are switched off Ruckig gave position 0 at the start and not the current one. A joint
+without a jerk limit whose acceleration is not a number is refused by Ruckig and not read here.
+
+### The way back from outside the limits
+
+Ruckig has no call for the way back alone. [`tests/check_recovery.py`](../tests/check_recovery.py) gives it the state as the start of a
+move and samples from when on speed, acceleration and settled speed stay within the limits. 3,814 states with limits
+from `1e-2` to `1e3` and a way back of 1 ms to 100 s, each with a target far ahead and one far behind (2026-12-24):
+
+| What is outside | Runs | Within the limits from the least time on | Outside by less than the sampling sees | Error `-110` |
+|---|---:|---:|---:|---:|
+| the acceleration | 5,480 | 5,100 | 88 | 292 |
+| the speed, not the acceleration | 1,722 | 1,613 | 44 | 65 |
+| only the settled speed | 426 | 128 | 280 | 18 |
+
+Wherever Ruckig returned a trajectory, it begins with a fastest way back, as far as the samples show: none is back
+earlier, and none later. For 375 runs (4.9 %) it returned an error where `recovery` has an answer; why was not examined.
+A stretch outside the limits that is shorter than a thousandth of the time passed can be missed. Speed ranges too narrow for
+`recovery` were not compared.
+
 ## Other comparisons (specs against Ruckig)
 
 | Problem | Cases | What the tests found |
@@ -137,7 +233,7 @@ compared.
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
 which the harness omits. A waypoint specifies a position to reach, while the
-[blend spec](../spec/blend.md) defines a zone around `B` that permits cutting the corner and bounds the
+[blend page](blends.md) defines a zone around `B` that permits cutting the corner and bounds the
 Euclidean magnitudes of speed, acceleration and jerk. [Ruckig tutorial](https://docs.ruckig.com/tutorial.html#intermediate-waypoints)
 
 The closest local Ruckig baseline is two straight rest-to-rest moves, `A → B` and `B → C`. For the three
