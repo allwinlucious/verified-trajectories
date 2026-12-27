@@ -469,8 +469,10 @@ Read from the code:
   runs no loop and allocates nothing. The rows through `ramps::motion::solve_counted` run 2 or 3 searches in a solve. Position
   control between moving states runs `motion::sample::search` at most once, then the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
   and, where the enclosures cannot tell, its exact solver from the start (6 more).
-- With a start and a target in motion `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12 solves in all. The same
-  holds for the joints that arrive together, with one solve of the group each time. From rest or to rest it is one solve.
+- Where the limits [may be raised](../spec/motion.md#promise-a-start-next-to-a-jump), `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12
+  solves in all. In position control with a jerk
+  limit [one test without a search](math.md#a-rounding-error-must-not-cost-a-detour) mostly takes the place of the second solve. For the joints that arrive together
+  there is one solve of the group each time, and no such test. From rest or to rest it is one solve.
 - Next to a jump of the least time the solvers of these rows, `velocity_state` and `position_jerk_general`, solve up to three times (`nearby` in each `src/check.rt`): for the move,
   for the number at which the direct motion ends, and for the word below it. So the searches of a solve count up to three times.
 - `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does

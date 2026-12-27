@@ -2,19 +2,23 @@
 #![dialect(Rust)]
 
 // Planners that raise the limits where a start misses one by its rounding, and do it wrongly: without need, further than the least raise,
-// beyond the cap, and for a start acceleration that is not read. The library's rule is in spec/motion.md, "a start next to a jump".
+// beyond the cap, not where it saves a detour, and for a start acceleration that is not read. The library's rule is in spec/motion.md, "a start next to a jump".
 
 pub mod wrong;
 
 #[cfg(test)]
 mod tests {
-    use super::wrong::{above, group_above, group_heeds, group_largest, group_needless, heeds, largest, marked, needless};
+    use super::wrong::{above, group_above, group_heeds, group_largest, group_needless, hasty, heeds, largest, marked, needless};
     use group_motion::group::{Pace, Plan};
     use group_motion::line::{Error as Refusal, Fault, Member};
     use group_motion::raise::arrange;
     use motion::input::{Control, Error, Input, Limits, State};
-    use motion::plan::plan;
-    use motion::sample::{Trajectory, duration};
+    use motion::plan::{plan, relaxed, settled};
+    use motion::raise::{contained, lifted};
+    use motion::sample::{Trajectory, duration, length, sample};
+    use position_jerk_general::check::fastest_between;
+    use ramps::input::limit;
+    use ramps::nat::{at_most, constant, decode, times};
 
     fn state(p: u64, v: u64, a: u64) -> State {
         State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }
@@ -53,6 +57,176 @@ mod tests {
         let (j, t) = of(largest(&late()));
         assert_eq!(j, JERK + 1024);
         assert!(0.419 < t && t < 0.4193);
+    }
+
+    #[test]
+    fn a_detour_that_is_kept() {
+        let (j, t) = of(hasty(&late()));
+        assert_eq!(j, JERK);
+        assert!(1.44 < t && t < 1.46);
+    }
+
+    // A state 0.35 s before the end of the same motion. The detour takes 1.46 s, so the raised motion arrives in a quarter of that, and `hasty`
+    // sees it as `plan` does.
+    #[test]
+    fn a_detour_of_four_times_the_time() {
+        let mut later = late();
+        later.current = state(0xbff802b3f0641087, 0xbfe9e660f1b2d5d1, 0x3ffbb0975de76bba);
+        for answer in [plan(&later), hasty(&later)] {
+            let (j, t) = of(answer);
+            assert_eq!(j, JERK + 3);
+            assert!(0.348 < t && t < 0.3483);
+        }
+    }
+
+    // `plan` for a start and a target in motion, in position control with a jerk limit, where every raise that is tried is solved and none is
+    // given up by a test.
+    fn solved(input: &Input) -> Option<Trajectory> {
+        let (p0, v0, a0) = (input.current.p.to_bits(), input.current.v.to_bits(), input.current.a.to_bits());
+        let (pf, vf, af) = (input.target.p.to_bits(), input.target.v.to_bits(), input.target.a.to_bits());
+        let (v, a, j) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
+        if !limit(j) {
+            return None;
+        }
+        let speed = settled(v0, a0, v, j, relaxed(v0, v));
+        match fastest_between(p0, pf, v0, a0, vf, af, speed, relaxed(a0, a), j) {
+            Ok((down, q)) => {
+                let flip = if down { 1 } else { 0 };
+                Some(Trajectory { row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4 })
+            }
+            Err(_) => None,
+        }
+    }
+
+    fn tried(k: u64, input: &Input, slow: &Option<Trajectory>) -> Option<Trajectory> {
+        if k > 1024 {
+            return None;
+        }
+        let wider = lifted(k, input);
+        if !contained(&wider) {
+            return None;
+        }
+        let quick = solved(&wider)?;
+        match slow {
+            Some(held) => {
+                let less = times(&constant(1025, 0), &times(&length(&quick), &decode(held.j)));
+                let more = times(&constant(1024, 0), &times(&length(held), &decode(quick.j)));
+                if at_most(&less, &more) { Some(quick) } else { None }
+            }
+            None => Some(quick),
+        }
+    }
+
+    fn untested(input: &Input) -> Option<Trajectory> {
+        let slow = solved(input);
+        let mut best = match tried(1024, input, &slow) {
+            Some(quick) => quick,
+            None => return slow,
+        };
+        let mut low: u64 = 0;
+        for width in [512, 256, 128, 64, 32, 16, 8, 4, 2, 1] {
+            let k = low.wrapping_add(width);
+            match tried(k, input, &slow) {
+                Some(quick) => best = quick,
+                None => low = k,
+            }
+        }
+        Some(best)
+    }
+
+    fn words(tr: &Trajectory) -> [u64; 15] {
+        [tr.row as u64, tr.flip as u64, tr.p0, tr.v0, tr.a0, tr.pf, tr.vf, tr.af, tr.j, tr.lim, tr.w0, tr.w1, tr.w2, tr.w3, tr.w4]
+    }
+
+    // Whether the limits were raised, for an input that `plan` has to answer with the words of `untested`.
+    fn same(input: &Input) -> bool {
+        match (plan(input), untested(input)) {
+            (Ok(x), Some(y)) => {
+                assert_eq!(words(&x), words(&y));
+                x.j != input.limits.j_max.to_bits()
+            }
+            (Err(_), None) => false,
+            _ => {
+                assert!(false);
+                false
+            }
+        }
+    }
+
+    // The next number of a fixed sequence, from 0 to 1.
+    fn next(seed: &mut u64) -> f64 {
+        *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (*seed >> 12) as f64 / 4503599627370496.0
+    }
+
+    // The number n places after x, for the difference n - 4.
+    fn beside(x: f64, n: u64) -> f64 {
+        f64::from_bits(x.to_bits().wrapping_add(n).wrapping_sub(4))
+    }
+
+    #[test]
+    fn no_other_answer_next_to_a_jump() {
+        let limits = |v_max, a_max, j_max| Limits { v_max, a_max, j_max, v_min: 0.0, a_min: 0.0 };
+        let known = [
+            (State { p: 4000.0, v: 1.0, a: 0.0 }, State { p: 4000.875, v: 0.75, a: 0.0 }, limits(512.0, 1.0, 1.0)),
+            (State { p: 1048576.0, v: -10.75, a: 1.5 }, State { p: 1048483.75, v: -13.0, a: 0.0 }, limits(512.0, 1.5, 0.5)),
+            (late().current, late().target, late().limits),
+        ];
+        for (current, target, limits) in known {
+            for n in 0..9 {
+                let mut input = Input { control: Control::Position, current, target, limits };
+                input.target.p = beside(target.p, n);
+                same(&input);
+                input.target.p = target.p;
+                input.current.v = beside(current.v, n);
+                same(&input);
+            }
+        }
+    }
+
+    // The target is where one to three ramps of the acceleration at full jerk end, near 0 or far from it, up to 4 numbers off. Then the same from
+    // states on the way there.
+    #[test]
+    fn no_other_answer_at_ends_of_ramps() {
+        let mut seed = 1;
+        let mut raised: u64 = 0;
+        for case in 0..400 {
+            let a = 1.0 + 9.0 * next(&mut seed);
+            let j = 1.0 + 30.0 * next(&mut seed);
+            let v = if case % 2 == 0 { 1000.0 } else { 60.0 };
+            let start = State { p: 0.0, v: 4.0 * next(&mut seed) - 2.0, a: a * (next(&mut seed) - 0.5) };
+            let mut end = start;
+            let mut jerk = if next(&mut seed) < 0.5 { j } else { -j };
+            for _ in 0..1 + case % 3 {
+                let t = 0.25 * a / j * next(&mut seed);
+                end.p = end.p + t * (end.v + t * (end.a / 2.0 + t * jerk / 6.0));
+                end.v = end.v + t * (end.a + t * jerk / 2.0);
+                end.a = end.a + t * jerk;
+                jerk = -jerk;
+            }
+            let far = if case % 4 < 2 { 0.0 } else { 100000.0 * next(&mut seed) };
+            let mut input = Input {
+                control: Control::Position,
+                current: State { p: far, v: start.v, a: start.a },
+                target: State { p: beside(far + end.p, case % 9), v: end.v, a: end.a },
+                limits: Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 },
+            };
+            if same(&input) {
+                raised = raised.wrapping_add(1);
+            }
+            if let Ok(tr) = plan(&input) {
+                let time = duration(&tr).unwrap_or(0.0);
+                for share in [0.25, 0.5, 0.75] {
+                    if let Ok(state) = sample(&tr, share * time) {
+                        input.current = state;
+                        if same(&input) {
+                            raised = raised.wrapping_add(1);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(raised >= 100);
     }
 
     #[test]

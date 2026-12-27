@@ -1,5 +1,5 @@
 #!/bin/bash
-# The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
+# The contracts of a following cycle in rattle/motion, and of the test in its raise.rt, against wrong programs: tests/refused/cycle_refused.sh
 # At the end, the same for the count of the search of rattle/ramps, for two answers of rattle/velocity and for the searches of
 # rattle/fixed_duration_state.
 #
@@ -100,6 +100,14 @@ refused() {
     fi
   fi
   restore
+}
+
+# next_package NAME: the trials from here on change this package.
+next_package() {
+  package=$1
+  rm -rf "$keep/src" "$keep/proofs"
+  cp -R "$package/src" "$package/proofs" "$keep"
+  accepted "$package as it is"
 }
 
 # accepted NAME: the package as changed before the call must pass.
@@ -237,11 +245,38 @@ sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, 
   "$package/proofs/Counting.antt"
 accepted "a search on enclosures that reports 1 wherever it stops without a word"
 
+# ---- The test that lets `plan` leave out the solve under raised limits (src/raise.rt).
+next_package motion
+# The share of the time that is asked for stands in the program and in the proof, and is changed in both. So these trials fail or pass at
+# the arithmetic of `too-late`, and not because the two differ.
+share() {
+  change proofs/Early.antt "share = 1151796703139985410 //" "share = $1 //" || failures=$((failures + 1))
+}
+# A motion of a third of the time saves enough, but does not arrive in a quarter of it.
+share 288230376151711744
+refused "a raise given up because nothing arrives in a quarter of the time" "too-late" src/raise.rt \
+  "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 288230376151711744;"
+# The solver's row can be shorter than the least time by its rounding, so the bare 1024 / 1025 is not enough.
+share 1151796703138937857
+refused "a raise given up at the bare share of the time" "too-late" src/raise.rt \
+  "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 1151796703138937857;"
+# A larger share gives up less often.
+share 1151796703139985411
+change src/raise.rt "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 1151796703139985411;" || failures=$((failures + 1))
+accepted "a raise given up at a share that is larger by 2^-60"
+# Next to a sampled state whose limits miss it by a rounding a raise saves most of the time (tests/attacks/late), and both of these give it up.
+refused "a raise given up because some motion arrives early enough" "raise-hopeless-returns" src/raise.rt \
+  "        Some(late) => late," "        Some(late) => !late,"
+refused "a raise given up where the enclosures do not tell" "raise-hopeless-returns" src/raise.rt \
+  "        Some(late) => late,
+        None => false," "        Some(late) => late,
+        None => true,"
+# The mirrored row starts and ends at the negated accelerations, so its length would be too small where the acceleration falls.
+refused "a length of the held motion that forgets the mirror" "raise-hopeless-returns" src/raise.rt \
+  "&if down { near::minus(ends) } else { ends }" "&ends"
+
 # ---- The motion of a joint in a group, in rattle/shared_motion.
-package=shared_motion
-rm -rf "$keep/src" "$keep/proofs"
-cp -R "$package/src" "$package/proofs" "$keep"
-accepted "shared_motion as it is"
+next_package shared_motion
 
 # Without a jerk limit the acceleration is that of the phase that begins (specs.coded), as for a joint on its own.
 refused "a sample with the acceleration of the phase that ends at a switch" "sample-sped-returns" src/sample.rt \
@@ -260,12 +295,6 @@ refused "a row with a phase of negative length" "sample-fills-returns" src/sampl
 " ""
 
 # ---- The counted search of rattle/ramps: its number is specs.probes of the word returned, and at most 93.
-next_package() {
-  package=$1
-  rm -rf "$keep/src" "$keep/proofs"
-  cp -R "$package/src" "$package/proofs" "$keep"
-  accepted "$package as it is"
-}
 next_package ramps
 
 refused "a search of ramps that does not add one per probe" "motion-search-returns-clause-count" src/motion.rt \
@@ -319,4 +348,4 @@ refused "an acceleration on enclosures that may pass the limit" "near-gentle-ret
   "    at_most(&x, &z.r)" "    Some(true)"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 45 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 52 ]
