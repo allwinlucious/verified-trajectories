@@ -8,6 +8,7 @@
 
 ghost { from Rattle.ramps.specs use Each, Known };
 ghost { from Rattle.shared_motion.specs.Near use Meets, added };
+ghost { from Rattle.shared_motion.specs.Jerk use driven as jerk_of, jolt };
 ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, neg, ◌//◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 use crate::sample::{Shared, four, jumps, named};
@@ -510,6 +511,57 @@ pub fn formed(m: &Shared) -> bool
     worded(m, &j, &decode(m.den)) && runs(m, &times(&j, &decode(m.t)))
 }
 
+// The jerk of the reference joint at the time s.
+#[total]
+fn driven(m: &Shared, j: &N, s: &N) -> Option<N>
+    requires { j.now ≡ specs.value m.now.j }
+    ensures { Each result λ r. r ≡ jerk_of m.now s.now }
+{
+    if m.kind > 1 {
+        return Some(zero());
+    }
+    let all = times(j, &decode(m.t));
+    let b = decode(m.ra);
+    let f = decode(m.raf);
+    let mut ps = empty();
+    if m.kind == 1 {
+        let n = level(&mut ps, m.down == 1, &decode(m.l0), &b, &f, &all)?;
+        let code = code_at(&ps, n, s)?;
+        return Some(towards(zero(), code, j));
+    }
+    let low = row(&mut ps, true, m.l0, &decode(m.l1), &decode(m.l2), &decode(m.l3), &decode(m.l4), &b, &f, &all)?;
+    let first = code_at(&ps, low, s)?;
+    let high = row(&mut ps, false, m.h0, &decode(m.h1), &decode(m.h2), &decode(m.h3), &decode(m.h4), &b, &f, &all)?;
+    let second = code_at(&ps, high, s)?;
+    Some(mixed(&decode(m.weight), &towards(zero(), first, j), &towards(zero(), second, j)))
+}
+
+/// The word of the jerk from the time t on, rounded toward zero, where the enclosures tell it.
+#[total]
+pub fn jerk(m: &Shared, t: &N) -> Option<u64>
+    requires { specs.Formed m.now }
+    ensures { Each result λ w. specs.Toward w (specs.value m.now.den) (jolt m.now t.now) }
+{
+    let q = if at_most(&decode(m.t), t)? {
+        zero()
+    } else {
+        let j = decode(m.j);
+        times(&decode(m.num), &driven(m, &j, &times(&j, t))?)
+    };
+    toward(q, &decode(m.den), 0).0
+}
+
+/// Whether the word of a time is known to be finite and not negative.
+#[total]
+pub fn timed(bits: u64) -> bool
+    ensures { result ≡ true → specs.Time bits }
+{
+    finite(bits) && match at_most(&zero(), &decode(bits)) {
+        Some(true) => true,
+        _ => false,
+    }
+}
+
 /// What `read` returns, where the enclosures tell; the number of words tried; and whether the words are known to be such a motion:
 /// where they are not, no word was tried.
 #[total]
@@ -518,6 +570,7 @@ pub fn state(m: &Shared, t: &N) -> (Option<State>, u64, bool)
     ensures most { result.1 ≤ 300 }
     ensures formed { result.2 ≡ true → specs.Formed m.now }
     ensures none { result.2 ≡ false → (result.1 ≡ 0) × (result.0 ≡ None) }
+    ensures only { Each result.0 λ out. (r : _) → specs.Read m.now t.now r → r ≡ Ok out }
 {
     let j = decode(m.j);
     let den = decode(m.den);

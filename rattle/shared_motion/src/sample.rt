@@ -9,13 +9,16 @@
 
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
+ghost { from Rattle.shared_motion.specs.Near use testing };
 
 use crate::jerk::turning;
+use crate::near;
 use crate::phases::{Phase, Room, level, row, signed};
 use motion::input::{Error, State};
 use motion::sample::{advance, toward};
 use ramps::fixed::{F, at_most, blank, limbs, negate, set_constant, set_copy, set_decode, set_plus, set_sub, set_times};
 use ramps::input::finite;
+use ramps::near::{constant as near_constant, decode as near_decode, times as near_times};
 
 /// The motion of one joint of a group: plain words, whose meaning is in specs/Lib.antt.
 #[derive(Copy, Clone, Drop)]
@@ -739,6 +742,9 @@ pub fn formed(m: &Shared) -> bool
     ensures { result ≡ true → specs.Formed m.now }
     ensures back { result ≡ false → ¬ (specs.Formed m.now) }
 {
+    if near::formed(m) {
+        return true;
+    }
     let mut work = 0;
     formed_counted(m, &mut work)
 }
@@ -767,17 +773,33 @@ fn longer(x: u64, y: u64) -> u64
     if x < y { y } else { x }
 }
 
+// `formed_counted`, for a caller that may know it already.
 #[total]
-fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64)
+fn checked(m: &Shared, known: bool, work: &mut u64) -> bool
+    requires { known ≡ true → specs.Formed m.now }
+    ensures { result ≡ true → specs.Formed m.now }
+    ensures back { result ≡ false → ¬ (specs.Formed m.now) }
+    ensures steps { work.new ≤ work.old + testing known }
+    ensures grows { work.old ≤ work.new }
+{
+    if known {
+        return true;
+    }
+    formed_counted(m, work)
+}
+
+#[total]
+fn reading(m: &Shared, t: &F, known: bool, work: &mut u64) -> (Result<State, Error>, u64, u64)
     requires { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
+    requires known { known ≡ true → specs.Formed m.now }
     ensures { specs.Read m.now t.now.0 result.0 }
     ensures most { result.1 ≤ 300 }
     ensures limbs { result.2 ≤ 336 }
-    ensures steps { work.new ≤ work.old + 2432611 + 1300 * (t.now.3 - 18) }
+    ensures steps { work.new ≤ work.old + 2396383 + testing known + 1300 * (t.now.3 - 18) }
     ensures least { at_least work.old result.1 ≤ work.new }
     ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
 {
-    if !formed_counted(m, work) {
+    if !checked(m, known, work) {
         return (Err(Error::InvalidInput), 0, 0);
     }
     let mut j = blank();
@@ -809,7 +831,7 @@ fn reading(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u64
     let got_p = toward(&x2, &c, &mut k, &mut t0, &mut t1, &mut t2, work);
     let tried = got_a.1 + got_v.1 + got_p.1;
     let steps = *work;
-    prove! { (steps ≤ args.work.old + 2432611 + 1300 * (args.t.now.3 - 18)) × (at_least args.work.old tried ≤ steps) };
+    prove! { (steps ≤ args.work.old + 2396383 + testing args.known + 1300 * (args.t.now.3 - 18)) × (at_least args.work.old tried ≤ steps) };
     let a = match got_a.0 {
         Some(a) => a,
         None => return (Err(Error::InvalidInput), tried, longest),
@@ -839,7 +861,23 @@ pub fn read(m: &Shared, t: &F, work: &mut u64) -> (Result<State, Error>, u64, u6
     ensures least { at_least work.old result.1 ≤ work.new }
     ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
 {
-    reading(m, t, work)
+    reading(m, t, false, work)
+}
+
+/// `read`, for a caller that tried `near::state` first: with `known` the words are such a motion.
+#[total]
+pub fn read_known(m: &Shared, t: &F, known: bool, work: &mut u64) -> (Result<State, Error>, u64, u64)
+    requires { (t.now.1 ≤ 1074) × (t.now.2 ≤ 17) × (t.now.3 ≤ 19) }
+    requires known { known ≡ true → specs.Formed m.now }
+    ensures { specs.Read m.now t.now.0 result.0 }
+    ensures most { result.1 ≤ 300 }
+    ensures limbs { result.2 ≤ 336 }
+    ensures only { (r : _) → specs.Read m.now t.now.0 r → r ≡ result.0 }
+    ensures steps { work.new ≤ work.old + 2396383 + testing known + 1300 * (t.now.3 - 18) }
+    ensures least { at_least work.old result.1 ≤ work.new }
+    ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 3) ≤ work.new }
+{
+    reading(m, t, known, work)
 }
 
 #[total]
@@ -858,21 +896,31 @@ pub fn time(t: u64, number: &mut F, zero: &mut F, work: &mut u64) -> bool
 pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
     ensures exact { specs.Sampled m.now t result }
 {
-    let mut work = 0;
     let bits = t.to_bits();
+    let mut known = false;
+    if near::timed(bits) {
+        let (state, _, formed) = near::state(m, &near_decode(bits));
+        if let Some(state) = state {
+            return Ok(state);
+        }
+        known = formed;
+    }
+    let mut work = 0;
     let mut at = blank();
     let mut zero = blank();
     if !time(bits, &mut at, &mut zero, &mut work) {
         return Err(Error::InvalidInput);
     }
     set_decode(&mut at, bits, &mut work);
-    read(m, &at, &mut work).0
+    reading(m, &at, known, &mut work).0
 }
 
 /// `sample_cycle`, and what it cost. The second result is the number of words that its three searches tried: at most 300.
 /// The third is the length in 64-bit limbs of the longest of the three exact numbers of the state, times the denominator:
-/// at most 336. Each number of the call is in a buffer of `ramps::buffer::ROOM` limbs. Every call computes on exact
-/// numbers: a shared motion has no enclosures. That the numbers reported are the work is read from the bodies.
+/// at most 336. Each number of the call is in a buffer of `ramps::buffer::ROOM` limbs. Enclosures come first, and where they give
+/// the state there is no exact number: the second result is their searches' words, the third is 0 and the last counts a word as one
+/// step and each phase of the two rows as one. Where they do not, their words are steps, and the second result is the exact searches'
+/// alone. That the numbers reported are the work is read from the bodies.
 #[total]
 pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) -> (Result<State, Error>, u64, u64, u64)
     ensures exact { specs.SampledCycle m.now count cycle result.0 }
@@ -884,6 +932,15 @@ pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) -> (Result<State
 {
     let mut work = 0;
     let bits = cycle.to_bits();
+    let mut known = false;
+    if near::timed(bits) {
+        let (state, tried, formed) = near::state(m, &near_times(&near_constant(count, 0), &near_decode(bits)));
+        if let Some(state) = state {
+            return (Ok(state), tried, 0, tried + 18);
+        }
+        work = tried;
+        known = formed;
+    }
     let mut n = blank();
     let mut step = blank();
     if !time(bits, &mut n, &mut step, &mut work) {
@@ -893,7 +950,7 @@ pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) -> (Result<State
     set_constant(&mut n, count, 0, &mut work);
     set_decode(&mut step, bits, &mut work);
     set_times(&mut at, &n, &step, &mut work);
-    let (state, tried, longest) = read(m, &at, &mut work);
+    let (state, tried, longest) = reading(m, &at, known, &mut work);
     (state, tried, longest, work)
 }
 

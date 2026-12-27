@@ -45,14 +45,22 @@ from Rattle.shared_motion.crate.needs use
     near-ended-returns-goal,
     near-exact-returns-then-at_most-goal,
     near-exact-own-r-requires-goal,
-    near-exact-returns-goal
+    near-exact-returns-goal,
+    near-state-returns-clause-only-goal,
+    near-timed-returns-goal,
+    near-driven-returns-then-kind-gt1-goal,
+    near-driven-returns-then-kind-eq1-goal,
+    near-driven-returns-goal,
+    near-jerk-returns-goal
 from Rattle.shared_motion.crate.proofs.Walk use leb_no, leb_yes, within, beyond, plain-rate, turned-rate
 from Rattle.shared_motion.crate.proofs.Near use blend, at-target, at-stop, follows-it, given, lifts, nothing-added, starts, plain, bent, final, goes, grown, halts, level-lasts, row-lasts, Spares, no-size, joined, past, rated, same, shorter, told, twice
-from Rattle.shared_motion.specs use Read, Rows-fill, arrived, begins, blended, begun, exact, gliding, going, has-target, high, is-down, jumping, jumps, levelled, lifted, low, mix, opened, own, pulled, reference, scaled, signed, sped, square, times-den, whole, Fills, row, level, value, Onward, Phase, State3, advance, at, coded, lengths, sign, state-is
+from Rattle.shared_motion.specs use Read, Rows-fill, arrived, begins, blended, begun, exact, gliding, going, has-target, high, is-down, jumping, jumps, levelled, lifted, low, mix, mixed, opened, own, pulled, reference, scaled, signed, sped, square, times-den, whole, Fills, row, level, value, Onward, Phase, State3, advance, at, coded, lengths, sign, state-is
 from Rattle.shared_motion.specs.Near use added, Meets
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.specs use Toward
 from Rattle.shared_motion.crate.proofs.Walk use six-pos
+from Rattle.shared_motion.crate.proofs.Single use read-one
+from Rattle.shared_motion.specs.Jerk use driven, jolt
 from native.Rat use mul-pos, total
 from Rattle.motion.specs.Lemmas.Words use zero-word
 from Rattle.ramps.specs use Known
@@ -621,3 +629,87 @@ near-exact-returns k r e =
           ∙ later-on m t past-start in
     subst (λ (r : ℚ × ℚ × ℚ × ℕ). Rows-fill m.kind m × state-is r.0 r.1 (value m.den ⊠ square m ⊠ value r.3 ⊞ r.2) (exact m t)) (same e)
       (h.0, subst (state-is k.in_ok-r.field-0.0 k.in_ok-r.field-0.1 (value m.den ⊠ square m ⊠ value m.p0 ⊞ k.in_ok-r.field-0.2)) is h.1)
+
+pub near-state-returns-clause-only {𝓁} : near-state-returns-clause-only-goal {𝓁}
+near-state-returns-clause-only k out e r h =
+    read-one k.args.m.now k.args.t.now r (Ok out) h (near-state-returns k out e)
+
+pub near-timed-returns {𝓁} : near-timed-returns-goal {𝓁}
+near-timed-returns k ran = elim k.after-if-finite.branch [
+    | inl w ↦ (k.finite.ensures.value w.if-finite.is, elim w.after-match-at_most.branch [
+        | inl v ↦ subst (λ z. z ≼ value k.args.bits) w.zero.ensures.value (subst (λ z. w.zero.result ≼ z) w.decode.ensures.value
+            (within _ _ (sym (told w.at_most.ensures.value v.in-Some.is) ∙ is-true _ v.if-at_most-eq.is)))
+        | inr v ↦ absurd (grind_qf only (v.value-is, w.if.is))
+      ])
+    | inr w ↦ absurd (grind_qf only (w.value-is, ran))
+  ]
+
+-- ---- The jerk
+
+without : (code c : ℕ) (z j v : ℚ) → z ≡ Q0 → j ≡ v → code ≡ c → z ⊞ sign code ⊠ j ≡ sign c ⊠ v
+without code c z j v ez ej ec = (λ n. ez n ⊞ sign (ec n) ⊠ ej n) ∙ bare (sign c ⊠ v)
+  where
+    bare : (y : ℚ) → Q0 ⊞ y ≡ y
+    bare y = ring (reify atom) (unfold alike in tt)
+
+pub near-driven-returns-then-kind-gt1 {𝓁} : near-driven-returns-then-kind-gt1-goal {𝓁}
+near-driven-returns-then-kind-gt1 k r e =
+    let m = k.args.m.now in
+    let s = k.args.s.now in
+    let j = value m.j in
+    let two = mixed (value m.weight) (sign (coded (low m) s) ⊠ j) (sign (coded (high m) s) ⊠ j) in
+    let one = sign (coded (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)) s) ⊠ j in
+    sym (same e) ∙ k.zero.ensures.value
+      ∙ sym (λ i. cond (kind-not m.kind 0 (omega only k.if-kind-gt1.is) i) two (cond (kind-not m.kind 1 (omega only k.if-kind-gt1.is) i) one Q0))
+
+pub near-driven-returns-then-kind-eq1 {𝓁} : near-driven-returns-then-kind-eq1-goal {𝓁}
+near-driven-returns-then-kind-eq1 k r e =
+    let m = k.args.m.now in
+    let s = k.args.s.now in
+    let j = value m.j in
+    let two = mixed (value m.weight) (sign (coded (low m) s) ⊠ j) (sign (coded (high m) s) ⊠ j) in
+    let ps = level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m) in
+    let all : k.times-all.result ≡ whole m = k.times-all.ensures.value ∙ λ i. k.requires i ⊠ k.decode.ensures.value i in
+    let L : take k.in_ok-n.field-0 k.borrow-level.new ≡ ps =
+        k.level-n.ensures.value _ k.in_ok-n.is ∙ λ i. level (is-down m) (k.decode-then-kind-eq1.ensures.value i) (k.decode-b.ensures.value i) (k.decode-f.ensures.value i) (all i) in
+    let code : k.in_ok-code.field-0 ≡ coded ps s = told k.code_at-code.ensures.value k.in_ok-code.is ∙ ap (λ l. coded l s) L in
+    sym (same e) ∙ k.towards.ensures.value ∙ without _ _ _ _ _ k.zero-then-kind-eq1.ensures.value k.requires code
+      ∙ sym (λ i. cond (kind-not m.kind 0 (omega only k.if-kind-eq1.is) i) two (cond (kind-is m.kind 1 k.if-kind-eq1.is i) (sign (coded ps s) ⊠ j) Q0))
+
+pub near-driven-returns {𝓁} : near-driven-returns-goal {𝓁}
+near-driven-returns k r e =
+    let m = k.args.m.now in
+    let s = k.args.s.now in
+    let j = value m.j in
+    let two = mixed (value m.weight) (sign (coded (low m) s) ⊠ j) (sign (coded (high m) s) ⊠ j) in
+    let one = sign (coded (level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)) s) ⊠ j in
+    let all : k.times-all.result ≡ whole m = k.times-all.ensures.value ∙ λ i. k.requires i ⊠ k.decode.ensures.value i in
+    let L : take k.in_ok-low.field-0 k.borrow-row.new ≡ low m =
+        k.row-low.ensures.value _ k.in_ok-low.is ∙ λ i. row true m.l0 (k.decode-2.ensures.value i) (k.decode-3.ensures.value i) (k.decode-4.ensures.value i) (k.decode-5.ensures.value i)
+            (k.decode-b.ensures.value i) (k.decode-f.ensures.value i) (all i) in
+    let H : take k.in_ok-high.field-0 k.borrow-row-2.new ≡ high m =
+        k.row-high.ensures.value _ k.in_ok-high.is ∙ λ i. row false m.h0 (k.decode-6.ensures.value i) (k.decode-7.ensures.value i) (k.decode-8.ensures.value i) (k.decode-9.ensures.value i)
+            (k.decode-b.ensures.value i) (k.decode-f.ensures.value i) (all i) in
+    let first : k.in_ok-first.field-0 ≡ coded (low m) s = told k.code_at-first.ensures.value k.in_ok-first.is ∙ ap (λ l. coded l s) L in
+    let second : k.in_ok-second.field-0 ≡ coded (high m) s = told k.code_at-second.ensures.value k.in_ok-second.is ∙ ap (λ l. coded l s) H in
+    sym (same e) ∙ k.mixed.ensures.value
+      ∙ (λ i. mixed (k.decode-10.ensures.value i) ((k.towards-2.ensures.value ∙ without _ _ _ _ _ k.zero-2.ensures.value k.requires first) i)
+          ((k.towards-3.ensures.value ∙ without _ _ _ _ _ k.zero-3.ensures.value k.requires second) i))
+      ∙ sym (λ i. cond (kind-is m.kind 0 (omega only (k.if-kind-gt1.is, k.if-kind-eq1.is)) i) two (cond (eqb m.kind 1) one Q0))
+
+pub near-jerk-returns {𝓁} : near-jerk-returns-goal {𝓁}
+near-jerk-returns k w e =
+    let m = k.args.m.now in
+    let t = k.args.t.now in
+    let on = value m.num ⊠ driven m (value m.j ⊠ t) in
+    let q : k.if-at_most.q ≡ jolt m t = elim k.if-at_most.branch [
+        | inl w ↦ w.q-is ∙ w.zero-q.ensures.value ∙ sym (ap (λ c. cond c Q0 on) (over w.if-at_most.is))
+        | inr w ↦ w.q-is ∙ w.times-q.ensures.value
+            ∙ (λ i. w.decode-else-at_most.ensures.value i ⊠ (w.driven.ensures.value _ w.in_ok-driven.is ∙ ap (driven m) (w.times.ensures.value ∙ λ n. w.decode-j.ensures.value n ⊠ t)) i)
+            ∙ sym (ap (λ c. cond c Q0 on) (over w.if-at_most.is))
+      ] in
+    subst (Toward w (value m.den)) (plain _ _ _ q)
+      (subst (λ y. Toward w y (y ⊠ value 0 ⊞ k.if-at_most.q)) k.decode-2.ensures.value (k.toward.ensures.value w e))
+  where
+    over : {b : Bool} → k.in_ok-at_most.field-0 ≡ b → leb (value k.args.m.now.t) k.args.t.now ≡ b
+    over h = ap (λ z. leb z k.args.t.now) (sym k.decode.ensures.value) ∙ sym (told k.at_most.ensures.value k.in_ok-at_most.is) ∙ h

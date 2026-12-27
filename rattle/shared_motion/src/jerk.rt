@@ -3,14 +3,16 @@
 // The jerk of a joint of a group at a time: "the jerk of the moment" in spec/motion.md.
 // Its numbers are in buffers of fixed size, so nothing here asks for memory.
 
+use crate::near;
 use crate::phases::{Room, level, row};
 use crate::sample::{Shared, formed, mixed, rate, time};
 use motion::input::Error;
 use motion::sample::toward;
 use ramps::fixed::{F, at_most, blank, set_constant, set_copy, set_decode, set_sub, set_times};
+use ramps::near::{N, decode as near_decode};
 
 ghost { from Rattle.shared_motion.specs.Jerk use JerkAt, Jerked, Worded, driven, coded, jolt };
-ghost { from Rattle.ramps.specs use counted as at_least };
+ghost { from Rattle.ramps.specs use Each, counted as at_least };
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero };
 
 // The code of the rate of the phase that holds the time s. At a switch that is the phase which begins there.
@@ -188,6 +190,15 @@ pub fn jerk_at(m: &Shared, t: &F, work: &mut u64) -> f64
     cut(&q, &den, work)
 }
 
+/// `jerk_at` for a time that is an enclosure, where the enclosures tell.
+#[total]
+pub fn jerk_near(m: &Shared, t: &N) -> Option<f64>
+    requires { specs.Formed m.now × (qzero ≼ t.now) }
+    ensures { Each result λ out. JerkAt m.now t.now out }
+{
+    Some(f64::from_bits(near::jerk(m, t)?))
+}
+
 /// The jerk from the time t ≥ 0 on. At a switch it is that of the phase which begins there, and from the end of the
 /// motion on it is 0. Without a jerk limit it is 0 at every time, also where the acceleration or the speed jumps: there the jerk
 /// would be infinite, and this is the one right after the jump. It refuses what `sample` refuses, but for a state too
@@ -198,6 +209,11 @@ pub fn jerk(m: &Shared, t: f64) -> Result<f64, Error>
 {
     let mut work = 0;
     let bits = t.to_bits();
+    if near::timed(bits) && near::formed(m) {
+        if let Some(jerk) = jerk_near(m, &near_decode(bits)) {
+            return Ok(jerk);
+        }
+    }
     let mut at = blank();
     let mut zero = blank();
     if !time(bits, &mut at, &mut zero, &mut work) || !formed(m) {

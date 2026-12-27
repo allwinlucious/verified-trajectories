@@ -308,6 +308,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | moving_axes_general | `src/sided.rt` | `search` | recursion | 1 | `last + 1 - t`: the binary64 numbers up to 7000 s | no bound is proved below that | one `first` |
 | shared_motion | `src/sample.rt` | `fills` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one compare and one difference on exact numbers, in buffers that it is lent |
 | shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
+| shared_motion | `src/near.rt` | `onward` | recursion | 1 | `length ps - i` | 9 | one compare of enclosures: constant work |
+| shared_motion | `src/near.rt` | `bends` | recursion | 1 | `length ps - i` | 9, or up to the phase that holds the time | one phase on enclosures: constant work, no allocation |
+| shared_motion | `src/near.rt` | `turning` | recursion | 1 | `length ps - i` | 9, or up to the phase that holds the time | one compare and one difference of enclosures: constant work |
 | shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 9, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
 | group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |
 | group_motion | `src/group.rt` | `motions` | loop | 1 | the joints left | `n` | one motion written, no search |
@@ -417,10 +420,10 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths in buffers, then some products and one comparison on numbers of the heap; allocates |
 | `sample` | 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
-| `move_sample` | as `sample` for a joint outside a group that moves; in one, 3 on exact numbers (88), **proved: at most 300 words** | in such a group two walks over at most 9 phases, on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
+| `move_sample` | as `sample` for a joint outside a group that moves; in one, 3 on enclosures and, only when those cannot tell, 3 more on exact numbers (88), **proved: at most 300 words on either** | in such a group two walks over at most 9 phases, the exact ones on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
 | `move_recovery` | as `recovery` | none |
-| `move_jerk` | none for a joint outside a group that moves; in one, 1 on exact numbers (88), to round the jerk. **Proved: at most 100 words** in the search; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on exact numbers in buffers; nothing allocates |
+| `move_jerk` | none for a joint outside a group that moves; in one, 1 on enclosures and, only when those cannot tell, 1 more on exact numbers (88), to round the jerk. **Proved: at most 100 words** in each; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, the exact ones on numbers in buffers; nothing allocates |
 | `moves_duration`, `n` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
@@ -588,7 +591,7 @@ In `brake` and `position` one that always reports 0 does ([brake](../tests/attac
 - the passes of the outer loop of a product in `ramps` (`mul` in [`limbs.rt`](../rattle/ramps/src/limbs.rt) and [`fixed_limbs.rt`](../rattle/ramps/src/fixed_limbs.rt)). Each holds at least one counted pass of an inner loop, so they are fewer
   than the steps;
 - **the copies of buffers in a cycle.** Making a buffer costs one copy of its 2,760 bytes, 345 words, whatever it holds. A cycle on exact numbers makes at most 50, about
-  17,000 words, more than the steps of the longest sample tested. Where the enclosures decide the state and the end, 12 are left, for the jerk. A motion with a timing takes about 100. These numbers are counted in the source, one for each `blank()`;
+  17,000 words, more than the steps of the longest sample tested. Where the enclosures decide the state and the end, 12 are left, for the jerk. A motion with a timing takes about 100 on exact numbers. These numbers are counted in the source, one for each `blank()`;
 - the copies of a vector that grows, in a stop: the numbers of `brake`, `position` and `ramps::nat` are on the heap and grow by `push`. The calls of the allocator are not counted;
 - `rotate_left` of the standard library, which drops the low zero limbs of a number in a buffer. It is counted as one step for each limb of the number, which is an assumption:
   the contract of the library does not say how much it does.
@@ -620,8 +623,9 @@ enclosure of the exact product, the seven phases, three searches, which all run)
 comparison cannot tell does it compute on exact numbers: the walk through the phases and three more searches. Six
 searches of at most 100 words. `ended` runs no search on either path, nor does the jerk of a motion planned without a timing.
 
-**A motion planned with a timing is a shared one**, as in a group (`shared_motion`). It has no enclosures: every cycle walks the at most nine phases
-of one or two rows on exact numbers and runs three exact searches for the state, and one for the jerk, whose words `follow_counted` does not count.
+**A motion planned with a timing is a shared one**, as in a group (`shared_motion`). It asks the enclosures first too (`shared_motion::near`),
+and only where they cannot tell it walks the at most nine phases of one or two rows on exact numbers. The state takes three searches on either, and the jerk
+one, whose words `follow_counted` does not count. If both run for the state, the count of words is that of the exact searches, and the words of the first are steps.
 
 **Every exact number of the cycle is in a buffer of 340 limbs** (`ramps::buffer`, `ramps::fixed`), and an operation writes its result into a number that the caller lends, because
 a number that is returned is copied. Each operation requires that its result fits; the proofs of `motion` show that for every
@@ -647,7 +651,7 @@ followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/
 for the end of the whole rounded up, which only a motion in whole cycles needs. The rest up to 31,000 is for the times of the main part, which can be one limb longer.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,091 steps, or 5,231 with a timing, and a sample of arbitrary words at most 6,449, or 7,761 for a shared motion. A stop took at most
+following cycle took at most 2,091 steps, or 4,306 with a timing, and a sample of arbitrary words at most 6,449, or 3,732 for a shared motion. A stop took at most
 2,560 there, and 23,449 in the test of its counts.
 
 ### What these clauses do not say

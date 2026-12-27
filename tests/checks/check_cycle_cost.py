@@ -19,7 +19,7 @@ the rows:
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
   duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
-  `group-back-…` for three that are to arrive together). `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
+  `group-back-…` for three that are to arrive together). `jerk` of a joint's own motion has no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
   A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
@@ -86,12 +86,12 @@ PINNED = {
     ("forged-8", "cycle"): 4770,
     ("forged-11", "cycle"): 6449,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
-    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 5231,
-    ("loop-pjgeneral-45", "recycled"): 3499,
+    ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 4306,
+    ("midway-small-moving-1e-300_under_999999999.0_999999999.0_inf", "recycled"): 2889,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
-    ("share-264", "share"): 3886,
-    ("share-689", "share"): 4488,
-    ("share-costliest", "share"): 7761,
+    ("share-145", "share"): 3263,
+    ("share-481", "share"): 3085,
+    ("share-737", "share"): 3152,
 }
 # One joint and a group with a way back, which have to be answered.
 LED = "way-back-fixed"

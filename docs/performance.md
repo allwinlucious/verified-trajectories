@@ -113,7 +113,9 @@ Asked for the same state, both gave the same duration for all 12,000 new targets
 `differing`). There the speed of one joint would pass its limit by less than `1e-16` while its acceleration runs out, and Ruckig's motion
 takes about twice as long. After that the two loops are in different states.
 
-A motion that joints share has [no enclosures](../rattle/ramps/): every sample computes on exact numbers, about 6 µs for each joint.
+These times are older than the [enclosures](../rattle/ramps/) for a motion that joints share: every sample computed on exact numbers, about 6 µs for each
+joint. With enclosures first a sample of 7 joints takes 1/9 of the time and a cycle that follows 1/6, both measured in one run with the older code on a
+cloud machine (Xeon, 2.3 GHz): 11.3 against 101 µs and 12.2 against 74 µs. In 70,182 samples with their jerk and 115,542 cycles no bit differed.
 A cycle of 7 joints that arrive together thus takes 4% of a period of 1 ms, and one that plans again 16%.
 The slowest such cycle observed took 40% (401 µs). The 222 µs in the table, 22%, are the slowest cycle when each counts at its fastest round.
 
