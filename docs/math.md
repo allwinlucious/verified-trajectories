@@ -669,10 +669,9 @@ needs just under 7000 s can be refused as too long.
 ### A limit that is not there
 
 A solver computes with finite limits, so a missing one is replaced by the largest number below `10⁹`. The answer is
-right if no motion as fast needs more. That is checked afterwards, for the returned duration enlarged by a share of
-`2⁻⁹` and by `2⁻²⁰ s`, which covers the solver's rounding and its tolerance at a jump. Call this time `T`. A motion of
-at most this time starts at `a0`, ends at `af`, and changes its acceleration by at most `J` per second, so at every
-instant
+right if no motion as fast needs more. That is checked afterwards, for a time `T` a little above the returned duration,
+which leaves room for the solver's rounding and its tolerance at a jump. A motion of at most this time starts at `a0`,
+ends at `af`, and changes its acceleration by at most `J` per second, so at every instant
 
     |a| ≤ (|a0| + |af| + J T)/2,    |v| ≤ (|v0| + |vf| + a T)/2  with a the smaller of a_max and the first bound.
 
@@ -681,14 +680,13 @@ it off again changes the speed by `g²/J`, less what the ends already have, and 
 
     g² ≤ 2 V J + (a0² + af²)/2.
 
-Only a limit that is missing has to be checked. For the acceleration one of its two bounds has to stay within the number
-that was put in, and for the speed the one above, with the stand-in for `a_max` if that is missing too. Then nothing was
-cut off. If not, the answer is the error `LimitRange`. The check errs on one side. With a jerk limit and no speed limit,
-a move from rest to rest passes it if `J T² ≤ 4·10⁹` or `a_max T ≤ 2·10⁹`, up to the enlargement, while the real peak
-speed can be as low as a quarter of `10⁹` where it fails. For example 439,453,125 m with `a_max = J = 9·10⁸` takes 2.5 s
-with a peak speed of `3.5·10⁸`, and is refused, since `a_max T/2` is above `10⁹`. If the solver finds that 7000 s are
-not enough, the check is made at 7000 s: it decides between "too long" and `LimitRange`. **Proved:** in AnTT, for every
-answer of [`unlimited`](../rattle/unlimited/NOTES.md).
+If a missing limit cannot be passed by these bounds, nothing was cut off. If it might be, the answer is the error
+`LimitRange`. The bounds are not sharp, so the check errs on that side: 439,453,125 m from rest to rest with
+`a_max = J = 9·10⁸` and no speed limit takes 2.5 s with a peak speed of `3.5·10⁸`, and is refused, since `a_max T/2` is
+above `10⁹`. Which bound counts for which missing limit is in [the contract](../rattle/unlimited/specs/Lib.antt)
+(`Enough`).
+
+**Proved:** in AnTT, for every answer of [`unlimited`](../rattle/unlimited/NOTES.md).
 
 ## 7. From real numbers to binary64
 
@@ -769,15 +767,13 @@ exactly `T`, by definition and without a rounding error, and joints that arrive 
 **How large is the motion?** The input does not say. `D` can be small because the joint hardly moves, or because it goes
 far and comes back. What all motions to a target have in common is the acceleration that they need. So the program
 halves the acceleration limit as long as a motion of the duration `T` still ends near enough to the target, and calls
-the last limit `P`. The halving ends for one of three reasons: no motion within `P/2` ends within a margin of the target
-(a quarter of the tolerance that belongs to `P/2`), `P/2` is below an end acceleration, or `P` is at the floor of about
-`2⁻⁴⁰⁰`. The last one happens for a joint that only stands still or keeps its speed, which fits under every limit, and
-for a move so small that it needs less acceleration than the floor. The errors are shares of `P T²` and of `P T`, and
-the position may also be off by a few roundings of `T` times the end speeds, `(|v0| + |vf|) T`. At the floor and from
-rest to rest that leaves a fixed share of `2⁻⁴⁰⁰ T²`, and standing still can be within it. On a long cruise the
-acceleration lasts for a small part of the time, and `P T²` is far more than the way, so the errors are held to shares
-of `V T` and `V` as well, and the smaller one counts. From rest to rest this makes the error at the end a share of the
-distance itself, unless `P` is at the floor. (Durations near the smallest binary64 numbers are excepted too.)
+the last limit `P`. The halving also stops at the end accelerations, and at a floor far below any real acceleration.
+
+The allowed errors are measured by the motion within `P`, by its speeds and by the time, and not by the given limits
+alone. So a small move under large limits has a small allowance, and standing still is not an answer to it. The exact
+rule has several cases, for long cruises and for the floor among them: [the
+contract](../rattle/fixed_duration_general/specs/Contract.antt) states it, and [the table of the
+specification](../spec/motion.md#11-all-tolerances) has the numbers.
 
 **The end accelerations are set apart.** `P` cannot be below `|a0|`. Under a large jerk limit an end acceleration is
 gone in no time and says nothing about the motion, but `P T²` would be huge. For `a0 = 131072` and `T = 7000 s` under
@@ -790,13 +786,13 @@ within the allowance. So the joint takes `a0` off at the full jerk, builds `af` 
 `P` is that of the middle. Only if no such middle arrives, the mix is made of whole motions. Then the end ramps, the
 acceleration limit or the speed limit take up the time, and `P T²` is a size of the motion.
 
-**A refusal has a margin.** "Impossible" says that no motion ends within a quarter of the tolerance of the target. With
-equal limits both answers are right between that and the tolerance. With limits per direction the margin decides: the
-answer is "impossible" exactly if no motion ends within it and [the fallback](#a-limit-for-each-direction) has no answer
-either. The refusal for equal limits also covers every duration above the binary64 number before `T`: a possible
-duration can stand alone and be no binary64 number, such as 1/3 s. The next number is then answered with its motion.
-With limits per direction a refusal is about exactly `T` ([why it
-matters](verified-code.md#a-duration-that-no-binary64-number-is)).
+**A refusal has a margin.** "Impossible" says that no motion ends *near* the target, and not only that none ends on it.
+The margin is there because the ends of the two rows are rounded. Without it a limit that is one binary64 number wider
+could turn an answer into a refusal. How wide it is, and which answers are allowed within it, is in [the
+contract](../rattle/fixed_duration_general/specs/Contract.antt) and, for limits per direction, in
+[`Lib`](../rattle/fixed_duration_general/specs/Lib.antt). A possible duration can stand alone and be no binary64 number,
+such as 1/3 s, and the two kinds of limits treat that differently ([an
+example](verified-code.md#a-duration-that-no-binary64-number-is)).
 
 #### A limit for each direction
 
@@ -806,10 +802,9 @@ Here one row can need the large limit and the other the small one, and three thi
   to lose it, and is bounded by the smaller limit. Halved together they would keep their ratio, and the allowance would
   be that of the larger one. So `P` is a cap on both: it lowers the larger limit alone until it meets the smaller one.
   From rest to rest in 7000 s over 1 with `a` in `[−10⁻⁶, 8·10⁸]` the cap, after 53 halvings of the larger limit, is
-  `8.9·10⁻⁸`, and the end is within `10⁻¹²`. From rest to rest the share of the distance follows from a comparison:
-  within `±c`, with `c` the least of `P/2`, the smaller limit and `J T/4`, a motion gets at least `min(c T²/8, v T/2)`
-  far, and where the halving ended because `P/2` was refused, `D` is beyond that. (At the floor nothing was refused, and
-  the share does not hold.) This argument is held against every tested answer and not proved.
+  `8.9·10⁻⁸`, and the end is within `10⁻¹²`. Why that is small against the distance: where half the cap was refused, the
+  target is beyond what a motion under half the cap can reach, so the cap is not much larger than the move needs. This
+  is an argument, which the tests hold every answer from rest to rest to, and not a theorem.
 - **A test in place of an error analysis.** The lengths of an extreme motion are square roots and quotients. The program
   rounds them in up to 28 ways, always in the same order, and takes the first row that passes an exact test of the
   duration, the limits at every switch and turning point, and the end. So the same request gets the same row. The order,
