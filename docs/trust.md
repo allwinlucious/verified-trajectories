@@ -44,9 +44,10 @@ A proof shows that the code meets a statement, not that the statement is the rig
   duration has a way that the search knows (if one had none, the search would go on by one binary64 number at a
   time and be right), and that the answer `ErrorUndecided` of a group, which hands on that of one joint, never
   comes. For `durations`, `group_motion`, `outside_joints` and `joint_modes` a duration counts as possible for such a joint
-  (`Serves`) if the table has a number for both directions and the solver for one joint has a motion. It has none where the table
-  refuses the target moved by the allowance, or where its search, which the contract computes, finds no rows and the narrowed
-  limits have no motion. That this never happens at a duration for which the table has both numbers is tested, not proved
+  (`Serves`) if two things hold: the table has a number for both directions at the target itself, with no allowance, and the solver for
+  one joint has a motion. The solver has none only if the narrowed limits have no motion and, besides, the rule refuses the target
+  (the table at the target moved by half the allowance) or the search for rows finds none. That this never happens at a duration for
+  which the table has both numbers at the target itself is tested, not proved
   ([what the answer promises](../spec/motion.md#promise-the-program-for-several-joints-with-limits-per-direction)).
 - **A given duration with limits per direction: a useless answer that the contract admits.** It is kept as a
   [wrong program](../tests/attacks/fixed_duration_general/src/directional.rt), proved to meet it at one request.
@@ -54,10 +55,11 @@ A proof shows that the code meets a statement, not that the statement is the rig
   the square of the duration. From the speed −16 and the acceleration 2¹⁷ over 0.85 in 7000 s, with the speed and the acceleration in [−2²⁹, 2²⁸] and the jerk limit 2²⁹, it is 0.854, so a motion
   that removes the acceleration and then stands still passes; the program ends 7.1e-5 from the target there. For one limit in both directions
   the contract refuses this.
-- **A given duration with limits per direction: when there is no answer.** `ErrorUndecided` is allowed only where the search of the
-  program finds no rows. The contract has that search as a function of the input numbers
-  ([`search`](../rattle/fixed_duration_general/specs/Search.antt)), and the program is proved to compute it. That the search finds rows
-  for every request that the table does not refuse, so that this answer never comes, is tested, not proved.
+- **A given duration with limits per direction: when there is no answer.** `ErrorUndecided` is allowed only where the rule does not refuse,
+  the search for rows finds none, and the narrowed limits have no motion. The contract has that search as a function of the input numbers
+  ([`search`](../rattle/fixed_duration_general/specs/Search.antt)). The program searches only where the rule does not refuse, and there
+  it is proved to find what the function gives. Where the rule refuses, the function may give rows that the program never looks for, and
+  the contract says nothing of them. That `ErrorUndecided` never comes is tested, not proved.
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are

@@ -59,9 +59,9 @@ can only become no answer.
   [position_jerk_directional](../position_jerk_directional/src/check.rt) with a duration in `[0, 7000]`.
 * `Undecided` (`ErrorUndecided`): the rule does not refuse, the search finds no rows (`search ≡ none`), and the narrowed request has
   no motion. `search` in [specs/Search.antt](specs/Search.antt) is the search of [directional.rt](src/directional.rt) as a function:
-  the cap, the rows that are tried for each direction in their order, and the weight. It says nothing of a motion, only that the
-  program may not give up where its own search has an answer. Without it a planner over this solver could call every duration
-  impossible for a joint that starts past the smaller of its limits.
+  the cap, the rows that are tried for each direction in their order, and the weight. The program runs it only where the rule does not
+  refuse, and is proved to agree with it there. It says nothing of a motion, only that the program may not give up where its own search
+  has an answer.
 
 **The rule for "impossible"** (`beyond`) asks the exact table of [table.rt](src/table.rt) for the furthest motion at
 the target `D − R/2` and for the least far one at `D + R/2`, with `R` the allowance of the spec. `R/2` is the margin
