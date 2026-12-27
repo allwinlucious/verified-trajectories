@@ -111,7 +111,7 @@ metaprogram, the option `debug.skipKernelTC` or a changed file put there without
 
 [`lean/Promises.lean`](../lean/Promises.lean) is the file to read for what is proved. It has the 32 main theorems
 without proofs, one for each promise of [`spec/motion.md`](../spec/motion.md) that is proved in Lean and two for corners
-([`spec/blend.md`](../spec/blend.md)), with every definition that they rest on, about 1,000 lines in all. It imports Mathlib and nothing of the
+([`docs/blends.md`](blends.md)), with every definition that they rest on, about 1,000 lines in all. It imports Mathlib and nothing of the
 library. `lake comparator`, a part of Lean since 4.35, compiles that file and then the library, in a sandbox, writes both to
 text files, and compares the statements and each definition under them. Then it gives the library's proofs of these theorems,
 with everything from Mathlib that they use, to Lean's kernel and to [nanoda](https://github.com/ammkrn/nanoda_lib), a kernel
