@@ -1,0 +1,132 @@
+-- The sum and the difference of two pairs.
+from RattleGenerated.Prelude use ThisTarget
+mod Add ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌, ℕ
+from Rattle.pairs.crate.needs use
+    pair-add-quick_two_sum-requires-goal, pair-add-returns-clause-near-goal, pair-add-two_sum-s-requires-goal,
+    pair-subtract-quick_two_sum-requires-goal, pair-subtract-returns-clause-near-goal, pair-subtract-two_sum-s-requires-goal
+from Rattle.pairs.crate.proofs.Floats use Gives, Word, added, fl64, subtracted
+from Rattle.pairs.crate.proofs.Parts use Part, led, opened, stays, upto
+from Rattle.pairs.crate.proofs.Sizes use off_units, u, units_sum
+from Rattle.pairs.crate.proofs.Sums use added_near, low_part, triangle
+from Rattle.pairs.specs use IsSum, Leads, Pair, SumNear, Upto, part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, rounded
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, Held-val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- A pair with the other sign.
+turn : (n : ℕ) (h l : Float) → Part n h l → Part n (F.neg h) (F.neg l)
+turn n h l p =
+    let (H, hv) = Good-neg h p.high in
+    let (L, lv) = Good-neg l p.low in
+    let whole : val (F.neg h) + val (F.neg l) ≡ neg (val h + val l) = lin (hv & lv) (reify atom) unfold follows in tt in
+    record {
+      high = H; low = L;
+      most = rw (hv, O.abs-neg ℚ_algebra (val h)) p.most;
+      whole = rw (whole, O.abs-neg ℚ_algebra (val h + val l)) p.whole;
+      small = rw (whole, lv, O.abs-neg ℚ_algebra (val h + val l), O.abs-neg ℚ_algebra (val l)) p.small;
+    }
+
+lows : (xh xl yh yl : Float) → Part 998 xh xl → Part 998 yh yl → abs (val xl + val yl) ≤ power 999
+lows xh xl yh yl x y =
+    lin (triangle (val xl) (val yl) & x.small & y.small & x.whole & y.whole) (reify atom) unfold follows in tt
+
+record Summed (xh xl yh yl s w : Float) : Type 0 where
+  ready : Upto 1000 s × Upto 1000 w × Leads s w
+  near : (r : Pair) → IsSum s w r → SumNear (val xh + val xl) (val yh + val yl) r
+
+summed : (xh xl yh yl s e t w : Float) (S : Pair) → Part 998 xh xl → Part 998 yh yl
+    → S ≡ (s, e) → IsSum xh yh S → Word s → Word e
+    → (abs (val xl + val yl) ≤ nat (2 ^ 1020) → Gives t (val xl + val yl))
+    → canonicalize w ≡ F.add binary64 (rounded binary64 e) (rounded binary64 t)
+    → Summed xh xl yh yl s w
+summed xh xl yh yl s e t w S x y S_is sum sword eword t_from w_from =
+    let ((sf, ef, sv), whole) = subst (IsSum xh yh) S_is sum in
+    let low_most = lows xh xl yh yl x y in
+    let t_is = t_from (lin low_most (reify atom) unfold follows in tt) in
+    let e_small = low_part (val s) (val e) (units_sum s e (sf, sword) (ef, eword)) sv in
+    let total : abs (val xh + val yh) ≤ power 999 =
+      lin (triangle (val xh) (val yh) & x.most & y.most) (reify atom) unfold follows in tt in
+    let s_most = stays 999 s _ (sv ∙ ap fl64 whole) total in
+    let t_most = stays 999 t _ t_is.1 low_most in
+    let inner : abs (val e + val t) ≤ power 1000 =
+      lin (triangle (val e) (val t) & e_small & ap abs whole & total & t_most) (reify atom) unfold follows in tt in
+    let w_is = added e t (ef, eword) t_is.0 w w_from (lin inner (reify atom) unfold follows in tt) in
+    let it = added_near (val xh) (val xl) (val yh) (val yl) (val s) (val e) (val t) (val w)
+        (Held-val xh x.high) (Held-val yh y.high) x.small y.small (sv ∙ ap fl64 whole) whole
+        (subst (λ z. abs (val e) ≤ u * abs z) whole e_small)
+        (rw t_is.1 (off_units _ (units_sum xl yl x.low y.low)))
+        (rw w_is.1 (off_units _ (units_sum e t (ef, eword) t_is.0))) in
+    record {
+      ready = ((sf, lin s_most (reify atom) unfold follows in tt), (w_is.0.0, stays 1000 w _ w_is.1 inner), led s w it.leads);
+      near = λ r (normal, is). (normal, rw is it.near);
+    }
+
+fits : power 998 ≤ power 1000
+fits = lin tt (reify atom) unfold follows in tt
+
+pub pair-add-two_sum-s-requires {𝓁} : pair-add-two_sum-s-requires-goal {𝓁}
+pair-add-two_sum-s-requires k =
+    (upto 998 _ _ fits (opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0),
+     upto 998 _ _ fits (opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1))
+
+pub pair-add-quick_two_sum-requires {𝓁} : pair-add-quick_two_sum-requires-goal {𝓁}
+pair-add-quick_two_sum-requires k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    (summed _ _ _ _ _ _ _ _ _ x y k.fields_of-s.is k.two_sum-s.ensures.sum
+      k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0
+      (added _ _ x.low y.low _ k.add.ensures.value) k.add-2.ensures.value).ready
+
+pub pair-add-returns-clause-near {𝓁} : pair-add-returns-clause-near-goal {𝓁}
+pair-add-returns-clause-near k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    rw (k.fields_of-x.is, k.fields_of-y.is)
+      ((summed _ _ _ _ _ _ _ _ _ x y k.fields_of-s.is k.two_sum-s.ensures.sum
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0
+        (added _ _ x.low y.low _ k.add.ensures.value) k.add-2.ensures.value).near _ k.quick_two_sum.ensures.sum)
+
+-- What subtract adds is y with the other sign.
+apart : (xl yl r : Float) → Good xl → Good yl
+    → canonicalize r ≡ F.sub binary64 (rounded binary64 xl) (rounded binary64 yl)
+    → abs (val xl + val (F.neg yl)) ≤ nat (2 ^ 1020) → Gives r (val xl + val (F.neg yl))
+apart xl yl r X Y is size =
+    let same : val xl - val yl ≡ val xl + val (F.neg yl) = lin (Good-neg yl Y).1 (reify atom) unfold follows in tt in
+    subst (Gives r) same (subtracted xl yl X Y r is (rw same size))
+
+unturned : (x : ℚ) (h l : Float) (r : Pair) → Part 998 h l
+    → SumNear x (val (F.neg h) + val (F.neg l)) r → SumNear x (neg (val h + val l)) r
+unturned x h l r p =
+    let is : val (F.neg h) + val (F.neg l) ≡ neg (val h + val l) =
+      lin ((Good-neg h p.high).1 & (Good-neg l p.low).1) (reify atom) unfold follows in tt in
+    subst (λ z. SumNear x z r) is
+
+pub pair-subtract-two_sum-s-requires {𝓁} : pair-subtract-two_sum-s-requires-goal {𝓁}
+pair-subtract-two_sum-s-requires k =
+    (upto 998 _ _ fits (opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0),
+     upto 998 _ _ fits (turn 998 _ _ (opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1)))
+
+pub pair-subtract-quick_two_sum-requires {𝓁} : pair-subtract-quick_two_sum-requires-goal {𝓁}
+pair-subtract-quick_two_sum-requires k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    (summed _ _ _ _ _ _ _ _ _ x (turn 998 _ _ y) k.fields_of-s.is k.two_sum-s.ensures.sum
+      k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0
+      (apart _ _ _ x.low y.low k.sub.ensures.value) k.add.ensures.value).ready
+
+pub pair-subtract-returns-clause-near {𝓁} : pair-subtract-returns-clause-near-goal {𝓁}
+pair-subtract-returns-clause-near k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    let it = (summed _ _ _ _ _ _ _ _ _ x (turn 998 _ _ y) k.fields_of-s.is k.two_sum-s.ensures.sum
+        k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0
+        (apart _ _ _ x.low y.low k.sub.ensures.value) k.add.ensures.value).near _ k.quick_two_sum.ensures.sum in
+    rw (k.fields_of-x.is, k.fields_of-y.is) (unturned _ _ _ _ y it)
