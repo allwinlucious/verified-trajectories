@@ -530,8 +530,9 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     With both a_max and j_max infinite the speed jumps: the motion goes at v_max to the target, whatever the speed at the start.
     A sample at a jump gives the speed after it.
     From a state outside the limits the joint first gets back within them: until `recovery`, a limit may be exceeded.
-    That is the fastest way back that brings the acceleration within its limit at the full jerk and keeps it there. In position control one that
-    stays above a_max for longer could be shorter. With a low v_max, a_max**2 > 4 * j_max * v_max, it is the fastest in this sense
+    That is the fastest way back that brings the acceleration within its limit at the full jerk and keeps it there, and lets the
+    speed get no further past its limit than taking the start acceleration away does. In position control one that stays above a_max for longer
+    could be shorter. With a_max=math.inf a finite number takes its place, so a faster one can exist. With a low v_max, a_max**2 > 4 * j_max * v_max, it is the fastest in this sense
     under the smaller acceleration limit 2 * sqrt(j_max * v_max), and it can take longer than one under a_max. `check` says whether a
     start is outside. One that is so far outside that a rounding step of binary64 is large against the limits is refused, and with a
     limit of 0 one outside raises NoMotion. An argument of the wrong shape or type raises
@@ -620,7 +621,7 @@ def _read(name, iterator):
 def _columns(**arguments):
     """Each argument as a list. Those without a length are read side by side, to one number past the shortest one, so that one
     that never ends is refused beside one that does. An iterator given for two arguments is refused: they would share its numbers."""
-    columns, unread = {}, {}
+    columns, unread, seen = {}, {}, []
     for name, values in arguments.items():
         if type(values) is list:
             columns[name] = values
@@ -629,8 +630,9 @@ def _columns(**arguments):
             iterator = iter(values)
         except TypeError:
             raise _wrong(f"{name} has one number for each joint, not {values!r}") from None
-        if any(iterator is other for other in unread.values()):
+        if any(iterator is other for other in seen):
             raise _wrong(f"{name} is the same iterator as another argument, so the two would share its numbers")
+        seen.append(iterator)
         if isinstance(values, Sized):
             columns[name] = _read(name, iterator)
         else:

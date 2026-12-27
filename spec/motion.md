@@ -555,7 +555,8 @@ With which ways back it is compared depends on the control:
 
 - **In velocity control, and for a stop:** with every way that keeps the jerk limit. Without a jerk limit no way back is needed.
 - **In position control with a jerk limit:** with every way that takes an acceleration past its limit away at the full jerk, keeps
-  the acceleration limit from then on, and lets the speed pass its limit no further than that forces.
+  the acceleration limit from then on, and lets the speed get no further past its limits than `v0` and taking all of `a0` away at
+  the full jerk make it. From `v0 = 2`, `a0 = 0`, `v_max = 1` no way counts that speeds up first.
 - **In position control without a jerk limit:** with every way that keeps the acceleration limit.
 
 So a way that stays above the acceleration limit for longer can be shorter. Example: `v0 = −10`, `a0 = 2`, all limits 1. The way
@@ -864,7 +865,7 @@ as a whole did:
 | `TrajectoryDuration` | one that needs more than 7000 s alone | only the group needs more, has no whole number of cycles up to there, or cannot meet the one time of a joint with a zero limit |
 | `Line` | one that is not on the line with the reference, or the reference if no motion keeps the limits of the line | never |
 | `SpeedLimit` | one that would pass its speed limit | never |
-| `NoMotion`, `Unbounded`, `LimitRange` | one for which `plan` answers so, or whose missing limit might be needed | `LimitRange` for several joints on a line. It names no joint then, also if one of them or a joint beside the line needs the number |
+| `NoMotion`, `Unbounded`, `LimitRange` | one for which `plan` answers so, or whose missing limit might be needed | `LimitRange` for a group with several joints on a line, if every joint alone has a motion; also if the missing limit is that of a joint beside the line |
 
 The number of the joint has 32 bits in C. The program names the first such joint of the step that fails: the ways back come
 first (chapter 4), then each joint alone, then the group, then the speed limit until the last joint ends. So a joint that is too
@@ -1683,8 +1684,7 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | a `stop` under limits per direction | none | 837 | |
 | a `stop` with a way back, and every call that plans | none | none | |
 
-The rows of a `stop` are for one that is not refused by that function. If it refuses the limits or the state, the call checks for a
-way back first, and that work is not counted.
+The rows of a `stop` are for one that is not refused by that function. What a call does after such a refusal is not counted.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
 5,231 steps in the tests. No step has a time in seconds; [times](../docs/determinism-and-running-time.md) are measured. A call

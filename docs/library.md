@@ -195,7 +195,7 @@ are not covered by a proof, only that they end within their 96 bytes.
 ## A start outside the limits
 
 A measured state can be past a limit, and so can the present speed when a limit is lowered. `plan`, `replan` and `stop` then get back within the
-limits and take the fastest motion from there. The way back is the fastest one that brings the acceleration within its limit at the full jerk and keeps it there:
+limits and take the fastest motion from there. The way back is the fastest one that brings the acceleration within its limit at the full jerk and keeps it there, and lets the speed get no further past its limit than taking the start acceleration away does:
 
 ```python
 motion.check((0, 2, 0), (5, 0, 0), v_max=1, a_max=1, j_max=10).text   # the current velocity is past the speed limit
@@ -209,7 +209,7 @@ slowing.recovery                                                      # 1.05 s, 
   (from `(0, 2, 0)` that is to `-a_max`), and the speed rises above the start's only while an
   acceleration that has the same direction is taken away. From then on every limit holds.
 - Each of the two parts is the fastest, the way back in [this sense](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind): in position control one that stays above `a_max` for longer could be shorter. Their sum need not be the least: a slower recovery can give a shorter whole. With a speed limit that is low for the acceleration limit
-  (`a_max² > 4 j_max v_max`) the recovery is the fastest in this sense under the smaller acceleration limit `2 √(j_max v_max)`.
+  (`a_max² > 4 j_max v_max`) the recovery is the fastest in this sense under the smaller acceleration limit `2 √(j_max v_max)`. Without `a_max` a finite number takes its place, so a faster one can exist.
 - A start that is so far outside that a rounding step of binary64 is large against the limits is refused as invalid. That can be so from about `4·10⁸` on for the product of two factors:
   that of the acceleration past its limit, and that of the speed past `v_max`. A factor counts as 1 where the limit holds.
   - The speed is the one that has to come down. With a jerk limit that is the one that the joint reaches while its acceleration is taken away, `|v + a |a| / (2 j_max)|`.

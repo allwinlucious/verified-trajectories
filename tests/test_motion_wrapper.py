@@ -135,6 +135,25 @@ class Wrapper(unittest.TestCase):
                 with self.subTest(call=call, twice=twice), self.assertRaisesRegex(motion.InvalidInput, f"^{twice[1]} is the same iterator"):
                     call(**{**good, **dict.fromkeys(twice, shared)}, **more)
 
+            class Counted:  # an iterator with a length
+                def __init__(self):
+                    self.left = [1, 2]
+
+                def __len__(self):
+                    return len(self.left)
+
+                def __iter__(self):
+                    return self
+
+                def __next__(self):
+                    if not self.left:
+                        raise StopIteration
+                    return self.left.pop(0)
+
+            for shared in (Counted(), iter([1, 2])):
+                with self.subTest(call=call, shared=shared), self.assertRaisesRegex(motion.InvalidInput, "^target is the same iterator"):
+                    call(**{**good, "start": shared, "target": shared}, **more)
+
             def broken():
                 yield 0
                 raise TypeError("no number here")

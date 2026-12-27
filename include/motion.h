@@ -155,8 +155,9 @@ typedef struct {
  * MOTION_POSITION only: MOTION_VELOCITY does not read v_max.
  *
  * From a current state outside the limits the joint first gets back within them, and then takes the fastest motion from there. The way
- * back is the fastest of those that bring the acceleration within its limit at the full jerk and keep it there: in MOTION_POSITION one that
- * stays above a_max for longer could be shorter. Chapter 4 of spec/motion.md says what holds on the way, and that the sum of the two times need not be the
+ * back is the fastest of those that bring the acceleration within its limit at the full jerk and keep it there, and let the
+ * speed get no further past its limit than taking current.a away does: in MOTION_POSITION one that stays above a_max for longer could be
+ * shorter. With an a_max of INFINITY a finite number takes its place, so a faster one can exist. Chapter 4 of spec/motion.md says what holds on the way, and that the sum of the two times need not be the
  * least. With a low speed limit, a_max^2 > 4 j_max v_max, the way back is the fastest in this sense under the smaller acceleration limit
  * 2 sqrt(j_max v_max), and one under a_max can take less time. A start that is so far outside that a rounding step of binary64 is
  * large against the limits is MOTION_INVALID_INPUT, although motion_check then names only one of the rules 17 to 19.

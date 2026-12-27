@@ -114,7 +114,7 @@ by `plan`) states the same bound, and so does `run_case` (used by the binary) fo
 | `velocity_state` with a limit for each direction (`fastest_directional`, `stop_directional`) | the same; `2⁻⁵¹ T*` in place of `2⁻⁵² T*` for a profile whose [last ramp is shortened](#two-acceleration-limits-of-very-different-size) | 2.3·10⁻¹⁶; there 4.5·10⁻¹⁶ |
 | `position_jerk_general`, `position_jerk_directional` | `\|T − T*\| ≤ 2⁻⁵² T* + 2⁻¹⁰⁷⁴/J` | 2.3·10⁻¹⁶ |
 | `unlimited` | that of the solver it calls, `velocity_state` or `position_jerk_general`; next to a jump of `T*`, for the displacement that this solver answers | 2.3·10⁻¹⁶ |
-| `recovery` (`T_r`, the least time back inside the limits, with the acceleration brought back at the full jerk) | `\|T − T_r\| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
+| `recovery` (`T_r`, the [least time of its kind](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind) back inside the limits) | `\|T − T_r\| ≤ 2⁻⁵² T_r + 2·2⁻¹⁰⁷⁴` | 2.3·10⁻¹⁶ |
 | `multi_axis` | `T ≤ (1 + 20·2⁻⁵³) T' + 2⁻¹⁰⁷⁰` | 2.3·10⁻¹⁵ |
 
 For `multi_axis`, `T'` is the duration of any motion of all the axes (`together`), or of any motion on the straight line
