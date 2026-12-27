@@ -50,7 +50,7 @@ that nothing outside the reach of the other gates can stand under a statement.
 
 **It does not guarantee:**
 
-- that a statement is the right one, matches `spec/`, or has hypotheses that can be met. Somebody has to read the diff;
+- that a statement is the right one, matches `spec/motion.md`, or has hypotheses that can be met. Somebody has to read the diff;
   the gate only makes sure there is one. Nothing stops a weaker statement from being recorded.
 - anything against an author who sets out to fool it. It is Lean code in this repository that runs on modules of this
   repository, and a change may edit the script, the record or the workflow too; review those alike.

@@ -2,7 +2,7 @@
 
 `update` is called once per control cycle. It plans when the input changes, follows the motion it holds otherwise, and
 returns the state to command. `protective_stop` makes it brake whatever the input says, until `release`.
-[Specification](../../spec/library-and-online-loop.md#the-controller)
+[Specification](../../spec/motion.md#6-the-control-loop)
 
 ## The code
 
@@ -12,7 +12,7 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
 - [`outside_joints::clock`](../outside_joints/src/clock.rt) samples the motion at the time on it, says whether it has ended, and gives its jerk, on its way back too. That time is kept by
   [`joint_modes::clock`](../joint_modes/src/clock.rt): the cycles since the plan, and once the cycle time has changed the exact time since then. `stamp` rounds it to nearest for the answer.
 - [`rattle/outside`](../outside/) plans and stops, also from a state outside the limits: its motion is a way back and a main part
-  ([`spec/start-outside.md`](../../spec/start-outside.md)). Within the limits it is [`rattle/motion`](../motion/): `src/cycles.rt` samples a trajectory at `k·δ`, a product
+  ([chapter 4](../../spec/motion.md#4-starting-outside-the-limits)). Within the limits it is [`rattle/motion`](../motion/): `src/cycles.rt` samples a trajectory at `k·δ`, a product
   that is never rounded, `src/ticks.rt` at the sum of cycle times, and `src/stop.rt` is the stop, over [`brake`](../brake/) or over `plan` in velocity control.
 - The interfaces are [`rattle/ffi/src/online.rt`](../ffi/src/online.rt) (C,
   [`include/motion_controller.h`](../../include/motion_controller.h)) and
@@ -31,7 +31,7 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
   promises). After the end a target acceleration other than 0 is held, and carries the velocity on.
 - For the same controllers, a finished motion commands the target acceleration; if that is 0, the target velocity; and if
   that is 0 too, in position control, the target position (`Arrives`). Left out is the cycle that hits the end of a way back exactly
-  ([why](../../spec/start-outside.md), point 9).
+  ([why](../../spec/motion.md#promise-finished-means-arrived)).
 - A stop goes on whatever the input, and its limits are all checked, `v_max` too (`Stopped`, `Stops`).
 - `Sound`, that the motion held is one that `plan` or the stop has promised, holds after `controller` and is kept by
   every call.
@@ -42,7 +42,7 @@ returns the state to command. `protective_stop` makes it brake whatever the inpu
   the controller after it, bit for bit. `controller` names the whole new controller (`Built`). For an `update` that plans
   this is not stated, because the contract of `plan` admits more than one motion.
 - Such a cycle takes at most 1,168,340 steps, or 2,675,235 for a motion planned with a timing, and 93,000 more with a way back, the question whether the motion has ended and the jerk included (the clause `steps` of `follow_counted`,
-  [where the number comes from](../../spec/determinism-and-running-time.md#the-work-of-a-following-cycle)).
+  [where the number comes from](../../docs/determinism-and-running-time.md#the-work-of-a-following-cycle)).
 - `proofs/Loop.antt` (`one-motion`): any number of calls without a new input give the samples of one motion.
   `proofs/Passed.antt` (`passed-back`): that is so when the caller passes the commanded state back and changes nothing.
 
@@ -87,9 +87,9 @@ measurements of eight motions, not a bound: `stop` can also call the slower solv
 outside the limits.
 
 An `update` that follows asks for no memory: where an enclosure cannot tell it computes on exact numbers in buffers of
-fixed size ([what is proved and tested](../../spec/determinism-and-running-time.md#a-following-cycle)). **The slowest cycle is not in this table**: over 2,508 runs
+fixed size ([what is proved and tested](../../docs/determinism-and-running-time.md#a-following-cycle)). **The slowest cycle is not in this table**: over 2,508 runs
 with small moves and huge limits among them, the slowest `update` that follows took 11 µs before, 68 to 71 µs with
 the exact numbers in arrays returned by value (`2c32083`) and 15 to 21 µs since they are written into numbers that the
 caller lends (`97a36939`; Intel Xeon 2.20 GHz). Right after the same call it takes 9 µs: the rest is that an exact
 cycle is rare and finds its code and numbers outside the caches
-([the measurement](../../spec/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)).
+([the measurement](../../docs/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)).

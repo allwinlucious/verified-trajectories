@@ -1,6 +1,6 @@
 /* The online loop and the protective stop of the motion library, for C and C++. One joint: call
  * motion_controller_update once per control cycle. The behaviour is specified in
- * spec/library-and-online-loop.md, whose section "The controller" says what is proved.
+ * spec/motion.md, chapters 6 and 7, which say what is proved.
  *
  * The caller owns the memory of a controller. It is plain data: copy it to save it. The library
  * keeps nothing between calls. The rules for pointers are those at the top of motion.h, and the

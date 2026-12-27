@@ -2,7 +2,7 @@
 
 [`plan::minimum`](src/plan.rt) finds the shortest common duration of several joints that is at least a given one. [`plan::cycles`](src/plan.rt) finds
 the least whole number of control cycles in which they can all arrive. The joints may be controlled by position or by velocity, with a jerk limit or without, at rest or already moving.
-The durations that are possible can have gaps, so neither is a plain rounding up. [spec/duration-settings.md](../../spec/duration-settings.md) says in
+The durations that are possible can have gaps, so neither is a plain rounding up. [The specification](../../spec/motion.md#promise-not-before-the-minimum-duration) says in
 words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT. Everything is proved: no axioms, no unproved modules.
 
 ## What is proved

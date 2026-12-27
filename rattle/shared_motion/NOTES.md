@@ -1,7 +1,7 @@
 # The motion of a joint in a group
 
 A motion of exactly a given duration is not a `Trajectory`: it can be a mix of two motions, each can have nine phases, and one phase is what the others leave of the duration.
-This crate holds such a motion as plain numbers (`Shared`) and gives its state at a time. [spec/group-motion.md](../../spec/group-motion.md) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT.
+This crate holds such a motion as plain numbers (`Shared`) and gives its state at a time. [The specification](../../spec/motion.md#promise-arriving-together) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT.
 
 ## What is proved
 
@@ -39,7 +39,7 @@ The program walks in `σ = j t`, with the state `(a, j v, 6 j² p)`, over fracti
 `walk` calls itself once for each phase, at most 9 times, and the loop `turning` of the jerk runs as often for each row. Each of the three numbers is rounded with `toward` of `motion`, a search of at most 88 probes
 ([table of loops](../../docs/determinism-and-running-time.md#every-loop-and-recursion)). So a state takes at most 18 steps of the walk and 264 probes, which `sample_cycle_counted` counts. The jerk takes one such search, of at most 88 probes, whose words nothing counts. Nothing else repeats.
 The work on the exact numbers has a proved limit: at most 2,432,867 steps for the state (`steps` of `sample_cycle_counted`) and 241,244 for the jerk, its search included (`steps` of `jerk_at`), with the
-proofs in [`Steps`](proofs/Steps.antt) ([what a step is](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)).
+proofs in [`Steps`](proofs/Steps.antt) ([what a step is](../../docs/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)).
 
 ## Memory and time
 
@@ -49,7 +49,7 @@ asks for no memory. That is tested ([`tests/check_cycle_cost.py`](../../tests/ch
 Every sample is on exact numbers. Trying enclosures first, as `motion` does, is not done.
 
 Natively (Intel Xeon 2.20 GHz, 2026-12-25) the usual sample takes 6.3 µs and the slowest seen 28 µs; on numbers of the heap it was 3.6 and 20 µs, with the same bits
-([the measurement](../../spec/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)). Making a number copies its 2,760 bytes, so ten
+([the measurement](../../docs/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)). Making a number copies its 2,760 bytes, so ten
 scratch numbers are made once, in `read`, and lent to every function below. A function that needs more makes its own: 25 in `blended`, for the lengths, the states and the phases of two rows.
 
 `above` and `from_zero`, which test a sign, made their two numbers again although they were lent them, 8 in a `sample_cycle`. Since they use the lent ones the usual

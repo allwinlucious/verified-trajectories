@@ -1,5 +1,5 @@
-"""An exact checker for the questions about a joint among several, and about a speed (spec/library-and-online-loop.md, "The first
-time at a speed", "Questions about a joint of a group" and "The phases of a motion").
+"""An exact checker for the questions about a joint among several, and about a speed (spec/motion.md,
+chapter 8).
 
     python tests/check_group_queries.py [N [SEED [QUERIES_CLI]]]
 
@@ -9,8 +9,8 @@ at some times and first times, and decides each answer exactly.
 Each motion has to be the one that was asked for: its start, its target and its limits. 3 N motions of forged words, and fixed ones at the edges of
 binary64, are asked for their extrema and a first time. The text program QUERIES_CLI has to print the same
 answers for these and for the single joints. A motion with a way back into
-the limits has to refuse all of these but the jerk (spec/start-outside.md). The motion of a joint in a group is spelled here from the words of the plan, by
-spec/group-motion.md: the two rows as check_fixed_duration_general.py has them, cut at the switch times of both. That this is the
+the limits has to refuse all of these but the jerk (spec/motion.md, chapter 8). The motion of a joint in a group is spelled here from the words of the plan, by
+rattle/shared_motion/specs/Lib.antt: the two rows as check_fixed_duration_general.py has them, cut at the switch times of both. That this is the
 motion that is sampled is checked at some times too. What is decided about the cubics is in check_queries.py.
 """
 import math
@@ -42,7 +42,7 @@ def shared_words(raw):
 
 
 def blended_row(x, s, n, words):
-    """[(jerk, length)] of a row that is numbered as in fixed-duration-general.md."""
+    """[(jerk, length)] of a row that is numbered as in rattle/shared_motion/specs/Lib.antt (`ramps`)."""
     j, a, f = x["j"], x["ra"], x["raf"]
     joint = lambda a, f: (0, 0, a, 0, f, 0, 0, j)
     if n < 3:
@@ -107,7 +107,7 @@ def shared_legs(x):
 
 
 def lead_legs(move):
-    """The legs of the way back into the limits, or none (spec/start-outside.md): a ramp at the rate and a hold, or with `lead` 2 a hold at the rate."""
+    """The legs of the way back into the limits, or none (spec/motion.md, chapter 4): a ramp at the rate and a hold, or with `lead` 2 a hold at the rate."""
     if not move.lead:
         return []
     p, v, a, rate, ramp, hold = (Q(one.number(word)) for word in move.way)
@@ -127,7 +127,7 @@ def with_way_back(move, main):
 
 
 def outside(given):
-    """Whether the start is outside its limits, by the exact rule of spec/start-outside.md. An infinite limit asks nothing, and
+    """Whether the start is outside its limits, by the exact rule of spec/motion.md, chapter 4. An infinite limit asks nothing, and
     with a limit of zero that is read there is no way back: velocity control does not read `v_max`."""
     control, _, v, a, *_, v_max, a_max, j = given
     if 0 in ((a_max, j) if control == "velocity" else (v_max, a_max, j)):
@@ -140,7 +140,7 @@ def outside(given):
 
 def check_way_back(rng, trajectory, given, tally):
     """A motion with a way back: its start is outside the limits, the jerk counts the way back, and the other questions are
-    refused (point 13 of spec/start-outside.md). The way back itself is checked by tests/check_outside.py."""
+    refused (spec/motion.md, chapter 8). The way back itself is checked by tests/check_outside.py."""
     raw = trajectory._raw
     legs = with_way_back(raw, legs_of(trajectory))
     if not isinstance(trajectory, motion.GroupTrajectory):
@@ -292,7 +292,7 @@ def check_at_once(trajectory, given):
 
 
 def get_back(joints):
-    """The joints that get back along a line, also those that are within their own limits: point 15 of spec/start-outside.md."""
+    """The joints that get back along a line, also those that are within their own limits: spec/motion.md, chapter 4."""
     group = [i for i, joint in enumerate(joints) if grouped(joint)]
     aligned = line_back([joints[i] for i in group])
     return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
@@ -302,7 +302,7 @@ def check_request(given, words, legs, arrives, line=False):
     """The planned motion is the one that was asked for: its words have the start and the target of the input, and its phases begin
     there, end at the target in time and keep the limits. `arrives` says whether they end at the target position. On a line the
     speed at the start may be off by what the acceleration does in 10⁻¹² s, and the acceleration by what the jerk limit does
-    (spec/group-motion.md, "Who is on the line")."""
+    (spec/motion.md, "moving on one line")."""
     control, p0, v0, a0, pf, vf, af, v, a, j = given
     thrown = a == j == math.inf  # the speed jumps at the start and at the end
     wanted = {"p0": p0, "vf": vf, "af": af} | ({} if thrown else {"v0": v0}) | ({"a0": a0} if j < math.inf else {}) | (

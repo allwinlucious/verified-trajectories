@@ -1,4 +1,4 @@
-"""An exact checker for the duration of a whole group (spec/library-and-online-loop.md, "The duration of a whole group").
+"""An exact checker for the duration of a whole group (spec/motion.md, "when the joints end").
 
     python tests/check_span.py [N] [SEED]
 
@@ -33,7 +33,7 @@ def lengths(motions):
 def check_span(motions, tally):
     exact, found = lengths(motions), motion.span(motions)
     first, last = min(exact), max(exact)
-    # The two times are the durations of these joints, each rounded as its own: up with a way back (spec/start-outside.md, point 2).
+    # The two times are the durations of these joints, each rounded as its own: up with a way back (spec/motion.md, "when the joint is back").
     rounded = lambda time, joint: upward(time) if motions[joint]._raw.lead else toward_zero(time)
     wanted = (rounded(first, exact.index(first)), rounded(last, exact.index(last)), exact.index(first), exact.index(last))
     require(tuple(found) == wanted, f"{found}, not {wanted}")

@@ -1,4 +1,4 @@
-"""Cases and an exact checker for rattle/unlimited (spec/unlimited-and-zero-limits.md).
+"""Cases and an exact checker for rattle/unlimited (spec/motion.md, "a missing limit is no limit" and "a zero limit holds still").
 
     python tests/check_unlimited.py cases [N [SEED]] > build/unlimited.txt
     python tests/check_unlimited.py check CASES RESULTS
@@ -79,7 +79,7 @@ class Rate:
         return (abs(self.b) + abs(self.c) + Q(self.s) * T_HI + 1) if self.m == math.inf else Q(self.m)
 
     def expected(self):
-        """The one answer that is right, in the order of the spec's table: an error, `still`, `steady`, or "ok" for a
+        """The one answer that is right, in the order of `PositionKind` and `RateKind` in the contract: an error, `still`, `steady`, or "ok" for a
         motion of the solver. Whether it is refused for a stand-in is settled by `out_of_range`."""
         if 0 in (self.m, self.s):
             if not (allows(self.m, self.b) and self.b == self.c):

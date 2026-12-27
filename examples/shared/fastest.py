@@ -53,7 +53,7 @@ def proved():
 def attempt(limits, which, duration):
     """The move that takes `duration` with limit number `which` raised, and that raised limit.
 
-    With a hold and a cruise the profile takes V/A + A/J + D/V (spec/position-jerk-1dof.md), solved here for one limit."""
+    With a hold and a cruise the profile takes V/A + A/J + D/V (docs/math.md, "From rest to rest"), solved here for one limit."""
     v, a, j = limits
     if which == 0:
         b = duration - a / j

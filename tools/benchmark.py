@@ -1134,7 +1134,7 @@ def sync_gif(theme_name, theme):
 
 
 def position_t_star(D, v_max, a_max):
-    """spec/position-1dof.md: a triangle if v_max is never reached, else a trapezoid."""
+    """docs/math.md, chapter 2: a triangle if v_max is never reached, else a trapezoid."""
     return 2 * np.sqrt(D / a_max) if D <= v_max ** 2 / a_max else D / v_max + v_max / a_max
 
 

@@ -14,8 +14,8 @@ Online, once per control cycle: `motion.Controller` for one joint (see controlle
 several (see joints_controller.py).
 
 It is proved that the sampled states of an answered motion stay within the limits and end on the
-target, within stated bounds; the speed limit in position control only. What is proved and what is not: "The first version" in
-spec/library-and-online-loop.md.
+target, within stated bounds; the speed limit in position control only. What is proved and what is not:
+spec/motion.md.
 
 A thin ctypes layer over include/motion.h. The wheel of tools/release.py carries the shared
 library (docs/install.md). In this repository it is built by `bazel build //ffi:motion_shared`
@@ -847,7 +847,7 @@ def plan_joints(joints, min_duration=None, cycle=None):
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
 
     No joint gets a motion on an error, and the error's `joint` is the place of one that caused it. InvalidInput has a
-    `reason` if `plan` refuses that joint. What each mode promises: "The first version" in spec/many-axes-modes.md.
+    `reason` if `plan` refuses that joint. What each mode promises: chapter 5 of spec/motion.md.
     """
     settings = [0.0 if x is None else _number(name, x) for name, x in (("min_duration", min_duration), ("cycle", cycle))]
     for name, x, given in zip(("min_duration", "cycle"), settings, (min_duration, cycle)):

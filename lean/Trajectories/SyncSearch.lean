@@ -1,5 +1,5 @@
 /-
-spec/many-axes-modes.md: how a program finds the common duration of jerk-limited axes and moves them.
+docs/math.md, chapter 6: how a program finds the common duration of jerk-limited axes and moves them.
 
 The least common duration is the least of finitely many explicit candidates that passes an explicit test on every
 axis (`tSync_isLeast_search`), and at that duration, or any other that passes, every axis has a motion that is
@@ -329,7 +329,7 @@ theorem discrete_search [NeZero n] (h0 : 0 ≤ tMin) (hδ : 0 < δ) :
 
 end
 
-/-! ### The order of the axes does not matter (guarantee 6) -/
+/-! ### The order of the axes does not matter -/
 
 /-- **Permuting the axes leaves the common durations unchanged.** -/
 theorem common_perm (D v0 a0 vf af V A J : Fin n → ℝ) (e : Equiv.Perm (Fin n)) :

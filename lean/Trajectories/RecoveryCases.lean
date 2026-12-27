@@ -1,5 +1,5 @@
 /-
-spec/limits-and-durations.md, section 2 and proof obligation 2: the duration of the fastest recovery from every
+docs/math.md, chapter 5, "The way back": the duration of the fastest recovery from every
 state, by cases, when the velocity range is wide enough.
 
 `Wide` says that the velocity range is at least the speed change of a ramp from the larger acceleration limit

@@ -1,5 +1,5 @@
 /-
-spec/many-axes-modes.md, "The motion at a given duration": one jerk-limited axis between arbitrary states at a
+docs/math.md, chapter 3, "Which durations are possible": one jerk-limited axis between arbitrary states at a
 duration that is given, in closed form.
 
 - `contact` gives the phases of the motion that goes furthest in a given time, with square roots only.

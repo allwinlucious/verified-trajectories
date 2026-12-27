@@ -13,7 +13,7 @@ call succeed (for a controller job: the start, every update, the stop and the re
 call, so the calls of different threads do run at the same time; the count is of jobs, which is what Python
 can see.)
 
-This is the test of spec/determinism-and-running-time.md, "What is only tested". It runs one binary on one
+This is the test of "the same bits again" in spec/motion.md. It runs one binary on one
 machine in one floating-point environment; it says nothing about another of any of those.
 """
 import ctypes

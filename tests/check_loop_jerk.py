@@ -1,12 +1,12 @@
-"""An exact checker for the jerk that the two control loops return (spec/library-and-online-loop.md, "The jerk in the loops").
+"""An exact checker for the jerk that the two control loops return (spec/motion.md, "the jerk of the moment").
 
     python tests/check_loop_jerk.py [N] [SEED]
 
 It runs N sessions of each loop through the shared library MOTION_LIBRARY, on cycle times such as 1 ms whose multiples are not
 binary64 numbers, and compares the jerk of every cycle with that of the motion the loop holds at the exact time, the sum of the cycle
 times, bit for bit. In a part of the sessions the cycle time changes on the way, and in a part the motions have a minimum duration or
-end in whole cycles; there the time of the last cycle is moved to the end ("The last cycle of a motion in whole cycles" in
-spec/loop-durations.md). check_group_queries.py says what the jerk of a motion is.
+end in whole cycles; there the time of the last cycle is moved to the end ("a minimum duration and whole cycles in the loop" in
+spec/motion.md). check_group_queries.py says what the jerk of a motion is.
 """
 import math
 import random

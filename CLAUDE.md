@@ -1,10 +1,12 @@
 # Working in this repository
 
-- **Clean room.** The implementation in `rattle/` is written from `spec/` alone. Never read, copy or paraphrase
-  Ruckig's source (or any other trajectory library's internals) while writing it. Ruckig is only a test
-  oracle, used through its public API in `oracle/ruckig/`.
-- **The spec is the contract.** A change in behavior starts as a change to `spec/`, with the reason written there.
-  Disagreements found by `tests/check.py` are fixed in the spec or listed in it as known differences.
+- **Clean room.** What the library does is in `spec/motion.md` and, exactly, in the contracts (each crate's `specs/`,
+  recorded in `statements/`); how it finds its answers is in `docs/math.md`. The implementation in `rattle/` is written
+  from these alone. Never read, copy or paraphrase Ruckig's source (or any other trajectory library's internals) while
+  writing it. Ruckig is only a test oracle, used through its public API in `oracle/ruckig/`.
+- **The spec is the contract.** A change in behavior starts as a change to `spec/motion.md`, with the reason written
+  there. Disagreements found by `tests/check.py` are fixed in the spec or listed in `docs/ruckig-comparison.md` as known
+  differences.
 - **Never weaken a proof to make it pass:** no `sorry` in Lean (CI checks `#print axioms`), no `axiom` or
   unproved module in Rattle without saying so in the README's trust section.
 - **Everything runs in Docker:** `docker compose run --rm py ...`, `docker compose run --rm -T ruckig`, and

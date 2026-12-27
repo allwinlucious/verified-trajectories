@@ -1,6 +1,6 @@
 # Jerk-limited transfer between arbitrary states
 
-[`check::fastest`](src/check.rt) solves the [spec](../../spec/position-jerk-general-1dof.md): the fastest motion from any
+[`check::fastest`](src/check.rt) solves [the general case](../../docs/math.md#the-least-time): the fastest motion from any
 `(p0, v0, a0)` to any `(pf, vf, af)` under limits on speed, acceleration and jerk. It is proved correct, within the limits
 and time-optimal within the spec's bound, for **every** input, with no premise, no fallback, no axioms and no unproved
 modules.
@@ -42,7 +42,7 @@ in [`Contract.antt`](specs/Contract.antt). With `V, A, J` the limits and `T*` th
   From rest to rest `T*` has no such jump, so there `e` is `d`. `Safe` still speaks of `d`. When the least time for `d` is 0, so is the row's (`Near.at_rest`). See [below](#next-to-a-jump).
 
 `Safe` alone is relative to the limit `V`, so for a move that is small next to `V` it admits a row that stands still
-([spec](../../spec/position-jerk-general-1dof.md#guarantees), and the wrong program in
+([why](../../docs/math.md#an-error-is-a-share-of-the-motion), and the wrong program in
 [`tests/attacks`](../../tests/attacks/position_jerk_general/src/lib.rt)). One more clause, **`found`** ([`Finds`](specs/Lib.antt)),
 rules that out. It holds for one displacement `e`: the exact one asked for or, [next to a jump](#next-to-a-jump), the `e`
 in `Nearby`. A refusal is what `solve` gives for the one asked for. For a row it says:
@@ -96,7 +96,7 @@ under the acceleration is a dyadic number. Remove the end accelerations by exten
 
 `T*` belongs to the first level whose area reaches the target, so it can only jump past a level whose area is the greatest for a
 while. A target just beyond the end of that motion needs a detour, and rounding the inputs can put a target on either side.
-The spec allows the short motion for a target beyond its end by a rounding error ("Near a jump of `T*`"). With
+The spec allows the short motion for a target beyond its end by a rounding error ([the conditions](../../spec/motion.md#promise-a-target-next-to-a-jump)). With
 the area's rate of change `(p + y)(2m + p y)/p` in the level `y`, where `m = r + y²` and the peak `p` is `a` when it is
 held and else `sqrt(r − l + y²)`, the levels are, each by its name in [`Jump.antt`](specs/Jump.antt):
 
@@ -125,7 +125,7 @@ Some targets get the exact answer, though a shorter motion ends a rounding error
 
 * The estimate is not proved, so it can miss a jump.
 * A single ramp whose acceleration keeps its sign is the only motion for a while. If it ends at no binary64 number, every number near it
-  needs the detour, up to 281 times the time ([a lone ramp](../../spec/position-jerk-general-1dof.md#near-a-jump-of-t)).
+  needs the detour, up to 281 times the time ([a lone ramp](../../docs/math.md#a-rounding-error-must-not-cost-a-detour)).
 * A target at or near displacement 0 may be missed only by a share of itself, which is less than a rounding error of the move. Of 10,428 such targets 246 take a detour, up to 95 times the time.
   In both cases `plan` of the library raises the limits by a hair instead.
 * `near::saves` asks for a gain of 5·2⁻¹², where the contract allows 2⁻¹⁰.
@@ -217,7 +217,7 @@ roots instead of from this search (`pjgeneral_replay` and `pjgeneral_bounds` in 
 | invalid input | 252 | 0 |
 
 The first row and the invalid inputs are the same for every seed. Another 66 edge cases, among them both jumps in the
-spec's regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds,
+regressions, and 9 malformed rows pass too. The largest speed and end errors are below 2% of the proved bounds,
 but a [nearby answer](#next-to-a-jump) also misses the position by `e − d`, which can reach the bound when the positions are large;
 the duration error reaches its bound. On the 20,019 generated cases the durations are within 1.88 ulp of `T*`.
 

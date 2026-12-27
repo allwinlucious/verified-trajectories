@@ -1,5 +1,5 @@
 /-
-Time-optimal velocity control of one axis under an acceleration limit (spec/velocity-1dof.md, `fastest`, item 6).
+Time-optimal velocity control of one axis under an acceleration limit (docs/math.md, chapter 2).
 
 The axis starts at velocity `v0` and must reach `vf`. Its acceleration `u s` must stay in `[aMin, aMax]`
 for `0 ≤ s ≤ T`, and its velocity at time `T` is `v0 + ∫ s in 0..T, u s`.
@@ -89,7 +89,7 @@ theorem reaches_aStar (hmin : aMin < 0) (hmax : 0 < aMax) :
     rw [intervalIntegral.integral_const, sub_zero, smul_eq_mul, div_mul_cancel₀ _ hmin.ne]
     ring
 
-/-- **spec/velocity-1dof.md, `fastest`, item 6.** `tStar` is the least time in which an acceleration
+/-- **The fastest change.** `tStar` is the least time in which an acceleration
 within `[aMin, aMax]` takes the velocity from `v0` to `vf`. -/
 theorem fastest_isLeast (hmin : aMin < 0) (hmax : 0 < aMax) :
     IsLeast {T | ∃ u, Reaches v0 vf aMax aMin T u} (tStar v0 vf aMax aMin) :=
@@ -222,7 +222,7 @@ theorem model.{u} (R : Type u) (zero one : R) (add mul : R → R → R) (neg : R
         exact ⟨k1, k2⟩
     exact (I.map_le _ _).2 (hleast _ _ hpath)
 
-/-- **spec/velocity-1dof.md, `with_duration`, items 5 and 6, over the reals.** For a duration `tf > 0`,
+/-- **A given duration, over the reals.** For a duration `tf > 0`,
 the one constant acceleration that arrives at exactly `tf` is within the limits if and only if `tf` is no
 shorter than the fastest time. So synchronizing several axes to the slowest one always succeeds. -/
 theorem withDuration_within_iff (hmin : aMin < 0) (hmax : 0 < aMax) {tf : ℝ} (htf : 0 < tf) :

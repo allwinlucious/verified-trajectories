@@ -211,7 +211,7 @@ class ClosedForm(unittest.TestCase):
         t = float(self.ask("position", "position", *x, 0)[1])
         self.assertEqual(self.ask("position", "position", *x, t)[0], "none")
         self.assertLess(compare_ramp_time(Q(t), *map(Q, x[:3])), 0)
-        # The velocity spec (item 6) promises a profile there, and gets one.
+        # The contract of rattle/velocity promises a profile there, and gets one.
         t = float(self.ask("velocity", "fastest", 0, 0.7, 0.3, -1, 0)[1])
         self.assertEqual(self.ask("velocity", "with_duration", 0, 0.7, 0.3, -1, t)[0], "ok")
 

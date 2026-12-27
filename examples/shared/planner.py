@@ -133,9 +133,9 @@ class Planner(Protocol):
 class VerifiedPlanner:
     """By the verified binaries: one joint or several joints, between any velocities.
 
-    Several joints from rest to rest are rattle/multi_axis (spec/multi-axis-rest.md). With `straight` they stay on a
+    Several joints from rest to rest are rattle/multi_axis. With `straight` they stay on a
     straight line in joint space; otherwise each takes its own path and they arrive together, to within rounding.
-    Several joints that start or end moving are rattle/moving_axes_general (spec/fixed-duration-general.md): all take
+    Several joints that start or end moving are rattle/moving_axes_general: all take
     exactly the same time.
 
     The binaries only run on x86-64 Linux, so run.sh runs them in the `rattle` service, and this class reads their
@@ -182,7 +182,7 @@ class VerifiedPlanner:
         if status != "ok":
             raise ValueError(f"{program} answered `{status}` to `{line}`")
 
-        def rest(r, h, c, k):              # spec/position-jerk-1dof.md, "The profile"
+        def rest(r, h, c, k):              # docs/math.md, "From rest to rest"
             return [(r, k), (h, 0.0), (r, -k), (c, 0.0), (r, -k), (h, 0.0), (r, k)]
 
         if program == "moving_axes_general":  # a count, the common duration, then a limit, a weight and two rows per joint
@@ -195,7 +195,7 @@ class VerifiedPlanner:
                             "Playback in MuJoCo is kinematic.")
 
             def row(jerk, sign, number, p, z, h, k):
-                """spec/fixed-duration-general.md, "The answer", with no acceleration at either end: one length is what is left."""
+                """docs/math.md, "Exactly the given duration", with no acceleration at either end: one length is what is left."""
                 p, z, h, k, jerk = map(Fraction, (p, z, h, k, jerk))
                 rest = Fraction(float(duration)) * jerk - (2 * p + h + 2 * z + k)
                 up, down = (jerk * int(sign), -jerk * int(sign))
@@ -222,7 +222,7 @@ class VerifiedPlanner:
         numbers = list(map(float, fields))
         if program == "position_jerk":
             phases = rest(*numbers[:4])
-        else:                              # spec/position-jerk-general-1dof.md, with no acceleration at either end
+        else:                              # docs/math.md, chapter 3, with no acceleration at either end
             way, p, z, h, k, c = map(Fraction, numbers)
             j = Fraction(limits.jerk[0])
             phases = [(p / j, way * j), (h / j, 0), (p / j, -way * j), (c / j, 0), (z / j, -way * j), (k / j, 0), (z / j, way * j)]
