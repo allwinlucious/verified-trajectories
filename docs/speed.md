@@ -291,8 +291,7 @@ such times do not compare the two. Rattle is built [as described here](reproduce
 are of the current sources, not of the versions above.
 
 - **The binaries next to Ruckig:** [`jobs/bench_job.sh`](../jobs/bench_job.sh), with Docker, builds the harness and the
-  binaries and writes `build/benchmark-native.json`. It also overwrites `docs/media/benchmark-{light,dark}.png`, the figure
-  of 2026-12-24 above. By hand:
+  binaries and writes `build/benchmark-native.json` and `build/benchmark-{light,dark}.png`. By hand:
 
   ```sh
   python tools/benchmark.py --native --ruckig ruckig-harness --bin-dir bins \
@@ -326,7 +325,7 @@ are of the current sources, not of the versions above.
 The general solver took 1.2–5.1 ms a call by class of input on the Xeon Gold at first: about 97% of a call went into
 searches that tried 64 binary64 words one after the other, each with exact integers of about 34 limbs, and up to 275.
 The changes below kept its output. Data: [`general-solver-native.json`](general-solver-native.json), the
-[study's prototypes](general-solver-speed.json) with their [figure](media/general-solver-speed-light.png), and a
+[study's measurements and unproved prototypes](general-solver-speed.json) with their [figure](media/general-solver-speed-light.png), and a
 [figure of the steps](media/general-solver-native-light.png).
 
 ### Guesses before exact probes
@@ -354,9 +353,9 @@ numbers.
 
 It took about 10 ms a case under emulation, because exact numbers kept zero limbs that grew with every operation and the
 searches visited tiny durations, where those numbers are longest; canonical numbers and guesses brought the mean of its
-20,046 cases from 9,646 to about 90 µs on a native Xeon at 2.1 GHz ([figure](media/pjstate-speed-light.png)). The times
-before, by class of input and for single edge inputs up to 109.74 ms, are in
-[`pjstate-baseline-speed.json`](pjstate-baseline-speed.json).
+20,046 cases from 9,646 to about 90 µs on a native Xeon at 2.1 GHz ([figure](media/pjstate-speed-light.png)). Every
+measured step, the times before by class of input and for edge inputs, and those of an unproved C prototype are in
+[`pjstate-speed.json`](pjstate-speed.json).
 
 ### Velocity and position from any state
 
