@@ -118,8 +118,8 @@ uint32_t motion_joints_controller_set_cycle(motion_joints_head *MOTION_RESTRICT 
                                             size_t place_count, double cycle);
 
 /* The protective stop: from the next update on, every joint brakes to rest from its last commanded state under its
- * own limits, whatever input the updates get, until motion_joints_controller_release. An acceleration past
- * a_max is first brought back to it, or refused where a_min differs from -a_max: then no joint stops. Joints that are MOTION_OFF stop too.
+ * own limits, whatever input the updates get, until motion_joints_controller_release. An acceleration outside its
+ * limits is first brought back within them, or refused where a_min differs from -a_max: then no joint stops. Joints that are MOTION_OFF stop too.
  * Each stops as fast as it can by itself, so they do not come to rest together, and joints on a line leave it. The limits
  * are as for motion_controller_stop, one entry for each of the head->size joints.
  *

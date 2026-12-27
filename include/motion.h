@@ -118,8 +118,8 @@ typedef struct motion_limits {
  *
  * The current state is within the limits if, up to a relative 1e-12, |a| <= a_max and, in position control, |v| <= v_max and,
  * with a jerk limit, |v + a |a| / (2 j_max)| <= v_max: it can stop without passing v_max. From a state outside them motion_plan,
- * motion_replan, motion_stop and motion_plan_joints first bring the joint back, see motion_recovery, unless a limit that is read differs by direction: motion_stop does so only from an acceleration past
- * a_max, and for it only a_min counts there, although it reads the speed limits too. Not every such start has a motion: the way back may take more than 7000 s, for example. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
+ * motion_replan, motion_stop and motion_plan_joints first bring the joint back, see motion_recovery, unless a limit that is read differs by direction: motion_stop does so only from an acceleration outside
+ * its limits, above or below, by more than that 1e-12, and for it only a_min counts there, although it reads the speed limits too. Not every such start has a motion: the way back may take more than 7000 s, for example. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
  *
  * If the current state and the target are both in motion, a rounded current state can miss a limit by a hair and need a
  * long detour. Where that saves at least 2^-10 of the time, the plan raises v_max, a_max and j_max by a number of units in the last
