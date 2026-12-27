@@ -261,8 +261,8 @@ are not covered by a proof, only that they end within their 96 bytes.
 
 ## A start outside the limits
 
-A measured state can be past a limit, and so can the present speed when a limit is lowered. A motion of `plan`, `replan` or `stop` then first gets back within the
-limits and is the fastest one from there. [Not every such start](../spec/motion.md#what-is-refused) gets one: a way back of more than 7000 s is `motion.TrajectoryDuration`, for example, and there is none where a limit that is read [differs by direction](#limits-for-each-direction), for a stop only where `a_min` does. In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)):
+A measured state can be past a limit, and so can the present speed when a limit is lowered. A motion of `plan` or `replan` then first gets back within the
+limits and is the fastest one from there. So does a stop from an acceleration past its limit; one from any other state has no way back. [Not every such start](../spec/motion.md#what-is-refused) gets one: a way back of more than 7000 s is `motion.TrajectoryDuration`, for example, and there is none where a limit that is read [differs by direction](#limits-for-each-direction), for a stop only where `a_min` does. In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)):
 
 ```python
 motion.check((0, 2, 0), (5, 0, 0), v_max=1, a_max=1, j_max=10).text   # the current velocity is past the speed limit
