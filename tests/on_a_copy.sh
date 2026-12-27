@@ -1,4 +1,4 @@
-# For tests/cycle_refused.sh and tests/pattern_refused.sh, which source it: work_on_a_copy NAME PACKAGE
+# For tests/cycle_refused.sh, which sources it: work_on_a_copy NAME PACKAGE
 #
 # Copies rattle/ to build/refused/NAME/rattle and goes there, so that a wrong program is never in the sources that are checked out,
 # not even while a trial runs or after one was stopped half way. A copy that was left behind is replaced at the next start.

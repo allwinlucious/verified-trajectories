@@ -31,12 +31,12 @@ a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/mo
 the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it,
 [`joint_modes`](../rattle/joint_modes/NOTES.md) several joints with a mode each,
 [`joint_loop`](../rattle/joint_loop/NOTES.md) the control loop and protective stop for those,
-[`any_joints`](../rattle/any_joints/NOTES.md) one list for joints of all kinds under `durations`,
+[`durations`](../rattle/durations/NOTES.md) the common duration of joints of all kinds, also of joints that begin at different times,
 [`shared_motion`](../rattle/shared_motion/NOTES.md) the state of a joint of a group at a time,
 [`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together,
 [`outside`](../rattle/outside/) a start outside the limits for one joint, over `motion` and `recovery`,
-[`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`,
-[`late_durations`](../rattle/late_durations/) `durations` for joints that begin at different times (these three are described in
+[`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`
+(these two are described in
 [start-outside.md](../spec/start-outside.md)), and
 [`ffi`](../rattle/ffi/) the C interface of `motion`, `controller`, `joint_modes` and `joint_loop`. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.

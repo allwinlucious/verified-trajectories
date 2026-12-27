@@ -41,7 +41,7 @@ The clause bounds the returned number. That this number is the count of rounds i
 ## How it works
 
 The durations that a setting allows are numbered ([`src/grid.rt`](src/grid.rt)): each binary64 number by its word, or `k δ` by `k`. Start at the first one
-that is at least `t_min`. If a joint is refused it, `step` of [`any_joints`](../any_joints/NOTES.md) gives the next duration at which that joint is no longer blocked in the
+that is at least `t_min`. If a joint is refused it, [`step`](src/step.rt) gives the next duration at which that joint is no longer blocked in the
 same way, and the search goes on with the first allowed number from there. No way to be blocked comes back, also if the search
 goes on later than `step` said, so there are at most 16 for each joint.
 
@@ -53,7 +53,7 @@ goes on later than `step` said, so there are at most 16 for each joint.
 |---|---|
 | [`proofs/Counting`](proofs/Counting.antt) | rounding up to a binary64 number; multiples of a cycle; what a step rules out, in numbers |
 | [`proofs/Lib`](proofs/Lib.antt) | the program's searches, and the contract |
-| [`../any_joints/proofs/Lib`](../any_joints/proofs/Lib.antt) (`stepped`) | one step of joints of all kinds, from the step of one |
+| [`proofs/Step`](proofs/Step.antt) (`stepped`) | one step of joints of all kinds, from the step of one |
 
 Outside the proof, as in the other crates: [`main.rt`](src/main.rt), which parses the numbers and prints the result; the Rattle compiler and the AnTT
 checker; and that the contract says what the spec means.

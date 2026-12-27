@@ -99,9 +99,9 @@ class Scanner(unittest.TestCase):
         rows = self.scan({"toy/src/a/b.rt": "fn f() {\n    loop {\n    }\n}\n"})
         self.assertEqual(rows, Counter({("toy", "src/a/b.rt", "f", "loop"): 1}))
 
-    def test_main_and_the_pattern_package_are_left_out(self):
+    def test_main_is_left_out(self):
         text = "fn f() {\n    loop {\n    }\n}\n"
-        self.assertEqual(self.scan({"toy/src/main.rt": text, "determinism_and_steps/src/lib.rt": text}), Counter())
+        self.assertEqual(self.scan({"toy/src/main.rt": text}), Counter())
 
     def test_a_fraction_in_a_contract_is_no_comment(self):
         text = ("fn half(n: u64) -> u64\n    ensures { result ≡ 1 // 2 }\n    // a comment {\n    ensures more { n ≡ 0 // (2 ^ 0) }\n"

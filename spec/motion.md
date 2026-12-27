@@ -257,7 +257,7 @@ takes 4 s alone gets it with a minimum of 6999 s and cycles of 999 s: 7 cycles a
 
 The contract bounds the returned duration by 7001 s and not by 7000 s, which leaves room for rounding.
 
-- **Contract:** `motion plan: planned` (`Planned`), `motion plan: safe` (`Brief`: the 7001 s); `late_durations arrive`
+- **Contract:** `motion plan: planned` (`Planned`), `motion plan: safe` (`Brief`: the 7001 s); `durations late::arrive`
   (`Arrives`: the two together).
 
 ### Promise: the reason is the first rule broken
@@ -652,7 +652,7 @@ if no joint of the line has an acceleration or a jerk limit, with the first that
 first joint that has no way back, which is `Line` for a joint that the way back on the line does not bring in.
 
 - **Contract:** `outside_joints plan_joints_at: planned, bounded, kept` (`Recovered`, `Unready`, `Undrawn`);
-  `outside_joints meet` (`Met`); `late_durations arrive` (`Arrives`); `outside_joints draw` (`Drawing`), `outside_joints follow` (`Followed`).
+  `outside_joints meet` (`Met`); `durations late::arrive` (`Arrives`); `outside_joints draw` (`Drawing`), `outside_joints follow` (`Followed`).
 - **Tested, not proved:** that the joints of a line are on it at every instant of the way back, which follows from the rates and
   times.
 

@@ -13,8 +13,7 @@ motion, and for `stop` and `protective_stop`, of one joint and of several, from 
 a stop, at most 3,186,081 steps unless the acceleration limit is infinite or zero or the jerk limit is zero, and not from a state outside the limits, where it plans ([what a step is](#the-work-of-the-exact-numbers-in-a-stop)), and a control cycle that follows its
 motion, at most 1,168,340, or 2,675,235 if it was planned with a timing, and 93,000 more if it has a way back ([where it comes from](#the-work-of-a-following-cycle)).** Both are for one joint. No clause counts the work inside a probe of
 `recovery` and `multi_axis`, nor that of `plan`. [A control cycle that follows a
-trajectory](#a-following-cycle) computes in buffers of fixed size and asks for no memory. The pattern for both is
-[`rattle/determinism_and_steps`](../rattle/determinism_and_steps/NOTES.md); the
+trajectory](#a-following-cycle) computes in buffers of fixed size and asks for no memory. The
 table of every loop and the order of the remaining work are in
 [docs/determinism-and-running-time.md](../docs/determinism-and-running-time.md).
 
@@ -58,7 +57,7 @@ So determinism is a theorem only where a contract **allows one result only**. Th
 
 | Kind | Example | Why two runs agree |
 |---|---|---|
-| The result is given: `result ≡ specs.f arguments` | `halt`, `release`, `same`, the count of the pattern's search | `f` is a function of AnTT |
+| The result is given: `result ≡ specs.f arguments` | `halt`, `release`, `same`, the count of `ramps`' search | `f` is a function of AnTT |
 | The result is described, and one value fits | `velocity::motion::plan` (`a ≡ a_star`, `t ≡ fast_time`, an error exactly when the time is over the horizon); `sample` (each word is the exact state rounded toward zero) | a lemma that two values that fit are equal |
 | Neither | every contract with an allowance: "ends within `τ` of the target", "at most `ε` longer than the fastest" | they need not: the contract does not say so |
 
@@ -68,7 +67,7 @@ What the choices of a run are, in the pinned version, and what each means here:
 |---|---|---|
 | Addresses of allocations and of the stack | "The machine picks addresses" | A proof covers every placement, so a single-valued contract holds for all of them. |
 | The schedule of threads | "One machine interleaves the threads' trees"; a verdict holds "for any input and any thread schedule" | Same: a contract holds on every schedule. The library shares no memory between calls except the allocator. |
-| The bits of a NaN | `Floats.antt`: "Processors agree on every result except which NaN they give." Strict arithmetic has no NaN result at all; the `maybe_nan` operations give "a NaN with no bits", and bits are chosen "only by `any_nan` arithmetic, by `choose_bits`, and when that NaN becomes bytes" | A result that is a number is fixed; a result that is a NaN has free bits. Which arithmetic is strict depends on the dialect of the file (below). In the pattern equal bits follow from `Planned`, which fixes them. |
+| The bits of a NaN | `Floats.antt`: "Processors agree on every result except which NaN they give." Strict arithmetic has no NaN result at all; the `maybe_nan` operations give "a NaN with no bits", and bits are chosen "only by `any_nan` arithmetic, by `choose_bits`, and when that NaN becomes bytes" | A result that is a number is fixed; a result that is a NaN has free bits. Which arithmetic is strict depends on the dialect of the file (below). For `velocity`'s `plan` equal bits follow from `Planned`, which fixes them. |
 | Running out of stack or memory | A proved program "can still abort by running out of a resource", and "the backend's theorem allows a stack overflow at any call" | Outside the statement: a call that is killed returns nothing. The statement is about calls that return. |
 | What a foreign call or the system returns | the model of system calls | The crates make none, except the allocator's requests for memory. |
 
@@ -110,23 +109,17 @@ So the float code falls into two groups for this statement:
 
 ### What is proved
 
-**In the pattern package**, by `bazel build //determinism_and_steps` (no axiom, no unproved module):
+**In `velocity`**, two theorems about its own contracts
+([`proofs/Unique.antt`](../rattle/velocity/proofs/Unique.antt), checked with the crate; no axiom, no unproved module):
 
-- `repeat::plan_twice` calls `velocity::motion::plan` twice with the same four numbers and returns both answers.
-  Its contract has three clauses, proved for all inputs that `plan` accepts from `plan`'s public contract alone:
-  `each`: the first answer meets `Planned`, the clause of `plan`; `only`: every result that meets `Planned` for
-  these inputs equals it; `same`: the second answer equals the first. `only` is the statement that matters: **the
-  contract of `plan` admits one result per input**, as values of `Result<Profile, Error>`, which are their bits.
-- `repeat::too_long_twice`: the same three clauses for `velocity::motion::too_long`.
-- `counted::pick`: its two results are given as functions of its arguments (`specs.probe`, `specs.stride`).
-- `counted::search`: its count is given as a function of its arguments and of the word it returns
-  (`specs.probes`).
+- `one-plan`: a result that meets `Planned`, the clause of `motion::plan`, meets `OnePlan`: every result that meets
+  `Planned` for the same inputs equals it. **The contract of `plan` admits one result per input**, as values of
+  `Result<Profile, Error>`, which are their bits.
+- `one-answer`: the same for the two clauses of `motion::too_long` (`Decides`, `OneAnswer`).
 
-What these do and do not say. `only` and `each` are about any program that meets `plan`'s contract: on every run,
-on every thread, with any placement of memory, `plan` returns that one value. They do not mention time or another
-process; see "What is assumed". **The clauses are about what is returned, not about what the body does**: a body
-that calls `plan` once and returns the answer twice meets all three. That two calls are made is read from the
-body of `plan_twice`, not from its contract.
+They are about any program that meets the contract: on every run, on every thread, with any placement of memory,
+`plan` returns that one value. They do not mention time or another process; see "What is assumed". A program
+that makes two calls and compares them would add nothing that the contract does not say.
 
 **For the library**, crate by crate. "Proved" means a clause in the crate's public contract that names one result, or
 a lemma that the contract admits one. The other rows are read by hand from the contracts as merged on
@@ -202,7 +195,7 @@ Three different things, by kind of code. In the first two no body has to change.
    because no operation or test tells two NaNs apart, and a time that is returned passed a test that no NaN passes, so
    there the clause gives the bits ([notes](../rattle/brake/NOTES.md#one-result-per-input)).
 
-The pattern's `exact` clause of `pick` and `count` clause of `search` are of the second kind for integer code,
+The `exact` clause of `pick` and the `count` clause of `search` in `ramps` are of the second kind for integer code,
 the second for a recursive function, where `specs.probes` is a recursion on a fuel number.
 
 There is no shorter way in the pinned version: no theorem of Rattle says "a program without choices is a function"
@@ -293,18 +286,14 @@ order of strength:
    It changes proofs only, and no theorem states the number: it makes the bound an argument that the checker has
    seen, not a statement.
 
-**The pattern used the second, and only half of that is a theorem.** The solver crates were being changed on other
-branches, so the shipped search could not be made to count then. `counted::search` has the body
-of `ramps::motion::search` without its counter of steps, and `counted::pick` the body of `ramps::motion::pick`;
-`python tests/search_probes.py compare` prints whether the texts still agree. Since 2026-12-25 the shipped search counts too (below). What is proved, about both:
+**`ramps` uses the first.** `ramps::motion::search` is itself the counted function. Its public clauses:
 
-- the same `Bracket` clause as the shipped search (so the copy is as correct as the original);
+- `Bracket`: the word returned lies next to where the test changes;
 - `count`: the number returned equals `specs.probes` of the bracket, the guess, the first step and the word
   returned: the number of brackets that the probe rule passes through on its way to that word. Without this
   clause a program that returns 0 would pass;
 - `most`: that number is **at most 93**, for every bracket `lo < hi ≤ word of 2^44`, every first step, every
-  guess and every test. This is in the public contract of `search`, not only of the entry `bracket`. The
-  bracket is at most 8 capped steps and a rest wide, hence 1 + 63 + 20 + 8 + 1.
+  guess and every test. The bracket is at most 8 capped steps and a rest wide, hence 1 + 63 + 20 + 8 + 1.
 
 **A returned count is what the program reports, not what it did.** The clauses bind the number to the
 mathematical count for the word returned. They cannot say that the body did no other work: a body that finds
@@ -312,12 +301,8 @@ the word by trying every word in turn, and then works out by a second function t
 have taken to it, meets every clause. So trusting
 the count as a bound on work means **reading the body**: it adds one per call of itself, it has no loop, and
 each call does one `pick` and one test. That reading is short, and it is the same for every counted search; but
-it is reading, and the theorem does not replace it. The same holds for the first way above. Only a logic with
+it is reading, and the theorem does not replace it. The same holds for the second way above. Only a logic with
 steps in it would remove it, and Rattle's has none.
-
-Since 2026-12-25 `ramps::motion::search` is itself the counted function, with the clauses `count`, `most` and `probes`. So the 93 is
-a theorem about the shipped search of `velocity_state` and `ramps`, and no longer rests on two texts being the same.
-The gap of the paragraph above stays.
 
 **The probes of a stop: at most 279, proved, and 837 with an infinite or a zero acceleration limit, or a zero jerk limit.** `stop_counted` in [`rattle/motion/src/stop.rt`](../rattle/motion/src/stop.rt) returns
 the same stop and adds the probes of its searches to a counter, and `stop` is that function without the counter:
@@ -584,7 +569,7 @@ say holds here too. That `sample_cycle` has one answer for a shared motion is no
   to them: those are bound by the invariant of the buffer, 340. It is 0 where the enclosures answered, and also
   where exact numbers decided and all three results are 0. So a 0 does not say that the enclosures answered; a
   length above 0 says that they did not.
-- As for the pattern, the number is what the program reports. That each word tried costs one test, and that a
+- As for the search of `ramps`, the number is what the program reports. That each word tried costs one test, and that a
   test is a fixed list of operations on numbers of bounded length, is read from the bodies of the two searches.
 - **No theorem says that the cycle does not call the allocator.** Rattle's logic cannot state it. It is read
   from the sources (no vector in `ramps::buffer`, `ramps::fixed_limbs`, `ramps::near`, `motion::near`,
@@ -895,23 +880,9 @@ Nothing here is relative to a limit, so the failure of allowances relative to li
 small moves under huge limits) has no room. The repeat test still runs such moves, because they are where the
 searches are longest and the guesses poorest.
 
-Wrong programs that the pattern's contracts must refuse are kept as trials in
-[`tests/pattern_refused.sh`](../tests/pattern_refused.sh), which fails when one is accepted
-([the package's notes](../rattle/determinism_and_steps/NOTES.md#wrong-programs-that-must-be-refused)):
-
-- a search that does not add one per probe, that reports 0, or that reports a probe where it made none: refused
-  at the clause `count`;
-- a bound of 84 in place of 93: refused at `most`, and 85 probes occur;
-- a `pick` that grows its step fourfold, or that takes `lo + 1` for the midpoint: refused at its clause `exact`;
-- a `plan_twice` whose second call has other arguments: refused at `same`;
-- a `plan_twice` that answers `InvalidInput` twice, a `too_long_twice` that answers `false` twice or negates its
-  answers: refused at `each`. Before `each` and `only` were added, the first two met the contract.
-
-Two bodies are kept there because they are **accepted**: `plan_twice` and `too_long_twice` that call once and
-return the answer twice. No clause can tell them from the bodies that call twice.
-
 The contracts of a following cycle have their own trials in
-[`tests/cycle_refused.sh`](../tests/cycle_refused.sh), against the proofs of `motion`. The enclosure path of
+[`tests/cycle_refused.sh`](../tests/cycle_refused.sh), against the proofs of `motion`. The same script tries wrong programs against the
+counted search of `ramps` (`count`, `most`, and `exact` of `pick`) and against `velocity`'s `too_long` and `plan`. The enclosure path of
 `sample_cycle` and `ended` adds no clause and no allowance: it is proved against the published clauses, whose
 time is the exact product `count · cycle`. Refused:
 

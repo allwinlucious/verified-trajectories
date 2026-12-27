@@ -19,8 +19,6 @@ CHECK = "rattle/velocity_state/src/check.rt"
 
 # The libraries over the solvers: their promises are stated with the solvers' specs, so these lock them too.
 OVER = ("motion", "controller", "joint_modes", "joint_loop", "ffi", "queries")
-# The pattern package states things about velocity's `plan` and ramps' search, with their specs and models.
-PATTERN = "determinism_and_steps"
 
 
 class Lock(unittest.TestCase):
@@ -105,7 +103,7 @@ class Lock(unittest.TestCase):
                 self.assertNotIn(f"Rattle.{name}.specs.Lemmas", contracts)
 
     def test_weakened_bound(self):
-        report = self.assert_fails(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best", "velocity", PATTERN, *OVER)
+        report = self.assert_fails(LIB, "1 // (2 ^ 51) * best", "1 // (2 ^ 41) * best", "velocity", *OVER)
         self.assertIn("-  abs (val t - best) ≤ 1 // (2 ^ 51) * best", report)
         self.assertIn("+  abs (val t - best) ≤ 1 // (2 ^ 41) * best", report)
 
@@ -126,17 +124,17 @@ class Lock(unittest.TestCase):
                           "motion")
 
     def test_edited_spec_definition(self):
-        self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity", PATTERN, *OVER)
+        self.assert_fails(LIB, "horizon = nat 7000", "horizon = nat 700", "velocity", *OVER)
 
     def test_edited_shared_spec(self):
         self.assert_fails("rattle/ramps/specs/Lib.antt", "abbrev pub scaled", "abbrev pub scales",
-                          "ramps", "any_joints", "durations", "velocity_state", "position_jerk_general",
+                          "ramps", "durations", "velocity_state", "position_jerk_general",
                           "position_jerk_directional",
-                          "fixed_duration_general", "fixed_duration_state", "moving_axes_general", "multi_axis", PATTERN,
+                          "fixed_duration_general", "fixed_duration_state", "moving_axes_general", "multi_axis",
                           "recovery", "shared_motion", "unlimited", *OVER)
 
     def test_edited_model(self):
-        self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity", PATTERN)
+        self.assert_fails(MOTION, "(a, t) };", "(t, a) };", "velocity")
 
     def test_other_function_called(self):
         self.assert_fails("rattle/velocity/src/main.rt", "match run_case(", "match motion::plan(", "velocity")
@@ -162,7 +160,7 @@ class Lock(unittest.TestCase):
         self.assert_refused("position_jerk_general")
 
     def test_changed_public_signature(self):
-        self.assert_fails(MOTION, "pub fn plan(", "pub fn plan<const N: usize>(", "velocity", PATTERN, *OVER)
+        self.assert_fails(MOTION, "pub fn plan(", "pub fn plan<const N: usize>(", "velocity", *OVER)
 
     def test_axiom_flag(self):
         self.assert_fails("rattle/durations/BUILD.bazel", "proofs = [],",
@@ -188,7 +186,7 @@ class Lock(unittest.TestCase):
     def test_other_rattle_commit(self):
         workflow = ".github/workflows/rattle.yml"
         self.edit(workflow, "RATTLE_COMMIT: ", "RATTLE_COMMIT: 0")
-        self.assert_refused("rattle", "ramps", "velocity", "position", PATTERN, *OVER)
+        self.assert_refused("rattle", "ramps", "velocity", "position", *OVER)
 
     def test_records_that_are_missing_empty_doubled_or_left_over(self):
         record = self.root / "statements/ramps.txt"
