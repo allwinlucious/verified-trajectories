@@ -4,6 +4,7 @@
 // jerk limit, `solve` for equal limits in both directions and `sided` for others) and fixed_duration_state (the other three kinds,
 // `step` for equal limits and `step_both` for others).
 
+use crate::guess::slowest;
 use fixed_duration_general::rows::Row;
 use fixed_duration_state::solve as plain;
 use moving_axes_general::sided::{self, Sided};
@@ -77,8 +78,8 @@ fn one<level l>(q: Joint, t: u64) -> Result<Motion, Option<u64>>
     }
 }
 
-/// All joints are asked for the duration t: the first motions found of each, or the next number to ask for, or None if
-/// nothing is left up to 7000 s. No common duration lies between t and that number, and some joint leaves one of its ways
+/// All joints are asked for the duration t, first the one that `slowest` names: the first motions found of each, or the
+/// next number to ask for, or None if nothing is left up to 7000 s. No common duration lies between t and that number, and some joint leaves one of its ways
 /// to be blocked for good, of which it has at most 16. With a jerk limit in position control and limits that differ by direction the ways are not counted,
 /// only the numbers that are left.
 #[total]
@@ -88,13 +89,23 @@ pub fn step<level l>(joints: &[Joint], t: u64) -> Result<Vec<Motion>, Option<u64
     ensures { specs.Stepped joints.now t result }
     ensures most { specs.remaining joints.now t ≤ specs.room joints.now }
 {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(joints.len());
+    if joints.len() == 0 { return Ok(out); }
+    let guess = slowest(joints);
+    let h = if guess < joints.len() { guess } else { 0 };
+    let first = match one(joints[h], t) {
+        Ok(motion) => motion,
+        Err(next) => { return Err(next); }
+    };
     let mut i = 0;
     while i < joints.len() {
-        match one(joints[i], t) {
-            Ok(motion) => out.push(motion),
-            Err(next) => { return Err(next); }
-        }
+        let found = if i == h { first } else {
+            match one(joints[i], t) {
+                Ok(motion) => motion,
+                Err(next) => { return Err(next); }
+            }
+        };
+        out.push(found);
         i += 1;
     }
     Ok(out)
