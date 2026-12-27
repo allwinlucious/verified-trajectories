@@ -358,6 +358,14 @@ scp "$HOST:$JOB/output/results.txt" build/job/ &&
 docker compose run --rm -T py python tests/checks/check.py velocity build/job/cases.txt build/job/results.txt --strict
 ```
 
+Each run leaves its folder, `/tmp/proof-job.XXXXXX`, on the remote host, with what it downloaded and built,
+and the programs and `prove.log` in its `output/`. In the shell of the run, where `JOB` still names it, this deletes it.
+Bazel leaves folders there that nobody may write to, hence the `chmod`:
+
+```sh
+ssh "$HOST" "chmod -R u+w '$JOB' && rm -rf '$JOB'"
+```
+
 [`tests/checks/check_moving_axes_general.py`](../tests/checks/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
 durations with Ruckig's (`sync`, `against`). [`tests/checks/check_fixed_duration_general.py`](../tests/checks/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/checks/check_moving_directional.py`](../tests/checks/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.
 
