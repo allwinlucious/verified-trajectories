@@ -212,7 +212,9 @@ typedef struct {
  * It is proved that a kept rest stays within the limits of *input, with the room that motion_plan has, if only
  * motion_replan wrote *held (MOTION_VELOCITY does not read v_max). It is also proved that a loop which passes the
  * commanded state back and changes nothing else has less time left after every cycle, by at least
- * `cycle`, and so ends on its target. The end is met by count * cycle, exactly. Where the rounded product is
+ * `cycle`, and so ends on its target. The theorem is `arrives`: in rattle/motion/proofs/Arrives.antt for motions
+ * without a way back into the limits, and in rattle/outside/proofs/Arrives.antt for all, the way back counted in
+ * the time left. The end is met by count * cycle, exactly. Where the rounded product is
  * less, the state commanded there can still be a rounding error of time before the end; the next is not. */
 uint32_t motion_replan(motion_held *MOTION_RESTRICT held, uint64_t count, double cycle,
                        const motion_input *MOTION_RESTRICT input);

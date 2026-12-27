@@ -1043,7 +1043,8 @@ not be kept, it answers as `plan` does.
   cycle is the sample at `k · δ` **rounded**, which can be less than `k δ` (for 1 ms first at `k = 11`). If the end lies between the two, that command is still
   just before the target, and the next one is on it: a cycle is longer than any such rounding up to `k = 2^53`. The proof
   ([`Arrives`](../rattle/motion/proofs/Arrives.antt)) uses the contract of `replan` alone, for a loop whose state in every cycle is the
-  sample of the motion it follows at the rounded `k · δ`, for up to `2^53` cycles (285 years at 1 µs).
+  sample of the motion it follows at the rounded `k · δ`, for up to `2^53` cycles (285 years at 1 µs). It is about motions
+  without a way back into the limits. [The same theorem](../rattle/outside/proofs/Arrives.antt) for the `replan` of `outside` counts the way back in the time left.
 - **It is as good as a fresh plan.** The rest takes no longer than the fresh motion does. It keeps the limits, and ends on the target, within
   the bounds of the plan it is the rest of: that plan had the same target and the same limits. This is part of the same theorem
   (`Followed`): in every cycle, and so also at the end, the motion followed is one for which `Planned` and `Safe`, all that `plan` promises, hold

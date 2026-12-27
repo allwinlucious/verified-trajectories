@@ -1085,7 +1085,8 @@ to a jump*, and near a jump of the least time (chapter 3) the joint may never ar
 and nothing is promised about when that arrives.
 
 - **Contract:** `motion replan` (`Replanned`); `outside replan` (`Replanned`, `Safe`).
-- **Theorem:** `arrives` in [Arrives.antt](../rattle/motion/proofs/Arrives.antt), for up to `2⁵³` cycles.
+- **Theorem:** `arrives`, for up to `2⁵³` cycles: for motions without a way back in [motion](../rattle/motion/proofs/Arrives.antt), and
+  for all, with the way back counted in the time that is left, in [outside](../rattle/outside/proofs/Arrives.antt).
 
 ### What the loop does not do
 
