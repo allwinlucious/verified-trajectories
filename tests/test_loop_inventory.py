@@ -1,8 +1,9 @@
-"""tests/loops.py finds loops and recursions in toy sources, and reads and compares a toy table.
+"""tests/checks/loops.py finds loops and recursions in toy sources, and reads and compares a toy table.
 
-Nothing here reads the crates or the docs page: `python tests/loops.py compare` does, and fails on a difference.
+Nothing here reads the crates or the docs page: `python tests/checks/loops.py compare` does, and fails on a difference.
 """
 import io
+import sys
 import tempfile
 import unittest
 from collections import Counter
@@ -10,6 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import loops
 
 TOY = '''#[total]

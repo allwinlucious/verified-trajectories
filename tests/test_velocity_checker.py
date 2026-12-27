@@ -1,6 +1,9 @@
 """The checker of `velocity` refuses the wrong programs of tests/attacks/velocity."""
+import sys
 import unittest
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check import check_velocity_results
 
 

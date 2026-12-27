@@ -2,11 +2,14 @@
 and its table is the table of the contract. The answers here are the text of the two programs."""
 from collections import Counter
 from fractions import Fraction as Q
+from pathlib import Path
 import math
 import os
+import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_fixed_directional as single
 import check_moving_directional as checker
 from check_moving_directional import (ALONE, FAR, GAP, LEVEL, SHORT, SOLO, STILL, TOO_LONG, UNDECIDED, Poly, Table, check_line,

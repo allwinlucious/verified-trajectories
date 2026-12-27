@@ -5,8 +5,11 @@ import ctypes
 import math
 import random
 import struct
+import sys
 import unittest
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import stress_library as model
 from common import down, up
 from stress_library import INF, MARK, NAN, Q, motion

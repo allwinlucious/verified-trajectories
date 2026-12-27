@@ -1,11 +1,14 @@
-"""tests/check_repeat.py passes jobs that repeat and fails on every way of not repeating, and on a run that tests too little."""
+"""tests/checks/check_repeat.py passes jobs that repeat and fails on every way of not repeating, and on a run that tests too little."""
 import random
 import struct
+import sys
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_repeat
 
 

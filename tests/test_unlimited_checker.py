@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check_unlimited import INSTEAD, INVALID, OPEN, RANGE, STUCK, TOO_LONG, WITHOUT, against, cases, check_line, versus  # noqa: E402
 
 INF = math.inf

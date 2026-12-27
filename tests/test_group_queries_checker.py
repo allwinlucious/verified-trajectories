@@ -3,6 +3,7 @@ import contextlib
 import io
 import math
 import random
+import sys
 import tempfile
 import unittest
 from collections import Counter
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_group_queries as checker
 import check_queries as one
 from check_group_queries import (ANSWERS, FIELDS, KINDS, LIMITS, OUTSIDE, check_jerk_limit, check_motion, check_own, check_program, check_request,

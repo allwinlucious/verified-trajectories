@@ -5,7 +5,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check  # noqa: E402
 from common import general_case, pjgeneral_bounds  # noqa: E402
 

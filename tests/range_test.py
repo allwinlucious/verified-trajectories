@@ -25,6 +25,7 @@ from decimal import Decimal, getcontext, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import cases
 import check
 from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, down, general_case, jerk_t_r, jerk_t_star,
@@ -1164,7 +1165,7 @@ EDGES = {
 
 
 def ask(program, binary, rows, title):
-    """Every answer of the binary goes through the strict checker of tests/check.py."""
+    """Every answer of the binary goes through the strict checker of tests/checks/check.py."""
     text = "".join(f"{i} {KIND[program]} {' '.join(map(str, row))}\n" for i, row in enumerate(rows))
     output = invoke(binary, text)
     try:

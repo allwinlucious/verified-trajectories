@@ -4,7 +4,7 @@
 
 Workers draw batches until the time is up. A batch mixes the generators of tests/range_test.py with mutations of
 their cases: steps of a unit in the last place, powers of two, zeros, subnormals, the ends of the range, one field
-copied to another. Every row goes through the strict checker of tests/check.py. A batch that crashes or hangs is
+copied to another. Every row goes through the strict checker of tests/checks/check.py. A batch that crashes or hangs is
 halved until the case is alone. With --ruckig the same cases go to tests/ruckig's harness.
 
 The report counts, with the first cases of each kind:
@@ -24,7 +24,9 @@ import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction as Q
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import cases
 import check
 import check_multi_axis as multi

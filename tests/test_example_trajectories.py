@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "examples"), str(ROOT / "tests")]
+sys.path[:0] = [str(ROOT / "examples"), str(ROOT / "tests" / "checks")]
 
 from check_moving_axes_general import check_line as check_moving  # noqa: E402
 from check_multi_axis import check_line  # noqa: E402

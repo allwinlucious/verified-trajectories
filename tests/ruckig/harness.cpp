@@ -1,4 +1,4 @@
-// Runs Ruckig's public API on the cases of tests/cases.py, for comparison with the spec.
+// Runs Ruckig's public API on the cases of tests/checks/cases.py, for comparison with the spec.
 //
 // stdin, one case per line:   id kind v0 vf a_max a_min t_f       (kind: fastest | with_duration)
 //                              id position D v_max a_max 0 0      (rest to rest)

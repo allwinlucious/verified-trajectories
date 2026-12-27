@@ -1,11 +1,13 @@
-"""tests/check_queries.py accepts right answers to questions about a motion and refuses wrong ones."""
+"""tests/checks/check_queries.py accepts right answers to questions about a motion and refuses wrong ones."""
 import math
 import random
 import sys
 import unittest
 from decimal import Decimal, localcontext
 from fractions import Fraction as Q
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check_queries import (ENDS, INF, JUMPS, LONG, NAMES, TURNS, arrived, at, beside_jump, candidates, check_planned, check_time, compare,
                            direct_end, down, exact, extremes, forged_cases, legs, moment, near, number, planned_cases, sign_of, solver, strays,
                            touches, up, word)

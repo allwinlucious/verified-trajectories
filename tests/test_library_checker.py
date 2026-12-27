@@ -1,12 +1,14 @@
-"""tests/check_library.py accepts a correct library and fails on refusals, NaN, wrong ends and missing oracle rows."""
+"""tests/checks/check_library.py accepts a correct library and fails on refusals, NaN, wrong ends and missing oracle rows."""
 import contextlib
 import io
 import math
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_library
 import motion
 

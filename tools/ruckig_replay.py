@@ -18,7 +18,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tests" / "checks")]
 import range_test  # noqa: E402
 from common import general_case  # noqa: E402
 

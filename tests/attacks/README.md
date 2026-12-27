@@ -196,7 +196,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_directional: under `optimal` alone two rows are proved to be refused, the one that stands still and the
   one that keeps its acceleration on a short move between two accelerations. A row the wrong way or one that stops
   early is refused by `found` on every input, and by the exact checker
-  (`tests/check_position_jerk_directional.py selftest`) on examples.
+  (`tests/checks/check_position_jerk_directional.py selftest`) on examples.
   **`optimal` admits a row that misses a change of speed below `2⁻⁴¹` of the two end speeds**, since its pace contains
   them: from `2²⁹` to `2²⁹ + 2⁻²⁰` over `2²⁰ + 2⁻³⁰` with `J = 1`, a row that keeps its speed for the least time misses the
   target speed by 8 steps of binary64. `found` refuses it, and the checker by a smaller bound from the row's changes

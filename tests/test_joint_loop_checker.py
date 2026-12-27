@@ -1,12 +1,15 @@
-"""tests/check_joint_loop.py accepts a loop that keeps to the spec and refuses wrong ones. No shared library is needed: the motions are
+"""tests/checks/check_joint_loop.py accepts a loop that keeps to the spec and refuses wrong ones. No shared library is needed: the motions are
 straight lines here, and the loops are the model itself with one mistake each."""
 import math
 import random
+import sys
 import unittest
 from collections import Counter
 from fractions import Fraction
+from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_joint_loop as checker
 import check_joint_modes as modes
 import motion

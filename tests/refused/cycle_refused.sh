@@ -103,7 +103,7 @@ refused "a search of plan on the numbers of the heap that does not add one per w
 refused "a search on enclosures that does not count the word that it could not place" \
   "near-below-returns-in-None-clause-stopped" src/near.rt \
   "        None => return (None, 1)," "        None => return (None, 0),"
-# 88 words occur for the bracket up to the word of +∞ (tests/search_probes.py), so 87 is false.
+# 88 words occur for the bracket up to the word of +∞ (tests/checks/search_probes.py), so 87 is false.
 refused "a bound of 87 words for every bracket" "sample-search-returns-clause-most" src/sample.rt \
   "    ensures most { result.1 ≤ 100 }
     ensures steps { work.new ≤ work.old + (result.1 * (38 * (y.now.2 + y.now.3) + (m.now.2 + m.now.3) + 174) + 1) }
@@ -252,7 +252,7 @@ refused "a search of ramps that reports 0 probes" "motion-search-returns-clause-
 # A bracket of one word takes no probe.
 refused "a search of ramps that reports a probe where it made none" "motion-search-returns" src/motion.rt \
   "if hi == lo + 1 { return (lo, 0); }" "if hi == lo + 1 { return (lo, 1); }"
-# 85 probes occur (tests/search_probes.py), so 84 is false.
+# 85 probes occur (tests/checks/search_probes.py), so 84 is false.
 refused "a bound of 84 probes for every bracket" "motion-search-returns-clause-most" src/motion.rt \
   "    ensures most { result.1 ≤ 93 }" "    ensures most { result.1 ≤ 84 }"
 refused "a step of ramps that grows fourfold" "motion-pick-returns" src/motion.rt \

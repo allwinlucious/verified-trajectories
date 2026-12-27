@@ -1,6 +1,9 @@
-"""tests/check_axes.py accepts a joint that arrives and refuses the answers of tests/attacks/axes, which leave one out."""
+"""tests/checks/check_axes.py accepts a joint that arrives and refuses the answers of tests/attacks/axes, which leave one out."""
+import sys
 import unittest
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_axes
 import motion
 

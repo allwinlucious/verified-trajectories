@@ -5,7 +5,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check_durations import INVALID, TOO_LONG, cases, check_line, for_ruckig, is_plain, nearly, possible_from, read_joint, round_up, versus, written  # noqa: E402
 
 ONES = (1.0, 1.0, 1.0)

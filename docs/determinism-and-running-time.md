@@ -11,8 +11,8 @@ bounds, and what has no bound. Measured times are on [the page on performance](p
 the searches of `recovery`, `multi_axis`, `ramps` and those same calls of `motion`. **Two calls for one joint have one proved limit on all of their exact work** ([the numbers](../spec/motion.md#promise-the-work-is-bounded)): [a stop](#the-work-of-the-exact-numbers-in-a-stop), from every state that is not outside the limits
 (for equal limits as they usually are, not for an infinite or a zero acceleration limit, or a zero jerk limit), and [a cycle that follows its motion](#the-work-of-a-following-cycle). Such a cycle computes in buffers of 340 limbs, on numbers of
 at most 260, or 336 with a timing, and asks for no memory, which is [tested](#the-allocator-counted). In `recovery`, `multi_axis` and `plan` no clause counts the work inside a probe. For the rest, planning above all, equal bits are tested
-([`tests/check_repeat.py`](../tests/check_repeat.py)), and the step counts below are read from the code and from a model of the search rule
-([`tests/search_probes.py`](../tests/search_probes.py)).
+([`tests/checks/check_repeat.py`](../tests/checks/check_repeat.py)), and the step counts below are read from the code and from a model of the search rule
+([`tests/checks/search_probes.py`](../tests/checks/search_probes.py)).
 
 The functions meant are the public ones of the library:
 `plan`, `replan`, `sample`, `duration`, `recovery`, `jerk`, `check`, `stop`, `plan_axes`, `check_axes`, `shortest_times`, `plan_joints`, `move_sample`, `move_duration`, `move_recovery`, `move_jerk`, `moves_duration`, the
@@ -171,12 +171,12 @@ time.
 
 ## Every loop and recursion
 
-**CI checks that this table has the loops of the sources.** `python tests/loops.py compare` fails when a loop or a recursion
+**CI checks that this table has the loops of the sources.** `python tests/checks/loops.py compare` fails when a loop or a recursion
 has no row, when a row has none, when the count differs, and when a `for` loop over a range written as a number has another
 number in *Believed*. A change that adds a loop adds its row. The other bounds are from reading, last for all rows on
 2026-12-25; nothing checks them.
 
-How the rows were found: [`tests/loops.py`](../tests/loops.py) reads the sources for `while`, `loop` and `for`,
+How the rows were found: [`tests/checks/loops.py`](../tests/checks/loops.py) reads the sources for `while`, `loop` and `for`,
 for functions that call themselves, directly or through other functions of their file (no recursion of the
 second kind was found), and for library calls that loop over their argument. It does not see recursion through a
 function of another file, or a loop inside any other library function.
@@ -668,7 +668,7 @@ following cycle took at most 2,091 steps, or 5,231 with a timing, and a sample o
 
 [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/src/main.rt) is a test program with its own allocator, which counts
 every request and passes it on. It runs the functions below on the cases that
-[`tests/check_cycle_cost.py`](../tests/check_cycle_cost.py) writes: the cases of the library's own checks,
+[`tests/checks/check_cycle_cost.py`](../tests/checks/check_cycle_cost.py) writes: the cases of the library's own checks,
 small moves under limits near `1e9`, changes down to `5e-324`, trajectories of arbitrary finite words that
 `plan` never returned, and every motion stopped within its first cycles. The checker fails on **any request** in a row that has to be free of them, and also when a
 row is missing, when a counter is stuck, when a cycle reports more than its proved limit, or when no counted cycle ran on exact numbers, which are the rare case.
@@ -718,18 +718,18 @@ Open work is in [the issue on the work of a call](https://github.com/allwinlucio
     docker compose run --rm py python -m unittest discover -s tests -p 'test_search_probes.py'
     docker compose run --rm py python -m unittest discover -s tests -p 'test_loop_inventory.py'
     docker compose run --rm py python -m unittest discover -s tests -p 'test_repeat_checker.py'
-    docker compose run --rm py python tests/search_probes.py            # the worst cases of the model
-    docker compose run --rm py python tests/loops.py compare            # the sources against the table above; fails on a difference
-    docker compose run --rm rattle python3 tests/check_repeat.py        # needs build/libmotion.so
+    docker compose run --rm py python tests/checks/search_probes.py            # the worst cases of the model
+    docker compose run --rm py python tests/checks/loops.py compare            # the sources against the table above; fails on a difference
+    docker compose run --rm rattle python3 tests/checks/check_repeat.py        # needs build/libmotion.so
     docker compose run --rm py python -m unittest discover -s tests -p 'test_cycle_cost_checker.py'
     docker compose run --rm py python -m unittest discover -s tests -p 'test_answers_digest.py'
 
 The cost of a cycle (requests to the allocator, words tried, lengths, times):
 
     docker compose run --rm rattle tests/programs/build.sh               # builds build/cycle_cost_cli
-    docker compose run --rm -T py python tests/check_cycle_cost.py cases > build/cycle_cases.txt
+    docker compose run --rm -T py python tests/checks/check_cycle_cost.py cases > build/cycle_cases.txt
     docker compose run --rm -T rattle sh -c 'build/cycle_cost_cli < build/cycle_cases.txt' > build/cycle_rows.txt
-    docker compose run --rm py python tests/check_cycle_cost.py check build/cycle_cases.txt build/cycle_rows.txt
+    docker compose run --rm py python tests/checks/check_cycle_cost.py check build/cycle_cases.txt build/cycle_rows.txt
 
 Times of the cycle calls of the C library, natively on x86-64 Linux (`RUNS` passes; a call counts at its fastest):
 
@@ -738,9 +738,9 @@ Times of the cycle calls of the C library, natively on x86-64 Linux (`RUNS` pass
 
 The answers of two builds of the library, bit for bit:
 
-    MOTION_LIBRARY=build/before.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/answers_digest.py write > build/before.txt
-    MOTION_LIBRARY=build/libmotion.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/answers_digest.py write > build/after.txt
-    docker compose run --rm py python tests/answers_digest.py compare build/before.txt build/after.txt
+    MOTION_LIBRARY=build/before.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/checks/answers_digest.py write > build/before.txt
+    MOTION_LIBRARY=build/libmotion.so docker compose run --rm -T -e MOTION_LIBRARY rattle python3 tests/checks/answers_digest.py write > build/after.txt
+    docker compose run --rm py python tests/checks/answers_digest.py compare build/before.txt build/after.txt
 
 The proofs of the two theorems of `velocity`: `bazel build //velocity` in `rattle/`, as for every crate
 ([reproduce.md](reproduce.md)).

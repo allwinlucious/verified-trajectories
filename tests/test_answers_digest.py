@@ -1,9 +1,11 @@
-"""tests/answers_digest.py: `compare` passes two equal files and fails on every way in which two builds can differ."""
+"""tests/checks/answers_digest.py: `compare` passes two equal files and fails on every way in which two builds can differ."""
 import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import answers_digest
 
 A = "a" * 64

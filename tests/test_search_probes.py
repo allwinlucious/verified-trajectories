@@ -1,8 +1,10 @@
 """The probe counts of the search rule, by a model, and the model against the counted search of rattle/ramps."""
 import re
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import search_probes
 
 SHIPPED = Path(__file__).resolve().parents[1] / "rattle" / "ramps" / "src" / "motion.rt"

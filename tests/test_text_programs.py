@@ -7,11 +7,13 @@ import math
 import resource
 import struct
 import subprocess
+import sys
 import unittest
 from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from common import PROGRAM
 
 ROOT = Path(__file__).resolve().parents[1]

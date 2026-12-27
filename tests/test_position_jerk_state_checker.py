@@ -1,11 +1,13 @@
 """Jerk-limited moves without an acceleration at either end: the checker's bounds, on rows of position_jerk_general, which
 answers them, and the exact comparators of their least time."""
+import sys
 import tempfile
 import unittest
 from decimal import Underflow, localcontext
 from fractions import Fraction
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check import check
 from common import _t_star_dec, compare_position_jerk_state_time, general_case
 

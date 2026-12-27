@@ -1,8 +1,10 @@
-"""tests/stop_accuracy.py counts a stop past any limit and refuses missing rows and wrong refusals."""
+"""tests/checks/stop_accuracy.py counts a stop past any limit and refuses missing rows and wrong refusals."""
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from common import INVALID
 from stop_accuracy import answers, replay
 

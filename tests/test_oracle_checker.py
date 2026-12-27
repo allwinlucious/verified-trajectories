@@ -1,4 +1,4 @@
-"""tests/check.py --oracle fails on missing, repeated and non-finite results, on no cases; it and range_test.py refuse python -O."""
+"""tests/checks/check.py --oracle fails on missing, repeated and non-finite results, on no cases; it and range_test.py refuse python -O."""
 import contextlib
 import io
 import subprocess
@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check
 
 # One case for each program, with Ruckig's answer.

@@ -8,6 +8,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check_multi_axis import INVALID, TOO_LONG, U, cases, check_line
 
 UNIT = (1.0, 1.0, 1.0, 1.0)
@@ -144,7 +145,7 @@ class Checker(unittest.TestCase):
             files = Path(folder, "cases"), Path(folder, "results")
             for file, text in zip(files, (case_text, result_text)):
                 file.write_text(text)
-            script = Path(__file__).with_name("check_multi_axis.py")
+            script = Path(__file__).with_name("checks") / "check_multi_axis.py"
             return subprocess.run([sys.executable, *options, script, "check", *files], capture_output=True).returncode
 
     def test_program_refuses_a_bogus_answer_also_without_asserts(self):

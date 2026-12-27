@@ -153,7 +153,7 @@ without a group; for no setting, leave it out. And one iterator given for two ar
 numbers, and each joint would get wrong ones without an error.
 
 A field that is not read may hold anything, also something that is not a number. Tested, not proved, is that it changes no bit of
-an answer ([test](../tests/check_repeat.py)).
+an answer ([test](../tests/checks/check_repeat.py)).
 
 **The target has to fit the limits**, unless one of the limits is 0 (*a zero limit holds still*, below):
 

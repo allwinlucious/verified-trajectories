@@ -5,7 +5,7 @@
   from these alone. Never read, copy or paraphrase Ruckig's source (or any other trajectory library's internals) while
   writing it. Ruckig is only a test oracle, used through its public API in `tests/ruckig/`.
 - **The spec is the contract.** A change in behavior starts as a change to `spec/motion.md`, with the reason written
-  there. Disagreements found by `tests/check.py` are fixed in the spec or listed in `docs/performance.md` as known
+  there. Disagreements found by `tests/checks/check.py` are fixed in the spec or listed in `docs/performance.md` as known
   differences.
 - **One place for each fact.** A fact goes into `spec/motion.md`, a contract or a page of `docs/`, once. There are no
   NOTES files and no plans; open work is in the issues. A comment says only what the code cannot say and what is true

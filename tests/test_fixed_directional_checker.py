@@ -2,13 +2,16 @@
 one that tools/directional_table.py makes of the Lean file. The answers here are the program's own text."""
 from collections import Counter
 from fractions import Fraction as Q
+from pathlib import Path
 import math
 import os
 import random
+import sys
 import tempfile
 import time
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_fixed_directional as checker
 import parallel
 from check_fixed_directional import IMPOSSIBLE, KIND, PUSHED, UNDECIDED, check_line, numbers, root, solution

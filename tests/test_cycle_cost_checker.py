@@ -1,7 +1,10 @@
-"""tests/check_cycle_cost.py passes rows that keep the promises and fails on each way of breaking one, and on a run that tests too little."""
+"""tests/checks/check_cycle_cost.py passes rows that keep the promises and fails on each way of breaking one, and on a run that tests too little."""
 import struct
+import sys
 import unittest
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_cycle_cost
 from check_cycle_cost import PARTS
 

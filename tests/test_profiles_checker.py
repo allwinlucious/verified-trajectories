@@ -8,6 +8,7 @@ from fractions import Fraction, Fraction as Q
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import cases
 import check as sync
 from check import (brake_motion, brake_result, check, check_optimal,
@@ -242,7 +243,7 @@ class PositionChecker(unittest.TestCase):
             cases.write_text(f"p position {distance} {limit} {slope} 0 {requested}\n")
             fields = f"{t} {r} {k} {(k*r)*(t-r)} 0" if status == "ok" else "0 0 0 0 0"
             results.write_text(f"p {status} {fields}\n")
-            checked = subprocess.run([sys.executable, "tests/check.py", "position",
+            checked = subprocess.run([sys.executable, "tests/checks/check.py", "position",
                                       cases, results, "--strict"], text=True, capture_output=True)
             self.assertEqual(checked.returncode, int(error is not None), checked.stderr)
             if error:
@@ -550,7 +551,7 @@ class PositionJerkChecker(unittest.TestCase):
         # c = eta is on the bound, c = 2*eta is outside it.
         r = 1.0 + 8 * 2**-52
         k = 1.0 / r**3
-        script = Path(__file__).with_name("check.py")
+        script = Path(__file__).with_name("checks") / "check.py"
         with tempfile.TemporaryDirectory() as work:
             cases = Path(work) / "bound.case"
             results = Path(work) / "bound.out"
@@ -701,7 +702,7 @@ class BrakeChecker(unittest.TestCase):
     def test_strict_cli_accepts_exact_four_eta_boundary_and_rejects_five(self):
         # T* = 1. A separate phase preserves the additive term in the real sum.
         d1 = 1.0 + 8 * 2**-52
-        script = Path(__file__).with_name("check.py")
+        script = Path(__file__).with_name("checks") / "check.py"
         with tempfile.TemporaryDirectory() as work:
             cases = Path(work) / "bound.case"
             results = Path(work) / "bound.out"

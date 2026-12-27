@@ -39,6 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_recovery  # noqa: E402
 import check_unlimited as open_limits  # noqa: E402
 import stress  # noqa: E402

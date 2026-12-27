@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_position_jerk_directional as checker  # noqa: E402
 import stress_directional_near as near_jumps  # noqa: E402
 

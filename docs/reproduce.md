@@ -3,7 +3,7 @@
 Everything runs in Docker, on Linux or macOS. CI runs the Lean proofs, the checkers' own tests and Ruckig against
 the specs. It also builds and proves every Rattle crate and the library on pull requests and pushes to `main`, with a
 checksum-pinned prebuilt compiler ([`rattle.yml`](../.github/workflows/rattle.yml)), and checks the answers of the
-built library and of every binary. The six binaries that `tests/check.py` judges get at least 2,000 cases there of each of nine kinds,
+built library and of every binary. The six binaries that `tests/checks/check.py` judges get at least 2,000 cases there of each of nine kinds,
 not the full case files. The proofs come first; then the wrong programs, the answers, the library and the packages are checked in jobs side
 by side, and a last job, `rattle`, fails unless all of them passed. On a pull request, proofs whose inputs did not change come
 from a cache ([what that rests on](trust.md#the-tools)).
@@ -237,20 +237,20 @@ docker compose run --rm -T py python -m unittest discover -s tests -p 'test_*.py
 
 # Ruckig against the spec
 mkdir -p build
-docker compose run --rm -T py python tests/cases.py velocity > build/cases.txt
+docker compose run --rm -T py python tests/checks/cases.py velocity > build/cases.txt
 docker compose run --rm -T ruckig < build/cases.txt > build/ruckig.txt
-docker compose run --rm -T py python tests/check.py velocity build/cases.txt build/ruckig.txt --oracle
+docker compose run --rm -T py python tests/checks/check.py velocity build/cases.txt build/ruckig.txt --oracle
 for p in position scurve; do
-  docker compose run --rm -T py python tests/cases.py $p > build/cases_$p.txt
+  docker compose run --rm -T py python tests/checks/cases.py $p > build/cases_$p.txt
   docker compose run --rm -T ruckig < build/cases_$p.txt > build/ruckig_$p.txt
-  docker compose run --rm -T py python tests/check.py $p build/cases_$p.txt build/ruckig_$p.txt --oracle
+  docker compose run --rm -T py python tests/checks/check.py $p build/cases_$p.txt build/ruckig_$p.txt --oracle
 done
-docker compose run --rm -T py python tests/cases.py position_jerk > build/cases_pjerk.txt
+docker compose run --rm -T py python tests/checks/cases.py position_jerk > build/cases_pjerk.txt
 docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.txt
-docker compose run --rm -T py python tests/check.py position_jerk build/cases_pjerk.txt build/ruckig_pjerk.txt --oracle
-docker compose run --rm -T py python tests/cases.py brake > build/cases_brake.txt
+docker compose run --rm -T py python tests/checks/check.py position_jerk build/cases_pjerk.txt build/ruckig_pjerk.txt --oracle
+docker compose run --rm -T py python tests/checks/cases.py brake > build/cases_brake.txt
 docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
-docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/ruckig_brake.txt --oracle --strict
+docker compose run --rm -T py python tests/checks/check.py brake build/cases_brake.txt build/ruckig_brake.txt --oracle --strict
 ```
 
 The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general`, `sync`)
@@ -343,17 +343,17 @@ RATTLE_DISK_CACHE="${RATTLE_DISK_CACHE:?set it to the folder that your builds us
 
 On a remote x86-64 Linux host the same commands prove and build [`rattle/`](../rattle/). To check a built program, run it on its cases,
 `rattle/bazel-bin/velocity/velocity_cli < build/cases.txt > build/results.txt`, and check its output with
-`tests/check.py velocity build/cases.txt build/results.txt --strict`.
+`tests/checks/check.py velocity build/cases.txt build/results.txt --strict`.
 
-[`tests/check_moving_axes_general.py`](../tests/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
-durations with Ruckig's (`sync`, `against`). [`tests/check_fixed_duration_general.py`](../tests/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/check_moving_directional.py`](../tests/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.
+[`tests/checks/check_moving_axes_general.py`](../tests/checks/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
+durations with Ruckig's (`sync`, `against`). [`tests/checks/check_fixed_duration_general.py`](../tests/checks/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/checks/check_moving_directional.py`](../tests/checks/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.
 
-[`tests/check_library_limits.py`](../tests/check_library_limits.py) checks infinite and zero limits through the shared library: it plans
+[`tests/checks/check_library_limits.py`](../tests/checks/check_library_limits.py) checks infinite and zero limits through the shared library: it plans
 4,080 requests and compares each answer with an exact model of the [spec](../spec/motion.md#promise-a-missing-limit-is-no-limit), follows motions
 through the control loop, and changes targets and limits on the way:
 
 ```sh
-docker compose run --rm -e MOTION_LIBRARY=/work/build/libmotion.so py python tests/check_library_limits.py
+docker compose run --rm -e MOTION_LIBRARY=/work/build/libmotion.so py python tests/checks/check_library_limits.py
 ```
 
 ### The text programs
@@ -433,7 +433,7 @@ proved on a remote host was [`jobs/prove_job.sh`](https://github.com/allwinlucio
 > the binary `velocity` of the section "The program, for tests". Work from the spec, Rattle's skills and
 > Rattle's repository only; do not look at any other trajectory library. Build and prove with
 > `jobs/prove_job.sh` on the remote host, and iterate until the build passes with no unproved modules and
-> no axioms of your own. Then run the binary on `tests/cases.py`'s cases and check it with `tests/check.py
+> no axioms of your own. Then run the binary on `tests/checks/cases.py`'s cases and check it with `tests/checks/check.py
 > --strict`. Where the spec is ambiguous or can't be proved as written, stop and report it rather than
 > weakening a contract.
 

@@ -35,7 +35,7 @@ binary SHA-256 digests are in [`benchmark-native.json`](data/benchmark-native.js
 - **Binaries:** built from `rattle/` as of commit `9805acc` with Rattle `3237c14`. The Bazel targets of the five
   closed-form binaries do not set `o3 = True`; those of the four moving-state binaries do.
   `velocity` `d3bdcb7f5005`, `position` `ff13aa0da262`, `scurve` `2eec065e968d`, `position_jerk` `6654eb1665ec`, `brake` `6782e7ef5944`, `velocity_state` `037c4b445f1c`, `position_state` `6955edaccf66`, `position_jerk_state` `1210e004a241`, `position_jerk_general` `8ed79665e933`.
-- **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
+- **Cases:** `tests/checks/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
 
 Since then `position` takes two ends and answers for `scurve`, which is gone. The solver code of `position_jerk` is still
 the one timed here. The text programs of `velocity`, `position`, `position_jerk`, `brake` and `multi_axis` have changed
@@ -141,7 +141,7 @@ per call ([every run](data/stop-during-stop-speed.json)):
 | In its hold, at full deceleration | 63.6 µs (62.4–70.9) | 47.1 ns (46.2–53.2) |
 | In its last ramp | 42.9 µs (42.4–44.2) | 59.2 ns (58.8–61.5) |
 
-The inputs are `python tests/cases.py brake_during -n 6000`, 2,000 of each phase, and `corpus brake ci`.
+The inputs are `python tests/checks/cases.py brake_during -n 6000`, 2,000 of each phase, and `corpus brake ci`.
 
 ## Moves from moving states
 
@@ -166,7 +166,7 @@ is text, its solver is the faster one in all four rows, and the two jerk-limited
 the solver. In the run of 2026-12-23 on the same PC the first two took 112 and 150 µs.
 
 Later the same day, versions with better floating-point estimates but from before
-[the rule at a jump](#the-rule-at-a-jump-of-t) were timed on the Ryzen PC, end to end. 20,047 cases of `tests/cases.py`
+[the rule at a jump](#the-rule-at-a-jump-of-t) were timed on the Ryzen PC, end to end. 20,047 cases of `tests/checks/cases.py`
 took 29 µs each for `position_jerk_state` and 20,020 cases of `position_jerk_general` 43 µs, against 7 and 8 µs for the
 Ruckig harness; the slowest inputs found by search went from 32.6 to 1.7 ms and from 6.3 to 1.2 ms. With the shared
 faster numbers and enclosures too, the same cases took 18 and 11 µs, and the slowest inputs found about 1.0 and 0.66 ms.
@@ -210,7 +210,7 @@ solvers solve more than once: for the end of the direct motion, and for the numb
 three times as long as one, and no search for slow inputs was made at jumps.
 
 When the rule came in (2026-12-24, Ryzen PC), µs a call, end to end, the least of nine runs. "Without" is the same code
-with the search switched off. "Ordinary" are about 20,000 cases of `tests/cases.py` for each solver; "at a jump" about
+with the search switched off. "Ordinary" are about 20,000 cases of `tests/checks/cases.py` for each solver; "at a jump" about
 5,800 random inputs each whose target lies within 3 binary64 numbers of the direct motion's end and whose answer is the
 direct motion. `position_jerk_state` is gone.
 
@@ -228,7 +228,7 @@ of 31 runs, measured on 2026-12-25 while other work ran on the machine:
 
 | Inputs | rule at two places | at five | answers changed |
 |---|---:|---:|---:|
-| 4,019 cases of `tests/cases.py position_jerk_general` | 5,544 | 5,680 | 0 |
+| 4,019 cases of `tests/checks/cases.py position_jerk_general` | 5,544 | 5,680 | 0 |
 | 4,000 ordinary robot moves between any states | 3,690 | 3,706 | 0 |
 | 4,000 targets at the end of the direct motion | 8,254 | 8,556 | 3 |
 | 2,590 after a pause | 8,189 | 9,786 | 36 |
@@ -495,12 +495,12 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 
 ## Known differences that the checks accept
 
-With limits that are infinite or 0 ([`check_unlimited.py`](../tests/check_unlimited.py)), Ruckig's result can miss the target, be an
+With limits that are infinite or 0 ([`check_unlimited.py`](../tests/checks/check_unlimited.py)), Ruckig's result can miss the target, be an
 error or take longer where the library answers, and can give a motion where the library answers `LimitRange` or `Unbounded`, or
 for `InvalidInput` where a state or settled speed is past a limit. None of its motions that reach the target takes less time than
 the library's by more than `1e-9`, and the check fails if one does.
 
-`tests/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
+`tests/checks/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
 the generated cases. It fails on a difference that is neither in this list nor within its tolerance. For durations
 that is 2 units of `2⁻⁵²` for velocity, and `2⁻¹⁰⁷⁴ s` more for times near the smallest binary64 numbers, 4 for the
 two problems `scurve` and `velocity_state` (velocity with a jerk limit) and for position from rest to rest without
@@ -598,7 +598,7 @@ At the edge of a gap the shortest duration is very sensitive: raising the limits
 
 ### The modes of several joints
 
-[`tests/check_joint_modes.py`](../tests/check_joint_modes.py) gives the library and Ruckig the same calls. In 1,447 calls with
+[`tests/checks/check_joint_modes.py`](../tests/checks/check_joint_modes.py) gives the library and Ruckig the same calls. In 1,447 calls with
 1 to 32 joints 1,027 durations and 30,024 positions agree, the positions to `6.2e-13` (2026-12-25). Three things differ
 and are counted:
 
@@ -614,7 +614,7 @@ without a jerk limit whose acceleration is not a number is refused by Ruckig and
 
 ### The way back from outside the limits
 
-Ruckig has no call for the way back alone. [`tests/check_recovery.py`](../tests/check_recovery.py) gives it the state as the start of a
+Ruckig has no call for the way back alone. [`tests/checks/check_recovery.py`](../tests/checks/check_recovery.py) gives it the state as the start of a
 move and samples from when on speed, acceleration and settled speed stay within the limits. 3,814 states with limits
 from `1e-2` to `1e3` and a way back of 1 ms to 100 s, each with a target far ahead and one far behind (2026-12-24):
 

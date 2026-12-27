@@ -1,8 +1,11 @@
 """The checker of rattle/fixed_duration_general accepts right answers and refuses wrong ones."""
 import math
+import sys
 import unittest
 from fractions import Fraction as Q
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check_fixed_duration_general import IMPOSSIBLE, INVALID, check_line, fixed_cases
 from common import sign
 

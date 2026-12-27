@@ -39,11 +39,10 @@ from matplotlib.animation import FuncAnimation, PillowWriter  # noqa: E402
 from matplotlib.patches import FancyBboxPatch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-TESTS = ROOT / "tests"
+TESTS = ROOT / "tests" / "checks"
 BUILD, MEDIA = ROOT / "build", ROOT / "docs" / "media"
 WORK, DATA = BUILD / "readme", ROOT / "docs" / "data" / "readme-figures.json"
-if str(TESTS) not in sys.path:
-    sys.path.insert(0, str(TESTS))
+sys.path[:0] = [str(TESTS), str(TESTS.parent)]
 import common  # noqa: E402
 
 PHASES = (
@@ -756,7 +755,7 @@ def readme_write_cases():
     import range_test  # the whole-range and boundary corpora
     WORK.mkdir(parents=True, exist_ok=True)
     for program, (_, command) in PROGRAMS.items():
-        text = subprocess.run([sys.executable, "tests/cases.py", *command], cwd=ROOT, check=True,
+        text = subprocess.run([sys.executable, "tests/checks/cases.py", *command], cwd=ROOT, check=True,
                               capture_output=True, text=True).stdout
         for name in ("wide", "edges"):
             text += "".join(f"{line}\n" for line in range_test.corpus(program, name, 20000, 1))
@@ -766,7 +765,7 @@ def readme_write_cases():
 
 def strict(program):
     checked = "position_jerk_general" if program == "position_jerk_state" else program
-    run = subprocess.run([sys.executable, "tests/check.py", checked, f"build/readme/{program}.txt",
+    run = subprocess.run([sys.executable, "tests/checks/check.py", checked, f"build/readme/{program}.txt",
                           f"build/readme/{program}.out", "--strict"], cwd=ROOT, capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(f"{program} failed its strict check:\n{run.stdout[-2000:]}{run.stderr[-2000:]}")

@@ -2,7 +2,7 @@
 
     docker compose run --rm rattle python3 tools/library_speed.py --json docs/data/library-speed.json
 
-The motions are those of tests/check_library.py; multi_axis plans one seeded move of 7 and one of 30 axes.
+The motions are those of tests/checks/check_library.py; multi_axis plans one seeded move of 7 and one of 30 axes.
 Reported: the median over the runs with min and max, of the mean time per call.
 """
 import argparse
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = Path(os.environ.setdefault("MOTION_LIBRARY", str(ROOT / "rattle/bazel-bin/ffi/motion_shared")))
 MULTI_AXIS = ROOT / "rattle/bazel-bin/multi_axis/multi_axis_cli"
-sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "python")]
+sys.path[:0] = [str(ROOT / "tests" / "checks"), str(ROOT / "python")]
 import check_library  # noqa: E402
 import motion  # noqa: E402
 

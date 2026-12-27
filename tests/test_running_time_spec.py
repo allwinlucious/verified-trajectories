@@ -112,7 +112,7 @@ class WorkInTheSpec(unittest.TestCase):
                 self.assertEqual(row, cells)
 
     def test_what_a_cycle_took_is_what_the_cycle_test_expects(self):
-        checker = (ROOT / "tests" / "check_cycle_cost.py").read_text()
+        checker = (ROOT / "tests" / "checks" / "check_cycle_cost.py").read_text()
         most = max(int(n) for n in re.findall(r'^    \("loop-[^"]*", "(?:follow|timed)"\): (\d+),$', checker, re.M))
         said = re.search(r"took at most\s+([\d,]+)\s+steps in the tests", self.section).group(1)
         self.assertEqual(said, f"{most:,}")

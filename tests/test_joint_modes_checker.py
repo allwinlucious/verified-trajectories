@@ -1,11 +1,13 @@
-"""tests/check_joint_modes.py accepts the right answers for joints with modes and refuses wrong ones."""
+"""tests/checks/check_joint_modes.py accepts the right answers for joints with modes and refuses wrong ones."""
 import math
 import os
+import sys
 import unittest
 from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_joint_modes as checker
 import motion
 from motion import Joint

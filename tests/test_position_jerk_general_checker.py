@@ -1,9 +1,11 @@
 """Regressions for signed switch times, extrema, errors and general-state inputs."""
+import sys
 import tempfile
 import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check import check
 from common import isolate_roots, pjgeneral_bounds
 

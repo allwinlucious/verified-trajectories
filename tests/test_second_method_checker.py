@@ -1,4 +1,4 @@
-"""The second method (tests/second_method.py) on closed forms, then against the checker's enclosures of T*."""
+"""The second method (tests/checks/second_method.py) on closed forms, then against the checker's enclosures of T*."""
 import random
 import sys
 import unittest
@@ -6,7 +6,7 @@ from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import second_method as second  # noqa: E402
 from common import pjgeneral_bounds  # noqa: E402
 from switching_cases import at_cap, switching, valid  # noqa: E402

@@ -9,7 +9,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_fixed_duration_general as one  # noqa: E402
 from check_moving_axes_general import INVALID, TOO_LONG, Direction, against, cases, check, check_line, free  # noqa: E402
 

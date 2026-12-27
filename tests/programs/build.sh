@@ -2,7 +2,7 @@
 # Builds the test program of this folder: tests/programs/build.sh
 #
 #   cycle_cost     what a call of the library costs: requests for memory, words tried, lengths, times
-#                  (tests/check_cycle_cost.py)
+#                  (tests/checks/check_cycle_cost.py)
 #
 # It is kept out of rattle/, where every target has to be proved (.github/rattle_proofs.sh refuses any
 # other): cycle_cost is built with `proved = False`, because its counting allocator has no proof. It needs the

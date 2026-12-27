@@ -1,4 +1,4 @@
-"""tests/check_library_limits.py refuses wrong motions of groups with limits per direction, and wrong commands of the loops."""
+"""tests/checks/check_library_limits.py refuses wrong motions of groups with limits per direction, and wrong commands of the loops."""
 import random
 import sys
 import unittest
@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 import check_library_limits as checker  # noqa: E402
 from motion import Joint, State  # noqa: E402
 

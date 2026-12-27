@@ -5,7 +5,7 @@ import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check_fixed_duration_state import IMPOSSIBLE, cases, check_line, furthest, possible_in  # noqa: E402
 from common import INVALID  # noqa: E402
 

@@ -2,11 +2,13 @@
 import contextlib
 import io
 import math
+import sys
 import tempfile
 import unittest
 from fractions import Fraction as Q
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
 from check_recovery import (INVALID, RANGE, TOO_LONG, against, cases, check, check_line, falling, fastest, gap, least,
                             mirror, moderate, oracle_rows, past_bounds, physical, pinned, read_cases, read_oracle, reason,
                             reference, replay, settled, sign, within)
