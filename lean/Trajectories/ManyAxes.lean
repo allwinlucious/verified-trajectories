@@ -33,15 +33,6 @@ theorem Valid.eventuallyAll {D v0 a0 vf af V A J : ℝ} (h : Valid v0 a0 vf af V
     EventuallyAll {T | ∃ a, PositionJerkGeneral1D.Motion D v0 a0 vf af V A J T a} :=
   h.directional.eventuallyAll
 
-/-- Every boundary point of the durations of a valid axis is one of its candidate roots. -/
-theorem Valid.frontier_subset_roots {D v0 a0 vf af V A J : ℝ}
-    (h : Valid v0 a0 vf af V A J) :
-    frontier {T | ∃ a, PositionJerkGeneral1D.Motion D v0 a0 vf af V A J T a} ⊆
-      PositionJerkGeneral1D.roots D v0 a0 vf af V A J := by
-  have edge := h.directional.frontier_subset (d := D)
-  rw [DirectionalSync.roots_symmetric] at edge
-  exact edge
-
 /-! ### Velocity control, and groups that mix the two -/
 
 /-- The validity conditions of one velocity-controlled axis. -/

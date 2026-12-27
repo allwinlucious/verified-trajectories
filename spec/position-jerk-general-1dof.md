@@ -58,8 +58,10 @@ endpoints alone. For instance, with `a0 = af = A = J = 1` and `v0 = vf = 0`,
 any `0 < T < 4` forces positive velocity change by integrating
 `max(1 − t, 1 − (T − t))`.
 
-The [Lean proof](../lean/Trajectories/PositionJerkGeneral1D.lean) works over
-all Lipschitz accelerations.
+The Lean proof works over all Lipschitz accelerations: steps 1 and 3 are proved
+in [`Recovery.lean`](../lean/Trajectories/Recovery.lean), and
+[`PositionJerkGeneral1D.lean`](../lean/Trajectories/PositionJerkGeneral1D.lean)
+applies them.
 
 1. Extend each acceleration constantly beyond both ends. The space of
    globally bounded, J-Lipschitz controls is closed in the compact product

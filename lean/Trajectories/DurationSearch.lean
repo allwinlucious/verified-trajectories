@@ -4,7 +4,7 @@ The search among finitely many candidate durations, and the gaps between feasibl
 
 Each axis has a closed set `F i` of feasible durations that holds every long enough duration, and a set `C i` of
 candidates that holds every boundary point of `F i`. Nothing here depends on what a motion is: the theorems are
-used for symmetric limits (`MinDuration`, `SyncSearch`) and for limits per direction (`DirectionalSync`) alike.
+used for symmetric limits (`SyncSearch`) and for limits per direction (`DirectionalSync`) alike.
 What differs between those is the candidates and the test of one duration.
 
 - `search_common`, `search_ge`, `search_cycles`: the least common duration, the least one that is at least
