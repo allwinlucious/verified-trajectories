@@ -7,7 +7,7 @@ from fractions import Fraction as Q
 from types import SimpleNamespace
 
 import check_queries as one
-from check_group_queries import ANSWERS, KINDS, LIMITS, OUTSIDE, check_motion, cut, keeps_jerk, missing, motion, outside, owes, shared_legs, speeds_of
+from check_group_queries import ANSWERS, KINDS, LIMITS, OUTSIDE, check_motion, cut, keeps_jerk, may_raise, missing, motion, outside, owes, shared_legs, speeds_of
 
 
 def shared(**changes):
@@ -30,8 +30,15 @@ class Legs(unittest.TestCase):
     def test_the_jerk_limit_counts_the_scale_of_a_line(self):
         legs = shared_legs(shared(kind=1, t=Q(1), l0=Q(1), rvf=Q(0), raf=Q(1), num=Q(2)))  # as tests/attacks/joint_modes/proofs/Jerks.antt
         self.assertTrue(keeps_jerk(legs, 2.0))
-        for limit in (1.0, 2.0 - 1e-11):
-            self.assertFalse(keeps_jerk(legs, limit))
+        for limit, hair in ((1.0, True), (2.0 - 1e-11, True), (2.0 - 1e-12, False), (math.nextafter(2.0, 0), False)):
+            self.assertFalse(keeps_jerk(legs, limit, hair))
+        self.assertTrue(keeps_jerk(legs, 2.0 - 1e-12, True))
+
+    def test_a_raise_needs_a_start_and_a_target_in_motion(self):
+        joint = lambda v, w, mode="time": motion.Joint((0.0, v, 0.0), (1.0, w, 0.0), 3.0, 1.0, 1.0, mode=mode)
+        self.assertTrue(may_raise([joint(1.0, 0.0), joint(0.0, 1.0)]))
+        for joints in ([joint(1.0, 0.0), joint(2.0, 0.0)], [joint(0.0, 1.0), joint(0.0, 0.0)], [joint(1.0, 0.0), joint(0.0, 1.0, "independent")]):
+            self.assertFalse(may_raise(joints))
 
     def test_the_speed_jumps(self):
         legs = shared_legs(shared(kind=4, down=1, l0=Q(1, 4), v0=Q(3), rv=Q(3), pf=Q(-1)))

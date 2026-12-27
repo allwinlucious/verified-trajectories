@@ -238,12 +238,19 @@ def get_back(joints):
     return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
 
 
-def keeps_jerk(legs, limit):
-    """Whether the jerk of a motion in a group keeps its limit, up to 1e-12 of it for a raised one."""
-    return limit == math.inf or all(abs(6 * c[3]) <= Q(limit) * (1 + Q(1, 10**12)) for start, end, c in legs if start < end)
+def may_raise(joints):
+    """Whether the limits of a group may be raised by a hair: some joint of it moves at the start, and some target is in motion."""
+    group = [joint for joint in joints if grouped(joint)]
+    return any(any(joint.current[1:]) for joint in group) and any(any(joint.target[1:]) for joint in group)
 
 
-def check_motion(rng, trajectory, given, tally, off=False, along=False):
+def keeps_jerk(legs, limit, hair=False):
+    """Whether the jerk of a motion in a group keeps its limit: exactly, or up to 1e-12 of it where the limit may be raised."""
+    room = 1 + Q(1, 10**12) if hair else 1
+    return limit == math.inf or all(abs(6 * c[3]) <= Q(limit) * room for start, end, c in legs if start < end)
+
+
+def check_motion(rng, trajectory, given, tally, off=False, along=False, hair=False):
     raw = trajectory._raw
     require(bool(raw.lead) == (along or outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
     if raw.lead:
@@ -256,7 +263,8 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False):
         target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
         held, owed = lambda: True, True
         check_samples(rng, trajectory, legs)
-        require(keeps_jerk(legs, given[9]), "a jerk past its limit")
+        require(keeps_jerk(legs, given[9], hair), "a jerk past its limit")
+        tally["the jerk limit", "none" if given[9] == math.inf else "exact" if keeps_jerk(legs, given[9]) else "raised"] += 1
         if x["t"] == 0:
             check_at_once(trajectory, given)
             tally["no duration", "jumps" if before != final else "motions"] += 1
@@ -468,7 +476,7 @@ def check(count, seed):
             continue
         for i, trajectory in enumerate(plan):
             try:
-                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned)
+                check_motion(rng, trajectory, arguments(joints[i]), tally, joints[i].mode == "off", i in aligned, may_raise(joints))
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
     for n in range(2 * count):
