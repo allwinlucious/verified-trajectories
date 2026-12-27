@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds and runs the same move, and the same control loops for one joint and for three, in Python, C++ and Rust, and checks that all
-# three print the same numbers. Also checks the headers from C99, with tests/motion_header.c,
+# three print the same numbers. Runs every numbered example, NN_name.py and NN_name.cpp, and compares what it
+# prints with output/NN_name.txt, or for C++ with output/NN_name.cpp.txt where that differs. Also checks the headers from C99, with tests/motion_header.c,
 # tests/motion_controller_header.c and tests/motion_joints_controller_header.c.
 # And that the library notices changed floating-point settings, with tests/float_settings.c and tests/float_settings.rs.
-# On x86-64 Linux with python3, gcc, g++ and rustc; the library is MOTION_LIBRARY, or build/libmotion.so. In Docker:
+# On x86-64 Linux with python3, gcc, g++, rustc and Eigen; the library is MOTION_LIBRARY, or build/libmotion.so. In Docker:
 #     docker compose -f examples/docker-compose.yml run --rm library examples/library/run.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -24,6 +25,22 @@ gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -O2 -ffast-math -DFAST_MATH -Iincl
 "$work/c"
 rustc --edition 2021 -D warnings -L "$work" tests/float_settings.rs -o "$work/rust"
 "$work/rust"
+
+# The numbered examples.
+for source in examples/library/[0-9][0-9]_*.py; do
+  name=$(basename "$source" .py)
+  python3 "$source" > "$work/out"
+  diff -u "examples/library/output/$name.txt" "$work/out" || { echo "$name.py prints other numbers" >&2; exit 1; }
+done
+for source in examples/library/[0-9][0-9]_*.cpp; do
+  name=$(basename "$source" .cpp)
+  expected=examples/library/output/$name.cpp.txt
+  [ -f "$expected" ] || expected=examples/library/output/$name.txt
+  g++ -std=c++17 -Wall -Werror -Iinclude -isystem /usr/include/eigen3 "$source" -L"$work" -lmotion -o "$work/cpp"
+  "$work/cpp" > "$work/out"
+  diff -u "$expected" "$work/out" || { echo "$name.cpp prints other numbers" >&2; exit 1; }
+done
+echo "numbered examples: as in output/"
 
 # Prints the reason of a refusal, the jerk and the joints' own times.
 python3 examples/library/reasons.py

@@ -24,6 +24,9 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 
 ## Call it
 
+[Short examples](../examples/library/README.md) show one thing each, in Python and C++: from one joint to a position to
+what an error says. Longer programs:
+
 The same move in [Python](../examples/library/move.py), [C++](../examples/library/move.cpp) and
 [Rust](../examples/library/move.rs), and the same control loop in [Python](../examples/library/loop.py),
 [C++](../examples/library/loop.cpp) and [Rust](../examples/library/loop.rs). There is one for several joints too
