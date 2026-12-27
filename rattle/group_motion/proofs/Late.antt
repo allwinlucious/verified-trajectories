@@ -1,0 +1,237 @@
+-- The goals of src/raise.rt about a group that cannot arrive early enough.
+from RattleGenerated.Prelude use ThisTarget
+mod Late ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, false, inl, inr, length, Lift, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.durations.specs use Allowed, At, Cycle, First, lasting, Next, Paced, Up, value
+from Rattle.durations.specs.Step use After, Can, Each, Each1, F, JointV, last, Stepped, Valid
+from Rattle.group_motion.crate.needs use
+    raise-all_late-returns-goal, raise-all_late-returns-then-not-at_most-goal, raise-all_late-returns-then-not-inside-goal, raise-misses-returns-then-not-early-goal, raise-misses-returns-in-None-goal, raise-hopeless-misses-requires-goal, raise-hopeless-all_late-requires-goal, raise-hopeless-returns-goal,
+    raise-too_late-returns-goal, raise-too_late-returns-then-not-early-goal, raise-too_late-returns-then-not-inside-goal, raise-too_late-too_late-smaller-goal
+from Rattle.group_motion.crate.proofs.Timed use cycle-up, each-valid, err-none, last-low, more-cycles, step-up
+from Rattle.group_motion.specs use All-dated, Asks, Chosen, In-step, Questions
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Fault, steady-Date, At as Dated-at, AtLeast, Cycles, Fastest, Late as Never-dated
+from Rattle.group_motion.specs.Raise use Beats, Hopeless, On, cycle-of, earliest
+from Rattle.motion.specs.Lemmas.Words use mono
+from Rattle.motion.types use input-Input
+from Rattle.position_jerk_general.specs.Contract use real
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects, ≤_trans
+use RattleFloats.Solve.Rat as Q
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ◌//◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Path use refl, subst, sym, ◌∙◌
+
+-- T is not before the number i of the durations that g allows.
+abbrev Since : Option ℕ → ℕ → ℝ → Type 1
+Since None i T = Lift (After i T)
+Since (Some c) i T = (j : ℕ) × (T ≡ real (lasting j c)) × (i ≤ j)
+
+below : (x : ℕ) (c j : ℕ) (T : ℝ) → T ≡ real (lasting j c) → T ≤ℝ F x → lasting j c ≼ value x
+below x c j T is le = rat_reflects _ _ (subst (λ y. y ≤ℝ F x) is le)
+
+since-next : (g : Option ℕ) (n i : ℕ) (T : ℝ) → Paced g → 0 < n → n ≤ last → Next g n i → After n T → On g T → Since g i T
+since-next None n i T ok some small same after on = record { lower = subst (λ x. After x T) (sym same) after }
+since-next (Some c) n i T ok some small next after on =
+    let j = on.0 in
+    let cases : (i ≤ j) ⊎ (j < i) = omega in
+    (j, on.1, elim cases [
+      | inl far ↦ far
+      | inr less ↦
+        let le : real (lasting j c) ≤ℝ F (n - 1) =
+          rat_mono _ _ (Q.lin (more-cycles j (i - 1) c (omega only (less)) (cycle-up c ok) Q.& next.1.1) (reify Q.atom) unfold Q.follows in tt) in
+        absurd (after (n - 1) (omega only (some)) (subst (λ y. y ≤ℝ F (n - 1)) (sym on.1) le))
+    ])
+
+since-first : (g : Option ℕ) (m k : ℕ) (T : ℝ) → Paced g → First g m k → F m ≤ℝ T → On g T → Since g k T
+since-first None m k T ok (small, _, inl none) from on = record { lower = λ n lt le. absurd (omega only (none, lt)) }
+since-first None m k T ok (small, _, inr over) from on = record { lower = λ n lt le.
+    let small' : k ≤ last = small in
+    over (Q.lin (rat_reflects _ _ (≤_trans _ _ _ from le) Q.& mono n (k - 1) (omega only (lt)) (omega only (small'))) (reify Q.atom) unfold Q.follows in tt) }
+since-first (Some c) m k T ok (_, _, inl none) from on = (on.0, on.1, omega only (none))
+since-first (Some c) m k T ok (_, _, inr over) from on =
+    let j = on.0 in
+    let cases : (k ≤ j) ⊎ (j < k) = omega in
+    (j, on.1, elim cases [
+      | inl far ↦ far
+      | inr less ↦ absurd (over (Q.lin (rat_reflects _ _ (subst (λ y. F m ≤ℝ y) on.1 from) Q.& more-cycles j (k - 1) c (omega only (less)) (cycle-up c ok)) (reify Q.atom) unfold Q.follows in tt))
+    ])
+
+since-word : (g : Option ℕ) (i s : ℕ) (T : ℝ) → Paced g → At g i s → Since g i T → After s T
+since-word None i s T ok (e, _) since = subst (λ x. After x T) (sym e) since.lower
+since-word (Some c) i s T ok (_, _, inl none) since = λ n lt le. absurd (omega only (none, lt))
+since-word (Some c) i s T ok (small, _, inr over) (j, is, far) = λ n lt le.
+    let small' : s ≤ last = small in
+    over (Q.lin (more-cycles i j c far (cycle-up c ok) Q.& below n c j T is le Q.& mono n (s - 1) (omega only (lt)) (omega only (small'))) (reify Q.atom) unfold Q.follows in tt)
+
+since-out : (g : Option ℕ) (i : ℕ) (T : ℝ) → Paced g → ¬ (Allowed g i) → Since g i T → (n : ℕ) → n ≤ last → T ≤ℝ F n → ⊥
+since-out None i T ok out since n small le =
+    let cases : (i ≤ last) ⊎ (last < i) = omega in
+    elim cases [ inl here ↦ out here | inr past ↦ since.lower n (omega only (small, past)) le ]
+since-out (Some c) i T ok out (j, is, far) n small le =
+    out (Q.lin (more-cycles i j c far (cycle-up c ok) Q.& below n c j T is le Q.& mono n last small omega Q.& last-low) (reify Q.atom) unfold Q.follows in tt)
+
+onward : (g : Option ℕ) (n i s : ℕ) → n ≤ last → Next g n i → At g i s → n ≤ s
+onward None n i s small same (e, _) = omega only (same, e)
+onward (Some c) n i s small next (top, reach, _) =
+    let cases : (n ≤ s) ⊎ (s < n) = omega in
+    elim cases [
+      | inl far ↦ far
+      | inr less ↦ absurd (next.1.2 (Q.lin (reach Q.& mono s (n - 1) (omega only (less)) (omega only (small))) (reify Q.atom) unfold Q.follows in tt))
+    ]
+
+at-word : (g : Option ℕ) (i s : ℕ) → At g i s → s ≤ last
+at-word None i s h = h.1
+at-word (Some c) i s h = h.0
+
+-- What is too late at t is too late from there on.
+from-there : (slow : Result group-Plan line-Fault) (t : ℕ) → ¬ (Beats slow t) → (T : ℝ) → After t T → (n : ℕ) → n ≤ last → T ≤ℝ F n → ¬ (Beats slow n)
+from-there (Err f) t late T after n small le = late
+from-there (Ok held) t late T after n small le = λ early.
+    let cases : (n < t) ⊎ (t ≤ n) = omega in
+    elim cases [
+      | inl before ↦ after n before le
+      | inr on ↦ late (Q.lin (early Q.& mono t n on (omega only (small))) (reify Q.atom) unfold Q.follows in tt)
+    ]
+
+pub raise-too_late-returns-then-not-early {𝓁} : raise-too_late-returns-then-not-early-goal {𝓁}
+raise-too_late-returns-then-not-early k _ T after _ _ n small le = from-there k.args.slow.now k.args.t (k.early.ensures.back k.if-not-early.is) T after n small le
+
+jumps : (qs : List JointV) (t : ℕ) (r : Result _ (Option ℕ)) (o : Option ℕ) (n : ℕ) → r ≡ Err o → o ≡ Some n → Stepped qs t r → Stepped qs t (Err (Some n))
+jumps qs t r o n er so h = subst (λ x. Stepped qs t (Err x)) so (subst (Stepped qs t) er h)
+
+pub raise-too_late-returns-then-not-inside {𝓁} : raise-too_late-returns-then-not-inside-goal {𝓁}
+raise-too_late-returns-then-not-inside k _ T after on can n small le =
+    let g = k.args.g in
+    let ok = k.requires.1 in
+    let st = jumps k.args.joints.now k.args.t k.step.result k.in-Err.field-0 k.in-Some.field-0 k.in-Err.is k.in-Some.is k.step.ensures.value in
+    absurd (since-out g k.next-i.result T ok (k.inside.ensures.back k.if-not-inside.is)
+      (since-next g k.in-Some.field-0 k.next-i.result T ok (omega (st.0)) st.1 k.next-i.ensures.value (st.2 T can after) on) n small le)
+
+pub raise-too_late-too_late-smaller {𝓁} : raise-too_late-too_late-smaller-goal {𝓁}
+raise-too_late-too_late-smaller k _ =
+    let g = k.args.g in
+    let i = k.next-i.result in
+    let s = k.word.result in
+    let at : At g i s = k.word.ensures.value in
+    let st = jumps k.args.joints.now k.args.t k.step.result k.in-Err.field-0 k.in-Some.field-0 k.in-Err.is k.in-Some.is k.step.ensures.value in
+    st.3 s (onward g k.in-Some.field-0 i s st.1 k.next-i.ensures.value at) (at-word g i s at)
+
+pub raise-too_late-returns {𝓁} : raise-too_late-returns-goal {𝓁}
+raise-too_late-returns k told T after on can n small le =
+    let g = k.args.g in
+    let ok = k.requires.1 in
+    let qs = k.args.joints.now in
+    let t = k.args.t in
+    elim k.match-step.branch [
+      | inl way ↦ absurd (false≢true (sym way.value-is ∙ told))
+      | inr way ↦ elim way.match-step-in-Err.branch [
+          | inl w ↦
+            let st = subst (λ x. Stepped qs t (Err x)) w.in-None.is (subst (Stepped qs t) way.in-Err.is k.step.ensures.value) in
+            absurd (st T can after n (omega (small)) le)
+          | inr w ↦
+            let i = w.next-i.result in
+            let st = jumps qs t k.step.result way.in-Err.field-0 w.in-Some.field-0 way.in-Err.is w.in-Some.is k.step.ensures.value in
+            w.too_late.ensures.value (sym w.value-is ∙ sym way.value-is ∙ told) T
+              (since-word g i w.word.result T ok w.word.ensures.value
+                (since-next g w.in-Some.field-0 i T ok (omega (st.0)) st.1 w.next-i.ensures.value (st.2 T can after) on))
+              on can n small le
+        ]
+    ]
+
+graded : (g : Option ℕ) (o : Option ℕ) → g ≡ o → Paced o → Paced g
+graded g o is h = subst Paced (sym is) h
+
+-- Longer than 7000 s.
+beyond : (m n : ℕ) (T : ℝ) → ¬ (value m ≼ 7000 // 1) → F m ≤ℝ T → n ≤ last → T ≤ℝ F n → ⊥
+beyond m n T long from small le =
+    long (Q.lin (rat_reflects _ _ (≤_trans _ _ _ from le) Q.& mono n last small omega Q.& last-low) (reify Q.atom) unfold Q.follows in tt)
+
+pub raise-all_late-returns-then-not-at_most {𝓁} : raise-all_late-returns-then-not-at_most-goal {𝓁}
+raise-all_late-returns-then-not-at_most k _ T from on can n small le = absurd (beyond k.args.m n T (λ within.
+      k.at_most.ensures.back k.if-not-at_most.is (subst (λ x. x ≼ k.constant.result.0) (sym k.decode.ensures.value) (subst (λ y. value k.args.m ≼ y) (sym k.constant.ensures.value) within))) from small le)
+
+pub raise-all_late-returns-then-not-inside {𝓁} : raise-all_late-returns-then-not-inside-goal {𝓁}
+raise-all_late-returns-then-not-inside k _ T from on can n small le =
+    let g = k.args.g in
+    let ok : Paced g = elim k.after-match-g.branch [
+        | inl w ↦ graded g _ w.in-Some.is (w.cycle.ensures.value w.if-not-cycle.is)
+        | inr w ↦ graded g _ w.in-None.is tt
+      ] in
+    absurd (since-out g k.first-k.result T ok (k.inside.ensures.back k.if-not-inside.is) (since-first g k.args.m k.first-k.result T ok k.first-k.ensures.value from on) n small le)
+
+pub raise-all_late-returns {𝓁} : raise-all_late-returns-goal {𝓁}
+raise-all_late-returns k told T from on can n small le =
+    let g = k.args.g in
+    let ok : Paced g = elim k.after-match-g.branch [
+        | inl w ↦ subst Paced (sym w.in-Some.is) (w.cycle.ensures.value w.if-not-cycle.is)
+        | inr w ↦ subst Paced (sym w.in-None.is) tt
+      ] in
+    k.too_late.ensures.value told T
+      (since-word g k.first-k.result k.word.result T ok k.word.ensures.value (since-first g k.args.m k.first-k.result T ok k.first-k.ensures.value from on)) on can n small le
+
+-- The pace allows no time of the step that ends at t.
+unallowed : (pace : group-Pace) (t : ℕ) → t ≤ last → Chosen pace t None → (T : ℝ) → F (earliest pace) ≤ℝ T → On (cycle-of pace) T → In-step t T → ⊥
+unallowed Fastest t small none T from on step = none 0 refl
+unallowed (AtLeast m) t small none T from on step = none 0 (refl, rat_reflects _ _ (≤_trans _ _ _ from step.1))
+unallowed (Cycles (c, m)) t small none T from on step =
+    none on.0 (rat_reflects _ _ (subst (λ y. F (to_bits m) ≤ℝ y) on.1 from), step-up (to_bits c) on.0 t small (subst (In-step t) on.1 step))
+
+pub raise-misses-returns-then-not-early {𝓁} : raise-misses-returns-then-not-early-goal {𝓁}
+raise-misses-returns-then-not-early k _ T _ _ step _ n small le = from-there k.args.slow.now k.args.t (k.early.ensures.back k.if-not-early.is) T step.0 n small le
+
+pub raise-misses-returns-in-None {𝓁} : raise-misses-returns-in-None-goal {𝓁}
+raise-misses-returns-in-None k _ T from on step _ n small le =
+    absurd (unallowed k.args.pace k.args.t k.requires.1 (subst (Chosen k.args.pace k.args.t) k.in-None.is k.chosen.ensures.value) T from on step)
+
+asked : (is seen : List input-Input) (qs : List JointV) (r : Result (List JointV) ℕ) → seen ≡ is → r ≡ Ok qs → Questions seen r → Asks is qs
+asked is seen qs r same found h = subst (λ x. Asks x qs) same (subst (Questions seen) found h)
+
+pub raise-hopeless-all_late-requires {𝓁} : raise-hopeless-all_late-requires-goal {𝓁}
+raise-hopeless-all_late-requires k =
+    let is = k.in-Some.field-0 in
+    let qs = k.in-Ok.field-0 in
+    let asks = asked is k.deref.result.now qs k.questions.result k.deref.ensures.value k.in-Ok.is k.questions.ensures.value in
+    subst (Each Valid) (sym k.deref-in-Any.ensures.value) (each-valid is qs asks)
+
+pub raise-hopeless-returns {𝓁} : raise-hopeless-returns-goal {𝓁}
+raise-hopeless-returns k told =
+    let is = k.in-Some.field-0 in
+    let qs = k.in-Ok.field-0 in
+    let ms = k.args.members.now in
+    let pace = k.args.pace in
+    let slow = k.args.slow.now in
+    let asks = asked is k.deref.result.now qs k.questions.result k.deref.ensures.value k.in-Ok.is k.questions.ensures.value in
+    (is, k.put.ensures.value is k.in-Some.is, (qs, asks, λ T from on can meets n small le.
+        elim k.match-dates.branch [
+          | inl way ↦
+            way.all_late.ensures.value (sym way.value-is ∙ told) T
+              (subst (λ m. F m ≤ℝ T) (sym way.earliest-from.ensures.value.0) from) (subst (λ g. On g T) (sym way.earliest-from.ensures.value.1) on)
+              (subst (Each1 (Can T)) (sym way.deref-in-Any.ensures.value) can) n small le
+          | inr rest ↦ elim rest [
+              | inl way ↦
+                let t = way.in-At.field-0 in
+                let at : All-dated is (length is) (Dated-at t) =
+                  subst (λ x. All-dated x (length x) (Dated-at t)) k.deref-2.ensures.value
+                    (subst (All-dated k.deref-2.result.now (length k.deref-2.result.now)) way.in-At.is k.dates.ensures.value) in
+                let bound = at.1 in
+                way.misses.ensures.value (sym way.value-is ∙ told) T from on (bound.2.2 T (meets bound.0 bound.2.0 bound.2.1))
+                  (subst (Each1 (Can T)) (sym way.deref-in-At.ensures.value) can) n small le
+              | inr way ↦
+                let at : All-dated is (length is) Never-dated =
+                  subst (λ x. All-dated x (length x) Never-dated) k.deref-2.ensures.value
+                    (subst (All-dated k.deref-2.result.now (length k.deref-2.result.now)) way.in-Late.is k.dates.ensures.value) in
+                absurd (at.1 T meets (≤_trans _ _ _ le (rat_mono _ _ (mono n last small omega))))
+            ]
+        ]))
+
+pub raise-hopeless-misses-requires {𝓁} : raise-hopeless-misses-requires-goal {𝓁}
+raise-hopeless-misses-requires k =
+    let is = k.in-Some.field-0 in
+    let qs = k.in-Ok.field-0 in
+    let asks = asked is k.deref.result.now qs k.questions.result k.deref.ensures.value k.in-Ok.is k.questions.ensures.value in
+    let at = subst (All-dated k.deref-2.result.now (length k.deref-2.result.now)) k.in-At.is k.dates.ensures.value in
+    (subst (Each Valid) (sym k.deref-in-At.ensures.value) (each-valid is qs asks), at.0)
