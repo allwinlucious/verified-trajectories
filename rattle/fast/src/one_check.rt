@@ -210,11 +210,18 @@ pub fn gap(v: &View) -> f64 {
     if (v.b > 0.0) & (g > 0.0) { g.sqrt() } else { 0.0 }
 }
 
-/// Whether rounding may decide if the target's acceleration f lies within the gap, or if there is one.
+/// More than twice by how much `gap` may be off, for a gap g > 0: it is the root of a difference that may nearly cancel.
 #[inline(always)]
-fn unsure(v: &View, g: f64) -> bool {
+pub fn blur(s: &Sums, g: f64) -> f64 {
+    max(1e-10 * g, 4e-15 * s.mass / g)
+}
+
+/// Whether rounding may decide if the target's acceleration lies within the gap, or if there is one.
+#[inline(always)]
+fn unsure(s: &Sums, v: &View, g: f64) -> bool {
     let f = v.f.abs();
-    ((g > 0.0) & ((f - g).abs() < 1e-10 * g)) | ((v.b > 0.0) & (f != 0.0) & (f < 1e-6 * v.b) & (g < 1e-6 * v.b) & (v.e > 0.5 * v.b * v.b))
+    let hair = 1e-13 * s.mass;
+    ((g > 0.0) && ((f - g).abs() <= blur(s, g))) | ((v.b > 0.0) & (f != 0.0) & (f * f <= hair) & ((v.b * v.b - v.e).abs() <= hair))
 }
 
 /// The waiting speed of the level -q, and what rounding may make of it.
@@ -271,12 +278,13 @@ pub fn onward(s: &Sums, v: View, from: f64) -> (View, Stretch) {
 #[inline(always)]
 fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
     let g = gap(&v);
-    let lens = (g > 0.0) & (from < -g * (1.0 + 1e-10));
+    let hair = if g > 0.0 { blur(s, g) } else { 0.0 };
+    let lens = (g > 0.0) & (from < -g - hair);
     let (q, sure) = crest(s, &v, if lens { g } else { 0.0 }, -from);
     // A turn that is not certain, but at a level next to 0: its way is shorter than the target's.
     let small = v.r.abs() + v.e + 1e-14 * s.mass;
     let (q, sure) = if !sure && v.x2 > 64.0 * small * small.sqrt() { (-1.0, true) } else { (q, sure) };
-    let near = (g > 0.0) & ((from + g).abs() <= 1e-10 * g);
+    let near = (g > 0.0) & ((from + g).abs() <= hair);
     let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: if sure & !near { 0 } else { why::TIE }, near: false };
     if q > 0.0 {
         let (x, sure, next) = past(s, &v, -q, false);
@@ -301,7 +309,7 @@ fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
     }
     if x < 0.0 {
         at.shut = true;
-        at.to = -g;
+        at.to = -g - hair;
         return (v, at);
     }
     let (x, sure, next) = past(s, &v, g, true);
@@ -309,7 +317,7 @@ fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
     if !sure {
         at.why = why::TIE;
     }
-    at.from = g;
+    at.from = g + hair;
     if x < 0.0 {
         let other = view(s, !v.down);
         if other.back == v.back {
@@ -388,7 +396,7 @@ pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
     }
     let g = gap(&up);
     let lens = (g > 0.0) & (up.f > g);
-    let mut doubt = if unsure(&up, g) { why::LENS } else { 0 };
+    let mut doubt = if unsure(s, &up, g) { why::LENS } else { 0 };
     let mut at_gap = (g > 0.0) & !lens & (g >= -up.f);
     let mut y = if at_gap { g } else { -up.f };
     let mut v = up;
@@ -396,7 +404,7 @@ pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
     if x < 0.0 {
         v = view(s, true);
         let g = gap(&v);
-        if unsure(&v, g) | (!lens & (g > 0.0) & (v.f > g)) {
+        if unsure(s, &v, g) | (!lens & (g > 0.0) & (v.f > g)) {
             doubt = why::LENS;
         }
         at_gap = !lens & (g > 0.0) & (g >= -v.f);
@@ -408,7 +416,7 @@ pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
     if !lens && (x.abs() <= end) {
         return (v, Stretch { from: y, to: y, first, shut: at_gap, ends: 1, why: doubt, near: false });
     }
-    let (v, mut at) = onward(s, v, y);
+    let (v, mut at) = onward(s, v, if at_gap { y + blur(s, y) } else { y });
     at.first = first;
     // The end moves by the root of a raise where the speeds are those of the one ramp.
     at.near |= next | (up.e <= 7.275957614183426e-12 * (up.l.abs() + up.r.abs())) | (v.e <= 7.275957614183426e-12 * (v.l.abs() + v.r.abs()));
