@@ -646,11 +646,12 @@ leads, in the sense above.
 - A joint without a jerk limit takes the acceleration of the joint that leads, times its ratio. Until its `recovery` it can so
   pass its own `a_max`, even from a start within its limits. Pass such a joint with the acceleration that it has.
 
-In Rust, C and C++ the errors of the ways back come before all others, also before that of a setting out of range. Python looks at
-the settings before it asks the planner, and raises `InvalidInput` for them first. The line is looked at first. If the joint that leads has no way back, the error
-names that joint. The error is `Line` if the joints are not in one ratio, with one that is not in it with the joint that leads, and
-if no joint of the line has an acceleration or a jerk limit, with the first that starts outside. After that the error names the
-first joint that has no way back, which is `Line` for a joint that the way back on the line does not bring in.
+In the planner the errors of the ways back come before all others, also before that of a setting out of range. Python refuses a
+`min_duration` or `cycle` that is not a finite time above 0 before it asks the planner. Any other one, such as a cycle of 2000
+s, it passes on, and the order is that of the planner. The line is looked at first. If the joint that leads has no way back, the
+error names that joint. The error is `Line` if the joints are not in one ratio, with one that is not in it with the joint that
+leads, and if no joint of the line has an acceleration or a jerk limit, with the first that starts outside. After that the error
+names the first joint that has no way back, which is `Line` for a joint that the way back on the line does not bring in.
 
 In a group that waits for a way back, the planner gives a setting out of range no motion, and no error but that of the setting, of
 a way back or of a joint alone. With settings in range the search for the common time never calls the group as a whole an
