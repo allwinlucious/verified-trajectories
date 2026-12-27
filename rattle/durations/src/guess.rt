@@ -5,57 +5,46 @@
 
 use crate::step::Joint;
 
-// The time from the speed u to the speed w over the distance d, with a cruise at v at most, from words. Gains of speed keep the
-// first acceleration, losses the second.
+// The time from the speed u to the speed w over the distance d at the rate r, with a cruise at v at most.
 #[total]
-fn direct(d: f64, u: f64, w: f64, v: f64, gain: f64, loss: f64) -> f64 {
-    let ends = d + 0.5 * (u * u / gain + w * w / loss);
-    let each = 0.5 / gain + 0.5 / loss;
-    let square = ends / each;
+fn direct(d: f64, u: f64, w: f64, v: f64, r: f64) -> f64 {
+    let square = r * d + 0.5 * (u * u + w * w);
     if square > v * v {
-        (v - u) / gain + (v - w) / loss + (ends - v * v * each) / v
+        (2.0 * v - u - w) / r + (square - v * v) / (r * v)
     } else {
         let peak = if square > 0.0 { square.sqrt() } else { 0.0 };
-        (peak - u) / gain + (peak - w) / loss
+        (2.0 * peak - u - w) / r
     }
 }
 
-// The same in either direction, `down` and `loss` with either sign: what the change of speed alone covers tells in which one the joint has to go.
+// A joint of fixed_duration_state, from its words. What the change of speed alone covers tells in which direction it has to go.
 #[total]
-fn reckon(d: f64, u: u64, w: u64, up: u64, down: u64, gain: u64, loss: u64) -> f64 {
-    let (u, w) = (f64::from_bits(u), f64::from_bits(w));
-    let (gain, loss) = (f64::from_bits(gain), f64::from_bits(loss).abs());
-    let change = 0.5 * (w * w - u * u) / if w > u { gain } else { -loss };
-    if change <= d {
-        direct(d, u, w, f64::from_bits(up), gain, loss)
-    } else {
-        direct(-d, -u, -w, f64::from_bits(down).abs(), loss, gain)
-    }
-}
-
-#[total]
-fn alone(q: Joint) -> f64 {
-    match q {
-        Joint::Jerky(x) => reckon(f64::from_bits(x.d), x.u, x.w, x.v, x.v, x.a, x.a) + f64::from_bits(x.a) / f64::from_bits(x.j),
-        Joint::Uneven(x) => reckon(f64::from_bits(x.d), x.u, x.w, x.hi, x.lo, x.p, x.n) + f64::from_bits(x.p) / f64::from_bits(x.j),
-        Joint::Plain(x) => plain(x.ramp, x.p, x.q, x.u, x.w, x.m, x.m, x.r),
-        Joint::Skew(x) => plain(x.ramp, x.p, x.q, x.u, x.w, x.m, x.l, x.r),
-    }
-}
-
-#[total]
-fn plain(ramp: bool, p: u64, q: u64, u: u64, w: u64, up: u64, down: u64, r: u64) -> f64 {
+fn alone(ramp: bool, p: u64, q: u64, u: u64, w: u64, up: u64, down: u64, r: u64) -> f64 {
     let d = f64::from_bits(q) - f64::from_bits(p);
-    if ramp { d.abs() / f64::from_bits(r) } else { reckon(d, u, w, up, down, r, r) }
+    let r = f64::from_bits(r);
+    if ramp { return d.abs() / r; }
+    let (u, w) = (f64::from_bits(u), f64::from_bits(w));
+    if (u + w) * (w - u).abs() <= 2.0 * r * d {
+        direct(d, u, w, f64::from_bits(up), r)
+    } else {
+        direct(-d, -u, -w, f64::from_bits(down), r)
+    }
 }
 
-/// The number of the joint that takes longest by this estimate, or 0.
+/// The place of the joint that takes longest by this estimate, or 0 if a joint has a jerk limit in position control. The solver
+/// of such a joint can have an answer a few binary64 numbers before the first duration that is possible, so with one the common
+/// duration depends on the order of the questions. The other joints are decided exactly.
 #[total]
 pub fn slowest(joints: &[Joint]) -> usize {
     let mut best = 0;
     let mut most = -1.0;
     for i in 0..joints.len() {
-        let time = alone(joints[i]);
+        let time = match joints[i] {
+            Joint::Plain(x) => alone(x.ramp, x.p, x.q, x.u, x.w, x.m, x.m, x.r),
+            Joint::Skew(x) => alone(x.ramp, x.p, x.q, x.u, x.w, x.m, x.l, x.r),
+            Joint::Jerky(_) => return 0,
+            Joint::Uneven(_) => return 0,
+        };
         if time > most {
             most = time;
             best = i;

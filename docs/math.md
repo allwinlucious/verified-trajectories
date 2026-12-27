@@ -601,8 +601,11 @@ enough, or cannot help getting too far) and the part of the table of chapter 3 t
 are blocked in one way have no hole.** So a bisection finds the last binary64 number that is blocked in this way, and
 the search goes on with the next. No possible duration is skipped, and a way once left does not come back.
 
-One joint that is blocked is enough to go on, and the others need not be solved for that `T`. So the joint that takes longest
-alone, by a rough formula in floating point, is asked first. The answer does not depend on the order.
+One joint that is blocked is enough to go on, and the others need not be solved for that `T`. So where no joint of the group has
+a jerk limit in position control, the one that takes longest alone, by a rough formula in floating point, is asked first. These
+joints are decided exactly, so the answer does not depend on the order. With a jerk limit it can: the solver may have an answer a
+few binary64 numbers before the first possible `T`, and next to a jump two orders then give durations that are far apart. Those
+groups are asked in the order of their joints.
 
 For equal limits, in terms of the level `y`:
 
