@@ -1,4 +1,4 @@
-"""Checks what tools/release_smoke/inside.sh installed: the version, a loop with replan, which no example has, and the
+"""Checks what packaging/release_smoke/inside.sh installed: the version, a loop with replan, which no example has, and the
 licenses in the archive and the wheel.
 
     check.py <unpacked archive> <version>, with the wheel installed

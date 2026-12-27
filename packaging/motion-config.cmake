@@ -1,4 +1,4 @@
-# find_package(motion) for the archive of tools/release.py: the target motion::motion, from whatever folder this file is in.
+# find_package(motion) for the archive of packaging/release.py: the target motion::motion, from whatever folder this file is in.
 cmake_policy(VERSION 3.10...3.31)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")

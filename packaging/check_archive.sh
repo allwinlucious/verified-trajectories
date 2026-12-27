@@ -2,7 +2,7 @@
 # Unpacks an archive of the sources on two clean Linux systems and runs there, from the archive alone and as an ordinary
 # user, what README.md and docs/ tell a new user. To run before a release; docs/reproduce.md says what it covers and how long it takes.
 #     git archive --prefix=verified-trajectories/ -o build/sources.tar.gz HEAD
-#     tools/check_archive.sh build/sources.tar.gz [system, default debian and fedora]
+#     packaging/check_archive.sh build/sources.tar.gz [system, default debian and fedora]
 # Each system is a container with a Docker of its own (hence --privileged), so nothing on this machine can stand in for
 # what the archive lacks. The logs are in build/check_archive/. Everything else goes away at the end.
 set -euo pipefail
@@ -21,7 +21,7 @@ for name; do
   case $name in debian) base=debian:13-slim ;; fedora) base=fedora:43 ;; *) echo "no system $name" >&2; exit 2 ;; esac
   logs=build/check_archive/$name
   mkdir -p "$logs"
-  docker build -q --platform linux/amd64 --build-arg BASE="$base" -t "motion-check-archive-$name" tools/check_archive > /dev/null
+  docker build -q --platform linux/amd64 --build-arg BASE="$base" -t "motion-check-archive-$name" packaging/check_archive > /dev/null
   system=$(docker run -d --init --privileged --platform linux/amd64 -v /var/lib/docker "motion-check-archive-$name")
   docker cp -q "$archive" "$system:/sources.tar.gz"
   inside() { docker exec -u user -w /home/user "$system" "$@"; }

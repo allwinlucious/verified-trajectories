@@ -1,7 +1,7 @@
 """Builds the motion library, checking its proofs, and packages it for people who have no Rattle: an archive with
 the shared library, its headers and files for CMake and pkg-config, a Python wheel and their SHA-256 sums, in build/release/. It publishes nothing.
 
-    docker compose run --rm rattle python3 tools/release.py
+    docker compose run --rm rattle python3 packaging/release.py
 
 It packages only what it has just had Bazel build from this tree, with the Rattle sources and compiler in
 build/rattle-src, and refuses unproved modules and axioms. The licenses come from the same sources. The same inputs
@@ -204,7 +204,7 @@ def main():
         "",
         (ROOT / "docs/install.md").read_text(),
     ])
-    contents = f"Wheel-Version: 1.0\nGenerator: tools/release.py\nRoot-Is-Purelib: false\nTag: {tag}\n"
+    contents = f"Wheel-Version: 1.0\nGenerator: packaging/release.py\nRoot-Is-Purelib: false\nTag: {tag}\n"
     wheel(OUT / f"{DISTRIBUTION}-{number}-{tag}.whl", info, [
         ("motion/__init__.py", (ROOT / "python/motion/__init__.py").read_bytes(), 0o644),
         ("motion/queries.py", (ROOT / "python/motion/queries.py").read_bytes(), 0o644),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One step of tools/check_archive.sh, inside its systems and in the unpacked archive. The commands come out of the
+# One step of packaging/check_archive.sh, inside its systems and in the unpacked archive. The commands come out of the
 # `sh` blocks of the docs, so that a step fails when a command there does.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -34,10 +34,10 @@ case $1 in
   crates) documented docs/reproduce.md "## The Rattle binaries" 1 "//..." ;;
   proofs) documented docs/reproduce.md "## The Rattle binaries" 2 "tests/attacks/run.sh" ;;
   stress) documented docs/reproduce.md "## The tests" 2 "tests/stress.py" ;;
-  package) documented docs/install.md "## Make the files" 1 "tools/release.py" ;;
+  package) documented docs/install.md "## Make the files" 1 "packaging/release.py" ;;
   lean-download)  # it can stand still: docs/reproduce.md says to run it again then
     for _ in 1 2 3 4 5 6; do
-      ! timeout 600 bash tools/check_archive/inside.sh lean-download-once || exit 0
+      ! timeout 600 bash packaging/check_archive/inside.sh lean-download-once || exit 0
     done
     exit 1 ;;
   lean-download-once) documented docs/reproduce.md "## The Lean proofs" 1 "cache get" '/cache get/q' ;;

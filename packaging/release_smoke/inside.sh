@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the clean container of tools/release_smoke.sh: installs as docs/install.md says.
+# Runs inside the clean container of packaging/release_smoke.sh: installs as docs/install.md says.
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 cd /tmp

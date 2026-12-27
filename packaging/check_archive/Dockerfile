@@ -1,4 +1,4 @@
-# A new user's machine for tools/check_archive.sh: Docker, git and curl, an ordinary user, and nothing of this project.
+# A new user's machine for packaging/check_archive.sh: Docker, git and curl, an ordinary user, and nothing of this project.
 ARG BASE=debian:13-slim
 FROM ${BASE}
 RUN if command -v dnf >/dev/null; then dnf install -y -q moby-engine docker-compose git curl tar gzip && dnf clean all; \

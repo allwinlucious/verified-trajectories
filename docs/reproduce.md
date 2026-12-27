@@ -16,7 +16,7 @@ crates of `rattle/` and the wrong programs that their contracts refuse:
 
 ```sh
 mkdir -p build && git archive --prefix=verified-trajectories/ -o build/sources.tar.gz HEAD
-tools/check_archive.sh build/sources.tar.gz
+packaging/check_archive.sh build/sources.tar.gz
 ```
 
 It belongs before every release, and takes about three hours for both on 15 processors, most of it for downloads and proofs.
@@ -326,7 +326,7 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 ```
 
 Bazel takes a proof from there only if all of its inputs are the same, the compiler among them. Whoever can write to the
-folder is trusted with every proof that comes from it, so nothing for a release is built with it: `tools/release.py` does not read
+folder is trusted with every proof that comes from it, so nothing for a release is built with it: `packaging/release.py` does not read
 it unless its option `--disk-cache` says so.
 
 The folder starts at about 10 GB and grows with every change that is built. Bazel's own limit for it

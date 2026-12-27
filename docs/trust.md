@@ -378,7 +378,7 @@ together, and the comparison is a test.
   have an unproved module or an axiom ([`rattle_proofs.sh`](../.github/rattle_proofs.sh)). A test of an attack whose
   program did not change is not run again either.
 - **Without that cache:** each push to `main` and each run of the workflow that is started by hand.
-  [`tools/release.py`](../tools/release.py), which makes the packages, has Bazel start from an empty folder and proves
+  [`packaging/release.py`](../packaging/release.py), which makes the packages, has Bazel start from an empty folder and proves
   everything there, the standard library too. Only its option `--disk-cache`, with which CI tries the packages, takes
   earlier proofs; a release is made without it.
 
