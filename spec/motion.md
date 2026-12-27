@@ -485,9 +485,9 @@ On the way to a target in motion the limits are raised by a hair if that avoids 
   factor of at least `1 + 2⁻¹⁰`, or exists within 7000 s where there was none.
 - `k` is the smallest for which that holds, in the sense that it does not hold for `k − 1`.
 - A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not count, because
-  it is not read: a request gets the same answer whatever that field holds. So with `v0 = 0` a move that needs a hair more than
-  7000 s is `TrajectoryDuration`, and so is a group in which no joint starts in motion. Such requests were answered before if `a0`
-  was not 0.
+  it is not read. So with `v0 = 0` a move that needs a hair more than 7000 s is `TrajectoryDuration`, and with whole cycles
+  (chapter 5) one that needs a hair more than 2 cycles takes 3. The same holds for a group in which no joint starts in motion.
+  Before, an `a0` other than 0 could get such requests raised limits, and with them an answer or a shorter motion.
 - For one joint it is never done from rest or to rest, with a zero limit, or in position control with a finite `v_max` above
   `999999999`.
 

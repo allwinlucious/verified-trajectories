@@ -351,12 +351,12 @@ TIMINGS = ((0.0, 0.0), (0.7, 0.0), (0.0, 2.0 ** -7), (0.7, 2.0 ** -7))
 OFF, LINE = motion._MODES["off"], motion._MODES["line"]
 
 
-def not_read(made):
-    """(part, field) of a C input or joint for every number that is not read."""
+def not_read(made, beside=True):
+    """(part, field) of a C input or joint for every number that is not read. `beside`: other joints of its list are on a line."""
     mode = getattr(made, "mode", None)
     if mode == OFF:
         return [(part, name) for part in ("target", "limits") for name, _ in getattr(made, part)._fields_]
-    out = [("current", "a")] if made.limits.j_max == math.inf and mode != LINE else []
+    out = [("current", "a")] if made.limits.j_max == math.inf and not (mode == LINE and beside) else []
     return out + ([("target", "p"), ("limits", "v_max"), ("limits", "v_min")] if made.control == 1 else [])
 
 
@@ -369,21 +369,24 @@ def fill(rng, part, name):
 def junk(rng, made):
     """The same C input, or array of joints, with other bits in what is not read. Without `rng` it is as it was."""
     made = type(made).from_buffer_copy(made)
-    for one in made if isinstance(made, ctypes.Array) else [made]:
-        for part, name in not_read(one) if rng else ():
+    joints = made if isinstance(made, ctypes.Array) else [made]
+    beside = sum(getattr(one, "mode", None) == LINE for one in joints) > 1
+    for one in joints:
+        for part, name in not_read(one, beside) if rng else ():
             fill(rng, getattr(one, part), name)
     return made
 
 
 def one_answer(library, made, rng):
-    """What `check`, `plan`, `replan`, `stop` and the loop, with a timing and a stop, answer for one joint."""
+    """(bytes, result codes, whether there is a plan, whether every call of the loops succeeded): what `check`, `plan`, `replan`, `stop` and the loop, with a timing and a stop, answer for one joint."""
     record = Record()
 
     def ask():
         return ctypes.byref(junk(rng, made))
     reason, raw, seconds = room(motion._Reason), room(motion._Trajectory), room(ctypes.c_double)
     record.call(library.motion_check(ask(), ctypes.byref(reason)), reason)
-    if record.call(library.motion_plan(ask(), ctypes.byref(raw)), raw) == 0:
+    planned = record.call(library.motion_plan(ask(), ctypes.byref(raw)), raw) == 0
+    if planned:
         record.call(library.motion_duration(ctypes.byref(raw), ctypes.byref(seconds)), seconds)
         held, state = motion._Held(junk(rng, made), raw), room(motion._State)
         record.call(library.motion_sample(ctypes.byref(raw), 2.0 ** -5, ctypes.byref(state)), state)
@@ -395,6 +398,7 @@ def one_answer(library, made, rng):
     if rng and made.limits.j_max == math.inf:
         fill(rng, state, "a")
     record.call(library.motion_stop(ctypes.byref(state), ctypes.byref(limits), ctypes.byref(raw)), raw)
+    loops = len(record.codes)
     for least, whole in ((0.0, 0), (0.7, 1)):
         memory, now = online._Controller(), type(made).from_buffer_copy(made)
         record.call(library.motion_controller_init(ctypes.byref(memory), 2.0 ** -7))
@@ -408,20 +412,21 @@ def one_answer(library, made, rng):
             code = library.motion_controller_update_timed(ctypes.byref(memory), ctypes.byref(asked), ctypes.byref(timing), ctypes.byref(out))
             if record.call(code, out, memory.motion) == 0 and memory.mode != online._STOPPING:
                 now.current = out.state
-    return record.done()
+    return *record.done(), planned, not any(record.codes[loops:])
 
 
 def several_answers(library, made, rng):
-    """What `plan_joints` and the loop for several joints answer, with and without a timing."""
-    record, count = Record(), len(made)
+    """The same for `plan_joints` and the loop for several joints, with and without a timing."""
+    record, count, plans, loops = Record(), len(made), [], []
     for least, cycle in TIMINGS:
         raw, cycles, place = room(motion._Move * count), room(ctypes.c_uint64), room(ctypes.c_uint32)
         settings, alone = motion._Settings(least, cycle), motion._Settings(least, cycle)
         if rng and all(one.mode in (OFF, motion._MODES["independent"]) for one in made):  # no group
             fill(rng, alone, "min_duration")
             fill(rng, alone, "cycle")
-        record.call(library.motion_plan_joints(junk(rng, made), count, ctypes.byref(alone), raw, count, ctypes.byref(cycles), ctypes.byref(place)),
-                    raw, cycles, place)
+        plans.append(record.call(library.motion_plan_joints(junk(rng, made), count, ctypes.byref(alone), raw, count, ctypes.byref(cycles),
+                                                            ctypes.byref(place)), raw, cycles, place))
+        first = len(record.codes)
         head, places, place = several._Head(), (several._Place * count)(), room(ctypes.c_uint32)
         memory, now = (ctypes.byref(head), places, count), type(made).from_buffer_copy(made)
         record.call(library.motion_joints_controller_init(*memory, 2.0 ** -7))
@@ -438,7 +443,13 @@ def several_answers(library, made, rng):
             if record.call(code, out, flags, place, *(one.now.motion for one in places)) == 0 and head.mode != online._STOPPING:
                 for one, answer in zip(now, out):
                     one.current = answer.state
-    return record.done()
+        loops += record.codes[first:]
+    return *record.done(), not any(plans), not any(loops)
+
+
+# The kinds of inputs: next to 7000 s, and those of which none is refused.
+LATE, FREE = ("late", "late group", "late alone"), ("line alone", "whole cycles")
+UNREAD = (*LATE, *FREE, "one", "several")
 
 
 def unread_inputs(rng):
@@ -454,6 +465,13 @@ def unread_inputs(rng):
             yield "late group", motion._requests([one, other])
         yield "late group", motion._requests([one, joint((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 1.0, 1.0, 10.0)])
         yield "late alone", motion._requests([one._replace(mode="independent"), joint((0.5, 0.25, 0.125), mode="off")])
+    # A hair more than 2 s, so a whole number of cycles only under raised limits.
+    hair = joint((0.0, 0.0, 0.0), (math.nextafter(1.5, 2.0), 1.0, 0.0), 1.0, 1.0)
+    yield "whole cycles", motion._request(hair.current, hair.target, hair.v_max, hair.a_max, hair.j_max, hair.control)
+    yield "whole cycles", motion._requests([hair])
+    yield "whole cycles", motion._requests([hair, joint((0.0, 0.0, 0.0), (0.5, 0.0, 0.0), 1.0, 1.0, 10.0)])
+    yield "line alone", motion._requests([hair._replace(mode="line")])
+    yield "line alone", motion._requests([hair._replace(mode="line"), joint((0.0, 0.0, 0.0), (0.5, 0.0, 0.0), 1.0, 1.0, 10.0)])
     cases = [c for _, _, c in check_library.cases()] + [c for c, _ in check_library.refusals()]
     cases += [dict(current=(0.0, 0.0, 0.0), target=(1.0, 0.75, 0.0), v_max=1.0, a_max=1.0, j_max=j, control=control, v_min=-0.5, a_min=-0.25)
               for control, j in (("velocity", 20.0), ("velocity", math.inf), ("position", math.inf))]
@@ -479,23 +497,25 @@ def unread_inputs(rng):
             yield "several", made
 
 
-def unread(library, times=6):
-    """(failures, counts): the answers with other bits in what is not read."""
-    rng, failures, counts = random.Random(199), [], {}
-    for kind, made in unread_inputs(random.Random(198)):
-        answer = several_answers if isinstance(made, ctypes.Array) else one_answer
-        plain = answer(library, made, None)
-        planned = plain[1][0 if isinstance(made, ctypes.Array) else 1] == 0
-        ok, total = counts.get(kind, (0, 0))
-        counts[kind] = (ok + planned, total + 1)
-        for n in range(times):
-            other = answer(library, made, rng)
-            if other != plain:
-                at = next((i for i, (x, y) in enumerate(zip(plain[1], other[1])) if x != y), "none")
-                failures.append(f"{kind}: other bits in what is not read change the answer ({other[1][:3]} for {plain[1][:3]}, first code that "
-                                f"differs: {at}): {bytes(made).hex()}")
-                break
-    failures += [f"of the inputs '{kind}' {ok} of {total} are planned" for kind, (ok, total) in counts.items() if ok in (0, total)]
+def answers(library):
+    """What `unread` asks: the answers of this library for one joint or for several."""
+    return lambda made, rng: (several_answers if isinstance(made, ctypes.Array) else one_answer)(library, made, rng)
+
+
+def unread(answer, inputs, times=6):
+    """(failures, counts): the answers with other bits in what is not read. By kind of input the counts are those with a plan, those whose
+    loops succeeded in every call, and all."""
+    rng, failures, counts = random.Random(199), [], {kind: (0, 0, 0) for kind in UNREAD}
+    for kind, made in inputs:
+        plain = answer(made, None)
+        counts[kind] = tuple(map(sum, zip(counts[kind], (plain[2], plain[3], 1))))
+        if any(answer(made, rng) != plain for _ in range(times)):
+            failures.append(f"{kind}: other bits in what is not read change the answer: {bytes(made).hex()}")
+    for kind, (planned, looped, total) in counts.items():
+        if not planned or not looped:
+            failures.append(f"of the {total} inputs '{kind}' {planned} have a plan and {looped} a loop that succeeds")
+        elif kind not in FREE and planned == total:
+            failures.append(f"no input '{kind}' is refused")
     return failures, counts
 
 
@@ -529,7 +549,7 @@ def main():
     failures, overlaps, first = repeat(todo)
     counts = answered(first)
     failures += one_sided(counts)
-    changed, tried = unread(library)
+    changed, tried = unread(answers(library), unread_inputs(random.Random(198)))
     failures += changed
     for failure in failures[:25]:
         print("FAIL", failure)
@@ -538,7 +558,7 @@ def main():
     print(f"{len(todo)} jobs of {calls} calls (every call succeeded/all: {kinds}), each once alone and {ROUNDS} "
           f"times on each of {THREADS} threads; {overlaps} jobs began while another was under way; "
           f"{time.perf_counter() - started:.1f} s")
-    print(f"other bits in what is not read (planned/all: {', '.join(f'{kind} {ok}/{total}' for kind, (ok, total) in tried.items())})")
+    print(f"other bits in what is not read (planned/looped/all: {', '.join(f'{kind} {"/".join(map(str, n))}' for kind, n in tried.items())})")
     print(f"{len(failures)} failures")
     return 1 if failures else 0
 

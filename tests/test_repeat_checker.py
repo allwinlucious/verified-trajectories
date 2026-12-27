@@ -1,4 +1,6 @@
 """tests/check_repeat.py passes jobs that repeat and fails on every way of not repeating, and on a run that tests too little."""
+import random
+import struct
 import threading
 import time
 import unittest
@@ -159,6 +161,39 @@ class Kinds(unittest.TestCase):
         self.assertEqual(record.call(0, b"ab", b"c"), 0)
         self.assertEqual(record.call(7), 7)
         self.assertEqual(record.done(), (b"\x00\x00\x00\x00abc\x07\x00\x00\x00", (0, 7)))
+
+
+class Unread(unittest.TestCase):
+    """A joint without a jerk limit, in velocity control, so with four numbers that are not read."""
+    MADE = check_repeat.motion._request((0.0, 0.0, 0.0), (0.0, 1.0, 0.0), 1.0, 1.0, float("inf"), "velocity")
+
+    def failures(self, read, kinds=check_repeat.UNREAD, looped=True):
+        """Of a library that answers with what `read` takes from its input, and refuses every second input."""
+        inputs = [(kind, type(self.MADE).from_buffer_copy(self.MADE)) for kind in kinds for _ in range(2)]
+        refused = {id(made) for _, made in inputs[1::2]}
+
+        def answer(made, rng):
+            return bytes(read(check_repeat.junk(rng, made))), (0,), id(made) not in refused, looped
+        return check_repeat.unread(answer, inputs)[0]
+
+    def test_a_library_that_reads_only_what_it_should_passes(self):
+        self.assertEqual(self.failures(lambda made: struct.pack("<4d", made.current.v, made.target.v, made.limits.a_max, made.limits.j_max)), [])
+
+    def test_a_library_that_reads_another_field_fails(self):
+        for part, name in (("current", "a"), ("target", "p"), ("limits", "v_max"), ("limits", "v_min")):
+            failures = self.failures(lambda made: struct.pack("<d", getattr(getattr(made, part), name)))  # noqa: B023
+            self.assertTrue(any("change the answer" in f for f in failures), (part, name))
+
+    def test_a_missing_kind_or_a_loop_that_never_succeeds_fails(self):
+        self.assertEqual(self.failures(lambda made: b"x", kinds=check_repeat.UNREAD[1:]), ["of the 0 inputs 'late' 0 have a plan and 0 a loop that succeeds"])
+        self.assertEqual(len(self.failures(lambda made: b"x", looped=False)), len(check_repeat.UNREAD))
+
+    def test_the_acceleration_of_a_joint_on_a_line_beside_another_stays(self):
+        line = check_repeat.motion.Joint((0.0, 0.0, 0.5), (1.0, 0.0, 0.0), 1.0, 1.0, mode="line")
+        for count in (1, 2):
+            made = check_repeat.motion._requests([line] * count)
+            same = all(one.current.a == 0.5 for n in range(20) for one in check_repeat.junk(random.Random(n), made))
+            self.assertEqual(same, count == 2)
 
 
 if __name__ == "__main__":

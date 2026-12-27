@@ -893,7 +893,7 @@ not cost a detour (owner's decision, 2026-12-25). At the target this is the tole
    So a start that misses a limit by more than `2.3·10⁻¹³` is accepted up to `10⁻¹²`, as ever, but gets no raise. Reason: from such a start no bound of `10⁻¹²` on the whole motion could be kept.
 4. **No more than needed.** `k` is such that the answer for `k` counts and that for `k − 1` does not (for `k = 1`, the limits as given). A bisection finds it in 10 steps.
    If the answer for 1024 does not count, nothing is raised.
-5. **Only on the way to a target in motion.** With `vf = af = 0` nothing is raised, and neither with `v0 = a0 = 0`: a joint at rest is not on the way of a motion that a sample could have
+5. **Only on the way to a target in motion.** With `vf = af = 0` nothing is raised, and neither with `v0 = a0 = 0` or, without a jerk limit, `v0 = 0`: a joint at rest is not on the way of a motion that a sample could have
    missed by its rounding. So a plan from rest or to rest is the single solve that it was. In a group some joint has to start in motion and some target has to be in motion.
 6. **Only with room below `1e9`.** In position control `v_max` has to be `∞` or at most `999999999`. With a finite limit beyond that nothing is raised.
 
