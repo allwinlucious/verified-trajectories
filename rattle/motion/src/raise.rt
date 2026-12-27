@@ -154,8 +154,8 @@ fn saves(slow: &Result<Trajectory, Error>, quick: &Trajectory) -> bool
 const SHARE: u64 = 1151796703139985410;
 
 // Whether no motion under the raised limits `wider` arrives early enough to count against `slow`, which one test tells instead of a solve.
-// False says nothing. Only motions with a jerk limit are tested, and none next to a jump: there the solver may answer for a distance next to
-// the given one, sooner than any motion over that.
+// False says nothing. Only motions in position control with a jerk limit are tested, and none next to a jump: there the solver may answer
+// for a distance next to the given one, sooner than any motion over that.
 #[total]
 fn hopeless<level l>(wider: &Input, slow: &Result<Trajectory, Error>) -> bool
     where l >= 1, logic l
@@ -182,15 +182,16 @@ fn hopeless<level l>(wider: &Input, slow: &Result<Trajectory, Error>) -> bool
     let f = wider.target.a.to_bits();
     let v = wider.limits.v_max.to_bits();
     let a = wider.limits.a_max.to_bits();
-    let down = held.flip == 1;
     let d = near::sub(&near::decode(pf), &near::decode(p0));
-    if guess::aside(near::lead(&d), p0, pf, u, b, w, f, a, j, Some((down, (held.w0, held.w1, held.w2, held.w3, held.w4)))).0 != 0 {
+    // With an endless hold every motion that ends next to the target is found, also those that take longer than `slow`.
+    if guess::aside(near::lead(&d), p0, pf, u, b, w, f, a, j, Some((false, (0, 0, INFINITY, 0, 0)))).0 != 0 {
         return false;
     }
     // The duration of `slow`, times its jerk.
     let ends = near::sub(&near::decode(held.af), &near::decode(held.a0));
     let ramps = near::times(&near::constant(2, 0), &near::plus(&near::decode(held.w0), &near::decode(held.w1)));
     let holds = near::plus(&near::decode(held.w2), &near::plus(&near::decode(held.w3), &near::decode(held.w4)));
+    let down = held.flip == 1;
     let long = near::plus(&near::plus(&ramps, &holds), &if down { near::minus(ends) } else { ends });
     let end = near::plus(&near::times(&near::constant(SHARE, 60), &long), &near::constant(1, 1000));
     match near_solve::early(&d, &near::decode(u), &near::decode(b), &near::decode(w), &near::decode(f), &near::decode(v), &near::decode(a),

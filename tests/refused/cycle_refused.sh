@@ -224,19 +224,31 @@ accepted "a search on enclosures that reports 1 wherever it stops without a word
 
 # ---- The test that lets `plan` leave out the solve under raised limits (src/raise.rt).
 next_package motion
+# The share of the time that is asked for stands in the program and in the proof, and is changed in both. So these trials fail or pass at
+# the arithmetic of `too-late`, and not because the two differ.
+share() {
+  change proofs/Early.antt "share = 1151796703139985410 //" "share = $1 //" || failures=$((failures + 1))
+}
 # A motion of a third of the time saves enough, but does not arrive in a quarter of it.
-refused "a raise given up because nothing arrives in a quarter of the time" "raise-hopeless-returns" src/raise.rt \
+share 288230376151711744
+refused "a raise given up because nothing arrives in a quarter of the time" "too-late" src/raise.rt \
   "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 288230376151711744;"
 # The solver's row can be shorter than the least time by its rounding, so the bare 1024 / 1025 is not enough.
-refused "a raise given up at the bare share of the time" "raise-hopeless-returns" src/raise.rt \
+share 1151796703138937857
+refused "a raise given up at the bare share of the time" "too-late" src/raise.rt \
   "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 1151796703138937857;"
+# A larger share gives up less often.
+share 1151796703139985411
+change src/raise.rt "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 1151796703139985411;" || failures=$((failures + 1))
+accepted "a raise given up at a share that is larger by 2^-60"
+# Next to a sampled state whose limits miss it by a rounding a raise saves most of the time (tests/attacks/late), and both of these give it up.
 refused "a raise given up because some motion arrives early enough" "raise-hopeless-returns" src/raise.rt \
   "        Some(late) => late," "        Some(late) => !late,"
 refused "a raise given up where the enclosures do not tell" "raise-hopeless-returns" src/raise.rt \
   "        Some(late) => late,
         None => false," "        Some(late) => late,
         None => true,"
-# The mirrored row starts and ends at the negated accelerations.
+# The mirrored row starts and ends at the negated accelerations, so its length would be too small where the acceleration falls.
 refused "a length of the held motion that forgets the mirror" "raise-hopeless-returns" src/raise.rt \
   "&if down { near::minus(ends) } else { ends }" "&ends"
 
@@ -294,4 +306,4 @@ refused "plan that answers InvalidInput" "motion-plan-returns" src/motion.rt \
     // A quotient clearly below 7000"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 45 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 46 ]
