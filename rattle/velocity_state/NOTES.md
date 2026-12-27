@@ -1,6 +1,6 @@
 # Velocity control from any state, and position control without a jerk limit
 
-The crate meets [the spec](../../spec/velocity-state-1dof.md) over its whole range: any finite velocities, limits in
+The crate solves [the ramp problem](../../docs/math.md#the-ramp-problem) over its whole range: any finite velocities, limits in
 `[1e-6, 1e9)`, end accelerations within the limit, moves of at most `7e3 s`, and everything else rejected with
 `ErrorInvalidInput` or `ErrorTrajectoryDuration`.
 
@@ -29,7 +29,7 @@ outside the contract.
 * `Fastest` compares the exact duration sum T with the attained real minimum T*. In [Motion.antt](lemmas/Motion.antt),
   `least` integrates affine acceleration bounds to compare a three-phase witness with every admissible competitor.
   [Bridge.antt](proofs/Bridge.antt) constructs the witness times and reflects both the witness and competitors when
-  the first jerk is negative. The spec explains the correspondence with Lean's `VelocityState1D.fastest_isLeast`.
+  the first jerk is negative. [From Lean to AnTT](../../docs/lean-to-antt.md#velocity_state) explains the correspondence with Lean's `VelocityState1D.fastest_isLeast`.
 
 One more clause, `exact`, says which profile it is, since `Safe` and `Fastest` alone also admit wrong ones: for a small move
 under a large limit, standing still for the optimal duration or moving backwards.
@@ -48,7 +48,7 @@ the move away, when every motion for the one asked for takes at least `(1 + 2⁻
 ## Limits per direction
 
 `fastest_directional(v0, a0, vf, af, a_min, a_max, j_max)` keeps the acceleration within `a_min ≤ a ≤ a_max`, with
-`a_min` negative ([the spec](../../spec/velocity-state-1dof.md#limits-per-direction)). The binary reads it as
+`a_min` negative ([the spec](../../spec/motion.md#programs-for-limits-per-direction)). The binary reads it as
 `id vdir v0 a0 vf af a_min a_max j_max` and prints the same row as for `vstate`.
 
 It is the same program. `sides_counted` takes the two limits as positive words, `low` for `|a_min|` and `a` for
@@ -117,8 +117,8 @@ way fails, except the direct ramp next to a jump where Ruckig's detour is the le
 ## The protective stop with limits per direction
 
 `stop_directional(v0, a0, v_min, v_max, a_min, a_max, j_max)` is the fastest stop within `v_min ≤ v ≤ v_max` and
-`a_min ≤ a ≤ a_max` ([the spec](../../spec/velocity-state-1dof.md#the-protective-stop-under-limits-per-direction), with
-the reason for this choice). The binary reads it as `id sdir v0 a0 v_min v_max a_min a_max j_max`. It is
+`a_min ≤ a ≤ a_max` ([the spec](../../spec/motion.md#promise-a-stop-keeps-the-speed-limits-exactly), and
+[the reason for this choice](../../docs/math.md#braking)). The binary reads it as `id sdir v0 a0 v_min v_max a_min a_max j_max`. It is
 `sides_counted` with the target `(0, 0)` behind a test of the start. [`brake`](../brake) is unchanged and stays the
 stop for one limit in both directions.
 
@@ -151,7 +151,7 @@ The motion library uses this stop ([`sides.rt`](../motion/src/sides.rt)).
 
 ## Position control without a jerk limit
 
-A move with limits on the speed and the acceleration is the same problem one derivative lower ([spec](../../spec/position-state-1dof.md#who-answers-it)):
+A move with limits on the speed and the acceleration is the same problem one derivative lower ([why](../../docs/math.md#the-ramp-problem)):
 the displacement is the change, the speeds at the ends are `a0` and `af`, `v_max` is the limit `a` and `a_max` the rate `j`. Until 2026-12-26 a second
 crate, `position_state`, held a copy of this code and proof for it.
 
@@ -163,7 +163,7 @@ from the one for two limits (`between_same`, `words_same`). The contract is `Bet
 
 The binary reads `id pstate D v0 vf v_max a_max` and prints `id ok d1 d2 d3 k p_end v_end`: `fastest` for a change from 0 to `D`, replayed from `(p, v) = (0, v0)`.
 
-There is no function for a given duration: the last acceleration of a row is fixed to `−k`, which not every feasible duration fits (the spec has the details);
+There is no function for a given duration: the last acceleration of a row is fixed to `−k`, which not every feasible duration fits;
 [`fixed_duration_state`](../fixed_duration_state/NOTES.md) answers that.
 
 Compared with the crate before, the rows `pstate` are the same text on 118,208 cases (20,352 generated, 60,000 over the whole range, 37,856 at its edges),
@@ -200,7 +200,7 @@ nothing is claimed, chooses where to probe, so a phase usually takes two compari
 test.
 
 `fastest_counted` is `fastest` with two counters: the words that its searches tried, at most 837, and the steps of all its exact numbers, those of the checks of the limits included, **at most 4,241,982**
-([what a step is](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). That is three solves and the checks next to a jump of the least time.
+([what a step is](../../docs/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). That is three solves and the checks next to a jump of the least time.
 With a target acceleration of 0, as in every stop, there is no such jump: one solve, at most 279 words and **1,395,792** steps (`single`).
 An answer has tried two words or more, and each word costs a step or more. The proofs are in [Steps.antt](proofs/Steps.antt).
 `fastest_directional_counted` has the same counters and the same clauses with higher limits, because a last ramp may have to be shortened: at most 1,026 words and **4,527,183** steps, and with a target
@@ -288,7 +288,7 @@ at T*, the largest errors were 1.54 ulp for this binary (`vs10004_rand`) and 8.1
 
 ## Near a jump of `T*`
 
-Where the two accelerations have the same sign, `T*` jumps just past the direct ramp. The spec's "Near a jump of `T*`" allows the answer
+Where the two accelerations have the same sign, `T*` jumps just past the direct ramp. [The spec](../../spec/motion.md#promise-a-target-next-to-a-jump) allows the answer
 for a velocity change `e` a rounding error away there, on the near side of the jump. `exactly` is the solver without that rule and keeps
 its contract. `ramps::guess::aside` estimates in floating point whether the velocity change lies just past the jump, and nothing is
 claimed about it: a wrong estimate only keeps the exact answer. `nearby` then solves for `e`, the velocity change of the direct ramp rounded to the
@@ -301,6 +301,6 @@ next word away from 0 (`ramps::jump::ramp_word_counted`, unproved; the tests bel
 * `ramps::jump::saves_counted`, twice: the phases are shorter than the exact answer (or 7000 s) by more than 2⁻⁹ of their time, and shorter than the answer for
   that next word. So the least time jumps there by that much.
 
-The proof is in `proofs/Near.antt`. The rule is of 2026-12-24 and the third one: the spec tells what the two before it let through. The wrong programs are in
+The proof is in `proofs/Near.antt`. The rule is of 2026-12-24 and the third one. The wrong programs that the two before it let through are in
 [`elsewhere.rt`](../../tests/attacks/velocity_state/src/elsewhere.rt) and [`two_ends.rt`](../../tests/attacks/velocity_state/src/two_ends.rt).
 For a position, `e` is the displacement of the direct ramp, and the rule is the same.

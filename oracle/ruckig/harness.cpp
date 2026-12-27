@@ -34,7 +34,7 @@
 //                                state, and the least and greatest velocity and acceleration of 2000 samples)
 //                              id result duration t_limits t_within a_out v_out j_out  (recovery: from when v
 //                                and a stay inside, from when the settled speed does too, and until then the
-//                                excess over the recovery bounds 2 and 3 of spec/limits-and-durations.md and
+//                                excess over the bounds of a way back in spec/motion.md, chapter 4, and
 //                                over the jerk limit, the last as a change of acceleration)
 //
 // With `--time-solver REPS`, reads all cases into memory first, then times only `otg.calculate`

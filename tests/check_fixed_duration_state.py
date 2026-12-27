@@ -1,4 +1,4 @@
-"""Cases and an exact checker for rattle/fixed_duration_state (spec/fixed-duration-state.md).
+"""Cases and an exact checker for rattle/fixed_duration_state (spec/motion.md, "one joint in a given duration").
 
     python tests/check_fixed_duration_state.py cases [N [SEED]] > build/fixed_state.txt
     python tests/check_fixed_duration_state.py check CASES RESULTS

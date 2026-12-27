@@ -1,5 +1,5 @@
 """Cases and an exact checker for `movingdirectional`: several joints with limits per direction in the first
-duration that all of them can do (rattle/moving_axes_general, spec/fixed-duration-general.md).
+duration that all of them can do (rattle/moving_axes_general, spec/motion.md, chapter 9).
 
     python tests/check_moving_directional.py cases [N [SEED]] > build/moving_directional.txt
     python tests/check_moving_directional.py joints CASES RESULTS > build/moving_directional_joints.txt
@@ -12,7 +12,7 @@ fixed_duration_general_cli says of them. `equal` writes the cases whose joints a
 directions as `movinggeneral` requests, and EQUAL_RESULTS is what moving_axes_general_cli says of those. The checker
 runs no program.
 
-"A joint has an exact motion at T" means that the table of the spec ("The exact row") has a number other than 0 for
+"A joint has an exact motion at T" means that the table in the contract (`exact_side` of rattle/fixed_duration_general/specs/DirectionalTable.antt) has a number other than 0 for
 both directions, at exactly this T and exactly the target, with no allowance. `check` requires of each answer:
 
 * `ok n T ...`: T is a binary64 number in [0, 7000]; the text of each joint is, byte for byte, the answer of the
@@ -516,7 +516,7 @@ def check_line(joints, words, answers=None, reference=None, seen=None):
 # --- cases -----------------------------------------------------------------------------------------------
 
 GAP = (0., 0., 1., 0., 1., -2., 4., -1., 2., 1.)           # durations: 0 s, and 4 s and more
-THIRD = (2 / 27, 0., 1., .5, 2., -1., 10., -1., 2., 3.)    # the spec's example with D rounded: no motion at 1/3 s, 5/3 s and more
+THIRD = (2 / 27, 0., 1., .5, 2., -1., 10., -1., 2., 3.)    # the example of docs/verified-code.md with D rounded: no motion at 1/3 s, 5/3 s and more
 ALONE = (.5, 1., 0., 2.5, 9., -1., 10., -9., 10., 27.)     # 1/3 s alone, which is no binary64 number, then 0.8816 s and more
 SHORT = (.25, 0., 0., 0., 0., -1., 2., -1., 2., 1.)        # from rest to rest, 2 s and more
 LEVEL = (1., 0., 0., 0., 0., -1., 1., -1., 1., 1.)         # equal limits, 3.17 s and more

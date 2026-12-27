@@ -1,6 +1,6 @@
 # Velocity crate
 
-The crate meets [the spec](../../spec/velocity-1dof.md) over its whole range: any finite velocities, limits of
+The crate solves [velocity control without a jerk limit](../../docs/math.md#velocity-control-without-a-jerk-limit) over its whole range: any finite velocities, limits of
 magnitude in `[1e-6, 1e9)`, durations of at most `7e3 s`, and everything else rejected with
 `ErrorInvalidInput` or `ErrorTrajectoryDuration`.
 
@@ -99,6 +99,6 @@ Bazel's `up-to-date` lines, because the macro's rule is not of kind
 `rattle_binary`. Job `rattle-prove-20261220-054316` on Modal proved and built the
 crate again, then ran all 81,079 cases. `tests/check.py --strict` passed every
 guarantee, including the then-unproved optimality-proof items. The worst case was 0.92 ulp from
-the exact optimal time. Six cases first failed guarantee 7: their `T*` is below
+the exact optimal time. Six cases first failed the bound on the duration: their `T*` is below
 the smallest `f64`, so the spec gained an underflow term. Binary sha256:
 `c0d8e7424e263c238a6b5f3ea1a315f9fd537f812801bf23700dfe980304dd16`.

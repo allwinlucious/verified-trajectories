@@ -1,7 +1,7 @@
 # All joints of a group, in any state of motion
 
 `together(inputs, pace)` turns the inputs of the library into questions for [`durations`](../durations/NOTES.md), and its answers into motions with [`shared_motion`](../shared_motion/NOTES.md).
-[spec/group-motion.md](../../spec/group-motion.md#all-joints-of-a-group) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT.
+[The specification](../../spec/motion.md#promise-arriving-together) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT.
 
 ## What is proved
 

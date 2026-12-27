@@ -1,4 +1,4 @@
-"""Tests plans from a state outside the limits (spec/start-outside.md) through python/motion, in exact fractions.
+"""Tests plans from a state outside the limits (spec/motion.md, chapter 4) through python/motion, in exact fractions.
 
     python3 tests/check_outside.py                                      the exact checks
     python3 tests/check_outside.py cases > build/outside.txt            the same starts, for oracle/ruckig
@@ -6,8 +6,8 @@
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. What is checked for each start:
   - the least time back within the limits, worked out here from the closed form in tests/check_recovery.py;
-  - before it: the jerk or the acceleration is at its limit or 0, and the speed keeps to bound 3 of
-    spec/limits-and-durations.md, section 2, from the samples;
+  - before it: the jerk or the acceleration is at its limit or 0, and the speed keeps to the bounds of
+    "the way back gets no worse" there, from the samples;
   - from then on every limit, at many times, up to the relative 1e-12 that the library allows at a start;
   - no jump between the parts: neighbouring samples on both sides of the seam;
   - the start and the target, and what `check` says of the start;
@@ -129,7 +129,7 @@ def check(motion, c, met):
         t = seam * k / 12
         s = plan.sample(t)
         if control == "position":
-            require(low - 1e-9 * abs(low) <= s.v <= top + 1e-9 * abs(top), "bound 3 of the speed", c, t, s)
+            require(low - 1e-9 * abs(low) <= s.v <= top + 1e-9 * abs(top), "the bound of the speed", c, t, s)
         require(abs(s.a) <= ends * (1 + 1e-12), "the acceleration leaves its range", c, t, s)
         require(plan.jerk(t) in ((0.0,) if j == INF else (-j, 0.0, j)), "jerk", c, t, plan.jerk(t))
 

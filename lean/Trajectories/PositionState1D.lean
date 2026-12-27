@@ -1,7 +1,7 @@
 /-
 Time-optimal position control of one axis from any state `(p0, v0)` to any target `(pf, vf)`,
 under symmetric velocity and acceleration limits `|v| ≤ vMax`, `|a| ≤ aMax`
-(spec/position-state-1dof.md).
+(docs/math.md, chapter 2).
 
 Write `D = pf - p0` for the signed displacement. A motion of duration `T ≥ 0` is its velocity
 `v` on `[0, T]`: `v 0 = v0`, `v T = vf`, `|v| ≤ vMax`, `|v s - v r| ≤ aMax * |s - r|`, and
@@ -272,14 +272,14 @@ theorem exists_motion_iff_envelopes (hv : 0 < vMax) (ha : 0 < aMax)
   rw [moves_iff hv ha, Ramp.exists_moves_iff (abs_le.1 hv0) (abs_le.1 hvf), Ramp.least,
     Limits.mirror_symmetric, tMin_eq, most_eq, most_eq, dMin]
 
-/-- **Optimality (`spec/position-state-1dof.md`).** `tStar` is the least duration of any valid
+/-- **Optimality.** `tStar` is the least duration of any valid
 motion from `(p0, v0)` to `(p0 + D, vf)` within `|v| ≤ vMax` and `|a| ≤ aMax`. -/
 theorem fastest_isLeast (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (hvf : |vf| ≤ vMax) :
     IsLeast {T | ∃ v, Moves D v0 vf vMax aMax T v} (tStar D v0 vf vMax aMax) := by
   simp_rw [moves_iff hv ha, ← tStar_eq hv ha]
   exact Ramp.fastest_isLeast (abs_le.1 hv0) (abs_le.1 hvf)
 
-/-- **Attainment (`spec/position-state-1dof.md`).** For every state within the velocity limits,
+/-- **Attainment.** For every state within the velocity limits,
 there exists a valid motion of duration `tStar` covering `D`. -/
 theorem exists_motion (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) (hvf : |vf| ≤ vMax) :
     ∃ v, Moves D v0 vf vMax aMax (tStar D v0 vf vMax aMax) v :=
@@ -324,7 +324,7 @@ private lemma mem_gap_iff (hv : 0 < vMax) (ha : 0 < aMax) (hv0 : |v0| ≤ vMax) 
     · rwa [leave_eq]
     · rwa [right hD (hq.2 q)]
 
-/-- **Exact characterization of all feasible durations (`spec/position-state-1dof.md`).**
+/-- **Exact characterization of all feasible durations.**
 A motion of duration `T` exists if and only if `T ≥ tStar` and `T` does not lie in the open
 blocked interval `(T1, T2)` (which can occur only when `v0` and `vf` have the same strict sign). -/
 theorem exists_motion_iff (hv : 0 < vMax) (ha : 0 < aMax)

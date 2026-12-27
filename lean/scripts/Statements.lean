@@ -274,7 +274,7 @@ def main : CommandElabM Unit := do
     return out.stdout
   let lines := diff.splitOn "\n"
   let diff := "\n".intercalate (lines.take 400) ++ (if lines.length > 400 then "\n(diff cut at 400 lines)" else "")
-  throwError m!"the Lean statements differ from {record}:\n{"\n".intercalate (differ.toArray.qsort (· < ·)).toList}\n\n{diff}\n\nIf this is meant, give the reason in spec/ and run, in lean/:\n  docker compose run --rm -e LEAN_STATEMENTS=update lean lake env lean scripts/Statements.lean"
+  throwError m!"the Lean statements differ from {record}:\n{"\n".intercalate (differ.toArray.qsort (· < ·)).toList}\n\n{diff}\n\nIf this is meant, give the reason in spec/motion.md or docs/math.md and run, in lean/:\n  docker compose run --rm -e LEAN_STATEMENTS=update lean lake env lean scripts/Statements.lean"
 
 end StatementLock
 

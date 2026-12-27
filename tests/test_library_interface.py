@@ -590,7 +590,7 @@ class CInterface(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "needs glibc's fesetround")
     def test_other_rounding_modes(self):
         """The proofs take round to nearest. Under another mode every input is refused for that, also one that is wrong itself, and
-        nothing is written. Afterwards it gets its usual answer. Before spec/floating-point-settings.md these inputs were answered."""
+        nothing is written. Afterwards it gets its usual answer."""
         c = ctypes.CDLL(None)
         rng = random.Random(505)
         written = bytes(motion._Trajectory(model.MARK, model.MARK, (ctypes.c_uint64 * 13)(*[model.MARK]*13), model.MARK, model.MARK))

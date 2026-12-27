@@ -1,5 +1,5 @@
 /-
-Time-optimal blends through a corner (spec/blend.md).
+Time-optimal blends through a corner (docs/blends.md).
 The calibration bounds time in any admissible projection direction. At full
 speed two arcs separated by a straight attain the bound along the tangent.
 -/

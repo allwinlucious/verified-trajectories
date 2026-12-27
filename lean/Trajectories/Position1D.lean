@@ -1,6 +1,6 @@
 /-
 Time-optimal position control of one axis, rest to rest, under a velocity and an acceleration limit
-(spec/position-1dof.md).
+(docs/math.md, chapter 2).
 
 The axis covers a distance `D ≥ 0`, starting and ending at rest. A motion is its velocity `v` on `[0, T]`:
 `v 0 = 0`, `v T = 0`, `|v| ≤ vMax`, and `v` changes no faster than `aMax`, i.e.
@@ -201,7 +201,7 @@ lemma two_sqrt_le_add_div (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
   nlinarith [sq_nonneg (aMax * Real.sqrt (D / aMax) - vMax),
     congrArg (fun x : ℝ => aMax * x) hs]
 
-/-- **spec/position-1dof.md, `fastest`.** `tStar` is the least time in which a rest-to-rest motion
+/-- **The fastest motion.** `tStar` is the least time in which a rest-to-rest motion
 within the velocity and acceleration limits covers the distance `D`. -/
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) :
     IsLeast {T | ∃ v, Moves D vMax aMax T v} (tStar D vMax aMax) := by

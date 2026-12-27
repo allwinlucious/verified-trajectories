@@ -1,4 +1,4 @@
-"""Cases and an exact checker for rattle/recovery (spec/recovery-1dof.md).
+"""Cases and an exact checker for rattle/recovery (docs/math.md, chapter 5).
 
     python tests/check_recovery.py cases [N [SEED]] > build/recovery.txt
     python tests/check_recovery.py check CASES RESULTS
@@ -105,11 +105,11 @@ def physical(state, d1, d2):
     a1 = a0 - j * r
     v1 = v0 + (a0 + a1) * r / 2
     v2 = v1 + a1 * h
-    # conditions 2 and 3 at the end of the ramp, exactly
+    # the bounds of the acceleration and the speed at the end of the ramp, exactly
     require(min(n, a0 + j * r) <= a1 <= max(p, a0 - j * r), "acceleration bound")
     require(min(2 * j * lo, 2 * j * v0 - max(-a0, 0) ** 2) <= 2 * j * v1
             <= max(2 * j * hi, 2 * j * v0 + max(a0, 0) ** 2), "velocity bound")
-    # condition 4, up to what rounding the two phases of this profile can have changed
+    # within the limits at the end, up to what rounding the two phases of this profile can have changed
     slip = j * gap(r)
     tol = (abs(a1) + slip) * (2 * gap(r) + gap(h)) + slip * h
     require(n <= a1, "ends below the acceleration limit")
@@ -120,7 +120,7 @@ def physical(state, d1, d2):
 
 def pinned(phases, d1, d2):
     """`Pinned`: the ramp and the hold are, each on its own, those of the exact fastest recovery rounded down.
-    The exact fastest recovery of the ramp and hold form is unique, and is the table of the spec."""
+    The exact fastest recovery of the ramp and hold form is unique, and is the table of docs/math.md, chapter 5."""
     r, x, h = phases
     ramp, hold = Q(d1), Q(d2)
     require(sign(ramp - r, -1, x) <= 0, "the ramp is longer than the fastest recovery's")
@@ -137,7 +137,7 @@ def fastest(phases, d1, d2):
 
 
 def check_profile(state, rising, phases, d1, d2):
-    """The guarantees of spec/recovery-1dof.md for the phases d1, d2, with exact arithmetic."""
+    """The guarantees of the contract for the phases d1, d2, with exact arithmetic."""
     physical(mirror(*state) if rising else state, d1, d2)
     pinned(phases, d1, d2)
     fastest(phases, d1, d2)
@@ -188,7 +188,7 @@ def edge_cases():
     step = math.nextafter
     wide_v = (-1e8, 1e8, -1.0, 1.0, 1.0)
     yield from [
-        # the two cases of spec/limits-and-durations.md: 1.5 s and 3.5 s
+        # two cases with a known least time: 1.5 s and 3.5 s
         (2.0, 0.0, *ONES), (0.0, 2.0, *ONES), (-2.0, 0.0, *ONES), (0.0, -2.0, *ONES),
         # within the limits, on them, and one step outside
         (0.0, 0.0, *ONES), (1.0, 0.0, *ONES), (0.5, 1.0, *ONES), (-0.5, -1.0, *ONES), (1.0, -1.0, *ONES),
@@ -354,8 +354,8 @@ def oracle_rows(case):
 
 def read_oracle(path, expected):
     """The harness rows by id: None for an error of Ruckig, else (duration, from when the velocity and the
-    acceleration stay inside, from when the state stays within the limits, and the largest excess over bound 2,
-    over bound 3 and over the jerk limit before that). Every expected id must be there once, and nothing else."""
+    acceleration stay inside, from when the state stays within the limits, and the largest excess over the bound of the
+    acceleration, over that of the speed and over the jerk limit before that). Every expected id must be there once, and nothing else."""
     table = {}
     for lineno, words in rows(path):
         name = words[0]
@@ -376,16 +376,16 @@ def read_oracle(path, expected):
 
 
 def past_bounds(case, a_out, v_out, j_out):
-    """Which of the recovery conditions 1 to 3 the sampled trajectory passes, each on its own scale."""
+    """Which conditions of a recovery on the way the sampled trajectory passes, each on its own scale."""
     v0, a0, lo, hi, n, p, j = case
     accelerations, velocities = max(abs(a0), p, -n), max(abs(v0), hi, -lo)
     notes = []
     if j_out > 1e-9 * accelerations:
         notes.append(f"the jerk limit, by {j_out:.3g} in acceleration")
     if a_out > 1e-9 * accelerations:
-        notes.append(f"bound 2 by {a_out:.3g}")
+        notes.append(f"the bound of the acceleration by {a_out:.3g}")
     if v_out > 1e-9 * velocities:
-        notes.append(f"bound 3 by {v_out:.3g}")
+        notes.append(f"the bound of the speed by {v_out:.3g}")
     return notes
 
 
@@ -393,7 +393,7 @@ def against(case_path, result_path, ruckig_path):
     """Compares the least duration with the time from which Ruckig's trajectory stays within the limits.
 
     Fails if a run is missing, if Ruckig returns too few trajectories to compare, or if a trajectory that keeps
-    the jerk limit and the recovery bounds 2 and 3 is within the limits before any recovery can be (with the
+    the jerk limit and the bounds of a recovery is within the limits before any recovery can be (with the
     limits moved out by the sampling tolerance): that would contradict the proved least duration."""
     table = {name: case for name, case in read_cases(case_path).items() if moderate(case)}
     require(table, f"{case_path}: no case to compare")
@@ -450,7 +450,7 @@ def against(case_path, result_path, ruckig_path):
         print(f"WRONG: Ruckig returned an error for more than {REFUSED:.0%} of the runs: too few to compare")
         ok = False
     if impossible:
-        print("WRONG: within the limits before the least recovery time, with the jerk limit and bounds 2 and 3 kept:",
+        print("WRONG: within the limits before the least recovery time, with the jerk limit and the bounds of a recovery kept:",
               *impossible[:20])
         ok = False
     return ok

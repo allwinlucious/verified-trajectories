@@ -1,4 +1,4 @@
-"""Cases and an exact checker for rattle/durations (spec/duration-settings.md).
+"""Cases and an exact checker for rattle/durations (spec/motion.md, "not before the minimum duration" and "whole cycles").
 
     python tests/check_durations.py cases [N [SEED]] > build/durations.txt
     python tests/check_durations.py check CASES RESULTS

@@ -1,6 +1,6 @@
 /-
 The search among finitely many candidate durations, and the gaps between feasible durations
-(spec/many-axes-modes.md, *Where the common duration is*; spec/limits-and-durations.md, sections 1, 3 and 4).
+(docs/math.md, chapter 6).
 
 Each axis has a closed set `F i` of feasible durations that holds every long enough duration, and a set `C i` of
 candidates that holds every boundary point of `F i`. Nothing here depends on what a motion is: the theorems are

@@ -2,10 +2,10 @@
 
 **Status:** proved down to the binary64 words it returns, with no axiom and no unproved module. Part of the
 library: `motion_extrema` and `motion_first_time_at` in C, `Trajectory.extrema` and `Trajectory.first_time_at` in Python
-([spec](../../spec/library-and-online-loop.md#the-questions-from-c-and-python)).
+([spec](../../spec/motion.md#8-questions-about-a-motion)).
 
 Three questions about the trajectory words that [`motion::plan`](../motion/src/plan.rt) returns, as
-[library-and-online-loop.md](../../spec/library-and-online-loop.md) asks for them:
+[chapter 8 of the specification](../../spec/motion.md#8-questions-about-a-motion) asks for them:
 
     extrema(&trajectory) -> Result<Extrema, Error>                          // least, least_at, greatest, greatest_at
     first_time_at(&trajectory, position, after) -> Result<Option<f64>, Error>
@@ -59,12 +59,12 @@ The motion is the cubic that each phase spells, at every **real** time from 0 to
   `pf`** (`Near`: from rest to rest within `25·2⁻⁵³` of the distance, plus `2⁻¹⁰³⁴`; otherwise within `c · u · T`, where `u` is the greatest speed of the
   motion itself, `T` its duration and `c` the solver's own factor; at one speed `v` within `|v| (2⁻⁵⁰ T + 2⁻¹⁰⁰⁰)`), the answer is the end time. Proved: a motion of `position` or `position_jerk`, the two solvers for moves from rest to rest, always ends so near if it takes time (`Hits`,
   [Target.antt](proofs/Target.antt)), so its target is never "never". The same is proved of a motion that takes time at one speed without a jerk limit: one whose speed jumps, or that of a joint which a zero limit lets only go on ([Glide.antt](proofs/Glide.antt)). `plan_axes` always uses them, `plan` only if the length of the move is exactly a binary64 number, without a jerk limit also 0 or at least `2⁻⁷⁴`, and no limit is infinite or zero
-  ([which moves](../../spec/library-and-online-loop.md#questions-about-a-planned-motion-the-first-version)). The contract states this case apart (`Targeted`). A target further away is
+  ([which moves](../../spec/motion.md#promise-the-first-time-at-a-position)). The contract states this case apart (`Targeted`). A target further away is
   "never" reached, like any other position.
 * **Next to a jump of the least time** `plan` may answer with the direct motion, or another that gets further than all that take a little longer, which ends at the displacement that counts, `e`,
   and not at the target (`Counts` in the specs of `motion`). `Near` is still measured from the target. The motion mostly passes the target on its way:
   then `first_time_at(pf, 0)` gives that time, before the end, and "never" if asked from after it. With accelerations at the ends it can, rarely, stay
-  short of the target, because it turns back before it or because it ends before it; then the answer is "never" ([why](../../spec/library-and-online-loop.md#questions-about-a-planned-motion-the-first-version)).
+  short of the target, because it turns back before it or because it ends before it; then the answer is "never" ([why](../../spec/motion.md#promise-the-first-time-at-a-position)).
 * **`extrema` does not know that rule.** It speaks of the phases alone, so for a target missed by a rounding
   `first_time_at(pf)` can answer the end time for a position outside `[least, greatest]`, and "never" for the positions
   strictly between the end of the phases and `pf`.
@@ -76,13 +76,13 @@ The motion is the cubic that each phase spells, at every **real** time from 0 to
   `extrema` answers, and `first_time_at` does for every finite position and time `after ≥ 0`.
 
 * **A speed is a position of another motion.** Six times the speed on a leg is a leg without its cubic term (`speeds`), so the search and its proof are the
-  same. The end counts as having the target speed, without a condition on the distance ([why](../../spec/library-and-online-loop.md#the-first-time-at-a-speed)).
+  same. The end counts as having the target speed, without a condition on the distance ([why](../../spec/motion.md#promise-the-first-time-at-a-speed)).
 * **A joint of a group** (`SharedExtremes`, `SharedAnswered`, `SharedSpeedAnswered`) has legs between the switch times of either of its two rows. `Same` says that at
   every rational time from 0 to `T` they are at the exact position and speed that `shared_motion::sample::sample` rounds, and at no other. In position control the end
   counts as being at `pf`. A motion that takes no time has its speed at `0` from this joint's own words, as `sample` does (`entry`, `paced`), and not from those of the reference: these
   say 0 for a joint that is thrown from one speed to another at once, and so the speed 0 was found there until 2026-12-25.
 * **Where the speed jumps** the legs have the speed of the motion, one leg with no acceleration, also for a joint of a group (kind 4). The speed before the motion and those that a jump passes over
-  are never found ([why](../../spec/library-and-online-loop.md#the-first-time-at-a-speed)). A joint of a group with a zero jerk limit has one leg at its acceleration: its first phase would be longer than the motion.
+  are never found ([why](../../spec/motion.md#promise-the-first-time-at-a-speed)). A joint of a group with a zero jerk limit has one leg at its acceleration: its first phase would be longer than the motion.
 * **No motion in a plan of `joint_modes` is refused** (`MotionAccepts`, `MotionReplies`), whatever kind it is. For this [`shared_motion`](../shared_motion/NOTES.md)
   promises of the motions that it writes that no phase is negative and that each row takes the whole duration, 7000 s at most (`Spanned`).
 
@@ -120,7 +120,7 @@ The program agrees with it on all 3,439 generated cases of 2026-12-26:
 2,125 of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and 1,314 inputs to `plan`,
 200 of them small moves under limits up to 10⁹ and 309 with a target next to the end of a direct motion. `plan` answers 1,289 of these and refuses 25,
 each by its rules. The program plans as the library does, with [`outside::plan`](../outside/src/plan.rt), so 7 of the 1,289 start outside the limits and first
-get back within them. Both questions about these are refused ([why](../../spec/start-outside.md), point 13), and the checker takes no other answer. 101 are answered with the direct motion next to a jump: 96 times `first_time_at` gives the time at which it passes the target, and 5 times
+get back within them. Both questions about these are refused ([spec](../../spec/motion.md#8-questions-about-a-motion)), and the checker takes no other answer. 101 are answered with the direct motion next to a jump: 96 times `first_time_at` gives the time at which it passes the target, and 5 times
 "never": three asked from after that time, one that turns back short of the target and one that ends short of it.
 [`tests/test_queries_checker.py`](../../tests/test_queries_checker.py) shows that the checker rejects wrong answers and wrong
 programs: ones that stand still, move the wrong way or stop early, also on a small move under large limits.

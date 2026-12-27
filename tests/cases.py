@@ -20,7 +20,7 @@ from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
                     general_case, jerk_t_r, log_uniform, position_state_t_star, up)
 
 
-# Velocity control (spec/velocity-1dof.md). The corpus still uses the old caps.
+# Velocity control (docs/math.md, chapter 2). The corpus still uses the old caps.
 
 V, A_LO, A_HI, VELOCITY_T_LO, VELOCITY_T_HI = 1e6, 1e-6, 1e6, 1e-9, 1e13
 
@@ -71,7 +71,7 @@ def velocity_cases(n, seed):
     return out
 
 
-# Rest-to-rest position and jerk-limited velocity (spec/position-1dof.md, spec/jerk-velocity-1dof.md).
+# Rest-to-rest position and jerk-limited velocity (docs/math.md, chapter 2).
 
 def scurve_range_cases():
     low, high = 1e-6, math.nextafter(1e9, 0)
@@ -136,7 +136,7 @@ def position_profile_cases():
     for t in (tiny, math.nextafter(t_low, 0), -1.0, math.nextafter(t_high, math.inf), 1e13, huge,
               math.inf, -math.inf, math.nan):
         yield (1.0, 1.0, 1.0, 0.0, t)
-    # Past the margin of spec/position-1dof.md, where the answer has to be `none`: distances above (1 + 8 u) C, u = 2^-53,
+    # Past the margin in the contract of rattle/position, where the answer has to be `none`: distances above (1 + 8 u) C, u = 2^-53,
     # but by less than 2^-30, for the longest distance C that the requested duration covers.
     for v, a, t in ((1.0, 1.0, 1.0), (1.0, 1.0, 4.0), (3.0, 7.0, 0.25), (3.0, 7.0, 100.0), (low, high, 1.0), (high, low, 1.0)):
         room = capacity(Q(t), Q(v), Q(a))
@@ -205,7 +205,7 @@ def ramp_duration_cases(problem, n, seed, profiles):
     return lines
 
 
-# Rest-to-rest jerk-limited position (spec/position-jerk-1dof.md).
+# Rest-to-rest jerk-limited position (docs/math.md, chapter 3).
 
 def position_jerk_profile_cases():
     low, high = 1e-6, 1e6
@@ -236,7 +236,7 @@ def position_jerk_cases(n=20000, seed=1, profiles=False):
     return out
 
 
-# Braking (spec/brake-1dof.md).
+# Braking (docs/math.md, chapter 5).
 
 def brake_acceleration(rng, v0, v_max, a_max, j):
     """Any acceleration that an axis at v0 can still remove within the speed limit."""
@@ -339,7 +339,7 @@ def brake_cases(n=20000, seed=1, profiles=False):
     return rows
 
 
-# Velocity control from any state (spec/velocity-state-1dof.md).
+# Velocity control from any state (docs/math.md, chapter 2).
 
 def velocity_state_edge_cases():
     out = []
@@ -394,7 +394,7 @@ def velocity_state_cases(n=20000, seed=1):
     return out
 
 
-# Position control from any state (spec/position-state-1dof.md).
+# Position control from any state (docs/math.md, chapter 2).
 
 def position_state_edge_cases():
     out = []
@@ -501,7 +501,7 @@ def position_state_feasible_cases(n=500, seed=2):
     return rows
 
 
-# Jerk-limited position between moving states (spec/position-jerk-state-1dof.md).
+# Jerk-limited position between moving states (docs/math.md, chapter 3).
 
 def position_jerk_state_cases(n=20000, seed=1):
     for tag, args, _ in PJSTATE_EXAMPLES:
@@ -522,7 +522,7 @@ def position_jerk_state_cases(n=20000, seed=1):
         yield "random", (d, rng.uniform(-v, v), rng.uniform(-v, v), v, a, j)
 
 
-# Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md).
+# Jerk-limited position between arbitrary states (docs/math.md, chapter 3).
 
 def position_jerk_general_cases(n=20000, seed=6):
     for tag, args, _ in PJGENERAL_EXAMPLES:
@@ -543,7 +543,7 @@ def position_jerk_general_cases(n=20000, seed=6):
         yield "random", (rng.uniform(-12, 12), v0, a0, vf, -back, v, a, j)
 
 
-# Time-synchronized many-axis motion (spec/sync-ndof.md).
+# Time-synchronized many-axis motion (docs/math.md, chapter 6).
 
 def sync_rest_axis(rng):
     return (rng.uniform(-12, 12), 0.0, 0.0, 0.0, 0.0,

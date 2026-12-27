@@ -1,5 +1,5 @@
 /-
-The exact decision table in spec/fixed-duration-general.md. All tests use ordered
+The exact decision table for a given duration with limits per direction (docs/math.md, chapter 7). All tests use ordered
 ring operations and dyadic constants. In particular no numerical square root is
 needed. The same definitions run on rationals and are proved below over the reals.
 -/

@@ -1,5 +1,5 @@
-"""The rule next to a jump of the least time, for rattle/position_jerk_directional (spec/position-jerk-directional-1dof.md,
-*Near a jump of the least time*).
+"""The rule next to a jump of the least time, for rattle/position_jerk_directional (spec/motion.md,
+"a target next to a jump").
 
     python tests/stress_directional_near.py rule SEED N [wide|slow|tight|edge|crest|huge]
         no program: is the contract's test `jumps` (ported in the checker) true at every listed place of the table

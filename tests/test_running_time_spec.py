@@ -1,7 +1,7 @@
-"""spec/determinism-and-running-time.md covers every C function of include/, and `check` searches at most once. The numbers of
+"""docs/determinism-and-running-time.md covers every C function of include/, and `check` searches at most once. The numbers of
 steps in spec/motion.md are those that statements/ records.
 
-The searches themselves are counted by reading the code; the spec says how many each function runs. This test keeps the
+The searches themselves are counted by reading the code; the page says how many each function runs. This test keeps the
 list of functions whole, and the one number that follows from a single call site.
 """
 import re
@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = (ROOT / "spec" / "determinism-and-running-time.md").read_text()
+PAGE = (ROOT / "docs" / "determinism-and-running-time.md").read_text()
 NUMBERS = dict(enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                          "sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four "
                          "twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three thirty-four thirty-five "
@@ -118,9 +118,9 @@ class WorkInTheSpec(unittest.TestCase):
         self.assertEqual(said, f"{most:,}")
 
 
-class RunningTimeSpec(unittest.TestCase):
+class RunningTimePage(unittest.TestCase):
     def test_the_functions_meant_are_all_that_c_can_call(self):
-        meant = re.search(r"The functions meant are.*?that wrap them\.", SPEC, re.S).group()
+        meant = re.search(r"The functions meant are.*?that wrap them\.", PAGE, re.S).group()
         wrapped = functions()
         self.assertGreater(len(wrapped), 8)
         self.assertIn(f"the {NUMBERS[len(wrapped)]} C functions", " ".join(meant.split()))
@@ -129,7 +129,7 @@ class RunningTimeSpec(unittest.TestCase):
                 self.assertIn(f"`{name}`", meant)
 
     def test_the_table_of_numbers_has_a_row_for_each(self):
-        table = SPEC.split("### The numbers")[1].split("\n\n")[2]
+        table = PAGE.split("### The numbers")[1].split("\n\n")[2]
         rows = [line.split("|")[1] for line in table.splitlines()[2:]]
         for name in functions().values():
             with self.subTest(name=name):
@@ -142,7 +142,7 @@ class RunningTimeSpec(unittest.TestCase):
             self.assertEqual(len(calls), 1, name)
         broken = re.search(r"\nfn broken\(.*?\n}\n", source, re.S).group()
         self.assertLess(broken.index("applying("), broken.index("while"))
-        row = next(line for line in SPEC.splitlines() if line.startswith("| `check` |"))
+        row = next(line for line in PAGE.splitlines() if line.startswith("| `check` |"))
         self.assertIn("at most 1 on exact numbers (88)", row)
 
 

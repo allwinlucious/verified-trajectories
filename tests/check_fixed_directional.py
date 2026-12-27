@@ -12,14 +12,14 @@
     python tests/check_fixed_directional.py ruckig CASES > build/fixed_directional_moves.txt
     python tests/check_fixed_directional.py against CASES RESULTS RUCKIG
 
-`check` holds each answer of rattle/fixed_duration_general to spec/fixed-duration-general.md, "One joint with
-different limits in each direction". With equal limits the answer is checked as a `fixedgeneral` answer, by
+`check` holds each answer of rattle/fixed_duration_general to spec/motion.md, "a given duration with
+limits per direction". With equal limits the answer is checked as a `fixedgeneral` answer, by
 check_fixed_duration_general.py. With different limits:
 
 * `ok P m low high`: `P` is the cap on the acceleration limits that the move needs, the larger limit halved a whole
   number of times, and the lowered pair is `[max(a_min, -P), min(a_max, P)]`. The rule must not refuse that pair,
   and it must refuse the pair under `P/2`, unless `P` is below 2^-399 or an end acceleration is outside that pair.
-  The two rows of binary64 numbers are read as the spec reads a
+  The two rows of binary64 numbers are read as the contract reads a
   row and driven phase by phase with exact fractions: no length below 0, the lengths add up to the duration, the
   acceleration within the two lowered limits and the speed within its two limits and their allowances at every
   instant, turning points included, the end acceleration exact, the end speed and the end of the mix within the
@@ -27,10 +27,10 @@ check_fixed_duration_general.py. With different limits:
   byte, what the program says of the request with the limits narrowed to equal ones (`narrow` writes these
   requests), and it is checked as that. Where the rule refuses, it has to be the latter; where the rule does not
   refuse, an answer that does not pass as rows fails `check`: the contract allows the answer of the narrowed limits
-  there, and the spec says that it is given only where no rows are found, which no request of the tests is to
+  there, and docs/math.md says that it is given only where no rows are found, which no request of the tests is to
   meet. Rows under a cap below both limits can be the same bytes as that answer, and pass as rows.
-* `ErrorImpossible`: the rule of the spec refuses, and the program has no motion for the narrowed limits. The rule
-  is decided here from the two extreme rows of the spec's table, built with their square roots and driven exactly:
+* `ErrorImpossible`: the rule of the contract refuses, and the program has no motion for the narrowed limits. The rule
+  is decided here from the two extreme rows of its table, built with their square roots and driven exactly:
   no motion joins the states, or the target is more than half the allowance beyond a row. Nothing is rounded: a
   number is a sum of rationals times square roots, and its sign is decided by squaring.
 * `ErrorUndecided` fails the check: the spec allows it, and says that no request of the tests gets it.
@@ -50,7 +50,7 @@ asks Ruckig for the same move with the duration as its minimum duration: Ruckig 
 that duration exists and takes a longer one where none does.
 
 `widen` writes each request that got a motion again with one limit one binary64 number wider, for each of the four
-limits, and `widened` requires that none of them is refused where the spec says so: from equal limits always, from
+limits, and `widened` requires that none of these is refused: from equal limits always, from
 different limits when the answer was not one of narrowed limits. The other refusals are counted.
 
 `equal` writes the requests of check_fixed_duration_general.py as `fixeddirectional` requests with the same limit in
@@ -210,7 +210,7 @@ def exact_case(case):
 
 
 def numbers(case):
-    """(low, high) as the spec defines them: the row number of each direction, or 0 where no motion joins the states
+    """(low, high) as the contract defines them: the row number of each direction, or 0 where no motion joins the states
     or the displacement is beyond the row. And the two rows, each None or (number, phases, end)."""
     joint, time = exact_case(case)
     low, high = extreme(mirror(joint), time), extreme(joint, time)
@@ -269,7 +269,7 @@ def allowance(case):
 
 
 def refused(case):
-    """Whether the rule of the spec refuses: no motion of the duration ends within R / 2 of the target. With it
+    """Whether the rule of the contract refuses: no motion of the duration ends within R / 2 of the target. With it
     whether no motion joins the states at all, and whether a motion ends on the target itself."""
     pair, low, high = numbers(case)
     if low is None:
@@ -366,7 +366,7 @@ def rest_bound(case, p):
 
 
 def check_rows(case, numbers_, seen):
-    """`ok` with rows of its own: guarantees 1 to 5 of the spec. The limits of the acceleration and the allowances
+    """`ok` with rows of its own: the clauses of `Mixed` in the contract. The limits of the acceleration and the allowances
     are those of the pair under the lowest cap, which `P` is."""
     p, m, (low, high) = read_rows(numbers_)
     given = case
@@ -813,7 +813,7 @@ def wide_rows(case_path, result_path):
 
 
 def kept_motion(key, case, old, old_answer, words, narrow):
-    """Whether the widened request has a motion. It fails where it has none and the spec says it has one."""
+    """Whether the widened request has a motion. It fails where it has none and has to have one."""
     assert case in set(wider(old)), f"{key}: not a widened request"
     assert old_answer == "ok", f"{key}: the request had no motion"
     try:
@@ -830,7 +830,7 @@ def kept_motion(key, case, old, old_answer, words, narrow):
 def widened(case_path, result_path, wide_path, wide_result_path, wide_narrow_path, least=1000):
     """A limit that is widened does not turn `ok` into `ErrorImpossible`: from equal limits, and from different
     limits when the answer was not one of narrowed limits (a target within R / 2 of a motion). The other refusals
-    are what the spec lists as not covered: they are counted. Every answer to a widened request is checked as
+    can be right: they are counted. Every answer to a widened request is checked as
     `check` checks one, rows and all: `ok` is not taken on its word."""
     cases_, results = read_cases(case_path), read_results(result_path)
     wide, wide_results = read_cases(wide_path), read_results(wide_result_path)

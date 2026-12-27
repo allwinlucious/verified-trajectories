@@ -9,7 +9,7 @@
             break
 
 While the commanded state is passed back and nothing else changes, one motion is followed. Any
-change plans again, also from a state outside the limits (`motion.plan` says how). What is proved: "The controller" in spec/library-and-online-loop.md.
+change plans again, also from a state outside the limits (`motion.plan` says how). What is proved: chapters 6 and 7 of spec/motion.md.
 """
 import ctypes
 import math
