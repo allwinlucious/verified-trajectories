@@ -726,8 +726,10 @@ At the lower end of the gap the acceleration starts at its peak, falls to `+√g
 there, even if the table of chapter 3 names a held trough. The row of the table would need a peak below `a0`.
 
 **From rest to rest no search is needed.** `position` and `position_jerk` compute the closed forms of chapters 2 and 3
-in binary64, and the proofs bound the rounding. The cube root in `position_jerk` is the binary64 number nearest to the
-real root. Exact arithmetic decides only what is too close to tell, such as whether a move takes more than 7000 s.
+in binary64, and the proofs bound the rounding. For the cube root, `position_jerk` multiplies `D` by `2⁶⁰⁰`, divides by
+`2J`, takes the binary64 number nearest to the real cube root of that quotient, and multiplies by `2⁻²⁰⁰`. Without the
+scaling `D/(2J)` could be rounded to 0 for the smallest distances, and the joint would not move. Exact arithmetic
+decides only what is too close to tell, such as whether a move takes more than 7000 s.
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at
@@ -768,11 +770,13 @@ exactly `T`, by definition and without a rounding error, and joints that arrive 
 far and comes back. What all motions to a target have in common is the acceleration that they need. So the program
 halves the acceleration limit as long as a motion of the duration `T` still ends near enough to the target, and calls
 the last limit `P`. The halving ends for one of three reasons: no motion within `P/2` ends within a margin of the target
-(half the tolerance that belongs to `P/2`), `P/2` is below an end acceleration, or `P` is at the floor of about `2⁻⁴⁰⁰`.
-The last one is the case of a joint that stands still, which fits under every limit. The errors are shares of `P T²` and
-of `P T`. On a long cruise the acceleration lasts for a small part of the time, and `P T²` is far more than the way, so
-they are held to shares of `V T` and `V` as well, and the smaller one counts. From rest to rest this makes the error at
-the end a share of the distance itself.
+(a quarter of the tolerance that belongs to `P/2`), `P/2` is below an end acceleration, or `P` is at the floor of about
+`2⁻⁴⁰⁰`. The last one happens for a joint that stands still, which fits under every limit, and for a move so small that
+it needs less acceleration than the floor. There the allowance is that of the floor, a fixed share of `2⁻⁴⁰⁰ T²`, and
+standing still can be within it. The errors are shares of `P T²` and of `P T`. On a long cruise the acceleration lasts
+for a small part of the time, and `P T²` is far more than the way, so they are held to shares of `V T` and `V` as well,
+and the smaller one counts. From rest to rest this makes the error at the end a share of the distance itself, unless `P`
+is at the floor. (Durations near the smallest binary64 numbers are excepted too.)
 
 **The end accelerations are set apart.** `P` cannot be below `|a0|`. Under a large jerk limit an end acceleration is
 gone in no time and says nothing about the motion, but `P T²` would be huge. For `a0 = 131072` and `T = 7000 s` under
@@ -785,10 +789,10 @@ within the allowance. So the joint takes `a0` off at the full jerk, builds `af` 
 `P` is that of the middle. Only if no such middle arrives, the mix is made of whole motions. Then the end ramps, the
 acceleration limit or the speed limit take up the time, and `P T²` is a size of the motion.
 
-**A refusal has a margin.** "Impossible" says that no motion ends within half the tolerance of the target. Between that
-and the tolerance both answers are right. The refusal for equal limits also covers every duration above the binary64
-number before `T`: a possible duration can stand alone and be no binary64 number, such as 1/3 s. The next number is then
-answered with its motion. With limits per direction a refusal is about exactly `T` ([why it
+**A refusal has a margin.** "Impossible" says that no motion ends within a quarter of the tolerance of the target.
+Between that and the tolerance both answers are right. The refusal for equal limits also covers every duration above the
+binary64 number before `T`: a possible duration can stand alone and be no binary64 number, such as 1/3 s. The next
+number is then answered with its motion. With limits per direction a refusal is about exactly `T` ([why it
 matters](verified-code.md#a-duration-that-no-binary64-number-is)).
 
 #### A limit for each direction
