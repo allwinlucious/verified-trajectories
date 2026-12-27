@@ -772,11 +772,12 @@ halves the acceleration limit as long as a motion of the duration `T` still ends
 the last limit `P`. The halving ends for one of three reasons: no motion within `P/2` ends within a margin of the target
 (a quarter of the tolerance that belongs to `P/2`), `P/2` is below an end acceleration, or `P` is at the floor of about
 `2⁻⁴⁰⁰`. The last one happens for a joint that stands still, which fits under every limit, and for a move so small that
-it needs less acceleration than the floor. There the allowance is that of the floor, a fixed share of `2⁻⁴⁰⁰ T²`, and
-standing still can be within it. The errors are shares of `P T²` and of `P T`. On a long cruise the acceleration lasts
-for a small part of the time, and `P T²` is far more than the way, so they are held to shares of `V T` and `V` as well,
-and the smaller one counts. From rest to rest this makes the error at the end a share of the distance itself, unless `P`
-is at the floor. (Durations near the smallest binary64 numbers are excepted too.)
+it needs less acceleration than the floor. The errors are shares of `P T²` and of `P T`, and the position may also be
+off by a few roundings of `T` times the end speeds, `(|v0| + |vf|) T`. At the floor and from rest to rest that leaves a
+fixed share of `2⁻⁴⁰⁰ T²`, and standing still can be within it. On a long cruise the acceleration lasts for a small part
+of the time, and `P T²` is far more than the way, so the errors are held to shares of `V T` and `V` as well, and the
+smaller one counts. From rest to rest this makes the error at the end a share of the distance itself, unless `P` is at
+the floor. (Durations near the smallest binary64 numbers are excepted too.)
 
 **The end accelerations are set apart.** `P` cannot be below `|a0|`. Under a large jerk limit an end acceleration is
 gone in no time and says nothing about the motion, but `P T²` would be huge. For `a0 = 131072` and `T = 7000 s` under
@@ -789,10 +790,12 @@ within the allowance. So the joint takes `a0` off at the full jerk, builds `af` 
 `P` is that of the middle. Only if no such middle arrives, the mix is made of whole motions. Then the end ramps, the
 acceleration limit or the speed limit take up the time, and `P T²` is a size of the motion.
 
-**A refusal has a margin.** "Impossible" says that no motion ends within a quarter of the tolerance of the target.
-Between that and the tolerance both answers are right. The refusal for equal limits also covers every duration above the
-binary64 number before `T`: a possible duration can stand alone and be no binary64 number, such as 1/3 s. The next
-number is then answered with its motion. With limits per direction a refusal is about exactly `T` ([why it
+**A refusal has a margin.** "Impossible" says that no motion ends within a quarter of the tolerance of the target. With
+equal limits both answers are right between that and the tolerance. With limits per direction the margin decides: the
+answer is "impossible" exactly if no motion ends within it and [the fallback](#a-limit-for-each-direction) has no answer
+either. The refusal for equal limits also covers every duration above the binary64 number before `T`: a possible
+duration can stand alone and be no binary64 number, such as 1/3 s. The next number is then answered with its motion.
+With limits per direction a refusal is about exactly `T` ([why it
 matters](verified-code.md#a-duration-that-no-binary64-number-is)).
 
 #### A limit for each direction
@@ -805,8 +808,8 @@ Here one row can need the large limit and the other the small one, and three thi
   From rest to rest in 7000 s over 1 with `a` in `[−10⁻⁶, 8·10⁸]` the cap, after 53 halvings of the larger limit, is
   `8.9·10⁻⁸`, and the end is within `10⁻¹²`. From rest to rest the share of the distance follows from a comparison:
   within `±c`, with `c` the least of `P/2`, the smaller limit and `J T/4`, a motion gets at least `min(c T²/8, v T/2)`
-  far, and since `P/2` was refused, `D` is beyond that. This argument is held against every tested answer and not
-  proved.
+  far, and where the halving ended because `P/2` was refused, `D` is beyond that. (At the floor nothing was refused, and
+  the share does not hold.) This argument is held against every tested answer and not proved.
 - **A test in place of an error analysis.** The lengths of an extreme motion are square roots and quotients. The program
   rounds them in up to 28 ways, always in the same order, and takes the first row that passes an exact test of the
   duration, the limits at every switch and turning point, and the end. So the same request gets the same row. The order,
