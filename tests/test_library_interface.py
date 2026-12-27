@@ -668,10 +668,10 @@ class Header(unittest.TestCase):
 
 
 class FloatSettings(unittest.TestCase):
-    """The library under another rounding mode. tests/float_settings.c has every function under every setting."""
+    """The library under another rounding mode. tests/interfaces/float_settings.c has every function under every setting."""
 
     def test_the_c_test_has_every_function(self):
-        tested = re.findall(r"^    T\((motion_\w+),", (ROOT/"tests"/"float_settings.c").read_text(), re.M)
+        tested = re.findall(r"^    T\((motion_\w+),", (ROOT/"tests"/"interfaces"/"float_settings.c").read_text(), re.M)
         headers = "".join(path.read_text() for path in sorted((ROOT/"include").glob("*.h")))
         self.assertEqual(sorted(tested), sorted(re.findall(r"^uint32_t (motion_\w+)\(", headers, re.M)))
         self.assertGreater(len(tested), 30)

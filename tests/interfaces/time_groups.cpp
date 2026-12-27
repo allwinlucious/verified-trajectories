@@ -1,5 +1,5 @@
 // Times motion_plan_joints of include/motion.h for groups that move, natively on x86-64 Linux, and compares two builds of it:
-//     g++ -O2 -std=c++17 -Iinclude tests/time_groups.cpp -ldl -o build/time_groups
+//     g++ -O2 -std=c++17 -Iinclude tests/interfaces/time_groups.cpp -ldl -o build/time_groups
 //     build/time_groups GROUPS REPEATS BEFORE.so AFTER.so
 // Every group is planned by both in turn, so that other work on the machine hits both alike. For each size of the table it prints the
 // median and the 99th percentile over the calls, in us. For 2 to 32 joints it compares every word of the answers, and fails if one

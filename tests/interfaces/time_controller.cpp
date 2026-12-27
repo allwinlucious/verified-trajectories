@@ -1,5 +1,5 @@
 // Times the calls of include/motion_controller.h, natively on x86-64 Linux:
-//     g++ -O2 -std=c++17 -Iinclude tests/time_controller.cpp -Lbuild -lmotion -o build/time_controller
+//     g++ -O2 -std=c++17 -Iinclude tests/interfaces/time_controller.cpp -Lbuild -lmotion -o build/time_controller
 //     LD_LIBRARY_PATH=build build/time_controller
 // For each kind of motion it prints the median and the 99th percentile over the calls, in ns.
 #include <algorithm>

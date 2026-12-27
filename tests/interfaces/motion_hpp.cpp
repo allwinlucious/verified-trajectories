@@ -1,5 +1,5 @@
 // include/motion.hpp against the C calls: the same bits for random inputs, refused ones too, from containers of several kinds,
-// and no call of malloc or new in a control cycle. tests/motion_hpp.sh builds it with GCC and Clang and runs it.
+// and no call of malloc or new in a control cycle. tests/interfaces/motion_hpp.sh builds it with GCC and Clang and runs it.
 #include <motion.hpp>
 
 #include <array>
@@ -608,7 +608,7 @@ static void no_allocation() {
 }
 #endif
 
-// Under changed floating-point settings every call says so; tests/float_settings.c has all functions and settings.
+// Under changed floating-point settings every call says so; tests/interfaces/float_settings.c has all functions and settings.
 static void float_settings() {
     const motion::Input input{MOTION_POSITION, {0, 0, 0}, {1, 0, 0}, {1, 4, 30}};
     const std::array<double, 1> zero{0}, target{1}, unit{1}, four{4}, thirty{30};

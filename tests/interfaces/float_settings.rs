@@ -1,5 +1,5 @@
 //! Changed floating-point settings through a Rust declaration of the C interface: the number that include/motion.h gives them, and a
-//! motion that is left as it was. examples/library/run.sh builds and runs it; tests/float_settings.c has every function and setting.
+//! motion that is left as it was. examples/library/run.sh builds and runs it; tests/interfaces/float_settings.c has every function and setting.
 use std::arch::asm;
 
 const MOTION_OK: u32 = 0;

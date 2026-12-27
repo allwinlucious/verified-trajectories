@@ -1,5 +1,5 @@
 // Runs the same control loops through two builds of the shared library and compares every byte that they return and store:
-//     g++ -O2 -std=c++17 -Iinclude tests/compare_loops.cpp -ldl -o build/compare_loops
+//     g++ -O2 -std=c++17 -Iinclude tests/interfaces/compare_loops.cpp -ldl -o build/compare_loops
 //     build/compare_loops OLD.so NEW.so [LOOPS] [SEED]
 // The loops are of random motions of every kind, small moves under limits near 1e9 included, and of controllers whose stored
 // words were changed. Each runs past the end of its motion, with cycle times that are and are not powers of two.

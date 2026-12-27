@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds tests/motion_hpp.cpp with GCC and Clang as C++17 and C++20, all warnings being errors, and runs it, and once
+# Builds tests/interfaces/motion_hpp.cpp with GCC and Clang as C++17 and C++20, all warnings being errors, and runs it, and once
 # more with the address and undefined-behaviour sanitizers. Also checks that
 # include/motion.hpp calls every function of the C headers, that two files of one program can include it, and that the
 # example of docs/library.md compiles and runs.
 # On x86-64 Linux with g++, clang++ and Eigen; the library is MOTION_LIBRARY, or build/libmotion.so. In Docker:
-#     docker compose -f examples/docker-compose.yml run --rm library tests/motion_hpp.sh
+#     docker compose -f examples/docker-compose.yml run --rm library tests/interfaces/motion_hpp.sh
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp "${MOTION_LIBRARY:-build/libmotion.so}" "$work/libmotion.so"
@@ -25,7 +25,7 @@ motion::Result<motion::Trajectory> second(const motion::Input &input) { return m
 check() {  # compiler, standard, more options
   local out="$work/$1-$2${3:+-sanitized}"
   local build=("$1" "-std=c++$2" -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -O2 -Iinclude "${@:3}")
-  "${build[@]}" -isystem /usr/include/eigen3 tests/motion_hpp.cpp "$work/second.cpp" -L"$work" -lmotion -o "$out"
+  "${build[@]}" -isystem /usr/include/eigen3 tests/interfaces/motion_hpp.cpp "$work/second.cpp" -L"$work" -lmotion -o "$out"
   "${build[@]}" "$work/doc.cpp" -L"$work" -lmotion -o "$out-doc"
   "$out"
   "$out-doc"

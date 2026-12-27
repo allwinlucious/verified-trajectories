@@ -215,7 +215,7 @@ occurs. A program that uses the proved crates without the C interface is not che
   check passes (its clause in [`statements/ffi.txt`](../statements/ffi.txt) is `result ≡ true`), and the contracts of the C
   functions leave no room for this error.
 - **Tested, not proved:** that each of the 15 other combinations of rounding and flushing is noticed, by every function, and that
-  nothing is written ([test](../tests/float_settings.c)).
+  nothing is written ([test](../tests/interfaces/float_settings.c)).
 
 ### Promise: every call answers
 

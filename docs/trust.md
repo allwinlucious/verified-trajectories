@@ -393,7 +393,7 @@ together, and the comparison is a test.
   compiler says of that machine code that no theorem covers it. The proofs are about the source and its contracts.
 - The hand-written C headers ([`motion.h`](../include/motion.h), [`motion_controller.h`](../include/motion_controller.h),
   [`motion_joints_controller.h`](../include/motion_joints_controller.h), [`motion_queries.h`](../include/motion_queries.h)), the C++ header [`motion.hpp`](../include/motion.hpp) (a hand-written layer that calls the C functions;
-  [tests](../tests/motion_hpp.cpp) compare the two bit for bit), the [Python wrapper](../python/motion/), the package files for CMake
+  [tests](../tests/interfaces/motion_hpp.cpp) compare the two bit for bit), the [Python wrapper](../python/motion/), the package files for CMake
   and pkg-config, the Rust declarations a caller writes, the packaging script, and the pointers and structs a caller passes in: the contracts of the [C functions](../rattle/ffi/src/) say that
   each gives the library's answer, but take it as given that the pointers keep to the rules at the top of the header.
   [`AxesCall`](../rattle/ffi/specs/Axes.antt) says that `motion_plan_axes` gives this answer for the first `count` joints, and zeros after them.
@@ -434,7 +434,7 @@ together, and the comparison is a test.
     planned in one thread is sampled in another. Rattle cannot read `MXCSR`, and a C function that does would need an axiom for a contract. So the check [computes three sums](../rattle/ffi/src/settings.rt) whose results depend on the settings.
     That the compiler leaves them in the library is tested.
   - **Proved** is only that there is no false alarm. Rattle's logic knows no other settings, so that wrong ones are noticed, and that the refused call changes nothing,
-    is [tested](../tests/float_settings.c) on the library: every function under each of the 15 other combinations. No clause could say more: in that logic there is no refused call, so "a refused call changes nothing" would be true of every program.
+    is [tested](../tests/interfaces/float_settings.c) on the library: every function under each of the 15 other combinations. No clause could say more: in that logic there is no refused call, so "a refused call changes nothing" would be true of every program.
   - **Still assumed:** the settings stay as they are during a call, which only a signal handler of the same thread could change. An unmasked exception is not refused: it ends the program with `SIGFPE` where it is raised.
     The check itself raises "inexact" and "denormal operand".
     A Rattle program that uses the crates without the C interface is not checked.

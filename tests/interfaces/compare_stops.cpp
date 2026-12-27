@@ -1,5 +1,5 @@
 // Runs the same stops through two builds of the shared library and compares every byte of the answers:
-//     g++ -O2 -std=c++17 -Iinclude tests/compare_stops.cpp -ldl -o build/compare_stops
+//     g++ -O2 -std=c++17 -Iinclude tests/interfaces/compare_stops.cpp -ldl -o build/compare_stops
 //     build/compare_stops OLD.so NEW.so [STOPS] [SEED]
 // The limits run from 1e-7 to 1e9, one in six without a jerk limit. The states are within the limits, outside them, small
 // against them, on the acceleration limit or just past it, and without acceleration (0.0 and -0.0). In one stop of twenty

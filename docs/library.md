@@ -149,7 +149,7 @@ for (bool finished = false; !finished;) {
 - **Allocation:** the header takes no memory from the heap in a control cycle: a test counts the calls of `malloc` and `new` in
   1500 cycles of the three loops, with new targets and stops. The library has an allocator of its own, which
   [some calls use](determinism-and-running-time.md) and which the test does not see.
-- **It is not proved.** [Tests](../tests/motion_hpp.cpp) compare it with the C calls bit for bit.
+- **It is not proved.** [Tests](../tests/interfaces/motion_hpp.cpp) compare it with the C calls bit for bit.
 
 [`joints_hpp.cpp`](../examples/library/joints_hpp.cpp) is the loop above with a stop. To link it with CMake or pkg-config, see
 [Installing the library](install.md#cmake-and-pkg-config).
