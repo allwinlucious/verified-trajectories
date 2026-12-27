@@ -215,12 +215,8 @@ TEST_F(Waypoints, beside_moveits_own_smoothing)
                                                                              { "on sines", &Waypoints::sines },
                                                                              { "unrelated states", &Waypoints::unrelated } };
   std::string table = "| Waypoints | Jerk limit | Trajectories | Segments | Given | MoveIt's | Failed | Stretched | Too short | Adapter's | Failed "
-                      "| Stretched | Refused | Detours | MoveIt's / adapter's shorter |\n|---|" + [] {
-                        std::string columns;
-                        for (int i = 0; i < 14; ++i)
-                          columns += "---:|";
-                        return columns;
-                      }() + "\n";
+                      "| Stretched | Refused | Detours | MoveIt's / adapter's shorter |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n";
   for (const double jerk : { 300.0, 30.0 })
   {
     limit_jerk(jerk);
