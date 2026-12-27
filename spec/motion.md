@@ -1020,14 +1020,19 @@ binary64 number `k·δ`. And then `replan` does go on, unless a new motion would
 one. An error is returned only where going on is not allowed, and the motion held is then unchanged.
 
 If the caller passes back what it was given, the time that is left shrinks by at least `δ` in every cycle, so the joint arrives
-when the first motion would have, or before; rounding can add one cycle. A kept motion keeps to the limits of the input. Calling
-`plan` in every cycle has no such promise: each state is rounded again, which uses up the room of *a start next to a jump*, and
+when the first motion would have, or before; rounding can add one cycle.
+
+What `replan` answers keeps to the limits of the new input as a motion of `plan` does, also on a way back, and each limit by itself
+where they differ by direction. For a kept motion this holds if the motion held did so for the input held, as every motion of
+`plan` and `replan` does.
+
+Calling `plan` in every cycle has no such promise of arriving: each state is rounded again, which uses up the room of *a start next to a jump*, and
 near a jump of the least time (chapter 3) the joint may never arrive.
 
 `δ` is the nominal cycle time, the same number in every call. A measured one, or a measured state, makes every cycle a new start,
 and nothing is promised about when that arrives.
 
-- **Contract:** `motion replan` (`Replanned`).
+- **Contract:** `motion replan` (`Replanned`); `outside replan` (`Replanned`, `Safe`).
 - **Theorem:** `arrives` in [Arrives.antt](../rattle/motion/proofs/Arrives.antt), for up to `2⁵³` cycles.
 
 ### What the loop does not do

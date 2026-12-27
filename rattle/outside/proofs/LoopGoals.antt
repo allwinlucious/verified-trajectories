@@ -5,28 +5,31 @@ from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
     Bool, Err, Lift, None, Ok, Option, Result, Some, cond, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use value, Finite, Given, Limit, Scale, Beyond, State3, infinity, six-jj, sign
+from Rattle.motion.specs use value, exact, initial, Finite, Given, Limit, Scale, Beyond, State3, infinity, six-jj, sign
 from Rattle.motion.specs use Sampled as Sampled-main
-from Rattle.motion.specs.Raise use Always, Planned as Planned-main
+from Rattle.motion.specs.Raise use Always, TOP, Planned as Planned-main
 from Rattle.motion.specs.Jerk use Over, Under, Rated, Turning
 from Rattle.motion.specs.Lemmas.Limits use limit-low
 from Rattle.motion.specs.Lemmas.Raise use loose
 from Rattle.motion.specs.Lemmas.Once use one-word, here-same, product-number
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Words use either, high, negated, zero-word
+from Rattle.motion.specs.Lemmas.Asked use Agree, FitAsk, agree, still-always, still-directed
+from Rattle.motion.specs.Reason use unlimited
 from Rattle.motion.specs.Lemmas.Facts use differ, which
-from Rattle.motion.specs.Replan use Pace, here, product, unlimited as free, Replanned as Replanned-main
+from Rattle.motion.specs.Replan use Pace, here, is-position, product, same, unlimited as free, Replanned as Replanned-main
 from Rattle.motion.specs.Stop use Halts, Halts-even, Halts-sided, Stops, halt
 from Rattle.motion.specs.Sides use Directed, Speed-allowed, even, sided
-from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, replan-Held as Main-held
+from Rattle.motion.types use input-Control, Position, Velocity, input-Error, input-Input, input-Limits, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, replan-Held as Main-held
 from Rattle.outside.crate.needs use
     parts-later-prove-goal, jerk-jerk-turning-sign-requires-clause-later-goal, jerk-jerk-returns-goal, replan-holdable-not_nan_mul-time-goal,
     replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
-    replan-replan-returns-goal, replan-replan-returns-in_default-goal, stop-stop-returns-goal, stop-stop-returns-in-Ok-clause-safe-goal
+    replan-replan-returns-goal, replan-replan-returns-in_default-goal, replan-replan-returns-in-None-goal, stop-stop-returns-goal, stop-stop-returns-in-Ok-clause-safe-goal
 from Rattle.outside.crate.proofs.Words use weak, minus-is
 from Rattle.outside.specs use
-    Holdable, JerksOn, Jerks, Later, NotShorter, Out, Parted, Planned, Reached, Replanned, Safe, Sampled, Shorter, Stopped, begins, led, onward, onward-time
-from Rattle.outside.types use parts-Motion, replan-Held
+    Eased, Holdable, JerksOn, Jerks, Later, NotShorter, Out, Parted, Planned, Reached, Replanned, Rides, RidesAt, Safe, Sampled, Shorter, Slow-back, Stopped, a-word, begins,
+    facing, led, onward, onward-time, steered, stood, v-word
+from Rattle.outside.types use parts-Lead, parts-Motion, replan-Held
 from RattleFloats.Ieee use Float
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
@@ -245,7 +248,8 @@ replan-replan-returns-then-kind-eq0 k =
     elim k.match-plan.branch [
       | inl w ↦ subst (Replanned held n δ now) (sym w.value-is)
           (inr ( record { lower = pace }, subst (Planned now) w.in-Ok-plan.is k.plan.ensures.value
-               , record { lower = λ may. absurd (none may) }, record { lower = refl } ))
+               , record { lower = λ may. absurd (none may) }, record { lower = refl }
+               , record { lower = subst (Safe now) w.in-Ok-plan.is k.plan.ensures.safe } ))
       | inr w ↦ subst (Replanned held n δ now) (sym w.value-is)
           (inr ( record { lower = pace }, inl (subst (Planned now) w.in-Err-plan.is k.plan.ensures.value), record { lower = none } ))
     ]
@@ -291,6 +295,68 @@ replan-replan-returns-in_default k =
     main-at held n δ zero' out (inl a) = a.1
     main-at held n δ zero' out (inr a) = absurd (a.0 zero')
 
+-- What a way back keeps to under one request it keeps to under every one that asks for the same.
+same-rides : (x y : input-Input) (l : parts-Lead) → Agree x y → Rides x l → Rides y l
+same-rides x y l all rides t from' to = pass x.control y.control refl all.0 (rides t from' to)
+  where
+    X : State3
+    X = facing l (initial (led l))
+    S : State3
+    S = facing l (exact (led l) t)
+    r : ℚ
+    r = value (led l).j
+    flag-same : unlimited (stood x) ≡ unlimited (stood y)
+    flag-same = all.9
+    a-same : value (a-word (stood x)) ≡ value (a-word (stood y))
+    a-same = elim (which (eqb (to_bits y.limits.a_max) infinity)) [
+        | inl none ↦ ap (λ b. value (to_bits (cond b (from_bits TOP) x.limits.a_max))) (all.10 ∙ none)
+                     ∙ sym (ap (λ b. value (to_bits (cond b (from_bits TOP) y.limits.a_max))) none)
+        | inr some ↦ ap (λ b. value (to_bits (cond b (from_bits TOP) x.limits.a_max))) (all.10 ∙ some) ∙ all.4
+                     ∙ sym (ap (λ b. value (to_bits (cond b (from_bits TOP) y.limits.a_max))) some)
+      ]
+    At : input-Control → Bool → ℚ → ℚ → Type 0
+    At Velocity u a v = Eased a X S
+    At Position true a v = Slow-back r v X S
+    At Position false a v = Eased a X S × Slow-back r v X S
+    into : (c : input-Control) (u : Bool) (i : input-Input) → RidesAt c u i r X S → At c u (value (a-word i)) (value (v-word i))
+    into Velocity u i h = h
+    into Position true i h = h
+    into Position false i h = h
+    back : (c : input-Control) (u : Bool) (i : input-Input) → At c u (value (a-word i)) (value (v-word i)) → RidesAt c u i r X S
+    back Velocity u i h = h
+    back Position true i h = h
+    back Position false i h = h
+    pass : (c d : input-Control) → x.control ≡ c → c ≡ d
+        → RidesAt (steered c (to_bits x.limits.v_max)) (unlimited (stood x)) (stood x) r X S
+        → RidesAt (steered d (to_bits y.limits.v_max)) (unlimited (stood y)) (stood y) r X S
+    pass Position Position at e h =
+        let v-same : value (v-word x) ≡ value (v-word y) = (all.7 at).0 in
+        back (steered Position (to_bits y.limits.v_max)) (unlimited (stood y)) (stood y)
+          (subst (λ T. T) (λ n. At (cond (all.11 at n) Velocity Position) (flag-same n) (a-same n) (v-same n))
+             (into (steered Position (to_bits x.limits.v_max)) (unlimited (stood x)) (stood x) h))
+    pass Velocity Velocity at e h = subst (λ a. Eased a X S) a-same h
+    pass Position Velocity at e h = absurd (false≢true (sym (ap is-position e)))
+    pass Velocity Position at e h = absurd (false≢true (ap is-position e))
+
+pub still-safe : (x y : input-Input) (m : parts-Motion) → FitAsk x → FitAsk y → same x y ≡ true → Safe x (Ok m) → Safe y (Ok m)
+still-safe x y m fx fy h safe =
+    (still-always x y m.main fx fy h safe.0, safe.1,
+     λ some. same-rides x y m.lead (agree x y fx fy h) (safe.2 some),
+     still-directed x y m.main fx fy h safe.3)
+
+pub replan-replan-returns-in-None {𝓁} : replan-replan-returns-in-None-goal {𝓁}
+replan-replan-returns-in-None k =
+    let held = k.args.held.now in
+    let now = k.args.input.now in
+    let main : Main-held = record { input = held.input; trajectory = held.motion.main } in
+    let kept = subst (Replanned-main main k.args.count k.args.cycle now) (k.in-Ok.is ∙ ap Ok k.in-None.is) k.replan.ensures.value in
+    inl ( record { lower = k.if-kind-eq0.is }, kept
+        , record { lower = still-safe held.input now held.motion
+            (k.ranges.held-input-target-p.0, k.ranges.held-input-target-v.0, k.ranges.held-input-target-a.0, k.ranges.held-input-limits-v_max.0,
+             k.ranges.held-input-limits-a_max.0, k.ranges.held-input-limits-j_max.0, k.ranges.held-input-limits-v_min.0, k.ranges.held-input-limits-a_min.0)
+            (k.ranges.input-target-p.0, k.ranges.input-target-v.0, k.ranges.input-target-a.0, k.ranges.input-limits-v_max.0,
+             k.ranges.input-limits-a_max.0, k.ranges.input-limits-j_max.0, k.ranges.input-limits-v_min.0, k.ranges.input-limits-a_min.0) kept.1.0 } )
+
 pub replan-replan-returns {𝓁} : replan-replan-returns-goal {𝓁}
 replan-replan-returns k =
     let held = k.args.held.now in
@@ -300,6 +366,12 @@ replan-replan-returns k =
     let Goal : Result (Option replan-Held) input-Error → Type 1 = Replanned held n δ now in
     let pace : Pace (to_bits δ) = subst Pace k.to_bits-2.ensures.value (k.paced-2.ensures.value k.if-not-paced-2.is) in
     let may = k.holdable-keeps.ensures in
+    let still : same held.input now ≡ true → Lift {0, 1} (Safe held.input (Ok held.motion) → Safe now (Ok held.motion)) =
+        λ same'. record { lower = still-safe held.input now held.motion
+            (k.ranges.held-input-target-p.0, k.ranges.held-input-target-v.0, k.ranges.held-input-target-a.0, k.ranges.held-input-limits-v_max.0,
+             k.ranges.held-input-limits-a_max.0, k.ranges.held-input-limits-j_max.0, k.ranges.held-input-limits-v_min.0, k.ranges.held-input-limits-a_min.0)
+            (k.ranges.input-target-p.0, k.ranges.input-target-v.0, k.ranges.input-target-a.0, k.ranges.input-limits-v_max.0,
+             k.ranges.input-limits-a_max.0, k.ranges.input-limits-j_max.0, k.ranges.input-limits-v_min.0, k.ranges.input-limits-a_min.0) same' } in
     elim k.match-plan-2.branch [
       | inl w ↦
         let fresh = w.in-Ok-plan-2.field-0 in
@@ -310,7 +382,8 @@ replan-replan-returns k =
               (inr ( record { lower = pace }, record { lower = may.value x.if-keeps.is }
                    , inr (fresh, planned, record {
                        lower = subst (λ b. NotShorter fresh held.motion n b) x.to_bits-then-keeps.ensures.value
-                         (x.shorter.ensures.back x.if-not-shorter.is) }) ))
+                         (x.shorter.ensures.back x.if-not-shorter.is) })
+                   , still (may.value x.if-keeps.is).0 ))
           | inr x ↦
             subst Goal (sym x.value-is)
               (inr ( record { lower = pace }, planned
@@ -319,14 +392,15 @@ replan-replan-returns k =
                        | inr y ↦ λ h. subst (λ b. Shorter fresh held.motion n b) y.to_bits-then-keeps.ensures.value
                            (y.shorter.ensures.value y.if-not-shorter.is)
                      ] }
-                   , record { lower = refl } ))
+                   , record { lower = refl }, record { lower = subst (Safe now) w.in-Ok-plan-2.is k.plan-2.ensures.safe } ))
         ])
       | inr w ↦
         let e = w.in-Err-plan-2.field-0 in
         let planned = subst (Planned now) w.in-Err-plan-2.is k.plan-2.ensures.value in
         subst Goal (sym w.value-is) (elim w.if-keeps-in-Err.branch [
           | inl x ↦ subst Goal (sym x.value-is)
-              (inr (record { lower = pace }, record { lower = may.value x.if-keeps-in-Err.is }, inl (e, planned)))
+              (inr (record { lower = pace }, record { lower = may.value x.if-keeps-in-Err.is }, inl (e, planned)
+                   , still (may.value x.if-keeps-in-Err.is).0))
           | inr x ↦ subst Goal (sym x.value-is)
               (inr (record { lower = pace }, inl planned, record { lower = may.back x.if-keeps-in-Err.is }))
         ])

@@ -11,7 +11,8 @@ from std.Logic use inl, inr
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Limits, input-State, sample-Trajectory
 from Rattle.motion.specs use
     Accelerates, Speeds, Jerks, Moved-on, At-place, a-limit, v-limit, j-limit, a-target, v-target, p-target, exact, infinity, over, sign-bit, six-jj, value, zero?
-from Rattle.motion.specs.Sides use a-low, a-room, larger, low, matches, more, sided, sided-at, v-low, v-room
+from Rattle.motion.specs.Sides use
+    Directed, Positive, Rates-in, Speeds-in, a-low, a-room, a-sides, v-sides, larger, low, matches, more, sided, sided-at, v-low, v-room
 from Rattle.motion.specs.Lemmas.Facts use which
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
@@ -47,15 +48,23 @@ equal-value (fin s m e) (inf t) fx fy h = absurd (false≢true h)
 equal-value (fin s m e) (fin t n d) fx fy h =
     value-to_bits (fin s m e) tt fx ∙ (eq_iff (fin s m e) (fin t n d) tt tt).0 (T-of _ h) ∙ sym (value-to_bits (fin t n d) tt fy)
 
--- No jerk limit is equal to none only.
-pub limited : (x y : Float) → T (fits binary64 x) → eq x y ≡ true → eqb (to_bits y) infinity ≡ false → eqb (to_bits x) infinity ≡ false
-limited (nan _ _ _) y fx h some = absurd (false≢true h)
-limited (inf false) (nan _ _ _) fx h some = absurd (false≢true h)
-limited (inf false) (inf false) fx h some = some
-limited (inf false) (inf true) fx h some = absurd (false≢true h)
-limited (inf false) (fin t n d) fx h some = absurd (false≢true h)
-limited (inf true) y fx h some = refl
-limited (fin s m e) y fx h some = let small = finite-word (fin s m e) tt fx in grind_qf only (small)
+-- No limit is equal to none only.
+pub limited : (x y : Float) → T (fits binary64 x) → T (fits binary64 y) → eq x y ≡ true → eqb (to_bits x) infinity ≡ eqb (to_bits y) infinity
+limited (nan _ _ _) y fx fy h = absurd (false≢true h)
+limited (inf _) (nan _ _ _) fx fy h = absurd (false≢true h)
+limited (inf false) (inf false) fx fy h = refl
+limited (inf true) (inf true) fx fy h = refl
+limited (inf false) (inf true) fx fy h = absurd (false≢true h)
+limited (inf true) (inf false) fx fy h = absurd (false≢true h)
+limited (inf _) (fin t n d) fx fy h = absurd (false≢true h)
+limited (fin s m e) (nan _ _ _) fx fy h = absurd (false≢true h)
+limited (fin s m e) (inf t) fx fy h = absurd (false≢true h)
+limited (fin s m e) (fin t n d) fx fy h =
+    let small = finite-word (fin s m e) tt fx in
+    let small' = finite-word (fin t n d) tt fy in
+    let x : eqb (to_bits (fin s m e)) infinity ≡ false = grind_qf only (small) in
+    let y : eqb (to_bits (fin t n d)) infinity ≡ false = grind_qf only (small') in
+    x ∙ sym y
 
 one-control : (c d : input-Control) → std.Bool.beq (is-position c) (is-position d) ≡ true → c ≡ d
 one-control Position Position h = refl
@@ -162,9 +171,19 @@ FitAsk i =
     × T (fits binary64 i.limits.v_max) × T (fits binary64 i.limits.a_max) × T (fits binary64 i.limits.j_max)
     × T (fits binary64 i.limits.v_min) × T (fits binary64 i.limits.a_min)
 
--- A motion that keeps to the limits of x and ends on its target does so for every y that asks for the same.
-pub still-always : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Always x tr → Always y tr
-still-always x y tr fx fy h always =
+-- What two inputs that ask for the same agree on.
+abbrev pub Agree : input-Input → input-Input → Type 0
+Agree x y =
+    (x.control ≡ y.control) × (v-target x ≡ v-target y) × (a-target x ≡ a-target y) × (x.control ≡ Position → p-target x ≡ p-target y)
+    × (a-limit x ≡ a-limit y) × (value (a-low x.limits) ≡ value (a-low y.limits)) × (j-limit x ≡ j-limit y)
+    × (x.control ≡ Position → (v-limit x ≡ v-limit y) × (value (v-low x.limits) ≡ value (v-low y.limits)))
+    × (sided x ≡ sided y)
+    × (eqb (to_bits x.limits.j_max) infinity ≡ eqb (to_bits y.limits.j_max) infinity)
+    × (eqb (to_bits x.limits.a_max) infinity ≡ eqb (to_bits y.limits.a_max) infinity)
+    × (x.control ≡ Position → eqb (to_bits x.limits.v_max) infinity ≡ eqb (to_bits y.limits.v_max) infinity)
+
+pub agree : (x y : input-Input) → FitAsk x → FitAsk y → same x y ≡ true → Agree x y
+agree x y fx fy h =
     let h8 = both _ _ h in
     let h7 = both _ _ h8.0 in
     let h6 = both _ _ h7.0 in
@@ -189,15 +208,39 @@ still-always x y tr fx fy h always =
             × (value (v-low x.limits) ≡ value (v-low y.limits)) =
         λ is. same-sides _ _ _ _ (bit _ fx.3) (bit _ fy.3) (bit _ fx.6) (bit _ fy.6) (vm is)
             (equal-value x.limits.v_min y.limits.v_min fx.6 fy.6 (unless x.control _ h7.1 is)) in
-    let sides : sided x ≡ sided y = one-side x y control as'.0 (λ is. (vs is).0) in
+    (control, v, a, p, am, as'.1, jm, (λ is. (vm is, (vs is).1)), one-side x y control as'.0 (λ is. (vs is).0),
+     limited x.limits.j_max y.limits.j_max fx.5 fy.5 h6.1, limited x.limits.a_max y.limits.a_max fx.4 fy.4 h5.1,
+     λ is. limited x.limits.v_max y.limits.v_max fx.3 fy.3 (unless x.control _ h4.1 is))
+  where
+    one-side : (x y : input-Input) → x.control ≡ y.control
+        → matches (to_bits x.limits.a_max) (to_bits x.limits.a_min) ≡ matches (to_bits y.limits.a_max) (to_bits y.limits.a_min)
+        → (x.control ≡ Position → matches (to_bits x.limits.v_max) (to_bits x.limits.v_min) ≡ matches (to_bits y.limits.v_max) (to_bits y.limits.v_min))
+        → sided x ≡ sided y
+    one-side x y is a v = (λ n. sided-at (is n) x.limits) ∙ go y.control refl
+      where
+        go : (c : input-Control) → y.control ≡ c → sided-at y.control x.limits ≡ sided-at y.control y.limits
+        go Position e = subst (λ c. sided-at c x.limits ≡ sided-at c y.limits) (sym e) (λ n. not (v (is ∙ e) n && a n))
+        go Velocity e = subst (λ c. sided-at c x.limits ≡ sided-at c y.limits) (sym e) (λ n. not (a n))
+
+-- A motion that keeps to the limits of x and ends on its target does so for every y that asks for the same.
+pub still-always : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Always x tr → Always y tr
+still-always x y tr fx fy h always =
+    let all = agree x y fx fy h in
+    let control = all.0 in
+    let v = all.1 in
+    let a = all.2 in
+    let p = all.3 in
+    let am = all.4 in
+    let al = all.5 in
+    let sides = all.8 in
     let ar : a-room x ≡ a-room y =
-        λ n. cond (sides n) (larger (am n) (as'.1 n) ⊞ more 2 (10 ^ 12) (larger (am n) (as'.1 n))) (over 2 (10 ^ 12) (am n)) in
+        λ n. cond (sides n) (larger (am n) (al n) ⊞ more 2 (10 ^ 12) (larger (am n) (al n))) (over 2 (10 ^ 12) (am n)) in
     let vr : x.control ≡ Position → v-room x ≡ v-room y =
-        λ is n. let l = (vs is).1 n in cond (sides n) (larger (vm is n) l ⊞ more 2 (10 ^ 11) (larger (vm is n) l)) (over 2 (10 ^ 12) (vm is n)) in
+        λ is n. let h = (all.7 is).0 n in let l = (all.7 is).1 n in cond (sides n) (larger h l ⊞ more 2 (10 ^ 11) (larger h l)) (over 2 (10 ^ 12) h) in
     (always.0,
      subst (Accelerates tr) ar always.1,
      (λ is. subst (Speeds tr) (vr (control ∙ is)) (always.2 (control ∙ is))),
-     (λ some. subst (λ l. Jerks tr (over 1 (10 ^ 12) l)) jm (always.3 (limited x.limits.j_max y.limits.j_max fx.5 h6.1 some))),
+     (λ some. subst (λ l. Jerks tr (over 1 (10 ^ 12) l)) all.6 (always.3 (all.9 ∙ some))),
      (λ t τ start done at.
         let e = always.4 t τ start done at in
         (e.0 ∙ a,
@@ -210,15 +253,6 @@ still-always x y tr fx fy h always =
             (f.0 ∙ v, λ rest. placed x.control y.control control p (value (to_bits out.p)) (f.1 (v ∙ rest))))),
      always.6, always.7)
   where
-    one-side : (x y : input-Input) → x.control ≡ y.control
-        → matches (to_bits x.limits.a_max) (to_bits x.limits.a_min) ≡ matches (to_bits y.limits.a_max) (to_bits y.limits.a_min)
-        → (x.control ≡ Position → matches (to_bits x.limits.v_max) (to_bits x.limits.v_min) ≡ matches (to_bits y.limits.v_max) (to_bits y.limits.v_min))
-        → sided x ≡ sided y
-    one-side x y is a v = (λ n. sided-at (is n) x.limits) ∙ go y.control refl
-      where
-        go : (c : input-Control) → y.control ≡ c → sided-at y.control x.limits ≡ sided-at y.control y.limits
-        go Position e = subst (λ c. sided-at c x.limits ≡ sided-at c y.limits) (sym e) (λ n. not (v (is ∙ e) n && a n))
-        go Velocity e = subst (λ c. sided-at c x.limits ≡ sided-at c y.limits) (sym e) (λ n. not (a n))
     moved : (c d : input-Control) → c ≡ d → (c ≡ Position → p-target x ≡ p-target y)
         → v-target x ≡ v-target y → a-target x ≡ a-target y → (τ q : ℚ)
         → Moved-on c x tr τ q → Moved-on d y tr τ q
@@ -233,3 +267,16 @@ still-always x y tr fx fy h always =
     placed c Velocity is p q e = tt
     placed Velocity Position is p q e = absurd (false≢true (ap is-position is))
     placed Position Position is p q e = e ∙ p refl
+
+-- The same for the limits of each direction.
+pub still-directed : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Directed x tr → Directed y tr
+still-directed x y tr fx fy h directed uneven =
+    let all = agree x y fx fy h in
+    let held = directed (all.8 ∙ uneven) in
+    let as' : a-sides x.limits ≡ a-sides y.limits =
+        λ n. let up = all.4 n in let low' = all.5 n in (low' ⊞ more 2 (10 ^ 12) (larger up low'), up ⊞ more 2 (10 ^ 12) (larger up low')) in
+    let vs : x.control ≡ Position → v-sides x.limits ≡ v-sides y.limits =
+        λ is n. let up = (all.7 is).0 n in let low' = (all.7 is).1 n in
+            (low' ⊞ more 2 (10 ^ 11) (larger up low'), up ⊞ more 2 (10 ^ 11) (larger up low')) in
+    (subst (λ b. Positive b × Rates-in tr b.0 b.1) as' held.0,
+     λ is. subst (λ b. Positive b × Speeds-in tr b.0 b.1) (vs (all.0 ∙ is)) (held.1 (all.0 ∙ is)))
