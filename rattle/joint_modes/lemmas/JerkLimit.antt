@@ -1,34 +1,35 @@
 -- The jerk of a joint in a group in motion keeps its limit, for each kind of motion that such a joint can have. Kind 2 is left out: such a joint has no
 -- jerk limit, and its acceleration jumps.
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, List, Ok, [], cond, eqb, false, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fixed_duration_general.specs.Contract use Duration
-from Rattle.fixed_duration_general.specs.Lemmas.Middle use some_inverse
 from Rattle.motion.specs use j-limit, over
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
 from Rattle.motion.specs.Lemmas.Raise use hairs-any
 from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of
-from Rattle.motion.specs.Lemmas.Words use mono, nonneg, value-one
+from Rattle.motion.specs.Lemmas.Words use value-one
 from Rattle.motion.specs.Raise use lift
 from Rattle.motion.types use input-Input
-use Rattle.fixed_duration_state.specs as P
-from Rattle.moving_axes_general.specs use JointV, last, RowV
 from Rattle.shared_motion.specs use
     Answers, advance, along, arrived, at, begins, begun, blended, Blended, Constant, exact, Fills, Formed, gliding, going, high, is-down, level,
-    levelled, Levelled, low, mixed, ONE, Onward, Phase, pulled, reference, Rows-fill, sign, signed, Size, sped, State3, value, whole
-from Rattle.shared_motion.specs.Jerk use Jerks
+    levelled, Levelled, low, mixed, ONE, Onward, Phase, pulled, reference, Rows-fill, sign, Size, sped, State3, value, whole
 from Rattle.shared_motion.types use sample-Shared
-from RattleFloats.Proofs.Real use rat_reflects
+from RattleFloats.Proofs.Real use rat-mul, rat_reflects
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
-from native.Rat use leb→≤, total
+from native.Rat use mul-inv_of_pos, total
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, 𝟘, 𝟙, ◌≤◌
-from reals.Rational.Rat use ℚ, leb, neg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
-from std.Bool use false≢true
+from reals.Field.CompleteField use rat, 𝟙, ◌*◌
+from reals.Rational.Rat use ℚ, inv, leb, neg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- While the motion lasts, the acceleration changes no faster than J: |a(t) - a(s)| ≤ J (t - s). At the time 0 the state is the joint's own words, which
+-- on a line are only up to a rounding those of the motion.
+abbrev pub Jerks-shared : sample-Shared → ℚ → Type 0
+Jerks-shared m J =
+    (s t : ℚ) → Q0 ≺ s → s ≼ t → t ≺ value m.t
+    → Size ((exact m t).0 ⊟ (exact m s).0) (value m.den ⊠ (J ⊠ (t ⊟ s)))
 
 -- ---- One row
 
@@ -149,7 +150,7 @@ wide : (x a b : ℚ) → Size x a → a ≼ b → Size x b
 wide x a b h le = (lin (h.0 & le) (reify atom) unfold follows in tt, lin (h.1 & le) (reify atom) unfold follows in tt)
 
 -- A motion that is num/den times its reference, whose rate is j: the limit is J if |num| j ≤ den J.
-pub motion-keeps : (m : sample-Shared) (N J : ℚ) → Formed m → Weighed m → m.kind ≢ 2 → Size (value m.num) N → N ⊠ value m.j ≼ value m.den ⊠ J → Jerks m J
+pub motion-keeps : (m : sample-Shared) (N J : ℚ) → Formed m → Weighed m → m.kind ≢ 2 → Size (value m.num) N → N ⊠ value m.j ≼ value m.den ⊠ J → Jerks-shared m J
 motion-keeps m N J form w jerky num less s t s0 st t1 =
     let j0 : Q0 ≼ value m.j = total _ _ form.8 in
     let from : Q0 ≼ value m.j ⊠ s = lin (j0 ✕ total _ _ s0) (reify atom) unfold follows in tt in
@@ -163,7 +164,7 @@ motion-keeps m N J form w jerky num less s t s0 st t1 =
     subst (λ d. Size d (value m.den ⊠ (J ⊠ (t ⊟ s)))) (sym is) (wide _ _ _ all (lin (less ✕ gap) (reify atom) unfold follows in tt))
 
 -- A joint that is its own reference keeps to the rate of its motion.
-pub own-keeps : (m : sample-Shared) → Formed m → Weighed m → m.kind ≢ 2 → (m.num ≡ ONE) × (m.den ≡ ONE) → Jerks m (value m.j)
+pub own-keeps : (m : sample-Shared) → Formed m → Weighed m → m.kind ≢ 2 → (m.num ≡ ONE) × (m.den ≡ ONE) → Jerks-shared m (value m.j)
 own-keeps m form w jerky ones =
     let n1 : value m.num ≡ 1 // 1 = ap value ones.0 ∙ value-one in
     let d1 : value m.den ≡ 1 // 1 = ap value ones.1 ∙ value-one in
@@ -171,7 +172,7 @@ own-keeps m form w jerky ones =
       (lin (multiple (value m.j) d1) (reify atom) unfold follows in tt)
 
 -- A larger limit is kept too.
-pub looser : (m : sample-Shared) (J K : ℚ) → Q0 ≼ value m.den → J ≼ K → Jerks m J → Jerks m K
+pub looser : (m : sample-Shared) (J K : ℚ) → Q0 ≼ value m.den → J ≼ K → Jerks-shared m J → Jerks-shared m K
 looser m J K d0 le h s t s0 st t1 =
     let gap : Q0 ≼ t ⊟ s = lin st (reify atom) unfold follows in tt in
     let more : Q0 ≼ K ⊟ J = lin le (reify atom) unfold follows in tt in
@@ -180,41 +181,41 @@ looser m J K d0 le h s t s0 st t1 =
 
 -- ---- The answers of the solvers
 
-last-is : value last ≼ 7000 // 1
-unfolding ◌//◌ leb
-last-is = leb→≤ _ _ tt
+-- The numbers of a row as the solver answers it, and its whole answer: a limit, the weight and the two rows.
+abbrev pub Row : Type 0
+Row = ℕ × ℕ × ℕ × ℕ × ℕ
 
--- A word up to that of 7000 s is a duration.
-timed : (t : ℕ) → t ≤ₙ last → Duration t
-timed t h =
-    let small : t <ₙ 2 ^ 63 = omega (h) in
-    let up = mono t last h omega in
-    (omega (h), nonneg t small, lin (up & last-is) (reify atom) unfold follows in tt)
+abbrev pub Found : Type 0
+Found = ℕ × ℕ × Row × Row
+
+inverse : (j : ℚ) → Q0 ≺ j → (i : ℝ) × (rat j * i ≡ 𝟙)
+inverse j pos = (rat (inv j), sym (rat-mul j (inv j)) ∙ ap rat (mul-inv_of_pos j pos))
 
 -- The weight that the solver answers is one from 0 to 1.
-weight-of : (t : ℕ) (q : JointV) (p : RowV) → Answers t q p → Weight (value p.1)
-weight-of t (d, u, b, w, f, v, a, j) (c, part, low, high) (ok, tl, inl ((need, (room, kind, kind', m0, m1, all)), alone)) = (rat_reflects _ _ m0, rat_reflects _ _ m1)
-weight-of t (d, u, b, w, f, v, a, j) (c, part, low, high) (ok, tl, inr (x, y, is, is', mid, all)) =
-    let i = some_inverse d u b w f v a j t ok (timed t tl) in
+weight-of : (t d u b w f v a j : ℕ) (found : Found) → Answers t (d, u, b, w, f, v, a, j) found → Weight (value found.1)
+weight-of t d u b w f v a j (c, part, low, high) (ok, tl, inl ((need, (room, kind, kind', m0, m1, all)), alone)) = (rat_reflects _ _ m0, rat_reflects _ _ m1)
+weight-of t d u b w f v a j (c, part, low, high) (ok, tl, inr (x, y, is, is', mid, all)) =
+    let low' = ok.10.0 in
+    let i = inverse (value j) (λ back. lin (low' & back) (reify atom) unfold follows in tt) in
     let r = (mid i.0 i.1).1 in
     (rat_reflects _ _ r.3, rat_reflects _ _ r.4)
 
 -- Position control with a jerk limit: the jerk limit j of the question.
-pub blended-keeps : (p q t : ℕ) (d u b w f v a j : ℕ) (found : RowV) (m : sample-Shared) → Answers t (d, u, b, w, f, v, a, j) found
-    → Blended p q t (d, u, b, w, f, v, a, j) found m → Formed m → Jerks m (value j)
+pub blended-keeps : (p q t : ℕ) (d u b w f v a j : ℕ) (found : Found) (m : sample-Shared) → Answers t (d, u, b, w, f, v, a, j) found
+    → Blended p q t (d, u, b, w, f, v, a, j) found m → Formed m → Jerks-shared m (value j)
 blended-keeps p q t d u b w f v a j (c, part, low, high) m ans h form =
-    let weight = weight-of t (d, u, b, w, f, v, a, j) (c, part, low, high) ans in
-    subst (λ x. Jerks m (value x)) h.3
+    let weight = weight-of t d u b w f v a j (c, part, low, high) ans in
+    subst (λ x. Jerks-shared m (value x)) h.3
       (own-keeps m form (λ _. subst (λ x. Weight (value x)) (sym h.6) weight) (λ two. absurd (omega (h.0, two))) (h.5.5, h.5.6))
 
 -- Velocity control with a jerk limit.
-pub levelled-keeps : (t j : ℕ) (found : P.RowV) (m : sample-Shared) → Levelled 1 t j found m → Formed m → Jerks m (value j)
+pub levelled-keeps : (t j : ℕ) (found : Bool × ℕ) (m : sample-Shared) → Levelled 1 t j found m → Formed m → Jerks-shared m (value j)
 levelled-keeps t j (down, x) m h form =
-    subst (λ y. Jerks m (value y)) h.3
+    subst (λ y. Jerks-shared m (value y)) h.3
       (own-keeps m form (λ zero'. absurd (omega (h.0, zero'))) (λ two. absurd (omega (h.0, two))) (h.5.5, h.5.6))
 
 -- One acceleration throughout, as a joint with a zero limit has it: any limit that is not negative, also 0.
-pub constant-keeps : (t p v a : ℕ) (m : sample-Shared) (J : ℚ) → Constant t p v a m → m.t ≡ t → Q0 ≼ value m.den → Q0 ≼ J → Jerks m J
+pub constant-keeps : (t p v a : ℕ) (m : sample-Shared) (J : ℚ) → Constant t p v a m → m.t ≡ t → Q0 ≼ value m.den → Q0 ≼ J → Jerks-shared m J
 constant-keeps t p v a m J h time d0 J0 s u s0 su u1 =
     let gap : Q0 ≼ u ⊟ s = lin su (reify atom) unfold follows in tt in
     let u0 : Q0 ≺ u = λ back. s0 (lin (su & back) (reify atom) unfold follows in tt) in
@@ -229,7 +230,7 @@ constant-keeps t p v a m J h time d0 J0 s u s0 su u1 =
 
 -- The joint m moves num/den times as far as g, which is its own reference and keeps to K. It keeps to J if |num| K ≤ den J.
 pub followed-keeps : (g m : sample-Shared) (N K J : ℚ) → ((l : ℚ) → reference m l ≡ reference g l) → (m.j ≡ g.j) × (m.t ≡ g.t)
-    → (g.num ≡ ONE) × (g.den ≡ ONE) → Size (value m.num) N → N ⊠ K ≼ value m.den ⊠ J → Jerks g K → Jerks m J
+    → (g.num ≡ ONE) × (g.den ≡ ONE) → Size (value m.num) N → N ⊠ K ≼ value m.den ⊠ J → Jerks-shared g K → Jerks-shared m J
 followed-keeps g m N K J same units ones num less h s t s0 st t1 =
     let gap : Q0 ≼ t ⊟ s = lin st (reify atom) unfold follows in tt in
     let t0 : Q0 ≺ t = λ back. s0 (lin (st & back) (reify atom) unfold follows in tt) in
@@ -254,12 +255,12 @@ followed-keeps g m N K J same units ones num less h s t s0 st t1 =
 -- ---- The limit of the request
 
 -- With the room of 10⁻¹² that a motion of its own has too: kept without a raise,
-pub plain-keeps : (i : input-Input) (m : sample-Shared) → Q0 ≼ value m.den → Q0 ≼ j-limit i → Jerks m (j-limit i) → Jerks m (over 1 (10 ^ 12) (j-limit i))
+pub plain-keeps : (i : input-Input) (m : sample-Shared) → Q0 ≼ value m.den → Q0 ≼ j-limit i → Jerks-shared m (j-limit i) → Jerks-shared m (over 1 (10 ^ 12) (j-limit i))
 plain-keeps i m d0 J0 h = looser m _ _ d0 (lin J0 (reify atom) unfold follows in tt) h
 
 -- and under the limit raised by k binary64 numbers.
-pub raised-keeps : (k : ℕ) (i : input-Input) (m : sample-Shared) → k ≤ₙ 1024 → Q0 ≼ value m.den → Q0 ≼ j-limit i → Jerks m (value (to_bits (lift k i.limits.j_max)))
-    → Jerks m (over 1 (10 ^ 12) (j-limit i))
+pub raised-keeps : (k : ℕ) (i : input-Input) (m : sample-Shared) → k ≤ₙ 1024 → Q0 ≼ value m.den → Q0 ≼ j-limit i → Jerks-shared m (value (to_bits (lift k i.limits.j_max)))
+    → Jerks-shared m (over 1 (10 ^ 12) (j-limit i))
 raised-keeps k i m small d0 J0 h =
     let r = hairs-any k i.limits.j_max small J0 in
     looser m _ _ d0 (lin (r.1 & J0) (reify atom) unfold follows in tt) h

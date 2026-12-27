@@ -7,7 +7,7 @@ from fractions import Fraction as Q
 from types import SimpleNamespace
 
 import check_queries as one
-from check_group_queries import ANSWERS, KINDS, LIMITS, OUTSIDE, check_motion, cut, missing, motion, outside, owes, shared_legs, speeds_of
+from check_group_queries import ANSWERS, KINDS, LIMITS, OUTSIDE, check_motion, cut, keeps_jerk, missing, motion, outside, owes, shared_legs, speeds_of
 
 
 def shared(**changes):
@@ -26,6 +26,12 @@ class Legs(unittest.TestCase):
     def test_the_scale_of_a_line(self):
         whole, half = shared_legs(shared()), shared_legs(shared(den=Q(2)))
         self.assertEqual([[2 * c for c in leg[2]] for leg in half], [list(leg[2]) for leg in whole])
+
+    def test_the_jerk_limit_counts_the_scale_of_a_line(self):
+        legs = shared_legs(shared(kind=1, t=Q(1), l0=Q(1), rvf=Q(0), raf=Q(1), num=Q(2)))  # as tests/attacks/joint_modes/proofs/Jerks.antt
+        self.assertTrue(keeps_jerk(legs, 2.0))
+        for limit in (1.0, 2.0 - 1e-11):
+            self.assertFalse(keeps_jerk(legs, limit))
 
     def test_the_speed_jumps(self):
         legs = shared_legs(shared(kind=4, down=1, l0=Q(1, 4), v0=Q(3), rv=Q(3), pf=Q(-1)))

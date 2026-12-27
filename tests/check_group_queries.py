@@ -238,6 +238,11 @@ def get_back(joints):
     return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
 
 
+def keeps_jerk(legs, limit):
+    """Whether the jerk of a motion in a group keeps its limit, up to 1e-12 of it for a raised one."""
+    return limit == math.inf or all(abs(6 * c[3]) <= Q(limit) * (1 + Q(1, 10**12)) for start, end, c in legs if start < end)
+
+
 def check_motion(rng, trajectory, given, tally, off=False, along=False):
     raw = trajectory._raw
     require(bool(raw.lead) == (along or outside(given) and not off), "a way back from a start within the limits" if raw.lead else "no way back from a start outside the limits")
@@ -251,6 +256,7 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False):
         target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
         held, owed = lambda: True, True
         check_samples(rng, trajectory, legs)
+        require(keeps_jerk(legs, given[9]), "a jerk past its limit")
         if x["t"] == 0:
             check_at_once(trajectory, given)
             tally["no duration", "jumps" if before != final else "motions"] += 1
