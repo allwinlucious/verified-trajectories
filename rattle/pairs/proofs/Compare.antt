@@ -1,0 +1,115 @@
+-- A pair against a bound.
+from RattleGenerated.Prelude use ThisTarget
+mod Compare ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.pairs.crate.needs use pair-above-returns-clause-exact-goal, pair-below-returns-clause-exact-goal, pair-exactly-returns-clause-number-goal
+from Rattle.pairs.crate.proofs.Floats use fl64
+from Rattle.pairs.crate.proofs.Root use zero, zero_val
+from Rattle.pairs.specs use Normal
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use Good, Held-val
+from RattleFloats.Proofs.FloatOps use eq_iff, lt_iff
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, 𝟘, ◌+◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ≤_antisymm, ≤_dec
+from std.Bool use false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- Rounding keeps a pair on its side of a float.
+from_below : (h l b : ℚ) → h ≡ fl64 (h + l) → fl64 b ≡ b → b ≤ h + l → b ≤ h
+from_below h l b is held less = rw (is, ← held) (fl_mono binary64 _ _ less)
+
+from_above : (h l b : ℚ) → h ≡ fl64 (h + l) → fl64 b ≡ b → h + l ≤ b → h ≤ b
+from_above h l b is held less = rw (is, ← held) (fl_mono binary64 _ _ less)
+
+sure : {a b : Float} → IsFinite a → IsFinite b → F.lt a b ≡ true → val a < val b
+sure A B is = (lt_iff _ _ A B).0 (subst T (sym is) tt)
+
+same : {a b : Float} → IsFinite a → IsFinite b → F.eq a b ≡ true → val a ≡ val b
+same A B is = (eq_iff _ _ A B).0 (subst T (sym is) tt)
+
+not_less : {a b : Float} → IsFinite a → IsFinite b → F.lt a b ≡ false → ¬ (val a < val b)
+not_less A B is less = subst T is ((lt_iff _ _ A B).1 less)
+
+not_same : {a b : Float} → IsFinite a → IsFinite b → F.eq a b ≡ false → ¬ (val a ≡ val b)
+not_same A B is it = subst T is ((eq_iff _ _ A B).1 it)
+
+tie : (h b : ℚ) → ¬ (h < b) → ¬ (b < h) → h ≡ b
+tie h b p q = ≤_antisymm _ _ (lin q (reify atom) unfold follows in tt) (lin p (reify atom) unfold follows in tt)
+
+pub pair-above-returns-clause-exact {𝓁} : pair-above-returns-clause-exact-goal {𝓁}
+pair-above-returns-clause-exact k =
+    let h = k.fields_of-x.high in
+    let l = k.fields_of-x.low in
+    let b = k.args.bound in
+    let (H, L, is) = subst Normal k.fields_of-x.is k.requires.0 in
+    let B : Good b = (k.requires.1, k.ranges.bound.0) in
+    let zf : IsFinite zero = tt in
+    let no_less : val b < val h + val l → ¬ (val h < val b) = λ over less.
+      less (from_below _ _ _ is (Held-val b B) (lin over (reify atom) unfold follows in tt)) in
+    let more : val b < val h → val b < val h + val l = λ less.
+      elim (≤_dec (val h + val l) (val b)) [
+        | inl low ↦ absurd (less (from_above _ _ _ is (Held-val b B) low))
+        | inr high ↦ high
+      ] in
+    rw k.fields_of-x.is (elim k.after-if-high-bound.branch [
+      | inl way ↦
+          (λ _. elim way.after-if-high-bound-2.branch [
+            | inl it ↦ more (sure B.0 H it.if-high-bound.is)
+            | inr it ↦
+                lin (same {a = h} {b = b} H B.0 it.if-high-bound-else-high-bound.is & sure {a = zero} {b = l} zf L it.if-low-gt0.is & zero_val) (reify atom) unfold follows in tt
+          ], λ _. way.value-is)
+      | inr way ↦
+          (λ yes. absurd (false≢true (sym way.value-is ∙ yes)), λ over.
+            let equal = tie (val h) (val b) (no_less over) (not_less B.0 H way.if-high-bound.is) in
+            absurd (elim way.not-then-high-bound.branch [
+              | inl it ↦ not_same {a = h} {b = b} H B.0 it.if-high-bound-else-high-bound.is equal
+              | inr it ↦
+                  not_less {a = zero} {b = l} zf L it.if-low-gt0.is (lin (over & equal & zero_val) (reify atom) unfold follows in tt)
+            ]))
+    ])
+
+pub pair-below-returns-clause-exact {𝓁} : pair-below-returns-clause-exact-goal {𝓁}
+pair-below-returns-clause-exact k =
+    let h = k.fields_of-x.high in
+    let l = k.fields_of-x.low in
+    let b = k.args.bound in
+    let (H, L, is) = subst Normal k.fields_of-x.is k.requires.0 in
+    let B : Good b = (k.requires.1, k.ranges.bound.0) in
+    let zf : IsFinite zero = tt in
+    let no_more : val h + val l < val b → ¬ (val b < val h) = λ under more.
+      more (from_above _ _ _ is (Held-val b B) (lin under (reify atom) unfold follows in tt)) in
+    let less : val h < val b → val h + val l < val b = λ low.
+      elim (≤_dec (val b) (val h + val l)) [
+        | inl high ↦ absurd (low (from_below _ _ _ is (Held-val b B) high))
+        | inr it ↦ it
+      ] in
+    rw k.fields_of-x.is (elim k.after-if-high-bound.branch [
+      | inl way ↦
+          (λ _. elim way.after-if-high-bound-2.branch [
+            | inl it ↦ less (sure H B.0 it.if-high-bound.is)
+            | inr it ↦
+                lin (same {a = h} {b = b} H B.0 it.if-high-bound-else-high-bound.is & sure {a = l} {b = zero} L zf it.if-low-lt0.is & zero_val) (reify atom) unfold follows in tt
+          ], λ _. way.value-is)
+      | inr way ↦
+          (λ yes. absurd (false≢true (sym way.value-is ∙ yes)), λ under.
+            let equal = tie (val h) (val b) (not_less H B.0 way.if-high-bound.is) (no_more under) in
+            absurd (elim way.not-then-high-bound.branch [
+              | inl it ↦ not_same {a = h} {b = b} H B.0 it.if-high-bound-else-high-bound.is equal
+              | inr it ↦
+                  not_less {a = l} {b = zero} L zf it.if-low-lt0.is (lin (under & equal & zero_val) (reify atom) unfold follows in tt)
+            ]))
+    ])
+
+-- A float with nothing after it.
+pub pair-exactly-returns-clause-number {𝓁} : pair-exactly-returns-clause-number-goal {𝓁}
+pair-exactly-returns-clause-number k =
+    let A : Good k.args.a = (k.requires, k.ranges.a.0) in
+    let whole : val k.args.a + val zero ≡ val k.args.a = lin zero_val (reify atom) unfold follows in tt in
+    ((A.0, tt, sym (Held-val _ A) ∙ ap fl64 (sym whole)), whole)
