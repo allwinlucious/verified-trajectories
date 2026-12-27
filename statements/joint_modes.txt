@@ -414,7 +414,7 @@ pub mod Whole
 pub mod Times
 pub mod Lengths
 pub mod Jerks
-pub mod JerkLimit
+pub mod Exact
 
 == rattle/joint_modes/specs/Lib.antt
 pub mod Clock
@@ -429,13 +429,13 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result
   , true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use value, Finite, Zero, Size, Scale, State3, Timely, Wellformed, Holds, exact,
-  length-of, one, infinity, over, six-jj, a-limit, v-limit, v-target, a-target, p-target, p-start, v-start,
-  moment, At-place, Fit-target, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
-  SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
+  length-of, one, infinity, over, six-jj, a-limit, j-limit, v-limit, v-target, a-target, p-target, p-start,
+  v-start, moment, At-place, Fit-target, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as
+  SampledOwn, SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
 from Rattle.motion.specs.Sides use Directed, Inside, Positive, a-room, a-sides, sided, v-low, v-room, v-sides
 from Rattle.motion.specs.Raise use Always, Planned as Solved, Safe
 from Rattle.group_motion.specs use Unasked
-from Rattle.group_motion.specs.Raise use Arranged, Unarranged
+from Rattle.group_motion.specs.Raise use Arranged, Raised, Unarranged
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use axes-Axis, input-Input, input-Control, Position, Velocity, input-Error,
   InvalidInput as Refused, TrajectoryDuration as Longer, NoMotion as Motionless, Unbounded as Endless,
@@ -1028,6 +1028,7 @@ Keeps-shared i m =
   × (m.kind ≡ 4 → (to_bits i.limits.a_max ≡ infinity)
   × (to_bits i.limits.j_max ≡ infinity))
   × (sided i ≡ true → Sides-shared i m)
+  × (eqb (to_bits i.limits.j_max) infinity ≡ false → S.Jerks-shared m (over 1 (10 ^ 12) (j-limit i)))
 abbrev pub Keeps-motion : input-Input → motion-Motion → Type 0
 Keeps-motion i (Own tr) =
   Keeps-own i tr
@@ -1072,6 +1073,30 @@ Kept-fastest js (Ok ms) =
   All-keep js ms
 Kept-fastest js (Err f) =
   ⊤
+abbrev pub Exact-one : input-Input → motion-Motion → Type 0
+Exact-one i (Own tr) =
+  ⊤
+Exact-one i (Shared m) =
+  eqb (to_bits i.limits.j_max) infinity ≡ false → S.Jerks-shared m (j-limit i)
+abbrev pub All-exact : List joints-Joint → List motion-Motion → Type 0
+All-exact [] [] =
+  ⊤
+All-exact [] (m ∷ ms) =
+  ⊥
+All-exact (j ∷ js) [] =
+  ⊥
+All-exact (j ∷ js) (m ∷ ms) =
+  Exact-one j.input m
+  × All-exact js ms
+abbrev pub By-raise : List joints-Joint → group-Pace → List motion-Motion → Type 1
+By-raise js pace ms =
+  (own : List motion-Motion)
+  × (g : group-Plan)
+  × Raised (crowd js) pace g
+  × (ms ≡ dealt js own (shares g.motions))
+abbrev pub Exact : List joints-Joint → group-Pace → List motion-Motion → Type 1
+Exact js pace ms =
+  ◌⊎◌ { 0, 1 } (All-exact js ms) (By-raise js pace ms)
 abbrev pub Started : ℕ → Float → Type 0
 Started k cycle =
   (0 < k)

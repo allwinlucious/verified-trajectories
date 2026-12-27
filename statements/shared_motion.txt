@@ -274,8 +274,8 @@ from RattleGenerated.Prelude use None, Some
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use Rounded
 from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration
-from Rattle.shared_motion.specs use Formed, Phase, Time, exact, high, is-down, level, low, mixed, moment, sign
-  , value, whole
+from Rattle.shared_motion.specs use Formed, Jerks-shared, overflow, Phase, Size, Time, exact, high, is-down,
+  level, low, mixed, moment, sign, value, whole
 from Rattle.shared_motion.types use sample-Shared
 from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond
@@ -309,10 +309,14 @@ Worded y q out =
   (w : ℕ)
   × (out ≡ from_bits w)
   × Cut y q w
+abbrev pub Under : sample-Shared → ℚ → ℚ → Type 0
+Under m t x =
+  (J : ℚ) → Jerks-shared m J → J ≺ overflow → t ≺ value m.t → Size x J
 abbrev pub JerkAt : sample-Shared → ℚ → Float → Type 0
 JerkAt m t out =
   Worded (value m.den) (jolt m t) out
   × Drives m t (jolt m t)
+  × Under m t (value (to_bits out))
 abbrev pub Jerked : sample-Shared → Float → Result Float input-Error → Type 0
 Jerked m t (Ok out) =
   Time (to_bits t)
@@ -324,8 +328,12 @@ Jerked m t (Err InvalidInput) =
 Jerked m t (Err _) =
   ⊥
 
+== rattle/shared_motion/specs/Lemmas.antt
+pub mod JerkLimit
+
 == rattle/shared_motion/specs/Lib.antt
 pub mod Jerk
+pub mod Lemmas
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false,
   ltb, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
@@ -681,6 +689,10 @@ abbrev pub Inside : sample-Shared → (a v : ℚ) → Type 0
 Inside m a v =
   (s : ℚ) → Q0 ≼ s → s ≼ whole m → Size (along m s) .0 a
   × Size (along m s) .1 (value m.j ⊠ v)
+abbrev pub Jerks-shared : sample-Shared → ℚ → Type 0
+Jerks-shared m J =
+  (s t : ℚ) → Q0 ≺ s → s ≼ t → t ≺ value m.t → Size ((exact m t) .0 ⊟ (exact m s) .0) (value m.den ⊠ (J ⊠ (t ⊟
+  s)))
 abbrev pub Stops : sample-Shared → (f w e p g : ℚ) → Type 0
 Stops m f w e p g =
   let x =
@@ -704,10 +716,14 @@ Blended p q t (d, u, b, w, f, v, a, j) (c, part, low, high) m =
   × (m.weight ≡ part)
   × ((m.l0, m.l1, m.l2, m.l3, m.l4) ≡ low)
   × ((m.h0, m.h1, m.h2, m.h3, m.h4) ≡ high)
+abbrev pub Weighed : sample-Shared → Type 0
+Weighed m =
+  Between Q0 (1 // 1) (value m.weight)
 abbrev pub Keeps : (p t : ℕ) → J.JointV → sample-Shared → Type 0
 Keeps p t (d, u, b, w, f, v, a, j) m =
   Inside m (value a) (value v ⊞ spare v)
   × Stops m (value f) (value w) (spare v) (value p ⊞ value d) (off v t)
+  × Weighed m
 abbrev pub Uneven : ℕ → J.PairV → J.RowV → Type 1
 Uneven t q found =
   Lift { 0, 1 } (t ≤ J.last)
@@ -727,6 +743,7 @@ KeepsUneven p t (d, u, b, w, f, lo, hi, n, o, j) m =
   × Between (value m.j ⊠ (value lo ⊞ spare-of (value lo))) (value m.j ⊠ (value hi ⊞ spare-of (value hi))) (
   along m s) .1)
   × Stops m (value f) (value w) (spare-of (wider lo hi)) (value p ⊞ value d) (off-of (wider lo hi) t)
+  × Weighed m
 abbrev pub Written-uneven : (p q t : ℕ) → J.PairV → J.RowV → sample-Shared → Type 0
 Written-uneven p q t (d, u, b, w, f, lo, hi, n, o, j) =
   Blended p q t (d, u, b, w, f, hi, o, j)

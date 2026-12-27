@@ -16,13 +16,15 @@ use Rattle.group_motion.specs.Lemmas.Drawn as D
 from Rattle.group_motion.specs.Raise use Arranged, Lifts, Saves, lifted-one
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Error, line-Fault, line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
 from Rattle.group_motion.specs.Lemmas.Full use word-bits
-from Rattle.motion.specs use zero?, a-limit, infinity, over, v-limit
+from Rattle.motion.specs use zero?, a-limit, infinity, j-limit, over, v-limit
 from Rattle.motion.specs.Lemmas.Limits use limit-pos
 from Rattle.motion.specs.Lemmas.Raise use Hairs, hairs-any, still-limited
-from Rattle.motion.specs.Raise use lift, lift-speed, lifted
+from Rattle.motion.specs.Lemmas.Words use nonneg
+from Rattle.motion.specs.Raise use lift, lift-speed, lifted, limit-word, up-to
 from Rattle.motion.types use input-Control, input-Input, Position, Velocity
 from Rattle.ramps.specs use Limit
-from Rattle.shared_motion.specs use exact, Formed, has-target, Size, value
+from Rattle.shared_motion.specs use exact, Formed, has-target, Jerks-shared, Size, value
+from Rattle.shared_motion.specs.Lemmas.JerkLimit use plain-keeps, raised-keeps
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from native.Rat use total
@@ -58,8 +60,12 @@ Kept i m = (Formed m × (placed i ≡ true → Sped i m) × Drawn i m) × Smooth
 abbrev pub Held-as : Bool → input-Input → sample-Shared → Type 0
 Held-as b i m = cond b (Sided-kept i m) (Kept i m)
 
+-- The jerk limit J (1 + 10⁻¹²), for a joint that has one.
+abbrev pub Eased : input-Input → sample-Shared → Type 0
+Eased i m = eqb (to_bits i.limits.j_max) infinity ≡ false → Jerks-shared m (over 1 (10 ^ 12) (j-limit i))
+
 abbrev pub Held : input-Input → sample-Shared → Type 0
-Held i m = Held-as (sided i) i m
+Held i m = Held-as (sided i) i m × Eased i m
 
 abbrev pub All-kept : List line-Member → List sample-Shared → Type 0
 All-kept [] [] = ⊤
@@ -171,7 +177,8 @@ over-same i m lim h =
 
 -- For limits that differ by direction nothing is raised, and nothing added.
 held-same : (i : input-Input) (m : sample-Shared) → Bounded i → F.Held i m → Held i m
-held-same i m lim h = pick (sided i) h
+held-same i m lim h =
+    (pick (sided i) h.0, λ some. let e = h.1 (λ is. absurd (grind_qf only (some, is))) in plain-keeps i m (total _ _ (F.held-formed (sided i) i m h.0).9) e.0 e.1)
   where
     pick : (b : Bool) → F.Held-as b i m → Held-as b i m
     pick true k = k
@@ -182,10 +189,21 @@ lifted-sided k i =
     let z : zero? (to_bits (from_bits 0)) ≡ true = ap zero? (word-bits 0 omega) in
     grind_qf only (z)
 
+-- A limit whose raised form is not negative is not either.
+lift-low : (k : ℕ) (x : Float) → Q0 ≼ value (to_bits (lift k x)) → Q0 ≼ value (to_bits x)
+lift-low k x h = pick (limit-word (to_bits x)) refl h
+  where
+    pick : (b : Bool) → limit-word (to_bits x) ≡ b → Q0 ≼ value (to_bits (cond b (from_bits (up-to k (to_bits x))) x)) → Q0 ≼ value (to_bits x)
+    pick true e _ = nonneg (to_bits x) (grind (e))
+    pick false e h = h
+
 held-to : (k : ℕ) (i : input-Input) (m : sample-Shared) → k ≤ₙ 1024 → Bounded i → sided i ≡ false → F.Held (lifted k i) m → Held i m
 held-to k i m small lim even h =
-    subst (λ b. Held-as b i m) (sym even)
-      (over-to k i m small lim (subst (λ b. F.Held-as b (lifted k i) m) (lifted-sided k i) h))
+    (subst (λ b. Held-as b i m) (sym even)
+       (over-to k i m small lim (subst (λ b. F.Held-as b (lifted k i) m) (lifted-sided k i) h.0)),
+     λ some.
+       let e = h.1 (λ is. let same = still-limited k i.limits.j_max in absurd (grind_qf only (some, is, same))) in
+       raised-keeps k i m small (total _ _ (F.held-formed (sided (lifted k i)) (lifted k i) m h.0).9) (lift-low k i.limits.j_max e.0) e.1)
 
 all-over : (k : ℕ) (ms ls : List line-Member) (gs : List sample-Shared) → k ≤ₙ 1024 → All-bounded ms → Lifts k ms ls → F.All-kept ls gs → All-kept ms gs
 all-over k [] [] [] small b w h = tt

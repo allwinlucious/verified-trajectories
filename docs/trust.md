@@ -65,7 +65,7 @@ A proof shows that the code meets a statement, not that the statement is the rig
   other solvers' contracts, `brake`'s among them, bound the peaks or the phase ends of a profile of fixed shape, and
   that this bounds the whole motion is not part of their public contract. For a joint of a group that `plan_joints` gives a
   shared motion (`Keeps-shared` of [`joint_modes`](../statements/joint_modes.txt)), the acceleration and speed limits are
-  stated at every rational time after 0, not at 0, and no jerk limit is stated. The library can also take less
+  stated at every rational time after 0, not at 0, and the jerk limit between any two of them before the end. The library can also take less
   than the least time for the exact inputs. `plan`, when both ends move, and `plan_joints`, when some joint starts in motion
   and some target is in motion, may raise a limit by at most 1024 steps of binary64 (`Raised` of
   [`motion`](../statements/motion.txt) and of [`group_motion`](../statements/group_motion.txt)). Next to a jump of the least

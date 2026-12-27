@@ -378,7 +378,27 @@ jump* below.
 
 Nothing limits the position: the library knows no position limits, and a motion may leave the stretch between start and target.
 
-- **Contract:** `motion plan: safe` (`Always`, `Hair`).
+**At which times this is proved.** At every rational time, so at every binary64 number and after every whole number of cycles. For
+the calls of the library "at every instant" means in the proofs:
+
+| Call | acceleration | speed in position control | change of the acceleration, with a jerk limit |
+|---|---|---|---|
+| `plan`, `replan`, `stop`, `plan_axes`, and a joint of `plan_joints` with a motion of its own | every rational time from the start on, and every sample | the same times until the end, and after it if `af = 0` | between any two rational times from the start on and before the end |
+| the same calls on a way back (chapter 4) | the bounds of chapter 4, not the limits, at every rational time before its end | the bounds of chapter 4, not the limit, at the same times | no clause for the change; the jerk that `jerk` gives is `±j_max`, for a joint that follows on a line its share of that of the line, or 0 |
+| a joint of `plan_joints` in a group in motion (chapter 5) | every rational time after the start, and every sample after it | the same times until the end, and after it if `af = 0` | between any two rational times after the start and before the end |
+| the controllers (chapter 6) and `protective_stop` (chapter 7) | every commanded state, and the motion that is followed as above | the same, until the motion ends, and after it if `af = 0` | the motion that is followed, as above |
+
+A sample is the exact state at a rational time, rounded toward zero, so it is within the bounds that hold at that time. That a
+speed limit also holds after the end of a joint with `af ≠ 0`, while others still move, is a promise of its own in chapter 5.
+
+For the times between the rational ones the bounds are argued, not proved. Within a phase the acceleration is a straight line and the
+speed a parabola, also for a joint in a group. So a bound that is passed at some time in a range of the table is passed at rational
+times right after it as well, which are still in that range, and there it holds. The start and the end that the table leaves out are
+left out here too. That a clause says so for every real time is
+[issue #207](https://github.com/allwinlucious/verified-trajectories/issues/207).
+
+- **Contract:** `motion plan: safe` (`Always`, `Hair`; the exact jerk limit in `Kept-to`, and in `Within-sides` for limits per
+  direction).
 
 ### Promise: the least time, on the target
 
@@ -677,14 +697,18 @@ All joints of a group start in their own current state, keep to their own limits
 
 - In a group in motion the duration is one number `T`, the same for all joints. In a group from rest to rest, a joint that has a
   way to go takes between `T'` and `(1 + 2u)·T' + 2⁻¹⁰⁷⁰ s`, with one `T'` for all.
-- The limits hold as in chapter 3. In a group from rest to rest the jerk limit is exact.
+- The limits hold as in chapter 3. In a group from rest to rest the jerk limit is exact. In a group in motion the acceleration of
+  each joint with a jerk limit changes within `s` seconds by at most `j_max·s`, on a line too, between two times after the start and
+  before the end. Both ends are left out: there the state is the given one and the target. If the limits of the group were raised
+  (*a start next to a jump*, chapter 3), it is at most `j_max·(1 + 10⁻¹²)·s`.
 - When the motion ends, just before the target is held, it is off the target by at most what the rows *a group* of
   [the table](#11-all-tolerances) say. These errors are bounded by an acceleration that the move needs, and not by the limits.
 - After the end each joint holds its target as in chapter 3.
 
-- **Contract:** `joint_modes plan_joints: planned, kept, bounded`; `group_motion raise::arrange` (`Together`);
-  `fixed_duration_general fixed: right, last`; `fixed_duration_state fixed: right`; `motion plan_axes: planned`.
-- **Tested, not proved:** the jerk limit of a joint in a group in motion. No clause states it.
+- **Contract:** `joint_modes plan_joints: planned, kept, bounded` (the jerk limit: `Jerks-shared` in `Keeps-shared`);
+  `outside_joints plan_joints_at: exact` (the jerk limit without room, unless the group was raised);
+  `group_motion raise::arrange` (`Together`); `fixed_duration_general fixed: right, last`;
+  `fixed_duration_state fixed: right`; `motion plan_axes: planned`.
 
 ### Promise: no shorter common duration
 
@@ -1045,14 +1069,20 @@ binary64 number `k·δ`. And then `replan` does go on, unless a new motion would
 one. An error is returned only where going on is not allowed, and the motion held is then unchanged.
 
 If the caller passes back what it was given, the time that is left shrinks by at least `δ` in every cycle, so the joint arrives
-when the first motion would have, or before; rounding can add one cycle. A kept motion keeps to the limits of the input. Calling
-`plan` in every cycle has no such promise: each state is rounded again, which uses up the room of *a start next to a jump*, and
-near a jump of the least time (chapter 3) the joint may never arrive.
+when the first motion would have, or before; rounding can add one cycle.
+
+What `replan` answers keeps to the limits of the new input with the bounds of the table in chapter 3, on a way back with those of
+chapter 4, and to each limit by itself where they differ by direction (chapter 9). For a kept motion this holds if the motion held
+did so for the input held, as every motion of `plan` and `replan` does. A kept motion also stays exact in its jerk
+limit, the one given or the raised one.
+
+Calling `plan` in every cycle has no such promise of arriving: each state is rounded again, which uses up the room of *a start next
+to a jump*, and near a jump of the least time (chapter 3) the joint may never arrive.
 
 `δ` is the nominal cycle time, the same number in every call. A measured one, or a measured state, makes every cycle a new start,
 and nothing is promised about when that arrives.
 
-- **Contract:** `motion replan` (`Replanned`).
+- **Contract:** `motion replan` (`Replanned`); `outside replan` (`Replanned`, `Safe`).
 - **Theorem:** `arrives` in [Arrives.antt](../rattle/motion/proofs/Arrives.antt), for up to `2⁵³` cycles.
 
 ### What the loop does not do
@@ -1213,14 +1243,15 @@ and is returned as it is.
 and without a jerk limit always, also where the acceleration or the speed jumps. For one joint it is exactly `j`, `−j` or 0, where
 `j` is `j_max`, or the raised one of *a start next to a jump*. In a group from rest to rest, `plan_axes` included, `j` is a number
 of the joint's own, at most `j_max`: a joint that waits for others or stays on a line can need less. For a joint in a group in
-motion it is the exact jerk rounded toward zero, or an infinity if that is too large for binary64.
+motion it is the exact jerk rounded toward zero, or an infinity if that is too large for binary64. Before the end it is, for each
+of them, within every jerk limit that the motion keeps to.
 
 On a way back it is `j_max` or `−j_max` and then 0, and without a jerk limit 0.
 
 Each `update` of a controller answers with it for the time `t` of its state. It holds until the next switch, which can come before
 the next cycle. For a motion planned with a timing it is rounded as for a joint in a group.
 
-- **Contract:** `motion jerk: exact, bounds, ends`; `outside jerk` (`Jerks`); `joint_modes jerk::jerk`; `controller update:
+- **Contract:** `motion jerk: exact, bounds, ends`; `outside jerk` (`Jerks`); `joint_modes jerk::jerk` (`Under`); `controller update:
   updated` (`Followed`); `joint_loop update` (`Followed`); `ffi motion_jerk`, `ffi motion_move_jerk`.
 
 ### Promise: the extremes enclose the motion
@@ -1706,7 +1737,8 @@ p0|` and `Δv = |vf − v0|`, exactly.
 
 **What the rows leave out.**
 
-- The jerk limit is exact, but where limits are raised: there the acceleration changes by at most `j_max·(1 + 10⁻¹²)` a second.
+- The jerk limit is exact, but where limits are raised: there the acceleration changes by at most `j_max·(1 + 10⁻¹²)` a second. For a
+  motion that a controller follows with other joints, that is what is proved, raised or not.
 - In a group in motion the positions count from `pf − p0` rounded once, and terms for underflow are left out. "One binary64
   number" means that every common duration that is possible is larger than the binary64 number just before `T`. In a group from
   rest to rest the durations of two joints differ by at most a share of `2u` and `2⁻¹⁰⁷⁰ s`.
@@ -1739,7 +1771,6 @@ A promise that is not in this list has a proof behind it, named under its headin
   bounds, not that they always find the short motion. In the tests none of 66,791 targets at a jump took a detour, and 2 of 52,020
   new plans on the way to a target in motion did, by at most 13 ms.
 - That the rounded states of a motion with raised limits are accepted again as a start (chapter 3).
-- The jerk limit of a joint in a group in motion (chapter 5).
 - That the joints of a line are on it at every instant of a way back (chapter 4).
 - For several joints over a whole loop: that with whole cycles every motion of a group ends in its planned cycle, and that a joint
   of a group keeps its motion while joints outside of the group change. Each single cycle is proved (chapter 6).

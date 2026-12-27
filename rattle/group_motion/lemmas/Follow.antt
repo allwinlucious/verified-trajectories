@@ -1,16 +1,18 @@
 -- A joint on the line, whose motion is that of the reference times num/den, can be sampled and keeps to its speed limit as every
 -- other joint of a group does.
 from Prim.Native.Nat use suc, zero as nought, ◌^◌
-from RattleGenerated.Prelude use Bool, List, None, Ok, Some, [], cond, eqb, false, inl, inr, length, ltb, min, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌||◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Ok, Some, [], cond, eqb, false, inl, inr, length, ltb, min, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌&&◌, ◌||◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
 from RattleFloats.Ieee use binary64, Float
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
 from Rattle.any_joints.types use Jerky, Level, Mix, Plain, Uneven, Skew
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.group_motion.specs use
-    All-even, is-placed, AllOn, Arranged, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, downward, facing, far, marked, flip, given, inputs, JointV, key, leads, Least, Limited, Shared-limits, MotionV, num, OnLine, opened, others, part, Parted, placed, Posed, stood, scaled, Share, start,
+    All-even, is-placed, AllOn, Arranged, Arrives, Asked, Asks, Coasted, Coasting, Found, inert, full, last, leaping, On-time, opened-pull, Wrote, bare, cap, copied, den, downward, facing, far, marked, flip, given, inputs, JointV, key, leads, Least, Limited, Shared-limits, some-jerky, jerky, MotionV, num, OnLine, opened, others, part, Parted, placed, Posed, stood, scaled, Share, start,
     Together, upward, Valid, way, head-or, tail, Problem, woven, Writes, Written
 from Rattle.group_motion.specs.Lemmas.Drawn use Drawn, draws, drawn, top
+from Rattle.group_motion.specs.Lemmas.Jerk use Eased, eased, jerk-bar, Jerks-under, jerks-under, Ranging as Ranging-number
+from Rattle.shared_motion.specs.Lemmas.JerkLimit use followed-keeps
 from Rattle.group_motion.specs.Lemmas.Full use drawn-on, far-finite, far-low, filled, full-low, full-opened, full-same, pull-opened, sped-on, sped-to, word-bits
 from Rattle.group_motion.specs.Lemmas.Coast use Bar, ceiling-bar, drawn-coasted, limit-bar, near-size, served-bar, served-low, serves-pull, serves-speed, size-bare, sped-coasted
 from Rattle.unlimited.specs use ceiling
@@ -21,18 +23,18 @@ from Rattle.motion.specs.Lemmas.Raise use larger-left, larger-right
 from Rattle.motion.specs.Lemmas.Sides use a-signed, v-signed
 from Rattle.group_motion.types use AtLeast, Cycles, Fastest, group-Pace, group-Plan, line-Member
 from Rattle.motion.specs use infinity, over, overflow, Rounded, Toward, Zero, mag, zero?
-from Rattle.motion.specs.Lemmas.Facts use leb_no
+from Rattle.motion.specs.Lemmas.Facts use differ, leb_no
 from Rattle.motion.specs.Lemmas.FiniteWords use limit-room, size-finite
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos, limit-low
 from Rattle.motion.specs.Lemmas.Words use mag-pos, mono, negated, nonneg, strict, value-one, zero-word
 from Rattle.motion.types use input-Input, Position, Velocity
 from Rattle.ramps.specs use Finite, Limit, value
-from Rattle.shared_motion.specs use advance, along, arrived, Blended, Ends, exact, Formed, has-target, Itself, KeepsPositionJumps, KeepsPositionPlain, KeepsVelocityJerk, KeepsVelocityPlain, Levelled, ONE, reference, scaled as scaled3, Size, times-den, whole, Spanned
+from Rattle.shared_motion.specs use advance, along, arrived, Blended, Ends, exact, Formed, has-target, Itself, Jerks-shared, KeepsPositionJumps, KeepsPositionPlain, KeepsVelocityJerk, KeepsVelocityPlain, Levelled, ONE, reference, scaled as scaled3, Size, times-den, whole, Spanned
 from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?
 from native.Rat use total
 from reals.Rational.Rat use ℚ, computes, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
-from std.Bool use false≢true
+from std.Bool use false≢true, not
 from std.Option use some-injective
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
@@ -238,8 +240,13 @@ Kept i m = Bounded i m × Smooth i m
 abbrev pub Held-as : Bool → input-Input → sample-Shared → Type 0
 Held-as b i m = cond b (Sided-kept i m) (Kept i m)
 
+-- And the jerk limit, for a joint that has one.
 abbrev pub Held : input-Input → sample-Shared → Type 0
-Held i m = Held-as (sided i) i m
+Held i m = Held-as (sided i) i m × Eased i m
+
+pub held-formed : (b : Bool) (i : input-Input) (m : sample-Shared) → Held-as b i m → Formed m
+held-formed true i m h = h.0
+held-formed false i m h = h.0.0
 
 abbrev pub All-kept : List line-Member → List sample-Shared → Type 0
 All-kept [] [] = ⊤
@@ -623,7 +630,8 @@ kept-even t i q p g even s small on h ok w =
     ((k.0, (λ at. sped-on i g (k.1 at)), drawn-on i g (total _ _ k.0.9) k.2), smooth-one t i q p g even h w)
 
 pub kept-one : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (g : sample-Shared) → Small i → t ≤ₙ last → Timed t i → Asked i q → Valid q → Written i t q p g → Held i g
-kept-one t i q p g s small on h ok w = pick (sided i) refl
+kept-one t i q p g s small on h ok w =
+    let k = pick (sided i) refl in (k, eased t i q p g h ok (held-formed (sided i) i g k) w)
   where
     pick : (b : Bool) → sided i ≡ b → Held-as b i g
     pick true uneven =
@@ -694,7 +702,7 @@ others-kept t (m ∷ ms) s small time qs ps gs h w = go (others-kept t ms s.1 sm
         (kept-one t m.input q p x s.0 small (time nought m.input refl) h.0.0 h.0.1 w.0, rec (λ n i at. time (suc n) i at) qs ps gs h.1 w.1)
 
 -- What holds for one limit in both directions is what a joint with such limits keeps.
-pub held-even : (i : input-Input) (m : sample-Shared) → sided i ≡ false → Kept i m → Held i m
+pub held-even : (i : input-Input) (m : sample-Shared) → sided i ≡ false → Kept i m → Held-as (sided i) i m
 held-even i m even k = subst (λ b. Held-as b i m) (sym even) k
 
 -- ---- The two limits of the reference in its words
@@ -916,7 +924,7 @@ level-size x V L d d0 same k =
 
 -- What such bounds and its own target give for a joint that follows.
 follower : (c : ℕ) (r i i' : input-Input) (q : JointV) (g : sample-Shared) → Small i → Asked i q → Valid q → placed i ≡ placed i' → g.kind ≢ 4
-    → (placed i' ≡ true → has-target g ≡ true) → Formed (copied c r i g) → Behind i (copied c r i g) → Held i (copied c r i g)
+    → (placed i' ≡ true → has-target g ≡ true) → Formed (copied c r i g) → Behind i (copied c r i g) → Held-as (sided i) i (copied c r i g)
 follower c r i i' q g s h ok same four target form near = pick (sided i) refl
   where
     d0 : Q0 ≼ value (den c r i)
@@ -1030,12 +1038,77 @@ ahead r v l a b j t q p g sv sl sa sb sj s small time h ok w = pick (sided i') r
            let bar = (mine.0 at).0 in
            ((lead.0.2.3 at).0, (V, V, one'.1, one'.0, (bar.0, bar.1), (bar.0, bar.1), paces-of g ones _ _ _ (λ t t0 t1. both-sides _ (value V) _ dj ((lead.0.1 at).5 t t0 t1)))))
 
+-- The reference is on the line.
+pub lead-on : (b : Bool) (m : line-Member) → leads b m ≡ true → m.line ≡ true
+lead-on b m h = grind (h)
+
+-- ---- The jerk of a joint on the line
+
+-- Some joint on the line has a jerk limit, so the reference has one.
+some-on : (ms : List line-Member) (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → jerky m.input ≡ true → some-jerky ms ≡ true
+some-on [] k m at on j = absurd (grind (at))
+some-on (x ∷ ms) nought m at on j =
+    let own : (x.line && jerky x.input) ≡ true = subst (λ y. (y.line && jerky y.input) ≡ true) (sym (some-injective _ _ at)) (λ n. on n && j n) in
+    λ n. own n || some-jerky ms
+some-on (x ∷ ms) (suc k) m at on j = let rest = some-on ms k m at on j in grind_qf only (rest)
+
+leader-jerky : (b : Bool) (r : line-Member) → leads b r ≡ true → b ≡ true → jerky r.input ≡ true
+leader-jerky b r h e = grind_qf only (h, e)
+
+-- The ratio of the reference to itself is 1.
+own-ratio : (x : ℕ) → bare (cond (eqb (bare x) 0) ONE (cond (ltb x 9223372036854775808) x (flip x))) ≡ cond (eqb (bare x) 0) ONE (bare x)
+own-ratio x = pick (eqb (bare x) 0) (ltb x 9223372036854775808)
+  where
+    pick : (b c : Bool) → bare (cond b ONE (cond c x (flip x))) ≡ cond b ONE (bare x)
+    pick true c = omega
+    pick false true = omega
+    pick false false = omega
+
+past-billion : 1000000001 // 1 ≼ overflow
+unfolding computes
+past-billion = tt
+
+-- What a limit allows a reference with the ratio 1 is a number.
+share-finite : (l n d a : ℕ) → l ≢ infinity → Ranging-number (value l) → value (bare n) ≡ value d → Q0 ≺ value d → Share l n d a → a <ₙ infinity
+share-finite l n d a some range one dp (inl (inl e, _)) = absurd (some e)
+share-finite l n d a some range one dp (inl (inr z, _)) =
+    let none : value (bare n) ≡ Q0 = ap value z ∙ zero-word in
+    absurd (dp (lin (none & one) (reify atom) unfold follows in tt))
+share-finite l n d a some range one dp (inr (_, _, (None, h, e))) =
+    let d0 = total _ _ dp in
+    let q0 : Q0 ≼ value l ⊠ value d = lin (d0 ✕ range.0) (reify atom) unfold follows in tt in
+    let is = mag-pos _ q0 in
+    absurd (dp (lin (h & is & multiple overflow one & d0 ✕ range.1 & d0 ✕ past-billion) (reify atom) unfold follows in tt))
+share-finite l n d a some range one dp (inr (_, _, (Some x, h, e))) =
+    let q0 : Q0 ≼ value l ⊠ value d = lin (total _ _ dp ✕ range.0) (reify atom) unfold follows in tt in
+    let word : x ≡ h.0 = elim h.5 [ | inl p ↦ p.1 | inr p ↦ absurd (p.0 q0) ] in
+    let small = h.1 in
+    omega (e, word, small)
+
+written-itself : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → Written i t q p g → Itself g
+written-itself i t q p g w = pick (inert i) w
+  where
+    pick : (b : Bool) → cond b (Coasted i t g) (Wrote i t q p g) → Itself g
+    pick true c = c.3.0
+    pick false w = itself i t q p g w
+
+-- The motion of the reference keeps to a limit within the least one, so its copy keeps to that of the joint.
+copied-eased : (c j k : ℕ) (r i : input-Input) (ms : List line-Member) (m : line-Member) (g : sample-Shared) → Least false 2 c r ms j → get_elem? ms k ≡ Some m → m.line ≡ true
+    → m.input ≡ i → num c r i <ₙ 2 ^ 64 → Q0 ≺ value (den c r i) → to_bits i.limits.j_max ≢ infinity → Q0 ≼ value (to_bits i.limits.j_max)
+    → (g.num ≡ ONE) × (g.den ≡ ONE) → Jerks-under j g → Jerks-shared (copied c r i g) (value (to_bits i.limits.j_max))
+copied-eased c j k r i ms m g lj at on it nw dp some J0 ones (x, xj, _, range, keeps) =
+    let up = least-in false 2 c r ms j lj k m at on in
+    let share = subst (λ z. Share (to_bits z.limits.j_max) (num c r z) (den c r z) up.0) it up.1 in
+    let less = follower-limit (to_bits i.limits.j_max) (num c r i) (den c r i) up.0 x some J0 dp share (le-trans xj up.2) range in
+    followed-keeps g (copied c r i g) (value (bare (num c r i))) (value x) (value (to_bits i.limits.j_max)) (λ l. refl) (refl, refl) ones (size-bare _ nw) less keeps
+
 -- Every joint on the line, with the motion of the reference at its ratio.
 pub copies-kept : (c n t : ℕ) (r : line-Member) (i' : input-Input) (ms : List line-Member) → Shared-limits ms c r.input i' → get_elem? ms n ≡ Some r → AllOn ms c r.input
-    → r.line ≡ true → All-small ms → (qs0 : List JointV) → Asks (inputs ms) qs0 → (g : sample-Shared) (q : JointV) (p : MotionV) → t ≤ₙ last
+    → leads (some-jerky ms) r ≡ true → All-small ms → (qs0 : List JointV) → Asks (inputs ms) qs0 → (g : sample-Shared) (q : JointV) (p : MotionV) → t ≤ₙ last
     → Timed t i' → Asked i' q → Valid q → Written i' t q p g
     → (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → Held m.input (copied c r.input m.input g)
-copies-kept c n t r i' ms (v, l, a, b, j, lv, ll, la, lb, lj, is) at all on s qs0 h0 g q p small time asked ok w = λ k m at' on'.
+copies-kept c n t r i' ms (v, l, a, b, j, lv, ll, la, lb, lj, is) at all leading s qs0 h0 g q p small time asked ok w = λ k m at' on'.
+    let on = lead-on _ r leading in
     let I = scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j in
     let me = asking-at ms qs0 s h0 n r at in
     let wr = words r.input me.0 (ready-one r.input me.1.0 me.0 me.1.1 me.1.2).0 (way-word c r.input r.input (all n r at on)) in
@@ -1051,10 +1124,24 @@ copies-kept c n t r i' ms (v, l, a, b, j, lv, ll, la, lb, lj, is) at all on s qs
     let d = den-word c r.input m.input wr in
     let nw = (num-word c r.input m.input (words m.input it.0 ready.0 (way-word c r.input m.input o))).1 in
     let near = behind c n v l a b j k r.input m.input I ms m g lv ll la lb at' on' refl nw d.1 o.0 ready lead form in
-    follower c r.input m.input I it.1.0 g it.0 it.1.1 it.1.2 o.0 lead.1 (λ here. (lead.3 here).0) form near
+    (follower c r.input m.input I it.1.0 g it.0 it.1.1 it.1.2 o.0 lead.1 (λ here. (lead.3 here).0) form near,
+     λ some.
+       let J0 = (jerk-bar m.input it.1.0 some it.1.1 it.1.2).0 in
+       let limited : jerky r.input ≡ true =
+             leader-jerky _ r leading (some-on ms k m at' on' (ap not (differ _ _ some))) in
+       let own-some : to_bits r.input.limits.j_max ≢ infinity = λ e. let far' : eqb (to_bits r.input.limits.j_max) infinity ≡ true = grind (e) in
+             absurd (false≢true (sym (ap not far') ∙ limited)) in
+       let own = least-in false 2 c r.input ms j lj n r at on in
+       let dr = den-word c r.input r.input wr in
+       let j-real : j <ₙ infinity = let top' = share-finite _ _ _ own.0 own-some (jerk-bar r.input me.1.0 own-some me.1.1 me.1.2) (ap value (own-ratio _)) dr.1 own.1 in
+             let le = own.2 in omega (top', le) in
+       let word : to_bits I.limits.j_max ≡ j = word-bits j (omega (j-real)) in
+       let under = jerks-under t I q p g (λ e. omega (word, e, j-real)) (subst (λ x. Asked x q) is asked) ok (subst (λ x. Written x t q p g) is w) in
+       let own' = written-itself i' t q p g w in
+       (J0, copied-eased c j k r.input m.input ms m g lj at' on' refl nw d.1 some J0 (own'.5, own'.6) (subst (λ x. Jerks-under x g) word under)))
 
 kept-line : (c n t : ℕ) (r : line-Member) (i' : input-Input) (ms : List line-Member) → Shared-limits ms c r.input i' → get_elem? ms n ≡ Some r → AllOn ms c r.input
-    → r.line ≡ true → All-small ms → (qs0 : List JointV) → Asks (inputs ms) qs0
+    → leads (some-jerky ms) r ≡ true → All-small ms → (qs0 : List JointV) → Asks (inputs ms) qs0
     → (g : sample-Shared) (gs : List sample-Shared) (qs : List JointV) (ps : List MotionV) → t ≤ₙ last
     → All-timed t (i' ∷ others ms) → Asks (i' ∷ others ms) qs → Writes t (i' ∷ others ms) qs ps (g ∷ gs) → All-kept ms (woven c r.input g ms gs)
 kept-line c n t r i' ms lim at all on s qs0 h0 g gs [] ps small time h w = absurd h
@@ -1062,10 +1149,6 @@ kept-line c n t r i' ms lim at all on s qs0 h0 g gs (q ∷ qs) [] small time h w
 kept-line c n t r i' ms lim at all on s qs0 h0 g gs (q ∷ qs) (p ∷ ps) small time h w =
     kept-woven c r.input g ms gs (copies-kept c n t r i' ms lim at all on s qs0 h0 g q p small (time nought _ refl) h.0.0 h.0.1 w.0)
       (others-kept t ms s small (λ n i at. time (suc n) i at) qs ps gs h.1 w.1)
-
--- The reference is on the line.
-pub lead-on : (b : Bool) (m : line-Member) → leads b m ≡ true → m.line ≡ true
-lead-on b m h = grind (h)
 
 there : (is : List input-Input) (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → n <ₙ length is
 there [] n i at = absurd (grind (at))
@@ -1087,7 +1170,7 @@ arranged-kept ms pace plan s (inl (few, (qs, ps, k, n, asks, found, _, writes, _
     kept-all plan.duration ms qs ps plan.motions s (found-small (inputs ms) qs pace k plan.duration n ps found) (timed plan.duration (inputs ms) on) asks writes
 arranged-kept ms pace plan s (inr (c, n, r, is, p, (g, gs, (qs, ps, k, n', asks, found, _, writes, _, on), same))) =
     subst (All-kept ms) (sym same)
-      (kept-line c n plan.duration r p.4.0 ms p.4.1 p.2.0.0 p.3 (lead-on _ r p.2.0.1) s p.1.0 p.1.1 g gs qs ps
+      (kept-line c n plan.duration r p.4.0 ms p.4.1 p.2.0.0 p.3 p.2.0.1 s p.1.0 p.1.1 g gs qs ps
         (found-small is qs pace k plan.duration n' ps found) (subst (All-timed plan.duration) p.4.2 (timed plan.duration is on))
         (subst (λ l. Asks l qs) p.4.2 asks) (subst (λ l. Writes plan.duration l qs ps (g ∷ gs)) p.4.2 writes))
 

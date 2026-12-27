@@ -31,4 +31,4 @@ the solvers had, and they allow no faster one. The bounds behind the test are le
 
 ## Not done
 
-The bounds on the acceleration and the jerk of a joint on the line are not a clause of their own: they follow from those of the reference, and are tested. The checks, the comparison with Ruckig and the times are those of [`joint_modes`](../joint_modes/NOTES.md#tests), which calls this.
+The checks, the comparison with Ruckig and the times are those of [`joint_modes`](../joint_modes/NOTES.md#tests), which calls this.

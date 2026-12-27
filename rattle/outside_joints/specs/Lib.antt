@@ -422,3 +422,39 @@ Kept js (Err f) = ⊤
 abbrev pub Kept-fastest : List joints-Joint → Result (List Move) joints-Fault → Type 0
 Kept-fastest js (Ok ms) = All-keep js ms
 Kept-fastest js (Err f) = ⊤
+
+-- ---- The jerk limit without room
+
+abbrev pub mains : List Move → List motion-Motion
+mains [] = []
+mains (m ∷ ms) = m.main ∷ mains ms
+
+-- The same joints, each from its own state or from the one in which its way back ends.
+abbrev pub Resumed : List joints-Joint → List joints-Joint → Type 0
+Resumed [] [] = ⊤
+Resumed [] (r ∷ rs) = ⊥
+Resumed (j ∷ js) [] = ⊥
+Resumed (j ∷ js) (r ∷ rs) = ((r ≡ j) ⊎ ((s : input-State) × (r ≡ from-state j s))) × Resumed js rs
+
+-- The main parts of joints that arrive together in motion keep to the jerk limits without room, or they are those of a group whose limits were raised.
+-- That is the group as it is asked for or, only if a joint or a line starts outside, one from the states after the ways back.
+abbrev pub Raised-after : List joints-Joint → group-Pace → List Move → Type 1
+Raised-after js pace ms = (rs : List joints-Joint) × Lift {0, 1} (Resumed js rs) × J.By-raise rs pace (mains ms)
+
+abbrev pub Exact-of : List joints-Joint → group-Pace → List Move → Type 1
+Exact-of js pace ms =
+    ◌⊎◌ {0, 1} (J.All-exact js (mains ms))
+      (◌⊎◌ {1, 1} (J.By-raise js pace (mains ms)) (Lift {0, 1} (Some-strays js) × Raised-after js pace ms))
+
+-- The same without a look at where the joints start.
+abbrev pub Exact-after : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
+Exact-after js pace (Ok p) = ◌⊎◌ {0, 1} (J.All-exact js (mains p.motions)) (Raised-after js pace p.motions)
+Exact-after js pace (Err f) = Lift ⊤
+
+abbrev pub Exact : List joints-Joint → group-Pace → Result Whole joints-Fault → Type 1
+Exact js pace (Ok p) = Exact-of js pace p.motions
+Exact js pace (Err f) = Lift ⊤
+
+abbrev pub Exact-fastest : List joints-Joint → Result (List Move) joints-Fault → Type 1
+Exact-fastest js (Ok ms) = Exact-of js Fastest ms
+Exact-fastest js (Err f) = Lift ⊤

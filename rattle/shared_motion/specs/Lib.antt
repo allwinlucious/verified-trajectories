@@ -1,4 +1,5 @@
 pub mod Jerk
+pub mod Lemmas
 -- What rattle/shared_motion promises. spec/group-motion.md says the same in words.
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use
@@ -338,6 +339,14 @@ off v t = (2 // (2 ^ 0)) ⊠ (spare v ⊠ (value t ⊞ (1 // (2 ^ 1022)) ⊠ (10
 abbrev pub Inside : sample-Shared → (a v : ℚ) → Type 0
 Inside m a v = (s : ℚ) → Q0 ≼ s → s ≼ whole m → Size (along m s).0 a × Size (along m s).1 (value m.j ⊠ v)
 
+-- While the motion lasts, the acceleration changes no faster than J: |a(t) - a(s)| ≤ J (t - s). At the time 0 the state is the joint's own words, which
+-- on a line are only up to a rounding those of the motion. At the end T it is the stored target, held from there on, which `Formed` does not tie to the
+-- motion. So both ends are left out.
+abbrev pub Jerks-shared : sample-Shared → ℚ → Type 0
+Jerks-shared m J =
+    (s t : ℚ) → Q0 ≺ s → s ≼ t → t ≺ value m.t
+    → Size ((exact m t).0 ⊟ (exact m s).0) (value m.den ⊠ (J ⊠ (t ⊟ s)))
+
 -- Where it ends, before the target is held: the acceleration f exactly, the speed w up to e, the position p up to g.
 abbrev pub Stops : sample-Shared → (f w e p g : ℚ) → Type 0
 Stops m f w e p g =
@@ -354,9 +363,13 @@ Blended p q t (d, u, b, w, f, v, a, j) (c, part, low, high) m =
     (m.kind ≡ 0) × (m.down ≡ 0) × (m.t ≡ t) × (m.j ≡ j) × Ends m p u b q w f × Itself m × (m.weight ≡ part)
     × ((m.l0, m.l1, m.l2, m.l3, m.l4) ≡ low) × ((m.h0, m.h1, m.h2, m.h3, m.h4) ≡ high)
 
+-- The weight of the two rows is from 0 to 1.
+abbrev pub Weighed : sample-Shared → Type 0
+Weighed m = Between Q0 (1 // 1) (value m.weight)
+
 abbrev pub Keeps : (p t : ℕ) → J.JointV → sample-Shared → Type 0
 Keeps p t (d, u, b, w, f, v, a, j) m =
-    Inside m (value a) (value v ⊞ spare v) × Stops m (value f) (value w) (spare v) (value p ⊞ value d) (off v t)
+    Inside m (value a) (value v ⊞ spare v) × Stops m (value f) (value w) (spare v) (value p ⊞ value d) (off v t) × Weighed m
 
 -- ---- Position control with a jerk limit and a limit for each direction. In the PairV (d, u, b, w, f, lo, hi, n, p, j) the speed is in [lo, hi] and the
 -- acceleration in [n, p]. The two sizes may also be equal.
@@ -383,7 +396,7 @@ KeepsUneven p t (d, u, b, w, f, lo, hi, n, o, j) m =
     ((s : ℚ) → Q0 ≼ s → s ≼ whole m
         → Between (value n) (value o) (along m s).0
           × Between (value m.j ⊠ (value lo ⊞ spare-of (value lo))) (value m.j ⊠ (value hi ⊞ spare-of (value hi))) (along m s).1)
-    × Stops m (value f) (value w) (spare-of (wider lo hi)) (value p ⊞ value d) (off-of (wider lo hi) t)
+    × Stops m (value f) (value w) (spare-of (wider lo hi)) (value p ⊞ value d) (off-of (wider lo hi) t) × Weighed m
 
 -- The words of the motion are those of a joint with one limit, whatever that is.
 abbrev pub Written-uneven : (p q t : ℕ) → J.PairV → J.RowV → sample-Shared → Type 0

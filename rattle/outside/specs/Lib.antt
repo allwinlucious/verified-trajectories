@@ -11,7 +11,7 @@ pub from Rattle.motion.specs use
 from Rattle.motion.specs use one, exact, initial, length-of, served, Given, Beyond, six-jj, over
 from Rattle.motion.specs use Sampled as Sampled-main, Fit-target, Holds-exact, Accelerates, Speeds, Unramped, At-place, a-target, v-target, p-target,
     Lasts as Lasts-main
-from Rattle.motion.specs.Raise use Always, TOP, Planned as Planned-main, Safe as Safe-main
+from Rattle.motion.specs.Raise use Always, Jerk-on, TOP, Planned as Planned-main, Safe as Safe-main
 from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
 from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main, unlimited as free
 from Rattle.motion.specs.Stop use Halts, Stops, halt
@@ -622,23 +622,30 @@ Shorter fresh held k cycle = span fresh ⊠ value held.main.j ≺ rest-of held k
 abbrev pub NotShorter : parts-Motion → parts-Motion → ℕ → ℕ → Type 0
 NotShorter fresh held k cycle = rest-of held k cycle ⊠ value fresh.main.j ≼ span fresh ⊠ value held.main.j
 
--- As in motion. A motion without a way back that is kept has the promise of motion's replan; one with a way back is kept only for a
--- request with the same control, target and limits, so what `Planned` said of it for the request held still holds.
+-- What a motion that is kept keeps to under the request held (`Safe`), it keeps to under the new one, which has the same control, target and
+-- limits, and so with the jerk limit without room, as given or raised, on the main part.
+abbrev pub Still-kept : input-Input → input-Input → parts-Motion → Type 0
+Still-kept old now m = (Safe old (Ok m) → Safe now (Ok m)) × Jerk-on old now m.main
+
+-- As in motion. A fresh motion keeps to what `plan` promises.
 abbrev pub Replanned : replan-Held → ℕ → Float → input-Input → Result (Option replan-Held) input-Error → Type 1
 Replanned held k δ now (Ok None) =
     ◌⊎◌ {1, 1}
       (Lift {0, 1} (held.motion.lead.kind ≡ 0)
-       × Replanned-main (record { input = held.input; trajectory = held.motion.main }) k δ now (Ok None))
+       × Replanned-main (record { input = held.input; trajectory = held.motion.main }) k δ now (Ok None)
+       × Lift {0, 1} (Still-kept held.input now held.motion))
       (Lift {0, 1} (Pace (to_bits δ)) × Lift {0, 1} (Holdable held k δ now)
        × ◌⊎◌ {1, 1} ((e : input-Error) × Planned now (Err e))
-           ((fresh : parts-Motion) × Planned now (Ok fresh) × Lift {0, 1} (NotShorter fresh held.motion k (to_bits δ))))
+           ((fresh : parts-Motion) × Planned now (Ok fresh) × Lift {0, 1} (NotShorter fresh held.motion k (to_bits δ)))
+       × Lift {0, 1} (Still-kept held.input now held.motion))
 Replanned held k δ now (Ok (Some fresh)) =
     ◌⊎◌ {1, 1}
       (Lift {0, 1} (held.motion.lead.kind ≡ 0) × Lift {0, 1} (fresh.motion.lead ≡ none)
        × Replanned-main (record { input = held.input; trajectory = held.motion.main }) k δ now
            (Ok (Some (record { input = fresh.input; trajectory = fresh.motion.main }))))
       (Lift {0, 1} (Pace (to_bits δ)) × Planned now (Ok fresh.motion)
-       × Lift {0, 1} (Holdable held k δ now → Shorter fresh.motion held.motion k (to_bits δ)) × Lift {0, 1} (fresh.input ≡ now))
+       × Lift {0, 1} (Holdable held k δ now → Shorter fresh.motion held.motion k (to_bits δ)) × Lift {0, 1} (fresh.input ≡ now)
+       × Lift {0, 1} (Safe now (Ok fresh.motion)))
 Replanned held k δ now (Err e) =
     ◌⊎◌ {1, 1} (Lift {0, 1} ((¬ (Pace (to_bits δ))) × (e ≡ InvalidInput)))
       (Lift {0, 1} (Pace (to_bits δ))

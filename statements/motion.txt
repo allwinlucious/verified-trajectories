@@ -1028,6 +1028,7 @@ pub mod Kinds
 pub mod Rounding
 pub mod Once
 pub mod Rated
+pub mod Asked
 
 == rattle/motion/specs/Lib.antt
 pub mod Lemmas
@@ -2569,14 +2570,23 @@ Target-held i tr =
   (tr.af ≡ to_bits i.target.a)
   × (i.control ≡ Position → Size (value (to_bits i.target.v)) (cond (frozen i) (over 2 (10 ^ 12) (v-limit i)) (
   v-limit i)))
+abbrev pub Jerk-exact : input-Input → sample-Trajectory → Type 0
+Jerk-exact i tr =
+  eqb (to_bits i.limits.j_max) infinity ≡ false → Jerks tr (j-limit i)
+abbrev pub Jerk-on : input-Input → input-Input → sample-Trajectory → Type 0
+Jerk-on old now tr =
+  (Jerk-exact old tr → Jerk-exact now tr)
+  × ((k : ℕ) → Jerk-exact (lifted k old) tr → Jerk-exact (lifted k now) tr)
 abbrev pub Kept-to : input-Input → sample-Trajectory → Type 0
 Kept-to i tr =
-  KeepsFor (extended i) i tr
+  (KeepsFor (extended i) i tr
+  × Jerk-exact i tr)
   ⊎ ((k : ℕ)
   × (1 ≤ k)
   × (k ≤ CAP)
   × KeepsFor (extended i) (lifted k i) tr
-  × Hair i tr)
+  × Hair i tr
+  × Jerk-exact (lifted k i) tr)
 abbrev pub Safe-even : input-Input → sample-Trajectory → Type 0
 Safe-even i tr =
   Kept-to i tr
@@ -2966,7 +2976,8 @@ from std.Bool use not
 from reals.Rational.Rat use ℚ, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, InvalidInput,
   input-State, replan-Held, sample-Trajectory
-from Rattle.motion.specs.Raise use Always, Planned, Safe
+from Rattle.motion.specs.Raise use Always, Jerk-on, Planned, Safe
+from Rattle.motion.specs.Sides use Directed
 from Rattle.motion.specs use value, infinity, velocity_row, Finite, Sampled, Scale, Proper, length-of
 abbrev pub Pace : ℕ → Type 0
 Pace cycle =
@@ -3040,7 +3051,9 @@ Replanned held k δ now (Ok None) =
   Pace (to_bits δ)
   × Holdable held k δ now
   × NoBetter now held.trajectory k (to_bits δ)
-  × (Safe held.input (Ok held.trajectory) → Always now held.trajectory)
+  × (Safe held.input (Ok held.trajectory) → Always now held.trajectory
+  × Directed now held.trajectory
+  × Jerk-on held.input now held.trajectory)
 Replanned held k δ now (Ok (Some fresh)) =
   Pace (to_bits δ)
   × Planned now (Ok fresh.trajectory)
@@ -3115,9 +3128,9 @@ from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, None, Ok, Option, Result, Some, eqb, false, leb, ltb, max,
   true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use value, served, usual, zero?, sign-bit, infinity, mag, flag, Finite, Limit, Holds,
-  Unramped, Sampled, Lasting, Ends-a, Ends-v, Ends-p, unity, atleast-one, over, exact, j-limit, p-target,
-  v-target, a-target
+from Rattle.motion.specs use value, served, usual, zero?, sign-bit, infinity, mag, flag, Finite, Jerks, Limit,
+  Holds, Unramped, Sampled, Lasting, Ends-a, Ends-v, Ends-p, unity, atleast-one, over, exact, j-limit, p-target
+  , v-target, a-target
 from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Limits, input-State,
   input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
 from Rattle.position_jerk_directional.specs use AnswerBetween, FindsBetween, Words
@@ -3471,6 +3484,7 @@ abbrev pub Within-sides : input-Input → sample-Trajectory → Type 0
 Within-sides i tr =
   Sides-in i tr
   × Route-keeps i.control i tr
+  × Jerks tr (j-limit i)
 
 == rattle/motion/specs/Stop.antt
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌≡◌, ◌≢◌, ◌⊎◌
@@ -3483,7 +3497,7 @@ from reals.Rational.Rat use ℚ, abs, nat, ◌/◌, 𝟘 as Q0, ◌≤◌ as ◌
 from Rattle.motion.types use Velocity, input-Input, input-Error, InvalidInput, TrajectoryDuration, input-State
   , input-Limits, sample-Trajectory
 from Rattle.motion.specs use value, sign-bit, Finite, Limit, Holds, Zero, extended, extended-at, infinity,
-  served, flag, Planned, Always, Accelerates, Speeds, Lasting, Ends-a, Ends-v, full, initial, phase
+  served, flag, Planned, Always, Accelerates, Jerks, Speeds, Lasting, Ends-a, Ends-v, full, initial, phase
 from Rattle.brake.specs use Profile, Valid, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk,
   Long, Residual, zero, Finite as Sized, answered
 from Rattle.motion.specs.Swept use swept
@@ -3650,6 +3664,7 @@ Halts-sided s l tr =
   × (Positive (a-sides l)
   × Rates-in tr (a-sides l) .0 (a-sides l) .1)
   × (Brakeable s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max)))
+  × Jerks tr (value (to_bits l.j_max))
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts s l (Ok tr) =
   cond (even l) (Halts-even s l tr) (Halts-sided s l tr)
