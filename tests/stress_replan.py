@@ -6,7 +6,7 @@
 
 A fresh loop plans in every cycle from the sample one cycle into the last plan.
 
-`arrive` compares the fresh loop, the same loop with motion_replan and, with oracle/ruckig/loop.cpp built, both loops
+`arrive` compares the fresh loop, the same loop with motion_replan and, with tests/ruckig/loop.cpp built, both loops
 of Ruckig. A move that takes more than 5 times its first duration doesn't arrive.
 
 `change` counts the moves that take a detour or never arrive when the cycle time passed to motion_replan changes once, or in every
@@ -35,7 +35,7 @@ NAMES = ("velocity", "velocity_state", "position_state", "position_jerk_general"
 
 
 def arrives(library, case, cycle, most):
-    """The end of the fresh loop, refusals followed for a cycle as in oracle/ruckig/loop.cpp."""
+    """The end of the fresh loop, refusals followed for a cycle as in tests/ruckig/loop.cpp."""
     code, raw, _ = library.plan(case)
     if code:
         return "refused"

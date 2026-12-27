@@ -1,8 +1,8 @@
 // Ruckig in a control loop, through its public API only, for tests/stress_replan.py.
 //
-//   docker build --target build -t ruckig-build oracle/ruckig
+//   docker build --target build -t ruckig-build tests/ruckig
 //   docker run --rm -v "$PWD":/work -w /ruckig/src/ruckig ruckig-build sh -c \
-//     'g++ -std=c++17 -O2 -static -I /ruckig/include -o /work/build/ruckig-loop /work/oracle/ruckig/loop.cpp $(ls *.cpp | grep -v cloud_client)'
+//     'g++ -std=c++17 -O2 -static -I /ruckig/include -o /work/build/ruckig-loop /work/tests/ruckig/loop.cpp $(ls *.cpp | grep -v cloud_client)'
 //
 // usage: ruckig-loop (calculate|update) CYCLE LAPS < moves
 // a move: control p0 v0 a0 pf vf af v_max a_max j_max     (control: position | velocity)

@@ -28,7 +28,7 @@ PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "velocit
 
 
 def request(program, kind, x):
-    """The InputParameter oracle/ruckig/harness.cpp builds for this case line."""
+    """The InputParameter tests/ruckig/harness.cpp builds for this case line."""
     import ruckig
     i = ruckig.InputParameter(1)
     i.current_position, i.current_velocity, i.current_acceleration = [0.0], [0.0], [0.0]

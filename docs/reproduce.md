@@ -277,7 +277,7 @@ docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests &
   test_library_interface test_joint_modes_checker test_stress_replan test_found_rows test_text_programs'
 ```
 
-`tests/stress_replan.py arrive` takes another program, [`loop.cpp`](../oracle/ruckig/loop.cpp); its first lines say how to build it.
+`tests/stress_replan.py arrive` takes another program, [`loop.cpp`](../tests/ruckig/loop.cpp); its first lines say how to build it.
 
 ## Figures
 

@@ -29,7 +29,7 @@ All are x86-64 and run without emulation, unless a section says otherwise.
 Measured on 2026-12-24 on the Ryzen PC, one machine on one day, with binaries built and proved there. Raw timings and
 binary SHA-256 digests are in [`benchmark-native.json`](data/benchmark-native.json).
 
-- **Ruckig:** [`oracle/ruckig/harness.cpp`](../oracle/ruckig/harness.cpp), Ruckig commit
+- **Ruckig:** [`tests/ruckig/harness.cpp`](../tests/ruckig/harness.cpp), Ruckig commit
   `4b30fdc917360740092b6a07baa263876d9ba15d`, `g++ -std=c++17 -O3 -DNDEBUG` (sha256
   `b096f9d1eb7d`).
 - **Binaries:** built from `rattle/` as of commit `9805acc` with Rattle `3237c14`. The Bazel targets of the five
@@ -389,7 +389,7 @@ A separate run on a Modal machine, end to end, went from 228.25 and 259.29 µs t
 
 ## The eight binaries over their whole input range
 
-The tests use Ruckig as a test oracle, through its public API ([harness](../oracle/ruckig/)), at
+The tests use Ruckig as a test oracle, through its public API ([harness](../tests/ruckig/)), at
 [the commit named above](#the-closed-form-solvers-and-ruckig). The reference for every duration is `T*`, the optimum of the specs, not Ruckig's answer.
 
 [`tools/ruckig_range.sh`](../tools/ruckig_range.sh) gives the same inputs to each binary and to Ruckig: the cases that

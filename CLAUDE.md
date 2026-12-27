@@ -3,7 +3,7 @@
 - **Clean room.** What the library does is in `spec/motion.md` and, exactly, in the contracts (each crate's `specs/`,
   recorded in `statements/`); how it finds its answers is in `docs/math.md`. The implementation in `rattle/` is written
   from these alone. Never read, copy or paraphrase Ruckig's source (or any other trajectory library's internals) while
-  writing it. Ruckig is only a test oracle, used through its public API in `oracle/ruckig/`.
+  writing it. Ruckig is only a test oracle, used through its public API in `tests/ruckig/`.
 - **The spec is the contract.** A change in behavior starts as a change to `spec/motion.md`, with the reason written
   there. Disagreements found by `tests/check.py` are fixed in the spec or listed in `docs/performance.md` as known
   differences.

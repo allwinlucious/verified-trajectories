@@ -6,7 +6,7 @@
                                     the cases with symmetric limits, as rows for position_jerk_general_cli
     python tests/check_position_jerk_directional.py agree CASES RESULTS GENERAL_RESULTS
     python tests/check_position_jerk_directional.py ruckig CASES > build/pjdirectional_moves.txt
-                                    the moderate valid cases, for oracle/ruckig
+                                    the moderate valid cases, for tests/ruckig
     python tests/check_position_jerk_directional.py against CASES RESULTS RUCKIG
     python tests/check_position_jerk_directional.py selftest
                                     wrong rows that `check` must refuse, and right ones that it must accept

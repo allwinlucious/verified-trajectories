@@ -2,7 +2,7 @@
 
     python tests/check_unlimited.py cases [N [SEED]] > build/unlimited.txt
     python tests/check_unlimited.py check CASES RESULTS
-    python tests/check_unlimited.py against CASES RESULTS RUCKIG      RUCKIG: the output of oracle/ruckig on CASES
+    python tests/check_unlimited.py against CASES RESULTS RUCKIG      RUCKIG: the output of tests/ruckig on CASES
 
 A case is `anyposition p0 pf v0 a0 vf af v a j` or `anyvelocity v0 a0 vf af a j`; `inf` is a limit that is not there.
 

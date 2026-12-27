@@ -326,9 +326,9 @@ if {extra_row!r}:
     def _setup_fake_repo_for_bench_job(self, td: Path) -> tuple[Path, Path, dict]:
         repo = td / "repo"
         (repo / "tools").mkdir(parents=True)
-        (repo / "oracle" / "ruckig").mkdir(parents=True)
+        (repo / "tests" / "ruckig").mkdir(parents=True)
         shutil.copy2(BENCH_JOB, repo / "tools" / "bench_job.sh")
-        shutil.copy2(ROOT / "oracle" / "ruckig" / "Dockerfile", repo / "oracle" / "ruckig" / "Dockerfile")
+        shutil.copy2(ROOT / "tests" / "ruckig" / "Dockerfile", repo / "tests" / "ruckig" / "Dockerfile")
         for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
             (repo / "rattle" / pkg).mkdir(parents=True)
         stubs = td / "stubs"

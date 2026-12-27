@@ -5,7 +5,7 @@
 Workers draw batches until the time is up. A batch mixes the generators of tests/range_test.py with mutations of
 their cases: steps of a unit in the last place, powers of two, zeros, subnormals, the ends of the range, one field
 copied to another. Every row goes through the strict checker of tests/check.py. A batch that crashes or hangs is
-halved until the case is alone. With --ruckig the same cases go to oracle/ruckig's harness.
+halved until the case is alone. With --ruckig the same cases go to tests/ruckig's harness.
 
 The report counts, with the first cases of each kind:
   failures             wrong rows, crashes, hangs (the exit code is 1)
@@ -242,7 +242,7 @@ def duration(program, case, tokens):
 
 
 def ruckig_line(program, i, case):
-    """The case for oracle/ruckig, or None where Ruckig has no such call."""
+    """The case for tests/ruckig, or None where Ruckig has no such call."""
     kind, x = case
     if program == "multi_axis":
         if kind != "together" or not x:

@@ -23,7 +23,7 @@ A detour is counted there, and is no failure.
 A target is such an end, rounded and then moved by up to two units in the last place, so by a rounding error of the move. An
 answer is *short* if it takes the time of that motion, *quicker* if it takes less, and else a *detour*. All states are valid and
 each of these motions keeps the limits, so an answer has to be there. BINARY is position_jerk_general; HARNESS is Ruckig through its
-public interface (oracle/ruckig/harness.cpp); OTHER is an older position_jerk_general, and no answer may be longer than its. With --rows a miss is given as a share of 2^-49 |d|, the bound of the
+public interface (tests/ruckig/harness.cpp); OTHER is an older position_jerk_general, and no answer may be longer than its. With --rows a miss is given as a share of 2^-49 |d|, the bound of the
 spec for a displacement alone. The exit code is 1 if a row is missing or refused, if an answer is quicker than the direct
 motion, longer than OTHER's, or a detour that takes longer than the short motion by more than MORE: the spec allows the short motion there, and
 nothing but this test sees a program that does not give it, because the detour is the least motion to the exact target.

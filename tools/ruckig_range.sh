@@ -15,7 +15,7 @@ W=build/ruckig-range
 dc() { docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T "$@"; }
 
 # Ruckig for x86-64, like the binaries and like CI, whatever the host is.
-docker build -q --platform linux/amd64 -t "$IMAGE" oracle/ruckig >/dev/null
+docker build -q --platform linux/amd64 -t "$IMAGE" tests/ruckig >/dev/null
 trap 'docker image rm -f "$IMAGE" >/dev/null' EXIT
 
 rm -rf "$W" && mkdir -p "$W"

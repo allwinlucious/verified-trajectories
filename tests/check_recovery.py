@@ -2,7 +2,7 @@
 
     python tests/check_recovery.py cases [N [SEED]] > build/recovery.txt
     python tests/check_recovery.py check CASES RESULTS
-    python tests/check_recovery.py ruckig CASES > build/recovery_moves.txt        the moderate cases, for oracle/ruckig,
+    python tests/check_recovery.py ruckig CASES > build/recovery_moves.txt        the moderate cases, for tests/ruckig,
                                                                                   each to a target ahead and behind
     python tests/check_recovery.py against CASES RESULTS RUCKIG                   the durations and Ruckig's
 
@@ -311,7 +311,7 @@ def write_cases(*args):
 
 
 def write_moves(path):
-    """The moves of the moderate cases, for oracle/ruckig."""
+    """The moves of the moderate cases, for tests/ruckig."""
     for name, case in read_cases(path).items():
         if moderate(case):
             for target, row in zip(TARGETS, oracle_rows(case)):
@@ -320,7 +320,7 @@ def write_moves(path):
 
 # --- Ruckig, through its public interface ----------------------------------------------------------------
 
-SAMPLING = 1e-9     # oracle/ruckig/harness.cpp takes a state this far outside, relative to the range, as inside
+SAMPLING = 1e-9     # tests/ruckig/harness.cpp takes a state this far outside, relative to the range, as inside
 REFUSED = 0.1       # the comparison fails if Ruckig returns an error for more than this share of the runs
 TARGETS = "+-"      # each case runs to a target at rest ahead and to one behind
 
@@ -345,7 +345,7 @@ def outside(v, a, lo, hi, n, p, j):
 
 
 def oracle_rows(case):
-    """The two rows of a case for oracle/ruckig: a target 1000 s of travel away at the velocity limit, ahead and
+    """The two rows of a case for tests/ruckig: a target 1000 s of travel away at the velocity limit, ahead and
     behind, and the time around which the harness samples most densely."""
     _, _, phases = reference(case)
     window = float(phases[0] + phases[2]) + math.sqrt(phases[1])

@@ -982,7 +982,7 @@ def main(argv=None):
     p.add_argument("cases")
     p.add_argument("results")
     p.add_argument("--oracle", action="store_true",
-                   help="RESULTS is oracle/ruckig output; otherwise strict exact binary checking")
+                   help="RESULTS is tests/ruckig output; otherwise strict exact binary checking")
     p.add_argument("--strict", action="store_true", help="exit 1 if any check fails")
     args = p.parse_args(argv)
     program = ALIASES.get(args.program, args.program)

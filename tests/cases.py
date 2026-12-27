@@ -5,7 +5,7 @@
 PROGRAM is velocity, position, scurve, position_jerk, brake, velocity_state,
 position_state, position_state_feasible, position_jerk_state,
 position_jerk_general or sync. The output format of each program is the input
-format of its binary and of oracle/ruckig; the default program is velocity.
+format of its binary and of tests/ruckig; the default program is velocity.
 """
 import argparse
 import math

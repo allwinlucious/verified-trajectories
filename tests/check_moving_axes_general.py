@@ -2,7 +2,7 @@
 
     python tests/check_moving_axes_general.py cases [N [SEED]] > build/moving_general.txt
     python tests/check_moving_axes_general.py check CASES RESULTS [EXACT]       EXACT from moving_axes_general_cli --exact < CASES
-    python tests/check_moving_axes_general.py sync CASES > build/moving_general_sync.txt    the moves, for oracle/ruckig
+    python tests/check_moving_axes_general.py sync CASES > build/moving_general_sync.txt    the moves, for tests/ruckig
     python tests/check_moving_axes_general.py against CASES RESULTS RUCKIG
 
 The motions of an answer are checked by check_fixed_duration_general.py. That no common duration is earlier is shown on

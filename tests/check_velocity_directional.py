@@ -12,7 +12,7 @@
     python tests/check_velocity_directional.py unchanged CASES RESULTS
                                     their answers are, byte for byte, the recorded ones for one limit
     python tests/check_velocity_directional.py ruckig CASES > build/vdir_moves.txt
-                                    the moderate valid cases, for oracle/ruckig
+                                    the moderate valid cases, for tests/ruckig
     python tests/check_velocity_directional.py against CASES RESULTS RUCKIG
     python tests/check_velocity_directional.py selftest
                                     wrong rows that `check` must refuse, and right ones that it must accept

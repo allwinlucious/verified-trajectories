@@ -6,7 +6,7 @@
 #   BIN_DIR=/path/to/bins tools/bench_job.sh   # uses prebuilt binaries from BIN_DIR when Rattle is absent
 #   N=20000 RUNS=5 REPS=50 tools/bench_job.sh
 #
-# Builds the benchmark's Ruckig harness with `-O3 -DNDEBUG` (leaving oracle/ruckig/Dockerfile at `-O2`
+# Builds the benchmark's Ruckig harness with `-O3 -DNDEBUG` (leaving tests/ruckig/Dockerfile at `-O2`
 # for the spec tests). When Rattle is present in build/, always builds fresh binaries into build/bench-bins
 # and never writes into a user-supplied BIN_DIR.
 #
@@ -39,8 +39,8 @@ CPU_MODEL=$(awk -F: '/^model name/{sub(/^[ \t]+/, "", $2); print $2; exit}' /pro
 : "${CPU_MODEL:=unknown}"
 CPU_CORES=$(nproc)
 
-RUCKIG_COMMIT=$(sed -n 's/^ARG RUCKIG_COMMIT=//p' oracle/ruckig/Dockerfile)
-[ -n "$RUCKIG_COMMIT" ] || { echo "Could not read RUCKIG_COMMIT from oracle/ruckig/Dockerfile" >&2; exit 1; }
+RUCKIG_COMMIT=$(sed -n 's/^ARG RUCKIG_COMMIT=//p' tests/ruckig/Dockerfile)
+[ -n "$RUCKIG_COMMIT" ] || { echo "Could not read RUCKIG_COMMIT from tests/ruckig/Dockerfile" >&2; exit 1; }
 
 echo "== host"
 echo "$HOST_UNAME | $CPU_MODEL | $CPU_CORES cores"
@@ -49,7 +49,7 @@ echo "== build py image"
 docker compose -p "$PROJECT" build py
 
 echo "== build release ruckig-harness (-O3 -DNDEBUG, commit $RUCKIG_COMMIT)"
-RUCKIG_BENCH_IMG=$(docker build -q -f - oracle/ruckig <<EOF
+RUCKIG_BENCH_IMG=$(docker build -q -f - tests/ruckig <<EOF
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git g++ \
     && rm -rf /var/lib/apt/lists/*

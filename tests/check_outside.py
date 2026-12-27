@@ -1,7 +1,7 @@
 """Tests plans from a state outside the limits (spec/motion.md, chapter 4) through python/motion, in exact fractions.
 
     python3 tests/check_outside.py                                      the exact checks
-    python3 tests/check_outside.py cases > build/outside.txt            the same starts, for oracle/ruckig
+    python3 tests/check_outside.py cases > build/outside.txt            the same starts, for tests/ruckig
     python3 tests/check_outside.py against build/outside_ruckig.txt     the durations and Ruckig's
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. What is checked for each start:

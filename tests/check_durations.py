@@ -3,7 +3,7 @@
     python tests/check_durations.py cases [N [SEED]] > build/durations.txt
     python tests/check_durations.py check CASES RESULTS
     python tests/check_durations.py ruckig CASES > build/durations_for_ruckig.txt
-    python tests/check_durations.py against CASES RESULTS RUCKIG      RUCKIG: the output of oracle/ruckig on that
+    python tests/check_durations.py against CASES RESULTS RUCKIG      RUCKIG: the output of tests/ruckig on that
 
 A joint is eight numbers (position control with a jerk limit), or `level` and six, or `ramp` and three, as in
 check_fixed_duration_state.py, without the duration. With a limit for each direction it is `sided` and ten (position control, as in

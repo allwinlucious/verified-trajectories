@@ -960,7 +960,7 @@ def clear_request(key, case):
 
 
 def oracle_rows(path):
-    """The moves for oracle/ruckig: `pjdirectional` with the duration as the minimum duration."""
+    """The moves for tests/ruckig: `pjdirectional` with the duration as the minimum duration."""
     for key, case in read_cases(path).items():
         if compared(case):
             yield " ".join([key, "pjdirectional", *map(repr, case)])
