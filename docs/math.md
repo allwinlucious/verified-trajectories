@@ -343,9 +343,10 @@ furthest motion ramps from `v0` to a peak `m`, stays, and ramps to `vf`, each ra
     B(m) = ( (m + v0) t_r(|m − v0|) + (m + vf) t_r(|m − vf|) ) / 2.
 
 If `D` is beyond the direct ramp from `v0` to `vf`, the peak is the first root of `B(m) = D` above both speeds, or
-`v_max` with a cruise. "The first" matters, because `B` can fall before it rises: for a joint that moves backwards at
-both ends. An example of a blocked duration: `v0 = vf = 1`, `V = A = 2`, `J = 1`, `D = 7/4` is possible in 2 s, not in 4
-s, and again in 6 s.
+`v_max` with a cruise. If both changes of speed reach the acceleration limit, with `d = A²/J`, it is
+`m = −d/2 + √(d²/4 + A D + (v0² + vf²)/2 − d (v0 + vf)/2)`. "The first" matters, because `B` can fall before it rises:
+for a joint that moves backwards at both ends. An example of a blocked duration: `v0 = vf = 1`, `V = A = 2`, `J = 1`,
+`D = 7/4` is possible in 2 s, not in 4 s, and again in 6 s.
 
 ### Levels, and the gap between them
 
@@ -473,7 +474,7 @@ before and after. If its end is no binary64 number, both neighbours need the det
 `2J(vf − v0) = ±(af² − a0²)` exactly, or nearly so. And next to displacement 0 the last condition leaves no room.
 Between two equal states the direct motion is no motion at all, so a target a hair behind keeps its long way round. For
 the first two the library [raises the limits by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are
-equal in both directions, which avoided every detour of the tests (2026-12-25).
+equal in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all.
 
 **Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than
 a listed one gets further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal
@@ -506,8 +507,12 @@ rises to 0. So it stays between `v0`, `w` and 0, which are all within the limits
 **Rounding keeps the speed limits exactly.** In the stop with limits per direction every phase is rounded down. The
 motion is then the exact one until the end of the first ramp, and afterwards less speed is shed, so it does not pass 0.
 The speed could only pass a limit if the first ramp lost at least half of the peak, and that happens only for a peak
-below about `2⁻⁵¹ |a0|`, where the speed is next to 0. The stop with equal limits rounds to nearest instead, which is
-more accurate, and returns such times only after a test that they keep the limits ([how](../rattle/brake/NOTES.md)).
+below about `2⁻⁵¹ |a0|`, where the speed is next to 0. A speed limit of 0 is refused, since a stop would have to end
+without any error on that side. The last ramp ends at the acceleration 0, so it never has to be shortened ([chapter
+7](#an-error-is-a-share-of-the-motion)); that is argued and not proved. The stop with equal limits rounds to nearest
+instead, which is more accurate, and returns such times only after a test that they keep the limits
+([how](../rattle/brake/NOTES.md)). The test lets the peak be a little too low, because the time lost by that is of
+second order.
 
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
 the largest bound), `Recovery.exists_stop`. Programs: `brake`, `velocity_state`
@@ -646,6 +651,10 @@ without a jerk limit, arriving together takes 10.1 s and the line 12 s. There ca
 joint has one: the tightest speed limit and the tightest jerk limit may come from different joints, and then the settled
 speed of the line is past its limit.
 
+From rest to rest the limits of the line are quotients, in general no binary64 numbers. They are rounded down, which
+keeps every joint within its own limits and makes the least time longer by a share of at most `2⁻⁵²`. So a line that
+needs just under 7000 s can be refused as too long.
+
 **Proved:** `DirectionalLine.line_motion_iff`, `DirectionalLine.line_isLeast`, `DirectionalLine.tSync_le_line`,
 `PhaseSync.example_time`, `PhaseSync.example_line`, `PhaseSync.scalar_infeasible`.
 
@@ -698,7 +707,8 @@ At the lower end of the gap the acceleration starts at its peak, falls to `+√g
 there, even if the table of chapter 3 names a held trough. The row of the table would need a peak below `a0`.
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
-and bound each quotient and each rounding error with it.
+and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at
+least `10⁻⁹ s`.
 
 ### An error is a share of the motion
 
@@ -760,11 +770,11 @@ matters](verified-code.md#a-duration-that-no-binary64-number-is)).
 
 Here one row can need the large limit and the other the small one, and two things change.
 
-- **The cap.** The two limits are not halved together, because a move needs both directions, one to gain speed and one to
-  lose it, and is bounded by the smaller limit. Halved together they would keep their ratio, and the allowance would be
-  that of the larger one. So `P` is a cap on both: it lowers the larger limit alone until it meets the smaller one. From
-  rest to rest in 7000 s over 1 with `a` in `[−10⁻⁶, 8·10⁸]` the cap is `8.9·10⁻⁸`, and the end is within `10⁻¹²`. From
-  rest to rest the share of the distance follows from a comparison: within `±c`, with `c` the least of `P/2`, the
+- **The cap.** The two limits are not halved together, because a move needs both directions, one to gain speed and one
+  to lose it, and is bounded by the smaller limit. Halved together they would keep their ratio, and the allowance would
+  be that of the larger one. So `P` is a cap on both: it lowers the larger limit alone until it meets the smaller one.
+  From rest to rest in 7000 s over 1 with `a` in `[−10⁻⁶, 8·10⁸]` the cap is `8.9·10⁻⁸`, and the end is within `10⁻¹²`.
+  From rest to rest the share of the distance follows from a comparison: within `±c`, with `c` the least of `P/2`, the
   smaller limit and `J T/4`, a motion gets at least `min(c T²/8, v T/2)` far, and since `P/2` was refused, `D` is beyond
   that. This argument is held against every tested answer and not proved.
 - **A test in place of an error analysis.** The lengths of an extreme motion are square roots and quotients. The program
