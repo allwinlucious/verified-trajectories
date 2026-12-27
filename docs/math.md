@@ -484,9 +484,15 @@ that of `j` twice. With 1024 steps of `2⁻⁵²` and the error of the solver it
 `3·1024·2⁻⁵² + 2⁻⁴³ ≈ 8·10⁻¹³`, and the rest is room for the rounding of the state. From about 1330 steps on there is none.
 Near `10⁹` the raise stops, since no limit from there on is accepted.
 
+**Why the raise seldom costs a second solve.** A raise counts only if it makes the motion shorter by a factor of `1 + 2⁻¹⁰`. With a jerk
+limit the library therefore first asks, with the test of the [search for the least time](#decide-exactly-round-once), whether any motion under the limits
+raised by 1024 steps arrives within `1024/1025` of the time `T` that it has. If none does, no smaller raise helps either, and the answer stands. The solver may
+answer a hair sooner than the least time, by its rounding, so the time asked for is longer by a share of `2⁻⁴⁰` and by `2⁻¹⁰⁰⁰/j`. If the enclosures
+cannot tell, or `T` is within a rounding error of a jump, where the solver may answer for another displacement, it solves as before.
+
 **Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than
 a listed one gets further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal
-limits). The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found
+limits); and that the test before the second solve drops no raise that counts ([`Early`](../rattle/motion/proofs/Early.antt)). The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found
 wherever it is allowed is tested.
 
 ## 5. Stopping, and getting back within the limits
