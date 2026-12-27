@@ -2,7 +2,7 @@
 -- the position and have the speed of `along`, and no other.
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, Lift, List, [], eqb, false, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌≤◌ as ◌≦◌, ◌<◌ as ◌≪◌, ◌&&◌
-from Rattle.queries.crate.proofs.Answers use both, takes
+from Rattle.queries.crate.proofs.Answers use both, forward-yes, takes
 from Rattle.queries.crate.proofs.Dips use at, height_is
 from Rattle.queries.crate.proofs.Facts use leb_no, leb_yes, which
 from Rattle.queries.crate.proofs.Numbers use leb_says
@@ -10,8 +10,10 @@ use Rattle.queries.crate.proofs.Numbers as N
 from Rattle.queries.crate.proofs.Zero use no, yes
 from Rattle.queries.specs use
     Leg, Moves, On, Piece, Same, Somewhere, Stage, State3, advance, blend, forward, height, lasting, mixed, Only, opens, parts,
-    entry, held, pace, paced, pull, pushed, quick, ruled, sign, signed, speeds, square, staged, stages, starts, value, weave
+    entry, held, pace, paced, pull, pushed, quick, ruled, sign, signed, legs, phases, speeds, square, staged, stages, starts, value, weave
 from Rattle.shared_motion.specs use Phase, along, begins, high, is-down, level, lifted, low, mix, own, reference, whole
+use Rattle.motion.specs as M
+from Rattle.motion.types use sample-Trajectory
 use Rattle.shared_motion.specs as S
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Proofs.Real use rat-add, rat_mono, rat_reflects, ≤_refl, ≤_trans
@@ -536,3 +538,73 @@ same-motion m some' moves s s0 le =
         let state = ap (λ x. passed gs' x s) same in
         (ap (λ z. z.2) state ∙ way.1,
          ap (λ z. (6 // (2 ^ 0)) ⊠ z.1) state ∙ ap (λ z. (6 // (2 ^ 0)) ⊠ z) way.0 ∙ ap (λ b. (6 // (2 ^ 0)) ⊠ cond b (S.exact m Q0).1 (along m s).1) (sym later))
+
+-- ---- One joint: its legs are the motion that `motion::sample::sample` rounds.
+
+abbrev stage-of : M.Phase → Stage
+stage-of p = (p.0, p.1, p.2, M.sign p.3)
+
+abbrev all-of : List M.Phase → List Stage
+all-of [] = []
+all-of (p ∷ ps) = stage-of p ∷ all-of ps
+
+abbrev run : List M.Phase → M.Walk → M.Walk
+run [] w = w
+run (p ∷ ps) w = run ps (M.step p w)
+
+stopped : (ps : List M.Phase) (x : State3) (l : ℚ) → run ps ((x, l), true) ≡ ((x, l), true)
+stopped [] x l = refl
+stopped (p ∷ ps) x l = stopped ps x l
+
+-- The walk stops in a phase that ends later than s. At the seam of two phases it is in the later one, and `passed` in the earlier one.
+walk-stops : (view : Leg → Leg) (val : State3 → ℚ) (from-is : (g : Leg) → (view g).2 ≡ g.2) (to-is : (g : Leg) → (view g).3 ≡ g.3)
+    (read : (x : State3) (k a b s : ℚ) → height (view (x, k, a, b)) s ≡ val (advance k (s ⊟ a) x))
+    (still : (g : Stage) (x : State3) → val (advance g.3 Q0 (opens g x)) ≡ val x)
+    (ps : List M.Phase) (x : State3) (σ s : ℚ) → forward (staged (all-of ps) x σ) ≡ true → Q0 ≼ s → s ≺ amount (all-of ps)
+    → ((run ps ((x, s), false)).1 ≡ true) × (val (passed (all-of ps) x s) ≡ val (run ps ((x, s), false)).0.0)
+walk-stops view val from-is to-is read still [] x σ s f s0 less = absurd (less s0)
+walk-stops view val from-is to-is read still (p ∷ ps) x σ s f s0 less = elim (which (leb p.0 s)) [
+    | inr inside ↦
+      let short = no _ _ inside in
+      let there = ap (λ b. run ps (M.passed p x s b)) inside ∙ stopped ps (advance (M.sign p.3) s (M.enter p x)) s in
+      (ap (λ w. w.1) there,
+       ap val (early (stage-of p) (all-of ps) x s (leb_yes _ _ (total _ _ short))) ∙ ap (λ w. val w.0.0) (sym there))
+    | inl over ↦
+      let past = yes _ _ over in
+      let x' = advance (M.sign p.3) p.0 (M.enter p x) in
+      let more = (both _ _ f).1 in
+      let there = ap (λ b. run ps (M.passed p x s b)) over in
+      let (done, same) = walk-stops view val from-is to-is read still ps x' (σ ⊞ p.0) (s ⊟ p.0) more (lin past (reify atom) unfold follows in tt)
+          (λ back. less (lin back (reify atom) unfold follows in tt)) in
+      let seam : val (passed (all-of (p ∷ ps)) x s) ≡ val (passed (all-of ps) x' (s ⊟ p.0)) = elim (which (leb s p.0)) [
+        | inr later ↦ ap val (onward (stage-of p) (all-of ps) x s later)
+        | inl now ↦
+          let at-end : s ≡ p.0 = ≤_antisymm _ _ (yes _ _ now) past in
+          let none' : s ⊟ p.0 ≡ Q0 = ap (λ z. z ⊟ p.0) at-end ∙ ring (reify atom) (unfold alike in tt) in
+          ap val (early (stage-of p) (all-of ps) x s now) ∙ ap (λ z. val (advance (M.sign p.3) z (M.enter p x))) at-end
+          ∙ sym (at-start view val from-is to-is read still (all-of ps) x' (σ ⊞ p.0) more) ∙ ap (λ z. val (passed (all-of ps) x' z)) (sym none')
+      ] in
+      (ap (λ w. w.1) there ∙ done, seam ∙ same ∙ ap (λ w. val w.0.0) (sym there))
+  ]
+
+-- At every rational time from the start to before the end the legs of one joint, of which `extrema`, `first_time_at` and `first_time_at_speed` speak,
+-- have the position and the speed that `sample` rounds, and no other. From the end on `sample` holds the target.
+pub same-motion-of-one : (tr : sample-Trajectory) → M.Forward tr → (t : ℚ) → Q0 ≼ value tr.j ⊠ t → value tr.j ⊠ t ≺ M.length-of tr
+    → Only (legs tr) (value tr.j ⊠ t) (M.exact tr t).2 × Only (speeds (legs tr)) (value tr.j ⊠ t) ((6 // (2 ^ 0)) ⊠ (M.exact tr t).1)
+same-motion-of-one tr ahead t s0 less =
+    let s = value tr.j ⊠ t in
+    let gs = all-of (phases tr) in
+    let x = M.initial tr in
+    let f = forward-yes tr ahead in
+    let all : M.length-of tr ≡ amount gs = ring (reify atom) (unfold alike in tt) in
+    let less' = subst (λ z. s ≺ z) all less in
+    let (done, place) = walk-stops (λ g. g) (λ x. x.2) (λ g. refl) (λ g. refl) (λ x k a b s. refl) still-place (phases tr) x Q0 s f s0 less' in
+    let (_, speed) = walk-stops quick (λ x. (6 // (2 ^ 0)) ⊠ x.1) (λ g. refl) (λ g. refl) slope still-speed (phases tr) x Q0 s f s0 less' in
+    let state : M.exact tr t ≡ (M.walked tr t).0.0 =
+      ap (λ b. cond b (M.walked tr t).0.0 (M.after tr t (M.walked tr t) (leb s Q0))) done in
+    (subst (λ z. Only z s (M.exact tr t).2) (plain-views (legs tr))
+       (exactly (λ g. g) (λ x. x.2) (λ g. refl) (λ g. refl) (λ x k a b s. refl) still-place gs x f tt s s0 (total _ _ less') (M.exact tr t).2
+         (place ∙ ap (λ z. z.2) (sym state))),
+     subst (λ z. Only z s ((6 // (2 ^ 0)) ⊠ (M.exact tr t).1)) (quick-views (legs tr))
+       (exactly quick (λ x. (6 // (2 ^ 0)) ⊠ x.1) (λ g. refl) (λ g. refl) slope still-speed gs x f tt s s0 (total _ _ less')
+         ((6 // (2 ^ 0)) ⊠ (M.exact tr t).1) (speed ∙ ap (λ z. (6 // (2 ^ 0)) ⊠ z.1) (sym state))))
