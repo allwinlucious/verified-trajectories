@@ -218,7 +218,7 @@ motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=3, j_max=20, a_min=-1)
   two fields of the limits, and there 0 means the same as the other direction. A struct declared by hand needs these two fields.
 - **All limits have to be there:** where one differs, each has a size in `[1e-6, 1e9)`, `j_max` too. Infinity, 0 and no jerk limit are refused. Velocity control reads neither `v_max` nor `v_min`.
 - **`plan`, `replan`, `check`, `stop`, both control loops and `plan_joints`** take them, from Python, C, C++ and Rust. The questions about a motion work as for every other one.
-- **A start past a limit is refused.** There is no [way back](#a-start-outside-the-limits) into such limits yet: `motion.InvalidInput`. A line with such a joint on it has none either: if a joint with equal limits on it starts outside, or only the line does, the error is `motion.NoLine`. What a commanded state misses by rounding [is accepted](../spec/motion.md#promise-the-library-takes-limits-per-direction).
+- **A start past a limit is refused** where one that is read differs, and for a stop an acceleration past its limit where `a_min` differs. There is no [way back](#a-start-outside-the-limits) into such limits yet: `motion.InvalidInput`. A line with such a joint on it has none either: if a joint with equal limits on it starts outside, or only the line does, the error is `motion.NoLine`. What a commanded state misses by rounding [is accepted](../spec/motion.md#promise-the-library-takes-limits-per-direction).
 - **Joints that arrive together** can have them next to joints with equal ones, in every mode, with a minimum duration and with whole cycles. On a line each joint keeps its own limit whichever way it runs.
   `plan_axes` takes equal limits only. **Planning such a group takes longer:** for 2 to 4 joints 1.0 ms (median) and at most 4.4 ms, on a line 0.6 and 2.1 ms, against 0.13 and 0.07 ms with equal limits.
   Measured from Python with `tests/check_library_limits.py times`, 1,211 groups, on 4 cores of a cloud machine with an Intel Xeon at 2.3 GHz, 2026-12-26. A cycle that only follows the motion does not plan.
@@ -255,14 +255,14 @@ joint is off, or if no single joint is named. There is no `check` for the whole 
 `motion_input` with the joint's control, states and limits.
 
 It is proved that this is the first rule broken, and that there is a reason exactly when `plan` (`plan_axes`) refuses the input as invalid,
-but for a start past a limit (rules 17 to 19): `plan` [recovers from such a start](#a-start-outside-the-limits),
+but for a start past a limit (rules 17 to 19): `plan` [can recover from such a start](#a-start-outside-the-limits),
 and `check` still names the rule, so a caller who wants to refuse such a start can ask it first. A motion longer than 7000 s is not invalid, so it has none. The texts
 are not covered by a proof, only that they end within their 96 bytes.
 
 ## A start outside the limits
 
-A measured state can be past a limit, and so can the present speed when a limit is lowered. `plan`, `replan` and `stop` then get back within the
-limits and take the fastest motion from there. There is no way back where a limit that is read [differs by direction](#limits-for-each-direction). In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)):
+A measured state can be past a limit, and so can the present speed when a limit is lowered. A motion of `plan`, `replan` or `stop` then first gets back within the
+limits and is the fastest one from there. [Not every such start](../spec/motion.md#what-is-refused) gets one: a way back of more than 7000 s is `motion.TrajectoryDuration`, for example, and there is none where a limit that is read [differs by direction](#limits-for-each-direction), for a stop only where `a_min` does. In general the way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)):
 
 ```python
 motion.check((0, 2, 0), (5, 0, 0), v_max=1, a_max=1, j_max=10).text   # the current velocity is past the speed limit
@@ -604,7 +604,7 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
   answered for motions that start within the limits. The duration, the states and the jerk are there for every motion.
 - **Nothing proves that a rounding error never costs a detour.** The least time jumps at some targets, and next to them a rounding error of the target or of a start in motion decides between the short way and a long one.
   The library has two rules for that, and how often a detour is left is [measured](../spec/motion.md#12-what-is-not-proved), not proved.
-- **Limits that [differ by direction](#limits-for-each-direction) all have to be there, and the joint has to start within them.** No limit may be infinite or 0, and there is no way back into such limits: [the list](../spec/motion.md#what-is-refused-with-limits-per-direction).
+- **Limits that [differ by direction](#limits-for-each-direction) all have to be there, and where one that is read differs the joint has to start within them, for a stop only within those of the acceleration where they differ.** No limit may be infinite or 0, and there is no way back into such limits: [the list](../spec/motion.md#what-is-refused-with-limits-per-direction).
 - **Some infinite and zero limits are refused.** Joints on a line of which none has an acceleration or a jerk limit are refused with `LimitRange`; in time they have a motion.
   A joint that a zero limit leaves only one duration makes the group take that one, and if another joint cannot, the error is `TrajectoryDuration` without a joint. In C, `motion_plan_axes` needs limits in `[1e-6, 1e9)`; `motion_plan_joints` takes the others.
   Some moves with a limit left out are refused with `LimitRange`, because they might need 1e9 there

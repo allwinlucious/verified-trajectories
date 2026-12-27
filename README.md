@@ -1,7 +1,7 @@
 # verified-trajectories
 
 A formally verified trajectory generation library for robots. It computes the fastest motion from one state to another
-within a joint's velocity, acceleration and jerk limits.
+within a joint's velocity, acceleration and jerk limits, or without the velocity limit where only a velocity has to be reached.
 
 Every solver starts as a [spec](spec/motion.md) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
 written in [Rattle](https://github.com/anthropics/rattle) and proved to do what the spec says, but for [this list](spec/motion.md#12-what-is-not-proved). The result is an ordinary

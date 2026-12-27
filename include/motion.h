@@ -118,7 +118,8 @@ typedef struct motion_limits {
  *
  * The current state is within the limits if, up to a relative 1e-12, |a| <= a_max and, in position control, |v| <= v_max and,
  * with a jerk limit, |v + a |a| / (2 j_max)| <= v_max: it can stop without passing v_max. From a state outside them motion_plan,
- * motion_replan, motion_stop and motion_plan_joints first bring the joint back, see motion_recovery, unless a limit that is read differs by direction. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
+ * motion_replan, motion_stop and motion_plan_joints first bring the joint back, see motion_recovery, unless a limit that is read differs by direction: for motion_stop only a_min counts there, although
+ * it reads the speed limits too. Not every such start has a motion: the way back may take more than 7000 s, for example. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
  *
  * If the current state and the target are both in motion, a rounded current state can miss a limit by a hair and need a
  * long detour. Where that saves at least 2^-10 of the time, the plan raises v_max, a_max and j_max by a number of units in the last
@@ -283,7 +284,7 @@ typedef struct {
 
 /* The first rule that the input breaks. It returns MOTION_OK and fills in the reason, also when there is none; only a
  * null pointer is MOTION_INVALID_INPUT, and only changed settings are MOTION_FLOAT_SETTINGS. The rules 17 to 19 say that the current state is outside the limits. motion_plan then recovers
- * first, and refuses the input only if the target breaks rule 20 too, a number on the way is too large for a double, or the start is
+ * first, and refuses the input as invalid only if a limit that is read differs by direction, the target breaks rule 20 too, a number on the way is too large for a double, or the start is
  * so far outside that a rounding step is large against the limits. That can be so from about 4e8 on for the product of two
  * factors: that of the acceleration past its limit, and that of the speed past v_max. The speed is the one that has to come down, so
  * with a jerk limit the one that the joint reaches while its acceleration is taken away, |v + a |a| / (2 j_max)|, also where current.v
