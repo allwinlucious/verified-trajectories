@@ -1,0 +1,115 @@
+#![dialect(Rust)]
+
+//! One direction of a joint, and the furthest motions in it. Units: the jerk limit is 1, a speed is v j, a distance
+//! d j^2 and a time t j. The furthest motion of a duration has one number, its level y: the last peak of the
+//! deceleration, negative if the joint waits.
+
+use crate::twice::{D, add, neg, scale, sub, times, two_prod};
+
+/// What `one_check::accept` read from a request.
+#[derive(Copy, Clone, Drop)]
+pub struct Sums {
+    pub u: D,
+    pub w: D,
+    pub q0: D,
+    pub q1: D,
+    pub d2: D,
+    pub speed: D,
+    pub a0: f64,
+    pub af: f64,
+    pub cap: f64,
+    pub jerk: f64,
+    pub mass: f64,
+    pub size: f64,
+    pub moving: bool,
+}
+
+/// A direction, read so that the hold at the first peak comes first. l and r are the speeds that the first and the
+/// last ramp start and end from, e = r - l, x2 twice the way.
+#[derive(Copy, Clone, Drop)]
+pub struct View {
+    pub l: f64,
+    pub r: f64,
+    pub e: f64,
+    pub x2: f64,
+    pub b: f64,
+    pub f: f64,
+    pub cap: f64,
+    pub free: f64,
+    pub back: bool,
+    pub down: bool,
+}
+
+#[derive(Copy, Clone, Drop)]
+pub struct Exact {
+    pub l: D,
+    pub r: D,
+    pub e: D,
+    pub x2: D,
+}
+
+/// The peaks p and z, the holds h and k at them and the cruise c between them, as lengths of time.
+#[derive(Copy, Clone, Drop)]
+pub struct Row {
+    pub p: f64,
+    pub z: f64,
+    pub h: f64,
+    pub k: f64,
+    pub c: f64,
+}
+
+#[inline(always)]
+pub fn view(s: &Sums, down: bool) -> View {
+    let g0 = 0.5 * s.q0.h;
+    let g1 = 0.5 * s.q1.h;
+    let even = 2.0 * (s.u.h * s.a0 - s.w.h * s.af);
+    let odd = s.d2.h + (s.q1.h * s.af - s.q0.h * s.a0) * 0.6666666666666666;
+    let (l, r, x2, a0, af) = if down {
+        (-(s.u.h + g0), -(s.w.h + g1), even - odd, -s.a0, -s.af)
+    } else {
+        (s.u.h - g0, s.w.h - g1, even + odd, s.a0, s.af)
+    };
+    let e = r - l;
+    let square = s.cap * s.cap - e.abs();
+    let free = if square > 0.0 { square.sqrt() } else { -1.0 };
+    if e < 0.0 {
+        View { l: r, r: l, e: -e, x2, b: -af, f: -a0, cap: s.cap, free, back: true, down }
+    } else {
+        View { l, r, e, x2, b: a0, f: af, cap: s.cap, free, back: false, down }
+    }
+}
+
+const THIRDS: D = D { h: 0.6666666666666666, l: 3.700743415417188e-17 };
+
+#[inline(always)]
+pub fn exact(s: &Sums, v: &View) -> Exact {
+    let still = (s.a0 == 0.0) & (s.af == 0.0);
+    let (l, r, x2) = if still {
+        if v.down { (neg(s.u), neg(s.w), neg(s.d2)) } else { (s.u, s.w, s.d2) }
+    } else {
+        let g0 = scale(s.q0, 0.5);
+        let g1 = scale(s.q1, 0.5);
+        let even = scale(sub(times(s.u, s.a0), times(s.w, s.af)), 2.0);
+        let thirds = crate::twice::mul(sub(times(s.q1, s.af), times(s.q0, s.a0)), THIRDS);
+        let odd = add(s.d2, thirds);
+        if v.down {
+            (neg(add(s.u, g0)), neg(add(s.w, g1)), sub(even, odd))
+        } else {
+            (sub(s.u, g0), sub(s.w, g1), add(even, odd))
+        }
+    };
+    if v.back { Exact { l: r, r: l, e: sub(l, r), x2 } } else { Exact { l, r, e: sub(r, l), x2 } }
+}
+
+/// The first peak and the hold of the level y <= cap.
+#[inline(always)]
+pub fn peak(v: &View, y: f64) -> (f64, f64) {
+    let t = y.mul_add(y, v.e);
+    if y.abs() > v.free { (v.cap, t / v.cap - v.cap) } else { (t.sqrt(), 0.0) }
+}
+
+/// Twice the way of a row whose peaks have the speed m between them.
+#[inline(always)]
+pub fn way(v: &View, m: f64, p: f64, h: f64, y: f64, k: f64) -> f64 {
+    (m + v.l).mul_add(p + p + h, (m + v.r) * (y + y + k))
+}

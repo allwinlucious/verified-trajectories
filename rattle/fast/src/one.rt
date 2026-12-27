@@ -1,0 +1,45 @@
+#![dialect(Rust)]
+
+//! One joint with a jerk limit.
+
+use crate::level::{Row, Sums, View};
+use crate::one_answer::{guess, words, words_of_level};
+use crate::one_check::{Limits, Root, State, Stretch, accept, ends, least, right, stretch};
+use crate::why;
+
+#[derive(Copy, Clone, Drop)]
+pub struct Plan {
+    pub down: bool,
+    pub back: bool,
+    pub root: Root,
+    pub row: Row,
+    pub time: f64,
+}
+
+#[inline(always)]
+pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32> {
+    let s = accept(start, target, limits, false)?;
+    let (v, at) = stretch(&s);
+    if at.why != 0 {
+        return Err(at.why);
+    }
+    let speed = s.speed.h;
+    let (root, time, row) = if at.ends != 0 {
+        let Some(time) = ends(&s, &v, &at) else {
+            return Err(why::ROOT);
+        };
+        let row = if at.ends == 2 { Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 } } else { words_of_level(&v, at.from, at.shut, time) };
+        (Root { kind: 0, x: 0.0 }, time, row)
+    } else {
+        let root = guess(&v, speed, &at);
+        let Some(time) = least(&s, &v, &at, &root) else {
+            return Err(why::ROOT);
+        };
+        (root, time, words(&v, speed, &root, time))
+    };
+    if !right(&s, &v, time, &row) {
+        let whole = time.h + v.f - v.b;
+        return Err(if whole > 7000.01 * s.jerk { why::REFUSED } else if whole > 6999.98 * s.jerk { why::LONG } else { why::CHECK });
+    }
+    Ok(Plan { down: v.down, back: v.back, root, row, time: time.h })
+}

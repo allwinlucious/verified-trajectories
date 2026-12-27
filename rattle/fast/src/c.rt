@@ -1,0 +1,83 @@
+#![dialect(Rust)]
+
+//! What the measurements call from C.
+
+use std::mem::MaybeUninit;
+
+use crate::group;
+use crate::group_check::Move;
+use crate::one::plan;
+use crate::one_check::{Limits, State};
+use crate::plain;
+use crate::plain::Joint;
+use crate::plain_check::Ramps;
+use crate::why;
+
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Request {
+    pub control: u32,
+    pub current: State,
+    pub target: State,
+    pub limits: Limits,
+}
+
+/// `motion_trajectory`.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Motion {
+    pub row: u32,
+    pub flip: u32,
+    pub words: [f64; 13],
+    pub lead: u32,
+    pub down: u32,
+    pub way: [f64; 6],
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_plan(input: &Request, out: &mut MaybeUninit<Motion>) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match plan(&input.current, &input.target, &input.limits) {
+        Ok(q) => {
+            let r = q.row;
+            let (p, z, h, k) = if q.back { (r.z, r.p, r.k, r.h) } else { (r.p, r.z, r.h, r.k) };
+            let (s, t) = (input.current, input.target);
+            *out = MaybeUninit::new(Motion {
+                row: 3,
+                flip: if q.down { 1 } else { 0 },
+                words: [s.p, s.v, s.a, t.p, t.v, t.a, input.limits.j_max, 0.0, p, z, h, k, r.c],
+                lead: 0,
+                down: 0,
+                way: [0.0; 6],
+            });
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_plain(input: &Request, out: &mut MaybeUninit<Ramps>) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match plain::plan(&input.current, &input.target, &input.limits) {
+        Ok(q) => {
+            *out = MaybeUninit::new(q);
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_plain_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
+    plain::plan_group(joints, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_group(joints: &[Joint], out: &mut [Move]) -> u32 {
+    group::plan_group(joints, out)
+}

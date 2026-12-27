@@ -1,0 +1,173 @@
+#![dialect(Rust)]
+
+//! Joints with a jerk limit that arrive together: the check. Everything here has to be proved. The time is the largest
+//! least time, rounded up, or the end of a joint's wait. Each joint then follows a mix of two motions of that time.
+
+use crate::level::{Row, Sums, View, view};
+use crate::one_check::{Root, Stretch, gap, least, onward, past};
+use crate::plain_check::cover;
+use crate::twice::{D, max, min, over, plus, two_prod, two_sum};
+
+/// `high` in the joint's direction with the weight `mix`, `low` in the other with the rest. `apart`: the accelerations
+/// at both ends are taken away first and last, and the two motions are what lies between.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Move {
+    pub time: f64,
+    pub cap: f64,
+    pub mix: f64,
+    pub low: Row,
+    pub high: Row,
+    pub apart: u32,
+    pub kinds: u32,
+}
+
+/// What a joint has to do in the time `span`: the speeds and accelerations at both ends as in `View`, for each
+/// direction, and twice the way in each.
+#[derive(Copy, Clone, Drop)]
+pub struct Task {
+    pub l: f64,
+    pub r: f64,
+    pub ul: f64,
+    pub ur: f64,
+    pub b: f64,
+    pub f: f64,
+    pub x: f64,
+    pub y: f64,
+    pub span: f64,
+}
+
+#[inline(always)]
+pub fn whole(s: &Sums, span: f64) -> Task {
+    let g0 = 0.5 * s.q0.h;
+    let g1 = 0.5 * s.q1.h;
+    let even = 2.0 * (s.u.h * s.a0 - s.w.h * s.af);
+    let odd = s.d2.h + (s.q1.h * s.af - s.q0.h * s.a0) * 0.6666666666666666;
+    Task { l: s.u.h - g0, r: s.w.h - g1, ul: s.u.h + g0, ur: s.w.h + g1, b: s.a0, f: s.af, x: even + odd, y: even - odd, span }
+}
+
+/// What is left once the accelerations at both ends are gone.
+#[inline(always)]
+pub fn middle(s: &Sums, span: f64) -> Task {
+    let (b, f) = (s.a0.abs(), s.af.abs());
+    let g0 = 0.5 * s.q0.h;
+    let g1 = 0.5 * s.q1.h;
+    let l = if s.a0 > 0.0 { s.u.h + g0 } else { s.u.h - g0 };
+    let r = if s.af > 0.0 { s.w.h - g1 } else { s.w.h + g1 };
+    let third = 0.3333333333333333;
+    let x = s.d2.h - 2.0 * (s.u.h * b + s.a0 * s.q0.h * third) - 2.0 * (s.w.h * f - s.af * s.q1.h * third);
+    Task { l, r, ul: l, ur: r, b: 0.0, f: 0.0, x, y: -x, span: span - b - f }
+}
+
+/// A row from the speed l to r: its error at the end as a speed, twice its way, the size of that sum, and whether it is
+/// a motion within the limits that lasts as long as it should.
+#[inline(always)]
+fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, cap: f64, speed: f64) -> (f64, f64, f64, bool) {
+    let first = q.p + q.p + q.h;
+    let last = q.z + q.z + q.k;
+    let m = q.p.mul_add(q.p + q.h, l);
+    let n = q.z.mul_add(q.z + q.k, r);
+    let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * q.c));
+    let size = (m.abs() + l.abs() + n.abs() + r.abs()) * (first.abs() + last.abs() + q.c);
+    let time = (first + last + q.c) - (span + b - f);
+    let good = (q.p >= b)
+        & (q.z >= -f)
+        & (q.p <= cap)
+        & (q.z <= cap)
+        & (q.h >= 0.0)
+        & (q.k >= 0.0)
+        & (q.c >= 0.0)
+        & (time.abs() <= 1.7763568394002505e-15 * (span + b.abs() + f.abs()))
+        & (m <= speed * 1.0000000000000284);
+    (m - n, way, size, good)
+}
+
+const SMALL: f64 = 1.1368683772161603e-13; // 2^-43
+
+/// Whether the mix of the two rows does the task within the limits, up to the errors that the specification allows.
+#[inline(always)]
+pub fn arrives(t: &Task, speed: f64, q: &Move) -> bool {
+    let ends = t.l.abs() + t.r.abs();
+    let (v, x, size, high) = follow(&q.high, t.l, t.r, t.b, t.f, t.span, q.cap, speed);
+    let (w, y, other, low) = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, q.cap, speed);
+    let slack = q.cap * t.span;
+    let may = SMALL * min(slack, speed) - 4.440892098500626e-16 * (ends + t.ul.abs() + t.ur.abs());
+    let miss = q.mix * (x - t.x) - (1.0 - q.mix) * (y - t.y);
+    let room = 2.0 * t.span * min(2.0 * SMALL * slack + 8.881784197001252e-16 * ends, 2.0 * SMALL * speed);
+    high & low
+        & (v.abs() <= may)
+        & (w.abs() <= may)
+        & (q.mix >= 0.0)
+        & (q.mix <= 1.0)
+        & (miss.abs() + 8.881784197001252e-16 * (size + other) <= room)
+}
+
+/// The same for a joint that follows one motion, its own fastest: `down` says in which direction.
+#[inline(always)]
+pub fn arrives_alone(t: &Task, speed: f64, cap: f64, down: bool, q: &Row) -> bool {
+    let (l, r, b, f, target) = if down { (-t.ul, -t.ur, -t.b, -t.f, t.y) } else { (t.l, t.r, t.b, t.f, t.x) };
+    let (v, x, size, good) = follow(q, l, r, b, f, t.span, cap, speed);
+    let slack = cap * t.span;
+    let room = 2.0 * t.span * min(2.0 * SMALL * slack + 8.881784197001252e-16 * (l.abs() + r.abs()), 2.0 * SMALL * speed);
+    good & (v.abs() + 4.440892098500626e-16 * (l.abs() + r.abs()) <= SMALL * min(slack, speed)) & ((x - target).abs() + 8.881784197001252e-16 * size <= room)
+}
+
+/// The time in seconds, rounded up, from a time of `least`.
+#[inline(always)]
+pub fn seconds(s: &Sums, v: &View, time: D) -> Option<f64> {
+    cover(over(plus(plus(time, v.f), -v.b), s.jerk))
+}
+
+/// Whether the joint, which cannot arrive at the level y, still cannot at any time from that level's up to those of the
+/// answer. The answer says in which direction and between which levels it arrives next.
+#[inline(always)]
+pub fn waits(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch)> {
+    let (p, h) = crate::level::peak(&v, y);
+    let (x, room) = past(&v, y, s.size, 1e300);
+    if (x < 0.0) | (2.0 * (p + y) + h + v.f - v.b > span) {
+        return None;
+    }
+    let (w, at) = onward(s, v, y, room);
+    if at.room < 5.684341886080802e-14 { None } else { Some((w, at)) }
+}
+
+/// The same where both peaks are held, or the joint cruises: past the last level. The way is then a square of the speed
+/// between the peaks, and falls first if that is negative.
+#[inline(always)]
+pub fn waits_past(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)> {
+    let a = v.cap;
+    let sum = span + v.b - v.f;
+    let speed = s.speed.h;
+    let square = a * a;
+    let after = Stretch { from: 2.0 * a, to: -1.0, first: 0.0, room: 1.0, shut: false, ends: 0, why: 0 };
+    let first = if speed - v.l <= square { 2.0 * max(speed - v.l, 0.0).sqrt() } else { (speed - v.l) / a + a };
+    let last = if speed - v.r <= square { 2.0 * max(speed - v.r, 0.0).sqrt() } else { (speed - v.r) / a + a };
+    if sum >= first + last {
+        return Some((v, after));
+    }
+    let m = 0.5 * (a * sum - 2.0 * square + v.l + v.r);
+    let (first, last) = ((m - v.l) / a + a, (m - v.r) / a + a);
+    let x = v.x2 - (m + v.l).mul_add(first, (m + v.r) * last);
+    let all = s.size + (v.l.abs() + v.r.abs() + 2.0 * m.abs() + 2.0 * square) * (first + last);
+    if (m - v.r >= square) & (x > 5.684341886080802e-14 * all) { Some((v, after)) } else { None }
+}
+
+/// The same for a time at which the joint has no motion at all, between the levels -g and g.
+#[inline(always)]
+pub fn waits_in_gap(s: &Sums, span: f64) -> Option<(View, Stretch)> {
+    let one = view(s, s.a0 < 0.0);
+    let v = if gap(&one) > 0.0 { one } else { view(s, s.a0 >= 0.0) };
+    let g = gap(&v);
+    if !(g > 0.0) | (v.b - 2.0 * g + v.f > span) {
+        return None;
+    }
+    let (x, room) = past(&v, g, s.size, 1e300);
+    if room < 5.684341886080802e-14 {
+        return None;
+    }
+    if x >= 0.0 {
+        return Some(onward(s, v, g, room));
+    }
+    let w = view(s, !v.down);
+    Some(onward(s, w, if w.back == v.back { v.f } else { g }, room))
+}

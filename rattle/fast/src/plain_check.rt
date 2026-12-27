@@ -1,0 +1,191 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit: the check, for one joint and for a joint that arrives in a given time. Everything here has to
+//! be proved. Units: the request's own.
+
+use crate::one_check::{Limits, State, range};
+use crate::twice::{D, add, max, min, neg, over, plus, root, scale, sqr, sub, times, two_prod, two_sum};
+use crate::why;
+
+const UNIT: f64 = 1.1102230246251565e-16; // 2^-53
+const LONGEST: f64 = 6999.9;
+
+#[derive(Copy, Clone, Drop)]
+pub struct Plain {
+    pub v0: f64,
+    pub vf: f64,
+    pub top: f64,
+    pub a: f64,
+    pub d: f64,
+    /// (v0^2 + vf^2) / 2 and a d.
+    pub half: D,
+    pub ad: D,
+    /// The size of the positions, for the error of the end.
+    pub far: f64,
+}
+
+/// The speed w is reached in t1, held for t2 and left in t3.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Ramps {
+    pub time: f64,
+    pub w: f64,
+    pub t1: f64,
+    pub t2: f64,
+    pub t3: f64,
+}
+
+/// The least time, and the speed between the ramps. `direct`: one ramp.
+#[derive(Copy, Clone, Drop)]
+pub struct Peak {
+    pub time: D,
+    pub w: D,
+    pub direct: bool,
+}
+
+#[inline(always)]
+pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Result<Plain, u32> {
+    let a = limits.a_max;
+    let top = limits.v_max;
+    if !((limits.j_max == f64::INFINITY) & range(a) & range(top) & (target.a == 0.0) & (limits.v_min == 0.0) & (limits.a_min == 0.0)) {
+        return Err(why::INPUT);
+    }
+    let (v0, vf) = (start.v, target.v);
+    if !((v0.abs() <= top) & (vf.abs() <= top) & (start.p.abs() < 1e60) & (target.p.abs() < 1e60)) {
+        return Err(why::START);
+    }
+    let d = if once { D { h: target.p - start.p, l: 0.0 } } else { two_sum(target.p, -start.p) };
+    let half = scale(add(sqr(v0), sqr(vf)), 0.5);
+    Ok(Plain { v0, vf, top, a, d: d.h, half, ad: times(d, a), far: start.p.abs() + target.p.abs() })
+}
+
+/// The one ramp from v0 to vf.
+#[inline(always)]
+fn ramp(p: &Plain) -> Peak {
+    Peak { time: over(two_sum(max(p.v0, p.vf), -min(p.v0, p.vf)), p.a), w: D { h: p.vf, l: 0.0 }, direct: true }
+}
+
+/// a times how far the target is past the end of the one ramp.
+#[inline(always)]
+fn beyond(p: &Plain) -> D {
+    let way = scale(sub(sqr(p.vf), sqr(p.v0)), 0.5);
+    if p.vf >= p.v0 { sub(p.ad, way) } else { add(p.ad, way) }
+}
+
+/// The least time, and the speed between the ramps.
+#[inline(always)]
+pub fn least(p: &Plain) -> Result<Peak, u32> {
+    let size = p.ad.h.abs() + 2.0 * p.half.h;
+    let rough = p.ad.h - 0.5 * (p.vf - p.v0).abs() * (p.vf + p.v0);
+    let mut up = rough > 0.0;
+    if rough.abs() <= 2.3283064365386963e-10 * size {
+        let off = beyond(p);
+        if off.h.abs() <= 8.077935669463161e-28 * size {
+            return if off.h == 0.0 { Ok(ramp(p)) } else { Err(why::TIE) };
+        }
+        if (p.v0 != p.vf) && off.h.abs() <= p.a * min(8.0 * UNIT * p.far, 4.8828125e-4 * p.d.abs()) {
+            return Ok(ramp(p));
+        }
+        if (p.v0 != 0.0) & (p.vf != 0.0) {
+            return Err(why::TIE);
+        }
+        up = off.h > 0.0;
+    }
+    let sum = two_sum(p.v0, p.vf);
+    let (ad, sum, s) = if up { (p.ad, neg(sum), 1.0) } else { (neg(p.ad), sum, -1.0) };
+    let g = add(p.half, ad);
+    let square = sqr(p.top);
+    if g.h >= square.h {
+        let rest = sub(g, square);
+        if rest.h < 0.0 {
+            return Err(why::TIE);
+        }
+        let time = over(add(plus(over(rest, p.top), 2.0 * p.top), sum), p.a);
+        Ok(Peak { time, w: D { h: s * p.top, l: 0.0 }, direct: false })
+    } else {
+        let w = root(g);
+        Ok(Peak { time: over(add(scale(w, 2.0), sum), p.a), w: scale(w, s), direct: false })
+    }
+}
+
+/// Whether these words are a motion of the time `time` up to the rounding that ends at the target.
+#[inline(always)]
+pub fn right(p: &Plain, time: D, q: &Ramps) -> bool {
+    let up = (q.w - p.v0).abs();
+    let down = (q.w - p.vf).abs();
+    let size = p.v0.abs() + q.w.abs() + p.vf.abs();
+    let ramps = two_sum(q.t1, q.t3);
+    let x = 0.5 * ((p.v0 + q.w) * q.t1 + (q.w + p.vf) * q.t3) + q.w * q.t2;
+    (q.time == time.h)
+        & (((ramps.h - q.time) + ramps.l + q.t2).abs() <= 2.0 * UNIT * q.time)
+        & (p.a.mul_add(q.t1, -up).abs() <= 2.0 * UNIT * size)
+        & (p.a.mul_add(q.t3, -down).abs() <= 2.0 * UNIT * size)
+        & ((x - p.d).abs() <= 8.0 * UNIT * size * q.time + 16.0 * UNIT * p.far)
+        & (q.w.abs() <= p.top)
+        & (q.t1 >= 0.0)
+        & (q.t2 >= 0.0)
+        & (q.t3 >= 0.0)
+        & (q.time < LONGEST)
+}
+
+/// The number at or just above x, or None where x is too near to a number to tell.
+#[inline(always)]
+pub fn cover(x: D) -> Option<f64> {
+    let next = f64::from_bits(x.h.to_bits() + 1);
+    if x.l == 0.0 {
+        return Some(x.h);
+    }
+    if x.l.abs() < 9.094947017729282e-13 * (next - x.h) {
+        return None;
+    }
+    Some(if x.l > 0.0 { next } else { x.h })
+}
+
+/// The end of the times in which the joint cannot arrive, if `time` is one of them.
+#[inline(always)]
+pub fn blocked(p: &Plain, time: f64) -> Result<Option<f64>, u32> {
+    if !(p.v0 * p.vf > 0.0) {
+        return Ok(None);
+    }
+    let g = add(p.half, if p.v0 > 0.0 { neg(p.ad) } else { p.ad });
+    if g.h <= 0.0 {
+        return if g.h > -9.094947017729282e-13 * p.half.h { Err(why::TIE) } else { Ok(None) };
+    }
+    let r = root(g);
+    if r.h >= min(p.v0.abs(), p.vf.abs()) * 1.000000000001 {
+        return Ok(None);
+    }
+    let sum = two_sum(p.v0.abs(), p.vf.abs());
+    let first = (sum.h - 2.0 * r.h) / p.a;
+    let last = over(add(sum, scale(r, 2.0)), p.a);
+    if (time <= first * 0.999999999999) | (time >= last.h) {
+        return Ok(None);
+    }
+    if time < first * 1.000000000001 {
+        return Err(why::TIE);
+    }
+    match cover(last) {
+        Some(next) => Ok(Some(next)),
+        None => Err(why::COVER),
+    }
+}
+
+/// Whether the joint is at the target after the time `time` with the speed w between two full ramps. `own`: the time is
+/// that of its fastest motion rounded up, and the error of the end may have the size of the positions.
+#[inline(always)]
+pub fn arrives(p: &Plain, time: f64, own: bool, q: &Ramps) -> bool {
+    let up = (q.w - p.v0).abs();
+    let down = (q.w - p.vf).abs();
+    let size = max(up, down) + p.v0.abs() + p.vf.abs();
+    let x = 0.5 * ((p.v0 + q.w) * q.t1 + (q.w + p.vf) * q.t3) + q.w * q.t2;
+    let may = 32.0 * UNIT * size * time + if own { 16.0 * UNIT * p.far } else { 0.0 };
+    (q.time == time)
+        & ((q.t1 + q.t3 + q.t2 - time).abs() <= 128.0 * UNIT * time)
+        & (p.a.mul_add(q.t1, -up).abs() <= 2.0 * UNIT * size)
+        & (p.a.mul_add(q.t3, -down).abs() <= 2.0 * UNIT * size)
+        & ((x - p.d).abs() <= may)
+        & (q.w.abs() <= p.top)
+        & (q.t1 >= 0.0)
+        & (q.t2 >= 0.0)
+        & (q.t3 >= 0.0)
+}
