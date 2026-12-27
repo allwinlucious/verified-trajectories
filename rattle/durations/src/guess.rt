@@ -1,0 +1,53 @@
+#![dialect(Rust)]
+
+// A floating-point estimate of how long each joint takes alone. Nothing is claimed about it: a poor estimate costs time, never
+// accuracy.
+
+use crate::step::Joint;
+
+// The time from the speed u to the speed w over the distance d at the rate r, with a cruise at v at most.
+#[total]
+fn direct(d: f64, u: f64, w: f64, v: f64, r: f64) -> f64 {
+    let square = r * d + 0.5 * (u * u + w * w);
+    if square > v * v {
+        (2.0 * v - u - w) / r + (square - v * v) / (r * v)
+    } else {
+        let peak = if square > 0.0 { square.sqrt() } else { 0.0 };
+        (2.0 * peak - u - w) / r
+    }
+}
+
+// A joint of fixed_duration_state, from its words. What the change of speed alone covers tells in which direction it has to go.
+#[total]
+fn alone(ramp: bool, p: u64, q: u64, u: u64, w: u64, up: u64, down: u64, r: u64) -> f64 {
+    let d = f64::from_bits(q) - f64::from_bits(p);
+    let r = f64::from_bits(r);
+    if ramp { return d.abs() / r; }
+    let (u, w) = (f64::from_bits(u), f64::from_bits(w));
+    if (u + w) * (w - u).abs() <= 2.0 * r * d {
+        direct(d, u, w, f64::from_bits(up), r)
+    } else {
+        direct(-d, -u, -w, f64::from_bits(down), r)
+    }
+}
+
+/// The place of the joint that takes longest by this estimate, or 0 if a joint has a jerk limit in position control: with one
+/// the order can change the answer ("How the program searches" in docs/math.md).
+#[total]
+pub fn slowest(joints: &[Joint]) -> usize {
+    let mut best = 0;
+    let mut most = -1.0;
+    for i in 0..joints.len() {
+        let time = match joints[i] {
+            Joint::Plain(x) => alone(x.ramp, x.p, x.q, x.u, x.w, x.m, x.m, x.r),
+            Joint::Skew(x) => alone(x.ramp, x.p, x.q, x.u, x.w, x.m, x.l, x.r),
+            Joint::Jerky(_) => return 0,
+            Joint::Uneven(_) => return 0,
+        };
+        if time > most {
+            most = time;
+            best = i;
+        }
+    }
+    best
+}
