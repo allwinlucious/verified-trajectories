@@ -27,8 +27,8 @@ rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
 |---|---|
 | Proved | From a start within the limits, `plan` (one joint) and `plan_axes` (joints at rest; with `line`, on the line) take no longer than the fastest motion there is, up to a stated rounding error. `plan` can take much less where the least time jumps, by missing a limit or the target by a rounding. From outside the limits, `plan` first gets back within them. In general that way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)). |
 | Proved | From a start within the limits, the motion of `plan` keeps the acceleration and jerk limits, and in position control the speed limit, until it ends, and reaches the target (in velocity control a velocity, not a position), each up to a stated allowance. |
-| Proved | The same input gives the same bits in `sample`, `duration`, a stop from within the limits and a one-joint control cycle that follows its motion, among others. |
-| Proved | For one joint, a stop from within the limits and such a control cycle report a number of steps with a proved upper limit (a stop not with every infinite or zero limit). No running time is proved. |
+| Proved | The same input gives the same bits in `sample`, `duration`, a stop from within limits that are equal in both directions and a one-joint control cycle that follows its motion, among others. |
+| Proved | For one joint, a stop from within the limits and such a control cycle report a number of steps with a proved upper limit (a stop not with limits per direction, nor with every infinite or zero limit). No running time is proved. |
 | Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
 | Assumed | The specs and contracts say the right thing: a proof only shows that the code meets them. |
 | Assumed | The tools are sound: Rattle and its proof language AnTT (a research preview), and the step that joins the shared library. |
@@ -38,8 +38,7 @@ rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
 
 ## How it works
 
-The goal is to show that from a good spec, AI agents can prove the math, write the code and build a binary that is proved to
-meet the spec. Each solver goes through the same steps:
+Each solver goes through the same steps:
 
 1. **Spec.** A [document](spec/motion.md) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
    rounding error is allowed. For example: "no motion within the limits takes less than `T*`".
@@ -77,7 +76,7 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 ## Status
 
 Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
-already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it. Joints can have separate
+already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it; with limits per direction this is [not possible yet](spec/motion.md#what-is-refused). Joints can have separate
 limits for each direction, also when they arrive together. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
 open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
