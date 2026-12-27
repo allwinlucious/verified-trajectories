@@ -3,7 +3,7 @@
     python examples/blender/compose.py build/blender --name test --still 60   one picture of each theme rendered so far
     python examples/blender/compose.py build/blender --name final             the loops: animated WebP, GIF and MP4
 
-The folder is build/blender for the arm, build/blender-humanoid for the humanoid and build/blender-hand for the hand.
+The folder is build/blender for the arm and build/blender-LOOP for the humanoid, the hand and the delta robot.
 Reads frames/NAME/{light,dark}/ and motion.json in it and writes NAME-{light,dark}.* there.
 """
 import argparse
@@ -111,6 +111,8 @@ def loop(name, theme, width=None):
                   quality=QUALITY, method=4, minimize_size=False, allow_mixed=False)
     folder = BUILD / "frames" / name / f"{theme}-page"
     folder.mkdir(exist_ok=True)
+    for page in folder.glob("[0-9]*.png"):     # a loop with fewer frames must not keep pages of the one before
+        page.unlink()
     for i, image in enumerate(still):
         image.save(folder / f"{i:04d}.png", compress_level=1)
     source = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", f"{MOTION['fps']}/{step}", "-i", str(folder / "%04d.png")]

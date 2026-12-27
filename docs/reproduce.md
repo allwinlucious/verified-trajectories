@@ -285,8 +285,10 @@ docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests/u
 examples/run.sh front-page                                      # the two figures of docs/math.md on the fastest move, and the rail's
 docker compose run --rm py python tools/benchmark.py front-page # the speed figure of docs/performance.md, from docs/data/benchmark-native.json
 docker compose run --rm py python tools/benchmark.py animate
-examples/blender/run.sh humanoid final 1800 128                 # the README's two loops; needs Blender
+examples/blender/run.sh humanoid final 1800 128                 # the README's four loops, joined by examples/blender/join.py; needs Blender
 examples/blender/run.sh arm final 1800 128
+examples/blender/run.sh hand final 1800 128
+examples/blender/run.sh delta final 1800 128
 docker compose run --rm py python tools/benchmark.py ruckig     # from docs/data/ruckig-range.json
 ```
 

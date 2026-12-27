@@ -87,6 +87,7 @@ def main(here, out, requests, plan, sample):
     parser = argparse.ArgumentParser()
     parser.add_argument("--requests", action="store_true")
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--check", action="store_true", help="only plan and check")
     options = parser.parse_args()
     if options.requests:
         return _write_requests(out / "solver", requests)
@@ -96,6 +97,8 @@ def main(here, out, requests, plan, sample):
     checks = json.dumps(cycle.check(), indent=1)
     print(checks)
     (here / "checks.json").write_text(checks + "\n")
+    if options.check:
+        return
 
     def at(t):                                 # the cycle begins and ends at rest, so this clips nothing that moves
         return sample(cycle, min(max(t, 0.0), cycle.duration))

@@ -34,11 +34,11 @@ and planning, checking, drawing and recording are shared and live in [`shared/`]
 [`motion` library](../docs/library.md) go from one joint and a control loop to joints together, stops, limits, questions about a motion and errors. They are in Python
 and C++, the one about your own vector types only in C++, and one move and two loops are there in Rust too.
 
-[`blender/`](blender/README.md) renders three loops with Blender, planned by the same binaries: the Franka arm in a small
-work cell, [the G1 humanoid](blender/humanoid/README.md) moving crates between two belts, and
-[a Shadow Hand](blender/hand/README.md) that counts. The picture of the
-[README](../README.md), `media/blender-light.gif` and `media/blender-dark.gif`, joins these three loops and then the clip
-of the [delta robot](delta/README.md), rendered in MuJoCo.
+[`blender/`](blender/README.md) renders four loops with Blender, planned by the same binaries: the Franka arm in a small
+work cell, [the G1 humanoid](blender/humanoid/README.md) moving crates between two belts,
+[a Shadow Hand](blender/hand/README.md) that counts, and [the delta robot](blender/delta/README.md) setting down parts in
+groups of four. The picture of the [README](../README.md), `media/blender-light.gif` and `media/blender-dark.gif`, joins
+these four loops.
 
 ## Run them
 
