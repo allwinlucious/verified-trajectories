@@ -12,7 +12,7 @@ from a cache ([what that rests on](trust.md#the-tools)).
 
 Nothing here needs the history of the repository. One command makes an archive of the sources, and one unpacks it on two new systems, Debian and
 Fedora, and runs there from the archive alone the README's demo and program, the tests, the library and its examples, the packages, the Lean proofs, the
-crates of `rattle/` and the wrong programs that their contracts refuse. It does not build `translated/`:
+crates of `rattle/` and the wrong programs that their contracts refuse:
 
 ```sh
 mkdir -p build && git archive --prefix=verified-trajectories/ -o build/sources.tar.gz HEAD
