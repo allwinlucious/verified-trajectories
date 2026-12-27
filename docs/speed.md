@@ -97,22 +97,36 @@ meets; Ruckig returns a longer profile for those.
 
 ## The stop and velocity, since
 
-`brake` got a new, more accurate algorithm with `o3 = True`, for a [smaller error](ruckig-comparison.md), and `velocity`
-now skips an exact comparison that it rarely needs. Both were timed on three rented machines, named by the model number
-that Linux reports: solver only, 9 runs, median with min–max, ns a call. Ruckig was not timed there, and these numbers do
-not compare with the Ryzen PC's, which is faster. Old and new, every run and the SHA-256 of each program and case file:
-[`stop-speed.json`](stop-speed.json).
+`brake` got a new, more accurate algorithm, and `velocity` now skips an exact comparison that it rarely needs. Both were
+timed on three rented machines, named by the model number that Linux reports: solver only, 9 runs, median with min–max,
+ns a call. Ruckig was not timed there, and these numbers do not compare with the Ryzen PC's, which is faster. Old and
+new, every run and the SHA-256 of each program and case file: [`stop-speed.json`](stop-speed.json).
 
-| Inputs | Xeon 143 | Xeon 106 | EPYC 1 |
-|---|---:|---:|---:|
-| Stop, ordinary limits | 41.3 (41.3–41.5) | 42.3 (42.1–42.3) | 44.6 (44.4–44.8) |
-| Stop, random, whole range | 13,011 (12,974–13,416) | 12,059 (11,948–12,297) | 7,153 (7,092–7,246) |
-| Velocity, ordinary limits | 12.1 (12.1–12.2) | 11.9 (11.9–12.0) | 13.1 (13.1–13.2) |
-| Velocity, random, whole range | 13.1 (13.0–13.2) | 12.8 (12.7–12.8) | 13.9 (13.8–13.9) |
+| Inputs | Machine | Old | New | Old, built with `o3 = True` |
+|---|---|---:|---:|---:|
+| Stop, ordinary limits | Xeon 143 | 43.0 (42.9–43.1) | 41.3 (41.3–41.5) | 35.3 (35.2–35.4) |
+| Stop, ordinary limits | Xeon 106 | 39.5 (39.4–39.5) | 42.3 (42.1–42.3) | 33.0 (32.9–33.1) |
+| Stop, ordinary limits | EPYC 1 | 47.6 (47.4–47.8) | 44.6 (44.4–44.8) | 36.9 (36.8–37.1) |
+| Stop, random, whole range | Xeon 143 | 15,026 (14,992–15,260) | 13,011 (12,974–13,416) | 12,985 (12,941–13,019) |
+| Stop, random, whole range | Xeon 106 | 13,757 (13,743–13,982) | 12,059 (11,948–12,297) | 11,923 (11,874–12,034) |
+| Stop, random, whole range | EPYC 1 | 9,067 (9,038–9,222) | 7,153 (7,092–7,246) | 6,828 (6,725–6,926) |
+| Velocity, ordinary limits | Xeon 143 | 13.1 (13.1–13.2) | 12.1 (12.1–12.2) | — |
+| Velocity, ordinary limits | Xeon 106 | 12.8 (12.8–12.9) | 11.9 (11.9–12.0) | — |
+| Velocity, ordinary limits | EPYC 1 | 14.1 (14.0–14.2) | 13.1 (13.1–13.2) | — |
+| Velocity, random, whole range | Xeon 143 | 13.8 (13.8–13.9) | 13.1 (13.0–13.2) | — |
+| Velocity, random, whole range | Xeon 106 | 13.3 (13.2–13.3) | 12.8 (12.7–12.8) | — |
+| Velocity, random, whole range | EPYC 1 | 14.6 (14.5–14.7) | 13.9 (13.8–13.9) | — |
 
-Against the old stop this is from 6% faster to 7% slower at ordinary limits, and 12 to 21% less time over the whole
-range, where the inputs whose acceptance needs exact arithmetic dominate the average. Velocity takes about 7% less time at
-ordinary limits.
+**At ordinary limits the new stop is about as fast as the old one**, from 6% faster to 7% slower by machine; over the whole
+range it takes 12 to 21% less time. It does more work per call, for the [smaller error](ruckig-comparison.md), and makes up
+for it with `o3 = True`, which its target now sets: the old code built that way would be faster still, by 6 to 10 ns at
+ordinary limits and by up to 5% over the whole range. There, the inputs whose acceptance needs exact arithmetic dominate the
+average. Velocity takes about 7% less time at ordinary limits.
+
+"New" is the proved program, and so is the old stop. The old velocity and the last column were compiled without the proof
+step, which is only an approximation: such a build links Rattle's standard library at `-O3` whatever its own level, while a
+proved program is compiled whole at its own. Without `o3`, the two builds of the old stop agree within 2% at ordinary limits,
+but over the whole range the unproved one is 13 to 35% slower. For the new velocity they differ by up to 3%.
 
 **A stop during a stop** was made faster later the same day, with float tests for states that slow down already. One
 rented machine (AMD EPYC 7763), both proved programs with `o3 = True`, solver only, 9 runs in turn, median with min–max
@@ -205,11 +219,12 @@ direct motion. `position_jerk_state` is gone.
 | `position_jerk_state` | 18.0 | 18.0 | 22.6 | 58.3 |
 | `position_jerk_general` | 11.1 | 11.8 | 8.8 | 49.7 |
 
-`position_jerk_general` now applies the rule at [every kind of motion at which `T*` jumps](../spec/position-jerk-general-1dof.md#near-a-jump-of-t),
-five instead of two. The library's `plan`, ns a call, Ryzen PC, one core, median of 31 runs, measured on 2026-12-25 while
-other work ran on the machine:
+`position_jerk_general` now applies the rule at all
+[five known kinds of motion at which `T*` jumps](../spec/position-jerk-general-1dof.md#near-a-jump-of-t), instead of
+two; that there is no sixth rests on a search, not a proof. The library's `plan`, ns a call, Ryzen PC, one core, median
+of 31 runs, measured on 2026-12-25 while other work ran on the machine:
 
-| Inputs | rule at two places | at all five | answers changed |
+| Inputs | rule at two places | at five | answers changed |
 |---|---:|---:|---:|
 | 4,019 cases of `tests/cases.py position_jerk_general` | 5,544 | 5,680 | 0 |
 | 4,000 ordinary robot moves between any states | 3,690 | 3,706 | 0 |
@@ -227,12 +242,14 @@ to 7,057 ns (856 changed).
 
 ### The library's sample, before and after
 
-`sample` returns the exact state of the planned phases, rounded toward zero. It used to work only in exact numbers of any
-length, and searched each of the three values among all binary64 numbers. It now computes with
+Where it succeeds, `sample` returns the exact state of the planned phases, rounded toward zero; it returns an error, for
+example, at a time so large that the continued position does not fit binary64. It used to work only in exact numbers of
+any length, and searched each of the three values among all binary64 numbers. It now computes with
 [128-bit enclosures](../rattle/ramps/NOTES.md#enclosures), looks for each value from a
 [floating-point guess](../rattle/motion/src/guess.rt), and takes the exact numbers only where a comparison is not known,
-with the same output bit for bit. That made it 11 to 17 times faster. Measured on 2026-12-24 on Modal, both libraries in
-turn, 3 rounds of 7 runs each, median with min–max of the mean time per call ([data](sample-speed.json)):
+with the same output bit for bit on 1.1 million samples: of planned motions, at the ends of their phases, at odd times
+and of made-up words. That made it 11 to 17 times faster. Measured on 2026-12-24 on Modal, both libraries in turn, 3
+rounds of 7 runs each, median with min–max of the mean time per call ([data](sample-speed.json)):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/sample-speed-dark.png">
@@ -255,9 +272,10 @@ as before, 0.04 to 10.3 µs by kind of motion. Another machine of the same cloud
 same library.
 
 Between the start and the end of the 1,182 motions, no sample of 138,294 took more than 3 µs. At and after the end, 184
-of 7,092 did, and at the ends of phases 41 of 3,143, where the exact numbers are needed. Those took up to 6.6 µs; before,
-the slowest took 21 µs. There is no counter in the library: more than 3 µs is taken as the sign that the exact numbers
-were needed. On words that `plan` never returned (any 64-bit words) the slowest call took 29 µs, 39 µs before.
+of 7,092 did, and at the ends of phases 41 of 3,143. Those took up to 6.6 µs; before, the slowest took 21 µs. There is
+no counter in the library: more than 3 µs is taken as the sign that the exact numbers were needed, as where a value lies
+so close to a binary64 number that an enclosure cannot tell on which side. On words that `plan` never returned (any
+64-bit words) the slowest call took 29 µs, 39 µs before.
 
 ### An earlier library, and several axes
 
@@ -273,7 +291,8 @@ such times do not compare the two. Rattle is built [as described here](reproduce
 are of the current sources, not of the versions above.
 
 - **The binaries next to Ruckig:** [`jobs/bench_job.sh`](../jobs/bench_job.sh), with Docker, builds the harness and the
-  binaries and writes `build/benchmark-native.json` and `docs/media/benchmark-{light,dark}.png`. By hand:
+  binaries and writes `build/benchmark-native.json`. It also overwrites `docs/media/benchmark-{light,dark}.png`, the figure
+  of 2026-12-24 above. By hand:
 
   ```sh
   python tools/benchmark.py --native --ruckig ruckig-harness --bin-dir bins \
@@ -287,8 +306,8 @@ are of the current sources, not of the versions above.
   python3 tools/solver_timing.py --out times.json --cases ci=ci.txt:200 --cases wide=wide.txt:4 old=OLD_BRAKE new=NEW_BRAKE
   ```
 
-- **The library:** `docker compose run --rm rattle python3 tools/library_speed.py --json docs/library-speed.json`, with
-  the crates built.
+- **The library:** `docker compose run --rm rattle python3 tools/library_speed.py --json build/library-speed.json`, with
+  the crates built. [`library-speed.json`](library-speed.json) is the record of an older run.
 - **The other measurements** (general solver, stop during a stop, jumps) have no script of their own in the repository;
   their data files and the text above say how they were made.
 
@@ -335,11 +354,21 @@ numbers.
 
 It took about 10 ms a case under emulation, because exact numbers kept zero limbs that grew with every operation and the
 searches visited tiny durations, where those numbers are longest; canonical numbers and guesses brought the mean of its
-20,046 cases from 9,646 to about 90 µs on a native Xeon at 2.1 GHz ([figure](media/pjstate-speed-light.png)).
+20,046 cases from 9,646 to about 90 µs on a native Xeon at 2.1 GHz ([figure](media/pjstate-speed-light.png)). The times
+before, by class of input and for single edge inputs up to 109.74 ms, are in
+[`pjstate-baseline-speed.json`](pjstate-baseline-speed.json).
 
 ### Velocity and position from any state
 
 The same changes (64-bit limbs, sums aligned to the larger exponent, guesses first, fewer copies) took the two from
-161 and 200 µs to 3.2 µs each on a Mac under emulation. On a Modal machine, end to end, they went from 228.25 and
-259.29 µs to 7.56 and 6.76 µs, beside 7.99 and 6.66 µs for the Ruckig harness of that day, 2026-12-23
-([data](state-speed.json), [figure](media/state-speed-light.png)).
+161 and 200 µs to 3.2 µs each on a Mac under emulation:
+
+| Step | Velocity from any state | Position from any state |
+|---|---:|---:|
+| before | 161 µs | 200 µs |
+| 64-bit limbs, aligned sums | 36 µs | 42 µs |
+| searches probe floating-point guesses first | 4.1 µs | 4.0 µs |
+| fewer copies and reallocations | 3.2 µs | 3.2 µs |
+
+A separate run on a Modal machine, end to end, went from 228.25 and 259.29 µs to 7.56 and 6.76 µs, beside 7.99 and
+6.66 µs for the Ruckig harness of that day, 2026-12-23 ([data](state-speed.json), [figure](media/state-speed-light.png)).
