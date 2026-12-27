@@ -11,8 +11,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { sed -n '2,10p' "$0"; exit 1; }
+mkdir -p build     # or Docker makes it for root, and later commands cannot write there
 demo() { docker compose -f examples/docker-compose.yml run --rm -T "$@"; }
-docker compose -f examples/docker-compose.yml build -q demo     # an image that is there is not rebuilt on its own
+# An image that is there is not rebuilt on its own. Without network it is used as it is.
+docker compose -f examples/docker-compose.yml build -q demo || {
+  docker image inspect verified-trajectories-examples > /dev/null 2>&1 || exit 1
+  echo "the image cannot be built now: the one that is there is used" >&2
+}
 
 if [ "$1" = --solve ]; then
   BIN=${BIN:-/work/rattle/bazel-bin}
