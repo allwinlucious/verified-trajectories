@@ -1672,8 +1672,11 @@ This is proved where the contract of a function admits one answer only:
 ### Promise: the work is bounded
 
 The work of these calls has a bound for every input. It is counted in **steps**. A step is one pass of a loop over 64-bit words,
-one call of a recursion on 32-bit words, or one operation on an exact number. Two parts of it are counted apart: the **numbers
+one call of a recursion on 32-bit words, one operation on an exact number, one check of a number against its limits, or one word
+of an exact number that is turned into an enclosure. Two parts of it are counted apart: the **numbers
 tried** in searches, and the length of the longest exact number, in **words** of 64 bits.
+A `stop` with a search tries it on enclosures first. If those cannot tell, the search starts again on exact numbers. The column then has
+the second one alone: the first tries at most as many numbers again, and each of them is a step in the rows that have a limit on the steps.
 
 | Call | Steps, at most | Numbers tried | Words |
 |---|---|---|---|
