@@ -13,7 +13,7 @@ from Rattle.durations.types use plan-Error, late-Late, InvalidInput as Unfit, Tr
 from Rattle.motion.types use input-Input
 from Rattle.outside.types use parts-Lead
 from Rattle.outside_joints.crate.needs use
-    meet-dated-lates-late-requires-goal, meet-dated-returns-goal, meet-dated-returns-in-InvalidInput-goal, meet-dated-returns-in-None-goal, meet-dated-returns-then-r-t-goal,
+    meet-dated-lates-late-requires-goal, meet-dated-returns-goal, meet-dated-returns-in-InvalidInput-goal, meet-dated-returns-in-None-goal, meet-dated-returns-then-r-t-goal, meet-dated-returns-then-not-barred-goal,
     meet-dated-written-requires-goal, meet-delayed-returns-goal, meet-delayed-loop-i-preserved-goal, meet-delayed-returns-else-d1-eq0-goal, meet-gathered-lates-late-requires-goal,
     meet-gathered-returns-goal, meet-gathered-written-requires-goal, meet-lates-loop-i-preserved-goal, meet-meet-returns-goal, meet-lates-returns-goal,
     meet-kept-in_bounds-asked-goal, meet-kept-loop-i-preserved-goal, meet-kept-returns-goal, meet-written-in_bounds-found-goal, meet-written-in_bounds-asked-goal,
@@ -228,6 +228,12 @@ meet-gathered-lates-late-requires k = same-length _ _ _ k.requires.unnamed-1.0 k
 pub meet-dated-lates-late-requires {𝓁} : meet-dated-lates-late-requires-goal {𝓁}
 meet-dated-lates-late-requires k = same-length _ _ _ k.requires.unnamed-1.0 k.requires.unnamed-1.1
 
+-- What the solvers ask of the numbers of the pace is all that is asked of them.
+proper-by : (pace : group-Pace) (ls : List late-Late) → Inputs (grid-of pace) ls (least-of pace) → Proper pace
+proper-by Fastest ls h = tt
+proper-by (AtLeast m) ls h = h.2
+proper-by (Cycles x) ls h = (h.2, h.3)
+
 -- What is found belongs to the questions.
 fits : (g : Option ℕ) (is : List input-Input) (qs : List JointV) (ls : List parts-Lead) (m k t : ℕ) (ps : List (ℕ × MotionV)) (xs : List late-Late) (ys : List (ℕ × MotionV))
     → xs ≡ lated qs ls → ys ≡ ps → Asks is qs → length ls ≡ length is → Arrives g (lated qs ls) m (Ok (k, t, ps))
@@ -278,7 +284,7 @@ meet-gathered-returns k =
           | inr y ↦
             let a = subst (Arrives (grid-of pace) (lated qs ls) (least-of pace)) (w.in-Err.is ∙ ap (λ e. Err e) y.in-TrajectoryDuration.is) said in
             subst (Met is ls pace) (sym (w.value-2-is ∙ y.value-is))
-              (qs, record { lower = asks }, elim y.after-match-narrow.branch [
+              (qs, record { lower = (asks, proper-by pace (lated qs ls) a.0.lower) }, elim y.after-match-narrow.branch [
                 | inl z ↦
                   let ws = z.kept.result in
                   let rest : z.deref-in-Some.result.now ≡ ws = grind (z.deref-in-Some.ensures.value) in
@@ -311,7 +317,7 @@ meet-gathered-returns k =
         let ys : w.deref-in-Ok-2.result.now ≡ r.2 = grind (w.deref-in-Ok-2.ensures.value) in
         let written = subst₂ (λ x y. Writes is x y w.written.result) xs ys w.written.ensures.value in
         subst (Met is ls pace) (sym w.value-2-is)
-          (qs, r.0, r.1, r.2, record { lower = (asks, w.counted.ensures.value, found.lower.1, found.lower.2) }, zip, record { lower = written },
+          (qs, r.0, r.1, r.2, record { lower = (asks, w.counted.ensures.value, found.lower.1, found.lower.2, proper-by pace (lated qs ls) inputs.lower) }, zip, record { lower = written },
            punctual-any is (lated qs ls) r.2 w.written.result k.requires.any written, first)
     ]
 
@@ -320,14 +326,14 @@ meet-gathered-returns k =
 pub meet-dated-returns-in-None {𝓁} : meet-dated-returns-in-None-goal {𝓁}
 meet-dated-returns-in-None k =
     let is = k.args.inputs.now in
-    (k.args.asked.now, record { lower = k.requires.unnamed-1.0 },
+    (k.args.asked.now, record { lower = (k.requires.unnamed-1.0, k.requires.unnamed-1.3) },
      chosen-never is k.args.asked.now k.args.leads.now k.args.pace k.args.t k.requires.at.1 (subst (Chosen k.args.pace k.args.t) k.in-None.is k.chosen.ensures.value))
 
 pub meet-dated-returns-in-InvalidInput {𝓁} : meet-dated-returns-in-InvalidInput-goal {𝓁}
 meet-dated-returns-in-InvalidInput k =
     let asked : k.deref.result.now ≡ lated k.args.asked.now k.args.leads.now = grind (k.deref.ensures.value) ∙ k.lates-late.ensures.value in
     let a = subst₂ (λ l r. Arrives None l k.args.t r) asked (k.in-Err.is ∙ ap (λ e. Err e) k.in-InvalidInput.is) k.arrive.ensures.value in
-    record { lower = inr (k.args.asked.now, k.requires.unnamed-1.0, inr (k.args.t, a.lower)) }
+    record { lower = inr (k.args.asked.now, k.requires.unnamed-1.0, inr (k.args.t, k.requires.at.0, a.lower)) }
 
 pub meet-dated-written-requires {𝓁} : meet-dated-written-requires-goal {𝓁}
 meet-dated-written-requires k =
@@ -361,7 +367,7 @@ meet-dated-returns-then-r-t k =
     let t = k.args.t in
     let n = k.in-Some.field-0 in
     let r = k.in-Ok.field-0 in
-    let (asks, long, once, _) = k.requires.unnamed-1 in
+    let (asks, long, once, proper) = k.requires.unnamed-1 in
     let (small, bound, on) = k.requires.at in
     let late = k.lates-late.ensures.value in
     let asked : k.deref.result.now ≡ lated qs ls = grind (k.deref.ensures.value) ∙ late in
@@ -372,9 +378,31 @@ meet-dated-returns-then-r-t k =
     let chosen = subst (Chosen pace t) k.in-Some.is k.chosen.ensures.value in
     let zip' = subst (λ t. Zip (Moves t) (lated qs ls) r.2) same zip in
     let at = number-at pace n t small chosen.0 in
-    (qs, number pace n t, t, r.2, record { lower = (asks, counts pace n t chosen.0, at.0, at.1) }, zip',
+    (qs, number pace n t, t, r.2, record { lower = (asks, counts pace n t chosen.0, at.0, at.1, proper) }, zip',
      record { lower = subst₂ (λ x y. Writes is x y k.written.result) xs ys k.written.ensures.value },
      punctual-at is qs ls t r.2 small asks long once on zip', chosen-earlier is qs ls pace n t bound chosen)
+
+pub meet-dated-returns-then-not-barred {𝓁} : meet-dated-returns-then-not-barred-goal {𝓁}
+meet-dated-returns-then-not-barred k =
+    let is = k.args.inputs.now in
+    let qs = k.args.asked.now in
+    let ls = k.args.leads.now in
+    let pace = k.args.pace in
+    let t = k.args.t in
+    let (asks, long, once, proper) = k.requires.unnamed-1 in
+    let asked : k.deref.result.now ≡ lated qs ls = grind (k.deref.ensures.value) ∙ k.lates-late.ensures.value in
+    let said = subst (λ l. Arrives None l t k.arrive.result) asked k.arrive.ensures.value in
+    let ws = k.kept.result in
+    let rest : k.deref-in-Some.result.now ≡ ws = grind (k.deref-in-Some.ensures.value) in
+    let n = k.in-Some-narrow.field-0 in
+    let allowed = subst (Chosen pace t) k.in-Some.is k.chosen.ensures.value in
+    let stuck : Rattle.outside_joints.specs.Meet.Barred (lated qs ls) t = elim k.match-arrive.branch [
+          | inl y ↦ (Err Long, subst (Arrives None (lated qs ls) t) (y.in-Err.is ∙ ap (λ e. Err e) y.in-TrajectoryDuration.is) said, record { lower = tt })
+          | inr y ↦ (Ok y.in-Ok.field-0, subst (Arrives None (lated qs ls) t) y.in-Ok.is said, record { lower = y.if-r-t.is })
+        ] in
+    (qs, record { lower = asks }, inr (t, record { lower = k.narrow.ensures.some n k.in-Some-narrow.is }, (ws, record { lower = k.kept.ensures.value },
+      inr (k.requires.at, record { lower = (proper, (k.in-Some.field-0, allowed.0)) }, stuck,
+        subst (λ l. Rattle.outside_joints.specs.Meet.Unbarred l t) rest (k.barred.ensures.not k.if-not-barred.is)))))
 
 pub meet-dated-returns {𝓁} : meet-dated-returns-goal {𝓁}
 meet-dated-returns k =
@@ -383,11 +411,11 @@ meet-dated-returns k =
     let ls = k.args.leads.now in
     let pace = k.args.pace in
     let t = k.args.t in
-    let (asks, long, once, _) = k.requires.unnamed-1 in
+    let (asks, long, once, proper) = k.requires.unnamed-1 in
     let (small, bound, _) = k.requires.at in
     let asked : k.deref.result.now ≡ lated qs ls = grind (k.deref.ensures.value) ∙ k.lates-late.ensures.value in
     let said = subst (λ l. Arrives None l t k.arrive.result) asked k.arrive.ensures.value in
-    (qs, record { lower = asks }, elim k.after-match-narrow.branch [
+    (qs, record { lower = (asks, proper) }, elim k.after-match-narrow.branch [
       | inl w ↦
         let ws = w.kept.result in
         let rest : w.deref-in-Some.result.now ≡ ws = grind (w.deref-in-Some.ensures.value) in
@@ -416,7 +444,7 @@ meet-meet-returns k =
       | inr (inl w) ↦ elim w.if-proper.branch [
           | inl y ↦
             subst (Met is ls pace) (sym (w.value-is ∙ y.value-is))
-              (qs, record { lower = asks }, late-never is qs ls pace (subst (All-dated is (length is)) w.in-Late.is k.dates.ensures.value))
+              (qs, record { lower = (asks, w.proper.ensures.value y.if-proper.is) }, late-never is qs ls pace (subst (All-dated is (length is)) w.in-Late.is k.dates.ensures.value))
           | inr y ↦ subst (Met is ls pace) (sym (w.value-is ∙ y.value-is)) (record { lower = inl (w.proper.ensures.back y.if-proper.is) })
         ]
       | inr (inr w) ↦ elim w.if-proper-in-At.branch [
