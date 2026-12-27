@@ -162,6 +162,12 @@ on small brackets, and checks that the model has the constants of the search of 
 other copies of the rule were read by hand. For the first row **93 is proved**: for the shipped search of `ramps`,
 which counts; for every bracket inside it.
 
+**In `fixed_duration_state` 63 tests are always enough, as many as halving its widest bracket can take.** Its three searches start from a guess too, but `pick` moves a word that would leave more than
+`2^(left − 1)` words on one side to the nearest one that does not, where `left` is the number of tests that remain. The measure `left` proves the 63, whatever the guess is. For one
+answer a search can take more tests than halving would: 63 in place of 62 for a level of `2^-511` with a guess of 0. While the words below the guess are many, `pick` asks for the word
+`2^20` below it first, to leave room for the steps around the guess. The cap holds for this word too: from 0 on, the first test is at most at the word `2^62`, which is the number 2, also for a guess of 4.
+A guess that is the answer takes at most 3 tests where the answer is above `1e-67`, and can take more below (4 near `2^-511`), by a model of the rule. Where the enclosures tell at no word, as for a level that is tiny beside the start and the end, every test is an exact one too.
+
 **Inputs that reach it.** A guess of 0, or any guess at or beyond an end, with an answer far from that end. A
 duration of one second in `(0, word of 2^44)` with a guess of 0 takes 84 probes. The guess functions return 0 when
 their float estimate is not a number in their range: a product that underflows (changes of speed or position
@@ -291,9 +297,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | durations | `src/step.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` at most |
 | durations | `src/grid.rt` | `over` | recursion | 1 | `left`: 33 | 33 | one exact compare |
 | durations | `src/plan.rt` | `search` | recursion | 1 | `remaining`: `16 n` | `16 n + 1` durations asked, in the contract | one `step` of `durations::step`, one `over` |
-| fixed_duration_state | `src/solve.rt` | `level` | recursion | 1 | `left`: 63 | 63 | one exact test |
-| fixed_duration_state | `src/solve.rt` | `slope` | recursion | 1 | `left`: 63 | 63 | one exact test |
-| fixed_duration_state | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test |
+| fixed_duration_state | `src/solve.rt` | `level` | recursion | 1 | `left`: 63 | 63; at most 3 if the guess is the answer and above `1e-67` | one `pick` and one test on enclosures: constant work; one exact test where that does not tell |
+| fixed_duration_state | `src/solve.rt` | `slope` | recursion | 1 | `left`: 63 | 63; at most 3 if the guess is the answer and above `1e-67` | one `pick` and one test on enclosures: constant work; one exact test where that does not tell |
+| fixed_duration_state | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63; at most 3 if the guess is the answer and above `1e-67` | one `pick` and one test on enclosures: constant work; one exact test where that does not tell |
 | moving_axes_general | `src/solve.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
 | moving_axes_general | `src/solve.rt` | `rows` | loop | 1 | `length joints - i` | `n` | a whole solve of one joint in a given duration |
 | moving_axes_general | `src/solve.rt` | `narrow` | recursion | 1 | `tries`: 12 | 12 | one exact test, no solve; then one `release` |
@@ -746,4 +752,4 @@ The answers of two builds of the library, bit for bit:
 The proofs of the two theorems of `velocity`: `bazel build //velocity` in `rattle/`, as for every crate
 ([reproduce.md](reproduce.md)).
 `tests/refused/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion`, of the search of
-`ramps` and of `velocity` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
+`ramps`, of `velocity` and of the searches of `fixed_duration_state` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
