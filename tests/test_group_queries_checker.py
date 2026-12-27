@@ -83,27 +83,30 @@ class Jerks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "past its limit"):
             self.check(math.nextafter(2.0, 0), [other("independent")], **ends)
 
-    def test_a_motion_of_its_own(self):
+    def own(self):
+        """An ordinary trajectory from rest to rest, whose jerk is 2."""
         tr = dict.fromkeys(one.NAMES, 0) | {"row": 4, "j": one.word(2.0), "w0": one.word(0.5)}
-        own = SimpleNamespace(_raw=SimpleNamespace(row=4, flip=0, lead=0, words=[tr[name] for name in one.NAMES[2:]]))
-        self.assertEqual(max(abs(6 * c[3]) for _, _, c in one.legs(tr)), 2)
+        return SimpleNamespace(_raw=SimpleNamespace(row=4, flip=0, lead=0, words=[tr[name] for name in one.NAMES[2:]]))
+
+    def test_a_motion_of_its_own(self):
         joint = lambda j: motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, j)
-        check_jerk_limit(own, [joint(2.0)], 0, Counter())
+        check_jerk_limit(self.own(), [joint(2.0)], 0, Counter())
         with self.assertRaisesRegex(ValueError, "past its limit"):
-            check_jerk_limit(own, [joint(1.0)], 0, Counter())
+            check_jerk_limit(self.own(), [joint(1.0)], 0, Counter())
 
     def test_every_planned_motion_is_checked(self):
-        # Each call of the library gives the ramp, whose jerk is past every limit below 2, and nothing else is looked at.
+        # Each call of the library gives one motion, whose jerk is past every limit below 2, and nothing else is looked at.
         joints = [motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)] * 2
         given = ("position", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)
-        with (patch.multiple(checker, FIXED=[joints], CRUISES=[], OUTSIDE=[given], check_motion=lambda *_: None, calls=lambda rng, n: [], special=lambda rng: joints,
-                             at_once=lambda rng: joints, single=lambda rng: given, open_single=lambda rng: given),
-              patch.object(motion, "plan", lambda *_, **__: self.ramp()), patch.object(motion, "plan_joints", lambda group, **_: [self.ramp() for _ in group]),
-              contextlib.redirect_stdout(io.StringIO()) as out):
-            self.assertFalse(checker.check(3, 1))
-        found = out.getvalue()
-        for place in ("call 0, joint 0", "call 0, joint 1", "single joint 0", "single joint 1", "start outside"):
-            self.assertRegex(found, f"{place}: ValueError: the jerk 2.0 past its limit")
+        for kind in (self.ramp, self.own):
+            with (self.subTest(kind.__name__),
+                  patch.multiple(checker, FIXED=[joints], CRUISES=[], OUTSIDE=[given], check_motion=lambda *_: None, calls=lambda rng, n: [], special=lambda rng: joints,
+                                 at_once=lambda rng: joints, single=lambda rng: given, open_single=lambda rng: given),
+                  patch.object(motion, "plan", lambda *_, **__: kind()), patch.object(motion, "plan_joints", lambda group, **_: [kind() for _ in group])):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertFalse(checker.check(3, 1))
+                for place in ("call 0, joint 0", "call 0, joint 1", "single joint 0", "single joint 1", "start outside"):
+                    self.assertRegex(out.getvalue(), f"{place}: ValueError: the jerk 2.0 past its limit")
 
     def test_a_raise_is_1024_numbers(self):
         self.check(one.number(one.word(2.0) - 1024))
