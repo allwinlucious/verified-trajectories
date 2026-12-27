@@ -344,15 +344,17 @@ RATTLE_DISK_CACHE="${RATTLE_DISK_CACHE:?set it to the folder that your builds us
 ```
 
 On a remote x86-64 Linux host, [`tools/prove_job.sh`](../tools/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs `velocity_cli` on `cases.txt`.
-It works in the folder that it is started in, and `OUT` is the absolute path of the folder for its results. With `HOST` set to the remote host:
+It works in the folder that it is started in, and `OUT` is the absolute path of the folder for its results. With `HOST` set to the remote host,
+this runs it in a new folder there. `COPYFILE_DISABLE=1` keeps the `._*` files of macOS out of the archive, which Rattle refuses:
 
 ```sh
-mkdir -p build/job && docker compose run --rm -T py python tests/checks/cases.py velocity > build/job/cases.txt
-cp build/rattle-src/rattle/build/rattle tools/prove_job.sh build/job/
-tar -C rattle --exclude='./bazel-*' -cf build/job/crate.tar .
-scp -r build/job "$HOST:/tmp/proof-job"
-ssh "$HOST" 'cd /tmp/proof-job && OUT=/tmp/proof-output bash prove_job.sh'
-scp "$HOST:/tmp/proof-output/results.txt" build/job/
+mkdir -p build/job && docker compose run --rm -T py python tests/checks/cases.py velocity > build/job/cases.txt &&
+cp build/rattle-src/rattle/build/rattle tools/prove_job.sh build/job/ &&
+COPYFILE_DISABLE=1 tar -C rattle --exclude='./bazel-*' -cf build/job/crate.tar . &&
+JOB=$(ssh "$HOST" mktemp -d /tmp/proof-job.XXXXXX) &&
+scp build/job/cases.txt build/job/rattle build/job/prove_job.sh build/job/crate.tar "$HOST:$JOB/" &&
+ssh "$HOST" "cd $JOB && OUT=$JOB/output bash prove_job.sh" &&
+scp "$HOST:$JOB/output/results.txt" build/job/ &&
 docker compose run --rm -T py python tests/checks/check.py velocity build/job/cases.txt build/job/results.txt --strict
 ```
 

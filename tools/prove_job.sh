@@ -2,8 +2,8 @@
 # Builds and proves this repository's Rattle crate (rattle/) on a Linux x86-64 host.
 #
 # Inputs in $IN: `rattle` (the compiler from bootstrap_job.sh) and `crate.tar` (this repo's rattle/ folder).
-# Optional: `cases.txt` (from tests/checks/cases.py); the built program is then run on it, into $OUT/results.txt.
-# Outputs in $OUT: prove.log, the built program, and results.txt when cases were given.
+# Optional: `cases.txt` (from tests/checks/cases.py); `velocity_cli` is then run on it, into $OUT/results.txt.
+# Outputs in $OUT: prove.log, every built program (NAME_cli), and results.txt when cases were given.
 set -euo pipefail
 RATTLE_SHA=3237c1496bb7566637d2bacf51c67d8c984d4e56
 BAZELISK=v1.25.0
