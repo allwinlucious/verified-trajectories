@@ -5,7 +5,7 @@ from RattleFloats.Ieee use binary64, Float, sub
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, Asks, Lands, places, Soonest, words
-from Rattle.fast.types use level-Row, level-Sums, level-View, one_check-Limits, one_check-State, one_check-Stretch
+from Rattle.fast.types use level-Exact, level-Row, level-Sums, level-View, one_check-Gap, one_check-Limits, one_check-State, one_check-Stretch
 pub from Rattle.pairs.specs use Normal
 from Rattle.pairs.specs use exact, Pair
 from Rattle.position_jerk_general.specs.Contract use longest, Paced, real, Safe, total
@@ -17,7 +17,7 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌/◌ as ◌÷◌
 from std.Logic use ◌⊎◌
 
 -- ---- The request as the program holds it
@@ -127,51 +127,70 @@ Sees q v =
     × (IsFinite v.b × (val v.b ≡ σ.b)) × (IsFinite v.f × (val v.f ≡ σ.f)) × (IsFinite v.cap × (val v.cap ≡ σ.a))
     × (IsFinite v.free × Free (σ.a ⊠ σ.a ⊟ val v.e) (val v.free))
 
+-- r is not below l, and at l = r the ramp from b to f is one of the levels.
+abbrev pub Ordered : Side → Type 0
+Ordered σ = (σ.l ≼ σ.r) × ((σ.l ≺ σ.r) ⊎ ((Q.𝟘 ≼ σ.f) ⊎ (σ.f ≺ σ.b)))
+
+-- What each step may take for granted: the sums are those of a sound request, and the view is one of its directions.
+abbrev pub Held : level-Sums → Type 0
+Held s = (o : ℚ) × (q : Ask) × Sound q × Holds o q s
+
+abbrev pub Seen : level-Sums → level-View → Type 0
+Seen s v = (o : ℚ) × (q : Ask) × Sound q × Holds o q s × Sees q v
+
+-- The same in twice the digits.
+abbrev pub Exactly : Ask → level-View → level-Exact → Type 0
+Exactly q v e =
+    let σ = Side-of q v in
+    (Normal e.l × Near 98 (mass q) σ.l (exact e.l)) × (Normal e.r × Near 98 (mass q) σ.r (exact e.r))
+    × (Normal e.e × Near 97 (mass q) (σ.r ⊟ σ.l) (exact e.e)) × (Normal e.x2 × Near 96 (bulk q) σ.x (exact e.x2))
+
 -- ---- The levels of a direction
 
 abbrev pub Level-of : Side → (p h z k : ℝ) → Type 1
 Level-of σ p h z k = Level (real σ.l) (real σ.r) (real σ.a) p h z k
 
--- The furthest motion of the time T: its level is z + k, and it cruises for c at the speed limit.
-abbrev pub Rowed : Side → ℝ → (p h z k c : ℝ) → Type 1
-Rowed σ T p h z k c =
-    let top = high (real σ.r) z k in
-    Level-of σ p h z k × (real σ.b ≤ p) × (neg (real σ.f) ≤ z) × (𝟘 ≤ c)
-    × ((c ≡ 𝟘) ⊎ ((𝟘 ≤ z) × (top ≡ real σ.v))) × ((z ≤ 𝟘) ⊎ (top ≤ real σ.v))
-    × (T + real σ.b - real σ.f ≡ time p h z k + c)
-
 abbrev pub doubled : Side → (p h z k c : ℝ) → ℝ
 doubled σ p h z k c = rat (2 // 1) * (area (real σ.l) (real σ.r) p h z k + real σ.v * c)
 
--- No level y0 gets as far as the target, and up to y1 or without an end each one from there on that ends at the target is the fastest
--- motion.
-abbrev pub Short : Side → ℝ → Type 1
-Short σ y = (p h z k : ℝ) → Level-of σ p h z k → z + k ≡ y → doubled σ p h z k 𝟘 < real σ.x
+-- The levels z + k at which the joint has a motion: with room for the first and for the last ramp.
+abbrev pub Fits : Side → (p z : ℝ) → Type 0
+Fits σ p z = (real σ.b ≤ p) × (neg (real σ.f) ≤ z)
 
-abbrev pub Far : Side → ℝ → Type 1
-Far σ y = (p h z k : ℝ) → Level-of σ p h z k → z + k ≡ y → real σ.x < doubled σ p h z k 𝟘
+-- The furthest motion of the time T: it cruises for c at the speed limit.
+abbrev pub Rowed : Side → ℝ → (p h z k c : ℝ) → Type 1
+Rowed σ T p h z k c =
+    let top = high (real σ.r) z k in
+    Level-of σ p h z k × (𝟘 ≤ c) × ((c ≡ 𝟘) ⊎ ((𝟘 ≤ z) × (top ≡ real σ.v))) × ((z ≤ 𝟘) ⊎ (top ≤ real σ.v))
+    × (T + real σ.b - real σ.f ≡ time p h z k + c)
 
 -- T / j is the least time.
 abbrev pub Quickest : Ask → ℝ → Type 1
 Quickest q T =
     (i : ℝ) → real q.j * i ≡ 𝟙 → IsLeast (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) (i * T)
 
+-- The level of a motion is in the stretch, or it cruises and the stretch has no end.
+abbrev pub Within : one_check-Stretch → Side → (z k : ℝ) → Type 1
+Within at σ z k =
+    ((real (val at.from) ≤ z + k) × (at.shut ≡ true → z + k ≤ real (val at.to)))
+    ⊎ ((at.shut ≡ false) × (𝟘 ≤ z) × (high (real σ.r) z k ≡ real σ.v))
+
+-- Each motion of the stretch that ends at the target is the fastest one.
 abbrev pub Between : Ask → Side → one_check-Stretch → Type 1
 Between q σ at =
-    (y0 : ℝ) × (y1 : ℝ) × (y0 ≤ real (val at.from)) × Short σ y0
-    × (at.shut ≡ true → (real (val at.to) ≤ y1) × Far σ y1)
-    × ((T p h z k c : ℝ) → Rowed σ T p h z k c → doubled σ p h z k c ≡ real σ.x → y0 ≤ z + k → (at.shut ≡ true → z + k ≤ y1)
-       → Quickest q T)
+    Ordered σ × (val at.from ≼ σ.a) × ((T p h z k c : ℝ) → Rowed σ T p h z k c → Within at σ z k → doubled σ p h z k c ≡ real σ.x → Quickest q T)
 
 -- The first level: that at which the last ramp begins at the target's acceleration, or past a gap the one that begins at the start's.
 abbrev pub Opens : Side → Bool → (p h z k : ℝ) → Type 1
-Opens σ false p h z k = (z ≡ neg (real σ.f)) × (k ≡ 𝟘)
-Opens σ true p h z k = (p ≡ real σ.b) × (h ≡ 𝟘) × (𝟘 ≤ z) × (k ≡ 𝟘)
+Opens σ false p h z k = (z ≡ neg (real σ.f)) × (k ≡ 𝟘) × (real σ.b ≤ p)
+Opens σ true p h z k = (p ≡ real σ.b) × (h ≡ 𝟘) × (𝟘 ≤ z) × (neg (real σ.f) ≤ z) × (real σ.f ≤ z) × (k ≡ 𝟘)
+
+abbrev pub First-level : Side → Bool → (p h z k : ℝ) → Type 1
+First-level σ gap p h z k = Level-of σ p h z k × Opens σ gap p h z k
 
 abbrev pub Starts : Ask → Side → one_check-Stretch → Type 1
 Starts q σ at =
-    (p h z k : ℝ) × (T : ℝ) × Level-of σ p h z k × Opens σ at.shut p h z k × (T + real σ.b - real σ.f ≡ time p h z k)
-    × (𝟘 ≤ T) × Soonest q T
+    (p h z k : ℝ) × (T : ℝ) × First-level σ at.shut p h z k × (T + real σ.b - real σ.f ≡ time p h z k) × (𝟘 ≤ T) × Soonest q T
 
 abbrev pub Ramps : Ask → Side → Type 1
 Ramps q σ = (𝟘 ≤ real σ.b - real σ.f) × Soonest q (real σ.b - real σ.f)
@@ -182,6 +201,84 @@ Located q v at =
     (IsFinite at.from × IsFinite at.to)
     × (at.ends ≡ 0 → Between q (Side-of q v) at) × (at.ends ≡ 1 → Starts q (Side-of q v) at) × (at.ends ≡ 2 → Ramps q (Side-of q v))
     × ((at.ends ≡ 0) ⊎ ((at.ends ≡ 1) ⊎ (at.ends ≡ 2)))
+
+-- No level from 0 on is without a motion, or those below t are, and those between -t and 0. t² = b² - e.
+abbrev pub Gapped : Ask → Side → one_check-Gap → Type 1
+Gapped q σ g =
+    let square = σ.b ⊠ σ.b ⊟ (σ.r ⊟ σ.l) in
+    (IsFinite g.end × IsFinite g.hair × IsFinite g.past)
+    × (((val g.end ≡ Q.𝟘) × ((σ.b ≼ Q.𝟘) ⊎ (square ≼ Q.𝟘)))
+      ⊎ ((Q.𝟘 ≺ val g.end) × (Q.𝟘 ≺ σ.b) × Near 49 (mass q) square (val g.end ⊠ val g.end)
+        × ((t : ℝ) × (𝟘 ≤ t) × (t * t ≡ real square) × (rat (2 // 1) * abs (real (val g.end) - t) ≤ real (val g.hair))
+          × (t ≤ real (val g.past)) × (val g.past ≼ σ.a))))
+
+-- f is on the same side of the end of the gap as of the float for it.
+abbrev pub Clear-of : level-View → one_check-Gap → Type 1
+Clear-of v g =
+    (g.sure ≡ true)
+    × (Q.𝟘 ≺ val g.end → (t : ℝ) → 𝟘 ≤ t → rat (2 // 1) * abs (real (val g.end) - t) ≤ real (val g.hair)
+       → ((size (val v.f) ≺ val g.end) × (real (size (val v.f)) < t)) ⊎ ((val g.end ≺ size (val v.f)) × (t < real (size (val v.f)))))
+
+-- The level that `past` is asked for: y itself, or that at the end of the gap which y stands for, where the first peak is b.
+abbrev pub Marks : Ask → Side → ℚ → Bool → (p h z k : ℝ) → Type 1
+Marks q σ y false p h z k = Level-of σ p h z k × (z ≡ real y) × (k ≡ 𝟘)
+Marks q σ y true p h z k =
+    Level-of σ p h z k × (p ≡ real σ.b) × (h ≡ 𝟘) × (k ≡ 𝟘) × (𝟘 ≤ z * real y) × Near 49 (mass q) (σ.b ⊠ σ.b ⊟ (σ.r ⊟ σ.l)) (y ⊠ y)
+
+-- x is not 0, and by how much the target is past the way of that level, up to half of it.
+abbrev pub Misses : Ask → Side → ℚ → Bool → ℚ → Type 1
+Misses q σ y at-gap x =
+    (Q.𝟘 ≺ size x)
+    × ((p h z k : ℝ) → Marks q σ y at-gap p h z k
+       → abs (real x - (real σ.x - doubled σ p h z k 𝟘)) ≤ rat (1 // 2) * real (size x))
+
+-- ---- Where the way turns
+
+-- The ways are compared with any target X, and w is what the turn may be off by. Both levels, y0 and y1, are ends of the range.
+abbrev pub At : Side → ℝ → ℝ → Type 1
+At σ y W = (p : ℝ) × (h : ℝ) × (z : ℝ) × (k : ℝ) × Level-of σ p h z k × (z + k ≡ y) × (doubled σ p h z k 𝟘 ≡ W)
+
+-- Past a level that misses the target, every level before one that ends at it misses too.
+abbrev pub Once : Side → (w y0 : ℝ) → (ℝ → Type 0) → Type 1
+Once σ w y0 In =
+    (X W y : ℝ) → At σ y0 W → W + w < X → y0 ≤ y → In y → At σ y X
+    → (y' W' : ℝ) → y0 ≤ y' → y' < y → At σ y' W' → W' < X
+
+-- Where both ends miss the target, all levels between them do.
+abbrev pub Clear : Side → (w y0 y1 : ℝ) → Type 1
+Clear σ w y0 y1 =
+    (X W0 W1 : ℝ) → At σ y0 W0 → W0 + w < X → At σ y1 W1 → W1 < X
+    → (y W : ℝ) → y0 ≤ y → y ≤ y1 → At σ y W → W < X
+
+-- Up to y1 the way grows: a target before y1 is met once, and one past it by no level.
+abbrev pub Climbs : Side → (w y0 y1 : ℝ) → Type 1
+Climbs σ w y0 y1 =
+    ((X W1 y : ℝ) → At σ y1 W1 → X + w < W1 → y0 ≤ y → y ≤ y1 → At σ y X → (y' W' : ℝ) → y0 ≤ y' → y' < y → At σ y' W' → W' < X)
+    × ((X W1 : ℝ) → At σ y1 W1 → W1 + w < X → (y W : ℝ) → y0 ≤ y → y ≤ y1 → At σ y W → W < X)
+
+abbrev pub Up-to : ℝ → Bool → ℝ → Type 0
+Up-to y1 lens y = lens ≡ true → y ≤ y1
+
+abbrev pub slack : Ask → Side → ℚ
+slack q σ = (1 // (10 ^ 21)) ⊠ (bulk q ⊞ mass q ⊠ (σ.a ⊞ (σ.r ⊟ σ.l) ÷ σ.a))
+
+-- From -f on the way falls first and then grows, or it grows up to the level -x and is so again from there. Before the gap, with `lens`, that
+-- is said of the levels up to y1.
+abbrev pub Turns : Ask → Side → (y1 : ℝ) → (lens : Bool) → ℚ → Type 1
+Turns q σ y1 lens x =
+    let y0 = neg (real σ.f) in
+    let w = real (slack q σ) in
+    ((x ≼ Q.𝟘) → Once σ 𝟘 y0 (Up-to y1 lens) × Clear σ 𝟘 y0 y1)
+    × ((Q.𝟘 ≺ x) → (x ≺ σ.f) × (neg (real x) ≤ y1) × Climbs σ w y0 (neg (real x)) × Once σ w (neg (real x)) (Up-to y1 lens) × Clear σ w (neg (real x)) y1)
+
+abbrev pub Goes : Ask → level-View → one_check-Stretch → Type 1
+Goes q v at = Sees q v × (IsFinite at.from × IsFinite at.to) × (at.ends ≡ 0) × Between q (Side-of q v) at
+
+-- A level `from` that no motion is below, and which does not get as far as the target.
+abbrev pub Enters : Side → ℚ → Type 1
+Enters σ from =
+    (gap : Bool) × (p h z k : ℝ) × First-level σ gap p h z k × (doubled σ p h z k 𝟘 < real σ.x)
+    × ((gap ≡ false → from ≡ Q.neg σ.f) × (gap ≡ true → (z ≤ real from) × (from ≼ σ.a)))
 
 -- ---- The time
 
@@ -196,6 +293,12 @@ Timed q v t = (T : ℝ) × Counted q v t T × Quickest q T
 
 abbrev pub Opened : Ask → level-View → Pair → Type 1
 Opened q v t = (T : ℝ) × Counted q v t T × Soonest q T
+
+-- The pair is the time of a motion of the stretch that ends at the target.
+abbrev pub Found : Ask → level-View → one_check-Stretch → Pair → Type 1
+Found q v at t =
+    let σ = Side-of q v in
+    (T : ℝ) × (p h z k c : ℝ) × Counted q v t T × Rowed σ T p h z k c × Within at σ z k × (doubled σ p h z k c ≡ real σ.x)
 
 -- ---- The words
 
