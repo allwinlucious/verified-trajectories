@@ -116,12 +116,12 @@ The folder starts at about 10 GB and grows with every change that is built. Baze
 (`--experimental_disk_cache_gc_max_size`) works only in a server that stays idle for 5 minutes, and here the server ends with the
 container. So delete now and then what no build has used for two weeks, while none runs. What is missing is proved again.
 
-The command cleans the folder that `RATTLE_DISK_CACHE` names. In a new shell, first set it to the folder that your builds
-used. The first line below keeps what is set, and without it takes the folder above.
+The command cleans the folder that `RATTLE_DISK_CACHE` names, and does nothing while that is not set. Set it, in any
+shell, to the folder that your builds used: `export RATTLE_DISK_CACHE=$HOME/rattle-disk-cache` if that is the one above.
 
 ```sh
-export RATTLE_DISK_CACHE=${RATTLE_DISK_CACHE:-$HOME/rattle-disk-cache}
-docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
+RATTLE_DISK_CACHE="${RATTLE_DISK_CACHE:?set it to the folder that your builds used}" \
+  docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
 ```
 
 On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
