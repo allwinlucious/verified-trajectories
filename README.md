@@ -126,7 +126,7 @@ the C interface the library is slower than Ruckig: 2.9 µs against 0.13 µs for 
 
 ## Building
 
-x86-64 Linux only. There are no prebuilt packages yet, so you need the Rattle compiler:
+x86-64 Linux only. To build the library yourself you need the Rattle compiler:
 [build instructions](docs/library.md#build-it).
 
 To see something without building, replay a recorded demo (needs Docker):
