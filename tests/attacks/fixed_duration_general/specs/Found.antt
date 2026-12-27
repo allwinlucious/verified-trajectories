@@ -1,0 +1,46 @@
+-- How the search for rows under limits per direction comes to an answer, in parts that are small enough to compute one by one.
+from Prim.Native.Nat use ℕ
+from Rattle.fixed_duration_general.specs.Directional use capped, effort, ending, floored, larger, lasting, proper, sound, widest
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.fixed_duration_general.specs.Search use descend, flip, mixed, search, seek, steps, weight
+from Rattle.fixed_duration_general.specs.Solve use covered
+from Rattle.position_jerk_general.specs.Solve use value
+from reals.Rational.Rat use ℚ, neg, ◌*◌, ◌//◌
+from std.Bool use false, true, true≢false
+from std.Option use Option, none, some
+from std.Path use ap, ◌≡◌
+
+abbrev pub High : (d v b w f lo hi n p j t : ℚ) → (bw fw nw pw : ℕ) → Option Row
+High d v b w f lo hi n p j t bw fw nw pw =
+    seek b f p (neg n) ((2 // 1) * (j * v)) ((2 // 1) * (j * w)) (j * hi) (neg (j * lo)) (j * t)
+      (ending (effort b f p (neg n) (j * t)) (larger (j * hi) (neg (j * lo))) (lasting (j * t) j)) bw fw pw (flip nw)
+
+abbrev pub Low : (d v b w f lo hi n p j t : ℚ) → (bw fw nw pw : ℕ) → Option Row
+Low d v b w f lo hi n p j t bw fw nw pw =
+    seek (neg b) (neg f) (neg n) p (neg ((2 // 1) * (j * v))) (neg ((2 // 1) * (j * w))) (neg (j * lo)) (j * hi) (j * t)
+      (ending (effort b f p (neg n) (j * t)) (larger (j * hi) (neg (j * lo))) (lasting (j * t) j)) (flip bw) (flip fw) (flip nw) pw
+
+abbrev pub Near : Row → (v b w f lo hi n p j t : ℚ) → ℚ
+Near low v b w f lo hi n p j t = neg (covered low (j * t) (neg ((2 // 1) * (j * v))) (neg b) (neg f))
+
+abbrev pub Far : Row → (v b w f lo hi n p j t : ℚ) → ℚ
+Far high v b w f lo hi n p j t = covered high (j * t) ((2 // 1) * (j * v)) b f
+
+pub joined : (d v b w f lo hi n p j t : ℚ) → (bw fw nw pw : ℕ) → (high low : Row) → (near far : ℚ) → (m : ℕ)
+    → High d v b w f lo hi n p j t bw fw nw pw ≡ some high → Low d v b w f lo hi n p j t bw fw nw pw ≡ some low
+    → Near low v b w f lo hi n p j t ≡ near → Far high v b w f lo hi n p j t ≡ far → weight near far ((6 // 1) * (j * j * d)) ≡ m
+    → sound m low high d v b w f lo hi n p j t ≡ true → mixed d v b w f lo hi n p j t bw fw nw pw ≡ some (m, low, high)
+unfolding mixed
+joined d v b w f lo hi n p j t bw fw nw pw high low near far m is-high is-low is-near is-far is-m ok =
+    cc (is-high, is-low, is-near, is-far, is-m, ok)
+
+pub search-some : (d v b w f lo hi n p j t c nw pw : ℕ) (found : ℕ × Row × Row)
+    → descend (steps (widest n p) 64) (value d) (value v) (value b) (value w) (value f) (value lo) (value hi) (value j) (value t) n p (widest n p) 64 ≡ c
+    → proper (value n) (value p) (value (floored n c)) (value (capped p c)) ≡ true → floored n c ≡ nw → capped p c ≡ pw
+    → mixed (value d) (value v) (value b) (value w) (value f) (value lo) (value hi) (value nw) (value pw) (value j) (value t) b f nw pw ≡ some found
+    → search d v b w f lo hi n p j t ≡ some found
+unfolding search
+search-some d v b w f lo hi n p j t c nw pw found is-c is-proper is-n is-p is-found = cc (is-c, is-proper, is-n, is-p, is-found)
+
+pub some≢none : (x : ℕ × Row × Row) → some x ≡ none → ⊥
+some≢none x e = true≢false (ap (λ y. elim y [ some _ ↦ true | none ↦ false ]) e)

@@ -1,8 +1,16 @@
 -- The contract of rattle/durations with one clause left out.
+pub mod Eight
 from Prim.Native.Nat use ◌*◌ as ◌⊗◌
-from RattleGenerated.Prelude use Err, Lift, List, Ok, Result, length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
+from RattleGenerated.Prelude use [], ◌∷◌, true, Err, Lift, List, Ok, Result, length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
 pub from Rattle.durations.specs use Answered, Cycle, Cycles, Drives, Each, Fewest, Inputs, JointV, last, lasting, Lasts, Least, Minimum, Rounds, MotionV, Shortest, Up, value, Zip1
-from Rattle.durations.types use InvalidInput, plan-Error, TrajectoryDuration
+from Rattle.durations.types use InvalidInput, Jerky, Plain, plan-Error, Skew, TrajectoryDuration, Uneven
+pub from Rattle.moving_axes_general.specs use PairV, Still, moves
+from Rattle.attack_fixed_duration_general.specs use DirectionalBefore
+from Rattle.fixed_duration_general.types use directional-Answer
+from Rattle.durations.specs.Step use After, Can, Each1, F
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
 from reals.Rational.Rat use ◌//◌, ◌≤◌ as ◌≼◌
 
 -- Without `Shortest`.
@@ -63,3 +71,33 @@ Unnumbered qs m (Ok (k, t, ps, n)) =
     Inputs qs × Least m × (t ≤ last) × (value m ≼ value t) × Zip1 (Drives t) qs ps × Shortest qs m t × Rounds qs n
     × Zip1 (Lasts t) qs ps × Answered qs t
 Unnumbered qs m (Err why) = Minimum qs m (Err why)
+
+-- ---- The contract published at commit 6fbc5bd for joints with limits per direction: `Undecided` did not say that the search finds no rows.
+abbrev pub SolvedBefore : ℕ → PairV → directional-Answer → Type 1
+SolvedBefore t (d, v, b, w, f, lo, hi, n, p, j) a = DirectionalBefore d v b w f lo hi n p j t a
+
+abbrev pub ServesBefore : ℕ → PairV → Type 1
+ServesBefore t q = (Still t q → ⊥) × ((a : directional-Answer) → SolvedBefore t q a → moves a ≡ true)
+
+abbrev pub CanBefore : ℝ → JointV → Type 1
+CanBefore T (Uneven q) = (m : ℕ) × After m T × (T ≤ℝ F m) × ServesBefore m q
+CanBefore T (Jerky q) = Can T (Jerky q)
+CanBefore T (Plain q) = Can T (Plain q)
+CanBefore T (Skew q) = Can T (Skew q)
+
+abbrev pub ShortestBefore : List JointV → ℕ → ℕ → Type 1
+ShortestBefore qs m t = (T : ℝ) → F m ≤ℝ T → Each1 (CanBefore T) qs → After t T
+
+abbrev pub MinimumBefore : List JointV → ℕ → Result (ℕ × ℕ × List MotionV × ℕ) plan-Error → Type 1
+MinimumBefore qs m (Ok (k, t, ps, n)) =
+    Inputs qs × Least m × (k ≡ t) × (t ≤ last) × (value m ≼ value t) × Zip1 (Drives t) qs ps × ShortestBefore qs m t × Rounds qs n
+    × Zip1 (Lasts t) qs ps × Answered qs t
+MinimumBefore qs m (Err InvalidInput) = Lift (¬ (Inputs qs × Least m))
+MinimumBefore qs m (Err TrajectoryDuration) = Inputs qs × Least m × ShortestBefore qs m (last + 1)
+
+-- 10 m to go from 2 m/s to rest under v in [-1, 4], a in [-1, 2] and J = 1.
+abbrev pub fast-joint : PairV
+fast-joint = (4621819117588971520, 4611686018427387904, 0, 0, 0, 13830554455654793216, 4616189618054758400, 13830554455654793216, 4611686018427387904, 4607182418800017408)
+
+abbrev pub fast : List JointV
+fast = Uneven fast-joint ∷ []

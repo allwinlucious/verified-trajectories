@@ -1,9 +1,18 @@
 -- The clauses as published at commit 7ee6ea52.
-from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some, cond, ℕ, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use [], ◌∷◌, ◌+◌, Err, Lift, List, None, Ok, Option, Result, Some, cond, ℕ, ◌≡◌, ◌⊎◌
 from Rattle.group_motion.specs use Refused, Together
 pub from Rattle.group_motion.specs use Unasked-at
-from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan
+from Rattle.group_motion.types use Fastest, group-Fault, group-Pace, group-Plan, line-Fault, line-Member, TrajectoryDuration as Longer
 from Rattle.motion.types use input-Error, input-Input, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded
+from Rattle.attack_durations.specs use CanBefore, MinimumBefore
+from Rattle.durations.specs.Step use After, F, JointV, last
+from Rattle.durations.types use Jerky, Plain, Skew, TrajectoryDuration as Long, Uneven
+from Rattle.group_motion.specs use Asks, Freed, inert, Meets
+from Rattle.group_motion.specs.Loose use either-way
+from Rattle.group_motion.specs.Raise use Arranged, Under-way
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
 from Rattle.fixed_duration_state.specs use RowV
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.types use input-State
@@ -26,3 +35,20 @@ TogetherBefore is pace (Err fault) = RefusedBefore is pace fault.error fault.joi
 abbrev pub SampledBefore : sample-Shared → Float → Result input-State input-Error → Type 0
 SampledBefore m t (Ok out) = Time (to_bits t) × Read m (value (to_bits t)) (Ok out)
 SampledBefore m t (Err e) = (¬ (Time (to_bits t))) ⊎ Read m (value (to_bits t)) (Err e)
+
+-- ---- The contract published at commit 6fbc5bd for one joint with limits per direction, at the pace `Fastest`: see tests/attacks/durations.
+abbrev pub FreedBefore : ℝ → input-Input → JointV → Type 1
+FreedBefore T i (Uneven q) = CanBefore T (Uneven q)
+FreedBefore T i (Jerky q) = Freed T i (Jerky q)
+FreedBefore T i (Plain q) = Freed T i (Plain q)
+FreedBefore T i (Skew q) = Freed T i (Skew q)
+
+abbrev pub TooLongBefore : input-Input → Type 1
+TooLongBefore i =
+    (q : JointV) × Asks (i ∷ []) (q ∷ []) × MinimumBefore (q ∷ []) 0 (Err Long)
+    × ((T : ℝ) → F 0 ≤ℝ T → either-way (inert i) (Meets T i) (FreedBefore T i q) → After (last + 1) T)
+
+abbrev pub ArrangedBefore : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+ArrangedBefore (m ∷ []) Fastest (Err (record { error = Longer; joint = None })) =
+    ◌⊎◌ {1, 1} (Arranged (m ∷ []) Fastest (Err (record { error = Longer; joint = None }))) ((¬ (Under-way (m ∷ []))) × TooLongBefore m.input)
+ArrangedBefore ms pace r = Arranged ms pace r
