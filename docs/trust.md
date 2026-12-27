@@ -53,7 +53,7 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **A given duration with limits per direction: a useless answer that the contract admits.** It is kept as a
   [wrong program](../tests/attacks/fixed_duration_general/src/directional.rt), proved to meet it at one request.
   *Standing still after a large acceleration* (`stand_moving`): the allowance at the end grows with the end accelerations and
-  the square of the duration. From the speed −16 and the acceleration 2¹⁷ over 0.85 in 7000 s, with the speed and the acceleration in [−2²⁹, 2²⁸] and the jerk limit 2²⁹, it is 0.854, so a motion
+  the square of the duration, or with the speed limit and the duration, whichever is less. From the speed −16 and the acceleration 2¹⁷ over 0.85 in 7000 s, with the speed and the acceleration in [−2²⁹, 2²⁸] and the jerk limit 2²⁹, it is 0.854, so a motion
   that removes the acceleration and then stands still passes; the program ends 7.1e-5 from the target there. For one limit in both directions
   the contract refuses this.
 - **Two functions for one duration.** `moving_axes_general` gives the earliest common duration by two functions, `moving` and
