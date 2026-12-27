@@ -14,7 +14,7 @@ A frame took 18 s on a MacBook with an M5 while another render shared the GPU, w
 
 ## How it works
 
-Each move is a straight line in the space of its 29 joints, planned by the verified binary [`multi_axis`](../../../rattle/multi_axis/NOTES.md), so hips, knees and ankles cancel and both feet stay flat where they are. 22 joints move. The hip roll, hip yaw and ankle roll of both legs and the waist roll stay still, so the strip leaves them out. The limits are those of the [humanoid demo](../../humanoid/README.md#limits); the recorded answers are in [`answers.json`](answers.json), the checks of every planned motion in [`checks.json`](checks.json).
+Each move is a straight line in the space of its 29 joints, planned by the verified binary [`multi_axis`](../../../rattle/multi_axis/), so hips, knees and ankles cancel and both feet stay flat where they are. 22 joints move. The hip roll, hip yaw and ankle roll of both legs and the waist roll stay still, so the strip leaves them out. The limits are those of the [humanoid demo](../../humanoid/README.md#limits); the recorded answers are in [`answers.json`](answers.json), the checks of every planned motion in [`checks.json`](checks.json).
 
 ## What is only simulated
 

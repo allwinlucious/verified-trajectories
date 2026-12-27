@@ -64,7 +64,7 @@ class GeneralChecker(unittest.TestCase):
         self.verify(case, "ok 1 0 0 0 0 0.03125", "for its size")
 
     def test_final_state_within_the_proved_bounds(self):
-        # 2^-42 passes the 2^-40 that the first version of this checker allowed.
+        # 2^-42 passes; an allowance of 2^-40 would be too narrow.
         self.verify("0 0 0 0 0 1 1 1", "ok 1 0 0 0 0 2e-13", "stationary")
         self.verify("2 0 0 2.2737367544323206e-13 0 1 1 1", "ok 1 1 1 0 0 0", "target")
 

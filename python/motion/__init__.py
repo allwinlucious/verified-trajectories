@@ -557,8 +557,8 @@ def replan(trajectory, count, cycle, current, target, v_max, a_max, j_max=math.i
 
     `trajectory` is one that `plan` or `replan` returned; it knows the request it was planned for. `count` is the number of its
     cycles that were commanded, each `cycle` seconds long, from 1e-6 to 1e3. `cycle` is the nominal period, the same in every
-    call, and not a measured one: each change of it gives a new motion. With a period that changed at random by about 0.1 % in
-    every cycle, 229 of 691 test moves to a moving target did not arrive within 5 times their first duration. Each joint needs
+    call, and not a measured one: each change of it gives a new motion, which near a moving target
+    can be a detour, so the loop can fail to arrive. Each joint needs
     its own trajectory and count. The other arguments are those of `plan`, with the last commanded state as `current`.
 
     The rest of the trajectory is kept if it was planned for the same control, target and limits, `current` is

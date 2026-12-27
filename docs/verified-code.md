@@ -1,39 +1,38 @@
 # The verified code
 
 Fifteen solver crates, one Bazel package each. Every one has the same layout: `src/` (the code and its contracts), `specs/`
-(the definitions the contracts use), `proofs/` (AnTT, checked by the build) and `NOTES.md` (what is implemented,
-what the proof covers, how it was tested). [The library](library.md) uses all of them but
+(the definitions the contracts use) and `proofs/` (AnTT, checked by the build). [The library](library.md) uses all of them but
 `position_jerk_directional`.
 
-| Crate | Functions | Notes |
-|---|---|---|
-| [`velocity`](../rattle/velocity/) | `fastest`, `with_duration` | [notes](../rattle/velocity/NOTES.md) |
-| [`position`](../rattle/position/), rest to rest, and velocity under a jerk limit without accelerations at the ends | `fastest`, `between`, `with_duration` | [notes](../rattle/position/NOTES.md) |
-| [`position_jerk`](../rattle/position_jerk/), the 7-phase profile, rest to rest | `fastest` | [notes](../rattle/position_jerk/NOTES.md) |
-| [`brake`](../rattle/brake/), the guaranteed stop | `stop` | [notes](../rattle/brake/NOTES.md) |
-| [`velocity_state`](../rattle/velocity_state/), velocity from any state, and position from any state without a jerk limit | `fastest`, `between`, `fastest_directional`, `stop_directional` | [notes](../rattle/velocity_state/NOTES.md) |
-| [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` | [notes](../rattle/position_jerk_general/NOTES.md) |
-| [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`), which the library uses for a joint that waits for no other | `fastest` | [notes](../rattle/position_jerk_directional/NOTES.md) |
-| [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them | `recover` | [notes](../rattle/recovery/NOTES.md) |
-| [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `velocity_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` | [notes](../rattle/unlimited/NOTES.md) |
-| [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` | [notes](../rattle/queries/NOTES.md) |
-| [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` | [notes](../rattle/multi_axis/NOTES.md) |
-| [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations; with separate limits in each direction two rows in binary64 under the cap on the acceleration limits that the move needs, which pass an exact test of the duration, the limits and the end, or that no motion of exactly the duration ends near the target; the library asks it for the joints of a group | `fixed`, `directional` | [notes](../rattle/fixed_duration_general/NOTES.md) |
-| [`fixed_duration_state`](../rattle/fixed_duration_state/), one joint in exactly the given duration, without a jerk limit or controlled by velocity, then also with a limit for each direction | `fixed`, `step`, `step_both` | [notes](../rattle/fixed_duration_state/NOTES.md) |
-| [`durations`](../rattle/durations/), several joints of all kinds in any state, with a minimum duration or in whole control cycles | `minimum`, `cycles` | [notes](../rattle/durations/NOTES.md) |
-| [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations; with separate limits in each direction for some joints the first binary64 duration that no joint rules out, with the answer of `directional` for each joint ([spec](../spec/motion.md#promise-the-program-for-several-joints-with-limits-per-direction); in the library `durations` asks each such joint by itself) | `moving`, `together` | [notes](../rattle/moving_axes_general/NOTES.md) |
+| Crate | Functions |
+|---|---|
+| [`velocity`](../rattle/velocity/) | `fastest`, `with_duration` |
+| [`position`](../rattle/position/), rest to rest, and velocity under a jerk limit without accelerations at the ends | `fastest`, `between`, `with_duration` |
+| [`position_jerk`](../rattle/position_jerk/), the 7-phase profile, rest to rest | `fastest` |
+| [`brake`](../rattle/brake/), the guaranteed stop | `stop` |
+| [`velocity_state`](../rattle/velocity_state/), velocity from any state, and position from any state without a jerk limit | `fastest`, `between`, `fastest_directional`, `stop_directional` |
+| [`position_jerk_general`](../rattle/position_jerk_general/), jerk-limited position from any state | `fastest` |
+| [`position_jerk_directional`](../rattle/position_jerk_directional/), the same with separate limits in each direction (`v_min`, `v_max`, `a_min`, `a_max`), which the library uses for a joint that waits for no other | `fastest` |
+| [`recovery`](../rattle/recovery/), the fastest way back inside the limits from a state outside them | `recover` |
+| [`unlimited`](../rattle/unlimited/), one joint with a limit left out or set to zero: a layer over `velocity_state` and `position_jerk_general` | `position`, `trapezoid`, `velocity` |
+| [`queries`](../rattle/queries/), the least and greatest position of a planned motion, also of a joint in a group, when it is at a position or has a speed, and its phases | `motion_extrema`, `motion_first_time_at`, `motion_first_time_at_speed`, `motion_phases` |
+| [`multi_axis`](../rattle/multi_axis/), several axes from rest to rest | `together`, `straight` |
+| [`fixed_duration_general`](../rattle/fixed_duration_general/), one joint in exactly the given duration, any end accelerations; with separate limits in each direction two rows in binary64 under the cap on the acceleration limits that the move needs, which pass an exact test of the duration, the limits and the end, or that no motion of exactly the duration ends near the target; the library asks it for the joints of a group | `fixed`, `directional` |
+| [`fixed_duration_state`](../rattle/fixed_duration_state/), one joint in exactly the given duration, without a jerk limit or controlled by velocity, then also with a limit for each direction | `fixed`, `step`, `step_both` |
+| [`durations`](../rattle/durations/), several joints of all kinds in any state, with a minimum duration or in whole control cycles | `minimum`, `cycles` |
+| [`moving_axes_general`](../rattle/moving_axes_general/), several moving joints together, any end accelerations; with separate limits in each direction for some joints the first binary64 duration that no joint rules out, with the answer of `directional` for each joint ([spec](../spec/motion.md#promise-the-program-for-several-joints-with-limits-per-direction); in the library `durations` asks each such joint by itself) | `moving`, `together` |
 
 In every crate, `src/main.rt` only parses text and prints results. It is outside the contracts. A row that does not
 fit the format of its program ends the program with an error; `position_jerk_general` and
 `position_jerk_directional` answer it with
 `ErrorInvalidInput` instead. Each is
 a proved library with that program (`NAME_cli`) over it. [`motion`](../rattle/motion/) is the one-axis library over
-the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and protective stop over it,
-[`joint_modes`](../rattle/joint_modes/NOTES.md) several joints with a mode each,
-[`joint_loop`](../rattle/joint_loop/NOTES.md) the control loop and protective stop for those,
-[`durations`](../rattle/durations/NOTES.md) the common duration of joints of all kinds, also of joints that begin at different times,
-[`shared_motion`](../rattle/shared_motion/NOTES.md) the state of a joint of a group at a time,
-[`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together,
+the solvers, [`controller`](../rattle/controller/) the control loop and protective stop over it,
+[`joint_modes`](../rattle/joint_modes/) several joints with a mode each,
+[`joint_loop`](../rattle/joint_loop/) the control loop and protective stop for those,
+[`durations`](../rattle/durations/) the common duration of joints of all kinds, also of joints that begin at different times,
+[`shared_motion`](../rattle/shared_motion/) the state of a joint of a group at a time,
+[`group_motion`](../rattle/group_motion/) all joints of a group together,
 [`outside`](../rattle/outside/) a start outside the limits for one joint, over `motion` and `recovery`,
 [`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`
 (these two are described in
@@ -53,15 +52,15 @@ starts with the name `id` of the case. These are the columns of four of them:
 
 For a refusal the name of the error stands in place of `ok`, and zeros in place of the numbers (a single one in `multi_axis_cli`).
 
-[`velocity`](../rattle/velocity/NOTES.md) is proved against its contract: any finite velocities, limits in
-`[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise. [`position`](../rattle/position/NOTES.md) is proved
+[`velocity`](../rattle/velocity/) is proved against its contract: any finite velocities, limits in
+`[1e-6, 1e9)`, durations at most `7e3 s`, errors otherwise. [`position`](../rattle/position/) is proved
 against its contract: any finite `D ≥ 0`, or any two finite ends, which are two velocities under a jerk limit, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
-[`position_jerk`](../rattle/position_jerk/NOTES.md) is proved against its contract: any finite `D ≥ 0`, limits in
+[`position_jerk`](../rattle/position_jerk/) is proved against its contract: any finite `D ≥ 0`, limits in
 `[1e-6, 1e9)`, durations at most `7e3 s`, the stated errors and relative bounds.
-[`brake`](../rattle/brake/NOTES.md) is proved against its contract: every finite state from which a stop within the
+[`brake`](../rattle/brake/) is proved against its contract: every finite state from which a stop within the
 limits exists, limits in `[1e-6, 1e9)`, stops of at most `7e3 s`, the stated errors and relative bounds.
-[`velocity_state`](../rattle/velocity_state/NOTES.md) (velocity from any state) is proved against its contract:
+[`velocity_state`](../rattle/velocity_state/) (velocity from any state) is proved against its contract:
 any finite velocities, limits in `[1e-6, 1e9)`, end accelerations within the limit, durations at most `7e3 s`, the
 stated errors and relative bounds. It also takes an acceleration limit for each direction (`fastest_directional`, which
 the library uses for one joint), each kept with [its own allowance](#two-acceleration-limits-of-very-different-size). Its
@@ -72,28 +71,27 @@ Its `between` is position control without a jerk limit, proved against
 [position without a jerk limit](math.md#the-ramp-problem) for an exact displacement, moves of at most `7e3 s`, the stated errors and relative bounds. It requires inputs that
 are already checked: limits in `[1e-6, 1e9)`, finite end velocities within the velocity limit. `fastest(0, v0, D, vf, v_max, a_max)` is the same for a
 binary64 `D`, takes any six words and refuses the invalid ones.
-[`position_jerk_general`](../rattle/position_jerk_general/NOTES.md) (jerk-limited position from any state) is proved
+[`position_jerk_general`](../rattle/position_jerk_general/) (jerk-limited position from any state) is proved
 against its contract: any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits from which every
 displacement can be reached, least times of at most `7e3 s`, the stated errors and relative bounds. It also answers
-the moves without an acceleration at either end, which had a solver of their own with a
-tighter end error: `2⁻⁴⁹` of the speed limit times the duration, now `2⁻⁴³`.
-[`fixed_duration_general`](../rattle/fixed_duration_general/NOTES.md) and [`moving_axes_general`](../rattle/moving_axes_general/NOTES.md) are proved against
+the moves without an acceleration at either end.
+[`fixed_duration_general`](../rattle/fixed_duration_general/) and [`moving_axes_general`](../rattle/moving_axes_general/) are proved against
 [what they promise](../spec/motion.md#one-joint-in-a-given-duration): any finite `D`, limits in `[1e-6, 1e9)`, end states within the limits
 from which every displacement can be reached, durations at most `7e3 s`, and truthful errors. Every allowed error is a share of `P T²`, with
 the acceleration `P` that the motion needs, and never more than a share of `V T`. The common duration is at most one binary64 number later than the optimum, and can be earlier, because targets are met within a tolerance. The search for it
 makes at most 16 moves for each joint.
 
-[`recovery`](../rattle/recovery/NOTES.md) is proved against [its contract](../rattle/recovery/specs/Lib.antt): any finite state,
+[`recovery`](../rattle/recovery/) is proved against [its contract](../rattle/recovery/specs/Lib.antt): any finite state,
 limits per direction with sizes in `[1e-6, 1e9)`, a velocity range that holds a ramp from either acceleration limit to
 zero (`ErrorVelocityRange` otherwise), recoveries of at most `7e3 s`, the stated errors and allowances.
 
-[`unlimited`](../rattle/unlimited/NOTES.md) is proved against [its contract](../rattle/unlimited/specs/Lib.antt): speed and acceleration
+[`unlimited`](../rattle/unlimited/) is proved against [its contract](../rattle/unlimited/specs/Lib.antt): speed and acceleration
 limits may also be infinite, from 1e9 on or zero, and the jerk limit infinite or zero. An answer is the fastest under the real limits. `ErrorLimitRange` is the answer for a jerk limit from 1e9
 on, such an acceleration limit without a jerk limit, a positive limit below 1e-6, a constant speed or acceleration outside `[1e-6, 1e9)`, and a limit that is
 not there where a motion that fast might reach 1e9. With a zero limit it decides exactly whether the joint is there, keeps its speed or acceleration until it
 is, or cannot get there. Every input has one kind, from an ordered table, and the contract allows only the answers of that kind.
 
-[`multi_axis`](../rattle/multi_axis/NOTES.md) (several axes from rest to rest) is proved against
+[`multi_axis`](../rattle/multi_axis/) (several axes from rest to rest) is proved against
 [its contract](../rattle/multi_axis/specs/Lib.antt): any finite distances, limits in `[1e-6, 1e9)`, the stated errors, limits,
 target error and least time. Its durations agree within a factor `1 + 2⁻⁵²` plus `2⁻¹⁰⁷⁰ s`, not exactly.
 
@@ -222,7 +220,7 @@ the binary64 number after it, with the motion of the single duration. With a lim
 decided against: the answer keeps to the exact duration.
 
 What a caller does with such a joint: it lets the joint take its own fastest motion, which
-[`position_jerk_directional`](../rattle/position_jerk_directional/NOTES.md) gives, or it asks for the next duration
+[`position_jerk_directional`](../rattle/position_jerk_directional/) gives, or it asks for the next duration
 that the joint can do, `5/3 s` here. In a group that has to arrive together this is the duration that all joints can
 do, which the solver for several joints finds: `together` of `moving_axes_general` passes over a duration that
 stands alone and is no binary64 number, and never lets a joint arrive before the others

@@ -166,7 +166,7 @@ typedef struct {
  *
  * The least time jumps at some targets, so that a rounding error can cost a detour. The answer is the least motion for the target exactly
  * as given or, there, for the end of a short motion that is a rounding error off, under the limits as given or raised by a hair as above.
- * What is proved and what was measured of this is in "What is missing" in docs/library.md. */
+ * What is proved and tested of this is in "What is missing" in docs/library.md. */
 uint32_t motion_plan(const motion_input *MOTION_RESTRICT input, motion_trajectory *MOTION_RESTRICT out);
 
 /* A motion that is followed and the input it was planned for. Only motion_replan should write to it.
@@ -206,8 +206,7 @@ typedef struct {
  *
  * `cycle` is the nominal period of the loop, from 1e-6 to 1e3 s, and has to be the same in every call: do not
  * pass a measured one. Each change of it gives a new motion from a rounded state, which near a target
- * that moves can be a detour. With a period that changed at random by about 0.1 % in every cycle, 229 of 691
- * test moves to a moving target did not arrive within 5 times their first duration.
+ * that moves can be a detour, so the loop can fail to arrive.
  *
  * It is proved that a kept rest stays within the limits of *input, with the room that motion_plan has, if only
  * motion_replan wrote *held (MOTION_VELOCITY does not read v_max). It is also proved that a loop which passes the
@@ -399,9 +398,7 @@ typedef struct {
  * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
  * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the number of joints or of places in `out`, a setting, or a group
  * that has no motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT.
- *
- * A group that starts or arrives moving took 0.2 to 0.4 ms for 6 joints and 1 to 1.5 ms for 32 in one measurement, and
- * several times that where the limits were raised to save a detour, see rattle/joint_loop/NOTES.md. */
+ */
 uint32_t motion_plan_joints(const motion_joint *MOTION_RESTRICT joints, size_t count,
                             const motion_joints_settings *MOTION_RESTRICT settings, motion_move *MOTION_RESTRICT out, size_t out_count,
                             uint64_t *MOTION_RESTRICT cycles, uint32_t *MOTION_RESTRICT joint);

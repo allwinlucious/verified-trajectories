@@ -46,10 +46,8 @@ after the run; the same motions sampled and read by cycles from the start to twi
 limits near 1e9 and changes down to 5e-324; loops from starts outside the limits, stopped within their first cycles; trajectories of arbitrary finite words that `plan` never made, where the
 enclosures often cannot tell; stops from many states; and every motion stopped within its first cycles, at a
 cycle time of 0.25 s. After the 150 cycles of the other runs most motions have ended, and the stop of an axis at
-rest never needs an exact number. Of the 1,254 stops within a motion, 7 are followed by a cycle on exact
-numbers. In a search of 28,800 such stops with cycle times from 0.001 s to 3 s, the 91 that were all had 0.25 s:
-probably because the times `count · 0.25` are short binary numbers, so that a state at one of them is more often
-exactly a binary64 number, where an enclosure that is not a point cannot tell.
+rest never needs an exact number. The times `count · 0.25` are short binary numbers, where a state can be exactly a binary64 number that an
+enclosure which is not a point cannot tell.
 
 The times in the rows are of this program, under the counting allocator, on the machine that ran it. They are
 measurements of one run, not bounds.

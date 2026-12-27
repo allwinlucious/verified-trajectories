@@ -296,7 +296,7 @@ def refusals(motion):
         pass
     else:
         require(False, "a way back of more than 7000 s is planned")
-    # One step of the ramp's time in binary64 is worth 2.4 times a_max here. Until 2026-12-25 the answer sped up to 0.86 m/s on the way back.
+    # One step of the ramp's time in binary64 is worth 2.4 times a_max here.
     far = (0, -1887436800000000.25, 1843200000000.000244140625)
     ask = dict(v_max=1e-6, a_max=1e-4, j_max=9e8)
     target = (-1.2884901887999985e18, 0, 0)

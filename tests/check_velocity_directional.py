@@ -10,7 +10,7 @@
     python tests/check_velocity_directional.py before > build/vdir_before.txt
                                     rows for one limit that no random number and no library function goes into
     python tests/check_velocity_directional.py unchanged CASES RESULTS
-                                    their answers are, byte for byte, those of the program before it had two limits
+                                    their answers are, byte for byte, the recorded ones for one limit
     python tests/check_velocity_directional.py ruckig CASES > build/vdir_moves.txt
                                     the moderate valid cases, for oracle/ruckig
     python tests/check_velocity_directional.py against CASES RESULTS RUCKIG
@@ -64,7 +64,7 @@ EPS = Q(1, 2**52)
 TOP = 4805340802404319232       # the word of 2^44, above every phase time
 GRID = 64                       # durations below the row's at which `search` looks for a motion
 KINDS = ("exact", "shortened", "nearby", INVALID, TOO_LONG)
-# sha256 of the answers of velocity_state_cli, built from commit dc4c45de (one limit only), to the rows of `before`.
+# sha256 of the recorded answers of velocity_state_cli for one limit, to the rows of `before`.
 BEFORE = "427b8f8e57fea7ecbb60723207586a4b21f2b125ecfa1c002e0b756aab538976"
 
 
@@ -554,7 +554,7 @@ def same(case_path, result_path, one_path):
     return 1 if failures else 0
 
 
-# --- the same answers as before the change -----------------------------------------------------------------
+# --- the recorded answers for one limit -------------------------------------------------------------------
 
 def before_rows():
     """Rows for one limit whose numbers come from literals and binary64 arithmetic alone, so that they are the same
@@ -569,7 +569,7 @@ def before_rows():
 
 
 def unchanged(case_path, result_path, digest=None):
-    """The answers to the rows of `before` are byte for byte those recorded from the program of commit dc4c45de."""
+    """The answers to the rows of `before` are byte for byte the recorded ones."""
     digest = BEFORE if digest is None else digest
     try:
         with open(case_path) as stream:
@@ -831,7 +831,7 @@ def same_stops(case_path, result_path, brake_path):
 
 # --- the checker checked -----------------------------------------------------------------------------------
 
-# Rows of the program (2026-12-25) for the cases beside them, and wrong rows for the same cases.
+# Rows of the program for the cases beside them, and wrong rows for the same cases.
 # `at_a_jump` has a lower limit of -0.25: the target is one rounding short of the direct ramp's
 # end, and the row is the ramp. `past_a_jump` lies 1e-13 short of it, which is no rounding error: the detour.
 RIGHT = (
@@ -847,7 +847,7 @@ RIGHT = (
     ("start_below", (0, -1.5, 5, 0, -1, 2, 4), "ErrorInvalidInput 0 0 0 0 0 0"),
     ("too_long", (0, 0, 7.1, 0, -1, 1e-3, 1), "ErrorTrajectoryDuration 0 0 0 0 0 0"),
     # Limits 15 orders apart with the target at the smaller one: the last ramp is shortened by one word
-    # and ends 11 % and 0.1 % inside the smaller limit. The inputs are those of a review; `far_down` is `far` mirrored.
+    # and ends 11 % and 0.1 % inside the smaller limit. `far_down` is `far` mirrored.
     ("far", (0, 1e-10, 2e9, -1e-6, -1e-6, 999999999, 999999998), "ok 1.0000000009999999e0 1.0000000009999999e0 1.0000000010000007e0 9.9999999800000000e8 1.9999999999999995e9 -8.3446502685546875e-7"),
     ("far_2", (0, 1.1142280254006211e-7, 2000013101.171638, -1e-6, -1e-6, 999999999.9999999, 999986899), "ok 1.0000131011716380e0 9.9999999999999989e-1 1.0000131011716391e0 9.9998689900000000e8 2.0000131011716371e9 -1.0728836059570312e-6"),
     ("far_down", (0, -1e-10, -2e9, 1e-6, -999999999, 1e-6, 999999998), "ok 1.0000000009999999e0 1.0000000009999999e0 1.0000000010000007e0 -9.9999999800000000e8 -1.9999999999999995e9 8.3446502685546875e-7"),

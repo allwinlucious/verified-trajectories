@@ -69,7 +69,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   1.02, and 1.64 against 1.11): the stop must also keep the limits and the bound on its duration exactly, which can cost
   a unit or two. All of this is tiny (under `1.1e-15` relative); the binary's worst, 4.78, is within its proved 8.
   Ruckig's worst on the CI cases is 5.4. In the last ramp of a stop, about half the states make the binary round its
-  times downward, which costs about 4 units ([notes](../rattle/brake/NOTES.md#checker-results-verified-binary)).
+  times downward, which costs about 4 units.
 - **End states at large limits.** Where Ruckig answers too, the three binaries for moving states end away from the target
   more often, and for position from any state much farther (table above). Over every case the binaries answer, including
   those Ruckig cannot, the worst misses are `7.1e-8` (stop, which misses in 81 of 46,224 cases), `7.4e-4` (velocity), `1.4e-3` (position, any state),
@@ -113,6 +113,11 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
   The counts here are from before that.
 
 ## Known differences that the checks accept
+
+With limits that are infinite or 0 ([`check_unlimited.py`](../tests/check_unlimited.py)), Ruckig's result can miss the target, be an
+error or take longer where the library answers, and can give a motion where the library answers `LimitRange` or `Unbounded`, or
+for `InvalidInput` where a state or settled speed is past a limit. None of its motions that reach the target takes less time than
+the library's by more than `1e-9`, and the check fails if one does.
 
 `tests/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
 the generated cases. It fails on a difference that is neither in this list nor within its tolerance. For durations
@@ -171,9 +176,44 @@ tolerance.
   duration is 0 s and Ruckig returns 4 s, with every axis on target. In 600 of the 10,000 cases the common duration
   is longer than the slowest axis needs alone, by up to 28.3 s, and Ruckig agrees on all of them.
 
-The other comparisons and their differences are beside the programs: [joints in one given
-duration](../rattle/moving_axes_general/NOTES.md#tests-and-time), [minimum durations and whole
-cycles](../rattle/durations/NOTES.md#compared-with-ruckig).
+### Joints in one given duration
+
+Ruckig, asked through its public interface for the same moves. Of the 19,975 valid ones of the seeds 41 to 45:
+
+| Cases | |
+|---:|---|
+| 14,577 | the same duration to `10⁻⁹` of it |
+| 571 | the duration here is shorter |
+| 667 | Ruckig's is shorter, and its trajectory misses a target, an end speed or an end acceleration by more than an answer here may |
+| 2 | Ruckig's is shorter by about `10⁻⁹` and `10⁻⁸` of it. Its trajectory misses the target by less than that, and it is shown on fractions that no motion that ends exactly on target is so short |
+| 2,564 | Ruckig has an error, and there is an answer here |
+| 1,138 | Ruckig has an error, and here the duration is refused as more than 7000 s |
+| 456 | refused here, and Ruckig takes more than 7000 s |
+
+No case is left that these don't explain. The cases are chosen to be hard, so the shares say nothing of ordinary moves.
+
+### Minimum durations and whole cycles
+
+Ruckig's `minimum_duration` and `DurationDiscretization::Discrete`, through its public interface, on the same cases. A joint without a jerk limit is given to it with an infinite one, and a
+velocity-controlled joint with a jerk limit as the position problem of the same shape. A velocity-controlled joint without a jerk limit has no such form, so cases with one are left out, and 9,384
+remain. The cases lean to hard inputs (gaps, small moves, limits from `1e-6` to `9.9e8`), so the shares say nothing about everyday moves. An end counts as missed if it is off by more
+than `1e-9` of what the motion itself covers.
+
+| Ruckig next to the answer here | minimum | cycles |
+|---|---:|---:|
+| gives an error, and here too: more than 7000 s | 372 | 443 |
+| gives an error, and here there is a checked motion | 555 | 556 |
+| its duration is not a whole number of cycles | 0 | 17 |
+| misses an end | 407 | 425 |
+| gives a duration, refused here because it is above 7000 s | 72 | 62 |
+| the same duration to `1e-9` | 3,266 | 3,079 |
+| longer than the answer here | 40 | 45 |
+| shorter, by rounding: `k δ` is just below `t_min` | 0 | 27 |
+| shorter, by rounding: its duration is not possible, but one within `1e-12` of it is | 0 | 6 |
+| shorter, by rounding: its duration is only possible to the ends that it reaches, with limits larger by `1e-12` of themselves | 11 | 1 |
+| shorter, and its duration is possible | 0 | 0 |
+
+At the edge of a gap the shortest duration is very sensitive: raising the limits by `1e-12` of themselves can shorten it by a percent. So those 12 cases are compared through the limits and not through the duration.
 
 ### The modes of several joints
 
@@ -214,10 +254,9 @@ A stretch outside the limits that is shorter than a thousandth of the time passe
 |---|---:|---|
 | Velocity control, `with_duration` | 60,782 inputs, 47,537 in range | Ruckig met the requested time within the checker's tolerance on **33,575** inputs. On **13,962** it returned a longer profile because it treats the request as a minimum. |
 | Braking, proved bound and optimal stop | 24,749 states that can stop, 4,749 of them slowing down already | Every Ruckig stop finished within `v_max/a_max + 2 a_max/j`. The largest ratio to the bound was **100.0000%**. A numerical search for the least time allowed by the proved acceleration envelopes agreed with Ruckig on all 24,749 states, with a worst relative difference of **4.2 × 10⁻⁹**. |
-| Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained above](#known-differences-that-the-checks-accept). |
+| Synchronized axes, arbitrary states | 10,000 cases, 2–6 axes, drawn limits from 0.3 to 20 only | The common duration agrees with the reference `T_sync`: 0 unexpected differences and 3 known ones, [explained above](#known-differences-that-the-checks-accept). |
 
-The many-axis synchronization modes and per-axis settings have a separate exact reference and oracle run: see the
-[many-axes modes report](many-axes-modes.md) for the 12 disagreements found on 190 cases.
+The modes of several joints are compared [above](#the-modes-of-several-joints).
 
 The comparisons from any state, each with its known differences, are [above](#known-differences-that-the-checks-accept). The verified binary for the general case
 (`position_jerk_general`) is newer than the tables above and not in them. On CI's 20,019 generated cases its durations are

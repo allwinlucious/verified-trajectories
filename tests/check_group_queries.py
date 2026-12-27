@@ -591,8 +591,8 @@ CRUISES = [
     [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)],
     [motion.Joint((-4.676, 0, 0), (1378.862, 0, 0), 2.46, 24783, 19289), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)],
 ]
-# Starts outside the limits, which `single` draws once in about 200 inputs: past the speed limit once the acceleration is taken away (joint 803
-# of 700 calls with seed 1 on 2026-12-26), past the speed, past the acceleration for a speed, and past the speed without a jerk limit.
+# Starts outside the limits, which `single` draws once in about 200 inputs: past the speed limit once the acceleration is taken away,
+# past the speed, past the acceleration for a speed, and past the speed without a jerk limit.
 OUTSIDE = [
     ("position", 0.0023945214075087595, -0.00031280171475913656, -0.0013728181957664669, -0.0030090617667142437, 0.00032681296593623123, 0.0,
      0.00033077279054477326, 0.03180322827446158, 0.014881082566381312),

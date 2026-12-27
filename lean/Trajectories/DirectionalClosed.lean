@@ -10,8 +10,9 @@ within the limits to any target that passes the directional condition.
 - `tStar_isLeast_touch`: it is also the first duration at which the distance is exactly the furthest reach in
   one of the two directions, which needs no polynomial root to state.
 - `frontier_subset_roots`: every end of an interval of feasible durations is one of those candidates.
-- `rest_missing`: the table as it was written has no row for an axis that is at its target already.
-- `tStar_written`: that is all it missed. A least duration that is positive is a row of the table as written.
+- `rest_missing`: `Written`, the table without the single rising line of no length, has no row for an axis that is
+  at its target already.
+- `tStar_written`: a least duration that is positive is a row of `Written`.
 -/
 import Trajectories.DirectionalFixed
 import Trajectories.DirectionalRoots
@@ -292,10 +293,11 @@ theorem frontier_subset_roots :
 
 end
 
-/-! ### The row that the table left out -/
+/-! ### The single rising line of no length -/
 
-/-- The rows of the table as it was first written: *no holds* asks for `x = p + z` in `(0, P + N]`, a hold row
-for its switch at the limit, and the cruise row for the speed limit at acceleration zero. -/
+/-- The rows of the table without the single rising line of no length: *no holds* asks for `x = p + z` in
+`(0, P + N]`, a hold row for its switch at the limit, and the cruise row for the speed limit at acceleration
+zero. -/
 def Written (W l r V P N p z h k c : ℝ) : Prop :=
   (p + z ∈ Ioc 0 (P+N) ∧ h = 0 ∧ k = 0 ∧ c = 0 ∧
       (p+z)^4 + 4*(l+r)*(p+z)^2 - 4*W*(p+z) - (r-l)^2 = 0) ∨
@@ -304,9 +306,9 @@ def Written (W l r V P N p z h k c : ℝ) : Prop :=
     (p = P ∧ z = N ∧ c = 0 ∧ TwoHolds W l r V P N (l + gain p h) h k) ∨
     (l + gain p h = V ∧ Cruise W l r V P N c)
 
-/-- **The table had no row for an axis that is at rest at its target:** its least duration is `0`, the only
-contact of that duration is the single line with every phase zero, and none of the five rows as they were
-written holds for it. `NoHold` has the missing case. -/
+/-- **`Written` has no row for an axis that is at rest at its target:** its least duration is `0`, the only
+contact of that duration is the single line with every phase zero, and none of the five rows of `Written`
+holds for it. `NoHold` has that case. -/
 theorem rest_missing (L : Limits) :
     Recovery.tStar L 0 0 0 0 0 = 0 ∧ (0 : ℝ) ∈ roots L 0 0 0 0 0 ∧
       ∀ V P N p z h k c : ℝ, 0 < V → 0 < P → 0 < N → Fits 0 0 0 0 V P N 0 p z h k c →
@@ -342,12 +344,12 @@ theorem rest_missing (L : Limits) :
     · simp [gain] at x
       exact hV.ne x
 
-/-- A duration that phases fitting the end states give with a row of the table as it was written. -/
+/-- A duration that phases fitting the end states give with a row of `Written`. -/
 def WrittenRoot (D v a w f V P N T : ℝ) : Prop :=
   ∃ p z h k c, Fits v a w f V P N T p z h k c ∧
     Written (D + offset v a - offset w f) (base v a) (base w f) V P N p z h k c
 
-/-- **Nothing else was missing:** a row of positive duration is a row of the table as it was written, for the
+/-- **A row of positive duration is a row of `Written`,** for the
 axis or for its mirror. The single rising line has `x = 0`, but it is the falling line of the mirrored axis,
 and there `x = f - a`. -/
 theorem written_of_root (hT : 0 < T) (hv : Safe lo V P N v a) (hw : Safe lo V N P w (-f))
@@ -411,7 +413,7 @@ theorem written_of_root (hT : 0 < T) (hv : Safe lo V P N v a) (hw : Safe lo V N 
   · linarith
   · exact .inr ⟨-a, f, 0, 0, 0, fitM, .inl ⟨x, rfl, rfl, rfl, quartic⟩⟩
 
-/-- **Apart from the move of no duration the table as it was written is complete:** a least duration that is
+/-- **Apart from the move of no duration `Written` is complete:** a least duration that is
 positive is given by one of its rows, for the axis or for its mirror. -/
 theorem tStar_written (h : Within L v0 a0) (haf : af ∈ Icc L.aMin L.aMax)
     (hvf : vf ∈ Icc L.vMin L.vMax) (hwf : vf - af * |af| / (2 * L.j) ∈ Icc L.vMin L.vMax)

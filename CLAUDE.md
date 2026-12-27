@@ -7,6 +7,9 @@
 - **The spec is the contract.** A change in behavior starts as a change to `spec/motion.md`, with the reason written
   there. Disagreements found by `tests/check.py` are fixed in the spec or listed in `docs/ruckig-comparison.md` as known
   differences.
+- **One place for each fact.** A fact goes into `spec/motion.md`, a contract or a page of `docs/`, once. There are no
+  NOTES files and no plans; open work is in the issues. A comment says only what the code cannot say and what is true
+  now. CI refuses a new Markdown file and a notes file (`tests/test_doc_links.py`).
 - **Never weaken a proof to make it pass:** no `sorry` in Lean (CI checks `#print axioms`), no `axiom` or
   unproved module in Rattle without saying so in the README's trust section.
 - **Everything runs in Docker:** `docker compose run --rm py ...`, `docker compose run --rm -T ruckig`, and

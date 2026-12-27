@@ -52,6 +52,13 @@ A proof shows that the code meets a statement, not that the statement is the rig
   the contract refuses this.
   *No answer* (`silent`): `ErrorUndecided` is allowed for every request that the table does not refuse and for which the solver for one limit finds
   no motion within the narrowed limits. That the program does not give it is tested, not proved.
+- **Two functions for one duration.** `moving_axes_general` gives the earliest common duration by two functions, `moving` and
+  `least_common_duration`, each bounded by its own contract. That the two give the same number is not stated.
+- **Widened limits and a given duration.** That widening one speed or acceleration limit never turns an answer of
+  `directional` into "impossible" is tested, not proved, for a request whose limits are already different or become different.
+- **One stop from outside the limits.** For a stop from a start that is outside the limits given for it, or with limits that differ
+  by direction, that the contract of `outside` has only one result is not proved (`Straight` of
+  [`joint_loop`](../statements/joint_loop.txt)).
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are

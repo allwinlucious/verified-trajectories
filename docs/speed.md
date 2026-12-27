@@ -171,11 +171,11 @@ faster numbers and enclosures too, the same cases took 18 and 11 µs, and the sl
 The Ruckig times of this run are more than twice those in the table; why is not recorded.
 
 Edge inputs are far slower than these averages. For `position_jerk_state`, under emulation, the slowest call measured was
-about 15 ms ([notes](https://github.com/allwinlucious/verified-trajectories/blob/39a607e7/rattle/position_jerk_state/NOTES.md#running-time)).
+about 15 ms.
 
 ### The general jerk-limited solver
 
-[`position_jerk_general`](../rattle/position_jerk_general/NOTES.md), mean µs a call of the compiled and proved binary,
+[`position_jerk_general`](../rattle/position_jerk_general/), mean µs a call of the compiled and proved binary,
 printing included, 300 cases of each class (129 edge cases), measured on 2026-12-24
 ([data](general-solver-native.json)). This is before the rule at a jump.
 
@@ -245,7 +245,7 @@ to 7,057 ns (856 changed).
 Where it succeeds, `sample` returns the exact state of the planned phases, rounded toward zero; it returns an error, for
 example, at a time so large that the continued position does not fit binary64. It used to work only in exact numbers of
 any length, and searched each of the three values among all binary64 numbers. It now computes with
-[128-bit enclosures](../rattle/ramps/NOTES.md#enclosures), looks for each value from a
+[128-bit enclosures](../rattle/ramps/), looks for each value from a
 [floating-point guess](../rattle/motion/src/guess.rt), and takes the exact numbers only where a comparison is not known,
 with the same output bit for bit on 1.1 million samples: of planned motions, at the ends of their phases, at odd times
 and of made-up words. That made it 11 to 17 times faster. Measured on 2026-12-24 on Modal, both libraries in turn, 3
@@ -280,8 +280,8 @@ so close to a binary64 number that an enclosure cannot tell on which side. On wo
 ### An earlier library, and several axes
 
 The Ryzen PC timed the library and `multi_axis` only in older versions, from C++ with no text and from Python
-([data](library-speed.json)). There `sample` took 18–66 µs and `multi_axis` milliseconds; both are far faster now. The
-[current `multi_axis` times](../rattle/multi_axis/NOTES.md#running-time) were taken on another machine.
+([data](library-speed.json)). There `sample` took 18–66 µs and `multi_axis` milliseconds; both are far faster now. On a shared cloud machine (2026-12-24, least of nine runs) `together` of `multi_axis` took 0.72 µs for 1 axis, 6.3 µs
+for 7 and 27 µs for 30 on ordinary moves, and `straight` 0.80, 4.9 and 20 µs.
 `fixed_duration_general` and `moving_axes_general` have not been timed natively.
 
 ## Measuring again
@@ -336,7 +336,7 @@ search then found, with subnormal accelerations, took 14 ms.
 
 ### Shared faster numbers
 
-The numbers of [`ramps`](../rattle/ramps/NOTES.md#arithmetic) got one limb vector and an exponent that counts whole limbs,
+The numbers of [`ramps`](../rattle/ramps/) got one limb vector and an exponent that counts whole limbs,
 and all four state solvers use them. Mean µs a call on the Xeon Gold, before → after: the general solver 93–292 → 16–27
 by class of input; on generated cases / over the whole range, `position_jerk_state` 141 → 26 / 189 → 21,
 `position_state` 9.8 → 5.9 / 14.2 → 5.1 and `velocity_state` 10.3 → 6.3 / 15.9 → 5.1. The slowest input that a
@@ -344,7 +344,7 @@ one-minute search found went from 6.6 to 0.23 ms.
 
 ### Enclosures first
 
-The general solver first compares [enclosures](../rattle/ramps/NOTES.md#enclosures) of 128-bit integers, which need no
+The general solver first compares [enclosures](../rattle/ramps/) of 128-bit integers, which need no
 heap memory, and answers the whole question in exact numbers where a comparison is not known. This gave the
 [times above](#the-general-jerk-limited-solver); slow inputs did not get faster, because they still need the exact
 numbers.

@@ -178,8 +178,8 @@ theorem dwell_bound {u : ℝ} {φ φ' speed : ℝ → ℝ} (g : Turn θ c s)
   exact lt_of_le_of_lt (add_le_add le_rfl ((div_le_iff₀ hω).mpr
     (by linarith [d.elapsed hu ord ht]))) k
 
-/-- The old either/or is replaced by a universal angular bound AND
-an additional strict lower bound whenever there is a stop. -/
+/-- A universal angular bound, and a strict lower bound whenever there
+is a stop. -/
 theorem rate_or_stop (g : Turn θ c s) (hv : 0 < V) (ha : 0 < A) (hj : 0 < J)
     (h : Safe V A J T p) (e : Trip c s V L M T p) (d : Rate θ ω T p) :
     θ ≤ ω*T ∧ (rolling T p ∨ 2 * Jerk1D.tStar V A J < T) := by

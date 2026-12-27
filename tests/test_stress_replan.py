@@ -32,7 +32,7 @@ class WritesWhenKept(model.Library):
 
 
 class ComparesTheInputsOnly(model.Library):
-    """The rule of commit 3875b3d5 for a caller that passed one input as the expected and as the new one: nothing is compared."""
+    """A rule for a caller that passes one input as the expected and as the new one: nothing is compared."""
     def may(self, told, held, count, cycle, case):
         return True
 
@@ -53,7 +53,7 @@ class ForgetsTheTarget(ComparesTheInputsOnly):
 
 
 class ForgetsTheLimits(ComparesTheInputsOnly):
-    """The rule of commit e89ebd04 for such a caller: the state is on the motion held, which goes to the target asked for."""
+    """Another rule for such a caller: the state is on the motion held, which goes to the target asked for."""
     def may(self, told, held, count, cycle, case):
         code, state, _ = self.sample(held, count*cycle)
         return not code and state[:2] == case[1:3] and (case[9] == math.inf or state[2] == case[3]) and told[4:7] == case[4:7]

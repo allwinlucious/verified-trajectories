@@ -95,7 +95,7 @@ answer by its contract for every state and all limits. That of the library (crat
 | not within the limits, no jerk limit | `velocity` | its contract names the acceleration and the time |
 | not within the limits, a jerk limit, an acceleration of 0 (or −0.0) | `position`, between two velocities | `Takes` in `Stops` names the trajectory |
 | not within the limits, a jerk limit, another acceleration | `velocity_state` | its contract allows a second answer only next to a jump of the least time, which needs an acceleration at both ends. A stop ends without one |
-| an infinite or a zero limit, other than an infinite jerk limit alone | [`rattle/unlimited`](../rattle/unlimited/NOTES.md) | the contract gives an input one kind, and a kind one answer to a target acceleration of 0 ([`velocity-rest`](../rattle/unlimited/lemmas/Rest.antt)) |
+| an infinite or a zero limit, other than an infinite jerk limit alone | [`rattle/unlimited`](../rattle/unlimited/) | the contract gives an input one kind, and a kind one answer to a target acceleration of 0 ([`velocity-rest`](../rattle/unlimited/lemmas/Rest.antt)) |
 
 **The solver is part of the contract of a stop, not of `plan`.** For a state without acceleration two solvers can answer, and the contract of `plan` allows both.
 `stop` chooses by the rule that `plan` uses, and its contract says which one it takes.
@@ -115,7 +115,7 @@ or one error, which names the first joint that cannot stop ([`last_refused`](../
    arguments }`, where `specs.answer` is the code again over the binary64 model. The clause promises nothing about
    motions. Where the code uses `mul_add`, the proof also shows that its result is a number, and for `cbrt_nearest` that its operand is one.
 3. **Float code in the Rust dialect whose result is returned** gets clauses that give each result up to the bits of a NaN, because no operation or test tells two NaNs
-   apart. A value that passed a test that no NaN passes is then given to the bit, as in `brake` ([notes](../rattle/brake/NOTES.md#one-result-per-input)).
+   apart. A value that passed a test that no NaN passes is then given to the bit, as in `brake`.
 
 No theorem of the pinned version of Rattle says that a program without choices is a function, and a statement about two runs can be written only as a program that makes both calls, or as a
 clause like `only`. The functions that such clauses name are definitions of a contract, so [`statements/`](../statements/) records them.
@@ -176,8 +176,8 @@ which counts; for every bracket inside it.
 **Inputs that reach it.** A guess of 0, or any guess at or beyond an end, with an answer far from that end. A
 duration of one second in `(0, word of 2^44)` with a guess of 0 takes 84 probes. The guess functions return 0 when
 their float estimate is not a number in their range: a product that underflows (changes of speed or position
-near `5e-324`), overflows, or is a NaN. `ramps/NOTES.md` names the first: "The misses left are mostly changes so
-small (`5e-324`) that `j · change` underflows to zero." The repeat test runs such inputs; no test measures their
+near `5e-324`), overflows, or is a NaN. A guess of `ramps` misses mostly where a change is so small (`5e-324`)
+that `j · change` underflows to zero. The repeat test runs such inputs; no test measures their
 time.
 
 ## Every loop and recursion
@@ -438,7 +438,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
 | `stop` | none within the limits: that the counter does not change is **proved**, that `brake` has no search is read from its body. Outside them, velocity control: 2 or 3 (85), in one solve; **at most 279 probes in a call, proved**. With an infinite or a zero acceleration limit, or a zero jerk limit, position control's solver answers: **at most 837, proved** | float loops of 16 and 4; all exact numbers and those loops together **at most 3,186,081 steps, proved**, and 1,857,203 without a search. With an infinite or a zero acceleration limit, or a zero jerk limit, **no limit on the steps is proved** |
 | `plan_axes`, `n` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
-| `plan_joints`, `n` joints | `plan` for each joint, then `plan_axes` for the group, or the search for a common duration of [`durations`](../rattle/durations/NOTES.md) if it moves or has a setting | loops over the joints, and one over all pairs of joints with an exact comparison. Several joints on a line that move: at most 14 passes over the joints, and for each three quotients rounded down, a search of 88 probes each |
+| `plan_joints`, `n` joints | `plan` for each joint, then `plan_axes` for the group, or the search for a common duration of [`durations`](../rattle/durations/) if it moves or has a setting | loops over the joints, and one over all pairs of joints with an exact comparison. Several joints on a line that move: at most 14 passes over the joints, and for each three quotients rounded down, a search of 88 probes each |
 | `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
 | `first_time_at`, `first_time_at_speed`, `move_first_time_at`, `move_first_time_at_speed` | at most 1 on exact numbers, by halving (63): on the phase that is there first, or of the end | as `extrema` |
 | `phases`, `move_phases` | 6 on exact numbers (88; at most 100 proved, by the contract of the search) for each phase that takes time | as `extrema` |
@@ -464,7 +464,7 @@ search or the outcome of searches that ran their ordinary course, and the counts
 pointers and bad codes return at once.
 
 The search for a common duration, in `fixed_duration_general` and `moving_axes_general`, has known bounds on its own recursions: at most 429 halvings of a limit, and for `n` joints at
-most `16 n` moves of the duration, each a search of at most 12 tests from a guess and a bisection of at most 63 steps ([notes](../rattle/moving_axes_general/NOTES.md#what-is-proved)). For a group in which the limits of some joint differ between the directions (`together`) the bisection has 63 steps too, but the number of moves of the duration has no proved bound: only that every move goes forward, so that the search ends.
+most `16 n` moves of the duration, each a search of at most 12 tests from a guess and a bisection of at most 63 steps. For a group in which the limits of some joint differ between the directions (`together`) the bisection has 63 steps too, but the number of moves of the duration has no proved bound: only that every move goes forward, so that the search ends.
 
 ### The paths
 
@@ -499,7 +499,7 @@ Read from the code:
   from no acceleration, velocity_state from any other. Only the last one searches.
 - `plan_axes` is linear in the number of joints. Along a straight line it
   runs three searches whose every probe is a loop over the joints.
-- `plan_joints` plans every joint alone and then the group with `plan_axes`, or with `group_motion` if it moves or has a setting: the searches of [`durations`](../rattle/durations/NOTES.md), which end after a stated number of steps. Its own loops are over the joints, and one is
+- `plan_joints` plans every joint alone and then the group with `plan_axes`, or with `group_motion` if it moves or has a setting: the searches of [`durations`](../rattle/durations/), which end after a stated number of steps. Its own loops are over the joints, and one is
   over all pairs of them.
 - With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then the common time by the rounds of `durations::late`. That they end is proved. That there are at most `17 n + 1` for `n` joints is [an argument](math.md#at-least-so-long-and-whole-cycles), not proved.
   Where a joint has no speed or acceleration limit, or a zero limit, there can be a second such search, for the joints that surely keep below the numbers in their place. Joints on a line are one joint in both.
@@ -515,8 +515,7 @@ that its caller lends, and the limbs of a buffer are not written before they are
 its result fits and says how far the limbs of its result reach below and above the unit, in limbs (`low`,
 `high`); the length is at most their sum. `motion` proves the `requires` at each use from the reach of a decoded
 word (17 below, 17 above): a phase time reaches at most 34 and 36, the walked position at most 103 and 156.
-Nothing is allocated, and every limb loop is bounded by the capacity
-([how the form was chosen](../rattle/ramps/NOTES.md#numbers-without-the-heap)).
+Nothing is allocated, and every limb loop is bounded by the capacity.
 
 **The limb numbers of `ramps` on the heap** (used by the moving-state solvers, `multi_axis` and the one search
 of `motion::plan`): a sign, limbs, and two limb exponents. A product costs `|x|·|y|` limb steps and is `|x| + |y|` long; a sum costs and is as long as the longer
@@ -723,7 +722,7 @@ Not bounds. Each is the slowest call seen in one run on one machine.
 | `position_jerk_general`, a one-minute random search for slow inputs | 0.18 to 0.97 ms | Modal cloud and Xeon Gold 5218 |
 
 Random searches miss slow inputs: those that make a search longest are the ones whose guess is useless, and those are changes so small that a product underflows.
-More times are in [speed.md](speed.md) and in the notes of [`controller`](../rattle/controller/NOTES.md#time-per-call).
+More times are in [speed.md](speed.md).
 
 ### A cycle before and after the numbers left the heap
 
@@ -750,15 +749,14 @@ Intel Xeon 2.20 GHz, two cores of a shared cloud machine, 2026-12-25 ([data](cyc
 exact numbers: 322 of the 197,549 following cycles. Right after the same call, with its code and its numbers in the caches, the slowest following cycle takes 9 µs, less than on the heap. In its place among the others it takes
 15 to 19 µs: an exact cycle comes once in some 600 and finds its code and its numbers outside the caches. That is accepted, for a cycle that asks for no memory.
 
-A sample of a shared motion takes 6.3 µs in the usual case where it took 3.6 µs on the heap: it has no enclosures, so every sample makes some 60 exact numbers, and making one copies its 2,760 bytes
-([why](../rattle/ramps/NOTES.md#numbers-without-the-heap)). At the 99th percentile both take 12 µs.
+A sample of a shared motion takes 6.3 µs in the usual case where it took 3.6 µs on the heap: it has no enclosures, so every sample makes some 60 exact numbers, and making one copies its 2,760 bytes. At the 99th percentile both take 12 µs.
 
 ## Loops that need a change
 
 | What | Why no useful bound can be proved as it is | The change |
 |---|---|---|
 | Every search but that of `ramps`, that of `recovery`, the two of `multi_axis` and the two of `motion`, which have it (16 recursions and 2 loops were counted, these among them) | The measure is the width of the bracket | **Program**: the search returns its count, as that of `ramps` does, and its caller drops it. One addition per probe. Or proofs only: a measure of the kind of `ramps`, which then appears in no theorem. A plain bisection after a failed guess would lower 85 to about 64, at the cost of the two-probe case |
-| The limb loops of `ramps` on the heap | Each operation bounds the length of its result (`limbs`), but the solvers do not carry the bound to their searches. **Done for the cycle**, in buffers (`ramps::fixed`) | **Contracts and proofs**: the clause `limbs` at each use in the solvers; then numbers that the caller lends, as in the cycle ([what the forms cost](../rattle/ramps/NOTES.md#numbers-without-the-heap)) |
+| The limb loops of `ramps` on the heap | Each operation bounds the length of its result (`limbs`), but the solvers do not carry the bound to their searches. **Done for the cycle**, in buffers (`ramps::fixed`) | **Contracts and proofs**: the clause `limbs` at each use in the solvers; then numbers that the caller lends, as in the cycle |
 | The older numbers | Lengths and depths follow from sizes that their users do not state; recursion uses a frame per word | **Program**: replace them by the limb numbers, as the moving-state solvers already did. Otherwise size clauses through their seven users |
 | The allocator | Its work is not a step of this code, and a refusal aborts. **Out of `sample`, `duration`, `sample_cycle`, `ended` and the `update` that follows**; still in `plan`, `stop` and the solvers | **Program**: as above |
 | `plan_axes` and the many-joint solvers | Linear in a length that only `ffi` bounds | a `requires` on the length |
@@ -779,7 +777,7 @@ separate line of work: each step also states one answer for the functions it tou
    `sample_cycle` and `ended`, with its uncounted work and its abort, and gives every limb loop there a proved
    bound: the capacity. **Left:** the solver crates and `motion::plan` still use the vectors of `ramps::nat`.
    Most of their numbers are short (2 to 40 limbs); the form for them is the lent number of the cycle
-   ([what the forms cost](../rattle/ramps/NOTES.md#numbers-without-the-heap)). They wait for the branches that
+  . They wait for the branches that
    are changing the solvers. **Measured, and accepted:** the usual `update` that follows went from 5.5 µs to
    1.4 µs, and the slowest one from 11 µs to 15 µs, 19 µs in a second run (69 µs while each exact result was an
    array returned by value). Right after the same call the slowest one takes 9 µs, less than before; in its
@@ -808,7 +806,7 @@ separate line of work: each step also states one answer for the functions it tou
    heap and the depth. One answer for every
    state that is not outside the limits given, at most 279 probes where `brake` refuses the state, and at most 3,186,081 steps in all are done (2026-12-25). **Left:** a stop from a state outside the limits, which plans a way back
    first (the row `outside` [above](#one-result-crate-by-crate)): one answer and a number of steps; the steps of a stop with an infinite or a zero acceleration limit, or a zero jerk limit, which
-   [`rattle/unlimited`](../rattle/unlimited/NOTES.md) answers: only its words are counted, at most 837.
+   [`rattle/unlimited`](../rattle/unlimited/) answers: only its words are counted, at most 837.
 4. **Plan**, row by row, then `plan`, the `update` that plans, and `ffi`. `velocity` has no loop: nothing to
    count. `velocity_state`, which answers position control without a jerk limit too, inherits the counted search of `ramps`; under limits per direction
    `velocity_state` adds its own search for a shortened last ramp, counted too (at most 63 probes after each solve). `position` and

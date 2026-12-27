@@ -709,7 +709,7 @@ If a missing limit cannot be passed by these bounds, nothing was cut off. If it 
 above `10⁹`. Which bound counts for which missing limit is in [the contract](../rattle/unlimited/specs/Lib.antt)
 (`Enough`).
 
-**Proved:** in AnTT, for every answer of [`unlimited`](../rattle/unlimited/NOTES.md).
+**Proved:** in AnTT, for every answer of [`unlimited`](../rattle/unlimited/).
 
 ## 7. From real numbers to binary64
 
@@ -978,5 +978,3 @@ and `T ≥ θ/ω` for every turn-rate trip, stops included. Turning on the spot 
   at most; closer to 180° the proof has to use positions too.
 - **Jerk-limited blends:** prove the full-speed construction exactly optimal, closing the `O(A/J)` bracket.
 - **Tight zones:** find the exact optimum between the proved bounds.
-
-The full plan is in [ROADMAP.md](../ROADMAP.md).

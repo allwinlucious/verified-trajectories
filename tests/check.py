@@ -17,7 +17,7 @@ jerk or acceleration of the first phase is k, and the last fields are the end as
     position_jerk           id ok r h c k x_end v_end a_end     phases r h r c r h r with k 0 -k 0 -k 0 k
     brake                   id ok d1 j1 d2 j2 d3 j3 d4 j4 v_end a_end
     velocity_state          id ok d1 d2 d3 k v_end a_end        phases with k, 0, -k; a row `pstate` ends p_end v_end
-    position_jerk_general   id ok sign p z h k c                rattle/position_jerk_general/NOTES.md, Output
+    position_jerk_general   id ok sign p z h k c                rattle/position_jerk_general/src/main.rt
 
 Where there is no answer the id is followed by the name of the error, or by `none` for a duration that is too short,
 and by zeros in place of the fields.

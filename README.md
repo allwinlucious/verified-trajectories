@@ -38,7 +38,8 @@ physics. [Source](examples/blender/README.md),
 
 ## How it works
 
-Each solver goes through the same steps:
+The goal is to show that from a good spec, AI agents can prove the math, write the code and build a binary that is proved to
+meet the spec. Each solver goes through the same steps:
 
 1. **Spec.** A [document](spec/motion.md) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
    rounding error is allowed. For example: "no motion within the limits takes less than `T*`".
@@ -74,7 +75,8 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 
 Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
 already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it. Joints can have separate
-limits for each direction, also when they arrive together. Later come waypoints. The [roadmap](ROADMAP.md) has the details, and [docs/verified-code.md](docs/verified-code.md) lists what is proved today.
+limits for each direction, also when they arrive together. There are no waypoints and no position limits. [docs/verified-code.md](docs/verified-code.md) lists what is proved today, and
+open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
 ## Performance
 

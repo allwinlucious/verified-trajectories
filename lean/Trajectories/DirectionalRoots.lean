@@ -6,9 +6,9 @@ is one row of the table for each kind of contact: `NoHold`, `OneHold` (top hold,
 exchanged), `TwoHolds` and `Cruise`. `root_iff_upper` says that the rows are exactly the contacts, and
 `root_finite` that they give finitely many durations.
 
-The table had no row for a contact whose falling line has no length, a single rising line from `a` to `f`.
-`NoHold` has it as its first case. A rising line of positive length is also a row of the mirrored axis; the case is
-needed for a move of no duration (`DirectionalClosed.rest_missing`).
+The first case of `NoHold` is a contact whose falling line has no length, a single rising line from `a` to `f`.
+A rising line of positive length is also a row of the mirrored axis; the case is needed for a move of no duration
+(`DirectionalClosed.rest_missing`).
 -/
 import Mathlib.Algebra.Polynomial.Roots
 import Trajectories.DirectionalContact

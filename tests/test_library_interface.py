@@ -267,7 +267,7 @@ class CInterface(unittest.TestCase):
         self.assertLess(slowest, .1)
 
     def test_slowest_words_found(self):
-        """Any words may be sampled. These took the longest in a search over the words, 0.8 ms."""
+        """Any words may be sampled. These are slow ones."""
         words = (0xda9d76e55163f309, 0xa82002229ebfafcf, 0xfdffffffbf7fff6f, 0xc9d24babff3987d3, 0x404280f80bbb3869,
                  0x001b07ffd92cdad3, 0x06fed600055ee53b, 0x415022750083e611, 0xe0ca6008d7d92a77, 0x82b1fb466c47f286,
                  0x7ca0204400000000, 0x3dbc790bd8e73bdf, 0x3ff0000000400000)
@@ -776,7 +776,7 @@ class Wrapper(unittest.TestCase):
         return motion.plan(**{**self.ok, **changes})
 
     def test_a_state_has_three_values(self):
-        """A short tuple used to be filled with zeros: target=(1, 0.5) was planned with the acceleration 0."""
+        """A short tuple is refused, not filled with zeros."""
         for name in ("current", "target"):
             for state in ((), (1,), (1, 0), [1, 0], (1, 0, 0, 0)):
                 with self.subTest(name, state=state), self.assertRaisesRegex(motion.InvalidInput, f"^{name} is"):
@@ -845,7 +845,7 @@ class Wrapper(unittest.TestCase):
             self.plan().sample(-1)
 
     def test_joints_in_a_group_whose_limits_are_infinite_or_zero(self):
-        """The inputs of a review: a refusal of a joint that can go on as it is, or with a reason that is not the one."""
+        """Inputs on which a refusal of a joint that can go on as it is, or another reason than the one, would be wrong."""
         one, state = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1), (0, 1, 0)
         seconds = motion.plan(*one[:5]).duration
         # Nothing limits how this speed changes, and it does not have to.

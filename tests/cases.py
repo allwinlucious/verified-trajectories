@@ -20,7 +20,7 @@ from common import (PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, SYNC_BLOCKED_AXIS,
                     general_case, jerk_t_r, log_uniform, position_state_t_star, up)
 
 
-# Velocity control (docs/math.md, chapter 2). The corpus still uses the old caps.
+# Velocity control (docs/math.md, chapter 2). The corpus draws from narrower ranges than the library accepts.
 
 V, A_LO, A_HI, VELOCITY_T_LO, VELOCITY_T_HI = 1e6, 1e-6, 1e6, 1e-9, 1e13
 

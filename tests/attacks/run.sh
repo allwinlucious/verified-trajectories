@@ -1,7 +1,6 @@
 #!/bin/bash
 # Builds and proves the attacks on the published contracts: tests/attacks/run.sh [CRATE...]
-# Each package holds wrong programs that meet the clauses published before they were found, and proofs that the
-# clauses added since refuse their answers. All are linked into rattle/ only while they build, because CI lists the
+# Each package holds wrong programs that meet weaker clauses, and proofs that the contracts refuse their answers. All are linked into rattle/ only while they build, because CI lists the
 # packages there. The packages with a rattle_test named "run" also show that the wrong answers are really given.
 # BAZEL is the command to use, "bazel" if unset. OPTIONS holds the options for all its commands, and BUILD_OPTIONS
 # those that only a build takes. No target may skip a proof.
