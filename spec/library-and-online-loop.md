@@ -627,7 +627,7 @@ contract differs from the text above and from *What a calculation reports* in th
   **Not proved for the other moves of `plan` from rest to rest**, such as from `0.1` to `0.7`, where `pf − p0` is not a binary64 number. They are ordinary: about half of
   all random moves. `velocity_state` or `position_jerk_general` plans them, and the second rule judges their end. It does not follow from what these two promise: their bounds have
   an underflow term, and twice the factor or a sum of two speeds (next paragraph). No planned move was found that breaks it, in the review of 2026-12-25 and by
-  [`tests/check_queries.py`](../tests/check_queries.py), which fails on one. (Until 2026-12-25 this text claimed the proof for every planned motion from rest to rest.)
+  [`tests/check_group_queries.py`](../tests/check_group_queries.py), which fails on one. (Until 2026-12-25 this text claimed the proof for every planned motion from rest to rest.)
 
   (Until 2026-12-25 the first rule
   was `|p(T) − pf| ≤ c u T` too, with half of the published numbers, because `u T` is at most twice the distance. On a long cruise `u T` approaches the distance, so it was up to
@@ -669,7 +669,7 @@ contract differs from the text above and from *What a calculation reports* in th
   In both cases `sample` holds `pf` from `T` on, `|e − d|` away from `p(T)`. The rule was not widened to "ends near `p0 + e`": the
   words do not hold the acceleration limit that decides whether the least time jumps, so `first_time_at` could not tell such an end from forged words
   that stop up to a thousandth of the move early. What it says of the phases stays exact and proved (`Answered`), and
-  [`tests/check_queries.py`](../tests/check_queries.py) has both cases.
+  [`tests/check_group_queries.py`](../tests/check_group_queries.py) has both cases.
 - **`first_time_at` and `extrema` differ at the target.** `extrema` speaks of the phases alone. So for a target that the
   phases miss by a rounding, `first_time_at(pf)` can answer `T` for a position **outside** `[least, greatest]`, and it
   answers "never" for the positions strictly between `p(T)` and `pf`. `sample` jumps from `p(T)` to `pf` there.

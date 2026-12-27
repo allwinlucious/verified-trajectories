@@ -120,8 +120,7 @@ Rattle panic kills the host process.
 
 **C** gets caller-owned structs and no handles to free. Null pointers are errors. The library cannot check any other
 bad pointer. **C++** is a header-only wrapper over that C header. **Python** is a `ctypes` package: about 0.76 µs a
-call in the bindings trial (`tools/bindings_trial/`
-on branch `workflow/bindings-trial-a`), and no build dependency.
+call in [a trial](calling-from-python-and-cpp.md#prototype), and no build dependency.
 
 ## Proved and trusted, by route
 

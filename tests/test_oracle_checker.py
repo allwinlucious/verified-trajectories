@@ -49,6 +49,15 @@ class Oracle(unittest.TestCase):
                 with self.subTest(program=program, trial=name):
                     self.assertEqual(self.status(program, cases, results), expected)
 
+    def test_a_run_that_compares_nothing_fails(self):
+        """The least time is beyond 7000 s, where Ruckig's answers are not compared."""
+        for program, beyond, answer in (("position", "position 100000 1 1 0 0", "-999 nan nan nan"),
+                                        ("velocity", "fastest 0 100000 1 -1 0", "0 100000 1 100000")):
+            case, good = GOOD[program]
+            with self.subTest(program=program):
+                self.assertEqual(self.status(program, f"x {beyond}\n", f"x {answer}\n"), 1)
+                self.assertEqual(self.status(program, f"x {beyond}\ny {case}\n", f"x {answer}\ny {good}\n"), 0)
+
     def test_refuses_to_run_without_asserts(self):
         folder = Path(check.__file__).parent
         for command in (("check.py", "selftest", "sync"), ("range_test.py", "corpus", "velocity", "edges")):

@@ -5,17 +5,21 @@ build/stress/ruckig-harness. Without them the tests are skipped.
 """
 import math
 import os
+import random
 import subprocess
 import sys
 import unittest
-from decimal import Decimal, localcontext
+from decimal import localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cases  # noqa: E402
 import check  # noqa: E402
+import common  # noqa: E402
+import range_test  # noqa: E402
 import stress  # noqa: E402
-from common import INVALID, PROGRAM, TOO_LONG, compare_ramp_time, down, numbers, pjgeneral_bounds, pjgeneral_phases, up  # noqa: E402
+from common import INVALID, KINDS, PROGRAM, TOO_LONG, compare_ramp_time, down, numbers, pjgeneral_bounds, pjgeneral_phases, up  # noqa: E402
 from phases import integrate  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -235,6 +239,165 @@ class ClosedForm(unittest.TestCase):
         for d in (down(2.0**-74), up(2.0**-74), 1e-300, 5e-324):
             self.assertGreater(float(self.ask("position", "position", d, 1, 1, 0, 0)[4]), 0)
             self.assertLess(float(self.ask("scurve", "jerk", 0, -d, 1, 1, 0)[4]), 0)
+
+
+SIGNED = {"position_state": 3, "velocity_state": 4, "position_jerk_state": 3}  # the columns that a mirror image negates
+# (program, input, the duration of the direct ramp, the least time). The target is past the ramp by a rounding.
+PAST_THE_JUMP = (
+    ("position_state", (0.015, 0.1, 0.2, 1.0, 1.0), 0.1, 0.5),
+    ("position_state", (-9.39746743502736e-06, -0.00026120511167668383, -0.00012188222767973772,
+                        0.0003630657874363625, 0.002839745565008071), 0.04906174895163544, 0.22074223917807767),
+    ("velocity_state", (0.0, 0.1, 0.015, 0.2, 1.0, 1.0), 0.1, 0.5),
+    ("velocity_state", (5e-324, 5120.0, 219648.0, 11776.0, 11776.0, 256.0), 26.0, 106.0),
+    ("position_jerk_state", (0.3, 0.1, 0.2, 1.0, 0.1, 0.1), 2.0, 6.23606797749979),
+    ("position_jerk_state", (1300014803.3388999, 2182062.723002692, 4153116.445395728, 4153116.445395728,
+                             10678001.716457067, 46.8079552473616), 410.41137710002704, 1202.5195957264375),
+    ("position_state", (210.0, 1.0, 1.1, 2.0, 0.0005), 200, None),  # over 7000 s
+    ("velocity_state", (0.0, 1.0, 210.0, 1.1, 2.0, 0.0005), 200, None),
+)
+# (program, input, the duration of Ruckig, the least time)
+RUCKIG_SHORTER = (
+    ("position_state", (0.7050781249999999, 0.0, 1.1875, 2.0, 1.0), 1.1875, 1.187500021073424),  # the least time leaves the direct ramp like a root
+    ("position_jerk_state", (1e-18, 0.0, 0.0, 1.0, 1.0, 1.0), 0.0, 3.174802103936399e-06),  # Ruckig does not move
+    ("position_state", (-8.68e-06, -1.0, -1.0, 1.0, 2e-06), 8.679945651124399e-06, 8.68e-06),  # lost digits
+)
+BELOW_THE_CAP = (23.365020751959076, 0.0, 0.0, 1.0, 1.9073486328129866e-06, 536870912.0001369)  # 7000 s but for 1.54e-12
+MOVING = ("velocity_state", "position_jerk_general")
+CLOCK = {"velocity_state": (1, 2, 1, 2, 2, 3), "position_state": (0, 1, 1, 1, 2), "position_jerk_state": (0, 1, 1, 1, 2, 3)}
+
+
+def mirrored(program, x):
+    return tuple(-v if i < SIGNED[program] else v for i, v in enumerate(x))
+
+
+def backwards(program, x):
+    """The same motion from its end to its start, which takes as long."""
+    if program == "velocity_state":
+        return -x[2], x[3], -x[0], x[1], *x[4:]
+    return x[0], x[2], x[1], *x[3:]
+
+
+def in_other_units(program, x, length, clock):
+    """The case with every length times 2^length and every time times 2^clock, or None where that rounds a number or takes a limit
+    out of its range."""
+    y = tuple(math.ldexp(v, length - k * clock) for v, k in zip(x, CLOCK[program]))
+    exact = all(math.ldexp(w, k * clock - length) == v for v, w, k in zip(x, y, CLOCK[program]))
+    limits = y[-(3 if program == "position_jerk_state" else 2):]
+    return y if exact and all(1e-6 <= limit < 1e9 for limit in limits) else None
+
+
+class LeastTimes(unittest.TestCase):
+    """The references that the strict checker decides with."""
+    COMPARE = {"velocity_state": common.compare_velocity_state_time, "position_state": common.compare_position_state_time,
+               "position_jerk_state": common.compare_position_jerk_state_time}
+    LEAST = {"velocity_state": common.velocity_state_t_star, "position_state": common.position_state_t_star,
+             "position_jerk_state": common.position_jerk_state_t_star_dec}
+
+    def test_known_ones(self):
+        for program, x, shorter, best in PAST_THE_JUMP + RUCKIG_SHORTER:
+            with self.subTest(program=program, x=x):
+                self.assertLess(self.COMPARE[program](Q(shorter), *map(Q, x)), 0)
+                if best is None:
+                    self.assertLess(self.COMPARE[program](common.T_HI, *map(Q, x)), 0)
+                else:
+                    self.assertAlmostEqual(float(self.LEAST[program](*x)), best, delta=1e-15 * best)
+        self.assertGreaterEqual(common.compare_position_jerk_state_time(common.T_HI, *map(Q, BELOW_THE_CAP)), 0)
+        self.assertAlmostEqual(float(7000 - common.position_jerk_state_t_star(*BELOW_THE_CAP)), 1.540e-12, delta=1e-15)
+
+    def test_every_form_takes_as_long(self):
+        rng = random.Random(1)
+        known = {program: [x for name, x, *_ in PAST_THE_JUMP + RUCKIG_SHORTER if name == program] for program in SIGNED}
+        drawn = {"velocity_state": range_test.velocity_state_random_cases(rng, 60), "position_state": range_test.position_state_random_cases(rng, 60),
+                 "position_jerk_state": [args for _, args in cases.position_jerk_state_cases(60)][-60:]}
+        for program, compare in self.COMPARE.items():
+            seen = 0
+            for x in known[program] + drawn[program]:
+                if stress.error_of(program, KINDS[program], x):
+                    continue
+                probe = Q(float(self.LEAST[program](*x)))
+                want = compare(probe, *map(Q, x))
+                forms = [(mirrored(program, x), 1), (backwards(program, x), 1), (in_other_units(program, x, 3, 2), 4)]
+                for y, factor in forms:
+                    if y:
+                        seen += 1
+                        self.assertEqual(compare(probe * factor, *map(Q, y)), want, (program, x, y))
+            self.assertGreater(seen, 100, program)
+
+
+@unittest.skipUnless(all((BINS / name).exists() for name in MOVING), "no binaries in build/bins")
+class MovingStates(unittest.TestCase):
+    """Targets next to a jump of the least time, and least times next to the cap, for the moving-state solvers."""
+
+    def ask(self, program, *x):
+        """(status, duration) of an answer that the strict checker accepts, also mirrored, from its end to its start and in other
+        units of length and time."""
+        x = tuple(map(float, x))
+        forms = [("as it is", x, 1), ("mirrored", mirrored(program, x), 1), ("backwards", backwards(program, x), 1)]
+        forms += [(f"length 2^{length}, time 2^{clock}", in_other_units(program, x, length, clock), Q(2)**clock)
+                  for length in range(-20, 21) for clock in range(-6, 7) if length or clock]
+        forms = [form for form in forms if form[1]]
+        found = self.answers(program, [y for _, y, _ in forms])
+        status, time = found[0]
+        self.assertEqual(found[1], found[0])
+        for (how, y, factor), (again, seconds) in zip(forms, found):
+            # Another clock takes a duration, or the least time that is refused, across 7000 s.
+            if factor != 1 and not (status == "ok" and time * max(factor, 1) < 6000):
+                continue
+            with self.subTest(program=program, x=x, how=how):
+                self.assertEqual(again, status)
+                if status == "ok":
+                    least = 8 * max(factor, 1) + (factor / Q(x[-1]) + 1 / Q(y[-1]) if program == "position_jerk_state" else 0)
+                    self.assertLessEqual(abs(seconds - time * factor), 9 * Q(1, 2**52) * max(seconds, time * factor) + least * common.ETA)
+        return status, time
+
+    def answers(self, program, inputs):
+        """(status, duration) of answers that the strict checker accepts."""
+        cases = [(KINDS[program], x) for x in inputs]
+        rows, lost, _ = stress.answers(BINS / PROGRAM.get(program, program), [stress.line(program, i, case) for i, case in enumerate(cases)], 60)
+        self.assertFalse(lost)
+        found = []
+        for i, case in enumerate(cases):
+            row = rows[str(i)]
+            stress.check_row(program, case, row)
+            found.append((row[0], stress.duration(program, case, row) if row[0] == "ok" else None))
+        return found
+
+    def test_an_ordinary_motion_in_every_form(self):
+        self.assertEqual(self.ask("velocity_state", 0, 0, 1, 0, 1, 1), ("ok", 2.0))
+        self.assertEqual(self.answers("velocity_state", [(0, 0, 0.5, 0, 0.25, 0.125)]), [("ok", 4.0)])
+        self.assertEqual(in_other_units("velocity_state", (0.0, 0.0, 1.0, 0.0, 1.0, 1.0), 0, 1), (0, 0, 0.5, 0, 0.25, 0.125))
+        self.assertAlmostEqual(self.ask("position_state", 1, 0.5, -0.25, 1, 1)[1], 1.90625, 12)
+        self.assertGreater(self.ask("position_jerk_state", 1, 0.5, -0.25, 1, 1, 1)[1], 2)
+
+    def test_past_a_jump_by_a_rounding_the_direct_ramp_is_the_answer(self):
+        for program, x, short, _ in PAST_THE_JUMP:
+            with self.subTest(program=program, x=x):
+                status, time = self.ask(program, *x)
+                self.assertEqual(status, "ok")
+                self.assertAlmostEqual(time, short, delta=1e-10 if short == 200 else 1e-14 * short)
+
+    def test_two_steps_back_and_far_past_the_jump(self):
+        near = up(up(0.015))
+        for program, x in (("position_state", (None, 0.1, 0.2, 1, 1)), ("velocity_state", (0, 0.1, None, 0.2, 1, 1))):
+            with self.subTest(program=program):
+                back, past = (self.ask(program, *(d if v is None else v for v in x))[1] for d in (near, 0.015 - 1e-15))
+                self.assertLess(back, 0.1 * (1 + 1e-12))
+                self.assertAlmostEqual(past, 0.5, delta=1e-6)
+
+    def test_where_ruckig_is_shorter_for_another_reason(self):
+        for program, x, *_ in RUCKIG_SHORTER:
+            with self.subTest(program=program, x=x):
+                self.assertEqual(self.ask(program, *x)[0], "ok")
+
+    def test_the_cap_and_the_limits(self):
+        for program, x, status in (
+                ("position_jerk_state", BELOW_THE_CAP, "ok"),
+                ("position_jerk_state", (7001, 0.5, 0.5, 1, 1, 1), TOO_LONG),
+                ("position_state", (1, up(1.0), 0, 1, 1), INVALID),
+                ("velocity_state", (0, up(1.0), 1, 0, 1, 1), INVALID),
+                ("position_jerk_state", (1, up(1.0), 0, 1, 1, 1), INVALID)):
+            with self.subTest(program=program, x=x):
+                self.assertEqual(self.ask(program, *x)[0], status)
 
 
 if __name__ == "__main__":

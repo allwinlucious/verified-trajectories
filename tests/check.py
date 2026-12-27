@@ -9,42 +9,28 @@ quantity. Oracle comparisons use the 50- or 80-digit Decimal references and
 list the known differences where Ruckig's API differs from a spec.
 """
 import argparse
+import itertools
 import math
-import os
-import random
 import sys
-import tempfile
 from collections import Counter, defaultdict
-from contextlib import redirect_stdout
-from decimal import Decimal, Underflow, localcontext
+from decimal import Decimal, localcontext
 from fractions import Fraction as Q
-from io import StringIO
 
 from common import (
-    A_TOL, DECIMAL, END_TOL, EPS, ERRORS, ETA, INVALID,
-    KINDS, L_LO, LIMIT_TOL, OPT_ULPS, PJERK_PEAK,
-    PJGENERAL_EXAMPLES, PJGENERAL_EPS, PJSTATE_EXAMPLES, PJSTATE_KNOWN,
-    POSITION_PEAK, POSITION_STILL, REL_TOL, RUCKIG_A_TOL, RUCKIG_RANGE,
-    RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS, T_HI,
-    T_LO, TOO_LONG, U, ULP, WIDE_L_HI, WIDTHS, _compare_root_sum,
-    _t_star_dec, axis_t_star, blocked_interval, brake_closed_form_dec,
-    brake_construction, brake_error, brake_residual, brake_t_star, capacity,
-    check_least, check_optimal, cmp, compare_brake_time,
+    A_TOL, ERRORS, ETA, INVALID, KINDS, LIMIT_TOL, OPT_ULPS, PJERK_PEAK, PJGENERAL_EPS,
+    PJGENERAL_EXAMPLES, PJSTATE_EXAMPLES, PJSTATE_KNOWN, POSITION_PEAK, POSITION_STILL, REL_TOL,
+    RUCKIG_A_TOL, RUCKIG_RANGE, RUCKIG_V_TOL, SYNC_BLOCKED_AXIS, SYNC_KNOWN_AXIS, SYNC_REST_AXIS,
+    TOO_LONG, T_HI, U, ULP, WIDTHS, axis_t_star, blocked_interval, brake_closed_form_dec, brake_construction, brake_error,
+    brake_residual, capacity, check_least, check_optimal, cmp, compare_brake_time,
     compare_position_jerk_time, compare_position_state_time, compare_ramp_time,
-    compare_velocity_state_time, contact_times, crossing, d_max, d_min, d_ramp,
-    direct_branch, dv_residual_q, integral_G_dec, integral_H_dec,
-    is_feasible, jerk_t_r, jerk_t_star, numbers, position_error,
-    position_jerk_error, position_jerk_state_displacement_bounds,
-    position_jerk_state_t_star,
-    position_state_error, position_state_t_star, position_state_t_star_with_shape,
-    position_state_tolerances, profile_phases_dec, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_pace,
-    pjgeneral_replay, pjgeneral_within,
-    pjgeneral_t_star, position_jerk_general_error, ramp_side, ramp_t_star, rounded_down_tolerances,
-    require, roots, rows, scurve_error, scurve_t_star_dec, stop_optimum,
-    stop_t_opt, sync_displacement_bounds, sync_feasible, t_sync, two_ramps,
-    upper_envelope_area, upper_times, velocity_error, velocity_state_error,
-    velocity_state_t_star, velocity_state_tolerances, velocity_t_star,
-    velocity_tolerance,
+    compare_velocity_state_time, d_max, d_min, d_ramp, direct_branch, dv_residual_q, integral_G_dec, integral_H_dec, is_feasible, jerk_t_star,
+    numbers, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay, pjgeneral_t_star,
+    pjgeneral_within, position_error, position_jerk_error, position_jerk_general_error,
+    position_jerk_state_displacement_bounds, position_jerk_state_t_star, position_state_error,
+    position_state_t_star, position_state_t_star_with_shape, position_state_tolerances, profile_phases_dec, ramp_side,
+    ramp_t_star, require, roots, rounded_down_tolerances, rows, scurve_error, scurve_t_star_dec, stop_t_opt,
+    sync_feasible, t_sync, upper_times, velocity_error, velocity_state_error, velocity_state_t_star,
+    velocity_state_tolerances, velocity_t_star, velocity_tolerance,
 )
 from phases import integrate
 
@@ -292,6 +278,17 @@ def position_jerk_general_result(case, status, fields):
     return time, *pjgeneral_nearby(exact, time, fields)
 
 
+PROFILES = {
+    "position": position_result,
+    "scurve": scurve_result,
+    "position_jerk": position_jerk_result,
+    "brake": brake_result,
+    "velocity_state": velocity_state_result,
+    "position_state": position_state_result,
+    "position_jerk_general": position_jerk_general_result,
+}
+
+
 def check_profiles(program, cases_path, results_path):
     cases = read_cases(cases_path, program)
     seen = set()
@@ -303,20 +300,7 @@ def check_profiles(program, cases_path, results_path):
             require(len(tokens) == 1 + WIDTHS[program], "incorrect output width")
             status = tokens[0]
             fields = numbers(tokens[1:])
-            if program == "scurve":
-                scurve_result(cases[case_id], status, fields)
-            elif program == "position":
-                position_result(cases[case_id], status, fields)
-            elif program == "position_jerk":
-                position_jerk_result(cases[case_id], status, fields)
-            elif program == "brake":
-                brake_result(cases[case_id], status, fields)
-            elif program == "velocity_state":
-                velocity_state_result(cases[case_id], status, fields)
-            elif program == "position_state":
-                position_state_result(cases[case_id], status, fields)
-            else:
-                position_jerk_general_result(cases[case_id], status, fields)
+            PROFILES[program](cases[case_id], status, fields)
         except (ValueError, OverflowError) as error:
             raise ValueError(f"{results_path}:{lineno} ({case_id}): {error}") from error
     missing = cases.keys() - seen
@@ -515,385 +499,8 @@ def check_velocity_file(cases_path, results_path, ruckig, name="Implementation")
     return report, worst, len(cases), velocity_markdown(name, report, worst, len(cases))
 
 
-L_HI = WIDE_L_HI
-t_star = velocity_t_star
-expected_error = velocity_error
-markdown = velocity_markdown
-read_velocity_results = read_velocity_results
-read_results = read_velocity_results
-
-
-# Rest-to-rest position / jerk-limited velocity oracle (spec/position-1dof.md, spec/jerk-velocity-1dof.md).
-
-def check_duration_oracle(problem, cases_path, results_path, name="Implementation"):
-    cases = {}
-    for line in open(cases_path):
-        if line.startswith("#") or not line.strip():
-            continue
-        i, _, x1, x2, x3, x4, _ = line.split()
-        if problem == "position":
-            cases[i] = (float(x1), float(x2), float(x3), float(x1))
-        else:
-            cases[i] = (abs(float(x2) - float(x1)), float(x3), float(x4), float(x2))
-    reach, peak = (("covers D within 1e-8", "peak velocity ≤ v_max") if problem == "position"
-                   else ("reaches vf within 1e-8", "peak |acceleration| ≤ a_max"))
-    checks = {k: [0, []] for k in ("returns a profile", reach, peak,
-                                    f"|T − T*| ≤ {4} ulp · T*")}
-    worst, skipped, notes = (0.0, None), 0, []
-
-    def check_item(name_, ok, i, detail):
-        checks[name_][0] += 1
-        if not ok:
-            checks[name_][1].append((i, detail))
-
-    for line in open(results_path):
-        i, result, t, v_peak, p_end = line.split()
-        D, v_max, a_max, target = cases[i]
-        ts = ramp_t_star(D, v_max, a_max)
-        if ts > Decimal(RUCKIG_RANGE):
-            skipped += 1
-            continue
-        t, v_peak, p_end = float(t), float(v_peak), float(p_end)
-        check_item("returns a profile", int(result) >= 0, i, f"code={result}")
-        if int(result) < 0:
-            continue
-        check_item(reach, abs(p_end - target) < 1e-8, i, f"error={abs(p_end - target):.3g}")
-        over = abs(v_peak) - v_max
-        if 4 * ULP * v_max < over <= 1e-12:
-            notes.append((i, f"peak={v_peak!r}, over the limit by {over:.3g}"))
-            over = 0.0
-        check_item(peak, over <= 4 * ULP * v_max, i, f"peak={v_peak!r}")
-        if ts > 0:
-            ulps = float(abs(Decimal(t) - ts) / ts) / ULP
-            worst = max(worst, (ulps, i), key=lambda pair: pair[0])
-            check_item(f"|T − T*| ≤ {4} ulp · T*", ulps <= 4, i, f"{ulps:.2f} ulp")
-    spec = "position-1dof.md" if problem == "position" else "jerk-velocity-1dof.md"
-    lines = [f"# {name} against spec/{spec}", "", f"{len(cases)} cases, {skipped} outside "
-             "the accepted range (a duration above 7e3 s), not compared.", "",
-             "| Guarantee | Checked | Failed |", "|---|---:|---:|"]
-    lines += [f"| {k} | {n} | {len(f)} |" for k, (n, f) in checks.items()]
-    lines += ["", f"Worst distance from the exact optimal time: {worst[0]:.2f} ulp (case {worst[1]}).", ""]
-    for k, (_, f) in checks.items():
-        if f:
-            lines += [f"## Failed: {k} ({len(f)})", ""] + [f"- `{i}` {d}" for i, d in f[:8]] + [""]
-    if notes:
-        lines += [f"## Known difference: over the limit, within the 1e-12 comparison tolerance ({len(notes)})", ""]
-        lines += [f"- `{i}` {d}" for i, d in notes[:8]] + [""]
-    failed = any(f for _, f in checks.values())
-    return failed, "\n".join(lines)
-
-
-# Rest-to-rest jerk-limited position oracle (spec/position-jerk-1dof.md).
-
-def check_position_jerk_oracle(cases_path, results_path):
-    cs = {}
-    for line in open(cases_path):
-        if not line.startswith("#"):
-            i, _, D, v, a, j, _ = line.split()
-            cs[i] = tuple(map(float, (D, v, a, j)))
-    n = skipped = fails = 0
-    worst = (0.0, None)
-    for line in open(results_path):
-        i, result, t, v_mid, p_end = line.split()
-        D, v, a, j = cs[i]
-        ts, vp = jerk_t_star(D, v, a, j)
-        if float(ts) > RUCKIG_RANGE:
-            skipped += 1
-            continue
-        n += 1
-        ok = int(result) >= 0 and abs(float(p_end) - D) < 1e-8 and abs(float(v_mid)) <= v * (1 + 1e-12)
-        ulps = float(abs(Decimal(t) - ts) / ts) / ULP if ts > 0 else 0.0
-        if ulps > worst[0]:
-            worst = (ulps, i)
-        if not ok or ulps > 1e3:
-            fails += 1
-            if fails <= 10:
-                print("differs:", i, result, t, float(ts), f"{ulps:.3g} ulp", "D v a j =", D, v, a, j)
-    print(f"{n} rest-to-rest moves under jerk limits ({skipped} beyond the 7e3 s accepted cap), {fails} differ "
-          f"from the spec's T* by more than 1e3 ulp or miss the target.")
-    print(f"Worst distance from T*: {worst[0]:.3g} ulp (case {worst[1]}).")
-    return fails
-
-
-# Braking oracle (spec/brake-1dof.md), including the envelope optimum comparison.
-
-def check_brake_oracle(cases_path, results_path):
-    cs = {}
-    for line in open(cases_path):
-        if not line.startswith("#"):
-            i, _, v0, a0, a_max, j, v_max = line.split()
-            cs[i] = tuple(map(float, (v0, a0, a_max, j, v_max)))
-            # Ruckig knows no speed limit here, and would stop from a state that has no stop within it.
-            require(brake_error(cs[i]) is None, f"{i}: the spec has no stop from this state")
-    n = fails = errors = 0
-    worst_bound = worst_ours = 0.0
-    for line in open(results_path):
-        i, result, t, a_end, v_end = line.split()
-        v0, a0, a_max, j, v_max = cs[i]
-        if int(result) < 0:
-            errors += 1
-            continue
-        t = float(t)
-        bound = v_max / a_max + 2 * a_max / j
-        ours = brake_construction(v0, a0, a_max, j)
-        n += 1
-        if t > bound * (1 + 1e-12) or ours > bound * (1 + 1e-12):
-            fails += 1
-            print("over the bound:", i, t, ours, bound)
-        worst_bound = max(worst_bound, t / bound)
-        worst_ours = max(worst_ours, ours / t if t > 0 else 1.0)
-    print(f"{n} stops checked, {errors} Ruckig errors, {fails} over the proved bound.")
-    print(f"Ruckig's optimal stop uses at most {100 * worst_bound:.4f}% of the bound.")
-    print(f"The proof's two-phase stop is at most {worst_ours:.3f}x as long as Ruckig's optimal stop.")
-
-    n = bad = 0
-    worst = (0.0, None)
-    for line in open(results_path):
-        i, result, t, _, _ = line.split()
-        v0, a0, A, j, v_max = cs[i]
-        t = float(t)
-        T = stop_t_opt(v0, a0, A, j, v_max / A + 2 * A / j)
-        n += 1
-        rel = abs(T - t) / max(t, 1e-300) if T is not None else float("inf")
-        if rel > worst[0]:
-            worst = (rel, i)
-        if rel > 1e-8:
-            bad += 1
-            if bad <= 8:
-                print("differs:", i, "ruckig", t, "envelope", T, "state", v0, a0, A, j)
-    print(f"{n} stops: the envelope minimum matches Ruckig's optimal stop time in {n - bad}; "
-          f"worst relative difference {worst[0]:.2e} ({worst[1]}).")
-    return 1 if fails or errors or bad else 0
-
-
-# Velocity from any state oracle (spec/velocity-state-1dof.md).
-
-def evaluate_velocity_state_oracle(cases_path, results_path, verbose=True):
-    cs = {}
-    fails = 0
-    for line in open(cases_path):
-        if line.startswith("#") or not line.strip():
-            continue
-        i, _, v0, a0, vf, af, a_max, j_max = line.split()
-        if i in cs:
-            fails += 1
-            if verbose and fails <= 15:
-                print(f"duplicate case id: {i}")
-            continue
-        cs[i] = tuple(map(float, (v0, a0, vf, af, a_max, j_max)))
-    if not cs:
-        fails += 1
-        if verbose:
-            print(f"no cases found in {cases_path}")
-    seen = set()
-    n = skipped = 0
-    known_discont, known_collapse, known_cancel = [], [], []
-    worst_raw = (0.0, None)
-    worst_scaled = (0.0, None)
-    worst_rand_raw = (0.0, None)
-    for line in open(results_path):
-        if line.startswith("#") or not line.strip():
-            continue
-        i, result, t, a_end, v_end = line.split()
-        if i not in cs:
-            fails += 1
-            if verbose and fails <= 15:
-                print(f"unknown result id: {i}")
-            continue
-        if i in seen:
-            fails += 1
-            if verbose and fails <= 15:
-                print(f"duplicate result id: {i}")
-            continue
-        seen.add(i)
-        v0, a0, vf, af, a_max, j_max = cs[i]
-        dv0_d, da0_d, dvf_d, daf_d, da_d, dj_d = map(Decimal, (v0, a0, vf, af, a_max, j_max))
-        ts = velocity_state_t_star(v0, a0, vf, af, a_max, j_max)
-        if float(ts) > RUCKIG_RANGE:
-            skipped += 1
-            continue
-        n += 1
-        t_f, a_f, v_f = float(t), float(a_end), float(v_end)
-        end_ok = int(result) >= 0 and abs(v_f - vf) < 1e-8 and abs(a_f - af) < 1e-8
-        tmin = abs(daf_d - da0_d) / dj_d
-        ddv_q = abs(dv_residual_q(v0, a0, vf, af, j_max))
-        ddv_tol = Q(1, 10 ** 12) * (1 + abs(Q(a0) + Q(af)) * abs(Q(af) - Q(a0)) / (2 * Q(j_max)))
-        near_direct_discont = (
-            ddv_q <= ddv_tol and ts > tmin + Decimal("1e-6")
-            and abs(Decimal(t) - tmin) <= Decimal("1e-12") * (Decimal(1) + tmin)
-        )
-        if end_ok and near_direct_discont:
-            known_discont.append((i, float(ts), t_f, float(ddv_q)))
-            continue
-        if end_ok and ts > 0 and Decimal(t).is_zero() and ddv_q <= ddv_tol:
-            known_collapse.append((i, float(ts), float(ddv_q)))
-            continue
-        scale = ts + (abs(da0_d) + abs(daf_d)) / dj_d
-        scaled_ulps = float(abs(Decimal(t) - ts) / scale) / ULP if scale > 0 else 0.0
-        raw_ulps = float(abs(Decimal(t) - ts) / ts) / ULP if ts > 0 else 0.0
-        if scaled_ulps > worst_scaled[0]:
-            worst_scaled = (scaled_ulps, i)
-        if raw_ulps > worst_raw[0]:
-            worst_raw = (raw_ulps, i)
-        if "_rand" in i and raw_ulps > worst_rand_raw[0]:
-            worst_rand_raw = (raw_ulps, i)
-        if end_ok and raw_ulps > 10.0 and scaled_ulps <= 4.0:
-            known_cancel.append((i, raw_ulps, scaled_ulps, float(ts), t_f))
-            continue
-        t_ok = (scaled_ulps <= 4.0) if ts > 0 else Decimal(t).is_zero()
-        if not (end_ok and t_ok):
-            fails += 1
-            if verbose and fails <= 15:
-                print(f"differs: {i} res={result} ruckig={t_f!r} T*={float(ts)!r} "
-                      f"raw={raw_ulps:.3g} ulp scaled={scaled_ulps:.3g} ulp "
-                      f"a_end={a_f!r} (af={af!r}) v_end={v_f!r} (vf={vf!r})")
-    missing = [i for i in cs if i not in seen]
-    for i in missing:
-        fails += 1
-        if verbose and fails <= 15:
-            print(f"missing result: {i}")
-    if verbose:
-        print(f"{n} vstate cases checked against Ruckig ({skipped} beyond {RUCKIG_RANGE} s, "
-              f"{len(missing)} missing), {fails} unexpected failures.")
-        print(f"Worst scaled error |T - T*| / (T* + (|a0|+|af|)/j): "
-              f"{worst_scaled[0]:.2f} ulp (case {worst_scaled[1]}).")
-        print(f"Worst raw relative error on random cases: {worst_rand_raw[0]:.2f} ulp (case {worst_rand_raw[1]}); "
-              f"overall (excl. discontinuity/collapse): {worst_raw[0]:.3g} ulp (case {worst_raw[1]}).")
-        print(f"Known difference (direct-ramp jump discontinuity): {len(known_discont)} case(s).")
-        for i, ts_f, t_f, ddv in known_discont[:5]:
-            print(f"  {i}: T*={ts_f:.6g}, ruckig={t_f:.6g}, |dv - dv_direct|={ddv:.3g}")
-        print(f"Known difference (zero-duration collapse): {len(known_collapse)} case(s).")
-        for i, ts_f, ddv in known_collapse[:5]:
-            print(f"  {i}: T*={ts_f:.6g}, ruckig=0, |dv - dv_direct|={ddv:.3g}")
-        print(f"Known difference (cancellation when T* << (|a0|+|af|)/j): {len(known_cancel)} case(s).")
-        for i, ru, su, ts_f, t_f in sorted(known_cancel, key=lambda x: -x[1])[:5]:
-            print(f"  {i}: raw={ru:.3g} ulp, scaled={su:.2f} ulp, T*={ts_f:.6g}, ruckig={t_f:.6g}")
-    return fails
-
-
-# Position from any state oracle (spec/position-state-1dof.md).
-
-def check_position_state_oracle(cases_path, results_path):
-    cs = {}
-    for line in open(cases_path):
-        if not line.startswith("#") and line.strip():
-            i, _, D, v0, vf, v_max, a_max = line.split()[:7]
-            cs[i] = tuple(map(float, (D, v0, vf, v_max, a_max)))
-    n = skipped = fails = outside_band = 0
-    shapes = Counter()
-    known = Counter()
-    worst = (0.0, None)
-    for line in open(results_path):
-        if not line.strip():
-            continue
-        i, result, t, v_end, p_end = line.split()
-        D, v0, vf, v_max, a_max = cs.pop(i)
-        ts, shape = position_state_t_star_with_shape(D, v0, vf, v_max, a_max)
-        if float(ts) > RUCKIG_RANGE:
-            skipped += 1
-            continue
-        n += 1
-        shapes[shape] += 1
-        t_dec = Decimal(t)
-        t_f = float(t)
-        dr = d_ramp(v0, vf, a_max)
-        delta = Decimal(D) - dr
-        near_ramp = abs(delta) <= Decimal("1e-12") * max(Decimal(1), abs(dr))
-        if not near_ramp:
-            outside_band += 1
-        ok_res = int(result) >= 0
-        ok_end = (abs(float(p_end) - D) <= 1e-8 * max(1.0, abs(D))
-                  and abs(float(v_end) - vf) <= 1e-8 * max(1.0, v_max))
-        if not math.isfinite(t_f):
-            ulps = float("nan")
-        elif ts == 0:
-            ulps = 0.0 if t_f == 0.0 else float("inf")
-        else:
-            ulps = float(abs(t_dec - ts) / ts) / ULP
-        if int(result) == -110 and near_ramp and v0 * vf < 0:
-            known["ruckig_-110_at_d_ramp"] += 1
-            continue
-        if ok_res and ok_end and near_ramp and t_dec.is_finite() and not ulps <= 1e3:
-            t_min = abs(Decimal(vf) - Decimal(v0)) / Decimal(a_max)
-            t_min_tol = Decimal("1e-12") * max(Decimal(1), t_min)
-            if v0 * vf > 0 and delta * Decimal(v0) >= 0:
-                if float(ts) == 0.0 and t_f == 0.0:
-                    known["continuous_subnormal_at_d_ramp"] += 1
-                    continue
-                t_long = (abs(Decimal(v0) + Decimal(vf)) + 2 * min(abs(Decimal(v0)), abs(Decimal(vf)))) / Decimal(a_max)
-                if abs(t_dec - t_long) <= Decimal("1e-6") * t_long:
-                    known["long_way_at_d_ramp"] += 1
-                    continue
-            if abs(t_dec - t_min) <= t_min_tol:
-                if v0 * vf > 0 and delta * Decimal(v0) < 0:
-                    known["discontinuity_tol_at_d_ramp"] += 1
-                    continue
-                if v0 * vf == 0:
-                    known["sqrt_singularity_tol_at_d_ramp"] += 1
-                    continue
-        if math.isfinite(ulps) and ulps > worst[0]:
-            worst = (ulps, i)
-        if not ok_res or not ok_end or not ulps <= 1e3:
-            fails += 1
-            if fails <= 15:
-                print(f"differs: {i} [{shape}] res={result} ruckig={t} spec={float(ts):.17g} "
-                      f"({ulps:.3g} ulp) D={D} v0={v0} vf={vf} v_max={v_max} a_max={a_max} "
-                      f"p_end={p_end} v_end={v_end}")
-    print(f"{n} position-state cases checked ({outside_band} outside D ≈ D_ramp band, "
-          f"{skipped} beyond the 7e3 s accepted cap), {fails} unexpected diffs.")
-    print("Shapes:", dict(sorted(shapes.items())))
-    if known:
-        print("Known differences at D ≈ D_ramp:", dict(sorted(known.items())))
-    print(f"Worst distance from T* (excluding known D ≈ D_ramp differences): {worst[0]:.3g} ulp (case {worst[1]}).")
-    if n == 0:
-        print("no cases checked.")
-    if cs:
-        print(f"{len(cs)} cases have no result.")
-    return fails, len(cs), n
-
-
-def check_position_state_feasible(cases_path, results_path):
-    cs = {}
-    for line in open(cases_path):
-        if not line.startswith("#") and line.strip():
-            i, _, D, v0, vf, v_max, a_max, md = line.split()
-            cs[i] = tuple(map(float, (D, v0, vf, v_max, a_max, md)))
-    n = fails = 0
-    worst = 0.0
-    for line in open(results_path):
-        if not line.strip():
-            continue
-        i, result, t, v_end, p_end = line.split()
-        D, v0, vf, v_max, a_max, md = cs.pop(i)
-        ts = position_state_t_star(D, v0, vf, v_max, a_max)
-        blk = blocked_interval(D, v0, vf, v_max, a_max)
-        md_d = Decimal(md)
-        expected = max(ts, md_d)
-        if blk is not None and blk[0] < expected < blk[1]:
-            expected = blk[1]
-        n += 1
-        t_dec = Decimal(t)
-        rel = (float(abs(t_dec - expected) / max(expected, Decimal("1e-30")))
-               if t_dec.is_finite() else float("nan"))
-        if math.isfinite(rel):
-            worst = max(worst, rel)
-        ok_end = (abs(float(p_end) - D) <= 1e-8 * max(1.0, abs(D))
-                  and abs(float(v_end) - vf) <= 1e-8 * max(1.0, v_max))
-        if int(result) < 0 or not ok_end or not rel <= 1e-10:
-            fails += 1
-            if fails <= 10:
-                print(f"feas differs: {i} res={result} ruckig={t} expected={float(expected):.17g} "
-                      f"rel={rel:.2e} p_end={p_end} v_end={v_end}")
-    print(f"{n} prescribed-duration cases checked against blocked-interval formula, {fails} differ (worst rel {worst:.2e}).")
-    if n == 0:
-        print("no cases checked.")
-    if cs:
-        print(f"{len(cs)} cases have no result.")
-    return fails, len(cs), n
-
-
 # ---------------------------------------------------------------------------
-# Moving-state and general oracle comparisons (input iterables for tests)
+# Ruckig's answers against the least durations of the specs
 # ---------------------------------------------------------------------------
 
 def parse_rows(lines):
@@ -908,246 +515,192 @@ def parse_rows(lines):
     return out
 
 
-def verify_pjstate_reference(tag, args, check_bounds):
-    d, v0, vf, v, a, j = args
-    t = position_jerk_state_t_star(*args)
-    assert t == position_jerk_state_t_star(-d, -v0, -vf, v, a, j), (tag, args, "mirror")
-    assert t == position_jerk_state_t_star(d, vf, v0, v, a, j), (tag, args, "time reversal")
-    if v0 == vf == 0:
-        expected, _ = jerk_t_star(abs(d), v, a, j)
-        assert abs(t - expected) < Decimal("1e-30"), (tag, args, t, expected)
-    if check_bounds:
-        lower, upper = position_jerk_state_displacement_bounds(t, v0, vf, v, a, j)
-        assert min(abs(Decimal(d) - lower), abs(Decimal(d) - upper)) < Decimal("1e-30")
-        for factor in (Decimal("0.5"), Decimal("0.999999")):
-            shorter = position_jerk_state_displacement_bounds(t * factor, v0, vf, v, a, j)
-            assert t == 0 or shorter is None or not shorter[0] <= Decimal(d) <= shorter[1], (tag, args)
-    return t
+def matched(case_lines, result_lines):
+    """Requires cases, exactly one result for each, and finite numbers in every motion that Ruckig returned."""
+    cases, results = parse_rows(case_lines), parse_rows(result_lines)
+    require(bool(cases), "no cases")
+    odd = sorted(cases.keys() ^ results.keys())
+    require(not odd, f"{len(odd)} missing or unknown result(s), first ID {odd[0] if odd else ''}")
+    for key, (code, *fields) in results.items():
+        require(int(code) < 0 or all(math.isfinite(float(x)) for x in fields), f"{key}: nonfinite number")
+    return cases, results
 
 
-def compare_position_jerk_state_ruckig(case_lines, result_lines, verbose=True):
-    cases = parse_rows(case_lines)
-    results = parse_rows(result_lines) if result_lines is not None else None
-    if not cases:
-        raise ValueError("empty case file")
-    if results is not None and cases.keys() != results.keys():
-        raise ValueError(f"missing or unknown result ids: {sorted(cases.keys() ^ results.keys())[:10]}")
-    fails = known = 0
-    worst = worst_other = (Decimal(0), "")
-    for i, (key, (kind, *values)) in enumerate(cases.items()):
-        args = tuple(map(float, values))
-        d, v0, vf, v, a, j = args
-        if (kind != "pjstate" or not all(map(math.isfinite, args)) or min(v, a, j) <= 0
-                or max(abs(v0), abs(vf)) > v):
-            raise ValueError(f"invalid pjstate case: {key}")
-        t = verify_pjstate_reference(key, args, i < 160)
-        if results is None:
+BEYOND = "beyond the accepted 7000 s, not compared"
+UNSOLVED = "next to D_ramp: error -110"
+
+
+def close(pairs, tolerance=1e-8):
+    return all(abs(x - y) < tolerance for x, y in pairs)
+
+
+# Each judge gets the case, Ruckig's code, its duration and the rest of its row. It returns the least duration, whether
+# everything but the duration is right, how far the duration may be off (as a share of the least one), and the name of a
+# difference that the spec lists.
+
+def judge_ramp(case, code, t, ends, travel, speed, limit, target):
+    peak, end = ends
+    over = max(4 * ULP * limit, 1e-12)   # Ruckig compares with 1e-12
+    return ramp_t_star(travel, limit, speed), close([(end, target)]) and abs(peak) - limit <= over, 4 * ULP, None
+
+
+def judge_position(case, code, t, ends):
+    distance, v_max, a_max, *_ = case
+    return judge_ramp(case, code, t, ends, distance, a_max, v_max, distance)
+
+
+def judge_scurve(case, code, t, ends):
+    v0, vf, a_max, j_max, _ = case
+    return judge_ramp(case, code, t, ends, abs(vf - v0), j_max, a_max, vf)
+
+
+def judge_position_jerk(case, code, t, ends):
+    distance, v_max, a_max, j_max, _ = case
+    middle, end = ends
+    right = close([(end, distance)]) and abs(middle) <= v_max * (1 + 1e-12)
+    return jerk_t_star(distance, v_max, a_max, j_max)[0], right, 1e3 * ULP, None
+
+
+def judge_brake(case, code, t, ends):
+    v0, a0, a_max, j, v_max = case
+    # Ruckig knows no speed limit here, and would stop from a state that has no stop within it.
+    require(brake_error(case) is None, "the spec has no stop from this state")
+    bound = v_max / a_max + 2 * a_max / j
+    proved = max(float(t), brake_construction(v0, a0, a_max, j)) <= bound * (1 + 1e-12)
+    least = stop_t_opt(v0, a0, a_max, j, bound)
+    return Decimal(least or 0), proved and least is not None, 1e-8, None
+
+
+def judge_velocity_state(case, code, t, ends):
+    v0, a0, vf, af, _, j = case
+    a_end, v_end = ends
+    best, known = velocity_state_t_star(*case), None
+    right = close([(v_end, vf), (a_end, af)])
+    direct = abs(Decimal(af) - Decimal(a0)) / Decimal(j)
+    scale = best + (abs(Decimal(a0)) + abs(Decimal(af))) / Decimal(j)
+    if right and best > 0 and abs(dv_residual_q(v0, a0, vf, af, j)) <= Q(1, 10**12) * (
+            1 + abs(Q(a0) + Q(af)) * abs(Q(af) - Q(a0)) / (2 * Q(j))):
+        if best > direct + Decimal("1e-6") and abs(t - direct) <= Decimal("1e-12") * (1 + direct):
+            known = "at the jump of the least time: the direct ramp"
+        elif t == 0:
+            known = "at the jump of the least time: no motion"
+    if right and best > 0 and not known and abs(t - best) > 10 * Decimal(ULP) * best and abs(t - best) <= 4 * Decimal(ULP) * scale:
+        known = "cancellation: within 4 ulp of T* + (|a0| + |af|)/j"
+    return best, right, float(4 * Decimal(ULP) * scale / best) if best else 0, known
+
+
+def judge_position_state(case, code, t, ends):
+    distance, v0, vf, v_max, a_max = case
+    v_end, p_end = ends
+    best, ramp = position_state_t_star(*case), d_ramp(v0, vf, a_max)
+    right = abs(p_end - distance) <= 1e-8 * max(1, abs(distance)) and abs(v_end - vf) <= 1e-8 * max(1, v_max)
+    past, known = Decimal(distance) - ramp, None
+    if abs(past) <= Decimal("1e-12") * max(1, abs(ramp)):
+        if code == -110 and v0 * vf < 0:
+            known = UNSOLVED
+        elif code >= 0 and right and abs(t - best) > 1000 * Decimal(ULP) * best:
+            direct = abs(Decimal(vf) - Decimal(v0)) / Decimal(a_max)
+            ahead = past * Decimal(v0) >= 0
+            least = min(abs(Decimal(v0)), abs(Decimal(vf)))
+            around = (abs(Decimal(v0) + Decimal(vf)) + 2 * least) / Decimal(a_max)
+            straight = abs(t - direct) <= Decimal("1e-12") * max(1, direct)
+            if v0 * vf > 0 and ahead and float(best) == 0 == t:
+                known = "next to D_ramp: T* below the numbers of binary64"
+            elif v0 * vf > 0 and ahead and abs(t - around) <= Decimal("1e-6") * around:
+                known = "next to D_ramp: the long way"
+            elif v0 * vf > 0 and not ahead and straight:
+                known = "next to D_ramp: the direct ramp across the jump"
+            elif v0 * vf == 0 and straight:
+                known = "next to D_ramp: the direct ramp instead of a root"
+    return best, right, 1e3 * ULP, known
+
+
+def judge_position_state_feasible(case, code, t, ends):
+    *case, asked = case
+    best, right, _, _ = judge_position_state(case, code, t, ends)
+    least, gap = max(best, Decimal(asked)), blocked_interval(*case)
+    return gap[1] if gap is not None and gap[0] < least < gap[1] else least, right, 1e-10, None
+
+
+def judge_position_jerk_state(case, code, t, ends):
+    d, v0, vf, v, a, j = case
+    middle, end = ends
+    require(all(map(math.isfinite, case)) and min(v, a, j) > 0 and max(abs(v0), abs(vf)) <= v, "invalid case")
+    best, known = position_jerk_state_t_star(*case), None
+    require(best == position_jerk_state_t_star(-d, -v0, -vf, v, a, j) == position_jerk_state_t_star(d, vf, v0, v, a, j),
+            "the reference has another duration for the mirrored or the reversed case")
+    require(v0 or vf or abs(best - jerk_t_star(abs(d), v, a, j)[0]) < Decimal("1e-30"), "not the duration from rest to rest")
+    if case in PJSTATE_KNOWN and all(math.isclose(x, y, rel_tol=1e-14) for x, y in zip((float(t), middle), PJSTATE_KNOWN[case])):
+        known = "listed with its answer"
+    return best, close([(end, d)]) and abs(middle) <= v * (1 + 1e-12), REL_TOL, known
+
+
+def judge_position_jerk_general(case, code, t, ends):
+    d, *_, v, _, _ = case
+    middle, end = ends
+    still = case == (0, 0, 1, 0, 1, 1, 1, 1) and t == 4 and middle == end == 0
+    return (pjgeneral_t_star(*case), close([(end, d)]) and abs(middle) <= v * (1 + 1e-12), REL_TOL,
+            "T* = 0 between equal states" if still else None)
+
+
+def judge_sync(case, code, t, ends):
+    count, *numbers_ = case
+    axes = [tuple(numbers_[i:i + 8]) for i in range(0, len(numbers_), 8)]
+    require(count == len(axes) > 0 and len(numbers_) == 8 * count and len(ends) == 3 * count, "bad number of axes")
+    right = close(zip(ends, (x for axis in axes for x in (axis[0], axis[3], axis[4]))))
+    best = Decimal(str(t_sync(axes)[0]))
+    still = (best == 0 and t == 4 and SYNC_KNOWN_AXIS in axes
+             and all(axis[0] == 0 and axis[1] == axis[3] and axis[2] == axis[4] for axis in axes))
+    return best, right, REL_TOL, "T* = 0 between equal states" if still else None
+
+
+# The judge, the kind of its cases, and whether Ruckig was asked beyond 7000 s.
+JUDGES = {
+    "position": (judge_position, "position", True),
+    "scurve": (judge_scurve, "jerk", True),
+    "position_jerk": (judge_position_jerk, "position", True),
+    "brake": (judge_brake, "brake", False),
+    "velocity_state": (judge_velocity_state, "vstate", True),
+    "position_state": (judge_position_state, "pstate", True),
+    "position_state_feasible": (judge_position_state_feasible, "pstate", False),
+    "position_jerk_state": (judge_position_jerk_state, "pjstate", False),
+    "position_jerk_general": (judge_position_jerk_general, "pjgeneral", False),
+    "sync": (judge_sync, "sync", False),
+}
+
+
+def against_ruckig(program, case_lines, result_lines, show=10, strict=False):
+    """The number of Ruckig's answers that differ from the spec and are not among its known differences. A strict run has to
+    compare at least one."""
+    judge, kind, bounded = JUDGES[program]
+    cases, results = matched(case_lines, result_lines)
+    known, worst, failures = Counter(), (0.0, ""), 0
+    for key, (named, *fields) in cases.items():
+        require(named == kind, f"{key}: wrong kind")
+        case = tuple(map(float, fields))
+        code, t, *ends = results[key]
+        t = Decimal(float(t))
+        best, right, limit, note = judge(case, int(code), t, [*map(float, ends)])
+        require(best >= 0, f"{key}: negative reference duration")
+        if bounded and best > Decimal(RUCKIG_RANGE):
+            note = BEYOND
+        right = right and int(code) in (0, 1)
+        if note in (BEYOND, UNSOLVED) or note and right:
+            known[note] += 1
+            if show and known[note] <= 3 and note != BEYOND:
+                print(f"Known difference, {note}: {key} Ruckig={t:.17g} T*={best:.17g}")
             continue
-        code, duration, v_mid, p_end = results[key]
-        actual = Decimal(float(duration))
-        ok = (int(code) in (0, 1) and actual.is_finite() and actual >= 0
-              and abs(float(v_mid)) <= v * (1 + 1e-12) and abs(float(p_end) - d) < 1e-8)
-        relative = abs(actual - t) / t if t and actual.is_finite() else Decimal("Infinity")
-        if t:
-            worst = max(worst, (relative, key))
-        if ok and args in PJSTATE_KNOWN:
-            time, mid = PJSTATE_KNOWN[args]
-            if math.isclose(float(actual), time, rel_tol=1e-14) and math.isclose(float(v_mid), mid, rel_tol=1e-14):
-                known += 1
-                if verbose:
-                    print(f"Known difference: {key} Ruckig={duration}, T*={t:.17g}.")
-                continue
-        if t:
-            worst_other = max(worst_other, (relative, key))
-        if ok and (relative <= REL_TOL if t else actual == 0):
-            continue
-        fails += 1
-        if verbose and fails <= 15:
-            print(f"differs: {key} {results[key]} T*={t:.17g} inputs={args}")
-    if verbose:
-        print(f"{len(cases)} pjstate cases passed the Decimal reference checks.")
-        if results is not None:
-            print(f"Ruckig: {known} known differences, {fails} unexpected failures.")
-            if worst[1]:
-                print(f"Worst relative error for T* > 0: {worst[0]:.6g} ({worst[1]}).")
-            if worst_other[1] and worst_other != worst:
-                print(f"Excluding known differences: {worst_other[0]:.6g} ({worst_other[1]}).")
-    return fails
-
-
-def compare_position_jerk_general_ruckig(case_lines, results, verbose=True):
-    inputs, outputs = parse_rows(case_lines), parse_rows(results)
-    if not inputs or inputs.keys() != outputs.keys():
-        raise ValueError("empty cases or mismatched result ids")
-    worst = (Decimal(0), "")
-    known = failures = 0
-    for i, (key, (kind, *fields)) in enumerate(inputs.items()):
-        if kind != "pjgeneral":
-            raise ValueError(f"wrong kind: {key}")
-        args = tuple(map(float, fields))
-        d, v0, a0, vf, af, v, a, j = args
-        t = pjgeneral_t_star(*args)
-        if i < 150:
-            for other in (pjgeneral_t_star(-d, -v0, -a0, -vf, -af, v, a, j),
-                          pjgeneral_t_star(d, vf, -af, v0, -a0, v, a, j)):
-                assert abs(t - other) < Decimal("1e-27"), (key, t, other)
-        code, duration, mid, end = outputs[key]
-        actual = Decimal(float(duration))
-        ok = (int(code) in (0, 1) and actual.is_finite() and actual >= 0
-              and abs(float(mid)) <= v*(1+1e-12) and abs(float(end)-d) < 1e-8)
-        if t < 0:
-            raise ValueError(f"negative reference duration: {key}")
-        error = abs(actual - t) / t if t and actual.is_finite() else Decimal("Infinity")
-        if t:
-            worst = max(worst, (error, key))
-        if ok and (error <= REL_TOL if t else actual == 0):
-            continue
-        if (ok and args == (0, 0, 1, 0, 1, 1, 1, 1) and t == 0
-                and actual == 4 and float(mid) == 0 and float(end) == 0):
-            known += 1
-            if verbose:
-                print(f"Known difference: {key} Ruckig={duration}, T*=0.")
-            continue
-        failures += 1
-        if verbose and failures <= 15:
-            print(f"differs: {key} {outputs[key]} T*={t:.17g} inputs={args}")
-    if verbose:
-        print(f"{len(inputs)} cases, {known} known differences, {failures} unexpected differences.")
-        print(f"Worst relative error for T* > 0: {worst[0]:.6g} ({worst[1]}).")
-    return failures
-
-
-def _parse_sync_cases(lines):
-    cases = {}
-    for key, fields in parse_rows(lines).items():
-        if len(fields) < 2 or fields[0] != "sync":
-            raise ValueError(f"wrong kind: {key}")
-        n = int(fields[1])
-        values = tuple(map(float, fields[2:]))
-        if n < 1 or len(values) != 8 * n:
-            raise ValueError(f"bad axis count: {key}")
-        cases[key] = [values[i:i + 8] for i in range(0, len(values), 8)]
-    return cases
-
-
-def compare_sync_ruckig(case_lines, result_lines, verbose=True):
-    inputs = _parse_sync_cases(case_lines)
-    outputs = parse_rows(result_lines)
-    if not inputs or inputs.keys() != outputs.keys():
-        raise ValueError("empty cases or mismatched result ids")
-    worst = (Decimal(0), "")
-    known = failures = beyond = 0
-    largest_excess = (0.0, "")
-    for key, axes in inputs.items():
-        t, t_max = t_sync(axes)
-        if t > t_max + 1e-9:
-            beyond += 1
-            largest_excess = max(largest_excess, (t - t_max, key))
-        fields = outputs[key]
-        if len(fields) != 2 + 3 * len(axes):
+        error = float(abs(t - best) / best) if best else 0.0 if t == 0 else math.inf
+        worst = max(worst, (error, key))
+        if not right or not error <= limit:
             failures += 1
-            if verbose and failures <= 15:
-                print(f"differs: {key} malformed result {fields}")
-            continue
-        code, duration = fields[0], Decimal(float(fields[1]))
-        ends = tuple(map(float, fields[2:]))
-        ok = (int(code) in (0, 1) and duration.is_finite() and duration >= 0 and all(
-            abs(p - axis[0]) < 1e-8 and abs(v - axis[3]) < 1e-8 and abs(a - axis[4]) < 1e-8
-            for (p, v, a), axis in zip(zip(ends[::3], ends[1::3], ends[2::3]), axes)))
-        error = (abs(duration - Decimal(str(t))) / Decimal(str(t))
-                 if t and duration.is_finite() else Decimal("Infinity"))
-        if t:
-            worst = max(worst, (error, key))
-        if ok and (error <= REL_TOL if t else duration == 0):
-            continue
-        if (ok and t == 0 and duration == 4
-                and any(axis == SYNC_KNOWN_AXIS for axis in axes)
-                and all(axis[0] == 0 and axis[1] == axis[3] and axis[2] == axis[4]
-                        for axis in axes)):
-            known += 1
-            if verbose:
-                print(f"Known difference: {key} Ruckig={fields[1]}, T_sync=0.")
-            continue
-        failures += 1
-        if verbose and failures <= 15:
-            print(f"differs: {key} {outputs[key]} T_sync={t:.17g} max T*={t_max:.17g} axes={axes}")
-    if verbose:
-        print(f"{len(inputs)} cases, {known} known differences, {failures} unexpected differences.")
-        print(f"{beyond} cases with T_sync > max T* "
-              f"(largest excess {largest_excess[0]:.6g} s, {largest_excess[1]}).")
-        print(f"Worst relative error for T_sync > 0: {worst[0]:.6g} ({worst[1]}).")
+            if failures <= show:
+                print(f"differs: {key} {results[key]} T*={best:.17g} inputs={case}")
+    if show:
+        print(f"{program}: {len(cases)} answers of Ruckig, {failures} differ from the spec, known: {dict(known)}")
+        print(f"Largest error of the other durations: {worst[0]:.3g} of T* ({worst[1]})")
+    require(not strict or known.total() < len(cases), f"{program}: no duration was compared")
     return failures
-
-
-# ---------------------------------------------------------------------------
-# Optimality ulp comparisons
-# ---------------------------------------------------------------------------
-
-def compare_velocity_state_optimality(source, profiles, oracle):
-    cases = read_cases(source, "velocity_state")
-    with localcontext() as ctx:
-        ctx.prec = 100
-        opt = {i: velocity_state_t_star(*map(float, case)) for i, case in cases.items()}
-        for name, path in (("velocity_state", profiles), ("Ruckig", oracle)):
-            errors = {}
-            for _, (i, status, *fields) in rows(path):
-                if i in errors or (status != "ok" if name == "velocity_state" else int(status) < 0):
-                    raise ValueError(f"{name} duplicate or unsuccessful result {i}")
-                durations = fields[:3] if name == "velocity_state" else fields[:1]
-                time = sum(Decimal(float(x)) for x in durations)
-                errors[i] = abs(time - opt[i]) / Decimal(math.ulp(float(opt[i])))
-            if errors.keys() != opt.keys():
-                raise ValueError(f"{name} incomplete results")
-            worst = max(errors, key=errors.get)
-            print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
-
-
-def compare_position_state_optimality(source, profiles, oracle):
-    cases = read_cases(source, "position_state")
-    with localcontext() as ctx:
-        ctx.prec = 100
-        opt = {i: position_state_t_star(*map(float, case)) for i, case in cases.items()}
-        for name, path in (("position_state", profiles), ("Ruckig", oracle)):
-            errors = {}
-            for _, (i, status, *fields) in rows(path):
-                if i in errors or (status != "ok" if name == "position_state" else int(status) < 0):
-                    if name == "position_state":
-                        raise ValueError(f"{name} duplicate or unsuccessful result {i}")
-                    continue
-                durations = fields[:3] if name == "position_state" else fields[:1]
-                time = sum(Decimal(float(x)) for x in durations)
-                errors[i] = abs(time - opt[i]) / Decimal(math.ulp(float(opt[i]))) if opt[i] else abs(time - opt[i])
-            if name == "position_state" and errors.keys() != opt.keys():
-                raise ValueError(f"{name} incomplete results")
-            worst = max(errors, key=errors.get)
-            print(f"{name} worst of {len(errors)}: {errors[worst]:.8g} ulp at {worst}")
-
-
-def compare_position_jerk_general_optimality(source, profiles, oracle):
-    """Worst duration errors against the enclosures, as upper bounds in ulps of T*."""
-    cases = read_cases(source, "position_jerk_general")
-    opt = {i: pjgeneral_bounds(tuple(map(Q, case))) for i, case in cases.items()}
-    for name, path in (("position_jerk_general", profiles), ("Ruckig", oracle)):
-        errors = {}
-        for _, (i, status, *fields) in rows(path):
-            if i in errors or (status != "ok" if name != "Ruckig" else int(status) < 0):
-                raise ValueError(f"{name} duplicate or unsuccessful result {i}")
-            if name == "Ruckig":
-                time = Q(float(fields[0]))
-            else:
-                time = pjgeneral_replay(cases[i], tuple(map(float, fields)))[0]
-            lo, hi = opt[i]
-            spacing = math.ulp(float(lo))
-            if spacing != math.ulp(float(hi)):
-                raise ValueError(f"{i} unresolved binade")
-            error = max(abs(time-lo), abs(time-hi))/Q(spacing)
-            errors[i] = Decimal(error.numerator)/error.denominator
-            if not hi:
-                print(f"{name} {i} T* = 0, T = {time}, {errors[i]:.9g} ulp")
-        if errors.keys() != opt.keys():
-            raise ValueError(f"{name} incomplete results")
-        worst = max((i for i in opt if opt[i][1]), key=errors.get)
-        print(f"{name} worst upper bound for T* > 0: {errors[worst]:.9g} ulp at {worst}")
 
 
 # ---------------------------------------------------------------------------
@@ -1211,27 +764,6 @@ def selftest_velocity_state():
     assert velocity_state_t_star(0.0, -2.0, -1.499999, -1.0, 10.0, 1.0) > Decimal("5")
     assert velocity_state_t_star(0, 1, Decimal("-0.01"), 1, 1, 1) == Decimal("4.01")
     assert velocity_state_t_star(2.0 ** -200, 2.0, 1.5, 1.0, 10.0, 1.0) >= Decimal("5")
-    with tempfile.TemporaryDirectory() as tmp:
-        c_empty, c_two = os.path.join(tmp, "empty_cases.txt"), os.path.join(tmp, "two_cases.txt")
-        r_empty, r_ok = os.path.join(tmp, "empty_res.txt"), os.path.join(tmp, "ok_res.txt")
-        r_trunc, r_dup = os.path.join(tmp, "trunc_res.txt"), os.path.join(tmp, "dup_res.txt")
-        r_unk, r_nonzero = os.path.join(tmp, "unk_res.txt"), os.path.join(tmp, "nonzero_res.txt")
-        open(c_empty, "w").write("# empty\n")
-        open(c_two, "w").write("c1 vstate 0.0 0.0 0.0 0.0 1.0 1.0\n"
-                               "c2 vstate 0.0 0.0 10000.0 0.0 1.0 1.0\n")
-        open(r_empty, "w").write("")
-        open(r_ok, "w").write("c1 0 0 0 0\nc2 0 10001 0 10000\n")
-        open(r_trunc, "w").write("c1 0 0 0 0\n")
-        open(r_dup, "w").write("c1 0 0 0 0\nc1 0 0 0 0\nc2 0 10001 0 10000\n")
-        open(r_unk, "w").write("c1 0 0 0 0\nc2 0 10001 0 10000\nc9 0 0 0 0\n")
-        open(r_nonzero, "w").write("c1 0 5e-13 0 0\nc2 0 10001 0 10000\n")
-        assert evaluate_velocity_state_oracle(c_empty, r_empty, verbose=False) > 0
-        assert evaluate_velocity_state_oracle(c_two, r_empty, verbose=False) == 2
-        assert evaluate_velocity_state_oracle(c_two, r_trunc, verbose=False) == 1
-        assert evaluate_velocity_state_oracle(c_two, r_dup, verbose=False) == 1
-        assert evaluate_velocity_state_oracle(c_two, r_unk, verbose=False) == 1
-        assert evaluate_velocity_state_oracle(c_two, r_nonzero, verbose=False) == 1
-        assert evaluate_velocity_state_oracle(c_two, r_ok, verbose=False) == 0
     import cases
     cs = cases.velocity_state_cases()
     for tag, v0, a0, vf, af, a_max, j_max in cs:
@@ -1314,25 +846,16 @@ def _selftest_position_state():
           f"({blk_count} with a blocked duration interval); shapes: {dict(sorted(shapes.items()))}.")
 
 
-def test_pjstate_checker():
-    case = "x pjstate 0 1 1 1 2 1"
-    good = "x 0 0 1 0"
-    assert compare_position_jerk_state_ruckig([case], [good], verbose=False) == 0
-    for bad in ("x 0 1e-13 1 0", "x -1 0 1 0", "x 0 nan 1 0", "x 0 0 2 0", "x 0 0 1 1",
-                "x 0 5.65685424949238 1 0", "x -1 5.65685424949238 -1 0"):
-        assert compare_position_jerk_state_ruckig([case], [bad], verbose=False) == 1, bad
-    assert compare_position_jerk_state_ruckig(["x pjstate 0.5 1 1 1 2 1"], ["x 0 0.500000000001 1 0.5"], verbose=False) == 1
-    for cases_, results_ in (([], []), ([case], []), ([case, case], [good]),
-                             ([case], [good, good]), ([case], [good, "y 0 0 0 0"])):
-        try:
-            compare_position_jerk_state_ruckig(cases_, results_, verbose=False)
-        except ValueError:
-            continue
-        raise AssertionError((cases_, results_))
-
-
 def selftest_position_jerk_state():
-    test_pjstate_checker()
+    import cases
+    for tag, args in itertools.islice(cases.position_jerk_state_cases(160), 160):
+        d, *rest = args
+        t = position_jerk_state_t_star(*args)
+        least = position_jerk_state_displacement_bounds(t, *rest)
+        assert min(abs(Decimal(d) - x) for x in least) < Decimal("1e-30"), (tag, args)
+        for factor in (Decimal("0.5"), Decimal("0.999999")):
+            shorter = position_jerk_state_displacement_bounds(t * factor, *rest)
+            assert t == 0 or shorter is None or not shorter[0] <= Decimal(d) <= shorter[1], (tag, args)
     for tag, args, expected in PJSTATE_EXAMPLES:
         if expected is not None:
             actual = position_jerk_state_t_star(*args)
@@ -1363,10 +886,6 @@ def selftest_position_jerk_general():
     large, = roots([1, 0, -2*scale**2], scale, 2*scale)
     assert abs(large / scale - Decimal(2).sqrt()) < PJGENERAL_EPS
     assert list(roots([1, -2, 1], Decimal(0), Decimal(2))) == [1]
-    case = ["x pjgeneral 0 0 1 0 1 1 1 1"]
-    assert compare_position_jerk_general_ruckig(case, ["x 0 4 0 0"], verbose=False) == 0
-    for bad in ("x 0 3 0 0", "x 0 4 1 0", "x -1 4 0 0", "x 0 4 0 1", "x 0 nan 0 0"):
-        assert compare_position_jerk_general_ruckig(case, [bad], verbose=False) == 1, bad
     for tag, args, expected in PJGENERAL_EXAMPLES:
         actual = pjgeneral_t_star(*args)
         assert abs(actual - expected) < Decimal("1e-28"), (tag, actual, expected)
@@ -1390,6 +909,11 @@ def selftest_position_jerk_general():
         t = min(t for s in (j, -j) for t in upper_times(
             s*d*j, s*v0, Decimal(0), s*vf, Decimal(0), v*j, a)) / j
         assert abs(t - position_jerk_state_t_star(*args)) < Decimal("1e-28"), (tag, t)
+    for _, args in itertools.islice(cases.position_jerk_general_cases(150), 150):
+        d, v0, a0, vf, af, v, a, j = args
+        t = pjgeneral_t_star(*args)
+        for other in ((-d, -v0, -a0, -vf, -af, v, a, j), (d, vf, -af, v0, -a0, v, a, j)):
+            assert abs(t - pjgeneral_t_star(*other)) < Decimal("1e-27"), (args, other)
     for args in ((1, 1, 1, 0, 0, 1, 1, 1), (1, 0, 0, 1, -1, 1, 1, 1)):
         try:
             pjgeneral_t_star(*args)
@@ -1407,10 +931,6 @@ def selftest_sync():
     assert t_max < 3.2 and abs(t - 4) < 1e-12, (t, t_max)
     axes = [SYNC_REST_AXIS, (1, 0.5, 0.5, -0.5, 0.25, 3, 2, 4)]
     assert t_sync(axes) == t_sync(axes[::-1])
-    case = ["x sync 1 0 0 1 0 1 1 1 1"]
-    assert compare_sync_ruckig(case, ["x 0 4 0 0 1"], verbose=False) == 0
-    for bad in ("x 0 3 0 0 1", "x 0 4 1 0 1", "x -1 4 0 0 1", "x 0 nan 0 0 1"):
-        assert compare_sync_ruckig(case, [bad], verbose=False) == 1, bad
 
 
 SELFTESTS = {
@@ -1428,20 +948,8 @@ SELFTESTS = {
 
 ALIASES = {"jerk": "scurve", "vstate": "velocity_state", "pstate": "position_state",
            "pjstate": "position_jerk_state", "pjgeneral": "position_jerk_general"}
-STRICT_PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake",
-                   "velocity_state", "position_state", "position_jerk_general")
-ORACLE_PROGRAMS = STRICT_PROGRAMS + ("position_jerk_state", "sync", "position_state_feasible")
-
-
-def matched(cases_path, results_path):
-    """Requires cases, exactly one result for each, and finite numbers in every motion that Ruckig returned."""
-    with open(cases_path) as case_file, open(results_path) as result_file:
-        cases, results = parse_rows(case_file), parse_rows(result_file)
-    require(bool(cases), f"{cases_path}: no cases")
-    odd = sorted(cases.keys() ^ results.keys())
-    require(not odd, f"{results_path}: {len(odd)} missing or unknown result(s), first ID {odd[0] if odd else ''}")
-    for key, (code, *fields) in results.items():
-        require(int(code) < 0 or all(math.isfinite(float(x)) for x in fields), f"{results_path}: {key}: nonfinite number")
+STRICT_PROGRAMS = ("velocity", *PROFILES)
+ORACLE_PROGRAMS = ("velocity", *JUDGES)
 
 
 def main(argv=None):
@@ -1459,79 +967,36 @@ def main(argv=None):
     p.add_argument("program", choices=sorted(set(ORACLE_PROGRAMS) | set(ALIASES)))
     p.add_argument("cases")
     p.add_argument("results")
-    p.add_argument("--oracle", "--ruckig", dest="oracle", action="store_true",
+    p.add_argument("--oracle", action="store_true",
                    help="RESULTS is oracle/ruckig output; otherwise strict exact binary checking")
-    p.add_argument("--name", default="Implementation")
-    p.add_argument("--report")
     p.add_argument("--strict", action="store_true", help="exit 1 if any check fails")
     args = p.parse_args(argv)
     program = ALIASES.get(args.program, args.program)
     try:
-        if not args.oracle:
-            if program not in STRICT_PROGRAMS:
-                print(f"{args.program}: has no built binary to check; use --oracle", file=sys.stderr)
-                return 2
-            if program == "velocity":
-                report, worst, count, text = check_velocity_file(args.cases, args.results, False, args.name)
-                if args.report:
-                    open(args.report, "w").write(text + "\n")
-                print(text)
-                failed = sum(len(f) for f in report.failed.values())
-                return 1 if args.strict and failed else 0
-            count = check(program, args.cases, args.results)
-            print(f"{program}: {count} cases passed all profile checks")
-            return 0
-        if program not in ORACLE_PROGRAMS:
-            print(f"{args.program}: no Ruckig comparison", file=sys.stderr)
-            return 2
-        matched(args.cases, args.results)
+        if args.oracle:
+            with open(args.cases) as case_file, open(args.results) as result_file:
+                lines = [*case_file], [*result_file]
         if program == "velocity":
-            report, worst, count, text = check_velocity_file(args.cases, args.results, True, args.name)
-            if args.report:
-                open(args.report, "w").write(text + "\n")
+            if args.oracle:
+                matched(*lines)
+            report, _, _, text = check_velocity_file(args.cases, args.results, args.oracle)
             print(text)
-            failed = sum(len(f) for f in report.failed.values())
-            return 1 if args.strict and failed else 0
-        if program in ("position", "scurve"):
-            problem = "position" if program == "position" else "jerk"
-            failed, text = check_duration_oracle(problem, args.cases, args.results, args.name)
-            if args.report:
-                open(args.report, "w").write(text + "\n")
-            print(text)
-            return 1 if args.strict and failed else 0
-        if program == "position_jerk":
-            fails = check_position_jerk_oracle(args.cases, args.results)
-            return 1 if args.strict and fails else 0
-        if program == "brake":
-            return check_brake_oracle(args.cases, args.results)
-        if program == "velocity_state":
-            fails = evaluate_velocity_state_oracle(args.cases, args.results)
-            return 1 if args.strict and fails else 0
-        if program == "position_state":
-            fails, missing, n = check_position_state_oracle(args.cases, args.results)
-            return 1 if args.strict and (fails or missing or n == 0) else 0
-        if program == "position_state_feasible":
-            fails, missing, n = check_position_state_feasible(args.cases, args.results)
-            return 1 if args.strict and (fails or missing or n == 0) else 0
-        if program == "position_jerk_state":
-            selftest_position_jerk_state()
-            with open(args.cases) as case_file, open(args.results) as result_file:
-                fails = compare_position_jerk_state_ruckig(case_file, result_file)
-            return 1 if args.strict and fails > 0 else 0
-        if program == "position_jerk_general":
-            selftest_position_jerk_general()
-            with open(args.cases) as case_file, open(args.results) as result_file:
-                fails = compare_position_jerk_general_ruckig(case_file, result_file)
-            return 1 if args.strict and fails > 0 else 0
-        if program == "sync":
-            selftest_sync()
-            with open(args.cases) as case_file, open(args.results) as result_file:
-                fails = compare_sync_ruckig(case_file, result_file)
-            return 1 if args.strict and fails > 0 else 0
+            require(not args.strict or report.checked, "velocity: no answer was compared")
+            failures = sum(len(f) for f in report.failed.values())
+        elif args.oracle:
+            if program in SELFTESTS:
+                SELFTESTS[program]()
+            failures = against_ruckig(program, *lines, strict=args.strict)
+        elif program in STRICT_PROGRAMS:
+            print(f"{program}: {check(program, args.cases, args.results)} cases passed all profile checks")
+            failures = 0
+        else:
+            print(f"{args.program}: has no built binary to check; use --oracle", file=sys.stderr)
+            return 2
     except (ValueError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
-    return 2
+    return 1 if args.strict and failures else 0
 
 
 if __name__ == "__main__":

@@ -18,6 +18,10 @@ is always built with `--unproved` and has **no verdict**.
   supply the specs and proofs, set `proved = True` and explicitly build the library target.
   Building only the joins requests code even when that flag is set.
 
+The numbers here are from two trials of 2026-12-22. Their sources are in the repository up to the commit
+[`d5c00162`](https://github.com/allwinlucious/verified-trajectories/tree/d5c00162/tools/bindings_trial). The library that is
+called from C, C++ and Python today is [`rattle/ffi`](../rattle/ffi/BUILD.bazel) ([how](library.md)).
+
 ## What Rattle can emit
 
 The CLI's `bodies` writes MIR. `export` writes generic and inline bodies for other crates,
@@ -60,18 +64,9 @@ splices the crate's code into an executable or shared-object image.
   `velocity_fastest` returns by value, while `velocity_with_duration` writes to caller-owned
   storage. Foreign code has a 100 KiB default stack guarantee (`--foreign-stack`).
 
-## Prototype (`tools/bindings_trial/`)
+## Prototype
 
-Both scripts expect the compiler at `build/rattle-src/rattle/build/rattle`. In a worktree
-without that checkout, set `RATTLE_SRC` to its absolute path (the directory containing
-`rattle/`). Each script stages a private Bazel workspace with its own `MODULE.bazel`
-and waits for other `rattle-run` containers before invoking Bazel. Run trials one at a time
-across checkouts sharing the cache. Simultaneous starts can both pass the poll, and two
-runs of the same script in one checkout also share output files.
-
-`run.sh` builds both joins and `//velocity:velocity` together, copies all three outputs
-into `tools/bindings_trial/build/` and runs the callers there in the x86-64 container.
-The shim uses `proved = False` and exports:
+A shim around the velocity solver, built with `proved = False`, exports:
 
 - `ProfileOut velocity_fastest(v0, vf, a_max, a_min)`
 - `bool velocity_with_duration(t_f, v0, vf, a_max, a_min, ProfileOut *out)`
@@ -90,9 +85,9 @@ Measured in the x86-64 Linux container (Ubuntu 24.04 under OrbStack on Apple sil
 
 | Route | Per-call cost |
 |---|---:|
-| C++ direct call into joined executable (`caller.cpp`) | 12.2 ns (11.7–18.1) |
+| C++ direct call into joined executable | 12.2 ns (11.7–18.1) |
 | Verified binary's own `--time-solver` loop | 3.5 ns (3.4–3.8) |
-| Python `ctypes` call into joined `.so` (`caller.py`) | 763 ns (730–763) |
+| Python `ctypes` call into joined `.so` | 763 ns (730–763) |
 | Python `ctypes` calling libc `fabs` (binding overhead reference) | 251 ns (245–286) |
 | Python one-line stdin/stdout round-trip to verified binary, one process | 11.4 µs (11.2–11.7) |
 | Python spawning verified binary per call | 23.6 ms (23.5–24.0) |
@@ -103,15 +98,14 @@ the image has no `Python.h` (`python3-dev` absent), so `ctypes` is the zero-depe
 Python caller; a CPython/pybind11 extension would remove most of the ~0.7 µs marshalling
 cost but needs build headers installed in the image.
 
-## Verified loop calling C++ (`tools/bindings_trial/verified_loop/`)
+## Verified loop calling C++
 
 Here the proved Rattle program is in charge: a proved `main` runs a 1,000,000-step control
 loop in one process, calling two C++ functions through the C ABI. `read_state(step) ->
 State { start, target }` returns the start and target velocity for the step, and
 `send_result(step, a, t)` receives the computed profile. Acceleration limits are fixed
 (`A_MAX = 2.0`, `A_MIN = -2.0`). Each step passes the C++ values to velocity's proved
-`run_case` domain guard from `rattle/velocity` (whose `motion.rt`, specs and proofs are
-copied by `run.sh`; only the `Rattle.velocity` namespace becomes `Rattle.verified_loop`),
+`run_case` domain guard from `rattle/velocity` (a copy of its `motion.rt`, specs and proofs),
 which checks `Inputs` before calling `fastest`. The rule is
 
 ```starlark
@@ -124,10 +118,7 @@ rattle_binary(
 )
 ```
 
-`tools/bindings_trial/verified_loop/run.sh` builds `//verified_loop:verified_loop`,
-runs the valid, invalid and negative cases, benchmarks, then removes its workspace.
-The build passes and saves the following verdict in
-`tools/bindings_trial/build/verified_loop/verified_loop.verdict.axioms`.
+The build passes with this verdict:
 
 ```text
 note: this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold
@@ -151,21 +142,21 @@ The C++ contracts are as weak as the total loop allows: no `requires` or `ensure
 only `safe` and `#[total]`, so nothing is assumed about the values returned. Every returned
 bit pattern is still validated before `fastest` uses it: an out-of-range velocity or a NaN
 makes `run_case` return `None`, `main` returns status 1, and `send_result` is not called
-(`VERIFIED_LOOP_BAD_INPUT=1` and `=n` exercise those checks). The valid run exits 0 and
+(both were tried). The valid run exits 0 and
 prints the first, falling and last steps: `step=0 a=2 t=5`, `step=3 a=-2 t=10`,
 `step=999999 a=-2 t=84.375`.
 
 Two negative cases fail as expected:
 
 - Calling `motion::fastest` directly on `read_state`'s result without validation
-  (`negative/unvalidated.rt`) fails the theorem with `` `main` has goals that its tactic
+  fails the theorem with `` `main` has goals that its tactic
   doesn't prove `` and the open goal `fastest-profile-requires ... ⟦specs.Inputs ...⟧`.
 - Removing `verified_loop::send_result` from `axioms` fails the verdict with "the program
   takes the contract of `verified_loop::send_result` as an axiom, and no `--axiom` allows
   that".
 
 Measured in the x86-64 Linux container (Ubuntu 24.04 under OrbStack emulation on Apple
-silicon; `bench.py`, 15 runs, 1,000,000 steps):
+silicon; 15 runs, 1,000,000 steps):
 
 | Quantity | Time |
 |---|---:|
@@ -218,7 +209,7 @@ build can invalidate either verdict independently of the loop's two foreign axio
   changed, both joins built while the library build failed on missing definitions
   including `specs.Inputs`. Checking the contracts would require
   adding the missing specs and proofs, establishing those preconditions, enabling proofs
-  and building `//bindings_trial:velocity_lib` explicitly. Library theorems remain
+  and building the library target explicitly. Library theorems remain
   conditional until a program verdict checks their assumptions and dependencies.
   The current `proved = False` build gives no memory safety guarantee. Callers must
   satisfy type invariants and any `requires`, use round-to-nearest with subnormals

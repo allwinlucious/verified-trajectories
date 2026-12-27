@@ -15,7 +15,7 @@ from collections import Counter
 from fractions import Fraction as Q
 
 import rowcheck
-from common import INVALID, TOO_LONG, rows
+from common import INVALID, TOO_LONG, require, rows, sign
 
 RANGE = "ErrorVelocityRange"
 ERRORS = (INVALID, RANGE, TOO_LONG)
@@ -23,14 +23,6 @@ L_LO, L_HI = Q(1e-6), Q(10**9)
 T_HI = Q(7000)
 EPS, ETA = Q(1, 2**52), Q(2, 2**1074)           # of the duration: |T - T_r| <= EPS T_r + ETA
 GAP_REL, GAP_ABS = Q(1, 2**52), Q(1, 2**1074)   # what rounding a phase down to x can take: GAP_REL x + GAP_ABS
-
-
-def sign(p, q=0, x=0):
-    """The sign of p + q sqrt(x), exactly, for x >= 0."""
-    left, right = (p > 0) - (p < 0), ((q > 0) - (q < 0)) * (x > 0)
-    if left * right >= 0:
-        return left or right
-    return left * ((p * p > q * q * x) - (p * p < q * q * x))
 
 
 # --- the spec ------------------------------------------------------------------------------------------
@@ -94,11 +86,6 @@ def reference(case):
     if sign(r + h - T_HI, 1, x) > 0:
         return TOO_LONG, up is not None, (r, x, h)
     return "ok", up is not None, (r, x, h)
-
-
-def require(ok, message):
-    if not ok:
-        raise ValueError(message)
 
 
 def gap(x):

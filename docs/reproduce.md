@@ -54,7 +54,7 @@ docker compose run --rm -T ruckig < build/cases_pjerk.txt > build/ruckig_pjerk.t
 docker compose run --rm -T py python tests/check.py position_jerk build/cases_pjerk.txt build/ruckig_pjerk.txt --oracle
 docker compose run --rm -T py python tests/cases.py brake > build/cases_brake.txt
 docker compose run --rm -T ruckig < build/cases_brake.txt > build/ruckig_brake.txt
-docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/ruckig_brake.txt --oracle
+docker compose run --rm -T py python tests/check.py brake build/cases_brake.txt build/ruckig_brake.txt --oracle --strict
 ```
 
 The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `position_jerk_general`, `sync`)
@@ -143,8 +143,8 @@ docker compose run --rm -e MOTION_LIBRARY=/work/build/libmotion.so py python tes
 
 With the crates built, [`tools/readme_figures.sh`](../tools/readme_figures.sh) runs six of the fifteen binaries (not `position_jerk_directional`, `multi_axis`, `fixed_duration_general`, `fixed_duration_state`,
 `moving_axes_general`, `durations`, `recovery`, `queries` or `unlimited`) on eight kinds of cases,
-714,391 when the figures were last made, checks every answer strictly, compares every fastest duration with the exact optimum, and redraws the figures of
-the wiki. It takes a few minutes. The measurements, with the SHA-256 of each binary, are in
+714,391 when the figures were last made, checks every answer strictly, the least durations included, and redraws the figure of the wiki's first page. It takes a few
+minutes. The number of cases, the SHA-256 of each binary and the three moves of the figure are in
 [`readme-figures.json`](readme-figures.json).
 
 [`tools/ruckig_range.sh`](../tools/ruckig_range.sh) compares the same six binaries with Ruckig over their whole input

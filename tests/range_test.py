@@ -2,17 +2,14 @@
 
     python tests/range_test.py range PROGRAM BINARY [-n N] [--seed S]
     python tests/range_test.py edges PROGRAM BINARY
-    python tests/range_test.py compare PROGRAM CASES PROFILES ORACLE
     python tests/range_test.py corpus PROGRAM {ci,wide,edges} [-n N] [--seed S]
     python tests/range_test.py oracle PROGRAM CASES BINARY_OUT RUCKIG_OUT --json FILE
 
 The range mode runs boundary, cap and random cases at the edges of the spec's
 accepted range and checks every row exactly. The edges mode runs the binary64
-optimality edge cases. The compare mode prints the worst duration error in
-ulps of the profiles and of Ruckig against the exact optimum. The corpus mode
-writes cases for a binary and for oracle/ruckig; the oracle mode strict-checks
-the binary on them and compares both programs on every case the binary solves,
-in both directions (tools/ruckig_range.sh runs the whole comparison).
+optimality edge cases. The corpus mode writes cases for a binary and for
+oracle/ruckig; the oracle mode strict-checks the binary on them and compares
+both programs on every case the binary solves, in both directions (tools/ruckig_range.sh runs the whole comparison).
 """
 import argparse
 import json
@@ -30,10 +27,10 @@ from pathlib import Path
 
 import cases
 import check
-from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, brake_error, down, general_case, jerk_t_r, jerk_t_star, log_uniform, numbers, pjgeneral_phases,
-                    pjgeneral_replay, position_jerk_general_error, position_jerk_state_t_star_dec, position_state_t_star,
-                    position_state_tolerances, ramp_t_star, stop_optimum, velocity_error,
-                    velocity_state_t_star, velocity_state_tolerances, up)
+from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, down, general_case, jerk_t_r, jerk_t_star,
+                    log_uniform, numbers, pjgeneral_phases, pjgeneral_replay, position_jerk_general_error,
+                    position_jerk_state_t_star_dec, position_state_t_star, ramp_t_star, stop_optimum, up, velocity_error,
+                    velocity_state_t_star)
 
 INF, NAN = math.inf, math.nan
 MAX, TINY = sys.float_info.max, 5e-324
@@ -199,38 +196,6 @@ def edges_velocity(binary):
 # S-curve velocity control and position control
 # ---------------------------------------------------------------------------
 
-def range_ramp(program, binary, n, seed):
-    kind = "position" if program == "position" else "jerk"
-    rows = cases.ramp_duration_cases(program, n, seed, True)
-    text = "".join(f"r{i:05d} {kind} " + " ".join(map(str, row)) + "\n" for i, row in enumerate(rows))
-    try:
-        count = check_text(program, text, invoke(binary, text))
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
-    print(f"{program} binary, whole range: {count} cases passed all profile checks")
-    return 0
-
-
-def edges_position_jerk(binary):
-    smallest = math.ulp(0.0)
-    cases_list = [
-        (0.0, 1e-6, 1e-6, 1e-6), (0.0, 1e6, 1e6, 1e6), (smallest, 1e-6, 1e-6, 1e6),
-        (smallest, 1e-6, 1e-6, 1e-6), (smallest, 1e6, 1e6, 1e6), (2000.0, 1e-6, 1e6, 1e6),
-        (2000.0, 1e6, 1e-6, 1e6), (2000.0, 1e-6, 1e-6, 1e-6), (2000.0, 1e6, 1e6, 1e6),
-        (2.0, 10.0, 1.0, 1.0), (2.0, 1.0, 10.0, 1.0), (6.0, 2.0, 1.0, 1.0),
-    ]
-    text = "".join(f"{i} position {d!r} {v!r} {a!r} {j!r} 0.0\n"
-                   for i, (d, v, a, j) in enumerate(cases_list))
-    try:
-        count = check_text("position_jerk", text, invoke(binary, text))
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
-    print(f"{count} position_jerk optimality edge cases passed")
-    return 0
-
-
 # ---------------------------------------------------------------------------
 # Velocity control from any state
 # ---------------------------------------------------------------------------
@@ -313,75 +278,6 @@ def velocity_state_random_cases(rng, n):
             vf = v0 + rng.choice([a, -a]) * math.exp(rng.uniform(math.log(1e-12), math.log(2 * float(T_HI))))
         out.append((v0, a0, vf, af, a, j))
     return out
-
-
-def range_velocity_state(binary, n, seed):
-    rng = random.Random(seed)
-    cases_list = (velocity_state_boundary_cases() + velocity_state_cap_cases(rng, n // 4)
-                  + velocity_state_bad_cases() + velocity_state_random_cases(rng, n))
-    text = "".join(f"{i} vstate {' '.join(map(repr, case))}\n" for i, case in enumerate(cases_list))
-    lines = invoke(binary, text).splitlines()
-    assert len(lines) == len(cases_list), f"{len(lines)} results for {len(cases_list)} cases"
-    statuses, failures = Counter(), []
-    used = {"acceleration limit excess": Q(0), "final acceleration error": Q(0), "final velocity error": Q(0)}
-    worst_time = Decimal(0)
-    for i, (case, line) in enumerate(zip(cases_list, lines)):
-        name, status, *tokens = line.split()
-        assert name == str(i) and len(tokens) == 6, line
-        fields = tuple(map(float, tokens))
-        statuses[status] += 1
-        try:
-            verdict = check.velocity_state_result(case, status, fields)
-        except ValueError as error:
-            failures.append(f"{error}: {case} -> {line}")
-            continue
-        if status != "ok":
-            continue
-        v0, a0, vf, af, a_max, j = map(Q, case)
-        d1, d2, d3, k = fields[:4]
-        t, v, a, _ = check.replay(v0, a0, a_max, j, ((d1, k), (d2, 0.), (d3, -k)), slack=Q(1, 2**51))
-        a_tol, v_tol = velocity_state_tolerances(t, a_max)
-        peak = max(abs(a0 + Q(k) * Q(d1)), abs(a))
-        for key, share in (("acceleration limit excess", (peak - a_max) / a_tol),
-                           ("final acceleration error", abs(a - af) / a_tol),
-                           ("final velocity error", abs(v - vf) / v_tol)):
-            used[key] = max(used[key], share)
-        with localcontext() as ctx:
-            ctx.prec = 1000
-            best = velocity_state_t_star(*case)
-            if verdict == "exact" and best > Decimal("1e-290"):
-                total = sum(Decimal(x) for x in (d1, d2, d3))
-                worst_time = max(worst_time, abs(total - best) / best * 2**52)
-    print(f"velocity_state binary, whole range: {len(cases_list)} cases, {len(failures)} failures")
-    print(dict(sorted(statuses.items())))
-    for key, share in used.items():
-        print(f"largest share of the {key} bound: {float(share):.4f}")
-    print(f"largest |T - T*| / T*, in units of 2^-52: {float(worst_time):.4f}")
-    for failure in failures[:10]:
-        print(failure)
-    return 1 if failures else 0
-
-
-def edges_velocity_state(binary):
-    tiny = math.ulp(0.)
-    cases_list = [
-        (1., 1., 1., 1., 1., 1.), (0., 2., -5., 1., 2., 4.), (0., 2., -5., -1., 2., 4.),
-        (0., 2., 1.5, 1., 10., 1.), (tiny, 2., 1.5, 1., 10., 1.), (-tiny, 2., 1.5, 1., 10., 1.),
-        (0., .5, 1/3, 1.5, 2., 3.), (0., 1., 1e-16, 1., 2., 1.), (0., 1., tiny, 1., 2., 1.),
-        (0., 1., -tiny, 1., 2., 1.), (0., 0., math.nextafter(1., 2.), 0., 1., 1.),
-        (tiny, 0., 2*tiny, 0., 1e-6, 1e-6), (0., tiny, 0., -tiny, 1e6, 1e-6),
-        (0., 2*tiny, 0., tiny, 1e6, 1e-6), (0., tiny, tiny, -tiny, 1e-6, 1e6),
-        (-2000., 1e-6, 2000., -1e-6, 1e-6, 1e6), (2000., 1e6, -2000., 1e6, 1e6, 1e-6),
-        (0., 1e-6, tiny, 1e-6, 1e-6, 1e6),
-    ]
-    text = "".join(f"{i} vstate " + " ".join(map(repr, case)) + "\n" for i, case in enumerate(cases_list))
-    try:
-        count = check_text("velocity_state", text, invoke(binary, text))
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
-    print(f"{count} velocity_state optimality edge cases passed")
-    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -494,74 +390,6 @@ def position_state_random_cases(rng, n):
     return out
 
 
-def range_position_state(binary, n, seed):
-    rng = random.Random(seed)
-    cases_list = (position_state_boundary_cases() + position_state_cap_cases(rng, n // 4)
-                  + position_state_bad_cases() + position_state_random_cases(rng, n))
-    text = "".join(f"{i} pstate {' '.join(map(repr, case))}\n" for i, case in enumerate(cases_list))
-    lines = invoke(binary, text).splitlines()
-    assert len(lines) == len(cases_list), f"{len(lines)} results for {len(cases_list)} cases"
-    statuses, failures = Counter(), []
-    used = {"velocity limit excess": Q(0), "final velocity error": Q(0), "final position error": Q(0)}
-    worst_time = Decimal(0)
-    for i, (case, line) in enumerate(zip(cases_list, lines)):
-        name, status, *tokens = line.split()
-        assert name == str(i) and len(tokens) == 6, line
-        fields = tuple(map(float, tokens))
-        statuses[status] += 1
-        try:
-            verdict = check.position_state_result(case, status, fields)
-        except ValueError as error:
-            failures.append(f"{error}: {case} -> {line}")
-            continue
-        if status != "ok":
-            continue
-        d, v0, vf, v_max, a_max = map(Q, case)
-        d1, d2, d3, k = fields[:4]
-        t, pos, vel, _ = check.replay(0, v0, v_max, a_max, ((d1, k), (d2, 0.), (d3, -k)), slack=Q(1, 2**51))
-        v_tol, p_tol = position_state_tolerances(t, v_max)
-        peak = max(abs(v0 + Q(k) * Q(d1)), abs(vel))
-        for key, share in (("velocity limit excess", (peak - v_max) / (v_max / 2**51)),
-                           ("final velocity error", abs(vel - vf) / v_tol),
-                           ("final position error", abs(pos - d) / p_tol)):
-            used[key] = max(used[key], share)
-        with localcontext() as ctx:
-            ctx.prec = 1000
-            best = position_state_t_star(*case)
-            if verdict == "exact" and best > Decimal("1e-290"):
-                total = sum(Decimal(x) for x in (d1, d2, d3))
-                worst_time = max(worst_time, abs(total - best) / best * 2**52)
-    print(f"position_state binary, whole range: {len(cases_list)} cases, {len(failures)} failures")
-    print(dict(sorted(statuses.items())))
-    for key, share in used.items():
-        print(f"largest share of the {key} bound: {float(share):.4f}")
-    print(f"largest |T - T*| / T*, in units of 2^-52: {float(worst_time):.4f}")
-    for failure in failures[:10]:
-        print(failure)
-    return 1 if failures else 0
-
-
-def edges_position_state(binary):
-    tiny = math.ulp(0.)
-    cases_list = [
-        (1., 1., 1., 1., 1.), (0., 1., 1., 1., 1.), (0., 1., -1., 2., 1.), (1., 2., 0., 5., 1.),
-        (-1., -2., 0., 5., 1.), (0., 2., 1.5, 10., 1.), (tiny, 3., 3., 3., 2.), (-tiny, 3., 3., 3., 2.),
-        (tiny, -3., -3., 3., 2.), (-tiny, -3., -3., 3., 2.), (0., 0., math.nextafter(1., 2.), 2., 1.),
-        (tiny, 0., 2*tiny, 1e-6, 1e-6), (0., tiny, -tiny, 1e6, 1e-6), (0., 2*tiny, tiny, 1e6, 1e-6),
-        (0., tiny, -tiny, 1e-6, 1e6), (-10000., -1e-6, 1e-6, 1e-6, 1e6), (10000., 1e-6, -1e-6, 1e-6, 1e6),
-        (2., 0., 0., 1., 1.), (-2., 0., 0., 1., 1.), (0.5, 1., 1., 1., 1.), (-0.5, -1., -1., 1., 1.),
-        (5., 2., -2., 2., 1.), (-5., -2., 2., 2., 1.), (0., -2., 2., 2., 3.),
-    ]
-    text = "".join(f"{i} pstate " + " ".join(map(repr, case)) + "\n" for i, case in enumerate(cases_list))
-    try:
-        count = check_text("position_state", text, invoke(binary, text))
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
-    print(f"{count} position_state optimality edge cases passed")
-    return 0
-
-
 # ---------------------------------------------------------------------------
 # Rest-to-rest jerk-limited position
 # ---------------------------------------------------------------------------
@@ -662,38 +490,6 @@ def position_jerk_random_cases(rng, n):
     return out
 
 
-def range_position_jerk(binary, n, seed):
-    rng = random.Random(seed)
-    rows = (position_jerk_boundary_cases() + position_jerk_cases_near_cap(rng, n // 4)
-            + position_jerk_random_cases(rng, n))
-    text = "".join(f"{i} position {d!r} {v!r} {a!r} {j!r} 0.0\n" for i, (d, v, a, j) in enumerate(rows))
-    results = {}
-    for line in invoke(binary, text).splitlines():
-        i, status, *fields = line.split()
-        results[int(i)] = (status, tuple(map(float, fields)))
-    assert sorted(results) == list(range(len(rows))), "a case has no result"
-    statuses, failures, worst = {}, [], (0.0, None)
-    for i, row in enumerate(rows):
-        status, fields = results[i]
-        statuses[status] = statuses.get(status, 0) + 1
-        try:
-            check.position_jerk_result((*row, 0.0), status, fields)
-        except ValueError as error:
-            failures.append((row, status, fields, str(error)))
-            continue
-        if status == "ok" and row[0] > 0:
-            r, h, c = map(Decimal, fields[:3])
-            best = jerk_t_star(*row)[0]
-            ulps = float(abs(4 * r + 2 * h + c - best) / best) * 2.0 ** 52
-            if ulps > worst[0]:
-                worst = (ulps, row)
-    print(f"{len(rows)} cases, {statuses}, {len(failures)} failed")
-    print(f"worst duration error: {worst[0]:.3g} * 2^-52 of T*, at D v a j = {worst[1]}")
-    for row, status, fields, error in failures[:10]:
-        print("failed:", error, "| D v a j =", row, "|", status, fields)
-    return 1 if failures else 0
-
-
 # ---------------------------------------------------------------------------
 # Braking
 # ---------------------------------------------------------------------------
@@ -765,59 +561,6 @@ def brake_random_cases(rng, n):
         v_max, a_max, j = (math.exp(rng.uniform(math.log(LO), math.log(down(HI)))) for _ in range(3))
         v0 = rng.choice([0.0, rng.uniform(-1, 1) * v_max])
         yield v0, cases.brake_acceleration(rng, v0, v_max, a_max, j), a_max, j, v_max
-
-
-def range_brake(binary, n, seed):
-    rng = random.Random(seed)
-    rows = [*brake_boundary_cases(), *brake_near_cap_cases(rng, n // 20), *brake_random_cases(rng, n),
-            *cases.brake_slowing_cases(rng, n // 4, LO, down(HI))]
-    text = "".join(f"{i} brake {' '.join(map(repr, row))}\n" for i, row in enumerate(rows))
-    try:
-        output = invoke(binary, text)
-        count = check_text("brake", text, output)
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
-    errors = [brake_error(row) for row in rows]
-    print(f"brake binary, whole range: {count} cases passed all profile checks")
-    print({name or "ok": errors.count(name) for name in sorted(set(errors), key=str)})
-    return 0
-
-
-def edges_brake(binary):
-    smallest = math.ulp(0.0)
-    a_cancel = math.nextafter(1.0, 2.0)
-    cases_list = [
-        (0.0, 0.0, 1e-6, 1e-6, 1e-6), (0.0, 0.0, 1e6, 1e6, 1e6),
-        (0.0, smallest, 1.0, 1.0, 1.0), (0.0, -smallest, 1.0, 1.0, 1.0),
-        (0.0, smallest, 1e-6, 1e6, 1e-6), (smallest, 0.0, 1e-6, 1e6, 1e-6),
-        (-smallest, 0.0, 1e-6, 1e6, 1e-6), (smallest, smallest, 1e-6, 1e6, 1e-6),
-        (-smallest, smallest, 1e-6, 1e6, 1e-6), (1e6, 0.0, 1e-6, 1e6, 1e6),
-        (-1e6, 0.0, 1e-6, 1e6, 1e6), (1e6, 0.0, 1e6, 1e-6, 1e6),
-        (1e-6, 0.0, 1e-6, 1e-6, 1e-6), (1e-6, 0.0, 1e6, 1e6, 1e-6),
-        (0.0, 1e-6, 1e-6, 1e-6, 1e6), (-math.nextafter(1.0, 2.0), 0.0, 1.0, 1.0, 2.0),
-        (-0.5, 1.0, 1.0, 1.0, 1.0), (0.5, -1.0, 1.0, 1.0, 1.0),
-        (math.nextafter(-0.5, -math.inf), 1.0, 1.0, 1.0, 2.0),
-        (math.nextafter(-0.5, 0.0), 1.0, 1.0, 1.0, 2.0),
-        (-(a_cancel * a_cancel / 2.0), a_cancel, 2.0, 1.0, 2.0),
-        (a_cancel * a_cancel / 2.0, -a_cancel, 2.0, 1.0, 2.0),
-        (0.5, 1.0, 2.0, 1.0, 1.0), (-0.5, -1.0, 2.0, 1.0, 1.0),
-        # At the speed limit and slowing down already, up to the most acceleration that can still be removed in time.
-        (1.0, -10.0, 10.0, 1000.0, 1.0), (-1.0, 10.0, 10.0, 1000.0, 1.0),
-        (1.0, -smallest, 1.0, 1.0, 1.0), (1.0, smallest, 1.0, 1.0, 1.0),
-        (1.0, -2.0, 3.0, 1.0, 1.0), (-1.0, 2.0, 3.0, 1.0, 1.0),
-        (1.0, -math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0), (-1.0, math.nextafter(2.0, 3.0), 3.0, 1.0, 1.0),
-    ]
-    text = "".join(f"{i} brake {v0!r} {a0!r} {am!r} {j!r} {vm!r}\n"
-                   for i, (v0, a0, am, j, vm) in enumerate(cases_list))
-    try:
-        output = invoke(binary, text)
-        count = check_text("brake", text, output)
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return 1
-    print(f"{count} brake optimality edge cases passed")
-    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1357,6 +1100,83 @@ def scurve_wide_cases(rng, n):
         yield v0, float(Q(v0) + rng.choice([-1, 1]) * Q(j) * ramp * (t - ramp)), a, j, 0.0
 
 
+# The rows that `range` and `edges` ask, in the columns of the program.
+RANGE = {
+    "position": lambda rng, n, seed: cases.ramp_duration_cases("position", n, seed, True),
+    "scurve": lambda rng, n, seed: cases.ramp_duration_cases("scurve", n, seed, True),
+    "velocity_state": lambda rng, n, _: (velocity_state_boundary_cases() + velocity_state_cap_cases(rng, n // 4)
+                                         + velocity_state_bad_cases() + velocity_state_random_cases(rng, n)),
+    "position_state": lambda rng, n, _: (position_state_boundary_cases() + position_state_cap_cases(rng, n // 4)
+                                         + position_state_bad_cases() + position_state_random_cases(rng, n)),
+    "position_jerk": lambda rng, n, _: [(*row, 0.0) for row in (position_jerk_boundary_cases()
+                                        + position_jerk_cases_near_cap(rng, n // 4) + position_jerk_random_cases(rng, n))],
+    "brake": lambda rng, n, _: [*brake_boundary_cases(), *brake_near_cap_cases(rng, n // 20), *brake_random_cases(rng, n),
+                                *cases.brake_slowing_cases(rng, n // 4, LO, down(HI))],
+}
+EDGES = {
+    "position_jerk": [(*row, 0.0) for row in [
+        (0.0, 1e-6, 1e-6, 1e-6), (0.0, 1e6, 1e6, 1e6), (TINY, 1e-6, 1e-6, 1e6),
+        (TINY, 1e-6, 1e-6, 1e-6), (TINY, 1e6, 1e6, 1e6), (2000.0, 1e-6, 1e6, 1e6),
+        (2000.0, 1e6, 1e-6, 1e6), (2000.0, 1e-6, 1e-6, 1e-6), (2000.0, 1e6, 1e6, 1e6),
+        (2.0, 10.0, 1.0, 1.0), (2.0, 1.0, 10.0, 1.0), (6.0, 2.0, 1.0, 1.0),
+    ]],
+    "velocity_state": [
+        (1., 1., 1., 1., 1., 1.), (0., 2., -5., 1., 2., 4.), (0., 2., -5., -1., 2., 4.),
+        (0., 2., 1.5, 1., 10., 1.), (TINY, 2., 1.5, 1., 10., 1.), (-TINY, 2., 1.5, 1., 10., 1.),
+        (0., .5, 1/3, 1.5, 2., 3.), (0., 1., 1e-16, 1., 2., 1.), (0., 1., TINY, 1., 2., 1.),
+        (0., 1., -TINY, 1., 2., 1.), (0., 0., up(1.), 0., 1., 1.),
+        (TINY, 0., 2*TINY, 0., 1e-6, 1e-6), (0., TINY, 0., -TINY, 1e6, 1e-6),
+        (0., 2*TINY, 0., TINY, 1e6, 1e-6), (0., TINY, TINY, -TINY, 1e-6, 1e6),
+        (-2000., 1e-6, 2000., -1e-6, 1e-6, 1e6), (2000., 1e6, -2000., 1e6, 1e6, 1e-6),
+        (0., 1e-6, TINY, 1e-6, 1e-6, 1e6),
+    ],
+    "position_state": [
+        (1., 1., 1., 1., 1.), (0., 1., 1., 1., 1.), (0., 1., -1., 2., 1.), (1., 2., 0., 5., 1.),
+        (-1., -2., 0., 5., 1.), (0., 2., 1.5, 10., 1.), (TINY, 3., 3., 3., 2.), (-TINY, 3., 3., 3., 2.),
+        (TINY, -3., -3., 3., 2.), (-TINY, -3., -3., 3., 2.), (0., 0., up(1.), 2., 1.),
+        (TINY, 0., 2*TINY, 1e-6, 1e-6), (0., TINY, -TINY, 1e6, 1e-6), (0., 2*TINY, TINY, 1e6, 1e-6),
+        (0., TINY, -TINY, 1e-6, 1e6), (-10000., -1e-6, 1e-6, 1e-6, 1e6), (10000., 1e-6, -1e-6, 1e-6, 1e6),
+        (2., 0., 0., 1., 1.), (-2., 0., 0., 1., 1.), (0.5, 1., 1., 1., 1.), (-0.5, -1., -1., 1., 1.),
+        (5., 2., -2., 2., 1.), (-5., -2., 2., 2., 1.), (0., -2., 2., 2., 3.),
+    ],
+    "brake": [
+        (0.0, 0.0, 1e-6, 1e-6, 1e-6), (0.0, 0.0, 1e6, 1e6, 1e6),
+        (0.0, TINY, 1.0, 1.0, 1.0), (0.0, -TINY, 1.0, 1.0, 1.0),
+        (0.0, TINY, 1e-6, 1e6, 1e-6), (TINY, 0.0, 1e-6, 1e6, 1e-6),
+        (-TINY, 0.0, 1e-6, 1e6, 1e-6), (TINY, TINY, 1e-6, 1e6, 1e-6),
+        (-TINY, TINY, 1e-6, 1e6, 1e-6), (1e6, 0.0, 1e-6, 1e6, 1e6),
+        (-1e6, 0.0, 1e-6, 1e6, 1e6), (1e6, 0.0, 1e6, 1e-6, 1e6),
+        (1e-6, 0.0, 1e-6, 1e-6, 1e-6), (1e-6, 0.0, 1e6, 1e6, 1e-6),
+        (0.0, 1e-6, 1e-6, 1e-6, 1e6), (-up(1.0), 0.0, 1.0, 1.0, 2.0),
+        (-0.5, 1.0, 1.0, 1.0, 1.0), (0.5, -1.0, 1.0, 1.0, 1.0),
+        (down(-0.5), 1.0, 1.0, 1.0, 2.0),
+        (up(-0.5), 1.0, 1.0, 1.0, 2.0),
+        (-(up(1.0) * up(1.0) / 2.0), up(1.0), 2.0, 1.0, 2.0),
+        (up(1.0) * up(1.0) / 2.0, -up(1.0), 2.0, 1.0, 2.0),
+        (0.5, 1.0, 2.0, 1.0, 1.0), (-0.5, -1.0, 2.0, 1.0, 1.0),
+        # At the speed limit and slowing down already, up to the most acceleration that can still be removed in time.
+        (1.0, -10.0, 10.0, 1000.0, 1.0), (-1.0, 10.0, 10.0, 1000.0, 1.0),
+        (1.0, -TINY, 1.0, 1.0, 1.0), (1.0, TINY, 1.0, 1.0, 1.0),
+        (1.0, -2.0, 3.0, 1.0, 1.0), (-1.0, 2.0, 3.0, 1.0, 1.0),
+        (1.0, -up(2.0), 3.0, 1.0, 1.0), (-1.0, up(2.0), 3.0, 1.0, 1.0),
+    ],
+}
+
+
+def ask(program, binary, rows, title):
+    """Every answer of the binary goes through the strict checker of tests/check.py."""
+    text = "".join(f"{i} {KIND[program]} {' '.join(map(str, row))}\n" for i, row in enumerate(rows))
+    output = invoke(binary, text)
+    try:
+        count = check_text(program, text, output)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"{program} binary, {title}: {count} cases passed all checks")
+    print(dict(sorted(Counter(line.split()[1] for line in output.splitlines()).items())))
+    return 0
+
+
 def corpus(program, name, n, seed):
     """The case lines of one corpus: ci (what CI feeds Ruckig), wide (random, whole range) or edges."""
     if name == "ci":
@@ -1636,20 +1456,9 @@ def oracle(program, case_path, ours_path, ruckig_path, json_path):
 # Command line
 # ---------------------------------------------------------------------------
 
-PROGRAMS = {
+SPECIAL = {
     "velocity": (range_velocity, edges_velocity),
-    "position": (None, None),
-    "scurve": (None, None),
-    "velocity_state": (range_velocity_state, edges_velocity_state),
-    "position_state": (range_position_state, edges_position_state),
-    "position_jerk": (range_position_jerk, edges_position_jerk),
     "position_jerk_general": (range_position_jerk_general, edges_position_jerk_general),
-    "brake": (range_brake, edges_brake),
-}
-COMPARE = {
-    "velocity_state": check.compare_velocity_state_optimality,
-    "position_state": check.compare_position_state_optimality,
-    "position_jerk_general": check.compare_position_jerk_general_optimality,
 }
 
 
@@ -1658,22 +1467,17 @@ def main(argv=None):
         print("range_test.py decides with assert: run it without -O", file=sys.stderr)
         return 2
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("range", "edges", "compare", "corpus", "oracle"):
+    if not argv or argv[0] not in ("range", "edges", "corpus", "oracle"):
         argv = ["range", *argv]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("range", "edges"):
         command = commands.add_parser(name)
-        command.add_argument("program", choices=sorted(PROGRAMS))
+        command.add_argument("program", choices=sorted({*SPECIAL, *(RANGE if name == "range" else EDGES)}))
         command.add_argument("binary")
         if name == "range":
             command.add_argument("-n", type=int, default=20000)
             command.add_argument("--seed", type=int, default=1)
-    compare_command = commands.add_parser("compare")
-    compare_command.add_argument("program", choices=sorted(COMPARE))
-    compare_command.add_argument("cases")
-    compare_command.add_argument("profiles")
-    compare_command.add_argument("oracle")
     corpus_command = commands.add_parser("corpus")
     corpus_command.add_argument("program", choices=sorted(KIND))
     corpus_command.add_argument("name", choices=("ci", "wide", "edges"))
@@ -1691,22 +1495,12 @@ def main(argv=None):
         return 0
     if args.command == "oracle":
         return oracle(args.program, args.cases, args.binary_out, args.ruckig_out, args.json)
-    if args.command == "compare":
-        COMPARE[args.program](args.cases, args.profiles, args.oracle)
-        return 0
+    if args.program in SPECIAL:
+        run = SPECIAL[args.program][args.command == "edges"]
+        return run(args.binary) if args.command == "edges" else run(args.binary, args.n, args.seed)
     if args.command == "edges":
-        result = PROGRAMS[args.program][1]
-        if result is None:
-            print(f"{args.program}: no optimality edges", file=sys.stderr)
-            return 2
-        return result(args.binary)
-    if args.program in ("position", "scurve"):
-        return range_ramp(args.program, args.binary, args.n, args.seed)
-    result = PROGRAMS[args.program][0]
-    if result is None:
-        print(f"{args.program}: no range test", file=sys.stderr)
-        return 2
-    return result(args.binary, args.n, args.seed)
+        return ask(args.program, args.binary, EDGES[args.program], "optimality edges")
+    return ask(args.program, args.binary, RANGE[args.program](random.Random(args.seed), args.n, args.seed), "whole range")
 
 
 if __name__ == "__main__":

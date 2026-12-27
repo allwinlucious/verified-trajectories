@@ -1,19 +1,10 @@
-"""Planning again in every cycle from the rounded sample: why it may never arrive, and what does.
+"""Planning again in every cycle from the rounded sample: which loops arrive, and every answer of motion_replan.
 
-    python tests/stress_replan.py cycle  LIBRARY                       loops that repeat exactly, and that no plan may leave
-    python tests/stress_replan.py why    LIBRARY [--moves 200]         where the remaining time grows, and by what
     python tests/stress_replan.py arrive LIBRARY [--moves 200] [--ruckig LOOP]    how many moves arrive, by kind of loop
     python tests/stress_replan.py change LIBRARY [--moves 200]         loops with motion_replan whose cycle time changes
     python tests/stress_replan.py check  LIBRARY [--moves 200]         every answer of motion_replan, in loops and out of them
 
-A fresh loop plans in every cycle from the sample one cycle into the last plan. `cycle` starts it on the last ramp
-of a motion and follows it until a state comes back bit for bit. For every state of the round it then decides exactly
-that the contract of position_state allows one answer only: that the times of all displacements within the end
-tolerance are too long for a nearby answer. `sample` is one function of the trajectory. So no program that keeps the two
-contracts can leave the round, whatever it computes. The exit code is 1 if there is no such round.
-
-`why` stops at the first plan that takes over a cycle longer than the rest of the last one. It looks for the
-least change of the target position with which the time doesn't grow, and compares it with the end tolerance.
+A fresh loop plans in every cycle from the sample one cycle into the last plan.
 
 `arrive` compares the fresh loop, the same loop with motion_replan and, with oracle/ruckig/loop.cpp built, both loops
 of Ruckig. A move that takes more than 5 times its first duration doesn't arrive.
@@ -33,217 +24,14 @@ import random
 import struct
 import subprocess
 import sys
-import time
 from collections import Counter
 from fractions import Fraction as Q
 from multiprocessing import Pool
 
 import stress_library as model
-from common import ETA, cmp, compare_position_state_time, position_state_tolerances
 
 INF, KEPT = math.inf, model.motion._KEPT
 NAMES = ("velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk", "position", "scurve")
-SAVED = 1 + Q(1, 2**10)  # a nearby answer has to be quicker by this
-
-
-def follow(library, case, cycle, most):
-    """The states of the fresh loop, each with the trajectory planned from it, until it ends."""
-    for _ in range(most):
-        code, raw, _ = library.plan(case)
-        yield case, None if code else raw
-        if code or library.duration(raw)[1] <= cycle:
-            return
-        case = (case[0], *library.sample(raw, cycle)[1], *case[4:])
-
-
-def least_time(d, b, c, cap, a):
-    """Rational bounds on T*(d), 2^-200 apart."""
-    lo, hi = Q(0), Q(1)
-    while compare_position_state_time(hi, d, b, c, cap, a) < 0:
-        hi *= 2
-    while hi - lo > Q(1, 2**200):
-        mid = (lo + hi)/2
-        lo, hi = (mid, hi) if compare_position_state_time(mid, d, b, c, cap, a) < 0 else (lo, mid)
-    return lo, hi
-
-
-def allowed(library, case, raw, cycle):
-    """The next states of every loop that keeps the contracts of position_state and sample, whatever it computes, or a
-    text that says why they are not all known or that it may arrive.
-
-    An answer is the one for the displacement d itself, or for another e within the end tolerance of d if it takes a time t with
-    t (1 + 2^-10) <= T*(d). T* is monotone in e on both sides of the direct ramp, where it jumps. So nearby answers are
-    excluded on d's own side if T* is too long at d - room and just before the ramp. Past the ramp all of them
-    start with the direct ramp, so their next sample is the same one until that ramp ends."""
-    if raw.row != 2:
-        return "another solver"
-    _, p0, v0, _, pf, vf, _, v, a, _ = case
-    d, b, c, a, cap, step = Q(pf) - Q(p0), Q(v0), Q(vf), Q(a), max(Q(v), abs(Q(v0))), Q(cycle)
-
-    def compare(t, e):
-        return compare_position_state_time(t, e, b, c, cap, a)
-
-    def after(acc):
-        p, v, acc = Q(p0) + step*(b + step*acc/2), b + step*acc, Q(acc)
-        return (case[0], *map(model.toward_zero, (p, v, acc)), *case[4:])
-    T = model.verdict(case, 0, raw)[3]
-    longest = least_time(d, b, c, cap, a)[1]
-    top = longest/SAVED + 4*ETA
-    direct, ramp = abs(c - b)/a, (b + c)*abs(c - b)/(2*a)
-    exact = compare((T + 3*ETA)/(1 - Q(1, 2**52)), d) >= 0
-    following = []
-    if top >= direct:  # else no motion at all is quick enough to be a nearby answer
-        room = position_state_tolerances(top, cap)[1]
-        if not (c > b and d < ramp):
-            return "a nearby answer on another side"
-        if compare(top, d - room) >= 0 or compare(top, min(d + room, ramp - Q(1, 2**1100))) >= 0:
-            return "a nearby answer on the same side"
-        late = direct*(1 + Q(1, 10**6)) + Q(1, 10**6)
-        if ramp <= d + room and compare(late, d + room) < 0:
-            return "a nearby answer far past the ramp"
-        if ramp - d <= position_state_tolerances(late/(1 - Q(1, 2**51)), cap)[1]:
-            if direct <= step:
-                return "may arrive"
-            following.append(after(a))
-    if exact:
-        if T <= step:
-            return "may arrive"
-        following.append((case[0], *library.sample(raw, cycle)[1], *case[4:]))
-    else:  # the detour that the library did not take: braking first, for (T* - direct)/2
-        if (longest - direct)/2 - Q(1, 10**9) <= step:
-            return "a detour that turns within the cycle"
-        following.append(after(-a))
-    return following
-
-
-def closure(library, case, cycle, most=4000):
-    """All states that loops within the contracts may reach from this one, each with its followers, or why not."""
-    reached, todo = {}, [case]
-    while todo:
-        state = todo.pop()
-        if state in reached:
-            continue
-        code, raw, _ = library.plan(state)
-        following = "refused" if code else allowed(library, state, raw, cycle)
-        if isinstance(following, str):
-            return f"{following} at {state[1:4]}"
-        reached[state] = following
-        todo += following
-        if len(reached) > most:
-            return "too many states"
-    return reached
-
-
-def rounds(library, seconds=40):
-    """Loops that come back to a state: (length, start, cycle, states). They start on the last ramp, a few units in the
-    last place too close to the target, at a speed from which braking and speeding up again takes whole cycles."""
-    until, found = time.time() + seconds, []
-    for cycle in ("0.2", "0.1", "0.02", "0.01", "0.002", "0.001"):
-        for vf in ("1", "0.5"):
-            for k in (1, 2, 3, 5):
-                v, near = Q(cycle)*k/2, None
-                if v >= Q(vf):
-                    continue
-                for _ in range(24):
-                    near = -float((Q(vf)**2 - v*v)/2) if near is None else math.nextafter(near, 0)
-                    if time.time() > until:
-                        break
-                    start = ("position", near, float(v), 0.0, 0.0, float(vf), 0.0, 1.0, 1.0, INF)
-                    seen, states = {}, []
-                    for case, raw in follow(library, start, float(cycle), 400):
-                        if raw is None or case in seen:
-                            break
-                        seen[case] = len(states)
-                        states.append((case, raw))
-                    else:
-                        continue
-                    if raw is not None and case in seen:
-                        found.append((len(states) - seen[case], start, float(cycle), states[seen[case]:]))
-    return sorted(found, key=lambda x: (x[0], len(repr(x[1]))))
-
-
-def cycle_mode(library, args):
-    good = 0
-    for length, start, cycle, states in rounds(library):
-        kept = all(forced(library, case, raw) for case, raw in states)
-        good += kept
-        if kept or args.all:
-            print(f"{length} states, {'the only answers allowed' if kept else 'with a choice'}, from {start[1:]} every {cycle} s")
-        if kept and good == 1:
-            for case, raw in states:
-                print(f"    p {case[1]!r:24} v {case[2]!r:24} plan of {library.duration(raw)[1]!r} s")
-    print(f"{good} rounds that no plan and sample within the contracts can leave")
-    return 0 if good else 1
-
-
-def grown(library, case, cycle):
-    """The first state of the fresh loop whose plan takes over a cycle more than the rest of the last one."""
-    left = last = None
-    first = library.duration(library.plan(case)[1])[1]
-    for state, raw in follow(library, case, cycle, int(3*first/cycle) + 100):
-        if raw is None:
-            return state, last, left, None
-        t = library.duration(raw)[1]
-        if left is not None and t > left + cycle:
-            return state, last, left, t
-        last, left = (state, raw), t - cycle
-    return None
-
-
-def shortfall(library, case, left, cycle):
-    """The least shift of the target, to either side, with which the plan is no longer than the rest: (shift, side)."""
-    def fits(x):
-        moved = (*case[:4], float(Q(case[4]) + x), *case[5:])
-        code, raw, _ = library.plan(moved)
-        return not code and library.duration(raw)[1] <= left + cycle
-    best = None
-    for side in (1, -1):
-        hi = next((x for x in (Q(10)**k for k in range(-19, 1)) if fits(side*x)), None)
-        if hi is not None and (best is None or hi < best[0]):
-            best = hi, side
-    return best
-
-
-def why_one(job):
-    path, seed, moves, cycle = job
-    library, rng, tally = model.Library(path), random.Random(seed), Counter()
-    for _ in range(moves):
-        case = model.ordinary(rng)
-        kind = "jerk" if case[-1] != INF else "no jerk"
-        moving = (case[5], case[6]) != (0, 0) if case[0] == "position" else case[6] != 0
-        kind += f" limit, {case[0]}, to {'a moving target' if moving else 'rest'}"
-        tally[kind, "moves"] += 1
-        if (found := grown(library, case, cycle)) is None:
-            continue
-        state, (old, plan), left, t = found
-        if t is None:
-            tally[kind, "refused first"] += 1
-            continue
-        tally[kind, "grows by more than a cycle"] += 1
-        ends = [n for n, (length, _, _) in enumerate(model.phases(old, plan, NAMES[plan.row])) if length > 0]
-        total, into = Q(0), None
-        for n, (length, _, _) in enumerate(model.phases(old, plan, NAMES[plan.row])):
-            total += length
-            if into is None and Q(cycle) < total:
-                into = n
-        tally[kind, "  in the last phase" if into == ends[-1] else "  in the last phase but one" if into in ends[-2:-1]
-              else "  earlier"] += 1
-        if case[0] == "position" and (gap := shortfall(library, state, left, cycle)):
-            room = Q(left) * Q(case[7]) * (Q(4, 2**52) if case[-1] == INF else Q(1, 2**43))
-            tally[kind, f"  target out of reach by about 1e{round(math.log10(gap[0]))} m"] += 1
-            tally[kind, f"  over the tolerance {'more' if gap[0] > 10*room else 'less'} than ten times"] += 1
-    return tally
-
-
-def why_mode(library, args):
-    total = Counter()
-    with Pool(args.jobs) as pool:
-        each = args.moves // args.jobs + 1
-        for tally in pool.imap_unordered(why_one, [(args.library, f"{args.seed}/{k}", each, args.cycle) for k in range(args.jobs)]):
-            total += tally
-    for (kind, what), n in sorted(total.items()):
-        print(f"{n:7}  {kind}: {what}")
-    return 0
 
 
 def arrives(library, case, cycle, most):
@@ -614,16 +402,15 @@ def arrive_mode(library, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=("cycle", "why", "arrive", "change", "check"))
+    parser.add_argument("mode", choices=("arrive", "change", "check"))
     parser.add_argument("library")
     parser.add_argument("--moves", type=int, default=200)
     parser.add_argument("--cycle", type=float, default=1e-3)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--ruckig")
-    parser.add_argument("--all", action="store_true", help="cycle: rounds with a choice too")
     args = parser.parse_args()
-    mode = {"cycle": cycle_mode, "why": why_mode, "arrive": arrive_mode, "change": change_mode, "check": check_mode}[args.mode]
+    mode = {"arrive": arrive_mode, "change": change_mode, "check": check_mode}[args.mode]
     sys.exit(mode(model.Library(args.library), args))
 
 

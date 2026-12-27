@@ -9,7 +9,6 @@ timings and cycle times that change and joints that come and go have to give the
 the memory. Times are compared exactly, so every cycle time is a power of two.
 """
 import ctypes
-import itertools
 import math
 import random
 import struct

@@ -17,6 +17,7 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
   least time. A loop follows changing targets and stops. Joints that arrive together with such limits, on a line too, with a minimum duration and
   whole cycles: no shorter duration is possible by the exact tables of check_durations.py, and each keeps each limit.
 """
+import bisect
 import math
 import multiprocessing
 import os
@@ -30,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import check_durations as durations  # noqa: E402
+import check_group_queries as questions  # noqa: E402
 import check_position_jerk_directional as position  # noqa: E402
 import check_reasons as rules  # noqa: E402
 import check_unlimited as layer  # noqa: E402
@@ -695,6 +697,7 @@ def directed_loops(rng, count):
                 target = (state.p, 0.0, 0.0)
                 continue
             require(not isinstance(out, motion.Error), "the loop is refused on its way", c, out)
+            joined(Joint(state, target, limits["v_max"], limits["a_max"], j), state, out.state, 0.005, 1e-9)
             state, cycles = out.state, cycles + 1
             within(c, state, control == "position")
         if control == "velocity" and not -fast[1] < state.v < fast[0]:
@@ -704,6 +707,7 @@ def directed_loops(rng, count):
         require(error is None or type(error) is motion.TrajectoryDuration or not inside, "a stop on the way", state, limits, error)
         while error is None:
             out = controller.update(state, target, **limits, control=control)
+            joined(Joint(state, target, limits["v_max"], limits["a_max"], j), state, out.state, 0.005, 1e-9)
             state = out.state
             require(not inside or -fast[1] <= state.v <= fast[0], "a stop past a speed limit", state, limits)
             within(c, state, False)
@@ -797,19 +801,63 @@ def moments(trajectory):
             yield phase.start - phase.a/phase.jerk
 
 
+def follows(one, state, phase, u, late):
+    """The state is the one that the phase has after u seconds. `late` seconds are for rounded times."""
+    (p, v, a), jerk, hair = state, phase.jerk, 1e-12
+    w, b = phase.v + phase.a*u + jerk*u*u/2, phase.a + jerk*u
+    require(abs(a - b) <= one.j_max*late + hair*(abs(a) + abs(phase.a)), "another acceleration than the phase has", one, state, phase, u)
+    require(abs(v - w) <= (abs(a) + one.j_max*late)*late + hair*(abs(v) + abs(phase.v)), "another speed than the phase has", one, state, phase, u)
+    q = phase.p + phase.v*u + phase.a*u*u/2 + jerk*u**3/6
+    require(abs(p - q) <= (abs(v) + abs(phase.v) + abs(a)*late)*late + hair*(abs(p) + abs(phase.p)), "another position than the phase has", one, state, phase, u)
+
+
+def joined(one, before, after, h, late=1e-12):
+    """Between two states h seconds apart the acceleration changes no faster than the jerk limit allows, and the speed and the position by what
+    the trapezoid rule gives for the acceleration and the speed, up to its largest error under that limit. `late` seconds are for rounded times."""
+    j, hair = one.j_max*(1 + 1e-12), 1e-12
+    (p, v, a), (q, w, b) = before, after
+    require(abs(b - a) <= j*(h + late) + hair*(abs(a) + abs(b)), "the jerk is past its limit", one, before, after, h)
+    require(abs(w - v - (a + b)/2*h) <= j*h*h/4 + hair*(abs(v) + abs(w)) + (abs(a) + abs(b) + j*h)*late, "the speed does not follow", one, before, after, h)
+    require(abs(q - p - (v + w)/2*h) <= j*h**3/12 + hair*(abs(p) + abs(q)) + (abs(v) + abs(w) + (abs(a) + abs(b) + j*h)*h)*late,
+            "the position does not follow", one, before, after, h)
+
+
+def stands(one):
+    """At rest now and at the target, and in position control already there (spec/motion.md, "A joint that stands")."""
+    return not any((*one.current[1:], *one.target[1:])) and (one.control == "velocity" or one.current[0] == one.target[0])
+
+
 def one_group(seed):
     """(what was met, None) if a group with such limits arrives together, in time, within the limits of each and on its line, else (None, why)."""
     rng = random.Random(seed)
     joints, ratios = directed_group(rng)
     try:
-        least, unit = rng.choice(((None, None), (rng.uniform(0, 12), None), (None, 0.004), (rng.uniform(0, 12), 0.25)))
-        plan = motion.plan_joints(joints, least, unit)
-        T, moved = plan[0].duration, [one for one in plan if one.duration]
-        if not moved:
-            return "at rest at the target", None
-        if len(moved) == 1 and least is unit is None:      # the others stand at their targets
-            return "alone", None
-        T = moved[0].duration
+        return arrive(rng, joints, ratios, *rng.choice(((None, None), (rng.uniform(0, 12), None), (None, 0.004), (rng.uniform(0, 12), 0.25)))), None
+    except (ValueError, ArithmeticError) as error:
+        return None, f"group {seed}: {joints}: {type(error).__name__} {error}"
+
+
+def arrive(rng, joints, ratios, least=None, unit=None):
+    """What was met, if the group with these settings has the motions of the spec."""
+    plan = motion.plan_joints(joints, least, unit)
+    require(len(plan) == len(joints), "not one motion for each joint", len(plan))
+    moved = [one for one in plan if one.duration]
+    for one, got in zip(joints, plan):
+        if not got.duration:
+            there = one.current[1:] == one.target[1:] and (one.control == "velocity" or one.current[0] == one.target[0])
+            require(stands(one) or there and not moved and not least, "no motion for a joint that has to move", one)
+            require(got.sample(0.0) == one.current, "another start", one)
+        else:
+            require(not stands(one), "a motion of a joint that stands", one)
+    if not moved:
+        return "at rest at the target" if all(map(stands, joints)) else "in motion at the target"
+    alone = len(moved) == 1 and least is unit is None      # the others stand at their targets
+    T = moved[0].duration
+    if alone:
+        one = next(one for one, got in zip(joints, plan) if got.duration)
+        own = motion.plan(*one[:6], v_min=one.v_min, a_min=one.a_min)
+        require(own.duration == T and all(own.sample(T*k/16) == moved[0].sample(T*k/16) for k in range(17)), "not the motion of `plan`", one)
+    else:
         require(all(one.duration == T for one in moved), "not together", [one.duration for one in plan])
         # Nothing shorter is possible, by the exact tables. Where a limit is the same in both directions it may have been raised by a hair.
         if ratios:
@@ -832,27 +880,43 @@ def one_group(seed):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
             eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
             require(durations.possible_from(eased, max(low, start), Q(T)) is not None or durations.possible_from(eased, Q(T), Q(T)) is not None, "not possible", T)
-        for one, got in zip(joints, plan):
-            c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
-            if not got.duration:
-                continue
-            for t in moments(got):
-                within(c, got.sample(t), one.control == "position")
-            end, before = got.sample(T), got.sample(math.nextafter(T, 0))
-            require(end.v == one.target[1] and end.a == one.target[2] and (one.control == "velocity" or end.p == one.target[0]), "not at the target", one, end)
-            size = 1 + abs(one.target[0]) + abs(one.current[0])
-            require(abs(before.p - end.p) < 1e-9*size and abs(before.v - end.v) < 1e-9 and abs(before.a - end.a) < 1e-9*one.j_max, "jumps to the target", one, before, end)
-            require(got.sample(0.0) == one.current, "another start", one)
-        if ratios:
-            for k in range(1, 16):
-                lead = plan[0].sample(T*k/16)
-                for one, r, got in zip(joints, ratios, plan):
-                    at = got.sample(T*k/16)
-                    require(all(abs(x - r*y) <= 1e-15*(abs(x) + abs(r*y) + abs(r)) for x, y in zip(at, lead)), "off the line", one, at, lead)
-        kinds = "line" if ratios else "time"
-        return f"{kinds} {'both controls' if len({one.control for one in joints}) > 1 else joints[0].control}", None
-    except (ValueError, ArithmeticError) as error:
-        return None, f"group {seed}: {joints}: {type(error).__name__} {error}"
+    for i, (one, got) in enumerate(zip(joints, plan)):
+        c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
+        if not got.duration:
+            continue
+        end, before = got.sample(T), got.sample(math.nextafter(T, 0))
+        phases, sided = got.phases(), one.v_min != -one.v_max or one.a_min != -one.a_max
+        ends = [0.0] + [phase.start + phase.length for phase in phases]
+        require(all(abs(x - y) <= 1e-12*T for x, y in zip(ends, [phase.start for phase in phases] + [T])), "phases that leave a gap", one, phases)
+        # Limits that differ by direction are not raised, and so is no jerk limit beside them.
+        most = one.j_max if sided else questions.jerk_limit(joints, i)
+        require(all(abs(phase.jerk) <= most for phase in phases), "a phase past the jerk limit", one, phases)
+        # Each phase begins where the one before it ends. The samples are those of the phases, also at times that nobody can know before.
+        late = 1e-12*(1 + T)
+        for last, phase in zip(phases, phases[1:]):
+            follows(one, (phase.p, phase.v, phase.a), last, last.length, late)
+        starts = [phase.start for phase in phases]
+        for t in {*moments(got), *(rng.uniform(0, T) for _ in range(100)), math.nextafter(T, 0)} - {T}:
+            state, phase = got.sample(t), phases[max(0, bisect.bisect_right(starts, t) - 1)]
+            within(c, state, one.control == "position")
+            follows(one, state, phase, t - phase.start, late)
+        within(c, end, one.control == "position")
+        size, target = 1 + abs(one.target[0]) + abs(one.current[0]), motion.State(end.p if one.control == "velocity" else one.target[0], *one.target[1:])
+        close = lambda x, y: abs(x.p - y.p) < 1e-9*size and abs(x.v - y.v) < 1e-9 and abs(x.a - y.a) < 1e-9*one.j_max  # noqa: B023, E731
+        # The duration of a motion that `plan` gives is rounded toward zero, that of a group is exact.
+        require(close(end, target) if alone else end == target, "not at the target", one, end)
+        require(close(before, end), "jumps to the target", one, before, end)
+        require(got.sample(0.0) == one.current, "another start", one)
+    if ratios:
+        for k in range(1, 16):
+            lead = plan[0].sample(T*k/16)
+            for one, r, got in zip(joints, ratios, plan):
+                at = got.sample(T*k/16)
+                require(all(abs(x - r*y) <= 1e-15*(abs(x) + abs(r*y) + abs(r)) for x, y in zip(at, lead)), "off the line", one, at, lead)
+    if alone:
+        return "alone"
+    kinds = "line" if ratios else "time"
+    return f"{kinds} {'both controls' if len({one.control for one in joints}) > 1 else joints[0].control}"
 
 
 def directed_groups_followed(rng, count):
@@ -880,9 +944,11 @@ def directed_groups_followed(rng, count):
                     stopped += 1
                 elif not ratios:
                     joints = [one._replace(target=(one.target[0] + rng.uniform(-1, 1), *one.target[1:])) for one in joints]
+            before = states
             states, finished = update([one._replace(current=state) for one, state in zip(joints, states)])
             cycles += 1
-            for one, state in zip(joints, states):
+            for one, early, state in zip(joints, before, states):
+                joined(one, early, state, 0.02, 1e-9)
                 c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
                 within(c, state, one.control == "position")
             if finished:

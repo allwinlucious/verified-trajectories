@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the verified binaries on eight kinds of cases, checks every answer, and redraws the README's figures from the answers.
+# Runs the verified binaries on eight kinds of cases, checks every answer, and redraws the figure of the wiki's first page from the answers.
 #     tools/readme_figures.sh            (about a minute; needs the crates built, see docs/reproduce.md)
 # BIN: where the rattle service finds the binaries. PROJECT: the Docker project that holds Rattle's build cache.
 set -euo pipefail

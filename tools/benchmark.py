@@ -12,7 +12,7 @@ Figure modes (run in the py service from the repository root):
     python tools/benchmark.py sample-speed            docs/media/sample-speed-{light,dark}.png
     python tools/benchmark.py general-speed           docs/media/general-solver-native-{light,dark}.png
     python tools/benchmark.py cycle-speed             docs/media/cycle-speed-{light,dark}.png
-    python tools/benchmark.py readme cases|measure|plot  the README moves and accuracy figures
+    python tools/benchmark.py readme cases|measure|plot  docs/media/moves-{light,dark}.png
 """
 import argparse
 import hashlib
@@ -27,8 +27,7 @@ import tempfile
 import textwrap
 import time
 import tomllib
-from concurrent.futures import ProcessPoolExecutor
-from decimal import Decimal, getcontext
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import matplotlib
@@ -45,7 +44,6 @@ BUILD, MEDIA = ROOT / "build", ROOT / "docs" / "media"
 WORK, DATA = BUILD / "readme", ROOT / "docs" / "readme-figures.json"
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
-import check  # noqa: E402
 import common  # noqa: E402
 
 PHASES = (
@@ -669,8 +667,6 @@ def plot_results(results: dict, out_path: Path) -> None:
         plt.close(fig)
 
 
-
-
 # ---------------------------------------------------------------------------
 # Colours shared by every figure
 # ---------------------------------------------------------------------------
@@ -725,18 +721,18 @@ def apply_theme(plt, theme, font_size=11):
 
 
 # ---------------------------------------------------------------------------
-# README figures (moves and accuracy)
+# The figure of three moves (the wiki's first page)
 # ---------------------------------------------------------------------------
 
 PROGRAMS = {
-    "velocity": ("Velocity", ["velocity"], 2, 1),
-    "position": ("Position, rest to rest", ["position", "--profiles"], 8, 1),
-    "scurve": ("Velocity, jerk limit", ["scurve", "--profiles"], 8, 1),
-    "position_jerk": ("Position, jerk limit, rest to rest", ["position_jerk", "--profiles"], 8, 1),
-    "brake": ("Guaranteed stop", ["brake", "--profiles"], 8, 4),
-    "velocity_state": ("Velocity, any state", ["velocity_state"], 1, 3),
-    "position_state": ("Position, any state", ["position_state"], 1, 3),
-    "position_jerk_state": ("Position, jerk limit, moving states", ["position_jerk_moving"], 1, 1),  # answered by position_jerk_general
+    "velocity": ("Velocity", ["velocity"]),
+    "position": ("Position, rest to rest", ["position", "--profiles"]),
+    "scurve": ("Velocity, jerk limit", ["scurve", "--profiles"]),
+    "position_jerk": ("Position, jerk limit, rest to rest", ["position_jerk", "--profiles"]),
+    "brake": ("Guaranteed stop", ["brake", "--profiles"]),
+    "velocity_state": ("Velocity, any state", ["velocity_state"]),
+    "position_state": ("Position, any state", ["position_state"]),
+    "position_jerk_state": ("Position, jerk limit, moving states", ["position_jerk_moving"]),  # answered by position_jerk_general
 }
 # The moves in the first figure: (program, title, input row after the id, start (v, a), limits (v, a, j)).
 MOVES = [
@@ -759,95 +755,13 @@ def phases(program, f, x=None):
 def readme_write_cases():
     import range_test  # the whole-range and boundary corpora
     WORK.mkdir(parents=True, exist_ok=True)
-    for program, (_, command, *_) in PROGRAMS.items():
+    for program, (_, command) in PROGRAMS.items():
         text = subprocess.run([sys.executable, "tests/cases.py", *command], cwd=ROOT, check=True,
                               capture_output=True, text=True).stdout
         for name in ("wide", "edges"):
             text += "".join(f"{line}\n" for line in range_test.corpus(program, name, 20000, 1))
         moves = [f"readme_move {row}\n" for p, _, row, *_ in MOVES if p == program]
         (WORK / f"{program}.txt").write_text(text + "".join(moves))
-
-
-def optimum(program, x):
-    """T* from the spec's closed form, in high precision, by the shared reference."""
-    if program == "velocity":
-        t = common.velocity_t_star(*x[:4])
-        return Decimal(t.numerator) / Decimal(t.denominator)
-    if program == "position":
-        return common.ramp_t_star(*x[:3])
-    if program == "scurve":
-        return common.ramp_t_star(abs(Decimal(x[1]) - Decimal(x[0])), x[2], x[3])
-    if program == "position_jerk":
-        return common.jerk_t_star(*x[:4])[0]
-    if program == "brake":
-        return common.stop_optimum(*x[:4])
-    if program == "velocity_state":
-        return common.velocity_state_t_star(*x)
-    if program == "position_state":
-        return common.position_state_t_star(*x)
-    d, v0, _, vf, _, *limits = x
-    return common.position_jerk_state_t_star_dec(d, v0, vf, *limits)
-
-
-def duration(program, f, x):
-    if program == "position_jerk_state":
-        t = sum(t for t, _ in common.pjgeneral_phases(x, f))
-        return Decimal(t.numerator) / Decimal(t.denominator)
-    f = [Decimal(v) for v in f]
-    if program in ("velocity", "position", "scurve"):
-        return f[0]
-    if program == "position_jerk":
-        return 4 * f[0] + 2 * f[1] + f[2]
-    if program == "brake":
-        return f[0] + f[2] + f[4] + f[6]
-    return f[0] + f[1] + f[2]
-
-
-def measure_chunk(job):
-    import range_test  # the whole-range and boundary corpora, and their reference optimum
-    program, pairs, a, b = job
-    getcontext().prec = 100
-    eps, eta = Decimal(a) / 2 ** 52, Decimal(b) * Decimal(2) ** -1074
-    shares = []
-    for x, f in pairs:
-        t = duration(program, f, x)
-        best = range_test.settled(lambda: optimum(program, x), t)
-        least = eta / Decimal(x[7]) if program == "position_jerk_state" else eta
-        share = abs(t - best) / (eps * best + least)
-        if share > 1 and program == "position_jerk_state":
-            # Next to a jump of the least time the answer may be the fastest motion to a target within the rounding
-            # (spec/position-jerk-general-1dof.md). The checker finds out that it is one, and its least time counts.
-            _, low, high = check.position_jerk_general_result(tuple(x), "ok", f)
-            middle = (low + high) / 2
-            best = Decimal(middle.numerator) / Decimal(middle.denominator)
-            share = abs(t - best) / (eps * best + least)
-        shares.append(float(share))
-    return shares
-
-
-def measure_program(program, pool):
-    name, _, a, b = PROGRAMS[program]
-    cases, results = {}, {}
-    for line in (WORK / f"{program}.txt").read_text().splitlines():
-        if line.strip() and not line.startswith("#"):
-            i, kind, *x = line.split()
-            cases[i] = (kind, [float(v) for v in x])
-    for line in (WORK / f"{program}.out").read_text().splitlines():
-        i, status, *f = line.split()
-        results[i] = (status, [float(v) for v in f])
-    assert cases.keys() == results.keys(), program
-    # A prescribed duration has no optimum to compare with: only the fastest motions are measured.
-    timed = [i for i, (kind, x) in cases.items() if results[i][0] == "ok" and i != "readme_move"
-             and not (program == "velocity" and kind != "fastest")
-             and not (program in ("position", "scurve") and x[4] != 0)]
-    pairs = [(cases[i][1], results[i][1]) for i in timed]
-    jobs = [(program, pairs[k:k + 1000], a, b) for k in range(0, len(pairs), 1000)]
-    shares = sorted(s for chunk in pool.map(measure_chunk, jobs) for s in chunk)
-    assert shares[-1] <= 1, f"{program}: outside its proved bound"
-    row = {"name": name, "cases": len(cases) - ("readme_move" in cases), "timed": len(shares),
-           "bound": [a, b], "median": shares[len(shares) // 2], "p99": shares[int(.99 * len(shares))],
-           "worst": shares[-1]}
-    return row, results.get("readme_move")
 
 
 def strict(program):
@@ -858,27 +772,26 @@ def strict(program):
         raise SystemExit(f"{program} failed its strict check:\n{run.stdout[-2000:]}{run.stderr[-2000:]}")
 
 
+def rows_of(path):
+    return {i: rest for i, *rest in map(str.split, path.read_text().splitlines()) if not i.startswith("#")}
+
+
 def readme_measure():
     sha = dict(line.split() for line in (WORK / "sha256").read_text().splitlines())
-    data = {"programs": {}, "moves": []}
-    with ProcessPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(6) as pool:
         list(pool.map(strict, PROGRAMS))
-        for program in PROGRAMS:
-            row, move = measure_program(program, pool)
-            data["programs"][program] = {**row, "binary": common.PROGRAM.get(program, program), "sha256": sha[program]}
-            print(f"{program:20} {row['cases']:6} cases passed, worst {100 * row['worst']:.0f} % of the proved bound")
-            for p, title, case, start, limits in MOVES:
-                if p == program:
-                    data["moves"].append({"program": p, "title": title, "input": case, "start": start,
-                                          "limits": limits, "phases": phases(p, move[1], [float(v) for v in case.split()[1:]])})
-    data["moves"].sort(key=lambda m: [t for _, t, *_ in MOVES].index(m["title"]))
+    data = {"programs": {}, "moves": []}
+    for program, (name, _) in PROGRAMS.items():
+        cases = len(rows_of(WORK / f"{program}.txt").keys() - {"readme_move"})
+        data["programs"][program] = {"name": name, "cases": cases, "binary": common.PROGRAM.get(program, program),
+                                     "sha256": sha[program]}
+        print(f"{program:20} {cases:6} cases passed")
+    for program, title, case, start, limits in MOVES:
+        status, *answer = rows_of(WORK / f"{program}.out")["readme_move"]
+        assert status == "ok", title
+        data["moves"].append({"program": program, "title": title, "input": case, "start": start, "limits": limits,
+                              "phases": phases(program, [float(v) for v in answer], [float(v) for v in case.split()[1:]])})
     DATA.write_text(json.dumps(data, indent=1) + "\n")
-
-
-README_THEMES = {  # surface, text, secondary text, grid, line, limit
-    "light": ("#ffffff", "#1f2328", "#59636e", "#e4e7eb", "#1f6fd1", "#c2410c"),
-    "dark": ("#0d1117", "#f0f6fc", "#9198a1", "#2a313c", "#5aa2f7", "#f0883e"),
-}
 
 
 def replay(move, n=200):
@@ -894,17 +807,14 @@ def replay(move, n=200):
 
 def readme_plot():
     data = json.loads(DATA.read_text())
-    for theme, (surface, text, text2, grid, blue, orange) in README_THEMES.items():
-        plt.rcParams.update({
-            "font.family": "DejaVu Sans", "font.size": 12, "figure.facecolor": surface, "axes.facecolor": surface,
-            "axes.edgecolor": grid, "axes.labelcolor": text2, "xtick.color": text2, "ytick.color": text2,
-            "text.color": text, "axes.spines.top": False, "axes.spines.right": False})
-
+    for name, theme in THEMES.items():
+        apply_theme(plt, theme, 12)
+        grid, (blue, orange) = theme["grid"], theme["series"][:2]
         fig, axes = plt.subplots(3, 3, figsize=(12, 6.6), dpi=150, sharex="col", sharey="row")
         fig.subplots_adjust(left=.085, right=.985, top=.9, bottom=.09, wspace=.08, hspace=.14)
         for col, move in enumerate(data["moves"]):
             t, *curves = replay(move)
-            axes[0, col].set_title(move["title"], loc="left", fontsize=13, color=text, pad=10)
+            axes[0, col].set_title(move["title"], loc="left", fontsize=13, pad=10)
             for row, (y, limit) in enumerate(zip(curves, move["limits"])):
                 ax = axes[row, col]
                 ax.grid(color=grid, linewidth=.8)
@@ -920,33 +830,7 @@ def readme_plot():
         for ax, label in zip(axes[:, 0], ("velocity\n[m/s]", "acceleration\n[m/s²]", "jerk\n[m/s³]")):
             ax.set_ylabel(label)
         axes[0, 0].text(.02, 1.06, "limit", color=orange, fontsize=11, va="bottom")
-        fig.savefig(MEDIA / f"moves-{theme}.png")
-        plt.close(fig)
-
-        rows = list(data["programs"].values())
-        fig, ax = plt.subplots(figsize=(12, 4.6), dpi=150)
-        fig.subplots_adjust(left=.29, right=.965, top=.87, bottom=.13)
-        ax.set_xlim(0, 104)
-        ax.set_ylim(len(rows) - .5, -.6)
-        ax.grid(axis="x", color=grid, linewidth=.8)
-        ax.set_axisbelow(True)
-        ax.tick_params(length=0)
-        ax.spines["left"].set_visible(False)
-        ax.axvline(100, color=orange, linewidth=2)
-        ax.text(100, -.75, "proved bound", color=orange, ha="right", va="bottom")
-        for y, r in enumerate(rows):
-            ax.plot([0, 100 * r["worst"]], [y, y], color=blue, linewidth=2.5, alpha=.45, solid_capstyle="butt")
-            ax.plot(100 * r["median"], y, "|", color=blue, markersize=15, markeredgewidth=3)
-            ax.plot(100 * r["worst"], y, "o", color=blue, markersize=10)
-        ax.text(0, -.75, "bar: middle case     dot: worst case", color=text2, va="bottom")
-        ax.set_yticks(range(len(rows)), [r["name"] for r in rows])
-        ax.tick_params(axis="y", labelcolor=text, labelsize=12)
-        ax.set_xticks(range(0, 101, 20), [f"{x} %" for x in range(0, 101, 20)])
-        ax.set_xlabel("error in the duration, as a share of the largest error the proof allows")
-        fig.savefig(MEDIA / f"accuracy-{theme}.png")
-        plt.close(fig)
-
-
+        save(fig, f"moves-{name}.png", theme)
 
 
 # ---------------------------------------------------------------------------
@@ -958,82 +842,80 @@ def save(fig, filename, theme):
     plt.close(fig)
 
 
-def state_speed_main():
-    """Time per case of the two faster any-state binaries before and after, from docs/state-speed.json."""
-    data = json.loads((ROOT / "docs" / "state-speed.json").read_text())
-    rows = [("Velocity from any state", "velocity_state"), ("Position from any state", "position_state")]
+def bar_chart(filename, titles, rows, series, size, margins, legend, bar, digits, xlabel, xlim, scale="linear"):
+    """Horizontal bars in both themes. `titles`: (height, text) of the title and the line below it; `series`: (offset,
+    label, colour of a theme, values in \u00b5s); `legend`: (height, columns); `bar`: (height, font size of the values)."""
     for name, theme in THEMES.items():
         apply_theme(plt, theme)
-        fig, ax = plt.subplots(figsize=(9, 3.8), dpi=140)
-        fig.subplots_adjust(left=.25, right=.97, top=.68, bottom=.15)
-        fig.text(.02, .92, "Time per case, before and after", fontsize=16)
-        fig.text(.02, .84, "End to end on an x86-64 cloud machine. Shorter is faster.", color=theme["text2"], fontsize=10)
-        for offset, key, label, colour in ((-.26, "before", "before", theme["faint"]),
-                                           (0, "now", "now", theme["series"][0]),
-                                           (.26, "ruckig", "Ruckig harness", theme["series"][1])):
-            values = [data["us_per_case"][program][key] for _, program in rows]
-            bars = ax.barh([i + offset for i in range(len(rows))], values, height=.24, color=colour, label=label)
-            ax.bar_label(bars, [f"{v:.3g} \u00b5s" for v in values], padding=4, fontsize=9)
-        ax.set_xlim(0, 300)
-        ax.set_xlabel("\u00b5s per case")
-        ax.set_yticks(range(len(rows)), [label for label, _ in rows])
+        fig, ax = plt.subplots(figsize=size, dpi=140)
+        fig.subplots_adjust(**dict(zip(("left", "right", "top", "bottom"), margins)))
+        (title_y, title), (subtitle_y, subtitle) = titles
+        fig.text(.02, title_y, title, fontsize=16)
+        fig.text(.02, subtitle_y, subtitle, color=theme["text2"], fontsize=10)
+        for offset, label, colour, values in series:
+            bars = ax.barh([i + offset for i in range(len(rows))], values, height=bar[0], color=colour(theme), label=label)
+            ax.bar_label(bars, [f"{digits(v)} \u00b5s" for v in values], padding=4, fontsize=bar[1])
+        ax.set_xscale(scale)
+        ax.set_xlim(*xlim)
+        ax.set_xlabel(xlabel)
+        ax.set_yticks(range(len(rows)), rows)
         ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
         ax.invert_yaxis()
-        fig.legend(loc="upper left", bbox_to_anchor=(.01, .81), ncol=3, frameon=False, fontsize=10)
-        save(fig, f"state-speed-{name}.png", theme)
+        fig.legend(loc="upper left", bbox_to_anchor=(.01, legend[0]), ncol=legend[1], frameon=False, fontsize=10)
+        save(fig, f"{filename}-{name}.png", theme)
+
+
+def faint(theme):
+    return theme["faint"]
+
+
+def blue(theme):
+    return theme["series"][0]
+
+
+def orange(theme):
+    return theme["series"][1]
+
+
+def state_speed_main():
+    """Time per case of the two faster any-state binaries before and after, from docs/state-speed.json."""
+    times = json.loads((ROOT / "docs" / "state-speed.json").read_text())["us_per_case"]
+    bar_chart("state-speed", ((.92, "Time per case, before and after"),
+                              (.84, "End to end on an x86-64 cloud machine. Shorter is faster.")),
+              ["Velocity from any state", "Position from any state"],
+              [(offset, label, colour, [times[program][key] for program in ("velocity_state", "position_state")])
+               for offset, key, label, colour in ((-.26, "before", "before", faint), (0, "now", "now", blue),
+                                                  (.26, "ruckig", "Ruckig harness", orange))],
+              (9, 3.8), (.25, .97, .68, .15), (.81, 3), (.24, 9), lambda v: f"{v:.3g}", "\u00b5s per case", (0, 300))
 
 
 def sample_speed_main():
     """Time per call of the library's sample before and after, from docs/sample-speed.json."""
     rows = json.loads((ROOT / "docs" / "sample-speed.json").read_text())["motions"]
-    for name, theme in THEMES.items():
-        apply_theme(plt, theme)
-        fig, ax = plt.subplots(figsize=(9, 5.2), dpi=140)
-        fig.subplots_adjust(left=.33, right=.96, top=.77, bottom=.1)
-        fig.text(.02, .93, "Time per sample, before and after", fontsize=16)
-        fig.text(.02, .88, "Same output, bit for bit. Mean per call, native x86-64 cloud machine. Shorter is faster.",
-                 color=theme["text2"], fontsize=10)
-        for offset, key, label, colour in ((-.2, "before", "exact numbers, halving the range", theme["faint"]),
-                                           (.2, "now", "enclosures and a guess first", theme["series"][0])):
-            values = [row["sample_ns"][key]["median"] / 1000 for row in rows]
-            bars = ax.barh([i + offset for i in range(len(rows))], values, height=.36, color=colour, label=label)
-            ax.bar_label(bars, [f"{v:.1f} \u00b5s" if v >= 1 else f"{v:.2f} \u00b5s" for v in values], padding=4, fontsize=9)
-        ax.set_xlim(0, 11.5)
-        ax.set_xlabel("\u00b5s per call")
-        ax.set_yticks(range(len(rows)), [row["label"] for row in rows])
-        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
-        ax.invert_yaxis()
-        fig.legend(loc="upper left", bbox_to_anchor=(.01, .87), ncol=2, frameon=False, fontsize=10)
-        save(fig, f"sample-speed-{name}.png", theme)
+    bar_chart("sample-speed", ((.93, "Time per sample, before and after"),
+                               (.88, "Same output, bit for bit. Mean per call, native x86-64 cloud machine. Shorter is faster.")),
+              [row["label"] for row in rows],
+              [(offset, label, colour, [row["sample_ns"][key]["median"] / 1000 for row in rows])
+               for offset, key, label, colour in ((-.2, "before", "exact numbers, halving the range", faint),
+                                                  (.2, "now", "enclosures and a guess first", blue))],
+              (9, 5.2), (.33, .96, .77, .1), (.87, 2), (.36, 9), lambda v: f"{v:.{1 if v >= 1 else 2}f}",
+              "\u00b5s per call", (0, 11.5))
 
 
 def cycle_speed_main():
     """The usual and the slowest call of a control cycle in three libraries, from docs/cycle-speed.json."""
-    data = json.loads((ROOT / "docs" / "cycle-speed.json").read_text())
-    rows = [(part["label"], which, part[which]) for part in data["parts"] for which in ("usual", "slowest")]
-    for name, theme in THEMES.items():
-        apply_theme(plt, theme)
-        fig, ax = plt.subplots(figsize=(9, 9.4), dpi=140)
-        fig.subplots_adjust(left=.36, right=.93, top=.84, bottom=.07)
-        fig.text(.02, .96, "A call of the control cycle: the usual one and the slowest", fontsize=16)
-        fig.text(.02, .93, "Same output, bit for bit. Each call at its fastest of five passes, native x86-64 cloud machine."
-                 " Measured, not a bound.", color=theme["text2"], fontsize=10)
-        series = ((-.27, "before", "before: exact numbers from the heap in every cycle", theme["faint"]),
-                  (0, "value", "enclosures first, exact numbers in arrays returned by value", theme["series"][1]),
-                  (.27, "now", "now: enclosures first, exact numbers written into lent numbers", theme["series"][0]))
-        for offset, key, label, colour in series:
-            values = [row[2][key] / 1000 for row in rows]
-            bars = ax.barh([i + offset for i in range(len(rows))], values, height=.25, color=colour, label=label)
-            ax.bar_label(bars, [f"{v:.0f} \u00b5s" if v >= 10 else f"{v:.1f} \u00b5s" if v >= 1 else f"{v:.2f} \u00b5s"
-                               for v in values], padding=4, fontsize=8.5)
-        ax.set_xscale("log")
-        ax.set_xlim(.2, 400)
-        ax.set_xlabel("\u00b5s per call (logarithmic)")
-        ax.set_yticks(range(len(rows)), [f"{label}, {which}" for label, which, _ in rows])
-        ax.tick_params(axis="y", length=0, labelcolor=theme["text"])
-        ax.invert_yaxis()
-        fig.legend(loc="upper left", bbox_to_anchor=(.01, .925), ncol=1, frameon=False, fontsize=10)
-        save(fig, f"cycle-speed-{name}.png", theme)
+    parts = json.loads((ROOT / "docs" / "cycle-speed.json").read_text())["parts"]
+    rows = [(part["label"], which, part[which]) for part in parts for which in ("usual", "slowest")]
+    bar_chart("cycle-speed", ((.96, "A call of the control cycle: the usual one and the slowest"),
+                              (.93, "Same output, bit for bit. Each call at its fastest of five passes, native x86-64 cloud "
+                                    "machine. Measured, not a bound.")),
+              [f"{label}, {which}" for label, which, _ in rows],
+              [(offset, label, colour, [times[key] / 1000 for *_, times in rows]) for offset, key, label, colour in (
+                  (-.27, "before", "before: exact numbers from the heap in every cycle", faint),
+                  (0, "value", "enclosures first, exact numbers in arrays returned by value", orange),
+                  (.27, "now", "now: enclosures first, exact numbers written into lent numbers", blue))],
+              (9, 9.4), (.36, .93, .84, .07), (.925, 1), (.25, 8.5), lambda v: f"{v:.{0 if v >= 10 else 1 if v >= 1 else 2}f}",
+              "\u00b5s per call (logarithmic)", (.2, 400), "log")
 
 
 def ruckig_main():
@@ -1074,8 +956,6 @@ def ruckig_main():
         fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(.01, .855), ncol=4, frameon=False,
                    fontsize=10, labelcolor=theme["text"])
         save(fig, f"ruckig-range-{name}.png", theme)
-
-
 
 
 def front_page_main():
@@ -1433,8 +1313,6 @@ def status_main():
         FuncAnimation(fig, frame, frames=frames).save(MEDIA / f"status-history-{theme_name}.gif",
                                                        writer=PillowWriter(fps=2))
         plt.close(fig)
-
-
 
 
 def parse_args(argv=None):

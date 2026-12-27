@@ -1,32 +1,18 @@
-"""Cases and an exact checker for rattle/queries (spec/library-and-online-loop.md, "Questions about a planned motion").
+"""What the answers to the questions about a planned motion are (spec/library-and-online-loop.md, "Questions about a planned motion"),
+for the checkers of the library.
 
-    python tests/check_queries.py cases [N] > build/queries.txt
-    python tests/check_queries.py library build/queries.txt > build/queries_library.out
-    python tests/check_queries.py check build/queries.txt build/queries.out
-
-`library` answers the cases through python/motion, that is, through the shared library MOTION_LIBRARY, in the format of
-queries_cli.
-
-The checker takes the fifteen words of a trajectory and spells the seven phases itself as exact fractions. Where
+The fifteen words of a trajectory are spelled as its seven phases, in exact fractions. Where
 the motion turns, its time and height are numbers A + B √d with fractions A, B and d, and every comparison of two
 of them is decided exactly from squares, so nothing here is an approximation. The least position has to be the
 exact one rounded down, the greatest rounded up, and each time the first one, rounded down. The first time at a
-position is found with a count of the roots of position - x (Sturm). Words that `plan` made have to belong to the
-input, and `plan` may refuse an input only where its own rules say so.
-
-`plan` is the library's: a start outside the limits first gets back within them (spec/start-outside.md). The fifteen words are
-then those of the main part, which has to be a planned motion from a state within the limits as given, and both questions have to
-answer `error`. The way back itself is checked by tests/check_outside.py.
+position is found with a count of the roots of position - x (Sturm).
 """
 import math
-import random
 import struct
 import sys
 from fractions import Fraction as Q
-from pathlib import Path
 
 import common
-import rowcheck
 from common import require
 
 NAMES = ("row", "flip", "p0", "v0", "a0", "pf", "vf", "af", "j", "lim", "w0", "w1", "w2", "w3", "w4")
@@ -324,6 +310,7 @@ def direct_end(given, row, tr=None, motion=None):
 
 # ---- What `plan` may refuse, and which words it answers with.
 
+
 def ceiling(x):
     """The first binary64 number that is at least x >= 0."""
     return number(opposite(down(exact(-x))))
@@ -500,12 +487,6 @@ def meets(motion, x, lo, hi):
     return any(touches(c, x, max(lo, start) - start, min(hi, end) - start) for start, end, c in motion)
 
 
-def check_first(tr, motion, x, after, answer):
-    # In position control the target counts as reached at the end, if the phases really end near it.
-    return check_time(motion, x, after, answer,
-                      lambda: tr["row"] in (2, 3, 4, 5) and x == Q(number(tr["pf"])) and near(tr, motion))
-
-
 def check_time(motion, x, after, answer, held):
     """The answer is the first time from `after` on at which the cubics are at x. `held` says whether the end counts as being
     there."""
@@ -568,62 +549,9 @@ def before(motion, x, lo, hi):
 
 # ---- Lines.
 
-def check_line(case, tokens):
-    """One result line, after its case ID. Returns what kinds of answers it had."""
-    kind, given, position, after = case
-    if tokens == ["unplanned"]:
-        require(kind == "plan", "words are not planned")
-        require(solver(given)[1] is not None, "`plan` refused an input that its rules accept")
-        # No case has a way back that takes too long or a start too far outside, the two reasons to refuse one.
-        require(not strays(given), "`plan` refused a start outside the limits, from which it has a way back")
-        return ("unplanned", "unplanned")
-    require(len(tokens) >= 17, "incomplete answer")
-    tr = dict(zip(NAMES, map(int, tokens[:15])))
-    require(all(0 <= tr[name] < 2 * SIGN for name in NAMES), "not a word")
-    require(kind == "plan" or tr == given, "the words of another trajectory")
-    rest = tokens[15:]
-    if rest[0] == "ok":
-        found, rest = tuple(map(int, rest[1:5])), rest[5:]
-        require(len(found) == 4 and all(0 <= w < 2 * SIGN for w in found), "malformed extrema")
-    else:
-        require(rest[0] == ERROR, "malformed extrema")
-        found, rest = None, rest[1:]
-    require(rest and rest[0] in ("at", NEVER, ERROR) and len(rest) == (2 if rest[0] == "at" else 1), "malformed first time")
-    first = ("at", int(rest[1])) if rest[0] == "at" else (rest[0],)
-
-    motion = legs(tr)
-    if motion is None:
-        require(kind != "plan", "a planned trajectory is not a motion")
-        require(found is None and first == (ERROR,), "answered for words that are not a motion")
-        return ("no motion", "no motion")
-    if kind == "plan" and strays(given):
-        control, _, _, _, pf, vf, af, v, a, j = given
-        p0, v0, a0 = (number(tr[name]) for name in ("p0", "v0", "a0"))
-        require((control == "velocity" or abs(v0) <= v) and abs(a0) <= a, "the way back ends outside the limits")
-        check_planned((control, p0, v0, a0, pf, vf, af, v, a, j), tr, motion)
-        require(found is None and first == (ERROR,), "answered a question about a motion with a way back")
-        return ("way back", "way back")
-    aside = kind == "plan" and check_planned(given, tr, motion)
-    wanted = extremes(motion)
-    if found is None:
-        require(None in wanted, "refused extrema whose times can be rounded")
-        require(kind != "plan", "refused a planned trajectory")
-        extrema = ERROR
-    else:
-        for name, w, right in zip(("least position", "time of the least position", "greatest position",
-                                   "time of the greatest position"), found, wanted):
-            shown = "too large" if right is None else repr(number(right))
-            require(w == right, f"{name}: {number(w)!r}, not {shown}")
-        extrema = "ok"
-    if not finite(position) or not finite(after) or number(after) < 0:
-        require(first == (ERROR,), "answered a position or a time that is not a number")
-        return (extrema, "bad question")
-    answered = check_first(tr, motion, Q(number(position)), Q(number(after)), first)
-    # Counted apart: the target of a motion that ends past it, next to a jump of the least time.
-    return (extrema, f"{answered}, jump" if aside and number(position) == given[4] else answered)
-
 
 # ---- Cases.
+
 
 def forged(rng):
     """Words of small round numbers, so that heights and times are often exact and often meet."""
@@ -673,9 +601,8 @@ def question(rng, tr):
     return x, after
 
 
-def cases(n=3000, seed=1):
-    """(kind, words or plan arguments, position, after) for fixed edges, planned motions and forged words."""
-    rng = random.Random(seed)
+def forged_cases(rng, count):
+    """(words, position, after): fixed edges, words that are no motion, and `count` drawn ones."""
     zero = dict.fromkeys(NAMES, 0)
 
     def make(**values):
@@ -718,61 +645,45 @@ def cases(n=3000, seed=1):
         (steep, 0.0, 0.0), (steep, 0.0, 5e-324), (steep, -5e-324, 0.0), (brief, 0.0, 0.0), (brief, 0.0, 5e-324),
         (brief, -(2.0**-602), 0.0), (flat, 0.0, 0.0), (flat, 0.0, 5e-324),
     ]
-    out = [("words", tr, word(x), word(t)) for tr, x, t in fixed]
+    yield from fixed
     for name in NAMES[2:]:
         for bad in (INF, INF | SIGN, INF | 1, 2 * SIGN - 1):
-            out.append(("words", {**rest, name: bad}, word(1.0), word(0.0)))
+            yield {**rest, name: bad}, 1.0, 0.0
     for changed in ({"row": 7}, {"row": 2**32 - 1}, {"flip": 2}, {"j": word(0.0)}, {"j": word(-1.0)}, {"w0": word(-1.0)},
                     {"w4": word(-5e-324)}, {"w4": word(-0.0)}):
-        out.append(("words", {**rest, **changed}, word(1.0), word(0.0)))
-    # Refused by the rules of `plan`: no speed limit, a duration above 7000 s, a state that has to pass its limit.
-    for given in (("position", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0),
-                  ("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, 1.0),
-                  ("position", 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)):
-        out.append(("plan", given, 0.0, 0.0))
-    # Fixed planned moves: 2^-76 is below position's 2^-74 cutoff, so `plan` uses position_state (row 2); 2^-60 - 1 is
-    # not one binary64 number, so a rest-to-rest move under a jerk limit uses position_jerk_general (row 3).
-    for given in (("position", 0.0, 0.0, 0.0, 2.0**-76, 0.0, 0.0, 1.0, 1.0, math.inf),
-                  ("position", 1.0, 0.0, 0.0, 2.0**-60, 0.0, 0.0, 1.0, 1.0, 1.0)):
-        out.append(("plan", given, given[4], 0.0))
-    # Next to a jump of the least time: the motion passes its target, and at its end it is past it.
-    for given, late in JUMPS:
-        out += [("plan", given, given[4], after) for after in (0.0, late)]
-    out += [("plan", given, given[4], 0.0) for given in (TURNS, ENDS, LONG)]
-    for index in range(n):
-        if index % 3 == 0:
-            v, a, j = (10.0 ** rng.uniform(-1, hi) for hi in (1.3, 1.7, 2.7))
-            control = rng.choice(("position", "position", "velocity"))
-            p0, d = rng.uniform(-5, 5), rng.choice((-1, 1)) * 10.0 ** rng.uniform(-3, 2)
-            v0, vf = rng.uniform(-v, v) * 0.8, rng.uniform(-v, v) * 0.8
-            if index % 5 == 0:  # a small move under limits near the largest
-                v, a, j = (10.0 ** rng.uniform(6, 8.99) for _ in range(3))
-                d = rng.choice((-1, 1)) * 10.0 ** rng.uniform(-12, -2)
-                p0 = rng.choice((0.0, d))
-                v0, vf = (rng.uniform(-1, 1) * abs(d) for _ in range(2))
-            style = rng.randrange(4)
-            a0 = af = 0.0
-            if style == 0:
-                v0 = vf = 0.0
-                if index % 2:
-                    j = math.inf
-            elif style == 1:
+        yield {**rest, **changed}, 1.0, 0.0
+    for index in range(count):
+        tr = forged(rng)
+        if index % 4 == 0:
+            tr = stretched(rng, tr)
+        yield tr, *question(rng, tr)
+
+
+def planned_cases(rng, count):
+    """(input for `plan`, position, after): ordinary moves, and small ones under limits near the largest."""
+    for index in range(count):
+        v, a, j = (10.0 ** rng.uniform(-1, hi) for hi in (1.3, 1.7, 2.7))
+        control = rng.choice(("position", "position", "velocity"))
+        p0, d = rng.uniform(-5, 5), rng.choice((-1, 1)) * 10.0 ** rng.uniform(-3, 2)
+        v0, vf = rng.uniform(-v, v) * 0.8, rng.uniform(-v, v) * 0.8
+        if index % 5 == 0:  # a small move under limits near the largest
+            v, a, j = (10.0 ** rng.uniform(6, 8.99) for _ in range(3))
+            d = rng.choice((-1, 1)) * 10.0 ** rng.uniform(-12, -2)
+            p0 = rng.choice((0.0, d))
+            v0, vf = (rng.uniform(-1, 1) * abs(d) for _ in range(2))
+        style = rng.randrange(4)
+        a0 = af = 0.0
+        if style == 0:
+            v0 = vf = 0.0
+            if index % 2:
                 j = math.inf
-            elif style == 2:
-                a0, af = rng.uniform(-a, a) * 0.3, rng.uniform(-a, a) * 0.3
-            position = p0 + d * rng.choice((0.0, 0.5, 1.0, 1.0, 1.0, 1.01, -0.01, rng.uniform(-0.5, 1.5)))
-            after = rng.choice((0.0, 0.0, 0.0, rng.uniform(0, 1), abs(d) / v))
-            out.append(("plan", (control, p0, v0, a0, p0 + d, vf, af, v, a, j), position, after))
-        else:
-            tr = forged(rng)
-            if index % 4 == 0:
-                tr = stretched(rng, tr)
-            x, after = question(rng, tr)
-            out.append(("words", tr, word(x), word(after)))
-    for _ in range(n // 10):
-        given = beside_jump(rng)
-        out.append(("plan", given, given[4], 0.0))
-    return out
+        elif style == 1:
+            j = math.inf
+        elif style == 2:
+            a0, af = rng.uniform(-a, a) * 0.3, rng.uniform(-a, a) * 0.3
+        position = p0 + d * rng.choice((0.0, 0.5, 1.0, 1.0, 1.0, 1.01, -0.01, rng.uniform(-0.5, 1.5)))
+        after = rng.choice((0.0, 0.0, 0.0, rng.uniform(0, 1), abs(d) / v))
+        yield (control, p0, v0, a0, p0 + d, vf, af, v, a, j), position, after
 
 
 JUMPS = (
@@ -821,76 +732,3 @@ def beside_jump(rng):
     for _ in range(rng.randrange(3)):
         pf = math.nextafter(pf, rng.choice((-math.inf, math.inf)))
     return "position", p0, v0, a0, pf, vf, af, v, a, j
-
-
-def write_cases(items, stream):
-    for index, (kind, given, position, after) in enumerate(items):
-        if kind == "words":
-            fields = [given[name] for name in NAMES] + [position, after]
-        else:
-            fields = [given[0], *map(repr, given[1:]), repr(position), repr(after)]
-        stream.write(" ".join(map(str, [f"q{index}", kind, *fields])) + "\n")
-
-
-def read_case(words):
-    kind, *fields = words
-    if kind == "words":
-        require(len(fields) == 17, "bad case")
-        values = list(map(int, fields))
-        return kind, dict(zip(NAMES, values)), values[15], values[16]
-    require(kind == "plan" and len(fields) == 12, "bad case")
-    values = list(map(float, fields[1:]))
-    return kind, (fields[0], *values[:9]), word(values[9]), word(values[10])
-
-
-def read_cases(path):
-    out = rowcheck.read_cases(path, read_case)
-    require(bool(out), f"{path}: no cases")
-    return out
-
-
-def check_row(case, tokens):
-    kinds = check_line(case, tokens)
-    # The detour would be right too, but then nothing here is asked next to a jump.
-    fixed = case[1] in [TURNS, ENDS, LONG, *(given for given, _ in JUMPS)]
-    require(not fixed or kinds[1].endswith(", jump"), "a fixed input next to a jump got the detour")
-    return tuple(f"{name:11} {kind:13}" for name, kind in zip(("extrema", "first time"), kinds))
-
-
-def check(case_path, result_path):
-    return rowcheck.check(read_cases(case_path), result_path, check_row, width=25)
-
-
-def through_library(case_path, stream):
-    """The answers of the shared library, in the lines that queries_cli writes."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-    import motion
-
-    def asked(call, shown):
-        try:
-            return shown(call())
-        except motion.InvalidInput:
-            return ERROR
-
-    for case_id, (kind, given, position, after) in read_cases(case_path).items():
-        if kind == "words":
-            raw = motion._Trajectory(given["row"], given["flip"], tuple(given[name] for name in NAMES[2:]))
-            planned = motion.Trajectory(raw)
-        else:
-            control, p0, v0, a0, pf, vf, af, v, a, j = given
-            try:
-                planned = motion.plan((p0, v0, a0), (pf, vf, af), v, a, j, control)
-            except motion.Error:
-                stream.write(f"{case_id} unplanned\n")
-                continue
-        raw = planned._raw
-        extrema = asked(planned.extrema, lambda e: " ".join(map(str, ["ok", *map(word, e)])))
-        first = asked(lambda: planned.first_time_at(number(position), number(after)),
-                      lambda t: NEVER if t is None else f"at {word(t)}")
-        stream.write(" ".join(map(str, [case_id, raw.row, raw.flip, *raw.words, extrema, first])) + "\n")
-
-
-if __name__ == "__main__":
-    rowcheck.command(__doc__, {"cases": (lambda *n: write_cases(cases(*map(int, n)), sys.stdout), 0, 1),
-                               "library": (lambda path: through_library(path, sys.stdout), 1, 1),
-                               "check": (check, 2, 2)}, asserts=False)

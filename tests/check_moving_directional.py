@@ -49,7 +49,6 @@ motion at one of these points, a common duration is earlier than T. Nothing of t
 import math
 import random
 import struct
-import sys
 from collections import Counter
 from fractions import Fraction as Q
 from functools import lru_cache

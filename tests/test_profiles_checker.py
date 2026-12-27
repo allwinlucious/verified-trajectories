@@ -6,14 +6,15 @@ import tempfile
 import unittest
 from fractions import Fraction, Fraction as Q
 from pathlib import Path
+from unittest import mock
 
 import cases
 import check as sync
-from check import (EPS, ETA, brake_motion, brake_result, check, check_optimal,
+from check import (brake_motion, brake_result, check, check_optimal,
                    compare_position_jerk_time, compare_position_state_time,
                    compare_ramp_time, compare_velocity_state_time,
                    check_velocity_file, position_jerk_result, position_result)
-from common import SYNC_BLOCKED_AXIS as BLOCKED, SYNC_REST_AXIS as REST, capacity, up
+from common import EPS, ETA, SYNC_BLOCKED_AXIS as BLOCKED, SYNC_REST_AXIS as REST, capacity, up
 from phases import integrate
 import check as check_profiles
 
@@ -815,8 +816,11 @@ class SyncChecker(unittest.TestCase):
     CASE = "x sync 2 0 0 1 0 1 1 1 1 1 0 0 0 0 1 1 1"
     GOOD = "x 0 4 0 0 1 1 0 0"  # duration, then (p, v, a) per axis
 
+    def differs(self, case, result):
+        return sync.against_ruckig("sync", [case], [result], show=0)
+
     def test_accepts_matching_duration_and_endpoints(self):
-        self.assertEqual(sync.compare_sync_ruckig([self.CASE], [self.GOOD], verbose=False), 0)
+        self.assertEqual(self.differs(self.CASE, self.GOOD), 0)
 
     def test_rejects_wrong_duration_and_endpoints(self):
         # Each bad line names a bug it catches: wrong sync time, or an axis
@@ -825,22 +829,60 @@ class SyncChecker(unittest.TestCase):
                     "x 0 4 0.5 0 1 1 0 0",
                     "x 0 4 0 0.5 1 1 0 0",
                     "x 0 4 0 0 0 1 0 0",
-                    "x -1 4 0 0 1 1 0 0",
-                    "x 0 nan 0 0 1 1 0 0"):
-            self.assertEqual(sync.compare_sync_ruckig([self.CASE], [bad], verbose=False), 1, bad)
+                    "x -1 4 0 0 1 1 0 0"):
+            self.assertEqual(self.differs(self.CASE, bad), 1, bad)
 
     def test_known_identical_state_difference_is_narrow(self):
         case = "x sync 1 0 0 1 0 1 1 1 1"
-        self.assertEqual(sync.compare_sync_ruckig([case], ["x 0 4 0 0 1"], verbose=False), 0)
+        self.assertEqual(self.differs(case, "x 0 4 0 0 1"), 0)
         # The same 4 s from a non-identical case, or a different duration, must fail.
-        self.assertEqual(sync.compare_sync_ruckig([case], ["x 0 5 0 0 1"], verbose=False), 1)
-        self.assertEqual(sync.compare_sync_ruckig([self.CASE], ["x 0 4 0 0 1 1 0 0"], verbose=False), 0)
+        self.assertEqual(self.differs(case, "x 0 5 0 0 1"), 1)
+        self.assertEqual(self.differs(self.CASE, "x 0 4 0 0 1 1 0 0"), 0)
 
-    def test_mismatched_ids_fail(self):
+    def test_mismatched_ids_and_numbers_that_are_none_fail(self):
         with self.assertRaises(ValueError):
-            sync.compare_sync_ruckig([self.CASE], ["y 0 4 0 0 1 1 0 0"], verbose=False)
+            self.differs(self.CASE, "x 0 nan 0 0 1 1 0 0")
         with self.assertRaises(ValueError):
-            sync.compare_sync_ruckig([], [], verbose=False)
+            self.differs(self.CASE, "y 0 4 0 0 1 1 0 0")
+        with self.assertRaises(ValueError):
+            sync.against_ruckig("sync", [], [])
+
+
+class OtherOracles(unittest.TestCase):
+    """The duration, the end and the code of Ruckig's answer, each wrong once, and the known differences only as they are."""
+
+    def differs(self, program, case, result):
+        return sync.against_ruckig(program, [f"x {case}"], [f"x {result}"], show=0)
+
+    def test_wrong_answers_differ(self):
+        for program, case, good, bad in (
+                ("position", "position 1 1 1 0 0", "0 2 1 1", ("0 2.1 1 1", "0 2 1.1 1", "0 2 1 1.1", "-1 2 1 1")),
+                ("position", "position 0 1 1 0 0", "0 0 0 0", ("0 1e-9 0 0",)),
+                ("scurve", "jerk 0 1 1 1 0", "0 2 1 1", ("0 2.1 1 1", "0 2 1.1 1", "0 2 1 1.1", "-1 2 1 1")),
+                ("position_jerk", "position 2 2 1 1 0", "0 4 1 2", ("0 4.1 1 2", "0 4 2.1 2", "0 4 1 2.1", "-1 4 1 2")),
+                ("brake", "brake 0 1 1 1 1", "0 2.414213562373095 0 0", ("0 2.5 0 0", "-1 2.414213562373095 0 0")),
+                ("velocity_state", "vstate 0 -2 -1.5 -1 10 1", "0 1 -1 -1.5",
+                 ("0 1.1 -1 -1.5", "0 1 -1.1 -1.5", "0 1 -1 -1.4", "-1 1 -1 -1.5")),
+                ("position_state", "pstate 1 0 0 1 1", "0 2 0 1", ("0 2.1 0 1", "0 2 0.1 1", "0 2 0 1.1", "-110 2 0 1")),
+                ("position_state_feasible", "pstate 1 0 0 1 1 3", "0 3 0 1", ("0 2 0 1", "0 3 0.1 1", "0 3 0 1.1", "-1 3 0 1")),
+                ("position_jerk_state", "pjstate 0 1 1 1 2 1", "0 0 1 0",
+                 ("0 1e-13 1 0", "-1 0 1 0", "0 0 2 0", "0 0 1 1", "0 5.65685424949238 1 0", "-1 5.65685424949238 -1 0")),
+                ("position_jerk_state", "pjstate 0 1 1 1 2 1", "0 5.6568542494923797 -0.99999999999999967 0",
+                 ("-1 5.6568542494923797 -0.99999999999999967 0",)),
+                ("position_jerk_state", "pjstate 0.5 1 1 1 2 1", "0 0.5 1 0.5", ("0 0.500000000001 1 0.5",)),
+                ("position_jerk_general", "pjgeneral 0 0 1 0 1 1 1 1", "0 4 0 0",
+                 ("0 3 0 0", "0 4 1 0", "-1 4 0 0", "0 4 0 1"))):
+            with self.subTest(program=program, case=case):
+                self.assertEqual(self.differs(program, case, good), 0)
+                for answer in bad:
+                    self.assertEqual(self.differs(program, case, answer), 1, answer)
+
+    def test_what_is_no_case_and_no_least_time_is_refused(self):
+        for case in ("pjstate 1 0 0 1 inf 1", "pjstate inf 0 0 1 1 1", "pjstate 1 2 0 1 1 1", "pjstate 1 0 0 1 1 0", "pstate 1 0 0 1 1 1"):
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                self.differs("position_jerk_state", case, "0 4 0 1")
+        with mock.patch.object(sync, "pjgeneral_t_star", return_value=sync.Decimal(-1)), self.assertRaisesRegex(ValueError, "negative"):
+            self.differs("position_jerk_general", "pjgeneral 0 0 1 0 1 1 1 1", "0 4 0 0")
 
 
 if __name__ == "__main__":
