@@ -245,7 +245,7 @@ for one joint or any joint of `plan_axes` or `plan_joints`:
 
 It is proved that right after `t` the exact acceleration changes by exactly this jerk times the time, and that its size
 is at most `j_max` until the motion ends. For a joint in a group that moves the first is proved of the number before it is rounded, and
-the second is not stated by the contract of the jerk.
+the second for the returned number, with a relative `1e-12`.
 
 The outputs of both control loops have it too, as `jerk`: the jerk from the time of the commanded state on, 0 once the motion has ended.
 The time is the exact one, the product of count and cycle time or the sum of the cycle times if that has changed, so near a switch it can differ from `trajectory.jerk(k * cycle)`, whose time is
@@ -491,8 +491,8 @@ So `plan`, `plan_joints` and the loops do this:
   A raised limit stays below `1e9`, and `math.inf` stays `math.inf`. Joints that arrive together share one `k`.
 - **A joint is not raised** if it starts more than about `2.3e-13` past a limit (such a start is accepted up to `1e-12`), the speed that is left without the acceleration included; for one joint if a limit is 0; or in position control if `v_max` is finite and above
   `999999999`: give `math.inf` if no speed limit is meant. In a group a joint that starts too far past a limit, or has such a `v_max`, keeps its own limits, and the others are raised all the same. There a limit of 0 stays 0, and the other limits of its joint are raised with the group.
-- Speed and acceleration then pass their limits by at most a relative **`1e-12`** in all, the solvers' own errors included, and for one joint the jerk too. For a joint of a group on a line it is `2e-12`, also for a joint of a group that starts more than about `2.3e-13` past a limit, and for one that goes on as it is, because a limit is 0 or because it has neither limit in velocity control,
-  and no bound on the jerk of a joint of a group is proved.
+- Speed and acceleration then pass their limits by at most a relative **`1e-12`** in all, the solvers' own errors included, and for one joint the jerk too. For a joint of a group on a line it is `2e-12`, also for a joint of a group that starts more than about `2.3e-13` past a limit, and for one that goes on as it is, because a limit is 0 or because it has neither limit in velocity control.
+  The jerk of a joint of a group passes its limit by at most `1e-12`.
 - **The states on the way are starts that `plan` accepts** for a new target, unless the speed that is left without the acceleration there is past `v_max` by more than that, as near the end of a motion that arrives with an
   acceleration. This is tested, not proved.
 - **From rest or to rest nothing is raised** for one joint, and nothing takes longer. A group is raised only if some joint starts in motion and some target is in motion, but then its joints from rest or to rest get the same `k`.

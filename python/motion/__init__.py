@@ -832,7 +832,7 @@ def plan_joints(joints, min_duration=None, cycle=None):
     or, in position control, has a finite v_max above 999999999 keeps its limits, and the others are raised all the same. A limit of 0 stays 0, and
     the other limits of its joint are raised. Speed and acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with "line",
     for one that starts more than about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, with control "velocity", a_max and
-    j_max are math.inf. No bound on the jerk of a joint of such a group is proved.
+    j_max are math.inf. The acceleration of a joint of such a group changes no faster than j_max allows, within a relative 1e-12.
 
     A joint that starts outside its limits first gets back within them by itself, until the `recovery` of its motion. Then the group
     arrives together. Joints with "line" get back together and stay on their line, all with the same

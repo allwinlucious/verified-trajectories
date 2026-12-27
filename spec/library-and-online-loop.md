@@ -955,8 +955,8 @@ lower cap leaves.
 `2⁻¹⁰` late before and 23 now. Of 100 planned again 400 times it was 63 and 38, and of 200 groups of three planned again 60 times 71 and 27. So the rule does not replace `replan` and the loops, which keep the rest of a motion.
 
 **Joints of a group.** `|v|` and `|a|` of a joint that is not on a line with others pass their limits by at most `10⁻¹²` too, under the same condition, which is proved
-([`Hair.antt`](../rattle/group_motion/lemmas/Hair.antt)). On a line it is `2·10⁻¹²`, since a joint may be beside the line by a share of `10⁻¹²` of its own, besides the raise. No bound on the jerk of a joint of a
-group is stated, with or without the rule.
+([`Hair.antt`](../rattle/group_motion/lemmas/Hair.antt)). On a line it is `2·10⁻¹²`, since a joint may be beside the line by a share of `10⁻¹²` of its own, besides the raise. The jerk passes its
+limit by at most `10⁻¹²`, on a line too, which is a clause of `plan_joints` (`Keeps-shared`).
 
 **Cost.** One more solve for each plan with a start and a target in motion, and up to 10 more where a detour is avoided. Measured on one machine (x86-64, 2026-12-25), with the library before and now:
 

@@ -1,0 +1,129 @@
+-- A joint of a group with a jerk limit keeps to it, by itself and as the reference of a line: spec/group-motion.md.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌≡◌, ◌≢◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
+from Rattle.any_joints.types use Jerky, Level, Mix, Plain, Uneven, Skew
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use Asked, Coasted, Coasting, full, inert, JointV, MotionV, Parted, placed, Posed, stood, Valid, Written, Wrote
+from Rattle.group_motion.specs.Lemmas.Coast use served-bar, served-low, serves-jerk
+from Rattle.group_motion.specs.Lemmas.Full use full-same
+from Rattle.group_motion.specs.Lemmas.Sided use moves-on
+from Rattle.motion.specs use infinity
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.types use input-Input
+from Rattle.ramps.specs use Limit, value
+from Rattle.shared_motion.specs use Ends, Formed, Itself, Jerks-shared, KeepsPositionPlain, KeepsVelocityJerk, Levelled, Spanned, Weighed
+from Rattle.shared_motion.specs.Lemmas.JerkLimit use constant-keeps, looser, own-keeps
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- A number from 0 to 1e9.
+abbrev pub Ranging : ℚ → Type 0
+Ranging x = (Q0 ≼ x) × (x ≼ 1000000000 // 1)
+
+ranging : (w : ℕ) → Limit w → Ranging (value w)
+ranging w l = (total _ _ (limit-pos w l), total _ _ l.1)
+
+-- The motion keeps to a jerk limit x, which is no more than j. For a joint that has one acceleration all the way x is 0.
+abbrev pub Jerks-under : ℕ → sample-Shared → Type 0
+Jerks-under j m = (x : ℕ) × (x ≤ₙ j) × (value x ≼ value j) × Ranging (value x) × Jerks-shared m (value x)
+
+itself-under : (i : input-Input) (j : ℕ) (m : sample-Shared) → Formed m → (m.kind ≡ 0 → Weighed m) → m.kind ≢ 2 → Itself m
+    → m.j ≡ j → j ≡ to_bits i.limits.j_max → Limit j → Jerks-under (to_bits i.limits.j_max) m
+itself-under i j m form weighed jerky own is same l =
+    subst (λ w. Jerks-under w m) same
+      (j, omega, lin tt (reify atom) unfold follows in tt, ranging j l,
+       subst (λ w. Jerks-shared m (value w)) is (own-keeps m form weighed jerky (own.5, own.6)))
+
+-- Of a joint whose limits differ by direction, by the solver for it.
+parted-under : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Parted i q → Wrote i t q p m → Jerks-under (to_bits i.limits.j_max) m
+parted-under i t (Jerky q) p m h w = absurd h
+parted-under i t (Plain q) p m h w = absurd h
+parted-under i t (Uneven q) (Level p) m h w = absurd w
+parted-under i t (Skew q) (Mix p) m h w = absurd w
+parted-under i t (Uneven (d, u, b, v, f, lo, hi, n, o, j)) (Mix (c, x, low, high)) m h w =
+    itself-under i j m w.2 (λ _. w.1.2) (λ two. let z = w.0.0 in absurd (omega (z, two))) w.0.5 w.0.3 h.12 (subst Limit (sym h.12) h.3.2.2)
+parted-under i t (Skew (g, p, q, u, v, a, r, l)) (Level x) m h w =
+    itself-under i r m w.3 (λ none. let one = w.0.0 in absurd (omega (one, none))) (λ two. let one = w.0.0 in absurd (omega (one, two))) w.0.5 w.0.3 h.10
+      (subst Limit (sym h.10) h.2.2)
+
+posed-under : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → to_bits i.limits.j_max ≢ infinity → Posed (stood i) q → Valid q
+    → Wrote i t q p m → Jerks-under (to_bits i.limits.j_max) m
+posed-under i t (Uneven q) p m some h ok w = absurd h
+posed-under i t (Skew q) p m some h ok w = absurd h
+posed-under i t (Jerky (d, u, b, v, f, s, a, j)) (Level p) m some h ok w = absurd w
+posed-under i t (Jerky (d, u, b, v, f, s, a, j)) (Mix (c, x, low, high)) m some h ok w =
+    itself-under i j m w.2 (λ _. w.1.2) (λ two. let z = w.0.0 in absurd (omega (z, two))) w.0.5 w.0.3 h.11 ok.10
+posed-under i t (Plain (true, p, q, u, v, a, r)) x m some h ok w = absurd (some h.1.0)
+posed-under i t (Plain (false, p, q, u, v, a, r)) (Mix x) m some h ok w = absurd w
+posed-under i t (Plain (false, p, q, u, v, a, r)) (Level x) m some (fin, inl h) ok w = absurd (some h.1.0)
+posed-under i t (Plain (false, p, q, u, v, a, r)) (Level x) m some (fin, inr h) ok w =
+    let g = subst (λ b. cond b
+          (Levelled 2 t r x m × Ends m p u 9223372036854775808 q v 0 × KeepsPositionPlain t (false, p, q, u, v, a, r) x m × Formed m × Spanned m)
+          (Levelled 1 t r x m × Ends m (to_bits i.current.p) p u 0 q v × KeepsVelocityJerk t (false, p, q, u, v, a, r) x m × Formed m × Spanned m)) h.0 w in
+    itself-under i r m g.3 (λ none. let one = g.0.0 in absurd (omega (one, none))) (λ two. let one = g.0.0 in absurd (omega (one, two))) g.0.5 g.0.3 h.7 ok.3
+
+-- A joint that goes on as it is has one acceleration.
+coasted-under : (i : input-Input) (t : ℕ) (m : sample-Shared) → Q0 ≼ value (to_bits i.limits.j_max) → Coasted i t m → Jerks-under (to_bits i.limits.j_max) m
+coasted-under i t m J0 h =
+    let zero-is : value 0 ≡ Q0 = zero-word in
+    let none : Q0 ≼ value 0 = lin zero-is (reify atom) unfold follows in tt in
+    (0, omega, lin (zero-is & J0) (reify atom) unfold follows in tt, (none, lin zero-is (reify atom) unfold follows in tt),
+     constant-keeps t _ _ _ m (value 0) h.5 h.2 (total _ _ h.6.9) none)
+
+-- What the solvers read of a joint with a question, and what they answer, for one that has a jerk limit.
+whole : (i : input-Input) (q : JointV) → Asked i q → (b c : Bool) → sided i ≡ b → inert i ≡ c → cond b (Parted i q) (cond c (Coasting i q) (Posed (stood i) q))
+whole i q h b c e f = subst (λ c. cond b (Parted i q) (cond c (Coasting i q) (Posed (stood i) q))) f
+    (subst (λ b. cond b (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q))) e h)
+
+pub jerk-bar : (i : input-Input) (q : JointV) → to_bits i.limits.j_max ≢ infinity → Asked i q → Valid q → Ranging (value (to_bits i.limits.j_max))
+jerk-bar i q some h ok = pick (sided i) (inert i) refl refl
+  where
+    J : ℕ
+    J = to_bits i.limits.j_max
+    parted : (q : JointV) → Parted i q → Limit J
+    parted (Jerky q) h = absurd h
+    parted (Plain q) h = absurd h
+    parted (Uneven (d, u, b, w, f, lo, hi, n, o, j)) h = h.3.2.2
+    parted (Skew (g, p, q, u, w, a, r, l)) h = h.2.2
+    posed : (q : JointV) → Posed (stood i) q → Valid q → Limit J
+    posed (Uneven q) h ok = absurd h
+    posed (Skew q) h ok = absurd h
+    posed (Jerky (d, u, b, w, f, v, a, j)) h ok = subst Limit h.11 ok.10
+    posed (Plain (true, p, q, u, w, a, r)) h ok = absurd (some h.1.0)
+    posed (Plain (false, p, q, u, w, a, r)) (fin, inl h) ok = absurd (some h.1.0)
+    posed (Plain (false, p, q, u, w, a, r)) (fin, inr h) ok = subst Limit h.7 ok.3
+    pick : (b c : Bool) → sided i ≡ b → inert i ≡ c → Ranging (value J)
+    pick true c e f = ranging J (parted q (whole i q h true c e f))
+    pick false true e f =
+        let r = (whole i q h false true e f).1.0 in
+        let bar = served-bar i.limits.j_max r.0.4 (serves-jerk i r) in
+        subst (λ x. Ranging (value (to_bits x))) (full-same i.limits.j_max some) (bar.0, bar.1)
+    pick false false e f = ranging J (posed q (whole i q h false false e f) ok)
+
+pub jerks-under : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (m : sample-Shared) → to_bits i.limits.j_max ≢ infinity → Asked i q → Valid q
+    → Written i t q p m → Jerks-under (to_bits i.limits.j_max) m
+jerks-under t i q p m some h ok w = pick (sided i) (inert i) refl refl
+  where
+    wrote : (c : Bool) → inert i ≡ c → cond c (Coasted i t m) (Wrote i t q p m)
+    wrote c f = subst (λ c. cond c (Coasted i t m) (Wrote i t q p m)) f w
+    pick : (b c : Bool) → sided i ≡ b → inert i ≡ c → Jerks-under (to_bits i.limits.j_max) m
+    pick true c e f = let own = whole i q h true c e f in parted-under i t q p m own (wrote false (moves-on i q own))
+    pick false true e f = coasted-under i t m (jerk-bar i q some h ok).0 (wrote true f)
+    pick false false e f = posed-under i t q p m some (whole i q h false false e f) ok (wrote false f)
+
+-- What is kept and is not negative, for a joint that has a jerk limit.
+abbrev pub Eased : input-Input → sample-Shared → Type 0
+Eased i m =
+    to_bits i.limits.j_max ≢ infinity → (Q0 ≼ value (to_bits i.limits.j_max)) × Jerks-shared m (value (to_bits i.limits.j_max))
+
+pub eased : (t : ℕ) (i : input-Input) (q : JointV) (p : MotionV) (m : sample-Shared) → Asked i q → Valid q → Formed m → Written i t q p m → Eased i m
+eased t i q p m h ok form w some =
+    let u = jerks-under t i q p m some h ok w in
+    ((jerk-bar i q some h ok).0, looser m _ _ (total _ _ form.9) u.2 u.4)

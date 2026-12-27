@@ -192,7 +192,7 @@ What is promised:
 4. The other errors are those of the group. Each joint is asked first whether it has a question at all.
 
 It follows, and is proved, that every joint on the line keeps to its own acceleration limit and, in position control, to its own speed limit with a relative `2·10⁻¹²`, as every other joint does, and where its limits differ by direction to each of them, with
-`1.4·10⁻¹²` of the larger one. That its jerk stays within its limit follows in the same way, and is tested.
+`1.4·10⁻¹²` of the larger one. That its acceleration changes no faster than its jerk limit allows, up to a relative `10⁻¹²`, is proved in the same way.
 
 **Arriving in motion.** A state that was sampled is rounded. If the only motion that is as fast ends at a limit in motion, the rounded state can miss it by a hair, and the next possible duration is much
 later: the joint has to turn and come again. In 15,000 replans on the way to a target in motion this was so for 402 single joints (2.7%), and for 416 of 15,000 groups of three (2.8%). Then, and only then, the limits of the joints of the group are
