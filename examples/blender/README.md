@@ -33,7 +33,7 @@ examples/blender/run.sh arm final 1800 128              # every frame
 The results are `NAME-{light,dark}.{png,webp,gif,mp4}` in `build/blender/`, which git ignores. The other two loops take
 `humanoid` or `hand` in place of `arm`: see [the humanoid](humanoid/README.md#make-it) and [the hand](hand/README.md#make-it).
 
-To make the joined GIF on the front page, run all loops with the same name, then join them in the demo container:
+To make the joined GIF on the front page, run all three loops with the same name, then join them in the demo container:
 
 ```sh
 examples/blender/run.sh humanoid final 1800 128
@@ -42,8 +42,9 @@ examples/blender/run.sh hand final 1800 128
 docker compose -f examples/docker-compose.yml run --rm -T demo python examples/blender/join.py final build/both
 ```
 
-[`join.py`](join.py) puts the G1 first, then the Franka, then the hand, 900 pixels wide at 25 pictures a second, with a
-0.4 s fade while the robots stand still. It writes `build/both-{light,dark}.gif`.
+[`join.py`](join.py) puts the G1 first, then the Franka, then the hand, then the [delta robot's](../delta/README.md) clip
+from `../media/`, 900 pixels wide at 25 pictures a second, with a 0.4 s fade while the robots stand still. It writes
+`build/both-{light,dark}.gif`.
 
 | Step | Script | Runs in |
 |---|---|---|
@@ -79,7 +80,8 @@ GIF, because macOS (and so Safari) decodes all earlier pictures of an animated W
 MacBook with an M5, 900 pixels and 152 pictures: WebP takes 25 ms a picture at the start and 290 ms at the end, GIF 3
 ms throughout.
 
-The joined GIF of all three loops is 11.2 MB (light) and 9.3 MB (dark). It would be 15.3 MB and 11.0 MB without one step
+The front page's GIF is 13.2 MB (light) and 11.4 MB (dark). The three Blender loops joined alone are 11.2 MB and 9.3 MB,
+and would be 15.3 MB and 11.0 MB without one step
 in [`join.py`](join.py): a pixel that changes by at most 2 of 255 levels stays as it is, so the renderer's faint noise is not stored. Each loop starts afresh, or a trace of the one before would stay in the
 background. Measured in light with the first two loops alone (9.9 MB): 128 colours save 24 %, no dithering 9 %, a weaker
 one 3 %, and gifsicle's lossy mode 2 %. They are not used, because the noise step saves more and keeps the soft shadows as
