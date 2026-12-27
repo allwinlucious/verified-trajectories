@@ -874,35 +874,8 @@ proved for the library ([`Track`](../rattle/shared_motion/proofs/Track.antt)) an
 
 ## 8. Blends through a corner
 
-No program plans blends yet, so this chapter is mathematics alone. The task is to move from `A` past a corner `B` to `C`
-without stopping and without touching `B`, within limits on speed `V`, acceleration `A` and jerk `J` as magnitudes in the plane.
-Either the path is free inside a circle of radius `r` around `B` and stays on the lines outside, or the tool's heading turns no
-faster than `ω`. [The page on blends](blends.md) has the model, the conditions of each result, the proofs and what is open.
-
-**The usual blend is not the fastest.** Without acceleration and jerk limits a single arc tangent to both lines loses to arc –
-straight – arc at full speed: turn half the angle as tightly as allowed, cross straight, then turn the other half.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/blend-dark.gif">
-  <img src="media/blend-light.gif" width="700" alt="Animation: two dots go from A to C past corner B at the same speed and the same tightest turning radius; the one on the usual tangent arc arrives at 3.18 s, the one turning early and crossing straight at 2.22 s">
-</picture>
-
-**With an acceleration limit** the same shape is fastest in a zone that the turn fits, up to a corner of exactly 120°. Above that a
-blend that slows down a little is faster. The fastest one is computed, not proved; it turns along a catenary in velocity space:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/blend-above-120-dark.png">
-  <img src="media/blend-above-120-light.png" width="900" alt="Left: speed through the turn against the direction of motion for corners of 150, 165 and 178 degrees; each dips below full speed near the ends, to about 0.976, 0.926 and 0.857 V. Right: time saved over the full-speed blend, zero at 120 degrees and rising to 0.03 V/A at 178 degrees">
-</picture>
-
-**With the jerk limit too** the sideways acceleration cannot be switched on at once, so the arcs are only reached in the limit
-`J → ∞`. The time without the jerk limit is a proved lower bound, and a blend at full speed whose turn rate is ramped up and down
-is a proved upper bound. Computed is that the optimum is such a blend, ramped as fast as the jerk limit allows:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/blend-jerk-dark.png">
-  <img src="media/blend-jerk-light.png" width="900" alt="Two panels, for 60 and 90 degree corners: time above the no-jerk optimum against the jerk limit, on a log scale. The full-speed construction's curve falls from 0.09 and 0.21 toward zero as J grows; the points of the direct numerical optimum lie on it">
-</picture>
+No program plans blends yet. How to move from `A` past a corner `B` to `C` without stopping, within limits on speed, acceleration and
+jerk in the plane, is on [the page on blends](blends.md): the model, each result with its conditions, the proofs and what is open.
 
 ## 9. Open problems
 

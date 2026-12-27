@@ -96,7 +96,7 @@ also `MOTION_NO_MOTION`, `MOTION_UNBOUNDED` or `MOTION_LIMIT_RANGE`), `motion_pl
 `MOTION_OK`. Under [changed floating-point settings](#changed-floating-point-settings) every one returns `MOTION_FLOAT_SETTINGS`. `motion_plan_joints`, `motion_joints_controller_update` and `motion_joints_controller_stop` write the joint, if it is not null, on every call, also on an error. A pointer must be null or point to a whole struct. Null is refused, except
 where the headers allow it, as for `joint` of these three and `settings` and `cycles` of `motion_plan_joints`. Set `control` to `MOTION_POSITION` or
 `MOTION_VELOCITY`; `INFINITY` is in `<math.h>`. A `motion_trajectory` is plain data that may be copied, but only
-`motion_plan`, `motion_replan` and `motion_plan_axes` should fill it in, as only `motion_plan_joints` a `motion_move`, and it is not a format to store or pass between versions.
+`motion_plan`, `motion_replan`, `motion_plan_axes` and `motion_stop` should fill it in, as only `motion_plan_joints` a `motion_move`, and it is not a format to store or pass between versions. The headers have the exact signatures and what each function writes.
 
 [`motion_controller.h`](../include/motion_controller.h)
 declares and explains the control loop and the protective stop, with the same status codes, and
@@ -391,8 +391,9 @@ while True:
 ### A loop without a controller
 
 A loop that plans in every cycle calls [`replan`](../rattle/outside/src/replan.rt) (`motion_replan` in C). With `plan` alone it may
-never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is [proved](../spec/motion.md#promise-planning-in-every-cycle-arrives) that then the motion ends, for a caller that passes the commanded state back and keeps the target and the limits. The motion is held together with the input it was planned for
-(`motion_held` in C, the `Trajectory` itself in Python), so a changed target or limit always gives a new motion or an error.
+never reach a target that moves. `replan` keeps the rest of the motion held unless a new one is strictly shorter. It is [proved](../spec/motion.md#promise-planning-in-every-cycle-arrives) that then the motion ends, for up to `2⁵³` cycles, if the caller passes the commanded state back, keeps the target, the limits and one nominal cycle time, and gets a state from `sample` in every cycle. The motion is held together with the input it was planned for
+(`motion_held` in C, the `Trajectory` itself in Python), so a changed target or limit gives a new motion or an error. That is about the numbers that the control reads:
+velocity control reads neither the target position nor `v_max` and `v_min`, so a change of those alone can keep the motion.
 Each joint needs its own held motion and its own count. After an error the motion
 held is as it was: go on with it, one cycle further, under the limits it was planned for, or follow a stop from the last commanded
 state (`motion_stop` in C, `motion.stop` in Python). To sample at the old count again would be a dead stop.

@@ -3,7 +3,7 @@
 The path goes from `A` to `B`, then from `B` to `C`. The corner at `B` turns the direction of motion by an angle
 `θ ∈ (0, π)`. A blend replaces the sharp corner: the motion goes from `A` to `C` **without stopping at `B`**. The
 question is which blend is fastest. This page has the model, the proofs in words, what is only computed, what is open, and
-an inventory of the lemmas; [the math page](math.md#8-blends-through-a-corner) has the results in short. The library plans no blends: no program and
+an inventory of the lemmas. The library plans no blends: no program and
 no contract here is about them. The results are about real numbers, for any positive limits `V, A, J, ω`.
 
 ## The motion and its limits
@@ -135,6 +135,11 @@ Two independent computations agree: the shortest path in
 velocity space on a grid, and the direct minimum-time solution of the whole motion. The
 catenary values are below both by about 1e-4, their discretization error.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/blend-above-120-dark.png">
+  <img src="media/blend-above-120-light.png" width="900" alt="Left: speed through the turn against the direction of motion for corners of 150, 165 and 178 degrees; each dips below full speed near the ends, to about 0.976, 0.926 and 0.857 V. Right: time saved over the full-speed blend, zero at 120 degrees and rising to 0.03 V/A at 178 degrees">
+</picture>
+
 **Stopping is not faster.** Stopping at `B` is an allowed blend, so the optimum is never slower than it, and the computed
 optimum is strictly faster: the natural stop-and-go plan costs `1 + θ/2 − sin(θ/2)`, more than the computed `D(θ)` at
 every angle, and that optimum never slows below 0.86 `V`, even at 178°. Only as the zone shrinks to a point does the fastest blend tend to
@@ -211,6 +216,11 @@ tightest radius; `…2` is for legs of different lengths, which also need the st
 
 The lower bound for every blend is a calibration, `v_max ≥ u cos(φ − ψ) + ρ k(φ − ψ) φ'`, integrated over the motion. It
 needs no analysis beyond the fundamental theorem of calculus, and it also covers blends that loop.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/blend-dark.gif">
+  <img src="media/blend-light.gif" width="700" alt="Animation: two dots go from A to C past corner B at the same speed and the same tightest turning radius; the one on the usual tangent arc arrives at 3.18 s, the one turning early and crossing straight at 2.22 s">
+</picture>
 
 ## What is proved in Lean
 
@@ -504,6 +514,11 @@ The scripts behind these numbers are not in the repository; they are in
   allows (`V√(w'² + w⁴) = J`) matches the numerical optimum to
   within the solver's discretization error at every `J` tried, so it is very likely the exact optimum. The linear
   ramps of `jerkZone_upper` cost about 3 % more extra time.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/blend-jerk-dark.png">
+  <img src="media/blend-jerk-light.png" width="900" alt="Two panels, for 60 and 90 degree corners: time above the no-jerk optimum against the jerk limit, on a log scale. The full-speed construction's curve falls from 0.09 and 0.21 toward zero as J grows; the points of the direct numerical optimum lie on it">
+</picture>
 
 ## Open
 

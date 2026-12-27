@@ -98,8 +98,9 @@ protective stop and joints together. The headers in `include/` say what each C f
 
 ## What is proved
 
-The proofs cover every motion that the library plans: it keeps its limits, ends on its target and is the fastest one, each within
-[stated tolerances](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#11-all-tolerances), and [a list](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#12-what-is-not-proved) says what is tested or assumed only.
+The proofs cover every motion that the library plans: it keeps its limits, ends on its target and takes the least time, each under the conditions
+that the specification states ([one joint](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#3-one-joint), [a start outside the limits](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind),
+[several joints](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#5-several-joints)) and within [its tolerances](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#11-all-tolerances). From outside the limits the whole motion need not be the shortest. In the same place [a list](https://github.com/allwinlucious/verified-trajectories/blob/main/spec/motion.md#12-what-is-not-proved) says what is tested or assumed only.
 No proof covers the step that compiles and joins the proved code into `libmotion.so`, the headers, the Python wrapper, your own declarations, or the packaging script:
 [what you have to trust](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/trust.md).
 

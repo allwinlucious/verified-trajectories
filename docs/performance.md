@@ -669,6 +669,9 @@ The proved time without a jerk limit is a lower bound for the jerk-limited blend
 times came from [a script that solved the discretized problem](blends.md#what-is-computed-only); the proved values use the zone formula and were
 cross-checked with another one there.
 
+What was found while writing the first specs is in [their record](https://github.com/allwinlucious/verified-trajectories/blob/81df63d/docs/ruckig-comparison.md#other-comparisons-specs-against-ruckig),
+such as that the inputs of the velocity spec allowed durations of `2e12` s where its draft promised less than `1e12` s; the bound was then raised to `1e13` s.
+
 ## Measuring again
 
 Timings need an x86-64 Linux host; under x86-64 emulation on a Mac the binaries are slowed and Ruckig need not be, so
