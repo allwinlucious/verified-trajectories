@@ -139,6 +139,21 @@ jobs:
       - name: The kernel replay refuses a tampered proof
         run: scripts/test_replay.sh
 
+  # In Docker, as the sandbox covers the home folder that holds the project and the toolchain on a runner.
+  comparator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The kernel lets a container make namespaces, for the sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The packages are as recorded, and the library proves the statements of Promises.lean, for Lean's kernel and for nanoda
+        run: docker compose run --rm comparator
+      - name: The comparison refuses other statements, other definitions, axioms and a proof that no kernel accepts
+        run: docker compose run --rm --no-deps comparator scripts/test_compare.sh
+
   fresh-replay:
     if: inputs.fresh_replay
     runs-on: ubuntu-latest
@@ -153,14 +168,14 @@ jobs:
 
   # The check that main requires. It runs even when a gate failed, as a skipped check would count as passed.
   build:
-    needs: [statements, axioms, replay]
+    needs: [statements, axioms, replay, comparator]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every gate passed
         working-directory: .
         env:
-          RESULTS: ${{ needs.statements.result }} ${{ needs.axioms.result }} ${{ needs.replay.result }}
+          RESULTS: ${{ needs.statements.result }} ${{ needs.axioms.result }} ${{ needs.replay.result }} ${{ needs.comparator.result }}
         run: |
-          echo "statements, axioms, replay: $RESULTS"
-          test "$RESULTS" = "success success success"
+          echo "statements, axioms, replay, comparator: $RESULTS"
+          test "$RESULTS" = "success success success success"

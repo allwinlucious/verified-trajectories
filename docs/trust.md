@@ -104,8 +104,9 @@ together, and the comparison is a test.
 ## The tools
 
 - **Lean:** its kernel, Mathlib, and Mathlib's prebuilt cache, which CI downloads and compares with a recorded digest.
-  CI gives the compiled `Trajectories` modules to the same kernel a second time. No second implementation of a kernel
-  checks them, and Mathlib's compiled proofs are replayed only on request ([details](lean-gates.md)).
+  CI gives the compiled `Trajectories` modules to the same kernel a second time. A second kernel, written separately, checks
+  the main theorems with all that they use from Mathlib, and that they say what [one file](../lean/Promises.lean) says. The rest of
+  Mathlib's compiled proofs is replayed only on request ([details](lean-gates.md)).
 - **Rattle and AnTT:** a research preview. Its authors write that both [have known
   holes](https://github.com/anthropics/rattle#security-considerations) and ask not to use them in production. [Rattle's threat
   model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
