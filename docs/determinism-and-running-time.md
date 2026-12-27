@@ -654,7 +654,7 @@ following cycle took at most 2,091 steps, or 5,231 with a timing, and a sample o
 
 - `most`, `limbs` and `steps` say "at most". A `sample_cycle_counted` that reports 0 words, a length
   of 0 and 7 steps meets the clauses, and so does an exact path that leaves out the words of one search, or a search on enclosures that reports 1 wherever it stops without a word: the three are kept as **accepted** trials in
-  [`tests/cycle_refused.sh`](../tests/cycle_refused.sh). Only the number of a search that returns a word is
+  [`tests/refused/cycle_refused.sh`](../tests/refused/cycle_refused.sh). Only the number of a search that returns a word is
   bound from both sides.
 - That the cycle's number is the sum of its searches is read from
   the bodies of `cycles::read`, `near::given` and the two `toward`, and for a shared motion of `shared_motion::sample::read` and `toward`.
@@ -744,5 +744,5 @@ The answers of two builds of the library, bit for bit:
 
 The proofs of the two theorems of `velocity`: `bazel build //velocity` in `rattle/`, as for every crate
 ([reproduce.md](reproduce.md)).
-`tests/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion`, of the search of
+`tests/refused/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion`, of the search of
 `ramps` and of `velocity` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.

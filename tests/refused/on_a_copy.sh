@@ -1,4 +1,4 @@
-# For tests/cycle_refused.sh, which sources it: work_on_a_copy NAME PACKAGE
+# For tests/refused/cycle_refused.sh, which sources it: work_on_a_copy NAME PACKAGE
 #
 # Copies rattle/ to build/refused/NAME/rattle and goes there, so that a wrong program is never in the sources that are checked out,
 # not even while a trial runs or after one was stopped half way. A copy that was left behind is replaced at the next start.
@@ -8,7 +8,7 @@
 # The copy is another Bazel workspace. It uses the output base of the checkout, or Rattle's library would be built once more for it.
 # So a build of the checkout and a trial wait for each other.
 work_on_a_copy() {
-  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
   package=$2
   local folder="$root/build/refused/$1" base
   mkdir -p "$root/build/refused" || exit 2

@@ -307,13 +307,13 @@ docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g 
 ```
 
 The first command here is CI's check that no crate leaves out a proof. The others prove that the contracts refuse the wrong programs of
-[`tests/attacks/`](../tests/attacks/README.md) and of `tests/cycle_refused.sh`:
+[`tests/attacks/`](../tests/attacks/README.md) and of `tests/refused/cycle_refused.sh`:
 
 ```sh
 docker compose run --rm rattle .github/rattle_proofs.sh
 export BUILD_OPTIONS=--local_resources=memory=5000
 docker compose run --rm -e BUILD_OPTIONS rattle tests/attacks/run.sh
-docker compose run --rm -e BUILD_OPTIONS rattle tests/cycle_refused.sh
+docker compose run --rm -e BUILD_OPTIONS rattle tests/refused/cycle_refused.sh
 ```
 
 Several clones on one machine can share what they have built and proved, so that a new clone does not prove the standard

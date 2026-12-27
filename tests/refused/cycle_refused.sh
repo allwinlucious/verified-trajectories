@@ -1,5 +1,5 @@
 #!/bin/bash
-# The contracts of a following cycle in rattle/motion against wrong programs: tests/cycle_refused.sh
+# The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
 # At the end, the same for the count of the search of rattle/ramps and for two answers of rattle/velocity.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
@@ -7,7 +7,7 @@
 # that none exists: the reason why the clause is false is given with each trial.
 # Each "accepted" trial is a body that the contracts ACCEPT: kept to show what they do not say.
 #
-# The changes are made in a copy of rattle/ in build/refused/cycle (tests/on_a_copy.sh), never in the sources that are checked out.
+# The changes are made in a copy of rattle/ in build/refused/cycle (tests/refused/on_a_copy.sh), never in the sources that are checked out.
 # BAZEL is the command to use, "bazel" if unset; OPTIONS holds the options for all its commands and
 # BUILD_OPTIONS those that only a build takes. Needs python3.
 set -uo pipefail
@@ -208,7 +208,7 @@ change src/near.rt "    (rest.0, rest.1 + 1)" "    match rest.0 {
 without proofs/Counting.antt near-below-returns-clause-probes near-below-returns-clause-count \
   near-below-returns-clause-stopped || failures=$((failures + 1))
 without proofs/EnclosedGoals.antt near-below-returns || failures=$((failures + 1))
-cp "$root/tests/cycle_refused/Undercount.antt" "$package/proofs/Undercount.antt"
+cp "$root/tests/refused/Undercount.antt" "$package/proofs/Undercount.antt"
 sed -i 's/^pub mod Counting$/pub mod Undercount\npub mod Counting/' "$package/proofs/Lib.antt"
 sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, stride$/from Rattle.motion.crate.proofs.Undercount use near-below-returns-clause-probes\n&/' \
   "$package/proofs/Counting.antt"
