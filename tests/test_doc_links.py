@@ -3,6 +3,7 @@ README shows the library's Python example as it is. A page that is not in the li
 import os
 import re
 import unittest
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,13 +26,40 @@ MD_LINK = re.compile(r"""\]\(([^()\s]+)\)""")
 ATTRIBUTE = re.compile(r'(?<![-\w])(src|srcset|href)="([^"]+)"')
 
 
+def ignore_rules():
+    """(folder, pattern) for every line of the .gitignore files and of Git's local exclude file."""
+    git = ROOT / ".git"
+    if git.is_file():  # a linked worktree: the exclude file is in the repository that it belongs to
+        git = ROOT / git.read_text().split(":", 1)[1].strip()
+        if (git / "commondir").is_file():
+            git = git / (git / "commondir").read_text().strip()
+    for folder, source in (("", ROOT / ".gitignore"), ("lean/", ROOT / "lean/.gitignore"), ("", git / "info/exclude")):
+        for line in source.read_text().splitlines() if source.is_file() else []:
+            if line.strip() and not line.startswith("#"):
+                yield folder, line.strip()
+
+
+def ignored(path, is_folder, rules):
+    """Whether a rule leaves out this path. No rule here takes anything back with "!"."""
+    for folder, pattern in rules:
+        if not path.startswith(folder) or (pattern.endswith("/") and not is_folder):
+            continue
+        parts, wanted = path[len(folder):].split("/"), pattern.strip("/").split("/")
+        if "/" not in pattern.rstrip("/"):  # a name, at any depth
+            parts = parts[-1:]
+        if len(parts) == len(wanted) and all(map(fnmatchcase, parts, wanted)):
+            return True
+    return False
+
+
 def files():
-    """Every file below the root, but for what the .gitignore files leave out. Needs no git and no repository."""
+    """Every file below the root but the ignored ones. Needs no git and no repository."""
+    rules = list(ignore_rules())
     for folder, folders, names in os.walk(ROOT):
-        folders[:] = [f for f in folders
-                      if f not in (".git", ".lake", ".dev-state", "__pycache__", "build") and not f.startswith("bazel-")]
-        for name in names:
-            yield (Path(folder) / name).relative_to(ROOT).as_posix()
+        here = Path(folder).relative_to(ROOT).as_posix()
+        here = "" if here == "." else here + "/"
+        folders[:] = [f for f in folders if f != ".git" and not ignored(here + f, True, rules)]
+        yield from (here + name for name in names if not ignored(here + name, False, rules))
 
 
 def references(text):
