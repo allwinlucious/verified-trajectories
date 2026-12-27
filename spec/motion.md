@@ -1072,8 +1072,9 @@ and limits), and the current state is exactly the state that the held motion has
 binary64 number `k·δ`. And then `replan` does go on, unless a new motion would be strictly shorter than what is left of the old
 one. An error is returned only where going on is not allowed, and the motion held is then unchanged.
 
-If the caller passes back what it was given, the time that is left shrinks by at least `δ` in every cycle, so the joint arrives
-when the first motion would have, or before; rounding can add one cycle.
+If the caller passes back what it was given, and `sample` answers in every cycle (no state is too large for binary64), the time that
+is left shrinks by at least `δ` in every cycle, so the joint arrives when the first motion would have, or before; rounding can add
+one cycle.
 
 What `replan` answers keeps to the limits of the new input with the bounds of the table in chapter 3, on a way back with those of
 chapter 4, and to each limit by itself where they differ by direction (chapter 9). For a kept motion this holds if the motion held
@@ -1087,7 +1088,8 @@ to a jump*, and near a jump of the least time (chapter 3) the joint may never ar
 and nothing is promised about when that arrives.
 
 - **Contract:** `motion replan` (`Replanned`); `outside replan` (`Replanned`, `Safe`).
-- **Theorem:** `arrives` in [Arrives.antt](../rattle/motion/proofs/Arrives.antt), for up to `2⁵³` cycles.
+- **Theorem:** `arrives`, for up to `2⁵³` cycles: for motions without a way back in [motion](../rattle/motion/proofs/Arrives.antt), and
+  for all, with the way back counted in the time that is left, in [outside](../rattle/outside/proofs/Arrives.antt).
 
 ### What the loop does not do
 
