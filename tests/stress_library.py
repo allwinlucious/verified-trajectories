@@ -54,7 +54,6 @@ TAU = Q(1, 10**12)
 ROOM = 1 + 2*TAU
 MAX = Q(sys.float_info.max)
 NAMES = {0: "ok", 1: "ErrorInvalidInput", 2: "ErrorTrajectoryDuration", 6: open_limits.STUCK, 7: open_limits.OPEN, 8: open_limits.RANGE}
-ROWS = "velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk", "position", "scurve"
 KEEP = 12
 MARK = 0x5a5a5a5a  # what the output holds before a call, to see an error write to it
 
@@ -472,11 +471,10 @@ def shown(case, raw, first):
     def keeps(k):
         try:
             one_verdict(raised(case, k), 0, raw, case)
-        except (ValueError, AssertionError) as e:
+        except ValueError as e:
             if str(e) in ("acceleration over limit", "speed over limit", "ok, expected ErrorTrajectoryDuration"):
                 return False
-            took = sum(t for t, _, _ in phases(case, raw, ROWS[raw.row]))
-            return took >= (least(raised(case, k)) or 0)  # else it is quicker than any motion under these limits
+            return least(raised(case, k)) != INF  # with no motion of at most 7000 s the raise is a larger one
         return True
     return first + min(bisect.bisect_left(range(first, CAP + 1), True, key=keeps), max(CAP - first, 0))
 

@@ -31,7 +31,7 @@ from multiprocessing import Pool
 import stress_library as model
 
 INF, KEPT = math.inf, model.motion._KEPT
-NAMES = model.ROWS
+NAMES = ("velocity", "velocity_state", "position_state", "position_jerk_general", "position_jerk", "position", "scurve")
 
 
 def arrives(library, case, cycle, most):

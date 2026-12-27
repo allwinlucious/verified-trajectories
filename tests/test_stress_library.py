@@ -218,7 +218,7 @@ class StressLibrary(unittest.TestCase):
                     self.assertEqual(model.raise_of(case, raw), 644)
                     self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
                 else:
-                    with self.assertRaisesRegex(ValueError, "limits raised by more than it takes"):
+                    with self.assertRaisesRegex(ValueError, "duration outside the float optimality bound"):
                         model.verdict(case, 0, raw)
 
     def test_the_short_motion_next_to_a_jump_also_without_a_speed_limit(self):
