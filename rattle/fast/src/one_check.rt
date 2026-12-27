@@ -3,8 +3,11 @@
 //! One joint with a jerk limit: the check. Everything here has to be proved. `check` is the whole of it; a planner
 //! calls the same four steps one by one, so that nothing is computed twice.
 
+use pairs::exact::{Pair, quick_two_sum, two_prod, two_sum};
+use pairs::pair::{add, multiply, sqrt, subtract};
+
 use crate::level::{Exact, Row, Sums, View, exact, peak, view, way};
-use crate::twice::{D, add, max, min, mul, neg, over, plus, quick, root, scale, sqr, sub, times, two_prod, two_sum};
+use crate::twice::{max, min, neg, over, plus, scale, sqr, times};
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -72,12 +75,12 @@ fn ahead(u: f64, a: f64, g: f64) -> f64 {
 
 /// Whether the target's speed u, with the square q of its acceleration a still to lose, stays within the limit.
 #[inline(never)]
-fn within(u: D, a: f64, q: D, speed: D) -> bool {
-    sub(speed, settled(u, a, q)).h >= 0.0
+fn within(u: Pair, a: f64, q: Pair, speed: Pair) -> bool {
+    subtract(speed, settled(u, a, q)).high >= 0.0
 }
 
 #[inline(always)]
-fn settled(u: D, a: f64, q: D) -> D {
+fn settled(u: Pair, a: f64, q: Pair) -> Pair {
     add(if a > 0.0 { u } else { neg(u) }, scale(q, 0.5))
 }
 
@@ -91,9 +94,9 @@ pub fn counts(limit: f64, x: f64) -> f64 {
 
 /// The same for the speed that is left once the start's acceleration is gone.
 #[inline(never)]
-fn counts_settled(u: D, a: f64, q: D, speed: D) -> Option<D> {
+fn counts_settled(u: Pair, a: f64, q: Pair, speed: Pair) -> Option<Pair> {
     let x = settled(u, a, q);
-    if sub(speed, x).h >= 0.0 { Some(speed) } else if x.h <= speed.h * SHARE { Some(x) } else { None }
+    if subtract(speed, x).high >= 0.0 { Some(speed) } else if x.high <= speed.high * SHARE { Some(x) } else { None }
 }
 
 /// The request as sums of two doubles that lose nothing, or why it is not for this check.
@@ -115,12 +118,12 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
     let q0 = sqr(a0);
     let q1 = sqr(af);
     let mut speed = two_prod(top, jerk);
-    let g0 = 0.5 * q0.h;
-    let g1 = 0.5 * q1.h;
-    if !(ahead(u.h, a0, g0) <= speed.h * 0.9999999999999991) {
+    let g0 = 0.5 * q0.high;
+    let g1 = 0.5 * q1.high;
+    if !(ahead(u.high, a0, g0) <= speed.high * 0.9999999999999991) {
         speed = counts_settled(u, a0, q0, speed).ok_or(why::START)?;
     }
-    if !(ahead(w.h, -af, g1) <= speed.h * 0.9999999999999991) && !within(w, -af, q1, speed) {
+    if !(ahead(w.high, -af, g1) <= speed.high * 0.9999999999999991) && !within(w, -af, q1, speed) {
         return Err(why::START);
     }
     let square = two_prod(jerk, jerk);
@@ -128,12 +131,12 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
         times(square, 2.0 * (target.p - start.p))
     } else {
         let d = two_sum(target.p, -start.p);
-        mul(scale(d, 2.0), square)
+        multiply(scale(d, 2.0), square)
     };
-    let mass = u.h.abs() + w.h.abs() + g0 + g1;
-    let size = 2.0f64.mul_add(d2.h.abs(), 3.0 * mass * (a0.abs() + af.abs()));
+    let mass = u.high.abs() + w.high.abs() + g0 + g1;
+    let size = 2.0f64.mul_add(d2.high.abs(), 3.0 * mass * (a0.abs() + af.abs()));
     let moving = ((v0 != 0.0) | (a0 != 0.0)) & ((vf != 0.0) | (af != 0.0));
-    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, room: 2.0 * square.h * min(1.6653345369377348e-15 * (start.p.abs() + target.p.abs()), 9.0e-4 * (target.p - start.p).abs()) })
+    Ok(Sums { u, w, q0, q1, d2, speed, a0, af, cap, jerk, mass, size, moving, room: 2.0 * square.high * min(1.6653345369377348e-15 * (start.p.abs() + target.p.abs()), 9.0e-4 * (target.p - start.p).abs()) })
 }
 
 const NARROW: f64 = 5.684341886080802e-14; // 2^-44
@@ -162,17 +165,17 @@ pub fn past(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bool) {
 fn past_exact(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f64, bool) {
     let e = exact(s, v);
     let (first, last, t) = if at_gap {
-        let t = sub(sqr(v.b), e.e);
-        (D { h: 2.0 * v.b, l: 0.0 }, scale(root(t), if y < 0.0 { -2.0 } else { 2.0 }), t)
+        let t = subtract(sqr(v.b), e.e);
+        (Pair { high: 2.0 * v.b, low: 0.0 }, scale(sqrt(t), if y < 0.0 { -2.0 } else { 2.0 }), t)
     } else {
         let t = sqr(y);
         let square = add(e.e, t);
-        let first = if y.abs() > v.free { plus(over(square, v.cap), v.cap) } else { scale(root(square), 2.0) };
-        (first, D { h: 2.0 * y, l: 0.0 }, t)
+        let first = if y.abs() > v.free { plus(over(square, v.cap), v.cap) } else { scale(sqrt(square), 2.0) };
+        (first, Pair { high: 2.0 * y, low: 0.0 }, t)
     };
     let m = add(e.r, t);
-    let x = sub(sub(e.x2, mul(add(m, e.l), first)), mul(add(m, e.r), last));
-    (x.h, x.h.abs() > 1.262177448353619e-29 * all)
+    let x = subtract(subtract(e.x2, multiply(add(m, e.l), first)), multiply(add(m, e.r), last));
+    (x.high, x.high.abs() > 1.262177448353619e-29 * all)
 }
 
 /// The end of the levels without a motion, or 0.
@@ -289,17 +292,17 @@ fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
 /// here: the speed, and twice the way by the time. `m` is the speed between the peaks p and z, if there are both.
 #[inline(always)]
 fn allowed(s: &Sums, down: bool, m: f64, p: f64, z: f64) -> f64 {
-    let m = if (p > 0.0) & (z > 0.0) { if down { -m } else { m } } else { s.u.h };
-    let q = s.u.h.abs() + s.w.h.abs() + s.q0.h + s.q1.h + (m - s.u.h).abs() + (m - s.w.h).abs();
+    let m = if (p > 0.0) & (z > 0.0) { if down { -m } else { m } } else { s.u.high };
+    let q = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + (m - s.u.high).abs() + (m - s.w.high).abs();
     1.0658141036401503e-13 * q // 15/16 of 2^-43
 }
 
 /// The same by the table's row for a joint of a group, which counts from the largest acceleration `cap` of the motion.
 #[inline(always)]
 fn allowed_together(s: &Sums, cap: f64, time: f64) -> (f64, f64) {
-    let size = min(cap * time, s.speed.h);
+    let size = min(cap * time, s.speed.high);
     let small = 1.0658141036401503e-13;
-    (small * size, 2.0 * time * min(2.0 * small * cap * time + 8.326672684688674e-16 * (s.u.h.abs() + s.w.h.abs()), 2.0 * small * s.speed.h))
+    (small * size, 2.0 * time * min(2.0 * small * cap * time + 8.326672684688674e-16 * (s.u.high.abs() + s.w.high.abs()), 2.0 * small * s.speed.high))
 }
 
 /// The errors allowed for the end of a motion of the time `time`: of the speed, and of twice the way.
@@ -314,7 +317,7 @@ fn errors(s: &Sums, down: bool, m: f64, p: f64, h: f64, z: f64, time: f64, group
 
 #[inline(always)]
 fn wide(s: &Sums, may: f64, time: f64) -> f64 {
-    max(2.0 * may * time, min(s.room, 2.1316282072803006e-13 * s.speed.h * time))
+    max(2.0 * may * time, min(s.room, 2.1316282072803006e-13 * s.speed.high * time))
 }
 
 /// Whether one ramp from the start's acceleration to the target's ends at the target.
@@ -339,8 +342,8 @@ fn ramp_exact(s: &Sums, v: &View, speed: f64, way: f64) -> bool {
     let (p, z) = (v.b, -v.f);
     let m = add(e.l, sqr(p));
     let n = add(e.r, sqr(z));
-    let x = sub(add(times(add(m, e.l), 2.0 * p), times(add(n, e.r), 2.0 * z)), e.x2);
-    (sub(m, n).h.abs() <= speed) & (x.h.abs() <= way)
+    let x = subtract(add(times(add(m, e.l), 2.0 * p), times(add(n, e.r), 2.0 * z)), e.x2);
+    (subtract(m, n).high.abs() <= speed) & (x.high.abs() <= way)
 }
 
 /// The direction, and the levels between which the least time lies.
@@ -348,7 +351,7 @@ fn ramp_exact(s: &Sums, v: &View, speed: f64, way: f64) -> bool {
 pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
     let up = view(s, false);
     let v = if s.a0 < s.af { view(s, true) } else { up };
-    if ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.h == 0.0)) && ramp(s, &v, group) {
+    if ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.high == 0.0)) && ramp(s, &v, group) {
         return (v, Stretch { from: -v.f, to: -v.f, first: v.b - v.f, shut: true, ends: 2, why: 0, near: false });
     }
     let g = gap(&up);
@@ -385,7 +388,7 @@ pub fn stretch(s: &Sums, group: bool) -> (View, Stretch) {
 /// bound of half the second derivative from there on, and the length of the motion.
 #[derive(Copy, Clone, Drop)]
 pub struct At {
-    f: D,
+    f: Pair,
     slope: f64,
     bend: f64,
     off: f64,
@@ -394,8 +397,8 @@ pub struct At {
 
 /// The guess less f / slope, and whether that is within 2^-57 of the motion's length of the root.
 #[inline(always)]
-pub fn near(x: f64, at: &At) -> (D, bool) {
-    let step = at.f.h / at.slope;
+pub fn near(x: f64, at: &At) -> (Pair, bool) {
+    let step = at.f.high / at.slope;
     let good = (at.slope > 0.0) && (at.bend * step * step + at.off <= 6.938893903907228e-18 * at.slope * at.long);
     (two_sum(x, -step), good)
 }
@@ -409,10 +412,10 @@ pub fn at_free(s: &Sums, v: &View, x: f64) -> At {
     let c = scale(add(e.l, e.r), 4.0);
     let t = sqr(x);
     At {
-        f: sub(sub(mul(add(t, c), t), times(scale(e.x2, 2.0), x)), mul(e.e, e.e)),
-        slope: (4.0 * t.h + 2.0 * c.h) * x - 2.0 * v.x2,
-        bend: 6.0 * t.h + c.h.abs(),
-        off: TINY * ((t.h + 4.0 * s.mass) * t.h + 2.0 * (s.size + v.x2.abs()) * x + s.mass * (2.0 * v.e + TINY * s.mass)),
+        f: subtract(subtract(multiply(add(t, c), t), times(scale(e.x2, 2.0), x)), multiply(e.e, e.e)),
+        slope: (4.0 * t.high + 2.0 * c.high) * x - 2.0 * v.x2,
+        bend: 6.0 * t.high + c.high.abs(),
+        off: TINY * ((t.high + 4.0 * s.mass) * t.high + 2.0 * (s.size + v.x2.abs()) * x + s.mass * (2.0 * v.e + TINY * s.mass)),
         long: 2.0 * x + v.f - v.b,
     }
 }
@@ -426,11 +429,11 @@ pub fn at_held(s: &Sums, v: &View, y: f64) -> At {
     let square = add(sqr(a), e.e);
     let sum = add(e.l, e.r);
     At {
-        f: sub(add(mul(add(sum, t), add(square, t)), mul(add(scale(e.r, 2.0), t), two_prod(2.0 * a, y))), times(e.x2, a)),
-        slope: 2.0 * y * (square.h + sum.h + 2.0 * t.h) + 2.0 * a * (2.0 * v.r + 3.0 * t.h),
-        bend: square.h + sum.h.abs() + 6.0 * t.h + 6.0 * a * y.abs(),
-        off: TINY * ((s.mass + t.h) * (square.h + s.mass + t.h) + 2.0 * a * y.abs() * (2.0 * s.mass + t.h) + a * (s.size + v.x2.abs())),
-        long: 2.0 * y + a + (v.e + t.h) / a + v.f - v.b,
+        f: subtract(add(multiply(add(sum, t), add(square, t)), multiply(add(scale(e.r, 2.0), t), two_prod(2.0 * a, y))), times(e.x2, a)),
+        slope: 2.0 * y * (square.high + sum.high + 2.0 * t.high) + 2.0 * a * (2.0 * v.r + 3.0 * t.high),
+        bend: square.high + sum.high.abs() + 6.0 * t.high + 6.0 * a * y.abs(),
+        off: TINY * ((s.mass + t.high) * (square.high + s.mass + t.high) + 2.0 * a * y.abs() * (2.0 * s.mass + t.high) + a * (s.size + v.x2.abs())),
+        long: 2.0 * y + a + (v.e + t.high) / a + v.f - v.b,
     }
 }
 
@@ -441,60 +444,60 @@ pub fn at_both(s: &Sums, v: &View, m: f64) -> At {
     let a = v.cap;
     let square = sqr(a);
     let sum = add(e.l, e.r);
-    let c = scale(sub(sub(sub(mul(square, sum), mul(e.l, e.l)), mul(e.r, e.r)), times(e.x2, a)), 0.5);
+    let c = scale(subtract(subtract(subtract(multiply(square, sum), multiply(e.l, e.l)), multiply(e.r, e.r)), times(e.x2, a)), 0.5);
     At {
         f: add(times(plus(square, m), m), c),
-        slope: 2.0 * m + square.h,
+        slope: 2.0 * m + square.high,
         bend: 1.0,
-        off: TINY * ((square.h + m.abs()) * m.abs() + square.h * s.mass + 2.0 * s.mass * s.mass + a * (s.size + v.x2.abs())),
-        long: 2.0 * m - sum.h + a * (2.0 * a + v.f - v.b),
+        off: TINY * ((square.high + m.abs()) * m.abs() + square.high * s.mass + 2.0 * s.mass * s.mass + a * (s.size + v.x2.abs())),
+        long: 2.0 * m - sum.high + a * (2.0 * a + v.f - v.b),
     }
 }
 
 /// The length of a motion with a hold at the first peak and the last peak z next to y.
 #[inline(always)]
-fn long_held(s: &Sums, v: &View, y: f64, z: D) -> D {
+fn long_held(s: &Sums, v: &View, y: f64, z: Pair) -> Pair {
     let e = exact(s, v);
     let t = sqr(y);
-    let square = D { h: t.h, l: t.l + 2.0 * y * z.l + 2.0 * y * (z.h - y) };
-    plus(add(scale(z, 2.0), over(add(e.e, quick(square.h, square.l)), v.cap)), v.cap)
+    let square = Pair { high: t.high, low: t.low + 2.0 * y * z.low + 2.0 * y * (z.high - y) };
+    plus(add(scale(z, 2.0), over(add(e.e, quick_two_sum(square.high, square.low)), v.cap)), v.cap)
 }
 
 /// The same with both peaks held and the speed n between them.
 #[inline(always)]
-fn long_both(s: &Sums, v: &View, n: D) -> D {
+fn long_both(s: &Sums, v: &View, n: Pair) -> Pair {
     let e = exact(s, v);
-    plus(over(sub(scale(n, 2.0), add(e.l, e.r)), v.cap), 2.0 * v.cap)
+    plus(over(subtract(scale(n, 2.0), add(e.l, e.r)), v.cap), 2.0 * v.cap)
 }
 
 /// A peak and its hold from the speed g that it covers.
 #[inline(always)]
-fn side(g: D, a: f64) -> D {
-    if g.h <= a * a { scale(root(g), 2.0) } else { plus(over(g, a), a) }
+fn side(g: Pair, a: f64) -> Pair {
+    if g.high <= a * a { scale(sqrt(g), 2.0) } else { plus(over(g, a), a) }
 }
 
 #[inline(always)]
-fn least_cruise(s: &Sums, v: &View) -> (D, bool) {
+fn least_cruise(s: &Sums, v: &View) -> (Pair, bool) {
     let e = exact(s, v);
-    let first = side(sub(s.speed, e.l), v.cap);
-    let last = side(sub(s.speed, e.r), v.cap);
-    let ramps = add(mul(add(s.speed, e.l), first), mul(add(s.speed, e.r), last));
-    let rest = over_twice(sub(e.x2, ramps), s.speed);
-    (add(add(first, last), rest), rest.h >= 0.0)
+    let first = side(subtract(s.speed, e.l), v.cap);
+    let last = side(subtract(s.speed, e.r), v.cap);
+    let ramps = add(multiply(add(s.speed, e.l), first), multiply(add(s.speed, e.r), last));
+    let rest = over_twice(subtract(e.x2, ramps), s.speed);
+    (add(add(first, last), rest), rest.high >= 0.0)
 }
 
 /// x / 2y
 #[inline(always)]
-fn over_twice(x: D, y: D) -> D {
-    let q = x.h / (2.0 * y.h);
-    let left = sub(x, times(scale(y, 2.0), q));
-    quick(q, left.h / (2.0 * y.h))
+fn over_twice(x: Pair, y: Pair) -> Pair {
+    let q = x.high / (2.0 * y.high);
+    let left = subtract(x, times(scale(y, 2.0), q));
+    quick_two_sum(q, left.high / (2.0 * y.high))
 }
 
 /// The time of the fastest motion with the first and the last ramp in full, so longer by b - f. None if the root is
 /// not proved to be it.
 #[inline(always)]
-pub fn least(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<D> {
+pub fn least(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair> {
     let x = root.x;
     if !((x == 0.0) | ((x.abs() >= 1e-40) & (x.abs() < 1e40))) {
         return None;
@@ -519,17 +522,17 @@ pub fn least(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<D> {
 
 /// The time of the motion that already ends at the target, in the same measure.
 #[inline(always)]
-pub fn ends(s: &Sums, v: &View, at: &Stretch) -> Option<D> {
+pub fn ends(s: &Sums, v: &View, at: &Stretch) -> Option<Pair> {
     if at.ends == 2 {
         return Some(two_sum(2.0 * v.b, -2.0 * v.f));
     }
     let e = exact(s, v);
-    let y = if at.shut { root(sub(sqr(v.b), e.e)) } else { D { h: -v.f, l: 0.0 } };
+    let y = if at.shut { sqrt(subtract(sqr(v.b), e.e)) } else { Pair { high: -v.f, low: 0.0 } };
     let square = if at.shut { sqr(v.b) } else { add(e.e, sqr(v.f)) };
     let first = if at.shut {
-        D { h: 2.0 * v.b, l: 0.0 }
-    } else if y.h.abs() <= v.free {
-        scale(root(square), 2.0)
+        Pair { high: 2.0 * v.b, low: 0.0 }
+    } else if y.high.abs() <= v.free {
+        scale(sqrt(square), 2.0)
     } else {
         plus(over(square, v.cap), v.cap)
     };
@@ -549,19 +552,19 @@ pub fn broken(lasts: bool, joins: bool, lands: bool, keeps: bool) -> u32 {
 
 /// Whether these words take the time `time` up to the rounding.
 #[inline(always)]
-fn lasts(time: D, whole: f64, q: &Row) -> bool {
+fn lasts(time: Pair, whole: f64, q: &Row) -> bool {
     let peaks = two_sum(q.p + q.p, q.z + q.z);
     let holds = two_sum(q.h, q.k);
-    let some = two_sum(peaks.h, q.c);
-    let all = two_sum(some.h, holds.h);
-    let off = (all.h - time.h) + (all.l + some.l + peaks.l + holds.l - time.l);
+    let some = two_sum(peaks.high, q.c);
+    let all = two_sum(some.high, holds.high);
+    let off = (all.high - time.high) + (all.low + some.low + peaks.low + holds.low - time.low);
     off.abs() <= 2.1510571102112408e-16 * whole // 1.9375 * 2^-53
 }
 
 /// Whether they keep the limits, m being the speed between the peaks, and no phase is negative.
 #[inline(always)]
 fn keeps(s: &Sums, v: &View, m: f64, q: &Row) -> bool {
-    ((m <= s.speed.h * 1.0000000000000284) | (q.p <= 0.0) | (q.z <= 0.0)) // else this speed is never reached
+    ((m <= s.speed.high * 1.0000000000000284) | (q.p <= 0.0) | (q.z <= 0.0)) // else this speed is never reached
         & (q.p >= v.b)
         & (q.z >= -v.f)
         & (q.p <= v.cap)
@@ -574,8 +577,8 @@ fn keeps(s: &Sums, v: &View, m: f64, q: &Row) -> bool {
 /// Which of the four clauses the motion of these words breaks: it lasts the time `time`, its two halves join at one
 /// speed, it lands on the target, and it keeps the limits.
 #[inline(always)]
-pub fn faults(s: &Sums, v: &View, time: D, q: &Row, next: bool) -> u32 {
-    let whole = time.h + v.f - v.b;
+pub fn faults(s: &Sums, v: &View, time: Pair, q: &Row, next: bool) -> u32 {
+    let whole = time.high + v.f - v.b;
     let m = q.p.mul_add(q.p + q.h, v.l);
     let n = q.z.mul_add(q.z + q.k, v.r);
     let may = allowed(s, v.down, m, q.p, q.z);

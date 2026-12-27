@@ -1,12 +1,13 @@
 #![dialect(Rust)]
 
-//! Without a jerk limit: one joint, and joints that arrive together.
+//! Without a jerk limit: one joint, alone and as one of a group.
+
+use pairs::exact::Pair;
 
 use crate::one_check::{LASTS, Limits, State};
 use crate::one::{contained, lifted};
-use crate::plain_answer::{guess, nearer, speed_in, words, words_in};
+use crate::plain_answer::{nearer, speed_in, words};
 use crate::plain_check::{Plain, Ramps, accept, blocked, cover, faults, least, left, strays};
-use crate::twice::D;
 use crate::why;
 
 /// The most joints.
@@ -31,40 +32,12 @@ pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32
     if faults(&p, peak.time, &q) == 0 { Ok(q) } else { Err(if q.time < 6999.9 { why::CHECK } else { why::LONG }) }
 }
 
-const NONE: D = D { h: 0.0, l: 0.0 };
-const EMPTY: Plain = Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: 0.0, half: NONE, ad: NONE };
-
-/// The largest of the least times, rounded up: a guess for each joint says which ones have to be known exactly.
-#[inline(always)]
-fn slowest(p: &[Plain; MOST], own: &mut [f64; MOST], n: usize, near: &mut bool) -> Result<f64, u32> {
-    let mut sure = [false; MOST];
-    for _ in 0..MOST {
-        let mut time = 0.0;
-        for i in 0..n {
-            if own[i] > time {
-                time = own[i];
-            }
-        }
-        let mut more = false;
-        for i in 0..n {
-            if !sure[i] && own[i] >= time * 0.99999999 {
-                let peak = least(&p[i], true)?;
-                *near |= peak.near;
-                own[i] = cover(peak.time).ok_or(why::COVER)?;
-                sure[i] = true;
-                more = true;
-            }
-        }
-        if !more {
-            return Ok(time);
-        }
-    }
-    Err(why::ROOT)
-}
+const NONE: Pair = Pair { high: 0.0, low: 0.0 };
+pub const EMPTY: Plain = Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: 0.0, half: NONE, ad: NONE };
 
 /// A speed between two full ramps with which the joint arrives in the time `time`.
 #[inline(always)]
-fn speed(p: &Plain, time: f64) -> Option<f64> {
+pub fn speed(p: &Plain, time: f64) -> Option<f64> {
     let w = speed_in(p, time);
     let rest = left(p, time, w);
     if strays(p, time, w, &rest) == 0 {
@@ -77,52 +50,6 @@ fn speed(p: &Plain, time: f64) -> Option<f64> {
         }
     }
     None
-}
-
-pub fn plan_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
-    match together(joints, out, &mut false) {
-        Ok(()) => why::DONE,
-        Err(code) => code,
-    }
-}
-
-#[inline(always)]
-fn together(joints: &[Joint], out: &mut [Ramps], near: &mut bool) -> Result<(), u32> {
-    let n = joints.len();
-    if (n > MOST) | (out.len() != n) {
-        return Err(why::INPUT);
-    }
-    let mut p = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    for i in 0..n {
-        let q = &joints[i];
-        if q.control != 0 {
-            return Err(why::INPUT);
-        }
-        p[i] = accept(&q.current, &q.target, &q.limits)?;
-        own[i] = guess(&p[i]);
-    }
-    let mut time = slowest(&p, &mut own, n, near)?;
-    for _ in 0..=n {
-        if !(time < 6999.9) {
-            return Err(why::LONG);
-        }
-        let mut later = 0.0;
-        for i in 0..n {
-            let q = &p[i];
-            let Some(w) = speed(q, time) else {
-                *near = true;
-                later = blocked(q, time).ok_or(why::CHECK)?;
-                break;
-            };
-            out[i] = words_in(q, time, w);
-        }
-        if later == 0.0 {
-            return Ok(());
-        }
-        time = later;
-    }
-    Err(why::BLOCKED)
 }
 
 pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Ramps, u32> {
@@ -146,41 +73,6 @@ pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u
     }
 }
 
-pub fn plan_group_raised(joints: &[Joint], out: &mut [Ramps], tries: &mut u32) -> u32 {
-    let mut near = false;
-    if let Err(code) = together(joints, out, &mut near) {
-        return code;
-    }
-    let (mut starts, mut goes) = (false, false);
-    for q in joints {
-        starts |= q.current.v != 0.0;
-        goes |= q.target.v != 0.0;
-    }
-    if !(near & starts & goes) {
-        return why::DONE;
-    }
-    *tries = 1;
-    let mut wide = [joints[0]; MOST];
-    let mut other = [out[0]; MOST];
-    let n = joints.len();
-    for i in 0..n {
-        wide[i] = joints[i];
-        let l = lifted(&joints[i].limits);
-        if contained(&joints[i].current, &l) {
-            wide[i].limits = l;
-        }
-    }
-    if together(&wide[..n], &mut other[..n], &mut near).is_err() {
-        return why::DONE;
-    }
-    if other[0].time * 1.0009765626 <= out[0].time {
-        for i in 0..n {
-            out[i] = other[i];
-        }
-    }
-    why::DONE
-}
-
 /// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
 pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32 {
     let Ok(p) = accept(start, target, limits) else {
@@ -192,26 +84,36 @@ pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32 {
     }
 }
 
-/// The same for joints that arrive together, all clauses that any joint breaks.
-pub fn judge_group(joints: &[Joint], moves: &[Ramps]) -> u32 {
-    let mut own = [Ramps { time: 0.0, w: 0.0, t1: 0.0, t2: 0.0, t3: 0.0 }; MOST];
-    let n = joints.len();
-    if (n > MOST) | (moves.len() != n) {
+/// The joint's least time rounded up, and whether its target is next to a jump.
+#[inline(always)]
+pub fn certify(p: &Plain) -> Result<(f64, bool), u32> {
+    let peak = least(p, true)?;
+    Ok((cover(peak.time).ok_or(why::COVER)?, peak.near))
+}
+
+/// Which clauses a joint of a group breaks that lasts `time`, for the tests.
+pub fn judge_joint(q: &Joint, own: &Ramps, other: &Ramps) -> u32 {
+    let Ok(p) = accept(&q.current, &q.target, &q.limits) else {
         return 256;
-    }
-    if plan_group(joints, &mut own[..n]) != why::DONE {
-        return 512;
-    }
-    let mut all = 0;
-    for i in 0..n {
-        let Ok(p) = accept(&joints[i].current, &joints[i].target, &joints[i].limits) else {
-            return 256;
-        };
-        let q = &moves[i];
-        if !(q.time == own[i].time) {
-            all |= LASTS;
-        }
-        all |= strays(&p, q.time, q.w, &left(&p, q.time, q.w));
-    }
-    all
+    };
+    let lasts = if other.time == own.time { 0 } else { LASTS };
+    lasts | strays(&p, other.time, other.w, &left(&p, other.time, other.w))
+}
+
+/// Whether a guess of a time may be that of the slowest joint.
+#[inline(always)]
+pub fn next_to(own: f64, time: f64) -> bool {
+    own >= time * 0.99999999
+}
+
+/// The joint under limits raised by a hair, if it is within them.
+pub fn raised(q: &Joint) -> Joint {
+    let limits = lifted(&q.limits);
+    if contained(&q.current, &limits) { Joint { limits, ..*q } } else { *q }
+}
+
+/// Whether the time `quick` saves a 2^-10th.
+#[inline(always)]
+pub fn saves(slow: f64, quick: f64) -> bool {
+    quick * 1.0009765626 <= slow
 }

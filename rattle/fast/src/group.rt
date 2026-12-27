@@ -1,30 +1,31 @@
 #![dialect(Rust)]
 
-//! Joints with a jerk limit that arrive together.
+//! One joint with a jerk limit in a group.
+
+use pairs::exact::Pair;
 
 use crate::group_answer::{Mix, gentle, moved, need};
 use crate::group_check::{Move, Task, middle, seconds, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole};
 use crate::level::{Row, Sums, View, view};
-use crate::one::{contained, lifted};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
 use crate::one_check::{LASTS, Root, Stretch, accept, ends, least, stretch};
-use crate::plain::{Joint, MOST};
-use crate::twice::{D, max, min};
+use crate::plain::Joint;
+use crate::twice::max;
 use crate::why;
 
 /// A joint, and what is known of its fastest motion.
 #[derive(Copy, Clone, Drop)]
-struct Known {
-    s: Sums,
-    v: View,
-    at: Stretch,
-    root: Root,
-    time: D,
+pub struct Known {
+    pub s: Sums,
+    pub v: View,
+    pub at: Stretch,
+    pub root: Root,
+    pub time: Pair,
 }
 
-const NONE: D = D { h: 0.0, l: 0.0 };
-const NO_ROW: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
-const EMPTY: Known = Known {
+const NONE: Pair = Pair { high: 0.0, low: 0.0 };
+pub const NO_ROW: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
+pub const EMPTY: Known = Known {
     s: Sums { u: NONE, w: NONE, q0: NONE, q1: NONE, d2: NONE, speed: NONE, a0: 0.0, af: 0.0, cap: 0.0, jerk: 0.0, mass: 0.0, size: 0.0, moving: false, room: 0.0 },
     v: View { l: 0.0, r: 0.0, e: 0.0, x2: 0.0, b: 0.0, f: 0.0, cap: 0.0, free: 0.0, back: false, down: false },
     at: Stretch { from: 0.0, to: 0.0, first: 0.0, shut: false, ends: 0, why: 0, near: false },
@@ -34,7 +35,7 @@ const EMPTY: Known = Known {
 
 /// The certified least time in seconds, rounded up.
 #[inline(always)]
-fn certify(k: &mut Known) -> Result<f64, u32> {
+pub fn certify(k: &mut Known) -> Result<f64, u32> {
     if k.at.why != 0 {
         return Err(k.at.why);
     }
@@ -54,32 +55,9 @@ fn row(k: &Known) -> Row {
     } else if k.at.ends == 1 {
         words_of_level(&k.v, k.at.from, k.at.shut, k.time)
     } else {
-        words(&k.v, k.s.speed.h, &k.root, k.time)
+        words(&k.v, k.s.speed.high, &k.root, k.time)
     };
     r
-}
-
-#[inline(always)]
-fn slowest(known: &mut [Known; MOST], own: &mut [f64; MOST], n: usize) -> Result<f64, u32> {
-    let mut sure = [false; MOST];
-    for _ in 0..MOST {
-        let mut time = 0.0;
-        for i in 0..n {
-            time = max(time, own[i]);
-        }
-        let mut more = false;
-        for i in 0..n {
-            if !sure[i] && own[i] >= time * 0.99999999 {
-                own[i] = certify(&mut known[i])?;
-                sure[i] = true;
-                more = true;
-            }
-        }
-        if !more {
-            return Ok(time);
-        }
-    }
-    Err(why::ROOT)
 }
 
 /// Where a joint that cannot arrive in the time `span` arrives next, in seconds.
@@ -100,16 +78,16 @@ fn next(k: &mut Known, m: &Mix, cap: f64, span: f64) -> Result<f64, u32> {
     };
     (k.v, k.at) = found.ok_or(why::BLOCKED)?;
     k.at.ends = 0;
-    k.root = guess(&k.v, k.s.speed.h, &k.at);
+    k.root = guess(&k.v, k.s.speed.high, &k.at);
     certify(k)
 }
 
 /// The motion of a joint in the time of the group, or a later time for the group.
 #[inline(always)]
-fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f64>, u32> {
+pub fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f64>, u32> {
     let s = &k.s;
     let span = time * s.jerk;
-    let speed = s.speed.h;
+    let speed = s.speed.high;
     if (s.a0 != 0.0) | (s.af != 0.0) {
         let t = middle(s, span);
         if t.span > 9.5367431640625e-7 * span {
@@ -127,9 +105,9 @@ fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f6
         }
     }
     let t = whole(s, span);
-    let need = max(2.0 * need(s.u.h, s.w.h, s.d2.h, span), max(s.a0.abs(), s.af.abs()));
+    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
     if need < 1e-90 {
-        if (t.l == 0.0) & (t.r == 0.0) & (s.d2.h == 0.0) {
+        if (t.l == 0.0) & (t.r == 0.0) & (s.d2.high == 0.0) {
             let rest = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
             *out = Move { time, cap: 0.0, mix: 0.0, low: rest, high: rest, apart: 0, kinds: 0 };
             return Ok(None);
@@ -166,121 +144,41 @@ fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f6
     if later > time { Ok(Some(later)) } else { Err(why::BLOCKED) }
 }
 
+/// The joint's request, and a guess of its least time.
 #[inline(always)]
-fn together(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<(), u32> {
-    let n = joints.len();
-    if (n > MOST) | (out.len() != n) {
+pub fn known(q: &Joint) -> Result<(Known, f64), u32> {
+    if q.control != 0 {
         return Err(why::INPUT);
     }
-    let mut known = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    for i in 0..n {
-        let q = &joints[i];
-        if q.control != 0 {
-            return Err(why::INPUT);
-        }
-        let s = accept(&q.current, &q.target, &q.limits, true)?;
-        let (v, at) = stretch(&s, true);
-        let root = if at.ends != 0 { Root { kind: 0, x: 0.0 } } else { guess(&v, s.speed.h, &at) };
-        own[i] = if at.ends != 0 { at.first / s.jerk } else { (length(&v, s.speed.h, &root) + v.f - v.b) / s.jerk };
-        *near |= at.near;
-        known[i] = Known { s, v, at, root, time: NONE };
-    }
-    let mut time = slowest(&mut known, &mut own, n)?;
-    for _ in 0..3 * MOST {
-        if !(time < 6999.0) {
-            return Err(why::LONG);
-        }
-        let mut again = false;
-        for i in 0..n {
-            if let Some(later) = join(&mut known[i], time, own[i] >= time * 0.99999999999999, &mut out[i])? {
-                time = later;
-                *near = true;
-                own[i] = later;
-                again = true;
-                break;
-            }
-        }
-        if !again {
-            return Ok(());
-        }
-    }
-    Err(why::BLOCKED)
+    let s = accept(&q.current, &q.target, &q.limits, true)?;
+    let (v, at) = stretch(&s, true);
+    let root = if at.ends != 0 { Root { kind: 0, x: 0.0 } } else { guess(&v, s.speed.high, &at) };
+    let own = if at.ends != 0 { at.first / s.jerk } else { (length(&v, s.speed.high, &root) + v.f - v.b) / s.jerk };
+    Ok((Known { s, v, at, root, time: NONE }, own))
 }
 
-pub fn plan_group(joints: &[Joint], out: &mut [Move]) -> u32 {
-    match together(joints, out, &mut false) {
-        Ok(()) => why::DONE,
-        Err(code) => code,
-    }
+/// Whether a joint may be at its own fastest in this time.
+#[inline(always)]
+pub fn own_time(own: f64, time: f64) -> bool {
+    own >= time * 0.99999999999999
 }
 
-/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
-pub fn judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
-    let rest = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
-    let mut own = [rest; MOST];
-    let n = joints.len();
-    if (n > MOST) | (moves.len() != n) {
+/// Which clauses a joint of a group breaks, for the tests.
+pub fn judge_joint(joint: &Joint, own: &Move, q: &Move) -> u32 {
+    let Ok(s) = accept(&joint.current, &joint.target, &joint.limits, true) else {
         return 256;
-    }
-    if plan_group(joints, &mut own[..n]) != why::DONE {
-        return 512;
-    }
-    let mut all = 0;
-    for i in 0..n {
-        let Ok(s) = accept(&joints[i].current, &joints[i].target, &joints[i].limits, true) else {
-            return 256;
-        };
-        let q = &moves[i];
-        if !(q.time == own[i].time) {
-            all |= LASTS;
-        }
-        let span = q.time * s.jerk;
-        let t = if q.apart != 0 { middle(&s, span) } else { whole(&s, span) };
-        all |= if q.kinds == 2 {
+    };
+    let lasts = if q.time == own.time { 0 } else { LASTS };
+    let span = q.time * s.jerk;
+    let t = if q.apart != 0 { middle(&s, span) } else { whole(&s, span) };
+    lasts
+        | if q.kinds == 2 {
             let v = view(&s, q.mix == 0.0);
             let r = q.high;
             strays_alone(&s, &v, span, &if v.back { Row { p: r.z, z: r.p, h: r.k, k: r.h, c: r.c } } else { r })
         } else if q.apart != 0 {
-            strays(&t, s.cap, s.speed.h, q)
+            strays(&t, s.cap, s.speed.high, q)
         } else {
-            strays(&t, s.cap, s.speed.h, q) & strays_closely(&s, &t, q)
-        };
-    }
-    all
-}
-
-pub fn plan_group_raised(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
-    let mut near = false;
-    if let Err(code) = together(joints, out, &mut near) {
-        return code;
-    }
-    let (mut starts, mut goes) = (false, false);
-    for q in joints {
-        starts |= (q.current.v != 0.0) | (q.current.a != 0.0);
-        goes |= (q.target.v != 0.0) | (q.target.a != 0.0);
-    }
-    if !(near & starts & goes) {
-        return why::DONE;
-    }
-    *tries = 1;
-    let mut wide = [joints[0]; MOST];
-    let mut other = [out[0]; MOST];
-    let n = joints.len();
-    for i in 0..n {
-        wide[i] = joints[i];
-        let l = lifted(&joints[i].limits);
-        if contained(&joints[i].current, &l) {
-            wide[i].limits = l;
+            strays(&t, s.cap, s.speed.high, q) & strays_closely(&s, &t, q)
         }
-    }
-    if together(&wide[..n], &mut other[..n], &mut near).is_err() {
-        return why::DONE;
-    }
-    if other[0].time * 1.0009765626 <= out[0].time {
-        for i in 0..n {
-            out[i] = other[i];
-        }
-    }
-    why::DONE
 }

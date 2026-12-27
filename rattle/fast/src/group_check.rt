@@ -3,10 +3,13 @@
 //! Joints with a jerk limit that arrive together: the check. Everything here has to be proved. The time is the largest
 //! least time, rounded up, or the end of a joint's wait. Each joint then follows a mix of two motions of that time.
 
+use pairs::exact::{Pair, two_sum};
+use pairs::pair::{add, multiply, sqrt, subtract};
+
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::one_check::{Stretch, broken, gap, onward, past};
 use crate::plain_check::cover;
-use crate::twice::{D, add, max, min, mul, over, plus, sub, times, two_sum};
+use crate::twice::{max, min, over, plus, times};
 
 /// `high` in the joint's direction with the weight `mix`, `low` in the other with the rest. `apart`: the accelerations
 /// at both ends are taken away first and last, and the two motions are what lies between.
@@ -39,23 +42,23 @@ pub struct Task {
 
 #[inline(always)]
 pub fn whole(s: &Sums, span: f64) -> Task {
-    let g0 = 0.5 * s.q0.h;
-    let g1 = 0.5 * s.q1.h;
-    let even = 2.0 * (s.u.h * s.a0 - s.w.h * s.af);
-    let odd = s.d2.h + (s.q1.h * s.af - s.q0.h * s.a0) * 0.6666666666666666;
-    Task { l: s.u.h - g0, r: s.w.h - g1, ul: s.u.h + g0, ur: s.w.h + g1, b: s.a0, f: s.af, x: even + odd, y: even - odd, span }
+    let g0 = 0.5 * s.q0.high;
+    let g1 = 0.5 * s.q1.high;
+    let even = 2.0 * (s.u.high * s.a0 - s.w.high * s.af);
+    let odd = s.d2.high + (s.q1.high * s.af - s.q0.high * s.a0) * 0.6666666666666666;
+    Task { l: s.u.high - g0, r: s.w.high - g1, ul: s.u.high + g0, ur: s.w.high + g1, b: s.a0, f: s.af, x: even + odd, y: even - odd, span }
 }
 
 /// What is left once the accelerations at both ends are gone.
 #[inline(always)]
 pub fn middle(s: &Sums, span: f64) -> Task {
     let (b, f) = (s.a0.abs(), s.af.abs());
-    let g0 = 0.5 * s.q0.h;
-    let g1 = 0.5 * s.q1.h;
-    let l = if s.a0 > 0.0 { s.u.h + g0 } else { s.u.h - g0 };
-    let r = if s.af > 0.0 { s.w.h - g1 } else { s.w.h + g1 };
+    let g0 = 0.5 * s.q0.high;
+    let g1 = 0.5 * s.q1.high;
+    let l = if s.a0 > 0.0 { s.u.high + g0 } else { s.u.high - g0 };
+    let r = if s.af > 0.0 { s.w.high - g1 } else { s.w.high + g1 };
     let third = 0.3333333333333333;
-    let x = s.d2.h - 2.0 * (s.u.h * b + s.a0 * s.q0.h * third) - 2.0 * (s.w.h * f - s.af * s.q1.h * third);
+    let x = s.d2.high - 2.0 * (s.u.high * b + s.a0 * s.q0.high * third) - 2.0 * (s.w.high * f - s.af * s.q1.high * third);
     Task { l, r, ul: l, ur: r, b: 0.0, f: 0.0, x, y: -x, span: span - b - f }
 }
 
@@ -121,21 +124,21 @@ pub fn strays(t: &Task, most: f64, speed: f64, q: &Move) -> u32 {
 
 /// The end errors of one row in twice the digits: the speed, and twice the way.
 #[inline(always)]
-fn misses(e: &Exact, q: &Row) -> (D, D) {
+fn misses(e: &Exact, q: &Row) -> (Pair, Pair) {
     let first = plus(two_sum(q.p, q.p), q.h);
     let last = plus(two_sum(q.z, q.z), q.k);
     let m = add(e.l, times(two_sum(q.p, q.h), q.p));
     let n = add(e.r, times(two_sum(q.z, q.k), q.z));
-    let way = add(add(mul(add(m, e.l), first), mul(add(n, e.r), last)), times(add(m, n), q.c));
-    (sub(m, n), sub(way, e.x2))
+    let way = add(add(multiply(add(m, e.l), first), multiply(add(n, e.r), last)), times(add(m, n), q.c));
+    (subtract(m, n), subtract(way, e.x2))
 }
 
 /// The errors that the table allows: of the speed, and of twice the way.
 #[inline(always)]
 fn room(s: &Sums, span: f64, cap: f64) -> (f64, f64) {
     let slack = cap * span;
-    let ends = s.u.h.abs() + s.w.h.abs();
-    (0.9375 * SMALL * min(slack, s.speed.h), 1.875 * span * min(2.0 * SMALL * slack + 8.881784197001252e-16 * ends, 2.0 * SMALL * s.speed.h))
+    let ends = s.u.high.abs() + s.w.high.abs();
+    (0.9375 * SMALL * min(slack, s.speed.high), 1.875 * span * min(2.0 * SMALL * slack + 8.881784197001252e-16 * ends, 2.0 * SMALL * s.speed.high))
 }
 
 /// `strays` for a joint that follows one motion, its own fastest, in the direction of the view. In twice the digits: a
@@ -144,8 +147,8 @@ fn room(s: &Sums, span: f64, cap: f64) -> (f64, f64) {
 pub fn strays_alone(s: &Sums, v: &View, span: f64, q: &Row) -> u32 {
     let (speed, way) = misses(&exact(s, v), q);
     let (may, far) = room(s, span, max(max(q.p, q.z), max(s.a0.abs(), s.af.abs())));
-    let a = follow(q, v.l, v.r, v.b, v.f, span, s.cap, s.speed.h);
-    broken(a.lasts, speed.h.abs() <= may, way.h.abs() <= far, a.keeps)
+    let a = follow(q, v.l, v.r, v.b, v.f, span, s.cap, s.speed.high);
+    broken(a.lasts, speed.high.abs() <= may, way.high.abs() <= far, a.keeps)
 }
 
 /// `strays` for a whole motion, in twice the digits.
@@ -156,20 +159,20 @@ pub fn strays_closely(s: &Sums, t: &Task, q: &Move) -> u32 {
     let (v, x) = misses(&exact(s, &up), &q.high);
     let (w, y) = misses(&exact(s, &down), &q.low);
     let (may, far) = room(s, t.span, largest(q, t.b, t.f));
-    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, q.cap, s.speed.h);
-    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, q.cap, s.speed.h);
-    let miss = sub(times(x, q.mix), times(y, 1.0 - q.mix));
+    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, q.cap, s.speed.high);
+    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, q.cap, s.speed.high);
+    let miss = subtract(times(x, q.mix), times(y, 1.0 - q.mix));
     broken(
         a.lasts & c.lasts,
-        (v.h.abs() <= may) & (w.h.abs() <= may),
-        miss.h.abs() <= far,
+        (v.high.abs() <= may) & (w.high.abs() <= may),
+        miss.high.abs() <= far,
         a.keeps & c.keeps & (q.cap <= s.cap) & (q.mix >= 0.0) & (q.mix <= 1.0),
     )
 }
 
 /// The time in seconds, rounded up, from a time of `least`.
 #[inline(always)]
-pub fn seconds(s: &Sums, v: &View, time: D) -> Option<f64> {
+pub fn seconds(s: &Sums, v: &View, time: Pair) -> Option<f64> {
     cover(over(plus(plus(time, v.f), -v.b), s.jerk))
 }
 
@@ -191,7 +194,7 @@ pub fn waits(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch)> {
 pub fn waits_past(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)> {
     let a = v.cap;
     let sum = span + v.b - v.f;
-    let speed = s.speed.h;
+    let speed = s.speed.high;
     let square = a * a;
     let after = Stretch { from: 2.0 * a, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false };
     let first = if speed - v.l <= square { 2.0 * max(speed - v.l, 0.0).sqrt() } else { (speed - v.l) / a + a };
