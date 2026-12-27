@@ -11,6 +11,11 @@ use position_jerk_general::solve::{floor, least};
 use ramps::nat::{D, constant, copy, decode, minus, plus, sub, times};
 
 ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌ };
+ghost {
+    from Rattle.fixed_duration_general.specs.Search use
+        back as the_back, bump as the_bump, descend as the_descend, downward as the_downward, family as the_family, first as the_first, flip as the_flip,
+        free as the_free, last as the_last, mixed as the_mixed, ramp as the_ramp, seek as the_seek, steps as the_steps, sunk as the_sunk, weight as the_weight
+};
 
 /// The answer for one joint with a limit for each direction. See spec/fixed-duration-general.md.
 #[derive(Drop)]
@@ -306,7 +311,8 @@ fn beyond(d: &D, v: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D
         || side(&negated(&plus(&x, &m)), &negated(&u), &negated(b), &negated(&z), &negated(f), &bot, &a2, p, &e) == 0
 }
 
-// ---- The rounded rows. Nothing is promised of them: `sound` tests what they come to.
+// ---- The rounded rows. Every function here computes the one of the same name in specs/Search.antt. Nothing is promised of
+// the motions: `sound` tests what they come to.
 
 // The last word x from 0 on with beta x ≤ alpha + sigma sqrt(g), and 0 for a beta below 0.
 #[total]
@@ -314,7 +320,8 @@ fn last(alpha: &D, beta: &D, sigma: &D, g: &D) -> u64
     requires {
         (alpha.now.1 ≤ 100000000) × (beta.now.1 ≤ 100000000) × (sigma.now.1 ≤ 100000000) × (g.now.1 ≤ 100000000)
     }
-    ensures { result ≤ 4805340802404319232 }
+    ensures { result ≡ the_last alpha.now.0 beta.now.0 sigma.now.0 g.now.0 }
+    ensures bound { result ≤ 4805340802404319232 }
 {
     if leq(&num(0), beta) { floor(alpha, beta, sigma, g) } else { 0 }
 }
@@ -322,7 +329,8 @@ fn last(alpha: &D, beta: &D, sigma: &D, g: &D) -> u64
 // The next number up, for a number above 0.
 #[total]
 fn bump(x: u64) -> u64
-    ensures { result ≤ x + 1 }
+    ensures { result ≡ the_bump x }
+    ensures bound { result ≤ x + 1 }
 {
     if x == 0 || x >= 9218868437227405311 { x } else { x + 1 }
 }
@@ -331,7 +339,8 @@ fn bump(x: u64) -> u64
 #[total]
 fn downward(x: u64, b: &D) -> u64
     requires { b.now.1 ≤ 4000 }
-    ensures { result ≤ x }
+    ensures { result ≡ the_downward x b.now.0 }
+    ensures bound { result ≤ x }
 {
     if x == 0 {
         return 0;
@@ -341,7 +350,9 @@ fn downward(x: u64, b: &D) -> u64
 
 // The same number below 0, and the other way.
 #[total]
-fn flip(x: u64) -> u64 {
+fn flip(x: u64) -> u64
+    ensures { result ≡ the_flip x }
+{
     if x < 9223372036854775808 { x + 9223372036854775808 } else { x - 9223372036854775808 }
 }
 
@@ -349,6 +360,7 @@ fn flip(x: u64) -> u64 {
 #[total]
 fn ramp(a: &D, aw: u64, g: &D) -> (u64, u64)
     requires { (a.now.1 ≤ 4000) × (g.now.1 ≤ 1000000) }
+    ensures { result ≡ the_ramp a.now.0 aw g.now.0 }
 {
     let aa = sq(a);
     let o = num(0);
@@ -361,6 +373,7 @@ fn ramp(a: &D, aw: u64, g: &D) -> (u64, u64)
 #[total]
 fn free(a: &D, a2: &D, sp: &D, ee: &D, aw: u64, a2w: u64) -> (u64, u64, u64, u64, u64, bool, bool)
     requires { (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) × (sp.now.1 ≤ 10000) × (ee.now.1 ≤ 20000) }
+    ensures { result ≡ the_free a.now.0 a2.now.0 sp.now.0 ee.now.0 aw a2w }
 {
     let o = num(0);
     let one = num(1);
@@ -402,6 +415,7 @@ fn free(a: &D, a2: &D, sp: &D, ee: &D, aw: u64, a2w: u64) -> (u64, u64, u64, u64
 #[total]
 fn family(i: u64, p: u64, z: u64, h: u64, k: u64, a: &D, a2: &D, aw: u64, a2w: u64, l: &D, r: &D) -> Row
     requires { (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) × (l.now.1 ≤ 10000) × (r.now.1 ≤ 10000) }
+    ensures { result ≡ the_family i p z h k a.now.0 a2.now.0 aw a2w l.now.0 r.now.0 }
 {
     if i == 0 || i == 3 {
         let p = if i == 3 { least(bump(p), aw) } else { p };
@@ -427,6 +441,7 @@ fn family(i: u64, p: u64, z: u64, h: u64, k: u64, a: &D, a2: &D, aw: u64, a2w: u
 #[total]
 fn sunk(i: u64, p: u64, b: &D, f: &D, fw: u64, sp: &D, ee: &D) -> Row
     requires { (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) × (sp.now.1 ≤ 10000) × (ee.now.1 ≤ 20000) }
+    ensures { result ≡ the_sunk i p b.now.0 f.now.0 fw sp.now.0 ee.now.0 }
 {
     let p = if i >= 2 { downward(p, b) } else { p };
     let p = if i >= 4 { downward(p, b) } else { p };
@@ -444,7 +459,9 @@ fn sunk(i: u64, p: u64, b: &D, f: &D, fw: u64, sp: &D, ee: &D) -> Row
 
 // The row of the motion read backwards.
 #[total]
-fn back(r: Row) -> Row {
+fn back(r: Row) -> Row
+    ensures { result ≡ the_back r }
+{
     (if r.0 == 0 { 2 } else if r.0 == 2 { 0 } else { 1 }, r.2, r.1, r.4, r.3)
 }
 
@@ -455,6 +472,7 @@ fn tested(c: Row, b: &D, f: &D, a: &D, a2: &D, g: &D, w: &D, hi: &D, lo: &D, e: 
         (b.now.1 ≤ 4000) × (f.now.1 ≤ 4000) × (a.now.1 ≤ 4000) × (a2.now.1 ≤ 4000) × (g.now.1 ≤ 5000) × (w.now.1 ≤ 5000)
         × (hi.now.1 ≤ 5000) × (lo.now.1 ≤ 5000) × (e.now.1 ≤ 5000) × (tol.now.1 ≤ 100000)
     }
+    ensures { result ≡ the_first (λ r. specs.fits r b.now.0 f.now.0 a.now.0 a2.now.0 g.now.0 w.now.0 hi.now.0 lo.now.0 e.now.0 tol.now.0) [ c ] }
 {
     if fits(c, b, f, a, a2, g, w, hi, lo, e, tol) { Some(c) } else { None }
 }
@@ -466,6 +484,9 @@ fn seek(b: &D, f: &D, a: &D, a2: &D, g: &D, w: &D, hi: &D, lo: &D, e: &D, tol: &
     requires {
         (b.now.1 ≤ 1074) × (f.now.1 ≤ 1074) × (a.now.1 ≤ 1074) × (a2.now.1 ≤ 1074) × (g.now.1 ≤ 2200) × (w.now.1 ≤ 2200)
         × (hi.now.1 ≤ 2200) × (lo.now.1 ≤ 2200) × (e.now.1 ≤ 2200) × (tol.now.1 ≤ 100000)
+    }
+    ensures {
+        result ≡ the_seek b.now.0 f.now.0 a.now.0 a2.now.0 g.now.0 w.now.0 hi.now.0 lo.now.0 e.now.0 tol.now.0 bw fw aw a2w
     }
 {
     let hf = half();
@@ -567,6 +588,7 @@ fn seek(b: &D, f: &D, a: &D, a2: &D, g: &D, w: &D, hi: &D, lo: &D, e: &D, tol: &
 #[total]
 fn weight(near: &D, far: &D, target: &D) -> u64
     requires { (near.now.1 ≤ 40000000) × (far.now.1 ≤ 40000000) × (target.now.1 ≤ 40000000) }
+    ensures { result ≡ the_weight near.now.0 far.now.0 target.now.0 }
 {
     if leq(far, target) {
         return 4607182418800017408;
@@ -588,6 +610,9 @@ fn mixed(d: &D, v: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, n: &D, p: &D, j: &D,
     }
     ensures {
         specs.Passed result d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 t.now.0
+    }
+    ensures found {
+        result ≡ the_mixed d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 n.now.0 p.now.0 j.now.0 t.now.0 bw fw nw pw
     }
 {
     let e = times(j, t);
@@ -711,6 +736,10 @@ fn descend<level l>(d: &D, v: &D, b: &D, w: &D, f: &D, lo: &D, hi: &D, j: &D, t:
         ⊎ (specs.beyond d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0
              (specs.value (specs.floored n (result - 4503599627370496))) (specs.value (specs.capped p (result - 4503599627370496)))
              j.now.0 t.now.0 ≡ true)
+    }
+    ensures found {
+        (i : ℕ) → the_steps c k ≤ i
+          → result ≡ the_descend i d.now.0 v.now.0 b.now.0 w.now.0 f.now.0 lo.now.0 hi.now.0 j.now.0 t.now.0 n p c k
     }
 {
     if k == 1 {
