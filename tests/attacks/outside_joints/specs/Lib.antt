@@ -1,21 +1,23 @@
 -- The clauses that the wrong programs meet.
-from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use eqb, Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], false, true, ℕ, ⊤, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.any_joints.specs use MotionV
 
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs use leads
 from Rattle.group_motion.types use group-Pace, line-Fault, line-Member, LimitRange
 use Rattle.joint_modes.specs as J
-from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, motion-Motion as Main
+from Rattle.joint_modes.types use joints-Error, joints-Fault, joints-Joint, motion-Motion as Main, Shared
 from Rattle.late_durations.specs use Allowed, At, Moves, Zip
 from Rattle.late_durations.types use plan-Error, plan-Late
-from Rattle.motion.specs use Rounded, extended
+from Rattle.motion.specs use Rounded, extended, infinity
+from Rattle.motion.specs.Raise use starts
+from Rattle.attack_joint_modes.specs.Lemmas.Ramp use ramp
 pub from Rattle.motion.specs use value
 from Rattle.motion.types use input-Error, input-Input, input-State
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
 from Rattle.joint_modes.specs.Timing use single, Each as Each-within
-from Rattle.outside_joints.specs use Gone, Leaves-at, Planned, Some-strays, Split-at, Started, Went
+from Rattle.outside_joints.specs use mains, Gone, Leaves-at, Planned, Some-strays, Split-at, Started, Went
 from Rattle.outside_joints.specs.Aligned use Drawing
 from Rattle.outside_joints.specs.Timing use Each, Timed
 pub from Rattle.outside_joints.specs.Aligned use Out-at
@@ -24,7 +26,7 @@ pub from Rattle.outside_joints.specs use unled
 from Rattle.outside_joints.types use joints-Plan, line-Drawn, motion-Motion
 from native.List use get_elem?
 from Prim.Native.Nat use ◌^◌
-from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌
+from reals.Rational.Rat use ◌<◌ as ◌≺◌, ◌//◌, ◌*◌ as ◌⊠◌
 
 -- `Planned` of outside_joints, but a refusal by joint_modes is an answer from any start.
 abbrev pub Today : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
@@ -130,3 +132,10 @@ Some-split ms ls l (Some n) = Split-at ms ls l n
 abbrev pub Found-split : List line-Member → List parts-Lead → parts-Lead → ℕ → Option ℕ → Type 0
 Found-split ms ls l i None = (n : ℕ) → n < i → ¬ (Split-at ms ls l n)
 Found-split ms ls l i (Some n) = Split-at ms ls l n
+
+-- The motion `ramp` has a jerk of 2 all the way. `Keeps-shared` with its room admits it under a limit just below 2.
+abbrev pub No-hair : List joints-Joint → Result joints-Plan joints-Fault → Type 0
+No-hair js (Ok p) =
+    (j : joints-Joint) → js ≡ [ j ] → eqb (to_bits j.input.limits.j_max) infinity ≡ false → value (to_bits j.input.limits.j_max) ≺ 2 // 1
+    → ¬ (Some-strays js) → starts j.input ≡ false → mains p.motions ≡ [ Shared ramp ] → ⊥
+No-hair js (Err f) = ⊤

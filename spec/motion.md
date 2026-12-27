@@ -384,7 +384,7 @@ the calls of the library "at every instant" means in the proofs:
 | Call | acceleration | speed in position control | change of the acceleration, with a jerk limit |
 |---|---|---|---|
 | `plan`, `replan`, `stop`, `plan_axes`, and a joint of `plan_joints` with a motion of its own | every rational time from the start on, and every sample | the same times until the end, and after it if `af = 0` | between any two rational times from the start on and before the end |
-| the same calls on a way back (chapter 4) | every rational time before its end | the same times | no clause for the change; the jerk that `jerk` gives is `±j_max`, for a joint that follows on a line its share of that of the line, or 0 |
+| the same calls on a way back (chapter 4) | the bounds of chapter 4, not the limits, at every rational time before its end | the bounds of chapter 4, not the limit, at the same times | no clause for the change; the jerk that `jerk` gives is `±j_max`, for a joint that follows on a line its share of that of the line, or 0 |
 | a joint of `plan_joints` in a group in motion (chapter 5) | every rational time after the start, and every sample after it | the same times until the end, and after it if `af = 0` | between any two rational times after the start and before the end |
 | the controllers (chapter 6) and `protective_stop` (chapter 7) | every commanded state, and the motion that is followed as above | the same, until the motion ends, and after it if `af = 0` | the motion that is followed, as above |
 
@@ -1073,7 +1073,8 @@ when the first motion would have, or before; rounding can add one cycle.
 
 What `replan` answers keeps to the limits of the new input with the bounds of the table in chapter 3, on a way back with those of
 chapter 4, and to each limit by itself where they differ by direction (chapter 9). For a kept motion this holds if the motion held
-did so for the input held, as every motion of `plan` and `replan` does.
+did so for the input held, as every motion of `plan` and `replan` does. A kept motion also stays exact in its jerk
+limit, the one given or the raised one.
 
 Calling `plan` in every cycle has no such promise of arriving: each state is rounded again, which uses up the room of *a start next
 to a jump*, and near a jump of the least time (chapter 3) the joint may never arrive.

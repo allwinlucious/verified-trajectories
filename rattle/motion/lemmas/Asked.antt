@@ -1,7 +1,7 @@
 -- Two inputs that ask for the same, as numbers, have the same limits and target. So what every route keeps to for the one
 -- (`Always`) holds for the other as well.
 from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
-from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleFloats.Ieee use Float, binary64, eq, fits
 from RattleFloats.Proofs.FloatOps use eq_iff
 from RattleIeee.Float use fin, inf, nan
@@ -16,7 +16,8 @@ from Rattle.motion.specs.Sides use
 from Rattle.motion.specs.Lemmas.Facts use which
 from RattleSep.Proofs.Ieee.Bits use to_bits-lt
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from Rattle.motion.specs.Raise use Always, Jerk-exact
+from Rattle.motion.specs.Raise use Always, Jerk-on, lift, limit-word, up-to
+from Rattle.motion.specs.Lemmas.Raise use still-limited
 from Rattle.motion.specs.Replan use is-position, same
 from Prim.Native.Nat use ◌^◌
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
@@ -268,9 +269,32 @@ still-always x y tr fx fy h always =
     placed Velocity Position is p q e = absurd (false≢true (ap is-position is))
     placed Position Position is p q e = e ∙ p refl
 
-pub still-exact : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Jerk-exact x tr → Jerk-exact y tr
-still-exact x y tr fx fy h exact' some =
-    let all = agree x y fx fy h in subst (Jerks tr) all.6 (exact' (all.9 ∙ some))
+-- Limits that are equal as numbers are raised to equal ones.
+same-lift : (k : ℕ) (x y : Float) → T (fits binary64 x) → T (fits binary64 y) → value (to_bits x) ≡ value (to_bits y)
+    → value (to_bits (lift k x)) ≡ value (to_bits (lift k y))
+same-lift k x y fx fy e = elim (word-same (to_bits x) (to_bits y) (to_bits-lt binary64 x fx) (to_bits-lt binary64 y fy) e) [
+    | inl w ↦ elim (which (limit-word (to_bits y))) [
+      | inl is ↦
+        raised x (ap limit-word w ∙ is) ∙ ap (λ n. value (to_bits (from_bits (up-to k n)))) w ∙ sym (raised y is)
+      | inr is ↦ plain x (ap limit-word w ∙ is) ∙ e ∙ sym (plain y is)
+    ]
+    | inr z ↦ plain x (none x z.0) ∙ e ∙ sym (plain y (none y z.1))
+  ]
+  where
+    raised : (x : Float) → limit-word (to_bits x) ≡ true → value (to_bits (lift k x)) ≡ value (to_bits (from_bits (up-to k (to_bits x))))
+    raised x h = ap (λ b. value (to_bits (cond b (from_bits (up-to k (to_bits x))) x))) h
+    plain : (x : Float) → limit-word (to_bits x) ≡ false → value (to_bits (lift k x)) ≡ value (to_bits x)
+    plain x h = ap (λ b. value (to_bits (cond b (from_bits (up-to k (to_bits x))) x))) h
+    none : (x : Float) → zero? (to_bits x) ≡ true → limit-word (to_bits x) ≡ false
+    none x h = grind (h)
+
+pub still-exact : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Jerk-on x y tr
+still-exact x y tr fx fy h =
+    let all = agree x y fx fy h in
+    ((λ exact' some. subst (Jerks tr) all.6 (exact' (all.9 ∙ some))),
+     λ k exact' some.
+       let back = still-limited k x.limits.j_max ∙ all.9 ∙ sym (still-limited k y.limits.j_max) in
+       subst (Jerks tr) (same-lift k x.limits.j_max y.limits.j_max fx.5 fy.5 all.6) (exact' (back ∙ some)))
 
 -- The same for the limits of each direction.
 pub still-directed : (x y : input-Input) (tr : sample-Trajectory) → FitAsk x → FitAsk y → same x y ≡ true → Directed x tr → Directed y tr
