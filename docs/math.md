@@ -601,6 +601,9 @@ enough, or cannot help getting too far) and the part of the table of chapter 3 t
 are blocked in one way have no hole.** So a bisection finds the last binary64 number that is blocked in this way, and
 the search goes on with the next. No possible duration is skipped, and a way once left does not come back.
 
+One joint that is blocked is enough to go on, and the others need not be solved for that `T`. So the joint that takes longest
+alone, by a rough formula in floating point, is asked first. The answer does not depend on the order.
+
 For equal limits, in terms of the level `y`:
 
 | Part | Where | Blocked |
