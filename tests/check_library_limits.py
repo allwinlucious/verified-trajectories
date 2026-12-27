@@ -949,7 +949,12 @@ def refused_together():
     group = [lined((0, 0.875, 1), (16, 0, 0), 1, INF, 100), lined((0, 0.875*r, r), (16*r, 0, 0), 1, 1024, 2*r, a_min=-128)]
     error = attempt(lambda: motion.plan_joints(group))
     require(type(error) is motion.LimitRange and error.joint is None, "a line outside limits that are out of range", error)
-    # But not before a joint outside its own limits, or one that is in no ratio.
+    # A tightest limit below the range is not that case: 1 over the ratio of 2^21, for the acceleration.
+    group = [lined((0, 0, 1), (1, 0, 0), 1, 2, 100, v_min=-2), lined((0, 0, 0), (2.0**21, 0, 0), INF, 1, INF)]
+    error = attempt(lambda: motion.plan_joints(group))
+    require(type(error) is motion.NoLine and error.joint == 0, "a line with a limit below the range", error)
+    # LimitRange does not come before a joint outside its own limits, or one that is in no ratio.
+    group = [lined((0, 0.875, 1), (16, 0, 0), 1, INF, 100), lined((0, 0.875*r, r), (16*r, 0, 0), 1, 1024, 2*r, a_min=-128)]
     slower = group[1]._replace(current=(0, 0.5*r, r))
     for joints, place in (([group[0]._replace(current=(0, 1.5, 0)), group[1]._replace(current=(0, 1.5*r, 0))], 0), ([group[0], slower], 1)):
         error = attempt(lambda: motion.plan_joints(joints))  # noqa: B023
@@ -987,6 +992,10 @@ def named_on_lines(rng, count):
             continue
         beyond = [n for n, one in enumerate(group) if motion.check(*one[:5], one.control, v_min=one.v_min, a_min=one.a_min)]
         out, past = [n for n in beyond if not differs[n]], [n for n in beyond if differs[n]]
+        for n, one in enumerate(group):
+            alone = attempt(lambda: motion.plan_joints([one]))  # noqa: B023
+            require(type(alone) is motion.InvalidInput if n in past else not isinstance(alone, motion.Error) and (alone[0].recovery > 0) == (n in out),
+                    "a joint of a line alone", one, alone)
         odd = off_the_line(group, out)
         error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
         if past and not out:
