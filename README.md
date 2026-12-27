@@ -73,8 +73,8 @@ For Python, on a machine within the [platform limits](docs/install.md#platform-l
 
 ```sh
 curl -fLO https://github.com/allwinlucious/verified-trajectories/releases/download/v0.1.0/verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
-python3 -m venv venv && . venv/bin/activate
-pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+python3 -m venv --upgrade-deps venv && . venv/bin/activate
+venv/bin/pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
 ```
 
 [The install guide](docs/install.md) has the checksums and the archive for C, C++ and Rust.

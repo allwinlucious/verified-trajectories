@@ -17,7 +17,7 @@ No package index has the library.
 - **The processor must be x86-64-v3** (AVX2, FMA, BMI2: Intel Haswell or AMD Excavator, and later, though not every
   low-end model). Nothing checks this: on an older processor the program dies on an illegal instruction.
 - **glibc 2.34 or newer** (RHEL 9, Ubuntu 22.04, Debian 12). No musl, so no Alpine.
-- **For the wheel, Python 3.9 and pip 20.3, or newer.** An older pip refuses the file as not made for the platform.
+- **For the wheel, Python 3.9 and pip 20.3, or newer.** An older pip refuses the file as not made for the platform. It is the pip inside the environment that counts.
 - **The floating-point settings of the calling thread must be the default ones:** round to nearest, subnormals kept. Linking
   with `-ffast-math` or `-Ofast` can switch on flush-to-zero for the whole process. Every call checks this first, and under other settings it changes nothing
   and returns `MOTION_FLOAT_SETTINGS` ([what to do](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/library.md#changed-floating-point-settings)). Unmasked exceptions are not
@@ -92,11 +92,12 @@ rustc --edition 2021 app.rs -L "$M/lib" -C link-arg=-Wl,-rpath,"$M/lib" -o app
 Python, from the file (do not ask an index for it by name):
 
 ```sh
-python3 -m venv venv && . venv/bin/activate
-pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+python3 -m venv --upgrade-deps venv && . venv/bin/activate
+venv/bin/pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
 ```
 
 `python3` finds the library while the environment is active: run `. venv/bin/activate` again in each new shell.
+`--upgrade-deps` gets a new pip from the network, since the one that comes with Python can be too old. Leave it out where there is no network and that pip is new enough.
 
 ## First move
 
