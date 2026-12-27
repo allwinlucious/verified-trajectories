@@ -848,10 +848,11 @@ the line has none either.
 For joints that start within their limits, and for the main parts, that it is the first is proved for a joint that has no motion
 alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is tested, not
 proved, for `Line` and for a `LimitRange` that only the group has. In C and Python a mode or a value that cannot be read at all
-comes before everything else.
+comes before the errors of planning and before a minimum duration that is negative or not finite. In C, of the joints whose mode or
+control does not exist the first is named, in the control loop too. That is proved.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion raise::arrange`
-  (`First-unasked`).
+  (`First-unasked`); `ffi motion_plan_joints`, `ffi motion_joints_controller_update` (`Unasked`).
 
 ### Promise: missing limits in a group
 
@@ -987,7 +988,9 @@ minimum duration* and *whole cycles* say.
   `T`, but above the binary64 number before `T`, counts as `T`. If the cycle time changes on the way, the end can lie between two
   cycles. One case is excepted: a joint that its way back alone leaves at rest on its target has arrived then, also before the
   planned cycle and before the minimum duration.
-- **Errors.** A minimum that is negative or not finite is `InvalidInput` without a joint, also if no joint would use it. If a
+- **Errors.** A minimum that is negative or not finite is `InvalidInput` without a joint, also if no joint would use it, and
+  whatever the planner would say of the joints. Only a joint whose mode or control does not exist comes before it in C, and is
+  named (chapter 5). A `cycle` that is neither 0 nor that of the controller comes before both, without a joint. If a
   joint that has to move cannot meet the timing, for example a minimum above 7000 s, the answer is `TrajectoryDuration`: with its
   name if it waits for no other, without a name if the group cannot.
 
@@ -1113,6 +1116,11 @@ Where the joint comes to rest is a result, not a target. There is no promise abo
 
 From the stop until the release every `update` follows the stop, whatever input it gets: an unchanged one, a new target, one that
 is not a number, in C even a null pointer.
+
+In Python `stop` may come while an `update` runs, from another thread or from an object that the `update` reads. From the next
+`update` on every one follows the stop then too, also if the list of joints has become longer or shorter, or if reading it fails.
+The same holds for a `stop` from a signal handler that interrupts the `update`, at any moment.
+This is tested, not proved, as no proof covers the Python code.
 
 - **Contract:** `controller update: updated`; `joint_loop update` (`Updated`); `ffi motion_controller_update`,
   `ffi motion_joints_controller_update`.
@@ -1782,6 +1790,7 @@ A promise that is not in this list has a proof behind it, named under its headin
 - That `first_time_at` finds the target position at the end, for the kinds of motion that chapter 8 names.
 - Equal bits of the calls that plan (chapter 10), and that equal limits given as `v_min` and `a_min` change none (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
+- That a stop which comes while an `update` of the Python loop runs is kept (chapter 7).
 - That `Undecided` never comes (chapter 9).
 - With limits per direction (chapter 9), for `together` and for the groups of the library: that the search knows a way for every
   duration at which a joint is blocked. Where it knew none, it would go on by one binary64 number at a time, which is right and
