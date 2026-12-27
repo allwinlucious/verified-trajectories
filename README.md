@@ -70,7 +70,10 @@ print(move.duration, *move.sample(0.5))
 ```
 
 The exact optimum is 89/60 s. There is also a C API: the same example in [C++](examples/library/move.cpp) and
-[Rust](examples/library/move.rs). See [docs/library.md](docs/library.md) for the rest.
+[Rust](examples/library/move.rs).
+[Eleven short examples](examples/library/README.md#one-subject-each) in Python and C++ go from one joint and a control loop to joints together, stops, limits, questions about a motion and errors
+(the one about your own vector types is only in C++). See
+[docs/library.md](docs/library.md) for the rest.
 
 ## Status
 
