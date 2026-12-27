@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 
 use crate::limbs::{add_at, cloned, mul, order, order_at, pair, sub_high, sub_low, zeros};
+use crate::near::{self, N};
 use std::marker::Model;
 
 ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
@@ -62,7 +63,55 @@ pub fn copy(x: &D) -> D
     ensures limbs { result.2 ≡ x.now.2 }
 {
     let mut work = 0;
-    D { minus: x.minus, m: cloned(&x.m, x.m.len(), &mut work), up: x.up, down: x.down, e: x.e }
+    copy_counted(x, &mut work)
+}
+
+/// `copy`, and adds its steps to `work`.
+#[total]
+pub fn copy_counted(x: &D, work: &mut u64) -> D
+    ensures { result.0 ≡ x.now.0 }
+    ensures size { result.1 ≡ x.now.1 }
+    ensures limbs { result.2 ≡ x.now.2 }
+    ensures steps { work.new ≤ work.old + (2 * x.now.2 + 1) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    *work = work.saturating_add(1);
+    D { minus: x.minus, m: cloned(&x.m, x.m.len(), work), up: x.up, down: x.down, e: x.e }
+}
+
+// The number of the limbs from the one at i on.
+#[total]
+fn whole(m: &[u64], i: usize) -> N
+    requires { i ≤ length m.now }
+    ensures { result ≡ digits (drop i m.now) // 1 }
+{
+    if i == m.len() {
+        return near::constant(0, 0);
+    }
+    if i + 1 == m.len() {
+        return near::constant(m[i], 0);
+    }
+    let unit = near::constant(4294967296, 0);
+    near::plus(&near::times(&near::times(&whole(m, i + 1), &unit), &unit), &near::constant(m[i], 0))
+}
+
+/// An enclosure of the number, for one that is not too big or too fine. Adds one step for each limb and one more to `work`.
+#[total]
+pub fn enclosed_counted(x: &D, work: &mut u64) -> Option<N>
+    ensures { specs.Each result λ n. n ≡ x.now.0 }
+    ensures steps { work.new ≤ work.old + (2 * x.now.2 + 1) }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    *work = work.saturating_add(x.m.len() as u64).saturating_add(1);
+    if x.up > x.down {
+        return None;
+    }
+    let down = x.down - x.up;
+    if down > 1000 {
+        return None;
+    }
+    let size = near::times(&whole(&x.m, 0), &near::constant(1, 64 * down));
+    Some(if x.minus { near::minus(size) } else { size })
 }
 
 /// The number ± m 2^(64 up) / 2^(64 down) of the size e, from limbs that the caller holds: the way from the
