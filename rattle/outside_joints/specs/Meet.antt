@@ -4,9 +4,9 @@ from RattleGenerated.Prelude use Err, Lift, List, None, Ok, Option, Result, Some
 from Rattle.durations.specs.Step use F, JointV, last, MotionV, value
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs use
-    All-dated, Allows, Arrives as Arrives-in, Asked, Asks, Bound, First-unasked, Floor, Freed, First-narrow, In-step, inert, Meets, Proper, Valid, Wide, Written
+    All-dated, Allows, Arrives as Arrives-in, Asked, Asks, First-unasked, Floor, Freed, First-narrow, In-step, inert, Meets, Proper, Valid, Wide, Written
 from Rattle.group_motion.specs.Loose use either-way
-from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest, line-Error, line-Fault, InvalidInput, Line, LimitRange, TrajectoryDuration
+from Rattle.group_motion.types use group-Pace, Any, At as At-time, AtLeast, Cycles, Fastest, line-Error, line-Fault, InvalidInput, Line, LimitRange, TrajectoryDuration
 from Rattle.durations.specs.Late use Allowed, Arrives, At, exact, Inputs, Moves, Rest, Zip
 from Rattle.durations.types use plan-Error, late-Late, InvalidInput as Unfit, TrajectoryDuration as Long
 from Rattle.motion.types use input-Input
@@ -140,35 +140,37 @@ Barred ws t = (r : Result (ℕ × ℕ × List (ℕ × MotionV)) plan-Error) × A
 abbrev pub Unbarred : List late-Late → ℕ → Type 1
 Unbarred ws t = (r : Result (ℕ × ℕ × List (ℕ × MotionV)) plan-Error) × Arrives None ws t r × Lift {0, 1} (¬ (Passes t r))
 
--- The time t up to which a motion of joint n might pass such a number. The solvers found t, or nothing up to t, or a joint with a zero limit
--- gives t and the solvers found nothing for it. The other joints do not need that answer by themselves.
+-- The time t up to which a motion of joint n might pass such a number. No joint has a time of its own, and the solvers found t, or nothing up to t. Or the
+-- joints with a zero limit give t, which the pace allows, and the solvers found nothing for it. The other joints do not need that answer by themselves.
 abbrev pub Doubt : List input-Input → List JointV → List parts-Lead → group-Pace → ℕ → Type 1
 Doubt is qs ls pace t =
     (ws : List late-Late) × Lift {0, 1} (Kept t is qs ls ws)
-    × ◌⊎◌ {1, 1} ((k : ℕ) × (ps : List (ℕ × MotionV)) × Arrives (grid-of pace) (lated qs ls) (least-of pace) (Ok (k, t, ps)) × Lift {0, 1} (¬ (Floor pace k t))
-          × Spare ws (grid-of pace) (least-of pace) (Some k))
-        (◌⊎◌ {1, 1} (Arrives (grid-of pace) (lated qs ls) (least-of pace) (Err Long) × Lift {0, 1} (t ≡ last) × Spare ws (grid-of pace) (least-of pace) None)
-          (Bound is (length is) t × Lift {0, 1} ((k : ℕ) × Allows pace k t) × Unbarred ws t))
+    × ◌⊎◌ {1, 1} (All-dated is (length is) Any
+          × ◌⊎◌ {1, 1} ((k : ℕ) × (ps : List (ℕ × MotionV)) × Arrives (grid-of pace) (lated qs ls) (least-of pace) (Ok (k, t, ps)) × Lift {0, 1} (¬ (Floor pace k t))
+               × Spare ws (grid-of pace) (least-of pace) (Some k))
+              (Arrives (grid-of pace) (lated qs ls) (least-of pace) (Err Long) × Lift {0, 1} (t ≡ last) × Spare ws (grid-of pace) (least-of pace) None))
+        (All-dated is (length is) (At-time t) × Lift {0, 1} (Proper pace × ((k : ℕ) × Allows pace k t)) × Barred (lated qs ls) t × Unbarred ws t)
 
 abbrev pub Tight : List input-Input → List JointV → List parts-Lead → group-Pace → ℕ → Type 1
 Tight is qs ls pace n = (t : ℕ) × Lift {0, 1} (First-narrow t is qs n) × Doubt is qs ls pace t
 
 -- ---- The answer
 
--- One common time t, which the pace allows with the number k, and nothing earlier is one. Each joint has a motion with all that its solver promises for exactly
--- what t leaves it, and ends at t up to one step of that number.
+-- The numbers of the pace are in range. One common time t, which the pace allows with the number k, and nothing earlier is one. Each joint has a motion
+-- with all that its solver promises for exactly what t leaves it, and ends at t up to one step of that number.
 abbrev pub Together : List input-Input → List parts-Lead → group-Pace → ℕ → List sample-Shared → Type 1
 Together is ls pace n gs =
     (qs : List JointV) × (k : ℕ) × (t : ℕ) × (ps : List (ℕ × MotionV))
-    × Lift {0, 1} (Asks is qs × (n ≡ counting pace k) × At (grid-of pace) k t × (value (least-of pace) ≼ exact (grid-of pace) k))
+    × Lift {0, 1} (Asks is qs × (n ≡ counting pace k) × At (grid-of pace) k t × (value (least-of pace) ≼ exact (grid-of pace) k) × Proper pace)
     × Zip (Moves t) (lated qs ls) ps × Lift {0, 1} (Writes is (lated qs ls) ps gs) × Punctual is ps × Earlier-none pace k is qs ls
 
+-- With numbers of the pace that are in range, a group is no invalid input for any time up to 7000 s that is asked for.
 abbrev pub Refused : List input-Input → List parts-Lead → group-Pace → line-Error → Option ℕ → Type 1
 Refused is ls pace InvalidInput (Some n) = Lift {0, 1} (First-unasked is n)
 Refused is ls pace InvalidInput None =
     Lift {0, 1} ((¬ (Proper pace))
-      ⊎ ((qs : List JointV) × Asks is qs × ((¬ (Inputs (grid-of pace) (lated qs ls) (least-of pace))) ⊎ ((t : ℕ) × (¬ (Inputs None (lated qs ls) t))))))
-Refused is ls pace TrajectoryDuration None = (qs : List JointV) × Lift {0, 1} (Asks is qs) × Never-common pace is qs ls
+      ⊎ ((qs : List JointV) × Asks is qs × ((¬ (Inputs (grid-of pace) (lated qs ls) (least-of pace))) ⊎ ((t : ℕ) × (t ≤ last) × (¬ (Inputs None (lated qs ls) t))))))
+Refused is ls pace TrajectoryDuration None = (qs : List JointV) × Lift {0, 1} (Asks is qs × Proper pace) × Never-common pace is qs ls
 Refused is ls pace TrajectoryDuration (Some n) = Lift ⊥
 Refused is ls pace LimitRange (Some n) =
     (qs : List JointV) × Lift {0, 1} (Asks is qs) × ◌⊎◌ {1, 1} (Lift {0, 1} (First-delayed is ls (Some n))) (Tight is qs ls pace n)
