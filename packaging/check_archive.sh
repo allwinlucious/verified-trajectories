@@ -33,7 +33,7 @@ for name; do
     # Restarted, since Docker can wait for a quarter of an hour on a connection that it had when the network went.
     [ "${step#-}" = "$step" ] || { network=; docker network disconnect bridge "$system"; docker restart "$system" > /dev/null; started; }
     start=$SECONDS result=passed
-    inside bash -c 'exec */tools/check_archive/inside.sh "$1"' - "${step#-}" > "$logs/$step.txt" 2>&1 || { result=FAILED; failed=1; }
+    inside bash -c 'exec */packaging/check_archive/inside.sh "$1"' - "${step#-}" > "$logs/$step.txt" 2>&1 || { result=FAILED; failed=1; }
     echo "$name $step: $result, $(((SECONDS - start + 59) / 60)) min"
     [ -n "$network" ] || docker network connect bridge "$system"
   done

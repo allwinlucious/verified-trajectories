@@ -14,6 +14,6 @@ for base in almalinux:9 ubuntu:24.04; do
     image=$tag-${base%:*}
     docker build -q --platform linux/amd64 --build-arg BASE="$base" -t "$image" packaging/release_smoke >/dev/null
     docker run --rm --platform linux/amd64 --network none \
-        -v "$release:/release:ro" -v "$PWD/examples/library:/examples:ro" -v "$PWD/tools/release_smoke:/smoke:ro" \
+        -v "$release:/release:ro" -v "$PWD/examples/library:/examples:ro" -v "$PWD/packaging/release_smoke:/smoke:ro" \
         -v "$PWD/VERSION:/VERSION:ro" "$image" bash /smoke/inside.sh
 done
