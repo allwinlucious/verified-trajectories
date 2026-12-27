@@ -3,8 +3,8 @@ from Prim.Native.Nat use suc, zero as nought
 from Rattle.controller.types use Following, Idle, Released, Stopping, control-Mode
 from Rattle.joint_loop.types use several-Head
 from Rattle.joint_modes.types use joints-Joint
-from Rattle.motion_ffi.specs.Joints use Asks, JointsCall, Unasked, asked-joint, place
-from Rattle.motion_ffi.specs.JointsOnline use Refuses as Loop-refuses, Spot, UpdateCall, Unserved, Written as Loop-written, standing, stored
+from Rattle.motion_ffi.specs.Joints use Asks, JointsCall, Unasked, asked-joint, place, settings-meant
+from Rattle.motion_ffi.specs.JointsOnline use Refuses as Loop-refuses, Spot, UpdateCall, Unserved, Written as Loop-written, standing, stored, timed
 from Rattle.motion_ffi.specs.Online use mode-code
 from Rattle.motion_ffi.types use joints-Entry, joints-Move, joints-Settings, joints_online-Flags, joints_online-Head, online-Cycle
 from Rattle.joint_loop.specs.Places use nows
@@ -92,7 +92,7 @@ only-the-first-in-the-loop c after ps ps' es s os os' f f' x y status n (at, (r,
         → Unserved (stored c) (nows ps) es s (length os) there → (status ≡ 1) × ((y ≡ Some (place None)) ⊎ (y ≡ Some (place (Some n))))
     refused (Ok all) wrote refuses why = absurd refuses
     refused (Err g) wrote refuses (inl (_, is)) = (wrote.0 ∙ refuses.0, inl (placed ∙ ap (λ a. Some a) (wrote.1 ∙ refuses.1 ∙ is)))
-    refused (Err g) wrote refuses (inr (_, _, _, (m, named, is))) =
+    refused (Err g) wrote refuses (inr (_, _, _, _, (m, named, is))) =
         (wrote.0 ∙ refuses.0,
          inr (placed ∙ ap (λ a. Some a) (wrote.1 ∙ refuses.1 ∙ is ∙ ap (λ k. place (Some k)) (one-first es m n named bad))))
 only-the-first-in-the-loop c after ps ps' es s os os' f f' x y status n
@@ -100,4 +100,26 @@ only-the-first-in-the-loop c after ps ps' es s os os' f f' x y status n
     absurd (all-ask es raw n bad.0.0 asks bad.0.1 bad.0.2)
 only-the-first-in-the-loop c after ps ps' es s os os' f f' x y status n
     (at, (r, (_, _, inr (d, d', _, is, _, _, (inr (stop, _), _, _, _, _), _)), wrote), placed) moving bad =
+    absurd (not-stopping c d is moving stop)
+
+-- And it names one only if the settings ask for a timing: with a `cycle` that is neither 0 nor that of the controller no joint is named, whatever
+-- the modes and the minimum are.
+pub no-joint-for-the-cycle : (c : several-Head) (after : joints_online-Head) (ps ps' : List Spot) (es : List joints-Entry) (s : Option joints-Settings)
+    (os os' : List (Option online-Cycle)) (f f' : Option joints_online-Flags) (x y : Option ℕ) (status : ℕ)
+    → UpdateCall (Some (stored c, after)) ps ps' es s os os' (Some (f, f')) (Some (x, y)) status → c.mode ≢ Stopping
+    → timed c.cycle (settings-meant s) ≡ None → (status ≡ 1) × (y ≡ Some (place None))
+no-joint-for-the-cycle c after ps ps' es s os os' f f' x y status (at, (r, (_, _, inl (_, _, _, (there, why, refuses))), wrote), placed) moving none =
+    refused r wrote refuses why
+  where
+    refused : (r : Result joints_online-Flags (ℕ × ℕ)) → Loop-written r f f' at status → Loop-refuses there r
+        → Unserved (stored c) (nows ps) es s (length os) there → (status ≡ 1) × (y ≡ Some (place None))
+    refused (Ok all) wrote refuses why = absurd refuses
+    refused (Err g) wrote refuses (inl (_, is)) = (wrote.0 ∙ refuses.0, placed ∙ ap (λ a. Some a) (wrote.1 ∙ refuses.1 ∙ is))
+    refused (Err g) wrote refuses (inr (d, is, _, (_, _, (w, some)), _)) =
+        absurd (nothing w (sym some ∙ sym (ap (λ δ. timed δ (settings-meant s)) (ap (λ m. m.cycle) is)) ∙ none))
+no-joint-for-the-cycle c after ps ps' es s os os' f f' x y status
+    (at, (r, (_, _, inr (d, d', _, is, _, _, (inl (_, (js, w, (_, some, _), _)), _, _, _, _), _)), wrote), placed) moving none =
+    absurd (nothing w (sym some ∙ sym (ap (λ δ. timed δ (settings-meant s)) (ap (λ m. m.cycle) is)) ∙ none))
+no-joint-for-the-cycle c after ps ps' es s os os' f f' x y status
+    (at, (r, (_, _, inr (d, d', _, is, _, _, (inr (stop, _), _, _, _, _), _)), wrote), placed) moving none =
     absurd (not-stopping c d is moving stop)
