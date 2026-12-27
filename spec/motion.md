@@ -856,11 +856,12 @@ the line has none either.
 For joints that start within their limits, and for the main parts, that it is the first is proved for a joint that has no motion
 alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is tested, not
 proved, for `Line` and for a `LimitRange` that only the group has. In C and Python a mode or a value that cannot be read at all
-comes before the errors of planning. In both C calls and in `update` of the Python controller it also comes before a minimum
-duration that is negative or not finite. `plan_joints` in Python is the exception: it refuses a setting that is not a finite
-time above 0 before it reads the joints. In C, of the joints whose mode or control does not exist the first is named, in the
-control loop too, unless there the `cycle` of the settings is neither 0 nor that of the controller: then no joint is named
-(chapter 6). That is proved.
+comes before the errors of planning. In `motion_plan_joints` and in `update` of the Python controller it also comes before a
+minimum duration that is negative or not finite. `plan_joints` in Python is the exception: it refuses a setting that is not a
+finite time above 0 before it reads the joints. An update of the C controller outside a protective stop (a stop reads no entry
+and no setting, chapter 7) refuses in this order: a `cycle` of the settings that is neither 0 nor that of the controller, with no
+joint; a mode or a control that does not exist; a minimum duration that is negative or not finite, with no joint; and then the
+errors of planning. In both C calls, of the joints whose mode or control does not exist the first is named. That is proved.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion raise::arrange`
   (`First-unasked`); `ffi motion_plan_joints`, `ffi motion_joints_controller_update` (`Unasked`).
