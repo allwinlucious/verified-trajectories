@@ -319,13 +319,7 @@ def _explained_stop(error, state, limits):
 def _explained_start(error, *requests):
     """The error of a planner that recovers from a start outside the limits, saying why it refused one of these requests."""
     if any(map(_differ, requests)):  # there is no way back into such limits, so a start outside them is a reason
-        explained = _explained(error, *requests)
-        if explained is error:
-            where = "" if error.joint is None else f"joint {error.joint}: "
-            explained = InvalidInput(f"{where}a joint whose limits differ by direction can't arrive together with others, nor have a minimum "
-                                     "duration or whole cycles")
-            explained.joint = error.joint
-        return explained
+        return _explained(error, *requests)
     explained = _explained(error, *map(_refused, requests))
     if explained is error and any(_refused(request) is not request for request in requests):
         where = "" if error.joint is None else f"joint {error.joint}: "
@@ -753,8 +747,10 @@ class Joint(NamedTuple):
         all arrive together as soon as one of them arrives moving.
     mode="off": not planned. It goes on at its current acceleration; target and limits are not used and may be anything.
 
-    A joint with a `v_min` or an `a_min` that differs from the other direction is planned by itself: as the only joint of its group, or with
-    "independent". Joints that arrive together with such a limit raise InvalidInput, as does one with a duration that it has to keep to.
+    `v_min` and `a_min` are those of `plan`, in every mode. Where one differs from the other direction, the joint has to start within its limits, and all
+    of them have to be finite and not 0. On a line, a joint without v_max or a_max next to such a one can raise LimitRange.
+    A line with such a joint has no way back: NoLine if a joint with equal limits on it, or only the line, starts outside its limits.
+    If only a joint whose limits differ does, it is InvalidInput.
     """
     current: tuple
     target: tuple = (0.0, 0.0, 0.0)

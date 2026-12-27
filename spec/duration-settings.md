@@ -20,12 +20,14 @@ A joint that starts and ends at rest has no gaps: a slower copy of a motion keep
 
 ## Input
 
-`n ≥ 1` joints, of any of the four kinds and in any order, and `t_min`. For whole cycles also `δ`.
+`n ≥ 1` joints, of any of these kinds and in any order, and `t_min`. For whole cycles also `δ`.
 
 | Joint | Its numbers and guarantees |
 |---|---|
 | controlled by position, with a jerk limit | `D, v0, a0, vf, af, V, A, J`, as in [fixed-duration-general.md](fixed-duration-general.md) |
+| the same with other limits downwards than upwards | `D, v0, a0, vf, af, v_min, v_max, a_min, a_max, J`, as in [the same file](fixed-duration-general.md#one-joint-with-different-limits-in-each-direction) |
 | by position without a jerk limit, by velocity with one or without | as in [fixed-duration-state.md](fixed-duration-state.md) |
+| by velocity with a jerk limit, with another acceleration limit downwards than upwards | as in [the same file](fixed-duration-state.md#a-limit-for-each-direction) |
 
 The rules below are the same for all: *possible*, the shortest duration and the errors never mix two joints.
 
@@ -43,13 +45,16 @@ and gives `ErrorTrajectoryDuration`.
 For a minimum duration: `T`, and for each joint its motion of exactly the duration `T`. For whole cycles also `k`.
 The motions are those of fixed-duration-general.md: a limit `P`, a weight and two rows. `T` is one binary64 number for all joints.
 
-*Possible* means below: each joint has a motion of that duration, a real number, that keeps the limits and ends exactly on target.
+*Possible* means below: each joint has a motion of that duration, a real number, that keeps the limits and ends exactly on target. A joint in position control whose limits differ by direction counts in this way: its duration, rounded up to
+binary64, is one at which it has such a motion, and at which what its solver promises leaves no answer without one. Reason: the exact table of such a joint is asked for one
+binary64 number at a time, since a duration that it can do may be a single number.
 
 **Minimum duration.**
 
 1. `t_min ≤ T ≤ 7000`.
 2. Every joint has all guarantees of the file of its kind for this `T`: exactly `T`, the limits at every instant, the errors at the end, and with a jerk limit also that the limit `P` is not halved
-   again and that the motion is *whole* only if the solver finds no middle (8 and 9 of fixed-duration-general.md).
+   again and that the motion is *whole* only if the solver finds no middle (8 and 9 of fixed-duration-general.md). A joint whose limits differ by direction has those of its
+   own section there.
 3. **Shortest:** every possible duration that is at least `t_min` is larger than the binary64 number just before `T`. If
    `T = t_min`, this says nothing more than 1.
 4. **`ErrorTrajectoryDuration` is truthful:** no duration in `[t_min, 7000]` is possible.
@@ -101,7 +106,11 @@ number, or the multiples of `δ`.
    (fixed-duration-general.md, *How it is found*), or one of 3 ways (fixed-duration-state.md). The durations refused in one way are an interval, so a bisection without a call of the solver finds its end.
 4. Go on with the first allowed number after that end. If it is above 7000 s, nothing is left.
 
-A way once left never comes back, so for `n` joints:
+For position control with limits that differ by direction, the refusal is a direction with no number in the exact table, and the bisection finds the last duration that lies in the same part of the
+table: all between are refused too. Where the table has a number for both directions and the solver still finds no motion, which no test has seen, the search asks for the next binary64
+number. So it always ends, and gives a motion or `ErrorTrajectoryDuration`.
+
+A way once left never comes back, so for `n` joints, none of them in position control with limits that differ by direction:
 
 | Search | At most |
 |---|---|
@@ -110,18 +119,22 @@ A way once left never comes back, so for `n` joints:
 | the first number of cycles, and the next one | `33` steps each: `7000 / δ ≤ 7·10⁹ < 2³³` |
 | halving the limit `P` at the end | `429` for each joint, and `431` calls of its solver |
 
+The parts of the table are not counted. So with such a joint only the binary64 numbers up to 7000 s bound the rounds, which says no more than that the
+search ends.
+
 An earlier design bisected over the durations themselves. That is right only from rest to rest, where a slower copy of a motion is a motion, and
 needs up to 65 rounds.
 
 ## The interface for several moving joints
 
 The search needs one function that decides how joints are blocked. `rattle/any_joints` has it for lists of all kinds, on top of the same function for one kind in
-`rattle/moving_axes_general` and `rattle/fixed_duration_state`:
+`rattle/moving_axes_general` (`solve`, and `sided` for limits that differ) and `rattle/fixed_duration_state`:
 
     step(joints, t)  in:   valid joints, and a binary64 number t in [0, 7000]
                      out:  a motion of each joint in the duration t, or the next number s > t to ask, or "none up to 7000"
                      with: no duration that is larger than the number before t and at most the number before s is possible for all joints;
-                           a count that is at most 16 n falls with every step, also if the search goes on later than at s
+                           a count falls with every step, also if the search goes on later than at s: at most 16 for each joint
+                           but one in position control with limits that differ, and there the numbers that are left up to 7000 s
 
 The last clause is what lets a search go on at a whole number of cycles. The common arrival of
 [fixed-duration-general.md](fixed-duration-general.md) is the case `t_min = 0` of the minimum duration, with the same guarantees.
@@ -135,7 +148,7 @@ ends on target, whether a shorter one was possible, and whether its discrete dur
 ## Not covered
 
 * Joints outside their limits, recovery, and a kept rest of an old trajectory (sections 2 to 4 of limits-and-durations.md).
-* Different limits in each direction, phase synchronization, joints without synchronization.
+* Phase synchronization, joints without synchronization.
 * Running time in seconds.
 
 ## State
@@ -143,7 +156,7 @@ ends on target, whether a shorter one was possible, and whether its discrete dur
 | Part | State |
 |---|---|
 | One joint and several, in any state, both settings (`rattle/durations`) | proved |
-| Checker (`tests/check_durations.py`) | done, with tests that wrong answers are refused; 12,000 random cases without a failure, and 3,000 more since it tests the guarantees 8 and 9 |
+| Checker (`tests/check_durations.py`) | done, with tests that wrong answers are refused; 12,000 random cases without a failure, and 3,000 more since it tests the guarantees 8 and 9; 3,300 with joints whose limits differ by direction |
 | Attacks on the contract (`tests/attacks/durations`) | four wrong planners that meet the contract without one clause, and three that met the first contract, proved to be refused |
 | Comparison with Ruckig | [done](../rattle/durations/NOTES.md#compared-with-ruckig) |
 | C interface and Python | done: the settings `min_duration` and `cycle` of `motion_plan_joints` and `plan_joints` ([library](../docs/library.md#several-joints)) |

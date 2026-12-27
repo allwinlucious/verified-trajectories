@@ -33,6 +33,9 @@ def valid(kind, x):
         return False
     if kind == "ramp":
         return LOW <= x[2] < HIGH
+    if kind == "band":
+        _, _, u, w, lo, hi, r, _ = x
+        return all(LOW <= y < HIGH for y in (-lo, hi, r)) and lo <= u <= hi and lo <= w <= hi
     _, _, u, w, m, r, _ = x
     return LOW <= m < HIGH and LOW <= r < HIGH and abs(u) <= m and abs(w) <= m
 
@@ -71,6 +74,7 @@ def possible_in(kind, x, low, high):
 
 
 def check_line(kind, x, tokens):
+    """`band` is `level` with the limits lo and hi in the place of m."""
     status, *numbers = tokens
     assert (status == INVALID) == (not valid(kind, x)), f"{status}: the input is {'valid' if valid(kind, x) else 'invalid'}"
     if status == INVALID:
@@ -96,9 +100,13 @@ def check_line(kind, x, tokens):
         larger = Q(size) + gap(size)
         assert size == 0 if p == q else larger > Q(x[2]) or larger * Q(t) > (q - p) * sign, "a larger acceleration fits"
         return status
-    _, _, u, w, m, r, end = map(Q, x)
+    if kind == "band":
+        _, _, u, w, lo, hi, r, end = map(Q, x)
+    else:
+        _, _, u, w, hi, r, end = map(Q, x)
+        lo = -hi
     level = u + sign * Q(size)
-    assert abs(level) <= m, "above the limit"
+    assert lo <= level <= hi, "above the limit"
     first, last = abs(level - u) / r, abs(level - w) / r
     assert first + last <= end, "the ramps take longer than the duration"
     way = (u + level) / 2 * first + level * (end - first - last) + (level + w) / 2 * last
@@ -108,7 +116,7 @@ def check_line(kind, x, tokens):
     level = u + sign * (Q(size) + gap(size))                # with the next number
     first, last = abs(level - u) / r, abs(level - w) / r
     way = (u + level) / 2 * first + level * (end - first - last) + (level + w) / 2 * last
-    assert abs(level) > m or first + last > end or (q - p - way) * sign < 0, "a larger number fits"
+    assert not lo <= level <= hi or first + last > end or (q - p - way) * sign < 0, "a larger number fits"
     return status
 
 

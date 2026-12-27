@@ -3,7 +3,7 @@
 // The way back of joints that stay on a line: one of them leads, under limits that hold for all, and the others follow at their ratios.
 // Point 15 of spec/start-outside.md.
 
-use group_motion::line::{Member, bare, den, eligible, faint, jerky, leads, least, num, opened, opened_pull, scaled, second, stray};
+use group_motion::line::{Member, bare, den, eligible, faint, jerky, leads, limited, num, second, stray, uneven};
 use joint_modes::joints::{Error, passed_on};
 use motion::input::{Input, State};
 use motion::sample::rounded;
@@ -96,7 +96,7 @@ fn tell(members: &[Member], r: &Input) -> Result<u64, usize>
 }
 
 /// The joint that leads the way back of those on the line, if the line starts outside its limits. None if it does not, or if no joint on
-/// it is outside its own and the line has no motion for another reason. An error names a joint for which there is no way back along the line.
+/// it is outside its own and the line has no motion for another reason. A line with a joint whose limits differ by direction has no way back. An error names a joint for which there is no way back along the line.
 #[total]
 pub fn aim(members: &[Member]) -> Result<Option<Aim>, usize>
     ensures { Aimed members.now result }
@@ -116,9 +116,14 @@ pub fn aim(members: &[Member]) -> Result<Option<Aim>, usize>
             Some(_) => Err(k),
         },
     };
-    let j = least(members, 2, c, &r);
-    let a = opened_pull(least(members, 1, c, &r), j);
-    let asked = scaled(&r, opened(least(members, 0, c, &r)), a, j);
+    // A joint that follows could pass its limits on the way.
+    if uneven(members) {
+        return match out {
+            None => Ok(None),
+            Some(k) => Err(k),
+        };
+    }
+    let asked = limited(members, c, &r);
     if outside(&asked) {
         return Ok(Some(Aim { c, n, own: r, asked }));
     }

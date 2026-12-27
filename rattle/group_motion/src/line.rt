@@ -9,10 +9,12 @@ use motion::axes::near;
 use motion::input::{Control, Error as Refusal, Input, Limits, State};
 use motion::reason::check;
 use motion::sample::rounded;
+use motion::sides::{rate_low, sided, speed_low};
 use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
 use shared_motion::sample::Shared;
 
 ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.motion.specs use infinity };
 
 const INFINITY: u64 = 9218868437227405312;
 const HIGH: u64 = 9223372036854775808;
@@ -366,18 +368,28 @@ fn far(w: u64) -> u64
 }
 
 #[total]
-pub fn opened(w: u64) -> u64
+fn opened(w: u64) -> u64
     ensures { result ≡ specs.opened w }
 {
     if w < 4741671816366391296 { w } else { INFINITY }
 }
 
 #[total]
-fn cap(k: u64, input: &Input) -> u64
-    ensures { result ≡ specs.cap k input.now }
+fn cap(down: bool, k: u64, input: &Input) -> u64
+    ensures { result ≡ specs.cap down k input.now }
 {
-    if k == 0 { return if placed(input) { far(input.limits.v_max.to_bits()) } else { INFINITY }; }
-    if k == 1 { far(input.limits.a_max.to_bits()) } else { input.limits.j_max.to_bits() }
+    if k == 0 {
+        if !placed(input) { return INFINITY; }
+        return far(if down { speed_low(&input.limits) } else { input.limits.v_max.to_bits() });
+    }
+    if k == 1 { far(if down { rate_low(&input.limits) } else { input.limits.a_max.to_bits() }) } else { input.limits.j_max.to_bits() }
+}
+
+#[total]
+fn facing(n: u64, down: bool) -> bool
+    ensures { result ≡ specs.facing n down }
+{
+    if n < HIGH { down } else { !down }
 }
 
 // l d / |n|, rounded down.
@@ -393,41 +405,98 @@ fn share(l: u64, n: u64, d: u64) -> u64
     }
 }
 
-/// The limit k of the reference.
+// The limit k of the reference in one direction.
 #[total]
-pub fn least(members: &[Member], k: u64, c: u64, r: &Input) -> u64
-    ensures { specs.Least k c r.now members.now result }
+fn least(members: &[Member], down: bool, k: u64, c: u64, r: &Input) -> u64
+    ensures { specs.Least down k c r.now members.now result }
 {
     let mut i = members.len();
     let mut w = INFINITY;
     while i > 0 {
         i -= 1;
         if members[i].line {
-            let x = share(cap(k, &members[i].input), num(c, r, &members[i].input), den(c, r, &members[i].input));
+            let n = num(c, r, &members[i].input);
+            let x = share(cap(facing(n, down), k, &members[i].input), n, den(c, r, &members[i].input));
             if x < w { w = x; }
         }
     }
     w
 }
 
-/// Without a jerk limit the reference keeps an acceleration limit, so that its speed does not jump.
+// Without a jerk limit the reference keeps an acceleration limit, so that its speed does not jump.
 #[total]
-pub fn opened_pull(a: u64, j: u64) -> u64
+fn opened_pull(a: u64, j: u64) -> u64
     ensures { result ≡ specs.opened-pull a j }
 {
     if j == INFINITY { far(a) } else { opened(a) }
 }
 
 #[total]
-pub fn scaled(r: &Input, v: u64, a: u64, j: u64) -> Input
-    ensures { result ≡ specs.scaled r.now v a j }
+fn upward(h: u64, l: u64) -> u64
+    ensures { result ≡ specs.upward h l }
+{
+    if l == 0 { 0 } else { h }
+}
+
+#[total]
+fn downward(h: u64, l: u64) -> u64
+    requires { l ≤ infinity }
+    ensures { result ≡ specs.downward h l }
+{
+    if l == h || l == 0 { 0 } else { l + HIGH }
+}
+
+#[total]
+fn scaled(r: &Input, v: u64, l: u64, a: u64, b: u64, j: u64) -> Input
+    requires { (l ≤ infinity) × (b ≤ infinity) }
+    ensures { result ≡ specs.scaled r.now v l a b j }
 {
     Input {
         control: r.control,
         current: State { p: r.current.p, v: r.current.v, a: f64::from_bits(start(r)) },
         target: r.target,
-        limits: Limits { v_max: f64::from_bits(v), a_max: f64::from_bits(a), j_max: f64::from_bits(j), v_min: 0.0, a_min: 0.0 },
+        limits: Limits {
+            v_max: f64::from_bits(upward(v, l)), a_max: f64::from_bits(upward(a, b)), j_max: f64::from_bits(j),
+            v_min: f64::from_bits(downward(v, l)), a_min: f64::from_bits(downward(a, b)),
+        },
     }
+}
+
+/// Whether the limits of some joint on the line differ by direction.
+#[total]
+pub fn uneven(members: &[Member]) -> bool
+    ensures { result ≡ false → specs.All-even members.now }
+    ensures some { result ≡ true → specs.Some-uneven members.now }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && sided(&members[i].input) { return true; }
+        i += 1;
+    }
+    false
+}
+
+// The limit k of the reference downwards, from the one upwards. Where no joint differs, both have the same shares.
+#[total]
+fn downwards(members: &[Member], differ: bool, k: u64, c: u64, r: &Input, up: u64) -> u64
+    requires { specs.Least false k c r.now members.now up × (differ ≡ false → specs.All-even members.now) }
+    ensures { specs.Least true k c r.now members.now result }
+{
+    if differ { least(members, true, k, c, r) } else { up }
+}
+
+/// The reference under the limits that hold for all joints on the line, in each direction.
+#[total]
+pub fn limited(members: &[Member], c: u64, r: &Input) -> Input
+    ensures { specs.Shared-limits members.now c r.now result }
+{
+    let j = least(members, false, 2, c, r);
+    let a = least(members, false, 1, c, r);
+    let v = least(members, false, 0, c, r);
+    let differ = uneven(members);
+    let b = downwards(members, differ, 1, c, r, a);
+    let l = downwards(members, differ, 0, c, r, v);
+    scaled(r, opened(v), opened(l), opened_pull(a, j), opened_pull(b, j), j)
 }
 
 #[total]
@@ -475,6 +544,10 @@ fn doubtful<level l>(input: &Input) -> bool
 {
     let a = input.limits.a_max.to_bits();
     if input.limits.j_max.to_bits() == INFINITY && a != INFINITY && a >= 4741671816366391296 { return true; }
+    if sided(input) {
+        if a == INFINITY || rate_low(&input.limits) == INFINITY { return true; }
+        if placed(input) && (input.limits.v_max.to_bits() == INFINITY || speed_low(&input.limits) == INFINITY) { return true; }
+    }
     if inert(input) { return false; }
     if input.limits.a_max.to_bits() != INFINITY && !(placed(input) && input.limits.v_max.to_bits() == INFINITY) { return false; }
     match check(input) {
@@ -511,9 +584,7 @@ pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference,
         Err(i) => return Err(Fault { error: Error::Line, joint: Some(i) }),
     };
     let r = members[n].input;
-    let j = least(members, 2, c, &r);
-    let a = opened_pull(least(members, 1, c, &r), j);
-    let asked = scaled(&r, opened(least(members, 0, c, &r)), a, j);
+    let asked = limited(members, c, &r);
     // Only the reference has changed, and every joint had a question before.
     if let None = ask(&asked) {
         if doubtful(&asked) {

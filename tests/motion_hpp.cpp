@@ -259,7 +259,8 @@ static void limits_for_each_direction() {
     motion::Joints joints(2);
     joints.current(zero, zero, zero).target(one, zero, zero).limits(one, three, twenty, v_min, a_min);
     CHECK(joints[0].limits.a_min == -1 && joints[0].limits.v_min == 0 && joints[1].limits.v_min == -.5 && joints[1].limits.a_min == 0);
-    CHECK(motion::plan_joints(joints).error() == Error::invalid_input && motion::plan_joints(joints).joint() == 0);
+    const auto together = motion::plan_joints(joints).value();
+    CHECK(together[0].duration().value() == together[1].duration().value() && together[0].duration().value() >= motion::plan(sided).value().duration().value());
     joints[0].mode = joints[1].mode = MOTION_INDEPENDENT;
     const auto plan = motion::plan_joints(joints).value();
     CHECK(plan[0].duration().value() == motion::plan(sided).value().duration().value());

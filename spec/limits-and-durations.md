@@ -32,11 +32,11 @@ given duration has two rows in binary64 that a program can sample, with allowanc
 or the answer that no motion of the duration ends near the target, decided by the test below
 ([fixed-duration-general.md](fixed-duration-general.md#one-joint-with-different-limits-in-each-direction)). Several
 such joints arrive together at the first binary64 duration that no joint rules out
-([the same spec](fixed-duration-general.md#several-joints-some-with-different-limits)); with a minimum duration, in
-whole control cycles or on a line they have no binary, and neither have motions without a jerk limit under limits
-per direction. The motion library has position control, velocity control and the stop of these for one joint
-([library-and-online-loop.md](library-and-online-loop.md#limits-for-each-direction)), and not yet the joints that
-arrive together (issue 203). Starts outside limits that are
+([the same spec](fixed-duration-general.md#several-joints-some-with-different-limits)), also with a minimum duration and in
+whole control cycles ([duration-settings.md](duration-settings.md)) and on a line
+([group-motion.md](group-motion.md#a-group-with-joints-on-a-line)). Motions without a jerk limit have no binary under limits
+per direction. The motion library has position control, velocity control and the stop of these for one joint and for joints that arrive together
+([library-and-online-loop.md](library-and-online-loop.md#limits-for-each-direction)). Starts outside limits that are
 the same in both directions are implemented for one and several joints ([start-outside.md](start-outside.md)). The existing
 binaries used by its one-axis pieces accept the input range below, each under its own spec.
 

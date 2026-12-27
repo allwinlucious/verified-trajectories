@@ -25,13 +25,6 @@ variable {D v a w f V A T S e p z h k : ℝ}
 def free (a A S e : ℝ) : Contact :=
   Directional.free a A A S e
 
-/-- **`free` is the only contact without a cruise.** -/
-theorem free_unique (ha : 0 < A) (hS : 0 < S) (pz : 0 ≤ p + z) (pA : p ≤ A) (zA : z ≤ A)
-    (h0 : 0 ≤ h) (k0 : 0 ≤ k) (ph : h = 0 ∨ p = A) (zk : k = 0 ∨ z = A)
-    (time : S = 2*(p+z) + h + k) (speed : gain p h - gain z k = e) :
-    free a A S e = ⟨p, z, h, k, 0⟩ :=
-  Directional.free_unique ha ha hS pz pA zA h0 k0 ph zk time speed
-
 /-- The contact at duration `T`: `free`, or two ramps to the speed limit and a cruise if `free` passes it. -/
 def contact (v a w f V A T : ℝ) : Contact :=
   Directional.contact v a w f V A A T
@@ -84,7 +77,7 @@ theorem velocity_at (ha : 0 < A) (aA : |a| ≤ A) (fA : |f| ≤ A) :
       VelocityState1D.H, VelocityState1D.G, div_one, one_mul] using m.allowed zero_lt_one
 
 /-- A ramp to the speed limit starts at least at the acceleration that the state has. -/
-theorem start_le (_ha : 0 < A) (hv : Safe v a V A) : a ≤ (ramp A (V - base v a)).1 := by
+theorem start_le (hv : Safe v a V A) : a ≤ (ramp A (V - base v a)).1 := by
   refine le_min hv.2.1 ?_
   rcases le_total a 0 with n | n
   · exact n.trans (Real.sqrt_nonneg _)
@@ -106,20 +99,12 @@ theorem reach_isGreatest (ha : 0 < A) (dom : Domain v a w f A T) (hv : Safe v a 
     IsGreatest {d | ∃ g, BoundaryMotion d v a w f V A 1 T g} (reach v a w f V A T) :=
   Upper.greatest ⟨_, _, _, _, _, contact_fits ha dom hv hw, rfl⟩ hv hw
 
-/-- The acceleration of the motion that goes furthest in the time `T`. -/
-def furthest (v a w f V A T : ℝ) : ℝ → ℝ :=
-  Directional.furthest v a w f V A A T
-
-/-- The share of the furthest motion in the mix that covers `D`; the rest is the least motion. -/
-def share (D v a w f V A T : ℝ) : ℝ :=
-  Directional.share D v a w f (-V) V A A T
-
 /-- An acceleration that covers `D` in the time `T`: a mix of the two extremal ones. -/
 def between (D v a w f V A T t : ℝ) : ℝ :=
   Directional.between D v a w f (-V) V A A T t
 
 /-- The mirrored end states can be joined in the same time. -/
-theorem domain_neg (_ha : 0 < A) (dom : Domain v a w f A T) (hv : Safe v a V A)
+theorem domain_neg (dom : Domain v a w f A T) (hv : Safe v a V A)
     (hw : Safe w (-f) V A) : Domain (-v) (-a) (-w) (-f) A T :=
   Directional.domain_neg dom hv hw
 
@@ -139,7 +124,7 @@ theorem motion_iff (ha : 0 < A) (hv : Safe v a V A) (hw : Safe w (-f) V A) :
 
 /-! ### The phases of the motion -/
 
-/-- The times at which `furthest` changes its jerk. -/
+/-- The times at which the furthest motion changes its jerk. -/
 def furthestBreaks (v a w f V A T : ℝ) : Finset ℝ :=
   Directional.furthestBreaks v a w f V A A T
 

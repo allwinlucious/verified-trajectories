@@ -13,13 +13,19 @@
 // long, where `sample` says InvalidInput. The clause for a refusal did not name the error. `Sampled` and `SampledCycle` do now.
 //
 // proofs/Lib.antt proves the refusals for every input: `noisy-refused`, `last-refused` and `late-refused`.
+//
+// src/uneven.rt has those for limits that differ by direction, which proofs/Uneven.antt refuses.
 
+pub mod uneven;
 pub mod wrong;
 
-use group_motion::group::{Pace, together};
+use group_motion::group::{Pace, Plan, together};
+use group_motion::line::{Error as Refusal, Member};
+use group_motion::raise::arrange;
 use motion::input::{Control, Error, Input, Limits, State};
 use shared_motion::sample::sample;
 use fixed_duration_state::solve::Joint;
+use uneven::{turned_away, upper_only};
 use wrong::{both, last_named, late};
 
 #[cfg(test)]
@@ -63,4 +69,39 @@ fn gives_other_bits() {
         Err(_) => false,
     };
     assert!(matches!(both(0, one, q), Some((right, other)) if halfway(&right) && halfway(&other)));
+}
+
+#[cfg(test)]
+fn member(way: f64, v_min: f64, line: bool) -> Member {
+    Member {
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v: 0.0, a: 0.0 },
+            target: State { p: way, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: 2.0, a_max: 2.0, j_max: 8.0, v_min, a_min: 0.0 },
+        },
+        line,
+    }
+}
+
+// The speed of the first joint halfway.
+#[cfg(test)]
+fn halfway(plan: &Plan) -> f64 {
+    match sample(&plan.motions[0], f64::from_bits(plan.duration) / 2.0) {
+        Ok(s) => s.v,
+        Err(_) => 0.0,
+    }
+}
+
+#[test]
+fn a_joint_of_a_group_passes_its_lower_limit() {
+    for line in [false, true] {
+        let group = [member(-4.0, -1.0, line), member(4.0, 0.0, line)];
+        let Ok(right) = arrange(&group, Pace::Fastest) else { assert!(false); return };
+        let Ok(wrong) = upper_only(&group, Pace::Fastest) else { assert!(false); return };
+        assert!(halfway(&right) >= -1.0 && halfway(&right) < -0.99 && halfway(&wrong) < -1.5);
+        let other = [group[1], group[0]];
+        assert!(matches!(turned_away(&other, Pace::Fastest), Err(f) if matches!(f.joint, Some(1))));
+        assert!(matches!(turned_away(&group, Pace::Fastest), Err(f) if matches!(f.joint, Some(0)) && matches!(f.error, Refusal::InvalidInput)));
+    }
 }

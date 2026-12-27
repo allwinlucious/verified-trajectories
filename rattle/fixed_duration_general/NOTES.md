@@ -85,7 +85,7 @@ cap the pair for that move is `[−8.9e-8, 8.9e-8]` and the end is within `9.9e-
 [spec](../../spec/fixed-duration-general.md#one-joint-with-different-limits-in-each-direction) with its numbers. The
 cap is not lowered below an end acceleration, and different limits have no form *apart*: with `a0 = 1` the move of
 `1e-4` has the pair `[−1.7, 1.7]` and may end `1.9e-5` off. And next to the furthest motion, with limits far apart,
-the cap stays far above the smaller limit and the allowance is a larger share of the move, up to `2.5e-6` in the
+the cap stays far above the smaller limit and the allowance is a larger share of the move, up to `2.5e-6` from rest to rest in the
 requests of the tests: the rule takes a cap as soon as a motion under it ends within half its allowance of the
 target, so a target within about `1e-6` of the furthest motion gets the furthest motion under the cap, which ends up
 to `3.4e-7` of the move before the furthest motion of the given limits. From rest to rest the share is bounded by an

@@ -17,7 +17,8 @@ with `-ffast-math` starts with flush-to-zero and denormals-are-zero, and with ol
 - C++, Python and Rust give the same answer: `motion::Error::float_settings`, `motion.FloatSettings`, and the number 9. It is the error of no joint. In C++ `motion::check` and
   `motion::check_axes` return a `Reason` and no error: their `rule` is then `motion::unanswered`, with the error in words as the `text`.
 - **The settings come before every other error in the wrappers too:** before what the Python wrapper refuses by itself (an argument of the wrong type, shape or value, a question about a motion with a way back), and in C++ also for a
-  `sample` of a plan without joints, which calls no function for a joint.
+  `sample` of a plan without joints, which calls no function for a joint. One exception: C++'s
+  `JointsOutput::states` returns `Error::invalid_input` for a container of another size without asking.
 
 A refused `update` does not count as a cycle. The caller restores the settings (`_mm_setcsr`, `fesetenv(FE_DFL_ENV)`) and
 calls again, or brakes by other means: `motion_controller_stop` is refused as well, because the bounds of the stop would not hold.

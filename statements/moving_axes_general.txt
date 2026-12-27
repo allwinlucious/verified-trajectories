@@ -139,6 +139,11 @@ impl Model for Sided { ghost Value =
 #[total] pub fn accepted(q: Sided) -> bool
   ensures { result ≡ true → specs.Accepted q }
   ensures back { result ≡ false → ¬ (specs.Accepted q) }
+#[total] pub fn step<level l>(q: Sided, t: u64) -> Result<(u64, u64, Row, Row), Option<u64>>
+  where l >= 1, logic l
+  requires { specs.Accepted q
+  × (t ≤ specs.last) }
+  ensures { specs.SidedStep q t result }
 #[total] pub fn group<level l>(joints: &[Sided]) -> Result<(u64, Vec<Answer>), Fault>
   where l >= 1, logic l
   ensures { specs.Grouped joints.now result }
@@ -837,6 +842,40 @@ Together qs (AllEqual x) =
 Together qs (Different x) =
   (Each Even qs → ⊥)
   × Grouped qs x
+abbrev pub Rowed : directional-Answer → Option RowV → Type 0
+Rowed a (Some p) =
+  (a ≡ Mixed p)
+  ⊎ ((a ≡ Narrowed p)
+  ⊎ (a ≡ Equal (Ok p)))
+Rowed a None =
+  moves a ≡ false
+abbrev pub Mixes : ℕ → PairV → RowV → Type 1
+Mixes t q p =
+  (a : directional-Answer)
+  × Solved t q a
+  × Lift { 0, 1 } (Rowed a (Some p))
+abbrev pub Serves : ℕ → PairV → Type 1
+Serves t q =
+  (Still t q → ⊥)
+  × ((a : directional-Answer) → Solved t q a → moves a ≡ true)
+abbrev pub CanSided : ℝ → PairV → Type 1
+CanSided T q =
+  (m : ℕ)
+  × After m T
+  × (T ≤ℝ F m)
+  × Serves m q
+abbrev pub SkipsSided : PairV → (t s : ℕ) → Type 1
+SkipsSided q t s =
+  (T : ℝ) → CanSided T q → After t T → After s T
+abbrev pub SidedStep : PairV → ℕ → Result RowV (Option ℕ) → Type 1
+SidedStep q t (Ok p) =
+  Mixes t q p
+SidedStep q t (Err None) =
+  SkipsSided q t (last + 1)
+SidedStep q t (Err (Some n)) =
+  (t < n)
+  × (n ≤ last)
+  × SkipsSided q t n
 
 == rattle/moving_axes_general/specs/Ways.antt
 from Rattle.fixed_duration_general.specs.DirectionalTable use exact_choose, exact_radical, exact_side

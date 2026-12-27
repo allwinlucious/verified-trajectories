@@ -31,9 +31,8 @@ A proof shows that the code meets a statement, not that the statement is the rig
   every instant.** The rows that `fixed_duration_general` gives for different limits are proved to pass
   [a test written in the contract](../rattle/fixed_duration_general/specs/Directional.antt): the lengths, the
   duration, the accelerations and speeds at every switch and turning point, the end. That a motion which passes it
-  keeps the limits between those points is [an argument in the
-  spec](../spec/fixed-duration-general.md#what-is-proved-and-how-it-is-tested) that no proof checker has read. An
-  exact checker that integrates the rows stands behind it. For one limit the same step is proved.
+  keeps the limits between those points is no part of the contract of this program. For the motions that the library makes of these rows it is
+  proved ([`shared_motion`](../rattle/shared_motion/proofs/Track.antt), `KeepsUneven`), and for one limit too.
 - **Several joints with limits per direction: "no earlier duration" is said of the same table.** For a group in
   which the limits of some joint differ, `together` of `moving_axes_general` is proved in AnTT to answer with a
   duration before which, at every binary64 number, the table above has no number for one direction of some joint

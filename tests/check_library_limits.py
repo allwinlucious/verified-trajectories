@@ -2,6 +2,7 @@
 spec/unlimited-and-zero-limits.md, "In the library", and spec/library-and-online-loop.md, "Limits for each direction".
 
     docker compose run --rm rattle python3 tests/check_library_limits.py
+    docker compose run --rm rattle python3 tests/check_library_limits.py times      how long groups with limits per direction take to plan
 
 The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
 
@@ -13,7 +14,8 @@ The library is loaded from MOTION_LIBRARY, or build/libmotion.so. Five parts:
 - joints: joints with such limits next to others.
 - directions: limits that differ by direction. Which rule an input breaks and which limits apply to it is worked out a second time here, in exact
   fractions. The words of every motion and of every stop go through the exact checks of the two solvers: each limit by itself, the target and the
-  least time. A loop follows changing targets and stops, and joints that arrive together with such limits are refused.
+  least time. A loop follows changing targets and stops. Joints that arrive together with such limits, on a line too, with a minimum duration and
+  whole cycles: no shorter duration is possible by the exact tables of check_durations.py, and each keeps each limit.
 """
 import math
 import multiprocessing
@@ -21,11 +23,13 @@ import os
 import random
 import struct
 import sys
+import time
 from collections import Counter
 from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+import check_durations as durations  # noqa: E402
 import check_position_jerk_directional as position  # noqa: E402
 import check_reasons as rules  # noqa: E402
 import check_unlimited as layer  # noqa: E402
@@ -711,33 +715,301 @@ def directed_loops(rng, count):
     return cycles, rested
 
 
-def directed_joints():
-    """A joint with such limits next to others: by itself it has the motion of `plan`, and together with others it is refused, by its place."""
+def lone_joints():
+    """A joint with such limits that waits for nobody has the motion of `plan`, also next to others, and the same limits written out change no bit of a group."""
     free = Joint((0, 0, 0), (1, 0, 0), 1, 2, 10)
     for differs in (dict(v_min=-0.5), dict(a_min=-1.0), dict(v_min=-2.0, a_min=-3.0)):
         for start in ((0, 0, 0), (0, 0.2, 0)):
             one = free._replace(current=start, **differs)
             alone = motion.plan(*one[:6], v_min=one.v_min, a_min=one.a_min)
-            own = [one, free._replace(mode="independent")], [one._replace(mode="independent"), free, free]
-            for group, place in ((own[0], 0), (own[1], 0), ([one], 0)):
+            for group, place in (([one, free._replace(mode="independent")], 0), ([free, one._replace(mode="independent"), free], 1), ([one], 0)):
                 move = motion.plan_joints(group)[place]
                 require(move.duration == alone.duration and all(move.sample(k/8) == alone.sample(k/8) for k in range(20)), "not the motion of `plan`", group)
-            for group, place in (([one, free], 0), ([free, free, one], 2), ([free._replace(mode="line"), one._replace(mode="line")], 1)):
-                for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):
-                    error = attempt(call)
-                    require(type(error) is motion.InvalidInput and error.joint == place, group, error)
-            for timing in (dict(min_duration=9.0), dict(whole_cycles=True)):
-                error = attempt(lambda: motion.Controller(0.01).update(*one[:6], v_min=one.v_min, a_min=one.a_min, **timing))
-                require(type(error) is motion.InvalidInput, "a duration that such a joint has to keep to", error)
-        # The same limits, written out.
-        same = free._replace(v_min=-1.0, a_min=-2.0)
-        require([x.duration for x in motion.plan_joints([same, free])] == [x.duration for x in motion.plan_joints([free, free])], "-v_max and -a_max")
-        controller = motion.JointController(0.01)
-        controller.update([one._replace(mode="independent"), free])
-        controller.stop([(1, 2, 10, one.v_min, one.a_min), (1, 2, 10)])
-        while not (out := controller.update([one, free])).finished:
-            pass
-        require(all(x.state.v == x.state.a == 0 for x in out.joints), "a stop of several joints", out)
+    rng = random.Random(8)
+    for _ in range(300):
+        group = [one._replace(v_min=None, a_min=None) for one in directed_group(rng)[0]]
+        written = [one._replace(v_min=-one.v_max, a_min=-one.a_max) for one in group]
+        got, other = (attempt(lambda: motion.plan_joints(joints)) for joints in (group, written))  # noqa: B023
+        require(type(got) is type(other) and (isinstance(got, motion.Error) or [bytes(x._raw) for x in got] == [bytes(x._raw) for x in other]),
+                "other bits with -v_max and -a_max", group)
+
+
+def directed_group(rng):
+    """(joints, their ratio on a line or None): up to four joints of one group, of which at least one has limits that differ, in states within them."""
+    size = lambda low=-0.7, high=0.7: 10**rng.uniform(low, high)  # noqa: E731
+    count = rng.choice((1, 2, 2, 3, 4))
+    if count > 1 and rng.random() < 0.4:
+        return directed_line(rng, count)
+    joints = []
+    for i in range(count):
+        hi, lo, p, n, j = size(), size(), size(), size(), size(0, 1.5)
+        if i and rng.random() < 0.3:
+            lo, n = hi, p
+        state = lambda: (rng.choice((0.0, rng.uniform(-lo, hi)/3)), rng.choice((0.0, 0.0, rng.uniform(-min(n, p), min(n, p))*0.2)))  # noqa: B023, E731
+        control = rng.choice(("position", "position", "velocity"))
+        (v0, a0), (vf, af) = state(), state()
+        room = lambda v, a: -lo < v + a*abs(a)/(2*j) < hi  # noqa: B023, E731
+        if control == "position" and not (room(v0, a0) and room(vf, -af)):
+            a0 = af = 0.0
+        joints.append(Joint((rng.choice((0.0, 1.25)), v0, a0), (rng.uniform(-6, 6), vf, af), hi, p, j, control, "time", -lo, -n))
+    return joints, None
+
+
+def directed_line(rng, count):
+    """Joints whose states are the powers of two in `ratios` times those of the first, some with the other sign, under limits of their own."""
+    ratios = [1.0] + [rng.choice((1, -1)) * 2.0**rng.randint(-3, 0) for _ in range(count - 1)]
+    size = lambda low=-0.3, high=0.7: 10**rng.uniform(low, high)  # noqa: E731
+    moving = rng.random() < 0.5
+    v0, vf, way, control = rng.uniform(-0.1, 0.1)*moving, rng.uniform(-0.1, 0.1)*moving, rng.uniform(-6, 6), rng.choice(("position", "position", "velocity"))
+    if control == "velocity":
+        vf = rng.uniform(-3, 3)
+    joints = []
+    for r in ratios:
+        hi, lo, p, n, j = size(), size(), size(), size(), size(0, 1.5)
+        if rng.random() < 0.4 and joints:
+            lo, n = hi, p
+        joints.append(Joint((0.0, r*v0, 0.0), (r*way, r*vf, 0.0), hi, p, j, control, "line", -lo, -n))
+    return joints, ratios
+
+
+def tightest(joints, ratios):
+    """The limits that a line leaves its first joint: (up, down) of the speed and of the acceleration, and the jerk, exactly."""
+    sides = lambda one, r: [(Q(x), -Q(y)) if r > 0 else (-Q(y), Q(x)) for x, y in ((one.v_max, one.v_min), (one.a_max, one.a_min))]  # noqa: E731
+    own = [[[x/abs(Q(r)) for x in pair] for pair in sides(one, r)] for one, r in zip(joints, ratios)]
+    return [tuple(min(joint[kind][side] for joint in own) for side in (0, 1)) for kind in (0, 1)], min(Q(one.j_max)/abs(Q(r)) for one, r in zip(joints, ratios))
+
+
+def asked(one):
+    """What a joint asks of the solvers, as a joint of tests/check_durations.py. Its state is within its limits, so none of them is raised."""
+    (p0, v0, a0), (pf, vf, af), hi, p, j, control, _, lo, n = one
+    if control == "velocity":
+        return "band", (v0, vf, a0, af, n, p, j)
+    return "sided", (pf - p0, v0, a0, vf, af, lo, hi, n, p, j)
+
+
+def moments(trajectory):
+    """Times all over a motion: evenly, where its phases meet, and where the speed has a peak between them."""
+    whole = trajectory.duration
+    yield from (whole * k / 16 for k in range(17))
+    for phase in trajectory.phases():
+        yield phase.start
+        if phase.jerk and 0 < -phase.a/phase.jerk < phase.length:
+            yield phase.start - phase.a/phase.jerk
+
+
+def one_group(seed):
+    """(what was met, None) if a group with such limits arrives together, in time, within the limits of each and on its line, else (None, why)."""
+    rng = random.Random(seed)
+    joints, ratios = directed_group(rng)
+    try:
+        least, unit = rng.choice(((None, None), (rng.uniform(0, 12), None), (None, 0.004), (rng.uniform(0, 12), 0.25)))
+        plan = motion.plan_joints(joints, least, unit)
+        T, moved = plan[0].duration, [one for one in plan if one.duration]
+        if not moved:
+            return "at rest at the target", None
+        if len(moved) == 1 and least is unit is None:      # the others stand at their targets
+            return "alone", None
+        T = moved[0].duration
+        require(all(one.duration == T for one in moved), "not together", [one.duration for one in plan])
+        # Nothing shorter is possible, by the exact tables. Where a limit is the same in both directions it may have been raised by a hair.
+        if ratios:
+            (fast, hard), j = tightest(joints, ratios)
+            first = joints[0]
+            down = lambda x: float(x) if Q(float(x)) <= x else math.nextafter(float(x), 0)  # noqa: E731
+            wants = [asked(first._replace(v_max=down(fast[0]), v_min=-down(fast[1]), a_max=down(hard[0]), a_min=-down(hard[1]), j_max=down(j)))]
+        else:
+            wants = [asked(one) for one, got in zip(joints, plan) if got.duration]
+        start = Q(least or 0)
+        if unit:
+            require(least is None or plan.cycles*Q(unit) >= start, "before the minimum", T)
+            require(T == durations.round_up(plan.cycles*Q(unit)), "not a whole number of cycles", T, plan.cycles)
+            early = durations.possible_from(wants, math.ceil(start/Q(unit)), plan.cycles - 1, Q(unit))
+        else:
+            require(T >= start, "before the minimum", T)
+            early = durations.possible_from(wants, start, Q(math.nextafter(T, 0)))
+        require(early is None, "a shorter duration is possible", T, early and float(early))
+        if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
+            low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
+            eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
+            require(durations.possible_from(eased, max(low, start), Q(T)) is not None or durations.possible_from(eased, Q(T), Q(T)) is not None, "not possible", T)
+        for one, got in zip(joints, plan):
+            c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
+            if not got.duration:
+                continue
+            for t in moments(got):
+                within(c, got.sample(t), one.control == "position")
+            end, before = got.sample(T), got.sample(math.nextafter(T, 0))
+            require(end.v == one.target[1] and end.a == one.target[2] and (one.control == "velocity" or end.p == one.target[0]), "not at the target", one, end)
+            size = 1 + abs(one.target[0]) + abs(one.current[0])
+            require(abs(before.p - end.p) < 1e-9*size and abs(before.v - end.v) < 1e-9 and abs(before.a - end.a) < 1e-9*one.j_max, "jumps to the target", one, before, end)
+            require(got.sample(0.0) == one.current, "another start", one)
+        if ratios:
+            for k in range(1, 16):
+                lead = plan[0].sample(T*k/16)
+                for one, r, got in zip(joints, ratios, plan):
+                    at = got.sample(T*k/16)
+                    require(all(abs(x - r*y) <= 1e-15*(abs(x) + abs(r*y) + abs(r)) for x, y in zip(at, lead)), "off the line", one, at, lead)
+        kinds = "line" if ratios else "time"
+        return f"{kinds} {'both controls' if len({one.control for one in joints}) > 1 else joints[0].control}", None
+    except (ValueError, ArithmeticError) as error:
+        return None, f"group {seed}: {joints}: {type(error).__name__} {error}"
+
+
+def directed_groups_followed(rng, count):
+    """Both loops with such joints, whose targets change on the way: every command is within each limit, all finish, and a stop comes to rest."""
+    cycles = stopped = 0
+    for _ in range(count):
+        joints, ratios = directed_group(rng)
+        joints = [one._replace(target=(one.target[0], one.target[1]*(one.control == "velocity"), 0.0)) for one in joints]
+        timing = rng.choice((dict(), dict(whole_cycles=True), dict(min_duration=rng.uniform(0, 6)), dict(min_duration=2.0, whole_cycles=True)))
+        if len(joints) == 1:
+            single = motion.Controller(0.02)
+            update = lambda now: (lambda out: ([out.state], out.finished))(  # noqa: E731
+                single.update(*now[0][:6], v_min=now[0].v_min, a_min=now[0].a_min, **timing))  # noqa: B023
+            stop = lambda: single.stop(joints[0].v_max, joints[0].a_max, joints[0].j_max, joints[0].v_min, joints[0].a_min)  # noqa: B023, E731
+        else:
+            several = motion.JointController(0.02)
+            update = lambda now: (lambda out: ([one.state for one in out.joints], out.finished))(several.update(now, **timing))  # noqa: B023, E731
+            stop = lambda: several.stop([(one.v_max, one.a_max, one.j_max, one.v_min, one.a_min) for one in joints])  # noqa: B023, E731
+        states, ends, change, finished = [one.current for one in joints], None, rng.randrange(5, 80), False
+        for cycle in range(1, 5000):
+            if cycle == change and rng.random() < 0.6:
+                if rng.random() < 0.4:
+                    stop()
+                    ends = [(0.0, 0.0)]*len(joints)
+                    stopped += 1
+                elif not ratios:
+                    joints = [one._replace(target=(one.target[0] + rng.uniform(-1, 1), *one.target[1:])) for one in joints]
+            states, finished = update([one._replace(current=state) for one, state in zip(joints, states)])
+            cycles += 1
+            for one, state in zip(joints, states):
+                c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
+                within(c, state, one.control == "position")
+            if finished:
+                break
+        require(finished, "does not arrive", joints, timing)
+        for i, (one, state) in enumerate(zip(joints, states)):
+            require((state.v, state.a) == (ends[i] if ends else one.target[1:]) and (ends or one.control == "velocity" or state.p == one.target[0]), "ends elsewhere", one, state)
+    require(stopped > count/10, "too few stops", stopped)
+    return cycles, stopped
+
+
+def refused_together():
+    """What stays refused in a group, by its place, and nothing else."""
+    free, one = Joint((0, 0, 0), (1, 0, 0), 1, 2, 10), Joint((0, 0, 0), (1, 0, 0), 1, 2, 10, v_min=-0.5, a_min=-1.0)
+    slope = one._replace(target=(0.5, 0, 0), mode="line")
+    for group, kind, place in (([free, one._replace(j_max=INF)], motion.InvalidInput, 1), ([one._replace(v_max=INF), free], motion.InvalidInput, 0),
+                               ([one, one._replace(a_min=-INF)], motion.InvalidInput, 1), ([one._replace(current=(0, -0.6, 0)), free], motion.InvalidInput, 0),
+                               ([free, one._replace(current=(0, 0, -1.1))], motion.InvalidInput, 1), ([one._replace(target=(1, -0.6, 0)), free], motion.InvalidInput, 0),
+                               ([one._replace(mode="line"), slope._replace(target=(0.5, 0.1, 0))], motion.NoLine, 0),
+                               # The second joint limits the first in one direction to less than 1e9, and in the other to more.
+                               ([free._replace(v_max=INF, target=(1e3, 0, 0), mode="line"), slope._replace(target=(1e-6, 0, 0), v_max=1e5, v_min=-0.5)], motion.LimitRange, None)):
+        for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):  # noqa: B023
+            error = attempt(call)
+            require(type(error) is kind and error.joint == place, group, error)
+    # A joint with equal limits gets back within them, and one with others waits for it.
+    out = free._replace(current=(0, 1.5, 0))
+    plan = motion.plan_joints([out, one])
+    require(plan[0].recovery > 0 == plan[1].recovery and plan[0].duration == plan[1].duration, "a way back beside such limits", plan)
+    # A line with such a joint has none: on it that joint would pass its limits, whether it starts within them (its speed would reach 3.5) or not. The last one
+    # is outside only as a line, whose speed limit is that of the one joint and whose jerk limit that of the other.
+    lined = lambda current, target, *rest, **lower: Joint(current, target, *rest, mode="line", **lower)  # noqa: E731
+    slow, quick, end = (1, 1, 1), (2, 3, 100), (10, 0, 0)
+    for group, place in (([lined((0, 1.5, 2), end, *slow), lined((0, 1.5, 2), end, *quick, v_min=-10, a_min=-10)], 0),
+                         ([lined((0, 1.5, 2), end, *quick, v_min=-10, a_min=-10), lined((0, 1.5, 2), end, *slow)], 1),
+                         ([lined((0, 3.5, 0), end, *slow), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)], 0),
+                         ([lined((0, 1.5, 0), (2, 0, 0), 1, 2, 10), lined((0, 0.75, 0), (1, 0, 0), 1, 2, 10, v_min=-0.3, a_min=-1.0)], 0),
+                         ([lined((0, 0.9, 1), end, 1, 10, 100, v_min=-0.5), lined((0, 0.9, 1), end, 10, 10, 1)], 0)):
+        for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):  # noqa: B023
+            error = attempt(call)
+            require(type(error) is motion.NoLine and error.joint == place, "a way back along a line of such limits", group, error)
+        plan = motion.plan_joints([one._replace(v_min=None, a_min=None) for one in group])
+        require(plan[0].recovery > 0, "with equal limits there is one", group)
+    # Only the joint whose limits differ starts outside.
+    group = [lined((0, 3.5, 0), end, 4, 3, 100), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)]
+    for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):
+        error = attempt(call)
+        require(type(error) is motion.InvalidInput and error.joint == 1, "a start on a line outside limits that differ", error)
+    # In no ratio, the joint that is named is not in one with the first joint with equal limits outside. If there is none, the start outside comes first.
+    for group, kind, place in (([lined((0, 1.5, 0), end, *slow), lined((0, 0, 0), end, *quick, v_min=-10, a_min=-10)], motion.NoLine, 1),
+                               ([lined((0, 1.5, 0), end, *slow, v_min=-2), lined((0, 2, 0), end, *slow)], motion.NoLine, 0),
+                               # The joint outside has no jerk limit, so the other one leads.
+                               ([lined((0, 1.5, 0), end, 1, 1, INF), lined((0, 0, 0), end, *slow, v_min=-2)], motion.NoLine, 0),
+                               # The reference is the joint with the largest speed, the first of two.
+                               ([lined((0, 0, 0), end, *slow, v_min=-2), lined((0, 0.5, 0), end, *slow), lined((0, 0.5, 0), end, *slow)], motion.NoLine, 0),
+                               ([lined((0, 0, 0), end, 4, 3, 100), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)], motion.InvalidInput, 1)):
+        error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
+        require(type(error) is kind and error.joint == place, "a start outside on no line", group, error)
+    # Neither direction of the acceleration has a limit below 1e9 on this line, and they differ.
+    group = [lined((0, 0, 0), (1e3, 0, 0), INF, INF, 10), lined((0, 0, 0), (1e-7, 0, 0), 1, 1e-3, 10, a_min=-5e-4)]
+    error = attempt(lambda: motion.plan_joints(group))
+    require(type(error) is motion.LimitRange and error.joint is None, "a line without a speed limit", error)
+    # The line is outside its tightest limits, 1 and a jerk of 2, and one of them is out of range: that comes first.
+    r = 2.0**-20
+    group = [lined((0, 0.875, 1), (16, 0, 0), 1, INF, 100), lined((0, 0.875*r, r), (16*r, 0, 0), 1, 1024, 2*r, a_min=-128)]
+    error = attempt(lambda: motion.plan_joints(group))
+    require(type(error) is motion.LimitRange and error.joint is None, "a line outside limits that are out of range", error)
+    # A tightest limit below the range is not that case: 1 over the ratio of 2^21, for the acceleration.
+    group = [lined((0, 0, 1), (1, 0, 0), 1, 2, 100, v_min=-2), lined((0, 0, 0), (2.0**21, 0, 0), INF, 1, INF)]
+    error = attempt(lambda: motion.plan_joints(group))
+    require(type(error) is motion.NoLine and error.joint == 0, "a line with a limit below the range", error)
+    # LimitRange does not come before a joint outside its own limits, or one that is in no ratio.
+    group = [lined((0, 0.875, 1), (16, 0, 0), 1, INF, 100), lined((0, 0.875*r, r), (16*r, 0, 0), 1, 1024, 2*r, a_min=-128)]
+    slower = group[1]._replace(current=(0, 0.5*r, r))
+    for joints, place in (([group[0]._replace(current=(0, 1.5, 0)), group[1]._replace(current=(0, 1.5*r, 0))], 0), ([group[0], slower], 1)):
+        error = attempt(lambda: motion.plan_joints(joints))  # noqa: B023
+        require(type(error) is motion.NoLine and error.joint == place, "a line with a joint at fault and limits out of range", joints, error)
+
+
+def off_the_line(group, outside):
+    """The joints that are not in one ratio with the reference, whose targets are at rest: spec/group-motion.md, and spec/start-outside.md if some are outside."""
+    leading = [n for n, one in enumerate(group) if one.j_max < INF] or list(range(len(group)))
+    numbers = [(one.current[1], one.current[2] if one.j_max < INF else 0, one.target[0]) for one in group]
+    first = next(i for i in range(3) if any(numbers[n][i] for n in leading))
+    if outside:
+        lead = next((n for n in leading if n in outside), leading[0])
+    else:
+        lead = max(leading, key=lambda n: abs(numbers[n][first]))
+    compared = [(0, 1, 2) if one.j_max < INF else (0, 2) for one in group]
+    return [n for n, own in enumerate(numbers) if any(own[i]*numbers[lead][j] != own[j]*numbers[lead][i] for i in compared[n] for j in compared[n])]
+
+
+def named_on_lines(rng, count):
+    """Groups on a line with limits per direction, where both kinds of joints, one or none start outside: the error, and that the joint it names is at fault."""
+    starts = ((0, 0, 0), (0, 0.5, 0), (0, 1.5, 0), (0, 2, 0), (0, 3.5, 0), (0, 0.9, 1), (0, -1.5, 0), (0, 0, 4), (0, 1.5, 2))
+    limits = ((1, 1, 1), (2, 3, 100), (4, 3, 100), (1, 10, 100), (10, 10, 1))
+    lower = ({}, {"v_min": -10, "a_min": -10}, {"v_min": -0.5}, {"a_min": -2})
+    seen = Counter()
+    for _ in range(count):
+        start = rng.choice(starts)  # often the same for all, so that they are in one ratio
+        group = []
+        for _ in range(rng.choice((2, 3))):
+            current, target, (v, a, j) = rng.choice((start, start, rng.choice(starts))), (rng.choice((10, 10, 5, -10)), 0, 0), rng.choice(limits)
+            own = rng.choice(lower) if rng.random() < 0.6 else {}
+            group.append(Joint(current, target, v, a, j if own or rng.random() < 0.7 else INF, mode="line", **own))
+        differs = [one.v_min not in (None, -one.v_max) or one.a_min not in (None, -one.a_max) for one in group]
+        if not any(differs):
+            continue
+        beyond = [n for n, one in enumerate(group) if motion.check(*one[:5], one.control, v_min=one.v_min, a_min=one.a_min)]
+        out, past = [n for n in beyond if not differs[n]], [n for n in beyond if differs[n]]
+        for n, one in enumerate(group):
+            alone = attempt(lambda: motion.plan_joints([one]))  # noqa: B023
+            require(type(alone) is motion.InvalidInput if n in past else not isinstance(alone, motion.Error) and (alone[0].recovery > 0) == (n in out),
+                    "a joint of a line alone", one, alone)
+        odd = off_the_line(group, out)
+        error = attempt(lambda: motion.plan_joints(group))  # noqa: B023
+        if past and not out:
+            good, kind = type(error) is motion.InvalidInput and error.joint in past, "outside limits that differ"
+        elif odd:
+            good, kind = type(error) is motion.NoLine and error.joint in odd, "no ratio, outside equal limits" if out else "no ratio"
+        elif out:
+            good, kind = type(error) is motion.NoLine and error.joint == out[0], "outside equal limits"
+        else:
+            good, kind = not isinstance(error, motion.Error) or type(error) is motion.NoLine, "none outside"
+        require(good, "the error of a line", kind, group, odd, error)
+        seen[kind + (", others too" if past and out else "")] += 1
+    require(len(seen) == 7 and min(seen.values()) >= 10, "every kind of start on a line", seen)
+    return seen
 
 
 def directions(pool):
@@ -749,9 +1021,38 @@ def directions(pool):
     wrong += [f"no input with differing limits is {kind}" for kind in needed if not seen[kind]]
     rng = random.Random(6)
     stopped, (cycles, rested) = directed_stops(1000, 7), directed_loops(rng, 40)
-    directed_joints()
-    print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest, joints")
+    lone_joints()
+    refused_together()
+    print(f"limits per direction on lines: {dict(sorted(named_on_lines(random.Random(8), 6000).items()))}")
+    met = pool.map(one_group, range(600), chunksize=8)
+    groups, wrong = Counter(good for good, _ in met if good), wrong + [why for _, why in met if why]
+    wrong += [f"no group of the kind {kind}" for kind in ("time position", "time velocity", "time both controls", "line position", "line velocity") if groups[kind] < 10]
+    followed_, braked = directed_groups_followed(rng, 60)
+    print(f"limits per direction in groups: {dict(sorted(groups.items()))}, {followed_} cycles followed, {braked} stops on the way")
+    print(f"limits per direction: {len(jobs)} inputs {dict(sorted(seen.items()))}, stops {dict(stopped)}, {cycles} cycles, {rested} loops stopped to rest")
     return wrong
+
+
+def times():
+    """How long `plan_joints` takes for groups with such limits, and for the same ones with equal limits: the least of 3 calls each, in us."""
+    rng, taken = random.Random(4), {}
+    for _ in range(1500):
+        joints, ratios = directed_group(rng)
+        if len(joints) < 2:
+            continue
+        for name, group in (("different", joints), ("equal", [one._replace(v_min=None, a_min=None) for one in joints])):
+            if isinstance(attempt(lambda: motion.plan_joints(group)), motion.Error):  # noqa: B023
+                continue
+            spent = []
+            for _ in range(3):
+                start = time.perf_counter()
+                motion.plan_joints(group)
+                spent.append(1e6*(time.perf_counter() - start))
+            taken.setdefault(f"{name} limits, {'on a line' if ratios else 'off a line'}", []).append(min(spent))
+    for name, spent in sorted(taken.items()):
+        spent.sort()
+        print(f"{name:32} {len(spent):5} groups, median {spent[len(spent)//2]:6.0f}, 99 % {spent[len(spent)*99//100]:6.0f}, most {spent[-1]:6.0f}")
+    return 0
 
 
 def main():
@@ -782,4 +1083,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(times() if sys.argv[1:] == ["times"] else main())

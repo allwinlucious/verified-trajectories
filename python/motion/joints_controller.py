@@ -149,7 +149,7 @@ class JointController(_Locked):
         """The protective stop: from the next `update` on, every joint brakes to rest whatever the input is.
 
         `limits` has (v_max, a_max, j_max), or (v_max, a_max, j_max, v_min, a_min), for each joint, in order, also for those that are off, and has to end. On an error, such as a limit out of
-        range, the controller is left as it was, and no joint stops."""
+        range, the controller is left as it was, and no joint stops; `joint` of an error about a joint names the first that cannot stop."""
         limits = _items("limits", limits)
         request = (_Limits * len(limits))()
         for i, one in enumerate(limits):

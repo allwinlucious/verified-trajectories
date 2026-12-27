@@ -3,10 +3,11 @@ from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌<◌, ◌≡◌, ◌&&◌, ◌||◌, ◌⊎◌
 from Rattle.motion.specs.Reason use Holds
 from Rattle.any_joints.specs use Can, F, JointV
-from Rattle.any_joints.types use Jerky, Plain
+from Rattle.any_joints.types use Jerky, Plain, Skew, Uneven
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs.Lines use placed
 from Rattle.group_motion.specs.Steady use full, inert, Meets
+from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.motion.types use input-Input, reason-Rule
 from Rattle.unlimited.specs use Ample, Enough, infinity, Jerked, Leaps, Sloped, value
 from native.List use get_elem?
@@ -49,6 +50,8 @@ either-way false A B = B
 -- Some motion of the real duration T, within the limits that the joint has, does what the question q asks.
 abbrev pub Freed : ℝ → input-Input → JointV → Type 1
 Freed T i (Jerky (d, u, b, w, f, v, a, j)) = Jerked (F d) (F u) (F b) (F w) (F f) (real i.limits.v_max v) (real i.limits.a_max a) j T
+Freed T i (Uneven q) = Can T (Uneven q)
+Freed T i (Skew q) = Can T (Skew q)
 Freed T i (Plain (true, p, q, u, w, m, r)) = either-way (placed i) (Leaps (F q - F p) r T) (Can T (Plain (true, p, q, u, w, m, r)))
 Freed T i (Plain (false, p, q, u, w, m, r)) = Sloped (F q - F p) (F u) (F w) (real (level i) m) r T
 
@@ -66,6 +69,8 @@ Frees T (i ∷ is) (q ∷ qs) = Free T i q × Frees T is qs
 abbrev pub Wide : ℕ → input-Input → JointV → Type 0
 Wide t i (Jerky (d, u, b, w, f, v, a, j)) =
     Enough (value u) (value b) (value w) (value f) (real i.limits.v_max v) v (real i.limits.a_max a) a j (value j ⊠ value t)
+Wide t i (Uneven q) = ⊤
+Wide t i (Skew q) = ⊤
 Wide t i (Plain (true, p, q, u, w, m, r)) = ⊤
 Wide t i (Plain (false, p, q, u, w, m, r)) = Ample (value u) (value w) (real (level i) m) m r (value t)
 
@@ -87,9 +92,14 @@ Kept t (i ∷ is) (q ∷ qs) ws =
 abbrev pub lacks : input-Input → Bool
 lacks i = not (inert i) && (eqb (to_bits i.limits.a_max) infinity || (placed i && eqb (to_bits i.limits.v_max) infinity))
 
--- A joint without a jerk limit whose acceleration limit is too high for the solvers.
+-- A limit is too high for the solvers, and no number stands for it: the acceleration limit of a joint without a jerk limit, or a limit that is missing where limits
+-- differ by direction.
 abbrev pub vast : input-Input → Bool
-vast i = eqb (to_bits i.limits.j_max) infinity && (not (eqb (to_bits i.limits.a_max) infinity) && not (ltb (to_bits i.limits.a_max) 4741671816366391296))
+vast i =
+    (eqb (to_bits i.limits.j_max) infinity && (not (eqb (to_bits i.limits.a_max) infinity) && not (ltb (to_bits i.limits.a_max) 4741671816366391296)))
+    || (sided i
+        && ((eqb (to_bits i.limits.a_max) infinity || eqb (a-low i.limits) infinity)
+            || (placed i && (eqb (to_bits i.limits.v_max) infinity || eqb (v-low i.limits) infinity))))
 
 -- The input breaks no rule of `plan`, with the limits that it has.
 abbrev pub Sound : input-Input → Type 0

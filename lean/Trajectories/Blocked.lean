@@ -339,8 +339,8 @@ theorem steady_of_ge (hT : ramps A (base v a) (base w f) V + f - a ≤ T) : Stea
   have gr : 0 ≤ V - base w f := by unfold base; linarith [hw.2.2.2.1, sq_nonneg f]
   obtain ⟨l1, l2, l3, l4, l5⟩ := ramp_spec ha gl
   obtain ⟨r1, r2, r3, r4, r5⟩ := ramp_spec ha gr
-  have sl := start_le ha hv
-  have sr := start_le ha hw
+  have sl := start_le hv
+  have sr := start_le hw
   rw [show base w (-f) = base w f by simp [base]] at sr
   refine ⟨_, _, _, _, T - (ramps A (base v a) (base w f) V + f - a),
     ⟨⟨sl, sr, add_nonneg l1 r1, l2, r2, l3, r3, by linarith, l4, r4, .inr ⟨l1, r1⟩, ?_⟩,
@@ -449,7 +449,7 @@ theorem zero_steady (dom : Domain v 0 w 0 A T) (le : T ≤ T') :
     Steady v 0 w 0 V A T' ∧ Steady (-v) (-0) (-w) (-0) V A T' := by
   have hw' : Safe w (-0) V A := by simpa using hw
   have s := steady_of_signs ha hv hw' dom le_rfl le_rfl
-  have s' := steady_of_signs ha (safe_neg hv) (safe_neg hw') (domain_neg ha dom hv hw')
+  have s' := steady_of_signs ha (safe_neg hv) (safe_neg hw') (domain_neg dom hv hw')
     (by simp) (by simp)
   exact ⟨s.mono ha hv hw' le, s'.mono ha (safe_neg hv) (safe_neg hw') le⟩
 

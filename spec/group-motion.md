@@ -73,12 +73,17 @@ From the answer of the solver for `T` it promises, for the motion as `sample` co
 
 `p + D` is the exact sum. The joint's `D` is `pf − p` rounded once, so at `T` the held target differs from it by that rounding.
 
+`blend_uneven` does the same for a joint whose limits differ by direction. Its promise 2 is said of each limit by itself: the acceleration keeps to both exactly, and the speed is within `v_max (1 + 2⁻⁴³)`
+upwards and `v_min (1 + 2⁻⁴³)` downwards, at every instant. The solver tests its rows only where phases meet and where the speed turns; that the limits then hold in between is proved here
+([`Track.antt`](../rattle/shared_motion/proofs/Track.antt)). In 3, `V` is the larger of the two speed limits.
+
 The other three kinds have a function each, from an answer of `fixed_duration_state` for `T`: the direction and the level `x`. `gap` is the distance from `x` to the next binary64 number,
 `T⁻` the binary64 number before `T`, and `err(R, b, c) = gap R T + ½ (|b| + |c|) R (T − T⁻)`.
 
 | Function | At every instant in `[0, T]` | At `T`, before the target is held |
 |---|---|---|
 | `velocity_jerk` | `\|a\| ≤ A` | the acceleration is `af` exactly, `J \|v − vf\| ≤ err(J, a0, af)` |
+| `velocity_skew` | `−l ≤ a ≤ A`, for a limit in each direction | as `velocity_jerk` |
 | `position_plain` | `\|a\| ≤ A`, `\|v\| ≤ V` | the speed is `vf` exactly, `A \|p − pf\| ≤ err(A, v0, vf)` |
 | `velocity_plain` | `\|a\| ≤ A` | `\|v − vf\| ≤ gap T` |
 
@@ -142,6 +147,13 @@ What is promised:
 | gives one joint the motion of another, or one motion too few | 2 |
 | changes a limit or a target before it asks | the question is stated number by number |
 
+### Limits that differ by direction
+
+A joint with such limits asks the solver for a limit in each direction, by position ([fixed-duration-general.md](fixed-duration-general.md#one-joint-with-different-limits-in-each-direction))
+or by velocity ([fixed-duration-state.md](fixed-duration-state.md#a-limit-for-each-direction)), with a jerk limit and all limits in the accepted range. Each limit is raised by itself to a start that is past it, as `plan` does
+(point 4 in [library-and-online-loop.md](library-and-online-loop.md#limits-for-each-direction)). No number stands for a missing one, so such a joint has no question then. Reason for asking its own solver only where the limits
+differ: a joint with equal limits keeps its answers, bit for bit, and its speed.
+
 ## A group with joints on a line
 
 `arrange(members, pace)` is what `plan_joints` calls. A member is an input and whether it has to stay on the line. With at most one such joint it is `together`, since one joint is always on
@@ -165,6 +177,9 @@ exact arithmetic. So no error of the target is a share of a limit, and states th
 off by less than that is off the exact line by as much, and no more, when the target is held.
 
 **The limits.** The reference's limit is the least `limit · den / |num|` over the joints on the line, rounded toward zero, for the speed (position control only), the acceleration and the jerk.
+Where the speed or acceleration limits of some joint on the line differ by direction, this is done for each direction of the reference, and a joint with `num < 0` runs the other way: its limit downwards counts for the reference upwards, and the
+other way round. If the limit downwards is left with 0, by rounding, the one upwards is 0 too: a lower limit of 0 would mean that both are the same. A 0 upwards alone stays, and is out of range for such limits. Where both come out the same, the reference has equal limits. Where the limits of one kind differ, every speed limit (in position control) and
+acceleration limit has to be there: if one is `1e9` or more, or infinite, also of the other kind or in both directions, the error is `LimitRange` without a joint, since no number stands for it there.
 
 What is promised:
 
@@ -176,8 +191,8 @@ What is promised:
    the accepted range with that number and breaks no rule without it, the error is `LimitRange`, and names no joint.
 4. The other errors are those of the group. Each joint is asked first whether it has a question at all.
 
-It follows, and is proved, that every joint on the line in position control keeps to its own speed limit with a relative `2·10⁻¹²`, as every other joint does. That its acceleration and jerk stay within its limits follows in
-the same way, and is tested.
+It follows, and is proved, that every joint on the line keeps to its own acceleration limit and, in position control, to its own speed limit with a relative `2·10⁻¹²`, as every other joint does, and where its limits differ by direction to each of them, with
+`1.4·10⁻¹²` of the larger one. That its jerk stays within its limit follows in the same way, and is tested.
 
 **Arriving in motion.** A state that was sampled is rounded. If the only motion that is as fast ends at a limit in motion, the rounded state can miss it by a hair, and the next possible duration is much
 later: the joint has to turn and come again. In 15,000 replans on the way to a target in motion this was so for 402 single joints (2.7%), and for 416 of 15,000 groups of three (2.8%). Then, and only then, the limits of the joints of the group are
@@ -189,6 +204,7 @@ It does not last for hundreds of replans of one motion, since each uses up some 
 | sends one of several joints that asked for the line another way, or lets it start later | 2 |
 | gives a slower motion on the line than there is | 1 |
 | plans the reference under its own limits only | the limits |
+| refuses a group because the limits of a joint differ by direction, or looks at the upper ones only, on a line or off it (`turned_away` and `upper_only` in [`tests/attacks/group_motion`](../tests/attacks/group_motion/src/uneven.rt)) | 3, and the limits of the joint |
 | gives the error `Line` to a group without two such joints | the error says that there are two |
 | gives the error `Line` for a joint with the numbers of the reference | 3 |
 | gives the error `Line` where only the number for a missing limit is in the way | 3 |
