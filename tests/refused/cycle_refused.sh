@@ -1,5 +1,5 @@
 #!/bin/bash
-# The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
+# The contracts of a following cycle in rattle/motion, and of the test in its raise.rt, against wrong programs: tests/refused/cycle_refused.sh
 # At the end, the same for the count of the search of rattle/ramps and for two answers of rattle/velocity.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
@@ -50,7 +50,7 @@ failed_goals() {
   python3 - "$keep/log" "$package" <<'PY'
 import re, sys
 log, package = open(sys.argv[1]).read(), sys.argv[2]
-names = set(re.findall(r"\b(?:motion|sample|near|cycles|plan)-[a-z_]+-returns[\w-]*", log))
+names = set(re.findall(r"\b(?:motion|sample|near|cycles|plan|raise)-[a-z_]+-returns[\w-]*", log))
 for file, line in re.findall(r"(proofs/\w+\.antt):(\d+)", log):
     above = open(f"{package}/{file}").read().split("\n")[:int(line)]
     answers = [m.group(1) for m in (re.match(r"(?:pub )?([a-z][\w-]*-[\w-]+) ", row) for row in above) if m]
@@ -77,6 +77,14 @@ refused() {
     fi
   fi
   restore
+}
+
+# next_package NAME: the trials from here on change this package.
+next_package() {
+  package=$1
+  rm -rf "$keep/src" "$keep/proofs"
+  cp -R "$package/src" "$package/proofs" "$keep"
+  accepted "$package as it is"
 }
 
 # accepted NAME: the package as changed before the call must pass.
@@ -214,11 +222,26 @@ sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, 
   "$package/proofs/Counting.antt"
 accepted "a search on enclosures that reports 1 wherever it stops without a word"
 
+# ---- The test that lets `plan` leave out the solve under raised limits (src/raise.rt).
+next_package motion
+# A motion of a third of the time saves enough, but does not arrive in a quarter of it.
+refused "a raise given up because nothing arrives in a quarter of the time" "raise-hopeless-returns" src/raise.rt \
+  "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 288230376151711744;"
+# The solver's row can be shorter than the least time by its rounding, so the bare 1024 / 1025 is not enough.
+refused "a raise given up at the bare share of the time" "raise-hopeless-returns" src/raise.rt \
+  "const SHARE: u64 = 1151796703139985410;" "const SHARE: u64 = 1151796703138937857;"
+refused "a raise given up because some motion arrives early enough" "raise-hopeless-returns" src/raise.rt \
+  "        Some(late) => late," "        Some(late) => !late,"
+refused "a raise given up where the enclosures do not tell" "raise-hopeless-returns" src/raise.rt \
+  "        Some(late) => late,
+        None => false," "        Some(late) => late,
+        None => true,"
+# The mirrored row starts and ends at the negated accelerations.
+refused "a length of the held motion that forgets the mirror" "raise-hopeless-returns" src/raise.rt \
+  "&if down { near::minus(ends) } else { ends }" "&ends"
+
 # ---- The motion of a joint in a group, in rattle/shared_motion.
-package=shared_motion
-rm -rf "$keep/src" "$keep/proofs"
-cp -R "$package/src" "$package/proofs" "$keep"
-accepted "shared_motion as it is"
+next_package shared_motion
 
 # Without a jerk limit the acceleration is that of the phase that begins (specs.coded), as for a joint on its own.
 refused "a sample with the acceleration of the phase that ends at a switch" "sample-sped-returns" src/sample.rt \
@@ -237,12 +260,6 @@ refused "a row with a phase of negative length" "sample-fills-returns" src/sampl
 " ""
 
 # ---- The counted search of rattle/ramps: its number is specs.probes of the word returned, and at most 93.
-next_package() {
-  package=$1
-  rm -rf "$keep/src" "$keep/proofs"
-  cp -R "$package/src" "$package/proofs" "$keep"
-  accepted "$package as it is"
-}
 next_package ramps
 
 refused "a search of ramps that does not add one per probe" "motion-search-returns-clause-count" src/motion.rt \
@@ -277,4 +294,4 @@ refused "plan that answers InvalidInput" "motion-plan-returns" src/motion.rt \
     // A quotient clearly below 7000"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 39 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 45 ]
