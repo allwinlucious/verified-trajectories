@@ -196,6 +196,7 @@ def python_wrapper(runs, calls=20000):
 # What main may be exceeded by. The same library gives the same count to the last instruction, and docs/performance.md has the times.
 MORE_INSTRUCTIONS, MORE_TIME = 0.02, 0.25
 LABEL = "slower-on-purpose"
+TITLE = "### The library next to main's"
 
 
 def guarded():
@@ -235,16 +236,32 @@ def verdict(faults, allowed):
                f"`{LABEL}` and run this job again.")
 
 
+def other_interface(allowed):
+    """The same where the calls of this program do not build with main's headers."""
+    text = "**Not compared: the interface differs.** `tools/library_speed.cpp` builds with the headers of the pull request and not with main's"
+    if allowed:
+        return 0, f"{text}. The pull request has the label `{LABEL}`, so this passes without a comparison."
+    return 1, f"{text}. Measure it by hand, then give the pull request the label `{LABEL}` and run this job again."
+
+
 def guard(folders, allowed, rounds, seed):
     kinds, sides = list(guarded()), ("main", "here")
     libraries = {side: folder.resolve() for side, folder in zip(sides, folders)}
     results = {(kind, side): {"ns": []} for kind, _ in kinds for side in sides}
     with tempfile.TemporaryDirectory() as work:
         programs = {}
-        for side, folder in libraries.items():
+        for side, folder in reversed(libraries.items()):  # here first: what builds here and not for main shows another interface
             programs[side] = Path(work) / side
-            subprocess.run(["g++", *FLAGS, "-DWITHOUT_RUCKIG", "-Wall", "-Werror", f"-I{folder}/include", str(ROOT / "tools/library_speed.cpp"),
-                            str(folder / "libmotion.so"), "-o", str(programs[side])], check=True)
+            built = subprocess.run(["g++", *FLAGS, "-DWITHOUT_RUCKIG", "-Wall", "-Werror", f"-I{folder}/include",
+                                    str(ROOT / "tools/library_speed.cpp"), str(folder / "libmotion.so"), "-o", str(programs[side])],
+                                   capture_output=True, text=True)
+            if built.returncode:
+                print(built.stderr, file=sys.stderr)
+                if side == "here":
+                    sys.exit("tools/library_speed.cpp does not build with the headers and the library next to it")
+                code, sentence = other_interface(allowed)
+                print(f"{TITLE}\n\n{sentence}")
+                return code
 
         def run(kind, cases, side, rounds, *before):
             done = subprocess.run([*before, str(programs[side]), *map(str, kind), str(rounds), str(cases), str(seed)], capture_output=True,
@@ -259,7 +276,7 @@ def guard(folders, allowed, rounds, seed):
             out, report = run(kind, cases, side, 0, "valgrind", "--tool=callgrind", "--collect-atstart=no", "--callgrind-out-file=/dev/null")
             results[kind, side].update(
                 instructions=int(re.search(r"Collected : (\d+)", report)[1]) / out["calls"], answers=out["answers"],
-                all_refused=out["refused"] == out["calls"])
+                refused=out["refused"], all_refused=out["refused"] == out["calls"])
 
         for number in range(rounds):  # before the counting, while nothing else runs here
             for kind, cases in kinds:
@@ -270,7 +287,7 @@ def guard(folders, allowed, rounds, seed):
                         sys.exit(f"{side}, {kind}: another answer to the same moves")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             list(pool.map(count, itertools.product(sorted(kinds, key=lambda k: -k[0][1]), sides)))
-    rows, faults = [], []
+    rows, faults, uneven = [], [], 0
     for kind, _ in kinds:
         main, here = (results[kind, side] for side in sides)
         for side, result in zip(sides, (main, here)):
@@ -278,20 +295,26 @@ def guard(folders, allowed, rounds, seed):
                 sys.exit(f"{side}, {kind}: another answer under valgrind than without it, so its count means nothing")
         faults.append(judge(main, here))
         other = sum(a != b for a, b in itertools.zip_longest(main["answers"], here["answers"]))
+        bits = f"{other} of {len(main['answers'])}" if other else "same"
+        if main["refused"] != here["refused"]:
+            uneven += 1
+            bits += f"; **refused calls: {main['refused']} on main, {here['refused']} here**"
         fast, now = min(main["ns"]), min(here["ns"])
         what, joints, start, limits = kind
         name = {"plan": "plan", "sample": "sample", "follow": "cycle that follows", "replan": "cycle that plans"}[what]
         rows.append(f"| {name} | {joints} | {dict(rest='rest', moving='in motion', through='in motion, target too')[start]} | "
                     f"{'yes' if limits == 'jerk' else 'no'} | {main['instructions']:,.0f} | {here['instructions']:,.0f} | "
                     f"{here['instructions'] / main['instructions'] - 1:+.2%} | {fast / 1e3:.3f} | {now / 1e3:.3f} | {now / fast - 1:+.1%} | "
-                    f"{f'{other} of ' + str(len(main['answers'])) if other else 'same'} | {f'**{faults[-1]}**' if faults[-1] else ''} |")
+                    f"{bits} | {f'**{faults[-1]}**' if faults[-1] else ''} |")
     code, sentence = verdict(faults, allowed)
+    if uneven:
+        sentence += f" In {uneven} kinds of calls the two libraries refuse different numbers of calls, and a refused call is cheap."
     sums = [hashlib.sha256((folder / "libmotion.so").read_bytes()).hexdigest()[:12] for folder in folders]
-    print(f"### The library next to main's\n\n{sentence}\n\n"
+    print(f"{TITLE}\n\n{sentence}\n\n"
           f"Per call: instructions, and the time of the fastest of {rounds} rounds. More than {MORE_INSTRUCTIONS:.0%} more instructions fail, and "
           f"{MORE_TIME:.0%} more time if every round was slower than all of main's. Only the label `{LABEL}` lets either pass. "
           f"`libmotion.so` of main: `{sums[0]}`, here: `{sums[1]}`.\n\n"
-          "| Call | Joints | Start | Jerk limit | Instructions, main | here | change | Time, main [µs] | here | change | Bits of the answers | |\n"
+          "| Call | Joints | Start | Jerk limit | Instructions, main | here | change | Time, main [µs] | here | change | Other bits in the answers | |\n"
           "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---|---|\n" + "\n".join(rows))
     return code
 

@@ -171,10 +171,11 @@ template <size_t N> struct Versions : Moves<N> {
             const bool ok = (N == 1 ? motion_duration(&singles[i], &span.last)
                                     : motion_moves_duration(plans[i].data(), N, &span)) == MOTION_OK;
             digest(ok ? span.last : -1);
-            for (double part : {0.25, 0.5, 0.75}) {
+            if (sample) for (const motion_state &s : states[i]) digest(s);
+            else for (double part : {0.25, 0.5, 0.75}) {
                 std::array<motion_state, N> s{};
-                if (!sample) sampled(singles[i], plans[i], span.last * part, s);
-                for (size_t k = 0; k < N; ++k) digest(sample ? states[i][k] : s[k]);
+                sampled(singles[i], plans[i], span.last * part, s);
+                for (const motion_state &q : s) digest(q);
             }
         }
     }
