@@ -223,11 +223,12 @@ pub fn blur(s: &Sums, g: f64) -> f64 {
 }
 
 /// The end of the levels without a motion, or 0. `hair` is more than twice by how much it may be off, `sure` whether it is certain that
-/// there is one or none.
+/// there is one or none, and `past` a level surely behind it, at most the acceleration limit.
 #[derive(Copy, Clone, Drop)]
 struct Gap {
     end: f64,
     hair: f64,
+    past: f64,
     sure: bool,
 }
 
@@ -238,7 +239,12 @@ fn gap_of(s: &Sums, v: &View) -> Gap {
         return gap_exact(s, v);
     }
     let end = gap(v);
-    Gap { end, hair: if end > 0.0 { blur(s, end) } else { 0.0 }, sure: true }
+    if end > 0.0 {
+        let hair = blur(s, end);
+        Gap { end, hair, past: min(end + hair, v.cap), sure: true }
+    } else {
+        Gap { end: 0.0, hair: 0.0, past: 0.0, sure: true }
+    }
 }
 
 /// The same where the difference nearly cancels. It is 0 where the squares of the accelerations are twice the change of speed.
@@ -247,13 +253,14 @@ fn gap_exact(s: &Sums, v: &View) -> Gap {
     let d = subtract(sqr(v.b), exact(s, v).e).high;
     if d > 1e-26 * s.mass {
         let end = d.sqrt();
-        return Gap { end, hair: max(1e-10 * end, 1e-26 * s.mass / end), sure: true };
+        let hair = max(1e-10 * end, 1e-26 * s.mass / end);
+        return Gap { end, hair, past: min(end + hair, v.cap), sure: true };
     }
     let a = two_sum(s.q0.high, s.q1.high);
     let c = two_sum(s.u.high, -s.w.high);
     let c = if c.high < 0.0 { neg(c) } else { c };
     let whole = (s.u.low == 0.0) & (s.w.low == 0.0) & (s.q0.low == 0.0) & (s.q1.low == 0.0);
-    Gap { end: 0.0, hair: 0.0, sure: (d < -1e-26 * s.mass) | (whole & (a.high == 2.0 * c.high) & (a.low == 2.0 * c.low)) }
+    Gap { end: 0.0, hair: 0.0, past: 0.0, sure: (d < -1e-26 * s.mass) | (whole & (a.high == 2.0 * c.high) & (a.low == 2.0 * c.low)) }
 }
 
 /// Whether rounding may decide if the target's acceleration lies within the gap, or if there is one.
@@ -333,8 +340,8 @@ pub fn onward(s: &Sums, v: View, from: f64) -> (View, Stretch) {
 /// The same where the joint waits.
 #[inline(always)]
 fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
-    let Gap { end: g, hair, sure: known } = gap_of(s, &v);
-    let lens = (g > 0.0) & (from < -g - hair);
+    let Gap { end: g, hair, past: behind, sure: known } = gap_of(s, &v);
+    let lens = (g > 0.0) & (from < -behind);
     let (q, sure) = crest(s, &v, if lens { g } else { 0.0 }, -from);
     // A turn that is not certain, but at a level next to 0: its way is shorter than the target's.
     let small = v.r.abs() + v.e + 1e-14 * s.mass;
@@ -344,7 +351,8 @@ fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
     if q > 0.0 {
         let (x, sure, next) = past(s, &v, -q, false);
         at.near |= next;
-        if !sure {
+        // -q is off by a share of 1e-9 at most, and the way at the turn by less than this.
+        if !sure | (x.abs() <= 1e-20 * (s.size + s.mass * (v.cap + v.e / v.cap))) {
             at.why = why::TIE;
         }
         if x < 0.0 {
@@ -364,7 +372,7 @@ fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
     }
     if x < 0.0 {
         at.shut = true;
-        at.to = -g - hair;
+        at.to = -behind;
         return (v, at);
     }
     let (x, sure, next) = past(s, &v, g, true);
@@ -372,7 +380,7 @@ fn waiting(s: &Sums, v: View, from: f64) -> (View, Stretch) {
     if !sure {
         at.why = why::TIE;
     }
-    at.from = g + hair;
+    at.from = behind;
     if x < 0.0 {
         let (other, sure) = read(s, !v.down);
         if !sure {
@@ -481,7 +489,7 @@ pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
     if !lens && (x.abs() <= end) {
         return (v, Stretch { from: y, to: y, first, shut: at_gap, ends: 1, why: doubt, near: false });
     }
-    let (v, mut at) = onward(s, v, if at_gap { y + g.hair } else { y });
+    let (v, mut at) = onward(s, v, if at_gap { g.past } else { y });
     at.first = first;
     // The end moves by the root of a raise where the speeds are those of the one ramp.
     at.near |= next | (up.e <= 7.275957614183426e-12 * (up.l.abs() + up.r.abs())) | (v.e <= 7.275957614183426e-12 * (v.l.abs() + v.r.abs()));
@@ -490,22 +498,23 @@ pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
 }
 
 /// A function whose root is the unknown of a motion, at a guess of it: the value, off by less than `off`, the slope, a
-/// bound of half the second derivative from there on, the length of the motion, and e = r - l.
+/// bound of half the second derivative up to `reach` from there, the length that the root's error is measured in, and e = r - l.
 #[derive(Copy, Clone, Drop)]
 pub struct At {
     f: Pair,
     slope: f64,
     bend: f64,
     off: f64,
+    reach: f64,
     long: f64,
     e: f64,
 }
 
-/// The guess less f / slope, and whether that is within 2^-60 of the motion's length of the root.
+/// The guess less f / slope, and whether that is within 2^-59 of `long` of the root.
 #[inline(always)]
 pub fn near(x: f64, at: &At) -> (Pair, bool) {
     let step = at.f.high / at.slope;
-    let good = (at.slope > 0.0) && (at.bend * step * step + at.off <= 8.673617379884035e-19 * at.slope * at.long);
+    let good = (at.slope > 0.0) && (at.bend * step * step + at.off <= 8.673617379884035e-19 * at.slope * at.long) & (step.abs() <= min(at.reach, 0.001 * at.long));
     (two_sum(x, -step), good)
 }
 
@@ -522,6 +531,7 @@ pub fn at_free(s: &Sums, v: &View, x: f64) -> At {
         slope: (4.0 * t.high + 2.0 * c.high) * x - 2.0 * v.x2,
         bend: 6.0 * t.high + c.high.abs(),
         off: TINY * ((t.high + 4.0 * s.mass) * t.high + 2.0 * (s.size + v.x2.abs()) * x + s.mass * (2.0 * v.e + TINY * s.mass)),
+        reach: 0.001 * x,
         long: 2.0 * x - (v.b - v.f),
         e: e.e.high,
     }
@@ -540,6 +550,7 @@ pub fn at_held(s: &Sums, v: &View, y: f64) -> At {
         slope: 2.0 * y * (square.high + sum.high + 2.0 * t.high) + 2.0 * a * (2.0 * v.r + 3.0 * t.high),
         bend: square.high + sum.high.abs() + 6.0 * t.high + 6.0 * a * y.abs(),
         off: TINY * ((s.mass + t.high) * (square.high + s.mass + t.high) + 2.0 * a * y.abs() * (2.0 * s.mass + t.high) + a * (s.size + v.x2.abs())),
+        reach: 0.001 * a,
         long: 2.0 * y + a + (v.e + t.high) / a - (v.b - v.f),
         e: e.e.high,
     }
@@ -558,6 +569,7 @@ pub fn at_both(s: &Sums, v: &View, m: f64) -> At {
         slope: 2.0 * m + square.high,
         bend: 1.0,
         off: TINY * ((square.high + m.abs()) * m.abs() + square.high * s.mass + 2.0 * s.mass * s.mass + a * (s.size + v.x2.abs())),
+        reach: square.high + m.abs(),
         long: 2.0 * m - sum.high + a * (2.0 * a + v.f - v.b),
         e: e.e.high,
     }
@@ -603,11 +615,45 @@ fn over_twice(x: Pair, y: Pair) -> Pair {
     quick_two_sum(q, left.high / (2.0 * y.high))
 }
 
-/// Whether the level y, off by a few roundings of `size`, is surely one of the stretch.
+/// Whether the level y, off by a few roundings of `size`, is surely one of the stretch, and below the speed limit with the speed m.
 #[inline(always)]
-fn inside(at: &Stretch, y: f64, size: f64) -> bool {
+fn inside(s: &Sums, at: &Stretch, y: f64, m: f64, size: f64) -> bool {
     let hair = 1e-15 * size;
-    (y - at.from >= hair) & (!at.shut | (at.to - y >= hair))
+    let top = s.speed.high;
+    (y - at.from >= hair) & (!at.shut | (at.to - y >= hair)) & ((y <= -hair) | (top - m >= 2.0 * (y.abs() + size) * hair + 1e-15 * (s.mass + top)))
+}
+
+/// The time of the motion without a hold whose peaks have the sum x, up to a rounding, and whether it is surely the fastest.
+#[inline(always)]
+fn free(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool) {
+    let f = at_free(s, v, x);
+    let (z, good) = near(x, &f);
+    let q = f.e / z.high;
+    let p = 0.5 * (z.high + q);
+    let y = 0.5 * (z.high - q);
+    let size = p + f.long;
+    (scale(z, 2.0), good & inside(s, at, y, v.r + y * y, size) & (v.cap - p >= 1e-15 * size))
+}
+
+/// The same with a hold at the first peak and the last peak x.
+#[inline(always)]
+fn held(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool) {
+    let f = at_held(s, v, x);
+    let (z, good) = near(x, &f);
+    let y = z.high;
+    let size = y.abs() + f.long;
+    let hair = 1e-15 * size;
+    let over = f.e + y * y - v.cap * v.cap;
+    (long_held(s, v, x, z), good & inside(s, at, y, v.r + y * y, size) & (v.cap - y >= hair) & (over >= 2.0 * y.abs() * hair + 1e-15 * (v.cap * v.cap + f.e)))
+}
+
+/// The same with holds at both peaks and the speed x between them.
+#[inline(always)]
+fn both(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool) {
+    let (n, good) = near(x, &at_both(s, v, x));
+    let m = n.high;
+    let hair = 1e-15 * (s.mass + s.speed.high + m.abs());
+    (long_both(s, v, n), good & !at.shut & (m - v.r - v.cap * v.cap >= hair) & (s.speed.high - m >= hair))
 }
 
 /// The time of the fastest motion with the first and the last ramp in full, so longer by b - f. None if the root is
@@ -625,19 +671,11 @@ pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<P
         return None;
     }
     let (time, good) = if root.kind == FREE {
-        let f = at_free(s, v, x);
-        let (z, good) = near(x, &f);
-        let q = f.e / z.high;
-        let p = 0.5 * (z.high + q);
-        (scale(z, 2.0), good & inside(at, 0.5 * (z.high - q), p + f.long) & (p <= v.cap))
+        free(s, v, at, x)
     } else if root.kind == HELD {
-        let f = at_held(s, v, x);
-        let (z, good) = near(x, &f);
-        let y = z.high;
-        (long_held(s, v, x, z), good & inside(at, y, y.abs() + f.long) & (y <= v.cap) & (f.e + y * y >= v.cap * v.cap))
+        held(s, v, at, x)
     } else if root.kind == BOTH {
-        let (n, good) = near(x, &at_both(s, v, x));
-        (long_both(s, v, n), good & !at.shut & (x - v.r >= v.cap * v.cap + 1e-15 * s.mass))
+        both(s, v, at, x)
     } else {
         let (time, good) = least_cruise(s, v);
         (time, good & !at.shut)
