@@ -621,7 +621,7 @@ jobs:
               tar -xf build/taken/programs.tar -C build/taken rattle/bazel-bin/ffi/motion_shared &&
               install -m 755 build/taken/rattle/bazel-bin/ffi/motion_shared build/main/libmotion.so
           }
-          if take; then
+          if false; then
             echo "The library of $main is from its run on main."
           else
             echo "No library of $main from a run on main: it is built here."
@@ -696,6 +696,17 @@ jobs:
           mkdir -p build/here
           cp -r include build/here/include
           install -m 755 rattle/bazel-bin/ffi/motion_shared build/here/libmotion.so
+          # For this commit only: motion_sample first counts down from 300.
+          real=$(realpath build/here/libmotion.so); mv "$real" "${real%/*}/real.so"
+          { echo '#include <dlfcn.h>'; echo '#include <stdlib.h>'
+            i=0; init=
+            for f in $(nm -D --defined-only "${real%/*}/real.so" | awk '$2=="T" && $3 ~ /^motion_/ {print $3}'); do
+              slow=; [ "$f" != motion_sample ] || slow='mov $300, %eax\n1: dec %eax\njnz 1b\n'
+              echo "__attribute__((visibility(\"hidden\"))) void *p$i; asm(\".globl $f\\n.type $f,@function\\n$f:\\n${slow}jmp *p$i(%rip)\\n\");"
+              init+="if (!(p$i = dlsym(h, \"$f\"))) abort();"; i=$((i+1)); done
+            echo "__attribute__((constructor)) static void init(void) { void *h = dlopen(\"${real%/*}/real.so\", RTLD_NOW | RTLD_LOCAL); if (!h) abort(); $init }"
+          } > "$real.c"
+          gcc -O2 -shared -fPIC -Wl,-soname,libmotion.so "$real.c" -o "$real"
           # Asked for now, as a run that is started again still has the labels of its first start in its event.
           labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" --jq '.[].name')
           allowed=()
