@@ -1,7 +1,7 @@
 """Every relative link, image, srcset target and heading anchor in the repository's Markdown must resolve, and the
 README shows the library's Python example as it is. A page that is not in the list is refused, and so is a notes file."""
+import os
 import re
-import subprocess
 import unittest
 from pathlib import Path
 
@@ -23,6 +23,15 @@ KNOWN_PAGES = {
 }
 MD_LINK = re.compile(r"""\]\(([^()\s]+)\)""")
 ATTRIBUTE = re.compile(r'(?<![-\w])(src|srcset|href)="([^"]+)"')
+
+
+def files():
+    """Every file below the root, but for what the .gitignore files leave out. Needs no git and no repository."""
+    for folder, folders, names in os.walk(ROOT):
+        folders[:] = [f for f in folders
+                      if f not in (".git", ".lake", ".dev-state", "__pycache__", "build") and not f.startswith("bazel-")]
+        for name in names:
+            yield (Path(folder) / name).relative_to(ROOT).as_posix()
 
 
 def references(text):
@@ -61,11 +70,11 @@ class DocLinks(unittest.TestCase):
                         self.assertIn(anchor, anchors(target))
 
     def test_no_new_pages_or_notes_files(self):
-        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
-        pages = {f for f in tracked if f.lower().endswith(".md")}
+        found = list(files())
+        pages = {f for f in found if f.lower().endswith(".md")}
         self.assertEqual(pages - KNOWN_PAGES, set(), "a new page: put the fact into a page there is")
         self.assertEqual(KNOWN_PAGES - pages, set(), "a page that is gone: take it off the list")
-        notes = [f for f in tracked if re.search(r"(^|[/_.-])(notes?|todo|journal)([/_.-]|$)", f, re.I)]
+        notes = [f for f in found if re.search(r"(^|[/_.-])(notes?|todo|journal)([/_.-]|$)", f, re.I)]
         self.assertEqual(notes, [], "no notes files")
 
     def test_readme_shows_the_library_example_that_ci_runs(self):
