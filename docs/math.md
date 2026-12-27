@@ -616,6 +616,14 @@ enough, or cannot help getting too far) and the part of the table of chapter 3 t
 are blocked in one way have no hole.** So a search over the words finds the last binary64 number that is blocked in this way, and
 the search goes on with the next. No possible duration is skipped, and a way once left does not come back.
 
+One joint that is blocked is enough to go on, and the others need not be solved for that `T`. So where no joint of the group has
+a jerk limit in position control, the one that takes longest alone, by a rough formula in floating point, is asked first. That
+can change how often the joints are asked, but not the common duration or the motions: such a joint has no answer at any number that
+it skips (`one_stretch` in [`Blocked`](../rattle/fixed_duration_state/proofs/Blocked.antt)), so every order stops at the first
+number at which all have one. With a jerk limit a joint can skip a number at which it would have had an answer, a little before the
+first possible `T`. Next to a jump two orders then give durations that are far apart, so those groups are asked in the order of
+their joints.
+
 For equal limits, in terms of the level `y`:
 
 | Part | Where | Blocked |
