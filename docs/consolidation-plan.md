@@ -45,8 +45,7 @@ The trial keeps both open: `//velocity` and `//position_jerk` are untouched, and
 | The library | `library-and-online-loop`, `limits-and-durations` | |
 | Accepted input and errors | the "Inputs" and "Accepted input range and errors" sections of all of the above | one table of ranges and error codes |
 
-`spec/blend.md` is not the spec of any shipped code (its input section says "not yet implemented"). It moves to
-`docs/blends.md` with `docs/blend-astra.md`.
+`spec/blend.md` was not the spec of any shipped code. It is `docs/blends.md` now; `docs/blend-astra.md` is still a page of its own.
 
 Each section of the one-axis chapter ends with the name of its Lean `model` theorem. The statement that
 `specs/Motion.antt` gives in AnTT is that theorem, so the spec no longer needs a paragraph on how the two relate.

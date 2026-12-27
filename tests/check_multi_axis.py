@@ -5,6 +5,10 @@
 
 Every number of an answer is read as the binary64 value it prints and compared as an exact fraction. The
 one-axis optimum comes from the same exact comparison that checks rattle/position_jerk.
+
+A case is `id together|straight n` and for each axis `distance v_max a_max j_max`. The answer is `id ok n` and for each
+axis `r h c k`, the phases r h r c r h r with the jerks k 0 -k 0 -k 0 k, or `id ErrorInvalidInput 0` or
+`id ErrorTrajectoryDuration 0`.
 """
 import math
 import random
