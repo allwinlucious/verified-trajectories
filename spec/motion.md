@@ -379,7 +379,7 @@ the calls of the library "at every instant" means in the proofs:
 | Call | acceleration, and speed in position control | change of the acceleration, with a jerk limit |
 |---|---|---|
 | `plan`, `replan`, `stop`, `plan_axes`, and a joint of `plan_joints` with a motion of its own | every rational time from the start on, and every sample | between any two rational times from the start on and before the end |
-| the same calls on a way back (chapter 4) | every rational time before its end | no clause for the change; the jerk that `jerk` gives is `j_max`, `−j_max` or 0 |
+| the same calls on a way back (chapter 4) | every rational time before its end | no clause for the change; the jerk that `jerk` gives is `±j_max`, for a joint that follows on a line its share of that of the line, or 0 |
 | a joint of `plan_joints` in a group in motion (chapter 5) | every rational time after the start | between any two rational times after the start and before the end |
 | the controllers (chapter 6) and `protective_stop` (chapter 7) | every commanded state, and the motion that is followed as above | the motion that is followed, as above |
 
@@ -1041,12 +1041,12 @@ one. An error is returned only where going on is not allowed, and the motion hel
 If the caller passes back what it was given, the time that is left shrinks by at least `δ` in every cycle, so the joint arrives
 when the first motion would have, or before; rounding can add one cycle.
 
-What `replan` answers keeps to the limits of the new input as a motion of `plan` does, also on a way back, and each limit by itself
-where they differ by direction. For a kept motion this holds if the motion held did so for the input held, as every motion of
-`plan` and `replan` does.
+What `replan` answers keeps to the limits of the new input with the bounds of the table in chapter 3, on a way back with those of
+chapter 4, and to each limit by itself where they differ by direction (chapter 9). For a kept motion this holds if the motion held
+did so for the input held, as every motion of `plan` and `replan` does.
 
-Calling `plan` in every cycle has no such promise of arriving: each state is rounded again, which uses up the room of *a start next to a jump*, and
-near a jump of the least time (chapter 3) the joint may never arrive.
+Calling `plan` in every cycle has no such promise of arriving: each state is rounded again, which uses up the room of *a start next
+to a jump*, and near a jump of the least time (chapter 3) the joint may never arrive.
 
 `δ` is the nominal cycle time, the same number in every call. A measured one, or a measured state, makes every cycle a new start,
 and nothing is promised about when that arrives.
