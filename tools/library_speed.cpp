@@ -1,21 +1,362 @@
-// Times motion_plan and motion_sample of include/motion.h in one process. Used by tools/library_speed.py.
+// Times the C interface of the library in one process, alone or next to Ruckig's C++ interface. Used by tools/library_speed.py.
+//     library_speed compare (plan | sample | loop) JOINTS (rest | moving | through) (jerk | nojerk) ROUNDS CASES SEED
+// gives both the same seeded moves, in alternating rounds after a warm-up, and prints one JSON object. It fails if a timed call
+// gives an error, or if a cycle that should follow plans or the other way round. `moving` starts in motion
+// and ends at rest, `through` starts and ends in motion. Only cases that both answer are timed, and the others are counted.
 //     library_speed RUNS REPS < cases       a case: KIND CONTROL p v a  p v a  v_max a_max j_max
 // Prints for each kind, in one row per run: KIND CASES plan_ns sample_ns, and once: KIND slowest_plan_ns
 // (the slowest case, each case at its fastest of the runs, so that interruptions do not count).
 #include <algorithm>
-#include <chrono>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <map>
+#include <random>
 #include <string>
 #include <vector>
+#include <ruckig/ruckig.hpp>
 #include "motion.h"
+#include "motion_joints_controller.h"
 
+// The raw clock: under WSL the other one is sped up or slowed down by some percent while the time is being corrected.
 static double now() {
-    return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC_RAW, &t);
+    return 1e9 * t.tv_sec + t.tv_nsec;
+}
+
+static double sum = 0, clock_ns = 0;  // sum keeps the answers from being removed; clock_ns is the cost of reading the clock
+
+static void use(double p, double v, double a) { sum += p + v + a; }
+
+// The calls of one side: per round the mean and the median call, and each call at its fastest round.
+struct Side {
+    std::vector<double> means, medians, best, round;
+    double worst_seen = 0;
+    void add(double ns) { round.push_back(std::max(0.0, ns - clock_ns)); }
+    void end(bool warm_up, double mean) {
+        if (!warm_up) {
+            double total = 0;
+            for (double x : round) total += x;
+            means.push_back(mean > 0 ? mean : total / round.size());
+            if (best.empty()) best = round;
+            for (size_t i = 0; i < round.size(); ++i) best[i] = std::min(best[i], round[i]);
+            std::sort(round.begin(), round.end());
+            medians.push_back(round[round.size() / 2]);
+            worst_seen = std::max(worst_seen, round.back());
+        }
+        round.clear();
+    }
+    void print(const char *name) {
+        std::sort(best.begin(), best.end());
+        std::printf(", \"%s\": {\"calls\": %zu, \"mean_ns\": [", name, best.size());
+        for (size_t i = 0; i < means.size(); ++i) std::printf("%s%.2f", i ? ", " : "", means[i]);
+        std::printf("], \"median_ns\": [");
+        for (size_t i = 0; i < medians.size(); ++i) std::printf("%s%.0f", i ? ", " : "", medians[i]);
+        std::printf("], \"p99_ns\": %.0f, \"slowest_ns\": %.0f, \"slowest_seen_ns\": %.0f}",
+                    best[best.size() - 1 - best.size() / 100], best.back(), worst_seen);
+    }
+};
+
+// The whole pass gives the mean, without the clock; a second pass gives each call.
+template <class Call> static void pass(Side &side, size_t count, bool warm_up, Call call) {
+    const double start = now();
+    for (size_t i = 0; i < count; ++i) call(i);
+    const double mean = (now() - start) / count;
+    for (size_t i = 0; i < count; ++i) {
+        const double t0 = now();
+        call(i);
+        side.add(now() - t0);
+    }
+    side.end(warm_up, mean);
+}
+
+struct Durations {
+    size_t same = 0, longer = 0, shorter = 0;  // the library's, next to Ruckig's, to 1e-9 of it
+    double largest = 0;
+    bool add(double here, double ruckig) {
+        const double off = (here - ruckig) / std::max(1e-3, ruckig);
+        ++(std::fabs(off) <= 1e-9 ? same : off > 0 ? longer : shorter);
+        largest = std::max(largest, std::fabs(off));
+        return std::fabs(off) <= 1e-9;
+    }
+    void print(const char *name = "durations") const {
+        std::printf(", \"%s\": {\"same\": %zu, \"longer\": %zu, \"shorter\": %zu, \"largest_relative\": %.3g}", name, same,
+                    longer, shorter, largest);
+    }
+};
+
+template <size_t N> struct Move {
+    std::array<motion_joint, N> joints;
+    ruckig::InputParameter<N> ruckig;
+};
+
+template <size_t N> struct Compare {
+    std::mt19937_64 random;
+    double draw(double low, double high) { return low + (high - low) * ((random() >> 11) * 0x1p-53); }
+
+    Move<N> move(const std::string &start, bool jerk) {
+        Move<N> m;
+        for (size_t i = 0; i < N; ++i) {
+            motion_joint &q = m.joints[i];
+            q = motion_joint{};
+            q.mode = MOTION_TIME, q.control = MOTION_POSITION;
+            q.limits.v_max = draw(0.5, 3), q.limits.a_max = draw(1, 10), q.limits.j_max = draw(10, 100);
+            q.current.p = draw(-3, 3), q.target.p = draw(-3, 3);
+            if (start != "rest") do {
+                q.current.v = draw(-.8, .8) * q.limits.v_max;
+                q.current.a = jerk ? draw(-.8, .8) * q.limits.a_max : 0;
+            } while (std::fabs(q.current.v + q.current.a * std::fabs(q.current.a) / (2 * q.limits.j_max)) > .99 * q.limits.v_max);
+            if (start == "through") q.target.v = draw(-.8, .8) * q.limits.v_max;
+            if (!jerk) q.limits.j_max = INFINITY;
+            m.ruckig.current_position[i] = q.current.p, m.ruckig.current_velocity[i] = q.current.v;
+            m.ruckig.current_acceleration[i] = q.current.a, m.ruckig.target_position[i] = q.target.p;
+            m.ruckig.target_velocity[i] = q.target.v, m.ruckig.target_acceleration[i] = 0;
+            m.ruckig.max_velocity[i] = q.limits.v_max, m.ruckig.max_acceleration[i] = q.limits.a_max;
+            if (jerk) m.ruckig.max_jerk[i] = q.limits.j_max;
+        }
+        return m;
+    }
+
+    static motion_input single(const motion_joint &q) { return motion_input{q.control, q.current, q.target, q.limits}; }
+
+    void plan_or_sample(bool sample, const std::string &start, bool jerk, int rounds, size_t cases) {
+        ruckig::Ruckig<N> otg;
+        std::vector<Move<N>> moves;
+        std::vector<std::array<motion_move, N>> plans;
+        std::vector<ruckig::Trajectory<N>> trajectories;
+        std::vector<double> times;
+        std::vector<motion_input> inputs;
+        std::vector<motion_trajectory> singles;
+        size_t only_here = 0, only_ruckig = 0, neither = 0;
+        Durations durations;
+        double off = 0;
+        for (size_t i = 0; i < cases; ++i) {
+            Move<N> m = move(start, jerk);
+            std::array<motion_move, N> plan{};
+            motion_trajectory one{};  // for one joint the call that is timed is motion_plan
+            const motion_input in = single(m.joints[0]);
+            ruckig::Trajectory<N> trajectory;
+            const auto status = N == 1 ? motion_plan(&in, &one)
+                                       : motion_plan_joints(m.joints.data(), N, nullptr, plan.data(), N, nullptr, nullptr);
+            const bool here = status == MOTION_OK;
+            const bool there = int(otg.calculate(m.ruckig, trajectory)) >= 0;
+            if (!here || !there) { ++(here ? only_here : there ? only_ruckig : neither); continue; }
+            motion_span span;
+            if ((N == 1 ? motion_duration(&one, &span.last) : motion_moves_duration(plan.data(), N, &span)) != MOTION_OK)
+                std::exit(1);
+            durations.add(span.last, trajectory.get_duration());
+            const double t = span.last * draw(0, 1);
+            if (sample && std::fabs(span.last - trajectory.get_duration()) <= 1e-9) {
+                std::array<double, N> p, v, a;
+                trajectory.at_time(t, p, v, a);
+                for (size_t k = 0; k < N; ++k) {
+                    motion_state s;
+                    if ((N == 1 ? motion_sample(&one, t, &s) : motion_move_sample(&plan[k], t, &s)) != MOTION_OK) std::exit(1);
+                    off = std::max(off, std::fabs(s.p - p[k]));
+                }
+            }
+            moves.push_back(m), times.push_back(t), inputs.push_back(in);
+            if (sample) plans.push_back(plan), singles.push_back(one), trajectories.push_back(trajectory);
+        }
+        std::vector<std::array<motion_axis, N>> axes(moves.size());
+        for (size_t i = 0; i < moves.size(); ++i)
+            for (size_t k = 0; k < N; ++k)
+                axes[i][k] = motion_axis{moves[i].joints[k].current.p, moves[i].joints[k].target.p, moves[i].joints[k].limits};
+
+        Side here, there, at_rest;
+        const bool with_axes = !sample && N > 1 && start == "rest" && jerk;
+        size_t errors = 0;  // a call that fails leaves its answer unwritten, so only the others are used
+        auto library = [&](size_t i) {
+            if (sample) {
+                for (size_t k = 0; k < N; ++k) {
+                    motion_state s;
+                    const auto status = N == 1 ? motion_sample(&singles[i], times[i], &s)
+                                               : motion_move_sample(&plans[i][k], times[i], &s);
+                    if (status == MOTION_OK) use(s.p, s.v, s.a);
+                    else ++errors;
+                }
+            } else if (N == 1) {
+                motion_trajectory out;
+                if (motion_plan(&inputs[i], &out) == MOTION_OK) sum += out.row;
+                else ++errors;
+            } else {
+                std::array<motion_move, N> out;
+                if (motion_plan_joints(moves[i].joints.data(), N, nullptr, out.data(), N, nullptr, nullptr) == MOTION_OK)
+                    sum += out[N - 1].shared;
+                else ++errors;
+            }
+        };
+        auto axes_call = [&](size_t i) {
+            std::array<motion_trajectory, N> out;
+            if (motion_plan_axes(axes[i].data(), N, 0, out.data(), N) == MOTION_OK) sum += out[N - 1].row;
+            else ++errors;
+        };
+        Durations axes_durations;
+        ruckig::Trajectory<N> planned;
+        for (size_t i = 0; with_axes && i < moves.size(); ++i) {
+            std::array<motion_trajectory, N> out;
+            double longest = 0, seconds;
+            if (motion_plan_axes(axes[i].data(), N, 0, out.data(), N) != MOTION_OK) std::exit(1);
+            for (const auto &q : out) {
+                if (motion_duration(&q, &seconds) != MOTION_OK) std::exit(1);
+                longest = std::max(longest, seconds);
+            }
+            if (int(otg.calculate(moves[i].ruckig, planned)) < 0) std::exit(1);
+            axes_durations.add(longest, planned.get_duration());
+        }
+        auto other = [&](size_t i) {
+            if (sample) {
+                std::array<double, N> p, v, a;
+                trajectories[i].at_time(times[i], p, v, a);
+                for (size_t k = 0; k < N; ++k) use(p[k], v[k], a[k]);
+            } else {
+                if (int(otg.calculate(moves[i].ruckig, planned)) >= 0) sum += planned.get_duration();
+                else ++errors;
+            }
+        };
+        for (int round = -1; round < rounds; ++round)
+            for (int turn = 0; turn < 2; ++turn) {
+                if ((turn + round) & 1) pass(here, moves.size(), round < 0, library);
+                else pass(there, moves.size(), round < 0, other);
+                if (turn && with_axes) pass(at_rest, moves.size(), round < 0, axes_call);
+            }
+        std::printf(", \"cases\": %zu, \"only_library_answers\": %zu, \"only_ruckig_answers\": %zu, \"neither_answers\": %zu, "
+                    "\"errors\": %zu", cases, only_here, only_ruckig, neither, errors);
+        if (sample) std::printf(", \"largest_position_difference\": %.3g", off);
+        durations.print();
+        here.print("library"), there.print("ruckig");
+        if (with_axes) axes_durations.print("durations_plan_axes"), at_rest.print("library_plan_axes");
+        if (errors) std::exit(1);
+    }
+
+    // A control loop with a cycle of 5 ms: 20 cycles that follow, then a new target at rest in one cycle, five times.
+    void loop(int rounds, size_t cases, unsigned long long seed) {
+        const double cycle = 0.005;
+        Side follow, plan, follow_ruckig, plan_ruckig;
+        Durations durations;
+        size_t errors = 0, errors_ruckig = 0, unexpected = 0;
+        std::string differing;  // the requests whose durations differ
+        for (int round = -1; round < rounds; ++round)
+            for (int turn = 0; turn < 2; ++turn) {
+                random.seed(seed);
+                const bool here = (turn + round) & 1;
+                for (size_t i = 0; i < cases; ++i) {
+                    Move<N> m = move("rest", true);
+                    motion_controller one{};
+                    motion_input in = single(m.joints[0]);
+                    motion_joints_head head{};
+                    std::array<motion_joint_place, N> places;
+                    ruckig::Ruckig<N> otg{cycle};
+                    ruckig::OutputParameter<N> answer;
+                    if (here && (N == 1 ? motion_controller_init(&one, cycle)
+                                        : motion_joints_controller_init(&head, places.data(), N, cycle)) != MOTION_OK) std::exit(1);
+                    // One cycle, with the commanded state passed back. True if it planned.
+                    auto update = [&](double &ns) {
+                        bool planned = false, ok = false;
+                        const double t0 = now();
+                        if (!here) {
+                            ok = int(otg.update(m.ruckig, answer)) >= 0;
+                            planned = answer.new_calculation;
+                            if (ok) answer.pass_to_input(m.ruckig);
+                        } else if (N == 1) {
+                            motion_output out;
+                            ok = motion_controller_update(&one, &in, &out) == MOTION_OK;
+                            if (ok) in.current = out.state, planned = out.new_calculation;
+                        } else {
+                            std::array<motion_output, N> out;
+                            motion_joints_flags flags;
+                            ok = motion_joints_controller_update(&head, places.data(), N, m.joints.data(), N, nullptr, out.data(), N,
+                                                                 &flags, nullptr) == MOTION_OK;
+                            if (ok) for (size_t k = 0; k < N; ++k) m.joints[k].current = out[k].state;
+                            planned = ok && flags.new_calculation;
+                        }
+                        ns = now() - t0;
+                        if (!ok) ++(here ? errors : errors_ruckig);
+                        return planned;
+                    };
+                    double ns;
+                    update(ns);
+                    for (int part = 0; part < 5; ++part) {
+                        for (int k = 0; k < 20; ++k) {
+                            unexpected += update(ns);
+                            (here ? follow : follow_ruckig).add(ns);
+                        }
+                        for (size_t k = 0; k < N; ++k) {
+                            const double target = draw(-3, 3);
+                            m.joints[k].target.p = target, m.ruckig.target_position[k] = target;
+                            if (k == 0) in.target.p = target;
+                        }
+                        ruckig::InputParameter<N> same = m.ruckig;  // the durations are compared from the library's state
+                        for (size_t k = 0; k < N; ++k) {
+                            const motion_state &s = N == 1 ? in.current : m.joints[k].current;
+                            same.current_position[k] = s.p, same.current_velocity[k] = s.v, same.current_acceleration[k] = s.a;
+                        }
+                        unexpected += !update(ns);
+                        (here ? plan : plan_ruckig).add(ns);
+                        if (round >= 0 || !here) continue;
+                        ruckig::Trajectory<N> trajectory;
+                        if (int(otg.calculate(same, trajectory)) < 0) { ++errors_ruckig; continue; }
+                        std::array<motion_move, N> motions;
+                        for (size_t k = 0; k < N; ++k) motions[k] = N == 1 ? one.motion : places[k].now.motion;
+                        motion_span span;
+                        if (motion_moves_duration(motions.data(), N, &span) != MOTION_OK) std::exit(1);
+                        if (durations.add(span.last, trajectory.get_duration())) continue;
+                        char row[400];
+                        std::snprintf(row, sizeof row, "%s{\"library\": %.17g, \"ruckig\": %.17g, \"joints_p_v_a_target_v_a_j\": [",
+                                      differing.empty() ? "" : ", ", span.last, trajectory.get_duration());
+                        differing += row;
+                        for (size_t k = 0; k < N; ++k) {
+                            std::snprintf(row, sizeof row, "%s[%.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g]", k ? ", " : "",
+                                          same.current_position[k], same.current_velocity[k], same.current_acceleration[k],
+                                          same.target_position[k], same.max_velocity[k], same.max_acceleration[k], same.max_jerk[k]);
+                            differing += row;
+                        }
+                        differing += "]}";
+                    }
+                }
+                (here ? follow : follow_ruckig).end(round < 0, 0);
+                (here ? plan : plan_ruckig).end(round < 0, 0);
+            }
+        std::printf(", \"cases\": %zu, \"errors\": %zu, \"errors_ruckig\": %zu, \"unexpected\": %zu", cases, errors, errors_ruckig,
+                    unexpected);
+        std::printf(", \"differing\": [%s]", differing.c_str());
+        durations.print();
+        follow.print("library_follows"), follow_ruckig.print("ruckig_follows");
+        plan.print("library_plans"), plan_ruckig.print("ruckig_plans");
+        if (errors || errors_ruckig || unexpected) std::exit(1);
+    }
+};
+
+template <size_t N> static void compare(char **arg) {
+    const std::string what = arg[2], start = arg[4];
+    const unsigned long long seed = std::strtoull(arg[8], nullptr, 10);
+    Compare<N> c;
+    c.random.seed(seed);
+    if (what == "loop") c.loop(std::atoi(arg[6]), std::atoi(arg[7]), seed);
+    else c.plan_or_sample(what == "sample", start, std::string(arg[5]) == "jerk", std::atoi(arg[6]), std::atoi(arg[7]));
 }
 
 int main(int argc, char **argv) {
+    if (argc == 9 && std::string(argv[1]) == "compare") {
+        std::vector<double> pairs(100001);
+        for (double &x : pairs) { const double t = now(); x = now() - t; }
+        std::sort(pairs.begin(), pairs.end());
+        clock_ns = pairs[pairs.size() / 2];
+        std::printf("{\"what\": \"%s\", \"joints\": %s, \"start\": \"%s\", \"limits\": \"%s\", \"rounds\": %s, \"seed\": %s, "
+                    "\"clock_ns\": %.1f", argv[2], argv[3], argv[4], argv[5], argv[6], argv[8], clock_ns);
+        const int joints = std::atoi(argv[3]);
+        if (joints == 1) compare<1>(argv);
+        else if (joints == 3) compare<3>(argv);
+        else if (joints == 6) compare<6>(argv);
+        else if (joints == 7) compare<7>(argv);
+        else return 2;
+        std::printf("}\n");
+        std::fprintf(stderr, "checksum %g\n", sum);
+        return 0;
+    }
     if (argc != 3) return 2;
     const int runs = std::atoi(argv[1]), reps = std::atoi(argv[2]);
     std::map<std::string, std::vector<motion_input>> kinds;
@@ -27,7 +368,6 @@ int main(int argc, char **argv) {
         kinds[kind].push_back(in);
 
     const int samples = 100;
-    double sum = 0;
     for (auto &[name, cases] : kinds) {
         std::vector<motion_trajectory> plans(cases.size());
         std::vector<double> durations(cases.size()), best(cases.size(), 1e300);

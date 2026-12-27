@@ -1,5 +1,6 @@
 """Builds the motion library, checking its proofs, and packages it for people who have no Rattle: an archive with
 the shared library, its headers and files for CMake and pkg-config, a Python wheel and their SHA-256 sums, in build/release/. It publishes nothing.
+build/release-source.json says which commit they were built from, or null if the tree had changes or git could not tell.
 
     docker compose run --rm rattle python3 packaging/release.py
 
@@ -14,6 +15,7 @@ import base64
 import gzip
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -27,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RATTLE = ROOT / "build/rattle-src"  # Rattle's repository
 OUT = ROOT / "build/release"
+SOURCE = ROOT / "build/release-source.json"  # not in OUT, which holds only what is published
 # The oldest glibc that docs/install.md promises, and the only libraries the shared library may link.
 GLIBC_PROMISED = (2, 34)
 GLIBC_LIBRARIES = {"libc.so.6", "libm.so.6", "ld-linux-x86-64.so.2"}
@@ -56,6 +59,17 @@ def version():
     if stated != {number}:
         sys.exit(f"docs/install.md names version {', '.join(sorted(stated))}, but VERSION says {number}")
     return number
+
+
+def commit():
+    """The commit that the tree is, without any change or new file, else None."""
+    def git(*words):
+        return subprocess.run(["git", "-c", "safe.directory=*", "--no-optional-locks", *words], cwd=ROOT, check=True,
+                              stdout=subprocess.PIPE, text=True).stdout.strip()
+    try:
+        return None if git("status", "--porcelain") else git("rev-parse", "HEAD")
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def proved_library(folder, cache=None):
@@ -167,6 +181,8 @@ def main():
     # First, so that a refusal leaves no earlier files behind to be taken for new ones.
     if OUT.exists():
         shutil.rmtree(OUT)
+    SOURCE.unlink(missing_ok=True)
+    source = commit()
     number = version()
     notices = [(name, data, 0o644) for name, data in licenses()]
     # Not in /tmp, which Bazel hides from what it runs.
@@ -217,6 +233,8 @@ def main():
 
     sums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(OUT.iterdir()))
     (OUT / "SHA256SUMS").write_text(sums)
+    SOURCE.write_text(json.dumps({"commit": source if source == commit() else None, "sha256": {
+        name: digest for digest, name in map(str.split, sums.splitlines())}}, indent=1) + "\n")
     print(sums, end="")
 
 
