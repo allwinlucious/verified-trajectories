@@ -678,7 +678,7 @@ Timings need an x86-64 Linux host; under x86-64 emulation on a Mac the binaries 
 such times do not compare the two. Rattle is built [as described here](reproduce.md#the-rattle-binaries). New timings
 are of the current sources, not of the versions above.
 
-- **The binaries next to Ruckig:** [`jobs/bench_job.sh`](../jobs/bench_job.sh), with Docker, builds the harness and the
+- **The binaries next to Ruckig:** [`tools/bench_job.sh`](../tools/bench_job.sh), with Docker, builds the harness and the
   binaries and writes `build/benchmark-native.json` and `build/benchmark-{light,dark}.png`. By hand:
 
   ```sh

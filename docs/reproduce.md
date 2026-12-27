@@ -297,7 +297,7 @@ The scripts behind the numbers on blends are [in git history](blends.md#what-is-
 
 Rattle runs on x86-64 Linux only. The quick way to get its compiler is the prebuilt one that CI downloads too, pinned by
 SHA-256: [`tools/fetch_rattle.sh`](../tools/fetch_rattle.sh) puts it and Rattle's sources into `build/rattle-src`, and never replaces a compiler that is there. Building it yourself, which takes 3–6 hours and 32 GB
-of memory, avoids trusting that download; [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh) does it on a remote
+of memory, avoids trusting that download; [`tools/bootstrap_job.sh`](../tools/bootstrap_job.sh) does it on a remote
 machine. With the compiler in `build/rattle-src/rattle/build/rattle`, the crates prove and build locally, also on Apple silicon under emulation
 (the standard library once, about 15 minutes; then a crate in under a minute):
 
@@ -341,8 +341,9 @@ RATTLE_DISK_CACHE="${RATTLE_DISK_CACHE:?set it to the folder that your builds us
   docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
 ```
 
-On a remote host, [`jobs/prove_job.sh`](../jobs/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
-`tests/check.py velocity build/cases.txt results.txt --strict`.
+On a remote x86-64 Linux host the same commands prove and build [`rattle/`](../rattle/). To check a built program, run it on its cases,
+`rattle/bazel-bin/velocity/velocity_cli < build/cases.txt > build/results.txt`, and check its output with
+`tests/check.py velocity build/cases.txt build/results.txt --strict`.
 
 [`tests/check_moving_axes_general.py`](../tests/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
 durations with Ruckig's (`sync`, `against`). [`tests/check_fixed_duration_general.py`](../tests/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/check_moving_directional.py`](../tests/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.
@@ -393,7 +394,7 @@ docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruck
 docker compose run --rm py python tools/benchmark.py ruckig
 ```
 
-Speed is measured on native x86-64 Linux with [`jobs/bench_job.sh`](../jobs/bench_job.sh)
+Speed is measured on native x86-64 Linux with [`tools/bench_job.sh`](../tools/bench_job.sh)
 ([results](performance.md)).
 
 ## Clean room
@@ -411,8 +412,8 @@ other libraries solve the problem. This is the brief, so anyone can see what was
 - [`CLAUDE.md`](../CLAUDE.md), the rules of this repository.
 - Rattle's two guides, [`rattle`](../.claude/skills/rattle/SKILL.md) and [`antt`](../.claude/skills/antt/SKILL.md),
   and Rattle's own repository at the pinned commit, for its guide, reference and examples.
-- A compiler built by [`jobs/bootstrap_job.sh`](../jobs/bootstrap_job.sh), and two ways to prove: the `rattle` Docker
-  service, locally, or [`jobs/prove_job.sh`](../jobs/prove_job.sh) on a remote x86-64 Linux host.
+- A compiler built by [`tools/bootstrap_job.sh`](../tools/bootstrap_job.sh), and the `rattle` Docker service
+  to prove with, locally or on a remote x86-64 Linux host.
 - The case generator and the strict checker for its program, in [`tests/`](../tests/).
 
 ### What the implementer does not get
@@ -424,7 +425,8 @@ other libraries solve the problem. This is the brief, so anyone can see what was
 
 ### The brief
 
-As the first crate got it. Each problem had a page of its own then, this one [`spec/velocity-1dof.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/velocity-1dof.md):
+As the first crate got it. Each problem had a page of its own then, this one [`spec/velocity-1dof.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/velocity-1dof.md), and the script that
+proved on a remote host was [`jobs/prove_job.sh`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/jobs/prove_job.sh):
 
 > Implement `spec/velocity-1dof.md` in Rattle, in a crate in `rattle/`: the functions `fastest` and
 > `with_duration` with contracts that state the spec's phase 1 guarantees, proofs that Rattle checks, and

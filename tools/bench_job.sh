@@ -2,9 +2,9 @@
 # Native x86-64 speed benchmark of the verified Rattle binaries against Ruckig.
 # Run on an x86-64 Linux host with Docker from anywhere inside the repo:
 #
-#   jobs/bench_job.sh                         # builds Rattle into build/bench-bins if Rattle is in build/
-#   BIN_DIR=/path/to/bins jobs/bench_job.sh   # uses prebuilt binaries from BIN_DIR when Rattle is absent
-#   N=20000 RUNS=5 REPS=50 jobs/bench_job.sh
+#   tools/bench_job.sh                         # builds Rattle into build/bench-bins if Rattle is in build/
+#   BIN_DIR=/path/to/bins tools/bench_job.sh   # uses prebuilt binaries from BIN_DIR when Rattle is absent
+#   N=20000 RUNS=5 REPS=50 tools/bench_job.sh
 #
 # Builds the benchmark's Ruckig harness with `-O3 -DNDEBUG` (leaving oracle/ruckig/Dockerfile at `-O2`
 # for the spec tests). When Rattle is present in build/, always builds fresh binaries into build/bench-bins

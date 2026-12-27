@@ -1,6 +1,6 @@
 """Speed benchmark and all figure generation for the documentation.
 
-Benchmark modes (see docs/performance.md and jobs/bench_job.sh):
+Benchmark modes (see docs/performance.md and tools/bench_job.sh):
     python tools/benchmark.py --native --ruckig ... --bin-dir ... --json FILE --plot FILE
     python tools/benchmark.py --ruckig build/ruckig-harness --bin-dir build -n 2000
 

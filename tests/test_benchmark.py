@@ -1,4 +1,4 @@
-"""Tests for tools/benchmark.py and jobs/bench_job.sh."""
+"""Tests for tools/benchmark.py and tools/bench_job.sh."""
 import json
 import os
 import platform
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "benchmark.py"
-BENCH_JOB = ROOT / "jobs" / "bench_job.sh"
+BENCH_JOB = ROOT / "tools" / "bench_job.sh"
 ALL_PHASES = ("velocity", "position", "scurve", "position_jerk", "brake")
 
 
@@ -325,9 +325,9 @@ if {extra_row!r}:
 
     def _setup_fake_repo_for_bench_job(self, td: Path) -> tuple[Path, Path, dict]:
         repo = td / "repo"
-        (repo / "jobs").mkdir(parents=True)
+        (repo / "tools").mkdir(parents=True)
         (repo / "oracle" / "ruckig").mkdir(parents=True)
-        shutil.copy2(BENCH_JOB, repo / "jobs" / "bench_job.sh")
+        shutil.copy2(BENCH_JOB, repo / "tools" / "bench_job.sh")
         shutil.copy2(ROOT / "oracle" / "ruckig" / "Dockerfile", repo / "oracle" / "ruckig" / "Dockerfile")
         for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
             (repo / "rattle" / pkg).mkdir(parents=True)
@@ -369,7 +369,7 @@ esac
             bins.mkdir()
             self._make_stub_rattle_bin(bins / "velocity-bin")
             env["BIN_DIR"] = str(bins)
-            proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
+            proc = subprocess.run(["bash", str(repo / "tools" / "bench_job.sh")], env=env, capture_output=True, text=True)
             self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("position", proc.stdout + proc.stderr)
 
@@ -382,7 +382,7 @@ esac
             for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
                 self._make_stub_rattle_bin(bins / f"{pkg}-bin", supports_time_solver=(pkg != "brake"))
             env["BIN_DIR"] = str(bins)
-            proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
+            proc = subprocess.run(["bash", str(repo / "tools" / "bench_job.sh")], env=env, capture_output=True, text=True)
             self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("--time-solver", proc.stdout + proc.stderr)
 
@@ -396,7 +396,7 @@ esac
             for pkg in ("velocity", "position", "scurve", "position_jerk", "brake"):
                 self._make_stub_rattle_bin(bins / f"{pkg}-bin")
             env["BIN_DIR"] = str(bins)
-            proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
+            proc = subprocess.run(["bash", str(repo / "tools" / "bench_job.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             md = (repo / "build" / "benchmark-native.md").read_text()
             self.assertIn("Linux x86_64 STUB", md)
@@ -438,7 +438,7 @@ case "$*" in
 esac
 """, "/bin/sh")
             env["BIN_DIR"] = str(user_bins)
-            proc = subprocess.run(["bash", str(repo / "jobs" / "bench_job.sh")], env=env, capture_output=True, text=True)
+            proc = subprocess.run(["bash", str(repo / "tools" / "bench_job.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             # User-supplied BIN_DIR must remain completely untouched (no overwrites, no brake-bin created).
             for pkg in ("velocity", "position", "scurve", "position_jerk"):

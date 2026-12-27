@@ -13,8 +13,8 @@
 - **Never weaken a proof to make it pass:** no `sorry` in Lean (CI checks `#print axioms`), no `axiom` or
   unproved module in Rattle without saying so in the README's trust section.
 - **Everything runs in Docker:** `docker compose run --rm py ...`, `docker compose run --rm -T ruckig`, and
-  `lean/docker-compose.yml` for Lean. Rattle only runs on x86-64 Linux, so its builds go to a remote host
-  (`jobs/`).
+  `lean/docker-compose.yml` for Lean. Rattle only runs on x86-64 Linux: `docker compose run --rm rattle ...`,
+  there or under emulation.
 - Rattle's own agent skills are in `.claude/skills/` (`rattle`, `antt`).
 - **Track progress in every commit that changes it:** add a milestone to `docs/data/status.toml` (the commit, a label, the
   cells it sets), run `docker compose run --rm py python tools/benchmark.py status`, add a line to the
