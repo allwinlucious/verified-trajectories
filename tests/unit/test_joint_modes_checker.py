@@ -179,6 +179,10 @@ class States(unittest.TestCase):
                 Joint((0, 0.45718002202117658, 0), (4.1730776842211199, 0, 0), 1.117757832963042, 6.495947242980959)]
         self.assertFalse(checker.shorter(slow, {}, 3.8495201721421695))
         self.assertTrue(checker.shorter(slow, {}, 3.8495201721421699))
+        self.assertEqual(checker.group_problems(slow, {}), [])
+        late = motion.plan_joints(slow, min_duration=3.8495201721421699)
+        with mock.patch.object(motion, "plan_joints", lambda joints: late):
+            self.assertEqual(checker.group_problems(slow, {}), ["lasts 3.84952017214217, and less is possible"])
 
 
 class Groups(unittest.TestCase):

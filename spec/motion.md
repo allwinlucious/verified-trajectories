@@ -752,8 +752,8 @@ No duration below `T` is possible for all joints of the group at once, up to rou
 On a line, "possible" means possible on that line, in a group in motion within the limits of the line (next promise).
 
 In a group in motion the way that a joint has to go is `pf − p0` exactly, but for a joint with a jerk limit and no zero limit: there it
-is `pf − p0` rounded once to binary64. So whoever checks `T` for joints without a jerk limit has to subtract exactly. The rounded
-difference has another least time, and that can lie on the other side of a binary64 number.
+is `pf − p0` rounded once to binary64. On a line this is about the reference and the limits of the line. The least times of the exact
+and of the rounded way can differ by many binary64 numbers, where the least time is sensitive to the way or jumps.
 
 `T` can be later than the slowest joint needs alone, because that time may be blocked for another joint (chapter 1). `T` can also
 be early, when every joint arrives within the errors above without an exact motion of that duration. How early has no small bound,
