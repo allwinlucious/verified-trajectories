@@ -49,6 +49,14 @@ more. Then the word after `1/3` is answered.
 
 The third kind of joint is blocked only in the way `Short`: `a_max T < |vf − v0|`.
 
+## A limit for each direction
+
+`step_both` takes two limits on `x`, `−L ≤ x ≤ M`, for velocity control of a joint that speeds up and slows down at different rates. The rate `R` is the same both ways. Only one thing changes: the furthest motion has the level
+`min(M, k/2)` as before, and the least one the level `−min(L, k'/2)`, with `k'` the `k` of the signs turned. So `High` is decided with `M` and `Low` with `L`, each still on one interval, and the answer keeps to the limit of its direction. With `L = M`
+it is the answer for one limit, which the program computes this way. Reason: the group under a protective stop, and joints that follow a speed, need these limits too.
+
+`u` and `w` have to be within the two limits, and `L` in the range of `M`. Position control without a jerk limit is not asked this way: two acceleration limits are two rates there.
+
 ## Input
 
 | Number | Accepted |

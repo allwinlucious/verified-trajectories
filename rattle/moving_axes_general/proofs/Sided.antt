@@ -5,9 +5,10 @@ use Rattle.moving_axes_general.crate.needs as needs
 use Rattle.moving_axes_general.specs as specs
 from Rattle.moving_axes_general.specs use table_at, way_at
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.moving_axes_general.specs use Even, last, plain, Rests, Skips, Starts, Turned
-from Rattle.moving_axes_general.specs.Lemmas.Rests use jerk_nonneg, rests_once, rests_sided, turned_even
-from RattleGenerated.Prelude use Some, None
+from Rattle.moving_axes_general.specs use Even, last, PairV, plain, Rests, Skips, SkipsSided, Solved, Starts, Turned
+from Rattle.fixed_duration_general.types use directional-Answer
+from Rattle.moving_axes_general.specs.Lemmas.Rests use jerk_nonneg, rests_once, rests_sided, skips_once, skips_rests, turned_even
+from RattleGenerated.Prelude use Err, None, Option, Some, false
 from std.Logic use inl, inr
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
@@ -50,3 +51,28 @@ sided-turn-returns known =
       | inr way ↦ rw way.value-is (omega (e.0), omega (way.if-end-eq4664418596095524864.is, e.1), rests)
     ]
 
+-- What one joint says when it is asked on its own.
+stepped : (q : PairV) (t : ℕ) → (x : Option ℕ) → Turned q t (Some x) → specs.SidedStep q t (Err x)
+stepped q t None rests = skips_rests q t (last + 1) rests
+stepped q t (Some n) rests = (rests.0, rests.1, skips_rests q t n rests.2)
+
+pub sided-step-returns-in-Some {𝓁} : needs.sided-step-returns-in-Some-goal {𝓁}
+sided-step-returns-in-Some known =
+    stepped known.args.q known.args.t known.in-Some.field-0 (subst (Turned known.args.q known.args.t) known.in-Some.is known.turn.ensures.value)
+
+pub sided-step-returns {𝓁} : needs.sided-step-returns-goal {𝓁}
+sided-step-returns known =
+    let q = known.args.q in
+    let t = known.args.t in
+    let a = known.directional.result in
+    let solved = subst (λ x. Solved t x a) (sym known.fields_of-q.is) known.directional.ensures.value in
+    let read = known.rows.ensures.value in
+    elim known.match-rows.branch [
+      | inl some ↦ rw some.value-is (a, solved, record { lower = subst (specs.Rowed a) some.in-Some-rows.is read })
+      | inr none ↦
+        let skips = skips_once q t a solved (subst (specs.Rowed a) none.in-None-rows.is read) in
+        elim none.if-t-eq4664418596095524864.branch [
+          | inl end ↦ rw none.value-is (rw end.value-is (subst (λ z. SkipsSided q t (z + 1)) end.if-t-eq4664418596095524864.is skips))
+          | inr more ↦ rw none.value-is (rw more.value-is (omega, omega (more.if-t-eq4664418596095524864.is, known.requires.1), skips))
+        ]
+    ]

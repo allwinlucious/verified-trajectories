@@ -3,12 +3,13 @@
 -- (`inert`): its target may be past a limit by 10⁻¹², and it keeps the 2·10⁻¹² that hold for every joint.
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, length, true, ℕ, ⊤, ◌+◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌
-from Rattle.any_joints.types use Jerky, Level, Mix, Plain
+from Rattle.any_joints.types use Jerky, Level, Mix, Plain, Uneven, Skew
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs use Arranged as Direct, Coasted, Coasting, full, stood, Asked, Asks, JointV, MotionV, Posed, Valid, Writes, Written, Wrote, inert, inputs, leaping, lines, placed
 from Rattle.group_motion.specs.Lemmas.Drawn use pulls
 from Rattle.group_motion.specs.Lemmas.Full use applies-tight, full-same, raw-low, settles-tight
-from Rattle.group_motion.specs.Lemmas.Follow use All-small, Small
+from Rattle.group_motion.specs.Lemmas.Follow use All-small, evenly, Small
+from Rattle.motion.specs.Sides use sided
 use Rattle.group_motion.specs.Lemmas.Raise as R
 from Rattle.group_motion.specs.Lemmas.Speed use moves, wide, written-formed
 from Rattle.group_motion.specs.Raise use Able, Lifts, Raised, Saves, lifted-one
@@ -46,14 +47,14 @@ abbrev pub All-held : List line-Member → List sample-Shared → Type 0
 All-held [] [] = ⊤
 All-held [] (g ∷ gs) = ⊥
 All-held (m ∷ ms) [] = ⊥
-All-held (m ∷ ms) (g ∷ gs) = (inert m.input ≡ false → Contained m.input → Tight m.input g) × All-held ms gs
+All-held (m ∷ ms) (g ∷ gs) = (inert m.input ≡ false → sided m.input ≡ false → Contained m.input → Tight m.input g) × All-held ms gs
 
 -- Under a raise also where the start is up to 2⁻⁴² beyond them, so that the joint takes part.
 abbrev pub All-sure : List line-Member → List sample-Shared → Type 0
 All-sure [] [] = ⊤
 All-sure [] (g ∷ gs) = ⊥
 All-sure (m ∷ ms) [] = ⊥
-All-sure (m ∷ ms) (g ∷ gs) = (inert m.input ≡ false → (Able m.input ⊎ Contained m.input) → Tight m.input g) × All-sure ms gs
+All-sure (m ∷ ms) (g ∷ gs) = (inert m.input ≡ false → sided m.input ≡ false → (Able m.input ⊎ Contained m.input) → Tight m.input g) × All-sure ms gs
 
 at-place : (i : input-Input) → placed i ≡ true → i.control ≡ Position
 at-place i h = grind_qf only (h)
@@ -69,7 +70,7 @@ without-turns false h = h.0
 -- ---- Under limits as they stand: 1.2·10⁻¹³.
 
 abbrev Close : input-Input → sample-Shared → Type 0
-Close i m = inert i ≡ false → Contained i → Pulled m (over 12 (10 ^ 14) (a-limit i)) × Runs i m (over 12 (10 ^ 14) (v-limit i))
+Close i m = inert i ≡ false → sided i ≡ false → Contained i → Pulled m (over 12 (10 ^ 14) (a-limit i)) × Runs i m (over 12 (10 ^ 14) (v-limit i))
 
 -- A limit that the solvers get is the one of `full`, or that itself where it is asked for as it is.
 as-full : (b : Bool) (x : Float) → Limit (to_bits (cond b x (full x))) → cond b x (full x) ≡ full x
@@ -81,6 +82,8 @@ as-full false x l = refl
 
 close-posed : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Small i → R.Bounded i → Posed (stood i) q → Valid q → Wrote i t q p m
     → Contained i → Pulled m (over 12 (10 ^ 14) (a-limit i)) × Runs i m (over 12 (10 ^ 14) (v-limit i))
+close-posed i t (Uneven q) p m s lim h ok g start = absurd h
+close-posed i t (Skew q) p m s lim h ok g start = absurd h
 close-posed i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) m s lim h ok g start = absurd g
 close-posed i t (Plain (true, p, q, u, w, l, r)) (Mix x) m s lim h ok g start = absurd g
 close-posed i t (Plain (false, p, q, u, w, l, r)) (Mix x) m s lim h ok g start = absurd g
@@ -156,11 +159,13 @@ close-posed i t (Plain (false, p, q, u, w, l, r)) (Level x) m s lim (fin, inr h)
      λ at. absurd (false≢true (sym h.0 ∙ at)))
 
 close : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Small i → Asked i q → Valid q → Written i t q p m → Formed m × Close i m
-close i t q p m s h ok w = pick (inert i) refl h w
+close i t q p m s h ok w = (form (inert i) w, λ off even start.
+    close-posed i t q p m s (R.bounded i q s h ok) (subst (λ b. cond b (Coasting i q) (Posed (stood i) q)) off (evenly i q even h)) ok
+      (subst (λ b. cond b (Coasted i t m) (Wrote i t q p m)) off w) start)
   where
-    pick : (b : Bool) → inert i ≡ b → cond b (Coasting i q) (Posed (stood i) q) → cond b (Coasted i t m) (Wrote i t q p m) → Formed m × Close i m
-    pick true e h c = (c.6, λ off. absurd (false≢true (sym off ∙ e)))
-    pick false e h' w' = (written-formed i t q p m w', λ _. close-posed i t q p m s (R.bounded i q s h ok) h' ok w')
+    form : (b : Bool) → cond b (Coasted i t m) (Wrote i t q p m) → Formed m
+    form true c = c.6
+    form false w' = written-formed i t q p m w'
 
 same-inert : (k : ℕ) (i : input-Input) → inert (lifted k i) ≡ inert i
 same-inert k i = grind_qf only (same-frozen k i, still-limited k i.limits.a_max, still-limited k i.limits.j_max)
@@ -186,7 +191,7 @@ tight-lifted k i m small lim form h moving start =
     let d0 : Q0 ≼ value m.den = total _ _ form.9 in
     let j0 : Q0 ≼ value m.j = total _ _ form.8 in
     let dj : Q0 ≼ value m.den ⊠ value m.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
-    let c = h (same-inert k i ∙ moving) start in
+    let c = h (same-inert k i ∙ moving) (R.lifted-sided k i) start in
     ((λ t t0 t1. wide _ _ _ (c.0 t t0 t1) (times-up _ _ _ d0 (lin (ha.0 & ha.1 & A0) (reify atom) unfold follows in tt))),
      (λ at t t0 t1.
         let lv = lim.0 at in
@@ -196,13 +201,13 @@ tight-lifted k i m small lim form h moving start =
             subst (λ x. Hairs (v-limit i) (value (to_bits x))) (sym e) (hairs-any k i.limits.v_max small lv) in
         wide _ _ _ (c.1 at t t0 t1) (times-up _ _ _ dj (lin (hv.0 & hv.1 & V0) (reify atom) unfold follows in tt))))
 
-tight-same : (i : input-Input) (m : sample-Shared) → Ranged i → Formed m → Close i m → inert i ≡ false → Contained i → Tight i m
-tight-same i m lim form h moving start =
+tight-same : (i : input-Input) (m : sample-Shared) → Ranged i → Formed m → Close i m → inert i ≡ false → sided i ≡ false → Contained i → Tight i m
+tight-same i m lim form h moving even start =
     let A0 : Q0 ≼ a-limit i = lim.1 in
     let d0 : Q0 ≼ value m.den = total _ _ form.9 in
     let j0 : Q0 ≼ value m.j = total _ _ form.8 in
     let dj : Q0 ≼ value m.den ⊠ value m.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
-    let c = h moving start in
+    let c = h moving even start in
     ((λ t t0 t1. wide _ _ _ (c.0 t t0 t1) (times-up _ _ _ d0 (lin A0 (reify atom) unfold follows in tt))),
      (λ at t t0 t1.
         let V0 : Q0 ≼ v-limit i = lim.0 at in
@@ -273,10 +278,10 @@ all-lifted k (m ∷ ms) [] gs small b w h = absurd w
 all-lifted k (m ∷ ms) (l ∷ ls) [] small b w h = absurd h
 all-lifted k (m ∷ ms) (l ∷ ls) (g ∷ gs) small b w h =
     (elim w.0 [
-       | inl up ↦ λ off _. tight-lifted k m.input g small b.0 h.0.0 (subst (λ x. Close x.input g) up.2 h.0.1) off up.1
-       | inr as-was ↦ λ off start. elim start [
+       | inl up ↦ λ off _ _. tight-lifted k m.input g small b.0 h.0.0 (subst (λ x. Close x.input g) up.2 h.0.1) off up.1
+       | inr as-was ↦ λ off even start. elim start [
            | inl able ↦ absurd (as-was.0 able)
-           | inr within ↦ tight-same m.input g b.0 h.0.0 (subst (λ x. Close x.input g) as-was.1 h.0.1) off within
+           | inr within ↦ tight-same m.input g b.0 h.0.0 (subst (λ x. Close x.input g) as-was.1 h.0.1) off even within
          ]
      ],
      all-lifted k ms ls gs small b.1 w.1 h.1)

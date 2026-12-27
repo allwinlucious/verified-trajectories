@@ -207,13 +207,23 @@ int main(void) {
     CHECK(motion_move_sample(&joint_moves[0], 2, &state) == MOTION_OK && state.p == 1 && state.v == 0 && state.a == 0);
     CHECK(motion_move_sample(&joint_moves[1], 2, &state) == MOTION_OK && state.v == 2 && state.a == 0);
     CHECK(motion_move_sample(&joint_moves[2], 2, &state) == MOTION_OK && state.p == 11 && state.v == 5 && state.a == 2);
-    /* With other limits in one direction a joint is planned by itself, and not with others that arrive together. */
+    /* With other limits in one direction: by itself, and together with another joint, in 1.3 s or more and in whole cycles. */
     modes[1].limits.a_min = -2;
     CHECK(PLAN(3) == MOTION_OK && joint_moves[1].shared == 0);
     modes[1].mode = MOTION_TIME;
+    modes[1].target.v = -2;
+    settings.cycle = 0.25;
+    settings.min_duration = 1.3;
+    CHECK(PLAN(3) == MOTION_OK && cycles == 6 && joint_moves[0].shared == 1 && joint_moves[1].shared == 1);
+    for (int i = 0; i <= 100; i++) CHECK(motion_move_sample(&joint_moves[1], 1.5 * i / 100, &state) == MOTION_OK && state.a > -2.000001 && state.a < 4.000001);
+    CHECK(motion_move_sample(&joint_moves[1], 1.5, &state) == MOTION_OK && state.v == -2);
+    modes[1].current.a = -2.1;
     CHECK(PLAN(3) == MOTION_INVALID_INPUT && at == 1);
+    modes[1].current.a = 0;
+    modes[1].target.v = 2;
     modes[1].limits.a_min = 0;
     modes[1].mode = MOTION_INDEPENDENT;
+    settings.cycle = settings.min_duration = 0;
     /* The first two arrive together, in the shortest time, in whole cycles and not before 3 s. */
     modes[1].mode = MOTION_TIME;
     CHECK(PLAN(3) == MOTION_OK && cycles == 0 && joint_moves[1].shared == 1);

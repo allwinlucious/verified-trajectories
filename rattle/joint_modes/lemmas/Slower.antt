@@ -14,7 +14,9 @@ from Rattle.motion.types use input-Control, input-Input, Position, Velocity, sam
 from Rattle.motion.specs.Sides use Inside, more, sided, v-low, v-most, v-room
 from Rattle.motion.specs.Lemmas.Raise use Rooms, larger-left, larger-right, rooms-of, v-even
 from Rattle.joint_modes.specs use Keeps-motion, Slow-at, Target-within, is-position, rate, span, target-limit, zero
+from Rattle.group_motion.specs use is-placed
 from Rattle.group_motion.specs.Lemmas.Raise use Sped
+from Rattle.group_motion.specs.Lemmas.Sided use Sided-kept, speeds-room
 from Rattle.motion.specs.Lemmas.Words use value-one
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
 from Rattle.shared_motion.types use sample-Shared
@@ -141,13 +143,35 @@ Speeding i m =
     S.Formed m × Rooms i × Size (v-target i) (v-room i) × (value m.vf ≡ v-target i) × (value m.af ≡ a-target i)
     × ((t : ℚ) → 𝟘 < t → t < value m.t → Size (S.exact m t).1 (value m.den * value m.j * v-room i))
 
--- In a group the limits are the same in both directions.
+-- For limits that are the same in both directions.
 pub speeding : (i : input-Input) (m : sample-Shared) → sided i ≡ false → i.control ≡ Position → Sped i m → Speeding i m
 speeding i m even at s =
     let room = v-even i even in
     let V0 = s.1 in
     (s.0, rooms-of i at (subst (λ r. 𝟘 ≤ r) room (lin V0 (reify atom) (unfold follows in tt))), subst (Size (v-target i)) room s.2, s.3, s.4,
      λ t t0 early. subst (λ r. Size (S.exact m t).1 (value m.den * value m.j * r)) room (s.5 t t0 early))
+
+-- And for others.
+pub sided-speeding : (i : input-Input) (m : sample-Shared) → sided i ≡ true → i.control ≡ Position → Sided-kept i m → Speeding i m
+sided-speeding i m uneven at h =
+    let l = value (v-low i.limits) in
+    let v = v-limit i in
+    let W = v-most i.limits in
+    let room : W + more 2 (10 ^ 11) W ≡ v-room i = sym (ap (λ b. cond b (W + more 2 (10 ^ 11) W) (over 2 (10 ^ 12) v)) uneven) in
+    let a = larger-right v l in
+    let b = larger-left v l in
+    let p = h.7 (ap is-placed at) in
+    let aim = p.3 in
+    let sum : 𝟘 ≤ W = lin (aim.0 & aim.1 & a & b) (reify atom) (unfold follows in tt) in
+    let d0 = total _ _ h.0.9 in
+    let j0 = total _ _ h.0.8 in
+    let dj : 𝟘 ≤ value m.den * value m.j = lin (d0 ✕ j0) (reify atom) (unfold follows in tt) in
+    (h.0, rooms-of i at (subst (λ r. 𝟘 ≤ r) room (lin sum (reify atom) (unfold follows in tt))),
+     subst (Size (v-target i)) room (lin (aim.0 & a & sum) (reify atom) (unfold follows in tt), lin (aim.1 & b & sum) (reify atom) (unfold follows in tt)), h.2, h.3,
+     λ t t0 early.
+       let k = speeds-room i m h.0 p t t0 early in
+       subst (λ r. Size (S.exact m t).1 (value m.den * value m.j * r)) room
+         (lin (k.0 & dj ✕ a) (reify atom) (unfold follows in tt), lin (k.1 & dj ✕ b) (reify atom) (unfold follows in tt)))
 
 -- The joint has ended when the other motion ends, and holding its target has taken it past v_max or v_min by more than 10⁻¹² of it by then: `Overruns` of the
 -- specs for a motion that started at the same time.

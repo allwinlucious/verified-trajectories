@@ -801,12 +801,19 @@ class Wrapper(unittest.TestCase):
                 self.plan(**changes)
         self.assertEqual(motion.check(**self.ok, a_min=2).value, 2)
         one, other = motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1, a_min=-0.5), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)
-        with self.assertRaisesRegex(motion.InvalidInput, "^joint 1: .*differ by direction") as caught:
-            motion.plan_joints([other, one])
+        for mode in ("time", "line"):
+            group = motion.plan_joints([other._replace(mode=mode), one._replace(mode=mode)])
+            self.assertEqual(group[0].duration, group[1].duration)
+            self.assertGreaterEqual(min(group[1].sample(group[1].duration * k / 99).a for k in range(100)), -0.5 * (1 + 4e-12))
+            self.assertEqual(motion.plan_joints([other._replace(mode=mode), one._replace(mode=mode)], min_duration=9)[1].duration, 9)
+        with self.assertRaisesRegex(motion.InvalidInput, "^joint 1: .*current acceleration is past") as caught:
+            motion.plan_joints([other, one._replace(current=(0, 0, -0.6))])
         self.assertEqual(caught.exception.joint, 1)
+        with self.assertRaises(motion.InvalidInput) as caught:    # the setting is wrong, and no joint
+            motion.JointController(0.01).update([other, one], min_duration=-1)
+        self.assertIsNone(caught.exception.joint)
         controller = motion.Controller(0.01)
-        with self.assertRaisesRegex(motion.InvalidInput, "minimum duration or whole cycles"):
-            controller.update(**self.ok, a_min=-0.5, whole_cycles=True)
+        controller.update(**self.ok, a_min=-0.5, whole_cycles=True, min_duration=3)
         state = controller.update(**self.ok, a_min=-0.5).state
         controller.stop(1, 1, 1, a_min=-0.5)
         while not controller.update(state, None, None, None).finished:

@@ -94,8 +94,10 @@ typedef struct {
  * MOTION_VELOCITY does not read v_min. With one of them different from the other direction:
  *   - a current state past a limit by more than a relative 1e-12 of the larger of the two is MOTION_INVALID_INPUT: there is no way back;
  *   - a passes its limits by at most 2e-12 of the larger of the two, and in MOTION_POSITION, until the motion ends, v its limits by 2e-11;
- *   - a joint that has to arrive together with others is MOTION_INVALID_INPUT, in motion_plan_axes and motion_plan_joints, and so is one with a minimum
- *     duration or whole cycles. */
+ *   - motion_plan_joints and both controllers take it together with other joints, on a line too, with a minimum duration and with whole cycles.
+ *     Planning them takes several times as long as with equal limits: docs/library.md, "Limits for each direction".
+ *     A line with such a joint has no way back: MOTION_NO_LINE if a joint with equal limits on it, or only the line, starts outside its limits.
+ *     motion_plan_axes does not take them: MOTION_INVALID_INPUT. On a line, a joint without v_max or a_max next to one whose limits differ can be MOTION_LIMIT_RANGE. */
 typedef struct motion_limits {
     double v_max, a_max, j_max;
 #if defined(__cplusplus) && __cplusplus >= 201402L

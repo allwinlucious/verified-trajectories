@@ -7,15 +7,18 @@ use fixed_duration_state::solve as plain;
 use motion::axes::near;
 use motion::input::{Control, Input};
 use motion::plan::{relaxed, settled, zero};
+use motion::sides::{applied, sided, turning};
+use moving_axes_general::sided::Sided;
 use moving_axes_general::solve as jerky;
 use ramps::input::{finite, limit, within};
-use shared_motion::build::{blend, position_jumps, position_plain, velocity_jerk, velocity_plain};
+use shared_motion::build::{blend, blend_uneven, position_jumps, position_plain, velocity_jerk, velocity_plain, velocity_skew};
 use shared_motion::sample::Shared;
 
 use crate::steady::{coasted, coasting, inert};
 use crate::wide::stood;
 
 const INFINITY: u64 = 9218868437227405312;
+const SIGN: u64 = 9223372036854775808;
 
 #[total]
 pub(crate) fn placed(input: &Input) -> bool
@@ -80,12 +83,42 @@ fn question(input: &Input) -> Option<Joint>
     Some(Joint::Jerky(jerky::Joint { d, u: v0, b: a0, w: vf, f: af, v: speed, a: acc, j }))
 }
 
+// The same for limits that differ by direction.
+#[total]
+fn parted(input: &Input) -> Option<Joint>
+    ensures { specs.Parting input.now result }
+{
+    if !finite(input.current.p.to_bits()) { return None; }
+    if !placed(input) {
+        let (l, m) = match turning(input) {
+            None => return None,
+            Some(x) => x,
+        };
+        return Some(Joint::Skew(plain::Both {
+            ramp: false, p: input.current.v.to_bits(), q: input.target.v.to_bits(), u: input.current.a.to_bits(), w: input.target.a.to_bits(),
+            m, r: input.limits.j_max.to_bits(), l,
+        }));
+    }
+    let d = match distance(input.current.p, input.target.p) {
+        None => return None,
+        Some(d) => d,
+    };
+    let (s, r) = match applied(input) {
+        None => return None,
+        Some(x) => x,
+    };
+    Some(Joint::Uneven(Sided {
+        d, u: input.current.v.to_bits(), b: input.current.a.to_bits(), w: input.target.v.to_bits(), f: input.target.a.to_bits(),
+        lo: s.0 + SIGN, hi: s.1, n: r.0 + SIGN, p: r.1, j: input.limits.j_max.to_bits(),
+    }))
+}
+
 /// What the joint asks of the solver of its kind, or None if there is no such question in the accepted range.
 #[total]
 pub fn ask(input: &Input) -> Option<Joint>
     ensures { specs.Question input.now result }
 {
-    match if inert(input) { coasting(input) } else { question(&stood(input)) } {
+    match if sided(input) { parted(input) } else if inert(input) { coasting(input) } else { question(&stood(input)) } {
         None => return None,
         Some(q) => {
             if !all_valid(&[q]) { return None; }
@@ -107,6 +140,14 @@ pub fn write<level l>(input: &Input, t: u64, q: Joint, found: Motion) -> Shared
         Joint::Jerky(x) => match found {
             Motion::Mix(y) => blend(p0, input.target.p.to_bits(), t, x, y),
             Motion::Level(y) => velocity_none(p0, t, x.j),
+        },
+        Joint::Uneven(x) => match found {
+            Motion::Mix(y) => blend_uneven(p0, input.target.p.to_bits(), t, x, y),
+            Motion::Level(y) => velocity_none(p0, t, x.j),
+        },
+        Joint::Skew(x) => match found {
+            Motion::Mix(y) => velocity_none(p0, t, x.r),
+            Motion::Level(y) => velocity_skew(p0, t, x, y),
         },
         Joint::Plain(x) => match found {
             Motion::Mix(y) => velocity_none(p0, t, x.r),

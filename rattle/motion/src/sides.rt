@@ -13,7 +13,7 @@ use crate::sample::Trajectory;
 
 ghost { from Rattle.motion.specs.Sides use matches as matches_as, low as low_as, even as even_as, sided as sided_as, eased as eased_as };
 ghost { from Rattle.motion.specs.Sides use upper as upper_as, lower as lower_as, left as left_as, Cleared, Speeds-under as Speeds_under };
-ghost { from Rattle.motion.specs.Sides use rates as rates_as, Ranged, Ranging, Among, Aimed, PositionSided, VelocitySided, Sided };
+ghost { from Rattle.motion.specs.Sides use rates as rates_as, Applied, Turning, Ranged, Ranging, Among, Aimed, PositionSided, VelocitySided, Sided };
 ghost { from Rattle.motion.specs.Stop use Halted, Halted-ranged as Halted_ranged };
 ghost { from Rattle.motion.types use InvalidInput };
 ghost { from Rattle.motion.specs.Sides use v-low as v_low, a-low as a_low, Nearly, Speed-allowed as Speed_allowed, Stoppable, blamed as blamed_as };
@@ -69,6 +69,14 @@ pub fn speed_low(limits: &Limits) -> u64
     ensures { result ≡ v_low limits.now }
 {
     low(limits.v_max.to_bits(), limits.v_min.to_bits())
+}
+
+/// The same of the acceleration limit.
+#[total]
+pub fn rate_low(limits: &Limits) -> u64
+    ensures { result ≡ a_low limits.now }
+{
+    low(limits.a_max.to_bits(), limits.a_min.to_bits())
 }
 
 #[total]
@@ -339,6 +347,34 @@ fn aimed(input: &Input) -> bool
     let mut work = 0;
     among(input.target.v.to_bits(), low(v, input.limits.v_min.to_bits()), v, &mut work)
         && among(input.target.a.to_bits(), low(a, input.limits.a_min.to_bits()), a, &mut work)
+}
+
+/// The limits that apply in position control: the sizes of the lower and of the upper speed limit, and the same of the acceleration. None if the
+/// limits, the target or the speed at the start are not accepted.
+#[total]
+pub fn applied(input: &Input) -> Option<((u64, u64), (u64, u64))>
+    ensures { Applied input.now result }
+    ensures size { (x : _) → result ≡ Some x → (x.0.0 < 9223372036854775808) × (x.1.0 < 9223372036854775808) }
+{
+    if !ranged(input) || !aimed(input) || !speed_near(input.current.v.to_bits(), &input.limits) {
+        return None;
+    }
+    let mut work = 0;
+    Some((speeds(input), rates(input, &mut work)))
+}
+
+/// The same in velocity control, which reads no speed limit: the sizes of the lower and of the upper acceleration limit. None if the limits or the
+/// target acceleration are not accepted.
+#[total]
+pub fn turning(input: &Input) -> Option<(u64, u64)>
+    ensures { Turning input.now result }
+{
+    let a = input.limits.a_max.to_bits();
+    let mut work = 0;
+    if !ranging(input, &mut work) || !among(input.target.a.to_bits(), low(a, input.limits.a_min.to_bits()), a, &mut work) {
+        return None;
+    }
+    Some(rates(input, &mut work))
 }
 
 // Position control.

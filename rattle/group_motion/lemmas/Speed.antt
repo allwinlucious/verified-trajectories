@@ -1,7 +1,7 @@
 -- A joint of a group in position control keeps to its speed limit up to 1.4·10⁻¹² of it, while it moves.
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, ℕ, false, true, inl, inr, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌%◌, ◌⊎◌
-from Rattle.any_joints.types use Jerky, Plain, Mix, Level
+from Rattle.any_joints.types use Jerky, Plain, Mix, Level, Uneven, Skew
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.group_motion.specs use Posed, JointV, MotionV, placed, Valid, Wrote
 from Rattle.motion.specs use Effective, over, Relaxed, Settled, Zero
@@ -64,6 +64,8 @@ speed-raised u b vm j c v small lvm lj lv r s =
 
 -- The target speed is within the limit, too.
 pub aims : (i : input-Input) (q : JointV) → to_bits i.current.v <ₙ 2 ^ 64 → placed i ≡ true → Posed i q → Valid q → Size (value (to_bits i.target.v)) (most i)
+aims i (Uneven q) su at h ok = absurd h
+aims i (Skew q) su at h ok = absurd h
 aims i (Jerky (d, u, b, w, f, v, a, j)) su at h ok =
     let V = value (to_bits i.limits.v_max) in
     let lj : Limit (to_bits i.limits.j_max) = subst Limit h.11 ok.10 in
@@ -85,6 +87,8 @@ aims i (Plain (false, p, q, u, w, l, r)) su at (fin, inl h) ok =
 
 pub sped : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → to_bits i.current.v <ₙ 2 ^ 64 → to_bits i.target.a <ₙ 2 ^ 64
     → placed i ≡ true → Posed i q → Valid q → Wrote i t q p m → Sped i m
+sped i t (Uneven q) p m su sf at h ok g = absurd h
+sped i t (Skew q) p m su sf at h ok g = absurd h
 sped i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) m su sf at h ok g = absurd g
 sped i t (Plain (true, p, q, u, w, l, r)) (Mix x) m su sf at h ok g = absurd g
 sped i t (Plain (true, p, q, u, w, l, r)) (Level x) m su sf at (fin, un, u0, w0, m0, inl h) ok g = absurd (false≢true (sym h.0 ∙ at))
@@ -130,6 +134,10 @@ sped i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) m su sf at 
 
 -- Every motion that is written can be sampled.
 pub written-formed : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (m : sample-Shared) → Wrote i t q p m → Formed m
+written-formed i t (Uneven (d, u, b, w, f, lo, hi, n, p, j)) (Mix (c, part, low, high)) m g = g.2
+written-formed i t (Uneven q) (Level p) m g = absurd g
+written-formed i t (Skew (g', p, q, u, w, a, r, l)) (Level x) m g = g.3
+written-formed i t (Skew q) (Mix p) m g = absurd g
 written-formed i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) m g = g.2
 written-formed i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) m g = absurd g
 written-formed i t (Plain (true, p, q, u, w, l, r)) (Level x) m g = either (placed i) g

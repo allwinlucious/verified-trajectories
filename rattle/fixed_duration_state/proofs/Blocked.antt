@@ -3,10 +3,10 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌⊕◌, ◌^◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌
 from Rattle.fixed_duration_state.crate.proofs.Lines use between, ends, lined, mag_cases, mag_down, mag_up, no, no_le, reflect, touch, yes, 𝕣
 from Rattle.fixed_duration_state.crate.proofs.Level use both, need_is, un_not
-from Rattle.fixed_duration_state.specs use
-    After, barred, Can, change, F, far, JointV, last, mag, need, Never, peak, Skips, span, stands, turned, Valid, value
+from Rattle.fixed_duration_state.specs.Both use
+    After, barred, Can, change, F, far, BothV, last, mag, need, Never, peak, Skips, span, stands, turned, Valid, value
 from Rattle.fixed_duration_state.types use High, Low, Short, solve-Way
-from Rattle.velocity_state.specs.Motion use Changes
+from Rattle.velocity_state.specs.Motion use ChangesIn
 from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by, negq
 from Rattle.position_jerk_general.specs.Lemmas.Grid use F0, le_mono
 from Rattle.position_jerk_general.specs.Lemmas.Input use inside, ranged
@@ -21,7 +21,7 @@ from reals.Field.CompleteField use abs, inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, 
 from reals.Field.FieldLaws use mul-inv, not-≤_of_<
 from reals.Rational.Rat use ℚ, leb, ◌//◌, neg as qneg, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from reals.Solver.Order use neg-≤-abs, ≤-abs
-from std.Bool use Bool, false, false≢true, not, true
+from std.Bool use Bool, cond, false, false≢true, not, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -66,15 +66,16 @@ unfolding side
 side_times true x y = ring (reify atom) (unfold alike in tt)
 side_times false x y = refl
 
-facing : (down : Bool) (d b c a j t : ℝ) → Changes d b c a j t → Changes (side down d) (side down b) (side down c) a j t
+facing : (down : Bool) (n a : ℕ) (d b c j t : ℝ) → ChangesIn d b c (F n) (F a) j t
+    → ChangesIn (side down d) (side down b) (side down c) (F (cond down a n)) (F (cond down n a)) j t
 unfolding side
-facing true d b c a j t path = reflect d b c (neg d) (neg b) (neg c) a j t refl refl refl path
-facing false d b c a j t path = path
+facing true n a d b c j t path = reflect d b c (neg d) (neg b) (neg c) (F n) (F a) j t refl refl refl path
+facing false n a d b c j t path = path
 
-mod _ (p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) where
+mod _ (p q u w m r l : ℕ) (ok : Valid (false, p, q, u, w, m, r, l)) where
 
-  abbrev joint : JointV
-  joint = (false, p, q, u, w, m, r)
+  abbrev joint : BothV
+  joint = (false, p, q, u, w, m, r, l)
 
   R1 : Ranged (F r)
   R1 = ranged r ok.3
@@ -92,6 +93,10 @@ mod _ (p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) where
   I = inv (F r) (inr Rp)
 
   mod _ (down : Bool) where
+
+    -- The limit of this direction.
+    abbrev M : ℚ
+    M = value (cond down l m)
 
     abbrev e' : ℚ
     e' = turned down (value r ⊠ (value q ⊟ value p))
@@ -115,41 +120,41 @@ mod _ (p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) where
     goal_is = turned_is down _ ∙ ap (side down) (rat-mul _ _ ∙ ap (λ z. F r * z) (rat-sub _ _)) ∙ side_times down (F r) (F q - F p)
 
     needed : 𝕣 N ≡ F r * side down (F q - F p) + rat (1 // 2) * (side down (F u) * side down (F u) + side down (F w) * side down (F w))
-    needed = need_is e' b' c' (value m) e' ∙ rw (goal_is, turned_is down (value u), turned_is down (value w)) refl
+    needed = need_is e' b' c' M e' ∙ rw (goal_is, turned_is down (value u), turned_is down (value w)) refl
 
     -- No motion of a duration between two words at which the furthest one falls short.
-    none : (i n : ℕ) → leb N (peak (value m) (at i)) ≡ false → leb N (peak (value m) (at n)) ≡ false
+    none : (i n : ℕ) → leb N (peak M (at i)) ≡ false → leb N (peak M (at n)) ≡ false
         → (T : ℝ) → F i ≤ T → T ≤ F n → Can T joint → ⊥
     none i n si sn T iT Tn path =
-        let turned_path = facing down _ _ _ _ _ _ path in
-        lined _ _ _ _ _ I T R0 (mul-inv (F r) (inr Rp)) turned_path λ l lm reach.
+        let turned_path = facing down l m _ _ _ _ _ path in
+        lined _ _ _ _ _ _ I T R0 (mul-inv (F r) (inr Rp)) turned_path λ x lm reach.
           let k = F r * T + side down (F u) + side down (F w) in
           let bs = turned_is down (value u) in
           let cs = turned_is down (value w) in
-          between (value m) (at i) (at n) N si sn k l
+          between M (at i) (at n) N si sn k x
             (lin (r0 ✕ iT & of_≡ (at_is i) & of_≡ bs & of_≡ cs) (reify atom) unfold follows in tt)
             (lin (r0 ✕ Tn & of_≡ (at_is n) & of_≡ bs & of_≡ cs) (reify atom) unfold follows in tt)
             lm
-            (subst (λ z. z ≤ l * (k - l)) (sym needed) (lin reach (reify atom) unfold follows in tt))
+            (subst (λ z. z ≤ x * (k - x)) (sym needed) (lin reach (reify atom) unfold follows in tt))
 
     -- The same for a word between them.
-    word : (i h n : ℕ) → leb N (peak (value m) (at i)) ≡ false → leb N (peak (value m) (at n)) ≡ false
-        → i ≦ h → h ≦ n → n ≦ last → leb N (peak (value m) (at h)) ≡ false
-    word i h n si sn ih hn top = go (leb N (peak (value m) (at h))) refl
+    word : (i h n : ℕ) → leb N (peak M (at i)) ≡ false → leb N (peak M (at n)) ≡ false
+        → i ≦ h → h ≦ n → n ≦ last → leb N (peak M (at h)) ≡ false
+    word i h n si sn ih hn top = go (leb N (peak M (at h))) refl
       where
-        go : (x : Bool) → leb N (peak (value m) (at h)) ≡ x → x ≡ false
+        go : (x : Bool) → leb N (peak M (at h)) ≡ x → x ≡ false
         go false e = refl
         go true e =
-          let (l, lm, _, _, is) = touch (value m) (at h) in
-          absurd (between (value m) (at i) (at n) N si sn (𝕣 (at h)) l
+          let (x, lm, _, _, is) = touch M (at h) in
+          absurd (between M (at i) (at n) N si sn (𝕣 (at h)) x
             (lin (r0 ✕ le_mono i h ih (omega only (hn, top)) & of_≡ (at_is i) & of_≡ (at_is h)) (reify atom) unfold follows in tt)
             (lin (r0 ✕ le_mono h n hn (omega only (top)) & of_≡ (at_is h) & of_≡ (at_is n)) (reify atom) unfold follows in tt)
             lm (lin (yes _ _ e & of_≡ is) (reify atom) unfold follows in tt))
 
-    short_of : (t : ℕ) → barred joint down t ≡ true → (leb N (peak (value m) (at (t ∸ 1))) ≡ false) × (leb N (peak (value m) (at t)) ≡ false)
+    short_of : (t : ℕ) → barred joint down t ≡ true → (leb N (peak M (at (t ∸ 1))) ≡ false) × (leb N (peak M (at t)) ≡ false)
     short_of t h = let (x, y) = both _ _ h in (not_true _ x, not_true _ y)
 
-    bar : (t : ℕ) → leb N (peak (value m) (at (t ∸ 1))) ≡ false → leb N (peak (value m) (at t)) ≡ false → barred joint down t ≡ true
+    bar : (t : ℕ) → leb N (peak M (at (t ∸ 1))) ≡ false → leb N (peak M (at t)) ≡ false → barred joint down t ≡ true
     bar t x y = rw (x, y) refl
 
     pub no_motion : (t n : ℕ) → barred joint down t ≡ true → barred joint down n ≡ true → n ≦ last → (T : ℝ) → Can T joint → After t T → T ≤ F n → ⊥
@@ -163,26 +168,26 @@ mod _ (p q u w m r : ℕ) (ok : Valid (false, p, q, u, w, m, r)) where
 
 -- ---- The change that takes too long
 
-limit_of : (q : JointV) → Valid q → ℕ
-limit_of (_, _, _, _, _, _, r) ok = r
+limit_of : (q : BothV) → Valid q → ℕ
+limit_of (_, _, _, _, _, _, r, _) ok = r
 
-pub rate0 : (q : JointV) → Valid q → 𝟘 ≤ F q.6
+pub rate0 : (q : BothV) → Valid q → 𝟘 ≤ F q.6
 unfolding leb ◌//◌
-rate0 (true, p, q, u, w, m, r) ok = lin ((ranged r ok.2).0 & rat_mono _ _ (leb→≤ (0 // 1) (4722366482869645 // 4722366482869645213696) tt)) (reify atom) unfold follows in tt
-rate0 (false, p, q, u, w, m, r) ok = r0 p q u w m r ok
+rate0 (true, p, q, u, w, m, r, l) ok = lin ((ranged r ok.2).0 & rat_mono _ _ (leb→≤ (0 // 1) (4722366482869645 // 4722366482869645213696) tt)) (reify atom) unfold follows in tt
+rate0 (false, p, q, u, w, m, r, l) ok = r0 p q u w m r l ok
 
-span_is : (q : JointV) (t : ℕ) → 𝕣 (span q t) ≡ F q.6 * F t
+span_is : (q : BothV) (t : ℕ) → 𝕣 (span q t) ≡ F q.6 * F t
 span_is q t = rat-mul _ _
 
 -- A motion makes its change in time.
-takes : (q : JointV) → Valid q → (T : ℝ) → Can T q → (𝟘 ≤ T) × (𝕣 (change q) ≤ F q.6 * T)
-takes (true, p, q, u, w, m, r) ok T can =
+takes : (q : BothV) → Valid q → (T : ℝ) → Can T q → (𝟘 ≤ T) × (𝕣 (change q) ≤ F q.6 * T)
+takes (true, p, q, u, w, m, r, l) ok T can =
     (can.lower.0, elim (mag_cases (value q ⊟ value p)) [
       | inl h ↦ lin (can.lower.1 & ≤-abs ℝ_algebra (F q - F p) & of_≡ h.1 & of_≡ (rat-sub (value q) (value p))) (reify atom) unfold follows in tt
       | inr h ↦ lin (can.lower.1 & neg-≤-abs ℝ_algebra (F q - F p) & of_≡ h.1 & of_≡ (rat-sub (value q) (value p))) (reify atom) unfold follows in tt
     ])
-takes (false, p, q, u, w, m, r) ok T can =
-    let side_ = ends _ _ _ _ _ (I p q u w m r ok) T (R0 p q u w m r ok) (mul-inv (F r) (inr (Rp p q u w m r ok))) can in
+takes (false, p, q, u, w, m, r, l) ok T can =
+    let side_ = ends _ _ _ _ _ _ (I p q u w m r l ok) T (R0 p q u w m r l ok) (mul-inv (F r) (inr (Rp p q u w m r l ok))) can in
     (can.2, elim (mag_cases (value w ⊟ value u)) [
       | inl h ↦ lin (side_.2 & of_≡ h.1 & of_≡ (rat-sub (value w) (value u))) (reify atom) unfold follows in tt
       | inr h ↦ lin (side_.3 & of_≡ h.1 & of_≡ (rat-sub (value w) (value u))) (reify atom) unfold follows in tt
@@ -191,22 +196,22 @@ takes (false, p, q, u, w, m, r) ok T can =
 -- ---- The ways of a joint
 
 -- No motion lasts from the word t to the word n.
-pub blocked : (q : JointV) (k : solve-Way) (t n : ℕ) → Valid q → stands q k t ≡ true → stands q k n ≡ true → n ≦ last
+pub blocked : (q : BothV) (k : solve-Way) (t n : ℕ) → Valid q → stands q k t ≡ true → stands q k n ≡ true → n ≦ last
     → (T : ℝ) → Can T q → After t T → T ≤ F n → ⊥
 blocked q Short t n ok st sn top T can after le =
     no _ _ (not_true _ sn) (lin ((takes q ok T can).1 & rate0 q ok ✕ le & of_≡ (span_is q n)) (reify atom) unfold follows in tt)
-blocked (true, p, q, u, w, m, r) High t n ok st sn top T can after le = false≢true st
-blocked (true, p, q, u, w, m, r) Low t n ok st sn top T can after le = false≢true st
-blocked (false, p, q, u, w, m, r) High t n ok st sn top T can after le = no_motion p q u w m r ok false t n st sn top T can after le
-blocked (false, p, q, u, w, m, r) Low t n ok st sn top T can after le = no_motion p q u w m r ok true t n st sn top T can after le
+blocked (true, p, q, u, w, m, r, l) High t n ok st sn top T can after le = false≢true st
+blocked (true, p, q, u, w, m, r, l) Low t n ok st sn top T can after le = false≢true st
+blocked (false, p, q, u, w, m, r, l) High t n ok st sn top T can after le = no_motion p q u w m r l ok false t n st sn top T can after le
+blocked (false, p, q, u, w, m, r, l) Low t n ok st sn top T can after le = no_motion p q u w m r l ok true t n st sn top T can after le
 
-pub skipped : (q : JointV) (k : solve-Way) (t n : ℕ) → Valid q → stands q k t ≡ true → stands q k n ≡ true → n ≦ last → Skips q t (n ⊕ 1)
+pub skipped : (q : BothV) (k : solve-Way) (t n : ℕ) → Valid q → stands q k t ≡ true → stands q k n ≡ true → n ≦ last → Skips q t (n ⊕ 1)
 skipped q k t n ok st sn top T can after = past n T top (blocked q k t n ok st sn top T can after)
 
-pub never : (q : JointV) (k : solve-Way) (t : ℕ) → Valid q → stands q k t ≡ true → t ≦ last → Never q t
+pub never : (q : BothV) (k : solve-Way) (t : ℕ) → Valid q → stands q k t ≡ true → t ≦ last → Never q t
 never q k t ok st top = blocked q k t t ok st st top
 
-sooner_short : (q : JointV) (h n : ℕ) → Valid q → h ≦ n → n ≦ last → stands q Short n ≡ true → stands q Short h ≡ true
+sooner_short : (q : BothV) (h n : ℕ) → Valid q → h ≦ n → n ≦ last → stands q Short n ≡ true → stands q Short h ≡ true
 sooner_short q h n ok hn top sn = go (leb (change q) (span q h)) refl
   where
     go : (x : Bool) → leb (change q) (span q h) ≡ x → not x ≡ true
@@ -214,9 +219,9 @@ sooner_short q h n ok hn top sn = go (leb (change q) (span q h)) refl
     go true e = absurd (no _ _ (not_true _ sn)
       (lin (yes _ _ e & rate0 q ok ✕ le_mono h n hn (omega only (top)) & of_≡ (span_is q h) & of_≡ (span_is q n)) (reify atom) unfold follows in tt))
 
-pub one_stretch : (q : JointV) (k : solve-Way) (t h n : ℕ) → Valid q → t ≦ h → h ≦ n → n ≦ last → stands q k t ≡ true → stands q k n ≡ true → stands q k h ≡ true
+pub one_stretch : (q : BothV) (k : solve-Way) (t h n : ℕ) → Valid q → t ≦ h → h ≦ n → n ≦ last → stands q k t ≡ true → stands q k n ≡ true → stands q k h ≡ true
 one_stretch q Short t h n ok th hn top st sn = sooner_short q h n ok hn top sn
-one_stretch (true, p, q, u, w, m, r) High t h n ok th hn top st sn = st
-one_stretch (true, p, q, u, w, m, r) Low t h n ok th hn top st sn = st
-one_stretch (false, p, q, u, w, m, r) High t h n ok th hn top st sn = barred_between p q u w m r ok false t h n th hn top st sn
-one_stretch (false, p, q, u, w, m, r) Low t h n ok th hn top st sn = barred_between p q u w m r ok true t h n th hn top st sn
+one_stretch (true, p, q, u, w, m, r, l) High t h n ok th hn top st sn = st
+one_stretch (true, p, q, u, w, m, r, l) Low t h n ok th hn top st sn = st
+one_stretch (false, p, q, u, w, m, r, l) High t h n ok th hn top st sn = barred_between p q u w m r l ok false t h n th hn top st sn
+one_stretch (false, p, q, u, w, m, r, l) Low t h n ok th hn top st sn = barred_between p q u w m r l ok true t h n th hn top st sn

@@ -2,7 +2,8 @@
 -- word between them: the joint has no motion of exactly that duration to exactly its target.
 from Prim.Native.Nat use ℕ, ◌+◌ as ◌⊕◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌
 from Rattle.fixed_duration_general.specs.DirectionalTable use exact_side
-from Rattle.moving_axes_general.specs use Accepted, After, Can, Even, F, JointV, last, Left, PairV, plain, Ready, Rests, Skips, Still, Stop, table_at, Turned, way_at
+from Rattle.moving_axes_general.specs use Accepted, After, Can, CanSided, Even, F, JointV, last, Left, moves, PairV, plain, Ready, Rests, Skips, SkipsSided, Solved, Still, Stop, table_at, Turned, way_at
+from Rattle.fixed_duration_general.types use directional-Answer
 from Rattle.moving_axes_general.specs.Ways use exact_way, side_way, Way
 from Rattle.moving_axes_general.specs.Lemmas.Stays use stays
 from Rattle.position_jerk_general.specs.Solve use value
@@ -17,9 +18,9 @@ from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use rat, 𝟘, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use not-lt_of_≤
 from reals.Rational.Rat use ℚ, neg, ◌//◌, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
-from std.Bool use Bool, false, true
-from std.Logic use inl, inr
-from std.Path use subst, sym, ◌≡◌
+from std.Bool use Bool, false, true, true≢false
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Words
 
@@ -76,3 +77,28 @@ pub rests_once : (q : PairV) (low : Bool) (t : ℕ) → (Even q → ⊥) → tab
 rests_once q low t odd none m tm mn =
     let same : t ≡ m = omega in
     inr (record { lower = (odd, (low, subst (λ z. table_at q low z ≡ 0) same none)) })
+
+-- ---- The same for real durations, each of which counts as the word above it
+
+skips_words : (q : PairV) (t n : ℕ)
+    → ((m : ℕ) → t ≦ m → m ≪ n → (Still m q → ⊥) → ((a : directional-Answer) → Solved m q a → moves a ≡ true) → ⊥) → SkipsSided q t n
+skips_words q t n none T (m, above, below, serves) from =
+    let first : (m ≪ t) ⊎ (t ≦ m) = omega in
+    elim first [
+      | inl early ↦ absurd (from m early below)
+      | inr late ↦
+        let second : (m ≪ n) ⊎ (n ≦ m) = omega in
+        elim second [
+          | inl inside ↦ absurd (none m late inside serves.0 serves.1)
+          | inr past ↦ λ k before le. above k (omega only (before, past)) le
+        ]
+    ]
+
+pub skips_rests : (q : PairV) (t n : ℕ) → Rests q t n → SkipsSided q t n
+skips_rests q t n rests = skips_words q t n (λ m tm mn moves' served. moves' (rests m tm mn))
+
+-- At one word the solver has an answer without a motion.
+pub skips_once : (q : PairV) (t : ℕ) (a : directional-Answer) → Solved t q a → moves a ≡ false → SkipsSided q t (t ⊕ 1)
+skips_once q t a solved none = skips_words q t (t ⊕ 1) (λ m tm mn moves' served.
+    let same : t ≡ m = omega in
+    true≢false (sym (served a (subst (λ z. Solved z q a) same solved)) ∙ none))

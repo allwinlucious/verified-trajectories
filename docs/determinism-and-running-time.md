@@ -217,6 +217,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/raise.rt` | `lifted_all` | loop | 1 | the joints left | `n` | one copy with raised limits |
 | group_motion | `src/raise.rt` | `some_starts` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/raise.rt` | `some_goes` | loop | 1 | the joints left | `n` | one test |
+| group_motion | `src/raise.rt` | `some_able` | loop | 1 | the joints left | `n`, or up to the first joint that can take part in a raise | one `able` |
 | group_motion | `src/wide.rt` | `narrow` | loop | 1 | the joints left | `n`, or up to the first joint that might pass a number for a missing limit | exact comparisons, no search |
 | group_motion | `src/wide.rt` | `kept` | loop | 1 | the joints left | `n` | exact comparisons, one `push` |
 | group_motion | `src/steady.rt` | `dates` | loop | 1 | the joints left | `n`, or up to the first joint that does not fit | for a joint that goes on as it is, one exact quotient rounded up, a search of 88 probes; for any other one test |
@@ -227,9 +228,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `leader` | loop | 1 | `4 - c` | 4, or up to the first number that puts all on the line | one `largest` and one `stray`; a fifth call of each after the loop |
 | group_motion | `src/line.rt` | `stray` | loop | 1 | the joints left | `n` | at most five exact comparisons |
 | group_motion | `src/line.rt` | `least` | loop | 1 | the joints left | `n` | one exact quotient rounded down, a search of 88 probes |
+| group_motion | `src/line.rt` | `uneven` | loop | 1 | the joints left | `n`, or up to the first joint on the line whose limits differ by direction | one test |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `woven` | loop | 1 | the joints left | `n` | one copy |
-| joint_modes | `src/joints.rt` | `first_sided` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `each_alone` | loop | 1 | the joints left | `n` | `plan` for one joint |
 | joint_modes | `src/joints.rt` | `all_fit` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `members` | loop | 1 | the joints left | `n` | one copy |

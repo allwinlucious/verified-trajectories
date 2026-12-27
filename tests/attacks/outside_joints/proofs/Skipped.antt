@@ -2,9 +2,11 @@
 -- with the speed limit 5 and the acceleration limit 3, and begins at once, arrives in the step that ends at the first number from 1/3 s on.
 from RattleFloats.Ieee use Float
 from Rattle.any_joints.specs use F, JointV, last, value
-from Rattle.any_joints.types use Jerky, Plain
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Lemmas.Limits use limit-finite
+from Rattle.any_joints.types use Jerky, Plain, Skew, Uneven
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use Asked, Coasting, Freed, full, In-step, inert, leaping, level, Meets, placed, Posed, real, stood
+from Rattle.group_motion.specs use Parted, Asked, Coasting, Freed, full, In-step, inert, leaping, level, Meets, placed, Posed, real, stood
 from Rattle.group_motion.specs.Loose use either-way
 from Rattle.group_motion.types use Fastest
 from Rattle.late_durations.specs use Rest
@@ -109,6 +111,8 @@ stood-is true x n far e = e
 stood-is false x n far e = full-is x n far e
 
 freed : (i : input-Input) (q : JointV) → Gains i → Posed (stood i) q → Freed third i q
+freed i (Uneven q) g h = absurd h
+freed i (Skew q) g h = absurd h
 freed i (Jerky (d, u, b, w, f, v, a, j)) g h = absurd (h.2 g.8)
 freed i (Plain (true, p, q, u, w, m, r)) g (_, _, _, _, _, inl (free, _, _, _)) = absurd (false≢true (sym free ∙ g.1))
 freed i (Plain (true, p, q, u, w, m, r)) g (_, _, _, _, _, inr ((_, none), _, _, _, _, _, _)) =
@@ -139,10 +143,23 @@ at-once : (Rest (value 0 ⊞ value 0) over (Some over)) × (value 0 ≼ value ov
 unfolding leb ◌//◌ ◌⊞◌ ◌⊟◌ qneg
 at-once = ((omega, leb→≤ _ _ tt, λ back. ≤→leb _ _ back), leb→≤ _ _ tt)
 
+-- Without a jerk limit no limit differs by direction: such a joint would have no question.
+even-asked : (i : input-Input) (q : JointV) → Gains i → Asked i q → cond (inert i) (Coasting i q) (Posed (stood i) q)
+even-asked i q g asked = pick (sided i) asked
+  where
+    none : (q : JointV) → Parted i q → ⊥
+    none (Jerky q) h = h
+    none (Plain q) h = h
+    none (Uneven (d, u, b, w, f, lo, hi, n, p, j)) h = let fin = limit-finite _ h.3.2.2 in let is = g.8 in omega (fin, is)
+    none (Skew (g', p, q, u, w, m, r, l)) h = let fin = limit-finite _ h.2.2 in let is = g.8 in omega (fin, is)
+    pick : (b : Bool) → cond b (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q)) → cond (inert i) (Coasting i q) (Posed (stood i) q)
+    pick true h = absurd (none q h)
+    pick false h = h
+
 common : (i : input-Input) (q : JointV) (l : parts-Lead) → Gains i → l.d1 ≡ 0 → l.d2 ≡ 0 → Asked i q → Common over (i ∷ []) (q ∷ []) (l ∷ [])
 common i q l g e1 e2 asked =
     let rest = subst₂ (λ a b. Rest (value a ⊞ value b) over (Some over)) (sym e1) (sym e2) at-once.0 in
-    let posed = subst (λ b. cond b (Coasting i q) (Posed (stood i) q)) g.0 asked in
+    let posed = subst (λ b. cond b (Coasting i q) (Posed (stood i) q)) g.0 (even-asked i q g asked) in
     (third, record { lower = in-step },
       (subst (λ b. either-way b (Meets third i) ((w : ℕ) × Lift {0, 1} (Rest (O.begins l) over (Some w)) × (S : ℝ) × Freed S i q × Lift {0, 1} (In-step w S)))
         (sym g.0) (over, record { lower = rest }, third, freed i q g posed, record { lower = in-step }),
