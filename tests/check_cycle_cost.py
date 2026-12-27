@@ -332,6 +332,7 @@ def check(case_text, row_text, pinned=PINNED):
     kinds, failures = read_cases(case_text)
     rows, more = read_rows(row_text)
     failures += more
+    samples = {f[0]: int(f[-1]) for f in map(str.split, case_text.splitlines()) if len(f) > 2 and f[1] == "back"}
     expected = set()
     ran = {}
     for name, kind in kinds.items():
@@ -359,6 +360,10 @@ def check(case_text, row_text, pinned=PINNED):
                 continue  # the loop refused the request before a cycle followed
             if n["calls"] == 0:
                 failures.append(f"{name} {part}: no call was made")
+            if part in BACK:
+                calls = (3 if part.startswith("group-") else 1)*(1 if part.endswith("duration") else samples[name])
+                if n["calls"] != calls:
+                    failures.append(f"{name} {part}: {n['calls']} calls, not {calls}")
             if part in FREE and (n["allocations"] or n["most"]):
                 failures.append(f"{name} {part}: {n['allocations']} requests for memory in {n['calls']} calls, "
                                 f"{n['most']} in one")
@@ -377,9 +382,11 @@ def check(case_text, row_text, pinned=PINNED):
             if n["worst"] < n["usual"]:
                 failures.append(f"{name} {part}: the worst time is under the usual one")
     for (name, part), steps in pinned.items():
-        n = rows[name, part][1] if (name, part) in rows else {"calls": 0}
+        code, n = rows.get((name, part), ("", {"calls": 0}))
         if n["calls"] == 0:
             failures.append(f"{name} {part}: this fixed case did not run, so its exact steps were not tested")
+        elif code != "ok":
+            failures.append(f"{name} {part}: {code}, but this fixed case has an answer")
         elif n["steps"] != steps:
             failures.append(f"{name} {part}: {n['steps']} steps in one call, not {steps}: a count was lost or added")
     failures += [f"{name} {part}: a row that no case asked for" for name, part in rows if (name, part) not in expected]

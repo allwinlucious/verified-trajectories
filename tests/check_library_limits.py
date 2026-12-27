@@ -733,8 +733,8 @@ def directed_loops(rng, count):
 
 
 def written_out(rng, count):
-    """Two loops side by side, one with -v_max and -a_max written out: every command and the stop have the same bits."""
-    bits = lambda out: (*(struct.pack("d", x) for x in out.state), out.finished, out.new_calculation)  # noqa: E731
+    """Two loops side by side, one with -v_max and -a_max written out: every answer has the same bits, after a stop too."""
+    bits = lambda out: (*(struct.pack("d", x) for x in (*out.state, out.time, out.jerk)), out.finished, out.new_calculation)  # noqa: E731
     cycles = 0
     for _ in range(count):
         v, a, j = 10**rng.uniform(-1, 1), 10**rng.uniform(-0.5, 1.5), 10**rng.uniform(1, 3)

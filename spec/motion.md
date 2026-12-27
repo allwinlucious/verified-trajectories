@@ -1314,9 +1314,9 @@ time, so its extremes are its start, although its samples go on from there.
 
 - **Contract:** `queries extrema: exact, accepts`; `queries motion_extrema: exact, accepts`; `ffi motion_extrema`,
   `ffi motion_move_extrema`.
-- **Theorem:** `same-motion-of-one` in [Agree.antt](../rattle/queries/proofs/Agree.antt): at every rational time before the end
-  the motion of one joint that `extrema`, `first_time_at` and `first_time_at_speed` speak of has the position and the speed that
-  `sample` rounds, and no other.
+- **Theorem:** `same-motion-of-one` in [Agree.antt](../rattle/queries/proofs/Agree.antt): for one joint and
+  without a way back, at every rational time from the start to before the end, the motion that `extrema`, `first_time_at` and
+  `first_time_at_speed` speak of has the position and the speed that `sample` rounds, and no other.
 
 ### Promise: the first time at a position
 

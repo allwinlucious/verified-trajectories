@@ -34,6 +34,8 @@ def rows(change=None, drop=(), extra=()):
                 n.update(steps=5000)
             if part == "stop":
                 n.update(tried=3)
+            if part in check_cycle_cost.BACK:
+                n.update(calls=(3 if "group" in part else 1)*(1 if "duration" in part else 3))
             if part in ("vector", "plan"):
                 n.update(allocations=1, most=1)
             if change:
@@ -203,6 +205,18 @@ class CycleCostChecker(unittest.TestCase):
 
     def test_a_motion_without_a_way_back_is_no_case_of_one(self):
         self.assert_fails(rows(set_in("group-back-sample", code="within")), "way-back-a group-back-sample: within")
+
+    def test_a_joint_or_a_time_of_a_way_back_that_was_left_out_fails(self):
+        for part, calls in zip(check_cycle_cost.BACK, (1, 3, 3, 3, 9, 9)):
+            for wrong in {1, calls - 1, calls + 1} - {0, calls}:
+                with self.subTest(part=part, calls=wrong):
+                    self.assert_fails(rows(set_in(part, calls=wrong)), f"way-back-a {part}: {wrong} calls, not {calls}")
+
+    def test_a_fixed_case_that_is_refused_fails(self):
+        def one(name, part, n):
+            if name == "share-0":
+                n.update(code="InvalidInput", steps=7761)
+        self.assert_fails(rows(one), "share-0 share: InvalidInput, but this fixed case has an answer", pinned={("share-0", "share"): 7761})
 
     def test_a_part_that_made_no_call_fails(self):
         self.assert_fails(rows(set_in("ended", calls=0)), "ended: no call was made")

@@ -151,22 +151,24 @@ class States(unittest.TestCase):
 
     def test_a_loop_that_reads_a_written_out_limit(self):
         class Controller:
-            off = 0.0
+            off = {}
 
             def __init__(self, cycle):
                 pass
 
             def update(self, *_, v_min=None, **__):
-                return SimpleNamespace(state=State(0.0, 0.0, 0.0 if v_min is None else self.off), finished=False, new_calculation=False)
+                fields = dict(state=State(0.0, 0.0, 0.0), finished=False, new_calculation=False, time=0.0, jerk=1.0)
+                return SimpleNamespace(**(fields if v_min is None else {**fields, **self.off}))
 
             def stop(self, **_):
                 pass
 
         with patch.object(checker.motion, "Controller", Controller):
             self.assertEqual(checker.written_out(random.Random(1), 2), 400)
-            Controller.off = 5e-324
-            with self.assertRaisesRegex(ValueError, "a loop with -v_max and -a_max"):
-                checker.written_out(random.Random(1), 2)
+            for off in (dict(state=State(0.0, 0.0, 5e-324)), dict(finished=True), dict(new_calculation=True), dict(time=-0.0), dict(jerk=0.0)):
+                Controller.off = off
+                with self.subTest(off), self.assertRaisesRegex(ValueError, "a loop with -v_max and -a_max"):
+                    checker.written_out(random.Random(1), 2)
 
     def test_limits_that_must_change_nothing(self):
         def refuses(when):
