@@ -1385,10 +1385,12 @@ of a group in motion holds, with these differences:
 - *Within the limits* and *on the target* mean the bounds above and the rows *limits per direction* of
   [the table](#11-all-tolerances).
 - *Possible*, of such a joint in position control, is said of binary64 numbers: a duration counts as possible if, rounded up to
-  binary64, it is one at which the joint has a motion that ends exactly on its target, and at which what `directional` promises
-  admits no answer without a motion (*a given duration with limits per direction*, below). A possible duration can be a single number,
-  and if that is no binary64 number it is passed over. The second condition is there because `directional` may answer `Undecided`:
-  a duration at which it could is one that the contract lets the group pass over. That this never happens is tested, not proved.
+  binary64, it is one at which the joint has a motion that ends exactly on its target, and at which `directional` gives a motion
+  (*a given duration with limits per direction*, below). A possible duration can be a single number, and if that is no binary64
+  number it is passed over. The second condition is a computed fact: a duration with an exact motion is passed over only if the
+  solver for one limit returns an error there for the smaller limits in both directions (no motion, or a request that is not valid
+  under them, such as a start past them) and, besides, the rule for `Impossible` refuses it or the program's own
+  search finds none. That this never happens is tested, not proved.
 - No limit of such a joint is raised to save a detour. Those of the others in its group still are.
 - **On a line** the limits of the line are the tightest ones for each direction. A joint whose ratio to the reference is negative
   runs the other way, so its limit downwards is one for the reference upwards. If the limit downwards is left with 0, by
@@ -1526,7 +1528,7 @@ that no motion to rest keeps the limits.
 |---|---|
 | a motion | it takes exactly `T`; the acceleration is within `a_min` and `a_max` exactly |
 | `Impossible` | no motion of exactly `T` within the limits ends within half the tolerance `R` of the target |
-| `Undecided` | a motion that ends that near exists, but the program found none that it can return |
+| `Undecided` | a motion that ends that near exists, but the search of the program, which the contract computes too, finds none that it can return |
 | `InvalidInput` | the input is not accepted, and only then |
 
 `Impossible` is said of exactly this `T`, and not of the durations next to it. A possible duration can be a single number, and if
@@ -1544,7 +1546,8 @@ With equal limits the answer has the contract of `fixed`.
   where phases meet and where the speed turns.
 - **Argued, not proved:** that the limits then hold between these instants too, since the acceleration is a straight line within a phase
   and the speed has its extremes there; and how large `R` is next to the move.
-- **Tested, not proved:** that `Undecided` never comes. No request of the tests gets it.
+- **Proved:** `Undecided` comes only where the search finds nothing (`search` in `Undecided`), so no other program may give up earlier.
+- **Tested, not proved:** that the search never fails like that, so that `Undecided` never comes. No request of the tests gets it.
 - **Not checked by a proof checker:** that the table which decides `Impossible` in the contract is the one that is proved in Lean.
   A [script](../tools/directional_table.py) carries it over, and tests compare the two.
 
@@ -1793,7 +1796,9 @@ A promise that is not in this list has a proof behind it, named under its headin
 - Equal bits of the calls that plan (chapter 10), and that equal limits given as `v_min` and `a_min` change none (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
 - That a stop which comes while an `update` of the Python loop runs is kept (chapter 7).
-- That `Undecided` never comes (chapter 9).
+- That `Undecided` never comes (chapter 9). Proved is that it comes only where the search of the program finds nothing.
+- With limits per direction (chapter 9): that no possible duration of a group is passed over because `directional` has no motion
+  there, although an exact one exists.
 - With limits per direction (chapter 9), for `together` and for the groups of the library: that the search knows a way for every
   duration at which a joint is blocked. Where it knew none, it would go on by one binary64 number at a time, which is right and
   could take very long.

@@ -860,8 +860,8 @@ Here one row can need the large limit and the other the small one, and three thi
 - **The fallback.** If the exact table refuses the target, if a direction has no row that passes, or if the mix misses
   the target, the program asks the solver for equal limits, with the smaller speed limit and the smaller acceleration
   limit in both directions. A motion within those is within the given ones, so if there is one it is the answer.
-  Otherwise the answer is "impossible" if the table refused, and "undecided" if not. No test has seen "undecided", and
-  that it never comes is not proved.
+  Otherwise the answer is "impossible" if the table refused, and "undecided" if not. That "undecided" comes only where this
+  search finds nothing is proved. No test has seen it, and that it never comes is not proved.
 
 **What is open** there: a target within about a millionth of the furthest that the limits reach, when they are far
 apart, can be missed by some `3·10⁻⁷` of the move (by `2·10⁻⁶` with speeds at the ends, the most in 12,000 requests); a joint with a large end acceleration has the allowance of that
