@@ -456,10 +456,8 @@ def group_problems(members, pace):
         wrong.append("cycles without a cycle")
     if last < pace.get("min_duration", 0):
         wrong.append(f"{last} is before the least duration")
-    # A group that ends with its slowest joint cannot be faster: that joint's own time is the least.
-    if not set_times and (pace or last > max((float(begin) + alone(joint).duration for joint, begin in zip(asked, begins)), default=0) * (1 + CLOSE)):
-        if shorter(asked, pace, last, answer.cycles, begins):
-            wrong.append(f"lasts {last}, and less is possible")
+    if not set_times and shorter(asked, pace, last, answer.cycles, begins):
+        wrong.append(f"lasts {last}, and less is possible")
     for i, (joint, trajectory) in enumerate(zip(given, answer)):
         if way_back(trajectory._raw) != ways[i]:
             wrong.append(f"joint {i} of the group has another way back than the one expected")
@@ -1141,6 +1139,15 @@ def check(seed=11, count=CALLS):
         if (str(got), got.joint) != right if isinstance(got, str) else right is not None:
             failures += 1
             print(f"a cycle of 1e-9 s: {got!r}")
+    # The slower joint takes 3.84952017214216913... and 3.84952017214216883... s. In the second group pf - p0 is no binary64 number, and rounded to one
+    # it is the way of the first.
+    for start, target, right in ((0, 4.1730776842211199, 3.8495201721421695), (0.1503771616124675, 4.323454845833587, 3.849520172142169)):
+        joints = [Joint((0, -0.096821697521854655, 0), (-2.899565233917615, 0, 0), 0.86992656317316053, 2.1305282683054245),
+                  Joint((start, 0.45718002202117658, 0), (target, 0, 0), 1.117757832963042, 6.495947242980959)]
+        got = attempt(lambda: motion.plan_joints(joints))
+        for what in [f"{got!r} instead of {right} s"] if isinstance(got, str) or got[0].duration != right else group_problems(joints, {}):
+            failures += 1
+            print(f"a group whose slower joint sets the time: {what}")
     # 0 cycles is an answer of a group that is there at once, and None says that there is no group.
     there = [Joint((0, 1, 0), (0, 1, 0), 1, 1)] * 2
     for what in group_problems(there, {"cycle": 0.001}):

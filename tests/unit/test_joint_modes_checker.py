@@ -174,6 +174,11 @@ class States(unittest.TestCase):
         self.assertTrue(checker.shorter(blocked, {"cycle": 0.5}, 4.5, 9))
         self.assertFalse(checker.shorter(blocked, {"min_duration": 5.0}, 5.0))
         self.assertTrue(checker.shorter(blocked, {}))
+        # To the last binary64 number: the exact least time is 3.84952017214216913... s.
+        slow = [Joint((0, -0.096821697521854655, 0), (-2.899565233917615, 0, 0), 0.86992656317316053, 2.1305282683054245),
+                Joint((0, 0.45718002202117658, 0), (4.1730776842211199, 0, 0), 1.117757832963042, 6.495947242980959)]
+        self.assertFalse(checker.shorter(slow, {}, 3.8495201721421695))
+        self.assertTrue(checker.shorter(slow, {}, 3.8495201721421699))
 
 
 class Groups(unittest.TestCase):
