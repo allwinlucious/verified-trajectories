@@ -1,18 +1,19 @@
 #![dialect(Rust)]
 
-//! Without a jerk limit: the check, for one joint and for a joint that arrives in a given time. Everything here has to
-//! be proved. Units: the request's own.
+//! Without a jerk limit: the check of one joint, proved. `check` is the whole of it; a planner calls the same three steps
+//! one by one, so that nothing is computed twice. Units: the request's own.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::once::{by, double, fused, halve, minus, more, opposite, over, plus as sum, size, times, twofold};
-use pairs::pair::{add, exactly, multiply, sqrt, subtract};
+use pairs::once::{by, double, fused, halve, larger, minus, more, opposite, over, plus as sum, size, smaller, times, twofold};
+use pairs::pair::{add, exactly, sqrt, subtract};
 
-use crate::one_check::{Limits, State, KEEPS, broken, counts, range, sound};
-use crate::twice::{max, min, neg, plus, scale};
+use crate::one_check::{Limits, State};
+pub use crate::plain::cover;
 use crate::why;
 
 const UNIT: f64 = 1.1102230246251565e-16; // 2^-53
-const LONGEST: f64 = 6999.9;
+const LEAST: f64 = 6.223015277861142e-61; // 2^-200
+const MOST: f64 = 1.6069380442589903e60; // 2^200
 
 #[derive(Copy, Clone, Drop)]
 pub struct Plain {
@@ -49,18 +50,59 @@ pub struct Peak {
     pub near: bool,
 }
 
+/// 0, or of a size at which no product in the check underflows or overflows.
 #[inline(always)]
-pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Plain, u32> {
-    let a = limits.a_max;
+#[total]
+fn sized(x: f64) -> bool
+    ensures sizes { result ≡ true → specs.Sizes x }
+{
+    (x == 0.0) | ((x.abs() >= LEAST) & (x.abs() < MOST))
+}
+
+/// The same for a time.
+#[inline(always)]
+#[total]
+fn lasting(x: f64) -> bool
+    ensures lasts { result ≡ true → specs.Lasts x }
+{
+    (x == 0.0) | ((x >= LEAST) & (x < MOST))
+}
+
+#[inline(always)]
+#[total]
+fn range(x: f64) -> bool
+    ensures limit { result ≡ true → specs.Limit x }
+{
+    (x >= 1e-6) & (x < 1e9)
+}
+
+/// The limit that counts for a start at the speed `x`: the given one, or `x` if that is past it by no more than 1e-12 of it.
+#[inline(always)]
+#[total]
+fn counts(limit: f64, x: f64) -> f64
+    requires { specs.Limit limit × specs.Sizes x }
+    ensures counts { specs.CountsFor x limit result }
+{
+    if (x > limit) & (x <= by(limit, 1.000000000000999)) { x } else { limit }
+}
+
+#[inline(always)]
+#[total]
+pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Plain, u32>
+    ensures asked { (p : _) → result ≡ Ok p → specs.Plain-Accepted start.now target.now limits.now p }
+{
+    let (a, v0, vf) = (limits.a_max, start.v, target.v);
     if !((limits.j_max == f64::INFINITY) & range(a) & range(limits.v_max) & (target.a == 0.0) & (limits.v_min == 0.0) & (limits.a_min == 0.0)) {
         return Err(why::INPUT);
     }
-    let (v0, vf) = (start.v, target.v);
-    let top = counts(limits.v_max, v0.abs());
-    if !(sound(start.p) & sound(target.p) & sound(v0) & sound(vf) & (v0.abs() <= top) & (vf.abs() <= limits.v_max)) {
+    if !(sized(start.p) & sized(target.p) & sized(v0) & sized(vf)) {
         return Err(why::START);
     }
+    let top = counts(limits.v_max, size(v0));
     let d = two_sum(target.p, -start.p);
+    if !((size(v0) <= top) & (size(vf) <= limits.v_max) & sized(d.high)) {
+        return Err(why::START);
+    }
     let half = add(two_prod(halve(v0), v0), two_prod(halve(vf), vf));
     Ok(Plain { v0, vf, top, a, d, half, ad: times(d, a) })
 }
@@ -68,15 +110,16 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Plain, u
 /// How far the end of the motion may be off, by its time: the table's row for one joint, or for a joint of a group.
 /// `most` is its greatest speed, `change` the largest change from the start's speed.
 #[inline(always)]
-fn allowed(p: &Plain, most: f64, change: f64, group: bool) -> f64 {
-    if group { UNIT * (2.0 * change + p.v0.abs() + p.vf.abs()) } else { UNIT * min(16.0 * most, 8.0 * p.top) }
+#[total]
+pub fn allowed(p: &Plain, most: f64, change: f64, group: bool) -> f64 {
+    if group { UNIT * (2.0 * change + p.v0.abs() + p.vf.abs()) } else { UNIT * (16.0 * most).min(8.0 * p.top) }
 }
 
 /// Where the target lies: before or past the end of the one ramp from v0 to vf, or next to it.
 #[derive(Copy, Clone, Drop)]
 pub struct Side {
     pub up: bool,
-    /// The ramp ends at the target up to a part of the allowed errors.
+    /// The ramp ends at the target up to a part of the allowed errors, or doubles cannot tell where it ends.
     pub direct: bool,
     pub near: bool,
     /// Not 0 where doubles cannot tell.
@@ -84,12 +127,17 @@ pub struct Side {
 }
 
 #[inline(always)]
-fn side(p: &Plain, group: bool) -> Side {
+#[total]
+fn side(p: &Plain, group: bool) -> Side
+    requires { specs.Sane p.now }
+    ensures past { specs.Plain-Sides p.now result }
+{
     let first = by(halve(p.v0), p.v0);
     let last = by(halve(p.vf), p.vf);
     let far = minus(p.ad.high, if p.vf >= p.v0 { minus(last, first) } else { minus(first, last) });
     let all = sum(size(p.ad.high), p.half.high);
-    if size(far) > 7.105427357601002e-15 * all {
+    // 2^-47 and 2^-440.
+    if size(far) > fused(7.105427357601002e-15, all, 3.522101828684134e-133) {
         return Side { up: far > 0.0, direct: false, near: size(far) <= 1.8189894035458565e-12 * all, why: 0 };
     }
     beside(p, all, group)
@@ -97,24 +145,34 @@ fn side(p: &Plain, group: bool) -> Side {
 
 /// The same where one ramp ends next to the target.
 #[inline(never)]
-fn beside(p: &Plain, all: f64, group: bool) -> Side {
+#[total]
+fn beside(p: &Plain, all: f64, group: bool) -> Side
+    requires { specs.Sane p.now × specs.Terms p.now all }
+    ensures past { specs.Plain-Sides p.now result }
+{
     let first = two_prod(halve(p.v0), p.v0);
     let last = two_prod(halve(p.vf), p.vf);
     let off = subtract(p.ad, if p.vf >= p.v0 { subtract(last, first) } else { subtract(first, last) }).high;
     let change = (p.vf - p.v0).abs();
-    let direct = off.abs() <= 0.75 * allowed(p, max(p.v0.abs(), p.vf.abs()), change, group) * change;
-    let sure = (all >= 1e-200) & (size(off) > 8.077935669463161e-28 * all);
+    let direct = off.abs() <= 0.75 * allowed(p, p.v0.abs().max(p.vf.abs()), change, group) * change;
+    // 2^-71.
+    let sure = size(off) > fused(4.235164736271502e-22, all, 3.522101828684134e-133);
     Side { up: off > 0.0, direct, near: true, why: if sure { 0 } else { why::TIE } }
 }
 
 /// The one ramp from v0 to vf.
 #[inline(always)]
-fn ramp(p: &Plain) -> Result<Peak, u32> {
+#[total]
+fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
+    where l >= 1, logic l
+    requires { specs.Sane p.now }
+    ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+{
     let down = p.vf < p.v0;
     let change = if down { two_sum(p.v0, -p.vf) } else { two_sum(p.vf, -p.v0) };
     let time = if change.high == 0.0 {
-        change
-    } else if change.high >= 1e-100 {
+        exactly(0.0)
+    } else if change.high >= 4.909093465297727e-91 {
         over(change, p.a)
     } else {
         return Err(why::TIE);
@@ -124,7 +182,12 @@ fn ramp(p: &Plain) -> Result<Peak, u32> {
 
 /// The motion whose first ramp goes to the side of the target.
 #[inline(always)]
-fn peak(p: &Plain, up: bool, near: bool) -> Result<Peak, u32> {
+#[total]
+fn peak<level l>(p: &Plain, up: bool, near: bool) -> Result<Peak, u32>
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Past (specs.request p.now) up }
+    ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+{
     let (ad, back) = if up { (p.ad, two_sum(-p.v0, -p.vf)) } else { (opposite(p.ad), two_sum(p.v0, p.vf)) };
     let g = add(p.half, ad);
     let square = two_prod(p.top, p.top);
@@ -135,8 +198,8 @@ fn peak(p: &Plain, up: bool, near: bool) -> Result<Peak, u32> {
         (w, twofold(w))
     };
     let whole = add(peaks, back);
-    // Else the speeds cancel, and too few digits of the time are left.
-    if !((peaks.high >= 1e-60) & (whole.high >= 3.637978807091713e-12 * peaks.high)) {
+    // Else the speeds cancel, and too few digits of the time are left: 2^-200 and 2^-36.
+    if !((peaks.high >= LEAST) & (whole.high >= by(1.4551915228366852e-11, peaks.high))) {
         return Err(why::TIE);
     }
     Ok(Peak { time: over(whole, p.a), w: if up { w } else { opposite(w) }, down: !up, direct: false, near })
@@ -144,7 +207,12 @@ fn peak(p: &Plain, up: bool, near: bool) -> Result<Peak, u32> {
 
 /// The least time, and the speed between the ramps.
 #[inline(always)]
-pub fn least(p: &Plain, group: bool) -> Result<Peak, u32> {
+#[total]
+pub fn least<level l>(p: &Plain, group: bool) -> Result<Peak, u32>
+    where l >= 1, logic l
+    requires { specs.Sane p.now }
+    ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+{
     let at = side(p, group);
     if at.direct {
         return ramp(p);
@@ -155,95 +223,115 @@ pub fn least(p: &Plain, group: bool) -> Result<Peak, u32> {
     peak(p, at.up, at.near)
 }
 
-/// 0, or a time of a size at which no product in the check underflows or overflows.
+pub const LASTS: u32 = 1;
+pub const JOINS: u32 = 2;
+pub const LANDS: u32 = 4;
+pub const KEEPS: u32 = 8;
+
 #[inline(always)]
-fn lasting(x: f64) -> bool {
-    (x == 0.0) | ((x >= 1e-60) & (x < 1e60))
+#[total]
+fn broken(lasts: bool, joins: bool, lands: bool) -> u32
+    ensures none { result ≡ 0 → (lasts ≡ true) × (joins ≡ true) × (lands ≡ true) }
+{
+    if lasts & joins & lands {
+        return 0;
+    }
+    if lasts { if joins { LANDS } else if lands { JOINS } else { JOINS | LANDS } } else if joins { if lands { LASTS } else { LASTS | LANDS } } else if lands { LASTS | JOINS } else { LASTS | JOINS | LANDS }
 }
 
-/// Which of the four clauses these words break, as in `one_check::faults`: they last the time `time`, the two ramps are
-/// at the full acceleration, the motion lands on the target, and it keeps the limits. `down`: the first ramp goes down.
+/// Whether the words are ones to compute with, and keep the speed limit.
 #[inline(always)]
-pub fn faults(p: &Plain, time: Pair, down: bool, q: &Ramps) -> u32 {
-    let Ramps { t1, t2, t3, .. } = *q;
-    if !(lasting(t1) & lasting(t2) & lasting(t3) & sound(q.w) & lasting(time.high) & (time.high < LONGEST) & (q.w.abs() <= p.top)) {
-        return KEEPS;
+#[total]
+fn guarded(p: &Plain, time: Pair, q: &Ramps) -> bool
+    requires { specs.Sane p.now }
+    ensures guarded { result ≡ true → specs.Guarded p.now time q.now }
+{
+    if !(lasting(q.t1) & lasting(q.t2) & lasting(q.t3) & sized(q.w) & lasting(time.high) & (time.high < 6999.9)) {
+        return false;
     }
-    let (v0, vf, w, d) = (p.v0, p.vf, q.w, p.d);
-    let back_by = if down { p.a } else { -p.a };
-    let most = max(max(size(v0), size(vf)), size(w));
-    // What a ramp of the full acceleration misses of its change of the speed.
-    let up = two_sum(w, -v0);
-    let back = two_sum(w, -vf);
-    let first = sum(fused(back_by, t1, up.high), up.low);
-    let last = sum(fused(back_by, t3, back.high), back.low);
-    let slip = sum(size(first), size(last));
-    // The time of the words, less the least one.
-    let ramps = two_sum(t1, t3);
+    size(q.w) <= p.top
+}
+
+/// The change of the speed from `v` to `w`, and what a ramp for `t` at the acceleration `-back` misses of it.
+#[inline(always)]
+#[total]
+fn lags(w: f64, v: f64, back: f64, t: f64) -> (Pair, f64)
+    requires { specs.Sizes w × specs.Sizes v × specs.Sizes back × specs.Lasts t }
+    ensures lags { specs.Lags w v back t result }
+{
+    let change = two_sum(w, -v);
+    (change, sum(fused(back, t, change.high), change.low))
+}
+
+/// By how much the words last longer than the pair.
+#[inline(always)]
+#[total]
+fn late(p: &Plain, time: Pair, q: &Ramps) -> f64
+    requires { specs.Normal time × specs.Guarded p.now time q.now }
+    ensures late { specs.Late time q.now result }
+{
+    let ramps = two_sum(q.t1, q.t3);
     let left = two_sum(ramps.high, -time.high);
-    let off = sum(sum(left.high, t2), sum(left.low, minus(ramps.low, time.low)));
-    // Twice the way: that at the speed w all the time, less what the ramps lose of it.
-    let fast = double(w);
-    let (x, y, z) = (two_prod(fast, time.high), two_prod(up.high, t1), two_prod(back.high, t3));
+    sum(sum(left.high, q.t2), sum(left.low, minus(ramps.low, time.low)))
+}
+
+/// Twice what the way of the words misses: that at the speed w all the time, less what the ramps lose of it and twice the
+/// way to the target.
+#[inline(always)]
+#[total]
+fn misses(p: &Plain, time: Pair, off: f64, q: &Ramps, up: Pair, back: Pair) -> f64
+    requires sane { specs.Sane p.now }
+    requires time { specs.Normal time × specs.Guarded p.now time q.now × specs.Late time q.now off }
+    requires changes { specs.Changed q.now.w p.now.v0 up × specs.Changed q.now.w p.now.vf back }
+    ensures misses { specs.Misses p.now time q.now result }
+{
+    let fast = double(q.w);
+    let (x, y, z) = (two_prod(fast, time.high), two_prod(up.high, q.t1), two_prod(back.high, q.t3));
     let s = two_sum(y.high, z.high);
     let r = two_sum(x.high, -s.high);
-    let lost = sum(sum(fused(up.low, t1, y.low), fused(back.low, t3, z.low)), s.low);
-    let low = sum(sum(fused(fast, sum(time.low, off), x.low), minus(r.low, double(d.low))), -lost);
-    let miss = sum(minus(r.high, double(d.high)), low);
-    let room = minus(min(30.0 * UNIT * most, 15.0 * UNIT * p.top), double(slip));
+    let lost = sum(sum(fused(up.low, q.t1, y.low), fused(back.low, q.t3, z.low)), s.low);
+    let low = minus(sum(fused(fast, sum(time.low, off), x.low), minus(r.low, double(p.d.low))), lost);
+    sum(minus(r.high, double(p.d.high)), low)
+}
+
+/// Which of the four clauses these words break: they last the time `time`, the two ramps are at the full acceleration, the
+/// motion lands on the target, and it keeps the limits. `down`: the first ramp goes down.
+#[inline(always)]
+#[total]
+pub fn faults(p: &Plain, time: Pair, down: bool, q: &Ramps) -> u32
+    requires { specs.Sane p.now × specs.Normal time }
+    ensures follows { result ≡ 0 → specs.Plain-Follows p.now time down q.now }
+{
+    if !guarded(p, time, q) {
+        return KEEPS;
+    }
+    let slows = if down { p.a } else { -p.a };
+    let (up, first) = lags(q.w, p.v0, slows, q.t1);
+    let (back, last) = lags(q.w, p.vf, slows, q.t3);
+    let slip = sum(size(first), size(last));
+    let off = late(p, time, q);
+    let miss = misses(p, time, off, q, up, back);
+    let most = larger(larger(size(p.v0), size(p.vf)), size(q.w));
+    // 30 and 15 units: twice the table's row, less what the rounding here loses and what the ramps miss.
+    let room = minus(smaller(by(3.3306690738754696e-15, most), by(1.6653345369377348e-15, p.top)), double(slip));
     broken(
-        (q.time == time.high) & (size(off) <= 1.875 * UNIT * time.high),
-        slip <= 3.75 * UNIT * most,
-        lasting(room) & (size(miss) <= room * time.high),
-        true,
+        (q.time == time.high) & (size(off) <= by(1.942890293094024e-16, time.high)),
+        slip <= by(4.163336342344337e-16, most),
+        lasting(room) && size(miss) <= by(room, time.high),
     )
 }
 
-/// The number at or just above x, or None where x is too near to a number to tell.
-#[inline(always)]
-pub fn cover(x: Pair) -> Option<f64> {
-    let next = f64::from_bits(x.high.to_bits().wrapping_add(1));
-    if x.low == 0.0 {
-        return Some(x.high);
-    }
-    if x.low.abs() < 9.094947017729282e-13 * (next - x.high) {
-        return None;
-    }
-    Some(if x.low > 0.0 { next } else { x.high })
-}
-
-/// The end of the times in which the joint cannot arrive, if `time` is one of them.
-#[inline(never)]
-pub fn blocked(p: &Plain, time: f64) -> Option<f64> {
-    let g = add(p.half, if p.v0 > 0.0 { neg(p.ad) } else { p.ad });
-    if !(p.v0 * p.vf > 0.0) | !(g.high > 8.077935669463161e-28 * p.half.high) {
-        return None;
-    }
-    let r = sqrt(g);
-    let sum = two_sum(p.v0.abs(), p.vf.abs());
-    let first = over(subtract(sum, scale(r, 2.0)), p.a);
-    let last = over(add(sum, scale(r, 2.0)), p.a);
-    let hair = 6.310887241768095e-30 * last.high;
-    if (r.high < min(p.v0.abs(), p.vf.abs())) & (plus(first, -time).high < -hair) & (plus(last, -time).high > hair) { cover(last) } else { None }
-}
-
-/// Both times a: what is left of the time `time` between two full ramps to and from the speed w, and what the way of
-/// that motion lacks to the target.
-#[inline(always)]
-pub fn left(p: &Plain, time: f64, w: f64) -> (Pair, Pair) {
-    let up = two_sum(w, -p.v0);
-    let down = two_sum(w, -p.vf);
-    let (one, up) = if up.high > 0.0 { (0.5, up) } else { (-0.5, neg(up)) };
-    let (two, down) = if down.high > 0.0 { (0.5, down) } else { (-0.5, neg(down)) };
-    let whole = two_prod(p.a, time);
-    let bent = add(scale(multiply(up, up), one), scale(multiply(down, down), two));
-    (subtract(whole, add(up, down)), add(subtract(p.ad, times(whole, w)), bent))
-}
-
-/// Which clauses the joint breaks that has the speed w between two full ramps, the first at the start and the last at
-/// the end of the time `time`: the ramps leave no negative time, and it lands on the target.
-#[inline(always)]
-pub fn strays(p: &Plain, time: f64, w: f64, left: &(Pair, Pair)) -> u32 {
-    let up = (w - p.v0).abs();
-    broken(true, true, left.1.high.abs() <= 0.9375 * p.a * time * allowed(p, 0.0, up, true), (w.abs() <= p.top) & (left.0.high >= 0.0))
+/// Whether these words answer the request, `down` if their first ramp goes down.
+#[total]
+pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Ramps) -> bool
+    where l >= 1, logic l
+    ensures answers { result ≡ true → specs.Plain-Answers start.now target.now limits.now down q.now }
+{
+    let Ok(p) = accept(start, target, limits) else {
+        return false;
+    };
+    let Ok(best) = least(&p, false) else {
+        return false;
+    };
+    faults(&p, best.time, down, q) == 0
 }

@@ -1,0 +1,118 @@
+-- Without a jerk limit: what the steps of the check promise each other.
+from Prim.Native.Nat use ◌^◌, ℕ
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌
+from Rattle.fast.specs.Clause use Counts
+from Rattle.fast.specs.PlainClause use
+    About, covered, ended, Keeps, lasted, Plain-Ask, Plain-Asks, Plain-Fastest, Plain-Soonest, reached, toward, Words
+from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Peak, plain_check-Plain, plain_check-Ramps, plain_check-Side
+from Rattle.pairs.specs use exact, Normal, Pair, part, power, size, Within
+from reals.Dedekind use ℝ
+from reals.Rational.Rat use ℚ, 𝟘, nat, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond
+from std.Logic use ◌⊎◌
+
+-- 0, or of a size at which no product in the check underflows or overflows.
+abbrev pub Sized : ℚ → Type 0
+Sized x = ((x ≡ 𝟘) ⊎ (part 201 ≤ size x)) × (size x ≤ power 201)
+
+abbrev pub Sizes : Float → Type 0
+Sizes x = IsFinite x × Sized (val x)
+
+abbrev pub Lasts : Float → Type 0
+Lasts x = Sizes x × (𝟘 ≤ val x)
+
+abbrev pub Ranged : ℚ → Type 0
+Ranged x = (part 20 ≤ x) × (x ≤ power 30)
+
+-- ---- The request as the program holds it
+
+abbrev pub request : plain_check-Plain → Plain-Ask
+request p = record { d = exact p.d; u = val p.v0; w = val p.vf; v = val p.top; a = val p.a }
+
+-- Half of the squares of the speeds at the ends.
+abbrev pub half : Plain-Ask → ℚ
+half q = (1 // 2) * (q.u * q.u + q.w * q.w)
+
+abbrev pub Sane : plain_check-Plain → Type 0
+Sane p =
+    let q = request p in
+    (IsFinite p.v0 × IsFinite p.vf × IsFinite p.top × IsFinite p.a × Normal p.d)
+    × (Ranged q.v × Ranged q.a × Sized q.u × Sized q.w × Sized q.d) × (size q.u ≤ q.v) × (size q.w ≤ q.v)
+    × (Normal p.half × (size (exact p.half - half q) ≤ part 99 * half q))
+    × (Normal p.ad × (size (exact p.ad - q.a * q.d) ≤ part 99 * size (q.a * q.d) + part 1000))
+
+abbrev pub Plain-Accepted : one_check-State → one_check-State → one_check-Limits → plain_check-Plain → Type 0
+Plain-Accepted start target limits p = Plain-Asks start target limits (request p) × Sane p
+
+abbrev pub CountsFor : Float → Float → Float → Type 0
+CountsFor x limit r = IsFinite r × Counts (val x) (val limit) (val r)
+
+-- ---- The least time
+
+-- all is about the size of the terms that say where the target lies.
+abbrev pub Terms : plain_check-Plain → Float → Type 0
+Terms p all =
+    let q = request p in
+    let x = half q + size (q.a * q.d) in
+    IsFinite all × (size (val all - x) ≤ part 50 * x + part 990)
+
+-- The way of the one ramp from u to w, times a.
+abbrev pub Ramp : Plain-Ask → ℚ → Type 0
+Ramp q r =
+    let x = (1 // 2) * (q.w * q.w - q.u * q.u) in
+    ((q.u ≤ q.w) × (r ≡ x)) ⊎ ((q.w ≤ q.u) × (r ≡ 𝟘 - x))
+
+-- The target is past the end of that ramp in the direction of the first ramp, by more than a part of the terms.
+abbrev pub Past : Plain-Ask → Bool → Type 0
+Past q up =
+    let ad = q.a * q.d in
+    let least = part 72 * (half q + size ad) in
+    (r : ℚ) → Ramp q r → cond up (least < ad - r) (least < r - ad)
+
+abbrev pub Plain-Sides : plain_check-Plain → plain_check-Side → Type 0
+Plain-Sides p s = s.direct ≡ false → s.why ≡ 0 → Past (request p) s.up
+
+abbrev pub Plain-Timed : plain_check-Plain → plain_check-Peak → Type 1
+Plain-Timed p k =
+    let q = request p in
+    Normal k.time × ((T : ℝ) × (Plain-Fastest q T ⊎ Plain-Soonest q T) × About (part 57) T (exact k.time))
+
+-- ---- The words
+
+abbrev pub Changed : Float → Float → Pair → Type 0
+Changed w v p = Normal p × (exact p ≡ val w - val v)
+
+-- c is the change of the speed from v to w, and x what a ramp for t at the acceleration -b misses of it.
+abbrev pub Lags : Float → Float → Float → Float → Pair × Float → Type 0
+Lags w v b t r =
+    let c = val w - val v in
+    let e = val b * val t + c in
+    Changed w v r.0 × IsFinite r.1 × (size (val r.1 - e) ≤ part 51 * size e + part 104 * size c)
+
+-- By how much the words last longer than the pair.
+abbrev pub Late : Pair → plain_check-Ramps → Float → Type 0
+Late t q r =
+    let x = lasted q - exact t in
+    IsFinite r × (size (val r - x) ≤ part 51 * size x + part 102 * (val q.t1 + val q.t2 + val q.t3 + size (exact t)))
+
+-- Twice what the way of the words misses, if both ramps reach their speeds. h is the pair's time, s is no less than the speeds, and t
+-- no less than the times.
+abbrev pub Misses : plain_check-Plain → Pair → plain_check-Ramps → Float → Type 0
+Misses p h q r =
+    let w = val q.w in
+    let x = nat 2 * (w * lasted q) - (w - val p.v0) * val q.t1 - (w - val p.vf) * val q.t3 - nat 2 * exact p.d in
+    IsFinite r
+    × ((s t : ℚ) → size (val p.v0) ≤ s → size (val p.vf) ≤ s → size w ≤ s → lasted q ≤ t → size (exact h) ≤ t
+       → size (val r - x) ≤ part 51 * size x + part 49 * (s * size (lasted q - exact h)) + part 98 * (s * t))
+
+-- The words may be computed with.
+abbrev pub Guarded : plain_check-Plain → Pair → plain_check-Ramps → Type 0
+Guarded p t q =
+    Lasts q.t1 × Lasts q.t2 × Lasts q.t3 × Sizes q.w × Lasts t.0 × (val t.0 ≤ nat 7000 - part 10) × (size (val q.w) ≤ val p.top)
+
+abbrev pub Plain-Follows : plain_check-Plain → Pair → Bool → plain_check-Ramps → Type 0
+Plain-Follows p t down q =
+    Keeps (request p) down q × (exact t ≤ nat 7000 - part 11)
+    × (size (lasted q - exact t) ≤ (15 // 8) * part 53 * exact t) × (size (val q.time - exact t) ≤ (15 // 8) * part 53 * exact t)
