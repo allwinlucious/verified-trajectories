@@ -254,6 +254,9 @@ From a current state within the limits, `TrajectoryDuration` is returned only if
 above 7000 s. From outside, the way back and the rest have this bound each. In a group that waits for a way back, and for a
 joint with a timing (chapter 6), the two together have it.
 
+With a minimum duration or whole cycles (chapter 5) it means that no duration up to 7000 s that they allow is possible. A move that
+takes 4 s alone gets it with a minimum of 6999 s and cycles of 999 s: 7 cycles are 6993 s, and 8 are 7992 s.
+
 The contract bounds the returned duration by 7001 s and not by 7000 s, which leaves room for rounding.
 
 - **Contract:** `motion plan: planned` (`Planned`), `motion plan: safe` (`Brief`: the 7001 s); `late_durations arrive`
@@ -698,7 +701,8 @@ because the least time can jump (chapter 3). Take a joint of a group that goes f
 `j_max = 4`, over a way that is `10⁻¹³ m` short of 1.875 m. It can get 1.25 s, where a motion that ends exactly on the target takes
 about 5.27 s.
 
-`TrajectoryDuration` means that no common duration up to 7000 s is possible. On a line from rest to rest it is a little less
+`TrajectoryDuration` means that no common duration up to 7000 s is possible, among those that a minimum duration and whole cycles
+allow. On a line from rest to rest it is a little less
 sharp: a least time that is below 7000 s by a share of up to `2u` can be refused as well.
 
 - **Lean:** `DirectionalSync.tSync_isLeast` (a least common duration exists, limits per direction), `ManyAxes.sync_exists_isLeast`
@@ -808,10 +812,14 @@ as a whole did:
 | `SpeedLimit` | one that would pass its speed limit | never |
 | `NoMotion`, `Unbounded`, `LimitRange` | one for which `plan` answers so, or whose missing limit might be needed | `LimitRange` for joints on a line |
 
-The number of the joint has 32 bits in C. The program names the first such joint. That it is the first is proved for a joint that
-has no motion alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is
-tested, not proved, for `Line` and for a `LimitRange` that only the group has. In C and Python a mode or a value that cannot be read
-at all comes before everything else.
+The number of the joint has 32 bits in C. The program names the first such joint of the step that fails: the ways back come first
+(chapter 4), then each joint alone, then the group, then the speed limit until the last joint ends. So a joint that
+is too far outside is named before one with an invalid target, wherever the two stand in the list.
+
+For joints that start within their limits, and for the main parts, that it is the first is proved for a joint that has no motion
+alone, whatever the error, for one whose kept speed or acceleration a group cannot take, and for `SpeedLimit`. It is tested, not
+proved, for `Line` and for a `LimitRange` that only the group has. In C and Python a mode or a value that cannot be read at all
+comes before everything else.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion raise::arrange`
   (`First-unasked`).
@@ -1161,7 +1169,7 @@ They refuse with `InvalidInput`, and only for this:
 
 | Question | Refused |
 |---|---|
-| each | numbers that are **no motion**: one is not finite, a choice among kinds or signs is none that exists, the jerk is not positive, a phase has a negative length, or the phases of a joint in a group do not take its whole duration; for `extrema`, `first_time_at`, `first_time_at_speed` and `phases` also every motion with a way back |
+| each | numbers that are **no motion**: one is not finite, a choice among kinds or signs is none that exists, the jerk is not positive, the duration or a phase has a negative length, the ratio of a joint in a group to its reference has a denominator that is not positive, the phases of such a joint do not take its whole duration, or the way back has a negative time or a rate that is not positive; for `extrema`, `first_time_at`, `first_time_at_speed` and `phases` also every motion with a way back |
 | `sample` | a time that is negative or not finite; a state too large for binary64 |
 | `duration` | a duration too large for binary64 |
 | `jerk` | a time that is negative or not finite |
@@ -1408,7 +1416,8 @@ none. The library uses it for the joints of a group and for a joint with a timin
 than chapter 5 does: each limit that is read has a size from `10⁻⁶` to below `10⁹`, where only the jerk limit may be missing, and
 start and target, with their settled speeds, are within the limits exactly, without the room for a small excess.
 
-- The limits hold, and the end is as near to the target as for a joint of a group ([the table](#11-all-tolerances)).
+- The acceleration and the jerk keep their limits exactly. So does the speed without a jerk limit; in position control with one,
+  `|v| ≤ v_max·(1 + 2⁻⁴³)`. The end is as near to the target as for a joint of a group ([the table](#11-all-tolerances)).
 - "Impossible" is true: no motion within the limits, of any duration above the binary64 number before `T` and at most `T`, ends on
   the target. In position control with a jerk limit none ends very close to it either: within the smaller of
   `2⁻⁴⁴·a·T² + 2⁻⁵²·(|v0| + |vf|)·T` and `2⁻⁴⁴·v_max·T`, where `a` is the smaller of `a_max` and `max(|a0|, |af|) + j_max·T`, and
@@ -1579,7 +1588,7 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | the same two for a motion with a way back | 93,000 more | 600 | as above |
 | a sample at a cycle, one joint | 1,110,000 | 600 | 259 |
 | a sample at a cycle, a joint in a group in motion | 2,432,867 | 300 | 336 |
-| a `stop` from within its limits | 1,857,203 | 0 | |
+| a `stop` from within its limits, all three finite and none of them 0 | 1,857,203 | 0 | |
 | one with a finite `a_max`, where neither `a_max` nor `j_max` is 0: from `a0 = 0`, or without a jerk limit | 1,857,203 | 0 | |
 | the same limits, from any other state without a way back | 3,186,081 | 279 | |
 | one with an `a_max` that is `∞` or 0, or a `j_max` of 0 | none | 837 | |
