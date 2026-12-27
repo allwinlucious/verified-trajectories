@@ -34,12 +34,15 @@ Where there is none it is 5 rad/s, 10 rad/s² and 1000 rad/s³, as in MoveIt's o
 
 ## What it does
 
-- **Each segment** between two waypoints becomes one motion of all joints that arrives in the given speeds and accelerations, in the given duration or, if there is none so short, the next one possible.
+- **Each segment** between two waypoints becomes one motion of all joints that arrives in the given speeds and accelerations, in the given duration or, if there is none so short, the next one possible. That can be a long one, where a joint
+  has to turn back and come again.
 - **The result has a point every 10 ms or less**, sampled from these motions, and all waypoints. So a controller that interpolates between the points closely follows the planned motion.
-- **Where a segment has no motion within the limits**, or between waypoints in motion only one that takes over 1.1 times as long as asked for, as when a joint has to turn back and come again, its waypoint is passed 1.1 times slower,
-  the segment gets that much more time, and it is planned again, up to 50 times slower. The waypoints around it are slowed down as well, each at most 1.1 times less than the next one. A warning says how many segments this
-  changed, and the old and the new duration.
-- **If there is still no motion**, the adapter reports `FAILURE` and leaves the trajectory as it was. A segment that the library refused is never passed on.
+- **Where a segment has no motion within the limits**, the waypoints at its ends are passed slower, in steps of 1.1 times up to 50 times, and the segment is planned again. The same is done where it makes the whole trajectory shorter than the long
+  motion does. The waypoints around them get slower as well, each at most one step less than the next one. The least time asked for a segment grows by the mean of its two ends. The search takes the best that it comes by, not the best there is.
+- **The first and the last waypoint are never slowed down:** the trajectory ends in the given state, also one in motion.
+- **A waypoint past a limit** of speed or acceleration is slowed down until it is within. Up to a share of 10⁻⁶ over the limit counts as rounding and is cut without a word. If the last waypoint is further past a limit, that is an error.
+- **A warning** says how many segments take longer than given and how many waypoints are passed slower, with the old and the new duration.
+- **If there is still no motion**, the adapter reports `FAILURE` and leaves the trajectory as it was. A segment that the library refused is never passed on. A segment that is given more than 7000 s, the longest motion of the library, is such an error too.
 - **Between waypoints the joints leave the straight line**, and one can go past a waypoint and come back. Nothing here looks at collisions or position limits: hence `ValidateSolution` after it.
 
 What is [proved](../../docs/library.md#what-is-proved) is each motion of the library. The adapter is only tested.
@@ -52,20 +55,33 @@ examples/moveit/test.sh    # with the archive in build/release/; GitHub runs it 
 
 - MoveIt's own four tests of its jerk-limited smoothing, unchanged. CMake downloads their file at MoveIt's commit `93e077cf`, and [`moveit_names.cpp`](test/moveit_names.cpp) gives them this package's functions under MoveIt's names.
 - [Random waypoints for the seven joints of a Panda arm](test/test_waypoints.cpp), through this adapter and MoveIt's own. For this adapter every point has to be within the limits, position, speed and acceleration must not jump
-  from any point to the next, and every waypoint and the end have to be reached.
+  from any point to the next, and every waypoint has to be passed with the given speed and acceleration, or with the slowdown that is reported.
 
-Ten trajectories of each kind, by MoveIt 2.12.4 on 2026-12-27:
+Ten trajectories of each kind, by MoveIt 2.12.4 on 2026-12-27. *Timed by MoveIt* are six random positions through the time parameterization, *on sines* are waypoints of a motion that keeps the limits, and *unrelated states* have
+random speeds, accelerations and durations that do not fit each other.
 
-| Waypoints | Jerk limit | Trajectories | Segments | Given | MoveIt's | Failed | Stretched | Too short | Adapter's | Failed | Stretched | Refused | Detours | MoveIt's / adapter's shorter |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| timed by MoveIt | 300 | 10 | 1142 | 113.5 s | 113.6 s | 0 | 11 | 672 | 118.2 s | 0 | 473 | 3 | 404 | 10 / 0 |
-| on sines | 300 | 10 | 300 | 30.0 s | 30.0 s | 0 | 0 | 0 | 30.0 s | 0 | 0 | 0 | 0 | 10 / 0 |
-| unrelated states | 300 | 10 | 90 | 50.6 s | 69.4 s | 0 | 10 | 80 | 275.6 s | 0 | 90 | 0 | 232 | 10 / 0 |
-| timed by MoveIt | 30 | 10 | 1069 | 106.3 s | 108.8 s | 0 | 19 | 818 | 147.5 s | 0 | 1050 | 7 | 1220 | 10 / 0 |
-| on sines | 30 | 10 | 300 | 30.0 s | 30.0 s | 0 | 0 | 0 | 30.0 s | 0 | 0 | 0 | 0 | 10 / 0 |
-| unrelated states | 30 | 10 | 90 | 49.9 s | 70.5 s | 0 | 10 | 80 | 246.9 s | 0 | 90 | 0 | 234 | 10 / 0 |
+| Waypoints | Jerk limit | Segments | Given | MoveIt's | Adapter's | Its method with Ruckig | Failed | Waypoints slowed | Segments longer than given | Refused |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| timed by MoveIt | 300 | 1142 | 113.47 s | 113.60 s | 117.98 s | 118.91 s | 0 / 0 / 0 | 370 | 447 | 5 |
+| on sines | 300 | 300 | 30.00 s | 29.97 s | 30.00 s | 30.00 s | 0 / 0 / 0 | 0 | 0 | 0 |
+| unrelated states | 300 | 90 | 50.59 s | 69.44 s | 141.74 s | 141.74 s | 0 / 0 / 0 | 80 | 90 | 0 |
+| timed by MoveIt | 30 | 1069 | 106.32 s | 108.79 s | 148.93 s | 148.93 s | 0 / 0 / 0 | 1033 | 1047 | 84 |
+| on sines | 30 | 300 | 30.00 s | 29.99 s | 30.00 s | 30.00 s | 0 / 0 / 0 | 0 | 0 | 0 |
+| unrelated states | 30 | 90 | 49.95 s | 70.52 s | 144.74 s | 144.74 s | 0 / 0 / 0 | 80 | 90 | 0 |
 
-- *Timed by MoveIt*: six random positions through `AddTimeOptimalParameterization`'s time parameterization. *On sines*: waypoints of a motion that keeps the limits. *Unrelated states*: random speeds, accelerations and durations that do not fit each other.
-- **MoveIt's own smoothing gives the shorter trajectory every time.** It keeps the given durations but for the last segment and for those that it stretches. *Too short* counts its segments that are shorter than the least time in which
-  the joints get from one waypoint's state to the next within the limits, as the library computes it.
-- *Refused* and *detours* are the attempts at a segment that had no motion, or only one that was too long. Neither smoothing failed.
+*Failed* counts trajectories of MoveIt's smoothing, of the adapter and of its method with Ruckig. *Refused* counts the questions to which the library had no motion.
+
+- **MoveIt's own smoothing gives the shorter trajectory every time.** On sines the difference is only in the last segment.
+- **The reason is the method, not the solver.** With Ruckig in the place of this library the method gives the same durations, up to 1 % for one kind. MoveIt's smoothing keeps the given durations of all segments but the last one and those that
+  it stretches, also where the solver's motion takes longer. The adapter gives each segment the time that its motion takes.
+
+How many segments of MoveIt's result are shorter than the least time from the state at one waypoint to that at the next within the limits, judged by both solvers. A segment for which a solver has no motion at all is counted apart:
+
+| Waypoints | Jerk limit | Segments | Too short for Ruckig | Refused by Ruckig | Too short for this library | Refused by this library |
+|---|---:|---:|---:|---:|---:|---:|
+| timed by MoveIt | 300 | 1142 | 776 | 0 | 672 | 0 |
+| on sines | 300 | 300 | 0 | 0 | 0 | 0 |
+| unrelated states | 300 | 90 | 80 | 0 | 80 | 0 |
+| timed by MoveIt | 30 | 1069 | 913 | 11 | 803 | 11 |
+| on sines | 30 | 300 | 0 | 0 | 0 | 0 |
+| unrelated states | 30 | 90 | 80 | 0 | 80 | 0 |

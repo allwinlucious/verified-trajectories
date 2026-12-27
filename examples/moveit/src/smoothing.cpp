@@ -3,17 +3,12 @@
 #include <algorithm>
 #include <cmath>
 
-#include <motion.hpp>
+#include "slowing.hpp"
 
 namespace motion_moveit_adapter
 {
 namespace
 {
-constexpr double STEP = 1.1;     // how much slower a waypoint gets at a time
-constexpr int MOST_STEPS = 41;  // 1.1⁴¹ is just below 50
-
-using States = std::vector<motion::State>;  // one for each variable
-
 States read(const moveit::core::RobotState& waypoint, const std::vector<int>& places)
 {
   States states;
@@ -34,38 +29,23 @@ void append(robot_trajectory::RobotTrajectory& trajectory, moveit::core::RobotSt
   trajectory.addSuffixWayPoint(state, time);
 }
 
-// A motion of all joints to the next waypoint.
-struct Segment
+motion::Joints request(const States& start, const States& target, double least, const Limits& limits)
 {
-  double duration;
-  std::vector<States> samples;  // at equal times, without the start, with the target
-};
-
-// The motions that `joints` asks for, or why there are none.
-motion::Result<motion::Moves> plan(const motion::Joints& joints)
-{
-  // The next segment starts in the target. The library accepts targets from which no motion goes on within the limits.
+  motion::Joints joints(start.size());
+  joints.limits(limits.velocity, limits.acceleration, limits.jerk);
   for (std::size_t j = 0; j < joints.size(); ++j)
   {
-    const motion::State& target = joints[j].target;
-    if (motion::check({ MOTION_POSITION, target, { target.p, 0, 0 }, joints[j].limits }).rule != 0)
-      return { motion::Error::invalid_input, static_cast<std::uint32_t>(j) };
+    joints[j].current = start[j];
+    joints[j].target = target[j];
   }
-  return motion::plan_joints(joints);
+  joints.min_duration = least;
+  return joints;
 }
 
-Segment sample(const motion::Moves& moves, const motion::Joints& joints, double period)
+// Joints that stand at their targets have a motion of 0 s, whatever the least duration is.
+double duration(const motion::Moves& moves, double least)
 {
-  // Joints that stand at their targets have a motion of 0 s, whatever the least duration is.
-  Segment segment{ std::max(moves.duration().value().last, joints.min_duration), {} };
-  const std::size_t count = std::max(1.0, std::ceil(segment.duration / period));
-  for (std::size_t k = 1; k <= count; ++k)
-  {
-    States& states = segment.samples.emplace_back();
-    for (std::size_t j = 0; j < joints.size(); ++j)
-      states.push_back(k == count ? joints[j].target : moves[j].sample(segment.duration * k / count).value());
-  }
-  return segment;
+  return std::max(moves.duration().value().last, least);
 }
 }  // namespace
 
@@ -107,9 +87,8 @@ Report smooth(robot_trajectory::RobotTrajectory& trajectory, const Limits& limit
   given.unwind();
 
   const std::vector<int> places = variables(*trajectory.getGroup());
-  motion::Joints joints(places.size());
-  joints.limits(limits.velocity, limits.acceleration, limits.jerk);
-  if (joints.size() != places.size() || places.empty())
+  if (places.empty() || limits.velocity.size() != places.size() || limits.acceleration.size() != places.size() ||
+      limits.jerk.size() != places.size())
   {
     report.error = "there is not one limit for each variable of the group";
     return report;
@@ -117,70 +96,37 @@ Report smooth(robot_trajectory::RobotTrajectory& trajectory, const Limits& limit
 
   const std::size_t count = given.getWayPointCount();
   std::vector<States> waypoints;
+  std::vector<double> times;
   for (std::size_t i = 0; i < count; ++i)
-    waypoints.push_back(read(given.getWayPoint(i), places));
-  for (std::size_t i = 1; i < count; ++i)
-    for (std::size_t j = 0; j < places.size(); ++j)
-    {
-      // Time parameterization can pass a limit by its rounding.
-      motion::State& state = waypoints[i][j];
-      state.v = std::clamp(state.v, -limits.velocity[j], limits.velocity[j]);
-      state.a = std::clamp(state.a, -limits.acceleration[j], limits.acceleration[j]);
-    }
-
-  // How many steps slower than given each waypoint is passed. The first one is where the robot is: it stays.
-  std::vector<int> steps(count, 0);
-  const auto state = [&](std::size_t i, std::size_t j) -> motion::State {
-    const motion::State& given_state = waypoints[i][j];
-    const double slower = std::pow(STEP, steps[i]);
-    return { given_state.p, given_state.v / slower, given_state.a / (slower * slower) };
-  };
-
-  std::vector<Segment> segments(count);  // the one at i leads from waypoint i - 1 to i
-  for (std::size_t i = 1; i < count;)
   {
-    bool moving = false;
-    for (std::size_t j = 0; j < joints.size(); ++j)
-    {
-      joints[j].current = state(i - 1, j);
-      joints[j].target = state(i, j);
-      moving = moving || joints[j].current.v != 0 || joints[j].target.v != 0;
-    }
-    joints.min_duration = given.getWayPointDurationFromPrevious(i) * (std::pow(STEP, steps[i - 1]) + std::pow(STEP, steps[i])) / 2;
-
-    const motion::Result<motion::Moves> moves = plan(joints);
-    if (moves.ok() && (!moving || steps[i] == MOST_STEPS || moves.value().duration().value().last <= STEP * joints.min_duration))
-    {
-      segments[i] = sample(moves.value(), joints, sample_period);
-      ++i;
-      continue;
-    }
-    ++(moves.ok() ? report.detours : report.refused);
-    if (steps[i] == MOST_STEPS)
-    {
-      report.error = "no motion to waypoint " + std::to_string(i) + ", however slow: " + motion::text(moves.error());
-      return report;
-    }
-    // A joint that brakes as hard as it can is slowed down by its neighbours only, so no waypoint is more than one step faster than the next.
-    ++steps[i];
-    for (std::size_t k = i + 1; k < count; ++k)
-      steps[k] = std::max(steps[k], steps[k - 1] - 1);
-    while (i > 1 && steps[i - 1] < steps[i] - 1)
-    {
-      --i;
-      steps[i] = steps[i + 1] - 1;
-    }
+    waypoints.push_back(read(given.getWayPoint(i), places));
+    times.push_back(given.getWayPointDurationFromPrevious(i));
   }
+  const Slowing slowing = slow_down(waypoints, times, limits, [&](const States& start, const States& target, double least) {
+    const motion::Result<motion::Moves> moves = motion::plan_joints(request(start, target, least, limits));
+    return moves.ok() ? motion::Result<double>(duration(moves.value(), least)) : motion::Result<double>(moves.error(), moves.joint());
+  });
+  if (!slowing.report.error.empty())
+    return slowing.report;
 
   robot_trajectory::RobotTrajectory result(trajectory.getRobotModel(), trajectory.getGroup());
-  result.addSuffixWayPoint(given.getFirstWayPoint(), given.getWayPointDurationFromPrevious(0));
+  result.addSuffixWayPoint(given.getFirstWayPoint(), times[0]);
   for (std::size_t i = 1; i < count; ++i)
   {
-    for (const States& states : segments[i].samples)
-      append(result, given.getWayPoint(i), states, places, segments[i].duration / segments[i].samples.size());
-    report.stretched += std::max(steps[i - 1], steps[i]) > 0;
+    const double least = slowing.least[i];
+    const motion::Moves moves = motion::plan_joints(request(slowing.states[i - 1], slowing.states[i], least, limits)).value();
+    const double whole = duration(moves, least);
+    const std::size_t points = std::max(1.0, std::ceil(whole / sample_period));
+    for (std::size_t k = 1; k <= points; ++k)
+    {
+      States states = slowing.states[i];
+      if (k < points)
+        for (std::size_t j = 0; j < places.size(); ++j)
+          states[j] = moves[j].sample(whole * k / points).value();
+      append(result, given.getWayPoint(i), states, places, whole / points);
+    }
   }
   trajectory.swap(result);
-  return report;
+  return slowing.report;
 }
 }  // namespace motion_moveit_adapter

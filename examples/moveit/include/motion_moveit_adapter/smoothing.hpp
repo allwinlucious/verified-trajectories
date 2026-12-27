@@ -25,15 +25,15 @@ Limits model_limits(const moveit::core::JointModelGroup& group, double velocity_
 
 struct Report
 {
-  std::string error;          // empty: done
-  std::size_t stretched = 0;  // segments with a waypoint that is passed slower than given
-  std::size_t refused = 0;    // how often the library had no motion
-  std::size_t detours = 0;    // how often its motion was not taken, as it was too long
+  std::string error;           // empty: done
+  std::vector<double> slower;  // for each waypoint, how many times slower than given it is passed
+  std::size_t stretched = 0;   // segments that take longer than given, by more than 1 ms
+  std::size_t refused = 0;     // how often the library had no motion
 };
 
 // Plans each segment from waypoint to waypoint with all joints arriving together, no sooner than given, and replaces the trajectory
-// by samples of these motions. All waypoints stay among them, with the given positions. Where the library has no motion, or between
-// waypoints in motion only one over 1.1 times as long as asked for, the waypoint is passed 1.1 times slower, up to 50 times.
+// by samples of these motions. All waypoints stay among them, with the given positions. Those between the first and the last are passed
+// slower, in steps of 1.1 times up to 50 times, where the library has no motion otherwise or where that makes the whole shorter.
 // After an error the trajectory is as it was. `sample_period` is the longest time between two points of the result, in seconds.
 Report smooth(robot_trajectory::RobotTrajectory& trajectory, const Limits& limits, double sample_period = 0.01);
 }  // namespace motion_moveit_adapter

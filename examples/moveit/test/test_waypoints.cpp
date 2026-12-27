@@ -1,9 +1,11 @@
 // Trajectories of seven joints through random waypoints in motion, smoothed by this package's adapter and by MoveIt's own, each loaded
-// as MoveIt loads it. Prints a table of both.
-#include <motion_moveit_adapter/smoothing.hpp>
+// as MoveIt loads it, and by this package's method with the Ruckig library as its solver. Prints tables of the three.
+#include <slowing.hpp>
 
+#include <cfenv>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <random>
 
 #include <gtest/gtest.h>
@@ -13,6 +15,7 @@
 #include <moveit/utils/robot_model_test_utils.hpp>
 #include <moveit_msgs/msg/move_it_error_codes.hpp>
 #include <pluginlib/class_loader.hpp>
+#include <ruckig/ruckig.hpp>
 
 namespace
 {
@@ -124,68 +127,166 @@ public:
     return out;
   }
 
+  States read(const moveit::core::RobotState& point) const
+  {
+    States states;
+    for (const int i : places)
+      states.push_back({ point.getVariablePosition(i), point.getVariableVelocity(i), point.getVariableAcceleration(i) });
+    return states;
+  }
+
+  // The same with speeds and accelerations cut to the limits, which MoveIt's trajectories can pass by their rounding.
+  States cut(const moveit::core::RobotState& point) const
+  {
+    States states = read(point);
+    for (std::size_t j = 0; j < states.size(); ++j)
+    {
+      states[j].v = std::clamp(states[j].v, -limits.velocity[j], limits.velocity[j]);
+      states[j].a = std::clamp(states[j].a, -limits.acceleration[j], limits.acceleration[j]);
+    }
+    return states;
+  }
+
   // Each step from one point to the next keeps the limits, and no more than the jerk limit allows changes in it: neither position nor
-  // speed nor acceleration jumps, at a waypoint or elsewhere. The positions of all given waypoints are there, passed no faster than given.
-  void expect_smooth(const RobotTrajectory& given, const RobotTrajectory& out) const
+  // speed nor acceleration jumps, at a waypoint or elsewhere. All given waypoints are there, each with its speed divided by the reported
+  // slowdown and its acceleration by its square, and exactly as given where that is 1, as it is for the first and the last one.
+  void expect_smooth(const RobotTrajectory& given, const RobotTrajectory& out, const Report& report) const
   {
     constexpr double ROUNDING = 1e-10;
-    std::size_t next = 1;
+    ASSERT_EQ(report.error, "");
+    ASSERT_EQ(report.slower.size(), given.getWayPointCount());
+    EXPECT_EQ(report.slower.front(), 1);
+    EXPECT_EQ(report.slower.back(), 1);
+    std::size_t next = 0;
+    States before;
     for (std::size_t k = 0; k < out.getWayPointCount(); ++k)
     {
       const double h = out.getWayPointDurationFromPrevious(k);
-      bool waypoint = next < given.getWayPointCount();
-      for (std::size_t j = 0; j < places.size(); ++j)
+      const States now = read(out.getWayPoint(k));
+      for (std::size_t j = 0; j < now.size(); ++j)
       {
-        const auto at = [&](const moveit::core::RobotState& point) -> motion::State {
-          return { point.getVariablePosition(places[j]), point.getVariableVelocity(places[j]), point.getVariableAcceleration(places[j]) };
-        };
-        const motion::State x = at(out.getWayPoint(k));
+        const motion::State& x = now[j];
         ASSERT_LE(std::abs(x.v), limits.velocity[j] * (1 + ROUNDING));
         ASSERT_LE(std::abs(x.a), limits.acceleration[j] * (1 + ROUNDING));
-        waypoint = waypoint && x.p == at(given.getWayPoint(next)).p;
         if (k == 0)
           continue;
         ASSERT_GT(h, 0);
         ASSERT_LE(h, 0.01 * (1 + ROUNDING));
-        const motion::State w = at(out.getWayPoint(k - 1));
+        const motion::State& w = before[j];
         const double jerk = limits.jerk[j];
         ASSERT_NEAR(x.a, w.a, jerk * h + ROUNDING);
         ASSERT_NEAR(x.v, w.v + w.a * h, jerk * h * h / 2 + ROUNDING);
         ASSERT_NEAR(x.p, w.p + w.v * h + w.a * h * h / 2, jerk * h * h * h / 6 + ROUNDING);
       }
-      if (k == 0 || !waypoint)
+      before = now;
+      if (next == given.getWayPointCount())
         continue;
-      for (const int i : places)
-        ASSERT_LE(std::abs(out.getWayPoint(k).getVariableVelocity(i)), std::abs(given.getWayPoint(next).getVariableVelocity(i)));
-      ++next;
+      const States raw = read(given.getWayPoint(next)), full = next == 0 ? raw : cut(given.getWayPoint(next));
+      const double slower = report.slower[next];
+      bool here = true;
+      for (std::size_t j = 0; j < now.size(); ++j)
+        here = here && now[j].p == full[j].p &&
+               (slower == 1 ? now[j].v == full[j].v && now[j].a == full[j].a :
+                              std::abs(now[j].v - raw[j].v / slower) <= 2e-6 * limits.velocity[j] &&
+                                  std::abs(now[j].a - raw[j].a / slower / slower) <= 2e-6 * limits.acceleration[j]);
+      next += here;
+      ASSERT_TRUE(k + 1 < out.getWayPointCount() || here) << "waypoint " << next << " is not reached";
     }
     EXPECT_EQ(next, given.getWayPointCount());
-    for (const int i : places)
-      EXPECT_EQ(out.getLastWayPoint().getVariablePosition(i), given.getLastWayPoint().getVariablePosition(i));
   }
 
-  // Segments that are shorter than the least time in which all joints get from their first to their last state within the limits.
-  std::size_t too_short(const RobotTrajectory& trajectory) const
+  motion::Result<double> ask_motion(const States& start, const States& target, double least) const
   {
-    std::size_t found = 0;
-    motion::Joints joints(places.size());
+    motion::Joints joints(start.size());
     joints.limits(limits.velocity, limits.acceleration, limits.jerk);
-    const auto read = [&](const moveit::core::RobotState& point, std::size_t j) -> motion::State {
-      return { point.getVariablePosition(places[j]),
-               std::clamp(point.getVariableVelocity(places[j]), -limits.velocity[j], limits.velocity[j]),
-               std::clamp(point.getVariableAcceleration(places[j]), -limits.acceleration[j], limits.acceleration[j]) };
-    };
+    for (std::size_t j = 0; j < start.size(); ++j)
+    {
+      joints[j].current = start[j];
+      joints[j].target = target[j];
+    }
+    joints.min_duration = least;
+    const motion::Result<motion::Moves> moves = motion::plan_joints(joints);
+    if (!moves.ok())
+      return moves.error();
+    return std::max(least, moves.value().duration().value().last);
+  }
+
+  motion::Result<double> ask_ruckig(const States& start, const States& target, double least) const
+  {
+    ruckig::Ruckig<ruckig::DynamicDOFs> solver(start.size());
+    ruckig::InputParameter<ruckig::DynamicDOFs> input(start.size());
+    ruckig::Trajectory<ruckig::DynamicDOFs> trajectory(start.size());
+    for (std::size_t j = 0; j < start.size(); ++j)
+    {
+      input.current_position[j] = start[j].p;
+      input.current_velocity[j] = start[j].v;
+      input.current_acceleration[j] = start[j].a;
+      input.target_position[j] = target[j].p;
+      input.target_velocity[j] = target[j].v;
+      input.target_acceleration[j] = target[j].a;
+      input.max_velocity[j] = limits.velocity[j];
+      input.max_acceleration[j] = limits.acceleration[j];
+      input.max_jerk[j] = limits.jerk[j];
+    }
+    if (least > 0)
+      input.minimum_duration = least;
+    const ruckig::Result result = solver.calculate(input, trajectory);
+    if (result != ruckig::Result::Working && result != ruckig::Result::Finished)
+      return motion::Error::invalid_input;
+    return std::max(least, trajectory.get_duration());
+  }
+
+  // Segments of a trajectory that a solver judges: shorter than the least time from their first to their last state, or without any motion.
+  struct Judged
+  {
+    std::size_t too_short = 0, refused = 0;
+  };
+  template <class Ask>
+  void judge(const RobotTrajectory& trajectory, Ask ask, Judged& found) const
+  {
     for (std::size_t i = 1; i < trajectory.getWayPointCount(); ++i)
     {
-      for (std::size_t j = 0; j < places.size(); ++j)
-      {
-        joints[j].current = read(trajectory.getWayPoint(i - 1), j);
-        joints[j].target = read(trajectory.getWayPoint(i), j);
-      }
-      const motion::Result<motion::Moves> moves = motion::plan_joints(joints);
-      found += !moves.ok() || moves.value().duration().value().last > trajectory.getWayPointDurationFromPrevious(i) * (1 + 1e-9);
+      const motion::Result<double> least = (this->*ask)(cut(trajectory.getWayPoint(i - 1)), cut(trajectory.getWayPoint(i)), 0);
+      found.refused += !least.ok();
+      found.too_short += least.ok() && least.value() > trajectory.getWayPointDurationFromPrevious(i) * (1 + 1e-6);
     }
-    return found;
+  }
+
+  // This package's method with the Ruckig library as its solver: the whole duration, or nothing.
+  std::optional<double> method_with_ruckig(const RobotTrajectory& given) const
+  {
+    std::vector<States> waypoints;
+    std::vector<double> times;
+    for (std::size_t i = 0; i < given.getWayPointCount(); ++i)
+    {
+      waypoints.push_back(read(given.getWayPoint(i)));
+      times.push_back(given.getWayPointDurationFromPrevious(i));
+    }
+    const Slowing slowing =
+        slow_down(waypoints, times, limits, [this](const States& a, const States& b, double least) { return ask_ruckig(a, b, least); });
+    if (!slowing.report.error.empty())
+      return std::nullopt;
+    double sum = 0;
+    for (std::size_t i = 1; i < waypoints.size(); ++i)
+      sum += ask_ruckig(slowing.states[i - 1], slowing.states[i], slowing.least[i]).value();
+    return sum;
+  }
+
+  // One joint of the seven moves, with the limits 1 rad/s, 1 rad/s² and 10 rad/s³.
+  RobotTrajectory one_joint(const States& waypoints, const std::vector<double>& times)
+  {
+    limit_jerk(300);
+    limits = { std::vector<double>(7, 1), std::vector<double>(7, 1), std::vector<double>(7, 10) };
+    RobotTrajectory out(model, group);
+    for (std::size_t i = 0; i < waypoints.size(); ++i)
+    {
+      moveit::core::RobotState waypoint = state();
+      waypoint.setVariablePosition(places[0], waypoints[i].p);
+      waypoint.setVariableVelocity(places[0], waypoints[i].v);
+      waypoint.setVariableAcceleration(places[0], waypoints[i].a);
+      out.addSuffixWayPoint(waypoint, times[i]);
+    }
+    return out;
   }
 
   planning_interface::MotionPlanResponse run(const planning_interface::PlanningResponseAdapter& adapter, const RobotTrajectory& given) const
@@ -214,64 +315,121 @@ TEST_F(Waypoints, beside_moveits_own_smoothing)
   const std::pair<const char*, RobotTrajectory (Waypoints::*)()> kinds[] = { { "timed by MoveIt", &Waypoints::timed },
                                                                              { "on sines", &Waypoints::sines },
                                                                              { "unrelated states", &Waypoints::unrelated } };
-  std::string table = "| Waypoints | Jerk limit | Trajectories | Segments | Given | MoveIt's | Failed | Stretched | Too short | Adapter's | Failed "
-                      "| Stretched | Refused | Detours | MoveIt's / adapter's shorter |\n"
-                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n";
+  std::string durations = "| Waypoints | Jerk limit | Segments | Given | MoveIt's | Adapter's | Its method with Ruckig | Failed | Waypoints slowed "
+                          "| Segments longer than given | Refused |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n";
+  std::string judged = "| Waypoints | Jerk limit | Segments | Too short for Ruckig | Refused by Ruckig | Too short for this library "
+                       "| Refused by this library |\n|---|---:|---:|---:|---:|---:|---:|\n";
   for (const double jerk : { 300.0, 30.0 })
   {
     limit_jerk(jerk);
     for (const auto& [name, make] : kinds)
     {
-      std::size_t segments = 0, present_failed = 0, present_stretched = 0, short_segments = 0, failed = 0, stretched = 0, refused = 0,
-                  detours = 0, present_shorter = 0, adapter_shorter = 0;
-      double given_time = 0, present_time = 0, adapter_time = 0;  // of the trajectories that both smooth
+      std::size_t segments = 0, slowed = 0, stretched = 0, refused = 0, present_failed = 0, failed = 0, ruckig_failed = 0;
+      double given_time = 0, present_time = 0, adapter_time = 0, ruckig_time = 0;  // of the trajectories that all three smooth
+      Judged by_motion, by_ruckig;
       for (int n = 0; n < TRAJECTORIES; ++n)
       {
         SCOPED_TRACE(std::string(name) + ", trajectory " + std::to_string(n));
         const RobotTrajectory given = (this->*make)();
         segments += given.getWayPointCount() - 1;
-
         const planning_interface::MotionPlanResponse old = run(*present, given), now = run(*adapter, given);
         const bool old_ok = old.error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
         const bool now_ok = now.error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
+        const std::optional<double> other = method_with_ruckig(given);
         present_failed += !old_ok;
         failed += !now_ok;
+        ruckig_failed += !other;
         if (old_ok)
         {
-          short_segments += too_short(*old.trajectory);
-          for (std::size_t i = 1; i < given.getWayPointCount(); ++i)
-            present_stretched += old.trajectory->getWayPointDurationFromPrevious(i) > given.getWayPointDurationFromPrevious(i);
+          judge(*old.trajectory, &Waypoints::ask_motion, by_motion);
+          judge(*old.trajectory, &Waypoints::ask_ruckig, by_ruckig);
         }
-        if (now_ok)
-          expect_smooth(given, *now.trajectory);
 
         RobotTrajectory again(given, true);
         const Report report = smooth(again, limits);
         EXPECT_EQ(report.error.empty(), now_ok);
-        EXPECT_EQ(again.getDuration(), now.trajectory->getDuration());
+        EXPECT_EQ(again.getWayPointDurations(), now.trajectory->getWayPointDurations());
+        if (now_ok)
+          expect_smooth(given, *now.trajectory, report);
+        slowed += std::count_if(report.slower.begin(), report.slower.end(), [](double times) { return times > 1; });
         stretched += report.stretched;
         refused += report.refused;
-        detours += report.detours;
-        if (old_ok && now_ok)
+        if (old_ok && now_ok && other)
         {
           given_time += given.getDuration();
           present_time += old.trajectory->getDuration();
           adapter_time += now.trajectory->getDuration();
-          const double longer = now.trajectory->getDuration() - old.trajectory->getDuration();
-          present_shorter += longer > 1e-9;
-          adapter_shorter += longer < -1e-9;
+          ruckig_time += *other;
         }
       }
       char row[400];
-      std::snprintf(row, sizeof row,
-                    "| %s | %g | %d | %zu | %.1f s | %.1f s | %zu | %zu | %zu | %.1f s | %zu | %zu | %zu | %zu | %zu / %zu |\n", name, jerk,
-                    TRAJECTORIES, segments, given_time, present_time, present_failed, present_stretched, short_segments, adapter_time,
-                    failed, stretched, refused, detours, present_shorter, adapter_shorter);
-      table += row;
+      std::snprintf(row, sizeof row, "| %s | %g | %zu | %.2f s | %.2f s | %.2f s | %.2f s | %zu / %zu / %zu | %zu | %zu | %zu |\n", name, jerk,
+                    segments, given_time, present_time, adapter_time, ruckig_time, present_failed, failed, ruckig_failed, slowed, stretched,
+                    refused);
+      durations += row;
+      std::snprintf(row, sizeof row, "| %s | %g | %zu | %zu | %zu | %zu | %zu |\n", name, jerk, segments, by_ruckig.too_short, by_ruckig.refused,
+                    by_motion.too_short, by_motion.refused);
+      judged += row;
       EXPECT_EQ(failed, 0u);
     }
   }
-  std::printf("%s", table.c_str());
+  std::printf("%s\n%s", durations.c_str(), judged.c_str());
+}
+
+TEST_F(Waypoints, no_slower_than_worth_it)
+{
+  // From the second waypoint on nothing hinders the joint, which needs 1.7 s to get there.
+  const RobotTrajectory given = one_joint({ { 0, 0, 0 }, { 1, 0.5, 0 }, { 2, 0.5, 0 } }, { 0, 0.1, 2 });
+  RobotTrajectory out(given, true);
+  expect_smooth(given, out, smooth(out, limits));
+  EXPECT_LT(out.getDuration(), 3.71);
+
+  // A turn at the start, then 58 even segments.
+  States waypoints{ { 0, 0.3, 0 } };
+  std::vector<double> times{ 0 };
+  for (int i = 0; i <= 58; ++i)
+  {
+    waypoints.push_back({ -0.03 - 0.03 * i, -0.3, 0 });
+    times.push_back(0.1);
+  }
+  const RobotTrajectory turning = one_joint(waypoints, times);
+  RobotTrajectory turned(turning, true);
+  expect_smooth(turning, turned, smooth(turned, limits));
+  EXPECT_LT(turned.getDuration(), 6.61);
+}
+
+TEST_F(Waypoints, the_last_waypoint_keeps_its_speed)
+{
+  const RobotTrajectory given = one_joint({ { 0, 0, 0 }, { 0.01, 0.9, 0 } }, { 0, 0.1 });
+  RobotTrajectory out(given, true);
+  expect_smooth(given, out, smooth(out, limits));
+  EXPECT_EQ(out.getLastWayPoint().getVariableVelocity(places[0]), 0.9);
+}
+
+TEST_F(Waypoints, a_speed_past_its_limit_is_reported)
+{
+  const RobotTrajectory given = one_joint({ { 0, 1, 0 }, { 0.5, 1.05, 0 }, { 1, 1, 0 } }, { 0, 0.5, 0.5 });
+  RobotTrajectory out(given, true);
+  const Report report = smooth(out, limits);
+  expect_smooth(given, out, report);
+  EXPECT_GT(report.slower[1], 1);
+  EXPECT_GT(report.stretched, 0u);
+  // The last one is not changed, so there is no motion.
+  RobotTrajectory end = one_joint({ { 0, 1, 0 }, { 0.5, 1.05, 0 } }, { 0, 0.5 });
+  EXPECT_NE(smooth(end, limits).error, "");
+}
+
+TEST_F(Waypoints, the_reason_is_the_right_one)
+{
+  RobotTrajectory given = one_joint({ { 0, 0, 0 }, { 0.5, 0.1, 0 }, { 1, 0, 0 } }, { 0, 1, 1 });
+  ASSERT_EQ(std::fesetround(FE_UPWARD), 0);
+  const Report settings = smooth(given, limits);
+  std::fesetround(FE_TONEAREST);
+  EXPECT_NE(settings.error.find("this thread does not round to nearest"), std::string::npos) << settings.error;
+  RobotTrajectory slow = one_joint({ { 0, 0, 0 }, { 1, 0, 0 } }, { 0, 8000 });
+  const Report longest = smooth(slow, limits);
+  EXPECT_NE(longest.error.find("it is given 8000"), std::string::npos) << longest.error;
+  EXPECT_EQ(longest.refused, 0u);
 }
 
 TEST_F(Waypoints, no_motion_is_an_error_and_changes_nothing)

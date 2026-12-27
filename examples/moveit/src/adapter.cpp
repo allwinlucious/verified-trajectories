@@ -1,5 +1,7 @@
 #include <motion_moveit_adapter/smoothing.hpp>
 
+#include <algorithm>
+
 #include <moveit/planning_interface/planning_response_adapter.hpp>
 #include <moveit_msgs/msg/move_it_error_codes.hpp>
 #include <pluginlib/class_list_macros.hpp>
@@ -37,9 +39,10 @@ public:
       response.error_code = moveit_msgs::msg::MoveItErrorCodes::FAILURE;
       return;
     }
-    if (report.stretched > 0)
-      RCLCPP_WARN(logger, "%zu segments were slowed down to keep the limits: %.2f s instead of %.2f s.", report.stretched,
-                  response.trajectory->getDuration(), before);
+    const std::size_t slower = std::count_if(report.slower.begin(), report.slower.end(), [](double times) { return times > 1; });
+    if (report.stretched > 0 || slower > 0)
+      RCLCPP_WARN(logger, "To keep the limits, %zu segments take longer and %zu waypoints are passed slower than given: %.2f s instead of %.2f s.",
+                  report.stretched, slower, response.trajectory->getDuration(), before);
     response.error_code = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
   }
 };

@@ -8,7 +8,7 @@ find_package(moveit_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 
-add_library(motion_moveit_adapter SHARED src/adapter.cpp src/smoothing.cpp)
+add_library(motion_moveit_adapter SHARED src/adapter.cpp src/slowing.cpp src/smoothing.cpp)
 target_compile_features(motion_moveit_adapter PUBLIC cxx_std_17)
 target_compile_options(motion_moveit_adapter PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_include_directories(motion_moveit_adapter PUBLIC
