@@ -23,7 +23,7 @@ examples/run.sh rail
 ```
 
 This replays the binaries' recorded answers in [`answers.json`](answers.json), which also names the binaries by their
-SHA-256. `position_jerk` is the one measured in [`readme-figures.json`](../../docs/readme-figures.json). With
+SHA-256. `position_jerk` is the one measured in [`readme-figures.json`](../../docs/data/readme-figures.json). With
 [the crates built](../../docs/reproduce.md#the-rattle-binaries), `examples/run.sh --solve` asks the binaries again and
 records what they answer. A move without a recorded answer is an error.
 

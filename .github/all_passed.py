@@ -4,7 +4,7 @@
     all_passed.py WORKFLOW_FILE LAST_JOB
 
 NEEDS is GitHub's `toJSON(needs)`. A job that failed, was cancelled or was skipped fails this one, and so does a job of
-the workflow that `needs` leaves out. tests/test_all_passed.py shows it for each.
+the workflow that `needs` leaves out. tests/unit/test_all_passed.py shows it for each.
 """
 import json
 import os

@@ -1,5 +1,5 @@
 """Second look at tools/ruckig_range.sh's cases: both sides' end states in exact arithmetic, Ruckig's limits in
-exact arithmetic, and the large duration differences sorted by kind. Writes docs/ruckig-replay.json. Run after ruckig_range.sh (it reads build/ruckig-range/):
+exact arithmetic, and the large duration differences sorted by kind. Writes docs/data/ruckig-replay.json. Run after ruckig_range.sh (it reads build/ruckig-range/):
 
     docker compose -f examples/docker-compose.yml run --rm -T demo python tools/ruckig_replay.py [PROGRAM ...]
 
@@ -18,7 +18,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path[:0] = [str(ROOT / "tests" / folder) for folder in ("checks", "random")]
 import range_test  # noqa: E402
 from common import general_case  # noqa: E402
 
@@ -28,7 +28,7 @@ PROGRAMS = ("velocity", "position", "scurve", "position_jerk", "brake", "velocit
 
 
 def request(program, kind, x):
-    """The InputParameter oracle/ruckig/harness.cpp builds for this case line."""
+    """The InputParameter tests/ruckig/harness.cpp builds for this case line."""
     import ruckig
     i = ruckig.InputParameter(1)
     i.current_position, i.current_velocity, i.current_acceleration = [0.0], [0.0], [0.0]
@@ -226,7 +226,7 @@ def chunk(job):
 
 
 def main():
-    record = ROOT / "docs" / "ruckig-replay.json"
+    record = ROOT / "docs" / "data" / "ruckig-replay.json"
     result = json.loads(record.read_text())
     with ProcessPoolExecutor() as pool:
         for program in sys.argv[1:] or PROGRAMS:

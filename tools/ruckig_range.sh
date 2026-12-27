@@ -4,7 +4,7 @@
 #     tools/ruckig_range.sh            (needs the crates built, see docs/reproduce.md)
 # BIN: where the rattle service finds the binaries. PROJECT: the Docker project that holds Rattle's build cache.
 # PROGRAMS: only these, for example PROGRAMS=brake; the other records are kept.
-# Writes docs/ruckig-range.json.
+# Writes docs/data/ruckig-range.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=${BIN:-/work/rattle/bazel-bin}
@@ -15,12 +15,12 @@ W=build/ruckig-range
 dc() { docker compose ${PROJECT:+-p "$PROJECT"} run --rm -T "$@"; }
 
 # Ruckig for x86-64, like the binaries and like CI, whatever the host is.
-docker build -q --platform linux/amd64 -t "$IMAGE" oracle/ruckig >/dev/null
+docker build -q --platform linux/amd64 -t "$IMAGE" tests/ruckig >/dev/null
 trap 'docker image rm -f "$IMAGE" >/dev/null' EXIT
 
 rm -rf "$W" && mkdir -p "$W"
 dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
-  python tests/range_test.py corpus \$p \$c > $W/\$p-\$c.txt; done; done"
+  python tests/random/range_test.py corpus \$p \$c > $W/\$p-\$c.txt; done; done"
 
 # The binaries, in parts that run side by side (exact arithmetic is slow under emulation). position_jerk_general answers the cases `position_jerk_state`.
 dc -e BIN="$BIN" rattle bash -euc "
@@ -62,12 +62,12 @@ done; done
 END
 
 dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
-  python tests/range_test.py oracle \$p $W/\$p-\$c.txt $W/\$p-\$c.ours $W/\$p-\$c.ruckig --json $W/\$p-\$c.json; done; done
+  python tests/random/range_test.py oracle \$p $W/\$p-\$c.txt $W/\$p-\$c.ours $W/\$p-\$c.ruckig --json $W/\$p-\$c.json; done; done
 python - <<'END'
 import json
 from pathlib import Path
 W = Path('$W')
-record = Path('docs/ruckig-range.json')
+record = Path('docs/data/ruckig-range.json')
 out = json.loads(record.read_text())
 out['sha256'].update(line.split() for line in (W / 'sha256').read_text().splitlines())
 for p in '$PROGRAMS'.split():

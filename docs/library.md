@@ -149,7 +149,7 @@ for (bool finished = false; !finished;) {
 - **Allocation:** the header takes no memory from the heap in a control cycle: a test counts the calls of `malloc` and `new` in
   1500 cycles of the three loops, with new targets and stops. The library has an allocator of its own, which
   [some calls use](determinism-and-running-time.md) and which the test does not see.
-- **It is not proved.** [Tests](../tests/motion_hpp.cpp) compare it with the C calls bit for bit.
+- **It is not proved.** [Tests](../tests/interfaces/motion_hpp.cpp) compare it with the C calls bit for bit.
 
 [`joints_hpp.cpp`](../examples/library/joints_hpp.cpp) is the loop above with a stop. To link it with CMake or pkg-config, see
 [Installing the library](install.md#cmake-and-pkg-config).
@@ -221,7 +221,7 @@ motion.plan((0, 0, 0), (1, 0, 0), v_max=1, a_max=3, j_max=20, a_min=-1)
 - **A start past a limit is refused** where one that is read differs, and for a stop an acceleration past its limit where `a_min` differs. There is no [way back](#a-start-outside-the-limits) into such limits yet: `motion.InvalidInput`. A line with such a joint on it has none either: if a joint with equal limits on it starts outside, or only the line does, the error is `motion.NoLine`. What a commanded state misses by rounding [is accepted](../spec/motion.md#promise-the-library-takes-limits-per-direction).
 - **Joints that arrive together** can have them next to joints with equal ones, in every mode, with a minimum duration and with whole cycles. On a line each joint keeps its own limit whichever way it runs.
   `plan_axes` takes equal limits only. **Planning such a group takes longer:** for 2 to 4 joints 1.0 ms (median) and at most 4.4 ms, on a line 0.6 and 2.1 ms, against 0.13 and 0.07 ms with equal limits.
-  Measured from Python with `tests/check_library_limits.py times`, 1,211 groups, on 4 cores of a cloud machine with an Intel Xeon at 2.3 GHz, 2026-12-26. A cycle that only follows the motion does not plan.
+  Measured from Python with `tests/checks/check_library_limits.py times`, 1,211 groups, on 4 cores of a cloud machine with an Intel Xeon at 2.3 GHz, 2026-12-26. A cycle that only follows the motion does not plan.
 
 ```python
 # a lift with 3 m/s² upwards and 1 m/s² downwards, together with an axis that is the same both ways, in 2 s or more

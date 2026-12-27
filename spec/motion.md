@@ -153,7 +153,7 @@ without a group; for no setting, leave it out. And one iterator given for two ar
 numbers, and each joint would get wrong ones without an error.
 
 A field that is not read may hold anything, also something that is not a number. Tested, not proved, is that it changes no bit of
-an answer ([test](../tests/check_repeat.py)).
+an answer ([test](../tests/checks/check_repeat.py)).
 
 **The target has to fit the limits**, unless one of the limits is 0 (*a zero limit holds still*, below):
 
@@ -215,7 +215,7 @@ occurs. A program that uses the proved crates without the C interface is not che
   check passes (its clause in [`statements/ffi.txt`](../statements/ffi.txt) is `result ≡ true`), and the contracts of the C
   functions leave no room for this error.
 - **Tested, not proved:** that each of the 15 other combinations of rounding and flushing is noticed, by every function, and that
-  nothing is written ([test](../tests/float_settings.c)).
+  nothing is written ([test](../tests/interfaces/float_settings.c)).
 
 ### Promise: every call answers
 

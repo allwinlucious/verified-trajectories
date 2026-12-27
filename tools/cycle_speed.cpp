@@ -1,6 +1,6 @@
 // Times the calls of a control cycle through the C library, in one process:
 //     cycle_speed RUNS [CALLS [warm]] < cases
-// The cases are those of tests/check_cycle_cost.py. Read here: `follow` and `brake` (a controller that plans
+// The cases are those of tests/checks/check_cycle_cost.py. Read here: `follow` and `brake` (a controller that plans
 // once and then follows for the given number of cycles; only the updates that follow are timed; a `brake`
 // then stops under its limits and the same number of updates after the stop are timed as `after`), `sample`
 // (a planned motion sampled from its start to twice its duration, and as `move` the motions that three such joints

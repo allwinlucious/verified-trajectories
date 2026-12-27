@@ -115,8 +115,8 @@ The files belong to root, as the container's user; reading and copying them need
 
 ```sh
 tools/fetch_rattle.sh
-docker compose run --rm rattle python3 tools/release.py
-tools/release_smoke.sh
+docker compose run --rm rattle python3 packaging/release.py
+packaging/release_smoke.sh
 ```
 
 CI tries both on each pull request and after each merge, with the proofs that the run has at hand, on a pull request mostly ones that a run on main made ([`--disk-cache`](https://github.com/allwinlucious/verified-trajectories/blob/main/docs/trust.md#the-tools)), and publishes nothing.

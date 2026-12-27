@@ -447,9 +447,9 @@ Examples with `J = 1` and `|a| ≤ 3` (the last one `|a| ≤ 1`):
 | `0.5 1 0.5 1` | 0 after 0 s | | 0, **6**, **6** |
 
 **What is known of this list.** The table is derived by hand and compared with an exact reference; it is not a theorem.
-That there is no sixth place is the result of a search and not of a proof: [a scan](../tests/jumps/scan.c) that asks
+That there is no sixth place is the result of a search and not of a proof: [a scan](../tests/random/jumps/scan.c) that asks
 only for the least time, and knows no formula, found 16,177 jumps between 30,000 random pairs of states, and each lies
-at one of the five (2026-12-25). [A test](../tests/stress_directional_jumps.py) compares the table with the exact least
+at one of the five (2026-12-25). [A test](../tests/random/stress_directional_jumps.py) compares the table with the exact least
 time on both sides of every such end.
 
 ### A rounding error must not cost a detour

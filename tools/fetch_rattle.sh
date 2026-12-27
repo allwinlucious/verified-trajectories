@@ -3,7 +3,7 @@
 # .github/workflows/rattle.yml names, which calls this too. About a minute; needs git and curl.
 #     tools/fetch_rattle.sh
 # Bootstrapping Rattle takes 3-6 hours and 32 GB, so this downloads the community's toolchain archive. Its compiler's
-# SHA-256 equals the one from a from-source bootstrap (jobs/bootstrap_job.sh): compare them again on a version bump.
+# SHA-256 equals the one from a from-source bootstrap (tools/bootstrap_job.sh): compare them again on a version bump.
 # A compiler that is there already is never replaced: with the pinned sum it stays, with another one this stops.
 set -euo pipefail
 cd "$(dirname "$0")/.."

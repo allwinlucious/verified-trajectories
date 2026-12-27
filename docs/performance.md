@@ -27,15 +27,15 @@ All are x86-64 and run without emulation, unless a section says otherwise.
 ## The closed-form solvers and Ruckig
 
 Measured on 2026-12-24 on the Ryzen PC, one machine on one day, with binaries built and proved there. Raw timings and
-binary SHA-256 digests are in [`benchmark-native.json`](benchmark-native.json).
+binary SHA-256 digests are in [`benchmark-native.json`](data/benchmark-native.json).
 
-- **Ruckig:** [`oracle/ruckig/harness.cpp`](../oracle/ruckig/harness.cpp), Ruckig commit
+- **Ruckig:** [`tests/ruckig/harness.cpp`](../tests/ruckig/harness.cpp), Ruckig commit
   `4b30fdc917360740092b6a07baa263876d9ba15d`, `g++ -std=c++17 -O3 -DNDEBUG` (sha256
   `b096f9d1eb7d`).
 - **Binaries:** built from `rattle/` as of commit `9805acc` with Rattle `3237c14`. The Bazel targets of the five
   closed-form binaries do not set `o3 = True`; those of the four moving-state binaries do.
   `velocity` `d3bdcb7f5005`, `position` `ff13aa0da262`, `scurve` `2eec065e968d`, `position_jerk` `6654eb1665ec`, `brake` `6782e7ef5944`, `velocity_state` `037c4b445f1c`, `position_state` `6955edaccf66`, `position_jerk_state` `1210e004a241`, `position_jerk_general` `8ed79665e933`.
-- **Cases:** `tests/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
+- **Cases:** `tests/checks/cases.py PROGRAM -n 20000`, seed 1; 5 alternating runs after a warm-up; medians with min–max.
 
 Since then `position` takes two ends and answers for `scurve`, which is gone. The solver code of `position_jerk` is still
 the one timed here. The text programs of `velocity`, `position`, `position_jerk`, `brake` and `multi_axis` have changed
@@ -102,7 +102,7 @@ meets; Ruckig returns a longer profile for those.
 `brake` got a new, more accurate algorithm, and `velocity` now skips an exact comparison that it rarely needs. Both were
 timed on three rented machines, named by the model number that Linux reports: solver only, 9 runs, median with min–max,
 ns a call. Ruckig was not timed there, and these numbers do not compare with the Ryzen PC's, which is faster. Old and
-new, every run and the SHA-256 of each program and case file: [`stop-speed.json`](stop-speed.json).
+new, every run and the SHA-256 of each program and case file: [`stop-speed.json`](data/stop-speed.json).
 
 | Inputs | Machine | Old | New | Old, built with `o3 = True` |
 |---|---|---:|---:|---:|
@@ -132,7 +132,7 @@ but over the whole range the unproved one is 13 to 35% slower. For the new veloc
 
 **A stop during a stop** was made faster later the same day, with float tests for states that slow down already. One
 rented machine (AMD EPYC 7763), both proved programs with `o3 = True`, solver only, 9 runs in turn, median with min–max
-per call ([every run](stop-during-stop-speed.json)):
+per call ([every run](data/stop-during-stop-speed.json)):
 
 | Inputs | Before | After |
 |---|---:|---:|
@@ -141,7 +141,7 @@ per call ([every run](stop-during-stop-speed.json)):
 | In its hold, at full deceleration | 63.6 µs (62.4–70.9) | 47.1 ns (46.2–53.2) |
 | In its last ramp | 42.9 µs (42.4–44.2) | 59.2 ns (58.8–61.5) |
 
-The inputs are `python tests/cases.py brake_during -n 6000`, 2,000 of each phase, and `corpus brake ci`.
+The inputs are `python tests/checks/cases.py brake_during -n 6000`, 2,000 of each phase, and `corpus brake ci`.
 
 ## Moves from moving states
 
@@ -166,7 +166,7 @@ is text, its solver is the faster one in all four rows, and the two jerk-limited
 the solver. In the run of 2026-12-23 on the same PC the first two took 112 and 150 µs.
 
 Later the same day, versions with better floating-point estimates but from before
-[the rule at a jump](#the-rule-at-a-jump-of-t) were timed on the Ryzen PC, end to end. 20,047 cases of `tests/cases.py`
+[the rule at a jump](#the-rule-at-a-jump-of-t) were timed on the Ryzen PC, end to end. 20,047 cases of `tests/checks/cases.py`
 took 29 µs each for `position_jerk_state` and 20,020 cases of `position_jerk_general` 43 µs, against 7 and 8 µs for the
 Ruckig harness; the slowest inputs found by search went from 32.6 to 1.7 ms and from 6.3 to 1.2 ms. With the shared
 faster numbers and enclosures too, the same cases took 18 and 11 µs, and the slowest inputs found about 1.0 and 0.66 ms.
@@ -179,7 +179,7 @@ about 15 ms.
 
 [`position_jerk_general`](../rattle/position_jerk_general/), mean µs a call of the compiled and proved binary,
 printing included, 300 cases of each class (129 edge cases), measured on 2026-12-24
-([data](general-solver-native.json)). This is before the rule at a jump.
+([data](data/general-solver-native.json)). This is before the rule at a jump.
 
 | Cases | Modal: mean | Modal: median | Xeon Gold: mean | Xeon Gold: median |
 |---|---:|---:|---:|---:|
@@ -210,7 +210,7 @@ solvers solve more than once: for the end of the direct motion, and for the numb
 three times as long as one, and no search for slow inputs was made at jumps.
 
 When the rule came in (2026-12-24, Ryzen PC), µs a call, end to end, the least of nine runs. "Without" is the same code
-with the search switched off. "Ordinary" are about 20,000 cases of `tests/cases.py` for each solver; "at a jump" about
+with the search switched off. "Ordinary" are about 20,000 cases of `tests/checks/cases.py` for each solver; "at a jump" about
 5,800 random inputs each whose target lies within 3 binary64 numbers of the direct motion's end and whose answer is the
 direct motion. `position_jerk_state` is gone.
 
@@ -228,7 +228,7 @@ of 31 runs, measured on 2026-12-25 while other work ran on the machine:
 
 | Inputs | rule at two places | at five | answers changed |
 |---|---:|---:|---:|
-| 4,019 cases of `tests/cases.py position_jerk_general` | 5,544 | 5,680 | 0 |
+| 4,019 cases of `tests/checks/cases.py position_jerk_general` | 5,544 | 5,680 | 0 |
 | 4,000 ordinary robot moves between any states | 3,690 | 3,706 | 0 |
 | 4,000 targets at the end of the direct motion | 8,254 | 8,556 | 3 |
 | 2,590 after a pause | 8,189 | 9,786 | 36 |
@@ -251,7 +251,7 @@ any length, and searched each of the three values among all binary64 numbers. It
 [floating-point guess](../rattle/motion/src/guess.rt), and takes the exact numbers only where a comparison is not known,
 with the same output bit for bit on 1.1 million samples: of planned motions, at the ends of their phases, at odd times
 and of made-up words. That made it 11 to 17 times faster. Measured on 2026-12-24 on Modal, both libraries in turn, 3
-rounds of 7 runs each, median with min–max of the mean time per call ([data](sample-speed.json)):
+rounds of 7 runs each, median with min–max of the mean time per call ([data](data/sample-speed.json)):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/sample-speed-dark.png">
@@ -282,7 +282,7 @@ so close to a binary64 number that an enclosure cannot tell on which side. On wo
 ### An earlier library, and several axes
 
 The Ryzen PC timed the library and `multi_axis` only in older versions, from C++ with no text and from Python
-([data](library-speed.json)). There `sample` took 18–66 µs and `multi_axis` milliseconds; both are far faster now. On a shared cloud machine (2026-12-24, least of nine runs) `together` of `multi_axis` took 0.72 µs for 1 axis, 6.3 µs
+([data](data/library-speed.json)). There `sample` took 18–66 µs and `multi_axis` milliseconds; both are far faster now. On a shared cloud machine (2026-12-24, least of nine runs) `together` of `multi_axis` took 0.72 µs for 1 axis, 6.3 µs
 for 7 and 27 µs for 30 on ordinary moves, and `straight` 0.80, 4.9 and 20 µs.
 `fixed_duration_general` and `moving_axes_general` have not been timed natively.
 
@@ -314,7 +314,7 @@ Plans that take longer have their times where they are explained: [limits per di
 the C library, each call at its fastest of five passes, so that what is left is the work of the call and not
 an interruption. Three libraries in turn, three rounds, all with the same bits: one with the exact numbers on the heap (commit
 `c2c8fd3`), one with them in arrays that are returned by value (`2c32083`), and one with numbers that the caller lends (`97a36939`). Native x86-64,
-Intel Xeon 2.20 GHz, two cores of a shared cloud machine, 2026-12-25 ([data](cycle-speed.json)).
+Intel Xeon 2.20 GHz, two cores of a shared cloud machine, 2026-12-25 ([data](data/cycle-speed.json)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/cycle-speed-dark.png">
@@ -339,8 +339,8 @@ A sample of a shared motion takes 6.3 µs in the usual case where it took 3.6 µ
 
 The general solver took 1.2–5.1 ms a call by class of input on the Xeon Gold at first: about 97% of a call went into
 searches that tried 64 binary64 words one after the other, each with exact integers of about 34 limbs, and up to 275.
-The changes below kept its output. Data: [`general-solver-native.json`](general-solver-native.json), the
-[study's measurements and unproved prototypes](general-solver-speed.json) with their [figure](media/general-solver-speed-light.png), and a
+The changes below kept its output. Data: [`general-solver-native.json`](data/general-solver-native.json), the
+[study's measurements and unproved prototypes](data/general-solver-speed.json) with their [figure](media/general-solver-speed-light.png), and a
 [figure of the steps](media/general-solver-native-light.png).
 
 ### Guesses before exact probes
@@ -370,7 +370,7 @@ It took about 10 ms a case under emulation, because exact numbers kept zero limb
 searches visited tiny durations, where those numbers are longest; canonical numbers and guesses brought the mean of its
 20,046 cases from 9,646 to about 90 µs on a native Xeon at 2.1 GHz ([figure](media/pjstate-speed-light.png)). Every
 measured step, the times before by class of input and for edge inputs, and those of an unproved C prototype are in
-[`pjstate-speed.json`](pjstate-speed.json).
+[`pjstate-speed.json`](data/pjstate-speed.json).
 
 ### Velocity and position from any state
 
@@ -385,11 +385,11 @@ The same changes (64-bit limbs, sums aligned to the larger exponent, guesses fir
 | fewer copies and reallocations | 3.2 µs | 3.2 µs |
 
 A separate run on a Modal machine, end to end, went from 228.25 and 259.29 µs to 7.56 and 6.76 µs, beside 7.99 and
-6.66 µs for the Ruckig harness of that day, 2026-12-23 ([data](state-speed.json), [figure](media/state-speed-light.png)).
+6.66 µs for the Ruckig harness of that day, 2026-12-23 ([data](data/state-speed.json), [figure](media/state-speed-light.png)).
 
 ## The eight binaries over their whole input range
 
-The tests use Ruckig as a test oracle, through its public API ([harness](../oracle/ruckig/)), at
+The tests use Ruckig as a test oracle, through its public API ([harness](../tests/ruckig/)), at
 [the commit named above](#the-closed-form-solvers-and-ruckig). The reference for every duration is `T*`, the optimum of the specs, not Ruckig's answer.
 
 [`tools/ruckig_range.sh`](../tools/ruckig_range.sh) gives the same inputs to each binary and to Ruckig: the cases that
@@ -397,8 +397,8 @@ continuous integration gives Ruckig, random cases over the whole accepted range 
 to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **409,270 cases**, of
 which Ruckig answers 398,807. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
 for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers. The guaranteed stop was compared again later that day, under emulation, when it
-began to accept every state that can stop. All its inputs now cover those states too. Raw results: [ruckig-range.json](ruckig-range.json),
-[ruckig-replay.json](ruckig-replay.json).
+began to accept every state that can stop. All its inputs now cover those states too. Raw results: [ruckig-range.json](data/ruckig-range.json),
+[ruckig-replay.json](data/ruckig-replay.json).
 
 ### Durations
 
@@ -495,12 +495,12 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 
 ## Known differences that the checks accept
 
-With limits that are infinite or 0 ([`check_unlimited.py`](../tests/check_unlimited.py)), Ruckig's result can miss the target, be an
+With limits that are infinite or 0 ([`check_unlimited.py`](../tests/checks/check_unlimited.py)), Ruckig's result can miss the target, be an
 error or take longer where the library answers, and can give a motion where the library answers `LimitRange` or `Unbounded`, or
 for `InvalidInput` where a state or settled speed is past a limit. None of its motions that reach the target takes less time than
 the library's by more than `1e-9`, and the check fails if one does.
 
-`tests/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
+`tests/checks/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on
 the generated cases. It fails on a difference that is neither in this list nor within its tolerance. For durations
 that is 2 units of `2⁻⁵²` for velocity, and `2⁻¹⁰⁷⁴ s` more for times near the smallest binary64 numbers, 4 for the
 two problems `scurve` and `velocity_state` (velocity with a jerk limit) and for position from rest to rest without
@@ -598,7 +598,7 @@ At the edge of a gap the shortest duration is very sensitive: raising the limits
 
 ### The modes of several joints
 
-[`tests/check_joint_modes.py`](../tests/check_joint_modes.py) gives the library and Ruckig the same calls. In 1,447 calls with
+[`tests/checks/check_joint_modes.py`](../tests/checks/check_joint_modes.py) gives the library and Ruckig the same calls. In 1,447 calls with
 1 to 32 joints 1,027 durations and 30,024 positions agree, the positions to `6.2e-13` (2026-12-25). Three things differ
 and are counted:
 
@@ -614,7 +614,7 @@ without a jerk limit whose acceleration is not a number is refused by Ruckig and
 
 ### The way back from outside the limits
 
-Ruckig has no call for the way back alone. [`tests/check_recovery.py`](../tests/check_recovery.py) gives it the state as the start of a
+Ruckig has no call for the way back alone. [`tests/checks/check_recovery.py`](../tests/checks/check_recovery.py) gives it the state as the start of a
 move and samples from when on speed, acceleration and settled speed stay within the limits. 3,814 states with limits
 from `1e-2` to `1e3` and a way back of 1 ms to 100 s, each with a target far ahead and one far behind (2026-12-24):
 
@@ -678,7 +678,7 @@ Timings need an x86-64 Linux host; under x86-64 emulation on a Mac the binaries 
 such times do not compare the two. Rattle is built [as described here](reproduce.md#the-rattle-binaries). New timings
 are of the current sources, not of the versions above.
 
-- **The binaries next to Ruckig:** [`jobs/bench_job.sh`](../jobs/bench_job.sh), with Docker, builds the harness and the
+- **The binaries next to Ruckig:** [`tools/bench_job.sh`](../tools/bench_job.sh), with Docker, builds the harness and the
   binaries and writes `build/benchmark-native.json` and `build/benchmark-{light,dark}.png`. By hand:
 
   ```sh
@@ -686,7 +686,7 @@ are of the current sources, not of the versions above.
     -n 20000 --seed 1 --runs 5 --reps 50 --json benchmark-native.json --plot benchmark-light.png
   ```
 
-- **The stop and velocity,** with the cases of `python tests/range_test.py corpus brake ci` (or `wide`) in a file (since
+- **The stop and velocity,** with the cases of `python tests/random/range_test.py corpus brake ci` (or `wide`) in a file (since
   commit `50a2f31` these include states that slow down already; the tables above are from the inputs before that):
 
   ```sh
@@ -694,7 +694,7 @@ are of the current sources, not of the versions above.
   ```
 
 - **The library:** `docker compose run --rm rattle python3 tools/library_speed.py --json build/library-speed.json`, with
-  the crates built. [`library-speed.json`](library-speed.json) is the record of an older run.
+  the crates built. [`library-speed.json`](data/library-speed.json) is the record of an older run.
 - **The other measurements** (general solver, stop during a stop, jumps) have no script of their own in the repository;
   their data files and the text above say how they were made.
 

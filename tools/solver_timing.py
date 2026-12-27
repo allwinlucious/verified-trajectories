@@ -3,7 +3,7 @@
     python tools/solver_timing.py --out times.json --cases ci=ci.txt:200 --cases wide=wide.txt:4 old=OLD new=NEW
 
 Each LABEL=PROGRAM has to know --time-solver (velocity and brake do). NAME=FILE:REPS are its cases, from
-tests/range_test.py corpus, and how often each is solved in one run. Runs of all programs alternate, so that a slow
+tests/random/range_test.py corpus, and how often each is solved in one run. Runs of all programs alternate, so that a slow
 moment of the machine meets all of them. The record holds every run, and the SHA-256 of each program and case file.
 Needs only Python, on x86-64 Linux.
 """

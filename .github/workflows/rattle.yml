@@ -38,7 +38,7 @@ jobs:
         run: python3 tools/statements.py check
 
       - name: The last job refuses a job that failed, was skipped, cancelled or forgotten
-        run: python3 -m unittest tests/test_all_passed.py
+        run: python3 -m unittest tests/unit/test_all_passed.py
 
       - uses: ./.github/actions/rattle-setup
         id: setup
@@ -63,7 +63,7 @@ jobs:
 
       # It asks Bazel for the library built and proved above. The artifacts are tested in the job packages and not published.
       - name: Package the library and Python wheel
-        run: python3 tools/release.py --disk-cache "$RATTLE_DISK_CACHE"
+        run: python3 packaging/release.py --disk-cache "$RATTLE_DISK_CACHE"
 
       - name: Pack the programs, the library and the packages, for the jobs that check them
         run: tar -cf programs.tar rattle/bazel-bin/*/*_cli rattle/bazel-bin/ffi/motion_shared build/release
@@ -136,16 +136,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tests/cycle_refused.sh
+          tests/refused/cycle_refused.sh
 
       - name: Count the requests for memory of a control cycle, which has to make none while it follows, samples or asks for the end
         shell: bash
         run: |
           set -euo pipefail
           tests/programs/build.sh
-          python3 tests/check_cycle_cost.py cases > build/cycle_cases.txt
+          python3 tests/checks/check_cycle_cost.py cases > build/cycle_cases.txt
           build/cycle_cost_cli < build/cycle_cases.txt > build/cycle_rows.txt
-          python3 tests/check_cycle_cost.py check build/cycle_cases.txt build/cycle_rows.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tests/checks/check_cycle_cost.py check build/cycle_cases.txt build/cycle_rows.txt | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The shared library through Python, C and C++.
   library:
@@ -169,68 +169,68 @@ jobs:
         run: |
           set -euo pipefail
           docker compose build ruckig
-          python3 tests/check_library.py cases > build/library_cases.txt
+          python3 tests/checks/check_library.py cases > build/library_cases.txt
           docker compose run --rm -T ruckig < build/library_cases.txt > build/library_ruckig.txt
           MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" \
-            python3 tests/check_library.py check build/library_ruckig.txt
+            python3 tests/checks/check_library.py check build/library_ruckig.txt
 
       - name: Test the interfaces of the library, C headers from C89 on and the Python wrapper
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/test_library_interface.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/unit/test_library_interface.py
 
       - name: Test the controller and the protective stop through Python
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_controller.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_controller.py
 
       - name: Test that the shared library gives the same bits again, on many threads in shuffled order
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_repeat.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_repeat.py
 
       - name: Test the loop that plans in every cycle, with right and wrong counts, cycle times, limits and motions
         shell: bash
         run: |
           set -euo pipefail
           export MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared"
-          python3 tests/test_stress_replan.py
-          python3 tests/stress_replan.py check "$MOTION_LIBRARY" --moves 200 --cycle 0.01 --jobs 4
+          python3 tests/unit/test_stress_replan.py
+          python3 tests/random/stress_replan.py check "$MOTION_LIBRARY" --moves 200 --cycle 0.01 --jobs 4
 
       - name: Test that a rounded state on the way to a target in motion costs no detour
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_late_replans.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_late_replans.py
 
       - name: Test planning several joints through Python
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_axes.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_axes.py
 
       - name: Test the reasons of refusals, the jerk and the joints' own times through Python
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_reasons.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_reasons.py
 
       - name: Test starts outside the limits with exact arithmetic, and compare them with Ruckig
         shell: bash
         run: |
           set -euo pipefail
           export MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared"
-          python3 tests/check_outside.py
-          python3 tests/check_outside.py cases > build/outside.txt
+          python3 tests/checks/check_outside.py
+          python3 tests/checks/check_outside.py cases > build/outside.txt
           docker compose run --rm -T ruckig < build/outside.txt > build/outside_ruckig.txt
-          python3 tests/check_outside.py against build/outside_ruckig.txt
+          python3 tests/checks/check_outside.py against build/outside_ruckig.txt
           # With a minimum duration and whole cycles in both loops, and next to infinite and zero limits and raised ones.
-          python3 tests/check_outside_loops.py
+          python3 tests/checks/check_outside_loops.py
 
       - name: Test the joint modes through Python, and compare them with Ruckig
         shell: bash
         run: |
           set -euo pipefail
           export MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared"
-          python3 tests/test_joint_modes_checker.py  # four of its tests need the library, and skip in the job without it
-          python3 tests/check_joint_modes.py
-          python3 tests/check_joint_modes.py cases > build/joint_modes.txt
+          python3 tests/unit/test_joint_modes_checker.py  # four of its tests need the library, and skip in the job without it
+          python3 tests/checks/check_joint_modes.py
+          python3 tests/checks/check_joint_modes.py cases > build/joint_modes.txt
           docker compose run --rm -T ruckig < build/joint_modes.txt > build/joint_modes_ruckig.txt
-          python3 tests/check_joint_modes.py against build/joint_modes.txt build/joint_modes_ruckig.txt
+          python3 tests/checks/check_joint_modes.py against build/joint_modes.txt build/joint_modes_ruckig.txt
 
       - name: Test the loop for several joints through Python, against a model of its spec
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_joint_loop.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_joint_loop.py
 
       - name: Check that the shared library refuses words that are not a trajectory
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_library_words.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_library_words.py
 
       - name: Check infinite and zero limits through the library
-        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_library_limits.py
+        run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_library_limits.py
 
   # The packages in clean containers, and the examples.
   packages:
@@ -255,10 +255,10 @@ jobs:
           docker compose -f examples/docker-compose.yml run --rm library examples/library/run.sh
 
       - name: Test motion.hpp against the C calls, with GCC and Clang, as C++17 and C++20
-        run: docker compose -f examples/docker-compose.yml run --rm library tests/motion_hpp.sh
+        run: docker compose -f examples/docker-compose.yml run --rm library tests/interfaces/motion_hpp.sh
 
       - name: Install the packages in clean containers and run the Python, C++ and Rust examples, C++ with CMake and pkg-config too
-        run: tools/release_smoke.sh
+        run: packaging/release_smoke.sh
 
   # The programs' answers with exact arithmetic.
   answers:
@@ -281,24 +281,24 @@ jobs:
         run: docker compose build ruckig
 
       - name: Check that the text programs refuse malformed rows
-        run: tests/check_rows.sh rattle/bazel-bin
+        run: tests/checks/check_rows.sh rattle/bazel-bin
 
       - name: Check the answers of multi_axis with exact arithmetic
         shell: bash
         run: |
           set -euo pipefail
-          python3 tests/check_multi_axis.py cases > build/multi_axis.txt
+          python3 tests/checks/check_multi_axis.py cases > build/multi_axis.txt
           rattle/bazel-bin/multi_axis/multi_axis_cli < build/multi_axis.txt > build/multi_axis.out
-          python3 tests/check_multi_axis.py check build/multi_axis.txt build/multi_axis.out
+          python3 tests/checks/check_multi_axis.py check build/multi_axis.txt build/multi_axis.out
 
       - name: Check that stops are rounded to nearest, which their contract does not ask for
         shell: bash
         run: |
           set -euo pipefail
           for corpus in ci wide; do
-            python3 tests/range_test.py corpus brake "$corpus" > "build/stop_$corpus.txt"
+            python3 tests/random/range_test.py corpus brake "$corpus" > "build/stop_$corpus.txt"
             rattle/bazel-bin/brake/brake_cli < "build/stop_$corpus.txt" > "build/stop_$corpus.out"
-            python3 tests/stop_accuracy.py "build/stop_$corpus.txt" "build/stop_$corpus.out" --expect
+            python3 tests/checks/stop_accuracy.py "build/stop_$corpus.txt" "build/stop_$corpus.out" --expect
           done
 
       - name: Check the answers of the other binaries with exact arithmetic
@@ -311,23 +311,23 @@ jobs:
             [ "$name" != position_state ] || binary=rattle/bazel-bin/velocity_state/velocity_state_cli  # its rows `pstate`
             profiles=  # the switches and the 7000 s cap of `position`, and its requested durations, also at the margin
             case "$name" in position | scurve) profiles=--profiles ;; esac
-            python3 tests/cases.py "$name" -n 2000 $profiles > "build/$name.txt"
+            python3 tests/checks/cases.py "$name" -n 2000 $profiles > "build/$name.txt"
             [ "$name" != brake ] || for extra in brake_slowing brake_during; do
-              python3 tests/cases.py "$extra" -n 2000 >> "build/$name.txt"
+              python3 tests/checks/cases.py "$extra" -n 2000 >> "build/$name.txt"
             done
             # Moves without an acceleration at either end.
-            [ "$name" != position_jerk_general ] || python3 tests/cases.py position_jerk_moving -n 2000 >> "build/$name.txt"
+            [ "$name" != position_jerk_general ] || python3 tests/checks/cases.py position_jerk_moving -n 2000 >> "build/$name.txt"
             "$binary" < "build/$name.txt" > "build/$name.out"
-            python3 tests/check.py "$name" "build/$name.txt" "build/$name.out" --strict > "build/$name.log" ||
+            python3 tests/checks/check.py "$name" "build/$name.txt" "build/$name.out" --strict > "build/$name.log" ||
               { cat "build/$name.log"; echo "::error::wrong answers from $name" >&2; exit 1; }
             echo "$name: $(grep -vc '^#' "build/$name.txt") cases checked"
           done
           # No contract refuses a detour next to a jump of the least time: only this run does.
-          python3 tests/test_general_jump_checker.py
-          python3 tests/stress_direct.py rattle/bazel-bin/position_jerk_general/position_jerk_general_cli
+          python3 tests/unit/test_general_jump_checker.py
+          python3 tests/random/stress_direct.py rattle/bazel-bin/position_jerk_general/position_jerk_general_cli
           # The 7000 s cap and the brake's headroom, which the cases above do not come near.
           for name in velocity position_jerk brake; do
-            python3 tests/range_test.py range "$name" "rattle/bazel-bin/$name/${name}_cli" -n 2000 > "build/range_$name.log" ||
+            python3 tests/random/range_test.py range "$name" "rattle/bazel-bin/$name/${name}_cli" -n 2000 > "build/range_$name.log" ||
               { cat "build/range_$name.log"; echo "::error::wrong answers from $name at its limits" >&2; exit 1; }
           done
           # Single rows on which a program once surprised. They are skipped where a program is not in build/bins.
@@ -335,29 +335,29 @@ jobs:
           for name in velocity position position_jerk brake velocity_state position_jerk_general; do
             cp "rattle/bazel-bin/$name/${name}_cli" "build/bins/$name"
           done
-          python3 tests/test_found_rows.py
+          python3 tests/unit/test_found_rows.py
 
       - name: Check the answers of queries with exact arithmetic
         shell: bash
         run: |
           set -euo pipefail
           # When a motion is at a position or has a speed, its extrema, its phases and its jerk, alone and in a group.
-          MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_group_queries.py 700 1 rattle/bazel-bin/queries/queries_cli
+          MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_group_queries.py 700 1 rattle/bazel-bin/queries/queries_cli
           # The jerk that both control loops return, at the exact time of each cycle.
-          MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_loop_jerk.py
+          MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_loop_jerk.py
           # How long a whole plan takes, and which joints end first and last.
-          MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/check_span.py
+          MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_span.py
 
       - name: Check the answers of recovery with exact arithmetic, and Ruckig's trajectories against its durations
         shell: bash
         run: |
           set -euo pipefail
-          python3 tests/check_recovery.py cases > build/recovery.txt
+          python3 tests/checks/check_recovery.py cases > build/recovery.txt
           rattle/bazel-bin/recovery/recovery_cli < build/recovery.txt > build/recovery.out
-          python3 tests/check_recovery.py check build/recovery.txt build/recovery.out
-          python3 tests/check_recovery.py ruckig build/recovery.txt > build/recovery_moves.txt
+          python3 tests/checks/check_recovery.py check build/recovery.txt build/recovery.out
+          python3 tests/checks/check_recovery.py ruckig build/recovery.txt > build/recovery_moves.txt
           docker compose run --rm -T ruckig < build/recovery_moves.txt > build/recovery_ruckig.txt
-          python3 tests/check_recovery.py against build/recovery.txt build/recovery.out build/recovery_ruckig.txt
+          python3 tests/checks/check_recovery.py against build/recovery.txt build/recovery.out build/recovery_ruckig.txt
 
   # The same for limits per direction, infinite and zero limits, and given durations.
   answers-limits:
@@ -383,7 +383,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          checker=tests/check_position_jerk_directional.py
+          checker=tests/checks/check_position_jerk_directional.py
           python3 $checker selftest
           python3 $checker cases > build/pjdirectional.txt
           rattle/bazel-bin/position_jerk_directional/position_jerk_directional_cli < build/pjdirectional.txt > build/pjdirectional.out
@@ -396,7 +396,7 @@ jobs:
           python3 $checker against build/pjdirectional.txt build/pjdirectional.out build/pjdirectional_ruckig.txt
           # The rule near a jump of the least time: the short motion wherever the clauses allow it, the detour elsewhere.
           # `crest` has states with a crest between them, which random states seldom have.
-          near=tests/stress_directional_near.py
+          near=tests/random/stress_directional_near.py
           for kind in wide huge crest; do
             python3 $near rule 2 150 $kind
             python3 $near cases 3 60 $kind > build/pjdirectional_near_$kind.txt
@@ -408,7 +408,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          checker=tests/check_velocity_directional.py
+          checker=tests/checks/check_velocity_directional.py
           python3 $checker selftest
           python3 $checker cases > build/vdir.txt
           rattle/bazel-bin/velocity_state/velocity_state_cli < build/vdir.txt > build/vdir.out
@@ -417,7 +417,7 @@ jobs:
           python3 $checker before > build/vdir_before.txt
           rattle/bazel-bin/velocity_state/velocity_state_cli < build/vdir_before.txt > build/vdir_before.out
           python3 $checker unchanged build/vdir_before.txt build/vdir_before.out
-          # With a_min = -a_max: the same text as this program's rows for one limit, which tests/check.py checks above.
+          # With a_min = -a_max: the same text as this program's rows for one limit, which tests/checks/check.py checks above.
           python3 $checker one build/vdir.txt > build/vdir_one.txt
           rattle/bazel-bin/velocity_state/velocity_state_cli < build/vdir_one.txt > build/vdir_one.out
           python3 $checker same build/vdir.txt build/vdir.out build/vdir_one.out
@@ -442,28 +442,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tests/check_unlimited.py cases > build/unlimited.txt
+          python3 tests/checks/check_unlimited.py cases > build/unlimited.txt
           rattle/bazel-bin/unlimited/unlimited_cli < build/unlimited.txt > build/unlimited.out
-          python3 tests/check_unlimited.py check build/unlimited.txt build/unlimited.out
+          python3 tests/checks/check_unlimited.py check build/unlimited.txt build/unlimited.out
           docker compose run --rm -T ruckig < build/unlimited.txt > build/unlimited_ruckig.txt
-          python3 tests/check_unlimited.py against build/unlimited.txt build/unlimited.out build/unlimited_ruckig.txt
+          python3 tests/checks/check_unlimited.py against build/unlimited.txt build/unlimited.out build/unlimited_ruckig.txt
 
       - name: Check a given duration without a jerk limit or under velocity control with exact arithmetic
         run: |
-          python3 tests/check_fixed_duration_state.py cases > build/fixed_state.txt
+          python3 tests/checks/check_fixed_duration_state.py cases > build/fixed_state.txt
           rattle/bazel-bin/fixed_duration_state/fixed_duration_state_cli < build/fixed_state.txt > build/fixed_state.out
-          python3 tests/check_fixed_duration_state.py check build/fixed_state.txt build/fixed_state.out
+          python3 tests/checks/check_fixed_duration_state.py check build/fixed_state.txt build/fixed_state.out
 
       - name: Check minimum and discrete durations with exact arithmetic
         shell: bash
         run: |
           set -euo pipefail
-          python3 tests/check_durations.py cases > build/durations.txt
+          python3 tests/checks/check_durations.py cases > build/durations.txt
           rattle/bazel-bin/durations/durations_cli < build/durations.txt > build/durations.out
-          python3 tests/check_durations.py check build/durations.txt build/durations.out
-          python3 tests/check_durations.py ruckig build/durations.txt > build/durations_for_ruckig.txt
+          python3 tests/checks/check_durations.py check build/durations.txt build/durations.out
+          python3 tests/checks/check_durations.py ruckig build/durations.txt > build/durations_for_ruckig.txt
           docker compose run --rm -T ruckig < build/durations_for_ruckig.txt > build/durations_ruckig.txt
-          python3 tests/check_durations.py against build/durations.txt build/durations.out build/durations_ruckig.txt
+          python3 tests/checks/check_durations.py against build/durations.txt build/durations.out build/durations_ruckig.txt
 
   answers-durations:
     needs: proofs
@@ -494,50 +494,50 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tests/check_fixed_duration_general.py cases > build/fixed_general.txt
+          python3 tests/checks/check_fixed_duration_general.py cases > build/fixed_general.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_general.txt > build/fixed_general.out
-          python3 tests/check_fixed_duration_general.py check build/fixed_general.txt build/fixed_general.out
-          python3 tests/check_fixed_directional.py equal build/fixed_general.txt > build/fixed_equal.txt
+          python3 tests/checks/check_fixed_duration_general.py check build/fixed_general.txt build/fixed_general.out
+          python3 tests/checks/check_fixed_directional.py equal build/fixed_general.txt > build/fixed_equal.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_equal.txt > build/fixed_equal.out
           cmp build/fixed_general.out build/fixed_equal.out
-          python3 tests/check_fixed_directional.py widen build/fixed_equal.txt build/fixed_equal.out > build/fixed_wide_equal.txt
+          python3 tests/checks/check_fixed_directional.py widen build/fixed_equal.txt build/fixed_equal.out > build/fixed_wide_equal.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_equal.txt > build/fixed_wide_equal.out
-          python3 tests/check_fixed_directional.py narrow build/fixed_wide_equal.txt > build/fixed_wide_narrow_equal.txt
+          python3 tests/checks/check_fixed_directional.py narrow build/fixed_wide_equal.txt > build/fixed_wide_narrow_equal.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_narrow_equal.txt > build/fixed_wide_narrow_equal.out
-          python3 tests/check_fixed_directional.py widened build/fixed_equal.txt build/fixed_equal.out build/fixed_wide_equal.txt build/fixed_wide_equal.out build/fixed_wide_narrow_equal.out
+          python3 tests/checks/check_fixed_directional.py widened build/fixed_equal.txt build/fixed_equal.out build/fixed_wide_equal.txt build/fixed_wide_equal.out build/fixed_wide_narrow_equal.out
 
       - name: Check the answers for limits per direction and of moving_axes_general with exact arithmetic
         if: matrix.part == 'per-direction'
         shell: bash
         run: |
           set -euo pipefail
-          python3 tests/check_fixed_directional.py cases > build/fixed_directional.txt
+          python3 tests/checks/check_fixed_directional.py cases > build/fixed_directional.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_directional.txt > build/fixed_directional.out
-          python3 tests/check_fixed_directional.py narrow build/fixed_directional.txt > build/fixed_narrow.txt
+          python3 tests/checks/check_fixed_directional.py narrow build/fixed_directional.txt > build/fixed_narrow.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_narrow.txt > build/fixed_narrow.out
-          python3 tests/check_fixed_directional.py check build/fixed_directional.txt build/fixed_directional.out build/fixed_narrow.out
-          python3 tests/check_fixed_directional.py widen build/fixed_directional.txt build/fixed_directional.out > build/fixed_wide_directional.txt
+          python3 tests/checks/check_fixed_directional.py check build/fixed_directional.txt build/fixed_directional.out build/fixed_narrow.out
+          python3 tests/checks/check_fixed_directional.py widen build/fixed_directional.txt build/fixed_directional.out > build/fixed_wide_directional.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_directional.txt > build/fixed_wide_directional.out
-          python3 tests/check_fixed_directional.py narrow build/fixed_wide_directional.txt > build/fixed_wide_narrow_directional.txt
+          python3 tests/checks/check_fixed_directional.py narrow build/fixed_wide_directional.txt > build/fixed_wide_narrow_directional.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/fixed_wide_narrow_directional.txt > build/fixed_wide_narrow_directional.out
-          python3 tests/check_fixed_directional.py widened build/fixed_directional.txt build/fixed_directional.out build/fixed_wide_directional.txt build/fixed_wide_directional.out build/fixed_wide_narrow_directional.out
-          python3 tests/check_fixed_directional.py ruckig build/fixed_directional.txt > build/fixed_directional_moves.txt
+          python3 tests/checks/check_fixed_directional.py widened build/fixed_directional.txt build/fixed_directional.out build/fixed_wide_directional.txt build/fixed_wide_directional.out build/fixed_wide_narrow_directional.out
+          python3 tests/checks/check_fixed_directional.py ruckig build/fixed_directional.txt > build/fixed_directional_moves.txt
           docker compose run --rm -T ruckig < build/fixed_directional_moves.txt > build/fixed_directional_ruckig.txt
-          python3 tests/check_fixed_directional.py against build/fixed_directional.txt build/fixed_directional.out build/fixed_directional_ruckig.txt
-          python3 tests/check_moving_axes_general.py cases > build/moving_general.txt
+          python3 tests/checks/check_fixed_directional.py against build/fixed_directional.txt build/fixed_directional.out build/fixed_directional_ruckig.txt
+          python3 tests/checks/check_moving_axes_general.py cases > build/moving_general.txt
           rattle/bazel-bin/moving_axes_general/moving_axes_general_cli < build/moving_general.txt > build/moving_general.out
           rattle/bazel-bin/moving_axes_general/moving_axes_general_cli --exact < build/moving_general.txt > build/moving_general.exact
-          python3 tests/check_moving_axes_general.py check build/moving_general.txt build/moving_general.out build/moving_general.exact
-          python3 tests/check_moving_axes_general.py sync build/moving_general.txt > build/moving_general_sync.txt
+          python3 tests/checks/check_moving_axes_general.py check build/moving_general.txt build/moving_general.out build/moving_general.exact
+          python3 tests/checks/check_moving_axes_general.py sync build/moving_general.txt > build/moving_general_sync.txt
           docker compose run --rm -T ruckig < build/moving_general_sync.txt > build/moving_general_ruckig.txt
-          python3 tests/check_moving_axes_general.py against build/moving_general.txt build/moving_general.out build/moving_general_ruckig.txt
-          python3 tests/check_moving_directional.py cases > build/moving_directional.txt
+          python3 tests/checks/check_moving_axes_general.py against build/moving_general.txt build/moving_general.out build/moving_general_ruckig.txt
+          python3 tests/checks/check_moving_directional.py cases > build/moving_directional.txt
           rattle/bazel-bin/moving_axes_general/moving_axes_general_cli < build/moving_directional.txt > build/moving_directional.out
-          python3 tests/check_moving_directional.py joints build/moving_directional.txt build/moving_directional.out > build/moving_directional_joints.txt
+          python3 tests/checks/check_moving_directional.py joints build/moving_directional.txt build/moving_directional.out > build/moving_directional_joints.txt
           rattle/bazel-bin/fixed_duration_general/fixed_duration_general_cli < build/moving_directional_joints.txt > build/moving_directional_joints.out
-          python3 tests/check_moving_directional.py equal build/moving_directional.txt > build/moving_directional_equal.txt
+          python3 tests/checks/check_moving_directional.py equal build/moving_directional.txt > build/moving_directional_equal.txt
           rattle/bazel-bin/moving_axes_general/moving_axes_general_cli < build/moving_directional_equal.txt > build/moving_directional_equal.out
-          python3 tests/check_moving_directional.py check build/moving_directional.txt build/moving_directional.out build/moving_directional_joints.out build/moving_directional_equal.out
+          python3 tests/checks/check_moving_directional.py check build/moving_directional.txt build/moving_directional.out build/moving_directional_joints.out build/moving_directional_equal.out
 
   # The check that main requires. It runs even when a job failed, as a skipped check would count as passed.
   rattle:

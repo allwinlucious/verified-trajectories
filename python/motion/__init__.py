@@ -17,7 +17,7 @@ It is proved that the sampled states of an answered motion stay within the limit
 target, within stated bounds; the speed limit in position control only. What is proved and what is not:
 spec/motion.md.
 
-A thin ctypes layer over include/motion.h. The wheel of tools/release.py carries the shared
+A thin ctypes layer over include/motion.h. The wheel of packaging/release.py carries the shared
 library (docs/install.md). In this repository it is built by `bazel build //ffi:motion_shared`
 in rattle/ (x86-64 Linux); copy it to build/libmotion.so. MOTION_LIBRARY names another one.
 """
