@@ -1,0 +1,53 @@
+pub mod Early
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- `planned_first` meets the weaker clause of specs/Lib.antt. That the contract refuses it: Early.antt.
+from Rattle.attack_early_fault.crate.needs use
+    wrong-planned_first-returns-clause-before-goal, wrong-planned_first-returns-in-Following-clause-before-goal,
+    wrong-planned_first-returns-then-timely-clause-before-goal
+from Rattle.attack_early_fault.crate.proofs.Early use planner-first, weaker
+from Rattle.attack_early_fault.specs use CalculatesBefore
+from Rattle.joint_loop.specs use is-following
+from Rattle.joint_loop.specs.Places use seen
+from Rattle.joint_modes.specs.Timing use pace-of
+from Rattle.outside_joints.specs.Timing use Each as Planned-each
+from RattleGenerated.Prelude use Err, None, Some, false, length, ◌<◌, ◌≡◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub wrong-planned_first-returns-then-timely-clause-before {𝓁} : wrong-planned_first-returns-then-timely-clause-before-goal {𝓁}
+wrong-planned_first-returns-then-timely-clause-before k =
+    weaker (seen k.args.head.now k.args.held.now) k.args.joints.now k.args.timing.now _ k.calculate.ensures.value
+
+pub wrong-planned_first-returns-in-Following-clause-before {𝓁} : wrong-planned_first-returns-in-Following-clause-before-goal {𝓁}
+wrong-planned_first-returns-in-Following-clause-before k =
+    weaker (seen k.args.head.now k.args.held.now) k.args.joints.now k.args.timing.now _ k.calculate-in-Following.ensures.value
+
+pub wrong-planned_first-returns-clause-before {𝓁} : wrong-planned_first-returns-clause-before-goal {𝓁}
+wrong-planned_first-returns-clause-before k =
+    let c = seen k.args.head.now k.args.held.now in
+    let js = k.args.joints.now in
+    let w = k.args.timing.now in
+    let idle : is-following k.args.head.now.mode ≡ false = elim k.in_default.is [
+        | inl a ↦ ap is-following a.is
+        | inr rest ↦ elim rest [ inl b ↦ ap is-following b.is | inr d ↦ ap is-following d.is ]
+      ] in
+    elim k.match-plan_joints_each.branch [
+      | inl v ↦ subst (CalculatesBefore c js w) (sym v.value-is) (inl (k.timely.ensures.back k.if-timely.is, refl))
+      | inr v ↦
+        let g = v.in-Err.field-0 in
+        let planned : Planned-each js (pace-of w k.args.head.now.cycle) (Err g) =
+            subst (λ p. Planned-each js p (Err g)) k.pace_of.ensures.value (rw v.in-Err.is at k.plan_joints_each.ensures.planned) in
+        subst (CalculatesBefore c js w) (sym v.value-is)
+          (planner-first c js w g _ idle k.requires planned refl (elim v.match-joint.branch [
+            | inl u ↦ inl (u.in-Some.field-0, u.in-Some.is, elim u.if-m-len.branch [
+                | inl x ↦ inl (omega only (x.if-m-len.is, u.len.ensures.value), u.joint-is ∙ x.joint-is)
+                | inr x ↦ inr (omega only (x.if-m-len.is, u.len.ensures.value), u.joint-is ∙ x.joint-is)
+              ])
+            | inr u ↦ inr (u.in-None.is, u.joint-is)
+          ]))
+    ]

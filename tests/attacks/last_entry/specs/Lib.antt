@@ -1,0 +1,26 @@
+-- `motion_plan_joints` with a weaker clause for that error: the joint named is any that asks for none.
+from RattleGenerated.Prelude use List, None, Option, Result, Some, length, ℕ, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.joint_modes.types use joints-Fault, joints-Joint
+from Rattle.motion_ffi.specs.Joints use Asked-for, Given, Places, Refuses, Written, asked-joint, pace-of, settings-meant
+from Rattle.motion_ffi.types use joints-Entry, joints-Move, joints-Settings
+from Rattle.outside_joints.specs use Bounded, Exact, Kept, Planned
+from Rattle.outside_joints.types use joints-Plan
+from native.List use get_elem?
+
+-- Entry n asks for no joint. Nothing is said of those before it.
+abbrev pub UnaskedBefore : List joints-Entry → ℕ → Type 0
+UnaskedBefore es n = (e : joints-Entry) × (get_elem? es n ≡ Some e) × (asked-joint e ≡ None)
+
+abbrev pub AnswersBefore : List joints-Entry → Option joints-Settings → List (Option joints-Move) → List (Option joints-Move) → Result ℕ (ℕ × ℕ) → Type 1
+AnswersBefore es s old new r =
+    ◌⊎◌ {0, 1} (((length es ≡ 0) ⊎ (length old ≢ length es)) × Refuses None r × (new ≡ old))
+        ((0 < length es) × (length old ≡ length es)
+         × ◌⊎◌ {0, 1} ((n : ℕ) × UnaskedBefore es n × Refuses (Some n) r × (new ≡ old))
+             ((js : List joints-Joint) × (planned : Result joints-Plan joints-Fault)
+              × Asked-for es js × Planned js (pace-of (settings-meant s)) planned × Bounded js planned × Kept js planned
+              × Exact js (pace-of (settings-meant s)) planned × Given planned old new r))
+
+abbrev pub JointsCallBefore : List joints-Entry → Option joints-Settings → List (Option joints-Move) → List (Option joints-Move)
+    → Option (Option ℕ × Option ℕ) → Option (Option ℕ × Option ℕ) → ℕ → Type 1
+JointsCallBefore es s old new cycles joint status =
+    (at : ℕ) × (r : Result ℕ (ℕ × ℕ)) × AnswersBefore es s old new r × Written r cycles at status × Places joint at

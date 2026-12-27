@@ -403,8 +403,8 @@ typedef struct {
  *
  * `joint` may be null. Otherwise every call writes to it: after an error the place in `joints`, from 0 on, of a joint
  * that caused it, or MOTION_NO_JOINT if the error is not about one joint (the number of joints or of places in `out`, a setting, or a group
- * that has no motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT.
- */
+ * that has no motion together although each joint has one alone), and after MOTION_OK MOTION_NO_JOINT. If the mode or the control of a joint
+ * does not exist, the first such joint is named, also if a setting is wrong too. */
 uint32_t motion_plan_joints(const motion_joint *MOTION_RESTRICT joints, size_t count,
                             const motion_joints_settings *MOTION_RESTRICT settings, motion_move *MOTION_RESTRICT out, size_t out_count,
                             uint64_t *MOTION_RESTRICT cycles, uint32_t *MOTION_RESTRICT joint);

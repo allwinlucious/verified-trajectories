@@ -19,7 +19,7 @@ again. What is proved: chapters 6 and 7 of spec/motion.md.
 import ctypes
 from typing import NamedTuple
 
-from . import (InvalidInput, State, _explained_joint, _explained_stop, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
+from . import (Error, InvalidInput, State, _explained_joint, _explained_stop, _function, _items, _Joint, _limits, _Limits, _Move, _NO_JOINT,
                _number, _raise, _requests, _Settings, _wrong)
 from .controller import _IDLE, _Locked, _STOPPING, Output, _Output, _timing
 
@@ -73,6 +73,7 @@ class JointController(_Locked):
     def __init__(self, cycle):
         head, self._places = _controller(1, _number("cycle", cycle))
         super().__init__(head)
+        self._larger = {}  # the head and places that an `update` with more joints is about to put in: a stop empties it
 
     def __getstate__(self):
         with self._lock:
@@ -81,6 +82,7 @@ class JointController(_Locked):
     def __setstate__(self, state):
         head, self._places = state
         super().__setstate__(head)
+        self._larger = {}
 
     def update(self, joints, min_duration=None, whole_cycles=False):
         """The states to command now, for a list of `motion.Joint`, one or more. The list is read to its end first, so an iterator has
@@ -109,7 +111,9 @@ class JointController(_Locked):
                         raise
                     request = timing = None
             with self._lock:
-                if request is None and self._raw.mode != _STOPPING:
+                if self._raw.mode == _STOPPING:
+                    request = timing = None  # also if the stop has begun since the joints were read
+                elif request is None:
                     continue  # another thread has released it since: now the input counts
                 head, places = self._raw, self._places
                 if request is None:
@@ -125,11 +129,24 @@ class JointController(_Locked):
                 try:
                     _named("motion_joints_controller_update", ctypes.byref(head), places, len(places), request, count, settings,
                            out, len(out), ctypes.byref(flags))
-                except InvalidInput as error:
+                except Error as error:
                     if request is None:
                         raise
-                    raise _explained_joint(error, request) from None
-                self._raw, self._places = head, places
+                    if self._raw.mode == _STOPPING:
+                        continue  # a signal handler has begun a stop, see below: it brakes, whatever is wrong with the joints
+                    if isinstance(error, InvalidInput):
+                        raise _explained_joint(error, request) from None
+                    raise
+                if head is not self._raw:
+                    # The lock lets in a signal handler of this thread, before any instruction. A stop there is not replaced: before the
+                    # next line the mode shows it, and after that it empties `_larger`. The other `update` is one call of C, so nothing
+                    # comes between the look at `_larger` and the change.
+                    self._larger.update(_raw=head, _places=places)
+                    if self._raw.mode == _STOPPING:
+                        continue
+                    self.__dict__.update(self._larger)
+                    if head is not self._raw:
+                        continue
             break
         return JointsOutput([Output(State(one.state.p, one.state.v, one.state.a), bool(one.finished),
                                     bool(one.new_calculation), one.time, one.jerk) for one in out],
@@ -140,9 +157,10 @@ class JointController(_Locked):
 
         The times add up exactly, and the `time` of an output never goes down. After 2**53 cycles of one motion `update` raises
         InvalidInput. So does this call after 2**56 s on one motion, and an `update` that would get there after a change."""
+        cycle = _number("cycle", cycle)  # before the lock: this can run code of the caller
         with self._lock:
             _raise("motion_joints_controller_set_cycle",
-                   _function("motion_joints_controller_set_cycle")(ctypes.byref(self._raw), self._places, len(self._places), _number("cycle", cycle)))
+                   _function("motion_joints_controller_set_cycle")(ctypes.byref(self._raw), self._places, len(self._places), cycle))
 
     def stop(self, limits):
         """The protective stop: from the next `update` on, every joint brakes to rest whatever the input is.
@@ -176,6 +194,7 @@ class JointController(_Locked):
                     raise
                 raise InvalidInput("motion_joints_controller_stop: no state was commanded yet, so there is nothing to stop. "
                                    "Call update first") from None
+            self._larger.clear()
 
     def release(self):
         """Ends a protective stop: the next `update` plans every joint from its current state."""
