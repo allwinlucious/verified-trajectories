@@ -181,7 +181,7 @@ the full rate. With `S = R T` the integral is `G(L)/R` with
 
     G(L) = L S − ½ (L − b)|L − b| − ½ (L − c)|L − c|,
 
-which grows with `L`, so the level is found by bisection. (The two ramps can have the same direction, for example speed
+which grows with `L`, so the level is found by a search over the binary64 numbers. (The two ramps can have the same direction, for example speed
 0 to 1/2 to 1. The three phases of a *fastest* motion cannot say that, so this has a program of its own,
 `fixed_duration_state`.)
 
@@ -598,7 +598,7 @@ those below `T_S` and those inside finitely many blocked intervals between roots
 Comparing roots of different joints exactly is hard. A binary64 answer does not need it. Start at `T = 0`, and ask every
 joint whether it can do `T`. If one cannot, find the *way* in which it is blocked: a direction (it does not get far
 enough, or cannot help getting too far) and the part of the table of chapter 3 that `T` falls in. **The durations that
-are blocked in one way have no hole.** So a bisection finds the last binary64 number that is blocked in this way, and
+are blocked in one way have no hole.** So a search over the words finds the last binary64 number that is blocked in this way, and
 the search goes on with the next. No possible duration is skipped, and a way once left does not come back.
 
 For equal limits, in terms of the level `y`:
