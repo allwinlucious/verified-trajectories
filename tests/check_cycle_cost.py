@@ -18,7 +18,8 @@ the rows:
   three joints with the request of the case, each on its own motion; `group`: three that are to arrive together,
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
   duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
-  on every case, in every call. `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
+  on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
+  `group-back-…` for three that are to arrive together). `jerk` and a shared motion have no enclosures: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 300 and 336, and each gives the same bits as its counted form.
   A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,235 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
@@ -82,6 +83,7 @@ MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
 PINNED = {
     ("forged-195", "cycle"): 823,
+    ("forged-8", "cycle"): 4770,
     ("forged-11", "cycle"): 6449,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "follow"): 2091,
     ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 5231,
@@ -89,17 +91,23 @@ PINNED = {
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
     ("share-264", "share"): 3886,
     ("share-689", "share"): 4488,
+    ("share-costliest", "share"): 7761,
 }
+# One joint and a group with a way back, which have to be answered.
+LED = "way-back-fixed"
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
 TIMED = ("timed", "recycled")
-# The parts that a request can be refused in, before a cycle follows.
-MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-timed"}
+# Motions with a way back, read at times in seconds.
+BACK = ("back-duration", "back-sample", "back-jerk", "group-back-duration", "group-back-sample", "group-back-jerk")
+# The parts that a request can be refused in, before a cycle follows or a motion is read.
+MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-timed", *BACK}
 # The parts that each kind of case must print, in order. A case stops at the first part that is refused.
 PARTS = {
     "follow": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed"),
     "brake": ("follow", "own-recycled", *TIMED, "joints", "group", "joints-timed", "group-timed", "stop", "after"),
     "sample": ("duration", "sample", "jerk", "cycle", "ended"),
+    "back": BACK,
     "words": ("sample", "jerk", "cycle", "ended", "duration"),
     "share": ("share", "share_jerk"),
     "stop": ("stop",),
@@ -120,6 +128,14 @@ SHARES = 1000
 # The same at count 0, the start, where `exact` of shared_motion takes a branch of its own. Their names begin with STARTED.
 STARTS = 40
 STARTED = "share-start-"
+# The `share` case with the most steps that is known: a kind, `down`, 26 words, a count, a cycle and the repetitions.
+COSTLIEST = (
+    "1 0 4614609282426933601 4732583917914259963 13665047741516297698 4442798810888038945 4776949548402945838 "
+    "13705297405915722988 4578496240251961029 13787584889757160342 4601458189367757116 4686971365532912981 "
+    "9224085102420425185 0 10440039480489589326 4677253130168704492 4 4495777034480001569 13824341572712795013 "
+    "13730286008913102854 6737930747146456455 4527218976541070340 4512516250243927787 9223485153889936677 774617184433321 "
+    "13917995943713611310 4744307069216983501 4507793204945988730 8755 4558351176455326235 5"
+)
 # Loops from a start outside the limits, whose first cycles are on the way back: each needs a cycle on exact numbers somewhere.
 OUTSIDE = 300
 CODES = {"ok", "InvalidInput", "TrajectoryDuration", "Line", "SpeedLimit", "NoMotion", "Unbounded", "LimitRange"}
@@ -261,9 +277,13 @@ def cases():
         # A stop under half the acceleration limit begins outside once more.
         limits = " ".join(str(bits(x)) for x in (v, a / 2, j))
         out.append(f"outside-{i} brake {bits(away.choice((0.004, 0.02, 0.25)))} {request(c)} {away.choice(EARLY)} {limits}")
+        out.append(f"way-back-{i} back {request(c)} {SAMPLES}")
+    c = dict(control="position", current=(0.0, 1.5, 0.0), target=(1.0, 0.0, 0.0), v_max=1.0, a_max=2.0, j_max=10.0)
+    out.append(f"{LED} back {request(c)} {SAMPLES}")
     shares = random.Random(20261228)
     for i in range(SHARES):
         out.append(f"share-{i} share {share(shares, i)} {REPEATS}")
+    out.append(f"share-costliest share {COSTLIEST}")
     for i in range(STARTS):
         *motion, _, cycle = share(shares, i).split()
         out.append(f"{STARTED}{i} share {' '.join(motion)} 0 {cycle} {REPEATS}")
@@ -275,8 +295,8 @@ def cases():
 
 
 def read_cases(text):
-    """{id: kind} of the lines that `cases` wrote, and failures."""
-    kinds, failures = {}, []
+    """{id: kind} of the lines that `cases` wrote, {id: samples} of those with a way back, and failures."""
+    kinds, samples, failures = {}, {}, []
     for line in text.splitlines():
         fields = line.split()
         if not fields or fields[0].startswith("#"):
@@ -285,11 +305,15 @@ def read_cases(text):
             failures.append(f"case {fields[0]}: no kind of case")
         elif fields[0] in kinds:
             failures.append(f"case {fields[0]}: there twice")
+        elif fields[1] == "back" and not (len(fields) == 13 and fields[12].isdecimal() and int(fields[12]) > 0):
+            failures.append(f"case {fields[0]}: no number of samples: {line[:80]}")
         else:
             kinds[fields[0]] = fields[1]
+            if fields[1] == "back":
+                samples[fields[0]] = int(fields[12])
     if not kinds:
         failures.append("no cases")
-    return kinds, failures
+    return kinds, samples, failures
 
 
 def read_rows(text):
@@ -313,7 +337,7 @@ def read_rows(text):
 
 def check(case_text, row_text, pinned=PINNED):
     """(failures, {part: its rows that ran}) for the cases and the rows of one run."""
-    kinds, failures = read_cases(case_text)
+    kinds, samples, failures = read_cases(case_text)
     rows, more = read_rows(row_text)
     failures += more
     expected = set()
@@ -343,6 +367,10 @@ def check(case_text, row_text, pinned=PINNED):
                 continue  # the loop refused the request before a cycle followed
             if n["calls"] == 0:
                 failures.append(f"{name} {part}: no call was made")
+            if part in BACK:
+                calls = (3 if part.startswith("group-") else 1)*(1 if part.endswith("duration") else samples[name])
+                if n["calls"] != calls:
+                    failures.append(f"{name} {part}: {n['calls']} calls, not {calls}")
             if part in FREE and (n["allocations"] or n["most"]):
                 failures.append(f"{name} {part}: {n['allocations']} requests for memory in {n['calls']} calls, "
                                 f"{n['most']} in one")
@@ -361,11 +389,14 @@ def check(case_text, row_text, pinned=PINNED):
             if n["worst"] < n["usual"]:
                 failures.append(f"{name} {part}: the worst time is under the usual one")
     for (name, part), steps in pinned.items():
-        n = rows[name, part][1] if (name, part) in rows else {"calls": 0}
+        code, n = rows.get((name, part), ("", {"calls": 0}))
         if n["calls"] == 0:
             failures.append(f"{name} {part}: this fixed case did not run, so its exact steps were not tested")
+        elif code != "ok":
+            failures.append(f"{name} {part}: {code}, but this fixed case has an answer")
         elif n["steps"] != steps:
             failures.append(f"{name} {part}: {n['steps']} steps in one call, not {steps}: a count was lost or added")
+    failures += [f"{name} {part}: this fixed case was not answered" for name, part in ((LED, part) for part in BACK) if rows.get((name, part), ("",))[0] != "ok"]
     failures += [f"{name} {part}: a row that no case asked for" for name, part in rows if (name, part) not in expected]
     for part in sorted({p for parts in PARTS.values() for p in parts}):
         if not any(code == "ok" for _, code, _ in ran.get(part, [])):
@@ -398,7 +429,7 @@ def summary(ran):
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
              "Longest exact number, limbs | Counted cycles on exact numbers | Most steps in a call | Usual time, ns | Worst time, ns |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", "stop", "plan", "vector"):
+    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_jerk", "cycle", "ended", "sample", "jerk", "duration", *BACK, "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
             continue

@@ -1,12 +1,24 @@
--- The contract of the jerk of a joint of a group admits one answer: a number is rounded toward zero to one word.
+-- The contract of the jerk of a joint of a group admits one answer: a number is rounded toward zero to one word. With a way back the
+-- number is one too, of a joint by itself and of one in a group (`one-number`). The sign of a jerk of 0 is open for a joint by itself and on a way back.
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use Err, Ok, Result
 from Rattle.attack_queries.crate.proofs.Phases use one-cut
-from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.joint_modes.types use Own, Shared
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Jerk use Jerked as JerkedOwn
+from Rattle.motion.specs.Lemmas.Rated use rated-one
+from Rattle.motion.types use input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead, parts-Motion
+from Rattle.outside_joints.specs use part
+from Rattle.outside_joints.specs.Jerk use Later, Jerked as JerkedLed
+from Rattle.outside_joints.types use motion-Motion
 from Rattle.shared_motion.specs.Jerk use Jerked
 from Rattle.shared_motion.types use sample-Shared
+from reals.Rational.Rat use ℚ
 from std.Logic use inl, inr
-from std.Path use ap, refl, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 refuted : (m : sample-Shared) (t x : Float) → Jerked m t (Ok x) → Jerked m t (Err InvalidInput) → ⊥
 refuted m t x h (inl late) = late h.0
@@ -25,3 +37,88 @@ one-jerk m t _ (Err Unbounded) _ bad = absurd bad
 one-jerk m t _ (Err LimitRange) _ bad = absurd bad
 one-jerk m t (Ok x) (Err InvalidInput) h bad = absurd (refuted m t x h bad)
 one-jerk m t (Err InvalidInput) (Ok y) bad h = absurd (refuted m t y h bad)
+
+-- ---- With a way back
+
+abbrev Answer : Type 0
+Answer = Result Float input-Error
+
+-- The same number, or the same error.
+abbrev pub Same : Answer → Answer → Type 0
+Same (Ok x) (Ok y) = value (to_bits x) ≡ value (to_bits y)
+Same (Err e) (Err f) = e ≡ f
+Same (Ok _) (Err _) = ⊥
+Same (Err _) (Ok _) = ⊥
+
+one-answer : (C : Answer → Type 0) → ((x y : Float) → C (Ok x) → C (Ok y) → value (to_bits x) ≡ value (to_bits y))
+    → ((x : Float) → C (Ok x) → C (Err InvalidInput) → ⊥) → ((e : input-Error) → C (Err e) → e ≡ InvalidInput)
+    → (a b : Answer) → C a → C b → Same a b
+one-answer C number clash only (Ok x) (Ok y) p q = number x y p q
+one-answer C number clash only (Ok x) (Err e) p q = clash x p (subst (λ e. C (Err e)) (only e q) q)
+one-answer C number clash only (Err e) (Ok y) p q = clash y q (subst (λ e. C (Err e)) (only e p) p)
+one-answer C number clash only (Err e) (Err f) p q = only e p ∙ sym (only f q)
+
+by-invalid : (C : Answer → Type 0) → (C (Err TrajectoryDuration) → ⊥) → (C (Err NoMotion) → ⊥) → (C (Err Unbounded) → ⊥) → (C (Err LimitRange) → ⊥)
+    → (e : input-Error) → C (Err e) → e ≡ InvalidInput
+by-invalid C a b c d InvalidInput h = refl
+by-invalid C a b c d TrajectoryDuration h = absurd (a h)
+by-invalid C a b c d NoMotion h = absurd (b h)
+by-invalid C a b c d Unbounded h = absurd (c h)
+by-invalid C a b c d LimitRange h = absurd (d h)
+
+own : (tr : sample-Trajectory) (t : Float) (a b : Answer) → JerkedOwn tr t a → JerkedOwn tr t b → Same a b
+own tr t = one-answer (JerkedOwn tr t) (λ x y h k. rated-one tr _ _ _ h.4 k.4)
+    (λ x h bad. elim bad [ inl w ↦ w h.2 | inr rest ↦ elim rest [ inl s ↦ s h.0 | inr s ↦ s h.1 ] ])
+    (by-invalid (JerkedOwn tr t) (λ h. h) (λ h. h) (λ h. h) (λ h. h))
+
+onward : (m : parts-Motion) (t : ℚ) (a b : Answer) → O.JerksOn m t a → O.JerksOn m t b → Same a b
+onward m t = one-answer (O.JerksOn m t) (λ x y h k. rated-one m.main _ _ _ h.2 k.2)
+    (λ x h bad. elim bad [ inl w ↦ w h.1 | inr s ↦ s h.0 ])
+    (by-invalid (O.JerksOn m t) (λ h. h) (λ h. h) (λ h. h) (λ h. h))
+
+later : (m : sample-Shared) (t : ℚ) (a b : Answer) → Later m t a → Later m t b → Same a b
+later m t = one-answer (Later m t) (λ x y h k. ap (λ x. value (to_bits x)) (one-cut _ _ x y h.0.9 h.1.0 k.1.0))
+    (λ x h bad. bad h.0)
+    (by-invalid (Later m t) (λ h. h) (λ h. h) (λ h. h) (λ h. h))
+
+refused : (a b : Answer) → a ≡ Err InvalidInput → b ≡ Err InvalidInput → Same a b
+refused a b p q = subst (λ a. Same a b) (sym p) (subst (Same (Err InvalidInput)) (sym q) refl)
+
+alike : (a b : Answer) → a ≡ b → Same a b
+alike a b e = subst (Same a) e (self a)
+  where
+    self : (a : Answer) → Same a a
+    self (Ok x) = refl
+    self (Err e) = refl
+
+by-itself : (m : parts-Motion) (t : Float) (a b : Answer) → O.Jerks m t a → O.Jerks m t b → Same a b
+by-itself m t a b (inl (_, x, _, _)) (inl (_, y, _, _)) = own m.main t a b x y
+by-itself m t a b (inl (none, _, _, _)) (inr (some, _)) = absurd (some none)
+by-itself m t a b (inr (some, _)) (inl (none, _, _, _)) = absurd (some none)
+by-itself m t a b (inr (_, inl (_, x))) (inr (_, inl (_, y))) = refused a b x y
+by-itself m t a b (inr (_, inl (un, _))) (inr (_, inr (read, _))) = absurd (un read)
+by-itself m t a b (inr (_, inr (read, _))) (inr (_, inl (un, _))) = absurd (un read)
+by-itself m t a b (inr (_, inr (_, inl (_, x)))) (inr (_, inr (_, inl (_, y)))) = onward m _ a b x y
+by-itself m t a b (inr (_, inr (_, inl (past, _)))) (inr (_, inr (_, inr (before, _, _, _)))) = absurd (before past)
+by-itself m t a b (inr (_, inr (_, inr (before, _, _, _)))) (inr (_, inr (_, inl (past, _)))) = absurd (before past)
+by-itself m t a b (inr (_, inr (_, inr (_, x, _, _)))) (inr (_, inr (_, inr (_, y, _, _)))) = own (O.led m.lead) t a b x y
+
+in-group : (m : sample-Shared) (l : parts-Lead) (t : Float) (a b : Answer) → JerkedLed (Shared m) l t a → JerkedLed (Shared m) l t b → Same a b
+in-group m l t a b (inl (_, x)) (inl (_, y)) = alike a b (one-jerk m t a b x y)
+in-group m l t a b (inl (none, _)) (inr (some, _)) = absurd (some none)
+in-group m l t a b (inr (some, _)) (inl (none, _)) = absurd (some none)
+in-group m l t a b (inr (_, inl (_, x))) (inr (_, inl (_, y))) = refused a b x y
+in-group m l t a b (inr (_, inl (un, _))) (inr (_, inr (read, _))) = absurd (un read)
+in-group m l t a b (inr (_, inr (read, _))) (inr (_, inl (un, _))) = absurd (un read)
+in-group m l t a b (inr (_, inr (_, inl (_, x)))) (inr (_, inr (_, inl (_, y)))) = later m _ a b x y
+in-group m l t a b (inr (_, inr (_, inl (past, _)))) (inr (_, inr (_, inr (before, _, _, _)))) = absurd (before past)
+in-group m l t a b (inr (_, inr (_, inr (before, _, _, _)))) (inr (_, inr (_, inl (past, _)))) = absurd (before past)
+in-group m l t a b (inr (_, inr (_, inr (_, x, _, _)))) (inr (_, inr (_, inr (_, y, _, _)))) = own (O.led l) t a b x y
+
+-- A motion with or without a way back has one jerk at a time in seconds.
+pub one-number : (m : motion-Motion) (t : Float) (a b : Answer) → JerkedLed m.main m.lead t a → JerkedLed m.main m.lead t b → Same a b
+one-number m t a b = by m.main m.lead
+  where
+    by : (x : _) (l : parts-Lead) → JerkedLed x l t a → JerkedLed x l t b → Same a b
+    by (Own tr) l = by-itself (part tr l) t a b
+    by (Shared x) l = in-group x l t a b

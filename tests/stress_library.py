@@ -472,7 +472,9 @@ def shown(case, raw, first):
         try:
             one_verdict(raised(case, k), 0, raw, case)
         except ValueError as e:
-            return str(e) not in ("acceleration over limit", "speed over limit", "ok, expected ErrorTrajectoryDuration")
+            if str(e) in ("acceleration over limit", "speed over limit", "ok, expected ErrorTrajectoryDuration"):
+                return False
+            return least(raised(case, k)) != INF  # with no motion of at most 7000 s the raise is a larger one
         return True
     return first + min(bisect.bisect_left(range(first, CAP + 1), True, key=keeps), max(CAP - first, 0))
 
@@ -617,7 +619,7 @@ def open_verdict(case, code, raw, given=None):
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
     asked = open_problem(case)
     motion = asked if isinstance(asked, str) else open_limits.problem(*asked)
-    right = motion if isinstance(motion, str) else motion.expected()
+    right = motion if isinstance(motion, str) else open_limits.due(motion, not code)
     if right == open_limits.OPEN and control == "position" and v < INF:
         return leap_verdict(case, status, raw, asked[1][6], (given or case)[7])
     if code and isinstance(asked, tuple):
@@ -1362,7 +1364,8 @@ def loop(path, ruckig, seed, until, results):
             code, new, _ = library.plan(case)
             steps += 1
             seconds = None if code else library.duration(new)[1]
-            pending.append((case, seconds, left))
+            if ruckig:
+                pending.append((case, seconds, left))
             if rng.random() < 1/200:
                 tally["steps checked exactly"] += 1
                 try:

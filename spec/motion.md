@@ -1314,6 +1314,9 @@ time, so its extremes are its start, although its samples go on from there.
 
 - **Contract:** `queries extrema: exact, accepts`; `queries motion_extrema: exact, accepts`; `ffi motion_extrema`,
   `ffi motion_move_extrema`.
+- **Theorem:** `same-motion-of-one` in [Agree.antt](../rattle/queries/proofs/Agree.antt): for one joint and
+  without a way back, at every rational time from the start to before the end, the motion that `extrema`, `first_time_at` and
+  `first_time_at_speed` speak of has the position and the speed that `sample` rounds, and no other.
 
 ### Promise: the first time at a position
 
@@ -1645,7 +1648,7 @@ This is proved where the contract of a function admits one answer only:
 |---|---|
 | `sample`, `duration`, a sample at a cycle | proved: contract; for a joint in a group and for a motion with a way back: theorem |
 | `check`, `check_axes` | proved: theorem |
-| `jerk` | proved for the number: theorem; the sign of a jerk of 0 is open for one joint |
+| `jerk` | proved for the number, also with a way back: theorem; the sign of a jerk of 0 is open for one joint |
 | `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, `span` | proved: theorem |
 | `controller`, `release`, `set_cycle`, an `update` that follows a motion (one joint) | proved: contract |
 | `stop`, and `protective_stop` | proved: contract, for equal limits, from every state that is not outside the limits given; it depends on the state commanded last and these limits, on nothing else, and with several joints that is so for the joint that an error names too. From outside: tested |
@@ -1659,7 +1662,7 @@ This is proved where the contract of a function admits one answer only:
 - **Theorem:** `sample-one`, `cycle-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/proofs/Samples.antt),
   for a joint in a group or alone; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
-  joint in a group, in [Jerks.antt](../tests/attacks/queries/proofs/Jerks.antt); `motion_extrema`, `motion_first_time_at`,
+  joint in a group, and `one-number`, for a motion with a way back too, in [Jerks.antt](../tests/attacks/queries/proofs/Jerks.antt); `motion_extrema`, `motion_first_time_at`,
   `motion_first_time_at_speed` and `motion_phases` in [only.rt](../tests/attacks/queries/src/only.rt); `own-one` and `one-span` in
   [Span.antt](../tests/attacks/outside_joints/proofs/Span.antt), for the duration and the end of all joints with ways back.
 - **Tested, not proved:** every C function, on one thread and on twelve at once.
