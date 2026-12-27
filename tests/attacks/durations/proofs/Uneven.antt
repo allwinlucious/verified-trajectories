@@ -1,0 +1,90 @@
+-- The programs of src/uneven.rt meet the contract as it was, and the contract as it is refuses their answers.
+from RattleGenerated.Prelude use ThisTarget
+mod Uneven ⦃this_target : ThisTarget⦄ where
+
+use Rattle.attack_durations.crate.needs as needs
+from Rattle.attack_durations.specs use CanBefore, fast, MinimumBefore, ShortestBefore, SolvedBefore
+from Rattle.attack_durations.specs.Eight use anything, asked, eight, given, possible, unequal
+from Rattle.durations.specs use Can, Drives, Each, JointV, last, Lasts, Minimum, MotionV, Shortest, value, Zip1
+from Rattle.durations.specs.Step use Each1, F, Starts, Stepped, Valid
+from Rattle.durations.types use InvalidInput as Invalid, Jerky, Level, Mix, plan-Error, Plain, Skew, TrajectoryDuration, Uneven
+from Rattle.fixed_duration_general.types use directional-Answer, Equal, Mixed, Narrowed, Rejected, Undecided
+use Rattle.moving_axes_general.specs as M
+from Rattle.motion.specs.Lemmas.Words use nonneg
+from RattleGenerated.Prelude use [], ◌∷◌, Err, List, Ok, Result, ℕ, ◌<◌, ◌≤◌, ◌+◌, refl
+from Rattle.position_jerk_general.specs.Lemmas.Grid use le_mono
+from RattleFloats.Proofs.Real use rat_reflects, ≤_refl
+from reals.Dedekind use ℝ
+from std.Logic use inr
+from std.Path use subst, sym
+
+-- ---- The contract says more than the weaker clauses of specs.
+solved : (t : ℕ) (q : M.PairV) (a : directional-Answer) → M.Solved t q a → SolvedBefore t q a
+solved t q (Equal a) h = h
+solved t q (Mixed a) h = h
+solved t q (Narrowed a) h = h
+solved t q (Rejected why) h = h
+solved t q Undecided (unlike, ok, accepts, _, none) = (unlike, ok, accepts, none)
+
+can : (T : ℝ) (q : JointV) → CanBefore T q → Can T q
+can T (Uneven q) (m, above, below, (still, always)) = (m, above, below, (still, λ a h. always a (solved m q a h)))
+can T (Jerky q) h = h
+can T (Plain q) h = h
+can T (Skew q) h = h
+
+all-can : (T : ℝ) (qs : List JointV) → Each1 (CanBefore T) qs → Each1 (Can T) qs
+all-can T [] h = h
+all-can T (q ∷ qs) (h, rest) = (can T q h, all-can T qs rest)
+
+shortest : (qs : List JointV) (m t : ℕ) → Shortest qs m t → ShortestBefore qs m t
+shortest qs m t h T from common = h T from (all-can T qs common)
+
+before : (qs : List JointV) (m : ℕ) (r : Result (ℕ × ℕ × List MotionV × ℕ) plan-Error) → Minimum qs m r → MinimumBefore qs m r
+before qs m (Ok (k, t, ps, n)) (ok, least, same, up, more, drives, short, rounds, lasts, again) =
+    (ok, least, same, up, more, drives, shortest qs m t short, rounds, lasts, again)
+before qs m (Err Invalid) h = h
+before qs m (Err TrajectoryDuration) (ok, least, short) = (ok, least, shortest qs m (last + 1) short)
+
+-- ---- As it was, no duration was said to be possible: `given` and `anything`.
+pub uneven-gives_up-returns-then-past-clause-right {𝓁} : needs.uneven-gives_up-returns-then-past-clause-right-goal {𝓁}
+uneven-gives_up-returns-then-past-clause-right k =
+    subst (λ x. x) (λ n. MinimumBefore (sym (k.past.ensures.value k.if-past.is) n) (sym k.if-m-eq0.is n) (Err TrajectoryDuration)) given
+
+pub uneven-gives_up-returns-clause-right {𝓁} : needs.uneven-gives_up-returns-clause-right-goal {𝓁}
+uneven-gives_up-returns-clause-right k = before k.args.joints.now k.args.m k.minimum.result k.minimum.ensures.right
+
+pub uneven-dawdles-step-requires {𝓁} : needs.uneven-dawdles-step-requires-goal {𝓁}
+uneven-dawdles-step-requires k =
+    (subst (Each Valid) (sym (k.past.ensures.value k.if-past.is)) (inr (unequal, (asked 0 omega).0), tt), k.if-t-le4664418596095524864.is)
+
+driven : (t : ℕ) (ps : List MotionV) → Zip1 (Starts t) fast ps → Zip1 (Drives t) fast ps × Zip1 (Lasts t) fast ps
+driven t [] h = absurd h.lower
+driven t (Mix p ∷ []) (h, rest) = ((h, rest), (record { lower = tt }, rest))
+driven t (Level p ∷ []) (h, _) = absurd h.lower
+driven t (p ∷ q ∷ ps) (_, h) = absurd h.lower
+
+later : (t : ℕ) (ps : List MotionV) → t ≤ last → Zip1 (Starts t) fast ps → MinimumBefore fast 0 (Ok (t, t, ps, 1))
+later t ps up h = let all = driven t ps h in
+    ((omega, (inr (unequal, (asked 0 omega).0), tt)), (omega, nonneg 0 omega), refl, up, rat_reflects _ _ (le_mono 0 t omega omega), all.0, anything t omega, (omega, omega), all.1, (ps, h))
+
+pub uneven-dawdles-returns-in-Ok-clause-right {𝓁} : needs.uneven-dawdles-returns-in-Ok-clause-right-goal {𝓁}
+uneven-dawdles-returns-in-Ok-clause-right k =
+    let same = k.past.ensures.value k.if-past.is in
+    let found = subst (Stepped k.args.joints.now k.args.t) k.in-Ok.is k.step.ensures.value in
+    subst (λ x. x) (λ n. MinimumBefore (sym same n) (sym k.if-m-eq0.is n) (Ok (k.args.t, k.args.t, k.in-Ok.field-0, 1)))
+      (later k.args.t k.in-Ok.field-0 k.if-t-le4664418596095524864.is (subst (λ x. Zip1 (Starts k.args.t) x k.in-Ok.field-0) same found))
+
+pub uneven-dawdles-returns-clause-right {𝓁} : needs.uneven-dawdles-returns-clause-right-goal {𝓁}
+uneven-dawdles-returns-clause-right k = before k.args.joints.now k.args.m k.minimum.result k.minimum.ensures.right
+
+-- ---- As it is, 8 s is possible, so an answer is no later, and there is one.
+common : (m : ℕ) → m ≤ eight → (t : ℕ) → Shortest fast m t → t ≤ eight
+common m up t short = omega (λ (late : eight < t).
+    short (F eight) (le_mono m eight up omega) (possible, record { lower = tt })
+      eight late (≤_refl _))
+
+pub gives_up-refused : (m : ℕ) → m ≤ eight → Minimum fast m (Err TrajectoryDuration) → ⊥
+gives_up-refused m up (_, _, short) = let late = common m up (last + 1) short in absurd (omega (late))
+
+pub dawdles-refused : (m : ℕ) → m ≤ eight → (k t : ℕ) (ps : List MotionV) (n : ℕ) → eight < t → Minimum fast m (Ok (k, t, ps, n)) → ⊥
+dawdles-refused m up k t ps n late (_, _, _, _, _, _, short, _, _, _) = let early = common m up t short in absurd (omega (late, early))

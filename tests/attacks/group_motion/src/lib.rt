@@ -15,7 +15,9 @@
 // proofs/Lib.antt proves the refusals for every input: `noisy-refused`, `last-refused` and `late-refused`.
 //
 // src/uneven.rt has those for limits that differ by direction, which proofs/Uneven.antt refuses.
+// `refuses` in src/timing.rt says of a joint that needs 8 s that it takes more than 7000 s.
 
+pub mod timing;
 pub mod uneven;
 pub mod wrong;
 
@@ -25,6 +27,7 @@ use group_motion::raise::arrange;
 use motion::input::{Control, Error, Input, Limits, State};
 use shared_motion::sample::sample;
 use fixed_duration_state::solve::Joint;
+use timing::refuses;
 use uneven::{turned_away, upper_only};
 use wrong::{both, last_named, late};
 
@@ -104,4 +107,19 @@ fn a_joint_of_a_group_passes_its_lower_limit() {
         assert!(matches!(turned_away(&other, Pace::Fastest), Err(f) if matches!(f.joint, Some(1))));
         assert!(matches!(turned_away(&group, Pace::Fastest), Err(f) if matches!(f.joint, Some(0)) && matches!(f.error, Refusal::InvalidInput)));
     }
+}
+
+#[test]
+fn a_joint_past_its_smaller_limits_is_refused() {
+    let group = [Member {
+        input: Input {
+            control: Control::Position,
+            current: State { p: 0.0, v: 2.0, a: 0.0 },
+            target: State { p: 10.0, v: 0.0, a: 0.0 },
+            limits: Limits { v_max: 4.0, a_max: 2.0, j_max: 1.0, v_min: -1.0, a_min: -1.0 },
+        },
+        line: false,
+    }];
+    assert!(matches!(arrange(&group, Pace::Fastest), Ok(plan) if f64::from_bits(plan.duration) < 8.0));
+    assert!(matches!(refuses(&group, Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration) && matches!(f.joint, None)));
 }

@@ -43,15 +43,19 @@ A proof shows that the code meets a statement, not that the statement is the rig
   and the translation between them. Not proved: a bound on the number of steps of this search, that every blocked
   duration has a way that the search knows (if one had none, the search would go on by one binary64 number at a
   time and be right), and that the answer `ErrorUndecided` of a group, which hands on that of one joint, never
-  comes ([what the answer promises](../spec/motion.md#promise-the-program-for-several-joints-with-limits-per-direction)).
-- **A given duration with limits per direction: two useless answers that the contract admits.** Both are kept as
-  [wrong programs](../tests/attacks/fixed_duration_general/src/directional.rt), proved to meet it at one request each.
+  comes. For `durations`, `group_motion`, `outside_joints` and `joint_modes` a duration counts as possible for such a joint
+  (`Serves`) if two things hold: the table has a number for both directions at the target itself, with no allowance, and the solver for
+  one joint has a motion. The solver has none only if the solver for one limit returns an error for the narrowed limits (no motion, or
+  a request that is not valid under them) and, besides, the rule refuses the target
+  (the table at the target moved by half the allowance) or the search for rows finds none. That this never happens at a duration for
+  which the table has both numbers at the target itself is tested, not proved
+  ([what the answer promises](../spec/motion.md#promise-the-program-for-several-joints-with-limits-per-direction)).
+- **A given duration with limits per direction: a useless answer that the contract admits.** It is kept as a
+  [wrong program](../tests/attacks/fixed_duration_general/src/directional.rt), proved to meet it at one request.
   *Standing still after a large acceleration* (`stand_moving`): the allowance at the end grows with the end accelerations and
   the square of the duration. From the speed −16 and the acceleration 2¹⁷ over 0.85 in 7000 s, with the speed and the acceleration in [−2²⁹, 2²⁸] and the jerk limit 2²⁹, it is 0.854, so a motion
   that removes the acceleration and then stands still passes; the program ends 7.1e-5 from the target there. For one limit in both directions
   the contract refuses this.
-  *No answer* (`silent`): `ErrorUndecided` is allowed for every request that the table does not refuse and for which the solver for one limit finds
-  no motion within the narrowed limits. That the program does not give it is tested, not proved.
 - **Two functions for one duration.** `moving_axes_general` gives the earliest common duration by two functions, `moving` and
   `least_common_duration`, each bounded by its own contract. That the two give the same number is not stated.
 - **Widened limits and a given duration.** That widening one speed or acceleration limit never turns an answer of
@@ -59,6 +63,11 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **One stop from outside the limits.** For a stop from a start that is outside the limits given for it, or with limits that differ
   by direction, that the contract of `outside` has only one result is not proved (`Straight` of
   [`joint_loop`](../statements/joint_loop.txt)).
+- **A given duration with limits per direction: when there is no answer.** `ErrorUndecided` is allowed only where the rule does not refuse,
+  the search for rows finds none, and the solver for one limit returns an error for the narrowed limits. The contract has that search as a function of the input numbers
+  ([`search`](../rattle/fixed_duration_general/specs/Search.antt)). The program searches only where the rule does not refuse, and there
+  it is proved to find what the function gives. Where the rule refuses, the function may give rows that the program never looks for, and
+  the contract says nothing of them. That `ErrorUndecided` never comes is tested, not proved.
 - **What the statements leave open.** A motion "ends on the target" only [within a stated
   allowance](verified-code.md#how-close-to-the-target), which can exceed a very small move of a joint that is moving at the
   start or the end. The limits are
