@@ -30,7 +30,6 @@ use crate::walk::cut;
 #[global_allocator]
 static HEAP: Heap = Heap;
 
-const INFINITY: u64 = 9218868437227405312;
 const HIGH: u64 = 9223372036854775808;
 
 /// A state with its jerk, and whether the bound decided all of it.
@@ -128,25 +127,32 @@ pub fn own_at(tr: &Trajectory, t: Pair, jerk: bool) -> Quick {
     if x.open == 0 && (!jerk || x.jerk_known == 1) { x } else { own_watched(tr, t) }
 }
 
+// 2^100: from there on no bound is claimed, for a word that is no limit of any motion either.
+const RANGE: u64 = 5057542381537067008;
+// 2^-100, the least divisor.
+const LEAST: f64 = 7.888609052210118e-31;
+
+#[inline(always)]
+fn ranged(x: u64) -> bool {
+    x % HIGH < RANGE
+}
+
 // Whether the words are a motion that has phases, at a time in the range of all bounds.
 #[inline(always)]
 fn own_ready(tr: &Trajectory, t: f64) -> bool {
-    wellformed(tr) && value(tr.j) > 0.0 && t >= 0.0 && t < 1e15
-}
-
-#[inline(always)]
-fn finite(x: u64) -> bool {
-    x % HIGH < INFINITY
+    wellformed(tr) && value(tr.j) >= LEAST && t >= 0.0 && t < 1e15
+        && ranged(tr.p0) && ranged(tr.v0) && ranged(tr.a0) && ranged(tr.pf) && ranged(tr.vf) && ranged(tr.af) && ranged(tr.j)
+        && ranged(tr.lim) && ranged(tr.w0) && ranged(tr.w1) && ranged(tr.w2) && ranged(tr.w3) && ranged(tr.w4)
 }
 
 #[inline(always)]
 fn whole(m: &Shared) -> bool {
-    m.kind <= 4 && m.down <= 1 && m.h0 <= 5 && (m.kind != 0 || m.l0 <= 5) && finite(m.l0)
-        && finite(m.p0) && finite(m.v0) && finite(m.a0) && finite(m.pf) && finite(m.vf) && finite(m.af)
-        && finite(m.weight) && finite(m.l1) && finite(m.l2) && finite(m.l3) && finite(m.l4) && finite(m.h1)
-        && finite(m.h2) && finite(m.h3) && finite(m.h4) && finite(m.rp) && finite(m.rv) && finite(m.ra)
-        && finite(m.rvf) && finite(m.raf) && finite(m.num) && finite(m.den) && finite(m.t) && finite(m.j)
-        && value(m.j) > 0.0 && value(m.den) > 0.0 && value(m.t) >= 0.0
+    m.kind <= 4 && m.down <= 1 && m.h0 <= 5 && (m.kind != 0 || m.l0 <= 5) && (if m.kind == 0 { true } else { ranged(m.l0) })
+        && ranged(m.p0) && ranged(m.v0) && ranged(m.a0) && ranged(m.pf) && ranged(m.vf) && ranged(m.af)
+        && ranged(m.weight) && ranged(m.l1) && ranged(m.l2) && ranged(m.l3) && ranged(m.l4) && ranged(m.h1)
+        && ranged(m.h2) && ranged(m.h3) && ranged(m.h4) && ranged(m.rp) && ranged(m.rv) && ranged(m.ra)
+        && ranged(m.rvf) && ranged(m.raf) && ranged(m.num) && ranged(m.den) && ranged(m.t) && ranged(m.j)
+        && value(m.j) >= LEAST && value(m.den) >= LEAST && value(m.t) >= 0.0
 }
 
 #[inline(always)]
@@ -186,7 +192,9 @@ pub fn group_at(m: &Shared, t: Pair, jerk: bool) -> Quick {
 fn since(lead: &Lead, t: Pair) -> Option<Pair> {
     let from = two_sum(value(lead.d1), value(lead.d2));
     let d = subtract(t, from);
-    if parts::formed(lead) && d.high > LOSS * t.high { Some(d) } else { None }
+    // The words of a way back without a jerk limit have no acceleration.
+    let tidy = lead.kind != 2 || lead.a0 == 0;
+    if tidy && parts::formed(lead) && ranged(lead.d1) && ranged(lead.d2) && d.high > LOSS * t.high { Some(d) } else { None }
 }
 
 // Without a way back all of its words are 0.
