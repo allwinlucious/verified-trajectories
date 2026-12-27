@@ -1,10 +1,31 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Jerk ⦃this_target : ThisTarget⦄ where
 
+-- The jerk, and a sample, at a time in seconds: src/jerk.rt and src/motion.rt.
+from Rattle.core.specs.Numbers.F64 use to_bits
+use Rattle.motion.specs as M
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.Facts use of_path
+from Rattle.motion.types use input-Error, input-State
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use Sampled
+from Rattle.outside_joints.specs.Jerk use Jerked
+from Rattle.ramps.specs use Known
+from Rattle.shared_motion.specs use Formed, Read
+from Rattle.shared_motion.specs.Jerk use JerkAt
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
-from Rattle.outside_joints.crate.needs use jerk-later-jerk_at-requires-clause-unnamed-1-goal
-from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌
-from std.Path use subst, sym
+from RattleGenerated.Prelude use Bool, None, Ok, Option, Result, Some, true, ◌≡◌, ◌≢◌
+from Rattle.outside_joints.crate.needs use
+    jerk-later-jerk_at-requires-clause-unnamed-1-goal, jerk-jerk-returns-in-Some-goal, motion-past-returns-goal, motion-sample-returns-in-Some-goal
+from Prim.Native.Nat use ◌^◌
+from native.Rat use leb→≤
+from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌+◌ as ◌⊞◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 past : {a b : ℚ} → a ≼ b → Q0 ≼ b ⊟ a
 past le = lin le (reify atom) unfold follows in tt
@@ -12,3 +33,51 @@ past le = lin le (reify atom) unfold follows in tt
 pub jerk-later-jerk_at-requires-clause-unnamed-1 {𝓁} : jerk-later-jerk_at-requires-clause-unnamed-1-goal {𝓁}
 jerk-later-jerk_at-requires-clause-unnamed-1 k =
     (k.formed.ensures.value k.if-not-formed.is, subst (λ x. Q0 ≼ x) (sym k.set_difference.ensures.value) (past k.requires.unnamed-1.2))
+
+-- ---- On enclosures
+
+told : (x y : ℚ) (r : Option Bool) → Known r (leb x y) → r ≡ Some true → x ≼ y
+told x y r (inl e) h = absurd (grind_qf only (e, h))
+told x y r (inr e) h = leb→≤ _ _ (of_path _ (some-injective _ _ (sym e ∙ h)))
+
+nought : 0 // (2 ^ 0) ≡ Q0
+nought = refl
+
+none-some : {x : ℚ} → None ≡ Some x → ⊥
+none-some h = cc
+
+reached : (l : parts-Lead) (t u : ℚ) → Q0 ≼ u → u ≡ t ⊟ O.begins l → O.Reached l t
+reached l t u h is = lin (subst (λ z. Q0 ≼ z) is h) (reify atom) unfold follows in tt
+
+pub motion-past-returns {𝓁} : motion-past-returns-goal {𝓁}
+motion-past-returns k t got = elim k.after-match-at_most.branch [
+      | inl w ↦
+        let low = told _ _ _ k.at_most.ensures.value (w.in-Some.is ∙ ap (λ b. Some b) (grind_qf only (w.if-at_most-eq.is))) in
+        let is : k.sub-out.result ≡ t = some-injective _ _ (sym w.value-is ∙ got) in
+        (subst₂ (λ a b. a ≼ b) (k.constant.ensures.value ∙ nought) is low,
+         sym is ∙ k.sub-out.ensures.value ∙ ap₂ (λ a b. a ⊟ b) k.decode-3.ensures.value
+           (k.plus-from.ensures.value ∙ ap₂ (λ a b. a ⊞ b) k.decode.ensures.value k.decode-2.ensures.value))
+      | inr w ↦ absurd (none-some (sym w.value-is ∙ got)) ]
+
+pub motion-sample-returns-in-Some {𝓁} : motion-sample-returns-in-Some-goal {𝓁}
+motion-sample-returns-in-Some k =
+    let l = k.args.m.now.lead in
+    let s : Result input-State input-Error = Ok k.in-Some-state.field-0 in
+    let time = k.past.ensures.value _ k.in-Some.is in
+    let bits = ap (λ b. value b ⊟ O.begins l) k.to_bits-bits.ensures.value in
+    let fine = subst M.Finite k.to_bits-bits.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
+    subst (λ x. Sampled x l k.args.t s) (sym k.in-Shared.is)
+      (inr (k.if-kind-eq0.is, inr ((fine, k.formed.ensures.value k.if-not-formed.is),
+        inl (reached l _ _ time.0 (time.1 ∙ bits), subst (λ u. Read k.in-Shared.field-0 u s) (time.1 ∙ bits) (k.state.ensures.value _ k.in-Some-state.is)))))
+
+pub jerk-jerk-returns-in-Some {𝓁} : jerk-jerk-returns-in-Some-goal {𝓁}
+jerk-jerk-returns-in-Some k =
+    let l = k.args.m.now.lead in
+    let x = k.in-Some-jerk_near.field-0 in
+    let time = k.past.ensures.value _ k.in-Some.is in
+    let bits = ap (λ b. value b ⊟ O.begins l) k.to_bits-bits.ensures.value in
+    let fine = subst M.Finite k.to_bits-bits.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
+    subst (λ y. Jerked y l k.args.t (Ok x)) (sym k.in-Shared.is)
+      (inr (k.if-kind-eq0.is, inr ((fine, k.formed.ensures.value k.if-not-formed.is),
+        inl (reached l _ _ time.0 (time.1 ∙ bits),
+          (k.formed-in-Some.ensures.value k.if-formed.is, subst (λ u. JerkAt k.in-Shared.field-0 u x) (time.1 ∙ bits) (k.jerk_near.ensures.value _ k.in-Some-jerk_near.is))))))
