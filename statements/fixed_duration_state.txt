@@ -28,6 +28,7 @@ deps = [
 == rattle/fixed_duration_state/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
+mod near;
 pub mod solve;
 
 == rattle/fixed_duration_state/src/main.rt
@@ -37,14 +38,54 @@ use fixed_duration_state::solve;
 fn main()
 calls solve::Error, solve::Joint, solve::fixed
 
-== rattle/fixed_duration_state/src/solve.rt
+== rattle/fixed_duration_state/src/near.rt
 #![dialect(Rattle)]
-use ramps::input::{ finite, limit, within };
-use position_jerk_general::model::leq;
-use ramps::nat::{ D, at_most, constant, copy, decode, difference, minus, plus, sub, times };
+use position_jerk_general::guess;
+use ramps::near::{ N, at_most, constant, copy, decode, lead, minus, plus, sub, times };
 use std::marker::Model;
 ghost { use Rattle.fixed_duration_state.specs.Both as wide };
-ghost { from reals.Rational.Rat use leb as qleb, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+ghost { from Rattle.ramps.specs use Known };
+ghost { from reals.Rational.Rat use ℚ, leb as qleb, ◌+◌ as ◌⊞◌ };
+#[derive(Drop)] #[total] pub struct Block { pub short: bool, pub r: N, pub n: N, pub b: N, pub c: N, pub m: N,
+  }
+impl Model for Block { ghost Value =
+   { wide.BlockV }; ghost Block =
+   { λ short r n b c m. (short, r, n, b, c, m) }; }
+#[derive(Drop)] #[total] pub struct Climb { pub e: N, pub b: N, pub c: N, pub m: N, pub s: N, }
+impl Model for Climb { ghost Value =
+   { wide.ClimbV }; ghost Climb =
+   { λ e b c m s. (e, b, c, m, s) }; }
+#[derive(Drop)] #[total] pub struct Rate { pub e: N, pub r: N, pub t: N, }
+impl Model for Rate { ghost Value =
+   { wide.RateV }; ghost Rate =
+   { λ e r t. (e, r, t) }; }
+#[total] pub fn turned(down: bool, x: N) -> N
+  ensures { result ≡ specs.turned down x }
+#[total] pub fn need(e: &N, b: &N, c: &N) -> N
+  ensures { result ≡ specs.need e.now b.now c.now }
+#[total] pub fn cover(b: &N, c: &N, s: &N, x: &N) -> Option<N>
+  ensures { Known result (specs.cover b.now c.now s.now x.now) }
+#[total] pub fn fits(z: &Climb, x: u64) -> Option<bool>
+  ensures { Known result (wide.climbs z.now x) }
+#[total] pub fn gentle(z: &Rate, x: u64) -> Option<bool>
+  ensures { Known result (wide.rates z.now x) }
+#[total] pub fn holds(z: &Block, t: u64) -> Option<bool>
+  ensures { Known result (wide.holds z.now t) }
+#[total] pub fn guess_release(z: &Block) -> u64
+#[total] pub fn guess_level(z: &Climb) -> u64
+#[total] pub fn guess_slope(z: &Rate, r: u64) -> u64
+
+== rattle/fixed_duration_state/src/solve.rt
+#![dialect(Rattle)]
+use crate::near::{ self, Block, Climb, Rate };
+use ramps::input::{ finite, limit, within };
+use position_jerk_general::model::leq;
+use position_jerk_general::solve::probe;
+use ramps::nat::{ D, at_most, constant, copy, decode, difference, minus, plus, sub, times };
+use ramps::near as rough;
+use std::marker::Model;
+ghost { use Rattle.fixed_duration_state.specs.Both as wide };
+ghost { from reals.Rational.Rat use leb as qleb, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌//◌ };
 #[derive(Copy, Clone, Drop)] pub struct Joint { pub ramp: bool, pub p: u64, pub q: u64, pub u: u64, pub w: u64
   , pub m: u64, pub r: u64, }
 impl Model for Joint { ghost Value =
@@ -174,6 +215,50 @@ stands q High t =
   barred q false t
 stands q Low t =
   barred q true t
+abbrev pub BlockV : Type 0
+BlockV =
+  Bool
+  × ℚ
+  × ℚ
+  × ℚ
+  × ℚ
+  × ℚ
+abbrev pub holds : BlockV → ℕ → Bool
+holds (true, r, n, b, c, m) t =
+  not (leb (mag n) (r ⊠ value t))
+holds (false, r, n, b, c, m) t =
+  not (leb n (peak m (r ⊠ value (t - 1) ⊞ b ⊞ c))) && not (leb n (peak m (r ⊠ value t ⊞ b ⊞ c)))
+abbrev pub ClimbV : Type 0
+ClimbV =
+  ℚ
+  × ℚ
+  × ℚ
+  × ℚ
+  × ℚ
+abbrev pub climb : BothV → Bool → ℕ → ClimbV
+climb q down t =
+  (turned down (value q.6 ⊠ way q), turned down (value q.3), turned down (value q.4), value (limit_of q down),
+  span q t)
+abbrev pub climbs : ClimbV → ℕ → Bool
+climbs z x =
+  fits z.0 z.1 z.2 z.3 z.4 (value x)
+abbrev pub RateV : Type 0
+RateV =
+  ℚ
+  × ℚ
+  × ℚ
+abbrev pub rate : BothV → Bool → ℕ → RateV
+rate q down t =
+  (turned down (way q), value q.6, value t)
+abbrev pub rates : RateV → ℕ → Bool
+rates z x =
+  gentle z.0 z.1 z.2 (value x)
+abbrev pub falls : BothV → Bool
+falls q =
+  not (leb (value q.1) (value q.2))
+abbrev pub dips : BothV → ℕ → Bool
+dips q t =
+  not (leb (cover (value q.3) (value q.4) (span q t) (0 // 1)) (value q.6 ⊠ way q))
 abbrev pub Split : (ℕ → Bool) → ℕ → ℕ → Type 0
 Split P hi x =
   (x < hi)
