@@ -1,5 +1,5 @@
 """Infinite and zero limits, and limits that differ by direction, through the shared library and python/motion:
-spec/unlimited-and-zero-limits.md, "In the library", and spec/library-and-online-loop.md, "Limits for each direction".
+spec/motion.md, "a missing limit is no limit", "a zero limit holds still" and "the library takes limits per direction".
 
     docker compose run --rm rattle python3 tests/check_library_limits.py
     docker compose run --rm rattle python3 tests/check_library_limits.py times      how long groups with limits per direction take to plan
@@ -1028,7 +1028,7 @@ def refused_together():
 
 
 def off_the_line(group, outside):
-    """The joints that are not in one ratio with the reference, whose targets are at rest: spec/group-motion.md, and spec/start-outside.md if some are outside."""
+    """The joints that are not in one ratio with the reference, whose targets are at rest: spec/motion.md, "moving on one line", and chapter 4 if some are outside."""
     leading = [n for n, one in enumerate(group) if one.j_max < INF] or list(range(len(group)))
     numbers = [(one.current[1], one.current[2] if one.j_max < INF else 0, one.target[0]) for one in group]
     first = next(i for i in range(3) if any(numbers[n][i] for n in leading))

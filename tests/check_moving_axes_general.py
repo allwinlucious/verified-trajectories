@@ -1,4 +1,4 @@
-"""Cases and an exact checker for rattle/moving_axes_general (spec/fixed-duration-general.md).
+"""Cases and an exact checker for rattle/moving_axes_general (spec/motion.md, "no shorter common duration").
 
     python tests/check_moving_axes_general.py cases [N [SEED]] > build/moving_general.txt
     python tests/check_moving_axes_general.py check CASES RESULTS [EXACT]       EXACT from moving_axes_general_cli --exact < CASES

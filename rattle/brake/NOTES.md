@@ -1,11 +1,11 @@
 # Brake
 
-This crate implements and proves the current `spec/brake-1dof.md`: every finite state from which a stop within the
+This crate implements and proves [the fastest stop within the limits](../../docs/math.md#braking): every finite state from which a stop within the
 limits exists, limits in `[1e-6, 1e9)`, a stop of at most `7e3 s`, the two errors otherwise, and the relative accuracy bounds.
 
 ## What is implemented
 
-`rattle/brake/` implements the one-axis jerk-limited emergency braking spec from `spec/brake-1dof.md` as a verified Rattle library, with a text program over it (`brake_cli`):
+`rattle/brake/` implements the jerk-limited stop of one axis as a verified Rattle library, with a text program over it (`brake_cli`):
 
 - `src/motion.rt` defines the verified `Profile` record (`d1, j1, d2, j2, d3, j3, d4, j4`), the `Error` type, `empty`, `check_range`, and `stop(v0, a0, v_max, a_max, j) -> Result<Profile, Error>`. The three-phase envelope uses FMA residuals to preserve the sign and area near the switch between envelopes. The fourth phase has zero duration.
   When `|v| < 1e-240` and `|a| < 1e-120`, the code scales acceleration up by `2^650` and velocity by `2^1300` exactly. Scaling the ramp times back down by `2^-650` can round in the subnormal range. The factor `TIME_SCALE = 1 - 8 * 2^-53` keeps the sum of the rounded durations at or below `T_stop`.
@@ -84,7 +84,7 @@ equations that all paths of `attempt` share, and the one that `careful` reaches 
 
 **Steps.** There is no search in this crate, so no count of probes. The two loops of `careful` are ranges, 16 and 4, and each pass is a step. The recursions of
 [`src/nat.rt`](src/nat.rt) run in the exact tests only, and they count their steps in the parameter `work`. `stop_counted` proves that a stop takes
-**at most 1,788,924** ([what a step is](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). `stop` is the same function
+**at most 1,788,924** ([what a step is](../../docs/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop)). `stop` is the same function
 without the counter. The proofs are in [`proofs/Work.antt`](proofs/Work.antt).
 
 ## The accepted inputs

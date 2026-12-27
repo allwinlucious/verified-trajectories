@@ -1,6 +1,6 @@
 /* Questions about a planned motion: its least and greatest position, when it is first at a position or has a speed, and
  * its phases. The rules for pointers and threads are those of motion.h. The answers are specified, and what is proved is said, in
- * spec/library-and-online-loop.md, "Questions about a planned motion" and the sections after it.
+ * spec/motion.md, chapter 8.
  *
  * The motion is the one of the exact phases, at every real time from 0 to its end. Every number is one exact number,
  * rounded once in the direction given here, so its error is less than one unit in the last place.

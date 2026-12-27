@@ -110,7 +110,7 @@ in microseconds:
   to 11.5 µs on the vectors, and the slowest `sample` 9.7 µs against 10.1 µs. In its place among the other calls it
   takes 15 to 19 µs, and the `sample` 22 µs: an exact cycle comes once in some 600 and its 33 numbers span 72 kB of
   stack. Shorter buffers where a shorter reach is proved, or one packed buffer for a walk, would shorten that; neither
-  is done ([the measurement](../../spec/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)).
+  is done ([the measurement](../../docs/determinism-and-running-time.md#a-cycle-before-and-after-the-numbers-left-the-heap)).
 - `#[inline]` on the operations changed nothing that could be measured.
 
 A trial with one product in three forms had shown the order beforehand (x86-64 emulation, nanoseconds for a product
@@ -134,8 +134,8 @@ operation (but none for the outer loop of a product, each pass of which holds a 
 takes at most 1,382,340 steps for numbers of the lengths that a change of speed has, and a search at most 7,396 for each word that it
 tries. The limits are what the shape of each expression gives, computed one operation after the other from the lengths
 ([Steps.antt](proofs/Steps.antt), with the lemmas of [Cost.antt](lemmas/Cost.antt)). What they are for:
-[the work of a stop](../../spec/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop) and of
-[a cycle](../../spec/determinism-and-running-time.md#the-work-of-a-following-cycle).
+[the work of a stop](../../docs/determinism-and-running-time.md#the-work-of-the-exact-numbers-in-a-stop) and of
+[a cycle](../../docs/determinism-and-running-time.md#the-work-of-a-following-cycle).
 
 ## Enclosures
 
@@ -177,4 +177,4 @@ on the way to an answer (`probes`) and the number on the way to a word that a se
 [lemmas/Search.antt](lemmas/Search.antt) proves that a search by this rule tries at most 93 words in a bracket of the
 solvers and at most 100 in any bracket up to the word of `+∞`. The searches of `motion` return their counts with
 these, as `search` of `src/motion.rt` does
-([spec](../../spec/determinism-and-running-time.md#how-a-count-becomes-a-theorem)).
+([spec](../../docs/determinism-and-running-time.md#how-a-count-becomes-a-theorem)).

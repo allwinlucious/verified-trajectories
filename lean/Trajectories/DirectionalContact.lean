@@ -1,5 +1,5 @@
 /-
-spec/limits-and-durations.md, section 1, with a jerk limit: the motion that goes furthest in a given time when
+docs/math.md, chapter 3, "The furthest motion of a duration": the motion that goes furthest in a given time when
 the limits differ by direction. The jerk limit is `1` here; `DirectionalClosed` scales it.
 
 The speed stays in `[lo, V]` and the acceleration in `[-N, P]`. The end states are `(v, a)` and `(w, f)`. The

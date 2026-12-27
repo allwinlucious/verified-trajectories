@@ -148,7 +148,7 @@ The inputs are `python tests/cases.py brake_during -n 6000`, 2,000 of each phase
 **There is no current comparison with Ruckig.** The times next to Ruckig are of older versions, built from commit
 `9805acc` and timed on the Ryzen PC on 2026-12-24. The four searched for each duration among the binary64 numbers and
 decided every probe in exact arithmetic. `position_state` is now a part of `velocity_state`, and `position_jerk_general`
-[answers for `position_jerk_state`](../spec/position-jerk-state-1dof.md#who-answers-it).
+answers for `position_jerk_state`.
 
 | Program | Cases | Binary [µs/case] | Ruckig [µs/case] | Binary / Ruckig | Solved, binary / Ruckig |
 |---|---:|---:|---:|---:|---:|
@@ -203,7 +203,7 @@ printing included, 300 cases of each class (129 edge cases), measured on 2026-12
 
 ### The rule at a jump of `T*`
 
-Where the target may lie just past a [jump of the least time `T*`](../spec/position-state-1dof.md#near-a-jump-of-t), the
+Where the target may lie just past a [jump of the least time `T*`](math.md#4-where-the-least-time-jumps), the
 solvers solve more than once: for the end of the direct motion, and for the number beside it. Three solves can take about
 three times as long as one, and no search for slow inputs was made at jumps.
 
@@ -220,7 +220,7 @@ direct motion. `position_jerk_state` is gone.
 | `position_jerk_general` | 11.1 | 11.8 | 8.8 | 49.7 |
 
 `position_jerk_general` now applies the rule at all
-[five known kinds of motion at which `T*` jumps](../spec/position-jerk-general-1dof.md#near-a-jump-of-t), instead of
+[five known kinds of motion at which `T*` jumps](math.md#the-five-places), instead of
 two; that there is no sixth rests on a search, not a proof. The library's `plan`, ns a call, Ryzen PC, one core, median
 of 31 runs, measured on 2026-12-25 while other work ran on the machine:
 

@@ -476,7 +476,14 @@ before and after. If its end is no binary64 number, both neighbours need the det
 `2J(vf − v0) = ±(af² − a0²)` exactly, or nearly so. And next to displacement 0 the last condition leaves no room.
 Between two equal states the direct motion is no motion at all, so a target a hair behind keeps its long way round. For
 the first two the library [raises the limits by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are
-equal in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all.
+equal in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all: the solver
+alone took one at 833 of 841 single ramps, and at 246 of 10,428 targets at or near displacement 0.
+
+**Why the raise is that small.** The states of a raised motion have to be accepted again as a start, which may pass a limit
+by a share of `10⁻¹²`. The settled speed `v + a|a|/(2j)` is the critical one: the raise of `v_max` counts once in it and
+that of `j` twice. With 1024 steps of `2⁻⁵²` and the error of the solver it passes `v_max` by at most
+`3·1024·2⁻⁵² + 2⁻⁴³ ≈ 8·10⁻¹³`, and the rest is room for the rounding of the state. From about 1330 steps on there is none.
+Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than
 a listed one gets further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal
@@ -512,9 +519,18 @@ The speed could only pass a limit if the first ramp lost at least half of the pe
 below about `2⁻⁵¹ |a0|`, where the speed is next to 0. A speed limit of 0 is refused, since a stop would have to end
 without any error on that side. The last ramp ends at the acceleration 0, so it never has to be shortened ([chapter
 7](#an-error-is-a-share-of-the-motion)); that is argued and not proved. The stop with equal limits rounds to nearest
-instead, which is more accurate, and returns such times only after a test that they keep the limits
-([how](../rattle/brake/NOTES.md)). The test lets the peak be a little too low, because the time lost by that is of
-second order.
+instead, which is more accurate, and returns such times only after a test that they keep the limits. With `p' = b + j d1`
+for the returned times `d1, d2, d3` and `u = 2⁻⁵³` the test is, over the reals:
+
+- `0 < p' ≤ a_max`, and `b ≤ 0` or `b² ≤ q`: the acceleration limit, and no speed beyond that of the start;
+- `|p'² + p' j d2 − q| ≤ k u q`: the area under the acceleration is the speed to remove;
+- `|p' − j d3| ≤ 5u p'`: the last ramp ends at rest;
+- `p' ≥ a_max (1 − c u)`, or `q − p'² ≤ 2·10⁻⁹ q`: the peak is the best one, or so close to it that the time lost is of
+  second order. With `k + c ≤ 15.4` the duration keeps its bound;
+- `(d1 + d2 + d3) a_max j ≤ v_max j + 2 a_max²`: the bound `T_stop`.
+
+If no times near the exact ones pass, those rounded down are returned. These tests use that one number limits both
+directions, so the stop with limits per direction is the ramp problem in `velocity_state` and not in `brake`.
 
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
 the largest bound), `Recovery.exists_stop`. Programs: `brake`, `velocity_state`
@@ -640,6 +656,13 @@ For about half of all `k` the instant `k δ` is then a little before the end `T`
 and `δ = 0.1`. A control loop that compares the two would be finished one cycle late. So with whole cycles it counts an
 instant that is before `T`, but after the binary64 number before `T`, as `T` itself: in cycle `k` the state is the
 target, and the motion is finished.
+
+**When joints begin at different times**, because some have to get back within their limits first, joint `i` has `T − T_r,i`
+for its motion, where its way back takes `T_r,i`. The search asks every joint, and one that has no motion for its duration
+names a later `T`. For `n` joints with equal limits, or in velocity control, that takes at most `17n + 1` rounds. Either `T`
+was before `T_r,i`, and the next one is not: at most once for each joint. Or the number of ways in which the joint can still
+be blocked, at most 16 and never growing with `T`, gets smaller. This is an argument and not a theorem; that the search ends
+is proved.
 
 **Proved:** `DirectionalSync.search_isLeast`, `DirectionalSync.discrete_search`, `MinDuration.example_min_duration`,
 `MinDuration.example_discrete`. Program: `durations`.
@@ -771,7 +794,16 @@ the last limit `P`. The halving also stops at the end accelerations, and at a fl
 
 `P` is there for the allowed errors: they should follow the motion, and not large limits that it does not use. The exact
 rule has several cases: [the contract](../rattle/fixed_duration_general/specs/Contract.antt) states it, and [the table
-of the specification](../spec/motion.md#11-all-tolerances) has the numbers.
+of the specification](../spec/motion.md#11-all-tolerances) has the numbers. On a long cruise the acceleration lasts for a
+small part of the time, and `P T²` is much larger than the way. No motion goes further than `V T`, so each error is held to
+a share of that too, and the smaller one counts.
+
+What the contract means for the distance is proved as well, but not for a `P` of at most `2⁻³⁹⁹`, nor for a `T` of less than
+`2⁻¹⁰²² (1 + 1/J)`. From rest to rest the end misses `D` by at most `2⁻³⁴ |D|`
+([`Rest`](../tests/attacks/fixed_duration_general/proofs/Rest.antt)). Between any states it misses `D` by at most
+`2⁻²⁷ (|D| + (|v0| + |vf|) T + (|a0| + |af|) T²)` ([`Ends`](../tests/attacks/fixed_duration_general/proofs/Ends.antt)). That
+leaves out one more case, an answer with a middle (below) that is shorter than `2⁻¹⁰²² (1 + 1/J)`: for `a0 = 1`, `af = 0`,
+`J = 1` and `T = 1` it lasts 0 s.
 
 **The end accelerations are set apart.** `P` cannot be below `|a0|`. Under a large jerk limit an end acceleration is
 gone in no time and says nothing about the motion, but `P T²` would be huge. For `a0 = 131072` and `T = 7000 s` under
@@ -801,8 +833,10 @@ Here one row can need the large limit and the other the small one, and three thi
   be that of the larger one. So `P` is a cap on both: it lowers the larger limit alone until it meets the smaller one.
   From rest to rest in 7000 s over 1 with `a` in `[−10⁻⁶, 8·10⁸]` the cap, after 53 halvings of the larger limit, is
   `8.9·10⁻⁸`, and the end is within `10⁻¹²`. Why that is small against the distance: where half the cap was refused, the
-  target is beyond what a motion under half the cap can reach, so the cap is not much larger than the move needs. This
-  is an argument, which the tests hold every answer from rest to rest to, and not a theorem.
+  target is beyond what a motion under half the cap can reach, so the cap is not much larger than the move needs. If `P` is at
+  most four times the smaller acceleration limit, and `min(P T, V)` at most 32 times the speed limit in the direction of the
+  move, the end is within the `2⁻³⁴ |D|` of equal limits. This is an argument, which the tests hold every answer from rest to
+  rest to, and not a theorem.
 - **A test in place of an error analysis.** The lengths of an extreme motion are square roots and quotients. The program
   rounds them in up to 28 ways, always in the same order, and takes the first row that passes an exact test of the
   duration, the limits at every switch and turning point, and the end. So the same request gets the same row. The order,
@@ -830,7 +864,7 @@ Here one row can need the large limit and the other the small one, and three thi
   that it never comes is not proved.
 
 **What is open** there: a target within about a millionth of the furthest that the limits reach, when they are far
-apart, can be missed by some `3·10⁻⁷` of the move; a joint with a large end acceleration has the allowance of that
+apart, can be missed by some `3·10⁻⁷` of the move (by `2·10⁻⁶` with speeds at the ends, the most in 12,000 requests); a joint with a large end acceleration has the allowance of that
 acceleration, because this case has no end ramps set apart; and that the limits hold *between* the tested points is
 proved for the library ([`Track`](../rattle/shared_motion/proofs/Track.antt)) and not in the crate itself.
 

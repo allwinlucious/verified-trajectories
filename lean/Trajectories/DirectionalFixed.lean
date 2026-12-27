@@ -1,5 +1,5 @@
 /-
-spec/limits-and-durations.md, section 1, with a jerk limit: one axis with limits per direction at a duration that
+docs/math.md, chapter 3, "Which durations are possible": one axis with limits per direction at a duration that
 is given, in closed form. The jerk limit is `1` here; `DirectionalClosed` scales it.
 
 - `contact` gives the phases of the motion that goes furthest in a given time, with comparisons and square

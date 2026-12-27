@@ -1,5 +1,5 @@
 /-
-Acceleration-limited corner blends (spec/blend.md).
+Acceleration-limited corner blends (docs/blends.md).
 -/
 import Trajectories.Blends.Blend
 import Batteries.Tactic.OpenPrivate

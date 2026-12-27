@@ -12,8 +12,8 @@ open Lean Meta Elab Command
 
 def leftOut : List (String × Name × List (TermElabM Term)) := [
   ("The rows of the table", `Trajectories.PositionJerkGeneral1D.total, [`((2 : ℝ))]),
-  ("spec/recovery-1dof.md", `Trajectories.Recovery.shed, [`((2 : ℝ))]),
-  ("spec/blend.md", `Trajectories.Blend.Motion, [`(HasDerivWithinAt (id : ℝ → ℝ) 1 Set.univ 0), `((2 : ℝ))])]
+  ("back from a state outside the limits", `Trajectories.Recovery.shed, [`((2 : ℝ))]),
+  ("docs/blends.md", `Trajectories.Blend.Motion, [`(HasDerivWithinAt (id : ℝ → ℝ) 1 Set.univ 0), `((2 : ℝ))])]
 
 @[command_elab Lean.Parser.Command.moduleDoc] def startModule : CommandElab := fun stx => do
   modifyEnv (auxLemmasExt.setState · {})

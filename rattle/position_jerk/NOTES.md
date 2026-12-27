@@ -2,7 +2,7 @@
 
 `fastest` takes any finite `D ≥ 0` and limits in `[1e-6, 1e9)` and returns the four fields of the symmetric
 seven-phase profile, or `ErrorTrajectoryDuration` when the fastest motion takes more than `7000 s`. `run_case` adds
-the input test and returns `ErrorInvalidInput` otherwise. [Specification](../../spec/position-jerk-1dof.md)
+the input test and returns `ErrorInvalidInput` otherwise. [Mathematics](../../docs/math.md#from-rest-to-rest)
 
 ## The code
 

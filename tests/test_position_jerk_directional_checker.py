@@ -73,7 +73,7 @@ class DirectionalChecker(unittest.TestCase):
 
 
 class NearAJump(unittest.TestCase):
-    """The contract's test of a jump, as the checker ports it, on the inputs that the spec names."""
+    """The contract's test of a jump, as the checker ports it, on the inputs of docs/math.md, chapter 4, and others."""
 
     def listed(self, state, limits, end, step=Q(1, 10**12)):
         """What `jumps` names for a target just above and just below `end`, with `end` itself as the other number."""

@@ -1,7 +1,7 @@
 # Several axes from rest to rest, under velocity, acceleration and jerk limits
 
 `together` and `straight` take one `(distance, v_max, a_max, j_max)` per axis and return one seven-phase profile per
-axis, or `ErrorInvalidInput` or `ErrorTrajectoryDuration`. [Specification](../../spec/multi-axis-rest.md)
+axis, or `ErrorInvalidInput` or `ErrorTrajectoryDuration`. [Specification](../../spec/motion.md#5-several-joints)
 
 ## The code
 
@@ -51,7 +51,7 @@ Not proved:
   cruise, within the limits. `exact` fixes what the program does, which is to stretch the axis's fastest move, but it is no
   promise about the motion.
 - Running time, and anything about `main.rt`, such as reading the numbers.
-- Starting or ending in motion. Several moving axes are [another problem](../../spec/sync-ndof.md).
+- Starting or ending in motion. Several moving axes are [another problem](../../docs/math.md#6-several-joints).
 
 ## Tests
 

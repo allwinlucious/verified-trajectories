@@ -523,7 +523,7 @@ def main(command, root=ROOT):
         users = [c for c in crates(root) if name == "rattle" or name in with_dependencies(root, c)[1:]]
         print(f"Changed: {name}. Published crates that depend on it: {', '.join(users) or 'none'}.")
     print(f"{len(changed)} published statements differ from statements/. If that is meant, give the reason in "
-          "spec/ and run:\n  docker compose run --rm py python tools/statements.py update\nAlso for merge conflicts.")
+          "spec/motion.md and run:\n  docker compose run --rm py python tools/statements.py update\nAlso for merge conflicts.")
     return 1
 
 

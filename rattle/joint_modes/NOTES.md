@@ -1,6 +1,6 @@
 # Several joints, each with its own mode
 
-[Specification](../../spec/many-axes-modes.md#the-first-version)
+[Specification](../../spec/motion.md#5-several-joints)
 
 `plan_joints` takes a list of joints. Each has an input as for `plan` and one mode: `Time`, `IfNecessary`, `Line`,
 `Independent` or `Off`. It returns one motion for each joint, or one of four errors. `plan_joints_at` has a least duration or a control cycle for the group too. It finds no motion of its own: each
@@ -61,7 +61,7 @@ spec who answers for each joint and compares the words, and it computes the moti
 - 1,257 groups that move or have a setting are checked by themselves, 629 of them with a joint without a speed or acceleration limit, and 674 with joints on a line, which have to be at the same share of their ways at every time: one duration, both ends, the limits, that position, speed and acceleration belong together, and on
   fractions that nothing shorter is possible, or no smaller number of cycles.
 - Against Ruckig, through its public interface with a setting for each joint: the figures are
-  [in the spec](../../spec/many-axes-modes.md#compared-with-ruckig).
+  [here](../../docs/ruckig-comparison.md#the-modes-of-several-joints).
 
 Times of a call from C, the best of 60 runs on a shared PC, for seven joints from rest to rest with one set of limits: 5.3 µs with `Time`, 4.3 µs with `Line` and 0.7 µs with `Independent`. Before moving groups were planned it
 was 5.2, 4.1 and 0.5 µs. The difference is mostly the larger output. From Python, before [moving groups were planned faster](../joint_loop/NOTES.md#time-per-call), seven joints that moved took 370 µs, seven on a line 180 µs and the same ones off it 470 µs. The state of one of them at a time takes 3.1 µs, against 1.2 µs for a joint from rest to rest.

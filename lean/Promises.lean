@@ -1,6 +1,6 @@
 /-
 The main theorems of `Trajectories`, without proofs: one for each promise of `spec/motion.md` that is proved in Lean, and
-two for the corners of `spec/blend.md`. Every definition that they rest on is written out here. `scripts/compare.sh`
+two for the corners of `docs/blends.md`. Every definition that they rest on is written out here. `scripts/compare.sh`
 checks that the library proves exactly these statements about exactly these definitions. Equal limits in both
 directions, and end speeds or end accelerations of zero, are cases of the theorems below.
 -/
@@ -14,7 +14,7 @@ open scoped Real
 /-- Stands for a proof inside a definition. The statement of that proof is compared, as that of a theorem is. -/
 private theorem omitted {p : Prop} : p := sorry
 
-/-! ## `spec/velocity-1dof.md`: a change of speed under acceleration limits -/
+/-! ## `docs/math.md`, chapter 2: a change of speed under acceleration limits -/
 
 namespace Trajectories.Velocity1D
 
@@ -32,7 +32,7 @@ theorem fastest_isLeast {v0 vf aMax aMin : ℝ} (hmin : aMin < 0) (hmax : 0 < aM
 
 end Trajectories.Velocity1D
 
-/-! ## `spec/position-1dof.md` and `spec/jerk-velocity-1dof.md`: from rest to rest, and one derivative higher -/
+/-! ## `docs/math.md`, chapter 2: from rest to rest without a jerk limit, and one derivative higher -/
 
 namespace Trajectories.PositionState1D
 
@@ -79,7 +79,7 @@ theorem exists_changes_iff {dv aMax jMax T : ℝ} (hdv : 0 ≤ dv) (ha : 0 < aMa
 
 end Trajectories.Jerk1D
 
-/-! ## `spec/multi-axis-rest.md`: several joints from rest to rest -/
+/-! ## `docs/math.md`, chapter 6: several joints from rest to rest -/
 
 namespace Trajectories.Sync
 
@@ -97,9 +97,9 @@ theorem allMove_isLeast [NeZero n] (hD : ∀ i, 0 ≤ D i) (hv : ∀ i, 0 < vMax
 
 end Trajectories.Sync
 
-/-! ## `spec/limits-and-durations.md`, without a jerk limit
+/-! ## `docs/math.md`, chapter 2: the ramp problem
 
-Also `spec/position-state-1dof.md` (`x` is the speed) and `spec/velocity-state-1dof.md` (`x` is the acceleration). -/
+Position without a jerk limit (`x` is the speed) and velocity with one (`x` is the acceleration). -/
 
 namespace Trajectories.Ramp
 
@@ -287,7 +287,7 @@ theorem durations_reverse (L : Limits) (D v0 a0 vf af : ℝ) :
 
 end Trajectories.Recovery
 
-/-! ## `spec/position-jerk-1dof.md`: from rest to rest -/
+/-! ## `docs/math.md`, chapter 3: from rest to rest with a jerk limit -/
 
 namespace Trajectories.PositionJerkState1D
 
@@ -325,10 +325,10 @@ theorem fastest_isLeast {D vMax aMax jMax : ℝ} (hD : 0 ≤ D) (hv : 0 < vMax) 
 
 end Trajectories.PositionJerk1D
 
-/-! ## `spec/position-jerk-directional-1dof.md`: between any two states
+/-! ## `docs/math.md`, chapter 3: between any two states with a jerk limit
 
-Also `spec/position-jerk-general-1dof.md` and `spec/position-jerk-state-1dof.md`. The least time is the least number
-that the table of `spec/limits-and-durations.md` gives. Speeds, accelerations and distances are divided by the jerk
+The limits may differ by direction. The least time is the least number
+that the table there gives. Speeds, accelerations and distances are divided by the jerk
 limit. -/
 
 namespace Trajectories.PositionJerkGeneral1D
@@ -431,7 +431,7 @@ def EventuallyAll (S : Set ℝ) : Prop := ∃ B, Ici B ⊆ S
 
 end Trajectories.Durations
 
-/-! ## `spec/limits-and-durations.md`, several joints: the least common duration -/
+/-! ## `docs/math.md`, chapter 6: the least common duration of several joints -/
 
 namespace Trajectories.FixedDuration
 
@@ -573,7 +573,7 @@ theorem discrete_search (h : ∀ i, Valid (L i) (v0 i) (a0 i) (vf i) (af i)) [Fi
 
 end Trajectories.DirectionalSync
 
-/-! ## `spec/limits-and-durations.md`, several joints from rest to rest with a jerk limit -/
+/-! ## `docs/math.md`, chapter 6: several joints from rest to rest with a jerk limit -/
 
 namespace Trajectories.VelocityState1D
 
@@ -649,7 +649,7 @@ theorem sync_isLeast_of_rest [NeZero n] (hV : ∀ i, 0 < V i) (hA : ∀ i, 0 < A
 
 end Trajectories.SyncGeneral
 
-/-! ## `spec/limits-and-durations.md`, several joints on a straight line -/
+/-! ## `docs/math.md`, chapter 6: several joints on a straight line -/
 
 namespace Trajectories.PhaseSync
 
@@ -699,7 +699,7 @@ theorem tSync_le_line {u : ι → ℝ} {L : ι → Limits} {d s0 c0 sf cf : ℝ}
 
 end Trajectories.DirectionalLine
 
-/-! ## `spec/fixed-duration-general.md`: one joint in exactly a given duration
+/-! ## `docs/math.md`, chapter 7: one joint in exactly a given duration
 
 `side` is computed exactly in rational numbers. It is 0 if a motion of the duration cannot get as far as the
 target. -/
@@ -810,7 +810,7 @@ end Physical
 
 end Trajectories.DirectionalTable
 
-/-! ## `spec/brake-1dof.md`: a stop within the limits -/
+/-! ## `docs/math.md`, chapter 5: a stop within the limits -/
 
 namespace Trajectories.Brake
 
@@ -856,7 +856,7 @@ open PositionJerkState1D
 abbrev Piece (L : Bounds) (v x w y T : ℝ) (a : ℝ → ℝ) : Prop :=
   Motion L (∫ t in (0)..T, vel v a t) v x w y T a
 
-/-- The bound of the spec on the time of a stop from a state within the limits. -/
+/-- The bound of `docs/math.md`, chapter 5, on the time of a stop from a state within the limits. -/
 noncomputable def stopBound (L : Limits) : ℝ :=
   max (L.vMax / -L.aMin + -L.aMin / L.j) (-L.vMin / L.aMax + L.aMax / L.j) +
     max L.aMax (-L.aMin) / L.j
@@ -867,13 +867,13 @@ theorem exists_stop {L : Limits} {v0 a0 : ℝ} (h : Within L v0 a0) :
 
 end Trajectories.Recovery
 
-/-! ## `spec/recovery-1dof.md`: back from a state outside the limits -/
+/-! ## `docs/math.md`, chapter 5: back from a state outside the limits -/
 
 namespace Trajectories.Recovery
 
 open PositionJerkState1D
 
-/-- A recovery of duration `T` from `(v0, a0)`: conditions 1 to 4 of the spec. -/
+/-- A recovery of duration `T` from `(v0, a0)`, a way back in chapter 5 of `docs/math.md`. -/
 structure Recovers (L : Limits) (v0 a0 T : ℝ) (a : ℝ → ℝ) : Prop where
   time_nonneg : 0 ≤ T
   acc_start : a 0 = a0
@@ -950,7 +950,7 @@ theorem total_eventuallyAll {L : Limits} {v0 a0 vf af Tr : ℝ} (h : Tr ∈ reco
 
 end Trajectories.Recovery
 
-/-! ## `spec/blend.md`: a corner at speed, without a jerk limit -/
+/-! ## `docs/blends.md`: a corner at speed, without a jerk limit -/
 
 namespace Trajectories.Blend
 

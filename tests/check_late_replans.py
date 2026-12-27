@@ -2,7 +2,7 @@
 
     MOTION_LIBRARY=build/libmotion.so python tests/check_late_replans.py
 
-The rule is "A start that misses a limit by its rounding" in spec/library-and-online-loop.md. Each move is planned, sampled on the way
+The rule is "a start next to a jump" in spec/motion.md. Each move is planned, sampled on the way
 and planned again from there.
 
 - One joint: the exact model of stress_library.py checks every answer. In rational arithmetic it finds the least times under the limits as given and
