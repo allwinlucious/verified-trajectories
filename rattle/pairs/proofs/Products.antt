@@ -1,0 +1,87 @@
+-- The error of the product of two pairs, on rationals.
+from Rattle.pairs.crate.proofs.Sizes use both, eta, sizes, times, u
+from Rattle.pairs.crate.proofs.Sums use Led, back, triangle
+from Rattle.pairs.specs use part
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Exact use Multiple
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, ◌≡◌
+
+-- x is y up to e, so it is no larger than y and e together.
+pub grown : (x y e m : ℚ) → abs (x - y) ≤ e → abs y ≤ m → abs x ≤ m + e
+grown x y e m near most =
+    both _ _ (lin (sizes (x - y) & sizes y & near & most) (reify atom) unfold follows in tt)
+      (lin (sizes (x - y) & sizes y & near & most) (reify atom) unfold follows in tt)
+
+pub high_part : (h l : ℚ) → abs l ≤ u * abs (h + l) → abs h ≤ (nat 1 + u) * abs (h + l)
+high_part h l small = lin (back h l & small) (reify atom) unfold follows in tt
+
+pub record Multiplied (xh xl yh yl p w : ℚ) : Type 0 where
+  pub leads : Led p w
+  pub near :
+      abs (p + w - (xh + xl) * (yh + yl)) ≤ part 100 * abs ((xh + xl) * (yh + yl)) + part 1000
+
+-- p + e is xh yh nearly, m is xl yh + e rounded, and w is xh yl + m rounded.
+pub multiplied_near : (xh xl yh yl p e m w : ℚ) → Multiple binary64 0 p
+    → abs xl ≤ u * abs (xh + xl) → abs yl ≤ u * abs (yh + yl)
+    → abs (p - xh * yh) ≤ u * abs (xh * yh) + eta → abs (p + e - xh * yh) ≤ part 1073
+    → abs (m - (xl * yh + e)) ≤ u * abs (xl * yh + e) + eta
+    → abs (w - (xh * yl + m)) ≤ u * abs (xh * yl + m) + eta
+    → Multiplied xh xl yh yl p w
+multiplied_near xh xl yh yl p e m w whole lx ly p_near pe_near m_near w_near =
+    let X = abs (xh + xl) in
+    let Y = abs (yh + yl) in
+    let P = X * Y in
+    let size : abs ((xh + xl) * (yh + yl)) ≡ P = O.abs-mul ℚ_algebra _ _ in
+    let Pn : 𝟘 ≤ P =
+      lin (O.abs_nonneg ℚ_algebra (xh + xl) ✕ O.abs_nonneg ℚ_algebra (yh + yl)) (reify atom) unfold follows in tt in
+    let hx = high_part xh xl lx in
+    let hy = high_part yh yl ly in
+    let hh : abs (xh * yh) ≤ (nat 1 + nat 3 * u) * P =
+      lin (times _ _ _ _ hx hy & Pn) (reify atom) unfold follows in tt in
+    let lh : abs (xl * yh) ≤ (u + u * u) * P = lin (times _ _ _ _ lx hy) (reify atom) unfold follows in tt in
+    let hl : abs (xh * yl) ≤ (u + u * u) * P = lin (times _ _ _ _ hx ly) (reify atom) unfold follows in tt in
+    let ll : abs (xl * yl) ≤ u * u * P = lin (times _ _ _ _ lx ly) (reify atom) unfold follows in tt in
+    let e_most : abs e ≤ (nat 1 + nat 4 * u) * u * P + nat 5 * eta =
+      both _ _
+        (lin (sizes (p - xh * yh) & sizes (p + e - xh * yh) & p_near & pe_near & hh & Pn) (reify atom) unfold follows in tt)
+        (lin (sizes (p - xh * yh) & sizes (p + e - xh * yh) & p_near & pe_near & hh & Pn) (reify atom) unfold follows in tt) in
+    let inner : abs (xl * yh + e) ≤ (21 // 10) * u * P + nat 5 * eta =
+      lin (triangle (xl * yh) e & lh & e_most & Pn) (reify atom) unfold follows in tt in
+    let m_far : abs (m - (xl * yh + e)) ≤ (21 // 10) * u * u * P + nat 2 * eta =
+      lin (m_near & inner) (reify atom) unfold follows in tt in
+    let m_most = grown _ _ _ _ m_far inner in
+    let outer : abs (xh * yl + m) ≤ (32 // 10) * u * P + nat 7 * eta =
+      lin (triangle (xh * yl) m & hl & m_most & Pn) (reify atom) unfold follows in tt in
+    let w_far : abs (w - (xh * yl + m)) ≤ (32 // 10) * u * u * P + nat 2 * eta =
+      lin (w_near & outer) (reify atom) unfold follows in tt in
+    let w_most : abs w ≤ (33 // 10) * u * P + nat 9 * eta =
+      lin (grown _ _ _ _ w_far outer & Pn) (reify atom) unfold follows in tt in
+    let split : p + w - (xh + xl) * (yh + yl)
+        ≡ (p + e - xh * yh) + (m - (xl * yh + e)) + (w - (xh * yl + m)) + neg (xl * yl) =
+      ring (reify atom) unfold alike in tt in
+    record {
+      leads = elim (≤_dec (abs w) (abs p)) [
+        | inl small ↦ inl small
+        | inr less ↦
+            let product_most : P ≤ nat 2 * abs p + nat 4 * eta =
+              let xl_low = back (xh * yh) (p - xh * yh) in
+              let all : abs ((xh + xl) * (yh + yl)) ≤ abs (xh * yh) + (nat 3 * u) * P =
+                let is : (xh + xl) * (yh + yl) ≡ xh * yh + (xl * yh + (xh * yl + xl * yl)) = ring (reify atom) unfold alike in tt in
+                lin (ap abs is & triangle (xh * yh) (xl * yh + (xh * yl + xl * yl)) & triangle (xl * yh) (xh * yl + xl * yl)
+                  & triangle (xh * yl) (xl * yl) & lh & hl & ll & Pn) (reify atom) unfold follows in tt in
+              let joined : xh * yh + (p - xh * yh) ≡ p = ring (reify atom) unfold alike in tt in
+              lin (size & all & xl_low & ap abs joined & p_near & hh & Pn) (reify atom) unfold follows in tt in
+            inr (0, whole, λ far.
+              lin (far & w_most & product_most & less & Pn) (reify atom) unfold follows in tt)
+      ];
+      near = rw (split, size)
+          (lin (triangle ((p + e - xh * yh) + (m - (xl * yh + e)) + (w - (xh * yl + m))) (neg (xl * yl))
+              & triangle ((p + e - xh * yh) + (m - (xl * yh + e))) (w - (xh * yl + m))
+              & triangle (p + e - xh * yh) (m - (xl * yh + e))
+              & O.abs-neg ℚ_algebra (xl * yl) & ll & pe_near & m_far & w_far & Pn) (reify atom) unfold follows in tt);
+    }

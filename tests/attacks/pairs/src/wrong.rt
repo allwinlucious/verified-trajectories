@@ -1,0 +1,104 @@
+#![dialect(Rust)]
+
+use pairs::exact::Pair;
+use pairs::pair::{add, divide, exactly, multiply, sqrt};
+
+ghost { use Rattle.pairs.specs as promised };
+ghost { from Rattle.attack_pairs.specs use IsRoughProduct, far, long, near_one, one, small, tiny, zero };
+
+/// The sum for |b| <= |a|, taken for any order.
+#[total]
+pub fn unordered_sum(a: f64, b: f64) -> Pair
+    requires { promised.Upto 1000 a × promised.Upto 1000 b }
+    ensures refused { a ≡ one → b ≡ far → ¬ promised.IsSum a b result }
+{
+    let high = a + b;
+    Pair { high, low: (a - high) + b }
+}
+
+/// The product without what its rounding loses.
+#[total]
+pub fn rounded_product(a: f64, b: f64) -> Pair
+    requires { promised.HasProduct a b }
+    ensures refused { a ≡ near_one → b ≡ near_one → ¬ promised.IsProduct a b result }
+{
+    Pair { high: a * b, low: 0.0 }
+}
+
+/// The product with a low float that is off by 2^-1074, which is less than a product below 2^-968 may be off by.
+#[total]
+pub fn shifted_product(a: f64, b: f64) -> Pair
+    requires { promised.HasProduct a b }
+    ensures allowed { a ≡ one → b ≡ one → IsRoughProduct a b result }
+    ensures refused { a ≡ one → b ≡ one → ¬ promised.IsProduct a b result }
+{
+    let high = a * b;
+    Pair { high, low: a.mul_add(b, -high) + 5e-324 }
+}
+
+/// The product by splitting, with a factor of 2^24 + 1, so that one half has too many digits.
+#[total]
+pub fn uneven_product(a: f64, b: f64) -> Pair
+    requires { promised.HasProduct a b × promised.Splits a × promised.Splits b × promised.Lossless a b }
+    ensures refused { a ≡ long → b ≡ long → ¬ (promised.exact result ≡ promised.product a b) }
+{
+    let high = a * b;
+    let c = 16777217.0 * a;
+    let ah = c - (c - a);
+    let al = a - ah;
+    let d = 16777217.0 * b;
+    let bh = d - (d - b);
+    let bl = b - bh;
+    Pair { high, low: ah * bh - high + ah * bl + al * bh + al * bl }
+}
+
+/// The sum without the second float of `y`. The next three leave it out too.
+#[total]
+pub fn short_add(x: Pair, y: Pair) -> Pair
+    requires { promised.Within 998 x × promised.Within 998 y }
+    ensures refused { x ≡ (one, zero) → y ≡ (one, tiny) → ¬ promised.SumNear (promised.exact x) (promised.exact y) result }
+{
+    add(x, exactly(y.high))
+}
+
+#[total]
+pub fn short_multiply(x: Pair, y: Pair) -> Pair
+    requires { promised.Within 490 x × promised.Within 490 y }
+    ensures refused { x ≡ (one, zero) → y ≡ (one, tiny) → ¬ promised.ProductNear x y result }
+{
+    multiply(x, exactly(y.high))
+}
+
+#[total]
+pub fn short_divide(x: Pair, y: Pair) -> Pair
+    requires { promised.Within 490 x × promised.Within 490 y × promised.Apart 400 y }
+    ensures refused { x ≡ (one, zero) → y ≡ (one, tiny) → ¬ promised.QuotientNear x y result }
+{
+    divide(x, exactly(y.high))
+}
+
+#[total]
+pub fn short_sqrt(x: Pair) -> Pair
+    requires { promised.Within 990 x }
+    ensures refused { x ≡ (one, tiny) → ¬ promised.RootNear x result }
+{
+    sqrt(exactly(x.high))
+}
+
+/// Looks at the first float of `x` alone.
+#[total]
+pub fn short_above(x: Pair, bound: f64) -> bool
+    requires { promised.Normal x × promised.IsFinite bound }
+    ensures refused { x ≡ (one, tiny) → bound ≡ one → ¬ ((result ≡ true) ↔ promised.Less (promised.val bound) (promised.exact x)) }
+{
+    x.high > bound
+}
+
+/// Leaves out a small second term.
+#[total]
+pub fn skipping_sum(a: f64, b: f64) -> f64
+    requires { promised.IsFinite a × promised.IsFinite b }
+    ensures refused { a ≡ one → b ≡ small → ¬ promised.Sums a b result }
+{
+    if b < 1e-9 { a } else { a + b }
+}

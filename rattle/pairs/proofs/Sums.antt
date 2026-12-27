@@ -1,0 +1,91 @@
+-- The error of the sum of two pairs, on rationals.
+from Rattle.pairs.crate.proofs.Floats use fl64
+from Rattle.pairs.crate.proofs.Sizes use both, off_units, sizes, u
+from Rattle.pairs.specs use part
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Exact use Multiple, Multiple-add, Short
+from RattleFloats.Proofs.Held use Held, Multiple-fl_at, Multiple_of_larger, binade
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Led : ℚ → ℚ → Type 0
+Led a b = (abs b ≤ abs a) ⊎ ((j : Prim.Native.Nat.ℕ) × Multiple binary64 j a × Short binary64 j b)
+
+-- In a normal pair the second part is small.
+pub low_part : (h l : ℚ) → Multiple binary64 0 (h + l) → h ≡ fl64 (h + l) → abs l ≤ u * abs (h + l)
+low_part h l whole is =
+    let error = off_units (h + l) whole in
+    let l_is : fl64 (h + l) - (h + l) ≡ neg l = lin is (reify atom) unfold follows in tt in
+    lin (error & ap abs l_is ∙ O.abs-neg ℚ_algebra l) (reify atom) unfold follows in tt
+
+pub triangle : (x y : ℚ) → abs (x + y) ≤ abs x + abs y
+triangle = O.abs-add ℚ_algebra
+
+pub back : (x y : ℚ) → abs x ≤ abs (x + y) + abs y
+back x y =
+    both _ _ (lin (sizes (x + y) & sizes y) (reify atom) unfold follows in tt)
+      (lin (sizes (x + y) & sizes y) (reify atom) unfold follows in tt)
+
+-- A sum that cancels is a whole number of units of anything smaller than its terms.
+cancelled : (xh yh s w : ℚ) → Held binary64 xh → Held binary64 yh → s ≡ fl64 (xh + yh)
+    → abs w ≤ abs xh → abs w ≤ abs yh → Led s w
+cancelled xh yh s w X Y is p q =
+    let (j, inside) = binade binary64 w in
+    let whole = Multiple-add binary64 j _ _ (Multiple_of_larger binary64 j w xh inside X p) (Multiple_of_larger binary64 j w yh inside Y q) in
+    inr (j, subst (Multiple binary64 j) (sym is) (Multiple-fl_at binary64 j _ whole), inside.0)
+
+pub record Added (xh xl yh yl s e t w : ℚ) : Type 0 where
+  pub leads : Led s w
+  pub near : abs (s + w - (xh + xl + (yh + yl))) ≤ part 100 * (abs (xh + xl) + abs (yh + yl))
+
+-- s + e is xh + yh, t is xl + yl rounded, and w is e + t rounded.
+pub added_near : (xh xl yh yl s e t w : ℚ) → Held binary64 xh → Held binary64 yh
+    → abs xl ≤ u * abs (xh + xl) → abs yl ≤ u * abs (yh + yl)
+    → s ≡ fl64 (xh + yh) → s + e ≡ xh + yh → abs e ≤ u * abs (xh + yh)
+    → abs (t - (xl + yl)) ≤ u * abs (xl + yl)
+    → abs (w - (e + t)) ≤ u * abs (e + t)
+    → Added xh xl yh yl s e t w
+added_near xh xl yh yl s e t w HX HY lx ly s_is se e_small t_near w_near =
+    let X = abs (xh + xl) in
+    let Y = abs (yh + yl) in
+    let xn = O.abs_nonneg ℚ_algebra (xh + xl) in
+    let yn = O.abs_nonneg ℚ_algebra (yh + yl) in
+    let xh_most = back xh xl in
+    let yh_most = back yh yl in
+    let e_most : abs e ≤ (3 // 2) * u * (X + Y) =
+      lin (e_small & triangle xh yh & xh_most & yh_most & lx & ly & xn & yn) (reify atom) unfold follows in tt in
+    let lows : abs (xl + yl) ≤ u * (X + Y) = lin (triangle xl yl & lx & ly) (reify atom) unfold follows in tt in
+    let t_most : abs t ≤ (3 // 2) * u * (X + Y) =
+      let split = triangle (t - (xl + yl)) (xl + yl) in
+      let is : t - (xl + yl) + (xl + yl) ≡ t = ring (reify atom) unfold alike in tt in
+      lin (ap abs is & split & t_near & lows & xn & yn) (reify atom) unfold follows in tt in
+    let w_far : abs (w - (e + t)) ≤ nat 3 * u * u * (X + Y) =
+      lin (w_near & triangle e t & e_most & t_most) (reify atom) unfold follows in tt in
+    let w_most : abs w ≤ nat 4 * u * (X + Y) =
+      let split = triangle (w - (e + t)) (e + t) in
+      let is : w - (e + t) + (e + t) ≡ w = ring (reify atom) unfold alike in tt in
+      lin (ap abs is & split & w_far & triangle e t & e_most & t_most & xn & yn) (reify atom) unfold follows in tt in
+    let whole : s + w - (xh + xl + (yh + yl)) ≡ (w - (e + t)) + (t - (xl + yl)) =
+      lin se (reify atom) unfold follows in tt in
+    record {
+      leads = elim (≤_dec (abs w) (abs s)) [
+        | inl small ↦ inl small
+        | inr less ↦
+            let sum : abs (xh + yh) ≤ abs w + abs e =
+              lin (ap abs se & triangle s e & less) (reify atom) unfold follows in tt in
+            let xl_most = triangle xh xl in
+            let yl_most = triangle yh yl in
+            let first = back xh yh in
+            let swap : yh + xh ≡ xh + yh = ring (reify atom) unfold alike in tt in
+            let second = back yh xh in
+            cancelled xh yh s w HX HY s_is
+              (lin (w_most & sum & e_most & second & ap abs swap & xl_most & yl_most & lx & ly & xn & yn) (reify atom) unfold follows in tt)
+              (lin (w_most & sum & e_most & first & xl_most & yl_most & lx & ly & xn & yn) (reify atom) unfold follows in tt)
+      ];
+      near = rw whole
+          (lin (triangle (w - (e + t)) (t - (xl + yl)) & w_far & t_near & lows & xn & yn) (reify atom) unfold follows in tt);
+    }

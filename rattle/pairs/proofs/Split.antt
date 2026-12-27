@@ -1,0 +1,129 @@
+-- The product of two floats from the products of their halves, on rationals.
+from Prim.Native.Nat use ◌^◌, ℕ
+use Prim.Native.Nat as N
+from Rattle.pairs.crate.proofs.Floats use fl64
+from Rattle.pairs.crate.proofs.Halves use Halves, Whole, at, near_at, whole_at
+from Rattle.pairs.crate.proofs.Sizes use both, sizes, times
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Exact use Multiple-add, Multiple_finer, step-add, step_pos
+from RattleFloats.Proofs.ExactSteps use Multiple-mul
+from RattleFloats.Proofs.Held use Held-of_Multiple, Multiple-sub
+from RattleFloats.Support.Numbers use pow-add, pow_mono
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from reals.Rational.Rat use abs, nat, ℚ, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use native.Nat as NatL
+from reals.Rational.RatLaws use nat-mul, nat_mono, ℚ_algebra
+from Rattle.pairs.specs use part
+from std.Logic use inl, inr, ◌⊎◌
+use reals.Solver.Order as O
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub low_product : (ah al bh bl p : ℚ) → ℚ
+low_product ah al bh bl p =
+    fl64 (fl64 (fl64 (fl64 (fl64 (ah * bh) - p) + fl64 (ah * bl)) + fl64 (al * bh)) + fl64 (al * bl))
+
+-- Two steps make a step, once they are large enough.
+steps_are : (i j : ℕ) → at i * at j ≡ nat (2 ^ (N.◌+◌ i j)) * at 0 * at 0
+steps_are i j =
+    let first : at i ≡ nat (2 ^ i) * at 0 = ap at (sym (NatL.add-zero i)) ∙ step-add binary64 i 0 in
+    let second : at j ≡ nat (2 ^ j) * at 0 = ap at (sym (NatL.add-zero j)) ∙ step-add binary64 j 0 in
+    let powers : nat (2 ^ (N.◌+◌ i j)) ≡ nat (2 ^ i) * nat (2 ^ j) = ap nat (pow-add 2 i j) ∙ nat-mul _ _ in
+    rw (first, second, powers) (ring (reify atom) unfold alike in tt)
+
+unit : nat (2 ^ 1074) * at 0 ≡ 𝟙
+unit = lin tt (reify atom) unfold follows in tt
+
+pub steps_make : (i j g : ℕ) → N.◌+◌ i j ≡ N.◌+◌ g 1074 → at i * at j ≡ at g
+steps_make i j g place =
+    let powers : nat (2 ^ (N.◌+◌ i j)) ≡ nat (2 ^ g) * nat (2 ^ 1074) =
+      ap (λ z. nat (2 ^ z)) place ∙ ap nat (pow-add 2 g 1074) ∙ nat-mul _ _ in
+    let last : at g ≡ nat (2 ^ g) * at 0 = ap at (sym (NatL.add-zero g)) ∙ step-add binary64 g 0 in
+    steps_are i j ∙ lin (multiple (at 0 * at 0) powers & multiple (nat (2 ^ g) * at 0) unit & last) (reify atom) unfold follows in tt
+
+-- A product of at least 2 ^ -968 leaves room for all the digits of its error.
+pub room : (i j : ℕ) (a b : ℚ) → abs a < nat (2 ^ 53) * at i → abs b < nat (2 ^ 53) * at j → part 968 ≤ abs (a * b)
+    → (g : ℕ) × (N.◌+◌ i j ≡ N.◌+◌ g 1074)
+room i j a b a_less b_less large =
+    let cases : (N.◌≤◌ 1074 (N.◌+◌ i j)) ⊎ (N.◌≤◌ (N.◌+◌ i j) 1074) = omega in
+    elim cases [
+  | inl enough ↦ (N.◌-◌ (N.◌+◌ i j) 1074, omega)
+  | inr few ↦
+      let up = step_pos binary64 0 in
+      let powers : nat (2 ^ (N.◌+◌ i j)) ≤ nat (2 ^ 1074) = nat_mono _ _ (pow_mono few) in
+      let small : at i * at j ≤ at 0 =
+        lin (steps_are i j & powers ✕ (up ✕ up) & multiple (at 0) unit) (reify atom) unfold follows in tt in
+      let an = O.abs_nonneg ℚ_algebra a in
+      let bn = O.abs_nonneg ℚ_algebra b in
+      let is : nat (2 ^ 1074) * at 0 ≡ 𝟙 = unit in
+      absurd (lin (large & O.abs-mul ℚ_algebra a b & a_less ✕ b_less & a_less ✕ bn & b_less ✕ an & small & is) (reify atom) unfold follows in tt)
+]
+
+pub product_split : (i j g : ℕ) (a b ah al bh bl : ℚ) → N.◌+◌ i j ≡ N.◌+◌ g 1074
+    → at i * at j ≡ at g
+    → Whole i a → Whole j b
+    → nat (2 ^ 52) * at i ≤ abs a → abs a < nat (2 ^ 53) * at i
+    → nat (2 ^ 52) * at j ≤ abs b → abs b < nat (2 ^ 53) * at j
+    → Halves i a ah al → Halves j b bh bl
+    → low_product ah al bh bl (fl64 (a * b)) ≡ a * b - fl64 (a * b)
+product_split i j g a b ah al bh bl place scale wa wb a_least a_less b_least b_less x y =
+    let w = at g in
+    let up = step_pos binary64 g in
+    let ip = step_pos binary64 i in
+    let jp = step_pos binary64 j in
+    let p = fl64 (a * b) in
+    let s27 : at (N.◌+◌ 27 g) ≡ nat (2 ^ 27) * w = step-add binary64 27 g in
+    let s52 : at (N.◌+◌ 52 g) ≡ nat (2 ^ 52) * w = step-add binary64 52 g in
+    let s53 : at (N.◌+◌ 53 g) ≡ nat (2 ^ 53) * w = step-add binary64 53 g in
+    let s54 : at (N.◌+◌ 54 g) ≡ nat (2 ^ 54) * w = step-add binary64 54 g in
+    let al_whole : Whole i al =
+      subst (Whole i) (lin x.whole (reify atom) unfold follows in tt)
+        (Multiple-sub binary64 i _ _ wa (Multiple_finer binary64 i _ _ omega x.steps)) in
+    let bl_whole : Whole j bl =
+      subst (Whole j) (lin y.whole (reify atom) unfold follows in tt)
+        (Multiple-sub binary64 j _ _ wb (Multiple_finer binary64 j _ _ omega y.steps)) in
+    let ab_whole = Multiple-mul binary64 i j g a b place wa wb in
+    let hh_whole = Multiple-mul binary64 (N.◌+◌ 27 i) (N.◌+◌ 27 j) (N.◌+◌ 54 g) ah bh omega x.steps y.steps in
+    let hl_whole = Multiple-mul binary64 (N.◌+◌ 27 i) j (N.◌+◌ 27 g) ah bl omega x.steps bl_whole in
+    let lh_whole = Multiple-mul binary64 i (N.◌+◌ 27 j) (N.◌+◌ 27 g) al bh omega al_whole y.steps in
+    let ll_whole = Multiple-mul binary64 i j g al bl place al_whole bl_whole in
+    let hh_most : abs (ah * bh) ≤ nat (2 ^ 106) * w = lin (times _ _ _ _ x.high_most y.high_most & scale) (reify atom) unfold follows in tt in
+    let hl_most : abs (ah * bl) ≤ nat (2 ^ 79) * w = lin (times _ _ _ _ x.high_most y.low_most & scale) (reify atom) unfold follows in tt in
+    let lh_most : abs (al * bh) ≤ nat (2 ^ 79) * w = lin (times _ _ _ _ x.low_most y.high_most & scale) (reify atom) unfold follows in tt in
+    let ll_most : abs (al * bl) ≤ nat (2 ^ 52) * w = lin (times _ _ _ _ x.low_most y.low_most & scale) (reify atom) unfold follows in tt in
+    let ab_most : abs (a * b) ≤ nat (2 ^ 106) * w =
+      lin (times a b (nat (2 ^ 53) * at i) (nat (2 ^ 53) * at j) (lin a_less (reify atom) unfold follows in tt) (lin b_less (reify atom) unfold follows in tt) & scale)
+        (reify atom) unfold follows in tt in
+    let ab_least : nat (2 ^ 104) * w ≤ abs (a * b) =
+      let least : nat (2 ^ 52) * at i * (nat (2 ^ 52) * at j) ≤ abs a * abs b =
+        O.mul_mono₂ ℚ_algebra _ _ _ _ (lin ip (reify atom) unfold follows in tt) (lin jp (reify atom) unfold follows in tt) a_least b_least in
+      lin (least & O.abs-mul ℚ_algebra a b & scale) (reify atom) unfold follows in tt in
+    let p_whole : Whole (N.◌+◌ 52 g) p = whole_at _ (a * b) (lin (ab_least & s52) (reify atom) unfold follows in tt) in
+    let p_near : abs (p - a * b) ≤ nat (2 ^ 52) * w =
+      lin (near_at (N.◌+◌ 53 g) (a * b) (lin (ab_most & s53) (reify atom) unfold follows in tt) & s53) (reify atom) unfold follows in tt in
+    let far : a * b ≡ ah * bh + ah * bl + al * bh + al * bl =
+      ap₂ ◌*◌ (sym x.whole) (sym y.whole) ∙ ring (reify atom) unfold alike in tt in
+    let held : (k : ℕ) (z : ℚ) → Whole k z → abs z ≤ nat (2 ^ 53) * at k → fl64 z ≡ z = Held-of_Multiple binary64 in
+    let hh = held _ _ hh_whole (lin (hh_most & s54 & up) (reify atom) unfold follows in tt) in
+    let hl = held _ _ hl_whole (lin (hl_most & s27 & up) (reify atom) unfold follows in tt) in
+    let lh = held _ _ lh_whole (lin (lh_most & s27 & up) (reify atom) unfold follows in tt) in
+    let ll = held _ _ ll_whole (lin (ll_most & up) (reify atom) unfold follows in tt) in
+    let facts = p_near & sizes (p - a * b) & sizes (ah * bl) & sizes (al * bh) & sizes (al * bl) & far
+      & hl_most & lh_most & ll_most & up in
+    let one : fl64 (ah * bh - p) ≡ ah * bh - p =
+      held (N.◌+◌ 52 g) _ (Multiple-sub binary64 _ _ _ (Multiple_finer binary64 _ _ _ omega hh_whole) p_whole)
+        (both _ _ (lin (facts & s52) (reify atom) unfold follows in tt) (lin (facts & s52) (reify atom) unfold follows in tt)) in
+    let one_whole : Whole (N.◌+◌ 27 g) (ah * bh - p) =
+      Multiple-sub binary64 _ _ _ (Multiple_finer binary64 _ _ _ omega hh_whole) (Multiple_finer binary64 _ _ _ omega p_whole) in
+    let two_whole = Multiple-add binary64 _ _ _ one_whole hl_whole in
+    let two : fl64 (ah * bh - p + ah * bl) ≡ ah * bh - p + ah * bl =
+      held (N.◌+◌ 27 g) _ two_whole
+        (both _ _ (lin (facts & s27) (reify atom) unfold follows in tt) (lin (facts & s27) (reify atom) unfold follows in tt)) in
+    let three_whole = Multiple-add binary64 _ _ _ two_whole lh_whole in
+    let three : fl64 (ah * bh - p + ah * bl + al * bh) ≡ ah * bh - p + ah * bl + al * bh =
+      held (N.◌+◌ 27 g) _ three_whole
+        (both _ _ (lin (facts & s27) (reify atom) unfold follows in tt) (lin (facts & s27) (reify atom) unfold follows in tt)) in
+    let last : ah * bh - p + ah * bl + al * bh + al * bl ≡ a * b - p = lin far (reify atom) unfold follows in tt in
+    let four : fl64 (ah * bh - p + ah * bl + al * bh + al * bl) ≡ a * b - p =
+      ap fl64 last ∙ held g _ (Multiple-sub binary64 _ _ _ ab_whole (Multiple_finer binary64 _ _ _ omega p_whole))
+        (both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt)) in
+    rw (hh, hl, lh, ll, one, two, three) four
