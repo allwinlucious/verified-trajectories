@@ -5,6 +5,7 @@ is made here or there; there are no image textures.
 """
 import json
 import sys
+from functools import reduce
 from math import pi
 from pathlib import Path
 
@@ -107,17 +108,17 @@ def belt_material(belt, moved, scale):
     return m
 
 
-def path_material():
+def path_material(passes):
     """The path of the tool: a faint line, bright where the tool has just been.
 
-    `pass1` and `pass2` hold when the tool passes a point, as shares of the cycle; `clock` is the time now.
+    `pass1`, `pass2` and so on hold when the tool passes a point, as shares of the cycle; `clock` is the time now.
     """
     m = material("path", "#000000", Roughness=1.0, Specular_IOR_Level=0.0)
     clock = node(m, "ShaderNodeValue")
     clock.name = "clock"
     ages = [math(m, "FRACT", math(m, "ADD", math(m, "SUBTRACT", clock.outputs[0],
-            node(m, "ShaderNodeAttribute", attribute_name=name).outputs["Fac"]), 1.0)) for name in ("pass1", "pass2")]
-    age = math(m, "MULTIPLY", math(m, "MINIMUM", *ages), MOTION["duration"])
+            node(m, "ShaderNodeAttribute", attribute_name=name).outputs["Fac"]), 1.0)) for name in passes]
+    age = math(m, "MULTIPLY", reduce(lambda a, b: math(m, "MINIMUM", a, b), ages), MOTION["duration"])
     glow = math(m, "EXPONENT", math(m, "DIVIDE", age, -0.45))
     link(m, mix(m, glow, "#1d4f9c", "#6cb0ff") if DARK else mix(m, glow, "#8db7f7", "#0f5bdc"), "Emission Color")
     link(m, math(m, "ADD", math(m, "MULTIPLY", glow, 2.5 if DARK else 0.0), 1.0), "Emission Strength")
@@ -335,11 +336,12 @@ def line_mesh(line, radius, sides):
 
 
 def path(line, passes, radius=0.0021, sides=10):
-    """The tool's path as a thin tube along `line`, with the two times at which the tool passes each of its points."""
+    """The tool's path as a thin tube along `line`, with the times at which the tool passes each of its points."""
     mesh = line_mesh(line, radius, sides)
-    for name, when in zip(("pass1", "pass2"), passes):
+    names = [f"pass{i + 1}" for i in range(len(passes))]
+    for name, when in zip(names, passes):
         mesh.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", np.repeat(when / MOTION["duration"], sides))
-    o = add("path", mesh, path_material(), smooth=True)
+    o = add("path", mesh, path_material(names), smooth=True)
     o.visible_shadow = False
 
 

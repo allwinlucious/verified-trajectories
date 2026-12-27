@@ -1,5 +1,5 @@
-"""The conveyor belts of both loops, as plain boxes: scene.py draws them, and the humanoid's check measures distances
-to them. Lengths are in metres; the second loop uses the same furniture at a larger scale.
+"""The conveyor belts, as plain boxes: the scenes draw them, and the checks of the humanoid and the delta robot measure
+distances to them. Lengths are in metres; these two loops use the same furniture at a larger scale.
 """
 from dataclasses import dataclass
 
