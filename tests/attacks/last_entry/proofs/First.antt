@@ -1,0 +1,103 @@
+-- Today's contract admits one joint in the error for a mode or a control that does not exist: the first.
+from Prim.Native.Nat use suc, zero as nought
+from Rattle.controller.types use Following, Idle, Released, Stopping, control-Mode
+from Rattle.joint_loop.types use several-Head
+from Rattle.joint_modes.types use joints-Joint
+from Rattle.motion_ffi.specs.Joints use Asks, JointsCall, Unasked, asked-joint, place
+from Rattle.motion_ffi.specs.JointsOnline use Refuses as Loop-refuses, Spot, UpdateCall, Unserved, Written as Loop-written, standing, stored
+from Rattle.motion_ffi.specs.Online use mode-code
+from Rattle.motion_ffi.types use joints-Entry, joints-Move, joints-Settings, joints_online-Flags, joints_online-Head, online-Cycle
+from Rattle.joint_loop.specs.Places use nows
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, [], length, ℕ, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub unasked-mode : (e : joints-Entry) → 5 < e.mode → asked-joint e ≡ None
+unasked-mode e big = grind_qf
+
+pub unasked-control : (e : joints-Entry) → 1 < e.control → asked-joint e ≡ None
+unasked-control e big = grind_qf
+
+nothing : {A : Type 0} (x : A) → Some x ≡ None → ⊥
+nothing x h = grind_qf only (h)
+
+-- An entry that asks for no joint has none before it that `Unasked` could name instead.
+not-later : (es : List joints-Entry) (m n : ℕ) (e : joints-Entry) → get_elem? es m ≡ Some e → asked-joint e ≡ None → m < n → Unasked es n → ⊥
+not-later es m n e at none less (_, before) = let (j, is) = before m e less at in nothing j (sym is ∙ none)
+
+pub one-first : (es : List joints-Entry) (m n : ℕ) → Unasked es m → Unasked es n → m ≡ n
+one-first es m n a b =
+    let cases : (m ≡ n) ⊎ ((m < n) ⊎ (n < m)) = omega in
+    elim cases [
+      | inl same ↦ same
+      | inr other ↦ elim other [
+          | inl less ↦ absurd (not-later es m n a.0.0 a.0.1 a.0.2 less b)
+          | inr more ↦ absurd (not-later es n m b.0.0 b.0.1 b.0.2 more a)
+        ]
+    ]
+
+all-ask : (es : List joints-Entry) (js : List joints-Joint) (n : ℕ) (e : joints-Entry) → Asks es js → get_elem? es n ≡ Some e → asked-joint e ≡ None → ⊥
+all-ask [] js n e asks at none = nothing e (sym at)
+all-ask (_ ∷ _) [] n e asks at none = absurd asks
+all-ask (x ∷ es) (j ∷ js) nought e asks at none = nothing j (sym asks.0 ∙ ap asked-joint (some-injective _ _ at) ∙ none)
+all-ask (x ∷ es) (j ∷ js) (suc n) e asks at none = all-ask es js n e asks.1 at none
+
+not-empty : (es : List joints-Entry) (n : ℕ) (e : joints-Entry) → get_elem? es n ≡ Some e → length es ≡ 0 → ⊥
+not-empty [] n e at none = nothing e (sym at)
+not-empty (x ∷ es) n e at none = absurd (omega only (none))
+
+-- Whatever program meets the contract: if the answers have a place for each joint and entry n is the first that asks for none, the call is
+-- refused and names n.
+pub only-the-first : (es : List joints-Entry) (s : Option joints-Settings) (old new : List (Option joints-Move)) (cycles : Option (Option ℕ × Option ℕ))
+    (x y : Option ℕ) (status n : ℕ) → JointsCall es s old new cycles (Some (x, y)) status → length old ≡ length es → Unasked es n
+    → (status ≡ 1) × (y ≡ Some (place (Some n)))
+only-the-first es s old new cycles x y status n (at, r, inl (inl none, _, _), _, _) room bad = absurd (not-empty es n bad.0.0 bad.0.1 none)
+only-the-first es s old new cycles x y status n (at, r, inl (inr other, _, _), _, _) room bad = absurd (other room)
+only-the-first es s old new cycles x y status n (at, Ok _, inr (_, _, inl (m, _, refuses, _)), _, _) room bad = absurd refuses
+only-the-first es s old new cycles x y status n (at, Err f, inr (_, _, inl (m, named, refuses, _)), wrote, placed) room bad =
+    (wrote.0 ∙ refuses.0, placed ∙ ap (λ a. Some a) (wrote.1 ∙ refuses.1 ∙ ap (λ k. place (Some k)) (one-first es m n named bad)))
+only-the-first es s old new cycles x y status n (at, r, inr (_, _, inr (js, _, (raw, asks, _), _, _, _, _, _)), _, _) room bad =
+    absurd (all-ask es raw n bad.0.0 asks bad.0.1 bad.0.2)
+
+-- What `last_unasked` answers: the place of a later entry n, when entry m asks for no joint either.
+pub last-refused : (es : List joints-Entry) (s : Option joints-Settings) (old new : List (Option joints-Move)) (cycles : Option (Option ℕ × Option ℕ))
+    (x : Option ℕ) (status m n : ℕ) → length old ≡ length es → Unasked es m → m < n → n < 4294967295
+    → JointsCall es s old new cycles (Some (x, Some (place (Some n)))) status → ⊥
+last-refused es s old new cycles x status m n room first less fits call =
+    let same : place (Some n) ≡ place (Some m) = some-injective _ _ (only-the-first es s old new cycles x _ status m call room first).1 in
+    absurd (grind_qf only (same, less, fits))
+
+-- ---- The loop
+
+moves-on : (m : control-Mode) → mode-code m ≡ 2 → m ≡ Stopping
+moves-on Idle e = absurd (omega only (e))
+moves-on Following e = absurd (omega only (e))
+moves-on Stopping e = refl
+moves-on Released e = absurd (omega only (e))
+
+not-stopping : (c d : several-Head) → stored c ≡ stored d → c.mode ≢ Stopping → d.mode ≢ Stopping
+not-stopping c d is moving stop = moving (moves-on c.mode (ap (λ m. m.mode) is ∙ ap mode-code stop))
+
+-- The same for `motion_joints_controller_update`, unless a stop goes on, which reads no entry: if it names a joint, it is the first that asks for none.
+pub only-the-first-in-the-loop : (c : several-Head) (after : joints_online-Head) (ps ps' : List Spot) (es : List joints-Entry) (s : Option joints-Settings)
+    (os os' : List (Option online-Cycle)) (f f' : Option joints_online-Flags) (x y : Option ℕ) (status n : ℕ)
+    → UpdateCall (Some (stored c, after)) ps ps' es s os os' (Some (f, f')) (Some (x, y)) status → c.mode ≢ Stopping → Unasked es n
+    → (status ≡ 1) × ((y ≡ Some (place None)) ⊎ (y ≡ Some (place (Some n))))
+only-the-first-in-the-loop c after ps ps' es s os os' f f' x y status n (at, (r, (_, _, inl (_, _, _, (there, why, refuses))), wrote), placed) moving bad =
+    refused r wrote refuses why
+  where
+    refused : (r : Result joints_online-Flags (ℕ × ℕ)) → Loop-written r f f' at status → Loop-refuses there r
+        → Unserved (stored c) (nows ps) es s (length os) there → (status ≡ 1) × ((y ≡ Some (place None)) ⊎ (y ≡ Some (place (Some n))))
+    refused (Ok all) wrote refuses why = absurd refuses
+    refused (Err g) wrote refuses (inl (_, is)) = (wrote.0 ∙ refuses.0, inl (placed ∙ ap (λ a. Some a) (wrote.1 ∙ refuses.1 ∙ is)))
+    refused (Err g) wrote refuses (inr (_, _, _, (m, named, is))) =
+        (wrote.0 ∙ refuses.0,
+         inr (placed ∙ ap (λ a. Some a) (wrote.1 ∙ refuses.1 ∙ is ∙ ap (λ k. place (Some k)) (one-first es m n named bad))))
+only-the-first-in-the-loop c after ps ps' es s os os' f f' x y status n
+    (at, (r, (_, _, inr (d, d', _, is, _, _, (inl (_, (js, w, (_, _, (raw, asks, _)), _)), _, _, _, _), _)), wrote), placed) moving bad =
+    absurd (all-ask es raw n bad.0.0 asks bad.0.1 bad.0.2)
+only-the-first-in-the-loop c after ps ps' es s os os' f f' x y status n
+    (at, (r, (_, _, inr (d, d', _, is, _, _, (inr (stop, _), _, _, _, _), _)), wrote), placed) moving bad =
+    absurd (not-stopping c d is moving stop)

@@ -1,0 +1,36 @@
+#![dialect(Rattle)]
+
+use motion_ffi::joints::{Entry, Move, Settings, motion_plan_joints};
+use std::mem::MaybeUninit;
+
+/// `motion_plan_joints`, but it looks for a mode or a control that does not exist from the end.
+#[total]
+pub fn last_unasked<level l>(
+    joints: &[Entry],
+    settings: Option<&Settings>,
+    out: &mut [MaybeUninit<Move>],
+    cycles: Option<&mut MaybeUninit<u64>>,
+    joint: Option<&mut MaybeUninit<u32>>,
+) -> u32
+    where l >= 1, logic l
+    ensures before {
+        specs.JointsCallBefore joints.now (elim settings [ Some s ↦ Some s.now | None ↦ None ]) out.old out.new
+            (elim cycles [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            (elim joint [ Some room ↦ Some (room.old, room.new) | None ↦ None ])
+            result
+    }
+{
+    if out.len() == joints.len() {
+        let mut i = joints.len();
+        while i > 0 {
+            i -= 1;
+            if joints[i].mode > 5 || joints[i].control > 1 {
+                if let Some(joint) = joint {
+                    *joint = MaybeUninit::new(if i < 4294967295 { i as u32 } else { 4294967295 });
+                }
+                return 1;
+            }
+        }
+    }
+    motion_plan_joints(joints, settings, out, cycles, joint)
+}
