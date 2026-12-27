@@ -117,7 +117,7 @@ The folder starts at about 10 GB and grows with every change that is built. Baze
 container. So delete now and then what no build has used for two weeks, while none runs. What is missing is proved again.
 
 ```sh
-export RATTLE_DISK_CACHE=$HOME/rattle-disk-cache   # as above, or another volume is cleaned
+export RATTLE_DISK_CACHE=${RATTLE_DISK_CACHE:-$HOME/rattle-disk-cache}   # the folder that the build used
 docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
 ```
 

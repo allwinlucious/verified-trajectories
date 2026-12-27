@@ -13,7 +13,8 @@ explicit test for a duration, and the touch criterion without the quartic. With 
 
 **Status.** The solver is the crate [`rattle/position_jerk_directional`](../rattle/position_jerk_directional/NOTES.md),
 proved for every input with no axiom and no unproved module. It has a text program of its own, and the motion
-library calls it for joints whose limits differ by direction. [Proof status](#proof-status) lists what is proved and what is tested.
+library calls it to plan a position for a joint whose limits differ by direction.
+[Proof status](#proof-status) lists what is proved and what is tested.
 
 ## Accepted input range and errors
 

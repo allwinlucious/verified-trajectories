@@ -58,10 +58,10 @@ endpoints alone. For instance, with `a0 = af = A = J = 1` and `v0 = vf = 0`,
 any `0 < T < 4` forces positive velocity change by integrating
 `max(1 − t, 1 − (T − t))`.
 
-The Lean proof works over all Lipschitz accelerations: steps 1 and 3 are proved
-in [`Recovery.lean`](../lean/Trajectories/Recovery.lean), and
-[`PositionJerkGeneral1D.lean`](../lean/Trajectories/PositionJerkGeneral1D.lean)
-applies them.
+The Lean proof works over all Lipschitz accelerations. Step 1 is proved in
+[`Recovery.lean`](../lean/Trajectories/Recovery.lean), step 2 in
+[`PositionJerkGeneral1D.lean`](../lean/Trajectories/PositionJerkGeneral1D.lean), and step 3 in `Recovery.lean` and
+[`Directional.lean`](../lean/Trajectories/Directional.lean).
 
 1. Extend each acceleration constantly beyond both ends. The space of
    globally bounded, J-Lipschitz controls is closed in the compact product
@@ -76,11 +76,12 @@ applies them.
    `(D − L)/(U − L)` on the upper one if `L < U`. Integration is affine and
    the three bounds are convex. This proves the envelope test in both
    directions (`exists_motion_iff`).
-3. Remove the start and reversed target accelerations by the two ramps
-   above. Join their zero-acceleration ends with a
-   [motion of jerk-limited moving states](position-jerk-state-1dof.md) covering the remaining signed
-   displacement. This supplies a finite feasible time. Closedness and the
-   lower bound give attainment and optimality (`fastest_isLeast`).
+3. Take the start acceleration off and stop, wait, cover the remaining signed
+   displacement from rest to rest, reach the velocity from which a ramp of the
+   acceleration to `af` ends at `vf`, and take that ramp. So every long enough
+   time is feasible (`Recovery.eventually_motion`). Closedness and the lower
+   bound give attainment and optimality (`Recovery.fastest_isLeast`, which
+   `fastest_isLeast` applies).
    When `a0 = af = 0`, the admissible set is exactly that of jerk-limited moving states, so the two
    least times agree (`tStar_zero_accel`).
 
