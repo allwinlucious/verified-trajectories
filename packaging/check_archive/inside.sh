@@ -26,7 +26,7 @@ case $1 in
   library) documented docs/library.md "## Build it" 1 "//ffi:motion_shared" ;;
   usage)  # the program in the README prints what it says
     awk '/^```python/ { code = 1; next } /^```/ { code = 0 } code' README.md > build/usage.py
-    awk '/^## Usage/ { here = 1 } here && /^```$/ && ++k == 2 { code = 1; next } /^```/ { code = 0 } code' README.md > build/usage.txt
+    awk '/^```python/ { here = 1 } here && /^```$/ && ++k == 2 { code = 1; next } /^```/ { code = 0 } code' README.md > build/usage.txt
     docker compose run --rm -T -e PYTHONPATH=python rattle python3 build/usage.py | tee build/usage.out
     [ -s build/usage.txt ] && diff build/usage.txt build/usage.out ;;
   call) documented docs/library.md "## Call it" 1 "examples/library/run.sh" ;;

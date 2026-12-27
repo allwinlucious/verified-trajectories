@@ -37,17 +37,17 @@ Rattle's repository, laid out as they are there; `rattle/NOTICE` in it is about 
 
 ## Download
 
-The archive is for C, C++ and Rust, the wheel for Python. Leave out the one that you do not need:
+The archive is for C, C++ and Rust, the wheel for Python. For each one that you need:
 
 ```sh
+file=motion-0.1.0-linux-x86_64.tar.gz    # or verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
 from=https://github.com/allwinlucious/verified-trajectories/releases/download/v0.1.0
-curl -fLO "$from/motion-0.1.0-linux-x86_64.tar.gz"
-curl -fLO "$from/verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl"
+curl -fLO "$from/$file"
 curl -fLO "$from/SHA256SUMS"
-sha256sum -c --ignore-missing SHA256SUMS
+grep -F "$file" SHA256SUMS | sha256sum -c -
 ```
 
-The last command says `OK` for each file that is there. It finds a damaged download. It does not show who made the files, since the sums come from the same page.
+The last command has to say `OK` after the name of the file. It finds a missing or damaged download. It does not show who made the file, since the sums come from the same page.
 
 ## Install
 
@@ -91,9 +91,11 @@ rustc --edition 2021 app.rs -L "$M/lib" -C link-arg=-Wl,-rpath,"$M/lib" -o app
 Python 3.9 or newer, from the file (do not ask an index for it by name):
 
 ```sh
-python3 -m venv venv
-venv/bin/pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+python3 -m venv venv && . venv/bin/activate
+pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
 ```
+
+`python3` finds the library while the environment is active: run `. venv/bin/activate` again in each new shell.
 
 ## First move
 

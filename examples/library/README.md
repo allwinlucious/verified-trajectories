@@ -18,7 +18,7 @@ Not a robot: short programs that call the [`motion` library](../../docs/library.
 | <picture><source media="(prefers-color-scheme: dark)" srcset="../media/library/10-dark.png"><img src="../media/library/10-light.png" width="300" alt="The velocity of an accepted move that arrives at 1.5 m/s, under the limit of 2 m/s, and the refused target of 3 m/s above it."></picture> | 10. What an error says | [10_errors.py](10_errors.py) | [10_errors.cpp](10_errors.cpp) |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="../media/library/11-dark.png"><img src="../media/library/11-light.png" width="300" alt="The positions of three joints as dots, one for every 100th control cycle. All arrive after 1.28 s."></picture> | 11. Vectors of Eigen or of your own type |  | [11_vectors.cpp](11_vectors.cpp) |
 
-[Download](../../docs/install.md#download) and [install](../../docs/install.md#install) the library, then run one from this folder. `M` is the unpacked archive; Eigen is only for the last one, here where Debian and Ubuntu put it:
+[Download](../../docs/install.md#download) and [install](../../docs/install.md#install) the library, then run one from this folder, for Python with the environment active in which the wheel is installed. `M` is the unpacked archive; Eigen is only for the last one, here where Debian and Ubuntu put it:
 
 ```sh
 python3 01_one_joint.py

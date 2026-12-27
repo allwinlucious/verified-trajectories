@@ -67,19 +67,17 @@ Each solver goes through the same steps:
 | [`packaging/`](packaging/) | what builds and checks a release |
 | [`tools/`](tools/) | measurements, figures and helpers |
 
-## Install
+## Usage
 
-For Python, on x86-64 Linux:
+For Python 3.9 or newer, on Linux with glibc 2.34 or newer and an [x86-64-v3 processor](docs/install.md#platform-limits):
 
 ```sh
 curl -fLO https://github.com/allwinlucious/verified-trajectories/releases/download/v0.1.0/verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
-python3 -m venv venv
-venv/bin/pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+python3 -m venv venv && . venv/bin/activate
+pip install --no-index ./verified_trajectories_motion-0.1.0-py3-none-manylinux_2_34_x86_64.whl
 ```
 
-[The install guide](docs/install.md) has the checksums, the archive for C, C++ and Rust, and what the machine has to be.
-
-## Usage
+[The install guide](docs/install.md) has the checksums and the archive for C, C++ and Rust.
 
 ```python
 """Plan the fastest 1 m move from rest to rest, then sample it half a second in."""
