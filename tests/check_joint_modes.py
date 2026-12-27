@@ -20,7 +20,7 @@ Ruckig is used through its public interface, with one synchronization and one co
 motion of a joint by itself, and that of joints on a line, is only one, so its states are compared at several times. Of a group that is
 only to arrive together, the duration is compared.
 
-Three things that Ruckig does otherwise are told apart by its own answer, counted, and not compared (docs/ruckig-comparison.md,
+Three things that Ruckig does otherwise are told apart by its own answer, counted, and not compared (docs/performance.md,
 "The modes of several joints"): it leaves the line between two points at rest, it stretches a group to the end of a longer joint
 outside it, and it gives some joints that are off the position 0.
 """

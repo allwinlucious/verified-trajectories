@@ -1,7 +1,7 @@
 -- Locks what the Lean theorems say. Run from lean/:
 --   lake env lean scripts/Statements.lean                          fails if statements.txt is out of date
 --   LEAN_STATEMENTS=update lake env lean scripts/Statements.lean   rewrites statements.txt
--- What it records, and what it does not guarantee, is in docs/lean-gates.md. It reads the compiled
+-- What it records, and what it does not guarantee, is in docs/reproduce.md. It reads the compiled
 -- environment, not the source text. scripts/test_statements.sh tests it.
 import Trajectories
 import Lean

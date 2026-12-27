@@ -516,7 +516,7 @@ def check_line(joints, words, answers=None, reference=None, seen=None):
 # --- cases -----------------------------------------------------------------------------------------------
 
 GAP = (0., 0., 1., 0., 1., -2., 4., -1., 2., 1.)           # durations: 0 s, and 4 s and more
-THIRD = (2 / 27, 0., 1., .5, 2., -1., 10., -1., 2., 3.)    # the example of docs/verified-code.md with D rounded: no motion at 1/3 s, 5/3 s and more
+THIRD = (2 / 27, 0., 1., .5, 2., -1., 10., -1., 2., 3.)    # the example of docs/trust.md with D rounded: no motion at 1/3 s, 5/3 s and more
 ALONE = (.5, 1., 0., 2.5, 9., -1., 10., -9., 10., 27.)     # 1/3 s alone, which is no binary64 number, then 0.8816 s and more
 SHORT = (.25, 0., 0., 0., 0., -1., 2., -1., 2., 1.)        # from rest to rest, 2 s and more
 LEVEL = (1., 0., 0., 0., 0., -1., 1., -1., 1., 1.)         # equal limits, 3.17 s and more

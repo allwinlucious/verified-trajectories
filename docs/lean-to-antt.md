@@ -12,6 +12,18 @@ returned duration. `Accurate` bounds their absolute difference, including
 underflow. The sections below say why the motion models agree. Checking that
 correspondence still takes a human reader.
 
+## How a solver is built
+
+1. **[The specification](../spec/motion.md)** says in words what the solver has to do.
+2. **Lean:** the theorems of [`lean/Trajectories/`](../lean/Trajectories/) are about real numbers, separately from any code.
+3. **AnTT and Rattle:** every crate of [`rattle/`](../rattle/) has the same layout: `src/` (the code and its contracts), `specs/`
+   (the definitions the contracts use) and `proofs/` (AnTT, checked by the build).
+4. **Binary:** the compiler checks the proof and only then emits machine code.
+
+This page is about the step from 2 to 3 for six of the solvers. What each crate promises is in
+[What is proved, crate by crate](trust.md#what-is-proved-crate-by-crate), and what this step leaves to trust in
+[The step from Lean to Rattle](trust.md#the-step-from-lean-to-rattle).
+
 ## velocity
 
 Lean integrates a bounded acceleration. AnTT takes a velocity path and
