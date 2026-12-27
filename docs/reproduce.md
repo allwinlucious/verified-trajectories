@@ -343,9 +343,8 @@ RATTLE_DISK_CACHE="${RATTLE_DISK_CACHE:?set it to the folder that your builds us
   docker compose run --rm rattle find /disk-cache -type f -mtime +14 -delete
 ```
 
-On a remote x86-64 Linux host the same commands prove and build [`rattle/`](../rattle/). To check a built program, run it on its cases,
-`rattle/bazel-bin/velocity/velocity_cli < build/cases.txt > build/results.txt`, and check its output with
-`tests/checks/check.py velocity build/cases.txt build/results.txt --strict`.
+On a remote host, [`tools/prove_job.sh`](../tools/prove_job.sh) proves and builds [`rattle/`](../rattle/) and runs the binary on `cases.txt`. Check its output with
+`python3 tests/checks/check.py velocity build/cases.txt results.txt --strict`.
 
 [`tests/checks/check_moving_axes_general.py`](../tests/checks/check_moving_axes_general.py) makes the cases for `moving_axes_general` (`cases`), checks its answers and how often it needs exact numbers (`check`) and compares the common
 durations with Ruckig's (`sync`, `against`). [`tests/checks/check_fixed_duration_general.py`](../tests/checks/check_fixed_duration_general.py) does the first two for `fixed_duration_general`. [`tests/checks/check_moving_directional.py`](../tests/checks/check_moving_directional.py) makes the cases for joints with a limit for each direction (`cases`), writes the requests for one joint and for equal limits that its check compares with (`joints`, `equal`), and checks the answers (`check`). The [workflow](../.github/workflows/rattle.yml) has the commands.
@@ -414,8 +413,8 @@ other libraries solve the problem. This is the brief, so anyone can see what was
 - [`CLAUDE.md`](../CLAUDE.md), the rules of this repository.
 - Rattle's two guides, [`rattle`](../.claude/skills/rattle/SKILL.md) and [`antt`](../.claude/skills/antt/SKILL.md),
   and Rattle's own repository at the pinned commit, for its guide, reference and examples.
-- A compiler built by [`tools/bootstrap_job.sh`](../tools/bootstrap_job.sh), and the `rattle` Docker service
-  to prove with, locally or on a remote x86-64 Linux host.
+- A compiler built by [`tools/bootstrap_job.sh`](../tools/bootstrap_job.sh), and two ways to prove: the `rattle` Docker
+  service, locally, or [`tools/prove_job.sh`](../tools/prove_job.sh) on a remote x86-64 Linux host.
 - The case generator and the strict checker for its program, in [`tests/`](../tests/).
 
 ### What the implementer does not get
@@ -427,8 +426,7 @@ other libraries solve the problem. This is the brief, so anyone can see what was
 
 ### The brief
 
-As the first crate got it, with the paths of that time. Each problem had a page of its own then, this one [`spec/velocity-1dof.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/velocity-1dof.md), and
-[`jobs/prove_job.sh`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/jobs/prove_job.sh) proved a crate on a remote host:
+As the first crate got it. Each problem had a page of its own then, this one [`spec/velocity-1dof.md`](https://github.com/allwinlucious/verified-trajectories/blob/848d6b46/spec/velocity-1dof.md):
 
 > Implement `spec/velocity-1dof.md` in Rattle, in a crate in `rattle/`: the functions `fastest` and
 > `with_duration` with contracts that state the spec's phase 1 guarantees, proofs that Rattle checks, and

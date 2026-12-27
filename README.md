@@ -62,7 +62,7 @@ Each solver goes through the same steps:
 | [`statements/`](statements/) | what is proved about each crate, for reading |
 | [`include/`](include/), [`python/`](python/) | the C and C++ headers, and the Python package |
 | [`examples/`](examples/) | short programs that use the library, and the robot demos |
-| [`tests/`](tests/) | `checks`: exact checkers of the solvers and the library; `unit`: the tests of those checkers and of the tools; `random`: random tests; `interfaces`: tests from C, C++ and Rust; `attacks` and `refused`: wrong programs that the contracts have to refuse; `programs`: a test program that counts memory requests; `ruckig`: the same inputs given to Ruckig |
+| [`tests/`](tests/) | `checks`: exact checkers of the solvers and the library; `unit`: the tests of those checkers and of the tools; `random`: random tests; `interfaces`: tests from C, C++ and Rust; `attacks` and `refused`: programs, most of them wrong, that show what the contracts admit and refuse; `programs`: a test program that counts memory requests; `ruckig`: the same inputs given to Ruckig |
 | [`docs/`](docs/) | the pages, with their pictures in `media` and the raw measurements in `data` |
 | [`packaging/`](packaging/) | what builds and checks a release |
 | [`tools/`](tools/) | measurements, figures and helpers |
