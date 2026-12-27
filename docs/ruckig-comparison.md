@@ -115,10 +115,7 @@ The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of
 ## Known differences that the checks accept
 
 `tests/check.py PROGRAM CASES RESULTS --oracle --strict` compares Ruckig with the least time of the problem itself, on the
-generated cases. It fails on a difference that is neither in this list nor within its tolerance. For the durations of
-position control, except in a given duration, and of synchronized axes that is 1,000 units of `2⁻⁵²`, far more than
-the differences seen, so a run that passes does not show the agreement of the table: that column is the largest
-difference of this run. The counts are from a run on x86-64 on 2026-12-27.
+generated cases. It fails on a difference that is neither in this list nor within its tolerance. For durations that is 2 units of `2⁻⁵²` for velocity, 4 for the two problems `scurve` and `velocity_state` (velocity with a jerk limit) and for position from rest to rest without one, a relative `1e-10` for a given duration, and 1,000 units for the other rows. That is more than the differences seen, so a run that passes does not show the agreement of the table: that column is the largest difference of this run. The counts are from a run on x86-64 on 2026-12-27.
 
 | Problem | Cases | Largest difference otherwise | Known differences |
 |---|---:|---|---:|
