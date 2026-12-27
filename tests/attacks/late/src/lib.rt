@@ -2,15 +2,15 @@
 #![dialect(Rust)]
 
 // Planners that raise the limits where a start misses one by its rounding, and do it wrongly: without need, further than the least raise,
-// and beyond the cap. The library's rule is in spec/library-and-online-loop.md, "A start that misses a limit by its rounding".
+// beyond the cap, and for a start acceleration that is not read. The library's rule is in spec/library-and-online-loop.md, "A start that misses a limit by its rounding".
 
 pub mod wrong;
 
 #[cfg(test)]
 mod tests {
-    use super::wrong::{above, group_above, group_largest, group_needless, largest, marked, needless};
+    use super::wrong::{above, group_above, group_heeds, group_largest, group_needless, heeds, largest, marked, needless};
     use group_motion::group::{Pace, Plan};
-    use group_motion::line::{Fault, Member};
+    use group_motion::line::{Error as Refusal, Fault, Member};
     use group_motion::raise::arrange;
     use motion::input::{Control, Error, Input, Limits, State};
     use motion::plan::plan;
@@ -91,6 +91,30 @@ mod tests {
         wide = late();
         wide.limits.a_max = 999999999.9998;
         assert_eq!(of(plan(&wide)).0, JERK + 3);
+    }
+
+    // Without a jerk limit, at the speed 0, whatever the start acceleration is: 7000 s and one rounding step to a target in motion.
+    fn unread(a: f64) -> Input {
+        Input {
+            control: Control::Position,
+            current: State { p: 0.0, v: 0.0, a },
+            target: State { p: 6999.500000000001, v: 1.0, a: 0.0 },
+            limits: Limits { v_max: 1.0, a_max: 1.0, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 },
+        }
+    }
+
+    #[test]
+    fn an_acceleration_that_is_not_read() {
+        for a in [0.0, -0.0, 1.0, -1e300, f64::INFINITY, f64::NAN] {
+            assert!(matches!(plan(&unread(a)), Err(Error::TrajectoryDuration)));
+            let still = [Member { input: quick(), line: false }, Member { input: unread(a), line: false }];
+            assert!(matches!(arrange(&still, Pace::Fastest), Err(f) if matches!(f.error, Refusal::TrajectoryDuration)));
+        }
+        for a in [1.0, -1e300, f64::INFINITY, f64::NAN] {
+            assert!(matches!(heeds(&unread(a)), Ok(tr) if tr.lim == 1.0f64.to_bits() + 1));
+            let still = [Member { input: quick(), line: false }, Member { input: unread(a), line: false }];
+            assert_eq!(first(&group_heeds(&still, Pace::Fastest)).0, JERK + 1);
+        }
     }
 
     // The jerk limit that the motion of the first joint carries, and the common duration.
