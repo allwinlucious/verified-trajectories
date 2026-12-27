@@ -295,8 +295,8 @@ def cases():
 
 
 def read_cases(text):
-    """{id: kind} of the lines that `cases` wrote, and failures."""
-    kinds, failures = {}, []
+    """{id: kind} of the lines that `cases` wrote, {id: samples} of those with a way back, and failures."""
+    kinds, samples, failures = {}, {}, []
     for line in text.splitlines():
         fields = line.split()
         if not fields or fields[0].startswith("#"):
@@ -305,13 +305,15 @@ def read_cases(text):
             failures.append(f"case {fields[0]}: no kind of case")
         elif fields[0] in kinds:
             failures.append(f"case {fields[0]}: there twice")
-        elif fields[1] == "back" and not (len(fields) > 2 and fields[-1].isdecimal() and int(fields[-1]) > 0):
+        elif fields[1] == "back" and not (len(fields) == 13 and fields[12].isdecimal() and int(fields[12]) > 0):
             failures.append(f"case {fields[0]}: no number of samples: {line[:80]}")
         else:
             kinds[fields[0]] = fields[1]
+            if fields[1] == "back":
+                samples[fields[0]] = int(fields[12])
     if not kinds:
         failures.append("no cases")
-    return kinds, failures
+    return kinds, samples, failures
 
 
 def read_rows(text):
@@ -335,10 +337,9 @@ def read_rows(text):
 
 def check(case_text, row_text, pinned=PINNED):
     """(failures, {part: its rows that ran}) for the cases and the rows of one run."""
-    kinds, failures = read_cases(case_text)
+    kinds, samples, failures = read_cases(case_text)
     rows, more = read_rows(row_text)
     failures += more
-    samples = {f[0]: int(f[-1]) for f in map(str.split, case_text.splitlines()) if f and kinds.get(f[0]) == "back"}
     expected = set()
     ran = {}
     for name, kind in kinds.items():
