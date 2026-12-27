@@ -34,8 +34,9 @@ and planning, checking, drawing and recording are shared and live in [`shared/`]
 
 [`blender/`](blender/README.md) renders three loops with Blender, planned by the same binaries: the Franka arm in a small
 work cell, [the G1 humanoid](blender/humanoid/README.md) moving crates between two belts, and
-[a Shadow Hand](blender/hand/README.md) that counts. They are joined into the
-picture of the [README](../README.md), as `media/blender-light.gif` and `media/blender-dark.gif`.
+[a Shadow Hand](blender/hand/README.md) that counts. The picture of the
+[README](../README.md), `media/blender-light.gif` and `media/blender-dark.gif`, joins these three loops and then the clip
+of the [delta robot](delta/README.md), rendered in MuJoCo.
 
 ## Run them
 
