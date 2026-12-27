@@ -859,7 +859,8 @@ proved, for `Line` and for a `LimitRange` that only the group has. In C and Pyth
 comes before the errors of planning. In both C calls and in `update` of the Python controller it also comes before a minimum
 duration that is negative or not finite. `plan_joints` in Python is the exception: it refuses a setting that is not a finite
 time above 0 before it reads the joints. In C, of the joints whose mode or control does not exist the first is named, in the
-control loop too. That is proved.
+control loop too, unless there the `cycle` of the settings is neither 0 nor that of the controller: then no joint is named
+(chapter 6). That is proved.
 
 - **Contract:** `joint_modes plan_joints: planned` (`Refusal`, `Fails-at`, `First-leaves`); `group_motion raise::arrange`
   (`First-unasked`); `ffi motion_plan_joints`, `ffi motion_joints_controller_update` (`Unasked`).
