@@ -190,7 +190,7 @@ changing time.
 [`tests/range_test.py`](../tests/range_test.py) (`range position_jerk_general` and `edges position_jerk_general`) runs the built binary
 of [the general solver](position-jerk-general-1dof.md) on moves without end accelerations too, at the edges of the range and
 across it, and judges every answer against that spec with exact fractions: no failures in 27,916 such cases.
-[`tests/stress_states.py`](../tests/stress_states.py) (`aimed position_jerk_state`) puts targets next to every change of shape.
+[`tests/test_found_rows.py`](../tests/test_found_rows.py) asks the targets next to a jump and the least times next to 7000 s again.
 
 [`tests/check.py`](../tests/check.py) (`selftest position_jerk_state`) compares `D` with `D₀` exactly on the
 binary64 inputs, then evaluates the ramp equations and bisects the crossing

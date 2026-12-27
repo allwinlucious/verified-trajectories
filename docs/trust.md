@@ -147,19 +147,13 @@ together, and the comparison is a test.
   the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
   other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
   adapter from the two to a slice is trusted too.
-- **Two crates outside the library are built without their proofs** (`proved = False`). Nothing in `rattle/` depends on them,
-  and they are in no release.
-  - The test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel) counts the requests for
-    memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
-    an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
-    `outside_joints`, `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
-  - [`tools/bindings_trial/velocity_lib`](../tools/bindings_trial/velocity_lib/BUILD.bazel) is a copy of the velocity solver
-    from an early trial of calls from Python and C++. Only that trial uses it.
-- **Trials outside the library rest on axioms**, and CI builds none of them:
-  [`translated/`](../translated/README.md) on two axioms of logic, and
-  [`tools/bindings_trial/verified_loop`](../tools/bindings_trial/verified_loop/BUILD.bazel) on two about the foreign
-  functions that it calls. The crates in `rattle/` use none, which CI
-  [checks](../.github/rattle_proofs.sh).
+- **One crate outside the library is built without its proofs** (`proved = False`). Nothing in `rattle/` depends on it,
+  and it is in no release. The test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel) counts the
+  requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
+  an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
+  `outside_joints`, `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
+- **A trial outside the library rests on axioms**, and CI does not build it: [`translated/`](../translated/README.md) on two
+  axioms of logic. The crates in `rattle/` use none, which CI [checks](../.github/rattle_proofs.sh).
 - Which joint the error `Line` names if several joints are not on the line with its reference, from a start within the limits (`group_motion`) or outside.
 - Two choices after a start outside the limits: which joint leads a line if no joint that can lead starts outside its own limits, and the sign of
   a speed of 0 in the state between the way back and the main part.

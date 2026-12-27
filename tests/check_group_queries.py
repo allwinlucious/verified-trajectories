@@ -1,17 +1,21 @@
 """An exact checker for the questions about a joint among several, and about a speed (spec/library-and-online-loop.md, "The first
 time at a speed", "Questions about a joint of a group" and "The phases of a motion").
 
-    python tests/check_group_queries.py [N] [SEED]
+    python tests/check_group_queries.py [N [SEED [QUERIES_CLI]]]
 
 It plans N calls of `plan_joints`, N / 3 more with infinite limits, N / 3 with a joint whose speed jumps or that a zero limit lets only
-go on and N / 3 whose motions take no time, N single joints and N more under infinite, zero and raised limits, through the shared library MOTION_LIBRARY, asks every motion for its extrema, its phases, its jerk
-at some times and first times, and decides each answer exactly. A motion with a way back into
+go on and N / 3 whose motions take no time, 2 N single joints and N more under infinite, zero and raised limits, through the shared library MOTION_LIBRARY, asks every motion for its extrema, its phases, its jerk
+at some times and first times, and decides each answer exactly.
+Each motion has to be the one that was asked for: its start, its target and its limits. 3 N motions of forged words, and fixed ones at the edges of
+binary64, are asked for their extrema and a first time. The text program QUERIES_CLI has to print the same
+answers for these and for the single joints. A motion with a way back into
 the limits has to refuse all of these but the jerk (spec/start-outside.md). The motion of a joint in a group is spelled here from the words of the plan, by
 spec/group-motion.md: the two rows as check_fixed_duration_general.py has them, cut at the switch times of both. That this is the
 motion that is sampled is checked at some times too. What is decided about the cubics is in check_queries.py.
 """
 import math
 import random
+import subprocess
 import sys
 from collections import Counter
 from fractions import Fraction as Q
@@ -21,7 +25,7 @@ import check_queries as one
 from check_fixed_duration_general import phases as row_phases
 from check_joint_modes import FIXED, Unseen, calls, grouped, line_back
 from check_outside import ROOM
-from common import require
+from common import T_HI, require
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import motion  # noqa: E402
@@ -137,7 +141,12 @@ def outside(given):
 def check_way_back(rng, trajectory, given, tally):
     """A motion with a way back: its start is outside the limits, the jerk counts the way back, and the other questions are
     refused (point 13 of spec/start-outside.md). The way back itself is checked by tests/check_outside.py."""
-    legs = with_way_back(trajectory._raw, legs_of(trajectory))
+    raw = trajectory._raw
+    legs = with_way_back(raw, legs_of(trajectory))
+    if not isinstance(trajectory, motion.GroupTrajectory):
+        landed = tuple(map(one.number, raw.words[:3]))
+        require(not outside((given[0], *landed, *given[4:])), "the way back ends outside the limits")
+        check_own((given[0], *landed, *given[4:]), raw)
     middle = trajectory.sample(trajectory.duration / 2)
     for name, ask in (("extrema", trajectory.extrema), ("phases", trajectory.phases),
                       ("position", lambda: trajectory.first_time_at(middle.p)), ("position", lambda: trajectory.first_time_at(given[4], trajectory.recovery)),
@@ -214,8 +223,59 @@ def owes(given, tr, legs):
     if one.resting(tr) or one.gliding(tr) or one.near(tr, legs) or 0 in given[7:]:  # with a zero limit there is one motion at most, and no jump
         return True
     given = one.widened(given, tr)
-    given = *given[:7], *(min(x, 999999999.0) for x in given[7:9]), given[9]  # what stands in for an infinite limit
-    return one.direct_end(given, tr["row"]) is None
+    return one.direct_end(finite_limits(given), tr["row"]) is None
+
+
+def beside(given, tr, legs):
+    """Whether the phases end where the direct motion does, next to a jump of the least time."""
+    given = finite_limits(one.widened(given, tr))
+    e = one.direct_end(given, tr["row"], tr, legs)
+    return e is not None and one.arrived(given, tr, legs, e)
+
+
+def answers(trajectory, position, after):
+    """The words of the extrema, or None, and the first time at a position, as the library gives them."""
+    try:
+        found = tuple(map(one.word, trajectory.extrema()))
+    except motion.InvalidInput:
+        found = None
+    return found, asked(lambda: trajectory.first_time_at(position, after))
+
+
+def printed(trajectory, position, after):
+    """What queries_cli has to print of the motion after the name of its row."""
+    if trajectory is None:
+        return "unplanned"
+    raw, (found, answer) = trajectory._raw, answers(trajectory, position, after)
+    return " ".join(map(str, (raw.row, raw.flip, *raw.words, *(("ok", *found) if found else ("error",)), *answer)))
+
+
+def check_program(program, asked_rows):
+    """The text program prints the answers of the library: [(row without its name, what it has to print)]. How many differ, as failures."""
+    text = "".join(f"q{n} {row}\n" for n, (row, _) in enumerate(asked_rows))
+    lines = subprocess.run([program], input=text, text=True, capture_output=True, check=True).stdout.splitlines()
+    require(len(lines) == len(asked_rows) > 0, f"{program}: {len(lines)} answers to {len(asked_rows)} rows")
+    return [f"{program}: {line!r} to {row!r}, and the library {wanted!r}"
+            for n, (line, (row, wanted)) in enumerate(zip(lines, asked_rows)) if line != f"q{n} {wanted}"]
+
+
+def of_words(tr):
+    return motion.Trajectory(motion._Trajectory(tr["row"], tr["flip"], tuple(tr[name] for name in one.NAMES[2:])))
+
+
+def check_words(tr, position, after):
+    """What the library answers for any words, also for those that are no motion or no question."""
+    legs, (found, answer) = one.legs(tr), answers(of_words(tr), position, after)
+    if legs is None:
+        require(found is None and answer == (one.ERROR,), "answered for words that are not a motion")
+        return "no motion"
+    wanted = one.extremes(legs)
+    require(found == (None if None in wanted else wanted), f"extrema {found}, not {wanted}")
+    if not math.isfinite(position) or not 0 <= after < math.inf:
+        require(answer == (one.ERROR,), "answered a position or a time that is not a number")
+        return "no question"
+    there = lambda: tr["row"] in (2, 3, 4, 5) and position == one.number(tr["pf"]) and one.near(tr, legs)
+    return one.check_time(legs, Q(position), Q(after), answer, there)
 
 
 def check_at_once(trajectory, given):
@@ -236,6 +296,81 @@ def get_back(joints):
     group = [i for i, joint in enumerate(joints) if grouped(joint)]
     aligned = line_back([joints[i] for i in group])
     return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
+
+
+def check_request(given, words, legs, arrives, line=False):
+    """The planned motion is the one that was asked for: its words have the start and the target of the input, and its phases begin
+    there, end at the target in time and keep the limits. `arrives` says whether they end at the target position. On a line the
+    speed at the start may be off by what the acceleration does in 10⁻¹² s, and the acceleration by what the jerk limit does
+    (spec/group-motion.md, "Who is on the line")."""
+    control, p0, v0, a0, pf, vf, af, v, a, j = given
+    thrown = a == j == math.inf  # the speed jumps at the start and at the end
+    wanted = {"p0": p0, "vf": vf, "af": af} | ({} if thrown else {"v0": v0}) | ({"a0": a0} if j < math.inf else {}) | (
+        {"pf": pf} if control == "position" else {})
+    for name, x in wanted.items():
+        require(words[name] == x, f"{name} is {float(words[name])!r}, not {x!r}")
+    taken = [leg for leg in legs if leg[0] < leg[1]]
+    if not taken:
+        return require(control == "velocity" or p0 == pf, "no motion to a target elsewhere")
+    first, close = taken[0][2], Q(1, 2**40)
+    end, _, speed, push = one.ending(taken)
+    turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in taken for u in [stop - start])
+    bent = sum(abs(6 * c[3]) * (stop - start) for start, stop, c in taken)
+    pace, pushes = one.peak(taken), [abs(2 * c[2] + 6 * c[3] * u) for start, stop, c in taken for u in (0, stop - start)]
+    near = lambda found, x, rate: abs(found - Q(x)) <= (Q(1, 10**12) * (abs(Q(x)) + abs(Q(rate))) if line else 0)
+    require(first[0] == Q(p0) and (thrown or near(first[1], v0, a0 if j < math.inf else 0)), "the phases do not begin at the start")
+    require(j == math.inf or near(2 * first[2], a0, j), "the phases do not begin with the acceleration of the start")
+    require(end <= Q(T_HI) * (1 + close), f"a motion of {float(end)!r} s")
+    require(control == "velocity" or arrives(), "the phases do not end at the target position")
+    require(thrown or abs(speed - Q(vf)) <= close * min(turned, pace), "the phases do not end at the target velocity")
+    if j < math.inf:
+        require(abs(push - Q(af)) <= close * min(bent, max(pushes)), "the phases do not end at the target acceleration")
+    for name, reached, limit in (("speed", pace, v if control == "position" else math.inf), ("acceleration", max(pushes), a),
+                                 ("jerk", max(abs(6 * c[3]) for _, _, c in taken), j)):
+        require(limit == math.inf or reached <= Q(limit) * (1 + close), f"the {name} {float(reached)!r} is above its limit")
+
+
+def finite_limits(given):
+    """The input with the numbers that stand in for an infinite limit of the speed or the acceleration."""
+    return *given[:7], *(min(x, 999999999.0) for x in given[7:9]), given[9]
+
+
+def check_own(given, raw, off=False):
+    """The words and the legs of a motion of one joint, which has to be the one that was asked for."""
+    tr = dict(zip(one.NAMES, (raw.row, raw.flip, *raw.words)))
+    legs = one.legs(tr)
+    require(legs is not None, "a planned motion is not one")
+    wide = one.widened((given[0], *given[1:4], *given[1:4], 0, 0, 0) if off else given, tr)  # a joint that is off stays as it is
+    check_request(wide, {name: Q(one.number(tr[name])) for name in one.NAMES[2:]}, legs,
+                  lambda: one.near(tr, legs) or beside(given, tr, legs))
+    return tr, legs
+
+
+def check_routed(given, raw):
+    """`plan` answers this input, and with the words that its solver has to give. After a way back the input is that of the main part."""
+    if raw.lead:
+        given = (given[0], *map(one.number, raw.words[:3]), *given[4:])
+        control, _, v0, a0, *_, v, a, _ = given
+        require((control == "velocity" or abs(v0) <= v) and abs(a0) <= a, "the way back ends outside the limits")
+    tr = dict(zip(one.NAMES, (raw.row, raw.flip, *raw.words)))
+    one.check_planned(given, tr, one.legs(tr))
+
+
+def ordinary(given):
+    """Whether no limit is zero, and none but that of the jerk infinite: one.solver knows what `plan` does with these."""
+    return 0 not in given[7:] and math.inf not in given[7:9]
+
+
+def planned(given):
+    """The motion of the library for one joint, or None if it refuses one that the specs of the solvers refuse."""
+    try:
+        trajectory = motion.plan(given[1:4], given[4:7], *given[7:], control=given[0])
+        if ordinary(given):
+            check_routed(given, trajectory._raw)
+        return trajectory
+    except motion.Error:
+        require(not ordinary(given) or one.solver(given)[1] is not None and not one.strays(given), "refused an input that can be planned")
+        return None
 
 
 def lifted(limit):
@@ -283,14 +418,14 @@ def check_motion(rng, trajectory, given, tally, off=False, along=False):
             name = "one acceleration"
         target, final, before = (x["pf"] if x["kind"] in (0, 2, 4) else None), x["vf"], x["v0"]
         held, owed = lambda: True, True
+        check_request(given, x, legs, lambda: abs(one.ending(legs)[1] - x["pf"]) <= Q(1, 2**40) * one.peak(legs) * x["t"], x["num"] != x["den"])
         check_samples(rng, trajectory, legs)
         if x["t"] == 0:
             check_at_once(trajectory, given)
             tally["no duration", "jumps" if before != final else "motions"] += 1
     else:
-        tr = dict(zip(one.NAMES, (raw.row, raw.flip, *raw.words)))
-        legs, name = one.legs(tr), "own, one speed" if one.gliding(tr) else f"own, row {tr['row']}"
-        require(legs is not None, "a planned motion is not one")
+        tr, legs = check_own(given, raw, off)
+        name = "own, one speed" if one.gliding(tr) else f"own, row {tr['row']}"
         position = tr["row"] in (2, 3, 4, 5)
         target, final = (Q(one.number(tr["pf"])) if position else None), Q(one.number(tr["vf"]))
         before = Q(given[2])
@@ -465,6 +600,18 @@ OUTSIDE = [
     ("velocity", 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 0.0, 2.0, 10.0),
     ("position", 0.0, -1.5, 0.0, 1.0, 0.25, 0.0, 1.0, 2.0, math.inf),
 ]
+# Refused: a speed limit below zero, and a duration above 7000 s with and without a jerk limit.
+UNPLANNED = [
+    ("position", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 1.0, 1.0),
+    ("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, 1.0),
+    ("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, math.inf),
+]
+# Small moves: 2^-76 is below the cutoff 2^-74 of `position`, so `plan` uses row 2 for it; 2^-60 - 1 is no binary64 number, so a move
+# from rest to rest under a jerk limit uses row 3.
+SMALL = [
+    ("position", 0.0, 0.0, 0.0, 2.0**-76, 0.0, 0.0, 1.0, 1.0, math.inf),
+    ("position", 1.0, 0.0, 0.0, 2.0**-60, 0.0, 0.0, 1.0, 1.0, 1.0),
+]
 # What N = 100 calls and single joints always have of each kind of motion and answer, at least.
 KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, one speed", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4", "own, row 5", "own, row 6")
 LIMITS = "a zero limit", "an infinite limit", "a raised limit", "a speed jump", "no duration", "a way back"
@@ -483,8 +630,23 @@ def missing(tally, count):
     return out + ([f"only {planned} motions"] if planned < 2 * count else [])
 
 
-def check(count, seed):
-    rng, tally, failures = random.Random(seed), Counter(), []
+def check(count, seed, program=None):
+    rng, tally, failures, rows = random.Random(seed), Counter(), [], []
+
+    def alone(given, *questions):
+        """Plans for one joint, checks the first time at the target and the answers to these questions (position, after), and notes the
+        rows that ask the program for the same."""
+        trajectory = planned(given)
+        questions = [(given[4], 0.0), *questions]
+        if trajectory and not trajectory._raw.lead:
+            tr = dict(zip(one.NAMES, (trajectory._raw.row, trajectory._raw.flip, *trajectory._raw.words)))
+            questions.append(one.question(rng, tr))
+            for question in questions:
+                check_words(tr, *question)
+        for position, after in questions:
+            rows.append((" ".join(("plan", given[0], *map(repr, map(float, (*given[1:], position, after))))), printed(trajectory, position, after)))
+        return trajectory
+
     for n, joints in enumerate([*FIXED, *CRUISES, *calls(rng, count), *(opened(rng, joints) for joints in calls(rng, count // 3)),
                                 *(special(rng) for _ in range(count // 3)), *(at_once(rng) for _ in range(count // 3))]):
         # Now and then a longer duration than the least, so that every kind of row is there.
@@ -504,11 +666,15 @@ def check(count, seed):
                 check_jerk_limit(trajectory, joints, i, tally)
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
-    for n in range(2 * count):
+    singles = [(given,) for given in SMALL] + [(single(rng) if n % 2 else open_single(rng),) for n in range(2 * count)]
+    singles += [(given, question) for given, *question in one.planned_cases(rng, count)]
+    for n, (given, *questions) in enumerate(singles):
         try:
-            given = single(rng) if n % 2 else open_single(rng)
-            trajectory = motion.plan(given[1:4], given[4:7], *given[7:], control=given[0])
-        except motion.Error:
+            trajectory = alone(given, *questions)
+        except ValueError as error:
+            failures.append(f"single joint {n}: {error}: {given}")
+            continue
+        if trajectory is None:
             tally["refused", ""] += 1
             continue
         raw = trajectory._raw
@@ -531,10 +697,43 @@ def check(count, seed):
                 check_jerk_limit(trajectory, [joint, rest], i, tally)
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"start outside: {type(error).__name__}: {error}: {given}")
+    for n in range(count // 3):
+        given = one.beside_jump(rng)
+        try:
+            trajectory = alone(given)
+            if trajectory is None:
+                tally["refused", ""] += 1
+            else:
+                check_motion(rng, trajectory, given, tally)
+                check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
+        except (ValueError, OverflowError, AssertionError, motion.Error) as error:
+            failures.append(f"beside a jump: {type(error).__name__}: {error}: {given}")
+    for given, late in (*one.JUMPS, (one.TURNS, 0.0), (one.ENDS, 0.0), (one.LONG, 7000.0)):
+        try:
+            trajectory = alone(given, (given[4], late))
+            check_motion(rng, trajectory, given, tally)
+            check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
+            require(trajectory.first_time_at(given[4], late) is None, "a fixed input next to a jump got the detour")
+        except (ValueError, OverflowError, AssertionError, motion.Error) as error:
+            failures.append(f"next to a jump: {type(error).__name__}: {error}: {given}")
+    for given in UNPLANNED:
+        try:
+            require(alone(given) is None, "planned")
+        except ValueError as error:
+            failures.append(f"what `plan` refuses: {error}: {given}")
+    for tr, position, after in one.forged_cases(rng, 3 * count):
+        rows.append((" ".join(map(str, ("words", *(tr[name] for name in one.NAMES), one.word(position), one.word(after)))), printed(of_words(tr), position, after)))
+        try:
+            tally["forged words", check_words(tr, position, after)] += 1
+        except (ValueError, OverflowError, AssertionError, motion.Error) as error:
+            failures.append(f"forged words: {type(error).__name__}: {error}: {tr} at {position!r} from {after!r} on")
     for (name, kind), amount in sorted(tally.items()):
         print(f"{name:18} {kind:24} {amount}")
     if count >= 100:
         failures += missing(tally, count)
+    if program:
+        failures += check_program(program, rows)
+        print(f"{len(rows)} rows asked of {program}")
     print(f"{len(failures)} failures")
     for failure in failures[:20]:
         print(failure)
@@ -542,6 +741,6 @@ def check(count, seed):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 3:
+    if len(sys.argv) > 4:
         sys.exit(__doc__)
-    sys.exit(0 if check(int(sys.argv[1]) if len(sys.argv) > 1 else 300, int(sys.argv[2]) if len(sys.argv) > 2 else 1) else 1)
+    sys.exit(0 if check(int(sys.argv[1]) if len(sys.argv) > 1 else 300, int(sys.argv[2]) if len(sys.argv) > 2 else 1, *sys.argv[3:]) else 1)

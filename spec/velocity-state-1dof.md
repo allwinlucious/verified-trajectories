@@ -121,8 +121,7 @@ or `|af| = a_max`):
 
 - **Exact math self-test (`python tests/check.py selftest velocity_state`):** on all 20,310 cases, verifies mirror and time-reversal
   symmetry, specialization identities against `Brake` and `Jerk1D`, exact envelope attainment and optimality
-  against `∫ H_T` and `∫ G_T`, explicit 3-phase ramp–hold–ramp profile reconstruction, and checker integrity
-  against empty, truncated, duplicated, unknown, and nonzero-on-zero outputs.
+  against `∫ H_T` and `∫ G_T`, and explicit 3-phase ramp–hold–ramp profile reconstruction.
 - **Comparison against Ruckig (`oracle/ruckig` `vstate` kind, velocity interface, one DoF):**
   - Across 20,307 of 20,310 cases, Ruckig's duration agrees with `T*` within **1.82 ulp** relative to
     `T* + (|a0| + |af|) / j_max`, and every case reaches `(vf, af)` within `1e-8`.

@@ -115,7 +115,8 @@ wrong programs that they refuse.
 [`tests/check_queries.py`](../../tests/check_queries.py) spells the phases itself in exact fractions and finds the answers another way:
 the turning points as numbers `A + B √d`, compared exactly, and the first time by counting roots (Sturm). For inputs to
 `plan` it also checks that the words belong to the input and end at its target, and it counts a refusal as a
-failure unless `plan`'s own rules ask for it. The program `queries_cli` agrees with it on all 3,439 generated cases (run on 2026-12-26):
+failure unless `plan`'s own rules ask for it. [`tests/check_group_queries.py`](../../tests/check_group_queries.py) asks the library and `queries_cli` with it.
+The program agrees with it on all 3,439 generated cases of 2026-12-26:
 2,125 of trajectory words, forged ones included, in units of time and length from `2⁻²⁴⁰` to `2²⁴⁰`, and 1,314 inputs to `plan`,
 200 of them small moves under limits up to 10⁹ and 309 with a target next to the end of a direct motion. `plan` answers 1,289 of these and refuses 25,
 each by its rules. The program plans as the library does, with [`outside::plan`](../outside/src/plan.rt), so 7 of the 1,289 start outside the limits and first

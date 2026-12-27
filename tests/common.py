@@ -22,7 +22,6 @@ OPT_ULPS = 2
 U = Q(1, 2**53)
 EPS = Q(8, 2**52)
 ETA = Q(1, 2**1074)
-EPS_STATE = Q(1, 2**52)
 POSITION_PEAK, PJERK_PEAK = 1 + 8*U, 1 + 5*U
 POSITION_STILL = Q(1) / 2**74  # below this, rattle/position may miss a distance by as much if a duration is requested
 INVALID, TOO_LONG = "ErrorInvalidInput", "ErrorTrajectoryDuration"
@@ -892,7 +891,6 @@ def pjgeneral_t_star(d, v0, a0, vf, af, v, a, j):
         return Decimal(0)
     return min(t for sign in (1, -1) for t in upper_times(
         sign*d, sign*v0, sign*a0, sign*vf, sign*af, v, a)) / j
-
 
 
 # Its binary: exact enclosures of T* from integer polynomial signs, independent of the solver's search.

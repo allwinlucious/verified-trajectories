@@ -3,15 +3,19 @@ import contextlib
 import io
 import math
 import random
+import tempfile
 import unittest
 from collections import Counter
 from fractions import Fraction as Q
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import patch
 
 import check_group_queries as checker
 import check_queries as one
-from check_group_queries import ANSWERS, FIELDS, KINDS, LIMITS, OUTSIDE, check_jerk_limit, check_motion, cut, missing, motion, outside, owes, shared_legs, speeds_of
+from check_group_queries import (ANSWERS, FIELDS, KINDS, LIMITS, OUTSIDE, check_jerk_limit, check_motion, check_own, check_program, check_request,
+                                 check_routed, check_words, cut, missing, motion, outside, owes, planned, shared_legs, speeds_of)
 
 
 def shared(**changes):
@@ -100,12 +104,15 @@ class Jerks(unittest.TestCase):
         given = ("position", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)
         for kind in (self.ramp, self.own):
             with (self.subTest(kind.__name__),
-                  patch.multiple(checker, FIXED=[joints], CRUISES=[], OUTSIDE=[given], check_motion=lambda *_: None, calls=lambda rng, n: [], special=lambda rng: joints,
-                                 at_once=lambda rng: joints, single=lambda rng: given, open_single=lambda rng: given),
+                  patch.multiple(checker, FIXED=[joints], CRUISES=[], OUTSIDE=[given], SMALL=[], UNPLANNED=[], check_motion=lambda *_: None, calls=lambda rng, n: [],
+                                 special=lambda rng: joints, at_once=lambda rng: joints, single=lambda rng: given, open_single=lambda rng: given,
+                                 planned=lambda _: kind(), check_words=lambda *_: "", printed=lambda *_: ""),
+                  patch.multiple(one, JUMPS=[(given, 0.0)], TURNS=given, ENDS=given, LONG=given, beside_jump=lambda rng: given, planned_cases=lambda rng, n: [(given, 1.0, 0.0)] * n,
+                                 forged_cases=lambda rng, n: [], question=lambda rng, tr: (1.0, 0.0)),
                   patch.object(motion, "plan", lambda *_, **__: kind()), patch.object(motion, "plan_joints", lambda group, **_: [kind() for _ in group])):
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertFalse(checker.check(3, 1))
-                for place in ("call 0, joint 0", "call 0, joint 1", "single joint 0", "single joint 1", "start outside"):
+                for place in ("call 0, joint 0", "call 0, joint 1", "single joint 0", "single joint 1", "single joint 8", "start outside", "beside a jump", "next to a jump"):
                     self.assertRegex(out.getvalue(), f"{place}: ValueError: the jerk 2.0 past its limit")
 
     def test_a_raise_is_1024_numbers(self):
@@ -156,7 +163,7 @@ class Asked:
 
 
 class WayBack(unittest.TestCase):
-    OUT = ("position", 0.0, 2.0, 0.0, 1.5, 1.0, 0.0, 1.0, 1.0, math.inf)
+    OUT = ("position", 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, math.inf)
 
     def test_the_questions_have_to_be_refused(self):
         check_way = lambda *how: check_motion(random.Random(1), Asked(*how), self.OUT, Counter())
@@ -181,6 +188,159 @@ class WayBack(unittest.TestCase):
                       ("position", 0, 9.0, 1.0, 1, 0, 0, inf, 1.0, 1.0), ("position", 0, 0.5, 9.0, 1, 0, 0, inf, inf, 1.0),
                       ("position", 0, 2.0, 0, 1, 0, 0, 1.0, 0.0, 1.0)):
             self.assertFalse(outside(given), given)
+
+
+class Requests(unittest.TestCase):
+    """A motion can be right in itself and not be the one that was asked for."""
+    GIVEN = ("position", 0.0, 0.0, 0.0, 1.75, 0.0, 0.0, 0.5, 1.0, math.inf)
+
+    def check(self, given=GIVEN, **changes):
+        x = shared(**{"pf": Q(7, 4), **changes})
+        legs = shared_legs(x)
+        check_request(given, x, legs, lambda: one.ending(legs)[1] == x["pf"])
+
+    def test_wrong_motions_are_refused(self):
+        self.check()
+        still = dict(t=Q(0), l0=Q(0))
+        for reason, changes in (("no motion to a target elsewhere", still), ("pf is", {"pf": Q(0), **still}), ("p0 is", {"p0": Q(1)}),
+                                ("v0 is", {"v0": Q(1)}), ("vf is", {"vf": Q(1)}), ("end at the target position", {"l0": Q(1, 4)}),
+                                ("begin at the start", {"rv": Q(1, 4)})):
+            with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
+                self.check(**changes)
+        for place, reason in ((7, "speed"), (8, "acceleration")):
+            tight = [*self.GIVEN]
+            tight[place] *= 0.99
+            with self.subTest(reason), self.assertRaisesRegex(ValueError, f"the {reason} .* above its limit"):
+                self.check(tight)
+
+    def own(self, given, **words):
+        """A motion of one joint with these words, as the library hands it over."""
+        tr = dict.fromkeys(one.NAMES, 0) | {name: x if name in ("row", "flip") else one.word(x) for name, x in words.items()}
+        return SimpleNamespace(row=tr["row"], flip=tr["flip"], lead=0, words=[tr[name] for name in one.NAMES[2:]])
+
+    def test_the_duration_and_the_solver(self):
+        rest = lambda far: ("position", 0.0, 0.0, 0.0, far, 0.0, 0.0, 1.0, 1.0, math.inf)
+        # 1 s to the speed 1, along, and 1 s back to rest, in the words of the two solvers without a jerk limit.
+        five = lambda far: self.own(rest(far), row=5, j=1.0, pf=far, w0=1.0, w1=far + 1, w2=1.0)
+        two = lambda far: self.own(rest(far), row=2, j=1.0, pf=far, lim=1.0, w0=1.0, w1=far - 1, w2=1.0)
+        for words in five, two:
+            check_own(rest(6999.0), words(6999.0))
+            with self.assertRaisesRegex(ValueError, "a motion of 1000001.0 s"):
+                check_own(rest(1e6), words(1e6))
+        check_routed(rest(6999.0), five(6999.0))
+        with self.assertRaisesRegex(ValueError, "planned an input that asks for ErrorTrajectoryDuration"):
+            check_routed(rest(1e6), five(1e6))
+        with self.assertRaisesRegex(ValueError, "planned with row 2, not 5"):
+            check_routed(rest(6999.0), two(6999.0))
+
+    def test_the_end_is_judged_by_what_the_motion_changes(self):
+        given = ("velocity", 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 2.0, 1.0)
+        place = dict(row=1, a0=1.0, vf=1.0, af=1.0, j=1.0, w1=1.0)
+        check_own(given, self.own(given, **place))
+        with self.assertRaisesRegex(ValueError, "do not end at the target"):
+            check_own(given, self.own(given, **place, w0=2.0**-42))
+
+    def test_a_change_that_is_taken_back_allows_no_more_at_the_end(self):
+        """The acceleration goes from 1/4 to 5/4 and back, and ends 1.5 * 2^-40 below its target. The speed goes from 1 to -1 and back."""
+        for error, right in ((0.0, True), (1.5 * 2.0**-40, False)):
+            place = dict(a0=0.25, vf=1.5, af=0.25 + error)
+            given = ("velocity", 0.0, 0.0, 0.25, 0.0, 1.5, 0.25 + error, 1.0, 2.0, 1.0)
+            with self.subTest(error=error), contextlib.nullcontext() if right else self.assertRaisesRegex(ValueError, "target acceleration"):
+                check_own(given, self.own(given, row=1, **place, j=1.0, w0=1.0, w2=1.0))
+            given = ("position", 0.0, 1.0, 0.0, 0.0, 1.0 + error, 0.0, 2.0, 1.0, math.inf)
+            with self.subTest(speed=error), contextlib.nullcontext() if right else self.assertRaisesRegex(ValueError, "target velocity"):
+                check_own(given, self.own(given, row=2, flip=1, v0=1.0, vf=1.0 + error, j=1.0, lim=1.0, w0=2.0, w2=2.0))
+
+    def test_a_refusal(self):
+        def refuse(*_, **__):
+            raise motion.InvalidInput("")
+
+        with mock.patch.object(motion, "plan", refuse):
+            self.assertIsNone(planned(("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, math.inf)))
+            for given in (self.GIVEN, OUTSIDE[1]):
+                with self.assertRaisesRegex(ValueError, "refused an input that can be planned"):
+                    planned(given)
+
+    def test_the_phases_begin_with_the_acceleration_of_the_start(self):
+        given = ("position", 0.0, 1.0, 1.0, 0.5, 0.0, -1.0, 2.0, 1.0, 1.0)
+        for start, right in ((1.0, False), (-1.0, True)):
+            words = shared(t=Q(1), rv=Q(1), v0=Q(1), a0=Q(start), pf=Q(1, 2), af=Q(-1))
+            legs = [(Q(0), Q(1), (Q(0), Q(1), Q(-1, 2), Q(0)))]
+            asked = (*given[:3], start, *given[4:])
+            if right:
+                check_request(asked, words, legs, lambda: True)
+                continue
+            with self.assertRaisesRegex(ValueError, "do not begin with the acceleration"):
+                check_request(asked, words, legs, lambda: True)
+
+    def test_the_text_program_has_to_print_the_same(self):
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder, "program")
+            program.write_text("#!/bin/sh\nsed 's/ .*/ never/'\n")
+            program.chmod(0o755)
+            self.assertEqual(check_program(program, [("a", "never"), ("b", "never")]), [])
+            self.assertEqual(len(check_program(program, [("a", "never"), ("b", "at 1")])), 1)
+            program.write_text("#!/bin/sh\nhead -1\n")
+            with self.assertRaisesRegex(ValueError, "1 answers to 2 rows"):
+                check_program(program, [("a", "never"), ("b", "never")])
+
+    def test_a_motion_that_stays_at_the_start_next_to_a_jump(self):
+        given = one.JUMPS[0][0]
+        still = dict.fromkeys(one.NAMES, 0) | {"p0": one.word(1000.0), "j": one.word(1.0), "w1": one.word(5.0)}
+        words = {name: Q(one.number(still[name])) for name in one.NAMES[2:]}
+        with self.assertRaisesRegex(ValueError, "vf is 0.0, not 0.5"):
+            check_request(given, words, one.legs(still), lambda: True)
+        with self.assertRaisesRegex(ValueError, "do not begin at the start"):
+            check_request(given, words | {"v0": Q(1), "pf": Q(given[4]), "vf": Q(1, 2)}, one.legs(still), lambda: True)
+
+
+class Words(unittest.TestCase):
+    """What is asked of any words, against answers that are wrong in one place."""
+
+    def check(self, tr, position, after, first, extrema=None):
+        def answer(found):
+            def ask(*_):
+                if found is None:
+                    raise motion.InvalidInput("")
+                return None if found == "never" else found
+            return ask
+
+        library = SimpleNamespace(extrema=answer(extrema), first_time_at=answer(first))
+        with mock.patch.object(motion, "Trajectory", lambda raw: library):
+            return check_words(tr, position, after)
+
+    def test_past_the_largest_number(self):
+        flies, position, after = next(case for case in one.forged_cases(random.Random(1), 0) if case[1] == 1.75e308)
+        right = tuple(map(one.number, one.extremes(one.legs(flies))))
+        time = one.number(4587366580439587237)
+        self.assertEqual(right, (1.7e308, 0.0, math.inf, 1.0))
+        self.assertEqual(self.check(flies, position, after, time, right), "at")
+        for first, extrema in ((math.nextafter(time, 1), right), ("never", right), (None, right), (time, None),
+                               (time, (*right[:2], 1.75e308, 1.0))):
+            with self.subTest(first=first, extrema=extrema), self.assertRaises(ValueError):
+                self.check(flies, position, after, first, extrema)
+
+    def test_wrong_extrema(self):
+        """Up to 1/2 at 1 s and back to 0 at 2 s."""
+        hump, *_ = next(one.forged_cases(random.Random(1), 0))
+        right = (0.0, 0.0, 0.5, 1.0)
+        self.assertEqual(self.check(hump, 0.5, 0.0, 1.0, right), "at")
+        for wrong in ((-5e-324, 0.0, 0.5, 1.0), (-0.0, 0.0, 0.5, 1.0), (0.0, 1.0, 0.5, 1.0), (0.0, 2.0, 0.5, 1.0), (0.0, 0.0, math.nextafter(0.5, 0), 1.0),
+                      (0.0, 0.0, math.nextafter(0.5, 1), 1.0), (0.0, 0.0, 0.5, math.nextafter(1.0, 2)), None):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "extrema"):
+                self.check(hump, 0.5, 0.0, 1.0, wrong)
+
+    def test_no_motion_and_no_question(self):
+        cases = list(one.forged_cases(random.Random(1), 0))
+        broken = next(case for case in cases if one.legs(case[0]) is None)
+        self.assertEqual(self.check(*broken, None), "no motion")
+        with self.assertRaisesRegex(ValueError, "not a motion"):
+            self.check(*broken, 0.0)
+        hump, *_ = cases[0]
+        right = tuple(map(one.number, one.extremes(one.legs(hump))))
+        self.assertEqual(self.check(hump, math.nan, 0.0, None, right), "no question")
+        with self.assertRaisesRegex(ValueError, "not a number"):
+            self.check(hump, 0.0, -1.0, "never", right)
 
 
 class Runs(unittest.TestCase):

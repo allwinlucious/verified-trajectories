@@ -268,8 +268,6 @@ python -m unittest discover -s tests -p 'test_*.py'
 docker compose run --rm -T ruckig < build/cases_vstate.txt > build/ruckig_vstate.txt
 # py service
 python tests/check.py velocity_state build/cases_vstate.txt build/ruckig_vstate.txt --oracle --strict
-# rattle service
-python3 tests/range_test.py compare velocity_state build/cases_vstate.txt build/results_vstate.txt build/ruckig_vstate.txt
 ```
 
 Results on the built binary, using exact fractions:

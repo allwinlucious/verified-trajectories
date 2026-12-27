@@ -6,7 +6,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_durations import INVALID, TOO_LONG, cases, check_line, for_ruckig, is_plain, nearly, possible_from, read_joint, round_up, written  # noqa: E402
+from check_durations import INVALID, TOO_LONG, cases, check_line, for_ruckig, is_plain, nearly, possible_from, read_joint, round_up, versus, written  # noqa: E402
 
 ONES = (1.0, 1.0, 1.0)
 REST = (2.0, 0.0, 0.0, 0.0, 0.0, *ONES)                    # 4 s: up to the speed limit and down again
@@ -156,6 +156,22 @@ class Checker(unittest.TestCase):
             self.assertEqual(possible_from([gap], Q(t), Q(t)) is not None, open_)
         # 1/3 s is no binary64 number, and the next one is too long.
         self.assertIsNone(possible_from([("sided", (0.5, 1.0, 0.0, 2.5, 9.0, -1.0, 10.0, -9.0, 10.0, 27.0))], 1, 1, Q(1, 3)))
+
+    def test_a_joint_that_begins_later(self):
+        self.assertIsNone(possible_from([REST], Q(0), 5 - Q(1, 10**14), None, [Q(1)]))
+        self.assertIsNotNone(possible_from([REST], Q(5), Q(5), None, [Q(1)]))
+
+    def test_a_shorter_duration_of_ruckig_that_is_possible_needs_a_look(self):
+        """4 s are the least for REST. PASS is possible at 0 s, and again only after two turns."""
+        def look(kind, setting, joint, here, theirs, *ends, status="ok"):
+            return versus(kind, setting, [joint], [status, "1", "1", "0", repr(here)], "0", repr(theirs), *map(repr, ends))[1]
+        self.assertFalse(look("minimum", (0.0,), REST, 4.0, 4.0, 2.0, 0.0, 0.0))
+        self.assertTrue(look("minimum", (0.0,), REST, 5.0, 4.0, 2.0, 0.0, 0.0))
+        self.assertTrue(look("cycles", (0.0, 0.5), REST, 4.5, 4.0, 2.0, 0.0, 0.0))
+        self.assertTrue(look("minimum", (0.0,), REST, 0.0, 4.0, 2.0, 0.0, 0.0, status="ErrorTrajectoryDuration"))
+        self.assertFalse(look("minimum", (4.5,), REST, 5.0, 4.0, 2.0, 0.0, 0.0))        # shorter than the minimum
+        self.assertFalse(look("minimum", (0.0,), REST, 5.0, 4.0, 1.9, 0.0, 0.0))        # beside the target
+        self.assertTrue(look("minimum", (1.0,), PASS, 6.0, 2.0, 0.0, 1.0, 0.0))         # not possible, and no rounding explains it
 
     def test_joints_in_files(self):
         for joint in (("sided", (1.0,) * 10), ("band", (0.0, 4.0, 0.0, 0.0, -1.0, 2.0, 1.0)), REST, ("level", (0.1, 2.0, 0.0, -1.0, 1.0, 1.0)), ("ramp", (0.0, 4.0, 1.0))):

@@ -6,8 +6,8 @@ from decimal import Underflow, localcontext
 from fractions import Fraction
 from pathlib import Path
 
-from check import _t_star_dec, check
-from common import compare_position_jerk_state_time, general_case
+from check import check
+from common import _t_star_dec, compare_position_jerk_state_time, general_case
 
 ZEROS = "0 0 0 0 0 0"
 
