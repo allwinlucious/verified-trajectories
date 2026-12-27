@@ -1,8 +1,8 @@
 """Planning again in every cycle from the rounded sample: which loops arrive, and every answer of motion_replan.
 
-    python tests/stress_replan.py arrive LIBRARY [--moves 200] [--ruckig LOOP]    how many moves arrive, by kind of loop
-    python tests/stress_replan.py change LIBRARY [--moves 200]         loops with motion_replan whose cycle time changes
-    python tests/stress_replan.py check  LIBRARY [--moves 200]         every answer of motion_replan, in loops and out of them
+    python tests/random/stress_replan.py arrive LIBRARY [--moves 200] [--ruckig LOOP]    how many moves arrive, by kind of loop
+    python tests/random/stress_replan.py change LIBRARY [--moves 200]         loops with motion_replan whose cycle time changes
+    python tests/random/stress_replan.py check  LIBRARY [--moves 200]         every answer of motion_replan, in loops and out of them
 
 A fresh loop plans in every cycle from the sample one cycle into the last plan.
 

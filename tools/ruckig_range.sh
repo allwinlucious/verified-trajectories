@@ -20,7 +20,7 @@ trap 'docker image rm -f "$IMAGE" >/dev/null' EXIT
 
 rm -rf "$W" && mkdir -p "$W"
 dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
-  python tests/range_test.py corpus \$p \$c > $W/\$p-\$c.txt; done; done"
+  python tests/random/range_test.py corpus \$p \$c > $W/\$p-\$c.txt; done; done"
 
 # The binaries, in parts that run side by side (exact arithmetic is slow under emulation). position_jerk_general answers the cases `position_jerk_state`.
 dc -e BIN="$BIN" rattle bash -euc "
@@ -62,7 +62,7 @@ done; done
 END
 
 dc py sh -ec "for p in $PROGRAMS; do for c in $CORPORA; do
-  python tests/range_test.py oracle \$p $W/\$p-\$c.txt $W/\$p-\$c.ours $W/\$p-\$c.ruckig --json $W/\$p-\$c.json; done; done
+  python tests/random/range_test.py oracle \$p $W/\$p-\$c.txt $W/\$p-\$c.ours $W/\$p-\$c.ruckig --json $W/\$p-\$c.json; done; done
 python - <<'END'
 import json
 from pathlib import Path

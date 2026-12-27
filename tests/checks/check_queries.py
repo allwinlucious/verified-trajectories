@@ -383,7 +383,7 @@ def strays(given):
 
 def widened(given, tr):
     """The input under the limits that the words show: between a start and a target in motion `plan` may raise each by up to 1024 binary64 numbers.
-    tests/stress_library.py checks that it does so only where that saves time."""
+    tests/random/stress_library.py checks that it does so only where that saves time."""
     control, p0, v0, a0, pf, vf, af, v, a, j = given
     shown, limit = (tr["lim"], a) if tr["row"] == 2 else (tr["j"], j)
     k = shown - word(limit)

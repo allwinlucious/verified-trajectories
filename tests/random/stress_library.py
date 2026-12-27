@@ -1,6 +1,6 @@
 """Stress the shared library through python/motion's C interface: every answer checked in exact arithmetic.
 
-    python tests/stress_library.py LIBRARY [--seconds 50] [--jobs 4] [--seed 1] [--ruckig HARNESS] [--out FILE]
+    python tests/random/stress_library.py LIBRARY [--seconds 50] [--jobs 4] [--seed 1] [--ruckig HARNESS] [--out FILE]
 
 The model here is written from chapters 2 to 4 of spec/motion.md. For each input it says which
 error is due, reads the phases off the trajectory's words, and checks in rational arithmetic: the limits at every
@@ -36,10 +36,10 @@ from collections import Counter
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 import motion  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_recovery  # noqa: E402
 import check_unlimited as open_limits  # noqa: E402
 import stress  # noqa: E402

@@ -1,4 +1,4 @@
-"""Tests of the checker in tests/stress_library.py: it knows the spec's rules and rejects small errors.
+"""Tests of the checker in tests/random/stress_library.py: it knows the spec's rules and rejects small errors.
 
 It needs no library: the trajectories below were recorded from one, and the samples of `Recorded` are computed here."""
 import ctypes
@@ -9,7 +9,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
+sys.path[:0] = [str(Path(__file__).resolve().parent / folder) for folder in ("checks", "random")]
 import stress_library as model
 from common import down, up
 from stress_library import INF, MARK, NAN, Q, motion

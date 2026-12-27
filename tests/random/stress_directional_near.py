@@ -1,14 +1,14 @@
 """The rule next to a jump of the least time, for rattle/position_jerk_directional (spec/motion.md,
 "a target next to a jump").
 
-    python tests/stress_directional_near.py rule SEED N [wide|slow|tight|edge|crest|huge]
+    python tests/random/stress_directional_near.py rule SEED N [wide|slow|tight|edge|crest|huge]
         no program: is the contract's test `jumps` (ported in the checker) true at every listed place of the table
         where the least time jumps, on the side of the jump, and does the least time jump wherever both say so.
         Fails too if no such jump was among the ends
-    python tests/stress_directional_near.py cases SEED N [KIND] > CASES
+    python tests/random/stress_directional_near.py cases SEED N [KIND] > CASES
         targets 1 to 20 binary64 numbers beyond the end of a motion with one ramp each way (ids n...) or beyond a
         crest (ids c...), and that end itself
-    python tests/stress_directional_near.py check CASES RESULTS
+    python tests/random/stress_directional_near.py check CASES RESULTS
         every row is what the spec allows, and wherever the spec allows the short motion for a target beyond the end,
         the row is that motion, beyond a crest as beyond the other motions. A program without the rule answers these
         targets with the detour and fails here, and so does one whose rule does not list crests. Fails too if the
@@ -25,7 +25,7 @@ import sys
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_position_jerk_directional as checker
 import parallel
 import stress_directional_jumps as table

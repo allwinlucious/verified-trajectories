@@ -257,14 +257,14 @@ The other problems (`velocity_state`, `position_state`, `position_jerk_state`, `
 follow the same pattern; the exact commands are the steps of
 [`spec-tests.yml`](../.github/workflows/spec-tests.yml).
 
-The stress tests (`tests/stress*.py`) start programs themselves, so they need Ruckig's test program as a file. Without `--ruckig` they run too and
+The stress tests (`tests/random/stress*.py`) start programs themselves, so they need Ruckig's test program as a file. Without `--ruckig` they run too and
 leave out the comparison. With the crates built ([below](#the-rattle-binaries)):
 
 ```sh
 docker compose build ruckig
 mkdir -p build/stress && id=$(docker create verified-trajectories-ruckig)
 docker cp "$id:/usr/local/bin/ruckig-harness" build/stress/ && docker rm "$id"
-docker compose run --rm rattle python3 tests/stress.py position_jerk_general \
+docker compose run --rm rattle python3 tests/random/stress.py position_jerk_general \
   rattle/bazel-bin/position_jerk_general/position_jerk_general_cli --ruckig build/stress/ruckig-harness
 ```
 
@@ -277,7 +277,7 @@ docker compose -f examples/docker-compose.yml run --rm -T demo sh -c 'cd tests &
   test_library_interface test_joint_modes_checker test_stress_replan test_found_rows test_text_programs'
 ```
 
-`tests/stress_replan.py arrive` takes another program, [`loop.cpp`](../tests/ruckig/loop.cpp); its first lines say how to build it.
+`tests/random/stress_replan.py arrive` takes another program, [`loop.cpp`](../tests/ruckig/loop.cpp); its first lines say how to build it.
 
 ## Figures
 

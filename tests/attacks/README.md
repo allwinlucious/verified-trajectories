@@ -182,7 +182,7 @@ a small move could be left out. The new clauses measure it by the move itself, o
 - position_jerk_general: for a very short move with large end accelerations the error that `precise` allows can be large next
   to the move. Only `found` fixes the answer there, and it is as long as the program.
 - position_jerk_general: next to a jump of `T*` the contract allows the short motion and the detour to the exact target. A program that always
-  takes the detour is not refused; [`stress_direct.py`](../stress_direct.py) fails on it. Next to a single ramp whose acceleration keeps its sign and that ends at no binary64 number,
+  takes the detour is not refused; [`stress_direct.py`](../random/stress_direct.py) fails on it. Next to a single ramp whose acceleration keeps its sign and that ends at no binary64 number,
   and for some targets at or near displacement 0, the contract allows only the detour.
 - velocity_state and position_jerk_directional: the same detour is allowed there. [`long_way`](velocity_state/src/counts.rt) always takes it and is proved to meet
   every clause of `between` of velocity_state: 0.5 s instead of 0.1 s from 1 to 1.015 between the accelerations 0.1 and 0.2.

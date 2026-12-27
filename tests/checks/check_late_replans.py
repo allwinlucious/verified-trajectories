@@ -29,7 +29,7 @@ from fractions import Fraction as Q
 from multiprocessing import Pool
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "random"))
 import check_joint_modes as modes
 import stress_direct
 import stress_library as model

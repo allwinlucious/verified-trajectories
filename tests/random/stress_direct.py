@@ -1,6 +1,6 @@
 """Targets next to the end of every motion at which the least time can jump: which answers are short, and what Ruckig returns.
 
-    python tests/stress_direct.py BINARY [--ruckig HARNESS] [--seeds 1 2 3] [--states 3000] [--rows] [--before OTHER]
+    python tests/random/stress_direct.py BINARY [--ruckig HARNESS] [--seeds 1 2 3] [--states 3000] [--rows] [--before OTHER]
 
 The least time for a displacement can jump at the end of these motions between two end states (docs/math.md, chapter 4):
 

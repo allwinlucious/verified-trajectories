@@ -1,9 +1,9 @@
 """One shared range and optimality-edge test for the built binaries.
 
-    python tests/range_test.py range PROGRAM BINARY [-n N] [--seed S]
-    python tests/range_test.py edges PROGRAM BINARY
-    python tests/range_test.py corpus PROGRAM {ci,wide,edges} [-n N] [--seed S]
-    python tests/range_test.py oracle PROGRAM CASES BINARY_OUT RUCKIG_OUT --json FILE
+    python tests/random/range_test.py range PROGRAM BINARY [-n N] [--seed S]
+    python tests/random/range_test.py edges PROGRAM BINARY
+    python tests/random/range_test.py corpus PROGRAM {ci,wide,edges} [-n N] [--seed S]
+    python tests/random/range_test.py oracle PROGRAM CASES BINARY_OUT RUCKIG_OUT --json FILE
 
 The range mode runs boundary, cap and random cases at the edges of the spec's
 accepted range and checks every row exactly. The edges mode runs the binary64
@@ -25,7 +25,7 @@ from decimal import Decimal, getcontext, localcontext
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import cases
 import check
 from common import (L_LO, PJGENERAL_EXAMPLES, PJGENERAL_SLACK, T_HI, T_LO, WIDE_L_HI, down, general_case, jerk_t_r, jerk_t_star,

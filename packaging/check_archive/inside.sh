@@ -33,7 +33,7 @@ case $1 in
   check-demos) examples/run.sh all --check ;;
   crates) documented docs/reproduce.md "## The Rattle binaries" 1 "//..." ;;
   proofs) documented docs/reproduce.md "## The Rattle binaries" 2 "tests/attacks/run.sh" ;;
-  stress) documented docs/reproduce.md "## The tests" 2 "tests/stress.py" ;;
+  stress) documented docs/reproduce.md "## The tests" 2 "tests/random/stress.py" ;;
   package) documented docs/install.md "## Make the files" 1 "packaging/release.py" ;;
   lean-download)  # it can stand still: docs/reproduce.md says to run it again then
     for _ in 1 2 3 4 5 6; do

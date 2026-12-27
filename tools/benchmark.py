@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests" / "checks"
 BUILD, MEDIA = ROOT / "build", ROOT / "docs" / "media"
 WORK, DATA = BUILD / "readme", ROOT / "docs" / "data" / "readme-figures.json"
-sys.path[:0] = [str(TESTS), str(TESTS.parent)]
+sys.path[:0] = [str(TESTS), str(ROOT / "tests" / "random")]
 import common  # noqa: E402
 
 PHASES = (

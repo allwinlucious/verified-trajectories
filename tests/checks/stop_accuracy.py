@@ -1,6 +1,6 @@
 """How close the stops of `brake` are to the least time and to rest, by exact replay of its answers.
 
-    python tests/range_test.py corpus brake ci > cases.txt      (or wide, edges)
+    python tests/random/range_test.py corpus brake ci > cases.txt      (or wide, edges)
     brake < cases.txt > results.txt
     python tests/checks/stop_accuracy.py cases.txt results.txt [--expect]
 

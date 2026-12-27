@@ -30,7 +30,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "random"))
 import check_durations as durations  # noqa: E402
 import check_group_queries as questions  # noqa: E402
 import check_position_jerk_directional as position  # noqa: E402

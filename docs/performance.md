@@ -686,7 +686,7 @@ are of the current sources, not of the versions above.
     -n 20000 --seed 1 --runs 5 --reps 50 --json benchmark-native.json --plot benchmark-light.png
   ```
 
-- **The stop and velocity,** with the cases of `python tests/range_test.py corpus brake ci` (or `wide`) in a file (since
+- **The stop and velocity,** with the cases of `python tests/random/range_test.py corpus brake ci` (or `wide`) in a file (since
   commit `50a2f31` these include states that slow down already; the tables above are from the inputs before that):
 
   ```sh

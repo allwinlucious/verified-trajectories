@@ -1,4 +1,4 @@
-// Ruckig in a control loop, through its public API only, for tests/stress_replan.py.
+// Ruckig in a control loop, through its public API only, for tests/random/stress_replan.py.
 //
 //   docker build --target build -t ruckig-build tests/ruckig
 //   docker run --rm -v "$PWD":/work -w /ruckig/src/ruckig ruckig-build sh -c \

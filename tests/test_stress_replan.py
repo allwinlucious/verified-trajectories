@@ -1,10 +1,12 @@
-"""The checker of tests/stress_replan.py must refuse wrong versions of motion_replan. Needs the library."""
+"""The checker of tests/random/stress_replan.py must refuse wrong versions of motion_replan. Needs the library."""
 import math
 import os
 import random
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "random"))
 import stress_library as model
 import stress_replan as loops
 

@@ -2,12 +2,12 @@
 chapter 4). Nothing here is a proof: the places and their conditions are derived by hand, and this file compares
 them with the exact reference of the checker (`least_time`, 100 digits) on random pairs of states.
 
-    python tests/stress_directional_jumps.py places SEED N [wide|slow|tight|edge|crest]
+    python tests/random/stress_directional_jumps.py places SEED N [wide|slow|tight|edge|crest]
         at the end of every motion with one ramp each way, and at every crest that the formula gives: is the jump
         on the side that the table says, and how long is the detour
-    python tests/stress_directional_jumps.py blind SEED N [wide|slow|tight|edge|crest]
+    python tests/random/stress_directional_jumps.py blind SEED N [wide|slow|tight|edge|crest]
         scan a range of targets, locate every jump by bisection, and match it with a place of the table
-    python tests/stress_directional_jumps.py examples
+    python tests/random/stress_directional_jumps.py examples
         inputs next to jumps and those of docs/math.md, chapter 4, with their least times
 
 `wide` has speed limits of 60, `tight` of at most 3, `slow` speeds below 0.6. `edge` has what random states never
@@ -30,7 +30,7 @@ import sys
 from fractions import Fraction as Q
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "checks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_position_jerk_directional as checker
 
 

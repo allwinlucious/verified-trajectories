@@ -33,6 +33,7 @@ os.environ["MOTION_LIBRARY"] = str(FOUND)
 
 import motion  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "random"))
 import stress_library as model
 import stress_replan as loops  # noqa: E402
 from test_stress_library import RULES  # noqa: E402
