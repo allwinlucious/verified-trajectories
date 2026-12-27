@@ -4,10 +4,11 @@
 //! be proved. Units: the request's own.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::pair::{add, multiply, sqrt, subtract};
+use pairs::once::{by, double, fused, halve, minus, more, opposite, over, plus as sum, size, times, twofold};
+use pairs::pair::{add, exactly, multiply, sqrt, subtract};
 
-use crate::one_check::{Limits, State, broken, counts, range, sound};
-use crate::twice::{max, min, neg, over, plus, scale, sqr, times};
+use crate::one_check::{Limits, State, KEEPS, broken, counts, range, sound};
+use crate::twice::{max, min, neg, plus, scale};
 use crate::why;
 
 const UNIT: f64 = 1.1102230246251565e-16; // 2^-53
@@ -19,7 +20,7 @@ pub struct Plain {
     pub vf: f64,
     pub top: f64,
     pub a: f64,
-    pub d: f64,
+    pub d: Pair,
     /// (v0^2 + vf^2) / 2 and a d.
     pub half: Pair,
     pub ad: Pair,
@@ -41,6 +42,8 @@ pub struct Ramps {
 pub struct Peak {
     pub time: Pair,
     pub w: Pair,
+    /// The first ramp goes down.
+    pub down: bool,
     pub direct: bool,
     /// The target is next to the end of the one ramp, where the least time jumps.
     pub near: bool,
@@ -58,21 +61,8 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Plain, u
         return Err(why::START);
     }
     let d = two_sum(target.p, -start.p);
-    let half = scale(add(sqr(v0), sqr(vf)), 0.5);
-    Ok(Plain { v0, vf, top, a, d: d.high, half, ad: times(d, a) })
-}
-
-/// The one ramp from v0 to vf.
-#[inline(always)]
-fn ramp(p: &Plain) -> Peak {
-    Peak { time: over(two_sum(max(p.v0, p.vf), -min(p.v0, p.vf)), p.a), w: Pair { high: p.vf, low: 0.0 }, direct: true, near: false }
-}
-
-/// a times how far the target is past the end of the one ramp.
-#[inline(always)]
-fn beyond(p: &Plain) -> Pair {
-    let way = scale(subtract(sqr(p.vf), sqr(p.v0)), 0.5);
-    if p.vf >= p.v0 { subtract(p.ad, way) } else { add(p.ad, way) }
+    let half = add(two_prod(halve(v0), v0), two_prod(halve(vf), vf));
+    Ok(Plain { v0, vf, top, a, d, half, ad: times(d, a) })
 }
 
 /// How far the end of the motion may be off, by its time: the table's row for one joint, or for a joint of a group.
@@ -82,61 +72,130 @@ fn allowed(p: &Plain, most: f64, change: f64, group: bool) -> f64 {
     if group { UNIT * (2.0 * change + p.v0.abs() + p.vf.abs()) } else { UNIT * min(16.0 * most, 8.0 * p.top) }
 }
 
+/// Where the target lies: before or past the end of the one ramp from v0 to vf, or next to it.
+#[derive(Copy, Clone, Drop)]
+pub struct Side {
+    pub up: bool,
+    /// The ramp ends at the target up to a part of the allowed errors.
+    pub direct: bool,
+    pub near: bool,
+    /// Not 0 where doubles cannot tell.
+    pub why: u32,
+}
+
+#[inline(always)]
+fn side(p: &Plain, group: bool) -> Side {
+    let first = by(halve(p.v0), p.v0);
+    let last = by(halve(p.vf), p.vf);
+    let far = minus(p.ad.high, if p.vf >= p.v0 { minus(last, first) } else { minus(first, last) });
+    let all = sum(size(p.ad.high), p.half.high);
+    if size(far) > 7.105427357601002e-15 * all {
+        return Side { up: far > 0.0, direct: false, near: size(far) <= 1.8189894035458565e-12 * all, why: 0 };
+    }
+    beside(p, all, group)
+}
+
+/// The same where one ramp ends next to the target.
+#[inline(never)]
+fn beside(p: &Plain, all: f64, group: bool) -> Side {
+    let first = two_prod(halve(p.v0), p.v0);
+    let last = two_prod(halve(p.vf), p.vf);
+    let off = subtract(p.ad, if p.vf >= p.v0 { subtract(last, first) } else { subtract(first, last) }).high;
+    let change = (p.vf - p.v0).abs();
+    let direct = off.abs() <= 0.75 * allowed(p, max(p.v0.abs(), p.vf.abs()), change, group) * change;
+    let sure = (all >= 1e-200) & (size(off) > 8.077935669463161e-28 * all);
+    Side { up: off > 0.0, direct, near: true, why: if sure { 0 } else { why::TIE } }
+}
+
+/// The one ramp from v0 to vf.
+#[inline(always)]
+fn ramp(p: &Plain) -> Result<Peak, u32> {
+    let down = p.vf < p.v0;
+    let change = if down { two_sum(p.v0, -p.vf) } else { two_sum(p.vf, -p.v0) };
+    let time = if change.high == 0.0 {
+        change
+    } else if change.high >= 1e-100 {
+        over(change, p.a)
+    } else {
+        return Err(why::TIE);
+    };
+    Ok(Peak { time, w: Pair { high: p.vf, low: 0.0 }, down, direct: true, near: false })
+}
+
+/// The motion whose first ramp goes to the side of the target.
+#[inline(always)]
+fn peak(p: &Plain, up: bool, near: bool) -> Result<Peak, u32> {
+    let (ad, back) = if up { (p.ad, two_sum(-p.v0, -p.vf)) } else { (opposite(p.ad), two_sum(p.v0, p.vf)) };
+    let g = add(p.half, ad);
+    let square = two_prod(p.top, p.top);
+    let (w, peaks) = if g.high >= square.high {
+        (exactly(p.top), more(over(subtract(g, square), p.top), double(p.top)))
+    } else {
+        let w = sqrt(g);
+        (w, twofold(w))
+    };
+    let whole = add(peaks, back);
+    // Else the speeds cancel, and too few digits of the time are left.
+    if !((peaks.high >= 1e-60) & (whole.high >= 3.637978807091713e-12 * peaks.high)) {
+        return Err(why::TIE);
+    }
+    Ok(Peak { time: over(whole, p.a), w: if up { w } else { opposite(w) }, down: !up, direct: false, near })
+}
+
 /// The least time, and the speed between the ramps.
 #[inline(always)]
 pub fn least(p: &Plain, group: bool) -> Result<Peak, u32> {
-    let size = p.ad.high.abs() + 2.0 * p.half.high;
-    let change = (p.vf - p.v0).abs();
-    let rough = p.ad.high - 0.5 * change * (p.vf + p.v0);
-    let mut up = rough > 0.0;
-    let near = rough.abs() <= 1.8189894035458565e-12 * size;
-    if rough.abs() <= 7.105427357601002e-15 * size {
-        // One ramp ends next to the target.
-        let off = beyond(p);
-        if off.high.abs() <= 0.75 * allowed(p, max(p.v0.abs(), p.vf.abs()), change, group) * change {
-            return Ok(ramp(p));
-        }
-        if off.high.abs() <= 8.077935669463161e-28 * size {
-            return Err(why::TIE);
-        }
-        up = off.high > 0.0;
+    let at = side(p, group);
+    if at.direct {
+        return ramp(p);
     }
-    let sum = two_sum(p.v0, p.vf);
-    let (ad, sum, s) = if up { (p.ad, neg(sum), 1.0) } else { (neg(p.ad), sum, -1.0) };
-    let g = add(p.half, ad);
-    let square = sqr(p.top);
-    if g.high >= square.high {
-        let rest = subtract(g, square);
-        if rest.high < 0.0 {
-            return Err(why::TIE);
-        }
-        let time = over(add(plus(over(rest, p.top), 2.0 * p.top), sum), p.a);
-        Ok(Peak { time, w: Pair { high: s * p.top, low: 0.0 }, direct: false, near })
-    } else {
-        let w = sqrt(g);
-        Ok(Peak { time: over(add(scale(w, 2.0), sum), p.a), w: scale(w, s), direct: false, near })
+    if at.why != 0 {
+        return Err(at.why);
     }
+    peak(p, at.up, at.near)
 }
 
-/// By how much a ramp of the time t misses the change of the speed from v to w.
+/// 0, or a time of a size at which no product in the check underflows or overflows.
 #[inline(always)]
-fn slip(w: f64, v: f64, a: f64, t: f64) -> f64 {
-    let x = two_sum(w, -v);
-    if x.high < 0.0 { a.mul_add(t, x.high) + x.low } else { a.mul_add(t, -x.high) - x.low }
+fn lasting(x: f64) -> bool {
+    (x == 0.0) | ((x >= 1e-60) & (x < 1e60))
 }
 
 /// Which of the four clauses these words break, as in `one_check::faults`: they last the time `time`, the two ramps are
-/// at the full acceleration, the motion lands on the target, and it keeps the limits.
+/// at the full acceleration, the motion lands on the target, and it keeps the limits. `down`: the first ramp goes down.
 #[inline(always)]
-pub fn faults(p: &Plain, time: Pair, q: &Ramps) -> u32 {
-    let most = max(max(p.v0.abs(), p.vf.abs()), q.w.abs());
-    let ramps = two_sum(q.t1, q.t3);
-    let x = 0.5 * ((p.v0 + q.w) * q.t1 + (q.w + p.vf) * q.t3) + q.w * q.t2;
+pub fn faults(p: &Plain, time: Pair, down: bool, q: &Ramps) -> u32 {
+    let Ramps { t1, t2, t3, .. } = *q;
+    if !(lasting(t1) & lasting(t2) & lasting(t3) & sound(q.w) & lasting(time.high) & (time.high < LONGEST) & (q.w.abs() <= p.top)) {
+        return KEEPS;
+    }
+    let (v0, vf, w, d) = (p.v0, p.vf, q.w, p.d);
+    let back_by = if down { p.a } else { -p.a };
+    let most = max(max(size(v0), size(vf)), size(w));
+    // What a ramp of the full acceleration misses of its change of the speed.
+    let up = two_sum(w, -v0);
+    let back = two_sum(w, -vf);
+    let first = sum(fused(back_by, t1, up.high), up.low);
+    let last = sum(fused(back_by, t3, back.high), back.low);
+    let slip = sum(size(first), size(last));
+    // The time of the words, less the least one.
+    let ramps = two_sum(t1, t3);
+    let left = two_sum(ramps.high, -time.high);
+    let off = sum(sum(left.high, t2), sum(left.low, minus(ramps.low, time.low)));
+    // Twice the way: that at the speed w all the time, less what the ramps lose of it.
+    let fast = double(w);
+    let (x, y, z) = (two_prod(fast, time.high), two_prod(up.high, t1), two_prod(back.high, t3));
+    let s = two_sum(y.high, z.high);
+    let r = two_sum(x.high, -s.high);
+    let lost = sum(sum(fused(up.low, t1, y.low), fused(back.low, t3, z.low)), s.low);
+    let low = sum(sum(fused(fast, sum(time.low, off), x.low), minus(r.low, double(d.low))), -lost);
+    let miss = sum(minus(r.high, double(d.high)), low);
+    let room = minus(min(30.0 * UNIT * most, 15.0 * UNIT * p.top), double(slip));
     broken(
-        (q.time == time.high) & (((ramps.high - q.time) + ramps.low + q.t2).abs() <= 2.0 * UNIT * q.time) & (q.time < LONGEST),
-        slip(q.w, p.v0, p.a, q.t1).abs() + slip(q.w, p.vf, p.a, q.t3).abs() <= 3.75 * UNIT * most,
-        (x - p.d).abs() <= 0.9375 * allowed(p, most, 0.0, false) * q.time,
-        (q.w.abs() <= p.top) & (q.t1 >= 0.0) & (q.t2 >= 0.0) & (q.t3 >= 0.0),
+        (q.time == time.high) & (size(off) <= 1.875 * UNIT * time.high),
+        slip <= 3.75 * UNIT * most,
+        lasting(room) & (size(miss) <= room * time.high),
+        true,
     )
 }
 

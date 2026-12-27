@@ -2,7 +2,7 @@
 
 //! One operation on plain floats, with a bound on what its rounding loses.
 
-use crate::exact::Pair;
+use crate::exact::{Pair, quick_two_sum, two_prod, two_sum};
 
 #[inline(always)]
 #[total]
@@ -29,6 +29,16 @@ pub fn by(a: f64, b: f64) -> f64
     ensures near { specs.Once (specs.product a b) result }
 {
     a * b
+}
+
+/// `a * b + c`, rounded once.
+#[inline(always)]
+#[total]
+pub fn fused(a: f64, b: f64, c: f64) -> f64
+    requires { specs.HasProduct a b × specs.Lossless a b × specs.Upto 1000 c }
+    ensures near { specs.Once (specs.total a b c) result }
+{
+    a.mul_add(b, c)
 }
 
 /// `a` without its sign.
@@ -86,4 +96,35 @@ pub fn twofold(x: Pair) -> Pair
     ensures number { specs.Normal result × (specs.exact result ≡ specs.twice (specs.exact x)) }
 {
     Pair { high: x.high + x.high, low: x.low + x.low }
+}
+
+#[inline(always)]
+#[total]
+pub fn more(x: Pair, y: f64) -> Pair
+    requires { specs.Within 998 x × specs.Upto 998 y }
+    ensures near { specs.SumNear (specs.exact x) (specs.val y) result }
+{
+    let s = two_sum(x.high, y);
+    quick_two_sum(s.high, s.low + x.low)
+}
+
+#[inline(always)]
+#[total]
+pub fn times(x: Pair, y: f64) -> Pair
+    requires { specs.Within 490 x × specs.Upto 490 y }
+    ensures near { specs.TimesNear x y result }
+{
+    let p = two_prod(x.high, y);
+    quick_two_sum(p.high, x.low.mul_add(y, p.low))
+}
+
+#[inline(always)]
+#[total]
+pub fn over(x: Pair, y: f64) -> Pair
+    requires { specs.Within 490 x × specs.Upto 490 y × specs.Off 400 y }
+    ensures near { specs.OverNear x y result }
+{
+    let q = x.high / y;
+    let rest = (-q).mul_add(y, x.high) + x.low;
+    two_sum(q, rest / y)
 }
