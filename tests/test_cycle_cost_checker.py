@@ -9,13 +9,14 @@ CASES = """memory vector 64
 loop-a follow 1 2 3
 loop-b brake 1 2 3
 read-a sample 1 2 3
+way-back-fixed back 0 0 1 0 1 0 0 1 2 10 3
 forged-0 words 1 2 3
 halt-a stop 1 2 3
 plan-a plan 1 2 3
 share-0 share 1 2 3
 share-start-0 share 1 2 3
 """
-KINDS = {"memory": "vector", "loop-a": "follow", "loop-b": "brake", "read-a": "sample", "forged-0": "words",
+KINDS = {"memory": "vector", "loop-a": "follow", "loop-b": "brake", "read-a": "sample", "way-back-fixed": "back", "forged-0": "words",
          "halt-a": "stop", "plan-a": "plan", "share-0": "share", "share-start-0": "share"}
 
 
@@ -33,6 +34,8 @@ def rows(change=None, drop=(), extra=()):
                 n.update(steps=5000)
             if part == "stop":
                 n.update(tried=3)
+            if part in check_cycle_cost.BACK:
+                n.update(calls=(3 if "group" in part else 1)*(1 if "duration" in part else 3))
             if part in ("vector", "plan"):
                 n.update(allocations=1, most=1)
             if change:
@@ -147,7 +150,7 @@ class CycleCostChecker(unittest.TestCase):
         self.assertEqual(len([f for f in failures if "did not run" in f]), len(check_cycle_cost.PINNED))
 
     def test_the_fixed_cases_are_among_the_cases(self):
-        kinds, _ = check_cycle_cost.read_cases("\n".join(check_cycle_cost.cases()))
+        kinds, _, _ = check_cycle_cost.read_cases("\n".join(check_cycle_cost.cases()))
         for name, part in check_cycle_cost.PINNED:
             self.assertIn(part, PARTS[kinds[name]])
 
@@ -200,6 +203,37 @@ class CycleCostChecker(unittest.TestCase):
     def test_an_update_that_planned_fails(self):
         self.assert_fails(rows(set_in("after", code="planned")), "loop-b after: planned")
 
+    def test_a_motion_without_a_way_back_is_no_case_of_one(self):
+        self.assert_fails(rows(set_in("group-back-sample", code="within")), "way-back-fixed group-back-sample: within")
+
+    def test_a_joint_or_a_time_of_a_way_back_that_was_left_out_fails(self):
+        for part, calls in zip(check_cycle_cost.BACK, (1, 3, 3, 3, 9, 9)):
+            for wrong in {1, calls - 1, calls + 1} - {0, calls}:
+                with self.subTest(part=part, calls=wrong):
+                    self.assert_fails(rows(set_in(part, calls=wrong)), f"way-back-fixed {part}: {wrong} calls, not {calls}")
+
+    def test_the_fixed_way_back_has_to_be_answered(self):
+        more = CASES + "way-back-b back 0 0 1 0 1 0 0 1 2 10 3\n"
+        other = [f"way-back-b {part} ok {calls} 0 0 0 0 0 0 900 4000" for part, calls in zip(check_cycle_cost.BACK, (1, 3, 3, 3, 9, 9))]
+        self.assertEqual(self.failures(rows(extra=other), more), [])
+
+        def refused(name, part, n):
+            if part.startswith("group-back"):
+                n.update(code="InvalidInput", calls=0, usual=0, worst=0)
+        self.assert_fails(rows(refused, extra=other), *(f"way-back-fixed {part}: this fixed case was not answered" for part in check_cycle_cost.BACK[3:]), cases=more)
+        self.assert_fails(rows(drop={("way-back-fixed", part) for part in check_cycle_cost.BACK}, extra=other), "way-back-fixed back-sample: this fixed case was not answered", cases=CASES.replace("way-back-fixed", "way-back-b"))
+
+    def test_a_way_back_without_a_number_of_samples_fails(self):
+        for line in ("way-back-fixed back", "way-back-fixed back 1 2 x", "way-back-fixed back 1 2 0", "way-back-fixed back 1 2 -3"):
+            with self.subTest(line):
+                self.assert_fails(rows(), "case way-back-fixed: no number of samples", cases=CASES.replace("way-back-fixed back 0 0 1 0 1 0 0 1 2 10 3", line))
+
+    def test_a_fixed_case_that_is_refused_fails(self):
+        def one(name, part, n):
+            if name == "share-0":
+                n.update(code="InvalidInput", steps=7761)
+        self.assert_fails(rows(one), "share-0 share: InvalidInput, but this fixed case has an answer", pinned={("share-0", "share"): 7761})
+
     def test_a_part_that_made_no_call_fails(self):
         self.assert_fails(rows(set_in("ended", calls=0)), "ended: no call was made")
 
@@ -224,7 +258,7 @@ class CycleCostChecker(unittest.TestCase):
 
     def test_the_cases_name_each_kind_once_per_id(self):
         lines = check_cycle_cost.cases()
-        kinds, failures = check_cycle_cost.read_cases("\n".join(lines))
+        kinds, _, failures = check_cycle_cost.read_cases("\n".join(lines))
         self.assertEqual(failures, [])
         self.assertEqual(len(kinds), len(lines))
         self.assertEqual(set(kinds.values()), set(PARTS))

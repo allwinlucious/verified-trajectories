@@ -7,7 +7,10 @@ use std::time::Instant;
 use controller::control::{self, Controller, Output};
 use joint_loop::places::Place;
 use joint_loop::several::{self, Held};
+use group_motion::group::Pace;
 use outside_joints::clock::sample as sample_motion;
+use outside_joints::joints::plan_joints_at;
+use outside_joints::motion::{self as led, Motion as Led};
 use joint_modes::joints::{Error as JointError, Joint, Mode};
 use joint_modes::motion::Motion;
 use joint_modes::timing::{LEAST_TIME, Timing};
@@ -245,9 +248,78 @@ fn own_recycled(id: &str, cycle: f64, first: &Input, steps: u64) {
     }
 }
 
+/// The duration, `samples` samples and as many jerks of each motion, at times in seconds: half of them on the way back, the others from its
+/// end to twice the duration. A motion without a way back is reported as `within`.
+fn led_motions(id: &str, parts: [&str; 3], motions: &Vec<Led>, samples: u64) {
+    let calls = motions.len() * samples as usize;
+    let mut lasts = meter(motions.len());
+    let mut states = meter(calls);
+    let mut jerks = meter(calls);
+    let mut codes = ["ok"; 3];
+    let half = samples / 2;
+    let mut k = 0;
+    while k < motions.len() {
+        let one = &motions[k];
+        let from = before();
+        let answer = led::duration(one);
+        after(&mut lasts, from);
+        let total = match answer {
+            Ok(total) => total,
+            Err(error) => {
+                codes[0] = name(error);
+                0.0
+            }
+        };
+        let back = match led::recovery(one) {
+            Ok(back) => back,
+            Err(_) => 0.0,
+        };
+        if one.lead.kind == 0 || !(back > 0.0) {
+            codes = ["within"; 3];
+        }
+        let mut i = 0;
+        while i < samples {
+            let t = if i < half {
+                back * (i as f64) / (half as f64)
+            } else {
+                back + (2.0 * total - back) * ((i - half) as f64) / ((samples - half) as f64)
+            };
+            let from = before();
+            let answer = led::sample(one, t);
+            after(&mut states, from);
+            if let Err(error) = answer {
+                codes[1] = name(error);
+            }
+            let from = before();
+            let answer = outside_joints::jerk::jerk(one, t);
+            after(&mut jerks, from);
+            if let Err(error) = answer {
+                codes[2] = name(error);
+            }
+            i += 1;
+        }
+        k += 1;
+    }
+    row(id, parts[0], codes[0], &mut lasts);
+    row(id, parts[1], codes[1], &mut states);
+    row(id, parts[2], codes[2], &mut jerks);
+}
+
 /// The way from `from` to `to`, divided by the number of the joint.
 fn part_of_way(from: f64, to: f64, k: usize) -> f64 {
     if k == 0 { to } else { from + (to - from) / ((k + 1) as f64) }
+}
+
+/// Three joints that are to arrive together: the second and third go half and a third of the way.
+fn three(request: &Input) -> [Joint; 3] {
+    let mut asked = [Joint { mode: Mode::Time, input: *request }; 3];
+    let mut k = 1;
+    while k < 3 {
+        asked[k].input.target.p = part_of_way(request.current.p, request.target.p, k);
+        asked[k].input.target.v = part_of_way(request.current.v, request.target.v, k);
+        k += 1;
+    }
+    asked
 }
 
 /// The loop for several joints: three joints that start as the request of the case says. After the cycle that
@@ -267,15 +339,7 @@ fn joints(id: &str, part: &str, cycle: f64, request: &Input, whole: bool, steps:
             return;
         }
     };
-    let mut asked = [Joint { mode: if grouped { Mode::Time } else { Mode::Independent }, input: *request }; 3];
-    if grouped {
-        let mut k = 1;
-        while k < 3 {
-            asked[k].input.target.p = part_of_way(request.current.p, request.target.p, k);
-            asked[k].input.target.v = part_of_way(request.current.v, request.target.v, k);
-            k += 1;
-        }
-    }
+    let mut asked = if grouped { three(request) } else { [Joint { mode: Mode::Independent, input: *request }; 3] };
     match several::update(&mut c, &mut places, &asked, false, &timing) {
         Ok(_) => {
             let mut k = 0;
@@ -478,6 +542,32 @@ pub fn lines() {
             }
             row(id, "cycle", code, &mut m);
             row(id, "ended", over_code, &mut over);
+        } else if kind == "back" {
+            // id kind input(10) samples: a start outside the limits, for one joint and for three that arrive together.
+            let request = input(&fields, 2);
+            let samples = word(&fields, 12);
+            let parts = ["back-duration", "back-sample", "back-jerk"];
+            match outside::plan::plan(&request) {
+                Ok(one) => {
+                    let mut motions: Vec<Led> = Vec::with_capacity(1);
+                    motions.push(Led { main: Motion::Own(one.main), lead: one.lead });
+                    led_motions(id, parts, &motions, samples);
+                }
+                Err(error) => {
+                    for part in parts {
+                        refused(id, part, name(error));
+                    }
+                }
+            }
+            let parts = ["group-back-duration", "group-back-sample", "group-back-jerk"];
+            match plan_joints_at(&three(&request), Pace::Fastest) {
+                Ok(plan) => led_motions(id, parts, &plan.motions, samples),
+                Err(fault) => {
+                    for part in parts {
+                        refused(id, part, joint_name(fault.error));
+                    }
+                }
+            }
         } else if kind == "words" {
             // id kind row flip words(13) t count cycle repeats: words that `plan` need not have made.
             let tr = Trajectory {

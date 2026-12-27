@@ -2,11 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod First ⦃this_target : ThisTarget⦄ where
 
 -- `last_out` and `takes_last` of src/wrong.rt, the programs of src/firsts.rt, and what the clauses that say "first" refuse.
-from Rattle.attack_outside_joints.crate.needs use firsts-last_split-returns-goal, firsts-second_leaves-returns-then-leaves-goal, firsts-second_timed-returns-in-Err-goal, wrong-last_out-returns-goal, wrong-takes_last-returns-goal
+from Rattle.attack_outside_joints.crate.needs use firsts-last_split-returns-goal, firsts-second_leaves-returns-then-leaves-goal, firsts-second_timed-returns-in-Err-goal, firsts-timed_before_back-returns-in-Err-goal, wrong-last_out-returns-goal, wrong-takes_last-returns-goal
 from Rattle.attack_outside_joints.specs use Found-lead, Found-out, Found-split, Leads-out, Some-out, Some-split
 from Rattle.group_motion.specs use leads
 from Rattle.group_motion.types use line-Member
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.joint_modes.specs.Clock use on
 from Rattle.joint_modes.specs.Lemmas.Lists use some-inside
@@ -18,17 +18,19 @@ from Rattle.motion.specs.Reason use unlimited
 from Rattle.motion.types use Velocity
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
-from Rattle.outside_joints.specs use First-leaves, First-split, Leaves, Leaves-at, Readied, Split-at, Strays, Went
-from Rattle.outside_joints.specs.Timing use Timed, Unspread
+from Rattle.outside_joints.specs use
+    First-leaves, First-split, Gone, Leaves, Leaves-at, Readied, Readies, Split-at, Started, Started-off, Starts, Strays, Unready, Went
+from Rattle.outside_joints.specs.Timing use Each, Timed, Unspread
 from Rattle.outside_joints.specs.Aligned use First-out, Out-at, Picked
-from Rattle.outside_joints.types use motion-Motion
-from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Some, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.outside_joints.types use joints-Plan, motion-Motion
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Some, false, length, true, ℕ, [], ◌&&◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from native.List use get_elem?
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use alike, atom, ring
 from reals.Rational.Rat use 𝟘, ◌*◌ as ◌⊠◌
+from std.Bool use false≢true
 from std.Logic use inl, inr
-from std.Option use some-injective
+from std.Option use none-ne-some, some-injective
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 pub wrong-last_out-returns {𝓁} : wrong-last_out-returns-goal {𝓁}
@@ -105,6 +107,50 @@ too-slow j r is out slow (inr (_, (s, (acc, way, _), _))) =
     let one = subst (λ c. O.WayAt (O.steered c (to_bits j.input.limits.v_max)) (unlimited (O.stood j.input)) (O.stood j.input) acc (Ok r.1)) is way in
     slow one.0.1.lower.0
 
+-- Every joint of a plan has what it starts with.
+started-at : (o : _) (js rs : List joints-Joint) (ls : List parts-Lead) → Starts o js rs ls → (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j
+    → (r : joints-Joint × parts-Lead) × Started o j (Ok r)
+started-at o [] rs ls h n j at = absurd (none-ne-some j at)
+started-at o (x ∷ js) [] ls h n j at = absurd h.lower
+started-at o (x ∷ js) (r ∷ rs) [] h n j at = absurd h.lower
+started-at o (x ∷ js) (r ∷ rs) (l ∷ ls) h zero j at = ((r, l), subst (λ x. Started o x (Ok (r, l))) (some-injective _ _ at) h.0)
+started-at o (x ∷ js) (r ∷ rs) (l ∷ ls) h (suc n) j at = started-at o js rs ls h.1 n j at
+
+-- A joint that no other waits for gets back by itself.
+alone : (o : _) (j : joints-Joint) (r : _) → J.grouped j ≡ false → Started o j r → Started-off j r
+alone None j r off h = h
+alone (Some d) j r off (inl on) = absurd (false≢true (sym (ap (λ b. b && J.on-line j) off) ∙ on.lower.0))
+alone (Some d) j r off (inr h) = h.1
+
+-- While joint n has no way back, a loop names no joint i that starts within its limits: neither for its timing nor for its speed.
+pub back-comes-first : (js : List joints-Joint) (pace : _) (f : joints-Fault) → J.free pace ≡ false
+    → (n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → J.grouped j ≡ false → ((r : _) → ¬ (Readied j (Ok r)))
+    → (i : ℕ) (x : joints-Joint) → get_elem? js i ≡ Some x → J.grouped x ≡ false → ¬ (Strays x)
+    → Each js pace (Err f) → f.joint ≡ Some i → ⊥
+back-comes-first js pace f timed n j at off stuck i x here by-itself inside h named = every h
+  where
+    ready : (rs : _) (ls : _) → Readies js rs ls → ⊥
+    ready rs ls (o, _, h) = let (r, own) = started-at o js rs ls h n j at in stuck r (alone o j (Ok r) off own)
+    none' : (p : joints-Plan) → ¬ (Gone js pace p)
+    none' p (rs, ls, _, h, _, _) = ready rs ls h
+    unready : (e : _) → Unready js i x e → ⊥
+    unready e (inl (k, place, _)) =
+        let (y, is, grouped, _) = place.lower in
+        false≢true (sym by-itself ∙ ap J.grouped (some-injective _ _ (sym here ∙ is)) ∙ grouped)
+    unready e (inr (o, _, own, _)) = let (_, h, _) = alone o x (Err e) by-itself own in inside h.0.lower
+    went : Went js pace (Err f) → ⊥
+    went (inr (rs, ls, h, _)) = ready rs ls h
+    went (inl (k, y, e, is, why, fault)) =
+        let k≡i : k ≡ i = some-injective _ _ (sym (ap (λ f. f.joint) fault) ∙ named) in
+        let y≡x : y ≡ x = some-injective _ _ (sym is ∙ ap (get_elem? js) k≡i ∙ here) in
+        unready e (subst₂ (λ k y. Unready js k y e) k≡i y≡x why)
+    every : Each js pace (Err f) → ⊥
+    every (inl (h, _)) = false≢true (sym timed ∙ h.lower)
+    every (inr (_, inl (h, _))) = stuck (j, O.none) (inl (record { lower = ((λ out. h.lower.0 (n, j, at, out)), refl, refl) }))
+    every (inr (_, inr (_, _, inl h))) = went h
+    every (inr (_, inr (_, _, inr (inl (p, gone, _))))) = none' p gone
+    every (inr (_, inr (_, _, inr (inr (_, _, (p, gone, _), _))))) = none' p gone
+
 pub firsts-last_split-returns {𝓁} : firsts-last_split-returns-goal {𝓁}
 firsts-last_split-returns k = at k.loop-i.found k.loop-i.invariant.1
   where
@@ -121,3 +167,11 @@ firsts-second_timed-returns-in-Err k =
         , (k.in-Ok-gone.field-0, subst (Went k.args.joints.now k.args.pace) k.in-Ok-gone.is k.gone.ensures.value)
         , (1, k.element-joints.value, record { lower = (refl, k.element-joints.is, sym k.single.ensures.value ∙ k.if-single.is) }
           , subst (Timed k.element-joints.value.input k.args.pace) k.in-Err-plan_timed.is k.plan_timed.ensures.value) )
+
+pub firsts-timed_before_back-returns-in-Err {𝓁} : firsts-timed_before_back-returns-in-Err-goal {𝓁}
+firsts-timed_before_back-returns-in-Err k =
+    inr ( record { lower = (sym k.free.ensures.value ∙ k.if-not-free.is, k.some_strays.ensures.value k.if-some_strays.is) }
+        , (k.in-Err.field-0, subst (Each-within k.args.joints.now k.args.pace) k.in-Err.is k.plan_joints_each.ensures.planned)
+        , (0, k.element-joints.value, refl, k.element-joints.is, sym k.single.ensures.value ∙ k.if-single.is
+          , subst (Timed k.element-joints.value.input k.args.pace) k.in-Err-plan_timed.is k.plan_timed.ensures.value
+          , λ i x less at alone. absurd (omega only (less))) )
