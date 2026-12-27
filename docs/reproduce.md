@@ -19,6 +19,7 @@ docker compose run --rm lean lake env lean scripts/CheckAxioms.lean   # the axio
 docker compose run --rm lean scripts/test_check_axioms.sh             # that check refuses a sorry, an axiom, a stray file
 docker compose run --rm lean lake env lean scripts/Statements.lean    # the statements are those of lean/statements.txt
 docker compose run --rm lean scripts/replay.sh                        # the kernel accepts the compiled modules again
+docker compose run --rm comparator                                   # two kernels accept the main theorems, as Promises.lean states them
 ```
 
 If the download stands still, stop it and run it again: it goes on from where it was. After an update of this repository,
