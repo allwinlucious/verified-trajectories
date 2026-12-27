@@ -9,7 +9,7 @@ Lean uses Mathlib reals. AnTT uses Dedekind reals for motion and embeds
 the exact values of binary64 inputs into them. For inputs covered by the
 contract, `Optimal` connects the real minimum `T*` (called `best`) to the
 returned duration. `Accurate` bounds their absolute difference, including
-underflow. Each spec argues why the motion models agree. Checking that
+underflow. The sections below say why the motion models agree. Checking that
 correspondence still takes a human reader.
 
 ## velocity

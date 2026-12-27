@@ -1,4 +1,4 @@
-"""The checker of the general solver's tolerance at a jump of T* ("Near a jump of T*"), against made-up rows."""
+"""The checker of the general solver's tolerance at a jump of T*, against made-up rows."""
 import math
 import sys
 import unittest

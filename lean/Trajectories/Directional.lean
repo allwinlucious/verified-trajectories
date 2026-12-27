@@ -1,7 +1,7 @@
 /-
-spec/limits-and-durations.md, section 1, with a jerk limit: limits that differ by direction.
+docs/math.md, chapters 3 and 5: limits that differ by direction, with a jerk limit.
 
-- `durations_mirror` and `durations_reverse`: the two symmetries of the spec leave the feasible durations, and
+- `durations_mirror` and `durations_reverse`: the two symmetries of the problem leave the feasible durations, and
   so the least one, unchanged.
 - `fastest_isLeast`: under the directional conditions the least duration is attained.
 - `exists_stop`: from a state within the limits there is a stop within `stopBound`.
@@ -128,7 +128,7 @@ theorem fastest_isLeast (h : Within L v0 a0) (haf : af ∈ Icc L.aMin L.aMax)
 
 /-! ### Braking -/
 
-/-- The bound of the spec on the time of a stop from a state within the limits. -/
+/-- The bound of `docs/math.md`, chapter 5, on the time of a stop from a state within the limits. -/
 noncomputable def stopBound (L : Limits) : ℝ :=
   max (L.vMax / -L.aMin + -L.aMin / L.j) (-L.vMin / L.aMax + L.aMax / L.j) +
     max L.aMax (-L.aMin) / L.j

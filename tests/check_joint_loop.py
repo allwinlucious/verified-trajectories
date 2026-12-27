@@ -2,7 +2,7 @@
 
     MOTION_LIBRARY=build/libmotion.so python tests/check_joint_loop.py
 
-`Model` is the loop as spec/many-axes-loop.md and spec/loop-durations.md describe it, written from those pages alone: which joints keep
+`Model` is the loop as chapters 6 and 7 of spec/motion.md describe it, written from these alone: which joints keep
 their motions, which are planned and with which timing, what each cycle answers and which joint an error names. It asks `plan_joints` and `stop` for the motions
 (check_joint_modes.py and check_controller.py check those). Random sessions of targets that change, errors, stops, releases,
 timings and cycle times that change and joints that come and go have to give the same states, flags and errors as the model, bit for bit, and an error may not change a bit of

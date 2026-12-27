@@ -128,7 +128,7 @@ class VelocityFiles(unittest.TestCase):
 
 class PositionMargin(unittest.TestCase):
     def test_the_position_cases_reach_past_the_margin_where_the_answer_is_none(self):
-        """spec/position-1dof.md: `none` must hold when D > (1 + 8 u) C. Without rows just above that, a program that
+        """The contract of rattle/position: `none` must hold when D > (1 + 8 u) C. Without rows just above that, a program that
         accepts up to (1 + 2^-30) C passes."""
         past = []
         for d, v, a, _, t in cases.position_profile_cases():
@@ -794,7 +794,7 @@ class SyncReference(unittest.TestCase):
             t_sync, max(float(sync.axis_t_star(axis)) for axis in axes), places=12)
 
     def test_blocked_interval_pushes_beyond_max(self):
-        # The spec's worked example: axis 1 blocks (0, 4), axis 2 has T* ~= 3.17,
+        # A blocked duration: axis 1 blocks (0, 4), axis 2 has T* ~= 3.17,
         # so T_sync = 4 > max T*. Catches assuming feasible sets are upward closed.
         t_sync, t_max = sync.t_sync([BLOCKED, REST])
         self.assertLess(t_max, 3.2)

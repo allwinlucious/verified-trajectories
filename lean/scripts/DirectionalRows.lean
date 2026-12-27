@@ -5,7 +5,7 @@
 -- A request is a line `id n1 d1 ... n11 d11`: the eleven numbers D v0 a0 vf af v_min v_max a_min a_max J T as
 -- numerators and positive denominators. The answer is `id low high`, the two row numbers of `rows`.
 -- tests/check_fixed_directional.py writes the requests (`rationals`) and compares the answers with its own
--- evaluation of the spec (`table`), which is also what it holds the Rattle program to.
+-- evaluation of the table (`table`), which is also what it holds the Rattle program to.
 import Trajectories.DirectionalTable
 
 open Trajectories.DirectionalTable

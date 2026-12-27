@@ -29,7 +29,7 @@ the rows:
   `sample_cycle` and in the shared motions, at least one counted cycle reports an exact number. Without this the rows could all come from
   the enclosures, which never ask for memory, and a vector in the exact path would pass.
 - `stop` and `plan` are measured and reported, not required to be free of allocation: they still compute on
-  numbers from the heap on some inputs (spec/determinism-and-running-time.md).
+  numbers from the heap on some inputs (docs/determinism-and-running-time.md).
 
 A counted cycle reports the longest of its three exact results, in limbs. That is 0 where the enclosures
 answered, and also where exact numbers decided and all three results are 0, so the column of cycles on exact

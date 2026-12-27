@@ -1,4 +1,4 @@
-"""What the answers to the questions about a planned motion are (spec/library-and-online-loop.md, "Questions about a planned motion"),
+"""What the answers to the questions about a planned motion are (spec/motion.md, chapter 8),
 for the checkers of the library.
 
 The fifteen words of a trajectory are spelled as its seven phases, in exact fractions. Where

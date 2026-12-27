@@ -1,5 +1,5 @@
-"""Starts outside the limits in both control loops with a timing (spec/loop-durations.md, "A start outside the limits"), and next to infinite
-and zero limits and to a raise (points 11 to 13 of spec/start-outside.md), in exact fractions through python/motion.
+"""Starts outside the limits in both control loops with a timing (spec/motion.md, chapters 4 and 6), and next to infinite
+and zero limits and to a raise, in exact fractions through python/motion.
 
     python3 tests/check_outside_loops.py [N] [SEED]
 
@@ -248,7 +248,7 @@ def open_limits(rng, met):
         elif j == INF:
             least = (abs(Q(start[1])) - Q(v)) / Q(top)
             require(abs(back - least) <= least / 2**50, f"{float(back)} s back, not {float(least)}")
-        else:  # the least under the smaller acceleration limit of a narrow speed range, point 4 of the spec
+        else:  # the least under the smaller acceleration limit of a narrow speed range
             least, narrow = least_back((control, start, target, v, top, j))
             require(narrow and abs(back - Q(least)) <= 1e-9 * least + 1e-12, f"{float(back)} s back, not {least}")
             met["no acceleration limit, narrow"] += 1

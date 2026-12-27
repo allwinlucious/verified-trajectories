@@ -2,7 +2,7 @@
 
 [`solve::moving`](src/solve.rt) brings several joints from `(0, v0, a0)` to `(D, vf, af)` in **one common duration `T`, the earliest one but for
 rounding**, each under its own limits on speed, acceleration and jerk. Every joint may already be moving and accelerating, and may have to arrive so.
-[spec/fixed-duration-general.md](../../spec/fixed-duration-general.md#several-joints) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT.
+[The specification](../../spec/motion.md#promise-no-shorter-common-duration) says in words what [`specs/Lib.antt`](specs/Lib.antt) says in AnTT.
 Everything is proved: no axioms, no unproved modules.
 
 ## What is proved
@@ -18,7 +18,7 @@ The function is total, so it returns for every list of joints. `Moving` in [`spe
 A *common duration* is one in which every joint has a motion within its limits that ends exactly on target. The errors are those of one joint,
 so they are shares of each joint's own motion and never of a limit alone. `T` can be earlier than the optimum when every joint arrives within its
 tolerance without an exact common duration. At a jump of the least duration it can be much earlier
-([an example](../../spec/fixed-duration-general.md)).
+([an example](../../spec/motion.md#promise-no-shorter-common-duration)).
 
 **For other crates** there are three more functions, with their contracts in [`specs/Lib.antt`](specs/Lib.antt):
 

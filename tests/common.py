@@ -120,7 +120,7 @@ def beside_direct(target, way, beyond):
 
 
 def check_least(t, target, old, size, ends, arrived, compare, side, underflow, eps):
-    """The duration rule of the moving-state specs ("Near a jump of T*"). Returns "exact" where t is accurate to
+    """The duration rule for moving states ("a target next to a jump" in spec/motion.md). Returns "exact" where t is accurate to
     T*(target) and the profile arrives there, or "nearby" where both hold for the end e of the direct ramp, rounded away
     from 0, across the jump of T* there: both ends move the same way, the target lies strictly short of the ramp, within
     `nearby_room` and the end tolerance `old` of e, T*(e) is within the cap, and every motion for the target, and for the
@@ -188,7 +188,7 @@ def around(x, n=3):
     return out
 
 
-# Velocity control (spec/velocity-1dof.md).
+# Velocity control (docs/math.md, chapter 2).
 
 def velocity_t_star(v0, vf, a_max, a_min):
     d = Q(vf) - Q(v0)
@@ -212,7 +212,7 @@ def velocity_error(kind, v0, vf, a_max, a_min, t_f):
     return None
 
 
-# S-curve velocity control (spec/jerk-velocity-1dof.md) and position control (spec/position-1dof.md).
+# S-curve velocity control and position control without a jerk limit (docs/math.md, chapter 2).
 
 def ramp_t_star(D, v_max, a_max):
     D, v, a = Decimal(D), Decimal(v_max), Decimal(a_max)
@@ -241,7 +241,7 @@ def position_error(case):
     return None
 
 
-# Rest-to-rest jerk-limited position control (spec/position-jerk-1dof.md).
+# Rest-to-rest jerk-limited position control (docs/math.md, chapter 3).
 
 def jerk_t_r(w, a, j):
     return 2 * (w / j).sqrt() if w <= a * a / j else w / a + a / j
@@ -289,7 +289,7 @@ def position_jerk_error(case):
     return None
 
 
-# Braking (spec/brake-1dof.md).
+# Braking (docs/math.md, chapter 5).
 
 def brake_t_star(dv, a_max, j):
     return 2 * math.sqrt(dv / j) if dv <= a_max ** 2 / j else dv / a_max + a_max / j
@@ -335,7 +335,7 @@ def brake_residual(k, limit):
     return k*U*limit + 4*ETA*max(1, limit)
 
 
-# Velocity control from any state (spec/velocity-state-1dof.md).
+# Velocity control from any state (docs/math.md, chapter 2).
 
 def direct_branch(v0, a0, vf, af, j):
     """Exact rational sign of (vf - v0) - dv_direct(a0, af, j): -1, 0, or +1."""
@@ -405,7 +405,7 @@ def profile_phases_dec(v0, a0, vf, af, a_max, j):
 
 
 def brake_closed_form_dec(v0, a0, a_max, j):
-    """Exact optimal stop time from spec/brake-1dof.md, for cross-checking vf = af = 0."""
+    """Exact optimal stop time (docs/math.md, chapter 5), for cross-checking vf = af = 0."""
     v0, a0, a_max, j = map(Decimal, (v0, a0, a_max, j))
     w = v0 + a0 * abs(a0) / (2 * j)
     if w == 0:
@@ -439,7 +439,7 @@ def compare_velocity_state_time(t, v0, a0, vf, af, limit, jerk):
 
 
 def velocity_state_error(case):
-    """The error spec/velocity-state-1dof.md asks for, or None."""
+    """The error that the contract of rattle/velocity_state asks for, or None."""
     if not all(map(math.isfinite, case)):
         return INVALID
     v0, a0, vf, af, limit, jerk = map(Q, case)
@@ -456,7 +456,7 @@ def velocity_state_tolerances(t, limit):
     return limit / 2**51, 4 * limit * t / 2**52 + 8 * ETA * max(1, limit)
 
 
-# Position control from any state (spec/position-state-1dof.md).
+# Position control from any state (docs/math.md, chapter 2).
 
 def _D(x):
     return x if isinstance(x, Decimal) else Decimal(x)
@@ -561,7 +561,7 @@ def compare_position_state_time(t, disp, v0, vf, v_max, a_max):
 
 
 def position_state_error(case):
-    """The error spec/position-state-1dof.md asks for, or None."""
+    """The error that the contract of position control without a jerk limit asks for, or None."""
     if not all(map(math.isfinite, case)):
         return INVALID
     disp, v0, vf, v_max, a_max = map(Q, case)
@@ -579,7 +579,7 @@ def position_state_tolerances(t, v_max):
     return v_max / 2**51 + underflow, 4 * v_max * t / 2**52 + underflow
 
 
-# Jerk-limited position between moving states (spec/position-jerk-state-1dof.md).
+# Jerk-limited position between moving states (docs/math.md, chapter 3).
 
 def direct_side(d, lo, hi, a, j):
     """Compare D and D0 exactly: rounding here can choose the far side of a jump."""
@@ -780,7 +780,7 @@ def position_jerk_state_error(case):
     return TOO_LONG if compare_position_jerk_state_time(T_HI, *case) < 0 else None
 
 
-# Jerk-limited position between arbitrary states (spec/position-jerk-general-1dof.md).
+# Jerk-limited position between arbitrary states (docs/math.md, chapter 3).
 
 PJGENERAL_EPS = Decimal("1e-36")
 PJGENERAL_EXAMPLES = (
@@ -899,7 +899,7 @@ PJGENERAL_SLACK = Q(1, 2**43)
 
 
 def position_jerk_general_error(case):
-    """ErrorInvalidInput where spec/position-jerk-general-1dof.md asks for it, or None.
+    """ErrorInvalidInput where the contract of rattle/position_jerk_general asks for it, or None.
 
     ErrorTrajectoryDuration depends on T*, see `pjgeneral_bounds`."""
     if not all(map(math.isfinite, case)):
@@ -1302,7 +1302,7 @@ def pjgeneral_beside(case, room):
 
 
 def pjgeneral_nearby(case, time, fields, size=None):
-    """Bounds on T*(e) for the rounded end e of a motion of `pjgeneral_last`, with which this row, which `pjgeneral_replay` accepts, is the spec's nearby answer ("Near a jump of T*"). `size` is |p0| + |pf|, and |D|
+    """Bounds on T*(e) for the rounded end e of a motion of `pjgeneral_last`, with which this row, which `pjgeneral_replay` accepts, is the spec's nearby answer ("a target next to a jump"). `size` is |p0| + |pf|, and |D|
     without it.
 
     T* jumps at such a motion where no motion that takes a little longer gets further. Then d must lie
@@ -1356,7 +1356,7 @@ def pjgeneral_bounds(case, width=80):
     raise ValueError("unresolved contact at the root isolation precision limit")
 
 
-# Time-synchronized many axes (spec/sync-ndof.md).
+# Time-synchronized many axes (docs/math.md, chapter 6).
 
 SYNC_KNOWN_AXIS = (0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0)  # D v0 a0 vf af V A J
 SYNC_BLOCKED_AXIS = SYNC_KNOWN_AXIS
@@ -1460,7 +1460,7 @@ def t_sync(axes):
     raise ValueError("no common feasible duration found among contact times")
 
 
-# Braking envelope optimum (spec/brake-1dof.md) and stop-time check.
+# Braking envelope optimum (docs/math.md, chapter 5) and stop-time check.
 
 def stop_optimum(v0, a0, a_max, jerk):
     """Evaluate the optimal acceleration envelope directly, at Decimal precision."""

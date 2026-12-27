@@ -14,7 +14,7 @@ A joint whose commanded state is passed back and that does not change otherwise 
 planned again. The joints that arrive together, as the two above, are the exception: if one of them changes, all of them are planned
 again, also while they move, to arrive together at the new targets. On a line that raises `NoLine` if no straight line leads
 there from the state they are in. With another number of joints than before, every joint is planned
-again. What is proved: "What is proved" in spec/many-axes-loop.md.
+again. What is proved: chapters 6 and 7 of spec/motion.md.
 """
 import ctypes
 from typing import NamedTuple

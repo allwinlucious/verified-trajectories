@@ -519,7 +519,7 @@ error protocol); its exact search itself already gives the returned fields.
 
 ## Shared specs and crates without binaries
 
-- **`library-and-online-loop` / `limits-and-durations`:** the `(1+1e-12)` limit allowance in their
+- **The library, one joint or several:** the `(1+1e-12)` limit allowance in its
   guarantees uses the per-solver tight relative allowances from the solver specs (state crates
   `(1+2⁻⁵¹)·limit`; position `1+10u` peak; scurve `1+8u` peak; brake target `1`); the library spec notes
   that `(1+1e-12)` times an *input* limit is not enough when the input is already an effective limit, and
@@ -531,7 +531,7 @@ error protocol); its exact search itself already gives the returned fields.
 - **`position-jerk-general`:** its [binary](../rattle/position_jerk_general/NOTES.md) (2026-12-23) proves a relative
   `2⁻⁴³` for the speed limit and both end errors, wider than the other crates' few units of `2⁻⁵²`, and `2⁻⁵² T*` for
   the duration.
-- **`sync-ndof` / `many-axes-modes`:** no verified binary yet. Their prose
+- **Synchronized axes from any state, and their modes:** their prose
   should inherit the same rules: no fixed `1e-8`/`2e-9` endpoint decimal at wide scales; use
   `max(1e-8, c·u·scale)` or the relative terms above, and the same `ErrorInvalidInput` /
   `ErrorTrajectoryDuration` split. The `1e-36`/`1e-30` Decimal thresholds in general references are

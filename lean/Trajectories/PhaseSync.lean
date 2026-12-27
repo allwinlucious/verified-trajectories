@@ -1,5 +1,5 @@
 /-
-spec/many-axes-modes.md: phase synchronization.
+docs/math.md, chapter 6, "On a straight line": phase synchronization.
 
 The axes move along a straight line in joint space: axis `i` follows `u i` times one scalar motion. Its limits
 hold exactly when the scalar motion holds the tightest scaled limits `min V i / |u i|`, so the fastest

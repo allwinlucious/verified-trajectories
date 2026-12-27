@@ -352,14 +352,10 @@ the old `4e12`-second long-reversal example is now rejected for duration; durati
 - **`position-jerk-general` (done, 2026-12-23):** [`position_jerk_general`](../rattle/position_jerk_general/NOTES.md)
   has these ranges, errors and relative bounds. The Decimal reference's polynomial `1e-36` and phase `1e-30`
   thresholds were tuned to old test scales and still need scale checks; the tests of the binary do not use them.
-- **`library-and-online-loop`:** planning, sampling, the control loop and the protective stop are built for one axis
-  ([`motion`](../rattle/motion/), [`controller`](../rattle/controller/NOTES.md)) with this range.
-- **`limits-and-durations`, `many-axes-modes`, `sync-ndof`:** nothing is built, except the rest-to-rest case of several
-  axes ([`multi_axis`](../rattle/multi_axis/NOTES.md)). The specs now state `[1e-6, 1e9)`, `T ≤ 7e3`, `ErrorInvalidInput` and
-  `ErrorTrajectoryDuration`; implementations must use these from the start. The reference and
-  case generators for `sync-ndof` still use the old general-problem ranges and must be extended.
-  The online-loop tolerances (`β_p`, `β_v`, `β_a`) and the synchronization candidates/root
-  decisions are unproved and need the same scale-aware treatment as the crates above.
+- **The library, one joint or several:** planning, sampling, both control loops, the protective stop, limits per direction and
+  the duration settings are built with this range: limits in `[1e-6, 1e9)`, or infinite or zero, `T ≤ 7e3`, and an error for
+  anything else ([spec](../spec/motion.md#2-inputs-limits-and-errors)). The reference and case generators for synchronized
+  axes in `tests/` still use the old general-problem ranges.
 - **`blend`:** no solver or binary. Real proofs are over all positive limits; a future solver
   inherits the new range, error rules, and finite-arithmetic tolerances.
 

@@ -2,8 +2,8 @@
 
     docker compose run --rm rattle python3 tests/check_controller.py
 
-The library is loaded from MOTION_LIBRARY, or build/libmotion.so. The rules are those of "The
-online loop" and "The controller" in spec/library-and-online-loop.md. Times that are compared
+The library is loaded from MOTION_LIBRARY, or build/libmotion.so. The rules are those of
+spec/motion.md, chapters 6 and 7. Times that are compared
 exactly use a cycle time that is a power of two, so that k * cycle is a binary64 number.
 """
 import ctypes

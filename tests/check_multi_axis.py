@@ -1,4 +1,4 @@
-"""Cases and an exact checker for rattle/multi_axis (spec/multi-axis-rest.md).
+"""Cases and an exact checker for rattle/multi_axis (docs/math.md, chapter 6).
 
     python tests/check_multi_axis.py cases [N] > build/multi_axis.txt
     python tests/check_multi_axis.py check build/multi_axis.txt build/multi_axis.out
