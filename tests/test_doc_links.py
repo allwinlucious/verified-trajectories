@@ -16,7 +16,7 @@ KNOWN_PAGES = {
     "docs/determinism-and-running-time.md", "docs/install.md", "docs/lean-gates.md", "docs/lean-to-antt.md",
     "docs/library.md", "docs/math.md", "docs/progress.md", "docs/reproduce.md",
     "docs/ruckig-comparison.md", "docs/speed.md", "docs/trust.md", "docs/verified-code.md",
-    "examples/README.md", "examples/blender/README.md",
+    "examples/README.md", "examples/blender/README.md", "examples/blender/delta/README.md",
     "examples/blender/hand/README.md", "examples/blender/humanoid/README.md", "examples/delta/README.md",
     "examples/franka/README.md", "examples/gantry/README.md", "examples/humanoid/README.md",
     "examples/library/README.md", "examples/rail/README.md", "examples/two_joint_arm/README.md", "spec/motion.md",

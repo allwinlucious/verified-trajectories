@@ -9,14 +9,13 @@ native library, callable from Python and C.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="examples/media/blender-dark.gif">
-  <img src="examples/media/blender-light.gif" width="900" alt="Rendered animation: a Unitree G1 humanoid takes a crate from a low belt and sets it down on a higher one, then a Franka arm moves orange parts from belt to belt, then a Shadow Hand counts from one to five, makes a fist and opens finger by finger. A strip below these three shows the speed of each joint over time; all joints start and stop together until the hand opens, and none passes its limit. Last, a delta robot rendered in MuJoCo moves a box, beside the torques of its three motors: first with guessed acceleration limits, which pass the torque limit, then with acceleration limits from the motor torques, which do not">
+  <img src="examples/media/blender-light.gif" width="900" alt="Rendered animation: a Unitree G1 humanoid takes a crate from a low belt and sets it down on a higher one, then a Franka arm moves orange parts from belt to belt, then a Shadow Hand counts from one to five, makes a fist and opens finger by finger, then a delta robot takes orange parts from a belt and sets them down on another in groups of four. A strip below shows the speed of each joint over time; all joints start and stop together except when the hand opens, and none passes its limit">
 </picture>
 
-<sub>Unitree G1 (29 joints), then a Franka arm (7 joints), then a Shadow Hand (20 drives), in real time, rendered in
-Blender. Then a delta robot (3 motors) at a quarter of the speed, rendered in MuJoCo: first with guessed acceleration
-limits, then with limits from the motor torques. Planned with [`multi_axis`](rattle/multi_axis/) and
+<sub>Unitree G1 (29 joints), Franka arm (7 joints), Shadow Hand (20 drives) and a delta robot (3 motors), in real time,
+rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
 [`position_jerk`](rattle/position_jerk/). Nothing is simulated. [Source](examples/blender/README.md),
-[delta robot](examples/delta/README.md), [more robots](examples/README.md)</sub>
+[delta robot within its torque limits](examples/delta/README.md), [more robots](examples/README.md)</sub>
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
 [![Rattle crates](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/rattle.yml)
