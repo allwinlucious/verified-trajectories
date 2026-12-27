@@ -749,7 +749,8 @@ class Joint(NamedTuple):
 
     `v_min` and `a_min` are those of `plan`, in every mode. Where one differs from the other direction, the joint has to start within its limits, and all
     of them have to be finite and not 0. On a line, a joint without v_max or a_max next to such a one can raise LimitRange.
-    A line with such a joint has no way back: NoLine if a joint on it, or the line, starts outside its limits.
+    A line with such a joint has no way back: NoLine if a joint with equal limits on it, or only the line, starts outside its limits.
+    If only a joint whose limits differ does, it is InvalidInput.
     """
     current: tuple
     target: tuple = (0.0, 0.0, 0.0)

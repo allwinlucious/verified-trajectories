@@ -925,6 +925,16 @@ def refused_together():
             require(type(error) is motion.NoLine and error.joint == place, "a way back along a line of such limits", group, error)
         plan = motion.plan_joints([one._replace(v_min=None, a_min=None) for one in group])
         require(plan[0].recovery > 0, "with equal limits there is one", group)
+    # Only the joint whose limits differ starts outside.
+    group = [lined((0, 3.5, 0), end, 4, 3, 100), lined((0, 3.5, 0), end, *quick, v_min=-10, a_min=-10)]
+    for call in (lambda: motion.plan_joints(group), lambda: motion.JointController(0.01).update(group)):
+        error = attempt(call)
+        require(type(error) is motion.InvalidInput and error.joint == 1, "a start on a line outside limits that differ", error)
+    # The joints are in no ratio: the one that is named is the same as with equal limits.
+    group = [lined((0, 1.5, 0), end, *slow), lined((0, 0, 0), end, *quick, v_min=-10, a_min=-10)]
+    for joints in (group, [one._replace(v_min=None, a_min=None) for one in group]):
+        error = attempt(lambda: motion.plan_joints(joints))  # noqa: B023
+        require(type(error) is motion.NoLine and error.joint == 1, "a start outside on no line", error)
     # Neither direction of the acceleration has a limit below 1e9 on this line, and they differ.
     group = [lined((0, 0, 0), (1e3, 0, 0), INF, INF, 10), lined((0, 0, 0), (1e-7, 0, 0), 1, 1e-3, 10, a_min=-5e-4)]
     error = attempt(lambda: motion.plan_joints(group))
