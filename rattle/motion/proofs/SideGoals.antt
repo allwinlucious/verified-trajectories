@@ -15,14 +15,14 @@ from Rattle.motion.crate.needs use
 from Rattle.motion.crate.proofs.SideRules use sided-safe, slowed-safe, stopped-safe
 from Rattle.motion.specs.Lemmas.Sides use cleared-up, low-value, lower-up, speeds-one, upper-up
 from Rattle.motion.crate.proofs.Sided use mag-case
-from Rattle.motion.specs use value, mag, flag, sign-bit, Finite, Limit, Planned as Direct, Safe as Kept-direct
-from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
+from Rattle.motion.specs use value, j-limit, mag, flag, sign-bit, Finite, Jerks, Limit, Planned as Direct, Safe as Kept-direct
+from Rattle.motion.specs.Lemmas.Facts use differ, leb_no, leb_yes, which
 from Rattle.motion.specs.Lemmas.Limits use cancel, limit-finite, limit-low, limit-pos, twice-pos
 from Rattle.motion.specs.Lemmas.Words use either, mono, nonneg, strict, zero-word
 from Rattle.motion.specs.Reason use Before, HoldsSided, number
-from Rattle.motion.specs.Sides use Between-sides, Cleared, Fair, Nearly, Past, PositionSided, Ranged, Ranging, VelocitySided, eased, left, low, rates, sided, v-low
+from Rattle.motion.specs.Sides use Between-sides, Cleared, Fair, Nearly, Past, PositionSided, Ranged, Ranging, VelocitySided, Within-sides, eased, left, low, rates, sided, v-low
 from Rattle.motion.specs.Stop use Halted, Halts-sided, halt
-from Rattle.motion.specs.Raise use Safe
+from Rattle.motion.specs.Raise use Safe, Safe-even
 from Rattle.motion.crate.proofs.Plain use Fit
 from Rattle.motion.crate.proofs.Raising use plain-safe
 use Rattle.position_jerk_directional.specs as D
@@ -356,6 +356,18 @@ plan-plan-returns-clause-safe k =
       | inr w ↦ subst (Safe i) (sym w.value-is) w.plan_even.ensures.safe
     ]
 
+-- The jerk limit without room, of a stop that is a change to rest.
+abbrev Jerks-as : input-Input → Result sample-Trajectory input-Error → Type 0
+Jerks-as i r = elim r [ Ok tr ↦ Jerks tr (j-limit i) | Err e ↦ ⊤ ]
+
+sided-jerks : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ true → Safe i r → Jerks-as i r
+sided-jerks i (Ok tr) uneven h = (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) uneven h.1).2
+sided-jerks i (Err e) uneven h = tt
+
+plain-jerks : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Limit (to_bits l.j_max) → Kept-direct (halt s l) r → Jerks-as (halt s l) r
+plain-jerks s l (Ok tr) some h = h.0.3 (differ _ _ (λ e. let low = limit-finite _ some in omega only (e, low)))
+plain-jerks s l (Err e) some h = tt
+
 abbrev Halts-as : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts-as s l r = elim r [ Ok tr ↦ Halts-sided s l tr | Err e ↦ ⊤ ]
 
@@ -381,13 +393,13 @@ stop-halting-returns-clause-safe k =
                 let uneven : sided (halt s l) ≡ true = sym (x.sided.ensures.value ∙ ap sided k.halt-input.ensures.value) ∙ y.if-sided.is in
                 let row = subst (λ i. VelocitySided i y.turned.result) k.halt-input.ensures.value y.turned.ensures.row in
                 subst (Halts-as s l) (sym (w.value-is ∙ x.value-is ∙ y.value-is))
-                  (slowed-safe s l y.turned.result rate.0 rate.1 refused (sided-safe (halt s l) y.turned.result uneven fit row))
+                  (let safe' = sided-safe (halt s l) y.turned.result uneven fit row in slowed-safe s l y.turned.result rate.0 rate.1 refused safe' (sided-jerks (halt s l) y.turned.result uneven safe'))
               | inr y ↦
                 let even' : sided (halt s l) ≡ false = sym (x.sided.ensures.value ∙ ap sided k.halt-input.ensures.value) ∙ y.if-sided.is in
                 let planned = subst (λ i. Direct i y.slowing.result) k.halt-input.ensures.value y.slowing.ensures.planned in
                 let kept = subst (λ i. Kept-direct i y.slowing.result) k.halt-input.ensures.value y.slowing.ensures.safe in
                 subst (Halts-as s l) (sym (w.value-is ∙ x.value-is ∙ y.value-is))
-                  (slowed-safe s l y.slowing.result rate.0 rate.1 refused (plain-safe (halt s l) y.slowing.result even' fit planned kept))
+                  (slowed-safe s l y.slowing.result rate.0 rate.1 refused (plain-safe (halt s l) y.slowing.result even' fit planned kept) (plain-jerks s l y.slowing.result rate.2 kept))
             ]
         ]
     ]

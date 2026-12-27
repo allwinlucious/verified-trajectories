@@ -373,7 +373,8 @@ jump* below.
 
 Nothing limits the position: the library knows no position limits, and a motion may leave the stretch between start and target.
 
-- **Contract:** `motion plan: safe` (`Always`, `Hair`).
+- **Contract:** `motion plan: safe` (`Always`, `Hair`; the exact jerk limit in `Kept-to`, and in `Within-sides` for limits per
+  direction).
 
 ### Promise: the least time, on the target
 

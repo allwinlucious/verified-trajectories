@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, false, max, true, ℕ, ◌+◌, ◌-◌, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Prim.Native.Nat use ◌^◌
-from Rattle.motion.specs use value, concluded, exact, initial, over, passed, phase, sign, sign-bit, step, Finite, Limit, Planned as Direct, Size
+from Rattle.motion.specs use value, concluded, exact, initial, length-of, Jerks, over, passed, phase, sign, sign-bit, step, Finite, Limit, Planned as Direct, Size
 from Rattle.motion.specs.Lemmas.Facts use leb_no
 from Rattle.motion.specs.Raise use Planned, Planned-even
 from Rattle.motion.specs.Sides use Among, Directed, a-room, a-sides, larger, more, Sided, Sided-at, VelocitySided, a-low, even, low, lower, matches, rates, sided, sided-at, upper
@@ -142,6 +142,14 @@ turned-away-refused i (control, place, still, rest, goal, ends, l) plan = elim (
     four-limit : Limit four
     four-limit = (unfold computes in tt, (λ h. unfold computes in h))
 
+-- On a first phase with a constant jerk the acceleration is a straight line.
+at-first : (tr : sample-Trajectory) (t : ℚ) → value tr.j ⊠ t ≺ (phase tr 0).0 → (phase tr 0).1 ≡ false
+    → (exact tr t).0 ≡ value tr.a0 ⊞ sign (phase tr 0).3 ⊠ (value tr.j ⊠ t)
+at-first tr t early ramp =
+    ap (λ b. (concluded tr t (step (phase tr 6) (step (phase tr 5) (step (phase tr 4) (step (phase tr 3) (step (phase tr 2) (step (phase tr 1)
+          (passed (phase tr 0) (initial tr) (value tr.j ⊠ t) b)))))))).0) (leb_no _ _ early)
+    ∙ ap (λ b. cond b (phase tr 0).2 (value tr.a0) ⊞ sign (phase tr 0).3 ⊠ (value tr.j ⊠ t)) ramp
+
 -- What `replan` promised of the rest of a motion that is kept was the bound on the larger limit alone. An acceleration of -2 meets it, and the bounds for each
 -- direction, which it promises now, refuse it.
 abbrev minus-two : ℕ
@@ -153,9 +161,7 @@ kept-rest-refused i tr control l start long ramp =
     let apart = uneven i control l in
     let early : value tr.j ⊠ Q0 ≺ (phase tr 0).0 = λ back. long (QR.lin back (reify QR.atom) unfold QR.follows in tt) in
     let there : (exact tr Q0).0 ≡ value minus-two =
-        ap (λ b. (concluded tr Q0 (step (phase tr 6) (step (phase tr 5) (step (phase tr 4) (step (phase tr 3) (step (phase tr 2) (step (phase tr 1)
-              (passed (phase tr 0) (initial tr) (value tr.j ⊠ Q0) b)))))))).0) (leb_no _ _ early)
-        ∙ ap (λ b. cond b (phase tr 0).2 (value tr.a0) ⊞ sign (phase tr 0).3 ⊠ (value tr.j ⊠ Q0)) ramp ∙ QR.ring (reify QR.atom) (unfold QR.alike in tt) ∙ ap value start in
+        at-first tr Q0 early ramp ∙ QR.ring (reify QR.atom) (unfold QR.alike in tt) ∙ ap value start in
     let lows : a-low i.limits ≡ one = λ n. low (l.0 n) (l.1 n) in
     let room : a-room i ≡ larger (value two) (value one) ⊞ more 2 (10 ^ 12) (larger (value two) (value one)) =
         λ n. cond (apart n) (larger (value (l.0 n)) (value (lows n)) ⊞ more 2 (10 ^ 12) (larger (value (l.0 n)) (value (lows n)))) (over 2 (10 ^ 12) (value (l.0 n))) in
@@ -165,3 +171,17 @@ kept-rest-refused i tr control l start long ramp =
        let bad = subst₂ (λ x y. qneg (value x ⊞ more 2 (10 ^ 12) (larger (value y) (value x))) ≼ value minus-two) lows l.0
              (subst (λ x. qneg (a-sides i.limits).0 ≼ x) there down) in
        unfold computes in bad)
+
+-- The jerk limit had a room of 10⁻¹² of it wherever the contract named one, also where nothing was raised. The rate 1 + 2⁻⁴¹ under the limit 1 is within that
+-- room, and the limit itself, which holds there now, refuses it: of a motion whose acceleration goes up for more than a second.
+pub hasty-refused : (tr : sample-Trajectory) → value tr.j ≡ 1 // 1 ⊞ 1 // (2 ^ 41) → value tr.j ≺ (phase tr 0).0 → value tr.j ≺ length-of tr
+    → (phase tr 0).1 ≡ false → (phase tr 0).3 ≡ 1 → (value tr.j ≼ over 1 (10 ^ 12) (1 // 1)) × (Jerks tr (1 // 1) → ⊥)
+hasty-refused tr rate long lasts ramp up =
+    (subst (λ x. x ≼ over 1 (10 ^ 12) (1 // 1)) (sym rate) (unfold computes in tt),
+     λ keeps.
+       let at-one : value tr.j ⊠ (1 // 1) ≡ value tr.j = QR.ring (reify QR.atom) (unfold QR.alike in tt) in
+       let soon : value tr.j ⊠ Q0 ≺ (phase tr 0).0 = λ back. long (QR.lin (back QR.& rate) (reify QR.atom) unfold QR.follows in tt) in
+       let change = (keeps Q0 (1 // 1) (unfold computes in tt) (unfold computes in tt) (subst (λ x. x ≺ length-of tr) (sym at-one) lasts)).1 in
+       let first' = at-first tr Q0 soon ramp ∙ ap (λ k. value tr.a0 ⊞ sign k ⊠ (value tr.j ⊠ Q0)) up in
+       let later = at-first tr (1 // 1) (subst (λ x. x ≺ (phase tr 0).0) (sym at-one) long) ramp ∙ ap (λ k. value tr.a0 ⊞ sign k ⊠ (value tr.j ⊠ (1 // 1))) up in
+       QR.lin (change QR.& first' QR.& later QR.& rate) (reify QR.atom) unfold QR.follows in tt)
