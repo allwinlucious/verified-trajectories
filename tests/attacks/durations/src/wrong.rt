@@ -1,6 +1,6 @@
 #![dialect(Rattle)]
 
-use durations::step::Joint;
+use durations::step::{all_valid, step, Joint, Motion};
 use durations::plan::{cycles, minimum, Answer, Error};
 
 // The word of 7000 s.
@@ -93,6 +93,41 @@ pub fn unnumbered<level l>(joints: &[Joint], m: u64) -> Result<Answer, Error>
         Ok(r) => Ok((0, r.1, r.2, r.3)),
         Err(e) => Err(e),
     }
+}
+
+/// For two joints, the motions in the order in which these are asked, the second one first.
+#[total]
+pub fn as_asked<level l>(joints: &[Joint], t: u64) -> Result<Vec<Motion>, Option<u64>>
+    where l >= 1, logic l
+    requires { specs.Each specs.Valid joints.now × (t ≤ specs.last) }
+    ensures { specs.Reordered joints.now t result }
+{
+    if joints.len() != 2 { return step(joints, t); }
+    step(&[joints[1], joints[0]], t)
+}
+
+// At 0 s the joints would name 1 s and 2 s as the next number.
+#[test]
+fn the_slowest_joint_is_asked_first() {
+    let one = 4607182418800017408;
+    let two = 4611686018427387904;
+    let ramp = |q: u64| Joint::Plain(fixed_duration_state::solve::Joint { ramp: true, p: 0, q, u: 0, w: 0, m: one, r: one });
+    let q = [ramp(one), ramp(two)];
+    assert!(all_valid(&q));
+    assert!(matches!(step(&q, 0), Err(Some(t)) if t == two));
+}
+
+#[test]
+fn mixes_up_the_joints() {
+    let one = 4607182418800017408;
+    let long = 4652218415073722368;
+    let q = [
+        Joint::Jerky(moving_axes_general::solve::Joint { d: one, u: 0, b: 0, w: 0, f: 0, v: one, a: one, j: one }),
+        Joint::Plain(fixed_duration_state::solve::Joint { ramp: true, p: 0, q: one, u: 0, w: 0, m: one, r: one }),
+    ];
+    assert!(all_valid(&q));
+    assert!(matches!(step(&q, long), Ok(x) if matches!(x[0], Motion::Mix(_)) && matches!(x[1], Motion::Level(_))));
+    assert!(matches!(as_asked(&q, long), Ok(x) if matches!(x[0], Motion::Level(_)) && matches!(x[1], Motion::Mix(_))));
 }
 
 #[test]
