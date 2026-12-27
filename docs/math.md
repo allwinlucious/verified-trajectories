@@ -771,13 +771,13 @@ far and comes back. What all motions to a target have in common is the accelerat
 halves the acceleration limit as long as a motion of the duration `T` still ends near enough to the target, and calls
 the last limit `P`. The halving ends for one of three reasons: no motion within `P/2` ends within a margin of the target
 (a quarter of the tolerance that belongs to `P/2`), `P/2` is below an end acceleration, or `P` is at the floor of about
-`2⁻⁴⁰⁰`. The last one happens for a joint that stands still, which fits under every limit, and for a move so small that
-it needs less acceleration than the floor. The errors are shares of `P T²` and of `P T`, and the position may also be
-off by a few roundings of `T` times the end speeds, `(|v0| + |vf|) T`. At the floor and from rest to rest that leaves a
-fixed share of `2⁻⁴⁰⁰ T²`, and standing still can be within it. On a long cruise the acceleration lasts for a small part
-of the time, and `P T²` is far more than the way, so the errors are held to shares of `V T` and `V` as well, and the
-smaller one counts. From rest to rest this makes the error at the end a share of the distance itself, unless `P` is at
-the floor. (Durations near the smallest binary64 numbers are excepted too.)
+`2⁻⁴⁰⁰`. The last one happens for a joint that only stands still or keeps its speed, which fits under every limit, and
+for a move so small that it needs less acceleration than the floor. The errors are shares of `P T²` and of `P T`, and
+the position may also be off by a few roundings of `T` times the end speeds, `(|v0| + |vf|) T`. At the floor and from
+rest to rest that leaves a fixed share of `2⁻⁴⁰⁰ T²`, and standing still can be within it. On a long cruise the
+acceleration lasts for a small part of the time, and `P T²` is far more than the way, so the errors are held to shares
+of `V T` and `V` as well, and the smaller one counts. From rest to rest this makes the error at the end a share of the
+distance itself, unless `P` is at the floor. (Durations near the smallest binary64 numbers are excepted too.)
 
 **The end accelerations are set apart.** `P` cannot be below `|a0|`. Under a large jerk limit an end acceleration is
 gone in no time and says nothing about the motion, but `P T²` would be huge. For `a0 = 131072` and `T = 7000 s` under
