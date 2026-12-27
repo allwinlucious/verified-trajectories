@@ -562,8 +562,8 @@ such times do not compare the two. Rattle is built [as described here](reproduce
 - **A pull request next to `main`:** the job `slower` of [`rattle.yml`](../.github/workflows/rattle.yml) runs the library of the pull request
   and that of `main` on the same seeded moves, without Ruckig: plans, samples and control cycles of one and seven joints. It fails if a kind
   of call needs over 2% more instructions, counted by valgrind, or over 25% more time with every round slower than all of `main`'s, unless
-  the pull request has the label `slower-on-purpose`. The same library gives the same count to the last instruction; its times differed by up
-  to 3%. By hand, for two folders that each have `libmotion.so` and its `include/`, with valgrind installed:
+  the pull request has the label `slower-on-purpose`. The same library gives the same count to the last instruction; its times differed by
+  up to 7% on GitHub. By hand, for two folders that each have `libmotion.so` and its `include/`, with valgrind installed:
   `python3 tools/library_speed.py guard MAIN HERE`.
 
 - **The hard cases of a control cycle:** [`tools/cycle_speed.cpp`](determinism-and-running-time.md#the-allocator-counted).
