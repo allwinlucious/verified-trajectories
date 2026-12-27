@@ -4,7 +4,8 @@
 #     git archive --prefix=verified-trajectories/ -o build/sources.tar.gz HEAD
 #     packaging/check_archive.sh build/sources.tar.gz [system, default debian and fedora]
 # Each system is a container with a Docker of its own (hence --privileged), so nothing on this machine can stand in for
-# what the archive lacks. The logs are in build/check_archive/. Everything else goes away at the end.
+# what the archive lacks. The logs are in build/check_archive/. Everything else goes away at the end, but for
+# kernel modules that a system's Docker loads on the host.
 set -euo pipefail
 archive=$(realpath "${1:?no archive}"); shift
 cd "$(dirname "$0")/.."
@@ -22,7 +23,7 @@ for name; do
   logs=build/check_archive/$name
   mkdir -p "$logs"
   docker build -q --platform linux/amd64 --build-arg BASE="$base" -t "motion-check-archive-$name" packaging/check_archive > /dev/null
-  system=$(docker run -d --init --privileged --platform linux/amd64 -v /var/lib/docker "motion-check-archive-$name")
+  system=$(docker run -d --init --privileged --platform linux/amd64 -v /var/lib/docker -v /lib/modules:/lib/modules:ro "motion-check-archive-$name")
   docker cp -q "$archive" "$system:/sources.tar.gz"
   inside() { docker exec -u user -w /home/user "$system" "$@"; }
   inside tar -xzf /sources.tar.gz

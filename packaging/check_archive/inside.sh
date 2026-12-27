@@ -22,7 +22,7 @@ case $1 in
   built-tests)
     documented docs/reproduce.md "## The tests" 3 "python -m unittest" 2>&1 | tee build/built-tests.txt
     ! grep "skipped" build/built-tests.txt ;;
-  limits) documented docs/reproduce.md "## The Rattle binaries" 6 "check_library_limits.py" ;;
+  limits) documented docs/reproduce.md "## The Rattle binaries" 7 "check_library_limits.py" ;;
   library) documented docs/library.md "## Build it" 1 "//ffi:motion_shared" ;;
   usage)  # the program in the README prints what it says
     awk '/^```python/ { code = 1; next } /^```/ { code = 0 } code' README.md > build/usage.py

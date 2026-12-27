@@ -44,9 +44,12 @@ grep -n 'path =' MODULE.bazel
 
 echo "== build and prove $(date -u)"
 set +e
+export BAZELISK_HOME=$W/bazelisk
+bazel=(bazel --output_user_root="$W/bazel" --host_jvm_args=-Xmx${BAZEL_HEAP:-6g})
+trap '"${bazel[@]}" shutdown || true' EXIT
 # Fixed heap and resources: in some containers (RWTH) the JVM and Bazel see the host's 64 cores and ~750 GB and
 # size themselves to it, and the container's memory limit then kills the build (exit 137).
-bazel --host_jvm_args=-Xmx${BAZEL_HEAP:-6g} build --jobs="$CORES" --local_resources=cpu="$CORES" \
+"${bazel[@]}" build --jobs="$CORES" --local_resources=cpu="$CORES" \
   --local_resources=memory="${BAZEL_MEM_MB:-12000}" //...
 status=$?
 set -e
