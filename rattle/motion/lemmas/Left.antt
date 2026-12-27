@@ -1,0 +1,93 @@
+-- The time that is left to a loop that goes on with its motion or takes a strictly shorter one. Of a motion it reads the jerk j
+-- and the length L = j T, for the duration T.
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleFloats.Proofs.Fractions use add-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from native.Rat use total, mul-pos, mul-inv_of_pos
+from reals.Rational.RatLaws use stable
+from reals.Rational.Rat use ℚ, inv, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Replan use elapsed
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The seconds that a length of σ takes.
+pub end-time : (j l : ℚ) → Q0 ≺ j → (τ : ℚ) × (j ⊠ τ ≡ l)
+end-time j l pos =
+    (l ⊠ inv j,
+     ring (reify atom) (unfold alike in tt) ∙ ap (λ x. l ⊠ x) (mul-inv_of_pos j pos)
+     ∙ ring (reify atom) (unfold alike in tt))
+
+-- One cycle more.
+later : (k cycle : ℕ) → elapsed (k + 1) cycle ≡ elapsed k cycle ⊞ value cycle
+later k cycle =
+    ap (λ x. x ⊠ value cycle) (add-// k 1 (2 ^ 0)) ∙ ring (reify atom) (unfold alike in tt)
+
+-- After k cycles the motion has R seconds left.
+abbrev pub Rest : ℚ → ℚ → ℕ → ℕ → ℚ → Type 0
+Rest j L k cycle R = j ⊠ R ≡ L ⊟ j ⊠ elapsed k cycle
+
+-- The bound that one cycle gives: whatever was left before, the next cycle has at least δ less.
+abbrev pub Down : (j L : ℚ) → ℕ → (j' L' : ℚ) → ℕ → ℕ → Type 0
+Down j L k j' L' k' cycle = (R : ℚ) → Rest j L k cycle R → (R' : ℚ) × Rest j' L' k' cycle R' × (R' ≼ R ⊟ value cycle)
+
+pub kept : (j L : ℚ) (k cycle : ℕ) → Down j L k j L (k + 1) cycle
+kept j L k cycle R left =
+    (R ⊟ value cycle,
+     ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊟ j ⊠ value cycle) left
+     ∙ ring (reify atom) (unfold alike in tt)
+     ∙ ap (λ x. L ⊟ j ⊠ x) (sym (later k cycle)),
+     lin tt (reify atom) unfold follows in tt)
+
+-- A strictly shorter motion: with R' + δ its duration, j' j (R' + δ) < j' j R.
+pub fresher : (j L j' L' : ℚ) (k cycle : ℕ) → Q0 ≺ j → Q0 ≺ j' → L' ⊠ j ≺ (L ⊟ j ⊠ elapsed k cycle) ⊠ j' → Down j L k j' L' 1 cycle
+fresher j L j' L' k cycle scale scale' less R left =
+    let found = end-time j' (L' ⊟ j' ⊠ elapsed 1 cycle) scale' in
+    let R' = found.0 in
+    let one : elapsed 1 cycle ≡ value cycle = ring (reify atom) (unfold alike in tt) in
+    let whole : j' ⊠ (R' ⊞ value cycle) ≡ L' =
+        ring (reify atom) (unfold alike in tt) ∙ ap (λ x. x ⊞ j' ⊠ value cycle) found.1
+        ∙ ap (λ x. L' ⊟ j' ⊠ x ⊞ j' ⊠ value cycle) one ∙ ring (reify atom) (unfold alike in tt) in
+    let cross : j' ⊠ (R' ⊞ value cycle) ⊠ j ≺ j ⊠ R ⊠ j' =
+        subst (λ x. x ⊠ j ≺ j ⊠ R ⊠ j') (sym whole) (subst (λ x. L' ⊠ j ≺ x ⊠ j') (sym left) less) in
+    (R', found.1,
+     stable _ _ (λ not-less.
+         let ge = total _ _ not-less in
+         let both = mul-pos _ _ scale scale' in
+         let gap : Q0 ≼ R' ⊞ value cycle ⊟ R = lin ge (reify atom) unfold follows in tt in
+         let some : Q0 ≼ j ⊠ j' = lin both (reify atom) unfold follows in tt in
+         cross (lin (some ✕ gap) (reify atom) unfold follows in tt)))
+
+pub one-more : (n : ℕ) → n + 1 ≡ suc n
+one-more n = omega
+
+pub early : (n : ℕ) → suc n ≤ 2 ^ 53 → n < 2 ^ 53
+early n h = omega
+
+-- A loop follows a motion with the jerk j n and the length L n at the cycle n, and has commanded k n of its cycles. With T the
+-- duration of the first motion, at most T - (n + 1)·δ is left after n + 1 commanded cycles.
+left-after : (cycle : ℕ) (j L : ℕ → ℚ) (k : ℕ → ℕ)
+    → ((n : ℕ) → n < 2 ^ 53 → Down (j n) (L n) (k n) (j (n + 1)) (L (n + 1)) (k (n + 1)) cycle) → k 0 ≡ 1
+    → (T : ℚ) → j 0 ⊠ T ≡ L 0
+    → (n : ℕ) → n ≤ 2 ^ 53 → (R : ℚ) × Rest (j n) (L n) (k n) cycle R × (R ≼ T ⊟ elapsed (n + 1) cycle)
+left-after cycle j L k down first T whole zero small =
+    let start = kept (j 0) (L 0) 0 cycle T (whole ∙ ring (reify atom) (unfold alike in tt)) in
+    (start.0, subst (λ m. Rest (j 0) (L 0) m cycle start.0) (sym first) start.1,
+     lin (start.2) (reify atom) unfold follows in tt)
+left-after cycle j L k down first T whole (suc n) small =
+    let before = left-after cycle j L k down first T whole n (omega only (small)) in
+    let step = down n (early n small) before.0 before.1 in
+    subst (λ m. (R : ℚ) × Rest (j m) (L m) (k m) cycle R × (R ≼ T ⊟ elapsed (m + 1) cycle)) (one-more n)
+        (step.0, step.1,
+         lin (step.2 & before.2 & later (n + 1) cycle) (reify atom) unfold follows in tt)
+
+-- From the first n with (n + 1)·δ ≥ T on, the motion followed has ended.
+pub ended : (cycle : ℕ) (j L : ℕ → ℚ) (k : ℕ → ℕ)
+    → ((n : ℕ) → n < 2 ^ 53 → Down (j n) (L n) (k n) (j (n + 1)) (L (n + 1)) (k (n + 1)) cycle) → k 0 ≡ 1
+    → (T : ℚ) → j 0 ⊠ T ≡ L 0
+    → (n : ℕ) → n ≤ 2 ^ 53 → T ≼ elapsed (n + 1) cycle → Q0 ≺ j n → L n ≼ j n ⊠ elapsed (k n) cycle
+ended cycle j L k down first T whole n small late scale =
+    let left = left-after cycle j L k down first T whole n small in
+    let none : Q0 ≼ Q0 ⊟ left.0 = lin (left.2 & late) (reify atom) unfold follows in tt in
+    let some : Q0 ≼ j n = lin scale (reify atom) unfold follows in tt in
+    lin (some ✕ none & left.1) (reify atom) unfold follows in tt

@@ -1,0 +1,168 @@
+-- A loop that plans in every cycle with `replan` arrives, also if a motion begins with a way back. As in
+-- rattle/motion/proofs/Arrives.antt, and from the contract of this crate's `replan` alone: the time that is left, of the way back and the
+-- main part together, goes down by at least δ in every cycle.
+from RattleGenerated.Prelude use ThisTarget
+mod Arrives ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, cond, eqb, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use value, length-of
+from Rattle.motion.specs.Lemmas.Aims use plan-aims
+from Rattle.motion.specs.Lemmas.Left use Down, early, ended, fresher, kept, one-more
+from Rattle.motion.specs.Raise use Always
+from Rattle.motion.specs.Replan use Answered, Holdable as Holdable-main, Pace, aims, count-after, elapsed, here, motion-after, product, same, unlimited
+from Rattle.motion.types use input-Error, input-Input, input-State
+from Rattle.outside.crate.proofs.Safe use elsewhere, planned-safe
+from Rattle.outside.specs use Holdable, Planned, Replanned, Safe, Sampled, Shorter, begins, restarted, span
+from Rattle.outside.specs.Cycling use Cycling, Followed, Left, Over
+from Rattle.outside.types use parts-Motion, replan-Held
+from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One call
+
+-- The main part was planned for the same target.
+main-aims : (i : input-Input) (m : parts-Motion) → Planned i (Ok m) → aims i m.main ≡ true
+main-aims i m (inl (_, planned, _)) = plan-aims i m.main planned
+main-aims i m (inr (_, (acc, s, _, _, planned, _))) = plan-aims (restarted i s) m.main planned
+
+-- The rest of a motion that `plan` promised for the request may be kept.
+may-keep : (i : input-Input) (δ : Float) (c s : input-State) (held : replan-Held) (k : ℕ)
+    → same i i ≡ true → here (unlimited i.limits.j_max) s s ≡ true → held.input ≡ restarted i c
+    → Planned (restarted i c) (Ok held.motion) → Always i held.motion.main
+    → k ≤ 2 ^ 53 → Sampled held.motion (product k δ) (Ok s) → Holdable held k δ (restarted i s)
+may-keep i δ c s held k self on is planned keeps small at =
+    (ap (λ x. same x (restarted i s)) is ∙ self, (keeps.6, λ _. keeps.7.0), keeps.0,
+     ap (λ x. aims x held.motion.main) is ∙ main-aims (restarted i c) held.motion planned,
+     (small, (s, at, on)))
+
+-- Without a way back the main part is all.
+alone : (m : parts-Motion) → m.lead.kind ≡ 0 → span m ≡ length-of m.main
+alone m no-way = ap (λ x. cond (eqb x 0) (length-of m.main) (value m.main.j ⊠ begins m.lead ⊞ length-of m.main)) no-way
+
+holdable-main : (held : replan-Held) (k : ℕ) (δ : Float) (now : input-Input) → held.motion.lead.kind ≡ 0 → Holdable held k δ now
+    → Holdable-main (record { input = held.input; trajectory = held.motion.main }) k δ now
+holdable-main held k δ now no-way (asked, proper, scale, aimed, (small, (out, inl (_, at), on))) = (asked, proper, scale, aimed, (small, (out, at, on)))
+holdable-main held k δ now no-way (_, _, _, _, (_, (_, inr (way, _), _))) = absurd (way no-way)
+
+-- A fresh motion is one that `plan` promises, held with the new input, and strictly shorter than a rest that might have been kept.
+fresh-one : (held : replan-Held) (k : ℕ) (δ : Float) (now : input-Input) (fresh : replan-Held)
+    → Replanned held k δ now (Ok (Some fresh))
+    → Planned now (Ok fresh.motion) × Safe now (Ok fresh.motion)
+      × (Holdable held k δ now → Shorter fresh.motion held.motion k (to_bits δ)) × (fresh.input ≡ now)
+fresh-one held k δ now fresh (inr (_, planned, shorter, is, safe)) = (planned, safe.lower, shorter.lower, is.lower)
+fresh-one held k δ now fresh (inl (no-way, bare, main)) =
+    let none' : fresh.motion.lead.kind ≡ 0 = ap (λ l. l.kind) bare.lower in
+    let planned : Planned now (Ok fresh.motion) = inl (bare, main.1, record { lower = main.2 }) in
+    (planned, planned-safe now (Ok fresh.motion) planned (λ way. absurd (way none')) (λ way. absurd (way none')),
+     (λ may.
+        subst (λ x. x ⊠ value held.motion.main.j ≺ (span held.motion ⊟ value held.motion.main.j ⊠ elapsed k (to_bits δ)) ⊠ value fresh.motion.main.j)
+          (sym (alone fresh.motion none'))
+          (subst (λ x. length-of fresh.motion.main ⊠ value held.motion.main.j ≺ (x ⊟ value held.motion.main.j ⊠ elapsed k (to_bits δ)) ⊠ value fresh.motion.main.j)
+            (sym (alone held.motion no-way.lower)) (main.3 (holdable-main held k δ now no-way.lower may)))),
+     main.4)
+
+-- No error where going on is allowed.
+no-error : (held : replan-Held) (k : ℕ) (δ : Float) (now : input-Input) (e : input-Error)
+    → Pace (to_bits δ) → Holdable held k δ now → Replanned held k δ now (Err e) → ⊥
+no-error held k δ now e pace may (inl h) = h.lower.0 pace
+no-error held k δ now e pace may (inr h) = h.2.lower may
+
+abbrev Shrinks : parts-Motion → ℕ → parts-Motion → ℕ → ℕ → Type 0
+Shrinks m k m' k' cycle = Down (value m.main.j) (span m) k (value m'.main.j) (span m') k' cycle
+
+-- What one call does.
+turn : (i : input-Input) (δ : Float) (s : input-State) (held : replan-Held) (k : ℕ)
+    (r : Result (Option replan-Held) input-Error)
+    → Pace (to_bits δ) → Holdable held k δ (restarted i s)
+    → Replanned held k δ (restarted i s) r
+    → Answered r × Shrinks held.motion k (motion-after r held).motion (count-after r k) (to_bits δ)
+turn i δ s held k (Ok None) pace may h = (tt, kept (value held.motion.main.j) (span held.motion) k (to_bits δ))
+turn i δ s held k (Ok (Some fresh)) pace may h =
+    let new = fresh-one held k δ (restarted i s) fresh h in
+    (tt, fresher (value held.motion.main.j) (span held.motion) (value fresh.motion.main.j) (span fresh.motion) k (to_bits δ)
+           may.2 new.1.0.0 (new.2 may))
+turn i δ s held k (Err e) pace may h = absurd (no-error held k δ (restarted i s) e pace may h)
+
+-- ---- The loop
+
+-- Where the motion followed one cycle later comes from.
+onward : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State) (n : ℕ)
+    (r : Result (Option replan-Held) input-Error) → Answered r
+    → Replanned (h n) (k n) δ (restarted i (s n)) r
+    → h (n + 1) ≡ motion-after r (h n) → k (n + 1) ≡ count-after r (k n)
+    → Followed i h k s n → Followed i h k s (n + 1)
+onward i δ h k s n (Ok None) _ call motion count (c, planned, safe, from, is) =
+    (c, subst (λ x. Planned (restarted i c) (Ok x.motion)) (sym motion) planned,
+     subst (λ x. Safe (restarted i c) (Ok x.motion)) (sym motion) safe,
+     elim from [
+       | inl first ↦ inl (first.0, count ∙ ap (λ x. x + 1) first.1)
+       | inr (m, total', at) ↦
+         let more : m + k (n + 1) ≡ n + 1 = omega only (total', count) in
+         inr (m, more, at)
+     ], ap (λ x. x.input) motion ∙ is)
+onward i δ h k s n (Ok (Some fresh)) _ call motion count before =
+    let new = fresh-one (h n) (k n) δ (restarted i (s n)) fresh call in
+    (s n, subst (λ x. Planned (restarted i (s n)) (Ok x.motion)) (sym motion) new.0,
+     subst (λ x. Safe (restarted i (s n)) (Ok x.motion)) (sym motion) new.1,
+     inr (n, ap (λ x. n + x) count, refl), ap (λ x. x.input) motion ∙ new.3)
+onward i δ h k s n (Err e) no-answer call motion count before = absurd no-answer
+
+counted : (i : input-Input) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State) (n : ℕ)
+    → Followed i h k s n → n < 2 ^ 53 → k n ≤ 2 ^ 53
+counted i h k s n (_, _, _, inl first, _) small = let is = first.1 in omega only (is, small)
+counted i h k s n (_, _, _, inr (m, is, _), _) small = omega only (is, small)
+
+-- What one call does in the cycle n < 2^53: the rest of the motion followed may be kept there, since the state is on it.
+called : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n < 2 ^ 53 → Followed i h k s n
+    → Answered (r n) × Shrinks (h n).motion (k n) (motion-after (r n) (h n)).motion (count-after (r n) (k n)) (to_bits δ)
+called i δ h k s r c n small f =
+    turn i δ (s n) (h n) (k n) (r n) c.0
+      (may-keep i δ f.0 (s n) (h n) (k n) c.3.0 (c.3.1 n) f.4 f.1 (elsewhere i f.0 (h n).motion.main f.2.0)
+         (counted i h k s n f small) (c.7 n small))
+      (c.4 n)
+
+-- In every cycle the motion followed is one that `plan` promises for the request from the state it was planned from, and
+-- that state is the first one or a commanded one.
+pub follows-plan : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n ≤ 2 ^ 53 → Followed i h k s n
+follows-plan i δ h k s r c zero small = (i.current, c.1.0, c.1.1, inl (refl, c.2), c.8)
+follows-plan i δ h k s r c (suc n) small =
+    let before = follows-plan i δ h k s r c n (omega only (small)) in
+    let answered = (called i δ h k s r c n (early n small) before).0 in
+    subst (Followed i h k s) (one-more n) (onward i δ h k s n (r n) answered (c.4 n) (c.5 n) (c.6 n) before)
+
+-- Every call answers.
+pub answers : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r → (n : ℕ) → n < 2 ^ 53 → Answered (r n)
+answers i δ h k s r c n small = (called i δ h k s r c n small (follows-plan i δ h k s r c n (omega only (small)))).0
+
+-- The time that is left goes down by at least δ in every cycle, on the way back too.
+pub shrinks : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r
+    → (n : ℕ) → n < 2 ^ 53 → (R : ℚ) → Left (h n).motion (k n) (to_bits δ) R
+    → (R' : ℚ) × Left (h (n + 1)).motion (k (n + 1)) (to_bits δ) R' × (R' ≼ R ⊟ value (to_bits δ))
+shrinks i δ h k s r c n small =
+    let down = (called i δ h k s r c n small (follows-plan i δ h k s r c n (omega only (small)))).1 in
+    subst (λ m. Shrinks (h n).motion (k n) (h (n + 1)).motion m (to_bits δ)) (sym (c.6 n))
+        (subst (λ x. Shrinks (h n).motion (k n) x.motion (count-after (r n) (k n)) (to_bits δ)) (sym (c.5 n)) down)
+
+-- It arrives: from the first n with (n + 1)·δ ≥ T on, for the duration T of the first motion with its way back, the motion followed has
+-- ended. It is one that `plan` promises for the request from the state it was planned from (`Followed`), and every sample of its main
+-- part from the end on is the target, held (`Always`). As in motion, the state commanded can be just before the end by the rounding of its
+-- time; the next one is past it.
+pub arrives : (i : input-Input) (δ : Float) (h : ℕ → replan-Held) (k : ℕ → ℕ) (s : ℕ → input-State)
+    (r : ℕ → Result (Option replan-Held) input-Error) → Cycling i δ h k s r
+    → (T : ℚ) → value (h 0).motion.main.j ⊠ T ≡ span (h 0).motion
+    → (n : ℕ) → n ≤ 2 ^ 53 → T ≼ elapsed (n + 1) (to_bits δ)
+    → Over (h n).motion (k n) (to_bits δ) × Always i (h n).motion.main × Followed i h k s n
+arrives i δ h k s r c T whole n small late =
+    let f = follows-plan i δ h k s r c n small in
+    let always = elsewhere i f.0 (h n).motion.main f.2.0 in
+    (ended (to_bits δ) (λ m. value (h m).motion.main.j) (λ m. span (h m).motion) k (shrinks i δ h k s r c) c.2
+         T whole n small late always.0,
+     always, f)
