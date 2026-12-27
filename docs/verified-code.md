@@ -35,8 +35,8 @@ the solvers, [`controller`](../rattle/controller/NOTES.md) the control loop and 
 [`shared_motion`](../rattle/shared_motion/NOTES.md) the state of a joint of a group at a time,
 [`group_motion`](../rattle/group_motion/NOTES.md) all joints of a group together,
 [`outside`](../rattle/outside/) a start outside the limits for one joint, over `motion` and `recovery`,
-[`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`,
-(the last two are described in
+[`outside_joints`](../rattle/outside_joints/) the same for several joints, over `joint_modes`
+(these two are described in
 [start-outside.md](../spec/start-outside.md)), and
 [`ffi`](../rattle/ffi/) the C interface of `motion`, `controller`, `joint_modes` and `joint_loop`. The contracts of `ffi` say that each C function gives the library's
 answer; that a C caller's pointers are good is assumed.
