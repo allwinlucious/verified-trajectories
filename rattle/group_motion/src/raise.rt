@@ -6,6 +6,7 @@
 use motion::input::Input;
 use motion::raise::{CAP, contained, goes, lifted, roomy, starts};
 use motion::sides::sided;
+use durations::grid::{cycle, first, inside, least, next, word};
 use durations::step::{Joint, step};
 use ramps::nat::{at_most, constant, decode, times};
 
@@ -14,14 +15,12 @@ use crate::line;
 use crate::line::{Error, Fault, Member, after, inputs, reference, second};
 use crate::steady::{Date, dates};
 
-ghost { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Early, Hopeless, Lifts, Put, Saves, Some-able as Able_in, Under-way as Moves_on, Useless, some-goes as goes_some, some-starts as starts_some, earliest as earliest_of };
+ghost { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Early, Hopeless, Lifts, On, Put, Saves, Some-able as Able_in, Under-way as Moves_on, Useless, Vain, Counts as Counts_all, Saves-none as Saved_none, some-goes as goes_some, some-starts as starts_some, cycle-of as cycle_of, earliest as earliest_of };
+ghost { from Rattle.durations.specs use Allowed, At, Paced };
 ghost { from Rattle.durations.specs.Step use After, Can, Each, Each1, F, Valid, last as last_word };
 ghost { from reals.Dedekind use ℝ };
 ghost { from reals.Dedekind.Real use ℝ_field };
 ghost { from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌ };
-
-// 7000 s.
-const LAST: u64 = 4664418596095524864;
 
 /// Whether the joint takes part in a raise: its limits are the same in both directions, its speeds stay clear of 1e9, and the largest raise has room for its start.
 #[total]
@@ -107,7 +106,7 @@ fn refused(answer: &Result<Plan, Fault>) -> bool
     }
 }
 
-// Whether the duration t is at least a 2^-10th shorter than `held`, exactly.
+// Whether `held` is at least 1025/1024 times the duration t, exactly.
 #[total]
 fn early(held: u64, t: u64) -> bool
     ensures { result ≡ true → Early held t }
@@ -116,7 +115,7 @@ fn early(held: u64, t: u64) -> bool
     at_most(&times(&constant(1025, 0), &decode(t)), &times(&constant(1024, 0), &decode(held)))
 }
 
-// Whether `quick` takes at least a 2^-10th less time than `slow`, exactly.
+// Whether `slow` takes at least 1025/1024 times as long as `quick`, exactly.
 #[total]
 fn saves(slow: &Result<Plan, Fault>, quick: &Plan) -> bool
     ensures { result ≡ true → Saves slow.now quick.now }
@@ -131,14 +130,15 @@ fn saves(slow: &Result<Plan, Fault>, quick: &Plan) -> bool
     }
 }
 
+// The word of the least duration that the pace allows, and that of the control cycle.
 #[total]
-fn earliest(pace: Pace) -> u64
-    ensures { result ≡ earliest_of pace }
+fn earliest(pace: Pace) -> (u64, Option<u64>)
+    ensures { (result.0 ≡ earliest_of pace) × (result.1 ≡ cycle_of pace) }
 {
     match pace {
-        Pace::Fastest => 0,
-        Pace::AtLeast(m) => m.to_bits(),
-        Pace::Cycles((_, m)) => m.to_bits(),
+        Pace::Fastest => (0, None),
+        Pace::AtLeast(m) => (m.to_bits(), None),
+        Pace::Cycles((c, m)) => (m.to_bits(), Some(c.to_bits())),
     }
 }
 
@@ -157,22 +157,44 @@ fn put<level l>(members: &[Member]) -> Option<Vec<Input>>
     }
 }
 
-// Whether every common duration from t on is too late to count against `held`. The search is that of `durations`, but ends at the first
-// number that is too late.
+// Whether every common duration that the cycle g allows, from its number k with the word t on, is too late to count against `held`. The search
+// is that of `durations`, but ends at the first number that is too late.
 #[total]
-fn too_late<level l>(joints: &[Joint], t: u64, held: u64) -> bool
+fn too_late<level l>(joints: &[Joint], g: Option<u64>, k: u64, t: u64, held: u64) -> bool
     where l >= 1, logic l
-    requires { Each Valid joints.now × (t ≤ last_word) }
+    requires { Each Valid joints.now × Paced g × Allowed g k × At g k t }
     ensures {
-        result ≡ true → (T : ℝ) → After t T → Each1 (Can T) joints.now → (n : ℕ) → n ≤ last_word → T ≤ℝ F n → ¬ (Early held n)
+        result ≡ true → (T : ℝ) → After t T → On g T → Each1 (Can T) joints.now → (n : ℕ) → n ≤ last_word → T ≤ℝ F n → ¬ (Early held n)
     }
 {
     if !early(held, t) { return true; }
     match step(joints, t) {
         Ok(_) => false,
         Err(None) => true,
-        Err(Some(n)) => too_late(joints, n, held),
+        Err(Some(n)) => {
+            let i = next(g, n);
+            if !inside(g, i) { return true; }
+            too_late(joints, g, i, word(g, i), held)
+        }
     }
+}
+
+// The same from the first number on that lasts at least m. False if a setting is out of range.
+#[total]
+fn all_late<level l>(joints: &[Joint], g: Option<u64>, m: u64, held: u64) -> bool
+    where l >= 1, logic l
+    requires { Each Valid joints.now }
+    ensures {
+        result ≡ true → (T : ℝ) → F m ≤ℝ T → On g T → Each1 (Can T) joints.now → (n : ℕ) → n ≤ last_word → T ≤ℝ F n → ¬ (Early held n)
+    }
+{
+    if let Some(c) = g {
+        if !cycle(c) { return false; }
+    }
+    if !least(m) || !at_most(&decode(m), &constant(7000, 0)) { return false; }
+    let k = first(g, m);
+    if !inside(g, k) { return false; }
+    too_late(joints, g, k, word(g, k), held)
 }
 
 // Whether the group surely has no motion early enough to count against `slow`. False says nothing.
@@ -185,8 +207,6 @@ fn hopeless<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>)
         Ok(held) => held.duration,
         Err(_) => return false,
     };
-    let from = earliest(pace);
-    if from > LAST { return false; }
     let asked = match put(members) {
         Some(asked) => asked,
         None => return false,
@@ -195,10 +215,26 @@ fn hopeless<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>)
         Ok(joints) => joints,
         Err(_) => return false,
     };
-    // A joint with a zero limit leaves one duration, and to ask for that is all that a plan does.
     match dates(&asked, &joints) {
-        Date::Any => too_late(&joints, from, held),
-        _ => false,
+        Date::Any => {
+            let from = earliest(pace);
+            all_late(&joints, from.1, from.0, held)
+        }
+        Date::At(t) => !early(held, t),
+        Date::Late => false,
+    }
+}
+
+// The answer of the group if it counts against `slow`.
+#[total]
+fn counted<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -> Option<Plan>
+    where l >= 1, logic l
+    ensures some { (plan : _) → result ≡ Some plan → specs.Arranged members.now pace (Ok plan) × Saves slow.now plan }
+    ensures none { result ≡ None → (r : _) × specs.Arranged members.now pace r × (¬ (Counts_all slow.now r)) }
+{
+    match line::arrange(members, pace) {
+        Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
+        Err(_) => None,
     }
 }
 
@@ -216,9 +252,38 @@ fn attempt<level l>(k: u64, members: &[Member], pace: Pace, slow: &Result<Plan, 
         Some(wider) => wider,
         None => return None,
     };
-    match line::arrange(&wider, pace) {
-        Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
-        Err(_) => None,
+    counted(&wider, pace, slow)
+}
+
+/// What the largest raise brings.
+#[derive(Drop)]
+pub enum Most {
+    /// No motion is possible early enough, so there is no second plan.
+    Hopeless,
+    /// A joint that takes part has no room for its start, or the second plan does not count.
+    Useless,
+    /// The second plan.
+    Counts(Plan),
+}
+
+/// The answer under the largest raise, if the group can arrive early enough for it to count against `slow`.
+#[total]
+pub fn most<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -> Most
+    where l >= 1, logic l
+    ensures hopeless { result ≡ types.Hopeless → Vain members.now pace slow.now }
+    ensures useless { result ≡ types.Useless → Useless 1024 members.now pace slow.now }
+    ensures counts {
+        (plan : _) → result ≡ types.Counts plan → ((ls : _) × Lifts 1024 members.now ls × specs.Arranged ls pace (Ok plan)) × Saves slow.now plan
+    }
+{
+    let wider = match lifted_all(CAP, members) {
+        Some(wider) => wider,
+        None => return Most::Useless,
+    };
+    if hopeless(&wider, pace, slow) { return Most::Hopeless; }
+    match counted(&wider, pace, slow) {
+        Some(quick) => Most::Counts(quick),
+        None => Most::Useless,
     }
 }
 
@@ -229,17 +294,12 @@ fn raised<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -
     requires { specs.Arranged members.now pace slow.now }
     requires way { Moves_on members.now }
     ensures some { (plan : _) → result ≡ Some plan → Raised members.now pace plan }
-    ensures none { result ≡ None → Useless 1024 members.now pace slow.now }
+    ensures none { result ≡ None → Saved_none members.now pace slow.now }
 {
-    // Only the largest raise is worth the question: most of the others count, and then it only comes on top.
-    let widest = match lifted_all(CAP, members) {
-        Some(widest) => widest,
-        None => return None,
-    };
-    if hopeless(&widest, pace, slow) { return None; }
-    let mut best = match attempt(CAP, members, pace, slow) {
-        Some(quick) => quick,
-        None => return None,
+    let mut best = match most(members, pace, slow) {
+        Most::Counts(quick) => quick,
+        Most::Hopeless => return None,
+        Most::Useless => return None,
     };
     // `best` is the answer for low + width, which counts; that for low does not.
     let mut low = 0;

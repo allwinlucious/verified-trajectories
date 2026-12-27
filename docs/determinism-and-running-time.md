@@ -312,7 +312,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |
 | group_motion | `src/group.rt` | `motions` | loop | 1 | the joints left | `n` | one motion written, no search |
 | group_motion | `src/raise.rt` | `raised` | loop | 1 | `width`: 1024, halved | 10 | a whole solve of the group and one exact compare, under the same condition as in `motion` |
-| group_motion | `src/raise.rt` | `too_late` | recursion | 1 | `remaining`: `16 n`; the binary64 numbers up to 7000 s if limits differ by direction in position control with a jerk limit | `16 n + 1` rounds, or up to the first time that is too late to count | one exact compare, and one common time asked of up to `n` joints |
+| group_motion | `src/raise.rt` | `too_late` | recursion | 1 | `remaining`: `16 n`; the binary64 numbers up to 7000 s if limits differ by direction in position control with a jerk limit | `16 n + 1` rounds, or up to the first time that is too late to count | one exact compare, one common time asked of up to `n` joints, and with a control cycle one `next` |
 | group_motion | `src/raise.rt` | `lifted_all` | loop | 1 | the joints left | `n` | one copy with raised limits |
 | group_motion | `src/raise.rt` | `some_starts` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/raise.rt` | `some_goes` | loop | 1 | the joints left | `n` | one test |

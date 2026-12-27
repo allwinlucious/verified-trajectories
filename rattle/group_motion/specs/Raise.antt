@@ -4,7 +4,9 @@
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.durations.specs.Step use Can, Each1, F, JointV, last
-from Rattle.group_motion.specs use Arranged as Direct, Asks, inputs, lines, Problem
+from Rattle.durations.specs use lasting
+from Rattle.group_motion.specs use Arranged as Direct, Asks, Frozen-at, inputs, lines, Meets, Problem
+from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.group_motion.types use group-Pace, group-Plan, AtLeast, Cycles, Fastest, line-Error, line-Fault, line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
 from Rattle.motion.types use input-Input
 from Rattle.motion.specs use value
@@ -86,29 +88,47 @@ earliest Fastest = 0
 earliest (AtLeast m) = to_bits m
 earliest (Cycles (c, m)) = to_bits m
 
--- No motion is possible that early: a common duration T that the pace allows is, rounded up to binary64, too late to count against an
--- answer of `held` seconds. As for the solvers, a number stands for a speed or acceleration limit that a joint does not have.
+abbrev pub cycle-of : group-Pace → Option ℕ
+cycle-of Fastest = None
+cycle-of (AtLeast m) = None
+cycle-of (Cycles (c, m)) = Some (to_bits c)
+
+-- T is a whole number of control cycles, if there is one.
+abbrev pub On : Option ℕ → ℝ → Type 1
+On None T = Lift ⊤
+On (Some c) T = (k : ℕ) × (T ≡ real (lasting k c))
+
+-- No motion is possible that early: a common duration T that the pace allows, and with which the joints with a zero limit arrive, is,
+-- rounded up to binary64, too late to count against an answer of `held` seconds. As for the solvers, a number stands for a speed or
+-- acceleration limit that a joint does not have.
 abbrev pub Too-late : List line-Member → group-Pace → ℕ → Type 1
 Too-late ms pace held =
     (is : List input-Input) × Put ms is
     × ((qs : List JointV) × Asks is qs
-       × ((T : ℝ) → F (earliest pace) ≤ℝ T → Each1 (Can T) qs → (t : ℕ) → t ≤ last → T ≤ℝ F t → ¬ (Early held t)))
+       × ((T : ℝ) → F (earliest pace) ≤ℝ T → On (cycle-of pace) T → Each1 (Can T) qs → ((n : ℕ) (i : input-Input) → Frozen-at is n i → Meets T i)
+          → (t : ℕ) → t ≤ last → T ≤ℝ F t → ¬ (Early held t)))
 
 abbrev pub Hopeless : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Hopeless ms pace (Ok slow) = Too-late ms pace slow.duration
 Hopeless ms pace (Err f) = Lift ⊥
 
--- The limits raised k times save nothing against the answer `slow`, as the answer under them shows or because no motion is possible that
--- early, or have no room for the start of some joint that takes part.
+-- The limits raised k times save nothing against the answer `slow`, or have no room for the start of some joint that takes part.
 abbrev pub Useless : ℕ → List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Useless k ms pace slow =
     ◌⊎◌ {0, 1} ((ls : List line-Member) → ¬ (Lifts k ms ls))
-      ((ls : List line-Member) × Lifts k ms ls
-       × ◌⊎◌ {1, 1} ((r : Result group-Plan line-Fault) × Direct ls pace r × (¬ (Counts slow r))) (Hopeless ls pace slow))
+      ((ls : List line-Member) × Lifts k ms ls × ((r : Result group-Plan line-Fault) × Direct ls pace r × (¬ (Counts slow r))))
+
+-- Under the largest raise no motion is possible early enough to count against `slow`.
+abbrev pub Vain : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Vain ms pace slow = (ls : List line-Member) × Lifts CAP ms ls × Hopeless ls pace slow
+
+-- Even the largest raise saves nothing, as the answer under it shows or because no motion is possible that early.
+abbrev pub Saves-none : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Saves-none ms pace slow = ◌⊎◌ {1, 1} (Useless CAP ms pace slow) (Vain ms pace slow)
 
 -- The limits as given: nothing is on its way, the group is refused for good, or even the largest raise saves nothing.
 abbrev pub Kept : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
-Kept ms pace r = Direct ms pace r × ◌⊎◌ {0, 1} (¬ (Under-way ms)) (◌⊎◌ {0, 1} (Final r) (Useless CAP ms pace r))
+Kept ms pace r = Direct ms pace r × ◌⊎◌ {0, 1} (¬ (Under-way ms)) (◌⊎◌ {0, 1} (Final r) (Saves-none ms pace r))
 
 abbrev pub Least : ℕ → List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Least k ms pace slow = ◌⊎◌ {0, 1} (k ≡ 1) (Useless (k - 1) ms pace slow)

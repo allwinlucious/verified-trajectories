@@ -506,9 +506,9 @@ of the group starts in motion and some joint, the same or another, has a target 
 the group are raised, **also of one that itself starts or ends at rest**. Only two kinds of joints keep theirs: one whose start is
 outside even the limits raised with `k = 1024`, and one in position control with a finite `v_max` above `999999999`. (So does one
 whose limits differ by direction, chapter 9.) A joint with a zero limit keeps that one, and its other limits are raised with the
-rest. A group keeps its limits if its answer under the raised ones is not shorter by that factor, or if no motion of all its joints
-under them, with a number in the place of each missing speed or acceleration limit, is possible that early. The second can be told
-without a plan under the raised limits.
+rest. A group keeps its limits if its answer under the largest raise, `k = 1024`, is not shorter by that factor, or if no motion of all its
+joints under that raise is possible that early in a time that the request allows, with a number in the place of each missing speed or
+acceleration limit. The second can be told without a plan under the raised limits.
 
 - **Contract:** `motion plan: planned` (`Kept`, `Raised`), `motion plan: safe` (`Kept-to`); `group_motion raise::arrange`
   (`Kept`, `Raised`, `Hopeless`).

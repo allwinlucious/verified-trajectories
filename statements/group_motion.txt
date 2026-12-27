@@ -167,6 +167,7 @@ ghost { from Rattle.motion.specs use infinity };
 use motion::input::Input;
 use motion::raise::{ CAP, contained, goes, lifted, roomy, starts };
 use motion::sides::sided;
+use durations::grid::{ cycle, first, inside, least, next, word };
 use durations::step::{ Joint, step };
 use ramps::nat::{ at_most, constant, decode, times };
 use crate::group::{ Pace, Plan, questions };
@@ -174,10 +175,11 @@ use crate::line;
 use crate::line::{ Error, Fault, Member, after, inputs, reference, second };
 use crate::steady::{ Date, dates };
 ghost
-  { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Early, Hopeless, Lifts, Put, Saves,
-  Some-able as Able_in, Under-way as Moves_on, Useless, some-goes as goes_some, some-starts as starts_some,
-  earliest as earliest_of }
+  { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Early, Hopeless, Lifts, On, Put, Saves
+  , Some-able as Able_in, Under-way as Moves_on, Useless, Vain, Counts as Counts_all, Saves-none as Saved_none
+  , some-goes as goes_some, some-starts as starts_some, cycle-of as cycle_of, earliest as earliest_of }
   ;
+ghost { from Rattle.durations.specs use Allowed, At, Paced };
 ghost { from Rattle.durations.specs.Step use After, Can, Each, Each1, F, Valid, last as last_word };
 ghost { from reals.Dedekind use ℝ };
 ghost { from reals.Dedekind.Real use ℝ_field };
@@ -189,6 +191,16 @@ ghost { from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌ };
   requires { k ≤ 1024 }
   ensures some { (ls : _) → result ≡ Some ls → Lifts k members.now ls }
   ensures none { result ≡ None → (ls : _) → ¬ (Lifts k members.now ls) }
+#[derive(Drop)] pub enum Most { Hopeless, Useless, Counts(Plan), }
+#[total] pub fn most<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -> Most
+  where l >= 1, logic l
+  ensures hopeless { result ≡ types.Hopeless → Vain members.now pace slow.now }
+  ensures useless { result ≡ types.Useless → Useless 1024 members.now pace slow.now }
+  ensures counts
+    { (plan : _) → result ≡ types.Counts plan → ((ls : _)
+  × Lifts 1024 members.now ls
+  × specs.Arranged ls pace (Ok plan))
+  × Saves slow.now plan }
 #[total] pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures { Arranged members.now pace result }
@@ -1278,7 +1290,9 @@ from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result
   ℕ, ⊤, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.durations.specs.Step use Can, Each1, F, JointV, last
-from Rattle.group_motion.specs use Arranged as Direct, Asks, inputs, lines, Problem
+from Rattle.durations.specs use lasting
+from Rattle.group_motion.specs use Arranged as Direct, Asks, Frozen-at, inputs, lines, Meets, Problem
+from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.group_motion.types use group-Pace, group-Plan, AtLeast, Cycles, Fastest, line-Error, line-Fault,
   line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
 from Rattle.motion.types use input-Input
@@ -1386,13 +1400,27 @@ earliest (AtLeast m) =
   to_bits m
 earliest (Cycles (c, m)) =
   to_bits m
+abbrev pub cycle-of : group-Pace → Option ℕ
+cycle-of Fastest =
+  None
+cycle-of (AtLeast m) =
+  None
+cycle-of (Cycles (c, m)) =
+  Some (to_bits c)
+abbrev pub On : Option ℕ → ℝ → Type 1
+On None T =
+  Lift ⊤
+On (Some c) T =
+  (k : ℕ)
+  × (T ≡ real (lasting k c))
 abbrev pub Too-late : List line-Member → group-Pace → ℕ → Type 1
 Too-late ms pace held =
   (is : List input-Input)
   × Put ms is
   × ((qs : List JointV)
   × Asks is qs
-  × ((T : ℝ) → F (earliest pace) ≤ℝ T → Each1 (Can T) qs → (t : ℕ) → t ≤ last → T ≤ℝ F t → ¬ (Early held t)))
+  × ((T : ℝ) → F (earliest pace) ≤ℝ T → On (cycle-of pace) T → Each1 (Can T) qs → ((n : ℕ) (i : input-Input) →
+  Frozen-at is n i → Meets T i) → (t : ℕ) → t ≤ last → T ≤ℝ F t → ¬ (Early held t)))
 abbrev pub Hopeless : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Hopeless ms pace (Ok slow) =
   Too-late ms pace slow.duration
@@ -1402,13 +1430,21 @@ abbrev pub Useless : ℕ → List line-Member → group-Pace → Result group-Pl
 Useless k ms pace slow =
   ◌⊎◌ { 0, 1 } ((ls : List line-Member) → ¬ (Lifts k ms ls)) ((ls : List line-Member)
   × Lifts k ms ls
-  × ◌⊎◌ { 1, 1 } ((r : Result group-Plan line-Fault)
+  × ((r : Result group-Plan line-Fault)
   × Direct ls pace r
-  × (¬ (Counts slow r))) (Hopeless ls pace slow))
+  × (¬ (Counts slow r))))
+abbrev pub Vain : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Vain ms pace slow =
+  (ls : List line-Member)
+  × Lifts CAP ms ls
+  × Hopeless ls pace slow
+abbrev pub Saves-none : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
+Saves-none ms pace slow =
+  ◌⊎◌ { 1, 1 } (Useless CAP ms pace slow) (Vain ms pace slow)
 abbrev pub Kept : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Kept ms pace r =
   Direct ms pace r
-  × ◌⊎◌ { 0, 1 } (¬ (Under-way ms)) (◌⊎◌ { 0, 1 } (Final r) (Useless CAP ms pace r))
+  × ◌⊎◌ { 0, 1 } (¬ (Under-way ms)) (◌⊎◌ { 0, 1 } (Final r) (Saves-none ms pace r))
 abbrev pub Least : ℕ → List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
 Least k ms pace slow =
   ◌⊎◌ { 0, 1 } (k ≡ 1) (Useless (k - 1) ms pace slow)

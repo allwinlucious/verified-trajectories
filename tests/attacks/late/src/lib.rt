@@ -11,7 +11,8 @@ mod tests {
     use super::wrong::{above, group_above, group_heeds, group_keeps, group_largest, group_needless, heeds, largest, marked, needless};
     use group_motion::group::{Pace, Plan};
     use group_motion::line::{Error as Refusal, Fault, Member};
-    use group_motion::raise::arrange;
+    use group_motion::raise::{Most, arrange, lifted_all, most};
+    use group_motion::line;
     use motion::input::{Control, Error, Input, Limits, State};
     use motion::plan::plan;
     use motion::sample::{Trajectory, duration};
@@ -162,6 +163,77 @@ mod tests {
         let still = [Member { input: rest, line: false }];
         assert_eq!(first(&arrange(&still, Pace::Fastest)).0, JERK);
         assert_eq!(first(&group_needless(&still, Pace::Fastest)).0, JERK + 1);
+    }
+
+    fn alike(x: &Result<Plan, Fault>, y: &Result<Plan, Fault>) -> bool {
+        let (Ok(x), Ok(y)) = (x, y) else { return false; };
+        let mut same = x.cycles == y.cycles && x.duration == y.duration && x.motions.len() == y.motions.len();
+        for i in 0..x.motions.len() {
+            let (p, q) = (&x.motions[i], &y.motions[i]);
+            same = same && p.kind == q.kind && p.down == q.down && p.t == q.t && p.j == q.j && p.weight == q.weight;
+            same = same && [p.p0, p.v0, p.a0, p.pf, p.vf, p.af] == [q.p0, q.v0, q.a0, q.pf, q.vf, q.af];
+            same = same && [p.l0, p.l1, p.l2, p.l3, p.l4] == [q.l0, q.l1, q.l2, q.l3, q.l4] && [p.h0, p.h1, p.h2, p.h3, p.h4] == [q.h0, q.h1, q.h2, q.h3, q.h4];
+            same = same && [p.rp, p.rv, p.ra, p.rvf, p.raf, p.num, p.den] == [q.rp, q.rv, q.ra, q.rvf, q.raf, q.num, q.den];
+        }
+        same
+    }
+
+    // Whether the second plan of the group is left out. It is made here, and has to show that it would not count.
+    fn left_out(members: &[Member], pace: Pace) -> bool {
+        let slow = line::arrange(members, pace);
+        assert!(alike(&arrange(members, pace), &slow));
+        let raised = line::arrange(&lifted_all(1024, members).unwrap(), pace);
+        assert!(first(&raised).1 * 1025.0 > first(&slow).1 * 1024.0);
+        matches!(most(members, pace, &slow), Most::Hopeless)
+    }
+
+    fn plain(control: Control, current: (f64, f64), target: (f64, f64), limits: (f64, f64, f64)) -> Member {
+        let input = Input {
+            control,
+            current: State { p: current.0, v: current.1, a: 0.0 },
+            target: State { p: target.0, v: target.1, a: 0.0 },
+            limits: Limits { v_max: limits.0, a_max: limits.1, j_max: limits.2, v_min: 0.0, a_min: 0.0 },
+        };
+        Member { input, line: false }
+    }
+
+    // Two joints in motion under a jerk limit.
+    #[test]
+    fn no_second_plan_for_a_group_that_cannot_be_early() {
+        let x = plain(Control::Position, (0.0, 0.5), (1.0, 0.25), (2.0, 4.0, 40.0));
+        let y = plain(Control::Position, (0.0, -0.5), (0.5, 0.5), (2.0, 4.0, 40.0));
+        for pace in [Pace::Fastest, Pace::AtLeast(0.25), Pace::AtLeast(5.0), Pace::Cycles((0.004, 0.0))] {
+            assert!(left_out(&[x, y], pace));
+        }
+    }
+
+    // The speeds take 0.5 s, and one cycle is the least.
+    #[test]
+    fn no_second_plan_if_the_cycles_leave_no_earlier_time() {
+        let up = plain(Control::Velocity, (0.0, 1.0), (0.0, 2.0), (f64::INFINITY, 2.0, f64::INFINITY));
+        let down = plain(Control::Velocity, (0.0, -1.0), (0.0, -2.0), (f64::INFINITY, 2.0, f64::INFINITY));
+        assert_eq!(first(&arrange(&[up, down], Pace::Cycles((1.0, 0.0)))).1, 1.0);
+        assert!(left_out(&[up, down], Pace::Cycles((1.0, 0.0))));
+        assert!(left_out(&[up, down], Pace::Cycles((0.3, 0.7))));
+    }
+
+    // The first joint has an acceleration limit of 0 and arrives after 1 s.
+    #[test]
+    fn no_second_plan_if_a_joint_sets_the_time() {
+        let held = plain(Control::Position, (0.0, 1.0), (1.0, 1.0), (2.0, 0.0, 4.0));
+        let free = plain(Control::Position, (0.0, 1.0), (1.0, 1.0), (2.0, 2.0, 4.0));
+        assert_eq!(first(&arrange(&[held, free], Pace::Fastest)).1, 1.0);
+        assert!(left_out(&[held, free], Pace::Fastest));
+    }
+
+    #[test]
+    fn a_second_plan_where_it_counts() {
+        let members = [Member { input: late(), line: false }, Member { input: quick(), line: false }];
+        let raised = line::arrange(&lifted_all(1024, &members).unwrap(), Pace::Fastest);
+        match most(&members, Pace::Fastest, &line::arrange(&members, Pace::Fastest)) {
+            Most::Counts(plan) => assert!(alike(&Ok(plan), &raised)),
+            _ => assert!(false),
+        }
     }
 
     #[test]
