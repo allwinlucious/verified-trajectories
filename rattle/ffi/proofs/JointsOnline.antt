@@ -17,8 +17,8 @@ from Rattle.motion_ffi.crate.needs use
     joints_online-motion_joints_controller_init-returns-goal, joints_online-motion_joints_controller_release-returns-goal,
     joints_online-motion_joints_controller_update-returns-goal
 from Rattle.motion_ffi.crate.proofs.Handing use all-written, drop-end, length-set, none-some, same-written, written
-from Rattle.motion_ffi.crate.proofs.Joints use asks-length, settled-length
-from Rattle.motion_ffi.specs.Joints use Asked-for, Asks, Places, Unasked, asked-joint, flags, is-no-group, is-no-own, joint-code, motion-in, no-group, pack, place, settings-meant
+from Rattle.motion_ffi.crate.proofs.Joints use asked-next, asks-length, settled-length
+from Rattle.motion_ffi.specs.Joints use Asked-before, Asked-for, Asks, Places, Unasked, asked-joint, flags, is-no-group, is-no-own, joint-code, motion-in, no-group, pack, place, settings-meant
 from Rattle.motion_ffi.specs.Axes use no-main as no-own
 from Rattle.motion.types use sample-Trajectory
 from Rattle.shared_motion.types use sample-Shared
@@ -113,7 +113,7 @@ joints_online-heard-loop-i-preserved k =
     let asked : asked-joint e ≡ Some j = sym k.joint_of.ensures.value ∙ k.in-Some.is in
     let on : i + 1 ≡ suc i = omega in
     let next : k.i.result ≡ suc i = k.i.is ∙ on in
-    let (raw, asks, moving) = inv.1 in
+    let (raw, asks, moving) = inv.2 in
       let all : (k.after-if-moving.value ≡ (arriving raw || arrives j)) =
           elim k.after-if-moving.branch [
             | inl w ↦
@@ -130,6 +130,7 @@ joints_online-heard-loop-i-preserved k =
               w.value-is ∙ sym (ap₂ (λ a b. a || b) no not-it)
           ] in
       (omega only (k.i.is, k.loop-i-test.is, k.len.ensures.value),
+       subst (Asked-before es) (sym next) (asked-next es i e j k.element-entries.is asked inv.1),
        (raw ++ [ j ],
         subst (λ n. Asks (take n es) (raw ++ [ j ])) (sym next) (asks-snoc es i e j raw k.element-entries.is asked asks),
         all ∙ sym (arriving-snoc raw j)))
@@ -139,7 +140,7 @@ joints_online-heard-returns k =
     let es = k.args.entries.now in
     let inv = k.loop-i.invariant in
     let at-end : k.loop-i.i ≡ length es = omega only (inv.0, k.loop-i-test.is, k.len.ensures.value) in
-    let (raw, asks, moving) = inv.1 in
+    let (raw, asks, moving) = inv.2 in
     let found : (raw' : List joints-Joint) × Asks es raw' × (k.loop-i.moving ≡ arriving raw') =
         (raw, subst (λ xs. Asks xs raw) (ap (λ n. take n es) at-end ∙ take-length es) asks, moving) in
     found
@@ -152,6 +153,11 @@ not-one : (b moving : Bool) (o : Option joints-Joint) → picked-as b moving o �
 not-one true moving (Some j) h = absurd (nothing _ h)
 not-one false moving (Some j) h = absurd (nothing _ h)
 not-one b moving None h = refl
+
+one-asked : (b moving : Bool) (o : Option joints-Joint) (j : joints-Joint) → picked-as b moving o ≡ Some j → (k : joints-Joint) × (o ≡ Some k)
+one-asked b moving (Some k) j h = (k, refl)
+one-asked true moving None j h = absurd (nothing _ (sym h))
+one-asked false moving None j h = absurd (nothing _ (sym h))
 
 -- The joint of an entry, once with the choice made and once before it.
 one-settled : (b moving : Bool) (o : Option joints-Joint) (j k : joints-Joint) → o ≡ Some j → picked-as b moving o ≡ Some k
@@ -272,8 +278,9 @@ unserved m h ps es s outs moving f is (inl (inl (inr (no-stop, less)), un)) =
     (place None, inl (inr (h, is, inr (inr (inr (no-stop, inr (inl less))))), refl), ap (λ e. joint-code e.error) un, ap (λ e. place e.joint) un)
 unserved m h ps es s outs moving f is (inl (inr broken, un)) =
     (place None, inl (inr (h, is, inr (inl broken)), refl), ap (λ e. joint-code e.error) un, ap (λ e. place e.joint) un)
-unserved m h ps es s outs moving f is (inr (no-stop, (i, ((e, at, bad), _), un))) =
-    (place (Some i), inr (h, is, no-stop, (i, (e, at, not-one (eqb e.mode 5) moving (asked-joint e) bad), refl)),
+unserved m h ps es s outs moving f is (inr (no-stop, (i, ((e, at, bad), before), un))) =
+    (place (Some i), inr (h, is, no-stop, (i, ((e, at, not-one (eqb e.mode 5) moving (asked-joint e) bad),
+         λ m d less there. let (j, picks) = before m d less there in one-asked (eqb d.mode 5) moving (asked-joint d) j picks), refl)),
      ap (λ e. joint-code e.error) un, ap (λ e. place e.joint) un)
 
 served : (old after : joints_online-Head) (h h' : several-Head) (ps ps' : List Spot) (es : List joints-Entry) (s : Option joints-Settings)
