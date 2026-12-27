@@ -208,6 +208,8 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/fixed_limbs.rt` | `mul` | loop | 1 | `length x - i`; `length x + length y ≤ 340` is required | the same, exact | one `add_row` of `limbs.rt`: `\|y\|` limb steps |
 | ramps | `src/fixed_limbs.rt` | `set` | loop | 1 | `length x - i`; at most 340 | the same, exact | one copy of a limb |
 | ramps | `src/motion.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes and the count, in the contract** | 85 probes | `decode`, `times`, `plus`, one or two `at_most`, with `root` a square: exact numbers of sizes up to 20000. In a stop at most 7,396 steps, proved |
+| ramps | `src/near_motion.rt` | `search` | recursion | 1 | `hi - lo`; **93 probes, in the contract**, also where it stops without a word | 85 probes | as `motion.rt` on enclosures: constant work. It tries the same words |
+| ramps | `src/nat.rt` | `whole` | recursion | 1 | `length m - i` | the limbs of the number: 1 to 3 for a difference of two numbers near 1 | two products and one sum of enclosures: constant work |
 | velocity_state | `src/check.rt` | `longest` | recursion | 1 | `hi - lo`; **at most 63 probes and the count, in the contract** (its fuel) | 62 or 63 where it runs: it halves `[0, q)` for a word `q` of a time near 1 s. It runs only where the last ramp would end past the smaller of two limits; **never with one limit, proved** (`plain`) | `decode`, `times`, one `at_most` on exact numbers of sizes up to 6000: at most 1,509 steps for each word tried, proved |
 | ramps | `src/jump.rt` | `ramp_word_counted` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
@@ -463,7 +465,7 @@ most `16 n` moves of the duration, each a search of at most 12 tests from a gues
 Read from the code:
 
 - `plan` picks one row; each row is straight-line code around one solver. Velocity control without a jerk limit
-  runs no loop and allocates nothing. The rows through `ramps::motion::solve_counted` run 2 or 3 searches in a solve. Position
+  runs no loop and allocates nothing. The rows through `velocity_state` run 2 or 3 searches in a solve on enclosures (`ramps::near_motion`), and only where those cannot tell the same on exact numbers (`ramps::motion::solve_counted`). Position
   control between moving states runs `motion::sample::search` at most once, then the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
   and, where the enclosures cannot tell, its exact solver from the start (6 more).
 - With a start and a target in motion `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12 solves in all. The same
@@ -571,6 +573,9 @@ which shortens a last ramp under limits per direction and counts only the operat
 
 The proofs ([brake](../rattle/brake/proofs/Work.antt), [position](../rattle/position/proofs/Work.antt), [ramps](../rattle/ramps/proofs/Steps.antt), [velocity_state](../rattle/velocity_state/proofs/Steps.antt)) go from
 operation to operation with one lemma for a sum, one for a product and one for a comparison. They use the lengths only.
+
+**The enclosures first.** `velocity_state` asks them before it computes on exact numbers. If they answer, `tried` counts their words, the same as the exact searches would try. If they
+cannot tell, the words that they tried, at most 279, count as steps alone. Neither path takes more than the limits above.
 
 **The words tried in a stop: none, at most 279, or at most 837.** `Counted` in [`specs/Stop.antt`](../rattle/motion/specs/Stop.antt) names the stops that run no search, under limits that are equal in both directions: from every state within the limits, from
 every state without acceleration, and without a jerk limit. Another stop under such limits is one solve of three searches with at most 93 probes each. With an infinite or a zero acceleration limit, or a zero jerk limit, it is one call of

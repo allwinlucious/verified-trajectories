@@ -83,6 +83,9 @@ Without one:
 | 7 | moving → rest | 151 (150–159) | 145 / 264 / 322 | 0.63 (0.59–0.65) | 0.59 / 0.65 / 0.70 | 240× |
 | 7 | moving → moving | 333 (330–340) | 321 / 583 / 862 | 0.70 (0.67–0.73) | 0.67 / 0.81 / 0.93 | 478× |
 
+These times are older than the enclosures of [`velocity_state`](../rattle/velocity_state/), which plans one joint without a jerk limit. Measured in one run with the older code on a
+cloud machine (Xeon, 2.3 GHz) a plan from motion to motion takes 1.99 against 3.67 µs. The other rows change by 3 to 6%, because every limit is checked by its word. In 7,000 plans with 26,565 samples no bit differed.
+
 From rest to rest with a jerk limit `motion_plan_axes` is faster: 2.31 µs for 3, 4.82 µs for 6, 5.47 µs for 7 joints.
 
 ### The control loop

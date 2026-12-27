@@ -9,13 +9,17 @@ from Rattle.core.specs.Lemmas.Auto use with_powers, with_elements
 from Rattle.velocity_state.specs.Motion use TooLongIn
 from Rattle.velocity_state.specs use
     F, face, Finite, Physical, value, InputsIn, Max, BetweenIn, AnswerIn, Profile, ExactlyIn, ExactIn, PinnedIn, WordsIn, scale, wide, cap,
-    ShortIn, Shortens, Longest, width, fall, floor, sign
+    BoundsIn, Direct, Each, Half, Reply, ShortIn, Shortens, Longest, width, fall, floor, sign, signed
+from std.Bool use false≢true
 from std.Logic use inl, inr
-from std.Path use subst, sym
+from std.Path use ap, subst, sym
+from std.Option use Option, some
+from Rattle.ramps.specs.Lemmas.Known use each, no, nothing, yes
+use reals.Rational.Rat as Q
 from Rattle.velocity_state.crate.proofs.Near use accepted, Rate
 from Rattle.ramps.specs use Beside, Closes, Jump
 from Rattle.ramps.specs.Lemmas.Cost use heap-comparison, heap-product
-from reals.Rational.Rat use ℚ, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
+from reals.Rational.Rat use ℚ, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
 use RattleFloats.Solve.Rat as QR
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -23,7 +27,7 @@ from reals.Field.CompleteField use rat, ◌-◌
 from RattleFloats.Proofs.Real use rat-sub
 from RattleGenerated.Prelude use true, false, Result, Ok, Err, Bool
 from Rattle.velocity_state.types use check-Error, InvalidInput, TrajectoryDuration
-from Rattle.velocity_state.crate.proofs.Bridge use answer, pinned, replied, Reply, only, held, shortens
+from Rattle.velocity_state.crate.proofs.Bridge use answer, pinned, replied, only, held, shortens
 from Rattle.velocity_state.crate.proofs.Stop use alone, possible, slow, stops, Tested, truly, words
 from Rattle.velocity_state.crate.proofs.Same use answer_same, between_same, bounds_to, exact_same, words_same
 from Rattle.velocity_state.crate.needs use
@@ -31,8 +35,12 @@ from Rattle.velocity_state.crate.needs use
     check-stop_directional_counted-returns-clause-speed-goal, check-stop_directional_counted-returns-clause-refused-goal,
     check-stop_directional_counted-returns-then-not-inside-clause-refused-goal, check-stop_directional_counted-returns-then-not-settles-clause-refused-goal,
     check-peak-returns-goal, check-sides_counted-returns-clause-optimal-goal,
-    check-ideal-returns-clause-fits-goal, check-ideal-returns-clause-exact-goal, check-ideal-returns-clause-pinned-goal,
-    check-ideal-returns-clause-shorter-goal, check-exactly-returns-clause-fits-goal, check-exactly-returns-clause-exact-goal,
+    near-falls-returns-goal, near-ideal-returns-goal, near-peak-returns-goal, check-slow-returns-goal,
+    check-ideal-returns-clause-fits-goal, check-ideal-returns-in-Some-clause-fits-goal,
+    check-ideal-returns-clause-exact-goal, check-ideal-returns-in-Some-clause-exact-goal,
+    check-ideal-returns-clause-pinned-goal, check-ideal-returns-in-Some-clause-pinned-goal,
+    check-ideal-returns-clause-shorter-goal, check-ideal-returns-in-Some-clause-shorter-goal,
+    check-exactly-returns-clause-fits-goal, check-exactly-returns-clause-exact-goal,
     check-exactly-returns-clause-plain-goal, check-exactly-returns-clause-plain_work-goal,
     check-nearby-returns-clause-fits-goal, check-nearby-returns-clause-exact-goal,
     check-nearby-returns-then-n-eq0-clause-fits-goal, check-nearby-returns-then-n-eq0-clause-exact-goal,
@@ -55,104 +63,129 @@ check-settled-returns k = rw (k.plus_counted.ensures.value, k.times_counted-2.en
 pub check-peak-returns {𝓁} : check-peak-returns-goal {𝓁}
 check-peak-returns k = elim k.if-at_most_counted.branch [
   | inl w ↦ inl (k.at_most_counted.ensures.value w.if-at_most_counted.is,
-      rw (w.value-is, w.plus_counted.ensures.value, w.constant_counted.ensures.value) (ring (reify atom) (unfold alike in tt)))
+      rw (w.value-is, w.copy_counted.ensures.value) refl)
   | inr w ↦ inr (k.at_most_counted.ensures.back w.if-at_most_counted.is,
-      rw (w.value-is, w.plus_counted-else-at_most_counted.ensures.value, w.constant_counted-else-at_most_counted.ensures.value)
-        (ring (reify atom) (unfold alike in tt)))
+      rw (w.value-is, w.copy_counted-else-at_most_counted.ensures.value) refl)
 ]
 
-pub check-ideal-returns-clause-fits {𝓁} : check-ideal-returns-clause-fits-goal {𝓁}
-check-ideal-returns-clause-fits k =
+-- The solver found an answer for one of the two directions, and the comparisons of that way say which.
+pub check-slow-returns {𝓁} : check-slow-returns-goal {𝓁}
+check-slow-returns k =
     let a = k.args in
-    let d = a.d.now.0 in
     let m = k.peak-m.result.0 in
     let mx : Max (value a.a0) (value a.af) m = grind_qf in
-    elim k.if-at_most_counted.branch [
+    (m, mx, elim k.if-at_most_counted.branch [
       | inl w ↦
         let is : k.if-at_most_counted.value ≡ Reply w.solve_counted.result false = w.value-is ∙ elim w.match-solve_counted.branch [
           | inl s ↦ rw s.in-Some.is s.value-is
           | inr s ↦ rw s.in-None.is s.value-is
         ] in
-        rw is (replied d a.a0 a.af a.low a.a a.j w.solve_counted.result false
-          (answer d a.a0 a.af a.low a.a a.j w.solve_counted.result false m k.requires.unnamed-1.1 mx (inl (grind_qf, grind_qf, grind_qf)))).0
+        (w.solve_counted.result, false, is, inl (grind_qf, grind_qf, grind_qf))
       | inr w ↦
         let is : k.if-at_most_counted.value ≡ Reply w.solve_counted-else-at_most_counted.result true = w.value-is ∙ elim w.match-solve_counted-else-at_most_counted.branch [
           | inl s ↦ rw s.in-Some-solve_counted.is s.value-is
           | inr s ↦ rw s.in-None-solve_counted.is s.value-is
         ] in
-        rw is (replied d a.a0 a.af a.low a.a a.j w.solve_counted-else-at_most_counted.result true
-          (answer d a.a0 a.af a.low a.a a.j w.solve_counted-else-at_most_counted.result true m k.requires.unnamed-1.1 mx
-            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf))))).0
-    ]
+        (w.solve_counted-else-at_most_counted.result, true, is, inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf)))
+    ])
+
+-- What the contract of `ideal` says follows from the comparisons.
+stands : {d : ℚ} {b c n a j : ℕ} {r : Result (ℕ × ℕ × ℕ × Bool) check-Error} → BoundsIn b c n a j → Direct d b c n a j r
+    → ExactlyIn d b c n a j r × ExactIn d b c n a j r × PinnedIn d b c n a j r × Shortens d b c n a j r
+stands {d} {b} {c} {n} {a} {j} input (m, mx, (res, down, is, choice)) =
+    let found = answer d b c n a j res down m input mx choice in
+    let both = replied d b c n a j res down found in
+    rw is (both.0, both.1, pinned d b c n a j res down m mx choice, shortens d b c n a j res down found)
+
+-- The enclosure that was asked about is one of d.
+quick : {d : ℚ} {e : ℚ} {b c n a j : ℕ} {o : Option (Result (ℕ × ℕ × ℕ × Bool) check-Error)} {r : Result (ℕ × ℕ × ℕ × Bool) check-Error}
+    → e ≡ d → Each o (Direct e b c n a j) → o ≡ some r → Direct d b c n a j r
+quick {b = b} {c} {n} {a} {j} {r = r} same all is = subst (λ x. Direct x b c n a j r) same (all r is)
+
+pub check-ideal-returns-in-Some-clause-fits {𝓁} : check-ideal-returns-in-Some-clause-fits-goal {𝓁}
+check-ideal-returns-in-Some-clause-fits k =
+    (stands k.requires.unnamed-1.1 (quick (k.enclosed.ensures.value _ k.in-Some.is) k.ideal-r.ensures.value k.in-Some-r.is)).0
+
+pub check-ideal-returns-clause-fits {𝓁} : check-ideal-returns-clause-fits-goal {𝓁}
+check-ideal-returns-clause-fits k = (stands k.requires.unnamed-1.1 k.slow.ensures.value).0
+
+pub check-ideal-returns-in-Some-clause-exact {𝓁} : check-ideal-returns-in-Some-clause-exact-goal {𝓁}
+check-ideal-returns-in-Some-clause-exact k =
+    (stands k.requires.unnamed-1.1 (quick (k.enclosed.ensures.value _ k.in-Some.is) k.ideal-r.ensures.value k.in-Some-r.is)).1
 
 pub check-ideal-returns-clause-exact {𝓁} : check-ideal-returns-clause-exact-goal {𝓁}
-check-ideal-returns-clause-exact k =
-    let a = k.args in
-    let d = a.d.now.0 in
-    let m = k.peak-m.result.0 in
-    let mx : Max (value a.a0) (value a.af) m = grind_qf in
-    elim k.if-at_most_counted.branch [
-      | inl w ↦
-        let is : k.if-at_most_counted.value ≡ Reply w.solve_counted.result false = w.value-is ∙ elim w.match-solve_counted.branch [
-          | inl s ↦ rw s.in-Some.is s.value-is
-          | inr s ↦ rw s.in-None.is s.value-is
-        ] in
-        rw is (replied d a.a0 a.af a.low a.a a.j w.solve_counted.result false
-          (answer d a.a0 a.af a.low a.a a.j w.solve_counted.result false m k.requires.unnamed-1.1 mx (inl (grind_qf, grind_qf, grind_qf)))).1
-      | inr w ↦
-        let is : k.if-at_most_counted.value ≡ Reply w.solve_counted-else-at_most_counted.result true = w.value-is ∙ elim w.match-solve_counted-else-at_most_counted.branch [
-          | inl s ↦ rw s.in-Some-solve_counted.is s.value-is
-          | inr s ↦ rw s.in-None-solve_counted.is s.value-is
-        ] in
-        rw is (replied d a.a0 a.af a.low a.a a.j w.solve_counted-else-at_most_counted.result true
-          (answer d a.a0 a.af a.low a.a a.j w.solve_counted-else-at_most_counted.result true m k.requires.unnamed-1.1 mx
-            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf))))).1
-    ]
+check-ideal-returns-clause-exact k = (stands k.requires.unnamed-1.1 k.slow.ensures.value).1
+
+pub check-ideal-returns-in-Some-clause-pinned {𝓁} : check-ideal-returns-in-Some-clause-pinned-goal {𝓁}
+check-ideal-returns-in-Some-clause-pinned k =
+    (stands k.requires.unnamed-1.1 (quick (k.enclosed.ensures.value _ k.in-Some.is) k.ideal-r.ensures.value k.in-Some-r.is)).2
 
 pub check-ideal-returns-clause-pinned {𝓁} : check-ideal-returns-clause-pinned-goal {𝓁}
-check-ideal-returns-clause-pinned k =
-    let a = k.args in
-    let d = a.d.now.0 in
-    let m = k.peak-m.result.0 in
-    let mx : Max (value a.a0) (value a.af) m = grind_qf in
-    elim k.if-at_most_counted.branch [
-      | inl w ↦
-        let is : k.if-at_most_counted.value ≡ Reply w.solve_counted.result false = w.value-is ∙ elim w.match-solve_counted.branch [
-          | inl s ↦ rw s.in-Some.is s.value-is
-          | inr s ↦ rw s.in-None.is s.value-is
-        ] in
-        rw is (pinned d a.a0 a.af a.low a.a a.j w.solve_counted.result false m mx (inl (grind_qf, grind_qf, grind_qf)))
-      | inr w ↦
-        let is : k.if-at_most_counted.value ≡ Reply w.solve_counted-else-at_most_counted.result true = w.value-is ∙ elim w.match-solve_counted-else-at_most_counted.branch [
-          | inl s ↦ rw s.in-Some-solve_counted.is s.value-is
-          | inr s ↦ rw s.in-None-solve_counted.is s.value-is
-        ] in
-        rw is (pinned d a.a0 a.af a.low a.a a.j w.solve_counted-else-at_most_counted.result true m mx
-            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf))))
-    ]
+check-ideal-returns-clause-pinned k = (stands k.requires.unnamed-1.1 k.slow.ensures.value).2
+
+pub check-ideal-returns-in-Some-clause-shorter {𝓁} : check-ideal-returns-in-Some-clause-shorter-goal {𝓁}
+check-ideal-returns-in-Some-clause-shorter k =
+    (stands k.requires.unnamed-1.1 (quick (k.enclosed.ensures.value _ k.in-Some.is) k.ideal-r.ensures.value k.in-Some-r.is)).3
 
 pub check-ideal-returns-clause-shorter {𝓁} : check-ideal-returns-clause-shorter-goal {𝓁}
-check-ideal-returns-clause-shorter k =
+check-ideal-returns-clause-shorter k = (stands k.requires.unnamed-1.1 k.slow.ensures.value).3
+
+pub near-peak-returns {𝓁} : near-peak-returns-goal {𝓁}
+near-peak-returns k = elim k.if-at_most.branch [
+    | inl w ↦ each _ w.value-is (inl (yes k.at_most.ensures.value k.in_ok-at_most.is w.if-at_most.is refl refl, w.copy.ensures.value))
+    | inr w ↦ each _ w.value-is (inr (no k.at_most.ensures.value k.in_ok-at_most.is w.if-at_most.is refl refl, w.copy-else-at_most.ensures.value))
+  ]
+
+pub near-ideal-returns {𝓁} : near-ideal-returns-goal {𝓁}
+near-ideal-returns k p e =
     let a = k.args in
-    let d = a.d.now.0 in
-    let m = k.peak-m.result.0 in
-    let mx : Max (value a.a0) (value a.af) m = grind_qf in
-    elim k.if-at_most_counted.branch [
-      | inl w ↦
-        let is : k.if-at_most_counted.value ≡ Reply w.solve_counted.result false = w.value-is ∙ elim w.match-solve_counted.branch [
-          | inl s ↦ rw s.in-Some.is s.value-is
-          | inr s ↦ rw s.in-None.is s.value-is
-        ] in
-        rw is (shortens d a.a0 a.af a.low a.a a.j w.solve_counted.result false
-          (answer d a.a0 a.af a.low a.a a.j w.solve_counted.result false m k.requires.unnamed-1.1 mx (inl (grind_qf, grind_qf, grind_qf))))
-      | inr w ↦
-        let is : k.if-at_most_counted.value ≡ Reply w.solve_counted-else-at_most_counted.result true = w.value-is ∙ elim w.match-solve_counted-else-at_most_counted.branch [
-          | inl s ↦ rw s.in-Some-solve_counted.is s.value-is
-          | inr s ↦ rw s.in-None-solve_counted.is s.value-is
-        ] in
-        rw is (shortens d a.a0 a.af a.low a.a a.j w.solve_counted-else-at_most_counted.result true
-          (answer d a.a0 a.af a.low a.a a.j w.solve_counted-else-at_most_counted.result true m k.requires.unnamed-1.1 mx
-            (inr (grind_qf, grind_qf, (w.peak-n.result.0, grind_qf, grind_qf)))))
+    let b = k.decode-b.ensures.value in
+    let c = k.decode-c.ensures.value in
+    let j = k.decode-accel.ensures.value in
+    let m = k.in-Some.field-0 in
+    let half : k.times-half.result ≡ Half (value a.a0) (value a.af) =
+      rw (k.times-half.ensures.value, k.constant.ensures.value, k.plus.ensures.value, k.times.ensures.value, k.times-2.ensures.value, b, c) refl in
+    let change : k.times-change.result ≡ value a.j ⊠ a.d.now = rw (k.times-change.ensures.value, j) refl in
+    let q : k.plus-q.result ≡ Half (value a.a0) (value a.af) ⊞ value a.j ⊠ a.d.now = rw (k.plus-q.ensures.value, half, change) refl in
+    let mx : Max (value a.a0) (value a.af) m = rw (← b, ← c) (k.peak.ensures.value m k.in-Some.is) in
+    (m, mx, elim k.match-at_most.branch [
+      | inl w ↦ elim w.if-at_most.branch [
+          | inl s ↦
+            let (res, found, is) = s.answer.ensures.value p (sym (ap (λ v. v.0) (w.value-is ∙ s.value-is)) ∙ e) in
+            (res, false, is, inl (refl, yes k.at_most.ensures.value w.in-Some-at_most.is s.if-at_most.is k.times-3.ensures.value q,
+              rw (← q, ← b, ← c, ← s.decode.ensures.value, ← j) (s.solve.ensures.value res found)))
+          | inr s ↦ elim s.match-peak-else-at_most.branch [
+              | inl t ↦
+                let (res, found, is) = t.answer-in-Some.ensures.value p (sym (ap (λ v. v.0) (w.value-is ∙ s.value-is ∙ t.value-is)) ∙ e) in
+                let x : s.minus-x.result ≡ Q.neg (value a.a0) = s.minus-x.ensures.value ∙ ap Q.neg b in
+                let y : s.minus-y.result ≡ Q.neg (value a.af) = s.minus-y.ensures.value ∙ ap Q.neg c in
+                let r : t.sub.result ≡ Half (value a.a0) (value a.af) ⊟ value a.j ⊠ a.d.now = rw (t.sub.ensures.value, half, change) refl in
+                (res, true, is, inr (refl, no k.at_most.ensures.value w.in-Some-at_most.is s.if-at_most.is k.times-3.ensures.value q,
+                  (t.in-Some-peak.field-0, rw (← x, ← y) (s.peak-else-at_most.ensures.value _ t.in-Some-peak.is),
+                    rw (← r, ← x, ← y, ← t.decode-in-Some.ensures.value, ← j) (t.solve-in-Some.ensures.value res found))))
+              | inr t ↦ absurd (nothing (sym (ap (λ v. v.0) (w.value-is ∙ s.value-is ∙ t.value-is)) ∙ e))
+            ]
+        ]
+      | inr w ↦ absurd (nothing (sym (ap (λ v. v.0) w.value-is) ∙ e))
+    ])
+
+pub near-falls-returns {𝓁} : near-falls-returns-goal {𝓁}
+near-falls-returns k is =
+    let a = k.args in
+    let limit : k.decode-limit.result ≡ value (floor a.p.3 a.low a.a) = k.decode-limit.ensures.value ∙ elim k.if-p.branch [
+        | inl w ↦ rw (w.value-is, w.if-p.is) refl
+        | inr w ↦ rw (w.value-is, w.if-p.is) refl
+      ] in
+    let start : k.if-p-2.start ≡ signed a.p.3 (value a.a0) = elim k.if-p-2.branch [
+        | inl w ↦ rw (w.start-is, w.minus-start.ensures.value, w.decode.ensures.value, w.if-p-2.is) refl
+        | inr w ↦ rw (w.start-is, w.decode-start.ensures.value, w.if-p-2.is) refl
+      ] in
+    elim k.match-at_most.branch [
+      | inl w ↦ yes k.at_most.ensures.value w.in-Some.is (sym w.value-is ∙ is)
+          (rw (k.times-2.ensures.value, k.decode-accel.ensures.value, k.decode-3.ensures.value) refl)
+          (rw (k.plus-2.ensures.value, k.plus-end.ensures.value, k.plus.ensures.value, k.times.ensures.value, k.times-3.ensures.value,
+            k.constant.ensures.value, k.decode-accel.ensures.value, k.decode-2.ensures.value, start, limit) refl)
+      | inr w ↦ absurd (false≢true (sym w.value-is ∙ is))
     ]
 
 -- A range of at least two words within `width f`: either half is within `width (f - 1)`.

@@ -1,0 +1,187 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Input ⦃this_target : ThisTarget⦄ where
+
+-- The checks of src/input.rt compare words: numbers that are not negative are in the order of their words.
+from Rattle.ramps.crate.needs use
+    input-limit_counted-returns-goal, input-limit_counted-returns-clause-back-goal,
+    input-within_counted-returns-goal, input-within_counted-returns-clause-back-goal
+from Rattle.ramps.crate.proofs.Values use at_least_none
+from Rattle.ramps.specs use Finite, Limit, Within, magnitude, value
+from RattleFloats.Proofs.Fractions use //_le_iff, //_mono, //_same, zero-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Support.Numbers use pow_pos
+from RattleGenerated.Prelude use
+    Bool, cond, false, leb, ltb, true, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, refl, ℕ
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.Nat use mul-le-mul_right, pow-add
+from reals.Rational.Rat use ℚ, 𝟘, neg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use false≢true, true≢false
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev shift : ℕ → ℕ
+shift n = n / (2 ^ 52) - 1
+
+abbrev mant : ℕ → ℕ
+mant n = n - shift n * 2 ^ 52
+
+abbrev whole : ℕ → ℕ
+whole n = mant n * 2 ^ shift n
+
+-- Every size in the same unit.
+even : (n : ℕ) → magnitude n ≡ whole n // (2 ^ 1074)
+even n =
+    let s = shift n in
+    let e : s - 1074 + 1074 ≡ s + (1074 - s) = omega in
+    let p : 2 ^ (s - 1074) * 2 ^ 1074 ≡ 2 ^ s * 2 ^ (1074 - s) =
+      sym (pow-add 2 (s - 1074) 1074) ∙ ap (λ i. 2 ^ i) e ∙ pow-add 2 s (1074 - s) in
+    //_same (mant n * 2 ^ (s - 1074)) (2 ^ (1074 - s)) (whole n) (2 ^ 1074) (pow_pos (1074 - s)) (pow_pos 1074)
+      (omega only (ap (λ z. mant n * z) p))
+
+cases : (a b : ℕ) → (a ≤ b) ⊎ (b < a)
+cases a b = decide (leb a b) refl
+  where
+    decide : (x : Bool) → leb a b ≡ x → (a ≤ b) ⊎ (b < a)
+    decide true h = inl ((leb-eq-true_iff a b).0 h)
+    decide false h = inr ((leb-eq-false_iff a b).0 h)
+
+climbs : (m n : ℕ) → m < n → whole m < whole n
+climbs m n lt = elim (cases (shift n) (shift m)) [
+    | inl low ↦
+      let e : shift n ≡ shift m = omega in
+      let up : mant m + 1 ≤ mant n = omega in
+      let grown : (mant m + 1) * 2 ^ shift m ≤ mant n * 2 ^ shift m = mul-le-mul_right (2 ^ shift m) up in
+      subst (λ s. whole m < mant n * 2 ^ s) (sym e) (omega only (grown, pow_pos (shift m)))
+    | inr high ↦
+      let r = shift n - (shift m + 1) in
+      let e : shift n ≡ shift m + 1 + r = omega in
+      let less : mant m + 1 ≤ 2 ^ 53 = omega in
+      let more : 2 ^ 52 ≤ mant n = omega in
+      let a : (mant m + 1) * 2 ^ shift m ≤ 2 ^ 53 * 2 ^ shift m = mul-le-mul_right (2 ^ shift m) less in
+      let p : 2 ^ (shift m + 1 + r) ≡ 2 ^ shift m * 2 * 2 ^ r = pow-add 2 (shift m + 1) r ∙ ap (λ z. z * 2 ^ r) (pow-add 2 (shift m) 1) in
+      let b : 1 * (2 ^ shift m * 2) ≤ 2 ^ r * (2 ^ shift m * 2) = mul-le-mul_right (2 ^ shift m * 2) (pow_pos r) in
+      let c : 2 ^ 52 * 2 ^ (shift m + 1 + r) ≤ mant n * 2 ^ (shift m + 1 + r) = mul-le-mul_right (2 ^ (shift m + 1 + r)) more in
+      subst (λ s. whole m < mant n * 2 ^ s) (sym e) (omega only (a, b, c, p, pow_pos (shift m)))
+  ]
+
+strict : (m n : ℕ) → m < n → magnitude m ≺ magnitude n
+strict m n lt back =
+    let h : whole n // (2 ^ 1074) ≼ whole m // (2 ^ 1074) = rw (← even m, ← even n) back in
+    omega only (climbs m n lt, (//_le_iff _ _ _ _ (pow_pos 1074) (pow_pos 1074)).0 h, pow_pos 1074)
+
+loose : (m n : ℕ) → m ≤ n → magnitude m ≼ magnitude n
+loose m n le = elim (cases n m) [
+    | inl back ↦ let e : m ≡ n = omega in subst (λ z. magnitude m ≼ magnitude z) e (lin tt (reify atom) unfold follows in tt)
+    | inr lt ↦ rw (even m, even n) (//_mono (whole m) (whole n) (2 ^ 1074) (omega only (climbs m n lt)))
+  ]
+
+none : magnitude 0 ≡ 𝟘
+none = zero-// (2 ^ 1074)
+
+-- A word is its size and its sign.
+plain : (x : ℕ) → x < 2 ^ 63 → value x ≡ magnitude x
+plain x h = ap (λ b. cond b (magnitude x) (neg (magnitude (x - 2 ^ 63)))) ((ltb-eq-true_iff x (2 ^ 63)).1 h)
+
+signed_word : (x : ℕ) → 2 ^ 63 ≤ x → value x ≡ neg (magnitude (x - 2 ^ 63))
+signed_word x h = ap (λ b. cond b (magnitude x) (neg (magnitude (x - 2 ^ 63)))) ((ltb-eq-false_iff x (2 ^ 63)).1 h)
+
+size0 : (n : ℕ) → 𝟘 ≼ magnitude n
+size0 n = at_least_none _ _
+
+least : magnitude 4517329193108106637 ≡ 4722366482869645 // 4722366482869645213696
+least = refl
+
+most : magnitude 4741671816366391296 ≡ 1000000000 // 1
+most = //_same 8388608000000000 8388608 1000000000 1 omega omega omega
+
+pub input-limit_counted-returns {𝓁} : input-limit_counted-returns-goal {𝓁}
+input-limit_counted-returns k is = elim k.after-if-x.branch [
+    | inl w ↦
+      let x = k.args.x in
+      rw (plain x (omega only w.if-x-lt4741671816366391296.is))
+        (loose 4517329193108106637 x w.if-x.is,
+          subst (λ z. magnitude x ≺ z) most (strict x 4741671816366391296 w.if-x-lt4741671816366391296.is))
+    | inr w ↦ absurd (true≢false (sym is ∙ w.value-is))
+  ]
+
+pub input-limit_counted-returns-clause-back {𝓁} : input-limit_counted-returns-clause-back-goal {𝓁}
+input-limit_counted-returns-clause-back k is (low, high) =
+    let x = k.args.x in
+    elim k.after-if-x.branch [
+    | inl w ↦ absurd (true≢false (sym w.value-is ∙ is))
+    | inr w ↦ elim (cases (2 ^ 63) x) [
+        | inl minus ↦
+          let l : 4722366482869645 // 4722366482869645213696 ≼ neg (magnitude (x - 2 ^ 63)) = rw (← signed_word x minus) low in
+          strict 0 4517329193108106637 omega (lin (l & size0 (x - 2 ^ 63)) (reify atom) unfold follows in tt)
+        | inr small ↦ elim w.not-then-x.branch [
+            | inl s ↦ strict x 4517329193108106637 s.if-x.is (rw (← plain x small) low)
+            | inr s ↦ high (rw (plain x small) (subst (λ z. z ≼ magnitude x) most
+                (loose 4741671816366391296 x s.if-x-lt4741671816366391296.is)))
+          ]
+      ]
+  ]
+
+-- x lies between ± the size n.
+between : (x n : ℕ) → x < 2 ^ 64 → x % 2 ^ 63 ≤ n → (neg (magnitude n) ≼ value x) × (value x ≼ magnitude n)
+between x n range le = elim (cases (2 ^ 63) x) [
+    | inl minus ↦
+      let e : x - 2 ^ 63 ≡ x % 2 ^ 63 = omega in
+      let h : magnitude (x - 2 ^ 63) ≼ magnitude n = loose _ _ omega in
+      rw (signed_word x minus) (lin h (reify atom) unfold follows in tt,
+        lin (size0 (x - 2 ^ 63) & size0 n) (reify atom) unfold follows in tt)
+    | inr small ↦
+      let h : magnitude x ≼ magnitude n = loose _ _ omega in
+      rw (plain x small) (lin (size0 x & size0 n) (reify atom) unfold follows in tt, h)
+  ]
+
+-- A number beyond the size n isn't between.
+beyond : (x n : ℕ) → x < 2 ^ 64 → n < x % 2 ^ 63 → neg (magnitude n) ≼ value x → value x ≼ magnitude n → ⊥
+beyond x n range lt lo hi = elim (cases (2 ^ 63) x) [
+    | inl minus ↦
+      let l : neg (magnitude n) ≼ neg (magnitude (x - 2 ^ 63)) = rw (← signed_word x minus) lo in
+      strict n (x - 2 ^ 63) omega (lin l (reify atom) unfold follows in tt)
+    | inr small ↦ strict n x omega (rw (← plain x small) hi)
+  ]
+
+pub input-within_counted-returns {𝓁} : input-within_counted-returns-goal {𝓁}
+input-within_counted-returns k is =
+    let x = k.args.x in
+    let a = k.args.a in
+    let fx : Finite x = k.finite.ensures.value k.if-not-finite.is in
+    let fa : Finite a = k.finite-2.ensures.value k.if-not-finite-2.is in
+    elim k.if-a-lt9223372036854775808.branch [
+    | inl w ↦
+      let le : k.size.result ≤ a = (leb-eq-true_iff _ _).0 (sym w.value-is ∙ is) in
+      let b = between x a k.ranges.x (omega only (k.size.is, le)) in
+      rw (plain a w.if-a-lt9223372036854775808.is) (b.0, b.1, fx, fa)
+    | inr w ↦ elim w.after-if-size-eq0.branch [
+        | inl s ↦
+          let b = between x 0 k.ranges.x (omega only (k.size.is, s.if-size-eq0.is)) in
+          rw s.if-a-eq9223372036854775808.is (lin b.0 (reify atom) unfold follows in tt, lin b.1 (reify atom) unfold follows in tt, fx, omega)
+        | inr s ↦ absurd (true≢false (sym is ∙ w.value-is ∙ s.value-is))
+      ]
+  ]
+
+pub input-within_counted-returns-clause-back {𝓁} : input-within_counted-returns-clause-back-goal {𝓁}
+input-within_counted-returns-clause-back k is (lo, hi, _, _) =
+    let x = k.args.x in
+    let a = k.args.a in
+    elim k.if-a-lt9223372036854775808.branch [
+    | inl w ↦
+      let lt : a < k.size.result = (leb-eq-false_iff _ _).0 (sym w.value-is ∙ is) in
+      let e = plain a w.if-a-lt9223372036854775808.is in
+      beyond x a k.ranges.x (omega only (k.size.is, lt)) (rw (← e) lo) (rw (← e) hi)
+    | inr w ↦
+      let n = a - 2 ^ 63 in
+      let e = signed_word a w.if-a-lt9223372036854775808.is in
+      let l : neg (neg (magnitude n)) ≼ value x = rw (← e) lo in
+      let h : value x ≼ neg (magnitude n) = rw (← e) hi in
+      elim w.after-if-size-eq0.branch [
+        | inl s ↦ absurd (true≢false (sym s.value-is ∙ sym w.value-is ∙ is))
+        | inr s ↦ elim s.not-then-size-eq0.branch [
+            | inl t ↦ beyond x 0 k.ranges.x (omega only (k.size.is, t.if-size-eq0.is))
+                (lin (l & size0 n) (reify atom) unfold follows in tt) (lin (h & size0 n) (reify atom) unfold follows in tt)
+            | inr t ↦ strict 0 n (omega only (w.if-a-lt9223372036854775808.is, t.if-a-eq9223372036854775808.is))
+                (lin (l & h) (reify atom) unfold follows in tt)
+          ]
+      ]
+  ]

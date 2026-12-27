@@ -28,8 +28,9 @@ deps = [
 use ramps::input::{ finite, limit_counted as limit };
 use ramps::jump::{ closes_counted as closes, jumps_counted as jumps, ramp_word_counted as ramp_word,
   saves_counted as saves, scale_counted as scale };
-use ramps::nat::{ D, at_most_counted as at_most, constant_counted as constant, decode_counted as decode,
-  minus_counted as minus, plus_counted as plus, sub_counted as sub, times_counted as times, };
+use ramps::nat::{ D, at_most_counted as at_most, constant_counted as constant, copy_counted as copy,
+  decode_counted as decode, minus_counted as minus, plus_counted as plus, sub_counted as sub, times_counted as
+  times, };
 ghost { from Rattle.velocity_state.types use InvalidInput };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, TrajectoryDuration, }
 #[total] pub fn between<level l>(d: &D, from: u64, to: u64, a0: u64, af: u64, a: u64, j: u64) -> Result<(u64,
@@ -139,6 +140,7 @@ ghost { from Rattle.velocity_state.types use InvalidInput };
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod check;
+mod near;
 
 == rattle/velocity_state/src/main.rt
 #![targets("x86_64-linux")]
@@ -148,6 +150,18 @@ type Answer =
   Result<(u64, u64, u64, bool), check::Error>;
 fn main()
 calls check::Error, check::fastest, check::fastest_directional, check::stop_directional
+
+== rattle/velocity_state/src/near.rt
+#![dialect(Rattle)]
+use crate::check::Error;
+use ramps::near::{ N, at_most, constant, copy, decode, minus, plus, sub, times };
+#[total] pub fn falls(a0: u64, low: u64, a: u64, j: u64, p:(u64, u64, u64, bool)) -> bool
+  ensures { result ≡ true → specs.Falls a0 low a j p }
+#[total] pub fn ideal(d: &N, from: u64, to: u64, a0: u64, af: u64, low: u64, a: u64, j: u64) ->(Option<Result<
+  (u64, u64, u64, bool), Error>>, u64)
+  ensures { specs.Each result.0 (specs.Direct d.now a0 af low a j) }
+  ensures most { result.1 ≤ 279 }
+  ensures tries { (q : _) → result.0 ≡ Some (Ok q) → 2 ≤ result.1 }
 
 == rattle/velocity_state/specs/Checks.antt
 from reals.Dedekind use ℝ
@@ -226,8 +240,8 @@ pub from Rattle.velocity_state.specs.Checks use Physical, Ideal, IdealIn
 pub mod Lemmas
 pub mod Motion
 use reals.Rational.Rat as Q
-pub from Rattle.ramps.specs use counted, value, top, Low, High, Bracket, Outcome, Picked, Max, Half, Chosen,
-  Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale, signed, size
+pub from Rattle.ramps.specs use counted, Each, value, top, Low, High, Bracket, Outcome, Picked, Max, Half,
+  Chosen, Finite, Limit, Within, Room, span, Jump, Rounding, Beside, scale, signed, size
 abbrev pub face : Bool → ℝ → ℝ
 face false x =
   x
@@ -528,6 +542,23 @@ PinnedIn d v0 vf n a j (Ok p) =
   × ChosenIn (value v0) (value vf) (value n) (value a) (value j) m (value j ⊠ d) (some (p.0, p.1, p.2)) p.3
 PinnedIn d v0 vf n a j (Err _) =
   ⊤
+abbrev pub Reply : Option (ℕ
+  × ℕ
+  × ℕ) → Bool → Result Profile check-Error
+Reply none down =
+  Err TrajectoryDuration
+Reply (some p) down =
+  Ok (p.0, p.1, p.2, down)
+abbrev pub Direct : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 0
+Direct d v0 vf n a j r =
+  (m : ℚ)
+  × Max (value v0) (value vf) m
+  × ((res : Option (ℕ
+  × ℕ
+  × ℕ))
+  × (down : Bool)
+  × (r ≡ Reply res down)
+  × ChosenIn (value v0) (value vf) (value n) (value a) (value j) m (value j ⊠ d) res down)
 abbrev pub ExactIn : ℚ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile check-Error → Type 1
 ExactIn d v0 vf n a j (Ok p) =
   (r : ℝ)
@@ -545,6 +576,9 @@ abbrev pub fall : ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℚ
 fall b n a j i down =
   signed down (value b) ⊞ value j ⊠ value i ⊞ value (floor down n a) ⊞ value (floor down n a) ⊠ (1 // (2 ^ 51)
   )
+abbrev pub Falls : ℕ → ℕ → ℕ → ℕ → Profile → Type 0
+Falls b n a j p =
+  value j ⊠ value p.2 ≼ fall b n a j p.0 p.3
 abbrev pub Shortened : ℚ → ℚ → ℚ → ℚ → ℕ → ℕ → Type 0
 Shortened lo hi j room q k =
   (j ⊠ value k ≼ room)
