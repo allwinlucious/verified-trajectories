@@ -93,6 +93,8 @@ PINNED = {
     ("share-689", "share"): 4488,
     ("share-costliest", "share"): 7761,
 }
+# One joint and a group with a way back, which have to be answered.
+LED = "way-back-fixed"
 FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "usual", "worst")
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
 TIMED = ("timed", "recycled")
@@ -276,6 +278,8 @@ def cases():
         limits = " ".join(str(bits(x)) for x in (v, a / 2, j))
         out.append(f"outside-{i} brake {bits(away.choice((0.004, 0.02, 0.25)))} {request(c)} {away.choice(EARLY)} {limits}")
         out.append(f"way-back-{i} back {request(c)} {SAMPLES}")
+    c = dict(control="position", current=(0.0, 1.5, 0.0), target=(1.0, 0.0, 0.0), v_max=1.0, a_max=2.0, j_max=10.0)
+    out.append(f"{LED} back {request(c)} {SAMPLES}")
     shares = random.Random(20261228)
     for i in range(SHARES):
         out.append(f"share-{i} share {share(shares, i)} {REPEATS}")
@@ -301,6 +305,8 @@ def read_cases(text):
             failures.append(f"case {fields[0]}: no kind of case")
         elif fields[0] in kinds:
             failures.append(f"case {fields[0]}: there twice")
+        elif fields[1] == "back" and not (len(fields) > 2 and fields[-1].isdecimal() and int(fields[-1]) > 0):
+            failures.append(f"case {fields[0]}: no number of samples: {line[:80]}")
         else:
             kinds[fields[0]] = fields[1]
     if not kinds:
@@ -332,7 +338,7 @@ def check(case_text, row_text, pinned=PINNED):
     kinds, failures = read_cases(case_text)
     rows, more = read_rows(row_text)
     failures += more
-    samples = {f[0]: int(f[-1]) for f in map(str.split, case_text.splitlines()) if len(f) > 2 and f[1] == "back"}
+    samples = {f[0]: int(f[-1]) for f in map(str.split, case_text.splitlines()) if f and kinds.get(f[0]) == "back"}
     expected = set()
     ran = {}
     for name, kind in kinds.items():
@@ -389,6 +395,7 @@ def check(case_text, row_text, pinned=PINNED):
             failures.append(f"{name} {part}: {code}, but this fixed case has an answer")
         elif n["steps"] != steps:
             failures.append(f"{name} {part}: {n['steps']} steps in one call, not {steps}: a count was lost or added")
+    failures += [f"{name} {part}: this fixed case was not answered" for name, part in ((LED, part) for part in BACK) if rows.get((name, part), ("",))[0] != "ok"]
     failures += [f"{name} {part}: a row that no case asked for" for name, part in rows if (name, part) not in expected]
     for part in sorted({p for parts in PARTS.values() for p in parts}):
         if not any(code == "ok" for _, code, _ in ran.get(part, [])):
