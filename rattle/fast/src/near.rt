@@ -373,13 +373,30 @@ fn off(e: &Exact, q: &Row) -> (f64, f64, f64) {
 pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row {
     let mut best = *row;
     let mut miss = off(e, row);
+    let mut fine = false;
     loop {
         let q = polished(v, &best, whole, miss.0, miss.1);
         let now = off(e, &q);
-        if !(now.2 < 0.5 * miss.2) {
+        if now.2 < 0.5 * miss.2 {
+            (best, miss) = (q, now);
+            continue;
+        }
+        // In a motion that is short beside its peaks a double says too little of them: then holds say the rest.
+        let long = 2.0 * (best.p + best.z) + best.h + best.k + best.c - v.b + v.f;
+        if fine | (best.c > 0.0) | !(long < 0.05 * (best.p.abs() + best.z.abs())) {
             return best;
         }
-        (best, miss) = (q, now);
+        fine = true;
+        // Not where the peak is the start's or the target's own acceleration.
+        let (p, h) = split(two_prod(best.p, best.p), 0.0, if best.p < 0.0 { -1.0 } else { 1.0 }, v.cap);
+        if (best.h == 0.0) & (p >= v.b) {
+            (best.p, best.h) = (p, h);
+        }
+        let (z, k) = split(two_prod(best.z, best.z), 0.0, if best.z < 0.0 { -1.0 } else { 1.0 }, v.cap);
+        if (best.k == 0.0) & (z >= -v.f) & whole {
+            (best.z, best.k) = (z, k);
+        }
+        miss = off(e, &best);
     }
 }
 
