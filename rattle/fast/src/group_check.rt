@@ -4,11 +4,12 @@
 //! least time, rounded up, or the end of a joint's wait. Each joint then follows a mix of two motions of that time.
 
 use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{by, double, plus as sum, size};
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::one_check::{Stretch, blur, broken, gap, onward, past, turned};
-use crate::plain_joint::cover;
+use crate::plain_joint::{cover, not_less};
 use crate::twice::{max, min, over, plus, scale, times};
 
 /// `high` in the joint's direction with the weight `mix`, `low` in the other with the rest. `apart`: the accelerations
@@ -279,40 +280,44 @@ pub fn ramp_time(v: &View) -> Pair
     requires { specs.Upto 900 v.now.b × specs.Upto 900 v.now.f }
     ensures ramp { specs.Is-ramp v.now result }
 {
-    two_sum(2.0 * v.b, -2.0 * v.f)
+    two_sum(double(v.b), -double(v.f))
 }
 
-/// The two numbers around the certified time: the ones before are surely too short.
+/// The time in seconds, rounded up, from a time of `least`: the ones before are surely too short.
 #[inline(always)]
-fn rounded(s: &Sums, v: &View, time: Pair, ramp: bool) -> Option<f64> {
-    let last = plus(plus(time, v.f), -v.b);
-    if last.high < 1e-9 * (v.b.abs() + v.f.abs()) {
-        return None;
-    }
-    let x = over(last, s.jerk);
-    if !ramp {
-        return cover(x);
-    }
-    if x.high == 0.0 {
-        return Some(0.0);
-    }
-    // One ramp has to have room in it.
-    let (y, z) = (two_prod(x.high, s.jerk), two_sum(v.b, -v.f));
-    let enough = (y.high > z.high) | ((y.high == z.high) & (y.low >= z.low));
-    if !((x.high >= 1e-60) & (x.high < 1e60)) { None } else if enough { Some(x.high) } else { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) }
-}
-
-/// The time in seconds, rounded up, from a time of `least`.
-#[inline(always)]
-pub fn seconds<level l>(s: &Sums, v: &View, time: Pair, ramp: bool) -> Option<f64>
+#[total]
+pub fn seconds<level l>(s: &Sums, v: &View, time: Pair) -> Option<f64>
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
-    ensures rounds {
-        (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
-        → (ramp ≡ true → specs.Is-ramp v.now time) → specs.Rounds q v.now time r
-    }
+    ensures rounds { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Rounds q v.now time r }
 {
-    rounded(s, v, time, ramp)
+    if !((time.high.abs() < 1e60) & (time.low.abs() < 1e60)) {
+        return None;
+    }
+    let last = plus(plus(two_sum(time.high, time.low), v.f), -v.b);
+    if last.high == 0.0 {
+        return Some(0.0);
+    }
+    if (last.high >= 1e-60) & (last.high >= by(1e-9, sum(size(v.b), size(v.f)))) { cover(over(last, s.jerk)) } else { None }
+}
+
+/// The time of one ramp in seconds, rounded up: the ramp has to have room in it.
+#[inline(always)]
+#[total]
+pub fn one_ramp<level l>(s: &Sums, v: &View) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures alone { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Alone q v.now r }
+{
+    let z = two_sum(v.b, -v.f);
+    if z.high == 0.0 {
+        return Some(0.0);
+    }
+    let x = over(z, s.jerk);
+    if !((x.high >= 1e-60) & (x.high < 1e60)) {
+        return None;
+    }
+    if not_less(two_prod(x.high, s.jerk), z) { Some(x.high) } else { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) }
 }
 
 /// A direction in which r is surely not below l.
@@ -326,7 +331,7 @@ pub fn direction<level l>(s: &Sums, down: bool) -> Option<View>
 {
     let v = view(s, down);
     let same = (s.a0 == -s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low);
-    if same | (v.e > 2e-15 * s.mass) { Some(v) } else { None }
+    if same | (v.e > by(2e-15, s.mass)) { Some(v) } else { None }
 }
 
 /// Whether the joint, which cannot arrive at the level y, still cannot at any time from that level's up to those of the
