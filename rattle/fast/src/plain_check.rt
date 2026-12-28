@@ -9,6 +9,7 @@ use pairs::pair::{add, exactly, sqrt, subtract};
 
 use crate::one_check::{Limits, State};
 pub use crate::plain::cover;
+use crate::plain_near::right;
 use crate::why;
 
 const UNIT: f64 = 1.1102230246251565e-16; // 2^-53
@@ -333,12 +334,14 @@ pub fn faults(p: &Plain, time: Pair, down: bool, q: &Ramps) -> u32
     let slows = if down { p.a } else { -p.a };
     let (up, first) = lags(q.w, p.v0, slows, q.t1);
     let (back, last) = lags(q.w, p.vf, slows, q.t3);
-    let slip = sum(size(first), size(last));
+    let slip = larger(size(first), size(minus(last, first)));
     let off = late(p, time, q);
-    let miss = misses(p, time, off, q, up, back);
+    // Neither ramp quite reaches the speed that `misses` takes for its end.
+    let rest = sum(q.t1, double(sum(q.t2, q.t3)));
+    let miss = fused(last, q.t3, fused(-first, rest, misses(p, time, off, q, up, back)));
     let most = larger(larger(size(p.v0), size(p.vf)), size(q.w));
-    // 30 and 15 units: twice the table's row, less what the rounding here loses and what the ramps miss.
-    let room = minus(smaller(by(3.3306690738754696e-15, most), by(1.6653345369377348e-15, p.top)), double(slip));
+    // 30 and 15 units: twice the table's row, less what the rounding here loses.
+    let room = smaller(by(3.3306690738754696e-15, most), by(1.6653345369377348e-15, p.top));
     broken(
         // 1.75 units, by the least time, and a hair less than 2, by the duration that is named.
         (q.time == time.high) & (size(off) <= by(1.942890293094024e-16, time.high)) & (size(sum(off, time.low)) <= by(2.2204460492501869e-16, time.high)),
@@ -357,8 +360,5 @@ pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool
     let Ok(p) = accept(start, target, limits) else {
         return false;
     };
-    let Ok(best) = least(&p, false) else {
-        return false;
-    };
-    faults(&p, best.time, down, q) == 0
+    right(&p, down, q)
 }

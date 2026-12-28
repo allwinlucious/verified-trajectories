@@ -4,11 +4,11 @@
 
 use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::once::{over, times};
-use pairs::pair::{add, multiply, sqrt, subtract};
+use pairs::pair::{add, exactly, multiply, sqrt, subtract};
 
 use crate::one_check::{LASTS, Limits, State, broken};
 use crate::one::{contained, lifted};
-use crate::plain_near::any;
+use crate::plain_near::{any, right, unbeaten};
 use crate::plain_answer::{nearer, speed_in, words};
 use crate::plain_check::{Peak, Plain, Ramps, accept, allowed, faults, least};
 use crate::twice::{min, neg, plus, scale};
@@ -34,7 +34,7 @@ fn planned(p: &Plain) -> Result<(Ramps, bool), u32> {
     let peak = least(p, false);
     if let Ok(peak) = &peak {
         let q = words(p, peak);
-        if faults(p, peak.time, peak.down, &q) == 0 {
+        if right(p, peak.down, &q) {
             return Ok((q, peak.near));
         }
         if !(peak.time.high < 6999.9) {
@@ -42,10 +42,7 @@ fn planned(p: &Plain) -> Result<(Ramps, bool), u32> {
             return Err(if peak.time.high > 7000.000001 { why::LONG } else { why::CHECK });
         }
     }
-    match any(p) {
-        Some(q) => Ok((q, true)),
-        None => Err(match &peak { Ok(k) => 100 + faults(p, k.time, k.down, &words(p, k)), Err(e) => *e }),
-    }
+    Ok((any(p)?, true))
 }
 
 #[inline(always)]
@@ -91,15 +88,13 @@ pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u
     }
 }
 
-/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
+/// Which clauses this answer breaks, for the tests: 256 if the request is refused.
 pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32 {
     let Ok(p) = accept(start, target, limits) else {
         return 256;
     };
-    match least(&p, false) {
-        Ok(peak) => faults(&p, peak.time, q.w - p.v0 < p.vf - q.w, q),
-        Err(_) => 512,
-    }
+    let late = if unbeaten(&p, q.time) { 0 } else { LASTS };
+    late | faults(&p, exactly(q.time), q.w - p.v0 < p.vf - q.w, q)
 }
 
 /// The joint's least time rounded up, and whether its target is next to a jump.

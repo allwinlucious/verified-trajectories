@@ -1,82 +1,162 @@
 #![dialect(Rust)]
 
-//! Without a jerk limit, where the speeds nearly cancel or the target is next to the end of the one ramp: the shortest
-//! motion that lands.
+//! Without a jerk limit, near a tie: whether a motion that ends within the errors of the table is shorter than an answer,
+//! proved, and the few motions that can be the shortest of these.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::once::{more, opposite, over};
-use pairs::pair::{add, divide, exactly, sqrt, subtract};
+use pairs::once::{by, fused, larger, minus, more, opposite, over, plus as sum, size, smaller, times, twofold};
+use pairs::pair::{add, divide, exactly, multiply, sqrt, subtract};
 
 use crate::plain_check::{Plain, Ramps, faults};
+use crate::twice::{max, min};
+use crate::why;
+
+/// What a motion within three quarters of the errors may miss: of the speed, and of the way for each second.
+#[derive(Copy, Clone, Drop)]
+struct Rooms {
+    speed: f64,
+    place: f64,
+}
+
+#[inline(always)]
+#[total]
+fn rooms(p: &Plain) -> Rooms
+{
+    let most = larger(size(p.v0), size(p.vf));
+    // 3, 12 and 6 units of 2^-53, and a 2^-20th of each for the rounding here.
+    Rooms {
+        speed: by(3.330672250249022e-16, most),
+        place: smaller(by(1.3322689000996087e-15, most), by(6.661344500498044e-16, p.top)),
+    }
+}
+
+/// Whether no motion that ends within three quarters of the errors is shorter than `time` by more than `later` allows.
+/// Such motions end at one side of the target until they are long enough. The bound on their way is convex in their time, so
+/// it is asked at both ends of the times in question: at the shortest ramp that ends within the errors of the speed, and at `whole`.
+#[inline(always)]
+#[total]
+pub fn unbeaten(p: &Plain, time: f64) -> bool
+{
+    // A hair less than 2^-40 s.
+    let rest = minus(time, 9.094938344111902e-13);
+    if rest <= 4.336808689942018e-19 {
+        return true;
+    }
+    // All speeds from here on: the time in question times the acceleration, and by how much it is more than the one ramp takes.
+    let whole = by(p.a, by(rest, 0.9999999999963762));
+    let (low, high) = (smaller(p.v0, p.vf), larger(p.v0, p.vf));
+    let ramp = two_sum(high, -low);
+    let extra = more(opposite(ramp), whole);
+    let room = rooms(p);
+    if extra.high <= by(room.speed, -1.0000001) {
+        return true;
+    }
+    // Four times how far the target is past the end of the one ramp, in the direction `up`. All ways times the acceleration.
+    let past = subtract(times(p.ad, 4.0), twofold(multiply(ramp, two_sum(high, low))));
+    // At the shortest ramp that ends within the errors of the speed the target can be at the other side.
+    let short = smaller(room.speed, by(ramp.high, 1.0000001));
+    let up = past.high + 4.0 * short * p.vf > 0.0;
+    let (past, top) = if up { (past, high) } else { (opposite(past), -low) };
+    let turned = if up == (p.vf >= p.v0) { 0.0 } else { 2.0 * ramp.high };
+    let four = 4.0 * top;
+    let left = two_sum(p.top, -top);
+    let capped = subtract(extra, twofold(left)).high > 8.881784197001252e-16 * extra.high.abs();
+    let way = if capped { times(subtract(times(extra, p.top), multiply(left, left)), 4.0) } else { multiply(extra, more(extra, four)) };
+    let square = 8.0 * room.speed * room.speed;
+    let scale = if capped { 8.0 * p.top } else { whole + ramp.high + 4.0 * larger(size(p.v0), size(p.vf)) };
+    let all = (whole + ramp.high) * scale + 4.0 * p.ad.high.abs();
+    let hair = 8.077935669463161e-28 * all + 3.522101828684134e-133;
+    let first = 4.0 * room.place * ramp.high + 2.0 * room.speed * turned - short * four + square + hair;
+    let last = 4.0 * room.place * whole + 2.0 * room.speed * (extra.high + turned) + square + hair;
+    (past.high > first) & (subtract(past, way).high > last)
+}
 
 /// A time as a double, 0 below the least that counts.
-fn lasting(x: Pair) -> f64 {
-    if x.high >= 1e-60 { x.high } else { 0.0 }
+#[inline(always)]
+fn lasting(x: f64) -> f64 {
+    if x >= 1e-60 { x } else { 0.0 }
 }
 
-/// w - v, from the difference `n` of their squares where the speeds have one sign.
-fn gained(w: Pair, v: f64, n: Pair) -> Pair {
-    if (v > 0.0) & (w.high > 0.0) { divide(n, more(w, v)) } else { more(w, -v) }
+/// The one ramp that starts at the start's speed and lasts `whole / a`.
+fn single(p: &Plain, whole: Pair) -> Ramps {
+    Ramps { time: 0.0, w: p.vf, t1: lasting(over(whole, p.a).high), t2: 0.0, t3: 0.0 }
 }
 
-/// The two ramps whose first goes up, or down.
-fn turn(p: &Plain, down: bool) -> Option<Ramps> {
-    let s = if down { -1.0 } else { 1.0 };
-    let (v0, vf) = (s * p.v0, s * p.vf);
-    let ad = if down { opposite(p.ad) } else { p.ad };
-    let g = add(p.half, ad);
-    if !(g.high >= 0.0) {
-        return None;
-    }
-    let square = two_prod(p.top, p.top);
-    if g.high >= square.high {
-        let t2 = lasting(over(over(subtract(g, square), p.top), p.a));
-        return Some(Ramps { time: 0.0, w: s * p.top, t1: (p.top - v0) / p.a, t2, t3: (p.top - vf) / p.a });
-    }
-    let change = two_sum(vf, -v0);
-    let sum = two_sum(vf, v0);
-    let half = Pair { high: 0.5 * change.high, low: 0.5 * change.low };
-    let more = pairs::pair::multiply(half, sum);
-    let w = if g.high > 0.0 { sqrt(g) } else { exactly(0.0) };
-    let t1 = lasting(over(gained(w, v0, add(ad, more)), p.a));
-    let t3 = lasting(over(gained(w, vf, subtract(ad, more)), p.a));
-    Some(Ramps { time: 0.0, w: s * w.high, t1, t2: 0.0, t3 })
-}
-
-/// The same with the k-th number after the speed between the ramps, for another rounding of all of them.
-fn beside(p: &Plain, q: &Ramps, k: i32) -> Ramps {
-    let w = q.w + k as f64 * 2.220446049250313e-16 * q.w.abs();
-    if (k == 0) | !(w.abs() <= p.top) {
-        return *q;
-    }
-    let time = |v: f64| {
-        let x = two_sum(w, -v);
-        lasting(over(if x.high < 0.0 { opposite(x) } else { x }, p.a))
-    };
-    Ramps { w, t1: time(p.v0), t3: time(p.vf), ..*q }
-}
-
-#[inline(never)]
-pub fn any(p: &Plain) -> Option<Ramps> {
-    let one = lasting(over(two_sum(p.vf.max(p.v0), -p.vf.min(p.v0)), p.a));
+/// Where the ramp towards the target's speed is as far as the target.
+fn crossing(p: &Plain) -> Pair {
     let falls = p.vf < p.v0;
-    let mut best: Option<Ramps> = None;
-    let ramps = [Some(Ramps { time: 0.0, w: p.vf, t1: one, t2: 0.0, t3: 0.0 }), Some(Ramps { time: 0.0, w: p.v0, t1: 0.0, t2: 0.0, t3: one })];
-    for (down, q, tries) in [(falls, ramps[0], 1), (!falls, ramps[1], 1), (false, turn(p, false), 9), (true, turn(p, true), 9)] {
-        let Some(q) = q else { continue };
-        for i in 0..tries {
-            let q = beside(p, &q, if i % 2 == 0 { i / 2 } else { -(i + 1) / 2 });
-            let time = add(two_sum(q.t1, q.t3), exactly(q.t2));
-            let q = Ramps { time: time.high, ..q };
-            let shorter = match &best {
-                Some(x) => q.time < x.time,
-                None => true,
-            };
-            if shorter && faults(p, time, down, &q) == 0 {
-                best = Some(q);
-                break;
-            }
+    let (u, ad) = if falls { (-p.v0, opposite(p.ad)) } else { (p.v0, p.ad) };
+    let root = sqrt(add(two_prod(u, u), twofold(ad)));
+    divide(twofold(ad), more(if u < 0.0 { opposite(root) } else { root }, u))
+}
+
+/// The shortest motion in the direction `up` to the target's speed and `speed`, if all of it is faster by `place`.
+fn corner(p: &Plain, up: bool, speed: f64, place: f64) -> Ramps {
+    let s = if up { 1.0 } else { -1.0 };
+    let u = s * p.v0;
+    let w = two_sum(s * p.vf, speed);
+    let ad = if up { p.ad } else { opposite(p.ad) };
+    let change = more(w, -u);
+    let ends = more(w, u);
+    let shift = more(ends, 2.0 * place);
+    let c = add(multiply(change, change), times(ad, 4.0));
+    let root = sqrt(add(multiply(shift, shift), c));
+    let mut whole = if shift.high > 0.0 { divide(c, add(root, shift)) } else { subtract(root, shift) };
+    let peak = add(whole, ends);
+    let mut top = 0.5 * peak.high;
+    if top + 0.5 * peak.low > p.top {
+        top = p.top;
+        let (one, two) = (two_sum(p.top, -u), more(opposite(w), p.top));
+        let ramps = add(multiply(one, one), multiply(two, two));
+        whole = divide(add(ad, times(ramps, 0.5)), two_sum(p.top, place));
+    } else if peak.low < 0.0 {
+        // A speed that is too high for the time leaves none for the ramps.
+        top = top - 1.1102230246251565e-16 * top.abs();
+    }
+    let one = over(two_sum(top, -u), p.a);
+    let two = over(more(opposite(w), top), p.a);
+    let (t1, t3) = (lasting(one.high), lasting(two.high));
+    let t2 = lasting(subtract(over(whole, p.a), two_sum(t1, t3)).high);
+    Ramps { time: 0.0, w: s * top, t1, t2, t3 }
+}
+
+/// Whether these words answer the request, `down` if their first ramp goes down.
+#[inline(always)]
+#[total]
+pub fn right(p: &Plain, down: bool, q: &Ramps) -> bool {
+    faults(p, exactly(q.time), down, q) == 0 && unbeaten(p, q.time)
+}
+
+/// These words with their sum as the duration, if they are right.
+fn lands(p: &Plain, down: bool, q: &Ramps) -> Option<Ramps> {
+    let q = Ramps { time: add(two_sum(q.t1, q.t3), exactly(q.t2)).high, ..*q };
+    if right(p, down, &q) { Some(q) } else { None }
+}
+
+/// The shortest motion that ends within seven eighths of the errors. The first time at which one does is that of a ramp, or
+/// of a motion to a corner of the errors.
+#[inline(never)]
+pub fn any(p: &Plain) -> Result<Ramps, u32> {
+    let most = max(p.v0.abs(), p.vf.abs());
+    let unit = 1.1102230246251565e-16 * most;
+    let row = min(2.0 * unit, 1.1102230246251565e-16 * p.top);
+    let ramp = two_sum(max(p.v0, p.vf), -min(p.v0, p.vf));
+    let falls = p.vf < p.v0;
+    // Rounding the time of a long ramp takes up to one unit of the room for the speed.
+    for whole in [ramp, more(ramp, -2.625 * unit), more(ramp, -3.5 * unit), crossing(p)] {
+        if let Some(q) = lands(p, falls, &single(p, whole)) {
+            return Ok(q);
         }
     }
-    best
+    let up = subtract(twofold(p.ad), multiply(ramp, two_sum(p.v0, p.vf))).high + 2.0 * min(3.5 * unit, ramp.high) * p.vf > 0.0;
+    for (speed, place) in [(3.5, 7.0), (2.625, 7.0), (3.25, 6.5), (3.0, 6.25), (2.625, 6.75), (1.75, 7.25), (0.0, 7.0), (0.0, 0.0)] {
+        let q = corner(p, up, speed * unit, place * row);
+        if q.t1 + q.t2 + q.t3 > 7000.0 {
+            return Err(why::LONG);
+        }
+        if let Some(q) = lands(p, !up, &q) {
+            return Ok(q);
+        }
+    }
+    Err(why::CHECK)
 }
