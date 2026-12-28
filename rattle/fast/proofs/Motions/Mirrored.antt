@@ -1,0 +1,138 @@
+-- A first level read in the other direction: a level there with the same motion.
+from RattleGenerated.Prelude use ThisTarget
+mod Mirrored ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, false, inl, inr, not, true, ◌⊎◌
+from Rattle.fast.crate.proofs.Motions.Frame use aim, Drive, i0, inverse_of, target, turn_in, turn_out
+from Rattle.fast.crate.proofs.Motions.Seat use above_or_below, Against, Alike, Bound, opposite
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use doubled, First-level, Fits, Level-of, Ordered, Side, side, Sound
+from Rattle.fast.specs.Lemmas.Rising use ap_, limited, lr
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Level use area, high, Level, opposed, time
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-≤_of_<, rat-lt, ≤_antisymm, ≤_of_<
+from reals.Solver.Order use mul_cancel, ≤_of_squares
+from reals.Rational.Rat use ◌//◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The motions of the other direction
+
+abbrev loop : Ask → ℝ
+loop q = rat (2 // 1) * (real q.u * real q.j * real q.b - real q.w * real q.j * real q.f)
+
+around : (q : Ask) (down : Bool) (x : ℝ) → aim q down x + aim q (not down) x ≡ loop q
+around q false x = ring (reify atom) (unfold alike in tt)
+around q true x = ring (reify atom) (unfold alike in tt)
+
+pub twice_around : (q : Ask) (down back back' : Bool) → real (side q down back).x + real (side q (not down) back').x ≡ rat (2 // 1) * loop q
+twice_around q down back back' =
+    to_≡ (lin (of_≡ (target q down back) & of_≡ (target q (not down) back') & of_≡ (around q down (real q.d))) (reify atom) unfold follows in tt)
+
+-- Every area is that of some way.
+way_to : (q : Ask) → Sound q → (down : Bool) (W : ℝ) → (x : ℝ) × (aim q down x ≡ W)
+way_to q sound false W =
+    let (i, inverse) = inverse_of q sound in
+    let u = real q.u * real q.j in
+    let w = real q.w * real q.j in
+    let b = real q.b in
+    let f = real q.f in
+    let X = W - u * b + w * f + rat (1 // 3) * (b * b * b - f * f * f) in
+    (X * i * i, to_≡ (lin (multiple X (of_≡ inverse) & multiple (X * (real q.j * i)) (of_≡ inverse)) (reify atom) unfold follows in tt))
+way_to q sound true W =
+    let (i, inverse) = inverse_of q sound in
+    let u = real q.u * real q.j in
+    let w = real q.w * real q.j in
+    let b = real q.b in
+    let f = real q.f in
+    let X = u * b - w * f + rat (1 // 3) * (b * b * b - f * f * f) - W in
+    (X * i * i, to_≡ (lin (multiple (neg X) (of_≡ inverse) & multiple (neg X * (real q.j * i)) (of_≡ inverse)) (reify atom) unfold follows in tt))
+
+pub across : (q : Ask) (down back back' : Bool) → Sound q → (W t : ℝ) → Drive (side q down back) W t → Drive (side q (not down) back') (loop q - W) t
+across q down back back' sound W t path =
+    let (x, is) = way_to q sound down W in
+    subst (λ y. Drive (side q (not down) back') y t) (to_≡ (lin (of_≡ (around q down x) & of_≡ is) (reify atom) unfold follows in tt))
+      (turn_in q (not down) back' x t (turn_out q down back x t (subst (λ y. Drive (side q down back) y t) (sym is) path)))
+
+pub back_across : (q : Ask) (down back back' : Bool) → Sound q → (W t : ℝ) → Drive (side q (not down) back') W t → Drive (side q down back) (loop q - W) t
+back_across q down back back' sound W t path =
+    let (x, is) = way_to q sound (not down) W in
+    subst (λ y. Drive (side q down back) y t) (to_≡ (lin (of_≡ (around q down x) & of_≡ is) (reify atom) unfold follows in tt))
+      (turn_in q down back x t (turn_out q (not down) back' x t (subst (λ y. Drive (side q (not down) back') y t) (sym is) path)))
+
+-- ---- One level in both directions
+
+-- The level p' h' z' k' of σ' has the motion of the level p h z k of σ.
+abbrev pub Same-motion : Side → Side → (p h z k : ℝ) → (p' h' z' k' : ℝ) → Type 1
+Same-motion σ σ' p h z k p' h' z' k' =
+    Level-of σ' p' h' z' k' × Fits σ' p' z' × (doubled σ p h z k 𝟘 + doubled σ' p' h' z' k' 𝟘 ≡ real σ.x + real σ'.x)
+    × (time p' h' z' k' + real σ'.f - real σ'.b ≡ time p h z k + real σ.f - real σ.b)
+
+abbrev both_ways : ℝ → ℝ → ℝ → ℝ → ℝ
+both_ways l r b f = rat (2 // 1) * (b * (l + l + b * b) - f * (r + r + f * f))
+
+abbrev once : (l r v p h z k : ℝ) → ℝ
+once l r v p h z k = rat (2 // 1) * (area l r p h z k + v * 𝟘)
+
+-- The sums of the ways, for variables: e is the equation of the first level.
+sum_turned : (l r v v' b f p h l' r' : ℝ) → l' ≡ neg (r + f * f) → r' ≡ neg (l + b * b) → l + p * p + p * h ≡ r + neg f * neg f + neg f * 𝟘
+    → once l r v p h (neg f) 𝟘 + once l' r' v' p h (neg b) 𝟘 ≡ both_ways l r b f
+sum_turned l r v v' b f p h l' r' el er e = rw (el, er) (ring (reify atom) (unfold alike in tt))
+
+sum_alike : (l r v v' b f p h l' r' : ℝ) → l' ≡ neg (l + b * b) → r' ≡ neg (r + f * f) → l + p * p + p * h ≡ r + neg f * neg f + neg f * 𝟘
+    → once l r v p h (neg f) 𝟘 + once l' r' v' (neg b) 𝟘 p h ≡ both_ways l r b f
+sum_alike l r v v' b f p h l' r' el er e = rw (el, er) (to_≡ (lin (multiple (p + p + h - b - b) (of_≡ e)) (reify atom) unfold follows in tt))
+
+sum_gap_alike : (l r v v' b f z l' r' : ℝ) → l' ≡ neg (l + b * b) → r' ≡ neg (r + f * f) → l + b * b + b * 𝟘 ≡ r + z * z + z * 𝟘
+    → once l r v b 𝟘 z 𝟘 + once l' r' v' z 𝟘 f 𝟘 ≡ both_ways l r b f
+sum_gap_alike l r v v' b f z l' r' el er e = rw (el, er) (to_≡ (lin (multiple (b + b + z + z) (of_≡ e)) (reify atom) unfold follows in tt))
+
+sum_gap_turned : (l r v v' b f z l' r' : ℝ) → l' ≡ neg (r + f * f) → r' ≡ neg (l + b * b) → l + b * b + b * 𝟘 ≡ r + z * z + z * 𝟘
+    → once l r v b 𝟘 z 𝟘 + once l' r' v' f 𝟘 z 𝟘 ≡ both_ways l r b f
+sum_gap_turned l r v v' b f z l' r' el er e = rw (el, er) (to_≡ (lin (multiple (b + b + z + z + f + f) (of_≡ e)) (reify atom) unfold follows in tt))
+
+-- The straight ramp down from b to f.
+sum_ramp : (l r v v' b f l' r' y : ℝ) → l' ≡ r' → l + b * b ≡ r + f * f
+    → once l r v b 𝟘 (neg f) 𝟘 + once l' r' v' y 𝟘 (neg y) 𝟘 ≡ both_ways l r b f
+sum_ramp l r v v' b f l' r' y same e = rw same (to_≡ (lin (multiple (b + b - f - f) (of_≡ e)) (reify atom) unfold follows in tt))
+
+mod _ (q : Ask) (down back back' : Bool) (sound : Sound q) (ordered : Ordered (side q down back)) (ordered' : Ordered (side q (not down) back')) where
+
+  abbrev σ : Side
+  σ = side q down back
+  abbrev σ' : Side
+  σ' = side q (not down) back'
+
+  abbrev l : ℝ
+  l = real σ.l
+  abbrev r : ℝ
+  r = real σ.r
+  abbrev b : ℝ
+  b = real σ.b
+  abbrev f : ℝ
+  f = real σ.f
+  abbrev a : ℝ
+  a = real σ.a
+
+  abbrev Seen : (p h z k : ℝ) → Type 1
+  Seen p h z k = (p' : ℝ) × (h' : ℝ) × (z' : ℝ) × (k' : ℝ) × Same-motion σ σ' p h z k p' h' z' k'
+
+  room : (neg a ≤ f) × (f ≤ a) × (neg a ≤ b) × (b ≤ a)
+  room = let (f1, f2, b1, b2, _, _) = limited q down back sound in (f1, f2, b1, b2)
+
+  -- A level of σ' whose limit is written as that of σ.
+  as_level : (p h z k : ℝ) → Level (real σ'.l) (real σ'.r) a p h z k → Level-of σ' p h z k
+  as_level p h z k = subst (λ y. Level (real σ'.l) (real σ'.r) y p h z k) (sym (opposite q down back back').1.0)
+
+  order' : real σ'.l ≤ real σ'.r
+  order' = rat_mono _ _ ordered'.0
+
+  pub mirrored : (gap : Bool) (p h z k : ℝ) → First-level σ gap p h z k → Seen p h z k
+  mirrored gap p h z k (L, opens) =
+      let (f1, f2, b1, b2) = room in
+      let (how, (_, _, sum)) = opposite q down back back' in
+      ?
