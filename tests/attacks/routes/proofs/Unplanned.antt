@@ -14,6 +14,8 @@ from Rattle.attack_routes.crate.proofs.Waiting use goal-is, short-is, limit-cap,
 from Rattle.attack_routes.specs use
     ordinary, Asks, cap, general-row, goal, part, position-row, short, velocity-row, wait, wide
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Landed use landed, lands
 from Rattle.motion.specs use extended, PlannedFor, Planned, PlannedAt, Relaxed, Settled, Within, flag, infinity, one, value
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, sample-Trajectory
 from Rattle.position_jerk_general.specs use FindsBetween, between, scale
@@ -123,7 +125,8 @@ pub position-unplanned : (i : input-Input) → Asks i true (0, 0, goal, 0, cap, 
 position-unplanned i e plans =
     elim (chosen Position true i position-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) plans) [
       | inr (inl (_, _, _, _, (_, _, _, _, _, holds), _, _)) ↦ apart 2 5 refl holds.0
-      | inr (inr (cap, _, (g, down, fits, (keeps, _, _), _, holds))) ↦
+      | inr (inr (cap, _, (g, down, fits, (stays, _), _, holds))) ↦
+        let keeps = landed (plain-ask i cap) down g stays in
         let words = keeps.0 in
         waits (plain-ask i cap) down g (sym (move-is i e)) (ap value e.2 ∙ zero-is) (ap value e.5 ∙ zero-is)
           (sym (value-to_bits g.t1 words.0.2 fits.0) ∙ ap value (sym holds.10) ∙ zero-is)
@@ -164,17 +167,15 @@ general-unplanned i e plans =
           | inl still ↦ apart 3 4 refl still.1.0
           | inr goes ↦ apart 3 4 refl goes.1.0
         ]
-      | inr (inr (_, (speed, acc, _, (down, p, z, h, k, c, _, (_, right), holds)))) ↦
+      | inr (inr (_, (speed, acc, _, (down, p, z, h, k, c, given, right, holds)))) ↦
         let there : (x : R.ℚ) → (x ≡ displacement i) ⊎ Rounding (displacement i) x (scale (to_bits i.current.p) (to_bits i.target.p))
             → Paced (real x) (real (value (to_bits i.current.v))) (real (value (to_bits i.current.a))) (real (value (to_bits i.target.v))) (real (value (to_bits i.target.a)))
                 (real (value acc)) (real (value (to_bits i.limits.j_max))) (down, (p, z, h, k, c)) → ⊥ =
           λ x place paced. imprecise (real x) (real (value acc)) (rat_mono _ _ (most-of _ x _ (sym (way-is i e) ∙ short-is) place))
             (transport (λ n. Paced (real x) (real (value (e.2 n))) (real (value (e.3 n))) (real (value (e.5 n))) (real (value (e.6 n))) (real (value acc)) (real (value (e.9 n)))
               (upward down holds.1 n, (sym holds.10 n, sym holds.11 n, sym holds.12 n, sym holds.13 n, sym holds.14 n))) paced) in
-        elim right [
-          | inl (paced, _) ↦ there _ (inl refl) paced
-          | inr ((x, place, paced), _) ↦ there x place paced
-        ]
+        let (x, place, paced) = (lands i speed acc down (p, z, h, k, c) (limit-pos (to_bits i.limits.j_max) given.2.9) right).2 in
+        there x place paced
       | inl (_, (speed, acc, (limit, (most, relaxed, settles)), (down, p, z, h, k, c, solved, holds))) ↦
         let inside = zero-within wide limit-wide omega in
         let a = kept-limit 0 wide acc inside (transport (λ n. Relaxed (e.3 n) (e.8 n) acc) limit) in
