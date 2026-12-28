@@ -155,7 +155,7 @@ def along(q, r, t):
 
 
 def nearest(q):
-    """How many times the table's row for groups the short motion of this joint that ends nearest to its target misses it."""
+    """How many times the table's row for groups this joint's single ramp or its shortest motion of all misses the target, whichever ends nearer."""
     with localcontext() as context:
         context.prec = 60
         u, b, w, f, v, a, j = [D(x) for x in (q.current.v, q.current.a, q.target.v, q.target.a, q.limits.v_max, q.limits.a_max, q.limits.j_max)]
@@ -163,16 +163,16 @@ def nearest(q):
             way, change, time = D(q.target.p) - D(q.current.p), abs(w - u), abs(w - u) / a
             return float(abs((u + w) / 2 * time - way) / ((2 * change + abs(u) + abs(w)) * time / 2 ** 53 + D("1e-300")))
         way = D(q.target.p - q.current.p)
-        motions = [[(abs(f - b) / j, j if f > b else -j, None)]]
+        ramp, turns = [(abs(f - b) / j, j if f > b else -j, None)], []
         for s in (1, -1):
             gain, most = s * j * (w - u) + (b * b + f * f) / 2, max(s * b, s * f)
             if gain >= most * most:
                 peak = min(gain.sqrt(), a)
                 hold = max(gain / a - a, D(0)) / j
-                motions.append([((peak - s * b) / j, s * j, None), (hold, D(0), None), ((peak - s * f) / j, -s * j, None)])
+                turns.append([((peak - s * b) / j, s * j, None), (hold, D(0), None), ((peak - s * f) / j, -s * j, None)])
+        lasts = [sum(length for length, _, _ in phases) for phases in turns]
         found = []
-        for phases in motions:
-            time = sum(length for length, _, _ in phases)
+        for phases, time in [(ramp, ramp[0][0]), *((x, time) for x, time in zip(turns, lasts) if time == min(lasts))]:
             x, speed, _ = ride((D(0), u, b), phases, time)
             size = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * way - (u + w) * time) / time ** 2)) if time else D(0)
             rows = (min(size * time, v) / 2 ** 43, min(size * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42))
@@ -197,17 +197,19 @@ def lifted(q):
 
 def off(q, r):
     """Whether the answer as it is written has a phase that is too short, or misses its duration, the target or the acceleration limit. With a jerk
-    limit the errors at the end are the parts of the table's rows that count from the limits. Without one they are the table's row, which counts
-    exact lengths, and what the rounding of the lengths adds: at most a 2^-52th of the way at the largest speed."""
+    limit the errors at the end are the parts of the table's rows that count from the limits. Without one the
+    lengths are run at the full acceleration. A ramp is rounded twice, so it is off by a 2^-52th of itself, and so are the speeds after it. The
+    end is off by the table's row, which counts exact lengths, and by what these roundings add."""
     time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
     start, unit = (F(q.current.p), F(q.current.v), F(q.current.a)), F(1, 2 ** 52)
     if not isinstance(r, Move):
         lengths, w, u = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w), F(q.target.v)
-        way = (start[1] + w) / 2 * lengths[0] + w * lengths[1] + (w + u) / 2 * lengths[2]
-        row = (2 * abs(w - start[1]) + abs(start[1]) + abs(u)) / 2 + max(abs(start[1]), abs(w), abs(u))
-        steps = ((abs(w - start[1]), lengths[0]), (abs(u - w), lengths[2]))
-        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or any(step > a * (long + unit * time) for step, long in steps)
-                or abs(start[0] + way - F(q.target.p)) > unit * row * time)
+        first, last = w - start[1], u - w
+        rates = (a if first > 0 else -a, F(0), a if last > 0 else -a)
+        x, end, _ = ride(start, [(length, F(0), rate) for length, rate in zip(lengths, rates)], sum(lengths))
+        row = (2 * abs(first) + abs(start[1]) + abs(u)) / 2 + max(abs(start[1]), abs(w), abs(u)) + (abs(first) + abs(last)) / 2
+        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or any(abs(a * long - abs(step)) > unit * abs(step) for step, long in ((first, lengths[0]), (last, lengths[2])))
+                or abs(end - u) > unit * (abs(first) + abs(last)) or abs(x - F(q.target.p)) > unit * row * time)
     x = u = F(0)
     for share, row, down in ((1 - F(r.mix), r.low, True), (F(r.mix), r.high, False)):
         if share:

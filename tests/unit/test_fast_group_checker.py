@@ -37,6 +37,8 @@ class FastGroupChecker(unittest.TestCase):
         near = joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])
         self.assertFalse(off(near, Ramps(1, 2, 1, 2 ** -52, 0)))
         self.assertTrue(off(joint([0, 1, 0, 1.5 - 3 * 2 ** -52, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 2 ** -52, 0)))
+        self.assertTrue(off(hold, Ramps(3, 1, 1 + 3 * 2 ** -52, 1, 1 - 3 * 2 ** -52)))
+        self.assertFalse(off(hold, Ramps(3, 1, 1, 1 + 2 ** -52, 1)))
         back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
         self.assertTrue(off(back, move([3, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
         hold = lifted(joint([0, 1, 0, 8, 1, 0, 3, 1, 1]))
@@ -49,6 +51,7 @@ class FastGroupChecker(unittest.TestCase):
         self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])), .4)
         self.assertEqual(nearest(joint([0, 0, 0, 1, 1, 0, 2, 1, 1])), 0)
         self.assertLess(nearest(joint([0, 1, 1, 1 + 1 / 2 - 1 / 6, 1.5, 0, 9, 9, 1])), 1)
+        self.assertGreater(nearest(joint([0, 1, 1, 4, 1, 1, 3, 1, 1])), 100)
         self.assertGreater(nearest(joint([0, 0, 0, 1 + 2 ** -30, 1, 0, 2, 1, 1])), 100)
 
     def test_raised_limits(self):
