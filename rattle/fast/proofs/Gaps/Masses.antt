@@ -13,6 +13,7 @@ from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌,
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
 from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub record Masses (q : Ask) (σ : Side) : Type 0 where
@@ -21,6 +22,12 @@ pub record Masses (q : Ask) (σ : Side) : Type 0 where
   pub apart : abs (σ.r - σ.l) ≤ mass q
   -- The square of the acceleration at the start is no more than what is left of the mass.
   pub square : σ.b * σ.b ≤ mass q + (σ.r - σ.l)
+  pub half : σ.b * σ.b ≤ (2 // 1) * mass q
+  -- What is left of the square, by the change of the plain speeds.
+  pub left : (σ.b * σ.b - (σ.r - σ.l) ≡ (1 // 2) * (q.b * q.b + q.f * q.f) + (q.u * q.j - q.w * q.j))
+    ⊎ (σ.b * σ.b - (σ.r - σ.l) ≡ (1 // 2) * (q.b * q.b + q.f * q.f) - (q.u * q.j - q.w * q.j))
+  pub grain : (σ.b ≡ 𝟘) ⊎ (part 200 ≤ abs σ.b)
+  pub inside : abs σ.b ≤ σ.a
   pub low : part 20 ≤ σ.a
   pub high : σ.a ≤ power 30
   pub k0 : 𝟘 ≤ bulk q
@@ -87,12 +94,26 @@ mod _ (q : Ask) (sound : Sound q) where
       let two : mass q * (abs q.b + abs q.f) ≤ mass q * power 31 = lin (mass0 ✕ bf) (reify atom) unfold follows in tt in
       lin (bulk_is & way_most & two & mass_most) (reify atom) unfold follows in tt
 
+  turned_grain : (x : ℚ) → (x ≡ 𝟘) ⊎ (part 200 ≤ abs x) → (neg x ≡ 𝟘) ⊎ (part 200 ≤ abs (neg x))
+  turned_grain x some_ = elim some_ [
+      | inl none ↦ inl (lin none (reify atom) unfold follows in tt)
+      | inr some ↦ inr (lin (some & O.abs-neg ℚ_algebra x) (reify atom) unfold follows in tt)
+    ]
+
+  grain_b : (q.b ≡ 𝟘) ⊎ (part 200 ≤ abs q.b)
+  grain_b = elim sound.4 [ | inl none ↦ inl none | inr some ↦ inr (subst (λ z. part 200 ≤ z) (same q.b) some.0) ]
+  grain_f : (q.f ≡ 𝟘) ⊎ (part 200 ≤ abs q.f)
+  grain_f = elim sound.6 [ | inl none ↦ inl none | inr some ↦ inr (subst (λ z. part 200 ≤ z) (same q.f) some.0) ]
+
   -- The four ways to read the request.
-  one : (σ : Side) (s t : ℚ) → σ.r - σ.l ≡ s → σ.b * σ.b ≡ t → σ.a ≡ q.a → s ≤ mass q → neg s ≤ mass q → t ≤ mass q + s → Masses q σ
-  one σ s t s_is t_is a_is up down room = record {
+  one : (σ : Side) (s t : ℚ) → σ.r - σ.l ≡ s → σ.b * σ.b ≡ t → σ.a ≡ q.a → s ≤ mass q → neg s ≤ mass q → t ≤ mass q + s → t ≤ (2 // 1) * mass q
+      → (t - s ≡ (1 // 2) * (q.b * q.b + q.f * q.f) + (U - W)) ⊎ (t - s ≡ (1 // 2) * (q.b * q.b + q.f * q.f) - (U - W))
+      → (σ.b ≡ 𝟘) ⊎ (part 200 ≤ abs σ.b) → abs σ.b ≤ q.a → Masses q σ
+  one σ s t s_is t_is a_is up down room whole left_ grain_ inside_ = record {
       m0 = mass0; most = mass_most;
       apart = rw s_is (both _ _ up down);
       square = rw (s_is, t_is) room;
+      half = rw t_is whole; left = rw (s_is, t_is) left_; grain = grain_; inside = rw a_is inside_;
       low = rw a_is sound.1.0; high = rw a_is sound.1.1;
       k0 = lin (bulk_is & (sizes ((2 // 1) * q.d * (q.j * q.j))).2 & bf0) (reify atom) unfold follows in tt; bulky = bulk_most;
     }
@@ -103,18 +124,22 @@ mod _ (q : Ask) (sound : Sound q) where
       (lin (mass_is & (sizes W).0 & (sizes U).1 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).1 & (sizes U).0 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).1 & (sizes U).0 & bb & ff) (reify atom) unfold follows in tt)
+      (lin (mass_is & (sizes W).2 & (sizes U).2 & bb & ff) (reify atom) unfold follows in tt) (inl (ring (reify atom) unfold alike in tt)) grain_b b_a
   masses false true = one _ (U - W - (1 // 2) * (q.b * q.b) + (1 // 2) * (q.f * q.f)) (q.f * q.f)
       (ring (reify atom) unfold alike in tt) (ring (reify atom) unfold alike in tt) refl
       (lin (mass_is & (sizes W).1 & (sizes U).0 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).0 & (sizes U).1 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).0 & (sizes U).1 & bb & ff) (reify atom) unfold follows in tt)
+      (lin (mass_is & (sizes W).2 & (sizes U).2 & bb & ff) (reify atom) unfold follows in tt) (inr (ring (reify atom) unfold alike in tt)) (turned_grain q.f grain_f) (lin (O.abs-neg ℚ_algebra q.f & f_a) (reify atom) unfold follows in tt)
   masses true false = one _ (U - W + (1 // 2) * (q.b * q.b) - (1 // 2) * (q.f * q.f)) (q.b * q.b)
       (ring (reify atom) unfold alike in tt) (ring (reify atom) unfold alike in tt) refl
       (lin (mass_is & (sizes W).1 & (sizes U).0 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).0 & (sizes U).1 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).0 & (sizes U).1 & bb & ff) (reify atom) unfold follows in tt)
+      (lin (mass_is & (sizes W).2 & (sizes U).2 & bb & ff) (reify atom) unfold follows in tt) (inr (ring (reify atom) unfold alike in tt)) (turned_grain q.b grain_b) (lin (O.abs-neg ℚ_algebra q.b & b_a) (reify atom) unfold follows in tt)
   masses true true = one _ (W - U - (1 // 2) * (q.b * q.b) + (1 // 2) * (q.f * q.f)) (q.f * q.f)
       (ring (reify atom) unfold alike in tt) (ring (reify atom) unfold alike in tt) refl
       (lin (mass_is & (sizes W).0 & (sizes U).1 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).1 & (sizes U).0 & bb & ff) (reify atom) unfold follows in tt)
       (lin (mass_is & (sizes W).1 & (sizes U).0 & bb & ff) (reify atom) unfold follows in tt)
+      (lin (mass_is & (sizes W).2 & (sizes U).2 & bb & ff) (reify atom) unfold follows in tt) (inl (ring (reify atom) unfold alike in tt)) (turned_grain (neg q.f) (turned_grain q.f grain_f)) (lin (O.abs-neg ℚ_algebra (neg q.f) & O.abs-neg ℚ_algebra q.f & f_a) (reify atom) unfold follows in tt)
