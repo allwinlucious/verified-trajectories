@@ -313,6 +313,11 @@ const ONE: u64 =
   where l >= 1, logic l
   ensures planned { Planned input.now result }
   ensures safe { Safe input.now result }
+#[total] pub fn solves<level l>(input: &Input) ->(Result<Trajectory, Error>, u64)
+  where l >= 1, logic l
+  ensures planned { Planned input.now result.0 }
+  ensures safe { Safe input.now result.0 }
+  ensures few { result.1 ≤ 12 }
 #[total] pub(crate) fn direct<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
   ensures planned { specs.Planned input.now result }
@@ -345,17 +350,20 @@ const ONE: u64 =
 
 == rattle/motion/src/raise.rt
 #![dialect(Rattle)]
+use position_jerk_general::{ guess, near_solve };
 use ramps::input::within;
 use ramps::nat::{ at_most, constant, decode, times };
+use ramps::near;
+use crate::extended::extended;
 use crate::input::{ Control, Error, Input, Limits };
 use crate::plan::{ INFINITY, direct, zero };
 use crate::reason::turns;
 use crate::sample::{ Trajectory, length };
 ghost { from Rattle.motion.specs use Planned as Direct, Safe as Kept_direct };
 ghost
-  { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, Final, Useless, lift as lift_of,
-  lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes as
-  goes_as, roomy as roomy_as }
+  { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, Counts, Final, Useless, lift as
+  lift_of, lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes
+  as goes_as, roomy as roomy_as }
   ;
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 pub const CAP: u64 =
@@ -372,12 +380,15 @@ pub const CAP: u64 =
 #[total] pub fn contained(input: &Input) -> bool
   ensures { result ≡ true → Contained input.now }
   ensures back { result ≡ false → ¬ (Contained input.now) }
-#[total] pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory>
+#[total] pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>, count: &mut u64) ->
+  Option<Trajectory>
   where l >= 1, logic l
   requires { Direct input.now slow.now }
   requires way { Moves_on input.now }
   requires valid { ¬ (Final slow.now) }
   requires even { sided_as input.now ≡ false }
+  requires few { count.old ≡ 1 }
+  ensures solves { count.new ≤ 12 }
   ensures some { (tr : _) → result ≡ Some tr → Raised input.now (Ok tr)
   × Kept_raised input.now (Ok tr) }
   ensures none { result ≡ None → Useless 1024 input.now slow.now }

@@ -1,0 +1,356 @@
+-- When no motion under raised limits arrives early enough to count: then the answer that the solver's search defines is one that
+-- does not.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌%◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use
+    value, Effective, Finite, Limit, Planned as Direct, PlannedFor, PlannedAt, PositionJerk, PositionJerkAsked, Relaxed, Settled, Tolerated, Unless-infinite, Within,
+    a-limit, a-start, extended, first, flag, infinity, j-limit, jerking, last, length-of, over, settling, signed, still, v-limit, v-start
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path, which
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Raise use Hairs, limit-range, raised-by, range-limit, settled-size
+from Rattle.motion.specs.Lemmas.Words use nonneg
+from Rattle.motion.specs.Raise use Contained, Counts, Saves
+from Rattle.motion.crate.proofs.Path use at-row, length-is, sum
+from Rattle.motion.crate.proofs.Plain use Fit
+from Rattle.motion.crate.proofs.Reals use down-to, radd, rmul, rneg, rsub
+from Rattle.motion.crate.proofs.Refusals use small
+from Rattle.motion.crate.proofs.Served use asked, limit-ends
+from Rattle.motion.types use
+    input-Control, input-Error, InvalidInput, TrajectoryDuration, input-Input, Position, sample-Trajectory
+from Rattle.position_jerk_general.specs use Turns, Words, between, early, scale, solve
+from Rattle.position_jerk_general.specs.Contract use Exact, Rest, Safe, total as solver-total, Within as Inside
+from Rattle.position_jerk_general.specs.Lemmas.Input use early_right, none_right, row_right
+from RattleFloats.Proofs.Real use of_abs_le, rat_mono, rat_reflects
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as R
+from native.Rat use leb→≤, total, ≤_antisymm
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use rat, abs, neg as rneg', ◌+◌ as ◌⊕◌, ◌-◌ as ◌⊖◌, ◌*◌ as ◌⊗◌, ◌≤◌ as ◌≤ᵣ◌
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true
+from reals.Solver.Order use mul_cancel
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The questions that the witness takes have an answer.
+
+abbrev Either : Type 0 → Type 0
+Either P = P ⊎ (¬ P)
+
+le? : (x y : ℚ) → Either (x ≼ y)
+le? x y = elim (which (leb x y)) [
+    | inl e ↦ inl (leb→≤ x y (of_path _ e))
+    | inr e ↦ inr (λ h. false≢true (sym e ∙ leb_yes x y h))
+  ]
+
+lt? : (x y : ℚ) → Either (x ≺ y)
+lt? x y = elim (le? y x) [ | inl h ↦ inr (λ n. n h) | inr n ↦ inl n ]
+
+both? : {P Q : Type 0} → Either P → Either Q → Either (P × Q)
+both? (inl p) (inl q) = inl (p, q)
+both? (inl p) (inr n) = inr (λ h. n h.1)
+both? (inr n) _ = inr (λ h. n h.0)
+
+or? : {P Q : Type 0} → Either P → Either Q → Either (P ⊎ Q)
+or? (inl p) _ = inl (inl p)
+or? (inr _) (inl q) = inl (inr q)
+or? (inr m) (inr n) = inr (λ h. elim h [ | inl p ↦ m p | inr q ↦ n q ])
+
+if? : {P Q : Type 0} → Either P → Either Q → Either (P → Q)
+if? _ (inl q) = inl (λ _. q)
+if? (inl p) (inr n) = inr (λ h. n (h p))
+if? (inr m) (inr n) = inl (λ p. absurd (m p))
+
+same? : {P Q : Type 0} → (P → Q) → (Q → P) → Either P → Either Q
+same? to back (inl p) = inl (to p)
+same? to back (inr n) = inr (λ q. n (back q))
+
+finite? : (x : ℕ) → Either (Finite x)
+finite? x = omega
+
+limit? : (x : ℕ) → Either (Limit x)
+limit? x = both? (le? (4722366482869645 // 4722366482869645213696) (value x)) (lt? (value x) (1000000000 // 1))
+
+within? : (x a : ℕ) → Either (Within x a)
+within? x a = same? (λ (a, (b, (c, d))). (a, b, c, d)) (λ h. (h.0, (h.1, (h.2, h.3))))
+    (both? (le? (qneg (value a)) (value x)) (both? (le? (value x) (value a)) (both? (finite? x) (finite? a))))
+
+tolerated? : (x a : ℕ) → Either (Tolerated x a)
+tolerated? x a =
+    both? (le? (qneg (value a ⊠ (1000000000001 // (2 ^ 0)))) (value x ⊠ (1000000000000 // (2 ^ 0))))
+      (le? (value x ⊠ (1000000000000 // (2 ^ 0))) (value a ⊠ (1000000000001 // (2 ^ 0))))
+
+inside? : (x a : ℕ) → Either (Inside x a)
+inside? x a = both? (le? (qneg (value a)) (value x)) (le? (value x) (value a))
+
+turns? : (u b v j : ℚ) → Either (Turns u b v j)
+turns? u b v j =
+    let two = (2 // 1) ⊠ j in
+    both? (if? (le? Q0 b) (le? (two ⊠ u ⊞ b ⊠ b) (two ⊠ v))) (if? (le? b Q0) (le? (qneg (two ⊠ v)) (two ⊠ u ⊟ b ⊠ b)))
+
+unless? : (l : ℕ) {P : Type 0} → Either P → Either (Unless-infinite l P)
+unless? l {P} h = pick (eqb l infinity)
+  where
+    pick : (b : Bool) → Either (cond b ⊤ P)
+    pick true = inl tt
+    pick false = h
+
+rest? : (u b w f v a j : ℕ) → Either (Rest u b w f v a j)
+rest? u b w f v a j =
+    same?
+      (λ (a, (b, (c, (d, (e, (f, (g, (h, (i, (j, (k, (l, (m, (n, (o, p))))))))))))))). (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p)) (λ h. (h.0,
+        (h.1, (h.2, (h.3, (h.4, (h.5, (h.6, (h.7, (h.8, (h.9, (h.10, (h.11, (h.12, (h.13, (h.14, h.15))))))))))))))))
+      (both? (finite? u) (both? (finite? b) (both? (finite? w) (both? (finite? f) (both? (finite? v) (both? (finite? a) (both? (finite? j) (both?
+        (limit? v) (both? (limit? a) (both? (limit? j) (both? (inside? u v) (both? (inside? w v) (both? (inside? b a) (both? (inside? f a) (both?
+        (turns? (value u) (value b) (value v) (value j)) (turns? (value w) (qneg (value f)) (value v) (value j)))))))))))))))))
+
+asked? : (i : input-Input) → Either (PositionJerkAsked i)
+asked? i =
+    let V = to_bits i.limits.v_max in
+    let A = to_bits i.limits.a_max in
+    same? (λ (a, (b, (c, (d, (e, f))))). (a, b, c, d, e, f)) (λ h. (h.0, (h.1, (h.2, (h.3, (h.4, h.5))))))
+      (both? (limit? V) (both? (limit? A) (both? (limit? (to_bits i.limits.j_max)) (both? (within? (to_bits i.target.v) V) (both? (within? (to_bits
+        i.target.a) A) (or? (within? (to_bits i.current.v) V) (tolerated? (to_bits i.current.v) V)))))))
+
+pub contained? : (i : input-Input) → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ false → Either (Contained i)
+contained? i at jerk =
+    both? (if? (inl jerk) (unless? (to_bits i.limits.a_max) (within? (to_bits i.current.a) (to_bits i.limits.a_max))))
+      (if? (inl at) (unless? (to_bits i.limits.v_max) (both? (within? (to_bits i.current.v) (to_bits i.limits.v_max)) (if? (inl jerk) (turns? (v-start i) (a-start i) (v-limit i) (j-limit i))))))
+
+-- ---- How long a row of the general solver takes.
+
+abbrev pub long : sample-Trajectory → ℚ
+long tr =
+    let ends = value tr.af ⊟ value tr.a0 in
+    (2 // (2 ^ 0)) ⊠ (value tr.w0 ⊞ value tr.w1) ⊞ (value tr.w2 ⊞ (value tr.w3 ⊞ value tr.w4)) ⊞ cond (eqb tr.flip 1) (qneg ends) ends
+
+turned : (down : Bool) (A B P Z H K : ℚ)
+    → (P ⊟ signed down A) ⊞ (H ⊞ ((P ⊞ Z) ⊞ (K ⊞ ((Z ⊞ signed down B) ⊞ (Q0 ⊞ (Q0 ⊞ Q0))))))
+      ≡ (2 // (2 ^ 0)) ⊠ (P ⊞ Z) ⊞ (H ⊞ (K ⊞ Q0)) ⊞ cond down (qneg (B ⊟ A)) (B ⊟ A)
+turned true A B P Z H K = ring (reify atom) (unfold alike in tt)
+turned false A B P Z H K = ring (reify atom) (unfold alike in tt)
+
+pieces : (A B P Z H K C : ℚ) (k l : ℕ) → Q0 ≼ C → (b : Bool) → leb C Q0 ≡ b → (down : Bool)
+    → (P ⊟ signed down A) ⊞ (H ⊞ ((cond b (jerking (P ⊞ Z) l) (jerking P l)).0 ⊞ ((cond b (jerking K 0) (jerking C 0)).0
+        ⊞ ((cond b (jerking (Z ⊞ signed down B) k) (jerking Z l)).0 ⊞ ((cond b still (jerking K 0)).0
+          ⊞ ((cond b still (jerking (Z ⊞ signed down B) k)).0 ⊞ Q0))))))
+      ≡ (2 // (2 ^ 0)) ⊠ (P ⊞ Z) ⊞ (H ⊞ (K ⊞ C)) ⊞ cond down (qneg (B ⊟ A)) (B ⊟ A)
+pieces A B P Z H K C k l c0 true e down =
+    let none' : C ≡ Q0 = ≤_antisymm _ _ (leb→≤ _ _ (of_path _ e)) c0 in
+    turned down A B P Z H K
+    ∙ ap (λ c. (2 // (2 ^ 0)) ⊠ (P ⊞ Z) ⊞ (H ⊞ (K ⊞ c)) ⊞ cond down (qneg (B ⊟ A)) (B ⊟ A)) (sym none')
+pieces A B P Z H K C k l c0 false e true = ring (reify atom) (unfold alike in tt)
+pieces A B P Z H K C k l c0 false e false = ring (reify atom) (unfold alike in tt)
+
+pub long-is : (tr : sample-Trajectory) → tr.row ≡ 3 → Q0 ≼ value tr.w4 → length-of tr ≡ long tr
+long-is tr row c0 = length-is tr ∙ ap sum (at-row tr 3 row)
+    ∙ pieces (value tr.a0) (value tr.af) (value tr.w0) (value tr.w1) (value tr.w2) (value tr.w3) (value tr.w4) (first tr) (last tr) c0
+        (leb (value tr.w4) Q0) refl (eqb tr.flip 1)
+
+-- The solver's total is that length.
+pub total-is : (down : Bool) (tr : sample-Trajectory) → tr.flip ≡ flag down
+    → solver-total down (tr.w0, tr.w1, tr.w2, tr.w3, tr.w4) (rat (value tr.a0)) (rat (value tr.af)) ≡ rat (long tr)
+total-is down tr flip = pick down flip
+  where
+    r : (x : ℚ) → rat {R = ℝ} x ≡ rat x
+    r x = refl
+    sums : (β φ : ℚ) (b f : ℝ) → b ≡ rat β → f ≡ rat φ
+        → (rat (value tr.w0) ⊖ b) ⊕ rat (value tr.w2) ⊕ (rat (value tr.w0) ⊕ rat (value tr.w1)) ⊕ rat (value tr.w4) ⊕ rat (value tr.w3) ⊕ (rat (value tr.w1) ⊕ f)
+          ≡ rat ((value tr.w0 ⊟ β) ⊞ value tr.w2 ⊞ (value tr.w0 ⊞ value tr.w1) ⊞ value tr.w4 ⊞ value tr.w3 ⊞ (value tr.w1 ⊞ φ))
+    sums β φ b f eb ef =
+        radd (radd (radd (radd (radd (rsub (r _) eb) (r _)) (radd (r _) (r _))) (r _)) (r _)) (radd (r _) ef)
+    pick : (down : Bool) → tr.flip ≡ flag down
+        → solver-total down (tr.w0, tr.w1, tr.w2, tr.w3, tr.w4) (rat (value tr.a0)) (rat (value tr.af)) ≡ rat (long tr)
+    pick true e = sums (qneg (value tr.a0)) (qneg (value tr.af)) _ _ (rneg (r _)) (rneg (r _))
+        ∙ ap rat (ring (reify atom) (unfold alike in tt)
+          ∙ ap (λ f. (2 // (2 ^ 0)) ⊠ (value tr.w0 ⊞ value tr.w1) ⊞ (value tr.w2 ⊞ (value tr.w3 ⊞ value tr.w4)) ⊞ cond (eqb f 1) (qneg (value tr.af ⊟ value tr.a0)) (value tr.af ⊟ value tr.a0)) (sym e))
+    pick false e = sums (value tr.a0) (value tr.af) _ _ (r _) (r _)
+        ∙ ap rat (ring (reify atom) (unfold alike in tt)
+          ∙ ap (λ f. (2 // (2 ^ 0)) ⊠ (value tr.w0 ⊞ value tr.w1) ⊞ (value tr.w2 ⊞ (value tr.w3 ⊞ value tr.w4)) ⊞ cond (eqb f 1) (qneg (value tr.af ⊟ value tr.a0)) (value tr.af ⊟ value tr.a0)) (sym e))
+
+-- ---- Too late to count.
+
+-- 1024 / 1025 and a 2⁻⁴⁰ of it.
+abbrev pub share : ℚ
+share = 1151796703139985410 // (2 ^ 60)
+
+-- A row of the length L' under the jerk limit J' that takes at least the time of `share` times the length L under J, but for the rounding of
+-- a row, saves too little.
+pub too-late : (L L' J J' : ℚ) → Q0 ≺ J → Hairs J J'
+    → (share ⊠ L ⊞ (1 // (2 ^ 1000))) ⊠ ((1 // 1) ⊟ (1 // (2 ^ 52))) ≼ L' ⊞ (1 // (2 ^ 1074)) → qneg (1 // (2 ^ 1074)) ≼ L'
+    → ¬ ((1025 // 1) ⊠ (L' ⊠ J) ≼ (1024 // 1) ⊠ (L ⊠ J'))
+too-late L L' J J' Jp near late' low saves =
+    let J0 : Q0 ≼ J = total _ _ Jp in
+    let gap : Q0 ≼ J' ⊟ J = lin near.0 (reify atom) unfold follows in tt in
+    let top : Q0 ≼ over 23 (10 ^ 14) J ⊟ J' = lin near.1 (reify atom) unfold follows in tt in
+    let slack : Q0 ≼ L' ⊞ (1 // (2 ^ 1074)) ⊟ (share ⊠ L ⊞ (1 // (2 ^ 1000))) ⊠ ((1 // 1) ⊟ (1 // (2 ^ 52))) = lin late' (reify atom) unfold follows in tt in
+    let least' : Q0 ≼ L' ⊞ (1 // (2 ^ 1074)) = lin low (reify atom) unfold follows in tt in
+    elim (which (leb Q0 L)) [
+      | inl e ↦
+        let L0 : Q0 ≼ L = leb→≤ _ _ (of_path _ e) in
+        Jp (lin (saves & J0 ✕ slack & L0 ✕ top & L0 ✕ J0 & J0) (reify atom) unfold follows in tt)
+      | inr e ↦
+        let L0 : Q0 ≼ qneg L = lin (total Q0 L (λ h. false≢true (sym e ∙ leb_yes _ _ h))) (reify atom) unfold follows in tt in
+        Jp (lin (saves & J0 ✕ slack & J0 ✕ least' & L0 ✕ gap & L0 ✕ J0 & J0) (reify atom) unfold follows in tt)
+    ]
+
+-- ---- The witness.
+
+direct : (i : input-Input) (r : Result sample-Trajectory input-Error) → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ false → extended i ≡ false
+    → PositionJerk i r → Direct i r
+direct i r at jerk usual h =
+    subst (λ b. PlannedFor b i r) (sym usual)
+      (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) infinity) i r) (sym at)
+        (subst (λ u. PlannedAt Position u i r) (sym jerk) (inl h)))
+
+-- The limits that count are those given.
+effective : (i : input-Input) → Fit i → i.control ≡ Position → eqb (to_bits i.limits.j_max) infinity ≡ false → PositionJerkAsked i → Contained i
+    → Effective i (to_bits i.limits.v_max) (to_bits i.limits.a_max)
+effective i fit at jerk ask start =
+    let V = to_bits i.limits.v_max in
+    let A = to_bits i.limits.a_max in
+    let J = to_bits i.limits.j_max in
+    let bent = asked A _ (limit-ends A ask.1) (start.0 jerk) in
+    let fast = asked V _ (limit-ends V ask.0) (start.1 at) in
+    let most = settled-size (to_bits i.current.v) (to_bits i.current.a) J (value V) (total _ _ (limit-pos J ask.2)) (fast.0.0, fast.0.1) (fast.1 jerk) in
+    (inl (bent, refl), (V, inl (fast.0, refl), inr ((λ raise. raise.0 (lin most (reify atom) unfold follows in tt)), refl)))
+
+abbrev answer : input-Input → Bool → Words → sample-Trajectory
+answer i down q = record {
+  row = 3; flip = flag down; p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = to_bits i.current.a;
+  pf = to_bits i.target.p; vf = to_bits i.target.v; af = to_bits i.target.a; j = to_bits i.limits.j_max; lim = 0;
+  w0 = q.0; w1 = q.1; w2 = q.2; w3 = q.3; w4 = q.4;
+}
+
+-- A row takes at least a time that no motion arrives in, up to its rounding, and it takes no negative time.
+lasts : (t : ℚ) (J best tot : ℝ) → rat t ≤ᵣ J ⊗ best → abs (tot ⊖ J ⊗ best) ≤ᵣ rat (1 // (2 ^ 52)) ⊗ J ⊗ best ⊕ rat (1 // (2 ^ 1074))
+    → rat t ⊗ (rat (1 // 1) ⊖ rat (1 // (2 ^ 52))) ≤ᵣ tot ⊕ rat (1 // (2 ^ 1074))
+lasts t J best tot h acc =
+    let near = of_abs_le (tot ⊖ J ⊗ best) _ acc in
+    R.lin (near.0 R.& h) (reify R.atom) unfold R.follows in tt
+
+-- Nor does it take a negative time.
+forward : (J best tot : ℝ) → (J ≤ᵣ rat Q0 → ⊥) → abs (tot ⊖ J ⊗ best) ≤ᵣ rat (1 // (2 ^ 52)) ⊗ J ⊗ best ⊕ rat (1 // (2 ^ 1074))
+    → (best ≤ᵣ rat Q0 → tot ≡ rat Q0) → tot ≤ᵣ rneg' (rat (1 // (2 ^ 1074))) → tot ≡ rat Q0
+forward J best tot Jp acc still' low =
+    let near = of_abs_le (tot ⊖ J ⊗ best) _ acc in
+    still' (mul_cancel R.ℝ_algebra best (rat Q0) J Jp (R.lin (near.0 R.& low) (reify R.atom) unfold R.follows in tt))
+
+known : {A : Type 0} (o : Option A) → (o ≡ none) ⊎ ((x : A) × (o ≡ some x))
+known none = inl refl
+known (some x) = inr (x, refl)
+
+abbrev Found : input-Input → Result sample-Trajectory input-Error → Type 1
+Found i slow = (r : Result sample-Trajectory input-Error) × Direct i r × (¬ (Counts slow r))
+
+mod _ (i : input-Input) (held : sample-Trajectory) (fit : Fit i) (at : i.control ≡ Position)
+      (jerk : eqb (to_bits i.limits.j_max) infinity ≡ false) (usual : extended i ≡ false)
+      (row : held.row ≡ 3) (cruise : Q0 ≼ value held.w4) (low : 4517329193108106637 ≤ held.j) (under : held.j ≤ to_bits i.limits.j_max)
+      (hair : to_bits i.limits.j_max - held.j ≤ 1024) where
+
+  abbrev P0 : ℕ
+  P0 = to_bits i.current.p
+  abbrev PF : ℕ
+  PF = to_bits i.target.p
+  abbrev U : ℕ
+  U = to_bits i.current.v
+  abbrev B : ℕ
+  B = to_bits i.current.a
+  abbrev W : ℕ
+  W = to_bits i.target.v
+  abbrev F : ℕ
+  F = to_bits i.target.a
+  abbrev V : ℕ
+  V = to_bits i.limits.v_max
+  abbrev A : ℕ
+  A = to_bits i.limits.a_max
+  abbrev J : ℕ
+  J = to_bits i.limits.j_max
+
+  abbrev end : ℚ
+  end = share ⊠ long held ⊞ (1 // (2 ^ 1000))
+
+  abbrev Late : Type 0
+  Late = early (between P0 PF) (value U) (value B) (value W) (value F) (value V) (value A) (value J) end ≡ true
+
+  refused : ¬ (PositionJerkAsked i) → Found i (Ok held)
+  refused no' = (Err InvalidInput, direct i _ at jerk usual (inl (record { lower = no' })), λ h. h)
+
+  mod _ (ask : PositionJerkAsked i) (start : Contained i) where
+
+    abbrev eff : Effective i V A
+    eff = effective i fit at jerk ask start
+
+    invalid : ¬ (Finite P0 × Finite PF × Rest U B W F V A J) → Found i (Ok held)
+    invalid no' = (Err InvalidInput,
+        direct i _ at jerk usual (inr (V, A, eff, (record { lower = no' }, record { lower = no' }))), λ h. h)
+
+    mod _ (p0 : Finite P0) (pf : Finite PF) (ok : Rest U B W F V A J) where
+
+      abbrev d : ℚ
+      d = between P0 PF
+
+      b64 : B < 2 ^ 64
+      b64 = small _ fit.2
+      f64 : F < 2 ^ 64
+      f64 = small _ fit.5
+      a64 : A < 2 ^ 64
+      a64 = small _ fit.7
+
+      abbrev Solve : Option (Bool × Words)
+      Solve = solve d (value U) (value B) (value W) (value F) (value V) (value A) (value J)
+
+      endless : Solve ≡ none → Found i (Ok held)
+      endless e =
+          (Err TrajectoryDuration,
+           direct i _ at jerk usual (ask, (V, A, eff, ((p0, pf, ok, none_right d U B W F V A J b64 f64 a64 ok e), (p0, pf, ok, record { lower = e })))), λ h. h)
+
+      found : Late → (down : Bool) (q : Words) → Solve ≡ some (down, q) → Found i (Ok held)
+      found late' down q e =
+          let tr = answer i down q in
+          let (safe, own, paced) = row_right d U B W F V A J b64 f64 a64 ok (down, q) e in
+          let L' = long tr in
+          let best = own.0 in
+          let tot = total-is down tr refl in
+          let Jp = limit-pos J ask.2 in
+          let held-limit : Limit held.j = range-limit held.j low (omega only (under, (limit-range J ask.2).1)) in
+          let near : Hairs (value held.j) (value J) =
+            subst (λ w. Hairs (value held.j) (value w)) (omega only (under)) (raised-by held.j (J - held.j) held-limit hair) in
+          let c0 : Q0 ≼ value q.4 = rat_reflects _ _ safe.0 in
+          let acc : abs (rat L' ⊖ rat (value J) ⊗ best) ≤ᵣ rat (1 // (2 ^ 52)) ⊗ rat (value J) ⊗ best ⊕ rat (1 // (2 ^ 1074)) =
+            subst (λ x. abs (x ⊖ rat (value J) ⊗ best) ≤ᵣ rat (1 // (2 ^ 52)) ⊗ rat (value J) ⊗ best ⊕ rat (1 // (2 ^ 1074))) tot own.3 in
+          let long' = down-to (rmul refl (rsub refl refl)) (radd refl refl)
+                (lasts end (rat (value J)) best (rat L') (early_right d U B W F V A J b64 f64 a64 ok end late' best own.1.0) acc) in
+          let forth : qneg (1 // (2 ^ 1074)) ≼ L' = elim (le? (qneg (1 // (2 ^ 1074))) L') [
+              | inl h ↦ h
+              | inr n ↦
+                let none' = forward (rat (value J)) best (rat L') (λ bad. Jp (rat_reflects _ _ bad)) acc (λ h. sym tot ∙ own.4 h)
+                      (subst (λ x. rat L' ≤ᵣ x) (sym (rneg refl)) (rat_mono _ _ (total _ _ n))) in
+                rat_reflects _ _ (subst (λ x. rat (qneg (1 // (2 ^ 1074))) ≤ᵣ x) (sym none') (rat_mono _ _ (lin tt (reify atom) unfold follows in tt)))
+            ] in
+          let lengths : (length-of tr ≡ L') × (length-of held ≡ long held) = (long-is tr refl c0, long-is held row cruise) in
+          (Ok tr,
+           direct i _ at jerk usual (ask, (V, A, eff, (down, q.0, q.1, q.2, q.3, q.4,
+             ((p0, pf, ok, safe, inl own), (p0, pf, ok, (d, inl refl, own, e, paced))),
+             (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)))),
+           λ saves. too-late (long held) L' (value held.j) (value J) (limit-pos held.j held-limit) near long' forth
+             (subst (λ x. (1025 // 1) ⊠ (x ⊠ value held.j) ≼ (1024 // 1) ⊠ (long held ⊠ value J)) lengths.0
+               (subst (λ x. (1025 // 1) ⊠ (length-of tr ⊠ value held.j) ≼ (1024 // 1) ⊠ (x ⊠ value J)) lengths.1 saves)))
+
+  pub hopeless : Late → ◌⊎◌ {0, 1} (¬ (Contained i)) (Found i (Ok held))
+  hopeless late' = elim (contained? i at jerk) [
+      | inr no' ↦ inl no'
+      | inl start ↦ inr (elim (asked? i) [
+          | inr no' ↦ refused no'
+          | inl ask ↦ elim (same? {Q = Finite P0 × Finite PF × Rest U B W F V A J} (λ (a, (b, c)). (a, b, c)) (λ h. (h.0, (h.1, h.2))) (both? (finite? P0) (both? (finite? PF) (rest? U B W F V A J)))) [
+              | inr no' ↦ invalid ask start no'
+              | inl (p0, pf, ok) ↦ elim (known (Solve ask start p0 pf ok)) [
+                  | inl e ↦ endless ask start p0 pf ok e
+                  | inr (q, e) ↦ found ask start p0 pf ok late' q.0 q.1 e
+                ]
+            ]
+        ])
+    ]
