@@ -1,0 +1,121 @@
+-- What the check of the fast planner promises. The clause is the one of motion's contracts for one joint, with this difference: a
+-- motion that no other to the target's speed and acceleration beats may miss the target by the errors of the table.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, ◌≡◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.position_jerk_general.specs.Contract use Exact, longest, Paced, real, Safe, total
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Solve use Words
+from Rattle.fast.types use one_check-Limits, one_check-State, level-Row
+from Rattle.ramps.specs use Rounding, size
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from RattleTriples.Tests use T
+from std.Logic use ◌⊎◌
+
+-- ---- The request
+
+-- A request as numbers, with the limits that count for its start.
+pub record Ask : Type 0 where
+  pub d : ℚ
+  pub u : ℚ
+  pub b : ℚ
+  pub w : ℚ
+  pub f : ℚ
+  pub v : ℚ
+  pub a : ℚ
+  pub j : ℚ
+
+abbrev pub ten12 : ℚ
+ten12 = 1000000000000 // 1
+
+-- x is past the limit r by at most 10⁻¹² of it.
+abbrev pub Close : ℚ → ℚ → Type 0
+Close x r = (r ≺ x) × (ten12 ⊠ x ≼ (ten12 ⊞ (1 // 1)) ⊠ r)
+
+-- The limit c that counts for a start of the size x: the given one, or x if that is past it by no more than that.
+abbrev pub Counts : ℚ → ℚ → ℚ → Type 0
+Counts x r c = ((x ≼ r) × (c ≡ r)) ⊎ (Close x r × (c ≡ x))
+
+-- The size of the speed that is left when the acceleration b is taken away at full jerk, times 2j.
+abbrev pub settled : ℚ → ℚ → ℚ → ℚ
+settled u b j = size ((2 // 1) ⊠ j ⊠ u ⊞ b ⊠ size b)
+
+-- The same for that speed: past the limit c it is rounded up to a binary64 number v. `given` is the limit of the request.
+abbrev pub Settles : (u b j given c v : ℚ) → Type 0
+Settles u b j given c v =
+    let two = (2 // 1) ⊠ j in
+    ((settled u b j ≼ two ⊠ c) × (v ≡ c))
+    ⊎ ((two ⊠ c ≺ settled u b j) × (ten12 ⊠ settled u b j ≼ (ten12 ⊞ (1 // 1)) ⊠ (two ⊠ given))
+       × ((x : Float) × IsFinite x × T (fits binary64 x) × (v ≡ val x)) × (settled u b j ≼ two ⊠ v)
+       × ((y : Float) → IsFinite y → T (fits binary64 y) → val y ≺ v → two ⊠ val y ≺ settled u b j))
+
+abbrev pub Limit : Float → Type 0
+Limit x = IsFinite x × (4722366482869645 // 4722366482869645213696 ≼ val x) × (val x ≺ 1000000000 // 1)
+
+abbrev pub Finite : one_check-State → Type 0
+Finite s = IsFinite s.p × IsFinite s.v × IsFinite s.a
+
+-- The request is one for this check: limits that are the same in both directions, a target within them, and a start within those that
+-- count.
+-- d is the way between the positions.
+abbrev pub Asks : ℚ → one_check-State → one_check-State → one_check-Limits → Ask → Type 0
+Asks d start target limits q =
+    Finite start × Finite target × Limit limits.v_max × Limit limits.a_max × Limit limits.j_max
+    × (val limits.v_min ≡ Q.𝟘) × (val limits.a_min ≡ Q.𝟘)
+    × (size (val target.v) ≼ val limits.v_max) × (size (val target.a) ≼ val limits.a_max)
+    × (q.d ≡ d) × (q.u ≡ val start.v) × (q.b ≡ val start.a) × (q.w ≡ val target.v) × (q.f ≡ val target.a)
+    × (q.j ≡ val limits.j_max) × Counts (size q.b) (val limits.a_max) q.a
+    × ((c : ℚ) × Counts (size q.u) (val limits.v_max) c × Settles q.u q.b q.j (val limits.v_max) c q.v)
+    × (settled q.w (Q.neg q.f) q.j ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+
+-- |p0| + |pf|
+abbrev pub places : one_check-State → one_check-State → ℚ
+places start target = size (val start.p) ⊞ size (val target.p)
+
+-- ---- The answer
+
+abbrev pub words : level-Row → Words
+words r = (to_bits r.p, to_bits r.z, to_bits r.h, to_bits r.k, to_bits r.c)
+
+-- No motion to the speed and the acceleration of the target, wherever it ends, is shorter than T / j.
+abbrev pub Soonest : Ask → ℝ → Type 1
+Soonest q T =
+    (x s : ℝ) → Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s → T ≤ real q.j * s
+
+-- The motion of the row ends within the errors of the table: next to the target, or next to a place that is a rounding error of the
+-- positions away from it. o is |p0| + |pf|.
+abbrev pub Lands : ℚ → Ask → Bool × Words → Type 1
+Lands o q p =
+    (e : ℚ) × ((e ≡ q.d) ⊎ Rounding q.d e o)
+    × Paced (real e) (real q.u) (real q.b) (real q.w) (real q.f) (real q.a) (real q.j) p
+
+-- The row takes the time T / j, as nearly as `Exact` asks of a least time.
+abbrev pub Takes : Ask → Bool × Words → ℝ → Type 0
+Takes q (t, row) T =
+    abs (total t row (real q.b) (real q.f) - T) ≤ rat (1 // (2 ^ 52)) * T + rat (1 // (2 ^ 1074))
+
+-- The shortest motion of all, or a single ramp, which no motion beats, where it already ends at the target.
+abbrev pub First : ℚ → Ask → Bool × Words → Type 1
+First o q (t, row) =
+    Lands o q (t, row)
+    × ((T : ℝ) × Soonest q T × Takes q (t, row) T × (T ≤ longest * real q.j) × (T ≤ 𝟘 → total t row (real q.b) (real q.f) ≡ 𝟘))
+
+-- Otherwise the fastest motion to the target itself.
+abbrev pub Fastest : Ask → Bool × Words → Type 1
+Fastest q p =
+    Paced (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.a) (real q.j) p
+    × Exact (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) p
+
+abbrev pub Right : ℚ → Ask → Bool × Words → Type 1
+Right o q p =
+    Safe (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) p × (Fastest q p ⊎ First o q p)
+
+-- The words answer the request.
+abbrev pub Answers : one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
+Answers start target limits down r = (q : Ask) × Asks (val target.p ⊟ val start.p) start target limits q × Right (places start target) q (down, words r)

@@ -1,0 +1,220 @@
+#![dialect(Rust)]
+
+//! One joint with a jerk limit: the answer, in doubles. Nothing is claimed about it: `one_check` decides.
+
+use pairs::exact::Pair;
+use pairs::pair::sqrt;
+
+use crate::level::{Row, Sums, View, peak, way};
+use crate::one_check::{BOTH, CRUISE, FREE, HELD, Root, Stretch, at_both, at_free, at_held, fair, newton};
+use crate::twice::{max, min};
+
+const STEPS: u32 = 40;
+const CLOSE: f64 = 2e-9;
+
+/// The way of the level y.
+#[inline(always)]
+fn reach(v: &View, y: f64) -> f64 {
+    let (p, h) = peak(v, y);
+    way(v, y.mul_add(y, v.r), p, h, y, 0.0)
+}
+
+/// The root of x^4 + 2c x^2 - 2b x - e^2 between low and high, from `x` on.
+#[inline(always)]
+fn quartic(c: f64, b: f64, e: f64, low: f64, high: f64, start: f64) -> f64 {
+    let (mut low, mut high, mut x) = (low, high, start);
+    let square = e * e;
+    for _ in 0..STEPS {
+        let t = x * x;
+        let y = (t + 2.0 * c).mul_add(t, -(2.0 * b).mul_add(x, square));
+        let slope = 4.0 * (t + c) * x - 2.0 * b;
+        if y < 0.0 { low = x } else { high = x }
+        let next = x - y / slope;
+        let next = if (next >= low) & (next <= high) { next } else { 0.5 * (low + high) };
+        let step = (next - x).abs();
+        x = next;
+        if step <= CLOSE * x {
+            break;
+        }
+    }
+    x
+}
+
+/// The level with a hold at the first peak, between low and high.
+#[inline(always)]
+fn held(v: &View, low: f64, high: f64, start: f64) -> f64 {
+    let (mut low, mut high, mut y) = (low, high, start);
+    let a = v.cap;
+    let sum = v.l + v.r;
+    let square = a * a + v.e;
+    for _ in 0..STEPS {
+        let t = y * y;
+        let x = (sum + t).mul_add(square + t, 2.0 * a * y * (2.0 * v.r + t) - a * v.x2);
+        let slope = 2.0 * y * (square + sum + 2.0 * t) + 2.0 * a * (2.0 * v.r + 3.0 * t);
+        if x < 0.0 { low = y } else { high = y }
+        let next = y - x / slope;
+        let next = if (next >= low) & (next <= high) { next } else { 0.5 * (low + high) };
+        let step = (next - y).abs();
+        y = next;
+        if step <= CLOSE * y.abs() {
+            break;
+        }
+    }
+    y
+}
+
+/// A level with a peak of its own at each end, z at most `high`, no hold.
+#[inline(always)]
+fn free(v: &View, from: f64, to: f64, shut: bool) -> Root {
+    let low = from + from.mul_add(from, v.e).sqrt();
+    let high = to + to.mul_add(to, v.e).sqrt();
+    let start = if shut { low } else { high };
+    Root { kind: FREE, x: quartic(2.0 * (v.l + v.r), v.x2, v.e, low, high, start) }
+}
+
+/// The fastest motion's sort and its unknown.
+#[inline(always)]
+pub fn guess(v: &View, speed: f64, at: &Stretch) -> Root {
+    let square = v.cap * v.cap;
+    let mut from = at.from;
+    let mut to = at.to;
+    if !at.shut {
+        let g1 = speed - v.l;
+        let g2 = speed - v.r;
+        let first = if g1 <= square { 2.0 * g1.sqrt() } else { g1 / v.cap + v.cap };
+        let last = if g2 <= square { 2.0 * g2.sqrt() } else { g2 / v.cap + v.cap };
+        if v.x2 >= (speed + v.l).mul_add(first, (speed + v.r) * last) {
+            return Root { kind: CRUISE, x: speed };
+        }
+        to = if g2 <= square { 0.5 * last } else { v.cap };
+        if (g2 > square) && ((from > v.cap) || v.x2 >= reach(v, v.cap)) {
+            let c = 0.5 * (square * (v.l + v.r) - v.l * v.l - v.r * v.r - v.cap * v.x2);
+            return Root { kind: BOTH, x: 0.5 * ((square * square - 4.0 * c).sqrt() - square) };
+        }
+    }
+    let mut hold = v.free < 0.0;
+    if !hold & (from < -v.free) {
+        if to <= -v.free {
+            hold = true;
+        } else if reach(v, -v.free) >= v.x2 {
+            hold = true;
+            to = -v.free;
+        } else {
+            from = -v.free;
+        }
+    }
+    if !hold & (to > v.free) {
+        if (from >= v.free) || reach(v, v.free) < v.x2 {
+            hold = true;
+            from = if from > v.free { from } else { v.free };
+        } else {
+            to = v.free;
+        }
+    }
+    if hold {
+        Root { kind: HELD, x: held(v, from, to, if at.shut { from } else { to }) }
+    } else {
+        free(v, from, to, at.shut)
+    }
+}
+
+/// The time of that motion in doubles, longer by b - f as in `one_check::least`.
+#[inline(always)]
+pub fn length(v: &View, speed: f64, root: &Root) -> f64 {
+    let x = root.x;
+    if root.kind == FREE {
+        2.0 * x
+    } else if root.kind == HELD {
+        2.0 * x + (v.e + x * x) / v.cap + v.cap
+    } else if root.kind == BOTH {
+        (2.0 * x - v.l - v.r) / v.cap + 2.0 * v.cap
+    } else {
+        let square = v.cap * v.cap;
+        let g1 = speed - v.l;
+        let g2 = speed - v.r;
+        let first = if g1 <= square { 2.0 * g1.sqrt() } else { g1 / v.cap + v.cap };
+        let last = if g2 <= square { 2.0 * g2.sqrt() } else { g2 / v.cap + v.cap };
+        first + last + (v.x2 - (speed + v.l) * first - (speed + v.r) * last) / (2.0 * speed)
+    }
+}
+
+/// x + y in the steps of `twice::plus`, of any numbers.
+#[inline(always)]
+pub fn added(x: Pair, y: f64) -> Pair {
+    let sum = x.high + y;
+    let t = sum - x.high;
+    let rest = (x.high - (sum - t)) + (y - t) + x.low;
+    let high = sum + rest;
+    Pair { high, low: (sum - high) + rest }
+}
+
+/// What is left of the time after `x`.
+#[inline(always)]
+fn left(time: Pair, x: f64) -> f64 {
+    let y = added(time, -x);
+    let rest = y.high;
+    if rest > 0.0 { rest } else { 0.0 }
+}
+
+#[inline(always)]
+fn side(g: f64, cap: f64) -> (f64, f64) {
+    if g <= cap * cap { (g.sqrt(), 0.0) } else { (cap, g / cap - cap) }
+}
+
+/// The words of the motion: the last of them takes what the rounding of the others left of the time.
+#[inline(always)]
+pub fn words(v: &View, speed: f64, root: &Root, time: Pair) -> Row {
+    let a = v.cap;
+    if root.kind == FREE {
+        let x = 0.5 * time.high;
+        let p = min(0.5 * (x + v.e / x), a);
+        Row { p, z: added(time, -2.0 * p).high * 0.5, h: 0.0, k: 0.0, c: 0.0 }
+    } else if root.kind == HELD {
+        let y = root.x;
+        let off = added(time, -(2.0 * y + a)).high - (v.e + y * y) / a;
+        let z = min(y + 0.5 * off * a / (a + y), a);
+        Row { p: a, z, h: left(time, 2.0 * (a + z)), k: 0.0, c: 0.0 }
+    } else if root.kind == BOTH {
+        let m = 0.5 * (a * (time.high - 2.0 * a) + v.l + v.r);
+        let k = max((m - v.r) / a - a, 0.0);
+        Row { p: a, z: a, h: left(added(time, -4.0 * a), k), k, c: 0.0 }
+    } else {
+        let (p, h) = side(speed - v.l, a);
+        let (z, k) = side(speed - v.r, a);
+        let (p, z) = (max(p, v.b), max(z, -v.f)); // a start that already nears the limit
+        Row { p, z, h, k, c: left(added(added(time, -2.0 * p), -2.0 * z), h + k) }
+    }
+}
+
+/// The words of the level y, which ends at the target: y is -f, or the first peak is b.
+#[inline(always)]
+pub fn words_of_level(v: &View, y: f64, at_gap: bool, time: Pair) -> Row {
+    if at_gap {
+        return Row { p: v.b, z: added(time, -2.0 * v.b).high * 0.5, h: 0.0, k: 0.0, c: 0.0 };
+    }
+    if y.abs() > v.free {
+        return Row { p: v.cap, z: y, h: left(time, 2.0 * (v.cap + y)), k: 0.0, c: 0.0 };
+    }
+    Row { p: added(time, -2.0 * y).high * 0.5, z: y, h: 0.0, k: 0.0, c: 0.0 }
+}
+
+/// One step nearer to the root in twice the digits, where the slope is too small for doubles.
+#[inline(never)]
+pub fn closer(s: &Sums, v: &View, root: &Root) -> Root
+    requires { specs.Seen s.now v.now }
+{
+    let x = root.x;
+    if !fair(x) {
+        return *root;
+    }
+    let at = if root.kind == FREE {
+        at_free(s, v, x)
+    } else if root.kind == HELD {
+        at_held(s, v, x)
+    } else if root.kind == BOTH {
+        at_both(s, v, x)
+    } else {
+        return *root;
+    };
+    Root { kind: root.kind, x: newton(x, &at) }
+}
