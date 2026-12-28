@@ -399,7 +399,8 @@ is still short of `D`; one direction is enough.
 
 In place of the exact crest any level of the first zone will do. If its waiting speed is `s`, and the levels to be
 excluded span the time `t`, no `F` in the first zone is more than `2|s|t` above the one there; beyond that zone the miss at `b`
-counts as before. And a computed miss counts if it is larger than its own error.
+counts as before. At `b` a computed miss must be larger than its own error, and at the level used in place of the crest
+it must be larger than the sum of its own error and `2|s|t`.
 
 **The reading** in which `r ≥ l` is free to choose at `r = l`, but for one case. A single rising line from `a0` to `af`
 with `a0 ≤ af < 0` has no level there; it has one when read backwards.
@@ -845,7 +846,7 @@ in binary64, and the proofs bound the rounding. For the cube root, `position_jer
 scaling `D/(2J)` could be rounded to 0 for the smallest distances, and the joint would not move. Exact arithmetic
 decides only what is too close to tell, such as whether a move takes more than 7000 s.
 
-**A sample without a jerk limit is mostly found without exact numbers.** Each number on the way from the start of the
+**A sample of one joint is mostly found without exact numbers.** Each number on the way from the start of the
 motion to the state is held as the sum of two binary64 numbers, with a proved bound on what that sum is off by: about
 `2⁻⁸⁸` of the size of its terms and `2⁻¹⁷⁰`. If every number within the bound rounds toward zero to the same word, that
 is the word of the exact one. The test for that never says yes wrongly, but it can miss some cases. It is sure to say
@@ -855,10 +856,25 @@ binary64 number, those a little nearer to 0 round to the word before it, however
 over the same steps looks at each one for what it loses. Where it finds that nothing was lost, the sum is exact, and the
 bound is 0. It may miss that: products of two floats other than 0 count as lost up to `2⁻⁹⁶⁰`, even if they are exact,
 and so does half of a product if the factor that is halved has no half, such as `2⁻¹⁰⁷⁴`. Then the bound stays. Where
-this does not tell either, the state is searched on enclosures, as with a jerk limit, and only where those cannot tell
-is it computed with exact numbers. The same bound decides whether a time lies before the end of the braking. The proof
-is in [`Quick.antt`](../rattle/motion/proofs/Quick.antt), and holds for the scale 1, for motions whose words `p0` to
-`w2` are up to `2¹⁰⁰` in size, and for times from 0 to `2¹⁰⁰` but not −0.0; all else starts with the enclosures.
+this does not tell either, the state is searched on enclosures, and only where those cannot tell is it computed with
+exact numbers. The same bound decides on which side of a switch between two phases a time lies.
+
+Without a jerk limit the proof is in [`Quick.antt`](../rattle/motion/proofs/Quick.antt), and holds for the scale 1, for
+motions whose words `p0` to `w2` are up to `2¹⁰⁰` in size, and for times from 0 to `2¹⁰⁰` but not −0.0.
+
+With a jerk limit `j` the pairs walk over the length `σ = j·t`, phase by phase. They hold the acceleration `a`, and of
+the speed and the position only what the motion adds: `w = 2·j·(v − v0)` and `q = 6·j²·(p − p0 − v0·t)`. A phase of the
+length `l` with the jerk `k·j`, where `k` is −1, 0 or 1, turns `a` into `a' = a + k·l`, adds `l·(a' + a)` to `w`, and
+`l·(3·w + l·(a' + 2·a))` to `q`. That needs no division. The speed is divided by `2·j` at the end, and the position by 6
+and twice by `j`. A sixth is not a binary64 number, so a quotient counts as exact only if the product with the divisor
+gives the dividend back. Each phase adds at most `40·2⁻¹⁰⁰` of the size of the terms to the error, which stays below
+`2⁻⁹¹` of it up to the last division. After the end of a motion that holds the place that it reaches, its duration is
+added up from the phases. It is not taken as `t` less what is left of `t`, because the error of that grows with `t`.
+The proofs are in [`Curving.antt`](../rattle/motion/proofs/Curving.antt), for one phase,
+[`Curve.antt`](../rattle/motion/proofs/Curve.antt) and [`Walking.antt`](../rattle/motion/proofs/Walking.antt). They hold
+for `j` from `2⁻⁶⁰` to `2⁶⁰`, for motions whose other words but `lim` are up to `2⁶⁰` in size, and for times from 0 to
+`2⁶⁰` but not −0.0. All else starts with the enclosures. So do the last moments before a stop, where the speed is so
+close to 0 that its last digit is finer than the bound.
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at

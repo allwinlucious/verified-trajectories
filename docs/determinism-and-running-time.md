@@ -230,6 +230,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/plain_group.rt` | `plan_group_raised` | loop | 3 | the range | `2 n`, and `n` more after a raise | one copy, one compare or one check; `together` runs at most twice, in floats |
 | fast | `src/plain_group.rt` | `slowest` | loop | 3 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
 | fast | `src/plain_group.rt` | `together` | loop | 3 | the range | `n`, then at most 3 rounds for each of 16 places, each of up to `n` joints | one answer of a joint in a given time, with its check, in floats |
+| motion | `src/curve.rt` | `steps` | loop | 1 | `7 - i` | 7 | one phase on pairs of floats: constant work, no allocation; run at most twice in a call |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
@@ -435,7 +436,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `plan`, position, any state | at most 37: one of 88 and twice six of 85 in a solve | float loops of 80 and 60, twice in a solve |
 | `plan`, an infinite or a zero limit | where a limit is zero none, or 2 or 3 (85) for the time in which a joint goes on as it is; else as the row for any state (position with a jerk limit) or for a moving state (the others) | exact arithmetic of fixed shape for the kind of the input and for the largest number below `1e9` in place of a missing limit |
 | `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths in buffers, then some products and one comparison on numbers of the heap; allocates |
-| `sample` | none where pairs of floats tell the state, which they do only without a jerk limit; else 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
+| `sample` | none where pairs of floats tell the state; else 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
 | `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases, on enclosures; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
@@ -498,7 +499,9 @@ Read from the code:
   `j` is 1, the time is from 0 to `2¹⁰⁰` and not −0.0, and none of `p0`, `v0`, `a0`, `pf`, `vf`, `af`, `lim`, `w0`, `w1` and `w2`
   is beyond `2¹⁰⁰` in size; `w3` and `w4`, which these motions do not use, are not looked at. That is a fixed number of
   float operations, in one pass or two, with no loop and no search. Where they tell the state, that is all.
-- Otherwise, and with a jerk limit always, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
+- With a jerk limit it takes the pairs first too, if `j` is from `2⁻⁶⁰` to `2⁶⁰`, the time is from 0 to `2⁶⁰` and not −0.0, and
+  none of the other words but `lim` is beyond `2⁶⁰` in size: one pass or two, each a loop of 7 with no search.
+- Otherwise, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.
 - `sample_cycle` does not take the pairs of floats. It starts with the time `k·δ` as an enclosure of the exact product, then the

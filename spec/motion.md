@@ -1274,8 +1274,10 @@ A motion that the library returned is never refused otherwise, if the other argu
 ### Promise: a sample is the exact state
 
 `sample(motion, t)` is the exact state at the time `t`, each of the three numbers rounded toward zero. At `t = 0` it is the
-current state as it was given; without a jerk limit its acceleration is that of the first phase that takes time, or 0, and with a
-speed limit alone (chapter 2) its speed is already that of the motion. From the end on it is the target, held as in chapter 3.
+current state as it was given; without a jerk limit its acceleration is that of the first phase that takes time or, if none
+takes time, the acceleration stored in the motion's `a0` field (0 for a single joint in velocity control, the current acceleration
+for a joint that is `Off`), and with a speed limit alone (chapter 2) its speed is already that of the motion. From the end on
+it is the target, held as in chapter 3.
 
 Rounding toward zero never makes a number larger, so a sample keeps every bound on `|a|` and `|v|` that the motion keeps. Where
 the acceleration jumps, without a jerk limit, a sample has that of the phase that begins.
@@ -1682,7 +1684,8 @@ This is proved where the contract of a function admits one answer only:
 
 The work of these calls has a bound for every input. It is counted in **steps**. A step is one pass of a loop over 64-bit words,
 one call of a recursion on 32-bit words, one operation on an exact number, one check of a number against its limits, or one word
-of an exact number that is turned into an enclosure. Two parts of it are counted apart: the **numbers
+of an exact number turned into an enclosure (if the conversion is given up, even the words left unread count, so the count
+for that conversion can be too high but never too low). Two parts of it are counted apart: the **numbers
 tried** in searches, and the length of the longest exact number, in **words** of 64 bits.
 A `stop` with a search tries it on enclosures first. If those cannot tell, the search starts again on exact numbers. The column then has
 the second one alone: the first tries at most as many numbers again, and each of them is a step in the rows that have a limit on the steps.

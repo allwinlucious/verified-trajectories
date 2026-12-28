@@ -1,0 +1,409 @@
+#![dialect(Rattle)]
+
+// A sample of a motion with a jerk limit j, from pairs of floats with a bound on what they are off by. The walk is the one of
+// sample.rt over the length σ = j·t. It keeps the acceleration, and of the speed and the position only what the motion adds to v0
+// and to p0 + v0·t: 2·j times the one and 6·j² times the other. So a joint that stands loses nothing, and the divisions come last.
+
+use pairs::pair::below;
+use pairs::watched::{
+    Watched, add, allowance, difference_of, doubled, float, multiply, negated, negative, over, plus, reach, sixth, size, sum_of, thrice, times,
+};
+
+ghost { from Prim.Native.Nat use ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌ };
+ghost { from Rattle.motion.specs use Given, Proper, Sampled, Scale, exact as moved, sign, velocity_row };
+ghost {
+    from Rattle.motion.specs.Quick use
+        Carries, Curve, Curved, Ended, Lasting, Left, Paced, Phased, Placed, Roomy, Rounds, Settled, Slight, Smooth, Sped, bend, pace, passed_by, span, swing
+};
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.pairs.specs use Holding, IsFinite, Normal, Upto, Within, exact, part, val };
+ghost { from Rattle.ramps.specs use Each, value };
+ghost { from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+
+use crate::input::State;
+use crate::quick::held;
+use crate::round::toward_zero;
+use crate::sample::Trajectory;
+
+const SIGN: u64 = 9223372036854775808;
+// The words of 2^60 and 2^-60.
+const TOP: u64 = 4877398396442247168;
+const LEAST: u64 = 4336966441157787648;
+
+// A phase: its length, the sign of its jerk as 0 none, 1 up, 2 down, and whether it is passed over for a length of 0.
+#[derive(Copy, Clone, Drop)]
+struct Leg {
+    len: Watched,
+    jerk: u32,
+    empty: bool,
+}
+
+// A phase that takes the time `w`.
+#[inline(always)]
+#[total]
+fn lasting(w: f64, j: f64, jerk: u32) -> Leg
+    requires { Upto 60 w × Upto 60 j }
+    ensures near { Lasting (val j ⊠ val w) result.len.at result.len.sure }
+    ensures jerk { result.jerk ≡ jerk }
+    ensures empty { (result.empty ≡ true) ↔ (val w ≡ 𝟘) }
+{
+    Leg { len: times(float(w, true), j), jerk, empty: w == 0.0 }
+}
+
+// A phase of the length `len`, which is known without an error.
+#[inline(always)]
+#[total]
+fn reaching(len: Watched, jerk: u32) -> Leg
+    requires { Normal len.at }
+    ensures len { result.len ≡ len }
+    ensures jerk { result.jerk ≡ jerk }
+    ensures empty { result.empty ≡ true → exact len.at ≡ 𝟘 }
+{
+    Leg { len, jerk, empty: len.at.high == 0.0 && len.at.low == 0.0 }
+}
+
+#[inline(always)]
+#[total]
+fn none() -> Leg
+    ensures len { Lasting 𝟘 result.len.at result.len.sure }
+    ensures jerk { result.jerk ≡ 0 }
+    ensures empty { result.empty ≡ true }
+{
+    Leg { len: float(0.0, true), jerk: 0, empty: true }
+}
+
+#[inline(always)]
+#[total]
+fn general(tr: &Trajectory, i: u32, first: u32, last: u32) -> Leg
+    requires { Smooth tr.now × (tr.now.row ≡ 3) × (i <ₙ 7) × (first ≡ specs.first tr.now) × (last ≡ specs.last tr.now) }
+    ensures { Phased tr.now i result.len.at result.len.sure result.jerk result.empty }
+{
+    let w0 = f64::from_bits(tr.w0);
+    let w1 = f64::from_bits(tr.w1);
+    if i == 0 {
+        let a = f64::from_bits(tr.a0);
+        return reaching(if tr.flip == 1 { sum_of(w0, a, true) } else { difference_of(w0, a, true) }, first);
+    }
+    if i == 1 {
+        return reaching(float(f64::from_bits(tr.w2), true), 0);
+    }
+    let w3 = f64::from_bits(tr.w3);
+    let w4 = f64::from_bits(tr.w4);
+    let cruises = w4 > 0.0;
+    if i == 2 {
+        return reaching(if cruises { float(w0, true) } else { sum_of(w0, w1, true) }, last);
+    }
+    if cruises && i == 3 {
+        return reaching(float(w4, true), 0);
+    }
+    if cruises && i == 4 {
+        return reaching(float(w1, true), last);
+    }
+    let i = if cruises { i - 2 } else { i };
+    if i == 3 {
+        return reaching(float(w3, true), 0);
+    }
+    if i == 4 {
+        let a = f64::from_bits(tr.af);
+        return reaching(if tr.flip == 1 { difference_of(w1, a, true) } else { sum_of(w1, a, true) }, first);
+    }
+    none()
+}
+
+#[inline(always)]
+#[total]
+fn symmetric(tr: &Trajectory, i: u32, first: u32, last: u32) -> Leg
+    requires { Smooth tr.now × (tr.now.row ≡ 4) × (i <ₙ 7) × (first ≡ specs.first tr.now) × (last ≡ specs.last tr.now) }
+    ensures { Phased tr.now i result.len.at result.len.sure result.jerk result.empty }
+{
+    let j = f64::from_bits(tr.j);
+    if i == 0 || i == 2 {
+        return lasting(f64::from_bits(tr.w0), j, if i == 0 { first } else { last });
+    }
+    if i == 1 {
+        return lasting(f64::from_bits(tr.w1), j, 0);
+    }
+    if i == 3 {
+        return lasting(f64::from_bits(tr.w2), j, 0);
+    }
+    if i == 5 {
+        return lasting(f64::from_bits(tr.w4), j, 0);
+    }
+    lasting(f64::from_bits(tr.w3), j, if i == 4 { last } else { first })
+}
+
+#[inline(always)]
+#[total]
+fn ramp(tr: &Trajectory, i: u32, first: u32, last: u32) -> Leg
+    requires { Proper tr.now × Scale tr.now × Smooth tr.now × (tr.now.row ≡ 1) × (i <ₙ 7) × (first ≡ specs.first tr.now) × (last ≡ specs.last tr.now) }
+    ensures { Phased tr.now i result.len.at result.len.sure result.jerk result.empty }
+{
+    let j = f64::from_bits(tr.j);
+    if i == 0 {
+        return lasting(f64::from_bits(tr.w0), j, first);
+    }
+    if i == 1 {
+        return lasting(f64::from_bits(tr.w1), j, 0);
+    }
+    if i == 2 {
+        return lasting(f64::from_bits(tr.w2), j, last);
+    }
+    none()
+}
+
+#[inline(always)]
+#[total]
+fn swept(tr: &Trajectory, i: u32) -> Leg
+    requires { Proper tr.now × Scale tr.now × Smooth tr.now × (tr.now.row ≡ 6) × (i <ₙ 7) }
+    ensures { Phased tr.now i result.len.at result.len.sure result.jerk result.empty }
+{
+    let j = f64::from_bits(tr.j);
+    let w0 = f64::from_bits(tr.w0);
+    let w2 = f64::from_bits(tr.w2);
+    if i == 0 {
+        return lasting(w0, j, if w2 > 0.0 { 1 } else { if w2 < 0.0 { 2 } else { 0 } });
+    }
+    if i == 1 {
+        let w1 = f64::from_bits(tr.w1);
+        // Without any time the ramps take none either.
+        return Leg { len: times(difference_of(w1, doubled(w0), true), j), jerk: 0, empty: w1 == 0.0 };
+    }
+    if i == 2 {
+        return lasting(w0, j, if w2 > 0.0 { 2 } else { if w2 < 0.0 { 1 } else { 0 } });
+    }
+    none()
+}
+
+// The phase i.
+#[inline(always)]
+#[total]
+fn leg(tr: &Trajectory, i: u32) -> Leg
+    requires { Proper tr.now × Scale tr.now × Smooth tr.now × (i <ₙ 7) }
+    ensures { Phased tr.now i result.len.at result.len.sure result.jerk result.empty }
+{
+    let down = tr.flip == 1;
+    let first: u32 = if down { 2 } else { 1 };
+    let last: u32 = if down { 1 } else { 2 };
+    if tr.row == 3 {
+        return general(tr, i, first, last);
+    }
+    if tr.row == 4 {
+        return symmetric(tr, i, first, last);
+    }
+    if tr.row == 1 {
+        return ramp(tr, i, first, last);
+    }
+    swept(tr, i)
+}
+
+// What the motion has added: the acceleration, 2·j times the speed and 6·j² times the position.
+#[derive(Copy, Clone, Drop)]
+struct Walk {
+    a: Watched,
+    twice: Watched,
+    q: Watched,
+}
+
+#[inline(always)]
+#[total]
+fn weaker(x: Watched, sure: bool) -> Watched
+    ensures { (result.at ≡ x.at) × (result.sure ≡ true → x.sure ≡ true) }
+{
+    Watched { at: x.at, sure: x.sure && sure }
+}
+
+// The acceleration after the length `l` more.
+#[inline(always)]
+#[total]
+fn turned(a: Watched, jerk: u32, l: Watched) -> Watched
+    requires { Within 125 a.at × Within 125 l.at }
+    ensures within { Within 127 result.at }
+    ensures near {
+        (E K G S X L : ℚ) → Paced E K G S → 𝟘 ≼ L → Carries E G a.at a.sure X → Holding (K ⊠ (S ⊞ L)) l.at l.sure L
+          → Carries (E ⊞ K ⊞ part 99) (G ⊞ L) result.at result.sure (X ⊞ sign jerk ⊠ L)
+    }
+{
+    if jerk == 1 { add(a, l) } else { if jerk == 2 { add(a, negative(l)) } else { a } }
+}
+
+// The walk after the length `l` more. The acceleration needs no `sure` to be known without an error; the rest looks for it only there.
+#[inline(always)]
+#[total]
+fn advance(x: Walk, jerk: u32, l: Watched, sure: bool) -> Walk
+    requires { Roomy x.a.at x.twice.at x.q.at × Within 125 l.at }
+    ensures {
+        (E K G S X W Q L : ℚ) → Paced E K G S → 𝟘 ≼ L → Curve E G S x X W Q → Holding (K ⊠ (S ⊞ L)) l.at l.sure L
+          → Curve (E ⊞ nat 6 ⊠ K ⊞ part 95) (G ⊞ L) (S ⊞ L) result (X ⊞ sign jerk ⊠ L) (swing (sign jerk) L X W) (bend (sign jerk) L X W Q)
+    }
+{
+    let a = turned(x.a, jerk, l);
+    let l = weaker(l, sure);
+    let from = weaker(x.a, sure);
+    let both = add(weaker(a, sure), from);
+    let slope = add(thrice(x.twice), multiply(l, add(both, from)));
+    Walk { a, twice: add(x.twice, multiply(l, both)), q: add(x.q, multiply(l, slope)) }
+}
+
+// The state from the walk to the time t.
+#[inline(always)]
+#[total]
+fn reached(tr: &Trajectory, t: f64, x: Walk, sure: bool) -> Option<State>
+    requires { Proper tr.now × Scale tr.now × Smooth tr.now × Upto 60 t × (𝟘 ≼ val t) × Roomy x.a.at x.twice.at x.q.at }
+    ensures {
+        Each result λ out. (E X W Q v p : ℚ) → (𝟘 ≼ E) × (E ≼ part 91)
+          → Curve E (pace tr.now (value tr.now.j ⊠ val t)) (span (value tr.now.j ⊠ val t)) x X W Q
+          → Sped tr.now W v → Placed tr.now (val t) Q p → Rounds out X v p
+    }
+{
+    let j = f64::from_bits(tr.j);
+    let p0 = f64::from_bits(tr.p0);
+    let v0 = f64::from_bits(tr.v0);
+    let push = reach(f64::from_bits(tr.a0), j, t);
+    let fast = reach(v0, push, t);
+    let far = reach(p0, fast, t);
+    let speed = plus(over(x.twice, doubled(j)), v0);
+    let line = plus(times(float(t, sure), v0), p0);
+    let place = add(line, over(over(sixth(x.q), j), j));
+    match (toward_zero(place.at, allowance(place, far)), toward_zero(speed.at, allowance(speed, fast)), toward_zero(x.a.at, allowance(x.a, push))) {
+        (Some(p), Some(v), Some(a)) => Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }),
+        _ => None,
+    }
+}
+
+// The time that a motion of rows 1 and 6 takes. Added up from the phases, and not what `left` leaves of t: what t is off by grows
+// with t, and the place that is held does not.
+#[inline(always)]
+#[total]
+fn lasts(tr: &Trajectory, sure: bool) -> Watched
+    requires { Proper tr.now × Scale tr.now × Smooth tr.now × (velocity_row tr.now.row ≡ true) }
+    ensures { (T : ℚ) → value tr.now.j ⊠ T ≡ passed_by tr.now 7 → Holding (nat 3 ⊠ part 100 ⊠ T) result.at result.sure T }
+{
+    if tr.row == 1 {
+        return plus(sum_of(f64::from_bits(tr.w0), f64::from_bits(tr.w1), sure), f64::from_bits(tr.w2));
+    }
+    float(f64::from_bits(tr.w1), sure)
+}
+
+#[inline(always)]
+#[total]
+fn after(tr: &Trajectory, t: f64, x: Walk, moved: bool, left: Watched, sure: bool) -> Option<State>
+    requires {
+        Proper tr.now × Scale tr.now × Smooth tr.now × Upto 60 t × (𝟘 ≼ val t) × Roomy x.a.at x.twice.at x.q.at
+            × Normal left.at × (abs (exact left.at) ≼ value tr.now.j ⊠ nat (2 ^ 61))
+            × (abs (exact x.q.at) ≼ value tr.now.j ⊠ value tr.now.j ⊠ nat (2 ^ 300))
+    }
+    ensures {
+        Each result λ out. (E X W Q : ℚ) → (𝟘 ≼ E) × (E ≼ nat 280 ⊠ part 100)
+          → Curve E (pace tr.now (passed_by tr.now 7)) (span (passed_by tr.now 7)) x X W Q
+          → Left (nat 29) tr.now (val t) (passed_by tr.now 7) left.at left.sure → (moved ≡ false → (passed_by tr.now 7 ≡ 𝟘) × (Q ≡ 𝟘))
+          → Ended tr.now (val t) Q out
+    }
+    ensures rests {
+        𝟘 ≺ val t → value tr.now.vf ≡ 𝟘 → value tr.now.af ≡ 𝟘 → (velocity_row tr.now.row ≡ false) ⊎ (moved ≡ false) → result ≢ None
+    }
+{
+    let p0 = f64::from_bits(tr.p0);
+    let v0 = f64::from_bits(tr.v0);
+    let a0 = f64::from_bits(tr.a0);
+    if !(t > 0.0) {
+        return held(float(p0, true), p0, v0, a0, float(t, sure), t);
+    }
+    let j = f64::from_bits(tr.j);
+    let vf = f64::from_bits(tr.vf);
+    let af = f64::from_bits(tr.af);
+    let past = over(left, j);
+    if tr.row == 3 || tr.row == 4 {
+        let pf = f64::from_bits(tr.pf);
+        return held(float(pf, true), pf, vf, af, past, t);
+    }
+    if !moved {
+        return held(float(p0, true), p0, vf, af, past, t);
+    }
+    let took = lasts(tr, sure);
+    let whole = size(took);
+    let far = reach(p0, reach(v0, reach(a0, j, whole), whole), whole);
+    let line = plus(times(took, v0), p0);
+    held(add(line, over(over(sixth(x.q), j), j)), far, vf, af, past, t)
+}
+
+#[inline(always)]
+#[total]
+fn steps(tr: &Trajectory, t: f64, sure: bool) -> Option<State>
+    requires { Proper tr.now × Scale tr.now × Curved tr.now (to_bits t) }
+    ensures { Each result λ out. Given out tr.now (moved tr.now (value (to_bits t))) }
+    ensures rests { Settled tr.now (value (to_bits t)) → result ≢ None }
+{
+    let j = f64::from_bits(tr.j);
+    let all = times(float(t, sure), j);
+    let unsure = allowance(Watched { at: all.at, sure: false }, reach(0.0, j, t));
+    let mut x = Walk { a: float(f64::from_bits(tr.a0), true), twice: float(0.0, sure), q: float(0.0, sure) };
+    let mut left = all;
+    let mut moved = false;
+    let mut i: u32 = 0;
+    while i < 7 {
+        let p = leg(tr, i);
+        if !p.empty {
+            let rest = add(left, negative(p.len));
+            let blur = if rest.sure { 0.0 } else { unsure };
+            if below(rest.at, negated(blur)) {
+                return reached(tr, t, advance(x, p.jerk, left, sure), sure);
+            }
+            if below(rest.at, blur) {
+                return None;
+            }
+            x = advance(x, p.jerk, p.len, sure);
+            left = rest;
+            moved = true;
+        }
+        i += 1;
+    }
+    after(tr, t, x, moved, left, sure)
+}
+
+// The same, looking for what is lost.
+#[inline(never)]
+#[total]
+fn exactly_steps(tr: &Trajectory, t: f64) -> Option<State>
+    requires { Proper tr.now × Scale tr.now × Curved tr.now (to_bits t) }
+    ensures { Each result λ out. Given out tr.now (moved tr.now (value (to_bits t))) }
+    ensures rests { Settled tr.now (value (to_bits t)) → result ≢ None }
+{
+    steps(tr, t, true)
+}
+
+#[inline(always)]
+#[total]
+fn slight(x: u64) -> bool
+    ensures { (result ≡ true) ↔ Slight x }
+{
+    x % SIGN <= TOP
+}
+
+// The motions that are read here: a jerk limit from 2^-60 to 2^60, and none of the words but `lim` beyond 2^60 in size.
+#[inline(always)]
+#[total]
+fn plain(tr: &Trajectory, t: u64) -> bool
+    ensures { (result ≡ true) ↔ Curved tr.now t }
+{
+    t <= TOP && (tr.row == 1 || tr.row == 3 || tr.row == 4 || tr.row == 6) && LEAST <= tr.j && tr.j <= TOP && slight(tr.p0) && slight(tr.v0)
+        && slight(tr.a0) && slight(tr.pf) && slight(tr.vf) && slight(tr.af) && slight(tr.w0) && slight(tr.w1) && slight(tr.w2)
+        && slight(tr.w3) && slight(tr.w4)
+}
+
+/// The state at the time `t`, or `None` where `sample` has to find it with enclosures or exact numbers.
+#[inline(never)]
+#[total]
+pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+    requires { Proper tr.now }
+    ensures { Each result λ out. Sampled tr.now t (Ok out) }
+    ensures rests { Curved tr.now (to_bits t) → Settled tr.now (value (to_bits t)) → result ≢ None }
+{
+    if !plain(tr, t.to_bits()) {
+        return None;
+    }
+    let found = steps(tr, t, false);
+    if found.is_some() {
+        return found;
+    }
+    exactly_steps(tr, t)
+}

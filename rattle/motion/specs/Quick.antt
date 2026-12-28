@@ -1,13 +1,13 @@
 -- What the steps of src/quick.rt promise each other.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌≤◌, ◌^◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Toward, value
-from Rattle.motion.types use input-State, sample-Trajectory
-from Rattle.pairs.specs use Holding, Pair, part, val
+from Rattle.motion.specs use Toward, length-of, phase, six-jj, value, velocity_row
+from Rattle.motion.types use curve-Walk, input-State, sample-Trajectory
+from Rattle.pairs.specs use Holding, Pair, Within, part, val
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from native.Bool use eqb
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, false, true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -32,7 +32,7 @@ gone v a t m = t ⊠ v ⊞ part 1 ⊠ (m ⊠ a)
 -- The start of a position, and the size of its terms.
 abbrev pub Based : Pair → Bool → Float → ℚ → Type 0
 Based p sure size P =
-    (s : ℚ) × Stands 40 s p sure P × (part 290 ≼ s) × (s ≼ nat 4 ⊠ abs (val size) ⊞ part 80)
+    (s : ℚ) × Stands 60 s p sure P × (part 290 ≼ s) × (s ≼ nat 4 ⊠ abs (val size) ⊞ part 80)
 
 abbrev pub cruise : ℚ → ℚ → ℚ
 cruise w t = w ⊠ (nat 2 ⊠ t ⊟ w)
@@ -93,3 +93,91 @@ Rested tr t =
 -- A sample of a joint that rests needs no exact number.
 abbrev pub Rests : sample-Trajectory → ℚ → Type 0
 Rests tr t = Stays tr t ⊎ Rested tr t
+
+-- ---- With a jerk limit: src/curve.rt. Lengths are j times a time.
+
+-- 2^60
+abbrev pub Slight : ℕ → Type 0
+Slight x = x % 9223372036854775808 ≤ 4877398396442247168
+
+abbrev pub Smooth : sample-Trajectory → Type 0
+Smooth tr =
+    ((tr.row ≡ 1) ⊎ ((tr.row ≡ 3) ⊎ ((tr.row ≡ 4) ⊎ (tr.row ≡ 6)))) × (4336966441157787648 ≤ tr.j) × (tr.j ≤ 4877398396442247168)
+    × Slight tr.p0 × Slight tr.v0 × Slight tr.a0 × Slight tr.pf × Slight tr.vf × Slight tr.af × Slight tr.w0 × Slight tr.w1
+    × Slight tr.w2 × Slight tr.w3 × Slight tr.w4
+
+-- The words that are read there.
+abbrev pub Curved : sample-Trajectory → ℕ → Type 0
+Curved tr t = (t ≤ 4877398396442247168) × Smooth tr
+
+-- The length of the first n phases.
+abbrev pub passed_by : sample-Trajectory → ℕ → ℚ
+passed_by tr zero = 𝟘
+passed_by tr (suc n) = passed_by tr n ⊞ (phase tr n).0
+
+abbrev pub Lasting : ℚ → Pair → Bool → Type 0
+Lasting l len sure = Holding (part 100 ⊠ abs l ⊞ part 1000) len sure l × (abs l ≼ nat (2 ^ 122))
+
+-- The phase i of the walk, and that a motion which takes no time has only empty ones where the place reached is held.
+abbrev pub Phased : sample-Trajectory → ℕ → Pair → Bool → ℕ → Bool → Type 0
+Phased tr i len sure jerk empty =
+    Lasting (phase tr i).0 len sure × (jerk ≡ (phase tr i).3) × ((phase tr i).1 ≡ false) × (empty ≡ true → (phase tr i).0 ≡ 𝟘)
+    × (velocity_row tr.row ≡ true → passed_by tr 7 ≡ 𝟘 → empty ≡ true)
+
+-- The sizes of the length and of the acceleration after the length s, which are never 0.
+abbrev pub span : ℚ → ℚ
+span s = part 340 ⊞ s
+
+abbrev pub pace : sample-Trajectory → ℚ → ℚ
+pace tr s = abs (value tr.a0) ⊞ part 210 ⊞ span s
+
+-- The pair x is off from X by at most e times the size s of its terms.
+abbrev pub Carries : ℚ → ℚ → Pair → Bool → ℚ → Type 0
+Carries e s x sure X = Holding (e ⊠ s) x sure X × (abs X ≼ s)
+
+-- The walk over a length of the size S at accelerations of the size G.
+abbrev pub Curve : ℚ → ℚ → ℚ → curve-Walk → ℚ → ℚ → ℚ → Type 0
+Curve E G S x X W Q =
+    Carries E G x.a.at x.a.sure X × Carries E (nat 2 ⊠ (G ⊠ S)) x.twice.at x.twice.sure W
+    × Carries E (nat 3 ⊠ (G ⊠ S ⊠ S)) x.q.at x.q.sure Q
+
+abbrev pub Paced : ℚ → ℚ → ℚ → ℚ → Type 0
+Paced E K G S = (𝟘 ≼ E) × (E ≼ part 91) × (𝟘 ≼ K) × (K ≼ part 94) × (part 210 ≼ G) × (part 340 ≼ S) × (S ≼ G)
+
+abbrev pub Roomy : Pair → Pair → Pair → Type 0
+Roomy a twice q = Within 125 a × Within 250 twice × Within 364 q
+
+-- What a length l at the jerk k·j adds to 2·j times the speed and to 6·j² times the position.
+abbrev pub swing : ℚ → ℚ → ℚ → ℚ → ℚ
+swing k l a w = w ⊞ l ⊠ (a ⊞ k ⊠ l ⊞ a)
+
+abbrev pub bend : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+bend k l a w q = q ⊞ l ⊠ (w ⊠ nat 3 ⊞ l ⊠ (a ⊞ k ⊠ l ⊞ a ⊞ a))
+
+-- v and p are the speed and the position for what the walk has added.
+abbrev pub Sped : sample-Trajectory → ℚ → ℚ → Type 0
+Sped tr w v = nat 2 ⊠ (value tr.j ⊠ (v ⊟ value tr.v0)) ≡ w
+
+abbrev pub Placed : sample-Trajectory → ℚ → ℚ → ℚ → Type 0
+Placed tr t q p = six-jj tr ⊠ (p ⊟ value tr.p0 ⊟ t ⊠ value tr.v0) ≡ q
+
+-- What is left of the time t after the length s.
+abbrev pub Left : ℚ → sample-Trajectory → ℚ → ℚ → Pair → Bool → Type 0
+Left n tr t s left sure =
+    Holding (n ⊠ (part 100 ⊠ (value tr.j ⊠ t) ⊞ part 996)) left sure (value tr.j ⊠ t ⊟ s) × (s ≼ value tr.j ⊠ t)
+
+-- After the last phase: at the time 0 the start, and later the target, held for the time y, from the place that is reached or aimed at.
+abbrev pub Ended : sample-Trajectory → ℚ → ℚ → input-State → Type 0
+Ended tr t q out =
+    ((t ≼ 𝟘) × Rounds out (value tr.a0) (value tr.v0) (value tr.p0))
+    ⊎ ((𝟘 ≺ t)
+      × ((y T p : ℚ) → value tr.j ⊠ T ≡ passed_by tr 7 → y ≡ t ⊟ T
+        → cond (velocity_row tr.row) (Placed tr T q p) (p ≡ value tr.pf)
+        → Rounds out (value tr.af) (value tr.vf ⊞ y ⊠ value tr.af) (p ⊞ gone (value tr.vf) (value tr.af) y (y ⊠ y))))
+
+-- A joint that has come to rest at its target, or that a motion without a phase leaves at rest where it is: no exact number is needed.
+abbrev pub Settled : sample-Trajectory → ℚ → Type 0
+Settled tr t =
+    (value tr.vf ≡ 𝟘) × (value tr.af ≡ 𝟘) × (𝟘 ≺ t)
+    × (((velocity_row tr.row ≡ false) × (length-of tr ⊞ margin (value tr.j ⊠ t) ≼ value tr.j ⊠ t))
+      ⊎ ((velocity_row tr.row ≡ true) × (length-of tr ≡ 𝟘)))
