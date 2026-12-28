@@ -10,6 +10,7 @@ use pairs::pair::{add, exactly};
 use crate::group_all;
 use crate::group_check::Move;
 use crate::level::Row;
+use crate::mixed::{self, NOTHING};
 use crate::one::{Plan, plan};
 use crate::one_check::{LASTS, Limits, State};
 use crate::plain;
@@ -20,6 +21,7 @@ use crate::plain_joint::Turn;
 use crate::plain_answer::words_in;
 use crate::raise_all::widen;
 use crate::search::Pace;
+use crate::waiting::NONE;
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -229,4 +231,29 @@ pub extern "C" fn fast_paced_plain_group(joints: &[Joint], out: &mut [Ramps], le
     }
     let code = plain_group::plan_paced(joints, &Pace { least, cycle }, &mut turns[..n], cycles);
     if code == why::DONE { ramps(joints, &turns, out) } else { code }
+}
+
+/// Joints of both kinds: `out` has the motions of those with a jerk limit, and `plain` of the others.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &mut [Ramps], least: f64, cycle: f64, cycles: &mut f64) -> u32 {
+    let n = joints.len();
+    if (n > 16) | (out.len() != n) | (plain.len() != n) {
+        return why::INPUT;
+    }
+    let mut all = [NOTHING; 16];
+    let code = mixed::plan(joints, &[NONE; 16][..n], &Pace { least, cycle }, &mut all[..n], cycles);
+    if code != why::DONE {
+        return code;
+    }
+    for i in 0..n {
+        out[i] = mixed::jerky(&all[i]);
+        if !(joints[i].limits.j_max < f64::INFINITY) {
+            let turns = [mixed::turning(&all[i]); 16];
+            let code = ramps(&joints[i..i + 1], &turns, &mut plain[i..i + 1]);
+            if code != why::DONE {
+                return code;
+            }
+        }
+    }
+    why::DONE
 }
