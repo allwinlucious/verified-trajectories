@@ -1,5 +1,5 @@
 == depends on
-durations fixed_duration_general fixed_duration_state motion moving_axes_general position_jerk_general ramps shared_motion unlimited velocity_state
+durations fast fixed_duration_general fixed_duration_state motion moving_axes_general position_jerk_general ramps shared_motion unlimited velocity_state
 
 == rattle/group_motion/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -8,6 +8,7 @@ name = "group_motion",
 visibility = ["//visibility:public"],
 deps = [
 "//durations",
+"//fast",
 "//fixed_duration_general",
 "//fixed_duration_state",
 "//motion",
@@ -58,6 +59,7 @@ use durations::plan::{ Answer, Error as Refusal, cycles, minimum };
 use motion::input::{ Error, Input };
 use ramps::nat::{ at_most, constant, decode, times };
 use shared_motion::sample::Shared;
+use crate::quick::{ plan, quick };
 use crate::steady::{ Date, dates };
 use crate::wide::{ floor, kept, narrow };
 #[derive(Copy, Clone, Drop)] pub enum Pace { Fastest, AtLeast(f64), Cycles((f64, f64)), }
@@ -82,6 +84,7 @@ use crate::wide::{ floor, kept, narrow };
 pub mod ask;
 pub mod group;
 pub mod line;
+pub mod quick;
 pub mod steady;
 pub mod raise;
 pub mod wide;
@@ -162,6 +165,38 @@ ghost { from Rattle.motion.specs use infinity };
   where l >= 1, logic l
   ensures { specs.Arranged members.now pace result }
 
+== rattle/group_motion/src/quick.rt
+#![dialect(Rust)]
+use fast::group_all;
+use fast::group_check::{ Move, NO_ROW };
+use fast::level::Row as Lengths;
+use fast::one_check::{ Limits, State };
+use fast::plain::{ Joint as Asked, MOST };
+use fast::plain_group;
+use fast::plain_joint::Turn;
+use fast::raise_all::widen;
+use fast::why;
+use fixed_duration_general::rows::Row;
+use fixed_duration_state::solve as plain;
+use motion::checked::{ about, given, placed as moved, serves, sized, topped, wider };
+use motion::input::{ Error, Input };
+use motion::sides::sided;
+use moving_axes_general::solve as jerky;
+use shared_motion::build::{ blend, position_plain };
+use shared_motion::sample::{ Shared, formed };
+use crate::ask::placed;
+use crate::group::{ Fault, Pace, Plan, questions };
+use crate::steady::inert;
+#[total] pub fn quick(inputs: &[Input], pace: Pace) -> bool
+  ensures { result ≡ true → (0 < length inputs.now)
+  × (length inputs.now ≤ 16) }
+#[derive(Copy, Clone, Drop)] struct Found { turns: [Turn; MOST], moves: [Move; MOST], }
+#[total] pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
+  where l >= 1, logic l
+  requires { (0 < length inputs.now)
+  × (length inputs.now ≤ 16) }
+  ensures { specs.Together inputs.now pace result }
+
 == rattle/group_motion/src/raise.rt
 #![dialect(Rattle)]
 use motion::input::Input;
@@ -172,6 +207,7 @@ use durations::step::{ Joint, step };
 use ramps::nat::{ at_most, constant, decode, times };
 use crate::group::{ Pace, Plan, chosen, proper, questions };
 use crate::line;
+use crate::quick::quick;
 use crate::line::{ Error, Fault, Member, after, inputs, reference, second };
 use crate::steady::{ Date, dates };
 ghost
