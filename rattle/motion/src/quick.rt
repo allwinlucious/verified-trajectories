@@ -11,7 +11,7 @@ use pairs::pair::{above, below, exactly};
 use pairs::watched::{Watched, add, allowance, difference_of, float, half_times, multiply, negated, negative, plus, reach, sum_of, times};
 
 ghost { from Rattle.motion.specs use Given, Proper, Sampled, exact as moved };
-ghost { from Rattle.motion.specs.Quick use Based, Between, Plain, Ramped, Rests, Rounds, Single, Small, Stands, cruise, gone, long, margin };
+ghost { from Rattle.motion.specs.Quick use Based, Between, Curved, Plain, Ramped, Rests, Rounds, Settled, Single, Small, Stands, cruise, gone, long, margin };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use IsFinite, IsSize, Upto, Within, exact, val };
 ghost { from Rattle.ramps.specs use Each, value };
@@ -36,8 +36,8 @@ fn settle(p: Watched, size: f64, v: f64, a: f64, acc: f64, t: Watched, r: Watche
           × Within 210 m.at × Upto 100 span × IsSize span
     }
     ensures {
-        Each result λ out. (P T R M : ℚ) → Based p.at p.sure size P → Stands 8 (long span) t.at t.sure T → Stands 8 (long span) r.at r.sure R
-          → Stands 20 (long span ⊠ long span) m.at m.sure M
+        Each result λ out. (P T R M : ℚ) → Based p.at p.sure size P → Stands 32 (long span) t.at t.sure T → Stands 32 (long span) r.at r.sure R
+          → Stands 66 (long span ⊠ long span) m.at m.sure M
           → Rounds out (val acc) (val v ⊞ R ⊠ val a) (P ⊞ gone (val v) (val a) T M)
     }
     ensures rests { p.sure ≡ true → val p.at.1 ≡ 𝟘 → val v ≡ 𝟘 → val a ≡ 𝟘 → val acc ≡ 𝟘 → result ≢ None }
@@ -58,12 +58,12 @@ fn settle(p: Watched, size: f64, v: f64, a: f64, acc: f64, t: Watched, r: Watche
 // The target, held since `left`.
 #[inline(always)]
 #[total]
-fn held(p: Watched, size: f64, v: f64, a: f64, left: Watched, span: f64) -> Option<State>
+pub fn held(p: Watched, size: f64, v: f64, a: f64, left: Watched, span: f64) -> Option<State>
     requires {
         Within 310 p.at × Upto 310 size × Upto 100 v × Upto 100 a × Within 103 left.at × Upto 100 span × IsSize span
     }
     ensures {
-        Each result λ out. (P L : ℚ) → Based p.at p.sure size P → Stands 8 (long span) left.at left.sure L
+        Each result λ out. (P L : ℚ) → Based p.at p.sure size P → Stands 32 (long span) left.at left.sure L
           → Rounds out (val a) (val v ⊞ L ⊠ val a) (P ⊞ gone (val v) (val a) L (L ⊠ L))
     }
     ensures rests { p.sure ≡ true → val p.at.1 ≡ 𝟘 → val v ≡ 𝟘 → val a ≡ 𝟘 → result ≢ None }
@@ -247,16 +247,18 @@ fn plain(tr: &Trajectory, t: u64) -> bool
         && small(tr.vf) && small(tr.af) && small(tr.lim) && small(tr.w0) && small(tr.w1) && small(tr.w2)
 }
 
-/// The state at the time `t`, or `None` where `sample` has to find it with exact numbers.
+/// The state at the time `t`, or `None` where `sample` has to find it with enclosures or exact numbers. With a jerk limit the answer
+/// is the one of curve.rt.
 #[inline(always)]
 #[total]
 pub fn state(tr: &Trajectory, t: f64) -> Option<State>
     requires { Proper tr.now }
     ensures { Each result λ out. Sampled tr.now t (Ok out) }
     ensures rests { Plain tr.now (to_bits t) → Rests tr.now (value (to_bits t)) → result ≢ None }
+    ensures settled { Curved tr.now (to_bits t) → Settled tr.now (value (to_bits t)) → result ≢ None }
 {
     if !plain(tr, t.to_bits()) {
-        return None;
+        return crate::curve::state(tr, t);
     }
     let found = steps(tr, t, false);
     if found.is_some() {

@@ -1,0 +1,214 @@
+#![dialect(Rust)]
+
+// What a sample with a jerk limit may answer from pairs of floats. `silent` and `idle` are those of quick.rt for this case. `late` and
+// `sharp` give the states that two wrong ways to find a phase led to, each at one motion and one time.
+
+use motion::input::{Control, Input, Limits, State};
+use motion::plan::plan;
+use motion::quick::state;
+use motion::sample::{Trajectory, duration, sample, sample_counted, wellformed};
+
+ghost { from Rattle.motion.specs use Proper, Sampled, value };
+ghost { from Rattle.motion.specs.Quick use Curved, Settled };
+ghost { from Rattle.attack_motion.specs.Quick use brakes, stood, turns };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.ramps.specs use Each };
+
+/// Never answers.
+#[total]
+pub fn silent(tr: &Trajectory, t: f64) -> Option<State>
+    ensures allowed { Each result λ out. Sampled tr.now t (Ok out) }
+    ensures refused {
+        tr.now ≡ stood → to_bits t ≡ 4607182418800017408 → ¬ (Curved tr.now (to_bits t) → Settled tr.now (value (to_bits t)) → result ≢ None)
+    }
+{
+    None
+}
+
+const SIGN: u64 = 9223372036854775808;
+
+/// Answers only for a joint that ends at rest: that is all that is promised.
+#[total]
+pub fn idle(tr: &Trajectory, t: f64) -> Option<State>
+    requires { Proper tr.now }
+    ensures allowed { Each result λ out. Sampled tr.now t (Ok out) }
+    ensures settled { Curved tr.now (to_bits t) → Settled tr.now (value (to_bits t)) → result ≢ None }
+{
+    let ended = tr.vf % SIGN == 0 && tr.af % SIGN == 0;
+    if ended { state(tr, t) } else { None }
+}
+
+/// The place where `brakes` stands, for a motion that lasts for t less what is left of t: what t is off by grows with t.
+#[total]
+pub fn late(tr: &Trajectory, t: f64) -> State
+    ensures refused { tr.now ≡ brakes → to_bits t ≡ 4824857652410390440 → ¬ Sampled tr.now t (Ok result) }
+{
+    State { p: f64::from_bits(13785272391609546381), v: 0.0, a: 0.0 }
+}
+
+/// The state of `turns` just after its end, where a phase counts as the last one though what is left of t is not known exactly.
+#[total]
+pub fn sharp(tr: &Trajectory, t: f64) -> State
+    ensures refused { tr.now ≡ turns → to_bits t ≡ 4594918282644528170 → ¬ Sampled tr.now t (Ok result) }
+{
+    State { p: f64::from_bits(4606587885180315107), v: f64::from_bits(4600584954244000837), a: f64::from_bits(13819272063102422837) }
+}
+
+// The library's sample in floats alone.
+#[total]
+fn told(tr: &Trajectory, t: f64) -> Option<State> {
+    if wellformed(tr) { state(tr, t) } else { None }
+}
+
+// The same of `idle`.
+#[total]
+fn told_idle(tr: &Trajectory, t: f64) -> Option<State> {
+    if wellformed(tr) { idle(tr, t) } else { None }
+}
+
+const ONE: u64 = 4607182418800017408;
+
+const TWO: u64 = 4611686018427387904;
+
+// The word of -1.
+const BACK: u64 = 13830554455654793216;
+
+#[total]
+fn is(state: &State, p: u64, v: u64, a: u64) -> bool {
+    state.p.to_bits() == p && state.v.to_bits() == v && state.a.to_bits() == a
+}
+
+// Whether the floats alone tell these words, and `sample` takes them.
+#[total]
+fn tells(tr: &Trajectory, t: f64, p: u64, v: u64, a: u64) -> bool {
+    let own = match told(tr, t) {
+        Some(at) => is(&at, p, v, a),
+        None => false,
+    };
+    let counted = sample_counted(tr, t);
+    let public = match counted.0 {
+        Ok(at) => is(&at, p, v, a),
+        Err(_) => false,
+    };
+    own && public && counted.1 == 0
+}
+
+#[total]
+fn brakes() -> Trajectory {
+    Trajectory {
+        row: 6, flip: 0, p0: 4592346822841530400, v0: 13829412236086771182, a0: 0, pf: 0, vf: 0, af: 0, j: 4633771580636047451, lim: 0,
+        w0: 4591448530547250312, w1: 4598044513272905264, w2: 4633771580636047451, w3: 0, w4: 0,
+    }
+}
+
+#[total]
+fn turns() -> Trajectory {
+    Trajectory {
+        row: 1, flip: 0, p0: 4606306681748010920, v0: 0, a0: 0, pf: 0, vf: 4600584954244000838, af: 13819272063102422828,
+        j: 4634010716171595209, lim: 0, w0: 4590307188521836031, w1: 0, w2: 4590522177512479317, w3: 0, w4: 0,
+    }
+}
+
+// From 2 at the speed -1, up to the acceleration 1 and down again, so that the joint stops at 1 after 2 s.
+#[total]
+fn stops() -> Trajectory {
+    Trajectory { row: 1, flip: 0, p0: TWO, v0: BACK, a0: 0, pf: 0, vf: 0, af: 0, j: ONE, lim: 0, w0: ONE, w1: 0, w2: ONE, w3: 0, w4: 0 }
+}
+
+#[test]
+fn stays_long_after_the_end() {
+    let t = f64::from_bits(4824857652410390440);
+    assert!(is(&late(&brakes(), t), 13785272391609546381, 0, 0));
+    assert!(tells(&brakes(), t, 13785272391609546371, 0, 0));
+}
+
+#[test]
+fn sees_which_side_of_a_switch() {
+    let t = f64::from_bits(4594918282644528170);
+    assert!(is(&sharp(&turns(), t), 4606587885180315107, 4600584954244000837, 13819272063102422837));
+    match sample(&turns(), t) {
+        Ok(at) => assert!(is(&at, 4606587885180315107, 4600584954244000838, 13819272063102422828)),
+        Err(_) => assert!(false),
+    }
+}
+
+// The place 1 is a float: only that a sixth of 6 loses nothing tells it.
+#[test]
+fn tells_at_a_float() {
+    assert!(tells(&stops(), 2.0, ONE, 0, 0));
+    assert!(tells(&stops(), 3.0, ONE, 0, 0));
+    let stood = Trajectory { row: 1, flip: 0, p0: ONE, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: ONE, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0 };
+    assert!(silent(&stood, 1.0).is_none());
+    assert!(tells(&stood, 1.0, ONE, 0, 0));
+}
+
+// At a constant speed on the way back the acceleration is the word 0, and not that of -0.0.
+#[test]
+fn cruises_back() {
+    let back = Trajectory {
+        row: 3, flip: 1, p0: 4612136378390124954, v0: 13826591287982707180, a0: 0, pf: 13831004815617530266, vf: 0, af: 0, j: 4621819117588971520, lim: 0,
+        w0: 4611686018427387904, w1: 4611686018427387904, w2: 4596373779694328208, w3: 4613937818241073152, w4: 4628074617471389140,
+    };
+    assert!(tells(&back, f64::from_bits(4613906555665064756), 13827795700288673364, BACK, 0));
+}
+
+// How many of 1000 samples from `from` on, `step` apart, the floats alone do not tell, or `sample` searches for; with `lazy`, how
+// many `idle` does not tell.
+fn misses(tr: &Trajectory, from: f64, step: f64, lazy: bool) -> u32 {
+    let mut count = 0;
+    let mut t = from;
+    for _ in 0..1000u32 {
+        let found = sample_counted(tr, t);
+        let missed = if lazy { told_idle(tr, t).is_none() } else { told(tr, t).is_none() || found.0.is_err() || found.1 != 0 };
+        if missed {
+            count += 1;
+        }
+        t += step;
+    }
+    count
+}
+
+// Whether at most 5 are missed on the way of the planned motion, right after its end (2^-41 s apart) and later, and at most `around`
+// of those 1 µs apart around the end.
+fn few(input: &Input, around: u32) -> bool {
+    let tr = match plan(input) {
+        Ok(tr) => tr,
+        Err(_) => return false,
+    };
+    let end = match duration(&tr) {
+        Ok(end) => end,
+        Err(_) => return false,
+    };
+    let next = 0.0000000000004547473508864641;
+    misses(&tr, 0.0, end / 1000.0, false) <= 5 && misses(&tr, end + next, next, false) <= 5 && misses(&tr, end + 0.001, 0.00371, false) <= 5
+        && misses(&tr, end - 0.0005, 0.000001, false) <= around
+}
+
+const LIMITS: Limits = Limits { v_max: 1.0, a_max: 1.3, j_max: 7.0, v_min: 0.0, a_min: 0.0 };
+
+const REST: State = State { p: 0.1, v: 0.0, a: 0.0 };
+
+const MOVING: State = State { p: 0.1, v: 0.3, a: 0.2 };
+
+const PLACE: State = State { p: 1.7, v: 0.0, a: 0.0 };
+
+const THROUGH: State = State { p: 1.7, v: 0.2, a: 0.1 };
+
+// Just before a stop the speed is so close to 0 that its last digit is finer than the bound: for about the last 20 µs of these motions.
+#[test]
+fn answers_alone() {
+    assert!(few(&Input { control: Control::Position, current: REST, target: PLACE, limits: LIMITS }, 60));
+    assert!(few(&Input { control: Control::Position, current: MOVING, target: PLACE, limits: LIMITS }, 60));
+    assert!(few(&Input { control: Control::Position, current: MOVING, target: THROUGH, limits: LIMITS }, 5));
+    assert!(few(&Input { control: Control::Velocity, current: MOVING, target: PLACE, limits: LIMITS }, 10));
+    assert!(few(&Input { control: Control::Velocity, current: MOVING, target: THROUGH, limits: LIMITS }, 5));
+}
+
+#[test]
+fn needs_more_than_the_end() {
+    let input = Input { control: Control::Velocity, current: MOVING, target: THROUGH, limits: LIMITS };
+    match plan(&input) {
+        Ok(tr) => assert!(misses(&tr, 0.0, 0.001, true) == 1000),
+        Err(_) => assert!(false),
+    }
+}

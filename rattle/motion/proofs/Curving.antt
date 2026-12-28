@@ -1,0 +1,546 @@
+-- What the walk of src/curve.rt is off by: a part of the size of the terms, that grows by a fixed count of 2^-100 with each phase.
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.motion.specs.Quick use Carries, Curve, Paced, Roomy, bend, swing
+from Rattle.motion.types use curve-Walk, sample-Trajectory
+from Rattle.motion.specs use advance, sign, state-is, value
+from Rattle.motion.crate.proofs.Enclosed use held
+from Rattle.pairs.specs use Close, Holding, Normal, OverNear, Pair, ProductNear, SumNear, ThriceNear, TimesNear, exact, part, power
+from Rattle.pairs.specs.Lemmas.Holding use added, both, by_float, divided, looser, multiplied, other_sign, raised, size, sizes, times, triangle
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+use native.Rat
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from std.Bool use Bool, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+nonneg : (x y : ℚ) → 𝟘 ≤ x → 𝟘 ≤ y → 𝟘 ≤ x * y
+nonneg x y p q = lin (p ✕ q) (reify atom) unfold follows in tt
+
+-- A sum whose terms are off by at most e of its size.
+pub summed : (e s t f g : ℚ) (p q r : Pair) (b c d : Bool) (X Y : ℚ) → 𝟘 ≤ s → 𝟘 ≤ t → f + g ≤ e * (s + t) → e ≤ nat 1 → Holding f p b X → abs X ≤ s
+    → Holding g q c Y → abs Y ≤ t → SumNear (exact p) (exact q) r → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact p + exact q))
+    → Holding ((e + part 99) * (s + t)) r d (X + Y) × (abs (X + Y) ≤ s + t)
+summed e s t f g p q r b c d X Y s0 t0 off small x x_most y y_most near on =
+    let room : 𝟘 ≤ nat 1 - e = lin small (reify atom) unfold follows in tt in
+    let sum : 𝟘 ≤ s + t = lin (s0 & t0) (reify atom) unfold follows in tt in
+    (added f g s t _ p q r b c d X Y x y x_most y_most near on
+      (lin (off & s0 & t0 & room ✕ sum) (reify atom) unfold follows in tt),
+      lin (triangle X Y & x_most & y_most) (reify atom) unfold follows in tt)
+
+-- A length of the size l, off by a part K of the larger size t, times a number.
+pub stretched : (K e l t s : ℚ) (p q r : Pair) (b c d : Bool) (X Y : ℚ) → 𝟘 ≤ K → K ≤ part 80 → 𝟘 ≤ e → e ≤ part 80 → 𝟘 ≤ l → l ≤ t → 𝟘 ≤ s
+    → part 890 ≤ t * s → Holding (K * t) p b X → abs X ≤ l → Holding (e * s) q c Y → abs Y ≤ s → ProductNear p q r
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact p * exact q))
+    → Holding (K * (t * s) + e * (l * s) + part 99 * (t * s)) r d (X * Y) × (abs (X * Y) ≤ l * s)
+stretched K e l t s p q r b c d X Y K0 K1 e0 e1 l0 l1 s0 least x x_most y y_most near on =
+    let u : 𝟘 ≤ t * s = lin least (reify atom) unfold follows in tt in
+    let k : 𝟘 ≤ part 80 - K = lin K1 (reify atom) unfold follows in tt in
+    let r0 : 𝟘 ≤ part 80 - e = lin e1 (reify atom) unfold follows in tt in
+    let a : 𝟘 ≤ t - l = lin l1 (reify atom) unfold follows in tt in
+    let less : 𝟘 ≤ (t - l) * s = nonneg _ _ a s0 in
+    let es : 𝟘 ≤ e * (t * s) = nonneg _ _ e0 u in
+    let esl : 𝟘 ≤ e * ((t - l) * s) = nonneg _ _ e0 less in
+    let kes : 𝟘 ≤ (part 80 - K) * (e * (t * s)) = nonneg _ _ k es in
+    let ke : 𝟘 ≤ (part 80 - e) * (t * s) = nonneg _ _ r0 u in
+    let ks : 𝟘 ≤ (part 80 - K) * (t * s) = nonneg _ _ k u in
+    (multiplied (K * t) (e * s) l s _ p q r b c d X Y x y x_most y_most near on
+      (lin (least & u & less & es & esl & kes & ke & ks) (reify atom) unfold follows in tt),
+      times _ _ _ _ x_most y_most)
+
+tripled : (e s : ℚ) (p r : Pair) (b d : Bool) (X : ℚ) → 𝟘 ≤ e → e ≤ part 80 → part 890 ≤ s → Holding (e * s) p b X → abs X ≤ s → ThriceNear p r
+    → (d ≡ true → (b ≡ true) × (exact r ≡ exact p * nat 3)) → Holding ((e + part 99) * (s * nat 3)) r d (X * nat 3) × (abs (X * nat 3) ≤ s * nat 3)
+tripled e s p r b d X e0 e1 least (normal, near, is) most (r_normal, r_near) on =
+    let s0 : 𝟘 ≤ s = lin least (reify atom) unfold follows in tt in
+    let room : 𝟘 ≤ (part 80 - e) * s = nonneg _ _ (lin e1 (reify atom) unfold follows in tt) s0 in
+    let split : (exact r - exact p * nat 3) + (exact p - X) * nat 3 ≡ exact r - X * nat 3 = ring (reify atom) unfold alike in tt in
+    let size : (exact p - X) * nat 3 + X * nat 3 ≡ exact p * nat 3 = ring (reify atom) unfold alike in tt in
+    let three = O.abs_of_nonneg ℚ_algebra (nat 3) (lin tt (reify atom) unfold follows in tt) in
+    let a = times (exact p - X) (nat 3) _ (nat 3) near (lin three (reify atom) unfold follows in tt) in
+    let c = times X (nat 3) _ (nat 3) most (lin three (reify atom) unfold follows in tt) in
+    ((r_normal,
+      lin (ap abs split & triangle (exact r - exact p * nat 3) ((exact p - X) * nat 3) & r_near & a & c & ap abs size
+        & triangle ((exact p - X) * nat 3) (X * nat 3) & least & room & s0) (reify atom) unfold follows in tt,
+      λ yes'. let (sure, it) = on yes' in it ∙ ap (λ z. z * nat 3) (is sure)),
+      c)
+
+-- ---- One phase
+
+-- The sums of the walk with their flags: m is the new and the old acceleration together, n that and the old one again.
+pub record Steps (x y : curve-Walk) (l : Pair) (ls : Bool) (a : Pair) (af : Bool) : Type 0 where
+  pub m : Pair
+  pub n : Pair
+  pub ln : Pair
+  pub w3 : Pair
+  pub slope : Pair
+  pub lm : Pair
+  pub lq : Pair
+  pub ms : Bool
+  pub ns : Bool
+  pub lns : Bool
+  pub w3s : Bool
+  pub ss : Bool
+  pub lms : Bool
+  pub lqs : Bool
+  pub m_is : SumNear (exact a) (exact x.a.at) m
+  pub m_on : ms ≡ true → (af ≡ true) × (x.a.sure ≡ true) × (exact m ≡ exact a + exact x.a.at)
+  pub n_is : SumNear (exact m) (exact x.a.at) n
+  pub n_on : ns ≡ true → (ms ≡ true) × (x.a.sure ≡ true) × (exact n ≡ exact m + exact x.a.at)
+  pub ln_is : ProductNear l n ln
+  pub ln_on : lns ≡ true → (ls ≡ true) × (ns ≡ true) × (exact ln ≡ exact l * exact n)
+  pub w3_is : ThriceNear x.twice.at w3
+  pub w3_on : w3s ≡ true → (x.twice.sure ≡ true) × (exact w3 ≡ exact x.twice.at * nat 3)
+  pub slope_is : SumNear (exact w3) (exact ln) slope
+  pub slope_on : ss ≡ true → (w3s ≡ true) × (lns ≡ true) × (exact slope ≡ exact w3 + exact ln)
+  pub lm_is : ProductNear l m lm
+  pub lm_on : lms ≡ true → (ls ≡ true) × (ms ≡ true) × (exact lm ≡ exact l * exact m)
+  pub lq_is : ProductNear l slope lq
+  pub lq_on : lqs ≡ true → (ls ≡ true) × (ss ≡ true) × (exact lq ≡ exact l * exact slope)
+  pub twice_is : SumNear (exact x.twice.at) (exact lm) y.twice.at
+  pub twice_on : y.twice.sure ≡ true → (x.twice.sure ≡ true) × (lms ≡ true) × (exact y.twice.at ≡ exact x.twice.at + exact lm)
+  pub q_is : SumNear (exact x.q.at) (exact lq) y.q.at
+  pub q_on : y.q.sure ≡ true → (x.q.sure ≡ true) × (lqs ≡ true) × (exact y.q.at ≡ exact x.q.at + exact lq)
+
+mod _ (E K G S L : ℚ) (E0 : 𝟘 ≤ E) (E1 : E ≤ part 91) (K0 : 𝟘 ≤ K) (K1 : K ≤ part 94) (g : part 210 ≤ G) (s : part 340 ≤ S) (sg : S ≤ G) (l0 : 𝟘 ≤ L) where
+  -- The products that the bounds are made of are not negative.
+  s0 : 𝟘 ≤ S
+  s0 = lin s (reify atom) unfold follows in tt
+
+  g0 : 𝟘 ≤ G
+  g0 = lin g (reify atom) unfold follows in tt
+
+  gs : 𝟘 ≤ G * S
+  gs = nonneg _ _ g0 s0
+
+  gl : 𝟘 ≤ G * L
+  gl = nonneg _ _ g0 l0
+
+  sl : 𝟘 ≤ S * L
+  sl = nonneg _ _ s0 l0
+
+  ll : 𝟘 ≤ L * L
+  ll = nonneg _ _ l0 l0
+
+  corner : part 890 ≤ G * S * S
+  corner =
+      let a : 𝟘 ≤ S - part 340 = lin s (reify atom) unfold follows in tt in
+      let b : 𝟘 ≤ G - part 210 = lin g (reify atom) unfold follows in tt in
+      let c : part 680 ≤ S * S = lin (a ✕ a & a) (reify atom) unfold follows in tt in
+      let d : 𝟘 ≤ S * S - part 680 = lin c (reify atom) unfold follows in tt in
+      lin (b ✕ d & b & d) (reify atom) unfold follows in tt
+
+  edge : part 550 ≤ G * S
+  edge =
+      let a : 𝟘 ≤ S - part 340 = lin s (reify atom) unfold follows in tt in
+      let b : 𝟘 ≤ G - part 210 = lin g (reify atom) unfold follows in tt in
+      lin (a ✕ b & a & b) (reify atom) unfold follows in tt
+
+  mod _ (x y : curve-Walk) (l : Pair) (ls : Bool) (a : Pair) (af : Bool) (k X W Q : ℚ) (steps : Steps x y l ls a af) (walk : Curve E G S x X W Q)
+      (length : Holding (K * (S + L)) l ls L) (faster : Holding ((E + K + part 99) * (G + L)) a af (X + k * L) × (abs (X + k * L) ≤ G + L)) where
+    long : abs L ≤ L
+    long = both _ _ (O.≤_refl ℚ_algebra _) (lin l0 (reify atom) unfold follows in tt)
+
+    m_near : Holding ((E + K + part 99 + part 99) * (G + L + (G + L))) steps.m steps.ms (X + k * L + X) × (abs (X + k * L + X) ≤ G + L + (G + L))
+    m_near =
+        let ((near, most), _, _) = walk in
+        let h0 : 𝟘 ≤ G + L = lin (g0 & l0) (reify atom) unfold follows in tt in
+        summed (E + K + part 99) (G + L) (G + L) _ _ _ _ _ _ _ _ _ _ h0 h0
+          (lin (nonneg _ _ E0 l0 & nonneg _ _ K0 h0 & h0) (reify atom) unfold follows in tt)
+          (lin (E1 & K1) (reify atom) unfold follows in tt) faster.0 faster.1 near (lin (most & l0) (reify atom) unfold follows in tt) steps.m_is steps.m_on
+
+    n_near : Holding ((E + K + part 98 + part 99) * (G + L + (G + L) + (G + L))) steps.n steps.ns (X + k * L + X + X)
+        × (abs (X + k * L + X + X) ≤ G + L + (G + L) + (G + L))
+    n_near =
+        let ((near, most), _, _) = walk in
+        let h0 : 𝟘 ≤ G + L = lin (g0 & l0) (reify atom) unfold follows in tt in
+        summed (E + K + part 98) (G + L + (G + L)) (G + L) _ _ _ _ _ _ _ _ _ _ (lin h0 (reify atom) unfold follows in tt) h0
+          (lin (nonneg _ _ E0 l0 & nonneg _ _ K0 h0 & h0) (reify atom) unfold follows in tt)
+          (lin (E1 & K1) (reify atom) unfold follows in tt) m_near.0 m_near.1 near (lin (most & l0) (reify atom) unfold follows in tt) steps.n_is steps.n_on
+
+    lm_near : Holding (K * ((S + L) * (G + L + (G + L))) + (E + K + part 99 + part 99) * (L * (G + L + (G + L))) + part 99 * ((S + L) * (G + L + (G + L)))) steps.lm steps.lms
+          (L * (X + k * L + X))
+        × (abs (L * (X + k * L + X)) ≤ L * (G + L + (G + L)))
+    lm_near =
+        stretched K (E + K + part 99 + part 99) L (S + L) (G + L + (G + L)) _ _ _ _ _ _ _ _ K0 (lin K1 (reify atom) unfold follows in tt)
+          (lin (E0 & K0) (reify atom) unfold follows in tt) (lin (E1 & K1) (reify atom) unfold follows in tt) l0 (lin s0 (reify atom) unfold follows in tt)
+          (lin (g0 & l0) (reify atom) unfold follows in tt) (lin (edge & gs & gl & sl & ll) (reify atom) unfold follows in tt)
+          length long m_near.0 m_near.1 steps.lm_is steps.lm_on
+
+    ln_near : Holding (K * ((S + L) * (G + L + (G + L) + (G + L))) + (E + K + part 98 + part 99) * (L * (G + L + (G + L) + (G + L)))
+          + part 99 * ((S + L) * (G + L + (G + L) + (G + L)))) steps.ln steps.lns (L * (X + k * L + X + X))
+        × (abs (L * (X + k * L + X + X)) ≤ L * (G + L + (G + L) + (G + L)))
+    ln_near =
+        stretched K (E + K + part 98 + part 99) L (S + L) (G + L + (G + L) + (G + L)) _ _ _ _ _ _ _ _ K0 (lin K1 (reify atom) unfold follows in tt)
+          (lin (E0 & K0) (reify atom) unfold follows in tt) (lin (E1 & K1) (reify atom) unfold follows in tt) l0 (lin s0 (reify atom) unfold follows in tt)
+          (lin (g0 & l0) (reify atom) unfold follows in tt) (lin (edge & gs & gl & sl & ll) (reify atom) unfold follows in tt)
+          length long n_near.0 n_near.1 steps.ln_is steps.ln_on
+
+    pub speeds : Carries (E + nat 6 * K + part 95) (nat 2 * ((G + L) * (S + L))) y.twice.at y.twice.sure (swing k L X W)
+    speeds =
+        let (_, (near, most), _) = walk in
+        let whole : nat 2 * (G * S) + (nat 2 * ((G + L) * (S + L)) - nat 2 * (G * S)) ≡ nat 2 * ((G + L) * (S + L)) = ring (reify atom) unfold alike in tt in
+        let area : 𝟘 ≤ (G + L) * (S + L) = lin (gs & gl & sl & ll) (reify atom) unfold follows in tt in
+        let (sum, sum_most) = summed (E + nat 2 * K + part 97) (nat 2 * (G * S)) (nat 2 * ((G + L) * (S + L)) - nat 2 * (G * S)) _ _ _ _ _ _ _ _ _ _
+            (lin gs (reify atom) unfold follows in tt) (lin (gl & sl & ll) (reify atom) unfold follows in tt)
+            (lin (nonneg _ _ E0 sl & nonneg _ _ K0 gs & nonneg _ _ K0 gl & nonneg _ _ K0 sl & nonneg _ _ K0 ll & gs & gl & sl & ll) (reify atom) unfold follows in tt)
+            (lin (E1 & K1) (reify atom) unfold follows in tt) near most lm_near.0 (lin (lm_near.1 & sl) (reify atom) unfold follows in tt) steps.twice_is steps.twice_on in
+        (looser _ _ _ _ _ sum
+          (lin (whole & nonneg _ _ K0 area & area) (reify atom) unfold follows in tt),
+         lin (sum_most & whole) (reify atom) unfold follows in tt)
+
+    slope_near : Holding ((E + nat 4 * K + part 96 + part 99) * (nat 2 * (G * S) * nat 3 + L * (G + L + (G + L) + (G + L)))) steps.slope steps.ss
+          (W * nat 3 + L * (X + k * L + X + X))
+        × (abs (W * nat 3 + L * (X + k * L + X + X)) ≤ nat 2 * (G * S) * nat 3 + L * (G + L + (G + L) + (G + L)))
+    slope_near =
+        let (_, (near, most), _) = walk in
+        let (three, three_most) = tripled E (nat 2 * (G * S)) _ _ _ _ W E0 (lin E1 (reify atom) unfold follows in tt)
+            (lin edge (reify atom) unfold follows in tt) near most steps.w3_is steps.w3_on in
+        let gap : 𝟘 ≤ (G - S) * L = nonneg _ _ (lin sg (reify atom) unfold follows in tt) l0 in
+        summed (E + nat 4 * K + part 96) (nat 2 * (G * S) * nat 3) (L * (G + L + (G + L) + (G + L))) _ _ _ _ _ _ _ _ _ _
+          (lin gs (reify atom) unfold follows in tt) (lin (gl & ll) (reify atom) unfold follows in tt)
+          (lin (nonneg _ _ K0 gap & nonneg _ _ K0 gs & nonneg _ _ K0 gl & nonneg _ _ K0 ll & gap & gs & gl & sl & ll) (reify atom) unfold follows in tt)
+          (lin (E1 & K1) (reify atom) unfold follows in tt) three three_most ln_near.0 ln_near.1 steps.slope_is steps.slope_on
+
+    pub places : Carries (E + nat 6 * K + part 95) (nat 3 * ((G + L) * (S + L) * (S + L))) y.q.at y.q.sure (bend k L X W Q)
+    places =
+        let (_, _, (near, most)) = walk in
+        let whole : nat 3 * (G * S * S) + (nat 3 * ((G + L) * (S + L) * (S + L)) - nat 3 * (G * S * S)) ≡ nat 3 * ((G + L) * (S + L) * (S + L)) =
+          ring (reify atom) unfold alike in tt in
+        let gss = nonneg _ _ gs s0 in
+        let gsl = nonneg _ _ gs l0 in
+        let gll = nonneg _ _ gl l0 in
+        let ssl = nonneg _ _ s0 sl in
+        let sll = nonneg _ _ sl l0 in
+        let lll = nonneg _ _ ll l0 in
+        let (lq, lq_most) =
+          stretched K (E + nat 4 * K + part 96 + part 99) L (S + L) (nat 2 * (G * S) * nat 3 + L * (G + L + (G + L) + (G + L))) _ _ _ _ _ _ _ _
+            K0 (lin K1 (reify atom) unfold follows in tt)
+            (lin (E0 & K0) (reify atom) unfold follows in tt) (lin (E1 & K1) (reify atom) unfold follows in tt) l0 (lin s0 (reify atom) unfold follows in tt)
+            (lin (gs & gl & ll) (reify atom) unfold follows in tt) (lin (corner & gss & gsl & gll & sll & lll) (reify atom) unfold follows in tt)
+            length long slope_near.0 slope_near.1 steps.lq_is steps.lq_on in
+        let volume : 𝟘 ≤ (G + L) * (S + L) * (S + L) = lin (gss & gsl & gll & ssl & sll & lll) (reify atom) unfold follows in tt in
+        let (sum, sum_most) = summed (E + nat 6 * K + part 95 - part 97) (nat 3 * (G * S * S)) (nat 3 * ((G + L) * (S + L) * (S + L)) - nat 3 * (G * S * S))
+            _ _ _ _ _ _ _ _ _ _
+            (lin gss (reify atom) unfold follows in tt) (lin (gsl & gll & ssl & sll & lll) (reify atom) unfold follows in tt)
+            (lin (nonneg _ _ E0 ssl & nonneg _ _ E0 sll & nonneg _ _ K0 gss & nonneg _ _ K0 gsl & nonneg _ _ K0 gll & nonneg _ _ K0 ssl & nonneg _ _ K0 sll
+              & nonneg _ _ K0 lll & gss & gsl & gll & ssl & sll & lll) (reify atom) unfold follows in tt)
+            (lin (E1 & K1) (reify atom) unfold follows in tt) near most lq (lin (lq_most & ssl & sll) (reify atom) unfold follows in tt) steps.q_is steps.q_on in
+        (looser _ _ _ _ _ sum
+          (lin (whole & volume) (reify atom) unfold follows in tt),
+         lin (sum_most & whole) (reify atom) unfold follows in tt)
+
+-- ---- What the steps are computed from
+
+pub sum_at : {x x' y y' r : Pair} → x ≡ x' → y ≡ y' → SumNear (exact x) (exact y) r → SumNear (exact x') (exact y') r
+sum_at {x} {x'} {y} {y'} {r} p q near =
+    subst (λ z. SumNear (exact x') (exact z) r) q (subst (λ z. SumNear (exact z) (exact y) r) p near)
+
+pub sum_on : {x x' y y' r : Pair} {b b' c c' d : Bool} → x ≡ x' → y ≡ y' → (b ≡ true → b' ≡ true) → (c ≡ true → c' ≡ true)
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact x + exact y)) → d ≡ true → (b' ≡ true) × (c' ≡ true) × (exact r ≡ exact x' + exact y')
+sum_on p q f g on yes' = let (bs, cs, is) = on yes' in (f bs, g cs, is ∙ λ n. exact (p n) + exact (q n))
+
+pub product_at : {x x' y r : Pair} → x ≡ x' → ProductNear x y r → ProductNear x' y r
+product_at {y = y} {r = r} p near = subst (λ z. ProductNear z y r) p near
+
+pub product_on : {x x' y r : Pair} {b b' c d : Bool} → x ≡ x' → (b ≡ true → b' ≡ true)
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact x * exact y)) → d ≡ true → (b' ≡ true) × (c ≡ true) × (exact r ≡ exact x' * exact y)
+product_on {y = y} p f on yes' = let (bs, cs, is) = on yes' in (f bs, cs, is ∙ λ n. exact (p n) * exact y)
+
+pub same' : {b : Bool} → b ≡ true → b ≡ true
+same' h = h
+
+-- The new acceleration, for each sign k of the jerk.
+turned_by : (E K G S L X k : ℚ) (x l r : Pair) (b c d : Bool) (Y : ℚ) → 𝟘 ≤ E → E ≤ part 91 → 𝟘 ≤ K → K ≤ part 94 → part 210 ≤ G → part 340 ≤ S → S ≤ G → 𝟘 ≤ L
+    → Carries E G x b X → Holding (K * (S + L)) l c Y → abs Y ≤ L → k * L ≡ Y → SumNear (exact x) (exact l) r
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact x + exact l))
+    → Holding ((E + K + part 99) * (G + L)) r d (X + k * L) × (abs (X + k * L) ≤ G + L)
+turned_by E K G S L X k x l r b c d Y E0 E1 K0 K1 g s sg l0 (near, most) length small is near' on =
+    let gap : 𝟘 ≤ K * (G - S) = nonneg _ _ K0 (lin sg (reify atom) unfold follows in tt) in
+    subst (λ z. Holding ((E + K + part 99) * (G + L)) r d (X + z) × (abs (X + z) ≤ G + L)) (sym is)
+      (summed (E + K) G L _ _ _ _ _ _ _ _ _ _ (lin g (reify atom) unfold follows in tt) l0
+        (lin (gap & nonneg _ _ E0 l0) (reify atom) unfold follows in tt)
+        (lin (E1 & K1) (reify atom) unfold follows in tt) near most length small near' on)
+
+pub faster_up : (E K G S L X : ℚ) (x l r : Pair) (b c d : Bool) → Paced E K G S → 𝟘 ≤ L → Carries E G x b X → Holding (K * (S + L)) l c L
+    → SumNear (exact x) (exact l) r → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact x + exact l))
+    → Holding ((E + K + part 99) * (G + L)) r d (X + (1 // 1) * L) × (abs (X + (1 // 1) * L) ≤ G + L)
+faster_up E K G S L X x l r b c d (E0, E1, K0, K1, g, s, sg) l0 near length is on =
+    turned_by E K G S L X (1 // 1) x l r b c d L E0 E1 K0 K1 g s sg l0 near length
+      (both _ _ (O.≤_refl ℚ_algebra _) (lin l0 (reify atom) unfold follows in tt)) (ring (reify atom) unfold alike in tt) is on
+
+pub faster_down : (E K G S L X : ℚ) (x l n r : Pair) (b c c' d : Bool) → Paced E K G S → 𝟘 ≤ L → Carries E G x b X → Holding (K * (S + L)) l c L
+    → Normal n × (exact n ≡ neg (exact l)) → c' ≡ c
+    → SumNear (exact x) (exact n) r → (d ≡ true → (b ≡ true) × (c' ≡ true) × (exact r ≡ exact x + exact n))
+    → Holding ((E + K + part 99) * (G + L)) r d (X + neg (1 // 1) * L) × (abs (X + neg (1 // 1) * L) ≤ G + L)
+faster_down E K G S L X x l n r b c c' d (E0, E1, K0, K1, g, s, sg) l0 near length turned flag is on =
+    turned_by E K G S L X (neg (1 // 1)) x n r b c' d (neg L) E0 E1 K0 K1 g s sg l0 near
+      (other_sign _ l n c c' L length turned.0 turned.1 flag)
+      (both _ _ (lin l0 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)) (ring (reify atom) unfold alike in tt) is on
+
+pub faster_not : (E K G S L X : ℚ) (x : Pair) (b : Bool) → Paced E K G S → 𝟘 ≤ L → Carries E G x b X
+    → Holding ((E + K + part 99) * (G + L)) x b (X + 𝟘 * L) × (abs (X + 𝟘 * L) ≤ G + L)
+faster_not E K G S L X x b (E0, E1, K0, K1, g, s, sg) l0 (near, most) =
+    let g0 : 𝟘 ≤ G = lin g (reify atom) unfold follows in tt in
+    let is : X ≡ X + 𝟘 * L = ring (reify atom) unfold alike in tt in
+    subst (λ z. Holding ((E + K + part 99) * (G + L)) x b z × (abs z ≤ G + L)) is
+      (looser _ _ _ _ _ near
+        (lin (nonneg _ _ E0 l0 & nonneg _ _ K0 g0 & nonneg _ _ K0 l0 & g0 & l0) (reify atom) unfold follows in tt),
+       lin (most & l0) (reify atom) unfold follows in tt)
+
+pub walked_on : (E K G S L : ℚ) (x y : curve-Walk) (l : Pair) (ls : Bool) (k X W Q : ℚ) → Paced E K G S → 𝟘 ≤ L → Curve E G S x X W Q
+    → Holding (K * (S + L)) l ls L → Holding ((E + K + part 99) * (G + L)) y.a.at y.a.sure (X + k * L) × (abs (X + k * L) ≤ G + L)
+    → Steps x y l ls y.a.at y.a.sure
+    → Curve (E + nat 6 * K + part 95) (G + L) (S + L) y (X + k * L) (swing k L X W) (bend k L X W Q)
+walked_on E K G S L x y l ls k X W Q (E0, E1, K0, K1, g, s, sg) l0 walk length (near, most) steps =
+    let h0 : 𝟘 ≤ G + L = lin (g & l0) (reify atom) unfold follows in tt in
+    ((looser _ _ _ _ _ near (lin (nonneg _ _ K0 h0 & h0) (reify atom) unfold follows in tt), most),
+      speeds E K G S L E0 E1 K0 K1 g s sg l0 x y l ls y.a.at y.a.sure k X W Q steps walk length (near, most),
+      places E K G S L E0 E1 K0 K1 g s sg l0 x y l ls y.a.at y.a.sure k X W Q steps walk length (near, most))
+
+-- ---- The state from the walk
+
+positive : (J : ℚ) → 𝟘 < J → 𝟘 < J + J
+positive J up back = up (lin back (reify atom) unfold follows in tt)
+
+pub positive_part : (J : ℚ) → part 60 ≤ J → 𝟘 < J
+positive_part J J1 back = small (lin (back & J1) (reify atom) unfold follows in tt)
+  where
+    small : ¬ (part 60 ≤ 𝟘)
+    small h = lin h (reify atom) unfold follows in tt
+
+-- The size of a quotient, for a divisor y above 0.
+pub shrunk : (Z y X s : ℚ) → 𝟘 < y → Z * y ≡ X → abs X ≤ s * y → abs Z ≤ s
+shrunk Z y X s up is most =
+    let y_is : abs y ≡ y = O.abs_of_nonneg ℚ_algebra y (native.Rat.total y 𝟘 up) in
+    O.mul_cancel ℚ_algebra _ _ y up
+      (lin (multiple (abs Z) y_is & O.abs-mul ℚ_algebra Z y & ap abs is & most) (reify atom) unfold follows in tt)
+
+-- What the divisor J makes of a number of the size s.
+pub over_limit : (e s J : ℚ) (p r : Pair) (y : ℚ) (b d : Bool) (X Z : ℚ) → 𝟘 < J → y ≡ J → Holding (e * J) p b X → Z * J ≡ X → abs X ≤ s * J
+    → OverNear (exact p) y r → (d ≡ true → (b ≡ true) × (exact r * y ≡ exact p)) → Holding (part 100 * (s + e) + part 600 + e) r d Z × (abs Z ≤ s)
+over_limit e s J p r y b d X Z up y_is near is most quotient on =
+    let small = shrunk Z J X s up is most in
+    (divided e s _ J p r b d X Z up near is small (subst (λ z. OverNear (exact p) z r) y_is quotient)
+        (subst (λ z. d ≡ true → (b ≡ true) × (exact r * z ≡ exact p)) y_is on) (O.≤_refl ℚ_algebra _),
+      small)
+
+-- v0 + W / 2j, over a length of the size T·J.
+pub speed_near : (E G T J V : ℚ) (x q r : Pair) (two v0 : Float) (b c d : Bool) (W Z : ℚ) → 𝟘 ≤ E → E ≤ part 91 → 𝟘 < J → 𝟘 ≤ G * T
+    → Carries E (nat 2 * (G * (T * J))) x b W → val two ≡ J + J → Z * (J + J) ≡ W → OverNear (exact x) (val two) q
+    → (c ≡ true → (b ≡ true) × (exact q * val two ≡ exact x)) → abs (val v0) ≤ V → SumNear (exact q) (val v0) r
+    → (d ≡ true → (c ≡ true) × (exact r ≡ exact q + val v0)) → Holding ((E + part 98) * (G * T + V) + part 599) r d (Z + val v0)
+speed_near E G T J V x q r two v0 b c d W Z E0 E1 up GT (near, most) two_is is quotient q_on v_most sum r_on =
+    let twice' : 𝟘 < J + J = positive J up in
+    let one : E * (nat 2 * (G * (T * J))) ≡ E * (G * T) * (J + J) = ring (reify atom) unfold alike in tt in
+    let size : nat 2 * (G * (T * J)) ≡ G * T * (J + J) = ring (reify atom) unfold alike in tt in
+    let (z_near, z_most) = over_limit (E * (G * T)) (G * T) (J + J) x q (val two) b c W Z twice' two_is (subst (λ e. Holding e x b W) one near) is
+        (subst (λ s. abs W ≤ s) size most) quotient q_on in
+    let V0 : 𝟘 ≤ V = lin (v_most & sizes (val v0)) (reify atom) unfold follows in tt in
+    let room = nonneg (part 91 - E) (G * T) (lin E1 (reify atom) unfold follows in tt) GT in
+    raised _ (G * T) V _ q r v0 c d Z z_near z_most v_most sum r_on
+      (lin (room & GT & V0 & nonneg _ _ E0 V0 & nonneg _ _ E0 GT) (reify atom) unfold follows in tt)
+
+-- p0 + v0·t, for a time that is off by a part of itself.
+pub line_near : (t V P : ℚ) (x m r : Pair) (v0 p0 : Float) (b c d : Bool) → 𝟘 ≤ t → Holding (nat 3 * part 100 * t) x b t → abs (val v0) ≤ V → abs (val p0) ≤ P
+    → TimesNear x v0 m → (c ≡ true → (b ≡ true) × (exact m ≡ exact x * val v0))
+    → SumNear (exact m) (val p0) r → (d ≡ true → (c ≡ true) × (exact r ≡ exact m + val p0))
+    → Holding (part 97 * (t * V + P) + part 999) r d (t * val v0 + val p0) × (abs (t * val v0 + val p0) ≤ t * V + P)
+line_near t V P x m r v0 p0 b c d t0 near v_most p_most times' m_on sum r_on =
+    let V0 : 𝟘 ≤ V = lin (v_most & sizes (val v0)) (reify atom) unfold follows in tt in
+    let P0 : 𝟘 ≤ P = lin (p_most & sizes (val p0)) (reify atom) unfold follows in tt in
+    let tV = nonneg _ _ t0 V0 in
+    let t_most : abs t ≤ t = both _ _ (O.≤_refl ℚ_algebra _) (lin t0 (reify atom) unfold follows in tt) in
+    let m_near : Holding (nat 5 * part 100 * (t * V) + part 1000) m c (t * val v0) =
+      by_float _ t V _ x m v0 b c t near t_most v_most times' m_on (lin tV (reify atom) unfold follows in tt) in
+    let m_most = times t (val v0) t V t_most v_most in
+    (raised _ (t * V) P _ m r p0 c d (t * val v0) m_near m_most p_most sum r_on (lin (tV & P0) (reify atom) unfold follows in tt),
+      lin (triangle (t * val v0) (val p0) & m_most & p_most) (reify atom) unfold follows in tt)
+
+-- Q / 6j², over a length of the size T·J; C is what G·T² / 2 is at most.
+pub bend_near : (E G T J : ℚ) (x a b c : Pair) (y : Float) (xs af bs cs : Bool) (Q Z : ℚ) → 𝟘 ≤ E → E ≤ part 91 → part 60 ≤ J → 𝟘 ≤ G * T * T → val y ≡ J
+    → Carries E (nat 3 * (G * (T * J) * (T * J))) x xs Q → (6 // (2 ^ 0)) * (J * J) * Z ≡ Q
+    → OverNear (exact x) (nat 6) a → (af ≡ true → (xs ≡ true) × (exact a * nat 6 ≡ exact x))
+    → OverNear (exact a) (val y) b → (bs ≡ true → (af ≡ true) × (exact b * val y ≡ exact a))
+    → OverNear (exact b) (val y) c → (cs ≡ true → (bs ≡ true) × (exact c * val y ≡ exact b))
+    → Holding ((E + part 97) * (part 1 * (G * T * T)) + part 478) c cs Z × (abs Z ≤ part 1 * (G * T * T))
+bend_near E G T J x a b c y xs af bs cs Q Z E0 E1 J1 GTT y_is (near, most) is a_is a_on b_is b_on c_is c_on =
+    let up : 𝟘 < J = positive_part J J1 in
+    let C = part 1 * (G * T * T) in
+    let C0 : 𝟘 ≤ C = lin GTT (reify atom) unfold follows in tt in
+    let J0 : 𝟘 ≤ J = lin J1 (reify atom) unfold follows in tt in
+    let CJ = nonneg _ _ C0 J0 in
+    let CJJ = nonneg _ _ CJ J0 in
+    let room : 𝟘 ≤ part 91 - E = lin E1 (reify atom) unfold follows in tt in
+    let (a_near, a_most) = over_limit (E * (C * J * J)) (C * J * J) (nat 6) x a (nat 6) xs af Q (Z * J * J) (lin tt (reify atom) unfold follows in tt) refl
+        (looser _ _ _ _ _ near (lin tt (reify atom) unfold follows in tt)) (lin is (reify atom) unfold follows in tt)
+        (lin most (reify atom) unfold follows in tt) a_is a_on in
+    let (b_near, b_most) = over_limit ((E + part 99) * (C * J) + part 540) (C * J) J a b (val y) af bs (Z * J * J) (Z * J) up y_is
+        (looser _ _ _ _ _ a_near (lin (CJJ & nonneg _ _ room CJJ & J1) (reify atom) unfold follows in tt)) refl a_most b_is b_on in
+    let (c_near, c_most) = over_limit ((E + part 98) * C + part 479) C J b c (val y) bs cs (Z * J) Z up y_is
+        (looser _ _ _ _ _ b_near (lin (CJ & nonneg _ _ room CJ & J1) (reify atom) unfold follows in tt)) refl b_most c_is c_on in
+    (looser _ _ _ _ _ c_near (lin (C0 & nonneg _ _ room C0) (reify atom) unfold follows in tt), c_most)
+
+-- What the program takes the sizes for, `push`, `fast` and `far`, are no less than a part of the true ones.
+abbrev pub much : ℚ
+much = nat 1 + part 3 + part 7
+
+mod _ (a v p J t push fast far G T : ℚ) (t0 : 𝟘 ≤ t) (t1 : t ≤ power 62) (T0 : 𝟘 ≤ T) (T1 : T ≤ t + part 280) (v0 : 𝟘 ≤ v) (p0 : 𝟘 ≤ p) (G1 : G ≤ a + J * t + part 209)
+    (push0 : 𝟘 ≤ push) (push1 : push ≤ power 125) (fast0 : 𝟘 ≤ fast) (fast1 : fast ≤ power 190)
+    (h1 : a + J * t ≤ much * push + part 600) (h2 : v + push * t ≤ much * fast + part 600) (h3 : p + fast * t ≤ much * far + part 600) (far0 : 𝟘 ≤ far) where
+  pub turn_most : G * T + v ≤ nat 21 * part 4 * fast + part 146
+  turn_most =
+      let g : 𝟘 ≤ much * push + part 209 + part 300 - G = lin (G1 & h1) (reify atom) unfold follows in tt in
+      let m0 : 𝟘 ≤ much * push + part 209 + part 300 = lin push0 (reify atom) unfold follows in tt in
+      let rest : 𝟘 ≤ t + part 280 - T = lin T1 (reify atom) unfold follows in tt in
+      lin (nonneg _ _ g T0 & nonneg _ _ m0 rest & h2 & t1 & t0 & v0 & push1 & push0 & fast0 & nonneg _ _ push0 t0) (reify atom) unfold follows in tt
+
+  pub way_most : G * T * T + T * v + p ≤ nat 3 * part 1 * far + part 82
+  way_most =
+      let g : 𝟘 ≤ nat 21 * part 4 * fast + part 146 - (G * T + v) = lin turn_most (reify atom) unfold follows in tt in
+      let m0 : 𝟘 ≤ nat 21 * part 4 * fast + part 146 = lin fast0 (reify atom) unfold follows in tt in
+      let rest : 𝟘 ≤ t + part 280 - T = lin T1 (reify atom) unfold follows in tt in
+      lin (nonneg _ _ g T0 & nonneg _ _ m0 rest & h3 & p0 & t1 & t0 & fast1 & fast0 & far0 & nonneg _ _ fast0 t0) (reify atom) unfold follows in tt
+
+-- A size that the program takes, from its contract.
+pub taken : (r a b t a' b' t' : ℚ) → Close r (a + b * t) → a ≡ a' → b ≡ b' → t ≡ t' → a' + b' * t' ≤ much * r + part 600
+taken r a b t a' b' t' (up, _, low) ea eb et =
+    subst (λ z. z ≤ much * r + part 600) (λ i. ea i + eb i * et i) (lin (low & up) (reify atom) unfold follows in tt)
+
+-- What is allowed covers what the state is off by.
+pub covered : (E s size e c : ℚ) → 𝟘 ≤ E → E ≤ part 91 → 𝟘 ≤ s → 𝟘 ≤ size → s ≤ nat 3 * part 1 * size + part 82 → c ≤ part 477
+    → e ≤ (E + part 96) * s + c → e ≤ part 89 * size + part 171
+covered E s size e c E0 E1 s0 up most small near =
+    let room = nonneg (part 91 - E) s (lin E1 (reify atom) unfold follows in tt) s0 in
+    lin (room & s0 & up & most & small & near) (reify atom) unfold follows in tt
+
+-- The length S of the walk as a time T, for the time t.
+pub timed : (J t S T : ℚ) → part 60 ≤ J → T * J ≡ S → S ≡ part 340 + J * t → 𝟘 ≤ t → (𝟘 ≤ T) × (T ≤ t + part 280) × (t ≤ T)
+timed J t S T J1 T_is S_is t0 =
+    let up = positive_part J J1 in
+    let more : 𝟘 ≤ J - part 60 = lin J1 (reify atom) unfold follows in tt in
+    let J0 : 𝟘 ≤ J = lin J1 (reify atom) unfold follows in tt in
+    (O.mul_cancel ℚ_algebra _ _ J up (lin (T_is & S_is & nonneg _ _ J0 t0) (reify atom) unfold follows in tt),
+      O.mul_cancel ℚ_algebra _ _ J up (lin (T_is & S_is & J1) (reify atom) unfold follows in tt),
+      O.mul_cancel ℚ_algebra _ _ J up (lin (T_is & S_is) (reify atom) unfold follows in tt))
+
+-- The same where the program has the time only as the size w of what it adds up.
+pub taken_by : (r a b t a' b' t' w : ℚ) → Close r (a + b * t) → a ≡ a' → b ≡ b' → t ≡ w → 𝟘 ≤ a' → 𝟘 ≤ b' → b' ≤ power 190
+    → t' ≤ (nat 1 + part 4 + part 10) * w + part 890 → a' + b' * t' ≤ much * r + part 600
+taken_by r a b t a' b' t' w (up, _, low) ea eb et a0 b0 b1 most =
+    let near : a' + b' * w ≤ (nat 1 + part 4) * r + part 900 = subst (λ z. z ≤ (nat 1 + part 4) * r + part 900) (λ i. ea i + eb i * et i) low in
+    lin (near & nonneg b' ((nat 1 + part 4 + part 10) * w + part 890 - t') b0 (lin most (reify atom) unfold follows in tt) & a0 & b1 & b0 & up) (reify atom) unfold follows in tt
+
+-- The time T of a motion, where the size w was taken of a pair next to it.
+pub whole_most : (T x w : ℚ) → 𝟘 ≤ T → T ≤ nat 3 * power 60 → abs (x - T) ≤ nat 3 * part 100 * T → Close w (abs x)
+    → (T ≤ (nat 1 + part 4 + part 10) * w + part 890) × (w ≤ power 62)
+whole_most T x w T0 T1 near (up, high, low) =
+    (lin (near & sizes (x - T) & sizes x & low & up & T0) (reify atom) unfold follows in tt,
+      lin (high & size x T _ T near (both _ _ (O.≤_refl ℚ_algebra _) (lin T0 (reify atom) unfold follows in tt)) & T0 & T1) (reify atom) unfold follows in tt)
+
+-- What is left of the time t after the motion.
+pub past_near : (J t S T y : ℚ) (x r : Pair) (j : ℚ) (b d : Bool) → part 60 ≤ J → j ≡ J → 𝟘 ≤ S → J * T ≡ S → y ≡ t - T
+    → Holding (nat 29 * (part 100 * (J * t) + part 996)) x b (J * t - S) × (S ≤ J * t) → OverNear (exact x) j r
+    → (d ≡ true → (b ≡ true) × (exact r * j ≡ exact x)) → Holding (nat 32 * part 100 * (t + part 290)) r d y × (abs y ≤ t + part 290)
+past_near J t S T y x r j b d J1 j_is S0 S_is y_is (near, order) quotient on =
+    let up = positive_part J J1 in
+    let T0 : 𝟘 ≤ T = O.mul_cancel ℚ_algebra _ _ J up (lin (S_is & S0) (reify atom) unfold follows in tt) in
+    let y0 : 𝟘 ≤ y = O.mul_cancel ℚ_algebra _ _ J up (lin (multiple J y_is & S_is & order) (reify atom) unfold follows in tt) in
+    let most : abs y ≤ t = both _ _ (lin (y_is & T0) (reify atom) unfold follows in tt) (lin (y_is & T0 & y0) (reify atom) unfold follows in tt) in
+    (divided (nat 29 * part 100 * t + part 930) t _ j x r b d (J * t - S) y (subst (λ z. 𝟘 < z) (sym j_is) up)
+        (subst (λ z. Holding ((nat 29 * part 100 * t + part 930) * z) x b (J * t - S)) (sym j_is)
+          (looser _ _ _ _ _ near (lin J1 (reify atom) unfold follows in tt)))
+        (lin (multiple y j_is & multiple J y_is & S_is) (reify atom) unfold follows in tt) most quotient on
+        (lin (y0 & y_is & T0) (reify atom) unfold follows in tt),
+      lin most (reify atom) unfold follows in tt)
+
+-- ---- The switches
+
+-- What is left after a phase of the length l, of L before it; U is the size of the whole length.
+pub rest_error : ℚ → ℚ → ℚ → ℚ
+rest_error n U l = n * (part 100 * U + part 996) + part 100 * (U + nat 2 * l) + part 190 * (U + l) + part 999
+
+pub rest_near : (n U L l : ℚ) (x y z r : Pair) (b c d e : Bool) → 𝟘 ≤ n → n ≤ nat 25 → 𝟘 ≤ L → L ≤ U → 𝟘 ≤ l
+    → Holding (n * (part 100 * U + part 996)) x b L → Holding (part 100 * abs l + part 1000) y c l → Normal z × (exact z ≡ neg (exact y)) → d ≡ c
+    → SumNear (exact x) (exact z) r → (e ≡ true → (b ≡ true) × (d ≡ true) × (exact r ≡ exact x + exact z))
+    → Holding (rest_error n U l) r e (L - l)
+unfolding rest_error
+rest_near n U L l x y z r b c d e n0 n1 L0 L1 l0 left len turned flag near on =
+    let l_is : abs l ≡ l = O.abs_of_nonneg ℚ_algebra l l0 in
+    let U0 : 𝟘 ≤ U = lin (L0 & L1) (reify atom) unfold follows in tt in
+    let L_most : abs L ≤ U = both _ _ L1 (lin (L0 & U0) (reify atom) unfold follows in tt) in
+    let l_most : abs (neg l) ≤ l = both _ _ (lin l0 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let room : 𝟘 ≤ (nat 25 - n) * U = nonneg _ _ (lin n1 (reify atom) unfold follows in tt) U0 in
+    subst (Holding _ _ _) (ring (reify atom) unfold alike in tt)
+      (added _ _ U l _ x z r b d e L (neg l) left (other_sign _ y z c d l len turned.0 turned.1 flag) L_most l_most near on
+        (lin (l_is & U0 & l0 & room & n1 & n0) (reify atom) unfold follows in tt))
+
+-- Where the phase fits into what is left, that is no more than what is lost with each phase.
+pub rest_fits : (n U L l : ℚ) (r : Pair) (e : Bool) → 𝟘 ≤ U → l ≤ U → Holding (rest_error n U l) r e (L - l)
+    → Holding ((n + nat 4) * (part 100 * U + part 996)) r e (L - l)
+unfolding rest_error
+rest_fits n U L l r e U0 fits near = looser _ _ _ _ _ near (lin (U0 & fits) (reify atom) unfold follows in tt)
+
+-- The blur b of a comparison: nothing where the rest is known, and else more than it is off by.
+abbrev pub Blurred : ℚ → Bool → ℚ → Type 0
+Blurred U sure b = ((sure ≡ true) × (b ≡ 𝟘)) ⊎ ((part 90 * U + part 172 ≤ b) × (b ≤ part 86 * U + part 168))
+
+mod _ (n U L l b : ℚ) (r : Pair) (e : Bool) (n0 : 𝟘 ≤ n) (n1 : n ≤ nat 25) (U0 : 𝟘 ≤ U) (L1 : L ≤ U) (l0 : 𝟘 ≤ l) (near : Holding (rest_error n U l) r e (L - l))
+    (blur : Blurred U e b) where
+  room : 𝟘 ≤ (nat 25 - n) * U
+  room = nonneg _ _ (lin n1 (reify atom) unfold follows in tt) U0
+
+  pub early : exact r < neg b → ¬ (l ≤ L)
+  unfolding rest_error
+  early less fits = elim blur [
+    | inl known ↦ less (lin (near.2 known.0 & known.1 & fits) (reify atom) unfold follows in tt)
+    | inr some ↦ less (lin (near.1 & sizes (exact r - (L - l)) & some.0 & fits & L1 & room & U0 & n1) (reify atom) unfold follows in tt)
+  ]
+
+  pub late : ¬ (exact r < b) → l ≤ L
+  unfolding rest_error
+  late not_less =
+      let more = native.Rat.stable _ _ not_less in
+      elim blur [
+        | inl known ↦ lin (near.2 known.0 & known.1 & more) (reify atom) unfold follows in tt
+        | inr some ↦ lin (near.1 & sizes (exact r - (L - l)) & some.0 & more & L1 & room & U0 & n1) (reify atom) unfold follows in tt
+      ]
+
+  pub clear : l + (part 80 * U + part 160) ≤ L → ¬ (exact r < b)
+  unfolding rest_error
+  clear far less = elim blur [
+    | inl known ↦ less (lin (near.2 known.0 & known.1 & far & U0) (reify atom) unfold follows in tt)
+    | inr some ↦ less (lin (near.1 & sizes (exact r - (L - l)) & some.1 & far & L1 & room & U0 & n1 & l0) (reify atom) unfold follows in tt)
+  ]
+
+-- ---- The exact walk
+
+-- The numbers of the walk over a length of the size S at accelerations of the size G are within its ranges.
+pub roomy : (E G S : ℚ) (x : curve-Walk) (X W Q : ℚ) → 𝟘 ≤ E → E ≤ part 91 → 𝟘 ≤ G → G ≤ nat 17 * power 116 → 𝟘 ≤ S → S ≤ nat 17 * power 116
+    → Curve E G S x X W Q → Roomy x.a.at x.twice.at x.q.at
+roomy E G S x X W Q E0 E1 G0 G1 S0 S1 ((a, a_most), (w, w_most), (q, q_most)) =
+    let g : 𝟘 ≤ nat 17 * power 116 - G = lin G1 (reify atom) unfold follows in tt in
+    let s : 𝟘 ≤ nat 17 * power 116 - S = lin S1 (reify atom) unfold follows in tt in
+    let gs = nonneg _ _ G0 S0 in
+    let gs1 : G * S ≤ nat 289 * power 232 = lin (nonneg _ _ g S0 & s) (reify atom) unfold follows in tt in
+    let gss = nonneg _ _ gs S0 in
+    let gs0 : 𝟘 ≤ nat 289 * power 232 - G * S = lin gs1 (reify atom) unfold follows in tt in
+    let gss1 : G * S * S ≤ nat 4913 * power 348 = lin (nonneg _ _ gs0 S0 & s) (reify atom) unfold follows in tt in
+    let e : 𝟘 ≤ part 91 - E = lin E1 (reify atom) unfold follows in tt in
+    (ranged E G _ _ _ X G0 e a a_most (lin G1 (reify atom) unfold follows in tt),
+      ranged E _ _ _ _ W (lin gs (reify atom) unfold follows in tt) e w w_most (lin gs1 (reify atom) unfold follows in tt),
+      ranged E _ _ _ _ Q (lin gss (reify atom) unfold follows in tt) e q q_most (lin gss1 (reify atom) unfold follows in tt))
+  where
+    ranged : (E s m : ℚ) (p : Pair) (b : Bool) (X : ℚ) → 𝟘 ≤ s → 𝟘 ≤ part 91 - E → Holding (E * s) p b X → abs X ≤ s → nat 2 * s ≤ m → Normal p × (abs (exact p) ≤ m)
+    ranged E s m p b X s0 e (normal, near, _) most small =
+        (normal, lin (size (exact p) X _ s near most & nonneg _ _ e s0 & s0 & small) (reify atom) unfold follows in tt)
+
+-- The state after the length l more, in units of the exact walk: J times the speed, and 6·J² times the position.
+pub walks_on : (tr : sample-Trajectory) (jerk : ℕ) (l X W Q s : ℚ)
+    → state-is (X + sign jerk * l) (value tr.j * value tr.v0 + part 1 * swing (sign jerk) l X W)
+        (held tr tr.p0 + (nat 6 * (value tr.j * value tr.v0 * (s + l)) + bend (sign jerk) l X W Q))
+        (advance (sign jerk) l (X, value tr.j * value tr.v0 + part 1 * W, held tr tr.p0 + (nat 6 * (value tr.j * value tr.v0 * s) + Q)))
+walks_on tr jerk l X W Q s =
+    (refl, ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt)
