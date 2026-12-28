@@ -8,8 +8,9 @@ use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::one_check::{LASTS, Limits, State, broken};
 use crate::one::{contained, lifted};
+use crate::plain_near::any;
 use crate::plain_answer::{nearer, speed_in, words};
-use crate::plain_check::{Plain, Ramps, accept, allowed, faults, least};
+use crate::plain_check::{Peak, Plain, Ramps, accept, allowed, faults, least};
 use crate::twice::{min, neg, plus, scale};
 use crate::why;
 
@@ -27,12 +28,30 @@ pub struct Joint {
     pub limits: Limits,
 }
 
+/// The words, and whether the target is next to a jump.
+#[inline(always)]
+fn planned(p: &Plain) -> Result<(Ramps, bool), u32> {
+    let peak = least(p, false);
+    if let Ok(peak) = &peak {
+        let q = words(p, peak);
+        if faults(p, peak.time, peak.down, &q) == 0 {
+            return Ok((q, peak.near));
+        }
+        if !(peak.time.high < 6999.9) {
+            // The least time is known to a part of 2^-57 of it.
+            return Err(if peak.time.high > 7000.000001 { why::LONG } else { why::CHECK });
+        }
+    }
+    match any(p) {
+        Some(q) => Ok((q, true)),
+        None => Err(match &peak { Ok(k) => 100 + faults(p, k.time, k.down, &words(p, k)), Err(e) => *e }),
+    }
+}
+
 #[inline(always)]
 pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32> {
     let p = accept(start, target, limits)?;
-    let peak = least(&p, false)?;
-    let q = words(&p, &peak);
-    if faults(&p, peak.time, peak.down, &q) == 0 { Ok(q) } else { Err(if q.time < 6999.9 { why::CHECK } else { why::LONG }) }
+    Ok(planned(&p)?.0)
 }
 
 const NONE: Pair = Pair { high: 0.0, low: 0.0 };
@@ -57,12 +76,8 @@ pub fn speed(p: &Plain, time: f64) -> Option<f64> {
 
 pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Ramps, u32> {
     let p = accept(start, target, limits)?;
-    let peak = least(&p, false)?;
-    let q = words(&p, &peak);
-    if faults(&p, peak.time, peak.down, &q) != 0 {
-        return Err(if q.time < 6999.9 { why::CHECK } else { why::LONG });
-    }
-    if !peak.near | (start.v == 0.0) | (target.v == 0.0) | (limits.v_max > 999999999.0) {
+    let (q, near) = planned(&p)?;
+    if !near | (start.v == 0.0) | (target.v == 0.0) | (limits.v_max > 999999999.0) {
         return Ok(q);
     }
     *tries = 1;
@@ -123,8 +138,9 @@ pub fn saves(slow: f64, quick: f64) -> bool {
 
 /// The number at or just above x, or None where x is too near to a number to tell.
 #[inline(always)]
-#[total]
-pub fn cover(x: Pair) -> Option<f64> {
+pub fn cover(x: Pair) -> Option<f64>
+    ensures covers { specs.Covers x result }
+{
     let next = f64::from_bits(x.high.to_bits().wrapping_add(1));
     if x.low == 0.0 {
         return Some(x.high);

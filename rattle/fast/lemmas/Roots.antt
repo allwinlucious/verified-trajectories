@@ -1,0 +1,97 @@
+-- The rounded root of a float: how close its square is.
+from Prim.Native.Nat use ◌^◌
+from Rattle.fast.specs.Lemmas.Floats use both, eta, off, operand, plain, settled, sizes, u, wide
+from Rattle.pairs.specs use part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize
+from RattleFloats.Proofs.ErrorFree use Good, in_range, sqrt-fits
+from RattleFloats.Proofs.Exact use val_units, zero_or_step
+from RattleFloats.Proofs.FloatOps use sqrt_val
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, root, root_to_round, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The number that is rounded for the root of x.
+root_large : (x : ℚ) → nat 2 * eta ≤ x → part 538 ≤ root x
+root_large x least =
+    let nonneg = root_nonneg x in
+    let (_, above) = root_squares x (lin least (reify atom) unfold follows in tt) in
+    elim (≤_dec (part 538) (root x)) [
+      | inl it ↦ it
+      | inr less ↦
+          let gap : 𝟘 ≤ part 538 - root x = lin less (reify atom) unfold follows in tt in
+          let sum : 𝟘 ≤ part 538 + root x = lin nonneg (reify atom) unfold follows in tt in
+          absurd (lin (gap ✕ sum & above & least & less) (reify atom) unfold follows in tt)
+    ]
+
+pub record Close (x t : ℚ) : Type 0 where
+  pub least : part 538 ≤ t
+  pub near : abs (t * t - x) ≤ part 1000 * (t * t)
+
+pub root_close : (x : ℚ) → nat 2 * eta ≤ x → Close x (root_to_round x)
+root_close x least =
+    let c = root x in
+    let t = root_to_round x in
+    let large = root_large x least in
+    let (below, above) = root_squares x (lin least (reify atom) unfold follows in tt) in
+    let (low, high) = root_to_round_near x in
+    let first : 𝟘 ≤ t - c = lin low (reify atom) unfold follows in tt in
+    let second : 𝟘 ≤ c + 1 // (2 ^ 2271) - t = lin high (reify atom) unfold follows in tt in
+    let cn : 𝟘 ≤ c = root_nonneg x in
+    let tn : 𝟘 ≤ t = lin (cn & low) (reify atom) unfold follows in tt in
+    let away : 𝟘 ≤ t - part 538 = lin (low & large) (reify atom) unfold follows in tt in
+    record {
+      least = lin (low & large) (reify atom) unfold follows in tt;
+      near = both _ _
+          (lin (first ✕ tn & first ✕ cn & second ✕ cn & second ✕ tn & below & above & low & high & away ✕ tn & away) (reify atom) unfold follows in tt)
+          (lin (first ✕ tn & first ✕ cn & second ✕ cn & second ✕ tn & below & above & low & high & away ✕ tn & away) (reify atom) unfold follows in tt);
+    }
+
+pub record Rough (x s : ℚ) : Type 0 where
+  pub least : part 540 ≤ s
+  pub near : abs (s * s - x) ≤ (21 // 10) * u * x
+  pub below : s * s ≤ (101 // 100) * x
+  pub above : x ≤ (101 // 100) * (s * s)
+
+pub rough : (x t s : ℚ) → Close x t → abs (s - t) ≤ u * abs t + eta → Rough x s
+rough x t s close near =
+    let tn : 𝟘 ≤ t = lin close.least (reify atom) unfold follows in tt in
+    let is = O.abs_of_nonneg ℚ_algebra t tn in
+    let off : abs (s - t) ≤ (101 // 100) * u * t = lin (near & is & close.least) (reify atom) unfold follows in tt in
+    let up : 𝟘 ≤ (101 // 100) * u * t - (s - t) = lin (off & sizes (s - t)) (reify atom) unfold follows in tt in
+    let down : 𝟘 ≤ (101 // 100) * u * t + (s - t) = lin (off & sizes (s - t)) (reify atom) unfold follows in tt in
+    let square : abs (s * s - x) ≤ (208 // 100) * u * (t * t) =
+      both _ _
+        (lin (up ✕ tn & down ✕ tn & up ✕ down & up ✕ up & down ✕ down & close.near & sizes (t * t - x) & tn ✕ tn) (reify atom) unfold follows in tt)
+        (lin (up ✕ tn & down ✕ tn & up ✕ down & up ✕ up & down ✕ down & close.near & sizes (t * t - x) & tn ✕ tn) (reify atom) unfold follows in tt) in
+    let base : t * t ≤ (1001 // 1000) * x =
+      lin (close.near & sizes (t * t - x) & tn ✕ tn) (reify atom) unfold follows in tt in
+    record {
+      least = lin (down & close.least) (reify atom) unfold follows in tt;
+      near = lin (square & base & tn ✕ tn) (reify atom) unfold follows in tt;
+      below = lin (square & sizes (s * s - x) & base & tn ✕ tn) (reify atom) unfold follows in tt;
+      above = lin (square & sizes (s * s - x) & base & tn ✕ tn) (reify atom) unfold follows in tt;
+    }
+
+-- What the program's root leaves of a float above 0.
+pub root_of : (x r : Float) → Good x → 𝟘 < val x → abs (val x) ≤ power 990 → canonicalize r ≡ F.sqrt binary64 x → Good r × Rough (val x) (val r)
+root_of x r X positive most is =
+    let xn : 𝟘 ≤ val x = lin positive (reify atom) unfold follows in tt in
+    let xa = plain (val x) xn in
+    let least : nat 2 * eta ≤ val x = elim (zero_or_step binary64 0 _ (val_units binary64 x X.1 X.0)) [
+      | inl none ↦ absurd (lin (none & positive) (reify atom) unfold follows in tt)
+      | inr step ↦ lin (step & xa) (reify atom) unfold follows in tt
+    ] in
+    let t = root_to_round (val x) in
+    let close = root_close (val x) least in
+    let tn : 𝟘 ≤ t = lin close.least (reify atom) unfold follows in tt in
+    let t_most : t ≤ power 991 = O.≤_of_squares ℚ_algebra t (power 991) (lin tt (reify atom) unfold follows in tt)
+      (lin (close.near & sizes (t * t - val x) & most & xa & tn ✕ tn) (reify atom) unfold follows in tt) in
+    let (finite, value) = sqrt_val binary64 x X.0 xn (in_range _ (lin (plain t tn & t_most & wide) (reify atom) unfold follows in tt)) in
+    let (good, v) = subst (λ z. Good z × (val z ≡ fl binary64 t)) (sym (settled r _ is (finite, sqrt-fits binary64 x))) ((finite, sqrt-fits binary64 x), value) in
+    (good, rough (val x) t (val r) close (rw v (off t)))

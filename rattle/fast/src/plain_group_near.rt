@@ -1,0 +1,211 @@
+#![dialect(Rust)]
+
+//! Joints without a jerk limit where the quick way cannot tell: every time at which a joint may arrive first, and the
+//! least of them at which all joints land.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{more, opposite, over};
+use pairs::pair::{add, exactly, multiply, sqrt, subtract};
+
+use crate::plain::{Joint, MOST};
+use crate::plain_check::{Plain, accept};
+use crate::plain_joint::{Turn, lands, speed};
+
+const EACH: usize = 40;
+
+#[derive(Copy, Clone, Drop)]
+struct Firsts {
+    p: Plain,
+    all: [Turn; EACH],
+    n: usize,
+}
+
+/// The number at or just above.
+fn up(x: Pair) -> f64 {
+    if x.low > 0.0 { f64::from_bits(x.high.to_bits().wrapping_add(1)) } else { x.high }
+}
+
+impl Firsts {
+    /// The speed w and the time, and the numbers next to it.
+    fn take(&mut self, time: Pair, w: f64) {
+        let time = up(time);
+        if !((time == 0.0) | ((time >= 1e-60) & (time < 6999.0))) | (self.n + 3 > EACH) {
+            return;
+        }
+        let bits = time.to_bits();
+        for i in 0..if time > 0.0 { 3 } else { 1 } {
+            self.all[self.n] = Turn { time: f64::from_bits(bits + i), w };
+            self.n += 1;
+        }
+    }
+}
+
+fn firsts(p: Plain) -> Firsts {
+    let mut f = Firsts { p, all: [Turn { time: 0.0, w: 0.0 }; EACH], n: 0 };
+    let change = two_sum(p.vf.max(p.v0), -p.vf.min(p.v0));
+    f.take(over(change, p.a), p.vf);
+    if (p.v0 == p.vf) & (p.v0 != 0.0) {
+        f.take(over(p.d, p.v0), p.v0);
+    }
+    for down in [false, true] {
+        let s = if down { -1.0 } else { 1.0 };
+        let g = add(p.half, if down { opposite(p.ad) } else { p.ad });
+        let ends = two_sum(-s * p.v0, -s * p.vf);
+        if !(g.high >= 0.0) {
+            continue;
+        }
+        let square = two_prod(p.top, p.top);
+        if g.high >= square.high {
+            f.take(over(add(over(subtract(g, square), p.top), add(two_sum(p.top, p.top), ends)), p.a), s * p.top);
+            continue;
+        }
+        // The least time, and the end of the times in which the joint cannot arrive.
+        let r = if g.high > 0.0 { sqrt(g) } else { exactly(0.0) };
+        let twice = Pair { high: 2.0 * r.high, low: 2.0 * r.low };
+        f.take(over(add(twice, ends), p.a), s * r.high);
+        f.take(over(add(opposite(twice), ends), p.a), -s * r.high);
+    }
+    f
+}
+
+/// A speed with which the joint lands after `time`: that of the quick way, that of a first arrival, and those next to it.
+fn arrives(f: &Firsts, time: f64) -> Option<f64> {
+    let p = &f.p;
+    if time == 0.0 {
+        return if (p.v0 == p.vf) & (p.d.high == 0.0) { Some(p.v0) } else { None };
+    }
+    if let Some(w) = speed(p, time) {
+        return Some(w);
+    }
+    for x in &f.all[..f.n] {
+        if (x.time - time).abs() <= 1e-14 * time {
+            for i in 0..9 {
+                let w = x.w + ((i + 1) / 2) as f64 * if i % 2 == 0 { 1.2e-16 } else { -1.2e-16 } * x.w.abs();
+                if lands(p, time, w) {
+                    return Some(w);
+                }
+            }
+        }
+    }
+    for down in [false, true] {
+        if let Some(w) = solved(p, time, down) {
+            for i in 0..9 {
+                let w = w + ((i + 1) / 2) as f64 * if i % 2 == 0 { 1.2e-16 } else { -1.2e-16 } * w.abs();
+                if lands(p, time, w) {
+                    return Some(w);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The speed between the ramps where both go up first, or both down, in twice the digits.
+fn solved(p: &Plain, time: f64, down: bool) -> Option<f64> {
+    let s = if down { -1.0 } else { 1.0 };
+    let b = add(two_prod(p.a, time), two_sum(s * p.v0, s * p.vf));
+    let g = add(p.half, if down { opposite(p.ad) } else { p.ad });
+    // w^2 - b w + g = 0
+    let square = subtract(multiply(b, b), Pair { high: 4.0 * g.high, low: 4.0 * g.low });
+    if !(square.high >= 0.0) {
+        return None;
+    }
+    let r = if square.high > 0.0 { sqrt(square) } else { exactly(0.0) };
+    let w = if b.high > 0.0 { 2.0 * g.high / add(b, r).high } else { 0.5 * subtract(b, r).high };
+    Some(more(exactly(s * w), 0.0).high)
+}
+
+/// The first of the joint's times from `after` on at which it lands.
+fn alone(f: &Firsts, after: f64) -> Option<f64> {
+    if after >= 0.0 && arrives(f, after).is_some() {
+        return Some(after);
+    }
+    let mut from = after;
+    loop {
+        let mut time = f64::INFINITY;
+        for x in &f.all[..f.n] {
+            if (x.time >= from) & (x.time < time) {
+                time = x.time;
+            }
+        }
+        if !(time < f64::INFINITY) {
+            // Its last time is before: it arrives at any later one.
+            return Some(after.max(0.0));
+        }
+        if arrives(f, time).is_some() {
+            return Some(time);
+        }
+        from = f64::from_bits(time.to_bits() + 1);
+    }
+}
+
+/// The least of the times at which every joint lands.
+#[inline(never)]
+pub fn search(joints: &[Joint], out: &mut [Turn]) -> Option<f64> {
+    let n = joints.len();
+    let mut all: [Option<Firsts>; MOST] = [None; MOST];
+    for i in 0..n {
+        let q = &joints[i];
+        all[i] = Some(firsts(accept(&q.current, &q.target, &q.limits).ok()?));
+    }
+    // No joint arrives before its own first time.
+    let mut after = -1.0;
+    let mut hard = 0;
+    for i in 0..n {
+        let Some(f) = &all[i] else { return None };
+        let own = alone(f, after)?;
+        if own > after {
+            (after, hard) = (own, i);
+        }
+    }
+    after = f64::from_bits(after.to_bits().wrapping_sub(1)).max(-1.0);
+    if after.is_nan() {
+        after = -1.0;
+    }
+    let first = after;
+    let mut later = 0;
+    loop {
+        let mut time = f64::INFINITY;
+        for f in all[..n].iter().flatten() {
+            for x in &f.all[..f.n] {
+                if (x.time > after) & (x.time < time) {
+                    time = x.time;
+                }
+            }
+        }
+        if !(time < f64::INFINITY) {
+            // Between doubles there may be no speed that lands in the least time: then in one that is longer by less than 1e-12 of it.
+            if later == 13 {
+                return None;
+            }
+            later += 1;
+            for f in all[..n].iter_mut().flatten() {
+                for x in &mut f.all[..f.n] {
+                    if x.time > 0.0 {
+                        x.time = f64::from_bits(x.time.to_bits() + (1 << later));
+                    }
+                }
+            }
+            after = first;
+            continue;
+        }
+        after = time;
+        let mut done = true;
+        for j in 0..n {
+            // The joint that failed last is asked first.
+            let i = if j == 0 { hard } else if j <= hard { j - 1 } else { j };
+            let Some(f) = &all[i] else { return None };
+            match arrives(f, time) {
+                Some(w) => out[i] = Turn { time, w },
+                None => {
+                    hard = i;
+                    done = false;
+                    break;
+                }
+            }
+        }
+        if done {
+            return Some(time);
+        }
+    }
+}

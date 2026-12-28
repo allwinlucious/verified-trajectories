@@ -1,0 +1,113 @@
+#![dialect(Rust)]
+
+//! Next to a tie: motions that may answer, of which the shortest that lands does.
+
+use pairs::exact::{Pair, two_sum};
+use pairs::pair::exactly;
+
+use crate::level::{Row, Sums, View, exact, view};
+use crate::one_answer::{added, guess, length, words};
+use crate::one_check::{Stretch, faults, gap, missed};
+use crate::twice::max;
+
+/// A motion that lands, in the reading `v`.
+#[derive(Copy, Clone, Drop)]
+pub struct Found {
+    pub v: View,
+    pub row: Row,
+    pub time: Pair,
+}
+
+/// The time that the words take, in the measure of `least`.
+#[inline(always)]
+pub fn taken(q: &Row) -> Pair {
+    added(added(added(two_sum(2.0 * q.p, 2.0 * q.z), q.h), q.k), q.c)
+}
+
+/// How long it lasts, times the jerk limit.
+#[inline(always)]
+pub fn lasting(x: &Found) -> f64 {
+    x.time.high - (x.v.b - x.v.f)
+}
+
+/// The shorter one of `best` and the motion of these words, if that lands. A peak that rounding puts inside of the ends is moved to them.
+fn better(s: &Sums, v: &View, row: Row, best: Option<Found>) -> Option<Found> {
+    let row = Row { p: max(row.p, v.b), z: max(row.z, -v.f), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
+    let time = taken(&row);
+    let new = Found { v: *v, row, time };
+    if let Some(old) = best {
+        if lasting(&old) <= lasting(&new) {
+            return best;
+        }
+    }
+    if faults(s, v, time, &row, true) == 0 { Some(new) } else { best }
+}
+
+/// The motion of the last peak y: from the exact change of the speed, for what doubles lose of it moves the end by more than the row.
+fn level(s: &Sums, v: &View, y: f64) -> Row {
+    let square = exact(s, v).e.high + y * y;
+    let (p, h) = if square <= v.cap * v.cap { (max(square, 0.0).sqrt(), 0.0) } else { (v.cap, square / v.cap - v.cap) };
+    Row { p, z: y, h, k: 0.0, c: 0.0 }
+}
+
+/// The single ramp, and at its larger end so much more that the way is right: the speed is then off by less than doubles tell.
+pub fn pulse(s: &Sums, v: &View) -> Row {
+    let p = max(v.b, v.f);
+    let row = Row { p, z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
+    let (_, way) = missed(s, v, &row, max(p - v.b, p - v.f));
+    let sign = if v.down { -1.0 } else { 1.0 };
+    let speed = sign * if v.back == (v.b >= v.f) { s.w.high } else { s.u.high };
+    Row { p: p + max(-0.5 * way / speed, 0.0), ..row }
+}
+
+/// Whether the shortest motion of all, or the single ramp, ends next to the target.
+#[inline(always)]
+pub fn beside(s: &Sums) -> bool {
+    if !s.moving {
+        return false;
+    }
+    let off = s.w.high - s.u.high - 0.5 * (s.af + s.a0) * (s.af - s.a0).abs();
+    if off.abs() <= 1e-12 * s.mass {
+        return true;
+    }
+    let v = view(s, off < 0.0);
+    let row = level(s, &v, -v.f);
+    let whole = row.p + row.p + row.h - v.f - v.b;
+    let (_, way) = missed(s, &v, &row, whole);
+    way.abs() <= 1e-9 * (s.mass * whole)
+}
+
+/// The single ramp and the shortest motion of all, where they land.
+#[inline(never)]
+pub fn short(s: &Sums) -> Option<Found> {
+    let mut best = None;
+    for down in [false, true] {
+        let v = view(s, down);
+        best = better(s, &v, Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 }, best);
+        best = better(s, &v, level(s, &v, -v.f), best);
+        best = better(s, &v, pulse(s, &v), best);
+    }
+    best
+}
+
+/// The same with every motion next to which rounding may decide.
+#[inline(never)]
+pub fn any(s: &Sums) -> Option<Found> {
+    let mut best = short(s);
+    let speed = s.speed.high;
+    for down in [false, true] {
+        let v = view(s, down);
+        let g = gap(&v);
+        for y in [g, -g] {
+            best = better(s, &v, Row { p: v.b, z: y, h: 0.0, k: 0.0, c: 0.0 }, best);
+        }
+        for from in [-v.f, g, -g, 0.0] {
+            if from >= -v.f {
+                let at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: true };
+                let root = guess(&v, speed, &at);
+                best = better(s, &v, words(&v, speed, &root, exactly(length(&v, speed, &root))), best);
+            }
+        }
+    }
+    best
+}

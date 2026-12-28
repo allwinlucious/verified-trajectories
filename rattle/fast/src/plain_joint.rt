@@ -1,0 +1,227 @@
+#![dialect(Rust)]
+
+//! One joint without a jerk limit in a group: the check.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{by, fused, minus, opposite, over, plus as sum, size, times, twofold};
+use pairs::pair::{add, multiply, sqrt, subtract};
+
+use crate::plain_answer::{nearer, speed_in};
+use crate::one_check::{KEEPS, LANDS, LASTS, sound};
+use crate::plain::Joint;
+use crate::plain_check::{Plain, accept, least};
+use crate::why;
+
+const LEAST: f64 = 6.223015277861142e-61; // 2^-200
+const HAIR: f64 = 8.077935669463161e-28; // 2^-90
+const CLEAR: f64 = 8.673617379884035e-19; // 2^-60
+
+/// What a joint does in the time of its group: a ramp to the speed w at the full acceleration, w, and a ramp to the target's speed.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Turn {
+    pub time: f64,
+    pub w: f64,
+}
+
+/// The number at or just above x, where x is only known up to a 2^-56th.
+#[inline(always)]
+#[total]
+pub fn cover<level l>(x: Pair) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Normal x }
+    ensures covers { (r : _) → result ≡ Some r → specs.Rounded-up x r }
+{
+    if x.high == 0.0 {
+        return Some(0.0);
+    }
+    if !((x.high >= LEAST) & (x.high < 1e60)) {
+        return None;
+    }
+    // A little more than the 2^-56th, for the rounding of the product.
+    if x.low > by(1.39e-17, x.high) { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) } else { Some(x.high) }
+}
+
+/// The joint's least time rounded up, and whether its target is next to a jump.
+#[inline(always)]
+#[total]
+pub fn certify<level l>(p: &Plain) -> Result<(f64, bool), u32>
+    where l >= 1, logic l
+    requires { specs.Sane p.now }
+    ensures bound { (r : _) → result ≡ Ok r → specs.Plain-Bound p.now r.0 }
+{
+    let peak = least(p, true)?;
+    match cover(peak.time) {
+        Some(time) => Ok((time, peak.near)),
+        None => Err(why::COVER),
+    }
+}
+
+/// Whether x is at least y, exactly.
+#[inline(always)]
+#[total]
+pub fn not_less(x: Pair, y: Pair) -> bool
+    requires { specs.Normal x × specs.Normal y }
+    ensures more { result ≡ true → specs.Not-less x y }
+    ensures less { result ≡ false → specs.Below x y }
+{
+    (x.high > y.high) | ((x.high == y.high) & (x.low >= y.low))
+}
+
+/// Whether the one ramp to the target's speed is over at the time `time`.
+#[inline(always)]
+#[total]
+fn ramp_over<level l>(p: &Plain, time: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Is-late time × specs.Upto 14 time }
+    ensures over { result ≡ true → specs.Plain-Over p.now time }
+{
+    // 1 + 2^-50 and 2^-440.
+    by(p.a, time) > fused(1.0000000000000009, size(minus(p.vf, p.v0)), 3.522101828684134e-133)
+}
+
+/// The end of the times in which the joint cannot arrive, if `time` and the number before it are among them.
+#[inline(never)]
+#[total]
+pub fn blocked<level l>(p: &Plain, time: f64) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Is-late time }
+    ensures skips { (r : _) → result ≡ Some r → specs.Is-late r × specs.Plain-Skips p.now time r }
+{
+    let one = (p.v0 > 0.0) & (p.vf > 0.0);
+    if !(one | ((p.v0 < 0.0) & (p.vf < 0.0))) | !((time >= LEAST) & (time < 1e4)) {
+        return None;
+    }
+    let g = add(p.half, if one { opposite(p.ad) } else { p.ad });
+    // A narrower gap is not worth it: next to 0 the root of g is known less well.
+    if !(g.high > by(CLEAR, p.half.high)) {
+        return None;
+    }
+    let r = sqrt(g);
+    let speeds = two_sum(size(p.v0), size(p.vf));
+    let first = over(subtract(speeds, twofold(r)), p.a);
+    let last = over(add(speeds, twofold(r)), p.a);
+    let before = f64::from_bits(time.to_bits().wrapping_sub(1));
+    if !ramp_over(p, before) {
+        return None;
+    }
+    let hair = by(CLEAR, last.high);
+    if (minus(before, first.high) > sum(hair, size(first.low))) & (minus(last.high, time) > sum(hair, size(last.low))) { cover(last) } else { None }
+}
+
+/// All times the acceleration a: the whole time, the two ramps to and from the speed w, what they leave of the time, and twice what the way
+/// lacks to the target.
+#[derive(Copy, Clone, Drop)]
+pub struct Left {
+    pub whole: Pair,
+    pub up: Pair,
+    pub down: Pair,
+    pub rest: Pair,
+    pub miss: Pair,
+}
+
+/// x^2, with the sign of the number that x is the size of.
+#[inline(always)]
+#[total]
+fn bent(x: Pair, down: bool) -> Pair
+    requires { specs.Within 490 x }
+    ensures bent { specs.Bent x down result }
+{
+    let y = multiply(x, x);
+    if down { opposite(y) } else { y }
+}
+
+#[inline(always)]
+#[total]
+fn left(p: &Plain, time: f64, w: f64) -> Left
+    requires { specs.Sane p.now × specs.Lasts time × specs.Sizes w }
+    ensures left { specs.Plain-Left p.now time w result }
+{
+    let up = two_sum(w, -p.v0);
+    let down = two_sum(w, -p.vf);
+    let (rise, fall) = (up.high < 0.0, down.high < 0.0);
+    let up = if rise { opposite(up) } else { up };
+    let down = if fall { opposite(down) } else { down };
+    let whole = two_prod(p.a, time);
+    let rest = subtract(whole, add(up, down));
+    let miss = add(twofold(subtract(p.ad, times(whole, w))), add(bent(up, rise), bent(down, fall)));
+    Left { whole, up, down, rest, miss }
+}
+
+/// Whether the ramps leave a time that is surely not negative.
+#[inline(always)]
+#[total]
+fn fits(r: &Left) -> bool
+    requires { specs.Plain-Roomy r.now }
+    ensures fits {
+        (p : _) (t : _) (w : _) → specs.Sane p → specs.Lasts t → specs.Sizes w → specs.Plain-Left p t w r.now → result ≡ true
+        → specs.Plain-Fits p t w
+    }
+{
+    (r.rest.high > by(HAIR, r.whole.high)) | (((r.up.high == 0.0) | (r.down.high == 0.0)) && not_less(r.whole, if r.up.high == 0.0 { r.down } else { r.up }))
+}
+
+/// Whether the joint, with the speed w between two full ramps, arrives in the time `time`.
+#[inline(always)]
+#[total]
+fn arrives<level l>(p: &Plain, time: f64, w: f64, r: &Left) -> bool
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Lasts time × specs.Sizes w × specs.Plain-Left p.now time w r.now }
+    ensures arrives { result ≡ true → specs.Plain-Arrives p.now time w }
+{
+    if !fits(r) | !(size(w) <= p.top) {
+        return false;
+    }
+    // 15/16 of the table's row, which is 2^-53 of these speeds, twice as `miss` is.
+    let speeds = sum(fused(2.0, r.up.high, size(p.v0)), size(p.vf));
+    size(r.miss.high) <= by(by(2.0816681711721685e-16, r.whole.high), speeds)
+}
+
+/// A speed between two full ramps with which the joint arrives in the time `time`.
+#[inline(always)]
+pub fn speed<level l>(p: &Plain, time: f64) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Is-late time }
+    ensures arrives { (w : _) → result ≡ Some w → specs.Plain-Arrives p.now time w }
+{
+    if !(sound(time) & (time >= 0.0)) {
+        return None;
+    }
+    let w = speed_in(p, time);
+    if !sound(w) {
+        return None;
+    }
+    let r = left(p, time, w);
+    if arrives(p, time, w, &r) {
+        return Some(w);
+    }
+    // One step nearer, or next to its own least time its one ramp.
+    let near = nearer(p, w, &(r.rest, Pair { high: 0.5 * r.miss.high, low: 0.0 }));
+    if sound(near) && arrives(p, time, near, &left(p, time, near)) {
+        Some(near)
+    } else if arrives(p, time, p.vf, &left(p, time, p.vf)) {
+        Some(p.vf)
+    } else if arrives(p, time, p.v0, &left(p, time, p.v0)) {
+        Some(p.v0)
+    } else {
+        None
+    }
+}
+
+/// Whether the joint lands with this speed.
+pub fn lands(p: &Plain, time: f64, w: f64) -> bool {
+    sound(w) && arrives(p, time, w, &left(p, time, w))
+}
+
+/// Which clauses a joint of a group breaks, for the tests.
+pub fn strays(q: &Joint, own: &Turn, other: &Turn) -> u32 {
+    let Ok(p) = accept(&q.current, &q.target, &q.limits) else {
+        return 256;
+    };
+    let lasts = if other.time == own.time { 0 } else { LASTS };
+    if !sound(other.w) | !(sound(other.time) & (other.time >= 0.0)) {
+        return KEEPS;
+    }
+    let r = left(&p, other.time, other.w);
+    lasts | if arrives(&p, other.time, other.w, &r) { 0 } else if !fits(&r) | (size(other.w) > p.top) { KEEPS } else { LANDS }
+}
