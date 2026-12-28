@@ -11,15 +11,15 @@ use crate::group::{apart_at, spanned, whole_at};
 use crate::group_answer::{gentle, need, settle, settled};
 use crate::group_check::{Move, around, fair, halves, lasting, misses, one_ramp, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
-use crate::near::{CORNERS, EDGE, balanced, beside, gain, missing, moved, polish, pulse, taken};
+use crate::near::{CORNERS, EDGE, balanced, beside, gain, held, missing, moved, polish, pulse, stretches, taken};
 use crate::one_answer::{closer, guess, length, words};
-use crate::one_check::{Stretch, errors, gap, least, turned};
+use crate::one_check::{Stretch, errors, least, turned};
 use crate::search::Comes;
 use crate::twice::{max, min};
 
-/// In both directions two for the ramp, two for the first level, the pulse, six that balance what is allowed or use it, and for each of five
+/// In both directions two for the ramp, two for the first level, the pulse, six that balance what is allowed or use it, and for each of seven
 /// stretches two and four for a moved target; and going on at the same speed.
-const EACH: usize = 83;
+const EACH: usize = 107;
 
 /// A motion with which a joint may arrive first, and its time in seconds.
 #[derive(Copy, Clone, Drop)]
@@ -133,21 +133,34 @@ pub fn steep(s: &Sums, v: &View, q: &Row) -> bool {
     !(gain(v, q, may, twice) <= 1e-12 * long)
 }
 
-/// The fastest motions to the target moved by nearly what is allowed, where that is worth more than the tolerance on the time.
+/// The fastest motions of this stretch to the corners of what is allowed. The row grows with the time, so the corners of a motion
+/// that lasts another time are looked for again.
 #[inline(never)]
-fn sooner(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, may: f64, twice: f64) {
+fn corners(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, row: &Row) {
+    let own = view(s, down);
     for (speed, way) in CORNERS {
-        let t = moved(s, EDGE * speed * may, EDGE * way * twice);
-        let v = view(&t, down);
-        let mut root = guess(&v, t.speed.high, at);
-        let mut time = least(&t, &v, at, &root);
-        if time.is_none() {
-            root = closer(&t, &v, &root);
-            time = least(&t, &v, at, &root);
+        let mut long = taken(row).high - (own.b - own.f);
+        let mut peaks = (row.p, row.z);
+        for _ in 0..3 {
+            let (may, twice) = errors(s, peaks.0, peaks.1, 0.0, long, true);
+            let t = moved(s, held(s, EDGE * speed * may), EDGE * way * twice);
+            let v = view(&t, down);
+            let mut root = guess(&v, t.speed.high, at);
+            if least(&t, &v, at, &root).is_none() {
+                root = closer(&t, &v, &root);
+            }
+            let q = words(&v, t.speed.high, &root, exactly(length(&v, t.speed.high, &root)));
+            let q = if min(q.p, q.z) < 0.0 { Row { c: 0.0, ..q } } else { q };
+            let q = polish(&exact(&t, &v), &v, &q, true);
+            let now = taken(&q).high - (v.b - v.f);
+            let same = (now - long).abs() <= 0.01 * long;
+            if !same & (now > 0.0) {
+                (long, peaks) = (now, (q.p, q.z));
+                continue;
+            }
+            f.take(s, &own, turned(own.back != v.back, &q), None);
+            break;
         }
-        let row = words(&v, t.speed.high, &root, time.unwrap_or(exactly(length(&v, t.speed.high, &root))));
-        let mine = view(s, down);
-        f.take(s, &mine, turned(mine.back != v.back, &row), None);
     }
 }
 
@@ -155,38 +168,32 @@ fn sooner(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, may: f64, twice: f
 fn firsts(s: &Sums, f: &mut Firsts) {
     f.n = 0;
     let speed = s.speed.high;
+    let tie = beside(s, true);
     for down in [false, true] {
         let v = view(s, down);
         let e = exact(s, &v);
         let ramp = Row { p: max(v.b, v.f), z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
         f.all(s, &e, &v, ramp, true, None);
         f.take(s, &v, pulse(s, &v), None);
-        if beside(s, true) {
+        if tie {
             for row in balanced(s, &v, true).into_iter().flatten() {
                 f.take(s, &v, row, None);
             }
         }
         let (p, h) = peak(&v, -v.f);
         f.all(s, &e, &v, Row { p, z: -v.f, h, k: 0.0, c: 0.0 }, false, None);
-        let g = gap(&v);
-        let mut last = f64::NAN;
-        for from in [-v.f, g, -g, 0.0, v.cap] {
-            if (from >= -v.f) & (from != last) {
-                last = from;
-                let at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: true };
-                let mut root = guess(&v, speed, &at);
-                let mut time = least(s, &v, &at, &root);
-                if time.is_none() {
-                    root = closer(s, &v, &root);
-                    time = least(s, &v, &at, &root);
-                }
-                let sum = time.unwrap_or(exactly(length(&v, speed, &root)));
-                let row = words(&v, speed, &root, sum);
-                f.all(s, &e, &v, row, true, Some(sum));
-                if steep(s, &v, &row) {
-                    let (may, twice) = errors(s, row.p, row.z, 0.0, sum.high - (v.b - v.f), true);
-                    sooner(f, s, down, &at, may, twice);
-                }
+        for at in stretches(s, &v, true).into_iter().flatten() {
+            let mut root = guess(&v, speed, &at);
+            let mut time = least(s, &v, &at, &root);
+            if time.is_none() {
+                root = closer(s, &v, &root);
+                time = least(s, &v, &at, &root);
+            }
+            let sum = time.unwrap_or(exactly(length(&v, speed, &root)));
+            let row = words(&v, speed, &root, sum);
+            f.all(s, &e, &v, row, true, Some(sum));
+            if tie | time.is_none() || steep(s, &v, &row) {
+                corners(f, s, down, &at, &row);
             }
         }
     }
