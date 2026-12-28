@@ -5,11 +5,13 @@ mod InUnits ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use false, true
 from Rattle.fast.crate.proofs.Motions.Crosses use known_mul, known_neg, known_rat, Rational
 from Rattle.fast.crate.proofs.Motions.Frame use i0, inverse_of, j0, paced_in, paced_out
-from Rattle.fast.crate.proofs.Motions.Listing use nothing_earlier
+from Rattle.fast.crate.proofs.Motions.Listing use fast_side, Given, nothing_earlier, slow_side
+from Rattle.fast.crate.proofs.Motions.Passing use compare
 from Rattle.fast.crate.proofs.Motions.Peaks use Enough, ends_at, farthest_way, fastest, from_b, from_f, held, hold, hold0, lasts, peak, under_limit
 from Rattle.fast.crate.proofs.Motions.Seat use above_or_below
+from Rattle.fast.crate.proofs.Motions.Swept use split
 from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.Goals.Listed use Box, furthest, Inside, Listed, nearest, Target, Unlisted, Window-of
+from Rattle.fast.specs.Goals.Listed use Box, furthest, Inside, Listed, Listed-from, nearest, Shut, Takes-to, Target, Unlisted, Window-of
 from Rattle.fast.specs.Lemmas.Levels use sized
 from Rattle.fast.specs.One use Sound
 from Rattle.position_jerk_general.specs.Contract use real
@@ -24,9 +26,9 @@ from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ri
 from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Field.FieldLaws use not-lt_of_≤, rat-pos, ≤_of_<, ≤_of_not-lt, <_of_<_of_≤
-from reals.Solver.Order use mul_cancel
+from reals.Field.CompleteField use max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right, not-lt_of_≤, rat-pos, ≤_of_<, ≤_of_not-lt, ≤_of_not-≤, <_of_<_of_≤
+from reals.Solver.Order use max-≤, ≤-max_left, ≤-max_right
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 from Prim.Native.Nat use ◌^◌
@@ -111,8 +113,8 @@ mod _ (q : Ask) (sound : Sound q) where
   some_a : 𝟘 < a
   some_a = <_of_<_of_≤ _ _ _ (rat-pos ℝ (1 // (2 ^ 20)) (//_pos 1 (2 ^ 20) omega omega)) (rat_mono _ _ sound.1.0)
 
-  mod _ (B : Box) (window : Window-of q B) (T : ℝ) (unlisted : Unlisted q B T) (x w s : ℝ)
-        (path : Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) s) (inside : Inside B s x w) (early : s < T) where
+  mod _ (B : Box) (window : Window-of q B) (o T : ℝ) (unlisted : Unlisted q B o T) (x w s : ℝ)
+        (path : Takes-to q s x w) (inside : Inside B s x w) (early : s < T) where
 
     abbrev i : ℝ
     i = (inverse_of q sound).0
@@ -181,37 +183,47 @@ mod _ (q : Ask) (sound : Sound q) where
         | inr h ↦ inl (lin h (reify atom) unfold follows in tt)
       ]
 
-    contradiction : ⊥
-    contradiction =
+    after : (O t : ℝ) → j * o ≤ O → O ≤ t → o ≤ i * t
+    after O t jo ot = lin (jo ✕ i' & ot ✕ i' & multiple o (of_≡ inverse)) (reify atom) unfold follows in tt
+
+    abbrev Kept : ℝ → Type 1
+    Kept O =
+        Given u b f v a (real B.slow * j) (real B.fast * j) (real B.near * (j * j)) (real B.near-pace * j) (real B.far * (j * j)) (real B.far-pace * j)
+          O (j * s) (x * (j * j)) (w * j)
+
+    -- The scaled motions from the time O on.
+    given : (O : ℝ) → j * o ≤ O → O ≤ j * s → Enough u b f a O → Kept O
+    given O jo os enough =
         let (slow, fast, near, far) = inside in
         let moved = subst (λ z. Motion (x * (j * j)) u b (w * j) f z a 𝟙 (j * s)) (ring (reify atom) (unfold alike in tt))
               (rename _ _ _ _ _ _ _ _ _ _ (j * real q.v) a 𝟙 (j * s) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) refl
                 (ring (reify atom) (unfold alike in tt)) refl (paced_in q sound i inverse x w s path)) in
-        nothing_earlier u b f v a (real B.slow * j) (real B.fast * j) (real B.near * (j * j)) (real B.near-pace * j) (real B.far * (j * j)) (real B.far-pace * j)
-          (j * s) (x * (j * j)) (w * j) (record {
+        record {
             ku = known q.u; kb = known_rat q.b; kf = known_rat q.f; ka = known_rat q.a; k1 = known B.slow; k2 = known B.fast;
             kp1 = known' B.near; kq1 = known B.near-pace; kp2 = known' B.far; kq2 = known B.far-pace;
             a_pos = some_a; start = start; sb = above_or_below q.b; sf = sign q.f; calm = calm; path = moved;
             slow = lin (slow ✕ j') (reify atom) unfold follows in tt; fast = lin (fast ✕ j') (reify atom) unfold follows in tt;
             near = lin (near ✕ j' ✕ j') (reify atom) unfold follows in tt; far = lin (far ✕ j' ✕ j') (reify atom) unfold follows in tt;
-            opens = lin (rat_mono _ _ window.2 ✕ j' ✕ j') (reify atom) unfold follows in tt;
-            corner = λ t ts m. no_later t ts (unlisted.0 (i * t) (to_corner (real B.near) (real B.near-pace) (real B.fast) t m));
-            corner' = λ t ts m. no_later t ts (unlisted.1 (i * t) (to_corner (real B.far) (real B.far-pace) (real B.slow) t m));
-            up = λ t e ts h1 h2 h3 h4.
+            first = enough; later = os; opens = lin (rat_mono _ _ window.2 ✕ j' ✕ j') (reify atom) unfold follows in tt;
+            corner = λ t ot ts m. no_later t ts (unlisted.0 (i * t) (after O t jo ot) (to_corner (real B.near) (real B.near-pace) (real B.fast) t m));
+            corner' = λ t ot ts m. no_later t ts (unlisted.1 (i * t) (after O t jo ot) (to_corner (real B.far) (real B.far-pace) (real B.slow) t m));
+            up = λ t ot ts h1 h2 h3 h4.
+              let e : Enough u b f a t = (≤_trans _ _ _ enough.0 ot, ≤_trans _ _ _ enough.1 ot) in
               let speed = fastest u b f a t in
               let way = farthest_way u b f a t in
-              no_later t ts (unlisted.2 false (peak u b f a t) (hold u b f a t) (i * t) (way * (i * i)) (speed * i)
+              no_later t ts (unlisted.2 false (peak u b f a t) (hold u b f a t) (i * t) (way * (i * i)) (speed * i) (after O t jo ot)
                 (from_b u b f a limits.1 limits.3 t e, from_f u b f a limits.1 limits.3 t e, under_limit u b f a t, hold0 u b f a limits.1 limits.3 t e,
                   held u b f a limits.1 limits.3 t e, to_≡ (lin (multiple t (of_≡ inverse) & of_≡ (lasts u b f a limits.1 limits.3 t e)) (reify atom) unfold follows in tt),
                   unscaled speed ∙ sym (ends_at u b f a limits.1 limits.3 t e), unscaled' way)
                 (scaled _ _ h1, scaled' _ _ h2, line_out _ _ t way h3, line_out' _ _ t way h4));
-            down = λ t e ts h1 h2 h3 h4.
+            down = λ t ot ts h1 h2 h3 h4.
+              let e : Enough u b f a t = (≤_trans _ _ _ enough.0 ot, ≤_trans _ _ _ enough.1 ot) in
               let speed = fastest (neg u) (neg b) (neg f) a t in
               let way = farthest_way (neg u) (neg b) (neg f) a t in
               let nb : neg b ≤ a = lin limits.0 (reify atom) unfold follows in tt in
               let nf : neg f ≤ a = lin limits.2 (reify atom) unfold follows in tt in
               let e' : Enough (neg u) (neg b) (neg f) a t = (lin e.1 (reify atom) unfold follows in tt, lin e.0 (reify atom) unfold follows in tt) in
-              no_later t ts (unlisted.2 true (peak (neg u) (neg b) (neg f) a t) (hold (neg u) (neg b) (neg f) a t) (i * t) (neg way * (i * i)) (neg speed * i)
+              no_later t ts (unlisted.2 true (peak (neg u) (neg b) (neg f) a t) (hold (neg u) (neg b) (neg f) a t) (i * t) (neg way * (i * i)) (neg speed * i) (after O t jo ot)
                 (from_b (neg u) (neg b) (neg f) a nb nf t e', from_f (neg u) (neg b) (neg f) a nb nf t e', under_limit (neg u) (neg b) (neg f) a t,
                   hold0 (neg u) (neg b) (neg f) a nb nf t e', held (neg u) (neg b) (neg f) a nb nf t e',
                   to_≡ (lin (multiple t (of_≡ inverse) & of_≡ (lasts (neg u) (neg b) (neg f) a nb nf t e')) (reify atom) unfold follows in tt),
@@ -219,8 +231,61 @@ mod _ (q : Ask) (sound : Sound q) where
                   to_≡ (lin (of_≡ (unscaled' (neg way))) (reify atom) unfold follows in tt))
                 (scaled _ _ (lin h2 (reify atom) unfold follows in tt), scaled' _ _ (lin h1 (reify atom) unfold follows in tt),
                   line_out _ _ t (neg way) (lin h4 (reify atom) unfold follows in tt), line_out' _ _ t (neg way) (lin h3 (reify atom) unfold follows in tt)));
-          })
+        }
+
+    -- The least time in which the acceleration can change from b to f.
+    abbrev shortest : ℝ
+    shortest = max (f - b) (b - f)
+
+    enough_from : (t : ℝ) → shortest ≤ t → Enough u b f a t
+    enough_from t h = (≤_trans _ _ _ (≤-max_left ℝ_algebra _ _) h, ≤_trans _ _ _ (≤-max_right ℝ_algebra _ _) h)
+
+    lasts_so : shortest ≤ j * s
+    lasts_so =
+        let k = path.10 𝟘 s (≤_refl _) path.3 (≤_refl _) in
+        max-≤ ℝ_algebra _ _ _ (lin (k.1 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt)
+          (lin (k.0 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt)
+
+    from_shortest : j * o ≤ shortest → ⊥
+    from_shortest jo =
+        nothing_earlier u b f v a _ _ _ _ _ _ shortest (j * s) (x * (j * j)) (w * j) (given shortest jo lasts_so (enough_from shortest (≤_refl _)))
+          (elim (compare b f (known_rat q.b) (known_rat q.f)) [
+            | inl bf ↦ inl (max-eq_left ℝ _ _ (lin bf (reify atom) unfold follows in tt))
+            | inr fb ↦ inr (max-eq_right ℝ _ _ (lin (≤_of_< _ _ fb) (reify atom) unfold follows in tt))
+          ])
+
+    -- A scaled motion of the time j o as one of the request.
+    at_first : (D y : ℝ) → Motion D u b y f v a 𝟙 (j * o) → Takes-to q o (D * (i * i)) (y * i)
+    at_first D y m =
+        subst (λ t. Takes-to q t (D * (i * i)) (y * i)) (to_≡ (lin (multiple o (of_≡ inverse)) (reify atom) unfold follows in tt))
+          (paced_out q sound i inverse _ _ (j * o)
+            (subst (λ z. Motion (j * j * (D * (i * i))) (j * real q.u) b (j * (y * i)) f z a 𝟙 (j * o)) (ring (reify atom) (unfold alike in tt))
+              (rename _ _ _ _ _ _ _ _ _ _ v a 𝟙 (j * o) (to_≡ (lin (of_≡ (unscaled' D)) (reify atom) unfold follows in tt)) (ring (reify atom) (unfold alike in tt)) refl
+                (to_≡ (lin (of_≡ (unscaled y)) (reify atom) unfold follows in tt)) refl m)))
+
+    line_first : (p r D : ℝ) → p * (j * j) + r * j * (j * o) ≤ D → p + r * o ≤ D * (i * i)
+    line_first p r D h = lin (line_out p r (j * o) D h & multiple (r * o) (of_≡ inverse)) (reify atom) unfold follows in tt
+
+    line_first' : (p r D : ℝ) → D ≤ p * (j * j) + r * j * (j * o) → D * (i * i) ≤ p + r * o
+    line_first' p r D h = lin (line_out' p r (j * o) D h & multiple (r * o) (of_≡ inverse)) (reify atom) unfold follows in tt
+
+    contradiction : o ≤ s → Shut q B o → ⊥
+    contradiction os shut = split (shortest ≤ j * o)
+        (λ late.
+          let G = given (j * o) (≤_refl _) (lin (os ✕ j') (reify atom) unfold follows in tt) (enough_from (j * o) late) in
+          elim shut [
+            | inl short ↦ fast_side u b f v a _ _ _ _ _ _ (j * o) (j * s) (x * (j * j)) (w * j) G (λ D y m h k near.
+                short _ _ (at_first D y m) (scaled _ _ h) (scaled' _ _ k) (line_first _ _ D near))
+            | inr past ↦ slow_side u b f v a _ _ _ _ _ _ (j * o) (j * s) (x * (j * j)) (w * j) G (λ D y m h k far.
+                past _ _ (at_first D y m) (scaled _ _ h) (scaled' _ _ k) (line_first' _ _ D far))
+          ])
+        (λ soon. from_shortest (≤_of_not-≤ _ _ soon))
 
 pub listed : Listed
 listed q B T sound window unlisted x w s path inside =
-    ≤_of_not-lt _ _ (λ early. contradiction q sound B window T unlisted x w s path inside early)
+    ≤_of_not-lt _ _ (λ early. from_shortest q sound B window 𝟘 T unlisted x w s path inside early
+      (lin (≤-max_left ℝ_algebra (real q.f - real q.b) (real q.b - real q.f) & ≤-max_right ℝ_algebra (real q.f - real q.b) (real q.b - real q.f)) (reify atom) unfold follows in tt))
+
+pub listed_from : Listed-from
+listed_from q B o T sound window shut unlisted x w s os path inside =
+    ≤_of_not-lt _ _ (λ early. contradiction q sound B window o T unlisted x w s path inside early os shut)
