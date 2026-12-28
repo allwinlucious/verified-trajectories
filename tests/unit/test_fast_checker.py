@@ -84,6 +84,16 @@ class FastChecker(unittest.TestCase):
             with patch.object(check_fast, "planned", lambda planner, asked: (0, answers)):
                 self.assertEqual(judged(None, [still] * 2, F(0))[0], said, "the times are the same words")
 
+    def test_no_answer_takes_more_than_7000_s(self):
+        for long, said in ((7000, "right"), (7001, "wrong")):
+            given = (0.0, 1.0, 0.0, float(long), 1.0, 0.0, 2.0, 1.0, 1.0)
+            row = check_fast_group.Row(0, 0, 0, 0, long)
+            move = check_fast_group.Move(long, 1, 1, row, row, 0, 2)
+            with patch.object(check_fast, "planned", lambda planner, asked: (0, [(check_fast.joint(given), move)] * 2)):
+                self.assertEqual(judged(None, [given] * 2, F(long))[0], said)
+            with patch.object(check_fast, "planned", lambda planner, asked: (0, [(None, words(0, 0, 0, 0, long))])):
+                self.assertEqual(judged(None, [given], F(long))[0], said)
+
     def test_both_motions_of_a_mix_keep_the_limits(self):
         row = check_fast_group.Row(1, 1, 0, 0, 0)
         still = check_fast_group.Move(4, 1, .5, row, row, 0, 2)
