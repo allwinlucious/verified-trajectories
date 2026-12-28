@@ -4,6 +4,8 @@
 //! certain: such a motion is over before the time of the group, or it ends away from the target, by more than twice the table's row and the
 //! errors made here. In the units of the check, in which the jerk limit is 1.
 
+use pairs::once::{fused, minus, size as abs};
+
 use crate::level::Sums;
 use crate::twice::max;
 
@@ -13,6 +15,7 @@ const ENDS: f64 = 1.7763568394002505e-15; // 2^-49
 const ROUND: f64 = 4.440892098500626e-16; // 2^-51
 const LEAST: f64 = 1e-140; // for what underflows
 const BEFORE: f64 = 0.9999999999999964; // 1 - 2^-48
+const AFTER: f64 = 1.0000000000000036; // 1 + 2^-48
 
 /// The size that the row counts, times the square of the time.
 #[inline(always)]
@@ -44,8 +47,8 @@ pub fn single_gone<level l>(s: &Sums, span: f64) -> bool
     ensures gone { result ≡ true → specs.Single-gone s.now span }
 {
     let (u, w, b, f) = (s.u.high, s.w.high, s.a0, s.af);
-    let time = (f - b).abs();
-    if time < BEFORE * span {
+    let time = abs(minus(f, b));
+    if fused(AFTER, time, LEAST) < span {
         return true;
     }
     let bent = (b.abs() + f.abs()) * time;
@@ -88,6 +91,17 @@ fn turn_gone(s: &Sums, span: f64, side: f64) -> bool {
     away(s, time, side * x2, 2.0 * ROUND * speeds * time + 4.0 * hair * turning)
 }
 
+/// The shortest motion of all, in whichever direction it turns.
+#[inline(always)]
+#[total]
+pub fn turned_gone<level l>(s: &Sums, span: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures gone { result ≡ true → specs.Turned-gone s.now span }
+{
+    turn_gone(s, span, 1.0) && turn_gone(s, span, -1.0)
+}
+
 /// Both.
 #[inline(always)]
 #[total]
@@ -96,5 +110,5 @@ pub fn gone<level l>(s: &Sums, span: f64) -> bool
     requires { specs.Held s.now }
     ensures gone { result ≡ true → specs.Short-gone s.now span }
 {
-    single_gone(s, span) && turn_gone(s, span, 1.0) && turn_gone(s, span, -1.0)
+    single_gone(s, span) && turned_gone(s, span)
 }
