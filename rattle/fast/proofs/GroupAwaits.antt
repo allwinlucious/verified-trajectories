@@ -1,7 +1,9 @@
 -- A joint that waits past the last level: where both peaks are held or it cruises, the first motion of the levels past there that ends at
 -- the target is the first of all from then on.
 from Rattle.position_jerk_general.specs.Lemmas.Best use saturated
-from Rattle.position_jerk_general.specs.Lemmas.Level use area, farthest, high, Level, time, wanted
+from Rattle.position_jerk_general.specs.Lemmas.Level use area, farthest, high, opposed, Level, time, wanted
+from Rattle.position_jerk_general.specs.Lemmas.Place use placed
+from Rattle.position_jerk_general.specs.Lemmas.Profile use longer
 from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
 from Rattle.position_jerk_general.specs.Motion use Motion
 from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
@@ -212,3 +214,76 @@ mod _ (l r a v b f x : ℝ) (A : 𝟘 < a) (V : 𝟘 < v) (lr : l ≤ r) (ba : b
             ]
           | inr (z0, top') ↦ limited z0 top'
         ])
+
+  -- A higher level lasts at least as long.
+  pub longer_level : (p h z k p' h' z' k' : ℝ) → Level l r a p h z k → Level l r a p' h' z' k' → z + k ≤ z' + k' → time p h z k ≤ time p' h' z' k'
+  longer_level p h z k p' h' z' k' L L' le =
+      let (_, _, _, _, za, k0, _, ek, _) = L in
+      let (_, _, _, _, za', k0', _, ek', _) = L' in
+      let last : z ≤ z' = classical (a ≤ z') _ _ (λ top. ≤_trans _ _ _ za top)
+            (λ low. let none = unheld z' k' low ek' in lin (le & none & k0) (reify atom) unfold follows in tt) in
+      let rest : k ≤ k' = classical (a ≤ z) _ _ (λ top. lin (le & top & za') (reify atom) unfold follows in tt)
+            (λ low. ≤_trans _ _ _ (unheld z k low ek) k0') in
+      longer l r a A lr p h z k p' h' z' k' L L' last rest
+
+  -- Each time after that of a level with room for the ends has such a level, whose way is at least that of any motion of the time.
+  leveled_after : (X p0 h0 z0 k0 : ℝ) → Level l r a p0 h0 z0 k0 → b ≤ p0 → neg f ≤ z0 → time p0 h0 z0 k0 + f - b < X → Arrives l r a v b f x X
+      → (x' y' : ℝ) → ((p h z k : ℝ) → Level l r a p h z k → b ≤ p → neg f ≤ z → X ≡ time p h z k + f - b → x ≤ two * area l r p h z k → x' ≤ y') → x' ≤ y'
+  leveled_after X p0 h0 z0 k0 L0 bp0 fz0 before (d, u, w, path, el, er, ex) x' y' each =
+      let arrives : Arrives l r a v b f x X = (d, u, w, path, el, er, ex) in
+      let given : (p h z k : ℝ) → Level l r a p h z k → b ≤ p → neg f ≤ z → X ≡ time p h z k + f - b → x' ≤ y' =
+            λ p h z k L bp fz et. each p h z k L bp fz et (level_most X p h z k arrives L bp fz et) in
+      let of_side : (𝟘 ≤ b) ⊎ (𝟘 ≤ f) → x' ≤ y' = λ side.
+            placed d u b w f v a X path (lin (lr & of_≡ el & of_≡ er) (reify atom) unfold follows in tt) (λ _. side) A x' y' (λ p h z k (L, bp, fz, et).
+              given p h z k (subst (λ y. Level y r a p h z k) el (subst (λ y. Level (u - ½ * b * b) y a p h z k) er L)) bp fz et) in
+      let of_room : (r ≤ l → ⊥) → x' ≤ y' = λ room.
+            placed d u b w f v a X path (lin (lr & of_≡ el & of_≡ er) (reify atom) unfold follows in tt)
+              (λ bad. absurd (room (lin (bad & of_≡ el & of_≡ er) (reify atom) unfold follows in tt))) A x' y' (λ p h z k (L, bp, fz, et).
+              given p h z k (subst (λ y. Level y r a p h z k) el (subst (λ y. Level (u - ½ * b * b) y a p h z k) er L)) bp fz et) in
+      classical (𝟘 ≤ b) x' y' (λ h. of_side (inl h)) (λ low. classical (r ≤ l) x' y' (λ rl.
+        -- Both peaks are the same.
+        let g = ½ * (X + b - f) in
+        let later : (p h z k : ℝ) → Level l r a p h z k → X ≡ time p h z k + f - b → 𝟘 ≤ p → neg f ≤ z = λ p h z k L et p'.
+              classical (neg f ≤ z) _ _ (λ h. h) (λ bad.
+                let below : z ≤ z0 = lin (≤_of_not-≤ _ _ bad & fz0) (reify atom) unfold follows in tt in
+                let k1 : k ≤ k0 = classical (a ≤ z) _ _
+                      (λ az. absurd (bad (lin (az & fa) (reify atom) unfold follows in tt)))
+                      (λ az. ≤_trans _ _ _ (unheld z k az L.7) L0.5) in
+                absurd (not-lt_of_≤ _ _ (lin (longer l r a A lr p h z k p0 h0 z0 k0 L L0 below k1 & of_≡ et) (reify atom) unfold follows in tt) before)) in
+        let g0 : 𝟘 ≤ g = lin (≤_of_< _ _ before & L0.0 & L0.2 & L0.5 & opposed l r a p0 h0 z0 k0 lr L0) (reify atom) unfold follows in tt in
+        let same : l ≡ r = ≤_antisymm _ _ lr rl in
+        classical (g ≤ two * a) x' y'
+          (λ free.
+            let half = ½ * g in
+            let L : Level l r a half 𝟘 half 𝟘 =
+                  (lin g0 (reify atom) unfold follows in tt, lin free (reify atom) unfold follows in tt, ≤_refl _, lin (g0 & a0) (reify atom) unfold follows in tt,
+                   lin free (reify atom) unfold follows in tt, ≤_refl _, ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt),
+                   to_≡ (lin (of_≡ same) (reify atom) unfold follows in tt)) in
+            let et : X ≡ time half 𝟘 half 𝟘 + f - b = ring (reify atom) (unfold alike in tt) in
+            given half 𝟘 half 𝟘 L (lin (≤_of_not-≤ _ _ low & g0) (reify atom) unfold follows in tt) (later half 𝟘 half 𝟘 L et L.0) et)
+          (λ held.
+            let h = g - two * a in
+            let h0' : 𝟘 ≤ h = lin (≤_of_not-≤ _ _ held) (reify atom) unfold follows in tt in
+            let L : Level l r a a h a h =
+                  (a0, ≤_refl _, h0', lin a0 (reify atom) unfold follows in tt, ≤_refl _, h0', refl, refl, to_≡ (lin (of_≡ same) (reify atom) unfold follows in tt)) in
+            given a h a h L ba fa (ring (reify atom) (unfold alike in tt))))
+        of_room)
+
+  -- Where no level between misses less than the target, the next motion of the levels is the first of all from then on.
+  pub after_level : (T X p h z k c p0 h0 z0 k0 : ℝ) → Level l r a p h z k → 𝟘 ≤ c → (c ≡ 𝟘) ⊎ ((𝟘 ≤ z) × (high r z k ≡ v))
+      → T + b - f ≡ time p h z k + c → two * (area l r p h z k + v * c) ≡ x
+      → Level l r a p0 h0 z0 k0 → b ≤ p0 → neg f ≤ z0 → time p0 h0 z0 k0 + f - b < X
+      → ((p' h' z' k' : ℝ) → Level l r a p' h' z' k' → b ≤ p' → neg f ≤ z' → z0 + k0 ≤ z' + k' → (z + k ≤ z' + k' → ⊥) → x ≤ two * area l r p' h' z' k' → ⊥)
+      → Arrives l r a v b f x X → T ≤ X
+  after_level T X p h z k c p0 h0 z0 k0 L c0 cruise et ex L0 bp0 fz0 before misses arrives =
+      leveled_after X p0 h0 z0 k0 L0 bp0 fz0 before arrives T X (λ p' h' z' k' L' bp fz eX far.
+        classical (z + k ≤ z' + k') T X
+          (λ past.
+            let long = longer_level p h z k p' h' z' k' L L' past in
+            elim cruise [
+              | inl none ↦ lin (long & of_≡ et & of_≡ eX & of_≡ none) (reify atom) unfold follows in tt
+              | inr (zz, top) ↦ cruise_first T X p h z k c L zz top et ex arrives (lin (long & of_≡ eX) (reify atom) unfold follows in tt)
+            ])
+          (λ notyet. classical (z0 + k0 ≤ z' + k') T X
+            (λ on. absurd (misses p' h' z' k' L' bp fz on notyet far))
+            (λ bad. absurd (not-lt_of_≤ _ _ (lin (longer_level p' h' z' k' p0 h0 z0 k0 L' L0 (≤_of_not-≤ _ _ bad) & of_≡ eX) (reify atom) unfold follows in tt) before))))

@@ -631,8 +631,50 @@ pub fn direction<level l>(s: &Sums, down: bool) -> Option<View>
     if same | (v.e > by(2e-15, s.mass)) { Some(v) } else { None }
 }
 
+/// Whether the level y surely has room for the first ramp: its first peak is not below b.
+#[inline(always)]
+#[total]
+fn roomy<level l>(s: &Sums, v: &View, y: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Upto 100 y }
+    ensures roomy { result ≡ true → specs.Leaves-room s.now v.now y }
+{
+    let square = by(v.b, v.b);
+    let loss = by(sum(square, s.mass), 3.552713678800501e-15); // 2^-48
+    (v.b <= 0.0) | (sum(square, loss) <= sum(by(y, y), v.e))
+}
+
+/// Whether the motion of the level y is surely over before `span`. A level takes at most 2 y + p + (y^2 + e) / p for its
+/// peaks, for any p up to the limit, and that is exact at its own first peak.
+#[inline(always)]
+#[total]
+fn outlasts<level l>(s: &Sums, v: &View, y: f64, p: f64, span: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Upto 100 y × specs.Upto 60 span }
+    ensures over { result ≡ true → specs.Over s.now v.now y span }
+{
+    if !((p >= 1e-60) & (p <= v.cap)) {
+        return false;
+    }
+    let square = sum(by(p, p), sum(by(y, y), v.e));
+    let left = minus(sum(span, v.b), sum(double(y), v.f));
+    let sizes = sum(sum(span, size(v.b)), sum(double(y), size(v.f)));
+    let loss = by(sum(sum(square, by(p, sizes)), s.mass), 3.552713678800501e-15); // 2^-48
+    sum(square, loss) <= by(p, left)
+}
+
+/// The levels from `from` on. They begin at 0 or above.
+#[inline(always)]
+fn levels_from(v: &View, from: f64) -> Stretch
+    ensures from { result ≡ specs.levels-from (specs.lesser from v.now.cap) }
+{
+    let from = if from <= v.cap { from } else { v.cap };
+    Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false }
+}
+
 /// Whether the joint, which cannot arrive at the level y, still cannot at any time from that level's up to those of the
-/// answer. The answer says in which direction and between which levels it arrives next.
+/// answer. The answer says in which direction and between which levels it arrives next. Below 0 the way of the levels may
+/// turn, and nothing is said.
 #[inline(always)]
 pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch)>
     where l >= 1, logic l
@@ -643,15 +685,15 @@ pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Str
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q r.0 }
 {
-    if !(y.abs() <= 1e60) {
+    if !((y >= 0.0) & (y <= v.cap) & (y >= -v.f) & (span.abs() <= 1e15)) {
         return None;
     }
-    let (p, h) = crate::level::peak(&v, y);
+    let (p, _) = crate::level::peak(&v, y);
+    if !roomy(s, &v, y) || !outlasts(s, &v, y, if p <= v.cap { p } else { v.cap }, span) {
+        return None;
+    }
     let (x, sure, _) = past(s, &v, y, false);
-    if !sure | (x < 0.0) | (2.0 * (p + y) + h + v.f - v.b + HAIR * (span + v.b.abs() + v.f.abs()) > span) {
-        return None;
-    }
-    Some(onward(s, v, y))
+    if sure & (x >= 0.0) { Some((v, levels_from(&v, y))) } else { None }
 }
 
 /// No motion that takes the time `span`, or less by one float, has more than this for its levels, times the limit of the
@@ -744,6 +786,54 @@ pub fn waits_past<level l>(s: &Sums, v: View, span: f64) -> Option<(View, Stretc
     }
 }
 
+/// Whether the levels before a gap are surely over before `span`: they take at most b + f - 2 t, where -t is the last.
+#[inline(always)]
+#[total]
+fn outlasts_gap<level l>(s: &Sums, v: &View, span: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Upto 60 span }
+    ensures over { result ≡ true → specs.Over-gap s.now v.now span }
+{
+    let sizes = sum(sum(size(v.b), size(v.f)), span);
+    let c = sum(minus(sum(v.b, v.f), span), by(sizes, 3.552713678800501e-15)); // 2^-48
+    let square = by(v.b, v.b);
+    let loss = by(sum(sum(square, v.e), s.mass), 3.552713678800501e-15);
+    (c <= 0.0) | (sum(sum(by(0.25, by(c, c)), v.e), loss) <= square)
+}
+
+/// The levels of one direction for a joint that has no motion at the time `span`, if they begin at 0 or above.
+#[inline(always)]
+fn waits_behind<level l>(s: &Sums, down: bool, span: f64) -> Option<(View, Stretch)>
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Upto 60 span }
+    ensures awaits {
+        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Fair t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
+    }
+    ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
+{
+    let Some(v) = direction(s, down) else {
+        return None;
+    };
+    let g = gap(&v);
+    if g > 0.0 {
+        if !outlasts_gap(s, &v, span) {
+            return None;
+        }
+        let (x, sure, _) = past(s, &v, g, true);
+        let behind = g + blur(s, g);
+        return if sure & (x >= 0.0) { Some((v, levels_from(&v, behind))) } else { None };
+    }
+    let first = -v.f;
+    if !(first >= 0.0) {
+        return None;
+    }
+    if !roomy(s, &v, first) {
+        return None;
+    }
+    let (x, sure, _) = past(s, &v, first, false);
+    if sure & (x >= 0.0) { Some((v, levels_from(&v, first))) } else { None }
+}
+
 /// The same for a time at which the joint has no motion at all, between the levels -g and g.
 #[inline(always)]
 pub fn waits_in_gap<level l>(s: &Sums, span: f64) -> Option<(View, Stretch)>
@@ -754,20 +844,11 @@ pub fn waits_in_gap<level l>(s: &Sums, span: f64) -> Option<(View, Stretch)>
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
 {
-    let one = view(s, s.a0 < 0.0);
-    let v = if gap(&one) > 0.0 { one } else { view(s, s.a0 >= 0.0) };
-    let g = gap(&v);
-    if !(g > 0.0) | (v.b - 2.0 * g + v.f + HAIR * (span + v.b.abs() + v.f.abs()) > span) {
+    if !(span.abs() <= 1e15) {
         return None;
     }
-    let (x, sure, _) = past(s, &v, g, true);
-    let behind = g + blur(s, g);
-    if !sure | !(behind.abs() <= 1e60) {
-        return None;
+    if let Some(found) = waits_behind(s, s.a0 < 0.0, span) {
+        return Some(found);
     }
-    if x >= 0.0 {
-        return Some(onward(s, v, behind));
-    }
-    let w = view(s, !v.down);
-    Some(onward(s, w, if w.back == v.back { v.f } else { behind }))
+    waits_behind(s, s.a0 >= 0.0, span)
 }
