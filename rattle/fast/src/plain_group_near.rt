@@ -14,15 +14,13 @@ use crate::search::Comes;
 /// Three for each of the ramp, going on at the same speed, and two in each direction.
 const EACH: usize = 18;
 
-/// A joint, and the times and speeds at which it may arrive first.
 #[derive(Copy, Clone, Drop)]
 pub struct Near {
     p: Plain,
-    list: Option<Firsts>,
 }
 
 #[derive(Copy, Clone, Drop)]
-struct Firsts {
+pub struct Firsts {
     all: [Turn; EACH],
     n: usize,
 }
@@ -47,8 +45,10 @@ impl Firsts {
     }
 }
 
-fn firsts(p: &Plain) -> Firsts {
-    let mut f = Firsts { all: [Turn { time: 0.0, w: 0.0 }; EACH], n: 0 };
+pub const EMPTY: Firsts = Firsts { all: [Turn { time: 0.0, w: 0.0 }; EACH], n: 0 };
+
+fn firsts(p: &Plain, f: &mut Firsts) {
+    f.n = 0;
     let change = two_sum(p.vf.max(p.v0), -p.vf.min(p.v0));
     f.take(over(change, p.a), p.vf);
     if (p.v0 == p.vf) & (p.v0 != 0.0) {
@@ -72,18 +72,13 @@ fn firsts(p: &Plain) -> Firsts {
         f.take(over(add(twice, ends), p.a), s * r.high);
         f.take(over(add(opposite(twice), ends), p.a), -s * r.high);
     }
-    f
 }
 
-/// A speed with which the joint lands after `time`: that of the quick way, that of a first arrival, and those next to it.
-fn arrives(p: &Plain, list: &mut Option<Firsts>, time: f64) -> Option<f64> {
+/// A speed with which the joint lands after `time`: that of a first arrival, and those next to it.
+fn arrives(p: &Plain, f: &Firsts, time: f64) -> Option<f64> {
     if time == 0.0 {
-        return if (p.v0 == p.vf) & (p.d.high == 0.0) { Some(p.v0) } else { None };
+        return None;
     }
-    if let Some(w) = speed(p, time) {
-        return Some(w);
-    }
-    let f = list.get_or_insert_with(|| firsts(p));
     for x in &f.all[..f.n] {
         if (x.time - time).abs() <= 1e-14 * time {
             for i in 0..9 {
@@ -124,25 +119,33 @@ fn solved(p: &Plain, time: f64, down: bool) -> Option<f64> {
 
 impl Near {
     pub fn new(p: &Plain) -> Near {
-        Near { p: *p, list: None }
+        Near { p: *p }
     }
 }
 
 impl Comes for Near {
     type Answer = Turn;
+    type List = Firsts;
 
-    fn lands(&mut self, time: f64) -> Option<Turn> {
-        match arrives(&self.p, &mut self.list, time) {
-            Some(w) => Some(Turn { time, w }),
-            None => None,
-        }
+    fn list(&self, out: &mut Firsts) {
+        firsts(&self.p, out);
     }
 
-    fn next(&mut self, time: f64, late: u64) -> f64 {
+    fn lands(&self, time: f64) -> Option<Turn> {
         let p = &self.p;
-        let f = self.list.get_or_insert_with(|| firsts(p));
+        if time == 0.0 {
+            return if (p.v0 == p.vf) & (p.d.high == 0.0) { Some(Turn { time, w: p.v0 }) } else { None };
+        }
+        speed(p, time).map(|w| Turn { time, w })
+    }
+
+    fn lands_first(&self, time: f64, list: &Firsts) -> Option<Turn> {
+        arrives(&self.p, list, time).map(|w| Turn { time, w })
+    }
+
+    fn next(&self, time: f64, late: u64, list: &Firsts) -> f64 {
         let mut next = f64::INFINITY;
-        for x in &f.all[..f.n] {
+        for x in &list.all[..list.n] {
             let t = if x.time > 0.0 { f64::from_bits(x.time.to_bits() + late) } else { x.time };
             if (t > time) & (t < next) {
                 next = t;

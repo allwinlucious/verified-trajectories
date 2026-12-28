@@ -8,10 +8,15 @@ use pairs::pair::{add, exactly};
 
 pub trait Comes {
     type Answer;
-    /// A motion that lands after `time`.
-    fn lands(&mut self, time: f64) -> Option<Self::Answer>;
-    /// The least time past `time` at which the joint may arrive first, each later by `late` numbers. Infinity if there is none.
-    fn next(&mut self, time: f64, late: u64) -> f64;
+    /// Every motion with which the joint may arrive first.
+    type List;
+    fn list(&self, out: &mut Self::List);
+    /// A motion that lands after `time`, if that is not one of the list.
+    fn lands(&self, time: f64) -> Option<Self::Answer>;
+    /// One of the list, or next to one.
+    fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>;
+    /// The least time of the list past `time`, each later by `late` numbers. Infinity if there is none.
+    fn next(&self, time: f64, late: u64, list: &Self::List) -> f64;
 }
 
 /// The least number that is not before `time` past `wait`.
@@ -43,8 +48,10 @@ pub fn lasts(time: f64, wait: Pair) -> f64 {
 
 /// `hard`: the joint that is asked first.
 #[inline(never)]
-pub fn search<A: Comes>(all: &mut [A], waits: &[Pair], hard: usize, out: &mut [A::Answer]) -> Option<f64> {
+pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, list: &mut A::List, out: &mut [A::Answer]) -> Option<f64> {
     let n = all.len();
+    // The joint whose list that is: only a joint that stops the others needs one.
+    let mut whose = n;
     let mut hard = hard;
     // Between doubles there may be no speed that lands in the least time: then in one that is longer by less than 1e-12 of it.
     for round in 0..14 {
@@ -57,12 +64,24 @@ pub fn search<A: Comes>(all: &mut [A], waits: &[Pair], hard: usize, out: &mut [A
         while done < n {
             let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
             let own = lasts(time, waits[i]);
-            if let Some(q) = all[i].lands(own) {
+            let mut found = None;
+            if whose == i {
+                found = all[i].lands_first(own, list);
+            }
+            if found.is_none() {
+                found = all[i].lands(own);
+            }
+            if found.is_none() && whose != i {
+                all[i].list(list);
+                whose = i;
+                found = all[i].lands_first(own, list);
+            }
+            if let Some(q) = found {
                 out[i] = q;
                 done += 1;
                 continue;
             }
-            let next = all[i].next(own, late);
+            let next = all[i].next(own, late, list);
             if !(next < f64::INFINITY) {
                 break;
             }
