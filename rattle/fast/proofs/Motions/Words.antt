@@ -12,11 +12,11 @@ from Rattle.fast.crate.proofs.Motions.Lasting use lost
 from Rattle.fast.crate.proofs.Reads use at_least
 from Rattle.fast.crate.proofs.Twice use same
 from Rattle.fast.specs.Lemmas.Floats use added, both, eta, multiplied, off, operand, plain, settled, sizes, triangle, u
-from Rattle.fast.specs.Steps use Bounded, full
+from Rattle.fast.specs.Steps use Bounded, full, Under
 from Rattle.fast.types use level-Row
 from Rattle.pairs.specs use exact, IsSum, Pair, part, power
 use RattleFloats.Ieee as F
-from RattleFloats.Ieee use Float, binary64, canonicalize, rounded
+from RattleFloats.Ieee use Float, fin, inf, nan, binary64, canonicalize, rounded
 from RattleFloats.Proofs.ErrorFree use Good, twice_exact
 from RattleFloats.Proofs.FloatOps use abs_val, eq_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
@@ -26,7 +26,7 @@ from RattleTriples.Tests use T
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
-from std.Bool use Bool, false, true, ◌||◌
+from std.Bool use Bool, false, false≢true, true, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -40,7 +40,7 @@ abbrev Product : Float → Float → Float → Type 0
 Product r x y = canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
 
 -- Twice a word loses nothing.
-twofold : (n x : Float) → Good x → abs (val x) ≤ power 200 → Sum n x x → Good n × (val n ≡ val x + val x)
+pub twofold : (n x : Float) → Good x → abs (val x) ≤ power 200 → Sum n x x → Good n × (val n ≡ val x + val x)
 twofold n x X most is =
     let (N, v) = twice_exact x X (lin (triangle (val x) (val x) & most) (reify atom) unfold follows in tt) in
     let at = settled n _ (is ∙ ap₂ (F.add binary64) (operand x X) (operand x X)) N in
@@ -214,12 +214,11 @@ low_most x y h l n sum most =
     lin (turn & near & t & most & (sizes (val x)).2 & (sizes (val y)).2) (reify atom) unfold follows in tt
 
 pub one_check-lasts-returns-clause-lasts {𝓁} : one_check-lasts-returns-clause-lasts-goal {𝓁}
-one_check-lasts-returns-clause-lasts k normal W forward passed =
+one_check-lasts-returns-clause-lasts k normal under forward passed =
     let r = k.args.q.now in
     let B = k.requires in
     let g = k.ranges in
     let w = val k.args.whole in
-    let W' : Good k.args.whole = (W, g.whole.0) in
     let N1 = one r B g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
     let N2 = two r B g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
     let (m1, m2) = twice_most r B g.q-p.0 g.q-z.0 g.q-h.0 g.q-k.0 g.q-c.0 k.add.result k.add-2.result k.add.ensures.value k.add-2.ensures.value in
@@ -241,6 +240,8 @@ one_check-lasts-returns-clause-lasts k normal W forward passed =
     let (T0, T1, t_near) = pair_parts k.args.time _ _ normal k.fields_of-time.is k.ranges-fields_of-time.time-high.0 k.ranges-fields_of-time.time-low.0 in
     let (sized, test) = and_true _ _ passed in
     let (clear_test, time_test) = and_true _ _ (sym k.sized.is ∙ sized) in
+    let W = whole_by k.args.whole under clear_test in
+    let W' : Good k.args.whole = (W, g.whole.0) in
     let clear : Clear w = clear_by k.args.whole W clear_test in
     let w0 : 𝟘 ≤ w = elim clear [ | inl far ↦ lin far (reify atom) unfold follows in tt | inr none ↦ lin none (reify atom) unfold follows in tt ] in
     let w_most = finite_most k.args.whole W' in
@@ -282,8 +283,16 @@ one_check-lasts-returns-clause-lasts k normal W forward passed =
               (reify atom) unfold follows in tt)
       ] in
     let whole : full r - exact k.args.time ≡ K - exact k.args.time = lin (N1.1 & N2.1) (reify atom) unfold follows in tt in
-    (w0, lin (same (full r - exact k.args.time) & ap abs whole & enough K (exact k.args.time) w _ K0 w0 lost_ o_most room) (reify atom) unfold follows in tt)
+    (W, w0, lin (same (full r - exact k.args.time) & ap abs whole & enough K (exact k.args.time) w _ K0 w0 lost_ o_most room) (reify atom) unfold follows in tt)
   where
+    whole_by : (x : Float) → Under x → F.le (bits 268231017195544690) x || F.eq x (bits 0) ≡ true → IsFinite x
+    whole_by (fin _ _ _) _ _ = tt
+    whole_by (inf false) (fin _ _ _, _, less) _ = absurd (false≢true less)
+    whole_by (inf false) (inf _, never, _) _ = absurd never
+    whole_by (inf false) (nan _ _ _, never, _) _ = absurd never
+    whole_by (inf true) _ it = absurd (false≢true it)
+    whole_by (nan _ _ _) _ it = absurd (false≢true it)
+
     clear_by : (x : Float) → IsFinite x → F.le (bits 268231017195544690) x || F.eq x (bits 0) ≡ true → Clear (val x)
     clear_by x X it = elim (or_true _ _ it) [
         | inl far ↦ inl (lin (at_least {a = bits 268231017195544690} tt X far & least_is) (reify atom) unfold follows in tt)
