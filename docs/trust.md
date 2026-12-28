@@ -421,6 +421,7 @@ together, and the comparison is a test.
   do not ask for it: [a program that always takes the detour to the exact target](../tests/attacks/velocity_state/src/counts.rt) is proved to meet every clause of `between`.
   Tests fail on such a program for the two position solvers ([`stress_direct.py`](../tests/random/stress_direct.py),
   [`stress_directional_near.py`](../tests/random/stress_directional_near.py)). For `velocity_state` that is one example, in the tests of the attack.
+  `plan` promises more for one joint in position control ([`short`](../spec/motion.md#promise-a-start-next-to-a-jump)), but not of the answers of the planner in floating point.
 
 - **The last bits of a time in `unlimited`.** The time of a steady motion or of a jump of the position is proved to be within a share `2⁻⁵²` of the exact one, plus `3·2⁻¹⁰⁷⁴` s, and no clause
   says which of the numbers there it is, as `exact` does in the other solvers for one joint: for a change of 1 at the rate 1 a program that answers the number after 1.0 s

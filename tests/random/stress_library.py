@@ -364,7 +364,7 @@ def check_duration(row, case, T, cap, top, raw, bounds, plan, end):
         small, miss = rounded_down_tolerances(b, plan[0][1], [t for t, _, _ in plan])
         require(abs(end[1] - c) <= small, "misses the target velocity for its size")
         reached = end[0] - Q(p0)
-        if soonest(T*slope <= abs(c - b)*(1 + Q(1, 2**52)), abs(reached - d), max(abs(b), abs(c))*T/2**49):
+        if soonest(T*slope <= abs(c - b)*(1 + Q(1, 2**52)), abs(reached - d), max(abs(b), abs(c))*T/2**49 + nearby_room(d, size)):
             return
         SEEN[check_least(T, d, position_state_tolerances(T, cap)[1], size, (b, c), (reached - miss, reached + miss),
                     lambda t, e: compare_position_state_time(t, e, b, c, cap, slope),

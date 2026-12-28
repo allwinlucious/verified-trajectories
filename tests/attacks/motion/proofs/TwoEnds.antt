@@ -8,8 +8,10 @@ from Rattle.attack_motion.specs.Ends use gone, Misses, rate, spare
 from Rattle.attack_position_jerk_general.specs.TwoEnds use Strays
 from Rattle.fast.specs.PlainClause use covered, ended, lasted, Plain-Ask, reached, toward
 from Rattle.fast.types use plain_check-Ramps
-from Rattle.motion.specs use plain-ask, QuickJerk, QuickPlain
-from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from Rattle.motion.specs.Lemmas.Ramped use three
+from Rattle.motion.specs use OverRest, plain-ask, PositionJerk, QuickJerk, QuickPlain, ramp-time, signed
+from Rattle.motion.specs.Shortest use Ramp-ends, ramp-way
+from Rattle.motion.specs.Lemmas.Words use nonneg, value-to_bits
 from Rattle.pairs.specs use size as length
 from RattleFloats.Value use val
 from native.Rat use leb→≤, total, ≤→leb
@@ -17,9 +19,9 @@ from native.Rat.Dec use T
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
 from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, WordsAt as PlainWords
-from RattleGenerated.Prelude use Bool, eqb, false, Ok, true, ℕ, ◌%◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, eqb, false, Ok, true, ℕ, ◌%◌, ◌≡◌, ◌⊎◌, ◌<◌ as ◌≪◌
 from RattleFloats.Proofs.Fractions use //_same
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from native.Bool use eqb-eq-false_iff
 from Rattle.ramps.specs use scale, size
 from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -108,9 +110,9 @@ pub general : (i : input-Input) (q : Bool × Words) (tr : sample-Trajectory) (v 
         (value (to_bits i.target.a)) (value a) (value j) q
     → extended i ≡ false → Planned i (Ok tr) → ⊥
 general i q tr v a j ev ea ej row flip w0 w1 w2 w3 w4 control limited in_v in_a still never strays ordinary given =
-    by (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) ordinary given))
+    by (three i (Ok tr) (subst (λ c. PlannedAt c false i (Ok tr)) control (at i tr false (differs _ _ (λ e. limited (ej ∙ e))) ordinary given)))
   where
-    by : PlannedAt Position false i (Ok tr) → ⊥
+    by : ◌⊎◌ {1, 1} (PositionJerk i (Ok tr)) (◌⊎◌ {1, 1} (OverRest i (Ok tr)) (QuickJerk i (Ok tr))) → ⊥
     by (inl (asked, (speed, acc, (relaxed, (cap, raised, settled)), (down, p, z, h, k, c, solved, holds)))) =
       let ca = kept _ _ acc (subst (Within _) ea in_a) relaxed ∙ sym ea in
       let cv = kept _ _ cap (subst (Within _) ev in_v) raised in
@@ -184,9 +186,59 @@ ends q down g x y z ex ey ez own far =
     let less : length (gone q.u A (x, y, z) ⊟ q.d) ≼ spare q.u q.w A (x, y, z) =
       transport (λ n. length (place n ⊟ q.d) ≼ time n) near.2 in
     elim far [
-      | inl never ↦ never (lin (less & O.≤-abs ℚ_algebra (gone q.u A (x, y, z) ⊟ q.d)) (reify atom) unfold follows in tt)
-      | inr never ↦ never (lin (less & O.neg-≤-abs ℚ_algebra (gone q.u A (x, y, z) ⊟ q.d)) (reify atom) unfold follows in tt)
+      | inl never ↦ never (lin (less & positive q.d & O.≤-abs ℚ_algebra (gone q.u A (x, y, z) ⊟ q.d)) (reify atom) unfold follows in tt)
+      | inr never ↦ never (lin (less & positive q.d & O.neg-≤-abs ℚ_algebra (gone q.u A (x, y, z) ⊟ q.d)) (reify atom) unfold follows in tt)
     ]
+
+-- ---- Where the single ramp of the exact step ends.
+
+under : (c : Bool) (x y : ℚ) → 𝟘 ≼ x → 𝟘 ≼ y → cond c y x ≼ x ⊞ y
+under true x y x0 y0 = lin x0 (reify atom) unfold follows in tt
+under false x y x0 y0 = lin y0 (reify atom) unfold follows in tt
+
+at-most : (x m : ℚ) (c : Bool) → x ≼ m → neg x ≼ m → cond c x (neg x) ≼ m
+at-most x m true a b = a
+at-most x m false a b = b
+
+size-signed : (down : Bool) (x : ℚ) → size (signed down x) ≼ size x
+size-signed false x = lin tt (reify atom) unfold follows in tt
+size-signed true x =
+    let s = sizes x (leb 𝟘 x) refl in
+    at-most (neg x) (size x) (leb 𝟘 (neg x)) s.1 (lin s.0 (reify atom) unfold follows in tt)
+
+signed-gone : (t : Bool) (u a : ℚ) (x : ℕ) → (2 // 1) ⊠ gone u (rate t a) (x, 0, 0) ≡ signed t (ramp-way (signed t u) a (value x))
+signed-gone false u a x =
+    (λ n. let top = u ⊞ a ⊠ value x in
+          (2 // 1) ⊠ ((1 // (2 ^ 1)) ⊠ ((u ⊞ top) ⊠ value x ⊞ (top ⊞ (top ⊟ a ⊠ none n)) ⊠ none n) ⊞ top ⊠ none n))
+    ∙ ring (reify atom) (unfold alike in tt)
+signed-gone true u a x =
+    (λ n. let top = u ⊞ neg a ⊠ value x in
+          (2 // 1) ⊠ ((1 // (2 ^ 1)) ⊠ ((u ⊞ top) ⊠ value x ⊞ (top ⊞ (top ⊟ neg a ⊠ none n)) ⊠ none n) ⊞ top ⊠ none n))
+    ∙ ring (reify atom) (unfold alike in tt)
+
+landed : (d o u w v a : ℚ) (down : Bool) (x : ℕ) → x ≪ 2 ^ 63
+    → Ramp-ends (signed down d) o (signed down u) (signed down w) v a (value x) → Misses d u w (rate down a) (x, 0, 0) → ⊥
+landed d o u w v a down x small (_, _, _, _, _, (_, near)) far =
+    let R = value x in
+    let R0 : 𝟘 ≼ R = nonneg x small in
+    let su = size-signed down u in
+    let sw = size-signed down w in
+    let top = under (leb (size (signed down u)) (size (signed down w))) _ _ (positive (signed down u)) (positive (signed down w)) in
+    let t0 = positive (u ⊞ rate down a ⊠ R) in
+    let gap = ramp-way (signed down u) a R ⊟ (2 // 1) ⊠ signed down d in
+    let s = sizes gap (leb 𝟘 gap) refl in
+    let sd = size-signed down d in
+    let all : size gap ≼ (2 // 1) ⊠ (spare u w (rate down a) (x, 0, 0) ⊞ (1 // (2 ^ 10)) ⊠ size d) =
+      lin (near & R0 ✕ top & R0 ✕ su & R0 ✕ sw & R0 ✕ t0 & sd & multiple ((1 // (2 ^ 48)) ⊠ (size u ⊞ size (u ⊞ rate down a ⊠ R) ⊞ size w)) none) (reify atom) unfold follows in tt in
+    by down (lin (s.0 & all) (reify atom) unfold follows in tt) (lin (s.1 & all) (reify atom) unfold follows in tt) far
+  where
+    by : (t : Bool) → ramp-way (signed t u) a (value x) ⊟ (2 // 1) ⊠ signed t d ≼ (2 // 1) ⊠ (spare u w (rate t a) (x, 0, 0) ⊞ (1 // (2 ^ 10)) ⊠ size d)
+        → neg (ramp-way (signed t u) a (value x) ⊟ (2 // 1) ⊠ signed t d) ≼ (2 // 1) ⊠ (spare u w (rate t a) (x, 0, 0) ⊞ (1 // (2 ^ 10)) ⊠ size d)
+        → Misses d u w (rate t a) (x, 0, 0) → ⊥
+    by false one two (inl never) = never (lin (one & signed-gone false u a x) (reify atom) unfold follows in tt)
+    by false one two (inr never) = never (lin (two & signed-gone false u a x) (reify atom) unfold follows in tt)
+    by true one two (inl never) = never (lin (two & signed-gone true u a x) (reify atom) unfold follows in tt)
+    by true one two (inr never) = never (lin (one & signed-gone true u a x) (reify atom) unfold follows in tt)
 
 pub plain : (i : input-Input) (q : ℕ × ℕ × ℕ × Bool) (tr : sample-Trajectory) (v : ℕ) → v ≡ to_bits i.limits.v_max
     → tr.row ≡ 2 → tr.flip ≡ flag q.3 → tr.w0 ≡ q.0 → tr.w1 ≡ q.1 → tr.w2 ≡ q.2
@@ -204,7 +256,12 @@ plain i q tr v ev row flip w0 w1 w2 control free in_v never far ordinary given =
         λ n. ((sym holds.10 ∙ w0) n, (sym holds.11 ∙ w1) n, (sym holds.12 ∙ w2) n, flag_same down q.3 (sym holds.1 ∙ flip) n) in
       never (subst (λ x. PlainWords _ _ _ _ v _ (Ok x)) same (subst (λ x. PlainWords _ _ _ _ x _ (Ok (r, h, s, down))) c solved))
     by (inr (inl (_, _, _, _, (_, _, _, _, _, holds), _, _))) = absurd (omega only (holds.0, row))
-    by (inr (inr (cap, _, (g, down, fits, (keeps, _), _, holds)))) =
+    by (inr (inr (inr (cap, _, (down, small, lands, _, holds))))) =
+      let same : ◌≡◌ {A = ℕ × ℕ × ℕ × Bool} (ramp-time i down, 0, 0, down) q =
+        λ n. ((sym holds.10 ∙ w0) n, (sym holds.11 ∙ w1) n, (sym holds.12 ∙ w2) n, flag_same down q.3 (sym holds.1 ∙ flip) n) in
+      landed (displacement i) _ (value (to_bits i.current.v)) (value (to_bits i.target.v)) _ (value (to_bits i.limits.a_max)) down (ramp-time i down) small lands
+        (subst (λ x. Misses (displacement i) (value (to_bits i.current.v)) (value (to_bits i.target.v)) (rate x.3 (value (to_bits i.limits.a_max))) (x.0, x.1, x.2)) (sym same) far)
+    by (inr (inr (inl (cap, _, (g, down, fits, (keeps, _), _, holds))))) =
       let words = keeps.0 in
       let t1 = value-to_bits g.t1 words.0.2 fits.0 in
       let t2 = value-to_bits g.t2 words.0.3 fits.1 in

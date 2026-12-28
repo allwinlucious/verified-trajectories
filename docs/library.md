@@ -554,7 +554,7 @@ How long a cycle takes for 1 to 128 joints is in [a table](performance.md#the-co
 A sampled state is rounded. On the way to a target **in motion** it can miss by a hair the only motion that is as fast, and within the exact limits the joint then has to turn back and come again: up to minutes later.
 So `plan`, `plan_joints` and the loops do this:
 
-- **The limits as given are tried first.** For one joint in position control the shortest motion to the target's speed and acceleration is the answer if it ends at the target up to a rounding error.
+- **The limits as given are tried first.** For one joint in position control the shortest motion to the target's speed and acceleration is the answer if it ends at the target up to a rounding error, also where the fastest exact motion takes much longer.
 - Where the target may be next to a jump of the least time and raised limits save at least `2⁻¹⁰` (0.1 %) of the time, `v_max` (in position control), `a_max` and `j_max` may be [raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) that saves the detour.
   Joints that arrive together are raised alike.
 - **A joint is not raised** if it starts too far past a limit, for one joint if a limit is 0, or in position control if `v_max` is finite and above

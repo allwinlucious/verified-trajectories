@@ -262,6 +262,22 @@ refused "the fast planner asked for the start as the target" "checked-try_plain-
 refused "the fast planner asked without a look at the largest limits" "checked-try_jerk-returns" src/checked.rt \
   "    if !clear_jerk(input) {" "    if !clear_plain(input) {"
 
+# ---- The exact step before the exact solvers (src/checked.rt, src/shortest.rt): `short` asks for it where they answer.
+next_package motion
+refused "no jerk limit: a planner that leaves the detour to the exact solver" "checked-plain-returns-clause-short" src/checked.rt \
+  "aside::plain(input, tr),
+        None => true," "aside::plain(input, tr),
+        None => false,"
+refused "with a jerk limit: a planner that leaves the detour to the exact solver" "checked-jerk-returns-clause-short" src/checked.rt \
+  "aside::jerk(input, tr),
+        None => true," "aside::jerk(input, tr),
+        None => false,"
+refused "the exact step without the allowance for a target next to a jump" "shortest-ends_near-returns" src/shortest.rt \
+  "at_most(&off, &plus(own, &times(&constant(1, 49), &times(k, o))))" "at_most(&off, own)"
+# Nothing is said of a detour that the check in floating point took.
+change src/checked.rt "&& aside::jerk(input, tr)" "&& false" || failures=$((failures + 1))
+accepted "with a jerk limit: a planner that keeps a detour of the planner in floating point"
+
 # ---- The test that lets `plan` leave out the solve under raised limits (src/raise.rt).
 next_package motion
 # The share of the time that is asked for stands in the program and in the proof, and is changed in both. So these trials fail or pass at
@@ -408,4 +424,4 @@ refused "an acceleration on enclosures that may pass the limit" "near-gentle-ret
   "    at_most(&x, &z.r)" "    Some(true)"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 69 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 74 ]
