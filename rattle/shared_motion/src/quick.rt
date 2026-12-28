@@ -1,0 +1,604 @@
+#![dialect(Rattle)]
+
+// The state of a joint of a group, from pairs of floats with a bound on what they are off by. The walk is the one of motion's
+// curve.rt over the length σ = j·t, for each row that the joint follows. A row holds only if no phase is of negative length, so
+// its lengths are found before the walk, also after the end. Where the bound does not tell, there is no answer.
+
+ghost { from Prim.Native.Nat use ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌ };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Quick use Based, Rounds, Stands };
+ghost { from Rattle.pairs.specs use Holding, IsFinite, IsNothing, IsSize, Least, Normal, Upto, exact, part, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost {
+    from Rattle.shared_motion.specs use
+        Fills, Formed, Named, Phase, Read, Rows-fill as Rows_fill, Sampled, State3, at as states, begins, begun, blended as blend, coded, first as opening, going, last as closing,
+        level as leveled, low as lows, high as highs, own as owned, reference as referred, rest as resting, row as rowed, signed, square, value, whole as entire
+};
+ghost {
+    from Rattle.shared_motion.specs.Quick use
+        Alike, Blurry, Extent, Finds, Follows, Goes, Lasting, Legs, Owns, Plain, Scaled, Settled, Sized, Slight, filled, long, loss, lower, padded, upper, wide
+};
+ghost { from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+
+use motion::curve::{Walk, advance};
+use motion::input::State;
+use motion::quick::held;
+use motion::round::toward_zero;
+use pairs::pair::{above, below};
+use pairs::watched::{
+    Watched, add, allowance, difference_of, doubled, float, half_times, multiply, negated, negative, over, plus, reach, sixth, size, sum_of, times,
+};
+
+use crate::sample::{Shared, named};
+
+const SIGN: u64 = 9223372036854775808;
+const ONE: u64 = 4607182418800017408;
+// The words of 2^60 and 2^-60, of 2^50, and of 2^40 and 2^-40.
+const TOP: u64 = 4877398396442247168;
+const LEAST: u64 = 4336966441157787648;
+const LONGEST: u64 = 4832362400168542208;
+const MOST: u64 = 4787326403894837248;
+const FEWEST: u64 = 4427038433705197568;
+
+#[inline(always)]
+#[total]
+fn word(bits: u64) -> f64
+    requires { Slight bits }
+    ensures number { Upto 60 result × (val result ≡ value bits) }
+{
+    f64::from_bits(bits)
+}
+
+// More than what the length `x` is off by.
+#[inline(always)]
+#[total]
+fn blur(x: Watched, unsure: f64) -> f64
+    requires { IsFinite unsure }
+    ensures finite { IsFinite result }
+    ensures blur { ((x.sure ≡ true) × IsNothing result) ⊎ (result ≡ unsure) }
+{
+    if x.sure { 0.0 } else { unsure }
+}
+
+// A phase: its length, the sign of its rate as 0 none, 1 up, 2 down, and whether it is known to take no time.
+#[derive(Copy, Clone, Drop)]
+pub struct Leg {
+    pub len: Watched,
+    pub code: u32,
+    pub empty: bool,
+}
+
+#[inline(always)]
+#[total]
+fn leg(len: Watched, code: u32) -> Leg
+    requires { Normal len.at }
+    ensures len { result.len ≡ len }
+    ensures code { result.code ≡ code }
+    ensures empty { result.empty ≡ true → (len.sure ≡ true) × (exact len.at ≡ 𝟘) }
+{
+    Leg { len, code, empty: len.sure && len.at.high == 0.0 && len.at.low == 0.0 }
+}
+
+// The start of a walk with the acceleration a.
+#[inline(always)]
+#[total]
+fn begin(a: f64, sure: bool) -> Walk
+    requires { IsFinite a }
+    ensures {
+        (Normal result.a.at × (exact result.a.at ≡ val a)) × (Normal result.twice.at × (exact result.twice.at ≡ 𝟘))
+          × (Normal result.q.at × (exact result.q.at ≡ 𝟘))
+    }
+{
+    Walk { a: float(a, true), twice: float(0.0, sure), q: float(0.0, sure) }
+}
+
+// The walk over the length s of the phases, and the sign of the rate there. Next to a switch there is no answer.
+#[inline(always)]
+#[total]
+fn walk(legs: &[Leg], a: f64, s: Watched, unsure: f64, sure: bool) -> Option<(Walk, u32)>
+    ghost u: { ℚ }
+    ghost of: { ℚ }
+    ghost ps: { List Phase }
+    requires { Upto 60 a × Extent u × Blurry u unsure × Holding (loss u) s.at s.sure of × (𝟘 ≺ of) × (of ≼ u) }
+    requires legs { (length legs.now ≤ₙ 9) × Legs u legs.now ps }
+    ensures { Each result λ r. Goes (part 88) (val a) u of r.0 (λ x. (states ps of x).0) × (r.1 ≡ coded ps of) }
+{
+    let mut x = begin(a, sure);
+    let mut left = s;
+    for &p in legs {
+        if !p.empty {
+            let rest = add(left, negative(p.len));
+            let near = blur(rest, unsure);
+            if below(rest.at, negated(near)) {
+                return Some((advance(x, p.code, left, sure), p.code));
+            }
+            if !above(rest.at, near) {
+                return None;
+            }
+            x = advance(x, p.code, p.len, sure);
+            left = rest;
+        }
+    }
+    None
+}
+
+// The walk over all phases.
+#[inline(always)]
+#[total]
+fn through(legs: &[Leg], a: f64, sure: bool) -> Walk
+    ghost u: { ℚ }
+    ghost ps: { List Phase }
+    requires { Upto 60 a × Extent u × Fills u ps }
+    requires legs { (length legs.now ≤ₙ 9) × Legs u legs.now ps }
+    ensures { Goes (part 88) (val a) u u result (λ x. (states ps u x).0) }
+{
+    let mut x = begin(a, sure);
+    for &p in legs {
+        x = advance(x, p.code, p.len, sure);
+    }
+    x
+}
+
+// The lengths of a row that are not among its words.
+#[derive(Copy, Clone, Drop)]
+struct Lengths {
+    first: Watched,
+    both: Watched,
+    rest: Watched,
+    last: Watched,
+}
+
+// The lengths, if none is negative. `all` is what the whole length u is beyond c.
+#[inline(always)]
+#[total]
+fn lengths(down: bool, p: f64, z: f64, h: f64, l: f64, b: f64, f: f64, all: Watched, unsure: f64) -> Option<Lengths>
+    ghost u: { ℚ }
+    ghost c: { ℚ }
+    requires { Upto 60 p × Upto 60 z × Upto 60 h × Upto 60 l × Upto 60 b × Upto 60 f × Extent u × Blurry u unsure }
+    requires all { Holding (part 98 ⊠ (u ⊞ c) ⊞ part 998) all.at all.sure (u ⊟ c) × (𝟘 ≼ c) × (c ≼ nat (2 ^ 62)) }
+    ensures {
+        Each result λ x.
+          Lasting u x.first.at x.first.sure (opening down (val p) (val b)) × Lasting u x.both.at x.both.sure (val p ⊞ val z)
+          × Lasting u x.rest.at x.rest.sure (resting down (val p) (val z) (val h) (val l) (val b) (val f) (u ⊟ c))
+          × Lasting u x.last.at x.last.sure (closing down (val z) (val f))
+          × ((𝟘 ≼ val p) × (𝟘 ≼ val z) × (𝟘 ≼ val h) × (𝟘 ≼ val l)) × ((val p ≼ u) × (val z ≼ u) × (val h ≼ u) × (val l ≼ u) × (c ≼ u))
+    }
+{
+    let first = if down { sum_of(p, b, true) } else { difference_of(p, b, true) };
+    let last = if down { difference_of(z, f, true) } else { sum_of(z, f, true) };
+    let both = sum_of(p, z, true);
+    if p < 0.0 || z < 0.0 || h < 0.0 || l < 0.0 || below(first.at, 0.0) || below(last.at, 0.0) {
+        return None;
+    }
+    let used = add(add(first, last), add(both, sum_of(h, l, true)));
+    let rest = add(all, negative(used));
+    if below(rest.at, blur(rest, unsure)) {
+        return None;
+    }
+    Some(Lengths { first, both, rest, last })
+}
+
+// The phases of the row n from 0 to 2, between two more. Phases that it does not have take no time.
+#[inline(always)]
+#[total]
+fn ramps(down: bool, n: u64, p: f64, z: f64, h: f64, l: f64, b: f64, f: f64, start: Leg, end: Leg, all: Watched, unsure: f64) -> Option<[Leg; 9]>
+    ghost u: { ℚ }
+    ghost c: { ℚ }
+    ghost o: { Phase }
+    ghost e: { Phase }
+    requires { Upto 60 p × Upto 60 z × Upto 60 h × Upto 60 l × Upto 60 b × Upto 60 f × Extent u × Blurry u unsure × (n ≤ₙ 2) }
+    requires all { Holding (part 98 ⊠ (u ⊞ c) ⊞ part 998) all.at all.sure (u ⊟ c) × (𝟘 ≼ c) × (c ≼ nat (2 ^ 62)) }
+    requires ends { (c ≼ u) → Legs u (start ∷ end ∷ []) (o ∷ e ∷ []) }
+    ensures {
+        Each result λ r. (c ≼ u) × Legs u r (filled down n (val p) (val z) (val h) (val l) (val b) (val f) (u ⊟ c) o e)
+          × Fills (u ⊟ c) (specs.ramps down n (val p) (val z) (val h) (val l) (val b) (val f) (u ⊟ c))
+          × ((n ≡ 0) → val h ≡ 𝟘) × ((n ≡ 2) → val l ≡ 𝟘)
+    }
+    ensures count { Each result λ r. length r ≡ 9 }
+{
+    let up: u32 = if down { 2 } else { 1 };
+    let back: u32 = if down { 1 } else { 2 };
+    let none = leg(float(0.0, true), 0);
+    let gone = leg(float(0.0, true), back);
+    let x = lengths(down, p, z, h, l, b, f, all, unsure)?;
+    let first = leg(x.first, up);
+    let last = leg(x.last, up);
+    let rest = leg(x.rest, 0);
+    let second = leg(float(l, true), 0);
+    if n == 0 {
+        if h > 0.0 {
+            return None;
+        }
+        return Some([start, first, rest, leg(x.both, back), none, gone, second, last, end]);
+    }
+    let hold = leg(float(h, true), 0);
+    if n == 1 {
+        return Some([start, first, hold, leg(float(p, true), back), rest, leg(float(z, true), back), second, last, end]);
+    }
+    if l > 0.0 {
+        return None;
+    }
+    Some([start, first, hold, leg(x.both, back), rest, gone, second, last, end])
+}
+
+// The phases of a row: from 3 on, one between two ramps that remove b and build up f.
+#[inline(always)]
+#[total]
+fn row(down: bool, n: u64, p: f64, z: f64, h: f64, l: f64, b: f64, f: f64, all: Watched, unsure: f64) -> Option<[Leg; 9]>
+    ghost u: { ℚ }
+    requires { Upto 60 p × Upto 60 z × Upto 60 h × Upto 60 l × Upto 60 b × Upto 60 f × Extent u × Blurry u unsure × (n ≤ₙ 5) }
+    requires all { Holding (part 100 ⊠ u ⊞ part 1000) all.at all.sure u }
+    ensures {
+        Each result λ r. Legs u r (padded down n (val p) (val z) (val h) (val l) (val b) (val f) u)
+          × Fills u (rowed down n (val p) (val z) (val h) (val l) (val b) (val f) u)
+          × Alike (padded down n (val p) (val z) (val h) (val l) (val b) (val f) u) (rowed down n (val p) (val z) (val h) (val l) (val b) (val f) u)
+    }
+    ensures count { Each result λ r. length r ≡ 9 }
+{
+    if n < 3 {
+        let none = leg(float(0.0, true), 0);
+        return ramps(down, n, p, z, h, l, b, f, none, none, all, unsure);
+    }
+    let rise = b.abs();
+    let fall = f.abs();
+    let start = leg(float(rise, true), if b < 0.0 { 1 } else { 2 });
+    let end = leg(float(fall, true), if f < 0.0 { 2 } else { 1 });
+    ramps(down, n - 3, p, z, h, l, 0.0, 0.0, start, end, add(all, negative(sum_of(rise, fall, true))), unsure)
+}
+
+// The phases of the low row, or of the high one.
+#[inline(always)]
+#[total]
+fn low(m: &Shared, all: Watched, unsure: f64) -> Option<[Leg; 9]>
+    requires { Plain m.now × (m.now.kind ≡ 0) × Blurry (entire m.now) unsure × Holding (part 100 ⊠ entire m.now ⊞ part 1000) all.at all.sure (entire m.now) }
+    ensures { Each result λ r. Legs (entire m.now) r (lower m.now) × Fills (entire m.now) (lows m.now) × Alike (lower m.now) (lows m.now) }
+    ensures count { Each result λ r. length r ≡ 9 }
+{
+    row(true, m.l0, word(m.l1), word(m.l2), word(m.l3), word(m.l4), word(m.ra), word(m.raf), all, unsure)
+}
+
+#[inline(always)]
+#[total]
+fn high(m: &Shared, all: Watched, unsure: f64) -> Option<[Leg; 9]>
+    requires { Plain m.now × (m.now.kind ≡ 0) × Blurry (entire m.now) unsure × Holding (part 100 ⊠ entire m.now ⊞ part 1000) all.at all.sure (entire m.now) }
+    ensures { Each result λ r. Legs (entire m.now) r (upper m.now) × Fills (entire m.now) (highs m.now) × Alike (upper m.now) (highs m.now) }
+    ensures count { Each result λ r. length r ≡ 9 }
+{
+    row(false, m.h0, word(m.h1), word(m.h2), word(m.h3), word(m.h4), word(m.ra), word(m.raf), all, unsure)
+}
+
+// The phases from u to the level that is x beyond it, and from there to w.
+#[inline(always)]
+#[total]
+fn level(down: bool, x: f64, u: f64, w: f64, all: Watched, unsure: f64) -> Option<[Leg; 3]>
+    ghost s: { ℚ }
+    requires { Upto 60 x × Upto 60 u × Upto 60 w × Extent s × Blurry s unsure × Holding (part 100 ⊠ s ⊞ part 1000) all.at all.sure s }
+    ensures { Each result λ r. Legs s r (leveled down (val x) (val u) (val w) s) × Fills s (leveled down (val x) (val u) (val w) s) }
+    ensures count { Each result λ r. length r ≡ 3 }
+{
+    let way = if down { difference_of(w, u, true) } else { difference_of(u, w, true) };
+    let gap = plus(way, x);
+    let close = blur(gap, unsure);
+    let under = below(gap.at, 0.0);
+    if x < 0.0 || !(gap.sure || above(gap.at, close) || below(gap.at, negated(close))) {
+        return None;
+    }
+    let last = if under { negative(gap) } else { gap };
+    let hold = add(all, negative(plus(last, x)));
+    if below(hold.at, blur(hold, unsure)) {
+        return None;
+    }
+    Some([leg(float(x, true), if down { 2 } else { 1 }), leg(hold, 0), leg(last, if under != down { 1 } else { 2 })])
+}
+
+// (1 - c) x + c y, where o is 1 - c.
+#[inline(always)]
+#[total]
+fn mixed(c: f64, o: Watched, x: Watched, y: Watched) -> Watched
+    requires {
+        Upto 0 c × (𝟘 ≼ val c) × Normal o.at × (exact o.at ≡ nat 1 ⊟ val c) × Normal x.at × Normal y.at
+          × (abs (exact x.at) ≼ nat (2 ^ 364)) × (abs (exact y.at) ≼ nat (2 ^ 364))
+    }
+    ensures {
+        (X Y s : ℚ) → Holding (part 88 ⊠ s) x.at x.sure X → Holding (part 88 ⊠ s) y.at y.sure Y → abs X ≼ s → abs Y ≼ s → part 890 ≼ s
+          → Holding (part 87 ⊠ s) result.at result.sure (specs.mixed (val c) X Y) × (abs (specs.mixed (val c) X Y) ≼ s)
+    }
+{
+    add(multiply(o, x), times(y, c))
+}
+
+// What the reference joint has added at the length s, with two rows.
+#[inline(always)]
+#[total]
+fn blended(m: &Shared, s: Watched, all: Watched, unsure: f64, sure: bool) -> Option<Walk>
+    ghost of: { ℚ }
+    requires { Plain m.now × (m.now.kind ≡ 0) × Blurry (entire m.now) unsure × Holding (part 100 ⊠ entire m.now ⊞ part 1000) all.at all.sure (entire m.now) }
+    requires at { Holding (part 100 ⊠ entire m.now ⊞ part 1000) s.at s.sure of × (𝟘 ≺ of) × (of ≼ entire m.now) }
+    ensures {
+        Each result λ r. Rows_fill 0 m.now
+          × Goes (part 87) (value m.now.ra) (entire m.now) of r (λ x. specs.mix (value m.now.weight) (states (lows m.now) of x).0 (states (highs m.now) of x).0)
+    }
+{
+    let one = low(m, all, unsure)?;
+    let two = high(m, all, unsure)?;
+    let b = word(m.ra);
+    let x = walk(&one, b, s, unsure, sure)?.0;
+    let y = walk(&two, b, s, unsure, sure)?.0;
+    let c = word(m.weight);
+    let o = difference_of(1.0, c, true);
+    Some(Walk { a: mixed(c, o, x.a, y.a), twice: mixed(c, o, x.twice, y.twice), q: mixed(c, o, x.q, y.q) })
+}
+
+// Whether the first phase of a joint without a jerk limit goes on beyond the end.
+#[inline(always)]
+#[total]
+fn short(x: f64, all: Watched, unsure: f64) -> bool
+    ghost s: { ℚ }
+    requires { Upto 60 x × Extent s × Blurry s unsure × Holding (part 100 ⊠ s ⊞ part 1000) all.at all.sure s }
+    ensures { result ≡ true → s ≺ val x }
+{
+    let over = add(all, negative(float(x, true)));
+    below(over.at, negated(blur(over, unsure)))
+}
+
+// The reference joint: its acceleration and speed, how far it has come, and the sizes of the three.
+#[derive(Copy, Clone, Drop)]
+pub struct Found {
+    pub a: Watched,
+    pub v: Watched,
+    pub way: Watched,
+    pub push: f64,
+    pub fast: f64,
+    pub far: f64,
+}
+
+// One acceleration a from the speed v on.
+#[inline(always)]
+#[total]
+fn steady(a: f64, v: f64, t: f64, sure: bool) -> Found
+    requires { Upto 60 a × Upto 60 v × Upto 50 t × IsSize t }
+    ensures { Finds result (val a) (val v ⊞ val t ⊠ val a) (val t ⊠ val v ⊞ part 1 ⊠ (val t ⊠ val t ⊠ val a)) }
+{
+    let at = float(t, sure);
+    let push = reach(0.0, a, 1.0);
+    let fast = reach(v, push, t);
+    Found { a: float(a, true), v: plus(times(at, a), v), way: add(times(at, v), half_times(times(at, t), a)), push, fast, far: reach(0.0, fast, t) }
+}
+
+// The state for what a walk at the limit j has added to the speed v, the time t after the start.
+#[inline(always)]
+#[total]
+fn curved(m: &Shared, x: Walk, t: f64, sure: bool) -> Found
+    ghost f: { State3 → State3 }
+    requires { Plain m.now × Upto 50 t × IsSize t × (val t ≼ value m.now.t) }
+    requires walk { Goes (part 87) (value m.now.ra) (entire m.now) (value m.now.j ⊠ val t) x f }
+    ensures { Follows m.now result (f (begins m.now)) }
+{
+    let j = word(m.j);
+    let v = word(m.rv);
+    let two = doubled(word(m.t));
+    let push = reach(word(m.ra), j, two);
+    let fast = reach(v, push, two);
+    Found {
+        a: x.a, v: plus(over(x.twice, doubled(j)), v), way: add(times(float(t, sure), v), over(over(sixth(x.q), j), j)),
+        push, fast, far: reach(0.0, fast, two),
+    }
+}
+
+// Position control without a jerk limit: in the walk the speed takes the place of the acceleration.
+#[inline(always)]
+#[total]
+fn sped(m: &Shared, s: Watched, all: Watched, unsure: f64, sure: bool) -> Option<Found>
+    ghost of: { ℚ }
+    requires { Plain m.now × (m.now.kind ≡ 2) × Blurry (entire m.now) unsure × Holding (part 100 ⊠ entire m.now ⊞ part 1000) all.at all.sure (entire m.now) }
+    requires at { Holding (part 100 ⊠ entire m.now ⊞ part 1000) s.at s.sure of × (𝟘 ≺ of) × (of ≼ entire m.now) }
+    ensures { Each result λ r. Rows_fill 2 m.now × Follows m.now r (specs.sped m.now of) }
+{
+    let j = word(m.j);
+    let u = word(m.rv);
+    let x = word(m.l0);
+    let down = m.down == 1;
+    let (x, code) = if short(x, all, unsure) {
+        let code: u32 = if down { 2 } else { 1 };
+        (advance(begin(u, sure), code, s, sure), code)
+    } else {
+        walk(&level(down, x, u, word(m.rvf), all, unsure)?, u, s, unsure, sure)?
+    };
+    let a = if code == 1 { j } else { if code == 2 { negated(j) } else { 0.0 } };
+    let two = doubled(word(m.t));
+    let fast = reach(u, j, two);
+    Some(Found { a: float(a, true), v: x.a, way: over(x.twice, doubled(j)), push: j, fast, far: reach(0.0, fast, two) })
+}
+
+// The length of the whole motion, and more than what the lengths are off by.
+#[inline(always)]
+#[total]
+fn whole(m: &Shared, sure: bool) -> (Watched, f64)
+    requires { Plain m.now }
+    ensures { Extent (entire m.now) × Blurry (entire m.now) result.1 × Holding (part 100 ⊠ entire m.now ⊞ part 1000) result.0.at result.0.sure (entire m.now) }
+{
+    let all = times(float(word(m.t), sure), word(m.j));
+    (all, allowance(Watched { at: all.at, sure: false }, reach(0.0, word(m.j), word(m.t))))
+}
+
+// Whether the rows are known to be ones.
+#[inline(always)]
+#[total]
+fn runs(m: &Shared, sure: bool) -> bool
+    requires { Plain m.now }
+    ensures { result ≡ true → Rows_fill m.now.kind m.now }
+{
+    let (all, unsure) = whole(m, sure);
+    let down = m.down == 1;
+    let x = word(m.l0);
+    if m.kind == 0 {
+        low(m, all, unsure).is_some() && high(m, all, unsure).is_some()
+    } else if m.kind == 1 {
+        level(down, x, word(m.ra), word(m.raf), all, unsure).is_some()
+    } else {
+        m.kind >= 3 || short(x, all, unsure) || level(down, x, word(m.rv), word(m.rvf), all, unsure).is_some()
+    }
+}
+
+// The reference joint at the time t before the end.
+#[inline(always)]
+#[total]
+fn reference(m: &Shared, t: f64, sure: bool) -> Option<Found>
+    requires { Plain m.now × IsFinite t × (𝟘 ≺ val t) × (val t ≺ value m.now.t) }
+    ensures { Each result λ r. Rows_fill m.now.kind m.now × Follows m.now r (referred m.now (value m.now.j ⊠ val t)) }
+{
+    let down = m.down == 1;
+    let x = word(m.l0);
+    if m.kind >= 3 {
+        let x = if down { negated(x) } else { x };
+        return Some(if m.kind == 3 { steady(x, word(m.rv), t, sure) } else { steady(0.0, x, t, sure) });
+    }
+    let (all, unsure) = whole(m, sure);
+    let s = times(float(t, sure), word(m.j));
+    if m.kind == 0 {
+        return Some(curved(m, blended(m, s, all, unsure, sure)?, t, sure));
+    }
+    if m.kind == 1 {
+        let b = word(m.ra);
+        return Some(curved(m, walk(&level(down, x, b, word(m.raf), all, unsure)?, b, s, unsure, sure)?.0, t, sure));
+    }
+    sped(m, s, all, unsure, sure)
+}
+
+// The reference joint at the end, for velocity control.
+#[inline(always)]
+#[total]
+fn ended(m: &Shared, sure: bool) -> Option<Found>
+    requires { Plain m.now × ((m.now.kind ≡ 1) ⊎ (m.now.kind ≡ 3)) }
+    ensures { Each result λ r. Rows_fill m.now.kind m.now × Follows m.now r (referred m.now (entire m.now)) }
+{
+    let down = m.down == 1;
+    let x = word(m.l0);
+    let end = word(m.t);
+    if m.kind == 3 {
+        return Some(steady(if down { negated(x) } else { x }, word(m.rv), end, sure));
+    }
+    let (all, unsure) = whole(m, sure);
+    let b = word(m.ra);
+    Some(curved(m, through(&level(down, x, b, word(m.raf), all, unsure)?, b, sure), end, sure))
+}
+
+// r times x. Nothing stays nothing, also where r is not known without an error.
+#[inline(always)]
+#[total]
+fn part_of(r: Watched, x: Watched) -> Watched
+    requires { (Normal r.at × (abs (exact r.at) ≼ nat (2 ^ 81))) × (Normal x.at × (abs (exact x.at) ≼ nat (2 ^ 220))) }
+    ensures {
+        (R X e s : ℚ) → Holding (part 99 ⊠ abs R ⊞ part 590) r.at r.sure R → abs R ≼ nat (2 ^ 80) → Holding e x.at x.sure X → abs X ≼ s
+          → Holding (e ⊠ abs R ⊞ part 97 ⊠ (abs R ⊠ (s ⊞ e)) ⊞ part 350) result.at result.sure (R ⊠ X)
+    }
+{
+    if x.sure && x.at.high == 0.0 && x.at.low == 0.0 { x } else { multiply(r, x) }
+}
+
+// This joint while it follows the reference: r = num / den times what that adds.
+#[inline(always)]
+#[total]
+fn own(m: &Shared, x: Found, sure: bool) -> Found
+    requires { Plain m.now }
+    requires found { (s : State3) × Follows m.now x s }
+    ensures { (s : State3) → Follows m.now x s → Owns m.now result (owned m.now s) }
+{
+    if m.num == ONE && m.den == ONE {
+        return x;
+    }
+    let r = over(float(word(m.num), sure), word(m.den));
+    let by = size(r);
+    Found {
+        a: part_of(r, x.a), v: part_of(r, x.v), way: part_of(r, x.way),
+        push: reach(0.0, x.push, by), fast: reach(0.0, x.fast, by), far: reach(0.0, x.far, by),
+    }
+}
+
+// Times the size of the terms, what is allowed is more than what a number is off by.
+const WIDE: f64 = 256.0;
+
+#[inline(always)]
+#[total]
+fn rounded(x: Watched, size: f64) -> Option<u64>
+    requires { Normal x.at × Upto 302 size × IsSize size }
+    ensures { Each result λ w. (X : ℚ) → Holding (part 84 ⊠ val size ⊞ part 180) x.at x.sure X → specs.Toward w (nat 1) X }
+{
+    toward_zero(x.at, allowance(x, reach(0.0, size, WIDE)))
+}
+
+#[inline(always)]
+#[total]
+fn steps(m: &Shared, t: f64, sure: bool) -> Option<State>
+    requires { Plain m.now × Upto 60 t × (𝟘 ≼ val t) × ((val t ≼ 𝟘) → (m.now.kind ≢ 4) × (m.now.a0 ≢ 9223372036854775808)) }
+    ensures { Each result λ out. Read m.now (val t) (Ok out) }
+{
+    let end = word(m.t);
+    let p0 = word(m.p0);
+    if !(t > 0.0) {
+        return if runs(m, sure) { held(float(p0, true), p0, word(m.v0), word(m.a0), float(t, sure), t) } else { None };
+    }
+    if end <= t {
+        let rest = difference_of(t, end, sure);
+        let vf = word(m.vf);
+        let af = word(m.af);
+        if m.kind == 0 || m.kind == 2 || m.kind == 4 {
+            let pf = word(m.pf);
+            return if runs(m, sure) { held(float(pf, true), pf, vf, af, rest, t) } else { None };
+        }
+        let x = own(m, ended(m, sure)?, sure);
+        return held(plus(x.way, p0), reach(p0, x.far, WIDE), vf, af, rest, t);
+    }
+    let x = own(m, reference(m, t, sure)?, sure);
+    match (rounded(plus(x.way, p0), reach(p0, x.far, 1.0)), rounded(x.v, x.fast), rounded(x.a, x.push)) {
+        (Some(p), Some(v), Some(a)) => Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }),
+        _ => None,
+    }
+}
+
+// The same, looking for what is lost.
+#[inline(never)]
+#[total]
+fn exactly_steps(m: &Shared, t: f64) -> Option<State>
+    requires { Plain m.now × Upto 60 t × (𝟘 ≼ val t) × ((val t ≼ 𝟘) → (m.now.kind ≢ 4) × (m.now.a0 ≢ 9223372036854775808)) }
+    ensures { Each result λ out. Read m.now (val t) (Ok out) }
+{
+    steps(m, t, true)
+}
+
+#[inline(always)]
+#[total]
+fn slight(x: u64) -> bool
+    ensures { (result ≡ true) ↔ Slight x }
+{
+    x % SIGN <= TOP
+}
+
+// The motions that are read here: every word is looked at, also those that the kind does not use. At the time 0 a joint can start
+// with the acceleration or the speed of the motion, and those are left out.
+#[inline(always)]
+#[total]
+fn plain(m: &Shared, t: u64) -> bool
+    ensures { result ≡ true → (t ≤ₙ 4877398396442247168) × Plain m.now × Settled m.now t }
+{
+    t <= TOP && named(m) && LEAST <= m.j && m.j <= TOP && m.t <= LONGEST && m.weight <= ONE && FEWEST <= m.den && m.den <= MOST
+        && m.num % SIGN <= MOST && slight(m.p0) && slight(m.v0) && slight(m.a0) && slight(m.pf) && slight(m.vf) && slight(m.af) && slight(m.l0)
+        && slight(m.l1) && slight(m.l2) && slight(m.l3) && slight(m.l4) && slight(m.h1) && slight(m.h2) && slight(m.h3) && slight(m.h4)
+        && slight(m.rp) && slight(m.rv) && slight(m.ra) && slight(m.rvf) && slight(m.raf) && (t != 0 || (m.kind != 4 && m.a0 != SIGN))
+}
+
+/// The state at the time `t`, or `None` where `sample` has to find it with enclosures or exact numbers.
+#[inline(never)]
+#[total]
+pub fn state(m: &Shared, t: f64) -> Option<State>
+    ensures { Each result λ out. Sampled m.now t (Ok out) }
+{
+    if !plain(m, t.to_bits()) {
+        return None;
+    }
+    let found = steps(m, t, false);
+    if found.is_some() {
+        return found;
+    }
+    exactly_steps(m, t)
+}
