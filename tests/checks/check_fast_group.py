@@ -18,8 +18,8 @@ INF = float("inf")
 LASTS, JOINS, LANDS, KEEPS = 1, 2, 4, 8
 CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS, "NEGATIVE-PHASE": KEEPS, "OVER-LIMIT": KEEPS}
 CASES = Path(__file__).with_name("fast_group_wrong.txt")
-# How far before a jump of the least time from 1 s to 5 s: within the errors of one ramp, and within the raise of the limits.
-JUMPS = (2.0 ** -52, 2.0 ** -44, 2.0 ** -43)
+# How far before a jump of the least time from 1 s to 5 s: twice within the errors of one ramp, and then within the raise of the limits.
+JUMPS = (2.0 ** -52, 2.0 ** -51, 2.0 ** -50, 2.0 ** -44, 2.0 ** -43)
 KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted")
 # The share without an answer in 30000 requests each: (jerk limit, restarted, joints).
 MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0008, (True, True, 7): .0018,
@@ -227,7 +227,8 @@ def main():
             print("no right answer to case", cases)
     print(cases, "kept wrong answers")
 
-    # The contract also admits the detour of 5 s, and the raise that avoids it is a "may": that it is not taken here is tested.
+    # Where the ramp ends within the table's row, the contract refuses the detour of 5 s. Beside it the raise that avoids the detour is a "may":
+    # that it is not taken there is tested.
     for short in JUMPS:
         joints = (Joint * 2)(*[joint([0, 1, 0, 1.5 - short, 2, 0, 3, 1, INF])] * 2)
         code, answers = planner.plan(joints, False)

@@ -7,9 +7,10 @@
 use crate::level::Sums;
 use crate::twice::max;
 
-const SPEED: f64 = 2.2737367544323206e-13; // 2^-42
-const WAY: f64 = 9.094947017729282e-13; // 2^-40
-const ROUND: f64 = 3.552713678800501e-15; // 2^-48
+const SPEED: f64 = 1.2079226507921703e-13; // 2^-43 and a 16th more
+const WAY: f64 = 4.831690603168681e-13; // 2^-41 and a 16th more
+const ENDS: f64 = 1.7763568394002505e-15; // 2^-49
+const ROUND: f64 = 4.440892098500626e-16; // 2^-51
 const LEAST: f64 = 1e-140; // for what underflows
 const BEFORE: f64 = 0.9999999999999964; // 1 - 2^-48
 
@@ -26,12 +27,12 @@ fn size(s: &Sums, time: f64) -> f64 {
     if need < most { need } else { most }
 }
 
-/// Whether twice the way `x2` in that time ends away from the target. `slack` is by how much more it may be wrong.
+/// Whether twice the way `x2` in that time ends away from the target. `slack` is by how much it may be wrong.
 #[inline(always)]
 #[total]
 fn away(s: &Sums, time: f64, x2: f64, slack: f64) -> bool {
-    let (u, w) = (s.u.high, s.w.high);
-    (x2 - s.d2.high).abs() > WAY * size(s, time) + ROUND * ((u.abs() + w.abs()) * time + s.d2.high.abs()) + slack + LEAST
+    let speeds = (s.u.high.abs() + s.w.high.abs()) * time;
+    ((x2 - s.d2.high) - s.d2.low).abs() > WAY * size(s, time) + (ENDS + ROUND) * speeds + slack + LEAST
 }
 
 /// The single ramp.
@@ -48,9 +49,9 @@ pub fn single_gone<level l>(s: &Sums, span: f64) -> bool
         return true;
     }
     let bent = (b.abs() + f.abs()) * time;
-    let past = (u + 0.5 * (b + f) * time - w).abs() * time;
+    let past = (((u - w) + 0.5 * (b + f) * time) + (s.u.low - s.w.low)).abs() * time;
     let x2 = time * (2.0 * u + time * (b + b + f) * 0.3333333333333333);
-    (past > SPEED * size(s, time) + ROUND * (u.abs() + w.abs() + bent) * time + LEAST) || away(s, time, x2, ROUND * bent * time)
+    (past > SPEED * size(s, time) + ROUND * ((u - w).abs() + bent) * time + LEAST) || away(s, time, x2, ROUND * bent * time)
 }
 
 /// The motion whose acceleration goes up first, or down where `side` is -1, and then to the target's.
@@ -59,26 +60,32 @@ pub fn single_gone<level l>(s: &Sums, span: f64) -> bool
 fn turn_gone(s: &Sums, span: f64, side: f64) -> bool {
     let (u, w, b, f) = (side * s.u.high, side * s.w.high, side * s.a0, side * s.af);
     let ends = 0.5 * (b * b + f * f);
-    let gain = w - u + ends;
-    let mass = u.abs() + w.abs() + ends;
+    let gain = ((w - u) + side * (s.w.low - s.u.low)) + ends;
+    let mass = (w - u).abs() + ends;
     let least = b.max(f);
     if gain + ROUND * mass <= least * least {
         return true;
     }
     let peak = gain.max(0.0).sqrt().min(s.cap).max(least);
+    // Next to the ramp the peak may be anything, and -0.0 would turn the sign of `hair`.
+    if !(peak > 0.0) {
+        return false;
+    }
     let hold = if gain > s.cap * s.cap { gain / s.cap - s.cap } else { 0.0 };
     let (rise, fall) = (peak - b, peak - f);
     let time = rise + hold + fall;
-    let hair = ROUND * (mass / peak + peak + b.abs() + f.abs());
-    if time + hair < BEFORE * span {
+    // By how much the peak and its hold may be off. Each lengthens the time at the peak, where the speed is between `first` and `last`.
+    let hair = ROUND * (mass / peak + peak);
+    if time + 4.0 * hair < BEFORE * span {
         return true;
     }
     let first = u + 0.5 * (peak * peak - b * b);
     let last = first + peak * hold;
     let x2 = rise * (2.0 * u + rise * (b + b + peak) * 0.3333333333333333) + hold * (first + last)
         + fall * (2.0 * last + fall * (peak + peak + f) * 0.3333333333333333);
-    let speeds = mass + peak * (peak + hold);
-    away(s, time, side * x2, 4.0 * speeds * (ROUND * time + hair))
+    let speeds = u.abs() + w.abs() + ends + peak * (peak + hold);
+    let turning = first.abs() + last.abs() + (hold + fall) * (peak + hold + hair);
+    away(s, time, side * x2, 2.0 * ROUND * speeds * time + 4.0 * hair * turning)
 }
 
 /// Both.
