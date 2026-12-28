@@ -1,0 +1,84 @@
+#![dialect(Rust)]
+
+//! Next to a tie: motions that may answer, of which the shortest that lands does.
+
+use pairs::exact::{Pair, two_sum};
+use pairs::pair::exactly;
+
+use crate::level::{Row, Sums, View, peak, view};
+use crate::one_answer::{added, guess, length, words};
+use crate::one_check::{Stretch, faults, gap};
+use crate::twice::max;
+
+/// A motion that lands, in the reading `v`.
+#[derive(Copy, Clone, Drop)]
+pub struct Found {
+    pub v: View,
+    pub row: Row,
+    pub time: Pair,
+}
+
+/// The time that the words take, in the measure of `least`.
+#[inline(always)]
+pub fn taken(q: &Row) -> Pair {
+    added(added(added(two_sum(2.0 * q.p, 2.0 * q.z), q.h), q.k), q.c)
+}
+
+/// How long it lasts, times the jerk limit.
+#[inline(always)]
+pub fn lasting(x: &Found) -> f64 {
+    x.time.high - (x.v.b - x.v.f)
+}
+
+/// The shorter one of `best` and the motion of these words, if that lands. A peak that rounding puts inside of the ends is moved to them.
+fn better(s: &Sums, v: &View, row: Row, best: Option<Found>) -> Option<Found> {
+    let row = Row { p: max(row.p, v.b), z: max(row.z, -v.f), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
+    let time = taken(&row);
+    let new = Found { v: *v, row, time };
+    if let Some(old) = best {
+        if lasting(&old) <= lasting(&new) {
+            return best;
+        }
+    }
+    if faults(s, v, time, &row, true) == 0 { Some(new) } else { best }
+}
+
+/// The motion of the level y.
+fn level(v: &View, y: f64) -> Row {
+    let (p, h) = peak(v, y);
+    Row { p, z: y, h, k: 0.0, c: 0.0 }
+}
+
+/// The single ramp and the shortest motion of all, where they land.
+#[inline(never)]
+pub fn short(s: &Sums) -> Option<Found> {
+    let mut best = None;
+    for down in [false, true] {
+        let v = view(s, down);
+        best = better(s, &v, Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 }, best);
+        best = better(s, &v, level(&v, -v.f), best);
+    }
+    best
+}
+
+/// The same with every motion next to which rounding may decide.
+#[inline(never)]
+pub fn any(s: &Sums) -> Option<Found> {
+    let mut best = short(s);
+    let speed = s.speed.high;
+    for down in [false, true] {
+        let v = view(s, down);
+        let g = gap(&v);
+        for y in [g, -g] {
+            best = better(s, &v, Row { p: v.b, z: y, h: 0.0, k: 0.0, c: 0.0 }, best);
+        }
+        for from in [-v.f, g, -g, 0.0] {
+            if from >= -v.f {
+                let at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: true };
+                let root = guess(&v, speed, &at);
+                best = better(s, &v, words(&v, speed, &root, exactly(length(&v, speed, &root))), best);
+            }
+        }
+    }
+    best
+}

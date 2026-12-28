@@ -2,19 +2,19 @@
 
 //! One joint with a jerk limit.
 
-use pairs::exact::{Pair, two_sum};
+use pairs::exact::Pair;
 use pairs::pair::exactly;
 
-use crate::level::{Row, Sums, View, view};
-use crate::one_answer::{added, closer, guess, length, words, words_of_level};
+use crate::level::{Row, View, view};
+use crate::one_answer::{added, closer, guess, length, words};
 use crate::one_check::{Limits, Root, State, Stretch, accept, ends, faults, least, stretch};
+use crate::near::{any, short, taken};
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
 pub struct Plan {
     pub down: bool,
     pub back: bool,
-    pub root: Root,
     pub row: Row,
     pub time: f64,
     /// The whole duration times the jerk limit.
@@ -23,39 +23,18 @@ pub struct Plan {
     pub jerk: f64,
 }
 
-/// The time that the words take, in the measure of `least`.
-#[inline(always)]
-pub fn taken(q: &Row) -> Pair {
-    let ends = two_sum(2.0 * q.p, 2.0 * q.z);
-    added(added(added(ends, q.h), q.k), q.c)
-}
-
-/// The words of a motion that may answer, and which clauses they break. Where no root is certain the motion lasts as long as its words:
-/// what decides is where it ends.
-#[inline(never)]
-fn guessed(s: &Sums, v: &View, at: &Stretch, root: &Root) -> (Row, Pair, u32) {
-    let speed = s.speed.high;
-    let row = words(v, speed, root, exactly(length(v, speed, root)));
-    let time = taken(&row);
-    (row, time, faults(s, v, time, &row, at.near))
-}
-
 #[inline(always)]
 pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32> {
     let s = accept(start, target, limits, false)?;
     let (v, at) = stretch(&s, false);
     let speed = s.speed.high;
-    let done = |root: Root, row: Row, time: Pair| Plan { down: v.down, back: v.back, root, row, time: time.high, whole: time.high - (v.b - v.f), near: at.near & s.moving, jerk: s.jerk };
-    let mut root = Root { kind: 0, x: 0.0 };
-    if at.ends != 0 {
-        if let Some(time) = ends(&s, &v, &at) {
-            let row = if at.ends == 2 { Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 } } else { words_of_level(&v, at.from, at.shut, time) };
-            if faults(&s, &v, time, &row, true) == 0 {
-                return Ok(done(root, row, time));
-            }
+    let done = |v: &View, row: Row, time: Pair| Plan { down: v.down, back: v.back, row, time: time.high, whole: time.high - (v.b - v.f), near: at.near & s.moving, jerk: s.jerk };
+    if at.near | (at.ends != 0) {
+        if let Some(x) = short(&s) {
+            return Ok(done(&x.v, x.row, x.time));
         }
     }
-    root = guess(&v, speed, &at);
+    let mut root = guess(&v, speed, &at);
     let mut time = least(&s, &v, &at, &root);
     if time.is_none() {
         root = closer(&s, &v, &root);
@@ -64,17 +43,24 @@ pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
     if let Some(time) = time {
         let row = words(&v, speed, &root, time);
         if faults(&s, &v, time, &row, false) == 0 {
-            return Ok(done(root, row, time));
-        }
-    }
-    for root in [root, guess(&v, speed, &at)] {
-        let (row, time, broken) = guessed(&s, &v, &at, &root);
-        if broken == 0 {
-            return Ok(done(root, row, time));
+            return Ok(done(&v, row, time));
         }
     }
     let whole = length(&v, speed, &root) - (v.b - v.f);
-    Err(if whole > 7000.01 * s.jerk { why::REFUSED } else if whole > 6999.98 * s.jerk { why::LONG } else if time.is_none() { why::ROOT } else { why::CHECK })
+    if whole > 6999.98 * s.jerk {
+        return Err(if whole > 7000.01 * s.jerk { why::REFUSED } else { why::LONG });
+    }
+    for root in [root, guess(&v, speed, &at)] {
+        let row = words(&v, speed, &root, exactly(length(&v, speed, &root)));
+        let time = taken(&row);
+        if faults(&s, &v, time, &row, at.near) == 0 {
+            return Ok(done(&v, row, time));
+        }
+    }
+    match any(&s) {
+        Some(x) => Ok(done(&x.v, x.row, x.time)),
+        None => Err(why::CHECK),
+    }
 }
 
 /// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th.
