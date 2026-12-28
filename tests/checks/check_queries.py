@@ -308,6 +308,22 @@ def direct_end(given, row, tr=None, motion=None):
     return found[0] if found and abs(found[0] - move) <= common.nearby_room(move, size) else None
 
 
+def soonest(given, row, motion):
+    """Whether this is the shortest motion of all to the target's speed and acceleration, and ends as near to the target as the first case
+    of "a start next to a jump" in spec/motion.md asks (`Quickest` and `Quick` in rattle/motion/specs/Lib.antt)."""
+    _, p0, v0, a0, pf, vf, af, v, a, j = given
+    end, p, _, _ = ending(motion)
+    move, few = Q(pf) - Q(p0), end / (1 + Q(1, 2**50))
+    if row == 2:
+        least = few * Q(a) <= abs(Q(vf) - Q(v0))
+    elif row == 3:
+        least = common.compare_velocity_state_time(few, *map(Q, (v0, a0, vf, af)), max(Q(a), abs(Q(a0))), Q(j)) <= 0
+    else:
+        return False
+    size = max(abs(Q(p0)) + abs(Q(pf)), 8 * max(peak(motion), abs(Q(vf))) * end)
+    return least and abs(p - Q(pf)) <= common.nearby_room(move, size) + Q(1, 2**43) * peak(motion) * end
+
+
 # ---- What `plan` may refuse, and which words it answers with.
 
 
@@ -423,7 +439,7 @@ def check_planned(given, tr, motion):
     end, _, speed, acceleration = ending(motion)
     require(end <= 7001, "a motion longer than 7001 s")
     aside = control == "position" and not arrived(given, tr, motion, Q(pf) - Q(p0))
-    if aside:
+    if aside and not soonest(given, row, motion):
         e = direct_end(given, row, tr, motion)
         require(e is not None and arrived(given, tr, motion, e), "the phases do not end at the target position")
         # A target between the start and that end is passed. The motion may stay short of one beyond it: it turns back

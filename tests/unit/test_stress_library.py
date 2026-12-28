@@ -181,19 +181,20 @@ class StressLibrary(unittest.TestCase):
             with self.subTest(case):
                 self.rejects(Recorded(case, row, 0, [*map(bits, words), *[0]*(13 - len(words))]), "than a rounding error")
 
-    def test_an_s_curve_is_raised_by_no_more_than_it_takes(self):
+    def test_an_s_curve_may_be_raised_further_than_it_takes(self):
+        """Up to 1024 numbers."""
         bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
         change = up(6999.)  # a hair over 7000 s under the limits as given
         case = (V, 0., 1., 0., 0., 1. + change, 0., 1., 1., 1.)
-        for k in (1, 2, 100, 1000):
+        for k in (1, 2, 100, 1000, 1024, 1025):
             j = 1 + k*2.0**-52
             words = [*map(bits, (0., 1., 0., 0., case[5], 0., j, 0., 1., float((Q(case[5]) - 1)/Q(j) + 1), j)), 0, 0]
             raw = Recorded(case, 6, 0, words).raw
             with self.subTest(k=k):
-                if k == 1:
+                if k <= 1024:
                     self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
                 else:
-                    with self.assertRaisesRegex(ValueError, "limits raised by more than it takes"):
+                    with self.assertRaisesRegex(ValueError, "limits raised past the cap"):
                         model.verdict(case, 0, raw)
 
     def test_a_raise_that_makes_a_change_fit_7000_s_is_found_past_the_largest_jerk(self):
@@ -225,7 +226,8 @@ class StressLibrary(unittest.TestCase):
                         model.verdict(case, 0, raw)
 
     def test_the_short_motion_next_to_a_jump_also_without_a_speed_limit(self):
-        """Braking from 3 to 2 ends less than one rounding step past the target. On it only a detour of more than 7000 s is possible."""
+        """Braking from 3 to 2 ends less than one rounding step past the target. On it only a detour of more than 7000 s is possible. With a speed
+        limit it may also end that far before the target, as the shortest motion of all."""
         bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
         for pf, message in ((2499.9999999999995, None), (2499.99999, "than a rounding error|ends off the target"), (up(2500.), "optimality bound")):
             words = [*map(bits, (0., 3., 0., pf, 2., 0., 1., .001, 999.9999999999999)), 0, 0, 0, 0]
@@ -233,7 +235,7 @@ class StressLibrary(unittest.TestCase):
             for v in (INF, 1e6):
                 case = (P, 0., 3., 0., pf, 2., 0., v, .001, INF)
                 with self.subTest(pf=pf, v=v):
-                    if message is None:
+                    if message is None or v == 1e6 and pf == up(2500.):
                         self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
                     else:
                         with self.assertRaisesRegex(ValueError, message):

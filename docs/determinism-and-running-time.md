@@ -472,6 +472,9 @@ Read from the code:
   and, where those cannot tell, the same on exact numbers (`ramps::motion::solve_counted`). Position
   control between moving states runs `motion::sample::search` at most once, then the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
   and, where the enclosures cannot tell, its exact solver from the start (6 more).
+- In position control with a finite `v_max` and `a_max` up to 999999999, `plan` asks the planner in floating point first
+  (`motion::checked`, `fast::way`), but for a move from rest to rest. Its answer is checked once, and the row above runs only where the check
+  does not take it. Its work has no proved bound.
 - With a start and a target in motion `plan` solves at most once more, under raised limits: at most two solves in all. The same
   holds for the joints that arrive together, with one solve of the group each time; but before the second one a search for a
   common time (`too_late`) runs once, and if the group cannot arrive early enough for that solve to count, there is only the first. From rest or to rest it is one solve.

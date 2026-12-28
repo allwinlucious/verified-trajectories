@@ -46,7 +46,7 @@ import stress  # noqa: E402
 from common import (EPS, ETA, L_LO, POSITION_STILL, T_HI, WIDE_L_HI, check_least,
                     check_optimal, cmp, compare_position_jerk_state_time, compare_position_jerk_time,
                     compare_position_state_time, compare_ramp_time, compare_velocity_state_time, down,
-                    pjgeneral_bounds, pjgeneral_jumps, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay,
+                    nearby_room, pjgeneral_bounds, pjgeneral_jumps, pjgeneral_end, pjgeneral_nearby, pjgeneral_pace, pjgeneral_replay,
                     pjgeneral_within, position_state_tolerances, ramp_side, require,
                     rounded_down_tolerances, up, velocity_state_tolerances)
 
@@ -323,6 +323,15 @@ def check_forward(case, T, end, cap, top):
     require(T*(cap if control == "position" else top)*Q(1025, 1024) >= abs(done), "takes less time than its way needs")
 
 
+def soonest(least, miss, room):
+    """Whether an answer is the shortest motion of all to the target's speed and acceleration, and ends as near to the target as the first
+    case of "a start next to a jump" in spec/motion.md asks."""
+    if least and miss <= room:
+        SEEN["shortest of all"] += 1
+        return True
+    return False
+
+
 def check_time(row, case, T, cap, top, raw, bounds, plan, end):
     seen = SEEN["nearby"]
     check_duration(row, case, T, cap, top, raw, bounds, plan, end)
@@ -355,6 +364,8 @@ def check_duration(row, case, T, cap, top, raw, bounds, plan, end):
         small, miss = rounded_down_tolerances(b, plan[0][1], [t for t, _, _ in plan])
         require(abs(end[1] - c) <= small, "misses the target velocity for its size")
         reached = end[0] - Q(p0)
+        if soonest(T*slope <= abs(c - b)*(1 + Q(1, 2**52)), abs(reached - d), max(abs(b), abs(c))*T/2**49):
+            return
         SEEN[check_least(T, d, position_state_tolerances(T, cap)[1], size, (b, c), (reached - miss, reached + miss),
                     lambda t, e: compare_position_state_time(t, e, b, c, cap, slope),
                     lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
@@ -365,7 +376,13 @@ def check_duration(row, case, T, cap, top, raw, bounds, plan, end):
         bounds = bounds or pjgeneral_bounds(exact)
         p, z, h, k, c = ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents
         fields = (-1 if raw.flip else 1, p, z, h, k, c)
-        *_, miss = pjgeneral_replay(exact, fields)
+        # The row is driven to the place next to the target where it ends, if that is a rounding error of the positions away at most.
+        room, off = nearby_room(d, size), pjgeneral_end(exact, fields) - d
+        *_, miss = pjgeneral_replay((d + max(-room, min(room, off)), *exact[1:]), fields)
+        still = compare_velocity_state_time(T/(1 + Q(1, 2**52)) - ETA/Q(j), *exact[1:5], top, Q(j)) <= 0
+        if soonest(still, miss, pjgeneral_pace(exact, fields, T)[1]):
+            return
+        miss = abs(off)
         if bounds[0] > T_HI or not pjgeneral_within(exact, T, bounds):
             pjgeneral_nearby(exact, T, fields, size)
             SEEN["nearby"] += 1
@@ -532,8 +549,8 @@ NEAR, TINY = 1 + Q(1, 10**9), Q(1, 10**300)  # room for the errors of the solver
 
 
 def verdict(case, code, raw):
-    """Checks the status and the words of a trajectory, and that the limits are raised where a raise saves a detour, by no more
-    than it takes. Returns (status, row, phases or None, duration or None)."""
+    """Checks the status and the words of a trajectory, and that the limits are raised only where that saves a detour. A detour that a raise
+    would save is counted in SEEN and is no failure. Returns (status, row, phases or None, duration or None)."""
     k = 0 if code else raise_of(case, raw)
     if not k:
         out = one_verdict(case, code, raw)
@@ -541,16 +558,16 @@ def verdict(case, code, raw):
             most = raised(case, CAP)
             quick, slow = least(most), INF if out[3] is None else out[3]
             require(quick is not None or not contained(most), "limits raised out of their range")
-            require(quick == INF or not contained(most) or slow != INF and slow <= SAVED*quick*NEAR + TINY, "a detour that a raise saves")
+            SEEN["under way"] += 1
+            SEEN["detour"] += contained(most) and quick != INF and (slow == INF or slow > SAVED*quick*NEAR + TINY)
         return out
     require(k <= CAP, "limits raised past the cap")
     require(contained(raised(case, k)), "limits raised for a start that is not within them")
     out = one_verdict(raised(case, k), code, raw, case)
-    fewer = raised(case, k - 1)
-    slow, before = least(case), least(fewer) if contained(fewer) else INF
+    slow = least(case)
     require(slow is not None, "expected ErrorInvalidInput")
     require(slow == INF or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
-    require(k == 1 or before == INF or slow != INF and SAVED*before*NEAR + TINY >= slow, "limits raised by more than it takes")
+    SEEN["under way"] += 1
     SEEN["raised"] += 1
     return out
 
@@ -1217,7 +1234,7 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
             finally:
                 signal.alarm(0)
             seen[str(i)] = status, T
-            tally["nearby answers"] = SEEN["nearby"]
+            tally.update({"nearby answers": SEEN["nearby"] - tally["nearby answers"], "detours that a raise would save": SEEN["detour"] - tally["detours that a raise would save"]})
             if i < 100 and status == "ok" and rng.random() < .25 and (later := replanned(library, case, rng)):
                 batch.append(later)
             if case[0] == "position" and status == "ok" and not exact_float(Q(case[4]) - Q(case[1])):

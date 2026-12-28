@@ -219,11 +219,11 @@ def asked(call):
 
 def owes(given, tr, legs):
     """Whether "never" is wrong for the target of this planned motion, asked about from 0 on: always from rest to rest, and between
-    moving states unless the least time jumps there, where `plan` may answer with the direct motion to a place beside it."""
+    moving states unless the least time jumps there, where `plan` may answer with a motion to a place beside it."""
     if one.resting(tr) or one.gliding(tr) or one.near(tr, legs) or 0 in given[7:]:  # with a zero limit there is one motion at most, and no jump
         return True
     given = one.widened(given, tr)
-    return one.direct_end(finite_limits(given), tr["row"]) is None
+    return one.direct_end(finite_limits(given), tr["row"]) is None and not one.soonest(finite_limits(given), tr["row"], legs)
 
 
 def beside(given, tr, legs):
@@ -342,7 +342,7 @@ def check_own(given, raw, off=False):
     require(legs is not None, "a planned motion is not one")
     wide = one.widened((given[0], *given[1:4], *given[1:4], 0, 0, 0) if off else given, tr)  # a joint that is off stays as it is
     check_request(wide, {name: Q(one.number(tr[name])) for name in one.NAMES[2:]}, legs,
-                  lambda: one.near(tr, legs) or beside(given, tr, legs))
+                  lambda: one.near(tr, legs) or beside(given, tr, legs) or one.soonest(finite_limits(given), tr["row"], legs))
     return tr, legs
 
 

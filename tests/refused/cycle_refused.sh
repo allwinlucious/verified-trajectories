@@ -237,6 +237,23 @@ sed -i 's/^from Rattle.ramps.specs.Search use Fits, left, probe, probes, stops, 
   "$package/proofs/Counting.antt"
 accepted "a search on enclosures that reports 1 wherever it stops without a word"
 
+# ---- The way into the planner in floating point (src/checked.rt). Its contract says what the words that it gives are, so that `plan` may hand them on.
+refused "an answer of the fast planner with the direction turned round" "checked-try_jerk-returns" src/checked.rt \
+  "    *near = q.near;
+    let flip: u32 = if q.down { 1 } else { 0 };
+    Some(Trajectory {
+        row: 3" "    *near = q.near;
+    let flip: u32 = if q.down { 0 } else { 1 };
+    Some(Trajectory {
+        row: 3"
+refused "an answer of the fast planner with its two peaks exchanged" "checked-try_jerk-returns" src/checked.rt \
+  "w0: q.words.p.to_bits(), w1: q.words.z.to_bits()" "w0: q.words.z.to_bits(), w1: q.words.p.to_bits()"
+refused "the fast planner asked for the start as the target" "checked-try_plain-returns" src/checked.rt \
+  "    let Some(q) = way::plain(&start, &target, &limits)" "    let Some(q) = way::plain(&start, &start, &limits)"
+# A limit above 999999999 can count as 1e9 or more for a start just past it, which no clause of `plan` admits.
+refused "the fast planner asked without a look at the largest limits" "checked-try_jerk-returns" src/checked.rt \
+  "    if input.limits.v_max.to_bits() > ROOM || input.limits.a_max.to_bits() > ROOM {" "    if input.limits.v_max.to_bits() > ROOM {"
+
 # ---- The motion of a joint in a group, in rattle/shared_motion.
 package=shared_motion
 rm -rf "$keep/src" "$keep/proofs"

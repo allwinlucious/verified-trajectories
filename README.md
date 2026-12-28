@@ -25,8 +25,8 @@ rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
 
 | Status | What |
 |---|---|
-| Proved | From a start within the limits, `plan` (one joint) and `plan_axes` (joints at rest; with `line`, on the line) take no longer than the fastest motion there is, up to a stated rounding error. `plan` can take much less where the least time jumps, by missing a limit or the target by a rounding. From outside the limits, `plan` first gets back within them. In general that way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)). |
-| Proved | From a start within the limits, the motion of `plan` keeps the acceleration and jerk limits, and in position control the speed limit, until it ends, and reaches the target (in velocity control a velocity, not a position), each up to a stated allowance. |
+| Proved, but for `rattle/fast` | From a start within the limits, `plan` (one joint) and `plan_axes` (joints at rest; with `line`, on the line) take no longer than the fastest motion there is, up to a stated rounding error. `plan` can take much less where the least time jumps, by missing a limit or the target by a rounding. From outside the limits, `plan` first gets back within them. In general that way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)). |
+| Proved, but for `rattle/fast` | From a start within the limits, the motion of `plan` keeps the acceleration and jerk limits, and in position control the speed limit, until it ends, and reaches the target (in velocity control a velocity, not a position), each up to a stated allowance. |
 | Proved | The same input gives the same bits in `sample`, `duration`, a stop from within limits that are equal in both directions and a one-joint control cycle that follows its motion, among others. |
 | Proved | For one joint, a stop from within the limits and such a control cycle report a number of steps with a proved upper limit (a stop not with limits per direction, nor with every infinite or zero limit). No running time is proved. |
 | Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
@@ -136,9 +136,9 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
-Python wrappers, which are tested but not proved. Rattle code in two crates is built without proofs:
-`tests/programs/cycle_cost`, a test that counts memory requests, and `rattle/fast`, an experiment with a faster planner that no
-other crate uses. They are not part of the library. See [docs/trust.md](docs/trust.md).
+Python wrappers, which are tested but not proved. **The proofs of one crate of the library are not finished:** `rattle/fast`, a planner in floating point that `plan` asks first for one joint in
+position control. What is proved about `plan` takes the contract of its check as given, and `.github/rattle_proofs.sh` refuses the crate until its
+last goal is closed. One test, `tests/programs/cycle_cost`, which counts memory requests, is built without proofs and is no part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

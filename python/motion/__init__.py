@@ -537,7 +537,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
 
     If `current` and `target` are both in motion, a rounding error of `current` can need a long detour. Where that saves one, the
-    limits are raised by a hair, no further than it takes, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
+    limits may be raised by a hair, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
     raised for a `current` more than about 2.3e-13 (relative) past a limit, with a limit of 0, or in position control with a finite v_max above 999999999: give math.inf if no speed limit is meant. In every cycle use
     `replan` or a controller: each plan on the way uses up some of that room.
 

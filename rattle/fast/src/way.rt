@@ -2,8 +2,10 @@
 
 //! The way in for the crates above: the answer for one joint, checked once, or `None` where the exact planner has to answer.
 
-use crate::level::Row;
+use crate::c::Request;
+use crate::level::{Row, view};
 use crate::one;
+use crate::one_check;
 use crate::one_check::{Limits, State, turned};
 use crate::plain_answer::words;
 use crate::plain_check::{Ramps, accept, faults, least};
@@ -26,7 +28,35 @@ pub fn jerk<level l>(start: &State, target: &State, limits: &Limits) -> Option<F
     let Ok(q) = one::plan(start, target, limits) else {
         return None;
     };
+    if !lands(start, target, limits, &q) {
+        return None;
+    }
     Some(Found { down: q.down, words: turned(q.back, &q.row), near: q.near })
+}
+
+/// Whether the motion ends as near to the target as the table asks, by the speed limit and by the speeds of the motion itself. The check
+/// looks at the second alone, and at the way without what the error of the speed adds to it. With peaks far smaller than the change of the
+/// acceleration the duration is refused too: the root that the check takes there can be off by a rounding step of it.
+#[total]
+fn lands<level l>(start: &State, target: &State, limits: &Limits, q: &one::Plan) -> bool
+    where l >= 1, logic l
+{
+    let Ok(s) = one_check::accept(start, target, limits, false) else {
+        return false;
+    };
+    let v = view(&s, q.down);
+    let r = &q.row;
+    let m = r.p.mul_add(r.p + r.h, v.l);
+    let n = r.z.mul_add(r.z + r.k, v.r);
+    let x = (m + v.l).mul_add(r.p + r.p + r.h, (n + v.r).mul_add(r.z + r.z + r.k, (m + n) * r.c));
+    let full = 2.0 * (r.p + r.z) + r.h + r.k + r.c;
+    let time = full - (v.b - v.f);
+    let own = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + r.p * (r.p + r.h) + r.z * (r.z + r.k);
+    let speed = (m - n).abs();
+    let after = (r.z + r.z + r.k + v.f).abs().max((r.p + r.p + r.h - v.b).abs()) + r.c; // where the error of the speed counts
+    let way = (x - v.x2).abs() + 2.0 * speed * after + 8.881784197001252e-16 * s.size;
+    let small = 1.0658141036401503e-13; // 15/16 of 2^-43
+    (full >= time / 512.0) & (speed <= small * s.speed.high) & (way <= 2.0 * small * s.speed.high * time) & (way <= 2.0 * small * own * time + s.room)
 }
 
 /// Without one.
@@ -46,4 +76,11 @@ pub fn plain<level l>(start: &State, target: &State, limits: &Limits) -> Option<
         return None;
     }
     Some(Found { down: peak.down, words: q, near: peak.near & (start.v != 0.0) & (target.v != 0.0) })
+}
+
+/// Whether `motion` gets an answer here for this position control, for tests/checks/check_late_replans.py.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_way(input: &Request) -> u32 {
+    let (s, t, l) = (&input.current, &input.target, &input.limits);
+    if if l.j_max == f64::INFINITY { plain(s, t, l).is_some() } else { jerk(s, t, l).is_some() } { 1 } else { 0 }
 }

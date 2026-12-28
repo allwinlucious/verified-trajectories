@@ -1342,8 +1342,8 @@ rounding.
 
 For a motion that takes time, and `after ≤ T`, the answer for `pf` is **proved** never to be "never" for a motion from rest to
 rest of the kind ◦, which every motion of `plan_axes` is, and for one at one speed without a jerk limit. For the others it is
-tested. One kind fails: after *a target next to a jump* the motion ends a rounding error of the positions away, and the answer can
-be "never".
+tested. One kind fails: after *a target next to a jump*, or the shortest motion of all in *a start next to a jump*, the motion ends
+a rounding error away, and the answer can be "never".
 
 - **Contract:** `queries first_time_at: exact, replies, hits`; `queries motion_first_time_at: exact, replies, hits`;
   `ffi motion_first_time_at`, `ffi motion_move_first_time_at`.
@@ -1856,9 +1856,11 @@ A promise that is not in this list has a proof behind it, named under its headin
 **What is tested and not proved**
 
 - That changed floating-point settings are noticed (chapter 2).
-- That a rounding error of the target or the start never costs a detour. Proved is that the two rules of chapter 3 keep their
-  bounds, not that they always find the short motion. In the tests none of 66,791 targets at a jump took a detour, and 2 of 52,020
-  new plans on the way to a target in motion did, by at most 13 ms.
+- How rarely a rounding error of the target or the start costs a detour. Proved is that the two rules of chapter 3 keep their
+  bounds, not that they always find the short motion. In the tests none of 3,087 targets at a jump took a detour. Of new plans on the
+  way to a target in motion, in position control, 50 of 50,000 did for one joint with a jerk limit and 69 of 50,000 without one; for
+  seven joints that arrive together 6 of 3,000 and 26 of 3,000. `tests/checks/check_late_replans.py` fails above about twice these
+  shares.
 - That the rounded states of a motion with raised limits are accepted again as a start (chapter 3).
 - That the joints of a line are on it at every instant of a way back (chapter 4).
 - For several joints over a whole loop: that with whole cycles every motion of a group ends in its planned cycle, and that a joint
