@@ -4,17 +4,45 @@
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
     Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, leb, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌&&◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Right
+from Rattle.fast.specs.Way use Near-speed
+from Rattle.fast.types use plain_check-Ramps
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, Within, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, Wellformed, Timely, KeepsFor, Planned as Direct, Unless-infinite, infinity, extended, frozen,
-    a-limit, v-limit, j-limit, a-start, v-start, length-of, over
+    a-limit, v-limit, j-limit, a-start, v-start, length-of, over, change, a-target, Finite, flag, Holds, Limit, Relaxed, VelocityJerkAsked
 from Rattle.motion.specs.Sides use Sided, Within-sides, a-room, sided, v-room
 from Rattle.position_jerk_general.specs use Turns
 from Rattle.motion.types use
     input-Control, Position, Velocity, input-Input, input-Error, TrajectoryDuration, sample-Trajectory
 from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
 from std.Bool use cond, not
+
+-- ---- Velocity control under a jerk limit, answered in floating point and checked.
+
+-- It is the problem of a position without a jerk limit, one derivative lower: the change of speed is the way, the accelerations are the speeds
+-- at its ends, and the jerk limit is the limit on the acceleration.
+abbrev pub turn-ask : input-Input → ℕ → Plain-Ask
+turn-ask i cap = record { d = change i; u = a-start i; w = a-target i; v = value cap; a = j-limit i }
+
+abbrev pub Turned : input-Input → Result sample-Trajectory input-Error → Type 1
+Turned i (Ok tr) =
+    (i.control ≡ Velocity) × (eqb (to_bits i.limits.j_max) infinity ≡ false) × (extended i ≡ false)
+    × VelocityJerkAsked i × (Limit (to_bits i.limits.j_max) × Finite (to_bits i.current.v) × Finite (to_bits i.target.v))
+    × ((cap : ℕ) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) cap
+       × (Limit cap × Within (to_bits i.current.a) cap × Within (to_bits i.target.a) cap)
+       × ((q : plain_check-Ramps) × (down : Bool) × (T (fits binary64 q.t1) × T (fits binary64 q.t2) × T (fits binary64 q.t3))
+          × Plain-Right table (turn-ask i cap) down q × Near-speed (turn-ask i cap) down q
+          × Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0
+              (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0 0))
+Turned i (Err e) = Lift ⊥
+
+-- The answer of one solve.
+abbrev pub One : input-Input → Result sample-Trajectory input-Error → Type 1
+One i r = ◌⊎◌ {1, 1} (Direct i r) (Turned i r)
 
 -- ---- Raised limits.
 
@@ -111,12 +139,12 @@ Counts slow (Err e) = ⊥
 abbrev pub Raised : input-Input → Result sample-Trajectory input-Error → Type 1
 Raised i (Ok tr) =
     Under-way i
-    × ((slow : Result sample-Trajectory input-Error) × Direct i slow
-       × ((k : ℕ) × (1 ≤ k) × (k ≤ CAP) × Direct (lifted k i) (Ok tr) × Saves slow tr × Contained (lifted k i)))
+    × ((slow : Result sample-Trajectory input-Error) × One i slow
+       × ((k : ℕ) × (1 ≤ k) × (k ≤ CAP) × One (lifted k i) (Ok tr) × Saves slow tr × Contained (lifted k i)))
 Raised i (Err e) = Lift ⊥
 
 abbrev pub Planned-even : input-Input → Result sample-Trajectory input-Error → Type 1
-Planned-even i r = ◌⊎◌ {1, 1} (Direct i r) (Raised i r)
+Planned-even i r = ◌⊎◌ {1, 1} (One i r) (Raised i r)
 
 -- Where a limit differs by direction there is one solve and no raise.
 abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1
