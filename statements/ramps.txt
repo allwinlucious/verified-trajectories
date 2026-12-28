@@ -247,7 +247,8 @@ pub type Lead =
 
 == rattle/ramps/src/input.rt
 #![dialect(Rattle)]
-use crate::nat::{ at_most_counted, constant_counted, decode_counted, minus_counted };
+ghost { from Rattle.ramps.specs use value };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌ };
 #[total] pub fn finite(x: u64) -> bool
   ensures { result ≡ true → specs.Finite x }
   ensures back { result ≡ false → ¬ (specs.Finite x) }
@@ -259,6 +260,11 @@ use crate::nat::{ at_most_counted, constant_counted, decode_counted, minus_count
   ensures back { result ≡ false → ¬ (specs.Limit x) }
   ensures steps { work.new ≤ work.old + 95 }
   ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn inside_counted(x: u64, low: u64, a: u64, work: &mut u64) -> bool
+  ensures { result ≡ true → specs.Inside x low a }
+  ensures back { result ≡ false → ¬ (specs.Inside x low a) }
+  ensures steps { work.new ≤ work.old + 1 }
+  ensures grows { work.old ≤ work.new }
 #[total] pub fn within(x: u64, a: u64) -> bool
   ensures { result ≡ true → specs.Within x a }
   ensures back { result ≡ false → ¬ (specs.Within x a) }
@@ -356,6 +362,7 @@ mod limbs;
 pub mod motion;
 pub mod nat;
 pub mod near;
+pub mod near_motion;
 
 == rattle/ramps/src/limbs.rt
 #![dialect(Rattle)]
@@ -426,6 +433,17 @@ ghost { from native.List use get_or };
 #![dialect(Rattle)]
 use crate::nat::{ D, at_most_counted as at_most, constant_counted as constant, decode_counted as decode,
   plus_counted as plus, sub_counted as sub, times_counted as times, };
+#[total] pub fn pick(lo: u64, hi: u64, guess: u64, step: u64) ->(u64, u64)
+  requires { (lo + 1 < hi)
+  × (hi ≤ specs.top)
+  × (0 < step)
+  × (step ≤ specs.top) }
+  ensures above { lo < result.0 }
+  ensures below { result.0 < hi }
+  ensures positive { 0 < result.1 }
+  ensures bounded { result.1 ≤ specs.top }
+  ensures exact { (result.0 ≡ specs.probe lo hi guess step)
+  × (result.1 ≡ specs.stride lo hi guess step) }
 #[total] pub fn solve_counted(b: &D, c: &D, a: &D, j: &D, m: &D, q: &D, given:(u64, u64, u64, u64, u64, u64,
   bool), tried: &mut u64, work: &mut u64) -> Option<(u64, u64, u64)>
   requires
@@ -452,6 +470,7 @@ use crate::nat::{ D, at_most_counted as at_most, constant_counted as constant, d
 == rattle/ramps/src/nat.rt
 #![dialect(Rattle)]
 use crate::limbs::{ add_at, cloned, mul, order, order_at, pair, sub_high, sub_low, zeros };
+use crate::near::{ self, N };
 use std::marker::Model;
 ghost { from Rattle.ramps.specs use base, digits, scaled, signed };
 ghost
@@ -478,6 +497,16 @@ impl Model for D { ghost Value =
   ensures { result.0 ≡ x.now.0 }
   ensures size { result.1 ≡ x.now.1 }
   ensures limbs { result.2 ≡ x.now.2 }
+#[total] pub fn copy_counted(x: &D, work: &mut u64) -> D
+  ensures { result.0 ≡ x.now.0 }
+  ensures size { result.1 ≡ x.now.1 }
+  ensures limbs { result.2 ≡ x.now.2 }
+  ensures steps { work.new ≤ work.old + (2 * x.now.2 + 1) }
+  ensures least { specs.counted work.old 1 ≤ work.new }
+#[total] pub fn enclosed_counted(x: &D, work: &mut u64) -> Option<N>
+  ensures { specs.Each result λ n. n ≡ x.now.0 }
+  ensures steps { work.new ≤ work.old + (2 * x.now.2 + 1) }
+  ensures least { specs.counted work.old 1 ≤ work.new }
 #[total] pub fn of_limbs(minus: bool, m: &[u64], up: u64, down: u64, e: u64) -> D
   requires { (up ≤ e)
   × (down ≤ e) }
@@ -591,6 +620,18 @@ impl Model for N { ghost Value =
   ensures { Known result (qleb x.now y.now) }
 #[total] pub fn lead(x: &N) -> crate::guess::Lead
 
+== rattle/ramps/src/near_motion.rt
+#![dialect(Rattle)]
+use crate::motion::pick;
+use crate::near::{ N, at_most, constant, decode, plus, sub, times };
+ghost { from Rattle.ramps.specs use Each, Known, Low };
+ghost { from reals.Rational.Rat use ℚ, 𝟘, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+#[total] pub fn solve(b: &N, c: &N, a: &N, j: &N, m: &N, q: &N, given:(u64, u64, u64, u64, u64, u64, bool)) ->
+  (Option<Option<(u64, u64, u64)>>, u64)
+  ensures { Each result.0 (specs.Picked b.now c.now a.now j.now m.now q.now) }
+  ensures most { result.1 ≤ 279 }
+  ensures tries { (p : _) → result.0 ≡ Some (Some p) → 2 ≤ result.1 }
+
 == rattle/ramps/specs/Exact.antt
 from native.Rat use den, num_down, num_up
 from RattleGenerated.Prelude use ℕ
@@ -615,6 +656,7 @@ owns_nothing =
 
 == rattle/ramps/specs/Lemmas.antt
 pub mod Search
+pub mod Known
 pub mod Once
 pub mod Cost
 
@@ -731,6 +773,39 @@ Picked b c a j m q r =
   ⊎ ((a ⊠ a ≺ q)
   × Outcome (long ≼ s ⊠ a) (s ⊠ a ≺ long) (λ p. ramps a false p
   × Bracket Q.𝟘 (j ⊠ a) (q ⊟ a ⊠ a) false 0 top p.1) r)))
+abbrev pub Shape : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ → Type 0
+Shape b c a j m q k =
+  let s =
+  (7000 // 1) ⊠ j in
+  let direct =
+  m ⊞ m ⊟ b ⊟ c in
+  let w =
+  s ⊞ b ⊞ c in
+  let four =
+  (4 // 1) ⊠ q in
+  let long =
+  a ⊠ a ⊟ a ⊠ (b ⊞ c) ⊞ q in
+  ((k ≡ 0)
+  × (q ≼ m ⊠ m)
+  × (direct ≼ s))
+  ⊎ ((k ≡ 1)
+  × (m ⊠ m ≺ q)
+  × (q ≼ a ⊠ a)
+  × (Q.𝟘 ≼ w)
+  × (four ≼ w ⊠ w))
+  ⊎ ((k ≡ 2)
+  × (m ⊠ m ≺ q)
+  × (a ⊠ a ≺ q)
+  × (long ≼ s ⊠ a))
+  ⊎ ((k ≡ 3)
+  × (((q ≼ m ⊠ m)
+  × (s ≺ direct))
+  ⊎ ((m ⊠ m ≺ q)
+  × (((q ≼ a ⊠ a)
+  × ((w ≺ Q.𝟘)
+  ⊎ (w ⊠ w ≺ four)))
+  ⊎ ((a ⊠ a ≺ q)
+  × (s ⊠ a ≺ long))))))
 abbrev pub Max : ℚ → ℚ → ℚ → Type 0
 Max b c m =
   ((b ≼ c)
@@ -767,6 +842,11 @@ Limit x =
   4722366482869645 // 4722366482869645213696 in
   (low ≼ value x)
   × (value x ≺ 1000000000 // 1)
+abbrev pub Inside : ℕ → ℕ → ℕ → Type 0
+Inside x n a =
+  (Q.neg (value n) ≼ value x)
+  × (value x ≼ value a)
+  × Finite x
 abbrev pub Within : ℕ → ℕ → Type 0
 Within x a =
   (Q.neg (value a) ≼ value x)

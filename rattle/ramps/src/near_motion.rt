@@ -1,0 +1,129 @@
+#![dialect(Rattle)]
+
+// The solver of motion.rt over the enclosures of near.rt. An answer is `None` where a comparison is not known, and
+// otherwise the one that the exact numbers give. Next to it stands how many words were tried, also without an answer.
+
+use crate::motion::pick;
+use crate::near::{N, at_most, constant, decode, plus, sub, times};
+
+ghost { from Rattle.ramps.specs use Each, Known, Low };
+ghost { from reals.Rational.Rat use ℚ, 𝟘, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+
+// Whether v or its square is at most q, as a search asks it.
+#[total]
+fn low(v: &N, q: &N, root: bool) -> Option<bool>
+    ensures { result ≡ Some true → Low root v.now q.now }
+    ensures back { result ≡ Some false → specs.High root v.now q.now }
+{
+    if root {
+        if !at_most(&constant(0, 0), v)? { Some(true) } else { at_most(&times(v, v), q) }
+    } else {
+        at_most(v, q)
+    }
+}
+
+#[total]
+fn search(x: &N, y: &N, q: &N, root: bool, lo: u64, hi: u64, guess: u64, step: u64) -> (Option<u64>, u64)
+    requires { (lo < hi) × (hi ≤ specs.top) × (0 < step) × (step ≤ specs.top) }
+    ensures { Each result.0 (specs.Bracket x.now y.now q.now root lo hi) }
+    ensures most { result.1 ≤ 93 }
+    ensures probes { (n k : ℕ) → specs.Fits lo hi step n k → result.1 ≤ specs.left lo hi guess step n k }
+    ensures tries { lo + 1 < hi → 1 ≤ result.1 }
+{
+    if hi == lo + 1 { return (Some(lo), 0); }
+    let next = pick(lo, hi, guess, step);
+    let mid = next.0;
+    let rest = match low(&plus(x, &times(y, &decode(mid))), q, root) {
+        Some(true) => search(x, y, q, root, mid, hi, guess, next.1),
+        Some(false) => search(x, y, q, root, lo, mid, guess, next.1),
+        None => (None, 0),
+    };
+    (rest.0, rest.1 + 1)
+}
+
+// The word of a ramp from x to z. Without a root the start goes to the other side, which is exactly 0 for a ramp that is not there.
+#[total]
+fn ramp(x: &N, j: &N, z: &N, root: bool, guess: u64) -> (Option<u64>, u64)
+    ensures { Each result.0 (specs.Bracket x.now j.now z.now root 0 specs.top) }
+    ensures most { result.1 ≤ 93 }
+    ensures tries { 1 ≤ result.1 }
+{
+    let top = 4805340802404319232;
+    if root {
+        search(x, j, z, true, 0, top, guess, 1)
+    } else {
+        search(&constant(0, 0), j, &sub(z, x), false, 0, top, guess, 1)
+    }
+}
+
+// The words of both ramps, from x and y to z.
+#[total]
+fn ramps(x: &N, y: &N, j: &N, z: &N, root: bool, first: u64, last: u64) -> (Option<(u64, u64)>, u64)
+    ensures { Each result.0 λ p. specs.Bracket x.now j.now z.now root 0 specs.top p.0 × specs.Bracket y.now j.now z.now root 0 specs.top p.1 }
+    ensures most { result.1 ≤ 186 }
+    ensures tries { (p : _) → result.0 ≡ Some p → 2 ≤ result.1 }
+{
+    let r = ramp(x, j, z, root, first);
+    match r.0 {
+        Some(p) => {
+            let s = ramp(y, j, z, root, last);
+            match s.0 {
+                Some(q) => (Some((p, q)), r.1 + s.1),
+                None => (None, r.1 + s.1),
+            }
+        }
+        None => (None, r.1),
+    }
+}
+
+// Which phases a move has, and whether they take at most 7000 s: 0, 1 and 2 for the three cases, or 3 for a longer one.
+#[total]
+fn shape(b: &N, c: &N, a: &N, j: &N, m: &N, q: &N) -> Option<u64>
+    ensures { Each result (specs.Shape b.now c.now a.now j.now m.now q.now) }
+{
+    let span = times(&constant(7000, 0), j);
+    if at_most(q, &times(m, m))? {
+        return if at_most(&sub(&sub(&plus(m, m), b), c), &span)? { Some(0) } else { Some(3) };
+    }
+    let aa = times(a, a);
+    if at_most(q, &aa)? {
+        let w = plus(&plus(&span, b), c);
+        if !at_most(&constant(0, 0), &w)? {
+            return Some(3);
+        }
+        return if at_most(&times(&constant(4, 0), q), &times(&w, &w))? { Some(1) } else { Some(3) };
+    }
+    if at_most(&plus(&sub(&aa, &times(a, &plus(b, c))), q), &times(&span, a))? { Some(2) } else { Some(3) }
+}
+
+/// The ideal phases of a move, or `Some(None)` when they sum to more than 7000 s, if the enclosures tell.
+#[total]
+pub fn solve(b: &N, c: &N, a: &N, j: &N, m: &N, q: &N, given: (u64, u64, u64, u64, u64, u64, bool)) -> (Option<Option<(u64, u64, u64)>>, u64)
+    ensures { Each result.0 (specs.Picked b.now c.now a.now j.now m.now q.now) }
+    ensures most { result.1 ≤ 279 }
+    ensures tries { (p : _) → result.0 ≡ Some (Some p) → 2 ≤ result.1 }
+{
+    match shape(b, c, a, j, m, q) {
+        None => (None, 0),
+        Some(k) => {
+            if k >= 3 {
+                return (Some(None), 0);
+            }
+            let guess = crate::guess::guesses(k, given);
+            let r = ramps(b, c, j, if k == 0 { m } else if k == 1 { q } else { a }, k == 1, guess.0, guess.2);
+            match r.0 {
+                None => (None, r.1),
+                Some(p) => {
+                    if k < 2 {
+                        return (Some(Some((p.0, 0, p.1))), r.1);
+                    }
+                    let h = search(&constant(0, 0), &times(j, a), &sub(q, &times(a, a)), false, 0, 4805340802404319232, guess.1, 1);
+                    match h.0 {
+                        Some(hold) => (Some(Some((p.0, hold, p.1))), r.1 + h.1),
+                        None => (None, r.1 + h.1),
+                    }
+                }
+            }
+        }
+    }
+}

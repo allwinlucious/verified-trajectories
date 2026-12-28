@@ -751,6 +751,10 @@ No duration below `T` is possible for all joints of the group at once, up to rou
 
 On a line, "possible" means possible on that line, in a group in motion within the limits of the line (next promise).
 
+In a group in motion the way that a joint has to go is `pf − p0` exactly, but for a joint with a jerk limit and no zero limit: there it
+is `pf − p0` rounded once to binary64. On a line this is about the reference and the limits of the line. The least times of the exact
+and of the rounded way can differ by many binary64 numbers, where the least time is sensitive to the way or jumps.
+
 `T` can be later than the slowest joint needs alone, because that time may be blocked for another joint (chapter 1). `T` can also
 be early, when every joint arrives within the errors above without an exact motion of that duration. How early has no small bound,
 because the least time can jump (chapter 3). Take a joint of a group that goes from 1 to 2 m/s, with `v_max = 3`, `a_max = 1` and
@@ -1672,8 +1676,11 @@ This is proved where the contract of a function admits one answer only:
 ### Promise: the work is bounded
 
 The work of these calls has a bound for every input. It is counted in **steps**. A step is one pass of a loop over 64-bit words,
-one call of a recursion on 32-bit words, or one operation on an exact number. Two parts of it are counted apart: the **numbers
+one call of a recursion on 32-bit words, one operation on an exact number, one check of a number against its limits, or one word
+of an exact number that is turned into an enclosure. Two parts of it are counted apart: the **numbers
 tried** in searches, and the length of the longest exact number, in **words** of 64 bits.
+A `stop` with a search tries it on enclosures first. If those cannot tell, the search starts again on exact numbers. The column then has
+the second one alone: the first tries at most as many numbers again, and each of them is a step in the rows that have a limit on the steps.
 
 | Call | Steps, at most | Numbers tried | Words |
 |---|---|---|---|
@@ -1811,9 +1818,10 @@ p0|` and `Δv = |vf − v0|`, exactly.
 
 - The jerk limit is exact, but where limits are raised: there the acceleration changes by at most `j_max·(1 + 10⁻¹²)` a second. For a
   motion that a controller follows with other joints, that is what is proved, raised or not.
-- In a group in motion the positions count from `pf − p0` rounded once, and terms for underflow are left out. "One binary64
-  number" means that every common duration that is possible is larger than the binary64 number just before `T`. In a group from
-  rest to rest the durations of two joints differ by at most a share of `2u` and `2⁻¹⁰⁷⁰ s`.
+- In a group in motion a way that is rounded (chapter 5, *no shorter common duration*) counts as rounded for the error of the position
+  too, and terms for underflow are left out. "One binary64 number" means that every common duration that is possible is larger than the
+  binary64 number just before `T`. In a group from rest to rest the durations of two joints differ by at most a share of `2u` and
+  `2⁻¹⁰⁷⁰ s`.
 - For a line, a number may also be off by what the reference does in `10⁻¹² s`, times the ratio.
 - A stop from outside the limits it is given has the rows of velocity control, and of the way back.
 - A sample, a duration and each answer to a question is the exact number, rounded once. The direction is in chapter 8.

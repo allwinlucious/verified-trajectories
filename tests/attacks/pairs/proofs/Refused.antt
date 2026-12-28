@@ -4,15 +4,18 @@ mod Refused ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌^◌
 from Rattle.attack_pairs.crate.needs use
-    wrong-rounded_product-returns-clause-refused-goal, wrong-skipping_sum-returns-clause-refused-goal,
+    wrong-rounded_product-returns-clause-refused-goal, wrong-shifted_product-returns-clause-allowed-goal,
+    wrong-shifted_product-returns-clause-refused-goal, wrong-skipping_sum-returns-clause-refused-goal,
     wrong-uneven_product-returns-clause-refused-goal, wrong-unordered_sum-returns-clause-refused-goal
 from Rattle.attack_pairs.crate.proofs.Numbers use far_val, long_val, near_one_val, one_val, size, sizes, small_val, zero_val
 from Rattle.attack_pairs.specs use far, long, near_one, one, zero
-from Rattle.pairs.specs use part
+from Rattle.pairs.specs use Pair, exact, part
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, nan, rounded
+from RattleFloats.Proofs.ErrorFree use Held-two^
+from RattleFloats.Proofs.Held use Held
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from RattleFloats.Value use IsFinite, val
+from RattleFloats.Value use IsFinite, fl, val
 from RattleIeee.Bits use of_bits
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
@@ -27,17 +30,17 @@ settled (inf _) s is good = absurd (subst IsFinite (sym is) good)
 settled (nan _ _ _) s is good = absurd (subst IsFinite (sym is) good)
 
 -- The operations of the programs.
-abbrev plus : Float → Float → Float
+abbrev pub plus : Float → Float → Float
 plus x y = F.add binary64 (rounded binary64 x) (rounded binary64 y)
 
 abbrev minus : Float → Float → Float
 minus x y = F.sub binary64 (rounded binary64 x) (rounded binary64 y)
 
-abbrev times : Float → Float → Float
+abbrev pub times : Float → Float → Float
 times x y = F.mul binary64 (rounded binary64 x) (rounded binary64 y)
 
 -- What a step gives once its operands are known.
-known : (op : Float → Float → Float) (r x y u v : Float) → canonicalize r ≡ op x y → x ≡ u → y ≡ v
+pub known : (op : Float → Float → Float) (r x y u v : Float) → canonicalize r ≡ op x y → x ≡ u → y ≡ v
     → IsFinite (op u v) → r ≡ op u v
 known op r x y u v from x_is y_is finite = settled r (op u v) (from ∙ ap₂ op x_is y_is) finite
 
@@ -68,6 +71,57 @@ wrong-rounded_product-returns-clause-refused k = λ a_is b_is (_, _, _, claimed,
       ap₂ ◌*◌ (ap val a_is ∙ near_one_val) (ap val b_is ∙ near_one_val) ∙ lin tt (reify atom) unfold follows in tt in
     lin (sizes (val k.mul.result + val zero - val k.args.a * val k.args.b) & claimed & product & ap val h_is & product_high & zero_val)
       (reify atom) unfold follows in tt
+
+-- The product 1 * 1 with the shifted low float.
+abbrev fuse : Float → Float → Float → Float
+fuse = F.mul_add binary64
+
+abbrev least : Float
+least = of_bits binary64 1
+
+abbrev shifted : Float
+shifted = plus (fuse one one (F.neg (times one one))) least
+
+shifted_high : val (times one one) ≡ 𝟙
+unfolding val ◌//◌ neg
+shifted_high = refl
+
+shifted_low : val shifted ≡ part 1074
+unfolding val ◌//◌ neg
+shifted_low = refl
+
+shifted_is : (a b h m l : Float) → canonicalize h ≡ times a b → canonicalize m ≡ fuse a b (F.neg h) → canonicalize l ≡ plus m least
+    → a ≡ one → b ≡ one → ◌≡◌ {A = Pair} (h, l) (times one one, shifted)
+shifted_is a b h m l H M L a_is b_is =
+    let h_is = known times _ _ _ one one H a_is b_is tt in
+    let m_is = settled m (fuse one one (F.neg (times one one))) (rw (M, a_is, b_is, h_is) refl) tt in
+    let l_is = known plus _ _ _ (fuse one one (F.neg (times one one))) least L m_is refl tt in
+    ap₂ (λ x y. (x, y)) h_is l_is
+
+ones : (a b : Float) → a ≡ one → b ≡ one → val a * val b ≡ 𝟙
+ones a b a_is b_is = ap₂ ◌*◌ (ap val a_is ∙ one_val) (ap val b_is ∙ one_val) ∙ lin tt (reify atom) unfold follows in tt
+
+shifted_gap : (p : Pair) (x : ℚ) → p ≡ (times one one, shifted) → x ≡ 𝟙 → abs (exact p - x) ≤ part 1073
+shifted_gap p x is one_is =
+    let gap = size (exact p - x) (part 1074) (lin (ap exact is & shifted_high & shifted_low & one_is) (reify atom) unfold follows in tt)
+        (lin tt (reify atom) unfold follows in tt) in
+    lin gap (reify atom) unfold follows in tt
+
+pub wrong-shifted_product-returns-clause-allowed {𝓁} : wrong-shifted_product-returns-clause-allowed-goal {𝓁}
+wrong-shifted_product-returns-clause-allowed k = λ a_is b_is.
+    let is = shifted_is _ _ _ _ _ k.mul-high.ensures.value k.mul_add.ensures.value k.add.ensures.value a_is b_is in
+    let one_kept : fl binary64 𝟙 ≡ 𝟙 = subst (Held binary64) (lin tt (reify atom) unfold follows in tt) (Held-two^ 0) in
+    let finite = subst (λ p. IsFinite p.0 × IsFinite p.1) (sym is) (tt, tt) in
+    (finite.0, finite.1, ap (λ p. val p.0) is ∙ shifted_high ∙ sym (ap (fl binary64) (ones _ _ a_is b_is) ∙ one_kept),
+      shifted_gap _ _ is (ones _ _ a_is b_is))
+
+pub wrong-shifted_product-returns-clause-refused {𝓁} : wrong-shifted_product-returns-clause-refused-goal {𝓁}
+wrong-shifted_product-returns-clause-refused k = λ a_is b_is (_, _, _, _, lossless).
+    let is = shifted_is _ _ _ _ _ k.mul-high.ensures.value k.mul_add.ensures.value k.add.ensures.value a_is b_is in
+    let product = ones _ _ a_is b_is in
+    let apart = size _ 𝟙 product (lin tt (reify atom) unfold follows in tt) in
+    let (_, claimed) = lossless (inr (lin apart (reify atom) unfold follows in tt)) in
+    lin (claimed & product & ap exact is & shifted_high & shifted_low) (reify atom) unfold follows in tt
 
 -- What the uneven split of `long` leaves in each step.
 abbrev factor : Float
