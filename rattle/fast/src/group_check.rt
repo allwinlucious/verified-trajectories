@@ -4,7 +4,7 @@
 //! least time, rounded up, or the end of a joint's wait. Each joint then follows a mix of two motions of that time.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::once::{by, double, halve, larger, minus, plus as sum, size, smaller};
+use pairs::once::{by, double, fused, halve, larger, minus, plus as sum, size, smaller};
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
@@ -141,7 +141,8 @@ struct Path {
     keeps: bool,
 }
 
-const HAIR: f64 = 8.881784197001252e-16; // 2^-50
+const HAIR: f64 = 1.1102230246251565e-15; // 10 units of 2^-53
+const NEAR: f64 = 8.881784197001252e-16; // 2^-50
 
 /// Which length is what the others leave of the time: 1 the cruise, 0 the first hold, 2 the second.
 #[inline(always)]
@@ -156,46 +157,70 @@ fn sized(x: f64) -> bool {
     (x == 0.0) | ((x.abs() >= 6.223015277861142e-61) & (x.abs() < 1.6069380442589903e60))
 }
 
-/// All five words of a row, also the one that its motion does not use.
+/// The same for a length.
 #[inline(always)]
-fn guarded(q: &Row) -> bool {
-    sized(q.p) & sized(q.z) & sized(q.h) & sized(q.k) & sized(q.c) & (q.c >= 0.0)
+fn long(x: f64) -> bool {
+    (x == 0.0) | ((x >= 6.223015277861142e-61) & (x < 1.6069380442589903e60))
+}
+
+/// Whether the words are those of a row between these accelerations. All five are looked at, also the one that is not used.
+#[inline(always)]
+fn fitting(q: &Row, b: f64, f: f64, cap: f64) -> bool {
+    sized(q.p) & sized(q.z) & long(q.h) & long(q.k) & long(q.c)
+        & (q.p >= b) & (q.z >= -f) & (q.p >= -q.z) & (q.p <= cap) & (q.z <= cap)
 }
 
 /// The time with the ramps at both ends: in it the errors of a length are counted.
 #[inline(always)]
 pub fn around(s: &Sums, span: f64) -> f64 {
-    span + s.a0.abs() + s.af.abs()
+    sum(sum(span, size(s.a0)), size(s.af))
 }
+
+/// What the other lengths of the row leave of the time.
+#[inline(always)]
+fn remains(q: &Row, kind: u32, b: f64, f: f64, span: f64) -> f64 {
+    let held = if kind == 1 { sum(q.h, q.k) } else if kind == 0 { q.k } else { q.h };
+    minus(minus(sum(span, b), f), sum(sum(double(q.p), double(q.z)), held))
+}
+
+/// One half of a row, from the speed l at one end: how long it lasts with its ramp in full, and the speed it gets to.
+#[inline(always)]
+fn half(l: f64, p: f64, h: f64) -> (f64, f64) {
+    (sum(double(p), h), fused(p, sum(p, h), l))
+}
+
+const LOST: Path = Path { off: 0.0, doubt: 0.0, way: 0.0, vague: 0.0, lasts: false, keeps: false };
 
 #[inline(always)]
 fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, whole: f64, cap: f64, speed: f64) -> Path {
+    if !fitting(q, b, f, cap) {
+        return LOST;
+    }
     let kind = kind(q);
-    let left = (span + b - f) - ((q.p + q.p) + (q.z + q.z) + if kind == 1 { q.h + q.k } else if kind == 0 { q.k } else { q.h });
+    let left = remains(q, kind, b, f, span);
+    let hair = by(HAIR, whole);
+    if !(left >= hair) {
+        return LOST;
+    }
     let (h, k, c) = if kind == 1 { (q.h, q.k, left) } else if kind == 0 { (left, q.k, 0.0) } else { (q.h, left, 0.0) };
-    let first = q.p + q.p + h;
-    let last = q.z + q.z + k;
-    let m = q.p.mul_add(q.p + h, l);
-    let n = q.z.mul_add(q.z + k, r);
-    let off = m - n;
+    let (first, m) = half(l, q.p, h);
+    let (last, n) = half(r, q.z, k);
+    let off = minus(m, n);
     // The halves are measured from both ends, but the motion runs on from the start: a speed that is off moves its end.
-    let moved = off * (last + last + c + f + f);
-    let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * c)) + moved;
-    // The length that is left is off by up to 2^-50 of the whole time, and the speed by that times the peak which is held for it.
-    let held = if kind == 1 { 0.0 } else if kind == 0 { q.p.abs() } else { q.z.abs() };
-    let doubt = 4.440892098500626e-16 * (m.abs() + n.abs()) + HAIR * whole * held;
-    let vague = 2.0 * (HAIR * (m.abs() + l.abs() + n.abs() + r.abs()) + doubt) * whole;
-    let keeps = guarded(q)
-        & (q.p >= b)
-        & (q.z >= -f)
-        & (q.p + q.z >= 0.0)
-        & (q.p <= cap)
-        & (q.z <= cap)
-        & (h >= 0.0)
-        & (k >= 0.0)
-        & (left >= HAIR * whole)
-        & ((m + doubt <= speed * 1.0000000000000284) | (q.p <= 0.0) | (q.z <= 0.0)); // else this speed is never reached
-    Path { off, doubt, way, vague, lasts: (left - if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k }).abs() <= 1.4210854715202004e-14 * whole, keeps }
+    let moved = by(off, sum(sum(double(last), c), double(f)));
+    let way = sum(fused(sum(m, l), first, fused(sum(n, r), last, by(sum(m, n), c))), moved);
+    // The length that is left is off by up to HAIR of the whole time, and the speed by that times the peak which is held for it.
+    let held = if kind == 1 { 0.0 } else if kind == 0 { size(q.p) } else { size(q.z) };
+    let speeds = sum(size(m), size(n));
+    let doubt = sum(by(halve(NEAR), speeds), by(hair, held));
+    let vague = by(double(sum(by(HAIR, sum(speeds, sum(size(l), size(r)))), doubt)), whole);
+    let reached = sum(m, doubt) <= by(speed, 1.0000000000000284); // 1 + 2^-45
+    let own = if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k };
+    Path {
+        off, doubt, way, vague,
+        lasts: size(minus(left, own)) <= by(1.4210854715202004e-14, whole),
+        keeps: reached | (q.p <= 0.0) | (q.z <= 0.0), // else the speed m is never reached
+    }
 }
 
 const SPEED: f64 = 1.0658141036401503e-13; // 15/16 of 2^-43
@@ -243,7 +268,7 @@ pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u3
         a.lasts & c.lasts & (q.time == time),
         (a.off.abs() + a.doubt + hair * (t.l.abs() + t.r.abs() + 2.0 * s.mass) <= may)
             & (c.off.abs() + c.doubt + hair * (t.ul.abs() + t.ur.abs() + 2.0 * s.mass) <= may),
-        miss.abs() + (q.mix * a.vague + (1.0 - q.mix) * c.vague + 2.0 * HAIR * s.size) <= far,
+        miss.abs() + (q.mix * a.vague + (1.0 - q.mix) * c.vague + 2.0 * NEAR * s.size) <= far,
         a.keeps & c.keeps & mixes(q),
     )
 }
@@ -275,13 +300,14 @@ fn misses(e: &Exact, q: &Row, sum: Pair, b: f64, f: f64, back: bool) -> (Pair, P
     (off, plus(subtract(way, e.x2), moved))
 }
 
-/// Whether one ramp of the whole jerk from b to f has room in the time, exactly.
+/// Whether the row is one ramp of the whole jerk from b to f that has room in the time, exactly, and lasts it.
 #[inline(always)]
-fn single(s: &Sums, v: &View, time: f64, q: &Row) -> bool {
+fn single(s: &Sums, v: &View, time: f64, whole: f64, q: &Row) -> bool {
     let (x, y) = (two_prod(time, s.jerk), two_sum(v.b, -v.f));
-    (q.p == v.b) & (q.z == -v.f) & guarded(q) & (q.p + q.z >= 0.0) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0) & (q.p <= v.cap) & (q.z <= v.cap)
+    (q.p == v.b) & (q.z == -v.f) & sized(q.p) & sized(q.z) & (q.p >= -q.z) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0) & (q.p <= v.cap) & (q.z <= v.cap)
         & (time >= 1e-60)
         & ((x.high > y.high) | ((x.high == y.high) & (x.low >= y.low)))
+        & (x.high - y.high <= 1.4210854715202004e-14 * whole)
 }
 
 /// `strays` for a joint that follows one motion, its own fastest, in the direction of the view. In twice the digits: a
@@ -295,12 +321,14 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
     let (speed, way) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f), v.b, v.f, v.back);
     let (may, far) = room(s, span, 0.0);
-    let a = follow(&row, v.l, v.r, v.b, v.f, span, around(s, span), s.cap, s.speed.high);
+    let whole = around(s, span);
+    let a = follow(&row, v.l, v.r, v.b, v.f, span, whole, s.cap, s.speed.high);
+    let alone = single(s, v, time, whole, &row) & (max(v.l, v.r) <= s.speed.high);
     broken(
-        a.lasts & (q.time == time) & (q.apart == 0),
+        (a.lasts | alone) & (q.time == time) & (q.apart == 0),
         speed.high.abs() <= may,
         way.high.abs() <= far,
-        (a.keeps | (single(s, v, time, &row) & (max(v.l, v.r) <= s.speed.high))) & (q.mix == if v.down { 0.0 } else { 1.0 }),
+        (a.keeps | alone) & (q.mix == if v.down { 0.0 } else { 1.0 }),
     )
 }
 
