@@ -1,0 +1,217 @@
+-- One side of a window that a motion ends in at the time s, where the jerk limit is 1. The window has the speeds from w1 to w2 and the places
+-- between two lines. As long as neither the corner (w2, first line) nor the motion with one peak is reached, that motion ends beyond the
+-- window's last line, or, where it is too fast for the window, some motion to the speed w2 ends beyond the first line: at s, and at all times
+-- before it at which the speeds of the window can be reached.
+from RattleGenerated.Prelude use ThisTarget
+mod Swept ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Motions.Corner use Gate
+from Rattle.fast.crate.proofs.Motions.Crosses use
+    known_add, known_mul, known_neg, known_rat, meets, Rational, Tame, tame_add, tame_id, tame_known, tame_max, tame_mul, tame_neg
+from Rattle.fast.crate.proofs.Motions.Passing use passes, some_further
+from Rattle.fast.crate.proofs.Motions.Peaks use beats, between_speeds, climbed, Enough, farthest_way, fastest, hold, meet, past, peak, runs, tangent_speed
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Lemmas.Attain use Calm
+from Rattle.position_jerk_general.specs.Lemmas.Phase use distance
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use In, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-≤_of_<, ≤_of_<, ≤_of_not-lt, ≤_of_not-≤
+from reals.Rational.Rat use ◌//◌
+from std.Logic use ◌⊎◌
+from std.Path use subst, sym, ◌≡◌
+
+-- A goal without content may be proved by cases.
+pub split {ℓ} : (P : Type ℓ) → (P → ⊥) → ((P → ⊥) → ⊥) → ⊥
+split P yes' no' = no' yes'
+
+-- ---- The motion with one peak as a function that `meets` applies to
+
+mod _ (u b f a : ℝ) (ku : Rational u) (kb : Rational b) (kf : Rational f) (ka : Rational a) (x y : ℝ) (xy : x ≤ y) where
+
+  half : Tame x y (λ s. ½)
+  half = tame_known x y xy ½ (known_rat (1 // 2))
+
+  still : (c : ℝ) → Rational c → Tame x y (λ s. c)
+  still = tame_known x y xy
+
+  plus : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. F s + G s)
+  plus = tame_add x y xy
+
+  times : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. F s * G s)
+  times = tame_mul x y xy
+
+  less : (F : ℝ → ℝ) → Tame x y F → Tame x y (λ s. neg (F s))
+  less = tame_neg x y xy
+
+  tame_meet : Tame x y (meet u b f a)
+  tame_meet = times _ _ half (plus _ _ (plus _ _ (tame_id x y xy) (still b kb)) (still f kf))
+
+  tame_past : Tame x y (past u b f a)
+  tame_past = tame_max x y xy _ _ (plus _ _ tame_meet (still (neg a) (known_neg a ka))) (still 𝟘 (known_rat (0 // 1)))
+
+  tame_peak : Tame x y (peak u b f a)
+  tame_peak = plus _ _ tame_meet (less _ tame_past)
+
+  tame_hold : Tame x y (hold u b f a)
+  tame_hold = plus _ _ tame_past tame_past
+
+  pub tame_fastest : Tame x y (fastest u b f a)
+  tame_fastest =
+      plus _ _ (plus _ _ (still (u - ½ * (b * b + f * f))
+          (known_add _ _ ku (known_neg _ (known_mul _ _ (known_rat (1 // 2)) (known_add _ _ (known_mul _ _ kb kb) (known_mul _ _ kf kf))))))
+        (times _ _ tame_meet tame_meet)) (less _ (times _ _ tame_past tame_past))
+
+  tame_climbed : Tame x y (climbed u b f a)
+  tame_climbed = plus _ _ (still u ku) (times _ _ half (plus _ _ (times _ _ tame_peak tame_peak) (still (neg (b * b)) (known_neg _ (known_mul _ _ kb kb)))))
+
+  tame_distance : (U B K S : ℝ → ℝ) → Tame x y U → Tame x y B → Tame x y K → Tame x y S → Tame x y (λ s. distance (U s) (B s) (K s) (S s))
+  tame_distance U B K S u' b' k' s' =
+      plus _ _ (plus _ _ (times _ _ u' s') (times _ _ (times _ _ (times _ _ half b') s') s'))
+        (times _ _ (times _ _ (times _ _ (times _ _ (still (rat (1 // 6)) (known_rat (1 // 6))) k') s') s') s')
+
+  pub tame_way : Tame x y (farthest_way u b f a)
+  tame_way =
+      let one = known_rat (1 // 1) in
+      plus _ _ (plus _ _
+          (tame_distance _ _ _ _ (still u ku) (still b kb) (still 𝟙 one) (plus _ _ tame_peak (still (neg b) (known_neg b kb))))
+          (tame_distance _ _ _ _ tame_climbed tame_peak (still 𝟘 (known_rat (0 // 1))) tame_hold))
+        (tame_distance _ _ _ _ (plus _ _ tame_climbed (times _ _ tame_peak tame_hold)) tame_peak (still (neg 𝟙) (known_neg 𝟙 one))
+          (plus _ _ tame_peak (still (neg f) (known_neg f kf))))
+
+  -- Between a time at which it ends slower than w and one at which it ends faster it ends with w. So too the other way round.
+  pub speed_up : (w : ℝ) → Rational w → fastest u b f a x ≤ w → w ≤ fastest u b f a y → ((t : ℝ) → In x y t → fastest u b f a t ≡ w → ⊥) → ⊥
+  speed_up w kw low high none =
+      meets x y xy (λ t. fastest u b f a t + neg w) (plus _ _ tame_fastest (still (neg w) (known_neg w kw)))
+        (lin low (reify atom) unfold follows in tt) (lin high (reify atom) unfold follows in tt)
+        (λ t i e. none t i (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+
+  pub speed_down : (w : ℝ) → Rational w → w ≤ fastest u b f a x → fastest u b f a y ≤ w → ((t : ℝ) → In x y t → fastest u b f a t ≡ w → ⊥) → ⊥
+  speed_down w kw high low none =
+      meets x y xy (λ t. w + neg (fastest u b f a t)) (plus _ _ (still w kw) (less _ tame_fastest))
+        (lin high (reify atom) unfold follows in tt) (lin low (reify atom) unfold follows in tt)
+        (λ t i e. none t i (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+
+  pub way_up : (p q : ℝ) → Rational p → Rational q → farthest_way u b f a x ≤ p + q * x → p + q * y ≤ farthest_way u b f a y
+      → ((t : ℝ) → In x y t → farthest_way u b f a t ≡ p + q * t → ⊥) → ⊥
+  way_up p q kp kq low high none =
+      meets x y xy (λ t. farthest_way u b f a t + neg (p + q * t))
+        (plus _ _ tame_way (less _ (plus _ _ (still p kp) (times _ _ (still q kq) (tame_id x y xy)))))
+        (lin low (reify atom) unfold follows in tt) (lin high (reify atom) unfold follows in tt)
+        (λ t i e. none t i (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+
+-- ---- The side of the window
+
+mod _ (u b f v a w1 w2 p1 q1 : ℝ) (ku : Rational u) (kb : Rational b) (kf : Rational f) (ka : Rational a)
+      (kw : Rational w2) (kp : Rational p1) (kq : Rational q1)
+      (ap_ : 𝟘 < a) (cb : Calm u b v a) (sb : (b ≤ 𝟘) ⊎ (𝟘 ≤ b)) (sf : (neg f ≤ 𝟘) ⊎ (𝟘 ≤ neg f))
+      (calm : (w : ℝ) → w1 ≤ w → w ≤ w2 → Calm w (neg f) v a) (w12 : w1 ≤ w2)
+      (first s : ℝ) (enough : (t : ℝ) → In first s t → Enough u b f a t)
+      (beyond : ℝ → ℝ) (order : (t : ℝ) → In first s t → p1 + q1 * t ≤ beyond t)
+      (fast_enough : (t : ℝ) → In first s t → w1 ≤ fastest u b f a t)
+      (slow_enough : (t : ℝ) → In first s t → neg w2 ≤ fastest (neg u) (neg b) (neg f) a t)
+      (corner : (t : ℝ) → In first s t → Motion (p1 + q1 * t) u b w2 f v a 𝟙 t → ⊥)
+      (one_peak : (t : ℝ) → In first s t → fastest u b f a t ≤ w2 → p1 + q1 * t ≤ farthest_way u b f a t → farthest_way u b f a t ≤ beyond t → ⊥)
+      (x w : ℝ) (path : Motion x u b w f v a 𝟙 s) (ww : w ≤ w2) (far : p1 + q1 * s ≤ x) where
+
+  abbrev line : ℝ → ℝ
+  line t = p1 + q1 * t
+
+  abbrev speed_at : ℝ → ℝ
+  speed_at = fastest u b f a
+
+  abbrev way_at : ℝ → ℝ
+  way_at = farthest_way u b f a
+
+  abbrev To : ℝ → ℝ → Type 1
+  To D t = Motion D u b w2 f v a 𝟙 t
+
+  abbrev Short : ℝ → Type 1
+  Short t = (D : ℝ) → To D t → D ≤ line t
+
+  fa : f ≤ a
+  fa = lin (calm w1 (≤_refl _) w12).0 (reify atom) unfold follows in tt
+
+  inner : (x' y' t : ℝ) → In first s x' → In first s y' → In x' y' t → In first s t
+  inner x' y' t i j k = (≤_trans _ _ _ i.0 k.0, ≤_trans _ _ _ k.1 j.1)
+
+  tops : (t : ℝ) → In first s t → (d w' : ℝ) → Motion d u b w' f v a 𝟙 t → (w' ≤ speed_at t) × (d ≤ way_at t)
+  tops t i d w' = beats u b f a cb.1 fa t (enough t i) d w' v
+
+  -- While the motion with one peak is too fast for the window, and while it is not.
+  corners : (x' y' : ℝ) → x' ≤ y' → In first s x' → In first s y' → ((t : ℝ) → In x' y' t → w2 ≤ speed_at t)
+      → Short x' → (D : ℝ) → To D y' → line y' ≤ D → ⊥
+  corners x' y' xy i j up =
+      passes u b w2 f v a ku kb kw kf ka ap_ cb (calm w2 w12 (≤_refl _)) sb sf p1 q1 kp kq x' y' xy
+        (λ t k. let i' = inner x' y' t i j k in (enough t i', up t k, slow_enough t i')) (λ t k. corner t (inner x' y' t i j k))
+
+  peaks : (x' y' : ℝ) → x' ≤ y' → In first s x' → In first s y' → ((t : ℝ) → In x' y' t → speed_at t ≤ w2)
+      → way_at x' ≤ line x' → line y' ≤ way_at y' → ⊥
+  peaks x' y' xy i j low before after =
+      way_up u b f a ku kb kf ka x' y' xy p1 q1 kp kq before after (λ t k e.
+        let i' = inner x' y' t i j k in
+        one_peak t i' (low t k) (lin (of_≡ e) (reify atom) unfold follows in tt) (lin (of_≡ e & order t i') (reify atom) unfold follows in tt))
+
+  -- Where it ends with w2 itself it is one of the motions to the corner's speed.
+  peak_to : (t : ℝ) → In first s t → speed_at t ≡ w2 → To (way_at t) t
+  peak_to t i e =
+      subst (λ y. Motion (way_at t) u b y f v a 𝟙 t) e
+        (runs u b f a cb.1 fa t (enough t i) v sb sf cb (subst (λ y. Calm y (neg f) v a) (sym e) (calm w2 w12 (≤_refl _))))
+
+  last : first ≤ s → In first s s
+  last fs = (fs, ≤_refl _)
+
+  at_end : (i : In first s s) → w2 ≤ speed_at s → ((D : ℝ) → To D s → line s ≤ D → ⊥) → ⊥
+  at_end i up each =
+      some_further u b w2 f v a ku kb kw kf ka ap_ cb (calm w2 w12 (≤_refl _)) sb sf s (enough s i, up, slow_enough s i) x w path ww
+        (λ D to le. each D to (≤_trans _ _ _ far le))
+
+  not_far : (t : ℝ) → In first s t → speed_at t ≤ w2 → way_at t ≤ beyond t → way_at t ≤ line t
+  not_far t i low le = ≤_of_not-≤ _ _ (λ h. one_peak t i low h le)
+
+  below : (t : ℝ) → In first s t → (w2 ≤ speed_at t → ⊥) → way_at t ≤ beyond t → ⊥
+  below t i strict le =
+      let j = last (≤_trans _ _ _ i.0 i.1) in
+      let low = ≤_of_not-≤ _ _ strict in
+      let near = not_far t i low le in
+      split (speed_at s ≤ w2)
+        (λ ends. peaks t s i.1 i j (λ y k. between_speeds u b f a t y s w2 k.0 k.1 low ends) near (≤_trans _ _ _ far (tops s j x w path).1))
+        (λ fast. speed_up u b f a ku kb kf ka t s i.1 w2 kw low (≤_of_not-≤ _ _ fast) (λ c k e.
+          let ic = inner t s c i j k in
+          let slope : 𝟘 ≤ peak u b f a c = ≤_of_not-≤ _ _ (λ down.
+                strict (lin (tangent_speed u b f a c t & of_≡ e & down ✕ k.0) (reify atom) unfold follows in tt)) in
+          let up : (y : ℝ) → In c s y → w2 ≤ speed_at y = λ y m.
+                lin (tangent_speed u b f a c y & of_≡ e & slope ✕ m.0) (reify atom) unfold follows in tt in
+          split (line c ≤ way_at c)
+            (λ h. peaks t c k.0 i ic (λ y m. between_speeds u b f a t y c w2 m.0 m.1 low (lin (of_≡ e) (reify atom) unfold follows in tt)) near h)
+            (λ h. at_end j (up s (k.1, ≤_refl _))
+              (corners c s k.1 ic j up (λ D to. ≤_trans _ _ _ (tops c ic D w2 to).1 (≤_of_not-≤ _ _ h))))))
+
+  -- Too fast for the window: then not all motions to the speed w2 end short of the line.
+  pub reached : (t : ℝ) → In first s t → w2 ≤ speed_at t → Short t → ⊥
+  reached t i fast short =
+      let j = last (≤_trans _ _ _ i.0 i.1) in
+      let up : (y : ℝ) → In t s y → w2 ≤ speed_at y = λ y k. ≤_of_not-lt _ _ (λ slow.
+            let strict = not-≤_of_< _ _ slow in
+            let iy = inner t s y i j k in
+            speed_down u b f a ku kb kf ka t y k.0 w2 kw fast (≤_of_< _ _ slow) (λ c m e.
+              let ic = inner t y c i iy m in
+              let slope : peak u b f a c ≤ 𝟘 = ≤_of_not-≤ _ _ (λ rises.
+                    strict (lin (tangent_speed u b f a c y & of_≡ e & rises ✕ m.1) (reify atom) unfold follows in tt)) in
+              let before : (z : ℝ) → In t c z → w2 ≤ speed_at z = λ z n.
+                    lin (tangent_speed u b f a c z & of_≡ e & slope ✕ n.1) (reify atom) unfold follows in tt in
+              split (line c ≤ way_at c)
+                (λ h. corners t c m.0 i ic before short (way_at c) (peak_to c ic e) h)
+                (λ h. peaks c y m.1 ic iy
+                  (λ z n. between_speeds u b f a c z y w2 n.0 n.1 (lin (of_≡ e) (reify atom) unfold follows in tt) (≤_of_< _ _ slow)) (≤_of_not-≤ _ _ h)
+                  (≤_trans _ _ _ (order y iy) (≤_of_not-≤ _ _ (below y iy strict)))))) in
+      at_end j (up s (i.1, ≤_refl _)) (corners t s i.1 i j up short)
+
+  -- Not too fast: then the motion with one peak ends beyond the window.
+  pub passed : (t : ℝ) → In first s t → speed_at t ≤ w2 → way_at t ≤ beyond t → ⊥
+  passed t i low le =
+      split (w2 ≤ speed_at t)
+        (λ fast. reached t i fast (λ D to. ≤_trans _ _ _ (tops t i D w2 to).1 (not_far t i low le)))
+        (λ strict. below t i strict le)
