@@ -1,0 +1,93 @@
+-- Rounded products, and the root of a rounded square.
+from RattleGenerated.Prelude use ThisTarget
+mod Rounding ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from Rattle.fast.specs.Lemmas.Floats use both, eta, off, operand, plain, product, Rounds, settled, sizes, times, triangle, u, wide
+from Rattle.pairs.specs use part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, rounded
+from RattleFloats.Proofs.ErrorFree use Good, in_range, mul_add_good, mul_good, sqrt-fits
+from RattleFloats.Proofs.Exact use fl_error_units
+from RattleFloats.Proofs.FloatOps use sqrt_val
+from RattleFloats.Proofs.Rounding use fl_mono
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, IsFinite, root, root_to_round, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+pub zero_size : abs 𝟘 ≡ 𝟘
+zero_size = plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)
+
+pub fl_none : (x : ℚ) → x ≡ 𝟘 → fl binary64 x ≡ 𝟘
+fl_none x none =
+    let error = fl_error_units binary64 x (0, 0, lin none (reify atom) unfold follows in tt) in
+    lin (error & none & ap abs none & zero_size) (reify atom) unfold follows in tt
+
+pub fl_up : (x : ℚ) → 𝟘 ≤ x → 𝟘 ≤ fl binary64 x
+fl_up x up = lin (fl_mono binary64 𝟘 x up & fl_none 𝟘 (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+-- The two terms of a product, each off by a share of its size.
+pub product_off : (A a M F f S i j : ℚ) → abs (A - a) ≤ i * M → abs a ≤ M → abs (F - f) ≤ j * S → abs f ≤ S → 𝟘 ≤ i → 𝟘 ≤ j → 𝟘 ≤ M → 𝟘 ≤ S
+    → abs (A * F - a * f) ≤ (i + j + i * j) * (M * S)
+product_off A a M F f S i j An am Fn fm i0 j0 M0 S0 =
+    let F_most : abs F ≤ (nat 1 + j) * S =
+      let alone : (F - f) + f ≡ F = ring (reify atom) unfold alike in tt in
+      lin (ap abs alone & triangle (F - f) f & Fn & fm) (reify atom) unfold follows in tt in
+    let first = times (A - a) F _ _ An F_most in
+    let second = times a (F - f) _ _ am Fn in
+    let is : (A - a) * F + a * (F - f) ≡ A * F - a * f = ring (reify atom) unfold alike in tt in
+    lin (ap abs is & triangle ((A - a) * F) (a * (F - f)) & first & second) (reify atom) unfold follows in tt
+
+pub mul_mono : (a b c : ℚ) → a ≤ b → 𝟘 ≤ c → a * c ≤ b * c
+mul_mono a b c less c0 = lin (less ✕ c0) (reify atom) unfold follows in tt
+
+-- The square of a float and a number that is not below 0, rounded once.
+pub fused_up : (y e t : Float) → Good y → Good e → 𝟘 ≤ val e → abs (val y) ≤ power 240 → abs (val e) ≤ power 240 → canonicalize t ≡ F.mul_add binary64 y y e
+    → Rounds t (val y * val y + val e) × (𝟘 ≤ val t) × (𝟘 ≤ val y * val y) × (val t ≤ power 490)
+fused_up y e t Y E_ e0 y_most e_most is =
+    let q = val y * val y + val e in
+    let yy = O.square_nonneg ℚ_algebra (val y) in
+    let q0 : 𝟘 ≤ q = lin (yy & e0) (reify atom) unfold follows in tt in
+    let q_most : q ≤ power 481 = lin (times (val y) (val y) _ _ y_most y_most & sizes (val y * val y) & sizes (val e) & e_most) (reify atom) unfold follows in tt in
+    let it = mul_add_good y y e Y Y E_ (lin (plain q q0 & q_most & wide) (reify atom) unfold follows in tt) in
+    let (good, value) = subst (λ z. Good z × (val z ≡ fl binary64 q)) (sym (settled t _ is it.0)) it in
+    let near : abs (val t - q) ≤ u * abs q + eta = rw value (off q) in
+    ((good, near), rw value (fl_up q q0), yy, lin (near & sizes (val t - q) & plain q q0 & q_most) (reify atom) unfold follows in tt)
+
+-- The root of 0.
+pub root_none : (x r : Float) → Good x → val x ≡ 𝟘 → canonicalize r ≡ F.sqrt binary64 x → IsFinite r × (𝟘 ≤ val r) × (val r * val r ≤ part 990)
+root_none x r X none is =
+    let xn : 𝟘 ≤ val x = lin none (reify atom) unfold follows in tt in
+    let c = root (val x) in
+    let t = root_to_round (val x) in
+    let c0 = root_nonneg (val x) in
+    let c_most : c ≤ part 999 = O.≤_of_squares ℚ_algebra c (part 999) (lin tt (reify atom) unfold follows in tt)
+      (lin ((root_squares (val x) xn).0 & none) (reify atom) unfold follows in tt) in
+    let (low, high) = root_to_round_near (val x) in
+    let t0 : 𝟘 ≤ t = lin (low & c0) (reify atom) unfold follows in tt in
+    let t_most : t ≤ part 998 = lin (high & c_most) (reify atom) unfold follows in tt in
+    let (finite, value) = sqrt_val binary64 x X.0 xn (in_range _ (lin (plain t t0 & t_most & wide) (reify atom) unfold follows in tt)) in
+    let (good, v) = subst (λ z. Good z × (val z ≡ fl binary64 t)) (sym (settled r _ is (finite, sqrt-fits binary64 x))) ((finite, sqrt-fits binary64 x), value) in
+    let r0 : 𝟘 ≤ val r = rw v (fl_up t t0) in
+    let r_most : val r ≤ part 997 = lin (v & off t & sizes (fl binary64 t - t) & plain t t0 & t_most) (reify atom) unfold follows in tt in
+    (good.0, r0, lin (r_most ✕ r0 & r_most) (reify atom) unfold follows in tt)
+
+-- A product that is 0 or not tiny is off by hardly more than half a unit.
+pub multiplied_plain : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+    → abs (val x * val y) ≤ power 1000 → (val x * val y ≡ 𝟘) ⊎ (part 900 ≤ abs (val x * val y))
+    → Good r × (abs (val r - val x * val y) ≤ (nat 1 + part 100) * u * abs (val x * val y))
+multiplied_plain x y r X Y is most sort =
+    let it = mul_good x y X Y (lin (most & wide) (reify atom) unfold follows in tt) in
+    let (good, value) = subst (λ z. Good z × (val z ≡ fl binary64 (val x * val y)))
+      (sym (settled r _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) it.0)) it in
+    (good, elim sort [
+      | inl none ↦
+          let same_ : val r - val x * val y ≡ 𝟘 = lin (value & fl_none _ none & none) (reify atom) unfold follows in tt in
+          lin (ap abs same_ & zero_size & (sizes (val x * val y)).2) (reify atom) unfold follows in tt
+      | inr some ↦ lin (ap (λ z. abs (z - val x * val y)) value & off (val x * val y) & some) (reify atom) unfold follows in tt
+    ])
