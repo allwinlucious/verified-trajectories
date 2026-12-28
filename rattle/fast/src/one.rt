@@ -26,10 +26,17 @@ pub struct Plan {
 #[inline(always)]
 pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32> {
     let s = accept(start, target, limits, false)?;
-    let (v, at) = stretch(&s, false);
+    // From rest to rest the level 0 is the first and does not reach the target, and a motion of one peak ends at a speed: that is
+    // never within the row, a 2^-43rd of it.
+    let still = (s.u.high == 0.0) & (s.w.high == 0.0) & (s.a0 == 0.0) & (s.af == 0.0) & (s.d2.high != 0.0);
+    let (v, at) = if still {
+        (view(&s, s.d2.high < 0.0), Stretch { from: 0.0, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false })
+    } else {
+        stretch(&s, false)
+    };
     let speed = s.speed.high;
     let done = |v: &View, row: Row, time: Pair| Plan { down: v.down, back: v.back, row, time: time.high, whole: time.high - (v.b - v.f), near: at.near & s.moving, jerk: s.jerk };
-    if (at.why == 0) & (at.ends == 0) && !beside(&s, false) {
+    if (at.why == 0) & (at.ends == 0) && (still || !beside(&s, false)) {
         let mut root = guess(&v, speed, &at);
         let mut time = least(&s, &v, &at, &root);
         if time.is_none() {
