@@ -2,4 +2,158 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Near ⦃this_target : ThisTarget⦄ where
 
-from Rattle.fast.specs.Lemmas.Floats use added
+from Prim.Native.Nat use ℕ
+from Rattle.fast.crate.needs use one_check-near-returns-clause-rooted-goal, one_check-near-two_sum-requires-goal
+from Rattle.fast.crate.proofs.Gaps.Stepping use bent_by, enough, flat_by, missed, quotient_most, room_near
+from Rattle.fast.crate.proofs.Reads use at_least, opposite
+from Rattle.fast.specs use Finite-at, Least
+from Rattle.fast.specs.Lemmas.Crossing use root_between
+from Rattle.fast.specs.Lemmas.Floats use added, divided, eta, multiplied, off, plain, product, Rounds, sizes, times, triangle, u
+from Rattle.fast.specs.Steps use at-point, Describes, Quartic
+from Rattle.fast.types use one_check-At
+from Rattle.pairs.specs use exact, Normal, part, power, Upto
+use Rattle.pairs.specs as P
+from Rattle.position_jerk_general.specs.Contract use real
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, of_bits, rounded, with_sign
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Proofs.Real use of_abs_le, rat-add, rat-mul, rat-sub, rat_mono
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as R
+from RattleFloats.Value use IsFinite, val
+from reals.Dedekind use ℝ
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌≤◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev bits : ℕ → Float
+bits = of_bits binary64
+
+and_true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+and_true true true _ = (refl, refl)
+and_true true false is = absurd (false≢true is)
+and_true false _ is = absurd (false≢true is)
+
+-- ---- What the tests say
+
+record Stepped (at : one_check-At) (q : Float) : Type 0 where
+  finite : IsFinite q
+  long : 𝟘 ≤ val at.long
+  slope : part 400 ≤ val at.slope
+  large : part 260 ≤ part 60 * val at.long
+  near : abs (val q) ≤ val at.reach
+  room : nat 3 * (part 60 * val at.long) ≤ val at.reach
+  short : abs (val q) ≤ (101 // 100) * power 45 * (part 60 * val at.long)
+  bent : val at.bend * (abs (val q) * abs (val q)) + val at.off ≤ (101 // 100) * (val at.slope * (part 60 * val at.long))
+  flat : nat 1000 * (val at.bend * (part 60 * val at.long)) ≤ val at.slope
+  miss : abs (exact at.f - val at.slope * val q) ≤ part 51 * (val at.slope * abs (val q)) + part 40 * (val at.slope * (part 60 * val at.long))
+
+grown : (r : Float) (q e : ℚ) → Rounds r q → abs q ≤ e → abs (val r) ≤ (5 // 4) * e + nat 1
+grown r q e (_, near) most =
+    let alone : (val r - q) + q ≡ val r = ring (reify atom) unfold alike in tt in
+    lin (triangle (val r - q) q & ap abs alone & near & most & (sizes q).2) (reify atom) unfold follows in tt
+
+share : (c x e : ℚ) → 𝟘 ≤ c → abs x ≤ e → abs (c * x) ≤ c * e
+share c x e c0 most = times _ _ _ _ (lin (plain c c0) (reify atom) unfold follows in tt) most
+
+room_is : val (bits 4336966441157787648) ≡ part 60
+room_is = unfold val computes in refl
+
+share_is : val (bits 4539628424389459968) ≡ part 15
+share_is = unfold val computes in refl
+
+four_is : val (bits 4616189618054758400) ≡ nat 4
+four_is = unfold val computes in refl
+
+thousand_is : val (bits 4652218415073722368) ≡ nat 1024
+thousand_is = unfold val computes in refl
+
+slope_is : part 400 ≤ val (bits 2811557277646183863)
+slope_is = unfold val computes in tt
+
+long_is : part 199 * (1 // 2) ≤ val (bits 3709195899275879974)
+long_is = unfold val computes in tt
+
+-- An operation of the program.
+abbrev By : (F.Format → Float → Float → Float) → Float → Float → Float → Type 0
+By op r x y = canonicalize r ≡ op binary64 (rounded binary64 x) (rounded binary64 y)
+
+stepped : (at : one_check-At) → Good at.slope → Good at.bend → Good at.off → Good at.reach → Good at.long
+    → Finite-at at → (fh fl : Float) → at.f ≡ (fh, fl) → T (F.fits binary64 fh)
+    → (q m k ab n mn b1 b2 a p c1 c2 : Float) (sized small : Bool)
+    → By F.div q fh at.slope → By F.mul m (bits 4336966441157787648) at.long → By F.mul k (bits 4616189618054758400) m
+    → sized ≡ (F.le (bits 2811557277646183863) at.slope && F.le (bits 3709195899275879974) at.long) && F.le k at.reach
+    → ab ≡ with_sign false q → By F.mul n (bits 4539628424389459968) at.long → Least at.reach n mn → small ≡ sized && F.le ab mn
+    → By F.mul b1 at.bend q → By F.mul b2 b1 q → By F.add a b2 at.off → By F.mul p at.slope m
+    → By F.mul c1 (bits 4652218415073722368) at.bend → By F.mul c2 c1 m
+    → (small && F.le a p) && F.le c2 at.slope ≡ true
+    → Stepped at q
+stepped at S B O H L (((Fh, Fl, fv), f_most), (_, s_most), (_, b_most), (_, o_most), (_, h_most), (_, l_most), B0, O0) fh fl f_is wfh
+    q m k ab n mn b1 b2 a p c1 c2 sized small q_by m_by k_by sized_is ab_is n_by mn_is small_is b1_by b2_by a_by p_by c1_by c2_by passed =
+    let (most_, flat_test) = and_true _ _ passed in
+    let (is_small, bent_test) = and_true _ _ most_ in
+    let (is_sized, near_test) = and_true _ _ (sym small_is ∙ is_small) in
+    let (both_, room_test) = and_true _ _ (sym sized_is ∙ is_sized) in
+    let (slope_test, long_test) = and_true _ _ both_ in
+    let s = val at.slope in
+    let l = val at.long in
+    let r = part 60 * l in
+    let s_low : part 400 ≤ s = lin (at_least {a = bits 2811557277646183863} tt S.0 slope_test & slope_is) (reify atom) unfold follows in tt in
+    let l_low : part 200 ≤ l = lin (at_least {a = bits 3709195899275879974} tt L.0 long_test & long_is) (reify atom) unfold follows in tt in
+    let r_low : part 260 ≤ r = lin l_low (reify atom) unfold follows in tt in
+    let l_abs = plain l (lin l_low (reify atom) unfold follows in tt) in
+    let Fh' : Good fh = (subst (λ z. IsFinite z.0) f_is Fh, wfh) in
+    let fh_near : abs (val fh - exact at.f) ≤ u * abs (exact at.f) + eta =
+      subst (λ z. abs (z - exact at.f) ≤ u * abs (exact at.f) + eta) (sym fv ∙ ap (λ z. val z.0) f_is) (off (exact at.f)) in
+    let fh_most : abs (val fh) ≤ power 571 =
+      lin (grown fh _ _ (Fh', fh_near) f_most) (reify atom) unfold follows in tt in
+    let Q = divided fh at.slope Fh' S q q_by (λ is. nonzero (lin (s_low & is) (reify atom) unfold follows in tt)) (quotient_most _ _ s_low fh_most) in
+    let M : Rounds m r = subst (λ c. Rounds m (c * l)) room_is
+      (multiplied (bits 4336966441157787648) at.long (tt, of_bits-fits binary64 4336966441157787648) L m m_by
+        (subst (λ c. abs (c * l) ≤ power 1000) (sym room_is) (lin (share (part 60) l _ (lin tt (reify atom) unfold follows in tt) l_most) (reify atom) unfold follows in tt))) in
+    let (m_high, m_low) = room_near (val m) r r_low M.1 in
+    let r_most : r ≤ power 260 = lin (l_most & l_abs) (reify atom) unfold follows in tt in
+    let m0 : 𝟘 ≤ val m = lin (m_low & r_low) (reify atom) unfold follows in tt in
+    let m_most : abs (val m) ≤ power 261 = lin (plain (val m) m0 & m_high & r_most) (reify atom) unfold follows in tt in
+    let K : Rounds k (nat 4 * val m) = subst (λ c. Rounds k (c * val m)) four_is
+      (multiplied (bits 4616189618054758400) m (tt, of_bits-fits binary64 4616189618054758400) M.0 k k_by
+        (subst (λ c. abs (c * val m) ≤ power 1000) (sym four_is) (lin (share (nat 4) (val m) _ (lin tt (reify atom) unfold follows in tt) m_most) (reify atom) unfold follows in tt))) in
+    let room : nat 3 * r ≤ val at.reach =
+      lin (at_least K.0.0 H.0 room_test & K.1 & (sizes (val k - nat 4 * val m)).1 & plain (nat 4 * val m) (lin m0 (reify atom) unfold follows in tt) & m_low & r_low)
+        (reify atom) unfold follows in tt in
+    let N : Rounds n (part 15 * l) = subst (λ c. Rounds n (c * l)) share_is
+      (multiplied (bits 4539628424389459968) at.long (tt, of_bits-fits binary64 4539628424389459968) L n n_by
+        (subst (λ c. abs (c * l) ≤ power 1000) (sym share_is) (lin (share (part 15) l _ (lin tt (reify atom) unfold follows in tt) l_most) (reify atom) unfold follows in tt))) in
+    let (Mn, _, mn_reach, mn_n) = mn_is H.0 N.0.0 in
+    let (Ab, ab_val) = abs_val q Q.0.0 in
+    let t_mn : abs (val q) ≤ val mn =
+      lin (at_least {a = with_sign false q} Ab Mn (subst (λ z. F.le z mn ≡ true) ab_is near_test) & ab_val) (reify atom) unfold follows in tt in
+    let t_h : abs (val q) ≤ val at.reach = lin (t_mn & mn_reach) (reify atom) unfold follows in tt in
+    let t_most : abs (val q) ≤ power 160 = lin (t_h & h_most & (sizes (val at.reach)).0) (reify atom) unfold follows in tt in
+    let short : abs (val q) ≤ (101 // 100) * power 45 * r =
+      lin (t_mn & mn_n & N.1 & (sizes (val n - part 15 * l)).0 & plain (part 15 * l) (lin l_low (reify atom) unfold follows in tt) & l_low) (reify atom) unfold follows in tt in
+    let bq : abs (val at.bend * val q) ≤ power 460 = lin (times _ _ _ _ b_most t_most) (reify atom) unfold follows in tt in
+    let B1 = multiplied at.bend q B Q.0 b1 b1_by (lin bq (reify atom) unfold follows in tt) in
+    let b1q : abs (val b1 * val q) ≤ power 622 = lin (times _ _ _ _ (grown b1 _ _ B1 bq) t_most) (reify atom) unfold follows in tt in
+    let B2 = multiplied b1 q B1.0 Q.0 b2 b2_by (lin b1q (reify atom) unfold follows in tt) in
+    let A = added b2 at.off B2.0 O a a_by (lin (triangle (val b2) (val at.off) & grown b2 _ _ B2 b1q & o_most) (reify atom) unfold follows in tt) in
+    let sm = times _ _ _ _ s_most m_most in
+    let P' = multiplied at.slope m S M.0 p p_by (lin sm (reify atom) unfold follows in tt) in
+    let C1 : Rounds c1 (nat 1024 * val at.bend) = subst (λ c. Rounds c1 (c * val at.bend)) thousand_is
+      (multiplied (bits 4652218415073722368) at.bend (tt, of_bits-fits binary64 4652218415073722368) B c1 c1_by
+        (subst (λ c. abs (c * val at.bend) ≤ power 1000) (sym thousand_is) (lin (share (nat 1024) (val at.bend) _ (lin tt (reify atom) unfold follows in tt) b_most) (reify atom) unfold follows in tt))) in
+    let c1_most : abs (val c1) ≤ power 312 =
+      lin (grown c1 _ (power 310) C1 (lin (share (nat 1024) (val at.bend) _ (lin tt (reify atom) unfold follows in tt) b_most) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let C2 = multiplied c1 m C1.0 M.0 c2 c2_by (lin (times _ _ _ _ c1_most m_most) (reify atom) unfold follows in tt) in
+    record {
+      finite = Q.0.0; long = lin l_low (reify atom) unfold follows in tt; slope = s_low; large = r_low; near = t_h; room = room; short = short;
+      bent = bent_by _ (val q) _ _ _ _ _ _ _ _ B0 O0 s_low r_low m_high m0 t_most B1.1 B2.1 A.1 P'.1 (at_least A.0.0 P'.0.0 bent_test);
+      flat = flat_by _ _ _ _ _ _ B0 s_low r_low r_most m_low m_high C1.1 C2.1 (at_least C2.0.0 S.0 flat_test);
+      miss = missed (exact at.f) (val fh) _ _ r s_low r_low fh_near Q.1;
+    }
+  where
+    nonzero : part 400 ≤ 𝟘 → ⊥
+    nonzero it = lin it (reify atom) unfold follows in tt
