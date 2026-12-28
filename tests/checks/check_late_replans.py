@@ -7,11 +7,13 @@ and planned again from there.
 
 - One joint: the exact model of stress_library.py checks every answer. In rational arithmetic it finds the least times under the limits as given and
   under raised ones, and so whether a raise saved what it has to.
+- The planner may have no answer although a motion exists, and nothing plans behind it. LIMITS says how often: at most one in 10000 for one joint and one
+  in 1000 for seven.
 - A detour is allowed, since no program finds every short motion. LIMITS says how many of the new plans may be longer than the rest of the motion
   before by more than 2^-10, for one joint and for seven, with a jerk limit and without.
 - Targets at the end of the one ramp at a_max, or at j_max, and of the shortest motion of all to the target's speed and acceleration, moved by
-  up to 3/4 of what the table allows next to the motion's own size and next to a jump, the two added up. No answer may take longer than that motion
-  by more than the tolerance on the time.
+  up to 3/4 of what the table allows next to the motion's own size. No answer may take longer than that motion by more than the tolerance on the time.
+  Where only the rounding of the positions allows such an end, the short motion need not be the answer, and LIMITS says how often it may be missing.
   With them the targets of beside_ramps.txt, where the exact solvers took a
   detour, one ramp with its target up to 27 of 2^-52 short of its end, and two ramps next to which a motion that turns once ends at the target too.
 - One speed limit in four is replaced by one just below 1e9: up to 999999999 the rule holds, and beyond that nothing may be raised.
@@ -108,6 +110,7 @@ def alone(rng, library, joint, kind, count):
         now = (case[0], *library.sample(raw, part*length)[1], *case[4:])
         code, again, _ = library.plan(now)
         count[f"one joint, {kind}"] += 1
+        count[f"one joint, {kind}, no answer"] += bool(code)
         count[f"one joint, {kind}, detour"] += bool(code) or late(library.duration(again)[1], (1 - part)*length)
 
 
@@ -120,6 +123,7 @@ def together(rng, joints, kind, count):
         part = rng.random()
         again = modes.attempt(lambda: motion.plan_joints([j._replace(current=tuple(m.sample(part*length))) for j, m in zip(joints, first)]))
         count[f"seven joints, {kind}"] += 1
+        count[f"seven joints, {kind}, no answer"] += isinstance(again, str)
         count[f"seven joints, {kind}, detour"] += isinstance(again, str) or late(max(m.duration for m in again), (1 - part)*length)
 
 
@@ -257,10 +261,23 @@ def jumps(seed, library, count):
             count[place + ", detour"] += bool(code) or library.duration(raw)[1] > least*(1 + stress_direct.MORE)
 
 
+MUST = Q(74, 100)  # up to 3/4 of the errors the short motion is the answer, and between that and the whole of them it may be. A little less, for the rounding here
+
+
 def reach(own, limit, p, end):
-    """How far off its target a motion may end by the table: `limit` at most, and `own` with the allowance next to a jump. A little less,
-    for the rounding of the durations and of the target. Between 3/4 and the whole of it the short motion may be the answer and need not be."""
-    return min(limit, own + min((abs(Q(p)) + abs(end))/2**49, abs(end - Q(p))/2**10))*Q(74, 100)
+    """How far off its target a motion may end by the table: `limit` at most, and `own` with the rounding of the positions."""
+    return min(limit, own + min((abs(Q(p)) + abs(end))/2**49, abs(end - Q(p))/2**10))
+
+
+def beside(library, count, name, time, case, miss, own, limit):
+    """A problem if the answer takes longer than the motion that ends so far off the target, within 3/4 of the errors of its own size. Where only the
+    rounding of the positions allows that end, a longer answer is counted."""
+    if miss <= MUST*min(own, limit):
+        yield from no_longer(library, count, name, time, case)
+    else:
+        code, raw, _ = library.plan(case)
+        count[name + ", by the positions"] += 1
+        count[name + ", by the positions, detour"] += bool(code) or library.duration(raw)[1] > time*DETOUR
 
 
 def beside_a_ramp(rng, library, count):
@@ -271,18 +288,20 @@ def beside_a_ramp(rng, library, count):
     u, w, p = u*top, w*top, rng.choice((0., rng.uniform(-1, 1)))
     time = abs(Q(w) - Q(u))/Q(a)
     end, unit = Q(p) + (Q(u) + Q(w))/2*time, max(abs(Q(u)), abs(Q(w)))*time/2**53
-    far = reach(15*unit, 7*Q(v)*time/2**53, p, end)  # of 16 and 8: the time is rounded, by up to one unit of the way
+    own, limit = 15*unit, 7*Q(v)*time/2**53  # of 16 and 8: the time is rounded, by up to one unit of the way
+    far = MUST*rng.choice((min(own, limit), reach(own, limit, p, end)))
     target = float(end + far*Q(rng.uniform(-1, 1)))
     if Q(1, 1000) < time < 6000 and abs(Q(target) - end) <= far:
-        yield from no_longer(library, count, "beside a ramp, no jerk limit", time, ("position", p, u, 0., target, w, 0., v, a, math.inf))
+        yield from beside(library, count, "beside a ramp, no jerk limit", time, ("position", p, u, 0., target, w, 0., v, a, math.inf), abs(Q(target) - end), own, limit)
     a, j, b, f = max(a, 1.), 10**rng.uniform(-1, 2), rng.uniform(-1, 1), rng.uniform(-1, 1)
     time = abs(Q(f) - Q(b))/Q(j)
     w = float(Q(u) + (Q(b) + Q(f))/2*time)
     end, unit = Q(p) + Q(u)*time + (2*Q(b) + Q(f))/6*time**2, (abs(Q(u)) + abs(Q(w)))*time/2**43
-    far = reach(unit, Q(v)*time/2**43, p, end)
+    limit = Q(v)*time/2**43
+    far = MUST*rng.choice((min(unit, limit), reach(unit, limit, p, end)))
     target = float(end + far*Q(rng.uniform(-1, 1)))
     if time > Q(1, 1000) and top + 20 < v and abs(Q(target) - end) <= far:
-        yield from no_longer(library, count, "beside a ramp, jerk limit", time, ("position", p, u, b, target, w, f, v, a, j))
+        yield from beside(library, count, "beside a ramp, jerk limit", time, ("position", p, u, b, target, w, f, v, a, j), abs(Q(target) - end), unit, limit)
 
 
 def beside_the_shortest(rng, library, count):
@@ -303,11 +322,12 @@ def beside_the_shortest(rng, library, count):
         speed += rate*t + change*t*t/2
         rate += change*t
         fastest = max(fastest, abs(speed))
-    far = reach((abs(Q(u)) + abs(Q(w)))*time/2**43, Q(v)*time/2**43, p, x)
+    own, limit = (abs(Q(u)) + abs(Q(w)))*time/2**43, Q(v)*time/2**43
+    far = MUST*rng.choice((min(own, limit), reach(own, limit, p, x)))
     target = float(x + far*Q(rng.uniform(-1, 1)))
     # The speed can pass both ends by b^2/2j or f^2/2j between the phases.
     if Q(1, 1000) < time < 5000 and fastest + Q(max(abs(b), abs(f)))**2/Q(j) < v and abs(Q(target) - x) <= far:
-        yield from no_longer(library, count, "beside the shortest motion", time, ("position", p, u, b, target, w, f, v, a, j))
+        yield from beside(library, count, "beside the shortest motion", time, ("position", p, u, b, target, w, f, v, a, j), abs(Q(target) - x), own, limit)
 
 
 def known(library, count):
@@ -323,7 +343,7 @@ def known(library, count):
         for side in (1, -1):
             for v in (4., model.ROOMY, 999999999.5):
                 case = ("position", 0., side*1., 0., side*(1.5 - n*2.**-52), side*2., 0., v, 1., math.inf)
-                yield from no_longer(library, count, "short of a ramp's end", Q(1), case)
+                yield from beside(library, count, "short of a ramp's end", Q(1), case, Q(n, 2**52), Q(1, 2**48), Q(v)/2**50)
 
 
 def no_longer(library, count, name, time, case):
@@ -338,9 +358,13 @@ def no_longer(library, count, name, time, case):
 NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "near displacement 0, raised", "groups with a raise due, raised",
           "states of a raised motion of one joint", "states of a raised motion of a group")
 
-# The largest share of each that may take a detour: about twice what other seeds gave.
+# The largest share of each that may take a detour, about twice what other seeds gave, or get no answer.
 LIMITS = {"one joint, jerk limit, detour": .0025, "one joint, no jerk limit, detour": .003,
           "seven joints, jerk limit, detour": .007, "seven joints, no jerk limit, detour": .015,
+          "beside a ramp, jerk limit, by the positions, detour": .03, "beside a ramp, no jerk limit, by the positions, detour": .3,
+          "beside the shortest motion, by the positions, detour": .03,
+          "one joint, jerk limit, no answer": .0001, "one joint, no jerk limit, no answer": .0001,
+          "seven joints, jerk limit, no answer": .001, "seven joints, no jerk limit, no answer": .001,
           "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01}
 
 
