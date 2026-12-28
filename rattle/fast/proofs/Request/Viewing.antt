@@ -1,0 +1,542 @@
+-- A direction of a request in floats, as near as its sizes allow.
+from RattleGenerated.Prelude use ThisTarget
+mod Viewing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.fast.crate.needs use level-view-returns-clause-sees-goal
+from Rattle.fast.crate.proofs.Gaps.Direction use free_by, limit_is
+from Rattle.fast.crate.proofs.Gaps.Masses use Masses, masses
+from Rattle.fast.crate.proofs.PlainBase use bits, less, no, not_less
+from Rattle.fast.crate.proofs.Request.Accepting use abs_is
+from Rattle.fast.crate.proofs.Request.Bounds use plain_sum
+from Rattle.fast.crate.proofs.Request.Rounding use multiplied_plain, product_off, zero_size
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Lemmas.Floats use both, doubled, eta, high_near, multiplied, plain, plain_difference, product, sizes, times, triangle, u
+from Rattle.fast.specs.One use bulk, Free, Holds, Is, mass, Sees, side, Sized, Sound
+from Rattle.fast.types use level-Sums
+from Rattle.pairs.specs use exact, Normal, Pair, part, power
+from Rattle.ramps.specs use size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fits, rounded, with_sign
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, with_sign-fits
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, IsFinite, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Errors that add up
+
+abbrev pub Near_by : ℚ → ℚ → ℚ → ℚ → Type 0
+Near_by i A X x = abs (x - X) ≤ i * A
+
+minus_near : (i A X x y : ℚ) → y ≡ neg x → Near_by i A X x → Near_by i A (neg X) y
+minus_near i A X x y is near =
+    let turn : y - neg X ≡ neg (x - X) = lin is (reify atom) unfold follows in tt in
+    lin (ap abs turn & O.abs-neg ℚ_algebra (x - X) & near) (reify atom) unfold follows in tt
+
+-- A sum of two numbers that are off by the share i of their sizes, rounded once.
+sum_off : (i x X A y Y C r : ℚ) → Near_by i A X x → abs X ≤ A → Near_by i C Y y → abs Y ≤ C → abs (r - (x + y)) ≤ u * abs (x + y)
+    → Near_by (i + u + u * i) (A + C) (X + Y) r
+sum_off i x X A y Y C r xn xm yn ym rn =
+    let split : (r - (x + y)) + ((x - X) + (y - Y)) ≡ r - (X + Y) = ring (reify atom) unfold alike in tt in
+    let whole : ((x - X) + (y - Y)) + (X + Y) ≡ x + y = ring (reify atom) unfold alike in tt in
+    lin (ap abs split & triangle (r - (x + y)) ((x - X) + (y - Y)) & triangle (x - X) (y - Y) & rn & ap abs whole & triangle ((x - X) + (y - Y)) (X + Y) & triangle X Y
+      & xn & xm & yn & ym) (reify atom) unfold follows in tt
+
+diff_off : (i x X A y Y C r : ℚ) → Near_by i A X x → abs X ≤ A → Near_by i C Y y → abs Y ≤ C → abs (r - (x - y)) ≤ u * abs (x - y)
+    → Near_by (i + u + u * i) (A + C) (X - Y) r
+diff_off i x X A y Y C r xn xm yn ym rn =
+    let over = minus_near i C Y y (neg y) refl yn in
+    lin (sum_off i x X A (neg y) (neg Y) C r xn xm over (lin (O.abs-neg ℚ_algebra Y & ym) (reify atom) unfold follows in tt) rn) (reify atom) unfold follows in tt
+
+swapped : (x y : ℚ) → abs (x - y) ≡ abs (y - x)
+swapped x y =
+    let turn : x - y ≡ neg (y - x) = ring (reify atom) unfold alike in tt in
+    ap abs turn ∙ O.abs-neg ℚ_algebra (y - x)
+
+-- The size of a number next to X.
+size_by : (x X e m : ℚ) → abs (x - X) ≤ e → abs X ≤ m → abs x ≤ m + e
+size_by x X e m near most =
+    let alone : (x - X) + X ≡ x = ring (reify atom) unfold alike in tt in
+    lin (ap abs alone & triangle (x - X) X & near & most) (reify atom) unfold follows in tt
+
+-- 0, or not below 2 ^ -n.
+abbrev Grain : ℕ → ℚ → Type 0
+Grain n x = (x ≡ 𝟘) ⊎ (part n ≤ abs x)
+
+-- The product of a number X that is given rounded and a float.
+rounded_product : (x y r : Float) (X : ℚ) → abs (val x - X) ≤ u * abs X → Grain 420 X → Grain 200 (val y) → abs X ≤ power 70 → abs (val y) ≤ power 30
+    → (abs (val x * val y) ≤ power 1000 → (val x * val y ≡ 𝟘) ⊎ (part 900 ≤ abs (val x * val y)) → Good r × (abs (val r - val x * val y) ≤ (nat 1 + part 100) * u * abs (val x * val y)))
+    → Good r × Near_by ((21 // 10) * u) (abs X * abs (val y)) (X * val y) (val r)
+rounded_product x y r X near grain fine xm ym rounds =
+    let X0 = (sizes X).2 in
+    let Y0 = (sizes (val y)).2 in
+    let K0 : 𝟘 ≤ abs X * abs (val y) = lin (X0 ✕ Y0) (reify atom) unfold follows in tt in
+    let self : val y - val y ≡ 𝟘 = ring (reify atom) unfold alike in tt in
+    let none_ : abs (val y - val y) ≤ 𝟘 * abs (val y) = lin (ap abs self & zero_size) (reify atom) unfold follows in tt in
+    let off_ = product_off (val x) X (abs X) (val y) (val y) (abs (val y)) u 𝟘 near (O.≤_refl ℚ_algebra _) none_ (O.≤_refl ℚ_algebra _)
+      (lin tt (reify atom) unfold follows in tt) (O.≤_refl ℚ_algebra _) X0 Y0 in
+    let K = abs X * abs (val y) in
+    let P = val x * val y in
+    let P_near : abs (P - X * val y) ≤ u * K = lin off_ (reify atom) unfold follows in tt in
+    let P_most : abs P ≤ K + u * K = size_by P (X * val y) (u * K) K P_near (lin (product X (val y)) (reify atom) unfold follows in tt) in
+    let K_most : K ≤ power 100 = lin (O.mul_mono₂ ℚ_algebra _ _ _ _ X0 Y0 xm ym) (reify atom) unfold follows in tt in
+    let sort : (P ≡ 𝟘) ⊎ (part 900 ≤ abs P) = elim grain [
+        | inl none ↦
+            let x_none : val x ≡ 𝟘 = lin (near & ap abs none & zero_size & none & sizes (val x - X)) (reify atom) unfold follows in tt in
+            inl (lin (multiple (val y) x_none) (reify atom) unfold follows in tt)
+        | inr some ↦ elim fine [
+            | inl none ↦ inl (lin (multiple (val x) none) (reify atom) unfold follows in tt)
+            | inr large ↦
+                let K_least : part 620 ≤ K = lin (some ✕ large & some & large) (reify atom) unfold follows in tt in
+                let back = size_by (X * val y) P (u * K) (abs P) (lin (swapped (X * val y) P & P_near) (reify atom) unfold follows in tt) (O.≤_refl ℚ_algebra _) in
+                inr (lin (back & product X (val y) & K_least) (reify atom) unfold follows in tt)
+          ]
+      ] in
+    let (R_, rn) = rounds (lin (P_most & K_most) (reify atom) unfold follows in tt) sort in
+    let split : (val r - P) + (P - X * val y) ≡ val r - X * val y = ring (reify atom) unfold alike in tt in
+    (R_, lin (ap abs split & triangle (val r - P) (P - X * val y) & rn & P_near & P_most & K0) (reify atom) unfold follows in tt)
+
+-- ---- The numbers of a request
+
+high_of : (x : ℚ) (p : Pair) (h l : Float) → Is x p → p ≡ (h, l) → T (fits binary64 h) → T (fits binary64 l) → Good h × (abs (val h - x) ≤ u * abs x)
+high_of x p h l (N, is) at hf lf =
+    let (H_, L_, high) = subst Normal at N in
+    let there : val h + val l ≡ x = sym (ap exact at) ∙ is in
+    ((H_, hf), subst (λ z. abs (val h - z) ≤ u * abs z) there (high_near h l (H_, hf) (L_, lf) high))
+
+-- The same for a pair that is next to x.
+high_by : (x : ℚ) (p : Pair) (h l : Float) → Normal p → size (exact p - x) ≤ part 98 * size x → p ≡ (h, l) → T (fits binary64 h) → T (fits binary64 l)
+    → Good h × Near_by ((11 // 10) * u) (abs x) x (val h)
+high_by x p h l N near at hf lf =
+    let (H, hn) = high_of (exact p) p h l (N, refl) at hf lf in
+    let e = exact p in
+    let en : abs (e - x) ≤ part 98 * abs x = lin (near & same (e - x) & same x) (reify atom) unfold follows in tt in
+    let split : (val h - e) + (e - x) ≡ val h - x = ring (reify atom) unfold alike in tt in
+    (H, lin (ap abs split & triangle (val h - e) (e - x) & hn & en & size_by e x _ _ en (O.≤_refl ℚ_algebra _) & (sizes x).2) (reify atom) unfold follows in tt)
+
+abbrev half : Float
+half = bits 4602678819172646912
+
+half_is : val half ≡ 1 // 2
+half_is = unfold val computes in refl
+
+-- Half of a square, rounded.
+halved : (h r : Float) (S : ℚ) → Good h → abs (val h - S) ≤ u * abs S → Grain 420 S → 𝟘 ≤ S → S ≤ power 60 → canonicalize r ≡ F.mul binary64 (rounded binary64 half) (rounded binary64 h)
+    → Good r × Near_by ((21 // 10) * u) ((1 // 2) * S) ((1 // 2) * S) (val r)
+halved h r S H near grain S0 most is =
+    let ha : abs (val half) ≡ 1 // 2 = ap abs half_is ∙ plain (1 // 2) (lin tt (reify atom) unfold follows in tt) in
+    let turn : val half * val h ≡ val h * val half = ring (reify atom) unfold alike in tt in
+    let (R_, rn) = rounded_product h half r S near grain (inr (lin ha (reify atom) unfold follows in tt)) (lin (plain S S0 & most) (reify atom) unfold follows in tt)
+      (lin ha (reify atom) unfold follows in tt)
+      (subst (λ z. abs z ≤ power 1000 → (z ≡ 𝟘) ⊎ (part 900 ≤ abs z) → Good r × (abs (val r - z) ≤ (nat 1 + part 100) * u * abs z)) turn
+        (multiplied_plain half h r (tt, of_bits-fits binary64 4602678819172646912) H is)) in
+    let to : S * val half ≡ (1 // 2) * S = lin (multiple S half_is) (reify atom) unfold follows in tt in
+    let size_is : abs S * abs (val half) ≡ (1 // 2) * S = lin (multiple (abs S) ha & plain S S0) (reify atom) unfold follows in tt in
+    (R_, lin (ap (λ z. abs (val r - z)) to & rn & size_is) (reify atom) unfold follows in tt)
+
+abbrev two_thirds : Float
+two_thirds = bits 4604180019048437077
+
+thirds_off : abs (val two_thirds - 2 // 3) ≤ u * (2 // 3)
+thirds_off = both _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+-- Two thirds of a difference S of cubes that have the sum N.
+thirds : (s r : Float) (S N : ℚ) → Good s → Near_by ((32 // 10) * u) N S (val s) → abs S ≤ N → (N ≡ 𝟘) ⊎ (part 620 ≤ N) → N ≤ power 301
+    → canonicalize r ≡ F.mul binary64 (rounded binary64 s) (rounded binary64 two_thirds) → Good r × Near_by (nat 6 * u) ((2 // 3) * N) ((2 // 3) * S) (val r)
+thirds s r S N G near most grain N_most is =
+    let C : Good two_thirds = (tt, of_bits-fits binary64 4604180019048437077) in
+    let N0 : 𝟘 ≤ N = lin (most & (sizes S).2) (reify atom) unfold follows in tt in
+    let P = val s * val two_thirds in
+    let t = 2 // 3 in
+    let off_ : abs (P - S * t) ≤ (43 // 10) * u * (N * t) =
+      lin (product_off (val s) S N (val two_thirds) t t ((32 // 10) * u) u near most thirds_off (lin (plain t (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+        (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) N0 (lin tt (reify atom) unfold follows in tt) & N0) (reify atom) unfold follows in tt in
+    let St : abs (S * t) ≤ N * t = lin (product S t & plain t (lin tt (reify atom) unfold follows in tt) & multiple (abs S) (plain t (lin tt (reify atom) unfold follows in tt)) & most) (reify atom) unfold follows in tt in
+    let P_most = size_by P (S * t) _ _ off_ St in
+    let small : abs P ≤ power 1000 = lin (P_most & N_most) (reify atom) unfold follows in tt in
+    let split : (val r - P) + (P - S * t) ≡ val r - t * S = ring (reify atom) unfold alike in tt in
+    let sum = ap abs split & triangle (val r - P) (P - S * t) & off_ & P_most in
+    elim grain [
+      | inl none ↦
+          let P_none : P ≡ 𝟘 = lin (P_most & none & sizes P) (reify atom) unfold follows in tt in
+          let (R_, rn) = multiplied_plain s two_thirds r G C is small (inl P_none) in
+          (R_, lin (sum & rn & none & ap abs P_none & zero_size) (reify atom) unfold follows in tt)
+      | inr some ↦
+          let (R_, rn) = multiplied s two_thirds G C r is small in
+          (R_, lin (sum & rn & some) (reify atom) unfold follows in tt)
+    ]
+
+-- What a direction is before it is read backwards.
+record Parts (q : Ask) (down : Bool) (l r x a f : Float) : Type 0 where
+  l_good : Good l
+  r_good : Good r
+  L : ℚ
+  R : ℚ
+  L0 : 𝟘 ≤ L
+  R0 : 𝟘 ≤ R
+  whole : L + R ≡ mass q
+  l_near : Near_by ((32 // 10) * u) L (side q down false).l (val l)
+  r_near : Near_by ((32 // 10) * u) R (side q down false).r (val r)
+  x_fin : IsFinite x
+  x_near : abs (val x - (side q down false).x) ≤ part 49 * bulk q
+  a_fin : IsFinite a
+  a_is : val a ≡ (side q down false).b
+  f_fin : IsFinite f
+  f_is : val f ≡ (side q down false).f
+
+mod _ (q : Ask) (sound : Sound q) where
+  abbrev U : ℚ
+  U = q.u * q.j
+  abbrev W : ℚ
+  W = q.w * q.j
+  abbrev D : ℚ
+  D = (2 // 1) * q.d * (q.j * q.j)
+
+  grain_speed : (v : ℚ) → Sized v → Grain 420 (v * q.j)
+  grain_speed v (inl none) = inl (lin (multiple q.j none) (reify atom) unfold follows in tt)
+  grain_speed v (inr (low, _)) =
+      let v0 : part 200 ≤ abs v = lin (low & same v) (reify atom) unfold follows in tt in
+      let j = sound.2.0 in
+      let is = product v q.j & multiple (abs v) (plain q.j (lin j (reify atom) unfold follows in tt)) in
+      inr (lin (is & v0 ✕ j & v0 & j) (reify atom) unfold follows in tt)
+
+  grain_plain : (v : ℚ) → Sized v → Grain 200 v
+  grain_plain v (inl none) = inl none
+  grain_plain v (inr (low, _)) = inr (lin (low & same v) (reify atom) unfold follows in tt)
+
+  grain_square : (v : ℚ) → Sized v → Grain 420 (v * v)
+  grain_square v some_ = elim (grain_plain v some_) [
+      | inl none ↦ inl (lin (multiple v none) (reify atom) unfold follows in tt)
+      | inr low ↦ inr (lin (product v v & low ✕ low & low) (reify atom) unfold follows in tt)
+    ]
+
+  square0 : (v : ℚ) → 𝟘 ≤ v * v
+  square0 = O.square_nonneg ℚ_algebra
+
+  M : Masses q (side q false false)
+  M = masses q sound false false
+
+  B0 : 𝟘 ≤ q.b * q.b
+  B0 = square0 q.b
+
+  F0 : 𝟘 ≤ q.f * q.f
+  F0 = square0 q.f
+
+  mass_is : mass q ≡ abs U + abs W + (1 // 2) * (q.b * q.b) + (1 // 2) * (q.f * q.f)
+  mass_is = rw (same (q.u * q.j), same (q.w * q.j)) refl
+
+  bulk_is : bulk q ≡ (2 // 1) * abs D + (3 // 1) * mass q * (abs q.b + abs q.f)
+  bulk_is = rw (same ((2 // 1) * q.d * (q.j * q.j)), same q.b, same q.f) refl
+
+  -- The sizes of the terms of twice the way.
+  K : ℚ
+  K = abs U * abs q.b + abs W * abs q.f
+  N : ℚ
+  N = q.f * q.f * abs q.f + q.b * q.b * abs q.b
+
+  K0 : 𝟘 ≤ K
+  unfolding K
+  K0 = lin ((sizes U).2 ✕ (sizes q.b).2 & (sizes W).2 ✕ (sizes q.f).2) (reify atom) unfold follows in tt
+
+  N0 : 𝟘 ≤ N
+  unfolding N
+  N0 = lin (F0 ✕ (sizes q.f).2 & B0 ✕ (sizes q.b).2) (reify atom) unfold follows in tt
+
+  terms : nat 2 * K + (2 // 3) * N + abs D ≤ bulk q
+  unfolding K N
+  terms =
+      let b = (sizes q.b).2 in
+      let f = (sizes q.f).2 in
+      let v = (sizes U).2 in
+      let w = (sizes W).2 in
+      lin (bulk_is & multiple (abs q.b + abs q.f) mass_is & v ✕ b & v ✕ f & w ✕ b & w ✕ f & B0 ✕ b & B0 ✕ f & F0 ✕ b & F0 ✕ f & (sizes D).2) (reify atom) unfold follows in tt
+
+  N_grain : (N ≡ 𝟘) ⊎ (part 620 ≤ N)
+  unfolding N
+  N_grain =
+      let cube : (v : ℚ) → Sized v → (v * v * abs v ≡ 𝟘) ⊎ (part 620 ≤ v * v * abs v) = λ v some_. elim (grain_plain v some_) [
+          | inl none ↦ inl (lin (multiple (v * abs v) none) (reify atom) unfold follows in tt)
+          | inr low ↦
+              let vv : part 400 ≤ v * v = lin (product v v & plain (v * v) (square0 v) & low ✕ low & low) (reify atom) unfold follows in tt in
+              inr (lin (vv ✕ low & vv & low) (reify atom) unfold follows in tt)
+        ] in
+      let first = F0 ✕ (sizes q.f).2 in
+      let second = B0 ✕ (sizes q.b).2 in
+      elim (cube q.f sound.6) [
+        | inr some ↦ inr (lin (some & second) (reify atom) unfold follows in tt)
+        | inl none ↦ elim (cube q.b sound.4) [
+            | inr some ↦ inr (lin (some & first) (reify atom) unfold follows in tt)
+            | inl none' ↦ inl (lin (none & none') (reify atom) unfold follows in tt)
+          ]
+      ]
+
+  u_most : abs U ≤ power 63
+  u_most = lin (mass_is & M.most & (sizes W).2 & B0 & F0) (reify atom) unfold follows in tt
+
+  w_most : abs W ≤ power 63
+  w_most = lin (mass_is & M.most & (sizes U).2 & B0 & F0) (reify atom) unfold follows in tt
+
+  b_most : abs q.b ≤ power 30
+  b_most = lin (same q.b & sound.10 & sound.1.1) (reify atom) unfold follows in tt
+
+  f_most : abs q.f ≤ power 30
+  f_most = lin (same q.f & sound.11 & sound.1.1) (reify atom) unfold follows in tt
+
+  bb_most : q.b * q.b ≤ power 60
+  bb_most = lin (times q.b q.b _ _ b_most b_most & sizes (q.b * q.b)) (reify atom) unfold follows in tt
+
+  ff_most : q.f * q.f ≤ power 60
+  ff_most = lin (times q.f q.f _ _ f_most f_most & sizes (q.f * q.f)) (reify atom) unfold follows in tt
+
+  -- Twice the difference of two products.
+  even_near : (uh wh a f m1 m2 d e : Float) → Good uh → Good wh → Good a → Good f → abs (val uh - U) ≤ u * abs U → abs (val wh - W) ≤ u * abs W → val a ≡ q.b → val f ≡ q.f
+      → canonicalize m1 ≡ F.mul binary64 (rounded binary64 uh) (rounded binary64 a) → canonicalize m2 ≡ F.mul binary64 (rounded binary64 wh) (rounded binary64 f)
+      → canonicalize d ≡ F.sub binary64 (rounded binary64 m1) (rounded binary64 m2)
+      → canonicalize e ≡ F.mul binary64 (rounded binary64 (bits 4611686018427387904)) (rounded binary64 d)
+      → Good e × Near_by (nat 8 * u) (nat 2 * K) (nat 2 * (U * q.b - W * q.f)) (val e)
+  unfolding K
+  even_near uh wh a f m1 m2 d e Ug Wg Ag Fg un wn a_is f_is is1 is2 isd ise =
+      let (G1, n1) = rounded_product uh a m1 U un (grain_speed q.u sound.3) (subst (Grain 200) (sym a_is) (grain_plain q.b sound.4))
+        (lin u_most (reify atom) unfold follows in tt) (lin (ap abs a_is & b_most) (reify atom) unfold follows in tt) (multiplied_plain uh a m1 Ug Ag is1) in
+      let (G2, n2) = rounded_product wh f m2 W wn (grain_speed q.w sound.5) (subst (Grain 200) (sym f_is) (grain_plain q.f sound.6))
+        (lin w_most (reify atom) unfold follows in tt) (lin (ap abs f_is & f_most) (reify atom) unfold follows in tt) (multiplied_plain wh f m2 Wg Fg is2) in
+      let n1 = subst (λ z. Near_by ((21 // 10) * u) (abs U * abs z) (U * z) (val m1)) a_is n1 in
+      let n2 = subst (λ z. Near_by ((21 // 10) * u) (abs W * abs z) (W * z) (val m2)) f_is n2 in
+      let s1 : abs (U * q.b) ≤ abs U * abs q.b = lin (product U q.b) (reify atom) unfold follows in tt in
+      let s2 : abs (W * q.f) ≤ abs W * abs q.f = lin (product W q.f) (reify atom) unfold follows in tt in
+      let k_most : abs U * abs q.b + abs W * abs q.f ≤ power 300 = lin (terms & N0 & (sizes D).2 & M.bulky & K0) (reify atom) unfold K follows in tt in
+      let a0 = (sizes U).2 ✕ (sizes q.b).2 & (sizes W).2 ✕ (sizes q.f).2 in
+      let apart : abs (val m1 - val m2) ≤ power 302 =
+        lin (triangle (val m1) (neg (val m2)) & O.abs-neg ℚ_algebra (val m2) & size_by (val m1) _ _ _ n1 s1 & size_by (val m2) _ _ _ n2 s2 & k_most & a0) (reify atom) unfold follows in tt in
+      let (Dg, dn) = plain_difference m1 m2 G1 G2 d isd (lin apart (reify atom) unfold follows in tt) in
+      let near = diff_off ((21 // 10) * u) _ _ _ _ _ _ (val d) n1 s1 n2 s2 dn in
+      let d_most : abs (val d) ≤ power 990 =
+        lin (size_by (val d) (val m1 - val m2) _ _ dn (O.≤_refl ℚ_algebra _) & apart) (reify atom) unfold follows in tt in
+      let (Eg, e_is) = doubled (bits 4611686018427387904) d e (tt, of_bits-fits binary64 4611686018427387904) Dg (unfold val computes in refl) d_most ise in
+      let turn : val e - nat 2 * (U * q.b - W * q.f) ≡ nat 2 * (val d - (U * q.b - W * q.f)) = lin e_is (reify atom) unfold follows in tt in
+      let (d1, d2, _) = sizes (val d - (U * q.b - W * q.f)) in
+      (Eg, both _ _ (lin (turn & d1 & near & a0) (reify atom) unfold follows in tt) (lin (turn & d2 & near & a0) (reify atom) unfold follows in tt))
+
+  -- Twice the way and two thirds of the difference of the cubes.
+  odd_near : (dh q0 q1 a f m3 m4 s r e : Float) → Good dh → Good q0 → Good q1 → Good a → Good f → Near_by ((11 // 10) * u) (abs D) D (val dh)
+      → abs (val q0 - q.b * q.b) ≤ u * abs (q.b * q.b) → abs (val q1 - q.f * q.f) ≤ u * abs (q.f * q.f) → val a ≡ q.b → val f ≡ q.f
+      → canonicalize m3 ≡ F.mul binary64 (rounded binary64 q1) (rounded binary64 f) → canonicalize m4 ≡ F.mul binary64 (rounded binary64 q0) (rounded binary64 a)
+      → canonicalize s ≡ F.sub binary64 (rounded binary64 m3) (rounded binary64 m4)
+      → canonicalize r ≡ F.mul binary64 (rounded binary64 s) (rounded binary64 two_thirds)
+      → canonicalize e ≡ F.add binary64 (rounded binary64 dh) (rounded binary64 r)
+      → Good e × Near_by (nat 8 * u) (abs D + (2 // 3) * N) (D + (2 // 3) * (q.f * q.f * q.f - q.b * q.b * q.b)) (val e)
+  unfolding N
+  odd_near dh q0 q1 a f m3 m4 s r e Dg G0 G1 Ag Fg dn n0 n1 a_is f_is is3 is4 iss isr ise =
+      let (G3, n3) = rounded_product q1 f m3 (q.f * q.f) n1 (grain_square q.f sound.6) (subst (Grain 200) (sym f_is) (grain_plain q.f sound.6))
+        (lin (plain (q.f * q.f) F0 & ff_most) (reify atom) unfold follows in tt) (lin (ap abs f_is & f_most) (reify atom) unfold follows in tt) (multiplied_plain q1 f m3 G1 Fg is3) in
+      let (G4, n4) = rounded_product q0 a m4 (q.b * q.b) n0 (grain_square q.b sound.4) (subst (Grain 200) (sym a_is) (grain_plain q.b sound.4))
+        (lin (plain (q.b * q.b) B0 & bb_most) (reify atom) unfold follows in tt) (lin (ap abs a_is & b_most) (reify atom) unfold follows in tt) (multiplied_plain q0 a m4 G0 Ag is4) in
+      let n3 = subst (λ y. Near_by ((21 // 10) * u) (y * abs q.f) (q.f * q.f * q.f) (val m3)) (plain (q.f * q.f) F0)
+        (subst (λ z. Near_by ((21 // 10) * u) (abs (q.f * q.f) * abs z) (q.f * q.f * z) (val m3)) f_is n3) in
+      let n4 = subst (λ y. Near_by ((21 // 10) * u) (y * abs q.b) (q.b * q.b * q.b) (val m4)) (plain (q.b * q.b) B0)
+        (subst (λ z. Near_by ((21 // 10) * u) (abs (q.b * q.b) * abs z) (q.b * q.b * z) (val m4)) a_is n4) in
+      let s3 : abs (q.f * q.f * q.f) ≤ q.f * q.f * abs q.f = lin (product (q.f * q.f) q.f & multiple (abs q.f) (plain (q.f * q.f) F0)) (reify atom) unfold follows in tt in
+      let s4 : abs (q.b * q.b * q.b) ≤ q.b * q.b * abs q.b = lin (product (q.b * q.b) q.b & multiple (abs q.b) (plain (q.b * q.b) B0)) (reify atom) unfold follows in tt in
+      let n_most : N ≤ power 301 = lin (terms & K0 & (sizes D).2 & M.bulky & N0) (reify atom) unfold follows in tt in
+      let n_is : N ≡ q.f * q.f * abs q.f + q.b * q.b * abs q.b = refl in
+      let a0 = F0 ✕ (sizes q.f).2 & B0 ✕ (sizes q.b).2 in
+      let apart : abs (val m3 - val m4) ≤ power 302 =
+        lin (triangle (val m3) (neg (val m4)) & O.abs-neg ℚ_algebra (val m4) & size_by (val m3) _ _ _ n3 s3 & size_by (val m4) _ _ _ n4 s4 & n_most & n_is & a0) (reify atom) unfold follows in tt in
+      let (Sg, sn) = plain_difference m3 m4 G3 G4 s iss (lin apart (reify atom) unfold follows in tt) in
+      let S = q.f * q.f * q.f - q.b * q.b * q.b in
+      let near : Near_by ((32 // 10) * u) N S (val s) = lin (diff_off ((21 // 10) * u) _ _ _ _ _ _ (val s) n3 s3 n4 s4 sn & n_is & N0) (reify atom) unfold follows in tt in
+      let S_most : abs S ≤ N = lin (triangle (q.f * q.f * q.f) (neg (q.b * q.b * q.b)) & O.abs-neg ℚ_algebra (q.b * q.b * q.b) & s3 & s4 & n_is) (reify atom) unfold follows in tt in
+      let (Rg, rn) = thirds s r S N Sg near S_most N_grain (lin (terms & K0 & (sizes D).2 & M.bulky & N0) (reify atom) unfold follows in tt) isr in
+      let two = (2 // 3) * S in
+      let two_most : abs two ≤ (2 // 3) * N = lin (product (2 // 3) S & multiple (abs S) (plain (2 // 3) (lin tt (reify atom) unfold follows in tt)) & S_most) (reify atom) unfold follows in tt in
+      let dn : Near_by (nat 6 * u) (abs D) D (val dh) = lin (dn & (sizes D).2) (reify atom) unfold follows in tt in
+      let d_most = O.≤_refl ℚ_algebra (abs D) in
+      let (Eg, en) = plain_sum dh r e Dg Rg ise (lin (triangle (val dh) (val r) & size_by (val dh) _ _ _ dn d_most & size_by (val r) _ _ _ rn two_most
+        & terms & K0 & N0 & (sizes D).2 & M.bulky) (reify atom) unfold follows in tt) in
+      (Eg, lin (sum_off (nat 6 * u) _ _ _ _ _ _ (val e) dn d_most rn two_most en & N0 & (sizes D).2) (reify atom) unfold follows in tt)
+
+  abbrev E : ℚ
+  E = nat 2 * (U * q.b - W * q.f)
+  abbrev O' : ℚ
+  O' = D + (2 // 3) * (q.f * q.f * q.f - q.b * q.b * q.b)
+
+  up_is : E + O' ≡ (side q false false).x
+  up_is = ring (reify atom) unfold alike in tt
+
+  down_is : E - O' ≡ (side q true false).x
+  down_is = ring (reify atom) unfold alike in tt
+
+  even_most : abs E ≤ nat 2 * K
+  unfolding K
+  even_most =
+      let turn : nat 2 * (U * q.b - W * q.f) ≡ (U * q.b + U * q.b) + neg (W * q.f + W * q.f) = ring (reify atom) unfold alike in tt in
+      lin (ap abs turn & triangle (U * q.b + U * q.b) (neg (W * q.f + W * q.f)) & O.abs-neg ℚ_algebra (W * q.f + W * q.f) & triangle (U * q.b) (U * q.b) & triangle (W * q.f) (W * q.f)
+        & product U q.b & product W q.f) (reify atom) unfold follows in tt
+
+  odd_most : abs O' ≤ abs D + (2 // 3) * N
+  unfolding N
+  odd_most =
+      let f3 = q.f * q.f * q.f in
+      let b3 = q.b * q.b * q.b in
+      let turn = product (2 // 3) (f3 - b3) & multiple (abs (f3 - b3)) (plain (2 // 3) (lin tt (reify atom) unfold follows in tt)) in
+      let s3 = product (q.f * q.f) q.f & multiple (abs q.f) (plain (q.f * q.f) F0) in
+      let s4 = product (q.b * q.b) q.b & multiple (abs q.b) (plain (q.b * q.b) B0) in
+      lin (triangle D ((2 // 3) * (f3 - b3)) & turn & triangle f3 (neg b3) & O.abs-neg ℚ_algebra b3 & s3 & s4) (reify atom) unfold follows in tt
+
+  mod _ (e d x : Float) (Eg : Good e) (Dg : Good d) (en : Near_by (nat 8 * u) (nat 2 * K) E (val e)) (dn : Near_by (nat 8 * u) (abs D + (2 // 3) * N) O' (val d)) where
+    small : (abs (val e) + abs (val d)) ≤ power 1000
+    small = lin (size_by (val e) _ _ _ en even_most & size_by (val d) _ _ _ dn odd_most & terms & K0 & N0 & (sizes D).2 & M.bulky) (reify atom) unfold follows in tt
+
+    way_up : canonicalize x ≡ F.add binary64 (rounded binary64 e) (rounded binary64 d) → Good x × (abs (val x - (E + O')) ≤ part 49 * bulk q)
+    way_up is =
+        let (Xg, xn) = plain_sum e d x Eg Dg is (lin (triangle (val e) (val d) & small) (reify atom) unfold follows in tt) in
+        (Xg, lin (sum_off (nat 8 * u) _ _ _ _ _ _ (val x) en even_most dn odd_most xn & terms & M.k0) (reify atom) unfold follows in tt)
+
+    way_down : canonicalize x ≡ F.sub binary64 (rounded binary64 e) (rounded binary64 d) → Good x × (abs (val x - (E - O')) ≤ part 49 * bulk q)
+    way_down is =
+        let (Xg, xn) = plain_difference e d Eg Dg x is (lin (triangle (val e) (neg (val d)) & O.abs-neg ℚ_algebra (val d) & small) (reify atom) unfold follows in tt) in
+        (Xg, lin (diff_off (nat 8 * u) _ _ _ _ _ _ (val x) en even_most dn odd_most xn & terms & M.k0) (reify atom) unfold follows in tt)
+
+-- A speed and half of a square, rounded.
+mod _ (V S : ℚ) (vh g r : Float) (Vg : Good vh) (Gg : Good g) (vn : abs (val vh - V) ≤ u * abs V) (gn : Near_by ((21 // 10) * u) ((1 // 2) * S) ((1 // 2) * S) (val g))
+    (v_most : abs V ≤ power 63) (S0 : 𝟘 ≤ S) (S_most : S ≤ power 60) where
+  vn' : Near_by ((21 // 10) * u) (abs V) V (val vh)
+  vn' = lin (vn & (sizes V).2) (reify atom) unfold follows in tt
+
+  s_most : abs ((1 // 2) * S) ≤ (1 // 2) * S
+  s_most = lin (plain ((1 // 2) * S) (lin S0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+  tame : abs (val vh) + abs (val g) ≤ power 1000
+  tame = lin (size_by (val vh) V _ _ vn (O.≤_refl ℚ_algebra _) & size_by (val g) _ _ _ gn s_most & v_most & S_most) (reify atom) unfold follows in tt
+
+  speed_less : canonicalize r ≡ F.sub binary64 (rounded binary64 vh) (rounded binary64 g) → Good r × Near_by ((32 // 10) * u) (abs V + (1 // 2) * S) (V - (1 // 2) * S) (val r)
+  speed_less is =
+      let (Rg, rn) = plain_difference vh g Vg Gg r is (lin (triangle (val vh) (neg (val g)) & O.abs-neg ℚ_algebra (val g) & tame) (reify atom) unfold follows in tt) in
+      (Rg, lin (diff_off ((21 // 10) * u) _ _ _ _ _ _ (val r) vn' (O.≤_refl ℚ_algebra _) gn s_most rn & S0 & (sizes V).2) (reify atom) unfold follows in tt)
+
+  speed_more : canonicalize r ≡ F.add binary64 (rounded binary64 vh) (rounded binary64 g) → Good r × Near_by ((32 // 10) * u) (abs V + (1 // 2) * S) (V + (1 // 2) * S) (val r)
+  speed_more is =
+      let (Rg, rn) = plain_sum vh g r Vg Gg is (lin (triangle (val vh) (val g) & tame) (reify atom) unfold follows in tt) in
+      (Rg, lin (sum_off ((21 // 10) * u) _ _ _ _ _ _ (val r) vn' (O.≤_refl ℚ_algebra _) gn s_most rn & S0 & (sizes V).2) (reify atom) unfold follows in tt)
+
+pub level-view-returns-clause-sees {𝓁} : level-view-returns-clause-sees-goal {𝓁}
+level-view-returns-clause-sees k o q sound holds =
+    let s = k.args.s.now in
+    let U' = q.u * q.j in
+    let W' = q.w * q.j in
+    let bb = q.b * q.b in
+    let ff = q.f * q.f in
+    let D' = (2 // 1) * q.d * (q.j * q.j) in
+    let uh = k.fields_of-s-u.high in
+    let wh = k.fields_of-s-w.high in
+    let q0 = k.fields_of-s-q0.high in
+    let q1 = k.fields_of-s-q1.high in
+    let dh = k.fields_of-s-d2.high in
+    let (Ug, un) = high_of U' s.u uh _ holds.0 k.fields_of-s-u.is k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 in
+    let (Wg, wn) = high_of W' s.w wh _ holds.1 k.fields_of-s-w.is k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 in
+    let (G0, n0) = high_of bb s.q0 q0 _ holds.2 k.fields_of-s-q0.is k.ranges-fields_of-s-q0.s-q0-high.0 k.ranges-fields_of-s-q0.s-q0-low.0 in
+    let (G1, n1) = high_of ff s.q1 q1 _ holds.3 k.fields_of-s-q1.is k.ranges-fields_of-s-q1.s-q1-high.0 k.ranges-fields_of-s-q1.s-q1-low.0 in
+    let (Dg, dn) = high_by D' s.d2 dh _ holds.5.0 holds.5.1 k.fields_of-s-d2.is k.ranges-fields_of-s-d2.s-d2-high.0 k.ranges-fields_of-s-d2.s-d2-low.0 in
+    let Ag : Good s.a0 = (holds.6.0, k.ranges.s-a0.0) in
+    let Fg : Good s.af = (holds.7.0, k.ranges.s-af.0) in
+    let a_is = holds.6.1 in
+    let f_is = holds.7.1 in
+    let (H0, h0) = halved q0 k.mul-g0.result bb G0 n0 (grain_square q sound q.b sound.4) (B0 q sound) (bb_most q sound) k.mul-g0.ensures.value in
+    let (H1, h1) = halved q1 k.mul-g1.result ff G1 n1 (grain_square q sound q.f sound.6) (F0 q sound) (ff_most q sound) k.mul-g1.ensures.value in
+    let (Eg, en) = even_near q sound uh wh s.a0 s.af k.mul.result k.mul-2.result k.sub.result k.mul-even.result Ug Wg Ag Fg un wn a_is f_is
+      k.mul.ensures.value k.mul-2.ensures.value k.sub.ensures.value k.mul-even.ensures.value in
+    let (Og, on) = odd_near q sound dh q0 q1 s.a0 s.af k.mul-3.result k.mul-4.result k.sub-2.result k.mul-5.result k.add-odd.result Dg G0 G1 Ag Fg dn n0 n1 a_is f_is
+      k.mul-3.ensures.value k.mul-4.ensures.value k.sub-2.ensures.value k.mul-5.ensures.value k.add-odd.ensures.value in
+    let parts : Parts q k.args.down k.if-down.value-field-0 k.if-down.value-field-1 k.if-down.value-field-2 k.if-down.value-field-3 k.if-down.value-field-4 =
+      elim k.if-down.branch [
+        | inl way ↦
+            let (Lg, ln) = speed_more U' bb uh k.mul-g0.result way.add.result Ug H0 un h0 (u_most q sound) (B0 q sound) (bb_most q sound) way.add.ensures.value in
+            let (Rg, rn) = speed_more W' ff wh k.mul-g1.result way.add-then-down.result Wg H1 wn h1 (w_most q sound) (F0 q sound) (ff_most q sound) way.add-then-down.ensures.value in
+            let (Xg, xn) = way_down q sound k.mul-even.result k.add-odd.result way.sub-then-down.result Eg Og en on way.sub-then-down.ensures.value in
+            let (Lg', l_neg) = Good-neg way.add.result Lg in
+            let (Rg', r_neg) = Good-neg way.add-then-down.result Rg in
+            let (Ag', a_neg) = Good-neg s.a0 Ag in
+            let (Fg', f_neg) = Good-neg s.af Fg in
+            let l_turn : neg (U' + (1 // 2) * bb) ≡ (side q true false).l = ring (reify atom) unfold alike in tt in
+            let r_turn : neg (W' + (1 // 2) * ff) ≡ (side q true false).r = ring (reify atom) unfold alike in tt in
+            rw (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is, way.value-field-3-is, way.value-field-4-is) (record {
+              l_good = Lg'; r_good = Rg'; L = abs U' + (1 // 2) * bb; R = abs W' + (1 // 2) * ff;
+              L0 = lin ((sizes U').2 & B0 q sound) (reify atom) unfold follows in tt; R0 = lin ((sizes W').2 & F0 q sound) (reify atom) unfold follows in tt;
+              whole = lin (mass_is q sound) (reify atom) unfold follows in tt;
+              l_near = subst (λ z. Near_by ((32 // 10) * u) (abs U' + (1 // 2) * bb) z (val (F.neg way.add.result))) l_turn (minus_near _ _ _ _ _ l_neg ln);
+              r_near = subst (λ z. Near_by ((32 // 10) * u) (abs W' + (1 // 2) * ff) z (val (F.neg way.add-then-down.result))) r_turn (minus_near _ _ _ _ _ r_neg rn);
+              x_fin = Xg.0; x_near = subst (λ z. abs (val way.sub-then-down.result - z) ≤ part 49 * bulk q) (down_is q sound) xn;
+              a_fin = Ag'.0; a_is = a_neg ∙ ap neg a_is; f_fin = Fg'.0; f_is = f_neg ∙ ap neg f_is;
+            })
+        | inr way ↦
+            let (Lg, ln) = speed_less U' bb uh k.mul-g0.result way.sub-else-down.result Ug H0 un h0 (u_most q sound) (B0 q sound) (bb_most q sound) way.sub-else-down.ensures.value in
+            let (Rg, rn) = speed_less W' ff wh k.mul-g1.result way.sub-else-down-2.result Wg H1 wn h1 (w_most q sound) (F0 q sound) (ff_most q sound) way.sub-else-down-2.ensures.value in
+            let (Xg, xn) = way_up q sound k.mul-even.result k.add-odd.result way.add-else-down.result Eg Og en on way.add-else-down.ensures.value in
+            rw (way.if-down.is, way.value-field-0-is, way.value-field-1-is, way.value-field-2-is, way.value-field-3-is, way.value-field-4-is) (record {
+              l_good = Lg; r_good = Rg; L = abs U' + (1 // 2) * bb; R = abs W' + (1 // 2) * ff;
+              L0 = lin ((sizes U').2 & B0 q sound) (reify atom) unfold follows in tt; R0 = lin ((sizes W').2 & F0 q sound) (reify atom) unfold follows in tt;
+              whole = lin (mass_is q sound) (reify atom) unfold follows in tt;
+              l_near = ln; r_near = rn;
+              x_fin = Xg.0; x_near = subst (λ z. abs (val way.add-else-down.result - z) ≤ part 49 * bulk q) (up_is q sound) xn;
+              a_fin = holds.6.0; a_is = a_is; f_fin = holds.7.0; f_is = f_is;
+            })
+      ] in
+    let σ = side q k.args.down false in
+    let m = masses q sound k.args.down false in
+    let l = k.if-down.value-field-0 in
+    let r = k.if-down.value-field-1 in
+    let e = k.sub-e.result in
+    let T' = σ.r - σ.l in
+    let whole = parts.whole in
+    let sides = parts.L0 & parts.R0 & m.m0 in
+    let gap_near : abs ((val r - val l) - T') ≤ (32 // 10) * u * mass q =
+      let split : (val r - σ.r) + neg (val l - σ.l) ≡ (val r - val l) - T' = ring (reify atom) unfold alike in tt in
+      lin (ap abs split & triangle (val r - σ.r) (neg (val l - σ.l)) & O.abs-neg ℚ_algebra (val l - σ.l) & parts.l_near & parts.r_near & whole) (reify atom) unfold follows in tt in
+    let gap_most = size_by (val r - val l) T' _ _ gap_near m.apart in
+    let (e_good, en) = plain_difference r l parts.r_good parts.l_good e k.sub-e.ensures.value (lin (gap_most & m.most & m.m0) (reify atom) unfold follows in tt) in
+    let e_near : abs (val e - T') ≤ part 50 * mass q =
+      let split : (val e - (val r - val l)) + ((val r - val l) - T') ≡ val e - T' = ring (reify atom) unfold alike in tt in
+      lin (ap abs split & triangle (val e - (val r - val l)) ((val r - val l) - T') & en & gap_near & gap_most & m.m0) (reify atom) unfold follows in tt in
+    let (Af, abs_e) = abs_is e k.abs.result e_good.0 k.abs.ensures.value in
+    let cap_is : val s.cap ≡ σ.a = holds.8.1 ∙ sym (limit_is q k.args.down false) in
+    let e_most : abs (val k.abs.result) ≤ power 70 =
+      lin (ap abs abs_e & plain (abs (val e)) (sizes (val e)).2 & size_by (val e) T' _ _ e_near m.apart & m.most) (reify atom) unfold follows in tt in
+    let (Rf, free) = free_by s.cap k.abs.result k.mul_add-square.result k.if-square-gt0.free (holds.8.0, k.ranges.s-cap.0) (lin (cap_is & m.low) (reify atom) unfold follows in tt)
+      (lin (cap_is & m.high) (reify atom) unfold follows in tt) (Af, k.abs.range.0) e_most k.mul_add-square.ensures.value
+      (elim k.if-square-gt0.branch [
+        | inl way ↦ inl (way.if-square-gt0.is, ap F.canonicalize way.free-is ∙ way.sqrt-free.ensures.value)
+        | inr way ↦ inr (way.if-square-gt0.is, way.free-is)
+      ]) in
+    let l_near : size (val l - σ.l) ≤ part 51 * mass q = lin (same (val l - σ.l) & parts.l_near & whole & sides) (reify atom) unfold follows in tt in
+    let r_near : size (val r - σ.r) ≤ part 51 * mass q = lin (same (val r - σ.r) & parts.r_near & whole & sides) (reify atom) unfold follows in tt in
+    let x_near : size (val k.if-down.value-field-2 - σ.x) ≤ part 49 * bulk q = lin (same (val k.if-down.value-field-2 - σ.x) & parts.x_near) (reify atom) unfold follows in tt in
+    let to_free : (e' : ℚ) → e' ≡ val k.abs.result → Free (σ.a * σ.a - e') (val k.if-square-gt0.free) = λ e' is.
+      subst (λ z. Free (z * z - e') (val k.if-square-gt0.free)) cap_is (subst (λ z. Free (val s.cap * val s.cap - z) (val k.if-square-gt0.free)) (sym is) free) in
+    elim k.if-e-lt0.branch [
+      | inl way ↦
+          let under = less e (bits 0) e_good.0 tt way.if-e-lt0.is in
+          let e0 : val e ≤ 𝟘 = lin (under & no) (reify atom) unfold follows in tt in
+          let (Ng, n_is) = Good-neg e e_good in
+          let (Bg, b_is) = Good-neg k.if-down.value-field-4 (parts.f_fin, k.ranges-af.af.0) in
+          let (Fg', f_is') = Good-neg k.if-down.value-field-3 (parts.a_fin, k.ranges-a0.a0.0) in
+          let turn : val (F.neg e) - (σ.l - σ.r) ≡ neg (val e - T') = lin n_is (reify atom) unfold follows in tt in
+          rw way.value-is (((parts.r_good.0, r_near), (parts.l_good.0, l_near),
+            (Ng.0, lin (n_is & e0) (reify atom) unfold follows in tt,
+              lin (same (val (F.neg e) - (σ.l - σ.r)) & ap abs turn & O.abs-neg ℚ_algebra (val e - T') & e_near) (reify atom) unfold follows in tt),
+            (parts.x_fin, x_near), (Bg.0, b_is ∙ ap neg parts.f_is), (Fg'.0, f_is' ∙ ap neg parts.a_is), (holds.8.0, cap_is),
+            (Rf, to_free (val (F.neg e)) (n_is ∙ sym (O.abs_of_nonpos ℚ_algebra (val e) e0) ∙ sym abs_e))), refl)
+      | inr way ↦
+          let e0 : 𝟘 ≤ val e = lin (not_less e (bits 0) e_good.0 tt way.if-e-lt0.is & no) (reify atom) unfold follows in tt in
+          rw way.value-is (((parts.l_good.0, l_near), (parts.r_good.0, r_near),
+            (e_good.0, e0, lin (same (val e - T') & e_near) (reify atom) unfold follows in tt),
+            (parts.x_fin, x_near), (parts.a_fin, parts.a_is), (parts.f_fin, parts.f_is), (holds.8.0, cap_is),
+            (Rf, to_free (val e) (sym (plain (val e) e0) ∙ sym abs_e))), refl)
+    ]
