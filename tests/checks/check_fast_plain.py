@@ -4,7 +4,8 @@
 
 The proof says that the check admits no wrong answer; `clauses` below reads the same contract
 (rattle/fast/specs/PlainClause.antt) in fractions. No proof says that it admits the right ones: a check that always says no
-keeps the contract. So at most `MOST_REFUSED` of the requests of each kind may go without an answer. Every wrong answer that
+keeps the contract. So at most `MOST_REFUSED` of the requests of each kind may go without an answer, but for those whose least time is over 7000 s,
+and the check itself has to say yes to every answer. Every wrong answer that
 was ever given is in fast_plain_wrong.txt with the clause that it breaks, and has to be refused by that clause.
 """
 import ctypes
@@ -19,6 +20,16 @@ getcontext().prec = 80
 UNIT = F(1, 2**53)
 MOST_REFUSED = 0.001
 BITS = {"lasts": 1, "joins": 2, "lands": 4, "keeps": 8}
+LONG = 8
+# Requests with their answers, which the check has to admit: from rest to rest with and without a time at the limit, down, already
+# there, and already there at a speed whose allowed errors are too small to compute with.
+RIGHT = (
+    ((0.0, 0.0, 1.0, 0.0, 2.0, 1.0), (2.0, 1.0, 1.0, 0.0, 1.0)),
+    ((0.0, 0.0, 8.0, 0.0, 2.0, 1.0), (6.0, 2.0, 2.0, 2.0, 2.0)),
+    ((1.0, 0.0, 0.0, 0.0, 2.0, 1.0), (2.0, -1.0, 1.0, 0.0, 1.0)),
+    ((0.0, 0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 0.0, 0.0)),
+    ((0.0, 2.0**-199, 0.0, 2.0**-199, 1.0, 1.0), (0.0, 2.0**-199, 0.0, 0.0, 0.0)),
+)
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
 
 
@@ -85,6 +96,18 @@ def clauses(q, r):
     return broken
 
 
+def too_long(q):
+    """Whether no motion to the target takes 7000 s or less."""
+    u, vf = F(q.current.v), F(q.target.v)
+    d, v = F(q.target.p) - F(q.current.p), max(F(q.limits.v_max), abs(u))
+    return least_times(d, u, vf, v, F(q.limits.a_max))[1] > 7000
+
+
+def admits(library, q, r):
+    """What the proved check says, for the first ramp up and down."""
+    return [library.fast_check_plain(ctypes.byref(q), down, ctypes.byref(r)) == 1 for down in (0, 1)]
+
+
 def fresh(rng, kind):
     v, a = rng.uniform(.5, 3), rng.uniform(1, 10)
     if kind == "wide limits":
@@ -134,23 +157,34 @@ def main():
 
     for clause, given, answer in read_cases():
         q, r = request(*given), Ramps(*answer)
+        if any(admits(library, q, r)):
+            failed = True
+            print("the check admits a kept wrong answer", clause, given, answer)
         said = library.fast_judge_plain(ctypes.byref(q), ctypes.byref(r))
         if clause not in clauses(q, r) or said >= 256 or not said & BITS[clause]:
             failed = True
             print("a kept wrong answer is not refused by", clause, given, answer, said)
 
+    for given, answer in RIGHT:
+        q, r = request(*given), Ramps(*answer)
+        if clauses(q, r) or not any(admits(library, q, r)):
+            failed = True
+            print("the check refuses a right answer", given, answer)
+
     for kind in KINDS:
+        long = 0
         refused, wrong = Counter(), Counter()
         for _ in range(count):
             given = fresh(rng, "through" if kind == "restarted" else kind)
             r = Ramps()
             if kind == "restarted":
-                if library.fast_plain(ctypes.byref(request(*given)), ctypes.byref(r)):
-                    continue
+                while library.fast_plain(ctypes.byref(request(*given)), ctypes.byref(r)):
+                    given = fresh(rng, "through")
                 given = restarted(given, r, rng.uniform(0, r.time))
             q = request(*given)
             code = library.fast_plain(ctypes.byref(q), ctypes.byref(r))
-            if code == 8:  # longer than 7000 s
+            if code == LONG and too_long(q):
+                long += 1
                 continue
             if code:
                 refused[code] += 1
@@ -159,10 +193,13 @@ def main():
                 wrong[clause] += 1
             if library.fast_judge_plain(ctypes.byref(q), ctypes.byref(r)):
                 wrong["not judged alike"] += 1
-        share = sum(refused.values()) / count
-        bad = share > MOST_REFUSED or bool(wrong)
+            if not any(admits(library, q, r)):
+                wrong["not admitted"] += 1
+        asked = count - long
+        share = sum(refused.values()) / max(asked, 1)
+        bad = share > MOST_REFUSED or bool(wrong) or 2 * asked < count
         failed |= bad
-        print(f"{'FAIL' if bad else 'ok':5}{kind:20}{count} requests, {100 * share:.3f} % without an answer, wrong: {dict(wrong)}")
+        print(f"{'FAIL' if bad else 'ok':5}{kind:20}{asked} requests of 7000 s or less, {100 * share:.3f} % without an answer, wrong: {dict(wrong)}")
     return failed
 
 
