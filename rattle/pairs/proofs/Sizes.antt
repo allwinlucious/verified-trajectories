@@ -1,0 +1,57 @@
+-- Bounds on rounded rationals.
+from Rattle.pairs.crate.proofs.Floats use fl64
+from Rattle.pairs.specs use part
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.Exact use Multiple, Multiple-add, fl_error_units, val_units
+from RattleFloats.Proofs.Rounding use fl_error
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use abs, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap, subst, ◌∙◌, ◌≡◌
+
+-- Half a unit in the last place of 1, and half the least float above 0.
+abbrev pub u : ℚ
+u = part 53
+
+abbrev pub eta : ℚ
+eta = part 1075
+
+pub sizes : (x : ℚ) → (x ≤ abs x) × (neg x ≤ abs x) × (𝟘 ≤ abs x)
+sizes x = (O.≤-abs ℚ_algebra x, O.neg-≤-abs ℚ_algebra x, O.abs_nonneg ℚ_algebra x)
+
+pub both : (x e : ℚ) → x ≤ e → neg x ≤ e → abs x ≤ e
+both = O.abs-≤ ℚ_algebra
+
+pub times : (x y a b : ℚ) → abs x ≤ a → abs y ≤ b → abs (x * y) ≤ a * b
+times x y a b p q =
+    subst (λ z. z ≤ a * b) (std.Path.sym (O.abs-mul ℚ_algebra x y))
+      (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra x) (O.abs_nonneg ℚ_algebra y) p q)
+
+pub off : (x : ℚ) → abs (fl64 x - x) ≤ u * abs x + eta
+off x =
+    let (above, below) = fl_error binary64 x in
+    both _ _ (lin above (reify atom) unfold follows in tt) (lin below (reify atom) unfold follows in tt)
+
+-- A sum of floats loses nothing below the least float.
+pub off_units : (x : ℚ) → Multiple binary64 0 x → abs (fl64 x - x) ≤ u * abs x
+off_units x whole =
+    let (above, below) = fl_error_units binary64 x whole in
+    both _ _ (lin above (reify atom) unfold follows in tt) (lin below (reify atom) unfold follows in tt)
+
+pub units : (x : Float) → Good x → Multiple binary64 0 (val x)
+units x X = val_units binary64 x X.1 X.0
+
+pub units_sum : (x y : Float) → Good x → Good y → Multiple binary64 0 (val x + val y)
+units_sum x y X Y = Multiple-add binary64 0 _ _ (units x X) (units y Y)
+
+pub fl_zero : (x : ℚ) → x ≡ 𝟘 → fl64 x ≡ 𝟘
+fl_zero x is =
+    let error = off_units x (0, 0, lin is (reify atom) unfold follows in tt) in
+    let none : abs x ≡ 𝟘 = ap abs is ∙ O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra 𝟘) in
+    lin (error & none & is & sizes (fl64 x - x)) (reify atom) unfold follows in tt
+
+pub turned : (x y : ℚ) → abs (x - y) ≡ abs (y - x)
+turned x y = ap abs {y = neg (y - x)} (ring (reify atom) unfold alike in tt) ∙ O.abs-neg ℚ_algebra (y - x)

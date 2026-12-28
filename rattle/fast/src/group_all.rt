@@ -1,0 +1,126 @@
+#![dialect(Rattle)]
+
+//! Joints with a jerk limit that arrive together. No float is computed here, only compared, and no index is checked
+//! while it runs.
+
+use crate::group::{EMPTY, Known, NO_ROW, certify, join, judge_joint, known, own_time};
+use crate::group_check::Move;
+use crate::plain::{Joint, MOST, next_to, raised, saves};
+use crate::why;
+
+#[inline(always)]
+fn slowest(known: &mut [Known; MOST], own: &mut [f64; MOST], n: usize) -> Result<f64, u32> {
+    let mut sure = [false; MOST];
+    for _ in 0..MOST {
+        let mut time = 0.0;
+        for i in 0..n {
+            if own[i] > time {
+                time = own[i];
+            }
+        }
+        let mut more = false;
+        for i in 0..n {
+            if !sure[i] && next_to(own[i], time) {
+                own[i] = certify(&mut known[i])?;
+                sure[i] = true;
+                more = true;
+            }
+        }
+        if !more {
+            return Ok(time);
+        }
+    }
+    Err(why::ROOT)
+}
+
+pub fn plan_group(joints: &[Joint], out: &mut [Move]) -> u32 {
+    match together(joints, out, &mut false) {
+        Ok(()) => why::DONE,
+        Err(code) => code,
+    }
+}
+
+#[inline(always)]
+fn together(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<(), u32> {
+    let n = joints.len();
+    if (n > MOST) | (out.len() != n) {
+        return Err(why::INPUT);
+    }
+    let mut joint = [EMPTY; MOST];
+    let mut own = [0.0; MOST];
+    for i in 0..n {
+        let (k, guess) = known(&joints[i])?;
+        *near = *near | k.at.near;
+        own[i] = guess;
+        joint[i] = k;
+    }
+    let mut time = slowest(&mut joint, &mut own, n)?;
+    for _ in 0..3 * MOST {
+        if !(time < 6999.0) {
+            return Err(why::LONG);
+        }
+        let mut again = false;
+        for i in 0..n {
+            if let Some(later) = join(&mut joint[i], time, own_time(own[i], time), &mut out[i])? {
+                time = later;
+                *near = true;
+                own[i] = later;
+                again = true;
+                break;
+            }
+        }
+        if !again {
+            return Ok(());
+        }
+    }
+    Err(why::BLOCKED)
+}
+
+pub fn plan_group_raised(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
+    let mut near = false;
+    if let Err(code) = together(joints, out, &mut near) {
+        return code;
+    }
+    let (mut starts, mut goes) = (false, false);
+    for q in joints {
+        starts = starts | (q.current.v != 0.0) | (q.current.a != 0.0);
+        goes = goes | (q.target.v != 0.0) | (q.target.a != 0.0);
+    }
+    if !(near & starts & goes) {
+        return why::DONE;
+    }
+    *tries = 1;
+    let mut wide = [joints[0]; MOST];
+    let mut other = [out[0]; MOST];
+    let n = joints.len();
+    for i in 0..n {
+        wide[i] = raised(&joints[i]);
+    }
+    if together(&wide[..n], &mut other[..n], &mut near).is_err() {
+        return why::DONE;
+    }
+    if saves(out[0].time, other[0].time) {
+        for i in 0..n {
+            out[i] = other[i];
+        }
+    }
+    why::DONE
+}
+
+/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
+pub fn judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
+    let rest = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
+    let mut own = [rest; MOST];
+    let n = joints.len();
+    if (n > MOST) | (moves.len() != n) {
+        return 256;
+    }
+    if plan_group(joints, &mut own[..n]) != why::DONE {
+        return 512;
+    }
+    let mut all = 0;
+    for i in 0..n {
+        all = all | judge_joint(&joints[i], &own[i], &moves[i]);
+    }
+    all
+}

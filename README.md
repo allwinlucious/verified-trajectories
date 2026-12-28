@@ -136,8 +136,9 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
-Python wrappers, which are tested but not proved. Rattle code in one crate is built without proofs:
-`tests/programs/cycle_cost`, a test that counts memory requests. It is not part of the library. See [docs/trust.md](docs/trust.md).
+Python wrappers, which are tested but not proved. Rattle code in two crates is built without proofs:
+`tests/programs/cycle_cost`, a test that counts memory requests, and `rattle/fast`, an experiment with a faster planner that no
+other crate uses. They are not part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 
