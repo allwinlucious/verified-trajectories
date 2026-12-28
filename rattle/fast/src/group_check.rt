@@ -8,7 +8,7 @@ use pairs::once::{by, double, fused, halve, larger, minus, plus as sum, size, sm
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
-use crate::one_check::{Stretch, blur, broken, gap, onward, past, turned};
+use crate::one_check::{Stretch, broken, gap, past, turned};
 use crate::plain_joint::{cover, not_less};
 use crate::twice::{max, min, over, plus, scale, times};
 
@@ -625,6 +625,7 @@ pub fn direction<level l>(s: &Sums, down: bool) -> Option<View>
     ensures sees {
         (v : _) → result ≡ Some v → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v × specs.Ordered (specs.Side-of q v)
     }
+    ensures tied { (v : _) → result ≡ Some v → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Tied (specs.Side-of q v) }
 {
     let v = view(s, down);
     let same = (s.a0 == -s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low);
@@ -685,7 +686,7 @@ pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Str
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q r.0 }
 {
-    if !((y >= 0.0) & (y <= v.cap) & (y >= -v.f) & (span.abs() <= 1e15)) {
+    if !((y >= 0.0) & (y <= v.cap) & (y >= -v.f) & (span > 0.0) & (span <= 1e15)) {
         return None;
     }
     let (p, _) = crate::level::peak(&v, y);
@@ -786,7 +787,7 @@ pub fn waits_past<level l>(s: &Sums, v: View, span: f64) -> Option<(View, Stretc
     }
 }
 
-/// Whether the levels before a gap are surely over before `span`: they take at most b + f - 2 t, where -t is the last.
+/// Whether there surely is a gap, and the levels before it are over before `span`: they take at most b + f - 2 t, where -t is the last.
 #[inline(always)]
 #[total]
 fn outlasts_gap<level l>(s: &Sums, v: &View, span: f64) -> bool
@@ -796,16 +797,17 @@ fn outlasts_gap<level l>(s: &Sums, v: &View, span: f64) -> bool
 {
     let sizes = sum(sum(size(v.b), size(v.f)), span);
     let c = sum(minus(sum(v.b, v.f), span), by(sizes, 3.552713678800501e-15)); // 2^-48
+    let c = if c > 0.0 { c } else { 0.0 };
     let square = by(v.b, v.b);
     let loss = by(sum(sum(square, v.e), s.mass), 3.552713678800501e-15);
-    (c <= 0.0) | (sum(sum(by(0.25, by(c, c)), v.e), loss) <= square)
+    sum(sum(by(0.25, by(c, c)), v.e), loss) <= square
 }
 
 /// The levels of one direction for a joint that has no motion at the time `span`, if they begin at 0 or above.
 #[inline(always)]
 fn waits_behind<level l>(s: &Sums, down: bool, span: f64) -> Option<(View, Stretch)>
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Upto 60 span }
+    requires { specs.Held s.now × specs.Upto 60 span × specs.Moves-on span }
     ensures awaits {
         (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Fair t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
     }
@@ -820,14 +822,10 @@ fn waits_behind<level l>(s: &Sums, down: bool, span: f64) -> Option<(View, Stret
             return None;
         }
         let (x, sure, _) = past(s, &v, g, true);
-        let behind = g + blur(s, g);
-        return if sure & (x >= 0.0) { Some((v, levels_from(&v, behind))) } else { None };
+        return if sure & (x >= 0.0) { Some((v, levels_from(&v, g))) } else { None };
     }
     let first = -v.f;
     if !(first >= 0.0) {
-        return None;
-    }
-    if !roomy(s, &v, first) {
         return None;
     }
     let (x, sure, _) = past(s, &v, first, false);
@@ -844,7 +842,7 @@ pub fn waits_in_gap<level l>(s: &Sums, span: f64) -> Option<(View, Stretch)>
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
 {
-    if !(span.abs() <= 1e15) {
+    if !((span > 0.0) & (span <= 1e15)) {
         return None;
     }
     if let Some(found) = waits_behind(s, s.a0 < 0.0, span) {
