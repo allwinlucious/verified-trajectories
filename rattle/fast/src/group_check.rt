@@ -130,7 +130,7 @@ pub fn needed(s: &Sums, span: f64) -> f64
 /// What a row from the speed l to r does.
 #[derive(Copy, Clone, Drop)]
 struct Path {
-    /// By how much its halves miss each other's speed, twice its way, and the size of that sum.
+    /// By how much its halves miss each other's speed, twice its way from the start on, and the size of that sum.
     off: f64,
     way: f64,
     size: f64,
@@ -158,7 +158,10 @@ fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, cap: f64, speed: f
     let last = q.z + q.z + k;
     let m = q.p.mul_add(q.p + h, l);
     let n = q.z.mul_add(q.z + k, r);
-    let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * c));
+    let off = m - n;
+    // The halves are measured from both ends, but the motion runs on from the start: a speed that is off moves its end.
+    let moved = off * (last + last + c + f + f);
+    let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * c)) + moved;
     let size = (m.abs() + l.abs() + n.abs() + r.abs()) * (first.abs() + last.abs() + c);
     let keeps = (q.p >= b)
         & (q.z >= -f)
@@ -169,7 +172,7 @@ fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, cap: f64, speed: f
         & (k >= 0.0)
         & (left >= HAIR * whole)
         & ((m <= speed * 1.0000000000000284) | (q.p <= 0.0) | (q.z <= 0.0)); // else this speed is never reached
-    Path { off: m - n, way, size, lasts: (left - if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k }).abs() <= 1.4210854715202004e-14 * whole, keeps }
+    Path { off, way, size, lasts: (left - if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k }).abs() <= 1.4210854715202004e-14 * whole, keeps }
 }
 
 const SPEED: f64 = 1.0658141036401503e-13; // 15/16 of 2^-43
@@ -209,7 +212,7 @@ pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u3
     let speed = s.speed.high;
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, s.cap, speed);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, s.cap, speed);
-    let (may, far) = room(s, span, if q.apart != 0 { s.af.abs() } else { 0.0 });
+    let (may, far) = room(s, span, if q.apart != 0 { size(s.af) } else { 0.0 });
     let hair = 4.440892098500626e-16; // 2^-51
     let miss = q.mix * (a.way - t.x) - (1.0 - q.mix) * (c.way - t.y);
     broken(
@@ -226,9 +229,10 @@ fn lasting(s: &Sums, time: f64, b: f64, f: f64) -> Pair {
     add(two_prod(time, s.jerk), two_sum(b, -f))
 }
 
-/// The end errors of one row in twice the digits: the speed, and twice the way.
+/// The end errors of one row in twice the digits: the speed, and twice the way. b and f as in the row; it runs from its last
+/// phase to its first if `back`.
 #[inline(always)]
-fn misses(e: &Exact, q: &Row, sum: Pair) -> (Pair, Pair) {
+fn misses(e: &Exact, q: &Row, sum: Pair, b: f64, f: f64, back: bool) -> (Pair, Pair) {
     let kind = kind(q);
     let rest = subtract(sum, scale(two_sum(q.p, q.z), 2.0));
     let left = plus(rest, if kind == 1 { -(q.h + q.k) } else if kind == 0 { -q.k } else { -q.h });
@@ -240,7 +244,10 @@ fn misses(e: &Exact, q: &Row, sum: Pair) -> (Pair, Pair) {
     let n = add(e.r, times(plus(k, q.z), q.z));
     let ramps = add(multiply(add(m, e.l), first), multiply(add(n, e.r), last));
     let way = if kind == 1 { add(ramps, multiply(add(m, n), left)) } else { ramps };
-    (subtract(m, n), subtract(way, e.x2))
+    let off = subtract(m, n);
+    let cruise = if kind == 1 { left.high } else { 0.0 };
+    let moved = if back { -off.high * (first.high + first.high + cruise - b - b) } else { off.high * (last.high + last.high + cruise + f + f) };
+    (off, plus(subtract(way, e.x2), moved))
 }
 
 /// Whether one ramp of the whole jerk from b to f has room in the time, exactly.
@@ -261,7 +268,7 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
-    let (speed, way) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f));
+    let (speed, way) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f), v.b, v.f, v.back);
     let (may, far) = room(s, span, 0.0);
     let a = follow(&row, v.l, v.r, v.b, v.f, span, s.cap, s.speed.high);
     broken(
@@ -281,8 +288,8 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
 {
     let up = View { back: false, ..view(s, false) };
     let down = View { back: false, ..view(s, true) };
-    let (v, x) = misses(&exact(s, &up), &q.high, lasting(s, time, s.a0, s.af));
-    let (w, y) = misses(&exact(s, &down), &q.low, lasting(s, time, -s.a0, -s.af));
+    let (v, x) = misses(&exact(s, &up), &q.high, lasting(s, time, s.a0, s.af), s.a0, s.af, false);
+    let (w, y) = misses(&exact(s, &down), &q.low, lasting(s, time, -s.a0, -s.af), -s.a0, -s.af, false);
     let (may, far) = room(s, span, 0.0);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, s.cap, s.speed.high);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, s.cap, s.speed.high);
