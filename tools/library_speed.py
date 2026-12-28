@@ -14,7 +14,8 @@ median over the runs with min and max, of the mean time per call.
     python3 tools/library_speed.py guard MAIN HERE [--slower-on-purpose]
 
 compares two versions of the library without Ruckig, for the job slower of .github/workflows/rattle.yml: each folder has libmotion.so and
-its include/. It prints a table and fails if HERE needs noticeably more instructions than MAIN, or far more time. Needs valgrind.
+its include/. It prints a table and fails if HERE needs noticeably more instructions than MAIN, or far more time, or for one joint in motion
+more than MOST. Needs valgrind.
 """
 import argparse
 import hashlib
@@ -197,6 +198,9 @@ def python_wrapper(runs, calls=20000):
 MORE_INSTRUCTIONS, MORE_TIME = 0.02, 0.25
 LABEL = "slower-on-purpose"
 TITLE = "### The library next to main's"
+# Instructions per plan of one joint in motion, whatever main needs. The planner in floating point answers nearly all of these moves, in about 2,940
+# with a jerk limit and 1,190 without. With an exact solve beside each answer, also one whose result is thrown away, it is 59,000 and 9,000.
+MOST = {("plan", 1, start, limits): most for start in ("moving", "through") for limits, most in (("jerk", 4000), ("nojerk", 1700))}
 
 
 def guarded():
@@ -209,11 +213,13 @@ def guarded():
                     yield (what, joints, start, limits), cases[joints == 7] * (5 if what in ("follow", "replan") and start == "rest" else 1)
 
 
-def judge(main, here):
+def judge(main, here, most=None):
     """What is wrong with a kind of call, from what guard() has measured of both, or None.
     A slower time counts only if every round of it is slower than every round of main, so one disturbed round is not enough."""
     if not all(side["instructions"] > 0 and side["ns"] and side["answers"] and not side["all_refused"] for side in (main, here)):
         return "not compared"
+    if most and here["instructions"] > most:
+        return "over the limit"
     if here["instructions"] > (1 + MORE_INSTRUCTIONS) * main["instructions"]:
         return "more instructions"
     if min(here["ns"]) > max((1 + MORE_TIME) * min(main["ns"]), max(main["ns"])):
@@ -227,6 +233,8 @@ def verdict(faults, allowed):
         return 1, "**Not compared:** a kind of call has no count, no time or no answer."
     if not faults:
         return 1, "**Not compared:** no kinds of calls."
+    if "over the limit" in faults:
+        return 1, "**Over the limit:** a plan of one joint in motion needs more instructions than `MOST` in `tools/library_speed.py` allows, with or without the label."
     slower = sum(f is not None for f in faults)
     if not slower:
         return 0, "**Not slower than main.**"
@@ -293,7 +301,7 @@ def guard(folders, allowed, rounds, seed):
         for side, result in zip(sides, (main, here)):
             if result["answers"] != result["native"]:
                 sys.exit(f"{side}, {kind}: another answer under valgrind than without it, so its count means nothing")
-        faults.append(judge(main, here))
+        faults.append(judge(main, here, MOST.get(kind)))
         other = sum(a != b for a, b in itertools.zip_longest(main["answers"], here["answers"]))
         bits = f"{other} of {len(main['answers'])}" if other else "same"
         if main["refused"] != here["refused"]:

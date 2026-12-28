@@ -11,7 +11,8 @@ and planned again from there.
   before by more than 2^-10, for one joint and for seven, with a jerk limit and without.
 - MOTION_FAST is `//fast:fast_shared`, which tells what the planner in floating point answers. Where it has none, a new plan of
   one joint comes from the exact step or the exact solvers, and LIMITS has a bound for how many do. Where it has one and the plan has other
-  bits, the plan has to be the shortest motion instead, with a bound of its own; any other answer counts as one of the exact solvers. Without a speed or an acceleration limit they always run.
+  bits, the plan has to be the shortest motion instead, with a bound of its own; any other answer counts as one of the exact solvers. This counts answers: a solve
+  whose result is thrown away shows in the instructions that tools/library_speed.py limits. Without a speed or an acceleration limit they always run.
 - Targets at the end of the one ramp at a_max, or at j_max, and of the shortest motion of all to the target's speed and acceleration, moved by
   up to what the table allows next to the motion's own size and next to a jump, the two added up. No answer may take longer than that motion.
   The contract of `plan` asks for it, but it takes the look in floating point (rattle/fast/src/far.rt) as given. With them the targets of beside_ramps.txt, where the exact solvers took a
@@ -81,7 +82,7 @@ def one_joint(rng, library, count):
 
 
 def rates(rng, library, fast, count):
-    """Counts the detours and the uses of the exact solvers on the way of usual moves to targets in motion, in position control."""
+    """Counts the detours and the answers of the exact solvers on the way of usual moves to targets in motion, in position control."""
     for kind in "jerk limit", "no jerk limit":
         for size, moves in (1, 2500), (7, 150):
             for _ in range(moves):
