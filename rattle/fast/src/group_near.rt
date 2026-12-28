@@ -9,7 +9,7 @@ use pairs::pair::{add, exactly, multiply, subtract};
 
 use crate::group::{apart_at, spanned, whole_at};
 use crate::group_answer::{gentle, need, settle, settled};
-use crate::group_check::{Move, around, fair, lasting, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
+use crate::group_check::{Move, around, fair, halves, lasting, misses, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::near::{pulse, taken};
 use crate::one_answer::{closer, guess, length, words};
@@ -68,8 +68,9 @@ fn kept(e: &Exact, q: &Row, sum: Pair) -> Row {
     let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (2.0 * q.z + q.k, 2.0) };
     let mut r = *q;
     let (a, b) = if q.c > 0.0 {
-        r.c += left - du * off / dn;
-        (0.0, off / dn)
+        let b = if dn > 0.0 { off / dn } else { 0.0 };
+        r.c += left - du * b;
+        (0.0, b)
     } else {
         ((dn * left - du * off) / (dm * du + dn * dt), (dm * left + dt * off) / (dm * du + dn * dt))
     };
@@ -95,7 +96,9 @@ fn mixed_closely(s: &Sums, time: f64, span: f64, start: f64) -> Option<Move> {
     }
     let high = settle(&high, over.high, around(s, span), s.a0, s.af);
     let low = settle(&low, under.high, around(s, span), -s.a0, -s.af);
-    let (a, b) = (missing(&e, &high).1.high, missing(&g, &low).1.high);
+    // As the check runs them, which gives what is left of the time to a cruise or a hold.
+    let a = misses(&e, &halves(&e, &high, over, false), s.a0, s.af, false).1.high;
+    let b = misses(&g, &halves(&g, &low, under, false), -s.a0, -s.af, false).1.high;
     let mix = max(min(b / (a + b), 1.0), 0.0);
     let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
     if (mix >= 0.0) && strays_closely(s, &t, time, span, &q) == 0 { Some(q) } else { None }
@@ -114,7 +117,7 @@ fn polished(e: &Exact, v: &View, q: &Row, whole: bool) -> Row {
     if !whole {
         a = -off / dm;
     } else if q.c > 0.0 {
-        b = off / dn;
+        b = if dn > 0.0 { off / dn } else { 0.0 };
         c = -(far + to_z * b) / m;
     } else {
         let to_p = 0.5 * (dm * t1 + (m + v.l) * dt) + dm * t2;
@@ -293,4 +296,38 @@ pub extern "C" fn fast_debug(q: &Joint, out: &mut [f64; 600]) -> u32 {
         }
     }
     f.n as u32
+}
+
+/// DEBUG
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_debug_at(q: &Joint, time: f64, out: &mut [f64; 40]) -> u32 {
+    let Ok(s) = accept(&q.current, &q.target, &q.limits, true) else { return 99 };
+    let s = &s;
+    let span = spanned(s, time);
+    let t = whole(s, span);
+    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+    let mut at = 0;
+    for start in [need, s.cap] {
+        let (m, cap) = gentle(&t, around(s, span), start, s.cap, s.speed.high);
+        let (e, g) = (onwards(s, false), onwards(s, true));
+        let (over, under) = (lasting(s, time, s.a0, s.af), lasting(s, time, -s.a0, -s.af));
+        let mut high = m.high.row;
+        let mut low = m.low.row;
+        for _ in 0..2 {
+            high = kept(&e, &high, over);
+            low = kept(&g, &low, under);
+        }
+        let high = settle(&high, over.high, around(s, span), s.a0, s.af);
+        let low = settle(&low, under.high, around(s, span), -s.a0, -s.af);
+        let a = misses(&e, &halves(&e, &high, over, false), s.a0, s.af, false).1.high;
+        let b = misses(&g, &halves(&g, &low, under, false), -s.a0, -s.af, false).1.high;
+        let mix = max(min(b / (a + b), 1.0), 0.0);
+        let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
+        let o = [m.fit as f64, m.high.fit as f64, m.low.fit as f64, cap, a, b, mix, strays_closely(s, &t, time, span, &q) as f64, high.p, high.z, high.h, high.k, high.c, low.p, low.z, low.h, low.k, low.c, missing(&e, &high).0.high, missing(&g, &low).0.high];
+        for j in 0..20 {
+            out[at] = o[j];
+            at += 1;
+        }
+    }
+    0
 }
