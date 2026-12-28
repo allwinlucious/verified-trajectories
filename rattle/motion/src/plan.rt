@@ -417,29 +417,42 @@ pub fn plan<level l>(input: &Input) -> Result<Trajectory, Error>
     ensures planned { Planned input.now result }
     ensures safe { Safe input.now result }
 {
-    if sided(input) { sides::plan(input) } else { plan_even(input) }
+    solves(input).0
+}
+
+/// The answer of `plan`, and how many whole solves it took: the first, and one under raised limits.
+#[total]
+pub fn solves<level l>(input: &Input) -> (Result<Trajectory, Error>, u64)
+    where l >= 1, logic l
+    ensures planned { Planned input.now result.0 }
+    ensures safe { Safe input.now result.0 }
+    ensures few { result.1 ≤ 2 }
+{
+    if sided(input) { (sides::plan(input), 1) } else { plan_even(input) }
 }
 
 // `plan` for limits that are the same in both directions.
 #[total]
-fn plan_even<level l>(input: &Input) -> Result<Trajectory, Error>
+fn plan_even<level l>(input: &Input) -> (Result<Trajectory, Error>, u64)
     where l >= 1, logic l
     requires { sided_as input.now ≡ false }
-    ensures planned { Planned_even input.now result }
-    ensures safe { Safe input.now result }
+    ensures planned { Planned_even input.now result.0 }
+    ensures safe { Safe input.now result.0 }
+    ensures few { result.1 ≤ 2 }
 {
+    let mut count = 1;
     let mut near = true;
     let found = direct(input, &mut near);
     if !near || !starts(input) || !goes(input) || !roomy(input) || frozen(input) {
-        return found;
+        return (found, 1);
     }
     match found {
         Ok(_) | Err(Error::TrajectoryDuration) => {}
-        Err(_) => return found,
+        Err(_) => return (found, 1),
     }
-    match raised(input, &found) {
-        Some(quick) => Ok(quick),
-        None => found,
+    match raised(input, &found, &mut count) {
+        Some(quick) => (Ok(quick), count),
+        None => (found, count),
     }
 }
 

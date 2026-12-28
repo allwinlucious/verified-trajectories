@@ -549,10 +549,29 @@ that of `j` twice. With 1024 steps of `2⁻⁵²` and the error of the solver it
 `3·1024·2⁻⁵² + 2⁻⁴³ ≈ 8·10⁻¹³`, and the rest is room for the rounding of the state. From about 1330 steps on there is none.
 Near `10⁹` the raise stops, since no limit from there on is accepted.
 
-**Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than
-a listed one gets further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal
-limits). The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found
-wherever it is allowed is tested.
+**Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
+[specification](../spec/motion.md#promise-a-start-next-to-a-jump), the start within the raised limits among them; for every other input the
+first answer stands, and nothing below applies. Where there is a motion under the limits as given, a raise counts only if it makes it shorter by
+a factor of `1 + 2⁻¹⁰`. So in position
+control with finite limits on speed, acceleration and jerk, equal in both directions, the library first asks, with the test of the [search
+for the least time](#decide-exactly-round-once), whether any motion to the target under the limits raised by 1024 steps arrives within
+`1024/1025` of the time `T` that it has. If none does, the answer stands. The solver may answer a hair sooner than the least time, by its
+rounding, so the time asked for is a little longer: `(1024/1025 · (1 + 2⁻⁴⁰) · T · j + 2⁻¹⁰⁰⁰) / j'`, with the jerk limit `j` as given and `j'`
+raised, the first factor rounded to a multiple of `2⁻⁶⁰`. Since `j'` is at most a share of `2⁻⁴²` above `j`, more than half of the `2⁻⁴⁰` is left.
+The library solves again where
+
+- there is no such motion under the limits as given within 7000 s, or the enclosures cannot tell;
+- the search for nearby ends, the one in floating point that the solver makes itself, names a motion of this chapter that ends within a
+  rounding error of the target, however long it takes. There the solver may answer for the end of that motion, sooner than any motion to
+  the target itself. The search does not find every such end: it leaves out a motion whose time times `j` is `10⁻⁶⁰` or less, and the solver
+  then does not answer for that end either.
+
+**Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than a listed one gets
+further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal limits); and that where the test before the
+second solve says no, an answer that the contract allows under the raised limits, the one for the target itself, does not count
+([`Early`](../rattle/motion/proofs/Early.antt)). That the second solve would have given this answer, and not one for a nearby end, rests on
+the unproved search for such ends. The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found wherever it is
+allowed is tested.
 
 ## 5. Stopping, and getting back within the limits
 
@@ -823,6 +842,21 @@ in binary64, and the proofs bound the rounding. For the cube root, `position_jer
 `2J`, takes the binary64 number nearest to the real cube root of that quotient, and multiplies by `2⁻²⁰⁰`. Without the
 scaling `D/(2J)` could be rounded to 0 for the smallest distances, and the joint would not move. Exact arithmetic
 decides only what is too close to tell, such as whether a move takes more than 7000 s.
+
+**A sample without a jerk limit is mostly found without exact numbers.** Each number on the way from the start of the
+motion to the state is held as the sum of two binary64 numbers, with a proved bound on what that sum is off by: about
+`2⁻⁸⁸` of the size of its terms and `2⁻¹⁷⁰`. If every number within the bound rounds toward zero to the same word, that
+is the word of the exact one. The test for that never says yes wrongly, but it can miss some cases. It is sure to say
+yes if the first number is from `2⁻¹⁰⁰⁰` to below `2¹⁰⁰⁰` in size and the bound is less than the size of the second, or
+if the first is below `2¹⁰⁰⁰` in size and the bound and the second are both 0. Where the exact number is itself a
+binary64 number, those a little nearer to 0 round to the word before it, however small the bound is. So a second pass
+over the same steps looks at each one for what it loses. Where it finds that nothing was lost, the sum is exact, and the
+bound is 0. It may miss that: products of two floats other than 0 count as lost up to `2⁻⁹⁶⁰`, even if they are exact,
+and so does half of a product if the factor that is halved has no half, such as `2⁻¹⁰⁷⁴`. Then the bound stays. Where
+this does not tell either, the state is searched on enclosures, as with a jerk limit, and only where those cannot tell
+is it computed with exact numbers. The same bound decides whether a time lies before the end of the braking. The proof
+is in [`Quick.antt`](../rattle/motion/proofs/Quick.antt), and holds for the scale 1, for motions whose words `p0` to
+`w2` are up to `2¹⁰⁰` in size, and for times from 0 to `2¹⁰⁰` but not −0.0; all else starts with the enclosures.
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at

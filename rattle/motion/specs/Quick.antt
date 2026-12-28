@@ -1,0 +1,95 @@
+-- What the steps of src/quick.rt promise each other.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌≤◌, ◌^◌
+from RattleFloats.Ieee use Float
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Toward, value
+from Rattle.motion.types use input-State, sample-Trajectory
+from Rattle.pairs.specs use Holding, Pair, part, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The state (p, v, a) rounded toward zero.
+abbrev pub Rounds : input-State → ℚ → ℚ → ℚ → Type 0
+Rounds out a v p =
+    (wp : ℕ) × (wv : ℕ) × (wa : ℕ) × Toward wp (1 // (2 ^ 0)) p × Toward wv (1 // (2 ^ 0)) v × Toward wa (1 // (2 ^ 0)) a
+    × (out.p ≡ from_bits wp) × (out.v ≡ from_bits wv) × (out.a ≡ from_bits wa)
+
+-- The pair x is off from X by at most n · 2^-100 of the size s of its terms.
+abbrev pub Stands : ℕ → ℚ → Pair → Bool → ℚ → Type 0
+Stands n s x sure X = Holding (nat n ⊠ part 100 ⊠ s) x sure X × (abs X ≼ s)
+
+-- The size of lengths up to t, which is never 0.
+abbrev pub long : Float → ℚ
+long t = val t ⊞ part 290
+
+-- How far a motion has come at the speed v and the acceleration a, over the length t with the area m.
+abbrev pub gone : ℚ → ℚ → ℚ → ℚ → ℚ
+gone v a t m = t ⊠ v ⊞ part 1 ⊠ (m ⊠ a)
+
+-- The start of a position, and the size of its terms.
+abbrev pub Based : Pair → Bool → Float → ℚ → Type 0
+Based p sure size P =
+    (s : ℚ) × Stands 40 s p sure P × (part 290 ≼ s) × (s ≼ nat 4 ⊠ abs (val size) ⊞ part 80)
+
+abbrev pub cruise : ℚ → ℚ → ℚ
+cruise w t = w ⊠ (nat 2 ⊠ t ⊟ w)
+
+abbrev pub Between : ℚ → ℚ → Type 0
+Between x t = (𝟘 ≼ x) × (x ≼ t)
+
+-- 2^100
+abbrev pub Small : ℕ → Type 0
+Small x = x % 9223372036854775808 ≤ 5057542381537067008
+
+-- The words that are read here.
+abbrev pub Plain : sample-Trajectory → ℕ → Type 0
+Plain tr t =
+    ((tr.row ≡ 0) ⊎ ((tr.row ≡ 2) ⊎ (tr.row ≡ 5))) × (tr.j ≡ 4607182418800017408) × (t ≤ 5057542381537067008)
+    × Small tr.p0 × Small tr.v0 × Small tr.a0 × Small tr.pf × Small tr.vf × Small tr.af × Small tr.lim × Small tr.w0
+    × Small tr.w1 × Small tr.w2
+
+-- The states of one phase at the acceleration a for the time l, and of what it reaches, held at the speed vf and the
+-- acceleration af. At the time 0 a motion that takes no time is at its start.
+abbrev pub Single : input-State → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Single out p0 v0 a0 a vf af l t =
+    ((t ≺ l) × Rounds out a (v0 ⊞ t ⊠ a) (p0 ⊞ gone v0 a t (t ⊠ t)))
+    ⊎ (((l ≼ t) × (𝟘 ≺ t)
+        × Rounds out af (vf ⊞ (t ⊟ l) ⊠ af) (p0 ⊞ gone v0 a l (l ⊠ l) ⊞ gone vf af (t ⊟ l) ((t ⊟ l) ⊠ (t ⊟ l))))
+      ⊎ ((l ≼ t) × (t ≼ 𝟘) × Rounds out a0 v0 p0))
+
+-- The same of the phases at a until w, at 0 until b, and at -a for l more, and of the target.
+abbrev pub Ramped : input-State → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
+Ramped out p0 v0 a0 a pf vf af w b l t =
+    ((t ≺ w) × Rounds out a (v0 ⊞ t ⊠ a) (p0 ⊞ gone v0 a t (t ⊠ t)))
+    ⊎ (((w ≼ t) × (t ≺ b) × Rounds out 𝟘 (v0 ⊞ w ⊠ a) (p0 ⊞ gone v0 a t (cruise w t)))
+    ⊎ (((w ≼ t) × (b ≼ t) × (t ⊟ b ≺ l)
+        × Rounds out (neg a) (v0 ⊞ (w ⊟ (t ⊟ b)) ⊠ a) (p0 ⊞ gone v0 a t (cruise w t ⊟ (t ⊟ b) ⊠ (t ⊟ b))))
+    ⊎ (((w ≼ t) × (b ≼ t) × (l ≼ t ⊟ b) × (𝟘 ≺ t)
+        × Rounds out af (vf ⊞ (t ⊟ b ⊟ l) ⊠ af) (pf ⊞ gone vf af (t ⊟ b ⊟ l) ((t ⊟ b ⊟ l) ⊠ (t ⊟ b ⊟ l))))
+      ⊎ ((w ≼ t) × (b ≼ t) × (l ≼ t ⊟ b) × (t ≼ 𝟘) × Rounds out a0 v0 p0))))
+
+-- A joint of row 0 that is at rest from its start to the time t.
+abbrev pub Stays : sample-Trajectory → ℚ → Type 0
+Stays tr t =
+    (tr.row ≡ 0) × (value tr.v0 ≡ 𝟘) × (value tr.w0 ≡ 𝟘)
+    × ((t ≺ value tr.w1) ⊎ (((𝟘 ≺ t) × (value tr.vf ≡ 𝟘) × (value tr.af ≡ 𝟘)) ⊎ ((t ≼ 𝟘) × (value tr.a0 ≡ 𝟘))))
+
+-- The end of rows 2 and 5.
+abbrev pub ending : sample-Trajectory → ℚ
+ending tr = cond (eqb tr.row 2) (value tr.w0 ⊞ value tr.w1 ⊞ value tr.w2) (value tr.w1)
+
+-- What a time has to be past the end by, for the bound to tell.
+abbrev pub margin : ℚ → ℚ
+margin t = part 80 ⊠ t ⊞ part 160
+
+-- A joint of rows 2 and 5 that has come to rest at its target.
+abbrev pub Rested : sample-Trajectory → ℚ → Type 0
+Rested tr t =
+    ((tr.row ≡ 2) ⊎ (tr.row ≡ 5)) × (value tr.vf ≡ 𝟘) × (value tr.af ≡ 𝟘) × (𝟘 ≺ t) × (ending tr ⊞ margin t ≼ t)
+
+-- A sample of a joint that rests needs no exact number.
+abbrev pub Rests : sample-Trajectory → ℚ → Type 0
+Rests tr t = Stays tr t ⊎ Rested tr t
