@@ -481,6 +481,17 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     )
 }
 
+/// The speeds at the ends of a direction and twice its way, not turned around where the speed at the end is the lower one.
+#[inline(always)]
+fn onwards(s: &Sums, down: bool) -> Exact
+    requires { specs.Held s.now }
+    ensures onwards { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Onwards q down result }
+{
+    let v = view(s, down);
+    let e = exact(s, &v);
+    if v.back { Exact { l: e.r, r: e.l, ..e } } else { e }
+}
+
 /// `strays` for a whole motion, in twice the digits.
 #[inline(never)]
 pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
@@ -488,18 +499,16 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
     requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span false t.now) }
     ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
-    let up = View { back: false, ..view(s, false) };
-    let down = View { back: false, ..view(s, true) };
     let fine = fitting(&q.high, s.a0, s.af, s.cap) & fitting(&q.low, -s.a0, -s.af, s.cap) & mixes(q);
     let (high, low, mix) = if fine { (q.high, q.low, q.mix) } else { (NO_ROW, NO_ROW, 0.0) };
-    let (e, g) = (exact(s, &up), exact(s, &down));
+    let (e, g) = (onwards(s, false), onwards(s, true));
     let (v, x) = misses(&e, &halves(&e, &high, lasting(s, time, s.a0, s.af), false), s.a0, s.af, false);
     let (w, y) = misses(&g, &halves(&g, &low, lasting(s, time, -s.a0, -s.af), false), -s.a0, -s.af, false);
     let (may, far) = room(s, span, 0.0);
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, s.speed.high);
-    let miss = subtract(times(x, mix), times(y, 1.0 - mix));
+    let miss = subtract(times(x, mix), times(y, minus(1.0, mix)));
     broken(
         a.lasts & c.lasts & (q.time == time) & (q.apart == 0),
         (v.high.abs() <= may) & (w.high.abs() <= may),
