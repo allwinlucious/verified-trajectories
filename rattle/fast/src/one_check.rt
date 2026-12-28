@@ -301,7 +301,7 @@ fn gap_of<level l>(s: &Sums, v: &View) -> Gap
 #[inline(never)]
 fn gap_exact<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now }
+    requires { specs.Seen s.now v.now × specs.Pushed v.now }
     ensures sized { specs.Sized-gap result }
     ensures gapped {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
@@ -318,7 +318,9 @@ fn gap_exact<level l>(s: &Sums, v: &View) -> Gap
     let c = two_sum(s.u.high, -s.w.high);
     let c = if c.high < 0.0 { neg(c) } else { c };
     let whole = (s.u.low == 0.0) & (s.w.low == 0.0) & (s.q0.low == 0.0) & (s.q1.low == 0.0);
-    Gap { end: 0.0, hair: 0.0, past: 0.0, sure: (d < -1e-26 * s.mass) | (whole & (a.high == 2.0 * c.high) & (a.low == 2.0 * c.low)) }
+    // The other sign of c would leave twice that change of speed, which is then not next to 0.
+    let same = whole & (a.high > 1e-20 * s.mass) & (a.high == 2.0 * c.high) & (a.low == 2.0 * c.low);
+    Gap { end: 0.0, hair: 0.0, past: 0.0, sure: (d < -1e-26 * s.mass) | same }
 }
 
 /// Whether rounding may decide if the target's acceleration lies within the gap, or if there is one.
@@ -367,7 +369,7 @@ fn read_exact<level l>(s: &Sums, v: View) -> (View, bool)
 {
     let e = exact(s, &v).e.high;
     let v = if e < 0.0 { View { l: v.r, r: v.l, b: -v.f, f: -v.b, back: !v.back, ..v } } else { v };
-    let square = s.cap * s.cap - e.abs();
+    let square = s.cap.mul_add(s.cap, -e.abs()); // rounded once, as in `view`
     (View { e: e.abs(), free: if square > 0.0 { square.sqrt() } else { -1.0 }, ..v }, e.abs() > 1e-27 * s.mass)
 }
 
@@ -456,7 +458,8 @@ fn far<level l>(s: &Sums, v: &View, x: f64) -> bool
         → specs.IsFinite x → result ≡ true → specs.Far-from q (specs.Side-of q v.now) (specs.val x)
     }
 {
-    !(x.abs() <= 1e-20 * (s.size + s.mass * (v.cap + v.e / v.cap)))
+    // The second term is for what e may be off by.
+    !(x.abs() <= 1e-20 * (s.size + s.mass * (v.cap + (v.e + 1e-15 * s.mass) / v.cap)))
 }
 
 /// The stretch that follows the level `from`, whose way does not reach the target.
