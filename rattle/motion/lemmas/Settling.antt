@@ -1,18 +1,31 @@
 -- What the pairs of src/quick.rt are off by: every bound is a count of 2^-100 of the size of the terms, and what is allowed is
 -- 2^-89 of it.
-from Prim.Native.Nat use ℕ, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Finite, mag, value
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of, word-bits
+from Rattle.motion.specs.Lemmas.Words use cleared, mag-neg, mag-nonneg, mag-pos, mono, value-to_bits
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from Rattle.motion.specs.Quick use Based, Stands, cruise, gone, long
 from Rattle.pairs.specs use
     About, HalfNear, Holding, IsSize, Normal, Pair, ProductNear, SumNear, TimesNear, Upto, Within, exact, part, power, reached
 from Rattle.pairs.specs.Lemmas.Holding use
     added, both, by_float, exactly, half_by_float, looser, multiplied, none, other_sign, raised, sizes, sum, times, triangle
-from RattleFloats.Ieee use Float
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fits, of_bits
+from RattleFloats.Proofs.Compare use eq_iff, lt_iff
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleTriples.Tests use T
+from Rattle.motion.specs.Lemmas.Facts use to_path, which
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
-from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use nat_mono, ℚ_algebra, ≤_dec
+from reals.Rational.Rat use abs, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use nat_mono, ℚ_algebra, ≤_antisymm, ≤_dec
 use reals.Solver.Order as O
-from std.Bool use Bool, false, true
+use native.Rat
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use ◌≢◌
 from std.Logic use inl, inr
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
@@ -394,3 +407,60 @@ arrived t w p0 v a start length way square bend sum r b wb hb qb db eb c fast fa
           (lin (triangle (val p0 + val w * val v) (part 1 * z) & triangle (val p0) (val w * val v) & far_size & half) (reify atom) unfold follows in tt)),
       lin (S0 & tv & tta) (reify atom) unfold follows in tt,
       most)
+
+-- ---- What the floats compare
+
+pub none_is : val (of_bits binary64 0) ≡ 𝟘
+none_is = val-zero _ _
+
+pub zero_of : (a : Float) → IsFinite a → F.eq a (of_bits binary64 0) ≡ true → val a ≡ 𝟘
+zero_of a A is = (eq_iff a (of_bits binary64 0) A tt).0 (subst T (sym is) tt) ∙ val-zero _ _
+
+pub nonneg_abs : (x : ℚ) → 𝟘 ≤ abs x
+nonneg_abs = O.abs_nonneg ℚ_algebra
+
+pub not_less : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ false → val y ≤ val x
+not_less x y X Y is = reached_from _ _ (λ less. false≢true (sym is ∙ to_path _ ((lt_iff x y X Y).1 less)))
+
+pub less : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ true → val x < val y
+less x y X Y is = (lt_iff x y X Y).0 (subst T (sym is) tt)
+
+pub at_most : (x y : ℚ) → x < y → x ≤ y
+at_most x y less = native.Rat.total y x less
+
+pub not_after : (t : Float) → IsFinite t → F.lt (of_bits binary64 0) t ≡ false → val t ≤ 𝟘
+not_after t A is = lin (not_less (of_bits binary64 0) t tt A is & none_is) (reify atom) unfold follows in tt
+
+pub after : (t : Float) → IsFinite t → F.lt (of_bits binary64 0) t ≡ true → 𝟘 < val t
+after t A is = subst (λ z. z < val t) none_is (less (of_bits binary64 0) t tt A is)
+
+pub not_zero : (a : Float) → IsFinite a → F.eq a (of_bits binary64 0) ≡ false → val a ≢ 𝟘
+not_zero a A is it = subst T is ((eq_iff _ _ A tt).1 (it ∙ sym (val-zero _ _)))
+
+-- ---- What the words stand for
+
+pub size_is : (x : ℚ) → abs x ≡ mag x
+size_is x = elim (which (leb 𝟘 x)) [
+  | inl is ↦ let up = above-of 𝟘 x is in O.abs_of_nonneg ℚ_algebra x up ∙ sym (mag-pos x up)
+  | inr is ↦
+      let down : x ≤ 𝟘 = native.Rat.total 𝟘 x (below-of 𝟘 x is) in
+      ≤_antisymm _ _
+        (both x _ (lin (down & mag-nonneg x) (reify atom) unfold follows in tt) (lin (mag-neg x (neg x) (ring (reify atom) (unfold alike in tt)) (lin down (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
+        (lin (mag-neg x (neg x) (ring (reify atom) (unfold alike in tt)) (lin down (reify atom) unfold follows in tt) & (sizes x).1) (reify atom) unfold follows in tt)
+]
+
+-- n bounds the words up to `top`.
+pub loaded_in : (n top : ℕ) → value top ≤ power n → top <ℕ 9218868437227405312 → (x : Float) (w : ℕ) → x ≡ from_bits w → w <ℕ 2 ^ 64
+    → w % 9223372036854775808 ≤ℕ top → Upto n x × (val x ≡ value w)
+loaded_in n top limit normal x w is fits64 low =
+    let held : T (fits binary64 (from_bits w)) = of_bits-fits binary64 w in
+    let back = word-bits w fits64 in
+    let fin : w % (2 ^ 63) <ℕ 9218868437227405312 = omega only (low, normal) in
+    let finite = finite-is (from_bits w) held (subst Finite (sym back) fin) in
+    let number : val (from_bits w) ≡ value w = sym (value-to_bits (from_bits w) finite held) ∙ ap value back in
+    let small : top <ℕ 2 ^ 63 = omega only normal in
+    let most : mag (value w) ≤ power n =
+      subst (λ z. z ≤ power n) (cleared w fits64)
+        (lin (limit & mono (w % (2 ^ 63)) top low small) (reify atom) unfold follows in tt) in
+    subst (λ x. Upto n x × (val x ≡ value w)) (sym is)
+      ((finite, subst (λ z. abs z ≤ power n) (sym number) (subst (λ z. z ≤ power n) (sym (size_is (value w))) most)), number)

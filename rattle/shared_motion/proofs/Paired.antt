@@ -1,0 +1,399 @@
+-- The walk of src/quick.rt, a phase at a time: what its pairs are off by, and the states of the exact walk that they stand for.
+from Prim.Native.Nat use ℕ, ◌^◌
+use Prim.Native.Nat as N
+from RattleGenerated.Prelude use Bool, List, cond, false, true, inl, inr, [], ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs.Quick use Carries, Curve, Paced, Roomy, bend, swing
+from Rattle.motion.specs.Lemmas.Curving use roomy
+from Rattle.motion.types use curve-Walk
+from Rattle.motion.specs.Lemmas.Settling use nonneg_abs, nonneg_product
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
+from Rattle.pairs.specs use Holding, Normal, Pair, SumNear, Within, exact, part, power
+from Rattle.pairs.specs.Lemmas.Holding use added, both, exactly, looser, other_sign, sizes, within
+from Rattle.shared_motion.crate.proofs.Enclosed use goes_past, stops_at
+from Rattle.shared_motion.specs use Fills, Onward, Phase, State3, advance, at, coded, lengths, sign, state-is
+from Rattle.shared_motion.specs.Quick use Goes, Lasting, Legs, Passing, Underway, long, loss, wide
+from Rattle.shared_motion.types use quick-Leg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
+from reals.Rational.Rat use ℚ, abs, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use nat-add, nat-mul, nat_mono, ℚ_algebra, ≤_antisymm
+use native.Rat
+from native.Rat use leb→≤
+use reals.Solver.Order as O
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Comparisons
+
+-- What a length is compared with: nothing if it is known, and else more than it is off by.
+abbrev pub Blurs : ℚ → Bool → ℚ → Type 0
+Blurs u sure b = ((sure ≡ true) × (b ≡ 𝟘)) ⊎ (part 90 * u + part 172 ≤ b)
+
+mod _ (u e b R : ℚ) (r : Pair) (sure : Bool) (u0 : 𝟘 ≤ u) (small : e ≤ part 91 * u + part 900) (near : Holding e r sure R) (blur : Blurs u sure b) where
+  pub under : exact r < neg b → R < 𝟘
+  under less back = elim blur [
+    | inl known ↦ less (lin (near.2 known.0 & known.1 & back) (reify atom) unfold follows in tt)
+    | inr some ↦ less (lin (near.1 & sizes (exact r - R) & some & back & small & u0) (reify atom) unfold follows in tt)
+  ]
+
+  pub beyond : b < exact r → 𝟘 < R
+  beyond more back = elim blur [
+    | inl known ↦ more (lin (near.2 known.0 & known.1 & back) (reify atom) unfold follows in tt)
+    | inr some ↦ more (lin (near.1 & sizes (exact r - R) & some & back & small & u0) (reify atom) unfold follows in tt)
+  ]
+
+  pub not_under : ¬ (exact r < b) → 𝟘 ≤ R
+  not_under not_less =
+      let more = native.Rat.stable _ _ not_less in
+      elim blur [
+        | inl known ↦ lin (near.2 known.0 & known.1 & more) (reify atom) unfold follows in tt
+        | inr some ↦ lin (near.1 & sizes (exact r - R) & some & more & small & u0) (reify atom) unfold follows in tt
+      ]
+
+-- ---- Sizes
+
+product_most : (a b c d : ℚ) → 𝟘 ≤ a → 𝟘 ≤ b → a ≤ c → b ≤ d → a * b ≤ c * d
+product_most a b c d a0 b0 h k = O.mul_mono₂ ℚ_algebra _ _ _ _ a0 b0 h k
+
+carried : (e e' s s' : ℚ) (x : Pair) (b : Bool) (X : ℚ) → 𝟘 ≤ e → e ≤ e' → 𝟘 ≤ s → s ≤ s' → Carries e s x b X → Carries e' s' x b X
+carried e e' s s' x b X e0 e1 s0 s1 (near, most) =
+    (looser _ _ _ _ _ near (product_most _ _ _ _ e0 s0 e1 s1), lin (most & s1) (reify atom) unfold follows in tt)
+
+-- A walk also counts for larger sizes.
+pub grown : (E E' G G' S S' : ℚ) (x : curve-Walk) (X W Q : ℚ) → 𝟘 ≤ E → E ≤ E' → 𝟘 ≤ G → G ≤ G' → 𝟘 ≤ S → S ≤ S' → Curve E G S x X W Q → Curve E' G' S' x X W Q
+grown E E' G G' S S' x X W Q E0 E1 G0 G1 S0 S1 (a, w, q) =
+    let gs = nonneg_product _ _ G0 S0 in
+    let gs' = product_most _ _ _ _ G0 S0 G1 S1 in
+    let gss = nonneg_product _ _ gs S0 in
+    let gss' = product_most _ _ _ _ gs S0 gs' S1 in
+    (carried _ _ _ _ _ _ _ E0 E1 G0 G1 a,
+      carried _ _ _ _ _ _ _ E0 E1 (lin gs (reify atom) unfold follows in tt) (lin gs' (reify atom) unfold follows in tt) w,
+      carried _ _ _ _ _ _ _ E0 E1 (lin gss (reify atom) unfold follows in tt) (lin gss' (reify atom) unfold follows in tt) q)
+
+same_sizes : (E E' G G' S S' : ℚ) (x : curve-Walk) (X W Q : ℚ) → E ≡ E' → G ≡ G' → S ≡ S' → Curve E G S x X W Q → Curve E' G' S' x X W Q
+same_sizes E E' G G' S S' x X W Q e g s it =
+    subst (λ z. Curve E' G' z x X W Q) s (subst (λ z. Curve E' z S x X W Q) g (subst (λ z. Curve z G S x X W Q) e it))
+
+-- ---- One phase
+
+-- The state after the length l more.
+walked : (c l X W Q w q s : ℚ) → (X + c * l, w + part 1 * swing c l X W, q + (nat 6 * (w * (s + l)) + bend c l X W Q)) ≡ advance c l (X, w + part 1 * W, q + (nat 6 * (w * s) + Q))
+walked c l X W Q w q s =
+    let v : w + part 1 * swing c l X W ≡ (advance c l (X, w + part 1 * W, q + (nat 6 * (w * s) + Q))).1 = ring (reify atom) unfold alike in tt in
+    let p : q + (nat 6 * (w * (s + l)) + bend c l X W Q) ≡ (advance c l (X, w + part 1 * W, q + (nat 6 * (w * s) + Q))).2 = ring (reify atom) unfold alike in tt in
+    λ i. (X + c * l, v i, p i)
+
+goes_on : (p s : ℚ) (c : ℕ) (ps : List Phase) → leb p s ≡ true → coded ((p, c) ∷ ps) s ≡ coded ps (s - p)
+goes_on p s c ps is = ap (λ b. cond b (coded ps (s - p)) c) is
+
+rate_is : (p s : ℚ) (c : ℕ) (ps : List Phase) → leb p s ≡ false → coded ((p, c) ∷ ps) s ≡ c
+rate_is p s c ps is = ap (λ b. cond b (coded ps (s - p)) c) is
+
+sevens : (i : ℕ) → nat (N.◌*◌ 7 i) ≡ nat 7 * nat i
+sevens i = nat-mul 7 i
+
+fives : (i : ℕ) → nat (N.◌+◌ (N.◌*◌ 5 i) 4) ≡ nat 5 * nat i + nat 4
+fives i = nat-add (N.◌*◌ 5 i) 4 ∙ ap (λ z. z + nat 4) (nat-mul 5 i)
+
+next_one : (i : ℕ) → nat (N.◌+◌ i 1) ≡ nat i + nat 1
+next_one i = nat-add i 1
+
+upto_eight : (i : ℕ) → N.◌≤◌ i 8 → (𝟘 ≤ nat i) × (nat i ≤ nat 8)
+upto_eight i small = (nat_mono 0 i omega, nat_mono i 8 small)
+
+-- What the walk has taken the length l off.
+pub rest_next : (u l p : ℚ) (i : ℕ) (left len n r : Pair) (a b c d : Bool) → 𝟘 ≤ u → N.◌≤◌ i 8 → 𝟘 ≤ l → l ≤ u → 𝟘 ≤ p → p ≤ u
+    → Holding (nat (N.◌+◌ (N.◌*◌ 5 i) 4) * (part 98 * u + part 988)) left a l → Holding (loss u) len b p → Normal n × (exact n ≡ neg (exact len)) → c ≡ b
+    → SumNear (exact left) (exact n) r → (d ≡ true → (a ≡ true) × (c ≡ true) × (exact r ≡ exact left + exact n))
+    → Holding (nat (N.◌+◌ (N.◌*◌ 5 (N.◌+◌ i 1)) 4) * (part 98 * u + part 988)) r d (l - p)
+rest_next u l p i left len n r a b c d u0 small l0 l1 p0 p1 left_near len_near turned flag near on =
+    let (i0, i8) = upto_eight i small in
+    let l_most : abs l ≤ u = both _ _ l1 (lin (l0 & u0) (reify atom) unfold follows in tt) in
+    let p_most : abs (neg p) ≤ u = both _ _ (lin (p0 & u0) (reify atom) unfold follows in tt) (lin p1 (reify atom) unfold follows in tt) in
+    let v = part 98 * u + part 988 in
+    let v0 : 𝟘 ≤ v = lin u0 (reify atom) unfold follows in tt in
+    let eight : 𝟘 ≤ nat 8 - nat i = lin i8 (reify atom) unfold follows in tt in
+    subst (Holding _ _ _) (ring (reify atom) unfold alike in tt)
+      (added _ _ u u _ left n r a c d l (neg p) left_near (other_sign _ len n b c p len_near turned.0 turned.1 flag) l_most p_most near on
+        (lin (multiple v (fives i) & multiple v (fives (N.◌+◌ i 1)) & multiple v (next_one i) & u0 & nonneg_product _ _ eight v0 & nonneg_product _ _ i0 v0) (reify atom) unfold follows in tt))
+
+-- The bound of a comparison holds after each of the phases.
+pub rest_small : (u : ℚ) (i : ℕ) → 𝟘 ≤ u → N.◌≤◌ i 9 → nat (N.◌+◌ (N.◌*◌ 5 i) 4) * (part 98 * u + part 988) ≤ part 91 * u + part 900
+rest_small u i u0 small =
+    let i9 : 𝟘 ≤ nat 9 - nat i = lin (nat_mono i 9 small) (reify atom) unfold follows in tt in
+    let v0 : 𝟘 ≤ part 98 * u + part 988 = lin u0 (reify atom) unfold follows in tt in
+    lin (multiple (part 98 * u + part 988) (fives i) & nonneg_product _ _ i9 v0 & u0) (reify atom) unfold follows in tt
+
+paced_on : (u a s l K : ℚ) (i : ℕ) → 𝟘 ≤ u → l ≤ s → N.◌≤◌ i 8 → 𝟘 ≤ K → K ≤ part 92
+    → Paced (nat (N.◌*◌ 7 i) * part 95) K (abs a + part 210 + (part 340 + u + (s - l))) (part 340 + u + (s - l))
+paced_on u a s l K i u0 fits small K0 K1 =
+    let (i0, i8) = upto_eight i small in
+    let a0 = nonneg_abs a in
+    (lin (sevens i & i0) (reify atom) unfold follows in tt, lin (sevens i & i8) (reify atom) unfold follows in tt, K0, K1,
+      lin (a0 & u0 & fits) (reify atom) unfold follows in tt, lin (u0 & fits) (reify atom) unfold follows in tt, lin a0 (reify atom) unfold follows in tt)
+
+-- What `advance` promises for the length l at the code c.
+abbrev pub Advances : curve-Walk → curve-Walk → Pair → Bool → ℕ → Type 0
+Advances x y l sure c =
+    (E K G S X W Q L : ℚ) → Paced E K G S → 𝟘 ≤ L → Curve E G S x X W Q → Holding (K * (S + L)) l sure L
+      → Curve (E + nat 6 * K + part 95) (G + L) (S + L) y (X + sign c * L) (swing (sign c) L X W) (bend (sign c) L X W Q)
+
+-- A phase that takes no time.
+pub stays : (k p a w q : ℚ) → p ≡ 𝟘 → advance k p (a, w, q) ≡ (a, w, q)
+stays k p a w q is = ap (λ z. advance k z (a, w, q)) is ∙ still k a w q
+  where
+    still : (k a w q : ℚ) → advance k 𝟘 (a, w, q) ≡ (a, w, q)
+    still k a w q =
+      let x : a + k * 𝟘 ≡ a = ring (reify atom) unfold alike in tt in
+      let y : (advance k 𝟘 (a, w, q)).1 ≡ w = ring (reify atom) unfold alike in tt in
+      let z : (advance k 𝟘 (a, w, q)).2 ≡ q = ring (reify atom) unfold alike in tt in
+      λ i. (x i, y i, z i)
+
+pub skipped : (u a s : ℚ) (ps qs : List Phase) (p : Phase) (i : ℕ) (x : curve-Walk) (left : Pair) (sure : Bool) (k : quick-Leg) (legs : List quick-Leg)
+    → p.0 ≡ 𝟘 → Underway u a s ps i x left sure (k ∷ legs) (p ∷ qs) → Underway u a s ps i x left sure legs qs
+skipped u a s ps qs (p, c) i x left sure k legs none (l, X, W, Q, curve, near, l0, l1, all, states, code) =
+    let less : l - p ≡ l = lin none (reify atom) unfold follows in tt in
+    let on : leb l p ≡ false = leb_no _ _ (λ back. l0 (lin (back & none) (reify atom) unfold follows in tt)) in
+    let past : leb p l ≡ true = leb_yes _ _ (lin (none & native.Rat.total l 𝟘 l0) (reify atom) unfold follows in tt) in
+    (l, X, W, Q, curve, near, l0, l1, all.3,
+      λ w q. states w q ∙ ap (λ z. z.0) (goes_past p l c qs _ on)
+        ∙ ap (λ z. (at qs z (advance (sign c) p (X, w + part 1 * W, q + (nat 6 * (w * (s - l)) + Q)))).0) less
+        ∙ ap (λ z. (at qs l z).0) (stays (sign c) p X (w + part 1 * W) (q + (nat 6 * (w * (s - l)) + Q)) none),
+      code ∙ goes_on p l c qs past ∙ ap (coded qs) less)
+
+-- What the pairs are off by after a phase that takes the whole length p.
+moved : (u a s l p : ℚ) (c i : ℕ) (x y : curve-Walk) (k : quick-Leg) (X W Q : ℚ) → 𝟘 ≤ u → N.◌≤◌ i 8 → l ≤ s → 𝟘 ≤ p → Holding (loss u) k.len.at k.len.sure p → k.code ≡ c
+    → Curve (nat (N.◌*◌ 7 i) * part 95) (abs a + part 210 + (part 340 + u + (s - l))) (part 340 + u + (s - l)) x X W Q → Advances x y k.len.at k.len.sure k.code
+    → Curve (nat (N.◌*◌ 7 (N.◌+◌ i 1)) * part 95) (abs a + part 210 + (part 340 + u + (s - (l - p)))) (part 340 + u + (s - (l - p))) y
+        (X + sign c * p) (swing (sign c) p X W) (bend (sign c) p X W Q)
+moved u a s l p c i x y k X W Q u0 small l1 p0 len code_is curve step =
+    let here = subst (λ z. Curve _ _ _ y (X + sign z * p) (swing (sign z) p X W) (bend (sign z) p X W Q)) code_is
+        (step _ (part 95) _ _ X W Q p (paced_on u a s l (part 95) i u0 l1 small (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)) p0 curve
+          (looser _ _ _ _ _ len (lin (u0 & p0 & l1) (reify atom) unfold follows in tt))) in
+    let span_is : part 340 + u + (s - l) + p ≡ part 340 + u + (s - (l - p)) = ring (reify atom) unfold alike in tt in
+    let pace_is : abs a + part 210 + (part 340 + u + (s - l)) + p ≡ abs a + part 210 + (part 340 + u + (s - (l - p))) = ring (reify atom) unfold alike in tt in
+    let count : nat (N.◌*◌ 7 i) * part 95 + nat 6 * part 95 + part 95 ≡ nat (N.◌*◌ 7 (N.◌+◌ i 1)) * part 95 =
+      lin (sevens i & sevens (N.◌+◌ i 1) & next_one i) (reify atom) unfold follows in tt in
+    same_sizes _ _ _ _ _ _ _ _ _ _ count pace_is span_is here
+
+-- The state after it, seen from the start.
+moved_state : (qs : List Phase) (l p s X W Q w q : ℚ) (c : ℕ)
+    → (at qs (l - p) (advance (sign c) p (X, w + part 1 * W, q + (nat 6 * (w * (s - l)) + Q)))).0
+      ≡ (at qs (l - p) (X + sign c * p, w + part 1 * swing (sign c) p X W, q + (nat 6 * (w * (s - (l - p))) + bend (sign c) p X W Q))).0
+moved_state qs l p s X W Q w q c =
+    let far : s - l + p ≡ s - (l - p) = ring (reify atom) unfold alike in tt in
+    ap (λ z. (at qs (l - p) z).0) (sym (walked (sign c) p X W Q w q (s - l)))
+      ∙ ap (λ z. (at qs (l - p) (X + sign c * p, w + part 1 * swing (sign c) p X W, q + (nat 6 * (w * z) + bend (sign c) p X W Q))).0) far
+
+-- A phase that is passed.
+pub passed : (u a s : ℚ) (ps qs : List Phase) (p : Phase) (i : ℕ) (x y : curve-Walk) (left rest : Pair) (sure sure' : Bool) (k : quick-Leg) (legs : List quick-Leg)
+    → 𝟘 ≤ u → N.◌≤◌ i 8 → (it : Underway u a s ps i x left sure (k ∷ legs) (p ∷ qs)) → 𝟘 < it.0 - p.0
+    → Holding (nat (N.◌+◌ (N.◌*◌ 5 (N.◌+◌ i 1)) 4) * (part 98 * u + part 988)) rest sure' (it.0 - p.0)
+    → Advances x y k.len.at k.len.sure k.code → Underway u a s ps (N.◌+◌ i 1) y rest sure' legs qs
+passed u a s ps qs (p, c) i x y left rest sure sure' k legs u0 small (l, X, W, Q, curve, near, l0, l1, ((len, p0, p1), code_is, _, all), states, code) more off step =
+    let on : leb l p ≡ false = leb_no _ _ (λ back. more (lin back (reify atom) unfold follows in tt)) in
+    let past : leb p l ≡ true = leb_yes _ _ (lin (native.Rat.total (l - p) 𝟘 more) (reify atom) unfold follows in tt) in
+    (l - p, _, _, _, moved u a s l p c i x y k X W Q u0 small l1 p0 len code_is curve step, off, more, lin (l1 & p0) (reify atom) unfold follows in tt, all,
+      λ w q. states w q ∙ ap (λ z. z.0) (goes_past p l c qs _ on) ∙ moved_state qs l p s X W Q w q c,
+      code ∙ goes_on p l c qs past)
+
+-- The phase in which the walk ends.
+-- The walk ends in the phase p, the length l after its start.
+stops_in : (u a s : ℚ) (ps qs : List Phase) (p : Phase) (i : ℕ) (x y : curve-Walk) (left : Pair) (sure : Bool) (d : ℕ) (l X W Q : ℚ)
+    → 𝟘 ≤ u → s ≤ u → N.◌≤◌ i 8 → Curve (nat (N.◌*◌ 7 i) * part 95) (abs a + part 210 + (part 340 + u + (s - l))) (part 340 + u + (s - l)) x X W Q
+    → Holding (nat (N.◌+◌ (N.◌*◌ 5 i) 4) * (part 98 * u + part 988)) left sure l → 𝟘 < l → l ≤ s → d ≡ p.1
+    → ((w q : ℚ) → (at ps s (a, w, q)).0 ≡ (at (p ∷ qs) l (X, w + part 1 * W, q + (nat 6 * (w * (s - l)) + Q))).0) → coded ps s ≡ coded (p ∷ qs) l → l - p.0 < 𝟘
+    → Advances x y left sure d → Goes (part 88) a u s y (λ x. (at ps s x).0) × (d ≡ coded ps s)
+stops_in u a s ps qs (p, c) i x y left sure d l X W Q u0 s1 small curve near l0 l1 code_is states code less step =
+    let (i0, i8) = upto_eight i small in
+    let l0' = native.Rat.total l 𝟘 l0 in
+    let on : leb l p ≡ true = leb_yes _ _ (lin (native.Rat.total 𝟘 (l - p) less) (reify atom) unfold follows in tt) in
+    let off : leb p l ≡ false = leb_no _ _ (λ back. less (lin back (reify atom) unfold follows in tt)) in
+    let v0 : 𝟘 ≤ part 98 * u + part 988 = lin u0 (reify atom) unfold follows in tt in
+    let eight : 𝟘 ≤ nat 8 - nat i = lin i8 (reify atom) unfold follows in tt in
+    let a0 = nonneg_abs a in
+    let here = subst (λ z. Curve _ _ _ y (X + sign z * l) (swing (sign z) l X W) (bend (sign z) l X W Q)) code_is
+        (step _ (part 92) _ _ X W Q l (paced_on u a s l (part 92) i u0 l1 small (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)) l0' curve
+          (looser _ _ _ _ _ near
+            (lin (multiple (part 98 * u + part 988) (fives i) & nonneg_product _ _ eight v0 & u0 & l0' & l1) (reify atom) unfold follows in tt))) in
+    let far : s - l + l ≡ s = ring (reify atom) unfold alike in tt in
+    ((_, _, _,
+        grown _ _ _ _ _ _ _ _ _ _ (lin (sevens i & i0) (reify atom) unfold follows in tt) (lin (sevens i & i8) (reify atom) unfold follows in tt)
+          (lin (a0 & u0 & l1 & l0') (reify atom) unfold follows in tt) (lin (s1 & u0) (reify atom) unfold follows in tt)
+          (lin (u0 & l1 & l0') (reify atom) unfold follows in tt) (lin (s1 & u0) (reify atom) unfold follows in tt) here,
+        λ w q.
+          let it = states w q ∙ ap (λ z. z.0) (stops_at p l c qs _ on) ∙ sym (walked (sign c) l X W Q w q (s - l))
+            ∙ ap (λ z. (X + sign c * l, w + part 1 * swing (sign c) l X W, q + (nat 6 * (w * z) + bend (sign c) l X W Q))) far in
+          (ap (λ z. z.0) (sym it), ap (λ z. z.1) (sym it), ap (λ z. z.2) (sym it))),
+      code_is ∙ sym (code ∙ rate_is p l c qs off))
+
+pub ends : (u a s : ℚ) (ps qs : List Phase) (p : Phase) (i : ℕ) (x y : curve-Walk) (left : Pair) (sure : Bool) (k : quick-Leg) (legs : List quick-Leg)
+    → 𝟘 ≤ u → s ≤ u → N.◌≤◌ i 8 → (it : Underway u a s ps i x left sure (k ∷ legs) (p ∷ qs)) → it.0 - p.0 < 𝟘
+    → Advances x y left sure k.code → Goes (part 88) a u s y (λ x. (at ps s x).0) × (k.code ≡ coded ps s)
+ends u a s ps qs p i x y left sure k legs u0 s1 small (l, X, W, Q, curve, near, l0, l1, (_, code_is, _, _), states, code) less step =
+    stops_in u a s ps qs p i x y left sure k.code l X W Q u0 s1 small curve near l0 l1 code_is states code less step
+
+-- ---- The ranges of the program
+
+room_of : (u a s l : ℚ) (i : ℕ) (x : curve-Walk) (X W Q : ℚ) → 𝟘 ≤ u → u ≤ power 111 → s ≤ u → abs a ≤ power 60 → N.◌≤◌ i 8 → 𝟘 ≤ l → l ≤ s
+    → Curve (nat (N.◌*◌ 7 i) * part 95) (abs a + part 210 + (part 340 + u + (s - l))) (part 340 + u + (s - l)) x X W Q → Roomy x.a.at x.twice.at x.q.at
+room_of u a s l i x X W Q u0 u1 s1 a1 small l0 l1 curve =
+    let (i0, i8) = upto_eight i small in
+    let a0 = nonneg_abs a in
+    roomy (nat (N.◌*◌ 7 i) * part 95) _ _ x X W Q (lin (sevens i & i0) (reify atom) unfold follows in tt) (lin (sevens i & i8) (reify atom) unfold follows in tt)
+      (lin (a0 & u0 & l1) (reify atom) unfold follows in tt) (lin (a1 & u1 & s1 & l0) (reify atom) unfold follows in tt)
+      (lin (u0 & l1) (reify atom) unfold follows in tt) (lin (u1 & s1 & l0) (reify atom) unfold follows in tt) curve
+
+-- The numbers of a walk that is under way are within the ranges of `advance`, and the lengths in those of a sum.
+pub under_way : (u a s : ℚ) (ps qs : List Phase) (i : ℕ) (x : curve-Walk) (left : Pair) (sure : Bool) (legs : List quick-Leg) → 𝟘 ≤ u → u ≤ power 111 → s ≤ u → abs a ≤ power 60
+    → N.◌≤◌ i 8 → Underway u a s ps i x left sure legs qs → Roomy x.a.at x.twice.at x.q.at × Within 125 left
+under_way u a s ps qs i x left sure legs u0 u1 s1 a1 small (l, X, W, Q, curve, near, l0, l1, _, _, _) =
+    let (i0, i8) = upto_eight i small in
+    let l0' = native.Rat.total l 𝟘 l0 in
+    let a0 = nonneg_abs a in
+    let v0 : 𝟘 ≤ part 98 * u + part 988 = lin u0 (reify atom) unfold follows in tt in
+    let eight : 𝟘 ≤ nat 8 - nat i = lin i8 (reify atom) unfold follows in tt in
+    let l_most : abs l ≤ u = both _ _ (lin (l1 & s1) (reify atom) unfold follows in tt) (lin (l0' & u0) (reify atom) unfold follows in tt) in
+    (room_of u a s l i x X W Q u0 u1 s1 a1 small l0' l1 curve,
+      within 125 _ u left sure l near l_most
+        (lin (multiple (part 98 * u + part 988) (fives i) & nonneg_product _ _ eight v0 & u0 & u1) (reify atom) unfold follows in tt))
+
+pub leg_within : (u l : ℚ) (x : Pair) (b : Bool) → 𝟘 ≤ u → u ≤ power 111 → Lasting u x b l → Within 125 x
+leg_within u l x b u0 u1 (near, l0, l1) =
+    within 125 _ u x b l near (both _ _ l1 (lin (l0 & u0) (reify atom) unfold follows in tt)) (lin (u0 & u1) (reify atom) unfold follows in tt)
+
+pub turned_within : (n : ℕ) (x r : Pair) → Normal r × (exact r ≡ neg (exact x)) → Within n x → Within n r
+turned_within n x r (normal, is) (_, most) =
+    (normal, both _ _ (lin (is & sizes (exact x) & most) (reify atom) unfold follows in tt) (lin (is & sizes (exact x) & most) (reify atom) unfold follows in tt))
+
+-- The start of a walk.
+pub begun_walk : (u a s E G S : ℚ) (x : curve-Walk) → 𝟘 ≤ E → 𝟘 ≤ G → 𝟘 ≤ S → abs a ≤ G
+    → (Normal x.a.at × (exact x.a.at ≡ a)) × (Normal x.twice.at × (exact x.twice.at ≡ 𝟘)) × (Normal x.q.at × (exact x.q.at ≡ 𝟘)) → Curve E G S x a 𝟘 𝟘
+begun_walk u a s E G S x E0 G0 S0 most ((an, a_is), (wn, w_is), (qn, q_is)) =
+    let gs = nonneg_product _ _ G0 S0 in
+    let gss = nonneg_product _ _ gs S0 in
+    let eg = nonneg_product _ _ E0 G0 in
+    let egs = nonneg_product _ _ E0 gs in
+    let egss = nonneg_product _ _ E0 gss in
+    ((exactly _ _ _ _ eg an a_is, most),
+      (exactly _ _ _ _ (lin egs (reify atom) unfold follows in tt) wn w_is, none_most _ (lin gs (reify atom) unfold follows in tt)),
+      (exactly _ _ _ _ (lin egss (reify atom) unfold follows in tt) qn q_is, none_most _ (lin gss (reify atom) unfold follows in tt)))
+  where
+    none_most : (s : ℚ) → 𝟘 ≤ s → abs 𝟘 ≤ s
+    none_most s s0 = both _ _ s0 (lin s0 (reify atom) unfold follows in tt)
+
+same_start : (a s : ℚ) (ps : List Phase) (w q : ℚ) → (at ps s (a, w, q)).0 ≡ (at ps s (a, w + part 1 * 𝟘, q + (nat 6 * (w * (s - s)) + 𝟘))).0
+same_start a s ps w q =
+    let v : w ≡ w + part 1 * 𝟘 = ring (reify atom) unfold alike in tt in
+    let p : q ≡ q + (nat 6 * (w * (s - s)) + 𝟘) = ring (reify atom) unfold alike in tt in
+    λ i. (at ps s (a, v i, p i)).0
+
+pub starts_way : (u a s : ℚ) (ps : List Phase) (x : curve-Walk) (left : Pair) (sure : Bool) (legs : List quick-Leg) → 𝟘 ≤ u → 𝟘 < s
+    → (Normal x.a.at × (exact x.a.at ≡ a)) × (Normal x.twice.at × (exact x.twice.at ≡ 𝟘)) × (Normal x.q.at × (exact x.q.at ≡ 𝟘))
+    → Holding (loss u) left sure s → Legs u legs ps → Underway u a s ps 0 x left sure legs ps
+starts_way u a s ps x left sure legs u0 s0 begin near all =
+    let a0 = nonneg_abs a in
+    (s, a, 𝟘, 𝟘,
+      begun_walk u a s _ _ _ x (lin tt (reify atom) unfold follows in tt) (lin (a0 & u0) (reify atom) unfold follows in tt) (lin u0 (reify atom) unfold follows in tt)
+        (lin u0 (reify atom) unfold follows in tt) begin,
+      looser _ _ _ _ _ near (lin u0 (reify atom) unfold follows in tt), s0, O.≤_refl ℚ_algebra s, all,
+      same_start a s ps, refl)
+
+-- A length that ends in the first phase, which can be longer than the motion.
+pub first_only : (u a s : ℚ) (p : Phase) (qs : List Phase) (x y : curve-Walk) (left : Pair) (sure : Bool) (d : ℕ) → 𝟘 ≤ u → 𝟘 < s → s ≤ u → s < p.0 → d ≡ p.1
+    → (Normal x.a.at × (exact x.a.at ≡ a)) × (Normal x.twice.at × (exact x.twice.at ≡ 𝟘)) × (Normal x.q.at × (exact x.q.at ≡ 𝟘))
+    → Holding (loss u) left sure s → Advances x y left sure d → Goes (part 88) a u s y (λ x. (at (p ∷ qs) s x).0) × (d ≡ coded (p ∷ qs) s)
+first_only u a s p qs x y left sure d u0 s0 s1 more code_is begin near step =
+    let a0 = nonneg_abs a in
+    stops_in u a s (p ∷ qs) qs p 0 x y left sure d s a 𝟘 𝟘 u0 s1 omega
+      (begun_walk u a s _ _ _ x (lin tt (reify atom) unfold follows in tt) (lin (a0 & u0) (reify atom) unfold follows in tt) (lin u0 (reify atom) unfold follows in tt)
+        (lin u0 (reify atom) unfold follows in tt) begin)
+      (looser _ _ _ _ _ near (lin u0 (reify atom) unfold follows in tt)) s0 (O.≤_refl ℚ_algebra s) code_is (same_start a s (p ∷ qs)) refl
+      (λ back. more (lin back (reify atom) unfold follows in tt)) step
+
+-- ---- The walk over all phases
+
+ended_at : (qs : List Phase) (x : State3) → Onward qs → lengths qs ≡ 𝟘 → (at qs 𝟘 x).0 ≡ x
+ended_at [] x _ _ = refl
+ended_at ((p, c) ∷ qs) (a, w, q) (p0, _) _ = ap (λ z. z.0) (stops_at p 𝟘 c qs _ (leb_yes _ _ p0)) ∙ stays (sign c) 𝟘 a w q refl
+
+pub onward_lengths : (qs : List Phase) → Onward qs → 𝟘 ≤ lengths qs
+onward_lengths [] _ = lin tt (reify atom) unfold follows in tt
+onward_lengths ((p, c) ∷ qs) (p0, all) = lin (p0 & onward_lengths qs all) (reify atom) unfold follows in tt
+
+legs_onward : (u : ℚ) (legs : List quick-Leg) (qs : List Phase) → Legs u legs qs → Onward qs
+legs_onward u [] [] _ = tt
+legs_onward u [] (_ ∷ _) none = absurd none
+legs_onward u (_ ∷ _) [] none = absurd none
+legs_onward u (k ∷ legs) (p ∷ qs) ((_, p0, _), _, _, all) = (p0, legs_onward u legs qs all)
+
+-- The first phase of those that last l.
+one_more : (p : ℚ) (c : ℕ) (qs : List Phase) (x : State3) → Onward qs → (at ((p, c) ∷ qs) (p + lengths qs) x).0 ≡ (at qs (p + lengths qs - p) (advance (sign c) p x)).0
+one_more p c qs x all = split (which (leb (p + lengths qs) p))
+  where
+    rest_is : p + lengths qs - p ≡ lengths qs
+    rest_is = ring (reify atom) unfold alike in tt
+    split : (leb (p + lengths qs) p ≡ true) ⊎ (leb (p + lengths qs) p ≡ false) → (at ((p, c) ∷ qs) (p + lengths qs) x).0 ≡ (at qs (p + lengths qs - p) (advance (sign c) p x)).0
+    split (inr more) = ap (λ z. z.0) (goes_past p (p + lengths qs) c qs x more)
+    split (inl here) =
+      let least : p + lengths qs ≤ p = leb→≤ _ _ (of_path _ here) in
+      let most : lengths qs ≤ 𝟘 = lin least (reify atom) unfold follows in tt in
+      let none : lengths qs ≡ 𝟘 = ≤_antisymm _ _ most (onward_lengths qs all) in
+      let p_is : p + lengths qs ≡ p = lin none (reify atom) unfold follows in tt in
+      ap (λ z. z.0) (stops_at p (p + lengths qs) c qs x here) ∙ ap (λ z. advance (sign c) z x) p_is
+        ∙ sym (ap (λ z. (at qs z (advance (sign c) p x)).0) (rest_is ∙ none) ∙ ended_at qs _ all none)
+
+pub all_passed : (u a s : ℚ) (ps qs : List Phase) (p : Phase) (i : ℕ) (x y : curve-Walk) (k : quick-Leg) (legs : List quick-Leg)
+    → 𝟘 ≤ u → N.◌≤◌ i 8 → Passing u a s ps i x (k ∷ legs) (p ∷ qs) → Advances x y k.len.at k.len.sure k.code → Passing u a s ps (N.◌+◌ i 1) y legs qs
+all_passed u a s ps qs (p, c) i x y k legs u0 small (X, W, Q, curve, l0, l1, ((len, p0, p1), code_is, _, all), states) step =
+    let l = p + lengths qs in
+    let rest_is : l - p ≡ lengths qs = ring (reify atom) unfold alike in tt in
+    let on = legs_onward u legs qs all in
+    (X + sign c * p, swing (sign c) p X W, bend (sign c) p X W Q,
+      subst (λ z. Curve (nat (N.◌*◌ 7 (N.◌+◌ i 1)) * part 95) (abs a + part 210 + (part 340 + u + (s - z))) (part 340 + u + (s - z)) y
+          (X + sign c * p) (swing (sign c) p X W) (bend (sign c) p X W Q)) rest_is
+        (moved u a s l p c i x y k X W Q u0 small l1 p0 len code_is curve step),
+      onward_lengths qs on, lin (l1 & p0) (reify atom) unfold follows in tt, all,
+      λ w q. states w q ∙ one_more p c qs _ on ∙ moved_state qs l p s X W Q w q c
+        ∙ ap (λ z. (at qs z (X + sign c * p, w + part 1 * swing (sign c) p X W, q + (nat 6 * (w * (s - z)) + bend (sign c) p X W Q))).0) rest_is)
+
+pub passing_way : (u a s : ℚ) (ps : List Phase) (x : curve-Walk) (legs : List quick-Leg) → 𝟘 ≤ u → Fills s ps
+    → (Normal x.a.at × (exact x.a.at ≡ a)) × (Normal x.twice.at × (exact x.twice.at ≡ 𝟘)) × (Normal x.q.at × (exact x.q.at ≡ 𝟘))
+    → Legs u legs ps → Passing u a s ps 0 x legs ps
+passing_way u a s ps x legs u0 (on, sum) begin all =
+    let a0 = nonneg_abs a in
+    let start : s - lengths ps ≡ 𝟘 = lin sum (reify atom) unfold follows in tt in
+    (a, 𝟘, 𝟘,
+      begun_walk u a s _ _ _ x (lin tt (reify atom) unfold follows in tt) (lin (a0 & u0 & start) (reify atom) unfold follows in tt) (lin (u0 & start) (reify atom) unfold follows in tt)
+        (lin (u0 & start) (reify atom) unfold follows in tt) begin,
+      onward_lengths ps on, lin sum (reify atom) unfold follows in tt, all,
+      λ w q.
+        let v : w ≡ w + part 1 * 𝟘 = ring (reify atom) unfold alike in tt in
+        let p : q ≡ q + (nat 6 * (w * 𝟘) + 𝟘) = ring (reify atom) unfold alike in tt in
+        ap (λ z. (at ps z (a, w, q)).0) (sym sum) ∙ (λ i. (at ps (lengths ps) (a, v i, p i)).0)
+          ∙ ap (λ z. (at ps (lengths ps) (a, w + part 1 * 𝟘, q + (nat 6 * (w * z) + 𝟘))).0) (sym start))
+
+-- The numbers of this walk are within the ranges of `advance`.
+pub passing_in : (u a s : ℚ) (ps qs : List Phase) (i : ℕ) (x : curve-Walk) (legs : List quick-Leg) → 𝟘 ≤ u → u ≤ power 111 → s ≤ u → abs a ≤ power 60 → N.◌≤◌ i 8
+    → Passing u a s ps i x legs qs → Roomy x.a.at x.twice.at x.q.at
+passing_in u a s ps qs i x legs u0 u1 s1 a1 small (X, W, Q, curve, l0, l1, _, _) = room_of u a s (lengths qs) i x X W Q u0 u1 s1 a1 small l0 l1 curve
+
+pub passed_all : (u a s : ℚ) (ps : List Phase) (i : ℕ) (x : curve-Walk) (legs : List quick-Leg) (qs : List Phase) → 𝟘 ≤ u → s ≤ u → N.◌≤◌ i 9 → legs ≡ [] → Passing u a s ps i x legs qs
+    → Goes (part 88) a u s x (λ x. (at ps s x).0)
+passed_all u a s ps i x legs qs u0 s1 small none (X, W, Q, curve, l0, l1, all, states) = split qs (subst (λ z. Legs u z qs) none all) curve l0 l1 states
+  where
+    split : (qs : List Phase) → Legs u [] qs
+        → Curve (nat (N.◌*◌ 7 i) * part 95) (abs a + part 210 + (part 340 + u + (s - lengths qs))) (part 340 + u + (s - lengths qs)) x X W Q → 𝟘 ≤ lengths qs → lengths qs ≤ s
+        → ((w q : ℚ) → (at ps s (a, w, q)).0 ≡ (at qs (lengths qs) (X, w + part 1 * W, q + (nat 6 * (w * (s - lengths qs)) + Q))).0)
+        → Goes (part 88) a u s x (λ x. (at ps s x).0)
+    split [] _ curve l0 l1 states =
+      let a0 = nonneg_abs a in
+      let i0 = nat_mono 0 i omega in
+      let i9 = nat_mono i 9 small in
+      let far : s - 𝟘 ≡ s = ring (reify atom) unfold alike in tt in
+      (X, W, Q,
+        grown _ _ _ _ _ _ _ _ _ _ (lin (sevens i & i0) (reify atom) unfold follows in tt) (lin (sevens i & i9) (reify atom) unfold follows in tt)
+          (lin (a0 & u0 & l1) (reify atom) unfold follows in tt) (lin (s1 & u0) (reify atom) unfold follows in tt)
+          (lin (u0 & l1) (reify atom) unfold follows in tt) (lin (s1 & u0) (reify atom) unfold follows in tt) curve,
+        λ w q.
+          let it = states w q ∙ ap (λ z. (X, w + part 1 * W, q + (nat 6 * (w * z) + Q))) far in
+          (ap (λ z. z.0) (sym it), ap (λ z. z.1) (sym it), ap (λ z. z.2) (sym it)))
+    split (_ ∷ _) none _ _ _ _ = absurd none
