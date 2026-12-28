@@ -1170,6 +1170,31 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
         → specs.Follows o q v.now time next row.now
     }
 {
+    let first = faults_by(s, v, time, row, next, false);
+    // In doubles the speeds of a motion next to its limits may lose more than half of what is allowed.
+    if (first == JOINS) | (first == LANDS) | (first == JOINS + LANDS) { faults_closely(s, v, time, row, next) } else { first }
+}
+
+#[inline(never)]
+fn faults_closely<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
+    where l >= 1, logic l
+    ensures right {
+        result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
+        → specs.Follows o q v.now time next row.now
+    }
+{
+    faults_by(s, v, time, row, next, true)
+}
+
+/// The same by one way to run the words: in doubles, or `close`, in twice the digits.
+#[inline(always)]
+fn faults_by<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool, close: bool) -> u32
+    where l >= 1, logic l
+    ensures right {
+        result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
+        → specs.Follows o q v.now time next row.now
+    }
+{
     if !bounded(row) {
         return KEEPS;
     }
@@ -1178,15 +1203,54 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
     let n = row.z.mul_add(row.z + row.k, v.r);
     let gained = row.p.mul_add(row.p + row.h, row.z * (row.z + row.k));
     let may = most(s, gained);
-    let (speed, way) = missed(s, v, row, whole);
-    let hair = 3.552713678800501e-15 * (s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + gained); // of the sums in `missed`
+    let miss = if close { closely(s, v, row, whole) } else { roughly(s, v, row, whole, gained) };
     broken(
         lasts(time, whole, row) & (whole < 6999.99999999999 * s.jerk),
         // Below these numbers the products of the third test may round to 0.
-        (speed.abs() + hair <= may) & (((may > 0.0) & (whole >= 1e-100)) | (whole <= 0.0)),
-        2.0 * (way.abs() + hair * whole) <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
+        (miss.speed.abs() + miss.by <= may) & (((may > 0.0) & (whole >= 1e-100)) | (whole <= 0.0)),
+        miss.way.abs() + miss.lag <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
         keeps(s, v, if v.back { n } else { m }, row), // a view backwards in time has the start's half last
     )
+}
+
+/// By how much the motion of a row misses the speed, and twice the way with the speeds counted from the start of the motion, and by how much
+/// more that may be.
+#[derive(Copy, Clone, Drop)]
+pub struct Miss {
+    pub speed: f64,
+    pub by: f64,
+    pub way: f64,
+    pub lag: f64,
+}
+
+/// In doubles, run from the start. `gained` is what the peaks change the speed by.
+#[inline(always)]
+pub fn roughly(s: &Sums, v: &View, row: &Row, whole: f64, gained: f64) -> Miss {
+    let (speed, way) = missed(s, v, row, whole);
+    let by = 3.552713678800501e-15 * (s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + gained); // of the sums in `missed`
+    Miss { speed, by, way: 2.0 * way, lag: 2.0 * (by * whole) }
+}
+
+/// In twice the digits, by the speeds of the two halves.
+#[inline(never)]
+pub fn closely(s: &Sums, v: &View, row: &Row, whole: f64) -> Miss
+    requires { specs.Seen s.now v.now × specs.Bounded row.now }
+{
+    let e = exact(s, v);
+    let (first, last) = (two_sum(row.p, row.h), two_sum(row.z, row.k));
+    let (gain, loss) = (times(first, row.p), times(last, row.z));
+    let (m, n) = (add(e.l, gain), add(e.r, loss));
+    let off = subtract(m, n);
+    let (one, two) = (plus(first, row.p), plus(last, row.z));
+    let ramps = add(multiply(add(m, e.l), one), multiply(add(n, e.r), two));
+    let far = subtract(add(ramps, times(add(m, n), row.c)), e.x2);
+    // The speeds after the start are all higher by what the halves differ by, and those before the target lower.
+    let long = if v.back { v.b + v.b - one.high - one.high - row.c } else { two.high + two.high + row.c + v.f + v.f };
+    let way = plus(far, off.high * long).high;
+    let hair = 2.5849394142282115e-26; // 2^-85
+    let speeds = s.mass + gain.high.abs() + loss.high.abs();
+    let times = v.b.abs() + v.f.abs() + 2.0 * (one.high.abs() + two.high.abs()) + row.c;
+    Miss { speed: off.high, by: hair * speeds, way, lag: hair * (s.size + speeds * times) + 8.881784197001252e-16 * (off.high * long).abs() }
 }
 
 /// The speed and the way after one phase more, in which the acceleration goes from a to b.
