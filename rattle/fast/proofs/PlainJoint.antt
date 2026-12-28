@@ -27,7 +27,7 @@ from Rattle.fast.crate.proofs.PlainSide use first_speed, last_speed
 from Rattle.fast.specs.Group use After, Is-late
 from Rattle.fast.specs.Plain use Lasts, Sane, Sizes, request
 from Rattle.fast.specs.PlainClause use About, Plain-Fastest, Plain-Soonest
-from Rattle.fast.specs.PlainGroup use Rounded-up, Not-less, Plain-Bound, Plain-Can
+from Rattle.fast.specs.PlainGroup use Rounded-up, Not-less, Plain-Bound, Plain-Quick
 from Rattle.fast.types use plain_check-Plain
 from Rattle.pairs.specs use HasProduct, Normal, Once, Pair, exact, part, power, size
 from Rattle.position_jerk_general.specs.Contract use real
@@ -37,7 +37,7 @@ from RattleFloats.Ieee use Float, binary64, of_bits, to_bits
 from RattleFloats.Proofs.ErrorFree use Good, Held-val
 from RattleFloats.Proofs.FloatOps use eq_iff, le_iff
 from RattleFloats.Proofs.Held use fl_nearest
-from RattleFloats.Proofs.Real use of_abs_le, rat-mul, rat-sub
+from RattleFloats.Proofs.Real use of_abs_le, rat-mul, rat-sub, rat_pos, ≤_antisymm as ≤_antisymmℝ
 from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
 from reals.Field.CompleteField use rat
 from reals.Field.FieldLaws use rat-pos
@@ -240,6 +240,13 @@ plain_joint-cover-returns-clause-covers k r is =
 
 -- ---- The least time
 
+-- The ramp has one time.
+pub one_time : (p : plain_check-Plain) → Sane p → (S T : ℝ) → Plain-Quick S (request p) → Plain-Quick T (request p) → S ≡ T
+one_time p s S T a b =
+    let up : 𝟘 < val p.a = lin s.1.1.0 (reify atom) unfold follows in tt in
+    ≤_antisymmℝ S T (O.mul_cancel RL.ℝ_algebra S T (real (val p.a)) (rat_pos _ up) (RL.lin (RL.◌&◌ (RL.of_≡ a) (RL.of_≡ b)) (reify RL.atom) unfold RL.follows in tt))
+      (O.mul_cancel RL.ℝ_algebra T S (real (val p.a)) (rat_pos _ up) (RL.lin (RL.◌&◌ (RL.of_≡ a) (RL.of_≡ b)) (reify RL.atom) unfold RL.follows in tt))
+
 pub plain_joint-certify-returns-clause-bound {𝓁} : plain_joint-certify-returns-clause-bound-goal {𝓁}
 plain_joint-certify-returns-clause-bound k r is =
     let peak = k.in_ok-peak.field-0 in
@@ -253,10 +260,20 @@ plain_joint-certify-returns-clause-bound k r is =
           let near : C.◌≤◌ (C.abs (C.◌-◌ (real t) T)) (real (part 56 * t)) =
               RL.lin (RL.◌&◌ (RL.◌&◌ about a) (RL.◌&◌ b (RL.of_≡ (rat-mul (part 56) t)))) (reify RL.atom) unfold RL.follows in tt in
           subst (λ (r : Float × Bool). Plain-Bound k.args.p.now r.0) (ok-pair (sym way.value-is ∙ is))
-            (late, λ T' can. later way.in-Some.field-0 T T' (elim least [
-              | inl fastest ↦ fastest.1 T' can
-              | inr soonest ↦ soonest _ T' can
-            ]) (covers T near))
+            (late, λ T' may. elim may [
+              | inl can ↦ later way.in-Some.field-0 T T' (elim least [
+                  | inl fastest ↦ fastest.1 T' can
+                  | inr soonest ↦ soonest _ T' can
+                ]) (covers T near)
+              | inr (quick, ends) ↦ elim (k.least-peak.ensures.told peak refl k.in_ok-peak.is) [
+                  | inr away ↦ absurd (away ends)
+                  | inl (S, is-quick, about) ↦
+                      let (a, b) = of_abs_le _ _ about in
+                      let near : C.◌≤◌ (C.abs (C.◌-◌ (real t) S)) (real (part 56 * t)) =
+                          RL.lin (RL.◌&◌ (RL.◌&◌ about a) (RL.◌&◌ b (RL.of_≡ (rat-mul (part 56) t)))) (reify RL.atom) unfold RL.follows in tt in
+                      subst (After way.in-Some.field-0) (one_time k.args.p.now k.requires S T' is-quick quick) (covers S near)
+                ]
+            ])
     ]
 
 -- ---- The speed

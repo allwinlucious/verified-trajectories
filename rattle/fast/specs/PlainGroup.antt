@@ -6,15 +6,15 @@ from native.List use get_elem?
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, true, ◌≡◌
 from Rattle.fast.specs.Group use After, Answered, Is-late, Passed, Together
 from Rattle.fast.specs.Plain use request, Sane
-from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks
+from Rattle.fast.specs.PlainClause use About, Plain-Ask, Plain-Asks
 from Rattle.fast.types use plain-Joint, plain_check-Plain, plain_joint-Left, plain_joint-Turn
-from Rattle.pairs.specs use exact, Normal, Pair, part, size, Within
+from Rattle.pairs.specs use exact, Normal, Pair, part, power, size, Within
 from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.velocity_state.specs.Motion use Changes
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
-from std.Logic use Lift
+from std.Logic use Lift, ◌⊎◌
 from reals.Rational.Rat use ℚ, 𝟘, nat, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 
 abbrev pub Plain-Wants : plain-Joint → Plain-Ask → Type 0
@@ -23,6 +23,20 @@ Plain-Wants x q = (x.mode ≡ 0) × (x.control ≡ 0) × Plain-Asks x.current x.
 -- The way counts exactly.
 abbrev pub Plain-Can : ℝ → Plain-Ask → Type 1
 Plain-Can T q = Changes (real q.d) (real q.u) (real q.w) (real q.v) (real q.a) T
+
+-- The shortest motion of all to the target's speed is one ramp at the full acceleration. It takes the time T.
+abbrev pub Plain-Quick : ℝ → Plain-Ask → Type 1
+Plain-Quick T q = C.◌*◌ (real q.a) T ≡ real (size (q.w - q.u))
+
+-- What it misses of the target is within the table's row, as `Plain-Drives` has it. Both sides are times the acceleration.
+abbrev pub Plain-Near : Plain-Ask → Type 0
+Plain-Near q =
+    let c = size (q.w - q.u) in
+    size ((1 // 2) * ((q.u + q.w) * c) - q.a * q.d) ≤ part 53 * (nat 2 * c + size q.u + size q.w) * c
+
+-- The times that a joint may take: those of the motions to its target, and that of the ramp where it ends there.
+abbrev pub Plain-May : ℝ → Plain-Ask → Type 1
+Plain-May T q = Plain-Can T q ⊎ (Plain-Quick T q × Plain-Near q)
 
 -- The speed w is reached at the full acceleration in t1, held for t2, and left at the full acceleration in t3. The three times are not
 -- negative and add up to T exactly, so the motion ends at the target's speed exactly. What it misses of the target is the table's row.
@@ -37,20 +51,35 @@ Plain-Drives t q m =
              ≤ part 53 * (nat 2 * size (w - q.u) + size q.u + size q.w) * T)))
 
 abbrev pub Plain-Group : List plain-Joint → List plain_joint-Turn → Float → Type 1
-Plain-Group = Together Plain-Wants Plain-Can Plain-Drives
+Plain-Group = Together Plain-Wants Plain-May Plain-Drives
 
 abbrev pub Plain-Group-Answers : List plain-Joint → List plain_joint-Turn → Type 1
 Plain-Group-Answers = Answered Plain-Group
 
 -- ---- What the steps promise each other. p is a request as the program holds it.
 
--- From the time t on, every motion of the joint takes longer than each float before s.
+-- From the time t on, every time that the joint may take is past each float before s.
 abbrev pub Plain-Skips : plain_check-Plain → (t s : Float) → Type 1
-Plain-Skips p t s = (T : ℝ) → Plain-Can T (request p) → After t T → After s T
+Plain-Skips p t s = (T : ℝ) → Plain-May T (request p) → After t T → After s T
 
--- Every motion of the joint does.
+-- Every time that the joint may take is.
 abbrev pub Plain-Bound : plain_check-Plain → Float → Type 1
-Plain-Bound p s = Is-late s × ((T : ℝ) → Plain-Can T (request p) → After s T)
+Plain-Bound p s = Is-late s × ((T : ℝ) → Plain-May T (request p) → After s T)
+
+-- The time of the ramp is over at the number t.
+abbrev pub Plain-Over : plain_check-Plain → Float → Type 1
+Plain-Over p t = (T : ℝ) → Plain-Quick T (request p) → C.◌≤◌ T (real (val t))
+
+-- The pair is the time of the ramp, or the ramp does not end at the target.
+abbrev pub Plain-Told : plain_check-Plain → Pair → Type 1
+Plain-Told p t = ◌⊎◌ {1, 0} ((T : ℝ) × Plain-Quick T (request p) × About (part 57) T (exact t)) (¬ (Plain-Near (request p)))
+
+-- No less than the row for the ramp, times the acceleration, but for what underflows.
+abbrev pub Plain-Room : plain_check-Plain → Float → Type 0
+Plain-Room p r =
+    let q = request p in
+    let c = size (q.w - q.u) in
+    IsFinite r × (𝟘 ≤ val r + part 900) × (val r ≤ power 900) × ((nat 1 + part 20) * (part 53 * (nat 2 * c + size q.u + size q.w) * c) - part 900 ≤ val r)
 
 -- A joint at the speed w between its ramps, in the time t.
 abbrev pub Plain-Arrives : plain_check-Plain → Float → Float → Type 1
@@ -115,7 +144,7 @@ Plain-Sane ps n = (i : ℕ) (p : plain_check-Plain) → i <ℕ n → get_elem? p
 
 -- No common time of the first n joints is before t.
 abbrev pub Plain-Passed : List plain_check-Plain → ℕ → Float → Type 1
-Plain-Passed ps n t = Is-late t × Passed Plain-Can n (plain-ask ps) t
+Plain-Passed ps n t = Is-late t × Passed Plain-May n (plain-ask ps) t
 
 -- The first n joints have turns for the time t.
 abbrev pub Plain-Driven : List plain_check-Plain → ℕ → Float → List plain_joint-Turn → Type 1
