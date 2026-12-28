@@ -1202,10 +1202,22 @@ pub fn turned(back: bool, q: &Row) -> Row
     if back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { *q }
 }
 
+/// Whether the start and the target are at rest, so that nothing jumps.
+#[inline(always)]
+fn rests(start: &State, target: &State) -> bool
+    ensures moves {
+        result ≡ false → specs.Finite start.now → specs.Finite target.now
+        → ¬ ((specs.val start.now.v ≡ specs.nought) × (specs.val start.now.a ≡ specs.nought) × (specs.val target.now.v ≡ specs.nought) × (specs.val target.now.a ≡ specs.nought))
+    }
+{
+    (start.v == 0.0) & (start.a == 0.0) & (target.v == 0.0) & (target.a == 0.0)
+}
+
 /// Whether this is the fastest motion. `root` is a hint: any other only makes the answer no.
 pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, root: &Root, q: &Row) -> bool
     where l >= 1, logic l
-    ensures right { result ≡ true → specs.Answers start.now target.now limits.now down q.now }
+    ensures lands { result ≡ true → specs.Answers-land specs.table start.now target.now limits.now down q.now }
+    ensures unbeaten { result ≡ true → specs.Answers-unbeaten specs.table start.now target.now limits.now down q.now }
 {
     let Ok(s) = accept(start, target, limits, false) else {
         return false;
@@ -1216,7 +1228,7 @@ pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool
     }
     let time = if at.ends != 0 { ends(&s, &v, &at) } else { least(&s, &v, &at, root) };
     match time {
-        Some(time) => faults(&s, &v, time, &turned(v.back, q), at.ends != 0) == 0,
+        Some(time) => faults(&s, &v, time, &turned(v.back, q), (at.ends != 0) & !rests(start, target)) == 0,
         None => false,
     }
 }
