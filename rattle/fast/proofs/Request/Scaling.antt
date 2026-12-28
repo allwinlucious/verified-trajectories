@@ -1,0 +1,247 @@
+-- A pair times a power of two.
+from RattleGenerated.Prelude use ThisTarget
+mod Scaling ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.fast.crate.needs use twice-scale-quick_two_sum-requires-goal, twice-scale-returns-clause-near-goal
+from Rattle.fast.crate.proofs.PlainBase use bits, less, not_less
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Lemmas.Floats use both, eta, operand, high_near, off, plain, settled, sizes, times, triangle, u, wide
+from Rattle.fast.specs.Steps use Doubles, Large
+from Rattle.pairs.specs use exact, IsFinite, Normal, Pair, part, power
+from Rattle.ramps.specs use size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, canonicalize, Float, rounded
+from RattleFloats.Proofs.ErrorFree use Good, mul_good
+from RattleFloats.Proofs.Exact use fl-val, fl_of_Multiple, Multiple, Multiple_scaled, Multiple-add, Short_scaled, val_steps, val_units
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Proofs.Held use abs_cases
+from RattleFloats.Proofs.Results use fl_doubled
+from RattleFloats.Proofs.Rounding use abs-fl, fl-neg, fl_error_in_binade, fl_mono, reach, reach-zero, step-suc
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, least_normal, step, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A product rounded once.
+pub product_is : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y) → abs (val x * val y) ≤ power 1000
+    → Good r × (val r ≡ fl binary64 (val x * val y))
+product_is x y r X Y is most =
+    let it = mul_good x y X Y (lin (most & wide) (reify atom) unfold follows in tt) in
+    subst (λ z. Good z × (val z ≡ fl binary64 (val x * val y))) (sym (settled r _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) it.0)) it
+
+-- ---- Half of a float, twice a sum of floats
+
+sign_of : (y c : ℚ) → abs y ≡ c → (y ≡ c) ⊎ (y ≡ neg c)
+sign_of y c is = elim (abs_cases y) [
+    | inl (_, e) ↦ inl (sym e ∙ is)
+    | inr (_, e) ↦ inr (lin (e & is) (reify atom) unfold follows in tt)
+  ]
+
+abbrev Halves : ℚ → ℚ → Type 0
+Halves x p = (abs (fl binary64 p - p) ≤ eta) × ((x ≡ 𝟘) ⊎ (part 900 ≤ abs x) → fl binary64 p ≡ p)
+
+half_of : (x : Float) → Good x → Halves (val x) (val x * 1 // 2)
+half_of x X = let (j, whole, short) = val_steps binary64 x X.1 X.0 in by j whole short
+  where
+    c : ℚ
+    c = 1 // 2
+    size_is : abs (val x * c) ≡ abs (val x) * c
+    size_is = O.abs-mul ℚ_algebra (val x) c ∙ ap (λ z. abs (val x) * z) (plain c (lin tt (reify atom) unfold follows in tt))
+    by : (j : ℕ) → Multiple binary64 j (val x) → abs (val x) < reach binary64 j → Halves (val x) (val x * c)
+    by zero whole short =
+        let (up, down) = fl_error_in_binade binary64 0 (val x * c) (lin (short & size_is & sizes (val x)) (reify atom) unfold follows in tt) in
+        (both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt), λ sort. elim sort [
+          | inl none ↦
+              let is : val x * c ≡ 𝟘 = lin (multiple c none) (reify atom) unfold follows in tt in
+              rw is (fl_of_Multiple binary64 0 𝟘 (0, 0, lin tt (reify atom) unfold follows in tt) (lin (plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt))
+          | inr some ↦ absurd (lin (some & short) (reify atom) unfold follows in tt)
+        ])
+    by (suc i) whole short =
+        let moved : step binary64 (suc i) * c ≡ step binary64 i = lin (multiple c (step-suc binary64 i)) (reify atom) unfold follows in tt in
+        let is = fl_of_Multiple binary64 i (val x * c) (Multiple_scaled binary64 i (suc i) (val x) c moved whole)
+          (Short_scaled binary64 i (suc i) (val x) c (lin tt (reify atom) unfold follows in tt) (lin moved (reify atom) unfold follows in tt) short) in
+        let none : fl binary64 (val x * c) - val x * c ≡ 𝟘 = lin is (reify atom) unfold follows in tt in
+        (lin (ap abs none & plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt, λ _. is)
+
+pub halved : (x : Float) (y : ℚ) → Good x → abs y ≡ 1 // 2 → Halves (val x) (val x * y)
+halved x y X is = elim (sign_of y _ is) [
+    | inl e ↦ rw e (half_of x X)
+    | inr e ↦
+        let p = val x * 1 // 2 in
+        let turn : val x * y ≡ neg p = lin (multiple (val x) e) (reify atom) unfold follows in tt in
+        let (near, whole) = half_of x X in
+        let back : neg (fl binary64 p) - neg p ≡ neg (fl binary64 p - p) = ring (reify atom) unfold alike in tt in
+        rw (turn, fl-neg binary64 p) (lin (ap abs back & O.abs-neg ℚ_algebra (fl binary64 p - p) & near) (reify atom) unfold follows in tt, λ sort. ap neg (whole sort))
+  ]
+
+double : (x : ℚ) → Multiple binary64 0 x → Multiple binary64 0 (nat 2 * x)
+double x whole = subst (Multiple binary64 0) {x = x + x} (ring (reify atom) unfold alike in tt) (Multiple-add binary64 0 x x whole whole)
+
+twice_fl : (x : ℚ) → Multiple binary64 0 x → fl binary64 (nat 2 * x) ≡ nat 2 * fl binary64 x
+twice_fl x whole = elim (≤_dec (least_normal binary64) (abs x)) [
+    | inl normal ↦ fl_doubled binary64 1 x normal
+    | inr small ↦
+        let edge = reach-zero binary64 in
+        let once = fl_of_Multiple binary64 0 x whole (lin (small & edge & sizes x) (reify atom) unfold follows in tt) in
+        let size_is : abs (nat 2 * x) ≡ nat 2 * abs x = O.abs-mul ℚ_algebra (nat 2) x ∙ ap (λ z. z * abs x) (plain (nat 2) (lin tt (reify atom) unfold follows in tt)) in
+        fl_of_Multiple binary64 0 (nat 2 * x) (double x whole) (lin (small & edge & size_is) (reify atom) unfold follows in tt) ∙ ap (λ z. nat 2 * z) (sym once)
+  ]
+
+pub raised_fl : (x y : ℚ) → Multiple binary64 0 x → (abs y ≡ 2 // 1) ⊎ (abs y ≡ 4 // 1) → fl binary64 (x * y) ≡ fl binary64 x * y
+raised_fl x y whole sort = elim sort [
+    | inl two ↦ signed (nat 2) (lin two (reify atom) unfold follows in tt) (twice_fl x whole)
+    | inr four ↦
+        let is : nat 4 * x ≡ nat 2 * (nat 2 * x) = ring (reify atom) unfold alike in tt in
+        signed (nat 4) (lin four (reify atom) unfold follows in tt)
+          (lin (ap (fl binary64) is & twice_fl (nat 2 * x) (double x whole) & twice_fl x whole) (reify atom) unfold follows in tt)
+  ]
+  where
+    signed : (c : ℚ) → abs y ≡ c → fl binary64 (c * x) ≡ c * fl binary64 x → fl binary64 (x * y) ≡ fl binary64 x * y
+    signed c is it = elim (sign_of y c is) [
+        | inl e ↦
+            let turn : x * y ≡ c * x = lin (multiple x e) (reify atom) unfold follows in tt in
+            lin (ap (fl binary64) turn & it & multiple (fl binary64 x) e) (reify atom) unfold follows in tt
+        | inr e ↦
+            let turn : x * y ≡ neg (c * x) = lin (multiple x e) (reify atom) unfold follows in tt in
+            lin (ap (fl binary64) turn & fl-neg binary64 (c * x) & it & multiple (fl binary64 x) e) (reify atom) unfold follows in tt
+      ]
+
+-- ---- The pair
+
+one_is : val (bits 4607182418800017408) ≡ nat 1
+one_is = unfold val computes in refl
+
+-- The second float of a normal pair is not past the first.
+pub low_most : (h l : Float) → Good h → Good l → val h ≡ fl binary64 (val h + val l) → abs (val l) ≤ part 52 * abs (val h)
+low_most h l H L is =
+    let x = val h + val l in
+    let near = high_near h l H L is in
+    let apart : val h - x ≡ neg (val l) = ring (reify atom) unfold alike in tt in
+    lin (near & ap abs apart & O.abs-neg ℚ_algebra (val l) & triangle (val h) (val l) & sizes (val h) & sizes (val l)) (reify atom) unfold follows in tt
+
+pub low_first : (h l : Float) (e : ℚ) → Good h → Good l → val h ≡ fl binary64 (val h + val l) → abs (val h + val l) ≤ e → (abs (val h) ≤ nat 2 * e) × (abs (val l) ≤ e)
+low_first h l e H L is most =
+    let x = val h + val l in
+    let near = high_near h l H L is in
+    let whole : (val h - x) + x ≡ val h = ring (reify atom) unfold alike in tt in
+    let apart : val h - x ≡ neg (val l) = ring (reify atom) unfold alike in tt in
+    (lin (near & ap abs whole & triangle (val h - x) x & most & sizes x) (reify atom) unfold follows in tt,
+      lin (near & ap abs apart & O.abs-neg ℚ_algebra (val l) & most & sizes x) (reify atom) unfold follows in tt)
+
+mod _ (h l by a b : Float) (H : Good h) (L : Good l) (B : Good by) (is : val h ≡ fl binary64 (val h + val l)) (most : abs (val h + val l) ≤ power 990)
+    (by_most : abs (val by) ≤ nat 4)
+    (first : canonicalize a ≡ F.mul binary64 (rounded binary64 h) (rounded binary64 by)) (second : canonicalize b ≡ F.mul binary64 (rounded binary64 l) (rounded binary64 by)) where
+  pub high_is : Good a × (val a ≡ fl binary64 (val h * val by))
+  high_is = product_is h by a H B first (lin (times (val h) (val by) _ _ (low_first h l _ H L is most).0 by_most) (reify atom) unfold follows in tt)
+
+  pub low_is : Good b × (val b ≡ fl binary64 (val l * val by))
+  low_is = product_is l by b L B second (lin (times (val l) (val by) _ _ (low_first h l _ H L is most).1 by_most) (reify atom) unfold follows in tt)
+
+  pub under : abs (val b) ≤ abs (val a)
+  under =
+      let smaller : abs (val l) ≤ abs (val h) = lin (low_most h l H L is & sizes (val h)) (reify atom) unfold follows in tt in
+      let less_ : abs (val l * val by) ≤ abs (val h * val by) =
+        lin (O.abs-mul ℚ_algebra (val l) (val by) & O.abs-mul ℚ_algebra (val h) (val by) & smaller ✕ (sizes (val by)).2)
+          (reify atom) unfold follows in tt in
+      lin (ap abs low_is.1 & ap abs high_is.1 & abs-fl binary64 (val l * val by) & abs-fl binary64 (val h * val by) & fl_mono binary64 _ _ less_) (reify atom) unfold follows in tt
+
+  pub high_most : abs (val a) ≤ power 1000
+  high_most =
+      let p = val h * val by in
+      let small = times (val h) (val by) _ _ (low_first h l _ H L is most).0 by_most in
+      let whole : (fl binary64 p - p) + p ≡ fl binary64 p = ring (reify atom) unfold alike in tt in
+      lin (ap abs high_is.1 & ap abs whole & triangle (fl binary64 p - p) p & off p & small) (reify atom) unfold follows in tt
+
+abbrev Sorts : ℚ → Type 0
+Sorts y = (abs y ≡ 1 // 2) ⊎ ((abs y ≡ 2 // 1) ⊎ (abs y ≡ 4 // 1))
+
+sorts : (by : Float) → Doubles by → Sorts (val by)
+sorts by (_, it) = elim it [
+    | inl half ↦ inl (sym (same (val by)) ∙ half)
+    | inr (inl two) ↦ inr (inl (sym (same (val by)) ∙ two))
+    | inr (inr four) ↦ inr (inr (sym (same (val by)) ∙ four))
+  ]
+
+four_most : (y : ℚ) → Sorts y → abs y ≤ nat 4
+four_most y (inl it) = lin it (reify atom) unfold follows in tt
+four_most y (inr (inl it)) = lin it (reify atom) unfold follows in tt
+four_most y (inr (inr it)) = lin it (reify atom) unfold follows in tt
+
+pub twice-scale-quick_two_sum-requires {𝓁} : twice-scale-quick_two_sum-requires-goal {𝓁}
+twice-scale-quick_two_sum-requires k =
+    let h = k.fields_of-x.high in
+    let l = k.fields_of-x.low in
+    let by = k.args.by in
+    let (N_, most) = subst (λ z. Normal z × (abs (exact z) ≤ power 990)) k.fields_of-x.is k.requires.0 in
+    let H : Good h = (N_.0, k.ranges-fields_of-x.x-high.0) in
+    let L : Good l = (N_.1, k.ranges-fields_of-x.x-low.0) in
+    let B : Good by = (k.requires.1.0, k.ranges.by.0) in
+    let bm = four_most _ (sorts by k.requires.1) in
+    let (A_, a_is) = high_is h l by k.mul.result k.mul-2.result H L B N_.2 most bm k.mul.ensures.value k.mul-2.ensures.value in
+    let (B_, _) = low_is h l by k.mul.result k.mul-2.result H L B N_.2 most bm k.mul.ensures.value k.mul-2.ensures.value in
+    let le = under h l by k.mul.result k.mul-2.result H L B N_.2 most bm k.mul.ensures.value k.mul-2.ensures.value in
+    let am = high_most h l by k.mul.result k.mul-2.result H L B N_.2 most bm k.mul.ensures.value k.mul-2.ensures.value in
+    ((A_.0, am), (B_.0, lin (le & am) (reify atom) unfold follows in tt), inl le)
+
+pub twice-scale-returns-clause-near {𝓁} : twice-scale-returns-clause-near-goal {𝓁}
+twice-scale-returns-clause-near k =
+    let h = k.fields_of-x.high in
+    let l = k.fields_of-x.low in
+    let by = k.args.by in
+    let y = val by in
+    let (N_, most) = subst (λ z. Normal z × (abs (exact z) ≤ power 990)) k.fields_of-x.is k.requires.0 in
+    let H : Good h = (N_.0, k.ranges-fields_of-x.x-high.0) in
+    let L : Good l = (N_.1, k.ranges-fields_of-x.x-low.0) in
+    let B : Good by = (k.requires.1.0, k.ranges.by.0) in
+    let sort = sorts by k.requires.1 in
+    let bm = four_most _ sort in
+    let (A_, a_is) = high_is h l by k.mul.result k.mul-2.result H L B N_.2 most bm k.mul.ensures.value k.mul-2.ensures.value in
+    let (B_, b_is) = low_is h l by k.mul.result k.mul-2.result H L B N_.2 most bm k.mul.ensures.value k.mul-2.ensures.value in
+    let a = val k.mul.result in
+    let b = val k.mul-2.result in
+    let x_is : exact k.args.x ≡ val h + val l = ap exact k.fields_of-x.is in
+    let (Af, af) = abs_val by B.0 in
+    let size_is : val k.abs.result ≡ abs y = ap val k.abs.ensures.value ∙ af in
+    let S_ : IsFinite k.abs.result = subst IsFinite (sym k.abs.ensures.value) Af in
+    elim k.if-abs-lt.branch [
+      | inl way ↦
+          let small : abs y < nat 1 = lin (less k.abs.result (bits 4607182418800017408) S_ tt way.if-abs-lt.is & size_is & one_is) (reify atom) unfold follows in tt in
+          elim sort [
+            | inr big ↦ absurd (elim big [ inl two ↦ lin (two & small) (reify atom) unfold follows in tt | inr four ↦ lin (four & small) (reify atom) unfold follows in tt ])
+            | inl half ↦
+                let (hn, hx) = halved h y H half in
+                let (ln, lx) = halved l y L half in
+                let (R_, r_is) = way.quick_two_sum.ensures.sum in
+                let gap : exact way.quick_two_sum.result - exact k.args.x * y ≡ (fl binary64 (val h * y) - val h * y) + (fl binary64 (val l * y) - val l * y) =
+                  lin (r_is & a_is & b_is & multiple y x_is) (reify atom) unfold follows in tt in
+                rw way.value-is ((R_, lin (same (exact way.quick_two_sum.result - exact k.args.x * y) & ap abs gap
+                    & triangle (fl binary64 (val h * y) - val h * y) (fl binary64 (val l * y) - val l * y) & hn & ln) (reify atom) unfold follows in tt),
+                  λ large.
+                    let (none_, sized) = subst Large k.fields_of-x.is large in
+                    let hs : (val h ≡ 𝟘) ⊎ (part 900 ≤ abs (val h)) = elim sized [ inl z ↦ inl z | inr m ↦ inr (lin (m & same (val h)) (reify atom) unfold follows in tt) ] in
+                    lin (gap & hx hs & lx (inl none_)) (reify atom) unfold follows in tt)
+          ]
+      | inr way ↦
+          let big : nat 1 ≤ abs y = lin (not_less k.abs.result (bits 4607182418800017408) S_ tt way.if-abs-lt.is & size_is & one_is) (reify atom) unfold follows in tt in
+          elim sort [
+            | inl half ↦ absurd (lin (half & big) (reify atom) unfold follows in tt)
+            | inr more ↦
+                let hu = val_units binary64 h H.1 H.0 in
+                let lu = val_units binary64 l L.1 L.0 in
+                let a_whole : a ≡ val h * y = a_is ∙ raised_fl (val h) y hu more ∙ ap (λ z. z * y) (fl-val binary64 h H.1 H.0) in
+                let b_whole : b ≡ val l * y = b_is ∙ raised_fl (val l) y lu more ∙ ap (λ z. z * y) (fl-val binary64 l L.1 L.0) in
+                let sum : a + b ≡ (val h + val l) * y = lin (a_whole & b_whole) (reify atom) unfold follows in tt in
+                let normal : a ≡ fl binary64 (a + b) =
+                  lin (a_whole & multiple y N_.2 & ap (fl binary64) sum & raised_fl (val h + val l) y (Multiple-add binary64 0 (val h) (val l) hu lu) more)
+                    (reify atom) unfold follows in tt in
+                let whole : a + b ≡ exact k.args.x * y = lin (sum & multiple y x_is) (reify atom) unfold follows in tt in
+                let none_ : a + b - exact k.args.x * y ≡ 𝟘 = lin whole (reify atom) unfold follows in tt in
+                rw way.value-is (((A_.0, B_.0, normal), lin (same (a + b - exact k.args.x * y) & ap abs none_ & plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt),
+                  λ _. whole)
+          ]
+    ]
