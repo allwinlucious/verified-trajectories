@@ -7,6 +7,7 @@ from Rattle.fast.crate.needs use
     plain_joint-cover-by-requires-goal,
     plain_joint-cover-returns-clause-covers-goal,
     plain_joint-cover-returns-then-high-eq0-clause-covers-goal,
+    plain_joint-not_less-returns-clause-less-goal,
     plain_joint-not_less-returns-clause-more-goal,
     plain_joint-speed-arrives-else-arrives-requires-goal,
     plain_joint-speed-arrives-else-sound-requires-goal,
@@ -18,7 +19,7 @@ from Rattle.fast.crate.needs use
     plain_joint-speed-left-requires-goal,
     plain_joint-strays-arrives-requires-goal,
     plain_joint-strays-left-r-requires-goal
-from Rattle.fast.crate.proofs.GroupBase use apart, next, same_size
+from Rattle.fast.crate.proofs.GroupBase use apart, next, same_size, to_true
 from Rattle.fast.crate.proofs.PlainBase use Open, Word, and_true, bits, both, less, most, no, none, not_less, or_true, parts, plain, same, sizes, u
 from Rattle.fast.crate.proofs.PlainAccept use upto
 from Rattle.fast.crate.proofs.PlainGroup use ok-injective, subst2
@@ -34,6 +35,7 @@ use Rattle.fast.specs.Steps as S
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, of_bits, to_bits
 from RattleFloats.Proofs.ErrorFree use Good, Held-val
+from RattleFloats.Proofs.FloatOps use eq_iff, le_iff
 from RattleFloats.Proofs.Held use fl_nearest
 from RattleFloats.Proofs.Real use of_abs_le, rat-mul, rat-sub
 from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
@@ -65,6 +67,24 @@ ok-no a n bad = grind only (bad)
 
 -- ---- Comparisons
 
+or_false : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+or_false false false _ = (refl, refl)
+or_false false true bad = absurd (false≢true (sym bad))
+or_false true _ bad = absurd (false≢true (sym bad))
+
+and_false : (a b : Bool) → a && b ≡ false → (a ≡ false) ⊎ (b ≡ false)
+and_false false _ _ = inl refl
+and_false true b is = inr is
+
+true≢false : true ≡ false → ⊥
+true≢false bad = false≢true (sym bad)
+
+equal : (a b : Float) (A : IsFinite a) (B : IsFinite b) → val a ≡ val b → F.eq a b ≡ true
+equal a b A B is = to_true _ ((eq_iff _ _ A B).1 is)
+
+below : (a b : Float) (A : IsFinite a) (B : IsFinite b) → F.le b a ≡ false → val b ≤ val a → ⊥
+below a b A B no on = false≢true (sym no ∙ to_true _ ((le_iff _ _ B A).1 on))
+
 pub plain_joint-not_less-returns-clause-more {𝓁} : plain_joint-not_less-returns-clause-more-goal {𝓁}
 plain_joint-not_less-returns-clause-more k ok =
     let x = k.args.x in
@@ -85,6 +105,20 @@ plain_joint-not_less-returns-clause-more k ok =
           lin (same _ _ X.0 Y.0 one & most _ _ Y.1 X.1 two) (reify atom) unfold follows in tt
     ] in
     subst2 (λ a b. exact b ≤ exact a) (sym k.fields_of-x.is) (sym k.fields_of-y.is) goal
+
+pub plain_joint-not_less-returns-clause-less {𝓁} : plain_joint-not_less-returns-clause-less-goal {𝓁}
+plain_joint-not_less-returns-clause-less k bad =
+    let X = subst Normal k.fields_of-x.is k.requires.0 in
+    let Y = subst Normal k.fields_of-y.is k.requires.1 in
+    let xh = k.fields_of-x.high in
+    let yh = k.fields_of-y.high in
+    let (one, two) = or_false _ _ bad in
+    let order = not_less yh xh Y.0 X.0 one in
+    let goal : exact (xh, k.fields_of-x.low) < exact (yh, k.fields_of-y.low) = elim (and_false _ _ two) [
+      | inl other ↦ λ back. absurd (true≢false (sym (equal xh yh X.0 Y.0 (≤_antisymm _ _ order (lin (X.2 & Y.2 & fl_mono binary64 _ _ back) (reify atom) unfold follows in tt))) ∙ other))
+      | inr lower ↦ λ back. below k.fields_of-x.low k.fields_of-y.low X.1 Y.1 lower (lin (order & back) (reify atom) unfold follows in tt)
+    ] in
+    subst2 (λ a b. exact a < exact b) (sym k.fields_of-x.is) (sym k.fields_of-y.is) goal
 
 pub to_sizes : {x : Float} → S.Sized-float x → Sizes x
 to_sizes {x} (X, sized) =
@@ -111,7 +145,7 @@ from_near x X near =
     let (_, up) = of_abs_le _ _ near in
     RL.lin (RL.◌&◌ up (RL.of_≡ (rat-sub x (part 56 * x)))) (reify RL.atom) unfold RL.follows in tt
 
-strictly : (n y : ℚ) (X : ℝ) → n < y → C.◌≤◌ (real y) X → C.◌<◌ (real n) X
+pub strictly : (n y : ℚ) (X : ℝ) → n < y → C.◌≤◌ (real y) X → C.◌<◌ (real n) X
 strictly n y X below up =
     less_by (rat 𝟘) (real (y - n)) (real n) X (rat-pos ℝ (y - n) (lin below (reify atom) unfold follows in tt))
       (RL.lin (RL.◌&◌ up (RL.of_≡ (rat-sub y n))) (reify RL.atom) unfold RL.follows in tt)
