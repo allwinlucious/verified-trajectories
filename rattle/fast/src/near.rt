@@ -76,6 +76,11 @@ fn better(s: &Sums, v: &View, row: Row, best: Option<Found>) -> Option<Found> {
     if (broken == 0) || ((broken | LANDS | JOINS) == LANDS | JOINS && within(s, v, &row)) { Some(new) } else { best }
 }
 
+/// The view with the change of the speed from twice the digits: between large accelerations it is the small difference of two doubles.
+pub fn sharp(s: &Sums, v: &View) -> View {
+    View { e: max(exact(s, v).e.high, 0.0), ..*v }
+}
+
 /// The motion of the last peak y: from the exact change of the speed, for what doubles lose of it moves the end by more than the row.
 fn level(s: &Sums, v: &View, y: f64) -> Row {
     let square = exact(s, v).e.high + y * y;
@@ -165,7 +170,8 @@ fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, e: &Exact, v: &View, gro
     // The shorter ones are on the side of `low`: the last that is still allowed, if it is shorter by more than the tolerance.
     let short = row(mid);
     let long = taken(&short).high - (v.b - v.f);
-    if !(taken(&short).high - taken(&row(low)).high > 1e-12 * long) {
+    // Joints of a group may only just meet, so there the first time counts to the last number.
+    if !group && !(taken(&short).high - taken(&row(low)).high > 1e-12 * long) {
         return [Some(short), None];
     }
     let past = |x: f64| {
@@ -328,6 +334,7 @@ fn fastest(t: &Sums) -> Option<Found> {
     if (at.why != 0) | (at.ends != 0) {
         return None;
     }
+    let v = sharp(t, &v);
     let mut root = guess(&v, t.speed.high, &at);
     let mut time = least(t, &v, &at, &root);
     if time.is_none() {
@@ -378,7 +385,8 @@ fn off(e: &Exact, q: &Row) -> (f64, f64, f64) {
 pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row {
     let mut best = *row;
     let mut miss = off(e, row);
-    let mut fine = false;
+    // What it had before the holds, if it is tried with them.
+    let mut plain = None;
     loop {
         let q = polished(v, &best, whole, miss.0, miss.1);
         let now = off(e, &q);
@@ -388,10 +396,13 @@ pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row {
         }
         // In a motion that is short beside its peaks a double says too little of them: then holds say the rest.
         let long = 2.0 * (best.p + best.z) + best.h + best.k + best.c - v.b + v.f;
-        if fine | (best.c > 0.0) | !(long < 0.05 * (best.p.abs() + best.z.abs())) {
+        if let Some((row, before)) = plain {
+            return if before < miss.2 { row } else { best };
+        }
+        if (best.c > 0.0) | !(long < 0.05 * (best.p.abs() + best.z.abs())) {
             return best;
         }
-        fine = true;
+        plain = Some((best, miss.2));
         // Not where the peak is the start's or the target's own acceleration.
         let (p, h) = split(two_prod(best.p, best.p), 0.0, if best.p < 0.0 { -1.0 } else { 1.0 }, v.cap);
         if (best.h == 0.0) & (p >= v.b) {
@@ -423,7 +434,7 @@ pub fn stretches(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 8] {
 fn closest(s: &Sums, t: &Sums) -> Option<Found> {
     let mut best: Option<Found> = None;
     for down in [false, true] {
-        let v = view(t, down);
+        let v = sharp(t, &view(t, down));
         let e = exact(t, &v);
         for at in stretches(t, &v, false).into_iter().flatten() {
             let mut root = guess(&v, t.speed.high, &at);

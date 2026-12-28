@@ -1,0 +1,103 @@
+-- A short motion with a jerk limit, given by the numbers of its phases.
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Motion use Motion, Piece
+from Rattle.position_jerk_general.specs.Lemmas.Pieces use link, single
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat_mono, rat_nonneg
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use computes, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ≤_antisymm
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ap, subst, ◌≡◌
+
+-- Equal numbers of which each is written in its own way: a comparison computes.
+abbrev pub Same : ℚ → ℚ → Type 0
+Same x y = (x ≤ y) × (y ≤ x)
+
+pub same : (x y : ℚ) → Same x y → x ≡ y
+same x y (up, down) = ≤_antisymm x y up down
+
+-- A phase of the jerk k and the length t, within the limits.
+abbrev pub Leg : (d u b w f v a j t k : ℚ) → Type 0
+Leg d u b w f v a j t k =
+    (𝟘 ≤ t) × (𝟘 ≤ j + k) × (k ≤ j) × (𝟘 ≤ a + b) × (b ≤ a) × (𝟘 ≤ a + f) × (f ≤ a) × (𝟘 ≤ v + u) × (u ≤ v) × (𝟘 ≤ v + w) × (w ≤ v)
+    × (((𝟘 ≤ b) × (𝟘 ≤ f)) ⊎ ((b ≤ 𝟘) × (f ≤ 𝟘)))
+    × Same (b + k * t) f × Same (u + b * t + (1 // 2) * (k * (t * t))) w × Same (u * t + (1 // 2) * (b * (t * t)) + (1 // 6) * (k * (t * (t * t)))) d
+
+low : (x y : ℚ) → 𝟘 ≤ x + y → C.◌≤◌ (C.neg (real x)) (real y)
+low x y up = lin (rat_nonneg _ up & of_≡ (rat-add x y)) (reify atom) unfold follows in tt
+
+pub leg : (d u b w f v a j t k : ℚ) → Leg d u b w f v a j t k → Piece (real d) (real u) (real b) (real w) (real f) (real v) (real a) (real j) (real t)
+leg d u b w f v a j t k (t0, k1, k2, b1, b2, f1, f2, u1, u2, w1, w2, side, ef, ew, ed) =
+    let K = real k in
+    let B = real b in
+    let U = real u in
+    let R = real t in
+    let tt2 = of_≡ (rat-mul t t) in
+    let tt3 = of_≡ (rat-mul t (t * t)) & multiple R tt2 in
+    let bt = of_≡ (rat-mul b t) in
+    let ut = of_≡ (rat-mul u t) in
+    let kt = of_≡ (rat-mul k t) in
+    let bt2 = of_≡ (rat-mul b (t * t)) & multiple B tt2 in
+    let kt2 = of_≡ (rat-mul k (t * t)) & multiple K tt2 in
+    let kt3 = of_≡ (rat-mul k (t * (t * t))) & multiple K (of_≡ (rat-mul t (t * t))) & multiple (C.◌*◌ K R) tt2 in
+    let half = 1 // 2 in
+    let speed = of_≡ (rat-add (u + b * t) (half * (k * (t * t)))) & of_≡ (rat-add u (b * t)) & of_≡ (rat-mul half (k * (t * t))) in
+    let way = of_≡ (rat-add (u * t + half * (b * (t * t))) ((1 // 6) * (k * (t * (t * t))))) & of_≡ (rat-add (u * t) (half * (b * (t * t))))
+        & of_≡ (rat-mul half (b * (t * t))) & of_≡ (rat-mul (1 // 6) (k * (t * (t * t)))) in
+    (K, rat_nonneg t t0,
+     low j k k1, rat_mono _ _ k2,
+     low a b b1, rat_mono _ _ b2,
+     low a f f1, rat_mono _ _ f2,
+     low v u u1, rat_mono _ _ u2,
+     low v w w1, rat_mono _ _ w2,
+     elim side [ | inl (b0, f0) ↦ inl (rat_nonneg b b0, rat_nonneg f f0) | inr (b0, f0) ↦ inr (rat_mono _ _ b0, rat_mono _ _ f0) ],
+     to_≡ (lin (of_≡ (ap real (same _ _ ef)) & of_≡ (rat-add b (k * t)) & kt) (reify atom) unfold follows in tt),
+     to_≡ (lin (of_≡ (ap real (same _ _ ew)) & speed & bt & kt2) (reify atom) unfold follows in tt),
+     to_≡ (lin (of_≡ (ap real (same _ _ ed)) & way & ut & bt2 & kt3) (reify atom) unfold follows in tt))
+
+-- ---- Two motions, one after the other
+
+pub then : (x y u b r g w f v a j c t : ℝ) → Motion x u b r g v a j c → Motion y r g w f v a j t → Motion (C.◌+◌ x y) u b w f v a j (C.◌+◌ c t)
+then x y u b r g w f v a j c t first last =
+    link (C.◌+◌ x y) u b w f v a j (C.◌+◌ c t) c x r g first
+      (subst (λ z. Motion z r g w f v a j (C.◌-◌ (C.◌+◌ c t) c)) (to_≡ (lin tt (reify atom) unfold follows in tt))
+        (subst (Motion y r g w f v a j) (to_≡ (lin tt (reify atom) unfold follows in tt)) last))
+
+-- From the speed 1 up at the full jerk and back to no acceleration, a hair below the speed 1.01: 0.2 s.
+abbrev pub quick-way : ℝ
+quick-way = C.◌+◌ (real (74953598637642339333849890462034663924559168592535 // 748288838313422294120286634350736906063837462003712)) (real (75452457863182920157581184886030435775192471586035 // 748288838313422294120286634350736906063837462003712))
+
+abbrev pub quick-time : ℝ
+quick-time = C.◌+◌ (real (7205759403784605 // 72057594037927936)) (real (7205759403784605 // 72057594037927936))
+
+pub quick : Motion quick-way (real (1 // 1)) (real 𝟘) (real (5244219827120057894652893564226121 // 5192296858534827628530496329220096)) (real 𝟘) (real (10 // 1)) (real (10 // 1)) (real (1 // 1)) quick-time
+quick =
+    let p0 = single _ _ _ _ _ _ _ _ _ (leg (74953598637642339333849890462034663924559168592535 // 748288838313422294120286634350736906063837462003712) (1 // 1) 𝟘 (10436516685654885523183389893446217 // 10384593717069655257060992658440192) (7205759403784605 // 72057594037927936) (10 // 1) (10 // 1) (1 // 1) (7205759403784605 // 72057594037927936) (1 // 1)
+        (unfold computes in (tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, inl (tt, tt), (tt, tt), (tt, tt), (tt, tt)))) in
+    let p1 = single _ _ _ _ _ _ _ _ _ (leg (75452457863182920157581184886030435775192471586035 // 748288838313422294120286634350736906063837462003712) (10436516685654885523183389893446217 // 10384593717069655257060992658440192) (7205759403784605 // 72057594037927936) (5244219827120057894652893564226121 // 5192296858534827628530496329220096) 𝟘 (10 // 1) (10 // 1) (1 // 1) (7205759403784605 // 72057594037927936) (neg (1 // 1))
+        (unfold computes in (tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, inl (tt, tt), (tt, tt), (tt, tt), (tt, tt)))) in
+    then _ _ _ _ _ _ _ _ _ _ _ _ _ p0 p1
+
+-- The fastest motion of the second request, its times rounded up to numbers with 64 places: 0.017 s.
+abbrev pub quickest-way : ℝ
+quickest-way = C.◌+◌ (C.◌+◌ (C.◌+◌ (C.◌+◌ (real (neg (198653711497897420354130782789418147024882363904680703 // 107839786668602559178668060348078522694548577690162289924414440996864))) (real (neg (198653711497897420354130782789716536158489539894669051 // 107839786668602559178668060348078522694548577690162289924414440996864)))) (real (neg (1009308854048936506214786902088368024721421287508544448358451070757 // 107839786668602559178668060348078522694548577690162289924414440996864)))) (real (neg (1009269717807761967384142366748585767018395842039513515736478074661 // 107839786668602559178668060348078522694548577690162289924414440996864)))) (real (neg (1901390334655848593122744826331267224082446364896432565115856574529 // 161759680002903838768002090522117784041822866535243434886621661495296)))
+
+abbrev pub quickest-time : ℝ
+quickest-time = C.◌+◌ (C.◌+◌ (C.◌+◌ (C.◌+◌ (real (9291 // 9223372036854775808)) (real (9291 // 9223372036854775808))) (real (94411319033141859 // 18446744073709551616))) (real (94411319033141859 // 18446744073709551616))) (real (59287674882499469 // 9223372036854775808))
+
+pub quickest : Motion quickest-way (real (neg (8235779389462137 // 4503599627370496))) (real 𝟘) (real (neg (10690521476582022443817214334410054814707479268055 // 5846006549323611672814739330865132078623730171904))) (real (neg (7523029464419773 // 288230376151711744))) (real (8694184543862713 // 4503599627370496)) (real (3398289811321825 // 4503599627370496)) (real (4571704019063707 // 1125899906842624)) quickest-time
+quickest =
+    let p0 = single _ _ _ _ _ _ _ _ _ (leg (neg (198653711497897420354130782789418147024882363904680703 // 107839786668602559178668060348078522694548577690162289924414440996864)) (neg (8235779389462137 // 4503599627370496)) 𝟘 (neg (21381305725745067307515959830972698481507475180247 // 11692013098647223345629478661730264157247460343808)) (neg (2592503472006181 // 633825300114114700748351602688)) (8694184543862713 // 4503599627370496) (3398289811321825 // 4503599627370496) (4571704019063707 // 1125899906842624) (9291 // 9223372036854775808) (neg (2592503472006181 // 638472658354176))
+        (unfold computes in (tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, inr (tt, tt), (tt, tt), (tt, tt), (tt, tt)))) in
+    let p1 = single _ _ _ _ _ _ _ _ _ (leg (neg (198653711497897420354130782789716536158489539894669051 // 107839786668602559178668060348078522694548577690162289924414440996864)) (neg (21381305725745067307515959830972698481507475180247 // 11692013098647223345629478661730264157247460343808)) (neg (2592503472006181 // 633825300114114700748351602688)) (neg (10690652862872533653757979915498392715632942303959 // 5846006549323611672814739330865132078623730171904)) 𝟘 (8694184543862713 // 4503599627370496) (3398289811321825 // 4503599627370496) (4571704019063707 // 1125899906842624) (9291 // 9223372036854775808) (2592503472006181 // 638472658354176)
+        (unfold computes in (tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, inr (tt, tt), (tt, tt), (tt, tt), (tt, tt)))) in
+    let p2 = single _ _ _ _ _ _ _ _ _ (leg (neg (1009308854048936506214786902088368024721421287508544448358451070757 // 107839786668602559178668060348078522694548577690162289924414440996864)) (neg (10690652862872533653757979915498392715632942303959 // 5846006549323611672814739330865132078623730171904)) 𝟘 (neg (10690341966031122080811924646497328182832285928151 // 5846006549323611672814739330865132078623730171904)) (93592799887991 // 4503599627370496) (8694184543862713 // 4503599627370496) (3398289811321825 // 4503599627370496) (4571704019063707 // 1125899906842624) (94411319033141859 // 18446744073709551616) (383356108341211136 // 94411319033141859)
+        (unfold computes in (tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, inl (tt, tt), (tt, tt), (tt, tt), (tt, tt)))) in
+    let p3 = single _ _ _ _ _ _ _ _ _ (leg (neg (1009269717807761967384142366748585767018395842039513515736478074661 // 107839786668602559178668060348078522694548577690162289924414440996864)) (neg (10690341966031122080811924646497328182832285928151 // 5846006549323611672814739330865132078623730171904)) (93592799887991 // 4503599627370496) (neg (10690031069189710507865869377496263650031629552343 // 5846006549323611672814739330865132078623730171904)) 𝟘 (8694184543862713 // 4503599627370496) (3398289811321825 // 4503599627370496) (4571704019063707 // 1125899906842624) (94411319033141859 // 18446744073709551616) (neg (383356108341211136 // 94411319033141859))
+        (unfold computes in (tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, inl (tt, tt), (tt, tt), (tt, tt), (tt, tt)))) in
+    let p4 = single _ _ _ _ _ _ _ _ _ (leg (neg (1901390334655848593122744826331267224082446364896432565115856574529 // 161759680002903838768002090522117784041822866535243434886621661495296)) (neg (10690031069189710507865869377496263650031629552343 // 5846006549323611672814739330865132078623730171904)) 𝟘 (neg (10690521476582022443817214334410054814707479268055 // 5846006549323611672814739330865132078623730171904)) (neg (7523029464419773 // 288230376151711744)) (8694184543862713 // 4503599627370496) (3398289811321825 // 4503599627370496) (4571704019063707 // 1125899906842624) (59287674882499469 // 9223372036854775808) (neg (240736942861432736 // 59287674882499469))
+        (unfold computes in (tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, tt, inr (tt, tt), (tt, tt), (tt, tt), (tt, tt)))) in
+    then _ _ _ _ _ _ _ _ _ _ _ _ _ (then _ _ _ _ _ _ _ _ _ _ _ _ _ (then _ _ _ _ _ _ _ _ _ _ _ _ _ (then _ _ _ _ _ _ _ _ _ _ _ _ _ p0 p1) p2) p3) p4
