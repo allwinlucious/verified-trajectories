@@ -1,0 +1,49 @@
+#![dialect(Rust)]
+
+//! The way in for the crates above: the answer for one joint, checked once, or `None` where the exact planner has to answer.
+
+use crate::level::Row;
+use crate::one;
+use crate::one_check::{Limits, State, turned};
+use crate::plain_answer::words;
+use crate::plain_check::{Ramps, accept, faults, least};
+
+/// An answer, whether its first ramp goes down, and whether its target is next to a jump of the least time, where limits raised by a
+/// hair may save a detour.
+#[derive(Copy, Clone, Drop)]
+pub struct Found<T: Copy> {
+    pub down: bool,
+    pub words: T,
+    pub near: bool,
+}
+
+/// With a jerk limit.
+#[total]
+pub fn jerk<level l>(start: &State, target: &State, limits: &Limits) -> Option<Found<Row>>
+    where l >= 1, logic l
+    ensures right { (q : _) → result ≡ Some q → specs.Answers start.now target.now limits.now q.down q.words }
+{
+    let Ok(q) = one::plan(start, target, limits) else {
+        return None;
+    };
+    Some(Found { down: q.down, words: turned(q.back, &q.row), near: q.near })
+}
+
+/// Without one.
+#[total]
+pub fn plain<level l>(start: &State, target: &State, limits: &Limits) -> Option<Found<Ramps>>
+    where l >= 1, logic l
+    ensures answers { (q : _) → result ≡ Some q → specs.Plain-Answers start.now target.now limits.now q.down q.words }
+{
+    let Ok(p) = accept(start, target, limits) else {
+        return None;
+    };
+    let Ok(peak) = least(&p, false) else {
+        return None;
+    };
+    let q = words(&p, &peak);
+    if faults(&p, peak.time, peak.down, &q) != 0 {
+        return None;
+    }
+    Some(Found { down: peak.down, words: q, near: peak.near & (start.v != 0.0) & (target.v != 0.0) })
+}
