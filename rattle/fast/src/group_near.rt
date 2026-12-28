@@ -5,17 +5,17 @@
 
 use pairs::exact::Pair;
 use pairs::exact::{two_prod, two_sum};
-use pairs::pair::{add, divide, exactly, multiply, subtract};
+use pairs::pair::{add, exactly, multiply, subtract};
 
 use crate::group::{apart_at, spanned, whole_at};
-use crate::group_answer::settled;
-use crate::group_check::{Move, fair, rests, seconds, stays, strays_alone};
+use crate::group_answer::{gentle, need, settle, settled};
+use crate::group_check::{Move, around, fair, lasting, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::near::{pulse, taken};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{Stretch, accept, gap, least, turned};
 use crate::plain::{Joint, MOST};
-use crate::twice::max;
+use crate::twice::{max, min};
 
 const EACH: usize = 60;
 
@@ -47,17 +47,66 @@ fn half(p: f64, h: f64) -> Pair {
     add(two_prod(p, 2.0), exactly(h))
 }
 
-/// The row after one step of Newton's rule for the speed and, if `whole`, the way: what it misses is found in twice the digits.
-fn polished(e: &Exact, v: &View, q: &Row, whole: bool) -> Row {
+/// By how much the speeds after the two halves differ, and how far the motion runs past the target.
+fn missing(e: &Exact, q: &Row) -> (Pair, Pair) {
     let m = add(multiply(exactly(q.p), two_sum(q.p, q.h)), e.l);
     let n = add(multiply(exactly(q.z), two_sum(q.z, q.k)), e.r);
     let off = subtract(m, n);
     let (t1, t2) = (half(q.p, q.h), half(q.z, q.k));
     let run = add(exactly(q.c), add(t2, t2));
     let x = add(add(multiply(add(m, e.l), t1), multiply(add(n, e.r), t2)), add(multiply(add(m, n), exactly(q.c)), multiply(off, run)));
-    // Twice the way past the target, less what the speed adds to it after the end.
-    let far = 0.5 * subtract(x, e.x2).high;
-    let (off, m, n, t1, t2) = (off.high, m.high, n.high, t1.high, t2.high);
+    let far = subtract(x, e.x2);
+    (off, Pair { high: 0.5 * far.high, low: 0.5 * far.low })
+}
+
+/// The row of a given length after a step for the speed: `sum` is the time with both ramps in full.
+fn kept(e: &Exact, q: &Row, sum: Pair) -> Row {
+    let off = missing(e, q).0.high;
+    let ends = two_sum(2.0 * q.p, 2.0 * q.z);
+    let left = subtract(sum, add(add(ends, two_sum(q.h, q.k)), exactly(q.c))).high;
+    let (dm, dt) = if q.h > 0.0 { (q.p, 1.0) } else { (2.0 * q.p + q.h, 2.0) };
+    let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (2.0 * q.z + q.k, 2.0) };
+    let mut r = *q;
+    let (a, b) = if q.c > 0.0 {
+        r.c += left - du * off / dn;
+        (0.0, off / dn)
+    } else {
+        ((dn * left - du * off) / (dm * du + dn * dt), (dm * left + dt * off) / (dm * du + dn * dt))
+    };
+    if q.h > 0.0 { r.h += a } else { r.p += a }
+    if q.k > 0.0 { r.k += b } else { r.z += b }
+    r
+}
+
+/// The mix of the two furthest motions, both corrected in twice the digits.
+fn mixed_closely(s: &Sums, time: f64, span: f64, start: f64) -> Option<Move> {
+    let t = whole(s, span);
+    let (m, cap) = gentle(&t, around(s, span), start, s.cap, s.speed.high);
+    if (m.high.fit != 1) | (m.low.fit != 1) {
+        return None;
+    }
+    let (e, g) = (onwards(s, false), onwards(s, true));
+    let (over, under) = (lasting(s, time, s.a0, s.af), lasting(s, time, -s.a0, -s.af));
+    let mut high = m.high.row;
+    let mut low = m.low.row;
+    for _ in 0..2 {
+        high = kept(&e, &high, over);
+        low = kept(&g, &low, under);
+    }
+    let high = settle(&high, over.high, around(s, span), s.a0, s.af);
+    let low = settle(&low, under.high, around(s, span), -s.a0, -s.af);
+    let (a, b) = (missing(&e, &high).1.high, missing(&g, &low).1.high);
+    let mix = max(min(b / (a + b), 1.0), 0.0);
+    let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
+    if (mix >= 0.0) && strays_closely(s, &t, time, span, &q) == 0 { Some(q) } else { None }
+}
+
+/// The row after one step of Newton's rule for the speed and, if `whole`, the way: what it misses is found in twice the digits.
+fn polished(e: &Exact, v: &View, q: &Row, whole: bool) -> Row {
+    let (off, far) = missing(e, q);
+    let (off, far) = (off.high, far.high);
+    let (t1, t2) = (2.0 * q.p + q.h, 2.0 * q.z + q.k);
+    let (m, n) = (q.p * (q.p + q.h) + v.l, q.z * (q.z + q.k) + v.r);
     let (dm, dt) = if q.h > 0.0 { (q.p, 1.0) } else { (t1, 2.0) };
     let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (t2, 2.0) };
     let to_z = m * du - 0.5 * (dn * t2 + (n - v.r) * du);
@@ -177,7 +226,11 @@ fn arrives(f: &Firsts, time: f64) -> Option<Move> {
     if let Some(q) = apart_at(s, time, span) {
         return Some(q);
     }
-    whole_at(s, time, span)
+    if let Some(q) = whole_at(s, time, span) {
+        return Some(q);
+    }
+    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+    mixed_closely(s, time, span, need).or_else(|| mixed_closely(s, time, span, s.cap))
 }
 
 /// The least of the times at which every joint lands.
