@@ -5,9 +5,9 @@
 use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::pair::{add, exactly, multiply, subtract};
 
-use crate::level::{Exact, Row, Sums, View, exact, view};
+use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::one_answer::{added, closer, guess, length, words};
-use crate::one_check::{CRUISE, KEEPS, Root, Stretch, ends, errors, faults, gap, closely, least, missed, roughly, stretch, stretch_to, turned, FIRST, PAST};
+use crate::one_check::{CRUISE, KEEPS, Root, Stretch, errors, faults, gap, closely, least, missed, past, roughly, stretch, stretch_to, turned, PAST};
 use crate::twice::{max, min, times};
 
 /// A motion that lands, in the reading `v`.
@@ -345,7 +345,7 @@ pub fn fastest(s: &Sums, v: View, at: &Stretch) -> Option<Found> {
 /// Whether the motion lands and no motion that ends near the target is shorter.
 #[inline(always)]
 pub fn right(s: &Sums, x: &Found) -> bool {
-    faults(s, &x.v, x.time, &x.row, true) == 0 && unbeaten(s, lasting(x), &x.root)
+    faults(s, &x.v, x.time, &x.row, true) == 0 && unbeaten(s, lasting(x))
 }
 
 /// The fastest motion to a corner, with its time proved: a doubt gives none, and a first level that ends within the row of the corner may be
@@ -614,31 +614,52 @@ fn corner(s: &Sums, by: f64) -> Sums {
     Sums { u, w, speed, mass, size, room: 0.0, ..*s }
 }
 
-/// Whether surely no motion answers the request before `time`, times the jerk limit.
-fn before(t: &Sums, time: f64, hint: &Root) -> bool {
+/// Whether surely no motion answers the request before `time`, times the jerk limit: the furthest motion that lasts as long falls short of the
+/// target, and with it all before.
+fn before(t: &Sums, time: f64) -> bool {
     let (v, at) = stretch_to(t, false, PAST);
-    if (at.why == 0) & (at.ends == 0) {
-        let mut found = if hint.kind <= CRUISE { least(t, &v, &at, hint) } else { None };
-        if found.is_none() {
-            let root = guess(&v, t.speed.high, &at);
-            found = least(t, &v, &at, &root);
-            if found.is_none() {
-                found = least(t, &v, &at, &closer(t, &v, &root));
-            }
-        }
-        if let Some(found) = found {
-            return found.high - (v.b - v.f) >= time;
-        }
-    }
-    // The first motion of all to the target's speed.
-    let (v, at) = stretch_to(t, false, FIRST);
-    if (at.why != 0) | (at.ends == 0) {
+    if (at.why != 0) | (at.ends != 0) {
         return false;
     }
-    match ends(t, &v, &at) {
+    let w = sharp(t, &v);
+    let y = lasts_for(&w, time);
+    let y = if y < at.from { at.from } else { y };
+    if (y <= 0.0) | (y.mul_add(y, v.r) <= t.speed.high * 0.9999999999999) && y <= v.cap {
+        return (!at.shut | (y <= at.to)) && long_enough(&w, y, time) && short(t, &v, y);
+    }
+    // Both peaks are held, or it goes on at the speed limit: then the time is known at once.
+    let root = Root { kind: CRUISE, x: t.speed.high };
+    let found = least(t, &v, &at, &root);
+    let found = if found.is_some() { found } else { least(t, &v, &at, &guess(&v, t.speed.high, &at)) };
+    match found {
         Some(found) => found.high - (v.b - v.f) >= time,
         None => false,
     }
+}
+
+/// The last peak of the furthest motion that lasts a hair more than `time`, with a hold at most at the first peak.
+#[inline(always)]
+fn lasts_for(v: &View, time: f64) -> f64 {
+    let ramps = v.b.abs() + v.f.abs();
+    let all = time + (v.b - v.f);
+    let all = all + 4e-15 * (all.abs() + v.e / all + ramps);
+    let quarter = 0.25 * all;
+    let over = v.e / all;
+    if quarter + over > v.cap { max(v.cap.mul_add(all, -v.e), 0.0).sqrt() - v.cap } else { quarter - over }
+}
+
+/// Whether the level y lasts as long as `time`.
+#[inline(always)]
+fn long_enough(v: &View, y: f64, time: f64) -> bool {
+    let (p, h) = peak(v, y);
+    let long = 2.0 * (p + y) + h - (v.b - v.f);
+    long - 8.881784197001252e-16 * (p + y.abs() + h + v.b.abs() + v.f.abs()) >= time
+}
+
+#[inline(always)]
+fn short(t: &Sums, v: &View, y: f64) -> bool {
+    let (x, sure, _) = past(t, v, y, false);
+    sure & (x > 0.0)
 }
 
 /// The motion with one peak, forwards in the direction of `v`: above both ends, held for `h`.
@@ -718,28 +739,28 @@ fn low(least: f64, most: f64, ends: f64, time: f64, b: f64, f: f64) -> Peaks {
     Peaks { low: max(ends, -root(most) * 1.000000000000001), high: min(min(end, 0.0), -root(least) * 0.999999999999999), held: false }
 }
 
-const SIZES: [f64; 5] = [0.751, 0.8, 0.85, 2.0, 4.0];
+const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
 
 /// Whether no motion that ends within three quarters of the errors is shorter than `time` by more than the tolerance, both times the jerk
 /// limit. The ends that motions of one time reach are a convex set, and those within the errors a rectangle: the two first meet at one of two
-/// corners, or on an edge, where the motion has one peak. `hint` may be the root of the motion that lasts `time`.
-pub fn unbeaten(s: &Sums, time: f64, hint: &Root) -> bool {
+/// corners, or on an edge, where the motion has one peak.
+pub fn unbeaten(s: &Sums, time: f64) -> bool {
     let time = (time - 9.0949470177e-13 * s.jerk) * 0.99999999999636202;
     // The change of the acceleration alone takes as long.
     if time <= (s.a0 - s.af).abs() {
         return true;
     }
-    let may = room(s, 0.751);
-    unpeaked(s, false, time, may) && unpeaked(s, true, time, may) && cornered(s, 1.0, time, hint) && cornered(s, -1.0, time, hint)
-}
-
-/// Whether no motion to the corner on the side `sign` is shorter than `time`. Larger errors than counted only make this harder, and next to a tie
-/// one size may be in doubt where another is not.
-fn cornered(s: &Sums, sign: f64, time: f64, hint: &Root) -> bool {
+    // Larger errors than counted only make this harder, and next to a tie one size may be in doubt where another is not.
     for part in SIZES {
-        if before(&corner(s, sign * room(s, part)), time, hint) {
+        if surely(s, time, room(s, part)) {
             return true;
         }
     }
     false
+}
+
+/// The same for the errors `may` of the speed, and as much of the way for each second.
+#[inline(always)]
+fn surely(s: &Sums, time: f64, may: f64) -> bool {
+    before(&corner(s, may), time) && before(&corner(s, -may), time) && unpeaked(s, false, time, may) && unpeaked(s, true, time, may)
 }
