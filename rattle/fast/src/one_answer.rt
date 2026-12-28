@@ -6,8 +6,8 @@ use pairs::exact::Pair;
 use pairs::pair::sqrt;
 
 use crate::level::{Row, Sums, View, peak, way};
-use crate::one_check::{BOTH, CRUISE, FREE, HELD, Root, Stretch, at_both, at_free, at_held, newton};
-use crate::twice::{max, min, plus};
+use crate::one_check::{BOTH, CRUISE, FREE, HELD, Root, Stretch, at_both, at_free, at_held, fair, newton};
+use crate::twice::{max, min};
 
 const STEPS: u32 = 40;
 const CLOSE: f64 = 2e-9;
@@ -138,10 +138,20 @@ pub fn length(v: &View, speed: f64, root: &Root) -> f64 {
     }
 }
 
+/// x + y in the steps of `twice::plus`, of any numbers.
+#[inline(always)]
+pub fn added(x: Pair, y: f64) -> Pair {
+    let sum = x.high + y;
+    let t = sum - x.high;
+    let rest = (x.high - (sum - t)) + (y - t) + x.low;
+    let high = sum + rest;
+    Pair { high, low: (sum - high) + rest }
+}
+
 /// What is left of the time after `x`.
 #[inline(always)]
 fn left(time: Pair, x: f64) -> f64 {
-    let y = plus(time, -x);
+    let y = added(time, -x);
     let rest = y.high;
     if rest > 0.0 { rest } else { 0.0 }
 }
@@ -158,21 +168,21 @@ pub fn words(v: &View, speed: f64, root: &Root, time: Pair) -> Row {
     if root.kind == FREE {
         let x = 0.5 * time.high;
         let p = min(0.5 * (x + v.e / x), a);
-        Row { p, z: plus(time, -2.0 * p).high * 0.5, h: 0.0, k: 0.0, c: 0.0 }
+        Row { p, z: added(time, -2.0 * p).high * 0.5, h: 0.0, k: 0.0, c: 0.0 }
     } else if root.kind == HELD {
         let y = root.x;
-        let off = plus(time, -(2.0 * y + a)).high - (v.e + y * y) / a;
+        let off = added(time, -(2.0 * y + a)).high - (v.e + y * y) / a;
         let z = min(y + 0.5 * off * a / (a + y), a);
         Row { p: a, z, h: left(time, 2.0 * (a + z)), k: 0.0, c: 0.0 }
     } else if root.kind == BOTH {
         let m = 0.5 * (a * (time.high - 2.0 * a) + v.l + v.r);
         let k = max((m - v.r) / a - a, 0.0);
-        Row { p: a, z: a, h: left(plus(time, -4.0 * a), k), k, c: 0.0 }
+        Row { p: a, z: a, h: left(added(time, -4.0 * a), k), k, c: 0.0 }
     } else {
         let (p, h) = side(speed - v.l, a);
         let (z, k) = side(speed - v.r, a);
         let (p, z) = (max(p, v.b), max(z, -v.f)); // a start that already nears the limit
-        Row { p, z, h, k, c: left(plus(plus(time, -2.0 * p), -2.0 * z), h + k) }
+        Row { p, z, h, k, c: left(added(added(time, -2.0 * p), -2.0 * z), h + k) }
     }
 }
 
@@ -180,18 +190,23 @@ pub fn words(v: &View, speed: f64, root: &Root, time: Pair) -> Row {
 #[inline(always)]
 pub fn words_of_level(v: &View, y: f64, at_gap: bool, time: Pair) -> Row {
     if at_gap {
-        return Row { p: v.b, z: plus(time, -2.0 * v.b).high * 0.5, h: 0.0, k: 0.0, c: 0.0 };
+        return Row { p: v.b, z: added(time, -2.0 * v.b).high * 0.5, h: 0.0, k: 0.0, c: 0.0 };
     }
     if y.abs() > v.free {
         return Row { p: v.cap, z: y, h: left(time, 2.0 * (v.cap + y)), k: 0.0, c: 0.0 };
     }
-    Row { p: plus(time, -2.0 * y).high * 0.5, z: y, h: 0.0, k: 0.0, c: 0.0 }
+    Row { p: added(time, -2.0 * y).high * 0.5, z: y, h: 0.0, k: 0.0, c: 0.0 }
 }
 
 /// One step nearer to the root in twice the digits, where the slope is too small for doubles.
 #[inline(never)]
-pub fn closer(s: &Sums, v: &View, root: &Root) -> Root {
+pub fn closer(s: &Sums, v: &View, root: &Root) -> Root
+    requires { specs.Seen s.now v.now }
+{
     let x = root.x;
+    if !fair(x) {
+        return *root;
+    }
     let at = if root.kind == FREE {
         at_free(s, v, x)
     } else if root.kind == HELD {
