@@ -551,7 +551,8 @@ Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
 [specification](../spec/motion.md#promise-a-start-next-to-a-jump), the start within the raised limits among them; for every other input the
-first answer stands, and nothing below applies. A raise counts only if it makes the motion shorter by a factor of `1 + 2⁻¹⁰`. So in position
+first answer stands, and nothing below applies. Where there is a motion under the limits as given, a raise counts only if it makes it shorter by
+a factor of `1 + 2⁻¹⁰`; where there is none within 7000 s, every one that the raised limits allow within that time counts. So in position
 control with finite limits on speed, acceleration and jerk, equal in both directions, the library first asks, with the test of the [search
 for the least time](#decide-exactly-round-once), whether any motion to the target under the limits raised by 1024 steps arrives within
 `1024/1025` of the time `T` that it has. If none does, the answer stands. The solver may answer a hair sooner than the least time, by its
