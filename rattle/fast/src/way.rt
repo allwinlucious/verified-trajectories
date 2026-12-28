@@ -35,7 +35,13 @@ pub fn way(start: &State, target: &State, limits: &Limits) -> Result<Way, u32> {
     let q = Input { control: Control::Position, current: state(start), target: state(target), limits: l };
     if !outside(&q) {
         // Past a limit by nearly as much as counts as within it, which `accept` cannot tell: that much is then the limit.
-        return if check(&q).is_none() { Ok(Way { limits: Limits { v_max: limits.v_max * SHARE, a_max: limits.a_max * SHARE, ..*limits }, ..stays(start, limits) }) } else { Err(why::START) };
+        if check(&q).is_some() {
+            return Err(why::START);
+        }
+        let left = (start.v + if limits.j_max == f64::INFINITY { 0.0 } else { start.a * start.a.abs() / (2.0 * limits.j_max) }).abs();
+        let (fast, hard) = (f64::max(start.v.abs(), left) > limits.v_max, (start.a.abs() > limits.a_max) & (limits.j_max < f64::INFINITY));
+        let limits = Limits { v_max: limits.v_max * if fast { SHARE } else { 1.0 }, a_max: limits.a_max * if hard { SHARE } else { 1.0 }, ..*limits };
+        return Ok(stays(start, &limits));
     }
     match back(&q) {
         Ok((lead, x)) => Ok(Way { lead, start: State { p: x.p, v: x.v, a: x.a }, time: two_sum(f64::from_bits(lead.d1), f64::from_bits(lead.d2)), limits: *limits }),
