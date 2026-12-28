@@ -110,7 +110,8 @@ mod _ (R : ℚ → Bool) (lo hi : ℚ) (no : R lo ≡ false) (yes' : R hi ≡ tr
   inside : (n : ℕ) → In (left n) (right n) middle
   inside n = lim_between left settles n _ _ (within n)
 
-  root : (F : ℝ → ℝ) → Uniform (rat lo) (rat hi) F → ((q : ℚ) → R q ≡ true → 𝟘 ≤ F (rat q)) → ((q : ℚ) → R q ≡ false → F (rat q) ≤ 𝟘)
+  root : (F : ℝ → ℝ) → Uniform (rat lo) (rat hi) F → ((q : ℚ) → In {R = ℝ} (rat lo) (rat hi) (rat q) → R q ≡ true → 𝟘 ≤ F (rat q))
+      → ((q : ℚ) → In {R = ℝ} (rat lo) (rat hi) (rat q) → R q ≡ false → F (rat q) ≤ 𝟘)
       → In (rat lo) (rat hi) middle × (F middle ≡ 𝟘)
   root F cont up down =
       let here = inside 0 in
@@ -123,16 +124,16 @@ mod _ (R : ℚ → Bool) (lo hi : ℚ) (no : R lo ≡ false) (yes' : R hi ≡ tr
           let at = inside n in
           let step = close middle (left n) here (near n).0
             (lin (rat_mono _ _ (q_total _ _ d) & at.0) (reify atom) unfold follows in tt, lin (N & at.1) (reify atom) unfold follows in tt) in
-          lin (step.1 & down _ (signs n).0) (reify atom) unfold follows in tt))))
+          lin (step.1 & down _ (near n).0 (signs n).0) (reify atom) unfold follows in tt))))
         (le_eps_q _ _ (λ ε e. ∥∥₁_elim (cont ε e) (≤_prop _ _) (λ (δ, d, close). ∥∥₁_elim (small δ d) (≤_prop _ _) (λ (n, N).
           let at = inside n in
           let step = close middle (right n) here (near n).1
             (lin (N & at.0) (reify atom) unfold follows in tt, lin (rat_mono _ _ (q_total _ _ d) & at.1) (reify atom) unfold follows in tt) in
-          lin (step.0 & up _ (signs n).1) (reify atom) unfold follows in tt)))))
+          lin (step.0 & up _ (near n).1 (signs n).1) (reify atom) unfold follows in tt)))))
 
 -- With real ends: it is not so that there is no such point.
 pub crosses : (x y : ℝ) (F : ℝ → ℝ) (R : ℚ → Bool) → x ≤ y → Uniform x y F
-    → ((q : ℚ) → R q ≡ true → 𝟘 ≤ F (rat q)) → ((q : ℚ) → R q ≡ false → F (rat q) ≤ 𝟘)
+    → ((q : ℚ) → In x y (rat q) → R q ≡ true → 𝟘 ≤ F (rat q)) → ((q : ℚ) → In x y (rat q) → R q ≡ false → F (rat q) ≤ 𝟘)
     → F x ≤ 𝟘 → 𝟘 ≤ F y → ((z : ℝ) → In x y z → F z ≡ 𝟘 → ⊥) → ⊥
 crosses x y F R xy cont up down fx fy none =
     let first : (𝟘 ≤ F x) → ⊥ = λ h. none x (≤_refl _, xy) (≤_antisymm _ _ fx h) in
@@ -157,53 +158,68 @@ crosses x y F R xy cont up down fx fy none =
               let xq = ≤_trans _ _ _ xp' pq in
               let one = close (rat p) x (xp', py) (≤_refl _, xy) (lin (xp' & rat_mono _ _ (q_total _ _ d)) (reify atom) unfold follows in tt, lin pδ (reify atom) unfold follows in tt) in
               let two = close' (rat q) y (xq, qy') (xy, ≤_refl _) (lin qδ (reify atom) unfold follows in tt, lin (qy' & rat_mono _ _ (q_total _ _ d')) (reify atom) unfold follows in tt) in
+              let inner : (s : ℚ) → In {R = ℝ} (rat p) (rat q) (rat s) → In x y (rat s) = λ s i. (≤_trans _ _ _ xp' i.0, ≤_trans _ _ _ i.1 qy') in
               elim (look (R p)) [
-                | inr t ↦ not-lt_of_≤ _ _ (lin (up p t & one.1) (reify atom) unfold follows in tt) small
+                | inr t ↦ not-lt_of_≤ _ _ (lin (up p (xp', py) t & one.1) (reify atom) unfold follows in tt) small
                 | inl f ↦ elim (look (R q)) [
-                    | inl f' ↦ not-lt_of_≤ _ _ (lin (down q f' & two.0) (reify atom) unfold follows in tt) small'
+                    | inl f' ↦ not-lt_of_≤ _ _ (lin (down q (xq, qy') f' & two.0) (reify atom) unfold follows in tt) small'
                     | inr t ↦
-                      let (here, flat) = root R p q f t pq F (Uniform-narrow x y (rat p) (rat q) F xp' qy' cont) up down in
+                      let (here, flat) = root R p q f t pq F (Uniform-narrow x y (rat p) (rat q) F xp' qy' cont)
+                            (λ s i. up s (inner s i)) (λ s i. down s (inner s i)) in
                       none _ (≤_trans _ _ _ xp' here.0, ≤_trans _ _ _ here.1 qy') flat
                   ]
               ])))))))))))))
 
--- ---- Functions that are continuous and have a rational value at every rational number
+-- ---- Rational values
 
-abbrev pub Known : (ℝ → ℝ) → Type 1
-Known F = (q : ℚ) → (x : ℚ) × (rat x ≡ F (rat q))
+abbrev pub Rational : ℝ → Type 1
+Rational y = (x : ℚ) × (rat x ≡ y)
 
+pub known_rat : (q : ℚ) → Rational (rat q)
+known_rat q = (q, refl)
+
+pub known_add : (x y : ℝ) → Rational x → Rational y → Rational (x + y)
+known_add x y (a, ea) (b, eb) = (a ⊞ b, rat-add a b ∙ ap (λ z. z + rat b) ea ∙ ap (λ z. x + z) eb)
+
+pub known_mul : (x y : ℝ) → Rational x → Rational y → Rational (x * y)
+known_mul x y (a, ea) (b, eb) = (a ⊠ b, rat-mul a b ∙ ap (λ z. z * rat b) ea ∙ ap (λ z. x * z) eb)
+
+pub known_neg : (x : ℝ) → Rational x → Rational (neg x)
+known_neg x (a, ea) = (Q.neg a, negq a ∙ ap neg ea)
+
+pub known_max : (x y : ℝ) → Rational x → Rational y → Rational (max x y)
+known_max x y (a, ea) (b, eb) = elim (which (leb a b)) [
+    | inl le ↦ (b, eb ∙ sym (max-eq_right ℝ _ _ (lin (leb_true _ _ le & of_≡ ea & of_≡ eb) (reify atom) unfold follows in tt)))
+    | inr gt ↦ (a, ea ∙ sym (max-eq_left ℝ _ _ (lin (≤_of_< _ _ (leb_false _ _ gt) & of_≡ ea & of_≡ eb) (reify atom) unfold follows in tt)))
+  ]
+
+-- A continuous function with a rational value at every rational number.
 abbrev pub Tame : ℝ → ℝ → (ℝ → ℝ) → Type 1
-Tame x y F = Uniform x y F × Known F
+Tame x y F = Uniform x y F × ((q : ℚ) → Rational (F (rat q)))
 
 mod _ (x y : ℝ) (xy : x ≤ y) where
 
   pub tame_const : (c : ℚ) → Tame x y (λ s. rat c)
-  tame_const c = (Uniform-const x y (rat c), λ q. (c, refl))
+  tame_const c = (Uniform-const x y (rat c), λ q. known_rat c)
 
   pub tame_id : Tame x y (λ s. s)
-  tame_id = (Uniform-id x y, λ q. (q, refl))
+  tame_id = (Uniform-id x y, known_rat)
 
   pub tame_add : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. F s + G s)
-  tame_add F G (f, f') (g, g') =
-      (Uniform-add x y F G f g, λ q. let (a, ea) = f' q in let (b, eb) = g' q in (a ⊞ b, rat-add a b ∙ ap (λ z. z + rat b) ea ∙ ap (λ z. F (rat q) + z) eb))
+  tame_add F G (f, f') (g, g') = (Uniform-add x y F G f g, λ q. known_add _ _ (f' q) (g' q))
 
   pub tame_mul : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. F s * G s)
-  tame_mul F G (f, f') (g, g') =
-      (Uniform-mul x y F G xy f g, λ q. let (a, ea) = f' q in let (b, eb) = g' q in (a ⊠ b, rat-mul a b ∙ ap (λ z. z * rat b) ea ∙ ap (λ z. F (rat q) * z) eb))
+  tame_mul F G (f, f') (g, g') = (Uniform-mul x y F G xy f g, λ q. known_mul _ _ (f' q) (g' q))
 
   pub tame_neg : (F : ℝ → ℝ) → Tame x y F → Tame x y (λ s. neg (F s))
-  tame_neg F (f, f') = (Uniform-neg x y F f, λ q. let (a, ea) = f' q in (Q.neg a, negq a ∙ ap neg ea))
+  tame_neg F (f, f') = (Uniform-neg x y F f, λ q. known_neg _ (f' q))
 
   pub tame_max : (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. max (F s) (G s))
-  tame_max F G (f, f') (g, g') =
-      (Uniform-max x y F G f g, λ q. let (a, ea) = f' q in let (b, eb) = g' q in elim (which (leb a b)) [
-        | inl le ↦ (b, eb ∙ sym (max-eq_right ℝ _ _ (lin (leb_true _ _ le & of_≡ ea & of_≡ eb) (reify atom) unfold follows in tt)))
-        | inr gt ↦ (a, ea ∙ sym (max-eq_left ℝ _ _ (lin (≤_of_< _ _ (leb_false _ _ gt) & of_≡ ea & of_≡ eb) (reify atom) unfold follows in tt)))
-      ])
+  tame_max F G (f, f') (g, g') = (Uniform-max x y F G f g, λ q. known_max _ _ (f' q) (g' q))
 
   -- Such a function takes the value 0 between two of different signs.
   pub meets : (F : ℝ → ℝ) → Tame x y F → F x ≤ 𝟘 → 𝟘 ≤ F y → ((z : ℝ) → In x y z → F z ≡ 𝟘 → ⊥) → ⊥
   meets F (f, f') =
       crosses x y F (λ q. leb Q.𝟘 (f' q).0) xy f
-        (λ q t. lin (leb_true _ _ t & of_≡ (f' q).1) (reify atom) unfold follows in tt)
-        (λ q t. lin (≤_of_< _ _ (leb_false _ _ t) & of_≡ (f' q).1) (reify atom) unfold follows in tt)
+        (λ q _ t. lin (leb_true _ _ t & of_≡ (f' q).1) (reify atom) unfold follows in tt)
+        (λ q _ t. lin (≤_of_< _ _ (leb_false _ _ t) & of_≡ (f' q).1) (reify atom) unfold follows in tt)
