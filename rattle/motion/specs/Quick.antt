@@ -2,9 +2,10 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌≤◌, ◌^◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Toward, length-of, phase, six-jj, value, velocity_row
-from Rattle.motion.types use curve-Walk, input-State, sample-Trajectory
-from Rattle.pairs.specs use Holding, Pair, Within, part, val
+from Rattle.motion.specs use Given, Scale, Toward, exact as moved, length-of, phase, six-jj, value, velocity_row
+from Rattle.motion.specs.Jerk use Turning
+from Rattle.motion.types use curve-Walk, input-State, quick-Moment, sample-Trajectory
+from Rattle.pairs.specs use Holding, Normal, Pair, Upto, Within, exact, part, val
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
@@ -51,6 +52,19 @@ Plain tr t =
     × Small tr.p0 × Small tr.v0 × Small tr.a0 × Small tr.pf × Small tr.vf × Small tr.af × Small tr.lim × Small tr.w0
     × Small tr.w1 × Small tr.w2
 
+-- The time t, known without an error, which is at most top.
+abbrev pub Timed : ℕ → Pair → Float → Type 0
+Timed n t top = Normal t × (𝟘 ≼ exact t) × (exact t ≼ val top) × Upto n top
+
+-- Whether the length s is over at the length t.
+abbrev pub Tells : Bool → ℚ → ℚ → Type 0
+Tells over s t = (over ≡ true → s ≼ t) × (over ≡ false → t ≺ s)
+
+-- What the motion does at the time t.
+abbrev pub Does : sample-Trajectory → ℚ → quick-Moment → Type 0
+Does tr t out =
+    Scale tr × Given out.state tr (moved tr t) × Turning tr t out.jerk × Tells out.ended (length-of tr) (value tr.j ⊠ t)
+
 -- The states of one phase at the acceleration a for the time l, and of what it reaches, held at the speed vf and the
 -- acceleration af. At the time 0 a motion that takes no time is at its start.
 abbrev pub Single : input-State → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
@@ -86,13 +100,13 @@ abbrev pub margin : ℚ → ℚ
 margin t = part 80 ⊠ t ⊞ part 160
 
 -- A joint of rows 2 and 5 that has come to rest at its target.
-abbrev pub Rested : sample-Trajectory → ℚ → Type 0
-Rested tr t =
-    ((tr.row ≡ 2) ⊎ (tr.row ≡ 5)) × (value tr.vf ≡ 𝟘) × (value tr.af ≡ 𝟘) × (𝟘 ≺ t) × (ending tr ⊞ margin t ≼ t)
+abbrev pub Rested : sample-Trajectory → ℚ → ℚ → Type 0
+Rested tr t top =
+    ((tr.row ≡ 2) ⊎ (tr.row ≡ 5)) × (value tr.vf ≡ 𝟘) × (value tr.af ≡ 𝟘) × (𝟘 ≺ t) × (ending tr ⊞ margin top ≼ t)
 
--- A sample of a joint that rests needs no exact number.
-abbrev pub Rests : sample-Trajectory → ℚ → Type 0
-Rests tr t = Stays tr t ⊎ Rested tr t
+-- A sample of a joint that rests needs no exact number, for a time t of at most top.
+abbrev pub Rests : sample-Trajectory → ℚ → ℚ → Type 0
+Rests tr t top = Stays tr t ⊎ Rested tr t top
 
 -- ---- With a jerk limit: src/curve.rt. Lengths are j times a time.
 
@@ -176,8 +190,8 @@ Ended tr t q out =
         → Rounds out (value tr.af) (value tr.vf ⊞ y ⊠ value tr.af) (p ⊞ gone (value tr.vf) (value tr.af) y (y ⊠ y))))
 
 -- A joint that has come to rest at its target, or that a motion without a phase leaves at rest where it is: no exact number is needed.
-abbrev pub Settled : sample-Trajectory → ℚ → Type 0
-Settled tr t =
+abbrev pub Settled : sample-Trajectory → ℚ → ℚ → Type 0
+Settled tr t top =
     (value tr.vf ≡ 𝟘) × (value tr.af ≡ 𝟘) × (𝟘 ≺ t)
-    × (((velocity_row tr.row ≡ false) × (length-of tr ⊞ margin (value tr.j ⊠ t) ≼ value tr.j ⊠ t))
+    × (((velocity_row tr.row ≡ false) × (length-of tr ⊞ margin (value tr.j ⊠ top) ≼ value tr.j ⊠ t))
       ⊎ ((velocity_row tr.row ≡ true) × (length-of tr ≡ 𝟘)))
