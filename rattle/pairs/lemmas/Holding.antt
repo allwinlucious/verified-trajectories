@@ -1,0 +1,130 @@
+-- How far a pair is from the number that it stands for, step by step: `Holding e x X` through the contracts of src/watched.rt.
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.pairs.specs use Holding, HalfNear, Normal, Pair, ProductNear, SumNear, TimesNear, Within, exact, part, power
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use abs, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use Bool, true
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+pub sizes : (x : ℚ) → (x ≤ abs x) × (neg x ≤ abs x) × (𝟘 ≤ abs x)
+sizes x = (O.≤-abs ℚ_algebra x, O.neg-≤-abs ℚ_algebra x, O.abs_nonneg ℚ_algebra x)
+
+pub both : (x e : ℚ) → x ≤ e → neg x ≤ e → abs x ≤ e
+both = O.abs-≤ ℚ_algebra
+
+pub triangle : (x y : ℚ) → abs (x + y) ≤ abs x + abs y
+triangle = O.abs-add ℚ_algebra
+
+pub times : (x y a b : ℚ) → abs x ≤ a → abs y ≤ b → abs (x * y) ≤ a * b
+times x y a b p q =
+    subst (λ z. z ≤ a * b) (sym (O.abs-mul ℚ_algebra x y))
+      (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra x) (O.abs_nonneg ℚ_algebra y) p q)
+
+-- The size of what is computed for a number of size s.
+pub size : (x X e s : ℚ) → abs (x - X) ≤ e → abs X ≤ s → abs x ≤ s + e
+size x X e s near most =
+    both _ _ (lin (sizes (x - X) & sizes X & near & most) (reify atom) unfold follows in tt)
+      (lin (sizes (x - X) & sizes X & near & most) (reify atom) unfold follows in tt)
+
+pub within : (n : ℕ) (e s : ℚ) (p : Pair) (b : Bool) (X : ℚ) → Holding e p b X → abs X ≤ s → s + e ≤ power n → Within n p
+within n e s p b X (normal, near, _) most small =
+    (normal, lin (size _ _ _ _ near most & small) (reify atom) unfold follows in tt)
+
+pub exactly : (e : ℚ) (p : Pair) (b : Bool) (X : ℚ) → 𝟘 ≤ e → Normal p → exact p ≡ X → Holding e p b X
+exactly e p b X up normal is =
+    (normal,
+      both _ _ (lin (is & up) (reify atom) unfold follows in tt) (lin (is & up) (reify atom) unfold follows in tt),
+      λ _. is)
+
+pub other_sign : (e : ℚ) (p r : Pair) (b c : Bool) (X : ℚ) → Holding e p b X → Normal r → exact r ≡ neg (exact p) → c ≡ b → Holding e r c (neg X)
+other_sign e p r b c X (_, near, on) normal is same =
+    (normal,
+      both _ _ (lin (is & sizes (exact p - X) & near) (reify atom) unfold follows in tt)
+        (lin (is & sizes (exact p - X) & near) (reify atom) unfold follows in tt),
+      λ yes'. lin (is & on (sym same ∙ yes')) (reify atom) unfold follows in tt)
+
+pub looser : (e g : ℚ) (p : Pair) (b : Bool) (X : ℚ) → Holding e p b X → e ≤ g → Holding g p b X
+looser e g p b X (normal, near, on) more = (normal, lin (near & more) (reify atom) unfold follows in tt, on)
+
+pub sum : (e f s t g x y X Y : ℚ) (r : Pair) → abs (x - X) ≤ e → abs (y - Y) ≤ f → abs X ≤ s → abs Y ≤ t
+    → SumNear x y r → part 100 * (s + e + (t + f)) + (e + f) ≤ g → abs (exact r - (X + Y)) ≤ g
+sum e f s t g x y X Y r x_near y_near x_most y_most (_, near) small =
+    let is : exact r - (x + y) + ((x - X) + (y - Y)) ≡ exact r - (X + Y) = ring (reify atom) unfold alike in tt in
+    lin (ap abs is & triangle (exact r - (x + y)) ((x - X) + (y - Y)) & triangle (x - X) (y - Y) & near & x_near & y_near
+      & size _ _ _ _ x_near x_most & size _ _ _ _ y_near y_most & small) (reify atom) unfold follows in tt
+
+-- What a product is off by, for two numbers that are off by e and f.
+pub product : (e f s t x y X Y : ℚ) → abs (x - X) ≤ e → abs (y - Y) ≤ f → abs X ≤ s → abs Y ≤ t
+    → (abs (x * y - X * Y) ≤ e * t + s * f + e * f) × (abs (x * y) ≤ (s + e) * (t + f))
+product e f s t x y X Y x_near y_near x_most y_most =
+    let is : (x - X) * Y + X * (y - Y) + (x - X) * (y - Y) ≡ x * y - X * Y = ring (reify atom) unfold alike in tt in
+    (lin (ap abs is & triangle ((x - X) * Y + X * (y - Y)) ((x - X) * (y - Y)) & triangle ((x - X) * Y) (X * (y - Y))
+        & times _ _ _ _ x_near y_most & times _ _ _ _ x_most y_near & times _ _ _ _ x_near y_near) (reify atom) unfold follows in tt,
+      times _ _ _ _ (size _ _ _ _ x_near x_most) (size _ _ _ _ y_near y_most))
+
+pub scaled : (e f s t g x y X Y r : ℚ) → abs (x - X) ≤ e → abs (y - Y) ≤ f → abs X ≤ s → abs Y ≤ t
+    → abs (r - x * y) ≤ part 100 * abs (x * y) + part 1000
+    → part 100 * ((s + e) * (t + f)) + part 1000 + (e * t + s * f + e * f) ≤ g → abs (r - X * Y) ≤ g
+scaled e f s t g x y X Y r x_near y_near x_most y_most near small =
+    let (far, most) = product e f s t x y X Y x_near y_near x_most y_most in
+    let is : r - x * y + (x * y - X * Y) ≡ r - X * Y = ring (reify atom) unfold alike in tt in
+    lin (ap abs is & triangle (r - x * y) (x * y - X * Y) & near & far & most & small) (reify atom) unfold follows in tt
+
+pub none : (y : ℚ) → abs (y - y) ≤ 𝟘
+none y =
+    both _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+
+-- ---- The operations
+
+pub added : (e f s t g : ℚ) (p q r : Pair) (b c d : Bool) (X Y : ℚ) → Holding e p b X → Holding f q c Y → abs X ≤ s → abs Y ≤ t
+    → SumNear (exact p) (exact q) r
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact p + exact q))
+    → part 100 * (s + e + (t + f)) + (e + f) ≤ g → Holding g r d (X + Y)
+added e f s t g p q r b c d X Y (_, x_near, x_on) (_, y_near, y_on) x_most y_most near on small =
+    (near.0, sum e f s t g _ _ X Y r x_near y_near x_most y_most near small,
+      λ yes'. let (bs, cs, is) = on yes' in lin (is & x_on bs & y_on cs) (reify atom) unfold follows in tt)
+
+pub raised : (e s t g : ℚ) (p r : Pair) (y : Float) (b d : Bool) (X : ℚ) → Holding e p b X → abs X ≤ s → abs (val y) ≤ t
+    → SumNear (exact p) (val y) r
+    → (d ≡ true → (b ≡ true) × (exact r ≡ exact p + val y))
+    → part 100 * (s + e + t) + e ≤ g → Holding g r d (X + val y)
+raised e s t g p r y b d X (_, x_near, x_on) x_most y_most near on small =
+    (near.0, sum e 𝟘 s t g _ _ X (val y) r x_near (none _) x_most y_most near (lin small (reify atom) unfold follows in tt),
+      λ yes'. let (bs, is) = on yes' in lin (is & x_on bs) (reify atom) unfold follows in tt)
+
+pub multiplied : (e f s t g : ℚ) (p q r : Pair) (b c d : Bool) (X Y : ℚ) → Holding e p b X → Holding f q c Y → abs X ≤ s → abs Y ≤ t
+    → ProductNear p q r
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact p * exact q))
+    → part 100 * ((s + e) * (t + f)) + part 1000 + (e * t + s * f + e * f) ≤ g → Holding g r d (X * Y)
+multiplied e f s t g p q r b c d X Y (_, x_near, x_on) (_, y_near, y_on) x_most y_most near on small =
+    (near.0, scaled e f s t g _ _ X Y _ x_near y_near x_most y_most near.1 small,
+      λ yes'. let (bs, cs, is) = on yes' in is ∙ ap₂ ◌*◌ (x_on bs) (y_on cs))
+
+pub by_float : (e s t g : ℚ) (p r : Pair) (y : Float) (b d : Bool) (X : ℚ) → Holding e p b X → abs X ≤ s → abs (val y) ≤ t
+    → TimesNear p y r
+    → (d ≡ true → (b ≡ true) × (exact r ≡ exact p * val y))
+    → part 100 * ((s + e) * t) + part 1000 + e * t ≤ g → Holding g r d (X * val y)
+by_float e s t g p r y b d X (_, x_near, x_on) x_most y_most near on small =
+    (near.0, scaled e 𝟘 s t g _ _ X (val y) _ x_near (none _) x_most y_most near.1 (lin small (reify atom) unfold follows in tt),
+      λ yes'. let (bs, is) = on yes' in is ∙ ap (λ z. z * val y) (x_on bs))
+
+pub half_by_float : (e s t g : ℚ) (p r : Pair) (y : Float) (b d : Bool) (X : ℚ) → Holding e p b X → abs X ≤ s → abs (val y) ≤ t
+    → HalfNear p y r
+    → (d ≡ true → (b ≡ true) × (exact r + exact r ≡ exact p * val y))
+    → part 100 * ((s + e) * t) + part 1000 + part 1050 * (s + e) + part 1 * (e * t) ≤ g → Holding g r d (part 1 * (X * val y))
+half_by_float e s t g p r y b d X (_, x_near, x_on) x_most y_most near on small =
+    let x = exact p in
+    let (far, most) = product e 𝟘 s t x (val y) X (val y) x_near (none _) x_most y_most in
+    let half : abs (part 1 * (x * val y - X * val y)) ≤ part 1 * abs (x * val y - X * val y) =
+      both _ _ (lin (sizes (x * val y - X * val y)) (reify atom) unfold follows in tt)
+        (lin (sizes (x * val y - X * val y)) (reify atom) unfold follows in tt) in
+    let is : exact r - part 1 * (x * val y) + part 1 * (x * val y - X * val y) ≡ exact r - part 1 * (X * val y) =
+      ring (reify atom) unfold alike in tt in
+    (near.0,
+      lin (ap abs is & triangle (exact r - part 1 * (x * val y)) (part 1 * (x * val y - X * val y)) & half & near.1 & far & most
+        & size _ _ _ _ x_near x_most & small) (reify atom) unfold follows in tt,
+      λ yes'. let (bs, it) = on yes' in lin (it & multiple (val y) (x_on bs)) (reify atom) unfold follows in tt)
