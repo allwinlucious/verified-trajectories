@@ -24,7 +24,7 @@
 #include "motion_queries.h"
 
 // A phase of a motion that a caller keeps: tests/programs/quick_sample/src/kept.rt.
-struct phase_kept { double from, until, numbers[12]; uint64_t ended; };
+struct phase_kept { double from, until, numbers[12]; uint64_t ended, walks; };
 struct quick { motion_state state; double jerk; uint32_t open, jerk_known; uint64_t ended; };
 
 static void *library, *prototype;
@@ -128,7 +128,13 @@ template <class M> static void compare(const std::string &name, const M &m, doub
     ++c.all;
     uint32_t how = ways<M>::quickly(&m, t, 1, &got);
     if (how) {
-        if (!got.open) { ++c.jerks; return; }
+        if (!got.open) {
+            // Only the jerk is left open: the state is an answer.
+            const bool wrong = ways<M>::sample(&m, t, &want) != MOTION_OK || !same(want.p, got.state.p) || !same(want.v, got.state.v) || !same(want.a, got.state.a);
+            ++c.jerks;
+            if (wrong && ++c.wrong <= 3) std::printf("WRONG state beside an open jerk: %s t=%a\n", name.c_str(), t);
+            return;
+        }
         // The library refuses most of what is left open for its words.
         if (ways<M>::sample(&m, t, &want) != MOTION_OK) { ++c.refused; return; }
         ++c.slow;
@@ -219,6 +225,7 @@ static void loops(const std::string &source, long cases) {
         motion_input ask = alone(want[0]);
         count &c = counts["cycles of joints, " + source], &d = counts["cycles of one joint, " + source];
         const int cycles = 400;
+        long at_rest = 0;
         bool forget = random_() % 4 == 0;
         for (int k = 0; k < cycles; ++k) {
             if (random_() % 100 == 0) want[random_() % n].target.p = number(source, -3, 3);
@@ -253,13 +260,15 @@ static void loops(const std::string &source, long cases) {
             const phase_kept before = kept_one;
             const bool rests = told[0].finished && told[0].state.v == 0 && told[0].state.a == 0 && before.until > before.from && before.ended;
             const uint32_t left = alone_quickly(&single[1], &kept_one, &ask, &told[1]);
-            // The phase of a motion that has come to rest is not looked for again.
-            if (!left && rests && before.from != kept_one.from && ++d.wrong <= 3) std::printf("WRONG: a phase looked for again in cycle %d\n", k);
-            settled += !left && rests;
             if (left) {
                 two = today_motion_controller_update()(&single[1], &ask, &told[1]);
                 if (two == MOTION_OK && !told[1].new_calculation) ++d.slow; else ++d.refused;
             }
+            // The second cycle at rest may still walk once to learn that the place is exactly a float. A new request is planned or refused.
+            const bool goes_on = rests && two == MOTION_OK && !told[1].new_calculation, long_since = goes_on && at_rest++ > 0;
+            if (!goes_on) at_rest = 0;
+            if (long_since && (left || before.walks != kept_one.walks) && ++d.wrong <= 3) std::printf("WRONG: a motion at rest walked again in cycle %d\n", k);
+            settled += long_since;
             ++d.all;
             if (one != two || std::memcmp(&single[0], &single[1], sizeof single[0]) || std::memcmp(&told[0], &told[1], sizeof told[0]))
                 if (++d.wrong <= 3) std::printf("WRONG cycle %d of one joint, %u %u: %a %a %a %a / %a %a %a %a\n", k, one, two, told[0].state.p, told[0].state.v, told[0].state.a, told[0].jerk,

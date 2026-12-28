@@ -10,6 +10,7 @@ use pairs::exact::{Pair, two_prod};
 use crate::four;
 use crate::kept::{Kept, NOTHING, Told, holds, read};
 use crate::own::value;
+use crate::numbers::Watched;
 use crate::{Move, default_settings, kept_as, move_at};
 
 /// `motion_input` of include/motion.h, and with the mode in the place of its padding `motion_joint`.
@@ -122,29 +123,46 @@ fn state(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
 fn anew(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
     if !holds(k, t) {
         renew(k, m, t);
-        let x = read(k, t);
-        if holds(k, t) && x.sure {
-            return Some(answer(k, &x, t.high));
-        }
     }
-    exactly_at(m, t)
+    decided(k, m, t)
 }
 
+// From the phase that is kept, or without it.
 #[inline(never)]
-fn renew(k: &mut Kept, m: &Move, t: Pair) {
-    // A product of a count and a cycle time that is rounded up is past the time asked for.
-    let from = if t.low < 0.0 { value(t.high.to_bits() - 1) } else { t.high };
-    *k = kept_as::<Pair>(m, from);
-}
-
-// Without a phase: often the state is exactly a float.
-#[inline(never)]
-fn exactly_at(m: &Move, t: Pair) -> Option<Answer> {
+fn decided(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
+    if k.ended == 1 && !(holds(k, t) && read(k, t).sure) {
+        // Where the motion came to rest is often exactly a float, and is known to be one only if nothing was lost on the way.
+        let fresh = kept_as::<Watched>(m, before(t));
+        let walks = k.walks + 1;
+        if fresh.ep == 0.0 {
+            *k = fresh;
+        }
+        k.walks = walks;
+    }
+    let x = read(k, t);
+    if holds(k, t) && x.sure {
+        return Some(answer(k, &x, t.high));
+    }
+    // Often the state is exactly a float.
+    k.walks += 1;
     let x = move_at(m, t, true);
     if x.open != 0 || x.jerk_known == 0 {
         return None;
     }
     Some(Answer { state: x.state, time: t.high, finished: x.ended as u32, new_calculation: 0, jerk: x.jerk })
+}
+
+// A float that is not after `t`: a product of a count and a cycle time can be rounded up.
+#[inline(always)]
+fn before(t: Pair) -> f64 {
+    if t.low < 0.0 { value(t.high.to_bits() - 1) } else { t.high }
+}
+
+#[inline(never)]
+fn renew(k: &mut Kept, m: &Move, t: Pair) {
+    let walks = k.walks + 1;
+    *k = kept_as::<Pair>(m, before(t));
+    k.walks = walks;
 }
 
 #[inline(always)]
@@ -246,7 +264,7 @@ fn all(cycle: f64, places: &mut [Place], kept: &mut [Kept], joints: &[Entry], fo
             let next = if sure >> h & 1 == 1 && holds(&kept[i], t[h]) {
                 answer(&kept[i], &told[h], t[h].high)
             } else {
-                let Some(next) = exactly_at(&places[i].now.motion, t[h]) else {
+                let Some(next) = decided(&mut kept[i], &places[i].now.motion, t[h]) else {
                     return None;
                 };
                 next

@@ -188,6 +188,7 @@ pub mod input;
 pub mod jerk;
 pub mod near;
 pub mod plan;
+pub mod quick;
 pub mod raise;
 pub mod rate;
 pub mod reason;
@@ -316,6 +317,30 @@ const ONE: u64 =
   where l >= 1, logic l
   ensures planned { specs.Planned input.now result }
   ensures safe { specs.Safe input.now result }
+
+== rattle/motion/src/quick.rt
+#![dialect(Rattle)]
+use pairs::exact::Pair;
+use pairs::filter::{ product, sum };
+use pairs::pair::{ add, exactly, multiply };
+use crate::input::State;
+use crate::round::toward_zero;
+use crate::sample::Trajectory;
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost
+  { from Rattle.motion.specs.Quick use Moderate, Sized, Small, fast-size as fast_size, far-size as far_size,
+  mean-speed as mean_speed, of }
+  ;
+ghost { from Rattle.pairs.specs use IsFinite, Rounded, part, val };
+ghost { from Rattle.pairs.specs.Lemmas.Counts use Counted };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌ };
+ghost { from Rattle.ramps.specs use Each };
+const ONE: u64 =
+  4607182418800017408;
+#[total] pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+  requires { specs.Proper tr.now
+  × specs.Finite (to_bits t) }
+  ensures { Each result λ out. specs.Sampled tr.now t (Ok out) }
 
 == rattle/motion/src/raise.rt
 #![dialect(Rattle)]
@@ -1069,6 +1094,7 @@ pub mod Lemmas
 pub mod Raise
 pub mod Replan
 pub mod Round
+pub mod Quick
 pub mod Axes
 pub mod Jerk
 pub mod Rate
@@ -2453,6 +2479,39 @@ TickArrives tr n (Ok out) =
   × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
 TickArrives tr n (Err e) =
   ⊤
+
+== rattle/motion/specs/Quick.antt
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from Rattle.pairs.specs use Rounded, part, power
+from Rattle.ramps.specs use value
+from reals.Rational.Rat use abs, ℚ, ◌*◌, ◌+◌, ◌<◌
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ
+abbrev pub Small : Float → Type 0
+Small x =
+  IsFinite x
+  × (abs (val x) < power 100)
+abbrev pub Moderate : ℕ → Float → Type 0
+Moderate w x =
+  Small x
+  × (val x ≡ value w)
+abbrev pub Sized : Float → Float → Type 0
+Sized x s =
+  Rounded 1 s (abs (val x) + part 200) (abs (val x) + part 200)
+abbrev pub of : Float → ℚ
+of x =
+  abs (val x) + part 200
+abbrev pub fast-size : Float → Float → Float → ℚ
+fast-size v a t =
+  of v + of a * of t
+abbrev pub far-size : Float → Float → Float → Float → ℚ
+far-size p v a t =
+  of p + of t * fast-size v a t
+abbrev pub mean-speed : Float → Float → Float → ℚ
+mean-speed v a t =
+  val v + part 1 * (val a * val t)
 
 == rattle/motion/specs/Raise.antt
 from Prim.Native.Nat use ◌^◌

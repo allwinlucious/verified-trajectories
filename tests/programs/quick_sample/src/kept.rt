@@ -27,11 +27,13 @@ pub struct Kept {
     /// The jerk rounded toward zero.
     pub jerk: f64,
     pub ended: u64,
+    /// How often a cycle has walked the motion.
+    pub walks: u64,
 }
 
 pub const NOTHING: Kept = Kept {
     from: 0.0, until: 0.0, p: Pair { high: 0.0, low: 0.0 }, v: Pair { high: 0.0, low: 0.0 }, a: Pair { high: 0.0, low: 0.0 },
-    push: Pair { high: 0.0, low: 0.0 }, ep: 0.0, ev: 0.0, ea: 0.0, jerk: 0.0, ended: 0,
+    push: Pair { high: 0.0, low: 0.0 }, ep: 0.0, ev: 0.0, ea: 0.0, jerk: 0.0, ended: 0, walks: 0,
 };
 
 /// The phase of the state `x` at the time `t`.
@@ -44,7 +46,7 @@ pub fn keep<T: Number>(x: &Found<T>, t: f64) -> Kept {
     // Next to the switch the phase is looked for again. The bound grows with the time that a phase lasts, so a motion that has
     // ended and still moves is looked at again when its time has grown so many times, and one at rest never.
     let times = if v.high == 0.0 && a.high == 0.0 { 1e300 } else if a.high == 0.0 { 1048576.0 } else { 1024.0 };
-    let until = if x.ended { (t + 1.0) * times } else { t + x.ahead * 0.999999999 - 1e-12 * t };
+    let until = if x.ended { ((t + 1.0) * times).min(1e300) } else { t + x.ahead * 0.999999999 - 1e-12 * t };
     let long = until - t;
     let ep = if x.p.sure() { 0.0 } else { x.ep };
     let ev = if x.v.sure() { 0.0 } else { x.ev };
@@ -59,7 +61,7 @@ pub fn keep<T: Number>(x: &Found<T>, t: f64) -> Kept {
         ep: ep + long * (ev + long * (ea + long * ej)) + if still && v.high == 0.0 && ev == 0.0 { 0.0 } else { loss(p.high.abs() + long * fast) },
         ev: ev + long * (ea + long * ej) + if still && ea == 0.0 { 0.0 } else { loss(fast) },
         ea: ea + if straight { 0.0 } else { long * ej + loss(bend) },
-        jerk: x.jerk + 0.0, ended: if x.ended { 1 } else { 0 },
+        jerk: x.jerk + 0.0, ended: if x.ended { 1 } else { 0 }, walks: 0,
     }
 }
 

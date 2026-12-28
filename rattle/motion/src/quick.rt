@@ -1,0 +1,96 @@
+#![dialect(Rattle)]
+
+// `sample` on pairs of floats with a bound on what they are off by, so far for velocity control without a jerk limit before its
+// end: one acceleration from the start. `None` leaves the time to near.rt.
+//
+// Each size stands for a sum of absolute values, and 2^-200 is added to each number in it, so that no product of two sizes is too
+// small for a float.
+
+use pairs::exact::Pair;
+use pairs::filter::{product, sum};
+use pairs::pair::{add, exactly, multiply};
+
+use crate::input::State;
+use crate::round::toward_zero;
+use crate::sample::Trajectory;
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Quick use Moderate, Sized, Small, fast-size as fast_size, far-size as far_size, mean-speed as mean_speed, of };
+ghost { from Rattle.pairs.specs use IsFinite, Rounded, part, val };
+ghost { from Rattle.pairs.specs.Lemmas.Counts use Counted };
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌ };
+ghost { from Rattle.ramps.specs use Each };
+
+const SIGN: u64 = 9223372036854775808;
+// The word of 1.
+const ONE: u64 = 4607182418800017408;
+// The word of 2^100.
+const TOP: u64 = 5057542381537067008;
+
+const LITTLE: f64 = 6.223015277861142e-61; // 2^-200
+const PART: f64 = 2.524354896707238e-29; // 2^-95
+
+// The float of a word, if its size is below 2^100.
+#[total]
+#[inline(always)]
+fn read(word: u64) -> Option<f64>
+    ensures { Each result (Moderate word) }
+{
+    if word % SIGN < TOP { Some(f64::from_bits(word)) } else { None }
+}
+
+// |x| + 2^-200
+#[total]
+#[inline(always)]
+fn size(x: f64) -> f64
+    requires { Small x }
+    ensures { Sized x result }
+{
+    sum(x.abs(), LITTLE)
+}
+
+/// What `sample` returns, where the bound tells.
+#[total]
+pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+    requires { specs.Proper tr.now × specs.Finite (to_bits t) }
+    ensures { Each result λ out. specs.Sampled tr.now t (Ok out) }
+{
+    if tr.row != 0 || tr.j != ONE {
+        return None;
+    }
+    let end = read(tr.w1)?;
+    if !(0.0 < t) || !(t < end) {
+        return None;
+    }
+    let p0 = read(tr.p0)?;
+    let v0 = read(tr.v0)?;
+    let a = read(tr.w0)?;
+    prove! { Small t × Small a × Small v0 × Small p0 };
+    let time = exactly(t);
+    let gain = multiply(exactly(a), time);
+    prove! { Counted 1 gain (val a ⊠ val t) (of a ⊠ of t) };
+    let v = add(exactly(v0), gain);
+    prove! { Counted 2 v (val v0 ⊞ val a ⊠ val t) (fast_size v0 a t) };
+    let bent = multiply(exactly(0.5), gain);
+    prove! { Counted 2 bent (part 1 ⊠ (val a ⊠ val t)) (part 1 ⊠ (of a ⊠ of t)) };
+    let mean = add(exactly(v0), bent);
+    prove! { Counted 3 mean (mean_speed v0 a t) (fast_size v0 a t) };
+    let way = multiply(time, mean);
+    prove! { Counted 4 way (val t ⊠ mean_speed v0 a t) (of t ⊠ fast_size v0 a t) };
+    let p = add(exactly(p0), way);
+    prove! { Counted 5 p (val p0 ⊞ val t ⊠ mean_speed v0 a t) (far_size p0 v0 a t) };
+    let long = size(t);
+    let fast = sum(size(v0), product(size(a), long));
+    prove! { Rounded 4 fast (fast_size v0 a t) (fast_size v0 a t) };
+    let far = sum(size(p0), product(long, fast));
+    prove! { Rounded 7 far (far_size p0 v0 a t) (far_size p0 v0 a t) };
+    let off_p = product(far, PART);
+    prove! { IsFinite off_p × (far_size p0 v0 a t ⊠ part 96 ≼ val off_p) };
+    let off_v = product(fast, PART);
+    prove! { IsFinite off_v × (fast_size v0 a t ⊠ part 96 ≼ val off_v) };
+    Some(State {
+        p: f64::from_bits(toward_zero(p, off_p)?),
+        v: f64::from_bits(toward_zero(v, off_v)?),
+        a: f64::from_bits(toward_zero(exactly(a), 0.0)?),
+    })
+}

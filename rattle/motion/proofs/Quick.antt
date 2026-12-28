@@ -1,0 +1,475 @@
+-- A sample on pairs of floats: src/quick.rt.
+from RattleGenerated.Prelude use ThisTarget
+mod Quick ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use max, ◌^◌
+use Prim.Native.Nat as N
+from RattleGenerated.Prelude use None, Option, Some, ℕ, eqb, false, ⊤, ◌%◌, ◌≡◌, ◌<◌ as ◌≺◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.crate.needs use
+    quick-read-returns-goal,
+    quick-size-returns-goal,
+    quick-state-prove-goal,
+    quick-state-multiply-gain-requires-goal,
+    quick-state-prove-2-goal,
+    quick-state-add-v-requires-goal,
+    quick-state-prove-3-goal,
+    quick-state-multiply-bent-requires-goal,
+    quick-state-prove-4-goal,
+    quick-state-add-mean-requires-goal,
+    quick-state-prove-5-goal,
+    quick-state-multiply-way-requires-goal,
+    quick-state-prove-6-goal,
+    quick-state-add-p-requires-goal,
+    quick-state-prove-7-goal,
+    quick-state-sum-fast-requires-goal,
+    quick-state-prove-8-goal,
+    quick-state-sum-far-requires-goal,
+    quick-state-prove-9-goal,
+    quick-state-prove-10-goal,
+    quick-state-prove-11-goal,
+    quick-state-returns-goal
+from Rattle.motion.crate.proofs.Enclosed use begun, part_phase
+from Rattle.motion.crate.proofs.Floats use abs-mag
+from Rattle.motion.crate.proofs.Path use six-jj-pos
+from Rattle.motion.specs use
+    Given, Toward, advance, general_phase, initial, mag, phase, phase-is, position_phase, ramp_phase, sign, six-jj, state-is, swept_phase,
+    symmetric_phase, trapezoid_phase, value, velocity_phase, Finite, Scale
+from Rattle.motion.specs use exact as exact-state
+from Rattle.motion.specs.Lemmas.Facts use leb_no
+from Rattle.motion.specs.Lemmas.Once use finite-float
+from Rattle.motion.specs.Lemmas.Words use cleared, mag-neg, mag-pos, strict, value-of_bits, value-one, value-to_bits
+from Rattle.motion.types use input-State, sample-Trajectory
+from native.Rat use mul-pos
+from Rattle.pairs.specs use
+    Few, IsFinite, Normal, Pair, ProductNear, Products, Rounded, SumNear, Sums, Within, exact, part, power
+from Rattle.pairs.specs.Lemmas.Counts use Counted, added, alone, bounded, multiplied, wider
+from Rattle.motion.specs.Quick use Moderate, Sized, Small, far-size, fast-size, mean-speed, of
+use RattleFloats.Ieee as F
+from RattleFloats.Value use val
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Proofs.FloatOps use abs_val, val-zero
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-of_bits
+from RattleTriples.Tests use T as T'
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use nat_mono, ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use cond, true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+abbrev pub Small-size : ℚ → Type 0
+Small-size s = (part 200 ≤ s) × (s ≤ power 101)
+
+pub of-small : (x : Float) → Small x → Small-size (of x)
+of-small x (_, less) =
+    (lin (O.abs_nonneg ℚ_algebra (val x)) (reify atom) unfold follows in tt, lin less (reify atom) unfold follows in tt)
+
+pub alone-of : (x : Float) (p : Pair) → Normal p × (exact p ≡ val x) → Counted 0 p (val x) (of x)
+alone-of x p (normal, is) = wider 0 p (val x) (abs (val x)) (of x) (lin tt (reify atom) unfold follows in tt) (alone p (val x) normal is)
+
+pub within : (n : ℕ) (p : Pair) (x s : ℚ) (k : ℕ) → Few n → Counted n p x s → nat 2 * s ≤ power k → Within k p
+within n p x s k small count less = (count.0, lin (bounded n p x s small count & less) (reify atom) unfold follows in tt)
+
+-- The products and sums of sizes that the program makes.
+pub record Sizes (a t v p : ℚ) : Type 0 where
+  gain-low : part 400 ≤ a * t
+  gain-high : a * t ≤ power 202
+  half-low : part 401 ≤ part 1 * (a * t)
+  fast-high : v + a * t ≤ power 203
+  way-low : part 400 ≤ t * (v + a * t)
+  way-high : t * (v + a * t) ≤ power 304
+  far-high : p + t * (v + a * t) ≤ power 305
+  part-fast : part 300 ≤ (v + a * t) * part 95
+  part-far : part 300 ≤ (p + t * (v + a * t)) * part 95
+
+pub sizes-of : (a t v p : ℚ) → Small-size a → Small-size t → Small-size v → Small-size p → Sizes a t v p
+sizes-of a t v p (a0, a1) (t0, t1) (v0, v1) (p0, p1) =
+    let da : 𝟘 ≤ a - part 200 = lin a0 (reify atom) unfold follows in tt in
+    let dt : 𝟘 ≤ t - part 200 = lin t0 (reify atom) unfold follows in tt in
+    let dv : 𝟘 ≤ v - part 200 = lin v0 (reify atom) unfold follows in tt in
+    let ua : 𝟘 ≤ power 101 - a = lin a1 (reify atom) unfold follows in tt in
+    let ut : 𝟘 ≤ power 101 - t = lin t1 (reify atom) unfold follows in tt in
+    let tp : 𝟘 ≤ t = lin t0 (reify atom) unfold follows in tt in
+    let low : part 400 ≤ a * t = lin (da ✕ dt & da & dt) (reify atom) unfold follows in tt in
+    let high : a * t ≤ power 202 = lin (ua ✕ tp & ut) (reify atom) unfold follows in tt in
+    let fast : v + a * t ≤ power 203 = lin (high & v1) (reify atom) unfold follows in tt in
+    let df : 𝟘 ≤ (v + a * t) - part 200 = lin (low & dv) (reify atom) unfold follows in tt in
+    let uf : 𝟘 ≤ power 203 - (v + a * t) = lin fast (reify atom) unfold follows in tt in
+    let way : part 400 ≤ t * (v + a * t) = lin (df ✕ dt & df & dt) (reify atom) unfold follows in tt in
+    let way' : t * (v + a * t) ≤ power 304 = lin (uf ✕ tp & ut) (reify atom) unfold follows in tt in
+    record {
+      gain-low = low; gain-high = high;
+      half-low = lin low (reify atom) unfold follows in tt;
+      fast-high = fast; way-low = way; way-high = way';
+      far-high = lin (way' & p1) (reify atom) unfold follows in tt;
+      part-fast = lin df (reify atom) unfold follows in tt;
+      part-far = lin (way & p0) (reify atom) unfold follows in tt;
+    }
+
+-- ---- The pairs
+
+sizes : {a t v p : Float} → Small a → Small t → Small v → Small p → Sizes (of a) (of t) (of v) (of p)
+sizes A T V P = sizes-of _ _ _ _ (of-small _ A) (of-small _ T) (of-small _ V) (of-small _ P)
+
+abbrev Is : Pair → ℚ → Type 0
+Is p x = Normal p × (exact p ≡ x)
+
+gained : {a t : Float} {a' time g : Pair} → Small a → Small t → Is a' (val a) → Is time (val t) → ProductNear a' time g
+    → Counted 1 g (val a * val t) (of a * of t)
+gained A T Am Tm near =
+    let Z = sizes A T A A in
+    multiplied 0 0 _ _ _ _ _ _ _ omega omega (alone-of _ _ Am) (alone-of _ _ Tm) (lin Z.gain-low (reify atom) unfold follows in tt) near
+
+speed : {a t v : Float} {v' g r : Pair} → Is v' (val v) → Counted 1 g (val a * val t) (of a * of t) → SumNear (exact v') (exact g) r
+    → Counted 2 r (val v + val a * val t) (fast-size v a t)
+speed Vm G near = added 0 1 _ _ _ _ _ _ _ omega omega (alone-of _ _ Vm) G near
+
+halved : {a t : Float} {h g r : Pair} → Small a → Small t → Is h (part 1) → Counted 1 g (val a * val t) (of a * of t) → ProductNear h g r
+    → Counted 2 r (part 1 * (val a * val t)) (part 1 * (of a * of t))
+halved A T Hm G near =
+    let Z = sizes A T A A in
+    let half = wider 0 _ (part 1) (abs (part 1)) (part 1)
+          (lin (O.abs_of_nonneg ℚ_algebra (part 1) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) (alone _ (part 1) Hm.0 Hm.1) in
+    multiplied 0 1 _ _ _ _ _ _ _ omega omega half G (lin Z.half-low (reify atom) unfold follows in tt) near
+
+meant : {a t v : Float} {v' h r : Pair} → Small a → Small t → Is v' (val v) → Counted 2 h (part 1 * (val a * val t)) (part 1 * (of a * of t))
+    → SumNear (exact v') (exact h) r → Counted 3 r (mean-speed v a t) (fast-size v a t)
+meant A T Vm H near =
+    let Z = sizes A T A A in
+    wider 3 _ _ _ _ (lin Z.gain-low (reify atom) unfold follows in tt) (added 0 2 _ _ _ _ _ _ _ omega omega (alone-of _ _ Vm) H near)
+
+went : {a t v : Float} {time m r : Pair} → Small a → Small t → Small v → Is time (val t) → Counted 3 m (mean-speed v a t) (fast-size v a t)
+    → ProductNear time m r → Counted 4 r (val t * mean-speed v a t) (of t * fast-size v a t)
+went A T V Tm M near =
+    let Z = sizes A T V V in
+    multiplied 0 3 _ _ _ _ _ _ _ omega omega (alone-of _ _ Tm) M (lin Z.way-low (reify atom) unfold follows in tt) near
+
+placed : {a t v p : Float} {p' w r : Pair} → Is p' (val p) → Counted 4 w (val t * mean-speed v a t) (of t * fast-size v a t)
+    → SumNear (exact p') (exact w) r → Counted 5 r (val p + val t * mean-speed v a t) (far-size p v a t)
+placed Pm W near = added 0 4 _ _ _ _ _ _ _ omega omega (alone-of _ _ Pm) W near
+
+-- ---- The floats for the sizes
+
+least : 𝟘 ≤ part 200
+least = lin tt (reify atom) unfold follows in tt
+
+same-size : (x : ℚ) → 𝟘 ≤ x → abs x ≤ x
+same-size x up = lin (O.abs_of_nonneg ℚ_algebra x up) (reify atom) unfold follows in tt
+
+totalled : {a b c : Float} (n m : ℕ) (x y : ℚ) → Few n → Few m → Sums a b c → Rounded n a x x → Rounded m b y y → x + y ≤ power 1000
+    → Rounded (N.◌+◌ (max n m) 1) c (x + y) (x + y)
+totalled n m x y nf mf near A B small = near n m x y x y A B nf mf small
+
+scaled-size : {a b c : Float} (n m : ℕ) (x y : ℚ) → Few n → Few m → Products a b c → Rounded n a x x → Rounded m b y y
+    → part 960 ≤ x * y → x * y ≤ power 1000 → Rounded (N.◌+◌ (N.◌+◌ n m) 1) c (x * y) (x * y)
+scaled-size n m x y nf mf near A B low high = near n m x y x y A B nf mf (low, high)
+
+-- A float that stands for s to within a few units is at least half of s.
+enough : (n : ℕ) (c : Float) (s : ℚ) → N.◌≤◌ n 100 → Rounded n c (s * part 95) (s * part 95) → 𝟘 ≤ s → s * part 96 ≤ val c
+enough n c s small (_, _, near) up =
+    let few : nat n ≤ nat 100 = nat_mono _ _ small in
+    let gap : 𝟘 ≤ nat 100 - nat n = lin few (reify atom) unfold follows in tt in
+    lin (near & O.neg-≤-abs ℚ_algebra (val c - s * part 95) & gap ✕ up & up) (reify atom) unfold follows in tt
+
+-- ---- From the walk to the words
+
+-- The word of a number is that of y times the number over y.
+rescaled : (w : ℕ) (y q r : ℚ) → 𝟘 < y → r ≡ y * q → Toward w (1 // (2 ^ 0)) q → Toward w y r
+rescaled w y q r pos is (m, ms, low, next, over, sign) =
+    let y0 : 𝟘 ≤ y = lin pos (reify atom) unfold follows in tt in
+    let size : mag r ≡ y * mag q = elim (≤_dec 𝟘 q) [
+      | inl up ↦ mag-pos r (lin (is & y0 ✕ up) (reify atom) unfold follows in tt) ∙ is ∙ ap (λ z. y * z) (sym (mag-pos q up))
+      | inr down ↦
+          let d : 𝟘 ≤ neg q = lin down (reify atom) unfold follows in tt in
+          mag-neg r (y * neg q) (is ∙ ring (reify atom) (unfold alike in tt)) (lin (y0 ✕ d) (reify atom) unfold follows in tt)
+          ∙ ap (λ z. y * z) (sym (mag-neg q (neg q) (ring (reify atom) (unfold alike in tt)) d))
+    ] in
+    let g : 𝟘 ≤ mag q - value m = lin low (reify atom) unfold follows in tt in
+    let beyond : (c : ℚ) → mag q < c * (1 // (2 ^ 0)) → mag r < c * y = λ c more back.
+      let some : 𝟘 < c - mag q = λ z. more (lin z (reify atom) unfold follows in tt) in
+      mul-pos _ _ some pos (lin (back & size) (reify atom) unfold follows in tt) in
+    (m, ms, lin (size & g ✕ y0) (reify atom) unfold follows in tt,
+     elim next [ | inl top ↦ inl top | inr more ↦ inr (beyond _ more) ], beyond _ over,
+     elim sign [
+       | inl (up, it) ↦ inl (lin (is & y0 ✕ up) (reify atom) unfold follows in tt, it)
+       | inr (down, it) ↦ inr (λ back.
+           let some : 𝟘 < neg q = λ z. down (lin z (reify atom) unfold follows in tt) in
+           mul-pos _ _ some pos (lin (back & is) (reify atom) unfold follows in tt), it)
+     ])
+
+-- The state after the time s from the start, at the acceleration A, where the scale is 1.
+accelerated : (J P V A s : ℚ) → J ≡ 1 // (2 ^ 0)
+    → state-is A (V + A * s) ((6 // (2 ^ 0)) * (P + s * (V + part 1 * (A * s))))
+        (advance (sign 0) (J * s) (A, J * V, (6 // (2 ^ 0)) * (J * J * P)))
+accelerated J P V A s is = subst (λ j. state-is A (V + A * s) ((6 // (2 ^ 0)) * (P + s * (V + part 1 * (A * s))))
+        (advance (sign 0) (j * s) (A, j * V, (6 // (2 ^ 0)) * (j * j * P)))) (sym is)
+    (ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt))
+
+first-phase : (tr : sample-Trajectory) → tr.row ≡ 0 → phase-is (value tr.w1) true (value tr.w0) 0 (phase tr 0)
+first-phase tr is = subst (phase-is (value tr.w1) true (value tr.w0) 0)
+    (sym (ap (λ r. cond (eqb r 0) (velocity_phase tr 0) (cond (eqb tr.row 1) (ramp_phase tr 0) (cond (eqb tr.row 2) (position_phase tr 0)
+      (cond (eqb tr.row 3) (general_phase tr 0) (cond (eqb tr.row 4) (symmetric_phase tr 0) (cond (eqb tr.row 5) (trapezoid_phase tr 0)
+        (swept_phase tr 0))))))) is))
+    (refl, refl, refl, refl)
+
+begins : (tr : sample-Trajectory) (s : ℚ) → tr.row ≡ 0 → value tr.j ≡ 1 // (2 ^ 0) → s < value tr.w1
+    → state-is (value tr.w0) (value tr.v0 + value tr.w0 * s)
+        ((6 // (2 ^ 0)) * (value tr.p0 + s * (value tr.v0 + part 1 * (value tr.w0 * s)))) (exact-state tr s)
+begins tr s row one before =
+    let I = initial tr in
+    let inside : value tr.j * s < value tr.w1 = λ back. before (lin (back & ap (λ z. z * s) one) (reify atom) unfold follows in tt) in
+    part_phase tr s 0 I.0 I.1 I.2 (value tr.j * s) (value tr.w1) true (value tr.w0) 0 (value tr.w0) _ _ _ omega (begun tr s)
+      (first-phase tr row) (leb_no _ _ inside) refl (accelerated (value tr.j) (value tr.p0) (value tr.v0) (value tr.w0) s one)
+
+pub concluded : (tr : sample-Trajectory) (t : Float) (out : input-State) (wp wv wa : ℕ) (P V A : ℚ)
+    → tr.row ≡ 0 → value tr.j ≡ 1 // (2 ^ 0) → value (to_bits t) < value tr.w1
+    → A ≡ value tr.w0 → V ≡ value tr.v0 + value tr.w0 * value (to_bits t)
+    → P ≡ value tr.p0 + value (to_bits t) * (value tr.v0 + part 1 * (value tr.w0 * value (to_bits t)))
+    → Toward wp (1 // (2 ^ 0)) P → Toward wv (1 // (2 ^ 0)) V → Toward wa (1 // (2 ^ 0)) A
+    → out.p ≡ from_bits wp → out.v ≡ from_bits wv → out.a ≡ from_bits wa → Given out tr (exact-state tr (value (to_bits t)))
+concluded tr t out wp wv wa P V A row one before a-is v-is p-is tp tv ta op ov oa =
+    let (sa, sv, sp) = begins tr (value (to_bits t)) row one before in
+    let unit : 𝟘 < 1 // (2 ^ 0) = λ back. lin back (reify atom) unfold follows in tt in
+    let scale : 𝟘 < value tr.j = subst (λ z. 𝟘 < z) (sym one) unit in
+    let S = exact-state tr (value (to_bits t)) in
+    (wp, wv, wa,
+     rescaled wp (six-jj tr) P S.2 (six-jj-pos tr scale)
+       (sym sp ∙ ap (λ z. (6 // (2 ^ 0)) * z) (sym p-is)
+        ∙ subst (λ j. (6 // (2 ^ 0)) * P ≡ (6 // (2 ^ 0)) * (j * j) * P) (sym one) (ring (reify atom) (unfold alike in tt))) tp,
+     rescaled wv (value tr.j) V S.1 scale (sym sv ∙ sym v-is ∙ subst (λ j. V ≡ j * V) (sym one) (ring (reify atom) (unfold alike in tt))) tv,
+     subst (Toward wa (1 // (2 ^ 0))) (a-is ∙ sa) ta, op, ov, oa)
+
+-- ---- The program
+
+half_val : val (of_bits binary64 4602678819172646912) ≡ part 1
+unfolding val ◌//◌ neg
+half_val = refl
+
+part_val : val (of_bits binary64 4179340454199820288) ≡ part 95
+unfolding val ◌//◌ neg
+part_val = refl
+
+little_val : val (of_bits binary64 3706462493325918208) ≡ part 200
+unfolding val ◌//◌ neg
+little_val = refl
+
+zero_val : val (of_bits binary64 0) ≡ 𝟘
+zero_val = val-zero _ _
+
+finite-from : (w : ℕ) → w ≺ 2 ^ 64 → w % (2 ^ 63) ≺ 9218868437227405312 → IsFinite (of_bits binary64 w)
+finite-from w word low = finite-float (of_bits binary64 w) (of_bits-fits binary64 w) (subst Finite (sym (to_bits-of_bits binary64 w word)) low)
+
+taken : {A : Type 0} {a b : A} → Some a ≡ Some b → b ≡ a
+taken {A} {a} is = sym (ap (λ o. elim o [ | Some x ↦ x | None ↦ a ]) is)
+
+high-word : value 5057542381537067008 ≤ power 100
+high-word = lin tt (reify atom) unfold follows in tt
+
+pub quick-read-returns {𝓁} : quick-read-returns-goal {𝓁}
+quick-read-returns k = λ x some. elim k.if-word-lt5057542381537067008.branch [
+  | inl a ↦
+      let w = k.args.word in
+      let low = w % (2 ^ 63) in
+      let small : low ≺ 5057542381537067008 = a.if-word-lt5057542381537067008.is in
+      let finite = finite-from w k.ranges.word omega in
+      let worth : val (of_bits binary64 w) ≡ value w = value-of_bits w k.ranges.word finite in
+      let size : abs (value w) ≡ value low = abs-mag (value w) ∙ sym (cleared w k.ranges.word) in
+      let less = strict low 5057542381537067008 small omega in
+      let it : x ≡ of_bits binary64 w = taken (sym a.value-is ∙ some) ∙ a.from_bits.ensures.value in
+      subst (Moderate w) (sym it)
+        ((finite, λ back. less (lin (back & ap abs worth & size & high-word) (reify atom) unfold follows in tt)), worth)
+  | inr a ↦ absurd (none-some (sym a.value-is ∙ some))
+]
+  where
+    none-some : {x : Float} → ¬ (None ≡ Some x)
+    none-some is = subst (λ o. elim o [ | None ↦ ⊤ | Some _ ↦ ⊥ ]) is tt
+
+pub quick-size-returns {𝓁} : quick-size-returns-goal {𝓁}
+quick-size-returns k =
+    let x = k.args.x in
+    let s = val x in
+    let A = abs_val x k.requires.0 in
+    let up : 𝟘 ≤ abs s = O.abs_nonneg ℚ_algebra s in
+    let first : Rounded 0 k.abs.result (abs s) (abs s) =
+      subst (λ f. Rounded 0 f (abs s) (abs s)) (sym k.abs.ensures.value)
+        (A.0, same-size _ up, lin (same-size (val (F.with_sign false x) - abs s) (lin A.1 (reify atom) unfold follows in tt) & A.1) (reify atom) unfold follows in tt) in
+    let second : Rounded 0 (of_bits binary64 3706462493325918208) (part 200) (part 200) =
+      (tt, same-size _ least, lin (same-size (val (of_bits binary64 3706462493325918208) - part 200) (lin little_val (reify atom) unfold follows in tt) & little_val)
+        (reify atom) unfold follows in tt) in
+    totalled 0 0 (abs s) (part 200) omega omega k.sum.ensures.near first second (lin k.requires.1 (reify atom) unfold follows in tt)
+
+pub quick-state-prove {𝓁} : quick-state-prove-goal {𝓁}
+quick-state-prove k =
+    let t = k.args.t in
+    let E = k.read-end.ensures.value _ k.in_ok-end.is in
+    let V = k.read-v0.ensures.value _ k.in_ok-v0.is in
+    let A = k.read-a.ensures.value _ k.in_ok-a.is in
+    let P = k.read-p0.ensures.value _ k.in_ok-p0.is in
+    let T = finite-float t k.ranges.t.0 k.requires.1 in
+    let up : val (of_bits binary64 0) < val t = (lt_iff _ _ tt T).0 (subst T' (sym k.if-not-t.is) tt) in
+    let before : val t < val k.in_ok-end.field-0 = (lt_iff _ _ T E.0.0).0 (subst T' (sym k.if-not-t-end.is) tt) in
+    let pos : 𝟘 ≤ val t = lin (up & zero_val) (reify atom) unfold follows in tt in
+    ((T, λ back. before (lin (back & same-size (val t) pos & O.≤-abs ℚ_algebra (val k.in_ok-end.field-0) & less-of E.0.1) (reify atom) unfold follows in tt)),
+     A.0, V.0, P.0)
+  where
+    less-of : {x : ℚ} → x < power 100 → x ≤ power 100
+    less-of h = lin h (reify atom) unfold follows in tt
+
+pub quick-state-multiply-gain-requires {𝓁} : quick-state-multiply-gain-requires-goal {𝓁}
+quick-state-multiply-gain-requires k =
+    let (T, A, _, _) = k.prove in
+    (within 0 _ _ _ 490 omega (alone-of _ _ k.exactly.ensures.number) (lin (of-small _ A).1 (reify atom) unfold follows in tt),
+     within 0 _ _ _ 490 omega (alone-of _ _ k.exactly-time.ensures.number) (lin (of-small _ T).1 (reify atom) unfold follows in tt))
+
+pub quick-state-prove-2 {𝓁} : quick-state-prove-2-goal {𝓁}
+quick-state-prove-2 k = let (T, A, _, _) = k.prove in gained A T k.exactly.ensures.number k.exactly-time.ensures.number k.multiply-gain.ensures.near
+
+pub quick-state-add-v-requires {𝓁} : quick-state-add-v-requires-goal {𝓁}
+quick-state-add-v-requires k =
+    let (T, A, V, P) = k.prove in
+    (within 0 _ _ _ 998 omega (alone-of _ _ k.exactly-2.ensures.number) (lin (of-small _ V).1 (reify atom) unfold follows in tt),
+     within 1 _ _ _ 998 omega k.prove-2 (lin (sizes A T V P).gain-high (reify atom) unfold follows in tt))
+
+pub quick-state-prove-3 {𝓁} : quick-state-prove-3-goal {𝓁}
+quick-state-prove-3 k = speed k.exactly-2.ensures.number k.prove-2 k.add-v.ensures.near
+
+pub quick-state-multiply-bent-requires {𝓁} : quick-state-multiply-bent-requires-goal {𝓁}
+quick-state-multiply-bent-requires k =
+    let (T, A, V, P) = k.prove in
+    let (normal, is) = k.exactly-3.ensures.number in
+    ((normal, lin (same-size (exact k.exactly-3.result) (lin (is & half_val) (reify atom) unfold follows in tt) & is & half_val) (reify atom) unfold follows in tt),
+     within 1 _ _ _ 490 omega k.prove-2 (lin (sizes A T V P).gain-high (reify atom) unfold follows in tt))
+
+pub quick-state-prove-4 {𝓁} : quick-state-prove-4-goal {𝓁}
+quick-state-prove-4 k =
+    let (T, A, _, _) = k.prove in
+    halved A T (k.exactly-3.ensures.number.0, k.exactly-3.ensures.number.1 ∙ half_val) k.prove-2 k.multiply-bent.ensures.near
+
+pub quick-state-add-mean-requires {𝓁} : quick-state-add-mean-requires-goal {𝓁}
+quick-state-add-mean-requires k =
+    let (T, A, V, P) = k.prove in
+    (within 0 _ _ _ 998 omega (alone-of _ _ k.exactly-4.ensures.number) (lin (of-small _ V).1 (reify atom) unfold follows in tt),
+     within 2 _ _ _ 998 omega k.prove-4 (lin (sizes A T V P).gain-high (reify atom) unfold follows in tt))
+
+pub quick-state-prove-5 {𝓁} : quick-state-prove-5-goal {𝓁}
+quick-state-prove-5 k = let (T, A, _, _) = k.prove in meant A T k.exactly-4.ensures.number k.prove-4 k.add-mean.ensures.near
+
+pub quick-state-multiply-way-requires {𝓁} : quick-state-multiply-way-requires-goal {𝓁}
+quick-state-multiply-way-requires k =
+    let (T, A, V, P) = k.prove in
+    (within 0 _ _ _ 490 omega (alone-of _ _ k.exactly-time.ensures.number) (lin (of-small _ T).1 (reify atom) unfold follows in tt),
+     within 3 _ _ _ 490 omega k.prove-5 (lin (sizes A T V P).fast-high (reify atom) unfold follows in tt))
+
+pub quick-state-prove-6 {𝓁} : quick-state-prove-6-goal {𝓁}
+quick-state-prove-6 k = let (T, A, V, _) = k.prove in went A T V k.exactly-time.ensures.number k.prove-5 k.multiply-way.ensures.near
+
+pub quick-state-add-p-requires {𝓁} : quick-state-add-p-requires-goal {𝓁}
+quick-state-add-p-requires k =
+    let (T, A, V, P) = k.prove in
+    (within 0 _ _ _ 998 omega (alone-of _ _ k.exactly-5.ensures.number) (lin (of-small _ P).1 (reify atom) unfold follows in tt),
+     within 4 _ _ _ 998 omega k.prove-6 (lin (sizes A T V P).way-high (reify atom) unfold follows in tt))
+
+pub quick-state-prove-7 {𝓁} : quick-state-prove-7-goal {𝓁}
+quick-state-prove-7 k = placed k.exactly-5.ensures.number k.prove-6 k.add-p.ensures.near
+
+-- The product of the sizes of the acceleration and the time.
+gain-float : {a t A T c : Float} → Small a → Small t → Sized a A → Sized t T → Products A T c → Rounded 3 c (of a * of t) (of a * of t)
+gain-float As Ts AA TT near =
+    let Z = sizes As Ts As As in
+    scaled-size 1 1 _ _ omega omega near AA TT (lin Z.gain-low (reify atom) unfold follows in tt) (lin Z.gain-high (reify atom) unfold follows in tt)
+
+pub quick-state-sum-fast-requires {𝓁} : quick-state-sum-fast-requires-goal {𝓁}
+quick-state-sum-fast-requires k =
+    let (T, A, _, _) = k.prove in
+    (k.size.ensures.value.0, (gain-float A T k.size-2.ensures.value k.size-long.ensures.value k.product.ensures.near).0)
+
+pub quick-state-prove-8 {𝓁} : quick-state-prove-8-goal {𝓁}
+quick-state-prove-8 k =
+    let (T, A, V, P) = k.prove in
+    totalled 1 3 _ _ omega omega k.sum-fast.ensures.near k.size.ensures.value
+      (gain-float A T k.size-2.ensures.value k.size-long.ensures.value k.product.ensures.near) (lin (sizes A T V P).fast-high (reify atom) unfold follows in tt)
+
+way-float : {a t v T F c : Float} → Small a → Small t → Small v → Sized t T → Rounded 4 F (fast-size v a t) (fast-size v a t) → Products T F c
+    → Rounded 6 c (of t * fast-size v a t) (of t * fast-size v a t)
+way-float A Ts V TT FF near =
+    let Z = sizes A Ts V V in
+    scaled-size 1 4 _ _ omega omega near TT FF (lin Z.way-low (reify atom) unfold follows in tt) (lin Z.way-high (reify atom) unfold follows in tt)
+
+pub quick-state-sum-far-requires {𝓁} : quick-state-sum-far-requires-goal {𝓁}
+quick-state-sum-far-requires k =
+    let (T, A, V, _) = k.prove in (k.size-3.ensures.value.0, (way-float A T V k.size-long.ensures.value k.prove-8 k.product-2.ensures.near).0)
+
+pub quick-state-prove-9 {𝓁} : quick-state-prove-9-goal {𝓁}
+quick-state-prove-9 k =
+    let (T, A, V, P) = k.prove in
+    totalled 1 6 _ _ omega omega k.sum-far.ensures.near k.size-3.ensures.value
+      (way-float A T V k.size-long.ensures.value k.prove-8 k.product-2.ensures.near) (lin (sizes A T V P).far-high (reify atom) unfold follows in tt)
+
+-- The bound for what stands for a size.
+bound : (n : ℕ) (S c : Float) (s : ℚ) → N.◌≤◌ n 10 → Rounded n S s s → Products S (of_bits binary64 4179340454199820288) c → 𝟘 ≤ s
+    → part 300 ≤ s * part 95 → s ≤ power 305 → IsFinite c × (s * part 96 ≤ val c)
+bound n S c s few SS near up low high =
+    let P : Rounded 0 (of_bits binary64 4179340454199820288) (part 95) (part 95) =
+      (tt, same-size _ (lin tt (reify atom) unfold follows in tt),
+       lin (same-size (val (of_bits binary64 4179340454199820288) - part 95) (lin part_val (reify atom) unfold follows in tt) & part_val) (reify atom) unfold follows in tt) in
+    let it = scaled-size n 0 s (part 95) omega omega near SS P (lin low (reify atom) unfold follows in tt) (lin high (reify atom) unfold follows in tt) in
+    (it.0, enough (N.◌+◌ (N.◌+◌ n 0) 1) c s omega it up)
+
+pub quick-state-prove-10 {𝓁} : quick-state-prove-10-goal {𝓁}
+quick-state-prove-10 k =
+    let (T, A, V, P) = k.prove in
+    let Z = sizes A T V P in
+    bound 7 _ _ _ omega k.prove-9 k.product-off_p.ensures.near (lin Z.part-far (reify atom) unfold follows in tt) Z.part-far Z.far-high
+
+pub quick-state-prove-11 {𝓁} : quick-state-prove-11-goal {𝓁}
+quick-state-prove-11 k =
+    let (T, A, V, P) = k.prove in
+    let Z = sizes A T V P in
+    bound 4 _ _ _ omega k.prove-8 k.product-off_v.ensures.near (lin Z.part-fast (reify atom) unfold follows in tt) Z.part-fast (lin Z.fast-high (reify atom) unfold follows in tt)
+
+-- Five units of the size are less than the bound.
+covered : (n : ℕ) (p : Pair) (x s b : ℚ) → N.◌≤◌ n 8 → Counted n p x s → 𝟘 ≤ s → s * part 96 ≤ b → abs (exact p - x) ≤ b
+covered n p x s b few (_, _, near) up enough' =
+    let gap : 𝟘 ≤ nat 8 - nat n = lin (nat_mono _ _ few) (reify atom) unfold follows in tt in
+    lin (near & enough' & gap ✕ up) (reify atom) unfold follows in tt
+
+pub quick-state-returns {𝓁} : quick-state-returns-goal {𝓁}
+quick-state-returns k = λ out some.
+    let (T, A, V, P) = k.prove in
+    let Z = sizes A T V P in
+    let tr = k.args.tr.now in
+    let t = k.args.t in
+    let E = k.read-end.ensures.value _ k.in_ok-end.is in
+    let v-is = (k.read-v0.ensures.value _ k.in_ok-v0.is).1 in
+    let a-is = (k.read-a.ensures.value _ k.in_ok-a.is).1 in
+    let p-is = (k.read-p0.ensures.value _ k.in_ok-p0.is).1 in
+    let word : value (to_bits t) ≡ val t = value-to_bits t T.0 k.ranges.t.0 in
+    let up : val (of_bits binary64 0) < val t = (lt_iff _ _ tt T.0).0 (subst T' (sym k.if-not-t.is) tt) in
+    let before : val t < val k.in_ok-end.field-0 = (lt_iff _ _ T.0 E.0.0).0 (subst T' (sym k.if-not-t-end.is) tt) in
+    let one : value tr.j ≡ 1 // (2 ^ 0) = ap value k.if-j-ne4607182418800017408.is ∙ value-one in
+    let zero-off : abs (exact k.exactly-6.result - val k.in_ok-a.field-0) ≤ val (of_bits binary64 0) =
+      lin (same-size (exact k.exactly-6.result - val k.in_ok-a.field-0) (lin k.exactly-6.ensures.number.1 (reify atom) unfold follows in tt) & k.exactly-6.ensures.number.1 & zero_val)
+        (reify atom) unfold follows in tt in
+    let tp = k.toward_zero.ensures.value _ k.in_ok-toward_zero.is _
+          (covered 5 _ _ _ _ omega k.prove-7 (lin Z.part-far (reify atom) unfold follows in tt) k.prove-10.1) in
+    let tv = k.toward_zero-2.ensures.value _ k.in_ok-toward_zero-2.is _
+          (covered 2 _ _ _ _ omega k.prove-3 (lin Z.part-fast (reify atom) unfold follows in tt) k.prove-11.1) in
+    let ta = k.toward_zero-3.ensures.value _ k.in_ok-toward_zero-3.is _ zero-off in
+    let is = taken some in
+    let late : 𝟘 ≤ value (to_bits t) = lin (up & zero_val & word) (reify atom) unfold follows in tt in
+    let inside : value (to_bits t) < value tr.w1 = λ back. before (lin (back & word & E.1) (reify atom) unfold follows in tt) in
+    let goes = subst₂ (λ a' s. val k.in_ok-v0.field-0 + val k.in_ok-a.field-0 * val t ≡ value tr.v0 + a' * s) a-is (sym word)
+          (ap (λ z. z + val k.in_ok-a.field-0 * val t) v-is) in
+    let lies = subst₂ (λ a' s. val k.in_ok-p0.field-0 + val t * (val k.in_ok-v0.field-0 + part 1 * (val k.in_ok-a.field-0 * val t))
+              ≡ value tr.p0 + s * (value tr.v0 + part 1 * (a' * s))) a-is (sym word)
+          (ap₂ (λ p v. p + val t * (v + part 1 * (val k.in_ok-a.field-0 * val t))) p-is v-is) in
+    ((k.requires.1, late), scale-of tr one,
+     concluded tr t out _ _ _ _ _ _ k.if-row-ne0.is one inside a-is goes lies tp tv ta
+       (ap (λ o. o.p) is ∙ k.from_bits.ensures.value) (ap (λ o. o.v) is ∙ k.from_bits-2.ensures.value) (ap (λ o. o.a) is ∙ k.from_bits-3.ensures.value),
+     k.requires.0)
+  where
+    scale-of : (tr : sample-Trajectory) → value tr.j ≡ 1 // (2 ^ 0) → Scale tr
+    scale-of tr one = subst (λ z. 𝟘 < z) (sym one) (λ back. lin back (reify atom) unfold follows in tt)
