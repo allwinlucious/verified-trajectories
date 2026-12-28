@@ -639,7 +639,11 @@ fn allowed_together(s: &Sums, time: f64) -> (f64, f64) {
 }
 
 #[inline(always)]
-fn most(s: &Sums, gained: f64) -> f64 {
+fn most(s: &Sums, gained: f64) -> f64
+    ensures most {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Upto 240 gained → specs.Allowed s.now gained result
+    }
+{
     let may = allowed(s, gained);
     if WINDOW.1 > 0.0 { max(may, windows(s).0) } else { may }
 }
@@ -1165,31 +1169,34 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
     )
 }
 
+/// The speed and the way after one phase more, in which the acceleration goes from a to b.
+#[inline(always)]
+fn run(at: (f64, f64), time: f64, a: f64, b: f64) -> (f64, f64)
+    ensures ran { specs.Ran at time a b result }
+{
+    (at.0 + time * (a + b) * 0.5, at.1 + time * (at.0 + time * (a + a + b) * 0.16666666666666666))
+}
+
 /// By how much the motion of these words misses the speed and the way, run from the start phase by phase: no term is larger than
 /// the speeds of the motion, so what rounding adds stays a small share of what is allowed.
 #[inline(always)]
-pub fn missed(s: &Sums, v: &View, row: &Row, whole: f64) -> (f64, f64) {
+pub fn missed(s: &Sums, v: &View, row: &Row, whole: f64) -> (f64, f64)
+    ensures missed {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Steady q v.now row.now
+        → specs.Strays q v.now row.now whole result
+    }
+{
     let sign = if v.down { -1.0 } else { 1.0 };
     let (from, to) = if v.back { (s.w.high, s.u.high) } else { (s.u.high, s.w.high) };
-    let (from, to) = (sign * from, sign * to);
-    let mut speed = from;
-    let mut way = 0.0;
-    let mut run = |time: f64, a: f64, b: f64| {
-        way += time * (speed + time * (a + a + b) * 0.16666666666666666);
-        speed += time * (a + b) * 0.5;
-    };
-    run(row.p - v.b, v.b, row.p);
-    run(row.h, row.p, row.p);
-    if row.c > 0.0 {
-        run(row.p, row.p, 0.0);
-        run(row.c, 0.0, 0.0);
-        run(row.z, 0.0, -row.z);
+    let first = run((sign * from, 0.0), row.p - v.b, v.b, row.p);
+    let held = run(first, row.h, row.p, row.p);
+    let fallen = if row.c > 0.0 {
+        run(run(run(held, row.p, row.p, 0.0), row.c, 0.0, 0.0), row.z, 0.0, -row.z)
     } else {
-        run(row.p + row.z, row.p, -row.z);
-    }
-    run(row.k, -row.z, -row.z);
-    run(row.z + v.f, -row.z, v.f);
-    let off = speed - to;
+        run(held, row.p + row.z, row.p, -row.z)
+    };
+    let (speed, way) = run(run(fallen, row.k, -row.z, -row.z), row.z + v.f, -row.z, v.f);
+    let off = speed - sign * to;
     let short = way - 0.5 * sign * s.d2.high;
     // Read backwards it ran from the target: from the start every speed is lower by what it misses.
     (off, if v.back { short - off * whole } else { short })
