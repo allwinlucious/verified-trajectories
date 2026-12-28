@@ -316,6 +316,8 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | moving_axes_general | `src/sided.rt` | `first` | loop | 1 | `length joints - i` | `n` | for a joint with equal limits a solve and one `narrow` search, else two questions to the exact table and one `reach` |
 | moving_axes_general | `src/sided.rt` | `answers` | loop | 1 | `length joints - i` | `n` | a whole solve of one joint with a limit for each direction |
 | moving_axes_general | `src/sided.rt` | `search` | recursion | 1 | `last + 1 - t`: the binary64 numbers up to 7000 s | no bound is proved below that | one `first` |
+| shared_motion | `src/quick.rt` | `walk` | loop | 1 | the phases left | 9 | one phase on pairs of floats: constant work, no allocation; run at most four times in a call, for two rows and two passes |
+| shared_motion | `src/quick.rt` | `through` | loop | 1 | the phases left | 3 | the same over a whole level; run at most twice in a call |
 | shared_motion | `src/sample.rt` | `fills` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one compare and one difference on exact numbers, in buffers that it is lent |
 | shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
 | shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 9, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
@@ -428,7 +430,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths in buffers, then some products and one comparison on numbers of the heap; allocates |
 | `sample` | none where pairs of floats tell the state; else 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
-| `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases, on enclosures; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
+| `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases: without a way back on pairs of floats, at most twice, and only when those cannot tell on enclosures, after a way back on enclosures at once; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
 | `move_recovery` | as `recovery` | none |
 | `move_jerk` | none for a joint outside a group that moves; in one, 1 on enclosures to round the jerk, and only when those cannot tell 1 more on exact numbers (88). **Proved: at most 100 words** in each; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on enclosures, and only when those cannot tell on exact numbers in buffers; nothing allocates |
@@ -488,6 +490,8 @@ Read from the code:
   float operations, in one pass or two, with no loop and no search. Where they tell the state, that is all.
 - With a jerk limit it takes the pairs first too, if `j` is from `2⁻⁶⁰` to `2⁶⁰`, the time is from 0 to `2⁶⁰` and not −0.0, and
   none of the other words but `lim` is beyond `2⁶⁰` in size: one pass or two, each a loop of 7 with no search.
+- A sample of a joint of a group that moves, without a way back, takes them first too, for [the words and times named there](math.md#decide-exactly-round-once):
+  one pass or two, each with at most two walks over at most 9 phases, with no search.
 - Otherwise, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.
