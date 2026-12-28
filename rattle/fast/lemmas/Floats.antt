@@ -4,6 +4,7 @@ from Rattle.pairs.specs use part, power
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, canonicalize, fin, fits, inf, nan, rounded
 from RattleFloats.Proofs.ErrorFree use Good, add_good, canonicalize_finite, div-fits, in_range, mul_good, sub_good
+from RattleFloats.Proofs.Exact use fl_error_units, Multiple-add, Multiple-neg, val_units
 from RattleFloats.Proofs.FloatOps use div_val
 from RattleFloats.Proofs.Rounding use fl_error
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
@@ -75,6 +76,17 @@ mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where
   pub subtracted : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
       → abs (val x - val y) ≤ power 1000 → Rounds r (val x - val y)
   subtracted is most = gives r _ _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) (sub_good x y X Y (more _ most))
+
+  -- The difference of two floats is off by half a unit of the last place alone.
+  pub plain_difference : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x - val y) ≤ power 1000 → Good r × (abs (val r - (val x - val y)) ≤ u * abs (val x - val y))
+  plain_difference is most =
+      let it = sub_good x y X Y (more _ most) in
+      let (good, value) = subst (λ z. Good z × (val z ≡ fl binary64 (val x - val y))) (sym (settled r _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) it.0)) it in
+      let z = val x - val y in
+      let units = Multiple-add binary64 0 (val x) (neg (val y)) (val_units binary64 x X.1 X.0) (Multiple-neg binary64 0 (val y) (val_units binary64 y Y.1 Y.0)) in
+      let (up, down) = fl_error_units binary64 z units in
+      (good, rw value (both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt)))
 
   pub multiplied : canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
       → abs (val x * val y) ≤ power 1000 → Rounds r (val x * val y)
