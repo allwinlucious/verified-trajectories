@@ -197,18 +197,23 @@ def lifted(q):
 def off(q, r):
     """Whether the answer as it is written has a phase that is too short, or misses its duration, the target or the acceleration limit. With a jerk
     limit the errors at the end are the parts of the table's rows that count from the limits. Without one the
-    lengths are run at the full acceleration. A ramp is rounded twice, so it is off by a 2^-52th of itself, and so are the speeds after it. The
-    end is off by the table's row, which counts exact lengths, and by what these roundings add."""
+    end counts for ramps of the exact lengths, as in the contract. A ramp as it is written is off by at most a 2^-52th of itself, and the
+    written lengths may miss the end by what these roundings add."""
     time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
     start, unit = (F(q.current.p), F(q.current.v), F(q.current.a)), F(1, 2 ** 52)
     if not isinstance(r, Move):
         lengths, w, u = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w), F(q.target.v)
         first, last = w - start[1], u - w
+        up, down = abs(first) / a, abs(last) / a
+        way = (start[1] + w) / 2 * up + w * (time - up - down) + (w + u) / 2 * down
+        row = 2 * abs(first) + abs(start[1]) + abs(u)
         rates = (a if first > 0 else -a, F(0), a if last > 0 else -a)
         x, end, _ = ride(start, [(length, F(0), rate) for length, rate in zip(lengths, rates)], sum(lengths))
-        row = (2 * abs(first) + abs(start[1]) + abs(u)) / 2 + max(abs(start[1]), abs(w), abs(u)) + (abs(first) + abs(last)) / 2
-        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or any(abs(a * long - abs(step)) > unit * abs(step) for step, long in ((first, lengths[0]), (last, lengths[2])))
-                or abs(end - u) > unit * (abs(first) + abs(last)) or abs(x - F(q.target.p)) > unit * row * time)
+        turned = abs(first) + abs(last)
+        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or up + down > time
+                or any(abs(long - exact) > unit * exact for exact, long in ((up, lengths[0]), (down, lengths[2])))
+                or abs(start[0] + way - F(q.target.p)) > unit / 2 * row * time or abs(end - u) > unit * turned
+                or abs(x - F(q.target.p)) > unit * (row / 2 + max(abs(start[1]), abs(w), abs(u)) + turned / 2) * time)
     x = u = F(0)
     for share, row, down in ((1 - F(r.mix), r.low, True), (F(r.mix), r.high, False)):
         if share:

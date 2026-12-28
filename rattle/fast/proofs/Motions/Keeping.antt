@@ -8,6 +8,9 @@ from Rattle.fast.crate.proofs.Gaps.Near use and_true, bits
 from Rattle.fast.crate.proofs.Motions.Finite use pair_parts, sum_even
 from Rattle.fast.crate.proofs.Motions.Limit use speed_size
 from Rattle.fast.crate.proofs.Reads use at_least, opposite
+from Rattle.fast.crate.proofs.Rows.FaultsGrain use least_up
+from Rattle.fast.crate.proofs.Rows.Steps use Op
+from Rattle.fast.specs.Steps use Holds-little
 from Rattle.fast.specs.Lemmas.Floats use added, eta, multiplied, plain, sizes, triangle, u
 from Rattle.pairs.specs use part, power
 use RattleFloats.Ieee as F
@@ -16,7 +19,7 @@ from RattleFloats.Proofs.ErrorFree use Good
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌
 from RattleFloats.Value use IsFinite, val
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits
-from reals.Rational.Rat use abs, computes, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
 from std.Bool use Bool, false, true, ◌||◌
@@ -31,6 +34,12 @@ hair_is = at ∙ lin tt (reify atom) unfold follows in tt
   where
     at : val (bits 4607182418800017535) ≡ 4503599627370623 // (2 ^ 52)
     at = unfold val computes in refl
+
+-- 10⁻¹², as the program has it.
+abbrev share : ℚ
+share = 4951760157141521 // 4951760157141521099596496896
+share_is : val (bits 13650858631089744401) ≡ neg share
+share_is = unfold val computes in refl
 
 pub or_true : (x y : Bool) → x || y ≡ true → (x ≡ true) ⊎ (y ≡ true)
 or_true true _ _ = inl refl
@@ -87,9 +96,28 @@ one_check-keeps-returns-clause-keeps k o q sound holds sees m_fin (P, Z, H, K, C
       ] in
     (first, second, sum0, at_least sees.4.0 P.0 pb, lin (at_least N Z.0 zf & n_is) (reify atom) unfold follows in tt, at_least P.0 sees.6.0 pcap, at_least Z.0 sees.6.0 zcap,
       nought r.h H.0 h_test, nought r.k K.0 k_test, nought r.c C.0 c_test,
-      elim (or_true _ _ head_test) [ | inl h0 ↦ inl (below r.h H.0 h0) | inr p0 ↦ inr (nought r.p P.0 p0) ],
-      elim (or_true _ _ tail_test) [ | inl k0 ↦ inl (below r.k K.0 k0) | inr z0 ↦ inr (nought r.z Z.0 z0) ])
+      little r.p r.h k.mul-2.result (P.0, k.ranges.q-p.0) (H.0, k.ranges.q-h.0) P.1 k.mul-2.ensures.value (or_true _ _ head_test),
+      little r.z r.k k.mul-3.result (Z.0, k.ranges.q-z.0) (K.0, k.ranges.q-k.0) Z.1 k.mul-3.ensures.value (or_true _ _ tail_test))
   where
+    -- A hold is small beside its peak below 0.
+    little : (y h w : Float) → Good y → Good h → abs (val y) ≤ power 200 → Op F.mul w (bits 13650858631089744401) y → (F.le (bits 0) y ≡ true) ⊎ (F.le h w ≡ true) → Holds-little (val y) (val h)
+    little y h w Y H most is cases = elim cases [
+        | inl up ↦ inr (lin (at_least {a = bits 0} tt Y.0 up & none_is) (reify atom) unfold follows in tt)
+        | inr less ↦ elim (≤_dec 𝟘 (val y)) [
+            | inl up ↦ inr up
+            | inr down ↦
+                let below0 : val y ≤ 𝟘 = lin down (reify atom) unfold follows in tt in
+                let whole : val (bits 13650858631089744401) * val y ≡ share * neg (val y) = lin (multiple (val y) share_is) (reify atom) unfold follows in tt in
+                let size : abs (val (bits 13650858631089744401) * val y) ≡ share * neg (val y) = ap abs whole ∙ plain (share * neg (val y)) (lin below0 (reify atom) unfold follows in tt) in
+                let (M, near) = multiplied (bits 13650858631089744401) y (tt, of_bits-fits binary64 13650858631089744401) Y w is (lin (size & most & (sizes (val y)).1) (reify atom) unfold follows in tt) in
+                let top : val w ≤ (nat 1 + u) * (share * neg (val y)) + eta = lin (near & (sizes (val w - val (bits 13650858631089744401) * val y)).0 & size & whole) (reify atom) unfold follows in tt in
+                let h_w = at_least H.0 M.0 less in
+                inl (elim (least_up w M) [
+                  | inl none ↦ lin (h_w & none & below0) (reify atom) unfold follows in tt
+                  | inr some ↦ lin (h_w & top & some & below0) (reify atom) unfold follows in tt
+                ])
+          ]
+      ]
     -- A sum that is rounded to a number from 0 on is not below 0.
     sum_sign : (x y r : Float) → Good x → Good y → IsFinite r → canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y) → 𝟘 ≤ val r → 𝟘 ≤ val x + val y
     sum_sign x y r X Y R by up = elim (≤_dec 𝟘 (val x + val y)) [
