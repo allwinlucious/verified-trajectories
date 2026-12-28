@@ -11,15 +11,15 @@ use crate::group::{apart_at, spanned, whole_at};
 use crate::group_answer::{gentle, need, settle, settled};
 use crate::group_check::{Move, around, fair, halves, lasting, misses, one_ramp, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
-use crate::near::{CORNERS, EDGE, balanced, beside, gain, held, missing, moved, polish, pulse, stretches, taken};
+use crate::near::{CORNERS, EDGE, balanced, beside, gain, held, slight, missing, moved, polish, pulse, stretches, taken};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{Stretch, errors, least, turned};
 use crate::search::Comes;
 use crate::twice::{max, min};
 
-/// In both directions two for the ramp, two for the first level, the pulse, six that balance what is allowed or use it, and for each of seven
+/// In both directions two for the ramp, two for the first level, the pulse, six that balance what is allowed or use it, and for each of eight
 /// stretches two and four for a moved target; and going on at the same speed.
-const EACH: usize = 107;
+const EACH: usize = 119;
 
 /// A motion with which a joint may arrive first, and its time in seconds.
 #[derive(Copy, Clone, Drop)]
@@ -27,6 +27,8 @@ struct First {
     row: Row,
     time: f64,
     down: bool,
+    /// Whether it ends near the target: not beside it by thousands of times what is allowed or rounded.
+    near: bool,
 }
 
 #[derive(Copy, Clone, Drop)]
@@ -40,7 +42,7 @@ pub struct Firsts {
     n: usize,
 }
 
-const NONE: First = First { row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0, down: false };
+const NONE: First = First { row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0, down: false, near: false };
 pub const EMPTY: Firsts = Firsts { all: [NONE; EACH], n: 0 };
 
 /// The time in seconds of these words, rounded up.
@@ -61,7 +63,7 @@ fn kept(e: &Exact, q: &Row, sum: Pair) -> Row {
     let mut r = *q;
     let (a, b) = if q.c > 0.0 {
         // A target at the speed limit has no last peak: the first one then has to reach its speed.
-        let (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { (0.0, 0.0) };
+        let (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { slight(off) };
         r.c += left - dt * a - du * b;
         (a, b)
     } else {
@@ -120,7 +122,13 @@ impl Firsts {
         };
         // No motion of a group may last longer.
         if fair(time) {
-            self.all[self.n] = First { row, time, down: v.down };
+            let e = exact(s, v);
+            let (off, way) = missing(&e, &row);
+            let long = taken(&row).high - (v.b - v.f);
+            let (may, twice) = errors(s, row.p, row.z, 0.0, long, true);
+            let may = may + 1e-16 * s.mass;
+            let near = (off.high.abs() <= 4096.0 * may) & (way.high.abs() <= 4096.0 * (twice + may * long + 1e-16 * s.size));
+            self.all[self.n] = First { row, time, down: v.down, near };
             self.n += 1;
         }
     }
@@ -215,7 +223,7 @@ fn firsts(s: &Sums, f: &mut Firsts) {
         }
     }
     if coasts(s) && fair(s.d2.high / (2.0 * s.u.high * s.jerk)) {
-        f.all[f.n] = First { time: s.d2.high / (2.0 * s.u.high * s.jerk), ..NONE };
+        f.all[f.n] = First { time: s.d2.high / (2.0 * s.u.high * s.jerk), near: true, ..NONE };
         f.n += 1;
     }
 }
@@ -290,12 +298,17 @@ impl Comes for Near {
         own(s, list, time, span).or_else(|| mixed_closely(s, time, span, need)).or_else(|| mixed_closely(s, time, span, s.cap))
     }
 
-    fn next(&self, time: f64, late: u64, list: &Firsts) -> f64 {
-        let mut next = f64::INFINITY;
+    fn never(&self, time: f64) -> bool {
+        let s = &self.s;
+        let span = spanned(s, time);
+        !(time > 0.0) || gentle(&whole(s, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0
+    }
+
+    fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
+        let mut next = (f64::INFINITY, false);
         for x in &list.all[..list.n] {
-            let t = if x.time > 0.0 { f64::from_bits(x.time.to_bits() + late) } else { x.time };
-            if (t > time) & (t < next) {
-                next = t;
+            if (x.time > time) & ((x.time < next.0) | ((x.time == next.0) & x.near)) {
+                next = (x.time, x.near);
             }
         }
         next

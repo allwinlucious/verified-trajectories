@@ -15,8 +15,28 @@ pub trait Comes {
     fn lands(&self, time: f64) -> Option<Self::Answer>;
     /// One of the list, or next to one.
     fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>;
-    /// The least time of the list past `time`, each later by `late` numbers. Infinity if there is none.
-    fn next(&self, time: f64, late: u64, list: &Self::List) -> f64;
+    /// Whether the joint surely has no motion to its target itself in this time, by more than rounding.
+    fn never(&self, time: f64) -> bool;
+    /// The least time of the list past `time`, infinity if there is none, and whether that motion ends near the target.
+    fn next(&self, time: f64, list: &Self::List) -> (f64, bool);
+}
+
+/// How many numbers later a time is tried again at most: between doubles there may be no speed that lands in it, but there is in one that
+/// is longer by less than 2e-12 of it.
+const LATEST: u64 = 8192;
+
+/// The first time past `time` that is 2, 4, 8 and so on numbers after `from`, or infinity.
+#[inline(always)]
+fn later(from: f64, time: f64) -> f64 {
+    let mut late = 2;
+    while (late <= LATEST) & (from > 0.0) {
+        let t = f64::from_bits(from.to_bits() + late);
+        if t > time {
+            return t;
+        }
+        late = 2 * late;
+    }
+    f64::INFINITY
 }
 
 /// The least number that is not before `time` past `wait`.
@@ -54,49 +74,49 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::
     let mut whose = [n; 2];
     let mut last = 0;
     let mut hard = hard;
-    // Between doubles there may be no speed that lands in the least time: then in one that is longer by less than 1e-12 of it.
-    for round in 0..14 {
-        let late = if round == 0 { 0 } else { 1 << round };
-        let mut time = 0.0;
-        for w in waits {
-            time = f64::max(time, ends(0.0, *w));
-        }
-        let mut done = 0;
-        while done < n {
-            let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
-            let own = lasts(time, waits[i]);
-            let mut found = None;
-            let known = (whose[0] == i) | (whose[1] == i);
-            if known {
-                last = if whose[0] == i { 0 } else { 1 };
-                found = all[i].lands_first(own, &lists[last]);
-            }
-            if found.is_none() {
-                found = all[i].lands(own);
-            }
-            if found.is_none() & !known {
-                last = 1 - last;
-                all[i].list(&mut lists[last]);
-                whose[last] = i;
-                found = all[i].lands_first(own, &lists[last]);
-            }
-            if let Some(q) = found {
-                out[i] = q;
-                done += 1;
-                continue;
-            }
-            let next = all[i].next(own, late, &lists[last]);
-            if !(next < f64::INFINITY) {
-                break;
-            }
-            let next = ends(next, waits[i]);
-            time = if next > time { next } else { f64::from_bits(time.to_bits() + 1) };
-            hard = i;
-            done = 0;
-        }
-        if done == n {
-            return if time <= 7000.0 { Some(time) } else { None };
-        }
+    let mut time = 0.0;
+    for w in waits {
+        time = f64::max(time, ends(0.0, *w));
     }
-    None
+    // The time at which the joint `whom` may arrive first, from which on `time` is counted.
+    let (mut from, mut whom) = (time, n);
+    let mut done = 0;
+    while done < n {
+        let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
+        let own = lasts(time, waits[i]);
+        let mut found = None;
+        let known = (whose[0] == i) | (whose[1] == i);
+        if known {
+            last = if whose[0] == i { 0 } else { 1 };
+            found = all[i].lands_first(own, &lists[last]);
+        }
+        if found.is_none() {
+            found = all[i].lands(own);
+        }
+        if found.is_none() & !known {
+            last = 1 - last;
+            all[i].list(&mut lists[last]);
+            whose[last] = i;
+            found = all[i].lands_first(own, &lists[last]);
+        }
+        if let Some(q) = found {
+            out[i] = q;
+            done += 1;
+            continue;
+        }
+        // A joint that does not land may miss it by rounding alone, so the next time is a little later before it is that of another motion.
+        let (next, ends_near) = all[i].next(own, &lists[last]);
+        let next = if next < f64::INFINITY { f64::max(ends(next, waits[i]), f64::from_bits(time.to_bits() + 1)) } else { next };
+        let late = if (i != whom) && all[i].never(own) { f64::INFINITY } else { later(from, time) };
+        if (next < late) & ends_near {
+            (from, whom) = (next, i);
+        }
+        time = f64::min(next, late);
+        if !(time < f64::INFINITY) {
+            return None;
+        }
+        hard = i;
+        done = 0;
+    }
+    if time <= 7000.0 { Some(time) } else { None }
 }
