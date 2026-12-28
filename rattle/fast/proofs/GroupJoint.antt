@@ -1,0 +1,315 @@
+-- One joint of a group with a jerk limit: its time, the end of its wait and its motion, from the leaves of the check.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupJoint ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from native.Bool use eqb-eq-true_iff
+from native.Rat.Dec use T
+from native.Rat use leb→≤, ≤→leb
+from Rattle.fast.crate.needs use
+    group-apart-returns-clause-drives-goal,
+    group-certify-ramp_time-requires-goal,
+    group-certify-returns-clause-bound-goal,
+    group-join-apart-requires-goal,
+    group-join-mixed-requires-goal,
+    group-join-mixed-then-fit-ne0-requires-goal,
+    group-judge_joint-strays_alone-requires-goal,
+    group-judge_joint-strays_closely-requires-goal,
+    group-known-returns-clause-knows-goal,
+    group-known-stretch-v-requires-goal,
+    group-mixed-returns-clause-drives-goal,
+    group-next-later_least-found-requires-goal,
+    group-next-later_least-found-then-is_none-requires-goal,
+    group-next-past_wait-v-requires-goal,
+    group-next-returns-clause-same-goal,
+    group-next-returns-clause-skips-goal,
+    group-next-seconds-requires-goal,
+    group-past_wait-returns-clause-awaits-goal,
+    group-past_wait-returns-clause-sees-goal,
+    group-past_wait-waits-requires-goal,
+    group-past_wait-waits_past-requires-goal
+from Rattle.fast.crate.proofs.Check use jerk_pos
+from Rattle.fast.crate.proofs.PlainGroup use ok-injective, subst2
+from Rattle.fast.specs use Awaits, Drives, Fresh, Is-late, Is-ramp, Knows, Not-before, Reads, Rounds, Skips, Task-of
+from Rattle.fast.specs.Clause use Ask, places, Soonest
+from Rattle.fast.specs.Group use After, Can, Wants
+from Rattle.fast.specs.One use Counted, Found, Holds, Located, Opened, part, Quickest, Sees, side, Side-of, Sound, Timed
+from Rattle.fast.types use group-Known, group_check-Move, level-View, one_check-Stretch
+from Rattle.pairs.specs use exact, Normal, Pair, power, size
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
+use Rattle.ramps.specs as R
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Fractions use //_pos
+from RattleFloats.Proofs.Real use abs_le, rat-add, rat-sub
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Value use val
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, cond, eqb, Err, None, Ok, Option, Result, Some, not, true, false, ℕ, ◌||◌, ◌≡◌, ◌≢◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, inv, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, rat-pos, ≤_of_<
+from reals.Field.Strict use inv-pos
+from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use leb
+from reals.Rational.RatLaws use ℚ_algebra
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+use reals.Solver.Order as O
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+ok_pair : {a b : group-Known × Float} → (let x : Result (group-Known × Float) ℕ = Ok a in x) ≡ Ok b → a ≡ b
+ok_pair is = grind only (is)
+
+ok_err : (t : Float) (n : ℕ) → (let x : Result Float ℕ = Ok t in x) ≡ Err n → ⊥
+ok_err t n bad = grind only (bad)
+
+none_some : {A : Type 0} (x : A) → (let y : Option A = None in y) ≡ Some x → ⊥
+none_some x bad = grind only (bad)
+
+-- 2 (b - f) as numbers, and what is exact is near.
+twice : (t b f b' f' : ℚ) → t ≡ (2 // 1) ⊠ (b ⊟ f) → b ≡ b' → f ≡ f' → real t ≡ (real b' - real f') + real b' - real f'
+twice t b f b' f' is one two =
+    let whole : t ≡ (2 // 1) ⊠ (b' ⊟ f') = subst2 (λ b f. t ≡ (2 // 1) ⊠ (b ⊟ f)) one two is in
+    let same : t ≡ (b' ⊟ f') ⊞ (b' ⊟ f') = whole ∙ QR.ring (reify QR.atom) unfold QR.alike in tt in
+    to_≡ (lin (of_≡ (ap real same) & of_≡ (rat-add (b' ⊟ f') (b' ⊟ f')) & of_≡ (rat-sub b' f')) (reify atom) unfold follows in tt)
+
+near_self : (t x T : ℝ) → t ≡ x → 𝟘 ≤ T → abs (t - x) ≤ rat (part 58) * T
+near_self t x T is T0 = abs_le _ _ (lin (of_≡ is & T0) (reify atom) unfold follows in tt) (lin (of_≡ is & T0) (reify atom) unfold follows in tt)
+
+inverse : (j : ℝ) → rat (part 20) ≤ j → (i : ℝ) × (j * i ≡ 𝟙)
+inverse j j0 =
+    let pos = less_by (rat (0 // 1)) (rat (part 20)) (rat (0 // 1)) j (rat-pos ℝ (part 20) (//_pos 1 (2 ^ 20) omega omega)) (lin j0 (reify atom) unfold follows in tt) in
+    (inv j (inr pos), mul-inv j (inr pos))
+
+-- No motion is shorter than the fastest one, in the units of the check.
+quickest_least : (q : Ask) → Sound q → (T X : ℝ) → Quickest q T → Can X q → T ≤ real q.j * X
+quickest_least q sound T X quickest can =
+    let j0 = jerk_pos q sound in
+    let (i, ji) = inverse (real q.j) j0 in
+    let (_, best) = quickest i ji in
+    let gap : 𝟘 ≤ X - i * T = lin (best X can) (reify atom) unfold follows in tt in
+    let j1 : 𝟘 ≤ real q.j = lin j0 (reify atom) unfold follows in tt in
+    lin (j1 ✕ gap & multiple T (of_≡ ji)) (reify atom) unfold follows in tt
+
+mod _ (q : Ask) (v : level-View) (t : Pair) (r : Float) (rounds : Rounds q v t r) where
+
+  opened_bound : Opened q v t → Not-before q r
+  opened_bound (T, counted, soonest) = (rounds.0, λ X can. rounds.1 T X counted (soonest (real q.d) X can))
+
+  timed_bound : Sound q → Timed q v t → Not-before q r
+  timed_bound sound (T, counted, quickest) = (rounds.0, λ X can. rounds.1 T X counted (quickest_least q sound T X quickest can))
+
+-- One ramp takes b - f, and the pair is that twice.
+ramp_opened : (q : Ask) (v : level-View) (at : one_check-Stretch) (t : Pair) → Sees q v → Located q v at → at.ends ≡ 2 → Is-ramp v t → Opened q v t
+ramp_opened q v at t sees located ends (normal, is) =
+    let σ = Side-of q v in
+    let (T0, soonest) = located.3 ends in
+    let (_, _, _, _, (_, b), (_, f), _, _) = sees in
+    let whole : real (exact t) ≡ (real σ.b - real σ.f) + real σ.b - real σ.f = twice (exact t) (val v.b) (val v.f) σ.b σ.f is b f in
+    (real σ.b - real σ.f, (normal, T0, near_self (real (exact t)) _ (real σ.b - real σ.f) whole T0), soonest)
+
+-- The accelerations at both ends of a direction are those of the request, perhaps turned.
+sided : (q : Ask) (down back : Bool) → let σ = side q down back in
+    ((size σ.b ≡ size q.b) ⊎ (size σ.b ≡ size q.f)) × ((size σ.f ≡ size q.b) ⊎ (size σ.f ≡ size q.f))
+sided q false false = (inl refl, inr refl)
+sided q true false = (inl (O.abs-neg ℚ_algebra _), inr (O.abs-neg ℚ_algebra _))
+sided q false true = (inr (O.abs-neg ℚ_algebra _), inl (O.abs-neg ℚ_algebra _))
+sided q true true = (inr (O.abs-neg ℚ_algebra _ ∙ O.abs-neg ℚ_algebra _), inl (O.abs-neg ℚ_algebra _ ∙ O.abs-neg ℚ_algebra _))
+
+-- The sizes of the ramps and those of the pairs are the same.
+to_true : (b : Bool) → T b → b ≡ true
+to_true true _ = refl
+to_true false bad = absurd bad
+
+under : (x e : ℚ) → R.size x ≼ e → size x ≼ e
+under x e = go (leb Q.𝟘 x) refl
+  where
+    go : (c : Bool) → leb Q.𝟘 x ≡ c → cond c x (Q.neg x) ≼ e → size x ≼ e
+    go true on h = subst (λ s. s ≼ e) (sym (O.abs_of_nonneg ℚ_algebra x (leb→≤ Q.𝟘 x (subst T (sym on) tt)))) h
+    go false off h =
+        let low : x ≺ Q.𝟘 = λ up. false≢true (sym off ∙ to_true _ (≤→leb Q.𝟘 x up)) in
+        O.abs-≤ ℚ_algebra x e (QR.lin (QR.◌&◌ low h) (reify QR.atom) unfold QR.follows in tt) h
+
+small : (q : Ask) → Sound q → (y : ℚ) → (size y ≡ size q.b) ⊎ (size y ≡ size q.f) → size y ≼ power 900
+small q sound y one =
+    let (_, (_, top), _, _, _, _, _, _, _, _, b, f, _, _) = sound in
+    elim one [
+      | inl is ↦ subst (λ s. s ≼ power 900) (sym is) (let small = under q.b q.a b in QR.lin (QR.◌&◌ small top) (reify QR.atom) unfold QR.follows in tt)
+      | inr is ↦ subst (λ s. s ≼ power 900) (sym is) (let small = under q.f q.a f in QR.lin (QR.◌&◌ small top) (reify QR.atom) unfold QR.follows in tt)
+    ]
+
+pub group-certify-ramp_time-requires {𝓁} : group-certify-ramp_time-requires-goal {𝓁}
+group-certify-ramp_time-requires k =
+    let (_, q, sound, _, sees) = k.requires in
+    let (_, _, _, _, (b, b-is), (f, f-is), _, _) = sees in
+    let v = k.args.k.old.v in
+    let (one, two) = sided q v.down v.back in
+    ((b, small q sound _ (subst (λ y. (size y ≡ size q.b) ⊎ (size y ≡ size q.f)) (sym b-is) one)),
+     (f, small q sound _ (subst (λ y. (size y ≡ size q.b) ⊎ (size y ≡ size q.f)) (sym f-is) two)))
+
+pub group-certify-returns-clause-bound {𝓁} : group-certify-returns-clause-bound-goal {𝓁}
+group-certify-returns-clause-bound k t q is ((o, sound, holds, sees), locates) =
+    let why : k.args.k.old.at.why ≡ 0 = omega only (k.if-why-ne0.is) in
+    let v = k.args.k.old.v in
+    let at = k.args.k.old.at in
+    let located = locates why in
+    let pair = k.in-Some-found.field-0 in
+    let known : (Opened q v pair ⊎ Timed q v pair) × (k.ramp.result ≡ true → Is-ramp v pair) = elim k.if-ramp.branch [
+      | inl way ↦
+          let same = some-injective _ _ (sym way.found-is ∙ k.in-Some-found.is) in
+          let ends : at.ends ≡ 2 = (eqb-eq-true_iff at.ends 2).0 (sym k.ramp.is ∙ way.if-ramp.is) in
+          let exactly = subst (Is-ramp v) same way.ramp_time.ensures.ramp in
+          (inl (ramp_opened q v at pair sees located ends exactly), λ _. exactly)
+      | inr way ↦
+          let never = λ (yes : k.ramp.result ≡ true). absurd (false≢true (sym way.if-ramp.is ∙ yes)) in
+          elim way.if-ends-ne0.branch [
+            | inl one ↦ (inl (one.ends-found.ensures.first pair (sym (way.found-is ∙ one.found-is) ∙ k.in-Some-found.is) o q sound holds sees located one.if-ends-ne0.is), never)
+            | inr one ↦
+                let zero : at.ends ≡ 0 = omega only (one.if-ends-ne0.is) in
+                elim one.match-least.branch [
+                  | inl two ↦ (inr (one.least.ensures.least pair (two.in-Some.is ∙ sym two.found-is ∙ sym one.found-is ∙ sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees located zero), never)
+                  | inr two ↦ (inr (two.least-found.ensures.least pair (sym two.found-is ∙ sym one.found-is ∙ sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees located zero), never)
+                ]
+          ]
+    ] in
+    elim k.match-seconds.branch [
+      | inr way ↦ absurd (ok_err t _ (sym is ∙ way.value-is))
+      | inl way ↦
+          let r = way.in-Some-seconds.field-0 in
+          let rounds = k.seconds.ensures.rounds r way.in-Some-seconds.is o q sound holds sees known.1 in
+          subst (Not-before q) (ok-injective (sym way.value-is ∙ is)) (elim known.0 [
+            | inl opened ↦ opened_bound q v pair r rounds opened
+            | inr timed ↦ timed_bound q v pair r rounds sound timed
+          ])
+    ]
+
+seen_held : (k : group-Known) → (o : _) × (q : Ask) × Sound q × Holds o q k.s × Sees q k.v → (o : _) × (q : Ask) × Sound q × Holds o q k.s
+seen_held k (o, q, sound, holds, _) = (o, q, sound, holds)
+
+pub group-past_wait-waits_past-requires {𝓁} : group-past_wait-waits_past-requires-goal {𝓁}
+group-past_wait-waits_past-requires k =
+    let (o, q, sound, holds) = k.requires in (o, q, sound, holds, (k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds).0)
+
+pub group-past_wait-waits-requires {𝓁} : group-past_wait-waits-requires-goal {𝓁}
+group-past_wait-waits-requires k =
+    let (o, q, sound, holds) = k.requires in (o, q, sound, holds, (k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds).0)
+
+pub group-past_wait-returns-clause-awaits {𝓁} : group-past_wait-returns-clause-awaits-goal {𝓁}
+group-past_wait-returns-clause-awaits k r is o q t sound holds time spans why =
+    let (sees, ordered) = k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+    elim k.if-c-h.branch [
+      | inl way ↦ way.waits_past.ensures.awaits r (sym way.value-is ∙ is) o q t sound holds sees ordered time spans why
+      | inr way ↦ way.waits.ensures.awaits r (sym way.value-is ∙ is) o q t sound holds sees ordered time spans why
+    ]
+
+pub group-past_wait-returns-clause-sees {𝓁} : group-past_wait-returns-clause-sees-goal {𝓁}
+group-past_wait-returns-clause-sees k r is o q sound holds = elim k.if-c-h.branch [
+  | inl way ↦ way.waits_past.ensures.sees r (sym way.value-is ∙ is) o q sound holds
+  | inr way ↦ way.waits.ensures.sees r (sym way.value-is ∙ is) o q sound holds
+]
+
+pub group-next-past_wait-v-requires {𝓁} : group-next-past_wait-v-requires-goal {𝓁}
+group-next-past_wait-v-requires k = seen_held k.args.k.old k.requires
+
+pub group-next-later_least-found-requires {𝓁} : group-next-later_least-found-requires-goal {𝓁}
+group-next-later_least-found-requires k =
+    let (o, q, sound, holds, _) = k.requires in (o, q, sound, holds, k.past_wait-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds)
+
+pub group-next-later_least-found-then-is_none-requires {𝓁} : group-next-later_least-found-then-is_none-requires-goal {𝓁}
+group-next-later_least-found-then-is_none-requires k =
+    let (o, q, sound, holds, _) = k.requires in (o, q, sound, holds, k.past_wait-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds)
+
+pub group-next-seconds-requires {𝓁} : group-next-seconds-requires-goal {𝓁}
+group-next-seconds-requires k =
+    let (o, q, sound, holds, _) = k.requires in (o, q, sound, holds, k.past_wait-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds)
+
+pub group-next-returns-clause-same {𝓁} : group-next-returns-clause-same-goal {𝓁}
+group-next-returns-clause-same k q (o, sound, holds, _) =
+    subst (Knows q) (sym k.end-k) (o, sound, holds, k.past_wait-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds)
+
+pub group-next-returns-clause-skips {𝓁} : group-next-returns-clause-skips-goal {𝓁}
+group-next-returns-clause-skips k t q is (o, sound, holds, _) time spans =
+    let v = k.in-Some.field-0.0 in
+    let at = k.in-Some.field-0.1 in
+    let why : at.why ≡ 0 = grind only (k.if-why-ends.is) in
+    let ends : at.ends ≡ 0 = grind only (k.if-why-ends.is) in
+    let sees = k.past_wait-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+    let (ordered, _, first) = k.past_wait-v.ensures.awaits k.in-Some.field-0 k.in-Some.is o q k.args.time sound holds time spans why in
+    let pair = k.in-Some-found.field-0 in
+    let found : Found q v at pair = elim k.if-is_none.branch [
+      | inl way ↦ way.later_least-found-then-is_none.ensures.found pair (sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees ordered ends
+      | inr way ↦ k.later_least-found.ensures.found pair (sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees ordered ends
+    ] in
+    let (T, p, h, z, l, c, counted, rowed, within, hits) = found in
+    elim k.match-seconds.branch [
+      | inr way ↦ absurd (ok_err t _ (sym is ∙ way.value-is))
+      | inl way ↦
+          let r = way.in-Some-seconds.field-0 in
+          let (late, after) = k.seconds.ensures.rounds r way.in-Some-seconds.is o q sound holds sees (λ no-ramp. absurd (false≢true no-ramp)) in
+          subst (λ t. Is-late t × Skips q k.args.time t) (ok-injective (sym way.value-is ∙ is))
+            (late, λ X can past. after T X counted (first T p h z l c rowed within hits X can past))
+    ]
+
+pub group-apart-returns-clause-drives {𝓁} : group-apart-returns-clause-drives-goal {𝓁}
+group-apart-returns-clause-drives k m o q is sound holds time spans = elim k.if-strays-eq0.branch [
+  | inr way ↦ absurd (none_some m (sym way.value-is ∙ is))
+  | inl way ↦
+      let task = subst (λ a. Task-of k.args.s.now k.args.time k.args.span a k.middle-t.result) (sym k.moved-q.ensures.apart) (k.middle-t.ensures.task k.args.time) in
+      subst (Drives k.args.time q) (some-injective _ _ (sym way.value-is ∙ is)) (k.strays.ensures.drives way.if-strays-eq0.is task o q sound holds time spans)
+]
+
+pub group-mixed-returns-clause-drives {𝓁} : group-mixed-returns-clause-drives-goal {𝓁}
+group-mixed-returns-clause-drives k m o q is sound holds time spans = elim k.if-broken-eq0.branch [
+  | inr way ↦ absurd (none_some m (sym way.value-is ∙ is))
+  | inl way ↦
+      let (_, task) = k.requires in
+      let task' = subst (λ a. Task-of k.args.s.now k.args.time k.args.span a k.args.t.now) (sym k.moved-q.ensures.apart) task in
+      subst (Drives k.args.time q) (some-injective _ _ (sym way.value-is ∙ is)) (elim k.if-closely.branch [
+        | inl one ↦ one.strays_closely-broken.ensures.drives (sym one.broken-is ∙ way.if-broken-eq0.is) task o q sound holds time spans
+        | inr one ↦ one.strays-broken.ensures.drives (sym one.broken-is ∙ way.if-broken-eq0.is) task' o q sound holds time spans
+      ])
+]
+
+pub group-join-apart-requires {𝓁} : group-join-apart-requires-goal {𝓁}
+group-join-apart-requires k = seen_held k.args.k.old k.requires.0
+
+pub group-join-mixed-requires {𝓁} : group-join-mixed-requires-goal {𝓁}
+group-join-mixed-requires k = (seen_held k.args.k.old k.requires.0, k.whole-t.ensures.task k.args.time)
+
+pub group-join-mixed-then-fit-ne0-requires {𝓁} : group-join-mixed-then-fit-ne0-requires-goal {𝓁}
+group-join-mixed-then-fit-ne0-requires k = (seen_held k.args.k.old k.requires.0, k.whole-t.ensures.task k.args.time)
+
+pub group-known-stretch-v-requires {𝓁} : group-known-stretch-v-requires-goal {𝓁}
+group-known-stretch-v-requires k = let (q, _, sound, holds) = k.accept-s.ensures.asked k.in_ok-s.field-0 k.in_ok-s.is in (places k.args.q.now.current k.args.q.now.target, q, sound, holds)
+
+pub group-known-returns-clause-knows {𝓁} : group-known-returns-clause-knows-goal {𝓁}
+group-known-returns-clause-knows k r is =
+    let s = k.in_ok-s.field-0 in
+    let (q, asks, sound, holds) = k.accept-s.ensures.asked s k.in_ok-s.is in
+    let o = places k.args.q.now.current k.args.q.now.target in
+    let wants : Wants k.args.q.now q = (grind only (k.if-mode-control.is), grind only (k.if-mode-control.is), asks) in
+    let v = k.stretch-v.result.0 in
+    let at = k.stretch-v.result.1 in
+    let done = λ (seen : Sees q k.if-why-eq0.v) (known : at.why ≡ 0 → Located q k.if-why-eq0.v at).
+        subst (λ r. Reads k.args.q.now r.0) (ok_pair is) (q, wants, ((o, sound, holds, seen), known)) in
+    elim k.if-why-eq0.branch [
+      | inl way ↦
+          let (sees, located) = k.stretch-v.ensures.located o q sound holds way.if-why-eq0.is in
+          done (subst (Sees q) (sym way.v-is) sees) (λ _. subst (λ v. Located q v at) (sym way.v-is) located)
+      | inr way ↦
+          done (subst (Sees q) (sym way.v-is) (way.view-v.ensures.sees o q sound holds).0) (λ why. absurd (way.if-why-eq0.is why))
+    ]
+
+pub group-judge_joint-strays_alone-requires {𝓁} : group-judge_joint-strays_alone-requires-goal {𝓁}
+group-judge_joint-strays_alone-requires k =
+    let (q, _, sound, holds) = k.accept-s.ensures.asked k.in-Ok.field-0 k.in-Ok.is in
+    let o = places k.args.joint.now.current k.args.joint.now.target in
+    (o, q, sound, holds, (k.view.ensures.sees o q sound holds).0)
+
+pub group-judge_joint-strays_closely-requires {𝓁} : group-judge_joint-strays_closely-requires-goal {𝓁}
+group-judge_joint-strays_closely-requires k =
+    let (q, _, sound, holds) = k.accept-s.ensures.asked k.in-Ok.field-0 k.in-Ok.is in (places k.args.joint.now.current k.args.joint.now.target, q, sound, holds)

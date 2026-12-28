@@ -6,7 +6,7 @@ use pairs::exact::Pair;
 
 use crate::group_answer::{Mix, gentle, moved, need, settled};
 use crate::group_check::{
-    Move, Task, direction, middle, rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole,
+    Move, Task, direction, middle, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole,
 };
 use crate::level::{Row, Sums, View, view};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
@@ -60,7 +60,9 @@ pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
         return Err(k.at.why);
     }
     let ramp = k.at.ends == 2;
-    let found = if k.at.ends != 0 {
+    let found = if ramp {
+        Some(ramp_time(&k.v))
+    } else if k.at.ends != 0 {
         ends(&k.s, &k.v, &k.at)
     } else {
         match least(&k.s, &k.v, &k.at, &k.root) {
@@ -99,8 +101,9 @@ fn past_wait<level l>(s: &Sums, m: &Mix, span: f64) -> Option<(View, Stretch)>
     requires { specs.Held s.now }
     ensures awaits {
         (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Spans q t span
-        → r.1.why ≡ 0 → specs.Sees q r.0 × specs.Awaits q t r.0 r.1
+        → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
     }
+    ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
 {
     if m.side == 2 {
         return waits_in_gap(s, span);
@@ -285,6 +288,8 @@ pub fn known<level l>(q: &Joint) -> Result<(Known, f64), u32>
     let s = accept(&q.current, &q.target, &q.limits, true)?;
     let (v, at) = stretch(&s, true);
     let (root, own) = first_guess(&s, &v, &at);
+    // Where doubles cannot tell, the view may be anything.
+    let v = if at.why == 0 { v } else { view(&s, false) };
     Ok((Known { s, v, at, root, time: NONE }, own))
 }
 
