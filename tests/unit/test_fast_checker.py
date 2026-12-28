@@ -1,0 +1,141 @@
+"""The check of the fast planner next to ties follows motions in fractions, and finds an answer that is longer, wrong or missing."""
+import random
+import sys
+import unittest
+from fractions import Fraction as F
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
+import check_fast
+from check_fast import (FIXED, INF, Motion, Ramps, allowed, around, blend, drawn, ends, faulty, follow, judged, may_ask, mix_to, one, reach, repaired,
+                        table, through)
+
+REST = (0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 1.0, 1.0)
+PLAIN = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, INF)
+
+
+def words(*row, flip=0):
+    return Motion(3, flip, (*[0.0] * 8, *row))
+
+
+def time_of(phases):
+    return sum(length for length, _ in phases)
+
+
+class FastChecker(unittest.TestCase):
+    def test_follows_a_motion(self):
+        state, speed, acceleration, rate = follow(REST, drawn(REST, (1, 1, 0, 0, 0), 1))
+        self.assertEqual((state, speed, acceleration, rate), ((2, 0, 0), 1, 1, 1))
+        # The speed is greatest within a phase, where the acceleration passes 0.
+        self.assertEqual(follow((0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 9.0, 9.0, 1.0), [(F(2), F(-1))])[1], F(1, 2))
+        self.assertIsNone(follow(REST, [(F(-1), F(1))]))
+        self.assertEqual(follow(PLAIN, [(F(1), F(1)), (F(1), F(-1))])[0], (1, 0, -1))
+
+    def test_a_motion_has_to_keep_the_limits_as_given(self):
+        phases = drawn(REST, (1, 1, 0, 0, 0), 1)
+        self.assertTrue(ends(REST, phases, False))
+        for name, limits in (("speed", (1 - 2.0 ** -53, 1.0, 1.0)), ("acceleration", (2.0, 1 - 2.0 ** -53, 1.0)), ("jerk", (2.0, 1.0, 1 - 2.0 ** -53))):
+            self.assertFalse(ends((*REST[:6], *limits), phases, False), name)
+        self.assertFalse(ends((*REST[:5], 2.0 ** -60, *REST[6:]), phases, False), "another acceleration at the end")
+
+    def test_only_what_ends_within_three_quarters_counts(self):
+        passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
+        cruise = [(F(1), F(0))]
+        speed, way = table(passing, F(1), False)
+        self.assertEqual(speed, F(2, 2 ** 43))
+        self.assertEqual(way, F(2, 2 ** 43) + F(1, 2 ** 49))
+        for share, counts in ((.74, True), (.76, False)):
+            for sign in (-1, 1):
+                self.assertEqual(ends((*passing[:3], float(1 + sign * F(share) * way), *passing[4:]), cruise, False), counts)
+                self.assertEqual(ends((*passing[:4], float(1 + sign * F(share) * speed), *passing[5:]), cruise, False), counts)
+
+    def test_the_table_of_a_group_is_never_wider(self):
+        rng = random.Random(1)
+        for jerk in (True, False):
+            for kind in ("at a tie", "tiny move"):
+                (given,), time = around(rng, kind, jerk, 1)
+                self.assertTrue(all(x <= y for x, y in zip(table(given, time, True), table(given, time, False))))
+
+    def test_fixed_requests(self):
+        for what, given, s, row in FIXED:
+            phases = drawn(given, row, s)
+            self.assertTrue(may_ask(given) and ends(given, phases, False), what)
+            detour, flip = {.2: ((1.3902556780486928, 1.3938474989562635, 0, 0, 0), 1),
+                      .0167: ((0.7545719185757138, 0.7545719185757138, 18.881590199972663, 18.881920674782478, 0), 0)}[round(float(time_of(phases)), 4)]
+            answer = words(*detour, flip=flip)
+            with patch.object(check_fast, "planned", lambda planner, asked: (0, [(None, answer)])):
+                said, longest = judged(None, [given], time_of(phases))
+            self.assertEqual(said, "longer", what)
+            self.assertGreater(longest, 25 * time_of(phases))
+
+    def test_judges_an_answer(self):
+        request = one.Request(0, one.State(0, 0, 0), one.State(1, 0, 0), one.Limits(2, 1, INF, 0, 0))
+        for given, time, code, answer, said in (
+                (REST, F(4), 0, words(1, 1, 0, 0, 0), "right"), (REST, F(4) - F(1, 2 ** 20), 0, words(1, 1, 0, 0, 0), "longer"),
+                (REST, F(4), 0, words(0, 0, 0, 0, 0), "wrong"), (REST, F(4), 0, words(1, 1, 0, 0, 0, flip=1), "wrong"),
+                (REST, F(4), 0, words(1, 1, 0, 0, -1), "wrong"), (REST, F(4), 0, words(float("nan"), 1, 0, 0, 0), "wrong"),
+                (REST, F(4), 9, words(1, 1, 0, 0, 0), "refused"),
+                (PLAIN, F(2), 0, Ramps(2, 1, 1, 0, 1), "right"), (PLAIN, F(2), 0, Ramps(2.5, .5, .5, 1.5, .5), "longer"),
+                (PLAIN, F(2), 0, Ramps(0, 0, 0, 0, 0), "wrong"), (PLAIN, F(2), 0, Ramps(3, 1, 1, 0, 1), "longer")):
+            with patch.object(check_fast, "planned", lambda planner, asked: (code, [(request, answer)])):
+                self.assertEqual(judged(None, [given], time)[0], said, (given, time, code))
+        self.assertEqual(allowed(F(0)), F(1, 2 ** 40))
+
+    def test_the_speed_limit_of_an_answer(self):
+        self.assertFalse(faulty(REST, None, words(1, 1, 0, 0, 0), False))
+        self.assertTrue(faulty((*REST[:6], .99, 1.0, 1.0), None, words(1, 1, 0, 0, 0), False))
+
+    def test_mixes_two_motions(self):
+        low, high = reach(F(0), F(0), F(9), F(1), F(2))
+        self.assertEqual([follow(PLAIN, phases)[0][:2] for phases in (low, high)], [(-1, 0), (1, 0)])
+        mixed = blend(low, high, F(3, 4))
+        self.assertEqual((follow(PLAIN, mixed)[0][:2], time_of(mixed)), ((F(1, 2), 0), 2))
+        held = mix_to((0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 1.0, 1.0, INF), F(0), F(5))
+        self.assertEqual(follow(PLAIN, held)[:2], ((4, 0, 0), 1))
+        self.assertIsNone(mix_to((0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 1.0, 1.0, INF), F(1), F(1, 2)))
+
+    def test_repairs_what_is_left_of_a_motion(self):
+        start = (0.0, 1.0, 2.0 ** -52, 6.0, 1.0, 0.0, 2.0, 1.0, 1.0)
+        phases = drawn(REST, (1, 1, 0, 0, 0), 1)
+        self.assertFalse(ends(start, phases, False))
+        found = repaired(start, phases, F(1, 2 ** 50))
+        self.assertTrue(ends(start, found, False))
+        self.assertEqual(time_of(found), 4 + F(1, 2 ** 50))
+
+    def test_the_known_motions_of_the_draws(self):
+        rng = random.Random(3)
+        for jerk in (True, False):
+            for kind in ("at a tie", "at the speed limit", "tiny move"):
+                for n in (1, 2, 3, 7):
+                    asked, time = around(rng, kind, jerk, n)
+                    self.assertEqual(len(asked), n)
+                    self.assertTrue(time > 0 and all(map(may_ask, asked)))
+                    self.assertEqual(len({x[6:9] for x in asked}), n, "limits of their own")
+                    if kind == "tiny move":
+                        self.assertTrue(all(0 < abs(F(x[3]) - F(x[0])) < abs(F(x[0])) / 2 ** 20 for x in asked))
+                    if kind == "at the speed limit":
+                        self.assertTrue(all(max(abs(x[1]), abs(x[4])) >= x[6] * (1 - 2.0 ** -42) for x in asked))
+
+    def test_no_requests_is_no_pass(self):
+        for count in ("0", "-1"):
+            with patch.object(sys, "argv", ["", "no library", count]), self.assertRaisesRegex(SystemExit, "REQUESTS"):
+                check_fast.main()
+
+    def test_a_planner_that_never_answers_is_refused(self):
+        class Never:
+            class library:
+                fast_plan = fast_plain = staticmethod(lambda q, r: 9)
+
+            def plan(self, joints, jerk, raised):
+                return 9, []
+
+        with patch.dict(check_fast.PLANNERS, {"never": Never()}):
+            for kind, n in (("at a tie", 1), ("at a tie", 2), ("restarted", 1), ("restarted", 2)):
+                counts, _ = check_fast.block("1", "never", kind, True, n, 5)
+                self.assertEqual(counts["right"], 0)
+                self.assertEqual(counts["unknown"] + counts["refused"], 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
