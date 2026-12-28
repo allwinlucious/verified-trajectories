@@ -8,13 +8,14 @@ use crate::group_all;
 use crate::group_check::Move;
 use crate::level::Row;
 use crate::one::plan;
-use crate::one_check::{Limits, State};
+use crate::one_check::{LASTS, Limits, State};
 use crate::plain;
 use crate::plain_group;
 use crate::plain::Joint;
 use crate::plain_check::{Ramps, accept, check};
 use crate::plain_joint::Turn;
 use crate::plain_answer::words_in;
+use crate::raise_all::widen;
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -137,7 +138,20 @@ pub extern "C" fn fast_judge_plain_group(joints: &[Joint], moves: &[Ramps]) -> u
     for i in 0..n {
         turns[i] = Turn { time: moves[i].time, w: moves[i].w };
     }
-    plain_group::judge_group(joints, &turns[..n])
+    let mut all = plain_group::judge_group(joints, &turns[..n]);
+    for i in 0..n {
+        let (q, r) = (&joints[i], &moves[i]);
+        let Ok(p) = accept(&q.current, &q.target, &q.limits) else {
+            return 256;
+        };
+        let own = words_in(&p, r.time, r.w);
+        let hair = 2e-15 * r.time;
+        // The check knows only the time and the speed; these are the lengths that belong to them.
+        if !(((r.t1 - own.t1).abs() <= hair) & ((r.t2 - own.t2).abs() <= hair) & ((r.t3 - own.t3).abs() <= hair)) {
+            all = all | LASTS;
+        }
+    }
+    all
 }
 
 #[unsafe(no_mangle)]
@@ -183,7 +197,14 @@ pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], t
         return why::INPUT;
     }
     let code = plain_group::plan_group_raised(joints, &mut turns[..n], tries);
-    if code == why::DONE { ramps(joints, &turns, out) } else { code }
+    if code != why::DONE {
+        return code;
+    }
+    if *tries == 2 {
+        let mut wide = [joints[0]; 16];
+        return if widen(joints, &mut wide) { ramps(&wide[..n], &turns, out) } else { why::CHECK };
+    }
+    ramps(joints, &turns, out)
 }
 
 #[unsafe(no_mangle)]

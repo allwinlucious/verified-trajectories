@@ -2,7 +2,8 @@
 
     python3 tests/checks/check_fast_group.py bazel-bin/fast/fast_shared [REQUESTS] [SEED]
 
-The proof says that no answer is wrong. No proof says that there is an answer: a planner that never has one keeps the contract. So at most
+The proof says that no answer is wrong, but not of the lengths of the phases that the C interface writes: each answer is also followed to its end.
+No proof says that there is an answer: a planner that never has one keeps the contract. So at most
 `most_refused` of the requests of each kind may go without. Every wrong answer that was ever given is in fast_group_wrong.txt with its
 fault, and has to be refused by the clause for that fault; the planner's own answer to the same request has to pass.
 """
@@ -17,6 +18,8 @@ INF = float("inf")
 LASTS, JOINS, LANDS, KEEPS = 1, 2, 4, 8
 CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS, "NEGATIVE-PHASE": KEEPS, "OVER-LIMIT": KEEPS}
 CASES = Path(__file__).with_name("fast_group_wrong.txt")
+# How far before a jump of the least time from 1 s to 5 s: within the errors of one ramp, and within the raise of the limits.
+JUMPS = (2.0 ** -52, 2.0 ** -44, 2.0 ** -43)
 KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted")
 # The share without an answer in 30000 requests each: (jerk limit, restarted, joints).
 MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0008, (True, True, 7): .0018,
@@ -76,6 +79,7 @@ class Planner:
             return self.call("fast_group" if jerk else "fast_plain_group", joints, answers), answers
         tries = ctypes.c_uint32()
         code = self.call("fast_raised_group" if jerk else "fast_raised_plain_group", joints, answers, ctypes.byref(tries))
+        self.raised = tries.value == 2
         return code, answers
 
     def judge(self, joints, answers, jerk):
@@ -133,13 +137,33 @@ def along(q, r, t):
     """The state at the time t of the answer r, rounded once."""
     t, start = F(t), (F(q.current.p), F(q.current.v), F(q.current.a))
     if isinstance(r, Move):
-        mix = F(1) if r.kinds == 2 else F(r.mix)
+        mix = F(r.mix)
         ends = [ride(start, phases_of(q, r, row, down), t) if share else (0, 0, 0) for row, down, share in ((r.low, True, 1 - mix), (r.high, False, mix))]
         return [float((1 - mix) * x + mix * y) for x, y in zip(*ends)]
     w, a = F(r.w), F(q.limits.a_max)
     turns = [(F(r.t1), a if w > start[1] else -a), (F(r.t2), F(0)), (F(r.t3), a if F(q.target.v) > w else -a)]
     p, v, _ = ride(start, [(length, F(0), rate) for length, rate in turns], t)
     return [float(p), max(-q.limits.v_max, min(q.limits.v_max, float(v))), 0.0]
+
+
+def off(q, r, raised):
+    """Whether the answer as it is written misses its duration, the target or the acceleration limit: by the parts of the table's rows that count from
+    the limits, and `raised` by what these may be raised."""
+    time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
+    hair = F(1, 2 ** 41) if raised else F(0)
+    if isinstance(r, Move):
+        start = (F(q.current.p), F(q.current.v), F(q.current.a))
+        mix, ends = F(r.mix), [ride(start, phases_of(q, r, row, down), time) for row, down in ((r.low, True), (r.high, False))]
+        x, u = [(1 - mix) * low + mix * high for low, high in zip(ends[0][:2], ends[1][:2])]
+    else:
+        lengths, w = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w)
+        u = F(q.target.v)
+        x = F(q.current.p) + (F(q.current.v) + w) / 2 * lengths[0] + w * lengths[1] + (w + u) / 2 * lengths[2]
+        steps = ((abs(w - F(q.current.v)), lengths[0]), (abs(u - w), lengths[2]))
+        if min(lengths) < 0 or abs(sum(lengths) - time) > F(1, 2 ** 50) * time or any(step > a * (1 + hair) * long + F(1, 2 ** 50) * a * time for step, long in steps):
+            return True
+    return (abs(x - F(q.target.p)) > F(1, 2 ** 42) * v * time + 4 * hair * a * time ** 2 + F(1, 2 ** 52)
+            or abs(u - F(q.target.v)) > F(1, 2 ** 43) * v + 4 * hair * a * time)
 
 
 def fresh(rng, kind, jerk, first):
@@ -159,8 +183,10 @@ def fresh(rng, kind, jerk, first):
 
 
 def main():
-    planner = Planner(sys.argv[1])
     count, seed = [int(x) for x in sys.argv[2:4]] + [20000, 1][len(sys.argv) - 2:]
+    if count < 1:
+        sys.exit("REQUESTS has to be at least 1")
+    planner = Planner(sys.argv[1])
     rng = random.Random(seed)
     failed = False
 
@@ -176,6 +202,14 @@ def main():
             failed = True
             print("no right answer to case", cases)
     print(cases, "kept wrong answers")
+
+    # The contract also admits the detour of 5 s, and the raise that avoids it is a "may": that it is not taken here is tested.
+    for short in JUMPS:
+        joints = (Joint * 2)(*[joint([0, 1, 0, 1.5 - short, 2, 0, 3, 1, INF])] * 2)
+        code, answers = planner.plan(joints, False)
+        if code or not answers[0].time < 1.001 or any(off(q, r, planner.raised) for q, r in zip(joints, answers)):
+            failed = True
+            print("a detour or a wrong answer where the target is", short, "before the end of a ramp of 1 s")
 
     for jerk in (True, False):
         for kind in KINDS:
@@ -195,11 +229,11 @@ def main():
                     asked += 1
                     code, answers = planner.plan(joints, jerk)
                     refused += code != 0
-                    wrong += code == 0 and len({r.time for r in answers}) != 1
+                    wrong += code == 0 and (len({r.time for r in answers}) != 1 or any(off(q, r, planner.raised) for q, r in zip(joints, answers)))
                 most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
                 bad = refused > most or wrong > 0
                 failed |= bad
-                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {wrong} with several durations", flush=True)
+                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {wrong} wrong", flush=True)
     return failed
 
 

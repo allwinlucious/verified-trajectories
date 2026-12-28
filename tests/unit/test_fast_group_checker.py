@@ -2,15 +2,16 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fast_group import CLAUSE, INF, Ramps, along, joint, most_refused, move, read_cases
+from check_fast_group import CLAUSE, INF, Ramps, along, joint, main, most_refused, move, off, read_cases
 
 
 class FastGroupChecker(unittest.TestCase):
     def test_follows_a_motion_with_a_jerk_limit(self):
         q = joint([0, 0, 0, 2, 0, 0, 9, 9, 1])
-        for kinds, mix, end in ((2, 1, 2), (0, 1, 2), (0, 0, -2), (0, .5, 0)):
+        for kinds, mix, end in ((2, 1, 2), (2, 0, -2), (0, 1, 2), (0, 0, -2), (0, .5, 0)):
             r = move([4, 1, mix, 0, kinds, *[1, 1, 0, 0, 0] * 2])
             self.assertEqual(along(q, r, 4), [end, 0, 0])
         self.assertEqual(along(q, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2]), 2), [1, 1, 0])
@@ -21,6 +22,23 @@ class FastGroupChecker(unittest.TestCase):
         q = joint([0, 0, 0, 1, 0, 0, 2, 1, INF])
         self.assertEqual(along(q, Ramps(2, 1, 1, 0, 1), 1), [.5, 1, 0])
         self.assertEqual(along(q, Ramps(2, 1, 1, 0, 1), 2), [1, 0, 0])
+
+    def test_the_phases_as_written(self):
+        q = joint([0, 0, 0, 1, 0, 0, 2, 1, INF])
+        self.assertFalse(off(q, Ramps(2, 1, 1, 0, 1), False))
+        for wrong in ((2, 1, 0, 0, 0), (2, 1, 2, 0, 0), (2, 1, 1, 1, 0), (1, 1, .5, 0, .5), (2, 1, 1.5, -1, 1.5)):
+            self.assertTrue(off(q, Ramps(*wrong), False), wrong)
+        late = joint([0, 1, 0, 1.5 - 2 ** -43, 2, 0, 3, 1, INF])
+        self.assertTrue(off(late, Ramps(1 - 2 ** -43, 2, 1, 0, 0), True))
+        self.assertFalse(off(late, Ramps(1 - 2 ** -43, 2, 1 - 2 ** -43, 0, 0), True))
+        jerk = joint([0, 0, 0, -2, 0, 0, 9, 9, 1])
+        self.assertFalse(off(jerk, move([4, 1, 0, 0, 2, *[1, 1, 0, 0, 0] * 2]), False))
+        self.assertTrue(off(jerk, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2]), False))
+
+    def test_no_requests_is_no_pass(self):
+        for count in ("0", "-1"):
+            with patch.object(sys, "argv", ["", "no library", count]), self.assertRaisesRegex(SystemExit, "REQUESTS"):
+                main()
 
     def test_a_planner_that_never_answers_is_refused(self):
         self.assertLess(most_refused(.0074, 20000), 200)

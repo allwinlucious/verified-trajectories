@@ -28,7 +28,7 @@ struct Answer{double T;std::vector<motion_state> next;};
 bool plan(int side,const std::vector<motion_joint>&q,bool jerk,double dt,Answer&a){int n=q.size();Tally&z=TT[side];z.plans++;double best=1e18;uint32_t w=1,tries=0;motion_input in{};in.current=q[0].current;in.target=q[0].target;in.limits=q[0].limits;motion_trajectory t{};Ramps r[16]{};Move m[16]{};motion_move o[16]{};
  for(int k=0;k<2;k++){tries=0;double b=now();w=1;if(side){int e=side-1;w=n==1?(jerk?fp[e](&in,&t,&tries):fq[e](&in,r,&tries)):(jerk?fg[e](q.data(),n,m,n,&tries):fr[e](q.data(),n,r,n,&tries));}
   if(w){uint32_t e=n==1?po(&in,&t):pj(q.data(),n,nullptr,o,n,nullptr,nullptr);if(e){z.refused++;return false;}}best=std::min(best,now()-b);}
- z.ns.push_back(best);z.sum+=best;z.tries+=tries;if(side&&w)z.exact++;
+ z.ns.push_back(best);z.sum+=best;z.tries+=tries>0;if(side&&w)z.exact++;
  if(n==1&&(jerk||w))du(&t,&a.T);else if(w){motion_span sp;md(o,n,&sp);a.T=sp.last;}else a.T=jerk?m[0].T:r[0].T;
  double at=dt<0?draw(0,1)*a.T:dt;a.next.resize(n);for(int i=0;i<n;i++){if(n==1&&(jerk||w))sa(&t,at,&a.next[0]);else if(w)ms(&o[i],at,&a.next[i]);else if(jerk)a.next[i]=moveat(q[i],m[i],q[i].limits.j_max,at);else a.next[i]=plainat(q[i].current,q[i].target.v,q[i].limits.a_max,r[i],at);if(!jerk)a.next[i].a=0;}
  a.T-=dt<0?at:0;return true;}
