@@ -447,6 +447,58 @@ in AnTT: `farthest` in [`Level`](../rattle/position_jerk_general/lemmas/Level.an
 [`Place`](../rattle/position_jerk_general/lemmas/Place.antt). Programs: `position_jerk`, `position_jerk_general`,
 `position_jerk_directional`.
 
+### A window at the target
+
+Let a motion end with a speed in `[w1, w2]` and at a position in `[d1(t), d2(t)]`, where `t` is its duration: both position
+bounds may change with it. The start keeps the limits also while its acceleration is taken off at full jerk
+([the settled speed](#the-settled-speed)), and the end acceleration `af` is within its own limits. What is the least time?
+
+The pairs (end speed, end position) that motions of the duration `t` reach form a convex set, since a mix of two motions is a
+motion. It lies aslant: to a higher end speed there is always a motion that goes at least as far. So as long as it misses the
+window and then meets it, at the least time one of four motions ends in the window:
+
+1. one to the corner `(w2, d1)`, fast and near;
+2. one to the corner `(w1, d2)`, slow and far;
+3. the one with a single peak: up at full jerk, held at the acceleration limit if it gets there, down at full jerk. It is the
+   only motion of its duration that ends so fast, so it has one parameter, the duration;
+4. its mirror, down and up.
+
+At the other two corners motion 3 or 4 does the same. In 1 and 2 the position is the furthest or the least one for that end
+speed at its duration. So its duration solves the equation of the furthest motion ([with a jerk
+limit](#the-furthest-motion-of-a-duration), [without one](#the-ramp-problem)), or of its mirror, with the bound at that same duration, `d1(t)` or `d2(t)`, in place of a fixed distance. If the bound moves, this need
+not be the least time to the point where the motion ends: a shorter motion can reach that point when the bound is not there yet.
+Motions 3 and 4 end on the edge of the window, a root for the speed or for the position, or they are the single ramp of the
+duration `|af − a0|/j`. Without a jerk limit 3 is the speed that rises at the full rate from the start to the end, 4 the one
+that falls, and the first of both is no motion at all.
+
+**What the window needs.** It may have any size and shape, also none in one direction, and may move, grow or shrink with the
+duration, without jumps. But `w1` and `w2` have to be end speeds that keep the limits: the speed itself, and with a jerk limit also
+its settled speed `w − af |af|/(2j)`, read backwards in time, at which a ramp from acceleration zero to `af` begins. How the axis
+could go on after the end does not matter. So the window has to lie in the interval
+
+    max(v_min, v_min + af |af|/(2j)) ≤ w ≤ min(v_max, v_max + af |af|/(2j))
+
+(without a jerk limit in `v_min ≤ w ≤ v_max`). In position control the library refuses a target outside this interval, for the
+limits that count: those given, or those raised for a start a hair beyond them ([the specification](../spec/motion.md)).
+
+**Cutting a wider window** off there can change the problem, and its least time. Only a motion shorter than `|af|/j` can end outside
+the interval, one whose acceleration is never zero, and the cut drops it. With all limits 1, the start at the speed −15/16 and the
+acceleration 1/2, and `af = 1`, the interval begins at −1/2. A single ramp of 1/2 ends at the speed −9/16 and the position −37/96.
+With `d1 = d2 = −37/96` it is the first motion to end in the speeds from −9/16 to −1/2, and it does not end in what the cut leaves.
+Without a jerk limit no motion ends outside the interval, so there the cut changes nothing.
+
+Of a window that is not cut the list can miss the shortest motion: from rest over the distance 100, with `v_max = a_max = 1` and no
+jerk limit, the least time to a speed from 9/10 to 11/10 is 100.5, at the speed 1. The corner at 11/10 has no motion, and the one at
+9/10 takes 100.505.
+
+**When the list is finite.** If each position bound is always on one of finitely many lines `p + q t` with `v_min < q < v_max`, the
+list has finitely many durations. A line is a target at rest for speeds that are all less by `q`. At `q = v_max` this fails: an axis
+that starts and ends at `v_max` and has to be at `d(t) = v_max t` does so at every duration, at the furthest position each time.
+
+**Proved** for limits per direction, with any jerk limit and without one, in [`Window`](../lean/Trajectories/Window.lean):
+`search` (the least time of the list is the least time of all motions), `listed_finite`, `exists_least`, `crest_unique`,
+`trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). No program uses it yet.
+
 ## 4. Where the least time jumps
 
 Fix the end states and move the target. `T*(D)` is the time of the first level that reaches `D`. So it can jump only at

@@ -409,13 +409,13 @@ theorem Moves.le_most (m : Moves L D b c T x) : D ≤ most L b c T := by
 theorem Moves.least_le (m : Moves L D b c T x) : least L b c T ≤ D :=
   neg_le.1 m.mirror.le_most
 
-/-- The limits are convex: a mean of two motions is a motion. -/
-private lemma Moves.mix {D' u v : ℝ} {y : ℝ → ℝ} (m : Moves L D b c T x) (n : Moves L D' b c T y)
+/-- The limits are convex: a mean of two motions from the same start is a motion, to the mean of their ends. -/
+theorem Moves.mix {D' c' u v : ℝ} {y : ℝ → ℝ} (m : Moves L D b c T x) (n : Moves L D' b c' T y)
     (hu : 0 ≤ u) (hv : 0 ≤ v) (e : u + v = 1) :
-    Moves L (u * D + v * D') b c T fun s => u * x s + v * y s where
+    Moves L (u * D + v * D') b (u * c + v * c') T fun s => u * x s + v * y s where
   time_nonneg := m.time_nonneg
   start := by rw [m.start, n.start, ← add_mul, e, one_mul]
-  finish := by rw [m.finish, n.finish, ← add_mul, e, one_mul]
+  finish := by rw [m.finish, n.finish]
   bound s hs := convex_Icc _ _ (m.bound s hs) (n.bound s hs) hu hv e
   rate r s h0 h hT := by
     have := convex_Icc _ _ (m.rate r s h0 h hT) (n.rate r s h0 h hT) hu hv e
@@ -437,7 +437,9 @@ theorem exists_moves_iff (hb : b ∈ Icc L.lo L.hi) (hc : c ∈ Icc L.lo L.hi) :
   rw [Limits.mirror_mirror, neg_neg, neg_neg] at low
   obtain ⟨u, v, hu0, hv0, e, rfl⟩ : D ∈ segment ℝ (least L b c T) (most L b c T) := by
     rw [segment_eq_Icc (hl.trans hu)]; exact ⟨hl, hu⟩
-  exact ⟨_, low.mix (S.moves hb.1 hc.1) hu0 hv0 e⟩
+  have m := low.mix (S.moves hb.1 hc.1) hu0 hv0 e
+  rw [show u * c + v * c = c by rw [← add_mul, e, one_mul]] at m
+  exact ⟨_, m⟩
 
 /-! ### The durations that are possible for a given integral -/
 
