@@ -7,7 +7,7 @@ use pairs::pair::{add, exactly, multiply, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::one_answer::{added, closer, guess, length, words};
-use crate::one_check::{JOINS, KEEPS, LANDS, Stretch, errors, faults, gap, least, missed, stretch, turned};
+use crate::one_check::{JOINS, KEEPS, LANDS, Stretch, ends, errors, faults, gap, least, missed, run, stretch, stretch_to, turned, FIRST, PAST};
 use crate::twice::{max, min, times};
 
 /// A motion that lands, in the reading `v`.
@@ -327,21 +327,38 @@ pub fn held(s: &Sums, by: f64) -> f64 {
     max(min(by, max(s.speed.high - high, 0.0)), min(-s.speed.high - low, 0.0))
 }
 
-/// The fastest motion to a target, with its time proved: a doubt gives none.
-fn fastest(t: &Sums) -> Option<Found> {
-    let (v, at) = stretch(t, false);
-    // A first level that ends within the row of the corner may be past the row of the target.
-    if (at.why != 0) | (at.ends != 0) {
+/// The motion of the stretch that `stretch` found: the fastest to the target, or the first of all where that ends there.
+#[inline(always)]
+pub fn fastest(s: &Sums, v: View, at: &Stretch) -> Option<Found> {
+    if at.why != 0 {
         return None;
     }
-    let v = sharp(t, &v);
-    let mut root = guess(&v, t.speed.high, &at);
-    let mut time = least(t, &v, &at, &root);
-    if time.is_none() {
-        root = closer(t, &v, &root);
-        time = least(t, &v, &at, &root);
+    if at.ends != 0 {
+        let row = if at.ends == 2 { Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 } } else { level(s, &v, at.from) };
+        return Some(Found { v, row, time: taken(&row) });
     }
-    time.map(|time| Found { v, row: words(&v, t.speed.high, &root, time), time })
+    let mut root = guess(&v, s.speed.high, at);
+    let mut time = least(s, &v, at, &root);
+    if time.is_none() {
+        root = closer(s, &v, &root);
+        time = least(s, &v, at, &root);
+    }
+    let time = time?;
+    let row = words(&v, s.speed.high, &root, time);
+    Some(Found { v, row, time: taken(&row) })
+}
+
+/// Whether the motion lands and no motion that ends near the target is shorter.
+#[inline(always)]
+pub fn right(s: &Sums, x: &Found) -> bool {
+    faults(s, &x.v, x.time, &x.row, true) == 0 && unbeaten(s, lasting(x)) == 0
+}
+
+/// The fastest motion to a corner, with its time proved: a doubt gives none, and a first level that ends within the row of the corner may be
+/// past the row of the target.
+fn corner_of(t: &Sums) -> Option<Found> {
+    let (v, at) = stretch(t, false);
+    if at.ends != 0 { None } else { fastest(t, sharp(t, &v), &at) }
 }
 
 /// Between two speeds that differ by so little that doubles call them the same: the first or the last peak that makes up for it.
@@ -546,7 +563,7 @@ pub fn list(s: &Sums) -> Option<Found> {
                         break;
                     }
                 }
-                let Some(x) = fastest(&t).or_else(|| closest(s, &t)) else {
+                let Some(x) = corner_of(&t).or_else(|| closest(s, &t)) else {
                     break;
                 };
                 if let Some(old) = &best {
@@ -584,4 +601,119 @@ pub fn list(s: &Sums) -> Option<Found> {
         }
     }
     best
+}
+
+/// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of the row.
+fn room(s: &Sums, part: f64) -> f64 {
+    let size = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high;
+    1.1368683772161603e-13 * part * min(size, s.speed.high)
+}
+
+/// The request that a motion to a corner answers, seen by someone who moves at the speed `by` the other way: the start is faster by that, the
+/// target by that and by as much again, where it can keep the limits with it.
+fn corner(s: &Sums, by: f64) -> Sums {
+    let u = add(s.u, exactly(by));
+    let w = add(s.w, exactly(by + held(s, by)));
+    let speed = add(s.speed, exactly(by.abs() + 4e-15 * s.speed.high));
+    let mass = u.high.abs() + w.high.abs() + 0.5 * s.q0.high + 0.5 * s.q1.high;
+    let size = 2.0f64.mul_add(s.d2.high.abs(), 3.0 * mass * (s.a0.abs() + s.af.abs()));
+    Sums { u, w, speed, mass, size, room: 0.0, ..*s }
+}
+
+/// Whether no motion answers the request before `time`, times the jerk limit: 0 if so, 1 if one does, 2 if that is in doubt.
+fn before(t: &Sums, time: f64) -> u32 {
+    let (v, at) = stretch_to(t, false, PAST);
+    if (at.why == 0) & (at.ends == 0) {
+        let root = guess(&v, t.speed.high, &at);
+        let mut found = least(t, &v, &at, &root);
+        if found.is_none() {
+            found = least(t, &v, &at, &closer(t, &v, &root));
+        }
+        if let Some(found) = found {
+            return if found.high - (v.b - v.f) >= time { 0 } else { 1 };
+        }
+    }
+    // The first motion of all to the target's speed.
+    let (v, at) = stretch_to(t, false, FIRST);
+    if (at.why == 0) & (at.ends != 0) {
+        if let Some(found) = ends(t, &v, &at) {
+            if found.high - (v.b - v.f) >= time {
+                return 0;
+            }
+        }
+    }
+    2
+}
+
+/// A motion with one peak of a time: twice by how much its way is past the target, and the speed at which that grows with half the time.
+fn turn(u: f64, b: f64, f: f64, cap: f64, d2: f64, time: f64) -> (f64, f64) {
+    let half = 0.5 * (time + b + f);
+    let (p, h) = if half > cap { (cap, time - (cap - b) - (cap - f)) } else { (half, 0.0) };
+    let one = run((u, 0.0), p - b, b, p);
+    let two = run(one, h, p, p);
+    let (_, way) = run(two, p - f, p, f);
+    (2.0 * way - d2, 2.0 * (two.0 + p * (p - f)))
+}
+
+/// Whether no motion with one peak that lasts from `low` to `high` ends within `wide` for each second of the target.
+fn apart(u: f64, b: f64, f: f64, cap: f64, d2: f64, low: f64, high: f64, wide: f64, bend: f64) -> bool {
+    let (x, to) = turn(u, b, f, cap, d2, low);
+    let (y, from) = turn(u, b, f, cap, d2, high);
+    let long = high - low;
+    let bent = bend * long * long;
+    if (x + wide * low + bent < 0.0) & (y + wide * high + bent < 0.0) {
+        return true;
+    }
+    let (x, y) = (x - wide * low - bent, y - wide * high - bent);
+    (x > 0.0) & (x + (to - wide) * long > 0.0) | (y > 0.0) & (y - (from - wide) * long > 0.0)
+}
+
+/// Whether no motion with one peak in the direction `sign` that is shorter than `time` ends within `may` of the target.
+fn unpeaked(s: &Sums, sign: f64, time: f64, may: f64) -> bool {
+    let (u, b, f, d2) = (sign * s.u.high, sign * s.a0, sign * s.af, sign * s.d2.high);
+    let square = sign * subtract(s.w, s.u).high + 0.5 * (b * b + f * f);
+    let ends = max(b, f);
+    let ramps = b + f;
+    let most = square + may;
+    if most < 0.0 {
+        return true;
+    }
+    let least = max(square - may, 0.0);
+    let long = |square: f64| if square > s.cap * s.cap { square / s.cap + s.cap - ramps } else { 2.0 * square.sqrt() - ramps };
+    let first = max(long(least) - 1e-15 * s.cap, 2.0 * max(ends, 0.0) - ramps);
+    let last = min(long(most) + 1e-15 * s.cap, time);
+    let above = (first > last) | (most.sqrt() < ends) || apart(u, b, f, s.cap, d2, first, last, 2.0 * may, 0.0);
+    let below = (ends >= 0.0) || {
+        let first = max(-2.0 * most.sqrt() - ramps, 2.0 * ends - ramps);
+        let last = min(-2.0 * least.sqrt() - ramps, time);
+        (first > last) || apart(u, b, f, s.cap, d2, first, last, 2.0 * may, f.abs())
+    };
+    above & below
+}
+
+const SIZES: [f64; 5] = [0.75, 0.8, 0.85, 2.0, 4.0];
+
+/// Whether no motion that ends within three quarters of the errors is shorter than `time` by more than the tolerance, both times the jerk limit.
+pub fn unbeaten(s: &Sums, time: f64) -> u32 {
+    let time = (time - 9.0949470177e-13 * s.jerk) * 0.99999999999636202;
+    if time <= (s.a0 - s.af).abs() {
+        return 0;
+    }
+    let may = room(s, 0.78);
+    let mut code = 0;
+    if !(unpeaked(s, 1.0, time, may) && unpeaked(s, -1.0, time, may)) {
+        code |= 1;
+    }
+    for sign in [1.0, -1.0] {
+        let mut found = 4;
+        for part in SIZES {
+            let said = before(&corner(s, sign * room(s, part)), time);
+            if (said == 0) | (part < 1.0) & (said < 2) {
+                found = 2 * said;
+                break;
+            }
+        }
+        code |= if sign > 0.0 { found } else { found * 4 };
+    }
+    code
 }
