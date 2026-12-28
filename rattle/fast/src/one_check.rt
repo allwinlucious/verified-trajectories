@@ -1156,9 +1156,44 @@ fn bounded(q: &Row) -> bool
     (q.p.abs() <= 1e60) & (q.z.abs() <= 1e60) & (q.h.abs() <= 1e60) & (q.k.abs() <= 1e60) & (q.c.abs() <= 1e60)
 }
 
-/// Whether the words take no more than 7000 s, exactly where no sum of them is rounded.
+/// Numbers whose sum is wanted exactly.
+#[derive(Copy, Clone, Drop)]
+pub struct Terms {
+    pub t0: f64,
+    pub t1: f64,
+    pub t2: f64,
+    pub t3: f64,
+    pub t4: f64,
+    pub t5: f64,
+    pub t6: f64,
+    pub t7: f64,
+    pub t8: f64,
+}
+
+/// Each number is added to the next, and what rounding loses stays in its place: the sum is the same, and its largest part moves to the end.
+#[inline(always)]
+fn sweep<level l>(x: &Terms) -> Terms
+    where l >= 1, logic l
+    ensures swept { specs.Finite-terms x.now → specs.Finite-terms result × (specs.sum-of result ≡ specs.sum-of x.now) }
+{
+    let small = |y: f64| y.abs() <= 1e100;
+    if !(small(x.t0) & small(x.t1) & small(x.t2) & small(x.t3) & small(x.t4) & small(x.t5) & small(x.t6) & small(x.t7) & small(x.t8)) {
+        return *x;
+    }
+    let s1 = two_sum(x.t0, x.t1);
+    let s2 = two_sum(s1.high, x.t2);
+    let s3 = two_sum(s2.high, x.t3);
+    let s4 = two_sum(s3.high, x.t4);
+    let s5 = two_sum(s4.high, x.t5);
+    let s6 = two_sum(s5.high, x.t6);
+    let s7 = two_sum(s6.high, x.t7);
+    let s8 = two_sum(s7.high, x.t8);
+    Terms { t0: s1.low, t1: s2.low, t2: s3.low, t3: s4.low, t4: s5.low, t5: s6.low, t6: s7.low, t7: s8.low, t8: s8.high }
+}
+
+/// Whether the words take no more than 7000 s, exactly.
 #[inline(never)]
-fn brief<level l>(q: &Row, v: &View, jerk: f64) -> bool
+pub fn brief<level l>(q: &Row, v: &View, jerk: f64) -> bool
     where l >= 1, logic l
     requires { specs.Bounded q.now }
     ensures brief { result ≡ true → specs.Brief q.now v.now jerk }
@@ -1166,15 +1201,15 @@ fn brief<level l>(q: &Row, v: &View, jerk: f64) -> bool
     if !(range(jerk) & (v.b.abs() <= 1e9) & (v.f.abs() <= 1e9)) {
         return false;
     }
-    let peaks = two_sum(q.p + q.p, q.z + q.z);
-    let holds = two_sum(q.h, q.k);
-    let some = two_sum(peaks.high, q.c);
-    let all = two_sum(some.high, holds.high);
-    let ends = two_sum(v.f, -v.b);
-    let sum = two_sum(all.high, ends.high);
     let limit = two_prod(7000.0, jerk);
-    let lost = peaks.low.abs() + holds.low.abs() + some.low.abs() + all.low.abs() + ends.low.abs() + sum.low.abs() + limit.low.abs();
-    limit.high - sum.high >= 2.0 * lost
+    let mut x = Terms { t0: limit.low, t1: v.b, t2: -v.f, t3: -q.h, t4: -q.k, t5: -(q.p + q.p), t6: -(q.z + q.z), t7: -q.c, t8: limit.high };
+    // Nine numbers are in order after eight sweeps: then the last one is the sum, but for less than a digit of it.
+    for _i in 0..8 {
+        x = sweep(&x);
+    }
+    let least = 0.03125 * x.t8;
+    (x.t8 >= 0.0) & (x.t0.abs() <= least) & (x.t1.abs() <= least) & (x.t2.abs() <= least) & (x.t3.abs() <= least) & (x.t4.abs() <= least)
+        & (x.t5.abs() <= least) & (x.t6.abs() <= least) & (x.t7.abs() <= least)
 }
 
 /// Which of the four clauses the motion of these words breaks: it lasts the time `time`, its two halves join at one
