@@ -1,14 +1,17 @@
 #![dialect(Rattle)]
 
-use attack_position_jerk_general::two_ends::two_ends as general;
+use attack_position_jerk_general::far::strays;
+use attack_position_jerk_general::two_ends::{size, two_ends as general};
 use attack_velocity_state::two_ends::two_ends as ramps;
 use motion::extended::extended;
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
 use motion::sample::{Trajectory, duration};
 use ramps::input::within;
+use ramps::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
 
 ghost { use Rattle.motion.specs as S };
+ghost { from Rattle.attack_motion.specs.Ends use Misses, gone, rate, spare };
 
 const INFINITY: u64 = 9218868437227405312;
 const ONE: u64 = 4607182418800017408;
@@ -18,6 +21,34 @@ fn flag(down: bool) -> u32
     ensures { result ≡ S.flag down }
 {
     if down { 1 } else { 0 }
+}
+
+#[total]
+fn turned(down: bool, a: D) -> D
+    ensures { result.0 ≡ rate down a.0 }
+    ensures size { result.1 ≡ a.1 }
+{
+    if down { minus(a) } else { a }
+}
+
+// Whether the ramps q end further from the target than their speeds excuse.
+#[total]
+fn misses(d: &D, u: &D, w: &D, a: D, q: (u64, u64, u64, bool)) -> bool
+    requires { (d.now.1 ≤ 1074) × (u.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (a.1 ≤ 1074) }
+    ensures { result ≡ true → Misses d.now.0 u.now.0 w.now.0 (rate q.3 a.0) (q.0, q.1, q.2) }
+{
+    let rate = turned(q.3, a);
+    let (r, h, s) = (decode(q.0), decode(q.1), decode(q.2));
+    let top = plus(u, &times(&rate, &r));
+    let end = sub(&top, &times(&rate, &s));
+    let ramps = plus(&times(&plus(u, &top), &r), &times(&plus(&top, &end), &s));
+    let gone = plus(&times(&constant(1, 1), &ramps), &times(&top, &h));
+    let speeds = plus(&plus(&size(u), &size(&top)), &size(w));
+    let spare = times(&constant(1, 49), &times(&speeds, &plus(&plus(&r, &h), &s)));
+    if !at_most(&sub(&gone, d), &spare) {
+        return true;
+    }
+    !at_most(&sub(d, &gone), &spare)
 }
 
 /// Velocity control: velocity_state's row.
@@ -68,6 +99,9 @@ pub fn position<level l>(input: &Input, e: u64, t: u64) -> (bool, Result<Traject
         return (false, Err(Error::InvalidInput));
     }
     let (wrong, q) = ramps(p0, v0, pf, vf, v, a, e, t);
+    if !misses(&difference(&decode(pf), &decode(p0)), &decode(v0), &decode(vf), decode(a), q) {
+        return (false, Err(Error::InvalidInput));
+    }
     let flip = flag(q.3);
     (wrong, Ok(Trajectory { row: 2, flip, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: a, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 }))
 }
@@ -94,6 +128,9 @@ pub fn position_jerk<level l>(input: &Input, e: u64, lo: u64, hi: u64) -> (bool,
         return (false, Err(Error::InvalidInput));
     }
     let (wrong, q) = general(p0, pf, v0, a0, vf, af, v, a, j, e, lo, hi);
+    if !strays(p0, pf, v0, a0, vf, af, v, a, j, e, q) {
+        return (false, Err(Error::InvalidInput));
+    }
     let r = q.1;
     let flip = flag(q.0);
     (wrong, Ok(Trajectory { row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: r.0, w1: r.1, w2: r.2, w3: r.3, w4: r.4 }))

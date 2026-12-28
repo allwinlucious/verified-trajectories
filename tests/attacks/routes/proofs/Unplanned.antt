@@ -10,7 +10,7 @@ from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, true, ℕ, ◌<◌ 
 from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
 from RattleTriples.Tests use T
 from Rattle.attack_routes.crate.proofs.Refused use apart, word
-from Rattle.attack_routes.crate.proofs.Waiting use limit-cap, limit-one, limit-wide, move-is, not-raised, zero-is, zero-within, limit-up
+from Rattle.attack_routes.crate.proofs.Waiting use goal-is, short-is, limit-cap, limit-one, limit-wide, move-is, not-raised, zero-is, zero-within, limit-up
 from Rattle.attack_routes.specs use
     ordinary, Asks, cap, general-row, goal, part, position-row, short, velocity-row, wait, wide
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
@@ -18,7 +18,15 @@ from Rattle.motion.specs use extended, PlannedFor, Planned, PlannedAt, Relaxed, 
 from Rattle.motion.types use Position, Velocity, input-Control, input-Input, sample-Trajectory
 from Rattle.position_jerk_general.specs use FindsBetween, between, scale
 from Rattle.attack_position_jerk_general.specs.Lemmas.Rest use nowhere
-from Rattle.attack_routes.crate.proofs.Counting use at-rest
+from Rattle.attack_position_jerk_general.specs.Lemmas.Still use imprecise
+from Rattle.fast.specs.PlainClause use covered, ended, lasted, Plain-Ask, reached, toward
+from Rattle.fast.types use plain_check-Ramps
+from Rattle.motion.specs use displacement, plain-ask
+from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from Rattle.pairs.specs use size as length
+from Rattle.position_jerk_general.specs use Paced, real
+from Rattle.ramps.specs use Rounding
+from Rattle.attack_routes.crate.proofs.Counting use at-rest, most-of
 from Rattle.position_jerk_general.specs.Model use arrive, decide
 from Rattle.position_jerk_general.specs.Solve use
     Found, Words, bisect, finish, floor, least_time, plain, row, row_cruise, row_flat, row_held, row_ramp, solve
@@ -27,9 +35,11 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, rat, 𝟘, 𝟙, ½, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 use reals.Rational.Rat as R
+use reals.Solver.Order as O
+from reals.Rational.RatLaws use ℚ_algebra
 from reals.Rational.Rat use computes, ◌//◌
 from std.Bool use false≢true
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌
 
@@ -90,10 +100,34 @@ position-moves : V.WordsAt (scale 0 goal) (value goal) 0 0 cap one (Ok (0, wait,
 position-moves (d, inl own, _, exact, _) = position-at (subst (λ x. V.ExactAt x 0 0 cap one (Ok (0, wait, 0, false))) own exact)
 position-moves (d, inr aside, _, _, _) = at-rest _ d _ _ _ zero-is aside.0
 
+-- Ramps without a length go as far as they start fast: from rest nowhere, and the speed of the row excuses no miss.
+waits : (q : Plain-Ask) (down : Bool) (g : plain_check-Ramps) → q.d ≡ value goal → q.u ≡ R.𝟘 → q.w ≡ R.𝟘 → val g.t1 ≡ R.𝟘 → val g.t3 ≡ R.𝟘
+    → ((m : R.ℚ) → R.◌≤◌ (length q.u) m → R.◌≤◌ (length (reached q down g)) m → R.◌≤◌ (length q.w) m
+       → R.◌≤◌ (length (R.◌-◌ (val g.w) (reached q down g))) (R.◌*◌ (1 // (2 ^ 51)) m) × R.◌≤◌ (length (R.◌-◌ (ended q down g) q.w)) (R.◌*◌ (1 // (2 ^ 51)) m)
+         × R.◌≤◌ (length (R.◌-◌ (covered q down g) q.d)) (R.◌*◌ (1 // (2 ^ 49)) (R.◌*◌ m (lasted g)))) → ⊥
+waits q down g ed eu ew e1 e3 own =
+    let A = toward down q.a in
+    let top : reached q down g ≡ R.𝟘 = (λ n. R.◌+◌ (eu n) (R.◌*◌ A (e1 n))) ∙ Q.ring (reify Q.atom) (unfold Q.alike in tt) in
+    let still : covered q down g ≡ R.𝟘 =
+      (λ n. let p = top n in R.◌+◌ (R.◌*◌ (1 // 2) (R.◌+◌ (R.◌*◌ (R.◌+◌ (eu n) p) (e1 n)) (R.◌*◌ (R.◌+◌ p (R.◌-◌ p (R.◌*◌ A (e3 n)))) (e3 n)))) (R.◌*◌ p (val g.t2)))
+      ∙ Q.ring (reify Q.atom) (unfold Q.alike in tt) in
+    let near = (own R.𝟘 (none _ eu) (none _ top) (none _ ew)).2 in
+    let free : R.◌*◌ (1 // (2 ^ 49)) (R.◌*◌ R.𝟘 (lasted g)) ≡ R.𝟘 = Q.ring (reify Q.atom) (unfold Q.alike in tt) in
+    let short' = O.neg-≤-abs ℚ_algebra (R.◌-◌ (covered q down g) q.d) in
+    Q.lin (Q.◌&◌ near (Q.◌&◌ free (Q.◌&◌ short' (Q.◌&◌ still (Q.◌&◌ ed goal-is))))) (reify Q.atom) unfold Q.follows in tt
+  where
+    none : (x : R.ℚ) → x ≡ R.𝟘 → R.◌≤◌ (length x) R.𝟘
+    none x e = O.abs-≤ ℚ_algebra x R.𝟘 (Q.lin e (reify Q.atom) unfold Q.follows in tt) (Q.lin e (reify Q.atom) unfold Q.follows in tt)
+
 pub position-unplanned : (i : input-Input) → Asks i true (0, 0, goal, 0, cap, one, infinity) → Planned i (Ok position-row) → ⊥
 position-unplanned i e plans =
     elim (chosen Position true i position-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) plans) [
       | inr (inl (_, _, _, _, (_, _, _, _, _, holds), _, _)) ↦ apart 2 5 refl holds.0
+      | inr (inr (cap, _, (g, down, fits, (keeps, _), _, holds))) ↦
+        let words = keeps.0 in
+        waits (plain-ask i cap) down g (sym (move-is i e)) (ap value e.2 ∙ zero-is) (ap value e.5 ∙ zero-is)
+          (sym (value-to_bits g.t1 words.0.2 fits.0) ∙ ap value (sym holds.10) ∙ zero-is)
+          (sym (value-to_bits g.t3 words.0.4 fits.2) ∙ ap value (sym holds.12) ∙ zero-is) keeps.6
       | inl (most, asked, (r, h, s, down, _, _, exact, holds)) ↦
         let c = kept-limit 0 cap most (zero-within cap limit-cap omega) (transport (λ n. Relaxed (e.2 n) (e.7 n) most) asked.5) in
         position-moves
@@ -120,12 +154,26 @@ kept-speed : (v0 v j most speed : ℕ) → R.◌≤◌ R.𝟘 (value j) → R.�
 kept-speed v0 v j most speed j0 low high (inr (_, e)) = e
 kept-speed v0 v j most speed j0 low high (inl (raise, _)) = absurd (not-raised v0 v j most j0 low high raise)
 
+way-is : (i : input-Input) → Asks i true (0, 0, short, 0, wide, wide, one) → value short ≡ displacement i
+way-is i e = Q.ring (reify Q.atom) (unfold Q.alike in tt) ∙ (λ n. R.◌-◌ (value short) (sym zero-is n)) ∙ (λ n. R.◌-◌ (value (sym e.4 n)) (value (sym e.1 n)))
+
 pub general-unplanned : (i : input-Input) → Asks i true (0, 0, short, 0, wide, wide, one) → Planned i (Ok general-row) → ⊥
 general-unplanned i e plans =
     elim (chosen Position false i general-row e.0 (word _ _ _ e.9 refl) (ordinary i true _ e refl) plans) [
       | inr (inl (_, _, _, _, _, _, (_, _, _, _, _, _, rows), _)) ↦ elim rows [
           | inl still ↦ apart 3 4 refl still.1.0
           | inr goes ↦ apart 3 4 refl goes.1.0
+        ]
+      | inr (inr (_, (speed, acc, _, (down, p, z, h, k, c, _, (_, right), holds)))) ↦
+        let there : (x : R.ℚ) → (x ≡ displacement i) ⊎ Rounding (displacement i) x (scale (to_bits i.current.p) (to_bits i.target.p))
+            → Paced (real x) (real (value (to_bits i.current.v))) (real (value (to_bits i.current.a))) (real (value (to_bits i.target.v))) (real (value (to_bits i.target.a)))
+                (real (value acc)) (real (value (to_bits i.limits.j_max))) (down, (p, z, h, k, c)) → ⊥ =
+          λ x place paced. imprecise (real x) (real (value acc)) (rat_mono _ _ (most-of _ x _ (sym (way-is i e) ∙ short-is) place))
+            (transport (λ n. Paced (real x) (real (value (e.2 n))) (real (value (e.3 n))) (real (value (e.5 n))) (real (value (e.6 n))) (real (value acc)) (real (value (e.9 n)))
+              (upward down holds.1 n, (sym holds.10 n, sym holds.11 n, sym holds.12 n, sym holds.13 n, sym holds.14 n))) paced) in
+        elim right [
+          | inl (paced, _) ↦ there _ (inl refl) paced
+          | inr ((x, place, paced), _) ↦ there x place paced
         ]
       | inl (_, (speed, acc, (limit, (most, relaxed, settles)), (down, p, z, h, k, c, solved, holds))) ↦
         let inside = zero-within wide limit-wide omega in
