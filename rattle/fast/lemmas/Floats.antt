@@ -1,0 +1,87 @@
+-- What a plain operation of the program leaves: a number of the format, off by half a unit of the last place, and by half the least float above 0.
+from Prim.Native.Nat use ◌^◌
+from Rattle.pairs.specs use part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, fits, inf, nan, rounded
+from RattleFloats.Proofs.ErrorFree use Good, add_good, canonicalize_finite, div-fits, in_range, mul_good, sub_good
+from RattleFloats.Proofs.FloatOps use div_val
+from RattleFloats.Proofs.Rounding use fl_error
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleSep.Proofs.Floats use rounded_same
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Path use ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub u : ℚ
+u = part 53
+
+abbrev pub eta : ℚ
+eta = part 1075
+
+pub sizes : (x : ℚ) → (x ≤ abs x) × (neg x ≤ abs x) × (𝟘 ≤ abs x)
+sizes x = (O.≤-abs ℚ_algebra x, O.neg-≤-abs ℚ_algebra x, O.abs_nonneg ℚ_algebra x)
+
+pub both : (x e : ℚ) → x ≤ e → neg x ≤ e → abs x ≤ e
+both = O.abs-≤ ℚ_algebra
+
+pub plain : (x : ℚ) → 𝟘 ≤ x → abs x ≡ x
+plain = O.abs_of_nonneg ℚ_algebra
+
+pub product : (x y : ℚ) → abs (x * y) ≡ abs x * abs y
+product = O.abs-mul ℚ_algebra
+
+pub times : (x y a b : ℚ) → abs x ≤ a → abs y ≤ b → abs (x * y) ≤ a * b
+times x y a b p q =
+    subst (λ z. z ≤ a * b) (sym (product x y)) (O.mul_mono₂ ℚ_algebra _ _ _ _ (O.abs_nonneg ℚ_algebra x) (O.abs_nonneg ℚ_algebra y) p q)
+
+pub triangle : (x y : ℚ) → abs (x + y) ≤ abs x + abs y
+triangle = O.abs-add ℚ_algebra
+
+pub off : (x : ℚ) → abs (fl binary64 x - x) ≤ u * abs x + eta
+off x =
+    let (above, below) = fl_error binary64 x in
+    both _ _ (lin above (reify atom) unfold follows in tt) (lin below (reify atom) unfold follows in tt)
+
+-- r is a number of the format next to q.
+abbrev pub Rounds : Float → ℚ → Type 0
+Rounds r q = Good r × (abs (val r - q) ≤ u * abs q + eta)
+
+settled : (r s : Float) → canonicalize r ≡ s → Good s → r ≡ s
+settled (fin _ _ _) s is _ = is
+settled (inf _) s is good = absurd (subst IsFinite (sym is) good.0)
+settled (nan _ _ _) s is good = absurd (subst IsFinite (sym is) good.0)
+
+operand : (x : Float) → Good x → rounded binary64 x ≡ x
+operand x good = rounded_same binary64 x good.1 ∙ canonicalize_finite x good.0
+
+gives : (r s : Float) (q : ℚ) → canonicalize r ≡ s → Good s × (val s ≡ fl binary64 q) → Rounds r q
+gives r s q is it =
+    let (good, value) = subst (λ z. Good z × (val z ≡ fl binary64 q)) (sym (settled r s is it.0)) it in
+    (good, rw value (off q))
+
+wide : power 1000 ≤ nat (2 ^ 1020)
+wide = lin tt (reify atom) unfold follows in tt
+
+more : (q : ℚ) → abs q ≤ power 1000 → abs q ≤ nat (2 ^ 1020)
+more q most = lin (most & wide) (reify atom) unfold follows in tt
+
+mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where
+  pub added : canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x + val y) ≤ power 1000 → Rounds r (val x + val y)
+  added is most = gives r _ _ (is ∙ ap₂ (F.add binary64) (operand x X) (operand y Y)) (add_good x y X Y (more _ most))
+
+  pub subtracted : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x - val y) ≤ power 1000 → Rounds r (val x - val y)
+  subtracted is most = gives r _ _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) (sub_good x y X Y (more _ most))
+
+  pub multiplied : canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+      → abs (val x * val y) ≤ power 1000 → Rounds r (val x * val y)
+  multiplied is most = gives r _ _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) (mul_good x y X Y (more _ most))
+
+  pub divided : canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)
+      → ¬ (val y ≡ 𝟘) → abs (val x / val y) ≤ power 1000 → Rounds r (val x / val y)
+  divided is nonzero most =
+      let (finite, value) = div_val binary64 x y X.0 Y.0 nonzero (in_range _ (more _ most)) in
+      gives r _ _ (is ∙ ap₂ (F.div binary64) (operand x X) (operand y Y)) ((finite, div-fits binary64 x y), value)
