@@ -19,6 +19,7 @@ import Trajectories.PhaseSync
 import Trajectories.Recovery
 import Trajectories.FixedDuration
 import Trajectories.Blocked
+import Trajectories.LeastTime
 import Trajectories.SyncSearch
 import Trajectories.Directional
 import Trajectories.RecoveryCases

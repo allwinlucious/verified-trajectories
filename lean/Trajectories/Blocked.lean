@@ -30,24 +30,24 @@ def dist (A l r m : ℝ) : ℝ :=
 /-- How fast the distance grows with the duration. -/
 def rate (A l r m : ℝ) : ℝ := m + (ramp A (m-l)).1 * (ramp A (m-r)).1/2
 
-private lemma ramp_low {g : ℝ} (ha : 0 < A) (h : g ≤ A^2) : ramp A g = (√g, 0) := by
+lemma ramp_low {g : ℝ} (ha : 0 < A) (h : g ≤ A^2) : ramp A g = (√g, 0) := by
   have : g/A ≤ A := by rw [div_le_iff₀ ha]; nlinarith
   rw [ramp, min_eq_right (Real.sqrt_le_iff.mpr ⟨ha.le, h⟩), max_eq_left (by linarith)]
 
-private lemma ramp_high {g : ℝ} (ha : 0 < A) (h : A^2 ≤ g) : ramp A g = (A, g/A - A) := by
+lemma ramp_high {g : ℝ} (ha : 0 < A) (h : A^2 ≤ g) : ramp A g = (A, g/A - A) := by
   have : A ≤ g/A := by rw [le_div_iff₀ ha]; nlinarith
   rw [ramp, min_eq_left (Real.le_sqrt_of_sq_le h), max_eq_right (by linarith)]
 
-private lemma ramp_nonneg (ha : 0 < A) (g : ℝ) : 0 ≤ (ramp A g).1 ∧ 0 ≤ (ramp A g).2 :=
+lemma ramp_nonneg (ha : 0 < A) (g : ℝ) : 0 ≤ (ramp A g).1 ∧ 0 ≤ (ramp A g).2 :=
   ⟨le_min ha.le (Real.sqrt_nonneg _), le_max_left _ _⟩
 
-private lemma ramp_le (ha : 0 < A) {g g' : ℝ} (h : g ≤ g') :
+lemma ramp_le (ha : 0 < A) {g g' : ℝ} (h : g ≤ g') :
     (ramp A g).1 ≤ (ramp A g').1 ∧ (ramp A g).2 ≤ (ramp A g').2 :=
   ⟨min_le_min le_rfl (Real.sqrt_le_sqrt h),
     max_le_max le_rfl (sub_le_sub_right (div_le_div_of_nonneg_right h ha.le) _)⟩
 
 /-- A contact with nonnegative switches consists of ramps. -/
-private lemma ramp_gain (ha : 0 < A) (p0 : 0 ≤ p) (pA : p ≤ A) (h0 : 0 ≤ h) (ph : h = 0 ∨ p = A) :
+lemma ramp_gain (ha : 0 < A) (p0 : 0 ≤ p) (pA : p ≤ A) (h0 : 0 ≤ h) (ph : h = 0 ∨ p = A) :
     ramp A (gain p h) = (p, h) := by
   unfold gain
   rcases ph with rfl | rfl
@@ -56,12 +56,12 @@ private lemma ramp_gain (ha : 0 < A) (p0 : 0 ≤ p) (pA : p ≤ A) (h0 : 0 ≤ h
     congr 1
     field_simp; ring
 
-private lemma ramps_mono (ha : 0 < A) (h : m ≤ n) : ramps A l r m ≤ ramps A l r n := by
+lemma ramps_mono (ha : 0 < A) (h : m ≤ n) : ramps A l r m ≤ ramps A l r n := by
   have x := ramp_le ha (sub_le_sub_right h l)
   have y := ramp_le ha (sub_le_sub_right h r)
   unfold ramps; linarith [x.1, x.2, y.1, y.2]
 
-private lemma rate_mono (ha : 0 < A) (h : m ≤ n) : rate A l r m ≤ rate A l r n := by
+lemma rate_mono (ha : 0 < A) (h : m ≤ n) : rate A l r m ≤ rate A l r n := by
   have x := ramp_le ha (sub_le_sub_right h l)
   have y := ramp_le ha (sub_le_sub_right h r)
   have := mul_le_mul x.1 y.1 (ramp_nonneg ha _).1 (ramp_nonneg ha _).1
