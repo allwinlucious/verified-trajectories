@@ -1,0 +1,303 @@
+-- What it says of a sum of a share and a quotient that a finite number is above it: neither overflowed, and nothing was divided by 0.
+from RattleGenerated.Prelude use ThisTarget
+mod Deciding ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+use Prim.Native.Nat as N
+from Rattle.fast.crate.proofs.Request.Rounding use fl_up, multiplied_plain
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from Rattle.fast.crate.proofs.PlainBase use bits, less
+from Rattle.fast.crate.proofs.PlainRamp use undo
+from Rattle.pairs.specs use part, power
+from Rattle.fast.specs.Lemmas.Floats use added, multiplied, operand, plain, product, off, sizes, u, eta
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, canonicalize, fin, Float, inf, nan, rounded, with_sign
+from RattleFloats.Proofs.ErrorFree use Good, with_sign-fits
+from RattleFloats.Proofs.FloatOps use abs_val, add_made, div_made, Made, round_gives
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, IsFinite, signed, val
+from native.Bool use ltb
+use native.Nat as Nat
+from RattleIntegers.Integer use ℤ
+from RattleFloats.Proofs.Fractions use //_pos, zero-//
+from RattleSep.Proofs.Ieee.Fits use down_pos, up_pos
+from RattleSep.Proofs.Ieee.Numbers use eqb-suc-zero
+from Rattle.fast.crate.proofs.Motions.Finite use product_is, sum_even
+use reals.Solver.Order as O
+from reals.Rational.RatLaws use //_nonneg, ≤_antisymm as rat_antisymm, ℚ_algebra
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, computes, ◌≤◌
+from reals.Solver.Ring use cond_ind
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Settles : Bool → Float → Type 0
+Settles s r = IsFinite r ⊎ (r ≡ inf s)
+
+odd_one : (s : Bool) (n k l : ℕ) → IsFinite (F.odd (suc (F.prec binary64)) s n k l)
+odd_one s zero k l = tt
+odd_one s (suc n) k l = tt
+
+units_or : (s : Bool) (n k : ℕ) → Settles s (F.units binary64 s n k)
+units_or s n k = cond_ind (Settles s) (ltb (N.◌*◌ n (2 ^ k)) (2 ^ (N.◌+◌ (F.low binary64) (suc (F.emax binary64))))) _ _ (λ _. inl (odd_one s n k _)) (λ _. inr refl)
+
+-- What is made of a number from 0 on is one, and does not overflow downward.
+abbrev Up : Float → Type 0
+Up r = (IsFinite r × (𝟘 ≤ val r)) ⊎ (r ≡ inf false)
+
+made_or : {r : Float} {x : ℚ} → Made binary64 r x → 𝟘 ≤ x → Up r
+made_or (false, a, c, positive, is, value) x0 = subst Up (sym is) (elim (units_or false _ _) [
+    | inl finite ↦ inl (finite, subst (λ z. 𝟘 ≤ z) (sym (round_gives binary64 false a c positive (inr finite)).1) (fl_up _ (//_nonneg a c)))
+    | inr it ↦ inr it
+  ])
+made_or (true, a, c, positive, is, value) x0 =
+    let z0 = //_nonneg a c in
+    let (finite, at) = round_gives binary64 true a c positive (inl (lin (z0 & value & x0) (reify atom) unfold follows in tt, lin z0 (reify atom) unfold follows in tt)) in
+    subst Up (sym is) (inl (finite, subst (λ z. 𝟘 ≤ z) (sym at) (fl_up _ (lin (value & x0) (reify atom) unfold follows in tt))))
+
+abbrev Nothing : Float → Type 0
+Nothing r = (a x : Float) → F.lt (F.add binary64 a r) x ≡ true → IsFinite a → IsFinite x → ⊥
+
+huge : Nothing (inf false)
+huge (fin _ _ _) (fin _ _ _) it _ _ = false≢true it
+huge (fin _ _ _) (inf _) _ _ never = never
+huge (fin _ _ _) (nan _ _ _) _ _ never = never
+huge (inf _) _ _ never _ = never
+huge (nan _ _ _) _ _ never _ = never
+
+senseless : (s q : Bool) (n : ℕ) → Nothing (nan s q n)
+senseless _ _ _ (fin _ _ _) _ it _ _ = false≢true it
+senseless _ _ _ (inf _) _ _ never _ = never
+senseless _ _ _ (nan _ _ _) _ _ never _ = never
+
+below : (m : ℕ) (e : ℤ) → 𝟘 ≤ val (fin true (suc m) e) → ⊥
+unfolding val
+below m e up = let some = //_pos _ _ (Nat.mul-pos {m = suc m} omega (up_pos e)) (down_pos e) in absurd (lin (some & up) (reify atom) unfold follows in tt)
+
+apart : (t : Bool) (k : ℕ) (g : ℤ) → val (fin t (suc k) g) ≡ 𝟘 → ⊥
+unfolding val
+apart false k g none = let some = //_pos _ _ (Nat.mul-pos {m = suc k} omega (up_pos g)) (down_pos g) in absurd (lin (some & none) (reify atom) unfold follows in tt)
+apart true k g none = let some = //_pos _ _ (Nat.mul-pos {m = suc k} omega (up_pos g)) (down_pos g) in absurd (lin (some & none) (reify atom) unfold follows in tt)
+
+whole : (r : Float) (t : Bool) (k : ℕ) (g : ℤ) → Up r → ((IsFinite r × (𝟘 ≤ val r)) × (val (fin t (suc k) g) ≡ 𝟘 → ⊥)) ⊎ ((IsFinite r → ⊥) × Nothing r)
+whole r t k g (inl it) = inl (it, apart t k g)
+whole r t k g (inr it) = inr (subst (λ z. (IsFinite z → ⊥) × Nothing z) (sym it) (λ never. never, huge))
+
+none_ : (a b c : ℕ) → 𝟘 ≡ signed true (N.◌*◌ (N.◌*◌ 0 a) b // c)
+none_ a b c = rw (Nat.zero-mul a, Nat.zero-mul b, zero-// c) (lin tt (reify atom) unfold follows in tt)
+
+-- The quotient of a number from 0 on by a size.
+quotient_or : (n d : Float) → IsFinite n → 𝟘 ≤ val n → IsFinite d → ((IsFinite (F.div binary64 n (with_sign false d)) × (𝟘 ≤ val (F.div binary64 n (with_sign false d)))) × (val d ≡ 𝟘 → ⊥)) ⊎ ((IsFinite (F.div binary64 n (with_sign false d)) → ⊥) × Nothing (F.div binary64 n (with_sign false d)))
+quotient_or (fin _ zero _) (fin _ zero _) _ _ _ = inr (λ never. never, senseless _ _ _)
+quotient_or (fin false (suc m) _) (fin _ zero _) _ _ _ = rw (eqb-suc-zero m) (inr (λ never. never, huge))
+quotient_or (fin true (suc m) e) (fin _ zero _) _ n0 _ = absurd (below m e n0)
+quotient_or (fin true (suc m) e) (fin _ (suc _) _) _ n0 _ = absurd (below m e n0)
+quotient_or (fin false _ _) (fin t (suc k) g) _ _ _ = rw (eqb-suc-zero k) (whole _ t k g (made_or {x = _ // _} (false, _, _, Nat.mul-pos (Nat.mul-pos {m = suc k} omega (up_pos g)) (down_pos _), refl, refl) (//_nonneg _ _)))
+quotient_or (fin true zero e) (fin t (suc k) g) _ _ _ = rw (eqb-suc-zero k) (whole _ t k g (made_or {x = 𝟘} (_, _, _, Nat.mul-pos (Nat.mul-pos {m = suc k} omega (up_pos g)) (down_pos e), refl, none_ (F.up e) (F.down g) _) (lin tt (reify atom) unfold follows in tt)))
+quotient_or (inf _) _ never _ _ = absurd never
+quotient_or (nan _ _ _) _ never _ _ = absurd never
+quotient_or (fin _ _ _) (inf _) _ _ never = absurd never
+quotient_or (fin _ _ _) (nan _ _ _) _ _ never = absurd never
+
+-- a is finite, and x is above the sum t of a and the quotient r.
+pub sure_of : (a n d x r t : Float) → T (F.fits binary64 r) → Good a → 𝟘 ≤ val a → Good n → 𝟘 ≤ val n → Good d → IsFinite x
+    → canonicalize r ≡ F.div binary64 (rounded binary64 n) (rounded binary64 (with_sign false d))
+    → canonicalize t ≡ F.add binary64 (rounded binary64 a) (rounded binary64 r) → F.lt t x ≡ true
+    → IsFinite r × IsFinite t × (val d ≡ 𝟘 → ⊥)
+sure_of a n d x r t R' A a0 N_ n0 D X r_is t_is it =
+    let D' : Good (with_sign false d) = ((abs_val d D.0).0, with_sign-fits binary64 false d D.1) in
+    let r_at : canonicalize r ≡ F.div binary64 n (with_sign false d) = r_is ∙ ap₂ (F.div binary64) (operand n N_) (operand _ D') in
+    let t_at : canonicalize t ≡ F.add binary64 a (rounded binary64 r) = t_is ∙ ap (λ z. F.add binary64 z (rounded binary64 r)) (operand a A) in
+    elim (quotient_or n d N_.0 n0 D.0) [
+      | inl ((fine, value), some) ↦
+          let R_ : IsFinite r = back r (subst IsFinite (sym r_at) fine) in
+          let at : r ≡ F.div binary64 n (with_sign false d) = alone r R_ ∙ r_at in
+          let up : 𝟘 ≤ val a + val r = lin (a0 & value & ap val at) (reify atom) unfold follows in tt in
+          let made : Made binary64 (canonicalize t) (val a + val r) =
+            subst (λ z. Made binary64 z (val a + val r)) (sym (t_at ∙ ap (F.add binary64 a) (operand r (R_, R')))) (add_made binary64 a r A.0 R_) in
+          (R_, top t (made_or made up) it, some)
+      | inr (never, bad) ↦ absurd (lost r t t_at (λ R_. never (subst IsFinite r_at R_)) (subst Nothing (sym r_at) bad) it)
+    ]
+  where
+    back : (r : Float) → IsFinite (canonicalize r) → IsFinite r
+    back (fin _ _ _) _ = tt
+    back (inf _) never = never
+    back (nan _ _ _) never = never
+
+    alone : (r : Float) → IsFinite r → r ≡ canonicalize r
+    alone (fin _ _ _) _ = refl
+    alone (inf _) _ = refl
+    alone (nan _ _ _) never = absurd never
+
+    over : (x : Float) → F.lt (inf false) x ≡ true → IsFinite x → ⊥
+    over (fin _ _ _) it _ = false≢true it
+    over (inf _) _ never = never
+    over (nan _ _ _) _ never = never
+
+    top : (t : Float) → Up (canonicalize t) → F.lt t x ≡ true → IsFinite t
+    top (fin _ _ _) _ _ = tt
+    top (inf _) (inl (never, _)) _ = absurd never
+    top (inf s) (inr is) it = absurd (over x (subst (λ z. F.lt z x ≡ true) is it) X)
+    top (nan _ _ _) _ it = absurd (false≢true it)
+
+    met : (t s : Float) → canonicalize t ≡ s → F.lt t x ≡ true → F.lt s x ≡ true
+    met (fin _ _ _) s is it = subst (λ z. F.lt z x ≡ true) is it
+    met (inf _) s is it = subst (λ z. F.lt z x ≡ true) is it
+    met (nan _ _ _) _ _ it = absurd (false≢true it)
+
+    lost : (r t : Float) → canonicalize t ≡ F.add binary64 a (rounded binary64 r) → (IsFinite (canonicalize r) → ⊥) → Nothing (canonicalize r) → F.lt t x ≡ true → ⊥
+    lost (fin _ _ _) t _ never _ _ = never tt
+    lost (inf s) t is _ bad it = bad a x (met t _ is it) A.0 X
+    lost (nan _ _ _) t is _ bad it = bad a x (met t _ is it) A.0 X
+
+pub quotient_is : (n d r : Float) → Good n → Good d → (val d ≡ 𝟘 → ⊥) → canonicalize r ≡ F.div binary64 (rounded binary64 n) (rounded binary64 d) → IsFinite r → val r ≡ fl binary64 (val n / val d)
+quotient_is n d r N_ D nonzero is R =
+    let at = finite_same r _ (is ∙ ap₂ (F.div binary64) (operand n N_) (operand d D)) R in
+    let (s, a, c, positive, made, value) = div_made binary64 n d N_.0 D.0 nonzero in
+    let (_, v) = round_gives binary64 s a c positive (inr (subst IsFinite (at ∙ made) R)) in
+    ap val (at ∙ made) ∙ v ∙ ap (fl binary64) (sym value)
+  where
+    finite_same : (r s : Float) → canonicalize r ≡ s → IsFinite r → r ≡ s
+    finite_same (fin _ _ _) s is _ = is
+    finite_same (inf _) _ _ never = absurd never
+    finite_same (nan _ _ _) _ _ never = absurd never
+
+share : ((15843 // 1000) * part 97 ≤ val (bits 4188260752279232537)) × (val (bits 4188260752279232537) ≤ part 93)
+share = (unfold val computes in tt, unfold val computes in tt)
+
+most_share : ((nat 1 - part 50) * part 92 ≤ val (bits 4192851253081931775)) × (val (bits 4192851253081931775) ≤ part 91)
+most_share = (unfold val computes in tt, unfold val computes in tt)
+
+-- The bound that `past_exact` compares with.
+pub bound_of : (all mass least x m1 m2 r a t : Float) (M : ℚ) → Good all → 𝟘 ≤ val all → val all ≤ power 900 → Good mass → Good least → IsFinite x → T (F.fits binary64 r)
+    → part 402 ≤ M → M ≤ power 66 → abs (val mass - M) ≤ part 50 * M → abs (val least) ≤ power 40
+    → canonicalize m1 ≡ F.mul binary64 (rounded binary64 (bits 4188260752279232537)) (rounded binary64 mass)
+    → canonicalize m2 ≡ F.mul binary64 (rounded binary64 m1) (rounded binary64 mass)
+    → canonicalize r ≡ F.div binary64 (rounded binary64 m2) (rounded binary64 (with_sign false least))
+    → canonicalize a ≡ F.mul binary64 (rounded binary64 (bits 4192851253081931775)) (rounded binary64 all)
+    → canonicalize t ≡ F.add binary64 (rounded binary64 a) (rounded binary64 r) → F.lt t x ≡ true
+    → (𝟘 < abs (val least)) × ((nat 1 - part 48) * part 92 * (val all * abs (val least)) + (396 // 25) * part 97 * (M * M) ≤ val x * abs (val least))
+bound_of all mass least x m1 m2 r a t M L_ all0 all1 S D X R' M0 M1 near small is1 is2 r_is a_is t_is it =
+    let (n1, n2, _) = sizes (val mass - M) in
+    let s_low : (nat 1 - part 50) * M ≤ val mass = lin (n2 & near) (reify atom) unfold follows in tt in
+    let s_high : val mass ≤ (nat 1 + part 50) * M = lin (n1 & near) (reify atom) unfold follows in tt in
+    let s0 : part 403 ≤ val mass = lin (s_low & M0) (reify atom) unfold follows in tt in
+    let s1 : val mass ≤ power 67 = lin (s_high & M1) (reify atom) unfold follows in tt in
+    let (c0, c1) = share in
+    let c = val (bits 4188260752279232537) in
+    let cs = val mass in
+    let first0 : (3 // 2) * part 94 * part 403 ≤ c * cs = lin (c0 ✕ s0 & c0 & s0) (reify atom) unfold follows in tt in
+    let first1 : c * cs ≤ part 93 * power 67 = lin (c1 ✕ s0 & c1 & s1) (reify atom) unfold follows in tt in
+    let (G1, v1) = multiplied_plain (bits 4188260752279232537) mass m1 (tt, of_bits-fits binary64 4188260752279232537) S is1
+      (lin (plain (c * cs) (lin first0 (reify atom) unfold follows in tt) & first1) (reify atom) unfold follows in tt)
+      (inr (lin (plain (c * cs) (lin first0 (reify atom) unfold follows in tt) & first0) (reify atom) unfold follows in tt)) in
+    let e1 = c * cs in
+    let e1_ : abs e1 ≡ e1 = plain e1 (lin first0 (reify atom) unfold follows in tt) in
+    let (j1, j2, _) = sizes (val m1 - e1) in
+    let m1_low : (nat 1 - part 51) * e1 ≤ val m1 = lin (j2 & v1 & e1_ & first0) (reify atom) unfold follows in tt in
+    let m1_high : val m1 ≤ (nat 1 + part 51) * e1 = lin (j1 & v1 & e1_ & first0) (reify atom) unfold follows in tt in
+    let m1_least : (4 // 3) * part 94 * part 403 ≤ val m1 = lin (m1_low & first0) (reify atom) unfold follows in tt in
+    let m1_most : val m1 ≤ nat 2 * part 93 * power 67 = lin (m1_high & first1) (reify atom) unfold follows in tt in
+    let e2 = val m1 * cs in
+    let second0 : part 900 ≤ e2 = lin (m1_least ✕ s0 & m1_least & s0) (reify atom) unfold follows in tt in
+    let second1 : e2 ≤ power 60 = lin (m1_most ✕ s0 & m1_most & s1) (reify atom) unfold follows in tt in
+    let e2_ : abs e2 ≡ e2 = plain e2 (lin second0 (reify atom) unfold follows in tt) in
+    let (G2, v2) = multiplied_plain m1 mass m2 G1 S is2 (lin (e2_ & second1) (reify atom) unfold follows in tt) (inr (lin (e2_ & second0) (reify atom) unfold follows in tt)) in
+    let N = val m2 in
+    let N_low : (nat 1 - part 51) * e2 ≤ N = lin ((sizes (N - e2)).1 & v2 & e2_ & second0) (reify atom) unfold follows in tt in
+    let N0 : part 901 ≤ N = lin (N_low & second0) (reify atom) unfold follows in tt in
+    let MM : (nat 1 - part 49) * (M * M) ≤ cs * cs = lin (s_low ✕ s0 & s_low ✕ M0 & s_low & M0 & O.square_nonneg ℚ_algebra M) (reify atom) unfold follows in tt in
+    let CC : (15843 // 1000) * part 97 * (cs * cs) ≤ c * (cs * cs) = lin (c0 ✕ (O.square_nonneg ℚ_algebra cs)) (reify atom) unfold follows in tt in
+    let N_most : (15842 // 1000) * part 97 * (M * M) ≤ N = lin (N_low & m1_low ✕ s0 & m1_low & CC & MM & O.square_nonneg ℚ_algebra cs & O.square_nonneg ℚ_algebra M) (reify atom) unfold follows in tt in
+    let c2 = val (bits 4192851253081931775) in
+    let (h0, h1) = most_share in
+    let A = c2 * val all in
+    let A0 : 𝟘 ≤ A = lin (h0 ✕ all0 & all0) (reify atom) unfold follows in tt in
+    let A_most : A ≤ power 900 = lin (h1 ✕ all0 & all1) (reify atom) unfold follows in tt in
+    let C2 : Good (bits 4192851253081931775) = (tt, of_bits-fits binary64 4192851253081931775) in
+    let (Ga, va) = multiplied (bits 4192851253081931775) all C2 L_ a a_is (lin (plain A A0 & A_most) (reify atom) unfold follows in tt) in
+    let a0 : 𝟘 ≤ val a = subst (λ z. 𝟘 ≤ z) (sym (product_is (bits 4192851253081931775) all a C2 L_ a_is Ga.0)) (fl_up A A0) in
+    let (R_, T_, some) = sure_of a m2 least x r t R' Ga a0 G2 (lin N0 (reify atom) unfold follows in tt) D X r_is t_is it in
+    let (Df, d_is) = abs_val least D.0 in
+    let D_ = abs (val least) in
+    let D0 : D_ ≤ 𝟘 → ⊥ = λ none. some (rat_antisymm _ _ (lin (none & (sizes (val least)).0) (reify atom) unfold follows in tt) (lin (none & (sizes (val least)).1) (reify atom) unfold follows in tt)) in
+    let q = N / val (with_sign false least) in
+    let up : 𝟘 < D_ = D0 in
+    let qD : q * D_ ≡ N = subst (λ z. N / z * D_ ≡ N) (sym d_is) (undo N D_ up) in
+    let q0 : 𝟘 ≤ q = O.mul_cancel ℚ_algebra 𝟘 q D_ D0 (lin (qD & N0) (reify atom) unfold follows in tt) in
+    let r_at = quotient_is m2 (with_sign false least) r G2 (Df, with_sign-fits binary64 false least D.1) (λ none. up (lin (d_is & none) (reify atom) unfold follows in tt)) r_is R_ in
+    let r_low : (nat 1 - part 53) * q - eta ≤ val r = lin (ap (λ z. abs (z - q)) r_at & off q & (sizes (val r - q)).1 & (sizes (val r - q)).0 & plain q q0) (reify atom) unfold follows in tt in
+    let s_even = sum_even a r Ga (R_, R') t T_ t_is in
+    let sum0 : 𝟘 ≤ val a + val r = lin (a0 & r_at & fl_up q q0) (reify atom) unfold follows in tt in
+    let t_low : (nat 1 - part 53) * (val a + val r) ≤ val t = lin (s_even & plain _ sum0 & (sizes (val t - (val a + val r))).1) (reify atom) unfold follows in tt in
+    let over = less t x T_ X it in
+    let a_low : (nat 1 - part 53) * A - eta ≤ val a = lin (va & plain A A0 & (sizes (val a - A)).1) (reify atom) unfold follows in tt in
+    let x_low : (nat 1 - part 52) * (A + q) - nat 2 * eta ≤ val x = lin (over & t_low & a_low & r_low & A0 & q0) (reify atom) unfold follows in tt in
+    let d0 : 𝟘 ≤ D_ = (sizes (val least)).2 in
+    let AD : (nat 1 - part 50) * part 92 * (val all * D_) ≤ A * D_ = lin (h0 ✕ all0 ✕ d0) (reify atom) unfold follows in tt in
+    let allD : 𝟘 ≤ val all * D_ = lin (all0 ✕ d0) (reify atom) unfold follows in tt in
+    (up, lin (x_low ✕ d0 & AD & allD & qD & N_most & N0 & small) (reify atom) unfold follows in tt)
+
+-- The same without a mass; the bound on the whole counts where `all` is not next to 0.
+pub bound_light : (all mass least x m1 m2 r a t : Float) → Good all → 𝟘 ≤ val all → val all ≤ power 900 → Good mass → Good least → IsFinite x → T (F.fits binary64 r)
+    → val mass ≡ 𝟘
+    → canonicalize m1 ≡ F.mul binary64 (rounded binary64 (bits 4188260752279232537)) (rounded binary64 mass)
+    → canonicalize m2 ≡ F.mul binary64 (rounded binary64 m1) (rounded binary64 mass)
+    → canonicalize r ≡ F.div binary64 (rounded binary64 m2) (rounded binary64 (with_sign false least))
+    → canonicalize a ≡ F.mul binary64 (rounded binary64 (bits 4192851253081931775)) (rounded binary64 all)
+    → canonicalize t ≡ F.add binary64 (rounded binary64 a) (rounded binary64 r) → F.lt t x ≡ true
+    → (𝟘 < abs (val least)) × (𝟘 < val x) × (part 700 ≤ val all → (nat 1 - part 48) * part 92 * val all ≤ val x)
+bound_light all mass least x m1 m2 r a t L_ all0 all1 S D X R' none is1 is2 r_is a_is t_is it =
+    let nothing : (y : ℚ) → y ≡ 𝟘 → abs y ≤ power 1000 = λ y is. lin (ap abs is & plain 𝟘 (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let e1 : val (bits 4188260752279232537) * val mass ≡ 𝟘 = lin (multiple (val (bits 4188260752279232537)) none) (reify atom) unfold follows in tt in
+    let (G1, _) = multiplied_plain (bits 4188260752279232537) mass m1 (tt, of_bits-fits binary64 4188260752279232537) S is1 (nothing _ e1) (inl e1) in
+    let e2 : val m1 * val mass ≡ 𝟘 = lin (multiple (val m1) none) (reify atom) unfold follows in tt in
+    let (G2, _) = multiplied_plain m1 mass m2 G1 S is2 (nothing _ e2) (inl e2) in
+    let N0 : 𝟘 ≤ val m2 = subst (λ z. 𝟘 ≤ z) (sym (product_is m1 mass m2 G1 S is2 G2.0)) (fl_up _ (lin e2 (reify atom) unfold follows in tt)) in
+    let all0' = all0 in
+    let (h0, h1) = most_share in
+    let A = val (bits 4192851253081931775) * val all in
+    let A_low : (nat 1 - part 50) * part 92 * val all ≤ A = lin (h0 ✕ all0') (reify atom) unfold follows in tt in
+    let A0 : 𝟘 ≤ A = lin (A_low & all0') (reify atom) unfold follows in tt in
+    let A_most : A ≤ power 900 = lin (h1 ✕ all0' & all1) (reify atom) unfold follows in tt in
+    let C2 : Good (bits 4192851253081931775) = (tt, of_bits-fits binary64 4192851253081931775) in
+    let (Ga, va) = multiplied (bits 4192851253081931775) all C2 L_ a a_is (lin (plain A A0 & A_most) (reify atom) unfold follows in tt) in
+    let a0 : 𝟘 ≤ val a = subst (λ z. 𝟘 ≤ z) (sym (product_is (bits 4192851253081931775) all a C2 L_ a_is Ga.0)) (fl_up A A0) in
+    let (R_, T_, some) = sure_of a m2 least x r t R' Ga a0 G2 N0 D X r_is t_is it in
+    let (Df, d_is) = abs_val least D.0 in
+    let D0 : abs (val least) ≤ 𝟘 → ⊥ =
+      λ less. some (rat_antisymm _ _ (lin (less & (sizes (val least)).0) (reify atom) unfold follows in tt) (lin (less & (sizes (val least)).1) (reify atom) unfold follows in tt)) in
+    let up : 𝟘 < abs (val least) = D0 in
+    let q = val m2 / val (with_sign false least) in
+    let qD : q * abs (val least) ≡ val m2 = subst (λ z. val m2 / z * abs (val least) ≡ val m2) (sym d_is) (undo (val m2) (abs (val least)) up) in
+    let q0 : 𝟘 ≤ q = O.mul_cancel ℚ_algebra 𝟘 q (abs (val least)) D0 (lin (qD & N0) (reify atom) unfold follows in tt) in
+    let r_at = quotient_is m2 (with_sign false least) r G2 (Df, with_sign-fits binary64 false least D.1) (λ zero. up (lin (d_is & zero) (reify atom) unfold follows in tt)) r_is R_ in
+    let r0 : 𝟘 ≤ val r = lin (r_at & fl_up q q0) (reify atom) unfold follows in tt in
+    let s_even = sum_even a r Ga (R_, R') t T_ t_is in
+    let sum_low : (nat 1 - part 52) * (val a + val r) ≤ val t = lin (s_even & plain (val a + val r) (lin (a0 & r0) (reify atom) unfold follows in tt) & (sizes (val t - (val a + val r))).1 & a0 & r0) (reify atom) unfold follows in tt in
+    let over : val t < val x = less t x T_ X it in
+    (up, (λ none. over (lin (none & sum_low & a0 & r0) (reify atom) unfold follows in tt)), λ more. lin (over & sum_low & a0 & r0
+      & va & plain A A0 & (sizes (val a - A)).1 & A_low & more) (reify atom) unfold follows in tt)
+
+-- The same where the added bound is 1e-290.
+pub bound_still : (all x a t : Float) → Good all → 𝟘 ≤ val all → val all ≤ power 900 → IsFinite x
+    → canonicalize a ≡ F.mul binary64 (rounded binary64 (bits 4192851253081931775)) (rounded binary64 all)
+    → canonicalize t ≡ F.add binary64 (rounded binary64 a) (rounded binary64 (bits 268231017195544690)) → F.lt t x ≡ true
+    → (nat 1 - part 48) * part 92 * val all + part 965 ≤ val x
+bound_still all x a t L_ all0 all1 X a_is t_is it =
+    let r = bits 268231017195544690 in
+    let R_ : Good r = (tt, of_bits-fits binary64 268231017195544690) in
+    let r0 : part 964 ≤ val r = unfold val computes in tt in
+    let (h0, h1) = most_share in
+    let A = val (bits 4192851253081931775) * val all in
+    let A_low : (nat 1 - part 50) * part 92 * val all ≤ A = lin (h0 ✕ all0) (reify atom) unfold follows in tt in
+    let A0 : 𝟘 ≤ A = lin (A_low & all0) (reify atom) unfold follows in tt in
+    let A_most : A ≤ power 900 = lin (h1 ✕ all0 & all1) (reify atom) unfold follows in tt in
+    let (Ga, va) = multiplied (bits 4192851253081931775) all (tt, of_bits-fits binary64 4192851253081931775) L_ a a_is (lin (plain A A0 & A_most) (reify atom) unfold follows in tt) in
+    let a_low : (nat 1 - part 53) * A - eta ≤ val a = lin (va & plain A A0 & (sizes (val a - A)).1) (reify atom) unfold follows in tt in
+    let a_high : val a ≤ power 901 = lin (va & plain A A0 & (sizes (val a - A)).0 & A_most) (reify atom) unfold follows in tt in
+    let r1 : val r ≤ nat 1 = unfold val computes in tt in
+    let T_ = (added a r Ga R_ t t_is (lin (plain (val a + val r) (lin (a_low & A0 & r0) (reify atom) unfold follows in tt) & a_high & r1) (reify atom) unfold follows in tt)).0.0 in
+    let s_even = sum_even a r Ga R_ t T_ t_is in
+    lin (less t x T_ X it & s_even & plain (val a + val r) (lin (a_low & A0 & r0) (reify atom) unfold follows in tt) & (sizes (val t - (val a + val r))).1 & a_low & r0 & A_low & A0) (reify atom) unfold follows in tt
