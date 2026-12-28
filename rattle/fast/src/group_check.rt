@@ -4,7 +4,7 @@
 //! least time, rounded up, or the end of a joint's wait. Each joint then follows a mix of two motions of that time.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::once::{by, double, plus as sum, size};
+use pairs::once::{by, double, halve, minus, plus as sum, size};
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
@@ -42,29 +42,47 @@ pub struct Task {
 }
 
 #[inline(always)]
+#[total]
 pub fn whole(s: &Sums, span: f64) -> Task
+    requires { specs.Held s.now }
     ensures task { (time : _) → specs.Task-of s.now time span false result }
 {
-    let g0 = 0.5 * s.q0.high;
-    let g1 = 0.5 * s.q1.high;
-    let even = 2.0 * (s.u.high * s.a0 - s.w.high * s.af);
-    let odd = s.d2.high + (s.q1.high * s.af - s.q0.high * s.a0) * 0.6666666666666666;
-    Task { l: s.u.high - g0, r: s.w.high - g1, ul: s.u.high + g0, ur: s.w.high + g1, b: s.a0, f: s.af, x: even + odd, y: even - odd, span }
+    let (u, w, q0, q1, d2) = (s.u.high, s.w.high, s.q0.high, s.q1.high, s.d2.high);
+    let g0 = halve(q0);
+    let g1 = halve(q1);
+    let even = double(minus(by(u, s.a0), by(w, s.af)));
+    let odd = sum(d2, by(minus(by(q1, s.af), by(q0, s.a0)), 0.6666666666666666));
+    Task {
+        l: minus(u, g0),
+        r: minus(w, g1),
+        ul: sum(u, g0),
+        ur: sum(w, g1),
+        b: s.a0,
+        f: s.af,
+        x: sum(even, odd),
+        y: minus(even, odd),
+        span,
+    }
 }
 
 /// What is left once the accelerations at both ends are gone.
 #[inline(always)]
+#[total]
 pub fn middle(s: &Sums, span: f64) -> Task
+    requires { specs.Paced-by s.now span }
     ensures task { (time : _) → specs.Task-of s.now time span true result }
 {
-    let (b, f) = (s.a0.abs(), s.af.abs());
-    let g0 = 0.5 * s.q0.high;
-    let g1 = 0.5 * s.q1.high;
-    let l = if s.a0 > 0.0 { s.u.high + g0 } else { s.u.high - g0 };
-    let r = if s.af > 0.0 { s.w.high - g1 } else { s.w.high + g1 };
+    let (u, w, q0, q1, d2) = (s.u.high, s.w.high, s.q0.high, s.q1.high, s.d2.high);
+    let (b, f) = (size(s.a0), size(s.af));
+    let g0 = halve(q0);
+    let g1 = halve(q1);
+    let l = if s.a0 > 0.0 { sum(u, g0) } else { minus(u, g0) };
+    let r = if s.af > 0.0 { minus(w, g1) } else { sum(w, g1) };
     let third = 0.3333333333333333;
-    let x = s.d2.high - 2.0 * (s.u.high * b + s.a0 * s.q0.high * third) - 2.0 * (s.w.high * f - s.af * s.q1.high * third);
-    Task { l, r, ul: l, ur: r, b: 0.0, f: 0.0, x, y: -x, span: span - b - f }
+    let first = double(sum(by(u, b), by(by(s.a0, q0), third)));
+    let last = double(minus(by(w, f), by(by(s.af, q1), third)));
+    let x = minus(minus(d2, first), last);
+    Task { l, r, ul: l, ur: r, b: 0.0, f: 0.0, x, y: -x, span: minus(minus(span, b), f) }
 }
 
 /// The acceleration in which the errors are counted: one that every motion to the target needs at least half of, or one at an end.
