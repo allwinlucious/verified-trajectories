@@ -1,0 +1,214 @@
+-- A joint that waits past the last level: where both peaks are held or it cruises, the first motion of the levels past there that ends at
+-- the target is the first of all from then on.
+from Rattle.position_jerk_general.specs.Lemmas.Best use saturated
+from Rattle.position_jerk_general.specs.Lemmas.Level use area, farthest, high, Level, time, wanted
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from Rattle.position_jerk_general.specs.Motion use Motion
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-≤
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub two : ℝ
+two = rat (2 // 1)
+
+-- A motion of the time t from the end b to the end f, in the terms of the levels: x is twice what they have to cover.
+abbrev pub Arrives : (l r a v b f x t : ℝ) → Type 1
+Arrives l r a v b f x t =
+    (d : ℝ) × (u : ℝ) × (w : ℝ) × Motion d u b w f v a 𝟙 t × (u - ½ * b * b ≡ l) × (w - ½ * f * f ≡ r) × (two * wanted d u b w f ≡ x)
+
+-- A time that every ramp to a speed that is higher by at most d has.
+abbrev pub Ramp-within : (a d g : ℝ) → Type 1
+Ramp-within a d g = (p h : ℝ) → 𝟘 ≤ p → p ≤ a → 𝟘 ≤ h → a * h ≡ p * h → p * p + p * h ≤ d → p + p + h ≤ g
+
+pub cancelled : (x y c : ℝ) → (c ≤ 𝟘 → ⊥) → c * x ≤ c * y → x ≤ y
+cancelled x y c some h = mul_cancel ℝ_algebra x y c some (lin h (reify atom) unfold follows in tt)
+
+-- A square function that has grown from m0 to m has not come back by n.
+risen : (a m0 m n : ℝ) → m0 ≤ m → (n ≤ m → ⊥) → (m * m + a * a * m ≤ m0 * m0 + a * a * m0 → ⊥) → n * n + a * a * n ≤ m * m + a * a * m → ⊥
+risen a m0 m n le later up back =
+    let mn : m ≤ n = classical (m ≤ n) _ _ (λ h. h) (λ bad. absurd (later (≤_of_not-≤ _ _ bad))) in
+    let low : m + n + a * a ≤ 𝟘 = cancelled _ _ (n - m) (λ bad. later (lin bad (reify atom) unfold follows in tt)) (lin back (reify atom) unfold follows in tt) in
+    let low' : m + m0 + a * a ≤ 𝟘 = lin (low & le & mn) (reify atom) unfold follows in tt in
+    up (lin (le ✕ low') (reify atom) unfold follows in tt)
+
+-- A ramp whose room d is at most the square of g, up to a share e, is over at 2 g, up to that share.
+pub climbs_root : (a g d e : ℝ) → 𝟘 ≤ a → 𝟘 ≤ g → g ≤ a → 𝟘 ≤ e → d ≤ (𝟙 + e) * (g * g)
+    → (p h : ℝ) → 𝟘 ≤ p → p ≤ a → 𝟘 ≤ h → a * h ≡ p * h → p * p + p * h ≤ d → a * (p + p + h) ≤ two * ((𝟙 + e) * (g * a))
+climbs_root a g d e a0 g0 ga e0 sq p h p0 pa h0 eh room =
+    let k0 : 𝟘 ≤ (𝟙 + e) * g = lin (g0 & e0 ✕ g0) (reify atom) unfold follows in tt in
+    classical (a ≤ p) _ _
+      (λ ap'. let pa' : p ≡ a = ≤_antisymm _ _ pa ap' in
+        lin (room & sq & k0 ✕ ga & of_≡ eh & p0 ✕ h0 & multiple a (of_≡ pa') & multiple p (of_≡ pa')) (reify atom) unfold follows in tt)
+      (λ low.
+        let none : h ≤ 𝟘 = cancelled h 𝟘 (a - p) (λ bad. low (lin bad (reify atom) unfold follows in tt)) (lin (of_≡ eh) (reify atom) unfold follows in tt) in
+        let below : p ≤ (𝟙 + e) * g = ≤_of_squares ℝ_algebra p ((𝟙 + e) * g) k0
+              (lin (room & sq & p0 ✕ h0 & e0 ✕ square_nonneg ℝ_algebra g & (e0 ✕ e0) ✕ square_nonneg ℝ_algebra g) (reify atom) unfold follows in tt) in
+        lin (a0 ✕ below & a0 ✕ none) (reify atom) unfold follows in tt)
+
+-- Any ramp is over by the time that one with a hold would take.
+pub climbs_sum : (a d : ℝ) → (p h : ℝ) → a * h ≡ p * h → p * p + p * h ≤ d → a * (p + p + h) ≤ d + a * a
+climbs_sum a d p h eh room = lin (room & of_≡ eh & square_nonneg ℝ_algebra (a - p)) (reify atom) unfold follows in tt
+
+-- What is known of the motion that arrives next: it has both peaks and a hold as long as the last ramp, or it cruises.
+abbrev pub Arrival : (l r a v b f x T p h z k c : ℝ) → Type 1
+Arrival l r a v b f x T p h z k c =
+    Level l r a p h z k × (𝟘 ≤ c) × ((c ≡ 𝟘) ⊎ ((𝟘 ≤ z) × (high r z k ≡ v))) × ((z ≤ 𝟘) ⊎ (high r z k ≤ v))
+    × (T + b - f ≡ time p h z k + c) × (two * (area l r p h z k + v * c) ≡ x)
+    × ((two * a ≤ z + k) ⊎ ((𝟘 ≤ z) × (high r z k ≡ v)))
+
+mod _ (l r a v b f x : ℝ) (A : 𝟘 < a) (V : 𝟘 < v) (lr : l ≤ r) (ba : b ≤ a) (fa : neg f ≤ a)
+    (bv : 𝟘 ≤ b → l + b * b ≤ v) (fv : 𝟘 ≤ neg f → r + f * f ≤ v) where
+
+  a0 : 𝟘 ≤ a
+  a0 = ≤_of_< _ _ A
+
+  some_a : a ≤ 𝟘 → ⊥
+  some_a bad = not-lt_of_≤ _ _ bad A
+
+  level_most : (t p h z k : ℝ) → Arrives l r a v b f x t → Level l r a p h z k → b ≤ p → neg f ≤ z → t ≡ time p h z k + f - b
+      → x ≤ two * area l r p h z k
+  level_most t p h z k (d, u, w, path, el, er, ex) L bp fz et =
+      let L' : Level (u - ½ * b * b) (w - ½ * f * f) a p h z k = subst (λ y. Level y (w - ½ * f * f) a p h z k) (sym el) (subst (λ y. Level l y a p h z k) (sym er) L) in
+      let most = farthest d u b w f v a t p h z k path (lin (lr & of_≡ el & of_≡ er) (reify atom) unfold follows in tt) L' bp fz et in
+      let most' : wanted d u b w f ≤ area l r p h z k = subst (λ y. wanted d u b w f ≤ area y r p h z k) el (subst (λ y. wanted d u b w f ≤ area (u - ½ * b * b) y p h z k) er most) in
+      lin (most' & of_≡ ex) (reify atom) unfold follows in tt
+
+  cruise_most : (t p h z k C : ℝ) → Arrives l r a v b f x t → Level l r a p h z k → b ≤ p → neg f ≤ z → 𝟘 ≤ z → 𝟘 ≤ C → high r z k ≡ v → t ≡ time p h z k + f - b + C
+      → x ≤ two * (area l r p h z k + v * C)
+  cruise_most t p h z k C (d, u, w, path, el, er, ex) L bp fz z0 C0 top et =
+      let L' : Level (u - ½ * b * b) (w - ½ * f * f) a p h z k = subst (λ y. Level y (w - ½ * f * f) a p h z k) (sym el) (subst (λ y. Level l y a p h z k) (sym er) L) in
+      let most = saturated d u b w f v a t p h z k C path L' bp fz z0 C0 (ap (λ y. high y z k) er ∙ top) et in
+      let most' : wanted d u b w f ≤ area l r p h z k + v * C = subst (λ y. wanted d u b w f ≤ area y r p h z k + v * C) el (subst (λ y. wanted d u b w f ≤ area (u - ½ * b * b) y p h z k + v * C) er most) in
+      lin (most' & of_≡ ex) (reify atom) unfold follows in tt
+
+  -- A peak that is not the limit has no hold.
+  unheld : (p h : ℝ) → (a ≤ p → ⊥) → a * h ≡ p * h → h ≤ 𝟘
+  unheld p h pa e = cancelled h 𝟘 (a - p) (λ bad. pa (lin bad (reify atom) unfold follows in tt)) (lin (of_≡ e) (reify atom) unfold follows in tt)
+
+  -- At the speed limit there is room for the ramps at both ends.
+  fits_peak : (p h y : ℝ) → 𝟘 ≤ p → a * h ≡ p * h → y ≤ a → (𝟘 ≤ y → y * y ≤ p * p + p * h) → y ≤ p
+  fits_peak p h y p0 e ya sq = classical (a ≤ p) _ _
+      (λ pa. ≤_trans _ _ _ ya pa)
+      (λ pa. classical (𝟘 ≤ y) _ _
+        (λ y0. let hz = unheld p h pa e in ≤_of_squares ℝ_algebra y p p0 (lin (sq y0 & p0 ✕ hz) (reify atom) unfold follows in tt))
+        (λ bad. ≤_trans _ _ _ (≤_of_not-≤ _ _ bad) p0))
+
+  fits_limit : (p h z k : ℝ) → Level l r a p h z k → 𝟘 ≤ z → high r z k ≡ v → (b ≤ p) × (neg f ≤ z)
+  fits_limit p h z k (p0, _, h0, _, _, k0, eh, ek, e) z0 top =
+      (fits_peak p h b p0 eh ba (λ b0. lin (bv b0 & of_≡ e & of_≡ top) (reify atom) unfold follows in tt),
+       fits_peak z k (neg f) z0 ek fa (λ f0. lin (fv f0 & of_≡ top) (reify atom) unfold follows in tt))
+
+  -- A motion that cruises and one at a later time that arrives too.
+  cruise_first : (T X p h z k c : ℝ) → Level l r a p h z k → 𝟘 ≤ z → high r z k ≡ v → T + b - f ≡ time p h z k + c → two * (area l r p h z k + v * c) ≡ x
+      → Arrives l r a v b f x X → time p h z k ≤ X + b - f → T ≤ X
+  cruise_first T X p h z k c L z0 top et ex arrives later =
+      let fit = fits_limit p h z k L z0 top in
+      let C = X + b - f - time p h z k in
+      let most = cruise_most X p h z k C arrives L fit.0 fit.1 z0 (lin later (reify atom) unfold follows in tt) top (ring (reify atom) (unfold alike in tt)) in
+      let longer : c ≤ C = cancelled c C v (λ bad. not-lt_of_≤ _ _ bad V) (lin (most & of_≡ ex) (reify atom) unfold follows in tt) in
+      lin (longer & of_≡ et) (reify atom) unfold follows in tt
+
+  held_last : (z k : ℝ) → z ≤ a → 𝟘 ≤ k → a * k ≡ z * k → two * a ≤ z + k → z ≡ a
+  held_last z k za k0 e past = ≤_antisymm _ _ za (classical (a ≤ z) _ _ (λ h. h)
+      (λ bad. let none = unheld z k bad e in absurd (bad (lin (past & none & za & a0) (reify atom) unfold follows in tt))))
+
+  -- Where the joint would cruise, the way grows by the speed limit.
+  pub cruising_first : (g g' T X p h z k c : ℝ) → Ramp-within a (v - l) g → Ramp-within a (v - r) g' → Arrival l r a v b f x T p h z k c
+      → Arrives l r a v b f x X → g + g' ≤ X + b - f → T ≤ X
+  cruising_first g g' T X p h z k c first last (L, c0, cruise, below, et, ex, past) arrives later =
+      let (p0, pa, h0, _, za, k0, eh, ek, e) = L in
+      let short : 𝟘 ≤ z → high r z k ≤ v → time p h z k ≤ X + b - f = λ z0 top.
+            let one = first p h p0 pa h0 eh (lin (top & of_≡ e) (reify atom) unfold follows in tt) in
+            let two' = last z k z0 za k0 ek (lin top (reify atom) unfold follows in tt) in
+            lin (one & two' & later) (reify atom) unfold follows in tt in
+      elim cruise [
+        | inr (z0, top) ↦ cruise_first T X p h z k c L z0 top et ex arrives (short z0 (lin (of_≡ top) (reify atom) unfold follows in tt))
+        | inl none ↦
+            let z0 : 𝟘 ≤ z = elim past [
+                  | inr at ↦ at.0
+                  | inl y ↦ lin (of_≡ (held_last z k za k0 ek y) & a0) (reify atom) unfold follows in tt ] in
+            let top : high r z k ≤ v = elim past [
+                  | inr at ↦ lin (of_≡ at.1) (reify atom) unfold follows in tt
+                  | inl y ↦ elim below [
+                      | inr h ↦ h
+                      | inl low ↦ absurd (some_a (lin (low & of_≡ (held_last z k za k0 ek y)) (reify atom) unfold follows in tt)) ] ] in
+            lin (short z0 top & of_≡ et & of_≡ none) (reify atom) unfold follows in tt
+      ]
+
+  -- With both peaks held at m, twice the way of the level times the limit of the acceleration.
+  abbrev pub held_way : ℝ → ℝ
+  held_way m = two * (m * m) + a * a * (two * m + l + r) - l * l - r * r
+
+  held_level : (i m : ℝ) → a * i ≡ 𝟙 → r + a * a ≤ m → Level l r a a ((m - l) * i - a) a ((m - r) * i - a)
+  held_level i m ai top =
+      let i0 : 𝟘 ≤ i = cancelled 𝟘 i a some_a (lin (of_≡ ai) (reify atom) unfold follows in tt) in
+      let ai' = of_≡ ai in
+      let k0 : 𝟘 ≤ (m - r) * i - a = lin (i0 ✕ top & multiple a ai') (reify atom) unfold follows in tt in
+      let h0 : 𝟘 ≤ (m - l) * i - a = lin (k0 & i0 ✕ lr) (reify atom) unfold follows in tt in
+      (a0, ≤_refl _, h0, lin a0 (reify atom) unfold follows in tt, ≤_refl _, k0, refl, refl,
+       to_≡ (lin (multiple (m - l) ai' & multiple (m - r) ai') (reify atom) unfold follows in tt))
+
+  -- Where both peaks are held, the way is a square function of the speed between them, so a target that it does not reach at first it
+  -- reaches once.
+  pub held_first : (i m0 T X p h z k c : ℝ) → a * i ≡ 𝟙 → r + a * a ≤ m0 → two * m0 - l - r + two * (a * a) ≤ a * (X + b - f) → (a * x ≤ held_way m0 → ⊥)
+      → Arrival l r a v b f x T p h z k c → Arrives l r a v b f x X → T ≤ X
+  held_first i m0 T X p h z k c ai top begins misses (L, c0, cruise, below, et, ex, past) arrives = classical (T ≤ X) _ _ (λ h. h)
+      (λ before.
+        let ai' = of_≡ ai in
+        let (p0, pa, h0, _, za, k0, eh, ek, e) = L in
+        let S = X + b - f in
+        let m = ½ * (a * S + l + r) - a * a in
+        let m0m : m0 ≤ m = lin begins (reify atom) unfold follows in tt in
+        let H = held_level i m ai (≤_trans _ _ _ top m0m) in
+        let most = level_most X a ((m - l) * i - a) a ((m - r) * i - a) arrives H ba fa
+              (to_≡ (lin (multiple (S - two * a) ai') (reify atom) unfold follows in tt)) in
+        let h' = (m - l) * i - a in
+        let k' = (m - r) * i - a in
+        let at : high r a k' ≡ m = to_≡ (lin (multiple (m - r) ai') (reify atom) unfold follows in tt) in
+        let most' : a * x ≤ held_way m = lin (a0 ✕ most & multiple (a * (time a h' a k')) (of_≡ at) & multiple ((m + l) * (m - l) + (m + r) * (m - r)) ai') (reify atom) unfold follows in tt in
+        let grown : m * m + a * a * m ≤ m0 * m0 + a * a * m0 → ⊥ = λ bad. misses (lin (most' & bad) (reify atom) unfold follows in tt) in
+        -- The speed n between the peaks of T, if both are held.
+        let end : (n : ℝ) → (n ≤ m → ⊥) → held_way n ≤ a * x → T ≤ X = λ n mn way.
+              absurd (risen a m0 m n m0m mn grown (lin (way & most') (reify atom) unfold follows in tt)) in
+        let full : z ≡ a → a ≤ p = λ za'. classical (a ≤ p) _ _ (λ h. h)
+              (λ bad. let none = unheld p h bad eh in
+                let pa' = ≤_of_not-≤ _ _ bad in
+                ≤_of_squares ℝ_algebra a p p0 (lin (of_≡ e & none ✕ p0 & multiple z (of_≡ za') & multiple a (of_≡ za') & multiple k (of_≡ za') & a0 ✕ k0 & lr) (reify atom) unfold follows in tt)) in
+        let n = high r z k in
+        let pinned : z ≡ a → (a * time p h z k ≡ two * n - l - r + two * (a * a)) × (a * (two * area l r p h z k) ≡ held_way n) = λ za'.
+              let pa' : p ≡ a = ≤_antisymm _ _ pa (full za') in
+              (to_≡ (lin (of_≡ e & of_≡ eh & of_≡ ek & multiple a (of_≡ pa') & multiple a (of_≡ za') & multiple p (of_≡ pa') & multiple z (of_≡ za')) (reify atom) unfold follows in tt),
+               to_≡ (lin (multiple (n + l) (of_≡ e) & multiple (n + l) (of_≡ eh) & multiple (n + r) (of_≡ ek) & multiple ((n + l) * a) (of_≡ pa') & multiple ((n + r) * a) (of_≡ za')
+                      & multiple ((n + l) * p) (of_≡ pa') & multiple ((n + r) * z) (of_≡ za')) (reify atom) unfold follows in tt)) in
+        let beyond : z ≡ a → (n ≤ m → ⊥) → T ≤ X = λ za' mn.
+              end n mn (lin (of_≡ (pinned za').1 & multiple a (of_≡ ex) & a0 ✕ (≤_of_< _ _ V ✕ c0)) (reify atom) unfold follows in tt) in
+        let limited : 𝟘 ≤ z → high r z k ≡ v → T ≤ X = λ z0 top'. classical (time p h z k ≤ S) _ _
+              (cruise_first T X p h z k c L z0 top' et ex arrives)
+              (λ sooner. classical (a ≤ z) _ _
+                (λ az. let za' : z ≡ a = ≤_antisymm _ _ za az in
+                  beyond za' (λ le. sooner (cancelled _ _ a some_a (lin (of_≡ (pinned za').0 & le) (reify atom) unfold follows in tt))))
+                (λ bad. absurd (sooner (cancelled _ _ a some_a
+                  (let none = unheld z k bad ek in
+                    let square : z * z ≤ a * a = lin (z0 ✕ za & a0 ✕ za) (reify atom) unfold follows in tt in
+                    let first : a * (p + p + h) ≤ r - l + two * (a * a) = classical (a ≤ p) _ _
+                          (λ ap'. let pa' : p ≡ a = ≤_antisymm _ _ pa ap' in
+                            lin (of_≡ e & of_≡ eh & none ✕ z0 & square & multiple a (of_≡ pa') & multiple p (of_≡ pa')) (reify atom) unfold follows in tt)
+                          (λ low. let hz = unheld p h low eh in lin (a0 ✕ pa & a0 ✕ hz & lr) (reify atom) unfold follows in tt) in
+                    lin (first & a0 ✕ za & a0 ✕ none & begins & top & lr) (reify atom) unfold follows in tt))))) in
+        let held : c ≡ 𝟘 → z ≡ a → T ≤ X = λ none za'. classical (n ≤ m) _ _
+              (λ le. cancelled T X a some_a (lin (of_≡ (pinned za').0 & le & multiple a (of_≡ et) & multiple a (of_≡ none)) (reify atom) unfold follows in tt))
+              (beyond za') in
+        elim cruise [
+          | inl none ↦ elim past [
+              | inr (z0, top') ↦ limited z0 top'
+              | inl y ↦ held none (held_last z k za k0 ek y)
+            ]
+          | inr (z0, top') ↦ limited z0 top'
+        ])

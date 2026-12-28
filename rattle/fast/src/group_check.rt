@@ -639,7 +639,7 @@ pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Str
     requires { specs.Seen s.now v }
     ensures awaits {
         (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → specs.Is-time t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
+        → specs.Is-time t → specs.Fair t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q r.0 }
 {
@@ -654,6 +654,72 @@ pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Str
     Some(onward(s, v, y))
 }
 
+/// No motion that takes the time `span`, or less by one float, has more than this for its levels, times the limit of the
+/// acceleration.
+#[inline(always)]
+#[total]
+fn begins(v: &View, span: f64) -> f64
+    requires { specs.Upto 100 v.now.b × specs.Upto 100 v.now.f × specs.Amount 40 v.now.cap × specs.Upto 60 span }
+    ensures begins { specs.Begins v.now.cap v.now.b v.now.f span result }
+{
+    let ends = sum(size(v.b), size(v.f));
+    minus(by(v.cap, minus(sum(span, v.b), v.f)), by(v.cap, by(sum(span, ends), 3.552713678800501e-15))) // 2^-48
+}
+
+/// At least the time of a ramp to a speed that is higher by d, times the limit a of the acceleration.
+#[inline(always)]
+#[total]
+fn climbing<level l>(d: f64, a: f64, square: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Upto 100 d × specs.Amount 40 a × specs.Upto 90 square }
+    ensures climbs { specs.Climbing d a square result }
+{
+    let g = d.sqrt() * 1.0000000000009095; // 1 + 2^-40
+    if (g >= 0.0) & (g <= a) {
+        if by(g, g) >= d {
+            return by(double(g), a);
+        }
+    }
+    sum(d, square)
+}
+
+/// Whether the joint would cruise in the time that `begin` stands for.
+#[inline(always)]
+#[total]
+fn cruising<level l>(s: &Sums, v: &View, begin: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Upto 150 begin }
+    ensures cruises { result ≡ true → specs.Cruising s.now v.now begin }
+{
+    let square = by(v.cap, v.cap);
+    let speed = s.speed.high;
+    let hair = by(sum(s.mass, speed), 7.105427357601002e-15); // 2^-47
+    let first = climbing(sum(minus(speed, v.l), hair), v.cap, square);
+    let last = climbing(sum(minus(speed, v.r), hair), v.cap, square);
+    by(sum(first, last), 1.0000000000000568) <= begin // 1 + 2^-44
+}
+
+/// Whether both peaks are held in that time and the way misses the target.
+#[inline(always)]
+#[total]
+fn holding(s: &Sums, v: &View, begin: f64) -> bool
+    requires { specs.Seen s.now v.now × specs.Upto 150 begin }
+    ensures holds { result ≡ true → specs.Holding s.now v.now begin }
+{
+    let square = by(v.cap, v.cap);
+    let ends = sum(v.l, v.r);
+    let rough = minus(by(sum(begin, ends), 0.5), square);
+    // The speed between the peaks, lower by a hair.
+    let m = minus(rough, by(sum(sum(size(rough), square), s.mass), 5.684341886080802e-14)); // 2^-44
+    let all = sum(sum(size(m), square), s.mass);
+    let hair = by(all, 1.4210854715202004e-14); // 2^-46
+    let first = sum(minus(m, v.l), square);
+    let last = sum(minus(m, v.r), square);
+    let way = sum(by(sum(m, v.l), first), by(sum(m, v.r), last));
+    let lost = by(sum(by(v.cap, s.size), by(all, all)), 1.1368683772161603e-13); // 2^-43
+    (sum(double(sum(m, square)), hair) <= sum(begin, ends)) & (minus(m, v.r) >= sum(square, hair)) & (minus(by(v.cap, v.x2), way) >= lost)
+}
+
 /// The same where both peaks are held, or the joint cruises: past the last level. The way is then a square of the speed
 /// between the peaks, and falls first if that is negative.
 #[inline(always)]
@@ -662,25 +728,20 @@ pub fn waits_past<level l>(s: &Sums, v: View, span: f64) -> Option<(View, Stretc
     requires { specs.Seen s.now v }
     ensures awaits {
         (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → specs.Is-time t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
+        → specs.Is-time t → specs.Fair t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q r.0 }
 {
-    let a = v.cap;
-    let sum = span + v.b - v.f;
-    let speed = s.speed.high;
-    let square = a * a;
-    let after = Stretch { from: 2.0 * a, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false };
-    let first = if speed - v.l <= square { 2.0 * max(speed - v.l, 0.0).sqrt() } else { (speed - v.l) / a + a };
-    let last = if speed - v.r <= square { 2.0 * max(speed - v.r, 0.0).sqrt() } else { (speed - v.r) / a + a };
-    if sum >= first + last {
-        return Some((v, after));
+    if !(span.abs() <= 1e15) {
+        return None;
     }
-    let m = 0.5 * (a * sum - 2.0 * square + v.l + v.r);
-    let (first, last) = ((m - v.l) / a + a, (m - v.r) / a + a);
-    let x = v.x2 - (m + v.l).mul_add(first, (m + v.r) * last);
-    let all = s.size + (v.l.abs() + v.r.abs() + 2.0 * m.abs() + 2.0 * square) * (first + last);
-    if (m - v.r >= square) & (x > 5.684341886080802e-14 * all) { Some((v, after)) } else { None }
+    let begin = begins(&v, span);
+    if cruising(s, &v, begin) | holding(s, &v, begin) {
+        let after = Stretch { from: double(v.cap), to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false };
+        Some((v, after))
+    } else {
+        None
+    }
 }
 
 /// The same for a time at which the joint has no motion at all, between the levels -g and g.
@@ -689,7 +750,7 @@ pub fn waits_in_gap<level l>(s: &Sums, span: f64) -> Option<(View, Stretch)>
     where l >= 1, logic l
     requires { specs.Held s.now }
     ensures awaits {
-        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
+        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Fair t → specs.Spans q t span → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
 {

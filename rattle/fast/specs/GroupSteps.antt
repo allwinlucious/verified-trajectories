@@ -7,16 +7,16 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask
 from Rattle.fast.specs.Group use After, Can, Driven, Drives, Is-late, Is-time, Needs, Passed, Wants
-from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Located, mass, Near, Ordered, part, Rowed, Sees, side, Side-of, Sound, Within
+from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Located, mass, Near, Ordered, part, Rowed, Sees, Side, side, Side-of, Sound, Within
 from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View, one_check-Stretch, plain-Joint
-from Rattle.pairs.specs use exact, Normal, Pair
+from Rattle.pairs.specs use exact, Normal, Pair, Upto
 from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.ramps.specs use size
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use 𝟘, ◌*◌, ◌-◌, ◌≤◌
+from reals.Field.CompleteField use 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use ◌⊎◌
 
 -- 0, or of a size at which nothing here underflows.
@@ -170,3 +170,39 @@ Each-seen-by old new n = (q : ℕ → Ask) → Each-fresh q old n → Each-fresh
 
 abbrev pub Sure-by : List group-Known → ℕ → List Float → List Bool → Type 1
 Sure-by old n own sure = (q : ℕ → Ask) → Each-fresh q old n → All-sure q n own sure
+
+-- ---- Waiting past the last level
+
+-- r is at most what the levels take in the time `span` less a hair, times the limit of the acceleration.
+abbrev pub Begins : (cap b f span r : Float) → Type 0
+Begins cap b f span r =
+    Upto 150 r × (Q.𝟘 ≼ val span → val r ≼ val cap ⊠ (val span ⊟ part 50 ⊠ val span ⊞ val b ⊟ val f) ⊞ part 900)
+
+-- Every ramp to a speed that is higher by at most d takes, times a, at most g.
+abbrev pub Climbs : (a d g : ℚ) → Type 1
+Climbs a d g = (p h : ℝ) → 𝟘 ≤ p → p ≤ real a → 𝟘 ≤ h → real a * h ≡ p * h → p * p + p * h ≤ real d → real a * (p + p + h) ≤ real g
+
+abbrev pub Climbing : (d a square r : Float) → Type 1
+Climbing d a square r =
+    Upto 110 r
+    × (part 100 ≼ val d → size (val square ⊟ val a ⊠ val a) ≼ part 52 ⊠ (val a ⊠ val a) → part 60 ≼ val a ⊠ val a
+      → (part 110 ≼ val r) × Climbs (val a) (val d) (((1 // 1) ⊞ part 50) ⊠ val r))
+
+-- The ramps to the speed limit are over in the time that `begin` stands for.
+abbrev pub Cruising : level-Sums → level-View → Float → Type 1
+Cruising s v begin =
+    (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v
+    → let σ = Side-of q v in
+      (g : ℚ) × (g' : ℚ) × Climbs σ.a (σ.v ⊟ σ.l) g × Climbs σ.a (σ.v ⊟ σ.r) g' × (g ⊞ g' ≼ val begin ⊟ part 200)
+
+-- With both peaks held and the speed m between them, twice the way that the levels cover times the limit of the acceleration.
+abbrev pub covered : Side → ℚ → ℚ
+covered σ m = (2 // 1) ⊠ (m ⊠ m) ⊞ σ.a ⊠ σ.a ⊠ ((2 // 1) ⊠ m ⊞ σ.l ⊞ σ.r) ⊟ σ.l ⊠ σ.l ⊟ σ.r ⊠ σ.r
+
+-- Both peaks are held in that time, and the way does not get to the target.
+abbrev pub Holding : level-Sums → level-View → Float → Type 0
+Holding s v begin =
+    (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v
+    → let σ = Side-of q v in
+      (m : ℚ) × (σ.r ⊞ σ.a ⊠ σ.a ≼ m) × ((2 // 1) ⊠ m ⊟ σ.l ⊟ σ.r ⊞ (2 // 1) ⊠ (σ.a ⊠ σ.a) ≼ val begin ⊟ part 200)
+      × (covered σ m ≺ σ.a ⊠ σ.x)
