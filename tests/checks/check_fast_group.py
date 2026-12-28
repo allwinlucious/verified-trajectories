@@ -147,23 +147,33 @@ def along(q, r, t):
 
 
 def off(q, r, raised):
-    """Whether the answer as it is written misses its duration, the target or the acceleration limit: by the parts of the table's rows that count from
-    the limits, and `raised` by what these may be raised."""
+    """Whether the answer as it is written has a phase that is too short, or misses its duration, the target or the acceleration limit. With a jerk
+    limit the errors at the end are the parts of the table's rows that count from the limits. `raised`: by how much more, for limits raised by a hair."""
     time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
-    hair = F(1, 2 ** 41) if raised else F(0)
-    if isinstance(r, Move):
-        start = (F(q.current.p), F(q.current.v), F(q.current.a))
-        mix, ends = F(r.mix), [ride(start, phases_of(q, r, row, down), time) for row, down in ((r.low, True), (r.high, False))]
-        x, u = [(1 - mix) * low + mix * high for low, high in zip(ends[0][:2], ends[1][:2])]
-    else:
-        lengths, w = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w)
-        u = F(q.target.v)
-        x = F(q.current.p) + (F(q.current.v) + w) / 2 * lengths[0] + w * lengths[1] + (w + u) / 2 * lengths[2]
-        steps = ((abs(w - F(q.current.v)), lengths[0]), (abs(u - w), lengths[2]))
-        if min(lengths) < 0 or abs(sum(lengths) - time) > F(1, 2 ** 50) * time or any(step > a * (1 + hair) * long + F(1, 2 ** 50) * a * time for step, long in steps):
-            return True
-    return (abs(x - F(q.target.p)) > F(1, 2 ** 42) * v * time + 4 * hair * a * time ** 2 + F(1, 2 ** 52)
+    start, hair, unit = (F(q.current.p), F(q.current.v), F(q.current.a)), F(1, 2 ** 42) if raised else F(0), F(1, 2 ** 52)
+    if not isinstance(r, Move):
+        lengths, w, u = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w), F(q.target.v)
+        way = (start[1] + w) / 2 * lengths[0] + w * lengths[1] + (w + u) / 2 * lengths[2]
+        steps = ((abs(w - start[1]), lengths[0]), (abs(u - w), lengths[2]))
+        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time
+                or any(step > a * (1 + hair) * (long + unit * time) for step, long in steps)
+                or abs(start[0] + way - F(q.target.p)) > 8 * unit * v * time)
+    x = u = F(0)
+    for share, row, down in ((1 - F(r.mix), r.low, True), (F(r.mix), r.high, False)):
+        if share:
+            phases = phases_of(q, r, row, down)
+            if min(length for length, _, _ in phases) < -hair * time:
+                return True
+            end = ride(start, phases, time)
+            x, u = x + share * end[0], u + share * end[1]
+    return (abs(x - F(q.target.p)) > F(1, 2 ** 42) * v * time + 4 * hair * a * time ** 2 + unit
             or abs(u - F(q.target.v)) > F(1, 2 ** 43) * v + 4 * hair * a * time)
+
+
+def bad_answer(planner, joints, answers, jerk):
+    """Whether an answer of `plan` is wrong. The check itself is asked too, but it does not know of raised limits."""
+    return (len({r.time for r in answers}) != 1 or any(off(q, r, planner.raised) for q, r in zip(joints, answers))
+            or (not planner.raised and planner.judge(joints, answers, jerk) != 0))
 
 
 def fresh(rng, kind, jerk, first):
@@ -207,7 +217,7 @@ def main():
     for short in JUMPS:
         joints = (Joint * 2)(*[joint([0, 1, 0, 1.5 - short, 2, 0, 3, 1, INF])] * 2)
         code, answers = planner.plan(joints, False)
-        if code or not answers[0].time < 1.001 or any(off(q, r, planner.raised) for q, r in zip(joints, answers)):
+        if code or not answers[0].time < 1.001 or bad_answer(planner, joints, answers, False):
             failed = True
             print("a detour or a wrong answer where the target is", short, "before the end of a ramp of 1 s")
 
@@ -229,7 +239,7 @@ def main():
                     asked += 1
                     code, answers = planner.plan(joints, jerk)
                     refused += code != 0
-                    wrong += code == 0 and (len({r.time for r in answers}) != 1 or any(off(q, r, planner.raised) for q, r in zip(joints, answers)))
+                    wrong += code == 0 and bad_answer(planner, joints, answers, jerk)
                 most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
                 bad = refused > most or wrong > 0
                 failed |= bad
