@@ -1,3 +1,2 @@
-#!/bin/bash
-# cen.sh ARGS: one census in the container
-cd ~/pc-sessions/speed/design; docker run --rm --cpus 1 -v $PWD/../..:/s -v $PWD:/w -w /w/build/d verified-trajectories-rattle ./census "$@"
+# cen.sh LIB COUNT SEEDS OPT "KIND N jerk|none"... : the census, four at a time
+L=$1 N=$2 S=$3 O=$4; shift 4; for a in "$@"; do set -- $a; for s in $S; do echo "$L $1 $2 $3 $N $s $O"; done; done | xargs -P4 -d '\n' -I{} sh -c 'timeout 300 ./census {} || echo TIMEOUT {}'
