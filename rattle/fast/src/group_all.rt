@@ -7,6 +7,7 @@ use pairs::exact::Pair;
 
 use crate::group::{EMPTY, Known, certify, join, judge_joint, known, own_time};
 use crate::group_check::{Move, NO_ROW, fair};
+use crate::search::{Pace, SOON};
 use crate::waiting;
 use crate::plain::{Joint, MOST, next_to};
 use crate::raise::saves;
@@ -133,16 +134,38 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
     }
     *near = true;
     let waits = [waiting::NONE; MOST];
-    waiting::group(joints, &waits[..joints.len()], out)
+    Ok(waiting::group(joints, &waits[..joints.len()], &SOON, 0.0, out)?.0)
 }
 
-/// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on: `out` gets the
-/// motion of each from there.
-pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], out: &mut [Move]) -> u32
+/// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on, and that arrive at
+/// the first time that they all can and `pace` allows: `out` gets the motion of each from its start, and `cycles` their number until then.
+pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Move], cycles: &mut f64) -> u32
     where l >= 1, logic l
 {
-    match waiting::group(joints, waits, out) {
-        Ok(_) => why::DONE,
+    match waiting::group(joints, waits, pace, 0.0, out) {
+        Ok((_, k)) => {
+            *cycles = k;
+            why::DONE
+        }
+        Err(code) => refused(code),
+    }
+}
+
+/// The same without waits, from the first time that the joints can.
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64) -> u32
+    where l >= 1, logic l
+{
+    let mut near = false;
+    let first = match together(joints, out, &mut near) {
+        Ok(time) => time,
+        Err(code) => return refused(code),
+    };
+    let waits = [waiting::NONE; MOST];
+    match waiting::group(joints, &waits[..joints.len()], pace, first, out) {
+        Ok((_, k)) => {
+            *cycles = k;
+            why::DONE
+        }
         Err(code) => refused(code),
     }
 }
