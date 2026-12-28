@@ -6,7 +6,7 @@ from RattleFloats.Ieee use Float, inf
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.fast.specs.Clause use Ask, Asks, Limit, settled
+from Rattle.fast.specs.Clause use Ask, Asks, Limit, settled, Soonest
 from Rattle.fast.types use level-Row, group_check-Move, one_check-Limits, plain-Joint
 from Rattle.fixed_duration_general.specs.Contract use At, blend, lasts, phases, Small
 from Rattle.fixed_duration_general.specs.Rows use Row
@@ -142,6 +142,41 @@ Lands q T P x u =
     × (abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
     × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
 
+-- ---- The short motions of a joint: the times that a common duration may not be past if every joint may take them
+
+-- `Needs` and `Lands` for a time that need not be a float.
+abbrev pub Needs-in : Ask → (T P : ℝ) → Type 0
+Needs-in q T P =
+    let gap = real (nat 2 ⊠ q.d) - real (q.u ⊞ q.w) * T in
+    (𝟘 ≤ P) × (P ≤ real q.a)
+    × ((P ≤ real (size q.b)) ⊎ ((P ≤ real (size q.f)) ⊎ ((P * T ≤ real (nat 2 ⊠ size (q.w ⊟ q.u))) ⊎ (P * (T * T) ≤ real (nat 4) * abs gap))))
+
+abbrev pub Lands-in : Ask → (T P x u : ℝ) → Type 0
+Lands-in q T P x u =
+    (abs (u - real q.w) ≤ real (part 43) * (P * T)) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))
+    × (abs (x - real q.d) ≤ real (part 42) * (P * (T * T)) + real (part 50 ⊠ (size q.u ⊞ size q.w)) * T)
+    × (abs (x - real q.d) ≤ real (part 42 ⊠ q.v) * T)
+
+-- A motion of the time T that ends at the target's acceleration and at some speed u, for which `Which` holds, and within the table's row.
+abbrev pub Ends-by : ℝ → Ask → (ℝ → Type 1) → Type 1
+Ends-by T q Which =
+    (x u P : ℝ) × Motion x (real q.u) (real q.b) u (real q.f) (real q.v) (real q.a) (real q.j) T × Which u × Needs-in q T P × Lands-in q T P x u
+
+-- One ramp at the full jerk.
+abbrev pub Single : ℝ → Ask → Type 1
+Single T q = Ends-by T q (λ _. real q.j * T ≡ abs (real q.f - real q.b))
+
+-- The shortest motion of all to the target's speed and acceleration.
+abbrev pub Turned : ℝ → Ask → Type 1
+Turned T q = Ends-by T q (λ u. (u ≡ real q.w) × Soonest q (real q.j * T))
+
+abbrev pub Short : ℝ → Ask → Type 1
+Short T q = Single T q ⊎ Turned T q
+
+-- The times that a joint may take.
+abbrev pub May : ℝ → Ask → Type 1
+May T q = Can T q ⊎ Short T q
+
 -- Which length of a row is what the others leave of the time: the cruise if there is one, or nothing is held between two peaks, and else the
 -- longer hold.
 abbrev pub kind : level-Row → ℕ
@@ -211,7 +246,7 @@ Drives t q m =
             × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f) × Lands q T P x u)))
 
 abbrev pub Group : List plain-Joint → List group_check-Move → Float → Type 1
-Group = Together Wants Can Drives
+Group = Together Wants May Drives
 
 abbrev pub Group-Answers : List plain-Joint → List group_check-Move → Type 1
 Group-Answers = Answered Group

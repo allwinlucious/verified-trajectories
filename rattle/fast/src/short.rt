@@ -1,0 +1,93 @@
+#![dialect(Rust)]
+
+//! The short motions of a joint in a group: the single ramp, and the shortest motion of all to the target's speed and acceleration. A yes is
+//! certain: such a motion is over before the time of the group, or it ends away from the target, by more than twice the table's row and the
+//! errors made here. In the units of the check, in which the jerk limit is 1.
+
+use crate::level::Sums;
+use crate::twice::max;
+
+const SPEED: f64 = 2.2737367544323206e-13; // 2^-42
+const WAY: f64 = 9.094947017729282e-13; // 2^-40
+const ROUND: f64 = 3.552713678800501e-15; // 2^-48
+const LEAST: f64 = 1e-140; // for what underflows
+const BEFORE: f64 = 0.9999999999999964; // 1 - 2^-48
+
+/// The size that the row counts, times the square of the time.
+#[inline(always)]
+#[total]
+fn size(s: &Sums, time: f64) -> f64 {
+    let (u, w) = (s.u.high, s.w.high);
+    let ends = max(s.a0.abs(), s.af.abs()) * time * time;
+    let change = 2.0 * (w - u).abs() * time;
+    let way = 4.0 * (s.d2.high - (u + w) * time).abs();
+    let need = max(max(ends, change), way);
+    let most = s.cap * time * time;
+    if need < most { need } else { most }
+}
+
+/// Whether twice the way `x2` in that time ends away from the target. `slack` is by how much more it may be wrong.
+#[inline(always)]
+#[total]
+fn away(s: &Sums, time: f64, x2: f64, slack: f64) -> bool {
+    let (u, w) = (s.u.high, s.w.high);
+    (x2 - s.d2.high).abs() > WAY * size(s, time) + ROUND * ((u.abs() + w.abs()) * time + s.d2.high.abs()) + slack + LEAST
+}
+
+/// The single ramp.
+#[inline(always)]
+#[total]
+pub fn single_gone<level l>(s: &Sums, span: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures gone { result ≡ true → specs.Single-gone s.now span }
+{
+    let (u, w, b, f) = (s.u.high, s.w.high, s.a0, s.af);
+    let time = (f - b).abs();
+    if time < BEFORE * span {
+        return true;
+    }
+    let bent = (b.abs() + f.abs()) * time;
+    let past = (u + 0.5 * (b + f) * time - w).abs() * time;
+    let x2 = time * (2.0 * u + time * (b + b + f) * 0.3333333333333333);
+    (past > SPEED * size(s, time) + ROUND * (u.abs() + w.abs() + bent) * time + LEAST) || away(s, time, x2, ROUND * bent * time)
+}
+
+/// The motion whose acceleration goes up first, or down where `side` is -1, and then to the target's.
+#[inline(always)]
+#[total]
+fn turn_gone(s: &Sums, span: f64, side: f64) -> bool {
+    let (u, w, b, f) = (side * s.u.high, side * s.w.high, side * s.a0, side * s.af);
+    let ends = 0.5 * (b * b + f * f);
+    let gain = w - u + ends;
+    let mass = u.abs() + w.abs() + ends;
+    let least = b.max(f);
+    if gain + ROUND * mass <= least * least {
+        return true;
+    }
+    let peak = gain.max(0.0).sqrt().min(s.cap).max(least);
+    let hold = if gain > s.cap * s.cap { gain / s.cap - s.cap } else { 0.0 };
+    let (rise, fall) = (peak - b, peak - f);
+    let time = rise + hold + fall;
+    let hair = ROUND * (mass / peak + peak + b.abs() + f.abs());
+    if time + hair < BEFORE * span {
+        return true;
+    }
+    let first = u + 0.5 * (peak * peak - b * b);
+    let last = first + peak * hold;
+    let x2 = rise * (2.0 * u + rise * (b + b + peak) * 0.3333333333333333) + hold * (first + last)
+        + fall * (2.0 * last + fall * (peak + peak + f) * 0.3333333333333333);
+    let speeds = mass + peak * (peak + hold);
+    away(s, time, side * x2, 4.0 * speeds * (ROUND * time + hair))
+}
+
+/// Both.
+#[inline(always)]
+#[total]
+pub fn gone<level l>(s: &Sums, span: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures gone { result ≡ true → specs.Short-gone s.now span }
+{
+    single_gone(s, span) && turn_gone(s, span, 1.0) && turn_gone(s, span, -1.0)
+}
