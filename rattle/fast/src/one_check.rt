@@ -1094,17 +1094,46 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
     }
     let whole = time.high - (v.b - v.f);
     let m = row.p.mul_add(row.p + row.h, v.l);
-    let n = row.z.mul_add(row.z + row.k, v.r);
-    let may = allowed(s, row.p.mul_add(row.p + row.h, row.z * (row.z + row.k)));
-    // Twice the way if both halves had the speed at which they join; that they do not adds up to twice the difference by the time.
-    let x = (m + v.l).mul_add(row.p + row.p + row.h, (n + v.r).mul_add(row.z + row.z + row.k, (m + n) * row.c));
+    let gained = row.p.mul_add(row.p + row.h, row.z * (row.z + row.k));
+    let may = allowed(s, gained);
+    let (speed, way) = missed(s, v, row, whole);
+    let hair = 3.552713678800501e-15 * (s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + gained); // of the sums in `missed`
     broken(
         lasts(time, whole, row) & (whole < 6999.99 * s.jerk),
-        (m - n).abs() <= may,
-        // The motion runs on from the start: after the join it is faster by the gap than the half that is read from its end.
-        (x - v.x2 + (m - n) * if v.back { -(row.c + 2.0 * (row.p + row.p + row.h)) } else { row.c + 2.0 * (row.z + row.z + row.k) }).abs() + 8.881784197001252e-16 * s.size <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
+        speed.abs() + hair <= may,
+        2.0 * (way.abs() + hair * whole) <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
         keeps(s, v, m, row),
     )
+}
+
+/// By how much the motion of these words misses the speed and the way, run from the start phase by phase: no term is larger than
+/// the speeds of the motion, so what rounding adds stays a small share of what is allowed.
+#[inline(always)]
+fn missed(s: &Sums, v: &View, row: &Row, whole: f64) -> (f64, f64) {
+    let sign = if v.down { -1.0 } else { 1.0 };
+    let (from, to) = if v.back { (s.w.high, s.u.high) } else { (s.u.high, s.w.high) };
+    let (from, to) = (sign * from, sign * to);
+    let mut speed = from;
+    let mut way = 0.0;
+    let mut run = |time: f64, a: f64, b: f64| {
+        way += time * (speed + time * (a + a + b) * 0.16666666666666666);
+        speed += time * (a + b) * 0.5;
+    };
+    run(row.p - v.b, v.b, row.p);
+    run(row.h, row.p, row.p);
+    if row.c > 0.0 {
+        run(row.p, row.p, 0.0);
+        run(row.c, 0.0, 0.0);
+        run(row.z, 0.0, -row.z);
+    } else {
+        run(row.p + row.z, row.p, -row.z);
+    }
+    run(row.k, -row.z, -row.z);
+    run(row.z + v.f, -row.z, v.f);
+    let off = speed - to;
+    let short = way - 0.5 * sign * s.d2.high;
+    // Read backwards it ran from the target: from the start every speed is lower by what it misses.
+    (off, if v.back { short - off * whole } else { short })
 }
 
 /// The words of a motion read backwards in time, or as they are.
