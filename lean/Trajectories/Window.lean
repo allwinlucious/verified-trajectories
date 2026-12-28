@@ -1,7 +1,8 @@
 /-
 docs/math.md, chapter 3, "A window at the target": the least time at which a motion ends in a window, that is, with a
 speed in `[w1, w2]` and at a position in `[d1 t, d2 t]`, which may change with the duration `t`. The limits may differ
-by direction, and the window may have any size; `w1` and `w2` have to be end speeds that keep the limits.
+by direction, and the window may have any size. The start has to keep the limits also while its acceleration is taken off
+at full jerk (`Recovery.Within`), and `w1` and `w2` have to be end speeds that keep them (`Jerk.Target`).
 
 At the least time one of four motions ends in the window (`Listed`):
 
@@ -17,7 +18,7 @@ the first acceleration to the last, or no motion at all.
 
 - `Jerk.search`, `Plain.search`: the least time of the list is the least time of all motions.
 - `Jerk.listed_finite`, `Plain.listed_finite`: the list has finitely many times, if each position bound is always on one of
-  finitely many lines `p + q t` with `q` within the speed limits.
+  finitely many lines `p + q t` with `q` strictly between the speed limits.
 - `Jerk.exists_least`, `Plain.exists_least`: if any motion ends in the window, there is a least time.
 - `Plain.not_uncut`: without the condition on `w1` and `w2` the list can miss the shortest motion.
 -/
@@ -677,7 +678,9 @@ variable {L : Limits} {v0 a0 af w1 w2 T : ℝ} {d1 d2 : ℝ → ℝ}
 /-- A motion of the duration `t` ends with the speed `w` and the acceleration `af` at the position `d`. -/
 def Reach (L : Limits) (v0 a0 af t w d : ℝ) : Prop := ∃ g, Motion L d v0 a0 w af t g
 
-/-- `w` is an end speed at which the limits can be kept, for the end acceleration `af`. -/
+/-- `w` is a valid end speed for the end acceleration `af`: `w` is within the speed limits, and so is the speed at which a
+ramp at full jerk from acceleration zero to `af` begins that ends at `w`. How the axis could go on after the end does not
+matter. A motion shorter than `|af| / j` can end at another speed. -/
 def Target (L : Limits) (af w : ℝ) : Prop :=
   w ∈ Icc L.vMin L.vMax ∧ w - af * |af| / (2 * L.j) ∈ Icc L.vMin L.vMax
 
@@ -827,8 +830,8 @@ theorem search (hw : w1 ≤ w2) (c1 : Continuous d1) (c2 : Continuous d2) (le : 
   isLeast_iff (fun t l => Listed.mem hw (le t) l) (exists_least c1 c2)
     fun _ ht => least_listed h haf h1 h2 c1 c2 le ht
 
-/-- **The list is finite,** if each position bound is always on one of finitely many lines `p + q t` with `q` within the
-speed limits. -/
+/-- **The list is finite,** if each position bound is always on one of finitely many lines `p + q t` with `q` strictly
+between the speed limits. -/
 theorem listed_finite {R : Finset (ℝ × ℝ)} (hR : ∀ l ∈ R, l.2 ∈ Ioo L.vMin L.vMax)
     (r1 : ∀ t, ∃ l ∈ R, d1 t = l.1 + l.2*t) (r2 : ∀ t, ∃ l ∈ R, d2 t = l.1 + l.2*t) :
     (listed L v0 a0 af w1 w2 d1 d2).Finite := by
@@ -1132,8 +1135,8 @@ private lemma top_finite {p q : ℝ} (hw : w ∈ Icc L.lo L.hi) (hq : q < L.hi) 
     show _ = _
     linear_combination -e
 
-/-- **The list is finite,** if each position bound is always on one of finitely many lines `p + q t` with `q` within the
-speed limits. -/
+/-- **The list is finite,** if each position bound is always on one of finitely many lines `p + q t` with `q` strictly
+between the speed limits. -/
 theorem listed_finite {R : Finset (ℝ × ℝ)} (hR : ∀ l ∈ R, l.2 ∈ Ioo L.lo L.hi)
     (r1 : ∀ t, ∃ l ∈ R, d1 t = l.1 + l.2*t) (r2 : ∀ t, ∃ l ∈ R, d2 t = l.1 + l.2*t) :
     (listed L v w1 w2 d1 d2).Finite := by
