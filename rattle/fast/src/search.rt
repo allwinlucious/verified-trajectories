@@ -15,27 +15,26 @@ pub trait Comes {
     fn lands(&self, time: f64) -> Option<Self::Answer>;
     /// One of the list, or next to one.
     fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>;
-    /// The least time past `time` at which one of the list is to be tried, as `past` says. Infinity if there is none.
-    fn next(&self, time: f64, list: &Self::List) -> f64;
+    /// Whether the joint surely has no motion to its target itself in this time, by more than rounding.
+    fn never(&self, time: f64) -> bool;
+    /// The least time of the list past `time`, infinity if there is none, and whether that motion ends near the target.
+    fn next(&self, time: f64, list: &Self::List) -> (f64, bool);
 }
 
-/// How many numbers later a motion is tried again: between doubles there may be no speed that lands in its own time, but there is in one
-/// that is longer by less than 2e-12 of it.
-const LATER: [u64; 5] = [2, 16, 128, 1024, 8192];
+/// How many numbers later a time is tried again at most: between doubles there may be no speed that lands in it, but there is in one that
+/// is longer by less than 2e-12 of it.
+const LATEST: u64 = 8192;
 
-/// The first time past `time` at which a motion of the time `own` is tried: its own or a little later. Infinity if there is none.
+/// The first time past `time` that is 2, 4, 8 and so on numbers after `from`, or infinity.
 #[inline(always)]
-pub fn past(own: f64, time: f64) -> f64 {
-    if own > time {
-        return own;
-    }
-    if own > 0.0 {
-        for late in LATER {
-            let t = f64::from_bits(own.to_bits() + late);
-            if t > time {
-                return t;
-            }
+fn later(from: f64, time: f64) -> f64 {
+    let mut late = 2;
+    while (late <= LATEST) & (from > 0.0) {
+        let t = f64::from_bits(from.to_bits() + late);
+        if t > time {
+            return t;
         }
+        late = 2 * late;
     }
     f64::INFINITY
 }
@@ -79,6 +78,8 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::
     for w in waits {
         time = f64::max(time, ends(0.0, *w));
     }
+    // The time at which the joint `whom` may arrive first, from which on `time` is counted.
+    let (mut from, mut whom) = (time, n);
     let mut done = 0;
     while done < n {
         let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
@@ -103,12 +104,17 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::
             done += 1;
             continue;
         }
-        let next = all[i].next(own, &lists[last]);
-        if !(next < f64::INFINITY) {
+        // A joint that does not land may miss it by rounding alone, so the next time is a little later before it is that of another motion.
+        let (next, ends_near) = all[i].next(own, &lists[last]);
+        let next = if next < f64::INFINITY { f64::max(ends(next, waits[i]), f64::from_bits(time.to_bits() + 1)) } else { next };
+        let late = if (i != whom) && all[i].never(own) { f64::INFINITY } else { later(from, time) };
+        if (next < late) & ends_near {
+            (from, whom) = (next, i);
+        }
+        time = f64::min(next, late);
+        if !(time < f64::INFINITY) {
             return None;
         }
-        let next = ends(next, waits[i]);
-        time = if next > time { next } else { f64::from_bits(time.to_bits() + 1) };
         hard = i;
         done = 0;
     }

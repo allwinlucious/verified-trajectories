@@ -337,6 +337,11 @@ fn fastest(t: &Sums) -> Option<Found> {
     time.map(|time| Found { v, row: words(&v, t.speed.high, &root, time), time })
 }
 
+/// Between two speeds that differ by so little that doubles call them the same: the first or the last peak that makes up for it.
+pub fn slight(off: f64) -> (f64, f64) {
+    if off > 0.0 { (0.0, off.sqrt()) } else { ((-off).sqrt(), 0.0) }
+}
+
 /// The row after one step of Newton's rule for the speed and, if `whole`, the way, which it misses by `off` and `far`.
 fn polished(v: &View, q: &Row, whole: bool, off: f64, far: f64) -> Row {
     let (t1, t2) = (2.0 * q.p + q.h, 2.0 * q.z + q.k);
@@ -349,7 +354,7 @@ fn polished(v: &View, q: &Row, whole: bool, off: f64, far: f64) -> Row {
     if !whole {
         a = -off / dm;
     } else if q.c > 0.0 {
-        (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { (0.0, 0.0) };
+        (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { slight(off) };
         c = -(far + to_z * b + (to_p + dm * q.c) * a) / m;
     } else {
         let det = dm * to_z + dn * to_p;
@@ -400,15 +405,16 @@ pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row {
     }
 }
 
-/// Every stretch of last peaks, in the reading `v`, that may hold a root: from the first level, from both ends of the gap, from 0 and
-/// from the limit; and the closed one before the gap, or before the turn that `stretch` finds.
-pub fn stretches(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 7] {
+/// Every stretch of last peaks, in the reading `v`, that may hold a root: from the first level, from both ends of the gap, from 0,
+/// from where the first peak is held and from the limit: the way may fall before it grows, and then the first of these ranges to reach the
+/// target need not be where it is reached again; and the closed one before the gap, or before the turn that `stretch` finds.
+pub fn stretches(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 8] {
     let g = gap(v);
     let open = |from: f64, new: bool| if new & (from >= -v.f) { Some(Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: true }) } else { None };
     let lens = if (g > 0.0) & (g < v.f) { Some(Stretch { from: -v.f, to: -g, first: 0.0, shut: true, ends: 0, why: 0, near: true }) } else { None };
     let (named, at) = stretch(s, group);
     let turn = if at.shut & (at.ends == 0) & (named.down == v.down) { Some(at) } else { None };
-    [open(-v.f, true), open(g, g != -v.f), open(-g, g != 0.0), open(0.0, (g != 0.0) & (v.f != 0.0)), open(v.cap, true), lens, turn]
+    [open(-v.f, true), open(g, g != -v.f), open(-g, g != 0.0), open(0.0, (g != 0.0) & (v.f != 0.0)), open(v.free, (v.free > 0.0) & (v.free < v.cap)), open(v.cap, true), lens, turn]
 }
 
 /// The shortest of the motions with two peaks that ends next to the target, which is a corner: closer than 7/8 is to 3/4 of the row.
