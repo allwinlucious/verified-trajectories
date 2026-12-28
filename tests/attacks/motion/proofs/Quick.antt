@@ -1,0 +1,165 @@
+-- The sample in floats alone: at a motion that is slower than a float can add, and at a joint that stands.
+from RattleGenerated.Prelude use ThisTarget
+mod Quick ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌<◌, ◌^◌, ℕ
+from Rattle.attack_motion.crate.needs use
+    quick-idle-returns-clause-rests-goal, quick-rounded-returns-clause-refused-goal, quick-silent-returns-clause-refused-goal,
+    quick-word_of_sum-allowance-requires-goal, quick-word_of_sum-never_sure-sum-requires-goal, quick-word_of_sum-plus-sum-requires-goal
+from Rattle.attack_motion.specs.Quick use one, slow, still
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs use Toward, exact, mag, six-jj, value
+from Rattle.motion.specs.Lemmas.Facts use leb_yes
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Words use cleared, mag-pos, strict, zero-word
+from Rattle.motion.specs.Quick use Plain, Rests
+from Rattle.motion.types use sample-Trajectory
+use Rattle.pairs.specs as P
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, of_bits, rounded, to_bits
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from reals.Rational.Rat use ℚ, abs, leb, neg, 𝟘, 𝟙, ◌+◌ as ◌⊞◌, ◌*◌, ◌//◌, ◌≤◌ as ◌≼◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use false, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev top : ℕ
+top = 4607182418800017408
+
+-- 1 is above the place of that motion at 1 s.
+above : leb (value top * six-jj slow) (mag (exact slow (value top)).2) ≡ false
+unfolding leb ◌*◌ ◌//◌ ◌⊞◌ neg
+above = refl
+
+-- The operations of the program, at floats that are known.
+abbrev plus : Float → Float → Float
+plus x y = F.add binary64 (rounded binary64 x) (rounded binary64 y)
+
+abbrev times : Float → Float → Float
+times x y = F.mul binary64 (rounded binary64 x) (rounded binary64 y)
+
+settled : (r s : Float) → canonicalize r ≡ s → IsFinite s → r ≡ s
+settled (F.fin _ _ _) s is _ = is
+settled (F.inf _) s is good = absurd (subst IsFinite (sym is) good)
+settled (F.nan _ _ _) s is good = absurd (subst IsFinite (sym is) good)
+
+known : (op : Float → Float → Float) (r x y u v : Float) → canonicalize r ≡ op x y → x ≡ u → y ≡ v
+    → IsFinite (op u v) → r ≡ op u v
+known op r x y u v from x_is y_is = settled r (op u v) (from ∙ ap₂ op x_is y_is)
+
+abbrev least : Float
+least = of_bits binary64 9223372036854775809
+
+lost : plus one (times one least) ≡ one
+lost = refl
+
+-- A word that is 1 as a float is the word of 1.
+word_one : (w : ℕ) → w < 2 ^ 64 → from_bits w ≡ one → w ≡ top
+word_one w small is = sym (word-bits w small) ∙ ap (to_bits binary64) is ∙ to_bits-of_bits binary64 top omega
+
+short : (w : ℕ) (y q : ℚ) → Toward w y q → w < 2 ^ 64
+short w y q (m, small, _, _, _, sign) = elim sign [
+  | inl (_, e) ↦ omega
+  | inr (_, rest) ↦ elim rest [ | inl (e, _) ↦ omega | inr (e, _) ↦ omega ]
+]
+
+-- A place that rounds to 1 is at least 1.
+refused : (w : ℕ) (y q : ℚ) → w ≡ top → leb (value top * y) (mag q) ≡ false → ¬ Toward w y q
+refused w y q is less (m, small, low, _, _, sign) = elim sign [
+  | inl (_, e) ↦ false≢true (sym less ∙ leb_yes _ _ (subst (λ n. value n * y ≼ mag q) (sym e ∙ is) low))
+  | inr (_, rest) ↦ elim rest [
+      | inl (e, _) ↦ let never : ⊥ = omega in never
+      | inr (e, _) ↦ let never : ⊥ = omega in never
+    ]
+]
+
+pub quick-rounded-returns-clause-refused {𝓁} : quick-rounded-returns-clause-refused-goal {𝓁}
+quick-rounded-returns-clause-refused k = λ tr_is t_is (_, _, (wp, _, _, near, _, _, p_is, _, _), _).
+    let p0 = k.from_bits.ensures.value ∙ ap (λ (tr : sample-Trajectory). from_bits tr.p0) tr_is in
+    let v0 = k.from_bits-v.ensures.value ∙ ap (λ (tr : sample-Trajectory). from_bits tr.v0) tr_is in
+    let step = known times _ _ _ one least k.mul.ensures.value t_is v0 tt in
+    let p = known plus _ _ _ one (times one least) k.add.ensures.value p0 step tt ∙ lost in
+    let is = word_one wp (short wp _ _ near) (sym p_is ∙ p) in
+    let time : value (to_bits binary64 k.args.t) ≡ value top = ap (λ t. value (to_bits binary64 t)) t_is ∙ ap value (to_bits-of_bits binary64 top omega) in
+    refused wp _ _ is above
+      (subst (λ t. Toward wp (six-jj slow) (exact slow t).2) time (subst (λ tr. Toward wp (six-jj tr) (exact tr (value (to_bits binary64 k.args.t))).2) tr_is near))
+
+still_plain : Plain still 0
+still_plain = (inl refl, refl, omega, omega, omega, omega, omega, omega, omega, omega, omega, omega, omega)
+
+still_rests : Rests still (value 0)
+still_rests = inl (refl, zero-word, zero-word, inr (inr (lin zero-word (reify atom) unfold follows in tt, zero-word)))
+
+pub quick-silent-returns-clause-refused {𝓁} : quick-silent-returns-clause-refused-goal {𝓁}
+quick-silent-returns-clause-refused k = λ tr_is t_is answers.
+    answers (subst (λ tr. Plain tr (to_bits binary64 k.args.t)) (sym tr_is) (subst (Plain still) (sym t_is) still_plain))
+      (subst (λ tr. Rests tr (value (to_bits binary64 k.args.t))) (sym tr_is) (subst (λ t. Rests still (value t)) (sym t_is) still_rests)) refl
+
+-- A word that stands for 0 is 0 or the sign alone.
+bare : (w : ℕ) → w < 2 ^ 64 → value w ≡ 𝟘 → w % 9223372036854775808 ≡ 0
+bare w small is = elim (which_zero (w % 9223372036854775808)) [
+  | inl none ↦ none
+  | inr more ↦ absurd (strict 0 (w % 9223372036854775808) more omega
+      (lin (cleared w small & ap mag is & mag-pos 𝟘 (lin tt (reify atom) unfold follows in tt) & zero-word) (reify atom) unfold follows in tt))
+]
+  where
+    which_zero : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+    which_zero n = omega
+
+pub quick-idle-returns-clause-rests {𝓁} : quick-idle-returns-clause-rests-goal {𝓁}
+quick-idle-returns-clause-rests k = λ plain rests left. elim k.after-if-still.branch [
+  | inl way ↦ way.state.ensures.rests plain rests (sym way.value-is ∙ left)
+  | inr way ↦ elim rests [
+      | inl (_, v0, w0, _) ↦ elim k.after-if-rem-eq0.branch [
+          | inl one ↦ false≢true (sym way.if-still.is ∙ one.still-is)
+          | inr one ↦ elim one.not-then-rem-eq0.branch [
+              | inl other ↦ other.if-rem-eq0.is (bare _ k.ranges.tr-v0 v0)
+              | inr other ↦ other.if-rem-eq0-then-rem-eq0.is (bare _ k.ranges.tr-w0 w0)
+            ]
+        ]
+      | inr (_, vf, af, _, _) ↦ elim k.after-if-rem-eq0-2.branch [
+          | inl one ↦ false≢true (sym way.if-ended.is ∙ one.ended-is)
+          | inr one ↦ elim one.not-then-rem-eq0-2.branch [
+              | inl other ↦ other.if-rem-eq0-2.is (bare _ k.ranges.tr-vf vf)
+              | inr other ↦ other.if-rem-eq0-then-rem-eq0-2.is (bare _ k.ranges.tr-af af)
+            ]
+        ]
+    ]
+]
+
+-- The numbers of `word_of_sum`: 1 and -2^-10.
+step : Float
+step = of_bits binary64 13785518459381088256
+
+one_val : val one ≡ 𝟙
+unfolding val ◌//◌ neg
+one_val = refl
+
+step_val : val step ≡ neg (P.part 10)
+unfolding val ◌//◌ neg step
+step_val = refl
+
+within_one : (x : P.Pair) → P.Normal x × (P.exact x ≡ val one) → P.Within 998 x
+within_one x (normal, is) =
+    (normal, O.abs-≤ ℚ_algebra _ _ (lin (is & one_val) (reify atom) unfold follows in tt) (lin (is & one_val) (reify atom) unfold follows in tt))
+
+small_step : P.Upto 998 step
+unfolding step
+small_step = (tt, O.abs-≤ ℚ_algebra _ _ (lin step_val (reify atom) unfold follows in tt) (lin step_val (reify atom) unfold follows in tt))
+
+pub quick-word_of_sum-plus-sum-requires {𝓁} : quick-word_of_sum-plus-sum-requires-goal {𝓁}
+unfolding step
+quick-word_of_sum-plus-sum-requires k = (within_one _ k.float-start.ensures.number, small_step)
+
+pub quick-word_of_sum-never_sure-sum-requires {𝓁} : quick-word_of_sum-never_sure-sum-requires-goal {𝓁}
+unfolding step
+quick-word_of_sum-never_sure-sum-requires k = (within_one _ k.float-start.ensures.number, small_step)
+
+pub quick-word_of_sum-allowance-requires {𝓁} : quick-word_of_sum-allowance-requires-goal {𝓁}
+quick-word_of_sum-allowance-requires _ =
+    ((tt, O.abs-≤ ℚ_algebra _ _ (lin one_val (reify atom) unfold follows in tt) (lin one_val (reify atom) unfold follows in tt)),
+      lin one_val (reify atom) unfold follows in tt)
