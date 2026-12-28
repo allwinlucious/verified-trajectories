@@ -1855,6 +1855,8 @@ A promise that is not in this list has a proof behind it, named under its headin
 
 **What is tested and not proved**
 
+- For one joint in position control, what `plan` promises where a planner in floating point answers (`rattle/fast`, asked first). The
+  promises of chapters 3 and 8 follow from the contracts of its check, and those have open goals ([docs/trust.md](../docs/trust.md)).
 - That changed floating-point settings are noticed (chapter 2).
 - How rarely a rounding error of the target or the start costs a detour. Proved is that the two rules of chapter 3 keep their
   bounds, not that they always find the short motion. In the tests none of 3,087 targets at a jump took a detour. Of new plans on the

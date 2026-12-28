@@ -447,7 +447,9 @@ def check_planned(given, tr, motion):
         require(abs(Q(pf) - Q(p0)) > abs(e) or meets(motion, Q(pf), Q(0), end), "the direct motion does not pass the target")
     # Relative to how much the motion itself changes its velocity and its acceleration.
     turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
-    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40), "the phases do not end at the target velocity")
+    # In position control the speeds at both ends count too, as in the table of spec/motion.md, chapter 11.
+    ends = (abs(Q(v0)) + abs(Q(vf))) * {2: Q(1, 2**51), 3: Q(1, 2**43)}.get(row, 0) if control == "position" else 0
+    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40) + ends, "the phases do not end at the target velocity")
     if j != math.inf:
         bent = sum(abs(6 * c[3]) * (stop - start) for start, stop, c in motion)
         require(abs(acceleration - Q(af)) <= bent * Q(1, 2**40), "the phases do not end at the target acceleration")
