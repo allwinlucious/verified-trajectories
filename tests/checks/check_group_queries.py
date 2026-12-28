@@ -710,7 +710,9 @@ def check(count, seed, program=None):
                 check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"beside a jump: {type(error).__name__}: {error}: {given}")
-    for given, late in (*one.JUMPS, (one.TURNS, 0.0), (one.ENDS, 0.0), (one.LONG, 7000.0)):
+    if planned(one.LONG) is not None:
+        failures.append("the detour of more than 7000 s is planned")
+    for given, late in (*one.JUMPS, (one.TURNS, 0.0), (one.ENDS, 0.0)):
         try:
             trajectory = alone(given, (given[4], late))
             check_motion(rng, trajectory, given, tally)

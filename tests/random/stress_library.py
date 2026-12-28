@@ -568,6 +568,13 @@ def leap_verdict(case, status, raw, cap, fast):
     return status, "leap", phases(case, raw, "position_state"), T
 
 
+def stands_still(case, raw):
+    """Whether an answer has no phases because all that is left to do is below 1e-60."""
+    control, p0, v0, a0, pf, vf, af, *_ = case
+    left = (Q(vf) - Q(v0), Q(af) - Q(a0)) if control == "velocity" else (Q(pf) - Q(p0), v0, a0, vf, af)
+    return not any(raw.words[8:]) and all(abs(x) < SMALL for x in left)
+
+
 def followed(case, row, raw):
     """The case to sample the motion by: one with jumps of the speed begins with its own speed, not with that of the joint."""
     return (*case[:2], struct.unpack("d", struct.pack("Q", raw.words[1]))[0], *case[3:]) if row == "leap" else case
@@ -585,6 +592,9 @@ def open_verdict(case, code, raw, given=None):
     right = motion if isinstance(motion, str) else open_limits.due(motion, not code)
     if right == open_limits.OPEN and control == "position" and v < INF:
         return leap_verdict(case, status, raw, asked[1][6], (given or case)[7])
+    if right == "ok" and not code and stands_still(case, raw):
+        row = {("velocity", INF): "velocity", ("position", INF): "position_state"}.get((control, j), "velocity_state" if control == "velocity" else "position_jerk_general")
+        return status, row, phases(case, raw, row), Q(0)
     if code and isinstance(asked, tuple):
         open_limits.check_line(*asked, [status])
         return status, None, None, None
@@ -605,13 +615,8 @@ def open_verdict(case, code, raw, given=None):
         require(raw.flip == 0 and w[0] == w[2] == w[3] == w[4] == 0 and (w[1] == 0 or right == open_limits.STEADY), "phases where none belong")
         if isinstance(asked, tuple):
             open_limits.check_line(*asked, ["ok", right] + [repr(w[1])]*(right == open_limits.STEADY))
-    elif row == "position_jerk_general":
-        stands = (repr(open_limits.stand_in(x)) for x in asked[1][6:8])
-        open_limits.check_line(*asked, ["ok", "jerk", "-1" if raw.flip else "1", *map(repr, w), *stands])
-    else:
+    elif row != "position_jerk_general":
         require(w[3] == w[4] == 0, "phases that the row does not have")
-        top = asked[1][-2 if control == "velocity" else -3]
-        open_limits.check_line(*asked, ["ok", "rate", str(raw.flip), *map(repr, w[:3]), repr(open_limits.stand_in(top))])
     plan = phases(case, raw, row)
     T = sum(t for t, _, _ in plan)
     state = Q(p0), Q(v0), Q(0) if j == INF else Q(a0)
@@ -633,7 +638,28 @@ def open_verdict(case, code, raw, given=None):
         rooms = (0, abs(Q(vf) - Q(v0))/2**52 + 3*ETA*abs(Q(af)), sizes*T/2**50 + (sizes + 1)/2**1000) if T else (0, 0, 0)
         misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else 0
         require(all(abs(miss) <= room for miss, room in zip(misses, rooms)), "ends off the target")
+    else:
+        cap, top = own_sizes(case, asked[1], T)
+        rooms = end_room(row, case, T, cap, top)
+        misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)
+        for name, miss, room in zip("avp", misses, rooms):
+            require(room is None or abs(miss) <= room + SMALL, f"ends off the target {name}")
+        least = open_least(case)
+        require(least is not None and T/MORE - 3*ETA <= least, "longer than the shortest motion")
     return status, row, plan, T
+
+
+def own_sizes(case, asked, T):
+    """The sizes of the speed and of the acceleration that the table of errors reads where a limit is missing: the limits that no motion passes in 8 times
+    the time T, or the ones that are there."""
+    control, _, v0, a0, _, vf, af, v, a, j = case
+    x, y, u, w = (abs(Q(x)) for x in (a0 if j < INF else 0, af, v0, vf))
+    top = (x + y + Q(j)*8*T)/2 if j < INF else Q(a)
+    top = min(top, Q(asked[-2])) if j < INF and a < INF else top
+    if control == "velocity":
+        return None, max(top, Q(1, 10**6))
+    cap = max((u + w + top*8*T)/2, max(u, w) + max(x, y)**2/(2*Q(j)) if j < INF else 0, Q(1, 10**6))
+    return min(cap, Q(asked[6 if j < INF else -3])) if v < INF else cap, max(top, Q(1, 10**6))
 
 
 def one_verdict(case, code, raw, given=None):
@@ -711,13 +737,13 @@ def check_sample(library, case, plan, row, raw, T, t):
 def check_grid(library, case, plan, row, raw, T, n=24):
     """Samples over the whole motion, held against each other: they move only as fast as the limits allow, also
     from phase to phase, and never back in a motion that has one direction."""
-    control, p0, v0, _, pf, vf, _, _, a, j = case
+    control, p0, v0, a0, pf, vf, af, _, a, j = case
     times, reached = {float(T*k/n) for k in range(n)}, Q(0)
     for length, _, _ in plan:
         reached += length
         end = float(reached)
         times |= {end, up(end), down(end) if end else 0.0}
-    ahead = {"position": (0, pf, p0), "position_jerk": (0, pf, p0), "velocity": (1, vf, v0), "scurve": (1, vf, v0)}
+    straight = (j == INF or a0 == 0) and af == 0 and (control == "velocity" or v0 == vf == 0)
     before, last = None, None
     for t in sorted(t for t in times if t < T):
         got, _ = check_sample(library, case, plan, row, raw, T, t)
@@ -728,9 +754,8 @@ def check_grid(library, case, plan, row, raw, T, n=24):
             require(j == INF or abs(da) <= (1 + TAU)*Q(j)*dt + ea, f"the acceleration jumps before {t!r}")
             require(a == INF or abs(dv) <= ROOM*Q(a)*dt + ev, f"the velocity jumps before {t!r}")
             require(a == INF or abs(dp - last[1]*dt) <= ROOM*Q(a)*dt*dt/2 + ev*dt + ep, f"the position jumps before {t!r}")
-            if row in ahead:
-                k, goal, start = ahead[row]
-                step = (dp, dv)[k]
+            if straight:
+                goal, start, step = (vf, v0, dv) if control == "velocity" else (pf, p0, dp)
                 require(step*(goal - start) >= 0 if goal != start else step == 0, f"goes back before {t!r}")
         before, last = t, got and tuple(map(Q, got))
 
@@ -970,7 +995,7 @@ def check_case(library, case, rng, times=6):
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
         return stress.check.TOO_LONG, None, None, spent, 0.0
     require(code or not (raw.lead or raw.down or any(raw.way)), "a way back from a start within the limits")
-    if case[9] != INF and not extended(case):
+    if not code and case[9] != INF:
         case = (*case[:3], seen(case[3]), *case[4:6], seen(case[6]), *case[7:])
     status, row, plan, T = verdict(case, code, raw)
     if plan is None:

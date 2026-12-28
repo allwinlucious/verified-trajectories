@@ -368,7 +368,7 @@ def follow_jerk(rng, move, j, what):
     return compared
 
 
-# (control, a jerk limit, speeds at the ends, accelerations at the ends): one for each solver behind `plan`.
+# (control, a jerk limit, speeds at the ends, accelerations at the ends): from rest and in motion.
 KINDS = [("velocity", False, True, True), ("velocity", True, True, False), ("velocity", True, True, True),
          ("position", False, False, False), ("position", False, True, False), ("position", True, False, False),
          ("position", True, True, False), ("position", True, True, True)]
@@ -392,7 +392,7 @@ def rates(rng, count):
         move = motion.plan(**c)
         rows[move._raw.row] += 1
         compared += follow_jerk(rng, move, j, c)
-    require(set(rows) == set(range(7)), "a kind of trajectory was not met", rows)
+    require(set(rows) == set(range(4)), "a kind of trajectory was not met", rows)
     require(compared > 25 * count, "too few accelerations compared", compared)
 
 

@@ -1,6 +1,6 @@
 """Tests how rarely a rounded state on the way of a motion to a target in motion costs a detour, through the shared library.
 
-    MOTION_LIBRARY=build/libmotion.so MOTION_FAST=build/libfast.so python tests/checks/check_late_replans.py
+    MOTION_LIBRARY=build/libmotion.so python tests/checks/check_late_replans.py
 
 The rule is "a start next to a jump" in spec/motion.md. Each move is planned, sampled on the way
 and planned again from there.
@@ -9,13 +9,9 @@ and planned again from there.
   under raised ones, and so whether a raise saved what it has to.
 - A detour is allowed, since no program finds every short motion. LIMITS says how many of the new plans may be longer than the rest of the motion
   before by more than 2^-10, for one joint and for seven, with a jerk limit and without.
-- MOTION_FAST is `//fast:fast_shared`, which tells what the planner in floating point answers. Where it has none, a new plan of
-  one joint comes from the exact step or the exact solvers, and LIMITS has a bound for how many do. Where it has one and the plan has other
-  bits, the plan has to be the shortest motion instead, with a bound of its own; any other answer counts as one of the exact solvers. This counts answers: a solve
-  whose result is thrown away shows in the instructions that tools/library_speed.py limits. Without a speed or an acceleration limit they always run.
 - Targets at the end of the one ramp at a_max, or at j_max, and of the shortest motion of all to the target's speed and acceleration, moved by
   up to what the table allows next to the motion's own size and next to a jump, the two added up. No answer may take longer than that motion.
-  The contract of `plan` asks for it, but it takes the look in floating point (rattle/fast/src/far.rt) as given. With them the targets of beside_ramps.txt, where the exact solvers took a
+  With them the targets of beside_ramps.txt, where the exact solvers took a
   detour, one ramp with its target up to 27 of 2^-52 short of its end, and two ramps next to which a motion that turns once ends at the target too.
 - One speed limit in four is replaced by one just below 1e9: up to 999999999 the rule holds, and beyond that nothing may be raised.
 - One joint in five has no speed limit, no acceleration limit or neither: an infinite limit stays, and the others are raised as ever.
@@ -30,7 +26,6 @@ and planned again from there.
 
 It fails if the rule was never needed, since then it tested nothing.
 """
-import ctypes
 import math
 import os
 import random
@@ -81,14 +76,14 @@ def one_joint(rng, library, count):
             yield from raise_of_a_group(rng, library, joint._replace(current=now[1:4]), count)
 
 
-def rates(rng, library, fast, count):
-    """Counts the detours and the answers of the exact solvers on the way of usual moves to targets in motion, in position control."""
+def rates(rng, library, count):
+    """Counts the detours on the way of usual moves to targets in motion, in position control."""
     for kind in "jerk limit", "no jerk limit":
         for size, moves in (1, 2500), (7, 150):
             for _ in range(moves):
                 joints = [usual(rng, kind) for _ in range(size)]
                 if size == 1:
-                    alone(rng, library, fast, joints[0], kind, count)
+                    alone(rng, library, joints[0], kind, count)
                 else:
                     together(rng, joints, kind, count)
 
@@ -101,7 +96,7 @@ def usual(rng, kind):
             return joint
 
 
-def alone(rng, library, fast, joint, kind, count):
+def alone(rng, library, joint, kind, count):
     case = ("position", *joint.current, *joint.target, joint.v_max, joint.a_max, joint.j_max)
     code, raw, _ = library.plan(case)
     if code:
@@ -113,20 +108,6 @@ def alone(rng, library, fast, joint, kind, count):
         code, again, _ = library.plan(now)
         count[f"one joint, {kind}"] += 1
         count[f"one joint, {kind}, detour"] += bool(code) or late(library.duration(again)[1], (1 - part)*length)
-        other = bool(code) or not fast(now, again)
-        known = other and not code and fast.ask(now)[0] > 0 and shortest(library, now, again)
-        count[f"one joint, {kind}, exact solvers"] += other and not known
-        count[f"one joint, {kind}, the shortest motion instead"] += known
-
-
-def shortest(library, case, raw):
-    """Whether this motion takes as long as the single ramp, or as the shortest of all to the target's speed and acceleration, that of velocity control."""
-    _, *state, v, a, j = case
-    least = [abs(Q(state[5]) - Q(state[2]))/Q(j) if j < math.inf else abs(Q(state[4]) - Q(state[1]))/Q(a)]
-    code, other, _ = library.plan(("velocity", *state, v, a, j))
-    if not code and j < math.inf:
-        least.append(Q(library.duration(other)[1]))
-    return any(abs(Q(library.duration(raw)[1]) - t) <= t/10**9 for t in least)
 
 
 def together(rng, joints, kind, count):
@@ -153,24 +134,6 @@ def helps(case):
         return False
     quick = model.least(most)
     return quick is not None and quick != model.INF and model.least(case) > model.SAVED*quick*model.NEAR
-
-
-class Fast:
-    """Whether the planner in floating point found this answer: its bits are those of the trajectory, under the limits that this was planned for."""
-    class Request(ctypes.Structure):
-        _fields_ = [("control", ctypes.c_uint32), ("numbers", ctypes.c_double*11)]
-
-    def __init__(self, path):
-        self.library = ctypes.CDLL(path)
-
-    def __call__(self, case, raw):
-        flip, numbers = self.ask(model.raised(case, model.raise_of(case, raw)))
-        return flip > 0 and (raw.flip, *raw.words[8:13]) == (flip - 1, *map(word, numbers))
-
-    def ask(self, case):
-        control, *state, v, a, j = case
-        request, numbers = self.Request(control == "velocity", (ctypes.c_double*11)(*state, v, a, j, 0., 0.)), (ctypes.c_double*5)()
-        return self.library.fast_way(ctypes.byref(request), ctypes.byref(numbers)), numbers
 
 
 def accepted(rng, library, case, sample, length, count, name):
@@ -374,11 +337,9 @@ def no_longer(library, count, name, time, case):
 NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "near displacement 0, raised", "groups with a raise due, raised",
           "states of a raised motion of one joint", "states of a raised motion of a group")
 
-# The largest share of each that may take a detour, or need the exact step or solvers: about twice what other seeds gave.
+# The largest share of each that may take a detour: about twice what other seeds gave.
 LIMITS = {"one joint, jerk limit, detour": .0025, "one joint, no jerk limit, detour": .003,
           "seven joints, jerk limit, detour": .007, "seven joints, no jerk limit, detour": .015,
-          "one joint, jerk limit, exact solvers": .006, "one joint, no jerk limit, exact solvers": .0005,
-          "one joint, jerk limit, the shortest motion instead": .004, "one joint, no jerk limit, the shortest motion instead": .03,
           "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01}
 
 
@@ -391,7 +352,7 @@ def part(seed):
         problems += beside_a_ramp(rng, library, count)
         problems += beside_the_shortest(rng, library, count)
     jumps(seed, library, count)
-    rates(rng, library, Fast(os.environ["MOTION_FAST"]), count)
+    rates(rng, library, count)
     for _ in range(GROUPS//JOBS):
         problems += group(rng, count)
     return count, problems

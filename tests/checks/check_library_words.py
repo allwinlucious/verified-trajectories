@@ -68,16 +68,14 @@ def refused(trajectory):
 
 
 def planned():
-    """One motion of every row."""
+    """One motion of every row that is planned. Row 4 is that of `plan_axes`."""
     inf = math.inf
     return {
         0: motion.plan((0, 0, 0), (0, 1, 0), 1, 1, inf, "velocity"),
         1: motion.plan((0, 0, 0.25), (0, 1, 0), 1, 1, 1, "velocity"),
         2: motion.plan((0, 0.5, 0), (1, 0, 0), 1, 1, inf),
         3: motion.plan((0, 0, 0.25), (1, 0, 0), 1, 1, 1),
-        4: motion.plan((0, 0, 0), (1, 0, 0), 1, 1, 1),
-        5: motion.plan((0, 0, 0), (1, 0, 0), 1, 1, inf),
-        6: motion.plan((0, 0, 0), (0, 1, 0), 1, 1, 1, "velocity"),
+        4: motion.plan_axes([0], [1], [1], [1], [1])[0],
     }
 
 
@@ -153,12 +151,11 @@ def small_move(d):
     """What is wrong with the move from 0 to d without a jerk limit, |d| <= 1: it takes 2 sqrt(|d|), and at half that
     time it is half way."""
     trajectory = motion.plan((0, 0, 0), (d, 0, 0), 1, 1)
-    row = 2 if abs(d) < 2.0**-74 else 5
     lasts = 2 * math.sqrt(abs(d))
     half = trajectory.sample(lasts / 2)
     wrong = []
-    if trajectory._raw.row != row:
-        wrong.append(f"plan used row {trajectory._raw.row}, not {row}")
+    if trajectory._raw.row != 2:
+        wrong.append(f"plan used row {trajectory._raw.row}, not 2")
     if not math.isclose(trajectory.duration, lasts, rel_tol=1e-12):
         wrong.append(f"it takes {trajectory.duration!r}, not {lasts!r}")
     if not math.isclose(half.p, d / 2, rel_tol=1e-12):
@@ -211,8 +208,7 @@ def check():
             expect(f"row {row}, flip = {flip}", refused(broken))
 
     # A phase of negative length is none, in every function. These words are lengths of phases in the row they are of.
-    lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4"),
-               5: ("w0",), 6: ("w0",)}
+    lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4")}
     for row, trajectory in plans.items():
         for name in lengths[row]:
             broken = copy(trajectory)
@@ -241,8 +237,7 @@ def check():
 
     ways(expect)
 
-    # On both sides of the size from which `position` answers.
-    for size in (2.0**-75, math.nextafter(2.0**-74, 0), 2.0**-74, 2.0**-100):
+    for size in (2.0**-74, 2.0**-100, 2.0**-190):
         for d in (size, -size):
             expect(f"a move of {d!r}", small_move(d))
 

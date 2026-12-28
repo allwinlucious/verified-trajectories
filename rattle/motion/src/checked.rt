@@ -56,11 +56,16 @@ fn least(x: f64, y: f64) -> f64 {
     if x < y { x } else { y }
 }
 
+#[total]
+fn most(x: f64, y: f64) -> f64 {
+    if x < y { y } else { x }
+}
+
 // What the acceleration can reach under the jerk limit j in the time t, and where the speed stays within v, which may be missing.
 #[total]
 fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
-    let most = reach(x, y, j, t);
-    if missing(v) { most } else { least(most, (2.0 * j * v + x * x + y * y).sqrt() * ROOM) }
+    let far = reach(x, y, j, t);
+    if missing(v) { far } else { least(far, (2.0 * j * v + x * x + y * y).sqrt() * ROOM) }
 }
 
 // The planner takes a start up to a hair less past its limits than `check` does. Under limits a few words larger it takes that one too, and
@@ -162,29 +167,64 @@ pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
     if !missing(v) {
         t += d / v;
     }
+    // The planner asks that the speed limit holds where the acceleration of an end is brought to 0 as well.
+    let bend = most(start.a.abs(), target.a.abs());
+    let turn = most(start.v.abs(), target.v.abs()) + bend * bend / (2.0 * j);
+    // In the units given first, then in units of the size of the motion, where sums of small numbers are not lost next to the smallest limit.
+    let mut unit = 1.0;
+    let mut finer = 0;
     let mut last = false;
     loop {
-        let need = climb(start.a, target.a, j, v, t);
-        let cap = instead(a, need);
-        let top = instead(v, reach(start.v, target.v, least(need, a), t));
-        let limits = Limits { v_max: top, a_max: cap, j_max: j, v_min: 0.0, a_min: 0.0 };
-        let open = (missing(a) && cap >= TOP) || (missing(v) && top >= TOP);
-        t = match smoothly(input, &start, &target, &limits) {
-            Ok(q) => {
-                let time = q.whole / q.jerk;
-                let need = climb(start.a, target.a, j, v, time);
-                if does(a, cap, need) && does(v, top, reach(start.v, target.v, least(need, a), time)) {
-                    return Ok(smooth(input, &q));
+        let tried = t;
+        t = match sizing(input, &start, &target, t, turn, unit) {
+            Ok(Ok(tr)) => return Ok(tr),
+            Ok(Err(time)) => time,
+            Err(_) if finer < 2 && t < 1.0 => {
+                if finer == 1 {
+                    t *= 0.5;
                 }
-                time
+                finer += 1;
+                unit = f64::from_bits(t.to_bits() & INFINITY);
+                continue;
             }
             Err(_) => 7000.0,
         };
         if last {
-            return Err(refusal(input, open));
+            return Err(refusal(input, (missing(a) || missing(v)) && short(input, turn, tried)));
         }
+        unit = 1.0;
         last = true;
     }
+}
+
+// Whether a missing limit would have to be past the largest one for a motion of the time t.
+#[total]
+fn short(input: &Input, turn: f64, t: f64) -> bool {
+    let (v, a) = (input.limits.v_max, input.limits.a_max);
+    let need = climb(input.current.a, input.target.a, input.limits.j_max, v, t);
+    (missing(a) && need * ROOM >= TOP) || (missing(v) && most(turn, reach(input.current.v, input.target.v, least(need, a), t)) * ROOM >= TOP)
+}
+
+// The motion under limits that do for the time t, or its own time where those do not do for it. The planner reads the times in units of
+// `unit`, a power of 2, and the ways in units of its cube, so that the jerk limit is the same number.
+fn sizing(input: &Input, start: &State, target: &State, t: f64, turn: f64, unit: f64) -> Result<Result<Trajectory, f64>, u32> {
+    let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
+    let need = climb(start.a, target.a, j, v, t);
+    let (speed, way) = (unit * unit, unit * unit * unit);
+    let cap = instead(a / unit, need / unit);
+    let top = instead(v / speed, most(turn, reach(start.v, target.v, least(need, a), t)) / speed);
+    let scaled = |x: &State| State { p: (x.p - start.p) / way, v: x.v / speed, a: x.a / unit };
+    let limits = Limits { v_max: top, a_max: cap, j_max: j, v_min: 0.0, a_min: 0.0 };
+    let mut q = if unit == 1.0 { smoothly(input, start, target, &limits)? } else { smoothly(input, &scaled(start), &scaled(target), &limits)? };
+    let time = q.whole / q.jerk * unit;
+    let need = climb(start.a, target.a, j, v, time);
+    if !does(a, cap * unit, need) || !does(v, top * speed, reach(start.v, target.v, least(need, a), time)) {
+        return Ok(Err(time));
+    }
+    if unit != 1.0 {
+        q.row = fast::level::Row { p: q.row.p * unit, z: q.row.z * unit, h: q.row.h * unit, k: q.row.k * unit, c: q.row.c * unit };
+    }
+    Ok(Ok(smooth(input, &q)))
 }
 
 // The same number under limits raised by 1024 words, as the planner raises them.
