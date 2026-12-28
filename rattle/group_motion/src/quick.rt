@@ -1,7 +1,8 @@
 #![dialect(Rattle)]
 
-// A group of one kind by the planner in floating point (`rattle/fast`), which checks each of its answers once: position control with every
-// limit given, all joints with a jerk limit or all without, at most 16 of them, and as soon as possible.
+// A group of one kind by the planner in floating point (`rattle/fast`), which checks each of its answers once: position control, all
+// joints with a jerk limit or all without, at most 16 of them, and as soon as possible. A missing limit is replaced by a finite one that no
+// motion of the common time can reach.
 
 use fast::group_all;
 use fast::group_check::{Move, NO_ROW};
@@ -14,7 +15,7 @@ use fast::raise_all::widen;
 use fast::why;
 use fixed_duration_general::rows::Row;
 use fixed_duration_state::solve as plain;
-use motion::checked::{placed as moved, sized};
+use motion::checked::{about, given, placed as moved, serves, sized, topped, wider};
 use motion::input::{Error, Input};
 use motion::sides::sided;
 use moving_axes_general::solve as jerky;
@@ -42,8 +43,8 @@ pub fn quick(inputs: &[Input], pace: Pace) -> bool {
     let mut i = 0;
     while i < inputs.len() {
         let q = &inputs[i];
-        if !placed(q) || sided(q) || inert(q) || (q.limits.j_max.to_bits() == INFINITY) != free || q.limits.v_max.to_bits() == INFINITY
-            || q.limits.a_max.to_bits() == INFINITY {
+        if !placed(q) || sided(q) || inert(q) || (q.limits.j_max.to_bits() == INFINITY) != free
+            || (free && q.limits.a_max.to_bits() == INFINITY) {
             return false;
         }
         i += 1;
@@ -109,40 +110,134 @@ fn turned(input: &Input, q: &Asked, m: &Turn) -> Shared {
     motion
 }
 
+// The answers of the planner, one of the two by the kind of the group.
+#[derive(Copy, Clone, Drop)]
+struct Found {
+    turns: [Turn; MOST],
+    moves: [Move; MOST],
+}
+
+// Plans the joints, once more under limits that hold their starts where one is past a limit by no more than is accepted, and leaves in
+// `joints` the limits that the answer is under. The common time.
+fn solved(joints: &mut [Asked; MOST], n: usize, free: bool, out: &mut Found) -> Result<f64, u32> {
+    let mut again = false;
+    loop {
+        let mut tries = 0;
+        let code = if free {
+            plain_group::plan_group_raised(&joints[..n], &mut out.turns[..n], &mut tries)
+        } else {
+            group_all::plan_group_raised(&joints[..n], &mut out.moves[..n], &mut tries)
+        };
+        if code == why::DONE {
+            if tries == 2 {
+                let own = *joints;
+                widen(&own[..n], joints);
+            }
+            return Ok(if free { out.turns[0].time } else { out.moves[0].time });
+        }
+        if code != why::START || again {
+            return Err(code);
+        }
+        let mut i = 0;
+        while i < n {
+            joints[i].limits = wider(&joints[i].current, &joints[i].limits);
+            i += 1;
+        }
+        again = true;
+    }
+}
+
+// Whether these joints need the time `time` without the others, so that no higher limit of another one makes the group faster.
+fn alone(joints: &mut [Asked; MOST], n: usize, free: bool, time: f64) -> bool {
+    match solved(joints, n, free, &mut nothing()) {
+        Ok(t) => t >= time,
+        Err(_) => false,
+    }
+}
+
+fn nothing() -> Found {
+    Found {
+        turns: [Turn { time: 0.0, w: 0.0 }; MOST],
+        moves: [Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 }; MOST],
+    }
+}
+
+fn written(inputs: &[Input], joints: &[Asked; MOST], free: bool, time: f64, found: &Found) -> Plan {
+    let mut motions = Vec::with_capacity(inputs.len());
+    let mut i = 0;
+    while i < inputs.len() {
+        motions.push(if free { turned(&inputs[i], &joints[i], &found.turns[i]) } else { smooth(&inputs[i], &joints[i], &found.moves[i]) });
+        i += 1;
+    }
+    Plan { cycles: 0, duration: time.to_bits(), motions }
+}
+
 /// The answer for such a group.
 pub fn plan(inputs: &[Input]) -> Result<Plan, Fault> {
     let n = inputs.len();
     let free = inputs[0].limits.j_max.to_bits() == INFINITY;
     let first = asked(&inputs[0], free);
-    let mut joints = [first; MOST];
-    let mut i = 1;
-    while i < n {
-        joints[i] = asked(&inputs[i], free);
-        i += 1;
-    }
-    let mut turns = [Turn { time: 0.0, w: 0.0 }; MOST];
-    let mut moves = [Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 }; MOST];
-    let mut tries = 0;
-    let code = if free {
-        plain_group::plan_group_raised(&joints[..n], &mut turns[..n], &mut tries)
-    } else {
-        group_all::plan_group_raised(&joints[..n], &mut moves[..n], &mut tries)
-    };
-    if code != why::DONE {
-        return Err(match questions(inputs) {
-            Err(i) => Fault { error: Error::InvalidInput, joint: Some(i) },
-            Ok(_) => Fault { error: Error::TrajectoryDuration, joint: None },
-        });
-    }
-    if tries == 2 {
-        let own = joints;
-        widen(&own[..n], &mut joints);
-    }
-    let mut motions = Vec::with_capacity(n);
+    let mut plain = [first; MOST];
+    let mut t = 0.0;
+    let mut open = false;
     let mut i = 0;
     while i < n {
-        motions.push(if free { turned(&inputs[i], &joints[i], &turns[i]) } else { smooth(&inputs[i], &joints[i], &moves[i]) });
+        let (q, l) = (asked(&inputs[i], free), &inputs[i].limits);
+        plain[i] = q;
+        open = open || l.v_max.to_bits() == INFINITY || l.a_max.to_bits() == INFINITY;
+        let own = about(&q.current, &q.target, l);
+        if own > t {
+            t = own;
+        }
         i += 1;
     }
-    Ok(Plan { cycles: 0, duration: if free { turns[0].time } else { moves[0].time }.to_bits(), motions })
+    let mut found = nothing();
+    let mut spare = None;
+    let mut left = 3;
+    loop {
+        let mut joints = plain;
+        let mut top = false;
+        let mut i = 0;
+        while open && i < n {
+            joints[i].limits = given(&plain[i].current, &plain[i].target, &inputs[i].limits, t);
+            top = top || topped(&inputs[i].limits, &joints[i].limits);
+            i += 1;
+        }
+        let own = joints;
+        left -= 1;
+        t = match solved(&mut joints, n, free, &mut found) {
+            Ok(time) => {
+                let mut rest = own;
+                let (mut held, mut near) = (0, true);
+                let mut i = 0;
+                while open && i < n {
+                    let (a, b) = serves(&own[i].current, &own[i].target, &inputs[i].limits, &own[i].limits, time);
+                    if a {
+                        rest[held] = own[i];
+                        held += 1;
+                    }
+                    near = near && b;
+                    i += 1;
+                }
+                if !open || held == n || (top && held > 0 && alone(&mut rest, held, free, time)) {
+                    let answer = written(inputs, &joints, free, time, &found);
+                    if near {
+                        return Ok(answer);
+                    }
+                    spare = Some(answer);
+                }
+                time
+            }
+            Err(_) => 7000.0,
+        };
+        if !open || left == 0 {
+            if let Some(answer) = spare {
+                return Ok(answer);
+            }
+            return Err(match questions(inputs) {
+                Err(i) => Fault { error: Error::InvalidInput, joint: Some(i) },
+                Ok(_) => Fault { error: if top { Error::LimitRange } else { Error::TrajectoryDuration }, joint: None },
+            });
+        }
+    }
 }

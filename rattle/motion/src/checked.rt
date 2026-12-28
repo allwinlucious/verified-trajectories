@@ -9,7 +9,7 @@ use fast::one_check::{Limits, State};
 use fast::plain_check::Ramps;
 use fast::why;
 
-use crate::input::{Control, Error, Input};
+use crate::input::{Control, Error, Input, Limits as Given};
 use crate::plan::INFINITY;
 use crate::reason::check;
 use crate::sample::Trajectory;
@@ -74,8 +74,14 @@ fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
 pub fn wider(start: &State, l: &Limits) -> Limits {
     let free = l.j_max.to_bits() == INFINITY;
     let left = if free { start.v } else { start.v + start.a * start.a.abs() / (2.0 * l.j_max) };
-    let a_max = if free { l.a_max } else { up(most(l.a_max, start.a.abs())) };
-    Limits { v_max: up(most(l.v_max, most(start.v.abs(), left.abs()))), a_max, ..*l }
+    let a_max = if free { l.a_max } else { holding(l.a_max, start.a.abs()) };
+    Limits { v_max: holding(l.v_max, most(start.v.abs(), left.abs())), a_max, ..*l }
+}
+
+// The limit y, or one a few words past x where x is next to y or past it.
+#[total]
+fn holding(y: f64, x: f64) -> f64 {
+    if x < y * 0.999999999999999 { y } else { up(most(x, y)) }
 }
 
 #[total]
@@ -114,6 +120,70 @@ fn does(x: f64, y: f64, need: f64) -> bool {
 #[total]
 fn loose(x: f64, y: f64, far: f64) -> bool {
     missing(x) && y > least(if far * ROOM < 0.000001 { 0.000001 } else { far * ROOM }, TOP)
+}
+
+// More than most motions take, under limits of which some may be missing.
+#[total]
+fn guessed(start: &State, target: &State, l: &Given) -> f64 {
+    let d = (target.p - start.p).abs();
+    let speeds = start.v.abs() + target.v.abs();
+    if missing(l.j_max) {
+        return 2.0 * (d / l.a_max).sqrt() + 3.0 * speeds / l.a_max;
+    }
+    let mut t = 4.0 * ((d / l.j_max).cbrt_nearest() + (speeds / l.j_max).sqrt() + (start.a.abs() + target.a.abs()) / l.j_max);
+    if !missing(l.a_max) {
+        t += 2.0 * (d / l.a_max).sqrt() + 2.0 * speeds / l.a_max;
+    }
+    if !missing(l.v_max) {
+        t += d / l.v_max;
+    }
+    t
+}
+
+// The planner asks that the speed limit holds where the acceleration of an end is brought to 0 as well.
+#[total]
+fn turning(start: &State, target: &State, j: f64) -> f64 {
+    let speed = most(start.v.abs(), target.v.abs());
+    let bend = most(start.a.abs(), target.a.abs());
+    if missing(j) { speed } else { speed + bend * bend / (2.0 * j) }
+}
+
+// The largest acceleration and the largest speed that a motion of the time t reaches.
+#[total]
+fn reached(start: &State, target: &State, l: &Given, t: f64) -> (f64, f64) {
+    let a = if missing(l.j_max) { l.a_max } else { least(l.a_max, climb(start.a, target.a, l.j_max, l.v_max, t)) };
+    (a, most(turning(start, target, l.j_max), reach(start.v, target.v, a, t)))
+}
+
+/// For a joint of a group: how long it takes about, by itself.
+#[total]
+pub fn about(start: &State, target: &State, l: &Given) -> f64 {
+    let t = guessed(start, target, l);
+    if t < 7000.0 { t } else { 7000.0 }
+}
+
+/// Its limits, with a finite one that no motion of the time t reaches for each that is missing.
+#[total]
+pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits {
+    let (a, v) = reached(start, target, l, t);
+    Limits {
+        v_max: if missing(l.v_max) { instead(l.v_max, v) } else { l.v_max }, a_max: if missing(l.a_max) { instead(l.a_max, a) } else { l.a_max },
+        j_max: l.j_max, v_min: 0.0, a_min: 0.0,
+    }
+}
+
+/// Whether those limits do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
+#[total]
+pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -> (bool, bool) {
+    let (a, v) = reached(start, target, l, t);
+    let fits = (!missing(l.a_max) || a <= used.a_max) && (!missing(l.v_max) || v <= used.v_max);
+    (fits, !loose(l.v_max, used.v_max, reached(start, target, l, 8.0 * t).1))
+}
+
+/// Whether the largest number below 1e9 stands in for a missing limit.
+#[total]
+pub fn topped(l: &Given, used: &Limits) -> bool {
+    (missing(l.a_max) && used.a_max >= TOP) || (missing(l.v_max) && used.v_max >= TOP)
 }
 
 // What the caller is told where the planner has no answer. `open`: the largest number below 1e9 stood in for a missing limit.
@@ -167,19 +237,9 @@ pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
             return Ok(smooth(input, &q));
         }
     }
-    // More than most motions take. Where one takes longer, its time is the next guess.
-    let d = (to - from).abs();
-    let speeds = start.v.abs() + target.v.abs();
-    let mut t = 4.0 * ((d / j).cbrt_nearest() + (speeds / j).sqrt() + (start.a.abs() + target.a.abs()) / j);
-    if !missing(a) {
-        t += 2.0 * (d / a).sqrt() + 2.0 * speeds / a;
-    }
-    if !missing(v) {
-        t += d / v;
-    }
-    // The planner asks that the speed limit holds where the acceleration of an end is brought to 0 as well.
-    let bend = most(start.a.abs(), target.a.abs());
-    let turn = most(start.v.abs(), target.v.abs()) + bend * bend / (2.0 * j);
+    // Where a motion takes longer than the guess, its time is the next one.
+    let mut t = guessed(&start, &target, &input.limits);
+    let turn = turning(&start, &target, j);
     // In the units given first, then in units of the size of the motion, where sums of small numbers are not lost next to the smallest limit.
     let mut unit = 1.0;
     let mut finer = 0;
@@ -308,7 +368,7 @@ fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Resu
             return Ok(tr);
         }
     }
-    let mut t = 2.0 * ((target.p - start.p).abs() / a).sqrt() + 3.0 * (start.v.abs() + target.v.abs()) / a;
+    let mut t = guessed(start, target, &Given { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 });
     let mut left = 2;
     let mut spare = None;
     loop {
