@@ -15,8 +15,29 @@ pub trait Comes {
     fn lands(&self, time: f64) -> Option<Self::Answer>;
     /// One of the list, or next to one.
     fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>;
-    /// The least time of the list past `time`, each later by `late` numbers. Infinity if there is none.
-    fn next(&self, time: f64, late: u64, list: &Self::List) -> f64;
+    /// The least time past `time` at which one of the list is to be tried, as `past` says. Infinity if there is none.
+    fn next(&self, time: f64, list: &Self::List) -> f64;
+}
+
+/// How many numbers later a motion is tried again: between doubles there may be no speed that lands in its own time, but there is in one
+/// that is longer by less than 2e-12 of it.
+const LATER: [u64; 5] = [2, 16, 128, 1024, 8192];
+
+/// The first time past `time` at which a motion of the time `own` is tried: its own or a little later. Infinity if there is none.
+#[inline(always)]
+pub fn past(own: f64, time: f64) -> f64 {
+    if own > time {
+        return own;
+    }
+    if own > 0.0 {
+        for late in LATER {
+            let t = f64::from_bits(own.to_bits() + late);
+            if t > time {
+                return t;
+            }
+        }
+    }
+    f64::INFINITY
 }
 
 /// The least number that is not before `time` past `wait`.
@@ -54,49 +75,42 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::
     let mut whose = [n; 2];
     let mut last = 0;
     let mut hard = hard;
-    // Between doubles there may be no speed that lands in the least time: then in one that is longer by less than 1e-12 of it.
-    for round in 0..14 {
-        let late = if round == 0 { 0 } else { 1 << round };
-        let mut time = 0.0;
-        for w in waits {
-            time = f64::max(time, ends(0.0, *w));
-        }
-        let mut done = 0;
-        while done < n {
-            let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
-            let own = lasts(time, waits[i]);
-            let mut found = None;
-            let known = (whose[0] == i) | (whose[1] == i);
-            if known {
-                last = if whose[0] == i { 0 } else { 1 };
-                found = all[i].lands_first(own, &lists[last]);
-            }
-            if found.is_none() {
-                found = all[i].lands(own);
-            }
-            if found.is_none() & !known {
-                last = 1 - last;
-                all[i].list(&mut lists[last]);
-                whose[last] = i;
-                found = all[i].lands_first(own, &lists[last]);
-            }
-            if let Some(q) = found {
-                out[i] = q;
-                done += 1;
-                continue;
-            }
-            let next = all[i].next(own, late, &lists[last]);
-            if !(next < f64::INFINITY) {
-                break;
-            }
-            let next = ends(next, waits[i]);
-            time = if next > time { next } else { f64::from_bits(time.to_bits() + 1) };
-            hard = i;
-            done = 0;
-        }
-        if done == n {
-            return if time <= 7000.0 { Some(time) } else { None };
-        }
+    let mut time = 0.0;
+    for w in waits {
+        time = f64::max(time, ends(0.0, *w));
     }
-    None
+    let mut done = 0;
+    while done < n {
+        let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
+        let own = lasts(time, waits[i]);
+        let mut found = None;
+        let known = (whose[0] == i) | (whose[1] == i);
+        if known {
+            last = if whose[0] == i { 0 } else { 1 };
+            found = all[i].lands_first(own, &lists[last]);
+        }
+        if found.is_none() {
+            found = all[i].lands(own);
+        }
+        if found.is_none() & !known {
+            last = 1 - last;
+            all[i].list(&mut lists[last]);
+            whose[last] = i;
+            found = all[i].lands_first(own, &lists[last]);
+        }
+        if let Some(q) = found {
+            out[i] = q;
+            done += 1;
+            continue;
+        }
+        let next = all[i].next(own, &lists[last]);
+        if !(next < f64::INFINITY) {
+            return None;
+        }
+        let next = ends(next, waits[i]);
+        time = if next > time { next } else { f64::from_bits(time.to_bits() + 1) };
+        hard = i;
+        done = 0;
+    }
+    if time <= 7000.0 { Some(time) } else { None }
 }
