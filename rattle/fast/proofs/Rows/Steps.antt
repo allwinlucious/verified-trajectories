@@ -1,0 +1,106 @@
+-- One operation of the program at a time: its result is a float, with what is known of it.
+from RattleGenerated.Prelude use ThisTarget
+mod Steps ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.fast.crate.proofs.Gaps.Near use bits
+from Rattle.fast.crate.proofs.Motions.Quotient use beside
+from Rattle.fast.crate.proofs.Rows.FreeSlope use By
+from Rattle.fast.crate.proofs.Rows.Kept use Kept, rounded_, sum, times_, wider
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Lemmas.Floats use added, eta, multiplied, off, plain, product, Rounds, sizes, subtracted, times, triangle, u
+from Rattle.pairs.specs use exact, Normal, Pair, part, power
+use Rattle.pairs.specs as P
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, canonicalize, Float, rounded, with_sign
+from RattleFloats.Proofs.ErrorFree use Good, with_sign-fits
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use false
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- An operation of the program.
+abbrev pub Op : (F.Format → Float → Float → Float) → Float → Float → Float → Type 0
+Op op r x y = canonicalize r ≡ op binary64 (rounded binary64 x) (rounded binary64 y)
+
+-- ---- Numbers from 0 on
+
+-- The numbers k', h' and e' that are left of a sum or product with k, h and e.
+abbrev pub Allows : (k h e k' h' e' : ℚ) → Type 0
+Allows k h e k' h' e' = (k + u ≤ k') × (k' ≤ nat 1) × (h + eta ≤ h') × ((3 // 2) * e + nat 1 ≤ e') × (e ≤ power 1000)
+
+pub settle : {k h e y q : ℚ} (k' h' e' : ℚ) (r : Float) → Kept k h e y q → Rounds r y → Allows k h e k' h' e' → Good r × Kept k' h' e' (val r) q
+settle k' h' e' r K R (kk, k1, hh, ee, _) = (R.0, wider k' h' e' (rounded_ r K R (lin (kk & k1) (reify atom) unfold follows in tt)) kk k1 hh ee)
+
+mod _ (x y r : Float) (X : Good x) (Y : Good y) where
+
+  pub kept_product : {k1 k2 h1 h2 e1 e2 p q : ℚ} (k' h' e' : ℚ) → Kept k1 h1 e1 (val x) p → Kept k2 h2 e2 (val y) q → Op F.mul r x y
+      → k1 + k2 ≤ nat 1 → Allows (k1 + k2) (h2 * e1 + h1 * e2) (e1 * e2) k' h' e' → Good r × Kept k' h' e' (val r) (p * q)
+  kept_product k' h' e' A B is small ok =
+      let K = times_ A B small in
+      settle k' h' e' r K (multiplied x y X Y r is (lin (plain (val x * val y) K.y0 & K.most & ok.4) (reify atom) unfold follows in tt)) ok
+
+  pub kept_sum : {k1 k2 h1 h2 e1 e2 p q : ℚ} (k k' h' e' : ℚ) → Kept k1 h1 e1 (val x) p → Kept k2 h2 e2 (val y) q → Op F.add r x y
+      → (k1 ≤ k) × (k2 ≤ k) × (k ≤ nat 1) → Allows k (h1 + h2) (e1 + e2) k' h' e' → Good r × Kept k' h' e' (val r) (p + q)
+  kept_sum {h1 = h1} {h2 = h2} {e1 = e1} {e2 = e2} k k' h' e' A B is (a, b, k1) ok =
+      let K = sum (wider k h1 e1 A a k1 (O.≤_refl ℚ_algebra h1) (O.≤_refl ℚ_algebra e1)) (wider k h2 e2 B b k1 (O.≤_refl ℚ_algebra h2) (O.≤_refl ℚ_algebra e2)) in
+      settle k' h' e' r K (added x y X Y r is (lin (plain (val x + val y) K.y0 & K.most & ok.4) (reify atom) unfold follows in tt)) ok
+
+  -- ---- Numbers of either sign, of the size n
+
+  grown : (q n : ℚ) → Rounds r q → abs q ≤ n → abs (val r) ≤ nat 2 * n + nat 1
+  grown q n R most = lin (beside (val r) q & R.1 & most & (sizes q).2) (reify atom) unfold follows in tt
+
+  pub product_by : (m n : ℚ) → abs (val x) ≤ m → abs (val y) ≤ n → Op F.mul r x y → m * n ≤ power 1000
+      → Good r × By (val r) (val x * val y) × (abs (val r) ≤ nat 2 * (m * n) + nat 1)
+  product_by m n x_most y_most is top =
+      let most = times (val x) (val y) m n x_most y_most in
+      let R = multiplied x y X Y r is (lin (most & top) (reify atom) unfold follows in tt) in
+      (R.0, R.1, grown _ _ R most)
+
+  pub sum_by : (m n : ℚ) → abs (val x) ≤ m → abs (val y) ≤ n → Op F.add r x y → m + n ≤ power 1000
+      → Good r × By (val r) (val x + val y) × (abs (val r) ≤ nat 2 * (m + n) + nat 1)
+  sum_by m n x_most y_most is top =
+      let most : abs (val x + val y) ≤ m + n = lin (triangle (val x) (val y) & x_most & y_most) (reify atom) unfold follows in tt in
+      let R = added x y X Y r is (lin (most & top) (reify atom) unfold follows in tt) in
+      (R.0, R.1, grown _ _ R most)
+
+  pub difference_by : (m n : ℚ) → abs (val x) ≤ m → abs (val y) ≤ n → Op F.sub r x y → m + n ≤ power 1000
+      → Good r × By (val r) (val x - val y) × (abs (val r) ≤ nat 2 * (m + n) + nat 1)
+  difference_by m n x_most y_most is top =
+      let most : abs (val x - val y) ≤ m + n =
+        let split : val x + neg (val y) ≡ val x - val y = ring (reify atom) unfold alike in tt in
+        lin (triangle (val x) (neg (val y)) & O.abs-neg ℚ_algebra (val y) & ap abs split & x_most & y_most) (reify atom) unfold follows in tt in
+      let R = subtracted x y X Y r is (lin (most & top) (reify atom) unfold follows in tt) in
+      (R.0, R.1, grown _ _ R most)
+
+-- ---- Pairs
+
+-- The first float of a pair: its number, rounded.
+pub high_by : (p : Pair) (h l : Float) → Normal p → p ≡ (h, l) → T (F.fits binary64 h) → Good h × By (val h) (exact p)
+high_by p h l n is wh =
+    let (H, _, at) = subst Normal is n in
+    ((H, wh), subst (λ z. By (val h) z) (sym (ap exact is)) (subst (λ z. abs (z - (val h + val l)) ≤ u * abs (val h + val l) + eta) (sym at) (off (val h + val l))))
+
+-- The size of a number.
+pub size_by : (x r : Float) → Good x → r ≡ with_sign false x → Good r × (val r ≡ abs (val x))
+size_by x r X is = let (N, at) = abs_val x X.0 in (subst Good (sym is) (N, with_sign-fits binary64 false x X.1), ap val is ∙ at)
+
+-- The sizes of a sum and of a product of pairs.
+pub sum_size : (x y m n r : ℚ) → abs (r - (x + y)) ≤ part 100 * (abs x + abs y) → abs x ≤ m → abs y ≤ n → abs r ≤ nat 2 * (m + n)
+sum_size x y m n r near x_most y_most = lin (beside r (x + y) & near & triangle x y & x_most & y_most & (sizes x).2 & (sizes y).2) (reify atom) unfold follows in tt
+
+pub product_size : (x y m n r : ℚ) → abs (r - x * y) ≤ part 100 * abs (x * y) + part 1000 → abs x ≤ m → abs y ≤ n → abs r ≤ nat 2 * (m * n) + nat 1
+product_size x y m n r near x_most y_most = lin (beside r (x * y) & near & times x y m n x_most y_most & (sizes (x * y)).2) (reify atom) unfold follows in tt
+
+pub scaled_size : (x n m r : ℚ) → 𝟘 ≤ n → abs (r - x * n) ≤ part 1000 → abs x ≤ m → abs r ≤ n * m + nat 1
+scaled_size x n m r n0 near most = lin (beside r (x * n) & near & product x n & plain n n0 & most ✕ n0 & ap (λ z. abs x * z) (plain n n0)) (reify atom) unfold follows in tt
+
+pub negative_size : (x m : ℚ) → abs x ≤ m → abs (neg x) ≤ m
+negative_size x m most = lin (O.abs-neg ℚ_algebra x & most) (reify atom) unfold follows in tt

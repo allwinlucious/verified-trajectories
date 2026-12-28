@@ -8,14 +8,15 @@ from Rattle.position_jerk_general.specs.Lemmas.Level use area, high, Level, tang
 from Rattle.position_jerk_general.specs.Lemmas.Profile use canon, higher, level_at, longer, low_le, low_mono, low_of, rest_mono, rest_of
 from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
 from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from Rattle.position_jerk_general.specs.Motion use Motion
 from Rattle.ramps.specs use size
 from RattleFloats.Proofs.Real use rat_mono, ≤_refl, ≤_trans
 from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-≤
-from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from reals.Solver.Order use abs-neg, abs_of_nonneg, mul_cancel, square_nonneg, ≤_of_squares
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌
 from std.Logic use inl, inr
@@ -120,9 +121,21 @@ mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) where
       let up = (higher l r a ap_ lr p' h' p h q0 qa i0 p0' pa h0' fq fh gain).1 in
       before (lin (same & up & zs) (reify atom) unfold follows in tt)
 
+turned_over : (x y : ℝ) → x ≡ neg y → abs x ≡ abs y
+turned_over x y is = ap abs is ∙ abs-neg ℝ_algebra y
+
+-- The acceleration changes by the same in every direction.
+turned_size : (q : Ask) (down back : Bool) → abs (real (side q down back).b - real (side q down back).f) ≡ abs (real q.f - real q.b)
+turned_size q false false = turned_over _ _ (ring (reify atom) (unfold alike in tt))
+turned_size q false true = turned_over _ _ (to_≡ (lin (of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt))
+turned_size q true false = ap abs (to_≡ (lin (of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt))
+turned_size q true true =
+    ap abs (to_≡ (lin (of_≡ (negq (Q.neg q.b)) & of_≡ (negq (Q.neg q.f)) & of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt))
+
 -- No motion is shorter than the change of its acceleration takes at full jerk.
-pub ramp_soonest : (q : Ask) (down back : Bool) → Soonest q (real (side q down back).b - real (side q down back).f)
-ramp_soonest q down back x s (g, _, _, s0, g0, gt, _, _, _, _, slope, _, _) =
+ramp_least : (q : Ask) (down back : Bool) (x s : ℝ) → Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s
+    → real (side q down back).b - real (side q down back).f ≤ real q.j * s
+ramp_least q down back x s (g, _, _, s0, g0, gt, _, _, _, _, slope, _, _) =
     let (low, high) = slope 𝟘 s (≤_refl _) s0 (≤_refl _) in
     by down back low high g0 gt
   where
@@ -133,3 +146,6 @@ ramp_soonest q down back x s (g, _, _, s0, g0, gt, _, _, _, _, slope, _, _) =
     by true false low high e e' = lin (high & of_≡ e & of_≡ e' & of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt
     by true true low high e e' =
         lin (high & of_≡ e & of_≡ e' & of_≡ (negq (Q.neg q.b)) & of_≡ (negq (Q.neg q.f)) & of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt
+
+pub ramp_soonest : (q : Ask) (down back : Bool) → 𝟘 ≤ real (side q down back).b - real (side q down back).f → Soonest q (real (side q down back).b - real (side q down back).f)
+ramp_soonest q down back falls = (ramp_least q down back, inr (sym (abs_of_nonneg ℝ_algebra _ falls) ∙ turned_size q down back))
