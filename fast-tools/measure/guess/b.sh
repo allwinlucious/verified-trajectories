@@ -1,0 +1,1 @@
+docker exec guess-bazel bash -c 'cd /work/rattle && bazel --host_jvm_args=-Xmx2g build -k --disk_cache=/disk-cache --noshow_progress --ui_event_filters=-info //ffi:motion_shared 2>&1 | grep -E "^error|^warning|^ERROR" -A6 | head -'${N:-70}' | cut -c1-180'

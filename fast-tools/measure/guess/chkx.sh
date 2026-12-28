@@ -1,0 +1,1 @@
+docker run --rm --cpus 1 -m 2g -v $PWD:/work -v $S:/s:ro -v $S/lib:/r:ro -w /work -e MOTION_LIBRARY=/r/motion_shared -e MOTION_FAST=/r/fast_shared -e PYTHONDONTWRITEBYTECODE=1 verified-trajectories-rattle python3 "$@"
