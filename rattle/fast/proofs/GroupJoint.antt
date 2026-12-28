@@ -39,11 +39,12 @@ from Rattle.fast.crate.needs use
     group-past_wait-waits_past-requires-goal
 from Rattle.fast.crate.proofs.Check use jerk_pos
 from Rattle.fast.crate.proofs.PlainGroup use ok-injective, subst2
+from Rattle.fast.crate.proofs.GroupBase use unlike
 from Rattle.fast.specs use Awaits, Drives, Fair, Fresh, Is-late, Is-ramp, Knows, Not-before, Paced-by, Reads, Rounds, Skips, Spans, Task-of
 from Rattle.fast.specs.Clause use Ask, places, Soonest
 from Rattle.fast.specs.Group use After, Can, Is-time, Wants
 from Rattle.fast.specs.One use Counted, Found, Holds, Located, Opened, part, Quickest, Seen, Sees, side, Side-of, Sound, Timed
-from Rattle.fast.types use group-Known, group_check-Move, level-View, one_check-Stretch
+from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View, one_check-Stretch
 from Rattle.pairs.specs use exact, Normal, Pair, power, size
 from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
@@ -210,7 +211,7 @@ seen_held : (k : group-Known) → (o : _) × (q : Ask) × Sound q × Holds o q k
 seen_held k (o, q, sound, holds, _) = (o, q, sound, holds)
 
 -- The span of a time that is given to a joint.
-paced_by : (k : group-Known) (time span : Float) → Seen k.s k.v → Is-time time → Fair time
+pub paced_by : (k : group-Known) (time span : Float) → Seen k.s k.v → Is-time time → Fair time
     → ((o : ℚ) (q : Ask) → Sound q → Holds o q k.s → Is-time time → Fair time → Spans q time span) → Paced-by k.s span
 paced_by k time span (o, q, sound, holds, _) is-time fair spans = (o, q, time, sound, holds, is-time, fair, spans o q sound holds is-time fair)
 
@@ -289,7 +290,7 @@ group-apart-returns-clause-drives k m o q is sound holds time fair spans = elim 
   | inr way ↦ absurd (none_some m (sym way.value-is ∙ is))
   | inl way ↦
       let task = subst (λ a. Task-of k.args.s.now k.args.time k.args.span a k.middle-t.result) (sym k.moved-q.ensures.apart) (k.middle-t.ensures.task k.args.time) in
-      subst (Drives k.args.time q) (some-injective _ _ (sym way.value-is ∙ is)) (k.strays.ensures.drives way.if-strays-eq0.is task o q sound holds time fair spans)
+      subst (Drives k.args.time q) (some-injective _ _ (sym way.value-is ∙ is)) (k.strays.ensures.drives way.if-strays-eq0.is o q sound holds time fair spans)
 ]
 
 pub group-mixed-returns-clause-drives {𝓁} : group-mixed-returns-clause-drives-goal {𝓁}
@@ -299,8 +300,8 @@ group-mixed-returns-clause-drives k m o q is sound holds time fair spans = elim 
       let task = k.requires.1 in
       let task' = subst (λ a. Task-of k.args.s.now k.args.time k.args.span a k.args.t.now) (sym k.moved-q.ensures.apart) task in
       subst (Drives k.args.time q) (some-injective _ _ (sym way.value-is ∙ is)) (elim k.if-closely.branch [
-        | inl one ↦ one.strays_closely-broken.ensures.drives (sym one.broken-is ∙ way.if-broken-eq0.is) task o q sound holds time fair spans
-        | inr one ↦ one.strays-broken.ensures.drives (sym one.broken-is ∙ way.if-broken-eq0.is) task' o q sound holds time fair spans
+        | inl one ↦ one.strays_closely-broken.ensures.drives (sym one.broken-is ∙ way.if-broken-eq0.is) o q sound holds time fair spans
+        | inr one ↦ one.strays-broken.ensures.drives (sym one.broken-is ∙ way.if-broken-eq0.is) o q sound holds time fair spans
       ])
 ]
 
@@ -354,20 +355,34 @@ group-known-returns-clause-knows k r is =
           done (subst (Sees q) (sym way.v-is) (way.view-v.ensures.sees o q sound holds).0) (λ why. absurd (way.if-why-eq0.is why))
     ]
 
+-- A task is one of the joint as the move names it.
+judged : (s : level-Sums) (time span : Float) (t t' : group_check-Task) (a a' : Bool) → t ≡ t' → a' ≡ a → Task-of s time span a t → Task-of s time span a' t'
+judged s time span t t' a a' one two task = subst (Task-of s time span a') one (subst (λ b. Task-of s time span b t) (sym two) task)
+
 -- The span of the time that the tests give.
 pub group-judge_joint-strays-requires {𝓁} : group-judge_joint-strays-requires-goal {𝓁}
 group-judge_joint-strays-requires k =
     let (q, _, sound, holds) = k.accept-s.ensures.asked k.in-Ok.field-0 k.in-Ok.is in
     let o = places k.args.joint.now.current k.args.joint.now.target in
     let (time, fair) = k.fair.ensures.time (fair_yes k.if-not-fair.is) in
-    (o, q, k.args.q.now.time, sound, holds, time, fair, k.spanned-span.ensures.spans o q sound holds time fair)
+    ((o, q, k.args.q.now.time, sound, holds, time, fair, k.spanned-span.ensures.spans o q sound holds time fair), elim k.if-apart-ne0.branch [
+      | inl way ↦ judged k.in-Ok.field-0 k.args.q.now.time k.spanned-span.result _ _ true _ (sym way.t-is) (ap not (unlike k.args.q.now.apart 0 way.if-apart-ne0.is))
+          (way.middle-t.ensures.task k.args.q.now.time)
+      | inr way ↦ judged k.in-Ok.field-0 k.args.q.now.time k.spanned-span.result _ _ false _ (sym way.t-is) (ap (λ n. not (eqb n 0)) way.if-apart-ne0.is)
+          (way.whole-t.ensures.task k.args.q.now.time)
+    ])
 
 pub group-judge_joint-strays-else-apart-ne0-requires {𝓁} : group-judge_joint-strays-else-apart-ne0-requires-goal {𝓁}
 group-judge_joint-strays-else-apart-ne0-requires k =
     let (q, _, sound, holds) = k.accept-s.ensures.asked k.in-Ok.field-0 k.in-Ok.is in
     let o = places k.args.joint.now.current k.args.joint.now.target in
     let (time, fair) = k.fair.ensures.time (fair_yes k.if-not-fair.is) in
-    (o, q, k.args.q.now.time, sound, holds, time, fair, k.spanned-span.ensures.spans o q sound holds time fair)
+    ((o, q, k.args.q.now.time, sound, holds, time, fair, k.spanned-span.ensures.spans o q sound holds time fair), elim k.if-apart-ne0.branch [
+      | inl way ↦ judged k.in-Ok.field-0 k.args.q.now.time k.spanned-span.result _ _ true _ (sym way.t-is) (ap not (unlike k.args.q.now.apart 0 way.if-apart-ne0.is))
+          (way.middle-t.ensures.task k.args.q.now.time)
+      | inr way ↦ judged k.in-Ok.field-0 k.args.q.now.time k.spanned-span.result _ _ false _ (sym way.t-is) (ap (λ n. not (eqb n 0)) way.if-apart-ne0.is)
+          (way.whole-t.ensures.task k.args.q.now.time)
+    ])
 
 pub group-judge_joint-strays_alone-requires {𝓁} : group-judge_joint-strays_alone-requires-goal {𝓁}
 group-judge_joint-strays_alone-requires k =
@@ -382,7 +397,10 @@ group-judge_joint-strays_closely-requires k =
     let (q, _, sound, holds) = k.accept-s.ensures.asked k.in-Ok.field-0 k.in-Ok.is in
     let o = places k.args.joint.now.current k.args.joint.now.target in
     let (time, fair) = k.fair.ensures.time (fair_yes k.if-not-fair.is) in
-    (o, q, k.args.q.now.time, sound, holds, time, fair, k.spanned-span.ensures.spans o q sound holds time fair)
+    ((o, q, k.args.q.now.time, sound, holds, time, fair, k.spanned-span.ensures.spans o q sound holds time fair), elim k.if-apart-ne0.branch [
+      | inl way ↦ absurd (way.if-apart-ne0.is k.if-apart-ne0-else-kinds-eq2.is)
+      | inr way ↦ subst (Task-of k.in-Ok.field-0 k.args.q.now.time k.spanned-span.result false) (sym way.t-is) (way.whole-t.ensures.task k.args.q.now.time)
+    ])
 
 pub group-alone-returns-clause-drives {𝓁} : group-alone-returns-clause-drives-goal {𝓁}
 group-alone-returns-clause-drives k m o q is sound holds time fair spans = elim k.if-strays_alone-eq0.branch [
