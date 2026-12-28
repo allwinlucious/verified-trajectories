@@ -2,7 +2,7 @@
 
 // One joint by the planner in floating point (`rattle/fast`), which checks each of its answers once. It takes position control with a speed and
 // an acceleration limit. Velocity control under a jerk limit is the same problem without a jerk limit, one derivative lower. A missing limit is
-// replaced by a finite one that no motion as short as the answer can reach.
+// replaced by a finite one that no motion as short as the answer can reach, and so is one that is far above that.
 
 use fast::{one, plain};
 use fast::one_check::{Limits, State};
@@ -24,14 +24,14 @@ const HUGE: f64 = 1e60;
 const ROOM: f64 = 1.000001;
 
 #[total]
-fn sized(x: f64) -> f64 {
+pub fn sized(x: f64) -> f64 {
     if x != 0.0 && x.abs() < TINY { 0.0 } else { x }
 }
 
 // The positions as they are, or from the start on where they are past the sizes that the planner reads. Two that are nearer to each other
 // than any motion goes have an exact difference there.
 #[total]
-fn placed(from: f64, to: f64) -> (f64, f64) {
+pub fn placed(from: f64, to: f64) -> (f64, f64) {
     if from.abs() < HUGE && to.abs() < HUGE {
         let from = sized(from);
         (from, if (to - from).abs() < TINY { from } else { sized(to) })
@@ -87,10 +87,12 @@ fn raises(x: f64, y: f64) -> bool {
     x.abs() < 1000000000.0 || missing(y)
 }
 
-// A limit in place of `x`, which may be missing: one that nothing up to `need` passes.
+// The limit `x`, which may be missing, or a lower one that nothing up to `need` passes. The planner measures its errors against the limits, so
+// that a motion far below them is planned under limits of its own size.
 #[total]
 fn instead(x: f64, need: f64) -> f64 {
-    least(x, least(need * ROOM + 1.0, TOP))
+    let own = need * ROOM;
+    least(x, least(if own < 0.000001 { 0.000001 } else { own }, TOP))
 }
 
 // Whether the limit y does in place of x for a motion that stays below `need`.
@@ -140,15 +142,15 @@ pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
     if !raises(start.v, v) || !raises(start.a, a) {
         return Err(Error::InvalidInput);
     }
-    if !missing(v) && !missing(a) {
-        let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
-        match smoothly(input, &start, &target, &limits) {
-            Ok(q) => return Ok(smooth(input, &q)),
-            Err(code) => if code != why::CHECK { return Err(refusal(input, false)); },
-        }
-    }
     if !fits(v) || !fits(a) {
         return Err(refusal(input, false));
+    }
+    // A target in motion can lie next to a jump of the least time. There the errors that the given limits allow may save a detour.
+    if !missing(v) && !missing(a) && (target.v != 0.0 || target.a != 0.0) {
+        let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
+        if let Ok(q) = smoothly(input, &start, &target, &limits) {
+            return Ok(smooth(input, &q));
+        }
     }
     // More than most motions take. Where one takes longer, its time is the next guess.
     let d = (to - from).abs();
@@ -231,14 +233,13 @@ fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Resu
     if !raises(start.v, v) {
         return Err(Error::InvalidInput);
     }
-    if !missing(v) {
-        match ramps(input, start, target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }) {
-            Ok((tr, _)) => return Ok(tr),
-            Err(code) => if code != why::CHECK { return Err(refusal(input, false)); },
-        }
-    }
     if !fits(v) {
         return Err(refusal(input, false));
+    }
+    if !missing(v) && target.v != 0.0 {
+        if let Ok((tr, _)) = ramps(input, start, target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }) {
+            return Ok(tr);
+        }
     }
     let mut t = 2.0 * ((target.p - start.p).abs() / a).sqrt() + 3.0 * (start.v.abs() + target.v.abs()) / a;
     let mut last = false;
