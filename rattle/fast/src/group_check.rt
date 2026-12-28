@@ -146,26 +146,39 @@ const NEAR: f64 = 8.881784197001252e-16; // 2^-50
 
 /// Which length is what the others leave of the time: 1 the cruise, 0 the first hold, 2 the second.
 #[inline(always)]
-fn kind(q: &Row) -> u32 {
+#[total]
+fn kind(q: &Row) -> u32
+    ensures kind { specs.Finite-row q.now → result ≡ specs.kind q.now }
+{
     let plain = (q.h <= 0.0) & (q.k <= 0.0) & (q.p >= 0.0) & (q.z >= 0.0);
     if (q.c > 0.0) | plain { 1 } else if q.k <= q.h { 0 } else { 2 }
 }
 
 /// Whether a word is a number to compute with: 0, or of a size at which nothing in the check underflows or overflows.
 #[inline(always)]
-fn sized(x: f64) -> bool {
+#[total]
+fn sized(x: f64) -> bool
+    ensures sizes { result ≡ true → specs.Sizes x }
+{
     (x == 0.0) | ((x.abs() >= 6.223015277861142e-61) & (x.abs() < 1.6069380442589903e60))
 }
 
 /// The same for a length.
 #[inline(always)]
-fn long(x: f64) -> bool {
+#[total]
+fn long(x: f64) -> bool
+    ensures lasts { result ≡ true → specs.Lasts x }
+{
     (x == 0.0) | ((x >= 6.223015277861142e-61) & (x < 1.6069380442589903e60))
 }
 
 /// Whether the words are those of a row between these accelerations. All five are looked at, also the one that is not used.
 #[inline(always)]
-fn fitting(q: &Row, b: f64, f: f64, cap: f64) -> bool {
+#[total]
+fn fitting(q: &Row, b: f64, f: f64, cap: f64) -> bool
+    requires { specs.IsFinite b × specs.IsFinite f × specs.IsFinite cap }
+    ensures fitting { result ≡ true → specs.Fitting q.now b f cap }
+{
     sized(q.p) & sized(q.z) & long(q.h) & long(q.k) & long(q.c)
         & (q.p >= b) & (q.z >= -f) & (q.p >= -q.z) & (q.p <= cap) & (q.z <= cap)
 }
@@ -178,14 +191,22 @@ pub fn around(s: &Sums, span: f64) -> f64 {
 
 /// What the other lengths of the row leave of the time.
 #[inline(always)]
-fn remains(q: &Row, kind: u32, b: f64, f: f64, span: f64) -> f64 {
+#[total]
+fn remains(q: &Row, kind: u32, b: f64, f: f64, span: f64) -> f64
+    requires { (cap : _) × specs.Fitting q.now b f cap × specs.Ample b × specs.Ample f × specs.Ample span }
+    ensures remains { specs.Remains q.now kind b f span result }
+{
     let held = if kind == 1 { sum(q.h, q.k) } else if kind == 0 { q.k } else { q.h };
     minus(minus(sum(span, b), f), sum(sum(double(q.p), double(q.z)), held))
 }
 
 /// One half of a row, from the speed l at one end: how long it lasts with its ramp in full, and the speed it gets to.
 #[inline(always)]
-fn half(l: f64, p: f64, h: f64) -> (f64, f64) {
+#[total]
+fn half(l: f64, p: f64, h: f64) -> (f64, f64)
+    requires { specs.Ample l × specs.Sizes p × specs.Lasts h }
+    ensures half { specs.Half l p h result }
+{
     (sum(double(p), h), fused(p, sum(p, h), l))
 }
 
