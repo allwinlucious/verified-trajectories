@@ -1,0 +1,219 @@
+-- The request without a jerk limit, read into sums of two floats.
+from RattleGenerated.Prelude use ThisTarget
+mod PlainAccept ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    plain_check-accept-add-half-requires-goal, plain_check-accept-counts-top-requires-goal,
+    plain_check-accept-halve-2-requires-goal, plain_check-accept-halve-requires-goal,
+    plain_check-accept-returns-clause-asked-goal, plain_check-accept-times-requires-goal,
+    plain_check-accept-two_prod-2-requires-goal, plain_check-accept-two_prod-requires-goal,
+    plain_check-accept-two_sum-d-requires-goal
+from Rattle.fast.crate.proofs.PlainBase use
+    Open, and_true, bits, both, infinite, most, no, none, parts, plain, sized_pair, sizes, triangle, u, Word
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Plain use Plain-Accepted, Ranged, Sized, Sizes, half
+from Rattle.pairs.specs use Halves, HasProduct, IsProduct, Lossless, Normal, Pair, Upto, Within, exact, part, power, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, true, ◌&&◌
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub upto : {x : Float} → Sizes x → Upto 1000 x
+upto (X, (_, high)) = (X, lin high (reify atom) unfold follows in tt)
+
+pub halves : {x : Float} → Sizes x → Upto 1000 x × Halves x
+halves X = (upto X, elim X.1.0 [ inl zero ↦ inl zero | inr some ↦ inr (lin some (reify atom) unfold follows in tt) ])
+
+-- Half of x times x.
+pub record Square (h x : Float) : Type 0 where
+  pub has : HasProduct h x
+  pub lossless : Lossless h x
+  pub is : val h * val x ≡ (1 // 2) * (val x * val x)
+  pub nonneg : 𝟘 ≤ val h * val x
+  pub high : val h * val x ≤ power 401
+
+pub square : (h x : Float) → Sizes x → IsFinite h × (val h + val h ≡ val x) → Square h x
+square h x (X, (low, high)) (H, twice) =
+    let is : val h * val x ≡ (1 // 2) * (val x * val x) = lin (multiple (val x) twice) (reify atom) unfold follows in tt in
+    let whole : size (val x) * size (val x) ≡ val x * val x =
+      sym (O.abs-mul ℚ_algebra (val x) (val x)) ∙ plain _ (O.square_nonneg ℚ_algebra (val x)) in
+    let nonneg : 𝟘 ≤ val h * val x = lin (is & O.square_nonneg ℚ_algebra (val x)) (reify atom) unfold follows in tt in
+    let top : val h * val x ≤ power 401 =
+      lin (is & whole & O.mul_mono₂ ℚ_algebra _ _ _ _ (sizes (val x)).2 (sizes (val x)).2 high high) (reify atom) unfold follows in tt in
+    let same = plain _ nonneg in
+    record {
+      has = (H, X, lin (same & top) (reify atom) unfold follows in tt);
+      lossless = elim low [
+        | inl zero ↦ inl (lin (is & multiple (val x) zero) (reify atom) unfold follows in tt)
+        | inr some ↦
+            let more : part 200 * part 200 ≤ size (val x) * size (val x) =
+              O.mul_mono₂ ℚ_algebra _ _ _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) some some in
+            inr (lin (same & is & whole & more) (reify atom) unfold follows in tt)
+      ];
+      is = is; nonneg = nonneg; high = top;
+    }
+
+pub squared : (h x : Float) (p : Pair) → Square h x → IsProduct h x p
+    → Normal p × (exact p ≡ (1 // 2) * (val x * val x)) × (𝟘 ≤ exact p) × (exact p ≤ power 401)
+squared h x p s it =
+    let (normal, is) = it.4 s.lossless in
+    (normal, is ∙ s.is, rw is s.nonneg, rw is s.high)
+
+pub within : (p : Pair) → Normal p → 𝟘 ≤ exact p → exact p ≤ power 401 → Within 998 p
+within p normal low high = (normal, lin (plain _ low & high) (reify atom) unfold follows in tt)
+
+half_near : (h a b x y : ℚ) → size (h - (a + b)) ≤ part 100 * (size a + size b)
+    → a ≡ (1 // 2) * (x * x) → b ≡ (1 // 2) * (y * y) → 𝟘 ≤ a → 𝟘 ≤ b
+    → size (h - (1 // 2) * (x * x + y * y)) ≤ part 99 * ((1 // 2) * (x * x + y * y))
+half_near h a b x y near ax ay al bl =
+    let facts = near & sizes (h - (a + b)) & ax & ay & plain a al & plain b bl & al & bl in
+    both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt)
+
+product_near : (x d a : ℚ) → size (x - d * a) ≤ part 100 * size (d * a) + part 1000
+    → size (x - a * d) ≤ part 99 * size (a * d) + part 1000
+product_near x d a near =
+    let is : d * a ≡ a * d = ring (reify atom) unfold alike in tt in
+    let near = subst (λ z. size (x - z) ≤ part 100 * size z + part 1000) is near in
+    lin (near & sizes (a * d)) (reify atom) unfold follows in tt
+
+got : {A E : Type 0} → A → Result A E → A
+got _ (Ok x) = x
+got x (Err _) = x
+
+pub ok_same : {A E : Type 0} (x y : A) → ◌≡◌ {A = Result A E} (Ok x) (Ok y) → x ≡ y
+unfolding got
+ok_same x y is = ap (got x) is
+
+ranged : {x : Float} → Limit x → Ranged (val x)
+ranged (_, low, high) = (lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
+
+pub six : (a b c d e f : Bool) → ((((a && b) && c) && d) && e) && f ≡ true
+    → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true) × (e ≡ true) × (f ≡ true)
+six a b c d e f is =
+    let (is, f) = and_true _ _ is in
+    let (is, e) = and_true _ _ is in
+    let (is, d) = and_true _ _ is in
+    let (is, c) = and_true _ _ is in
+    let (a, b) = and_true _ _ is in
+    (a, b, c, d, e, f)
+
+pub four : (a b c d : Bool) → ((a && b) && c) && d ≡ true → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true)
+four a b c d is =
+    let (is, d) = and_true _ _ is in
+    let (is, c) = and_true _ _ is in
+    let (a, b) = and_true _ _ is in
+    (a, b, c, d)
+
+pub without : {x : Float} (r : Float) → Sizes x → IsFinite r × (val r ≡ size (val x)) → Sizes r
+without {x} r (X, (low, high)) (R, is) =
+    let same : size (val r) ≡ size (val x) = ap size is ∙ plain _ (sizes (val x)).2 in
+    (R, (elim low [
+      | inl zero ↦ inl (is ∙ ap size zero ∙ plain 𝟘 (O.≤_refl ℚ_algebra 𝟘))
+      | inr some ↦ inr (lin (some & same) (reify atom) unfold follows in tt)
+    ], lin (high & same) (reify atom) unfold follows in tt))
+
+pub turned : {x : Float} → Sizes x → Word x → Upto 1000 (F.neg x) × (val (F.neg x) ≡ neg (val x))
+turned {x} X w =
+    let (N, is) = Good-neg x (X.0, w) in
+    ((N.0, lin (ap size is ∙ O.abs-neg ℚ_algebra _ & (upto X).1) (reify atom) unfold follows in tt), is)
+
+pub plain_check-accept-counts-top-requires {𝓁} : plain_check-accept-counts-top-requires-goal {𝓁}
+plain_check-accept-counts-top-requires k =
+    let (_, _, v, _, _, _) = six (F.eq k.args.limits.now.j_max (bits 9218868437227405312)) k.range.result k.range-2.result (F.eq k.args.target.now.a (bits 0))
+        (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0)) k.if-not-j_max-a_min.is in
+    let (_, _, x, _) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    (k.range-2.ensures.limit v, without k.size.result (k.sized-3.ensures.sizes x) k.size.ensures.number)
+
+pub plain_check-accept-two_sum-d-requires {𝓁} : plain_check-accept-two_sum-d-requires-goal {𝓁}
+plain_check-accept-two_sum-d-requires k =
+    let (s, t, _, _) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    (upto (k.sized-2.ensures.sizes t), (turned (k.sized.ensures.sizes s) k.ranges.start-p.0).0)
+
+pub plain_check-accept-halve-requires {𝓁} : plain_check-accept-halve-requires-goal {𝓁}
+plain_check-accept-halve-requires k =
+    let (_, _, x, _) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    halves (k.sized-3.ensures.sizes x)
+
+pub plain_check-accept-two_prod-requires {𝓁} : plain_check-accept-two_prod-requires-goal {𝓁}
+plain_check-accept-two_prod-requires k =
+    let (_, _, x, _) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    (square _ _ (k.sized-3.ensures.sizes x) k.halve.ensures.number).has
+
+pub plain_check-accept-halve-2-requires {𝓁} : plain_check-accept-halve-2-requires-goal {𝓁}
+plain_check-accept-halve-2-requires k =
+    let (_, _, _, y) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    halves (k.sized-4.ensures.sizes y)
+
+pub plain_check-accept-two_prod-2-requires {𝓁} : plain_check-accept-two_prod-2-requires-goal {𝓁}
+plain_check-accept-two_prod-2-requires k =
+    let (_, _, _, y) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    (square _ _ (k.sized-4.ensures.sizes y) k.halve-2.ensures.number).has
+
+pub plain_check-accept-add-half-requires {𝓁} : plain_check-accept-add-half-requires-goal {𝓁}
+plain_check-accept-add-half-requires k =
+    let (_, _, x, y) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    let (xn, _, xl, xh) = squared _ _ _ (square _ _ (k.sized-3.ensures.sizes x) k.halve.ensures.number) k.two_prod.ensures.product in
+    let (yn, _, yl, yh) = squared _ _ _ (square _ _ (k.sized-4.ensures.sizes y) k.halve-2.ensures.number) k.two_prod-2.ensures.product in
+    (within _ xn xl xh, within _ yn yl yh)
+
+way : {p : Pair} {h l : Float} → p ≡ (h, l) → Word h → Word l → Normal p → Sizes h → Sized 201 (exact p)
+way is H L normal S = sized_pair (parts _ _ _ is H L normal) S
+
+pub plain_check-accept-times-requires {𝓁} : plain_check-accept-times-requires-goal {𝓁}
+plain_check-accept-times-requires k =
+    let (_, a, _, _, _, _) = six (F.eq k.args.limits.now.j_max (bits 9218868437227405312)) k.range.result k.range-2.result (F.eq k.args.target.now.a (bits 0))
+        (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0)) k.if-not-j_max-a_min.is in
+    let (A, low, high) = k.range.ensures.limit a in
+    let (_, d) = and_true (F.le k.size-2.result k.counts-top.result && F.le k.size-3.result k.args.limits.now.v_max) k.sized-5.result
+        k.if-not-size-sized.is in
+    let normal = k.two_sum-d.ensures.sum.0 in
+    let D = way k.fields_of-d.is k.ranges-fields_of-d.d-high.0 k.ranges-fields_of-d.d-low.0 normal (k.sized-5.ensures.sizes d) in
+    ((normal, lin D.1 (reify atom) unfold follows in tt),
+      (A, lin (plain (val k.args.limits.now.a_max) (lin low (reify atom) unfold follows in tt) & high) (reify atom) unfold follows in tt))
+
+pub plain_check-accept-returns-clause-asked {𝓁} : plain_check-accept-returns-clause-asked-goal {𝓁}
+plain_check-accept-returns-clause-asked k p is =
+    let s = k.args.start.now in
+    let t = k.args.target.now in
+    let l = k.args.limits.now in
+    let (j, a, v, f, m, n) = six (F.eq k.args.limits.now.j_max (bits 9218868437227405312)) k.range.result k.range-2.result (F.eq k.args.target.now.a (bits 0))
+        (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0)) k.if-not-j_max-a_min.is in
+    let (sp, tp, x, y) = four k.sized.result k.sized-2.result k.sized-3.result k.sized-4.result k.if-not-sized-sized.is in
+    let AM = k.range.ensures.limit a in
+    let VM = k.range-2.ensures.limit v in
+    let P = k.sized.ensures.sizes sp in
+    let X = k.sized-3.ensures.sizes x in
+    let Y = k.sized-4.ensures.sizes y in
+    let (tests, d) = and_true (F.le k.size-2.result k.counts-top.result && F.le k.size-3.result k.args.limits.now.v_max) k.sized-5.result
+        k.if-not-size-sized.is in
+    let (first, last) = and_true _ _ tests in
+    let (Top, top_high, top_low, count) = k.counts-top.ensures.counts in
+    let xs = most k.size-2.result k.counts-top.result k.size-2.ensures.number.0 Top first in
+    let ys = most k.size-3.result l.v_max k.size-3.ensures.number.0 VM.0 last in
+    let xs : size (val s.v) ≤ val k.counts-top.result = lin (xs & k.size-2.ensures.number.1) (reify atom) unfold follows in tt in
+    let ys : size (val t.v) ≤ val l.v_max = lin (ys & k.size-3.ensures.number.1) (reify atom) unfold follows in tt in
+    let (dn, d_is) = k.two_sum-d.ensures.sum in
+    let D = way k.fields_of-d.is k.ranges-fields_of-d.d-high.0 k.ranges-fields_of-d.d-low.0 dn (k.sized-5.ensures.sizes d) in
+    let sum : exact k.two_sum-d.result ≡ val t.p - val s.p =
+      lin (d_is & (turned P k.ranges.start-p.0).1) (reify atom) unfold follows in tt in
+    let (_, xi, xl, _) = squared _ _ _ (square _ _ X k.halve.ensures.number) k.two_prod.ensures.product in
+    let (_, yi, yl, _) = squared _ _ _ (square _ _ Y k.halve-2.ensures.number) k.two_prod-2.ensures.product in
+    let (hn, h_near) = k.add-half.ensures.near in
+    let (an, a_near) = k.times.ensures.near in
+    let given : size (val s.v) ≡ val k.size.result = sym k.size.ensures.number.1 in
+    let R = ranged AM in
+    subst (Plain-Accepted s t l) (ok_same _ p is)
+      (((P.0, X.0, (k.sized-2.ensures.sizes tp).0, Y.0), (VM, AM, infinite _ j), (none _ m, none _ n, none _ f), ys,
+          (sum, refl, refl, refl), rw given (count (rw (← given) xs))),
+        ((X.0, Y.0, Top, AM.0, dn),
+          ((lin (top_low & VM.1) (reify atom) unfold follows in tt, top_high), R, X.1, Y.1, D), xs,
+          lin (ys & top_low) (reify atom) unfold follows in tt,
+          (hn, half_near _ _ _ (val s.v) (val t.v) h_near xi yi xl yl),
+          (an, product_near _ _ _ a_near)))

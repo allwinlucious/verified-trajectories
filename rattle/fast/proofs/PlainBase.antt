@@ -1,0 +1,249 @@
+-- The comparisons and the ranges of the check without a jerk limit.
+from RattleGenerated.Prelude use ThisTarget
+mod PlainBase ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌, ℕ
+from Rattle.fast.crate.needs use
+    plain_check-counts-by-requires-goal, plain_check-counts-returns-clause-counts-goal,
+    plain_check-lasting-returns-clause-lasts-goal, plain_check-range-returns-clause-limit-goal,
+    plain_check-sized-returns-clause-sizes-goal
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Plain use Lasts, Sized, Sizes
+from Rattle.fast.specs.PlainClause use None
+from Rattle.pairs.specs use Normal, Once, Pair, exact, part, power, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, fits, inf, nan, of_bits, with_sign
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Proofs.Exact use Multiple, Multiple-add, fl_error_units, val_units
+from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌, computes
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Word : Float → Type 0
+Word x = T (fits binary64 x)
+
+abbrev pub bits : ℕ → Float
+bits = of_bits binary64
+
+pub and_true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+and_true true true _ = (refl, refl)
+and_true true false is = absurd (false≢true is)
+and_true false _ is = absurd (false≢true is)
+
+pub or_true : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+or_true true _ _ = inl refl
+or_true false b is = inr is
+
+pub no : val (bits 0) ≡ 𝟘
+no = unfold val computes in refl
+
+-- ---- A comparison that holds has a finite float between finite ones.
+
+pub finite_low : (lo hi x : Float) → IsFinite lo → IsFinite hi → F.le lo x ≡ true → F.lt x hi ≡ true → IsFinite x
+finite_low lo hi (fin _ _ _) _ _ _ _ = tt
+finite_low (nan _ _ _) hi (nan _ _ _) h _ _ _ = absurd h
+finite_low (nan _ _ _) hi (inf _) h _ _ _ = absurd h
+finite_low (inf _) hi (nan _ _ _) h _ _ _ = absurd h
+finite_low (inf _) hi (inf _) h _ _ _ = absurd h
+finite_low (fin _ _ _) (nan _ _ _) (inf false) _ h _ _ = absurd h
+finite_low (fin _ _ _) (inf _) (inf false) _ h _ _ = absurd h
+finite_low (fin _ _ _) hi (nan _ _ _) _ _ h _ = absurd (false≢true h)
+finite_low (fin _ _ _) hi (inf true) _ _ h _ = absurd (false≢true h)
+finite_low (fin _ _ _) (fin _ _ _) (inf false) _ _ _ h = absurd (false≢true h)
+
+pub finite_none : (x : Float) → F.eq x (bits 0) ≡ true → IsFinite x
+finite_none (fin _ _ _) _ = tt
+finite_none (inf true) h = absurd (false≢true h)
+finite_none (inf false) h = absurd (false≢true h)
+finite_none (nan _ _ _) h = absurd (false≢true h)
+
+finite_abs : (x : Float) → IsFinite (with_sign false x) → IsFinite x
+finite_abs (fin _ _ _) _ = tt
+finite_abs (inf _) h = h
+finite_abs (nan _ _ _) h = h
+
+pub infinite : (x : Float) → F.eq x (bits 9218868437227405312) ≡ true → x ≡ inf false
+infinite (fin _ _ _) h = absurd (false≢true h)
+infinite (inf true) h = absurd (false≢true h)
+infinite (inf false) h = refl
+infinite (nan _ _ _) h = absurd (false≢true h)
+
+mod _ (a b : Float) (A : IsFinite a) (B : IsFinite b) where
+  pub less : F.lt a b ≡ true → val a < val b
+  less is = (lt_iff _ _ A B).0 (subst T (sym is) tt)
+
+  pub most : F.le a b ≡ true → val a ≤ val b
+  most is = (le_iff _ _ A B).0 (subst T (sym is) tt)
+
+  pub same : F.eq a b ≡ true → val a ≡ val b
+  same is = (eq_iff _ _ A B).0 (subst T (sym is) tt)
+
+  pub not_less : F.lt a b ≡ false → val b ≤ val a
+  not_less is = elim (≤_dec (val b) (val a)) [ inl it ↦ it | inr it ↦ absurd (subst T is ((lt_iff _ _ A B).1 it)) ]
+
+  pub not_most : F.le a b ≡ false → val b ≤ val a
+  not_most is = elim (≤_dec (val b) (val a)) [
+    | inl it ↦ it
+    | inr it ↦ absurd (subst T is ((le_iff _ _ A B).1 (lin it (reify atom) unfold follows in tt)))
+  ]
+
+pub none : (x : Float) → F.eq x (bits 0) ≡ true → None x
+none x h = let X = finite_none x h in (X, same x (bits 0) X tt h ∙ no)
+
+-- ---- Sizes
+
+pub sizes : (x : ℚ) → (x ≤ size x) × (neg x ≤ size x) × (𝟘 ≤ size x)
+sizes x = (O.≤-abs ℚ_algebra x, O.neg-≤-abs ℚ_algebra x, O.abs_nonneg ℚ_algebra x)
+
+pub both : (x e : ℚ) → x ≤ e → neg x ≤ e → size x ≤ e
+both = O.abs-≤ ℚ_algebra
+
+pub plain : (x : ℚ) → 𝟘 ≤ x → size x ≡ x
+plain = O.abs_of_nonneg ℚ_algebra
+
+pub triangle : (x y : ℚ) → size (x + y) ≤ size x + size y
+triangle = O.abs-add ℚ_algebra
+
+least_is : part 200 ≤ val (bits 3706462493325918208)
+least_is = unfold val computes in tt
+
+most_is : val (bits 5507902344274116608) ≤ power 200
+most_is = unfold val computes in tt
+
+nothing : (x : Float) → F.eq x (bits 0) ≡ true → Sizes x
+nothing x h =
+    let (X, is) = none x h in
+    (X, (inl is, both _ _ (lin is (reify atom) unfold follows in tt) (lin is (reify atom) unfold follows in tt)))
+
+pub plain_check-sized-returns-clause-sizes {𝓁} : plain_check-sized-returns-clause-sizes-goal {𝓁}
+plain_check-sized-returns-clause-sizes k ok = elim (or_true _ _ ok) [
+  | inl zero ↦ nothing _ zero
+  | inr some ↦
+      let (low, high) = and_true _ _ some in
+      let low = subst (λ z. F.le (bits 3706462493325918208) z ≡ true) k.abs.ensures.value low in
+      let high = subst (λ z. F.lt z (bits 5507902344274116608) ≡ true) k.abs-2.ensures.value high in
+      let A = finite_low (bits 3706462493325918208) (bits 5507902344274116608) (with_sign false k.args.x) tt tt low high in
+      let X = finite_abs _ A in
+      let is = (abs_val _ X).1 in
+      (X, (inr (lin (most (bits 3706462493325918208) (with_sign false k.args.x) tt A low & is & least_is) (reify atom) unfold follows in tt),
+        lin (less (with_sign false k.args.x) (bits 5507902344274116608) A tt high & is & most_is) (reify atom) unfold follows in tt))
+]
+
+pub plain_check-lasting-returns-clause-lasts {𝓁} : plain_check-lasting-returns-clause-lasts-goal {𝓁}
+plain_check-lasting-returns-clause-lasts k ok = elim (or_true _ _ ok) [
+  | inl zero ↦ (nothing _ zero, lin (none k.args.x zero).1 (reify atom) unfold follows in tt)
+  | inr some ↦
+      let (low, high) = and_true _ _ some in
+      let X = finite_low (bits 3706462493325918208) (bits 5507902344274116608) _ tt tt low high in
+      let above = most (bits 3706462493325918208) k.args.x tt X low in
+      let nonneg : 𝟘 ≤ val k.args.x = lin (above & least_is) (reify atom) unfold follows in tt in
+      let is = plain _ nonneg in
+      ((X, (inr (lin (above & is & least_is) (reify atom) unfold follows in tt),
+        lin (less k.args.x (bits 5507902344274116608) X tt high & is & most_is) (reify atom) unfold follows in tt)), nonneg)
+]
+
+pub plain_check-range-returns-clause-limit {𝓁} : plain_check-range-returns-clause-limit-goal {𝓁}
+plain_check-range-returns-clause-limit k ok =
+    let (low, high) = and_true _ _ ok in
+    let X = finite_low (bits 4517329193108106637) (bits 4741671816366391296) _ tt tt low high in
+    let floor : 4722366482869645 // 4722366482869645213696 ≤ val (bits 4517329193108106637) = unfold val computes in tt in
+    let roof : val (bits 4741671816366391296) ≤ 1000000000 // 1 = unfold val computes in tt in
+    (X, lin (most (bits 4517329193108106637) k.args.x tt X low & floor) (reify atom) unfold follows in tt, lin (less k.args.x (bits 4741671816366391296) X tt high & roof) (reify atom) unfold follows in tt)
+
+abbrev share : Float
+share = bits 4607182418800021907
+
+share_most : val share ≤ nat 1 + 999 // 1000000000000000
+share_most = unfold val computes in tt
+
+share_least : 𝟘 ≤ val share
+share_least = unfold val computes in tt
+
+pub plain_check-counts-by-requires {𝓁} : plain_check-counts-by-requires-goal {𝓁}
+plain_check-counts-by-requires k =
+    let (X, low, high) = k.requires.0 in
+    let over : 𝟘 ≤ val k.args.limit = lin low (reify atom) unfold follows in tt in
+    (X, tt, lin (plain (val k.args.limit * val share) (lin (over ✕ share_least) (reify atom) unfold follows in tt)
+      & over ✕ share_most & high) (reify atom) unfold follows in tt)
+
+pub plain_check-counts-returns-clause-counts {𝓁} : plain_check-counts-returns-clause-counts-goal {𝓁}
+plain_check-counts-returns-clause-counts k =
+    let l = k.args.limit in
+    let x = k.args.x in
+    let (L, low, high) = k.requires.0 in
+    let X = k.requires.1.0 in
+    let over : 𝟘 ≤ val l = lin low (reify atom) unfold follows in tt in
+    let (B, near) = k.by.ensures.close in
+    let is = plain (val k.args.limit * val share) (lin (over ✕ share_least) (reify atom) unfold follows in tt) in
+    let cap : val k.by.result ≤ (nat 1 + 1 // 1000000000000) * val l =
+      lin (near & sizes (val k.by.result - val l * val share) & is & over ✕ share_most & low) (reify atom) unfold follows in tt in
+    elim k.if-x-x.branch [
+      | inl way ↦
+          let (past, near) = and_true _ _ way.if-x-x.is in
+          let past = less l x L X past in
+          let near = most x k.by.result X B near in
+          rw way.value-is
+            (X, lin (near & cap & high) (reify atom) unfold follows in tt, lin past (reify atom) unfold follows in tt,
+              λ _. inr ((past, lin (near & cap) (reify atom) unfold follows in tt), refl))
+      | inr way ↦
+          rw way.value-is (L, lin high (reify atom) unfold follows in tt, O.≤_refl ℚ_algebra _, λ within. inl (within, refl))
+    ]
+
+-- ---- The two floats of a pair
+
+abbrev pub u : ℚ
+u = part 53
+
+units : (x : Float) → Good x → Multiple binary64 0 (val x)
+units x X = val_units binary64 x X.1 X.0
+
+pub record Open (p : Pair) (h l : Float) : Type 0 where
+  pub high : Good h
+  pub low : Good l
+  -- What the second float is of the pair, and how far the first one is from it.
+  pub small : size (val l) ≤ u * size (exact p)
+  pub near : size (val h - exact p) ≤ u * size (exact p)
+  pub is : exact p ≡ val h + val l
+
+-- Each float of a normal pair by itself.
+pub parts : (p : Pair) (h l : Float) → p ≡ (h, l) → Word h → Word l → Normal p → Open p h l
+parts p h l is H L normal =
+    let (hf, lf, value) = subst Normal is normal in
+    let whole = Multiple-add binary64 0 _ _ (units h (hf, H)) (units l (lf, L)) in
+    let (above, below) = fl_error_units binary64 (val h + val l) whole in
+    rw is record {
+      high = (hf, H); low = (lf, L);
+      small = both _ _ (lin (above & below & value) (reify atom) unfold follows in tt) (lin (above & below & value) (reify atom) unfold follows in tt);
+      near = both _ _ (lin (above & below & value) (reify atom) unfold follows in tt) (lin (above & below & value) (reify atom) unfold follows in tt);
+      is = refl;
+    }
+
+-- The first float is 0 only if the pair is, and has its size.
+pub sized_pair : {p : Pair} {h l : Float} → Open p h l → Sizes h → Sized 201 (exact p)
+sized_pair {p} {h} {l} o (_, (it, high)) =
+    let split = triangle (val h - exact p) (exact p) in
+    let joined : val h - exact p + exact p ≡ val h = ring (reify atom) unfold alike in tt in
+    let back = sizes (val h - exact p) in
+    let back_to = triangle (exact p - val h) (val h) in
+    let other : exact p - val h + val h ≡ exact p = ring (reify atom) unfold alike in tt in
+    let turned_size : size (exact p - val h) ≡ size (val h - exact p) =
+      ap size {y = neg (val h - exact p)} (ring (reify atom) unfold alike in tt) ∙ O.abs-neg ℚ_algebra _ in
+    (elim it [
+      | inl zero ↦
+          let turned : val h - exact p ≡ neg (exact p) = lin zero (reify atom) unfold follows in tt in
+          let nothing : size (exact p) ≤ 𝟘 = elim (≤_dec (size (exact p)) 𝟘) [
+            | inl it ↦ it
+            | inr some ↦ lin (o.near & zero & some & back & sizes (exact p) & O.abs-neg ℚ_algebra (exact p)
+                & ap size turned) (reify atom) unfold follows in tt
+          ] in
+          inl (≤_antisymm _ _ (lin (nothing & sizes (exact p)) (reify atom) unfold follows in tt)
+            (lin (nothing & sizes (exact p)) (reify atom) unfold follows in tt))
+      | inr some ↦ inr (lin (some & split & ap size joined & o.near) (reify atom) unfold follows in tt)
+    ], lin (high & back_to & ap size other & o.near & turned_size) (reify atom) unfold follows in tt)

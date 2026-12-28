@@ -1,0 +1,154 @@
+#![dialect(Rust)]
+
+//! One operation on plain floats, with a bound on what its rounding loses.
+
+use crate::exact::{Pair, quick_two_sum, two_prod, two_sum};
+
+#[inline(always)]
+#[total]
+pub fn plus(a: f64, b: f64) -> f64
+    requires { specs.Upto 1000 a × specs.Upto 1000 b }
+    ensures near { specs.Once (specs.sum a b) result }
+{
+    a + b
+}
+
+#[inline(always)]
+#[total]
+pub fn minus(a: f64, b: f64) -> f64
+    requires { specs.Upto 1000 a × specs.Upto 1000 b }
+    ensures near { specs.Once (specs.difference a b) result }
+{
+    a - b
+}
+
+#[inline(always)]
+#[total]
+pub fn by(a: f64, b: f64) -> f64
+    requires { specs.HasProduct a b }
+    ensures near { specs.Lossless a b → specs.Once (specs.product a b) result }
+    ensures close { specs.Close (specs.product a b) result }
+{
+    a * b
+}
+
+/// `a * b + c`, rounded once.
+#[inline(always)]
+#[total]
+pub fn fused(a: f64, b: f64, c: f64) -> f64
+    requires { specs.HasProduct a b × specs.Upto 1000 c }
+    ensures near { specs.Lossless a b → specs.Once (specs.total a b c) result }
+    ensures close { specs.Close (specs.total a b c) result }
+{
+    a.mul_add(b, c)
+}
+
+/// The larger one.
+#[inline(always)]
+#[total]
+pub fn larger(a: f64, b: f64) -> f64
+    requires { specs.IsFinite a × specs.IsFinite b }
+    ensures one { specs.OneOf a b result }
+    ensures most { specs.Up a result × specs.Up b result }
+{
+    if a < b { b } else { a }
+}
+
+/// The smaller one.
+#[inline(always)]
+#[total]
+pub fn smaller(a: f64, b: f64) -> f64
+    requires { specs.IsFinite a × specs.IsFinite b }
+    ensures one { specs.OneOf a b result }
+    ensures least { specs.Up result a × specs.Up result b }
+{
+    if b < a { b } else { a }
+}
+
+/// `a` without its sign.
+#[inline(always)]
+#[total]
+pub fn size(a: f64) -> f64
+    requires { specs.IsFinite a }
+    ensures number { specs.IsFinite result × (specs.val result ≡ specs.size (specs.val a)) }
+{
+    a.abs()
+}
+
+#[inline(always)]
+#[total]
+pub fn double(a: f64) -> f64
+    requires { specs.Upto 1000 a }
+    ensures number { specs.IsFinite result × (specs.val result ≡ specs.sum a a) }
+{
+    a + a
+}
+
+#[inline(always)]
+#[total]
+pub fn halve(a: f64) -> f64
+    requires { specs.Upto 1000 a × specs.Halves a }
+    ensures number { specs.IsFinite result × (specs.sum result result ≡ specs.val a) }
+{
+    a * 0.5
+}
+
+/// The first float of a pair, for the pair.
+#[inline(always)]
+#[total]
+pub fn rounded(x: Pair) -> f64
+    requires { specs.Normal x }
+    ensures near { specs.Once (specs.exact x) result }
+{
+    x.high
+}
+
+/// The pair with the other sign.
+#[inline(always)]
+#[total]
+pub fn opposite(x: Pair) -> Pair
+    requires { specs.Normal x }
+    ensures number { specs.Normal result × (specs.exact result ≡ specs.neg (specs.exact x)) }
+{
+    Pair { high: -x.high, low: -x.low }
+}
+
+#[inline(always)]
+#[total]
+pub fn twofold(x: Pair) -> Pair
+    requires { specs.Within 998 x }
+    ensures number { specs.Normal result × (specs.exact result ≡ specs.twice (specs.exact x)) }
+{
+    Pair { high: x.high + x.high, low: x.low + x.low }
+}
+
+#[inline(always)]
+#[total]
+pub fn more(x: Pair, y: f64) -> Pair
+    requires { specs.Within 998 x × specs.Upto 998 y }
+    ensures near { specs.SumNear (specs.exact x) (specs.val y) result }
+{
+    let s = two_sum(x.high, y);
+    quick_two_sum(s.high, s.low + x.low)
+}
+
+#[inline(always)]
+#[total]
+pub fn times(x: Pair, y: f64) -> Pair
+    requires { specs.Within 490 x × specs.Upto 490 y }
+    ensures near { specs.TimesNear x y result }
+{
+    let p = two_prod(x.high, y);
+    quick_two_sum(p.high, x.low.mul_add(y, p.low))
+}
+
+#[inline(always)]
+#[total]
+pub fn over(x: Pair, y: f64) -> Pair
+    requires { specs.Within 490 x × specs.Upto 490 y × specs.Off 400 y }
+    ensures near { specs.OverNear x y result }
+{
+    let q = x.high / y;
+    let rest = (-q).mul_add(y, x.high) + x.low;
+    two_sum(q, rest / y)
+}
