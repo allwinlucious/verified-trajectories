@@ -392,7 +392,7 @@ fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool
     ensures sized { specs.Upto 240 result.0 }
     ensures turns {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → (y1 : _) (lens : _) → specs.Ends v.now end hair f y1 lens → result.1 ≡ true
+        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → specs.Lasts-at v.now f → result.1 ≡ true
         → specs.IsFinite result.0 × specs.Turns q (specs.Side-of q v.now) y1 lens (specs.val result.0)
     }
 {
@@ -436,7 +436,7 @@ fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     ensures sized { specs.Upto 240 result.0 }
     ensures turns {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
-        → (y1 : _) (lens : _) → specs.Ends v.now end hair f y1 lens → result.1 ≡ true
+        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → specs.Lasts-at v.now f → result.1 ≡ true
         → specs.Settles-turn q (specs.Side-of q v.now) y1 lens (specs.val result.0)
     }
 {
@@ -463,10 +463,10 @@ fn far<level l>(s: &Sums, v: &View, x: f64) -> bool
 #[inline(always)]
 pub fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     where l >= 1, logic l
-    requires { specs.Seen s.now v }
+    requires { specs.Seen s.now v × specs.Upto 240 from }
     ensures onward {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → specs.IsFinite from → specs.Enters (specs.Side-of q v) (specs.val from) → result.1.why ≡ 0
+        → specs.Enters (specs.Side-of q v) (specs.val from) → result.1.why ≡ 0
         → specs.Goes q result.0 result.1
     }
 {
@@ -476,26 +476,24 @@ pub fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     waiting(s, v, from)
 }
 
-/// The same where the joint waits.
+/// The part of the levels from `from` on that the turn of their way leaves. `end` and `hair` are those of the gap that ends them, or 0.
 #[inline(always)]
-fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
+fn turning<level l>(s: &Sums, v: &View, from: f64, end: f64, hair: f64) -> Stretch
     where l >= 1, logic l
-    requires { specs.Seen s.now v }
-    ensures onward {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
-        → specs.IsFinite from → specs.Enters (specs.Side-of q v) (specs.val from) → specs.Less (specs.val from) specs.nought
-        → result.1.why ≡ 0 → specs.Goes q result.0 result.1
+    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 from }
+    ensures passes {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → specs.Enters (specs.Side-of q v.now) (specs.val from) → specs.Less (specs.val from) specs.nought
+        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → result.why ≡ 0
+        → specs.Passes (specs.Side-of q v.now) y1 lens result
     }
 {
-    let Gap { end: g, hair, past: behind, sure: known } = gap_of(s, &v);
-    let lens = (g > 0.0) & (from < -behind);
-    let (q, sure) = turn(s, &v, if lens { g } else { 0.0 }, if lens { hair } else { 0.0 }, -from);
-    let near = (g > 0.0) & ((from + g).abs() <= hair);
-    let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: if known & sure & !near { 0 } else { why::TIE }, near: false };
+    let (q, sure) = turn(s, v, end, hair, -from);
+    let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: if sure { 0 } else { why::TIE }, near: false };
     if q > 0.0 {
-        let (x, sure, next) = past(s, &v, -q, false);
-        at.near |= next;
-        if !sure | !far(s, &v, x) {
+        let (x, sure, next) = past(s, v, -q, false);
+        at.near = next;
+        if !sure | !far(s, v, x) {
             at.why = why::TIE;
         }
         if x < 0.0 {
@@ -504,6 +502,26 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
         } else {
             at.from = -q;
         }
+    }
+    at
+}
+
+/// The same where the joint waits.
+#[inline(always)]
+fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
+    where l >= 1, logic l
+    requires { specs.Seen s.now v × specs.Upto 240 from }
+    ensures onward {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
+        → specs.Enters (specs.Side-of q v) (specs.val from) → specs.Less (specs.val from) specs.nought
+        → result.1.why ≡ 0 → specs.Goes q result.0 result.1
+    }
+{
+    let Gap { end: g, hair, past: behind, sure: known } = gap_of(s, &v);
+    let lens = (g > 0.0) & (from < -behind);
+    let mut at = turning(s, &v, from, if lens { g } else { 0.0 }, if lens { hair } else { 0.0 });
+    if !known | ((g > 0.0) & ((from + g).abs() <= hair)) {
+        at.why = why::TIE;
     }
     if at.shut | !lens {
         return (v, at);
