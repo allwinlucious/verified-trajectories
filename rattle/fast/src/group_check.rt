@@ -210,6 +210,29 @@ fn half(l: f64, p: f64, h: f64) -> (f64, f64)
     (sum(double(p), h), fused(p, sum(p, h), l))
 }
 
+/// Twice the way of a row from the start on, from its halves: their lengths and the speeds that they get to.
+#[inline(always)]
+fn travelled(l: f64, r: f64, f: f64, up: (f64, f64), down: (f64, f64), c: f64, off: f64) -> f64 {
+    let ((first, m), (last, n)) = (up, down);
+    // The halves are measured from both ends, but the motion runs on from the start: a speed that is off moves its end.
+    let moved = by(off, sum(sum(double(last), c), double(f)));
+    sum(fused(sum(m, l), first, fused(sum(n, r), last, by(sum(m, n), c))), moved)
+}
+
+/// What the rounding may lose of the speed. The length that is left is off by up to `hair`, and the speed by that times the
+/// peak `held` for it.
+#[inline(always)]
+fn doubted(m: f64, n: f64, hair: f64, held: f64) -> f64 {
+    sum(by(4.440892098500626e-16, sum(size(m), size(n))), by(hair, held))
+}
+
+/// The same of twice the way.
+#[inline(always)]
+fn blurred(l: f64, r: f64, m: f64, n: f64, doubt: f64, whole: f64) -> f64 {
+    let speeds = sum(sum(size(m), size(n)), sum(size(l), size(r)));
+    by(double(sum(by(3.552713678800501e-15, speeds), sum(doubt, double(doubt)))), whole) // 2^-48
+}
+
 const LOST: Path = Path { off: 0.0, doubt: 0.0, way: 0.0, vague: 0.0, lasts: false, keeps: false };
 
 #[inline(always)]
@@ -223,24 +246,25 @@ fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, whole: f64, cap: f
     if !(left >= hair) {
         return LOST;
     }
-    let (h, k, c) = if kind == 1 { (q.h, q.k, left) } else if kind == 0 { (left, q.k, 0.0) } else { (q.h, left, 0.0) };
-    let (first, m) = half(l, q.p, h);
-    let (last, n) = half(r, q.z, k);
-    let off = minus(m, n);
-    // The halves are measured from both ends, but the motion runs on from the start: a speed that is off moves its end.
-    let moved = by(off, sum(sum(double(last), c), double(f)));
-    let way = sum(fused(sum(m, l), first, fused(sum(n, r), last, by(sum(m, n), c))), moved);
-    // The length that is left is off by up to HAIR of the whole time, and the speed by that times the peak which is held for it.
-    let held = if kind == 1 { 0.0 } else if kind == 0 { size(q.p) } else { size(q.z) };
-    let speeds = sum(size(m), size(n));
-    let doubt = sum(by(halve(NEAR), speeds), by(hair, held));
-    let vague = by(double(sum(by(HAIR, sum(speeds, sum(size(l), size(r)))), doubt)), whole);
-    let reached = sum(m, doubt) <= by(speed, 1.0000000000000284); // 1 + 2^-45
-    let own = if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k };
+    let (h, k, c, held, own) = if kind == 1 {
+        (q.h, q.k, left, 0.0, q.c)
+    } else if kind == 0 {
+        (left, q.k, 0.0, size(q.p), q.h)
+    } else {
+        (q.h, left, 0.0, size(q.z), q.k)
+    };
+    let up = half(l, q.p, h);
+    let down = half(r, q.z, k);
+    let off = minus(up.1, down.1);
+    let doubt = doubted(up.1, down.1, hair, held);
+    let reached = sum(up.1, doubt) <= by(speed, 1.0000000000000284); // 1 + 2^-45
     Path {
-        off, doubt, way, vague,
+        off,
+        doubt,
+        way: travelled(l, r, f, up, down, c, off),
+        vague: blurred(l, r, up.1, down.1, doubt, whole),
         lasts: size(minus(left, own)) <= by(1.4210854715202004e-14, whole),
-        keeps: reached | (q.p <= 0.0) | (q.z <= 0.0), // else the speed m is never reached
+        keeps: reached | (q.p <= 0.0) | (q.z <= 0.0), // else that speed is never reached
     }
 }
 
