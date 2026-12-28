@@ -91,8 +91,8 @@ pub fn blocked<level l>(p: &Plain, time: f64) -> Option<f64>
     if (minus(before, first.high) > hair + size(first.low)) & (minus(last.high, time) > hair + size(last.low)) { cover(last) } else { None }
 }
 
-/// All times the acceleration a: the whole time, the two ramps to and from the speed w, what they leave of the time, and what the way lacks to
-/// the target.
+/// All times the acceleration a: the whole time, the two ramps to and from the speed w, what they leave of the time, and twice what the way
+/// lacks to the target.
 #[derive(Copy, Clone, Drop)]
 pub struct Left {
     pub whole: Pair,
@@ -102,11 +102,14 @@ pub struct Left {
     pub miss: Pair,
 }
 
-/// Half of x^2, with the sign of the number that x is the size of.
+/// x^2, with the sign of the number that x is the size of.
 #[inline(always)]
-fn bent(x: Pair, down: bool) -> Pair {
-    let half = Pair { high: 0.5 * x.high, low: 0.5 * x.low };
-    let y = multiply(half, x);
+#[total]
+fn bent(x: Pair, down: bool) -> Pair
+    requires { specs.Within 490 x }
+    ensures bent { specs.Bent x down result }
+{
+    let y = multiply(x, x);
     if down { opposite(y) } else { y }
 }
 
@@ -123,7 +126,7 @@ fn left(p: &Plain, time: f64, w: f64) -> Left
     let down = if fall { opposite(down) } else { down };
     let whole = two_prod(p.a, time);
     let rest = subtract(whole, add(up, down));
-    let miss = add(subtract(p.ad, times(whole, w)), add(bent(up, rise), bent(down, fall)));
+    let miss = add(twofold(subtract(p.ad, times(whole, w))), add(bent(up, rise), bent(down, fall)));
     Left { whole, up, down, rest, miss }
 }
 
@@ -131,6 +134,7 @@ fn left(p: &Plain, time: f64, w: f64) -> Left
 #[inline(always)]
 #[total]
 fn fits(r: &Left) -> bool
+    requires { specs.Plain-Roomy r.now }
     ensures fits {
         (p : _) (t : _) (w : _) → specs.Sane p → specs.Lasts t → specs.Sizes w → specs.Plain-Left p t w r.now → result ≡ true
         → specs.Plain-Fits p t w
@@ -150,9 +154,9 @@ fn arrives<level l>(p: &Plain, time: f64, w: f64, r: &Left) -> bool
     if !fits(r) | !(size(w) <= p.top) {
         return false;
     }
-    // 15/16 of the table's row: 2^-53 of these speeds.
+    // 15/16 of the table's row, which is 2^-53 of these speeds, twice as `miss` is.
     let speeds = sum(fused(2.0, r.up.high, size(p.v0)), size(p.vf));
-    size(r.miss.high) <= by(by(1.0408340855860843e-16, r.whole.high), speeds)
+    size(r.miss.high) <= by(by(2.0816681711721685e-16, r.whole.high), speeds)
 }
 
 /// A speed between two full ramps with which the joint arrives in the time `time`.
@@ -174,7 +178,7 @@ pub fn speed<level l>(p: &Plain, time: f64) -> Option<f64>
         return Some(w);
     }
     // One step nearer, or next to its own least time its one ramp.
-    let near = nearer(p, w, &(r.rest, r.miss));
+    let near = nearer(p, w, &(r.rest, Pair { high: 0.5 * r.miss.high, low: 0.0 }));
     if sound(near) && arrives(p, time, near, &left(p, time, near)) {
         Some(near)
     } else if arrives(p, time, p.vf, &left(p, time, p.vf)) {
