@@ -278,6 +278,7 @@ pub struct Gap {
 fn gap_of<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
+    ensures sized { specs.Sized-gap result }
     ensures gapped {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → result.sure ≡ true → specs.Gapped q (specs.Side-of q v.now) result
@@ -301,6 +302,7 @@ fn gap_of<level l>(s: &Sums, v: &View) -> Gap
 fn gap_exact<level l>(s: &Sums, v: &View) -> Gap
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
+    ensures sized { specs.Sized-gap result }
     ensures gapped {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → result.sure ≡ true → specs.Gapped q (specs.Side-of q v.now) result
@@ -386,6 +388,8 @@ fn waits<level l>(s: &Sums, v: &View, q: f64) -> (f64, f64)
 #[inline(always)]
 fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
+    ensures sized { specs.Upto 240 result.0 }
     ensures turns {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → (y1 : _) (lens : _) → specs.Ends v.now end hair f y1 lens → result.1 ≡ true
@@ -424,6 +428,37 @@ fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool
     (if turns & (q > end) { q } else { -1.0 }, sure & (!turns | ((q - end).abs() > hair + 1e-8 * q)))
 }
 
+/// The same, or -1 where the way of every level up to 0 is surely shorter than the target's.
+#[inline(always)]
+fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
+    ensures sized { specs.Upto 240 result.0 }
+    ensures turns {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → (y1 : _) (lens : _) → specs.Ends v.now end hair f y1 lens → result.1 ≡ true
+        → specs.Settles-turn q (specs.Side-of q v.now) y1 lens (specs.val result.0)
+    }
+{
+    let (q, sure) = crest(s, v, end, hair, f);
+    // A turn that is not certain, but at a level next to 0.
+    let small = v.r.abs() + v.e + 1e-14 * s.mass;
+    if !sure && v.x2 > 64.0 * small * small.sqrt() { (-1.0, true) } else { (q, sure) }
+}
+
+/// Whether x is not next to 0: a turn is off by a share of 1e-9 at most, and the way there by less than this.
+#[inline(always)]
+fn far<level l>(s: &Sums, v: &View, x: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures far {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → specs.IsFinite x → result ≡ true → specs.Far-from q (specs.Side-of q v.now) (specs.val x)
+    }
+{
+    !(x.abs() <= 1e-20 * (s.size + s.mass * (v.cap + v.e / v.cap)))
+}
+
 /// The stretch that follows the level `from`, whose way does not reach the target.
 #[inline(always)]
 pub fn onward<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
@@ -454,17 +489,13 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
 {
     let Gap { end: g, hair, past: behind, sure: known } = gap_of(s, &v);
     let lens = (g > 0.0) & (from < -behind);
-    let (q, sure) = crest(s, &v, if lens { g } else { 0.0 }, if lens { hair } else { 0.0 }, -from);
-    // A turn that is not certain, but at a level next to 0: its way is shorter than the target's.
-    let small = v.r.abs() + v.e + 1e-14 * s.mass;
-    let (q, sure) = if !sure && v.x2 > 64.0 * small * small.sqrt() { (-1.0, true) } else { (q, sure) };
+    let (q, sure) = turn(s, &v, if lens { g } else { 0.0 }, if lens { hair } else { 0.0 }, -from);
     let near = (g > 0.0) & ((from + g).abs() <= hair);
     let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: if known & sure & !near { 0 } else { why::TIE }, near: false };
     if q > 0.0 {
         let (x, sure, next) = past(s, &v, -q, false);
         at.near |= next;
-        // -q is off by a share of 1e-9 at most, and the way at the turn by less than this.
-        if !sure | (x.abs() <= 1e-20 * (s.size + s.mass * (v.cap + v.e / v.cap))) {
+        if !sure | !far(s, &v, x) {
             at.why = why::TIE;
         }
         if x < 0.0 {

@@ -183,7 +183,7 @@ Between q σ at =
 -- The first level: that at which the last ramp begins at the target's acceleration, or past a gap the one that begins at the start's.
 abbrev pub Opens : Side → Bool → (p h z k : ℝ) → Type 1
 Opens σ false p h z k = (z ≡ neg (real σ.f)) × (k ≡ 𝟘) × (real σ.b ≤ p)
-Opens σ true p h z k = (p ≡ real σ.b) × (h ≡ 𝟘) × (𝟘 ≤ z) × (neg (real σ.f) ≤ z) × (real σ.f ≤ z) × (k ≡ 𝟘)
+Opens σ true p h z k = (p ≡ real σ.b) × (h ≡ 𝟘) × (𝟘 ≤ z) × (neg (real σ.f) ≤ z) × (real σ.f < z) × (k ≡ 𝟘)
 
 abbrev pub First-level : Side → Bool → (p h z k : ℝ) → Type 1
 First-level σ gap p h z k = Level-of σ p h z k × Opens σ gap p h z k
@@ -238,23 +238,22 @@ Misses q σ y at-gap x =
 abbrev pub At : Side → ℝ → ℝ → Type 1
 At σ y W = (p : ℝ) × (h : ℝ) × (z : ℝ) × (k : ℝ) × Level-of σ p h z k × (z + k ≡ y) × (doubled σ p h z k 𝟘 ≡ W)
 
--- Past a level that misses the target, every level before one that ends at it misses too.
-abbrev pub Once : Side → (w y0 : ℝ) → (ℝ → Type 0) → Type 1
-Once σ w y0 In =
-    (X W y : ℝ) → At σ y0 W → W + w < X → y0 ≤ y → In y → At σ y X
-    → (y' W' : ℝ) → y0 ≤ y' → y' < y → At σ y' W' → W' < X
+-- W does not get as far as X.
+abbrev pub Short : ℝ → ℝ → Type 0
+Short W X = X ≤ W → ⊥
 
--- Where both ends miss the target, all levels between them do.
-abbrev pub Clear : Side → (w y0 y1 : ℝ) → Type 1
-Clear σ w y0 y1 =
-    (X W0 W1 : ℝ) → At σ y0 W0 → W0 + w < X → At σ y1 W1 → W1 < X
-    → (y W : ℝ) → y0 ≤ y → y ≤ y1 → At σ y W → W < X
+-- The way falls and then grows: where y0 misses a target by w, and a later level y does not get past it, all before y miss it.
+abbrev pub Sinks : Side → (w y0 : ℝ) → (ℝ → Type 0) → Type 1
+Sinks σ w y0 In =
+    (X W0 W y : ℝ) → At σ y0 W0 → W0 + w < X → y0 ≤ y → In y → At σ y W → W ≤ X
+    → (y' W' : ℝ) → y0 ≤ y' → (y ≤ y' → ⊥) → At σ y' W' → Short W' X
 
 -- Up to y1 the way grows: a target before y1 is met once, and one past it by no level.
 abbrev pub Climbs : Side → (w y0 y1 : ℝ) → Type 1
 Climbs σ w y0 y1 =
-    ((X W1 y : ℝ) → At σ y1 W1 → X + w < W1 → y0 ≤ y → y ≤ y1 → At σ y X → (y' W' : ℝ) → y0 ≤ y' → y' < y → At σ y' W' → W' < X)
-    × ((X W1 : ℝ) → At σ y1 W1 → W1 + w < X → (y W : ℝ) → y0 ≤ y → y ≤ y1 → At σ y W → W < X)
+    ((X W1 y : ℝ) → At σ y1 W1 → X + w < W1 → y0 ≤ y → y ≤ y1 → At σ y X
+      → (y' W' : ℝ) → y0 ≤ y' → (y ≤ y' → ⊥) → At σ y' W' → Short W' X)
+    × ((X W1 : ℝ) → At σ y1 W1 → W1 + w < X → (y W : ℝ) → y0 ≤ y → y ≤ y1 → At σ y W → Short W X)
 
 abbrev pub Up-to : ℝ → Bool → ℝ → Type 0
 Up-to y1 lens y = lens ≡ true → y ≤ y1
@@ -262,14 +261,21 @@ Up-to y1 lens y = lens ≡ true → y ≤ y1
 abbrev pub slack : Ask → Side → ℚ
 slack q σ = (1 // (10 ^ 21)) ⊠ (bulk q ⊞ mass q ⊠ (σ.a ⊞ (σ.r ⊟ σ.l) ÷ σ.a))
 
--- From -f on the way falls first and then grows, or it grows up to the level -x and is so again from there. Before the gap, with `lens`, that
--- is said of the levels up to y1.
+-- From -f on the way falls first and then grows, or it grows up to the level -x and does the same from there. Before the gap, with `lens`,
+-- that is said of the levels up to y1.
 abbrev pub Turns : Ask → Side → (y1 : ℝ) → (lens : Bool) → ℚ → Type 1
 Turns q σ y1 lens x =
     let y0 = neg (real σ.f) in
     let w = real (slack q σ) in
-    ((x ≼ Q.𝟘) → Once σ 𝟘 y0 (Up-to y1 lens) × Clear σ 𝟘 y0 y1)
-    × ((Q.𝟘 ≺ x) → (x ≺ σ.f) × (neg (real x) ≤ y1) × Climbs σ w y0 (neg (real x)) × Once σ w (neg (real x)) (Up-to y1 lens) × Clear σ w (neg (real x)) y1)
+    ((x ≼ Q.𝟘) → Sinks σ 𝟘 y0 (Up-to y1 lens))
+    × ((Q.𝟘 ≺ x) → (x ≺ σ.f) × (neg (real x) ≤ y1) × Climbs σ w y0 (neg (real x)) × Sinks σ w (neg (real x)) (Up-to y1 lens))
+
+-- No level at which the joint waits gets as far as the target.
+abbrev pub Beyond : Side → Type 1
+Beyond σ = (y W : ℝ) → neg (real σ.f) ≤ y → y ≤ 𝟘 → At σ y W → Short W (real σ.x)
+
+abbrev pub Settles-turn : Ask → Side → (y1 : ℝ) → (lens : Bool) → ℚ → Type 1
+Settles-turn q σ y1 lens x = Turns q σ y1 lens x ⊎ ((x ≼ Q.𝟘) × Beyond σ)
 
 abbrev pub Goes : Ask → level-View → one_check-Stretch → Type 1
 Goes q v at = Sees q v × (IsFinite at.from × IsFinite at.to) × (at.ends ≡ 0) × Between q (Side-of q v) at
