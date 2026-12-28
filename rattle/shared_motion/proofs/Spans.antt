@@ -1,0 +1,126 @@
+-- The lengths of a row in pairs, and the row with the phases that it does not have.
+from Prim.Native.Nat use ℕ, ◌^◌
+use Prim.Native.Nat as N
+from RattleGenerated.Prelude use Bool, false, inl, inr, true, ◌↔◌, ◌≡◌, ◌⊎◌
+from Rattle.motion.specs.Lemmas.Settling use none_is, not_less
+from Rattle.pairs.specs use Holding, Normal, Pair, SumNear, Upto, Within, exact, part, power, val
+from Rattle.pairs.specs.Lemmas.Holding use added, both, exactly, looser, other_sign, sizes, within
+from Rattle.shared_motion.crate.proofs.Paired use Blurs
+from Rattle.shared_motion.specs use first, last
+from Rattle.shared_motion.specs.Quick use Lasting, loss
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Rational.Rat use ℚ, abs, nat, neg, 𝟘, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+use native.Rat
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub positive_abs : (x : ℚ) → 𝟘 ≤ x → abs x ≤ x
+positive_abs x x0 = both _ _ (lin tt (reify atom) unfold follows in tt) (lin x0 (reify atom) unfold follows in tt)
+
+-- A sum of what is known.
+pub sum_known : (X Y : ℚ) (x y r : Pair) (b c d : Bool) → 𝟘 ≤ X → 𝟘 ≤ Y → Normal x → exact x ≡ X → Normal y → exact y ≡ Y → SumNear (exact x) (exact y) r
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact x + exact y)) → Holding (part 100 * (X + Y)) r d (X + Y)
+sum_known X Y x y r b c d X0 Y0 xn x_is yn y_is near on =
+    added 𝟘 𝟘 X Y _ x y r b c d X Y (exactly 𝟘 x b X (lin tt (reify atom) unfold follows in tt) xn x_is) (exactly 𝟘 y c Y (lin tt (reify atom) unfold follows in tt) yn y_is)
+      (positive_abs X X0) (positive_abs Y Y0) near on (lin tt (reify atom) unfold follows in tt)
+
+-- The sum of the lengths that a row has.
+pub used_near : (U V : ℚ) (x y r : Pair) (b c d : Bool) → 𝟘 ≤ U → 𝟘 ≤ V → Holding (part 100 * U) x b U → Holding (part 100 * V) y c V → SumNear (exact x) (exact y) r
+    → (d ≡ true → (b ≡ true) × (c ≡ true) × (exact r ≡ exact x + exact y)) → Holding (part 98 * (U + V)) r d (U + V)
+used_near U V x y r b c d U0 V0 x_near y_near near on =
+    added _ _ U V _ x y r b c d U V x_near y_near (positive_abs U U0) (positive_abs V V0) near on (lin (U0 & V0) (reify atom) unfold follows in tt)
+
+-- What the lengths leave of u - c.
+pub rest_near : (u c U : ℚ) (x y n r : Pair) (a b d e : Bool) → 𝟘 ≤ u → 𝟘 ≤ c → 𝟘 ≤ U → Holding (part 98 * (u + c) + part 998) x a (u - c) → Holding (part 98 * U) y b U
+    → Normal n × (exact n ≡ neg (exact y)) → d ≡ b → SumNear (exact x) (exact n) r → (e ≡ true → (a ≡ true) × (d ≡ true) × (exact r ≡ exact x + exact n))
+    → Holding (part 97 * (u + c) + part 97 * U + part 997) r e (u - c + neg U)
+rest_near u c U x y n r a b d e u0 c0 U0 x_near y_near turned flag near on =
+    added _ _ (u + c) U _ x n r a d e (u - c) (neg U) x_near (other_sign _ y n b d U y_near turned.0 turned.1 flag)
+      (both _ _ (lin c0 (reify atom) unfold follows in tt) (lin u0 (reify atom) unfold follows in tt))
+      (both _ _ (lin U0 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)) near on (lin (u0 & c0 & U0) (reify atom) unfold follows in tt)
+
+-- If they leave no less than the bound, they are not longer than u.
+pub leaves : (u c U b : ℚ) (r : Pair) (e : Bool) → 𝟘 ≤ u → 𝟘 ≤ c → 𝟘 ≤ U → Holding (part 97 * (u + c) + part 97 * U + part 997) r e (u - c + neg U) → Blurs u e b → ¬ (exact r < b)
+    → 𝟘 ≤ u - c + neg U
+leaves u c U b r e u0 c0 U0 near blur not_less =
+    let more = native.Rat.stable _ _ not_less in
+    elim blur [
+      | inl known ↦ lin (near.2 known.0 & known.1 & more) (reify atom) unfold follows in tt
+      | inr some ↦ lin (near.1 & sizes (exact r - (u - c + neg U)) & some & more & u0 & c0 & U0) (reify atom) unfold follows in tt
+    ]
+
+pub rest_lasts : (u c U R : ℚ) (r : Pair) (e : Bool) → 𝟘 ≤ c → 𝟘 ≤ U → u - c + neg U ≡ R → 𝟘 ≤ u - c + neg U
+    → Holding (part 97 * (u + c) + part 97 * U + part 997) r e (u - c + neg U) → Lasting u r e R
+rest_lasts u c U R r e c0 U0 is R0 near =
+    (subst (Holding (loss u) r e) is (looser _ _ _ _ _ near (lin (c0 & U0 & R0) (reify atom) unfold follows in tt)),
+      lin (is & R0) (reify atom) unfold follows in tt, lin (is & c0 & U0) (reify atom) unfold follows in tt)
+
+pub known_lasts : (u X : ℚ) (x : Pair) (b : Bool) → 𝟘 ≤ X → X ≤ u → Normal x → exact x ≡ X → Lasting u x b X
+known_lasts u X x b X0 X1 normal is = (exactly _ x b X (lin (X0 & X1) (reify atom) unfold follows in tt) normal is, X0, X1)
+
+-- The ranges.
+pub near_within : (n : ℕ) (e s : ℚ) (p : Pair) (b : Bool) (X : ℚ) → 𝟘 ≤ X → Holding e p b X → X ≤ s → s + e ≤ power n → Within n p
+near_within n e s p b X X0 near most small = within n e s p b X near (both _ _ most (lin (X0 & most) (reify atom) unfold follows in tt)) small
+
+pub all_within : (u c : ℚ) (x : Pair) (b : Bool) → 𝟘 ≤ u → u ≤ power 111 → 𝟘 ≤ c → c ≤ power 62 → Holding (part 98 * (u + c) + part 998) x b (u - c) → Within 998 x
+all_within u c x b u0 u1 c0 c1 near =
+    within 998 _ (u + c) x b (u - c) near (both _ _ (lin c0 (reify atom) unfold follows in tt) (lin u0 (reify atom) unfold follows in tt)) (lin (u1 & c1) (reify atom) unfold follows in tt)
+
+-- ---- What the comparisons tell
+
+pub unmet : {A : Type 0} {b : Bool} → (b ≡ true) ↔ A → b ≡ false → ¬ A
+unmet it is a = absurd (let clash : true ≡ false = sym (it.1 a) ∙ is in cc)
+
+pub no_less : (n : ℕ) (x : Float) → Upto n x → F.lt x (of_bits binary64 0) ≡ false → 𝟘 ≤ val x
+no_less n x upto is = lin (not_less x (of_bits binary64 0) upto.0 tt is & none_is) (reify atom) unfold follows in tt
+
+pub no_less_pair : {b : Bool} (x : Pair) → (b ≡ true) ↔ (exact x < val (of_bits binary64 0)) → b ≡ false → 𝟘 ≤ exact x
+no_less_pair x it is = lin (native.Rat.stable _ _ (unmet it is) & none_is) (reify atom) unfold follows in tt
+
+-- ---- The first and the last ramp
+
+pub first_down : (down : Bool) (p b : ℚ) → down ≡ true → p + b ≡ first down p b
+first_down down p b d = (let is : p + b ≡ first true p b = ring (reify atom) unfold alike in tt in is) ∙ ap (λ z. first z p b) (sym d)
+
+pub first_up : (down : Bool) (p b : ℚ) → down ≡ false → p - b ≡ first down p b
+first_up down p b d = (let is : p - b ≡ first false p b = ring (reify atom) unfold alike in tt in is) ∙ ap (λ z. first z p b) (sym d)
+
+pub last_down : (down : Bool) (z f : ℚ) → down ≡ true → z - f ≡ last down z f
+last_down down z f d = (let is : z - f ≡ last true z f = ring (reify atom) unfold alike in tt in is) ∙ ap (λ y. last y z f) (sym d)
+
+pub last_up : (down : Bool) (z f : ℚ) → down ≡ false → z + f ≡ last down z f
+last_up down z f d = (let is : z + f ≡ last false z f = ring (reify atom) unfold alike in tt in is) ∙ ap (λ y. last y z f) (sym d)
+
+pub one_way : (r s : Pair) (X Y : ℚ) → r ≡ s → Normal s × (exact s ≡ X) → X ≡ Y → Normal r × (exact r ≡ Y)
+one_way r s X Y is (normal, stands) same = subst (λ z. Normal z × (exact z ≡ Y)) (sym is) (normal, stands ∙ same)
+
+pub first_most : (down : Bool) (p b : ℚ) → abs p ≤ power 60 → abs b ≤ power 60 → first down p b ≤ power 61
+first_most true p b p1 b1 = lin (sizes p & sizes b & p1 & b1) (reify atom) unfold follows in tt
+first_most false p b p1 b1 = lin (sizes p & sizes b & p1 & b1) (reify atom) unfold follows in tt
+
+pub last_most : (down : Bool) (z f : ℚ) → abs z ≤ power 60 → abs f ≤ power 60 → last down z f ≤ power 61
+last_most true z f z1 f1 = lin (sizes z & sizes f & z1 & f1) (reify atom) unfold follows in tt
+last_most false z f z1 f1 = lin (sizes z & sizes f & z1 & f1) (reify atom) unfold follows in tt
+
+pub sum_most : (x y : ℚ) → abs x ≤ power 60 → abs y ≤ power 60 → x + y ≤ power 61
+sum_most x y x1 y1 = lin (sizes x & sizes y & x1 & y1) (reify atom) unfold follows in tt
+
+-- A length that is known is within every range that is asked for.
+pub known_within : (X : ℚ) (x : Pair) → 𝟘 ≤ X → X ≤ power 61 → Normal x × (exact x ≡ X) → Within 998 x
+known_within X x X0 X1 (normal, is) = near_within 998 𝟘 (power 61) x true X X0 (exactly 𝟘 x true X (lin tt (reify atom) unfold follows in tt) normal is) X1 (lin tt (reify atom) unfold follows in tt)
+
+pub sum_ranged : (X Y : ℚ) (r : Pair) (d : Bool) → 𝟘 ≤ X → 𝟘 ≤ Y → X ≤ power 61 → Y ≤ power 61 → Holding (part 100 * (X + Y)) r d (X + Y) → Within 998 r
+sum_ranged X Y r d X0 Y0 X1 Y1 near = near_within 998 _ (power 62) r d (X + Y) (lin (X0 & Y0) (reify atom) unfold follows in tt) near (lin (X1 & Y1) (reify atom) unfold follows in tt) (lin (X1 & Y1) (reify atom) unfold follows in tt)
+
+pub used_ranged : (U V : ℚ) (r : Pair) (d : Bool) → 𝟘 ≤ U → 𝟘 ≤ V → U ≤ power 62 → V ≤ power 62 → Holding (part 98 * (U + V)) r d (U + V) → Within 998 r
+used_ranged U V r d U0 V0 U1 V1 near = near_within 998 _ (power 63) r d (U + V) (lin (U0 & V0) (reify atom) unfold follows in tt) near (lin (U1 & V1) (reify atom) unfold follows in tt) (lin (U1 & V1) (reify atom) unfold follows in tt)
+
+pub both_nonneg : (x y : ℚ) → 𝟘 ≤ x → 𝟘 ≤ y → 𝟘 ≤ x + y
+both_nonneg x y x0 y0 = lin (x0 & y0) (reify atom) unfold follows in tt
+
+pub doubled : (x y : ℚ) → x ≤ power 61 → y ≤ power 61 → x + y ≤ power 62
+doubled x y x1 y1 = lin (x1 & y1) (reify atom) unfold follows in tt
+
+pub sum_most_nonneg : (x y : ℚ) → x ≤ power 60 → y ≤ power 60 → x + y ≤ power 61
+sum_most_nonneg x y x1 y1 = lin (x1 & y1) (reify atom) unfold follows in tt
