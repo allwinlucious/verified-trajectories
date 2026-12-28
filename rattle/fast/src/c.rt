@@ -12,7 +12,9 @@ use crate::one_check::{Limits, State};
 use crate::plain;
 use crate::plain_group;
 use crate::plain::Joint;
-use crate::plain_check::Ramps;
+use crate::plain_check::{Ramps, accept};
+use crate::plain_joint::Turn;
+use crate::plain_answer::words_in;
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -76,7 +78,25 @@ pub extern "C" fn fast_plain(input: &Request, out: &mut MaybeUninit<Ramps>) -> u
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_plain_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
-    plain_group::plan_group(joints, out)
+    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
+    let n = joints.len();
+    if (n > 16) | (out.len() != n) {
+        return why::INPUT;
+    }
+    let code = plain_group::plan_group(joints, &mut turns[..n]);
+    if code == why::DONE { ramps(joints, &turns, out) } else { code }
+}
+
+/// The times of the ramps, which the measurements draw the motion from.
+fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32 {
+    for i in 0..joints.len() {
+        let q = &joints[i];
+        match accept(&q.current, &q.target, &q.limits) {
+            Ok(p) => out[i] = words_in(&p, turns[i].time, turns[i].w),
+            Err(code) => return code,
+        }
+    }
+    why::DONE
 }
 
 #[unsafe(no_mangle)]
@@ -103,7 +123,15 @@ pub extern "C" fn fast_judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_judge_plain_group(joints: &[Joint], moves: &[Ramps]) -> u32 {
-    plain_group::judge_group(joints, moves)
+    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
+    let n = joints.len();
+    if (n > 16) | (moves.len() != n) {
+        return 256;
+    }
+    for i in 0..n {
+        turns[i] = Turn { time: moves[i].time, w: moves[i].w };
+    }
+    plain_group::judge_group(joints, &turns[..n])
 }
 
 #[unsafe(no_mangle)]
@@ -143,7 +171,13 @@ pub extern "C" fn fast_raised_plain(input: &Request, out: &mut MaybeUninit<Ramps
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], tries: &mut u32) -> u32 {
-    plain_group::plan_group_raised(joints, out, tries)
+    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
+    let n = joints.len();
+    if (n > 16) | (out.len() != n) {
+        return why::INPUT;
+    }
+    let code = plain_group::plan_group_raised(joints, &mut turns[..n], tries);
+    if code == why::DONE { ramps(joints, &turns, out) } else { code }
 }
 
 #[unsafe(no_mangle)]
