@@ -21,14 +21,14 @@ UNIT = F(1, 2**53)
 MOST_REFUSED = 0.001
 BITS = {"lasts": 1, "joins": 2, "lands": 4, "keeps": 8}
 LONG = 8
-# Requests with their answers, which the check has to admit: from rest to rest with and without a time at the limit, down, already
+# Requests, their answers and whether the check admits these with the first ramp up and down: from rest to rest with and without a time at the limit, down, already
 # there, and already there at a speed whose allowed errors are too small to compute with.
 RIGHT = (
-    ((0.0, 0.0, 1.0, 0.0, 2.0, 1.0), (2.0, 1.0, 1.0, 0.0, 1.0)),
-    ((0.0, 0.0, 8.0, 0.0, 2.0, 1.0), (6.0, 2.0, 2.0, 2.0, 2.0)),
-    ((1.0, 0.0, 0.0, 0.0, 2.0, 1.0), (2.0, -1.0, 1.0, 0.0, 1.0)),
-    ((0.0, 0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 0.0, 0.0)),
-    ((0.0, 2.0**-199, 0.0, 2.0**-199, 1.0, 1.0), (0.0, 2.0**-199, 0.0, 0.0, 0.0)),
+    ((0.0, 0.0, 1.0, 0.0, 2.0, 1.0), (2.0, 1.0, 1.0, 0.0, 1.0), [True, False]),
+    ((0.0, 0.0, 8.0, 0.0, 2.0, 1.0), (6.0, 2.0, 2.0, 2.0, 2.0), [True, False]),
+    ((1.0, 0.0, 0.0, 0.0, 2.0, 1.0), (2.0, -1.0, 1.0, 0.0, 1.0), [False, True]),
+    ((0.0, 0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 0.0, 0.0), [True, True]),
+    ((0.0, 2.0**-199, 0.0, 2.0**-199, 1.0, 1.0), (0.0, 2.0**-199, 0.0, 0.0, 0.0), [True, True]),
 )
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
 
@@ -165,11 +165,11 @@ def main():
             failed = True
             print("a kept wrong answer is not refused by", clause, given, answer, said)
 
-    for given, answer in RIGHT:
+    for given, answer, admitted in RIGHT:
         q, r = request(*given), Ramps(*answer)
-        if clauses(q, r) or not any(admits(library, q, r)):
+        if clauses(q, r) or admits(library, q, r) != admitted:
             failed = True
-            print("the check refuses a right answer", given, answer)
+            print("the check says", admits(library, q, r), "to a right answer", given, answer)
 
     for kind in KINDS:
         long = 0
@@ -178,8 +178,9 @@ def main():
             given = fresh(rng, "through" if kind == "restarted" else kind)
             r = Ramps()
             if kind == "restarted":
-                while library.fast_plain(ctypes.byref(request(*given)), ctypes.byref(r)):
-                    given = fresh(rng, "through")
+                if library.fast_plain(ctypes.byref(request(*given)), ctypes.byref(r)):
+                    refused["start"] += 1
+                    continue
                 given = restarted(given, r, rng.uniform(0, r.time))
             q = request(*given)
             code = library.fast_plain(ctypes.byref(q), ctypes.byref(r))
@@ -193,7 +194,7 @@ def main():
                 wrong[clause] += 1
             if library.fast_judge_plain(ctypes.byref(q), ctypes.byref(r)):
                 wrong["not judged alike"] += 1
-            if not any(admits(library, q, r)):
+            if not admits(library, q, r)[r.w - q.current.v < q.target.v - r.w]:
                 wrong["not admitted"] += 1
         asked = count - long
         share = sum(refused.values()) / max(asked, 1)
