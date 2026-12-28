@@ -68,26 +68,25 @@ fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
     if missing(v) { far } else { least(far, (2.0 * j * v + x * x + y * y).sqrt() * ROOM) }
 }
 
-// The limits that count for a start that is past them by no more than `check` lets pass: its own speed, the speed that is left without its
-// acceleration, and its own acceleration. A few words more, since the planner takes a start up to a hair less past its limits than that.
+// The limits that count for a start that is past them by no more than `check` lets pass: its own acceleration, its own speed, and the speed
+// that is left without its acceleration. That last one is rounded here, so where it counts the limit is a few words above it.
 #[total]
 pub fn wider(start: &State, l: &Limits) -> Limits {
-    let free = l.j_max.to_bits() == INFINITY;
-    let left = if free { start.v } else { start.v + start.a * start.a.abs() / (2.0 * l.j_max) };
-    let a_max = if free { l.a_max } else { holding(l.a_max, start.a.abs()) };
-    Limits { v_max: holding(l.v_max, most(start.v.abs(), left.abs())), a_max, ..*l }
-}
-
-// The limit y, or one a few words past x where x is next to y or past it.
-#[total]
-fn holding(y: f64, x: f64) -> f64 {
-    if x < y * 0.999999999999999 { y } else { up(most(x, y)) }
+    let speed = most(l.v_max, start.v.abs());
+    if l.j_max.to_bits() == INFINITY {
+        return Limits { v_max: speed, ..*l };
+    }
+    let left = (start.v + start.a * start.a.abs() / (2.0 * l.j_max)).abs();
+    let v_max = if left < speed * 0.999999999999999 { speed } else { up(most(speed, left)) };
+    Limits { v_max, a_max: most(l.a_max, start.a.abs()), ..*l }
 }
 
 #[total]
 fn up(x: f64) -> f64 {
     if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(16)) } else { x }
 }
+
+
 
 // Whether a limit is missing or in the range of the planner. Where another takes its place, nothing else looks at it.
 #[total]
