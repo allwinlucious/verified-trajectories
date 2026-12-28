@@ -385,10 +385,12 @@ fn lasting(s: &Sums, time: f64, b: f64, f: f64) -> Pair
 }
 
 /// The end errors of one row in twice the digits: the speed, and twice the way. b and f as in the row; it runs from its last
-/// phase to its first if `back`.
+/// phase to its first if `back`. Then the speed between the halves.
 #[inline(always)]
-fn misses(e: &Exact, q: &Row, sum: Pair, b: f64, f: f64, back: bool) -> (Pair, Pair) {
+fn misses(e: &Exact, q: &Row, sum: Pair, b: f64, f: f64, back: bool) -> (Pair, Pair, Pair) {
     let kind = kind(q);
+    // Of two holds of one length the first one of the motion is left, and here that is the second.
+    let kind = if back & (kind == 0) & (q.h <= q.k) { 2 } else { kind };
     let rest = subtract(sum, scale(two_sum(q.p, q.z), 2.0));
     let left = plus(rest, if kind == 1 { -(q.h + q.k) } else if kind == 0 { -q.k } else { -q.h });
     let h = if kind == 0 { left } else { Pair { high: q.h, low: 0.0 } };
@@ -402,7 +404,7 @@ fn misses(e: &Exact, q: &Row, sum: Pair, b: f64, f: f64, back: bool) -> (Pair, P
     let off = subtract(m, n);
     let cruise = if kind == 1 { left.high } else { 0.0 };
     let moved = if back { -off.high * (first.high + first.high + cruise - b - b) } else { off.high * (last.high + last.high + cruise + f + f) };
-    (off, plus(subtract(way, e.x2), moved))
+    (off, plus(subtract(way, e.x2), moved), if back { n } else { m })
 }
 
 /// Whether the row is one ramp of the whole jerk from b to f that has room in the time, exactly, and lasts it.
@@ -428,18 +430,17 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
-    let (speed, way) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f), v.b, v.f, v.back);
+    let (speed, way, top) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f), v.b, v.f, v.back);
     let (may, far) = room(s, span, 0.0);
     let whole = around(s, span);
     let a = follow(&row, v.l, v.r, v.b, v.f, span, whole, s.cap, s.speed.high);
     let alone = single(s, v, time, whole, &row) & (max(v.l, v.r) <= s.speed.high);
-    // A row that is read backwards goes through the speed of its second half, which `follow` does not compare with the limit.
-    let top = !v.back | (-speed.high <= by(5.684341886080802e-14, s.speed.high)); // 2^-44
+    let below = (top.high <= by(s.speed.high, 1.0000000000000284)) | (row.p <= 0.0) | (row.z <= 0.0);
     broken(
         (a.lasts | alone) & (q.time == time) & (q.apart == 0),
         speed.high.abs() <= may,
         way.high.abs() <= far,
-        ((a.keeps & top) | alone) & (q.mix == if v.down { 0.0 } else { 1.0 }),
+        ((a.keeps & below) | alone) & (q.mix == if v.down { 0.0 } else { 1.0 }),
     )
 }
 
@@ -452,8 +453,8 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
 {
     let up = View { back: false, ..view(s, false) };
     let down = View { back: false, ..view(s, true) };
-    let (v, x) = misses(&exact(s, &up), &q.high, lasting(s, time, s.a0, s.af), s.a0, s.af, false);
-    let (w, y) = misses(&exact(s, &down), &q.low, lasting(s, time, -s.a0, -s.af), -s.a0, -s.af, false);
+    let (v, x, _) = misses(&exact(s, &up), &q.high, lasting(s, time, s.a0, s.af), s.a0, s.af, false);
+    let (w, y, _) = misses(&exact(s, &down), &q.low, lasting(s, time, -s.a0, -s.af), -s.a0, -s.af, false);
     let (may, far) = room(s, span, 0.0);
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
