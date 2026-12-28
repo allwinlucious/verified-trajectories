@@ -17,8 +17,8 @@ from reals.Analysis.Rules use Uniform-mul
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_archimedean, ℝ_field
 from reals.Field.CompleteField use max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
-from reals.Field.FieldLaws use max-eq_left, max-eq_right, ≤_of_not-≤
-from reals.Solver.Order use square_nonneg, ≤-max_left, ≤-max_right
+from reals.Field.FieldLaws use max-eq_left, max-eq_right, ≤_antisymm, ≤_of_not-≤
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤-max_left, ≤-max_right
 from reals.Rational.Rat use ◌//◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -48,6 +48,12 @@ mod _ (u b f a : ℝ) where
   abbrev pub farthest_way : ℝ → ℝ
   farthest_way t =
       distance u b 𝟙 (peak t - b) + distance (climbed t) (peak t) 𝟘 (hold t) + distance (climbed t + peak t * hold t) (peak t) (neg 𝟙) (peak t - f)
+
+  -- The way to the peak p, held for h, and on to f.
+  abbrev pub way_over : (p h : ℝ) → ℝ
+  way_over p h =
+      let m = u + ½ * (p * p - b * b) in
+      distance u b 𝟙 (p - b) + distance m p 𝟘 h + distance (m + p * h) p (neg 𝟙) (p - f)
 
   -- The time is enough to get from b to f.
   abbrev pub Enough : ℝ → Type 0
@@ -160,3 +166,30 @@ mod _ (u b f a : ℝ) where
                  below s s0 sL))) in
         recast v a _ u b _ _ _ (farthest_way t) (fastest t) f t refl refl refl lasts
           (join v a _ _ u b M p (fastest t) f _ _ one two)
+
+  -- A peak and its hold are those of their time.
+  mod _ (p h t : ℝ) (pa : p ≤ a) (h0 : 𝟘 ≤ h) (full : a * h ≡ p * h) (time : t ≡ p - b + h + (p - f)) where
+
+    past_is : past t ≡ ½ * h
+    past_is = equal_by (h ≤ 𝟘) _ _
+        (λ none.
+          let e : h ≡ 𝟘 = ≤_antisymm _ _ none h0 in
+          max-eq_right ℝ _ _ (lin (pa & none & of_≡ time) (reify atom) unfold follows in tt) ∙ to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt))
+        (λ some.
+          let e : p ≡ a = ≤_antisymm _ _ pa (mul_cancel ℝ_algebra a p h some (lin (of_≡ full) (reify atom) unfold follows in tt)) in
+          max-eq_left ℝ _ _ (lin (h0 & of_≡ e & of_≡ time) (reify atom) unfold follows in tt) ∙ to_≡ (lin (of_≡ e & of_≡ time) (reify atom) unfold follows in tt))
+
+    pub peak_is : peak t ≡ p
+    peak_is = to_≡ (lin (of_≡ past_is & of_≡ time) (reify atom) unfold follows in tt)
+
+    pub hold_is : hold t ≡ h
+    hold_is = to_≡ (lin (of_≡ past_is) (reify atom) unfold follows in tt)
+
+    pub way_is : farthest_way t ≡ way_over p h
+    way_is = ap (λ y. way_over y (hold t)) peak_is ∙ ap (λ y. way_over p y) hold_is
+
+    pub speed_is : fastest t ≡ u + ½ * (p * p - b * b) + p * h + ½ * (p * p - f * f)
+    speed_is =
+        ring (reify atom) (unfold alike in tt)
+        ∙ ap (λ y. u + ½ * (y * y - b * b) + y * hold t + ½ * (y * y - f * f)) peak_is
+        ∙ ap (λ y. u + ½ * (p * p - b * b) + p * y + ½ * (p * p - f * f)) hold_is
