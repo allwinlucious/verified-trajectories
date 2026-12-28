@@ -1,0 +1,126 @@
+-- From floats to the numbers that the contracts speak of.
+from RattleGenerated.Prelude use ThisTarget
+mod Reads ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, cond, false, inl, inr, true
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use At, doubled, Gapped, Level-of, Marks, mass, Misses, Near, Side
+from Rattle.fast.specs.Lemmas.Levels use sized
+from Rattle.fast.types use one_check-Gap
+from Rattle.pairs.specs use power, Upto
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
+from Rattle.ramps.specs use size
+from RattleFloats.Proofs.FloatOps use eq_iff, le_iff, lt_iff, neg_val
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use of_abs_le, rat-add, rat-mul, rat-sub, rat_mono, rat_reflects
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as R
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-≤_of_<, ≤_of_<, ≤_of_not-≤, ≤_refl
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub opposite : (x : Float) → IsFinite x → IsFinite (F.neg x) × (val (F.neg x) ≡ Q.neg (val x))
+opposite = neg_val
+
+pub below : {a b : Float} → IsFinite a → IsFinite b → F.lt a b ≡ true → val a ≺ val b
+below A B is = (lt_iff _ _ A B).0 (subst T (sym is) tt)
+
+pub not_below : {a b : Float} → IsFinite a → IsFinite b → F.lt a b ≡ false → val b ≼ val a
+not_below A B is =
+    let no : ¬ (val _ ≺ val _) = λ less. subst T is ((lt_iff _ _ A B).1 less) in
+    R.lin no (reify R.atom) unfold R.follows in tt
+
+pub strict : (x y : ℚ) → x ≺ y → real y ≤ real x → ⊥
+strict x y less bad = less (rat_reflects y x bad)
+
+-- ---- What a miss says of its level
+
+half_size : (x : ℚ) → (x ≺ Q.𝟘 → real (size x) ≡ neg (real x)) × ((x ≺ Q.𝟘 → ⊥) → real (size x) ≡ real x)
+half_size x = elim (which (leb Q.𝟘 x)) [
+    | inl e ↦
+        (λ low. absurd (strict _ _ low (leb_true _ _ e)), λ _. ap (λ b. real (cond b x (Q.neg x))) e)
+    | inr e ↦
+        (λ _. ap (λ b. real (cond b x (Q.neg x))) e ∙ negq x,
+         λ high. absurd (high (R.lin (rat_less _ _ (leb_false _ _ e)) (reify R.atom) unfold R.follows in tt)))
+  ]
+  where
+    rat_less : (p q : ℚ) → real p < real q → p ≺ q
+    rat_less p q less bad = strict_real less (rat_mono _ _ bad)
+      where
+        strict_real : {u v : ℝ} → u < v → v ≤ u → ⊥
+        strict_real less = not-≤_of_< _ _ less
+
+mod _ (q : Ask) (σ : Side) (y : ℚ) (at-gap : Bool) (x : ℚ) (misses : Misses q σ y at-gap x) where
+
+  -- A target that is before the level's end.
+  pub beyond : x ≺ Q.𝟘 → (p h z k : ℝ) → Marks q σ y at-gap p h z k → real σ.x + rat (1 // 2) * real (size x) ≤ doubled σ p h z k 𝟘
+  beyond low p h z k marks =
+      let (n1, n2) = of_abs_le _ _ (misses.1 p h z k marks) in
+      lin (n1 & n2 & of_≡ ((half_size x).0 low)) (reify atom) unfold follows in tt
+
+  pub short : (x ≺ Q.𝟘 → ⊥) → (p h z k : ℝ) → Marks q σ y at-gap p h z k → doubled σ p h z k 𝟘 + rat (1 // 2) * real (size x) ≤ real σ.x
+  short high p h z k marks =
+      let (n1, n2) = of_abs_le _ _ (misses.1 p h z k marks) in
+      lin (n1 & n2 & of_≡ ((half_size x).1 high)) (reify atom) unfold follows in tt
+
+  pub apart : real (size x) ≤ 𝟘 → ⊥
+  apart = strict _ _ misses.0
+
+-- ---- The end of a gap
+
+pub record Ended (q : Ask) (σ : Side) (g : one_check-Gap) : Type 1 where
+  pub t : ℝ
+  pub t0 : 𝟘 ≤ t
+  pub square : t * t ≡ real σ.b * real σ.b - (real σ.r - real σ.l)
+  pub bp : real σ.b ≤ 𝟘 → ⊥
+  pub near : rat (2 // 1) * abs (real (val g.end) - t) ≤ real (val g.hair)
+  pub past : t ≤ real (val g.past)
+  pub most : real (val g.past) ≤ real σ.a
+  pub root : Near 49 (mass q) (σ.b ⊠ σ.b ⊟ (σ.r ⊟ σ.l)) (val g.end ⊠ val g.end)
+
+pub ended : (q : Ask) (σ : Side) (g : one_check-Gap) → Gapped q σ g → Q.𝟘 ≺ val g.end → Ended q σ g
+ended q σ g (_, inl (none, _)) some = absurd (some (R.lin none (reify R.atom) unfold R.follows in tt))
+ended q σ g (_, inr (_, bp, root, (t, t0, square, near, past, most))) some =
+    record {
+      t = t; t0 = t0; bp = strict _ _ bp; near = near; past = past; most = rat_mono _ _ most; root = root;
+      square = square ∙ rat-sub _ _ ∙ to_≡ (lin (of_≡ (rat-mul σ.b σ.b) & of_≡ (rat-sub σ.r σ.l)) (reify atom) unfold follows in tt);
+    }
+
+-- The levels at the two ends of a gap, where the first peak is b.
+mod _ (q : Ask) (σ : Side) (g : one_check-Gap) (e : Ended q σ g) (ba : real σ.b ≤ real σ.a) where
+
+  b0 : 𝟘 ≤ real σ.b
+  b0 = ≤_of_not-≤ _ _ e.bp
+
+  pub far_end : Level-of σ (real σ.b) 𝟘 e.t 𝟘
+  far_end =
+      (b0, ba, ≤_refl _, lin (e.t0 & b0 & ba) (reify atom) unfold follows in tt, lin (e.past & e.most) (reify atom) unfold follows in tt, ≤_refl _,
+        ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt),
+        to_≡ (lin (of_≡ e.square) (reify atom) unfold follows in tt))
+
+  pub near_end : Level-of σ (real σ.b) 𝟘 (neg e.t) 𝟘
+  near_end =
+      (b0, ba, ≤_refl _, lin (e.past & e.most) (reify atom) unfold follows in tt, lin (e.t0 & b0 & ba) (reify atom) unfold follows in tt, ≤_refl _,
+        ring (reify atom) (unfold alike in tt), ring (reify atom) (unfold alike in tt),
+        to_≡ (lin (of_≡ e.square) (reify atom) unfold follows in tt))
+
+  pub marks_far : 𝟘 ≤ real (val g.end) → Marks q σ (val g.end) true (real σ.b) 𝟘 e.t 𝟘
+  marks_far g0 = (far_end, refl, refl, refl, lin (e.t0 ✕ g0) (reify atom) unfold follows in tt, e.root)
+
+  pub marks_near : 𝟘 ≤ real (val g.end) → (y : ℚ) → y ≡ Q.neg (val g.end) → (p h z k : ℝ) → Level-of σ p h z k
+      → p ≡ real σ.b → h ≡ 𝟘 → k ≡ 𝟘 → z ≤ 𝟘 → Marks q σ y true p h z k
+  marks_near g0 y is p h z k L e1 e2 e3 z0 =
+      let g0' : 𝟘 ≤ neg (real y) = lin (g0 & of_≡ (ap real is) & of_≡ (negq (val g.end))) (reify atom) unfold follows in tt in
+      let z0' : 𝟘 ≤ neg z = lin z0 (reify atom) unfold follows in tt in
+      let turn : (val g.end ⊠ val g.end) ≡ y ⊠ y = subst (λ s. (val g.end ⊠ val g.end) ≡ s ⊠ s) (sym is) (R.ring (reify R.atom) (unfold R.alike in tt)) in
+      (L, e1, e2, e3, lin (z0' ✕ g0') (reify atom) unfold follows in tt, subst (Near 49 (mass q) (σ.b ⊠ σ.b ⊟ (σ.r ⊟ σ.l))) turn e.root)
