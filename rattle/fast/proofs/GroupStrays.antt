@@ -9,11 +9,16 @@ from Rattle.fast.crate.needs use
     group_check-strays-around-whole-requires-goal
 from Rattle.fast.crate.proofs.GroupBase use same_size
 from Rattle.fast.crate.proofs.GroupJoint use paced_by
-from Rattle.fast.crate.proofs.GroupTasks use loosen, span_bound
+from Rattle.fast.crate.proofs.GroupTasks use loosen, span_bound, weights
+from Rattle.fast.crate.proofs.GroupWay use nonneg
+from Rattle.fast.crate.proofs.PlainSide use grown, times
 from Rattle.fast.crate.proofs.PlainBase use both, plain, sizes, u
 from Rattle.fast.crate.proofs.PlainWords use Bound
 from Rattle.fast.specs use Fair, Holds, Is-time, Paced-by, Sound, Spans, Task-of
 from Rattle.fast.specs.GroupRow use Amount, Ample
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use mass
+use Rattle.ramps.specs as R
 from Rattle.fast.types use group_check-Task, level-Sums
 from Rattle.pairs.specs use Upto, part, power, size
 from RattleFloats.Ieee use Float
@@ -52,3 +57,99 @@ group-apart-strays-requires k =
 
 pub group_check-strays-around-whole-requires {𝓁} : group_check-strays-around-whole-requires-goal {𝓁}
 group_check-strays-around-whole-requires k = paced_around k.args.s.now k.args.span k.requires.0
+
+-- ---- The words of a task
+
+-- 2^-51 of the mass, and what the numbers of a task are in size.
+pub record Words (q : Ask) (span : ℚ) (t : group_check-Task) : Type 0 where
+  pub l : Bound (power 64) t.l
+  pub r : Bound (power 64) t.r
+  pub ul : Bound (power 64) t.ul
+  pub ur : Bound (power 64) t.ur
+  pub b : Upto 30 t.b
+  pub f : Upto 30 t.f
+  pub time : Upto 47 t.span
+  -- The ramps that are left and the span make up no more than the whole.
+  pub inside : size (val t.span) + size (val t.b) + size (val t.f) ≤ span + size q.b + size q.f + (9 // 4) * (u * (span + size q.b + size q.f))
+
+mass_top : (q : Ask) → Sound q → (mass q ≤ power 62) × (size (q.u * q.j) ≤ mass q) × (size (q.w * q.j) ≤ mass q)
+    × (size (q.u * q.j) + (1 // 2) * (size q.b * size q.b) ≤ mass q) × (size (q.w * q.j) + (1 // 2) * (size q.f * size q.f) ≤ mass q)
+mass_top q sound =
+    let ((_, v1), (_, a1), (j0, j1), _, _, _, _, _, u_in, w_in, b_in, f_in, _, _) = sound in
+    let w = weights q in
+    let J = plain q.j (lin j0 (reify atom) unfold follows in tt) in
+    let U = times q.u q.j (power 30) (power 30) (lin (same_size q.u & u_in & v1) (reify atom) unfold follows in tt) (lin (J & j1) (reify atom) unfold follows in tt) in
+    let W = times q.w q.j (power 30) (power 30) (lin (same_size q.w & w_in & v1) (reify atom) unfold follows in tt) (lin (J & j1) (reify atom) unfold follows in tt) in
+    let b1 : size q.b ≤ power 30 = lin (same_size q.b & b_in & a1) (reify atom) unfold follows in tt in
+    let f1 : size q.f ≤ power 30 = lin (same_size q.f & f_in & a1) (reify atom) unfold follows in tt in
+    let B = O.mul_mono₂ ℚ_algebra _ _ _ _ (nonneg q.b) (nonneg q.b) b1 b1 in
+    let F = O.mul_mono₂ ℚ_algebra _ _ _ _ (nonneg q.f) (nonneg q.f) f1 f1 in
+    let facts = w.mass_is & w.square_b & w.square_f & nonneg q.b ✕ nonneg q.b & nonneg q.f ✕ nonneg q.f & nonneg (q.u * q.j) & nonneg (q.w * q.j) in
+    (lin (facts & U & W & B & F) (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt,
+      lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt)
+
+-- A number next to one that is no larger than m.
+beside : (x y e m : ℚ) → R.size (x - y) ≤ e → size y ≤ m → size x ≤ m + e
+beside x y e m near top = lin (grown x y e (lin (same_size (x - y) & near) (reify atom) unfold follows in tt) & top) (reify atom) unfold follows in tt
+
+-- A speed with the half square of an acceleration.
+ramped : (U g h m : ℚ) → size U + (1 // 2) * h ≤ m → size g ≤ h → (size (U + (1 // 2) * g) ≤ m) × (size (U - (1 // 2) * g) ≤ m)
+ramped U g h m top small =
+    let facts = sizes U & sizes g & top & small in
+    (both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt), both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt))
+
+pub task_words : (o : ℚ) (q : Ask) (s : level-Sums) (time span : Float) (a : Bool) (t : group_check-Task) → Sound q → Holds o q s → Is-time time → Spans q time span
+    → Task-of s time span a t → Words q (val span) t
+task_words o q s time span false t sound holds is-time spans task =
+    let ((L, l), (R', r), (UL, ul), (UR, ur), (B, b-is), (F, f-is), _, _, (S, near)) = task o q sound holds is-time spans in
+    let (top, _, _, mU, mW) = mass_top q sound in
+    let (_, (_, a1), _, _, _, _, _, _, _, _, b_in, f_in, _, _) = sound in
+    let ((_, long), s0) = span_bound q time span sound is-time spans in
+    let U = q.u * q.j in
+    let W = q.w * q.j in
+    let bb = times q.b q.b _ _ (O.≤_refl ℚ_algebra _) (O.≤_refl ℚ_algebra _) in
+    let ff = times q.f q.f _ _ (O.≤_refl ℚ_algebra _) (O.≤_refl ℚ_algebra _) in
+    let (u1, u2) = ramped U (q.b * q.b) _ _ mU bb in
+    let (w1, w2) = ramped W (q.f * q.f) _ _ mW ff in
+    let same1 : neg (neg U - (1 // 2) * (neg q.b * neg q.b)) ≡ U + (1 // 2) * (q.b * q.b) = ring (reify atom) unfold alike in tt in
+    let same2 : neg (neg W - (1 // 2) * (neg q.f * neg q.f)) ≡ W + (1 // 2) * (q.f * q.f) = ring (reify atom) unfold alike in tt in
+    let wide : (x : Float) (y : ℚ) → IsFinite x → R.size (val x - y) ≤ part 51 * mass q → size y ≤ mass q → Bound (power 64) x = λ x y X near in-mass.
+      (X, lin (beside (val x) y _ _ near in-mass & top) (reify atom) unfold follows in tt) in
+    let bs = lin (ap size b-is & same_size q.b & b_in & a1) (reify atom) unfold follows in tt in
+    let fs = lin (ap size f-is & same_size q.f & f_in & a1) (reify atom) unfold follows in tt in
+    let sn = beside (val t.span) (val span) _ _ near (O.≤_refl ℚ_algebra _) in
+    let is = plain (val span) s0 in
+    let W0 = same_size q.b & same_size q.f in
+    record {
+      l = wide t.l _ L l u2; r = wide t.r _ R' r w2;
+      ul = wide t.ul _ UL ul (subst (λ y. size y ≤ mass q) (sym same1) u1); ur = wide t.ur _ UR ur (subst (λ y. size y ≤ mass q) (sym same2) w1);
+      b = (B, bs); f = (F, fs);
+      time = (S, lin (sn & is & long & W0 & b_in & f_in & a1 & nonneg q.b & nonneg q.f) (reify atom) unfold follows in tt);
+      inside = lin (sn & is & W0 & ap size b-is & ap size f-is) (reify atom) unfold follows in tt;
+    }
+task_words o q s time span true t sound holds is-time spans task =
+    let ((L, l), (R', r), (UL, ul), (UR, ur), (B, b-is), (F, f-is), _, _, (S, near)) = task o q sound holds is-time spans in
+    let (top, _, _, mU, mW) = mass_top q sound in
+    let (_, (_, a1), _, _, _, _, _, _, _, _, b_in, f_in, _, _) = sound in
+    let ((_, long), s0) = span_bound q time span sound is-time spans in
+    let U = q.u * q.j in
+    let W = q.w * q.j in
+    let bb = times q.b (R.size q.b) _ (size q.b) (O.≤_refl ℚ_algebra _) (lin (plain (R.size q.b) (lin (same_size q.b & nonneg q.b) (reify atom) unfold follows in tt) & same_size q.b) (reify atom) unfold follows in tt) in
+    let ff = times q.f (R.size q.f) _ (size q.f) (O.≤_refl ℚ_algebra _) (lin (plain (R.size q.f) (lin (same_size q.f & nonneg q.f) (reify atom) unfold follows in tt) & same_size q.f) (reify atom) unfold follows in tt) in
+    let (u1, _) = ramped U (q.b * R.size q.b) _ _ mU bb in
+    let (_, w2) = ramped W (q.f * R.size q.f) _ _ mW ff in
+    let wide : (x : Float) (y : ℚ) → IsFinite x → R.size (val x - y) ≤ part 51 * mass q → size y ≤ mass q → Bound (power 64) x = λ x y X near in-mass.
+      (X, lin (beside (val x) y _ _ near in-mass & top) (reify atom) unfold follows in tt) in
+    let none = plain 𝟘 (O.≤_refl ℚ_algebra 𝟘) in
+    let W0 = same_size q.b & same_size q.f in
+    let mid = val span - R.size q.b - R.size q.f in
+    let short : size mid ≤ val span + size q.b + size q.f =
+      both _ _ (lin (W0 & s0 & nonneg q.b & nonneg q.f) (reify atom) unfold follows in tt) (lin (W0 & s0 & nonneg q.b & nonneg q.f) (reify atom) unfold follows in tt) in
+    let sn = beside (val t.span) mid _ _ near short in
+    let is = plain (val span) s0 in
+    record {
+      l = wide t.l _ L l u1; r = wide t.r _ R' r w2; ul = wide t.ul _ UL ul u1; ur = wide t.ur _ UR ur w2;
+      b = (B, lin (ap size b-is & none) (reify atom) unfold follows in tt); f = (F, lin (ap size f-is & none) (reify atom) unfold follows in tt);
+      time = (S, lin (sn & is & long & W0 & b_in & f_in & a1 & nonneg q.b & nonneg q.f) (reify atom) unfold follows in tt);
+      inside = lin (sn & W0 & ap size b-is & ap size f-is & none) (reify atom) unfold follows in tt;
+    }
