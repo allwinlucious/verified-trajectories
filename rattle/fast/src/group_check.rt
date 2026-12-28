@@ -4,7 +4,7 @@
 //! least time, rounded up, or the end of a joint's wait. Each joint then follows a mix of two motions of that time.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::once::{by, double, halve, minus, plus as sum, size};
+use pairs::once::{by, double, halve, larger, minus, plus as sum, size, smaller};
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
@@ -85,25 +85,46 @@ pub fn middle(s: &Sums, span: f64) -> Task
     Task { l, r, ul: l, ur: r, b: 0.0, f: 0.0, x, y: -x, span: minus(minus(span, b), f) }
 }
 
+#[inline(always)]
+#[total]
+fn inverse(x: f64) -> f64
+    requires { specs.Measured x }
+    ensures near { specs.Inverse x result }
+{
+    1.0 / x
+}
+
+/// x, or 0 if that is below 0 or so small that a product of it might underflow.
+#[inline(always)]
+#[total]
+fn clear(x: f64) -> f64
+    requires { specs.IsFinite x }
+    ensures cleared { specs.Cleared x result }
+{
+    if x >= 1e-200 { x } else { 0.0 }
+}
+
 /// The acceleration in which the errors are counted: one that every motion to the target needs at least half of, or one at an end.
 #[inline(always)]
 #[total]
 pub fn needed(s: &Sums, span: f64) -> f64
+    requires { specs.Paced-by s.now span }
     ensures needs {
-        (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Spans q t span
+        (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Fair t → specs.Spans q t span
         → specs.IsFinite result × specs.Needs q (specs.val t) (specs.val result)
     }
 {
-    let ends = max(s.a0.abs(), s.af.abs());
+    let (u, w, d2) = (s.u.high, s.w.high, s.d2.high);
+    let ends = larger(size(s.a0), size(s.af));
     if !(span > 0.0) {
         return ends;
     }
-    let by = 1.0 / span;
-    let speeds = s.u.high.abs() + s.w.high.abs();
-    let turn = (s.w.high - s.u.high).abs() - 8.881784197001252e-16 * speeds;
-    let way = (s.d2.high - (s.u.high + s.w.high) * span).abs() - 8.881784197001252e-16 * (s.d2.high.abs() + speeds * span);
-    let most = max(1.9999999999 * turn * by, 3.9999999999 * way * by * by);
-    min(s.cap, max(ends, most))
+    let each = inverse(span);
+    let speeds = sum(size(u), size(w));
+    let turn = clear(minus(size(minus(w, u)), by(8.881784197001252e-16, speeds)));
+    let way = clear(minus(size(minus(d2, by(sum(u, w), span))), by(8.881784197001252e-16, sum(size(d2), by(speeds, span)))));
+    let most = larger(by(by(1.9999999999, turn), each), by(by(by(3.9999999999, way), each), each));
+    smaller(s.cap, larger(ends, most))
 }
 
 /// What a row from the speed l to r does.
@@ -154,7 +175,9 @@ const SMALL: f64 = 1.1368683772161603e-13; // 2^-43
 
 /// The errors that the table allows: of the speed, and of twice the way. `lost`: how long the end's speed error goes on.
 #[inline(always)]
-fn room(s: &Sums, span: f64, lost: f64) -> (f64, f64) {
+fn room(s: &Sums, span: f64, lost: f64) -> (f64, f64)
+    requires { specs.Paced-by s.now span }
+{
     let slack = needed(s, span) * span;
     let speed = s.speed.high;
     let ends = s.u.high.abs() + s.w.high.abs();
@@ -172,6 +195,7 @@ fn mixes(q: &Move) -> bool {
 #[inline(always)]
 pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
     where l >= 1, logic l
+    requires { specs.Paced-by s.now span }
     ensures drives { result ≡ 0 → specs.Task-of s.now time span (specs.apart-of q.now) t.now → specs.Rides-by s.now time span q.now }
 {
     let speed = s.speed.high;
@@ -225,7 +249,7 @@ fn single(s: &Sums, v: &View, time: f64, q: &Row) -> bool {
 #[inline(never)]
 pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move) -> u32
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now }
+    requires { specs.Seen s.now v.now × specs.Paced-by s.now span }
     ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
@@ -244,7 +268,7 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
 #[inline(never)]
 pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
     where l >= 1, logic l
-    requires { specs.Held s.now }
+    requires { specs.Paced-by s.now span }
     ensures drives { result ≡ 0 → specs.Task-of s.now time span false t.now → specs.Rides-by s.now time span q.now }
 {
     let up = View { back: false, ..view(s, false) };
