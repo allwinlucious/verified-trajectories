@@ -7,6 +7,7 @@ use ramps::nat::{
     D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, lead, minus, minus_counted, plus, sub, times, times_counted,
 };
 
+use crate::checked;
 use crate::extended::{extended, frozen, opened};
 use crate::input::{Control, Error, Input};
 use crate::raise::{goes, raised, roomy, starts};
@@ -228,7 +229,7 @@ fn rounded_difference(x: f64, y: f64) -> u64 {
 
 // Position control without a jerk limit: the problem of velocity_state one derivative lower, with the speeds as its accelerations.
 #[total]
-fn position_plain<level l>(input: &Input) -> Result<Trajectory, Error>
+pub(crate) fn position_plain<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures row { specs.PositionPlain input.now result }
 {
@@ -263,7 +264,7 @@ fn position_plain<level l>(input: &Input) -> Result<Trajectory, Error>
 
 // Position control under a jerk limit.
 #[total]
-fn position_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
+pub(crate) fn position_jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures row { specs.PositionJerk input.now result }
 {
@@ -406,7 +407,7 @@ fn position_rest<level l>(input: &Input, m: u64, down: bool) -> Result<Trajector
 
 /// The fastest motion for this input, or why there is none. An answered motion, sampled at any time, stays within the limits
 /// and ends on the target (`Safe` in specs/Raise.antt). Where a start in motion misses a limit by its rounding, so that a target in
-/// motion could only be reached by a detour, the limits are raised by a hair, no further than it takes, a relative 2^-42 at most.
+/// motion could only be reached by a detour, the limits may be raised by a hair, a relative 2^-42 at most.
 /// Nothing is raised with a limit of zero, with a finite `v_max` above 999999999 in position control, or from a start that passes
 /// a limit by more than about 2.3e-13 of it, the speed that is left without the acceleration included. Nor is it under limits that differ
 /// by direction, for which `sides` has the solvers.
@@ -427,8 +428,9 @@ fn plan_even<level l>(input: &Input) -> Result<Trajectory, Error>
     ensures planned { Planned_even input.now result }
     ensures safe { Safe input.now result }
 {
-    let found = direct(input);
-    if !starts(input) || !goes(input) || !roomy(input) || frozen(input) {
+    let mut near = true;
+    let found = direct(input, &mut near);
+    if !near || !starts(input) || !goes(input) || !roomy(input) || frozen(input) {
         return found;
     }
     match found {
@@ -441,9 +443,10 @@ fn plan_even<level l>(input: &Input) -> Result<Trajectory, Error>
     }
 }
 
-// The motion that the solver for this input answers with, under the limits as given.
+// The motion that the solver for this input answers with, under the limits as given. `near` is cleared where that was found in floating point
+// and the target is not next to a jump of the least time, so that no raise can save a detour.
 #[total]
-pub(crate) fn direct<level l>(input: &Input) -> Result<Trajectory, Error>
+pub(crate) fn direct<level l>(input: &Input, near: &mut bool) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures planned { specs.Planned input.now result }
     ensures safe { specs.Safe input.now result }
@@ -452,13 +455,13 @@ pub(crate) fn direct<level l>(input: &Input) -> Result<Trajectory, Error>
         let mut tried = 0;
         opened(input, &mut tried)
     } else {
-        route(input)
+        route(input, near)
     }
 }
 
 // Chooses the solver, for limits that are usual, or one that is not served.
 #[total]
-fn route<level l>(input: &Input) -> Result<Trajectory, Error>
+fn route<level l>(input: &Input, near: &mut bool) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures planned { specs.PlannedFor false input.now result }
 {
@@ -487,12 +490,12 @@ fn route<level l>(input: &Input) -> Result<Trajectory, Error>
                 if resting && (m == 0 || m >= CUTOFF) && moves(m, down, pf, p0) {
                     position_trapezoid(input, m, down)
                 } else {
-                    position_plain(input)
+                    checked::plain(input, near)
                 }
             } else if still && resting && moves(m, down, pf, p0) {
                 position_rest(input, m, down)
             } else {
-                position_jerk(input)
+                checked::jerk(input, near)
             }
         }
     }

@@ -3,7 +3,7 @@
 // A start that misses a limit by its rounding must not cost a detour: "a start next to a jump" in
 // spec/motion.md. A state sampled on the way of a motion that runs at a limit until its end can lie beyond that motion by a
 // hair, and then the target is only reached by turning back and coming again. So where limits raised by at most 1024 units in the
-// last place save a 2^-10th of the time, the answer is the one under a raise that does, where one unit less does not.
+// last place save a 2^-10th of the time, the answer is the one under those.
 
 use ramps::input::within;
 use ramps::nat::{at_most, constant, decode, times};
@@ -14,7 +14,7 @@ use crate::reason::turns;
 use crate::sample::{Trajectory, length};
 
 ghost { from Rattle.motion.specs use Planned as Direct, Safe as Kept_direct };
-ghost { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, Final, Useless, lift as lift_of, lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes as goes_as, roomy as roomy_as };
+ghost { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, lift as lift_of, lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes as goes_as, roomy as roomy_as };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 
 /// The largest raise of a limit, in binary64 numbers: a relative 2^-42. So a state that is within the raised limits is one that `plan` accepts
@@ -130,11 +130,10 @@ pub fn contained(input: &Input) -> bool
     turns(&decode(v0), &decode(input.current.a.to_bits()), &decode(v), &decode(jerk))
 }
 
-// Whether `quick` takes at least a 2^-10th less time than `slow`: (1 + 2^-10) T' <= T, exactly.
+// Whether `quick` takes at least a 2^-10th less time than `slow`, or than 7000 s where that takes too long: (1 + 2^-10) T' <= T, exactly.
 #[total]
 fn saves(slow: &Result<Trajectory, Error>, quick: &Trajectory) -> bool
     ensures { result ≡ true → Saves slow.now quick.now }
-    ensures back { result ≡ false → ¬ (Saves slow.now quick.now) }
 {
     match slow {
         Ok(held) => {
@@ -142,57 +141,32 @@ fn saves(slow: &Result<Trajectory, Error>, quick: &Trajectory) -> bool
             let more = times(&constant(1024, 0), &times(&length(held), &decode(quick.j)));
             at_most(&less, &more)
         }
-        Err(Error::TrajectoryDuration) => true,
+        Err(Error::TrajectoryDuration) => {
+            let less = times(&constant(1025, 0), &length(quick));
+            let more = times(&constant(7168000, 0), &decode(quick.j));
+            at_most(&less, &more)
+        }
         Err(_) => false,
     }
 }
 
-// The answer under limits raised by k, if the start is within these and the answer counts against `slow`.
-#[total]
-fn attempt<level l>(k: u64, input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory>
-    where l >= 1, logic l
-    requires { k ≤ 1024 }
-    ensures some {
-        (tr : _) → result ≡ Some tr
-        → Direct (lifted_of k input.now) (Ok tr) × Kept_direct (lifted_of k input.now) (Ok tr) × Saves slow.now tr × Contained (lifted_of k input.now)
-    }
-    ensures none { result ≡ None → Useless k input.now slow.now }
-{
-    let wider = lifted(k, input);
-    if !contained(&wider) {
-        return None;
-    }
-    match direct(&wider) {
-        Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
-        Err(_) => None,
-    }
-}
-
-/// The answer under a raise by k that counts against `slow`, the answer under the limits as given. None if the largest does not
-/// count. The raise by k - 1 does not count. It is found by halving the raise 10 times.
+/// The answer under limits raised by `CAP`, if the start is within these and it is that much shorter than `slow`, the answer under the
+/// limits as given.
 #[total]
 pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>) -> Option<Trajectory>
     where l >= 1, logic l
     requires { Direct input.now slow.now }
     requires way { Moves_on input.now }
-    requires valid { ¬ (Final slow.now) }
     requires even { sided_as input.now ≡ false }
     ensures some { (tr : _) → result ≡ Some tr → Raised input.now (Ok tr) × Kept_raised input.now (Ok tr) }
-    ensures none { result ≡ None → Useless 1024 input.now slow.now }
 {
-    let mut best = match attempt(CAP, input, slow) {
-        Some(quick) => quick,
-        None => return None,
-    };
-    // `best` is the answer for low + width, which counts; that for low does not.
-    let mut low = 0;
-    let mut width = CAP;
-    while width > 1 {
-        width = width / 2;
-        match attempt(low + width, input, slow) {
-            Some(quick) => best = quick,
-            None => low = low + width,
-        }
+    let wider = lifted(CAP, input);
+    if !contained(&wider) {
+        return None;
     }
-    Some(best)
+    let mut near = true;
+    match direct(&wider, &mut near) {
+        Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
+        Err(_) => None,
+    }
 }

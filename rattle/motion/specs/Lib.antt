@@ -34,8 +34,13 @@ from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDur
 from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, Exact as VelocityStateExact, Bounds, SafeAt, FastestAt, RefusedAt, WordsAt as PlainWords
 from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
 from Rattle.ramps.specs use scale, Jump, Rounding
-from Rattle.position_jerk_general.specs use AnswerBetween, FindsBetween, Words, between, jumps
+from Rattle.position_jerk_general.specs use AnswerBetween, FindsBetween, Words, between
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
+from Rattle.position_jerk_general.specs use Rest as Admitted
+from Rattle.fast.specs.Clause use Ask, Right
+from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Right
+from Rattle.fast.specs.Way use Near-speed
+from Rattle.fast.types use plain_check-Ramps
 from Rattle.position.specs use Between
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
@@ -634,8 +639,49 @@ PositionRest i m down (Err InvalidInput) = RestSolved i m (Err RBad)
 PositionRest i m down (Err TrajectoryDuration) = RestSolved i m (Err RLong)
 PositionRest i m down (Err _) = Lift ⊥
 
+-- ---- The answer that was found in floating point and checked. It is the motion that no other to the target's speed and acceleration
+-- beats, wherever that ends, if it lands on the target up to the errors of the table; else the fastest one to the target. A request
+-- that the check doesn't take has no such answer, and then the solvers above answer.
+
+-- The request, with the limits that count.
+abbrev pub jerk-ask : input-Input → ℕ → ℕ → Ask
+jerk-ask i speed acc = record {
+  d = displacement i;
+  u = value (to_bits i.current.v); b = value (to_bits i.current.a);
+  w = value (to_bits i.target.v); f = value (to_bits i.target.a);
+  v = value speed; a = value acc; j = value (to_bits i.limits.j_max);
+}
+
+abbrev pub QuickJerk : input-Input → Result sample-Trajectory input-Error → Type 1
+QuickJerk i (Ok tr) =
+    PositionJerkAsked i
+    × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc
+       × ((down : Bool) × (p : ℕ) × (z : ℕ) × (h : ℕ) × (k : ℕ) × (c : ℕ)
+          × (Finite (to_bits i.current.p) × Finite (to_bits i.target.p)
+             × Admitted (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max))
+          × Right (scale (to_bits i.current.p) (to_bits i.target.p)) (jerk-ask i speed acc) (down, (p, z, h, k, c))
+          × Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+              (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c))
+QuickJerk i (Err _) = Lift ⊥
+
+abbrev pub plain-ask : input-Input → ℕ → Plain-Ask
+plain-ask i cap = record {
+  d = displacement i; u = value (to_bits i.current.v); w = value (to_bits i.target.v);
+  v = value cap; a = value (to_bits i.limits.a_max);
+}
+
+-- q holds the three times and the speed between the ramps. Its end speed is off by a share of the limit itself.
+abbrev pub QuickPlain : input-Input → Result sample-Trajectory input-Error → Type 1
+QuickPlain i (Ok tr) =
+    (cap : ℕ) × PositionAsked i cap
+    × ((q : plain_check-Ramps) × (down : Bool) × (T (fits binary64 q.t1) × T (fits binary64 q.t2) × T (fits binary64 q.t3))
+       × Plain-Right (plain-ask i cap) down q × Near-speed (plain-ask i cap) down q
+       × Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
+           (to_bits i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0 0)
+QuickPlain i (Err _) = Lift ⊥
+
 -- ---- What `plan` answers. The control and the jerk limit choose the contract; where a
--- special solver covers the input, its answer is one of the alternatives.
+-- special solver covers the input, or the check of the planner in floating point takes it, that answer is one of the alternatives.
 
 abbrev pub AtRest : input-Input → Type 0
 AtRest i = Zero (to_bits i.current.v) × Zero (to_bits i.target.v) × Zero (to_bits i.target.a)
@@ -663,8 +709,8 @@ OverRest i r =
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r = VelocityPlain i r
 PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwept i r)
-PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (OverTrapezoid i r)
-PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (OverRest i r)
+PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (◌⊎◌ {1, 1} (OverTrapezoid i r) (QuickPlain i r))
+PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (QuickJerk i r))
 
 -- ---- Infinite and zero limits.
 
@@ -1055,10 +1101,9 @@ PlainCounts i e =
     Counts (Jump (displacement i) e (v-start i) (v-target i) (a-limit i)) (displacement i) e
         (scale (to_bits i.current.p) (to_bits i.target.p))
 
-abbrev pub GeneralCounts : input-Input → ℚ → ℚ → Type 0
-GeneralCounts i acc e =
-    Counts (jumps (displacement i) e (v-start i) (a-start i) (v-target i) (a-target i) acc (j-limit i) ≡ true) (displacement i) e
-        (scale (to_bits i.current.p) (to_bits i.target.p))
+-- Here the motion need not be next to a jump: the shortest motion of all counts wherever it ends that near to the target.
+abbrev pub GeneralCounts : input-Input → ℚ → Type 0
+GeneralCounts i e = (e ≡ displacement i) ⊎ Rounding (displacement i) e (scale (to_bits i.current.p) (to_bits i.target.p))
 
 -- ---- What each route keeps to, under its solver's own tolerances. Those that are relative to a limit say nothing of
 -- a small move: a motion that stands still would meet them. So each route also says what it misses next to its own size, off the start
@@ -1118,7 +1163,7 @@ GeneralKeeps i tr =
     × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) (value speed ⊠ (1 // (2 ^ 43)))
     × Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
         → Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ value speed ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
-    × ((e : ℚ) × GeneralCounts i (value acc) e
+    × ((e : ℚ) × GeneralCounts i e
        × ((u : ℚ) → j-limit i ⊠ u ≡ unity
           → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
             × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))))

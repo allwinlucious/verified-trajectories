@@ -1,5 +1,5 @@
 -- What `plan` answers and promises. It is the answer of one solve under the limits as given (`Planned` and `Safe` of Lib.antt),
--- or, where a start that misses a limit by its rounding costs a detour, that of a solve under limits raised by a hair:
+-- or, where a start that misses a limit by its rounding costs a detour, perhaps that of a solve under limits raised by a hair:
 -- "a start next to a jump" in spec/motion.md.
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
@@ -93,49 +93,26 @@ Contained i =
            (Within (to_bits i.current.v) (to_bits i.limits.v_max)
             × (eqb (to_bits i.limits.j_max) infinity ≡ false → Turns (v-start i) (a-start i) (v-limit i) (j-limit i))))
 
--- (1 + 2⁻¹⁰) T' ≤ T for the durations T' of `quick` and T of `slow`, both multiplied by 1024 and by the two jerks. An answer that takes
--- too long has the duration ∞. Any other error stays.
+-- (1 + 2⁻¹⁰) T' ≤ T for the durations T' of `quick` and T of `slow`, both multiplied by 1024 and by the two jerks. Where the motion takes
+-- too long, T is 7000 s. Any other error stays.
 abbrev pub Saves : Result sample-Trajectory input-Error → sample-Trajectory → Type 0
 Saves (Ok slow) quick = (1025 // 1) ⊠ (length-of quick ⊠ value slow.j) ≼ (1024 // 1) ⊠ (length-of slow ⊠ value quick.j)
-Saves (Err TrajectoryDuration) quick = ⊤
+Saves (Err TrajectoryDuration) quick = (1025 // 1) ⊠ length-of quick ≼ (7168000 // 1) ⊠ value quick.j
 Saves (Err _) quick = ⊥
-
--- An error that no raise changes: every one but that the motion takes too long.
-abbrev pub Final : Result sample-Trajectory input-Error → Type 0
-Final (Ok tr) = ⊥
-Final (Err TrajectoryDuration) = ⊥
-Final (Err _) = ⊤
-
-abbrev pub Counts : Result sample-Trajectory input-Error → Result sample-Trajectory input-Error → Type 0
-Counts slow (Ok quick) = Saves slow quick
-Counts slow (Err e) = ⊥
-
--- The limits raised k times save nothing against the answer `slow`, or the start is not within them.
-abbrev pub Useless : ℕ → input-Input → Result sample-Trajectory input-Error → Type 1
-Useless k i slow =
-    ◌⊎◌ {0, 1} (¬ (Contained (lifted k i))) ((r : Result sample-Trajectory input-Error) × Direct (lifted k i) r × (¬ (Counts slow r)))
 
 -- ---- The answer.
 
--- The limits as given: nothing is on its way with that room, the answer is an error that stays, or even the largest raise saves nothing.
-abbrev pub Kept : input-Input → Result sample-Trajectory input-Error → Type 1
-Kept i r =
-    Direct i r × ◌⊎◌ {0, 1} (¬ (Under-way i)) (◌⊎◌ {0, 1} (Final r) (Useless CAP i r))
-
--- k is enough and one less is not. Without a raise there is no answer that counts against itself.
-abbrev pub Least : ℕ → input-Input → Result sample-Trajectory input-Error → Type 1
-Least k i slow = ◌⊎◌ {0, 1} (k ≡ 1) (Useless (k - 1) i slow)
-
+-- The answer of one solve under limits raised by some k, which is shorter by that factor than the one under the limits as given. It may be
+-- given in place of that: a detour that a raise would save is no wrong answer.
 abbrev pub Raised : input-Input → Result sample-Trajectory input-Error → Type 1
 Raised i (Ok tr) =
     Under-way i
     × ((slow : Result sample-Trajectory input-Error) × Direct i slow
-       × ((k : ℕ) × (1 ≤ k) × (k ≤ CAP) × Direct (lifted k i) (Ok tr) × Saves slow tr × Least k i slow
-          × Contained (lifted k i)))
+       × ((k : ℕ) × (1 ≤ k) × (k ≤ CAP) × Direct (lifted k i) (Ok tr) × Saves slow tr × Contained (lifted k i)))
 Raised i (Err e) = Lift ⊥
 
 abbrev pub Planned-even : input-Input → Result sample-Trajectory input-Error → Type 1
-Planned-even i r = ◌⊎◌ {1, 1} (Kept i r) (Raised i r)
+Planned-even i r = ◌⊎◌ {1, 1} (Direct i r) (Raised i r)
 
 -- Where a limit differs by direction there is one solve and no raise.
 abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1

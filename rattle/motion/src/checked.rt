@@ -1,0 +1,89 @@
+#![dialect(Rattle)]
+
+// One joint in position control in floating point, checked once (`rattle/fast`). Where the check takes no request or no answer, the exact
+// solvers of plan.rt answer.
+
+use fast::one_check::{Limits, State};
+use fast::way;
+
+use crate::input::{Error, Input};
+use crate::plan::{position_jerk, position_plain};
+use crate::sample::Trajectory;
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+
+const ONE: u64 = 4607182418800017408;
+// 999999999. A limit up to there is still below 1e9 when it counts as raised to a start past it.
+const ROOM: u64 = 4741671816358002688;
+
+// Position control under a jerk limit. `near` is cleared unless the target may be next to a jump of the least time.
+#[total]
+pub(crate) fn jerk<level l>(input: &Input, near: &mut bool) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    ensures row { specs.PlannedAt types.Position false input.now result }
+{
+    match try_jerk(input, near) {
+        Some(tr) => Ok(tr),
+        None => position_jerk(input),
+    }
+}
+
+// The same without a jerk limit.
+#[total]
+pub(crate) fn plain<level l>(input: &Input, near: &mut bool) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { to_bits input.now.limits.j_max ≡ 9218868437227405312 }
+    ensures row { specs.PlannedAt types.Position true input.now result }
+{
+    match try_plain(input, near) {
+        Some(tr) => Ok(tr),
+        None => position_plain(input),
+    }
+}
+
+#[total]
+fn try_jerk<level l>(input: &Input, near: &mut bool) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures row { (tr : _) → result ≡ Some tr → specs.QuickJerk input.now (Ok tr) }
+{
+    if input.limits.v_max.to_bits() > ROOM || input.limits.a_max.to_bits() > ROOM {
+        return None;
+    }
+    let start = State { p: input.current.p, v: input.current.v, a: input.current.a };
+    let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
+    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: input.limits.j_max, v_min: 0.0, a_min: 0.0 };
+    let Some(q) = way::jerk(&start, &target, &limits) else {
+        return None;
+    };
+    *near = q.near;
+    let flip: u32 = if q.down { 1 } else { 0 };
+    Some(Trajectory {
+        row: 3, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: input.current.a.to_bits(),
+        pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
+        w0: q.words.p.to_bits(), w1: q.words.z.to_bits(), w2: q.words.h.to_bits(), w3: q.words.k.to_bits(), w4: q.words.c.to_bits(),
+    })
+}
+
+#[total]
+fn try_plain<level l>(input: &Input, near: &mut bool) -> Option<Trajectory>
+    where l >= 1, logic l
+    requires { to_bits input.now.limits.j_max ≡ 9218868437227405312 }
+    ensures row { (tr : _) → result ≡ Some tr → specs.QuickPlain input.now (Ok tr) }
+{
+    if input.limits.v_max.to_bits() > ROOM {
+        return None;
+    }
+    let start = State { p: input.current.p, v: input.current.v, a: input.current.a };
+    let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
+    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: input.limits.j_max, v_min: 0.0, a_min: 0.0 };
+    let Some(q) = way::plain(&start, &target, &limits) else {
+        return None;
+    };
+    *near = q.near;
+    let flip: u32 = if q.down { 1 } else { 0 };
+    Some(Trajectory {
+        row: 2, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: 0,
+        pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: input.target.a.to_bits(), j: ONE, lim: input.limits.a_max.to_bits(),
+        w0: q.words.t1.to_bits(), w1: q.words.t2.to_bits(), w2: q.words.t3.to_bits(), w3: 0, w4: 0,
+    })
+}
