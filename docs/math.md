@@ -499,6 +499,14 @@ that starts and ends at `v_max` and has to be at `d(t) = v_max t` does so at eve
 `search` (the least time of the list is the least time of all motions), `listed_finite`, `exists_least`, `crest_unique`,
 `trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). No program uses it yet.
 
+**From a later duration on.** If no motion of the duration `o` ends in the window, the least duration after `o` at which one does is on
+the list too. So a joint that waits for others takes its next possible time from the same list. Go back from a duration at which a
+motion ends in the window. As long as none of the four does, motion 3 ends beyond the far bound or too fast, with a motion to `w2` beyond the
+near bound, and motion 4 the other way round. If that is still so at `o`, some motion of the duration `o` ends in the window.
+Proved in AnTT for one axis with a jerk limit, equal limits in both directions and bounds that are straight lines:
+`Listed` and `Listed-from` in [`Listed`](../rattle/fast/specs/Goals/Listed.antt), the first being the statement of `search`. The
+durations at which motions 1 to 4 reach the window are found there by halving an interval, so the numbers of the window are rational.
+
 ## 4. Where the least time jumps
 
 Fix the end states and move the target. `T*(D)` is the time of the first level that reaches `D`. So it can jump only at
