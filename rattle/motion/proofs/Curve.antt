@@ -1,0 +1,1401 @@
+-- The quick sample with a jerk limit: src/curve.rt.
+from RattleGenerated.Prelude use ThisTarget
+mod Curve ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use eqb, ◌↔◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from Rattle.motion.crate.needs use
+    curve-advance-add-2-requires-goal, curve-advance-add-3-requires-goal, curve-advance-add-both-requires-goal,
+    curve-advance-add-requires-goal, curve-advance-add-slope-requires-goal, curve-advance-multiply-2-requires-goal,
+    curve-advance-multiply-3-requires-goal, curve-advance-multiply-requires-goal, curve-advance-returns-goal,
+    curve-advance-thrice-requires-goal, curve-after-add-requires-goal, curve-after-held-2-requires-goal, curve-after-held-requires-goal,
+    curve-after-held-then-not-moved-requires-goal, curve-after-held-then-row-eq4-requires-goal, curve-after-over-2-requires-goal,
+    curve-after-over-past-requires-goal, curve-after-over-requires-goal, curve-after-plus-line-requires-goal,
+    curve-after-reach-2-requires-goal, curve-after-reach-far-requires-goal, curve-after-reach-requires-goal, curve-after-returns-goal,
+    curve-after-returns-then-not-moved-clause-rests-goal, curve-after-returns-then-not-moved-goal,
+    curve-after-returns-then-not-t-gt0-clause-rests-goal, curve-after-returns-then-not-t-gt0-goal,
+    curve-after-returns-then-row-eq4-clause-rests-goal, curve-after-returns-then-row-eq4-goal, curve-after-sixth-requires-goal,
+    curve-after-size-whole-requires-goal, curve-after-times-requires-goal, curve-general-difference_of-requires-goal,
+    curve-general-difference_of-then-flip-eq1-requires-goal, curve-general-returns-goal, curve-general-returns-then-i-eq0-goal,
+    curve-general-returns-then-i-eq1-goal, curve-general-returns-then-i-eq2-goal, curve-general-returns-then-i-eq3-2-goal,
+    curve-general-returns-then-i-eq3-goal, curve-general-returns-then-i-eq4-2-goal, curve-general-returns-then-i-eq4-goal,
+    curve-general-sum_of-else-cruises-requires-goal, curve-general-sum_of-else-flip-eq1-requires-goal, curve-general-sum_of-requires-goal,
+    curve-lasting-returns-clause-empty-goal, curve-lasting-returns-clause-near-goal, curve-lasting-times-requires-goal,
+    curve-lasts-plus-requires-goal, curve-lasts-returns-goal, curve-lasts-returns-then-row-eq1-goal, curve-lasts-sum_of-requires-goal,
+    curve-none-returns-clause-len-goal, curve-ramp-lasting-requires-goal, curve-ramp-lasting-then-i-eq1-requires-goal,
+    curve-ramp-lasting-then-i-eq2-requires-goal, curve-ramp-returns-then-i-eq0-goal, curve-ramp-returns-then-i-eq1-goal,
+    curve-ramp-returns-then-i-eq2-goal, curve-reached-add-place-requires-goal, curve-reached-allowance-2-requires-goal,
+    curve-reached-allowance-3-requires-goal, curve-reached-allowance-requires-goal, curve-reached-doubled-requires-goal,
+    curve-reached-over-2-requires-goal, curve-reached-over-3-requires-goal, curve-reached-over-requires-goal,
+    curve-reached-plus-line-requires-goal, curve-reached-plus-speed-requires-goal, curve-reached-reach-far-requires-goal,
+    curve-reached-reach-fast-requires-goal, curve-reached-reach-push-requires-goal, curve-reached-returns-goal,
+    curve-reached-sixth-requires-goal, curve-reached-times-requires-goal, curve-reaching-returns-clause-empty-goal,
+    curve-swept-difference_of-requires-goal, curve-swept-doubled-requires-goal, curve-swept-lasting-requires-goal,
+    curve-swept-lasting-then-i-eq2-requires-goal, curve-swept-returns-then-i-eq0-goal, curve-swept-returns-then-i-eq1-goal,
+    curve-swept-returns-then-i-eq2-goal, curve-swept-times-requires-goal, curve-symmetric-lasting-2-requires-goal,
+    curve-symmetric-lasting-requires-goal, curve-symmetric-lasting-then-i-eq1-requires-goal,
+    curve-symmetric-lasting-then-i-eq3-requires-goal, curve-symmetric-lasting-then-i-eq5-requires-goal, curve-symmetric-returns-goal,
+    curve-symmetric-returns-then-i-eq1-goal, curve-symmetric-returns-then-i-eq2-goal, curve-symmetric-returns-then-i-eq3-goal,
+    curve-symmetric-returns-then-i-eq5-goal, curve-turned-add-requires-goal, curve-turned-add-then-jerk-eq2-requires-goal,
+    curve-turned-returns-clause-near-goal, curve-turned-returns-clause-within-goal
+from Rattle.motion.crate.proofs.Curving use
+    taken_by, bend_near, covered, line_near, past_near, positive_part, speed_near, taken, timed, turn_most, way_most, whole_most, shrunk,
+    faster_down, faster_not, faster_up, product_at, product_on, same', sum_at, sum_on, walked_on
+from Rattle.motion.crate.proofs.Settling use
+    based, bounded, float_within, nonneg_product, reached_in, square_within, stands_float, sum_within, times_within, told, wider,
+    wider_float, within_long
+from Rattle.motion.specs use
+    Forward, Phase, Toward, code, cruising, general_phase, jerking, joined, phase, ramp_phase, swept_phase, symmetric_phase, sign, signed,
+    value, velocity_row
+from Rattle.motion.crate.proofs.Enclosed use same
+from Rattle.motion.crate.proofs.Formed use is-row
+from Rattle.motion.crate.proofs.Quick use after, at_most, at_rest, less, loaded_in, not_less, none_is, nonneg_abs, not_after, single_float, zero_of
+from Rattle.motion.specs.Lemmas.Rounding use cancel
+from Rattle.motion.specs.Lemmas.Words use mono
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Quick use Based, Carries, Curve, Lasting, Phased, Placed, Rounds, Slight, Smooth, gone, passed_by
+from Rattle.motion.specs.Lemmas.Facts use differ, leb_no, leb_yes, to_path
+from Rattle.motion.types use curve-Leg, curve-Walk, input-State, sample-Trajectory
+from Rattle.pairs.specs use Close, Holding, Normal, OverNear, Pair, SumNear, ThriceNear, TimesNear, Upto, Within, exact, part, power
+from Rattle.pairs.specs.Lemmas.Holding use added, both, exactly, raised, size, sizes, times, triangle, undo
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from reals.Rational.Rat use abs, computes, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm
+use reals.Solver.Order as O
+use Prim.Native.Nat as N
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from RattleFloats.Value use IsFinite, val
+from std.Bool use Bool, cond, false, false≢true, true
+from native.Decide use ℕ_discrete
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some-ne-none
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One phase
+
+turned_within : (n : ℕ) (x r : Pair) → Normal r × (exact r ≡ neg (exact x)) → Within n x → Within n r
+turned_within n x r (normal, is) (_, small) = (normal, lin (ap abs is & O.abs-neg ℚ_algebra (exact x) & small) (reify atom) unfold follows in tt)
+
+at_least : (n m : ℕ) (x y : Pair) → x ≡ y → power n ≤ power m → Within n y → Within m x
+at_least n m x y is more small = subst (Within m) (sym is) (wider n m _ more small)
+
+-- The sizes of the steps.
+faster_within : (x l r : Pair) → Within 125 x → Within 125 l → SumNear (exact x) (exact l) r → Within 127 r
+faster_within x l r a b near = sum_within 127 _ _ (power 125) _ near a.1 b.1 (lin tt (reify atom) unfold follows in tt)
+
+pub curve-turned-add-requires {𝓁} : curve-turned-add-requires-goal {𝓁}
+curve-turned-add-requires k =
+    let (a, l) = k.requires in
+    (wider 125 998 _ (lin tt (reify atom) unfold follows in tt) a, wider 125 998 _ (lin tt (reify atom) unfold follows in tt) l)
+
+pub curve-turned-add-then-jerk-eq2-requires {𝓁} : curve-turned-add-then-jerk-eq2-requires-goal {𝓁}
+curve-turned-add-then-jerk-eq2-requires k =
+    let (a, l) = k.requires in
+    (wider 125 998 _ (lin tt (reify atom) unfold follows in tt) a,
+      wider 125 998 _ (lin tt (reify atom) unfold follows in tt) (turned_within 125 _ _ k.negative.ensures.number l))
+
+pub curve-turned-returns-clause-within {𝓁} : curve-turned-returns-clause-within-goal {𝓁}
+curve-turned-returns-clause-within k =
+    let (a, l) = k.requires in
+    elim k.if-jerk-eq1.branch [
+      | inl way ↦ subst (λ w. Within 127 w.at) (sym way.value-is) (faster_within _ _ _ a l way.add.ensures.near)
+      | inr way ↦ subst (λ w. Within 127 w.at) (sym way.value-is) (elim way.if-jerk-eq2.branch [
+          | inl two ↦ subst (λ w. Within 127 w.at) (sym two.value-is)
+              (faster_within _ _ _ a (turned_within 125 _ _ two.negative.ensures.number l) two.add-then-jerk-eq2.ensures.near)
+          | inr none ↦ subst (λ w. Within 127 w.at) (sym none.value-is) (wider 125 127 _ (lin tt (reify atom) unfold follows in tt) a)
+        ])
+    ]
+
+pub curve-turned-returns-clause-near {𝓁} : curve-turned-returns-clause-near-goal {𝓁}
+curve-turned-returns-clause-near k = λ E K G S X L paced l0 near length.
+    let e = E + K + part 99 in
+    let g = G + L in
+    let to : ℕ → ℚ = λ j. X + sign j * L in
+    elim k.if-jerk-eq1.branch [
+      | inl way ↦ subst (λ w. Carries e g w.at w.sure (to k.args.jerk)) (sym way.value-is)
+          (subst (λ j. Carries e g way.add.result.at way.add.result.sure (to j)) (sym way.if-jerk-eq1.is)
+            (faster_up E K G S L X _ _ _ _ _ _ paced l0 near length way.add.ensures.near way.add.ensures.sure))
+      | inr way ↦ subst (λ w. Carries e g w.at w.sure (to k.args.jerk)) (sym way.value-is) (elim way.if-jerk-eq2.branch [
+          | inl two ↦ subst (λ w. Carries e g w.at w.sure (to k.args.jerk)) (sym two.value-is)
+              (subst (λ j. Carries e g two.add-then-jerk-eq2.result.at two.add-then-jerk-eq2.result.sure (to j)) (sym two.if-jerk-eq2.is)
+                (faster_down E K G S L X _ _ _ _ _ _ _ _ paced l0 near length two.negative.ensures.number two.negative.ensures.flag
+                  two.add-then-jerk-eq2.ensures.near two.add-then-jerk-eq2.ensures.sure))
+          | inr none ↦
+              let still : sign k.args.jerk ≡ 𝟘 = rw (differ k.args.jerk 1 way.if-jerk-eq1.is, differ k.args.jerk 2 none.if-jerk-eq2.is) refl in
+              subst (λ w. Carries e g w.at w.sure (to k.args.jerk)) (sym none.value-is)
+                (subst (λ s. Carries e g k.args.a.at k.args.a.sure (X + s * L)) (sym still) (faster_not E K G S L X _ _ paced l0 near))
+        ])
+    ]
+
+tripled_within : (x r : Pair) → Within 250 x → ThriceNear x r → Within 254 r
+tripled_within x r (_, most) (normal, near) =
+    let is : exact r - exact x * nat 3 + exact x * nat 3 ≡ exact r = ring (reify atom) unfold alike in tt in
+    let three = O.abs_of_nonneg ℚ_algebra (nat 3) (lin tt (reify atom) unfold follows in tt) in
+    let size = times (exact x) (nat 3) _ (nat 3) most (lin three (reify atom) unfold follows in tt) in
+    (normal, lin (ap abs is & triangle (exact r - exact x * nat 3) (exact x * nat 3) & near & size) (reify atom) unfold follows in tt)
+
+pub curve-advance-add-both-requires {𝓁} : curve-advance-add-both-requires-goal {𝓁}
+curve-advance-add-both-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    (wider 127 998 _ (lin tt (reify atom) unfold follows in tt) new, wider 127 998 _ (lin tt (reify atom) unfold follows in tt) old)
+
+pub curve-advance-thrice-requires {𝓁} : curve-advance-thrice-requires-goal {𝓁}
+curve-advance-thrice-requires k =
+    let ((a, w, q), l) = k.requires in
+    wider 250 480 _ (lin tt (reify atom) unfold follows in tt) w
+
+pub curve-advance-add-requires {𝓁} : curve-advance-add-requires-goal {𝓁}
+curve-advance-add-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let both' = sum_within 129 _ _ (power 127) _ k.add-both.ensures.near new.1 old.1 (lin tt (reify atom) unfold follows in tt) in
+    (wider 129 998 _ (lin tt (reify atom) unfold follows in tt) both', wider 127 998 _ (lin tt (reify atom) unfold follows in tt) old)
+
+pub curve-advance-multiply-requires {𝓁} : curve-advance-multiply-requires-goal {𝓁}
+curve-advance-multiply-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let both' = sum_within 129 _ _ (power 127) _ k.add-both.ensures.near new.1 old.1 (lin tt (reify atom) unfold follows in tt) in
+    let all = sum_within 131 _ _ (power 129) _ k.add.ensures.near both'.1 (lin old.1 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    (length, wider 131 490 _ (lin tt (reify atom) unfold follows in tt) all)
+
+pub curve-advance-add-slope-requires {𝓁} : curve-advance-add-slope-requires-goal {𝓁}
+curve-advance-add-slope-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let both' = sum_within 129 _ _ (power 127) _ k.add-both.ensures.near new.1 old.1 (lin tt (reify atom) unfold follows in tt) in
+    let all = sum_within 131 _ _ (power 129) _ k.add.ensures.near both'.1 (lin old.1 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let short = at_least 125 125 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let ramp = square_within 258 _ _ _ _ _ k.multiply.ensures.near short.1 all.1 (lin tt (reify atom) unfold follows in tt) in
+    let three = tripled_within _ _ w k.thrice.ensures.near in
+    (wider 254 998 _ (lin tt (reify atom) unfold follows in tt) three, wider 258 998 _ (lin tt (reify atom) unfold follows in tt) ramp)
+
+pub curve-advance-multiply-2-requires {𝓁} : curve-advance-multiply-2-requires-goal {𝓁}
+curve-advance-multiply-2-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let both' = sum_within 129 _ _ (power 127) _ k.add-both.ensures.near new.1 old.1 (lin tt (reify atom) unfold follows in tt) in
+    (length, wider 129 490 _ (lin tt (reify atom) unfold follows in tt) both')
+
+pub curve-advance-add-2-requires {𝓁} : curve-advance-add-2-requires-goal {𝓁}
+curve-advance-add-2-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let both' = sum_within 129 _ _ (power 127) _ k.add-both.ensures.near new.1 old.1 (lin tt (reify atom) unfold follows in tt) in
+    let short = at_least 125 125 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let more = square_within 256 _ _ _ _ _ k.multiply-2.ensures.near short.1 both'.1 (lin tt (reify atom) unfold follows in tt) in
+    (wider 250 998 _ (lin tt (reify atom) unfold follows in tt) w, wider 256 998 _ (lin tt (reify atom) unfold follows in tt) more)
+
+pub curve-advance-multiply-3-requires {𝓁} : curve-advance-multiply-3-requires-goal {𝓁}
+curve-advance-multiply-3-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let both' = sum_within 129 _ _ (power 127) _ k.add-both.ensures.near new.1 old.1 (lin tt (reify atom) unfold follows in tt) in
+    let all = sum_within 131 _ _ (power 129) _ k.add.ensures.near both'.1 (lin old.1 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let short = at_least 125 125 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let ramp = square_within 258 _ _ _ _ _ k.multiply.ensures.near short.1 all.1 (lin tt (reify atom) unfold follows in tt) in
+    let three = tripled_within _ _ w k.thrice.ensures.near in
+    let slope = sum_within 260 _ _ (power 258) _ k.add-slope.ensures.near (lin three.1 (reify atom) unfold follows in tt) ramp.1 (lin tt (reify atom) unfold follows in tt) in
+    (length, wider 260 490 _ (lin tt (reify atom) unfold follows in tt) slope)
+
+pub curve-advance-add-3-requires {𝓁} : curve-advance-add-3-requires-goal {𝓁}
+curve-advance-add-3-requires k =
+    let ((a, w, q), l) = k.requires in
+    let next = k.turned-a.ensures.within in
+    let new = at_least 127 127 _ _ k.weaker.ensures.value.0 (lin tt (reify atom) unfold follows in tt) next in
+    let old = at_least 125 127 _ _ k.weaker-from.ensures.value.0 (lin tt (reify atom) unfold follows in tt) a in
+    let length = at_least 125 490 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let both' = sum_within 129 _ _ (power 127) _ k.add-both.ensures.near new.1 old.1 (lin tt (reify atom) unfold follows in tt) in
+    let all = sum_within 131 _ _ (power 129) _ k.add.ensures.near both'.1 (lin old.1 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+    let short = at_least 125 125 _ _ k.weaker-l.ensures.value.0 (lin tt (reify atom) unfold follows in tt) l in
+    let ramp = square_within 258 _ _ _ _ _ k.multiply.ensures.near short.1 all.1 (lin tt (reify atom) unfold follows in tt) in
+    let three = tripled_within _ _ w k.thrice.ensures.near in
+    let slope = sum_within 260 _ _ (power 258) _ k.add-slope.ensures.near (lin three.1 (reify atom) unfold follows in tt) ramp.1 (lin tt (reify atom) unfold follows in tt) in
+    let more = square_within 387 _ _ _ _ _ k.multiply-3.ensures.near short.1 slope.1 (lin tt (reify atom) unfold follows in tt) in
+    (wider 364 998 _ (lin tt (reify atom) unfold follows in tt) q, wider 387 998 _ (lin tt (reify atom) unfold follows in tt) more)
+
+pub curve-advance-returns {𝓁} : curve-advance-returns-goal {𝓁}
+curve-advance-returns k = λ E K G S X W Q L paced l0 walk length.
+    let y : curve-Walk = record { a = k.turned-a.result; twice = k.add-2.result; q = k.add-3.result; } in
+    let (l_at, l_on) = k.weaker-l.ensures.value in
+    let (x_at, x_on) = k.weaker-from.ensures.value in
+    let (a_at, a_on) = k.weaker.ensures.value in
+    let near = k.turned-a.ensures.near E K G S X L paced l0 walk.0 length in
+    walked_on E K G S L k.args.x y k.args.l.at k.args.l.sure (sign k.args.jerk) X W Q paced l0 walk length near
+      (record {
+        m = k.add-both.result.at; n = k.add.result.at; ln = k.multiply.result.at; w3 = k.thrice.result.at; slope = k.add-slope.result.at;
+        lm = k.multiply-2.result.at; lq = k.multiply-3.result.at;
+        ms = k.add-both.result.sure; ns = k.add.result.sure; lns = k.multiply.result.sure; w3s = k.thrice.result.sure; ss = k.add-slope.result.sure;
+        lms = k.multiply-2.result.sure; lqs = k.multiply-3.result.sure;
+        m_is = sum_at a_at x_at k.add-both.ensures.near; m_on = sum_on a_at x_at a_on x_on k.add-both.ensures.sure;
+        n_is = sum_at refl x_at k.add.ensures.near; n_on = sum_on refl x_at same' x_on k.add.ensures.sure;
+        ln_is = product_at l_at k.multiply.ensures.near; ln_on = product_on l_at l_on k.multiply.ensures.sure;
+        w3_is = k.thrice.ensures.near; w3_on = k.thrice.ensures.sure;
+        slope_is = k.add-slope.ensures.near; slope_on = k.add-slope.ensures.sure;
+        lm_is = product_at l_at k.multiply-2.ensures.near; lm_on = product_on l_at l_on k.multiply-2.ensures.sure;
+        lq_is = product_at l_at k.multiply-3.ensures.near; lq_on = product_on l_at l_on k.multiply-3.ensures.sure;
+        twice_is = k.add-2.ensures.near; twice_on = k.add-2.ensures.sure;
+        q_is = k.add-3.ensures.near; q_on = k.add-3.ensures.sure;
+      })
+
+-- ---- The phases
+
+-- The float x is the number of the word w.
+abbrev pub Read : Float → ℕ → Type 0
+Read x w = Upto 60 x × (val x ≡ value w)
+
+sixty : value 4877398396442247168 ≤ power 60
+unfolding computes
+sixty = tt
+
+least_sixty : part 60 ≤ value 4336966441157787648
+unfolding computes
+least_sixty = tt
+
+pub read : (x : Float) (w : ℕ) → x ≡ from_bits w → w <ℕ 2 ^ 64 → Slight w → Read x w
+read x w is fits low = loaded_in 60 4877398396442247168 sixty omega x w is fits low
+
+read_fits : (x : Float) (w : ℕ) → x ≡ from_bits w → T (F.fits binary64 x)
+read_fits x w is = subst (λ x. T (F.fits binary64 x)) (sym is) (of_bits-fits binary64 w)
+
+-- The jerk limit as a float.
+pub read_limit : (x : Float) (w : ℕ) → x ≡ from_bits w → 4336966441157787648 ≤ℕ w → w ≤ℕ 4877398396442247168 → Read x w × (part 60 ≤ value w)
+read_limit x w is low high =
+    let fits : w <ℕ 2 ^ 64 = omega only high in
+    let slight : w % 9223372036854775808 ≤ℕ 4877398396442247168 = omega only high in
+    let small : w <ℕ 2 ^ 63 = omega only high in
+    (read x w is fits slight, lin (least_sixty & mono 4336966441157787648 w low small) (reify atom) unfold follows in tt)
+
+phased : (tr : sample-Trajectory) (i : ℕ) (len : Pair) (sure : Bool) (jerk : ℕ) (empty : Bool) (l : ℚ) (code : ℕ) → phase tr i ≡ jerking l code
+    → Lasting l len sure → jerk ≡ code → (empty ≡ true → l ≡ 𝟘) → (velocity_row tr.row ≡ true → passed_by tr 7 ≡ 𝟘 → empty ≡ true)
+    → Phased tr i len sure jerk empty
+phased tr i len sure jerk empty l code is long j_is gone stays =
+    (subst (λ (p : Phase). Lasting p.0 len sure) (sym is) long, j_is ∙ sym (ap (λ (p : Phase). p.3) is), ap (λ (p : Phase). p.1) is,
+      λ e. ap (λ (p : Phase). p.0) is ∙ gone e, stays)
+
+-- A phase whose length is known without an error, where the place reached is not held.
+certain_phase : (tr : sample-Trajectory) (i : ℕ) (r : curve-Leg) (len : Pair) (l : ℚ) (jerk code : ℕ) → velocity_row tr.row ≡ false
+    → phase tr i ≡ jerking l code → r.len.at ≡ len → r.jerk ≡ jerk → (r.empty ≡ true → exact len ≡ 𝟘) → jerk ≡ code
+    → Normal len → exact len ≡ l → abs l ≤ power 122 → Phased tr i r.len.at r.len.sure r.jerk r.empty
+certain_phase tr i r len l jerk code row is len_is jerk_is gone code_is normal number most =
+    phased tr i r.len.at r.len.sure r.jerk r.empty l code is
+      (subst (λ x. Lasting l x r.len.sure) (sym len_is)
+        ((normal, both _ _ (lin (number & nonneg_abs l) (reify atom) unfold follows in tt) (lin (number & nonneg_abs l) (reify atom) unfold follows in tt), λ _. number),
+          most))
+      (jerk_is ∙ code_is) (λ e. sym number ∙ gone e) (λ yes'. absurd (false≢true (sym row ∙ yes')))
+
+pub curve-lasting-times-requires {𝓁} : curve-lasting-times-requires-goal {𝓁}
+curve-lasting-times-requires k =
+    let (w, j) = k.requires in
+    let (normal, is) = k.float.ensures.number in
+    ((normal, lin (ap abs is & w.1) (reify atom) unfold follows in tt), (j.0, lin j.1 (reify atom) unfold follows in tt))
+
+-- The product of a length and the jerk limit.
+long_by : (x : Pair) (j : Float) (r : Pair) (b d : Bool) (w J l : ℚ) → exact x ≡ w → val j ≡ J → l ≡ J * w → abs w ≤ power 62 → abs J ≤ power 60
+    → TimesNear x j r → (d ≡ true → (b ≡ true) × (exact r ≡ exact x * val j)) → Lasting l r d
+long_by x j r b d w J l w_is j_is l_is w_most j_most (normal, near) on =
+    let turn : w * J ≡ J * w = ring (reify atom) unfold alike in tt in
+    let same : exact x * val j ≡ l = ap₂ (λ a c. a * c) w_is j_is ∙ turn ∙ sym l_is in
+    let size : abs l ≤ power 60 * power 62 = subst (λ z. abs z ≤ power 60 * power 62) (sym l_is) (times J w _ _ j_most w_most) in
+    ((normal, subst (λ z. abs (exact r - z) ≤ part 100 * abs z + part 1000) same near, λ yes'. (on yes').1 ∙ same),
+      lin size (reify atom) unfold follows in tt)
+
+pub curve-lasting-returns-clause-near {𝓁} : curve-lasting-returns-clause-near-goal {𝓁}
+curve-lasting-returns-clause-near k =
+    let (w, j) = k.requires in
+    long_by _ _ _ _ _ _ _ _ k.float.ensures.number.1 refl refl (lin w.1 (reify atom) unfold follows in tt) j.1
+      k.times.ensures.near k.times.ensures.sure
+
+is_zero : (a : Float) → IsFinite a → val a ≡ 𝟘 → F.eq a (of_bits binary64 0) ≡ true
+is_zero a finite is = to_path _ ((eq_iff a _ finite tt).1 (is ∙ sym none_is))
+
+pub curve-lasting-returns-clause-empty {𝓁} : curve-lasting-returns-clause-empty-goal {𝓁}
+curve-lasting-returns-clause-empty k =
+    let (w, _) = k.requires in
+    (zero_of _ w.0, is_zero _ w.0)
+
+none_twice : 𝟘 + 𝟘 ≡ 𝟘
+none_twice = ring (reify atom) unfold alike in tt
+
+pub curve-reaching-returns-clause-empty {𝓁} : curve-reaching-returns-clause-empty-goal {𝓁}
+curve-reaching-returns-clause-empty k = λ gone. elim k.after-if-high-eq0.branch [
+  | inl way ↦
+      let (high, low, _) = k.requires in
+      let high_zero = zero_of _ (subst IsFinite (ap (λ (p : Pair). p.0) k.fields_of-len-at.is) high) way.if-high-eq0.is in
+      let low_zero = zero_of _ (subst IsFinite (ap (λ (p : Pair). p.1) k.fields_of-len-at.is) low) way.if-low-eq0.is in
+      ap exact k.fields_of-len-at.is ∙ ap₂ (λ x y. x + y) high_zero low_zero ∙ none_twice
+  | inr way ↦ absurd (false≢true (sym way.value-is ∙ gone))
+]
+
+pub curve-none-returns-clause-len {𝓁} : curve-none-returns-clause-len-goal {𝓁}
+curve-none-returns-clause-len k =
+    let (normal, is) = k.float.ensures.number in
+    let zero' = is ∙ none_is in
+    let up = nonneg_abs 𝟘 in
+    ((normal, both _ _ (lin (zero' & up) (reify atom) unfold follows in tt) (lin (zero' & up) (reify atom) unfold follows in tt), λ _. zero'),
+      lin (O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra _)) (reify atom) unfold follows in tt)
+
+-- ---- The phases of each row
+
+general_is : (tr : sample-Trajectory) (i n : ℕ) → tr.row ≡ 3 → i ≡ n → phase tr i ≡ general_phase tr n
+general_is tr i n row is = is-row tr 3 row i ∙ ap (general_phase tr) is
+
+-- A phase that a row does not have.
+no_phase : (tr : sample-Trajectory) (i : ℕ) (r : curve-Leg) → phase tr i ≡ jerking 𝟘 0 → Lasting 𝟘 r.len.at r.len.sure → r.jerk ≡ 0 → r.empty ≡ true
+    → Phased tr i r.len.at r.len.sure r.jerk r.empty
+no_phase tr i r is long jerk_is empty_is = phased tr i r.len.at r.len.sure r.jerk r.empty 𝟘 0 is long jerk_is (λ _. refl) (λ _ _. empty_is)
+
+past_six : (i n : ℕ) → i <ℕ 7 → ¬ (i ≡ 0) → ¬ (i ≡ 1) → ¬ (i ≡ 2) → ¬ (i ≡ 3) → ¬ (i ≡ 4) → n ≡ N.◌-◌ i 2 → ¬ (n ≡ 3) → ¬ (n ≡ 4) → ⊥
+past_six i n = grind
+
+last_two : (i : ℕ) → i <ℕ 7 → ¬ (i ≡ 0) → ¬ (i ≡ 1) → ¬ (i ≡ 2) → ¬ (i ≡ 3) → ¬ (i ≡ 4) → (i ≡ 5) ⊎ (i ≡ 6)
+last_two i small a b c d e = elim (ℕ_discrete i 5) [ | yes is ↦ inl is | no other ↦ inr (omega only (small, a, b, c, d, e, other)) ]
+
+-- The phases of the second half, with and without a cruise.
+abbrev halves : sample-Trajectory → ℕ → Phase
+halves tr n = cond (leb (value tr.w4) 𝟘) (joined tr n) (cruising tr n)
+
+general_joined : (tr : sample-Trajectory) (i n : ℕ) → general_phase tr n ≡ halves tr n → tr.row ≡ 3 → i ≡ n → leb (value tr.w4) 𝟘 ≡ true → phase tr i ≡ joined tr n
+general_joined tr i n half row is no' = general_is tr i n row is ∙ half ∙ ap (λ b. cond b (joined tr n) (cruising tr n)) no'
+
+general_cruising : (tr : sample-Trajectory) (i n : ℕ) → general_phase tr n ≡ halves tr n → tr.row ≡ 3 → i ≡ n → leb (value tr.w4) 𝟘 ≡ false → phase tr i ≡ cruising tr n
+general_cruising tr i n half row is yes' = general_is tr i n row is ∙ half ∙ ap (λ b. cond b (joined tr n) (cruising tr n)) yes'
+
+wide : (x : Float) (w : ℕ) → Read x w → Upto 1000 x
+wide x w (it, _) = (it.0, lin it.1 (reify atom) unfold follows in tt)
+
+short : (x : Float) (w : ℕ) → Read x w → abs (value w) ≤ power 60
+short x w (it, is) = subst (λ z. abs z ≤ power 60) is it.1
+
+pair_most : (x y : ℚ) → abs x ≤ power 60 → abs y ≤ power 60 → abs (x + y) ≤ power 122
+pair_most x y p q = lin (triangle x y & p & q) (reify atom) unfold follows in tt
+
+apart_most : (x y : ℚ) → abs x ≤ power 60 → abs y ≤ power 60 → abs (x - y) ≤ power 122
+apart_most x y p q = lin (triangle x (neg y) & O.abs-neg ℚ_algebra y & p & q) (reify atom) unfold follows in tt
+
+one_most : (x : ℚ) → abs x ≤ power 60 → abs x ≤ power 122
+one_most x p = lin p (reify atom) unfold follows in tt
+
+-- What the test for a cruise reads.
+cruise_yes : (x : Float) (w : ℕ) (c : Bool) → Read x w → c ≡ F.lt (of_bits binary64 0) x → c ≡ true → leb (value w) 𝟘 ≡ false
+cruise_yes x w c (it, is) c_is yes' = leb_no _ _ (subst (λ z. 𝟘 < z) is (after x it.0 (sym c_is ∙ yes')))
+
+cruise_no : (x : Float) (w : ℕ) (c : Bool) → Read x w → c ≡ F.lt (of_bits binary64 0) x → c ≡ false → leb (value w) 𝟘 ≡ true
+cruise_no x w c (it, is) c_is no' = leb_yes _ _ (subst (λ z. z ≤ 𝟘) is (not_after x it.0 (sym c_is ∙ no')))
+
+signed_most : (b : Bool) (x : ℚ) → abs x ≤ power 60 → abs (signed b x) ≤ power 60
+signed_most true x p = lin (O.abs-neg ℚ_algebra x & p) (reify atom) unfold follows in tt
+signed_most false x p = p
+
+no_hold : (tr : sample-Trajectory) (n : ℕ) → tr.row ≡ n → velocity_row n ≡ false → velocity_row tr.row ≡ false
+no_hold tr n row is = ap velocity_row row ∙ is
+
+back : (x y : ℚ) → x + y ≡ x - neg y
+back x y = ring (reify atom) unfold alike in tt
+
+forth : (x y : ℚ) → x - y ≡ x + neg y
+forth x y = ring (reify atom) unfold alike in tt
+
+two : (x y : ℚ) (a b : ℚ) (s : ℚ) → s ≡ x + y → x ≡ a → y ≡ b → s ≡ a + b
+two x y a b s is p q = is ∙ ap₂ (λ u v. u + v) p q
+
+less_two : (x y : ℚ) (a b : ℚ) (s : ℚ) → s ≡ x - y → x ≡ a → y ≡ b → s ≡ a - b
+less_two x y a b s is p q = is ∙ ap₂ (λ u v. u - v) p q
+
+pub curve-general-sum_of-requires {𝓁} : curve-general-sum_of-requires-goal {𝓁}
+curve-general-sum_of-requires k =
+    (wide _ _ (read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.0.9), wide _ _ (read _ _ k.from_bits-a.ensures.value k.ranges.tr-a0 k.requires.0.5))
+
+pub curve-general-difference_of-requires {𝓁} : curve-general-difference_of-requires-goal {𝓁}
+curve-general-difference_of-requires k =
+    (wide _ _ (read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.0.9), wide _ _ (read _ _ k.from_bits-a.ensures.value k.ranges.tr-a0 k.requires.0.5))
+
+pub curve-general-sum_of-else-cruises-requires {𝓁} : curve-general-sum_of-else-cruises-requires-goal {𝓁}
+curve-general-sum_of-else-cruises-requires k =
+    (wide _ _ (read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.0.9), wide _ _ (read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.0.10))
+
+pub curve-general-difference_of-then-flip-eq1-requires {𝓁} : curve-general-difference_of-then-flip-eq1-requires-goal {𝓁}
+curve-general-difference_of-then-flip-eq1-requires k =
+    (wide _ _ (read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.0.10), wide _ _ (read _ _ k.from_bits-a-then-i-eq4.ensures.value k.ranges.tr-af k.requires.0.8))
+
+pub curve-general-sum_of-else-flip-eq1-requires {𝓁} : curve-general-sum_of-else-flip-eq1-requires-goal {𝓁}
+curve-general-sum_of-else-flip-eq1-requires k =
+    (wide _ _ (read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.0.10), wide _ _ (read _ _ k.from_bits-a-then-i-eq4.ensures.value k.ranges.tr-af k.requires.0.8))
+
+pub curve-general-returns-then-i-eq0 {𝓁} : curve-general-returns-then-i-eq0-goal {𝓁}
+curve-general-returns-then-i-eq0 k =
+    let w0 = read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.0.9 in
+    let a = read _ _ k.from_bits-a.ensures.value k.ranges.tr-a0 k.requires.0.5 in
+    let down = eqb k.args.tr.now.flip 1 in
+    let it : Normal k.if-flip-eq1.value.at × (exact k.if-flip-eq1.value.at ≡ value k.args.tr.now.w0 - signed down (value k.args.tr.now.a0)) = elim k.if-flip-eq1.branch [
+      | inl way ↦ subst (λ x. Normal x.at × (exact x.at ≡ value k.args.tr.now.w0 - signed down (value k.args.tr.now.a0))) (sym way.value-is)
+          (way.sum_of.ensures.number.0,
+            two _ _ _ _ _ way.sum_of.ensures.number.1 w0.1 a.1 ∙ back (value k.args.tr.now.w0) (value k.args.tr.now.a0)
+              ∙ ap (λ f. value k.args.tr.now.w0 - signed (eqb f 1) (value k.args.tr.now.a0)) (sym way.if-flip-eq1.is))
+      | inr way ↦ subst (λ x. Normal x.at × (exact x.at ≡ value k.args.tr.now.w0 - signed down (value k.args.tr.now.a0))) (sym way.value-is)
+          (way.difference_of.ensures.number.0,
+            less_two _ _ _ _ _ way.difference_of.ensures.number.1 w0.1 a.1
+              ∙ ap (λ b. value k.args.tr.now.w0 - signed b (value k.args.tr.now.a0)) (sym (differ k.args.tr.now.flip 1 way.if-flip-eq1.is)))
+    ] in
+    certain_phase k.args.tr.now k.args.i k.reaching.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_is k.args.tr.now _ 0 k.requires.1 k.if-i-eq0.is)
+      (ap (λ w. w.at) k.reaching.ensures.len) k.reaching.ensures.jerk k.reaching.ensures.empty k.requires.3 it.0 it.1 (apart_most _ _ (short _ _ w0) (signed_most down _ (short _ _ a)))
+
+pub curve-general-returns-then-i-eq1 {𝓁} : curve-general-returns-then-i-eq1-goal {𝓁}
+curve-general-returns-then-i-eq1 k =
+    let w2 = read _ _ k.from_bits.ensures.value k.ranges.tr-w2 k.requires.0.11 in
+    certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq1.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_is k.args.tr.now _ 1 k.requires.1 k.if-i-eq1.is)
+      (ap (λ w. w.at) k.reaching-then-i-eq1.ensures.len) k.reaching-then-i-eq1.ensures.jerk k.reaching-then-i-eq1.ensures.empty refl k.float.ensures.number.0 (k.float.ensures.number.1 ∙ w2.1) (one_most _ (short _ _ w2))
+
+pub curve-general-returns-then-i-eq2 {𝓁} : curve-general-returns-then-i-eq2-goal {𝓁}
+curve-general-returns-then-i-eq2 k =
+    let w0 = read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.0.9 in
+    let w1 = read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.0.10 in
+    let w4 = read _ _ k.from_bits-w4.ensures.value k.ranges.tr-w4 k.requires.0.13 in
+    elim k.if-cruises.branch [
+      | inl way ↦
+          certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq2.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_cruising k.args.tr.now _ 2 refl k.requires.1 k.if-i-eq2.is (cruise_yes _ _ _ w4 k.cruises.is way.if-cruises.is))
+            (ap (λ w. w.at) (k.reaching-then-i-eq2.ensures.len ∙ way.value-is)) k.reaching-then-i-eq2.ensures.jerk
+            (λ e. sym (ap (λ w. exact w.at) way.value-is) ∙ k.reaching-then-i-eq2.ensures.empty e) k.requires.4 way.float-then-cruises.ensures.number.0 (way.float-then-cruises.ensures.number.1 ∙ w0.1) (one_most _ (short _ _ w0))
+      | inr way ↦
+          certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq2.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_joined k.args.tr.now _ 2 refl k.requires.1 k.if-i-eq2.is (cruise_no _ _ _ w4 k.cruises.is way.if-cruises.is))
+            (ap (λ w. w.at) (k.reaching-then-i-eq2.ensures.len ∙ way.value-is)) k.reaching-then-i-eq2.ensures.jerk
+            (λ e. sym (ap (λ w. exact w.at) way.value-is) ∙ k.reaching-then-i-eq2.ensures.empty e) k.requires.4 way.sum_of-else-cruises.ensures.number.0 (two _ _ _ _ _ way.sum_of-else-cruises.ensures.number.1 w0.1 w1.1) (pair_most _ _ (short _ _ w0) (short _ _ w1))
+    ]
+
+pub curve-general-returns-then-i-eq3 {𝓁} : curve-general-returns-then-i-eq3-goal {𝓁}
+curve-general-returns-then-i-eq3 k =
+    let w4 = read _ _ k.from_bits-w4.ensures.value k.ranges.tr-w4 k.requires.0.13 in
+    certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq3.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_cruising k.args.tr.now _ 3 refl k.requires.1 k.if-i-eq3.is (cruise_yes _ _ _ w4 k.cruises.is k.if-cruises-2.is))
+      (ap (λ w. w.at) k.reaching-then-i-eq3.ensures.len) k.reaching-then-i-eq3.ensures.jerk k.reaching-then-i-eq3.ensures.empty refl k.float-then-i-eq3.ensures.number.0 (k.float-then-i-eq3.ensures.number.1 ∙ w4.1) (one_most _ (short _ _ w4))
+
+pub curve-general-returns-then-i-eq4 {𝓁} : curve-general-returns-then-i-eq4-goal {𝓁}
+curve-general-returns-then-i-eq4 k =
+    let w1 = read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.0.10 in
+    let w4 = read _ _ k.from_bits-w4.ensures.value k.ranges.tr-w4 k.requires.0.13 in
+    certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq4.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_cruising k.args.tr.now _ 4 refl k.requires.1 k.if-i-eq4.is (cruise_yes _ _ _ w4 k.cruises.is k.if-cruises-3.is))
+      (ap (λ w. w.at) k.reaching-then-i-eq4.ensures.len) k.reaching-then-i-eq4.ensures.jerk k.reaching-then-i-eq4.ensures.empty k.requires.4 k.float-then-i-eq4.ensures.number.0 (k.float-then-i-eq4.ensures.number.1 ∙ w1.1) (one_most _ (short _ _ w1))
+
+pub curve-general-returns-then-i-eq3-2 {𝓁} : curve-general-returns-then-i-eq3-2-goal {𝓁}
+curve-general-returns-then-i-eq3-2 k =
+    let w3 = read _ _ k.from_bits-w3.ensures.value k.ranges.tr-w3 k.requires.0.12 in
+    let w4 = read _ _ k.from_bits-w4.ensures.value k.ranges.tr-w4 k.requires.0.13 in
+    let number = k.float-then-i-eq3-2.ensures.number in
+    elim k.if-cruises-4.branch [
+      | inl way ↦
+          certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq3-2.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_cruising k.args.tr.now _ 5 refl k.requires.1 (omega only (way.i.is, way.i-is, k.if-i-eq3-2.is)) (cruise_yes _ _ _ w4 k.cruises.is way.if-cruises-4.is))
+            (ap (λ w. w.at) k.reaching-then-i-eq3-2.ensures.len) k.reaching-then-i-eq3-2.ensures.jerk k.reaching-then-i-eq3-2.ensures.empty refl number.0 (number.1 ∙ w3.1) (one_most _ (short _ _ w3))
+      | inr way ↦
+          certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq3-2.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_joined k.args.tr.now _ 3 refl k.requires.1 (sym way.i-is ∙ k.if-i-eq3-2.is) (cruise_no _ _ _ w4 k.cruises.is way.if-cruises-4.is))
+            (ap (λ w. w.at) k.reaching-then-i-eq3-2.ensures.len) k.reaching-then-i-eq3-2.ensures.jerk k.reaching-then-i-eq3-2.ensures.empty refl number.0 (number.1 ∙ w3.1) (one_most _ (short _ _ w3))
+    ]
+
+pub curve-general-returns-then-i-eq4-2 {𝓁} : curve-general-returns-then-i-eq4-2-goal {𝓁}
+curve-general-returns-then-i-eq4-2 k =
+    let w1 = read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.0.10 in
+    let a = read _ _ k.from_bits-a-then-i-eq4.ensures.value k.ranges.tr-af k.requires.0.8 in
+    let w4 = read _ _ k.from_bits-w4.ensures.value k.ranges.tr-w4 k.requires.0.13 in
+    let down = eqb k.args.tr.now.flip 1 in
+    let it : Normal k.if-flip-eq1-then-i-eq4.value.at × (exact k.if-flip-eq1-then-i-eq4.value.at ≡ value k.args.tr.now.w1 + signed down (value k.args.tr.now.af)) = elim k.if-flip-eq1-then-i-eq4.branch [
+      | inl way ↦ subst (λ x. Normal x.at × (exact x.at ≡ value k.args.tr.now.w1 + signed down (value k.args.tr.now.af))) (sym way.value-is)
+          (way.difference_of-then-flip-eq1.ensures.number.0,
+            less_two _ _ _ _ _ way.difference_of-then-flip-eq1.ensures.number.1 w1.1 a.1 ∙ forth (value k.args.tr.now.w1) (value k.args.tr.now.af)
+              ∙ ap (λ f. value k.args.tr.now.w1 + signed (eqb f 1) (value k.args.tr.now.af)) (sym way.if-flip-eq1-then-i-eq4.is))
+      | inr way ↦ subst (λ x. Normal x.at × (exact x.at ≡ value k.args.tr.now.w1 + signed down (value k.args.tr.now.af))) (sym way.value-is)
+          (way.sum_of-else-flip-eq1.ensures.number.0,
+            two _ _ _ _ _ way.sum_of-else-flip-eq1.ensures.number.1 w1.1 a.1
+              ∙ ap (λ b. value k.args.tr.now.w1 + signed b (value k.args.tr.now.af)) (sym (differ k.args.tr.now.flip 1 way.if-flip-eq1-then-i-eq4.is)))
+    ] in
+    elim k.if-cruises-4.branch [
+      | inl way ↦
+          certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq4-2.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_cruising k.args.tr.now _ 6 refl k.requires.1 (omega only (way.i.is, way.i-is, k.if-i-eq4-2.is)) (cruise_yes _ _ _ w4 k.cruises.is way.if-cruises-4.is))
+            (ap (λ w. w.at) k.reaching-then-i-eq4-2.ensures.len) k.reaching-then-i-eq4-2.ensures.jerk k.reaching-then-i-eq4-2.ensures.empty k.requires.3 it.0 it.1 (pair_most _ _ (short _ _ w1) (signed_most down _ (short _ _ a)))
+      | inr way ↦
+          certain_phase k.args.tr.now k.args.i k.reaching-then-i-eq4-2.result _ _ _ _ (no_hold k.args.tr.now 3 k.requires.1 refl) (general_joined k.args.tr.now _ 4 refl k.requires.1 (sym way.i-is ∙ k.if-i-eq4-2.is) (cruise_no _ _ _ w4 k.cruises.is way.if-cruises-4.is))
+            (ap (λ w. w.at) k.reaching-then-i-eq4-2.ensures.len) k.reaching-then-i-eq4-2.ensures.jerk k.reaching-then-i-eq4-2.ensures.empty k.requires.3 it.0 it.1 (pair_most _ _ (short _ _ w1) (signed_most down _ (short _ _ a)))
+    ]
+
+pub curve-general-returns {𝓁} : curve-general-returns-goal {𝓁}
+curve-general-returns k =
+    let w4 = read _ _ k.from_bits-w4.ensures.value k.ranges.tr-w4 k.requires.0.13 in
+    elim k.if-cruises-4.branch [
+      | inl way ↦ absurd (elim k.not-then-cruises.branch [
+          | inl off ↦ false≢true (sym off.if-cruises-2.is ∙ way.if-cruises-4.is)
+          | inr third ↦ elim k.not-then-cruises-2.branch [
+              | inl off ↦ false≢true (sym off.if-cruises-3.is ∙ way.if-cruises-4.is)
+              | inr fourth ↦ past_six _ _ k.requires.2 k.if-i-eq0.is k.if-i-eq1.is k.if-i-eq2.is third.if-i-eq3.is fourth.if-i-eq4.is
+                  (way.i-is ∙ way.i.is) k.if-i-eq3-2.is k.if-i-eq4-2.is
+            ]
+        ])
+      | inr way ↦
+          let still_is : phase k.args.tr.now k.args.i ≡ jerking 𝟘 0 =
+            elim (last_two _ k.requires.2 k.if-i-eq0.is k.if-i-eq1.is k.if-i-eq2.is (λ i. k.if-i-eq3-2.is (way.i-is ∙ i)) (λ i. k.if-i-eq4-2.is (way.i-is ∙ i))) [
+              | inl i ↦ general_joined k.args.tr.now _ 5 refl k.requires.1 i (cruise_no _ _ _ w4 k.cruises.is way.if-cruises-4.is)
+              | inr i ↦ general_joined k.args.tr.now _ 6 refl k.requires.1 i (cruise_no _ _ _ w4 k.cruises.is way.if-cruises-4.is)
+            ] in
+          no_phase k.args.tr.now k.args.i k.none.result still_is k.none.ensures.len k.none.ensures.jerk k.none.ensures.empty
+    ]
+
+times_none : (x : ℚ) → x * 𝟘 ≡ 𝟘
+times_none x = ring (reify atom) unfold alike in tt
+
+-- A phase that takes the time W.
+lasting_phase : (tr : sample-Trajectory) (i : ℕ) (r : curve-Leg) (w j : Float) (W : ℚ) (jerk code : ℕ) → phase tr i ≡ jerking (value tr.j * W) code
+    → val j ≡ value tr.j → val w ≡ W → Lasting (val j * val w) r.len.at r.len.sure → r.jerk ≡ jerk → jerk ≡ code → (r.empty ≡ true) ↔ (val w ≡ 𝟘)
+    → (velocity_row tr.row ≡ true → passed_by tr 7 ≡ 𝟘 → W ≡ 𝟘) → Phased tr i r.len.at r.len.sure r.jerk r.empty
+lasting_phase tr i r w j W jerk code is j_is w_is long jerk_is code_is empty_is stays =
+    let same : val j * val w ≡ value tr.j * W = ap₂ (λ x y. x * y) j_is w_is in
+    phased tr i r.len.at r.len.sure r.jerk r.empty (value tr.j * W) code is (subst (λ l. Lasting l r.len.at r.len.sure) same long) (jerk_is ∙ code_is)
+      (λ e. ap (λ x. value tr.j * x) (sym w_is ∙ empty_is.0 e) ∙ times_none (value tr.j))
+      (λ row none'. empty_is.1 (w_is ∙ stays row none'))
+
+symmetric_is : (tr : sample-Trajectory) (i n : ℕ) → tr.row ≡ 4 → i ≡ n → phase tr i ≡ symmetric_phase tr n
+symmetric_is tr i n row is = is-row tr 4 row i ∙ ap (symmetric_phase tr) is
+
+six_left : (i : ℕ) → i <ℕ 7 → ¬ (i ≡ 0) → ¬ (i ≡ 1) → ¬ (i ≡ 2) → ¬ (i ≡ 3) → ¬ (i ≡ 4) → ¬ (i ≡ 5) → i ≡ 6
+six_left i small a b c d e f = omega
+
+pub curve-symmetric-lasting-requires {𝓁} : curve-symmetric-lasting-requires-goal {𝓁}
+curve-symmetric-lasting-requires k =
+    ((read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.0.9).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.0)
+
+pub curve-symmetric-returns-then-i-eq2 {𝓁} : curve-symmetric-returns-then-i-eq2-goal {𝓁}
+curve-symmetric-returns-then-i-eq2 k =
+    elim k.if-i-eq0-then-i-eq2.branch [
+      | inl way ↦
+          lasting_phase k.args.tr.now k.args.i k.lasting.result _ _ (value k.args.tr.now.w0) _ _ (symmetric_is k.args.tr.now _ 0 k.requires.1 way.if-i-eq0-then-i-eq2.is)
+            (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.1 (read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.0.9).1 k.lasting.ensures.near k.lasting.ensures.jerk (way.value-is ∙ k.requires.3)
+            k.lasting.ensures.empty (λ held' _. absurd (false≢true (sym (no_hold k.args.tr.now 4 k.requires.1 refl) ∙ held')))
+      | inr way ↦
+          lasting_phase k.args.tr.now k.args.i k.lasting.result _ _ (value k.args.tr.now.w0) _ _ (symmetric_is k.args.tr.now _ 2 k.requires.1 (elim k.after-if-i-eq0-2.branch [ | inl at' ↦ absurd (way.if-i-eq0-then-i-eq2.is at'.if-i-eq0.is) | inr at' ↦ at'.if-i-eq2.is ]))
+            (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.1 (read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.0.9).1 k.lasting.ensures.near k.lasting.ensures.jerk (way.value-is ∙ k.requires.4)
+            k.lasting.ensures.empty (λ held' _. absurd (false≢true (sym (no_hold k.args.tr.now 4 k.requires.1 refl) ∙ held')))
+    ]
+
+pub curve-symmetric-lasting-then-i-eq1-requires {𝓁} : curve-symmetric-lasting-then-i-eq1-requires-goal {𝓁}
+curve-symmetric-lasting-then-i-eq1-requires k =
+    ((read _ _ k.from_bits-then-i-eq1.ensures.value k.ranges.tr-w1 k.requires.0.10).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.0)
+
+pub curve-symmetric-returns-then-i-eq1 {𝓁} : curve-symmetric-returns-then-i-eq1-goal {𝓁}
+curve-symmetric-returns-then-i-eq1 k =
+    lasting_phase k.args.tr.now k.args.i k.lasting-then-i-eq1.result _ _ (value k.args.tr.now.w1) _ _ (symmetric_is k.args.tr.now _ 1 k.requires.1 k.if-i-eq1.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.1 (read _ _ k.from_bits-then-i-eq1.ensures.value k.ranges.tr-w1 k.requires.0.10).1 k.lasting-then-i-eq1.ensures.near k.lasting-then-i-eq1.ensures.jerk refl
+      k.lasting-then-i-eq1.ensures.empty (λ held' _. absurd (false≢true (sym (no_hold k.args.tr.now 4 k.requires.1 refl) ∙ held')))
+
+pub curve-symmetric-lasting-then-i-eq3-requires {𝓁} : curve-symmetric-lasting-then-i-eq3-requires-goal {𝓁}
+curve-symmetric-lasting-then-i-eq3-requires k =
+    ((read _ _ k.from_bits-then-i-eq3.ensures.value k.ranges.tr-w2 k.requires.0.11).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.0)
+
+pub curve-symmetric-returns-then-i-eq3 {𝓁} : curve-symmetric-returns-then-i-eq3-goal {𝓁}
+curve-symmetric-returns-then-i-eq3 k =
+    lasting_phase k.args.tr.now k.args.i k.lasting-then-i-eq3.result _ _ (value k.args.tr.now.w2) _ _ (symmetric_is k.args.tr.now _ 3 k.requires.1 k.if-i-eq3.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.1 (read _ _ k.from_bits-then-i-eq3.ensures.value k.ranges.tr-w2 k.requires.0.11).1 k.lasting-then-i-eq3.ensures.near k.lasting-then-i-eq3.ensures.jerk refl
+      k.lasting-then-i-eq3.ensures.empty (λ held' _. absurd (false≢true (sym (no_hold k.args.tr.now 4 k.requires.1 refl) ∙ held')))
+
+pub curve-symmetric-lasting-then-i-eq5-requires {𝓁} : curve-symmetric-lasting-then-i-eq5-requires-goal {𝓁}
+curve-symmetric-lasting-then-i-eq5-requires k =
+    ((read _ _ k.from_bits-then-i-eq5.ensures.value k.ranges.tr-w4 k.requires.0.13).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.0)
+
+pub curve-symmetric-returns-then-i-eq5 {𝓁} : curve-symmetric-returns-then-i-eq5-goal {𝓁}
+curve-symmetric-returns-then-i-eq5 k =
+    lasting_phase k.args.tr.now k.args.i k.lasting-then-i-eq5.result _ _ (value k.args.tr.now.w4) _ _ (symmetric_is k.args.tr.now _ 5 k.requires.1 k.if-i-eq5.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.1 (read _ _ k.from_bits-then-i-eq5.ensures.value k.ranges.tr-w4 k.requires.0.13).1 k.lasting-then-i-eq5.ensures.near k.lasting-then-i-eq5.ensures.jerk refl
+      k.lasting-then-i-eq5.ensures.empty (λ held' _. absurd (false≢true (sym (no_hold k.args.tr.now 4 k.requires.1 refl) ∙ held')))
+
+pub curve-symmetric-lasting-2-requires {𝓁} : curve-symmetric-lasting-2-requires-goal {𝓁}
+curve-symmetric-lasting-2-requires k =
+    ((read _ _ k.from_bits-2.ensures.value k.ranges.tr-w3 k.requires.0.12).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.0)
+
+pub curve-symmetric-returns {𝓁} : curve-symmetric-returns-goal {𝓁}
+curve-symmetric-returns k =
+    elim k.if-i-eq4.branch [
+      | inl way ↦
+          lasting_phase k.args.tr.now k.args.i k.lasting-2.result _ _ (value k.args.tr.now.w3) _ _ (symmetric_is k.args.tr.now _ 4 k.requires.1 way.if-i-eq4.is)
+            (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.1 (read _ _ k.from_bits-2.ensures.value k.ranges.tr-w3 k.requires.0.12).1 k.lasting-2.ensures.near k.lasting-2.ensures.jerk (way.value-is ∙ k.requires.4)
+            k.lasting-2.ensures.empty (λ held' _. absurd (false≢true (sym (no_hold k.args.tr.now 4 k.requires.1 refl) ∙ held')))
+      | inr way ↦
+          lasting_phase k.args.tr.now k.args.i k.lasting-2.result _ _ (value k.args.tr.now.w3) _ _ (symmetric_is k.args.tr.now _ 6 k.requires.1 (six_left _ k.requires.2 k.if-i-eq0.is k.if-i-eq1.is k.if-i-eq2.is k.if-i-eq3.is way.if-i-eq4.is k.if-i-eq5.is))
+            (read_limit _ _ k.from_bits-j.ensures.value k.requires.0.1 k.requires.0.2).0.1 (read _ _ k.from_bits-2.ensures.value k.ranges.tr-w3 k.requires.0.12).1 k.lasting-2.ensures.near k.lasting-2.ensures.jerk (way.value-is ∙ k.requires.3)
+            k.lasting-2.ensures.empty (λ held' _. absurd (false≢true (sym (no_hold k.args.tr.now 4 k.requires.1 refl) ∙ held')))
+    ]
+
+-- Phases that take no time together take none each.
+no_time : (tr : sample-Trajectory) → Forward tr → passed_by tr 7 ≡ 𝟘 → (i : ℕ) → i ≤ℕ 2 → (phase tr i).0 ≡ 𝟘
+no_time tr up is i few =
+    let f : (n : ℕ) → n ≤ℕ 6 → 𝟘 ≤ (phase tr n).0 = up in
+    let all = f 0 omega & f 1 omega & f 2 omega & f 3 omega & f 4 omega & f 5 omega & f 6 omega & is in
+    three i few
+      (≤_antisymm _ _ (lin all (reify atom) unfold follows in tt) (f 0 omega))
+      (≤_antisymm _ _ (lin all (reify atom) unfold follows in tt) (f 1 omega))
+      (≤_antisymm _ _ (lin all (reify atom) unfold follows in tt) (f 2 omega))
+  where
+    three : (i : ℕ) → i ≤ℕ 2 → (phase tr 0).0 ≡ 𝟘 → (phase tr 1).0 ≡ 𝟘 → (phase tr 2).0 ≡ 𝟘 → (phase tr i).0 ≡ 𝟘
+    three zero _ a _ _ = a
+    three (suc zero) _ _ b _ = b
+    three (suc (suc zero)) _ _ _ c = c
+    three (suc (suc (suc n))) few _ _ _ = absurd omega
+
+-- Time that a positive jerk limit makes into nothing is none.
+no_factor : (j w : ℚ) → 𝟘 < j → j * w ≡ 𝟘 → w ≡ 𝟘
+no_factor j w up is =
+    ≤_antisymm _ _ (cancel w 𝟘 j up (lin is (reify atom) unfold follows in tt)) (cancel 𝟘 w j up (lin is (reify atom) unfold follows in tt))
+
+ramp_is : (tr : sample-Trajectory) (i n : ℕ) → tr.row ≡ 1 → i ≡ n → phase tr i ≡ ramp_phase tr n
+ramp_is tr i n row is = is-row tr 1 row i ∙ ap (ramp_phase tr) is
+
+swept_is : (tr : sample-Trajectory) (i n : ℕ) → tr.row ≡ 6 → i ≡ n → phase tr i ≡ swept_phase tr n
+swept_is tr i n row is = is-row tr 6 row i ∙ ap (swept_phase tr) is
+
+pub curve-ramp-lasting-requires {𝓁} : curve-ramp-lasting-requires-goal {𝓁}
+curve-ramp-lasting-requires k =
+    ((read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.2.9).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0)
+
+pub curve-ramp-returns-then-i-eq0 {𝓁} : curve-ramp-returns-then-i-eq0-goal {𝓁}
+curve-ramp-returns-then-i-eq0 k =
+    lasting_phase k.args.tr.now k.args.i k.lasting.result _ _ (value k.args.tr.now.w0) _ _ (ramp_is k.args.tr.now _ 0 k.requires.3 k.if-i-eq0.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.2.9).1 k.lasting.ensures.near k.lasting.ensures.jerk k.requires.5
+      k.lasting.ensures.empty (λ _ none'. no_factor _ _ k.requires.1 (sym (ap (λ (p : Phase). p.0) (ramp_is k.args.tr.now 0 0 k.requires.3 refl)) ∙ no_time k.args.tr.now (k.requires.0.1 k.requires.1) none' 0 omega))
+
+pub curve-ramp-lasting-then-i-eq1-requires {𝓁} : curve-ramp-lasting-then-i-eq1-requires-goal {𝓁}
+curve-ramp-lasting-then-i-eq1-requires k =
+    ((read _ _ k.from_bits-then-i-eq1.ensures.value k.ranges.tr-w1 k.requires.2.10).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0)
+
+pub curve-ramp-returns-then-i-eq1 {𝓁} : curve-ramp-returns-then-i-eq1-goal {𝓁}
+curve-ramp-returns-then-i-eq1 k =
+    lasting_phase k.args.tr.now k.args.i k.lasting-then-i-eq1.result _ _ (value k.args.tr.now.w1) _ _ (ramp_is k.args.tr.now _ 1 k.requires.3 k.if-i-eq1.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (read _ _ k.from_bits-then-i-eq1.ensures.value k.ranges.tr-w1 k.requires.2.10).1 k.lasting-then-i-eq1.ensures.near k.lasting-then-i-eq1.ensures.jerk refl
+      k.lasting-then-i-eq1.ensures.empty (λ _ none'. no_factor _ _ k.requires.1 (sym (ap (λ (p : Phase). p.0) (ramp_is k.args.tr.now 1 1 k.requires.3 refl)) ∙ no_time k.args.tr.now (k.requires.0.1 k.requires.1) none' 1 omega))
+
+pub curve-ramp-lasting-then-i-eq2-requires {𝓁} : curve-ramp-lasting-then-i-eq2-requires-goal {𝓁}
+curve-ramp-lasting-then-i-eq2-requires k =
+    ((read _ _ k.from_bits-then-i-eq2.ensures.value k.ranges.tr-w2 k.requires.2.11).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0)
+
+pub curve-ramp-returns-then-i-eq2 {𝓁} : curve-ramp-returns-then-i-eq2-goal {𝓁}
+curve-ramp-returns-then-i-eq2 k =
+    lasting_phase k.args.tr.now k.args.i k.lasting-then-i-eq2.result _ _ (value k.args.tr.now.w2) _ _ (ramp_is k.args.tr.now _ 2 k.requires.3 k.if-i-eq2.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (read _ _ k.from_bits-then-i-eq2.ensures.value k.ranges.tr-w2 k.requires.2.11).1 k.lasting-then-i-eq2.ensures.near k.lasting-then-i-eq2.ensures.jerk k.requires.6
+      k.lasting-then-i-eq2.ensures.empty (λ _ none'. no_factor _ _ k.requires.1 (sym (ap (λ (p : Phase). p.0) (ramp_is k.args.tr.now 2 2 k.requires.3 refl)) ∙ no_time k.args.tr.now (k.requires.0.1 k.requires.1) none' 2 omega))
+
+-- The sign of w2 as the program reads it.
+code_is : (x : Float) (w : ℕ) (r : ℕ) (up down : ℕ) → Read x w
+    → ((F.lt (of_bits binary64 0) x ≡ true) × (r ≡ up)) ⊎ ((F.lt (of_bits binary64 0) x ≡ false)
+        × (((F.lt x (of_bits binary64 0) ≡ true) × (r ≡ down)) ⊎ ((F.lt x (of_bits binary64 0) ≡ false) × (r ≡ 0))))
+    → r ≡ cond (leb (value w) 𝟘) (cond (leb 𝟘 (value w)) 0 down) up
+code_is x w r up down (it, is) (inl (yes', r_is)) =
+    r_is ∙ sym (ap (λ b. cond b (cond (leb 𝟘 (value w)) 0 down) up) (leb_no _ _ (subst (λ z. 𝟘 < z) is (after x it.0 yes'))))
+code_is x w r up down (it, is) (inr (no', inl (yes', r_is))) =
+    let low : value w < 𝟘 = subst (λ z. z < 𝟘) is (subst (λ z. val x < z) none_is (less _ _ it.0 tt yes')) in
+    r_is ∙ sym (ap (λ b. cond b (cond (leb 𝟘 (value w)) 0 down) up) (leb_yes _ _ (at_most _ _ low)) ∙ ap (λ b. cond b 0 down) (leb_no _ _ low))
+code_is x w r up down (it, is) (inr (no', inr (also, r_is))) =
+    let low : value w ≤ 𝟘 = subst (λ z. z ≤ 𝟘) is (not_after x it.0 no') in
+    let high : 𝟘 ≤ value w = subst (λ z. 𝟘 ≤ z) is (subst (λ z. z ≤ val x) none_is (not_less _ _ it.0 tt also)) in
+    r_is ∙ sym (ap (λ b. cond b (cond (leb 𝟘 (value w)) 0 down) up) (leb_yes _ _ low) ∙ ap (λ b. cond b 0 down) (leb_yes _ _ high))
+
+twice_most : (x d : ℚ) → d ≡ x + x → abs x ≤ power 60 → abs d ≤ power 61
+twice_most x d is p = lin (ap abs is & triangle x x & p) (reify atom) unfold follows in tt
+
+between_most : (x y d e : ℚ) → e ≡ x - d → d ≡ y + y → abs x ≤ power 60 → abs y ≤ power 60 → abs e ≤ power 62
+between_most x y d e is twice' p q =
+    lin (ap abs is & triangle x (neg d) & O.abs-neg ℚ_algebra d & twice_most y d twice' q & p) (reify atom) unfold follows in tt
+
+twice_off : (x y : ℚ) → x - (y + y) ≡ x - (2 // (2 ^ 0)) * y
+twice_off x y = ring (reify atom) unfold alike in tt
+
+-- Where the whole time is 0, so are the ramps.
+nothing_left : (j w c : ℚ) → w ≡ 𝟘 → 𝟘 ≤ j * c → 𝟘 ≤ j * (w - (2 // (2 ^ 0)) * c) → j * (w - (2 // (2 ^ 0)) * c) ≡ 𝟘
+nothing_left j w c is up down = ≤_antisymm _ _ (lin (multiple j is & up) (reify atom) unfold follows in tt) down
+
+whole_gone : (w c : ℚ) → c ≡ 𝟘 → w - (2 // (2 ^ 0)) * c ≡ 𝟘 → w ≡ 𝟘
+whole_gone w c a b = lin (a & b) (reify atom) unfold follows in tt
+
+pub curve-swept-lasting-requires {𝓁} : curve-swept-lasting-requires-goal {𝓁}
+curve-swept-lasting-requires k =
+    ((read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0)
+
+pub curve-swept-lasting-then-i-eq2-requires {𝓁} : curve-swept-lasting-then-i-eq2-requires-goal {𝓁}
+curve-swept-lasting-then-i-eq2-requires k =
+    ((read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9).0, (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0)
+
+pub curve-swept-returns-then-i-eq0 {𝓁} : curve-swept-returns-then-i-eq0-goal {𝓁}
+curve-swept-returns-then-i-eq0 k =
+    let sign_is = code_is _ _ k.if-w2-gt0.value 1 2 (read _ _ k.from_bits-w2.ensures.value k.ranges.tr-w2 k.requires.2.11) (elim k.if-w2-gt0.branch [
+        | inl way ↦ inl (way.if-w2-gt0.is, way.value-is)
+        | inr way ↦ inr (way.if-w2-gt0.is, elim way.if-w2-lt0.branch [
+            | inl far ↦ inl (far.if-w2-lt0.is, way.value-is ∙ far.value-is)
+            | inr far ↦ inr (far.if-w2-lt0.is, way.value-is ∙ far.value-is)
+          ])
+      ]) in
+    lasting_phase k.args.tr.now k.args.i k.lasting.result _ _ (value k.args.tr.now.w0) _ _ (swept_is k.args.tr.now _ 0 k.requires.3 k.if-i-eq0.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9).1 k.lasting.ensures.near k.lasting.ensures.jerk sign_is
+      k.lasting.ensures.empty (λ _ none'. no_factor _ _ k.requires.1 (sym (ap (λ (p : Phase). p.0) (swept_is k.args.tr.now 0 0 k.requires.3 refl)) ∙ no_time k.args.tr.now (k.requires.0.1 k.requires.1) none' 0 omega))
+
+pub curve-swept-returns-then-i-eq2 {𝓁} : curve-swept-returns-then-i-eq2-goal {𝓁}
+curve-swept-returns-then-i-eq2 k =
+    let sign_is = code_is _ _ k.if-w2-gt0-then-i-eq2.value 2 1 (read _ _ k.from_bits-w2.ensures.value k.ranges.tr-w2 k.requires.2.11) (elim k.if-w2-gt0-then-i-eq2.branch [
+        | inl way ↦ inl (way.if-w2-gt0-then-i-eq2.is, way.value-is)
+        | inr way ↦ inr (way.if-w2-gt0-then-i-eq2.is, elim way.if-w2-lt0-else-w2-gt0.branch [
+            | inl far ↦ inl (far.if-w2-lt0-else-w2-gt0.is, way.value-is ∙ far.value-is)
+            | inr far ↦ inr (far.if-w2-lt0-else-w2-gt0.is, way.value-is ∙ far.value-is)
+          ])
+      ]) in
+    lasting_phase k.args.tr.now k.args.i k.lasting-then-i-eq2.result _ _ (value k.args.tr.now.w0) _ _ (swept_is k.args.tr.now _ 2 k.requires.3 k.if-i-eq2.is)
+      (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9).1 k.lasting-then-i-eq2.ensures.near k.lasting-then-i-eq2.ensures.jerk sign_is
+      k.lasting-then-i-eq2.ensures.empty (λ _ none'. no_factor _ _ k.requires.1 (sym (ap (λ (p : Phase). p.0) (swept_is k.args.tr.now 2 2 k.requires.3 refl)) ∙ no_time k.args.tr.now (k.requires.0.1 k.requires.1) none' 2 omega))
+
+pub curve-swept-doubled-requires {𝓁} : curve-swept-doubled-requires-goal {𝓁}
+curve-swept-doubled-requires k =
+    let w0 = read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9 in
+    (w0.0.0, lin w0.0.1 (reify atom) unfold follows in tt)
+
+pub curve-swept-difference_of-requires {𝓁} : curve-swept-difference_of-requires-goal {𝓁}
+curve-swept-difference_of-requires k =
+    let w0 = read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9 in
+    let w1 = read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.2.10 in
+    (wide _ _ w1, (k.doubled.ensures.number.0, lin (twice_most _ _ k.doubled.ensures.number.1 w0.0.1) (reify atom) unfold follows in tt))
+
+pub curve-swept-times-requires {𝓁} : curve-swept-times-requires-goal {𝓁}
+curve-swept-times-requires k =
+    let j = read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2 in
+    let (normal, is) = k.difference_of.ensures.number in
+    ((normal, lin (between_most _ _ _ _ is k.doubled.ensures.number.1 (read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.2.10).0.1 (read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9).0.1) (reify atom) unfold follows in tt),
+      (j.0.0.0, lin j.0.0.1 (reify atom) unfold follows in tt))
+
+pub curve-swept-returns-then-i-eq1 {𝓁} : curve-swept-returns-then-i-eq1-goal {𝓁}
+curve-swept-returns-then-i-eq1 k =
+    let w0 = read _ _ k.from_bits-w0.ensures.value k.ranges.tr-w0 k.requires.2.9 in
+    let w1 = read _ _ k.from_bits-w1.ensures.value k.ranges.tr-w1 k.requires.2.10 in
+    let j = read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2 in
+    let (_, is) = k.difference_of.ensures.number in
+    let cruise = value k.args.tr.now.w1 - (2 // (2 ^ 0)) * value k.args.tr.now.w0 in
+    let cruise_is : exact k.difference_of.result.at ≡ cruise =
+      is ∙ ap₂ (λ x y. x - y) w1.1 (k.doubled.ensures.number.1 ∙ ap (λ x. x + x) w0.1) ∙ twice_off (value k.args.tr.now.w1) (value k.args.tr.now.w0) in
+    let most = subst (λ x. abs x ≤ power 62) cruise_is (between_most _ _ _ _ is k.doubled.ensures.number.1 w1.0.1 w0.0.1) in
+    let up = k.requires.0.1 k.requires.1 in
+    let len : (n : ℕ) → (phase k.args.tr.now n).0 ≡ (swept_phase k.args.tr.now n).0 = λ n. ap (λ (p : Phase). p.0) (swept_is k.args.tr.now n n k.requires.3 refl) in
+    let l0 : 𝟘 ≤ value k.args.tr.now.j * value k.args.tr.now.w0 = subst (λ z. 𝟘 ≤ z) (len 0) (up 0 omega) in
+    let l1 : 𝟘 ≤ value k.args.tr.now.j * cruise = subst (λ z. 𝟘 ≤ z) (len 1) (up 1 omega) in
+    phased k.args.tr.now k.args.i _ _ 0 _ (value k.args.tr.now.j * cruise) 0 (swept_is k.args.tr.now _ 1 k.requires.3 k.if-i-eq1.is)
+      (long_by _ _ _ _ _ _ _ _ cruise_is j.0.1 refl most (short _ _ j.0) k.times.ensures.near k.times.ensures.sure)
+      refl
+      (λ e. nothing_left _ _ _ (sym w1.1 ∙ zero_of _ w1.0.0 e) l0 l1)
+      (λ _ none'.
+        let a = no_factor _ _ k.requires.1 (sym (len 0) ∙ no_time k.args.tr.now up none' 0 omega) in
+        let b = no_factor _ _ k.requires.1 (sym (len 1) ∙ no_time k.args.tr.now up none' 1 omega) in
+        is_zero _ w1.0.0 (w1.1 ∙ whole_gone _ _ a b))
+
+
+-- ---- The state in a phase
+
+divided_within : (k : ℕ) (a y : ℚ) (x r : Pair) → part 60 ≤ y → abs (exact x) ≤ a → OverNear (exact x) y r → nat 2 * (a * power 60) + nat 1 ≤ power k → Within k r
+divided_within k a y x r low most (normal, near) small =
+    let up = positive_part y low in
+    let y_is : abs y ≡ y = O.abs_of_nonneg ℚ_algebra y (at_most _ _ up) in
+    let a0 : 𝟘 ≤ a = lin (most & sizes (exact x)) (reify atom) unfold follows in tt in
+    let more : 𝟘 ≤ y - part 60 = lin low (reify atom) unfold follows in tt in
+    let q_most = shrunk (exact x / y) y (exact x) (a * power 60) up (undo _ _ (subst (λ z. 𝟘 < z) (sym y_is) up))
+      (lin (most & a0 ✕ more) (reify atom) unfold follows in tt) in
+    (normal, bounded _ _ _ _ near (lin (q_most & small & sizes (exact x / y)) (reify atom) unfold follows in tt))
+
+pub curve-reached-reach-push-requires {𝓁} : curve-reached-reach-push-requires-goal {𝓁}
+curve-reached-reach-push-requires k =
+    (wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits.ensures.value k.ranges.tr-a0 k.requires.2.5).0, wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) k.requires.3)
+
+pub curve-reached-reach-fast-requires {𝓁} : curve-reached-reach-fast-requires-goal {𝓁}
+curve-reached-reach-fast-requires k =
+    (wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0, wider_float 122 400 _ (lin tt (reify atom) unfold follows in tt) (reached_in 60 60 60 122 _ _ _ _ (read _ _ k.from_bits.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 k.requires.3 k.reach-push.ensures.size (lin tt (reify atom) unfold follows in tt)).0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) k.requires.3)
+
+pub curve-reached-reach-far-requires {𝓁} : curve-reached-reach-far-requires-goal {𝓁}
+curve-reached-reach-far-requires k =
+    (wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).0, wider_float 184 400 _ (lin tt (reify atom) unfold follows in tt) (reached_in 60 122 60 184 _ _ _ _ (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0 (reached_in 60 60 60 122 _ _ _ _ (read _ _ k.from_bits.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 k.requires.3 k.reach-push.ensures.size (lin tt (reify atom) unfold follows in tt)).0 k.requires.3 k.reach-fast.ensures.size (lin tt (reify atom) unfold follows in tt)).0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) k.requires.3)
+
+pub curve-reached-doubled-requires {𝓁} : curve-reached-doubled-requires-goal {𝓁}
+curve-reached-doubled-requires k =
+    wider_float 60 900 _ (lin tt (reify atom) unfold follows in tt) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0
+
+pub curve-reached-over-requires {𝓁} : curve-reached-over-requires-goal {𝓁}
+curve-reached-over-requires k =
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let two_is = k.doubled.ensures.number in
+    let two_least : part 60 ≤ val k.doubled.result = lin (two_is.1 & j.0.1 & j.1) (reify atom) unfold follows in tt in
+    (wider 250 425 _ (lin tt (reify atom) unfold follows in tt) k.requires.5.1, (two_is.0, lin (twice_most _ _ two_is.1 j.0.0.1) (reify atom) unfold follows in tt), two_least)
+
+pub curve-reached-plus-speed-requires {𝓁} : curve-reached-plus-speed-requires-goal {𝓁}
+curve-reached-plus-speed-requires k =
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let two_is = k.doubled.ensures.number in
+    let two_least : part 60 ≤ val k.doubled.result = lin (two_is.1 & j.0.1 & j.1) (reify atom) unfold follows in tt in
+    (wider 320 998 _ (lin tt (reify atom) unfold follows in tt) (divided_within 320 (power 250) _ _ _ two_least k.requires.5.1.1 k.over.ensures.near (lin tt (reify atom) unfold follows in tt)), wider_float 60 998 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0)
+
+pub curve-reached-times-requires {𝓁} : curve-reached-times-requires-goal {𝓁}
+curve-reached-times-requires k =
+    let (normal, is) = k.float.ensures.number in
+    let T : Within 60 k.float.result.at = (normal, lin (ap abs is & k.requires.3.1) (reify atom) unfold follows in tt) in
+    (wider 60 490 _ (lin tt (reify atom) unfold follows in tt) T, wider_float 60 490 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0)
+
+pub curve-reached-plus-line-requires {𝓁} : curve-reached-plus-line-requires-goal {𝓁}
+curve-reached-plus-line-requires k =
+    let (normal, is) = k.float.ensures.number in
+    let T : Within 60 k.float.result.at = (normal, lin (ap abs is & k.requires.3.1) (reify atom) unfold follows in tt) in
+    (times_within 998 _ _ _ _ _ k.times.ensures.near T.1 (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0.1 (lin tt (reify atom) unfold follows in tt), wider_float 60 998 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).0)
+
+pub curve-reached-sixth-requires {𝓁} : curve-reached-sixth-requires-goal {𝓁}
+curve-reached-sixth-requires k =
+    wider 364 425 _ (lin tt (reify atom) unfold follows in tt) k.requires.5.2
+
+sixth_within : (x r : Pair) → Within 364 x → OverNear (exact x) (nat 6) r → Within 363 r
+sixth_within x r (_, most) (normal, near) =
+    let q_most = shrunk (exact x / nat 6) (nat 6) (exact x) (part 2 * power 364) six_up (undo (exact x) (nat 6) six_up') (lin most (reify atom) unfold follows in tt) in
+    (normal, bounded _ _ _ _ near (lin (q_most & sizes (exact x / nat 6)) (reify atom) unfold follows in tt))
+  where
+    six_up : 𝟘 < nat 6
+    six_up = lin tt (reify atom) unfold follows in tt
+
+    six_up' : 𝟘 < abs (nat 6)
+    six_up' = subst (λ z. 𝟘 < z) (sym (O.abs_of_nonneg ℚ_algebra (nat 6) (lin tt (reify atom) unfold follows in tt))) six_up
+
+pub curve-reached-over-2-requires {𝓁} : curve-reached-over-2-requires-goal {𝓁}
+curve-reached-over-2-requires k =
+    let s = sixth_within _ _ k.requires.5.2 k.sixth.ensures.near in
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let j_low : part 60 ≤ val k.from_bits-j.result = lin (j.0.1 & j.1) (reify atom) unfold follows in tt in
+    (wider 363 425 _ (lin tt (reify atom) unfold follows in tt) s, wider_float 60 61 _ (lin tt (reify atom) unfold follows in tt) j.0.0, j_low)
+
+pub curve-reached-over-3-requires {𝓁} : curve-reached-over-3-requires-goal {𝓁}
+curve-reached-over-3-requires k =
+    let s = sixth_within _ _ k.requires.5.2 k.sixth.ensures.near in
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let j_low : part 60 ≤ val k.from_bits-j.result = lin (j.0.1 & j.1) (reify atom) unfold follows in tt in
+    let b = divided_within 425 (power 363) _ _ _ j_low s.1 k.over-2.ensures.near (lin tt (reify atom) unfold follows in tt) in
+    (b, wider_float 60 61 _ (lin tt (reify atom) unfold follows in tt) j.0.0, j_low)
+
+pub curve-reached-add-place-requires {𝓁} : curve-reached-add-place-requires-goal {𝓁}
+curve-reached-add-place-requires k =
+    let s = sixth_within _ _ k.requires.5.2 k.sixth.ensures.near in
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let j_low : part 60 ≤ val k.from_bits-j.result = lin (j.0.1 & j.1) (reify atom) unfold follows in tt in
+    let b = divided_within 425 (power 363) _ _ _ j_low s.1 k.over-2.ensures.near (lin tt (reify atom) unfold follows in tt) in
+    let (normal, is) = k.float.ensures.number in
+    let T : Within 60 k.float.result.at = (normal, lin (ap abs is & k.requires.3.1) (reify atom) unfold follows in tt) in
+    let m = times_within 130 _ _ _ _ _ k.times.ensures.near T.1 (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0.1 (lin tt (reify atom) unfold follows in tt) in
+    let p = (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3) in
+    ((k.plus-line.ensures.near.0, bounded _ _ _ _ k.plus-line.ensures.near.1 (lin (triangle (exact k.times.result.at) (val k.from_bits-p0.result) & m.1 & p.0.1 & sizes (exact k.times.result.at) & sizes (val k.from_bits-p0.result)) (reify atom) unfold follows in tt)),
+      wider 487 998 _ (lin tt (reify atom) unfold follows in tt) (divided_within 487 (power 425) _ _ _ j_low b.1 k.over-3.ensures.near (lin tt (reify atom) unfold follows in tt)))
+
+pub curve-reached-allowance-requires {𝓁} : curve-reached-allowance-requires-goal {𝓁}
+curve-reached-allowance-requires k =
+    let r = (reached_in 60 184 60 246 _ _ _ _ (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).0 (reached_in 60 122 60 184 _ _ _ _ (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0 (reached_in 60 60 60 122 _ _ _ _ (read _ _ k.from_bits.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 k.requires.3 k.reach-push.ensures.size (lin tt (reify atom) unfold follows in tt)).0 k.requires.3 k.reach-fast.ensures.size (lin tt (reify atom) unfold follows in tt)).0 k.requires.3 k.reach-far.ensures.size (lin tt (reify atom) unfold follows in tt)) in
+    (wider_float 246 600 _ (lin tt (reify atom) unfold follows in tt) r.0, r.1)
+
+pub curve-reached-allowance-2-requires {𝓁} : curve-reached-allowance-2-requires-goal {𝓁}
+curve-reached-allowance-2-requires k =
+    let r = (reached_in 60 122 60 184 _ _ _ _ (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0 (reached_in 60 60 60 122 _ _ _ _ (read _ _ k.from_bits.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 k.requires.3 k.reach-push.ensures.size (lin tt (reify atom) unfold follows in tt)).0 k.requires.3 k.reach-fast.ensures.size (lin tt (reify atom) unfold follows in tt)) in
+    (wider_float 184 600 _ (lin tt (reify atom) unfold follows in tt) r.0, r.1)
+
+pub curve-reached-allowance-3-requires {𝓁} : curve-reached-allowance-3-requires-goal {𝓁}
+curve-reached-allowance-3-requires k =
+    let r = (reached_in 60 60 60 122 _ _ _ _ (read _ _ k.from_bits.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 k.requires.3 k.reach-push.ensures.size (lin tt (reify atom) unfold follows in tt)) in
+    (wider_float 122 600 _ (lin tt (reify atom) unfold follows in tt) r.0, r.1)
+
+pub curve-reached-returns {𝓁} : curve-reached-returns-goal {𝓁}
+curve-reached-returns k =
+    λ out is E X W Q v p (E0, E1) walk sped placed.
+      let (j, J1) = read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2 in
+      let a = read _ _ k.from_bits.ensures.value k.ranges.tr-a0 k.requires.2.5 in
+      let v0 = read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4 in
+      let p0 = read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3 in
+      let t = val k.args.t in
+      let t0 = k.requires.4 in
+      let t_is : abs t ≡ t = O.abs_of_nonneg ℚ_algebra t t0 in
+      let t1 : t ≤ power 62 = lin (t_is & k.requires.3.1) (reify atom) unfold follows in tt in
+      let J = value k.args.tr.now.j in
+      let up = positive_part J J1 in
+      let J_is : abs J ≡ J = O.abs_of_nonneg ℚ_algebra J (at_most _ _ up) in
+      let S = part 340 + J * t in
+      let G = abs (value k.args.tr.now.a0) + part 210 + S in
+      let T = S / J in
+      let T_is : T * J ≡ S = undo S J (subst (λ z. 𝟘 < z) (sym J_is) up) in
+      let (T0, T1, tT) = timed J t S T J1 T_is refl t0 in
+      let (x_near, w_near, q_near) = subst (λ s. Curve E G s k.args.x X W Q) (sym T_is) walk in
+      let one = reached_in 60 60 60 122 _ _ _ _ a.0 j.0 k.requires.3 k.reach-push.ensures.size (lin tt (reify atom) unfold follows in tt) in
+      let two' = reached_in 60 122 60 184 _ _ _ _ v0.0 one.0 k.requires.3 k.reach-fast.ensures.size (lin tt (reify atom) unfold follows in tt) in
+      let three = reached_in 60 184 60 246 _ _ _ _ p0.0 two'.0 k.requires.3 k.reach-far.ensures.size (lin tt (reify atom) unfold follows in tt) in
+      let push = val k.reach-push.result in
+      let fast = val k.reach-fast.result in
+      let far = val k.reach-far.result in
+      let push_is : abs push ≡ push = O.abs_of_nonneg ℚ_algebra push one.1 in
+      let fast_is : abs fast ≡ fast = O.abs_of_nonneg ℚ_algebra fast two'.1 in
+      let av = abs (value k.args.tr.now.v0) in
+      let ap' = abs (value k.args.tr.now.p0) in
+      let h1 = taken push _ _ _ _ J t k.reach-push.ensures.close (ap abs a.1) (ap abs j.1 ∙ J_is) t_is in
+      let h2 = taken fast _ _ _ _ push t k.reach-fast.ensures.close (ap abs v0.1) push_is t_is in
+      let h3 = taken far _ _ _ _ fast t k.reach-far.ensures.close (ap abs p0.1) fast_is t_is in
+      let push1 : push ≤ power 125 = lin (sizes push & one.0.1) (reify atom) unfold follows in tt in
+      let fast1 : fast ≤ power 190 = lin (sizes fast & two'.0.1) (reify atom) unfold follows in tt in
+      let G1 : G ≤ abs (value k.args.tr.now.a0) + J * t + part 209 = (lin tt (reify atom) unfold follows in tt) in
+      let turn = turn_most (abs (value k.args.tr.now.a0)) av ap' J t push fast far G T t0 t1 T0 T1 (nonneg_abs _) (nonneg_abs _) G1 one.1 push1 two'.1 fast1 h1 h2 h3 three.1 in
+      let way = way_most (abs (value k.args.tr.now.a0)) av ap' J t push fast far G T t0 t1 T0 T1 (nonneg_abs _) (nonneg_abs _) G1 one.1 push1 two'.1 fast1 h1 h2 h3 three.1 in
+      let G0 : 𝟘 ≤ G = lin (nonneg_abs (value k.args.tr.now.a0) & nonneg_product J t (at_most _ _ up) t0) (reify atom) unfold follows in tt in
+      let gt = nonneg_product G T G0 T0 in
+      let gtt = nonneg_product _ _ gt T0 in
+      let still = k.float.ensures.number in
+      let clock : Holding (nat 3 * part 100 * t) k.float.result.at k.float.result.sure t = exactly _ _ _ _ (lin t0 (reify atom) unfold follows in tt) still.0 still.1 in
+      let slow : (v - value k.args.tr.now.v0) * (J + J) ≡ W = lin sped (reify atom) unfold follows in tt in
+      let speed = speed_near E G T J av _ _ _ k.doubled.result _ _ _ _ W (v - value k.args.tr.now.v0) E0 E1 up gt w_near
+          (k.doubled.ensures.number.1 ∙ ap (λ x. x + x) j.1) slow k.over.ensures.near k.over.ensures.sure (lin (ap abs v0.1) (reify atom) unfold follows in tt)
+          k.plus-speed.ensures.near k.plus-speed.ensures.sure in
+      let (line, line_most) = line_near t av ap' _ _ _ _ _ _ _ _ t0 clock (lin (ap abs v0.1) (reify atom) unfold follows in tt) (lin (ap abs p0.1) (reify atom) unfold follows in tt)
+          k.times.ensures.near k.times.ensures.sure k.plus-line.ensures.near k.plus-line.ensures.sure in
+      let Z = p - value k.args.tr.now.p0 - t * value k.args.tr.now.v0 in
+      let (turned', turned_most) = bend_near E G T J _ _ _ _ k.from_bits-j.result _ _ _ _ Q Z E0 E1 J1 gtt j.1 q_near placed
+          k.sixth.ensures.near k.sixth.ensures.sure k.over-2.ensures.near k.over-2.ensures.sure k.over-3.ensures.near k.over-3.ensures.sure in
+      let C = part 1 * (G * T * T) in
+      let tv = nonneg_product t av t0 (nonneg_abs _) in
+      let C0 : 𝟘 ≤ C = lin gtt (reify atom) unfold follows in tt in
+      let D0 : 𝟘 ≤ t * av + ap' = lin (tv & nonneg_abs (value k.args.tr.now.p0)) (reify atom) unfold follows in tt in
+      let place = added _ _ (t * av + ap') C ((E + part 96) * (C + (t * av + ap')) + part 477) _ _ _ _ _ _ _ _ line turned' line_most turned_most
+          k.add-place.ensures.near k.add-place.ensures.sure (lin (C0 & D0 & nonneg_product _ _ E0 C0 & nonneg_product _ _ E0 D0 & nonneg_product (part 91 - E) C (lin E1 (reify atom) unfold follows in tt) C0) (reify atom) unfold follows in tt) in
+      let a_off = told _ push _ _ _ _ x_near.0 k.allowance-3.ensures.none (λ off. (k.allowance-3.ensures.most.1 off).0)
+          (covered E G push _ 𝟘 E0 E1 G0 one.1 (lin (G1 & h1 & one.1) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin G0 (reify atom) unfold follows in tt)) in
+      let v_off = told _ fast _ _ _ _ speed k.allowance-2.ensures.none (λ off. (k.allowance-2.ensures.most.1 off).0)
+          (covered E (G * T + av) fast _ (part 599) E0 E1 (lin (gt & nonneg_abs (value k.args.tr.now.v0)) (reify atom) unfold follows in tt) two'.1 (lin (turn & two'.1) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+            (lin (gt & nonneg_abs (value k.args.tr.now.v0)) (reify atom) unfold follows in tt)) in
+      let p_off = told _ far _ _ _ _ place k.allowance.ensures.none (λ off. (k.allowance.ensures.most.1 off).0)
+          (covered E (C + (t * av + ap')) far _ (part 477) E0 E1 (lin (C0 & D0) (reify atom) unfold follows in tt) three.1
+            (lin (way & gtt & nonneg_product (T - t) av (lin tT (reify atom) unfold follows in tt) (nonneg_abs _)) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)) in
+      elim k.after-match.branch [
+        | inr way ↦ absurd (some-ne-none out (sym is ∙ way.value-is))
+        | inl way ↦
+            let e = same (sym is ∙ way.value-is) in
+            (way.in-Some.field-0, way.in-Some-2.field-0, way.in-Some-3.field-0,
+              subst (Toward _ _) (lin (multiple t v0.1 & p0.1) (reify atom) unfold follows in tt) (k.toward_zero.ensures.value _ way.in-Some.is _ p_off),
+              subst (Toward _ _) (lin v0.1 (reify atom) unfold follows in tt) (k.toward_zero-2.ensures.value _ way.in-Some-2.is _ v_off),
+              k.toward_zero-3.ensures.value _ way.in-Some-3.is _ a_off,
+              ap (λ s. s.p) e ∙ way.from_bits-in-Some.ensures.value, ap (λ s. s.v) e ∙ way.from_bits-in-Some-2.ensures.value,
+              ap (λ s. s.a) e ∙ way.from_bits-in-Some-3.ensures.value)
+      ]
+
+-- ---- After the last phase
+
+same_factor : (j x y : ℚ) → 𝟘 < j → j * x ≡ j * y → x ≡ y
+same_factor j x y up is =
+    ≤_antisymm _ _ (O.mul_cancel ℚ_algebra _ _ j up (lin is (reify atom) unfold follows in tt)) (O.mul_cancel ℚ_algebra _ _ j up (lin is (reify atom) unfold follows in tt))
+
+above_none : (j w : ℚ) → 𝟘 < j → 𝟘 ≤ j * w → 𝟘 ≤ w
+above_none j w up is = O.mul_cancel ℚ_algebra _ _ j up (lin is (reify atom) unfold follows in tt)
+
+-- The time that a motion of rows 1 and 6 takes.
+ramp_time : (tr : sample-Trajectory) (T : ℚ) → 𝟘 < value tr.j → tr.row ≡ 1 → value tr.j * T ≡ passed_by tr 7 → T ≡ value tr.w0 + value tr.w1 + value tr.w2
+ramp_time tr T up row is =
+    let len : (n : ℕ) → (phase tr n).0 ≡ (ramp_phase tr n).0 = λ n. ap (λ (p : Phase). p.0) (ramp_is tr n n row refl) in
+    same_factor (value tr.j) _ _ up
+      (lin (is & len 0 & len 1 & len 2 & len 3 & len 4 & len 5 & len 6) (reify atom) unfold follows in tt)
+
+swept_time : (tr : sample-Trajectory) (T : ℚ) → 𝟘 < value tr.j → tr.row ≡ 6 → value tr.j * T ≡ passed_by tr 7 → T ≡ value tr.w1
+swept_time tr T up row is =
+    let len : (n : ℕ) → (phase tr n).0 ≡ (swept_phase tr n).0 = λ n. ap (λ (p : Phase). p.0) (swept_is tr n n row refl) in
+    same_factor (value tr.j) _ _ up
+      (lin (is & len 0 & len 1 & len 2 & len 3 & len 4 & len 5 & len 6) (reify atom) unfold follows in tt)
+
+row_six : (tr : sample-Trajectory) → Smooth tr → velocity_row tr.row ≡ true → ¬ (tr.row ≡ 1) → tr.row ≡ 6
+row_six tr smooth held' other = elim smooth.0 [
+  | inl is ↦ absurd (other is)
+  | inr rest ↦ elim rest [
+      | inl is ↦ absurd (false≢true (sym (no_hold tr 3 is refl) ∙ held'))
+      | inr more ↦ elim more [ | inl is ↦ absurd (false≢true (sym (no_hold tr 4 is refl) ∙ held')) | inr is ↦ is ]
+    ]
+]
+
+pub curve-lasts-sum_of-requires {𝓁} : curve-lasts-sum_of-requires-goal {𝓁}
+curve-lasts-sum_of-requires k =
+    (wide _ _ (read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.2.9), wide _ _ (read _ _ k.from_bits-then-row-eq1.ensures.value k.ranges.tr-w1 k.requires.2.10))
+
+pub curve-lasts-plus-requires {𝓁} : curve-lasts-plus-requires-goal {𝓁}
+curve-lasts-plus-requires k =
+    let (normal, is) = k.sum_of.ensures.number in
+    let w0 = read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.2.9 in
+    let w1 = read _ _ k.from_bits-then-row-eq1.ensures.value k.ranges.tr-w1 k.requires.2.10 in
+    let w2 = read _ _ k.from_bits-then-row-eq1-2.ensures.value k.ranges.tr-w2 k.requires.2.11 in
+    ((normal, lin (ap abs is & triangle (val k.from_bits.result) (val k.from_bits-then-row-eq1.result) & w0.0.1 & w1.0.1) (reify atom) unfold follows in tt),
+      wider_float 60 998 _ (lin tt (reify atom) unfold follows in tt) w2.0)
+
+pub curve-lasts-returns-then-row-eq1 {𝓁} : curve-lasts-returns-then-row-eq1-goal {𝓁}
+curve-lasts-returns-then-row-eq1 k =
+    λ T is.
+      let (normal, sum_is) = k.sum_of.ensures.number in
+      let w0 = read _ _ k.from_bits.ensures.value k.ranges.tr-w0 k.requires.2.9 in
+      let w1 = read _ _ k.from_bits-then-row-eq1.ensures.value k.ranges.tr-w1 k.requires.2.10 in
+      let w2 = read _ _ k.from_bits-then-row-eq1-2.ensures.value k.ranges.tr-w2 k.requires.2.11 in
+      let up = k.requires.1 in
+      let forward = k.requires.0.1 up in
+      let len : (n : ℕ) → n ≤ℕ 6 → 𝟘 ≤ (ramp_phase k.args.tr.now n).0 =
+        λ n few. subst (λ z. 𝟘 ≤ z) (ap (λ (p : Phase). p.0) (ramp_is k.args.tr.now n n k.if-row-eq1.is refl)) (forward n few) in
+      let a : 𝟘 ≤ value k.args.tr.now.w0 = above_none _ _ up (len 0 omega) in
+      let b : 𝟘 ≤ value k.args.tr.now.w1 = above_none _ _ up (len 1 omega) in
+      let c : 𝟘 ≤ value k.args.tr.now.w2 = above_none _ _ up (len 2 omega) in
+      let T_is = ramp_time k.args.tr.now T up k.if-row-eq1.is is in
+      let first = value k.args.tr.now.w0 + value k.args.tr.now.w1 in
+      let first_is : exact k.sum_of.result.at ≡ first = sum_is ∙ ap₂ (λ x y. x + y) w0.1 w1.1 in
+      let near = raised 𝟘 first (value k.args.tr.now.w2) (nat 3 * part 100 * T) _ _ _ _ _ first
+          (exactly 𝟘 _ k.sum_of.result.sure _ (O.≤_refl ℚ_algebra _) normal first_is)
+          (both _ _ (O.≤_refl ℚ_algebra _) (lin (a & b) (reify atom) unfold follows in tt))
+          (both _ _ (lin w2.1 (reify atom) unfold follows in tt) (lin (w2.1 & c) (reify atom) unfold follows in tt))
+          k.plus.ensures.near k.plus.ensures.sure (lin (T_is & a & b & c) (reify atom) unfold follows in tt) in
+      subst (Holding _ _ _) (lin (w2.1 & T_is) (reify atom) unfold follows in tt) near
+
+pub curve-lasts-returns {𝓁} : curve-lasts-returns-goal {𝓁}
+curve-lasts-returns k =
+    λ T is.
+      let (normal, float_is) = k.float.ensures.number in
+      let up = k.requires.1 in
+      let forward = k.requires.0.1 up in
+      let row = row_six k.args.tr.now k.requires.2 k.requires.3 k.if-row-eq1.is in
+      let len : (n : ℕ) → n ≤ℕ 6 → 𝟘 ≤ (swept_phase k.args.tr.now n).0 =
+        λ n few. subst (λ z. 𝟘 ≤ z) (ap (λ (p : Phase). p.0) (swept_is k.args.tr.now n n row refl)) (forward n few) in
+      let T_is = swept_time k.args.tr.now T up row is in
+      let T0 : 𝟘 ≤ value k.args.tr.now.w1 = above_none _ _ up (lin (len 0 omega & len 1 omega & len 2 omega) (reify atom) unfold follows in tt) in
+      exactly _ _ _ _ (lin (T_is & T0) (reify atom) unfold follows in tt) normal (float_is ∙ (read _ _ k.from_bits-2.ensures.value k.ranges.tr-w1 k.requires.2.10).1 ∙ sym T_is)
+
+past_within : (J : ℚ) (x r : Pair) (j : Float) → part 60 ≤ J → val j ≡ J → abs (exact x) ≤ J * nat (2 ^ 61) → OverNear (exact x) (val j) r → Within 103 r
+past_within J x r j J1 j_is most (normal, near) =
+    let up = subst (λ z. 𝟘 < z) (sym j_is) (positive_part J J1) in
+    let j_abs : abs (val j) ≡ val j = O.abs_of_nonneg ℚ_algebra _ (at_most _ _ up) in
+    let q_most = shrunk (exact x / val j) (val j) (exact x) (power 61) up (undo _ _ (subst (λ z. 𝟘 < z) (sym j_abs) up))
+      (lin (most & multiple (power 61) j_is) (reify atom) unfold follows in tt) in
+    (normal, bounded _ _ _ _ near (lin (q_most & sizes (exact x / val j)) (reify atom) unfold follows in tt))
+
+rounds_to : (out : input-State) (a v p a' v' p' : ℚ) → a ≡ a' → v ≡ v' → p ≡ p' → Rounds out a v p → Rounds out a' v' p'
+rounds_to out a v p a' v' p' ea ev ep it = subst (λ (A : Type 0). A) (λ i. Rounds out (ea i) (ev i) (ep i)) it
+
+-- What is held after the motion, in the words of the motion.
+held_to : (out : input-State) (vf af P y : ℚ) (vf' af' P' : ℚ) → vf ≡ vf' → af ≡ af' → P ≡ P' → Rounds out af (vf + y * af) (P + gone vf af y (y * y))
+    → Rounds out af' (vf' + y * af') (P' + gone vf' af' y (y * y))
+held_to out vf af P y vf' af' P' ev ea ep =
+    rounds_to out _ _ _ _ _ _ ea (λ i. ev i + y * ea i) (λ i. ep i + gone (ev i) (ea i) y (y * y))
+
+-- The length of the motion is not negative.
+length_up : (tr : sample-Trajectory) → Forward tr → 𝟘 ≤ passed_by tr 7
+length_up tr up =
+    let f : (n : ℕ) → n ≤ℕ 6 → 𝟘 ≤ (phase tr n).0 = up in
+    lin (f 0 omega & f 1 omega & f 2 omega & f 3 omega & f 4 omega & f 5 omega & f 6 omega) (reify atom) unfold follows in tt
+
+holds_row : (tr : sample-Trajectory) → Smooth tr → ¬ (tr.row ≡ 3) → ¬ (tr.row ≡ 4) → velocity_row tr.row ≡ true
+holds_row tr smooth other also = elim smooth.0 [
+  | inl is ↦ ap velocity_row is
+  | inr rest ↦ elim rest [
+      | inl is ↦ absurd (other is)
+      | inr more ↦ elim more [ | inl is ↦ absurd (also is) | inr is ↦ ap velocity_row is ]
+    ]
+]
+
+-- A motion that adds nothing in no time ends where it starts.
+stayed : (j T p p0 v0 Q : ℚ) → 𝟘 < j → T ≡ 𝟘 → Q ≡ 𝟘 → (6 // (2 ^ 0)) * (j * j) * (p - p0 - T * v0) ≡ Q → p ≡ p0
+stayed j T p p0 v0 Q up T0 Q0 is =
+    let first : j * (j * (p - p0 - T * v0)) ≡ 𝟘 = lin (is & Q0) (reify atom) unfold follows in tt in
+    let gap = no_factor _ _ up (no_factor _ _ up first) in
+    lin (gap & multiple v0 T0) (reify atom) unfold follows in tt
+
+pub curve-after-held-requires {𝓁} : curve-after-held-requires-goal {𝓁}
+curve-after-held-requires k =
+    let p = (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3) in
+    (float_within 60 310 _ _ k.float.ensures.number p.0 (lin tt (reify atom) unfold follows in tt), wider_float 60 310 _ (lin tt (reify atom) unfold follows in tt) p.0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-a0.ensures.value k.ranges.tr-a0 k.requires.2.5).0,
+      float_within 60 103 _ _ k.float-then-not-t-gt0.ensures.number k.requires.3 (lin tt (reify atom) unfold follows in tt), wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) k.requires.3, k.requires.4)
+
+pub curve-after-returns-then-not-t-gt0 {𝓁} : curve-after-returns-then-not-t-gt0-goal {𝓁}
+curve-after-returns-then-not-t-gt0 k =
+    λ out is E X W Q _ _ _ _.
+      let low = not_after _ k.requires.3.0 k.if-not-t-gt0.is in
+      let up = k.requires.4 in
+      inl (low, rounds_to out _ _ _ _ _ _ (read _ _ k.from_bits-a0.ensures.value k.ranges.tr-a0 k.requires.2.5).1 (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).1 (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).1
+        (at_rest out _ _ _ k.args.t 𝟘 𝟘 𝟘 low up
+          (k.held.ensures.value out is _ (val k.args.t) (based _ _ _ k.float.ensures.number)
+            (stands_float 32 _ _ _ _ k.float-then-not-t-gt0.ensures.number (within_long _ _ up (O.≤_refl ℚ_algebra _))))))
+
+pub curve-after-returns-then-not-t-gt0-clause-rests {𝓁} : curve-after-returns-then-not-t-gt0-clause-rests-goal {𝓁}
+curve-after-returns-then-not-t-gt0-clause-rests k =
+    λ on _ _ _. absurd (on (not_after _ k.requires.3.0 k.if-not-t-gt0.is))
+
+pub curve-after-over-past-requires {𝓁} : curve-after-over-past-requires-goal {𝓁}
+curve-after-over-past-requires k =
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    ((k.requires.6, lin (k.requires.7 & short _ _ j.0 & sizes (value k.args.tr.now.j)) (reify atom) unfold follows in tt), wider_float 60 61 _ (lin tt (reify atom) unfold follows in tt) j.0.0, lin (j.0.1 & j.1) (reify atom) unfold follows in tt)
+
+pub curve-after-held-then-row-eq4-requires {𝓁} : curve-after-held-then-row-eq4-requires-goal {𝓁}
+curve-after-held-then-row-eq4-requires k =
+    let p = (read _ _ k.from_bits-pf.ensures.value k.ranges.tr-pf k.requires.2.6) in
+    (float_within 60 310 _ _ k.float-then-row-eq4.ensures.number p.0 (lin tt (reify atom) unfold follows in tt), wider_float 60 310 _ (lin tt (reify atom) unfold follows in tt) p.0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).0,
+      past_within _ _ _ _ (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 k.requires.7 k.over-past.ensures.near, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) k.requires.3, k.requires.4)
+
+pub curve-after-held-then-not-moved-requires {𝓁} : curve-after-held-then-not-moved-requires-goal {𝓁}
+curve-after-held-then-not-moved-requires k =
+    let p = (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3) in
+    (float_within 60 310 _ _ k.float-then-not-moved.ensures.number p.0 (lin tt (reify atom) unfold follows in tt), wider_float 60 310 _ (lin tt (reify atom) unfold follows in tt) p.0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).0,
+      past_within _ _ _ _ (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 k.requires.7 k.over-past.ensures.near, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) k.requires.3, k.requires.4)
+
+pub curve-after-returns-then-row-eq4 {𝓁} : curve-after-returns-then-row-eq4-goal {𝓁}
+curve-after-returns-then-row-eq4 k =
+    λ out is E X W Q _ _ left _.
+      let fixed : velocity_row k.args.tr.now.row ≡ false = elim k.after-if-row-eq3-2.branch [
+        | inl way ↦ no_hold k.args.tr.now 3 way.if-row-eq3.is refl
+        | inr way ↦ no_hold k.args.tr.now 4 way.if-row-eq4.is refl
+      ] in
+      inr (after _ k.requires.3.0 k.if-not-t-gt0.is, λ y T p T_is y_is target.
+        let p_is : p ≡ value k.args.tr.now.pf = subst (λ b. cond b (Placed k.args.tr.now T Q p) (p ≡ value k.args.tr.now.pf)) fixed target in
+        held_to out _ _ _ y _ _ _ (read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).1 (read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).1 ((read _ _ k.from_bits-pf.ensures.value k.ranges.tr-pf k.requires.2.6).1 ∙ sym p_is)
+          (k.held-then-row-eq4.ensures.value out is _ y (based _ _ _ k.float-then-row-eq4.ensures.number)
+            (past_near (value k.args.tr.now.j) (val k.args.t) (passed_by k.args.tr.now 7) T y _ _ _ _ _ (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (length_up k.args.tr.now (k.requires.0.1 k.requires.1)) T_is y_is left
+            k.over-past.ensures.near k.over-past.ensures.sure)))
+
+pub curve-after-returns-then-row-eq4-clause-rests {𝓁} : curve-after-returns-then-row-eq4-clause-rests-goal {𝓁}
+curve-after-returns-then-row-eq4-clause-rests k =
+    λ _ vf af _.
+      let (normal, is) = k.float-then-row-eq4.ensures.number in
+      let p = (read _ _ k.from_bits-pf.ensures.value k.ranges.tr-pf k.requires.2.6) in
+      k.held-then-row-eq4.ensures.rests k.float-then-row-eq4.ensures.flag (single_float _ _ (p.0.0, read_fits _ k.args.tr.now.pf k.from_bits-pf.ensures.value) normal is) ((read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).1 ∙ vf) ((read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).1 ∙ af)
+
+pub curve-after-returns-then-not-moved {𝓁} : curve-after-returns-then-not-moved-goal {𝓁}
+curve-after-returns-then-not-moved k =
+    λ out is E X W Q _ _ left still.
+      let (none', Q0) = still k.if-not-moved.is in
+      inr (after _ k.requires.3.0 k.if-not-t-gt0.is, λ y T p T_is y_is target.
+        let row : velocity_row k.args.tr.now.row ≡ true = holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is in
+        let placed : Placed k.args.tr.now T Q p = subst (λ b. cond b (Placed k.args.tr.now T Q p) (p ≡ value k.args.tr.now.pf)) row target in
+        let up = k.requires.1 in
+        let T0 = no_factor _ _ up (T_is ∙ none') in
+        let p_is : p ≡ value k.args.tr.now.p0 = stayed (value k.args.tr.now.j) T p _ _ Q up T0 Q0 placed in
+        held_to out _ _ _ y _ _ _ (read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).1 (read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).1 ((read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).1 ∙ sym p_is)
+          (k.held-then-not-moved.ensures.value out is _ y (based _ _ _ k.float-then-not-moved.ensures.number)
+            (past_near (value k.args.tr.now.j) (val k.args.t) (passed_by k.args.tr.now 7) T y _ _ _ _ _ (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (length_up k.args.tr.now (k.requires.0.1 k.requires.1)) T_is y_is left
+            k.over-past.ensures.near k.over-past.ensures.sure)))
+
+pub curve-after-returns-then-not-moved-clause-rests {𝓁} : curve-after-returns-then-not-moved-clause-rests-goal {𝓁}
+curve-after-returns-then-not-moved-clause-rests k =
+    λ _ vf af _.
+      let (normal, is) = k.float-then-not-moved.ensures.number in
+      let p = (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3) in
+      k.held-then-not-moved.ensures.rests k.float-then-not-moved.ensures.flag (single_float _ _ (p.0.0, read_fits _ k.args.tr.now.p0 k.from_bits-p0.ensures.value) normal is) ((read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).1 ∙ vf) ((read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).1 ∙ af)
+
+-- The time of a motion of rows 1 and 6.
+abbrev Takes : sample-Trajectory → Type 0
+Takes tr = (time : ℚ) × (value tr.j * time ≡ passed_by tr 7) × (𝟘 ≤ time) × (time ≤ nat 3 * power 60)
+
+takes : (tr : sample-Trajectory) → Forward tr → part 60 ≤ value tr.j → tr.w0 <ℕ 2 ^ 64 → tr.w1 <ℕ 2 ^ 64 → tr.w2 <ℕ 2 ^ 64 → Smooth tr
+    → velocity_row tr.row ≡ true → Takes tr
+takes tr forward J1 f0 f1 f2 smooth row =
+    let up = positive_part (value tr.j) J1 in
+    let J_is = O.abs_of_nonneg ℚ_algebra (value tr.j) (at_most _ _ up) in
+    let time = passed_by tr 7 / value tr.j in
+    let turn : value tr.j * time ≡ time * value tr.j = ring (reify atom) unfold alike in tt in
+    let is : value tr.j * time ≡ passed_by tr 7 = turn ∙ undo _ _ (subst (λ z. 𝟘 < z) (sym J_is) up) in
+    let a = (sizes (value tr.w0)).0 & (sizes (value tr.w1)).0 & (sizes (value tr.w2)).0 & short _ _ (read _ _ refl f0 smooth.9) & short _ _ (read _ _ refl f1 smooth.10)
+        & short _ _ (read _ _ refl f2 smooth.11) in
+    (time, is, above_none _ _ up (lin (is & length_up tr forward) (reify atom) unfold follows in tt),
+      elim (ℕ_discrete tr.row 1) [
+        | yes one ↦ lin (ramp_time tr time up one is & a) (reify atom) unfold follows in tt
+        | no other ↦ lin (swept_time tr time up (row_six tr smooth row other) is & a) (reify atom) unfold follows in tt
+      ])
+
+-- What the program takes for that time, and its size.
+took_in : (tr : sample-Trajectory) (x : Pair) (sure : Bool) (w : Float) → Takes tr → ((time : ℚ) → value tr.j * time ≡ passed_by tr 7 → Holding (nat 3 * part 100 * time) x sure time)
+    → IsFinite w × Close (val w) (abs (exact x)) → Within 63 x × Upto 62 w
+took_in tr x sure w (time, is, up, most) near (finite, (w0, high, low)) =
+    let (normal, off, _) = near time is in
+    let (_, w_most) = whole_most time (exact x) (val w) up most off (w0, high, low) in
+    ((normal, lin (size (exact x) time _ time off (both _ _ (O.≤_refl ℚ_algebra _) (lin up (reify atom) unfold follows in tt)) & most & up) (reify atom) unfold follows in tt),
+      (finite, both _ _ w_most (lin w0 (reify atom) unfold follows in tt)))
+
+pub curve-after-size-whole-requires {𝓁} : curve-after-size-whole-requires-goal {𝓁}
+curve-after-size-whole-requires k =
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    (k.lasts-took.ensures.value time.0 time.1).0
+
+pub curve-after-reach-requires {𝓁} : curve-after-reach-requires-goal {𝓁}
+curve-after-reach-requires k =
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    let (took, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+    (wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-a0.ensures.value k.ranges.tr-a0 k.requires.2.5).0, wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0, wider_float 62 100 _ (lin tt (reify atom) unfold follows in tt) whole)
+
+pub curve-after-reach-2-requires {𝓁} : curve-after-reach-2-requires-goal {𝓁}
+curve-after-reach-2-requires k =
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    let (took, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+    (wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0, wider_float 124 400 _ (lin tt (reify atom) unfold follows in tt) (reached_in 60 60 62 124 _ _ _ _ (read _ _ k.from_bits-a0.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 whole k.reach.ensures.size (lin tt (reify atom) unfold follows in tt)).0, wider_float 62 100 _ (lin tt (reify atom) unfold follows in tt) whole)
+
+pub curve-after-reach-far-requires {𝓁} : curve-after-reach-far-requires-goal {𝓁}
+curve-after-reach-far-requires k =
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    let (took, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+    (wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).0, wider_float 188 400 _ (lin tt (reify atom) unfold follows in tt) (reached_in 60 124 62 188 _ _ _ _ (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0 (reached_in 60 60 62 124 _ _ _ _ (read _ _ k.from_bits-a0.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 whole k.reach.ensures.size (lin tt (reify atom) unfold follows in tt)).0 whole k.reach-2.ensures.size (lin tt (reify atom) unfold follows in tt)).0, wider_float 62 100 _ (lin tt (reify atom) unfold follows in tt) whole)
+
+pub curve-after-times-requires {𝓁} : curve-after-times-requires-goal {𝓁}
+curve-after-times-requires k =
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    let (took, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+    (wider 63 490 _ (lin tt (reify atom) unfold follows in tt) took, wider_float 60 490 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0)
+
+pub curve-after-plus-line-requires {𝓁} : curve-after-plus-line-requires-goal {𝓁}
+curve-after-plus-line-requires k =
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    let (took, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+    (times_within 998 _ _ _ _ _ k.times.ensures.near took.1 (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0.1 (lin tt (reify atom) unfold follows in tt), wider_float 60 998 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).0)
+
+pub curve-after-sixth-requires {𝓁} : curve-after-sixth-requires-goal {𝓁}
+curve-after-sixth-requires k =
+    wider 364 425 _ (lin tt (reify atom) unfold follows in tt) k.requires.5.2
+
+pub curve-after-over-requires {𝓁} : curve-after-over-requires-goal {𝓁}
+curve-after-over-requires k =
+    let s = sixth_within _ _ k.requires.5.2 k.sixth.ensures.near in
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let j_low : part 60 ≤ val k.from_bits-j.result = lin (j.0.1 & j.1) (reify atom) unfold follows in tt in
+    (wider 363 425 _ (lin tt (reify atom) unfold follows in tt) s, wider_float 60 61 _ (lin tt (reify atom) unfold follows in tt) j.0.0, j_low)
+
+pub curve-after-over-2-requires {𝓁} : curve-after-over-2-requires-goal {𝓁}
+curve-after-over-2-requires k =
+    let s = sixth_within _ _ k.requires.5.2 k.sixth.ensures.near in
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let j_low : part 60 ≤ val k.from_bits-j.result = lin (j.0.1 & j.1) (reify atom) unfold follows in tt in
+    let b = divided_within 425 (power 363) _ _ _ j_low s.1 k.over.ensures.near (lin tt (reify atom) unfold follows in tt) in
+    (b, wider_float 60 61 _ (lin tt (reify atom) unfold follows in tt) j.0.0, j_low)
+
+pub curve-after-add-requires {𝓁} : curve-after-add-requires-goal {𝓁}
+curve-after-add-requires k =
+    let s = sixth_within _ _ k.requires.5.2 k.sixth.ensures.near in
+    let j = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let j_low : part 60 ≤ val k.from_bits-j.result = lin (j.0.1 & j.1) (reify atom) unfold follows in tt in
+    let b = divided_within 425 (power 363) _ _ _ j_low s.1 k.over.ensures.near (lin tt (reify atom) unfold follows in tt) in
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    let (took, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+    let m = times_within 130 _ _ _ _ _ k.times.ensures.near took.1 (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0.1 (lin tt (reify atom) unfold follows in tt) in
+    let p = (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3) in
+    let line : Within 132 k.plus-line.result.at = (k.plus-line.ensures.near.0, bounded _ _ _ _ k.plus-line.ensures.near.1
+        (lin (triangle (exact k.times.result.at) (val k.from_bits-p0.result) & m.1 & p.0.1 & sizes (exact k.times.result.at) & sizes (val k.from_bits-p0.result)) (reify atom) unfold follows in tt)) in
+    (wider 132 998 _ (lin tt (reify atom) unfold follows in tt) line, wider 487 998 _ (lin tt (reify atom) unfold follows in tt) (divided_within 487 (power 425) _ _ _ j_low b.1 k.over-2.ensures.near (lin tt (reify atom) unfold follows in tt)))
+
+small_over : (M J : ℚ) (x r : Pair) (y : ℚ) → 𝟘 < J → y ≡ J → part 500 ≤ M → abs (exact x) ≤ M * J → OverNear (exact x) y r → abs (exact r) ≤ nat 2 * M
+small_over M J x r y up y_is low most (_, near) =
+    let up' = subst (λ z. 𝟘 < z) (sym y_is) up in
+    let y_abs : abs y ≡ y = O.abs_of_nonneg ℚ_algebra y (at_most _ _ up') in
+    let q_most = shrunk (exact x / y) y (exact x) M up' (undo _ _ (subst (λ z. 𝟘 < z) (sym y_abs) up')) (lin (most & multiple M y_is) (reify atom) unfold follows in tt) in
+    bounded _ _ _ _ near (lin (q_most & low & sizes (exact x / y)) (reify atom) unfold follows in tt)
+
+pub curve-after-held-2-requires {𝓁} : curve-after-held-2-requires-goal {𝓁}
+curve-after-held-2-requires k =
+    let time = takes k.args.tr.now (k.requires.0.1 k.requires.1) (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 (holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is) in
+    let (took, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+    let far = (reached_in 60 188 62 252 _ _ _ _ (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3).0 (reached_in 60 124 62 188 _ _ _ _ (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0 (reached_in 60 60 62 124 _ _ _ _ (read _ _ k.from_bits-a0.ensures.value k.ranges.tr-a0 k.requires.2.5).0 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.0 whole k.reach.ensures.size (lin tt (reify atom) unfold follows in tt)).0 whole k.reach-2.ensures.size (lin tt (reify atom) unfold follows in tt)).0 whole k.reach-far.ensures.size (lin tt (reify atom) unfold follows in tt)) in
+    let m = times_within 130 _ _ _ _ _ k.times.ensures.near took.1 (read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4).0.1 (lin tt (reify atom) unfold follows in tt) in
+    let p = (read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3) in
+    let line : Within 132 k.plus-line.result.at = (k.plus-line.ensures.near.0, bounded _ _ _ _ k.plus-line.ensures.near.1
+        (lin (triangle (exact k.times.result.at) (val k.from_bits-p0.result) & m.1 & p.0.1 & sizes (exact k.times.result.at) & sizes (val k.from_bits-p0.result)) (reify atom) unfold follows in tt)) in
+    let (j, J1) = (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2) in
+    let J0 : 𝟘 ≤ value k.args.tr.now.j = lin J1 (reify atom) unfold follows in tt in
+    let square : part 120 ≤ value k.args.tr.now.j * value k.args.tr.now.j =
+      let d : 𝟘 ≤ value k.args.tr.now.j - part 60 = lin J1 (reify atom) unfold follows in tt in lin (d ✕ d & d) (reify atom) unfold follows in tt in
+    let N = nat (2 ^ 300) in
+    let s = small_over (part 1 * (value k.args.tr.now.j * value k.args.tr.now.j * N)) (nat 6) _ _ (nat 6) (lin tt (reify atom) unfold follows in tt) refl (lin square (reify atom) unfold follows in tt)
+        (lin (k.requires.8 & square) (reify atom) unfold follows in tt) k.sixth.ensures.near in
+    let b = small_over (value k.args.tr.now.j * N) (value k.args.tr.now.j) _ _ _ (positive_part _ J1) j.1 (lin J1 (reify atom) unfold follows in tt) (lin s (reify atom) unfold follows in tt) k.over.ensures.near in
+    let c = small_over (nat 2 * N) (value k.args.tr.now.j) _ _ _ (positive_part _ J1) j.1 (lin tt (reify atom) unfold follows in tt) (lin b (reify atom) unfold follows in tt) k.over-2.ensures.near in
+    ((k.add.ensures.near.0, bounded _ _ _ _ k.add.ensures.near.1
+        (lin (triangle (exact k.plus-line.result.at) (exact k.over-2.result.at) & line.1 & c & sizes (exact k.plus-line.result.at) & sizes (exact k.over-2.result.at)) (reify atom) unfold follows in tt)),
+      wider_float 252 310 _ (lin tt (reify atom) unfold follows in tt) far.0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).0, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) (read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).0,
+      past_within _ _ _ _ (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 k.requires.7 k.over-past.ensures.near, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) k.requires.3, k.requires.4)
+
+pub curve-after-returns {𝓁} : curve-after-returns-goal {𝓁}
+curve-after-returns k =
+    λ out is E X W Q (E0, E1) walk left _.
+      let up = k.requires.1 in
+      let forward = k.requires.0.1 up in
+      let row = holds_row k.args.tr.now k.requires.2 k.if-row-eq3.is k.if-row-eq4.is in
+      inr (after _ k.requires.3.0 k.if-not-t-gt0.is, λ y T p T_is y_is target.
+        let placed : Placed k.args.tr.now T Q p = subst (λ b. cond b (Placed k.args.tr.now T Q p) (p ≡ value k.args.tr.now.pf)) row target in
+        let time = takes k.args.tr.now forward (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 k.ranges.tr-w0 k.ranges.tr-w1 k.ranges.tr-w2 k.requires.2 row in
+        let (_, whole) = took_in k.args.tr.now _ _ _ time k.lasts-took.ensures.value k.size-whole.ensures.size in
+        let alike' : time.0 ≡ T = same_factor (value k.args.tr.now.j) _ _ up (time.1 ∙ sym T_is) in
+        let T0 : 𝟘 ≤ T = lin (alike' & time.2) (reify atom) unfold follows in tt in
+        let T1 : T ≤ nat 3 * power 60 = lin (alike' & time.3) (reify atom) unfold follows in tt in
+        let (j, J1) = read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2 in
+        let a = read _ _ k.from_bits-a0.ensures.value k.ranges.tr-a0 k.requires.2.5 in
+        let v0 = read _ _ k.from_bits-v0.ensures.value k.ranges.tr-v0 k.requires.2.4 in
+        let p0 = read _ _ k.from_bits-p0.ensures.value k.ranges.tr-p0 k.requires.2.3 in
+        let J = value k.args.tr.now.j in
+        let J0 : 𝟘 ≤ J = at_most _ _ up in
+        let J_is : abs J ≡ J = O.abs_of_nonneg ℚ_algebra J J0 in
+        let S = part 340 + passed_by k.args.tr.now 7 in
+        let G = abs (value k.args.tr.now.a0) + part 210 + S in
+        let R = S / J in
+        let R_is : R * J ≡ S = undo S J (subst (λ z. 𝟘 < z) (sym J_is) up) in
+        let (R0, R1, tR) = timed J T S R J1 R_is (lin T_is (reify atom) unfold follows in tt) T0 in
+        let (_, _, q_near) = subst (λ s. Curve E G s k.args.x X W Q) (sym R_is) walk in
+        let took = k.lasts-took.ensures.value T T_is in
+        let w = val k.size-whole.result in
+        let (T_most, _) = whole_most T (exact k.lasts-took.result.at) w T0 T1 took.1 k.size-whole.ensures.size.1 in
+        let w_is : abs w ≡ w = O.abs_of_nonneg ℚ_algebra w k.size-whole.ensures.size.1.0 in
+        let one = reached_in 60 60 62 124 _ _ _ _ a.0 j.0 whole k.reach.ensures.size (lin tt (reify atom) unfold follows in tt) in
+        let two' = reached_in 60 124 62 188 _ _ _ _ v0.0 one.0 whole k.reach-2.ensures.size (lin tt (reify atom) unfold follows in tt) in
+        let three = reached_in 60 188 62 252 _ _ _ _ p0.0 two'.0 whole k.reach-far.ensures.size (lin tt (reify atom) unfold follows in tt) in
+        let push = val k.reach.result in
+        let fast = val k.reach-2.result in
+        let far = val k.reach-far.result in
+        let av = abs (value k.args.tr.now.v0) in
+        let ap' = abs (value k.args.tr.now.p0) in
+        let push1 : push ≤ power 125 = lin (sizes push & one.0.1) (reify atom) unfold follows in tt in
+        let fast1 : fast ≤ power 190 = lin (sizes fast & two'.0.1) (reify atom) unfold follows in tt in
+        let h1 = taken_by push _ _ _ (abs (value k.args.tr.now.a0)) J T w k.reach.ensures.close (ap abs a.1) (ap abs j.1 ∙ J_is) w_is (nonneg_abs _) J0
+            (lin (short _ _ j & sizes J) (reify atom) unfold follows in tt) T_most in
+        let h2 = taken_by fast _ _ _ av push T w k.reach-2.ensures.close (ap abs v0.1) (O.abs_of_nonneg ℚ_algebra push one.1) w_is (nonneg_abs _) one.1
+            (lin push1 (reify atom) unfold follows in tt) T_most in
+        let h3 = taken_by far _ _ _ ap' fast T w k.reach-far.ensures.close (ap abs p0.1) (O.abs_of_nonneg ℚ_algebra fast two'.1) w_is (nonneg_abs _) two'.1
+            fast1 T_most in
+        let G1 : G ≤ abs (value k.args.tr.now.a0) + J * T + part 209 = lin T_is (reify atom) unfold follows in tt in
+        let way = way_most (abs (value k.args.tr.now.a0)) av ap' J T push fast far G R T0 (lin T1 (reify atom) unfold follows in tt) R0 R1 (nonneg_abs _) (nonneg_abs _) G1 one.1 push1 two'.1 fast1 h1 h2 h3 three.1 in
+        let G0 : 𝟘 ≤ G = lin (nonneg_abs (value k.args.tr.now.a0) & length_up k.args.tr.now forward) (reify atom) unfold follows in tt in
+        let grr = nonneg_product _ _ (nonneg_product G R G0 R0) R0 in
+        let C = part 1 * (G * R * R) in
+        let C0 : 𝟘 ≤ C = lin grr (reify atom) unfold follows in tt in
+        let D0 : 𝟘 ≤ T * av + ap' = lin (nonneg_product T av T0 (nonneg_abs _) & nonneg_abs (value k.args.tr.now.p0)) (reify atom) unfold follows in tt in
+        let E2 : E ≤ part 91 = lin E1 (reify atom) unfold follows in tt in
+        let (line, line_most) = line_near T av ap' _ _ _ _ _ _ _ _ T0 took (lin (ap abs v0.1) (reify atom) unfold follows in tt) (lin (ap abs p0.1) (reify atom) unfold follows in tt)
+            k.times.ensures.near k.times.ensures.sure k.plus-line.ensures.near k.plus-line.ensures.sure in
+        let Z = p - value k.args.tr.now.p0 - T * value k.args.tr.now.v0 in
+        let (turned', turned_most) = bend_near E G R J _ _ _ _ k.from_bits-j.result _ _ _ _ Q Z E0 E2 J1 grr j.1 q_near placed
+            k.sixth.ensures.near k.sixth.ensures.sure k.over.ensures.near k.over.ensures.sure k.over-2.ensures.near k.over-2.ensures.sure in
+        let s = nat 5 * C + (T * av + ap') + part 290 in
+        let place = added _ _ (T * av + ap') C (nat 60 * part 100 * s) _ _ _ _ _ _ _ _ line turned' line_most turned_most
+            k.add.ensures.near k.add.ensures.sure
+            (lin (C0 & D0 & nonneg_product (nat 280 * part 100 - E) C (lin E1 (reify atom) unfold follows in tt) C0) (reify atom) unfold follows in tt) in
+        let p_is : T * val k.from_bits-v0.result + val k.from_bits-p0.result + Z ≡ p = lin (multiple T v0.1 & p0.1) (reify atom) unfold follows in tt in
+        let small : abs p ≤ s =
+          lin (ap abs p_is & triangle (T * val k.from_bits-v0.result + val k.from_bits-p0.result) Z & line_most & turned_most & C0) (reify atom) unfold follows in tt in
+        let base : Based k.add.result.at k.add.result.sure k.reach-far.result p =
+          (s, (subst (Holding _ _ _) p_is place, small), lin (C0 & D0) (reify atom) unfold follows in tt,
+            lin (way & sizes far & nonneg_product (R - T) av (lin tR (reify atom) unfold follows in tt) (nonneg_abs _) & grr & D0) (reify atom) unfold follows in tt) in
+        held_to out _ _ _ y _ _ _ (read _ _ k.from_bits-vf.ensures.value k.ranges.tr-vf k.requires.2.7).1 (read _ _ k.from_bits-af.ensures.value k.ranges.tr-af k.requires.2.8).1 refl
+          (k.held-2.ensures.value out is p y base
+            (past_near (value k.args.tr.now.j) (val k.args.t) (passed_by k.args.tr.now 7) T y _ _ _ _ _ (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).1 (read_limit _ _ k.from_bits-j.ensures.value k.requires.2.1 k.requires.2.2).0.1 (length_up k.args.tr.now forward) T_is y_is left
+              k.over-past.ensures.near k.over-past.ensures.sure)))
