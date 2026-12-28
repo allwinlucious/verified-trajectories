@@ -4,11 +4,12 @@ from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, ℕ, ◌≡◌
 from std.Logic use ◌⊎◌
-from RattleGenerated.Prelude use eqb, true
+from RattleGenerated.Prelude use Bool, eqb, false, true
 from Rattle.fast.specs.Group use kind
+from Rattle.fast.specs.One use back-row
 from Rattle.fast.specs.Plain use Lasts, Sizes
-from Rattle.fast.types use group_check-Path, level-Row, level-Sums, level-View
-from Rattle.pairs.specs use exact, Lossless, Once, Pair, product, Upto, part, power, size
+from Rattle.fast.types use group_check-Halves, group_check-Path, level-Exact, level-Row, level-Sums, level-View
+from Rattle.pairs.specs use exact, Lossless, Normal, Within, Once, Pair, product, Upto, part, power, size
 from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 
 -- An acceleration or a time in the check.
@@ -168,3 +169,52 @@ One-ramp s time v whole q =
     × (𝟘 ≤ val q.p + val q.z) × ((IsFinite q.h × (val q.h ≡ 𝟘)) × (IsFinite q.k × (val q.k ≡ 𝟘)) × (IsFinite q.c × (val q.c ≡ 𝟘)))
     × (val q.p ≤ val v.cap) × (val q.z ≤ val v.cap)
     × (val v.b - val v.f ≤ product time s.jerk) × (product time s.jerk - (val v.b - val v.f) ≤ part 45 * val whole + part 51 * (size (product time s.jerk) + size (val v.b - val v.f)) + part 1070)
+
+-- What the steps below compute with: the speeds at the ends, twice the way, and the words of a row.
+abbrev pub Ends-exact : level-Exact → Type 0
+Ends-exact e = Within 64 e.l × Within 64 e.r × Within 400 e.x2
+
+abbrev pub Words-fit : level-Row → Type 0
+Words-fit q = Sizes q.p × Sizes q.z × Lasts q.h × Lasts q.k × Lasts q.c
+
+-- The length that is left, of a row that is read backwards: the one that `kind` names in the row as it is given.
+abbrev pub own-kind : Bool → level-Row → ℕ
+own-kind false q = kind q
+own-kind true q = let n = kind (back-row true q) in cond (eqb n 1) 1 (cond (eqb n 0) 2 0)
+
+abbrev pub Halves-fit : group_check-Halves → Type 0
+Halves-fit x = Within 210 x.first × Within 210 x.last × Within 210 x.cruise × Within 420 x.m × Within 420 x.n
+
+-- The lengths of the row that lasts `sum`, and the speeds after its halves.
+abbrev pub Halved-row : level-Exact → level-Row → Pair → Bool → group_check-Halves → Type 0
+Halved-row e q sum back x =
+    let n = own-kind back q in
+    let h0 = cond (eqb n 0) 𝟘 (val q.h) in
+    let k0 = cond (eqb n 2) 𝟘 (val q.k) in
+    let left = exact sum - nat 2 * (val q.p + val q.z) - (h0 + k0) in
+    let h = cond (eqb n 0) left (val q.h) in
+    let k = cond (eqb n 2) left (val q.k) in
+    let all = size (exact sum) + nat 2 * (size (val q.p) + size (val q.z)) + size (val q.h) + size (val q.k) in
+    Halves-fit x
+    × (size (exact x.first - (nat 2 * val q.p + h)) ≤ part 95 * all) × (size (exact x.last - (nat 2 * val q.z + k)) ≤ part 95 * all)
+    × (size (exact x.cruise - cond (eqb n 1) left 𝟘) ≤ part 95 * all)
+    × (size (exact x.m - (exact e.l + val q.p * (val q.p + h))) ≤ part 95 * (size (exact e.l) + size (val q.p) * all) + part 590)
+    × (size (exact x.n - (exact e.r + val q.z * (val q.z + k))) ≤ part 95 * (size (exact e.r) + size (val q.z) * all) + part 590)
+
+-- What the end misses of the speed, and of twice the way: where the halves miss each other's speed, that goes on for the rest of the time.
+abbrev pub Missed : level-Exact → group_check-Halves → (b f : Float) → Bool → Pair × Pair → Type 0
+Missed e x b f back (off, way) =
+    let l = exact e.l in
+    let r = exact e.r in
+    let m = exact x.m in
+    let n = exact x.n in
+    let first = exact x.first in
+    let last = exact x.last in
+    let c = exact x.cruise in
+    let gap = m - n in
+    let long = size first + size last + size c in
+    let moved = cond back (neg gap * (nat 2 * first + c - nat 2 * val b)) (gap * (nat 2 * last + c + nat 2 * val f)) in
+    Normal off × Normal way × (size (exact off - gap) ≤ part 100 * (size m + size n))
+    × (size (exact way - ((m + l) * first + (n + r) * last + (m + n) * c - exact e.x2 + moved))
+       ≤ part 94 * ((size m + size n + size l + size r) * (long + size (val b) + size (val f)) + size (exact e.x2))
+         + part 49 * (size gap * (long + size (val b) + size (val f))) + part 990)

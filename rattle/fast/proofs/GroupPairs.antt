@@ -1,0 +1,61 @@
+-- Operations on pairs in the check of a group, with bounds on their sizes: what is lost, and that nothing overflows.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupPairs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.GroupWay use nonneg
+from Rattle.fast.crate.proofs.PlainBase use Open, Word, both, parts, plain, sizes, triangle, u
+from Rattle.fast.crate.proofs.PlainSide use grown, times
+from Rattle.fast.crate.proofs.PlainWords use Bound
+from Rattle.fast.specs.Steps use Multiplied, Raised
+from Rattle.pairs.specs use exact, IsSum, Normal, Pair, ProductNear, SumNear, part, power, size
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A normal pair of at most the size a.
+abbrev pub In : ℚ → Pair → Type 0
+In a p = Normal p × (size (exact p) ≤ a)
+
+pub wider : {p : Pair} {a b : ℚ} → a ≤ b → In a p → In b p
+wider {p} {a} {b} le (N, top) = (N, lin (top & le) (reify atom) unfold follows in tt)
+
+pub neg_is : (x : ℚ) → size (neg x) ≡ size x
+neg_is = O.abs-neg ℚ_algebra
+
+pub sum_in : {a b : Float} {r : Pair} {x y : ℚ} → Bound x a → Bound y b → IsSum a b r → In (x + y) r
+sum_in {a} {b} {r} {x} {y} (_, A) (_, B) (N, is) = (N, lin (ap size is & triangle (val a) (val b) & A & B) (reify atom) unfold follows in tt)
+
+pub sum_near : (x y r : ℚ) → size (r - (x + y)) ≤ part 100 * (size x + size y) → size r ≤ nat 2 * (size x + size y)
+sum_near x y r near = lin (grown r (x + y) _ near & triangle x y & nonneg x & nonneg y) (reify atom) unfold follows in tt
+
+pub added : {x y r : Pair} {a b : ℚ} → In a x → In b y → SumNear (exact x) (exact y) r → In (nat 2 * (a + b)) r
+added {x} {y} {r} (_, A) (_, B) (N, near) = (N, lin (sum_near (exact x) (exact y) (exact r) near & A & B) (reify atom) unfold follows in tt)
+
+pub taken : {x y r : Pair} {a b : ℚ} → In a x → In b y → SumNear (exact x) (neg (exact y)) r → In (nat 2 * (a + b)) r
+taken {x} {y} {r} (_, A) (_, B) (N, near) = (N, lin (sum_near (exact x) (neg (exact y)) (exact r) near & A & B & neg_is (exact y)) (reify atom) unfold follows in tt)
+
+pub raised : {x r : Pair} {y : Float} {a b : ℚ} → In a x → Bound b y → Raised x y r → In (nat 2 * (a + b)) r
+raised {x} {r} {y} (_, A) (_, B) (N, near) =
+    let near : size (exact r - (exact x + val y)) ≤ part 100 * (size (exact x) + size (val y)) = lin (near & same_size (exact r - (exact x + val y)) & same_size (exact x) & same_size (val y)) (reify atom) unfold follows in tt in
+    (N, lin (sum_near (exact x) (val y) (exact r) near & A & B) (reify atom) unfold follows in tt)
+
+product_near : (x y r a b : ℚ) → size x ≤ a → size y ≤ b → size (r - x * y) ≤ part 100 * size (x * y) + part 600 → size r ≤ nat 2 * (a * b) + nat 1
+product_near x y r a b A B near = lin (grown r (x * y) _ near & times x y a b A B & nonneg (x * y)) (reify atom) unfold follows in tt
+
+pub multiplied : {x y r : Pair} {a b : ℚ} → In a x → In b y → ProductNear x y r → In (nat 2 * (a * b) + nat 1) r
+multiplied {x} {y} {r} {a} {b} (_, A) (_, B) (N, near) = (N, product_near (exact x) (exact y) (exact r) a b A B (lin near (reify atom) unfold follows in tt))
+
+pub timed : {x r : Pair} {y : Float} {a b : ℚ} → In a x → Bound b y → Multiplied x y r → In (nat 2 * (a * b) + nat 1) r
+timed {x} {r} {y} {a} {b} (_, A) (_, B) (N, near) =
+    (N, product_near (exact x) (val y) (exact r) a b A B (lin (near & same_size (exact r - exact x * val y) & same_size (exact x * val y)) (reify atom) unfold follows in tt))
+
+-- The first float of a pair.
+pub first_in : {p : Pair} {h l : Float} {a : ℚ} → In a p → p ≡ (h, l) → Word h → Word l → Bound (nat 2 * a) h × (size (val h - exact p) ≤ u * size (exact p))
+first_in {p} {h} {l} {a} (N, top) is H L =
+    let o = parts p h l is H L N in
+    ((o.high.0, lin (grown (val h) (exact p) _ o.near & top & nonneg (exact p)) (reify atom) unfold follows in tt), o.near)

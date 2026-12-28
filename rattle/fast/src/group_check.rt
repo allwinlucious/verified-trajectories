@@ -384,27 +384,59 @@ fn lasting(s: &Sums, time: f64, b: f64, f: f64) -> Pair
     add(two_prod(time, s.jerk), two_sum(b, -f))
 }
 
-/// The end errors of one row in twice the digits: the speed, and twice the way. b and f as in the row; it runs from its last
-/// phase to its first if `back`. Then the speed between the halves.
+pub const NO_ROW: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
+const ZERO: Pair = Pair { high: 0.0, low: 0.0 };
+
+#[derive(Copy, Clone, Drop)]
+struct Halves {
+    first: Pair,
+    last: Pair,
+    cruise: Pair,
+    m: Pair,
+    n: Pair,
+}
+
+/// The lengths and the speeds of one row in twice the digits: the first and the last half with their ramps in full, the cruise,
+/// and the speed after each half. Of two holds of one length the first one of the motion is left: if `back`, the second one here.
 #[inline(always)]
-fn misses(e: &Exact, q: &Row, sum: Pair, b: f64, f: f64, back: bool) -> (Pair, Pair, Pair) {
+#[total]
+fn halves(e: &Exact, q: &Row, sum: Pair, back: bool) -> Halves
+    requires { specs.Ends-exact e.now × specs.Words-fit q.now × specs.Within 120 sum }
+    ensures halves { specs.Halved-row e.now q.now sum back result }
+{
     let kind = kind(q);
-    // Of two holds of one length the first one of the motion is left, and here that is the second.
     let kind = if back & (kind == 0) & (q.h <= q.k) { 2 } else { kind };
     let rest = subtract(sum, scale(two_sum(q.p, q.z), 2.0));
-    let left = plus(rest, if kind == 1 { -(q.h + q.k) } else if kind == 0 { -q.k } else { -q.h });
+    let left = subtract(rest, two_sum(if kind == 0 { 0.0 } else { q.h }, if kind == 2 { 0.0 } else { q.k }));
     let h = if kind == 0 { left } else { Pair { high: q.h, low: 0.0 } };
     let k = if kind == 2 { left } else { Pair { high: q.k, low: 0.0 } };
-    let first = add(two_sum(q.p, q.p), h);
-    let last = add(two_sum(q.z, q.z), k);
-    let m = add(e.l, times(plus(h, q.p), q.p));
-    let n = add(e.r, times(plus(k, q.z), q.z));
-    let ramps = add(multiply(add(m, e.l), first), multiply(add(n, e.r), last));
-    let way = if kind == 1 { add(ramps, multiply(add(m, n), left)) } else { ramps };
-    let off = subtract(m, n);
-    let cruise = if kind == 1 { left.high } else { 0.0 };
-    let moved = if back { -off.high * (first.high + first.high + cruise - b - b) } else { off.high * (last.high + last.high + cruise + f + f) };
-    (off, plus(subtract(way, e.x2), moved), if back { n } else { m })
+    Halves {
+        first: add(two_sum(q.p, q.p), h),
+        last: add(two_sum(q.z, q.z), k),
+        cruise: if kind == 1 { left } else { ZERO },
+        m: add(e.l, times(plus(h, q.p), q.p)),
+        n: add(e.r, times(plus(k, q.z), q.z)),
+    }
+}
+
+/// The end errors of one row: the speed, and twice the way. b and f as in the row; it runs from its last phase to its first
+/// if `back`.
+#[inline(always)]
+#[total]
+fn misses(e: &Exact, x: &Halves, b: f64, f: f64, back: bool) -> (Pair, Pair)
+    requires { specs.Ends-exact e.now × specs.Halves-fit x.now × specs.Upto 100 b × specs.Upto 100 f }
+    ensures misses { specs.Missed e.now x.now b f back result }
+{
+    let ramps = add(multiply(add(x.m, e.l), x.first), multiply(add(x.n, e.r), x.last));
+    let way = add(ramps, multiply(add(x.m, x.n), x.cruise));
+    let off = subtract(x.m, x.n);
+    let cruise = x.cruise.high;
+    let moved = if back {
+        by(off.high, minus(double(b), sum(double(x.first.high), cruise)))
+    } else {
+        by(off.high, sum(sum(double(x.last.high), cruise), double(f)))
+    };
+    (off, plus(subtract(way, e.x2), moved))
 }
 
 /// Whether the row is one ramp of the whole jerk from b to f that has room in the time, exactly, and lasts it.
@@ -430,7 +462,12 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
-    let (speed, way, top) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f), v.b, v.f, v.back);
+    let fine = fitting(&row, v.b, v.f, s.cap);
+    let row = if fine { row } else { NO_ROW };
+    let e = exact(s, v);
+    let x = halves(&e, &row, lasting(s, time, v.b, v.f), v.back);
+    let (speed, way) = misses(&e, &x, v.b, v.f, v.back);
+    let top = if v.back { x.n } else { x.m };
     let (may, far) = room(s, span, 0.0);
     let whole = around(s, span);
     let a = follow(&row, v.l, v.r, v.b, v.f, span, whole, s.cap, s.speed.high);
@@ -440,7 +477,7 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
         (a.lasts | alone) & (q.time == time) & (q.apart == 0),
         speed.high.abs() <= may,
         way.high.abs() <= far,
-        ((a.keeps & below) | alone) & (q.mix == if v.down { 0.0 } else { 1.0 }),
+        fine & ((a.keeps & below) | alone) & (q.mix == if v.down { 0.0 } else { 1.0 }),
     )
 }
 
@@ -453,18 +490,21 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
 {
     let up = View { back: false, ..view(s, false) };
     let down = View { back: false, ..view(s, true) };
-    let (v, x, _) = misses(&exact(s, &up), &q.high, lasting(s, time, s.a0, s.af), s.a0, s.af, false);
-    let (w, y, _) = misses(&exact(s, &down), &q.low, lasting(s, time, -s.a0, -s.af), -s.a0, -s.af, false);
+    let fine = fitting(&q.high, s.a0, s.af, s.cap) & fitting(&q.low, -s.a0, -s.af, s.cap) & mixes(q);
+    let (high, low, mix) = if fine { (q.high, q.low, q.mix) } else { (NO_ROW, NO_ROW, 0.0) };
+    let (e, g) = (exact(s, &up), exact(s, &down));
+    let (v, x) = misses(&e, &halves(&e, &high, lasting(s, time, s.a0, s.af), false), s.a0, s.af, false);
+    let (w, y) = misses(&g, &halves(&g, &low, lasting(s, time, -s.a0, -s.af), false), -s.a0, -s.af, false);
     let (may, far) = room(s, span, 0.0);
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, s.speed.high);
-    let miss = subtract(times(x, q.mix), times(y, 1.0 - q.mix));
+    let miss = subtract(times(x, mix), times(y, 1.0 - mix));
     broken(
         a.lasts & c.lasts & (q.time == time) & (q.apart == 0),
         (v.high.abs() <= may) & (w.high.abs() <= may),
         miss.high.abs() <= far,
-        a.keeps & c.keeps & mixes(q),
+        a.keeps & c.keeps & fine,
     )
 }
 
