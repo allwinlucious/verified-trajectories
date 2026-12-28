@@ -123,7 +123,7 @@ fn shares(s: &Sums, v: &View, q: &Row, group: bool) -> (f64, f64) {
 }
 
 /// Of the motions between two, along which the speed and the way at the end change one way each, the one whose larger share of
-/// what is allowed is least. Halving ends when no number is left between.
+/// what is allowed is least, up to a 1e-6th of it. None if one of the two is past what is allowed, the same way, all along.
 #[inline(always)]
 fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, v: &View, group: bool, row: F, low: f64, high: f64) -> Option<Row> {
     if !(low < high) | !(high < 1e60) {
@@ -131,16 +131,29 @@ fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, v: &View, group: bool, r
     }
     let (a1, b1) = shares(s, v, &row(low), group);
     let (a2, b2) = shares(s, v, &row(high), group);
+    if (min(a1, a2) > 1.1) | (max(a1, a2) < -1.1) | (min(b1, b2) > 1.1) | (max(b1, b2) < -1.1) {
+        return None;
+    }
     let sign = if (a2 >= a1) == (b2 >= b1) { 1.0 } else { -1.0 };
-    let up = a2 >= a1;
     let (mut from, mut to) = (low, high);
+    let (mut under, mut above) = (a1 + sign * b1, a2 + sign * b2);
+    let mut halve = false;
     loop {
-        let mid = from + 0.5 * (to - from);
-        if (mid <= from) | (mid >= to) {
+        let middle = from + 0.5 * (to - from);
+        if (middle <= from) | (middle >= to) {
             return Some(row(from));
         }
+        let line = from + (to - from) * (under / (under - above));
+        let mid = if !halve & (line > from) & (line < to) { line } else { middle };
+        let wide = to - from;
         let (speed, way) = shares(s, v, &row(mid), group);
-        if (speed + sign * way < 0.0) == up { from = mid } else { to = mid }
+        let off = speed + sign * way;
+        if off.abs() <= 1e-6 {
+            return Some(row(mid));
+        }
+        if (off < 0.0) == (a2 >= a1) { (from, under) = (mid, off) } else { (to, above) = (mid, off) }
+        // At least every second step halves what is left.
+        halve = to - from > 0.5 * wide;
     }
 }
 
