@@ -1,10 +1,12 @@
 -- What `rate::jerk_at` promises: the jerk of `jerk::jerk` at any rational time.
-from RattleGenerated.Prelude use eqb, ℕ, ◌%◌, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, eqb, ℕ, ◌%◌, ◌+◌, ◌≡◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Holds-exact, Jerks, Size, length-of, moment, value
+from Rattle.motion.specs use
+    Accelerates, At-place, Fit-target, Given, Holds-exact, Jerks, Proper, Scale, Size, Speeds, Unramped, a-target, exact, length-of, moment, p-target, v-target, value
 from Rattle.motion.specs.Jerk use Turning
-from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.motion.specs.Quick use Tells
+from Rattle.motion.types use input-Input, input-State, sample-Trajectory
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
 from std.Bool use cond
 
@@ -23,3 +25,26 @@ Inside tr t out = (J : ℚ) → Jerks tr J → value tr.j ⊠ t ≺ length-of tr
 -- From the end on it is 0.
 abbrev pub Ends : sample-Trajectory → ℚ → Float → Type 0
 Ends tr t out = (i : input-Input) → Holds-exact i tr → length-of tr ≼ value tr.j ⊠ t → value (to_bits out) ≡ Q0
+
+-- ---- What a loop reads at the time t: the state, whether the motion has ended, and the jerk.
+
+abbrev pub Kept : sample-Trajectory → ℚ → input-State → Type 0
+Kept tr t out =
+    ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
+    × ((V : ℚ) → Speeds tr V → Unramped tr t → Size (value (to_bits out.v)) V)
+
+abbrev pub Aimed : sample-Trajectory → ℚ → input-State → Type 0
+Aimed tr t out =
+    (i : input-Input) → Fit-target i → Holds-exact i tr → Q0 ≺ t → length-of tr ≼ value tr.j ⊠ t
+    → (value (to_bits out.a) ≡ a-target i)
+      × (a-target i ≡ Q0
+         → (value (to_bits out.v) ≡ v-target i)
+           × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+
+abbrev pub Turns : sample-Trajectory → ℚ → Float → Type 0
+Turns tr t out = JerkAt tr t out × Inside tr t out × Ends tr t out
+
+abbrev pub Answers : sample-Trajectory → ℚ → (input-State × Bool × Float) → Type 0
+Answers tr t out =
+    (Scale tr × Given out.0 tr (exact tr t) × Proper tr) × Kept tr t out.0 × Aimed tr t out.0
+    × Tells out.1 (length-of tr) (value tr.j ⊠ t) × Turns tr t out.2
