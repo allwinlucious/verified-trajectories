@@ -422,6 +422,10 @@ const MOST: f64 =
   ensures asked { (p : _) → result ≡ Ok p → specs.Plain-Accepted start.now target.now limits.now p }
 #[inline(always)] #[total] pub fn allowed(p: &Plain, most: f64, change: f64, group: bool) -> f64
 #[derive(Copy, Clone, Drop)] pub struct Side { pub up: bool, pub direct: bool, pub near: bool, pub why: u32, }
+#[inline(always)] #[total] pub fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
+  where l >= 1, logic l
+  requires { specs.Sane p.now }
+  ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
 #[inline(always)] #[total] pub fn least<level l>(p: &Plain, group: bool) -> Result<Peak, u32>
   where l >= 1, logic l
   requires { specs.Sane p.now }
@@ -484,13 +488,14 @@ use pairs::exact::{ Pair, quick_two_sum, two_prod, two_sum };
 
 == rattle/fast/src/way.rt
 #![dialect(Rust)]
+use std::mem::MaybeUninit;
 use crate::c::Request;
 use crate::level::{ Row, view };
 use crate::one;
 use crate::one_check;
 use crate::one_check::{ Limits, State, turned };
 use crate::plain_answer::words;
-use crate::plain_check::{ Ramps, accept, faults, least };
+use crate::plain_check::{ Plain, Ramps, accept, faults, least, ramp };
 #[derive(Copy, Clone, Drop)] pub struct Found<T: Copy> { pub down: bool, pub words: T, pub near: bool, }
 #[total] pub fn jerk<level l>(start: &State, target: &State, limits: &Limits) -> Option<Found<Row>>
   where l >= 1, logic l
@@ -499,7 +504,7 @@ use crate::plain_check::{ Ramps, accept, faults, least };
   where l >= 1, logic l
   ensures answers
     { (q : _) → result ≡ Some q → specs.Plain-Worded start.now target.now limits.now q.down q.words }
-#[unsafe(no_mangle)] pub extern "C" fn fast_way(input: &Request) -> u32
+#[unsafe(no_mangle)] pub extern "C" fn fast_way(input: &Request, out: &mut MaybeUninit<[f64; 5]>) -> u32
 
 == rattle/fast/src/why.rt
 #![dialect(Rust)]
@@ -528,9 +533,10 @@ pub const REFUSED: u32 =
 
 == rattle/fast/specs/Clause.antt
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use binary64, fits, Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, ◌≡◌
+from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.position_jerk_general.specs.Contract use Exact, longest, Paced, real, Safe, total
 from Rattle.position_jerk_general.specs.Motion use Motion
@@ -572,7 +578,7 @@ Settles u b j given c v =
   × IsFinite x
   × (v ≡ val x))
   × (settled u b j ≼ two ⊠ v)
-  × ((y : Float) → IsFinite y → val y ≺ v → two ⊠ val y ≺ settled u b j))
+  × ((y : Float) → IsFinite y → T (fits binary64 y) → val y ≺ v → two ⊠ val y ≺ settled u b j))
 abbrev pub Limit : Float → Type 0
 Limit x =
   IsFinite x
@@ -671,7 +677,7 @@ pub from Rattle.fast.specs.PlainClause use Plain-Answers
 pub from Rattle.fast.specs.Plain use Changed, CountsFor, Guarded, Lags, Lasts, Late, Misses as Plain-Misses,
   Past, Plain-Accepted, Plain-Follows, Plain-Sides, Plain-Timed, request, Sane, Sizes, Terms
 pub mod Way
-pub from Rattle.fast.specs.Way use Near-speed, Plain-Worded, Stored, Worded
+pub from Rattle.fast.specs.Way use Near-speed, Plain-Taken, Plain-Worded, Stored, Worded
 
 == rattle/fast/specs/One.antt
 from Prim.Native.Nat use ◌^◌, ℕ
@@ -1807,7 +1813,9 @@ from RattleGenerated.Prelude use Bool, ◌≡◌
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Clause use Ask, Asks, Counts, places, Right, settled, ten12, words
 from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks, Plain-Right, ended
-from Rattle.fast.types use level-Row, level-Sums, one_check-Limits, one_check-State, plain_check-Ramps
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.types use level-Row, level-Sums, one_check-Limits, one_check-State, plain_check-Plain,
+  plain_check-Ramps
 from Rattle.pairs.specs use exact, part, size as length
 from Rattle.ramps.specs use size
 from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -1852,4 +1860,8 @@ Plain-Worded start target limits down r =
   × Plain-Asks start target limits q
   × Plain-Right q down r
   × Near-speed q down r
+abbrev pub Plain-Taken : plain_check-Plain → Bool → plain_check-Ramps → Type 1
+Plain-Taken p down r =
+  Plain-Right (request p) down r
+  × Near-speed (request p) down r
 

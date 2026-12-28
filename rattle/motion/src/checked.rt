@@ -5,9 +5,12 @@
 
 use fast::one_check::{Limits, State};
 use fast::way;
+use ramps::input::within;
+use ramps::nat::decode;
 
 use crate::input::{Error, Input};
 use crate::plan::{position_jerk, position_plain};
+use crate::reason::turns;
 use crate::sample::Trajectory;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
@@ -15,6 +18,27 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 const ONE: u64 = 4607182418800017408;
 // 999999999. A limit up to there is still below 1e9 when it counts as raised to a start past it.
 const ROOM: u64 = 4741671816358002688;
+// The largest number below 1e9.
+const TOP: u64 = 4741671816366391295;
+
+// Whether every limit is below 1e9 as it counts for this start.
+#[total]
+fn clear_plain(input: &Input) -> bool
+    ensures { result ≡ true → specs.Clear-plain input.now }
+{
+    input.limits.v_max.to_bits() <= ROOM || within(input.current.v.to_bits(), TOP)
+}
+
+#[total]
+fn clear_jerk(input: &Input) -> bool
+    ensures { result ≡ true → specs.Clear-jerk input.now }
+{
+    if input.limits.v_max.to_bits() <= ROOM && input.limits.a_max.to_bits() <= ROOM {
+        return true;
+    }
+    let (v, a) = (input.current.v.to_bits(), input.current.a.to_bits());
+    within(v, TOP) && within(a, TOP) && turns(&decode(v), &decode(a), &decode(TOP), &decode(input.limits.j_max.to_bits()))
+}
 
 // Position control under a jerk limit. `near` is cleared unless the target may be next to a jump of the least time.
 #[total]
@@ -46,7 +70,7 @@ fn try_jerk<level l>(input: &Input, near: &mut bool) -> Option<Trajectory>
     where l >= 1, logic l
     ensures row { (tr : _) → result ≡ Some tr → specs.QuickJerk input.now (Ok tr) }
 {
-    if input.limits.v_max.to_bits() > ROOM || input.limits.a_max.to_bits() > ROOM {
+    if !clear_jerk(input) {
         return None;
     }
     let start = State { p: input.current.p, v: input.current.v, a: input.current.a };
@@ -70,7 +94,7 @@ fn try_plain<level l>(input: &Input, near: &mut bool) -> Option<Trajectory>
     requires { to_bits input.now.limits.j_max ≡ 9218868437227405312 }
     ensures row { (tr : _) → result ≡ Some tr → specs.QuickPlain input.now (Ok tr) }
 {
-    if input.limits.v_max.to_bits() > ROOM {
+    if !clear_plain(input) {
         return None;
     }
     let start = State { p: input.current.p, v: input.current.v, a: input.current.a };

@@ -252,7 +252,7 @@ refused "the fast planner asked for the start as the target" "checked-try_plain-
   "    let Some(q) = way::plain(&start, &target, &limits)" "    let Some(q) = way::plain(&start, &start, &limits)"
 # A limit above 999999999 can count as 1e9 or more for a start just past it, which no clause of `plan` admits.
 refused "the fast planner asked without a look at the largest limits" "checked-try_jerk-returns" src/checked.rt \
-  "    if input.limits.v_max.to_bits() > ROOM || input.limits.a_max.to_bits() > ROOM {" "    if input.limits.v_max.to_bits() > ROOM {"
+  "    if !clear_jerk(input) {" "    if !clear_plain(input) {"
 
 # ---- The motion of a joint in a group, in rattle/shared_motion.
 package=shared_motion

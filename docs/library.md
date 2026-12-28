@@ -568,10 +568,10 @@ So `plan`, `plan_joints` and the loops do this:
 
 | New plans on the way, position control, target in motion | Number | Detours |
 |---|---:|---:|
-| one joint, with a jerk limit | 50,000 | 50 |
-| one joint, without | 50,000 | 69 |
+| one joint, with a jerk limit | 50,000 | 60 |
+| one joint, without | 50,000 | 62 |
 | seven joints together, with a jerk limit | 3,000 | 6 |
-| seven joints together, without | 3,000 | 26 |
+| seven joints together, without | 3,000 | 21 |
 
 A detour is a new motion that takes longer than the rest of the old one by more than 0.1 %. The rule may leave one, and
 [a test](../tests/checks/check_late_replans.py) has a fixed limit for how many.

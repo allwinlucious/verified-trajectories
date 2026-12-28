@@ -2,13 +2,15 @@
 
 //! The way in for the crates above: the answer for one joint, checked once, or `None` where the exact planner has to answer.
 
+use std::mem::MaybeUninit;
+
 use crate::c::Request;
 use crate::level::{Row, view};
 use crate::one;
 use crate::one_check;
 use crate::one_check::{Limits, State, turned};
 use crate::plain_answer::words;
-use crate::plain_check::{Ramps, accept, faults, least};
+use crate::plain_check::{Plain, Ramps, accept, faults, least, ramp};
 
 /// An answer, whether its first ramp goes down, and whether its target is next to a jump of the least time, where limits raised by a
 /// hair may save a detour.
@@ -68,7 +70,17 @@ pub fn plain<level l>(start: &State, target: &State, limits: &Limits) -> Option<
     let Ok(p) = accept(start, target, limits) else {
         return None;
     };
-    let Ok(peak) = least(&p, false) else {
+    let found = least(&p, false);
+    let close = match &found {
+        Ok(peak) => peak.near,
+        Err(_) => true,
+    };
+    if close {
+        if let Some(q) = single(&p) {
+            return Some(q);
+        }
+    }
+    let Ok(peak) = found else {
         return None;
     };
     let q = words(&p, &peak);
@@ -78,9 +90,40 @@ pub fn plain<level l>(start: &State, target: &State, limits: &Limits) -> Option<
     Some(Found { down: peak.down, words: q, near: peak.near & (start.v != 0.0) & (target.v != 0.0) })
 }
 
-/// Whether `motion` gets an answer here for this position control, for tests/checks/check_late_replans.py.
+/// The one ramp, which no motion beats, where the check takes it: `least` asks for it only up to three quarters of what the end may miss.
+#[inline(never)]
+#[total]
+fn single<level l>(p: &Plain) -> Option<Found<Ramps>>
+    where l >= 1, logic l
+    requires { specs.Sane p.now }
+    ensures right { (q : _) → result ≡ Some q → specs.Plain-Taken p.now q.down q.words }
+{
+    let Ok(one) = ramp(p) else {
+        return None;
+    };
+    let q = words(p, &one);
+    if faults(p, one.time, one.down, &q) != 0 {
+        return None;
+    }
+    Some(Found { down: one.down, words: q, near: false })
+}
+
+/// The first ramp's direction and the five numbers that `motion` gets for this position control, or 0 where the exact solvers have to
+/// answer, for tests/checks/check_late_replans.py.
 #[unsafe(no_mangle)]
-pub extern "C" fn fast_way(input: &Request) -> u32 {
+pub extern "C" fn fast_way(input: &Request, out: &mut MaybeUninit<[f64; 5]>) -> u32 {
     let (s, t, l) = (&input.current, &input.target, &input.limits);
-    if if l.j_max == f64::INFINITY { plain(s, t, l).is_some() } else { jerk(s, t, l).is_some() } { 1 } else { 0 }
+    let (down, words) = if l.j_max == f64::INFINITY {
+        let Some(q) = plain(s, t, l) else {
+            return 0;
+        };
+        (q.down, [q.words.t1, q.words.t2, q.words.t3, 0.0, 0.0])
+    } else {
+        let Some(q) = jerk(s, t, l) else {
+            return 0;
+        };
+        (q.down, [q.words.p, q.words.z, q.words.h, q.words.k, q.words.c])
+    };
+    *out = MaybeUninit::new(words);
+    if down { 2 } else { 1 }
 }

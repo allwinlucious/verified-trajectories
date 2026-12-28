@@ -495,9 +495,7 @@ What the words mean:
 - **The shortest motion of all** is the shortest one to the target's speed and acceleration that may end at any place. No motion to the
   target is shorter. This is said for position control and limits that are neither missing (but for the jerk limit), nor zero, nor
   different by direction. Elsewhere the answer is the fastest motion, as chapter 3 says so far.
-- **"May", not "must".** `k` need not be the smallest that helps, and a detour that a raise would avoid is not a wrong answer. Before,
-  the limits had to be raised wherever `k = 1024` helped, by the smallest `k` that did. That cost up to 11 more plans, and the
-  smallest `k` was of no use to a caller: the bounds below are those of `k = 1024`.
+- **"May", not "must".** Any `k` that is allowed may be used, and a detour that a raise would avoid is not a wrong answer.
 - **How far.** A raise is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³` of a limit. In velocity control `v_max` is no limit and stays. A
   missing limit stays missing.
 - **In motion.** A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not
@@ -515,7 +513,8 @@ in motion and some joint has a target in motion. A joint whose start is outside 
 
 - **Contract:** `motion plan: planned` (`QuickJerk`, `QuickPlain`, `Raised`), `motion plan: safe` (`Kept-to`); `group_motion
   raise::arrange` (`Raised`).
-- **Tested, not proved:** that the states of such a motion are accepted again as a start, and how rarely a detour is left.
+- **Tested, not proved:** that the states of such a motion are accepted again as a start, how rarely a detour is left, and how often
+  the shortest motion of all is the answer where it has to be ([chapter 12](#12-what-is-not-proved)).
 
 ### Example
 
@@ -1860,9 +1859,13 @@ A promise that is not in this list has a proof behind it, named under its headin
 - That changed floating-point settings are noticed (chapter 2).
 - How rarely a rounding error of the target or the start costs a detour. Proved is that the two rules of chapter 3 keep their
   bounds, not that they always find the short motion. In the tests none of 3,087 targets at a jump took a detour. Of new plans on the
-  way to a target in motion, in position control, 50 of 50,000 did for one joint with a jerk limit and 69 of 50,000 without one; for
-  seven joints that arrive together 6 of 3,000 and 26 of 3,000. `tests/checks/check_late_replans.py` fails above about twice these
-  shares.
+  way to a target in motion, in position control, 60 of 50,000 did for one joint with a jerk limit and 62 of 50,000 without one; for
+  seven joints that arrive together 6 of 3,000 and 21 of 3,000. `tests/checks/check_late_replans.py` fails above a fixed limit for
+  each of these shares.
+- That the shortest motion of all, or one single ramp, is the answer for one joint wherever it ends within the errors of the table
+  (*a start next to a jump*). The contract of `plan` also admits the exact motion to the target there. The same test has targets up to
+  three quarters of the table's error, next to the motion's own size, away from the end of one single ramp: without a jerk limit none
+  of 10,779 answers took longer than the ramp, with one 64 of 14,333 did. Nearer to the edge of the table longer ones are known without a jerk limit too.
 - That the rounded states of a motion with raised limits are accepted again as a start (chapter 3).
 - That the joints of a line are on it at every instant of a way back (chapter 4).
 - For several joints over a whole loop: that with whole cycles every motion of a group ends in its planned cycle, and that a joint

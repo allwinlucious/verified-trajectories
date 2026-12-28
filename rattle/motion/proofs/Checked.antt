@@ -17,7 +17,7 @@ from Rattle.fast.specs.Way use Near-speed, Plain-Worded, Rounded, Worded
 from Rattle.fast.types use level-Row, one_check-Limits, one_check-State, plain_check-Ramps
 from Rattle.motion.crate.proofs.Plain use Fit
 from Rattle.motion.specs use
-    displacement, Effective, Finite, flag, GeneralCounts, Holds, jerk-ask, Limit, mag, Near, one, plain-ask, PlainCounts, PositionAsked, PositionJerkAsked, QuickJerk, QuickPlain, Raise, signed, Size, Zero, Relaxed, Settled, settling, Tolerated, value, Within
+    Clear-jerk, Clear-plain, displacement, Effective, Finite, flag, GeneralCounts, Holds, jerk-ask, Limit, mag, Near, one, plain-ask, PlainCounts, PositionAsked, PositionJerkAsked, QuickJerk, QuickPlain, Raise, signed, Size, Zero, Relaxed, Settled, settling, Tolerated, value, Within
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
@@ -130,6 +130,16 @@ half = mag-of 4741671816362196992 omega ∙ //_same _ _ _ _ (pow_pos 23) (pow_po
 room-word : value 4741671816358002688 ≡ 999999999 // 1
 room-word = mag-of 4741671816358002688 omega ∙ //_same _ _ _ _ (pow_pos 23) (pow_pos 0) omega
 
+top-word : value 4741671816366391295 ≡ 8388607999999999 // (2 ^ 23)
+top-word = mag-of 4741671816366391295 omega
+
+top-step : ¬ (1000000000 // 1 ≼ 8388607999999999 // 8388608)
+unfolding leb computes
+top-step h = h
+
+under-top : value 4741671816366391295 ≺ 1000000000 // 1
+under-top = λ back. top-step (lin (back & top-word) (reify atom) unfold follows in tt)
+
 pub roomy : (w : ℕ) → w ≦ 4741671816358002688 → value w ≼ 999999999 // 1
 roomy w h = lin (mono w 4741671816358002688 h omega & room-word) (reify atom) unfold follows in tt
 
@@ -138,7 +148,8 @@ unfolding leb computes
 step h = h
 
 -- The speed limit that counts once the start's acceleration is taken away. It is still below 10⁹ where the given one is at most 999999999.
-speeding : (v0 a0 v j cap : ℕ) (x : Float) → Limit v → Limit j → cap < 2 ^ 63 → value v ≼ value cap → value v ≼ 999999999 // 1 → value cap ≺ 1000000000 // 1
+speeding : (v0 a0 v j cap : ℕ) (x : Float) → Limit v → Limit j → cap < 2 ^ 63 → value v ≼ value cap
+    → (value v ≼ 999999999 // 1) ⊎ (settled (value v0) (value a0) (value j) ≼ (2 // 1) ⊠ value j ⊠ value 4741671816366391295) → value cap ≺ 1000000000 // 1
     → IsFinite x → T (fits binary64 x) → Rounded (value v0) (value a0) (value j) (value v) (value cap) x
     → (r : ℕ) × Settled v0 a0 v j cap r × (value r ≡ val x) × (value cap ≼ value r) × (value r ≺ 1000000000 // 1)
       × (settled (value v0) (value a0) (value j) ≼ (2 // 1) ⊠ value j ⊠ value r)
@@ -178,7 +189,16 @@ speeding v0 a0 v j cap x lv lj low above room under fine held (inr (past, tol, u
           | inl yes' ↦ inl (≤_antisymm _ _ (lin (up' & same) (reify atom) unfold follows in tt) (leb→≤ _ _ (of_path _ yes')))
           | inr no' ↦ inr (λ back. false≢true (sym no' ∙ leb_yes _ _ back))
         ] in
-    let top : value r ≺ 1000000000 // 1 = λ back.
+    let top : value r ≺ 1000000000 // 1 = elim room [
+      | inr free ↦ λ back.
+        let n : ℕ = 4741671816366391295 in
+        let Y = of_bits binary64 n in
+        let Yfits : T (fits binary64 Y) = of_bits-fits binary64 n in
+        let Yfin : IsFinite Y = finite-is Y Yfits (subst Finite (sym (word-bits n omega)) omega) in
+        let Y-is : val Y ≡ value n = value-of_bits n omega Yfin in
+        least Y Yfin Yfits (λ b. under-top (lin (b & r-is & Y-is & back) (reify atom) unfold follows in tt))
+          (subst (λ z. S ≼ two ⊠ z) (sym Y-is) free)
+      | inl room ↦ λ back.
         let n : ℕ = 4741671816362196992 in
         let Y = of_bits binary64 n in
         let Yfits : T (fits binary64 Y) = of_bits-fits binary64 n in
@@ -186,7 +206,8 @@ speeding v0 a0 v j cap x lv lj low above room under fine held (inr (past, tol, u
         let Y-is : val Y ≡ value n = value-of_bits n omega Yfin in
         least Y Yfin Yfits (λ b. absurd (step (lin (b & r-is & Y-is & half & back) (reify atom) unfold follows in tt)))
           (subst (λ z. S ≼ two ⊠ z) (sym (Y-is ∙ half))
-             (lin (tol & room ✕ total (value j) Q0 j0 & total (value j) Q0 j0) (reify atom) unfold follows in tt)) in
+             (lin (tol & room ✕ total (value j) Q0 j0 & total (value j) Q0 j0) (reify atom) unfold follows in tt))
+      ] in
     (r, inl (raise, elim after [ inl e ↦ inl e | inr l ↦ inr (before, inr l) ]), r-is, total _ _ more, top,
      up')
 
@@ -207,6 +228,29 @@ below : (x r c : ℚ) → Counts x r c → r ≼ 999999999 // 1 → c ≺ 100000
 below x r c (inl (le, is)) room = λ back. step (lin (back & is & room) (reify atom) unfold follows in tt)
 below x r c (inr ((past, tol), is)) room = λ back. step (lin (back & is & tol & room) (reify atom) unfold follows in tt)
 
+-- The same where the start is below 1e9 itself.
+clear : (x a : ℕ) (c : ℚ) → Limit a → Counts (size (value x)) (value a) c → (a ≦ 4741671816358002688) ⊎ Within x 4741671816366391295 → c ≺ 1000000000 // 1
+clear x a c lim h (inl room) = below _ _ c h (roomy a room)
+clear x a c lim (inl (le, is)) (inr w) = λ back. lim.1 (lin (back & is) (reify atom) unfold follows in tt)
+clear x a c lim (inr (over, is)) (inr w) = λ back. under-top (lin (back & is & most _ _ w.0 w.1) (reify atom) unfold follows in tt)
+
+unturned : (u b v j : ℚ) → Q0 ≺ j → qneg v ≼ u → u ≼ v → Turns u b v j → settled u b j ≼ (2 // 1) ⊠ j ⊠ v
+unturned u b v j j0 low high' h = elim (which (leb Q0 b)) [
+    | inl yes' ↦
+      let up = leb→≤ Q0 b (of_path _ yes') in
+      let is = mag-pos b up in
+      let sq : b ⊠ size b ≡ b ⊠ b = ap (λ s. b ⊠ s) is in
+      most _ _ (lin (sq & square b & low ✕ total j Q0 j0 & total j Q0 j0) (reify atom) unfold follows in tt) (lin (sq & h.0 up) (reify atom) unfold follows in tt)
+    | inr no' ↦
+      let down : b ≼ Q0 = total Q0 b (λ back. false≢true (sym no' ∙ leb_yes _ _ back)) in
+      let is : size b ≡ qneg b = mag-neg b (qneg b) (ring (reify atom) (unfold alike in tt)) (lin down (reify atom) unfold follows in tt) in
+      let sq : b ⊠ size b ≡ b ⊠ qneg b = ap (λ s. b ⊠ s) is in
+      most _ _ (lin (sq & h.1 down) (reify atom) unfold follows in tt) (lin (sq & square b & high' ✕ total j Q0 j0 & total j Q0 j0) (reify atom) unfold follows in tt)
+  ]
+  where
+    square : (b : ℚ) → Q0 ≼ b ⊠ b
+    square b = O.square_nonneg ℚ_algebra b
+
 turning : (u b v j : ℚ) → settled u b j ≼ (2 // 1) ⊠ j ⊠ v → Turns u b v j
 turning u b v j h =
     let both = size-low _ _ h in
@@ -220,10 +264,7 @@ turning u b v j h =
     opposite : (b : ℚ) → b ⊠ qneg b ≡ qneg (b ⊠ b)
     opposite b = ring (reify atom) (unfold alike in tt)
 
-abbrev pub Room : input-Input → Type 0
-Room i = (to_bits i.limits.v_max ≦ 4741671816358002688) × (to_bits i.limits.a_max ≦ 4741671816358002688)
-
-pub jerked : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : level-Row) → Fit i → Room i
+pub jerked : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : level-Row) → Fit i → Clear-jerk i
     → Worded (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
         (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
     → Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits i.target.v)
@@ -257,13 +298,14 @@ jerked i tr l0 l1 down r fit room (q, asks, right, (x, (xfin, xfit, (c, counts, 
     let (cap, relaxed, cap-is, wc, cap-up, cap-low, close) = counted v0 vm c (to_bits-lt binary64 i.current.v fit.1) f0 V cv in
     let (acc, relaxed-a, acc-is, wa, acc-up, acc-low, _) = counted a0 am q.a (to_bits-lt binary64 i.current.a fit.2) g0 A ca in
     let cap-top : value cap ≺ 1000000000 // 1 =
-        subst (λ y. y ≺ 1000000000 // 1) (sym cap-is) (below _ _ c cv (roomy vm room.0)) in
+        subst (λ y. y ≺ 1000000000 // 1) (sym cap-is) (clear v0 vm c V cv (elim room [ inl r ↦ inl r.0 | inr r ↦ inr r.0 ])) in
     let acc-top : value acc ≺ 1000000000 // 1 =
-        subst (λ y. y ≺ 1000000000 // 1) (sym acc-is) (below _ _ q.a ca (roomy am room.1)) in
+        subst (λ y. y ≺ 1000000000 // 1) (sym acc-is) (clear a0 am q.a A ca (elim room [ inl r ↦ inl r.1 | inr r ↦ inr r.1 ])) in
     let worded : Rounded (value v0) (value a0) (value jm) (value vm) (value cap) x =
         moved (λ n. Rounded (sym ev0 n) (sym ea0 n) (sym ejm n) (sym evm n) (sym cap-is n) x) rounded in
     let (speed, settled', speed-is, speed-up, speed-top, free) =
-        speeding v0 a0 vm jm cap x V J cap-low cap-up (roomy vm room.0) cap-top xfin xfit worded in
+        speeding v0 a0 vm jm cap x V J cap-low cap-up
+          (elim room [ inl r ↦ inl (roomy vm r.0) | inr r ↦ inr (unturned _ _ _ _ (limit-pos jm J) r.0.0 r.0.1 r.2) ]) cap-top xfin xfit worded in
     let S : Limit speed = (lin (V.0 & cap-up & speed-up) (reify atom) unfold follows in tt, speed-top) in
     let C : Limit acc = (lin (A.0 & acc-up) (reify atom) unfold follows in tt, acc-top) in
     let tv' : size (value (to_bits i.target.v)) ≼ value vm = moved (λ n. size (sym evf n) ≼ sym evm n) tv in
@@ -303,7 +345,7 @@ zero-is n word is = elim (either (n % 2 ^ 63) 0) [
   ]
 
 pub plained : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : plain_check-Ramps) → Fit i
-    → to_bits i.limits.v_max ≦ 4741671816358002688
+    → Clear-plain i
     → T (fits binary64 r.t1) × T (fits binary64 r.t2) × T (fits binary64 r.t3)
     → Plain-Worded (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
         (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
@@ -329,7 +371,7 @@ plained i tr l0 l1 down r fit room held (q, asks, right, near) hold =
     let (cap, relaxed, cap-is, wc, cap-up, cap-low, _) = counted v0 vm q.v (to_bits-lt binary64 i.current.v fit.1) f0 V cv in
     let C : Limit cap =
         (lin (V.0 & cap-up) (reify atom) unfold follows in tt,
-         subst (λ y. y ≺ 1000000000 // 1) (sym cap-is) (below _ _ q.v cv (roomy vm room))) in
+         subst (λ y. y ≺ 1000000000 // 1) (sym cap-is) (clear v0 vm q.v V cv room)) in
     let tb = length-low _ _ tv in
     let w1 : Within (to_bits i.target.v) vm =
         (lin (tb.0 & evf & evm) (reify atom) unfold follows in tt, lin (tb.1 & evf & evm) (reify atom) unfold follows in tt, f1, limit-finite vm V) in
