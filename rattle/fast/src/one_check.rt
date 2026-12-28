@@ -383,7 +383,7 @@ fn waits<level l>(s: &Sums, v: &View, q: f64) -> (f64, f64)
     }
 {
     let p = if q > v.free { v.cap } else { q.mul_add(q, v.e).sqrt() };
-    (q.mul_add(q, v.r) - 0.5 * p * q, 1e-14 * (s.mass + q * q + p * q))
+    (q.mul_add(q, v.r) - 0.5 * p * q, 1e-13 * (s.mass + q * q + p * q))
 }
 
 /// The level -q between -f and -end at which the way turns, as q, or -1. And whether that is certain.
@@ -402,32 +402,35 @@ fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool
     if !(at > off) {
         return (-1.0, at < -off);
     }
-    // While the first peak is held the waiting speed is a parabola in q, positive at f: it may fall below 0 and rise
-    // again before the hold ends, so its value there says nothing.
-    let square = v.cap * v.cap;
     let mut sure = true;
     if f > v.free {
+        // While the first peak is held the waiting speed is a parabola in q, positive at f. Without a hold it is no less
+        // than the parabola.
+        let square = v.cap * v.cap;
         let t = 0.25 * square - 4.0 * v.r;
-        let q = 0.5 * (0.5 * v.cap + max(t, 0.0).sqrt());
-        let past = q.mul_add(q, v.e) - square;
-        sure = (t < -1e-14 * (square + s.mass)) | (t > 1e-14 * (square + s.mass)) & (past.abs() > 1e-14 * (square + s.mass));
-        if (t >= 0.0) & (past >= 0.0) & (q < f) {
-            return (if q > end { q } else { -1.0 }, sure & ((q - end).abs() > hair + 1e-8 * q));
-        }
-        if v.free < 0.0 {
+        sure = t.abs() > 1e-10 * s.mass;
+        let root = max(t, 0.0).sqrt();
+        let q = 0.5 * (0.5 * v.cap + root);
+        if (t < 0.0) | (q >= f) {
             return (-1.0, sure);
+        }
+        let past = q.mul_add(q, v.e) - square;
+        sure = sure & (past.abs() * root > 2e-13 * (v.cap * s.mass));
+        if past >= 0.0 {
+            return (if q > end { q } else { -1.0 }, sure & (((q - end).abs() - hair) * root > 1e-13 * s.mass));
         }
     }
     let c = 8.0 * v.r - v.e;
     let t = c * c - 48.0 * v.r * v.r;
-    let sure = sure & (t.abs() > 1e-13 * s.mass * s.mass) & ((c.abs() > 1e-14 * s.mass) | (t < 0.0));
+    let sure = sure & (t.abs() > 1e-9 * (s.mass * s.mass));
     if !((c < 0.0) & (t >= 0.0)) {
         return (-1.0, sure);
     }
-    let square = (t.sqrt() - c) * 0.16666666666666666;
-    let q = square.sqrt();
-    let turns = (v.r + square > 0.0) & (q < f) & (q < v.free);
-    (if turns & (q > end) { q } else { -1.0 }, sure & (!turns | ((q - end).abs() > hair + 1e-8 * q)))
+    let q = ((t.sqrt() - c) * 0.16666666666666666).sqrt();
+    if !((q < f) & (q < v.free)) {
+        return (-1.0, sure);
+    }
+    (if q > end { q } else { -1.0 }, sure & ((q - end).abs() > hair + 1e-8 * q))
 }
 
 /// The same, or -1 where the way of every level up to 0 is surely shorter than the target's.
