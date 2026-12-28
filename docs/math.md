@@ -447,6 +447,36 @@ in AnTT: `farthest` in [`Level`](../rattle/position_jerk_general/lemmas/Level.an
 [`Place`](../rattle/position_jerk_general/lemmas/Place.antt). Programs: `position_jerk`, `position_jerk_general`,
 `position_jerk_directional`.
 
+### A window at the target
+
+Let a motion end with a speed in `[w1, w2]` and at a position in `[d1(t), d2(t)]`, where `t` is its duration: both position
+bounds may change with it. What is the least time?
+
+The pairs (end speed, end position) that motions of the duration `t` reach form a convex set, since a mix of two motions is a
+motion. It lies aslant: to a higher end speed there is always a motion that goes at least as far. So as long as it misses the
+window and then meets it, at the least time one of four motions ends in the window:
+
+1. one to the corner `(w2, d1)`, fast and near;
+2. one to the corner `(w1, d2)`, slow and far;
+3. the one with a single peak: up at full jerk, held at the acceleration limit if it gets there, down at full jerk. It is the
+   only motion of its duration that ends so fast, so it has one parameter, the duration;
+4. its mirror, down and up.
+
+At the other two corners motion 3 or 4 does the same. In 1 and 2 the position is the furthest or the least one for that end
+speed, so it is a row of [the least time](#the-least-time). Motions 3 and 4 end on the edge of the window, a root for the speed
+or for the position, or they are the single ramp of the duration `|af − a0|/j`. Without a jerk limit 3 is the speed that rises
+at the full rate from the start to the end, 4 the one that falls, and the first of both is no motion at all.
+
+**What the window needs.** It may have any size and shape, also none in one direction, and may move, grow or shrink with the
+duration, without jumps. But `w1` and `w2` have to be end speeds that keep the limits. Else cut them off there: from rest over the
+distance 100, with `v_max = a_max = 1`, the least time to a speed from 9/10 to 11/10 is 100.5, at the speed 1. The corner at 11/10
+has no motion, and the one at 9/10 takes 100.505. If each position bound is always on one of finitely many lines `p + q t` with
+`v_min < q < v_max`, the list has finitely many durations. A line is a target at rest for speeds that are all less by `q`.
+
+**Proved** for limits per direction, with any jerk limit and without one, in [`Window`](../lean/Trajectories/Window.lean):
+`search` (the least time of the list is the least time of all motions), `listed_finite`, `exists_least`, `crest_unique`,
+`trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). No program uses it yet.
+
 ## 4. Where the least time jumps
 
 Fix the end states and move the target. `T*(D)` is the time of the first level that reaches `D`. So it can jump only at
