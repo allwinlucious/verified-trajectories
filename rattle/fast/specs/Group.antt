@@ -1,4 +1,5 @@
--- What the check of a group promises, with and without a jerk limit: every joint arrives in the common time, and no common time is before it.
+-- What the fast planner promises of a group, with and without a jerk limit: every joint lands in the common time, and no time in which each
+-- joint has a motion that ends within three quarters of its errors is shorter.
 from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌, ℕ
 from native.Bool use eqb, leb as leb-nat
 from native.List use get_elem?
@@ -6,7 +7,7 @@ from RattleFloats.Ieee use Float, inf
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.fast.specs.Clause use Ask, Asks, Limit, settled, Soonest
+from Rattle.fast.specs.Clause use Ask, Asks, In-place, In-speed, later, Limit, settled, Soonest, Window
 from Rattle.fast.types use level-Row, group_check-Move, one_check-Limits, plain-Joint
 from Rattle.fixed_duration_general.specs.Contract use At, blend, lasts, phases, Small
 from Rattle.fixed_duration_general.specs.Rows use Row
@@ -46,6 +47,10 @@ Is-late t = IsFinite t × (Q.𝟘 ≼ val t)
 abbrev pub Passed : {Q : Type 0} → (ℝ → Q → Type 1) → ℕ → (ℕ → Q) → Float → Type 1
 Passed Can n q t = (T : ℝ) → ((i : ℕ) → i <ℕ n → Can T (q i)) → After t T
 
+-- The time T of a group is not beaten. Reach tells the times of the motions of one joint that end within three quarters of its errors.
+abbrev pub NoLater : {Q : Type 0} → (ℝ → Q → Type 1) → ℕ → (ℕ → Q) → ℝ → Type 1
+NoLater Reach n q T = (s : ℝ) → ((i : ℕ) → i <ℕ n → Reach s (q i)) → T ≤ later s
+
 -- q i is the request of the joint i.
 abbrev pub Read : {Q : Type 0} → (plain-Joint → Q → Type 0) → List plain-Joint → (ℕ → Q) → Type 0
 Read Wants joints q = (i : ℕ) (x : plain-Joint) → get_elem? joints i ≡ Some x → Wants x (q i)
@@ -56,9 +61,9 @@ Driven {M = M} Drives n q t moves = (i : ℕ) (m : M) → i <ℕ n → get_elem?
 
 abbrev pub Together :
     {Q M : Type 0} → (plain-Joint → Q → Type 0) → (ℝ → Q → Type 1) → (Float → Q → M → Type 1) → List plain-Joint → List M → Float → Type 1
-Together {Q = Q} Wants Can Drives joints moves t =
+Together {Q = Q} Wants Reach Drives joints moves t =
     (0 <ℕ length joints) × (length moves ≡ length joints) × Is-time t
-    × ((q : ℕ → Q) × Read Wants joints q × Driven Drives (length joints) q t moves × Passed Can (length joints) q t)
+    × ((q : ℕ → Q) × Read Wants joints q × Driven Drives (length joints) q t moves × NoLater Reach (length joints) q (real (val t)))
 
 -- ---- The second solve
 
@@ -142,6 +147,13 @@ Lands q T P x u =
     × (abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
     × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
 
+-- The same, or within the windows.
+abbrev pub Lands-window : Window → Ask → (T P : ℚ) → (x u : ℝ) → Type 0
+Lands-window W q T P x u =
+    (((abs (u - real q.w) ≤ real (part 43 ⊠ (P ⊠ T))) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))) ⊎ In-speed W (nat 1) (u - real q.w))
+    × (((abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
+        × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))) ⊎ In-place W q.d (nat 1) (x - real q.d))
+
 -- ---- The short motions of a joint: the times that a common duration may not be past if every joint may take them
 
 -- `Needs` and `Lands` for a time that need not be a float.
@@ -161,6 +173,20 @@ Lands-in q T P x u =
 abbrev pub Ends-by : ℝ → Ask → (ℝ → Type 1) → Type 1
 Ends-by T q Which =
     (x u P : ℝ) × Motion x (real q.u) (real q.b) u (real q.f) (real q.v) (real q.a) (real q.j) T × Which u × Needs-in q T P × Lands-in q T P x u
+
+-- A motion of the time s that misses the place by x and the speed by y ends within the share θ of what a joint of a group may miss. This is the
+-- row of a group and not that of one joint, which is wider: a motion within that one may be shorter than all in which the joint could land.
+abbrev pub Within : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 1
+Within W q θ s x y =
+    (P : ℝ) × Needs-in q s P
+    × (((abs y ≤ real (θ ⊠ part 43) * (P * s)) × (abs y ≤ real (θ ⊠ (part 43 ⊠ q.v)))) ⊎ In-speed W θ y)
+    × (((abs x ≤ real (θ ⊠ part 42) * (P * (s * s)) + real (θ ⊠ (part 50 ⊠ (size q.u ⊞ size q.w))) * s)
+        × (abs x ≤ real (θ ⊠ (part 42 ⊠ q.v)) * s)) ⊎ In-place W q.d θ x)
+
+-- The times s in which the joint has a motion that ends within three quarters of its errors.
+abbrev pub Reaches : Window → ℝ → Ask → Type 1
+Reaches W s q =
+    (x y : ℝ) × Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s × Within W q (3 // 4) s x y
 
 -- One ramp at the full jerk.
 abbrev pub Single : ℝ → Ask → Type 1
@@ -229,8 +255,9 @@ State m ps qs q s x u b =
       ⊎ ((x1 u1 b1 x2 u2 b2 : ℝ) × At-of ps x1 u1 b1 × At-of qs x2 u2 b2
          × (x ≡ blend m x1 x2) × (u ≡ blend m u1 u2) × (b ≡ blend m b1 b2)))
 
-abbrev pub Drives : Float → Ask → group_check-Move → Type 1
-Drives t q m =
+-- The answer of a joint, whose end is as End says.
+abbrev pub Drives-with : (Ask → (T P : ℚ) → (x u : ℝ) → Type 0) → Float → Ask → group_check-Move → Type 1
+Drives-with End t q m =
     let T = val t in
     let M = real (val m.mix) in
     let v = real q.v in
@@ -243,13 +270,17 @@ Drives t q m =
             let qs = course q T apart false m.high i in
             ((M ≡ 𝟙) ⊎ Rides q T ps) × ((M ≡ 𝟘) ⊎ Rides q T qs)
             × ((s x u b : ℝ) → State M ps qs q s x u b → Small (real q.a) b × Small (v + slack * v) u)
-            × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f) × Lands q T P x u)))
+            × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f) × End q T P x u)))
 
-abbrev pub Group : List plain-Joint → List group_check-Move → Float → Type 1
-Group = Together Wants May Drives
+-- For the steps of the check, which know no windows.
+abbrev pub Drives : Float → Ask → group_check-Move → Type 1
+Drives = Drives-with Lands
 
-abbrev pub Group-Answers : List plain-Joint → List group_check-Move → Type 1
-Group-Answers = Answered Group
+abbrev pub Group : Window → List plain-Joint → List group_check-Move → Float → Type 1
+Group W = Together Wants (Reaches W) (Drives-with (Lands-window W))
+
+abbrev pub Group-Answers : Window → List plain-Joint → List group_check-Move → Type 1
+Group-Answers W = Answered (Group W)
 
 -- ---- What the steps of the raise promise
 

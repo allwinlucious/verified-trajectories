@@ -1,9 +1,10 @@
--- The clause of a group whose joints have no jerk limit. Group.antt says what is common to both kinds.
+-- What the fast planner promises of a group whose joints have no jerk limit. Group.antt says what is common to both kinds.
 from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from native.List use get_elem?
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, true, ◌≡◌
+from Rattle.fast.specs.Clause use In-place, Window
 from Rattle.fast.specs.Group use After, Answered, Is-late, Passed, Together
 from Rattle.fast.specs.Plain use request, Sane
 from Rattle.fast.specs.PlainClause use About, Plain-Ask, Plain-Asks
@@ -38,23 +39,38 @@ Plain-Near q =
 abbrev pub Plain-May : ℝ → Plain-Ask → Type 1
 Plain-May T q = Plain-Can T q ⊎ (Plain-Quick T q × Plain-Near q)
 
+-- A motion of the time s that misses the place by x ends within the share θ of what a joint of a group may miss, counted from the speeds that are
+-- known before it. An answer names only the speed between its ramps and ends at the target's speed exactly, whatever the window for it is, so
+-- only such motions count.
+abbrev pub Plain-Within-group : Window → Plain-Ask → (θ : ℚ) → (s x : ℝ) → Type 0
+Plain-Within-group W q θ s x = C.◌≤◌ (C.abs x) (C.◌*◌ (real (θ * (part 53 * (size q.u + size q.w)))) s) ⊎ In-place W q.d θ x
+
+-- The times s in which the joint has a motion that ends within three quarters of its errors.
+abbrev pub Plain-Reaches : Window → ℝ → Plain-Ask → Type 1
+Plain-Reaches W s q =
+    (x : ℝ) × Changes (C.◌+◌ (real q.d) x) (real q.u) (real q.w) (real q.v) (real q.a) s × Plain-Within-group W q (3 // 4) s x
+
 -- The speed w is reached at the full acceleration in t1, held for t2, and left at the full acceleration in t3. The three times are not
--- negative and add up to T exactly, so the motion ends at the target's speed exactly. What it misses of the target is the table's row.
-abbrev pub Plain-Drives : Float → Plain-Ask → plain_joint-Turn → Type 1
-Plain-Drives t q m =
+-- negative and add up to T exactly, so the motion ends at the target's speed exactly. What it misses of the target is, beside the table's row,
+-- as Place says.
+abbrev pub Plain-Drives-with : (Plain-Ask → (miss row : ℚ) → Type 0) → Float → Plain-Ask → plain_joint-Turn → Type 1
+Plain-Drives-with Place t q m =
     let T = val t in
     let w = val m.w in
     Lift
       ((m.time ≡ t) × IsFinite m.w × (size w ≤ q.v)
        × ((t1 t2 t3 : ℚ) × (q.a * t1 ≡ size (w - q.u)) × (q.a * t3 ≡ size (w - q.w)) × (𝟘 ≤ t2) × (t1 + t2 + t3 ≡ T)
-          × (size ((1 // 2) * ((q.u + w) * t1 + (w + q.w) * t3) + w * t2 - q.d)
-             ≤ part 53 * (nat 2 * size (w - q.u) + size q.u + size q.w) * T)))
+          × Place q ((1 // 2) * ((q.u + w) * t1 + (w + q.w) * t3) + w * t2 - q.d) (part 53 * (nat 2 * size (w - q.u) + size q.u + size q.w) * T)))
 
-abbrev pub Plain-Group : List plain-Joint → List plain_joint-Turn → Float → Type 1
-Plain-Group = Together Plain-Wants Plain-May Plain-Drives
+-- For the steps of the check, which know no windows.
+abbrev pub Plain-Drives : Float → Plain-Ask → plain_joint-Turn → Type 1
+Plain-Drives = Plain-Drives-with (λ q miss row. size miss ≤ row)
 
-abbrev pub Plain-Group-Answers : List plain-Joint → List plain_joint-Turn → Type 1
-Plain-Group-Answers = Answered Plain-Group
+abbrev pub Plain-Group : Window → List plain-Joint → List plain_joint-Turn → Float → Type 1
+Plain-Group W = Together Plain-Wants (Plain-Reaches W) (Plain-Drives-with (λ q miss row. (size miss ≤ row) ⊎ In-place W q.d (nat 1) (real miss)))
+
+abbrev pub Plain-Group-Answers : Window → List plain-Joint → List plain_joint-Turn → Type 1
+Plain-Group-Answers W = Answered (Plain-Group W)
 
 -- ---- What the steps promise each other. p is a request as the program holds it.
 
