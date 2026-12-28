@@ -218,6 +218,18 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/nat.rt` | `whole` | recursion | 1 | `length m - i` | the limbs of the number, at most 36 for a difference of two binary64 numbers | two products and one sum of enclosures: constant work |
 | velocity_state | `src/check.rt` | `longest` | recursion | 1 | `hi - lo`; **at most 63 probes and the count, in the contract** (its fuel) | 62 or 63 where it runs: it halves `[0, q)` for a word `q` of a time near 1 s. It runs only where the last ramp would end past the smaller of two limits; **never with one limit, proved** (`plain`) | `decode`, `times`, one `at_most` on exact numbers of sizes up to 6000: at most 1,509 steps for each word tried, proved |
 | ramps | `src/jump.rt` | `ramp_word_counted` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
+| fast | `src/group_all.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
+| fast | `src/group_all.rt` | `plan_group_raised` | loop | 3 | the range | `2 n`, and `n` more after a raise | one copy, one compare or one check; `together` runs at most twice, in floats |
+| fast | `src/group_all.rt` | `slowest` | loop | 3 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
+| fast | `src/group_all.rt` | `together` | loop | 3 | the range | `n`, then at most 3 rounds for each of 16 places, each of up to `n` joints | one answer of a joint in a given time, with its check, in floats |
+| fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
+| fast | `src/one_answer.rt` | `held` | loop | 1 | the range | at most 40 | one step towards a root, in floats |
+| fast | `src/one_answer.rt` | `quartic` | loop | 1 | the range | at most 40 | one step towards a root, in floats |
+| fast | `src/plain.rt` | `speed` | loop | 1 | the range | 3 | one test, in floats |
+| fast | `src/plain_group.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
+| fast | `src/plain_group.rt` | `plan_group_raised` | loop | 3 | the range | `2 n`, and `n` more after a raise | one copy, one compare or one check; `together` runs at most twice, in floats |
+| fast | `src/plain_group.rt` | `slowest` | loop | 3 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
+| fast | `src/plain_group.rt` | `together` | loop | 3 | the range | `n`, then at most 3 rounds for each of 16 places, each of up to `n` joints | one answer of a joint in a given time, with its check, in floats |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
