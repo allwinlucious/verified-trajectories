@@ -5,6 +5,7 @@
 
 use crate::group::{EMPTY, Known, certify, join, judge_joint, known, own_time};
 use crate::group_check::{Move, NO_ROW, fair};
+use crate::group_near::search;
 use crate::plain::{Joint, MOST, next_to};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
@@ -86,7 +87,7 @@ fn moves<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, ti
     Ok(None)
 }
 
-fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
+fn quickly<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
     where l >= 1, logic l
     ensures group { (t : _) → result ≡ Ok t → specs.Arrive-together joints.now out.new t }
     ensures few { (t : _) → result ≡ Ok t → length joints.now ≤ 16 }
@@ -115,6 +116,24 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
         round += 1;
     }
     Err(why::BLOCKED)
+}
+
+/// The quick way, and where that cannot tell the search.
+fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
+    where l >= 1, logic l
+{
+    let code = match quickly(joints, out, near) {
+        Ok(time) => return Ok(time),
+        Err(code) => code,
+    };
+    if (code == why::INPUT) | (code == why::START) | (code == why::LONG) {
+        return Err(code);
+    }
+    *near = true;
+    match search(joints, out) {
+        Some(time) => Ok(time),
+        None => Err(code),
+    }
 }
 
 /// The reason of a refusal, which is never the word for an answer.

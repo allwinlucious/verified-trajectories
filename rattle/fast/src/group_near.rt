@@ -1,0 +1,152 @@
+#![dialect(Rust)]
+
+//! Joints with a jerk limit where the quick way cannot tell: every time at which a joint may arrive first, and the least
+//! of them at which all joints land.
+
+use pairs::exact::Pair;
+use pairs::pair::exactly;
+
+use crate::group::{apart_at, spanned, whole_at};
+use crate::group_answer::settled;
+use crate::group_check::{Move, fair, rests, seconds, stays, strays_alone};
+use crate::level::{Row, Sums, View, peak, view};
+use crate::near::{pulse, taken};
+use crate::one_answer::{closer, guess, length, words};
+use crate::one_check::{Stretch, accept, gap, least, turned};
+use crate::plain::{Joint, MOST};
+use crate::twice::max;
+
+const EACH: usize = 24;
+
+/// A motion with which a joint may arrive first, and its time in seconds.
+#[derive(Copy, Clone, Drop)]
+struct First {
+    v: View,
+    row: Row,
+    time: f64,
+}
+
+#[derive(Copy, Clone, Drop)]
+struct Firsts {
+    s: Sums,
+    all: [First; EACH],
+    n: usize,
+}
+
+/// The time in seconds of these words, rounded up.
+fn over(s: &Sums, v: &View, time: Pair) -> f64 {
+    match seconds(s, v, time) {
+        Some(t) => t,
+        None => (time.high - (v.b - v.f)) / s.jerk,
+    }
+}
+
+impl Firsts {
+    fn take(&mut self, v: &View, row: Row, time: Option<Pair>) {
+        let row = Row { p: max(row.p, v.b), z: max(row.z, -v.f), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
+        let time = over(&self.s, v, time.unwrap_or(taken(&row)));
+        if fair(time) && self.n < EACH {
+            self.all[self.n] = First { v: *v, row, time };
+            self.n += 1;
+        }
+    }
+}
+
+fn firsts(s: Sums) -> Firsts {
+    let none = First { v: view(&s, false), row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0 };
+    let mut f = Firsts { s, all: [none; EACH], n: 0 };
+    let speed = s.speed.high;
+    for down in [false, true] {
+        let v = view(&s, down);
+        f.take(&v, Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 }, None);
+        f.take(&v, pulse(&s, &v), None);
+        let (p, h) = peak(&v, -v.f);
+        f.take(&v, Row { p, z: -v.f, h, k: 0.0, c: 0.0 }, None);
+        let g = gap(&v);
+        for y in [g, -g] {
+            f.take(&v, Row { p: v.b, z: y, h: 0.0, k: 0.0, c: 0.0 }, None);
+        }
+        for from in [-v.f, g, -g, 0.0, v.cap] {
+            if from >= -v.f {
+                let at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: true };
+                let mut root = guess(&v, speed, &at);
+                let mut time = least(&s, &v, &at, &root);
+                if time.is_none() {
+                    root = closer(&s, &v, &root);
+                    time = least(&s, &v, &at, &root);
+                }
+                let sum = time.unwrap_or(exactly(length(&v, speed, &root)));
+                f.take(&v, words(&v, speed, &root, sum), Some(sum));
+            }
+        }
+    }
+    f
+}
+
+/// A motion of the joint that lands after `time`.
+fn arrives(f: &Firsts, time: f64) -> Option<Move> {
+    let s = &f.s;
+    let span = spanned(s, time);
+    if rests(s) {
+        return Some(stays(s, time, span));
+    }
+    for i in 0..f.n {
+        let x = &f.all[i];
+        if (x.time - time).abs() <= 1e-14 * time {
+            let r = turned(x.v.back, &settled(&x.v, span, &x.row));
+            let cap = max(max(r.p, r.z), max(s.a0.abs(), s.af.abs()));
+            let q = Move { time, cap, mix: if x.v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
+            if strays_alone(s, &x.v, time, span, &q) == 0 {
+                return Some(q);
+            }
+        }
+    }
+    if let Some(q) = apart_at(s, time, span) {
+        return Some(q);
+    }
+    whole_at(s, time, span)
+}
+
+/// The least of the times at which every joint lands.
+#[inline(never)]
+pub fn search(joints: &[Joint], out: &mut [Move]) -> Option<f64> {
+    let n = joints.len();
+    let mut all: [Option<Firsts>; MOST] = [None; MOST];
+    for i in 0..n {
+        let q = &joints[i];
+        all[i] = Some(firsts(accept(&q.current, &q.target, &q.limits, true).ok()?));
+    }
+    let mut after = -1.0;
+    let mut hard = 0;
+    loop {
+        let mut time = f64::INFINITY;
+        for f in all[..n].iter().flatten() {
+            for x in &f.all[..f.n] {
+                if (x.time > after) & (x.time < time) {
+                    time = x.time;
+                }
+            }
+        }
+        if !(time < f64::INFINITY) {
+            return None;
+        }
+        after = time;
+        let mut lands = true;
+        for j in 0..n {
+            // The joint that failed last is asked first.
+            let i = if j == 0 { hard } else if j <= hard { j - 1 } else { j };
+            let Some(f) = &all[i] else { return None };
+            match arrives(f, time) {
+                Some(q) => out[i] = q,
+                None => {
+                    hard = i;
+                    lands = false;
+                    break;
+                }
+            }
+        }
+        if lands {
+            return Some(time);
+        }
+    }
+}
