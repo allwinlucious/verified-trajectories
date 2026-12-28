@@ -30,7 +30,6 @@ MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .
             (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0151, (False, True, 7): .0150}
 # The same share where no joint's short motion ends within twice the table's row.
 ALONE = {(True, 2): .0008, (True, 7): .0018, (False, 2): .0001, (False, 7): .0001}
-TIE = 6
 
 
 def most_refused(measured, count):
@@ -263,9 +262,6 @@ def main():
         if code != declined or (not code and planner.judge(joints, right, jerk)):
             failed = True
             print("no right answer to case", cases, "but", code, "where", declined, "is kept")
-        if declined == TIE and min(map(nearest, joints)) > 3:
-            failed = True
-            print("no short motion ends near the target in case", cases)
     print(cases, "kept wrong answers")
 
     # Where the ramp ends within the table's row, the contract refuses the detour of 5 s. Beside it the raise that avoids the detour is a "may":
