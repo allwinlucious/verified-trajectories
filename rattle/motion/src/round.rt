@@ -1,0 +1,45 @@
+#![dialect(Rattle)]
+
+// Rounding toward zero of a number that is known as the sum of two floats and a bound on what that sum is off by.
+
+use pairs::exact::Pair;
+
+ghost { from Rattle.motion.specs use Toward };
+ghost { from Rattle.motion.specs.Round use Clear, Inside };
+ghost { from Rattle.pairs.specs use IsFinite, Normal, exact, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use ℚ, abs, ◌//◌, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌ };
+
+const SIGN: u64 = 9223372036854775808;
+// The word of 2^1000. The largest numbers and 0 beside a bound are left to the exact way.
+const TOP: u64 = 9110782046170513408;
+
+/// The word of a number q rounded toward zero, where `x`, which is q to within `off`, tells it: `None` says that it does not. An
+/// `off` of 0 says that `x` is q.
+#[total]
+#[inline(always)]
+pub fn toward_zero(x: Pair, off: f64) -> Option<u64>
+    requires { Normal x × IsFinite off }
+    ensures { Each result λ w. (q : ℚ) → abs (exact x ⊟ q) ≼ val off → Toward w (1 // (2 ^ 0)) q }
+    ensures answers { Inside x → Clear x off → result ≢ None }
+{
+    let word = x.high.to_bits();
+    let size = word % SIGN;
+    if size >= TOP {
+        return None;
+    }
+    if x.low == 0.0 && off == 0.0 {
+        // The word of -0.0 stands for 0, whose word is 0.
+        return Some(if size == 0 { 0 } else { word });
+    }
+    // Next to the least number above 0 the answer could be 0, which has no sign.
+    if size < 2 || !(x.low.abs() > off) {
+        return None;
+    }
+    let down = x.low < 0.0;
+    Some(if x.high < 0.0 {
+        if down { word } else { word - 1 }
+    } else {
+        if down { word - 1 } else { word }
+    })
+}

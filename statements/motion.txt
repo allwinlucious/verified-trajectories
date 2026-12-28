@@ -1,5 +1,5 @@
 == depends on
-brake multi_axis position position_jerk position_jerk_directional position_jerk_general ramps unlimited velocity velocity_state
+brake multi_axis pairs position position_jerk position_jerk_directional position_jerk_general ramps unlimited velocity velocity_state
 
 == rattle/motion/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -9,6 +9,7 @@ visibility = ["//visibility:public"],
 deps = [
 "//brake",
 "//multi_axis",
+"//pairs",
 "//position",
 "//position_jerk",
 "//position_jerk_directional",
@@ -191,6 +192,7 @@ pub mod raise;
 pub mod rate;
 pub mod reason;
 pub mod replan;
+pub mod round;
 pub mod sample;
 pub mod sides;
 pub mod stop;
@@ -443,6 +445,20 @@ use crate::sample::{ Trajectory, length, sample, wellformed };
   Error>
   where l >= 1, logic l
   ensures { Replanned held.now count cycle input.now result }
+
+== rattle/motion/src/round.rt
+#![dialect(Rattle)]
+use pairs::exact::Pair;
+ghost { from Rattle.motion.specs use Toward };
+ghost { from Rattle.motion.specs.Round use Clear, Inside };
+ghost { from Rattle.pairs.specs use IsFinite, Normal, exact, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use ℚ, abs, ◌//◌, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌ };
+#[total] #[inline(always)] pub fn toward_zero(x: Pair, off: f64) -> Option<u64>
+  requires { Normal x
+  × IsFinite off }
+  ensures { Each result λ w. (q : ℚ) → abs (exact x ⊟ q) ≼ val off → Toward w (1 // (2 ^ 0)) q }
+  ensures answers { Inside x → Clear x off → result ≢ None }
 
 == rattle/motion/src/sample.rt
 #![dialect(Rattle)]
@@ -1052,6 +1068,7 @@ pub mod Left
 pub mod Lemmas
 pub mod Raise
 pub mod Replan
+pub mod Round
 pub mod Axes
 pub mod Jerk
 pub mod Rate
@@ -3140,6 +3157,23 @@ Answered (Ok x) =
   ⊤
 Answered (Err e) =
   ⊥
+
+== rattle/motion/specs/Round.antt
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Ieee use Float
+from Rattle.pairs.specs use Pair, exact, part, power, val
+from reals.Rational.Rat use abs, 𝟘, ◌<◌, ◌≤◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+abbrev pub Inside : Pair → Type 0
+Inside x =
+  (part 1000 ≤ abs (val x.0))
+  × (abs (val x.0) < power 1000)
+abbrev pub Clear : Pair → Float → Type 0
+Clear x off =
+  (val off < abs (val x.1))
+  ⊎ ((val off ≡ 𝟘)
+  × (val x.1 ≡ 𝟘))
 
 == rattle/motion/specs/Sides.antt
 from Prim.Native.Nat use ◌^◌
