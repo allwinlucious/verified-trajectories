@@ -21,13 +21,13 @@ from RattleGenerated.Prelude use Bool, cond, false, true, ℕ, ◌^◌
 use RattleGenerated.Prelude as N
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
-from reals.Rational.RatLaws use nat-add, nat_mono, ℚ_algebra, ≤_dec
+from reals.Rational.RatLaws use //_nonneg, nat-add, nat_mono, ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
 from std.Bool use false≢true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-to_true : (b : Bool) → T b → b ≡ true
+pub to_true : (b : Bool) → T b → b ≡ true
 to_true true _ = refl
 to_true false bad = absurd bad
 
@@ -120,3 +120,45 @@ next h H normal top =
             absurd (below (lin (gap & grown & is & c_is) (reify atom) unfold follows in tt))
       ];
     }
+
+-- ---- Words
+
+-- The binade and the digits of a word.
+spelled : (w : ℕ) → N.◌≤◌ (2 ^ 52) w → N.◌<◌ w (N.◌*◌ 2047 (2 ^ 52))
+    → (k : ℕ) × (n : ℕ) × (w ≡ N.◌+◌ (N.◌*◌ k (2 ^ 52)) n) × N.◌≤◌ (2 ^ 52) n × N.◌<◌ n (2 ^ 53) × N.◌≤◌ k 2045 × Good (of_bits binary64 w) × (val (of_bits binary64 w) ≡ steps n k)
+spelled w low high =
+    let k = N.◌-◌ (N.◌/◌ w (2 ^ 52)) 1 in
+    let n = N.◌-◌ w (N.◌*◌ k (2 ^ 52)) in
+    let is : w ≡ N.◌+◌ (N.◌*◌ k (2 ^ 52)) n = omega in
+    let least : N.◌≤◌ (2 ^ 52) n = omega in
+    let most : N.◌<◌ n (2 ^ 53) = omega in
+    let short : N.◌≤◌ k 2045 = omega in
+    let (good, value) = of_bits_normal k n least most short in
+    (k, n, is, least, most, short, subst (λ w. Good (of_bits binary64 w)) (sym is) good, subst (λ w. val (of_bits binary64 w) ≡ steps n k) (sym is) value)
+
+steps_grow : (n k j : ℕ) → N.◌≤◌ k j → steps n k ≤ steps n j
+steps_grow n k j order = lin (O.mul_mono ℚ_algebra _ _ _ (//_nonneg n 1) (step_mono binary64 k j order)) (reify atom) unfold follows in tt
+
+-- Of two words the larger one is the larger number.
+pub ordered : (a b : ℕ) → N.◌≤◌ (2 ^ 52) a → N.◌≤◌ a b → N.◌<◌ b (N.◌*◌ 2047 (2 ^ 52)) → val (of_bits binary64 a) ≤ val (of_bits binary64 b)
+ordered a b low order high =
+    let (k, n, a_is, n0, n1, _, _, x) = spelled a low (omega only (order, high)) in
+    let (j, m, b_is, m0, m1, _, _, y) = spelled b (omega only (low, order)) high in
+    let cases : ((k ≡ j) × N.◌≤◌ n m) ⊎ (N.◌≤◌ (suc k) j) = omega only (a_is, b_is, n0, n1, m0, m1, order) in
+    elim cases [
+      | inl (same, more) ↦ lin (x & y & steps_mono k n m more & ap (steps m) same) (reify atom) unfold follows in tt
+      | inr past ↦
+          let twice : steps (2 ^ 52) (suc k) ≡ steps (2 ^ 53) k = lin (multiple (nat (2 ^ 52)) (step-suc binary64 k)) (reify atom) unfold follows in tt in
+          lin (x & y & steps_mono k n (2 ^ 53) (omega only (n1)) & twice & steps_grow (2 ^ 52) (suc k) j past & steps_mono j (2 ^ 52) m m0) (reify atom) unfold follows in tt
+    ]
+
+pub word_good : (w : ℕ) → N.◌≤◌ (2 ^ 52) w → N.◌<◌ w (N.◌*◌ 2047 (2 ^ 52)) → Good (of_bits binary64 w)
+word_good w low high = let (_, _, _, _, _, _, good, _) = spelled w low high in good
+
+-- The word of a normal number.
+pub word_of : (x : Float) → Good x → least_normal binary64 ≤ val x
+    → N.◌≤◌ (2 ^ 52) (to_bits binary64 x) × N.◌<◌ (to_bits binary64 x) (N.◌*◌ 2047 (2 ^ 52)) × (val (of_bits binary64 (to_bits binary64 x)) ≡ val x)
+word_of x X normal =
+    let (k, n, (low, high, short, (is, bits))) = fields_of x X normal in
+    let (_, value) = of_bits_normal k n low high short in
+    (omega only (bits, low), omega only (bits, high, short), subst (λ w. val (of_bits binary64 w) ≡ steps n k) (sym bits) value ∙ sym is)
