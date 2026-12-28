@@ -4,38 +4,79 @@
 //! certain: such a motion is over before the time of the group, or it ends away from the target, by more than twice the table's row and the
 //! errors made here. In the units of the check, in which the jerk limit is 1.
 
-use pairs::once::{fused, minus, size as abs};
+use pairs::once::{by, double, fused, larger, minus, plus, size as abs, smaller};
 
 use crate::level::Sums;
-use crate::twice::max;
 
 const SPEED: f64 = 1.2079226507921703e-13; // 2^-43 and a 16th more
 const WAY: f64 = 4.831690603168681e-13; // 2^-41 and a 16th more
-const ENDS: f64 = 1.7763568394002505e-15; // 2^-49
+const ENDS: f64 = 2.6645352591003757e-15; // 2^-49 and 2^-50
+const TINY: f64 = 8.271806125530277e-25; // 2^-80
+const THIRD: f64 = 0.3333333333333333;
 const ROUND: f64 = 4.440892098500626e-16; // 2^-51
 const LEAST: f64 = 1e-140; // for what underflows
 const BEFORE: f64 = 0.9999999999999964; // 1 - 2^-48
 const AFTER: f64 = 1.0000000000000036; // 1 + 2^-48
 
+/// No product of three such numbers overflows.
+#[inline(always)]
+#[total]
+fn small(x: f64) -> bool
+    ensures sized { result ≡ true → specs.Upto 201 x }
+{
+    x.abs() < 1e60
+}
+
 /// The size that the row counts, times the square of the time.
 #[inline(always)]
 #[total]
-fn size(s: &Sums, time: f64) -> f64 {
-    let (u, w) = (s.u.high, s.w.high);
-    let ends = max(s.a0.abs(), s.af.abs()) * time * time;
-    let change = 2.0 * (w - u).abs() * time;
-    let way = 4.0 * (s.d2.high - (u + w) * time).abs();
-    let need = max(max(ends, change), way);
-    let most = s.cap * time * time;
-    if need < most { need } else { most }
+fn size(s: &Sums, time: f64) -> f64
+    requires { specs.Held s.now × specs.Upto 201 time }
+    ensures counted { specs.Upto 900 result × specs.Counts-size s.now time result }
+{
+    let (u, w, d2) = (s.u.high, s.w.high, s.d2.high);
+    let ends = by(by(larger(abs(s.a0), abs(s.af)), time), time);
+    let change = by(double(abs(minus(w, u))), time);
+    let way = double(double(abs(minus(by(plus(u, w), time), d2))));
+    let most = by(by(s.cap, time), time);
+    smaller(larger(larger(ends, change), way), most)
 }
 
 /// Whether twice the way `x2` in that time ends away from the target. `slack` is by how much it may be wrong.
 #[inline(always)]
 #[total]
-fn away(s: &Sums, time: f64, x2: f64, slack: f64) -> bool {
-    let speeds = (s.u.high.abs() + s.w.high.abs()) * time;
-    ((x2 - s.d2.high) - s.d2.low).abs() > WAY * size(s, time) + (ENDS + ROUND) * speeds + slack + LEAST
+fn away(s: &Sums, time: f64, x2: f64, slack: f64) -> bool
+    requires { specs.Held s.now × specs.Upto 201 time × specs.Upto 700 x2 × specs.Upto 700 slack }
+    ensures misses { result ≡ true → specs.Misses-way s.now time x2 slack }
+{
+    let (u, w, d2) = (s.u.high, s.w.high, s.d2.high);
+    let speeds = by(plus(abs(u), abs(w)), time);
+    let row = fused(WAY, size(s, time), fused(ENDS, speeds, LEAST));
+    abs(minus(x2, d2)) > plus(row, slack)
+}
+
+/// Whether the single ramp ends at another speed than the target's.
+#[inline(always)]
+#[total]
+fn past(s: &Sums, time: f64) -> bool
+    requires { specs.Held s.now × specs.Upto 201 time }
+    ensures misses { result ≡ true → specs.Misses-speed s.now time }
+{
+    let half = by(by(0.5, plus(s.a0, s.af)), time);
+    let off = plus(plus(minus(s.u.high, s.w.high), half), minus(s.u.low, s.w.low));
+    let speeds = by(plus(abs(s.u.high), abs(s.w.high)), time);
+    by(abs(off), time) > fused(SPEED, size(s, time), fused(TINY, speeds, LEAST))
+}
+
+/// Twice the way of the single ramp.
+#[inline(always)]
+#[total]
+fn way(s: &Sums, time: f64) -> f64
+    requires { specs.Held s.now × specs.Upto 201 time }
+    ensures near { specs.Upto 700 result × specs.Ramp-way s.now time result }
+{
+    let bent = by(by(plus(double(s.a0), s.af), time), THIRD);
+    by(plus(double(s.u.high), bent), time)
 }
 
 /// The single ramp.
@@ -46,21 +87,19 @@ pub fn single_gone<level l>(s: &Sums, span: f64) -> bool
     requires { specs.Held s.now }
     ensures gone { result ≡ true → specs.Single-gone s.now span }
 {
-    let (u, w, b, f) = (s.u.high, s.w.high, s.a0, s.af);
-    let time = abs(minus(f, b));
+    let time = abs(minus(s.af, s.a0));
     if fused(AFTER, time, LEAST) < span {
         return true;
     }
-    let bent = (b.abs() + f.abs()) * time;
-    let past = (((u - w) + 0.5 * (b + f) * time) + (s.u.low - s.w.low)).abs() * time;
-    let x2 = time * (2.0 * u + time * (b + b + f) * 0.3333333333333333);
-    (past > SPEED * size(s, time) + ROUND * ((u - w).abs() + bent) * time + LEAST) || away(s, time, x2, ROUND * bent * time)
+    past(s, time) || away(s, time, way(s, time), 0.0)
 }
 
 /// The motion whose acceleration goes up first, or down where `side` is -1, and then to the target's.
 #[inline(always)]
 #[total]
-fn turn_gone(s: &Sums, span: f64, side: f64) -> bool {
+fn turn_gone(s: &Sums, span: f64, side: f64) -> bool
+    requires { specs.Held s.now }
+{
     let (u, w, b, f) = (side * s.u.high, side * s.w.high, side * s.a0, side * s.af);
     let ends = 0.5 * (b * b + f * f);
     let gain = ((w - u) + side * (s.w.low - s.u.low)) + ends;
@@ -88,7 +127,8 @@ fn turn_gone(s: &Sums, span: f64, side: f64) -> bool {
         + fall * (2.0 * last + fall * (peak + peak + f) * 0.3333333333333333);
     let speeds = u.abs() + w.abs() + ends + peak * (peak + hold);
     let turning = first.abs() + last.abs() + (hold + fall) * (peak + hold + hair);
-    away(s, time, side * x2, 2.0 * ROUND * speeds * time + 4.0 * hair * turning)
+    let (x2, slack) = (side * x2, 2.0 * ROUND * speeds * time + 4.0 * hair * turning);
+    small(time) && small(x2) && small(slack) && away(s, time, x2, slack)
 }
 
 /// The shortest motion of all, in whichever direction it turns.
