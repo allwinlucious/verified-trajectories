@@ -130,10 +130,12 @@ pub fn needed(s: &Sums, span: f64) -> f64
 /// What a row from the speed l to r does.
 #[derive(Copy, Clone, Drop)]
 struct Path {
-    /// By how much its halves miss each other's speed, twice its way from the start on, and the size of that sum.
+    /// By how much its halves miss each other's speed, and twice its way from the start on. Each with what its rounding loses
+    /// at most, but for that of the task.
     off: f64,
+    doubt: f64,
     way: f64,
-    size: f64,
+    vague: f64,
     /// Whether it takes the span, and keeps the limits without a negative phase.
     lasts: bool,
     keeps: bool,
@@ -179,7 +181,10 @@ fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, whole: f64, cap: f
     // The halves are measured from both ends, but the motion runs on from the start: a speed that is off moves its end.
     let moved = off * (last + last + c + f + f);
     let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * c)) + moved;
-    let size = (m.abs() + l.abs() + n.abs() + r.abs()) * (first.abs() + last.abs() + c);
+    // The length that is left is off by up to 2^-50 of the whole time, and the speed by that times the peak which is held for it.
+    let held = if kind == 1 { 0.0 } else if kind == 0 { q.p.abs() } else { q.z.abs() };
+    let doubt = 4.440892098500626e-16 * (m.abs() + n.abs()) + HAIR * whole * held;
+    let vague = 2.0 * (HAIR * (m.abs() + l.abs() + n.abs() + r.abs()) + doubt) * whole;
     let keeps = guarded(q)
         & (q.p >= b)
         & (q.z >= -f)
@@ -189,8 +194,8 @@ fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, whole: f64, cap: f
         & (h >= 0.0)
         & (k >= 0.0)
         & (left >= HAIR * whole)
-        & ((m <= speed * 1.0000000000000284) | (q.p <= 0.0) | (q.z <= 0.0)); // else this speed is never reached
-    Path { off, way, size, lasts: (left - if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k }).abs() <= 1.4210854715202004e-14 * whole, keeps }
+        & ((m + doubt <= speed * 1.0000000000000284) | (q.p <= 0.0) | (q.z <= 0.0)); // else this speed is never reached
+    Path { off, doubt, way, vague, lasts: (left - if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k }).abs() <= 1.4210854715202004e-14 * whole, keeps }
 }
 
 const SPEED: f64 = 1.0658141036401503e-13; // 15/16 of 2^-43
@@ -236,8 +241,9 @@ pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u3
     let miss = q.mix * (a.way - t.x) - (1.0 - q.mix) * (c.way - t.y);
     broken(
         a.lasts & c.lasts & (q.time == time),
-        (a.off.abs() + hair * (t.l.abs() + t.r.abs() + s.mass) <= may) & (c.off.abs() + hair * (t.ul.abs() + t.ur.abs() + s.mass) <= may),
-        miss.abs() + 8.881784197001252e-16 * (a.size + c.size + s.size) <= far,
+        (a.off.abs() + a.doubt + hair * (t.l.abs() + t.r.abs() + 2.0 * s.mass) <= may)
+            & (c.off.abs() + c.doubt + hair * (t.ul.abs() + t.ur.abs() + 2.0 * s.mass) <= may),
+        miss.abs() + (q.mix * a.vague + (1.0 - q.mix) * c.vague + 2.0 * HAIR * s.size) <= far,
         a.keeps & c.keeps & mixes(q),
     )
 }
