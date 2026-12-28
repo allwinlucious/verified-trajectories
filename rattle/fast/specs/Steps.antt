@@ -1,6 +1,6 @@
 -- What the small functions of the check promise: each number up to its rounding, and what a yes means.
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use binary64, fits, Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, Option, Some
 from Rattle.fast.specs.Clause use Ask, Close, Limit, Settles
@@ -11,6 +11,7 @@ use Rattle.pairs.specs as P
 from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.position_jerk_general.specs.Lemmas.Level use Level, rate
 from Rattle.ramps.specs use size
+from RattleTriples.Tests use T
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -20,9 +21,6 @@ from std.Bool use cond
 from std.Logic use ◌⊎◌
 
 -- ---- A pair with a plain float
-
-abbrev pub part-of : ℚ → ℚ
-part-of x = part 100 ⊠ size x ⊞ part 600
 
 abbrev pub Off : ℚ → ℚ → Pair → Type 0
 Off error x p = Normal p × (size (exact p ⊟ x) ≼ error)
@@ -45,7 +43,7 @@ abbrev pub Raised : Pair → Float → Pair → Type 0
 Raised x y r = Off (part 100 ⊠ (size (exact x) ⊞ size (val y))) (exact x ⊞ val y) r
 
 abbrev pub Multiplied : Pair → Float → Pair → Type 0
-Multiplied x y r = Off (part-of (exact x ⊠ val y)) (exact x ⊠ val y) r
+Multiplied x y r = Off (part 100 ⊠ size (exact x ⊠ val y) ⊞ part 1000) (exact x ⊠ val y) r
 
 -- r is x divided by y, stated without a division.
 abbrev pub Divided : Pair → Float → Pair → Type 0
@@ -89,11 +87,18 @@ Reaches limit x same r =
     (X : ℚ) → (b : Bool) → part 40 ≼ exact limit → (same ≡ true → exact x ≡ X) → size (exact x ⊟ X) ≼ part 92 ⊠ (size X ⊞ exact limit) → r ≡ Some b
     → (b ≡ true → X ≼ exact limit) × (b ≡ false → exact limit ≺ X)
 
--- The squares are of accelerations and u is at most twice the limit.
+-- The squares are of accelerations and u is within the limit.
 abbrev pub Settling : Pair → Float → Pair → Pair → Type 0
 Settling u a q speed =
     P.Within 440 u × P.Within 440 q × P.Within 440 speed × IsFinite a × (Large u ⊎ (part 900 ≼ size (exact u))) × (Q.𝟘 ≼ exact q)
-    × (part 40 ≼ exact speed) × (size (exact u) ≼ (2 // 1) ⊠ exact speed)
+    × (part 40 ≼ exact speed) × (size (exact u) ≼ exact speed) × (Large q ⊎ (part 900 ≼ exact q))
+
+-- The least float that is not below x: none below it comes nearer to x than that.
+abbrev pub Covers : Pair → Option Float → Type 0
+Covers x r =
+    (c : Float) → r ≡ Some c → Normal x → Upto 900 x.0 → part 900 ≼ val x.0
+    → IsFinite c × (exact x ≼ val c) × (val c ≼ ((1 // 1) ⊞ part 51) ⊠ exact x)
+      × ((y : Float) → IsFinite y → T (fits binary64 y) → val y ≺ val c → val y ⊞ part 94 ⊠ val c ≼ exact x)
 
 abbrev pub Counting : Float → Float → Float → Type 0
 Counting limit x r =
@@ -314,13 +319,15 @@ At-most x y = x ≼ y
 abbrev pub nought : ℚ
 nought = Q.𝟘
 
--- The size of the terms in the way of a level.
+-- The size of the terms in the way of a level, up to what is lost with a first peak p next to 0: `all` stands for them times p.
 abbrev pub Weighs : Ask → level-View → Float → Bool → Float → Type 1
 Weighs q v y at-gap all =
     let σ = Side-of q v in
     let speeds = size σ.l ⊞ size σ.r ⊞ (2 // 1) ⊠ (val y ⊠ val y) ⊞ (σ.r ⊟ σ.l) in
-    Upto 900 all × ((p h z k : ℝ) → Marks q σ (val y) at-gap p h z k
-      → rat (1 // 2) * (real (bulk q) + real speeds * (rat (2 // 1) * (p + abs (real (val y))) + h)) ≤ real (val all))
+    Upto 900 all × (bulk q ≼ (2 // 1) ⊠ val all)
+    × ((p h z k : ℝ) → Marks q σ (val y) at-gap p h z k
+      → p * (rat (1 // 2) * (real (bulk q) + real speeds * (rat (2 // 1) * (p + abs (real (val y))) + h)))
+        ≤ p * real (val all) + rat (part 40) * (real (mass q) * real (mass q)))
 
 abbrev pub Finite-gap : level-View → one_check-Gap → Type 0
 Finite-gap v g = Upto 240 v.f × Upto 240 g.end × IsFinite g.hair × (Q.𝟘 ≼ val g.hair)

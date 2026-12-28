@@ -1,0 +1,373 @@
+-- The numbers that are read from a request stay in range.
+from RattleGenerated.Prelude use ThisTarget
+mod Accepting ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    one_check-accept-counts_settled-requires-goal, one_check-accept-multiply-d2-requires-goal, one_check-accept-scale-requires-goal,
+    one_check-accept-sqr-q0-requires-goal, one_check-accept-sqr-q1-requires-goal, one_check-accept-times-d2-requires-goal,
+    one_check-accept-two_prod-speed-requires-goal, one_check-accept-two_prod-square-requires-goal, one_check-accept-two_prod-u-requires-goal,
+    one_check-accept-two_prod-w-requires-goal, one_check-accept-two_sum-d-requires-goal, one_check-accept-within-requires-goal
+from Prim.Native.Nat use ℕ
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, most
+from Rattle.fast.crate.proofs.Request.Rounding use size_by, two_is, two_size, twofold
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use doubled, plain, plain_difference, product, sizes, times, triangle
+from Rattle.fast.specs.Steps use Counted-speed, Counting, Large, Settling, Sized-float
+from Rattle.pairs.specs use exact, IsProduct, IsSum, Lossless, Normal, Pair, part, power, Upto, Within
+from Rattle.ramps.specs use size
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, with_sign
+from RattleFloats.Proofs.Exact use fl_error_units
+from RattleFloats.Proofs.FloatOps use abs_val, neg_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What the two tests at the start say
+
+pub five : (a b c d e : Bool) → (((a && b) && c) && d) && e ≡ true → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true) × (e ≡ true)
+five a b c d e is =
+    let (abcd, e_) = and_true _ _ is in
+    let (abc, d_) = and_true _ _ abcd in
+    let (ab, c_) = and_true _ _ abc in
+    let (a_, b_) = and_true _ _ ab in
+    (a_, b_, c_, d_, e_)
+
+pub six : (a b c d e f : Bool) → ((((a && b) && c) && d) && e) && f ≡ true
+    → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true) × (e ≡ true) × (f ≡ true)
+six a b c d e f is =
+    let (rest, f_) = and_true _ _ is in
+    let (a_, b_, c_, d_, e_) = five a b c d e rest in
+    (a_, b_, c_, d_, e_, f_)
+
+pub sized_upto : (x : Float) → Sized-float x → Upto 200 x
+sized_upto x (X, inl is) = (X, lin (ap abs is & plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt)
+sized_upto x (X, inr (_, high)) = (X, lin (high & same (val x)) (reify atom) unfold follows in tt)
+
+pub limit_upto : (x : Float) → Limit x → Upto 30 x
+limit_upto x (X, low, high) = (X, lin (high & plain (val x) (lin low (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+
+pub limit_low : (x : Float) → Limit x → part 20 ≤ val x
+limit_low x (_, low, _) = lin low (reify atom) unfold follows in tt
+
+pub multiplies : (n m : _) (x y : Float) → Upto n x → Upto m y → power n * power m ≤ power 1000
+    → IsFinite x × IsFinite y × (abs (val x * val y) ≤ power 1000)
+multiplies n m x y (X, x_most) (Y, y_most) small = (X, Y, lin (times _ _ _ _ x_most y_most & small) (reify atom) unfold follows in tt)
+
+pub abs_is : (x r : Float) → IsFinite x → r ≡ with_sign false x → IsFinite r × (val r ≡ abs (val x))
+abs_is x r X is = rw is (abs_val x X)
+
+-- The limit that counts is not below the given one, and at most a little above it.
+pub counted : (l x r : Float) → Limit l → Upto 200 x → 𝟘 ≤ val x → Counting l x r → IsFinite r × (val l ≤ val r) × (val r ≤ power 30)
+counted l x r L (X, x_most) x0 it =
+    let (R_, which_) = it L (X, lin x_most (reify atom) unfold follows in tt) x0 in
+    let high = L.2 in
+    elim which_ [
+      | inl (_, is) ↦ (R_, lin is (reify atom) unfold follows in tt, lin (is & high) (reify atom) unfold follows in tt)
+      | inr (inl ((past, close), is)) ↦ (R_, lin (is & past) (reify atom) unfold follows in tt, lin (is & close & high) (reify atom) unfold follows in tt)
+      | inr (inr (_, is)) ↦ (R_, lin is (reify atom) unfold follows in tt, lin (is & high) (reify atom) unfold follows in tt)
+    ]
+
+pub one_check-accept-two_prod-u-requires {𝓁} : one_check-accept-two_prod-u-requires-goal {𝓁}
+one_check-accept-two_prod-u-requires k =
+    let J = k.range-3.ensures.limit (five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is).2 in
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let V = k.sound-3.ensures.sized (six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0)).2 in
+    multiplies 200 30 _ _ (sized_upto _ V) (limit_upto _ J) (lin tt (reify atom) unfold follows in tt)
+
+pub one_check-accept-two_prod-w-requires {𝓁} : one_check-accept-two_prod-w-requires-goal {𝓁}
+one_check-accept-two_prod-w-requires k =
+    let J = k.range-3.ensures.limit (five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is).2 in
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let V = k.sound-4.ensures.sized (six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0)).3 in
+    multiplies 200 30 _ _ (sized_upto _ V) (limit_upto _ J) (lin tt (reify atom) unfold follows in tt)
+
+pub one_check-accept-sqr-q0-requires {𝓁} : one_check-accept-sqr-q0-requires-goal {𝓁}
+one_check-accept-sqr-q0-requires k =
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let A = sized_upto _ (k.sound-5.ensures.sized (six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0)).4) in
+    multiplies 200 200 _ _ A A (lin tt (reify atom) unfold follows in tt)
+
+pub one_check-accept-sqr-q1-requires {𝓁} : one_check-accept-sqr-q1-requires-goal {𝓁}
+one_check-accept-sqr-q1-requires k =
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let A = sized_upto _ (k.sound-6.ensures.sized (six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0)).5) in
+    multiplies 200 200 _ _ A A (lin tt (reify atom) unfold follows in tt)
+
+pub one_check-accept-two_prod-square-requires {𝓁} : one_check-accept-two_prod-square-requires-goal {𝓁}
+one_check-accept-two_prod-square-requires k =
+    let J = limit_upto _ (k.range-3.ensures.limit (five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is).2) in
+    multiplies 30 30 _ _ J J (lin tt (reify atom) unfold follows in tt)
+
+-- The speed limit that counts, from the size of the start's speed.
+top_of : (v l r a : Float) → Sized-float v → Limit l → a ≡ with_sign false v → Counting l a r → IsFinite r × (val l ≤ val r) × (val r ≤ power 30)
+top_of v l r a V L is it =
+    let (V_, v_most) = sized_upto v V in
+    let (A_, a_is) = abs_is v a V_ is in
+    let a0 : 𝟘 ≤ val a = lin (a_is & (sizes (val v)).2) (reify atom) unfold follows in tt in
+    counted l a r L (A_, lin (ap abs a_is & plain (abs (val v)) (sizes (val v)).2 & v_most) (reify atom) unfold follows in tt) a0 it
+
+pub one_check-accept-two_prod-speed-requires {𝓁} : one_check-accept-two_prod-speed-requires-goal {𝓁}
+one_check-accept-two_prod-speed-requires k =
+    let l = five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is in
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let L = k.range-2.ensures.limit l.1 in
+    let V = k.sound-3.ensures.sized (six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0)).2 in
+    let (R_, low, high) = top_of _ _ _ _ V L k.abs-2.ensures.value k.counts-top.ensures.counts in
+    multiplies 30 30 _ _ (R_, lin (high & plain (val k.counts-top.result) (lin (low & limit_low _ L) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+      (limit_upto _ (k.range-3.ensures.limit l.2)) (lin tt (reify atom) unfold follows in tt)
+
+-- ---- The way between the positions
+
+pub one_check-accept-two_sum-d-requires {𝓁} : one_check-accept-two_sum-d-requires-goal {𝓁}
+one_check-accept-two_sum-d-requires k =
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let z = six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0) in
+    let (P_, p_most) = sized_upto _ (k.sound.ensures.sized z.0) in
+    let (T_, t_most) = sized_upto _ (k.sound-2.ensures.sized z.1) in
+    let (N_, is) = neg_val k.args.start.now.p P_ in
+    ((T_, lin t_most (reify atom) unfold follows in tt),
+      (N_, lin (ap abs is & O.abs-neg ℚ_algebra (val k.args.start.now.p) & p_most) (reify atom) unfold follows in tt))
+
+-- The difference of two positions, as the pair that `two_sum` gives.
+way_most : (p t : Float) (d : Pair) → Upto 200 p → Upto 200 t → IsSum t (F.neg p) d → Within 202 d
+way_most p t d (P_, p_most) (T_, t_most) (N, is) =
+    let (_, turned) = neg_val p P_ in
+    let there : exact d ≡ val t + neg (val p) = lin (is & turned) (reify atom) unfold follows in tt in
+    (N, lin (ap abs there & triangle (val t) (neg (val p)) & O.abs-neg ℚ_algebra (val p) & p_most & t_most) (reify atom) unfold follows in tt)
+
+pub one_check-accept-scale-requires {𝓁} : one_check-accept-scale-requires-goal {𝓁}
+one_check-accept-scale-requires k =
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let z = six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0) in
+    let (N, most_) = way_most _ _ _ (sized_upto _ (k.sound.ensures.sized z.0)) (sized_upto _ (k.sound-2.ensures.sized z.1)) k.two_sum-d.ensures.sum in
+    ((N, lin most_ (reify atom) unfold follows in tt), (tt, inr (inl two_size)))
+
+-- The square of the jerk limit.
+square_most : (j : Float) (p : Pair) → Limit j → IsProduct j j p → Within 61 p
+square_most j p L (_, _, _, _, exactly) =
+    let low = limit_low j L in
+    let (N, is) = exactly (inr (lin (plain (val j * val j) (lin (low ✕ low & low) (reify atom) unfold follows in tt) & low ✕ low & low) (reify atom) unfold follows in tt)) in
+    let (_, most_) = limit_upto j L in
+    (N, lin (ap abs is & times (val j) (val j) _ _ most_ most_) (reify atom) unfold follows in tt)
+
+pub one_check-accept-times-d2-requires {𝓁} : one_check-accept-times-d2-requires-goal {𝓁}
+one_check-accept-times-d2-requires k =
+    let l = five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is in
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let z = six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0) in
+    let (N, most_) = square_most _ _ (k.range-3.ensures.limit l.2) k.two_prod-square.ensures.product in
+    let t = k.args.target.now.p in
+    let p = k.args.start.now.p in
+    let (P_, p_most) = sized_upto _ (k.sound.ensures.sized z.0) in
+    let (T_, t_most) = sized_upto _ (k.sound-2.ensures.sized z.1) in
+    let turn : val t + neg (val p) ≡ val t - val p = ring (reify atom) unfold alike in tt in
+    let apart : abs (val t - val p) ≤ power 201 =
+      lin (ap abs turn & triangle (val t) (neg (val p)) & O.abs-neg ℚ_algebra (val p) & p_most & t_most) (reify atom) unfold follows in tt in
+    let (D, near) = plain_difference t p (T_, k.ranges.target-p.0) (P_, k.ranges.start-p.0) k.sub.result k.sub.ensures.value
+      (lin apart (reify atom) unfold follows in tt) in
+    let small : abs (val k.sub.result) ≤ power 202 = lin (size_by (val k.sub.result) (val t - val p) _ _ near apart & apart) (reify atom) unfold follows in tt in
+    let (M, is) = doubled (bits 4611686018427387904) k.sub.result k.mul-then-once.result (tt, of_bits-fits binary64 4611686018427387904) D two_is
+      (lin small (reify atom) unfold follows in tt) k.mul-then-once.ensures.value in
+    ((N, lin most_ (reify atom) unfold follows in tt),
+      (M.0, lin (ap abs is & twofold (val k.sub.result) _ small) (reify atom) unfold follows in tt))
+
+pub one_check-accept-multiply-d2-requires {𝓁} : one_check-accept-multiply-d2-requires-goal {𝓁}
+one_check-accept-multiply-d2-requires k =
+    let l = five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is in
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let z = six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0) in
+    let (N, most_) = square_most _ _ (k.range-3.ensures.limit l.2) k.two_prod-square.ensures.product in
+    let (_, d_most) = way_most _ _ _ (sized_upto _ (k.sound.ensures.sized z.0)) (sized_upto _ (k.sound-2.ensures.sized z.1)) k.two_sum-d.ensures.sum in
+    let ((R_, near), _) = k.scale.ensures.near in
+    let d = exact k.two_sum-d.result in
+    let two = val (bits 4611686018427387904) in
+    let is : d * two ≡ nat 2 * d = lin (multiple d two_is) (reify atom) unfold follows in tt in
+    let twice : abs (d * two) ≤ power 203 =
+      lin (ap abs is & twofold d _ d_most) (reify atom) unfold follows in tt in
+    ((R_, lin (size_by (exact k.scale.result) (d * two) (part 1000) _ (lin (near & same (exact k.scale.result - d * two)) (reify atom) unfold follows in tt) twice)
+        (reify atom) unfold follows in tt),
+      (N, lin most_ (reify atom) unfold follows in tt))
+
+-- ---- The speeds times the jerk limit
+
+lossless : (v j : Float) → Sized-float v → part 20 ≤ val j → Lossless v j
+lossless v j (_, inl none) _ = inl (lin (multiple (val j) none) (reify atom) unfold follows in tt)
+lossless v j (_, inr (low, _)) j_low =
+    let v_low : part 200 ≤ abs (val v) = lin (low & same (val v)) (reify atom) unfold follows in tt in
+    inr (lin (product (val v) (val j) & plain (val j) (lin j_low (reify atom) unfold follows in tt)
+      & multiple (abs (val v)) (plain (val j) (lin j_low (reify atom) unfold follows in tt)) & v_low ✕ j_low & v_low & j_low) (reify atom) unfold follows in tt)
+
+square_lossless : (a : Float) → Sized-float a → Lossless a a
+square_lossless a (_, inl none) = inl (lin (multiple (val a) none) (reify atom) unfold follows in tt)
+square_lossless a (_, inr (low, _)) =
+    let low : part 200 ≤ abs (val a) = lin (low & same (val a)) (reify atom) unfold follows in tt in
+    inr (lin (product (val a) (val a) & low ✕ low & low) (reify atom) unfold follows in tt)
+
+floats_zero : {p : Pair} → Normal p → exact p ≡ 𝟘 → Large p
+floats_zero {p} (_, _, high) none =
+    let error = fl_error_units binary64 (exact p) (0, 0, lin none (reify atom) unfold follows in tt) in
+    let first : val p.0 ≡ 𝟘 = lin (high & error & none & ap abs none & plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt in
+    (lin (none & first) (reify atom) unfold follows in tt, inl first)
+
+settling : (v a j b : Float) (u q speed : Pair) → Sized-float v → Sized-float a → Limit j → IsProduct v j u → IsProduct a a q → IsFinite b
+    → Normal speed → part 40 ≤ exact speed → exact speed ≤ power 100 → abs (val v) * val j ≤ exact speed → Settling u b q speed
+settling v a j b u q speed V A J U_ Q_ B S s_low s_most v_most =
+    let j_low = limit_low j J in
+    let j0 : 𝟘 ≤ val j = lin j_low (reify atom) unfold follows in tt in
+    let (_, _, high_is, _, exactly) = U_ in
+    let (UN, u_is) = exactly (lossless v j V j_low) in
+    let u_size : abs (exact u) ≡ abs (val v) * val j = ap abs u_is ∙ product (val v) (val j) ∙ ap (λ z. abs (val v) * z) (plain (val j) j0) in
+    let (_, a_most) = sized_upto a A in
+    let (_, _, q_high, q_near, _) = Q_ in
+    let (QN, q_is) = Q_.4 (square_lossless a A) in
+    let small = lin (sizes (exact speed) & plain (exact speed) (lin s_low (reify atom) unfold follows in tt) & s_most) (reify atom) unfold follows in tt in
+    ((UN, lin (u_size & v_most & s_most) (reify atom) unfold follows in tt),
+      (QN, lin (ap abs q_is & times (val a) (val a) _ _ a_most a_most) (reify atom) unfold follows in tt),
+      (S, small), B, large V, lin (q_is & O.square_nonneg ℚ_algebra (val a)) (reify atom) unfold follows in tt,
+      lin s_low (reify atom) unfold follows in tt, lin (same (exact u) & u_size & v_most) (reify atom) unfold follows in tt, large_square A)
+  where
+    large_square : Sized-float a → Large q ⊎ (part 900 ≤ exact q)
+    large_square (_, inl none) = inl (floats_zero (Q_.4 (square_lossless a A)).0 (lin ((Q_.4 (square_lossless a A)).1 & multiple (val a) none) (reify atom) unfold follows in tt))
+    large_square (_, inr (low, _)) =
+        let low : part 200 ≤ abs (val a) = lin (low & same (val a)) (reify atom) unfold follows in tt in
+        inr (lin ((Q_.4 (square_lossless a A)).1 & plain (val a * val a) (O.square_nonneg ℚ_algebra (val a)) & product (val a) (val a) & low ✕ low & low) (reify atom) unfold follows in tt)
+    large : Sized-float v → Large u ⊎ (part 900 ≤ size (exact u))
+    large (_, inl none) = inl (floats_zero ((U_.4 (lossless v j V (limit_low j J))).0) (lin ((U_.4 (lossless v j V (limit_low j J))).1 & multiple (val j) none) (reify atom) unfold follows in tt))
+    large (_, inr (low, _)) =
+        let low : part 200 ≤ abs (val v) = lin (low & same (val v)) (reify atom) unfold follows in tt in
+        let j_low = limit_low j J in
+        let is = same (exact u) ∙ ap abs (U_.4 (lossless v j V j_low)).1 ∙ product (val v) (val j) in
+        inr (lin (is & multiple (abs (val v)) (plain (val j) (lin j_low (reify atom) unfold follows in tt)) & low ✕ j_low & low & j_low) (reify atom) unfold follows in tt)
+
+-- The speed limit that counts, times the jerk limit.
+speed_of : (top j : Float) (p : Pair) → IsFinite top → Limit j → part 20 ≤ val top → val top ≤ power 30 → IsProduct top j p
+    → Normal p × (exact p ≡ val top * val j) × (part 40 ≤ exact p) × (exact p ≤ power 60)
+speed_of top j p T J low high it =
+    let j_low = limit_low j J in
+    let j_high = J.2 in
+    let up : part 40 ≤ val top * val j = lin (low ✕ j_low & low & j_low) (reify atom) unfold follows in tt in
+    let (N, is) = it.4 (inr (lin (plain (val top * val j) (lin up (reify atom) unfold follows in tt) & up) (reify atom) unfold follows in tt)) in
+    (N, is, lin (is & up) (reify atom) unfold follows in tt,
+      lin (is & times (val top) (val j) (power 30) (power 30) (lin (plain (val top) (lin low (reify atom) unfold follows in tt) & high) (reify atom) unfold follows in tt)
+        (limit_upto j J).1 & sizes (val top * val j)) (reify atom) unfold follows in tt)
+
+-- What a test of a size says.
+under : (x r m : Float) → IsFinite x → IsFinite m → r ≡ with_sign false x → F.le r m ≡ true → abs (val x) ≤ val m
+under x r m X M is ok =
+    let (R_, r_is) = abs_is x r X is in
+    lin (most r m R_ M ok & r_is) (reify atom) unfold follows in tt
+
+pub one_check-accept-counts_settled-requires {𝓁} : one_check-accept-counts_settled-requires-goal {𝓁}
+one_check-accept-counts_settled-requires k =
+    let l = five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is in
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let z = six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0) in
+    let v = k.args.start.now.v in
+    let a = k.args.start.now.a in
+    let j = k.args.limits.now.j_max in
+    let top = k.counts-top.result in
+    let V = k.sound-3.ensures.sized z.2 in
+    let A = k.sound-5.ensures.sized z.4 in
+    let J = k.range-3.ensures.limit l.2 in
+    let L = k.range-2.ensures.limit l.1 in
+    let (T_, low, high) = top_of v _ top _ V L k.abs-2.ensures.value k.counts-top.ensures.counts in
+    let (S_, is, s_low, s_most) = speed_of top j _ T_ J (lin (low & limit_low _ L) (reify atom) unfold follows in tt) high k.two_prod-speed.ensures.product in
+    let v_most = under v _ top V.0 T_ k.abs-3.ensures.value s.1 in
+    (settling v a j a _ _ _ V A J k.two_prod-u.ensures.product k.sqr-q0.ensures.square A.0 S_ s_low (lin s_most (reify atom) unfold follows in tt)
+      (lin (is & v_most ✕ limit_low j J & v_most) (reify atom) unfold follows in tt), L, J)
+
+-- The speed that `counts_settled` gives is not below the one that it is given, and not much above the limit.
+raised : (u q speed t : Pair) (a j given : Float) (c U : ℚ) (r : Option Pair) → Counted-speed u a q speed given j r → r ≡ Some t → Limit given → Limit j
+    → exact u ≡ U * val j → exact q ≡ val a * val a → exact speed ≡ c * val j → exact speed ≤ power 60
+    → Normal t × (exact speed ≤ exact t) × (exact t ≤ power 100)
+raised u q speed t a j given c U r it some_ G J u_is q_is s_is s_most =
+    let (v, way, N, is) = it U c t some_ G J u_is q_is s_is in
+    let j_low = limit_low j J in
+    let (_, _, j_high) = J in
+    elim way [
+      | inl (_, same_) ↦
+          let equal : exact t ≡ exact speed = lin (is & multiple (val j) same_ & s_is) (reify atom) unfold follows in tt in
+          (N, lin equal (reify atom) unfold follows in tt, lin (equal & s_most) (reify atom) unfold follows in tt)
+      | inr (more, close, _, least_, next_) ↦
+          let v_most : v ≤ power 40 = elim (≤_dec v (power 40)) [
+              | inl fits_ ↦ fits_
+              | inr over ↦
+                  let large = next_ (bits 4787326403894837248) tt (of_bits-fits binary64 4787326403894837248) (lin (roof & over) (reify atom) unfold follows in tt) in
+                  let (_, _, g_high) = G in
+                  absurd (lin (large & multiple (val j) roof & close & g_high ✕ j_low & g_high & j_low) (reify atom) unfold follows in tt)
+            ] in
+          (N, lin (is & s_is & more & least_) (reify atom) unfold follows in tt,
+            lin (is & v_most ✕ j_low & v_most & j_low & j_high) (reify atom) unfold follows in tt)
+    ]
+  where
+    roof : val (bits 4787326403894837248) ≡ power 40
+    roof = unfold val computes in refl
+
+pub one_check-accept-within-requires {𝓁} : one_check-accept-within-requires-goal {𝓁}
+one_check-accept-within-requires k =
+    let l = five k.range.result k.range-2.result k.range-3.result (F.eq k.args.limits.now.v_min (bits 0)) (F.eq k.args.limits.now.a_min (bits 0))
+      k.if-not-range-a_min.is in
+    let s = five k.sized.result (F.le k.abs-3.result k.counts-top.result) (F.le k.abs-4.result k.args.limits.now.v_max) (F.le k.abs-5.result k.counts-cap.result)
+      (F.le k.abs-6.result k.args.limits.now.a_max) k.if-not-sized-abs.is in
+    let z = six k.sound.result k.sound-2.result k.sound-3.result k.sound-4.result k.sound-5.result k.sound-6.result (sym k.sized.is ∙ s.0) in
+    let v = k.args.start.now.v in
+    let w = k.args.target.now.v in
+    let a = k.args.start.now.a in
+    let j = k.args.limits.now.j_max in
+    let top = k.counts-top.result in
+    let V = k.sound-3.ensures.sized z.2 in
+    let W = k.sound-4.ensures.sized z.3 in
+    let A = k.sound-5.ensures.sized z.4 in
+    let F_ = k.sound-6.ensures.sized z.5 in
+    let J = k.range-3.ensures.limit l.2 in
+    let L = k.range-2.ensures.limit l.1 in
+    let (T_, low, high) = top_of v _ top _ V L k.abs-2.ensures.value k.counts-top.ensures.counts in
+    let (S_, is, s_low, s_most) = speed_of top j _ T_ J (lin (low & limit_low _ L) (reify atom) unfold follows in tt) high k.two_prod-speed.ensures.product in
+    let w_most = under w _ _ W.0 L.0 k.abs-4.ensures.value s.2 in
+    let past : abs (val w) * val j ≤ exact k.two_prod-speed.result =
+      lin (is & w_most ✕ limit_low j J & low ✕ limit_low j J & w_most & low) (reify atom) unfold follows in tt in
+    let to = settling w k.args.target.now.a j (F.neg k.args.target.now.a) k.two_prod-w.result k.sqr-q1.result k.if-not-ahead-mul.speed W F_ J
+      k.two_prod-w.ensures.product k.sqr-q1.ensures.square (neg_val k.args.target.now.a F_.0).0 in
+    elim k.if-not-ahead-mul.branch [
+      | inr way ↦
+          let same_ = way.speed-is in
+          to (subst Normal (sym same_) S_) (lin (ap exact same_ & s_low) (reify atom) unfold follows in tt) (lin (ap exact same_ & s_most) (reify atom) unfold follows in tt)
+            (lin (ap exact same_ & past) (reify atom) unfold follows in tt)
+      | inl way ↦
+          let same_ = way.speed-is in
+          let (N, up, most_) = raised k.two_prod-u.result k.sqr-q0.result k.two_prod-speed.result way.in_ok-speed.field-0 a j k.args.limits.now.v_max (val top) (val v)
+            way.counts_settled.result way.counts_settled.ensures.counts (ok_some _ _ _ (sym way.ok_or-speed.ensures.value ∙ way.in_ok-speed.is)) L J
+            (k.two_prod-u.ensures.product.4 (lossless v j V (limit_low j J))).1 (k.sqr-q0.ensures.square.4 (square_lossless a A)).1 is s_most in
+          to (subst Normal (sym same_) N) (lin (ap exact same_ & s_low & up) (reify atom) unfold follows in tt) (lin (ap exact same_ & most_) (reify atom) unfold follows in tt)
+            (lin (ap exact same_ & past & up) (reify atom) unfold follows in tt)
+    ]
+  where
+    ok_some : (o : Option Pair) (t : Pair) (e : ℕ) → elim o [ Some value ↦ Ok value | None ↦ Err e ] ≡ Ok t → o ≡ Some t
+    ok_some (Some x) t e is = cc
+    ok_some None t e is = absurd cc
