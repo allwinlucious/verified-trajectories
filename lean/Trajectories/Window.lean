@@ -21,6 +21,7 @@ the first acceleration to the last, or no motion at all.
 - `Jerk.exists_least`, `Plain.exists_least`: if any motion ends in the window, there is a least time.
 - `Plain.not_uncut`: without the condition on `w1` and `w2` the list can miss the shortest motion.
 -/
+import Batteries.Tactic.OpenPrivate
 import Trajectories.DirectionalClosed
 
 namespace Trajectories.Window
@@ -565,13 +566,13 @@ private lemma top_finite {p q : ℝ} (hP : 0 < P) (hN : 0 < N) (hv : Safe lo V P
 private lemma extreme_finite {p q : ℝ} (hP : 0 < P) (hN : 0 < N) (hv : Safe lo V P N v a)
     (hw : Safe lo V N P w (-f)) (hl : lo < q) (hq : q < V) :
     {t | Extreme (Unit v a f lo V P N) t w (p + q*t)}.Finite := by
-  refine ((top_finite hP hN hv hw hq).union (top_finite (p := -p) (q := -q) hN hP (safe_neg hv)
+  refine ((top_finite (p := p) (q := q) hP hN hv hw hq).union (top_finite (p := -p) (q := -q) hN hP (safe_neg hv)
     (safe_neg hw) (neg_lt_neg hl))).subset ?_
   rintro t (o | ⟨⟨_, m⟩, o⟩)
   · exact .inl o
-  · refine .inr ⟨⟨_, ?_⟩, fun e ⟨_, u⟩ => ?_⟩
+  · refine .inr ⟨?_, fun e ⟨_, u⟩ => ?_⟩
     · rw [show -p + -q*t = -(p + q*t) by ring]
-      exact m.mirror
+      exact ⟨_, m.mirror⟩
     · have r := u.mirror
       simp only [neg_neg] at r
       have := o ⟨_, r⟩
@@ -717,8 +718,8 @@ private lemma times_eq : times (Reach L v0 a0 af) w1 w2 d1 d2 =
   ext t
   constructor
   · rintro ⟨w, hw, d, hd, k⟩
-    exact ⟨w/L.j, ⟨by gcongr; exact hw.1, by gcongr; exact hw.2⟩, d/L.j,
-      ⟨by gcongr; exact hd.1, by gcongr; exact hd.2⟩, reach_iff.mp k⟩
+    have le {x y : ℝ} (h : x ≤ y) : x/L.j ≤ y/L.j := div_le_div_of_nonneg_right h hj.le
+    exact ⟨w/L.j, ⟨le hw.1, le hw.2⟩, d/L.j, ⟨le hd.1, le hd.2⟩, reach_iff.mp k⟩
   · rintro ⟨w, hw, d, hd, k⟩
     refine ⟨w*L.j, ⟨(div_le_iff₀ hj).mp hw.1, (le_div_iff₀ hj).mp hw.2⟩, d*L.j,
       ⟨(div_le_iff₀ hj).mp hd.1, (le_div_iff₀ hj).mp hd.2⟩, reach_iff.mpr ?_⟩
@@ -749,8 +750,10 @@ private lemma trough_eq (t : ℝ) :
   rw [mul_max_of_nonneg _ _ hj.le, mul_max_of_nonneg _ _ hj.le]
   congr 1
   · field_simp
-    ring
   · congr 1 <;> field_simp
+
+private lemma scaled_iff {x y : ℝ} : L.j * x = y ↔ x = y/L.j := by
+  rw [eq_div_iff L.j_pos.ne', mul_comm]
 
 private lemma start_eq : |af - a0| / L.j = |af/L.j - a0/L.j| := by
   rw [← sub_div, abs_div, abs_of_pos L.j_pos]
@@ -765,6 +768,7 @@ theorem crest_unique {d w t : ℝ} {g : ℝ → ℝ} (m : Motion L d v0 a0 w af 
   refine ⟨(div_le_iff₀' hj).mp (low_le u).2, fun e s hs => ?_⟩
   have q := highest_unique u (by rw [e, mul_div_cancel_left₀ _ hj.ne']) hs
   simp only at q
+  show g s = L.j * _
   rw [← q, mul_div_cancel₀ _ hj.ne']
 
 /-- **Only the motion with the single peak downwards ends as slow as it does,** and none ends slower. -/
@@ -777,6 +781,7 @@ theorem trough_unique {d w t : ℝ} {g : ℝ → ℝ} (m : Motion L d v0 a0 w af
   refine ⟨(le_div_iff₀' hj).mp (low_le u).1, fun e s hs => ?_⟩
   have q := highest_unique u.mirror (by rw [e, mul_div_cancel_left₀ _ hj.ne', vel_lowest, neg_neg]) hs
   simp only at q
+  show g s = L.j * _
   rw [lowest_eq, ← q, neg_neg, mul_div_cancel₀ _ hj.ne']
 
 /-- **If any motion ends in the window, there is a least time.** -/
@@ -848,16 +853,16 @@ theorem listed_finite {R : Finset (ℝ × ℝ)} (hR : ∀ l ∈ R, l.2 ∈ Ioo L
     (fun l _ => ?_) (fun l _ => ?_)
   · rw [start_eq]
     exact (unit_of_motion m).domain.1
-  · simp only [crest_eq, vel_scaled, start_eq, ← eq_div_iff_mul_eq' hj.ne']
+  · simp only [crest_eq, vel_scaled, start_eq, scaled_iff]
     exact speed_finite hP ha hf _
-  · simp only [trough_eq, vel_scaled, start_eq, ← eq_div_iff_mul_eq' hj.ne', vel_lowest, neg_eq_iff_eq_neg]
+  · simp only [trough_eq, vel_scaled, start_eq, scaled_iff, vel_lowest, neg_eq_iff_eq_neg]
     rw [mirrored (t := 0)]
     exact speed_finite hN ha' hf' _
   · simp only [crest_eq, vel_scaled, intervalIntegral.integral_const_mul, start_eq,
-      ← eq_div_iff_mul_eq' hj.ne', line]
+      scaled_iff, line]
     exact way_finite hP ha hf _ _
   · simp only [trough_eq, vel_scaled, intervalIntegral.integral_const_mul, start_eq,
-      ← eq_div_iff_mul_eq' hj.ne', line, way_lowest, neg_eq_iff_eq_neg, neg_add, ← neg_mul]
+      scaled_iff, line, way_lowest, neg_eq_iff_eq_neg, neg_add, ← neg_mul]
     rw [mirrored (t := 0)]
     exact way_finite hN ha' hf' _ _
 
@@ -1136,7 +1141,7 @@ theorem listed_finite {R : Finset (ℝ × ℝ)} (hR : ∀ l ∈ R, l.2 ∈ Ioo L
   have d := L.down_pos
   have corner {w : ℝ} (hw : w ∈ Icc L.lo L.hi) (l) (hl : l ∈ R) :
       {t | Extreme (Reach L v) t w (l.1 + l.2*t)}.Finite := by
-    refine ((top_finite hv hw (hR l hl).2).union (top_finite (L := L.mirror) (p := -l.1) (q := -l.2)
+    refine ((top_finite (p := l.1) hv hw (hR l hl).2).union (top_finite (L := L.mirror) (p := -l.1) (q := -l.2)
       ⟨neg_le_neg hv.2, neg_le_neg hv.1⟩ ⟨neg_le_neg hw.2, neg_le_neg hw.1⟩
       (neg_lt_neg (hR l hl).1))).subset ?_
     rintro t (o | ⟨k, o⟩)
@@ -1195,13 +1200,14 @@ theorem not_uncut :
       norm_num [L, Limits.symmetric] at this
     · have := (m.finish ▸ m.bound _ ⟨m.time_nonneg, le_rfl⟩ : (11/10 : ℝ) ∈ Icc L.lo L.hi).2
       norm_num [L, Limits.symmetric] at this
-    all_goals first
-      | (have b := m.le_most
-         norm_num [most, area, peak, L, Limits.symmetric] at b)
-      | (have := o.2
-         norm_num [L, Limits.symmetric] at this)
-      | (have := o.1
-         norm_num [L, Limits.symmetric] at this)
+    · have b := m.le_most
+      norm_num [most, area, peak, L, Limits.symmetric] at b
+    · have b := m.le_most
+      norm_num [most, area, peak, L, Limits.symmetric] at b
+    · have := o.2
+      norm_num [L, Limits.symmetric] at this
+    · have := o.1
+      norm_num [L, Limits.symmetric] at this
 
 end Plain
 
