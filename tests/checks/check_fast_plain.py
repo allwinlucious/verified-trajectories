@@ -170,6 +170,10 @@ def main():
         if clauses(q, r) or admits(library, q, r) != admitted:
             failed = True
             print("the check says", admits(library, q, r), "to a right answer", given, answer)
+        q.control = 1
+        if any(admits(library, q, r)):
+            failed = True
+            print("the check admits an answer to a request that the planner refuses for its control", given, answer)
 
     for kind in KINDS:
         long = 0
@@ -198,7 +202,7 @@ def main():
                 wrong["not admitted"] += 1
         asked = count - long
         share = sum(refused.values()) / max(asked, 1)
-        bad = share > MOST_REFUSED or bool(wrong) or 2 * asked < count
+        bad = share > MOST_REFUSED or bool(wrong) or 2 * asked <= count
         failed |= bad
         print(f"{'FAIL' if bad else 'ok':5}{kind:20}{asked} requests of 7000 s or less, {100 * share:.3f} % without an answer, wrong: {dict(wrong)}")
     return failed
