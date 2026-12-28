@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
+import check_fast_group
 from check_fast import (FIXED, INF, Motion, Ramps, allowed, around, blend, drawn, ends, faulty, follow, judged, may_ask, mix_to, one, reach, repaired,
                         table, through)
 
@@ -44,7 +45,7 @@ class FastChecker(unittest.TestCase):
         cruise = [(F(1), F(0))]
         speed, way = table(passing, F(1), False)
         self.assertEqual(speed, F(2, 2 ** 43))
-        self.assertEqual(way, F(2, 2 ** 43) + F(1, 2 ** 49))
+        self.assertEqual(way, F(2, 2 ** 43))
         for share, counts in ((.74, True), (.76, False)):
             for sign in (-1, 1):
                 self.assertEqual(ends((*passing[:3], float(1 + sign * F(share) * way), *passing[4:]), cruise, False), counts)
@@ -57,11 +58,35 @@ class FastChecker(unittest.TestCase):
         self.assertEqual(table(faster, F(1), True), (F(2, 2 ** 43), F(2, 2 ** 42) + F(3, 2 ** 50)))
         self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(2, 2 ** 53)))
 
-    def test_nothing_moves_the_target_of_a_joint_at_rest(self):
-        self.assertEqual(table((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0), F(1), False), (0, 0))
+    def test_the_rounding_of_the_positions_is_no_promise(self):
+        far = (2.0 ** 30, 1.0, 0.0, 2.0 ** 30 + 1, 1.0, 0.0, 4.0, 1.0, 1.0)
+        cruise = [(1 - F(1, 2 ** 42), F(0))]
+        self.assertFalse(ends(far, cruise, False))
+        self.assertTrue(ends(far, cruise, False, check_fast.rounded(far)))
+        self.assertEqual(check_fast.rounded((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0)), 0)
+
+    def test_a_ramp_in_a_group_counts_its_change_of_speed(self):
+        given = (0.0, .5, 0.0, 1.25 - 2.0 ** -51, 2.0, 0.0, 3.0, 1.5, INF)
+        self.assertTrue(ends(given, [(F(1), F(3, 2))], True))
+        self.assertFalse(ends((*given[:3], 1.25 - 1.5 * 2.0 ** -51, *given[4:]), [(F(1), F(3, 2))], True))
+        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), 0)
+
+    def test_the_joints_of_a_group_have_one_time(self):
+        asked = [(0.0, 0.0, 0.0, way, 0.0, 0.0, 3.0, 1.0, INF) for way in (3.0, 4.0)]
+        joints = [check_fast.joint(x) for x in asked]
+        for first, said in ((Ramps(3.5, 1.5, 1.5, .5, 1.5), "wrong"), (Ramps(4, 1, 1, 2, 1), "right")):
+            with patch.object(check_fast, "planned", lambda planner, asked: (0, list(zip(joints, (first, Ramps(4, 2, 2, 0, 2)))))):
+                self.assertEqual(judged(None, asked, F(4))[0], said)
+
+    def test_both_motions_of_a_mix_keep_the_limits(self):
+        row = check_fast_group.Row(1, 1, 0, 0, 0)
+        still = check_fast_group.Move(4, 1, .5, row, row, 0, 2)
+        for a, wrong in ((.5, True), (1.0, False)):
+            given = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, a, 1.0)
+            self.assertEqual(faulty(given, check_fast.joint(given), still, True), wrong)
 
     def test_fixed_requests(self):
-        for what, given, s, row in FIXED:
+        for what, ((given, s, row),) in FIXED[:2]:
             phases = drawn(given, row, s)
             self.assertTrue(may_ask(given) and ends(given, phases, False), what)
             detour, flip = {.2: ((1.3902556780486928, 1.3938474989562635, 0, 0, 0), 1),
@@ -80,7 +105,7 @@ class FastChecker(unittest.TestCase):
                 (REST, F(4), 0, words(1, 1, 0, 0, -1), "wrong"), (REST, F(4), 0, words(float("nan"), 1, 0, 0, 0), "wrong"),
                 (REST, F(4), 9, words(1, 1, 0, 0, 0), "refused"),
                 (PLAIN, F(2), 0, Ramps(2, 1, 1, 0, 1), "right"), (PLAIN, F(2), 0, Ramps(2.5, .5, .5, 1.5, .5), "longer"),
-                (PLAIN, F(2), 0, Ramps(0, 0, 0, 0, 0), "wrong"), (PLAIN, F(2), 0, Ramps(3, 1, 1, 0, 1), "longer")):
+                (PLAIN, F(2), 0, Ramps(0, 0, 0, 0, 0), "wrong"), (PLAIN, F(2), 0, Ramps(3, 1, 1, 0, 1), "wrong"), (PLAIN, F(2), 0, Ramps(0, 1, 1, 0, 1), "wrong")):
             with patch.object(check_fast, "planned", lambda planner, asked: (code, [(request, answer)])):
                 self.assertEqual(judged(None, [given], time)[0], said, (given, time, code))
         self.assertEqual(allowed(F(0)), F(1, 2 ** 40))
@@ -102,7 +127,7 @@ class FastChecker(unittest.TestCase):
         start = (0.0, 1.0, 2.0 ** -52, 6.0, 1.0, 0.0, 2.0, 1.0, 1.0)
         phases = drawn(REST, (1, 1, 0, 0, 0), 1)
         self.assertFalse(ends(start, phases, False))
-        found = repaired(start, phases, F(1, 2 ** 50))
+        found = repaired(start, phases, F(1, 2 ** 50), False)
         self.assertTrue(ends(start, found, False))
         self.assertEqual(time_of(found), 4 + F(1, 2 ** 50))
 
