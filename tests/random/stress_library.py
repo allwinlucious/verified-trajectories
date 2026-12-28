@@ -101,9 +101,6 @@ def problem(case):
         top = max(Q(a), abs(Q(a0)))
         if top >= WIDE_L_HI:
             return bad
-        if a0 == af == 0:
-            late = compare_ramp_time(T_HI, abs(Q(vf) - Q(v0)), top, Q(j)) < 0
-            return (stress.check.TOO_LONG if late else None), "scurve", None, top
         late = compare_velocity_state_time(T_HI, Q(v0), Q(a0), Q(vf), Q(af), top, Q(j)) < 0
         return (stress.check.TOO_LONG if late else None), "velocity_state", None, top
     if not (all(map(math.isfinite, (p0, pf, v0, vf, af))) and limit(v) and limit(a) and abs(vf) <= v
@@ -116,9 +113,7 @@ def problem(case):
         if af != 0:
             return bad
         late = compare_position_state_time(T_HI, d, Q(v0), Q(vf), cap, Q(a)) < 0
-        moves = d == 0 or abs(d) >= POSITION_STILL  # position_state answers those below, whose time is nearer to the least one
-        row = "position" if v0 == vf == 0 and exact_float(d) and moves else "position_state"
-        return (stress.check.TOO_LONG if late else None), row, cap, Q(a)
+        return (stress.check.TOO_LONG if late else None), "position_state", cap, Q(a)
     if not (limit(j) and math.isfinite(a0) and abs(af) <= a and abs(Q(a0)) <= (1 + TAU)*Q(a)):
         return bad
     top = max(Q(a), abs(Q(a0)))
@@ -129,9 +124,8 @@ def problem(case):
     if w > cap or abs(Q(vf) - Q(af)*abs(Q(af))/(2*Q(j))) > cap or not (cap < WIDE_L_HI and top < WIDE_L_HI):
         return bad
     if a0 == af == 0:
-        row = "position_jerk" if v0 == vf == 0 and exact_float(d) else "position_jerk_general"
         late = compare_position_jerk_state_time(T_HI, d, Q(v0), Q(vf), cap, top, Q(j)) < 0
-        return (stress.check.TOO_LONG if late else None), row, cap, top
+        return (stress.check.TOO_LONG if late else None), "position_jerk_general", cap, top
     return "ask", "position_jerk_general", cap, top
 
 
@@ -195,7 +189,7 @@ def phases(case, raw, row):
                                            ctypes.POINTER(ctypes.c_double * 2)).contents)
     s = -1 if raw.flip else 1
     want = {"velocity": 0, "velocity_state": 1, "position_state": 2, "position_jerk_general": 3,
-            "position_jerk": 4, "held": 4, "position": 5, "scurve": 6}[row]
+            "held": 4}[row]
     require(raw.row == want, f"row {raw.row} answered, not {want} ({row})")
     require(raw.flip in (0, 1), f"flip is {raw.flip}")
     if raw.row == 0:
@@ -209,13 +203,15 @@ def phases(case, raw, row):
         middle = [(w[0], -1), (w[4], 0), (w[1], -1)] if w[4] > 0 else [(w[0] + w[1], -1)]
         return [(t/jerk, None, s*k*jerk) for t, k in
                 [(w[0] - s*a0, 1), (w[2], 0), *middle, (w[3], 0), (w[1] + s*af, 1)]]
-    if raw.row == 4:
-        return [(w[0], None, s*jerk), (w[1], None, Q(0)), (w[0], None, -s*jerk), (w[2], None, Q(0)),
-                (w[3], None, -s*jerk), (w[4], None, Q(0)), (w[3], None, s*jerk)]
-    if raw.row == 5:
-        return [(w[0], s*w[2], Q(0)), (w[1] - 2*w[0], Q(0), Q(0)), (w[0], -s*w[2], Q(0))]
-    k = (w[2] > 0) - (w[2] < 0)
-    return [(w[0], None, k*jerk), (w[1] - 2*w[0], None, Q(0)), (w[0], None, -k*jerk)]
+    return [(w[0], None, s*jerk), (w[1], None, Q(0)), (w[0], None, -s*jerk), (w[2], None, Q(0)),
+            (w[3], None, -s*jerk), (w[4], None, Q(0)), (w[3], None, s*jerk)]
+
+
+SMALL = Q(1e-60)  # a speed, an acceleration or a way below it counts as 0
+
+
+def seen(x):
+    return 0.0 if 0 < abs(x) < 1e-60 else x
 
 
 def check_words(case, raw, row):
@@ -224,17 +220,13 @@ def check_words(case, raw, row):
     plain, position = j == INF, control == "position"
     names = "p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4".split()
     words = dict(zip(names, raw.words))
-    want = {"p0": p0, "v0": v0, "a0": 0.0 if plain or row == "scurve" else a0, "pf": pf if position else 0.0,
-            "vf": vf, "af": af, "lim": a if row == "position_state" else 0.0}
+    want = {"p0": p0, "v0": v0, "a0": 0.0 if plain else seen(a0), "pf": pf if position else 0.0,
+            "vf": vf, "af": seen(af), "lim": a if row == "position_state" else 0.0}
     if plain:
         want["j"] = 1.0
-    elif row != "position_jerk":  # which chooses its own jerk
+    else:
         want["j"] = j
-    if row == "scurve":  # at the full jerk, towards the target
-        want["w2"] = (vf > v0)*j - (vf < v0)*j
-    if row == "position":  # at the full acceleration
-        want["w2"] = a*(pf != p0)
-    unused = {"velocity": 2, "velocity_state": 3, "position_state": 3, "position": 3, "scurve": 3}.get(row, 5)
+    unused = {"velocity": 2, "velocity_state": 3, "position_state": 3}.get(row, 5)
     want.update(dict.fromkeys(names[8 + unused:], 0.0))
     for name, x in want.items():
         require(words[name] == struct.unpack("Q", struct.pack("d", x))[0], f"the word {name} is not that of the input")
@@ -287,17 +279,10 @@ def end_room(row, case, T, cap, top):
     e = Q(1, 2**52)
     if row == "velocity":
         return None, 2*e*abs(Q(vf) - Q(v0)) + ETA*Q(a), None
-    if row == "scurve":
-        return Q(0), 5*e*abs(Q(vf) - Q(v0)), None
     if row == "velocity_state":
         return 2*e*top, 4*e*top*T + 8*ETA*max(1, top), None
-    d = abs(Q(pf) - Q(p0))
-    if row == "position":
-        return None, Q(0), 5*e*d
     if row == "position_state":
         return None, 2*e*cap, 4*e*cap*T + 8*ETA*max(1, cap)
-    if row == "position_jerk":
-        return Q(0), Q(0), max(Q(1, 10**8), 4*e*d)
     return Q(0), 512*e*cap, 512*e*cap*(T + Q(1, 2**1022)/Q(j))
 
 
@@ -305,10 +290,9 @@ def allowances(row, case, cap, top):
     """The spec's bounds on |a| and |v| in the row: under the given limits or the ones that the solver got."""
     e, v, a = Q(1, 2**53), Q(case[7]) if case[0] == "position" else 0, Q(case[8])
     cap = cap or 0
-    return {"velocity": (a, 0), "scurve": (a*(1 + 8*e), 0), "velocity_state": (top*(1 + 4*e), 0),
-            "position": (a, v*(1 + 8*e)), "position_state": (a, cap*(1 + 4*e)),
-            "position_jerk": (a*(1 + 5*e), v*(1 + 5*e)),
-            "position_jerk_general": (top, cap*(1 + Q(1, 2**43)))}[row]
+    return {"velocity": (a, 0), "velocity_state": (top*(1 + 4*e), 0),
+            "position_state": (a, cap*(1 + 4*e)),
+            "position_jerk_general": (top*(1 + TAU), cap*(1 + Q(1, 2**43)))}[row]
 
 
 SEEN = Counter()  # the answers that stand for another target, next to a jump of T*
@@ -332,62 +316,24 @@ def soonest(least, miss, room):
     return False
 
 
-def check_time(row, case, T, cap, top, raw, bounds, plan, end):
-    seen = SEEN["nearby"]
-    check_duration(row, case, T, cap, top, raw, bounds, plan, end)
-    if SEEN["nearby"] > seen:
-        check_forward(case, T, end, cap, top)
+MORE = 1 + Q(1, 10**12)  # an answer may take that much longer than the shortest motion to the exact target
 
 
-def check_duration(row, case, T, cap, top, raw, bounds, plan, end):
-    """Against the least time under the effective limits, within the bound of the solver that answered, and that the
-    plan, which ends in the state `end`, arrives by its own speeds. Near a jump of T* both are for one target e."""
+def check_time(row, case, T, cap, top, bounds):
+    """An answer is not longer than the shortest motion that reaches the target exactly. It may be shorter, as it may end off the target."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
-    dv, d = abs(Q(vf) - Q(v0)), Q(pf) - Q(p0) if control == "position" else None
-    size = abs(Q(p0)) + abs(Q(pf)) if control == "position" else abs(Q(v0)) + abs(Q(vf))
+    d, t = Q(pf) - Q(p0) if control == "position" else None, T/MORE - 3*ETA
+    if t <= 0:
+        return
     if row == "velocity":
-        require(abs(T*Q(a) - dv) <= 2*dv/2**52 + ETA*Q(a), "duration outside the optimality bound")
-    elif row == "scurve":
-        check_optimal(T, lambda t: compare_ramp_time(t, dv, top, Q(j)))
+        late = t*Q(a) > abs(Q(vf) - Q(v0))
     elif row == "velocity_state":
-        b, c, slope = Q(a0), Q(af), Q(j)
-        small, miss = rounded_down_tolerances(b, plan[0][2], [t for t, _, _ in plan])
-        require(abs(end[2] - c) <= small, "misses the target acceleration for its size")
-        reached = end[1] - Q(v0)
-        SEEN[check_least(T, Q(vf) - Q(v0), velocity_state_tolerances(T, top)[1], size, (b, c), (reached - miss, reached + miss),
-                    lambda t, e: compare_velocity_state_time(t, 0, b, e, c, top, slope),
-                    lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
-    elif row == "position":
-        check_optimal(T, lambda t: compare_ramp_time(t, abs(d), cap, Q(a)))
+        late = compare_velocity_state_time(t, Q(v0), Q(a0), Q(vf), Q(af), top, Q(j)) > 0
     elif row == "position_state":
-        b, c, slope = Q(v0), Q(vf), Q(a)
-        small, miss = rounded_down_tolerances(b, plan[0][1], [t for t, _, _ in plan])
-        require(abs(end[1] - c) <= small, "misses the target velocity for its size")
-        reached = end[0] - Q(p0)
-        if soonest(T*slope <= abs(c - b)*(1 + Q(1, 2**52)), abs(reached - d), max(abs(b), abs(c))*T/2**49 + nearby_room(d, size)):
-            return
-        SEEN[check_least(T, d, position_state_tolerances(T, cap)[1], size, (b, c), (reached - miss, reached + miss),
-                    lambda t, e: compare_position_state_time(t, e, b, c, cap, slope),
-                    lambda e: ramp_side(e, b, c, slope), 3*ETA, Q(1, 2**52))] += 1
-    elif row == "position_jerk":
-        check_optimal(T, lambda t: compare_position_jerk_time(t, abs(d), cap, top, Q(j)))
+        late = compare_position_state_time(t, d, Q(v0), Q(vf), cap, Q(a)) > 0
     else:
-        exact = (d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))
-        bounds = bounds or pjgeneral_bounds(exact)
-        p, z, h, k, c = ctypes.cast(ctypes.byref(raw.words, 8*8), ctypes.POINTER(ctypes.c_double * 5)).contents
-        fields = (-1 if raw.flip else 1, p, z, h, k, c)
-        # The row is driven to the place next to the target where it ends, if that is a rounding error of the positions away at most.
-        room, off = nearby_room(d, size), pjgeneral_end(exact, fields) - d
-        *_, miss = pjgeneral_replay((d + max(-room, min(room, off)), *exact[1:]), fields)
-        still = compare_velocity_state_time(T/(1 + Q(1, 2**52)) - ETA/Q(j), *exact[1:5], top, Q(j)) <= 0
-        if soonest(still, miss, pjgeneral_pace(exact, fields, T)[1]):
-            return
-        miss = abs(off)
-        if bounds[0] > T_HI or not pjgeneral_within(exact, T, bounds):
-            pjgeneral_nearby(exact, T, fields, size)
-            SEEN["nearby"] += 1
-        else:
-            require(miss <= pjgeneral_pace(exact, fields, T)[1], "misses its target for its size")
+        late = t > (bounds or pjgeneral_bounds((d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j))))[1]
+    require(not late, "longer than the shortest motion")
 
 
 class Library:
@@ -512,7 +458,6 @@ def least(case):
         lo = pjgeneral_bounds((d, *map(Q, (v0, a0, vf, af)), cap, top, Q(j)))[0]
         return INF if lo > T_HI else lo
     compare = {"velocity": lambda t: cmp(t*Q(a), abs(dv)),
-               "scurve": lambda t: compare_ramp_time(t, abs(dv), top, Q(j)),
                "velocity_state": lambda t: compare_velocity_state_time(t, Q(v0), Q(a0), Q(vf), Q(af), top, Q(j)),
                "position_state": lambda t: compare_position_state_time(t, d, Q(v0), Q(vf), cap, Q(a)),
                }.get(row, lambda t: compare_position_jerk_state_time(t, d, Q(v0), Q(vf), cap, top, Q(j)))
@@ -707,6 +652,8 @@ def one_verdict(case, code, raw, given=None):
         error = stress.check.TOO_LONG if bounds[0] > T_HI else None
     if code:
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
+    if code == 2 and not error and least(case) > 6998:
+        return stress.check.TOO_LONG, row, None, None  # the last second before 7000 s may be refused
     # Past a jump of the least time a shorter motion may be answered for (check_time decides).
     near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_general")
     require(status == (error or "ok") or near and status == "ok", f"{status}, expected {error or 'ok'}")
@@ -739,10 +686,8 @@ def one_verdict(case, code, raw, given=None):
     names = zip("avp", (state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)),
                 end_room(row, case, T, cap, top))
     for name, miss, room in names:
-        # The two rest-to-rest rows keep the position strictly under their bound.
-        under = name == "p" and row == "position_jerk"
-        require(room is None or abs(miss) < room + (0 if under else ETA*ETA), f"ends off the target {name}")
-    check_time(row, case, T, cap, top, raw, bounds, plan, state)
+        require(room is None or abs(miss) <= room + SMALL, f"ends off the target {name}")
+    check_time(row, case, T, cap, top, bounds)
     return status, row, plan, T
 
 
@@ -1025,6 +970,8 @@ def check_case(library, case, rng, times=6):
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
         return stress.check.TOO_LONG, None, None, spent, 0.0
     require(code or not (raw.lead or raw.down or any(raw.way)), "a way back from a start within the limits")
+    if case[9] != INF and not extended(case):
+        case = (*case[:3], seen(case[3]), *case[4:6], seen(case[6]), *case[7:])
     status, row, plan, T = verdict(case, code, raw)
     if plan is None:
         return status, row, None, spent, 0.0

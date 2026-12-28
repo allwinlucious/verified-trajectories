@@ -32,7 +32,12 @@ fn sized(x: f64) -> f64 {
 // than any motion goes have an exact difference there.
 #[total]
 fn placed(from: f64, to: f64) -> (f64, f64) {
-    if from.abs() < HUGE && to.abs() < HUGE { (sized(from), sized(to)) } else { (0.0, sized(to - from)) }
+    if from.abs() < HUGE && to.abs() < HUGE {
+        let from = sized(from);
+        (from, if (to - from).abs() < TINY { from } else { sized(to) })
+    } else {
+        (0.0, sized(to - from))
+    }
 }
 
 #[total]
@@ -74,6 +79,12 @@ fn up(x: f64) -> f64 {
 #[total]
 fn fits(x: f64) -> bool {
     missing(x) || (x >= 0.000001 && x < 1000000000.0)
+}
+
+// Whether a start at `x` can raise the limit y to itself: to none from 1e9 on.
+#[total]
+fn raises(x: f64, y: f64) -> bool {
+    x.abs() < 1000000000.0 || missing(y)
 }
 
 // A limit in place of `x`, which may be missing: one that nothing up to `need` passes.
@@ -126,6 +137,9 @@ pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
     let start = State { p: from, v: sized(input.current.v), a: sized(input.current.a) };
     let target = State { p: to, v: sized(input.target.v), a: sized(input.target.a) };
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
+    if !raises(start.v, v) || !raises(start.a, a) {
+        return Err(Error::InvalidInput);
+    }
     if !missing(v) && !missing(a) {
         let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
         match smoothly(input, &start, &target, &limits) {
@@ -214,6 +228,9 @@ fn ramps(input: &Input, start: &State, target: &State, limits: &Limits) -> Resul
 
 // From `start` to `target` at the rate `a` and with a speed of at most `v`, which may be missing.
 fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Result<Trajectory, Error> {
+    if !raises(start.v, v) {
+        return Err(Error::InvalidInput);
+    }
     if !missing(v) {
         match ramps(input, start, target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }) {
             Ok((tr, _)) => return Ok(tr),
