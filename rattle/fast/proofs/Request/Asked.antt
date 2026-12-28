@@ -1,0 +1,301 @@
+-- The parts of a request as the check keeps them: the limit that counts, the way, and the sizes that errors are counted in.
+from RattleGenerated.Prelude use ThisTarget
+mod Asked ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.fast.crate.proofs.PlainBase use bits, most
+from Rattle.fast.crate.proofs.Request.Bounds use plain_sum
+from Rattle.fast.crate.proofs.Request.Rounding use fl_none, multiplied_plain, size_by, two_is
+from Rattle.fast.crate.proofs.Request.Settling use left_down, left_up
+from Rattle.fast.crate.proofs.Request.Words use gap_below
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Clause use Counts, Limit
+from Rattle.fast.specs.Lemmas.Floats use both, eta, fused, operand, plain, plain_difference, product, settled, sizes, triangle, u, wide
+from Rattle.fast.specs.Steps use Counting, left-of, Sized-float
+from Rattle.pairs.specs use exact, IsFinite, Normal, Pair, part, power
+from Rattle.ramps.specs use size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, mul_add_good, sub_good
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Numbers that are 0 or not next to it
+
+abbrev pub Kernel : ℕ → ℚ → Type 0
+Kernel n x = (x ≡ 𝟘) ⊎ (part n ≤ x)
+
+-- A product of numbers that are not below 0.
+pub product_up : (x y r : Float) → Good x → Good y → F.canonicalize r ≡ F.mul binary64 (F.rounded binary64 x) (F.rounded binary64 y) → 𝟘 ≤ val x * val y → val x * val y ≤ power 900
+    → Kernel 900 (val x * val y) → Good r × (𝟘 ≤ val r) × ((nat 1 - part 52) * (val x * val y) ≤ val r) × (val r ≤ (nat 1 + part 52) * (val x * val y))
+product_up x y r X Y is up most_ kernel =
+    let p = plain (val x * val y) up in
+    let (R, near) = multiplied_plain x y r X Y is (lin (p & most_) (reify atom) unfold follows in tt)
+      (elim kernel [ inl z ↦ inl z | inr some ↦ inr (lin (p & some) (reify atom) unfold follows in tt) ]) in
+    let e = sizes (val r - val x * val y) in
+    let low : (nat 1 - part 52) * (val x * val y) ≤ val r = lin (near & p & e.1 & up) (reify atom) unfold follows in tt in
+    (R, lin (low & up) (reify atom) unfold follows in tt, low, lin (near & p & e.0 & up) (reify atom) unfold follows in tt)
+
+pub sum_up : (x y r : Float) → Good x → Good y → F.canonicalize r ≡ F.add binary64 (F.rounded binary64 x) (F.rounded binary64 y) → 𝟘 ≤ val x → 𝟘 ≤ val y → val x + val y ≤ power 900
+    → Good r × (𝟘 ≤ val r) × ((nat 1 - u) * (val x + val y) ≤ val r) × (val r ≤ (nat 1 + u) * (val x + val y))
+sum_up x y r X Y is x0 y0 most_ =
+    let p = plain (val x + val y) (lin (x0 & y0) (reify atom) unfold follows in tt) in
+    let (R, near) = plain_sum x y r X Y is (lin (p & most_) (reify atom) unfold follows in tt) in
+    let e = sizes (val r - (val x + val y)) in
+    let low : (nat 1 - u) * (val x + val y) ≤ val r = lin (near & p & e.1) (reify atom) unfold follows in tt in
+    (R, lin (low & x0 & y0) (reify atom) unfold follows in tt, low, lin (near & p & e.0) (reify atom) unfold follows in tt)
+
+-- ---- The first look at a speed that is left
+
+-- L is the speed that is left, l the one that is made of the first floats, S the limit.
+first_look : (L l r m S H U : ℚ) → abs (r - l) ≤ part 53 * abs l → abs (l - L) ≤ u * S + u * H → L ≡ U + H → 𝟘 ≤ H → neg U ≤ S → r ≤ m → m ≤ (nat 1 - nat 5 * u + part 100) * S
+    → part 40 ≤ S → L ≤ S
+first_look L l r m S H U near off_ is H0 most_ under m_most low = elim (≤_dec L S) [
+    | inl it ↦ it
+    | inr over ↦
+        let e = sizes (l - L) in
+        let H_most : H ≤ L + S = lin (is & most_) (reify atom) unfold follows in tt in
+        let l0 : 𝟘 ≤ l = elim (≤_dec 𝟘 l) [
+            | inl it ↦ it
+            | inr under_ ↦ absurd (lin (under_ & e.1 & off_ & H_most & over & low) (reify atom) unfold follows in tt)
+          ] in
+        absurd (lin (near & plain l l0 & (sizes (r - l)).1 & under & m_most & e.1 & off_ & H_most & over & low) (reify atom) unfold follows in tt)
+  ]
+
+share_is : val (bits 4607182418800017400) ≡ 1125899906842623 // 1125899906842624
+share_is = unfold val computes in refl
+
+-- The test of the program: r is the speed that `ahead` gives, S the limit times the jerk.
+pub ahead_within : (uh a g r sh m : Float) (U Q S : ℚ) → Good sh → IsFinite r → abs (val uh - U) ≤ u * abs U → abs (val g - (1 // 2) * Q) ≤ u * ((1 // 2) * Q) → 𝟘 ≤ Q
+    → abs U ≤ S → abs (val sh - S) ≤ u * abs S → part 40 ≤ S → S ≤ power 100 → (val a ≡ 𝟘 → Q ≡ 𝟘)
+    → ((val a ≡ 𝟘) × (val r ≡ 𝟘)) ⊎ (size (val r - left-of (val uh) (val a) ((2 // 1) * val g)) ≤ part 53 * size (left-of (val uh) (val a) ((2 // 1) * val g)))
+    → F.canonicalize m ≡ F.mul binary64 (F.rounded binary64 sh) (F.rounded binary64 (bits 4607182418800017400)) → F.le r m ≡ true
+    → left-of U (val a) Q ≤ S
+ahead_within uh a g r sh m U Q S Sh R un gn Q0 u_most sn low high none_ looked m_is ok =
+    let c = bits 4607182418800017400 in
+    let S_ = plain S (lin low (reify atom) unfold follows in tt) in
+    let s0 : (nat 1 - u) * S ≤ val sh = lin (sn & S_ & (sizes (val sh - S)).1) (reify atom) unfold follows in tt in
+    let s1 : val sh ≤ (nat 1 + u) * S = lin (sn & S_ & (sizes (val sh - S)).0) (reify atom) unfold follows in tt in
+    let t : val sh * val c ≡ (nat 1 - nat 8 * u) * val sh = lin (multiple (val sh) share_is) (reify atom) unfold follows in tt in
+    let (M, _, _, m1) = product_up sh c m Sh (tt, of_bits-fits binary64 4607182418800017400) m_is (lin (t & s0 & low) (reify atom) unfold follows in tt) (lin (t & s1 & high & low) (reify atom) unfold follows in tt)
+      (inr (lin (t & s0 & low) (reify atom) unfold follows in tt)) in
+    let m_most : val m ≤ (nat 1 - nat 5 * u + part 100) * S = lin (m1 & t & s1 & low) (reify atom) unfold follows in tt in
+    let r_most = most r m R M.0 ok in
+    let H = (1 // 2) * Q in
+    let H0 : 𝟘 ≤ H = lin Q0 (reify atom) unfold follows in tt in
+    let L' = left-of (val uh) (val a) ((2 // 1) * val g) in
+    let turned_look : (V v : ℚ) → left-of U (val a) Q ≡ V + H → L' ≡ v + (1 // 2) * ((2 // 1) * val g) → abs (v - V) ≤ u * S → neg V ≤ S → abs (val r - L') ≤ u * abs L' → left-of U (val a) Q ≤ S =
+      λ V v is is' vn under near.
+        let gap : L' - left-of U (val a) Q ≡ (v - V) + (val g - H) = lin (is & is') (reify atom) unfold follows in tt in
+        first_look (left-of U (val a) Q) L' (val r) (val m) S H V near (lin (ap abs gap & triangle (v - V) (val g - H) & vn & gn) (reify atom) unfold follows in tt) is H0 under r_most m_most low in
+    let un' : abs (val uh - U) ≤ u * S = lin (un & u_most) (reify atom) unfold follows in tt in
+    let still : val a ≡ 𝟘 → left-of U (val a) Q ≤ S = λ z.
+      lin (left_down U (val a) Q (lin z (reify atom) unfold follows in tt) & none_ z & (sizes U).1 & u_most) (reify atom) unfold follows in tt in
+    elim looked [
+      | inl (z, _) ↦ still z
+      | inr near_ ↦
+          let near : abs (val r - L') ≤ u * abs L' = lin (near_ & same (val r - L') & same L') (reify atom) unfold follows in tt in
+          elim (≤_dec (val a) 𝟘) [
+            | inr up ↦ turned_look U (val uh) (left_up U (val a) Q up) (left_up (val uh) (val a) ((2 // 1) * val g) up) un' (lin ((sizes U).1 & u_most) (reify atom) unfold follows in tt) near
+            | inl down ↦
+                let turn : neg (val uh) - neg U ≡ neg (val uh - U) = ring (reify atom) unfold alike in tt in
+                turned_look (neg U) (neg (val uh)) (left_down U (val a) Q down) (left_down (val uh) (val a) ((2 // 1) * val g) down)
+                  (lin (ap abs turn & O.abs-neg ℚ_algebra (val uh - U) & un') (reify atom) unfold follows in tt) (lin ((sizes U).0 & u_most) (reify atom) unfold follows in tt) near
+          ]
+    ]
+
+-- ---- The way between the positions
+
+-- Two positions that are not the same are not next to each other.
+apart_down : (x y : Float) → Good x → Good y → Sized-float x → Sized-float y → val y < val x → part 253 ≤ val x - val y
+apart_down x y X Y SX SY less = elim (≤_dec (val x) 𝟘) [
+    | inr up ↦ lin (gap_below y x Y X up less & far (val x) SX.1 (lin up (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+    | inl down ↦
+        let (Xn, xn) = Good-neg x X in
+        let (Yn, yn) = Good-neg y Y in
+        let y_down : 𝟘 < neg (val y) = lin (less & down) (reify atom) unfold follows in tt in
+        let gap = gap_below (F.neg x) (F.neg y) Xn Yn (lin (yn & y_down) (reify atom) unfold follows in tt) (lin (xn & yn & less) (reify atom) unfold follows in tt) in
+        let some = far' (val y) SY.1 (lin y_down (reify atom) unfold follows in tt) in
+        lin (gap & xn & yn & some) (reify atom) unfold follows in tt
+  ]
+  where
+    far : (z : ℚ) → (z ≡ 𝟘) ⊎ ((part 200 ≤ size z) × (size z ≤ (2 ^ 200) // 1)) → 𝟘 < z → part 200 ≤ z
+    far z (inl none) up = absurd (lin (none & up) (reify atom) unfold follows in tt)
+    far z (inr (low, _)) up = lin (low & same z & plain z (lin up (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+    far' : (z : ℚ) → (z ≡ 𝟘) ⊎ ((part 200 ≤ size z) × (size z ≤ (2 ^ 200) // 1)) → 𝟘 < neg z → part 200 ≤ neg z
+    far' z (inl none) up = absurd (lin (none & up) (reify atom) unfold follows in tt)
+    far' z (inr (low, _)) up = lin (low & same z & O.abs-neg ℚ_algebra z & plain (neg z) (lin up (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+pub apart : (x y : Float) → Good x → Good y → Sized-float x → Sized-float y → (val x ≡ val y → ⊥) → part 253 ≤ abs (val x - val y)
+apart x y X Y SX SY other = elim (≤_dec (val x) (val y)) [
+    | inr more ↦ lin (apart_down x y X Y SX SY more & (sizes (val x - val y)).0) (reify atom) unfold follows in tt
+    | inl le ↦ elim (≤_dec (val y) (val x)) [
+        | inl ge ↦ absurd (other (≤_antisymm _ _ le ge))
+        | inr more ↦ lin (apart_down y x Y X SY SX more & (sizes (val x - val y)).1) (reify atom) unfold follows in tt
+      ]
+  ]
+
+-- The program's difference is the operation of the format.
+pub difference_is : (x y r : Float) → Good x → Good y → abs (val x - val y) ≤ power 900 → F.canonicalize r ≡ F.sub binary64 (F.rounded binary64 x) (F.rounded binary64 y) → r ≡ F.sub binary64 x y
+difference_is x y r X Y most_ is =
+    settled r _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) (sub_good x y X Y (lin (most_ & wide) (reify atom) unfold follows in tt)).0
+
+-- ---- The size of the speeds
+
+pub mass_near : (au aw g0 g1 r1 r2 r3 : Float) (A B P Q : ℚ) → Good au → Good aw → Good g0 → Good g1 → 𝟘 ≤ A → 𝟘 ≤ B → 𝟘 ≤ P → 𝟘 ≤ Q → A + B + P + Q ≤ power 100
+    → ((nat 1 - u) * A ≤ val au) × (val au ≤ (nat 1 + u) * A) → ((nat 1 - u) * B ≤ val aw) × (val aw ≤ (nat 1 + u) * B)
+    → ((nat 1 - u) * P ≤ val g0) × (val g0 ≤ (nat 1 + u) * P) → ((nat 1 - u) * Q ≤ val g1) × (val g1 ≤ (nat 1 + u) * Q)
+    → F.canonicalize r1 ≡ F.add binary64 (F.rounded binary64 au) (F.rounded binary64 aw) → F.canonicalize r2 ≡ F.add binary64 (F.rounded binary64 r1) (F.rounded binary64 g0)
+    → F.canonicalize r3 ≡ F.add binary64 (F.rounded binary64 r2) (F.rounded binary64 g1)
+    → Good r3 × ((nat 1 - part 50) * (A + B + P + Q) ≤ val r3) × (val r3 ≤ (nat 1 + part 50) * (A + B + P + Q))
+mass_near au aw g0 g1 r1 r2 r3 A B P Q Au Aw G0 G1 A0 B0 P0 Q0 most_ (a0, a1) (b0, b1) (p0, p1) (q0, q1) i1 i2 i3 =
+    let up = A0 & B0 & P0 & Q0 & most_ in
+    let au0 : 𝟘 ≤ val au = lin (a0 & A0) (reify atom) unfold follows in tt in
+    let aw0 : 𝟘 ≤ val aw = lin (b0 & B0) (reify atom) unfold follows in tt in
+    let g00 : 𝟘 ≤ val g0 = lin (p0 & P0) (reify atom) unfold follows in tt in
+    let g10 : 𝟘 ≤ val g1 = lin (q0 & Q0) (reify atom) unfold follows in tt in
+    let (R1, z1, l1, h1) = sum_up au aw r1 Au Aw i1 au0 aw0 (lin (up & a1 & b1) (reify atom) unfold follows in tt) in
+    let (R2, z2, l2, h2) = sum_up r1 g0 r2 R1 G0 i2 z1 g00 (lin (up & a1 & b1 & p1 & h1) (reify atom) unfold follows in tt) in
+    let (R3, z3, l3, h3) = sum_up r2 g1 r3 R2 G1 i3 z2 g10 (lin (up & a1 & b1 & p1 & q1 & h1 & h2) (reify atom) unfold follows in tt) in
+    (R3, lin (up & a0 & b0 & p0 & q0 & l1 & l2 & l3) (reify atom) unfold follows in tt, lin (up & a1 & b1 & p1 & q1 & h1 & h2 & h3) (reify atom) unfold follows in tt)
+
+-- ---- The size of twice the way
+
+three_is : val (bits 4613937818241073152) ≡ nat 3
+three_is = unfold val computes in refl
+
+-- The product of the two, from m near M and the sizes b and f of the accelerations.
+pub ends_near : (m ab af m3 s m4 : Float) (M : ℚ) → Good m → Good ab → Good af → 𝟘 ≤ val ab → 𝟘 ≤ val af → val ab + val af ≤ power 40 → 𝟘 ≤ M → M ≤ power 100
+    → ((nat 1 - part 50) * M ≤ val m) × (val m ≤ (nat 1 + part 50) * M) → Kernel 402 M → Kernel 200 (val ab + val af)
+    → F.canonicalize m3 ≡ F.mul binary64 (F.rounded binary64 (bits 4613937818241073152)) (F.rounded binary64 m) → F.canonicalize s ≡ F.add binary64 (F.rounded binary64 ab) (F.rounded binary64 af)
+    → F.canonicalize m4 ≡ F.mul binary64 (F.rounded binary64 m3) (F.rounded binary64 s)
+    → Good m4 × ((nat 1 - part 49) * (nat 3 * M * (val ab + val af)) ≤ val m4) × (val m4 ≤ (nat 1 + part 49 + part 52) * (nat 3 * M * (val ab + val af)))
+ends_near m ab af m3 s m4 M Mg Ab Af b0 f0 ends_most M0 M_most (l, h) MK EK i3 is i4 =
+    let c = bits 4613937818241073152 in
+    let E = val ab + val af in
+    let E0 : 𝟘 ≤ E = lin (b0 & f0) (reify atom) unfold follows in tt in
+    let m0 : 𝟘 ≤ val m = lin (l & M0) (reify atom) unfold follows in tt in
+    let t : val c * val m ≡ nat 3 * val m = lin (multiple (val m) three_is) (reify atom) unfold follows in tt in
+    let (M3, z3, l3, h3) = product_up c m m3 (tt, of_bits-fits binary64 4613937818241073152) Mg i3 (lin (t & m0) (reify atom) unfold follows in tt) (lin (t & h & M_most) (reify atom) unfold follows in tt)
+      (elim MK [ inl none ↦ inl (≤_antisymm _ _ (lin (t & h & none) (reify atom) unfold follows in tt) (lin (t & l & none) (reify atom) unfold follows in tt)) | inr some ↦ inr (lin (t & l & some) (reify atom) unfold follows in tt) ]) in
+    let (S, z, ls, hs) = sum_up ab af s Ab Af is b0 f0 (lin ends_most (reify atom) unfold follows in tt) in
+    let a0 : (nat 1 - part 50 - part 51) * (nat 3 * M) ≤ val m3 = lin (l3 & t & l & M0) (reify atom) unfold follows in tt in
+    let a1 : val m3 ≤ (nat 1 + part 50 + part 51) * (nat 3 * M) = lin (h3 & t & h & M0) (reify atom) unfold follows in tt in
+    let up : 𝟘 ≤ M * E = lin (M0 ✕ E0) (reify atom) unfold follows in tt in
+    let p0 : (nat 1 - part 50 - part 51 - part 52) * (nat 3 * M * E) ≤ val m3 * val s = lin (a0 ✕ z & ls ✕ M0 & up) (reify atom) unfold follows in tt in
+    let p1 : val m3 * val s ≤ (nat 1 + part 50 + part 51 + part 52) * (nat 3 * M * E) = lin (a1 ✕ z & hs ✕ M0 & up) (reify atom) unfold follows in tt in
+    let most_ : M * E ≤ power 140 = lin (ends_most ✕ M0 & M_most) (reify atom) unfold follows in tt in
+    let kernel : Kernel 900 (val m3 * val s) = elim MK [
+        | inl none ↦ let q : M * E ≡ 𝟘 = lin (multiple E none) (reify atom) unfold follows in tt in inl (≤_antisymm _ _ (lin (p1 & q) (reify atom) unfold follows in tt) (lin (p0 & q) (reify atom) unfold follows in tt))
+        | inr some ↦ elim EK [
+            | inl none ↦ let q : M * E ≡ 𝟘 = lin (multiple M none) (reify atom) unfold follows in tt in inl (≤_antisymm _ _ (lin (p1 & q) (reify atom) unfold follows in tt) (lin (p0 & q) (reify atom) unfold follows in tt))
+            | inr more ↦ inr (lin (p0 & some ✕ more & some & more) (reify atom) unfold follows in tt)
+          ]
+      ] in
+    let (M4, z4, l4, h4) = product_up m3 s m4 M3 S i4 (lin (p0 & up) (reify atom) unfold follows in tt) (lin (p1 & most_) (reify atom) unfold follows in tt) kernel in
+    (M4, lin (l4 & p0 & up) (reify atom) unfold follows in tt, lin (h4 & p1 & up) (reify atom) unfold follows in tt)
+
+-- Twice the size d of the way's first float, and the term m of the ends.
+pub size_near : (d m r : Float) (D T : ℚ) → Good d → Good m → 𝟘 ≤ D → 𝟘 ≤ T → D + T ≤ power 900 → ((nat 1 - part 52) * D ≤ val d) × (val d ≤ (nat 1 + part 52) * D)
+    → ((nat 1 - part 49) * T ≤ val m) × (val m ≤ (nat 1 + part 49 + part 52) * T) → Kernel 900 (nat 2 * D + T)
+    → F.canonicalize r ≡ F.mul_add binary64 (bits 4611686018427387904) d m → Good r × (abs (val r - (nat 2 * D + T)) ≤ part 48 * (nat 2 * D + T))
+size_near d m r D T Dg Mg D0 T0 most_ (a0, a1) (b0, b1) kernel is =
+    let two = bits 4611686018427387904 in
+    let Two : Good two = (tt, of_bits-fits binary64 4611686018427387904) in
+    let x = val two * val d + val m in
+    let x_is : x ≡ nat 2 * val d + val m = lin (multiple (val d) two_is) (reify atom) unfold follows in tt in
+    let x0 : 𝟘 ≤ x = lin (x_is & a0 & b0 & D0 & T0) (reify atom) unfold follows in tt in
+    let xs = plain x x0 in
+    let x_most : abs x ≤ power 910 = lin (xs & x_is & a1 & b1 & most_ & D0 & T0) (reify atom) unfold follows in tt in
+    let small = lin (x_most & wide) (reify atom) unfold follows in tt in
+    let it = mul_add_good two d m Two Dg Mg small in
+    let (R, value) = subst (λ z. Good z × (val z ≡ fl binary64 x)) (sym (settled r _ is it.0)) it in
+    let (_, near) = fused two d m r Two Dg Mg is (lin x_most (reify atom) unfold follows in tt) in
+    elim kernel [
+      | inl none ↦
+          let xn : x ≡ 𝟘 = ≤_antisymm _ _ (lin (x_is & a1 & b1 & none & D0 & T0) (reify atom) unfold follows in tt) x0 in
+          let gap : val r - (nat 2 * D + T) ≡ 𝟘 = lin (value ∙ fl_none x xn & none) (reify atom) unfold follows in tt in
+          (R, lin (ap abs gap ∙ plain 𝟘 (lin tt (reify atom) unfold follows in tt) & none) (reify atom) unfold follows in tt)
+      | inr some ↦
+          let e = sizes (val r - x) in
+          (R, both _ _ (lin (near & xs & e.0 & x_is & a1 & b1 & some & D0 & T0) (reify atom) unfold follows in tt) (lin (near & xs & e.1 & x_is & a0 & b0 & a1 & b1 & some & D0 & T0) (reify atom) unfold follows in tt))
+    ]
+
+-- ---- The room for a target next to a jump
+
+first_share : val (bits 4385943087105441792) ≡ 15 // (2 ^ 53)
+first_share = unfold val computes in refl
+
+second_share : (part 11 ≤ val (bits 4561440258104740754)) × (val (bits 4561440258104740754) ≤ 90001 // 100000000)
+second_share = (unfold val computes in tt, unfold val computes in tt)
+
+-- One share of a number x that is 0 or not next to it.
+share_of : (c x r : Float) (X t : ℚ) → Good c → Good x → F.canonicalize r ≡ F.mul binary64 (F.rounded binary64 c) (F.rounded binary64 x) → part 60 ≤ val c → val c ≤ t → t ≤ nat 1
+    → 𝟘 ≤ val x → 𝟘 ≤ X → X ≤ power 300 → val x ≤ (nat 1 + part 52) * X → Kernel 270 (val x) → Good r × (𝟘 ≤ val r) × (val r ≤ (nat 1 + part 50) * t * X) × Kernel 340 (val r)
+share_of c x r X t C Xg is c0 c1 t1 x0 X0 X_most near kernel =
+    let up : 𝟘 ≤ val c * val x = lin (c0 ✕ x0 & x0) (reify atom) unfold follows in tt in
+    let high : val c * val x ≤ t * val x = lin (c1 ✕ x0) (reify atom) unfold follows in tt in
+    let t0 : 𝟘 ≤ t = lin (c0 & c1) (reify atom) unfold follows in tt in
+    let next : t * val x ≤ (nat 1 + part 52) * t * X = lin (near ✕ t0) (reify atom) unfold follows in tt in
+    let tX : t * X ≤ X = lin (t1 ✕ X0) (reify atom) unfold follows in tt in
+    let tX0 : 𝟘 ≤ t * X = lin (t0 ✕ X0) (reify atom) unfold follows in tt in
+    let (R, z, l, h) = product_up c x r C Xg is up (lin (high & next & tX & X_most & X0) (reify atom) unfold follows in tt)
+      (elim kernel [ inl none ↦ inl (lin (multiple (val c) none) (reify atom) unfold follows in tt) | inr some ↦ inr (lin (c0 ✕ some & c0 & some) (reify atom) unfold follows in tt) ]) in
+    (R, z, lin (h & high & next & tX0) (reify atom) unfold follows in tt, elim kernel [
+      | inl none ↦ inl (≤_antisymm _ _ (lin (h & multiple (val c) none) (reify atom) unfold follows in tt) z)
+      | inr some ↦ inr (lin (l & c0 ✕ some & c0 & some) (reify atom) unfold follows in tt)
+    ])
+
+-- m is the lesser of the two shares, of the positions O and of the way E.
+pub room_near : (two o e m1 m2 least r : Float) (J O E : ℚ) → Good two → Good o → Good e → part 41 ≤ J → J ≤ power 61 → ((nat 1 - part 52) * (nat 2 * J) ≤ val two) × (val two ≤ (nat 1 + part 52) * (nat 2 * J))
+    → 𝟘 ≤ val o → 𝟘 ≤ val e → 𝟘 ≤ O → 𝟘 ≤ E → O ≤ power 300 → E ≤ power 300 → val o ≤ (nat 1 + part 52) * O → val e ≤ (nat 1 + part 52) * E → Kernel 270 (val o) → Kernel 270 (val e)
+    → F.canonicalize m1 ≡ F.mul binary64 (F.rounded binary64 (bits 4385943087105441792)) (F.rounded binary64 o)
+    → F.canonicalize m2 ≡ F.mul binary64 (F.rounded binary64 (bits 4561440258104740754)) (F.rounded binary64 e)
+    → (IsFinite m1 → IsFinite m2 → IsFinite least × ((val least ≡ val m1) ⊎ (val least ≡ val m2)) × (val least ≤ val m1) × (val least ≤ val m2)) → T (F.fits binary64 least)
+    → F.canonicalize r ≡ F.mul binary64 (F.rounded binary64 two) (F.rounded binary64 least)
+    → IsFinite r × (𝟘 ≤ val r) × (val r ≤ (2 // 1) * J * ((61 // 64) * part 49 * O)) × (val r ≤ (2 // 1) * J * ((1 // 1100) * E))
+room_near two o e m1 m2 least r J O E Two Og Eg J0 J1 (t0, t1) o0 e0 O0 E0 O1 E1 on en OK EK i1 i2 least_ fits is =
+    let (M1, z1, h1, k1) = share_of (bits 4385943087105441792) o m1 O (15 // (2 ^ 53)) (tt, of_bits-fits binary64 4385943087105441792) Og i1 (lin first_share (reify atom) unfold follows in tt)
+      (lin first_share (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) o0 O0 O1 on OK in
+    let (M2, z2, h2, k2) = share_of (bits 4561440258104740754) e m2 E (90001 // 100000000) (tt, of_bits-fits binary64 4561440258104740754) Eg i2 (lin second_share.0 (reify atom) unfold follows in tt)
+      second_share.1 (lin tt (reify atom) unfold follows in tt) e0 E0 E1 en EK in
+    let (L_, one, l1, l2) = least_ M1.0 M2.0 in
+    let l = val least in
+    let l0 : 𝟘 ≤ l = elim one [ inl s ↦ lin (s & z1) (reify atom) unfold follows in tt | inr s ↦ lin (s & z2) (reify atom) unfold follows in tt ] in
+    let kernel : Kernel 340 l = elim one [
+        | inl s ↦ elim k1 [ inl n ↦ inl (s ∙ n) | inr m ↦ inr (lin (s & m) (reify atom) unfold follows in tt) ]
+        | inr s ↦ elim k2 [ inl n ↦ inl (s ∙ n) | inr m ↦ inr (lin (s & m) (reify atom) unfold follows in tt) ]
+      ] in
+    let two0 : part 41 ≤ val two = lin (t0 & J0) (reify atom) unfold follows in tt in
+    let up : 𝟘 ≤ val two * l = lin (two0 ✕ l0 & l0) (reify atom) unfold follows in tt in
+    let high : val two * l ≤ (nat 1 + part 52) * nat 2 * (J * l) = lin (t1 ✕ l0) (reify atom) unfold follows in tt in
+    let j0 : 𝟘 ≤ J = lin J0 (reify atom) unfold follows in tt in
+    let a1 : J * l ≤ J * ((nat 1 + part 50) * (15 // (2 ^ 53)) * O) = lin (l1 ✕ j0 & h1 ✕ j0) (reify atom) unfold follows in tt in
+    let a2 : J * l ≤ J * ((nat 1 + part 50) * (90001 // 100000000) * E) = lin (l2 ✕ j0 & h2 ✕ j0) (reify atom) unfold follows in tt in
+    let JO : 𝟘 ≤ J * O = lin (j0 ✕ O0) (reify atom) unfold follows in tt in
+    let JE : 𝟘 ≤ J * E = lin (j0 ✕ E0) (reify atom) unfold follows in tt in
+    let most_ : J * O ≤ power 361 = lin (J1 ✕ O0 & O1) (reify atom) unfold follows in tt in
+    let (R, z, _, h) = product_up two least r Two (L_, fits) is up (lin (high & a1 & most_ & JO) (reify atom) unfold follows in tt)
+      (elim kernel [ inl n ↦ inl (lin (multiple (val two) n) (reify atom) unfold follows in tt) | inr s ↦ inr (lin (two0 ✕ s & two0 & s) (reify atom) unfold follows in tt) ]) in
+    (R.0, z, lin (h & high & a1 & JO & up) (reify atom) unfold follows in tt, lin (h & high & a2 & JE & up) (reify atom) unfold follows in tt)
+
+-- ---- The limit of the start that counts
+
+pub counts_of : (l x r : Float) (X : ℚ) → Limit l → abs X ≤ power 200 → IsFinite x × (val x ≡ abs X) → Counting l x r → val x ≤ val r → Counts (size X) (val l) (val r)
+counts_of l x r X L most_ (X_, is) it fits =
+    let s : size X ≡ val x = same X ∙ sym is in
+    let up : 𝟘 ≤ val x = lin (is & (sizes X).2) (reify atom) unfold follows in tt in
+    let (_, way) = it L (X_, lin (plain (val x) up & is & most_) (reify atom) unfold follows in tt) up in
+    elim way [
+      | inl (within, e) ↦ inl (lin (s & within) (reify atom) unfold follows in tt, e)
+      | inr (inl ((past, close), e)) ↦ inr ((lin (s & past) (reify atom) unfold follows in tt, lin (s & close) (reify atom) unfold follows in tt), e ∙ sym s)
+      | inr (inr (past, e)) ↦ absurd (lin (past & e & fits) (reify atom) unfold follows in tt)
+    ]
