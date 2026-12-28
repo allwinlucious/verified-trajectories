@@ -6,12 +6,11 @@ The proof says that no answer is wrong, but not of the lengths of the phases tha
 No proof says that there is an answer: a planner that never has one keeps the contract. So at most
 `most_refused` of the requests of each kind may go without, and far fewer where no short motion ends near the target. Every wrong answer that
 was ever given is in fast_group_wrong.txt with its fault, and has to be refused by the clause for that fault; the planner's own answer to the
-same request has to pass, or the planner has to decline it for the reason that is kept with the case.
+same request has to pass.
 """
 import ctypes
 import math
 import random
-import re
 import sys
 from decimal import Decimal as D, localcontext
 from fractions import Fraction as F
@@ -23,6 +22,19 @@ CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS
 CASES = Path(__file__).with_name("fast_group_wrong.txt")
 # How far before a jump of the least time from 1 s to 5 s: twice within the errors of one ramp, and then within the raise of the limits.
 JUMPS = (2.0 ** -52, 2.0 ** -51, 2.0 ** -50, 2.0 ** -44, 2.0 ** -43)
+# Joints with a jerk limit that took detours or had no answer, and the time in s in which they can arrive:
+# p v a of the start, p v a of the target, v_max a_max j_max.
+DETOURS = (
+    ("two alike, whose second peak is just above an end", 0.0121930582927678,
+     [(0.0, 0.0091970937032781475, 0.6868322801454998, 0.00016520547337884321, 0.018074565162825237, 0.77074551034831584, 5.0, 2.0, 7.0)] * 2),
+    ("one that reaches its target again after a time in which it cannot", 0.48125118290308944,
+     [(-1.1040252665244163, 0.29156612350174599, 1.6185581350001077, -0.86292134220534855, 1.3196501636947842, 0.0, 2.2144344967930669, 7.4870340426635291,
+       55.339314904757025),
+      (-2.6984013603902031, 0.062963201808866318, 0.75674260477838218, -2.9040441925000406, -0.40356772172081135, 0.0, 1.7914378409358052, 8.8804109337288715,
+       78.995796081469109)]),
+    ("a cruise at the speed limit to a target one number slower", 1.2169378787801077,
+     [(0.9283931315569847, 1.8200597318864984, 0.0, 3.143292760932032, 1.8200597318864982, 0.0, 1.8200597318864984, 3.414691411307271, 93.05199664306913)] * 2),
+)
 KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted")
 # The share without an answer in 30000 requests each: (jerk limit, restarted, joints). A restart shortly before the end of a motion leaves a
 # short motion that may end within the table's row, and there the exact planner has to answer.
@@ -103,8 +115,7 @@ def read_cases():
                 found[word].append([float(x) for x in numbers])
             joints, wrong = [found[word] for word in ("request", "wrong")]
             answers = (Move * len(wrong))(*map(move, wrong)) if jerk else (Ramps * len(wrong))(*(Ramps(*x) for x in wrong))
-            reason = re.search(r"exact path (\d+)\]", line)
-            yield head[2], jerk, (Joint * len(joints))(*map(joint, joints)), answers, int(reason[1]) if reason else 0
+            yield head[2], jerk, (Joint * len(joints))(*map(joint, joints)), answers
 
 
 def ride(state, phases, t):
@@ -257,16 +268,16 @@ def main():
     failed = False
 
     cases = 0
-    for fault, jerk, joints, wrong, declined in read_cases():
+    for fault, jerk, joints, wrong in read_cases():
         cases += 1
         said = planner.judge(joints, wrong, jerk)
         if said >= 256 or not said & CLAUSE[fault]:
             failed = True
             print("a kept wrong answer is not refused for", fault, said, "case", cases)
         code, right = planner.plan(joints, jerk, raised=False)
-        if code != declined or (not code and planner.judge(joints, right, jerk)):
+        if code or planner.judge(joints, right, jerk):
             failed = True
-            print("no right answer to case", cases, "but", code, "where", declined, "is kept")
+            print("no right answer to case", cases, "but", code)
     print(cases, "kept wrong answers")
 
     # Where the ramp ends within the table's row, the contract refuses the detour of 5 s. Beside it the raise that avoids the detour is a "may":
@@ -277,6 +288,13 @@ def main():
         if code or not answers[0].time < 1.001 or bad_answer(planner, joints, answers, False):
             failed = True
             print("a detour or a wrong answer where the target is", short, "before the end of a ramp of 1 s")
+
+    for what, time, asked in DETOURS:
+        joints = (Joint * len(asked))(*map(joint, asked))
+        code, answers = planner.plan(joints, True)
+        if code or not answers[0].time <= time * (1 + 2.0 ** -38) + 2.0 ** -40 or bad_answer(planner, joints, answers, True):
+            failed = True
+            print("a detour or no right answer for", what)
 
     for jerk in (True, False):
         for kind in KINDS:

@@ -205,23 +205,36 @@ pub fn words_of_level(v: &View, y: f64, at_gap: bool, time: Pair) -> Row {
     Row { p: added(time, -2.0 * y).high * 0.5, z: y, h: 0.0, k: 0.0, c: 0.0 }
 }
 
-/// One step nearer to the root in twice the digits, where the slope is too small for doubles.
+/// The root as a double tells it, by steps in twice the digits: where another root is near, the slope is too small for doubles.
 #[inline(never)]
 pub fn closer(s: &Sums, v: &View, root: &Root) -> Root
     requires { specs.Seen s.now v.now }
 {
-    let x = root.x;
-    if !fair(x) {
-        return *root;
+    let mut x = root.x;
+    let mut last = f64::INFINITY;
+    for _ in 0..8 {
+        if !fair(x) {
+            break;
+        }
+        let at = if root.kind == FREE {
+            at_free(s, v, x)
+        } else if root.kind == HELD {
+            at_held(s, v, x)
+        } else if root.kind == BOTH {
+            at_both(s, v, x)
+        } else {
+            break;
+        };
+        let next = newton(x, &at);
+        let step = (next - x).abs();
+        // The last number is reached, or the steps go nowhere.
+        if !(step < 0.5 * last) {
+            break;
+        }
+        (x, last) = (next, step);
+        if step <= 1e-15 * x.abs() {
+            break;
+        }
     }
-    let at = if root.kind == FREE {
-        at_free(s, v, x)
-    } else if root.kind == HELD {
-        at_held(s, v, x)
-    } else if root.kind == BOTH {
-        at_both(s, v, x)
-    } else {
-        return *root;
-    };
-    Root { kind: root.kind, x: newton(x, &at) }
+    Root { kind: root.kind, x }
 }

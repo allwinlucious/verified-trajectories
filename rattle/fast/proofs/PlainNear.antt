@@ -1,0 +1,359 @@
+-- The numbers behind the test whether a shorter motion ends near the target: each is as near as its roundings.
+from RattleGenerated.Prelude use ThisTarget
+mod PlainNear ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    plain_near-beyond-multiply-requires-goal, plain_near-beyond-returns-clause-beyond-goal, plain_near-beyond-subtract-requires-goal,
+    plain_near-beyond-times-requires-goal, plain_near-beyond-twofold-requires-goal,
+    plain_near-reach-by-else-rest-le-requires-goal, plain_near-reach-by-requires-goal, plain_near-reach-minus-rest-requires-goal,
+    plain_near-reach-returns-clause-reaches-goal,
+    plain_near-rooms-by-2-requires-goal, plain_near-rooms-by-3-requires-goal, plain_near-rooms-by-requires-goal, plain_near-rooms-returns-clause-rooms-goal
+from Rattle.fast.crate.proofs.PlainAccept use turned, upto, without
+from Rattle.fast.crate.proofs.PlainBase use Word, bits, both, less, most, not_most, plain, sizes, u
+from Rattle.fast.crate.proofs.PlainFaults use fixed, one_of, scaled, scaled_low, top_sizes
+from Rattle.fast.crate.proofs.PlainSide use bounds, grown, times
+from Rattle.fast.crate.proofs.PlainWords use difference_size, shrunk, size_product, sum_size
+from Rattle.fast.specs.Plain use Plain-Beyond, Plain-Reach, Plain-Rooms, Sane, Sizes, fast, request
+from Rattle.fast.specs.PlainClause use larger
+from Rattle.fast.types use plain_check-Plain
+from Rattle.pairs.specs use HasProduct, Lossless, Normal, Once, OneOf, Pair, Rounds, Upto, Within, exact, part, power, size
+from Rattle.position_jerk_general.specs.Lemmas.Radical use which
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, false, true
+from native.Rat use leb→≤, ≤→leb
+from reals.Rational.Rat use computes, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from RattleTriples.Tests use T
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Numbers
+
+to_path : (b : Bool) → T b → b ≡ true
+to_path true h = refl
+to_path false h = absurd h
+
+pub larger_is : (x y z : ℚ) → (z ≡ x) ⊎ (z ≡ y) → x ≤ z → y ≤ z → z ≡ larger x y
+larger_is x y z one xz yz = go (leb x y) refl
+  where
+    go : (b : Bool) → leb x y ≡ b → z ≡ cond b y x
+    go true is =
+        let xy : x ≤ y = leb→≤ x y (subst T (sym is) tt) in
+        elim one [ inl it ↦ ≤_antisymm _ _ (lin (it & xy) (reify atom) unfold follows in tt) yz | inr it ↦ it ]
+    go false is =
+        let yx : y ≤ x = elim (≤_dec x y) [
+          | inl it ↦ absurd (subst T (sym (to_path _ (≤→leb x y it)) ∙ is) tt)
+          | inr it ↦ lin it (reify atom) unfold follows in tt
+        ] in
+        elim one [ inl it ↦ it | inr it ↦ ≤_antisymm _ _ (lin (it & yx) (reify atom) unfold follows in tt) xz ]
+
+pub larger_top : (x y z : ℚ) → x ≤ z → y ≤ z → larger x y ≤ z
+larger_top x y z xz yz = go (leb x y)
+  where
+    go : (b : Bool) → cond b y x ≤ z
+    go true = yz
+    go false = xz
+
+pub sides : (r x e : ℚ) → size (r - x) ≤ e → (x - e ≤ r) × (r ≤ x + e)
+sides r x e near = (lin (near & sizes (r - x)) (reify atom) unfold follows in tt, lin (near & sizes (r - x)) (reify atom) unfold follows in tt)
+
+-- A constant times a number, rounded.
+pub constant : {c x r : Float} (K : ℚ) → val c ≡ K → Rounds (val c * val x) r → size (val r - K * val x) ≤ u * size (K * val x) + part 1075
+constant {c} {x} {r} K is (_, near) = subst (λ z. size (val r - z * val x) ≤ u * size (z * val x) + part 1075) is near
+
+-- The larger of the speeds at the ends, as the program takes it.
+pub record Most (p : plain_check-Plain) (m : Float) : Type 0 where
+  pub has : Sizes m
+  pub is : val m ≡ fast p
+  pub nonneg : 𝟘 ≤ val m
+  pub first : size (val p.v0) ≤ fast p
+  pub last : size (val p.vf) ≤ fast p
+  pub top : fast p ≤ val p.top
+  pub limit : (part 20 ≤ val p.top) × (val p.top ≤ power 30)
+
+pub fastest : (p : plain_check-Plain) → Sane p → (a b m : Float) → IsFinite a × (val a ≡ size (val p.v0)) → IsFinite b × (val b ≡ size (val p.vf))
+    → OneOf a b m → (val a ≤ val m) × (val b ≤ val m) → Most p m
+fastest p S a b m A B one more =
+    let is : val m ≡ fast p = larger_is (size (val p.v0)) (size (val p.vf)) (val m) (elim one [ inl it ↦ inl (ap val it ∙ A.1) | inr it ↦ inr (ap val it ∙ B.1) ])
+        (lin (A.1 & more.0) (reify atom) unfold follows in tt) (lin (B.1 & more.1) (reify atom) unfold follows in tt) in
+    record {
+      has = one_of Sizes one (without a (S.0.0, S.1.2) A) (without b (S.0.1, S.1.3) B);
+      is = is;
+      nonneg = lin (A.1 & more.0 & sizes (val p.v0)) (reify atom) unfold follows in tt;
+      first = lin (A.1 & more.0 & is) (reify atom) unfold follows in tt;
+      last = lin (B.1 & more.1 & is) (reify atom) unfold follows in tt;
+      top = lin (is & one_of (λ z. val z ≤ val p.top) one (lin (A.1 & S.2) (reify atom) unfold follows in tt) (lin (B.1 & S.3) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt;
+      limit = S.1.0;
+    }
+
+-- ---- What a shorter motion may miss
+
+abbrev speed_unit : Float
+speed_unit = bits 4375247044432887808
+
+abbrev place_unit : Float
+place_unit = bits 4384254243687628800
+
+abbrev limit_unit : Float
+limit_unit = bits 4379750644060258304
+
+abbrev over_one : ℚ
+over_one = (nat 1 + part 21) * (nat 1 + part 40)
+
+speed_unit_is : (nat 3 * u * over_one ≤ val speed_unit) × (val speed_unit ≤ (7 // 2) * u)
+speed_unit_is = (unfold val computes in tt, unfold val computes in tt)
+
+place_unit_is : (nat 12 * u * over_one ≤ val place_unit) × (val place_unit ≤ (25 // 2) * u)
+place_unit_is = (unfold val computes in tt, unfold val computes in tt)
+
+limit_unit_is : (nat 6 * u * over_one ≤ val limit_unit) × (val limit_unit ≤ nat 7 * u)
+limit_unit_is = (unfold val computes in tt, unfold val computes in tt)
+
+speed_sizes : Sizes speed_unit
+speed_sizes = fixed speed_unit tt (lin speed_unit_is.0 (reify atom) unfold follows in tt) (lin speed_unit_is.1 (reify atom) unfold follows in tt)
+
+place_sizes : Sizes place_unit
+place_sizes = fixed place_unit tt (lin place_unit_is.0 (reify atom) unfold follows in tt) (lin place_unit_is.1 (reify atom) unfold follows in tt)
+
+limit_sizes : Sizes limit_unit
+limit_sizes = fixed limit_unit tt (lin limit_unit_is.0 (reify atom) unfold follows in tt) (lin limit_unit_is.1 (reify atom) unfold follows in tt)
+
+pub plain_near-rooms-by-requires {𝓁} : plain_near-rooms-by-requires-goal {𝓁}
+plain_near-rooms-by-requires k =
+    let m = fastest k.args.p.now k.requires _ _ _ k.size.ensures.number k.size-2.ensures.number k.larger-most.ensures.one k.larger-most.ensures.most in
+    (size_product speed_sizes m.has).0
+
+pub plain_near-rooms-by-2-requires {𝓁} : plain_near-rooms-by-2-requires-goal {𝓁}
+plain_near-rooms-by-2-requires k =
+    let m = fastest k.args.p.now k.requires _ _ _ k.size.ensures.number k.size-2.ensures.number k.larger-most.ensures.one k.larger-most.ensures.most in
+    (size_product place_sizes m.has).0
+
+pub plain_near-rooms-by-3-requires {𝓁} : plain_near-rooms-by-3-requires-goal {𝓁}
+plain_near-rooms-by-3-requires k = (size_product limit_sizes (top_sizes k.args.p.now k.requires)).0
+
+pub plain_near-rooms-returns-clause-rooms {𝓁} : plain_near-rooms-returns-clause-rooms-goal {𝓁}
+plain_near-rooms-returns-clause-rooms k =
+    let p = k.args.p.now in
+    let m = fastest p k.requires _ _ _ k.size.ensures.number k.size-2.ensures.number k.larger-most.ensures.one k.larger-most.ensures.most in
+    let M = k.larger-most.result in
+    let tops = top_sizes p k.requires in
+    let top0 : 𝟘 ≤ val p.top = lin m.limit.0 (reify atom) unfold follows in tt in
+    let low = scaled_low speed_unit M k.by.result (nat 3 * u * over_one) speed_sizes m.has m.nonneg (lin tt (reify atom) unfold follows in tt) speed_unit_is.0 k.by.ensures.near in
+    let high = scaled speed_unit M k.by.result ((7 // 2) * u) speed_sizes m.has m.nonneg (lin speed_unit_is.0 (reify atom) unfold follows in tt) speed_unit_is.1 k.by.ensures.near in
+    let low2 = scaled_low place_unit M k.by-2.result (nat 12 * u * over_one) place_sizes m.has m.nonneg (lin tt (reify atom) unfold follows in tt) place_unit_is.0 k.by-2.ensures.near in
+    let high2 = scaled place_unit M k.by-2.result ((25 // 2) * u) place_sizes m.has m.nonneg (lin place_unit_is.0 (reify atom) unfold follows in tt) place_unit_is.1 k.by-2.ensures.near in
+    let low3 = scaled_low limit_unit p.top k.by-3.result (nat 6 * u * over_one) limit_sizes tops top0 (lin tt (reify atom) unfold follows in tt) limit_unit_is.0 k.by-3.ensures.near in
+    let facts = m.is & m.nonneg in
+    let first : nat 12 * (u * (nat 1 + part 21)) * fast p ≤ val k.by-2.result = lin (low2 & facts) (reify atom) unfold follows in tt in
+    let second : nat 6 * (u * (nat 1 + part 21)) * val p.top ≤ val k.by-3.result = lin (low3 & top0) (reify atom) unfold follows in tt in
+    (k.by.ensures.close.0, one_of IsFinite k.smaller.ensures.one k.by-2.ensures.close.0 k.by-3.ensures.close.0, lin (low & facts) (reify atom) unfold follows in tt, lin (high & facts) (reify atom) unfold follows in tt,
+      elim k.smaller.ensures.one [
+        | inl is ↦ inl (lin (first & ap val is) (reify atom) unfold follows in tt)
+        | inr is ↦ inr (lin (second & ap val is) (reify atom) unfold follows in tt)
+      ],
+      one_of (λ z. 𝟘 ≤ val z) k.smaller.ensures.one (lin (first & facts) (reify atom) unfold follows in tt) (lin (second & top0) (reify atom) unfold follows in tt),
+      lin (k.smaller.ensures.least.0 & high2 & facts) (reify atom) unfold follows in tt)
+
+-- ---- The longest time in question
+
+abbrev early : Float
+early = bits 4427038425115262976
+
+abbrev nought : Float
+nought = bits 4332462841530417152
+
+abbrev share : Float
+share = bits 4607182418799984768
+
+early_is : (part 40 - part 60 - part 90 ≤ val early) × (val early ≤ part 40 - part 60 + part 90)
+early_is = (unfold val computes in tt, unfold val computes in tt)
+
+nought_is : (part 61 ≤ val nought) × (val nought ≤ part 61)
+nought_is = (unfold val computes in tt, unfold val computes in tt)
+
+share_is : (nat 1 - part 38 + part 48 ≤ val share) × (val share ≤ nat 1)
+share_is = (unfold val computes in tt, unfold val computes in tt)
+
+pub plain_near-reach-minus-rest-requires {𝓁} : plain_near-reach-minus-rest-requires-goal {𝓁}
+plain_near-reach-minus-rest-requires k =
+    let (T, low, high) = k.requires.1 in
+    ((T, lin (plain _ low & high) (reify atom) unfold follows in tt), (tt, lin (plain (val early) (lin early_is.0 (reify atom) unfold follows in tt) & early_is.1) (reify atom) unfold follows in tt))
+
+-- What is left of a time t that is not over early.
+record Rest (t r : ℚ) : Type 0 where
+  low : part 62 ≤ r
+  high : r ≤ power 14
+  near : (nat 1 - u) * (t - part 40) ≤ r
+
+rest : (t c r : ℚ) → 𝟘 ≤ t → t ≤ power 13 → c ≤ part 40 → 𝟘 ≤ c → size (r - (t - c)) ≤ u * size (t - c) → part 61 ≤ r → Rest t r
+rest t c r t0 t1 c1 c0 near low =
+    let past : 𝟘 ≤ t - c = elim (≤_dec 𝟘 (t - c)) [
+      | inl it ↦ it
+      | inr it ↦
+          let under : t - c ≤ 𝟘 = lin it (reify atom) unfold follows in tt in
+          let turn : size (t - c) ≡ neg (t - c) = sym (O.abs-neg ℚ_algebra (t - c)) ∙ plain (neg (t - c)) (lin under (reify atom) unfold follows in tt) in
+          absurd (it (lin (near & turn & sizes (r - (t - c)) & low & under) (reify atom) unfold follows in tt))
+    ] in
+    let is = plain (t - c) past in
+    record {
+      low = lin low (reify atom) unfold follows in tt;
+      high = lin (near & is & sizes (r - (t - c)) & t1 & c0) (reify atom) unfold follows in tt;
+      near = lin (near & is & sizes (r - (t - c)) & c1) (reify atom) unfold follows in tt;
+    }
+
+pub plain_near-reach-by-requires {𝓁} : plain_near-reach-by-requires-goal {𝓁}
+plain_near-reach-by-requires k =
+    let (_, t0, t1) = k.requires.1 in
+    let R = k.minus-rest.result in
+    let low = not_most R nought k.minus-rest.ensures.near.0 tt k.if-rest-le.is in
+    let r = rest (val k.args.time) (val early) (val R) t0 t1 (lin early_is.1 (reify atom) unfold follows in tt) (lin early_is.0 (reify atom) unfold follows in tt) k.minus-rest.ensures.near.1 (lin (low & nought_is.0) (reify atom) unfold follows in tt) in
+    (k.minus-rest.ensures.near.0, tt, lin (times (val R) (val share) (power 14) (nat 1) (lin (plain (val R) (lin r.low (reify atom) unfold follows in tt) & r.high) (reify atom) unfold follows in tt) (lin (plain (val share) (lin share_is.0 (reify atom) unfold follows in tt) & share_is.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+
+-- The time in question from what is left: g is that times the share, w that times the acceleration.
+record Reached (a t g w : ℚ) : Type 0 where
+  some : part 64 ≤ g
+  top : g ≤ power 15
+  low : part 100 ≤ w
+  high : w ≤ power 45
+  covers : a * (t - part 40) ≤ (nat 1 + part 38) * w
+
+lossless : (x y : Float) → part 968 ≤ val x * val y → Lossless x y
+lossless x y some = inr (lin (some & sizes (val x * val y)) (reify atom) unfold follows in tt)
+
+shared : (t r s g : ℚ) → Rest t r → nat 1 - part 38 + part 48 ≤ s → s ≤ nat 1 → size (g - r * s) ≤ u * size (r * s)
+    → (part 64 ≤ g) × (g ≤ nat 3 * power 13) × ((nat 1 - u) * ((nat 1 - part 38 + part 48) * r) ≤ g)
+shared t r s g R s0 s1 near =
+    let r0 : 𝟘 ≤ r = lin R.low (reify atom) unfold follows in tt in
+    let low = r0 ✕ s0 in
+    let high = r0 ✕ s1 in
+    let is = plain (r * s) (lin (low & r0) (reify atom) unfold follows in tt) in
+    let facts = near & is & sizes (g - r * s) & low & high & R.low & R.high in
+    (lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt)
+
+pub plain_near-reach-by-else-rest-le-requires {𝓁} : plain_near-reach-by-else-rest-le-requires-goal {𝓁}
+plain_near-reach-by-else-rest-le-requires k =
+    let (_, t0, t1) = k.requires.1 in
+    let S = k.requires.0 in
+    let R = k.minus-rest.result in
+    let low = not_most R nought k.minus-rest.ensures.near.0 tt k.if-rest-le.is in
+    let r = rest (val k.args.time) (val early) (val R) t0 t1 (lin early_is.1 (reify atom) unfold follows in tt) (lin early_is.0 (reify atom) unfold follows in tt) k.minus-rest.ensures.near.1 (lin (low & nought_is.0) (reify atom) unfold follows in tt) in
+    let r0 : 𝟘 ≤ val R = lin r.low (reify atom) unfold follows in tt in
+    let n = k.by.ensures.near (lossless R share (lin (r0 ✕ share_is.0 & r.low) (reify atom) unfold follows in tt)) in
+    let g = shared _ _ _ _ r share_is.0 share_is.1 n.1 in
+    (S.0.3, n.0, lin (times (val k.args.p.now.a) (val k.by.result) (power 30) (nat 3 * power 13) (lin (plain (val k.args.p.now.a) (lin S.1.1.0 (reify atom) unfold follows in tt) & S.1.1.1) (reify atom) unfold follows in tt) (lin (plain (val k.by.result) (lin g.0 (reify atom) unfold follows in tt) & g.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+
+pub plain_near-reach-returns-clause-reaches {𝓁} : plain_near-reach-returns-clause-reaches-goal {𝓁}
+plain_near-reach-returns-clause-reaches k =
+    let (_, t0, t1) = k.requires.1 in
+    let S = k.requires.0 in
+    let R = k.minus-rest.result in
+    let near = k.minus-rest.ensures.near.1 in
+    let t = val k.args.time in
+    elim k.if-rest-le.branch [
+      | inl way ↦
+          let small = most R nought k.minus-rest.ensures.near.0 tt way.if-rest-le.is in
+          let past : t ≤ part 40 = elim (≤_dec (t - val early) 𝟘) [
+            | inl it ↦ lin (it & early_is.1) (reify atom) unfold follows in tt
+            | inr it ↦
+                let is = plain (t - val early) (lin it (reify atom) unfold follows in tt) in
+                lin (near & is & sizes (val R - (t - val early)) & small & nought_is.1 & early_is.1) (reify atom) unfold follows in tt
+          ] in
+          rw way.value-is (inl ((unfold val computes in refl), tt, past))
+      | inr way ↦
+          let low = not_most R nought k.minus-rest.ensures.near.0 tt way.if-rest-le.is in
+          let r = rest t (val early) (val R) t0 t1 (lin early_is.1 (reify atom) unfold follows in tt) (lin early_is.0 (reify atom) unfold follows in tt) near (lin (low & nought_is.0) (reify atom) unfold follows in tt) in
+          let r0 : 𝟘 ≤ val R = lin r.low (reify atom) unfold follows in tt in
+          let n = way.by.ensures.near (lossless R share (lin (r0 ✕ share_is.0 & r.low) (reify atom) unfold follows in tt)) in
+          let g = shared _ _ _ _ r share_is.0 share_is.1 n.1 in
+          let a = val k.args.p.now.a in
+          let (a_low, a_high) = S.1.1 in
+          let a0 : 𝟘 ≤ a = lin a_low (reify atom) unfold follows in tt in
+          let g0 : 𝟘 ≤ val way.by.result = lin g.0 (reify atom) unfold follows in tt in
+          let some : part 84 ≤ a * val way.by.result = lin (g0 ✕ a_low & g.0) (reify atom) unfold follows in tt in
+          let w = way.by-else-rest-le.ensures.near (lossless k.args.p.now.a way.by.result (lin some (reify atom) unfold follows in tt)) in
+          let facts = w.1 & plain (a * val way.by.result) (lin some (reify atom) unfold follows in tt) & sizes (val way.by-else-rest-le.result - a * val way.by.result) in
+          let chain : (nat 1 - u) * ((nat 1 - part 38 + part 48) * ((nat 1 - u) * (a * (t - part 40)))) ≤ a * val way.by.result = lin (a0 ✕ g.2 & a0 ✕ r.near) (reify atom) unfold follows in tt in
+          let more : a * (t - part 40) ≤ (nat 1 + part 38) * val way.by-else-rest-le.result = elim (≤_dec 𝟘 (a * (t - part 40))) [
+            | inl it ↦ lin (facts & chain & it) (reify atom) unfold follows in tt
+            | inr it ↦ lin (facts & some & it) (reify atom) unfold follows in tt
+          ] in
+          rw way.value-is (inr (w.0, lin (facts & some) (reify atom) unfold follows in tt, lin (facts & g0 ✕ a_high & g.1) (reify atom) unfold follows in tt, more))
+    ]
+
+-- ---- How far the target is past the ramp
+
+abbrev pub c4 : Float
+c4 = bits 4616189618054758400
+
+pub four : val c4 ≡ nat 4
+four = unfold val computes in refl
+
+-- y is the way that is meant and z its pair, x the ramp times the speeds at the ends.
+beyond_near : (y z t x m f : ℚ) → size (z - y) ≤ part 99 * size y + part 1000 → size (t - z * nat 4) ≤ part 100 * size (z * nat 4) + part 1000
+    → size (m - x) ≤ part 100 * size x + part 1000 → size (f - (t + neg (m + m))) ≤ part 100 * (size t + size (neg (m + m)))
+    → size (f - (nat 4 * y - nat 2 * x)) ≤ part 97 * (nat 4 * size y + nat 2 * size x) + part 990
+beyond_near y z t x m f zn tn mn fn =
+    let z1 = grown z y _ zn in
+    let four_z : size (z * nat 4) ≤ nat 4 * size z = both _ _ (lin (sizes z) (reify atom) unfold follows in tt) (lin (sizes z) (reify atom) unfold follows in tt) in
+    let t1 = grown t (z * nat 4) _ tn in
+    let m1 = grown m x _ mn in
+    let mm : size (neg (m + m)) ≤ nat 2 * size m = both _ _ (lin (sizes m) (reify atom) unfold follows in tt) (lin (sizes m) (reify atom) unfold follows in tt) in
+    let facts = zn & tn & mn & fn & z1 & four_z & t1 & m1 & mm & sizes (z - y) & sizes (t - z * nat 4) & sizes (m - x) & sizes (f - (t + neg (m + m))) & sizes y & sizes x in
+    both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt)
+
+-- The sizes of the terms.
+record Terms (p : plain_check-Plain) (r e : Pair) (t m : Pair) : Type 0 where
+  way : size (exact p.ad) ≤ power 233
+  times_top : size (exact t) ≤ power 240
+  near : size (exact t - exact p.ad * nat 4) ≤ part 100 * size (exact p.ad * nat 4) + part 1000
+  product : size (exact r * exact e) ≤ power 64
+  multiply_top : size (exact m) ≤ power 66
+
+terms : (p : plain_check-Plain) → Sane p → (r e t m : Pair) → size (exact r) ≤ power 32 → size (exact e) ≤ power 32
+    → size (exact t - exact p.ad * val c4) ≤ part 100 * size (exact p.ad * val c4) + part 1000
+    → size (exact m - exact r * exact e) ≤ part 100 * size (exact r * exact e) + part 1000 → Terms p r e t m
+terms p S r e t m r1 e1 tn mn =
+    let way : size (exact p.ad) ≤ power 233 = lin (grown _ _ _ S.5.1 & (bounds p S).way_top) (reify atom) unfold follows in tt in
+    let near = subst (λ z. size (exact t - exact p.ad * z) ≤ part 100 * size (exact p.ad * z) + part 1000) four tn in
+    let whole : size (exact p.ad * nat 4) ≤ nat 4 * size (exact p.ad) = both _ _ (lin (sizes (exact p.ad)) (reify atom) unfold follows in tt) (lin (sizes (exact p.ad)) (reify atom) unfold follows in tt) in
+    let product : size (exact r * exact e) ≤ power 64 = lin (times _ _ _ _ r1 e1) (reify atom) unfold follows in tt in
+    record {
+      way = way; near = near; product = product;
+      times_top = lin (grown _ _ _ near & whole & way) (reify atom) unfold follows in tt;
+      multiply_top = lin (grown _ _ _ mn & product) (reify atom) unfold follows in tt;
+    }
+
+pub plain_near-beyond-times-requires {𝓁} : plain_near-beyond-times-requires-goal {𝓁}
+plain_near-beyond-times-requires k =
+    let S = k.requires.0 in
+    ((S.5.0, lin (grown _ _ _ S.5.1 & (bounds k.args.p.now S).way_top) (reify atom) unfold follows in tt), (tt, lin (ap size four & plain (nat 4) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
+
+pub plain_near-beyond-multiply-requires {𝓁} : plain_near-beyond-multiply-requires-goal {𝓁}
+plain_near-beyond-multiply-requires k =
+    let (_, (R, r1), (E, e1)) = k.requires in
+    ((R, lin r1 (reify atom) unfold follows in tt), (E, lin e1 (reify atom) unfold follows in tt))
+
+pub plain_near-beyond-twofold-requires {𝓁} : plain_near-beyond-twofold-requires-goal {𝓁}
+plain_near-beyond-twofold-requires k =
+    let (S, (R, r1), (E, e1)) = k.requires in
+    let t = terms k.args.p.now S k.args.ramp k.args.ends k.times.result k.multiply.result r1 e1 k.times.ensures.near.1 k.multiply.ensures.near.1 in
+    (k.multiply.ensures.near.0, lin t.multiply_top (reify atom) unfold follows in tt)
+
+pub plain_near-beyond-subtract-requires {𝓁} : plain_near-beyond-subtract-requires-goal {𝓁}
+plain_near-beyond-subtract-requires k =
+    let (S, (R, r1), (E, e1)) = k.requires in
+    let t = terms k.args.p.now S k.args.ramp k.args.ends k.times.result k.multiply.result r1 e1 k.times.ensures.near.1 k.multiply.ensures.near.1 in
+    ((k.times.ensures.near.0, lin t.times_top (reify atom) unfold follows in tt),
+      (k.twofold.ensures.number.0, lin (ap size k.twofold.ensures.number.1 & sum_size _ _ _ _ t.multiply_top t.multiply_top) (reify atom) unfold follows in tt))
+
+pub plain_near-beyond-returns-clause-beyond {𝓁} : plain_near-beyond-returns-clause-beyond-goal {𝓁}
+plain_near-beyond-returns-clause-beyond k =
+    let (S, (R, r1), (E, e1)) = k.requires in
+    let t = terms k.args.p.now S k.args.ramp k.args.ends k.times.result k.multiply.result r1 e1 k.times.ensures.near.1 k.multiply.ensures.near.1 in
+    let near = subst (λ z. size (exact k.subtract.result - (exact k.times.result + neg z)) ≤ part 100 * (size (exact k.times.result) + size (neg z)))
+        k.twofold.ensures.number.1 k.subtract.ensures.near.1 in
+    (k.subtract.ensures.near.0, beyond_near _ (exact k.args.p.now.ad) (exact k.times.result) _ (exact k.multiply.result) _ S.5.1 t.near k.multiply.ensures.near.1 near)
