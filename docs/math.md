@@ -556,7 +556,9 @@ a factor of `1 + 2⁻¹⁰`; where there is none within 7000 s, every one that t
 control with finite limits on speed, acceleration and jerk, equal in both directions, the library first asks, with the test of the [search
 for the least time](#decide-exactly-round-once), whether any motion to the target under the limits raised by 1024 steps arrives within
 `1024/1025` of the time `T` that it has. If none does, the answer stands. The solver may answer a hair sooner than the least time, by its
-rounding, so the time asked for is longer by a share of `2⁻⁴⁰` and by `2⁻¹⁰⁰⁰/j`. The library solves again as before where
+rounding, so the time asked for is a little longer: `(1024/1025 · (1 + 2⁻⁴⁰) · T · j + 2⁻¹⁰⁰⁰) / j'`, with the jerk limit `j` as given and `j'`
+raised, the first factor rounded to a multiple of `2⁻⁶⁰`. Since `j'` is at most a share of `2⁻⁴²` above `j`, more than half of the `2⁻⁴⁰` is left.
+The library solves again as before where
 
 - there is no such motion under the limits as given within 7000 s, or the enclosures cannot tell;
 - the search for nearby ends, the one in floating point that the solver makes itself, names a motion of this chapter that ends within a
