@@ -1,4 +1,4 @@
-#![dialect(Rattle)]
+#![dialect(Rust)]
 
 // One joint by the planner in floating point (`rattle/fast`), which checks each of its answers once. It takes position control with a speed and
 // an acceleration limit. Velocity control under a jerk limit is the same problem without a jerk limit, one derivative lower. A missing limit is
@@ -13,6 +13,11 @@ use crate::input::{Control, Error, Input, Limits as Given};
 use crate::plan::INFINITY;
 use crate::reason::check;
 use crate::sample::Trajectory;
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Raise use Planned-even as Planned_even };
+ghost { from Rattle.motion.specs.Sides use sided as sided_as };
+ghost { from Rattle.motion.types use Position, Velocity };
 
 const ONE: u64 = 4607182418800017408;
 // The largest number below 1e9.
@@ -218,7 +223,13 @@ fn smoothly(input: &Input, start: &State, target: &State, limits: &Limits) -> Re
 }
 
 // Position control under a jerk limit.
-pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
+#[total]
+pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires asked { (input.now.control ≡ Position) × (to_bits input.now.limits.j_max ≢ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
+    requires even { sided_as input.now ≡ false }
+    ensures planned { Planned_even input.now result }
+{
     let (from, to) = placed(input.current.p, input.target.p);
     let start = State { p: from, v: sized(input.current.v), a: sized(input.current.a) };
     let target = State { p: to, v: sized(input.target.v), a: sized(input.target.a) };
@@ -241,8 +252,8 @@ pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
     let turn = turning(&start, &target, j);
     // In the units given first, then in units of the size of the motion, where sums of small numbers are not lost next to the smallest limit.
     let mut unit = 1.0;
-    let mut finer = 0;
-    let mut left = 2;
+    let mut finer: u32 = 0;
+    let mut left: u32 = 2;
     let mut spare = None;
     loop {
         let tried = t;
@@ -368,7 +379,7 @@ fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Resu
         }
     }
     let mut t = guessed(start, target, &Given { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 });
-    let mut left = 2;
+    let mut left: u32 = 2;
     let mut spare = None;
     loop {
         let top = instead(v, reach(start.v, target.v, a, t));
@@ -393,7 +404,13 @@ fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Resu
 }
 
 // Position control without a jerk limit.
-pub(crate) fn plain(input: &Input) -> Result<Trajectory, Error> {
+#[total]
+pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires asked { (input.now.control ≡ Position) × (to_bits input.now.limits.j_max ≡ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
+    requires even { sided_as input.now ≡ false }
+    ensures planned { Planned_even input.now result }
+{
     let (from, to) = placed(input.current.p, input.target.p);
     let start = State { p: from, v: sized(input.current.v), a: 0.0 };
     let target = State { p: to, v: sized(input.target.v), a: input.target.a };
@@ -401,7 +418,13 @@ pub(crate) fn plain(input: &Input) -> Result<Trajectory, Error> {
 }
 
 // Velocity control under a jerk limit: the speed is the place, the acceleration the speed, and the jerk limit the acceleration limit.
-pub(crate) fn velocity(input: &Input) -> Result<Trajectory, Error> {
+#[total]
+pub(crate) fn velocity<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires asked { (input.now.control ≡ Velocity) × (to_bits input.now.limits.j_max ≢ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
+    requires even { sided_as input.now ≡ false }
+    ensures planned { Planned_even input.now result }
+{
     if !input.current.p.is_finite() {
         return Err(Error::InvalidInput);
     }

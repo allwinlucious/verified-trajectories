@@ -172,6 +172,73 @@ pub(crate) fn velocity_plain<level l>(input: &Input) -> Result<Trajectory, Error
     }
 }
 
+// Velocity control to a speed under a jerk limit, for a stop from outside the limits, whose steps are counted. `tried` and `work` grow as in
+// `fastest_counted` of velocity_state.
+#[total]
+pub(crate) fn velocity_jerk_counted<level l>(input: &Input, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { tried.old ≤ 1000 }
+    ensures row { specs.VelocityJerk input.now result }
+    ensures steps { tried.new ≤ tried.old + 837 }
+    ensures work { work.new ≤ work.old + 4243062 }
+    ensures single { specs.Zero (to_bits input.now.target.a) → (tried.new ≤ tried.old + 279) × (work.new ≤ work.old + 1396872) }
+    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
+    ensures tries { (q : _) → result ≡ Ok q → tried.old + 2 ≤ tried.new }
+    ensures onward { tried.old ≤ tried.new }
+{
+    let p0 = input.current.p.to_bits();
+    let v0 = input.current.v.to_bits();
+    let a0 = input.current.a.to_bits();
+    let vf = input.target.v.to_bits();
+    let af = input.target.a.to_bits();
+    let a = input.limits.a_max.to_bits();
+    let j = input.limits.j_max.to_bits();
+    if !finite(p0) || !limit_counted(a, work) || !within_counted(af, a, work) {
+        return Err(Error::InvalidInput);
+    }
+    let cap = relaxed_counted(a0, a, work);
+    match velocity_state::check::fastest_counted(v0, a0, vf, af, cap, j, tried, work) {
+        Ok(q) => {
+            let flip: u32 = if q.3 { 1 } else { 0 };
+            Ok(Trajectory {
+                row: 1, flip, p0, v0, a0, pf: 0, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
+            })
+        }
+        Err(velocity_state::check::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(velocity_state::check::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
+// The same from a start without an acceleration. Adds to `work` how many steps the exact numbers of the solver took.
+#[total]
+pub(crate) fn velocity_swept_counted<level l>(input: &Input, work: &mut u64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { specs.Unaccelerated input.now }
+    ensures row { specs.VelocitySwept input.now result }
+    ensures exact { result ≡ specs.swept input.now }
+    ensures steps { work.new ≤ work.old + 67994 }
+    ensures grows { work.old ≤ work.new }
+{
+    let p0 = input.current.p.to_bits();
+    if !finite(p0) {
+        return Err(Error::InvalidInput);
+    }
+    // The change of the velocity is position's distance, one derivative up.
+    let found = position::motion::between(input.current.v, input.target.v, input.limits.a_max, input.limits.j_max, work);
+    match found {
+        Ok(q) => {
+            let k = if input.target.v < input.current.v { -q.k } else { q.k };
+            Ok(Trajectory {
+                row: 6, flip: 0, p0, v0: input.current.v.to_bits(), a0: 0, pf: 0, vf: input.target.v.to_bits(),
+                af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
+                w0: q.r.to_bits(), w1: q.t.to_bits(), w2: k.to_bits(), w3: 0, w4: 0,
+            })
+        }
+        Err(position::motion::Error::InvalidInput) => Err(Error::InvalidInput),
+        Err(position::motion::Error::TrajectoryDuration) => Err(Error::TrajectoryDuration),
+    }
+}
+
 /// The fastest motion for this input, or why there is none. An answered motion, sampled at any time, stays within the limits
 /// and ends on the target (`Safe` in specs/Raise.antt). Where a start in motion misses a limit by its rounding, so that a target in
 /// motion could only be reached by a detour, the limits may be raised by a hair, a relative 2^-42 at most.

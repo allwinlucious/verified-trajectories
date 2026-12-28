@@ -657,6 +657,10 @@ jerk-ask i speed acc = record {
   v = value speed; a = value acc; j = value (to_bits i.limits.j_max);
 }
 
+-- The size of both positions together, of which the row for a target next to a jump allows a share.
+abbrev pub positions : input-Input → ℚ
+positions i = scale (to_bits i.current.p) (to_bits i.target.p)
+
 abbrev pub QuickJerk : input-Input → Result sample-Trajectory input-Error → Type 1
 QuickJerk i (Ok tr) =
     PositionJerkAsked i
@@ -664,7 +668,7 @@ QuickJerk i (Ok tr) =
        × ((down : Bool) × (p : ℕ) × (z : ℕ) × (h : ℕ) × (k : ℕ) × (c : ℕ)
           × (Finite (to_bits i.current.p) × Finite (to_bits i.target.p)
              × Admitted (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max))
-          × Right (scale (to_bits i.current.p) (to_bits i.target.p)) (jerk-ask i speed acc) (down, (p, z, h, k, c))
+          × Right (positions i) (jerk-ask i speed acc) (down, (p, z, h, k, c))
           × Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
               (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c))
 QuickJerk i (Err _) = Lift ⊥
@@ -696,80 +700,6 @@ QuickPlain i (Ok tr) =
            (to_bits i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0 0)
 QuickPlain i (Err _) = Lift ⊥
 
--- Where the check has no answer, the single ramp and the shortest motion of all are tried exactly, before the solvers answer: Shortest.antt says
--- when they end at the target. No motion to the target's speed and acceleration, wherever it ends, is shorter than such an answer.
-abbrev pub positions : input-Input → ℚ
-positions i = scale (to_bits i.current.p) (to_bits i.target.p)
-
--- The time of the ramp, seen in the direction in which it goes.
-abbrev pub ramp-time : input-Input → Bool → ℕ
-ramp-time i down =
-    ramp-word (signed down (value (to_bits i.current.v))) (signed down (value (to_bits i.target.v))) (value (to_bits i.limits.a_max))
-
-abbrev pub Ramp-lands : input-Input → ℕ → Bool → Type 0
-Ramp-lands i cap down =
-    Ramp-ends (signed down (displacement i)) (positions i) (signed down (value (to_bits i.current.v)))
-        (signed down (value (to_bits i.target.v))) (value cap) (value (to_bits i.limits.a_max)) (value (ramp-time i down))
-
-abbrev pub RampPlain : input-Input → Result sample-Trajectory input-Error → Type 1
-RampPlain i (Ok tr) =
-    (cap : ℕ) × PositionAsked i cap
-    × ((down : Bool) × (ramp-time i down < 2 ^ 63) × Ramp-lands i cap down
-       × ((T : ℝ) × Plain-Soonest (plain-ask i cap) T × About (part 52) T (value (ramp-time i down)))
-       × Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
-           (to_bits i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) (ramp-time i down) 0 0 0 0)
-RampPlain i (Err _) = Lift ⊥
-
--- The words p and h of the motion that turns once.
-abbrev pub Turned-at : input-Input → ℕ → ℕ → Bool → ℕ → ℕ → Type 0
-Turned-at i speed acc down p h =
-    let e = faced down (jerk-ask i speed acc) in
-    (p < 2 ^ 63) × (h < 2 ^ 63) × Turn-ends e.d (positions i) e.u e.b e.w e.f e.v acc e.j p h
-
--- The words p, z and h of the single ramp where that ends at the target, and else of the motion that turns once, which can take far longer
--- than a ramp next to it.
-abbrev pub Chosen : input-Input → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → Type 0
-Chosen i speed acc down p z h =
-    let af = to_bits i.target.a in
-    let q = jerk-ask i speed acc in
-    (z ≡ cond down af (turned-sign af))
-    × (((p ≡ cond down (turned-sign af) af) × (h ≡ 0) × Single (positions i) (faced down q))
-       ⊎ (Lone (positions i) q × Turned-at i speed acc down p h))
-
-abbrev pub RampJerk : input-Input → Result sample-Trajectory input-Error → Type 1
-RampJerk i (Ok tr) =
-    PositionJerkAsked i
-    × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc
-       × ((down : Bool) × (p : ℕ) × (z : ℕ) × (h : ℕ) × (k : ℕ) × (c : ℕ)
-          × (Finite (to_bits i.current.p) × Finite (to_bits i.target.p)
-             × Admitted (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max))
-          × Motion-safe (real (displacement i)) (real (value (to_bits i.current.v))) (real (value (to_bits i.current.a)))
-              (real (value (to_bits i.target.v))) (real (value (to_bits i.target.a))) (real (value speed)) (real (value acc))
-              (real (value (to_bits i.limits.j_max))) (down, (p, z, h, k, c))
-          × Shorter (positions i) (jerk-ask i speed acc) (down, (p, z, h, k, c))
-          × Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
-              (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c))
-RampJerk i (Err _) = Lift ⊥
-
--- Neither of the two ends at the target, in any direction, or the request is refused.
-abbrev pub PassedPlain : input-Input → Type 0
-PassedPlain i =
-    ((cap : ℕ) → Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap → ¬ (PositionAsked i cap))
-    ⊎ ((cap : ℕ) × PositionAsked i cap × ((down : Bool) → ¬ (Ramp-lands i cap down)))
-
-abbrev pub Turn-lands : input-Input → ℕ → ℕ → Bool → Type 0
-Turn-lands i speed acc down =
-    Single (positions i) (faced down (jerk-ask i speed acc)) ⊎ Turn (positions i) acc (faced down (jerk-ask i speed acc))
-
-abbrev pub PassedJerk : input-Input → Type 0
-PassedJerk i =
-    (¬ (PositionJerkAsked i))
-    ⊎ (PositionJerkAsked i
-       × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc
-          × ((¬ (Finite (to_bits i.current.p) × Finite (to_bits i.target.p)
-               × Admitted (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max)))
-             ⊎ ((down : Bool) → ¬ (Turn-lands i speed acc down)))))
-
 -- ---- What `plan` answers. The control and the jerk limit choose the contract; where a
 -- special solver covers the input, or the check of the planner in floating point takes it, that answer is one of the alternatives.
 
@@ -799,25 +729,8 @@ OverRest i r =
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r = VelocityPlain i r
 PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwept i r)
-PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (◌⊎◌ {1, 1} (OverTrapezoid i r) (◌⊎◌ {1, 1} (QuickPlain i r) (RampPlain i r)))
-PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (◌⊎◌ {1, 1} (QuickJerk i r) (RampJerk i r)))
-
--- An answer of the planner in floating point that is the shortest motion of all itself.
-abbrev pub SoonPlain : input-Input → Result sample-Trajectory input-Error → Type 1
-SoonPlain i (Ok tr) =
-    (cap : ℕ) × PositionAsked i cap
-    × ((q : plain_check-Ramps) × (down : Bool) × (T (fits binary64 q.t1) × T (fits binary64 q.t2) × T (fits binary64 q.t3))
-       × Plain-Right (plain-ask i cap) down q × Plain-Brief (plain-ask i cap) q
-       × Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
-           (to_bits i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0 0)
-SoonPlain i (Err _) = Lift ⊥
-
--- In position control the answer is the shortest motion of all, or the single ramp, where one of them ends at the target: a detour that takes
--- hundreds of times as long is no answer there, whichever planner found it. Nothing is said of the rest-to-rest solvers: between two states at
--- rest nothing jumps.
-abbrev pub ShortAt : Bool → input-Input → Result sample-Trajectory input-Error → Type 1
-ShortAt true i r = ◌⊎◌ {1, 1} (OverTrapezoid i r) (◌⊎◌ {1, 1} (SoonPlain i r) (◌⊎◌ {1, 0} (RampPlain i r) (PassedPlain i)))
-ShortAt false i r = ◌⊎◌ {1, 1} (OverRest i r) (◌⊎◌ {1, 0} (RampJerk i r) (PassedJerk i))
+PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (◌⊎◌ {1, 1} (OverTrapezoid i r) (QuickPlain i r))
+PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (QuickJerk i r))
 
 -- ---- Infinite and zero limits.
 
@@ -1020,9 +933,6 @@ PlannedFor true i r = Opened i r
 
 abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1
 Planned i r = PlannedFor (extended i) i r
-
-abbrev pub Short : input-Input → Result sample-Trajectory input-Error → Type 1
-Short i r = i.control ≡ Position → extended i ≡ false → ShortAt (eqb (to_bits i.limits.j_max) infinity) i r
 
 -- ---- What a planned motion keeps to.
 
