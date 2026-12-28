@@ -15,12 +15,12 @@ mod tests {
     use group_motion::raise::{arrange, lifted_all, solves};
     use group_motion::line;
     use motion::input::{Control, Error, Input, Limits, State};
-    use motion::plan::{plan, relaxed, settled};
+    use motion::plan::{near, plan, relaxed, settled};
     use motion::plan::solves as solves_alone;
     use motion::raise::{contained, lifted};
     use motion::sample::{Trajectory, duration, length, sample};
     use position_jerk_general::check::{Error as Unsolved, fastest_between};
-    use ramps::input::limit;
+    use ramps::input::{limit, within};
     use ramps::nat::{at_most, constant, decode, times};
 
     fn state(p: u64, v: u64, a: u64) -> State {
@@ -88,7 +88,7 @@ mod tests {
         let (p0, v0, a0) = (input.current.p.to_bits(), input.current.v.to_bits(), input.current.a.to_bits());
         let (pf, vf, af) = (input.target.p.to_bits(), input.target.v.to_bits(), input.target.a.to_bits());
         let (v, a, j) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits(), input.limits.j_max.to_bits());
-        if !limit(j) {
+        if !limit(v) || !limit(a) || !limit(j) || !within(vf, v) || !within(af, a) || !near(v0, v) {
             return Err(Error::InvalidInput);
         }
         let speed = settled(v0, a0, v, j, relaxed(v0, v));
@@ -206,7 +206,8 @@ mod tests {
         plain(Control::Position, (0.0, v0), (d, vf), limits).input
     }
 
-    // Not even the largest raise gets there within 7000 s, and a target beyond the speed limit is invalid.
+    // Not even the largest raise gets there within 7000 s, and a target beyond a limit is invalid, also where the start is as far beyond it and is
+    // tolerated.
     #[test]
     fn no_other_reason_for_a_refusal() {
         let far = uniform(8000.0, 1.0, 1.0, (1.0, 1.0, 1.0));
@@ -215,6 +216,15 @@ mod tests {
         let fast = uniform(1.0, 0.5, 2.0, (1.0, 1.0, 1.0));
         same(&fast);
         assert!(matches!(plan(&fast), Err(Error::InvalidInput)));
+        let past = f64::from_bits(0x3ff0000000000001);
+        let coasting = uniform(past, past, past, (1.0, 1.0, 1.0));
+        same(&coasting);
+        assert!(matches!(plan(&coasting), Err(Error::InvalidInput)));
+        let mut pushing = uniform(0.5 * past, 0.0, past, (10.0, 1.0, 1.0));
+        pushing.current.a = past;
+        pushing.target.a = past;
+        same(&pushing);
+        assert!(matches!(plan(&pushing), Err(Error::InvalidInput)));
     }
 
     // The words are the same with and without the test before the second solve, so what it saves is read from the number of solves.
