@@ -164,6 +164,20 @@ fn corners(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, row: &Row) {
     }
 }
 
+/// Whether no motion of the stretch ends at the target or at a corner: from a last peak at or above 0 on the way only grows, if the
+/// speed between the peaks is not below 0, and the first one is past the target by more than the corners are from it.
+fn empty(s: &Sums, e: &Exact, v: &View, at: &Stretch) -> bool {
+    if at.shut | !(at.from >= 0.0) | !(at.from.mul_add(at.from, v.r) >= 0.0) {
+        return false;
+    }
+    let (p, h) = peak(v, at.from);
+    let q = Row { p, z: at.from, h, k: 0.0, c: 0.0 };
+    let long = taken(&q).high - (v.b - v.f);
+    let (may, twice) = errors(s, p, at.from, 0.0, long, true);
+    let (off, far) = missing(e, &q);
+    far.high > 4.0 * (twice + (may + off.high.abs()) * (long + v.b.abs() + v.f.abs()))
+}
+
 #[inline(never)]
 fn firsts(s: &Sums, f: &mut Firsts) {
     f.n = 0;
@@ -183,6 +197,9 @@ fn firsts(s: &Sums, f: &mut Firsts) {
         let (p, h) = peak(&v, -v.f);
         f.all(s, &e, &v, Row { p, z: -v.f, h, k: 0.0, c: 0.0 }, false, None);
         for at in stretches(s, &v, true).into_iter().flatten() {
+            if empty(s, &e, &v, &at) {
+                continue;
+            }
             let mut root = guess(&v, speed, &at);
             let mut time = least(s, &v, &at, &root);
             if time.is_none() {
