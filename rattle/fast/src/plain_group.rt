@@ -3,6 +3,8 @@
 //! Joints without a jerk limit that arrive together. No float is computed here, only compared, and no index is checked
 //! while it runs.
 
+use pairs::exact::Pair;
+
 use crate::plain::{EMPTY, Joint, MOST, next_to};
 use crate::plain_answer::guess;
 use crate::plain_check::{Plain, accept};
@@ -10,7 +12,6 @@ use crate::plain_joint::{Turn, blocked, certify, speed, strays};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
 use crate::waiting;
-use crate::way::{Way, stays};
 use crate::why;
 
 /// What each joint is asked for.
@@ -138,19 +139,16 @@ fn together<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Res
         return Err(code);
     }
     *near = true;
-    let mut ways = [stays(&joints[0].current, &joints[0].limits); MOST];
-    waiting::plain_group(joints, out, &mut ways[..joints.len()])
+    let waits = [waiting::NONE; MOST];
+    waiting::plain_group(joints, &waits[..joints.len()], out)
 }
 
-/// From any state: `ways` gets the way back of each joint, and `out` its motion from there on.
-pub fn plan_any<level l>(joints: &[Joint], out: &mut [Turn], ways: &mut [Way], tries: &mut u32) -> u32
+/// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on: `out` gets the
+/// motion of each from there.
+pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], out: &mut [Turn]) -> u32
     where l >= 1, logic l
 {
-    let code = plan_group_raised(joints, out, tries);
-    if code != why::START {
-        return code;
-    }
-    match waiting::plain_group(joints, out, ways) {
+    match waiting::plain_group(joints, waits, out) {
         Ok(_) => why::DONE,
         Err(code) => refused(code),
     }
