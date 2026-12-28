@@ -3,13 +3,13 @@
 //! Joints with a jerk limit that arrive together: the check. Everything here has to be proved. The time is the largest
 //! least time, rounded up, or the end of a joint's wait. Each joint then follows a mix of two motions of that time.
 
-use pairs::exact::{Pair, two_sum};
+use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
-use crate::one_check::{Stretch, blur, broken, gap, onward, past};
-use crate::plain_check::cover;
-use crate::twice::{max, min, over, plus, times};
+use crate::one_check::{Stretch, blur, broken, gap, onward, past, turned};
+use crate::plain_joint::cover;
+use crate::twice::{max, min, over, plus, scale, times};
 
 /// `high` in the joint's direction with the weight `mix`, `low` in the other with the rest. `apart`: the accelerations
 /// at both ends are taken away first and last, and the two motions are what lies between.
@@ -41,7 +41,9 @@ pub struct Task {
 }
 
 #[inline(always)]
-pub fn whole(s: &Sums, span: f64) -> Task {
+pub fn whole(s: &Sums, span: f64) -> Task
+    ensures task { (time : _) → specs.Task-of s.now time span false result }
+{
     let g0 = 0.5 * s.q0.high;
     let g1 = 0.5 * s.q1.high;
     let even = 2.0 * (s.u.high * s.a0 - s.w.high * s.af);
@@ -51,7 +53,9 @@ pub fn whole(s: &Sums, span: f64) -> Task {
 
 /// What is left once the accelerations at both ends are gone.
 #[inline(always)]
-pub fn middle(s: &Sums, span: f64) -> Task {
+pub fn middle(s: &Sums, span: f64) -> Task
+    ensures task { (time : _) → specs.Task-of s.now time span true result }
+{
     let (b, f) = (s.a0.abs(), s.af.abs());
     let g0 = 0.5 * s.q0.high;
     let g1 = 0.5 * s.q1.high;
@@ -60,6 +64,27 @@ pub fn middle(s: &Sums, span: f64) -> Task {
     let third = 0.3333333333333333;
     let x = s.d2.high - 2.0 * (s.u.high * b + s.a0 * s.q0.high * third) - 2.0 * (s.w.high * f - s.af * s.q1.high * third);
     Task { l, r, ul: l, ur: r, b: 0.0, f: 0.0, x, y: -x, span: span - b - f }
+}
+
+/// The acceleration in which the errors are counted: one that every motion to the target needs at least half of, or one at an end.
+#[inline(always)]
+#[total]
+pub fn needed(s: &Sums, span: f64) -> f64
+    ensures needs {
+        (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Spans q t span
+        → specs.IsFinite result × specs.Needs q (specs.val t) (specs.val result)
+    }
+{
+    let ends = max(s.a0.abs(), s.af.abs());
+    if !(span > 0.0) {
+        return ends;
+    }
+    let by = 1.0 / span;
+    let speeds = s.u.high.abs() + s.w.high.abs();
+    let turn = (s.w.high - s.u.high).abs() - 8.881784197001252e-16 * speeds;
+    let way = (s.d2.high - (s.u.high + s.w.high) * span).abs() - 8.881784197001252e-16 * (s.d2.high.abs() + speeds * span);
+    let most = max(1.9999999999 * turn * by, 3.9999999999 * way * by * by);
+    min(s.cap, max(ends, most))
 }
 
 /// What a row from the speed l to r does.
@@ -74,115 +99,240 @@ struct Path {
     keeps: bool,
 }
 
+const HAIR: f64 = 8.881784197001252e-16; // 2^-50
+
+/// Which length is what the others leave of the time: 1 the cruise, 0 the first hold, 2 the second.
+#[inline(always)]
+fn kind(q: &Row) -> u32 {
+    let plain = (q.h <= 0.0) & (q.k <= 0.0) & (q.p >= 0.0) & (q.z >= 0.0);
+    if (q.c > 0.0) | plain { 1 } else if q.k <= q.h { 0 } else { 2 }
+}
+
 #[inline(always)]
 fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, cap: f64, speed: f64) -> Path {
-    let first = q.p + q.p + q.h;
-    let last = q.z + q.z + q.k;
-    let m = q.p.mul_add(q.p + q.h, l);
-    let n = q.z.mul_add(q.z + q.k, r);
-    let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * q.c));
-    let size = (m.abs() + l.abs() + n.abs() + r.abs()) * (first.abs() + last.abs() + q.c);
-    let time = (first + last + q.c) - (span + b - f);
+    let kind = kind(q);
+    let whole = span + b.abs() + f.abs();
+    let left = (span + b - f) - ((q.p + q.p) + (q.z + q.z) + if kind == 1 { q.h + q.k } else if kind == 0 { q.k } else { q.h });
+    let (h, k, c) = if kind == 1 { (q.h, q.k, left) } else if kind == 0 { (left, q.k, 0.0) } else { (q.h, left, 0.0) };
+    let first = q.p + q.p + h;
+    let last = q.z + q.z + k;
+    let m = q.p.mul_add(q.p + h, l);
+    let n = q.z.mul_add(q.z + k, r);
+    let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * c));
+    let size = (m.abs() + l.abs() + n.abs() + r.abs()) * (first.abs() + last.abs() + c);
     let keeps = (q.p >= b)
         & (q.z >= -f)
         & (q.p <= cap)
         & (q.z <= cap)
-        & (q.h >= 0.0)
-        & (q.k >= 0.0)
-        & (q.c >= 0.0)
+        & (h >= 0.0)
+        & (k >= 0.0)
+        & (left >= HAIR * whole)
         & ((m <= speed * 1.0000000000000284) | (q.p <= 0.0) | (q.z <= 0.0)); // else this speed is never reached
-    Path { off: m - n, way, size, lasts: time.abs() <= 1.7763568394002505e-15 * (span + b.abs() + f.abs()), keeps }
+    Path { off: m - n, way, size, lasts: (left - if kind == 1 { q.c } else if kind == 0 { q.h } else { q.k }).abs() <= 1.4210854715202004e-14 * whole, keeps }
 }
 
 const SMALL: f64 = 1.1368683772161603e-13; // 2^-43
 
-/// The largest acceleration of the two rows, on which the allowed errors rest. An answer cannot claim a larger one.
+/// The errors that the table allows: of the speed, and of twice the way. `lost`: how long the end's speed error goes on.
 #[inline(always)]
-fn largest(q: &Move, b: f64, f: f64) -> f64 {
-    min(q.cap, max(max(max(q.high.p, q.high.z), max(q.low.p, q.low.z)), max(b.abs(), f.abs())))
+fn room(s: &Sums, span: f64, lost: f64) -> (f64, f64) {
+    let slack = needed(s, span) * span;
+    let speed = s.speed.high;
+    let ends = s.u.high.abs() + s.w.high.abs();
+    let may = 0.9375 * SMALL * min(slack, speed);
+    (may, 1.875 * span * min(2.0 * SMALL * slack + 8.881784197001252e-16 * ends, 2.0 * SMALL * speed) - 2.0 * may * lost)
+}
+
+#[inline(always)]
+fn mixes(q: &Move) -> bool {
+    (q.mix >= 0.0) & (q.mix <= 1.0)
 }
 
 /// Which of the four clauses the mix of the two rows breaks: it lasts the span, the halves of each row join at one speed,
-/// it lands on the target, and it keeps the limits. `most`: the joint's limits of the acceleration and the speed.
+/// it lands on the target, and it keeps the limits. For what is left between the ends if `q.apart`.
 #[inline(always)]
-pub fn strays(t: &Task, most: f64, speed: f64, q: &Move) -> u32 {
-    let ends = t.l.abs() + t.r.abs();
-    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, q.cap, speed);
-    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, q.cap, speed);
-    let slack = largest(q, t.b, t.f) * t.span;
-    let may = SMALL * min(slack, speed);
+pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
+    where l >= 1, logic l
+    ensures drives { result ≡ 0 → specs.Task-of s.now time span (specs.apart-of q.now) t.now → specs.Rides-by s.now time span q.now }
+{
+    let speed = s.speed.high;
+    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, s.cap, speed);
+    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, s.cap, speed);
+    let (may, far) = room(s, span, if q.apart != 0 { s.af.abs() } else { 0.0 });
     let hair = 4.440892098500626e-16; // 2^-51
     let miss = q.mix * (a.way - t.x) - (1.0 - q.mix) * (c.way - t.y);
-    let room = 2.0 * t.span * min(2.0 * SMALL * slack + 8.881784197001252e-16 * ends, 2.0 * SMALL * speed);
     broken(
-        a.lasts & c.lasts,
-        (a.off.abs() + hair * ends <= may) & (c.off.abs() + hair * (t.ul.abs() + t.ur.abs()) <= may),
-        miss.abs() + 8.881784197001252e-16 * (a.size + c.size) <= room,
-        a.keeps & c.keeps & (q.cap <= most) & (q.mix >= 0.0) & (q.mix <= 1.0),
+        a.lasts & c.lasts & (q.time == time),
+        (a.off.abs() + hair * (t.l.abs() + t.r.abs() + s.mass) <= may) & (c.off.abs() + hair * (t.ul.abs() + t.ur.abs() + s.mass) <= may),
+        miss.abs() + 8.881784197001252e-16 * (a.size + c.size + s.size) <= far,
+        a.keeps & c.keeps & mixes(q),
     )
+}
+
+/// The time with the first and the last ramp in full.
+#[inline(always)]
+fn lasting(s: &Sums, time: f64, b: f64, f: f64) -> Pair {
+    add(two_prod(time, s.jerk), two_sum(b, -f))
 }
 
 /// The end errors of one row in twice the digits: the speed, and twice the way.
 #[inline(always)]
-fn misses(e: &Exact, q: &Row) -> (Pair, Pair) {
-    let first = plus(two_sum(q.p, q.p), q.h);
-    let last = plus(two_sum(q.z, q.z), q.k);
-    let m = add(e.l, times(two_sum(q.p, q.h), q.p));
-    let n = add(e.r, times(two_sum(q.z, q.k), q.z));
-    let way = add(add(multiply(add(m, e.l), first), multiply(add(n, e.r), last)), times(add(m, n), q.c));
+fn misses(e: &Exact, q: &Row, sum: Pair) -> (Pair, Pair) {
+    let kind = kind(q);
+    let rest = subtract(sum, scale(two_sum(q.p, q.z), 2.0));
+    let left = plus(rest, if kind == 1 { -(q.h + q.k) } else if kind == 0 { -q.k } else { -q.h });
+    let h = if kind == 0 { left } else { Pair { high: q.h, low: 0.0 } };
+    let k = if kind == 2 { left } else { Pair { high: q.k, low: 0.0 } };
+    let first = add(two_sum(q.p, q.p), h);
+    let last = add(two_sum(q.z, q.z), k);
+    let m = add(e.l, times(plus(h, q.p), q.p));
+    let n = add(e.r, times(plus(k, q.z), q.z));
+    let ramps = add(multiply(add(m, e.l), first), multiply(add(n, e.r), last));
+    let way = if kind == 1 { add(ramps, multiply(add(m, n), left)) } else { ramps };
     (subtract(m, n), subtract(way, e.x2))
 }
 
-/// The errors that the table allows: of the speed, and of twice the way.
+/// Whether one ramp of the whole jerk from b to f has room in the time, exactly.
 #[inline(always)]
-fn room(s: &Sums, span: f64, cap: f64) -> (f64, f64) {
-    let slack = cap * span;
-    let ends = s.u.high.abs() + s.w.high.abs();
-    (0.9375 * SMALL * min(slack, s.speed.high), 1.875 * span * min(2.0 * SMALL * slack + 8.881784197001252e-16 * ends, 2.0 * SMALL * s.speed.high))
+fn single(s: &Sums, v: &View, time: f64, q: &Row) -> bool {
+    let (x, y) = (two_prod(time, s.jerk), two_sum(v.b, -v.f));
+    (q.p == v.b) & (q.z == -v.f) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0) & (q.p <= v.cap) & (q.z <= v.cap)
+        & (time >= 1e-60)
+        & ((x.high > y.high) | ((x.high == y.high) & (x.low >= y.low)))
 }
 
 /// `strays` for a joint that follows one motion, its own fastest, in the direction of the view. In twice the digits: a
 /// short ramp at speed may miss less than the speeds round.
 #[inline(never)]
-pub fn strays_alone(s: &Sums, v: &View, span: f64, q: &Row) -> u32 {
-    let (speed, way) = misses(&exact(s, v), q);
-    let (may, far) = room(s, span, max(max(q.p, q.z), max(s.a0.abs(), s.af.abs())));
-    let a = follow(q, v.l, v.r, v.b, v.f, span, s.cap, s.speed.high);
-    broken(a.lasts, speed.high.abs() <= may, way.high.abs() <= far, a.keeps)
+pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move) -> u32
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
+{
+    let row = turned(v.back, if v.down { &q.low } else { &q.high });
+    let (speed, way) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f));
+    let (may, far) = room(s, span, 0.0);
+    let a = follow(&row, v.l, v.r, v.b, v.f, span, s.cap, s.speed.high);
+    broken(
+        a.lasts & (q.time == time) & (q.apart == 0),
+        speed.high.abs() <= may,
+        way.high.abs() <= far,
+        (a.keeps | (single(s, v, time, &row) & (max(v.l, v.r) <= s.speed.high))) & (q.mix == if v.down { 0.0 } else { 1.0 }),
+    )
 }
 
 /// `strays` for a whole motion, in twice the digits.
 #[inline(never)]
-pub fn strays_closely(s: &Sums, t: &Task, q: &Move) -> u32 {
+pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures drives { result ≡ 0 → specs.Task-of s.now time span false t.now → specs.Rides-by s.now time span q.now }
+{
     let up = View { back: false, ..view(s, false) };
     let down = View { back: false, ..view(s, true) };
-    let (v, x) = misses(&exact(s, &up), &q.high);
-    let (w, y) = misses(&exact(s, &down), &q.low);
-    let (may, far) = room(s, t.span, largest(q, t.b, t.f));
-    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, q.cap, s.speed.high);
-    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, q.cap, s.speed.high);
+    let (v, x) = misses(&exact(s, &up), &q.high, lasting(s, time, s.a0, s.af));
+    let (w, y) = misses(&exact(s, &down), &q.low, lasting(s, time, -s.a0, -s.af));
+    let (may, far) = room(s, span, 0.0);
+    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, s.cap, s.speed.high);
+    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, s.cap, s.speed.high);
     let miss = subtract(times(x, q.mix), times(y, 1.0 - q.mix));
     broken(
-        a.lasts & c.lasts,
+        a.lasts & c.lasts & (q.time == time) & (q.apart == 0),
         (v.high.abs() <= may) & (w.high.abs() <= may),
         miss.high.abs() <= far,
-        a.keeps & c.keeps & (q.cap <= s.cap) & (q.mix >= 0.0) & (q.mix <= 1.0),
+        a.keeps & c.keeps & mixes(q),
     )
+}
+
+/// Whether the group may take this time: not too long, and nothing underflows.
+#[inline(always)]
+#[total]
+pub fn fair(time: f64) -> bool
+    ensures time { result ≡ true → specs.Is-time time × specs.Fair time }
+{
+    (time == 0.0) | ((time >= 1e-60) & (time < 6999.0))
+}
+
+/// Whether the joint is at rest at its target.
+#[inline(always)]
+#[total]
+pub fn rests(s: &Sums) -> bool
+    ensures rests { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → result ≡ true → specs.At-rest q }
+{
+    (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == 0.0) & (s.w.high == 0.0) & (s.d2.high == 0.0)
+}
+
+/// The motion of a joint at rest.
+#[inline(always)]
+pub fn stays<level l>(s: &Sums, time: f64, span: f64) -> Move
+    where l >= 1, logic l
+    ensures drives { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.At-rest q → specs.Is-time time → specs.Drives time q result }
+{
+    let still = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
+    Move { time, cap: 0.0, mix: 0.0, low: still, high: still, apart: 0, kinds: 0 }
+}
+
+/// The two numbers around the certified time: the ones before are surely too short.
+#[inline(always)]
+fn rounded(s: &Sums, v: &View, time: Pair, ramp: bool) -> Option<f64> {
+    let last = plus(plus(time, v.f), -v.b);
+    if last.high < 1e-9 * (v.b.abs() + v.f.abs()) {
+        return None;
+    }
+    let x = over(last, s.jerk);
+    if !ramp {
+        return cover(x);
+    }
+    if x.high == 0.0 {
+        return Some(0.0);
+    }
+    // One ramp has to have room in it.
+    let (y, z) = (two_prod(x.high, s.jerk), two_sum(v.b, -v.f));
+    let enough = (y.high > z.high) | ((y.high == z.high) & (y.low >= z.low));
+    if !((x.high >= 1e-60) & (x.high < 1e60)) { None } else if enough { Some(x.high) } else { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) }
 }
 
 /// The time in seconds, rounded up, from a time of `least`.
 #[inline(always)]
-pub fn seconds(s: &Sums, v: &View, time: Pair) -> Option<f64> {
-    cover(over(plus(plus(time, v.f), -v.b), s.jerk))
+pub fn seconds<level l>(s: &Sums, v: &View, time: Pair, ramp: bool) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures rounds {
+        (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
+        → (ramp ≡ true → specs.Is-ramp v.now time) → specs.Rounds q v.now time r
+    }
+{
+    rounded(s, v, time, ramp)
+}
+
+/// A direction in which r is surely not below l.
+#[inline(always)]
+pub fn direction<level l>(s: &Sums, down: bool) -> Option<View>
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures sees {
+        (v : _) → result ≡ Some v → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v × specs.Ordered (specs.Side-of q v)
+    }
+{
+    let v = view(s, down);
+    let same = (s.a0 == -s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low);
+    if same | (v.e > 2e-15 * s.mass) { Some(v) } else { None }
 }
 
 /// Whether the joint, which cannot arrive at the level y, still cannot at any time from that level's up to those of the
 /// answer. The answer says in which direction and between which levels it arrives next.
 #[inline(always)]
-pub fn waits(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch)> {
+pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch)>
+    where l >= 1, logic l
+    requires { specs.Seen s.now v }
+    ensures awaits {
+        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
+        → specs.Is-time t → specs.Spans q t span → r.1.why ≡ 0 → specs.Sees q r.0 × specs.Awaits q t r.0 r.1
+    }
+{
     let (p, h) = crate::level::peak(&v, y);
     let (x, sure, _) = past(s, &v, y, false);
-    if !sure | (x < 0.0) | (2.0 * (p + y) + h + v.f - v.b > span) {
+    if !sure | (x < 0.0) | (2.0 * (p + y) + h + v.f - v.b + HAIR * (span + v.b.abs() + v.f.abs()) > span) {
         return None;
     }
     Some(onward(s, v, y))
@@ -191,7 +341,14 @@ pub fn waits(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch)> {
 /// The same where both peaks are held, or the joint cruises: past the last level. The way is then a square of the speed
 /// between the peaks, and falls first if that is negative.
 #[inline(always)]
-pub fn waits_past(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)> {
+pub fn waits_past<level l>(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)>
+    where l >= 1, logic l
+    requires { specs.Seen s.now v }
+    ensures awaits {
+        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v)
+        → specs.Is-time t → specs.Spans q t span → r.1.why ≡ 0 → specs.Sees q r.0 × specs.Awaits q t r.0 r.1
+    }
+{
     let a = v.cap;
     let sum = span + v.b - v.f;
     let speed = s.speed.high;
@@ -211,11 +368,17 @@ pub fn waits_past(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)> {
 
 /// The same for a time at which the joint has no motion at all, between the levels -g and g.
 #[inline(always)]
-pub fn waits_in_gap(s: &Sums, span: f64) -> Option<(View, Stretch)> {
+pub fn waits_in_gap<level l>(s: &Sums, span: f64) -> Option<(View, Stretch)>
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures awaits {
+        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Spans q t span → r.1.why ≡ 0 → specs.Sees q r.0 × specs.Awaits q t r.0 r.1
+    }
+{
     let one = view(s, s.a0 < 0.0);
     let v = if gap(&one) > 0.0 { one } else { view(s, s.a0 >= 0.0) };
     let g = gap(&v);
-    if !(g > 0.0) | (v.b - 2.0 * g + v.f > span) {
+    if !(g > 0.0) | (v.b - 2.0 * g + v.f + HAIR * (span + v.b.abs() + v.f.abs()) > span) {
         return None;
     }
     let (x, sure, _) = past(s, &v, g, true);

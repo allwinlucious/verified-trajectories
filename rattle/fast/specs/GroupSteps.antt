@@ -1,0 +1,131 @@
+-- Joints with a jerk limit that arrive together: what the steps promise each other. Units as in One.antt: the jerk limit is 1.
+from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌, ◌^◌
+from native.Bool use eqb
+from native.List use get_elem?
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Group use After, Can, Driven, Drives, Is-late, Is-time, Passed, Wants
+from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Located, mass, Near, Ordered, part, Rowed, Sees, side, Side-of, Sound, Within
+from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View, one_check-Stretch, plain-Joint
+from Rattle.pairs.specs use exact, Pair
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.ramps.specs use size
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use 𝟘, ◌*◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use ◌⊎◌
+
+-- 0, or of a size at which nothing here underflows.
+abbrev pub Fair : Float → Type 0
+Fair t = (val t ≡ Q.𝟘) ⊎ (part 200 ≼ val t)
+
+-- The time t in the units of the check.
+abbrev pub Spans : Ask → Float → Float → Type 0
+Spans q t span = IsFinite span × (size (val span ⊟ val t ⊠ q.j) ≼ part 53 ⊠ (val t ⊠ q.j))
+
+-- What is known of a joint, and that the levels of its least time are.
+abbrev pub Knows : Ask → group-Known → Type 0
+Knows q k = (o : ℚ) × Sound q × Holds o q k.s × Sees q k.v
+
+abbrev pub Fresh : Ask → group-Known → Type 1
+Fresh q k = Knows q k × (k.at.why ≡ 0 → Located q k.v k.at)
+
+abbrev pub Same-joint : group-Known → group-Known → Type 0
+Same-joint k k' = (k'.s ≡ k.s) × (k'.v ≡ k.v) × (k'.at ≡ k.at)
+
+-- Every motion of the joint takes longer than each float before t, and those that do not end before `from` do.
+abbrev pub Not-before : Ask → Float → Type 1
+Not-before q t = Is-late t × ((T : ℝ) → Can T q → After t T)
+
+abbrev pub Skips : Ask → (from t : Float) → Type 1
+Skips q from t = (T : ℝ) → Can T q → After from T → After t T
+
+-- No time that rounds to the pair is before r, in seconds.
+abbrev pub Rounds : Ask → level-View → Pair → Float → Type 1
+Rounds q v time r = Is-late r × ((T X : ℝ) → Counted q v time T → T ≤ real q.j * X → After r X)
+
+-- The pair is that of one ramp, exactly.
+abbrev pub Is-ramp : level-View → Pair → Type 0
+Is-ramp v time = exact time ≡ (2 // 1) ⊠ (val v.b ⊟ val v.f)
+
+-- Each motion of the stretch that ends at the target is the first one from the time t on.
+abbrev pub Awaits : Ask → Float → level-View → one_check-Stretch → Type 1
+Awaits q t v at =
+    let σ = Side-of q v in
+    Ordered σ × (IsFinite at.from × IsFinite at.to)
+    × ((T p h z k c : ℝ) → Rowed σ T p h z k c → Within at σ z k → doubled σ p h z k c ≡ real σ.x
+       → (X : ℝ) → Can X q → After t X → T ≤ real q.j * X)
+
+abbrev pub At-rest : Ask → Type 0
+At-rest q = (q.u ≡ Q.𝟘) × (q.b ≡ Q.𝟘) × (q.w ≡ Q.𝟘) × (q.f ≡ Q.𝟘) × (q.d ≡ Q.𝟘)
+
+abbrev pub apart-of : group_check-Move → Bool
+apart-of m = not (eqb m.apart 0)
+
+-- What a joint has to do in the time, upwards and downwards: from the speeds l and ul to r and ur, twice the ways x and y.
+abbrev pub Task-of : level-Sums → (time span : Float) → Bool → group_check-Task → Type 0
+Task-of s time span apart t =
+    (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Spans q time span
+    → let half = 1 // 2 in
+      let third = 1 // 3 in
+      let u = q.u ⊠ q.j in
+      let w = q.w ⊠ q.j in
+      let b = size q.b in
+      let f = size q.f in
+      let l = cond apart (u ⊞ half ⊠ (q.b ⊠ b)) (side q false false).l in
+      let r = cond apart (w ⊟ half ⊠ (q.f ⊠ f)) (side q false false).r in
+      let ul = cond apart l (Q.neg (side q true false).l) in
+      let ur = cond apart r (Q.neg (side q true false).r) in
+      let between = (2 // 1) ⊠ (q.d ⊠ (q.j ⊠ q.j) ⊟ (u ⊠ b ⊞ third ⊠ (q.b ⊠ (q.b ⊠ q.b))) ⊟ (w ⊠ f ⊟ third ⊠ (q.f ⊠ (q.f ⊠ q.f)))) in
+      (IsFinite t.l × Near 51 (mass q) l (val t.l)) × (IsFinite t.r × Near 51 (mass q) r (val t.r))
+      × (IsFinite t.ul × Near 51 (mass q) ul (val t.ul)) × (IsFinite t.ur × Near 51 (mass q) ur (val t.ur))
+      × (IsFinite t.b × (val t.b ≡ cond apart Q.𝟘 q.b)) × (IsFinite t.f × (val t.f ≡ cond apart Q.𝟘 q.f))
+      × (IsFinite t.x × Near 49 (bulk q) (cond apart between (side q false false).x) (val t.x))
+      × (IsFinite t.y × Near 49 (bulk q) (cond apart (Q.neg between) (side q true false).x) (val t.y))
+      × (IsFinite t.span × (size (val t.span ⊟ cond apart (val span ⊟ b ⊟ f) (val span)) ≼ part 51 ⊠ (val span ⊞ b ⊞ f)))
+
+-- What a yes of the check means.
+abbrev pub Rides-by : level-Sums → (time span : Float) → group_check-Move → Type 1
+Rides-by s time span m = (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Spans q time span → Drives time q m
+
+-- ---- The joints of a group, of which the first n count
+
+abbrev pub Reads : plain-Joint → group-Known → Type 1
+Reads x k = (q : Ask) × Wants x q × Fresh q k
+
+abbrev pub All-read : List plain-Joint → List group-Known → ℕ → Type 1
+All-read joints ks n = (i : ℕ) (x : plain-Joint) (k : group-Known) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? ks i ≡ Some k → Reads x k
+
+abbrev pub Each-seen : List group-Known → ℕ → Type 0
+Each-seen ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → (q : Ask) × Knows q k
+
+abbrev pub Each-known : (ℕ → Ask) → List group-Known → ℕ → Type 0
+Each-known q ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → Knows (q i) k
+
+abbrev pub Each-fresh : (ℕ → Ask) → List group-Known → ℕ → Type 1
+Each-fresh q ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → Fresh (q i) k
+
+abbrev pub Passed-by : (ℕ → Ask) → ℕ → Float → Type 1
+Passed-by q n t = Is-late t × Passed Can n q t
+
+abbrev pub Driven-by : (ℕ → Ask) → ℕ → Float → List group_check-Move → Type 1
+Driven-by q n t out = Driven Drives n q t out
+
+-- A time that is sure is a bound for its joint.
+abbrev pub All-sure : (ℕ → Ask) → ℕ → List Float → List Bool → Type 1
+All-sure q n own sure = (i : ℕ) (t : Float) → i <ℕ n → get_elem? own i ≡ Some t → get_elem? sure i ≡ Some true → Not-before (q i) t
+
+-- ---- What a loop over the joints keeps: whatever the requests are
+
+abbrev pub Each-kept : List group-Known → List group-Known → ℕ → Type 0
+Each-kept old new n = (q : ℕ → Ask) → Each-known q old n → Each-known q new n
+
+abbrev pub Each-seen-by : List group-Known → List group-Known → ℕ → Type 1
+Each-seen-by old new n = (q : ℕ → Ask) → Each-fresh q old n → Each-fresh q new n
+
+abbrev pub Sure-by : List group-Known → ℕ → List Float → List Bool → Type 1
+Sure-by old n own sure = (q : ℕ → Ask) → Each-fresh q old n → All-sure q n own sure

@@ -4,107 +4,176 @@
 //! while it runs.
 
 use crate::group::{EMPTY, Known, NO_ROW, certify, join, judge_joint, known, own_time};
-use crate::group_check::Move;
-use crate::plain::{Joint, MOST, next_to, raised, saves};
+use crate::group_check::{Move, fair};
+use crate::plain::{Joint, MOST, next_to};
+use crate::raise::saves;
+use crate::raise_all::{under_way, widen};
 use crate::why;
 
-#[inline(always)]
-fn slowest(known: &mut [Known; MOST], own: &mut [f64; MOST], n: usize) -> Result<f64, u32> {
-    let mut sure = [false; MOST];
-    for _ in 0..MOST {
-        let mut time = 0.0;
-        for i in 0..n {
-            if own[i] > time {
-                time = own[i];
-            }
-        }
-        let mut more = false;
-        for i in 0..n {
-            if !sure[i] && next_to(own[i], time) {
-                own[i] = certify(&mut known[i])?;
-                sure[i] = true;
-                more = true;
-            }
-        }
-        if !more {
-            return Ok(time);
-        }
-    }
-    Err(why::ROOT)
-}
-
-pub fn plan_group(joints: &[Joint], out: &mut [Move]) -> u32 {
-    match together(joints, out, &mut false) {
-        Ok(()) => why::DONE,
-        Err(code) => code,
-    }
-}
-
-#[inline(always)]
-fn together(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<(), u32> {
-    let n = joints.len();
-    if (n > MOST) | (out.len() != n) {
-        return Err(why::INPUT);
-    }
-    let mut joint = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    for i in 0..n {
+/// What each joint is asked for, and a guess of its least time.
+fn read<level l>(joints: &[Joint], joint: &mut [Known; MOST], own: &mut [f64; MOST], near: &mut bool) -> Result<(), u32>
+    where l >= 1, logic l
+    requires { length joints.now ≤ 16 }
+    ensures reads { result ≡ Ok tt → specs.All-read joints.now joint.new (length joints.now) }
+{
+    let mut i = 0;
+    while i < joints.len() {
         let (k, guess) = known(&joints[i])?;
         *near = *near | k.at.near;
         own[i] = guess;
         joint[i] = k;
+        i += 1;
     }
-    let mut time = slowest(&mut joint, &mut own, n)?;
-    for _ in 0..3 * MOST {
-        if !(time < 6999.0) {
-            return Err(why::LONG);
+    Ok(())
+}
+
+/// The largest of the least times, rounded up: a guess for each joint says which ones have to be known exactly.
+fn slowest<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize) -> Result<f64, u32>
+    where l >= 1, logic l
+    requires { (0 < n) × (n ≤ 16) × specs.Each-seen joint.old n }
+    ensures passed { (t : _) (q : _) → result ≡ Ok t → specs.Each-fresh q joint.old n → specs.Passed-by q n t }
+    ensures same { (t : _) (q : _) → result ≡ Ok t → specs.Each-fresh q joint.old n → specs.Each-fresh q joint.new n }
+{
+    let mut sure = [false; MOST];
+    let mut round = 0;
+    while round <= MOST {
+        let mut top = 0;
+        let mut j = 1;
+        while j < n {
+            if own[j] > own[top] {
+                top = j;
+            }
+            j += 1;
         }
-        let mut again = false;
-        for i in 0..n {
-            if let Some(later) = join(&mut joint[i], time, own_time(own[i], time), &mut out[i])? {
-                time = later;
-                *near = true;
+        if sure[top] {
+            return Ok(own[top]);
+        }
+        let time = own[top];
+        let mut k = 0;
+        while k < n {
+            if !sure[k] && next_to(own[k], time) {
+                own[k] = certify(&mut joint[k])?;
+                sure[k] = true;
+            }
+            k += 1;
+        }
+        round += 1;
+    }
+    Err(why::ROOT)
+}
+
+/// A motion of each joint for the time `time`, or a later time.
+fn moves<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, time: f64, out: &mut [Move]) -> Result<Option<f64>, u32>
+    where l >= 1, logic l
+    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Each-seen joint.old n × specs.Is-time time × specs.Fair time }
+    ensures same { (t : _) (q : _) → result ≡ Ok t → specs.Each-known q joint.old n → specs.Each-known q joint.new n }
+    ensures joined { (q : _) → result ≡ Ok None → specs.Each-known q joint.old n → specs.Driven-by q n time out.new }
+    ensures skips { (q : _) (t : _) → result ≡ Ok (Some t) → specs.Each-known q joint.old n → specs.Passed-by q n time → specs.Passed-by q n t }
+    ensures length { length out.new ≡ length out.old }
+{
+    let mut i = 0;
+    while i < n {
+        let mine = own_time(own[i], time);
+        match join(&mut joint[i], time, mine, &mut out[i])? {
+            None => (),
+            Some(later) => {
                 own[i] = later;
-                again = true;
-                break;
+                return Ok(Some(later));
             }
         }
-        if !again {
-            return Ok(());
+        i += 1;
+    }
+    Ok(None)
+}
+
+fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
+    where l >= 1, logic l
+    ensures group { (t : _) → result ≡ Ok t → specs.Arrive-together joints.now out.new t }
+    ensures few { (t : _) → result ≡ Ok t → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = joints.len();
+    if (n == 0) | (n > MOST) | (out.len() != n) {
+        return Err(why::INPUT);
+    }
+    let mut joint = [EMPTY; MOST];
+    let mut own = [0.0; MOST];
+    read(joints, &mut joint, &mut own, near)?;
+    let mut time = slowest(&mut joint, &mut own, n)?;
+    let mut round = 0;
+    while round <= 3 * MOST {
+        if !fair(time) {
+            return Err(why::LONG);
         }
+        match moves(&mut joint, &mut own, n, time, out)? {
+            None => return Ok(time),
+            Some(later) => {
+                *near = true;
+                time = later;
+            }
+        }
+        round += 1;
     }
     Err(why::BLOCKED)
 }
 
-pub fn plan_group_raised(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
+/// The reason of a refusal, which is never the word for an answer.
+fn refused(code: u32) -> u32
+    ensures refused { result ≢ 0 }
+{
+    if code == why::DONE { why::INPUT } else { code }
+}
+
+pub fn plan_group<level l>(joints: &[Joint], out: &mut [Move]) -> u32
+    where l >= 1, logic l
+    ensures answers { result ≡ 0 → specs.Group-Answers joints.now out.new }
+{
     let mut near = false;
-    if let Err(code) = together(joints, out, &mut near) {
-        return code;
+    match together(joints, out, &mut near) {
+        Ok(_) => why::DONE,
+        Err(code) => refused(code),
     }
-    let (mut starts, mut goes) = (false, false);
-    for q in joints {
-        starts = starts | (q.current.v != 0.0) | (q.current.a != 0.0);
-        goes = goes | (q.target.v != 0.0) | (q.target.a != 0.0);
-    }
-    if !(near & starts & goes) {
+}
+
+/// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th.
+pub fn plan_group_raised<level l>(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32
+    where l >= 1, logic l
+    ensures answers { result ≡ 0 → specs.Group-Answers joints.now out.new }
+{
+    let mut near = false;
+    let slow = match together(joints, out, &mut near) {
+        Ok(time) => time,
+        Err(code) => return refused(code),
+    };
+    if !near || !under_way(joints) {
         return why::DONE;
     }
     *tries = 1;
-    let mut wide = [joints[0]; MOST];
-    let mut other = [out[0]; MOST];
     let n = joints.len();
-    for i in 0..n {
-        wide[i] = raised(&joints[i]);
-    }
-    if together(&wide[..n], &mut other[..n], &mut near).is_err() {
+    let mut wide = [joints[0]; MOST];
+    if !widen(joints, &mut wide) {
         return why::DONE;
     }
-    if saves(out[0].time, other[0].time) {
-        for i in 0..n {
-            out[i] = other[i];
-        }
+    let mut other = [out[0]; MOST];
+    let quick = match together(&wide[..n], &mut other[..n], &mut near) {
+        Ok(time) => time,
+        Err(_) => return why::DONE,
+    };
+    if saves(slow, quick) {
+        copy(&other, out);
     }
     why::DONE
+}
+
+fn copy(other: &[Move; MOST], out: &mut [Move])
+    requires { length out.old ≤ 16 }
+    ensures copied { out.new ≡ take (length out.old) other.now }
+{
+    let mut i = 0;
+    while i < out.len() {
+        out[i] = other[i];
+        i += 1;
+    }
 }
 
 /// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
@@ -119,8 +188,10 @@ pub fn judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
         return 512;
     }
     let mut all = 0;
-    for i in 0..n {
+    let mut i = 0;
+    while i < n {
         all = all | judge_joint(&joints[i], &own[i], &moves[i]);
+        i += 1;
     }
     all
 }

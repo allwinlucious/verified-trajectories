@@ -4,11 +4,13 @@
 
 use pairs::exact::Pair;
 
-use crate::group_answer::{Mix, gentle, moved, need};
-use crate::group_check::{Move, Task, middle, seconds, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole};
+use crate::group_answer::{Mix, gentle, moved, need, settled};
+use crate::group_check::{
+    Move, Task, direction, middle, rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole,
+};
 use crate::level::{Row, Sums, View, view};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
-use crate::one_check::{LASTS, Root, Stretch, accept, ends, least, stretch};
+use crate::one_check::{LASTS, Root, Stretch, accept, ends, least, stretch, turned};
 use crate::plain::Joint;
 use crate::twice::max;
 use crate::why;
@@ -33,128 +35,266 @@ pub const EMPTY: Known = Known {
     time: NONE,
 };
 
+/// The time of the fastest motion of the stretch that ends at the target.
+#[inline(always)]
+fn later_least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair>
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
+    ensures found {
+        (t : _) → result ≡ Some t → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → at.now.ends ≡ 0 → specs.Found q v.now at.now t
+    }
+{
+    least(s, v, at, root)
+}
+
 /// The certified least time in seconds, rounded up.
 #[inline(always)]
-pub fn certify(k: &mut Known) -> Result<f64, u32> {
+pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
+    where l >= 1, logic l
+    requires { specs.Seen k.old.s k.old.v }
+    ensures same { specs.Same-joint k.old k.new }
+    ensures bound { (t : _) (q : _) → result ≡ Ok t → specs.Fresh q k.old → specs.Not-before q t }
+{
     if k.at.why != 0 {
         return Err(k.at.why);
     }
-    let mut time = if k.at.ends != 0 { ends(&k.s, &k.v, &k.at) } else { least(&k.s, &k.v, &k.at, &k.root) };
-    if time.is_none() && (k.at.ends == 0) {
-        k.root = closer(&k.s, &k.v, &k.root);
-        time = least(&k.s, &k.v, &k.at, &k.root);
+    let ramp = k.at.ends == 2;
+    let found = if k.at.ends != 0 {
+        ends(&k.s, &k.v, &k.at)
+    } else {
+        match least(&k.s, &k.v, &k.at, &k.root) {
+            Some(time) => Some(time),
+            None => {
+                k.root = closer(&k.s, &k.v, &k.root);
+                least(&k.s, &k.v, &k.at, &k.root)
+            }
+        }
+    };
+    let Some(time) = found else {
+        return Err(why::ROOT);
+    };
+    k.time = time;
+    match seconds(&k.s, &k.v, time, ramp) {
+        Some(t) => Ok(t),
+        None => Err(why::COVER),
     }
-    k.time = time.ok_or(why::ROOT)?;
-    seconds(&k.s, &k.v, k.time).ok_or(why::COVER)
 }
 
 #[inline(always)]
 fn row(k: &Known) -> Row {
-    let r = if k.at.ends == 2 {
+    if k.at.ends == 2 {
         Row { p: k.v.b, z: -k.v.f, h: 0.0, k: 0.0, c: 0.0 }
     } else if k.at.ends == 1 {
         words_of_level(&k.v, k.at.from, k.at.shut, k.time)
     } else {
         words(&k.v, k.s.speed.high, &k.root, k.time)
+    }
+}
+
+/// The levels past those at which the joint cannot arrive in the time `span`.
+#[inline(never)]
+fn past_wait<level l>(s: &Sums, m: &Mix, span: f64) -> Option<(View, Stretch)>
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures awaits {
+        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Spans q t span
+        → r.1.why ≡ 0 → specs.Sees q r.0 × specs.Awaits q t r.0 r.1
+    }
+{
+    if m.side == 2 {
+        return waits_in_gap(s, span);
+    }
+    let Some(v) = direction(s, m.side == 1) else {
+        return None;
     };
-    r
+    let q = if m.side == 0 { m.high.row } else { m.low.row };
+    if (q.c > 0.0) | ((q.h > 0.0) & (q.k > 0.0)) {
+        waits_past(s, v, span)
+    } else {
+        let level = if v.back { q.p } else { q.z };
+        // A little before, so that the time of the level is not past that of the group.
+        waits(s, v, level - 1e-12 * max(level.abs(), 1e-3 * span), span)
+    }
 }
 
 /// Where a joint that cannot arrive in the time `span` arrives next, in seconds.
 #[inline(never)]
-fn next(k: &mut Known, m: &Mix, cap: f64, span: f64) -> Result<f64, u32> {
-    let found = if m.side == 2 {
-        waits_in_gap(&k.s, span)
-    } else {
-        let v = view(&k.s, m.side == 1);
-        let q = if m.side == 0 { m.high.row } else { m.low.row };
-        if (q.c > 0.0) | ((q.h > 0.0) & (q.k > 0.0)) {
-            waits_past(&k.s, v, span)
-        } else {
-            let level = if v.back { q.p } else { q.z };
-            // A little before, so that the time of the level is not past that of the group.
-            waits(&k.s, v, level - 1e-12 * max(level.abs(), 1e-3 * span), span)
-        }
+fn next<level l>(k: &mut Known, m: &Mix, time: f64, span: f64) -> Result<f64, u32>
+    where l >= 1, logic l
+    requires { specs.Seen k.old.s k.old.v }
+    ensures same { (q : _) → specs.Knows q k.old → specs.Knows q k.new }
+    ensures skips { (t : _) (q : _) → result ≡ Ok t → specs.Knows q k.old → specs.Is-time time → specs.Spans q time span → specs.Is-late t × specs.Skips q time t }
+{
+    let Some((v, at)) = past_wait(&k.s, m, span) else {
+        return Err(why::BLOCKED);
     };
-    (k.v, k.at) = found.ok_or(why::BLOCKED)?;
-    k.at.ends = 0;
-    k.root = guess(&k.v, k.s.speed.high, &k.at);
-    certify(k)
+    if (at.why != 0) | (at.ends != 0) {
+        return Err(why::TIE);
+    }
+    let mut root = guess(&v, k.s.speed.high, &at);
+    let mut found = later_least(&k.s, &v, &at, &root);
+    if found.is_none() {
+        root = closer(&k.s, &v, &root);
+        found = later_least(&k.s, &v, &at, &root);
+    }
+    let Some(least) = found else {
+        return Err(why::ROOT);
+    };
+    k.v = v;
+    k.at = at;
+    k.root = root;
+    k.time = least;
+    match seconds(&k.s, &v, least, false) {
+        Some(t) => Ok(t),
+        None => Err(why::COVER),
+    }
+}
+
+/// A motion between the accelerations at both ends, which are taken away first and built up last.
+#[inline(always)]
+fn apart<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures drives {
+        (m : _) (o : _) (q : _) → result ≡ Some m → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Spans q time span
+        → specs.Drives time q m
+    }
+{
+    if (s.a0 == 0.0) & (s.af == 0.0) {
+        return None;
+    }
+    let speed = s.speed.high;
+    let t = middle(s, span);
+    if !(t.span > 9.5367431640625e-7 * span) {
+        return None;
+    }
+    let need = need(t.l, t.r, t.x, t.span);
+    if !(need > 1e-90) {
+        return None;
+    }
+    let (m, cap) = gentle(&t, 2.0 * need, s.cap, speed);
+    if m.fit != 1 {
+        return None;
+    }
+    let q = moved(time, cap, &m, true);
+    if strays(s, &t, time, span, &q) == 0 { Some(q) } else { None }
+}
+
+/// The joint's own fastest motion.
+#[inline(always)]
+fn alone<level l>(k: &Known, time: f64, span: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Seen k.now.s k.now.v }
+    ensures drives {
+        (m : _) (o : _) (q : _) → result ≡ Some m → specs.Sound q → specs.Holds o q k.now.s → specs.Is-time time → specs.Spans q time span
+        → specs.Drives time q m
+    }
+{
+    let r = row(k);
+    let cap = max(max(r.p, r.z), max(k.s.a0.abs(), k.s.af.abs()));
+    let r = turned(k.v.back, &if k.at.ends == 2 { r } else { settled(&k.v, span, &r) });
+    let q = Move { time, cap, mix: if k.v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
+    if strays_alone(&k.s, &k.v, time, span, &q) == 0 { Some(q) } else { None }
+}
+
+/// The mix of the two furthest motions of the time.
+#[inline(always)]
+fn mixed<level l>(s: &Sums, t: &Task, time: f64, span: f64, cap: f64, m: &Mix, closely: bool) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Task-of s.now time span false t.now }
+    ensures drives {
+        (r : _) (o : _) (q : _) → result ≡ Some r → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Spans q time span
+        → specs.Drives time q r
+    }
+{
+    let q = moved(time, cap, m, false);
+    let broken = if closely { strays_closely(s, t, time, span, &q) } else { strays(s, t, time, span, &q) };
+    if broken == 0 { Some(q) } else { None }
+}
+
+/// The time in the units of the check, in which the jerk limit is 1.
+#[inline(always)]
+#[total]
+pub fn spanned(s: &Sums, time: f64) -> f64
+    ensures spans { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Fair time → specs.Spans q time result }
+{
+    time * s.jerk
 }
 
 /// The motion of a joint in the time of the group, or a later time for the group.
 #[inline(always)]
-pub fn join(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f64>, u32> {
-    let s = &k.s;
-    let span = time * s.jerk;
-    let speed = s.speed.high;
-    if (s.a0 != 0.0) | (s.af != 0.0) {
-        let t = middle(s, span);
-        if t.span > 9.5367431640625e-7 * span {
-            let need = need(t.l, t.r, t.x, t.span);
-            if need > 1e-90 {
-                let (m, cap) = gentle(&t, 2.0 * need, s.cap, speed);
-                if m.fit == 1 {
-                    let q = moved(time, cap, &m, true);
-                    if strays(&t, s.cap, speed, &q) == 0 {
-                        *out = q;
-                        return Ok(None);
-                    }
-                }
-            }
-        }
+pub fn join<level l>(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result<Option<f64>, u32>
+    where l >= 1, logic l
+    requires { specs.Seen k.old.s k.old.v × specs.Is-time time × specs.Fair time }
+    ensures same { (q : _) → specs.Knows q k.old → specs.Knows q k.new }
+    ensures joined { (q : _) → result ≡ Ok None → specs.Knows q k.old → specs.Drives time q out.new }
+    ensures skips { (q : _) (t : _) → result ≡ Ok (Some t) → specs.Knows q k.old → specs.Is-late t × specs.Skips q time t }
+{
+    let span = spanned(&k.s, time);
+    if let Some(q) = apart(&k.s, time, span) {
+        *out = q;
+        return Ok(None);
     }
-    let t = whole(s, span);
-    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+    if rests(&k.s) {
+        *out = stays(&k.s, time, span);
+        return Ok(None);
+    }
+    let t = whole(&k.s, span);
+    let need = max(2.0 * need(k.s.u.high, k.s.w.high, k.s.d2.high, span), max(k.s.a0.abs(), k.s.af.abs()));
     if need < 1e-90 {
-        if (t.l == 0.0) & (t.r == 0.0) & (s.d2.high == 0.0) {
-            let rest = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
-            *out = Move { time, cap: 0.0, mix: 0.0, low: rest, high: rest, apart: 0, kinds: 0 };
-            return Ok(None);
-        }
         return Err(why::TIE);
     }
-    let (m, cap) = gentle(&t, need, s.cap, speed);
+    let (m, cap) = gentle(&t, need, k.s.cap, k.s.speed.high);
     if m.fit == 1 {
-        let q = moved(time, cap, &m, false);
-        if strays(&t, s.cap, speed, &q) == 0 {
+        if let Some(q) = mixed(&k.s, &t, time, span, cap, &m, false) {
             *out = q;
             return Ok(None);
         }
     }
     if own {
-        // Its own fastest motion.
-        let q = row(k);
-        let cap = max(max(q.p, q.z), max(s.a0.abs(), s.af.abs()));
-        if strays_alone(s, &k.v, span, &q) == 0 {
-            let q = if k.v.back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { q };
-            *out = Move { time, cap, mix: if k.v.down { 0.0 } else { 1.0 }, low: q, high: q, apart: 0, kinds: 2 };
-            return Ok(None);
-        }
-        return Err(why::CHECK);
+        return match alone(k, time, span) {
+            Some(q) => {
+                *out = q;
+                Ok(None)
+            }
+            None => Err(why::CHECK),
+        };
     }
     if m.fit != 0 {
-        let q = moved(time, cap, &m, false);
-        if strays_closely(s, &t, &q) == 0 {
+        if let Some(q) = mixed(&k.s, &t, time, span, cap, &m, true) {
             *out = q;
             return Ok(None);
         }
     }
-    let later = next(k, &m, cap, span)?;
-    if later > time { Ok(Some(later)) } else { Err(why::BLOCKED) }
+    match next(k, &m, time, span) {
+        Ok(later) => if later > time { Ok(Some(later)) } else { Err(why::BLOCKED) },
+        Err(code) => Err(code),
+    }
 }
 
 /// The joint's request, and a guess of its least time.
 #[inline(always)]
-pub fn known(q: &Joint) -> Result<(Known, f64), u32> {
-    if q.control != 0 {
+pub fn known<level l>(q: &Joint) -> Result<(Known, f64), u32>
+    where l >= 1, logic l
+    ensures knows { (r : _) → result ≡ Ok r → specs.Reads q.now r.0 }
+{
+    if (q.mode != 0) | (q.control != 0) {
         return Err(why::INPUT);
     }
     let s = accept(&q.current, &q.target, &q.limits, true)?;
     let (v, at) = stretch(&s, true);
-    let root = if at.ends != 0 { Root { kind: 0, x: 0.0 } } else { guess(&v, s.speed.high, &at) };
-    let own = if at.ends != 0 { at.first / s.jerk } else { (length(&v, s.speed.high, &root) + v.f - v.b) / s.jerk };
+    let (root, own) = first_guess(&s, &v, &at);
     Ok((Known { s, v, at, root, time: NONE }, own))
+}
+
+#[inline(always)]
+fn first_guess(s: &Sums, v: &View, at: &Stretch) -> (Root, f64) {
+    if at.ends != 0 {
+        return (Root { kind: 0, x: 0.0 }, at.first / s.jerk);
+    }
+    let root = guess(v, s.speed.high, at);
+    (root, (length(v, s.speed.high, &root) + v.f - v.b) / s.jerk)
 }
 
 /// Whether a joint may be at its own fastest in this time.
@@ -173,12 +313,10 @@ pub fn judge_joint(joint: &Joint, own: &Move, q: &Move) -> u32 {
     let t = if q.apart != 0 { middle(&s, span) } else { whole(&s, span) };
     lasts
         | if q.kinds == 2 {
-            let v = view(&s, q.mix == 0.0);
-            let r = q.high;
-            strays_alone(&s, &v, span, &if v.back { Row { p: r.z, z: r.p, h: r.k, k: r.h, c: r.c } } else { r })
+            strays_alone(&s, &view(&s, q.mix == 0.0), q.time, span, q)
         } else if q.apart != 0 {
-            strays(&t, s.cap, s.speed.high, q)
+            strays(&s, &t, q.time, span, q)
         } else {
-            strays(&t, s.cap, s.speed.high, q) & strays_closely(&s, &t, q)
+            strays(&s, &t, q.time, span, q) & strays_closely(&s, &t, q.time, span, q)
         }
 }
