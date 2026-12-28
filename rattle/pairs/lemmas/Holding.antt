@@ -1,11 +1,12 @@
 -- How far a pair is from the number that it stands for, step by step: `Holding e x X` through the contracts of src/watched.rt.
 from Prim.Native.Nat use ℕ, ◌^◌
-from Rattle.pairs.specs use Holding, HalfNear, Normal, Pair, ProductNear, SumNear, TimesNear, Within, exact, part, power
+from Rattle.pairs.specs use Holding, HalfNear, Normal, OverNear, Pair, ProductNear, SumNear, TimesNear, Within, exact, part, power
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use val
-from reals.Rational.Rat use abs, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
-from reals.Rational.RatLaws use ℚ_algebra
+from reals.Rational.Rat use abs, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Rat use mul-inv
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm
 use reals.Solver.Order as O
 from std.Bool use Bool, true
 from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
@@ -78,6 +79,13 @@ pub none : (y : ℚ) → abs (y - y) ≤ 𝟘
 none y =
     both _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
 
+-- Division by a number that is not 0.
+pub undo : (x y : ℚ) → 𝟘 < abs y → x / y * y ≡ x
+undo x y apart =
+    let nonzero : ¬ (y ≡ 𝟘) = λ is.
+      apart (lin (ap abs is & O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt) in
+    lin (multiple x (mul-inv y nonzero)) (reify atom) unfold follows in tt
+
 -- ---- The operations
 
 pub added : (e f s t g : ℚ) (p q r : Pair) (b c d : Bool) (X Y : ℚ) → Holding e p b X → Holding f q c Y → abs X ≤ s → abs Y ≤ t
@@ -128,3 +136,22 @@ half_by_float e s t g p r y b d X (_, x_near, x_on) x_most y_most near on small 
       lin (ap abs is & triangle (exact r - part 1 * (x * val y)) (part 1 * (x * val y - X * val y)) & half & near.1 & far & most
         & size _ _ _ _ x_near x_most & small) (reify atom) unfold follows in tt,
       λ yes'. let (bs, it) = on yes' in lin (it & multiple (val y) (x_on bs)) (reify atom) unfold follows in tt)
+
+-- A quotient, for a divisor y above 0 and a number Z·y that is off by e·y.
+pub divided : (e s g y : ℚ) (p r : Pair) (b d : Bool) (X Z : ℚ) → 𝟘 < y → Holding (e * y) p b X → Z * y ≡ X → abs Z ≤ s
+    → OverNear (exact p) y r → (d ≡ true → (b ≡ true) × (exact r * y ≡ exact p)) → part 100 * (s + e) + part 600 + e ≤ g → Holding g r d Z
+divided e s g y p r b d X Z up (_, x_near, x_on) is most (normal, near) on small =
+    let y_is : abs y ≡ y = O.abs_of_nonneg ℚ_algebra y (lin up (reify atom) unfold follows in tt) in
+    let back = undo (exact p) y (subst (λ z. 𝟘 < z) (sym y_is) up) in
+    let q = exact p / y in
+    let gap : (q - Z) * y ≡ exact p - X = lin (back & is) (reify atom) unfold follows in tt in
+    let q_near : abs (q - Z) ≤ e = O.mul_cancel ℚ_algebra _ _ y up
+      (lin (multiple (abs (q - Z)) y_is & O.abs-mul ℚ_algebra (q - Z) y & ap abs gap & x_near) (reify atom) unfold follows in tt) in
+    let split : exact r - q + (q - Z) ≡ exact r - Z = ring (reify atom) unfold alike in tt in
+    (normal,
+      lin (ap abs split & triangle (exact r - q) (q - Z) & near & q_near & size _ _ _ _ q_near most & small) (reify atom) unfold follows in tt,
+      λ yes'.
+        let (bs, it) = on yes' in
+        let same : exact r * y ≡ Z * y = it ∙ x_on bs ∙ sym is in
+        ≤_antisymm _ _ (O.mul_cancel ℚ_algebra _ _ y up (lin same (reify atom) unfold follows in tt))
+          (O.mul_cancel ℚ_algebra _ _ y up (lin same (reify atom) unfold follows in tt)))
