@@ -73,7 +73,7 @@ class Planner:
         return getattr(self.library, name)(joints, n, answers, n, *more)
 
     def plan(self, joints, jerk, raised=True):
-        """The answer. `raised`: also under limits raised by a hair, which `judge` does not know of."""
+        """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these."""
         answers = ((Move if jerk else Ramps) * len(joints))()
         if not raised:
             return self.call("fast_group" if jerk else "fast_plain_group", joints, answers), answers
@@ -146,34 +146,48 @@ def along(q, r, t):
     return [float(p), max(-q.limits.v_max, min(q.limits.v_max, float(v))), 0.0]
 
 
-def off(q, r, raised):
+def lift(x):
+    """The 1024th number after a limit, or the largest one below 1e9."""
+    return x if x == INF else min(math.nextafter(x, INF, steps=1024), math.nextafter(1e9, 0))
+
+
+def lifted(q):
+    """The joint under raised limits. It keeps its own if it starts outside of the raised ones or if its speed limit has no room."""
+    v, a, j = [lift(getattr(q.limits, n)) for n in ("v_max", "a_max", "j_max")]
+    b, c = F(q.current.v), F(q.current.a) if j < INF else F(0)
+    settled = b + c * abs(c) / (2 * F(j)) if c else b
+    if q.limits.v_max > 999999999 or max(abs(b), abs(settled)) > v or abs(c) > a:
+        return q
+    return Joint(q.mode, q.control, q.current, q.target, Limits(v, a, j, 0.0, 0.0))
+
+
+def off(q, r):
     """Whether the answer as it is written has a phase that is too short, or misses its duration, the target or the acceleration limit. With a jerk
-    limit the errors at the end are the parts of the table's rows that count from the limits. `raised`: by how much more, for limits raised by a hair."""
+    limit the errors at the end are the parts of the table's rows that count from the limits."""
     time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
-    start, hair, unit = (F(q.current.p), F(q.current.v), F(q.current.a)), F(1, 2 ** 42) if raised else F(0), F(1, 2 ** 52)
+    start, unit = (F(q.current.p), F(q.current.v), F(q.current.a)), F(1, 2 ** 52)
     if not isinstance(r, Move):
         lengths, w, u = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w), F(q.target.v)
         way = (start[1] + w) / 2 * lengths[0] + w * lengths[1] + (w + u) / 2 * lengths[2]
         steps = ((abs(w - start[1]), lengths[0]), (abs(u - w), lengths[2]))
-        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time
-                or any(step > a * (1 + hair) * (long + unit * time) for step, long in steps)
+        return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or any(step > a * (long + unit * time) for step, long in steps)
                 or abs(start[0] + way - F(q.target.p)) > 8 * unit * v * time)
     x = u = F(0)
     for share, row, down in ((1 - F(r.mix), r.low, True), (F(r.mix), r.high, False)):
         if share:
             phases = phases_of(q, r, row, down)
-            if min(length for length, _, _ in phases) < -hair * time:
+            if min(length for length, _, _ in phases) < 0:
                 return True
             end = ride(start, phases, time)
             x, u = x + share * end[0], u + share * end[1]
-    return (abs(x - F(q.target.p)) > F(1, 2 ** 42) * v * time + 4 * hair * a * time ** 2 + unit
-            or abs(u - F(q.target.v)) > F(1, 2 ** 43) * v + 4 * hair * a * time)
+    return abs(x - F(q.target.p)) > F(1, 2 ** 42) * v * time + unit or abs(u - F(q.target.v)) > F(1, 2 ** 43) * v
 
 
 def bad_answer(planner, joints, answers, jerk):
-    """Whether an answer of `plan` is wrong. The check itself is asked too, but it does not know of raised limits."""
-    return (len({r.time for r in answers}) != 1 or any(off(q, r, planner.raised) for q, r in zip(joints, answers))
-            or (not planner.raised and planner.judge(joints, answers, jerk) != 0))
+    """Whether an answer of `plan` is wrong, under the limits that it was found with. The check itself is asked too."""
+    if planner.raised:
+        joints = (Joint * len(joints))(*map(lifted, joints))
+    return len({r.time for r in answers}) != 1 or any(map(off, joints, answers)) or planner.judge(joints, answers, jerk) != 0
 
 
 def fresh(rng, kind, jerk, first):

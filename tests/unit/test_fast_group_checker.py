@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fast_group import CLAUSE, INF, Ramps, along, joint, main, most_refused, move, off, read_cases
+from check_fast_group import CLAUSE, INF, Ramps, along, joint, lifted, main, most_refused, move, off, read_cases
 
 
 class FastGroupChecker(unittest.TestCase):
@@ -25,20 +25,28 @@ class FastGroupChecker(unittest.TestCase):
 
     def test_the_phases_as_written(self):
         q = joint([0, 0, 0, 1, 0, 0, 2, 1, INF])
-        self.assertFalse(off(q, Ramps(2, 1, 1, 0, 1), False))
+        self.assertFalse(off(q, Ramps(2, 1, 1, 0, 1)))
         for wrong in ((2, 1, 0, 0, 0), (2, 1, 2, 0, 0), (2, 1, 1, 1, 0), (1, 1, .5, 0, .5), (2, 1, 1.5, -1, 1.5)):
-            self.assertTrue(off(q, Ramps(*wrong), False), wrong)
+            self.assertTrue(off(q, Ramps(*wrong)), wrong)
         hold = joint([0, 0, 0, 2, 0, 0, 1, 1, INF])
-        self.assertFalse(off(hold, Ramps(3, 1, 1, 1, 1), False))
-        self.assertTrue(off(hold, Ramps(3, 1, 1 + 2 ** -50, 1, 1 + 2 ** -50), False))
+        self.assertFalse(off(hold, Ramps(3, 1, 1, 1, 1)))
+        self.assertTrue(off(hold, Ramps(3, 1, 1 + 2 ** -50, 1, 1 + 2 ** -50)))
         late = joint([0, 1, 0, 1.5 - 2 ** -43, 2, 0, 3, 1, INF])
-        self.assertTrue(off(late, Ramps(1 - 2 ** -43, 2, 1, 0, 0), True))
-        self.assertFalse(off(late, Ramps(1 - 2 ** -43, 2, 1 - 2 ** -42, 2 ** -43, 0), True))
+        self.assertTrue(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1, 0, 0)))
+        self.assertFalse(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1 - 2 ** -42, 2 ** -43, 0)))
         back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
-        self.assertTrue(off(back, move([3, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2]), False))
+        self.assertTrue(off(back, move([3, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+        hold = lifted(joint([0, 1, 0, 8, 1, 0, 3, 1, 1]))
+        self.assertTrue(off(hold, move([5, 1, 1, 0, 2, *[1, 1, -2 ** -42, 0, 1] * 2])))
         jerk = joint([0, 0, 0, -2, 0, 0, 9, 9, 1])
-        self.assertFalse(off(jerk, move([4, 1, 0, 0, 2, *[1, 1, 0, 0, 0] * 2]), False))
-        self.assertTrue(off(jerk, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2]), False))
+        self.assertFalse(off(jerk, move([4, 1, 0, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+        self.assertTrue(off(jerk, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+
+    def test_raised_limits(self):
+        self.assertEqual(lifted(joint([0, 1, 0, 8, 1, 0, 2, 1, 1])).limits.v_max, 2 + 2 ** -41)
+        self.assertEqual(lifted(joint([0, 1, 0, 8, 1, 0, 2, 1, INF])).limits.j_max, INF)
+        for keeps in ([0, 1.5, 1.1, 8, 1, 0, 2, 1, 1], [0, 1.9, .9, 8, 1, 0, 2, 1, 1], [0, 1, 0, 8, 1, 0, 999999999.5, 1, 1]):
+            self.assertEqual(lifted(joint(keeps)).limits.a_max, 1)
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):
