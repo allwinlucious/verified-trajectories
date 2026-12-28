@@ -350,19 +350,19 @@ use crate::group_answer::{ gentle, need, settle, settled };
 use crate::group_check::{ Move, around, fair, halves, lasting, misses, one_ramp, onwards, rests, seconds, stays
   , strays_alone, strays_closely, whole };
 use crate::level::{ Exact, Row, Sums, View, exact, peak, view };
-use crate::near::{ CORNERS, EDGE, balanced, beside, gain, held, missing, moved, polish, pulse, stretches, taken
-  };
+use crate::near::{ CORNERS, EDGE, balanced, beside, gain, held, slight, missing, moved, polish, pulse,
+  stretches, taken };
 use crate::one_answer::{ closer, guess, length, words };
 use crate::one_check::{ Stretch, errors, least, turned };
-use crate::search::{ Comes, past };
+use crate::search::Comes;
 use crate::twice::{ max, min };
 const EACH: usize =
-  107;
-#[derive(Copy, Clone, Drop)] struct First { row: Row, time: f64, down: bool, }
+  119;
+#[derive(Copy, Clone, Drop)] struct First { row: Row, time: f64, down: bool, near: bool, }
 #[derive(Copy, Clone, Drop)] pub struct Near { s: Sums, }
 #[derive(Copy, Clone, Drop)] pub struct Firsts { all: [First; EACH], n: usize, }
 const NONE: First =
-  First { row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0, down: false };
+  First { row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0, down: false, near: false };
 pub const EMPTY: Firsts =
   Firsts { all: [NONE; EACH], n: 0 };
 impl Firsts {
@@ -379,7 +379,8 @@ impl Comes for Near {
   fn list(&self, out: &mut Firsts)
   fn lands(&self, time: f64) -> Option<Move>
   fn lands_first(&self, time: f64, list: &Firsts) -> Option<Move>
-  fn next(&self, time: f64, list: &Firsts) -> f64
+  fn never(&self, time: f64) -> bool
+  fn next(&self, time: f64, list: &Firsts) ->(f64, bool)
 }
 
 == rattle/fast/src/level.rt
@@ -459,8 +460,9 @@ pub const EDGE: f64 =
 pub const CORNERS: [(f64, f64); 4] =
   [(1.0, 1.0),(1.0, - 1.0),(- 1.0, 1.0),(- 1.0, - 1.0)];
 pub fn held(s: &Sums, by: f64) -> f64
+pub fn slight(off: f64) ->(f64, f64)
 pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row
-pub fn stretches(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 7]
+pub fn stretches(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 8]
 pub fn briefest(s: &Sums, row: &Row, long: f64, group: bool) -> bool
 pub fn first(s: &Sums, v: &View, at: &Stretch) -> Option<Found>
 #[inline(never)] pub fn list(s: &Sums) -> Option<Found>
@@ -638,16 +640,13 @@ pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool
 
 == rattle/fast/src/plain.rt
 #![dialect(Rust)]
-use pairs::exact::{ Pair, two_prod, two_sum };
-use pairs::once::{ over, times };
-use pairs::pair::{ add, exactly, multiply, sqrt, subtract };
-use crate::one_check::{ LASTS, Limits, State, broken };
-use crate::one::{ contained, lifted };
-use crate::raise;
+use pairs::exact::Pair;
+use pairs::pair::exactly;
+use crate::one_check::{ LASTS, Limits, State };
+use crate::plain_answer::words;
+use crate::plain_check::{ KEEPS, LATEST, Plain, Ramps, accept, faults, lasting, least };
 use crate::plain_near::{ any, right, unbeaten };
-use crate::plain_answer::{ nearer, speed_in, words };
-use crate::plain_check::{ KEEPS, LATEST, Plain, Ramps, accept, allowed, faults, lasting, least };
-use crate::twice::{ min, neg, plus, scale };
+use crate::raise;
 use crate::why;
 pub const MOST: usize =
   16;
@@ -661,23 +660,15 @@ const NONE: Pair =
   Pair { high: 0.0, low: 0.0 };
 pub const EMPTY: Plain =
   Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: NONE, half: NONE, ad: NONE };
-#[inline(always)] pub fn speed(p: &Plain, time: f64) -> Option<f64>
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Ramps,
   u32>
   where l >= 1, logic l
   ensures answers { (r : _) → result ≡ Ok r → specs.Plain-Planned-raised start.now target.now limits.now r }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32
-#[inline(always)] pub fn certify(p: &Plain) -> Result<(f64, bool), u32>
-pub fn judge_joint(q: &Joint, own: &Ramps, other: &Ramps) -> u32
 #[inline(always)] pub fn next_to(own: f64, time: f64) -> bool
-pub fn raised(q: &Joint) -> Joint
-#[inline(always)] pub fn saves(slow: f64, quick: f64) -> bool
 #[inline(always)] pub fn cover(x: Pair) -> Option<f64>
   ensures covers { specs.Covers x result }
-#[inline(never)] pub fn blocked(p: &Plain, time: f64) -> Option<f64>
-#[inline(always)] pub fn left(p: &Plain, time: f64, w: f64) ->(Pair, Pair)
-#[inline(always)] pub fn strays(p: &Plain, time: f64, w: f64, left: &(Pair, Pair)) -> u32
 
 == rattle/fast/src/plain_answer.rt
 #![dialect(Rust)]
@@ -777,7 +768,7 @@ use pairs::once::{ more, opposite, over };
 use pairs::pair::{ add, exactly, multiply, sqrt, subtract };
 use crate::plain_check::Plain;
 use crate::plain_joint::{ Turn, lands, speed };
-use crate::search::{ Comes, past };
+use crate::search::Comes;
 const EACH: usize =
   18;
 #[derive(Copy, Clone, Drop)] pub struct Near { p: Plain, }
@@ -797,7 +788,8 @@ impl Comes for Near {
   fn list(&self, out: &mut Firsts)
   fn lands(&self, time: f64) -> Option<Turn>
   fn lands_first(&self, time: f64, list: &Firsts) -> Option<Turn>
-  fn next(&self, time: f64, list: &Firsts) -> f64
+  fn never(&self, _: f64) -> bool
+  fn next(&self, time: f64, list: &Firsts) ->(f64, bool)
 }
 
 == rattle/fast/src/plain_joint.rt
@@ -903,11 +895,10 @@ pub fn widen<level l>(joints: &[Joint], wide: &mut [Joint; MOST]) -> bool
 use pairs::exact::{ Pair, two_sum };
 use pairs::pair::{ add, exactly };
 pub trait Comes { type Answer; type List; fn list(&self, out: &mut Self::List); fn lands(&self, time: f64) ->
-  Option<Self::Answer>; fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>; fn next(&
-  self, time: f64, list: &Self::List) -> f64; }
-const LATER: [u64; 5] =
-  [2, 16, 128, 1024, 8192];
-#[inline(always)] pub fn past(own: f64, time: f64) -> f64
+  Option<Self::Answer>; fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>; fn never(
+  &self, time: f64) -> bool; fn next(&self, time: f64, list: &Self::List) ->(f64, bool); }
+const LATEST: u64 =
+  8192;
 #[inline(always)] pub fn ends(time: f64, wait: Pair) -> f64
 #[inline(always)] pub fn lasts(time: f64, wait: Pair) -> f64
 #[inline(never)] pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::List; 2], out
