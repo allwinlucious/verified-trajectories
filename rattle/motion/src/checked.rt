@@ -105,6 +105,13 @@ fn raises(x: f64, y: f64) -> bool {
     x.abs() < 1000000000.0 || missing(y)
 }
 
+/// Whether a limit is so near to 1e9 that a start past it by no more than is accepted elsewhere can raise it to 1e9, which `check` refuses and the
+/// planner does not.
+#[total]
+pub fn topmost(x: f64) -> bool {
+    x > 999999998.0 && !missing(x)
+}
+
 // The limit `x`, which may be missing, or a lower one that nothing up to `need` passes. The planner measures its errors against the limits, so
 // that a motion far below them is planned under limits of its own size.
 #[total]
@@ -240,6 +247,9 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     if !fits(v) || !fits(a) {
         return Err(refusal(input, false));
     }
+    if (topmost(v) || topmost(a)) && check(input).is_some() {
+        return Err(Error::InvalidInput);
+    }
     // A target in motion can lie next to a jump of the least time. There the errors that the given limits allow may save a detour.
     if !missing(v) && !missing(a) && (target.v != 0.0 || target.a != 0.0) {
         let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
@@ -372,6 +382,9 @@ fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Resu
     }
     if !fits(v) {
         return Err(refusal(input, false));
+    }
+    if topmost(v) && check(input).is_some() {
+        return Err(Error::InvalidInput);
     }
     if !missing(v) && target.v != 0.0 {
         if let Ok((tr, _)) = ramps(input, start, target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }) {

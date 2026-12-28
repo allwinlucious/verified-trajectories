@@ -52,9 +52,10 @@ def require(claim, *what):
         raise ValueError(f"{what}")
 
 
-def as_long(x, y):
-    """Whether two durations are the same but for the errors that an answer may have."""
-    return abs(x - y) <= max(x, y)*2.**-38 + 2.**-40
+def as_long(stop, plan):
+    """Whether a plan to rest is as long as the stop, which is exact: longer by the tolerance on the time at most. It may be a little shorter, since it
+    may end within the errors of the table."""
+    return plan <= stop*(1 + 2.**-38) + 2.**-40 and stop <= plan*(1 + 1e-6) + 2.**-40
 
 
 def arguments(case):

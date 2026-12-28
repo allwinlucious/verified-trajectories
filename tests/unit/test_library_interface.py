@@ -125,7 +125,7 @@ class CInterface(unittest.TestCase):
             with self.subTest(case):
                 found = model.check_case(self.library, case, rng, 10)[:2]
                 # The planner may refuse a motion of the last seconds before 7000 s.
-                self.assertIn(found, [(status, row)] + [(model.stress.check.TOO_LONG, row)]*(status == "ok" and model.least(case) > 6998))
+                self.assertIn(found, [(status, row)] + [(model.stress.check.TOO_LONG, row)]*(status == "ok" and model.least(case) > model.T_HI - model.EDGE))
 
     def test_a_speed_just_past_the_tolerance(self):
         """v0 is over (1 + 1e-12) v_max, so the joint recovers first, although the settled speed is within it and rounds up to

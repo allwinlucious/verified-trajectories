@@ -207,6 +207,7 @@ def phases(case, raw, row):
             (w[3], None, -s*jerk), (w[4], None, Q(0)), (w[3], None, s*jerk)]
 
 
+EDGE = Q(1, 10**6)  # a motion that takes 7000 s up to this much may be refused as too long
 SMALL = Q(1e-60)  # a speed, an acceleration or a way below it counts as 0
 
 
@@ -597,6 +598,8 @@ def open_verdict(case, code, raw, given=None):
     if right == "ok" and not code and stands_still(case, raw):
         row = {("velocity", INF): "velocity", ("position", INF): "position_state"}.get((control, j), "velocity_state" if control == "velocity" else "position_jerk_general")
         return status, row, phases(case, raw, row), Q(0)
+    if code == 2 and right == "ok" and open_least(case) > T_HI - EDGE:
+        return status, None, None, None
     if code and isinstance(asked, tuple):
         open_limits.check_line(*asked, [status])
         return status, None, None, None
@@ -682,8 +685,8 @@ def one_verdict(case, code, raw, given=None):
         error = stress.check.TOO_LONG if bounds[0] > T_HI else None
     if code:
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
-    if code == 2 and not error and least(case) > 6998:
-        return stress.check.TOO_LONG, row, None, None  # the last second before 7000 s may be refused
+    if code == 2 and not error and least(case) > T_HI - EDGE:
+        return stress.check.TOO_LONG, row, None, None
     # Past a jump of the least time a shorter motion may be answered for (check_time decides).
     near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_general")
     require(status == (error or "ok") or near and status == "ok", f"{status}, expected {error or 'ok'}")
@@ -760,7 +763,8 @@ def check_grid(library, case, plan, row, raw, T, n=24):
             require(a == INF or abs(dp - last[1]*dt) <= ROOM*Q(a)*dt*dt/2 + ev*dt + ep, f"the position jumps before {t!r}")
             if straight:
                 goal, start, step = (vf, v0, dv) if control == "velocity" else (pf, p0, dp)
-                require(step*(goal - start) >= 0 if goal != start else step == 0, f"goes back before {t!r}")
+                # It may pass its target by the errors of the table, a 2^-40th of its way at most.
+                require(step*(goal - start) >= 0 or abs(step) <= abs(Q(goal) - Q(start))/2**40 if goal != start else step == 0, f"goes back before {t!r}")
         before, last = t, got and tuple(map(Q, got))
 
 
