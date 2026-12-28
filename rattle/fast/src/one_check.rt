@@ -240,24 +240,32 @@ fn past_exact<level l>(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f
         → specs.IsFinite result.0 × specs.Level-misses q (specs.Side-of q v.now) (specs.val y) at_gap (specs.val result.0)
     }
 {
-    if !sound(y) {
-        return (0.0, false); // its square may have digits below the least float
+    // The square of y may have digits below the least float, and the sign of y = 0 does not say which end of the gap is meant.
+    if !sound(y) | (at_gap & (y == 0.0)) {
+        return (0.0, false);
     }
     let e = exact(s, v);
-    let (first, last, t) = if at_gap {
+    // The first peak is off by an error of e divided by `least`.
+    let (first, last, t, least) = if at_gap {
         let t = subtract(sqr(v.b), e.e);
-        (Pair { high: 2.0 * v.b, low: 0.0 }, scale(sqrt(t), if y < 0.0 { -2.0 } else { 2.0 }), t)
+        let last = scale(sqrt(t), if y < 0.0 { -2.0 } else { 2.0 });
+        (Pair { high: 2.0 * v.b, low: 0.0 }, last, t, min(2.0 * v.b, last.high.abs()))
     } else {
         let t = sqr(y);
         let square = add(e.e, t);
-        let first = if y.abs() > v.free { plus(over(square, v.cap), v.cap) } else { scale(sqrt(square), 2.0) };
-        (first, Pair { high: 2.0 * y, low: 0.0 }, t)
+        // `free` comes from the rounded e, which may be past cap^2 where this one is not.
+        let (first, least) = if square.high > v.cap * v.cap {
+            (plus(over(square, v.cap), v.cap), v.cap)
+        } else {
+            let first = scale(sqrt(square), 2.0);
+            (first, first.high)
+        };
+        (first, Pair { high: 2.0 * y, low: 0.0 }, t, least)
     };
     let m = add(e.r, t);
     let x = subtract(subtract(e.x2, multiply(add(m, e.l), first)), multiply(add(m, e.r), last));
-    let least = if at_gap { min(first.high, last.high.abs()) } else { first.high };
     // With one speed at both ends e is 0, and the first peak of the level 0 too. Otherwise e may still be computed as 0.
-    let same = (s.a0.abs() == s.af.abs()) & (s.u.high == s.w.high) & (s.u.low == s.w.low);
+    let same = (s.a0.abs() == s.af.abs()) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (e.e.high == 0.0);
     let root = if same & (y == 0.0) { 0.0 } else { 1e-28 * s.mass * s.mass / least };
     (x.high, x.high.abs() > 2.019483917365790e-28 * all + root) // 2^-92
 }
