@@ -4,10 +4,10 @@ from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, ℕ, ◌≡◌
 from std.Logic use ◌⊎◌
-from RattleGenerated.Prelude use eqb
+from RattleGenerated.Prelude use eqb, true
 from Rattle.fast.specs.Group use kind
 from Rattle.fast.specs.Plain use Lasts, Sizes
-from Rattle.fast.types use level-Row
+from Rattle.fast.types use group_check-Path, level-Row
 from Rattle.pairs.specs use Once, Upto, part, power, size
 from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 
@@ -68,12 +68,61 @@ Vague l r m n doubt whole x =
     let vague = nat 2 * (part 48 * speeds + nat 3 * val doubt) * val whole in
     IsFinite x × (size (val x - vague) ≤ nat 8 * (part 53 * vague) + part 800)
 
--- Twice the way from the start on, with the halves (a, m) and (e, n) and c between them, and what its terms are in size.
+-- Twice the way from the start on, with the halves (a, m) and (e, n) and c between them, and what its terms are in size. A half is
+-- measured from the acceleration 0, so its length is negative if the row passes 0 in the other one.
 abbrev pub Travelled : (l r f : Float) → (up down : Float × Float) → (c off x : Float) → Type 0
 Travelled l r f (a, m) (e, n) c off x =
     let way =
       (val m + val l) * val a + (val n + val r) * val e + (val m + val n) * val c + val off * (nat 2 * val e + val c + nat 2 * val f) in
     let most =
-      (size (val m) + size (val l)) * val a + (size (val n) + size (val r)) * val e + (size (val m) + size (val n)) * val c
-        + size (val off) * (nat 2 * val e + val c + nat 2 * size (val f)) in
+      (size (val m) + size (val l)) * size (val a) + (size (val n) + size (val r)) * size (val e) + (size (val m) + size (val n)) * val c
+        + size (val off) * (nat 2 * size (val e) + val c + nat 2 * size (val f)) in
     IsFinite x × (size (val x - way) ≤ nat 6 * (part 53 * most) + part 700)
+
+-- ---- What a row does if the ramps and the lengths take the time s exactly
+
+-- The two holds and the phase between them, of which the one that is left lasts what the others leave.
+abbrev pub hold : level-Row → ℕ → ℚ → ℚ
+hold r n s = cond (eqb n 1) (val r.h) (cond (eqb n 0) (s - taken r n) (val r.h))
+
+abbrev pub hold-last : level-Row → ℕ → ℚ → ℚ
+hold-last r n s = cond (eqb n 1) (val r.k) (cond (eqb n 0) (val r.k) (s - taken r n))
+
+abbrev pub between : level-Row → ℕ → ℚ → ℚ
+between r n s = cond (eqb n 1) (s - taken r n) 𝟘
+
+-- The speeds that the two halves get to.
+abbrev pub speed-up : level-Row → ℕ → (l s : ℚ) → ℚ
+speed-up r n l s = l + val r.p * (val r.p + hold r n s)
+
+abbrev pub speed-down : level-Row → ℕ → (e s : ℚ) → ℚ
+speed-down r n e s = e + val r.z * (val r.z + hold-last r n s)
+
+-- Twice the way from the start on, with the speeds m and n in the middle.
+abbrev pub twice-way : level-Row → ℕ → (l e f m n s : ℚ) → ℚ
+twice-way r c l e f m n s =
+    let first = nat 2 * val r.p + hold r c s in
+    let last = nat 2 * val r.z + hold-last r c s in
+    (m + l) * first + (n + e) * last + (m + n) * between r c s + (m - n) * (nat 2 * last + between r c s + nat 2 * f)
+
+-- The words of `follow`. The time s may be off by 3 units from the one that the row was measured with.
+abbrev pub Followed : level-Row → (l r b f span speed : Float) → group_check-Path → Type 0
+Followed q l r b f span speed x =
+    let c = kind q in
+    let whole = val span + size (val b) + size (val f) in
+    Upto 430 x.off × Upto 440 x.doubt × Upto 700 x.way × Upto 700 x.vague
+    × (x.lasts ≡ true
+       → ((cap : Float) × Fitting q b f cap)
+       × ((s : ℚ) → size (s - (val span + val b - val f)) ≤ nat 3 * (part 53 * whole)
+          → let m = speed-up q c (val l) s in
+            let n = speed-down q c (val r) s in
+            (𝟘 ≤ s - taken q c)
+            × (size (val x.off - (m - n)) ≤ val x.doubt + part 51 * (size (val l) + size (val r)) + part 1060)
+            × (size (val x.way - twice-way q c (val l) (val r) (val f) m n s) ≤ val x.vague + part 600)
+            × (x.keeps ≡ true → (m ≤ (nat 1 + part 44) * val speed + part 51 * size (val l) + part 1060) ⊎ ((val q.p ≤ 𝟘) ⊎ (val q.z ≤ 𝟘)))))
+
+-- The whole time that the errors are counted in: 0, or not too short, and not below the row's own by more than a rounding.
+abbrev pub Wholly : (span b f whole : Float) → Type 0
+Wholly span b f whole =
+    Amount 110 whole × ((val whole ≡ 𝟘) ⊎ (part 240 ≤ val whole))
+    × (val span + size (val b) + size (val f) ≤ val whole + nat 3 * (part 53 * val whole))
