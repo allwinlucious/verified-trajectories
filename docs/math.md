@@ -464,8 +464,8 @@ window and then meets it, at the least time one of four motions ends in the wind
 4. its mirror, down and up.
 
 At the other two corners motion 3 or 4 does the same. In 1 and 2 the position is the furthest or the least one for that end
-speed at its duration. So its duration solves the equation of [the furthest motion](#the-furthest-motion-of-a-duration), or of
-its mirror, with the bound at that same duration, `d1(t)` or `d2(t)`, in place of a fixed distance. If the bound moves, this need
+speed at its duration. So its duration solves the equation of the furthest motion ([with a jerk
+limit](#the-furthest-motion-of-a-duration), [without one](#the-ramp-problem)), or of its mirror, with the bound at that same duration, `d1(t)` or `d2(t)`, in place of a fixed distance. If the bound moves, this need
 not be the least time to the point where the motion ends: a shorter motion can reach that point when the bound is not there yet.
 Motions 3 and 4 end on the edge of the window, a root for the speed or for the position, or they are the single ramp of the
 duration `|af − a0|/j`. Without a jerk limit 3 is the speed that rises at the full rate from the start to the end, 4 the one
@@ -474,16 +474,22 @@ that falls, and the first of both is no motion at all.
 **What the window needs.** It may have any size and shape, also none in one direction, and may move, grow or shrink with the
 duration, without jumps. But `w1` and `w2` have to be end speeds that keep the limits: the speed itself, and with a jerk limit also
 its settled speed `w − af |af|/(2j)`, read backwards in time, at which a ramp from acceleration zero to `af` begins. How the axis
-could go on after the end does not matter. So cut the window off at the interval
+could go on after the end does not matter. So the window has to lie in the interval
 
     max(v_min, v_min + af |af|/(2j)) ≤ w ≤ min(v_max, v_max + af |af|/(2j))
 
-(without a jerk limit at `v_min ≤ w ≤ v_max`). The library refuses a target outside this interval. Only a motion shorter than
-`|af|/j` can end outside it, one whose acceleration is never zero: with all limits 1, from the speed −15/16 and the acceleration 1/2 a
-single ramp takes 1/2 to the acceleration 1 and the speed −9/16, where the interval begins at −1/2. The theorem does not count such
-a motion. Without the cut the list can miss the shortest one: from rest over the distance 100,
-with `v_max = a_max = 1`, the least time to a speed from 9/10 to 11/10 is 100.5, at the speed 1. The corner at 11/10
-has no motion, and the one at 9/10 takes 100.505.
+(without a jerk limit in `v_min ≤ w ≤ v_max`). In position control the library refuses a target outside this interval, for the
+limits that count: those given, or those raised for a start a hair beyond them ([the specification](../spec/motion.md)).
+
+**Cutting a wider window** off there can change the problem, and its least time. Only a motion shorter than `|af|/j` can end outside
+the interval, one whose acceleration is never zero, and the cut drops it. With all limits 1, the start at the speed −15/16 and the
+acceleration 1/2, and `af = 1`, the interval begins at −1/2. A single ramp of 1/2 ends at the speed −9/16 and the position −37/96.
+With `d1 = d2 = −37/96` it is the first motion to end in the speeds from −9/16 to −1/2, and it does not end in what the cut leaves.
+Without a jerk limit no motion ends outside the interval, so there the cut changes nothing.
+
+Of a window that is not cut the list can miss the shortest motion: from rest over the distance 100, with `v_max = a_max = 1` and no
+jerk limit, the least time to a speed from 9/10 to 11/10 is 100.5, at the speed 1. The corner at 11/10 has no motion, and the one at
+9/10 takes 100.505.
 
 **When the list is finite.** If each position bound is always on one of finitely many lines `p + q t` with `v_min < q < v_max`, the
 list has finitely many durations. A line is a target at rest for speeds that are all less by `q`. At `q = v_max` this fails: an axis
