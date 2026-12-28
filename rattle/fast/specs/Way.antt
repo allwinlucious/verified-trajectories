@@ -1,10 +1,12 @@
 -- What a caller has to know besides the clauses of the two checks, to say the answer in words of binary64.
 from RattleFloats.Ieee use binary64, fits, Float
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, ◌≡◌
+from RattleGenerated.Prelude use Bool, ℕ, ◌≡◌
 from RattleTriples.Tests use T
-from Rattle.fast.specs.Clause use Ask, Asks, Counts, places, Right, settled, ten12, words
-from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks, Plain-Right, ended
+from Rattle.fast.specs.Clause use Ask, Asks, Counts, First, places, Right, settled, ten12, words
+from Rattle.fast.specs.PlainClause use About, Plain-Ask, Plain-Asks, Plain-Right, Plain-Soonest, ended, lasted
+from Rattle.fast.specs.Shortest use Lone, Never, Plain-Never, Ramp-row
+from reals.Dedekind use ℝ
 from Rattle.fast.specs.Plain use request
 from Rattle.fast.types use level-Row, level-Sums, one_check-Limits, one_check-State, plain_check-Plain, plain_check-Ramps
 from Rattle.pairs.specs use exact, part, size as length
@@ -29,10 +31,27 @@ abbrev pub Stored : one_check-State → one_check-Limits → level-Sums → Type
 Stored start limits s = (x : Float) × Speed-word start limits x × (exact s.speed ≡ val x ⊠ val limits.j_max)
 
 -- `Answers`, with the word of the speed limit that counts.
-abbrev pub Worded : one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
-Worded start target limits down r =
-    (q : Ask) × Asks (val target.p ⊟ val start.p) start target limits q × Right (places start target) q (down, words r)
+abbrev pub Worded-for : (ℚ → Ask → Type 1) → one_check-State → one_check-State → one_check-Limits → Type 1
+Worded-for P start target limits =
+    (q : Ask) × Asks (val target.p ⊟ val start.p) start target limits q × P (places start target) q
     × ((x : Float) × Speed-word start limits x × (q.v ≡ val x))
+
+-- What `one::plan` says beside that: where `ends` is not 0 no motion is shorter, and where it is 2 the row is a single ramp.
+abbrev pub Worded-plan : one_check-State → one_check-State → one_check-Limits → ℕ → Bool → level-Row → Type 1
+Worded-plan start target limits ends down r =
+    Worded-for (λ o q. Right o q (down, words r) × (¬ (ends ≡ 0) → First o q (down, words r) × (ends ≡ 2 → Ramp-row q down r))) start target limits
+
+abbrev pub Worded : one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
+Worded start target limits down r = Worded-for (λ o q. Right o q (down, words r)) start target limits
+
+abbrev pub Worded-ask : one_check-State → one_check-State → one_check-Limits → Ask → Type 0
+Worded-ask start target limits q = Asks (val target.p ⊟ val start.p) start target limits q
+
+-- And the answer is the shortest motion that ends at the target up to the errors of the table, or neither the single ramp nor the shortest
+-- motion of all ends there.
+abbrev pub Worded-short : one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
+Worded-short start target limits down r =
+    Worded-for (λ o q. Right o q (down, words r) × ◌⊎◌ {1, 0} (First o q (down, words r) × (Lone o q ⊎ Ramp-row q down r)) (Never o q)) start target limits
 
 -- The end speed is off the target's by a share of the limit itself, also where the peak passes the limit by its rounding.
 abbrev pub Near-speed : Plain-Ask → Bool → plain_check-Ramps → Type 0
@@ -41,6 +60,15 @@ Near-speed q down r = length (ended q down r ⊟ q.w) ≼ part 51 ⊠ q.v
 abbrev pub Plain-Worded : one_check-State → one_check-State → one_check-Limits → Bool → plain_check-Ramps → Type 1
 Plain-Worded start target limits down r =
     (q : Plain-Ask) × Plain-Asks start target limits q × Plain-Right q down r × Near-speed q down r
+
+-- No motion to the target's speed is shorter, up to the rounding.
+abbrev pub Plain-Brief : Plain-Ask → plain_check-Ramps → Type 1
+Plain-Brief q r = (T : ℝ) × Plain-Soonest q T × About (part 52) T (lasted r)
+
+abbrev pub Plain-short : one_check-State → one_check-State → one_check-Limits → Bool → plain_check-Ramps → Type 1
+Plain-short start target limits down r =
+    (q : Plain-Ask) × Plain-Asks start target limits q
+    × (Plain-Right q down r × Near-speed q down r × ◌⊎◌ {1, 0} (Plain-Brief q r) (Plain-Never (places start target) q))
 
 abbrev pub Plain-Taken : plain_check-Plain → Bool → plain_check-Ramps → Type 1
 Plain-Taken p down r = Plain-Right (request p) down r × Near-speed (request p) down r

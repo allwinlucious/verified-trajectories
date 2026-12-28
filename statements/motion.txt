@@ -23,14 +23,6 @@ deps = [
 ],
 )
 
-== rattle/motion/src/aside.rt
-#![dialect(Rust)]
-use crate::input::Input;
-use crate::sample::Trajectory;
-#[inline(always)] #[total] pub(crate) fn small(input: &Input) -> bool
-#[inline(never)] #[total] pub(crate) fn plain(input: &Input, tr: &Trajectory) -> bool
-#[inline(never)] #[total] pub(crate) fn jerk(input: &Input, tr: &Trajectory) -> bool
-
 == rattle/motion/src/axes.rt
 #![dialect(Rattle)]
 use multi_axis::solve::{ straight, together, Error as Refusal, Joint };
@@ -56,7 +48,6 @@ use fast::one_check::{ Limits, State };
 use fast::way;
 use ramps::input::within;
 use ramps::nat::decode;
-use crate::aside;
 use crate::input::{ Error, Input };
 use crate::plan::{ position_jerk, position_plain };
 use crate::reason::turns;
@@ -214,7 +205,6 @@ ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
 == rattle/motion/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
-mod aside;
 pub mod axes;
 mod checked;
 pub mod cycles;
@@ -722,15 +712,15 @@ use crate::input::Input;
 use crate::plan::{ near, relaxed, settled, zero };
 use crate::sample::Trajectory;
 ghost
-  { from Rattle.motion.specs.Shortest use larger as larger_as, Ends-near as Ends_near, ramp-word as ramp_word,
+  { from Rattle.fast.specs.Shortest use larger as larger_as, Ends-near as Ends_near, ramp-word as ramp_word,
   ramp-way as ramp_way, Ramp-ends as Ramp_ends, gain as gain_as, over-speed as over_as, way as way_as, speeds
   as speeds_as, time as time_as, Row-ends as Row_ends, Single-ends as Single_ends, asked-gain as asked_gain,
-  peak-word as peak_word, hold-word as hold_word, Turn-ends as Turn_ends, opposite as opposite_as, Row-of as
-  Row_of }
+  peak-word as peak_word, hold-word as hold_word, Turn-ends as Turn_ends, opposite as opposite_as, Single as
+  Single_of, Turn as Turn_of, faced as faced_as }
   ;
 ghost
   { from Rattle.motion.specs use Ramp-lands as Ramp_lands, ramp-time as ramp_time, Turn-lands as Turn_lands,
-  jerk-ask as jerk_ask, displacement, positions, signed as signed_as }
+  Turned-at as Turned_at, Chosen, jerk-ask as jerk_ask, displacement, positions, signed as signed_as }
   ;
 ghost { from Rattle.ramps.specs use size as size_as, value };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
@@ -743,9 +733,9 @@ const ONE: u64 =
   where l >= 1, logic l
   ensures row { (tr : _) → result ≡ Some tr → specs.RampPlain input.now (Ok tr) }
   ensures passed { result ≡ None → specs.PassedPlain input.now }
-#[total] pub(crate) fn jerk<level l>(input: &Input) -> Option<Trajectory>
+#[total] pub(crate) fn jerk<level l>(input: &Input) -> Option<(Trajectory, bool)>
   where l >= 1, logic l
-  ensures row { (tr : _) → result ≡ Some tr → specs.RampJerk input.now (Ok tr) }
+  ensures row { (q : _) → result ≡ Some q → specs.RampJerk input.now (Ok q.0) }
   ensures passed { result ≡ None → specs.PassedJerk input.now }
 
 == rattle/motion/src/sides.rt
@@ -1205,7 +1195,6 @@ pub mod Times
 pub mod Stop
 pub mod Swept
 pub mod Sides
-pub mod Shortest
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ltb, leb as
   leb-n, ℕ, ⊤, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
 from RattleFloats.Ieee use Float, binary64, eq, fits, neg
@@ -1233,11 +1222,12 @@ from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInpu
   as GLong
 from Rattle.position_jerk_general.specs use Rest as Admitted
 from Rattle.position_jerk_general.specs.Contract use Safe as Motion-safe, real
-from Rattle.motion.specs.Shortest use faced, Ramp-ends, ramp-word, Single, Turn
+from Rattle.fast.specs.Shortest use Shorter, faced, Lone, opposite as turned-sign, Ramp-ends, ramp-word, Single
+  , Turn, Turn-ends
 from Rattle.pairs.specs use part
 from Rattle.fast.specs.Clause use Ask, First, Right
 from Rattle.fast.specs.PlainClause use About, Plain-Ask, Plain-Right, Plain-Soonest
-from Rattle.fast.specs.Way use Near-speed
+from Rattle.fast.specs.Way use Near-speed, Plain-Brief
 from Rattle.fast.types use plain_check-Ramps
 from Rattle.position.specs use Between
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
@@ -1980,6 +1970,25 @@ RampPlain i (Ok tr) =
   i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) (ramp-time i down) 0 0 0 0)
 RampPlain i (Err _) =
   Lift ⊥
+abbrev pub Turned-at : input-Input → ℕ → ℕ → Bool → ℕ → ℕ → Type 0
+Turned-at i speed acc down p h =
+  let e =
+  faced down (jerk-ask i speed acc) in
+  (p < 2 ^ 63)
+  × (h < 2 ^ 63)
+  × Turn-ends e.d (positions i) e.u e.b e.w e.f e.v acc e.j p h
+abbrev pub Chosen : input-Input → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → Type 0
+Chosen i speed acc down p z h =
+  let af =
+  to_bits i.target.a in
+  let q =
+  jerk-ask i speed acc in
+  (z ≡ cond down af (turned-sign af))
+  × (((p ≡ cond down (turned-sign af) af)
+  × (h ≡ 0)
+  × Single (positions i) (faced down q))
+  ⊎ (Lone (positions i) q
+  × Turned-at i speed acc down p h))
 abbrev pub RampJerk : input-Input → Result sample-Trajectory input-Error → Type 1
 RampJerk i (Ok tr) =
   PositionJerkAsked i
@@ -1990,16 +1999,18 @@ RampJerk i (Ok tr) =
   × (p : ℕ)
   × (z : ℕ)
   × (h : ℕ)
+  × (k : ℕ)
+  × (c : ℕ)
   × (Finite (to_bits i.current.p)
   × Finite (to_bits i.target.p)
   × Admitted (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) speed acc (
   to_bits i.limits.j_max))
   × Motion-safe (real (displacement i)) (real (value (to_bits i.current.v))) (real (value (to_bits i.current.a
   ))) (real (value (to_bits i.target.v))) (real (value (to_bits i.target.a))) (real (value speed)) (real (
-  value acc)) (real (value (to_bits i.limits.j_max))) (down, (p, z, h, 0, 0))
-  × First (positions i) (jerk-ask i speed acc) (down, (p, z, h, 0, 0))
+  value acc)) (real (value (to_bits i.limits.j_max))) (down, (p, z, h, k, c))
+  × Shorter (positions i) (jerk-ask i speed acc) (down, (p, z, h, k, c))
   × Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits
-  i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h 0 0))
+  i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c))
 RampJerk i (Err _) =
   Lift ⊥
 abbrev pub PassedPlain : input-Input → Type 0
@@ -2065,12 +2076,28 @@ PlannedAt Position true i r =
   i r)))
 PlannedAt Position false i r =
   ◌⊎◌ { 1, 1 } (PositionJerk i r) (◌⊎◌ { 1, 1 } (OverRest i r) (◌⊎◌ { 1, 1 } (QuickJerk i r) (RampJerk i r)))
+abbrev pub SoonPlain : input-Input → Result sample-Trajectory input-Error → Type 1
+SoonPlain i (Ok tr) =
+  (cap : ℕ)
+  × PositionAsked i cap
+  × ((q : plain_check-Ramps)
+  × (down : Bool)
+  × (T (fits binary64 q.t1)
+  × T (fits binary64 q.t2)
+  × T (fits binary64 q.t3))
+  × Plain-Right (plain-ask i cap) down q
+  × Plain-Brief (plain-ask i cap) q
+  × Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits
+  i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0
+  0)
+SoonPlain i (Err _) =
+  Lift ⊥
 abbrev pub ShortAt : Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 ShortAt true i r =
-  ◌⊎◌ { 1, 1 } (OverTrapezoid i r) (◌⊎◌ { 1, 1 } (QuickPlain i r) (◌⊎◌ { 1, 0 } (RampPlain i r) (PassedPlain i
-  )))
+  ◌⊎◌ { 1, 1 } (OverTrapezoid i r) (◌⊎◌ { 1, 1 } (SoonPlain i r) (◌⊎◌ { 1, 0 } (RampPlain i r) (PassedPlain i)
+  ))
 ShortAt false i r =
-  ◌⊎◌ { 1, 1 } (OverRest i r) (◌⊎◌ { 1, 1 } (QuickJerk i r) (◌⊎◌ { 1, 0 } (RampJerk i r) (PassedJerk i)))
+  ◌⊎◌ { 1, 1 } (OverRest i r) (◌⊎◌ { 1, 0 } (RampJerk i r) (PassedJerk i))
 abbrev pub zero? : ℕ → Bool
 zero? l =
   eqb (l % 9223372036854775808) 0
@@ -3568,138 +3595,6 @@ Clear x off =
   × (val off < abs (val x.1)))
   ⊎ ((val off ≡ 𝟘)
   × (val x.1 ≡ 𝟘))
-
-== rattle/motion/specs/Shortest.antt
-from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌≡◌, ◌⊎◌, ◌%◌, ◌+◌, ◌-◌
-from Prim.Native.Nat use ◌^◌, ◌<◌
-from Rattle.fast.specs.Clause use Ask
-from Rattle.position_jerk_general.specs.Solve use floor
-from Rattle.ramps.specs use signed, size, value
-from reals.Rational.Rat use ℚ, leb, neg, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as
-  ◌⊟◌
-from std.Bool use cond
-abbrev pub larger : ℚ → ℚ → ℚ
-larger x y =
-  cond (leb x y) y x
-abbrev pub Ends-near : (x d o own k : ℚ) → Type 0
-Ends-near x d o own k =
-  (size (x ⊟ k ⊠ d) ≼ own ⊞ (1 // (2 ^ 49)) ⊠ (k ⊠ o))
-  × (size (x ⊟ k ⊠ d) ≼ own ⊞ (1 // (2 ^ 10)) ⊠ (k ⊠ size d))
-abbrev pub ramp-word : (u w a : ℚ) → ℕ
-ramp-word u w a =
-  floor (w ⊟ u) a Q0 Q0
-abbrev pub ramp-way : (u a R : ℚ) → ℚ
-ramp-way u a R =
-  ((2 // 1) ⊠ u ⊞ a ⊠ R) ⊠ R
-abbrev pub Ramp-ends : (d o u w v a R : ℚ) → Type 0
-Ramp-ends d o u w v a R =
-  let top =
-  larger (size u) (size w) in
-  (u ≼ w)
-  × (w ⊟ u ≼ (7000 // 1) ⊠ a)
-  × (a ⊠ R ≼ w ⊟ u)
-  × ((w ⊟ u) ⊟ a ⊠ R ≼ (1 // (2 ^ 52)) ⊠ (w ⊟ u))
-  × (size (ramp-way u a R ⊟ (2 // 1) ⊠ d) ≼ (1 // (2 ^ 49)) ⊠ (v ⊠ R))
-  × Ends-near (ramp-way u a R) d o ((1 // (2 ^ 48)) ⊠ (top ⊠ R)) (2 // 1)
-abbrev pub gain : ℚ → ℚ → ℚ
-gain P H =
-  P ⊠ (P ⊞ H)
-abbrev pub time : (b f P H : ℚ) → ℚ
-time b f P H =
-  P ⊞ P ⊞ H ⊟ b ⊟ f
-abbrev pub speeds : (u b w f j P H : ℚ) → ℚ
-speeds u b w f j P H =
-  j ⊠ (size u ⊞ size w) ⊞ (b ⊠ b ⊞ (2 // 1) ⊠ (f ⊠ f) ⊞ gain P H)
-abbrev pub over-speed : (u b w f j P H : ℚ) → ℚ
-over-speed u b w f j P H =
-  (2 // 1) ⊠ (j ⊠ (u ⊟ w)) ⊞ ((2 // 1) ⊠ gain P H ⊟ (b ⊠ b ⊞ f ⊠ f))
-abbrev pub way : (u b f j P H : ℚ) → ℚ
-way u b f j P H =
-  let U =
-  (2 // 1) ⊠ (j ⊠ u) ⊟ b ⊠ b in
-  let G =
-  gain P H in
-  (3 // 1) ⊠ ((U ⊞ G) ⊠ (P ⊞ P ⊞ H) ⊟ U ⊠ b ⊟ (U ⊞ (2 // 1) ⊠ G) ⊠ f) ⊟ (b ⊠ (b ⊠ b) ⊟ f ⊠ (f ⊠ f))
-abbrev pub Row-ends : (d o u b w f v j P H : ℚ) → Type 0
-Row-ends d o u b w f v j P H =
-  let T =
-  time b f P H in
-  let s =
-  speeds u b w f j P H in
-  let k =
-  (6 // 1) ⊠ (j ⊠ j) in
-  let x =
-  way u b f j P H in
-  (size (over-speed u b w f j P H) ≼ (1 // (2 ^ 42)) ⊠ s)
-  × (size (over-speed u b w f j P H) ≼ (1 // (2 ^ 42)) ⊠ (j ⊠ v))
-  × (b ≼ P)
-  × (f ≼ P)
-  × (T ≼ (7000 // 1) ⊠ j)
-  × (size (x ⊟ k ⊠ d) ≼ (6 // (2 ^ 43)) ⊠ ((j ⊠ v) ⊠ T))
-  × Ends-near x d o ((6 // (2 ^ 43)) ⊠ (s ⊠ T)) k
-abbrev pub Single-ends : (d o u b w f v j : ℚ) → Type 0
-Single-ends d o u b w f v j =
-  (b ≼ f)
-  × Row-ends d o u b w f v j f Q0
-abbrev pub asked-gain : (u b w f j : ℚ) → ℚ
-asked-gain u b w f j =
-  j ⊠ (w ⊟ u) ⊞ (1 // 2) ⊠ (b ⊠ b ⊞ f ⊠ f)
-abbrev pub peak-word : ℕ → ℚ → ℕ
-peak-word acc g =
-  cond (leb (value acc ⊠ value acc) g) acc (floor Q0 (1 // 1) (1 // 1) g)
-abbrev pub hold-word : ℕ → ℚ → ℕ
-hold-word p g =
-  floor (g ⊟ value p ⊠ value p) (value p) Q0 Q0
-abbrev pub Turn-ends : (d o u b w f v : ℚ) → ℕ → ℚ → ℕ → ℕ → Type 0
-Turn-ends d o u b w f v acc j p h =
-  let g =
-  asked-gain u b w f j in
-  let P =
-  value p in
-  let H =
-  value h in
-  (larger b f ⊠ larger b f ≺ g)
-  × (P ≼ value acc)
-  × (gain P H ≼ g)
-  × ((p ≡ acc)
-  ⊎ (H ⊠ H ≼ (1 // (2 ^ 51)) ⊠ (P ⊠ time b f P H)))
-  × Row-ends d o u b w f v j P H
-abbrev pub faced : Bool → Ask → Ask
-faced down q =
-  record { d =
-  signed down q.d; u =
-  signed down q.u; b =
-  signed down q.b; w =
-  signed down q.w; f =
-  signed down q.f; v =
-  q.v; a =
-  q.a; j =
-  q.j;
-}
-abbrev pub Single : ℚ → Ask → Type 0
-Single o q =
-  Single-ends q.d o q.u q.b q.w q.f q.v q.j
-abbrev pub Turn : ℚ → ℕ → Ask → Type 0
-Turn o acc q =
-  let g =
-  asked-gain q.u q.b q.w q.f q.j in
-  let p =
-  peak-word acc g in
-  Turn-ends q.d o q.u q.b q.w q.f q.v acc q.j p (hold-word p g)
-abbrev pub opposite : ℕ → ℕ
-opposite x =
-  (x + 9223372036854775808) % 18446744073709551616
-abbrev pub Row-of : (o : ℚ) (acc : ℕ) (q : Ask) (down : Bool) (f p z h : ℕ) → Type 0
-Row-of o acc q down f p z h =
-  let e =
-  faced down q in
-  (z ≡ cond down f (opposite f))
-  × (((p ≡ cond down (opposite f) f)
-  × (h ≡ 0)
-  × Single o e)
-  ⊎ ((p < 2 ^ 63)
-  × (h < 2 ^ 63)
-  × Turn-ends e.d o e.u e.b e.w e.f e.v acc e.j p h))
 
 == rattle/motion/specs/Sides.antt
 from Prim.Native.Nat use ◌^◌

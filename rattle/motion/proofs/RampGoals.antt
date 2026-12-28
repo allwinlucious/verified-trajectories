@@ -3,28 +3,31 @@ from RattleGenerated.Prelude use ThisTarget
 mod RampGoals ⦃this_target : ThisTarget⦄ where
 
 from Rattle.motion.crate.needs use
-    shortest-jerk-returns-clause-row-goal, shortest-jerk-returns-in-None-clause-passed-goal, shortest-jerk-returns-then-not-admit-clause-passed-goal,
-    shortest-jerk-turn_at-in-None-requires-goal, shortest-jerk-turn_at-requires-goal, shortest-plain-returns-clause-row-goal,
+    shortest-jerk-returns-clause-row-goal, shortest-jerk-returns-else-found-clause-passed-goal, shortest-jerk-returns-then-not-admit-clause-passed-goal,
+    shortest-jerk-found-down-requires-goal, shortest-plain-returns-clause-row-goal,
     shortest-plain-returns-in-None-clause-passed-goal, shortest-words-floor-p-requires-clause-sign-goal, shortest-words-floor-requires-clause-sign-goal,
     shortest-words-returns-goal,
     shortest-faced-returns-goal, shortest-larger-returns-goal, shortest-size-returns-goal, shortest-ramp_at-floor-r-requires-clause-sign-goal
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.crate.proofs.Ramp use ramp-soonest, scale0
-from Rattle.motion.crate.proofs.Turning use row-right
+from Rattle.motion.crate.proofs.Turning use along, facing, ramp-total, row-right
 from Rattle.motion.specs use
     displacement, Effective, Finite, flag, jerk-ask, Limit, plain-ask, PositionAsked, PositionJerkAsked, positions, ramp-time, Ramp-lands,
     RampJerk, RampPlain, signed, value, Zero
 from Rattle.motion.specs.Lemmas.Limits use relaxed-some
 from Rattle.position_jerk_general.specs use Rest
-from Rattle.motion.specs.Shortest use peak-word, Row-of
+from Rattle.fast.specs.Shortest use Lone, peak-word, Row-of
+from Rattle.position_jerk_general.specs.Contract use real, total as lasting
 from Rattle.position_jerk_general.specs.Solve use floor
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Limits use limit-pos
-from Rattle.motion.specs.Lemmas.Words use nonneg
+from Rattle.motion.specs.Lemmas.Words use nonneg, zero-word
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from native.Rat use total
-from RattleGenerated.Prelude use Bool, Ok, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌^◌
+from RattleGenerated.Prelude use Bool, Ok, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌^◌, ◌⊎◌
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, ◌-◌
 from reals.Rational.Rat use leb, neg as qneg, ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from std.Bool use cond, false, true
 from std.Logic use inl, inr
@@ -198,14 +201,11 @@ shortest-jerk-returns-then-not-admit-clause-passed k _ =
         | inr w ↦ w.admit.ensures.back w.if-not-admit.is (rw (v0, a0, vf, af, j) ok)
       ])))
 
-pub shortest-jerk-turn_at-requires {𝓁} : shortest-jerk-turn_at-requires-goal {𝓁}
-shortest-jerk-turn_at-requires k = relaxed-some _ _ _ (k.limit-else-not-limit.ensures.value k.if-not-limit-else-not-limit.is) k.relaxed-acc.ensures.value
+pub shortest-jerk-found-down-requires {𝓁} : shortest-jerk-found-down-requires-goal {𝓁}
+shortest-jerk-found-down-requires k = relaxed-some _ _ _ (k.limit-else-not-limit.ensures.value k.if-not-limit-else-not-limit.is) k.relaxed-acc.ensures.value
 
-pub shortest-jerk-turn_at-in-None-requires {𝓁} : shortest-jerk-turn_at-in-None-requires-goal {𝓁}
-shortest-jerk-turn_at-in-None-requires k = relaxed-some _ _ _ (k.limit-else-not-limit.ensures.value k.if-not-limit-else-not-limit.is) k.relaxed-acc.ensures.value
-
-pub shortest-jerk-returns-in-None-clause-passed {𝓁} : shortest-jerk-returns-in-None-clause-passed-goal {𝓁}
-shortest-jerk-returns-in-None-clause-passed k _ =
+pub shortest-jerk-returns-else-found-clause-passed {𝓁} : shortest-jerk-returns-else-found-clause-passed-goal {𝓁}
+shortest-jerk-returns-else-found-clause-passed k _ =
     let i = k.args.input.now in
     let v = k.to_bits-v.ensures.value in
     let a = k.to_bits-a.ensures.value in
@@ -225,10 +225,7 @@ shortest-jerk-returns-in-None-clause-passed k _ =
     let acc = k.relaxed-acc.result in
     let effective : Effective i speed acc =
         (rw (a0, a) at k.relaxed-acc.ensures.value, (k.relaxed.result, rw (v0, v) at k.relaxed.ensures.value, rw (v0, a0, v, j) at k.settled-speed.ensures.value)) in
-    inr (asked, (speed, acc, effective, inr (elim [
-        | false ↦ k.turn_at.ensures.none k.in-None.is
-        | true ↦ k.turn_at-in-None.ensures.none k.in-None-turn_at.is
-      ])))
+    inr (asked, (speed, acc, effective, inr (k.found-down.ensures.none k.in-None.is)))
 
 pub shortest-jerk-returns-clause-row {𝓁} : shortest-jerk-returns-clause-row-goal {𝓁}
 shortest-jerk-returns-clause-row k tr is =
@@ -256,18 +253,28 @@ shortest-jerk-returns-clause-row k tr is =
         (subst (λ x. Finite x) k.to_bits-p0.ensures.value (k.finite.ensures.value k.if-not-finite.is),
          subst (λ x. Finite x) k.to_bits-pf.ensures.value (k.finite-else-not-finite.ensures.value k.if-not-finite-else-not-finite.is),
          rw (v0, a0, vf, af, j) at (k.admit.ensures.value k.if-not-admit.is)) in
-    let down = k.match-turn_at.value-field-0 in
-    let q = k.match-turn_at.value-field-1 in
-    let found : Row-of (positions i) acc (jerk-ask i speed acc) down (to_bits i.target.a) q.0 q.1 q.2 = elim k.match-turn_at.branch [
-        | inl w ↦ rw (w.value-field-0-is, w.value-field-1-is) (k.turn_at.ensures.value _ w.in-Some.is)
-        | inr w ↦ rw (w.value-field-0-is, w.value-field-1-is) (w.turn_at-in-None.ensures.value _ w.in-Some-turn_at.is)
+    let (down, q, lone) = k.in-Some.field-0 in
+    let (z, chosen) = k.found-down.ensures.value _ k.in-Some.is in
+    let row : Row-of (positions i) acc (jerk-ask i speed acc) down (to_bits i.target.a) q.0 q.1 q.2 = elim chosen [
+        | inl one ↦ (z, inl one)
+        | inr turn ↦ (z, inr turn.1)
       ] in
     let flip : k.if-down.flip ≡ flag down = elim k.if-down.branch [
         | inl w ↦ w.flip-is ∙ sym (ap flag w.if-down.is)
         | inr w ↦ w.flip-is ∙ sym (ap flag w.if-down.is)
       ] in
     let right = row-right (positions i) (scale0 _ _) (displacement i) _ _ _ _ speed acc _ admitted.2 down q.0 q.1 q.2
-          (subst (λ n. n < 2 ^ 64) af k.to_bits-af.range) found in
-    subst (λ x. RampJerk i (Ok x)) (some-injective _ _ is)
-      (asked, (speed, acc, effective, (down, q.0, q.1, q.2, admitted, right.0, right.1,
+          (subst (λ n. n < 2 ^ 64) af k.to_bits-af.range) row in
+    let brief : Lone (positions i) (jerk-ask i speed acc)
+            ⊎ (lasting down (q.0, q.1, q.2, 0, 0) (real (value (to_bits i.current.a))) (real (value (to_bits i.target.a)))
+               ≡ abs (real (value (to_bits i.target.a)) - real (value (to_bits i.current.a)))) =
+        elim chosen [
+          | inl (p, h, one) ↦
+            let small = subst (λ n. n < 2 ^ 64) af k.to_bits-af.range in
+            inr (ramp-total down (to_bits i.current.a) (to_bits i.target.a) q.0 q.1 q.2 (along down _ _ small p) (facing down _ _ small z)
+              (ap value h ∙ zero-word) one.0)
+          | inr turn ↦ inl turn.0
+        ] in
+    subst (λ x. RampJerk i (Ok x.0)) (some-injective _ _ is)
+      (asked, (speed, acc, effective, (down, q.0, q.1, q.2, 0, 0, admitted, right.0, (right.1, brief),
         (refl, flip, k.to_bits-p0.ensures.value, v0, a0, k.to_bits-pf.ensures.value, vf, af, j, refl, refl, refl, refl, refl, refl))))

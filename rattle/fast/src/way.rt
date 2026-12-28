@@ -5,6 +5,7 @@
 use std::mem::MaybeUninit;
 
 use crate::c::Request;
+use crate::far;
 use crate::level::{Row, view};
 use crate::one;
 use crate::one_check;
@@ -19,6 +20,8 @@ pub struct Found<T: Copy> {
     pub down: bool,
     pub words: T,
     pub near: bool,
+    /// Whether it is the shortest motion that ends at the target, or surely neither the single ramp nor the shortest motion of all ends there.
+    pub short: bool,
 }
 
 /// With a jerk limit.
@@ -26,6 +29,7 @@ pub struct Found<T: Copy> {
 pub fn jerk<level l>(start: &State, target: &State, limits: &Limits) -> Option<Found<Row>>
     where l >= 1, logic l
     ensures right { (q : _) → result ≡ Some q → specs.Worded start.now target.now limits.now q.down q.words }
+    ensures short { (q : _) → result ≡ Some q → q.short ≡ true → specs.Worded-short start.now target.now limits.now q.down q.words }
 {
     let Ok(q) = one::plan(start, target, limits) else {
         return None;
@@ -33,7 +37,12 @@ pub fn jerk<level l>(start: &State, target: &State, limits: &Limits) -> Option<F
     if !lands(start, target, limits, &q) {
         return None;
     }
-    Some(Found { down: q.down, words: turned(q.back, &q.row), near: q.near })
+    let short = match q.ends {
+        0 => far::jerk(start, target, limits),
+        2 => true,
+        _ => far::alone(start, target, limits),
+    };
+    Some(Found { down: q.down, words: turned(q.back, &q.row), near: q.near, short })
 }
 
 /// Whether the motion ends as near to the target as the table asks, by the speed limit and by the speeds of the motion itself. The check
@@ -66,6 +75,7 @@ fn lands<level l>(start: &State, target: &State, limits: &Limits, q: &one::Plan)
 pub fn plain<level l>(start: &State, target: &State, limits: &Limits) -> Option<Found<Ramps>>
     where l >= 1, logic l
     ensures answers { (q : _) → result ≡ Some q → specs.Plain-Worded start.now target.now limits.now q.down q.words }
+    ensures short { (q : _) → result ≡ Some q → q.short ≡ true → specs.Plain-short start.now target.now limits.now q.down q.words }
 {
     let Ok(p) = accept(start, target, limits) else {
         return None;
@@ -87,7 +97,7 @@ pub fn plain<level l>(start: &State, target: &State, limits: &Limits) -> Option<
     if faults(&p, peak.time, peak.down, &q) != 0 {
         return None;
     }
-    Some(Found { down: peak.down, words: q, near: peak.near & (start.v != 0.0) & (target.v != 0.0) })
+    Some(Found { down: peak.down, words: q, near: peak.near & (start.v != 0.0) & (target.v != 0.0), short: peak.direct || far::plain(start, target, limits) })
 }
 
 /// The one ramp, which no motion beats, where the check takes it: `least` asks for it only up to three quarters of what the end may miss.
@@ -97,6 +107,7 @@ fn single<level l>(p: &Plain) -> Option<Found<Ramps>>
     where l >= 1, logic l
     requires { specs.Sane p.now }
     ensures right { (q : _) → result ≡ Some q → specs.Plain-Taken p.now q.down q.words }
+    ensures brief { (q : _) → result ≡ Some q → specs.Plain-Brief (specs.request p.now) q.words }
 {
     let Ok(one) = ramp(p) else {
         return None;
@@ -105,7 +116,7 @@ fn single<level l>(p: &Plain) -> Option<Found<Ramps>>
     if faults(p, one.time, one.down, &q) != 0 {
         return None;
     }
-    Some(Found { down: one.down, words: q, near: false })
+    Some(Found { down: one.down, words: q, near: false, short: true })
 }
 
 /// The first ramp's direction and the five numbers that `motion` gets for this position control, or 0 where the exact solvers have to

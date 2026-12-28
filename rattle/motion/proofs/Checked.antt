@@ -11,13 +11,14 @@ from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-lt, to_bits-of_bits
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Ask, Asks, Counts, First, Limit as Limited, Right, settled, words
-from Rattle.fast.specs.PlainClause use covered, ended, Keeps, Plain-Ask, Plain-Right, reached, toward
+from Rattle.fast.specs.PlainClause use covered, ended, Keeps, Plain-Ask, Plain-Asks, Plain-Right, reached, toward
 from Rattle.pairs.specs use part, size as length
-from Rattle.fast.specs.Way use Near-speed, Plain-Worded, Rounded, Worded
+from Rattle.fast.specs.Way use Near-speed, Plain-Brief, Plain-short, Plain-Worded, Rounded, Worded, Worded-for, Worded-short
+from Rattle.fast.specs.Shortest use Lone, Never, Plain-Never, Ramp-row, Shorter
 from Rattle.fast.types use level-Row, one_check-Limits, one_check-State, plain_check-Ramps
 from Rattle.motion.crate.proofs.Plain use Fit
 from Rattle.motion.specs use
-    Clear-jerk, Clear-plain, displacement, Effective, Finite, flag, PlaceCounts, Holds, jerk-ask, Limit, mag, Near, one, plain-ask, PositionAsked, PositionJerkAsked, QuickJerk, QuickPlain, Raise, signed, Size, Zero, Relaxed, Settled, settling, Tolerated, value, Within
+    Clear-jerk, Clear-plain, displacement, Effective, Finite, flag, PlaceCounts, Holds, jerk-ask, Limit, mag, Near, one, plain-ask, PositionAsked, PositionJerkAsked, positions, ShortAt, QuickJerk, QuickPlain, Raise, signed, Size, Zero, Relaxed, Settled, settling, Tolerated, value, Within
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
@@ -27,7 +28,7 @@ from Rattle.motion.crate.proofs.Same use finite-is
 from RattleFloats.Proofs.Fractions use //_same
 from RattleFloats.Support.Numbers use pow_pos
 from Rattle.position_jerk_general.specs use Rest as Admitted, Turns
-from Rattle.position_jerk_general.specs.Contract use longest, Paced, total as total-of
+from Rattle.position_jerk_general.specs.Contract use longest, Paced, real, signed as turn, total as total-of
 from Rattle.position_jerk_general.specs.Solve use Words
 from Rattle.position_jerk_general.specs.Motion use Accurate
 from Rattle.ramps.specs use scale, size
@@ -38,8 +39,9 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from RattleFloats.Proofs.Real use rat_mono
-from RattleFloats.Solve.Real use alike as ralike, atom as ratom, follows as rfollows, lin as rlin, ring as rring, ◌✕◌ as ◌✕r◌
-from Rattle.motion.crate.proofs.Reals use rmul
+from RattleFloats.Solve.Real use alike as ralike, atom as ratom, follows as rfollows, lin as rlin, of_≡ as rof, ring as rring, to_≡ as rto, ℝ_algebra, ◌&◌ as ◌&r◌, ◌✕◌ as ◌✕r◌
+from reals.Solver.Order use abs_of_nonneg, abs_of_nonpos
+from Rattle.motion.crate.proofs.Reals use rmul, rneg
 from Rattle.motion.crate.proofs.Position use gone, last, Own, peak, Rows, wide-of
 from Rattle.motion.crate.proofs.Down use turned
 from Rattle.motion.specs use atleast-one, rate-miss, way-miss
@@ -51,6 +53,10 @@ ten12 : ℚ
 ten12 = 1000000000000 // 1
 
 -- ---- Sizes
+
+-- The words of a row stand for its floats.
+abbrev pub Fits : level-Row → Type 0
+Fits r = T (fits binary64 r.p) × T (fits binary64 r.z) × T (fits binary64 r.h) × T (fits binary64 r.k) × T (fits binary64 r.c)
 
 pub size-low : (x b : ℚ) → size x ≼ b → (qneg b ≼ x) × (x ≼ b)
 size-low x b h = elim (which (leb Q0 x)) [
@@ -264,13 +270,15 @@ turning u b v j h =
     opposite : (b : ℚ) → b ⊠ qneg b ≡ qneg (b ⊠ b)
     opposite b = ring (reify atom) (unfold alike in tt)
 
-pub jerked : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : level-Row) → Fit i → Clear-jerk i
-    → Worded (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
-        (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
-    → Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits i.target.v)
-        (to_bits i.target.a) (to_bits i.limits.j_max) 0 (to_bits r.p) (to_bits r.z) (to_bits r.h) (to_bits r.k) (to_bits r.c)
-    → QuickJerk i (Ok tr)
-jerked i tr l0 l1 down r fit room (q, asks, right, (x, (xfin, xfit, (c, counts, rounded)), vis)) hold =
+pub placed : (P : ℚ → Ask → Type 1) (i : input-Input) (l0 l1 : Float) → Fit i → Clear-jerk i
+    → Worded-for P (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
+        (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 })
+    → PositionJerkAsked i
+      × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc
+         × (Finite (to_bits i.current.p) × Finite (to_bits i.target.p)
+            × Admitted (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max))
+         × P (positions i) (jerk-ask i speed acc))
+placed P i l0 l1 fit room (q, asks, right, (x, (xfin, xfit, (c, counts, rounded)), vis)) =
     let (fs, ft, lv, la, lj, _, _, tv, ta, dq, uq, bq, wq, fq, jq, acounts, _, brakes) = asks in
     let v0 = to_bits i.current.v in
     let a0 = to_bits i.current.a in
@@ -325,13 +333,60 @@ jerked i tr l0 l1 down r fit room (q, asks, right, (x, (xfin, xfit, (c, counts, 
         u = (uq ∙ sym ev0) n; b = (bq ∙ sym ea0) n; w = (wq ∙ sym evf) n; f = (fq ∙ sym eaf) n;
         v = (vis ∙ sym speed-is) n; a = sym acc-is n; j = (jq ∙ sym ejm) n;
       } in
-    let row = words r in
-    let right' : Right (scale (to_bits i.current.p) (to_bits i.target.p)) (jerk-ask i speed acc) (down, row) =
-        subst (λ o. Right o (jerk-ask i speed acc) (down, row)) (λ n. size (sym ep0 n) ⊞ size (sym epf n))
-          (subst (λ k. Right (size (val i.current.p) ⊞ size (val i.target.p)) k (down, row)) same right) in
+    let right' : P (positions i) (jerk-ask i speed acc) =
+        subst (λ o. P o (jerk-ask i speed acc)) (λ n. size (sym ep0 n) ⊞ size (sym epf n))
+          (subst (λ k. P (size (val i.current.p) ⊞ size (val i.target.p)) k) same right) in
     (asked, (speed, acc, (relaxed-a, (cap, relaxed, settled')),
-      (down, row.0, row.1, row.2, row.3, row.4,
-       (finite-word i.current.p fs.0 fit.0, finite-word i.target.p ft.0 fit.3, admitted), right', hold)))
+      (finite-word i.current.p fs.0 fit.0, finite-word i.target.p ft.0 fit.3, admitted), right'))
+
+pub jerked : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : level-Row) → Fit i → Clear-jerk i
+    → Worded (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
+        (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
+    → Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits i.target.v)
+        (to_bits i.target.a) (to_bits i.limits.j_max) 0 (to_bits r.p) (to_bits r.z) (to_bits r.h) (to_bits r.k) (to_bits r.c)
+    → QuickJerk i (Ok tr)
+jerked i tr l0 l1 down r fit room worded hold =
+    let (asked, (speed, acc, effective, admitted, right)) = placed (λ o q. Right o q (down, words r)) i l0 l1 fit room worded in
+    let row = words r in
+    (asked, (speed, acc, effective, (down, row.0, row.1, row.2, row.3, row.4, admitted, right, hold)))
+
+-- The time that `total` counts for the row of a single ramp.
+ramp-lasts : (q : Ask) (down : Bool) (r : level-Row) → Fits r → Ramp-row q down r
+    → total-of down (words r) (real q.b) (real q.f) ≡ abs (real q.f - real q.b)
+ramp-lasts q down r (wp, wz, wh, wk, wc) ((fp, p), (fz, z), (fh, h), (fk, k), (fc, c), up) =
+    straight down q.b q.f _ _ _ _ _ (word r.p _ fp wp p) (word r.z _ fz wz z) (word r.h _ fh wh h) (word r.k _ fk wk k) (word r.c _ fc wc c) up
+  where
+    word : (x : Float) (y : ℚ) → IsFinite x → T (fits binary64 x) → val x ≡ y → real (value (to_bits x)) ≡ real y
+    word x y fin fit is = ap real (value-to_bits x fin fit ∙ is)
+    straight : (down : Bool) (b f : ℚ) (P Z H K C : ℝ) → P ≡ real (signed down b) → Z ≡ real (qneg (signed down f)) → H ≡ real Q0 → K ≡ real Q0 → C ≡ real Q0
+        → signed down f ≼ signed down b
+        → (P - turn down (real b)) + H + (P + Z) + C + K + (Z + turn down (real f)) ≡ abs (real f - real b)
+    straight false b f P Z H K C p z h k c up =
+        rto (rlin (rof p &r rof z &r rof h &r rof k &r rof c &r rof (rneg {a = f} refl)
+          &r rof (abs_of_nonpos ℝ_algebra (real f - real b) (rlin (rat_mono _ _ up) (reify ratom) unfold rfollows in tt))) (reify ratom) unfold rfollows in tt)
+    straight true b f P Z H K C p z h k c up =
+        rto (rlin (rof p &r rof z &r rof h &r rof k &r rof c &r rof (rneg {a = b} refl) &r rof (rneg {a = f} refl) &r rof (rneg {a = qneg f} refl)
+          &r rof (abs_of_nonneg ℝ_algebra (real f - real b)
+            (rlin (rat_mono _ _ up &r rof (rneg {a = b} refl) &r rof (rneg {a = f} refl)) (reify ratom) unfold rfollows in tt))) (reify ratom) unfold rfollows in tt)
+
+-- The same for an answer that is surely no detour.
+pub jerked-short : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : level-Row) → Fit i → Clear-jerk i → Fits r
+    → Worded-short (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
+        (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
+    → Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits i.target.v)
+        (to_bits i.target.a) (to_bits i.limits.j_max) 0 (to_bits r.p) (to_bits r.z) (to_bits r.h) (to_bits r.k) (to_bits r.c)
+    → ShortAt false i (Ok tr)
+jerked-short i tr l0 l1 down r fit room fits' worded hold =
+    let P : ℚ → Ask → Type 1 = λ o q. Right o q (down, words r) × ◌⊎◌ {1, 0} (First o q (down, words r) × (Lone o q ⊎ Ramp-row q down r)) (Never o q) in
+    let (asked, (speed, acc, effective, admitted, right)) = placed P i l0 l1 fit room worded in
+    let row = words r in
+    elim right.1 [
+      | inl (first, kind) ↦
+        let q = jerk-ask i speed acc in
+        let brief : Shorter (positions i) q (down, row) = (first, elim kind [ | inl lone ↦ inl lone | inr ramp ↦ inr (ramp-lasts q down r fits' ramp) ]) in
+        inr (inl (asked, (speed, acc, effective, (down, row.0, row.1, row.2, row.3, row.4, admitted, right.0.0, brief, hold))))
+      | inr never ↦ inr (inr (inr (asked, (speed, acc, effective, inr (λ t. never t acc refl)))))
+    ]
 
 -- ---- One without
 
@@ -344,15 +399,12 @@ zero-is n word is = elim (either (n % 2 ^ 63) 0) [
       absurd (strict 0 r some omega (lin (r-is & zero-word & mag-pos Q0 (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
   ]
 
-pub plained : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : plain_check-Ramps) → Fit i
+pub plain-placed : (P : Plain-Ask → Type 1) (i : input-Input) (l0 l1 : Float) → Fit i
     → Clear-plain i
-    → T (fits binary64 r.t1) × T (fits binary64 r.t2) × T (fits binary64 r.t3)
-    → Plain-Worded (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
-        (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
-    → Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v)
-        (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits r.t1) (to_bits r.t2) (to_bits r.t3) 0 0
-    → QuickPlain i (Ok tr)
-plained i tr l0 l1 down r fit room held (q, asks, right, near) hold =
+    → (q : Plain-Ask) × Plain-Asks (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
+          (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) q × P q
+    → (cap : ℕ) × PositionAsked i cap × P (plain-ask i cap)
+plain-placed P i l0 l1 fit room (q, asks, right) =
     let ((fp0, fv0, fpf, fvf), (lv, la, _), (_, _, none), tv, (dq, uq, wq, aq), counts) = asks in
     let v0 = to_bits i.current.v in
     let vm = to_bits i.limits.v_max in
@@ -385,7 +437,41 @@ plained i tr l0 l1 down r fit room held (q, asks, right, near) hold =
     (cap,
      (finite-word i.current.p fp0 fit.0, finite-word i.target.p fpf fit.3, zero, V, w1, relaxed,
       (C, A, wc, w2, limit-finite _ A, limit-finite cap C, f0, f1)),
-     (r, down, held, subst (λ k. Plain-Right k down r) same right, subst (λ k. Near-speed k down r) same near, hold))
+     subst P same right)
+
+pub plained : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : plain_check-Ramps) → Fit i
+    → Clear-plain i
+    → T (fits binary64 r.t1) × T (fits binary64 r.t2) × T (fits binary64 r.t3)
+    → Plain-Worded (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
+        (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
+    → Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v)
+        (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits r.t1) (to_bits r.t2) (to_bits r.t3) 0 0
+    → QuickPlain i (Ok tr)
+plained i tr l0 l1 down r fit room held (q, asks, right, near) hold =
+    let (cap, asked, both) = plain-placed (λ q. Plain-Right q down r × Near-speed q down r) i l0 l1 fit room (q, asks, (right, near)) in
+    (cap, asked, (r, down, held, both.0, both.1, hold))
+
+-- The same for an answer that is surely no detour.
+pub plained-short : (i : input-Input) (tr : sample-Trajectory) (l0 l1 : Float) (down : Bool) (r : plain_check-Ramps) → Fit i
+    → Clear-plain i
+    → T (fits binary64 r.t1) × T (fits binary64 r.t2) × T (fits binary64 r.t3)
+    → Plain-short (record { p = i.current.p; v = i.current.v; a = i.current.a }) (record { p = i.target.p; v = i.target.v; a = i.target.a })
+        (record { v_max = i.limits.v_max; a_max = i.limits.a_max; j_max = i.limits.j_max; v_min = l0; a_min = l1 }) down r
+    → Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v)
+        (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits r.t1) (to_bits r.t2) (to_bits r.t3) 0 0
+    → ShortAt true i (Ok tr)
+plained-short i tr l0 l1 down r fit room held (q, asks, all) hold =
+    let o = size (val i.current.p) ⊞ size (val i.target.p) in
+    let fp0 = asks.0.0 in
+    let fpf = asks.0.2 in
+    let ep0 = value-to_bits i.current.p fp0 fit.0 in
+    let epf = value-to_bits i.target.p fpf fit.3 in
+    let P : Plain-Ask → Type 1 = λ q. Plain-Right q down r × Near-speed q down r × ◌⊎◌ {1, 0} (Plain-Brief q r) (Plain-Never o q) in
+    let (cap, asked, both) = plain-placed P i l0 l1 fit room (q, asks, all) in
+    elim both.2 [
+      | inl brief ↦ inr (inl (cap, asked, (r, down, held, both.0, brief, hold)))
+      | inr never ↦ inr (inr (inr (inr (cap, asked, subst (λ o. Plain-Never o (plain-ask i cap)) (λ n. size (sym ep0 n) ⊞ size (sym epf n)) never))))
+    ]
 
 -- ---- What these answers keep to, in the terms of motion's proofs
 

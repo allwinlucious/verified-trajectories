@@ -14,8 +14,8 @@ use crate::input::Input;
 use crate::plan::{near, relaxed, settled, zero};
 use crate::sample::Trajectory;
 
-ghost { from Rattle.motion.specs.Shortest use larger as larger_as, Ends-near as Ends_near, ramp-word as ramp_word, ramp-way as ramp_way, Ramp-ends as Ramp_ends, gain as gain_as, over-speed as over_as, way as way_as, speeds as speeds_as, time as time_as, Row-ends as Row_ends, Single-ends as Single_ends, asked-gain as asked_gain, peak-word as peak_word, hold-word as hold_word, Turn-ends as Turn_ends, opposite as opposite_as, Row-of as Row_of };
-ghost { from Rattle.motion.specs use Ramp-lands as Ramp_lands, ramp-time as ramp_time, Turn-lands as Turn_lands, jerk-ask as jerk_ask, displacement, positions, signed as signed_as };
+ghost { from Rattle.fast.specs.Shortest use larger as larger_as, Ends-near as Ends_near, ramp-word as ramp_word, ramp-way as ramp_way, Ramp-ends as Ramp_ends, gain as gain_as, over-speed as over_as, way as way_as, speeds as speeds_as, time as time_as, Row-ends as Row_ends, Single-ends as Single_ends, asked-gain as asked_gain, peak-word as peak_word, hold-word as hold_word, Turn-ends as Turn_ends, opposite as opposite_as, Single as Single_of, Turn as Turn_of, faced as faced_as };
+ghost { from Rattle.motion.specs use Ramp-lands as Ramp_lands, ramp-time as ramp_time, Turn-lands as Turn_lands, Turned-at as Turned_at, Chosen, jerk-ask as jerk_ask, displacement, positions, signed as signed_as };
 ghost { from Rattle.ramps.specs use size as size_as, value };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
@@ -276,37 +276,69 @@ pub(crate) fn plain<level l>(input: &Input) -> Option<Trajectory>
     Some(Trajectory { row: 2, flip, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: a, w0: r, w1: 0, w2: 0, w3: 0, w4: 0 })
 }
 
-// The words p, z and h of the motion in this direction, if it ends at the target.
+// Whether the single ramp ends at the target, if it goes in this direction.
 #[total]
-fn turn_at(input: &Input, speed: u64, acc: u64, down: bool) -> Option<(u64, u64, u64)>
-    requires { acc < 2 ^ 63 }
-    ensures { (q : _) → result ≡ Some q → Row_of (positions input.now) acc (jerk_ask input.now speed acc) down (to_bits input.now.target.a) q.0 q.1 q.2 }
-    ensures none { result ≡ None → ¬ (Turn_lands input.now speed acc down) }
+fn single_at(input: &Input, speed: u64, acc: u64, down: bool) -> bool
+    ensures { result ≡ true → Single_of (positions input.now) (faced_as down (jerk_ask input.now speed acc)) }
+    ensures back { result ≡ false → ¬ (Single_of (positions input.now) (faced_as down (jerk_ask input.now speed acc))) }
 {
-    let (p0, pf, af) = (input.current.p.to_bits(), input.target.p.to_bits(), input.target.a.to_bits());
-    let o = scale(p0, pf);
+    let b = faced(down, &decode(input.current.a.to_bits()));
+    let f = faced(down, &decode(input.target.a.to_bits()));
+    if !at_most(&b, &f) {
+        return false;
+    }
+    let (p0, pf) = (input.current.p.to_bits(), input.target.p.to_bits());
+    let d = faced(down, &sub(&decode(pf), &decode(p0)));
+    let u = faced(down, &decode(input.current.v.to_bits()));
+    let w = faced(down, &decode(input.target.v.to_bits()));
+    single_ends(&d, &scale(p0, pf), &u, &b, &w, &f, &decode(speed), &decode(input.limits.j_max.to_bits()))
+}
+
+// The words p and h of the motion that turns once in this direction, if it ends at the target.
+#[total]
+fn turn_at(input: &Input, speed: u64, acc: u64, down: bool) -> Option<(u64, u64)>
+    requires { acc < 2 ^ 63 }
+    ensures { (q : _) → result ≡ Some q → Turned_at input.now speed acc down q.0 q.1 }
+    ensures none { result ≡ None → ¬ (Turn_of (positions input.now) acc (faced_as down (jerk_ask input.now speed acc))) }
+{
+    let (p0, pf) = (input.current.p.to_bits(), input.target.p.to_bits());
     let d = faced(down, &sub(&decode(pf), &decode(p0)));
     let u = faced(down, &decode(input.current.v.to_bits()));
     let b = faced(down, &decode(input.current.a.to_bits()));
     let w = faced(down, &decode(input.target.v.to_bits()));
-    let f = faced(down, &decode(af));
-    let v = decode(speed);
-    let j = decode(input.limits.j_max.to_bits());
-    let z = if down { af } else { opposite(af) };
-    if single_ends(&d, &o, &u, &b, &w, &f, &v, &j) {
-        return Some((if down { opposite(af) } else { af }, z, 0));
-    }
-    match turn(&d, &o, &u, &b, &w, &f, &v, acc, &j) {
-        Some((p, h)) => Some((p, z, h)),
-        None => None,
-    }
+    let f = faced(down, &decode(input.target.a.to_bits()));
+    turn(&d, &scale(p0, pf), &u, &b, &w, &f, &decode(speed), acc, &decode(input.limits.j_max.to_bits()))
 }
 
-// Position control under a jerk limit.
+// The direction and the words p, z and h of the single ramp or else of the motion that turns once, whichever ends at the target, and whether
+// it is the ramp. The ramp comes first in both directions: where both end there it is the shorter one, perhaps by far.
 #[total]
-pub(crate) fn jerk<level l>(input: &Input) -> Option<Trajectory>
+fn found(input: &Input, speed: u64, acc: u64) -> Option<(bool, (u64, u64, u64), bool)>
+    requires { acc < 2 ^ 63 }
+    ensures { (q : _) → result ≡ Some q → Chosen input.now speed acc q.0 q.1.0 q.1.1 q.1.2 }
+    ensures none { result ≡ None → (t : _) → ¬ (Turn_lands input.now speed acc t) }
+{
+    let af = input.target.a.to_bits();
+    if single_at(input, speed, acc, false) {
+        return Some((false, (af, opposite(af), 0), true));
+    }
+    if single_at(input, speed, acc, true) {
+        return Some((true, (opposite(af), af, 0), true));
+    }
+    if let Some((p, h)) = turn_at(input, speed, acc, false) {
+        return Some((false, (p, opposite(af), h), false));
+    }
+    if let Some((p, h)) = turn_at(input, speed, acc, true) {
+        return Some((true, (p, af, h), false));
+    }
+    None
+}
+
+// Position control under a jerk limit, and whether the answer is the single ramp.
+#[total]
+pub(crate) fn jerk<level l>(input: &Input) -> Option<(Trajectory, bool)>
     where l >= 1, logic l
-    ensures row { (tr : _) → result ≡ Some tr → specs.RampJerk input.now (Ok tr) }
+    ensures row { (q : _) → result ≡ Some q → specs.RampJerk input.now (Ok q.0) }
     ensures passed { result ≡ None → specs.PassedJerk input.now }
 {
     let p0 = input.current.p.to_bits();
@@ -326,13 +358,9 @@ pub(crate) fn jerk<level l>(input: &Input) -> Option<Trajectory>
     if !finite(p0) || !finite(pf) || !admit(v0, a0, vf, af, speed, acc, j) {
         return None;
     }
-    let (down, q) = match turn_at(input, speed, acc, false) {
-        Some(q) => (false, q),
-        None => match turn_at(input, speed, acc, true) {
-            Some(q) => (true, q),
-            None => return None,
-        },
+    let Some((down, q, lone)) = found(input, speed, acc) else {
+        return None;
     };
     let flip: u32 = if down { 1 } else { 0 };
-    Some(Trajectory { row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 })
+    Some((Trajectory { row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 }, lone))
 }

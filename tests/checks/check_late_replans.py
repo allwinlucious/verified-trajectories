@@ -11,11 +11,11 @@ and planned again from there.
   before by more than 2^-10, for one joint and for seven, with a jerk limit and without.
 - MOTION_FAST is `//fast:fast_shared`, which tells what the planner in floating point answers. Where it has none, a new plan of
   one joint comes from the exact step or the exact solvers, and LIMITS has a bound for how many do. Where it has one and the plan has other
-  bits, the shortest motion was taken instead. Without a speed or an acceleration limit they always run.
+  bits, the plan has to be the shortest motion instead, with a bound of its own; any other answer counts as one of the exact solvers. Without a speed or an acceleration limit they always run.
 - Targets at the end of the one ramp at a_max, or at j_max, and of the shortest motion of all to the target's speed and acceleration, moved by
   up to what the table allows next to the motion's own size and next to a jump, the two added up. No answer may take longer than that motion.
-  The contract of `plan` asks for it where the exact solvers answer. With them the targets of beside_ramps.txt, where the exact solvers took a
-  detour, and one ramp with its target up to 27 of 2^-52 short of its end.
+  The contract of `plan` asks for it, but it takes the look in floating point (rattle/fast/src/far.rt) as given. With them the targets of beside_ramps.txt, where the exact solvers took a
+  detour, one ramp with its target up to 27 of 2^-52 short of its end, and two ramps next to which a motion that turns once ends at the target too.
 - One speed limit in four is replaced by one just below 1e9: up to 999999999 the rule holds, and beyond that nothing may be raised.
 - One joint in five has no speed limit, no acceleration limit or neither: an infinite limit stays, and the others are raised as ever.
 - A group: it has to arrive when the first motion would have, up to 2^-10 of the rest, and to keep to the limits up to 1e-12 of them.
@@ -113,9 +113,19 @@ def alone(rng, library, fast, joint, kind, count):
         count[f"one joint, {kind}"] += 1
         count[f"one joint, {kind}, detour"] += bool(code) or late(library.duration(again)[1], (1 - part)*length)
         other = bool(code) or not fast(now, again)
-        known = other and fast.ask(now)[0] > 0
+        known = other and not code and fast.ask(now)[0] > 0 and shortest(library, now, again)
         count[f"one joint, {kind}, exact solvers"] += other and not known
         count[f"one joint, {kind}, the shortest motion instead"] += known
+
+
+def shortest(library, case, raw):
+    """Whether this motion takes as long as the single ramp, or as the shortest of all to the target's speed and acceleration, that of velocity control."""
+    _, *state, v, a, j = case
+    least = [abs(Q(state[5]) - Q(state[2]))/Q(j) if j < math.inf else abs(Q(state[4]) - Q(state[1]))/Q(a)]
+    code, other, _ = library.plan(("velocity", *state, v, a, j))
+    if not code and j < math.inf:
+        least.append(Q(library.duration(other)[1]))
+    return any(abs(Q(library.duration(raw)[1]) - t) <= t/10**9 for t in least)
 
 
 def together(rng, joints, kind, count):
@@ -340,6 +350,10 @@ def known(library, count):
     for line in (Path(__file__).parent / "beside_ramps.txt").read_text().splitlines():
         case = ("position", *map(float.fromhex, line.split()))
         yield from no_longer(library, count, "a detour of the exact solvers", abs(Q(case[6]) - Q(case[3]))/Q(case[9]), case)
+    for side in (1, -1):
+        for time, *state in ((1., 1e-70, -1., -0.6666666666666666, -1.5 + 2.**-52, -2.), (2.**-7, 0., -1., -3.059705098470052e-05, -0.007843017578124998, -1.0078125)):
+            case = ("position", 0., *(-side*x for x in state), 10., 10., 1.)
+            yield from no_longer(library, count, "a ramp beside a longer turn", Q(time), case)
     for n in range(28):
         for side in (1, -1):
             for v in (4., model.ROOMY, 999999999.5):
@@ -359,10 +373,11 @@ def no_longer(library, count, name, time, case):
 NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "near displacement 0, raised", "groups with a raise due, raised",
           "states of a raised motion of one joint", "states of a raised motion of a group")
 
-# The largest share of each that may take a detour, or need the exact solvers: about twice what other seeds gave.
+# The largest share of each that may take a detour, or need the exact step or solvers: about twice what other seeds gave.
 LIMITS = {"one joint, jerk limit, detour": .0025, "one joint, no jerk limit, detour": .003,
           "seven joints, jerk limit, detour": .007, "seven joints, no jerk limit, detour": .015,
           "one joint, jerk limit, exact solvers": .006, "one joint, no jerk limit, exact solvers": .0005,
+          "one joint, jerk limit, the shortest motion instead": .004, "one joint, no jerk limit, the shortest motion instead": .03,
           "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01}
 
 

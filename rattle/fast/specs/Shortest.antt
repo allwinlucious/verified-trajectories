@@ -3,10 +3,16 @@
 -- Everything is exact: `plan` computes these numbers, and compares them, without rounding.
 from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌≡◌, ◌⊎◌, ◌%◌, ◌+◌, ◌-◌
 from Prim.Native.Nat use ◌^◌, ◌<◌
-from Rattle.fast.specs.Clause use Ask
-from Rattle.position_jerk_general.specs.Solve use floor
+from Rattle.fast.specs.Clause use Ask, First
+from Rattle.fast.specs.PlainClause use Plain-Ask
+from Rattle.fast.types use level-Row
+from Rattle.position_jerk_general.specs.Contract use real, total
+from Rattle.position_jerk_general.specs.Solve use floor, Words
 from Rattle.ramps.specs use signed, size, value
 from reals.Rational.Rat use ℚ, leb, neg, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from RattleFloats.Value use IsFinite, val
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, ◌-◌ as ◌−◌
 from std.Bool use cond
 
 abbrev pub larger : ℚ → ℚ → ℚ
@@ -124,3 +130,34 @@ Row-of o acc q down f p z h =
     (z ≡ cond down f (opposite f))
     × (((p ≡ cond down (opposite f) f) × (h ≡ 0) × Single o e)
        ⊎ ((p < 2 ^ 63) × (h < 2 ^ 63) × Turn-ends e.d o e.u e.b e.w e.f e.v acc e.j p h))
+
+-- ---- What is said of an answer: it is one of these motions, or none of them ends at the target.
+
+-- No single ramp does, in any direction.
+abbrev pub Lone : ℚ → Ask → Type 0
+Lone o q = (t : Bool) → ¬ (Single o (faced t q))
+
+-- Nor does a motion that turns once, for the word of the acceleration limit.
+abbrev pub Never : ℚ → Ask → Type 0
+Never o q = (t : Bool) (acc : ℕ) → value acc ≡ q.a → ¬ (Single o (faced t q) ⊎ Turn o acc (faced t q))
+
+-- The row is the shorter of those that end there: a motion that turns once counts only where no single ramp ends at the target.
+abbrev pub Shorter : ℚ → Ask → Bool × Words → Type 1
+Shorter o q (t, row) =
+    First o q (t, row) × (Lone o q ⊎ (total t row (real q.b) (real q.f) ≡ abs (real q.f − real q.b)))
+
+-- The row of the fast planner whose words are a single ramp from b to f.
+abbrev pub Ramp-row : Ask → Bool → level-Row → Type 0
+Ramp-row q t r =
+    (IsFinite r.p × (val r.p ≡ signed t q.b)) × (IsFinite r.z × (val r.z ≡ neg (signed t q.f)))
+    × (IsFinite r.h × (val r.h ≡ Q0)) × (IsFinite r.k × (val r.k ≡ Q0)) × (IsFinite r.c × (val r.c ≡ Q0))
+    × (signed t q.f ≼ signed t q.b)
+
+abbrev pub Ramp-at : ℚ → Plain-Ask → Bool → Type 0
+Ramp-at o q t =
+    let u = signed t q.u in
+    let w = signed t q.w in
+    Ramp-ends (signed t q.d) o u w q.v q.a (value (ramp-word u w q.a))
+
+abbrev pub Plain-Never : ℚ → Plain-Ask → Type 0
+Plain-Never o q = (t : Bool) → ¬ (Ramp-at o q t)

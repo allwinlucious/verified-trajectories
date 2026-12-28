@@ -1,27 +1,36 @@
 -- The planners take the steps of the two checks one by one, so their answers keep the clauses of these.
-from RattleGenerated.Prelude use eqb, not, Err, None, Ok, Option, Result, Some, ThisTarget, ℕ, ⊤
+from RattleGenerated.Prelude use Bool, eqb, not, Err, None, Ok, Option, Result, Some, ThisTarget, ℕ, ⊤
 mod Way ⦃this_target : ThisTarget⦄ where
 
 from Rattle.fast.crate.needs use
     one-plan-ends-time-requires-goal, one-plan-least-in-None-requires-goal, one-plan-least-requires-goal, one-plan-returns-clause-right-goal,
-    one-plan-stretch-v-requires-goal, way-jerk-returns-clause-right-goal, way-plain-returns-clause-answers-goal, way-plain-returns-in-Some-clause-answers-goal, way-single-returns-clause-right-goal
-from Rattle.fast.crate.proofs.Check use fast, soon, twice_turned
+    one-plan-stretch-v-requires-goal, way-jerk-returns-clause-right-goal, way-jerk-returns-clause-short-goal, way-plain-returns-clause-answers-goal, way-plain-returns-clause-short-goal,
+    way-plain-returns-in-Some-clause-short-goal, way-single-returns-clause-brief-goal, way-plain-returns-in-Some-clause-answers-goal, way-single-returns-clause-right-goal
+from Rattle.fast.crate.proofs.Check use fast, first-of, soon, twice_turned
 from Rattle.fast.crate.proofs.PlainCheck use near, short
-from Rattle.fast.specs.Clause use places, Right, words
-from Rattle.fast.specs.One use back-row, Follows, Normal
+from Rattle.fast.specs.Clause use Ask, First, places, Right, words
+from Rattle.fast.specs.One use back-row, Follows, Normal, side
 from Rattle.fast.specs.PlainClause use lasted
-from Rattle.fast.specs.Way use Plain-Taken, Plain-Worded, Worded
+from Rattle.fast.specs.Way use Plain-Brief, Plain-short, Plain-Taken, Plain-Worded, Worded, Worded-plan, Worded-short
+from Rattle.fast.specs.Shortest use Lone, Never, Plain-Never, Ramp-row
 from Rattle.fast.specs.Plain use request
 from Rattle.fast.types use level-Row, one-Plan, plain_check-Ramps, way-Found
 from Rattle.pairs.specs use exact, Pair
-from RattleFloats.Value use val
+from RattleFloats.Value use IsFinite, val
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, fits, Float
+from RattleFloats.Proofs.ErrorFree use Good-neg
+from RattleFloats.Proofs.Real use rat_reflects
+use RattleFloats.Solve.Real as RR
+from RattleTriples.Tests use T
+from Rattle.fast.crate.proofs.PlainBase use bits, no
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from native.Rat use ≤_antisymm
-from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌//◌, ◌<◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
-from std.Bool use false
-from std.Logic use inl, inr
+from std.Bool use false, true, true≢false
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 ok-is : {A B : Type 0} (x y : A) → ◌≡◌ {A = Result A B} (Ok x) (Ok y) → x ≡ y
@@ -39,10 +48,33 @@ same_speed v x j g jg g0 e =
     ≤_antisymm _ _ (O.mul_cancel ℚ_algebra v x g g0 (lin e (reify atom) unfold follows in tt))
       (O.mul_cancel ℚ_algebra x v g g0 (lin e (reify atom) unfold follows in tt))
 
+-- What the row of a single ramp holds, seen from either end.
+ramp-row : (q : Ask) (down back : Bool) (b f : Float)
+    → IsFinite b × (val b ≡ (side q down back).b) → T (fits binary64 b) → IsFinite f × (val f ≡ (side q down back).f) → T (fits binary64 f)
+    → (side q down back).f ≤ (side q down back).b
+    → Ramp-row q down (back-row back (record { p = b; z = F.neg f; h = bits 0; k = bits 0; c = bits 0 }))
+ramp-row q false false b f (fb, eb) wb (ff, ef) wf up =
+    let ((finite, _), is) = Good-neg f (ff, wf) in
+    let none : IsFinite (bits 0) × (val (bits 0) ≡ 𝟘) = (tt, no) in
+    ((fb, ≤_antisymm _ _ (lin eb (reify atom) unfold follows in tt) (lin eb (reify atom) unfold follows in tt)), (finite, ≤_antisymm _ _ (lin (is & ef) (reify atom) unfold follows in tt) (lin (is & ef) (reify atom) unfold follows in tt)), none, none, none, lin up (reify atom) unfold follows in tt)
+ramp-row q false true b f (fb, eb) wb (ff, ef) wf up =
+    let ((finite, _), is) = Good-neg f (ff, wf) in
+    let none : IsFinite (bits 0) × (val (bits 0) ≡ 𝟘) = (tt, no) in
+    ((finite, ≤_antisymm _ _ (lin (is & ef) (reify atom) unfold follows in tt) (lin (is & ef) (reify atom) unfold follows in tt)), (fb, ≤_antisymm _ _ (lin eb (reify atom) unfold follows in tt) (lin eb (reify atom) unfold follows in tt)), none, none, none, lin up (reify atom) unfold follows in tt)
+ramp-row q true false b f (fb, eb) wb (ff, ef) wf up =
+    let ((finite, _), is) = Good-neg f (ff, wf) in
+    let none : IsFinite (bits 0) × (val (bits 0) ≡ 𝟘) = (tt, no) in
+    ((fb, ≤_antisymm _ _ (lin eb (reify atom) unfold follows in tt) (lin eb (reify atom) unfold follows in tt)), (finite, ≤_antisymm _ _ (lin (is & ef) (reify atom) unfold follows in tt) (lin (is & ef) (reify atom) unfold follows in tt)), none, none, none, lin up (reify atom) unfold follows in tt)
+ramp-row q true true b f (fb, eb) wb (ff, ef) wf up =
+    let ((finite, _), is) = Good-neg f (ff, wf) in
+    let none : IsFinite (bits 0) × (val (bits 0) ≡ 𝟘) = (tt, no) in
+    ((finite, ≤_antisymm _ _ (lin (is & ef) (reify atom) unfold follows in tt) (lin (is & ef) (reify atom) unfold follows in tt)), (fb, ≤_antisymm _ _ (lin eb (reify atom) unfold follows in tt) (lin eb (reify atom) unfold follows in tt)), none, none, none, lin up (reify atom) unfold follows in tt)
+
 pub one-plan-returns-clause-right {𝓁} : one-plan-returns-clause-right-goal {𝓁}
 one-plan-returns-clause-right known q is =
     let (ask, asks, sound, holds) = known.accept-s.ensures.asked _ known.in_ok-s.is in
     let (x, word, stored) = known.accept-s.ensures.stored _ known.in_ok-s.is in
+    let row' = known.if-ends-ne0.value-field-2 in
     let limit = same_speed ask.v (val x) ask.j (val known.args.limits.now.j_max) (asks.14) (lin (asks.4.1 & part_pos) (reify atom) unfold follows in tt) (sym holds.4.1 ∙ stored) in
     let o = places known.args.start.now known.args.target.now in
     let s = known.in_ok-s.field-0 in
@@ -74,7 +106,22 @@ one-plan-returns-clause-right known q is =
                     fast o ask s v at t next turned sound (moves timed.1.0) timed last
               ]
         ] in
-    subst (λ (p : one-Plan). Worded known.args.start.now known.args.target.now known.args.limits.now p.down (back-row p.back p.row)) (ok-is _ q is) (ask, asks, right, (x, word, limit))
+    let first : ¬ (at.ends ≡ 0) → First o ask (v.down, words turned) × (at.ends ≡ 2 → Ramp-row ask v.down turned) =
+        λ some. elim known.if-ends-ne0.branch [
+          | inl one ↦
+              let opened = one.ends-time.ensures.first t (one.in-Some.is ∙ ap Some (sym one.value-field-1-is)) o ask sound holds sees located one.if-ends-ne0.is in
+              (first-of o ask s v at t next turned sound (moves opened.1.0) opened,
+               λ two. elim one.if-ends-eq2.branch [
+                 | inl w ↦
+                   subst (λ x. Ramp-row ask v.down (back-row v.back x)) (sym (one.value-field-2-is ∙ w.row-is))
+                     (ramp-row ask v.down v.back v.b v.f sees.4 known.stretch-v.range-field-0-b.0 sees.5 known.stretch-v.range-field-0-f.0
+                       (rat_reflects _ _ (RR.lin (located.3 two).0 (reify RR.atom) unfold RR.follows in tt)))
+                 | inr w ↦ absurd (w.if-ends-eq2.is two)
+               ])
+          | inr one ↦ absurd (some one.if-ends-ne0.is)
+        ] in
+    subst (λ (p : one-Plan). Worded-plan known.args.start.now known.args.target.now known.args.limits.now p.ends p.down (back-row p.back p.row)) (ok-is _ q is)
+      (ask, asks, (right, first), (x, word, limit))
   where
     some-of : (r : Option Pair) (t : Pair) → ◌≡◌ {A = Result Pair ℕ} (elim r [ Some x ↦ Ok x | None ↦ Err 7 ]) (Ok t) → r ≡ Some t
     some-of (Some x) t e = ap Some (ok-is x t e)
@@ -103,9 +150,48 @@ one-plan-least-in-None-requires known =
 pub way-jerk-returns-clause-right {𝓁} : way-jerk-returns-clause-right-goal {𝓁}
 way-jerk-returns-clause-right known q is =
     let p = known.in-Ok.field-0 in
+    let (q', asks, both, word) = known.plan-q.ensures.right p known.in-Ok.is in
     let done = subst (λ (r : level-Row). Worded known.args.start.now known.args.target.now known.args.limits.now p.down r) (sym known.turned.ensures.turned)
-          (known.plan-q.ensures.right p known.in-Ok.is) in
+          (q', asks, both.0, word) in
     subst (λ (f : way-Found level-Row). Worded known.args.start.now known.args.target.now known.args.limits.now f.down f.words) (some-is _ q is) done
+
+pub way-jerk-returns-clause-short {𝓁} : way-jerk-returns-clause-short-goal {𝓁}
+way-jerk-returns-clause-short known q is sure =
+    let p = known.in-Ok.field-0 in
+    let start = known.args.start.now in
+    let target = known.args.target.now in
+    let (ask, asks, (right, first), word) = known.plan-q.ensures.right p known.in-Ok.is in
+    let o = places start target in
+    let row = back-row p.back p.row in
+    let yes' : known.match-ends.short ≡ true = ap (λ (f : way-Found level-Row). f.short) (some-is _ q is) ∙ sure in
+    let kind : ◌⊎◌ {1, 0} (First o ask (p.down, words row) × (Lone o ask ⊎ Ramp-row ask p.down row)) (Never o ask) = elim known.match-ends.branch [
+        | inl way ↦ inr (way.jerk-short.ensures.value ask (sym way.short-is ∙ yes') asks)
+        | inr (inl way) ↦ let (one, ramp) = first (two _ way.in_2.is) in inl (one, inr (ramp way.in_2.is))
+        | inr (inr way) ↦ inl ((first way.in_default.is.0).0, inl (way.alone-short.ensures.value ask (sym way.short-is ∙ yes') asks))
+      ] in
+    let done = subst (λ (r : level-Row). Worded-short start target known.args.limits.now p.down r) (sym known.turned.ensures.turned)
+          (ask, asks, (right, kind), word) in
+    subst (λ (f : way-Found level-Row). Worded-short start target known.args.limits.now f.down f.words) (some-is _ q is) done
+  where
+    two : (n : ℕ) → n ≡ 2 → ¬ (n ≡ 0)
+    two n e z = absurd omega
+
+pub way-single-returns-clause-brief {𝓁} : way-single-returns-clause-brief-goal {𝓁}
+way-single-returns-clause-brief k q is =
+    let p = k.args.p.now in
+    let one = k.in-Ok.field-0 in
+    let (normal, (T, best, about)) = k.ramp-one.ensures.soon one k.in-Ok.is in
+    let (keeps, top, sums, time) = k.faults.ensures.follows k.if-faults-ne0.is in
+    subst (λ (f : way-Found plain_check-Ramps). Plain-Brief (request p) f.words) (some-is _ q is) (T, best, near T (exact one.time) (lasted k.words-q.result) about sums)
+
+pub way-plain-returns-in-Some-clause-short {𝓁} : way-plain-returns-in-Some-clause-short-goal {𝓁}
+way-plain-returns-in-Some-clause-short k q is sure =
+    let p = k.in-Ok.field-0 in
+    let (asks, sane) = k.accept-p.ensures.asked p k.in-Ok.is in
+    let one = k.in-Some.field-0 in
+    let (right, near') = k.single.ensures.right one k.in-Some.is in
+    subst (λ (f : way-Found plain_check-Ramps). Plain-short k.args.start.now k.args.target.now k.args.limits.now f.down f.words) (some-is _ q is)
+      (request p, asks, (right, near', inl (k.single.ensures.brief one k.in-Some.is)))
 
 pub way-single-returns-clause-right {𝓁} : way-single-returns-clause-right-goal {𝓁}
 way-single-returns-clause-right k q is =
@@ -137,3 +223,26 @@ way-plain-returns-clause-answers k q is =
     let r = k.words-q.result in
     subst (λ (f : way-Found plain_check-Ramps). Plain-Worded k.args.start.now k.args.target.now k.args.limits.now f.down f.words) (some-is _ q is)
       (request p, asks, (keeps, (T, best, short T t about top, near T t (lasted r) about sums, near T t (val r.time) about time)), k.faults.ensures.near k.if-faults-ne0.is)
+
+pub way-plain-returns-clause-short {𝓁} : way-plain-returns-clause-short-goal {𝓁}
+way-plain-returns-clause-short k q is sure =
+    let start = k.args.start.now in
+    let target = k.args.target.now in
+    let p = k.in-Ok.field-0 in
+    let ask = request p in
+    let (asks, sane) = k.accept-p.ensures.asked p k.in-Ok.is in
+    let peak = k.in-Ok-found-2.field-0 in
+    let (normal, (T, best, about)) = k.least-found.ensures.timed peak k.in-Ok-found-2.is in
+    let (keeps, top, sums, time) = k.faults.ensures.follows k.if-faults-ne0.is in
+    let t = exact peak.time in
+    let r = k.words-q.result in
+    let yes' : k.after-if-direct.value ≡ true = ap (λ (f : way-Found plain_check-Ramps). f.short) (some-is _ q is) ∙ sure in
+    let kind : ◌⊎◌ {1, 0} (Plain-Brief ask r) (Plain-Never (places start target) ask) = elim k.after-if-direct.branch [
+        | inl way ↦ elim way.after-if-direct-2.branch [
+          | inl a ↦ let (_, (T, best, about)) = k.least-found.ensures.soon peak k.in-Ok-found-2.is a.if-direct.is in inl (T, best, near T t (lasted r) about sums)
+          | inr a ↦ inr (a.plain.ensures.value ask a.if-plain.is asks)
+        ]
+        | inr way ↦ absurd (true≢false (sym yes' ∙ way.value-is))
+      ] in
+    subst (λ (f : way-Found plain_check-Ramps). Plain-short start target k.args.limits.now f.down f.words) (some-is _ q is)
+      (ask, asks, ((keeps, (T, best, short T t about top, near T t (lasted r) about sums, near T t (val r.time) about time)), k.faults.ensures.near k.if-faults-ne0.is, kind))

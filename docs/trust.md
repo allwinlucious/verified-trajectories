@@ -318,7 +318,7 @@ A proof shows that the code meets a statement, not that the statement is the rig
   [`position_jerk_general`](../statements/position_jerk_general.txt)). No running time is proved.
 - **What `plan` promises for one joint in position control rests on a contract that is not proved yet.** `plan` asks
   [`rattle/fast`](../rattle/fast/src/way.rt) first, which answers in floating point and checks the answer. `motion` and all crates above it take the contracts of
-  `fast::way` as given (`Worded`, `Plain-Worded`). Their proofs have open goals, which `bazel run //fast:fast.dev` names, so its `proves_on_build` is
+  `fast::way` and `fast::far` as given (`Worded`, `Plain-Worded`, and for the short motion next to a jump `Never`, `Lone` and `Plain-Never`). Their proofs have open goals, which `bazel run //fast:fast.dev` names, so its `proves_on_build` is
   off, no program over it gets a verdict, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it. [The exact model](../tests/random/stress_library.py) tests these answers.
 - **That a loop which plans in every cycle arrives is a theorem beside the contracts.** No contract of `replan` says it. `arrives` proves it from
   the contract alone: in [`motion`](../rattle/motion/proofs/Arrives.antt) for motions without a way back, and in
@@ -421,7 +421,7 @@ together, and the comparison is a test.
   do not ask for it: [a program that always takes the detour to the exact target](../tests/attacks/velocity_state/src/counts.rt) is proved to meet every clause of `between`.
   Tests fail on such a program for the two position solvers ([`stress_direct.py`](../tests/random/stress_direct.py),
   [`stress_directional_near.py`](../tests/random/stress_directional_near.py)). For `velocity_state` that is one example, in the tests of the attack.
-  `plan` promises more for one joint in position control ([`short`](../spec/motion.md#promise-a-start-next-to-a-jump)), but not of the answers of the planner in floating point.
+  `plan` promises more for one joint in position control ([`short`](../spec/motion.md#promise-a-start-next-to-a-jump)).
 
 - **The last bits of a time in `unlimited`.** The time of a steady motion or of a jump of the position is proved to be within a share `2⁻⁵²` of the exact one, plus `3·2⁻¹⁰⁷⁴` s, and no clause
   says which of the numbers there it is, as `exact` does in the other solvers for one joint: for a change of 1 at the rate 1 a program that answers the number after 1.0 s

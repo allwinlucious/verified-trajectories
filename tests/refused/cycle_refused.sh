@@ -249,10 +249,10 @@ accepted "a search on enclosures that reports 1 wherever it stops without a word
 refused "an answer of the fast planner with the direction turned round" "checked-try_jerk-returns" src/checked.rt \
   "    *near = q.near;
     let flip: u32 = if q.down { 1 } else { 0 };
-    Some(Trajectory {
+    let tr = Trajectory {
         row: 3" "    *near = q.near;
     let flip: u32 = if q.down { 0 } else { 1 };
-    Some(Trajectory {
+    let tr = Trajectory {
         row: 3"
 refused "an answer of the fast planner with its two peaks exchanged" "checked-try_jerk-returns" src/checked.rt \
   "w0: q.words.p.to_bits(), w1: q.words.z.to_bits()" "w0: q.words.z.to_bits(), w1: q.words.p.to_bits()"
@@ -262,21 +262,40 @@ refused "the fast planner asked for the start as the target" "checked-try_plain-
 refused "the fast planner asked without a look at the largest limits" "checked-try_jerk-returns" src/checked.rt \
   "    if !clear_jerk(input) {" "    if !clear_plain(input) {"
 
-# ---- The exact step before the exact solvers (src/checked.rt, src/shortest.rt): `short` asks for it where they answer.
+# ---- The short motion next to a jump (src/checked.rt, src/shortest.rt): `short` asks every answer for it.
 next_package motion
-refused "no jerk limit: a planner that leaves the detour to the exact solver" "checked-plain-returns-clause-short" src/checked.rt \
-  "aside::plain(input, tr),
-        None => true," "aside::plain(input, tr),
-        None => false,"
-refused "with a jerk limit: a planner that leaves the detour to the exact solver" "checked-jerk-returns-clause-short" src/checked.rt \
-  "aside::jerk(input, tr),
-        None => true," "aside::jerk(input, tr),
-        None => false,"
+refused "no jerk limit: a planner that leaves the detour to the exact solver" "checked-plain-returns" src/checked.rt \
+  "if let Some(tr) = shortest::plain(input) {" "if let (Some(tr), true) = (shortest::plain(input), false) {"
+refused "with a jerk limit: a planner that leaves the detour to the exact solver" "checked-jerk-returns" src/checked.rt \
+  "if let Some((tr, lone)) = shortest::jerk(input) {" "if let (Some((tr, lone)), true) = (shortest::jerk(input), false) {"
+refused "no jerk limit: a planner that keeps a detour of the planner in floating point" "checked-try_plain-returns-clause-short" src/checked.rt \
+  "w2: q.words.t3.to_bits(), w3: 0, w4: 0,
+    };
+    Some((tr, q.short))" "w2: q.words.t3.to_bits(), w3: 0, w4: 0,
+    };
+    Some((tr, true))"
+refused "with a jerk limit: a planner that keeps a detour of the planner in floating point" "checked-try_jerk-returns-clause-short" src/checked.rt \
+  "w4: q.words.c.to_bits(),
+    };
+    Some((tr, q.short))" "w4: q.words.c.to_bits(),
+    };
+    Some((tr, true))"
 refused "the exact step without the allowance for a target next to a jump" "shortest-ends_near-returns" src/shortest.rt \
   "at_most(&off, &plus(own, &times(&constant(1, 49), &times(k, o))))" "at_most(&off, own)"
-# Nothing is said of a detour that the check in floating point took.
-change src/checked.rt "&& aside::jerk(input, tr)" "&& false" || failures=$((failures + 1))
-accepted "with a jerk limit: a planner that keeps a detour of the planner in floating point"
+refused "a motion that turns once before the single ramp downwards" "shortest-found-returns" src/shortest.rt \
+  "    if single_at(input, speed, acc, true) {
+        return Some((true, (opposite(af), af, 0), true));
+    }
+    if let Some((p, h)) = turn_at(input, speed, acc, false) {
+        return Some((false, (p, opposite(af), h), false));
+    }
+" "    if let Some((p, h)) = turn_at(input, speed, acc, false) {
+        return Some((false, (p, opposite(af), h), false));
+    }
+    if single_at(input, speed, acc, true) {
+        return Some((true, (opposite(af), af, 0), true));
+    }
+"
 
 # ---- The test that lets `plan` leave out the solve under raised limits (src/raise.rt).
 next_package motion
@@ -424,4 +443,4 @@ refused "an acceleration on enclosures that may pass the limit" "near-gentle-ret
   "    at_most(&x, &z.r)" "    Some(true)"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 74 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 76 ]

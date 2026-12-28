@@ -485,7 +485,7 @@ is raised.
 The limits stay as given. If the shortest motion of all to the target's speed and acceleration, or one single ramp at the full jerk
 (without a jerk limit: at the full acceleration), ends within the errors of [the table](#11-all-tolerances), it is the answer,
 although an exact motion to the target may take longer. *A target next to a jump* counts among these errors: its row is added to the
-error of the motion's own size. Otherwise the answer is
+error of the motion's own size. If both end there, it is the single ramp, which is never longer. Otherwise the answer is
 the fastest motion under the given limits. Instead of it the answer may be the fastest motion, in the same sense, under limits that
 are each replaced by the `k`-th binary64 number after it (or the last one below `10⁹`), with one `k` from 1 to 1024 for all, if that
 is shorter by a factor of at least `1 + 2⁻¹⁰`, start and target are in motion, the start is within the raised limits, its settled
@@ -516,8 +516,8 @@ in motion and some joint has a target in motion. A joint whose start is outside 
 
 - **Contract:** `motion plan: planned` (`QuickJerk`, `QuickPlain`, `RampJerk`, `RampPlain`, `Raised`), `motion plan: short`,
   `motion plan: safe` (`Kept-to`); `group_motion raise::arrange` (`Raised`).
-- **Tested, not proved:** that the states of such a motion are accepted again as a start, how rarely a detour is left, and that an
-  answer of the planner in floating point is the short motion where it has to be ([chapter 12](#12-what-is-not-proved)).
+- **Tested, not proved:** that the states of such a motion are accepted again as a start, how rarely a detour is left, and what
+  `short` takes as given of the planner in floating point ([chapter 12](#12-what-is-not-proved)).
 
 ### Example
 
@@ -1865,9 +1865,10 @@ A promise that is not in this list has a proof behind it, named under its headin
   way to a target in motion, in position control, 49 of 50,000 did for one joint with a jerk limit and 61 of 50,000 without one; for
   seven joints that arrive together 7 of 3,000 and 22 of 3,000. `tests/checks/check_late_replans.py` fails above a fixed limit for
   each of these shares.
-- That an answer of the planner in floating point is the shortest motion of all, or the single ramp, where one of them ends within the
-  errors of the table (*a start next to a jump*). Where that planner has no answer this is proved (`motion plan: short`). For its own
-  answers the contract does not say it: `plan` replaces such a detour after a look in floating point.
+- That the look in floating point which keeps a longer answer of that planner (`rattle/fast/src/far.rt`) does so only where neither the
+  single ramp nor the shortest motion of all ends within the errors of the table (*a start next to a jump*). `motion plan: short` asks
+  every answer in position control for the short motion where it ends there, also those of the planner in floating point, and is proved
+  from the contract of that look, which has open goals like that of the check. Where the look cannot tell, exact numbers decide.
   `tests/checks/check_late_replans.py` has 42,927 targets beside a single ramp or the shortest motion of all, up to the edge of the
   table, and none took longer.
 - That the rounded states of a motion with raised limits are accepted again as a start (chapter 3).

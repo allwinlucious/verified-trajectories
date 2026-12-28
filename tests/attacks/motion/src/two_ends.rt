@@ -11,7 +11,7 @@ use ramps::input::within;
 use ramps::nat::{D, at_most, constant, decode, difference, minus, plus, sub, times};
 
 ghost { use Rattle.motion.specs as S };
-ghost { from Rattle.attack_motion.specs.Ends use Misses, gone, rate, spare };
+ghost { from Rattle.attack_motion.specs.Ends use Misses, Off, gone, rate, spare };
 
 const INFINITY: u64 = 9218868437227405312;
 const ONE: u64 = 4607182418800017408;
@@ -31,11 +31,19 @@ fn turned(down: bool, a: D) -> D
     if down { minus(a) } else { a }
 }
 
+#[total]
+fn off(x: &D, d: &D, most: &D) -> bool
+    requires { (x.now.1 ≤ 2 ^ 60) × (d.now.1 ≤ 2 ^ 60) × (most.now.1 ≤ 2 ^ 60) }
+    ensures { result ≡ true → Off x.now.0 d.now.0 most.now.0 }
+{
+    !at_most(&sub(x, d), most) || !at_most(&sub(d, x), most)
+}
+
 // Whether the ramps q end further from the target than their speeds excuse.
 #[total]
-fn misses(d: &D, u: &D, w: &D, a: D, q: (u64, u64, u64, bool)) -> bool
-    requires { (d.now.1 ≤ 1074) × (u.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (a.1 ≤ 1074) }
-    ensures { result ≡ true → Misses d.now.0 u.now.0 w.now.0 (rate q.3 a.0) (q.0, q.1, q.2) }
+fn misses(d: &D, o: &D, u: &D, w: &D, a: D, q: (u64, u64, u64, bool)) -> bool
+    requires { (d.now.1 ≤ 1074) × (o.now.1 ≤ 2148) × (u.now.1 ≤ 1074) × (w.now.1 ≤ 1074) × (a.1 ≤ 1074) }
+    ensures { result ≡ true → Misses d.now.0 o.now.0 u.now.0 w.now.0 (rate q.3 a.0) (q.0, q.1, q.2) }
 {
     let rate = turned(q.3, a);
     let (r, h, s) = (decode(q.0), decode(q.1), decode(q.2));
@@ -44,11 +52,8 @@ fn misses(d: &D, u: &D, w: &D, a: D, q: (u64, u64, u64, bool)) -> bool
     let ramps = plus(&times(&plus(u, &top), &r), &times(&plus(&top, &end), &s));
     let gone = plus(&times(&constant(1, 1), &ramps), &times(&top, &h));
     let speeds = plus(&plus(&size(u), &size(&top)), &size(w));
-    let spare = plus(&times(&constant(1, 49), &times(&speeds, &plus(&plus(&r, &h), &s))), &times(&constant(1, 10), &size(d)));
-    if !at_most(&sub(&gone, d), &spare) {
-        return true;
-    }
-    !at_most(&sub(d, &gone), &spare)
+    let own = times(&constant(1, 49), &times(&speeds, &plus(&plus(&r, &h), &s)));
+    off(&gone, d, &plus(&own, &times(&constant(1, 49), o))) || off(&gone, d, &plus(&own, &times(&constant(1, 10), &size(d))))
 }
 
 /// Velocity control: velocity_state's row.
@@ -99,7 +104,7 @@ pub fn position<level l>(input: &Input, e: u64, t: u64) -> (bool, Result<Traject
         return (false, Err(Error::InvalidInput));
     }
     let (wrong, q) = ramps(p0, v0, pf, vf, v, a, e, t);
-    if !misses(&difference(&decode(pf), &decode(p0)), &decode(v0), &decode(vf), decode(a), q) {
+    if !misses(&difference(&decode(pf), &decode(p0)), &plus(&size(&decode(p0)), &size(&decode(pf))), &decode(v0), &decode(vf), decode(a), q) {
         return (false, Err(Error::InvalidInput));
     }
     let flip = flag(q.3);
