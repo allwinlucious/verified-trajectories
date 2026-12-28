@@ -148,10 +148,27 @@ fn kind(q: &Row) -> u32 {
     if (q.c > 0.0) | plain { 1 } else if q.k <= q.h { 0 } else { 2 }
 }
 
+/// Whether a word is a number to compute with: 0, or of a size at which nothing in the check underflows or overflows.
 #[inline(always)]
-fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, cap: f64, speed: f64) -> Path {
+fn sized(x: f64) -> bool {
+    (x == 0.0) | ((x.abs() >= 6.223015277861142e-61) & (x.abs() < 1.6069380442589903e60))
+}
+
+/// All five words of a row, also the one that its motion does not use.
+#[inline(always)]
+fn guarded(q: &Row) -> bool {
+    sized(q.p) & sized(q.z) & sized(q.h) & sized(q.k) & sized(q.c) & (q.c >= 0.0)
+}
+
+/// The time with the ramps at both ends: in it the errors of a length are counted.
+#[inline(always)]
+pub fn around(s: &Sums, span: f64) -> f64 {
+    span + s.a0.abs() + s.af.abs()
+}
+
+#[inline(always)]
+fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, whole: f64, cap: f64, speed: f64) -> Path {
     let kind = kind(q);
-    let whole = span + b.abs() + f.abs();
     let left = (span + b - f) - ((q.p + q.p) + (q.z + q.z) + if kind == 1 { q.h + q.k } else if kind == 0 { q.k } else { q.h });
     let (h, k, c) = if kind == 1 { (q.h, q.k, left) } else if kind == 0 { (left, q.k, 0.0) } else { (q.h, left, 0.0) };
     let first = q.p + q.p + h;
@@ -163,7 +180,8 @@ fn follow(q: &Row, l: f64, r: f64, b: f64, f: f64, span: f64, cap: f64, speed: f
     let moved = off * (last + last + c + f + f);
     let way = (m + l).mul_add(first, (n + r).mul_add(last, (m + n) * c)) + moved;
     let size = (m.abs() + l.abs() + n.abs() + r.abs()) * (first.abs() + last.abs() + c);
-    let keeps = (q.p >= b)
+    let keeps = guarded(q)
+        & (q.p >= b)
         & (q.z >= -f)
         & (q.p + q.z >= 0.0)
         & (q.p <= cap)
@@ -210,8 +228,9 @@ pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u3
     ensures drives { result ≡ 0 → specs.Task-of s.now time span (specs.apart-of q.now) t.now → specs.Rides-by s.now time span q.now }
 {
     let speed = s.speed.high;
-    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, s.cap, speed);
-    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, s.cap, speed);
+    let whole = around(s, span);
+    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, speed);
+    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, speed);
     let (may, far) = room(s, span, if q.apart != 0 { size(s.af) } else { 0.0 });
     let hair = 4.440892098500626e-16; // 2^-51
     let miss = q.mix * (a.way - t.x) - (1.0 - q.mix) * (c.way - t.y);
@@ -254,7 +273,7 @@ fn misses(e: &Exact, q: &Row, sum: Pair, b: f64, f: f64, back: bool) -> (Pair, P
 #[inline(always)]
 fn single(s: &Sums, v: &View, time: f64, q: &Row) -> bool {
     let (x, y) = (two_prod(time, s.jerk), two_sum(v.b, -v.f));
-    (q.p == v.b) & (q.z == -v.f) & (q.p + q.z >= 0.0) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0) & (q.p <= v.cap) & (q.z <= v.cap)
+    (q.p == v.b) & (q.z == -v.f) & guarded(q) & (q.p + q.z >= 0.0) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0) & (q.p <= v.cap) & (q.z <= v.cap)
         & (time >= 1e-60)
         & ((x.high > y.high) | ((x.high == y.high) & (x.low >= y.low)))
 }
@@ -270,7 +289,7 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
     let (speed, way) = misses(&exact(s, v), &row, lasting(s, time, v.b, v.f), v.b, v.f, v.back);
     let (may, far) = room(s, span, 0.0);
-    let a = follow(&row, v.l, v.r, v.b, v.f, span, s.cap, s.speed.high);
+    let a = follow(&row, v.l, v.r, v.b, v.f, span, around(s, span), s.cap, s.speed.high);
     broken(
         a.lasts & (q.time == time) & (q.apart == 0),
         speed.high.abs() <= may,
@@ -291,8 +310,9 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
     let (v, x) = misses(&exact(s, &up), &q.high, lasting(s, time, s.a0, s.af), s.a0, s.af, false);
     let (w, y) = misses(&exact(s, &down), &q.low, lasting(s, time, -s.a0, -s.af), -s.a0, -s.af, false);
     let (may, far) = room(s, span, 0.0);
-    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, s.cap, s.speed.high);
-    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, s.cap, s.speed.high);
+    let whole = around(s, span);
+    let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
+    let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, s.speed.high);
     let miss = subtract(times(x, q.mix), times(y, 1.0 - q.mix));
     broken(
         a.lasts & c.lasts & (q.time == time) & (q.apart == 0),
