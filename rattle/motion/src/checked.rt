@@ -1,139 +1,264 @@
 #![dialect(Rattle)]
 
-// One joint in position control in floating point, checked once (`rattle/fast`). Where the check takes no request or no answer, or where it
-// cannot say that the answer is no detour, the single ramp and the shortest motion of all are tried exactly (shortest.rt). Where there is no
-// answer yet, the exact solvers of plan.rt give one.
+// One joint by the planner in floating point (`rattle/fast`), which checks each of its answers once. It takes position control with a speed and
+// an acceleration limit. Velocity control under a jerk limit is the same problem without a jerk limit, one derivative lower. A missing limit is
+// replaced by a finite one that no motion as short as the answer can reach.
 
+use fast::{one, plain};
 use fast::one_check::{Limits, State};
-use fast::way;
-use ramps::input::within;
-use ramps::nat::decode;
+use fast::plain_check::Ramps;
+use fast::why;
 
-use crate::input::{Error, Input};
-use crate::plan::{position_jerk, position_plain};
-use crate::reason::turns;
+use crate::input::{Control, Error, Input};
+use crate::plan::INFINITY;
+use crate::reason::check;
 use crate::sample::Trajectory;
-use crate::shortest;
-
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 
 const ONE: u64 = 4607182418800017408;
-// 999999999. A limit up to there is still below 1e9 when it counts as raised to a start past it.
-const ROOM: u64 = 4741671816358002688;
 // The largest number below 1e9.
-const TOP: u64 = 4741671816366391295;
+const TOP: f64 = 999999999.9999999;
+// The planner reads sizes from 1e-60 to 1e60, and 0.
+const TINY: f64 = 1e-60;
+const HUGE: f64 = 1e60;
+// A little more than 1, for the rounding of a bound.
+const ROOM: f64 = 1.000001;
 
-// Whether every limit is below 1e9 as it counts for this start.
 #[total]
-fn clear_plain(input: &Input) -> bool
-    ensures { result ≡ true → specs.Clear-plain input.now }
-{
-    input.limits.v_max.to_bits() <= ROOM || within(input.current.v.to_bits(), TOP)
+fn sized(x: f64) -> f64 {
+    if x != 0.0 && x.abs() < TINY { 0.0 } else { x }
+}
+
+// The positions as they are, or from the start on where they are past the sizes that the planner reads. Two that are nearer to each other
+// than any motion goes have an exact difference there.
+#[total]
+fn placed(from: f64, to: f64) -> (f64, f64) {
+    if from.abs() < HUGE && to.abs() < HUGE { (sized(from), sized(to)) } else { (0.0, sized(to - from)) }
 }
 
 #[total]
-fn clear_jerk(input: &Input) -> bool
-    ensures { result ≡ true → specs.Clear-jerk input.now }
-{
-    if input.limits.v_max.to_bits() <= ROOM && input.limits.a_max.to_bits() <= ROOM {
-        return true;
-    }
-    let (v, a) = (input.current.v.to_bits(), input.current.a.to_bits());
-    within(v, TOP) && within(a, TOP) && turns(&decode(v), &decode(a), &decode(TOP), &decode(input.limits.j_max.to_bits()))
+fn missing(x: f64) -> bool {
+    x.to_bits() == INFINITY
 }
 
-// Position control under a jerk limit. `near` is cleared unless the target may be next to a jump of the least time.
+// The largest size of what changes at most at the rate `most`, from x to y in the time t.
 #[total]
-pub(crate) fn jerk<level l>(input: &Input, near: &mut bool) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    ensures row { specs.PlannedAt types.Position false input.now result }
-    ensures short { specs.ShortAt false input.now result }
-{
-    let quick = try_jerk(input, near);
-    if let Some((tr, true)) = quick {
-        return Ok(tr);
-    }
-    // No raise makes a single ramp shorter by 2^-10. Of the other motion that may be false next to one.
-    if let Some((tr, lone)) = shortest::jerk(input) {
-        *near = *near && !lone;
-        return Ok(tr);
-    }
-    match quick {
-        Some((tr, _)) => Ok(tr),
-        None => position_jerk(input),
+fn reach(x: f64, y: f64, most: f64, t: f64) -> f64 {
+    0.5 * (x.abs() + y.abs() + most * t)
+}
+
+#[total]
+fn least(x: f64, y: f64) -> f64 {
+    if x < y { x } else { y }
+}
+
+// What the acceleration can reach under the jerk limit j in the time t, and where the speed stays within v, which may be missing.
+#[total]
+fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
+    let most = reach(x, y, j, t);
+    if missing(v) { most } else { least(most, (2.0 * j * v + x * x + y * y).sqrt() * ROOM) }
+}
+
+// The planner takes a start up to a hair less past its limits than `check` does. Under limits a few words larger it takes that one too, and
+// the limit that counts is still that of the start.
+#[total]
+fn wider(l: &Limits) -> Limits {
+    Limits { v_max: up(l.v_max), a_max: up(l.a_max), ..*l }
+}
+
+#[total]
+fn up(x: f64) -> f64 {
+    if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(16)) } else { x }
+}
+
+// Whether a limit is missing or in the range of the planner. Where another takes its place, nothing else looks at it.
+#[total]
+fn fits(x: f64) -> bool {
+    missing(x) || (x >= 0.000001 && x < 1000000000.0)
+}
+
+// A limit in place of `x`, which may be missing: one that nothing up to `need` passes.
+#[total]
+fn instead(x: f64, need: f64) -> f64 {
+    least(x, least(need * ROOM + 1.0, TOP))
+}
+
+// Whether the limit y does in place of x for a motion that stays below `need`.
+#[total]
+fn does(x: f64, y: f64, need: f64) -> bool {
+    y == x || need <= y
+}
+
+// What the caller is told where the planner has no answer. `open`: the largest number below 1e9 stood in for a missing limit.
+#[total]
+fn refusal(input: &Input, open: bool) -> Error {
+    if check(input).is_some() {
+        Error::InvalidInput
+    } else if open {
+        Error::LimitRange
+    } else {
+        Error::TrajectoryDuration
     }
 }
 
-// The same without a jerk limit.
 #[total]
-pub(crate) fn plain<level l>(input: &Input, near: &mut bool) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires { to_bits input.now.limits.j_max ≡ 9218868437227405312 }
-    ensures row { specs.PlannedAt types.Position true input.now result }
-    ensures short { specs.ShortAt true input.now result }
-{
-    let quick = try_plain(input, near);
-    if let Some((tr, true)) = quick {
-        return Ok(tr);
-    }
-    if let Some(tr) = shortest::plain(input) {
-        *near = false; // no raise makes the single ramp shorter by 2^-10
-        return Ok(tr);
-    }
-    match quick {
-        Some((tr, _)) => Ok(tr),
-        None => position_plain(input),
+fn smooth(input: &Input, q: &one::Plan) -> Trajectory {
+    let (p, z, h, k) = if q.back { (q.row.z, q.row.p, q.row.k, q.row.h) } else { (q.row.p, q.row.z, q.row.h, q.row.k) };
+    let (a0, af) = (sized(input.current.a), sized(input.target.a));
+    Trajectory {
+        row: 3, flip: if q.down { 1 } else { 0 },
+        p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: a0.to_bits(),
+        pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: af.to_bits(), j: q.jerk.to_bits(), lim: 0,
+        w0: p.to_bits(), w1: z.to_bits(), w2: h.to_bits(), w3: k.to_bits(), w4: q.row.c.to_bits(),
     }
 }
 
-// The answer in floating point, and whether it is surely no detour.
-#[total]
-fn try_jerk<level l>(input: &Input, near: &mut bool) -> Option<(Trajectory, bool)>
-    where l >= 1, logic l
-    ensures row { (q : _) → result ≡ Some q → specs.QuickJerk input.now (Ok q.0) }
-    ensures short { (q : _) → result ≡ Some q → q.1 ≡ true → specs.ShortAt false input.now (Ok q.0) }
-{
-    if !clear_jerk(input) {
-        return None;
+fn smoothly(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32> {
+    let mut tries = 0;
+    match one::plan_raised(start, target, limits, &mut tries) {
+        Err(why::START) if check(input).is_none() => one::plan_raised(start, target, &wider(limits), &mut tries),
+        found => found,
     }
-    let start = State { p: input.current.p, v: input.current.v, a: input.current.a };
-    let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
-    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: input.limits.j_max, v_min: 0.0, a_min: 0.0 };
-    let Some(q) = way::jerk(&start, &target, &limits) else {
-        return None;
+}
+
+// Position control under a jerk limit.
+pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
+    let (from, to) = placed(input.current.p, input.target.p);
+    let start = State { p: from, v: sized(input.current.v), a: sized(input.current.a) };
+    let target = State { p: to, v: sized(input.target.v), a: sized(input.target.a) };
+    let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
+    if !missing(v) && !missing(a) {
+        let limits = Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 };
+        match smoothly(input, &start, &target, &limits) {
+            Ok(q) => return Ok(smooth(input, &q)),
+            Err(code) => if code != why::CHECK { return Err(refusal(input, false)); },
+        }
+    }
+    if !fits(v) || !fits(a) {
+        return Err(refusal(input, false));
+    }
+    // More than most motions take. Where one takes longer, its time is the next guess.
+    let d = (to - from).abs();
+    let speeds = start.v.abs() + target.v.abs();
+    let mut t = 4.0 * ((d / j).cbrt_nearest() + (speeds / j).sqrt() + (start.a.abs() + target.a.abs()) / j);
+    if !missing(a) {
+        t += 2.0 * (d / a).sqrt() + 2.0 * speeds / a;
+    }
+    if !missing(v) {
+        t += d / v;
+    }
+    let mut last = false;
+    loop {
+        let need = climb(start.a, target.a, j, v, t);
+        let cap = instead(a, need);
+        let top = instead(v, reach(start.v, target.v, least(need, a), t));
+        let limits = Limits { v_max: top, a_max: cap, j_max: j, v_min: 0.0, a_min: 0.0 };
+        let open = (missing(a) && cap >= TOP) || (missing(v) && top >= TOP);
+        t = match smoothly(input, &start, &target, &limits) {
+            Ok(q) => {
+                let time = q.whole / q.jerk;
+                let need = climb(start.a, target.a, j, v, time);
+                if does(a, cap, need) && does(v, top, reach(start.v, target.v, least(need, a), time)) {
+                    return Ok(smooth(input, &q));
+                }
+                time
+            }
+            Err(_) => 7000.0,
+        };
+        if last {
+            return Err(refusal(input, open));
+        }
+        last = true;
+    }
+}
+
+// The same number under limits raised by 1024 words, as the planner raises them.
+#[total]
+fn lift(x: f64) -> f64 {
+    if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(1024)) } else { x }
+}
+
+// The words of a motion with one speed between two ramps at the rate `a`, in the row of `sample::Trajectory` for this control.
+#[total]
+fn ramped(input: &Input, q: &Ramps, from: f64, to: f64, a: f64) -> Trajectory {
+    let flip: u32 = if (q.w - from) + (q.w - to) < 0.0 { 1 } else { 0 };
+    let (p0, v0, vf, af) = (input.current.p.to_bits(), input.current.v.to_bits(), input.target.v.to_bits(), input.target.a.to_bits());
+    let (w0, w1, w2) = (q.t1.to_bits(), q.t2.to_bits(), q.t3.to_bits());
+    match input.control {
+        Control::Position => Trajectory {
+            row: 2, flip, p0, v0, a0: 0, pf: input.target.p.to_bits(), vf, af, j: ONE, lim: a.to_bits(), w0, w1, w2, w3: 0, w4: 0,
+        },
+        Control::Velocity => Trajectory {
+            row: 1, flip, p0, v0, a0: sized(input.current.a).to_bits(), pf: 0, vf, af: sized(input.target.a).to_bits(), j: a.to_bits(), lim: 0, w0, w1, w2, w3: 0, w4: 0,
+        },
+    }
+}
+
+// The answer under limits with a speed limit, and its duration. An answer under raised limits has the raised rate.
+fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<(Trajectory, f64), u32> {
+    let mut tries = 0;
+    let q = plain::plan_raised(start, target, limits, &mut tries)?;
+    let raised = tries != 0 && match plain::plan(start, target, limits) {
+        Ok(r) => q.time < r.time,
+        Err(_) => false,
     };
-    *near = q.near;
-    let flip: u32 = if q.down { 1 } else { 0 };
-    let tr = Trajectory {
-        row: 3, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: input.current.a.to_bits(),
-        pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: input.target.a.to_bits(), j: input.limits.j_max.to_bits(), lim: 0,
-        w0: q.words.p.to_bits(), w1: q.words.z.to_bits(), w2: q.words.h.to_bits(), w3: q.words.k.to_bits(), w4: q.words.c.to_bits(),
-    };
-    Some((tr, q.short))
+    let a = if raised { lift(limits.a_max) } else { limits.a_max };
+    Ok((ramped(input, &q, start.v, target.v, a), q.time))
 }
 
-#[total]
-fn try_plain<level l>(input: &Input, near: &mut bool) -> Option<(Trajectory, bool)>
-    where l >= 1, logic l
-    requires { to_bits input.now.limits.j_max ≡ 9218868437227405312 }
-    ensures row { (q : _) → result ≡ Some q → specs.QuickPlain input.now (Ok q.0) }
-    ensures short { (q : _) → result ≡ Some q → q.1 ≡ true → specs.ShortAt true input.now (Ok q.0) }
-{
-    if !clear_plain(input) {
-        return None;
+fn ramps(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<(Trajectory, f64), u32> {
+    match ramps_in(input, start, target, limits) {
+        Err(why::START) if check(input).is_none() => ramps_in(input, start, target, &Limits { v_max: up(limits.v_max), ..*limits }),
+        found => found,
     }
-    let start = State { p: input.current.p, v: input.current.v, a: input.current.a };
-    let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
-    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: input.limits.j_max, v_min: 0.0, a_min: 0.0 };
-    let Some(q) = way::plain(&start, &target, &limits) else {
-        return None;
-    };
-    *near = q.near;
-    let flip: u32 = if q.down { 1 } else { 0 };
-    let tr = Trajectory {
-        row: 2, flip, p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: 0,
-        pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: input.target.a.to_bits(), j: ONE, lim: input.limits.a_max.to_bits(),
-        w0: q.words.t1.to_bits(), w1: q.words.t2.to_bits(), w2: q.words.t3.to_bits(), w3: 0, w4: 0,
-    };
-    Some((tr, q.short))
+}
+
+// From `start` to `target` at the rate `a` and with a speed of at most `v`, which may be missing.
+fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Result<Trajectory, Error> {
+    if !missing(v) {
+        match ramps(input, start, target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }) {
+            Ok((tr, _)) => return Ok(tr),
+            Err(code) => if code != why::CHECK { return Err(refusal(input, false)); },
+        }
+    }
+    if !fits(v) {
+        return Err(refusal(input, false));
+    }
+    let mut t = 2.0 * ((target.p - start.p).abs() / a).sqrt() + 3.0 * (start.v.abs() + target.v.abs()) / a;
+    let mut last = false;
+    loop {
+        let top = instead(v, reach(start.v, target.v, a, t));
+        let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
+        t = match ramps(input, start, target, &limits) {
+            Ok((tr, time)) => {
+                if does(v, top, reach(start.v, target.v, a, time)) {
+                    return Ok(tr);
+                }
+                time
+            }
+            Err(_) => 7000.0,
+        };
+        if last {
+            return Err(refusal(input, missing(v) && top >= TOP));
+        }
+        last = true;
+    }
+}
+
+// Position control without a jerk limit.
+pub(crate) fn plain(input: &Input) -> Result<Trajectory, Error> {
+    let (from, to) = placed(input.current.p, input.target.p);
+    let start = State { p: from, v: sized(input.current.v), a: 0.0 };
+    let target = State { p: to, v: sized(input.target.v), a: input.target.a };
+    sliding(input, &start, &target, input.limits.v_max, input.limits.a_max)
+}
+
+// Velocity control under a jerk limit: the speed is the place, the acceleration the speed, and the jerk limit the acceleration limit.
+pub(crate) fn velocity(input: &Input) -> Result<Trajectory, Error> {
+    if !input.current.p.is_finite() {
+        return Err(Error::InvalidInput);
+    }
+    let (from, to) = placed(input.current.v, input.target.v);
+    let start = State { p: from, v: sized(input.current.a), a: 0.0 };
+    let target = State { p: to, v: sized(input.target.a), a: 0.0 };
+    sliding(input, &start, &target, input.limits.a_max, input.limits.j_max)
 }

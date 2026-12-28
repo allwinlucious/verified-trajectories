@@ -5,16 +5,12 @@
 // hair, and then the target is only reached by turning back and coming again. So where limits raised by at most 1024 units in the
 // last place save a 2^-10th of the time, the answer is the one under those.
 
-use position_jerk_general::{guess, near_solve};
 use ramps::input::within;
-use ramps::nat::{at_most, constant, decode, times};
-use ramps::near;
+use ramps::nat::decode;
 
-use crate::extended::extended;
-use crate::input::{Control, Error, Input, Limits};
-use crate::plan::{INFINITY, direct, zero};
+use crate::input::{Control, Input, Limits};
+use crate::plan::INFINITY;
 use crate::reason::turns;
-use crate::sample::{Trajectory, length};
 
 ghost { from Rattle.motion.specs use Planned as Direct, Safe as Kept_direct };
 ghost { from Rattle.motion.specs.Raise use Under-way as Moves_on, Contained, Saves, Counts, lift as lift_of, lift-speed as speed_of, lifted as lifted_of, Raised, Safe as Kept_raised, starts as starts_as, goes as goes_as, roomy as roomy_as };
@@ -133,100 +129,6 @@ pub fn contained(input: &Input) -> bool
     turns(&decode(v0), &decode(input.current.a.to_bits()), &decode(v), &decode(jerk))
 }
 
-// Whether `quick` takes at least a 2^-10th less time than `slow`, or than 7000 s where that takes too long: (1 + 2^-10) T' <= T, exactly.
-#[total]
-fn saves(slow: &Result<Trajectory, Error>, quick: &Trajectory) -> bool
-    ensures { result ≡ true → Saves slow.now quick.now }
-{
-    match slow {
-        Ok(held) => {
-            let less = times(&constant(1025, 0), &times(&length(quick), &decode(held.j)));
-            let more = times(&constant(1024, 0), &times(&length(held), &decode(quick.j)));
-            at_most(&less, &more)
-        }
-        Err(Error::TrajectoryDuration) => {
-            let less = times(&constant(1025, 0), &length(quick));
-            let more = times(&constant(7168000, 0), &decode(quick.j));
-            at_most(&less, &more)
-        }
-        Err(_) => false,
-    }
-}
-
 // 1024 / 1025 and a 2^-40 of it, times 2^60.
 const SHARE: u64 = 1151796703139985410;
 
-// Whether no motion under the raised limits `wider` arrives early enough to count against `slow`, which one test tells instead of a solve.
-// False says nothing. Only motions in position control with a jerk limit are tested, and none next to a jump: there the solver may answer
-// for a distance next to the given one, sooner than any motion over that.
-#[total]
-fn hopeless<level l>(wider: &Input, slow: &Result<Trajectory, Error>) -> bool
-    where l >= 1, logic l
-    ensures { result ≡ true → ◌⊎◌ {0, 1} (¬ (Contained wider.now)) ((r : _) × Direct wider.now r × (¬ (Counts slow.now r))) }
-{
-    let held = match slow {
-        Ok(held) => held,
-        Err(_) => return false,
-    };
-    if let Control::Velocity = wider.control {
-        return false;
-    }
-    let j = wider.limits.j_max.to_bits();
-    if held.row != 3 || held.w4 >= 9223372036854775808 || held.j < 4517329193108106637 || held.j > j || j - held.j > CAP || j == INFINITY
-        || extended(wider)
-    {
-        return false;
-    }
-    let p0 = wider.current.p.to_bits();
-    let u = wider.current.v.to_bits();
-    let b = wider.current.a.to_bits();
-    let pf = wider.target.p.to_bits();
-    let w = wider.target.v.to_bits();
-    let f = wider.target.a.to_bits();
-    let v = wider.limits.v_max.to_bits();
-    let a = wider.limits.a_max.to_bits();
-    let d = near::sub(&near::decode(pf), &near::decode(p0));
-    // The search for nearby ends that the solver makes too, here with an endless hold: so also of motions that take longer than `slow`. Both leave
-    // out a motion whose time times the jerk limit is 1e-60 or less.
-    if guess::aside(near::lead(&d), p0, pf, u, b, w, f, a, j, Some((false, (0, 0, INFINITY, 0, 0)))).0 != 0 {
-        return false;
-    }
-    // The duration of `slow`, times its jerk.
-    let ends = near::sub(&near::decode(held.af), &near::decode(held.a0));
-    let ramps = near::times(&near::constant(2, 0), &near::plus(&near::decode(held.w0), &near::decode(held.w1)));
-    let holds = near::plus(&near::decode(held.w2), &near::plus(&near::decode(held.w3), &near::decode(held.w4)));
-    let down = held.flip == 1;
-    let long = near::plus(&near::plus(&ramps, &holds), &if down { near::minus(ends) } else { ends });
-    let end = near::plus(&near::times(&near::constant(SHARE, 60), &long), &near::constant(1, 1000));
-    match near_solve::early(&d, &near::decode(u), &near::decode(b), &near::decode(w), &near::decode(f), &near::decode(v), &near::decode(a),
-        &near::decode(j), &end)
-    {
-        Some(late) => late,
-        None => false,
-    }
-}
-
-/// The answer under limits raised by `CAP`, if the start is within these and it is that much shorter than `slow`, the answer under the
-/// limits as given. `count` is the number of whole solves.
-#[total]
-pub(crate) fn raised<level l>(input: &Input, slow: &Result<Trajectory, Error>, count: &mut u64) -> Option<Trajectory>
-    where l >= 1, logic l
-    requires { Direct input.now slow.now }
-    requires way { Moves_on input.now }
-    requires even { sided_as input.now ≡ false }
-    requires few { count.old ≡ 1 }
-    ensures solves { count.new ≤ 2 }
-    ensures some { (tr : _) → result ≡ Some tr → Raised input.now (Ok tr) × Kept_raised input.now (Ok tr) }
-    ensures short { (tr : _) → result ≡ Some tr → specs.Short (lifted_of 1024 input.now) (Ok tr) }
-{
-    let wider = lifted(CAP, input);
-    if hopeless(&wider, slow) || !contained(&wider) {
-        return None;
-    }
-    *count += 1;
-    let mut near = true;
-    match direct(&wider, &mut near) {
-        Ok(quick) => if saves(slow, &quick) { Some(quick) } else { None },
-        Err(_) => None,
-    }
-}
