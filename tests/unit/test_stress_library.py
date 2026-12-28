@@ -3,11 +3,13 @@
 It needs no library: the trajectories below were recorded from one, and the samples of `Recorded` are computed here."""
 import ctypes
 import math
+import queue
 import random
 import struct
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / folder) for folder in ("checks", "random")]
 import stress_library as model
@@ -181,8 +183,8 @@ class StressLibrary(unittest.TestCase):
             with self.subTest(case):
                 self.rejects(Recorded(case, row, 0, [*map(bits, words), *[0]*(13 - len(words))]), "than a rounding error")
 
-    def test_an_s_curve_may_be_raised_further_than_it_takes(self):
-        """Up to 1024 numbers."""
+    def test_a_raise_of_an_s_curve_is_read_up_to_1024_numbers(self):
+        """None of them saves 0.1 % of 7000 s."""
         bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
         change = up(6999.)  # a hair over 7000 s under the limits as given
         case = (V, 0., 1., 0., 0., 1. + change, 0., 1., 1., 1.)
@@ -191,11 +193,9 @@ class StressLibrary(unittest.TestCase):
             words = [*map(bits, (0., 1., 0., 0., case[5], 0., j, 0., 1., float((Q(case[5]) - 1)/Q(j) + 1), j)), 0, 0]
             raw = Recorded(case, 6, 0, words).raw
             with self.subTest(k=k):
-                if k <= 1024:
-                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
-                else:
-                    with self.assertRaisesRegex(ValueError, "limits raised past the cap"):
-                        model.verdict(case, 0, raw)
+                self.assertEqual(model.raise_of(case, raw), k)
+                with self.assertRaisesRegex(ValueError, "limits raised without need" if k <= 1024 else "limits raised past the cap"):
+                    model.verdict(case, 0, raw)
 
     def test_a_raise_that_makes_a_change_fit_7000_s_is_found_past_the_largest_jerk(self):
         """The jerk limit is the largest after one step, so the words do not show the raise. Below 100 the change takes too long."""
@@ -206,7 +206,32 @@ class StressLibrary(unittest.TestCase):
         words = [*map(bits, (0., 1., 0., 0., case[5], 0., j, 0., r, min(float((Q(case[5]) - 1)/Q(a) + Q(r)), 7000.), j)), 0, 0]
         raw = Recorded(case, 6, 0, words).raw
         self.assertEqual(model.raise_of(case, raw), 100)
-        self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+        with self.assertRaisesRegex(ValueError, "limits raised without need"):
+            model.verdict(case, 0, raw)
+
+    def test_a_raise_that_ends_barely_before_7000_s_saves_too_little(self):
+        """The change takes longer than that under the limits as given, but the raise doesn't save 0.1 %."""
+        bits = lambda x: ctypes.c_uint64.from_buffer_copy(ctypes.c_double(x)).value
+        for change in (7000*(1 + 100*2.0**-52), 6990.):
+            case, a = (V, 0., 1., 0., 0., 1. + change, 0., 1., 1., INF), 1 + 1024*2.0**-52
+            words = [*map(bits, (0., 1., 0., 0., case[5], 0., 1., 0., a, float((Q(case[5]) - 1)/Q(a)))), 0, 0, 0]
+            raw = Recorded(model.raised(case, 1024), 0, 0, words).raw
+            with self.subTest(change), self.assertRaisesRegex(ValueError, "limits raised without need"):
+                model.verdict(case, 0, raw)
+
+    def test_the_tally_counts_each_nearby_answer_once(self):
+        cases = [RECORDED[0][0]]*150
+
+        def check(*_):
+            model.SEEN.update(("nearby", "detour"))
+            return "ok", 0, Q(1), 0., 0.
+        results, clock = queue.Queue(), iter([0]*2 + [2]*100)
+        with mock.patch.multiple(model, Library=mock.Mock(), draw=lambda *_: list(cases), check_case=check, replanned=lambda *_: None), \
+                mock.patch.object(model.time, "time", lambda: next(clock)):
+            model.Library.return_value.plan.return_value = (0, None, 0.)
+            model.work("", None, 1, 1, bytearray(512), results)
+        tally = results.get()[0]
+        self.assertEqual((tally["cases"], tally["nearby answers"], tally["detours that a raise would save"]), (300, 300, 300))
 
     def test_a_raise_that_the_largest_acceleration_limit_does_not_show(self):
         """Up to 643 numbers further every motion takes more than 7000 s."""
@@ -220,7 +245,8 @@ class StressLibrary(unittest.TestCase):
             with self.subTest(k=k):
                 if k == 644:
                     self.assertEqual(model.raise_of(case, raw), 644)
-                    self.assertEqual(model.verdict(case, 0, raw)[0], "ok")
+                    with self.assertRaisesRegex(ValueError, "limits raised without need"):
+                        model.verdict(case, 0, raw)
                 else:
                     with self.assertRaisesRegex(ValueError, "duration outside the float optimality bound"):
                         model.verdict(case, 0, raw)

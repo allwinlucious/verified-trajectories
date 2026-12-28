@@ -556,17 +556,17 @@ def verdict(case, code, raw):
         out = one_verdict(case, code, raw)
         if out[0] in ("ok", stress.check.TOO_LONG) and under_way(case):
             most = raised(case, CAP)
-            quick, slow = least(most), INF if out[3] is None else out[3]
+            quick, slow = least(most), T_HI if out[3] is None else out[3]
             require(quick is not None or not contained(most), "limits raised out of their range")
             SEEN["under way"] += 1
-            SEEN["detour"] += contained(most) and quick != INF and (slow == INF or slow > SAVED*quick*NEAR + TINY)
+            SEEN["detour"] += contained(most) and quick != INF and slow > SAVED*quick*NEAR + TINY
         return out
     require(k <= CAP, "limits raised past the cap")
     require(contained(raised(case, k)), "limits raised for a start that is not within them")
     out = one_verdict(raised(case, k), code, raw, case)
     slow = least(case)
     require(slow is not None, "expected ErrorInvalidInput")
-    require(slow == INF or SAVED*out[3] <= slow*NEAR + TINY, "limits raised without need")
+    require(SAVED*out[3] <= min(slow, T_HI)*NEAR + TINY, "limits raised without need")
     SEEN["under way"] += 1
     SEEN["raised"] += 1
     return out
@@ -1212,7 +1212,7 @@ def ruckig_line(i, case):
 
 def work(path, ruckig, seed, until, mark, results, ends=False):
     rng, library = random.Random(seed), Library(path)
-    tally, found, slow = Counter(), {}, {}
+    tally, found, slow, first = Counter(), {}, {}, Counter(SEEN)
 
     def note(name, case, detail):
         tally[name] += 1
@@ -1234,7 +1234,6 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
             finally:
                 signal.alarm(0)
             seen[str(i)] = status, T
-            tally.update({"nearby answers": SEEN["nearby"] - tally["nearby answers"], "detours that a raise would save": SEEN["detour"] - tally["detours that a raise would save"]})
             if i < 100 and status == "ok" and rng.random() < .25 and (later := replanned(library, case, rng)):
                 batch.append(later)
             if case[0] == "position" and status == "ok" and not exact_float(Q(case[4]) - Q(case[1])):
@@ -1277,6 +1276,7 @@ def work(path, ruckig, seed, until, mark, results, ends=False):
             else:
                 tally["same duration as Ruckig"] += 1
     signal.alarm(0)
+    tally["nearby answers"], tally["detours that a raise would save"] = (SEEN[name] - first[name] for name in ("nearby", "detour"))
     # Time the slowest again, alone: the first time holds page faults and other processes.
     again = {name: [(min(library.plan(case)[2] for _ in range(5)) if name != "sample" else spent, case)
                     for spent, case in kept] for name, kept in slow.items()}

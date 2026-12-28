@@ -308,6 +308,11 @@ def direct_end(given, row, tr=None, motion=None):
     return found[0] if found and abs(found[0] - move) <= common.nearby_room(move, size) else None
 
 
+def of_the_ends(given, row):
+    """How far the end of a motion in position control may be off the target's speed by the speeds at both ends: spec/motion.md, chapter 11."""
+    return (abs(Q(given[2])) + abs(Q(given[5]))) * {2: Q(1, 2**51), 3: Q(1, 2**43)}.get(row, 0) if given[0] == "position" else 0
+
+
 def soonest(given, row, motion):
     """Whether this is the shortest motion of all to the target's speed and acceleration, and ends as near to the target as the first case
     of "a start next to a jump" in spec/motion.md asks (`QuickJerk` and `QuickPlain` in rattle/motion/specs/Lib.antt)."""
@@ -447,9 +452,7 @@ def check_planned(given, tr, motion):
         require(abs(Q(pf) - Q(p0)) > abs(e) or meets(motion, Q(pf), Q(0), end), "the direct motion does not pass the target")
     # Relative to how much the motion itself changes its velocity and its acceleration.
     turned = sum(abs(2 * c[2] * u) + abs(3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
-    # In position control the speeds at both ends count too, as in the table of spec/motion.md, chapter 11.
-    ends = (abs(Q(v0)) + abs(Q(vf))) * {2: Q(1, 2**51), 3: Q(1, 2**43)}.get(row, 0) if control == "position" else 0
-    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40) + ends, "the phases do not end at the target velocity")
+    require(abs(speed - Q(vf)) <= turned * Q(1, 2**40) + of_the_ends(given, row), "the phases do not end at the target velocity")
     if j != math.inf:
         bent = sum(abs(6 * c[3]) * (stop - start) for start, stop, c in motion)
         require(abs(acceleration - Q(af)) <= bent * Q(1, 2**40), "the phases do not end at the target acceleration")

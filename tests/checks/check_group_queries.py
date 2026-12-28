@@ -298,11 +298,11 @@ def get_back(joints):
     return {group[i] for i in aligned} if isinstance(aligned, dict) else set()
 
 
-def check_request(given, words, legs, arrives, line=False):
+def check_request(given, words, legs, arrives, line=False, spare=0):
     """The planned motion is the one that was asked for: its words have the start and the target of the input, and its phases begin
     there, end at the target in time and keep the limits. `arrives` says whether they end at the target position. On a line the
     speed at the start may be off by what the acceleration does in 10⁻¹² s, and the acceleration by what the jerk limit does
-    (spec/motion.md, "moving on one line")."""
+    (spec/motion.md, "moving on one line"). `spare`: what the speed at the end may be off besides a share of what the motion changes."""
     control, p0, v0, a0, pf, vf, af, v, a, j = given
     thrown = a == j == math.inf  # the speed jumps at the start and at the end
     wanted = {"p0": p0, "vf": vf, "af": af} | ({} if thrown else {"v0": v0}) | ({"a0": a0} if j < math.inf else {}) | (
@@ -322,7 +322,7 @@ def check_request(given, words, legs, arrives, line=False):
     require(j == math.inf or near(2 * first[2], a0, j), "the phases do not begin with the acceleration of the start")
     require(end <= Q(T_HI) * (1 + close), f"a motion of {float(end)!r} s")
     require(control == "velocity" or arrives(), "the phases do not end at the target position")
-    require(thrown or abs(speed - Q(vf)) <= close * min(turned, pace), "the phases do not end at the target velocity")
+    require(thrown or abs(speed - Q(vf)) <= close * min(turned, pace) + spare, "the phases do not end at the target velocity")
     if j < math.inf:
         require(abs(push - Q(af)) <= close * min(bent, max(pushes)), "the phases do not end at the target acceleration")
     for name, reached, limit in (("speed", pace, v if control == "position" else math.inf), ("acceleration", max(pushes), a),
@@ -342,7 +342,8 @@ def check_own(given, raw, off=False):
     require(legs is not None, "a planned motion is not one")
     wide = one.widened((given[0], *given[1:4], *given[1:4], 0, 0, 0) if off else given, tr)  # a joint that is off stays as it is
     check_request(wide, {name: Q(one.number(tr[name])) for name in one.NAMES[2:]}, legs,
-                  lambda: one.near(tr, legs) or beside(given, tr, legs) or one.soonest(finite_limits(given), tr["row"], legs))
+                  lambda: one.near(tr, legs) or beside(given, tr, legs) or one.soonest(finite_limits(given), tr["row"], legs),
+                  spare=one.of_the_ends(wide, tr["row"]))
     return tr, legs
 
 

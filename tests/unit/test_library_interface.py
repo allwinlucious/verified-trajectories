@@ -411,15 +411,16 @@ class CInterface(unittest.TestCase):
 
     def test_a_raise_next_to_the_largest_limit(self):
         """A raise stops at the largest number below 1e9. A speed limit beyond 999999999 has no room for one: that joint keeps its limits, and any other
-        joint of its group is raised all the same."""
+        joint of its group is raised all the same. Alone it needs none, since the shortest motion of all ends within the errors of the table."""
         largest = math.nextafter(1e9, 0)
         for limits, seconds in (({}, .4192), ({"v_max": 999999999.}, .4192), ({"a_max": largest}, .4192), ({"v_max": 999999999.0000001}, 1.4508),
                                 ({"v_max": largest}, 1.4508)):
             late = self.late(**limits)
             alone = motion.plan(**{k: v for k, v in late._asdict().items() if k != "mode"})
-            self.assertAlmostEqual(alone.duration, seconds, delta=1e-4)
-            self.assertAlmostEqual(motion.plan_joints([late])[0].duration, seconds, delta=1e-4)
+            self.assertAlmostEqual(alone.duration, .4192, delta=1e-4)
+            self.assertAlmostEqual(motion.plan_joints([late])[0].duration, .4192, delta=1e-4)
             other = motion.Joint((0., 0., 0.), (.001, 0., 0.), late.v_max, 9., 5.)
+            self.assertAlmostEqual(motion.plan_joints([late, other])[0].duration, seconds, delta=1e-4)
             self.assertAlmostEqual(motion.plan_joints([self.late(), other])[0].duration, .4192, delta=1e-4)
 
     def test_a_raise_next_to_infinite_and_zero_limits(self):
@@ -443,7 +444,7 @@ class CInterface(unittest.TestCase):
         while math.nextafter(near, far) < far:
             middle = (near + far)/2
             near, far = (near, middle) if self.library.duration(self.answer(case(middle, model.ROOMY)))[1] < 6 else (middle, far)
-        for end, v_max, seconds in ((3289449456.1115785, 999999999.99999, 8.32), (far, model.ROOMY, 5.9)):
+        for end, v_max, seconds in ((3289449456.1115785, 999999999.99999, 5.9), (far, model.ROOMY, 5.9)):
             asked = case(end, v_max)
             raw = self.answer(asked)
             length = self.library.duration(raw)[1]
