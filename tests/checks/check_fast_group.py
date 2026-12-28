@@ -21,9 +21,10 @@ CASES = Path(__file__).with_name("fast_group_wrong.txt")
 # How far before a jump of the least time from 1 s to 5 s: twice within the errors of one ramp, and then within the raise of the limits.
 JUMPS = (2.0 ** -52, 2.0 ** -51, 2.0 ** -50, 2.0 ** -44, 2.0 ** -43)
 KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short beside long", "restarted")
-# The share without an answer in 30000 requests each: (jerk limit, restarted, joints).
-MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0008, (True, True, 7): .0018,
-            (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0074, (False, True, 7): .0062}
+# The share without an answer in 30000 requests each: (jerk limit, restarted, joints). A restart shortly before the end of a motion leaves a
+# short motion that may end within the table's row, and there the exact planner has to answer.
+MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0032, (True, True, 7): .0036,
+            (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0151, (False, True, 7): .0150}
 
 
 def most_refused(measured, count):
