@@ -8,12 +8,24 @@ use crate::numbers::{Number, float, subtract};
 use crate::walk::{Walk, begin, pass, reached, sizes};
 
 /// 2^-93: more than what all steps of a sample lose of the sizes of their terms.
-pub const LOSS: f64 = 1.0097419586828951e-28;
+const LOSS: f64 = 1.0097419586828951e-28;
+
+/// What a number that is not exact can be off by, for the sizes of its terms. It is never 0, which stands for an exact one.
+#[inline(always)]
+pub fn loss(size: f64) -> f64 {
+    LOSS * size + 1e-170
+}
 
 /// 1 / 6, to within 2^-108.
 #[inline(always)]
 pub fn sixth<T: Number>() -> T {
     T::divide(float(1.0), float(6.0))
+}
+
+// Whether a product with `x` is 0 only where `x` is. One that is not 0 is exact, or too small for `cut`.
+#[inline(always)]
+fn kept<T: Number>(x: f64, product: T) -> bool {
+    x == 0.0 || product.pair().high != 0.0
 }
 
 /// An acceleration, a speed and a position with what they may be off by, 0 for an exact one, and the jerk.
@@ -55,8 +67,8 @@ pub fn held<T: Number>(from: T, efrom: f64, v: f64, a: f64, past: T) -> Found<T>
     let size = past.pair().high * (v.abs() + past.pair().high * a.abs());
     Found {
         a: float(a), ea: 0.0,
-        v: if a == 0.0 { float(v) } else { T::plus(gain, v) }, ev: if a == 0.0 { 0.0 } else { LOSS * (v.abs() + past.pair().high * a.abs()) },
-        p: T::add(from, T::multiply(past, mean)), ep: efrom + LOSS * (from.pair().high.abs() + size),
+        v: if a == 0.0 { float(v) } else { T::plus(gain, v) }, ev: if a == 0.0 { 0.0 } else { loss(v.abs() + past.pair().high * a.abs()) },
+        p: T::add(from, T::multiply(past, mean)), ep: efrom + loss(from.pair().high.abs() + size),
         sides: (None, None), jerk: 0.0, push: float(0.0), behind: past.pair().high, ahead: 1e300, ended: true, known: true, switch: false,
     }
 }
@@ -121,7 +133,7 @@ pub fn at<T: Number>(tr: &Trajectory, t: T) -> Found<T> {
         let q = if tr.row == 1 { landed(&k, w0, value(tr.w2)) } else { k.q };
         let base = T::plus(T::multiply(end, T::plus(T::exactly(T::scaled(end, a0), 0.5), v0)), p0);
         let size = p0.abs() + t.pair().high * (v0.abs() + t.pair().high * a0.abs() + 4.0 * j * (k.size + 2.0 * t.pair().high * w0));
-        let mut out = held(T::add(base, T::multiply(q, c6)), LOSS * size, value(tr.vf), value(tr.af), k.left);
+        let mut out = held(T::add(base, T::multiply(q, c6)), loss(size), value(tr.vf), value(tr.af), k.left);
         out.known = !k.close;
         return out;
     }
@@ -135,8 +147,8 @@ pub fn at<T: Number>(tr: &Trajectory, t: T) -> Found<T> {
     let fast = v0.abs() + t.pair().high * a0.abs();
     Found {
         a: T::plus(push, a0),
-        ea: if k.rate == 0.0 && a0 == 0.0 { 0.0 } else { LOSS * (a0.abs() + j * sa) },
-        v: speed, ev: LOSS * (fast + j * sw), p: place, ep: LOSS * (p0.abs() + t.pair().high * fast + j * sq),
+        ea: if k.rate == 0.0 && a0 == 0.0 && kept(k.level, push) { 0.0 } else { loss(a0.abs() + j * sa) },
+        v: speed, ev: loss(fast + j * sw), p: place, ep: loss(p0.abs() + t.pair().high * fast + j * sq),
         sides: (None, far), jerk: k.rate * c,
         push: float(k.rate * c), behind: k.left.pair().high, ahead: k.ahead, ended: false, known: true, switch: k.close,
     }
@@ -170,9 +182,9 @@ fn lengths<T: Number>(tr: &Trajectory, t: T, j: f64, sign: f64, p0: f64, v0: f64
     let (sa, sw, sq) = sizes(&k, level);
     let inverse = per.pair().high.abs();
     Found {
-        a: T::exactly(level, sign), ea: if k.rate == 0.0 { 0.0 } else { LOSS * sa },
-        v: speed, ev: LOSS * (v0.abs() + inverse * sw),
-        p: place, ep: LOSS * (p0.abs() + t.pair().high * v0.abs() + inverse * inverse * sq),
+        a: T::exactly(level, sign), ea: if k.rate == 0.0 { 0.0 } else { loss(sa) },
+        v: speed, ev: loss(v0.abs() + inverse * sw),
+        p: place, ep: loss(p0.abs() + t.pair().high * v0.abs() + inverse * inverse * sq),
         sides: (fast, far), jerk: k.rate * sign * j,
         push: float(k.rate * sign * j), behind: k.left.pair().high * inverse, ahead: k.ahead * inverse, ended: false, known: true, switch: k.close,
     }
@@ -203,17 +215,17 @@ fn steps<T: Number>(tr: &Trajectory, t: T, sign: f64, p0: f64, v0: f64) -> Found
         let end: T = float(w1);
         let from = T::plus(T::multiply(end, T::plus(T::exactly(T::product(w1, c), 0.5), v0)), p0);
         let size = p0.abs() + w1 * (v0.abs() + w1 * c.abs());
-        let mut out = held(from, LOSS * size, value(tr.vf), value(tr.af), k.left);
+        let mut out = held(from, loss(size), value(tr.vf), value(tr.af), k.left);
         out.known = !k.close;
         return out;
     }
     let (level, w, _) = reached(&k);
     let push = T::scaled(level, c);
     let (sv, sw, _) = sizes(&k, level);
-    let exact = k.rate == 0.0 && v0 == 0.0;
+    let exact = k.rate == 0.0 && v0 == 0.0 && kept(k.level, push);
     Found {
-        a: float(k.rate * c), ea: 0.0, v: T::plus(push, v0), ev: if exact { 0.0 } else { LOSS * (v0.abs() + c.abs() * sv) },
-        p: T::add(T::plus(T::scaled(t, v0), p0), T::exactly(T::scaled(w, c), 0.5)), ep: LOSS * (p0.abs() + t.pair().high * v0.abs() + c.abs() * sw),
+        a: float(k.rate * c), ea: 0.0, v: T::plus(push, v0), ev: if exact { 0.0 } else { loss(v0.abs() + c.abs() * sv) },
+        p: T::add(T::plus(T::scaled(t, v0), p0), T::exactly(T::scaled(w, c), 0.5)), ep: loss(p0.abs() + t.pair().high * v0.abs() + c.abs() * sw),
         sides: (None, None), jerk: 0.0, push: float(0.0), behind: k.left.pair().high, ahead: k.ahead, ended: false, known: !k.close, switch: false,
     }
 }

@@ -5,13 +5,13 @@
 use shared_motion::sample::Shared;
 
 use crate::numbers::{Number, float, subtract};
-use crate::own::{Found, LOSS, held, sixth, value};
+use crate::own::{Found, loss, held, sixth, value};
 use crate::walk::{Walk, begin, pass, reached, sizes, stay};
 
 // Whether a length that is not a word is known not to be negative. `size` is that of the lengths that it is what is left of.
 #[inline(always)]
 fn onward<T: Number>(x: T, size: f64) -> bool {
-    x.pair().high > LOSS * size || (x.sure() && x.pair().high == 0.0)
+    x.pair().high > loss(size) || (x.sure() && x.pair().high == 0.0)
 }
 
 // The phases of a row between the levels `b` and `f`, which last `all`. The second result says whether none is negative.
@@ -106,7 +106,7 @@ fn times<T: Number>(r: &Option<T>, x: T) -> T {
 pub fn at<T: Number>(m: &Shared, t: T) -> Found<T> {
     let end = value(m.t);
     let d = subtract(t, float(end));
-    if d.pair().high.abs() <= LOSS * end && d.pair().high != 0.0 {
+    if d.pair().high.abs() <= loss(end) && d.pair().high != 0.0 {
         return nothing();
     }
     if d.pair().high >= 0.0 {
@@ -175,9 +175,9 @@ fn blended<T: Number>(m: &Shared, t: T, end: f64, j: f64) -> Found<T> {
     let held = scale * ((1.0 - c).abs() * xa.pair().high.abs() + (c * ya.pair().high).abs());
     let (jerk, sure) = jolt(times(&r, rate), x.rate, y.rate, c, j, r);
     Found {
-        a: times(&r, a), ea: if still && single { 0.0 } else if still { LOSS * held } else { LOSS * (lower * xs.0 + upper * ys.0) },
-        v: speed, ev: LOSS * (fast + inverse * (lower * xs.1 + upper * ys.1)),
-        p: place, ep: LOSS * (value(m.p0).abs() + end * fast + inverse * inverse * (lower * xs.2 + upper * ys.2)),
+        a: times(&r, a), ea: if still && single { 0.0 } else if still { loss(held) } else { loss(lower * xs.0 + upper * ys.0) },
+        v: speed, ev: loss(fast + inverse * (lower * xs.1 + upper * ys.1)),
+        p: place, ep: loss(value(m.p0).abs() + end * fast + inverse * inverse * (lower * xs.2 + upper * ys.2)),
         sides, jerk, push: times(&r, rate), behind: x.left.pair().high.min(y.left.pair().high) * inverse, ahead: x.ahead.min(y.ahead) * inverse,
         ended: false, known: true, switch: x.close || y.close || !sure,
     }
@@ -193,7 +193,7 @@ fn jolt<T: Number>(rate: T, x: f64, y: f64, c: f64, j: f64, r: Option<T>) -> (f6
         Some(_) => false,
         None => x == -y || c == 0.0 || c == 1.0,
     };
-    let (word, sure) = crate::walk::cut(rate.pair(), if plain || rate.sure() { 0.0 } else { LOSS * j * (1.0 + rate.pair().high.abs()) });
+    let (word, sure) = crate::walk::cut(rate.pair(), if plain || rate.sure() { 0.0 } else { loss(j * (1.0 + rate.pair().high.abs())) });
     (f64::from_bits(word), sure)
 }
 
@@ -210,16 +210,16 @@ fn levels<T: Number>(m: &Shared, t: T, end: f64, j: f64) -> Found<T> {
         let fast = scale * (v.abs() + t.pair().high * a.abs());
         let exact = scale == 1.0 && r_is_none(&r);
         return Found {
-            a: times(&r, float(a)), ea: if exact || a == 0.0 { 0.0 } else { LOSS * a.abs() * scale },
-            v: times(&r, T::plus(gain, v)), ev: if exact && a == 0.0 { 0.0 } else { LOSS * fast },
-            p: T::plus(times(&r, T::multiply(t, T::plus(T::exactly(gain, 0.5), v))), p0), ep: LOSS * (p0.abs() + t.pair().high * fast),
+            a: times(&r, float(a)), ea: if exact || a == 0.0 { 0.0 } else { loss(a.abs() * scale) },
+            v: times(&r, T::plus(gain, v)), ev: if exact && a == 0.0 { 0.0 } else { loss(fast) },
+            p: T::plus(times(&r, T::multiply(t, T::plus(T::exactly(gain, 0.5), v))), p0), ep: loss(p0.abs() + t.pair().high * fast),
             sides: (None, None), jerk: 0.0, push: float(0.0), behind: t.pair().high, ahead: end - t.pair().high, ended: false, known: true, switch: false,
         };
     }
     // The walk counts from the level at the start. Its last phase goes from x to the level at the end.
     let (from, to) = if m.kind == 1 { (value(m.ra), value(m.raf)) } else { (rv, value(m.rvf)) };
     let gap = T::plus(T::exactly(T::sum(from, -to), sign), x);
-    if gap.pair().high.abs() <= LOSS * (from.abs() + to.abs() + x) && gap.pair().high != 0.0 {
+    if gap.pair().high.abs() <= loss(from.abs() + to.abs() + x) && gap.pair().high != 0.0 {
         return nothing();
     }
     let under = gap.pair().high < 0.0;
@@ -257,18 +257,18 @@ fn levels<T: Number>(m: &Shared, t: T, end: f64, j: f64) -> Found<T> {
         }
         let (jerk, sure) = jolt(times(&r, float(k.rate * sign * j)), -k.rate, k.rate, 1.0, j, r);
         return Found {
-            a: times(&r, T::plus(T::exactly(level, sign), from)), ea: if k.rate == 0.0 && r_is_none(&r) { 0.0 } else { LOSS * scale * (from.abs() + sa) },
-            v: times(&r, speed), ev: LOSS * (fast + scale * inverse * sw),
-            p: T::plus(times(&r, way), p0), ep: LOSS * (p0.abs() + end * fast + scale * inverse * inverse * sq),
+            a: times(&r, T::plus(T::exactly(level, sign), from)), ea: if k.rate == 0.0 && r_is_none(&r) { 0.0 } else { loss(scale * (from.abs() + sa)) },
+            v: times(&r, speed), ev: loss(fast + scale * inverse * sw),
+            p: T::plus(times(&r, way), p0), ep: loss(p0.abs() + end * fast + scale * inverse * inverse * sq),
             sides, jerk, push: times(&r, float(k.rate * sign * j)), behind: k.left.pair().high * inverse, ahead: k.ahead * inverse, ended: false,
             known: true, switch: k.close || !sure,
         };
     }
     let way = T::add(T::scaled(t, rv), T::exactly(T::multiply(w, per), 0.5 * sign));
     Found {
-        a: times(&r, float(k.rate * sign * j)), ea: if r_is_none(&r) || k.rate == 0.0 { 0.0 } else { LOSS * j * scale },
-        v: times(&r, T::plus(T::exactly(level, sign), from)), ev: if k.rate == 0.0 && r_is_none(&r) { 0.0 } else { LOSS * scale * (from.abs() + sa) },
-        p: T::plus(times(&r, way), p0), ep: LOSS * (p0.abs() + scale * (end * rv.abs() + inverse * sw)), sides: (None, None), jerk: 0.0,
+        a: times(&r, float(k.rate * sign * j)), ea: if r_is_none(&r) || k.rate == 0.0 { 0.0 } else { loss(j * scale) },
+        v: times(&r, T::plus(T::exactly(level, sign), from)), ev: if k.rate == 0.0 && r_is_none(&r) { 0.0 } else { loss(scale * (from.abs() + sa)) },
+        p: T::plus(times(&r, way), p0), ep: loss(p0.abs() + scale * (end * rv.abs() + inverse * sw)), sides: (None, None), jerk: 0.0,
         push: float(0.0), behind: k.left.pair().high * inverse, ahead: k.ahead * inverse, ended: false, known: !k.close, switch: false,
     }
 }
