@@ -1,0 +1,125 @@
+-- The run of the words, phase by phase: its speeds stay below half of all speeds together, and it ends where the words end.
+from RattleGenerated.Prelude use ThisTarget
+mod FaultsWalk ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Rows.FaultsFloats use back
+from Rattle.fast.crate.proofs.Rows.FaultsStage use Bounds, far_next, speed_next, speed_top, Stage, way_next, way_top
+from Rattle.fast.crate.proofs.Rows.FaultsStep use v
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Lemmas.Floats use both, plain, product, sizes, triangle, u
+from Rattle.fast.specs.Steps use adds, Holds-little, leans, Ran
+from Rattle.pairs.specs use part, power
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What a phase gains, against the size S of all speeds: G bounds it, and the mean speed is next to the middle of the speeds at its ends.
+pub record Kind (S t a b G : ℚ) : Type 0 where
+  pub gain : abs (adds t a b) ≤ G
+  pub lean : abs (leans t a b) ≤ (1 // 2) * S + part 34 * S
+  pub middle : abs (leans t a b - (1 // 2) * adds t a b) ≤ (1 // 6) * S + part 34 * S
+
+-- A phase in which the acceleration changes: a² + b² is no more than S but for a rounding.
+pub ramp : (S t a b : ℚ) → (t ≡ b - a) ⊎ (t ≡ a - b) → a * a + b * b ≤ S + part 35 * S → 𝟘 ≤ S → Kind S t a b ((1 // 2) * (a * a + b * b))
+ramp S t a b way most S0 = elim way [ | inl is ↦ up a b is | inr is ↦ down is ]
+  where
+    p : 𝟘 ≤ (a + b) * (a + b)
+    p = O.square_nonneg ℚ_algebra (a + b)
+    m : 𝟘 ≤ (a - b) * (a - b)
+    m = O.square_nonneg ℚ_algebra (a - b)
+    aa : 𝟘 ≤ a * a
+    aa = O.square_nonneg ℚ_algebra a
+    bb : 𝟘 ≤ b * b
+    bb = O.square_nonneg ℚ_algebra b
+    up : (a' b' : ℚ) → t ≡ b - a → Kind S t a b ((1 // 2) * (a * a + b * b))
+    up _ _ is =
+        let ta = multiple a is in
+        let tb = multiple b is in
+        record {
+          gain = both _ _ (lin (ta & tb & aa & bb) (reify atom) unfold follows in tt) (lin (ta & tb & aa & bb) (reify atom) unfold follows in tt);
+          lean = both _ _ (lin (ta & tb & p & m & aa & bb & most) (reify atom) unfold follows in tt) (lin (ta & tb & p & m & aa & bb & most) (reify atom) unfold follows in tt);
+          middle = both _ _ (lin (ta & tb & p & m & aa & bb & most & S0) (reify atom) unfold follows in tt) (lin (ta & tb & p & m & aa & bb & most & S0) (reify atom) unfold follows in tt);
+        }
+    down : t ≡ a - b → Kind S t a b ((1 // 2) * (a * a + b * b))
+    down is =
+        let ta = multiple a is in
+        let tb = multiple b is in
+        record {
+          gain = both _ _ (lin (ta & tb & aa & bb) (reify atom) unfold follows in tt) (lin (ta & tb & aa & bb) (reify atom) unfold follows in tt);
+          lean = both _ _ (lin (ta & tb & p & m & aa & bb & most) (reify atom) unfold follows in tt) (lin (ta & tb & p & m & aa & bb & most) (reify atom) unfold follows in tt);
+          middle = both _ _ (lin (ta & tb & p & m & aa & bb & most & S0) (reify atom) unfold follows in tt) (lin (ta & tb & p & m & aa & bb & most & S0) (reify atom) unfold follows in tt);
+        }
+
+-- A phase of constant acceleration.
+pub hold : (S t a : ℚ) → abs (t * a) ≤ S + part 34 * S → 𝟘 ≤ S → Kind S t a a (abs (t * a))
+hold S t a most S0 =
+    let (h1, h2, h0) = sizes (t * a) in
+    record {
+      gain = both _ _ (lin h1 (reify atom) unfold follows in tt) (lin h2 (reify atom) unfold follows in tt);
+      lean = both _ _ (lin (h1 & most & S0) (reify atom) unfold follows in tt) (lin (h2 & most & S0) (reify atom) unfold follows in tt);
+      middle = both _ _ (lin S0 (reify atom) unfold follows in tt) (lin S0 (reify atom) unfold follows in tt);
+    }
+
+-- A peak y with its hold h: what the hold gains, and the square of the peak, by both together.
+pub peak_sizes : (y h : ℚ) → 𝟘 ≤ h → Holds-little y h → (abs (h * y) ≤ y * (y + h) - y * y + part 37 * (y * y)) × (y * y ≤ (nat 1 + part 36) * (y * (y + h))) × (𝟘 ≤ y * (y + h))
+peak_sizes y h h0 cases =
+    let yy = O.square_nonneg ℚ_algebra y in
+    let hold_ : abs (h * y) ≤ y * (y + h) - y * y + part 37 * (y * y) = elim (≤_dec 𝟘 y) [
+        | inl up ↦ let hy = h0 ✕ up in both _ _ (lin yy (reify atom) unfold follows in tt) (lin (hy & yy) (reify atom) unfold follows in tt)
+        | inr less ↦
+            let y0 : 𝟘 ≤ neg y = lin less (reify atom) unfold follows in tt in
+            let small : h ≤ part 38 * neg y = elim cases [ | inl it ↦ it | inr up ↦ absurd (less up) ] in
+            let hy : 𝟘 ≤ h * neg y = lin (h0 ✕ y0) (reify atom) unfold follows in tt in
+            let hy' : h * neg y ≤ part 38 * (y * y) = lin (small ✕ y0) (reify atom) unfold follows in tt in
+            both _ _ (lin (hy & hy' & yy) (reify atom) unfold follows in tt) (lin (hy & hy' & yy) (reify atom) unfold follows in tt)
+      ] in
+    let square : y * y ≤ (nat 1 + part 36) * (y * (y + h)) = lin (hold_ & (sizes (h * y)).1 & yy) (reify atom) unfold follows in tt in
+    (hold_, square, lin (square & yy) (reify atom) unfold follows in tt)
+
+mod _ (S T A R e0 : ℚ) (B : Bounds S T A R e0) (R_is : R ≡ A + (1 // 6) * S + part 34 * S) where
+
+  -- The program's speed and way after n phases.
+  abbrev pub At : (n τ Γ σ ω : ℚ) → Float × Float → Type 0
+  At n τ Γ σ ω p = IsFinite p.0 × IsFinite p.1 × Stage S T A R e0 n τ Γ σ ω (val p.0) (val p.1)
+
+  -- What `Ran` says of the numbers a and b.
+  abbrev Runs : Float × Float → Float → Float × Float → (a b : ℚ) → Type 0
+  Runs p t' r a b =
+      (abs (val r.0 - (val p.0 + adds (val t') a b)) ≤ v * (abs (val p.0 + adds (val t') a b) + nat 3 * abs (adds (val t') a b)) + part 1070)
+      × (abs (val r.1 - (val p.1 + val t' * (val p.0 + leans (val t') a b)))
+        ≤ v * (abs (val p.1 + val t' * (val p.0 + leans (val t') a b)) + abs (val t') * (nat 2 * abs (val p.0 + leans (val t') a b) + nat 5 * abs (leans (val t') a b))) + part 1070 * (abs (val t') + nat 1))
+
+  pub advance : (p r : Float × Float) (t' a' b' : Float) (n τ Γ σ ω t a b G : ℚ) → At n τ Γ σ ω p → n ≤ nat 6 → 𝟘 ≤ t → IsFinite t' → abs (val t' - t) ≤ u * t → τ + t ≤ T
+      → IsFinite a' → val a' ≡ a → abs a ≤ power 50 → IsFinite b' → val b' ≡ b → abs b ≤ power 50 → 𝟘 ≤ G → Kind S t a b G → Γ + G ≤ S + part 34 * S
+      → abs σ ≤ A → abs (σ + adds t a b) ≤ A → Ran p t' a' b' r → At (n + nat 1) (τ + t) (Γ + G) (σ + adds t a b) (ω + t * (σ + leans t a b)) r
+  advance p r t' a' b' n τ Γ σ ω t a b G (P0, P1, I) n6 t0 T' t_near τT A' a_is a_most B' b_is b_most G0 kind ΓS here next ran =
+      let mean : abs (σ + leans t a b) ≤ R =
+        let half = (1 // 2) * σ + (1 // 2) * (σ + adds t a b) in
+        let is : σ + leans t a b ≡ half + (leans t a b - (1 // 2) * adds t a b) = ring (reify atom) unfold alike in tt in
+        let (s1, s2, _) = sizes σ in
+        let (n1, n2, _) = sizes (σ + adds t a b) in
+        let (m1, m2, _) = sizes (leans t a b - (1 // 2) * adds t a b) in
+        both _ _ (lin (is & s1 & n1 & m1 & here & next & kind.middle & R_is) (reify atom) unfold follows in tt) (lin (is & s2 & n2 & m2 & here & next & kind.middle & R_is) (reify atom) unfold follows in tt) in
+      let speed_top : abs (val p.0) ≤ power 100 = speed_top S T A R e0 B n τ Γ σ ω (val p.0) (val p.1) t (val t') a b G (val r.0) (val r.1) I n6 t0 t_near τT G0 ΓS next kind.gain kind.lean mean here in
+      let way_top : abs (val p.1) ≤ power 200 = way_top S T A R e0 B n τ Γ σ ω (val p.0) (val p.1) t (val t') a b G (val r.0) (val r.1) I n6 t0 t_near τT G0 ΓS next kind.gain kind.lean mean in
+      let t_top : abs (val t') ≤ power 60 = lin (back (val t') t & t_near & plain t t0 & τT & I.τ0 & B.T_top) (reify atom) unfold follows in tt in
+      let a_top : abs (val a') ≤ power 60 = lin (ap abs a_is & a_most) (reify atom) unfold follows in tt in
+      let b_top : abs (val b') ≤ power 60 = lin (ap abs b_is & b_most) (reify atom) unfold follows in tt in
+      let (R0', one, R1', two) = ran (P0, speed_top) (P1, way_top) (T', t_top) (A', a_top) (B', b_top) in
+      let D' = adds (val t') (val a') (val b') in
+      let J' = leans (val t') (val a') (val b') in
+      let raw : Runs p t' r (val a') (val b') =
+        (rw (sym (same (val r.0 - (val p.0 + D'))), sym (same (val p.0 + D')), sym (same D')) one,
+          rw (sym (same (val r.1 - (val p.1 + val t' * (val p.0 + J')))), sym (same (val p.1 + val t' * (val p.0 + J'))), sym (same (val t')), sym (same (val p.0 + J')), sym (same J')) two) in
+      let (ran1, ran2) = subst (λ y. Runs p t' r a y) b_is (subst (λ y. Runs p t' r y (val b')) a_is raw) in
+      let far = far_next S T A R e0 B n τ Γ σ ω (val p.0) (val p.1) t (val t') a b G (val r.0) (val r.1) I n6 t0 t_near τT G0 ΓS next kind.gain kind.lean mean in
+      (R0', R1', record {
+        n0 = lin I.n0 (reify atom) unfold follows in tt; τ0 = lin (I.τ0 & t0) (reify atom) unfold follows in tt; Γ0 = lin (I.Γ0 & G0) (reify atom) unfold follows in tt; far = far;
+        speed = speed_next S T A R e0 B n τ Γ σ ω (val p.0) (val p.1) t (val t') a b G (val r.0) (val r.1) I n6 t0 t_near τT G0 ΓS next kind.gain kind.lean mean ran1;
+        way = way_next S T A R e0 B n τ Γ σ ω (val p.0) (val p.1) t (val t') a b G (val r.0) (val r.1) I n6 t0 t_near τT G0 ΓS next kind.gain kind.lean mean ran2 far;
+      })
