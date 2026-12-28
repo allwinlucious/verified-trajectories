@@ -48,10 +48,11 @@ pub fn lasts(time: f64, wait: Pair) -> f64 {
 
 /// `hard`: the joint that is asked first.
 #[inline(never)]
-pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, list: &mut A::List, out: &mut [A::Answer]) -> Option<f64> {
+pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<f64> {
     let n = all.len();
-    // The joint whose list that is: only a joint that stops the others needs one.
-    let mut whose = n;
+    // The joints whose lists those are: only a joint that stops the others needs one, and two may stop each other in turn.
+    let mut whose = [n; 2];
+    let mut last = 0;
     let mut hard = hard;
     // Between doubles there may be no speed that lands in the least time: then in one that is longer by less than 1e-12 of it.
     for round in 0..14 {
@@ -65,23 +66,26 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, list: &mut A::Li
             let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
             let own = lasts(time, waits[i]);
             let mut found = None;
-            if whose == i {
-                found = all[i].lands_first(own, list);
+            let known = (whose[0] == i) | (whose[1] == i);
+            if known {
+                last = if whose[0] == i { 0 } else { 1 };
+                found = all[i].lands_first(own, &lists[last]);
             }
             if found.is_none() {
                 found = all[i].lands(own);
             }
-            if found.is_none() && whose != i {
-                all[i].list(list);
-                whose = i;
-                found = all[i].lands_first(own, list);
+            if found.is_none() & !known {
+                last = 1 - last;
+                all[i].list(&mut lists[last]);
+                whose[last] = i;
+                found = all[i].lands_first(own, &lists[last]);
             }
             if let Some(q) = found {
                 out[i] = q;
                 done += 1;
                 continue;
             }
-            let next = all[i].next(own, late, list);
+            let next = all[i].next(own, late, &lists[last]);
             if !(next < f64::INFINITY) {
                 break;
             }

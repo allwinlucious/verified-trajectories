@@ -150,7 +150,7 @@ fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, v: &View, group: bool, r
     }
     let past = |x: f64| {
         let (speed, way) = shares(s, v, &row(x), group);
-        EDGE - max(speed.abs(), way.abs())
+        (if group { 0.97 } else { EDGE }) - max(speed.abs(), way.abs())
     };
     let (under, above) = (past(low), past(mid));
     if above < 0.0 {
@@ -169,7 +169,10 @@ fn crossing<F: Fn(f64) -> f64 + Copy + Drop>(from: f64, to: f64, under: f64, abo
         if (middle <= from) | (middle >= to) {
             return from;
         }
+        // Just past where a line is 0, on the side that is further: so both ends close in, for rounding moves that by a number or two.
         let line = from + (to - from) * (under / (under - above));
+        let hair = 4.440892098500626e-16 * line.abs();
+        let line = if line < middle { line + hair } else { line - hair };
         let mid = if !halve & (line > from) & (line < to) { line } else { middle };
         let wide = to - from;
         let off = of(mid);
@@ -195,15 +198,18 @@ pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6] {
     let q = tall(max(square, least * least));
     let (may, _) = errors(s, q.p, q.z, q.p.mul_add(q.p + q.h, q.z * q.z), 2.0 * (q.p + q.z) + q.h - v.b + v.f, group);
     let first = level_out(s, v, group, tall, max(square - may, least * least), square + may);
-    let deep = |z: f64| Row { p: v.b, z, h: 0.0, k: 0.0, c: 0.0 };
+    // By the square of the last peak, with its sign: the speed at the end is a line in that.
+    let deep = |x: f64| Row { p: v.b, z: if x < 0.0 { -(-x).sqrt() } else { x.sqrt() }, h: 0.0, k: 0.0, c: 0.0 };
     let square = v.b * v.b - e;
     let g = max(square, 0.0).sqrt();
     let (may, _) = errors(s, v.b, g, v.b * v.b + g * g, 2.0 * (v.b + g) - v.b + v.f, group);
-    let (near, far) = (max(square - may, 0.0).sqrt(), max(square + may, 0.0).sqrt());
+    let (near, far) = (max(square - may, 0.0), max(square + may, 0.0));
     let least = max(-v.f, -v.b);
+    let least = least * least.abs();
+    let most = v.cap * v.cap;
     let [a, b] = first;
-    let [c, d] = level_out(s, v, group, deep, max(near, least), min(far, v.cap));
-    let [e, f] = level_out(s, v, group, deep, max(-far, least), min(-near, v.cap));
+    let [c, d] = level_out(s, v, group, deep, max(near, least), min(far, most));
+    let [e, f] = level_out(s, v, group, deep, max(-far, least), min(-near, most));
     [a, b, c, d, e, f]
 }
 
