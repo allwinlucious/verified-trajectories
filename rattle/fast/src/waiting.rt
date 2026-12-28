@@ -1,0 +1,94 @@
+#![dialect(Rust)]
+
+//! Joints of which some start outside the limits: each has its own way back, and then all arrive together.
+
+use crate::group::{EMPTY, known};
+use crate::group_check::Move;
+use crate::group_near;
+use crate::one::plan_raised;
+use crate::one_check::{Limits, State, accept};
+use crate::one::Plan;
+use crate::plain::{self, Joint, MOST};
+use crate::plain_answer::guess;
+use crate::plain_check::{self, Ramps};
+use crate::plain_group_near;
+use crate::plain_joint::Turn;
+use crate::search::search;
+use crate::way::{Way, after, stays, way};
+use crate::why;
+
+/// One joint with a jerk limit from any state.
+#[inline(always)]
+pub fn one(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<(Plan, Option<Way>), u32> {
+    match plan_raised(start, target, limits, tries) {
+        Ok(p) => return Ok((p, None)),
+        Err(why::START) => (),
+        Err(code) => return Err(code),
+    }
+    let w = way(start, target, limits)?;
+    Ok((plan_raised(&w.start, target, &w.limits, tries)?, Some(w)))
+}
+
+/// The same without a jerk limit.
+#[inline(always)]
+pub fn plain_one(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<(Ramps, Option<Way>), u32> {
+    match plain::plan_raised(start, target, limits, tries) {
+        Ok(p) => return Ok((p, None)),
+        Err(why::START) => (),
+        Err(code) => return Err(code),
+    }
+    let w = way(start, target, limits)?;
+    Ok((plain::plan_raised(&w.start, target, &w.limits, tries)?, Some(w)))
+}
+
+/// Joints with a jerk limit that are not all within their limits: `ways` gets the way back of each, and `out` its motion from there.
+#[inline(never)]
+pub fn group(joints: &[Joint], out: &mut [Move], ways: &mut [Way]) -> Result<f64, u32> {
+    let n = joints.len();
+    let mut all = [group_near::Near::new(&EMPTY.s); MOST];
+    let mut waits = [EMPTY.time; MOST];
+    let (mut hard, mut last) = (0, -1.0);
+    for i in 0..n {
+        let q = &joints[i];
+        let (q, w) = match accept(&q.current, &q.target, &q.limits, true) {
+            Err(why::START) => after(q)?,
+            _ => (*q, stays(&q.current, &q.limits)),
+        };
+        let (k, own) = known(&q)?;
+        all[i] = group_near::Near::new(&k.s);
+        waits[i] = w.time;
+        ways[i] = w;
+        let ends = own + w.time.high;
+        if ends > last {
+            (hard, last) = (i, ends);
+        }
+    }
+    let mut lists = [group_near::EMPTY; 2];
+    search(&all[..n], &waits[..n], hard, &mut lists, out).ok_or(if last > 6999.0 { why::LONG } else { why::CHECK })
+}
+
+/// The same without a jerk limit.
+#[inline(never)]
+pub fn plain_group(joints: &[Joint], out: &mut [Turn], ways: &mut [Way]) -> Result<f64, u32> {
+    let n = joints.len();
+    let mut all = [plain_group_near::Near::new(&plain::EMPTY); MOST];
+    let mut waits = [EMPTY.time; MOST];
+    let (mut hard, mut last) = (0, -1.0);
+    for i in 0..n {
+        let q = &joints[i];
+        let (q, w) = match plain_check::accept(&q.current, &q.target, &q.limits) {
+            Err(why::START) => after(q)?,
+            _ => (*q, stays(&q.current, &q.limits)),
+        };
+        let p = plain_check::accept(&q.current, &q.target, &q.limits)?;
+        all[i] = plain_group_near::Near::new(&p);
+        waits[i] = w.time;
+        ways[i] = w;
+        let ends = guess(&p) + w.time.high;
+        if ends > last {
+            (hard, last) = (i, ends);
+        }
+    }
+    let mut lists = [plain_group_near::EMPTY; 2];
+    search(&all[..n], &waits[..n], hard, &mut lists, out).ok_or(if last > 6999.0 { why::LONG } else { why::CHECK })
+}

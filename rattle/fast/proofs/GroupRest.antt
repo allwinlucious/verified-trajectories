@@ -1,0 +1,226 @@
+-- A joint that rests at its target stays there.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupRest ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use group_check-stays-returns-clause-drives-goal
+from Rattle.fast.crate.proofs.GroupWords use decoded-bits
+from Rattle.fast.crate.proofs.PlainBase use bits, no, sizes
+from Rattle.fast.crate.proofs.GroupBase use same_size, to_true
+from Rattle.fast.specs use At-rest
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Group use course, Drives, Finite-row, Is-time, Lands, kind, Needs, Rides, State, words
+from Rattle.fast.specs.One use Sound
+from Rattle.fast.types use level-Row
+from Rattle.fixed_duration_general.specs.Contract use At, blend, lasts, phases, Small
+from Rattle.fixed_duration_general.specs.Rows use Row
+from native.Rat use ≤→leb
+from Rattle.pairs.specs use part
+use Rattle.ramps.specs as R
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from Rattle.position_jerk_general.specs.Contract use real, slack
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, Held, speed
+from Rattle.position_jerk_general.specs.Solve use value
+from RattleFloats.Ieee use binary64, Float, to_bits
+from RattleFloats.Proofs.Real use abs_le, rat-add, rat-mul, rat_mono
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, eqb, false, Lift, not, true, ℕ, ⊤
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ½, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, leb, ℚ, ◌≤◌ as ◌≼◌, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Phases that last no time, or have no jerk.
+abbrev Still : List (ℝ × ℝ) → Type 1
+Still [] = Lift ⊤
+Still ((k, t) ∷ ps) = (𝟘 ≤ t) × ((t ≡ 𝟘) ⊎ (k ≡ 𝟘)) × Still ps
+
+none_moved : (k t s : ℝ) → (t ≡ 𝟘) ⊎ (k ≡ 𝟘) → 𝟘 ≤ s → s ≤ t → k * s ≡ 𝟘
+none_moved k t s one s0 s1 = elim one [
+  | inl short ↦ let none : s ≡ 𝟘 = to_≡ (lin (s0 & s1 & of_≡ short) (reify atom) unfold follows in tt) in to_≡ (lin (multiple k (of_≡ none)) (reify atom) unfold follows in tt)
+  | inr free ↦ to_≡ (lin (multiple s (of_≡ free)) (reify atom) unfold follows in tt)
+]
+
+abbrev Zero : (x u b : ℝ) → Type 1
+Zero x u b = (x ≡ 𝟘) × (u ≡ 𝟘) × (b ≡ 𝟘)
+
+moved : (x u b k t s : ℝ) → Zero x u b → k * s ≡ 𝟘 → Zero (x + distance u b k s) (speed u b k s) (b + k * s)
+moved x u b k t s (x0, u0, b0) none =
+    let n = of_≡ none in
+    (to_≡ (lin (of_≡ x0 & multiple s (of_≡ u0) & multiple (½ * s * s) (of_≡ b0) & multiple (rat (1 // 6) * s * s) n) (reify atom) unfold follows in tt),
+     to_≡ (lin (of_≡ u0 & multiple s (of_≡ b0) & multiple (½ * s) n) (reify atom) unfold follows in tt),
+     to_≡ (lin (of_≡ b0 & n) (reify atom) unfold follows in tt))
+
+still_at : (ps : List (ℝ × ℝ)) (x u b s x' u' b' : ℝ) → Still ps → Zero x u b → At ps x u b s x' u' b' → Zero x' u' b'
+still_at [] x u b s x' u' b' _ (x0, u0, b0) (_, xs, us, bs) = (xs ∙ x0, us ∙ u0, bs ∙ b0)
+still_at ((k, t) ∷ ps) x u b s x' u' b' (t0, one, rest) zero at = elim at [
+  | inl (s0, s1, xs, us, bs) ↦
+      let (x1, u1, b1) = moved x u b k t s zero (none_moved k t s one s0 s1) in
+      (xs ∙ x1, us ∙ u1, bs ∙ b1)
+  | inr (_, after) ↦ still_at ps _ _ _ _ x' u' b' rest (moved x u b k t t zero (none_moved k t t one t0 (lin tt (reify atom) unfold follows in tt))) after
+]
+
+still_follows : (V A f : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) → 𝟘 ≤ V → 𝟘 ≤ A → f ≡ 𝟘 → Still ps → Zero x u b → Follows V A ps x u b (λ x u b. b ≡ f)
+still_follows V A f [] x u b _ _ f0 _ (_, _, b0) = b0 ∙ sym f0
+still_follows V A f ((k, t) ∷ ps) x u b V0 A0 f0 (t0, one, rest) zero =
+    ((t0, λ s s0 s1.
+        let (_, u1, b1) = moved x u b k t s zero (none_moved k t s one s0 s1) in
+        (lin (of_≡ b1 & A0) (reify atom) unfold follows in tt, lin (of_≡ b1 & A0) (reify atom) unfold follows in tt,
+         lin (of_≡ u1 & V0) (reify atom) unfold follows in tt, lin (of_≡ u1 & V0) (reify atom) unfold follows in tt)),
+     still_follows V A f ps _ _ _ V0 A0 f0 rest (moved x u b k t t zero (none_moved k t t one t0 (lin tt (reify atom) unfold follows in tt))))
+
+-- ---- The row of a joint at rest
+
+abbrev zero_word : ℕ
+zero_word = to_bits binary64 (bits 0)
+
+abbrev empty_row : ℕ → Row
+empty_row n = (n, zero_word, zero_word, cond (eqb n 0) 0 zero_word, cond (eqb n 2) 0 zero_word)
+
+nothing : value zero_word ≡ Q.𝟘
+nothing = decoded-bits (bits 0) (tt, of_bits-fits binary64 0) ∙ no
+
+below : leb (val (bits 0)) Q.𝟘 ≡ true
+below = to_true _ (≤→leb _ _ (QR.lin no (reify QR.atom) unfold QR.follows in tt))
+
+above : leb Q.𝟘 (val (bits 0)) ≡ true
+above = to_true _ (≤→leb _ _ (QR.lin no (reify QR.atom) unfold QR.follows in tt))
+
+abbrev resting : Float → level-Row
+resting c = record { p = bits 0; z = bits 0; h = bits 0; k = bits 0; c = c }
+
+one_kind : (c : Float) → kind (resting c) ≡ 1
+one_kind c = rw (below, above) (go (leb (val c) Q.𝟘))
+  where
+    go : (b : Bool) → (let n : ℕ = cond (not b) 1 1 in n) ≡ 1
+    go true = refl
+    go false = refl
+
+mod _ (down : Bool) (b f j i T : ℝ) (b0 : b ≡ 𝟘) (f0 : f ≡ 𝟘) (ji : j * i ≡ 𝟙) (T0 : 𝟘 ≤ T) where
+
+  abbrev row : List (ℝ × ℝ)
+  row = phases down (empty_row 1) b f j i T
+
+  z0 : real (value zero_word) ≡ 𝟘
+  z0 = to_≡ (lin (of_≡ (ap real nothing)) (reify atom) unfold follows in tt)
+
+  sb : cond down (neg b) b ≡ 𝟘
+  sb = go down
+    where
+      go : (d : Bool) → cond d (neg b) b ≡ 𝟘
+      go true = to_≡ (lin (of_≡ b0) (reify atom) unfold follows in tt)
+      go false = b0
+
+  sf : cond down (neg f) f ≡ 𝟘
+  sf = go down
+    where
+      go : (d : Bool) → cond d (neg f) f ≡ 𝟘
+      go true = to_≡ (lin (of_≡ f0) (reify atom) unfold follows in tt)
+      go false = f0
+
+  scaled : (y : ℝ) → y ≡ 𝟘 → i * y ≡ 𝟘
+  scaled y none = to_≡ (lin (multiple i (of_≡ none)) (reify atom) unfold follows in tt)
+
+  up : (y : ℝ) → y ≡ 𝟘 → 𝟘 ≤ y
+  up y none = lin (of_≡ none) (reify atom) unfold follows in tt
+
+  abbrev Z : ℝ
+  Z = real (value zero_word)
+
+  first : i * (Z - cond down (neg b) b) ≡ 𝟘
+  first = scaled _ (to_≡ (lin (of_≡ z0 & of_≡ sb) (reify atom) unfold follows in tt))
+
+  last : i * (Z + cond down (neg f) f) ≡ 𝟘
+  last = scaled _ (to_≡ (lin (of_≡ z0 & of_≡ sf) (reify atom) unfold follows in tt))
+
+  none : i * Z ≡ 𝟘
+  none = scaled _ z0
+
+  long : i * (j * T - ((Z - cond down (neg b) b) + Z + (Z + Z) + Z + (Z + cond down (neg f) f))) ≡ T
+  long = to_≡ (lin (multiple T (of_≡ ji) & multiple i (of_≡ z0) & multiple i (of_≡ sb) & multiple i (of_≡ sf)) (reify atom) unfold follows in tt)
+
+  still : Still row
+  still = (up _ first, inl first, (up _ none, inl none, (up _ none, inl none, (lin (of_≡ long & T0) (reify atom) unfold follows in tt, inr refl,
+    (up _ none, inl none, (up _ none, inl none, (up _ last, inl last, record { lower = tt })))))))
+
+  whole : lasts row ≡ T
+  whole = to_≡ (lin (of_≡ first & of_≡ none & of_≡ long & of_≡ last) (reify atom) unfold follows in tt)
+
+  abbrev Fine : ℕ → Type 1
+  Fine n = let ps = phases down (empty_row n) b f j i T in (lasts ps ≡ T) × Still ps
+
+  fine : (n : ℕ) → n ≡ 1 → Fine n
+  fine n one = subst Fine (sym one) (whole, still)
+
+no_size : (y : ℚ) (x : ℝ) → Q.𝟘 ≼ y → x ≡ 𝟘 → abs x ≤ real y
+no_size y x y0 none =
+    let y0 = rat_mono _ _ y0 in
+    abs_le _ _ (lin (of_≡ none & y0) (reify atom) unfold follows in tt) (lin (of_≡ none & y0) (reify atom) unfold follows in tt)
+
+as_real : (x : ℚ) → x ≡ Q.𝟘 → real x ≡ 𝟘
+as_real x none = to_≡ (lin (of_≡ (ap real none)) (reify atom) unfold follows in tt)
+
+pub group_check-stays-returns-clause-drives {𝓁} : group_check-stays-returns-clause-drives-goal {𝓁}
+group_check-stays-returns-clause-drives k o q sound holds (qu, qb, qw, qf, qd) (Tf, t0, t1) C =
+    let t = val k.args.time in
+    let T = real t in
+    let c = k.args.span in
+    let r = resting c in
+    let ((v0, _), (a0, _), _, _, _, _, _, _, _, _, _, _, _, _) = sound in
+    let M = real (val (bits 0)) in
+    let m0 : M ≡ 𝟘 = as_real _ no in
+    let T0 : 𝟘 ≤ T = lin (rat_mono _ _ t0) (reify atom) unfold follows in tt in
+    let u0 = as_real _ qu in
+    let b0 = as_real _ qb in
+    let w0 = as_real _ qw in
+    let f0 = as_real _ qf in
+    let d0 = as_real _ qd in
+    let V0 : 𝟘 ≤ real q.v = lin (rat_mono _ _ v0) (reify atom) unfold follows in tt in
+    let A0 : 𝟘 ≤ real q.a = lin (rat_mono _ _ a0) (reify atom) unfold follows in tt in
+    let W0 : 𝟘 ≤ real q.v + slack * real q.v = lin V0 (reify atom) unfold follows in tt in
+    let start : Zero 𝟘 (real q.u) (real q.b) = (refl, u0, b0) in
+    let numbers : Finite-row r = (tt, tt, tt, tt, C) in
+    let v1 : Q.𝟘 ≼ q.v = QR.lin v0 (reify QR.atom) unfold QR.follows in tt in
+    let a1 : Q.𝟘 ≼ q.a = QR.lin a0 (reify QR.atom) unfold QR.follows in tt in
+    let su : Q.𝟘 ≼ R.size q.u = QR.lin (QR.◌&◌ (same_size q.u) (sizes q.u)) (reify QR.atom) unfold QR.follows in tt in
+    let sw : Q.𝟘 ≼ R.size q.w = QR.lin (QR.◌&◌ (same_size q.w) (sizes q.w)) (reify QR.atom) unfold QR.follows in tt in
+    let sb : Q.𝟘 ≼ R.size q.b = QR.lin (QR.◌&◌ (same_size q.b) (sizes q.b)) (reify QR.atom) unfold QR.follows in tt in
+    let needs : Needs q t Q.𝟘 = (QR.lin tt (reify QR.atom) unfold QR.follows in tt, a1, inl sb) in
+    let l1 : Q.𝟘 ≼ part 43 ⊠ (Q.𝟘 ⊠ t) = QR.lin tt (reify QR.atom) unfold QR.follows in tt in
+    let l2 : Q.𝟘 ≼ part 43 ⊠ q.v = QR.lin v1 (reify QR.atom) unfold QR.follows in tt in
+    let l3 : Q.𝟘 ≼ part 42 ⊠ (Q.𝟘 ⊠ t ⊠ t) ⊞ part 50 ⊠ ((R.size q.u ⊞ R.size q.w) ⊠ t) = QR.lin (QR.◌&◌ (QR.◌✕◌ su t0) (QR.◌✕◌ sw t0)) (reify QR.atom) unfold QR.follows in tt in
+    let l4 : Q.𝟘 ≼ part 42 ⊠ (q.v ⊠ t) = QR.lin (QR.◌✕◌ v1 t0) (reify QR.atom) unfold QR.follows in tt in
+    (refl, (tt, QR.lin no (reify QR.atom) unfold QR.follows in tt, QR.lin no (reify QR.atom) unfold QR.follows in tt),
+     inr (record { lower = numbers }), inl m0,
+     (Q.𝟘, needs, λ i ji.
+       let up = fine true (real q.b) (real q.f) (real q.j) i T b0 f0 ji T0 (kind r) (one_kind c) in
+       let down = fine false (real q.b) (real q.f) (real q.j) i T b0 f0 ji T0 (kind r) (one_kind c) in
+       let ps = course q t false true r i in
+       let qs = course q t false false r i in
+       let rest : (s x u b : ℝ) → State M ps qs q s x u b → Zero x u b = λ s x u b at. elim at [
+         | inl (_, at) ↦ still_at ps _ _ _ s x u b up.1 start at
+         | inr other ↦ elim other [
+           | inl (_, at) ↦ still_at qs _ _ _ s x u b down.1 start at
+           | inr (x1, u1, b1, x2, u2, b2, at1, at2, xs, us, bs) ↦
+               let (x10, u10, b10) = still_at ps _ _ _ s x1 u1 b1 up.1 start at1 in
+               let (x20, u20, b20) = still_at qs _ _ _ s x2 u2 b2 down.1 start at2 in
+               (to_≡ (lin (of_≡ xs & multiple (𝟙 - M) (of_≡ x10) & multiple M (of_≡ x20)) (reify atom) unfold follows in tt),
+                to_≡ (lin (of_≡ us & multiple (𝟙 - M) (of_≡ u10) & multiple M (of_≡ u20)) (reify atom) unfold follows in tt),
+                to_≡ (lin (of_≡ bs & multiple (𝟙 - M) (of_≡ b10) & multiple M (of_≡ b20)) (reify atom) unfold follows in tt))
+         ]
+       ] in
+       (inr (up.0, still_follows _ _ _ ps _ _ _ W0 A0 f0 up.1 start), inl m0,
+        λ s x u b at.
+          let (_, u', b') = rest s x u b at in
+          (abs_le _ _ (lin (of_≡ b' & A0) (reify atom) unfold follows in tt) (lin (of_≡ b' & A0) (reify atom) unfold follows in tt),
+           abs_le _ _ (lin (of_≡ u' & W0) (reify atom) unfold follows in tt) (lin (of_≡ u' & W0) (reify atom) unfold follows in tt)),
+        λ x u b at.
+          let (x', u', b') = rest T x u b at in
+          let du : u - real q.w ≡ 𝟘 = to_≡ (lin (of_≡ u' & of_≡ w0) (reify atom) unfold follows in tt) in
+          let dx : x - real q.d ≡ 𝟘 = to_≡ (lin (of_≡ x' & of_≡ d0) (reify atom) unfold follows in tt) in
+          (b' ∙ sym f0, (no_size _ _ l1 du, no_size _ _ l2 du, no_size _ _ l3 dx, no_size _ _ l4 dx)))))

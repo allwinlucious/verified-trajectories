@@ -1,0 +1,274 @@
+-- What the check of a group promises, with and without a jerk limit: every joint arrives in the common time, and no common time is before it.
+from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌, ℕ
+from native.Bool use eqb, leb as leb-nat
+from native.List use get_elem?
+from RattleFloats.Ieee use Float, inf
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Clause use Ask, Asks, Limit, settled, Soonest
+from Rattle.fast.types use level-Row, group_check-Move, one_check-Limits, plain-Joint
+from Rattle.fixed_duration_general.specs.Contract use At, blend, lasts, phases, Small
+from Rattle.fixed_duration_general.specs.Rows use Row
+from Rattle.position_jerk_general.specs.Contract use real, signed, slack
+from Rattle.position_jerk_general.specs.Motion use Follows, Motion
+from Rattle.pairs.specs use part
+from Rattle.ramps.specs use size
+from RattleFloats.Ieee use binary64, fits, sub
+from native.Rat.Dec use T
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, nat, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use Bool, not, true, ◌&&◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use Lift, ◌⊎◌
+
+-- ---- For any kind of joint: Q is a request as numbers, and M what a joint answers
+
+-- Float also has numbers of other formats.
+abbrev pub Binary64 : Float → Type 0
+Binary64 x = IsFinite x × T (fits binary64 x)
+
+-- T is past every float before t.
+abbrev pub After : Float → ℝ → Type 0
+After t T = (n : Float) → Binary64 n → val n ≺ val t → real (val n) < T
+
+abbrev pub Is-time : Float → Type 0
+Is-time t = IsFinite t × (Q.𝟘 ≼ val t) × (val t ≼ nat 7000)
+
+-- A time that a joint is asked for: it may still be too long.
+abbrev pub Is-late : Float → Type 0
+Is-late t = IsFinite t × (Q.𝟘 ≼ val t)
+
+-- No real number before t, as far as floats tell, is a time in which each joint has a motion to its target.
+abbrev pub Passed : {Q : Type 0} → (ℝ → Q → Type 1) → ℕ → (ℕ → Q) → Float → Type 1
+Passed Can n q t = (T : ℝ) → ((i : ℕ) → i <ℕ n → Can T (q i)) → After t T
+
+-- q i is the request of the joint i.
+abbrev pub Read : {Q : Type 0} → (plain-Joint → Q → Type 0) → List plain-Joint → (ℕ → Q) → Type 0
+Read Wants joints q = (i : ℕ) (x : plain-Joint) → get_elem? joints i ≡ Some x → Wants x (q i)
+
+-- The first n answers drive their joints in the time t.
+abbrev pub Driven : {Q M : Type 0} → (Float → Q → M → Type 1) → ℕ → (ℕ → Q) → Float → List M → Type 1
+Driven {M = M} Drives n q t moves = (i : ℕ) (m : M) → i <ℕ n → get_elem? moves i ≡ Some m → Drives t (q i) m
+
+abbrev pub Together :
+    {Q M : Type 0} → (plain-Joint → Q → Type 0) → (ℝ → Q → Type 1) → (Float → Q → M → Type 1) → List plain-Joint → List M → Float → Type 1
+Together {Q = Q} Wants Can Drives joints moves t =
+    (0 <ℕ length joints) × (length moves ≡ length joints) × Is-time t
+    × ((q : ℕ → Q) × Read Wants joints q × Driven Drives (length joints) q t moves × Passed Can (length joints) q t)
+
+-- ---- The second solve
+
+-- The largest number below 10⁹, and the 1024th after x but none past that.
+abbrev pub TOP : ℕ
+TOP = 4741671816366391295
+
+abbrev pub lift : Float → Float
+lift x = from_bits (cond (leb-nat (to_bits x +ℕ 1024) TOP) (to_bits x +ℕ 1024) TOP)
+
+abbrev pub lift-jerk : Float → Float
+lift-jerk x = cond (eqb (to_bits x) (to_bits (inf false))) x (lift x)
+
+abbrev pub lifted : one_check-Limits → one_check-Limits
+lifted l = record { v_max = lift l.v_max; a_max = lift l.a_max; j_max = lift-jerk l.j_max; v_min = l.v_min; a_min = l.a_min }
+
+abbrev pub wide : plain-Joint → plain-Joint
+wide x = record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = lifted x.limits }
+
+abbrev pub Unless-jumps : one_check-Limits → Type 0 → Type 0
+Unless-jumps l P = (l.j_max ≡ inf false) ⊎ P
+
+-- The start is within these limits, without the small excess, and so is its settled speed.
+abbrev pub Contained : plain-Joint → Type 0
+Contained x =
+    let u = val x.current.v in
+    let b = val x.current.a in
+    let l = x.limits in
+    IsFinite x.current.v × (size u ≼ val l.v_max) × Unless-jumps l (IsFinite x.current.a × (size b ≼ val l.a_max) × (settled u b (val l.j_max) ≼ nat 2 ⊠ val l.j_max ⊠ val l.v_max))
+
+abbrev pub Roomy : plain-Joint → Type 0
+Roomy x = val x.limits.v_max ≼ nat 999999999
+
+-- One raise for all joints. Who starts outside the raised limits, or has no room for a raise, keeps its own.
+abbrev pub Widened : plain-Joint → plain-Joint → Type 0
+Widened x y = (Contained (wide x) × Roomy x × (y ≡ wide x)) ⊎ ((¬ (Contained (wide x) × Roomy x)) × (y ≡ x))
+
+abbrev pub Moves : one_check-Limits → (v a : Float) → Type 0
+Moves l v a = (¬ (val v ≡ Q.𝟘)) ⊎ ((¬ (l.j_max ≡ inf false)) × (¬ (val a ≡ Q.𝟘)))
+
+abbrev pub Under-way : List plain-Joint → Type 0
+Under-way joints =
+    ((i : ℕ) × (x : plain-Joint) × (get_elem? joints i ≡ Some x) × Moves x.limits x.current.v x.current.a)
+    × ((i : ℕ) × (x : plain-Joint) × (get_elem? joints i ≡ Some x) × Moves x.limits x.target.v x.target.a)
+
+-- t' is shorter than t by a factor of at least 1 + 2⁻¹⁰.
+abbrev pub Saves : Float → Float → Type 0
+Saves t t' = nat 1025 ⊠ val t' ≼ nat 1024 ⊠ val t
+
+-- The answer under the limits as given, or, where that saves enough, one under the raised limits.
+abbrev pub Answered : {M : Type 0} → (List plain-Joint → List M → Float → Type 1) → List plain-Joint → List M → Type 1
+Answered {M = M} Good joints moves =
+    ((t : Float) × Good joints moves t)
+    ⊎ ((first : List M) × (t t' : Float) × (raised : List plain-Joint) × Good joints first t × Under-way joints
+       × (length raised ≡ length joints)
+       × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Widened x y)
+       × Good raised moves t' × Saves t t')
+
+-- ---- A joint with a jerk limit
+
+-- The way is the difference of the positions rounded once.
+abbrev pub Wants : plain-Joint → Ask → Type 0
+Wants x q = (x.mode ≡ 0) × (x.control ≡ 0) × Asks (val (sub binary64 x.target.p x.current.p)) x.current x.target x.limits q
+
+abbrev pub Can : ℝ → Ask → Type 1
+Can T q = Motion (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) T
+
+-- P is within the limit, and it is at most the acceleration at an end, or at most twice what every motion of the time T has at some instant:
+-- for the change of the speed, or for the way that the speeds at the ends do not cover. The errors are counted in it, so an answer cannot
+-- make room for them by accelerations of its own.
+abbrev pub Needs : Ask → ℚ → ℚ → Type 0
+Needs q T P =
+    (Q.𝟘 ≼ P) × (P ≼ q.a)
+    × ((P ≼ size q.b) ⊎ ((P ≼ size q.f) ⊎ ((P ⊠ T ≼ nat 2 ⊠ size (q.w ⊟ q.u))
+      ⊎ (P ⊠ (T ⊠ T) ≼ nat 4 ⊠ size (nat 2 ⊠ q.d ⊟ (q.u ⊞ q.w) ⊠ T)))))
+
+-- The row of the table: what the end may miss of the speed and of the target.
+abbrev pub Lands : Ask → (T P : ℚ) → (x u : ℝ) → Type 0
+Lands q T P x u =
+    (abs (u - real q.w) ≤ real (part 43 ⊠ (P ⊠ T))) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))
+    × (abs (x - real q.d) ≤ real (part 42 ⊠ (P ⊠ T ⊠ T) ⊞ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)))
+    × (abs (x - real q.d) ≤ real (part 42 ⊠ (q.v ⊠ T)))
+
+-- ---- The short motions of a joint: the times that a common duration may not be past if every joint may take them
+
+-- `Needs` and `Lands` for a time that need not be a float.
+abbrev pub Needs-in : Ask → (T P : ℝ) → Type 0
+Needs-in q T P =
+    let gap = real (nat 2 ⊠ q.d) - real (q.u ⊞ q.w) * T in
+    (𝟘 ≤ P) × (P ≤ real q.a)
+    × ((P ≤ real (size q.b)) ⊎ ((P ≤ real (size q.f)) ⊎ ((P * T ≤ real (nat 2 ⊠ size (q.w ⊟ q.u))) ⊎ (P * (T * T) ≤ real (nat 4) * abs gap))))
+
+abbrev pub Lands-in : Ask → (T P x u : ℝ) → Type 0
+Lands-in q T P x u =
+    (abs (u - real q.w) ≤ real (part 43) * (P * T)) × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))
+    × (abs (x - real q.d) ≤ real (part 42) * (P * (T * T)) + real (part 50 ⊠ (size q.u ⊞ size q.w)) * T)
+    × (abs (x - real q.d) ≤ real (part 42 ⊠ q.v) * T)
+
+-- A motion of the time T that ends at the target's acceleration and at some speed u, for which `Which` holds, and within the table's row.
+abbrev pub Ends-by : ℝ → Ask → (ℝ → Type 1) → Type 1
+Ends-by T q Which =
+    (x u P : ℝ) × Motion x (real q.u) (real q.b) u (real q.f) (real q.v) (real q.a) (real q.j) T × Which u × Needs-in q T P × Lands-in q T P x u
+
+-- One ramp at the full jerk.
+abbrev pub Single : ℝ → Ask → Type 1
+Single T q = Ends-by T q (λ _. real q.j * T ≡ abs (real q.f - real q.b))
+
+-- The shortest motion of all to the target's speed and acceleration.
+abbrev pub Turned : ℝ → Ask → Type 1
+Turned T q = Ends-by T q (λ u. (u ≡ real q.w) × Soonest q (real q.j * T))
+
+abbrev pub Short : ℝ → Ask → Type 1
+Short T q = Single T q ⊎ Turned T q
+
+-- The times that a joint may take.
+abbrev pub May : ℝ → Ask → Type 1
+May T q = Can T q ⊎ Short T q
+
+-- Which length of a row is what the others leave of the time: the cruise if there is one, or nothing is held between two peaks, and else the
+-- longer hold.
+abbrev pub kind : level-Row → ℕ
+kind r =
+    let held = not (leb (val r.h) Q.𝟘) in
+    let still = not (leb (val r.k) Q.𝟘) in
+    let peaks = leb Q.𝟘 (val r.p) && leb Q.𝟘 (val r.z) in
+    cond (not (leb (val r.c) Q.𝟘)) 1 (cond (not held && (not still && peaks)) 1 (cond (leb (val r.k) (val r.h)) 0 2))
+
+-- The length that is left counts as 0 in the words, as `phases` has it.
+abbrev pub words : level-Row → Row
+words r =
+    let n = kind r in
+    (n, to_bits r.p, to_bits r.z, cond (eqb n 0) 0 (to_bits r.h), cond (eqb n 2) 0 (to_bits r.k))
+
+abbrev pub Finite-row : level-Row → Type 0
+Finite-row r = IsFinite r.p × IsFinite r.z × IsFinite r.h × IsFinite r.k × IsFinite r.c
+
+-- The acceleration b is taken away at the full jerk, and f is built up. i = 1 / j.
+abbrev pub sign : ℚ → ℝ → ℝ
+sign b j = signed (not (leb Q.𝟘 b)) j
+
+abbrev pub opening : ℚ → (j i : ℝ) → List (ℝ × ℝ)
+opening b j i = (neg (sign b j), i * abs (real b)) ∷ []
+
+abbrev pub closing : ℚ → (j i : ℝ) → List (ℝ × ℝ)
+closing f j i = (sign f j, i * abs (real f)) ∷ []
+
+-- The phases of a row in the time T, `down` for one that first goes down. Apart, the accelerations at the ends are taken away first and
+-- built up last, and the row is what lies between.
+abbrev pub course : Ask → (T : ℚ) → (apart down : Bool) → level-Row → ℝ → List (ℝ × ℝ)
+course q T apart down r i =
+    let j = real q.j in
+    cond apart
+      (opening q.b j i ++ (phases down (words r) 𝟘 𝟘 j i (real T - i * (abs (real q.b) + abs (real q.f))) ++ closing q.f j i))
+      (phases down (words r) (real q.b) (real q.f) j i (real T))
+
+-- The phases last exactly the time T, none is negative, they keep the limits at every instant, the speed up to 2⁻⁴³ of its limit, and they end
+-- at the target's acceleration.
+abbrev pub Rides : Ask → ℚ → List (ℝ × ℝ) → Type 1
+Rides q T ps =
+    let v = real q.v in
+    (lasts ps ≡ real T) × Follows (v + slack * v) (real q.a) ps 𝟘 (real q.u) (real q.b) (λ x u b. b ≡ real q.f)
+
+-- The state of the answer at the time s: 1 - m of the course ps and m of the course qs, or one of them alone.
+abbrev pub State : (m : ℝ) (ps qs : List (ℝ × ℝ)) → Ask → (s x u b : ℝ) → Type 1
+State m ps qs q s x u b =
+    let At-of : List (ℝ × ℝ) → (x' u' b' : ℝ) → Type 1 = λ rs. At rs 𝟘 (real q.u) (real q.b) s in
+    ((m ≡ 𝟘) × At-of ps x u b) ⊎ (((m ≡ 𝟙) × At-of qs x u b)
+      ⊎ ((x1 u1 b1 x2 u2 b2 : ℝ) × At-of ps x1 u1 b1 × At-of qs x2 u2 b2
+         × (x ≡ blend m x1 x2) × (u ≡ blend m u1 u2) × (b ≡ blend m b1 b2)))
+
+abbrev pub Drives : Float → Ask → group_check-Move → Type 1
+Drives t q m =
+    let T = val t in
+    let M = real (val m.mix) in
+    let v = real q.v in
+    let apart = not (eqb m.apart 0) in
+    (m.time ≡ t) × (IsFinite m.mix × (Q.𝟘 ≼ val m.mix) × (val m.mix ≼ nat 1))
+    × ((M ≡ 𝟙) ⊎ Lift {0, 1} (Finite-row m.low)) × ((M ≡ 𝟘) ⊎ Lift {0, 1} (Finite-row m.high))
+    × ((P : ℚ) × Needs q T P
+       × ((i : ℝ) → real q.j * i ≡ 𝟙
+          → let ps = course q T apart true m.low i in
+            let qs = course q T apart false m.high i in
+            ((M ≡ 𝟙) ⊎ Rides q T ps) × ((M ≡ 𝟘) ⊎ Rides q T qs)
+            × ((s x u b : ℝ) → State M ps qs q s x u b → Small (real q.a) b × Small (v + slack * v) u)
+            × ((x u b : ℝ) → State M ps qs q (real T) x u b → (b ≡ real q.f) × Lands q T P x u)))
+
+abbrev pub Group : List plain-Joint → List group_check-Move → Float → Type 1
+Group = Together Wants May Drives
+
+abbrev pub Group-Answers : List plain-Joint → List group_check-Move → Type 1
+Group-Answers = Answered Group
+
+-- ---- What the steps of the raise promise
+
+abbrev pub Liftable : one_check-Limits → Type 0
+Liftable l = Limit l.v_max × Limit l.a_max × ((l.j_max ≡ inf false) ⊎ Limit l.j_max)
+
+-- The numbers that say whether a state is in motion are numbers. Without a jerk limit the acceleration does not count.
+abbrev pub Told : one_check-Limits → (v a : Float) → Type 0
+Told l v a = IsFinite v × (¬ (l.j_max ≡ inf false) → IsFinite a)
+
+abbrev pub All-finite : List plain-Joint → Type 0
+All-finite joints =
+    (i : ℕ) (x : plain-Joint) → get_elem? joints i ≡ Some x → Told x.limits x.current.v x.current.a × Told x.limits x.target.v x.target.a
+
+abbrev pub All-widened : List plain-Joint → List plain-Joint → ℕ → Type 0
+All-widened joints wider n = (i : ℕ) (x y : plain-Joint) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? wider i ≡ Some y → Widened x y
+
+abbrev pub Starts-by : List plain-Joint → ℕ → Type 0
+Starts-by joints n = (i : ℕ) × (x : plain-Joint) × (i <ℕ n) × (get_elem? joints i ≡ Some x) × Moves x.limits x.current.v x.current.a
+
+abbrev pub Goes-by : List plain-Joint → ℕ → Type 0
+Goes-by joints n = (i : ℕ) × (x : plain-Joint) × (i <ℕ n) × (get_elem? joints i ≡ Some x) × Moves x.limits x.target.v x.target.a

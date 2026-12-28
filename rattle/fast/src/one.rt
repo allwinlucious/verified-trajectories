@@ -1,0 +1,133 @@
+#![dialect(Rust)]
+
+//! One joint with a jerk limit.
+
+use pairs::exact::Pair;
+use pairs::pair::exactly;
+
+use crate::level::{Row, View, view};
+use crate::one_answer::{added, closer, guess, length, words};
+use crate::one_check::{Limits, Root, State, Stretch, accept, ends, errors, faults, least, stretch};
+use crate::near::{Found, any, beside, gain, short, sooner, taken};
+use crate::why;
+
+#[derive(Copy, Clone, Drop)]
+pub struct Plan {
+    pub down: bool,
+    pub back: bool,
+    pub row: Row,
+    pub time: f64,
+    /// The whole duration times the jerk limit.
+    pub whole: f64,
+    pub near: bool,
+    pub jerk: f64,
+}
+
+#[inline(always)]
+pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32> {
+    let s = accept(start, target, limits, false)?;
+    let (v, at) = stretch(&s, false);
+    let speed = s.speed.high;
+    let done = |v: &View, row: Row, time: Pair| Plan { down: v.down, back: v.back, row, time: time.high, whole: time.high - (v.b - v.f), near: at.near & s.moving, jerk: s.jerk };
+    if (at.near & s.moving) | (at.ends != 0) || beside(&s) {
+        if let Some(x) = short(&s) {
+            return Ok(done(&x.v, x.row, x.time));
+        }
+    }
+    let mut root = guess(&v, speed, &at);
+    let mut time = least(&s, &v, &at, &root);
+    if time.is_none() {
+        root = closer(&s, &v, &root);
+        time = least(&s, &v, &at, &root);
+    }
+    if let Some(time) = time {
+        let row = words(&v, speed, &root, time);
+        if faults(&s, &v, time, &row, false) == 0 {
+            let whole = time.high - (v.b - v.f);
+            let (may, twice) = errors(&s, row.p, row.z, row.p.mul_add(row.p + row.h, row.z * (row.z + row.k)), whole, false);
+            if gain(&v, &row, may, twice) <= 1e-12 * whole {
+                return Ok(done(&v, row, time));
+            }
+            // Next to a jump, or where the time grows as a root of the way: what is allowed is worth more than the tolerance on the time.
+            return Ok(match sooner(&s, may, twice, Some(Found { v, row, time })) {
+                Some(x) => done(&x.v, x.row, x.time),
+                None => done(&v, row, time),
+            });
+        }
+    }
+    let whole = length(&v, speed, &root) - (v.b - v.f);
+    if whole > 6999.98 * s.jerk {
+        return Err(if whole > 7000.01 * s.jerk { why::REFUSED } else { why::LONG });
+    }
+    for root in [root, guess(&v, speed, &at)] {
+        let row = words(&v, speed, &root, exactly(length(&v, speed, &root)));
+        let time = taken(&row);
+        if faults(&s, &v, time, &row, at.near) == 0 {
+            return Ok(done(&v, row, time));
+        }
+    }
+    match any(&s) {
+        Some(x) => Ok(done(&x.v, x.row, x.time)),
+        None => Err(why::CHECK),
+    }
+}
+
+/// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th.
+pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32> {
+    let p = plan(start, target, limits)?;
+    if !p.near | (limits.v_max > 999999999.0) {
+        return Ok(p);
+    }
+    *tries = 1;
+    let wide = lifted(limits);
+    if !contained(start, &wide) {
+        return Ok(p);
+    }
+    match plan(start, target, &wide) {
+        Ok(q) if q.whole / q.jerk * 1.0009765626 <= p.whole / p.jerk => Ok(q),
+        _ => Ok(p),
+    }
+}
+
+pub fn lifted(l: &Limits) -> Limits {
+    Limits { v_max: lift(l.v_max), a_max: lift(l.a_max), j_max: lift(l.j_max), v_min: 0.0, a_min: 0.0 }
+}
+
+fn lift(x: f64) -> f64 {
+    if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(1024)) } else { x }
+}
+
+pub fn contained(start: &State, l: &Limits) -> bool {
+    let left = start.v + if l.j_max == f64::INFINITY { 0.0 } else { start.a * start.a.abs() / (2.0 * l.j_max) };
+    (start.v.abs() <= l.v_max) & ((start.a.abs() <= l.a_max) | (l.j_max == f64::INFINITY)) & (left.abs() <= l.v_max)
+}
+
+/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
+pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> u32 {
+    let Ok(s) = accept(start, target, limits, false) else {
+        return 256;
+    };
+    let (v, at) = stretch(&s, false);
+    let time = if at.why != 0 {
+        None
+    } else if at.ends != 0 {
+        ends(&s, &v, &at)
+    } else {
+        let root = guess(&v, s.speed.high, &at);
+        match least(&s, &v, &at, &root) {
+            Some(time) => Some(time),
+            None => least(&s, &v, &at, &closer(&s, &v, &root)),
+        }
+    };
+    let Some(time) = time else {
+        return 512;
+    };
+    if v.down == down {
+        let q = if v.back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { *q };
+        return faults(&s, &v, time, &q, at.ends != 0);
+    }
+    // Read in its own direction, and it lasts another time if it is another motion.
+    let w = view(&s, down);
+    let q = if w.back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { *q };
+    faults(&s, &w, added(added(added(added(time, v.f), -v.b), w.b), -w.f), &q, at.ends != 0)
+}

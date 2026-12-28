@@ -1,0 +1,239 @@
+-- One row in the check of a group: what its words are, what the time leaves of its lengths, and what it does. In the units of the check, in
+-- which the jerk limit is 1. The floats at the ends are taken as they are here; what they stand for is in `Task-of`.
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use cond, ℕ, ◌≡◌
+from std.Logic use ◌⊎◌
+from RattleGenerated.Prelude use Bool, eqb, false, true
+from Rattle.fast.specs.Group use kind
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.One use back-row, bulk, mass, Near, side
+from Rattle.fast.specs.Plain use Lasts, Sizes
+from Rattle.fast.types use group_check-Halves, group_check-Path, level-Exact, level-Row, level-Sums, level-View
+from Rattle.pairs.specs use exact, Lossless, Normal, Within, Once, Pair, product, Upto, part, power, size
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+
+-- An acceleration or a time in the check.
+abbrev pub Ample : Float → Type 0
+Ample x = IsFinite x × (size (val x) ≤ power 210)
+
+-- The words are numbers to compute with, and the ramps and the phases between them last no negative time.
+abbrev pub Fitting : level-Row → (b f cap : Float) → Type 0
+Fitting r b f cap =
+    (Sizes r.p × Sizes r.z × Lasts r.h × Lasts r.k × Lasts r.c)
+    × (val b ≤ val r.p) × (neg (val f) ≤ val r.z) × (𝟘 ≤ val r.p + val r.z) × (val r.p ≤ val cap) × (val r.z ≤ val cap)
+    × ((val r.c ≤ 𝟘) ⊎ ((𝟘 ≤ val r.p) × (𝟘 ≤ val r.z)))
+
+-- The holds that the row names itself: that one of the three lengths which is left has no part in it.
+abbrev pub named : level-Row → ℕ → ℚ
+named r n = cond (eqb n 1) (val r.h + val r.k) (cond (eqb n 0) (val r.k) (val r.h))
+
+-- All that the row names, and what it leaves of the time s, which has one end's ramp more and the other's less.
+abbrev pub taken : level-Row → ℕ → ℚ
+taken r n = nat 2 * (val r.p + val r.z) + named r n
+
+abbrev pub Remains : level-Row → ℕ → (b f span rest : Float) → Type 0
+Remains r n b f span rest =
+    let whole = size (val span) + size (val b) + size (val f) in
+    IsFinite rest × (𝟘 ≤ val rest → size (val rest - (val span + val b - val f - taken r n)) ≤ nat 6 * (part 53 * whole))
+
+-- How long a peak is held: not at all, or not shorter than what the time may leave.
+abbrev pub Stays : Float → Type 0
+Stays h = Upto 200 h × (𝟘 ≤ val h) × ((val h ≡ 𝟘) ⊎ (part 300 ≤ val h))
+
+-- One half from the speed l: its length with the ramp in full, and the speed that it gets to.
+abbrev pub Half : (l p h : Float) → Float × Float → Type 0
+Half l p h (long, speed) =
+    let gain = val p * (val p + val h) in
+    Once (nat 2 * val p + val h) long
+    × IsFinite speed × (size (val speed - (val l + gain)) ≤ part 53 * size (val l + gain) + (nat 1 + part 52) * (part 53 * size gain))
+
+-- A number that is not negative.
+abbrev pub Amount : ℕ → Float → Type 0
+Amount n x = Upto n x × (𝟘 ≤ val x)
+
+-- The time with the ramps at both ends.
+abbrev pub Around : (span a f r : Float) → Type 0
+Around span a f r =
+    let whole = size (val span) + size (val a) + size (val f) in
+    IsFinite r × (size (val r - whole) ≤ nat 3 * (part 53 * whole))
+
+-- What the speeds of the halves may be off by: 4 units of them, and the peak that is held for the time that is not known.
+abbrev pub Doubted : (m n hair held r : Float) → Type 0
+Doubted m n hair held r =
+    let doubt = part 51 * (size (val m) + size (val n)) + val hair * val held in
+    IsFinite r × (size (val r - doubt) ≤ nat 4 * (part 53 * doubt) + part 1070)
+
+-- The same of twice the way.
+abbrev pub Vague : (l r m n doubt whole x : Float) → Type 0
+Vague l r m n doubt whole x =
+    let speeds = size (val m) + size (val n) + (size (val l) + size (val r)) in
+    let vague = nat 2 * (part 46 * speeds + nat 3 * val doubt) * val whole in
+    IsFinite x × (size (val x - vague) ≤ nat 8 * (part 53 * vague) + part 800)
+
+-- Twice the way from the start on, with the halves (a, m) and (e, n) and c between them, and what its terms are in size. A half is
+-- measured from the acceleration 0, so its length is negative if the row passes 0 in the other one.
+abbrev pub Travelled : (l r f : Float) → (up down : Float × Float) → (c off x : Float) → Type 0
+Travelled l r f (a, m) (e, n) c off x =
+    let way =
+      (val m + val l) * val a + (val n + val r) * val e + (val m + val n) * val c + val off * (nat 2 * val e + val c + nat 2 * val f) in
+    let most =
+      (size (val m) + size (val l)) * size (val a) + (size (val n) + size (val r)) * size (val e) + (size (val m) + size (val n)) * val c
+        + size (val off) * (nat 2 * size (val e) + val c + nat 2 * size (val f)) in
+    IsFinite x × (size (val x - way) ≤ nat 6 * (part 53 * most) + part 700)
+
+-- ---- What a row does if the ramps and the lengths take the time s exactly
+
+-- The two holds and the phase between them, of which the one that is left lasts what the others leave.
+abbrev pub hold : level-Row → ℕ → ℚ → ℚ
+hold r n s = cond (eqb n 1) (val r.h) (cond (eqb n 0) (s - taken r n) (val r.h))
+
+abbrev pub hold-last : level-Row → ℕ → ℚ → ℚ
+hold-last r n s = cond (eqb n 1) (val r.k) (cond (eqb n 0) (val r.k) (s - taken r n))
+
+abbrev pub between : level-Row → ℕ → ℚ → ℚ
+between r n s = cond (eqb n 1) (s - taken r n) 𝟘
+
+-- The speeds that the two halves get to.
+abbrev pub speed-up : level-Row → ℕ → (l s : ℚ) → ℚ
+speed-up r n l s = l + val r.p * (val r.p + hold r n s)
+
+abbrev pub speed-down : level-Row → ℕ → (e s : ℚ) → ℚ
+speed-down r n e s = e + val r.z * (val r.z + hold-last r n s)
+
+-- Twice the way from the start on, with the speeds m and n in the middle.
+abbrev pub twice-way : level-Row → ℕ → (l e f m n s : ℚ) → ℚ
+twice-way r c l e f m n s =
+    let first = nat 2 * val r.p + hold r c s in
+    let last = nat 2 * val r.z + hold-last r c s in
+    (m + l) * first + (n + e) * last + (m + n) * between r c s + (m - n) * (nat 2 * last + between r c s + nat 2 * f)
+
+-- The words of `follow`. The time s may be off from the one that the row was measured with, by 7/2 units of the whole time.
+abbrev pub Followed : level-Row → (l r b f span whole cap speed : Float) → group_check-Path → Type 0
+Followed q l r b f span whole cap speed x =
+    let c = kind q in
+    Upto 430 x.off × (Upto 440 x.doubt × (neg (part 1069) < val x.doubt)) × Upto 700 x.way × Upto 700 x.vague
+    × (x.lasts ≡ true
+       → Fitting q b f cap
+       × ((s : ℚ) → size (s - (val span + val b - val f)) ≤ (7 // 2) * (part 53 * val whole)
+          → let m = speed-up q c (val l) s in
+            let n = speed-down q c (val r) s in
+            (𝟘 ≤ s - taken q c)
+            × (size (val x.off - (m - n)) ≤ val x.doubt + part 51 * (size (val l) + size (val r)) + part 1060)
+            × (size (val x.way - twice-way q c (val l) (val r) (val f) m n s) + nat 8 * (part 53 * size (val x.way)) + nat 16 * (part 53 * size (val x.vague))
+               + part 47 * ((size m + size n + (size (val l) + size (val r))) * val whole)
+               ≤ val x.vague + part 600)
+            × (x.keeps ≡ true → (m ≤ (nat 1 + part 44) * val speed + part 51 * size (val l) + part 1060) ⊎ ((val q.p ≤ 𝟘) ⊎ (val q.z ≤ 𝟘)))))
+
+-- The whole time that the errors are counted in: 0, or not too short, and not below the row's own by more than the roundings.
+abbrev pub Wholly : (span b f whole : Float) → Type 0
+Wholly span b f whole =
+    Amount 110 whole × ((val whole ≡ 𝟘) ⊎ (part 240 ≤ val whole))
+    × (size (val span) + size (val b) + size (val f) ≤ val whole + nat 6 * (part 53 * val whole))
+
+-- The gap between the halves with all that may be hidden is within the allowed error, but for a rounding.
+abbrev pub Meets : (off doubt l r mass may : Float) → Type 0
+Meets off doubt l r mass may =
+    (size (val off) + val doubt + part 51 * (size (val l) + size (val r) + nat 2 * val mass) ≤ val may + part 49 * size (val may) + part 1060)
+    × (part 540 ≤ val may)
+
+abbrev pub Share : Float → Type 0
+Share mix = IsFinite mix × (𝟘 ≤ val mix) × (val mix ≤ nat 1)
+
+-- The mix of two rows ends within `far` of the target, with all that the rows leave open, but for the rounding of the test.
+abbrev pub Hits : (mix : Float) → group_check-Path → Float → group_check-Path → (y bulk far : Float) → Type 0
+Hits mix a x c y bulk far =
+    let m = val mix in
+    let n = nat 1 - m in
+    let loose = m * size (val a.vague) + n * size (val c.vague) + part 49 * val bulk in
+    (size (m * (val a.way - val x) - n * (val c.way - val y)) + m * val a.vague + n * val c.vague + (5 // 4) * (part 49 * val bulk)
+    ≤ val far + nat 2 * (part 53 * size (val far))
+      + nat 5 * (part 53 * (m * (size (val a.way) + size (val x)) + n * (size (val c.way) + size (val y))))
+      + nat 5 * (part 53 * loose) + part 1000)
+    × (part 540 ≤ val far)
+
+-- ---- A joint's own motion, in twice the digits
+
+-- The time and the jerk limit have a product that is exact as a pair.
+abbrev pub Counts-in : level-Sums → Float → Type 0
+Counts-in s time = Lossless time s.jerk × (size (product time s.jerk) ≤ power 100) × (IsFinite time × IsFinite s.jerk)
+
+-- The time with the first and the last ramp in full.
+abbrev pub Lasting-for : level-Sums → (time b f : Float) → Pair → Type 0
+Lasting-for s time b f x =
+    let all = product time s.jerk in
+    size (exact x - (all + val b - val f)) ≤ part 100 * (size all + size (val b - val f))
+
+-- The words are one ramp from b to f, which the time has room for; what is left of it is a rounding.
+abbrev pub One-ramp : level-Sums → Float → level-View → Float → level-Row → Type 0
+One-ramp s time v whole q =
+    (Sizes q.p × Sizes q.z × (val q.p ≡ val v.b) × (val q.z ≡ neg (val v.f)))
+    × (𝟘 ≤ val q.p + val q.z) × ((IsFinite q.h × (val q.h ≡ 𝟘)) × (IsFinite q.k × (val q.k ≡ 𝟘)) × (IsFinite q.c × (val q.c ≡ 𝟘)))
+    × (val q.p ≤ val v.cap) × (val q.z ≤ val v.cap)
+    × (val v.b - val v.f ≤ product time s.jerk) × (product time s.jerk - (val v.b - val v.f) ≤ part 45 * val whole + part 51 * (size (product time s.jerk) + size (val v.b - val v.f)) + part 1070)
+
+-- The speeds at the ends of a direction as it is, from the start to the target.
+abbrev pub Onwards : Ask → Bool → level-Exact → Type 0
+Onwards q down e =
+    let σ = side q down false in
+    (Normal e.l × Near 98 (mass q) σ.l (exact e.l)) × (Normal e.r × Near 98 (mass q) σ.r (exact e.r)) × (Normal e.x2 × Near 96 (bulk q) σ.x (exact e.x2))
+
+-- What the steps below compute with: the speeds at the ends, twice the way, and the words of a row.
+abbrev pub Ends-exact : level-Exact → Type 0
+Ends-exact e = Within 64 e.l × Within 64 e.r × Within 400 e.x2
+
+abbrev pub Words-fit : level-Row → Type 0
+Words-fit q = Sizes q.p × Sizes q.z × Lasts q.h × Lasts q.k × Lasts q.c
+
+-- The length that is left, of a row that is read backwards: the one that `kind` names in the row as it is given.
+abbrev pub own-kind : Bool → level-Row → ℕ
+own-kind false q = kind q
+own-kind true q = let n = kind (back-row true q) in cond (eqb n 1) 1 (cond (eqb n 0) 2 0)
+
+abbrev pub Halves-fit : group_check-Halves → Type 0
+Halves-fit x = Within 210 x.first × Within 210 x.last × Within 210 x.cruise × Within 420 x.m × Within 420 x.n
+
+-- The lengths of the row that lasts `sum`, and the speeds after its halves.
+abbrev pub Halved-row : level-Exact → level-Row → Pair → Bool → group_check-Halves → Type 0
+Halved-row e q sum back x =
+    let n = own-kind back q in
+    let h0 = cond (eqb n 0) 𝟘 (val q.h) in
+    let k0 = cond (eqb n 2) 𝟘 (val q.k) in
+    let left = exact sum - nat 2 * (val q.p + val q.z) - (h0 + k0) in
+    let h = cond (eqb n 0) left (val q.h) in
+    let k = cond (eqb n 2) left (val q.k) in
+    let all = size (exact sum) + nat 2 * (size (val q.p) + size (val q.z)) + size h0 + size k0 in
+    Halves-fit x
+    × (size (exact x.first - (nat 2 * val q.p + h)) ≤ part 95 * all) × (size (exact x.last - (nat 2 * val q.z + k)) ≤ part 95 * all)
+    × (size (exact x.cruise - cond (eqb n 1) left 𝟘) ≤ part 95 * all)
+    × (size (exact x.m - (exact e.l + val q.p * (val q.p + h))) ≤ part 95 * (size (exact e.l) + size (val q.p) * all) + part 590)
+    × (size (exact x.n - (exact e.r + val q.z * (val q.z + k))) ≤ part 95 * (size (exact e.r) + size (val q.z) * all) + part 590)
+
+-- What twice the digits may lose is far below what is allowed: of the speed and of twice the way.
+abbrev pub Enough : level-Sums → (peaks whole may far : Float) → Type 0
+Enough s peaks whole may far =
+    let W = val whole in
+    let speeds = val s.mass + val peaks * W in
+    (part 86 * speeds ≤ (nat 1 + part 40) * val may + part 900)
+    × (part 81 * (speeds * W + val s.size) + part 40 * (val may * W) ≤ (nat 1 + part 40) * val far + part 900) × (part 500 ≤ val far)
+
+abbrev pub Peaks : level-Row → Float → Type 0
+Peaks q r = Amount 205 r × (size (val q.p) + size (val q.z) ≤ (nat 1 + part 50) * val r)
+
+-- What the end misses of the speed, and of twice the way: where the halves miss each other's speed, that goes on for the rest of the time.
+abbrev pub Missed : level-Exact → group_check-Halves → (b f : Float) → Bool → Pair × Pair → Type 0
+Missed e x b f back (off, way) =
+    let l = exact e.l in
+    let r = exact e.r in
+    let m = exact x.m in
+    let n = exact x.n in
+    let first = exact x.first in
+    let last = exact x.last in
+    let c = exact x.cruise in
+    let gap = m - n in
+    let long = size first + size last + size c in
+    let moved = cond back (neg gap * (nat 2 * first + c - nat 2 * val b)) (gap * (nat 2 * last + c + nat 2 * val f)) in
+    Normal off × Normal way × (size (exact off - gap) ≤ part 100 * (size m + size n))
+    × (size (exact way - ((m + l) * first + (n + r) * last + (m + n) * c - exact e.x2 + moved))
+       ≤ part 94 * ((size m + size n + size l + size r) * (long + size (val b) + size (val f)) + size (exact e.x2))
+         + part 49 * (size gap * (long + size (val b) + size (val f))) + part 990)

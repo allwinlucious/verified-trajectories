@@ -1,0 +1,211 @@
+-- The speed that is left without the acceleration.
+from RattleGenerated.Prelude use ThisTarget
+mod Settling ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    one_check-settled-returns-clause-settled-goal, one_check-settled-returns-then-low-low-clause-settled-goal,
+    one_check-settled-two_sum-requires-goal, one_check-within-returns-clause-within-goal
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, less, no, none, not_less
+from Rattle.fast.crate.proofs.Request.Bounds use leb_no, leb_yes
+from Rattle.fast.crate.proofs.Request.Rounding use half_is, size_by
+from Rattle.fast.crate.proofs.Request.Scaling use halved, low_first, product_is
+from Rattle.fast.crate.proofs.Twice use same
+from Rattle.fast.specs.Lemmas.Floats use both, eta, off, plain, sizes, times, triangle
+from Rattle.fast.specs.Steps use Large, left-of, Settled, Settling
+from Rattle.pairs.specs use exact, IsFinite, Normal, Pair, part, power, Within
+from Rattle.position_jerk_general.specs.Lemmas.Radical use which
+from Rattle.ramps.specs use size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleGenerated.Prelude use Option, Some
+from reals.Rational.Rat use abs, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Which way it turns
+
+pub left_up : (u a q : ℚ) → 𝟘 < a → left-of u a q ≡ u + (1 // 2) * q
+left_up u a q up = ap (λ b. cond b (neg u) u + (1 // 2) * q) (leb_no a 𝟘 up)
+
+pub left_down : (u a q : ℚ) → a ≤ 𝟘 → left-of u a q ≡ neg u + (1 // 2) * q
+left_down u a q down = ap (λ b. cond b (neg u) u + (1 // 2) * q) (leb_yes a 𝟘 down)
+
+-- s is u, turned as the acceleration a wants it.
+abbrev Turns : ℚ → ℚ → ℚ → Type 0
+Turns u a s = ((𝟘 < a) × (s ≡ u)) ⊎ ((a ≤ 𝟘) × (s ≡ neg u))
+
+turns : (u a s q : ℚ) → Turns u a s → left-of u a q ≡ s + (1 // 2) * q
+turns u a s q (inl (up, is)) = left_up u a q up ∙ ap (λ z. z + (1 // 2) * q) (sym is)
+turns u a s q (inr (down, is)) = left_down u a q down ∙ ap (λ z. z + (1 // 2) * q) (sym is)
+
+turned_size : (u a s : ℚ) → Turns u a s → abs s ≡ abs u
+turned_size u a s (inl (_, is)) = ap abs is
+turned_size u a s (inr (_, is)) = ap abs is ∙ O.abs-neg ℚ_algebra u
+
+-- ---- The parts of a pair
+
+pub good_pair : {p : Pair} {h l : Float} (n : _) → p ≡ (h, l) → Within n p → Normal (h, l) × (abs (val h + val l) ≤ power n)
+good_pair n is it = subst (λ z. Normal z × (abs (exact z) ≤ power n)) is it
+
+half_good : Good (bits 4602678819172646912)
+half_good = (tt, of_bits-fits binary64 4602678819172646912)
+
+-- What the test of the acceleration says of the sign that is taken.
+abbrev Taken : Float → ℚ → ℚ → Type 0
+Taken a u s = ((F.lt (bits 0) a ≡ true) × (s ≡ u)) ⊎ ((F.lt (bits 0) a ≡ false) × (s ≡ neg u))
+
+taken : (a : Float) (u s : ℚ) → IsFinite a → Taken a u s → Turns u (val a) s
+taken a u s A (inl (yes_, is)) = inl (lin (less (bits 0) a tt A yes_ & no) (reify atom) unfold follows in tt, is)
+taken a u s A (inr (no_, is)) = inr (lin (not_less (bits 0) a tt A no_ & no) (reify atom) unfold follows in tt, is)
+
+taken_size : (a : Float) (u s : ℚ) → Taken a u s → abs s ≡ abs u
+taken_size a u s (inl (_, is)) = ap abs is
+taken_size a u s (inr (_, is)) = ap abs is ∙ O.abs-neg ℚ_algebra u
+
+-- Half of a float, rounded once.
+pub half_float : (x r : Float) (e : ℚ) → Good x → abs (val x) ≤ e → e ≤ power 900 → F.canonicalize r ≡ F.mul binary64 (F.rounded binary64 (bits 4602678819172646912)) (F.rounded binary64 x)
+    → Good r × (abs (val r) ≤ e + eta) × (abs (val r - val x * 1 // 2) ≤ eta) × ((val x ≡ 𝟘) ⊎ (part 900 ≤ abs (val x)) → val r ≡ val x * 1 // 2)
+half_float x r e X most le is =
+    let p = val x * 1 // 2 in
+    let turn : val (bits 4602678819172646912) * val x ≡ p = lin (multiple (val x) half_is) (reify atom) unfold follows in tt in
+    let small : abs p ≤ e = lin (O.abs-mul ℚ_algebra (val x) (1 // 2) & multiple (abs (val x)) (plain (1 // 2) (lin tt (reify atom) unfold follows in tt)) & most & sizes (val x)) (reify atom) unfold follows in tt in
+    let (R_, value) = product_is (bits 4602678819172646912) x r half_good X is (lin (ap abs turn & small & le) (reify atom) unfold follows in tt) in
+    let v : val r ≡ fl binary64 p = value ∙ ap (fl binary64) turn in
+    let (near, whole) = halved x (1 // 2) X (plain (1 // 2) (lin tt (reify atom) unfold follows in tt)) in
+    let near' : abs (val r - p) ≤ eta = lin (ap (λ z. abs (z - p)) v & near) (reify atom) unfold follows in tt in
+    (R_, size_by (val r) p eta e near' small, near', λ sort. v ∙ whole sort)
+
+pub one_check-settled-two_sum-requires {𝓁} : one_check-settled-two_sum-requires-goal {𝓁}
+one_check-settled-two_sum-requires k =
+    let uh = k.fields_of-u.high in
+    let ul = k.fields_of-u.low in
+    let qh = k.fields_of-q.high in
+    let ql = k.fields_of-q.low in
+    let (U_, u_most) = good_pair 440 k.fields_of-u.is k.requires.0 in
+    let (Q_, q_most) = good_pair 440 k.fields_of-q.is k.requires.1 in
+    let H : Good uh = (U_.0, k.ranges-fields_of-u.u-high.0) in
+    let um = (low_first uh ul _ H (U_.1, k.ranges-fields_of-u.u-low.0) U_.2 u_most).0 in
+    let G : Good qh = (Q_.0, k.ranges-fields_of-q.q-high.0) in
+    let qm = (low_first qh ql _ G (Q_.1, k.ranges-fields_of-q.q-low.0) Q_.2 q_most).0 in
+    let (M_, m_most, _, _) = half_float qh k.mul.result _ G qm (lin tt (reify atom) unfold follows in tt) k.mul.ensures.value in
+    (elim k.if-a-gt0.branch [
+        | inl way ↦ rw way.value-is (H.0, lin um (reify atom) unfold follows in tt)
+        | inr way ↦
+            let (N_, is) = Good-neg uh H in
+            rw way.value-is (N_.0, lin (ap abs is & O.abs-neg ℚ_algebra (val uh) & um) (reify atom) unfold follows in tt)
+      ],
+      (M_.0, lin m_most (reify atom) unfold follows in tt))
+
+pub one_check-settled-returns-then-low-low-clause-settled {𝓁} : one_check-settled-returns-then-low-low-clause-settled-goal {𝓁}
+one_check-settled-returns-then-low-low-clause-settled k A =
+    let uh = k.fields_of-u.high in
+    let ul = k.fields_of-u.low in
+    let qh = k.fields_of-q.high in
+    let ql = k.fields_of-q.low in
+    let (U_, u_most) = good_pair 440 k.fields_of-u.is k.requires.0 in
+    let (Q_, q_most) = good_pair 440 k.fields_of-q.is k.requires.1 in
+    let H : Good uh = (U_.0, k.ranges-fields_of-u.u-high.0) in
+    let G : Good qh = (Q_.0, k.ranges-fields_of-q.q-high.0) in
+    let qm = (low_first qh ql _ G (Q_.1, k.ranges-fields_of-q.q-low.0) Q_.2 q_most).0 in
+    let (_, _, near, whole) = half_float qh k.mul.result _ G qm (lin tt (reify atom) unfold follows in tt) k.mul.ensures.value in
+    let (ue, qe) = and_true _ _ k.if-low-low.is in
+    let u0 = (none ul ue).1 in
+    let q0 = (none ql qe).1 in
+    let u_is : exact k.args.u ≡ val uh = lin (ap exact k.fields_of-u.is & u0) (reify atom) unfold follows in tt in
+    let q_is : exact k.args.q ≡ val qh = lin (ap exact k.fields_of-q.is & q0) (reify atom) unfold follows in tt in
+    let s = val k.if-a-gt0.value in
+    let took : Taken k.args.a (exact k.args.u) s = elim k.if-a-gt0.branch [
+        | inl way ↦ inl (way.if-a-gt0.is, ap val way.value-is ∙ sym u_is)
+        | inr way ↦ inr (way.if-a-gt0.is, ap val way.value-is ∙ (Good-neg uh H).1 ∙ ap neg (sym u_is))
+      ] in
+    let left = turns _ _ s (exact k.args.q) (taken k.args.a _ s A took) in
+    let (R_, r_is) = k.two_sum.ensures.sum in
+    let m = val k.mul.result in
+    let gap : exact k.two_sum.result - left-of (exact k.args.u) (val k.args.a) (exact k.args.q) ≡ m - val qh * 1 // 2 = lin (r_is & left & q_is) (reify atom) unfold follows in tt in
+    ((R_, lin (same (exact k.two_sum.result - left-of (exact k.args.u) (val k.args.a) (exact k.args.q)) & ap abs gap & near
+        & same (exact k.args.u) & same (exact k.args.q) & sizes (exact k.args.u) & sizes (exact k.args.q)) (reify atom) unfold follows in tt),
+      λ _. (ap (λ p. val p.1) k.fields_of-u.is ∙ u0, ap (λ p. val p.1) k.fields_of-q.is ∙ q0, λ _ large.
+        let (_, sized) = subst Large k.fields_of-q.is large in
+        let sort : (val qh ≡ 𝟘) ⊎ (part 900 ≤ abs (val qh)) = elim sized [ inl z ↦ inl z | inr z ↦ inr (lin (z & same (val qh)) (reify atom) unfold follows in tt) ] in
+        lin (gap & whole sort) (reify atom) unfold follows in tt))
+
+pub one_check-settled-returns-clause-settled {𝓁} : one_check-settled-returns-clause-settled-goal {𝓁}
+one_check-settled-returns-clause-settled k A =
+    let u = exact k.args.u in
+    let q = exact k.args.q in
+    let s = exact k.if-a-gt0-2.value in
+    let took : Taken k.args.a u s = elim k.if-a-gt0-2.branch [
+        | inl way ↦ inl (way.if-a-gt0-2.is, ap exact way.value-is)
+        | inr way ↦ inr (way.if-a-gt0-2.is, ap exact way.value-is ∙ way.neg.ensures.turned.1)
+      ] in
+    let left = turns _ _ s q (taken k.args.a _ s A took) in
+    let s_size = taken_size k.args.a u s took in
+    let ((_, near), _) = k.scale.ensures.near in
+    let (R_, sum) = k.add.ensures.near in
+    let h = exact k.scale.result in
+    let half_ : q * val (bits 4602678819172646912) ≡ (1 // 2) * q = lin (multiple q half_is) (reify atom) unfold follows in tt in
+    let hn : abs (h - (1 // 2) * q) ≤ part 1000 = lin (near & same (h - q * val (bits 4602678819172646912)) & ap (λ z. abs (h - z)) half_) (reify atom) unfold follows in tt in
+    let q_half : abs ((1 // 2) * q) ≤ (1 // 2) * abs q = both _ _ (lin (sizes q) (reify atom) unfold follows in tt) (lin (sizes q) (reify atom) unfold follows in tt) in
+    let h_most = size_by h ((1 // 2) * q) _ _ hn q_half in
+    let r = exact k.add.result in
+    let gap : r - left-of u (val k.args.a) q ≡ (r - (s + h)) + (h - (1 // 2) * q) = lin left (reify atom) unfold follows in tt in
+    ((R_, lin (same (r - left-of u (val k.args.a) q) & ap abs gap & triangle (r - (s + h)) (h - (1 // 2) * q) & sum & hn & h_most & s_size
+        & same u & same q & sizes u & sizes q) (reify atom) unfold follows in tt),
+      λ never. absurd (false≢true never))
+
+-- ---- Within the limit
+
+-- What `reaches` asks of the settled speed.
+pub near_left : (x u q X c : ℚ) → abs (x - X) ≤ part 98 * (abs u + abs q) + part 900 → (X ≡ u + (1 // 2) * q) ⊎ (X ≡ neg u + (1 // 2) * q) → 𝟘 ≤ q → abs u ≤ c → part 40 ≤ c
+    → abs (x - X) ≤ part 95 * (abs X + c)
+near_left x u q X c near sort q0 most low =
+    let q_most : q ≤ nat 2 * (abs X + c) = elim sort [
+        | inl is ↦ lin (is & sizes X & sizes u & most) (reify atom) unfold follows in tt
+        | inr is ↦ lin (is & sizes X & sizes u & most) (reify atom) unfold follows in tt
+      ] in
+    lin (near & plain q q0 & q_most & most & low & sizes X) (reify atom) unfold follows in tt
+
+pub which_left : (u a q : ℚ) → (left-of u a q ≡ u + (1 // 2) * q) ⊎ (left-of u a q ≡ neg u + (1 // 2) * q)
+which_left u a q = elim (which (leb a 𝟘)) [
+    | inl e ↦ inr (ap (λ b. cond b (neg u) u + (1 // 2) * q) e)
+    | inr e ↦ inl (ap (λ b. cond b (neg u) u + (1 // 2) * q) e)
+  ]
+
+abbrev pub Settled-near : Pair → Float → Pair → Pair → Pair × Bool → Type 0
+Settled-near u a q speed r =
+    let X = left-of (exact u) (val a) (exact q) in
+    (abs (exact r.0 - X) ≤ part 95 * (abs X + exact speed)) × (r.1 ≡ true → exact r.0 ≡ X)
+
+pub settled_near : (u : Pair) (a : Float) (q speed : Pair) (r : Pair × Bool) → Settling u a q speed → Settled u a q r → Settled-near u a q speed r
+settled_near u a q speed r (_, _, _, A, u_sort, q0, low, most, q_sort) it =
+    let X = left-of (exact u) (val a) (exact q) in
+    let ((_, near), flag) = it A in
+    (near_left (exact r.0) (exact u) (exact q) X (exact speed)
+        (lin (near & same (exact r.0 - X) & same (exact u) & same (exact q)) (reify atom) unfold follows in tt)
+        (which_left (exact u) (val a) (exact q)) q0 (lin (most & same (exact u)) (reify atom) unfold follows in tt) low,
+      λ ok.
+        let (u0, q1, whole) = flag ok in
+        let u_high : exact u ≡ val u.0 = lin u0 (reify atom) unfold follows in tt in
+        let q_high : exact q ≡ val q.0 = lin q1 (reify atom) unfold follows in tt in
+        let ul : Large u = elim u_sort [ inl it ↦ it | inr it ↦ (u0, inr (lin (it & same (exact u) & ap abs u_high & same (val u.0)) (reify atom) unfold follows in tt)) ] in
+        let ql : Large q = elim q_sort [ inl it ↦ it | inr it ↦ (q1, inr (lin (it & q_high & same (val q.0) & sizes (val q.0)) (reify atom) unfold follows in tt)) ] in
+        whole ul ql)
+
+pub one_check-within-returns-clause-within {𝓁} : one_check-within-returns-clause-within-goal {𝓁}
+one_check-within-returns-clause-within k ok = elim k.match-reaches.branch [
+    | inr way ↦ absurd (false≢true (sym way.value-is ∙ ok))
+    | inl way ↦
+        let X = left-of (exact k.args.u) (val k.args.a) (exact k.args.q) in
+        let c = exact k.args.speed in
+        let (near, whole) = settled_near _ _ _ _ _ k.requires k.settled-x.ensures.settled in
+        let low = k.requires.6 in
+        (k.reaches.ensures.reaches X way.in-Some.field-0 (lin low (reify atom) unfold follows in tt) whole
+          (lin (near & same (exact k.settled-x.result.0 - X) & same X & sizes X & low) (reify atom) unfold follows in tt) way.in-Some.is).0 (sym way.value-is ∙ ok)
+  ]

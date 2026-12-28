@@ -1,0 +1,192 @@
+#![dialect(Rust)]
+
+//! Joints with a jerk limit that arrive together: the two motions of a given time and their mix. Trusted for nothing.
+
+use pairs::pair::sqrt;
+
+use crate::group_check::{Move, Task};
+use crate::level::{Row, View};
+use crate::twice::{max, min};
+
+const NONE: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
+const DOUBT: f64 = 1.4210854715202004e-14; // 2^-46
+
+#[derive(Copy, Clone, Drop)]
+pub struct Fixed {
+    pub row: Row,
+    pub way: f64,
+    pub level: f64,
+    pub wide: f64,
+    /// 1 if there is such a motion, 0 if not, 2 if unsure.
+    pub fit: u32,
+}
+
+#[inline(always)]
+fn none(level: f64, fit: u32) -> Fixed {
+    Fixed { row: NONE, way: 0.0, level, wide: 0.0, fit }
+}
+
+/// The holds at both peaks.
+#[inline(never)]
+fn full(sum: f64, e: f64, cap: f64) -> (f64, f64, f64, f64) {
+    let area = cap * sum;
+    let h = (e + area - 4.0 * cap * cap) / (2.0 * cap);
+    let k = (area - e - 4.0 * cap * cap) / (2.0 * cap);
+    if (h > 0.0) & (k > 0.0) {
+        (cap, cap, h, k)
+    } else if h > k {
+        let z = (area - e).sqrt() - cap;
+        (cap, z, max(0.0, sum - 2.0 * (z + cap)), 0.0)
+    } else {
+        let p = (area + e).sqrt() - cap;
+        (p, cap, 0.0, max(0.0, sum - 2.0 * (p + cap)))
+    }
+}
+
+/// A cruise at the speed limit.
+#[inline(never)]
+fn cruise(sum: f64, l: f64, r: f64, cap: f64, speed: f64) -> Row {
+    let square = cap * cap;
+    let g = speed - l;
+    let i = speed - r;
+    let (mut p, mut h) = if g > square { (cap, g / cap - cap) } else { (max(g, 0.0).sqrt(), 0.0) };
+    let (z, k) = if i > square { (cap, i / cap - cap) } else { (max(i, 0.0).sqrt(), 0.0) };
+    let mut c = sum - 2.0 * (p + z) - h - k;
+    if (c < 0.0) & (c > -7.105427357601002e-15 * sum) {
+        if h > 0.0 { h = max(0.0, h + c) } else { p += c }
+        c = 0.0;
+    }
+    Row { p, z, h, k, c }
+}
+
+/// The furthest motion of the time `span`. `whole` is the time in which the errors of its lengths are counted.
+#[inline(always)]
+fn furthest(span: f64, whole: f64, l: f64, r: f64, b: f64, f: f64, cap: f64, speed: f64) -> Fixed {
+    let sum = span + b - f;
+    let e = r - l;
+    let area = cap * sum;
+    let slim = DOUBT * (area + l.abs() + r.abs() + cap * cap);
+    let spare = area - e.abs();
+    if !(sum > 0.0) || spare < slim {
+        return none(-f, if !(sum > 0.0) | (spare < -slim) { 0 } else { 2 });
+    }
+    let a = e / sum;
+    let mut p = 0.25 * sum + a;
+    let mut z = 0.25 * sum - a;
+    let mut h = 0.0;
+    let mut k = 0.0;
+    if (p > cap) | (z > cap) {
+        (p, z, h, k) = full(sum, e, cap);
+    }
+    let lower = DOUBT * (sum + cap + b.abs() + f.abs());
+    if (p < b + lower) | (z < lower - f) {
+        if (p < b - lower) | (z < -f - lower) | ((b == 0.0) & (f == 0.0) & ((p < 0.0) | (z < 0.0))) {
+            return none(z, 0);
+        }
+        // Too near to tell: such a row is tried, and the check decides.
+        p = max(p, b);
+        z = max(z, -f);
+    }
+    let mut row = Row { p, z, h, k, c: 0.0 };
+    let mut level = z;
+    let mut m = p.mul_add(p + h, l);
+    if (p > 0.0) & (z > 0.0) & (m > speed) {
+        row = cruise(sum, l, r, cap, speed);
+        m = speed;
+        level = cap;
+        if (row.p < b) | (row.z < -f) | (row.c < 0.0) {
+            return none(level, 2);
+        }
+    }
+    let row = settle(&row, sum, whole, b, f);
+    let first = 2.0 * row.p + row.h;
+    let last = 2.0 * row.z + row.k;
+    let way = (m + l).mul_add(first, (m + r).mul_add(last, 2.0 * m * row.c));
+    let wide = (2.0 * m.abs() + l.abs() + r.abs()) * (first.abs() + last.abs() + row.c);
+    Fixed { row, way, level, wide, fit: 1 }
+}
+
+/// Both rows, their mix, and which one keeps the joint from arriving: 0 the furthest, 1 the least, 2 there is none.
+#[derive(Copy, Clone, Drop)]
+pub struct Mix {
+    pub high: Fixed,
+    pub low: Fixed,
+    pub mix: f64,
+    pub side: u32,
+    pub fit: u32,
+}
+
+#[inline(always)]
+pub fn mix(t: &Task, whole: f64, cap: f64, speed: f64, allow: f64) -> Mix {
+    let high = furthest(t.span, whole, t.l, t.r, t.b, t.f, cap, speed);
+    let low = if high.fit == 1 { furthest(t.span, whole, -t.ul, -t.ur, -t.b, -t.f, cap, speed) } else { high };
+    if (high.fit != 1) | (low.fit != 1) {
+        return Mix { high, low, mix: 0.0, side: 2, fit: if high.fit != 1 { high.fit } else { low.fit } };
+    }
+    let a = high.way - t.x;
+    let b = low.way - t.y;
+    let off = 3.552713678800501e-15 * (high.wide + low.wide + t.x.abs() + t.y.abs());
+    if (a < off) | (b < off) {
+        let short = a < b;
+        let c = if short { a } else { b };
+        let fit = if c > -allow { 1 } else if c < -off { 0 } else { 2 };
+        return Mix { high, low, mix: if short { 1.0 } else { 0.0 }, side: if short { 0 } else { 1 }, fit };
+    }
+    Mix { high, low, mix: b / (a + b), side: 0, fit: 1 }
+}
+
+/// The same with the least peak that does, up to `most`, from `start` on. Bounded: the peak doubles.
+#[inline(always)]
+pub fn gentle(t: &Task, whole: f64, start: f64, most: f64, speed: f64) -> (Mix, f64) {
+    let mut cap = min(most, start);
+    let mut m = mix(t, whole, cap, speed, allowance(t, cap, speed));
+    for _ in 0..64 {
+        if (m.fit == 1) | (cap >= most) {
+            break;
+        }
+        cap = min(most, 2.0 * cap);
+        m = mix(t, whole, cap, speed, allowance(t, cap, speed));
+    }
+    (m, cap)
+}
+
+/// What the way may miss.
+#[inline(always)]
+fn allowance(t: &Task, cap: f64, speed: f64) -> f64 {
+    2.842170943040401e-14 * t.span * min(cap * t.span, speed)
+}
+
+/// The acceleration without which the joint cannot change its speed or its way in time.
+#[inline(always)]
+pub fn need(l: f64, r: f64, x: f64, span: f64) -> f64 {
+    let by = 1.0 / span;
+    max((r - l).abs() * by, 2.0 * (x - (l + r) * span).abs() * by * by)
+}
+
+const LITTLE: f64 = 3.552713678800501e-15; // 2^-48
+
+/// The row, a little shorter where no length is surely left for its cruise or its longer hold.
+#[inline(always)]
+pub fn settle(q: &Row, sum: f64, whole: f64, b: f64, f: f64) -> Row {
+    let plain = (q.h <= 0.0) & (q.k <= 0.0) & (q.p >= 0.0) & (q.z >= 0.0);
+    let left = if (q.c > 0.0) | plain { sum - (2.0 * (q.p + q.z) + q.h + q.k) } else { sum - (2.0 * (q.p + q.z) + min(q.h, q.k)) };
+    let short = 0.375 * LITTLE * whole - left;
+    if short <= 0.0 {
+        return *q;
+    }
+    let by = 0.5 * short + 0.0625 * LITTLE * whole;
+    if q.p - b >= q.z + f { Row { p: q.p - by, ..*q } } else { Row { z: q.z - by, ..*q } }
+}
+
+/// The same for a joint's own fastest motion, in the direction of the view.
+#[inline(always)]
+pub fn settled(v: &View, span: f64, q: &Row) -> Row {
+    settle(q, span + v.b - v.f, span + v.b.abs() + v.f.abs(), v.b, v.f)
+}
+
+#[inline(always)]
+pub fn moved(time: f64, cap: f64, m: &Mix, apart: bool) -> Move
+    ensures apart { specs.apart-of result ≡ apart }
+{
+    Move { time, cap, mix: m.mix, low: m.low.row, high: m.high.row, apart: if apart { 1 } else { 0 }, kinds: 0 }
+}

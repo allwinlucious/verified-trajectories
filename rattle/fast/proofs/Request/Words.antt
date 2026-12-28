@@ -1,0 +1,234 @@
+-- The word after that of a positive float spells the next float: the distance to it, and that none is between.
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌
+use Prim.Native.Nat as N
+from Rattle.fast.specs.Lemmas.Floats use plain
+from Rattle.pairs.specs use part, power
+from RattleFloats.Ieee use binary64, Float, inf, nan, odd, of_bits, to_bits
+from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.FloatOps use HasVal-of_HasValue
+from RattleFloats.Proofs.Fractions use add-//, nat-mul-//, //_mono, //_pos
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Support.Numbers use eqb, leb, pow_pos
+from RattleFloats.Value use IsFinite, signed, val
+from RattleIeee.Bits use of_fields
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-lt
+from RattleSep.Proofs.Ieee.Exact use odd_sign
+from native.Nat use pow-suc
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use //_nonneg, ≤_dec
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The numerators over 2^1074
+
+abbrev weight : ℕ → ℕ → ℕ
+weight zero t = t
+weight (suc x) t = N.◌*◌ (N.◌+◌ (2 ^ 52) t) (2 ^ x)
+
+-- One in the last place.
+abbrev unit : ℕ → ℕ
+unit zero = 1
+unit (suc x) = 2 ^ x
+
+abbrev field : ℕ → ℕ
+field n = N.◌/◌ n (2 ^ 52)
+
+abbrev heavy : ℕ → ℕ
+heavy n = weight (field n) (n % (2 ^ 52))
+
+inside : (e t : ℕ) → weight e (N.◌+◌ t 1) ≡ N.◌+◌ (weight e t) (unit e)
+inside zero t = refl
+inside (suc x) t = grind
+
+carried : (e : ℕ) → weight (suc e) 0 ≡ N.◌+◌ (weight e (N.◌-◌ (2 ^ 52) 1)) (unit e)
+carried zero = omega
+carried (suc x) = let twice : 2 ^ suc x ≡ N.◌*◌ 2 (2 ^ x) = omega only (pow-suc 2 x) in grind only (twice)
+
+heavy_next : (n : ℕ) → heavy (N.◌+◌ n 1) ≡ N.◌+◌ (heavy n) (unit (field n))
+heavy_next n =
+    let t = n % (2 ^ 52) in
+    let cases : (N.◌<◌ t (N.◌-◌ (2 ^ 52) 1)) ⊎ (t ≡ N.◌-◌ (2 ^ 52) 1) = omega in
+    elim cases [
+      | inl within ↦
+          let same_ : field (N.◌+◌ n 1) ≡ field n = omega in
+          let more : (N.◌+◌ n 1) % (2 ^ 52) ≡ N.◌+◌ t 1 = omega in
+          rw (same_, more) (inside (field n) t)
+      | inr last ↦
+          let up : field (N.◌+◌ n 1) ≡ suc (field n) = omega in
+          let reset : (N.◌+◌ n 1) % (2 ^ 52) ≡ 0 = omega in
+          rw (up, reset, last) (carried (field n))
+    ]
+
+heavy_mono : (d n : ℕ) → N.◌≤◌ (heavy n) (heavy (N.◌+◌ n d))
+heavy_mono zero n = let e : heavy (N.◌+◌ n 0) ≡ heavy n = ap heavy omega in omega only e
+heavy_mono (suc d) n =
+    let e : heavy (N.◌+◌ n (suc d)) ≡ heavy (N.◌+◌ (N.◌+◌ n d) 1) = ap heavy omega in
+    omega only (heavy_mono d n, heavy_next (N.◌+◌ n d), e)
+
+heavy_order : (m n : ℕ) → N.◌≤◌ m n → N.◌≤◌ (heavy m) (heavy n)
+heavy_order m n le = let e : heavy (N.◌+◌ m (N.◌-◌ n m)) ≡ heavy n = ap heavy omega in omega only (heavy_mono (N.◌-◌ n m) m, e)
+
+-- A weight has at most 53 digits of its unit, and at least that many where it is normal.
+weight_most : (e t : ℕ) → N.◌<◌ t (2 ^ 52) → N.◌≤◌ (N.◌+◌ (weight e t) (unit e)) (N.◌*◌ (2 ^ 53) (unit e))
+weight_most zero t small = omega
+weight_most (suc x) t small = let one : N.◌≤◌ 1 (2 ^ x) = pow_pos x in grind only (small, one)
+
+weight_least : (e t : ℕ) → N.◌<◌ t (2 ^ 52) → (N.◌<◌ (weight e t) (2 ^ 52)) ⊎ (N.◌≤◌ (N.◌*◌ (2 ^ 52) (unit e)) (weight e t))
+weight_least zero t small = inl small
+weight_least (suc x) t small = inr grind
+
+-- ---- The value of a word
+
+worth : ℕ → ℚ
+worth n = heavy n // (2 ^ 1074)
+
+one_in : ℕ → ℚ
+one_in n = unit (field n) // (2 ^ 1074)
+
+cases_of : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+cases_of true = inl refl
+cases_of false = inr refl
+
+fields_val : (s : Bool) (e t : ℕ) → N.◌<◌ e 2047 → IsFinite (of_fields binary64 s e t) × (val (of_fields binary64 s e t) ≡ signed s (weight e t // (2 ^ 1074)))
+fields_val s zero t _ =
+    let it = HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 s t 0 1074) in
+    (it.0, it.1 ∙ ap (λ n. signed s (n // (2 ^ 1074))) omega)
+fields_val s (suc x) t small =
+    let ordinary : eqb (suc x) 2047 ≡ false = grind_qf in
+    let is : of_fields binary64 s (suc x) t ≡ odd 53 s (N.◌+◌ (2 ^ 52) t) x 1074 = rw (ordinary) refl in
+    let it = HasVal-of_HasValue _ _ _ _ (pow_pos 1074) (odd_sign 53 s (N.◌+◌ (2 ^ 52) t) x 1074) in
+    (subst IsFinite (sym is) it.0, ap val is ∙ it.1)
+
+endless : ℕ
+endless = N.◌*◌ 2047 (2 ^ 52)
+
+word_val : (n : ℕ) → N.◌<◌ n endless → Good (of_bits binary64 n) × (val (of_bits binary64 n) ≡ worth n)
+unfolding endless worth
+word_val n small =
+    let low : leb (2 ^ 63) n ≡ false = grind_qf in
+    let rest : n % (2 ^ 63) ≡ n = omega in
+    let is : of_bits binary64 n ≡ of_fields binary64 false (field n) (n % (2 ^ 52)) = rw (low, rest) refl in
+    let it = fields_val false (field n) (n % (2 ^ 52)) omega in
+    ((subst IsFinite (sym is) it.0, of_bits-fits binary64 n), ap val is ∙ it.1)
+
+grows : (m n : ℕ) → N.◌≤◌ m n → worth m ≤ worth n
+unfolding worth
+grows m n le = //_mono _ _ (2 ^ 1074) (heavy_order m n le)
+
+worth_next : (n : ℕ) → worth (N.◌+◌ n 1) ≡ worth n + one_in n
+unfolding worth one_in
+worth_next n = ap (λ k. k // (2 ^ 1074)) (heavy_next n) ∙ add-// (heavy n) (unit (field n)) (2 ^ 1074)
+
+digits : (n : ℕ) → N.◌<◌ (n % (2 ^ 52)) (2 ^ 52)
+digits n = omega
+
+one_least : (n : ℕ) → worth n + one_in n ≤ power 53 * one_in n
+unfolding worth one_in
+one_least n = lin (//_mono _ _ (2 ^ 1074) (weight_most (field n) (n % (2 ^ 52)) (digits n)) & add-// (heavy n) (unit (field n)) (2 ^ 1074)
+    & nat-mul-// (2 ^ 53) (unit (field n)) (2 ^ 1074)) (reify atom) unfold follows in tt
+
+one_most : (n : ℕ) → part 1000 ≤ worth n → power 52 * one_in n ≤ worth n
+unfolding worth one_in
+one_most n large = elim (weight_least (field n) (n % (2 ^ 52)) (digits n)) [
+    | inl small ↦
+        let le : N.◌≤◌ (heavy n) (2 ^ 52) = omega only small in
+        absurd (lin (large & //_mono _ _ (2 ^ 1074) le) (reify atom) unfold follows in tt)
+    | inr it ↦ lin (//_mono _ _ (2 ^ 1074) it & nat-mul-// (2 ^ 52) (unit (field n)) (2 ^ 1074)) (reify atom) unfold follows in tt
+  ]
+
+no_end : (s : Bool) (t : ℕ) → IsFinite (of_fields binary64 s 2047 t) → ⊥
+no_end s t it = elim (cases_of (eqb t 0)) [
+    | inl z ↦ let is : of_fields binary64 s 2047 t ≡ inf s = rw (z) refl in absurd (subst IsFinite is it)
+    | inr z ↦ let is : of_fields binary64 s 2047 t ≡ nan s (leb (2 ^ 51) t) (t % 2 ^ 51) = rw (z) refl in absurd (subst IsFinite is it)
+  ]
+
+-- A float above 0 has a word without the sign's bit.
+word_of : (c : Float) → Good c → 𝟘 < val c → (N.◌<◌ (to_bits binary64 c) endless) × (val c ≡ worth (to_bits binary64 c))
+unfolding endless worth
+word_of c C positive =
+    let n = to_bits binary64 c in
+    let is : of_bits binary64 n ≡ c = of_bits-to_bits binary64 c C.1 in
+    let within : N.◌<◌ n (2 ^ 64) = to_bits-lt binary64 c C.1 in
+    let e = N.◌/◌ (n % (2 ^ 63)) (2 ^ 52) in
+    let t = n % (2 ^ 52) in
+    let ends : N.◌<◌ e 2047 = elim (cases_of (leb 2047 e)) [
+        | inr below ↦ grind_qf
+        | inl top ↦
+            let last : e ≡ 2047 = grind_qf in
+            absurd (no_end _ t (subst IsFinite (ap (λ z. of_fields binary64 (leb (2 ^ 63) n) z t) last) (subst IsFinite (sym is) C.0)))
+      ] in
+    elim (cases_of (leb (2 ^ 63) n)) [
+      | inr low ↦
+          let small : N.◌<◌ n endless = grind_qf in
+          (small, ap val (sym is) ∙ (word_val n small).1)
+      | inl high ↦
+          let signed_ : of_bits binary64 n ≡ of_fields binary64 true e t = rw (high) refl in
+          absurd (positive (lin (ap val (sym is ∙ signed_) ∙ (fields_val true e t ends).1 & //_nonneg (weight e t) (2 ^ 1074)) (reify atom) unfold follows in tt))
+    ]
+
+order_of : (m n : ℕ) → worth m < worth n → N.◌<◌ m n
+order_of m n less =
+    let cases : (N.◌<◌ m n) ⊎ (N.◌≤◌ n m) = omega in
+    elim cases [ inl it ↦ it | inr it ↦ absurd (less (grows n m it)) ]
+
+-- A float below c is so by at least one digit of it.
+pub gap_below : (y c : Float) → Good y → Good c → 𝟘 < val c → val y < val c → val y + part 53 * val c ≤ val c
+gap_below y c Y C positive less = elim (≤_dec (val y) 𝟘) [
+    | inl under ↦ lin (under & positive) (reify atom) unfold follows in tt
+    | inr over ↦
+        let m = to_bits binary64 y in
+        let n = to_bits binary64 c in
+        let (_, y_is) = word_of y Y over in
+        let (_, c_is) = word_of c C positive in
+        let before = order_of m n (lin (less & y_is & c_is) (reify atom) unfold follows in tt) in
+        let k = N.◌-◌ n 1 in
+        let split : N.◌+◌ k 1 ≡ n = omega only before in
+        let step = ap worth split in
+        let under = grows m k (omega only before) in
+        lin (y_is & c_is & sym step & worth_next k & one_least k & under) (reify atom) unfold follows in tt
+  ]
+
+-- c is the float after h, and g the distance.
+pub record Next (h c : Float) (g : ℚ) : Type 0 where
+  pub good : Good c
+  pub is : val c ≡ val h + g
+  pub least : val h + g ≤ power 53 * g
+  pub most : power 52 * g ≤ val h
+  pub none : (y : Float) → Good y → val y < val c → val y ≤ val h
+
+last_word : worth (N.◌*◌ 2046 (2 ^ 52)) ≤ power 900 → ⊥
+unfolding worth
+last_word le = lin (le) (reify atom) unfold follows in tt
+
+pub next_of : (h : Float) → Good h → part 900 ≤ val h → val h ≤ power 900 → (g : ℚ) × Next h (of_bits binary64 (N.◌+◌ (to_bits binary64 h) 1)) g
+next_of h H low high =
+    let n = to_bits binary64 h in
+    let (_, h_is) = word_of h H (lin low (reify atom) unfold follows in tt) in
+    let within : N.◌<◌ n (N.◌*◌ 2046 (2 ^ 52)) = order_of n _ (λ le. last_word (lin (le & h_is & high) (reify atom) unfold follows in tt)) in
+    let small : N.◌<◌ (N.◌+◌ n 1) endless = unfold endless in omega only within in
+    let (C, c_is) = word_val (N.◌+◌ n 1) small in
+    let step = worth_next n in
+    (one_in n, record {
+      good = C;
+      is = lin (c_is & step & h_is) (reify atom) unfold follows in tt;
+      least = lin (one_least n & h_is) (reify atom) unfold follows in tt;
+      most = lin (one_most n (lin (h_is & low) (reify atom) unfold follows in tt) & h_is) (reify atom) unfold follows in tt;
+      none = λ y Y less. elim (≤_dec (val y) 𝟘) [
+          | inl under ↦ lin (under & low) (reify atom) unfold follows in tt
+          | inr over ↦
+              let (_, y_is) = word_of y Y over in
+              let before = order_of (to_bits binary64 y) (N.◌+◌ n 1) (lin (less & y_is & c_is) (reify atom) unfold follows in tt) in
+              lin (grows (to_bits binary64 y) n (omega only before) & y_is & h_is) (reify atom) unfold follows in tt
+        ];
+    })
+
+-- The program's sum of the word and 1 does not wrap around.
+pub word_low : (h : Float) → Good h → part 900 ≤ val h → val h ≤ power 900 → N.◌<◌ (to_bits binary64 h) (2 ^ 63)
+word_low h H low _ = let (small, _) = word_of h H (lin low (reify atom) unfold follows in tt) in unfold endless in omega only small
+
+pub word_after : (m n r : ℕ) → m ≡ n → r ≡ N.◌+◌ m 1 % (2 ^ 64) → N.◌<◌ n (2 ^ 63) → r ≡ N.◌+◌ n 1
+word_after m n r is sum small = omega only (is, sum, small)

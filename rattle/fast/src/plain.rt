@@ -1,0 +1,188 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit: one joint, alone and as one of a group.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{over, times};
+use pairs::pair::{add, multiply, sqrt, subtract};
+
+use crate::one_check::{LASTS, Limits, State, broken};
+use crate::one::{contained, lifted};
+use crate::plain_near::any;
+use crate::plain_answer::{nearer, speed_in, words};
+use crate::plain_check::{Peak, Plain, Ramps, accept, allowed, faults, least};
+use crate::twice::{min, neg, plus, scale};
+use crate::why;
+
+/// The most joints.
+pub const MOST: usize = 16;
+
+/// `motion_joint`.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Joint {
+    pub mode: u32,
+    pub control: u32,
+    pub current: State,
+    pub target: State,
+    pub limits: Limits,
+}
+
+/// The words, and whether the target is next to a jump.
+#[inline(always)]
+fn planned(p: &Plain) -> Result<(Ramps, bool), u32> {
+    let peak = least(p, false);
+    if let Ok(peak) = &peak {
+        let q = words(p, peak);
+        if faults(p, peak.time, peak.down, &q) == 0 {
+            return Ok((q, peak.near));
+        }
+        if !(peak.time.high < 6999.9) {
+            // The least time is known to a part of 2^-57 of it.
+            return Err(if peak.time.high > 7000.000001 { why::LONG } else { why::CHECK });
+        }
+    }
+    match any(p) {
+        Some(q) => Ok((q, true)),
+        None => Err(match &peak { Ok(k) => 100 + faults(p, k.time, k.down, &words(p, k)), Err(e) => *e }),
+    }
+}
+
+#[inline(always)]
+pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32> {
+    let p = accept(start, target, limits)?;
+    Ok(planned(&p)?.0)
+}
+
+const NONE: Pair = Pair { high: 0.0, low: 0.0 };
+pub const EMPTY: Plain = Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: NONE, half: NONE, ad: NONE };
+
+/// A speed between two full ramps with which the joint arrives in the time `time`.
+#[inline(always)]
+pub fn speed(p: &Plain, time: f64) -> Option<f64> {
+    let w = speed_in(p, time);
+    let rest = left(p, time, w);
+    if strays(p, time, w, &rest) == 0 {
+        return Some(w);
+    }
+    // One step nearer, or next to its own least time its one ramp.
+    for w in [nearer(p, w, &rest), p.vf, p.v0] {
+        if strays(p, time, w, &left(p, time, w)) == 0 {
+            return Some(w);
+        }
+    }
+    None
+}
+
+pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Ramps, u32> {
+    let p = accept(start, target, limits)?;
+    let (q, near) = planned(&p)?;
+    if !near | (start.v == 0.0) | (target.v == 0.0) | (limits.v_max > 999999999.0) {
+        return Ok(q);
+    }
+    *tries = 1;
+    let wide = lifted(limits);
+    if !contained(start, &wide) {
+        return Ok(q);
+    }
+    match plan(start, target, &wide) {
+        Ok(r) if r.time * 1.0009765626 <= q.time => Ok(r),
+        _ => Ok(q),
+    }
+}
+
+/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
+pub fn judge(start: &State, target: &State, limits: &Limits, q: &Ramps) -> u32 {
+    let Ok(p) = accept(start, target, limits) else {
+        return 256;
+    };
+    match least(&p, false) {
+        Ok(peak) => faults(&p, peak.time, q.w - p.v0 < p.vf - q.w, q),
+        Err(_) => 512,
+    }
+}
+
+/// The joint's least time rounded up, and whether its target is next to a jump.
+#[inline(always)]
+pub fn certify(p: &Plain) -> Result<(f64, bool), u32> {
+    let peak = least(p, true)?;
+    Ok((cover(peak.time).ok_or(why::COVER)?, peak.near))
+}
+
+/// Which clauses a joint of a group breaks that lasts `time`, for the tests.
+pub fn judge_joint(q: &Joint, own: &Ramps, other: &Ramps) -> u32 {
+    let Ok(p) = accept(&q.current, &q.target, &q.limits) else {
+        return 256;
+    };
+    let lasts = if other.time == own.time { 0 } else { LASTS };
+    lasts | strays(&p, other.time, other.w, &left(&p, other.time, other.w))
+}
+
+/// Whether a guess of a time may be that of the slowest joint.
+#[inline(always)]
+pub fn next_to(own: f64, time: f64) -> bool {
+    own >= time * 0.99999999
+}
+
+/// The joint under limits raised by a hair, if it is within them.
+pub fn raised(q: &Joint) -> Joint {
+    let limits = lifted(&q.limits);
+    if contained(&q.current, &limits) { Joint { limits, ..*q } } else { *q }
+}
+
+/// Whether the time `quick` saves a 2^-10th.
+#[inline(always)]
+pub fn saves(slow: f64, quick: f64) -> bool {
+    quick * 1.0009765626 <= slow
+}
+
+/// The number at or just above x, or None where x is too near to a number to tell.
+#[inline(always)]
+pub fn cover(x: Pair) -> Option<f64>
+    ensures covers { specs.Covers x result }
+{
+    let next = f64::from_bits(x.high.to_bits().wrapping_add(1));
+    if x.low == 0.0 {
+        return Some(x.high);
+    }
+    if x.low.abs() < 9.094947017729282e-13 * (next - x.high) {
+        return None;
+    }
+    Some(if x.low > 0.0 { next } else { x.high })
+}
+
+/// The end of the times in which the joint cannot arrive, if `time` is one of them.
+#[inline(never)]
+pub fn blocked(p: &Plain, time: f64) -> Option<f64> {
+    let g = add(p.half, if p.v0 > 0.0 { neg(p.ad) } else { p.ad });
+    if !(p.v0 * p.vf > 0.0) | !(g.high > 8.077935669463161e-28 * p.half.high) {
+        return None;
+    }
+    let r = sqrt(g);
+    let sum = two_sum(p.v0.abs(), p.vf.abs());
+    let first = over(subtract(sum, scale(r, 2.0)), p.a);
+    let last = over(add(sum, scale(r, 2.0)), p.a);
+    let hair = 6.310887241768095e-30 * last.high;
+    if (r.high < min(p.v0.abs(), p.vf.abs())) & (plus(first, -time).high < -hair) & (plus(last, -time).high > hair) { cover(last) } else { None }
+}
+
+/// Both times a: what is left of the time `time` between two full ramps to and from the speed w, and what the way of
+/// that motion lacks to the target.
+#[inline(always)]
+pub fn left(p: &Plain, time: f64, w: f64) -> (Pair, Pair) {
+    let up = two_sum(w, -p.v0);
+    let down = two_sum(w, -p.vf);
+    let (one, up) = if up.high > 0.0 { (0.5, up) } else { (-0.5, neg(up)) };
+    let (two, down) = if down.high > 0.0 { (0.5, down) } else { (-0.5, neg(down)) };
+    let whole = two_prod(p.a, time);
+    let bent = add(scale(multiply(up, up), one), scale(multiply(down, down), two));
+    (subtract(whole, add(up, down)), add(subtract(p.ad, times(whole, w)), bent))
+}
+
+/// Which clauses the joint breaks that has the speed w between two full ramps, the first at the start and the last at
+/// the end of the time `time`: the ramps leave no negative time, and it lands on the target.
+#[inline(always)]
+pub fn strays(p: &Plain, time: f64, w: f64, left: &(Pair, Pair)) -> u32 {
+    let up = (w - p.v0).abs();
+    broken(true, true, left.1.high.abs() <= 0.9375 * p.a * time * allowed(p, 0.0, up, true), (w.abs() <= p.top) & (left.0.high >= 0.0))
+}

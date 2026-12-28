@@ -1,0 +1,120 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit: the answers, trusted for nothing.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::pair::{add, multiply, sqrt, subtract};
+
+use crate::plain_check::{Peak, Plain, Ramps};
+use crate::twice::{max, min, neg, plus, scale};
+
+/// The least time in doubles.
+#[inline(always)]
+pub fn guess(p: &Plain) -> f64 {
+    let up = p.ad.high >= 0.5 * (p.vf - p.v0).abs() * (p.vf + p.v0);
+    let (ad, sum) = if up { (p.ad.high, -(p.v0 + p.vf)) } else { (-p.ad.high, p.v0 + p.vf) };
+    let g = max(p.half.high + ad, 0.0);
+    let square = p.top * p.top;
+    let peaks = if g >= square { p.top + g / p.top } else { 2.0 * g.sqrt() };
+    (peaks + sum) / p.a
+}
+
+/// |w - v| / a, rounded once. `by` is about 1 / a.
+#[inline(always)]
+fn quotient(w: Pair, v: f64, a: f64, by: f64) -> f64 {
+    let x = plus(w, -v);
+    let q = x.high * by;
+    ((-q).mul_add(a, x.high) + x.low).mul_add(by, q).abs()
+}
+
+#[inline(always)]
+pub fn words(p: &Plain, q: &Peak) -> Ramps {
+    let time = q.time.high;
+    let by = 1.0 / p.a;
+    let t1 = quotient(q.w, p.v0, p.a, by);
+    let t3 = quotient(q.w, p.vf, p.a, by);
+    let t2 = if (q.w.high.abs() < p.top) | q.direct {
+        0.0
+    } else {
+        let rest = two_sum(time, -t1);
+        max((rest.high - t3) + (rest.low + q.time.low), 0.0)
+    };
+    Ramps { time, w: q.w.high, t1, t2, t3 }
+}
+
+/// The same words with the longest of their times as what the others leave of the duration, so that they add up to it.
+#[inline(never)]
+pub fn added(q: &Ramps) -> Ramps {
+    if q.t2 > max(q.t1, q.t3) {
+        Ramps { t2: (q.time - q.t1) - q.t3, ..*q }
+    } else if q.t1 > q.t3 {
+        Ramps { t1: (q.time - q.t2) - q.t3, ..*q }
+    } else {
+        Ramps { t3: (q.time - q.t2) - q.t1, ..*q }
+    }
+}
+
+/// The speed between the ramps of a motion that takes `time`.
+#[inline(always)]
+fn between(p: &Plain, time: f64) -> f64
+    requires { specs.Sane p.now × specs.Lasts time }
+{
+    let low = min(p.v0, p.vf);
+    let high = max(p.v0, p.vf);
+    let mid = p.a * time - (high - low);
+    let line = p.ad.high - 0.5 * (high - low) * (high + low);
+    let c = if mid > 0.0 { line / mid } else { 0.0 };
+    if (mid > 0.0) & (c >= low) & (c <= high) {
+        return c;
+    }
+    let up = if mid <= 0.0 { line >= 0.0 } else { c > high };
+    let (s, ad) = if up { (1.0, p.ad) } else { (-1.0, neg(p.ad)) };
+    let sum = s * (p.v0 + p.vf);
+    let b = p.a * time + sum;
+    let g = p.half.high + ad.high;
+    let square = b * b - 4.0 * g;
+    if (square > 0.125 * b * b) & (b > 0.0) & (sum.abs() < 0.75 * p.a * time) & (g.abs() > 0.125 * (p.half.high + ad.high.abs())) {
+        return s * 2.0 * g / (b + square.sqrt());
+    }
+    let ends = two_sum(p.v0, p.vf);
+    let b = add(two_prod(p.a, time), if up { ends } else { neg(ends) });
+    let g = add(p.half, ad);
+    let r = sqrt(subtract(multiply(b, b), scale(g, 4.0)));
+    if b.high > 0.0 { s * 2.0 * g.high / add(b, r).high } else { s * 0.5 * subtract(b, r).high }
+}
+
+/// That speed, kept between those at the ends if it is only a rounding error outside, and corrected once.
+#[inline(always)]
+pub fn speed_in(p: &Plain, time: f64) -> f64
+    requires { specs.Sane p.now × specs.Lasts time }
+{
+    let w = max(min(between(p, time), p.top), -p.top);
+    let low = min(p.v0, p.vf);
+    let high = max(p.v0, p.vf);
+    let hair = 1e-13 * p.a * time;
+    if (w > high) & (w <= high + hair) {
+        high
+    } else if (w < low) & (w >= low - hair) {
+        low
+    } else {
+        w
+    }
+}
+
+/// The same after one step towards the target, or out of two ramps that overlap by a rounding.
+#[inline(always)]
+pub fn nearer(p: &Plain, w: f64, left: &(Pair, Pair)) -> f64 {
+    if left.0.high > 0.0 {
+        return max(min(w + left.1.high / left.0.high, p.top), -p.top);
+    }
+    let step = 1.2e-16 * w.abs() - 0.5 * left.0.high;
+    if w > 0.5 * (p.v0 + p.vf) { w - step } else { w + step }
+}
+
+/// The lengths of the phases of a joint in a group. Tested, not proved: their sum is within a 2^-52th of `time`.
+#[inline(always)]
+pub fn words_in(p: &Plain, time: f64, w: f64) -> Ramps {
+    let t1 = (w - p.v0).abs() / p.a;
+    let t3 = (w - p.vf).abs() / p.a;
+    Ramps { time, w, t1, t2: max(time - t1 - t3, 0.0), t3 }
+}
