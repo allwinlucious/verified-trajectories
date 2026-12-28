@@ -1,0 +1,194 @@
+-- A joint's own motion in the check of a group, in twice the digits: the time, and one ramp of the whole jerk.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupAlone ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    group_check-lasting-add-requires-goal,
+    group_check-lasting-returns-clause-lasting-goal,
+    group_check-lasting-two_prod-requires-goal,
+    group_check-lasting-two_sum-requires-goal,
+    group_check-single-by-requires-goal,
+    group_check-single-minus-requires-goal,
+    group_check-single-not_less-requires-goal,
+    group_check-single-returns-clause-single-goal,
+    group_check-single-two_prod-requires-goal,
+    group_check-single-two_sum-requires-goal
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.GroupLeaves use minus_is
+from Rattle.fast.crate.proofs.GroupStrays use neg_size
+from Rattle.fast.crate.proofs.GroupTasks use loosen, product_of
+from Rattle.fast.crate.proofs.GroupWay use nonneg
+from Rattle.fast.crate.proofs.PlainBase use Open, Word, and_true, bits, both, most, none, parts, plain, same, sizes, triangle, u
+from Rattle.fast.crate.proofs.PlainSide use grown
+from Rattle.fast.specs use Fair, Holds, Is-time, Sound
+from Rattle.fast.specs.GroupRow use Amount, Counts-in
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.types use level-Sums
+from Rattle.pairs.specs use exact, IsProduct, IsSum, Normal, Pair, Upto, part, power, product, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ℕ
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The product of the time and the jerk limit, and the ramp between the accelerations at the ends.
+whole_time : (s : level-Sums) (time : Float) (p : Pair) → Counts-in s time → IsProduct time s.jerk p → Normal p × (exact p ≡ product time s.jerk)
+whole_time s time p (lossless, _, _) (_, _, _, _, all) = all lossless
+
+ramp_top : (b f g : ℚ) → size b ≤ power 100 → size f ≤ power 100 → g ≡ neg f → size (b + g) ≤ power 101
+ramp_top b f g b1 f1 is =
+    both _ _ (lin (sizes b & sizes f & b1 & f1 & is) (reify atom) unfold follows in tt) (lin (sizes b & sizes f & b1 & f1 & is) (reify atom) unfold follows in tt)
+
+pub group_check-lasting-two_prod-requires {𝓁} : group_check-lasting-two_prod-requires-goal {𝓁}
+group_check-lasting-two_prod-requires k =
+    let ((_, top, (T', J)), _, _) = k.requires in
+    (T', J, lin top (reify atom) unfold follows in tt)
+
+pub group_check-lasting-two_sum-requires {𝓁} : group_check-lasting-two_sum-requires-goal {𝓁}
+group_check-lasting-two_sum-requires k =
+    let (_, B, (F, f1)) = k.requires in
+    let (N, is) = minus_is k.args.f F k.ranges.f.0 in
+    (loosen (lin tt (reify atom) unfold follows in tt) B, (N, lin (neg_size _ _ is & f1) (reify atom) unfold follows in tt))
+
+pub group_check-lasting-add-requires {𝓁} : group_check-lasting-add-requires-goal {𝓁}
+group_check-lasting-add-requires k =
+    let (counts, (_, b1), (F, f1)) = k.requires in
+    let (N, is) = whole_time k.args.s.now k.args.time k.two_prod.result counts k.two_prod.ensures.product in
+    let (M, sum) = k.two_sum.ensures.sum in
+    let minus = (minus_is k.args.f F k.ranges.f.0).1 in
+    ((N, lin (ap size is & counts.1) (reify atom) unfold follows in tt), (M, lin (ap size sum & ramp_top _ _ _ b1 f1 minus) (reify atom) unfold follows in tt))
+
+pub group_check-lasting-returns-clause-lasting {𝓁} : group_check-lasting-returns-clause-lasting-goal {𝓁}
+group_check-lasting-returns-clause-lasting k =
+    let (counts, (_, b1), (F, f1)) = k.requires in
+    let (_, is) = whole_time k.args.s.now k.args.time k.two_prod.result counts k.two_prod.ensures.product in
+    let sum = k.two_sum.ensures.sum.1 in
+    let minus = (minus_is k.args.f F k.ranges.f.0).1 in
+    let all = product k.args.time k.args.s.now.jerk in
+    let ramp = val k.args.b - val k.args.f in
+    let two : exact k.two_sum.result ≡ ramp = lin (sum & minus) (reify atom) unfold follows in tt in
+    let (N, near) = k.add.ensures.near in
+    let near : size (exact k.add.result - (all + ramp)) ≤ part 100 * (size all + size ramp) =
+        subst (λ x. size (exact k.add.result - (x + ramp)) ≤ part 100 * (size x + size ramp)) is
+          (subst (λ y. size (exact k.add.result - (exact k.two_prod.result + y)) ≤ part 100 * (size (exact k.two_prod.result) + size y)) two near) in
+    let top : size ramp ≤ power 101 = lin (ap size sum & ramp_top _ _ _ b1 f1 minus & ap size two) (reify atom) unfold follows in tt in
+    let far = triangle all ramp in
+    let flat : all + ramp ≡ all + val k.args.b - val k.args.f = ring (reify atom) unfold alike in tt in
+    ((N, lin (grown _ _ _ near & far & counts.1 & top) (reify atom) unfold follows in tt),
+      subst (λ x. size (exact k.add.result - x) ≤ part 100 * (size all + size ramp)) flat near)
+
+-- ---- One ramp
+
+pub group_check-single-two_prod-requires {𝓁} : group_check-single-two_prod-requires-goal {𝓁}
+group_check-single-two_prod-requires k =
+    let ((_, top, (T', J)), _, _, _, _) = k.requires in
+    (T', J, lin top (reify atom) unfold follows in tt)
+
+pub group_check-single-two_sum-requires {𝓁} : group_check-single-two_sum-requires-goal {𝓁}
+group_check-single-two_sum-requires k =
+    let (_, B, (F, f1), _, _) = k.requires in
+    let (N, is) = minus_is k.args.v.now.f F k.ranges.v-f.0 in
+    (loosen (lin tt (reify atom) unfold follows in tt) B, (N, lin (neg_size _ _ is & f1) (reify atom) unfold follows in tt))
+
+pub group_check-single-not_less-requires {𝓁} : group_check-single-not_less-requires-goal {𝓁}
+group_check-single-not_less-requires k =
+    let (counts, _, _, _, _) = k.requires in
+    ((whole_time k.args.s.now k.args.time k.two_prod.result counts k.two_prod.ensures.product).0, k.two_sum.ensures.sum.0)
+
+-- What the two pairs are, float by float.
+record Both-parts (s : level-Sums) (time b f : Float) (xh xl yh yl : Float) : Type 0 where
+  pub x : Open (xh, xl) xh xl
+  pub y : Open (yh, yl) yh yl
+  pub all : exact (xh, xl) ≡ product time s.jerk
+  pub ramp : exact (yh, yl) ≡ val b - val f
+  pub x_top : size (val xh) ≤ power 101
+  pub y_top : size (val yh) ≤ power 102
+
+both_parts : (s : level-Sums) (time b f g : Float) (x y : Pair) (xh xl yh yl : Float) → Counts-in s time → Upto 100 b → Upto 100 f → val g ≡ neg (val f)
+    → IsProduct time s.jerk x → IsSum b g y → x ≡ (xh, xl) → y ≡ (yh, yl) → Word xh → Word xl → Word yh → Word yl → Both-parts s time b f xh xl yh yl
+both_parts s time b f g x y xh xl yh yl counts (_, b1) (_, f1) minus product-is (Y, sum) x-is y-is XH XL YH YL =
+    let (X, is) = whole_time s time x counts product-is in
+    let xo = subst (λ p. Open p xh xl) x-is (parts x xh xl x-is XH XL X) in
+    let yo = subst (λ p. Open p yh yl) y-is (parts y yh yl y-is YH YL Y) in
+    let all = sym (ap exact x-is) ∙ is in
+    let ramp : exact (yh, yl) ≡ val b - val f = lin (ap exact y-is & sum & minus) (reify atom) unfold follows in tt in
+    let ramp-top = ramp_top _ _ _ b1 f1 minus in
+    record { x = xo; y = yo; all = all; ramp = ramp;
+      x_top = lin (grown _ _ _ xo.near & ap size all & counts.1) (reify atom) unfold follows in tt;
+      y_top = lin (grown _ _ _ yo.near & ap size (sym (ap exact y-is) ∙ sum) & ramp-top) (reify atom) unfold follows in tt }
+
+pub group_check-single-minus-requires {𝓁} : group_check-single-minus-requires-goal {𝓁}
+group_check-single-minus-requires k =
+    let (counts, B, F, _, _) = k.requires in
+    let it = both_parts k.args.s.now k.args.time k.args.v.now.b k.args.v.now.f _ _ _ _ _ _ _ counts B F (minus_is k.args.v.now.f F.0 k.ranges.v-f.0).1 k.two_prod.ensures.product
+          k.two_sum.ensures.sum k.fields_of-x.is k.fields_of-y.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 in
+    ((it.x.high.0, lin it.x_top (reify atom) unfold follows in tt), (it.y.high.0, lin it.y_top (reify atom) unfold follows in tt))
+
+abbrev hair : Float
+hair = bits 4400016835940974592
+
+hair_is : val hair ≡ part 46
+hair_is = ≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+pub group_check-single-by-requires {𝓁} : group_check-single-by-requires-goal {𝓁}
+group_check-single-by-requires k =
+    let (_, _, _, _, (W, _)) = k.requires in
+    product_of {a = nat 1} {b = power 210} (lin tt (reify atom) unfold follows in tt) (tt, unfold val computes in tt) W
+
+pub group_check-single-returns-clause-single {𝓁} : group_check-single-returns-clause-single-goal {𝓁}
+group_check-single-returns-clause-single k ok =
+    let q = k.args.q.now in
+    let v = k.args.v.now in
+    let (counts, B, F', C, ((W, w1), w0)) = k.requires in
+    let minus = minus_is v.f F'.0 k.ranges.v-f.0 in
+    let it = both_parts k.args.s.now k.args.time v.b v.f _ _ _ _ _ _ _ counts B F' minus.1 k.two_prod.ensures.product
+          k.two_sum.ensures.sum k.fields_of-x.is k.fields_of-y.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 in
+    let (ok, short) = and_true _ _ ok in
+    let (ok, room) = and_true _ _ ok in
+    let (ok, _) = and_true _ _ ok in
+    let (ok, zc) = and_true _ _ ok in
+    let (ok, pc) = and_true _ _ ok in
+    let (ok, c) = and_true _ _ ok in
+    let (ok, kk) = and_true _ _ ok in
+    let (ok, h) = and_true _ _ ok in
+    let (ok, pz) = and_true _ _ ok in
+    let (ok, z) = and_true _ _ ok in
+    let (ok, p) = and_true _ _ ok in
+    let (pb, zf) = and_true _ _ ok in
+    let P = k.sized.ensures.sizes p in
+    let Z = k.sized-2.ensures.sizes z in
+    let (Zn, z_is) = minus_is q.z Z.0 k.ranges.q-z.0 in
+    let none_of : (x : Float) → F.eq x (bits 0) ≡ true → IsFinite x × (val x ≡ 𝟘) = λ x is. let (X, zero) = none x is in (X, zero) in
+    let more = k.not_less.ensures.more room in
+    let all = ap exact k.fields_of-x.is ∙ it.all in
+    let ramp = ap exact k.fields_of-y.is ∙ it.ramp in
+    let (M, near) = k.minus.ensures.near in
+    let (R, close) = k.by.ensures.close in
+    let less = most k.minus.result k.by.result M R short in
+    let whole = val k.args.whole in
+    let hair-whole : val hair * whole ≡ part 46 * whole = lin (multiple whole hair_is) (reify atom) unfold follows in tt in
+    let close : size (val k.by.result - part 46 * whole) ≤ part 53 * size (part 46 * whole) + part 1075 = subst (λ x. size (val k.by.result - x) ≤ part 53 * size x + part 1075) hair-whole close in
+    let xh = val k.fields_of-x.high in
+    let yh = val k.fields_of-y.high in
+    let x = product k.args.time k.args.s.now.jerk in
+    let y = val v.b - val v.f in
+    let xn : size (xh - x) ≤ u * size x = subst (λ z. size (xh - z) ≤ u * size z) it.all it.x.near in
+    let yn : size (yh - y) ≤ u * size y = subst (λ z. size (yh - z) ≤ u * size z) it.ramp it.y.near in
+    let apart : size (xh - yh) ≤ nat 2 * (size x + size y) =
+        let facts = sizes x & sizes y & sizes (xh - x) & sizes (yh - y) & xn & yn in
+        both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt) in
+    let some : size (part 46 * whole) ≡ part 46 * whole = plain _ (lin w0 (reify atom) unfold follows in tt) in
+    let gap : size (val k.minus.result - (xh - yh)) ≤ u * size (xh - yh) = near in
+    let over : x - y ≤ part 45 * whole + part 51 * (size x + size y) + part 1070 =
+        lin (sizes (val k.minus.result - (xh - yh)) & gap & apart & less & sizes (val k.by.result - part 46 * whole) & close & some & w0
+          & sizes (xh - x) & xn & sizes (yh - y) & yn & sizes x & sizes y) (reify atom) unfold follows in tt in
+    ((P, Z, same _ _ P.0 B.0 pb, same _ _ Z.0 minus.0 zf ∙ minus.1),
+      lin (most (F.neg q.z) q.p Zn P.0 pz & z_is) (reify atom) unfold follows in tt,
+      (none_of _ h, none_of _ kk, none_of _ c), most q.p v.cap P.0 C pc, most q.z v.cap Z.0 C zc,
+      lin (more & all & ramp) (reify atom) unfold follows in tt,
+      over)

@@ -1,0 +1,81 @@
+"""The checker of groups in the fast planner follows a motion to its end, and reads the kept wrong answers."""
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
+from check_fast_group import CLAUSE, INF, Ramps, along, joint, lifted, main, most_refused, move, nearest, off, read_cases
+
+
+class FastGroupChecker(unittest.TestCase):
+    def test_follows_a_motion_with_a_jerk_limit(self):
+        q = joint([0, 0, 0, 2, 0, 0, 9, 9, 1])
+        for kinds, mix, end in ((2, 1, 2), (2, 0, -2), (0, 1, 2), (0, 0, -2), (0, .5, 0)):
+            r = move([4, 1, mix, 0, kinds, *[1, 1, 0, 0, 0] * 2])
+            self.assertEqual(along(q, r, 4), [end, 0, 0])
+        self.assertEqual(along(q, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2]), 2), [1, 1, 0])
+        apart = move([4.5, 1, 1, 1, 2, *[1, 1, 0, 0, 0] * 2])
+        self.assertEqual(along(joint([0, 0, .5, 2, 0, 0, 9, 9, 1]), apart, .5)[1:], [.125, 0])
+
+    def test_follows_a_motion_without_one(self):
+        q = joint([0, 0, 0, 1, 0, 0, 2, 1, INF])
+        self.assertEqual(along(q, Ramps(2, 1, 1, 0, 1), 1), [.5, 1, 0])
+        self.assertEqual(along(q, Ramps(2, 1, 1, 0, 1), 2), [1, 0, 0])
+
+    def test_the_phases_as_written(self):
+        q = joint([0, 0, 0, 1, 0, 0, 2, 1, INF])
+        self.assertFalse(off(q, Ramps(2, 1, 1, 0, 1)))
+        for wrong in ((2, 1, 0, 0, 0), (2, 1, 2, 0, 0), (2, 1, 1, 1, 0), (1, 1, .5, 0, .5), (2, 1, 1.5, -1, 1.5)):
+            self.assertTrue(off(q, Ramps(*wrong)), wrong)
+        hold = joint([0, 0, 0, 2, 0, 0, 1, 1, INF])
+        self.assertFalse(off(hold, Ramps(3, 1, 1, 1, 1)))
+        self.assertTrue(off(hold, Ramps(3, 1, 1 + 2 ** -50, 1, 1 + 2 ** -50)))
+        late = joint([0, 1, 0, 1.5 - 2 ** -43, 2, 0, 3, 1, INF])
+        self.assertTrue(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1, 0, 0)))
+        self.assertFalse(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1 - 2 ** -42, 2 ** -43, 0)))
+        near = joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])
+        self.assertFalse(off(near, Ramps(1, 2, 1, 2 ** -52, 0)))
+        self.assertTrue(off(joint([0, 1, 0, 1.5 - 3 * 2 ** -52, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 2 ** -52, 0)))
+        self.assertTrue(off(hold, Ramps(3, 1, 1 + 3 * 2 ** -52, 1, 1 - 3 * 2 ** -52)))
+        self.assertFalse(off(hold, Ramps(3, 1, 1, 1 + 2 ** -52, 1)))
+        back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
+        self.assertTrue(off(back, move([3, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+        hold = lifted(joint([0, 1, 0, 8, 1, 0, 3, 1, 1]))
+        self.assertTrue(off(hold, move([5, 1, 1, 0, 2, *[1, 1, -2 ** -42, 0, 1] * 2])))
+        jerk = joint([0, 0, 0, -2, 0, 0, 9, 9, 1])
+        self.assertFalse(off(jerk, move([4, 1, 0, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+        self.assertTrue(off(jerk, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+
+    def test_how_near_a_short_motion_ends(self):
+        self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])), .4)
+        self.assertEqual(nearest(joint([0, 0, 0, 1, 1, 0, 2, 1, 1])), 0)
+        self.assertLess(nearest(joint([0, 1, 1, 1 + 1 / 2 - 1 / 6, 1.5, 0, 9, 9, 1])), 1)
+        self.assertGreater(nearest(joint([0, 1, 1, 4, 1, 1, 3, 1, 1])), 100)
+        self.assertGreater(nearest(joint([0, 0, 0, 1 + 2 ** -30, 1, 0, 2, 1, 1])), 100)
+
+    def test_raised_limits(self):
+        self.assertEqual(lifted(joint([0, 1, 0, 8, 1, 0, 2, 1, 1])).limits.v_max, 2 + 2 ** -41)
+        self.assertEqual(lifted(joint([0, 1, 0, 8, 1, 0, 2, 1, INF])).limits.j_max, INF)
+        for keeps in ([0, 1.5, 1.1, 8, 1, 0, 2, 1, 1], [0, 1.9, .9, 8, 1, 0, 2, 1, 1], [0, 1, 0, 8, 1, 0, 999999999.5, 1, 1]):
+            self.assertEqual(lifted(joint(keeps)).limits.a_max, 1)
+
+    def test_no_requests_is_no_pass(self):
+        for count in ("0", "-1"):
+            with patch.object(sys, "argv", ["", "no library", count]), self.assertRaisesRegex(SystemExit, "REQUESTS"):
+                main()
+
+    def test_a_planner_that_never_answers_is_refused(self):
+        self.assertLess(most_refused(.0074, 20000), 200)
+        self.assertGreater(20, most_refused(.0001, 20000))
+
+    def test_kept_wrong_answers(self):
+        cases = list(read_cases())
+        self.assertGreaterEqual(len(cases), 161)
+        for fault, _, joints, wrong, _ in cases:
+            self.assertIn(fault, CLAUSE)
+            self.assertEqual(len(joints), len(wrong))
+
+
+if __name__ == "__main__":
+    unittest.main()

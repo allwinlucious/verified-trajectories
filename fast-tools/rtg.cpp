@@ -42,9 +42,9 @@ int main(int c,char**v){void*fo=dlopen("./fast.so",RTLD_NOW);if(!fo){puts(dlerro
    if(std::fabs(off)>1e-14&&shown++<2){printf("DIFF %s today %.17g new %.17g:",names[s],T,U);for(int i=0;i<n;i++)printf(" [%.17g %.17g %.17g -> %.17g %.17g %.17g | %.17g %.17g %.17g]",q[i].current.p,q[i].current.v,q[i].current.a,q[i].target.p,q[i].target.v,q[i].target.a,q[i].limits.v_max,q[i].limits.a_max,q[i].limits.j_max);puts("");}
    for(int i=0;i<n;i++){const Move&m=b[i];Q J=q[i].limits.j_max,S=(Q)m.T*J,bad=0,B=q[i].current.a,F=q[i].target.a;Q p0=0,v0=q[i].current.v*J;
      End x=run(p0,v0,B,m.high,B,F,S,m.kinds==2&&m.M==0,m.apart,B,F,&bad),y=m.kinds==2?x:run(p0,v0,B,m.low,B,F,S,true,m.apart,B,F,&bad);
-     Q M=m.M;if(m.kinds==2)M=1;Q pe=(1-M)*y.p+M*x.p,ve=(1-M)*y.v+M*x.v,ae=(1-M)*y.a+M*x.a;Q D=(Q)(q[i].target.p-q[i].current.p)*J*J,P=m.cap,Sm=S-(m.apart?fabsq(B)+fabsq(F):0),V=q[i].limits.v_max*J;
-     Q sl=0x1p-43*P*Sm,tv=fminq(sl,0x1p-43*V),u1=fabsq(v0+(m.apart?B*fabsq(B)/2:0)),u2=fabsq((Q)q[i].target.v*J-(m.apart?F*fabsq(F)/2:0));
-     Q tp=fminq(2*(sl*Sm+0x1p-51*(u1+u2)*Sm)+(m.apart?tv*fabsq(F):0),0x1p-42*V*S);
+     Q M=m.M;if(m.kinds==2)M=1;Q pe=(1-M)*y.p+M*x.p,ve=(1-M)*y.v+M*x.v,ae=(1-M)*y.a+M*x.a;Q D=(Q)(q[i].target.p-q[i].current.p)*J*J,P=fmaxq(m.cap,fmaxq(fabsq(B),fabsq(F))),Sm=S-(m.apart?fabsq(B)+fabsq(F):0),V=q[i].limits.v_max*J;
+     Q sl=0x1p-43*P*S,tv=fminq(sl,0x1p-43*V),u1=fabsq(v0+(m.apart?B*fabsq(B)/2:0)),u2=fabsq((Q)q[i].target.v*J-(m.apart?F*fabsq(F)/2:0));
+     Q tp=fminq(2*(sl*S+0x1p-51*(u1+u2)*S)+(m.apart?tv*fabsq(F):0),0x1p-42*V*S);
      double ev=(double)(fabsq(ve-(Q)q[i].target.v*J)/(tv>0?tv:1e-30Q)),ep=(double)(fabsq(pe-D)/(tp>0?tp:1e-30Q)),l=std::max((double)(fmaxq(x.atop,y.atop)/q[i].limits.a_max-1),(double)(fmaxq(x.vtop,y.vtop)/V-1));
      wv=std::max(wv,ev);wp=std::max(wp,ep);lim=std::max(lim,l);
      if(ev>1||ep>1||l>1e-12||fabsq(ae-F)>1e-25Q||bad>1e-13Q*S){if(broken++<2)printf("BROKEN joint %d of %d: end v %.2g p %.2g of the allowance, limit %.2g, phase %.2g apart %u kind %u M %.17g cap %.3g fits a: %.17g %.17g -> %.17g %.17g d %.17g lim %.17g %.17g %.17g T %.17g\n",i,n,ev,ep,l,(double)(bad/S),m.apart,m.kinds,m.M,m.cap,q[i].current.v,q[i].current.a,q[i].target.v,q[i].target.a,(double)(D/J/J),q[i].limits.v_max,q[i].limits.a_max,q[i].limits.j_max,m.T);}}}

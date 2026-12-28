@@ -68,8 +68,15 @@ fn held(v: &View, low: f64, high: f64, start: f64) -> f64 {
 fn free(v: &View, from: f64, to: f64, shut: bool) -> Root {
     let low = from + from.mul_add(from, v.e).sqrt();
     let high = to + to.mul_add(to, v.e).sqrt();
-    let start = if shut { low } else { high };
-    Root { kind: FREE, x: quartic(2.0 * (v.l + v.r), v.x2, v.e, low, high, start) }
+    let c = 2.0 * (v.l + v.r);
+    // Without x^4 the root is not lower: from far above it each step of Newton's rule would only halve the way.
+    let root = v.x2.mul_add(v.x2, 2.0 * c * v.e * v.e).sqrt();
+    let above = if v.x2 > 0.0 { (v.x2 + root) / (2.0 * c) } else { v.e * v.e / (root - v.x2) };
+    // And without c the root is at most the cube root of 2 x2 and the root of e together.
+    let cube = 1.1 * f64::from_bits((2.0 * v.x2.abs()).to_bits() / 3 + 0x2A9F7893782DA1CE) + v.e.sqrt();
+    let above = if (c > 0.0) & (above < cube) { above } else { cube };
+    let start = if shut { low } else if (c >= 0.0) & (above > low) & (above < high) { above } else { high };
+    Root { kind: FREE, x: quartic(c, v.x2, v.e, low, high, start) }
 }
 
 /// The fastest motion's sort and its unknown.

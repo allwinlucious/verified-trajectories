@@ -1,0 +1,320 @@
+#![dialect(Rust)]
+
+//! Joints with a jerk limit where the quick way cannot tell: every time at which a joint may arrive first, and the least
+//! of them at which all joints land.
+
+use pairs::exact::Pair;
+use pairs::exact::{two_prod, two_sum};
+use pairs::pair::{add, exactly, multiply, subtract};
+
+use crate::group::{apart_at, spanned, whole_at};
+use crate::group_answer::{gentle, need, settle, settled};
+use crate::group_check::{Move, around, fair, halves, lasting, misses, one_ramp, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
+use crate::level::{Exact, Row, Sums, View, exact, peak, view};
+use crate::near::{CORNERS, balanced, beside, gain, missing, moved, pulse, taken};
+use crate::one_answer::{closer, guess, length, words};
+use crate::one_check::{Stretch, errors, gap, least, turned};
+use crate::search::Comes;
+use crate::twice::{max, min};
+
+/// In both directions two for the ramp, two for the first level, the pulse, six that balance what is allowed or use it, and for each of five
+/// stretches two and eight for a moved target; and going on at the same speed.
+const EACH: usize = 123;
+
+/// A motion with which a joint may arrive first, and its time in seconds.
+#[derive(Copy, Clone, Drop)]
+struct First {
+    row: Row,
+    time: f64,
+    down: bool,
+}
+
+#[derive(Copy, Clone, Drop)]
+pub struct Near {
+    s: Sums,
+}
+
+#[derive(Copy, Clone, Drop)]
+pub struct Firsts {
+    all: [First; EACH],
+    n: usize,
+}
+
+const NONE: First = First { row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0, down: false };
+pub const EMPTY: Firsts = Firsts { all: [NONE; EACH], n: 0 };
+
+/// The time in seconds of these words, rounded up.
+fn over(s: &Sums, v: &View, time: Pair) -> f64 {
+    match seconds(s, v, time) {
+        Some(t) => t,
+        None => (time.high - (v.b - v.f)) / s.jerk,
+    }
+}
+
+/// The row of a given length after a step for the speed: `sum` is the time with both ramps in full.
+fn kept(e: &Exact, q: &Row, sum: Pair) -> Row {
+    let off = missing(e, q).0.high;
+    let ends = two_sum(2.0 * q.p, 2.0 * q.z);
+    let left = subtract(sum, add(add(ends, two_sum(q.h, q.k)), exactly(q.c))).high;
+    let (dm, dt) = if q.h > 0.0 { (q.p, 1.0) } else { (2.0 * q.p + q.h, 2.0) };
+    let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (2.0 * q.z + q.k, 2.0) };
+    let mut r = *q;
+    let (a, b) = if q.c > 0.0 {
+        // A target at the speed limit has no last peak: the first one then has to reach its speed.
+        let (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { (0.0, 0.0) };
+        r.c += left - dt * a - du * b;
+        (a, b)
+    } else {
+        ((dn * left - du * off) / (dm * du + dn * dt), (dm * left + dt * off) / (dm * du + dn * dt))
+    };
+    if q.h > 0.0 { r.h += a } else { r.p += a }
+    if q.k > 0.0 { r.k += b } else { r.z += b }
+    r
+}
+
+/// The mix of the two furthest motions, both corrected in twice the digits.
+fn mixed_closely(s: &Sums, time: f64, span: f64, start: f64) -> Option<Move> {
+    let t = whole(s, span);
+    let (m, cap) = gentle(&t, around(s, span), start, s.cap, s.speed.high);
+    if (m.high.fit != 1) | (m.low.fit != 1) {
+        return None;
+    }
+    let (e, g) = (onwards(s, false), onwards(s, true));
+    let (over, under) = (lasting(s, time, s.a0, s.af), lasting(s, time, -s.a0, -s.af));
+    let mut high = m.high.row;
+    let mut low = m.low.row;
+    for _ in 0..2 {
+        high = kept(&e, &high, over);
+        low = kept(&g, &low, under);
+    }
+    let high = settle(&high, over.high, around(s, span), s.a0, s.af);
+    let low = settle(&low, under.high, around(s, span), -s.a0, -s.af);
+    // As the check runs them, which gives what is left of the time to a cruise or a hold.
+    let a = misses(&e, &halves(&e, &high, over, false), s.a0, s.af, false).1.high;
+    let b = misses(&g, &halves(&g, &low, under, false), -s.a0, -s.af, false).1.high;
+    let mix = max(min(b / (a + b), 1.0), 0.0);
+    let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
+    if (mix >= 0.0) && strays_closely(s, &t, time, span, &q) == 0 { Some(q) } else { None }
+}
+
+/// The row after one step of Newton's rule for the speed and, if `whole`, the way, which it misses by `off` and `far`.
+fn polished(v: &View, q: &Row, whole: bool, off: f64, far: f64) -> Row {
+    let (t1, t2) = (2.0 * q.p + q.h, 2.0 * q.z + q.k);
+    let (m, n) = (q.p * (q.p + q.h) + v.l, q.z * (q.z + q.k) + v.r);
+    let (dm, dt) = if q.h > 0.0 { (q.p, 1.0) } else { (t1, 2.0) };
+    let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (t2, 2.0) };
+    let to_z = m * du - 0.5 * (dn * t2 + (n - v.r) * du);
+    let to_p = 0.5 * (dm * t1 + (m + v.l) * dt) + dm * t2;
+    let (mut a, mut b, mut c) = (0.0, 0.0, 0.0);
+    if !whole {
+        a = -off / dm;
+    } else if q.c > 0.0 {
+        (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { (0.0, 0.0) };
+        c = -(far + to_z * b + (to_p + dm * q.c) * a) / m;
+    } else {
+        let det = dm * to_z + dn * to_p;
+        a = -(off * to_z + dn * far) / det;
+        b = (off * to_p - dm * far) / det;
+    }
+    let mut r = *q;
+    if q.h > 0.0 { r.h += a } else { r.p += a }
+    if q.k > 0.0 { r.k += b } else { r.z += b }
+    r.c += c;
+    r
+}
+
+/// Whether the words are those of the single ramp.
+fn ramps(v: &View, q: &Row) -> bool {
+    (q.p == v.b) & (q.z == -v.f) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0)
+}
+
+/// By how much the row misses the speed and the way, found in twice the digits, and both as one length.
+fn off(e: &Exact, q: &Row) -> (f64, f64, f64) {
+    let (speed, way) = missing(e, q);
+    (speed.high, way.high, (speed.high * (2.0 * (q.p + q.z) + q.h + q.k + q.c)).abs() + way.high.abs())
+}
+
+impl Firsts {
+    /// The row, and the one that Newton's rule ends at: it goes on as long as a step halves what the row misses.
+    fn all(&mut self, s: &Sums, e: &Exact, v: &View, row: Row, whole: bool, time: Option<Pair>) {
+        self.take(s, v, row, time);
+        let mut best = row;
+        let mut miss = off(e, &row);
+        loop {
+            let q = polished(v, &best, whole, miss.0, miss.1);
+            let now = off(e, &q);
+            if !(now.2 < 0.5 * miss.2) {
+                break;
+            }
+            (best, miss) = (q, now);
+        }
+        if best.p != row.p || best.z != row.z || best.h != row.h || best.k != row.k || best.c != row.c {
+            self.take(s, v, best, None);
+        }
+    }
+
+    fn take(&mut self, s: &Sums, v: &View, row: Row, time: Option<Pair>) {
+        let row = Row { p: max(row.p, v.b), z: max(row.z, -v.f), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
+        let time = match one_ramp(s, v) {
+            Some(t) if ramps(v, &row) => t,
+            _ => over(s, v, time.unwrap_or(taken(&row))),
+        };
+        // No motion of a group may last longer.
+        if fair(time) {
+            self.all[self.n] = First { row, time, down: v.down };
+            self.n += 1;
+        }
+    }
+}
+
+/// Whether what is allowed is worth more than the tolerance on the time.
+pub fn steep(s: &Sums, v: &View, q: &Row) -> bool {
+    let long = 2.0 * (q.p + q.z) + q.h + q.k + q.c - (v.b - v.f);
+    let (may, twice) = errors(s, q.p, q.z, 0.0, long, true);
+    !(gain(v, q, may, twice) <= 1e-12 * long)
+}
+
+/// The fastest motions to the target moved by nearly what is allowed, where that is worth more than the tolerance on the time.
+#[inline(never)]
+fn sooner(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, may: f64, twice: f64) {
+    for (speed, way) in CORNERS {
+        let t = moved(s, 0.92 * speed * may, 0.92 * way * twice);
+        let v = view(&t, down);
+        let mut root = guess(&v, t.speed.high, at);
+        let mut time = least(&t, &v, at, &root);
+        if time.is_none() {
+            root = closer(&t, &v, &root);
+            time = least(&t, &v, at, &root);
+        }
+        let row = words(&v, t.speed.high, &root, time.unwrap_or(exactly(length(&v, t.speed.high, &root))));
+        let mine = view(s, down);
+        f.take(s, &mine, turned(mine.back != v.back, &row), None);
+    }
+}
+
+#[inline(never)]
+fn firsts(s: &Sums, f: &mut Firsts) {
+    f.n = 0;
+    let speed = s.speed.high;
+    for down in [false, true] {
+        let v = view(s, down);
+        let e = exact(s, &v);
+        let ramp = Row { p: max(v.b, v.f), z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
+        f.all(s, &e, &v, ramp, true, None);
+        f.take(s, &v, pulse(s, &v), None);
+        if beside(s) {
+            for row in balanced(s, &v, true).into_iter().flatten() {
+                f.take(s, &v, row, None);
+            }
+        }
+        let (p, h) = peak(&v, -v.f);
+        f.all(s, &e, &v, Row { p, z: -v.f, h, k: 0.0, c: 0.0 }, false, None);
+        let g = gap(&v);
+        let mut last = f64::NAN;
+        for from in [-v.f, g, -g, 0.0, v.cap] {
+            if (from >= -v.f) & (from != last) {
+                last = from;
+                let at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: true };
+                let mut root = guess(&v, speed, &at);
+                let mut time = least(s, &v, &at, &root);
+                if time.is_none() {
+                    root = closer(s, &v, &root);
+                    time = least(s, &v, &at, &root);
+                }
+                let sum = time.unwrap_or(exactly(length(&v, speed, &root)));
+                let row = words(&v, speed, &root, sum);
+                f.all(s, &e, &v, row, true, Some(sum));
+                if steep(s, &v, &row) {
+                    let (may, twice) = errors(s, row.p, row.z, 0.0, sum.high - (v.b - v.f), true);
+                    sooner(f, s, down, &at, may, twice);
+                }
+            }
+        }
+    }
+    if coasts(s) && fair(s.d2.high / (2.0 * s.u.high * s.jerk)) {
+        f.all[f.n] = First { time: s.d2.high / (2.0 * s.u.high * s.jerk), ..NONE };
+        f.n += 1;
+    }
+}
+
+/// Whether the joint may go on at its speed to the target.
+fn coasts(s: &Sums) -> bool {
+    (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high * s.u.high > 0.0)
+}
+
+/// One of the joint's own motions that lands after `time`.
+fn own(s: &Sums, f: &Firsts, time: f64, span: f64) -> Option<Move> {
+    for x in &f.all[..f.n] {
+        if (x.time - time).abs() <= 1e-14 * time {
+            let v = view(s, x.down);
+            let r = turned(v.back, &if ramps(&v, &x.row) { x.row } else { settled(&v, span, &x.row) });
+            let cap = max(max(r.p, r.z), max(s.a0.abs(), s.af.abs()));
+            let q = Move { time, cap, mix: if v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
+            if strays_alone(s, &v, time, span, &q) == 0 {
+                return Some(q);
+            }
+        }
+    }
+    None
+}
+
+impl Near {
+    pub fn new(s: &Sums) -> Near {
+        Near { s: *s }
+    }
+}
+
+impl Comes for Near {
+    type Answer = Move;
+    type List = Firsts;
+
+    fn list(&self, out: &mut Firsts) {
+        firsts(&self.s, out);
+    }
+
+    fn lands(&self, time: f64) -> Option<Move> {
+        let s = &self.s;
+        let span = spanned(s, time);
+        if rests(s) {
+            return Some(stays(s, time, span));
+        }
+        if time == 0.0 {
+            let same = (s.a0 == s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high == 0.0);
+            let row = Row { p: s.a0, z: -s.a0, h: 0.0, k: 0.0, c: 0.0 };
+            return if same { Some(Move { time, cap: s.a0.abs(), mix: 1.0, low: row, high: row, apart: 0, kinds: 2 }) } else { None };
+        }
+        if !fair(time) {
+            return None;
+        }
+        if coasts(s) {
+            let miss = subtract(multiply(two_prod(time, s.jerk), add(s.u, s.u)), s.d2).high;
+            // Twice 15/16 of a 2^-50th of both speeds.
+            if (miss.abs() <= 3.3306690738754696e-15 * s.u.high.abs() * span) & (s.u.high.abs() <= s.speed.high) {
+                let row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
+                return Some(Move { time, cap: 0.0, mix: 0.0, low: row, high: row, apart: 0, kinds: 0 });
+            }
+        }
+        apart_at(s, time, span).or_else(|| whole_at(s, time, span))
+    }
+
+    fn lands_first(&self, time: f64, list: &Firsts) -> Option<Move> {
+        let s = &self.s;
+        if (time == 0.0) | !fair(time) {
+            return None;
+        }
+        let span = spanned(s, time);
+        let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+        own(s, list, time, span).or_else(|| mixed_closely(s, time, span, need)).or_else(|| mixed_closely(s, time, span, s.cap))
+    }
+
+    fn next(&self, time: f64, late: u64, list: &Firsts) -> f64 {
+        let mut next = f64::INFINITY;
+        for x in &list.all[..list.n] {
+            let t = if x.time > 0.0 { f64::from_bits(x.time.to_bits() + late) } else { x.time };
+            if (t > time) & (t < next) {
+                next = t;
+            }
+        }
+        next
+    }
+}

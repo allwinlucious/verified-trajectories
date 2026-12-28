@@ -1,0 +1,175 @@
+-- The end ramps before and after a course between them.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupApart ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.GroupMix use Ends-in
+from Rattle.fast.specs.Group use closing, opening, sign
+from Rattle.fixed_duration_general.specs.Contract use lasts
+from Rattle.fixed_duration_general.specs.Lemmas.Final use ending, final, toward
+from Rattle.fixed_duration_general.specs.Lemmas.Joined use falling, from_there, joining, lasts-append, mirrored, moved, rising
+from Rattle.position_jerk_general.specs.Contract use real, signed
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, Held, speed
+from native.Rat use leb→≤, ≤→leb
+from native.Rat.Dec use T
+from std.Bool use false≢true
+from Rattle.fast.crate.proofs.GroupBase use to_true
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, false, not, true
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use leb, ℚ, ◌//◌
+use reals.Rational.RatLaws as L
+use reals.Solver.Order as O
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The sign of an acceleration, its size, and the jerk that builds it up.
+abbrev Signs : ℚ → ℝ → Type 1
+Signs b J = ((𝟘 ≤ real b) × (abs (real b) ≡ real b) × (sign b J ≡ J)) ⊎ ((real b ≤ 𝟘) × (abs (real b) ≡ neg (real b)) × (sign b J ≡ neg J))
+
+signs : (b : ℚ) (J : ℝ) → Signs b J
+signs b J = go (leb Q.𝟘 b) refl
+  where
+    go : (c : Bool) → leb Q.𝟘 b ≡ c → Signs b J
+    go true is =
+        let b0 = rat_mono Q.𝟘 b (leb→≤ _ _ (subst T (sym is) tt)) in
+        inl (b0, O.abs_of_nonneg ℝ_algebra (real b) b0, ap (λ c. signed (not c) J) is)
+    go false is =
+        let b0 = rat_mono b Q.𝟘 (elim (L.≤_dec b Q.𝟘) [
+          | inl low ↦ low
+          | inr up ↦ absurd (false≢true (sym is ∙ to_true _ (≤→leb Q.𝟘 b (QR.lin up (reify QR.atom) unfold QR.follows in tt))))
+          ]) in
+        inr (b0, O.abs_of_nonpos ℝ_algebra (real b) b0, ap (λ c. signed (not c) J) is)
+
+mod _ (v δ a J i : ℝ) (j0 : 𝟘 ≤ J) (i0 : 𝟘 ≤ i) (ji : J * i ≡ 𝟙) (δ0 : 𝟘 ≤ δ) where
+
+  -- The acceleration at the start is taken away: the speed goes from u to u + 1/2 i b |b|.
+  open_held : (u : ℝ) (b : ℚ) → (neg a ≤ real b) × (real b ≤ a) → (neg v ≤ u) × (u ≤ v)
+      → (neg v ≤ u + ½ * i * (real b * abs (real b))) × (u + ½ * i * (real b * abs (real b)) ≤ v) → Held v a u (real b) (neg (sign b J)) (i * abs (real b))
+  open_held u b ba uv mv = elim (signs b J) [
+      | inl (b0, eb, e) ↦
+          subst (λ y. Held v a u (real b) (neg y) (i * abs (real b))) (sym e) (subst (λ y. Held v a u (real b) (neg J) (i * y)) (sym eb)
+            (falling u (real b) J i v a j0 i0 ji b0 ba.1 uv.0 (lin (mv.1 & multiple (½ * i * real b) (of_≡ eb)) (reify atom) unfold follows in tt)))
+      | inr (b0, eb, e) ↦
+          subst (λ y. Held v a u (real b) (neg y) (i * abs (real b))) (sym e) (subst (λ y. Held v a u (real b) (neg (neg J)) (i * y)) (sym eb)
+            (mirrored v a u (real b) (neg (neg J)) (i * neg (real b))
+              (subst (λ y. Held v a (neg u) (neg (real b)) y (i * neg (real b))) (ring (reify atom) unfold alike in tt)
+                (falling (neg u) (neg (real b)) J i v a j0 i0 ji (lin b0 (reify atom) unfold follows in tt) (lin ba.0 (reify atom) unfold follows in tt) (lin uv.1 (reify atom) unfold follows in tt)
+                  (lin (mv.0 & multiple (½ * i * real b) (of_≡ eb)) (reify atom) unfold follows in tt)))))
+      ]
+
+  -- The acceleration at the target is built up, from a speed y that is up to δ off.
+  close_held : (y w : ℝ) (f : ℚ) → (neg a ≤ real f) × (real f ≤ a) → (neg v ≤ w) × (w ≤ v)
+      → (neg v ≤ w - ½ * i * (real f * abs (real f))) × (w - ½ * i * (real f * abs (real f)) ≤ v)
+      → (neg δ ≤ y - (w - ½ * i * (real f * abs (real f)))) × (y - (w - ½ * i * (real f * abs (real f))) ≤ δ) → Held (v + δ) a y 𝟘 (sign f J) (i * abs (real f))
+  close_held y w f fa wv mv off = elim (signs f J) [
+      | inl (f0, ef, e) ↦
+          subst (λ z. Held (v + δ) a y 𝟘 z (i * abs (real f))) (sym e) (subst (λ z. Held (v + δ) a y 𝟘 J (i * z)) (sym ef)
+            (rising y W (real f) J i v δ a j0 i0 ji f0 fa.1 off mv.0 (lin (wv.1 & multiple (½ * i * real f) (of_≡ ef)) (reify atom) unfold follows in tt)))
+      | inr (f0, ef, e) ↦
+          subst (λ z. Held (v + δ) a y 𝟘 z (i * abs (real f))) (sym e) (subst (λ z. Held (v + δ) a y 𝟘 (neg J) (i * z)) (sym ef)
+            (mirrored (v + δ) a y 𝟘 (neg J) (i * neg (real f))
+              (subst (λ z. Held (v + δ) a (neg y) z (neg (neg J)) (i * neg (real f))) (ring (reify atom) unfold alike in tt)
+                (subst (λ z. Held (v + δ) a (neg y) 𝟘 z (i * neg (real f))) (ring (reify atom) unfold alike in tt)
+                  (rising (neg y) (neg W) (neg (real f)) J i v δ a j0 i0 ji (lin f0 (reify atom) unfold follows in tt) (lin fa.0 (reify atom) unfold follows in tt)
+                    (lin off.1 (reify atom) unfold follows in tt, lin off.0 (reify atom) unfold follows in tt) (lin mv.1 (reify atom) unfold follows in tt)
+                    (lin (wv.0 & multiple (½ * i * real f) (of_≡ ef)) (reify atom) unfold follows in tt))))))
+      ]
+    where
+      W : ℝ
+      W = w - ½ * i * (real f * abs (real f))
+
+  mod _ (u w : ℝ) (b f : ℚ) (ba : (neg a ≤ real b) × (real b ≤ a)) (fa : (neg a ≤ real f) × (real f ≤ a)) (uv : (neg v ≤ u) × (u ≤ v)) (wv : (neg v ≤ w) × (w ≤ v))
+      (mu : (neg v ≤ u + ½ * i * (real b * abs (real b))) × (u + ½ * i * (real b * abs (real b)) ≤ v))
+      (mw : (neg v ≤ w - ½ * i * (real f * abs (real f))) × (w - ½ * i * (real f * abs (real f)) ≤ v)) where
+
+    abbrev β : ℝ
+    β = i * abs (real b)
+    abbrev φ : ℝ
+    φ = i * abs (real f)
+    abbrev U' : ℝ
+    U' = u + ½ * i * (real b * abs (real b))
+    abbrev k₁ : ℝ
+    k₁ = neg (sign b J)
+    abbrev k₂ : ℝ
+    k₂ = sign f J
+
+    -- A sign times its size, and a size with its sign.
+    sized : (c : ℚ) → (sign c J * abs (real c) ≡ J * real c) × (sign c J * real c ≡ J * abs (real c)) × (abs (real c) * abs (real c) ≡ real c * real c)
+    sized c = elim (signs c J) [
+        | inl (_, ec, e) ↦
+            (to_≡ (lin (multiple (abs (real c)) (of_≡ e) & multiple J (of_≡ ec)) (reify atom) unfold follows in tt),
+             to_≡ (lin (multiple (real c) (of_≡ e) & multiple (neg J) (of_≡ ec)) (reify atom) unfold follows in tt),
+             to_≡ (lin (multiple (abs (real c) + real c) (of_≡ ec)) (reify atom) unfold follows in tt))
+        | inr (_, ec, e) ↦
+            (to_≡ (lin (multiple (abs (real c)) (of_≡ e) & multiple (neg J) (of_≡ ec)) (reify atom) unfold follows in tt),
+             to_≡ (lin (multiple (real c) (of_≡ e) & multiple (neg J) (of_≡ ec)) (reify atom) unfold follows in tt),
+             to_≡ (lin (multiple (abs (real c) - real c) (of_≡ ec)) (reify atom) unfold follows in tt))
+        ]
+
+    u₁ : speed u (real b) k₁ β ≡ U'
+    u₁ = to_≡ (lin (multiple (neg (½ * (i * i) * abs (real b))) (of_≡ (sized b).0) & multiple (neg (½ * i * real b * abs (real b))) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    b₁ : real b + k₁ * β ≡ 𝟘
+    b₁ = to_≡ (lin (multiple (neg i) (of_≡ (sized b).0) & multiple (neg (real b)) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    b₂ : 𝟘 + k₂ * φ ≡ real f
+    b₂ = to_≡ (lin (multiple i (of_≡ (sized f).0) & multiple (real f) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    -- What the two ramps add to the way.
+    abbrev pub way-before : ℝ
+    way-before = u * β + rat (1 // 3) * (i * i) * (real b * (real b * real b))
+    abbrev pub way-after' : ℝ → ℝ
+    way-after' y = y * φ + rat (1 // 6) * (i * i) * (real f * (real f * real f))
+
+    x₁ : 𝟘 + distance u (real b) k₁ β ≡ way-before
+    x₁ = to_≡ (lin (multiple (neg (rat (1 // 6) * (i * i * i) * (abs (real b) * abs (real b)))) (of_≡ (sized b).0)
+        & multiple (½ * real b * (i * i) - rat (1 // 6) * (i * i * i) * J * real b) (of_≡ (sized b).2)
+        & multiple (neg (rat (1 // 6) * (i * i) * (real b * (real b * real b)))) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    x₂ : (y : ℝ) → distance y 𝟘 k₂ φ ≡ way-after' y
+    x₂ y = to_≡ (lin (multiple (rat (1 // 6) * (i * i * i) * (abs (real f) * abs (real f))) (of_≡ (sized f).0)
+        & multiple (rat (1 // 6) * (i * i * i) * J * real f) (of_≡ (sized f).2)
+        & multiple (rat (1 // 6) * (i * i) * (real f * (real f * real f))) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    u₂ : (y : ℝ) → speed y 𝟘 k₂ φ ≡ y + ½ * i * (real f * abs (real f))
+    u₂ y = to_≡ (lin (multiple (½ * (i * i) * abs (real f)) (of_≡ (sized f).0) & multiple (½ * i * real f * abs (real f)) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+    pub whole : (ms : List (ℝ × ℝ)) (X y T' T : ℝ) → Ends-in (v + δ) a ms U' 𝟘 X y 𝟘 T' → T' ≡ T - i * (abs (real b) + abs (real f))
+        → (neg δ ≤ y - (w - ½ * i * (real f * abs (real f)))) × (y - (w - ½ * i * (real f * abs (real f))) ≤ δ)
+        → Ends-in (v + δ) a (opening b J i ++ (ms ++ closing f J i)) u (real b) (way-before + X + way-after' y) (y + ½ * i * (real f * abs (real f))) (real f) T
+    whole ms X y T' T (go, sum) time off =
+        ((wide, joining V a ms (closing f J i) _ _ _ End
+            (subst (λ z. Follows V a ms from z (real b + k₁ * β) Closes) (sym u₁) (subst (λ z. Follows V a ms from U' z Closes) (sym b₁) middle))),
+         to_≡ (lin (of_≡ (lasts-append ms (closing f J i)) & of_≡ sum & of_≡ time) (reify atom) unfold follows in tt))
+      where
+        V : ℝ
+        V = v + δ
+        from : ℝ
+        from = 𝟘 + distance u (real b) k₁ β
+        End : ℝ → ℝ → ℝ → Type 1
+        End p z g = (p ≡ way-before + X + way-after' y) × (z ≡ y + ½ * i * (real f * abs (real f))) × (g ≡ real f)
+        Closes : ℝ → ℝ → ℝ → Type 1
+        Closes p z g = Follows V a (closing f J i) p z g End
+        wide : Held V a u (real b) k₁ β
+        wide =
+            let g = open_held u b ba uv mu in
+            (g.0, λ s s0 st. let h = g.1 s s0 st in
+              (h.0, h.1, lin (h.2 & δ0) (reify atom) unfold follows in tt, lin (h.3 & δ0) (reify atom) unfold follows in tt))
+        last : (p : ℝ) → p ≡ from + X → Closes p y 𝟘
+        last p is =
+            (close_held y w f fa wv mw off,
+             (to_≡ (lin (of_≡ is & of_≡ x₁ & of_≡ (x₂ y)) (reify atom) unfold follows in tt), u₂ y, b₂))
+        middle : Follows V a ms from U' 𝟘 Closes
+        middle =
+            let e = ending V a ms 𝟘 U' 𝟘 (λ p z g. (p ≡ X) × (z ≡ y) × (g ≡ 𝟘)) go in
+            let h = from_there ms 𝟘 from U' 𝟘 in
+            moved V a a (≤_refl a) ms 𝟘 from U' 𝟘 (λ p z g. (p ≡ X) × (z ≡ y) × (g ≡ 𝟘)) Closes go
+              (subst (λ z. Closes (final ms from U' 𝟘).0 z (final ms from U' 𝟘).2) (sym (h.1 ∙ e.1))
+                (subst (λ z. Closes (final ms from U' 𝟘).0 y z) (sym (h.2 ∙ e.2))
+                  (last _ (to_≡ (lin (of_≡ h.0 & of_≡ e.0) (reify atom) unfold follows in tt)))))

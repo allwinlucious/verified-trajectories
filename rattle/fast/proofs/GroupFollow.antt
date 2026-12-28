@@ -1,0 +1,305 @@
+-- What a row does, against the floats that the check computes for it.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupFollow ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.GroupNeeded use nonneg_gap
+from Rattle.fast.crate.proofs.GroupBase use unlike
+from Rattle.fast.crate.proofs.GroupWay use Errors, Lengths, lengths, nonneg, shifted
+from Rattle.fast.crate.proofs.PlainBase use bits, both, plain, sizes, triangle, u
+from Rattle.fast.crate.proofs.PlainSide use times
+from Rattle.fast.specs.GroupRow use Amount, Stays, between, hold, hold-last, named, taken
+from Rattle.fast.specs.Plain use Lasts, Sizes
+from Rattle.fast.types use level-Row
+from Rattle.pairs.specs use Upto, part, power, size
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Which length is left
+
+abbrev pub Chosen : level-Row → ℕ → (left h k c held : Float) → Type 0
+Chosen q n left h k c held =
+    ((n ≡ 1) × (h ≡ q.h) × (k ≡ q.k) × (c ≡ left) × (held ≡ bits 0))
+    ⊎ (¬ (n ≡ 1)
+      × (((n ≡ 0) × (h ≡ left) × (k ≡ q.k) × (c ≡ bits 0) × (IsFinite held × (val held ≡ size (val q.p))))
+        ⊎ (¬ (n ≡ 0) × (h ≡ q.h) × (k ≡ left) × (c ≡ bits 0) × (IsFinite held × (val held ≡ size (val q.z))))))
+
+nothing : val (bits 0) ≡ 𝟘
+nothing = unfold val computes in refl
+
+-- The lengths of the row for the time s, if the float for the one that is left is off by at most d.
+pub record Fits (q : level-Row) (n : ℕ) (h k c held : Float) (s d : ℚ) : Type 0 where
+  pub eh : ℚ
+  pub ek : ℚ
+  pub ec : ℚ
+  pub near-h : size (hold q n s - val h) ≤ eh
+  pub near-k : size (hold-last q n s - val k) ≤ ek
+  pub near-c : size (between q n s - val c) ≤ ec
+  pub sum : eh + ek + ec ≤ d
+  pub peaks : size (val q.p) * eh + size (val q.z) * ek ≤ val held * d
+  pub h0 : 𝟘 ≤ hold q n s
+  pub k0 : 𝟘 ≤ hold-last q n s
+  pub c0 : 𝟘 ≤ between q n s
+  pub whole : s ≡ nat 2 * val q.p + hold q n s + (nat 2 * val q.z + hold-last q n s) + between q n s
+
+-- By the two tests that pick the length.
+Tested : level-Row → (left h k c held : Float) → ℕ → (s d : ℚ) → Type 0
+Tested q left h k c held n s d = 𝟘 ≤ s - taken q n → size (val left - (s - taken q n)) ≤ d → 𝟘 ≤ d → Fits q n h k c held s d
+
+self : (x d : ℚ) → d ≡ 𝟘 → size (x - x) ≤ d
+self x d is = both _ _ (lin is (reify atom) unfold follows in tt) (lin is (reify atom) unfold follows in tt)
+
+pub turned : (x y d : ℚ) → size (x - y) ≤ d → size (y - x) ≤ d
+turned x y d near = both _ _ (lin (near & sizes (x - y)) (reify atom) unfold follows in tt) (lin (near & sizes (x - y)) (reify atom) unfold follows in tt)
+
+pub chosen_fits : (q : level-Row) (n : ℕ) (left h k c held : Float) (s d : ℚ) → Lasts q.h → Lasts q.k → Chosen q n left h k c held
+    → 𝟘 ≤ s - taken q n → size (val left - (s - taken q n)) ≤ d → 𝟘 ≤ d → Fits q n h k c held s d
+chosen_fits q n left h k c held s d (_, H) (_, K) way rest near d0 = elim way [
+  | inl (one, hq, kq, cq, zero) ↦
+      let t1 : eqb n 1 ≡ true = ap (λ m. eqb m 1) one in
+      let name : named q n ≡ val q.h + val q.k = ap (λ t. cond t (val q.h + val q.k) (cond (eqb n 0) (val q.k) (val q.h))) t1 in
+      let a : hold q n s ≡ val q.h = ap (λ t. cond t (val q.h) (cond (eqb n 0) (s - taken q n) (val q.h))) t1 in
+      let b : hold-last q n s ≡ val q.k = ap (λ t. cond t (val q.k) (cond (eqb n 0) (val q.k) (s - taken q n))) t1 in
+      let e : between q n s ≡ s - taken q n = ap (λ t. cond t (s - taken q n) 𝟘) t1 in
+      record {
+        eh = 𝟘; ek = 𝟘; ec = d;
+        near-h = both _ _ (lin (a & ap val hq) (reify atom) unfold follows in tt) (lin (a & ap val hq) (reify atom) unfold follows in tt);
+        near-k = both _ _ (lin (b & ap val kq) (reify atom) unfold follows in tt) (lin (b & ap val kq) (reify atom) unfold follows in tt);
+        near-c = subst (λ x. size (x - val c) ≤ d) (sym e) (subst (λ x. size (s - taken q n - x) ≤ d) (sym (ap val cq)) (turned _ _ d near));
+        sum = lin d0 (reify atom) unfold follows in tt;
+        peaks = lin (multiple d (ap val zero ∙ nothing)) (reify atom) unfold follows in tt;
+        h0 = lin (a & H) (reify atom) unfold follows in tt;
+        k0 = lin (b & K) (reify atom) unfold follows in tt;
+        c0 = lin (e & rest) (reify atom) unfold follows in tt;
+        whole = lin (a & b & e & name) (reify atom) unfold follows in tt;
+      }
+  | inr (other, more) ↦
+      let t1 = unlike n 1 other in
+      let e : between q n s ≡ 𝟘 = ap (λ t. cond t (s - taken q n) 𝟘) t1 in
+      let a1 : hold q n s ≡ cond (eqb n 0) (s - taken q n) (val q.h) = ap (λ t. cond t (val q.h) (cond (eqb n 0) (s - taken q n) (val q.h))) t1 in
+      let b1 : hold-last q n s ≡ cond (eqb n 0) (val q.k) (s - taken q n) = ap (λ t. cond t (val q.k) (cond (eqb n 0) (val q.k) (s - taken q n))) t1 in
+      let name1 : named q n ≡ cond (eqb n 0) (val q.k) (val q.h) = ap (λ t. cond t (val q.h + val q.k) (cond (eqb n 0) (val q.k) (val q.h))) t1 in
+      elim more [
+        | inl (none, hq, kq, cq, (_, peak)) ↦
+            let t0 : eqb n 0 ≡ true = ap (λ m. eqb m 0) none in
+            let name : named q n ≡ val q.k = name1 ∙ ap (λ t. cond t (val q.k) (val q.h)) t0 in
+            let a : hold q n s ≡ s - taken q n = a1 ∙ ap (λ t. cond t (s - taken q n) (val q.h)) t0 in
+            let b : hold-last q n s ≡ val q.k = b1 ∙ ap (λ t. cond t (val q.k) (s - taken q n)) t0 in
+            record {
+              eh = d; ek = 𝟘; ec = 𝟘;
+              near-h = subst (λ x. size (x - val h) ≤ d) (sym a) (subst (λ x. size (s - taken q n - x) ≤ d) (sym (ap val hq)) (turned _ _ d near));
+              near-k = both _ _ (lin (b & ap val kq) (reify atom) unfold follows in tt) (lin (b & ap val kq) (reify atom) unfold follows in tt);
+              near-c = both _ _ (lin (e & ap val cq & nothing) (reify atom) unfold follows in tt) (lin (e & ap val cq & nothing) (reify atom) unfold follows in tt);
+              sum = lin d0 (reify atom) unfold follows in tt;
+              peaks = lin (multiple d peak) (reify atom) unfold follows in tt;
+              h0 = lin (a & rest) (reify atom) unfold follows in tt;
+              k0 = lin (b & K) (reify atom) unfold follows in tt;
+              c0 = lin e (reify atom) unfold follows in tt;
+              whole = lin (a & b & e & name) (reify atom) unfold follows in tt;
+            }
+        | inr (none, hq, kq, cq, (_, peak)) ↦
+            let t0 = unlike n 0 none in
+            let name : named q n ≡ val q.h = name1 ∙ ap (λ t. cond t (val q.k) (val q.h)) t0 in
+            let a : hold q n s ≡ val q.h = a1 ∙ ap (λ t. cond t (s - taken q n) (val q.h)) t0 in
+            let b : hold-last q n s ≡ s - taken q n = b1 ∙ ap (λ t. cond t (val q.k) (s - taken q n)) t0 in
+            record {
+              eh = 𝟘; ek = d; ec = 𝟘;
+              near-h = both _ _ (lin (a & ap val hq) (reify atom) unfold follows in tt) (lin (a & ap val hq) (reify atom) unfold follows in tt);
+              near-k = subst (λ x. size (x - val k) ≤ d) (sym b) (subst (λ x. size (s - taken q n - x) ≤ d) (sym (ap val kq)) (turned _ _ d near));
+              near-c = both _ _ (lin (e & ap val cq & nothing) (reify atom) unfold follows in tt) (lin (e & ap val cq & nothing) (reify atom) unfold follows in tt);
+              sum = lin d0 (reify atom) unfold follows in tt;
+              peaks = lin (multiple d peak) (reify atom) unfold follows in tt;
+              h0 = lin (a & H) (reify atom) unfold follows in tt;
+              k0 = lin (b & rest) (reify atom) unfold follows in tt;
+              c0 = lin e (reify atom) unfold follows in tt;
+              whole = lin (a & b & e & name) (reify atom) unfold follows in tt;
+            }
+      ]
+]
+
+-- ---- A speed
+
+-- One half with its hold off by at most e: what the speed m that was computed is off by.
+pub half_speed : (l p h H m e : ℚ) → size (H - h) ≤ e
+    → size (m - (l + p * (p + h))) ≤ u * size (l + p * (p + h)) + (nat 1 + part 52) * (u * size (p * (p + h)))
+    → size (l + p * (p + H) - m) ≤ (nat 2 + part 48) * (u * size m) + (nat 1 + part 48) * (u * size l) + size p * e
+half_speed l p h H m e off near =
+    let g = p * (p + h) in
+    let s1 = sizes (l + g) in
+    let s2 = sizes (m - (l + g)) in
+    let s3 = sizes m in
+    let s4 = sizes l in
+    let n1 = nonneg (l + g) in
+    let gain : size g ≤ size (l + g) + size l =
+      both _ _ (lin (s1 & s4) (reify atom) unfold follows in tt) (lin (s1 & s4) (reify atom) unfold follows in tt) in
+    let to-m : size (l + g) ≤ size m + size (m - (l + g)) =
+      both _ _ (lin (s2 & s3) (reify atom) unfold follows in tt) (lin (s2 & s3) (reify atom) unfold follows in tt) in
+    let err : size (m - (l + g)) ≤ (nat 2 + part 48) * (u * size m) + (nat 1 + part 48) * (u * size l) =
+      lin (near & gain & to-m & nonneg m & nonneg l) (reify atom) unfold follows in tt in
+    let held = times p (H - h) (size p) e (O.≤_refl ℚ_algebra _) off in
+    let facts = err & held & s2 & sizes (p * (H - h)) in
+    both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt)
+
+-- ---- Both speeds, their difference, and the way
+
+-- What the check computed, as numbers: the speeds m and n with their difference o, the lengths a, e and c, the way x with its error v, and
+-- the error d of the speeds. w is the whole time that the errors are counted in, hair ten units of it.
+pub record Computed (l r f p z h k c m n o a e x v d w hair held : ℚ) : Type 0 where
+  pub up : size (m - (l + p * (p + h))) ≤ u * size (l + p * (p + h)) + (nat 1 + part 52) * (u * size (p * (p + h)))
+  pub down : size (n - (r + z * (z + k))) ≤ u * size (r + z * (z + k)) + (nat 1 + part 52) * (u * size (z * (z + k)))
+  pub off : size (o - (m - n)) ≤ u * size (m - n)
+  pub first : size (a - (nat 2 * p + h)) ≤ u * size (nat 2 * p + h)
+  pub last : size (e - (nat 2 * z + k)) ≤ u * size (nat 2 * z + k)
+  pub doubt : size (d - (part 51 * (size m + size n) + hair * held)) ≤ nat 4 * (u * (part 51 * (size m + size n) + hair * held)) + part 1070
+  pub way :
+    size (x - ((m + l) * a + (n + r) * e + (m + n) * c + o * (nat 2 * e + c + nat 2 * f)))
+      ≤ nat 6 * (u * ((size m + size l) * size a + (size n + size r) * size e + (size m + size n) * c + size o * (nat 2 * size e + c + nat 2 * size f)))
+        + part 700
+  pub vague :
+    size (v - nat 2 * (part 46 * (size m + size n + (size l + size r)) + nat 3 * d) * w)
+      ≤ nat 8 * (u * (nat 2 * (part 46 * (size m + size n + (size l + size r)) + nat 3 * d) * w)) + part 800
+  pub hairs : size (hair - nat 10 * u * w) ≤ u * (nat 10 * u * w)
+  pub time : 𝟘 ≤ w
+  pub short : w ≤ power 110
+  pub peak : 𝟘 ≤ held
+
+-- The error of the two speeds together, with that of their difference.
+pub speeds_near : (l r f p z h k c m n o a e x v d w hair held H K eh ek g : ℚ) → Computed l r f p z h k c m n o a e x v d w hair held
+    → size (H - h) ≤ eh → size (K - k) ≤ ek → size p * eh + size z * ek ≤ held * g → g ≤ (19 // 2 + part 40) * (u * w)
+    → let M = l + p * (p + H) in
+      let N = r + z * (z + K) in
+      let D = d + part 51 * (size l + size r) + part 1060 in
+      let dm = (nat 2 + part 48) * (u * size m) + (nat 1 + part 48) * (u * size l) + size p * eh in
+      let dn = (nat 2 + part 48) * (u * size n) + (nat 1 + part 48) * (u * size r) + size z * ek in
+      (size (M - m) ≤ dm) × (size (N - n) ≤ dn) × (dm + dn ≤ D) × (size (M - N - o) ≤ D) × (size o ≤ (nat 1 + u) * (size m + size n))
+        × (dm ≤ d + nat 2 * (u * size l) + part 1069)
+speeds_near l r f p z h k c m n o a e x v d w hair held H K eh ek g y hs ks peaks top =
+    let up = half_speed l p h H m eh hs y.up in
+    let down = half_speed r z k K n ek ks y.down in
+    let M = l + p * (p + H) in
+    let N = r + z * (z + K) in
+    let long : 𝟘 ≤ hair - (19 // 2 + part 39) * (u * w) = lin (y.hairs & sizes (hair - nat 10 * u * w) & y.time) (reify atom) unfold follows in tt in
+    let product = y.peak ✕ long in
+    let less = y.peak ✕ nonneg_gap _ _ top in
+    let hw = y.peak ✕ y.time in
+    let small : size p * eh + size z * ek + nat 3 * (u * (size m + size n)) + part 46 * (u * (size m + size n)) ≤ d + part 1069 =
+      lin (y.doubt & sizes (d - (part 51 * (size m + size n) + hair * held)) & product & less & hw & peaks & nonneg m & nonneg n) (reify atom) unfold follows in tt in
+    let ek0 : 𝟘 ≤ ek = lin (nonneg (K - k) & ks) (reify atom) unfold follows in tt in
+    let gap : size (m - n) ≤ size m + size n =
+      both _ _ (lin (sizes m & sizes n) (reify atom) unfold follows in tt) (lin (sizes m & sizes n) (reify atom) unfold follows in tt) in
+    let sums = small & nonneg m & nonneg n & nonneg l & nonneg r in
+    let facts = sums & up & down & y.off & gap & sizes (M - m) & sizes (N - n) & sizes (o - (m - n)) in
+    (up, down, lin sums (reify atom) unfold follows in tt,
+      both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt),
+      both _ _ (lin (y.off & gap & sizes (o - (m - n)) & sizes (m - n)) (reify atom) unfold follows in tt)
+        (lin (y.off & gap & sizes (o - (m - n)) & sizes (m - n)) (reify atom) unfold follows in tt),
+      lin (small & nonneg z ✕ ek0 & nonneg m & nonneg n & nonneg l) (reify atom) unfold follows in tt)
+
+both-ends : (X x : ℚ) → size X ≤ size x + size (X - x)
+both-ends X x = both _ _ (lin (sizes x & sizes (X - x)) (reify atom) unfold follows in tt) (lin (sizes x & sizes (X - x)) (reify atom) unfold follows in tt)
+
+pub way_near : (l r f p z h k c m n o a e x v d w hair held H K C eh ek ec g W : ℚ) → Computed l r f p z h k c m n o a e x v d w hair held
+    → size (H - h) ≤ eh → size (K - k) ≤ ek → size (C - c) ≤ ec → eh + ek + ec ≤ g → size p * eh + size z * ek ≤ held * g → g ≤ (19 // 2 + part 40) * (u * w)
+    → 𝟘 ≤ c → 𝟘 ≤ C → W ≤ w + nat 6 * (u * w) → Lengths (nat 2 * p + H) (nat 2 * z + K) C f W
+    → let M = l + p * (p + H) in
+      let N = r + z * (z + K) in
+      size (x - ((M + l) * (nat 2 * p + H) + (N + r) * (nat 2 * z + K) + (M + N) * C + (M - N) * (nat 2 * (nat 2 * z + K) + C + nat 2 * f)))
+        + nat 8 * (u * size x) + nat 16 * (u * size v) + part 47 * ((size M + size N + (size l + size r)) * w) ≤ v + part 600
+way_near l r f p z h k c m n o a e x v d w hair held H K C eh ek ec g W y hs ks cs sum peaks top low C0 wide len =
+    let M = l + p * (p + H) in
+    let N = r + z * (z + K) in
+    let A = nat 2 * p + H in
+    let E = nat 2 * z + K in
+    let D = d + part 51 * (size l + size r) + part 1060 in
+    let P = size m + size n in
+    let Q = size l + size r in
+    let t = nat 14 * (u * w) in
+    let (up, down, two, gap, o-size, _) = speeds_near l r f p z h k c m n o a e x v d w hair held H K eh ek g y hs ks peaks top in
+    let eh0 : 𝟘 ≤ eh = lin (nonneg (H - h) & hs) (reify atom) unfold follows in tt in
+    let ek0 : 𝟘 ≤ ek = lin (nonneg (K - k) & ks) (reify atom) unfold follows in tt in
+    let ec0 : 𝟘 ≤ ec = lin (nonneg (C - c) & cs) (reify atom) unfold follows in tt in
+    let ea = eh + u * (size A + eh) in
+    let ee = ek + u * (size E + ek) in
+    let raw-a : size (nat 2 * p + h) ≤ size A + eh =
+      both _ _ (lin (sizes A & sizes (H - h) & hs) (reify atom) unfold follows in tt) (lin (sizes A & sizes (H - h) & hs) (reify atom) unfold follows in tt) in
+    let raw-e : size (nat 2 * z + k) ≤ size E + ek =
+      both _ _ (lin (sizes E & sizes (K - k) & ks) (reify atom) unfold follows in tt) (lin (sizes E & sizes (K - k) & ks) (reify atom) unfold follows in tt) in
+    let near-a : size (A - a) ≤ ea =
+      both _ _ (lin (raw-a & y.first & hs & sizes (H - h) & sizes (a - (nat 2 * p + h))) (reify atom) unfold follows in tt)
+        (lin (raw-a & y.first & hs & sizes (H - h) & sizes (a - (nat 2 * p + h))) (reify atom) unfold follows in tt) in
+    let near-e : size (E - e) ≤ ee =
+      both _ _ (lin (raw-e & y.last & ks & sizes (K - k) & sizes (e - (nat 2 * z + k))) (reify atom) unfold follows in tt)
+        (lin (raw-e & y.last & ks & sizes (K - k) & sizes (e - (nat 2 * z + k))) (reify atom) unfold follows in tt) in
+    let basic = len.first & len.last & wide & sum & top & eh0 & ek0 & ec0 & C0 & y.time in
+    let all : ea + ee + ec ≤ t = lin basic (reify atom) unfold follows in tt in
+    let errors : Errors M N A E C m n o a e c l r W D t = record {
+      dm = (nat 2 + part 48) * (u * size m) + (nat 1 + part 48) * (u * size l) + size p * eh;
+      dn = (nat 2 + part 48) * (u * size n) + (nat 1 + part 48) * (u * size r) + size z * ek;
+      ea = ea; ee = ee; ec = ec;
+      speed-m = up; speed-n = down; gap = gap; both-speeds = two; gap-size = o-size;
+      len-a = near-a; len-e = near-e; len-c = cs; together = all;
+    } in
+    let shift = shifted M N A E C m n o a e c l r f W D t errors len C0 in
+    -- The lengths as floats.
+    let a-size : size a ≤ size A + ea =
+      both _ _ (lin (near-a & sizes (A - a) & sizes A) (reify atom) unfold follows in tt) (lin (near-a & sizes (A - a) & sizes A) (reify atom) unfold follows in tt) in
+    let e-size : size e ≤ size E + ee =
+      both _ _ (lin (near-e & sizes (E - e) & sizes E) (reify atom) unfold follows in tt) (lin (near-e & sizes (E - e) & sizes E) (reify atom) unfold follows in tt) in
+    let c-size : c ≤ C + ec = lin (cs & sizes (C - c)) (reify atom) unfold follows in tt in
+    let words = a-size & e-size & c-size & basic & all & nonneg A & nonneg E in
+    let run = nat 2 * size e + c + nat 2 * size f in
+    let run0 : 𝟘 ≤ run = lin (nonneg e & nonneg f & low) (reify atom) unfold follows in tt in
+    let b1 : size a + c + run ≤ (nat 4 + part 40) * w = lin (len.up & words) (reify atom) unfold follows in tt in
+    let b2 : size e + c + run ≤ (nat 4 + part 40) * w = lin (len.down & words) (reify atom) unfold follows in tt in
+    let b3 : size a ≤ (nat 2 + part 40) * w = lin words (reify atom) unfold follows in tt in
+    let b4 : size e ≤ (nat 2 + part 40) * w = lin words (reify atom) unfold follows in tt in
+    let b5 : run ≤ (nat 4 + part 40) * w = lin (b1 & nonneg a & low) (reify atom) unfold follows in tt in
+    let P0 : 𝟘 ≤ P = lin (nonneg m & nonneg n) (reify atom) unfold follows in tt in
+    let Q0 : 𝟘 ≤ Q = lin (nonneg l & nonneg r) (reify atom) unfold follows in tt in
+    let most : (size m + size l) * size a + (size n + size r) * size e + P * c + size o * run ≤ (nat 4 + part 39) * (P * w) + (nat 2 + part 40) * (Q * w) =
+      lin (nonneg m ✕ nonneg_gap _ _ b1 & nonneg n ✕ nonneg_gap _ _ b2 & nonneg l ✕ nonneg_gap _ _ b3 & nonneg r ✕ nonneg_gap _ _ b4
+        & nonneg_gap _ _ o-size ✕ run0 & P0 ✕ nonneg_gap _ _ b5 & P0 ✕ y.time) (reify atom) unfold follows in tt in
+    let D0 : 𝟘 ≤ D = lin (nonneg (M - N - o) & gap) (reify atom) unfold follows in tt in
+    let far : D * W ≤ D * (w + nat 6 * (u * w)) = lin (D0 ✕ nonneg_gap _ _ wide) (reify atom) unfold follows in tt in
+    let least : nat 2 * (u * P) + u * Q ≤ D =
+      lin (two & nonneg p ✕ eh0 & nonneg z ✕ ek0 & P0 & Q0) (reify atom) unfold follows in tt in
+    let way = (m + l) * a + (n + r) * e + (m + n) * c + o * (nat 2 * e + c + nat 2 * f) in
+    let W' = (M + l) * A + (N + r) * E + (M + N) * C + (M - N) * (nat 2 * E + C + nat 2 * f) in
+    let run-size : size (nat 2 * e + c + nat 2 * f) ≤ run =
+      both _ _ (lin (sizes e & sizes f & low) (reify atom) unfold follows in tt) (lin (sizes e & sizes f & low) (reify atom) unfold follows in tt) in
+    let t1 = times (m + l) a (size m + size l) (size a) (triangle m l) (O.≤_refl ℚ_algebra _) in
+    let t2 = times (n + r) e (size n + size r) (size e) (triangle n r) (O.≤_refl ℚ_algebra _) in
+    let t3 = times (m + n) c P c (triangle m n) (lin (plain c low) (reify atom) unfold follows in tt) in
+    let t4 = times o (nat 2 * e + c + nat 2 * f) (size o) run (O.≤_refl ℚ_algebra _) run-size in
+    let ts = t1 & t2 & t3 & t4 & sizes ((m + l) * a) & sizes ((n + r) * e) & sizes ((m + n) * c) & sizes (o * (nat 2 * e + c + nat 2 * f)) & most in
+    let way-size : size way ≤ (nat 4 + part 39) * (P * w) + (nat 2 + part 40) * (Q * w) = both _ _ (lin ts (reify atom) unfold follows in tt) (lin ts (reify atom) unfold follows in tt) in
+    let x-size : size x ≤ (nat 4 + part 38) * (P * w) + (nat 2 + part 39) * (Q * w) + part 690 =
+      both _ _ (lin (y.way & most & way-size & sizes way & sizes (x - way) & P0 ✕ y.time & Q0 ✕ y.time) (reify atom) unfold follows in tt)
+        (lin (y.way & most & way-size & sizes way & sizes (x - way) & P0 ✕ y.time & Q0 ✕ y.time) (reify atom) unfold follows in tt) in
+    let v-low : neg v ≤ part 610 = lin (y.vague & sizes (nat 2 * (part 46 * (P + Q) + nat 3 * d) * w) & sizes (v - nat 2 * (part 46 * (P + Q) + nat 3 * d) * w) & D0 ✕ y.time & P0 ✕ y.time & Q0 ✕ y.time & y.time & y.short) (reify atom) unfold follows in tt in
+    let v-size : size v ≤ v + part 609 = both _ _ (lin v-low (reify atom) unfold follows in tt) (lin v-low (reify atom) unfold follows in tt) in
+    let ends : size M + size N ≤ P + D = lin (up & down & two & sizes (M - m) & sizes (N - n) & both-ends M m & both-ends N n) (reify atom) unfold follows in tt in
+    let main : size (W' - way) + size (x - way) + nat 8 * (u * size x) + nat 16 * (u * size v) + part 47 * ((size M + size N + Q) * w) ≤ v + part 600 =
+      lin (nonneg_gap _ _ ends ✕ y.time & x-size & v-size & shift & y.way & most & far & y.vague & sizes (v - nat 2 * (part 46 * (P + Q) + nat 3 * d) * w)
+        & P0 ✕ y.time & Q0 ✕ y.time & D0 ✕ y.time & nonneg_gap _ _ least ✕ y.time & y.time & y.short) (reify atom) unfold follows in tt in
+    let end : size (x - W') ≤ size (W' - way) + size (x - way) =
+      both _ _ (lin (sizes (W' - way) & sizes (x - way)) (reify atom) unfold follows in tt) (lin (sizes (W' - way) & sizes (x - way)) (reify atom) unfold follows in tt) in
+    lin (main & end) (reify atom) unfold follows in tt
+
+-- The speed that is tested against the limit: t for m and its error d, y for the limit v.
+pub reaches : (M m d l v t y e : ℚ) → size (M - m) ≤ e → e ≤ d + nat 2 * (u * size l) + part 1069 → size (t - (m + d)) ≤ u * size (m + d)
+    → size (y - v * (nat 1 + part 45)) ≤ u * size (v * (nat 1 + part 45)) + part 1075 → 𝟘 ≤ v → t ≤ y
+    → M ≤ (nat 1 + part 44) * v + part 51 * size l + part 1060
+reaches M m d l v t y e speed most sum limit v0 is =
+    let bound = plain (v * (nat 1 + part 45)) (lin v0 (reify atom) unfold follows in tt) in
+    let facts = speed & most & sum & limit & bound & is & v0 & nonneg l & sizes (M - m) & sizes (t - (m + d)) & sizes (y - v * (nat 1 + part 45)) in
+    elim (≤_dec 𝟘 (m + d)) [
+      | inl up ↦ lin (facts & plain (m + d) up) (reify atom) unfold follows in tt
+      | inr down ↦ lin (facts & down) (reify atom) unfold follows in tt
+    ]

@@ -1,0 +1,232 @@
+-- What a joint of a group may take besides the motions to its target: the short motions, which are over or end elsewhere.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupShort ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from native.Bool use eqb-eq-true_iff
+from native.Rat.Dec use T
+from native.Rat use leb→≤, ≤→leb
+from Rattle.fast.crate.needs use
+    group-certify-gone-clear-requires-goal,
+    group-certify-returns-clause-bound-goal,
+    group-certify-single_gone-clear-requires-goal,
+    group-next-gone-requires-goal,
+    group-next-returns-clause-skips-goal
+from Rattle.fast.crate.proofs.Check use jerk_pos
+from Rattle.fast.crate.proofs.PlainGroup use ok-injective, subst2
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.GroupJoint use ok_err, quickest_least, ramp_opened, seen_held
+from Rattle.fast.crate.proofs.GroupWaitsYes use sooner
+from Rattle.fast.crate.proofs.PlainBase use sizes
+from Rattle.fast.specs use Awaits, Drives, Fair, Fresh, Is-late, Is-ramp, Knows, Not-before, Paced-at, Paced-by, Reads, Rounds, Skips, Spans, Task-of
+from Rattle.fast.specs.Clause use Ask, places, Soonest
+from Rattle.fast.specs.Group use After, Can, Ends-by, Is-time, May, Short, Single, Turned, Wants
+from Rattle.fast.specs.One use Counted, Found, Holds, Located, Opened, part, Quickest, Seen, Sees, side, Side-of, Sound, Timed
+from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View, one_check-Stretch
+from Rattle.pairs.specs use exact, Normal, Pair, power, size
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Decide use less_by
+use Rattle.ramps.specs as R
+from RattleFloats.Ieee use binary64, Float
+from RattleIeee.Bits use of_bits
+from Rattle.position_jerk_general.specs.Motion use Motion
+from RattleFloats.Proofs.Fractions use //_pos
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat-add, rat-mul, rat-sub, rat_mono, ≤_refl
+use RattleFloats.Solve.Rat as QR
+from RattleFloats.Value use val
+from reals.Rational.Rat use computes
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, cond, eqb, Err, None, Ok, Option, Result, Some, not, true, false, ℕ, ◌||◌, ◌≡◌, ◌≢◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, inv, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, not-≤_of_<, rat-pos, ≤_of_<
+from reals.Field.Strict use inv-pos
+from reals.Rational.Rat use ℚ, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use leb
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+use reals.Solver.Order as O
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- The short motions
+
+abbrev zero : Float
+zero = of_bits binary64 0
+
+zero-is : val zero ≡ Q.𝟘
+zero-is = unfold val computes in refl
+
+-- The shortest motion of all to the target's speed is not shorter than what no such motion is shorter than.
+turned_later : (q : Ask) (T X : ℝ) → Soonest q T → Turned X q → T ≤ real q.j * X
+turned_later q T X soonest (x, u, P, motion, (at-speed, _), _, _) =
+    soonest x X (subst (λ u. Motion x (real q.u) (real q.b) u (real q.f) (real q.v) (real q.a) (real q.j) X) at-speed motion)
+
+-- Nor is a single ramp shorter than the change of the acceleration, in any direction.
+change_low : (q : Ask) (down back : Bool) → let σ = side q down back in real σ.b - real σ.f ≤ abs (real q.f - real q.b)
+change_low q down back =
+    let y = real q.f - real q.b in
+    let σ = side q down back in
+    let (a, b) = of_abs_le y (abs y) (≤_refl (abs y)) in
+    let facts = a & b & of_≡ (rat-sub q.f q.b) & of_≡ (rat-sub σ.b σ.f) in
+    elim (go down back) [
+      | inl is ↦ lin (facts & of_≡ (ap real is)) (reify atom) unfold follows in tt
+      | inr is ↦ lin (facts & of_≡ (ap real is) & of_≡ (rat-sub q.b q.f)) (reify atom) unfold follows in tt
+    ]
+  where
+    go : (down back : Bool) → let σ = side q down back in (σ.b ⊟ σ.f ≡ q.f ⊟ q.b) ⊎ (σ.b ⊟ σ.f ≡ q.b ⊟ q.f)
+    go false false = inr refl
+    go true false = inl (QR.ring (reify QR.atom) unfold QR.alike in tt)
+    go false true = inr (QR.ring (reify QR.atom) unfold QR.alike in tt)
+    go true true = inl (QR.ring (reify QR.atom) unfold QR.alike in tt)
+
+at_zero : Is-late zero
+at_zero = (tt, unfold val computes in tt)
+
+-- A motion that is over before 0 is none.
+none_before : (q : Ask) → Sound q → (X : ℝ) → 𝟘 ≤ X → real q.j * X < real (((1 // 1) ⊟ part 50) ⊠ val zero) → ⊥
+none_before q sound X X0 over =
+    let j1 : 𝟘 ≤ real q.j = lin (jerk_pos q sound) (reify atom) unfold follows in tt in
+    let none : ((1 // 1) ⊟ part 50) ⊠ val zero ≡ Q.𝟘 = QR.lin (zero-is) (reify QR.atom) unfold QR.follows in tt in
+    not-≤_of_< _ _ over (lin (j1 ✕ X0 & of_≡ (ap real none)) (reify atom) unfold follows in tt)
+
+span_up : (t span : Float) (q : Ask) → Sound q → Is-time t → Spans q t span → Is-late span
+span_up t span q sound (_, t0, _) (S, near) =
+    let j0 : Q.𝟘 ≼ q.j = QR.lin sound.2.0 (reify QR.atom) unfold QR.follows in tt in
+    let x0 : Q.𝟘 ≼ val t ⊠ q.j = QR.lin (QR.◌✕◌ t0 j0) (reify QR.atom) unfold QR.follows in tt in
+    (S, QR.lin (QR.◌&◌ (QR.◌&◌ x0 near) (QR.◌&◌ (same_size (val span ⊟ val t ⊠ q.j)) (sizes (val span ⊟ val t ⊠ q.j)))) (reify QR.atom) unfold QR.follows in tt)
+
+-- One that is over before the span is before the time t.
+gone_before : (t span : Float) (q : Ask) → Sound q → Is-time t → Fair t → Spans q t span → Q.𝟘 ≼ val span → (X : ℝ) → 𝟘 ≤ X
+    → real q.j * X < real (((1 // 1) ⊟ part 50) ⊠ val span) → After t X → ⊥
+gone_before t span q sound time fair spans up X X0 over after =
+    elim (≤_dec (val span) Q.𝟘) [
+      | inl low ↦
+          let j1 : 𝟘 ≤ real q.j = lin (jerk_pos q sound) (reify atom) unfold follows in tt in
+          let less : ((1 // 1) ⊟ part 50) ⊠ val span ≼ Q.𝟘 = QR.lin (QR.◌&◌ low up) (reify QR.atom) unfold QR.follows in tt in
+          not-≤_of_< _ _ over (lin (j1 ✕ X0 & rat_mono _ _ less) (reify atom) unfold follows in tt)
+      | inr some ↦ not-≤_of_< _ _ over (≤_of_< _ _ (sooner t span q X (QR.lin sound.2.0 (reify QR.atom) unfold QR.follows in tt) time fair spans some X0 after))
+    ]
+
+-- The time of a short motion is not below 0.
+short_nonneg : (q : Ask) (X : ℝ) → Short X q → 𝟘 ≤ X
+short_nonneg q X (inl (_, _, _, motion, _, _, _)) = motion.3
+short_nonneg q X (inr (_, _, _, motion, _, _, _)) = motion.3
+
+mod _ (q : Ask) (v : level-View) (t : Pair) (r : Float) (rounds : Rounds q v t r) where
+
+  opened_bound : Opened q v t → ((X : ℝ) → Single X q → ⊥) → Not-before q r
+  opened_bound (T, counted, soonest) single = (rounds.0, λ X may. elim may [
+      | inl can ↦ rounds.1 T X counted (soonest (real q.d) X can)
+      | inr (inl ramp) ↦ absurd (single X ramp)
+      | inr (inr turned) ↦ rounds.1 T X counted (turned_later q T X soonest turned)
+    ])
+
+  timed_bound : Sound q → Timed q v t → ((X : ℝ) → Short X q → ⊥) → Not-before q r
+  timed_bound sound (T, counted, quickest) short = (rounds.0, λ X may. elim may [
+      | inl can ↦ rounds.1 T X counted (quickest_least q sound T X quickest can)
+      | inr brief ↦ absurd (short X brief)
+    ])
+
+-- ---- The goals
+
+pub group-certify-returns-clause-bound {𝓁} : group-certify-returns-clause-bound-goal {𝓁}
+group-certify-returns-clause-bound k t q is ((o, sound, holds, sees), locates) =
+    let why : k.args.k.old.at.why ≡ 0 = omega only (k.if-why-ne0.is) in
+    let clear : k.if-ramp.clear ≡ true = grind_qf only (k.if-not-clear.is) in
+    let v = k.args.k.old.v in
+    let at = k.args.k.old.at in
+    let located = locates why in
+    let pair = k.in-Some-found.field-0 in
+    let known : (Opened q v pair ⊎ (Timed q v pair × (at.ends ≡ 0))) × (k.ramp.result ≡ true → Is-ramp v pair) = elim k.if-ramp-2.branch [
+      | inl way ↦
+          let same = some-injective _ _ (sym way.found-is ∙ k.in-Some-found.is) in
+          let ends : at.ends ≡ 2 = (eqb-eq-true_iff at.ends 2).0 (sym k.ramp.is ∙ way.if-ramp-2.is) in
+          let exactly = subst (Is-ramp v) same way.ramp_time.ensures.ramp in
+          (inl (ramp_opened q v at pair sees located ends exactly), λ _. exactly)
+      | inr way ↦
+          let never = λ (yes : k.ramp.result ≡ true). absurd (false≢true (sym way.if-ramp-2.is ∙ yes)) in
+          elim way.if-ends-ne0-else-ramp.branch [
+            | inl one ↦ (inl (one.ends-found.ensures.first pair (sym (way.found-is ∙ one.found-is) ∙ k.in-Some-found.is) o q sound holds sees located one.if-ends-ne0-else-ramp.is), never)
+            | inr one ↦
+                let zero : at.ends ≡ 0 = omega only (one.if-ends-ne0-else-ramp.is) in
+                elim one.match-least.branch [
+                  | inl two ↦ (inr (one.least.ensures.least pair (two.in-Some.is ∙ sym two.found-is ∙ sym one.found-is ∙ sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees located zero, zero), never)
+                  | inr two ↦ (inr (two.least-found.ensures.least pair (sym two.found-is ∙ sym one.found-is ∙ sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees located zero, zero), never)
+                ]
+          ]
+    ] in
+    elim k.match-one_ramp.branch [
+      | inr way ↦ absurd (ok_err t _ (sym is ∙ way.value-is))
+      | inl way ↦
+          let r = way.in-Some-one_ramp.field-0 in
+          subst (Not-before q) (ok-injective (sym way.value-is ∙ is)) (elim k.if-ramp-3.branch [
+            | inl one ↦
+                let ends : at.ends ≡ 2 = (eqb-eq-true_iff at.ends 2).0 (sym k.ramp.is ∙ one.if-ramp-3.is) in
+                let (late, after) = one.one_ramp.ensures.alone r (sym one.value-is ∙ way.in-Some-one_ramp.is) o q sound holds sees in
+                (late, λ X may. after X (elim may [
+                  | inl can ↦ (located.3 ends).1 (real q.d) X can
+                  | inr (inl (_, _, _, _, lasts, _, _)) ↦ lin (change_low q v.down v.back & of_≡ lasts) (reify atom) unfold follows in tt
+                  | inr (inr turned) ↦ turned_later q _ X (located.3 ends).1 turned
+                ]))
+            | inr one ↦
+                let rounds = one.seconds.ensures.rounds r (sym one.value-is ∙ way.in-Some-one_ramp.is) o q sound holds sees in
+                elim known.0 [
+                  | inl opened ↦ opened_bound q v pair r rounds opened (λ X ramp. elim k.if-ramp.branch [
+                      | inl two ↦ absurd (false≢true (sym one.if-ramp-3.is ∙ two.if-ramp.is))
+                      | inr two ↦ elim two.if-ends-ne0.branch [
+                          | inl three ↦ none_before q sound X (short_nonneg q X (inl ramp)) (three.single_gone-clear.ensures.gone (sym (two.clear-is ∙ three.clear-is) ∙ clear) at_zero o q sound holds X ramp)
+                          | inr three ↦ none_before q sound X (short_nonneg q X (inl ramp)) (three.gone-clear.ensures.gone (sym (two.clear-is ∙ three.clear-is) ∙ clear) at_zero o q sound holds X (inl ramp))
+                        ]
+                    ])
+                  | inr (timed, zero) ↦ timed_bound q v pair r rounds sound timed (λ X brief. elim k.if-ramp.branch [
+                      | inl two ↦ absurd (false≢true (sym one.if-ramp-3.is ∙ two.if-ramp.is))
+                      | inr two ↦ elim two.if-ends-ne0.branch [
+                          | inl three ↦ absurd (three.if-ends-ne0.is zero)
+                          | inr three ↦ none_before q sound X (short_nonneg q X brief) (three.gone-clear.ensures.gone (sym (two.clear-is ∙ three.clear-is) ∙ clear) at_zero o q sound holds X brief)
+                        ]
+                    ])
+                ]
+          ])
+    ]
+
+pub group-certify-gone-clear-requires {𝓁} : group-certify-gone-clear-requires-goal {𝓁}
+group-certify-gone-clear-requires k = seen_held k.args.k.old k.requires
+
+pub group-certify-single_gone-clear-requires {𝓁} : group-certify-single_gone-clear-requires-goal {𝓁}
+group-certify-single_gone-clear-requires k = seen_held k.args.k.old k.requires
+
+pub group-next-gone-requires {𝓁} : group-next-gone-requires-goal {𝓁}
+group-next-gone-requires k = seen_held k.args.k.old k.requires
+
+pub group-next-returns-clause-skips {𝓁} : group-next-returns-clause-skips-goal {𝓁}
+group-next-returns-clause-skips k t q is (o, sound, holds, _) time fair spans =
+    let v = k.in-Some.field-0.0 in
+    let at = k.in-Some.field-0.1 in
+    let why : at.why ≡ 0 = grind only (k.if-why-ends.is) in
+    let ends : at.ends ≡ 0 = grind only (k.if-why-ends.is) in
+    let sees = k.past_wait-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+    let (ordered, bounds, first) = k.past_wait-v.ensures.awaits k.in-Some.field-0 k.in-Some.is o q k.args.time sound holds time fair spans why in
+    let pair = k.in-Some-found.field-0 in
+    let found : Found q v at pair = elim k.if-is_none.branch [
+      | inl way ↦ way.later_least-found-then-is_none.ensures.found pair (sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees ordered bounds
+      | inr way ↦ k.later_least-found.ensures.found pair (sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees ordered bounds
+    ] in
+    let (T, p, h, z, l, c, counted, rowed, within, hits) = found in
+    elim k.match-seconds.branch [
+      | inr way ↦ absurd (ok_err t _ (sym is ∙ way.value-is))
+      | inl way ↦
+          let r = way.in-Some-seconds.field-0 in
+          let (late, after) = k.seconds.ensures.rounds r way.in-Some-seconds.is o q sound holds sees in
+          subst (λ t. Is-late t × Skips q k.args.time t) (ok-injective (sym way.value-is ∙ is))
+            (late, λ X may past. elim may [
+              | inl can ↦ after T X counted (first T p h z l c rowed within hits X can past)
+              | inr brief ↦
+                  let X0 = short_nonneg q X brief in
+                  let over = k.gone.ensures.gone (grind_qf only (k.if-not-gone.is)) (span_up k.args.time k.args.span q sound time spans) o q sound holds X brief in
+                  absurd (gone_before k.args.time k.args.span q sound time fair spans (span_up k.args.time k.args.span q sound time spans).1 X X0 over past)
+            ])
+    ]

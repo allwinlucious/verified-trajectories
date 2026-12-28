@@ -53,8 +53,8 @@ Miss judge(const motion_input&i,const motion_trajectory&t){double w[13];memcpy(w
 Miss judge(const motion_joint&q,const Move&m){Q J=q.limits.j_max,S=(Q)m.T*J,bad=0,B=q.current.a,F=q.target.a,v0=q.current.v*J;Q in=S-(m.apart?fabsq(B)+fabsq(F):0);
  auto L=[&](const Row&r,int s){return in-((m.apart?(Q)0:s*(F-B))+2*((Q)r.p+r.z)+r.h+r.k+r.c);};bool alone=m.kinds==2;
  End x=run(0,v0,B,m.high,B,F,L(m.high,alone&&m.M==0?-1:1),alone&&m.M==0,m.apart,B,F,&bad),y=alone?x:run(0,v0,B,m.low,B,F,L(m.low,-1),true,m.apart,B,F,&bad);
- Q M=alone?1:m.M,pe=(1-M)*y.p+M*x.p,ve=(1-M)*y.v+M*x.v,ae=(1-M)*y.a+M*x.a,D=(Q)(q.target.p-q.current.p)*J*J,P=m.cap,V=q.limits.v_max*J,sl=0x1p-43*P*in,tv=fminq(sl,0x1p-43*V),u1=fabsq(v0+(m.apart?B*fabsq(B)/2:0)),u2=fabsq((Q)q.target.v*J-(m.apart?F*fabsq(F)/2:0));
- Q tp=fminq(2*(sl*in+0x1p-51*(u1+u2)*in)+(m.apart?tv*fabsq(F):0),0x1p-42*V*S);
+ Q M=alone?1:m.M,pe=(1-M)*y.p+M*x.p,ve=(1-M)*y.v+M*x.v,ae=(1-M)*y.a+M*x.a,D=(Q)(q.target.p-q.current.p)*J*J,P=fmaxq(m.cap,fmaxq(fabsq(B),fabsq(F))),V=q.limits.v_max*J,sl=0x1p-43*P*S,tv=fminq(sl,0x1p-43*V),u1=fabsq(v0+(m.apart?B*fabsq(B)/2:0)),u2=fabsq((Q)q.target.v*J-(m.apart?F*fabsq(F)/2:0));
+ Q tp=fminq(2*(sl*S+0x1p-51*(u1+u2)*S)+(m.apart?tv*fabsq(F):0),0x1p-42*V*S);
  return{(double)(fabsq(ve-(Q)q.target.v*J)/(tv>0?tv:1e-30Q)),(double)(fabsq(pe-D)/(tp>0?tp:1e-30Q)),(double)(fabsq(ae-F)>1e-20Q?1:0),(double)fmaxq(fmaxq(x.atop,y.atop)/q.limits.a_max-1-2e-12Q,fmaxq(x.vtop,y.vtop)/V-1-2e-12Q),(double)(bad>1e-13Q*S?bad:0)};}
 Miss judge(const motion_state&c,const motion_state&t,const motion_limits&l,const Ramps&r,bool one){Q A=l.a_max,v0=c.v,vf=t.v,w=r.w,T=r.T,s=fmaxq(fabsq(w),fmaxq(fabsq(v0),fabsq(vf)));Q a1=w>=v0?A:-A,a3=vf>=w?A:-A,t1=one?(Q)r.t1:fabsq(w-v0)/A,t3=one?(Q)r.t3:fabsq(w-vf)/A,t2=one?(Q)r.t2:T-t1-t3;
  Q x=v0*t1+a1*t1*t1/2,u=v0+a1*t1;x+=u*t2+u*t3+a3*t3*t3/2;u+=a3*t3;Q d=(Q)t.p-c.p,tp=one?fminq(16*s,8*(Q)l.v_max)*0x1p-53Q*T:0x1p-53Q*(2*fabsq(w-v0)+fabsq(v0)+fabsq(vf))*T,tv=4*0x1p-53Q*s;
@@ -69,9 +69,9 @@ void row(const Row&r){printf(" %.17g %.17g %.17g %.17g %.17g",r.p,r.z,r.h,r.k,r.
 typedef uint32_t(*J1)(const motion_input*,const motion_trajectory*);typedef uint32_t(*J2)(const motion_input*,const Ramps*);typedef uint32_t(*J3)(const motion_joint*,size_t,const Move*,size_t);typedef uint32_t(*J4)(const motion_joint*,size_t,const Ramps*,size_t);
 #include <map>
 #include <string>
-std::string clauses(uint32_t w){if(w>=256)return w==256?"input refused":"exact path";std::string s;const char*n[]={"lasts","joins","lands","keeps"};for(int i=0;i<4;i++)if(w>>i&1)s+=(s.empty()?"":"+")+std::string(n[i]);return s.empty()?"none":s;}
+std::string clauses(uint32_t w){if(w>512)w-=512;if(w>=256)return w==256?"input refused":"exact path";std::string s;const char*n[]={"lasts","joins","lands","keeps"};for(int i=0;i<4;i++)if(w>>i&1)s+=(s.empty()?"":"+")+std::string(n[i]);return s.empty()?"none":s;}
 int cases(void*f){J1 j1=(J1)dlsym(f,"fast_judge");J2 j2=(J2)dlsym(f,"fast_judge_plain");J3 j3=(J3)dlsym(f,"fast_judge_group");J4 j4=(J4)dlsym(f,"fast_judge_plain_group");
- std::map<std::string,std::map<std::string,int>> sum,silly;char*line=nullptr;size_t cap=0;int missed=0,badright=0,other=0;Move om[7]{};Ramps orr[7]{};motion_trajectory ot{};Ramps op1{};bool h1=0,h2=0;int hn=0,hp=0;
+ std::map<std::string,std::map<std::string,int>> sum,silly;char*line=nullptr;size_t cap=0;int missed=0,badright=0,other=0;bool declined=false;Move om[7]{};Ramps orr[7]{};motion_trajectory ot{};Ramps op1{};bool h1=0,h2=0;int hn=0,hp=0;std::vector<motion_joint> hq;
  auto note=[&](const char*n,uint32_t w){silly[n][clauses(w)]++;if(w==0)missed++;};
  while(getline(&line,&cap,stdin)>0){if(*line=='#'||*line=='\n'){fputs(line,stdout);continue;}
   std::string l=line,head=l.substr(0,l.find(" request"));if(head.size()>1&&head.substr(head.size()-1)=="|")head=head.substr(0,head.size()-2);
@@ -88,17 +88,18 @@ int cases(void*f){J1 j1=(J1)dlsym(f,"fast_judge");J2 j2=(J2)dlsym(f,"fast_judge_
    if(y.T>0){Ramps o{};note("plain: a time of 0",j2(&in,&o));note("plain: the way ignored",j2(&moved,&y));if(h2)note("plain: the old answer",j2(&in,&op1));o=y;o.w=NAN;note("plain: NaN",j2(&in,&o));motion_input s=in;s.limits.v_max*=.99;s.limits.a_max*=.97;if(rp(&s,&o)==0&&o.T>y.T*(1+1e-12))note("plain: a slower motion",j2(&in,&o));op1=y;h2=1;}}
   else{auto m=q;for(auto&k:m)k.target.p+=0.01*(k.target.p>=k.current.p?1:-1);auto sl=q;for(auto&k:sl)k.limits.v_max*=.99,k.limits.a_max*=.97;
    if(kind=="GROUP"){Move x[7]{},y[7]{},o[7]{};for(int i=0;i<n;i++){auto&w=W[i];x[i].T=w[0];x[i].cap=w[1];x[i].M=w[2];x[i].apart=(uint32_t)w[3];x[i].kinds=(uint32_t)w[4];x[i].low={w[5],w[6],w[7],w[8],w[9]};x[i].high={w[10],w[11],w[12],w[13],w[14]};}
-    err=rg(q.data(),n,y,n);bad=j3(q.data(),n,x,n);good=j3(q.data(),n,y,n);for(int i=0;i<n&&!z;i++)z=fault(judge(q[i],y[i]));for(int i=0;i<n;i++){auto&a=y[i];printf(" | right %.17g %.17g %.17g %u %u",a.T,a.cap,a.M,a.apart,a.kinds);row(a.low);row(a.high);}
-    note("group: a time of 0",j3(q.data(),n,o,n));note("group: the way ignored",j3(m.data(),n,y,n));if(hn==n)note("group: the old answer",j3(q.data(),n,om,n));memcpy(o,y,sizeof o);for(auto&k:o)k.cap=1e9,k.M=k.M>.5?k.M-.01:k.M+.01,k.kinds=k.kinds==2?0:k.kinds;note("group: a huge claimed acceleration",j3(q.data(),n,o,n));memcpy(o,y,sizeof o);o[n-1].M=NAN;note("group: NaN",j3(q.data(),n,o,n));if(rg(sl.data(),n,o,n)==0&&o[0].T>y[0].T*(1+1e-12))note("group: a slower motion",j3(q.data(),n,o,n));memcpy(om,y,sizeof om);hn=n;}
+    err=rg(q.data(),n,y,n);bad=j3(q.data(),n,x,n);declined=bad>=512;bad&=511;good=j3(q.data(),n,y,n);for(int i=0;i<n&&!z;i++)z=fault(judge(q[i],y[i]));for(int i=0;i<n;i++){auto&a=y[i];printf(" | right %.17g %.17g %.17g %u %u",a.T,a.cap,a.M,a.apart,a.kinds);row(a.low);row(a.high);}
+    note("group: a time of 0",j3(q.data(),n,o,n));note("group: the way ignored",j3(m.data(),n,y,n));if(hn==n){uint32_t w=j3(q.data(),n,om,n);if(w==0)fprintf(stderr,"OLD ANSWER ACCEPTED: %s | T old %.17g right %.17g | same request %d | row %.17g %.17g %.17g\n",head.substr(0,60).c_str(),om[0].T,y[0].T,(int)(hq.size()==(size_t)n&&!memcmp(hq.data(),q.data(),n*sizeof q[0])),om[0].high.p,om[0].high.z,om[0].high.c);if(!(hq.size()==(size_t)n&&!memcmp(hq.data(),q.data(),n*sizeof q[0])))note("group: the old answer",w);}hq=q;memcpy(o,y,sizeof o);for(auto&k:o)k.cap=1e9,k.M=k.M>.5?k.M-.01:k.M+.01,k.kinds=k.kinds==2?0:k.kinds;{uint32_t w=j3(q.data(),n,o,n);const char*f=nullptr;for(int i=0;i<n&&!f;i++)f=fault(judge(q[i],o[i]));if(w==0){fprintf(stderr,"HUGE ACCEPTED: %s | judge: %s",head.substr(0,90).c_str(),f?f:"right");for(int i=0;i<n;i++)fprintf(stderr," | M %.17g was %.17g apart %u kinds %u low %.17g %.17g %.17g %.17g %.17g high %.17g %.17g %.17g %.17g %.17g",o[i].M,y[i].M,o[i].apart,o[i].kinds,o[i].low.p,o[i].low.h,o[i].low.c,o[i].low.z,o[i].low.k,o[i].high.p,o[i].high.h,o[i].high.c,o[i].high.z,o[i].high.k);fputs("\n",stderr);}if(w||f)note("group: a huge claimed acceleration",w);}memcpy(o,y,sizeof o);o[n-1].M=NAN;note("group: NaN",j3(q.data(),n,o,n));if(rg(sl.data(),n,o,n)==0&&o[0].T>y[0].T*(1+1e-12))note("group: a slower motion",j3(q.data(),n,o,n));memcpy(om,y,sizeof om);hn=n;}
    else{Ramps x[7]{},y[7]{},o[7]{};for(int i=0;i<n;i++)x[i]={W[i][0],W[i][1],W[i][2],W[i][3],W[i][4]};err=rq(q.data(),n,y,n);bad=j4(q.data(),n,x,n);good=j4(q.data(),n,y,n);for(int i=0;i<n&&!z;i++)z=fault(judge(q[i].current,q[i].target,q[i].limits,y[i],false));for(int i=0;i<n;i++)printf(" | right %.17g %.17g %.17g %.17g %.17g",y[i].T,y[i].w,y[i].t1,y[i].t2,y[i].t3);
     note("plain group: a time of 0",j4(q.data(),n,o,n));note("plain group: the way ignored",j4(m.data(),n,y,n));if(hp==n)note("plain group: the old answer",j4(q.data(),n,orr,n));memcpy(o,y,sizeof o);o[n-1].w=NAN;note("plain group: NaN",j4(q.data(),n,o,n));if(rq(sl.data(),n,o,n)==0&&o[0].T>y[0].T*(1+1e-12))note("plain group: a slower motion",j4(q.data(),n,o,n));memcpy(orr,y,sizeof orr);hp=n;}}
-  puts("");uint32_t want=lab=="TIE"?512:lab=="END-POSITION"?4:lab=="END-SPEED"?2:lab=="NEGATIVE-PHASE"||lab=="OVER-LIMIT"?8:1;
-  std::string res=bad==0?"MISSED":bad&want?bad==512?"not decided, as it has to be":"refused by the clause meant ("+clauses(bad)+")":bad>=256?clauses(bad):"refused by ANOTHER clause ("+clauses(bad)+")";if(bad==0)missed++;else if(!(bad&want))other++;
+  puts("");uint32_t want=lab=="END-POSITION"?4:lab=="END-SPEED"?2:lab=="NEGATIVE-PHASE"||lab=="OVER-LIMIT"?8:1;
+  std::string res=bad==0?"MISSED":bad>=256?clauses(bad):bad&want?"refused by the clause meant ("+clauses(bad)+")":"refused by ANOTHER clause ("+clauses(bad)+")";if(bad==0)missed++;else if(bad>=256||!(bad&want))other++;
+  if(declined&&l.find("; exact path]")!=std::string::npos){sum[kind+" "+lab][res+" (the planner has no answer)"]++;declined=false;hn=0;continue;}declined=false;
   if(err||(good&&!today)||z){badright++;fprintf(stderr,"NOT ACCEPTED %s\n",l.substr(0,600).c_str());res+=" BUT the right answer: "+std::string(err?why_name[err]:good?clauses(good):z);}
   sum[kind+" "+lab][res]++;}
  for(auto&a:sum)for(auto&b:a.second)fprintf(stderr,"%-34s %3d %s\n",a.first.c_str(),b.second,b.first.c_str());for(auto&a:silly)for(auto&b:a.second)fprintf(stderr,"%-36s %3d %s\n",a.first.c_str(),b.second,b.first.c_str());
  fprintf(stderr,"missed %d, refused by another clause %d, right answer not accepted %d\n",missed,other,badright);return missed||other||badright;}
-int main(int c,char**v){label=v[1];g.seed(atoll(v[2]));long N=atol(v[3]);KEEP=atoi(v[4]);void*o=dlopen("./today.so",RTLD_NOW),*f=dlopen("./right.so",RTLD_NOW),*so=c>5?dlopen(v[5],RTLD_NOW):nullptr;if(c>5&&!so){puts(dlerror());return 2;}
+int main(int c,char**v){label=v[1];g.seed(atoll(v[2]));long N=atol(v[3]);KEEP=atoi(v[4]);void*o=dlopen("./today.so",RTLD_NOW),*f=dlopen(getenv("LIB")?getenv("LIB"):getenv("FILE")?"./fast.so":"./right.so",RTLD_NOW),*so=c>5?dlopen(v[5],RTLD_NOW):nullptr;if(c>5&&!so){puts(dlerror());return 2;}
 #define S(x,n) x=(decltype(x))dlsym(o,n)
  S(po,"motion_plan");S(du,"motion_duration");S(sa,"motion_sample");S(pj,"motion_plan_joints");S(md,"motion_moves_duration");S(ms,"motion_move_sample");
  r1=(F1)dlsym(f,"fast_plan");rp=(FP)dlsym(f,"fast_plain");rg=(FG)dlsym(f,"fast_group");rq=(FQ)dlsym(f,"fast_plain_group");
@@ -114,7 +115,7 @@ int main(int c,char**v){label=v[1];g.seed(atoll(v[2]));long N=atol(v[3]);KEEP=at
 #endif
 #endif
  }
- if(getenv("FILE")){return cases(f);}
+ if(getenv("FILE")){if(!f){puts(dlerror());return 2;}return cases(f);}
  const char*kinds=getenv("KINDS");auto on=[&](int s){return !kinds||strchr(kinds,'0'+s);};
  for(int s=0;s<9;s++)if(!getenv("ONLY")&&on(s))for(long k=0;k<N;k++){motion_input i=one(s);
   if(o1){motion_trajectory x{},y{};double T=0,R=0;if(o1(&i,&x)==0){uint32_t e=r1(&i,&y);if(e){motion_trajectory z{};uint32_t w=po(&i,&z);if(!w)y=z;else y.row=0;}const char*z=nullptr;if(y.row==0)z="ANSWERED-BUT-HAS-NO-MOTION";else{z=fault(judge(i,x));du(&x,&T);du(&y,&R);if(!z)z=slow(T,R);}

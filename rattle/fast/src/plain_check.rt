@@ -122,6 +122,8 @@ pub struct Side {
     /// The ramp ends at the target up to a part of the allowed errors, or doubles cannot tell where it ends.
     pub direct: bool,
     pub near: bool,
+    /// The ramp surely does not end within the table's row for a joint of a group.
+    pub apart: bool,
     /// Not 0 where doubles cannot tell.
     pub why: u32,
 }
@@ -131,6 +133,7 @@ pub struct Side {
 fn side(p: &Plain, group: bool) -> Side
     requires { specs.Sane p.now }
     ensures past { specs.Plain-Sides p.now result }
+    ensures apart { result.apart ≡ true → ¬ (specs.Plain-Near (specs.request p.now)) }
 {
     let first = by(halve(p.v0), p.v0);
     let last = by(halve(p.vf), p.vf);
@@ -138,9 +141,22 @@ fn side(p: &Plain, group: bool) -> Side
     let all = sum(size(p.ad.high), p.half.high);
     // 2^-47 and 2^-440.
     if size(far) > fused(7.105427357601002e-15, all, 3.522101828684134e-133) {
-        return Side { up: far > 0.0, direct: false, near: size(far) <= 1.8189894035458565e-12 * all, why: 0 };
+        return Side { up: far > 0.0, direct: false, near: size(far) <= 1.8189894035458565e-12 * all, apart: true, why: 0 };
     }
     beside(p, all, group)
+}
+
+/// The table's row for the ramp in a group, times the acceleration, and a little more.
+#[inline(always)]
+#[total]
+fn room(p: &Plain) -> f64
+    requires { specs.Sane p.now }
+    ensures room { specs.Plain-Room p.now result }
+{
+    let change = size(minus(p.vf, p.v0));
+    let speeds = sum(fused(2.0, change, size(p.v0)), size(p.vf));
+    // 2^-53 and a 2^-10th of it.
+    by(by(1.1113310340234414e-16, change), speeds)
 }
 
 /// The same where one ramp ends next to the target.
@@ -149,6 +165,7 @@ fn side(p: &Plain, group: bool) -> Side
 fn beside(p: &Plain, all: f64, group: bool) -> Side
     requires { specs.Sane p.now × specs.Terms p.now all }
     ensures past { specs.Plain-Sides p.now result }
+    ensures apart { result.apart ≡ true → ¬ (specs.Plain-Near (specs.request p.now)) }
 {
     let first = two_prod(halve(p.v0), p.v0);
     let last = two_prod(halve(p.vf), p.vf);
@@ -156,8 +173,10 @@ fn beside(p: &Plain, all: f64, group: bool) -> Side
     let change = (p.vf - p.v0).abs();
     let direct = off.abs() <= 0.75 * allowed(p, p.v0.abs().max(p.vf.abs()), change, group) * change;
     // 2^-70 and 2^-440.
-    let sure = size(off) > fused(8.470329472543003e-22, all, 3.522101828684134e-133);
-    Side { up: off > 0.0, direct, near: true, why: if sure { 0 } else { why::TIE } }
+    let least = fused(8.470329472543003e-22, all, 3.522101828684134e-133);
+    let sure = size(off) > least;
+    let apart = size(off) > sum(least, room(p));
+    Side { up: off > 0.0, direct, near: true, apart, why: if sure { 0 } else { why::EDGE } }
 }
 
 /// The one ramp from v0 to vf.
@@ -167,6 +186,7 @@ fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+    ensures told { (k : _) → result ≡ Ok k → specs.Plain-Told p.now k.time }
 {
     let down = p.vf < p.v0;
     let change = if down { two_sum(p.v0, -p.vf) } else { two_sum(p.vf, -p.v0) };
@@ -175,7 +195,7 @@ fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
     } else if change.high >= 4.909093465297727e-91 {
         over(change, p.a)
     } else {
-        return Err(why::TIE);
+        return Err(why::TINY);
     };
     Ok(Peak { time, w: Pair { high: p.vf, low: 0.0 }, down, direct: true, near: false })
 }
@@ -200,7 +220,7 @@ fn peak<level l>(p: &Plain, up: bool, near: bool) -> Result<Peak, u32>
     let whole = add(peaks, back);
     // Else the speeds cancel, and too few digits of the time are left: 2^-200 and 2^-36.
     if !((peaks.high >= LEAST) & (whole.high >= by(1.4551915228366852e-11, peaks.high))) {
-        return Err(why::TIE);
+        return Err(why::CANCEL);
     }
     Ok(Peak { time: over(whole, p.a), w: if up { w } else { opposite(w) }, down: !up, direct: false, near })
 }
@@ -212,6 +232,7 @@ pub fn least<level l>(p: &Plain, group: bool) -> Result<Peak, u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+    ensures told { (k : _) → group ≡ true → result ≡ Ok k → specs.Plain-Told p.now k.time }
 {
     let at = side(p, group);
     if at.direct {
@@ -219,6 +240,10 @@ pub fn least<level l>(p: &Plain, group: bool) -> Result<Peak, u32>
     }
     if at.why != 0 {
         return Err(at.why);
+    }
+    // The ramp is the shortest motion of all, so its time is a bound. Whether it ends at the target is for the check of the answer to say.
+    if group & !at.apart {
+        return ramp(p);
     }
     peak(p, at.up, at.near)
 }
@@ -283,7 +308,7 @@ fn misses(p: &Plain, time: Pair, off: f64, q: &Ramps, up: Pair, back: Pair) -> f
     requires sane { specs.Sane p.now }
     requires time { specs.Normal time × specs.Guarded p.now time q.now × specs.Late time q.now off }
     requires changes { specs.Changed q.now.w p.now.v0 up × specs.Changed q.now.w p.now.vf back }
-    ensures misses { specs.Misses p.now time q.now result }
+    ensures misses { specs.Plain-Misses p.now time q.now result }
 {
     let fast = double(q.w);
     let (x, y, z) = (two_prod(fast, time.high), two_prod(up.high, q.t1), two_prod(back.high, q.t3));
