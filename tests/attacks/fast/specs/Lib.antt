@@ -1,8 +1,18 @@
+from Prim.Native.Nat use ℕ, ◌^◌
 from Rattle.fast.specs use Plain-Answers
-from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Ramps
+from Rattle.fast.specs.Clause use Ask, Asks, places, words
+from Rattle.fast.types use level-Row, one_check-Limits, one_check-State, plain_check-Ramps
+from Rattle.position_jerk_general.specs.Contract use real, total
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.ramps.specs use size
 from RattleFloats.Ieee use Float, binary64, inf
+from RattleFloats.Value use val
 from RattleGenerated.Prelude use Bool, false
 from RattleIeee.Bits use of_bits
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, ◌*◌, ◌+◌, ◌≤◌
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
 abbrev pub zero : Float
 zero = of_bits binary64 0
@@ -38,3 +48,53 @@ promised = Plain-Answers
 
 abbrev pub Refused : one_check-State → one_check-State → one_check-Limits → plain_check-Ramps → Type 1
 Refused start target limits q = (down : Bool) → ¬ promised start target limits down q
+
+-- ---- With a jerk limit: no answer may take much longer than a motion that ends within three quarters of the errors of the table
+
+abbrev pub share : ℕ → ℚ
+share n = (3 // 4) ⊠ (1 // (2 ^ n))
+
+-- What a motion of the time s may miss of the way by x and of the speed by y. o is |p0| + |pf|. The sizes are times the jerk limit.
+abbrev pub Allows : ℚ → Ask → (x y s : ℝ) → Type 0
+Allows o q x y s =
+    let m = (size q.u ⊞ size q.w) ⊠ q.j ⊞ q.b ⊠ q.b ⊞ q.f ⊠ q.f in
+    (abs y ≤ real (share 43 ⊠ q.v)) × (real q.j * abs y ≤ real (share 43 ⊠ m))
+    × (abs x ≤ real (share 43 ⊠ q.v) * s)
+    × (real q.j * abs x ≤ real (share 43 ⊠ m) * s + real (share 49 ⊠ o ⊠ q.j))
+    × (real q.j * abs x ≤ real (share 43 ⊠ m) * s + real (share 10 ⊠ size q.d ⊠ q.j))
+
+-- T is the time times the jerk limit.
+abbrev pub No-later : ℚ → Ask → ℝ → Type 1
+No-later o q T =
+    (x y s : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s → Allows o q x y s
+    → T ≤ real q.j * (s + rat (1 // (2 ^ 38)) * s + rat (1 // (2 ^ 40)))
+
+abbrev pub Soon-enough : one_check-State → one_check-State → one_check-Limits → Bool → level-Row → Type 1
+Soon-enough start target limits down r =
+    (q : Ask) × Asks (val target.p ⊟ val start.p) start target limits q
+    × No-later (places start target) q (total down (words r) (real q.b) (real q.f))
+
+abbrev pub Too-late : one_check-State → one_check-State → one_check-Limits → level-Row → Type 1
+Too-late start target limits r = (down : Bool) → ¬ Soon-enough start target limits down r
+
+-- The two requests of tests/checks/check_fast.py: from the speed 1 to the speed 1.01 in 0.2 s, and to a target with an acceleration in 0.017 s.
+abbrev pub steady : one_check-State
+steady = record { p = zero; v = one; a = zero; }
+
+abbrev pub quicker : one_check-State
+quicker = record { p = of_bits binary64 4596409808491338870; v = of_bits binary64 4607227454796291113; a = zero; }
+
+abbrev pub roomy : one_check-Limits
+roomy = record { v_max = of_bits binary64 4621819117588971520; a_max = of_bits binary64 4621819117588971520; j_max = one; v_min = zero; a_min = zero; }
+
+abbrev pub backwards : one_check-State
+backwards = record { p = zero; v = of_bits binary64 13834286635416884857; a = zero; }
+
+abbrev pub slowing : one_check-State
+slowing = record { p = of_bits binary64 13807812423158993387; v = of_bits binary64 13834286534200568386; a = of_bits binary64 13806552287727619517; }
+
+abbrev pub narrow : one_check-Limits
+narrow = record {
+  v_max = of_bits binary64 4611373003716509625; a_max = of_bits binary64 4604971799167920066; j_max = of_bits binary64 4616257722446451611;
+  v_min = zero; a_min = zero;
+}
