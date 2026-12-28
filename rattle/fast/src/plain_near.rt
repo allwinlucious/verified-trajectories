@@ -7,7 +7,7 @@ use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::once::{more, opposite, over};
 use pairs::pair::{add, divide, exactly, sqrt, subtract};
 
-use crate::plain_check::{Peak, Plain, Ramps, faults};
+use crate::plain_check::{Plain, Ramps, faults};
 
 /// A time as a double, 0 below the least that counts.
 fn lasting(x: Pair) -> f64 {
@@ -43,23 +43,38 @@ fn turn(p: &Plain, down: bool) -> Option<Ramps> {
     Some(Ramps { time: 0.0, w: s * w.high, t1, t2: 0.0, t3 })
 }
 
+/// The same with the k-th number after the speed between the ramps, for another rounding of all of them.
+fn beside(p: &Plain, q: &Ramps, k: i32) -> Ramps {
+    let w = q.w + k as f64 * 2.220446049250313e-16 * q.w.abs();
+    if (k == 0) | !(w.abs() <= p.top) {
+        return *q;
+    }
+    let time = |v: f64| {
+        let x = two_sum(w, -v);
+        lasting(over(if x.high < 0.0 { opposite(x) } else { x }, p.a))
+    };
+    Ramps { w, t1: time(p.v0), t3: time(p.vf), ..*q }
+}
+
 #[inline(never)]
-pub fn any(p: &Plain) -> Option<(Ramps, Peak)> {
+pub fn any(p: &Plain) -> Option<Ramps> {
     let one = lasting(over(two_sum(p.vf.max(p.v0), -p.vf.min(p.v0)), p.a));
-    let ramp = |w: f64| Some(Ramps { time: 0.0, w, t1: if w == p.vf { one } else { 0.0 }, t2: 0.0, t3: if w == p.vf { 0.0 } else { one } });
     let falls = p.vf < p.v0;
-    let mut best: Option<(Ramps, Peak)> = None;
-    for (down, q) in [(falls, ramp(p.vf)), (!falls, ramp(p.v0)), (false, turn(p, false)), (true, turn(p, true))] {
-        if let Some(q) = q {
-            let ramps = two_sum(q.t1, q.t3);
-            let time = add(ramps, exactly(q.t2));
+    let mut best: Option<Ramps> = None;
+    let ramps = [Some(Ramps { time: 0.0, w: p.vf, t1: one, t2: 0.0, t3: 0.0 }), Some(Ramps { time: 0.0, w: p.v0, t1: 0.0, t2: 0.0, t3: one })];
+    for (down, q, tries) in [(falls, ramps[0], 1), (!falls, ramps[1], 1), (false, turn(p, false), 9), (true, turn(p, true), 9)] {
+        let Some(q) = q else { continue };
+        for i in 0..tries {
+            let q = beside(p, &q, if i % 2 == 0 { i / 2 } else { -(i + 1) / 2 });
+            let time = add(two_sum(q.t1, q.t3), exactly(q.t2));
             let q = Ramps { time: time.high, ..q };
             let shorter = match &best {
-                Some(x) => q.time < x.0.time,
+                Some(x) => q.time < x.time,
                 None => true,
             };
             if shorter && faults(p, time, down, &q) == 0 {
-                best = Some((q, Peak { time, w: exactly(q.w), down, direct: false, near: true }));
+                best = Some(q);
+                break;
             }
         }
     }
