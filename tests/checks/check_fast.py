@@ -58,22 +58,24 @@ def follow(given, phases):
 
 
 def table(given, time, group):
-    """What the end may miss of the speed and of the way after the time. The sizes are known before the motion. In a group both the row of one joint and that
-    of the group have to hold."""
+    """What the end may miss of the speed and of the way after the time: the row for one joint, by sizes that are known before the motion, or that for a
+    joint of a group. Without a jerk limit the group's row counts the change to the speed between the ramps too, which is left out here."""
     p0, u, b, pf, w, f, v, a = map(F, given[:8])
     d, moving = pf - p0, abs(u) + abs(w)
     if given[8] == INF:
         size = max(abs(u), abs(w))
-        speed, way = size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time
-        return (F(0), min(way, (2 * abs(w - u) + moving) * time / 2 ** 53)) if group else (speed, way)
+        return (F(0), moving * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
+    if group:
+        return row_of_group(u, b, w, f, v, a, d, time)
     size = min(v, moving + (b * b + f * f) / F(given[8]))
-    speed = size / 2 ** 43
-    way = min(size * time / 2 ** 43 + min((abs(p0) + abs(pf)) / 2 ** 49, abs(d) / 2 ** 10), v * time / 2 ** 43)
-    if group and time:
-        most = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * d - (u + w) * time) / time ** 2))
-        speed = min(speed, min(most * time, v) / 2 ** 43)
-        way = min(way, most * time ** 2 / 2 ** 42 + moving * time / 2 ** 50, v * time / 2 ** 42)
-    return speed, way
+    moved = min((abs(p0) + abs(pf)) / 2 ** 49, abs(d) / 2 ** 10) if u or b or w or f else 0
+    return size / 2 ** 43, min(size * time / 2 ** 43 + moved, v * time / 2 ** 43)
+
+
+def row_of_group(u, b, w, f, v, a, d, time):
+    """The errors of a joint of a group with a jerk limit, counted from an acceleration that the motion needs."""
+    most = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * d - (u + w) * time) / time ** 2)) if time else F(0)
+    return min(most * time, v) / 2 ** 43, min(most * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42)
 
 
 def ends(given, phases, group):
@@ -179,13 +181,13 @@ def faulty(given, q, r, group):
     p0, u, b, pf, w, f, v, a, j = map(F, given)
     time, d = lasts(r, phases), pf - p0
     if group:
-        most = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * d - (u + w) * time) / time ** 2)) if time else F(0)
-        rooms = min(most * time, v) / 2 ** 43, min(most * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42)
+        rooms = row_of_group(u, b, w, f, v, a, d, time)
         over = 1 + F(2, 10 ** 12)
     else:
         p, z, h, k, _ = map(F, r.words[8:])
         size = min(v, abs(u) + abs(w) + (b * b + f * f + p * (p + h) + z * (z + k)) / j)
-        rooms = size / 2 ** 43, min(size * time / 2 ** 43 + min((abs(p0) + abs(pf)) / 2 ** 49, abs(d) / 2 ** 10), v * time / 2 ** 43)
+        moved = min((abs(p0) + abs(pf)) / 2 ** 49, abs(d) / 2 ** 10) if u or b or w or f else 0
+        rooms = size / 2 ** 43, min(size * time / 2 ** 43 + moved, v * time / 2 ** 43)
         over = 1 + F(1, 2 ** 43)
     return fastest > over * v or hardest > (over if group else 1) * a or acceleration != f or abs(speed - w) > rooms[0] or abs(way - d) > rooms[1]
 

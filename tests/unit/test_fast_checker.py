@@ -50,12 +50,15 @@ class FastChecker(unittest.TestCase):
                 self.assertEqual(ends((*passing[:3], float(1 + sign * F(share) * way), *passing[4:]), cruise, False), counts)
                 self.assertEqual(ends((*passing[:4], float(1 + sign * F(share) * speed), *passing[5:]), cruise, False), counts)
 
-    def test_the_table_of_a_group_is_never_wider(self):
-        rng = random.Random(1)
-        for jerk in (True, False):
-            for kind in ("at a tie", "tiny move"):
-                (given,), time = around(rng, kind, jerk, 1)
-                self.assertTrue(all(x <= y for x, y in zip(table(given, time, True), table(given, time, False))))
+    def test_the_table_of_a_group(self):
+        passing = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 4.0, 1.0, 1.0)
+        self.assertEqual(table(passing, F(1), True), (0, F(1, 2 ** 49)))
+        faster = (0.0, 1.0, 0.0, 1.5, 2.0, 0.0, 4.0, 3.0, 1.0)
+        self.assertEqual(table(faster, F(1), True), (F(2, 2 ** 43), F(2, 2 ** 42) + F(3, 2 ** 50)))
+        self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(2, 2 ** 53)))
+
+    def test_nothing_moves_the_target_of_a_joint_at_rest(self):
+        self.assertEqual(table((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0), F(1), False), (0, 0))
 
     def test_fixed_requests(self):
         for what, given, s, row in FIXED:
