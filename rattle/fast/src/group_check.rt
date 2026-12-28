@@ -248,7 +248,7 @@ fn blurred(l: f64, r: f64, m: f64, n: f64, doubt: f64, whole: f64) -> f64
     ensures blurred { specs.Vague l r m n doubt whole result }
 {
     let speeds = sum(sum(size(m), size(n)), sum(size(l), size(r)));
-    by(double(sum(by(3.552713678800501e-15, speeds), sum(doubt, double(doubt)))), whole) // 2^-48
+    by(double(sum(by(7.105427357601002e-15, speeds), sum(doubt, double(doubt)))), whole) // 2^-47
 }
 
 const LOST: Path = Path { off: 0.0, doubt: 0.0, way: 0.0, vague: 0.0, lasts: false, keeps: false };
@@ -315,7 +315,10 @@ fn room(s: &Sums, span: f64, lost: f64) -> (f64, f64)
 }
 
 #[inline(always)]
-fn mixes(q: &Move) -> bool {
+#[total]
+fn mixes(q: &Move) -> bool
+    ensures share { result ≡ true → specs.Share q.now.mix }
+{
     (q.mix >= 0.0) & (q.mix <= 1.0)
 }
 
@@ -328,6 +331,21 @@ fn meets(off: f64, doubt: f64, l: f64, r: f64, mass: f64, may: f64) -> bool
     ensures meets { result ≡ true → specs.Meets off doubt l r mass may }
 {
     sum(sum(size(off), doubt), by(4.440892098500626e-16, sum(sum(size(l), size(r)), double(mass)))) <= may
+}
+
+/// Whether the mix of two rows, whose twice the ways are `a.way` and `c.way` instead of x and y, ends within `far` of the target.
+/// x and y are themselves off by up to 2^-49 of the bulk, and a quarter of that is for the rounding here.
+#[inline(always)]
+#[total]
+fn hits(mix: f64, a: &Path, x: f64, c: &Path, y: f64, bulk: f64, far: f64) -> bool
+    requires { specs.Share mix × specs.Upto 700 a.now.way × specs.Upto 700 a.now.vague × specs.Upto 700 c.now.way × specs.Upto 700 c.now.vague }
+    requires ends { specs.Upto 400 x × specs.Upto 400 y × specs.Amount 400 bulk × specs.IsFinite far }
+    ensures hits { result ≡ true → specs.Hits mix a.now x c.now y bulk far }
+{
+    let rest = minus(1.0, mix);
+    let miss = minus(by(mix, minus(a.way, x)), by(rest, minus(c.way, y)));
+    let hidden = sum(sum(by(mix, a.vague), by(rest, c.vague)), by(2.220446049250313e-15, bulk)); // 5/4 of 2^-49
+    sum(size(miss), hidden) <= far
 }
 
 /// Which of the four clauses the mix of the two rows breaks: it lasts the span, the halves of each row join at one speed,
@@ -343,11 +361,11 @@ pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u3
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, speed);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, speed);
     let (may, far) = room(s, span, if q.apart != 0 { size(s.af) } else { 0.0 });
-    let miss = q.mix * (a.way - t.x) - (1.0 - q.mix) * (c.way - t.y);
+    let mix = if mixes(q) { q.mix } else { 0.0 };
     broken(
         a.lasts & c.lasts & (q.time == time),
         meets(a.off, a.doubt, t.l, t.r, s.mass, may) & meets(c.off, c.doubt, t.ul, t.ur, s.mass, may),
-        miss.abs() + (q.mix * a.vague + (1.0 - q.mix) * c.vague + 2.0 * NEAR * s.size) <= far,
+        hits(mix, &a, t.x, &c, t.y, s.size, far),
         a.keeps & c.keeps & mixes(q),
     )
 }
