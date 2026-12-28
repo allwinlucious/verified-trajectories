@@ -522,11 +522,14 @@ fn turning<level l>(s: &Sums, v: &View, from: f64, end: f64, hair: f64) -> Stret
         → specs.Passes (specs.Side-of q v.now) y1 lens result
     }
 {
-    let (q, _) = turn(s, v, end, hair, -from);
-    let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false };
+    let (q, sure) = turn(s, v, end, hair, -from);
+    let mut at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: if sure { 0 } else { why::TIE }, near: false };
     if q > 0.0 {
-        let (x, _, next) = past(s, v, -q, false);
+        let (x, sure, next) = past(s, v, -q, false);
         at.near = next;
+        if !sure | !far(s, v, x) {
+            at.why = why::TIE;
+        }
         if x < 0.0 {
             at.shut = true;
             at.to = -q;
@@ -553,21 +556,33 @@ fn waiting<level l>(s: &Sums, v: View, from: f64) -> (View, Stretch)
     let Gap { end: g, hair, past: behind, .. } = gap;
     let lens = (g > 0.0) & (g < v.f);
     let mut at = turning(s, &v, from, if lens { g } else { 0.0 }, if lens { hair } else { 0.0 });
+    if unsure(&v, &gap) {
+        at.why = why::TIE;
+    }
     if at.shut | !lens {
         return (v, at);
     }
-    let (x, _, next) = past(s, &v, -g, true);
+    let (x, sure, next) = past(s, &v, -g, true);
     at.near |= next;
+    if !sure {
+        at.why = why::TIE;
+    }
     if x < 0.0 {
         at.shut = true;
         at.to = -behind;
         return (v, at);
     }
-    let (x, _, next) = past(s, &v, g, true);
+    let (x, sure, next) = past(s, &v, g, true);
     at.near |= next;
+    if !sure {
+        at.why = why::TIE;
+    }
     at.from = behind;
     if x < 0.0 {
-        let (other, _) = read(s, !v.down);
+        let (other, sure) = read(s, !v.down);
+        if !sure {
+            at.why = why::TIE;
+        }
         if other.back == v.back {
             at.from = v.f;
         }
@@ -596,6 +611,16 @@ fn allowed(s: &Sums, gained: f64) -> f64
     1.0658141036401503e-13 * min(q, s.speed.high) // 15/16 of 2^-43
 }
 
+/// Trial: how far beside the target's position and speed the end may be if that is more than the table's row. The first counts for a
+/// 2^-10th of the distance at most, so that no small move is answered with none.
+pub const WINDOW: (f64, f64) = (0.0, 0.0);
+
+/// 15/16 of the windows, for the speed and for twice the way.
+#[inline(always)]
+pub fn windows(s: &Sums) -> (f64, f64) {
+    (0.9375 * WINDOW.1 * s.jerk, 1.875 * min(WINDOW.0 * s.jerk * s.jerk, 4.8828125e-4 * s.d2.high.abs()))
+}
+
 /// The same by the table's row for a joint of a group, which counts from the largest acceleration `cap` of the motion.
 #[inline(always)]
 fn allowed_together(s: &Sums, cap: f64, time: f64) -> (f64, f64) {
@@ -604,13 +629,21 @@ fn allowed_together(s: &Sums, cap: f64, time: f64) -> (f64, f64) {
     (small * size, 2.0 * time * min(2.0 * small * cap * time + 8.326672684688674e-16 * (s.u.high.abs() + s.w.high.abs()), 2.0 * small * s.speed.high))
 }
 
+#[inline(always)]
+fn most(s: &Sums, gained: f64) -> f64 {
+    let may = allowed(s, gained);
+    if WINDOW.1 > 0.0 { max(may, windows(s).0) } else { may }
+}
+
 /// The errors allowed for the end of a motion of the time `time`: of the speed, and of twice the way.
 #[inline(always)]
 pub fn errors(s: &Sums, p: f64, z: f64, gained: f64, time: f64, group: bool) -> (f64, f64) {
     if group {
-        return allowed_together(s, max(max(p, z), max(s.a0.abs(), s.af.abs())), time);
+        let (may, twice) = allowed_together(s, max(max(p, z), max(s.a0.abs(), s.af.abs())), time);
+        let (speed, way) = windows(s);
+        return if WINDOW.0 + WINDOW.1 > 0.0 { (max(may, speed), max(twice, way)) } else { (may, twice) };
     }
-    let may = allowed(s, gained);
+    let may = most(s, gained);
     (may, wide(s, may, time))
 }
 
@@ -623,6 +656,7 @@ fn wide(s: &Sums, may: f64, time: f64) -> f64
     }
 {
     let way = max(2.0 * may * time, min(s.room, 2.1316282072803006e-13 * s.speed.high * time));
+    let way = if WINDOW.0 > 0.0 { max(way, windows(s).1) } else { way };
     if way < 1e-290 { 0.0 } else { way } // below that a product loses digits
 }
 
@@ -671,32 +705,37 @@ pub fn stretch<level l>(s: &Sums, group: bool) -> (View, Stretch)
         → specs.Sees q result.0 × specs.Located q result.0 result.1
     }
 {
-    let (up, _) = read(s, false);
+    let (up, sure) = read(s, false);
     let v = if s.a0 < s.af { view(s, true) } else { up };
     if ((s.a0 != 0.0) | (s.af != 0.0) | (s.d2.high == 0.0)) && ramp(s, &v, group) {
         return (v, Stretch { from: -v.f, to: -v.f, first: v.b - v.f, shut: true, ends: 2, why: 0, near: false });
     }
     let mut g = gap_of(s, &up);
     let lens = (g.end > 0.0) & (up.f > g.end);
+    let mut doubt = if unsure(&up, &g) | !sure { why::LENS } else { 0 };
     let (mut y, mut at_gap) = first_level(&up, &g);
     let mut v = up;
-    let (x, _, next) = past(s, &up, y, at_gap);
+    let (x, sure, next) = past(s, &up, y, at_gap);
     if x < 0.0 {
-        let (down, _) = read(s, true);
+        let (down, sure) = read(s, true);
         v = down;
         g = gap_of(s, &v);
+        if unsure(&v, &g) | !sure {
+            doubt = why::LENS;
+        }
         (y, at_gap) = first_level(&v, &g);
     }
     let (p, h) = peak(&v, y);
     let first = 2.0 * (p + y) + h + v.f - v.b;
     let (_, end) = errors(s, p, y, p * (p + h) + y * y, first, group);
     if !lens && (x.abs() <= end) {
-        return (v, Stretch { from: y, to: y, first, shut: at_gap, ends: 1, why: 0, near: false });
+        return (v, Stretch { from: y, to: y, first, shut: at_gap, ends: 1, why: doubt, near: false });
     }
     let (v, mut at) = onward(s, v, if at_gap { g.past } else { y });
     at.first = first;
     // The end moves by the root of a raise where the speeds are those of the one ramp.
     at.near |= next | (up.e <= 7.275957614183426e-12 * (up.l.abs() + up.r.abs())) | (v.e <= 7.275957614183426e-12 * (v.l.abs() + v.r.abs()));
+    at.why = if doubt != 0 { doubt } else if !sure { why::TIE } else { at.why };
     (v, at)
 }
 
@@ -1075,8 +1114,9 @@ fn keeps(s: &Sums, v: &View, m: f64, q: &Row) -> bool
         & (q.h >= 0.0)
         & (q.k >= 0.0)
         & (q.c >= 0.0)
-        & ((q.h <= 0.0) | (q.p >= 0.0)) // no motion holds a peak below 0, and the pace would count that below 0
-        & ((q.k <= 0.0) | (q.z >= 0.0))
+        // No motion holds a peak below 0, but for what a double is too coarse to tell of the peak.
+        & ((q.p >= 0.0) | (q.h <= -1e-12 * q.p))
+        & ((q.z >= 0.0) | (q.k <= -1e-12 * q.z))
 }
 
 /// Whether the words are numbers with which nothing below overflows.
@@ -1104,7 +1144,7 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
     let m = row.p.mul_add(row.p + row.h, v.l);
     let n = row.z.mul_add(row.z + row.k, v.r);
     let gained = row.p.mul_add(row.p + row.h, row.z * (row.z + row.k));
-    let may = allowed(s, gained);
+    let may = most(s, gained);
     let (speed, way) = missed(s, v, row, whole);
     let hair = 3.552713678800501e-15 * (s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + gained); // of the sums in `missed`
     broken(
@@ -1112,7 +1152,7 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
         // Below these numbers the products of the third test may round to 0.
         (speed.abs() + hair <= may) & (((may > 0.0) & (whole >= 1e-100)) | (whole <= 0.0)),
         2.0 * (way.abs() + hair * whole) <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
-        keeps(s, v, max(m, n), row), // a view backwards in time has the start's half last
+        keeps(s, v, if v.back { n } else { m }, row), // a view backwards in time has the start's half last
     )
 }
 
