@@ -371,12 +371,77 @@ the quickest one between the two states.
 
 This is the **waiting speed**. If it is negative, more time loses ground.
 
+### One check of the least time
+
+That a duration is possible is one test. That no shorter one is would take a search, but a few levels say it as well.
+In the units of this chapter, with equal limits, let `F(y)` be twice the furthest way of the level `y` without a cruise,
+to be compared with `2W`. It changes by `2 s` for each unit of the duration, `s` the waiting speed.
+
+**The zones.** `s` falls with the level up to one level, and grows after it. So up to there `F`, over the duration, lies
+below its tangents, and after it above them. With `z = y` below zero, `s` falls exactly
+
+- while the peak is held (`A² ≤ c' + y²`): for `4 y ≤ −A`;
+- while it is free: for `c'² ≤ 12 y² (y² + c')`.
+
+**The crest.** So `F` has at most one greatest value inside, where `s = 0` in the first zone. The two equations of
+[places 4 and 5](#the-five-places) give it, with `y = −q`:
+
+- held, `q = (A/2 + √(A²/4 − 4r))/2`, if `16 r ≤ A²` and `A² ≤ c' + q²`;
+- free, `q² = (√((8r − c')² − 48 r²) − (8r − c'))/6`, if the root is real, `8r ≤ c'`, `r + q² ≥ 0` and `c' + q² ≤ A²`.
+
+Where the inner root is zero (held: `16 r = A²`; free: `(8r − c')² = 48 r²`), `s` can touch zero there without a change of sign.
+Then this level is no greatest value, and `F` grows on through it. Asking it as well does no harm.
+
+**Nothing earlier.** Let `F` be below `2W` at the first level, at the crest, if it lies between, and at a level `b`. Then
+it is below `2W` at every level between, and no motion takes less time than `b`. At `v_max` the same holds for a cruise
+that ends short of `D`. A gap splits the levels: up to it as above, and behind it from its end on, in the direction that
+is still short of `D`; one direction is enough.
+
+In place of the exact crest any level of the first zone will do. If its waiting speed is `s`, and the levels to be
+excluded span the time `t`, no `F` in the first zone is more than `2|s|t` above the one there; beyond that zone the miss at `b`
+counts as before. And a computed miss counts if it is larger than its own error.
+
+**The reading** in which `r ≥ l` is free to choose at `r = l`, but for one case. A single rising line from `a0` to `af`
+with `a0 ≤ af < 0` has no level there; it has one when read backwards.
+
+**The first root is the least time.** Up to the crest `F` is `2W` at one duration at most, and so it is after a
+miss in the second zone, or in the first where `s ≤ 0`. (One duration is one level, but for `r = l`: there the levels from
+`−A` to 0 are all the same motion.) So the least time is that of a level `b` with `F(b) = 2W`
+
+- if a level of the first zone at or after `b` is beyond `2W`, or `b` is in the first zone with `s ≥ 0`, the crest itself
+  included (at `r = l` such a `b` is the first motion);
+- or if the levels up to one with `s ≤ 0`, or in the second zone, miss `2W`, and `b` comes after it.
+
+`F` need not reach `2W` at all, for its levels end at `v_max`. If the last one, with the peak speed `v_max`, is short of `2W`, a
+cruise after it makes up the rest. If it is beyond `2W`, a cruise does not help, since it only adds distance.
+
+**Near the root.** The miss is a polynomial times a positive factor, one of four. Which one depends on the row:
+[the least time](#the-least-time) has those without a hold, with a held peak and with both holds, each for the levels
+where that row applies, and the cruise, of at least 0 s, has a line. Let the size `|G(x)|` of the polynomial at a computed `x` be
+at most `d`, and its slope at least `σ > 0` on all of `x − δ` to `x + δ`, with `d ≤ σ δ`. Then it has exactly one root in this
+interval, within `d/σ` of `x`. The root is a level only if it is also in the range of the row. The slopes over the interval
+have lower bounds in numbers at `x`.
+
+**The first motion.** Every motion takes at least the time of the first level, wherever it ends, and at least
+`|af − a0|`. If the first motion ends at `D`, or as near to it as is asked, it is the answer. Where the end speeds are
+met only up to an error, a lower bound of `c'` gives a lower bound of that time.
+
+**A group** has no common duration below what one of its joints needs. If `T` is this bound rounded up, every common duration
+is larger than the binary64 number before `T`, also where a joint arrives at `T` only within the tolerance. If every joint
+has a motion of exactly the duration `T`, then `T` is the least common duration among the binary64 numbers. With gaps the
+bound goes up in steps: from a duration that nothing is below, to the next one that a single joint allows.
+
 **Proved**, all for limits per direction and any jerk limit: `Directional.Upper.greatest` (nothing goes further),
 `Directional.joins_iff`, `Directional.free_unique`, `Directional.reach_isGreatest`, `Directional.feasible_iff` (the
 test), `Directional.accel_phased` (at most 12 switch times), `Directional.root_iff_upper`, `Directional.root_finite`,
 `Directional.closed_isLeast`, `Directional.tClosed_eq_min'` (the least time is the least of the finite list),
 `Directional.rest_missing` (the case `x = 0`), `Recovery.eventually_motion` (every long enough duration). From rest to
-rest `PositionJerk1D.fastest_isLeast`, without end accelerations `PositionJerkState1D.fastest_isLeast`. The levels are
+rest `PositionJerk1D.fastest_isLeast`, without end accelerations `PositionJerkState1D.fastest_isLeast`. The check, for
+equal limits, is in [`LeastTime`](../lean/Trajectories/LeastTime.lean): `early_tangent`, `late_tangent` (the zones),
+`held_crest`, `free_crest`, `clear_closed` (the crest), `clear_computed` (any level near it, with errors),
+`nothing_earlier`, `nothing_earlier_gap`, `root_least`, `root_least_early`, `root_near` with `free_level`, `held_level`, `both_level` and
+`free_slope`, `held_slope`, `both_slope`, `first_le`, `change_le`, `first_answer`, and `units_iff` for any jerk limit; for
+a group `Durations.common_step`, `Durations.before_rounded_up`, `Durations.rounded_up_isLeast`. The levels are
 in AnTT: `farthest` in [`Level`](../rattle/position_jerk_general/lemmas/Level.antt), `placed` in
 [`Place`](../rattle/position_jerk_general/lemmas/Place.antt). Programs: `position_jerk`, `position_jerk_general`,
 `position_jerk_directional`.
