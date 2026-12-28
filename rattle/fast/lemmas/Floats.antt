@@ -1,12 +1,14 @@
 -- What a plain operation of the program leaves: a number of the format, off by half a unit of the last place, and by half the least float above 0.
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use ℕ, ◌^◌
 from Rattle.pairs.specs use part, power
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, canonicalize, fin, fits, inf, nan, rounded
-from RattleFloats.Proofs.ErrorFree use Good, add_good, canonicalize_finite, div-fits, Good-neg, in_range, mul_add_good, mul_good, sub_good
-from RattleFloats.Proofs.Exact use fl_error_units, fl_scaled, Multiple, Multiple-add, Multiple-neg, Multiple_finer, Multiple_scaled, val_steps, val_units
-from RattleFloats.Proofs.FloatOps use div_val
-from RattleFloats.Proofs.Rounding use fl_error, step_mono
+from RattleFloats.Proofs.ErrorFree use Good, add_good, canonicalize_finite, div-fits, Good-neg, in_range, mul_add_good, mul_good, sub_good, sub-fits
+from RattleFloats.Proofs.Exact use fl_error_units, fl_of_Multiple, fl_scaled, Multiple, Multiple-add, Multiple-neg, Multiple_finer, Multiple_scaled, Short, step_pos, val_steps, val_units
+from RattleFloats.Proofs.FloatOps use div_val, sub_val
+from RattleFloats.Proofs.Held use abs_cases, binade, fl_nearest, half, Held-neg, Held-power
+from RattleFloats.Proofs.Patterns use Good_in_range
+from RattleFloats.Proofs.Rounding use fl_error, fl_error_in_binade, step_mono
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, fl, step, val
 from RattleSep.Proofs.Floats use rounded_same
@@ -15,6 +17,7 @@ from reals.Rational.RatLaws use nat-add, nat-mul, ℚ_algebra
 use Prim.Native.Nat as N
 use native.Nat as Nat
 use reals.Solver.Order as O
+from std.Logic use inl, inr
 from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev pub u : ℚ
@@ -78,6 +81,15 @@ mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) where
   pub subtracted : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
       → abs (val x - val y) ≤ power 1000 → Rounds r (val x - val y)
   subtracted is most = gives r _ _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) (sub_good x y X Y (more _ most))
+
+  -- The difference of two floats that are not below 0 does not overflow.
+  pub subtracted_same : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
+      → 𝟘 ≤ val x → 𝟘 ≤ val y → Rounds r (val x - val y)
+  subtracted_same is x0 y0 =
+      let (_, xm) = Good_in_range x X in
+      let (_, ym) = Good_in_range y Y in
+      let (finite, value) = sub_val binary64 x y X.0 Y.0 (lin (ym & x0) (reify atom) unfold follows in tt, lin (xm & y0) (reify atom) unfold follows in tt) in
+      gives r _ _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) ((finite, sub-fits binary64 x y), value)
 
   -- The difference of two floats is off by half a unit of the last place alone.
   pub plain_difference : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y)
@@ -169,3 +181,35 @@ high_near h l H L is =
     let units = Multiple-add binary64 0 (val h) (val l) (val_units binary64 h H.1 H.0) (val_units binary64 l L.1 L.0) in
     let (up, down) = fl_error_units binary64 x units in
     subst (λ z. abs (z - x) ≤ u * abs x) (sym is) (both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt))
+
+-- The power of two below x is a number of the format too, so the error is a little less than u times x.
+nearer : (x : ℚ) → Multiple binary64 0 x → (nat 1 + u) * abs (fl binary64 x - x) ≤ u * abs x
+nearer x units =
+    let (k, (short, low)) = binade binary64 x in
+    let x0 = (sizes x).2 in
+    elim low [
+      | inl none ↦
+          let is = fl_of_Multiple binary64 0 x units (subst (λ (j : ℕ). Short binary64 j x) none short) in
+          let self : fl binary64 x - x ≡ 𝟘 = lin is (reify atom) unfold follows in tt in
+          lin (ap abs self & plain 𝟘 (lin tt (reify atom) unfold follows in tt) & x0) (reify atom) unfold follows in tt
+      | inr reached ↦
+          let c = half binary64 * step binary64 k in
+          let H = Held-power binary64 52 k in
+          let c0 : 𝟘 ≤ c = lin (step_pos binary64 k) (reify atom) unfold follows in tt in
+          let (up, down) = fl_error_in_binade binary64 k x short in
+          let half_step : abs (fl binary64 x - x) ≤ u * c = both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt) in
+          let above : abs (fl binary64 x - x) ≤ abs x - c = elim (abs_cases x) [
+              | inl (_, is) ↦
+                  let turn : c - x ≡ neg (x - c) = ring (reify atom) unfold alike in tt in
+                  lin (fl_nearest binary64 x c H & ap abs turn & O.abs-neg ℚ_algebra (x - c) & plain (x - c) (lin (is & reached) (reify atom) unfold follows in tt) & is) (reify atom) unfold follows in tt
+              | inr (_, is) ↦
+                  lin (fl_nearest binary64 x (neg c) (Held-neg binary64 c H) & plain (neg c - x) (lin (is & reached) (reify atom) unfold follows in tt) & is) (reify atom) unfold follows in tt
+            ] in
+          lin (half_step & above) (reify atom) unfold follows in tt
+    ]
+
+pub high_nearer : (h l : Float) → Good h → Good l → val h ≡ fl binary64 (val h + val l) → (nat 1 + u) * abs (val h - (val h + val l)) ≤ u * abs (val h + val l)
+high_nearer h l H L is =
+    let x = val h + val l in
+    let units = Multiple-add binary64 0 (val h) (val l) (val_units binary64 h H.1 H.0) (val_units binary64 l L.1 L.0) in
+    subst (λ z. (nat 1 + u) * abs (z - x) ≤ u * abs x) (sym is) (nearer x units)
