@@ -482,37 +482,40 @@ is raised.
 
 ### Promise: a start next to a jump
 
-On the way to a target in motion the limits are raised by a hair if that avoids a detour:
+The limits stay as given. If the shortest motion of all to the target's speed and acceleration, or one single ramp at the full jerk
+(without a jerk limit: at the full acceleration), ends within the errors of [the table](#11-all-tolerances), it is the answer,
+although an exact motion to the target may take longer. *A target next to a jump* counts among these errors. Otherwise the answer is
+the fastest motion under the given limits. Instead of it the answer may be the fastest motion, in the same sense, under limits that
+are each replaced by the `k`-th binary64 number after it (or the last one below `10⁹`), with one `k` from 1 to 1024 for all, if that
+is shorter by a factor of at least `1 + 2⁻¹⁰`, start and target are in motion, the start is within the raised limits, its settled
+speed included, no limit is zero, and `v_max` is at most `999999999` or missing.
 
-- `v_max` (in position control), `a_max` and `j_max` are each replaced by the `k`-th binary64 number after it, or the last one
-  below `10⁹`, with one `k` from 1 to 1024 for all. That is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³`. A missing limit stays missing.
-- This is done if the start is within the raised limits, its settled speed included, and the motion under them is shorter by a
-  factor of at least `1 + 2⁻¹⁰`, or exists within 7000 s where there was none.
-- `k` is the smallest for which that holds, in the sense that it does not hold for `k − 1`.
-- A joint in motion that is already at its target takes 0 s, with raised limits or without. It counts as raised, with `k = 1`,
-  and its motion stays the one of 0 s.
-- A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not count, because
-  it is not read. So with `v0 = 0` a move that needs a hair more than 7000 s is `TrajectoryDuration`, and with whole cycles
-  (chapter 5) one that needs a hair more than 2 cycles takes 3. The same holds for a group in which no joint starts in motion.
-  Before, an `a0` other than 0 could get such requests raised limits, and with them an answer or a shorter motion.
-- For one joint it is never done from rest or to rest, with a zero limit, or in position control with a finite `v_max` above
-  `999999999`.
+What the words mean:
 
-The answer then has the least time under the raised limits, so it can be faster than any motion under those given. The bounds of
-*within the limits* include this. The target is reached as always, and errors other than `TrajectoryDuration` stay as they are.
+- **The shortest motion of all** is the shortest one to the target's speed and acceleration that may end at any place. No motion to the
+  target is shorter. This is said for position control and limits that are neither missing (but for the jerk limit), nor zero, nor
+  different by direction. Elsewhere the answer is the fastest motion, as chapter 3 says so far.
+- **"May", not "must".** `k` need not be the smallest that helps, and a detour that a raise would avoid is not a wrong answer. Before,
+  the limits had to be raised wherever `k = 1024` helped, by the smallest `k` that did. That cost up to 11 more plans, and the
+  smallest `k` was of no use to a caller: the bounds below are those of `k = 1024`.
+- **How far.** A raise is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³` of a limit. In velocity control `v_max` is no limit and stays. A
+  missing limit stays missing.
+- **In motion.** A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not
+  count, because it is not read.
+- **More than 7000 s.** Where the motion under the given limits takes too long, a raised one is an answer only if it takes at most
+  `7000/(1 + 2⁻¹⁰)` s, so that it is shorter by that factor there too. Otherwise the answer is `TrajectoryDuration`.
 
-For joints that arrive together (chapter 5) the rule is about their common duration, with one `k` for all. It applies if some joint
-of the group starts in motion and some joint, the same or another, has a target in motion. Then the limits of **every** joint of
-the group are raised, **also of one that itself starts or ends at rest**. Only two kinds of joints keep theirs: one whose start is
-outside even the limits raised with `k = 1024`, and one in position control with a finite `v_max` above `999999999`. (So does one
-whose limits differ by direction, chapter 9.) A joint with a zero limit keeps that one, and its other limits are raised with the
-rest. A group keeps its limits if its answer under the largest raise, `k = 1024`, is not shorter by that factor, or if no motion of all its
-joints under that raise is possible that early in a time that the request allows, with a number in the place of each missing speed or
-acceleration limit. The second can be told without a plan under the raised limits.
+An answer under raised limits can be faster than any motion under those given. The bounds of *within the limits* include this. The
+target is reached as always, and errors other than `TrajectoryDuration` stay as they are.
 
-- **Contract:** `motion plan: planned` (`Kept`, `Raised`), `motion plan: safe` (`Kept-to`); `group_motion raise::arrange`
-  (`Kept`, `Raised`, `Hopeless`).
-- **Tested, not proved:** that the states of such a motion are accepted again as a start.
+For joints that arrive together (chapter 5): The same holds for the common duration, with one `k` for all joints, if some joint starts
+in motion and some joint has a target in motion. A joint whose start is outside the limits raised with `k = 1024`, or whose finite
+`v_max` is above `999999999`, keeps its limits. So does one whose limits differ by direction (chapter 9). All others are raised,
+**also a joint that itself starts or ends at rest**. A joint with a zero limit keeps that one, and its other limits are raised.
+
+- **Contract:** `motion plan: planned` (`QuickJerk`, `QuickPlain`, `Raised`), `motion plan: safe` (`Kept-to`); `group_motion
+  raise::arrange` (`Raised`).
+- **Tested, not proved:** that the states of such a motion are accepted again as a start, and how rarely a detour is left.
 
 ### Example
 
