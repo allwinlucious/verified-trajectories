@@ -1,0 +1,143 @@
+-- Sums of floats whose result is finite: none overflowed, and nothing is lost below the least float.
+from RattleGenerated.Prelude use ThisTarget
+mod Finite ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.specs.Lemmas.Floats use both, operand, u
+from Rattle.pairs.specs use exact, IsSum, Normal, Pair, power
+from Prim.Native.Nat use ℕ, ◌^◌
+use Prim.Native.Nat as N
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, low, nan, rounded
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg
+from RattleFloats.Proofs.Exact use fl-val, fl_error_units, Multiple, Multiple-add, val_units
+from RattleFloats.Proofs.FloatOps use add_made, mul_made, round_gives, rounded_made, sub_made
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Proofs.Fractions use //_mono
+from RattleFloats.Proofs.Rounding use fl_of_nonneg, grid_of-//
+from RattleFloats.Support.Scale use grid, overflow, round_under
+from RattleFloats.Value use fl, IsFinite, signed, val
+from reals.Rational.Rat use abs, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use //_nonneg
+from RattleTriples.Tests use T
+from std.Bool use Bool, false, false≢true, true
+from std.Logic use inr
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+pub off_units : (x : ℚ) → Multiple binary64 0 x → abs (fl binary64 x - x) ≤ u * abs x
+off_units x whole =
+    let (above, below) = fl_error_units binary64 x whole in
+    both _ _ (lin above (reify atom) unfold follows in tt) (lin below (reify atom) unfold follows in tt)
+
+pub units : (x : Float) → Good x → Multiple binary64 0 (val x)
+units x X = val_units binary64 x X.1 X.0
+
+-- r is x rounded, and only relatively off.
+abbrev pub Even : Float → ℚ → Type 0
+Even r x = abs (val r - x) ≤ u * abs x
+
+same : (r s : Float) → canonicalize r ≡ s → IsFinite r → r ≡ s
+same (fin _ _ _) s is _ = is
+same (inf _) _ _ never = absurd never
+same (nan _ _ _) _ _ never = absurd never
+
+mod _ (x y : Float) (X : Good x) (Y : Good y) (r : Float) (R : IsFinite r) where
+  pub sum_even : canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y) → Even r (val x + val y)
+  sum_even is =
+      let at = same r _ (is ∙ ap₂ (F.add binary64) (operand x X) (operand y Y)) R in
+      let (s, a, c, positive, made, value) = add_made binary64 x y X.0 Y.0 in
+      let (_, v) = round_gives binary64 s a c positive (inr (subst IsFinite (at ∙ made) R)) in
+      let got : val r ≡ fl binary64 (val x + val y) = ap val (at ∙ made) ∙ v ∙ ap (fl binary64) (sym value) in
+      subst (λ z. abs (z - (val x + val y)) ≤ u * abs (val x + val y)) (sym got)
+        (off_units _ (Multiple-add binary64 0 _ _ (units x X) (units y Y)))
+
+  pub difference_even : canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → Even r (val x - val y)
+  difference_even is =
+      let at = same r _ (is ∙ ap₂ (F.sub binary64) (operand x X) (operand y Y)) R in
+      let (s, a, c, positive, made, value) = sub_made binary64 x y X.0 Y.0 in
+      let (_, v) = round_gives binary64 s a c positive (inr (subst IsFinite (at ∙ made) R)) in
+      let got : val r ≡ fl binary64 (val x - val y) = ap val (at ∙ made) ∙ v ∙ ap (fl binary64) (sym value) in
+      let (N, n_is) = Good-neg y Y in
+      let turn : val x + val (F.neg y) ≡ val x - val y = lin n_is (reify atom) unfold follows in tt in
+      subst (λ z. abs (z - (val x - val y)) ≤ u * abs (val x - val y)) (sym got)
+        (off_units _ (subst (Multiple binary64 0) turn (Multiple-add binary64 0 _ _ (units x X) (units (F.neg y) N))))
+
+-- What a finite sum is made of is finite.
+pub finite_sum : (x y r : Float) → canonicalize r ≡ F.add binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r → IsFinite x × IsFinite y
+finite_sum x y r is R =
+    let (one, two) = parts (rounded binary64 x) (rounded binary64 y) (subst IsFinite (same r _ is R) R) in
+    (whole x one, whole y two)
+  where
+    parts : (x y : Float) → IsFinite (F.add binary64 x y) → IsFinite x × IsFinite y
+    parts (fin _ _ _) (fin _ _ _) _ = (tt, tt)
+    parts (fin _ _ _) (inf _) never = absurd never
+    parts (fin _ _ _) (nan _ _ _) never = absurd never
+    parts (inf _) (fin _ _ _) never = absurd never
+    parts (inf false) (inf false) never = absurd never
+    parts (inf false) (inf true) never = absurd never
+    parts (inf true) (inf false) never = absurd never
+    parts (inf true) (inf true) never = absurd never
+    parts (inf _) (nan _ _ _) never = absurd never
+    parts (nan _ _ _) (fin _ _ _) never = absurd never
+    parts (nan _ _ _) (inf _) never = absurd never
+    parts (nan _ _ _) (nan _ _ _) never = absurd never
+    whole : (x : Float) → IsFinite (rounded binary64 x) → IsFinite x
+    whole (fin _ _ _) _ = tt
+    whole (inf _) never = absurd never
+    whole (nan _ _ _) never = absurd never
+
+-- A size that is at most a finite number is one of a finite number.
+pub finite_below : (x y : Float) → F.le (F.with_sign false x) y ≡ true → IsFinite y → IsFinite x
+finite_below (fin _ _ _) _ _ _ = tt
+finite_below (inf _) (fin _ _ _) it _ = absurd (false≢true it)
+finite_below (nan _ _ _) (fin _ _ _) it _ = absurd (false≢true it)
+finite_below _ (inf _) _ never = absurd never
+finite_below _ (nan _ _ _) _ never = absurd never
+
+-- The two parts of the pair for a sum.
+pub record Parts (x y : ℚ) (h l : Float) : Type 0 where
+  pub high : Good h
+  pub low : Good l
+  pub whole : val h + val l ≡ x + y
+  pub near : abs (val h - (x + y)) ≤ u * abs (x + y)
+
+pub parts_of : (x y : Float) (p : Pair) (h l : Float) → Good x → Good y → p ≡ (h, l) → T (F.fits binary64 h) → T (F.fits binary64 l) → IsSum x y p → Parts (val x) (val y) h l
+parts_of x y p h l X Y is wh wl (n, sum) =
+    let (H, L, at) = subst Normal is n in
+    let whole_ : val h + val l ≡ val x + val y = sym (ap exact is) ∙ sum in
+    record {
+      high = (H, wh); low = (L, wl); whole = whole_;
+      near = subst (λ z. abs (z - (val x + val y)) ≤ u * abs (val x + val y)) (sym (at ∙ ap (fl binary64) whole_))
+        (off_units _ (Multiple-add binary64 0 _ _ (units x X) (units y Y)));
+    }
+
+-- A finite number is at most 2^1024.
+pub finite_most : (x : Float) → Good x → val x ≤ power 1024
+finite_most x X =
+    let (s, a, c, positive, made, value) = rounded_made binary64 x X.0 in
+    by s a c positive value (subst IsFinite (sym (operand x X) ∙ made) X.0)
+  where
+    by : (s : Bool) (a c : ℕ) → N.◌<◌ 0 c → val x ≡ signed s (a // c) → IsFinite (F.round binary64 s a c) → val x ≤ power 1024
+    by true a c positive value _ = lin (value & //_nonneg a c) (reify atom) unfold follows in tt
+    by false a c positive value finite =
+        let under : N.◌≤◌ (grid binary64 a c) (overflow binary64) = omega (round_under binary64 a c finite) in
+        let is : val x ≡ grid binary64 a c // (2 ^ low binary64) =
+          sym (fl-val binary64 x X.1 X.0) ∙ ap (fl binary64) value ∙ fl_of_nonneg binary64 _ (//_nonneg a c)
+            ∙ ap (λ (n : ℕ). n // (2 ^ low binary64)) (grid_of-// binary64 a c positive) in
+        let top : overflow binary64 // (2 ^ low binary64) ≤ power 1024 = lin tt (reify atom) unfold follows in tt in
+        lin (is & //_mono _ _ (2 ^ low binary64) under & top) (reify atom) unfold follows in tt
+
+-- The product of two finite numbers, where it is finite.
+pub product_is : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r → val r ≡ fl binary64 (val x * val y)
+product_is x y r X Y is R =
+    let at = same r _ (is ∙ ap₂ (F.mul binary64) (operand x X) (operand y Y)) R in
+    let (s, a, c, positive, made, value) = mul_made binary64 x y X.0 Y.0 in
+    let (_, v) = round_gives binary64 s a c positive (inr (subst IsFinite (at ∙ made) R)) in
+    ap val (at ∙ made) ∙ v ∙ ap (fl binary64) (sym value)
+
+-- The two floats of a normal pair.
+pub pair_parts : (p : Pair) (h l : Float) → Normal p → p ≡ (h, l) → T (F.fits binary64 h) → T (F.fits binary64 l) → Good h × Good l × Even h (exact p)
+pair_parts p h l n is wh wl =
+    let (H, L, at) = subst Normal is n in
+    ((H, wh), (L, wl),
+      subst (λ z. Even h z) (sym (ap exact is))
+        (subst (λ z. abs (z - (val h + val l)) ≤ u * abs (val h + val l)) (sym at) (off_units _ (Multiple-add binary64 0 _ _ (units h (H, wh)) (units l (L, wl))))))
