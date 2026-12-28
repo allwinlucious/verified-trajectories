@@ -1,0 +1,203 @@
+#![dialect(Rust)]
+
+//! Pairs with a flag that certifies that nothing was lost on the way to them. A flag that is false says nothing: a sum or a
+//! product of sure pairs can lose nothing and still not be sure, such as every product of two floats other than 0 that is not
+//! beyond 2^-960. Where a number starts as not `sure`, no result of it is, and what would find out costs nothing.
+
+use crate::exact::{Pair, two_prod, two_sum};
+use crate::once::{more, opposite, times as pair_times};
+use crate::pair;
+
+/// If `sure`, `at` is the number that it stands for, without an error. If not, it can be that number too.
+#[derive(Copy, Clone, Drop)]
+pub struct Watched {
+    pub at: Pair,
+    pub sure: bool,
+}
+
+/// `true` only where `at` is `x + y`, and not only near it.
+#[inline(always)]
+#[total]
+fn is_sum(x: Pair, y: Pair, at: Pair) -> bool
+    requires { specs.Within 998 x × specs.Within 998 y × specs.Normal at }
+    ensures exact { result ≡ true → specs.exact at ≡ specs.both (specs.exact x) (specs.exact y) }
+{
+    let s = two_sum(x.high, y.high);
+    let t = two_sum(x.low, y.low);
+    let w = two_sum(s.low, t.high);
+    let r = two_sum(s.high, w.high);
+    t.low == 0.0 && w.low == 0.0 && r.high == at.high && r.low == at.low
+}
+
+/// `true` only where the product of two floats has no digit below the least float: it is 0 or beyond 2^-960.
+#[inline(always)]
+#[total]
+fn whole(a: f64, b: f64) -> bool
+    requires { specs.HasProduct a b }
+    ensures lossless { result ≡ true → specs.Lossless a b }
+{
+    a == 0.0 || b == 0.0 || (a * b).abs() > 1.0261342003245941e-289
+}
+
+/// `true` only where `at` is `x * y`, and not only near it.
+#[inline(always)]
+#[total]
+fn is_product(x: Pair, y: f64, at: Pair) -> bool
+    requires { specs.Within 490 x × specs.Upto 490 y × specs.Normal at }
+    ensures exact { result ≡ true → specs.exact at ≡ specs.scaled (specs.exact x) (specs.val y) }
+{
+    if !whole(x.high, y) || !whole(x.low, y) {
+        return false;
+    }
+    let p = two_prod(x.high, y);
+    let q = two_prod(x.low, y);
+    let w = two_sum(p.low, q.high);
+    let r = two_sum(p.high, w.high);
+    q.low == 0.0 && w.low == 0.0 && r.high == at.high && r.low == at.low
+}
+
+/// The float `a`, which is the number itself if `sure`.
+#[inline(always)]
+#[total]
+pub fn float(a: f64, sure: bool) -> Watched
+    requires { specs.IsFinite a }
+    ensures number { specs.Normal result.at × (specs.exact result.at ≡ specs.val a) }
+    ensures flag { result.sure ≡ sure }
+{
+    Watched { at: pair::exactly(a), sure }
+}
+
+/// `a + b`.
+#[inline(always)]
+#[total]
+pub fn sum_of(a: f64, b: f64, sure: bool) -> Watched
+    requires { specs.Upto 1000 a × specs.Upto 1000 b }
+    ensures number { specs.Normal result.at × (specs.exact result.at ≡ specs.sum a b) }
+    ensures flag { result.sure ≡ sure }
+{
+    Watched { at: two_sum(a, b), sure }
+}
+
+/// `a - b`.
+#[inline(always)]
+#[total]
+pub fn difference_of(a: f64, b: f64, sure: bool) -> Watched
+    requires { specs.Upto 1000 a × specs.Upto 1000 b }
+    ensures number { specs.Normal result.at × (specs.exact result.at ≡ specs.difference a b) }
+    ensures flag { result.sure ≡ sure }
+{
+    Watched { at: two_sum(a, -b), sure }
+}
+
+/// `a` with the other sign.
+#[inline(always)]
+#[total]
+pub fn negated(a: f64) -> f64
+    requires { specs.IsFinite a }
+    ensures number { specs.IsFinite result × (specs.val result ≡ specs.neg (specs.val a)) }
+{
+    -a
+}
+
+#[inline(always)]
+#[total]
+pub fn negative(x: Watched) -> Watched
+    requires { specs.Normal x.at }
+    ensures number { specs.Normal result.at × (specs.exact result.at ≡ specs.neg (specs.exact x.at)) }
+    ensures flag { result.sure ≡ x.sure }
+{
+    Watched { at: opposite(x.at), sure: x.sure }
+}
+
+#[inline(always)]
+#[total]
+pub fn add(x: Watched, y: Watched) -> Watched
+    requires { specs.Within 998 x.at × specs.Within 998 y.at }
+    ensures near { specs.SumNear (specs.exact x.at) (specs.exact y.at) result.at }
+    ensures sure { result.sure ≡ true → (x.sure ≡ true) × (y.sure ≡ true) × (specs.exact result.at ≡ specs.both (specs.exact x.at) (specs.exact y.at)) }
+{
+    let at = pair::add(x.at, y.at);
+    Watched { at, sure: x.sure && y.sure && is_sum(x.at, y.at, at) }
+}
+
+/// A pair plus a float.
+#[inline(always)]
+#[total]
+pub fn plus(x: Watched, y: f64) -> Watched
+    requires { specs.Within 998 x.at × specs.Upto 998 y }
+    ensures near { specs.SumNear (specs.exact x.at) (specs.val y) result.at }
+    ensures sure { result.sure ≡ true → (x.sure ≡ true) × (specs.exact result.at ≡ specs.both (specs.exact x.at) (specs.val y)) }
+{
+    let at = more(x.at, y);
+    Watched { at, sure: x.sure && is_sum(x.at, pair::exactly(y), at) }
+}
+
+/// A float times a pair.
+#[inline(always)]
+#[total]
+pub fn times(x: Watched, y: f64) -> Watched
+    requires { specs.Within 490 x.at × specs.Upto 490 y }
+    ensures near { specs.TimesNear x.at y result.at }
+    ensures sure { result.sure ≡ true → (x.sure ≡ true) × (specs.exact result.at ≡ specs.scaled (specs.exact x.at) (specs.val y)) }
+{
+    let at = pair_times(x.at, y);
+    Watched { at, sure: x.sure && is_product(x.at, y, at) }
+}
+
+#[inline(always)]
+#[total]
+pub fn multiply(x: Watched, y: Watched) -> Watched
+    requires { specs.Within 490 x.at × specs.Within 490 y.at }
+    ensures near { specs.ProductNear x.at y.at result.at }
+    ensures sure { result.sure ≡ true → (x.sure ≡ true) × (y.sure ≡ true) × (specs.exact result.at ≡ specs.scaled (specs.exact x.at) (specs.exact y.at)) }
+{
+    let at = pair::multiply(x.at, y.at);
+    let kept = x.sure && y.sure
+        && ((y.at.low == 0.0 && is_product(x.at, y.at.high, at)) || (x.at.low == 0.0 && is_product(y.at, x.at.high, at)));
+    Watched { at, sure: kept }
+}
+
+/// `true` only where `half` is half of `a`.
+#[inline(always)]
+#[total]
+fn is_half(half: f64, a: f64) -> bool
+    requires { specs.Upto 1000 half × specs.IsFinite a }
+    ensures exact { result ≡ true → specs.twice (specs.val half) ≡ specs.val a }
+{
+    let back = two_sum(half, half);
+    back.low == 0.0 && back.high == a
+}
+
+/// Half of `x * y`, by half of `y`. Where half of `y` is no float, as for the least one, the result is not sure, also if it is right.
+#[inline(always)]
+#[total]
+pub fn half_times(x: Watched, y: f64) -> Watched
+    requires { specs.Within 490 x.at × specs.Upto 490 y }
+    ensures near { specs.HalfNear x.at y result.at }
+    ensures sure { result.sure ≡ true → (x.sure ≡ true) × (specs.twice (specs.exact result.at) ≡ specs.scaled (specs.exact x.at) (specs.val y)) }
+{
+    let half = y * 0.5;
+    let at = pair_times(x.at, half);
+    Watched { at, sure: x.sure && is_half(half, y) && is_product(x.at, half, at) }
+}
+
+/// About `|a| + |b * t|`.
+#[inline(always)]
+#[total]
+pub fn reach(a: f64, b: f64, t: f64) -> f64
+    requires { specs.Upto 400 a × specs.Upto 400 b × specs.Upto 100 t }
+    ensures size { specs.IsFinite result × specs.About (specs.val result) (specs.reached a b t) }
+{
+    a.abs() + (b * t).abs()
+}
+
+/// What `x` may be off by: nothing if it is sure, and else about 2^-88 of the size of its terms and 2^-170.
+#[inline(always)]
+#[total]
+pub fn allowance(x: Watched, size: f64) -> f64
+    requires { specs.Upto 600 size × specs.IsSize size }
+    ensures none { x.sure ≡ true → specs.IsNothing result }
+    ensures most { specs.IsFinite result × (x.sure ≡ false → specs.Allowed (specs.val size) (specs.val result)) }
+{
+    if x.sure { 0.0 } else { size * 3.2311742677852644e-27 + 6.681911775230489e-52 }
+}

@@ -425,7 +425,7 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `plan`, position, any state | at most 37: one of 88 and twice six of 85 in a solve | float loops of 80 and 60, twice in a solve |
 | `plan`, an infinite or a zero limit | where a limit is zero none, or 2 or 3 (85) for the time in which a joint goes on as it is; else as the row for any state (position with a jerk limit) or for a moving state (the others) | exact arithmetic of fixed shape for the kind of the input and for the largest number below `1e9` in place of a missing limit |
 | `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths in buffers, then some products and one comparison on numbers of the heap; allocates |
-| `sample` | 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
+| `sample` | none where pairs of floats tell the state, which they do only without a jerk limit; else 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
 | `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases, on enclosures; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
@@ -481,10 +481,14 @@ Read from the code:
   arrive early enough for that solve to count, there is only the first. From rest or to rest it is one solve.
 - Next to a jump of the least time the solvers of these rows, `velocity_state` and `position_jerk_general`, solve up to three times (`nearby` in each `src/check.rt`): for the move,
   for the number at which the direct motion ends, and for the word below it. So the searches of a solve count up to three times.
-- `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
+- `sample` of a motion without a jerk limit first takes [pairs of floats](math.md#decide-exactly-round-once), if its scale
+  `j` is 1, the time is from 0 to `2¹⁰⁰` and not −0.0, and none of `p0`, `v0`, `a0`, `pf`, `vf`, `af`, `lim`, `w0`, `w1` and `w2`
+  is beyond `2¹⁰⁰` in size; `w3` and `w4`, which these motions do not use, are not looked at. That is a fixed number of
+  float operations, in one pass or two, with no loop and no search. Where they tell the state, that is all.
+- Otherwise, and with a jerk limit always, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.
-- `sample_cycle` does the same: the time `k·δ` as an enclosure of the exact product, then the
+- `sample_cycle` does not take the pairs of floats. It starts with the time `k·δ` as an enclosure of the exact product, then the
   walk and three searches on enclosures (`near::state_at`), and the exact path only where a comparison cannot
   tell. Its searches count their words: at most 600 in a call, proved.
 - `ended` asks the enclosures first too (`near::ended`: seven phase lengths, two products, one comparison), and

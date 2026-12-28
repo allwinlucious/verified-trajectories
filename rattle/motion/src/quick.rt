@@ -1,0 +1,266 @@
+#![dialect(Rattle)]
+
+// A sample of a motion without a jerk limit, from pairs of floats with a bound on what they are off by. The acceleration A of a
+// phase is a float, so with the time t the speed and the position are
+//     v0 + A·r,    p0 + v0·t + A·m / 2
+// for a length r and an area m that are sums and products of t and the lengths of the phases. Where the bound does not tell the
+// words, there is no answer.
+
+use pairs::exact::Pair;
+use pairs::pair::{above, below, exactly};
+use pairs::watched::{Watched, add, allowance, difference_of, float, half_times, multiply, negated, negative, plus, reach, sum_of, times};
+
+ghost { from Rattle.motion.specs use Given, Proper, Sampled, exact as moved };
+ghost { from Rattle.motion.specs.Quick use Based, Between, Plain, Ramped, Rests, Rounds, Single, Small, Stands, cruise, gone, long, margin };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.pairs.specs use IsFinite, IsSize, Upto, Within, exact, val };
+ghost { from Rattle.ramps.specs use Each, value };
+ghost { from reals.Rational.Rat use ℚ, neg, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+
+use crate::input::State;
+use crate::round::toward_zero;
+use crate::sample::Trajectory;
+
+const SIGN: u64 = 9223372036854775808;
+// The word of 2^100.
+const TOP: u64 = 5057542381537067008;
+const ONE: u64 = 4607182418800017408;
+
+// The state for the acceleration `acc`, the speed v + a·r and the position p + v·t + a·m / 2. No time or length is beyond
+// `span`, and `size` is about the size of the terms of p.
+#[inline(always)]
+#[total]
+fn settle(p: Watched, size: f64, v: f64, a: f64, acc: f64, t: Watched, r: Watched, m: Watched, span: f64) -> Option<State>
+    requires {
+        Within 310 p.at × Upto 310 size × Upto 100 v × Upto 100 a × IsFinite acc × Within 110 t.at × Within 110 r.at
+          × Within 210 m.at × Upto 100 span × IsSize span
+    }
+    ensures {
+        Each result λ out. (P T R M : ℚ) → Based p.at p.sure size P → Stands 8 (long span) t.at t.sure T → Stands 8 (long span) r.at r.sure R
+          → Stands 20 (long span ⊠ long span) m.at m.sure M
+          → Rounds out (val acc) (val v ⊞ R ⊠ val a) (P ⊞ gone (val v) (val a) T M)
+    }
+    ensures rests { p.sure ≡ true → val p.at.1 ≡ 𝟘 → val v ≡ 𝟘 → val a ≡ 𝟘 → val acc ≡ 𝟘 → result ≢ None }
+{
+    let speed = if a == 0.0 { float(v, true) } else { plus(times(r, a), v) };
+    let place = if a == 0.0 && v == 0.0 { p } else { add(add(p, times(t, v)), half_times(m, a)) };
+    let fast = reach(v, a, span);
+    let far = reach(size, fast, span);
+    let a = toward_zero(exactly(acc), 0.0);
+    let v = toward_zero(speed.at, allowance(speed, fast));
+    let p = toward_zero(place.at, allowance(place, far));
+    match (p, v, a) {
+        (Some(p), Some(v), Some(a)) => Some(State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }),
+        _ => None,
+    }
+}
+
+// The target, held since `left`.
+#[inline(always)]
+#[total]
+fn held(p: Watched, size: f64, v: f64, a: f64, left: Watched, span: f64) -> Option<State>
+    requires {
+        Within 310 p.at × Upto 310 size × Upto 100 v × Upto 100 a × Within 103 left.at × Upto 100 span × IsSize span
+    }
+    ensures {
+        Each result λ out. (P L : ℚ) → Based p.at p.sure size P → Stands 8 (long span) left.at left.sure L
+          → Rounds out (val a) (val v ⊞ L ⊠ val a) (P ⊞ gone (val v) (val a) L (L ⊠ L))
+    }
+    ensures rests { p.sure ≡ true → val p.at.1 ≡ 𝟘 → val v ≡ 𝟘 → val a ≡ 𝟘 → result ≢ None }
+{
+    settle(p, size, v, a, a, left, left, multiply(left, left), span)
+}
+
+#[inline(always)]
+#[total]
+fn rising(p: f64, v: f64, a: f64, t: f64, sure: bool) -> Option<State>
+    requires { Upto 100 p × Upto 100 v × Upto 100 a × Upto 100 t × IsSize t }
+    ensures {
+        Each result λ out. Rounds out (val a) (val v ⊞ val t ⊠ val a) (val p ⊞ gone (val v) (val a) (val t) (val t ⊠ val t))
+    }
+    ensures rests { val v ≡ 𝟘 → val a ≡ 𝟘 → result ≢ None }
+{
+    let at = float(t, sure);
+    settle(float(p, true), p, v, a, a, at, at, times(at, t), t)
+}
+
+// The time 2·t - w0 that makes the area w0·(2·t - w0).
+#[inline(always)]
+#[total]
+fn area(w0: f64, t: f64, sure: bool) -> Watched
+    requires { Upto 100 w0 × Upto 100 t × Between (val w0) (val t) }
+    ensures { Stands 5 (long t ⊠ long t) result.at result.sure (cruise (val w0) (val t)) }
+{
+    times(plus(difference_of(t, w0, sure), t), w0)
+}
+
+#[inline(always)]
+#[total]
+fn cruising(p: f64, v: f64, a: f64, w0: f64, t: f64, sure: bool) -> Option<State>
+    requires { Upto 100 p × Upto 100 v × Upto 100 a × Upto 100 w0 × Upto 100 t × Between (val w0) (val t) }
+    ensures {
+        Each result λ out. Rounds out 𝟘 (val v ⊞ val w0 ⊠ val a)
+          (val p ⊞ gone (val v) (val a) (val t) (cruise (val w0) (val t)))
+    }
+{
+    settle(float(p, true), p, v, a, 0.0, float(t, sure), float(w0, sure), area(w0, t, sure), t)
+}
+
+// `y` after the start of the braking.
+#[inline(always)]
+#[total]
+fn braking(p: f64, v: f64, a: f64, w0: f64, y: Watched, t: f64, sure: bool) -> Option<State>
+    requires {
+        Upto 100 p × Upto 100 v × Upto 100 a × Upto 100 w0 × Within 103 y.at × Upto 100 t × Between (val w0) (val t)
+    }
+    ensures {
+        Each result λ out. (Y : ℚ) → Stands 2 (long t) y.at y.sure Y → Between Y (val t)
+          → Rounds out (neg (val a)) (val v ⊞ (val w0 ⊟ Y) ⊠ val a)
+              (val p ⊞ gone (val v) (val a) (val t) (cruise (val w0) (val t) ⊟ Y ⊠ Y))
+    }
+{
+    settle(float(p, true), p, v, a, negated(a), float(t, sure), plus(negative(y), w0), add(area(w0, t, sure), negative(multiply(y, y))), t)
+}
+
+// One phase at the acceleration `a` for the time w1, and what it reaches, held.
+#[inline(always)]
+#[total]
+fn single(p0: f64, v0: f64, a0: f64, a: f64, vf: f64, af: f64, w1: f64, t: f64, sure: bool) -> Option<State>
+    requires {
+        Upto 100 p0 × Upto 100 v0 × Upto 100 a0 × Upto 100 a × Upto 100 vf × Upto 100 af × Upto 100 w1 × Upto 100 t
+          × IsSize w1 × IsSize t
+    }
+    ensures { Each result λ out. Single out (val p0) (val v0) (val a0) (val a) (val vf) (val af) (val w1) (val t) }
+    ensures rests {
+        val v0 ≡ 𝟘 → val a ≡ 𝟘
+          → (val t ≺ val w1) ⊎ (((𝟘 ≺ val t) × (val vf ≡ 𝟘) × (val af ≡ 𝟘)) ⊎ ((val t ≼ 𝟘) × (val a0 ≡ 𝟘))) → result ≢ None
+    }
+{
+    if t < w1 {
+        return rising(p0, v0, a, t, sure);
+    }
+    if !(t > 0.0) {
+        return held(float(p0, true), p0, v0, a0, float(t, sure), t);
+    }
+    let whole = float(w1, sure);
+    let from = if v0 == 0.0 && a == 0.0 {
+        float(p0, true)
+    } else {
+        add(add(float(p0, true), times(whole, v0)), half_times(times(whole, w1), a))
+    };
+    held(from, reach(p0, reach(v0, a, t), t), vf, af, difference_of(t, w1, sure), t)
+}
+
+// The acceleration `a` for the time w0, none until the time `back`, -a for the time w2, and then the target, held.
+#[inline(always)]
+#[total]
+fn ramped(p0: f64, v0: f64, a0: f64, a: f64, pf: f64, vf: f64, af: f64, w0: f64, back: Watched, w2: f64, t: f64, sure: bool) -> Option<State>
+    requires {
+        Upto 100 p0 × Upto 100 v0 × Upto 100 a0 × Upto 100 a × Upto 100 pf × Upto 100 vf × Upto 100 af × Upto 100 w0
+          × Within 101 back.at × Upto 100 w2 × Upto 100 t × IsSize w0 × (val w0 ≼ exact back.at) × IsSize w2 × IsSize t
+    }
+    ensures {
+        Each result λ out. Ramped out (val p0) (val v0) (val a0) (val a) (val pf) (val vf) (val af) (val w0) (exact back.at)
+          (val w2) (val t)
+    }
+    ensures rests {
+        val vf ≡ 𝟘 → val af ≡ 𝟘 → 𝟘 ≺ val t → exact back.at ⊞ val w2 ⊞ margin (val t) ≼ val t → result ≢ None
+    }
+{
+    if t < w0 {
+        return rising(p0, v0, a, t, sure);
+    }
+    if above(back.at, t) {
+        return cruising(p0, v0, a, w0, t, sure);
+    }
+    let y = plus(negative(back), t);
+    let left = plus(y, negated(w2));
+    let blur = allowance(left, t);
+    if below(left.at, negated(blur)) {
+        return braking(p0, v0, a, w0, y, t, sure);
+    }
+    if below(left.at, blur) {
+        return None;
+    }
+    if !(t > 0.0) {
+        return held(float(p0, true), p0, v0, a0, float(t, sure), t);
+    }
+    held(float(pf, true), pf, vf, af, left, t)
+}
+
+#[inline(always)]
+#[total]
+fn steps(tr: &Trajectory, t: f64, sure: bool) -> Option<State>
+    requires { Proper tr.now × Plain tr.now (to_bits t) }
+    ensures { Each result λ out. Given out tr.now (moved tr.now (value (to_bits t))) }
+    ensures rests { Rests tr.now (value (to_bits t)) → result ≢ None }
+{
+    let p0 = f64::from_bits(tr.p0);
+    let v0 = f64::from_bits(tr.v0);
+    let a0 = f64::from_bits(tr.a0);
+    let pf = f64::from_bits(tr.pf);
+    let vf = f64::from_bits(tr.vf);
+    let af = f64::from_bits(tr.af);
+    let w0 = f64::from_bits(tr.w0);
+    let w1 = f64::from_bits(tr.w1);
+    let w2 = f64::from_bits(tr.w2);
+    if tr.row == 0 {
+        return single(p0, v0, a0, w0, vf, af, w1, t, sure);
+    }
+    let down = tr.flip == 1;
+    if tr.row == 2 {
+        let lim = f64::from_bits(tr.lim);
+        let a = if down { negated(lim) } else { lim };
+        return ramped(p0, v0, a0, a, pf, vf, af, w0, sum_of(w0, w1, sure), w2, t, sure);
+    }
+    let a = if down { negated(w2) } else { w2 };
+    ramped(p0, v0, a0, a, pf, vf, af, w0, difference_of(w1, w0, sure), w0, t, sure)
+}
+
+// The same, looking for what is lost.
+#[inline(never)]
+#[total]
+fn exactly_steps(tr: &Trajectory, t: f64) -> Option<State>
+    requires { Proper tr.now × Plain tr.now (to_bits t) }
+    ensures { Each result λ out. Given out tr.now (moved tr.now (value (to_bits t))) }
+    ensures rests { Rests tr.now (value (to_bits t)) → result ≢ None }
+{
+    steps(tr, t, true)
+}
+
+#[inline(always)]
+#[total]
+fn small(x: u64) -> bool
+    ensures { (result ≡ true) ↔ Small x }
+{
+    x % SIGN <= TOP
+}
+
+// The motions that are read here: no jerk limit, and none of the words from `p0` to `w2` but `j` beyond 2^100 in size. These rows do
+// not use `w3` and `w4`, which are not looked at.
+#[inline(always)]
+#[total]
+fn plain(tr: &Trajectory, t: u64) -> bool
+    ensures { (result ≡ true) ↔ Plain tr.now t }
+{
+    (tr.row == 0 || tr.row == 2 || tr.row == 5) && tr.j == ONE && t <= TOP && small(tr.p0) && small(tr.v0) && small(tr.a0) && small(tr.pf)
+        && small(tr.vf) && small(tr.af) && small(tr.lim) && small(tr.w0) && small(tr.w1) && small(tr.w2)
+}
+
+/// The state at the time `t`, or `None` where `sample` has to find it with exact numbers.
+#[inline(always)]
+#[total]
+pub fn state(tr: &Trajectory, t: f64) -> Option<State>
+    requires { Proper tr.now }
+    ensures { Each result λ out. Sampled tr.now t (Ok out) }
+    ensures rests { Plain tr.now (to_bits t) → Rests tr.now (value (to_bits t)) → result ≢ None }
+{
+    if !plain(tr, t.to_bits()) {
+        return None;
+    }
+    let found = steps(tr, t, false);
+    if found.is_some() {
+        return found;
+    }
+    exactly_steps(tr, t)
+}

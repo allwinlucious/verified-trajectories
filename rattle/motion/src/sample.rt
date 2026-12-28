@@ -16,6 +16,8 @@ use ramps::nat::{self, D};
 use crate::input::{Error, State};
 
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probe as tried_word, probes, stride };
+ghost { from Rattle.motion.specs.Quick use Plain, Rests };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits as word_of };
 
 /// A planned motion: plain words, which `plan` fills in. Words that `plan` did not fill in may be
 /// passed too: `sample` and `duration` read them as the phases they spell, and refuse them where a
@@ -950,11 +952,12 @@ pub fn wellformed(tr: &Trajectory) -> bool
     tr.j == 0 || tr.j >= SIGN || forward(tr)
 }
 
-// The work of `sample`, and the number of words that its searches try: three searches on enclosures and, where
-// those cannot tell, three on exact numbers.
+/// `sample`, and the number of words that its searches try: none where pairs of floats tell the state, else three searches on
+/// enclosures and, where those cannot tell, three on exact numbers.
 #[total]
-fn read(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
+pub fn sample_counted(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
     ensures { specs.Sampled tr.now t result.0 }
+    ensures rests { Plain tr.now (word_of t) → Rests tr.now (specs.value (word_of t)) → result.1 ≡ 0 }
     ensures most { result.1 ≤ 600 }
 {
     let mut work = 0;
@@ -964,6 +967,9 @@ fn read(tr: &Trajectory, t: f64) -> (Result<State, Error>, u64)
     let bits = t.to_bits();
     if !finite(bits) {
         return (Err(Error::InvalidInput), 0);
+    }
+    if let Some(state) = crate::quick::state(tr, t) {
+        return (Ok(state), 0);
     }
     let quick = crate::near::state(tr, t);
     let before = quick.1;
@@ -1023,7 +1029,7 @@ pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
     ensures exact { specs.Sampled tr.now t result }
     ensures only { (r : _) → specs.Sampled tr.now t r → r ≡ result }
 {
-    read(tr, t).0
+    sample_counted(tr, t).0
 }
 
 // The work of `duration`, and the number of words that its searches try: one search on enclosures and, where
