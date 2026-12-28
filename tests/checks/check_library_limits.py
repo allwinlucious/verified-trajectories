@@ -54,7 +54,7 @@ def require(claim, *what):
 
 def as_long(x, y):
     """Whether two durations are the same but for the errors that an answer may have."""
-    return math.isclose(x, y, rel_tol=2e-12, abs_tol=1e-30)
+    return abs(x - y) <= max(x, y)*2.**-38 + 2.**-40
 
 
 def arguments(case):

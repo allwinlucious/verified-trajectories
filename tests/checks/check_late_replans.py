@@ -10,7 +10,8 @@ and planned again from there.
 - A detour is allowed, since no program finds every short motion. LIMITS says how many of the new plans may be longer than the rest of the motion
   before by more than 2^-10, for one joint and for seven, with a jerk limit and without.
 - Targets at the end of the one ramp at a_max, or at j_max, and of the shortest motion of all to the target's speed and acceleration, moved by
-  up to what the table allows next to the motion's own size and next to a jump, the two added up. No answer may take longer than that motion.
+  up to 3/4 of what the table allows next to the motion's own size and next to a jump, the two added up. No answer may take longer than that motion
+  by more than the tolerance on the time.
   With them the targets of beside_ramps.txt, where the exact solvers took a
   detour, one ramp with its target up to 27 of 2^-52 short of its end, and two ramps next to which a motion that turns once ends at the target too.
 - One speed limit in four is replaced by one just below 1e9: up to 999999999 the rule holds, and beyond that nothing may be raised.
@@ -258,8 +259,8 @@ def jumps(seed, library, count):
 
 def reach(own, limit, p, end):
     """How far off its target a motion may end by the table: `limit` at most, and `own` with the allowance next to a jump. A little less,
-    for the rounding of the durations and of the target."""
-    return min(limit, own + min((abs(Q(p)) + abs(end))/2**49, abs(end - Q(p))/2**10))*Q(98, 100)
+    for the rounding of the durations and of the target. Between 3/4 and the whole of it the short motion may be the answer and need not be."""
+    return min(limit, own + min((abs(Q(p)) + abs(end))/2**49, abs(end - Q(p))/2**10))*Q(74, 100)
 
 
 def beside_a_ramp(rng, library, count):
@@ -330,7 +331,7 @@ def no_longer(library, count, name, time, case):
     code, raw, _ = library.plan(case)
     count[name] += 1
     count[name + ", v_max above 999999999"] += case[7] > model.ROOMY
-    if code or library.duration(raw)[1] > time*(1 + Q(1, 10**12)):
+    if code or model.at_least(Q(library.duration(raw)[1])) > time:
         yield f"{name}: longer than the motion of {float(time)} s: {case}"
 
 

@@ -313,20 +313,20 @@ def of_the_ends(given, row):
     return (abs(Q(given[2])) + abs(Q(given[5]))) * {2: Q(1, 2**51), 3: Q(1, 2**43)}.get(row, 0) if given[0] == "position" else 0
 
 
-def soonest(given, row, motion):
-    """Whether this is the shortest motion of all to the target's speed and acceleration, and ends as near to the target as the first case
-    of "a start next to a jump" in spec/motion.md asks (`QuickJerk` and `QuickPlain` in rattle/motion/specs/Lib.antt)."""
-    _, p0, v0, a0, pf, vf, af, v, a, j = given
-    end, p, _, _ = ending(motion)
-    move, few = Q(pf) - Q(p0), end / (1 + Q(1, 2**50))
-    if row == 2:
-        least = few * Q(a) <= abs(Q(vf) - Q(v0))
-    elif row == 3:
-        least = common.compare_velocity_state_time(few, *map(Q, (v0, a0, vf, af)), max(Q(a), abs(Q(a0))), Q(j)) <= 0
-    else:
+def lands(given, row, motion):
+    """Whether the motion ends as near to the target's position as the table of spec/motion.md allows next to its own size and next to a jump
+    together, and at the speed limit at most: then no shorter one is asked for, and the end is the target's."""
+    _, p0, v0, a0, pf, vf, af, v, _, j = given
+    if row not in (2, 3) or not (v0 or a0 or vf or af):  # between two states at rest nothing jumps
         return False
-    size = max(abs(Q(p0)) + abs(Q(pf)), 8 * max(peak(motion), abs(Q(vf))) * end)
-    return least and abs(p - Q(pf)) <= common.nearby_room(move, size) + Q(1, 2**43) * peak(motion) * end
+    end, p, _, _ = ending(motion)
+    changes = sum(abs(2 * c[2] * u + 3 * c[3] * u * u) for start, stop, c in motion for u in [stop - start])
+    if row == 2:
+        size, unit = 2 * max(peak(motion), abs(Q(vf))), Q(1, 2**50)
+    else:
+        size, unit = abs(Q(v0)) + abs(Q(vf)) + 2 * (Q(a0)**2 + Q(af)**2) / Q(j) + changes, Q(1, 2**43)
+    room = unit * size * end + common.nearby_room(Q(pf) - Q(p0), abs(Q(p0)) + abs(Q(pf)))
+    return abs(p - Q(pf)) <= (room if v == math.inf else min(room, 2 * unit * Q(v) * end))
 
 
 # ---- What `plan` may refuse, and which words it answers with.
@@ -337,14 +337,6 @@ def ceiling(x):
     return number(opposite(down(exact(-x))))
 
 
-def is_number(x):
-    """Whether the fraction x is a binary64 number."""
-    try:
-        return Q(float(x)) == x
-    except OverflowError:
-        return False
-
-
 def solver(given):
     """The row that `plan` uses for the input, and the error that the spec of its solver asks for, or None."""
     control, p0, v0, a0, pf, vf, af, v, a, j = given
@@ -352,16 +344,9 @@ def solver(given):
     limits = ((v,) if control == "position" else ()) + (a,) + (() if unlimited else (j,))
     read = (p0, v0, vf, af) + ((pf,) if control == "position" else ()) + (() if unlimited else (a0,))
     if control == "velocity":
-        row = 0 if unlimited else 1 if a0 or af else 6
+        row = 0 if unlimited else 1
     else:
-        # The solvers for special states take the move as one binary64 number.
-        single = all(map(math.isfinite, (p0, pf))) and is_number(Q(pf) - Q(p0))
-        if unlimited:
-            # `plan` sends a rest-to-rest move below 2^-74 to position_state, whose time is nearer to the least one.
-            moving = single and (Q(pf) == Q(p0) or abs(Q(pf) - Q(p0)) >= Q(1, 2**74))
-            row = 5 if v0 == vf == af == 0 and moving else 2
-        else:
-            row = 4 if v0 == a0 == vf == af == 0 and single else 3
+        row = 2 if unlimited else 3
     if not all(map(math.isfinite, read)) or not all(
             math.isfinite(x) and common.L_LO <= Q(x) < common.WIDE_L_HI for x in limits):
         return row, common.INVALID
@@ -373,8 +358,6 @@ def solver(given):
     if control == "velocity":
         if row == 0:
             return row, common.velocity_error("fastest", v0, vf, a, -a, 0.0)
-        if row == 6:
-            return row, common.scurve_error((v0, vf, a, j, 0.0))
         return row, common.INVALID if abs(af) > a else common.velocity_state_error((v0, a0, vf, af, acceleration, j))
     if abs(vf) > v:
         return row, common.INVALID
@@ -383,8 +366,6 @@ def solver(given):
         return row, common.position_state_error((d, v0, vf, speed, a))
     if abs(af) > a:
         return row, common.INVALID
-    if row == 4:
-        return row, common.position_jerk_state_error((d, v0, vf, speed, a, j))
     settled = abs(Q(v0) + Q(a0) * abs(Q(a0)) / (2 * Q(j)))
     if Q(speed) < settled <= Q(v) * (1 + common.LIMIT_TOL):
         speed = ceiling(settled)
@@ -429,22 +410,17 @@ def check_planned(given, tr, motion):
     else:
         require(error is None, f"planned an input that asks for {error}")
     require(tr["row"] == row, f"planned with row {tr['row']}, not {row}")
-    wanted = {"p0": p0, "v0": v0, "a0": a0 if j != math.inf and row != 6 else 0.0, "vf": vf, "af": af,
+    wanted = {"p0": p0, "v0": v0, "a0": a0 if j != math.inf else 0.0, "vf": vf, "af": af,
               "pf": pf if control == "position" else 0.0, "lim": a if row == 2 else 0.0}
-    if j == math.inf:
-        wanted["j"] = 1.0
-    elif not (row == 6 or row == 4 and v0 == 0 == vf):
-        wanted["j"] = j
-    else:  # from rest to rest the solver chooses the jerk, up to the rounding of the limit
-        require(Q(number(tr["j"])) <= Q(j) * (1 + Q(1, 2**50)), "a jerk above the limit")
+    wanted["j"] = 1.0 if j == math.inf else j
     for name, x in wanted.items():
         require(number(tr[name]) == x, f"{name} is {number(tr[name])!r}, not {x!r}")
-    if row in (0, 6):
+    if row == 0:
         require(tr["flip"] == 0, "a flip where the row has none")
     end, _, speed, acceleration = ending(motion)
     require(end <= 7001, "a motion longer than 7001 s")
     aside = control == "position" and not arrived(given, tr, motion, Q(pf) - Q(p0))
-    if aside and not soonest(given, row, motion):
+    if aside and not lands(given, row, motion):
         e = direct_end(given, row, tr, motion)
         require(e is not None and arrived(given, tr, motion, e), "the phases do not end at the target position")
         # A target between the start and that end is passed. The motion may stay short of one beyond it: it turns back

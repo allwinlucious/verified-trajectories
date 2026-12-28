@@ -250,30 +250,30 @@ class Checker(unittest.TestCase):
         self.assertTrue(arrived(near_by, detour, legs(detour), direct_end(near_by, 2)))
         # Without a jump nothing may answer.
         rest = ("position", 0.0, 0.0, 0.0, 6999.5, 0.0, 0.0, 1.0, 1.0, math.inf)
-        cruise = trajectory(row=5, j=1.0, pf=6999.5, w0=1.0, w1=7000.5, w2=1.0)
+        cruise = trajectory(row=2, j=1.0, pf=6999.5, lim=1.0, w0=1.0, w1=6998.5, w2=1.0)
         with self.assertRaisesRegex(ValueError, "asks for ErrorTrajectoryDuration"):
             self.planned(rest, cruise)
 
     def test_refuses_wrong_programs(self):
+        up = trajectory(row=3, j=1.0, pf=2.0, w0=1.0, w1=1.0)
         rest = ("position", 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 1.0, 1.0)
         # A small move under limits near 1e9: bang-bang over 1e-6 in 2 √(1e-6 / 1e9) seconds, about 2^-24.
         a, half = 2.0**29, 2.0**-25
         d = a * half * half
         small = ("position", 1.0, 0.0, 0.0, 1.0 + d, 0.0, 0.0, 2.0**29, a, math.inf)
-        right = trajectory(row=5, p0=1.0, pf=1.0 + d, j=1.0, w0=a * half, w1=2 * a * half, w2=a)
-        # The row of plain ramps holds lengths in seconds, since its j is 1.
-        right = {**right, "w0": word(half), "w1": word(2 * half)}
+        right = trajectory(row=2, p0=1.0, pf=1.0 + d, j=1.0, lim=a, w0=half, w2=half)
+        self.planned(rest, up)
         self.planned(small, right)
         nothing = dict.fromkeys(("w0", "w1", "w2", "w3", "w4"), 0)
         for name, given, tr in (
-            ("stands still", rest, {**REST, **nothing}), ("stands still", small, {**right, **nothing}),
-            ("wrong direction", rest, {**REST, "flip": 1}), ("wrong direction", small, {**right, "flip": 1}),
-            ("stops early", rest, {**REST, "w3": word(0.5)}), ("stops early", rest, {**REST, "w3": word(1 - 2.0**-40)}),
-            ("stops early", small, {**right, "w1": word(1.5 * half), "w0": word(0.75 * half)}),
-            ("stops early", small, {**right, "w0": word(half * (1 - 2.0**-40)), "w1": word(2 * half * (1 - 2.0**-40))}),
-            ("another start", rest, {**REST, "p0": word(1.0), "pf": word(3.0)}),
-            ("another target", rest, SHORT), ("another limit", rest, {**REST, "j": word(2.0), "w0": word(0.5)}),
-            ("another row", rest, {**REST, "row": 3}),
+            ("stands still", rest, {**up, **nothing}), ("stands still", small, {**right, **nothing}),
+            ("wrong direction", rest, {**up, "flip": 1}), ("wrong direction", small, {**right, "flip": 1}),
+            ("stops early", rest, {**up, "w1": word(0.5)}), ("stops early", rest, {**up, "w1": word(1 - 2.0**-38)}),
+            ("stops early", small, {**right, "w0": word(0.75 * half), "w2": word(0.75 * half)}),
+            ("stops early", small, {**right, "w0": word(half * (1 - 2.0**-40)), "w2": word(half * (1 - 2.0**-40))}),
+            ("another start", rest, {**up, "p0": word(1.0), "pf": word(3.0)}),
+            ("another target", rest, {**up, "pf": word(2.0 + 2**-50)}), ("another limit", rest, {**up, "j": word(2.0), "w0": word(0.5)}),
+            ("another row", rest, REST),
         ):
             with self.subTest(name, small=given is small), self.assertRaises(ValueError):
                 self.planned(given, tr)
@@ -310,7 +310,7 @@ class Checker(unittest.TestCase):
             self.assertTrue(strays(changed(new)), new)
 
     def test_the_cases_reach_every_solver_and_every_scale(self):
-        self.assertEqual({solver(given)[0] for given, *_ in planned_cases(random.Random(1), 200)}, set(range(7)))
+        self.assertEqual({solver(given)[0] for given, *_ in planned_cases(random.Random(1), 200)}, set(range(4)))
         beside = {solver(given)[0] for given in (beside_jump(rng) for rng in [random.Random(1)] for _ in range(30))
                   if solver(given)[1] is None and direct_end(given, solver(given)[0]) is not None}
         self.assertEqual(beside, {2, 3})

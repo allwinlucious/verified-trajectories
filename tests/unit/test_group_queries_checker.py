@@ -229,11 +229,11 @@ class Requests(unittest.TestCase):
             check_own(rest(6999.0), words(6999.0))
             with self.assertRaisesRegex(ValueError, "a motion of 1000001.0 s"):
                 check_own(rest(1e6), words(1e6))
-        check_routed(rest(6999.0), five(6999.0))
+        check_routed(rest(6999.0), two(6999.0))
         with self.assertRaisesRegex(ValueError, "planned an input that asks for ErrorTrajectoryDuration"):
-            check_routed(rest(1e6), five(1e6))
-        with self.assertRaisesRegex(ValueError, "planned with row 2, not 5"):
-            check_routed(rest(6999.0), two(6999.0))
+            check_routed(rest(1e6), two(1e6))
+        with self.assertRaisesRegex(ValueError, "planned with row 5, not 2"):
+            check_routed(rest(6999.0), five(6999.0))
 
     def test_the_end_is_judged_by_what_the_motion_changes(self):
         given = ("velocity", 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 2.0, 1.0)

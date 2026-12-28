@@ -223,7 +223,7 @@ def owes(given, tr, legs):
     if one.resting(tr) or one.gliding(tr) or one.near(tr, legs) or 0 in given[7:]:  # with a zero limit there is one motion at most, and no jump
         return True
     given = one.widened(given, tr)
-    return one.direct_end(finite_limits(given), tr["row"]) is None and not one.soonest(finite_limits(given), tr["row"], legs)
+    return one.direct_end(finite_limits(given), tr["row"]) is None and not one.lands(finite_limits(given), tr["row"], legs)
 
 
 def beside(given, tr, legs):
@@ -342,7 +342,7 @@ def check_own(given, raw, off=False):
     require(legs is not None, "a planned motion is not one")
     wide = one.widened((given[0], *given[1:4], *given[1:4], 0, 0, 0) if off else given, tr)  # a joint that is off stays as it is
     check_request(wide, {name: Q(one.number(tr[name])) for name in one.NAMES[2:]}, legs,
-                  lambda: one.near(tr, legs) or beside(given, tr, legs) or one.soonest(finite_limits(given), tr["row"], legs),
+                  lambda: one.near(tr, legs) or beside(given, tr, legs) or one.lands(finite_limits(given), tr["row"], legs),
                   spare=one.of_the_ends(wide, tr["row"]))
     return tr, legs
 
@@ -615,7 +615,7 @@ SMALL = [
     ("position", 1.0, 0.0, 0.0, 2.0**-60, 0.0, 0.0, 1.0, 1.0, 1.0),
 ]
 # What N = 100 calls and single joints always have of each kind of motion and answer, at least.
-KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, one speed", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4", "own, row 5", "own, row 6")
+KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, one speed", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4")
 LIMITS = "a zero limit", "an infinite limit", "a raised limit", "a speed jump", "no duration", "a way back"
 ANSWERS = ("extrema", "phases", "jerk", "position: at", "position: never", "position: the end", "speed: at", "speed: never", "speed: the end")
 

@@ -316,13 +316,15 @@ def soonest(least, miss, room):
     return False
 
 
-MORE = 1 + Q(1, 10**12)  # an answer may take that much longer than the shortest motion to the exact target
+def at_least(T):
+    """The least that the shortest motion may take where an answer takes T: an answer may be longer by a 2^-38th of it and 2^-40 s."""
+    return (T - Q(1, 2**40))/(1 + Q(1, 2**38))
 
 
 def check_time(row, case, T, cap, top, bounds):
     """An answer is not longer than the shortest motion that reaches the target exactly. It may be shorter, as it may end off the target."""
     control, p0, v0, a0, pf, vf, af, v, a, j = case
-    d, t = Q(pf) - Q(p0) if control == "position" else None, T/MORE - 3*ETA
+    d, t = Q(pf) - Q(p0) if control == "position" else None, at_least(T)
     if t <= 0:
         return
     if row == "velocity":
@@ -645,21 +647,23 @@ def open_verdict(case, code, raw, given=None):
         for name, miss, room in zip("avp", misses, rooms):
             require(room is None or abs(miss) <= room + SMALL, f"ends off the target {name}")
         least = open_least(case)
-        require(least is not None and T/MORE - 3*ETA <= least, "longer than the shortest motion")
+        require(least is not None and at_least(T) <= least, "longer than the shortest motion")
     return status, row, plan, T
 
 
 def own_sizes(case, asked, T):
     """The sizes of the speed and of the acceleration that the table of errors reads where a limit is missing: the limits that no motion passes in 8 times
-    the time T, or the ones that are there."""
+    the time T; else the ones that are there."""
     control, _, v0, a0, _, vf, af, v, a, j = case
     x, y, u, w = (abs(Q(x)) for x in (a0 if j < INF else 0, af, v0, vf))
     top = (x + y + Q(j)*8*T)/2 if j < INF else Q(a)
-    top = min(top, Q(asked[-2])) if j < INF and a < INF else top
+    top = Q(asked[-2]) if j < INF and a < INF else top
     if control == "velocity":
         return None, max(top, Q(1, 10**6))
+    if v < INF:
+        return Q(asked[6 if j < INF else -3]), max(top, Q(1, 10**6))
     cap = max((u + w + top*8*T)/2, max(u, w) + max(x, y)**2/(2*Q(j)) if j < INF else 0, Q(1, 10**6))
-    return min(cap, Q(asked[6 if j < INF else -3])) if v < INF else cap, max(top, Q(1, 10**6))
+    return cap, max(top, Q(1, 10**6))
 
 
 def one_verdict(case, code, raw, given=None):

@@ -68,11 +68,14 @@ fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
     if missing(v) { far } else { least(far, (2.0 * j * v + x * x + y * y).sqrt() * ROOM) }
 }
 
-// The planner takes a start up to a hair less past its limits than `check` does. Under limits a few words larger it takes that one too, and
-// the limit that counts is still that of the start.
+// The limits that count for a start that is past them by no more than `check` lets pass: its own speed, the speed that is left without its
+// acceleration, and its own acceleration. A few words more, since the planner takes a start up to a hair less past its limits than that.
 #[total]
-fn wider(l: &Limits) -> Limits {
-    Limits { v_max: up(l.v_max), a_max: up(l.a_max), ..*l }
+pub fn wider(start: &State, l: &Limits) -> Limits {
+    let free = l.j_max.to_bits() == INFINITY;
+    let left = if free { start.v } else { start.v + start.a * start.a.abs() / (2.0 * l.j_max) };
+    let a_max = if free { l.a_max } else { up(most(l.a_max, start.a.abs())) };
+    Limits { v_max: up(most(l.v_max, most(start.v.abs(), left.abs()))), a_max, ..*l }
 }
 
 #[total]
@@ -106,6 +109,13 @@ fn does(x: f64, y: f64, need: f64) -> bool {
     y == x || need <= y
 }
 
+// Whether the limit y that stood in for a missing one is past all that a motion reaches in 8 times its time. The errors of the table are measured
+// against a stand-in as against a limit, so an answer counts only if its own is not such a one.
+#[total]
+fn loose(x: f64, y: f64, far: f64) -> bool {
+    missing(x) && y > least(if far * ROOM < 0.000001 { 0.000001 } else { far * ROOM }, TOP)
+}
+
 // What the caller is told where the planner has no answer. `open`: the largest number below 1e9 stood in for a missing limit.
 #[total]
 fn refusal(input: &Input, open: bool) -> Error {
@@ -133,7 +143,7 @@ fn smooth(input: &Input, q: &one::Plan) -> Trajectory {
 fn smoothly(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32> {
     let mut tries = 0;
     match one::plan_raised(start, target, limits, &mut tries) {
-        Err(why::START) if check(input).is_none() => one::plan_raised(start, target, &wider(limits), &mut tries),
+        Err(why::START) if check(input).is_none() => one::plan_raised(start, target, &wider(start, limits), &mut tries),
         found => found,
     }
 }
@@ -173,12 +183,20 @@ pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
     // In the units given first, then in units of the size of the motion, where sums of small numbers are not lost next to the smallest limit.
     let mut unit = 1.0;
     let mut finer = 0;
-    let mut last = false;
+    let mut left = 2;
+    let mut spare = None;
     loop {
         let tried = t;
         t = match sizing(input, &start, &target, t, turn, unit) {
-            Ok(Ok(tr)) => return Ok(tr),
-            Ok(Err(time)) => time,
+            Ok(q) => {
+                if q.fits {
+                    if !q.loose {
+                        return Ok(q.motion);
+                    }
+                    spare = Some(q.motion);
+                }
+                q.time
+            }
             Err(_) if finer < 2 && t < 1.0 => {
                 if finer == 1 {
                     t *= 0.5;
@@ -189,11 +207,11 @@ pub(crate) fn jerk(input: &Input) -> Result<Trajectory, Error> {
             }
             Err(_) => 7000.0,
         };
-        if last {
-            return Err(refusal(input, (missing(a) || missing(v)) && short(input, turn, tried)));
+        if left == 0 {
+            return spare.ok_or(refusal(input, (missing(a) || missing(v)) && short(input, turn, tried)));
         }
         unit = 1.0;
-        last = true;
+        left -= 1;
     }
 }
 
@@ -205,9 +223,19 @@ fn short(input: &Input, turn: f64, t: f64) -> bool {
     (missing(a) && need * ROOM >= TOP) || (missing(v) && most(turn, reach(input.current.v, input.target.v, least(need, a), t)) * ROOM >= TOP)
 }
 
-// The motion under limits that do for the time t, or its own time where those do not do for it. The planner reads the times in units of
+// An answer under limits of the size of a motion of some time.
+#[derive(Copy, Clone, Drop)]
+struct Sized {
+    motion: Trajectory,
+    time: f64,
+    // Whether those limits do for its own time.
+    fits: bool,
+    loose: bool,
+}
+
+// The motion under limits that do for the time t. The planner reads the times in units of
 // `unit`, a power of 2, and the ways in units of its cube, so that the jerk limit is the same number.
-fn sizing(input: &Input, start: &State, target: &State, t: f64, turn: f64, unit: f64) -> Result<Result<Trajectory, f64>, u32> {
+fn sizing(input: &Input, start: &State, target: &State, t: f64, turn: f64, unit: f64) -> Result<Sized, u32> {
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
     let need = climb(start.a, target.a, j, v, t);
     let (speed, way) = (unit * unit, unit * unit * unit);
@@ -218,13 +246,12 @@ fn sizing(input: &Input, start: &State, target: &State, t: f64, turn: f64, unit:
     let mut q = if unit == 1.0 { smoothly(input, start, target, &limits)? } else { smoothly(input, &scaled(start), &scaled(target), &limits)? };
     let time = q.whole / q.jerk * unit;
     let need = climb(start.a, target.a, j, v, time);
-    if !does(a, cap * unit, need) || !does(v, top * speed, reach(start.v, target.v, least(need, a), time)) {
-        return Ok(Err(time));
-    }
+    let fits = does(a, cap * unit, need) && does(v, top * speed, reach(start.v, target.v, least(need, a), time));
+    let far = most(turn, reach(start.v, target.v, least(climb(start.a, target.a, j, v, 8.0 * time), a), 8.0 * time));
     if unit != 1.0 {
         q.row = fast::level::Row { p: q.row.p * unit, z: q.row.z * unit, h: q.row.h * unit, k: q.row.k * unit, c: q.row.c * unit };
     }
-    Ok(Ok(smooth(input, &q)))
+    Ok(Sized { motion: smooth(input, &q), time, fits, loose: loose(v, top * speed, far) })
 }
 
 // The same number under limits raised by 1024 words, as the planner raises them.
@@ -263,7 +290,7 @@ fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits) -> Re
 
 fn ramps(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<(Trajectory, f64), u32> {
     match ramps_in(input, start, target, limits) {
-        Err(why::START) if check(input).is_none() => ramps_in(input, start, target, &Limits { v_max: up(limits.v_max), ..*limits }),
+        Err(why::START) if check(input).is_none() => ramps_in(input, start, target, &wider(start, limits)),
         found => found,
     }
 }
@@ -282,23 +309,27 @@ fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Resu
         }
     }
     let mut t = 2.0 * ((target.p - start.p).abs() / a).sqrt() + 3.0 * (start.v.abs() + target.v.abs()) / a;
-    let mut last = false;
+    let mut left = 2;
+    let mut spare = None;
     loop {
         let top = instead(v, reach(start.v, target.v, a, t));
         let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
         t = match ramps(input, start, target, &limits) {
             Ok((tr, time)) => {
                 if does(v, top, reach(start.v, target.v, a, time)) {
-                    return Ok(tr);
+                    if !loose(v, top, reach(start.v, target.v, a, 8.0 * time)) {
+                        return Ok(tr);
+                    }
+                    spare = Some(tr);
                 }
                 time
             }
             Err(_) => 7000.0,
         };
-        if last {
-            return Err(refusal(input, missing(v) && top >= TOP));
+        if left == 0 {
+            return spare.ok_or(refusal(input, missing(v) && top >= TOP));
         }
-        last = true;
+        left -= 1;
     }
 }
 
