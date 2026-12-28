@@ -161,7 +161,8 @@ template <class M> static void all_times(const std::string &name, const M &m, do
     for (int i = 0; i < 20; ++i) compare(name + " on the way", m, end * unit());
     for (int i = 0; i < 4; ++i) compare(name + " after the end", m, end * draw(1.0001, 2));
     for (int i = 0; i < 6; ++i) compare(name + " at round times", m, std::nearbyint(end * unit() * 64) / 64);
-    for (size_t i = 0; i < n; ++i)
+    // The steps after 0 are among the tiny times.
+    for (size_t i = 0; i < n; ++i) if (knots[i] > 0)
         for (int k : {-1000, -2, -1, 0, 1, 2, 1000}) compare(name + " next to a switch", m, nudged(knots[i], k));
     for (double t : {0.0, 5e-324, 1e-310, 1e-200, 1e-30, 1e-12, 1e6, 1e14, 1e30, 1e300}) compare(name + " at tiny and huge times", m, t);
 }
