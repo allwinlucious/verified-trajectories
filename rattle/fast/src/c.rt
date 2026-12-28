@@ -19,6 +19,8 @@ use crate::plain_check::{Ramps, accept, check};
 use crate::plain_joint::Turn;
 use crate::plain_answer::words_in;
 use crate::raise_all::widen;
+use crate::waiting;
+use crate::way::{Way, stays};
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -214,4 +216,110 @@ pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], t
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_raised_group(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
     group_all::plan_group_raised(joints, out, tries)
+}
+
+/// A way back, and the state in which the main part starts: `kind` is 0 without one.
+#[derive(Copy, Clone, Drop)]
+#[repr(C)]
+pub struct Back {
+    pub kind: u32,
+    pub down: u32,
+    pub words: [u64; 6],
+    pub start: State,
+}
+
+fn told(w: &Way) -> Back {
+    let l = &w.lead;
+    Back { kind: l.kind, down: l.down, words: [l.p0, l.v0, l.a0, l.rate, l.d1, l.d2], start: w.start }
+}
+
+/// From any state, within the limits or not.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_plan(input: &Request, out: &mut MaybeUninit<Motion>, back: &mut Back, tries: &mut u32) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match waiting::one(&input.current, &input.target, &input.limits, tries) {
+        Ok((q, w)) => {
+            let r = q.row;
+            let (p, z, h, k) = if q.back { (r.z, r.p, r.k, r.h) } else { (r.p, r.z, r.h, r.k) };
+            *back = told(&w.unwrap_or(stays(&input.current, &input.limits)));
+            let (s, t) = (back.start, input.target);
+            *out = MaybeUninit::new(Motion {
+                row: 3,
+                flip: if q.down { 1 } else { 0 },
+                words: [s.p, s.v, s.a, t.p, t.v, t.a, q.jerk, 0.0, p, z, h, k, r.c],
+                lead: 0,
+                down: 0,
+                way: [0.0; 6],
+            });
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_plain(input: &Request, out: &mut MaybeUninit<Ramps>, back: &mut Back, tries: &mut u32) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match waiting::plain_one(&input.current, &input.target, &input.limits, tries) {
+        Ok((q, w)) => {
+            *out = MaybeUninit::new(q);
+            *back = told(&w.unwrap_or(stays(&input.current, &input.limits)));
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_group(joints: &[Joint], out: &mut [Move], backs: &mut [Back], tries: &mut u32) -> u32 {
+    let n = joints.len();
+    if (n == 0) | (n > 16) | (backs.len() != n) {
+        return why::INPUT;
+    }
+    let mut ways = [stays(&joints[0].current, &joints[0].limits); 16];
+    for i in 0..n {
+        ways[i].start = joints[i].current;
+    }
+    let code = group_all::plan_any(joints, out, &mut ways[..n], tries);
+    for i in 0..n {
+        backs[i] = told(&ways[i]);
+    }
+    code
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_any_plain_group(joints: &[Joint], out: &mut [Ramps], backs: &mut [Back], tries: &mut u32) -> u32 {
+    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
+    let n = joints.len();
+    if (n == 0) | (n > 16) | (out.len() != n) | (backs.len() != n) {
+        return why::INPUT;
+    }
+    let mut ways = [stays(&joints[0].current, &joints[0].limits); 16];
+    for i in 0..n {
+        ways[i] = stays(&joints[i].current, &joints[i].limits);
+    }
+    let mut from = [joints[0]; 16];
+    let code = plain_group::plan_any(joints, &mut turns[..n], &mut ways[..n], tries);
+    if code != why::DONE {
+        return code;
+    }
+    if *tries == 2 && !widen(joints, &mut from) {
+        return why::CHECK;
+    }
+    for i in 0..n {
+        if *tries != 2 {
+            from[i] = Joint { limits: ways[i].limits, ..joints[i] };
+        }
+        if ways[i].lead.kind != 0 {
+            from[i].current = ways[i].start;
+        } else {
+            ways[i].start = joints[i].current;
+        }
+        backs[i] = told(&ways[i]);
+    }
+    ramps(&from[..n], &turns, out)
 }
