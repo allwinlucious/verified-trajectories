@@ -869,11 +869,25 @@ and twice by `j`. A sixth is not a binary64 number, so a quotient counts as exac
 gives the dividend back. Each phase adds at most `40·2⁻¹⁰⁰` of the size of the terms to the error, which stays below
 `2⁻⁹¹` of it up to the last division. After the end of a motion that holds the place that it reaches, its duration is
 added up from the phases. It is not taken as `t` less what is left of `t`, because the error of that grows with `t`.
-The proofs are in [`Curving.antt`](../rattle/motion/proofs/Curving.antt), for one phase,
+The proofs are in [`Curving.antt`](../rattle/motion/lemmas/Curving.antt), for one phase,
 [`Curve.antt`](../rattle/motion/proofs/Curve.antt) and [`Walking.antt`](../rattle/motion/proofs/Walking.antt). They hold
 for `j` from `2⁻⁶⁰` to `2⁶⁰`, for motions whose other words but `lim` are up to `2⁶⁰` in size, and for times from 0 to
 `2⁶⁰` but not −0.0. All else starts with the enclosures. So do the last moments before a stop, where the speed is so
 close to 0 that its last digit is finer than the bound.
+
+**So is a sample of a joint that moves in a group,** but not after a way back into its limits: there the enclosures start.
+Its words name phases that hold only if none has a negative length, so all lengths of a level or a row are found on pairs
+before the walk, and a sample from its end on or at its start looks at them too. Under position control without a jerk limit
+the first phase may last longer than the motion. Then the joint has one acceleration, and no other length is looked at. Every
+word is read, also those that the kind of the motion does not use: a motion that is not well formed has no answer here, and
+is refused as before. The walk is the one above, over one level, or over two rows with up to nine phases whose results are mixed by the
+weight. Position control without a jerk limit walks with the speed in the place of the acceleration. A joint without
+a jerk limit under velocity control, and one whose speed jumps, have one phase. What the walk adds is multiplied by the joint's
+scale `num/den`, and its start is added last. Next to a switch, within the error of the lengths, there is no answer. The
+proofs are in [`Quick.antt`](../rattle/shared_motion/proofs/Quick.antt) of `shared_motion` and the files that it uses. They hold for the
+rate `j` from `2⁻⁶⁰` to `2⁶⁰`, a duration up to `2⁵⁰` s, a weight from 0 to 1, a denominator from `2⁻⁴⁰` to `2⁴⁰`, a numerator up to
+`2⁴⁰` and other words up to `2⁶⁰` in size, and for times from 0 to `2⁶⁰` but not −0.0. At the time 0 a joint whose speed or
+acceleration jumps there is left out. Where the pairs do not tell, enclosures and exact numbers decide.
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at
