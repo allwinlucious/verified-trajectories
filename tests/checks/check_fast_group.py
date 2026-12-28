@@ -282,12 +282,15 @@ def main():
             if kind == "target accelerates" and not jerk:
                 continue
             for n in (2, 7):
-                asked = refused = alone = wrong = 0
+                asked = refused = alone = wrong = unstarted = 0
                 while asked < count:
                     joints = (Joint * n)(*(joint(fresh(rng, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
                     if kind == "restarted":
                         code, answers = planner.plan(joints, jerk)
                         if code:
+                            unstarted += 1
+                            if unstarted > 10 * count + 10:
+                                break
                             continue
                         at = rng.random() * answers[0].time
                         for q, r in zip(joints, answers):
@@ -299,9 +302,9 @@ def main():
                     wrong += code == 0 and bad_answer(planner, joints, answers, jerk)
                 most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
                 few = most_refused(ALONE[jerk, n], count)
-                bad = refused > most or alone > few or wrong > 0
+                bad = refused > most or alone > few or wrong > 0 or asked < count
                 failed |= bad
-                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {wrong} wrong", flush=True)
+                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {wrong} wrong{', no motion to restart from' if asked < count else ''}", flush=True)
     return failed
 
 

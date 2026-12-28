@@ -1,6 +1,8 @@
 """The checker of groups in the fast planner follows a motion to its end, and reads the kept wrong answers."""
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -68,6 +70,20 @@ class FastGroupChecker(unittest.TestCase):
     def test_a_planner_that_never_answers_is_refused(self):
         self.assertLess(most_refused(.0074, 20000), 200)
         self.assertGreater(20, most_refused(.0001, 20000))
+
+        class Never:
+            raised = False
+
+            def plan(self, joints, jerk, raised=True):
+                return 9, []
+
+            def judge(self, joints, answers, jerk):
+                return 512
+
+        with patch.object(sys, "argv", ["", "no library", "1"]), patch("check_fast_group.Planner", lambda _: Never()), \
+                redirect_stdout(StringIO()) as said:
+            self.assertTrue(main())
+        self.assertIn("no motion to restart from", said.getvalue())
 
     def test_kept_wrong_answers(self):
         cases = list(read_cases())
