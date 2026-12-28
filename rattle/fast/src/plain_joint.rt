@@ -7,7 +7,7 @@ use pairs::once::{by, fused, minus, opposite, over, plus as sum, size, times, tw
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::plain_answer::{nearer, speed_in};
-use crate::one_check::{KEEPS, LANDS, LASTS};
+use crate::one_check::{KEEPS, LANDS, LASTS, sound};
 use crate::plain::Joint;
 use crate::plain_check::{Plain, accept, least};
 use crate::why;
@@ -37,7 +37,8 @@ pub fn cover<level l>(x: Pair) -> Option<f64>
     if !((x.high >= LEAST) & (x.high < 1e60)) {
         return None;
     }
-    if x.low > by(1.3877787807814457e-17, x.high) { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) } else { Some(x.high) }
+    // A little more than the 2^-56th, for the rounding of the product.
+    if x.low > by(1.39e-17, x.high) { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) } else { Some(x.high) }
 }
 
 /// The joint's least time rounded up, and whether its target is next to a jump.
@@ -154,15 +155,6 @@ fn arrives<level l>(p: &Plain, time: f64, w: f64, r: &Left) -> bool
     size(r.miss.high) <= by(by(1.0408340855860843e-16, r.whole.high), speeds)
 }
 
-/// 0, or of a size at which no product here underflows or overflows.
-#[inline(always)]
-#[total]
-fn fair(x: f64) -> bool
-    ensures sizes { result ≡ true → specs.Sizes x }
-{
-    (x == 0.0) | ((x.abs() >= LEAST) & (x.abs() < 1.6069380442589903e60))
-}
-
 /// A speed between two full ramps with which the joint arrives in the time `time`.
 #[inline(always)]
 pub fn speed<level l>(p: &Plain, time: f64) -> Option<f64>
@@ -170,11 +162,11 @@ pub fn speed<level l>(p: &Plain, time: f64) -> Option<f64>
     requires { specs.Sane p.now × specs.Is-late time }
     ensures arrives { (w : _) → result ≡ Some w → specs.Plain-Arrives p.now time w }
 {
-    if !((time == 0.0) | ((time >= LEAST) & (time < 1e4))) {
+    if !(sound(time) & (time >= 0.0)) {
         return None;
     }
     let w = speed_in(p, time);
-    if !fair(w) {
+    if !sound(w) {
         return None;
     }
     let r = left(p, time, w);
@@ -183,7 +175,7 @@ pub fn speed<level l>(p: &Plain, time: f64) -> Option<f64>
     }
     // One step nearer, or next to its own least time its one ramp.
     let near = nearer(p, w, &(r.rest, r.miss));
-    if fair(near) && arrives(p, time, near, &left(p, time, near)) {
+    if sound(near) && arrives(p, time, near, &left(p, time, near)) {
         Some(near)
     } else if arrives(p, time, p.vf, &left(p, time, p.vf)) {
         Some(p.vf)
@@ -200,7 +192,7 @@ pub fn strays(q: &Joint, own: &Turn, other: &Turn) -> u32 {
         return 256;
     };
     let lasts = if other.time == own.time { 0 } else { LASTS };
-    if !fair(other.w) | !((other.time == 0.0) | ((other.time >= LEAST) & (other.time < 1e4))) {
+    if !sound(other.w) | !(sound(other.time) & (other.time >= 0.0)) {
         return KEEPS;
     }
     let r = left(&p, other.time, other.w);

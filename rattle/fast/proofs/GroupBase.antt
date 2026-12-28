@@ -1,0 +1,122 @@
+-- Sizes, and the binary64 numbers next to a given one.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupBase ⦃this_target : ThisTarget⦄ where
+
+from native.Rat use leb→≤, ≤→leb
+from native.Rat.Dec use T
+from Prim.Native.Nat use suc, zero
+from Rattle.fast.crate.proofs.PlainBase use plain, sizes, u
+from Rattle.pairs.specs use part, power, size
+use Rattle.ramps.specs as R
+from RattleFloats.Ieee use Float, binary64, of_bits, to_bits
+from RattleFloats.Proofs.ErrorFree use Good, Held-val
+from RattleFloats.Proofs.Exact use Multiple, step_pos
+from RattleFloats.Proofs.Held use Held, InBinade, Multiple_of_larger, binade, fl_nearest
+from RattleFloats.Proofs.Patterns use count_of_Multiple, fields_of, of_bits_normal, steps
+from RattleFloats.Proofs.Rounding use step-suc, step_mono
+use native.Nat as Nat
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use fl, least_normal, step, val
+from RattleGenerated.Prelude use Bool, cond, false, true, ℕ, ◌^◌
+use RattleGenerated.Prelude as N
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use nat-add, nat_mono, ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+to_true : (b : Bool) → T b → b ≡ true
+to_true true _ = refl
+to_true false bad = absurd bad
+
+-- The size of the ramps is that of the pairs.
+pub same_size : (x : ℚ) → R.size x ≡ size x
+same_size x = go (Q.leb 𝟘 x) refl
+  where
+    go : (c : Bool) → Q.leb 𝟘 x ≡ c → cond c x (neg x) ≡ size x
+    go true on = sym (plain x (leb→≤ 𝟘 x (subst T (sym on) tt)))
+    go false off =
+        let low : x < 𝟘 = λ up. false≢true (sym off ∙ to_true _ (≤→leb 𝟘 x up)) in
+        sym (plain (neg x) (lin low (reify atom) unfold follows in tt)) ∙ O.abs-neg ℚ_algebra x
+
+-- ---- Neighbours
+
+-- A whole number of steps past another one is at least one step past it.
+steps_mono : (k a b : ℕ) → N.◌≤◌ a b → steps a k ≤ steps b k
+steps_mono k a b order = O.mul_mono ℚ_algebra _ _ _ (lin (step_pos binary64 k) (reify atom) unfold follows in tt) (nat_mono a b order)
+
+one_more_step : (k a : ℕ) → steps (N.◌+◌ a 1) k ≡ steps a k + step binary64 k
+one_more_step k a = ap (λ n. n * step binary64 k) (nat-add a 1) ∙ ring (reify atom) unfold alike in tt
+
+step_past : (k a b : ℕ) → steps a k < steps b k → steps a k + step binary64 k ≤ steps b k
+step_past k a b past =
+    let cases : (N.◌≤◌ b a) ⊎ (N.◌≤◌ (N.◌+◌ a 1) b) = omega in
+    elim cases [
+      | inl back ↦ absurd (past (steps_mono k b a back))
+      | inr on ↦ lin (one_more_step k a & steps_mono k _ _ on) (reify atom) unfold follows in tt
+    ]
+
+-- Two binary64 numbers are apart by more than a 2⁻⁵⁴th of the larger one.
+pub apart : (n h : Float) → Good n → Good h → 𝟘 ≤ val n → val n < val h → part 54 * val h ≤ val h - val n
+apart n h N H n0 below =
+    let (j, (short, long)) = binade binary64 (val n) in
+    let sn = plain (val n) n0 in
+    let sh = plain (val h) (lin (n0 & below) (reify atom) unfold follows in tt) in
+    let ours = Multiple_of_larger binary64 j (val n) (val n) (short, long) (Held-val n N) (O.≤_refl ℚ_algebra _) in
+    let theirs = Multiple_of_larger binary64 j (val n) (val h) (short, long) (Held-val h H) (lin (sn & sh & below) (reify atom) unfold follows in tt) in
+    let (a, a_is) = count_of_Multiple j (val n) ours n0 in
+    let (b, b_is) = count_of_Multiple j (val h) theirs (lin (n0 & below) (reify atom) unfold follows in tt) in
+    let gap : steps a j + step binary64 j ≤ steps b j = step_past j a b (lin (a_is & b_is & below) (reify atom) unfold follows in tt) in
+    lin (gap & a_is & b_is & short & sn & below & n0) (reify atom) unfold follows in tt
+
+-- The number after a normal one, and nothing is between them.
+pub record Next (h h' : Float) : Type 0 where
+  pub good : Good h'
+  pub above : val h < val h'
+  pub fits : N.◌<◌ (N.◌+◌ (to_bits binary64 h) 1) (2 ^ 64)
+  pub none : (n : Float) → Good n → val n < val h' → val n ≤ val h
+
+pub next : (h : Float) → Good h → least_normal binary64 ≤ val h → val h ≤ power 900 → Next h (of_bits binary64 (N.◌+◌ (to_bits binary64 h) 1))
+next h H normal top =
+    let (k, m, (low, high, short, (is, bits))) = fields_of h H normal in
+    let pos = step_pos binary64 k in
+    let h0 : 𝟘 ≤ val h = lin normal (reify atom) unfold follows in tt in
+    let sh = plain (val h) h0 in
+    let large : steps (2 ^ 52) k ≤ val h = lin (is & steps_mono k _ _ low) (reify atom) unfold follows in tt in
+    let small : N.◌<◌ k 2045 = Nat.lt_of_not-le λ more.
+        absurd ((lin (large & top & step_mono binary64 2045 k more) (reify atom) unfold follows in tt)) in
+    let after : Good (of_bits binary64 (N.◌+◌ (to_bits binary64 h) 1)) × (val (of_bits binary64 (N.◌+◌ (to_bits binary64 h) 1)) ≡ steps (N.◌+◌ m 1) k) =
+        let cases : (N.◌<◌ (N.◌+◌ m 1) (2 ^ 53)) ⊎ (N.◌+◌ m 1 ≡ 2 ^ 53) = omega in
+        elim cases [
+          | inl within ↦
+              let word : N.◌+◌ (N.◌*◌ k (2 ^ 52)) (N.◌+◌ m 1) ≡ N.◌+◌ (to_bits binary64 h) 1 = omega only (bits) in
+              subst (λ w. Good (of_bits binary64 w) × (val (of_bits binary64 w) ≡ steps (N.◌+◌ m 1) k)) word (of_bits_normal k (N.◌+◌ m 1) omega within short)
+          | inr full ↦
+              let word : N.◌+◌ (N.◌*◌ (suc k) (2 ^ 52)) (2 ^ 52) ≡ N.◌+◌ (to_bits binary64 h) 1 = omega only (bits, full) in
+              let (good, value) = of_bits_normal (suc k) (2 ^ 52) omega omega (omega only (small)) in
+              let same : steps (2 ^ 52) (suc k) ≡ steps (N.◌+◌ m 1) k =
+                  let twice : steps (2 ^ 52) (suc k) ≡ steps (2 ^ 53) k = lin (multiple (nat (2 ^ 52)) (step-suc binary64 k)) (reify atom) unfold follows in tt in
+                  twice ∙ ap (λ n. steps n k) (sym full) in
+              subst (λ w. Good (of_bits binary64 w) × (val (of_bits binary64 w) ≡ steps (N.◌+◌ m 1) k)) word (good, value ∙ same)
+        ] in
+    let grown : val (of_bits binary64 (N.◌+◌ (to_bits binary64 h) 1)) ≡ val h + step binary64 k = after.1 ∙ one_more_step k m ∙ ap (λ x. x + step binary64 k) (sym is) in
+    let mine : InBinade binary64 k (steps (2 ^ 52) k) =
+        let sb = plain (steps (2 ^ 52) k) (lin pos (reify atom) unfold follows in tt) in
+        (lin (sb & pos) (reify atom) unfold follows in tt, inr (lin sb (reify atom) unfold follows in tt)) in
+    record {
+      good = after.0;
+      fits = omega only (bits, high, short);
+      above = lin (grown & pos) (reify atom) unfold follows in tt;
+      none = λ n N' below. elim (≤_dec (val n) (val h)) [
+        | inl it ↦ it
+        | inr past ↦
+            let sn = plain (val n) (lin (h0 & past) (reify atom) unfold follows in tt) in
+            let sb = plain (steps (2 ^ 52) k) (lin pos (reify atom) unfold follows in tt) in
+            let whole = Multiple_of_larger binary64 k _ (val n) mine (Held-val n N') (lin (large & past & sn & sb) (reify atom) unfold follows in tt) in
+            let (c, c_is) = count_of_Multiple k (val n) whole (lin (h0 & past) (reify atom) unfold follows in tt) in
+            let gap = step_past k m c (lin (is & c_is & past) (reify atom) unfold follows in tt) in
+            absurd (below (lin (gap & grown & is & c_is) (reify atom) unfold follows in tt))
+      ];
+    }
