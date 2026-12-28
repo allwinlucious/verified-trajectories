@@ -3,17 +3,19 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.pairs.specs use part, power
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, canonicalize, fin, fits, inf, nan, rounded
-from RattleFloats.Proofs.ErrorFree use Good, add_good, canonicalize_finite, div-fits, in_range, mul_good, sub_good
-from RattleFloats.Proofs.Exact use fl_error_units, fl_scaled, Multiple-add, Multiple-neg, val_units
+from RattleFloats.Proofs.ErrorFree use Good, add_good, canonicalize_finite, div-fits, Good-neg, in_range, mul_add_good, mul_good, sub_good
+from RattleFloats.Proofs.Exact use fl_error_units, fl_scaled, Multiple, Multiple-add, Multiple-neg, Multiple_finer, Multiple_scaled, val_steps, val_units
 from RattleFloats.Proofs.FloatOps use div_val
-from RattleFloats.Proofs.Rounding use fl_error
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from RattleFloats.Value use IsFinite, fl, val
+from RattleFloats.Proofs.Rounding use fl_error, step_mono
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, step, val
 from RattleSep.Proofs.Floats use rounded_same
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
-from reals.Rational.RatLaws use ℚ_algebra
+from reals.Rational.RatLaws use nat-add, nat-mul, ℚ_algebra
+use Prim.Native.Nat as N
+use native.Nat as Nat
 use reals.Solver.Order as O
-from std.Path use ap₂, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev pub u : ℚ
 u = part 53
@@ -107,3 +109,46 @@ doubled two x r T_ X two_is most is =
     let it = mul_good two x T_ X (more _ small) in
     let (good, value) = subst (λ z. Good z × (val z ≡ fl binary64 (val two * val x))) (sym (settled r _ (is ∙ ap₂ (F.mul binary64) (operand two T_) (operand x X)) it.0)) it in
     (good, value ∙ subst (λ z. fl binary64 (z * val x) ≡ nat 2 * val x) (sym two_is) (fl_scaled binary64 x X.1 X.0 1))
+
+-- ---- The difference of a square and a float
+
+-- The square of a float that is not tiny is a whole number of the least steps.
+square_whole : (x : Float) → Good x → part 20 ≤ val x → Multiple binary64 0 (val x * val x)
+square_whole x X least =
+    let (j, whole, short) = val_steps binary64 x X.1 X.0 in
+    let c = step binary64 1001 in
+    let far : N.◌≤◌ 1001 j = Nat.lt_of_not-le λ less.
+      let small = step_mono binary64 j 1000 less in
+      absurd (short (lin (small & least & (sizes (val x)).0) (reify atom) unfold follows in tt)) in
+    let (p, n, is) = Multiple_finer binary64 1001 j (val x) far whole in
+    let (p', n', is') = Multiple_scaled binary64 928 1001 (val x) c (ring (reify atom) unfold alike in tt) (p, n, is) in
+    Multiple_finer binary64 0 928 (val x * val x) omega
+      (N.◌+◌ (N.◌*◌ p p') (N.◌*◌ n n'), N.◌+◌ (N.◌*◌ p n') (N.◌*◌ n p'),
+        rw (nat-add (N.◌*◌ p p') (N.◌*◌ n n'), nat-add (N.◌*◌ p n') (N.◌*◌ n p'), nat-mul p p', nat-mul n n', nat-mul p n', nat-mul n p')
+          (lin (multiple (val x) is & multiple (nat p - nat n) is') (reify atom) unfold follows in tt))
+
+-- So their difference rounded once is off by half a unit of the last place alone, and has the right sign.
+pub square_less : (x e r : Float) → Good x → part 20 ≤ val x → val x ≤ power 30 → Good e → abs (val e) ≤ power 70 → canonicalize r ≡ F.mul_add binary64 x x (F.neg e)
+    → Good r × (abs (val r - (val x * val x - val e)) ≤ u * abs (val x * val x - val e))
+square_less x e r X low high E_ most is =
+    let (N_, ne) = Good-neg e E_ in
+    let g = val x * val x - val e in
+    let at : val x * val x + val (F.neg e) ≡ g = ap (λ z. val x * val x + z) ne in
+    let x0 : 𝟘 ≤ val x = lin low (reify atom) unfold follows in tt in
+    let small : abs (val x * val x + val (F.neg e)) ≤ power 1000 =
+      let xx : abs (val x * val x) ≤ power 60 = lin (times (val x) (val x) (power 30) (power 30) (lin (plain (val x) x0 & high) (reify atom) unfold follows in tt)
+        (lin (plain (val x) x0 & high) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+      lin (triangle (val x * val x) (val (F.neg e)) & xx & ap abs ne & O.abs-neg ℚ_algebra (val e) & most) (reify atom) unfold follows in tt in
+    let it = mul_add_good x x (F.neg e) X X N_ (more _ small) in
+    let (good, value) = subst (λ z. Good z × (val z ≡ fl binary64 (val x * val x + val (F.neg e)))) (sym (settled r _ is it.0)) it in
+    let units = Multiple-add binary64 0 (val x * val x) (neg (val e)) (square_whole x X low) (Multiple-neg binary64 0 (val e) (val_units binary64 e E_.1 E_.0)) in
+    let (up, down) = fl_error_units binary64 g units in
+    (good, rw (value ∙ ap (fl binary64) at) (both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt)))
+
+-- The first float of a pair, where nothing is lost below the least step.
+pub high_near : (h l : Float) → Good h → Good l → val h ≡ fl binary64 (val h + val l) → abs (val h - (val h + val l)) ≤ u * abs (val h + val l)
+high_near h l H L is =
+    let x = val h + val l in
+    let units = Multiple-add binary64 0 (val h) (val l) (val_units binary64 h H.1 H.0) (val_units binary64 l L.1 L.0) in
+    let (up, down) = fl_error_units binary64 x units in
+    subst (λ z. abs (z - x) ≤ u * abs x) (sym is) (both _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt))
