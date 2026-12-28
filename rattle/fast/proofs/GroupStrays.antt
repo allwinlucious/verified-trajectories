@@ -6,16 +6,26 @@ from Rattle.fast.crate.needs use
     group-apart-around-requires-goal,
     group-apart-strays-requires-goal,
     group-join-around-requires-goal,
-    group_check-strays-around-whole-requires-goal
+    group_check-strays-around-whole-requires-goal,
+    group_check-strays-room-may-requires-goal,
+    group_check-strays-follow-c-requires-clause-limits-goal,
+    group_check-strays-follow-c-requires-clause-whole-goal,
+    group_check-strays-follow-c-requires-clause-unnamed-1-goal,
+    group_check-strays-follow-a-requires-clause-limits-goal,
+    group_check-strays-follow-a-requires-clause-whole-goal,
+    group_check-strays-follow-a-requires-clause-unnamed-1-goal
 from Rattle.fast.crate.proofs.GroupBase use same_size
 from Rattle.fast.crate.proofs.GroupJoint use paced_by
+from Rattle.fast.crate.proofs.GroupLeaves use minus_is
+from Rattle.fast.crate.proofs.GroupNeeded use long_enough
+from Rattle.fast.crate.proofs.GroupRoom use limit
 from Rattle.fast.crate.proofs.GroupTasks use loosen, span_bound, weights
 from Rattle.fast.crate.proofs.GroupWay use nonneg
 from Rattle.fast.crate.proofs.PlainSide use grown, times
 from Rattle.fast.crate.proofs.PlainBase use both, plain, sizes, u
 from Rattle.fast.crate.proofs.PlainWords use Bound
-from Rattle.fast.specs use Fair, Holds, Is-time, Paced-by, Sound, Spans, Task-of
-from Rattle.fast.specs.GroupRow use Amount, Ample
+from Rattle.fast.specs use Fair, Holds, Is-time, Lost, Paced-by, Sound, Spans, Task-of
+from Rattle.fast.specs.GroupRow use Amount, Ample, Around, Wholly
 from Rattle.fast.specs.Clause use Ask
 from Rattle.fast.specs.One use mass
 use Rattle.ramps.specs as R
@@ -25,8 +35,8 @@ from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, true, ℕ
-from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use ℚ_algebra
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
 use reals.Solver.Order as O
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -53,7 +63,7 @@ group-join-around-requires k = paced_around k.args.k.old.s k.spanned-span.result
 
 pub group-apart-strays-requires {𝓁} : group-apart-strays-requires-goal {𝓁}
 group-apart-strays-requires k =
-    (k.requires, subst (λ a. Task-of k.args.s.now k.args.time k.args.span a k.middle-t.result) (sym k.moved-q.ensures.apart) (k.middle-t.ensures.task k.args.time))
+    (k.requires, λ at. subst (λ a. Task-of k.args.s.now at k.args.span a k.middle-t.result) (sym k.moved-q.ensures.apart) (k.middle-t.ensures.task at))
 
 pub group_check-strays-around-whole-requires {𝓁} : group_check-strays-around-whole-requires-goal {𝓁}
 group_check-strays-around-whole-requires k = paced_around k.args.s.now k.args.span k.requires.0
@@ -153,3 +163,108 @@ task_words o q s time span true t sound holds is-time spans task =
       time = (S, lin (sn & is & long & W0 & b_in & f_in & a1 & nonneg q.b & nonneg q.f) (reify atom) unfold follows in tt);
       inside = lin (sn & W0 & ap size b-is & ap size f-is & none) (reify atom) unfold follows in tt;
     }
+
+-- ---- The whole time that a row is measured in
+
+neg_size : (x y : Float) → val y ≡ neg (val x) → size (val y) ≡ size (val x)
+neg_size x y is = ap size is ∙ O.abs-neg ℚ_algebra (val x)
+
+pub wholly : (o : ℚ) (q : Ask) (s : level-Sums) (time span whole : Float) (t : group_check-Task) (b f : Float) → Sound q → Holds o q s → Is-time time → Fair time
+    → Spans q time span → Around span s.a0 s.af whole → Words q (val span) t → size (val b) ≡ size (val t.b) → size (val f) ≡ size (val t.f) → Wholly t.span b f whole
+wholly o q s time span whole t b f sound holds is-time fair spans (W, near) words bs fs =
+    let ((_, long), s0) = span_bound q time span sound is-time spans in
+    let (_, (_, a1), _, _, zb, _, zf, _, _, _, b_in, f_in, _, _) = sound in
+    let (_, _, _, _, _, _, (_, a0-is), (_, af-is), _, _, _, _, _) = holds in
+    let is = plain (val span) s0 in
+    let w = val span + size q.b + size q.f in
+    let same : size (val span) + size (val s.a0) + size (val s.af) ≡ w = lin (is & ap size a0-is & ap size af-is) (reify atom) unfold follows in tt in
+    let at : size (val whole - w) ≤ nat 3 * (u * w) = subst (λ x. size (val whole - x) ≤ nat 3 * (u * x)) same near in
+    let e = sizes (val whole - w) in
+    let b0 = nonneg q.b in
+    let f0 = nonneg q.f in
+    let facts = at & e & b0 & f0 & s0 in
+    let w0 : 𝟘 ≤ val whole = lin facts (reify atom) unfold follows in tt in
+    let some : part 230 ≤ w → (val whole ≡ 𝟘) ⊎ (part 240 ≤ val whole) = λ more. inr (lin (facts & more) (reify atom) unfold follows in tt) in
+    let sb = same_size q.b in
+    let sf = same_size q.f in
+    let low : (val whole ≡ 𝟘) ⊎ (part 240 ≤ val whole) = elim (≤_dec (val span) 𝟘) [
+      | inr up ↦ some (lin (long_enough q time span sound fair spans up & b0 & f0) (reify atom) unfold follows in tt)
+      | inl none ↦ elim zb [
+        | inr (more, _) ↦ some (lin (more & sb & f0 & s0) (reify atom) unfold follows in tt)
+        | inl no-b ↦ elim zf [
+          | inr (more, _) ↦ some (lin (more & sf & b0 & s0) (reify atom) unfold follows in tt)
+          | inl no-f ↦
+              let zero : w ≡ 𝟘 = lin (≤_antisymm _ _ none s0 & ap size no-b & ap size no-f & plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt in
+              inl (≤_antisymm _ _ (lin (at & e & zero) (reify atom) unfold follows in tt) w0)
+        ]
+      ]
+    ] in
+    (((W, lin (plain (val whole) w0 & facts & is & long & sb & sf & b_in & f_in & a1) (reify atom) unfold follows in tt), w0), low,
+      lin (words.inside & bs & fs & facts) (reify atom) unfold follows in tt)
+
+pub size_lost : (o : ℚ) (q : Ask) (s : level-Sums) (r : Float) → Sound q → Holds o q s → IsFinite r × (val r ≡ size (val s.af)) → Lost r
+size_lost o q s r sound holds (R', is) =
+    let (_, (_, a1), _, _, _, _, zf, _, _, _, _, f_in, _, _) = sound in
+    let (_, _, _, _, _, _, _, (_, af-is), _, _, _, _, _) = holds in
+    let same = ap size af-is in
+    let sf = same_size q.f in
+    (R', lin (is & same & nonneg q.f) (reify atom) unfold follows in tt, lin (is & same & sf & f_in & a1) (reify atom) unfold follows in tt, elim zf [
+      | inl none ↦ inl (lin (is & same & ap size none & plain 𝟘 (O.≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt)
+      | inr (more, _) ↦ inr (lin (is & same & sf & more) (reify atom) unfold follows in tt)
+    ])
+
+pub group_check-strays-follow-a-requires-clause-unnamed-1 {𝓁} : group_check-strays-follow-a-requires-clause-unnamed-1-goal {𝓁}
+group_check-strays-follow-a-requires-clause-unnamed-1 k =
+    let ((o, q, time, sound, holds, is-time, fair, spans), task) = k.requires in
+    let t = k.args.t.now in
+    let words = task_words o q k.args.s.now time k.args.span _ t sound holds is-time spans (task time) in
+    (loosen (lin tt (reify atom) unfold follows in tt) words.l, loosen (lin tt (reify atom) unfold follows in tt) words.r, loosen (lin tt (reify atom) unfold follows in tt) words.b, loosen (lin tt (reify atom) unfold follows in tt) words.f, loosen (lin tt (reify atom) unfold follows in tt) words.time)
+
+pub group_check-strays-follow-a-requires-clause-whole {𝓁} : group_check-strays-follow-a-requires-clause-whole-goal {𝓁}
+group_check-strays-follow-a-requires-clause-whole k =
+    let ((o, q, time, sound, holds, is-time, fair, spans), task) = k.requires in
+    let t = k.args.t.now in
+    let words = task_words o q k.args.s.now time k.args.span _ t sound holds is-time spans (task time) in
+    wholly o q k.args.s.now time k.args.span k.around-whole.result t t.b t.f sound holds is-time fair spans k.around-whole.ensures.around words refl refl
+
+pub group_check-strays-follow-a-requires-clause-limits {𝓁} : group_check-strays-follow-a-requires-clause-limits-goal {𝓁}
+group_check-strays-follow-a-requires-clause-limits k =
+    let ((o, q, time, sound, holds, is-time, fair, spans), task) = k.requires in
+    let (top, least, _) = limit o q k.args.s.now k.fields_of-s-speed.high k.fields_of-s-speed.low sound holds k.fields_of-s-speed.is (k.ranges-fields_of-s-speed.s-speed-high.0, k.ranges-fields_of-s-speed.s-speed-low.0) in
+    (holds.8.0, (loosen (lin tt (reify atom) unfold follows in tt) top, lin least (reify atom) unfold follows in tt))
+
+pub group_check-strays-follow-c-requires-clause-unnamed-1 {𝓁} : group_check-strays-follow-c-requires-clause-unnamed-1-goal {𝓁}
+group_check-strays-follow-c-requires-clause-unnamed-1 k =
+    let ((o, q, time, sound, holds, is-time, fair, spans), task) = k.requires in
+    let t = k.args.t.now in
+    let words = task_words o q k.args.s.now time k.args.span _ t sound holds is-time spans (task time) in
+    let (UL, ul) = minus_is t.ul words.ul.0 k.ranges.t-ul.0 in
+    let (UR, ur) = minus_is t.ur words.ur.0 k.ranges.t-ur.0 in
+    let (B, b) = minus_is t.b words.b.0 k.ranges.t-b.0 in
+    let (F, f) = minus_is t.f words.f.0 k.ranges.t-f.0 in
+    ((UL, lin (neg_size _ _ ul & words.ul.1) (reify atom) unfold follows in tt), (UR, lin (neg_size _ _ ur & words.ur.1) (reify atom) unfold follows in tt), (B, lin (neg_size _ _ b & words.b.1) (reify atom) unfold follows in tt), (F, lin (neg_size _ _ f & words.f.1) (reify atom) unfold follows in tt), loosen (lin tt (reify atom) unfold follows in tt) words.time)
+
+pub group_check-strays-follow-c-requires-clause-whole {𝓁} : group_check-strays-follow-c-requires-clause-whole-goal {𝓁}
+group_check-strays-follow-c-requires-clause-whole k =
+    let ((o, q, time, sound, holds, is-time, fair, spans), task) = k.requires in
+    let t = k.args.t.now in
+    let words = task_words o q k.args.s.now time k.args.span _ t sound holds is-time spans (task time) in
+    let (UL, ul) = minus_is t.ul words.ul.0 k.ranges.t-ul.0 in
+    let (UR, ur) = minus_is t.ur words.ur.0 k.ranges.t-ur.0 in
+    let (B, b) = minus_is t.b words.b.0 k.ranges.t-b.0 in
+    let (F, f) = minus_is t.f words.f.0 k.ranges.t-f.0 in
+    wholly o q k.args.s.now time k.args.span k.around-whole.result t _ _ sound holds is-time fair spans k.around-whole.ensures.around words (neg_size _ _ b) (neg_size _ _ f)
+
+pub group_check-strays-follow-c-requires-clause-limits {𝓁} : group_check-strays-follow-c-requires-clause-limits-goal {𝓁}
+group_check-strays-follow-c-requires-clause-limits k =
+    let ((o, q, time, sound, holds, is-time, fair, spans), task) = k.requires in
+    let (top, least, _) = limit o q k.args.s.now k.fields_of-s-speed.high k.fields_of-s-speed.low sound holds k.fields_of-s-speed.is (k.ranges-fields_of-s-speed.s-speed-high.0, k.ranges-fields_of-s-speed.s-speed-low.0) in
+    (holds.8.0, (loosen (lin tt (reify atom) unfold follows in tt) top, lin least (reify atom) unfold follows in tt))
+
+pub group_check-strays-room-may-requires {𝓁} : group_check-strays-room-may-requires-goal {𝓁}
+group_check-strays-room-may-requires k =
+    let ((o, q, _, sound, holds, _, _, _), _) = k.requires in
+    (k.requires.0, elim k.if-apart-ne0.branch [
+      | inl way ↦ subst Lost (sym way.value-is) (size_lost o q k.args.s.now way.size.result sound holds way.size.ensures.number)
+      | inr way ↦ subst Lost (sym way.value-is) (tt, unfold val computes in tt, unfold val computes in tt, inl (≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)))
+    ])
