@@ -6,8 +6,9 @@ use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, binary64, canonicalize
 from RattleFloats.Proofs.ErrorFree use Good, in_range, sqrt-fits
 from RattleFloats.Proofs.Exact use val_units, zero_or_step
+from RattleFloats.Proofs.Rounding use fl-neg
 from RattleFloats.Proofs.FloatOps use sqrt_val
-from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round-zero, root_to_round_near
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use fl, root, root_to_round, val
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
@@ -95,3 +96,31 @@ root_of x r X positive most is =
     let (finite, value) = sqrt_val binary64 x X.0 xn (in_range _ (lin (plain t tn & t_most & wide) (reify atom) unfold follows in tt)) in
     let (good, v) = subst (λ z. Good z × (val z ≡ fl binary64 t)) (sym (settled r _ is (finite, sqrt-fits binary64 x))) ((finite, sqrt-fits binary64 x), value) in
     (good, rough (val x) t (val r) close (rw v (off t)))
+
+fl_none : fl binary64 𝟘 ≡ 𝟘
+fl_none =
+    let same_ : neg 𝟘 ≡ 𝟘 = lin tt (reify atom) unfold follows in tt in
+    lin (fl-neg binary64 𝟘 & ap (fl binary64) same_) (reify atom) unfold follows in tt
+
+-- The root of any float that is not below 0.
+root_any : (x r : Float) → Good x → 𝟘 ≤ val x → abs (val x) ≤ power 158 → canonicalize r ≡ F.sqrt binary64 x → Good r × (𝟘 ≤ val r) × (abs (val r) ≤ power 80)
+root_any x r X x0 most is = elim (≤_dec (val x) 𝟘) [
+    | inr some ↦
+        let (R, near) = root_of x r X some (lin most (reify atom) unfold follows in tt) is in
+        let r0 : 𝟘 ≤ val r = lin near.least (reify atom) unfold follows in tt in
+        (R, r0, O.≤_of_squares ℚ_algebra _ _ (lin tt (reify atom) unfold follows in tt)
+          (lin (ap (λ z. z * z) (plain (val r) r0) & near.below & most & sizes (val x)) (reify atom) unfold follows in tt))
+    | inl low ↦
+        let none : val x ≡ 𝟘 = lin (low & x0) (reify atom) unfold follows in tt in
+        let t_is : root_to_round (val x) ≡ 𝟘 = ap root_to_round none ∙ root_to_round-zero in
+        let (finite, value) = sqrt_val binary64 x X.0 x0 (in_range _ (lin (ap abs t_is & plain 𝟘 (lin tt (reify atom) unfold follows in tt) & wide) (reify atom) unfold follows in tt)) in
+        let (good, v) = subst (λ z. Good z × (val z ≡ fl binary64 (root_to_round (val x)))) (sym (settled r _ is (finite, sqrt-fits binary64 x))) ((finite, sqrt-fits binary64 x), value) in
+        let r_is : val r ≡ 𝟘 = v ∙ ap (fl binary64) t_is ∙ fl_none in
+        (good, lin r_is (reify atom) unfold follows in tt, lin (ap abs r_is & plain 𝟘 (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
+  ]
+
+pub root_small : (x r : Float) → Good x → 𝟘 ≤ val x → abs (val x) ≤ power 158 → canonicalize r ≡ F.sqrt binary64 x → Good r × (abs (val r) ≤ power 80)
+root_small x r X x0 most is = let (R, _, big) = root_any x r X x0 most is in (R, big)
+
+pub root_up : (x r : Float) → Good x → 𝟘 ≤ val x → abs (val x) ≤ power 158 → canonicalize r ≡ F.sqrt binary64 x → 𝟘 ≤ val r
+root_up x r X x0 most is = let (_, up, _) = root_any x r X x0 most is in up

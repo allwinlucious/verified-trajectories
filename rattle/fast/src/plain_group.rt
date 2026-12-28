@@ -6,10 +6,11 @@
 use crate::plain::{EMPTY, Joint, MOST, next_to};
 use crate::plain_answer::guess;
 use crate::plain_check::{Plain, accept};
-use crate::plain_group_near::search;
 use crate::plain_joint::{Turn, blocked, certify, speed, strays};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
+use crate::waiting;
+use crate::way::{Way, stays};
 use crate::why;
 
 /// What each joint is asked for.
@@ -137,9 +138,21 @@ fn together<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Res
         return Err(code);
     }
     *near = true;
-    match search(joints, out) {
-        Some(time) => Ok(time),
-        None => Err(code),
+    let mut ways = [stays(&joints[0].current, &joints[0].limits); MOST];
+    waiting::plain_group(joints, out, &mut ways[..joints.len()])
+}
+
+/// From any state: `ways` gets the way back of each joint, and `out` its motion from there on.
+pub fn plan_any<level l>(joints: &[Joint], out: &mut [Turn], ways: &mut [Way], tries: &mut u32) -> u32
+    where l >= 1, logic l
+{
+    let code = plan_group_raised(joints, out, tries);
+    if code != why::START {
+        return code;
+    }
+    match waiting::plain_group(joints, out, ways) {
+        Ok(_) => why::DONE,
+        Err(code) => refused(code),
     }
 }
 

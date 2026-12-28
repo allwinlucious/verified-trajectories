@@ -2,23 +2,26 @@
 from RattleGenerated.Prelude use ThisTarget
 mod First ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, false, true
-from Rattle.fast.crate.proofs.Motions.Frame use inverse_of, turn_in, unit_in
-from Rattle.fast.crate.proofs.Motions.Ways use ordered_time, seated
+from RattleGenerated.Prelude use Bool, false, inl, inr, true, ◌⊎◌
+from Rattle.fast.crate.proofs.Motions.Frame use aimed, Drive, inverse_of, turn_in, turn_out, unit_in, unit_out
+from Rattle.fast.crate.proofs.Motions.Seat use above_or_below
+from Rattle.fast.crate.proofs.Motions.Ways use moves, ordered_time, seated
 from Rattle.fast.specs.Clause use Ask, Soonest
 from Rattle.fast.specs.Goals.FirstSoonest use FirstSoonest
 from Rattle.fast.specs.One use First-level, Fits, Level-of, Ordered, Side, side, Sound
+from Rattle.fast.specs.Lemmas.Fitting use roomy
 from Rattle.fast.specs.Lemmas.Levels use before, behind
 from Rattle.fast.specs.Lemmas.Rising use ap_, lr
 from Rattle.position_jerk_general.specs.Contract use real
-from Rattle.position_jerk_general.specs.Lemmas.Level use opposed, time
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Lemmas.Level use area, high, opposed, time
 from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
 from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from reals.Field.FieldLaws use not-≤_of_<
-from std.Path use ◌≡◌
+from std.Path use subst, sym, ◌≡◌
 
 mod _ (q : Ask) (down back : Bool) (sound : Sound q) (ordered : Ordered (side q down back)) where
 
@@ -51,15 +54,42 @@ mod _ (q : Ask) (down back : Bool) (sound : Sound q) (ordered : Ordered (side q 
       let p0 = L.0 in
       lin (p0 & zz & fz & of_≡ e & of_≡ e' & of_≡ k0) (reify atom) unfold follows in tt
 
+  -- The first level does not go past the speed limit.
+  slow : (gap : Bool) (p h z k : ℝ) → First-level σ gap p h z k → (z ≤ 𝟘) ⊎ (high (real σ.r) z k ≤ real σ.v)
+  slow false p h z k (L, (ez, ek, _)) =
+      let f_up = (roomy q down back sound).1 in
+      elim (above_or_below σ.f) [
+        | inl low ↦ inr (lin (f_up low & multiple (z - real σ.f) (of_≡ ez) & multiple z (of_≡ ek)) (reify atom) unfold follows in tt)
+        | inr up ↦ inl (lin (up & of_≡ ez) (reify atom) unfold follows in tt)
+      ]
+  slow true p h z k (L, (ep, eh, _, _, _, ek)) =
+      let b_up = (roomy q down back sound).0 in
+      let b0 : 𝟘 ≤ real σ.b = lin (L.0 & of_≡ ep) (reify atom) unfold follows in tt in
+      let e = L.8 in
+      inr (lin (b_up b0 & of_≡ e & multiple (p + real σ.b) (of_≡ ep) & multiple p (of_≡ eh)) (reify atom) unfold follows in tt)
+
+  room_first : (gap : Bool) (p h z k : ℝ) → First-level σ gap p h z k → Fits σ p z
+  room_first false p h z k (L, (ez, ek, bp)) = (bp, lin (of_≡ ez) (reify atom) unfold follows in tt)
+  room_first true p h z k (L, (ep, eh, _, fz, _, ek)) = (lin (of_≡ ep) (reify atom) unfold follows in tt, fz)
+
+  -- The first level as a motion.
+  pub starts : (gap : Bool) (p h z k : ℝ) → First-level σ gap p h z k → Drive σ (area (real σ.l) (real σ.r) p h z k) (time p h z k + real σ.f - real σ.b)
+  starts gap p h z k first = moves q down back sound ordered p h z k first.0 (room_first gap p h z k first) (slow gap p h z k first)
+
   pub first_of : (gap : Bool) (p h z k T : ℝ) → First-level σ gap p h z k → T + real σ.b - real σ.f ≡ time p h z k → (𝟘 ≤ T) × Soonest q T
   first_of gap p h z k T first is =
+      let (i, inverse) = inverse_of q sound in
+      let W = area (real σ.l) (real σ.r) p h z k in
+      let own = subst (λ t. Drive σ W t) (to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt)) (starts gap p h z k first) in
+      let (x, there) = aimed q sound i inverse down W in
+      let way = unit_out q sound i inverse x T (turn_out q down back x T (subst (λ V. Drive σ V T) (sym there) own)) in
+      let least : (x s : ℝ) → Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s → T ≤ real q.j * s = λ x s path.
+        let drive = turn_in q down back x _ (unit_in q sound i inverse x s path) in
+        seated q down back sound ordered _ _ drive _ _ (λ p' h' z' k' L' fits et.
+          lin (ordered_time q down back sound ordered p h z k p' h' z' k' first.0 L' (entry gap p h z k first p' h' z' k' L' fits) & of_≡ et & of_≡ is)
+            (reify atom) unfold follows in tt) in
       (lin (lasts gap p h z k first & of_≡ is) (reify atom) unfold follows in tt,
-       λ x s path.
-         let (i, inverse) = inverse_of q sound in
-         let drive = turn_in q down back x _ (unit_in q sound i inverse x s path) in
-         seated q down back sound ordered _ _ drive _ _ (λ p' h' z' k' L' fits et.
-           lin (ordered_time q down back sound ordered p h z k p' h' z' k' first.0 L' (entry gap p h z k first p' h' z' k' L' fits) & of_≡ et & of_≡ is)
-             (reify atom) unfold follows in tt))
+        (least, inl (x, i * T, way, to_≡ (lin (multiple T (of_≡ inverse)) (reify atom) unfold follows in tt))))
 
 pub first_soonest : FirstSoonest
 first_soonest q down back gap p h z k T sound ordered first is = first_of q down back sound ordered gap p h z k T first is
