@@ -224,7 +224,7 @@ def judged(planner, asked, time):
     code, answers = planned(planner, asked)
     if code:
         return "refused", None
-    if len(asked) > 1 and len({r.time for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
+    if len(asked) > 1 and len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
     longest = max(lasts(r, steps(x, q, r)) for x, (q, r) in zip(asked, answers))
     return ("longer" if longest > allowed(time) else "right"), longest

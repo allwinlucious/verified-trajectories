@@ -78,6 +78,12 @@ class FastChecker(unittest.TestCase):
             with patch.object(check_fast, "planned", lambda planner, asked: (0, list(zip(joints, (first, Ramps(4, 2, 2, 0, 2)))))):
                 self.assertEqual(judged(None, asked, F(4))[0], said)
 
+        still = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 1.0, INF)
+        for zero, said in ((-0.0, "wrong"), (0.0, "right")):
+            answers = [(check_fast.joint(still), Ramps(time, 0, 0, 0, 0)) for time in (0.0, zero)]
+            with patch.object(check_fast, "planned", lambda planner, asked: (0, answers)):
+                self.assertEqual(judged(None, [still] * 2, F(0))[0], said, "the times are the same words")
+
     def test_both_motions_of_a_mix_keep_the_limits(self):
         row = check_fast_group.Row(1, 1, 0, 0, 0)
         still = check_fast_group.Move(4, 1, .5, row, row, 0, 2)
