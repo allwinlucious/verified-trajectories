@@ -511,9 +511,9 @@ while True:
   every cycle, and the others still arrive on time. The joints that arrive together are the exception: if one of them changes, all of them are planned again.
 - With another number of joints than in the cycle before, every joint is planned again.
 - Such a group can get a new target while it moves: it is planned from the commanded states and arrives together. With `"line"` that raises `motion.NoLine` if no straight line
-  leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32, and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
+  leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32, and about twice that where the group is [planned again under raised limits](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
 - **To a target in motion, change a joint only when it has a new target.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. Then the rule of
-  [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves the detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
+  [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves nearly every detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
 - `controller.update(joints, min_duration=2.0)` lets no joint arrive before 2 s, counted from the cycle in which this request is new, and `whole_cycles=True`
   lets every motion end exactly in a control cycle. Both count for each joint that has to move, also for one that is `"independent"`, or `"time_if_necessary"` with a target at rest: it waits for no other joint, but ends no earlier than that. (In
   `plan_joints` they are about the group alone.) A target that changes counts the minimum anew for the joints that are planned again. A joint that is at rest at its target has arrived in the first cycle, whatever the two are.
@@ -555,7 +555,7 @@ A sampled state is rounded. On the way to a target **in motion** it can miss by 
 So `plan`, `plan_joints` and the loops do this:
 
 - **The limits as given are tried first.** Their answer stays unless the rule below saves at least `2⁻¹⁰` (0.1 %) of its time.
-- If it does, `v_max` (in position control), `a_max` and `j_max` are [raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) that saves the detour.
+- If it does, `v_max` (in position control), `a_max` and `j_max` may be [raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) that saves the detour.
   Joints that arrive together are raised alike.
 - **A joint is not raised** if it starts too far past a limit, for one joint if a limit is 0, or in position control if `v_max` is finite and above
   `999999999`: give `math.inf` if no speed limit is meant ([the exact rule](../spec/motion.md#promise-a-start-next-to-a-jump)).

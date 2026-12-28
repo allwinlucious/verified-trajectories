@@ -122,9 +122,9 @@ typedef struct motion_limits {
  * its limits, above or below, by more than that 1e-12, and for it only a_min counts there, although it reads the speed limits too. Not every such start has a motion: the way back may take more than 7000 s, for example. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
  *
  * If the current state and the target are both in motion, a rounded current state can miss a limit by a hair and need a
- * long detour. Where that saves at least 2^-10 of the time, the plan raises v_max, a_max and j_max by a number of units in the last
- * place that avoids it, where one unit less does not, at most 1024 and to less than 1e9. Speed, acceleration and jerk then pass the limits
- * by at most a relative 1e-12 in all. INFINITY stays INFINITY. Nothing is raised
+ * long detour. Where that saves at least 2^-10 of the time, the plan may raise v_max, a_max and j_max by up to 1024 units in the last
+ * place each, the same number for all, and to less than 1e9. Speed, acceleration and jerk then pass the limits by at most a relative
+ * 1e-12 in all. INFINITY stays INFINITY. A detour can be left all the same. Nothing is raised
  *   - for a current state that passes a limit by more than about 2.3e-13 (relative), the speeds above included. One outside the limits
  *     gets back within the limits as given, and the motion from there on can be raised,
  *   - in position control with a finite v_max above 999999999: give INFINITY there if no speed limit is meant,

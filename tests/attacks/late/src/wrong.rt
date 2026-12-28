@@ -1,7 +1,7 @@
 #![dialect(Rattle)]
 
 use group_motion::group::{Pace, Plan};
-use group_motion::line::{self, Fault, Member};
+use group_motion::line::{Fault, Member};
 use group_motion::raise::arrange;
 use motion::input::{Control, Error, Input};
 use motion::extended::extended;
@@ -9,10 +9,10 @@ use motion::plan::plan;
 use motion::raise::lifted;
 use motion::sample::Trajectory;
 
-ghost { from Rattle.motion.specs.Raise use Contained, Counts, Planned, Under-way as Moves_on, lifted as lifted_of };
-ghost { from Rattle.attack_late.specs use lifted-all as lifted_members, Able-first as Able_first, Marked-first as Marked_first, Raised-anyhow as Raised_anyhow, Raised-somehow as Raised_somehow, some-pulls as pulls_some };
+ghost { from Rattle.motion.specs.Raise use Planned, Saves, Under-way as Moves_on, lifted as lifted_of };
+ghost { from Rattle.attack_late.specs use lifted-all as lifted_members, Marked-first as Marked_first, Raised-anyhow as Raised_anyhow, Raised-somehow as Raised_somehow, some-pulls as pulls_some };
 ghost { from Rattle.group_motion.specs use Arranged as Exact };
-ghost { from Rattle.group_motion.specs.Raise use Arranged, Counts as Counts_all, Lifts, Under-way as Under_way_all };
+ghost { from Rattle.group_motion.specs.Raise use Arranged, Lifts, Saves as Saves_all, Under-way as Under_way_all };
 ghost { from Rattle.motion.specs use Planned as Direct };
 
 const INFINITY: u64 = 9218868437227405312;
@@ -59,14 +59,14 @@ pub fn heeds<level l>(input: &Input) -> Result<Trajectory, Error>
     plan(&wider)
 }
 
-/// Raises the limits as far as is allowed at once, without looking for the least raise. Refused wherever one unit less does too.
+/// Raises the limits as far as is allowed without a look at what that saves. Refused wherever it is less than a 2^-10th of the time.
 #[total]
-pub fn largest<level l>(input: &Input) -> Result<Trajectory, Error>
+pub fn vain<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures somehow { Raised_somehow input.now result }
     ensures refused {
         specs.Marked input.now
-        → Contained (lifted_of 1023 input.now) → ((slow : _) → (quick : _) → Direct input.now slow → Direct (lifted_of 1023 input.now) quick → Counts slow quick)
+        → ((slow : _) → (quick : _) → Direct input.now slow → Direct (lifted_of 1024 input.now) (Ok quick) → ¬ (Saves slow quick))
         → (tr : _) → result ≡ Ok tr → ¬ (Planned input.now result)
     }
 {
@@ -140,35 +140,20 @@ pub fn group_heeds<level l>(members: &[Member], pace: Pace) -> Result<Plan, Faul
     if some_pulls(members) { group_needless(members, pace) } else { arrange(members, pace) }
 }
 
-/// Raises them as far as is allowed at once. Refused wherever one unit less does too.
+/// Raises them as far as is allowed without a look at what that saves. Refused wherever it is less than a 2^-10th of the time.
 #[total]
-pub fn group_largest<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+pub fn group_vain<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
     ensures somehow { Raised_anyhow members.now pace result }
     ensures refused {
-        Marked_first members.now → ((ls : _) × Lifts 1023 members.now ls)
-        → ((slow : _) → (quick : _) → (ls : _) → Lifts 1023 members.now ls → Exact members.now pace slow → Exact ls pace quick → Counts_all slow quick)
+        Marked_first members.now
+        → ((slow : _) → (quick : _) → (ls : _) → Lifts 1024 members.now ls → Exact members.now pace slow → Exact ls pace (Ok quick) → ¬ (Saves_all slow quick))
         → (p : _) → result ≡ Ok p → ¬ (Arranged members.now pace result)
     }
 {
     let once = lifted_all(0, members);
     let twice = lifted_all(1024, &once);
     arrange(&twice, pace)
-}
-
-/// Never raises them, as if no motion were ever possible earlier. Refused wherever the largest raise saves the detour, and a motion is possible that early.
-#[total]
-pub fn group_keeps<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
-    where l >= 1, logic l
-    ensures given { Exact members.now pace result }
-    ensures refused {
-        Marked_first members.now → Able_first members.now → Under_way_all members.now → ((ls : _) × Lifts 1024 members.now ls)
-        → ((quick : _) → (ls : _) → Lifts 1024 members.now ls → Exact ls pace quick → Counts_all result quick)
-        → ((ls : _) → Lifts 1024 members.now ls → specs.Possible ls pace result)
-        → (p : _) → result ≡ Ok p → ¬ (Arranged members.now pace result)
-    }
-{
-    line::arrange(members, pace)
 }
 
 /// Raises them twice as far as is allowed. Always refused.
