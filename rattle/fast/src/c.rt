@@ -233,22 +233,28 @@ pub extern "C" fn fast_paced_plain_group(joints: &[Joint], out: &mut [Ramps], le
     if code == why::DONE { ramps(joints, &turns, out) } else { code }
 }
 
-/// Joints of both kinds: `out` has the motions of those with a jerk limit, and `plain` of the others.
+/// Joints of both kinds, at most 256: `out` has the motions of those with a jerk limit, and `plain` of the others.
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &mut [Ramps], least: f64, cycle: f64, cycles: &mut f64) -> u32 {
     let n = joints.len();
-    if (n > 16) | (out.len() != n) | (plain.len() != n) {
+    if (n > 256) | (out.len() != n) | (plain.len() != n) {
         return why::INPUT;
     }
-    let mut all = [NOTHING; 16];
-    let code = mixed::plan(joints, &[NONE; 16][..n], &Pace { least, cycle }, &mut all[..n], cycles);
+    let mut found = [NOTHING; 256];
+    let pace = Pace { least, cycle };
+    let code = if n <= 16 {
+        mixed::plan(joints, &[NONE; 16][..n], &pace, &mut found[..n], cycles)
+    } else {
+        let mut all = [mixed::nobody(); 256];
+        mixed::plan_many(joints, &[NONE; 256][..n], &pace, &mut all[..n], &mut found[..n], cycles)
+    };
     if code != why::DONE {
         return code;
     }
     for i in 0..n {
-        out[i] = mixed::jerky(&all[i]);
+        out[i] = mixed::jerky(&found[i]);
         if !(joints[i].limits.j_max < f64::INFINITY) {
-            let turns = [mixed::turning(&all[i]); 16];
+            let turns = [mixed::turning(&found[i]); 16];
             let code = ramps(&joints[i..i + 1], &turns, &mut plain[i..i + 1]);
             if code != why::DONE {
                 return code;

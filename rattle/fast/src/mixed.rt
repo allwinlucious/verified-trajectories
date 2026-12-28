@@ -1,6 +1,6 @@
 #![dialect(Rust)]
 
-//! Joints that arrive together of which some have a jerk limit and some have none.
+//! Joints that arrive together of which some may have a jerk limit and some none, also more of them than the other files take.
 
 use pairs::exact::Pair;
 
@@ -13,7 +13,7 @@ use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
 use crate::search::{Comes, Pace, search};
-use crate::waiting::asked;
+use crate::waiting::timed;
 use crate::why;
 
 /// The motion of one joint, by its kind.
@@ -23,17 +23,23 @@ pub enum Either {
     Plain(Turn),
 }
 
+/// What the caller's memory may start with.
+pub fn nobody() -> Near {
+    Near::Jerk(group_near::Near::new(&EMPTY.s))
+}
+
 pub const NOTHING: Either = Either::Plain(Turn { time: 0.0, w: 0.0 });
 
+/// One joint while it is planned.
 #[derive(Copy, Clone, Drop)]
-enum Near {
+pub enum Near {
     Jerk(group_near::Near),
     Plain(plain_group_near::Near),
 }
 
 /// The list of a joint of either kind, of which only its own is filled.
 #[derive(Copy, Clone, Drop)]
-struct Lists {
+pub struct Lists {
     jerk: group_near::Firsts,
     plain: plain_group_near::Firsts,
 }
@@ -78,10 +84,21 @@ impl Comes for Near {
     }
 }
 
-/// As `plan_waiting` of `group_all` and `plain_group`, for joints of both kinds.
+/// As `plan_waiting` of `group_all` and `plain_group`, for at most 16 joints of both kinds.
 #[inline(never)]
 pub fn plan(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut f64) -> u32 {
-    match together(joints, waits, pace, out) {
+    let n = joints.len();
+    if n > MOST {
+        return why::INPUT;
+    }
+    let mut all = [nobody(); MOST];
+    plan_many(joints, waits, pace, &mut all[..n], out, cycles)
+}
+
+/// The same for any number of joints, with one place for each in `all`.
+#[inline(never)]
+pub fn plan_many(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], out: &mut [Either], cycles: &mut f64) -> u32 {
+    match together(joints, waits, pace, all, out) {
         Ok((_, k)) => {
             *cycles = k;
             why::DONE
@@ -90,12 +107,11 @@ pub fn plan(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], c
     }
 }
 
-fn together(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either]) -> Result<(f64, f64), u32> {
-    if !asked(joints, waits, out.len()) | !pace.fair() {
+fn together(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], out: &mut [Either]) -> Result<(f64, f64), u32> {
+    let n = joints.len();
+    if !timed(waits, n) | (n == 0) | (all.len() != n) | (out.len() != n) | !pace.fair() {
         return Err(why::INPUT);
     }
-    let n = joints.len();
-    let mut all = [Near::Jerk(group_near::Near::new(&EMPTY.s)); MOST];
     let (mut hard, mut last) = (0, -1.0);
     for i in 0..n {
         let q = &joints[i];
@@ -117,7 +133,7 @@ fn together(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either]) -
         }
     }
     let mut lists = [Lists { jerk: group_near::EMPTY, plain: plain_group_near::EMPTY }; 2];
-    search(&all[..n], waits, hard, pace, 0.0, &mut lists, out).ok_or(if f64::max(last, pace.least) > 7000.0 { why::LONG } else { why::CHECK })
+    search(all, waits, hard, pace, 0.0, &mut lists, out).ok_or(if f64::max(last, pace.least) > 7000.0 { why::LONG } else { why::CHECK })
 }
 
 /// The motion as `Move`, where the joint has a jerk limit.
