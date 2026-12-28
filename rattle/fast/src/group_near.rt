@@ -68,9 +68,10 @@ fn kept(e: &Exact, q: &Row, sum: Pair) -> Row {
     let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (2.0 * q.z + q.k, 2.0) };
     let mut r = *q;
     let (a, b) = if q.c > 0.0 {
-        let b = if dn > 0.0 { off / dn } else { 0.0 };
-        r.c += left - du * b;
-        (0.0, b)
+        // A target at the speed limit has no last peak: the first one then has to reach its speed.
+        let (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { (0.0, 0.0) };
+        r.c += left - dt * a - du * b;
+        (a, b)
     } else {
         ((dn * left - du * off) / (dm * du + dn * dt), (dm * left + dt * off) / (dm * du + dn * dt))
     };
@@ -113,14 +114,14 @@ fn polished(e: &Exact, v: &View, q: &Row, whole: bool) -> Row {
     let (dm, dt) = if q.h > 0.0 { (q.p, 1.0) } else { (t1, 2.0) };
     let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (t2, 2.0) };
     let to_z = m * du - 0.5 * (dn * t2 + (n - v.r) * du);
+    let to_p = 0.5 * (dm * t1 + (m + v.l) * dt) + dm * t2;
     let (mut a, mut b, mut c) = (0.0, 0.0, 0.0);
     if !whole {
         a = -off / dm;
     } else if q.c > 0.0 {
-        b = if dn > 0.0 { off / dn } else { 0.0 };
-        c = -(far + to_z * b) / m;
+        (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { (0.0, 0.0) };
+        c = -(far + to_z * b + (to_p + dm * q.c) * a) / m;
     } else {
-        let to_p = 0.5 * (dm * t1 + (m + v.l) * dt) + dm * t2;
         let det = dm * to_z + dn * to_p;
         a = -(off * to_z + dn * far) / det;
         b = (off * to_p - dm * far) / det;
@@ -278,56 +279,4 @@ pub fn search(joints: &[Joint], out: &mut [Move]) -> Option<f64> {
             return Some(time);
         }
     }
-}
-
-/// DEBUG
-#[unsafe(no_mangle)]
-pub extern "C" fn fast_debug(q: &Joint, out: &mut [f64; 600]) -> u32 {
-    let Ok(s) = accept(&q.current, &q.target, &q.limits, true) else { return 99 };
-    let f = firsts(s);
-    for i in 0..f.n {
-        let x = &f.all[i];
-        let span = spanned(&f.s, x.time);
-        let r = turned(x.v.back, &settled(&x.v, span, &x.row));
-        let q = Move { time: x.time, cap: max(max(r.p, r.z), max(s.a0.abs(), s.af.abs())), mix: if x.v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
-        let o = [x.time, x.row.p, x.row.z, x.row.h, x.row.k, x.row.c, if x.v.down { 1.0 } else { 0.0 }, if x.v.back { 1.0 } else { 0.0 }, x.v.b, strays_alone(&f.s, &x.v, x.time, span, &q) as f64];
-        for j in 0..10 {
-            out[10 * i + j] = o[j];
-        }
-    }
-    f.n as u32
-}
-
-/// DEBUG
-#[unsafe(no_mangle)]
-pub extern "C" fn fast_debug_at(q: &Joint, time: f64, out: &mut [f64; 40]) -> u32 {
-    let Ok(s) = accept(&q.current, &q.target, &q.limits, true) else { return 99 };
-    let s = &s;
-    let span = spanned(s, time);
-    let t = whole(s, span);
-    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-    let mut at = 0;
-    for start in [need, s.cap] {
-        let (m, cap) = gentle(&t, around(s, span), start, s.cap, s.speed.high);
-        let (e, g) = (onwards(s, false), onwards(s, true));
-        let (over, under) = (lasting(s, time, s.a0, s.af), lasting(s, time, -s.a0, -s.af));
-        let mut high = m.high.row;
-        let mut low = m.low.row;
-        for _ in 0..2 {
-            high = kept(&e, &high, over);
-            low = kept(&g, &low, under);
-        }
-        let high = settle(&high, over.high, around(s, span), s.a0, s.af);
-        let low = settle(&low, under.high, around(s, span), -s.a0, -s.af);
-        let a = misses(&e, &halves(&e, &high, over, false), s.a0, s.af, false).1.high;
-        let b = misses(&g, &halves(&g, &low, under, false), -s.a0, -s.af, false).1.high;
-        let mix = max(min(b / (a + b), 1.0), 0.0);
-        let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
-        let o = [m.fit as f64, m.high.fit as f64, m.low.fit as f64, cap, a, b, mix, strays_closely(s, &t, time, span, &q) as f64, high.p, high.z, high.h, high.k, high.c, low.p, low.z, low.h, low.k, low.c, missing(&e, &high).0.high, missing(&g, &low).0.high];
-        for j in 0..20 {
-            out[at] = o[j];
-            at += 1;
-        }
-    }
-    0
 }
