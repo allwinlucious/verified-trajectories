@@ -104,11 +104,19 @@ fn mixed_closely(s: &Sums, time: f64, span: f64, start: f64) -> Option<Move> {
     for part in [0.0, 0.9, -0.9, 0.45, -0.45] {
         let near = moved(s, held(s, part * may), 0.0);
         let (m, cap) = gentle(&whole(&near, span), long, start, s.cap, s.speed.high);
-        if (m.high.fit != 1) | (m.low.fit != 1) {
-            continue;
-        }
         let high = corrected(&onwards(&near, false), &m.high.row, over, long, s.a0, s.af);
         let low = corrected(&onwards(&near, true), &m.low.row, under, long, -s.a0, -s.af);
+        if (m.high.fit != 1) | (m.low.fit != 1) {
+            // The one that there is may be all that the joint can do in this time.
+            for (down, fit, row) in [(false, m.high.fit, high), (true, m.low.fit, low)] {
+                let cap = max(max(row.p, row.z), max(s.a0.abs(), s.af.abs()));
+                let q = Move { time, cap, mix: if down { 0.0 } else { 1.0 }, low: row, high: row, apart: 0, kinds: 2 };
+                if fit == 1 && strays_alone(s, &view(s, down), time, span, &q) == 0 {
+                    return Some(q);
+                }
+            }
+            continue;
+        }
         // As the check runs them, which gives what is left of the time to a cruise or a hold.
         let (a, b) = (run(s, false, &high, all).way.high, run(s, true, &low, all).way.high);
         let mix = max(min(b / (a + b), 1.0), 0.0);
@@ -322,7 +330,11 @@ impl Comes for Near {
     fn never(&self, time: f64) -> bool {
         let s = &self.s;
         let span = spanned(s, time);
-        !(time > 0.0) || gentle(&whole(s, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0
+        let (may, _) = errors(s, 0.0, 0.0, 0.0, span, true);
+        !(time > 0.0) || [0.0, 0.9, -0.9].iter().all(|part| {
+            let near = moved(s, held(s, part * may), 0.0);
+            gentle(&whole(&near, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0
+        })
     }
 
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
