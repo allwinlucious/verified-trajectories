@@ -310,7 +310,7 @@ def direct_end(given, row, tr=None, motion=None):
 
 def soonest(given, row, motion):
     """Whether this is the shortest motion of all to the target's speed and acceleration, and ends as near to the target as the first case
-    of "a start next to a jump" in spec/motion.md asks (`Quickest` and `Quick` in rattle/motion/specs/Lib.antt)."""
+    of "a start next to a jump" in spec/motion.md asks (`QuickJerk` and `QuickPlain` in rattle/motion/specs/Lib.antt)."""
     _, p0, v0, a0, pf, vf, af, v, a, j = given
     end, p, _, _ = ending(motion)
     move, few = Q(pf) - Q(p0), end / (1 + Q(1, 2**50))

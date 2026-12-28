@@ -199,12 +199,13 @@ class Checker(unittest.TestCase):
         for index in range(3):
             self.assertTrue(self.beside(index))
         ulp = 2.0**-43  # of 1000
+        # On the near side the least time has no jump, but this is the shortest motion of all and ends a rounding error away.
+        for index, pf in ((0, 1000.75 + ulp), (1, 4000.875 + 4 * ulp), (2, 2.0**20 - 92.25 - 2.0**-33)):
+            with self.subTest(index=index, pf=pf):
+                self.beside(index, moved(index, pf=pf))
         for index, given, words in (
-            (0, moved(0, pf=1000.75 + ulp), {}),                 # on the near side: a longer cruise, no jump
             (0, moved(0, pf=1000.75 - 64 * ulp), {}),            # further than a rounding error of the two ends
-            (1, moved(1, pf=4000.875 + 4 * ulp), {}),
             (1, moved(1, pf=4000.875 - 256 * ulp), {}),
-            (2, moved(2, pf=2.0**20 - 92.25 - 2.0**-33), {}),
             (2, moved(2, pf=2.0**20 - 92.25 + 2.0**-26), {}),
             (0, JUMPS[0][0], {"w2": 0.0}),                       # stands still
             (0, JUMPS[0][0], {"w2": 0.5}),                       # stops early

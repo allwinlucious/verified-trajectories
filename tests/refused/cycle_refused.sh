@@ -379,4 +379,4 @@ refused "an acceleration on enclosures that may pass the limit" "near-gentle-ret
   "    at_most(&x, &z.r)" "    Some(true)"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 58 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 62 ]
