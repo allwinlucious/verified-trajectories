@@ -1,0 +1,146 @@
+-- A motion that is shorter and ends near the target breaks one of two inequalities between rational numbers.
+mod PlainBeaten where
+
+from Rattle.fast.crate.proofs.PlainShorter use Ends, enough as enough_time, four, none, two
+from Rattle.fast.specs.Clause use later, table
+from Rattle.fast.specs.Plain use free-way, held-way
+from Rattle.fast.specs.PlainClause use larger, Plain-Ask, Plain-Within
+from Rattle.velocity_state.specs.Lemmas.Motion use reflectIn
+from Rattle.pairs.specs use part
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.velocity_state.specs.Motion use Changes
+from native.Rat use mul-inv
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_nonneg, rat_pos, rat_reflects, of_abs_le, total, ≤_trans, ◌<◌
+use RattleFloats.Solve.Rat as R
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, nat, ◌/◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- A sum of products is the same on both kinds of numbers.
+
+data Term : Type 0 where
+  num : ℚ → Term
+  plus : Term → Term → Term
+  minus : Term → Term → Term
+  by : Term → Term → Term
+
+abbrev rational : Term → ℚ
+rational (num q) = q
+rational (plus x y) = rational x ⊞ rational y
+rational (minus x y) = rational x ⊟ rational y
+rational (by x y) = rational x ⊠ rational y
+
+abbrev whole : Term → ℝ
+whole (num q) = real q
+whole (plus x y) = whole x + whole y
+whole (minus x y) = whole x - whole y
+whole (by x y) = whole x * whole y
+
+agree : (x : Term) → real (rational x) ≡ whole x
+agree (num q) = to_≡ (lin tt (reify atom) unfold follows in tt)
+agree (plus x y) = rat-add _ _ ∙ ap (λ z. z + real (rational y)) (agree x) ∙ ap (λ z. whole x + z) (agree y)
+agree (minus x y) = rat-sub _ _ ∙ ap (λ z. z - real (rational y)) (agree x) ∙ ap (λ z. whole x - z) (agree y)
+agree (by x y) = rat-mul _ _ ∙ ap (λ z. z * real (rational y)) (agree x) ∙ ap (λ z. whole x * z) (agree y)
+
+lift : (x y : Term) → rational x ≼ rational y → whole x ≤ whole y
+lift x y it = lin (rat_mono _ _ it & of_≡ (agree x) & of_≡ (agree y)) (reify atom) unfold follows in tt
+
+-- ---- The motion, in the direction of the target
+
+abbrev pub Sides : (u w M r : ℚ) → Type 0
+Sides u w M r = ((M ≡ w) × (r ≡ w ⊟ u)) ⊎ ((M ≡ u) × (r ≡ u ⊟ w))
+
+mod _ (d u w v a k s : ℚ) (S x y : ℝ) (a0 : Q.𝟘 ≺ a) (k0 : Q.𝟘 ≼ k) (s0 : Q.𝟘 ≼ s)
+      (path : Changes (real d + x) (real u) (real w + y) (real v) (real a) S) (y_low : neg (real s) ≤ y) (y_high : y ≤ real s) (x_low : neg (real k * S) ≤ x)
+      (M r : ℚ) (sides : Sides u w M r) where
+  abbrev one : ℚ
+  one = nat 1 / a
+
+  inverse : real a * real one ≡ 𝟙
+  inverse =
+      let is : a ⊠ one ≡ nat 1 = R.lin (R.multiple (nat 1) (mul-inv a (λ is. a0 (R.lin is (reify R.atom) unfold R.follows in tt)))) (reify R.atom) unfold R.follows in tt in
+      to_≡ (lin (of_≡ (sym (rat-mul a one) ∙ ap real is)) (reify atom) unfold follows in tt)
+
+  ends : Ends (real u) (real w) (real v) (real k) (real s) (real r) (real M)
+  ends = elim sides [
+    | inl (is, r_is) ↦ inl (ap real is, ap real r_is ∙ rat-sub w u)
+    | inr (is, r_is) ↦ inr (ap real is, ap real r_is ∙ rat-sub u w)
+  ]
+
+  -- It takes no less than a ramp that ends as early as the errors of the speed allow.
+  pub no_shorter : (W : ℚ) → real a * S ≤ real W → r ≼ W ⊞ s
+  no_shorter W long =
+      let it = enough_time (real u) (real w) (real v) (real k) (real s) (real r) (real M) (real d) (real a) (real one) S x y (rat_pos a a0) inverse (rat_nonneg s s0) (rat_nonneg k k0) ends path y_low y_high x_low in
+      rat_reflects r (W ⊞ s) (lin (it & long & of_≡ (rat-add W s)) (reify atom) unfold follows in tt)
+
+  pub beaten : (W b X t : ℚ) → Q.𝟘 ≼ v → X ≡ (nat 4 ⊠ (a ⊠ d)) ⊟ (nat 2 ⊠ (r ⊠ (u ⊞ w))) → t ≡ r ⊟ (w ⊟ u) → real a * S ≤ real W
+      → Q.𝟘 ≼ b → b ≼ nat 2 ⊠ s → (r ≼ b) ⊎ (s ≼ b)
+      → nat 4 ⊠ (k ⊠ r) ⊞ nat 2 ⊠ (s ⊠ t) ⊟ nat 4 ⊠ (b ⊠ M) ⊞ nat 8 ⊠ (s ⊠ s) ⊞ part 450 ≼ X
+      → (let rest = nat 4 ⊠ (k ⊠ W) ⊞ nat 2 ⊠ (s ⊠ (W ⊟ r ⊞ t)) ⊞ nat 8 ⊠ (s ⊠ s) ⊞ part 450 in
+         (free-way (W ⊟ r) M ⊞ rest ≼ X) ⊎ ((nat 2 ⊠ (v ⊟ M) ≼ W ⊟ r) × (held-way (W ⊟ r) M v ⊞ rest ≼ X)))
+      → ⊥
+  beaten W b X t v0 X_is t_is long b0 b_top b_low first last =
+      let e0 : 𝟘 < real (part 450) = rat_pos (part 450) (R.lin tt (reify R.atom) unfold R.follows in tt) in
+      let four' = num (nat 4) in
+      let two' = num (nat 2) in
+      let squares = by (num (nat 8)) (by (num s) (num s)) in
+      let way = ap real X_is ∙ agree (minus (by four' (by (num a) (num d))) (by two' (by (num r) (plus (num u) (num w))))) in
+      let turn = ap real t_is ∙ agree (minus (num r) (minus (num w) (num u))) in
+      let first = lift (plus (plus (minus (plus (by four' (by (num k) (num r))) (by two' (by (num s) (num t)))) (by four' (by (num b) (num M)))) squares) (num (part 450))) (num X) first in
+      let g = minus (num W) (num r) in
+      let rest = plus (plus (plus (by four' (by (num k) (num W))) (by two' (by (num s) (plus g (num t))))) squares) (num (part 450)) in
+      let left = minus (num v) (num M) in
+      none (real u) (real w) (real v) (real k) (real s) (real r) (real M) (real d) (real a) (real one) S x y (rat_pos a a0) inverse (rat_nonneg s s0) (rat_nonneg k k0) ends path y_low y_high x_low
+        (real W) (real b) (real (part 450)) e0 (rat_nonneg v v0) long (rat_nonneg b b0) (lin (lift (num b) (by two' (num s)) b_top) (reify atom) unfold follows in tt)
+        (elim b_low [ inl it ↦ inl (rat_mono _ _ it) | inr it ↦ inr (rat_mono _ _ it) ])
+        (lin (first & of_≡ way & multiple (real s) (of_≡ turn)) (reify atom) unfold follows in tt)
+        (elim last [
+          | inl it ↦ inl (lin (lift (plus (by g (plus g (by four' (num M)))) rest) (num X) it & of_≡ way & multiple (real s) (of_≡ turn)) (reify atom) unfold follows in tt)
+          | inr (wide, it) ↦ inr (lin (lift (by two' left) g wide) (reify atom) unfold follows in tt,
+              lin (lift (plus (by four' (minus (by g (num v)) (by left left))) rest) (num X) it & of_≡ way & multiple (real s) (of_≡ turn)) (reify atom) unfold follows in tt)
+        ])
+
+-- ---- What the contract says of the motion
+
+-- A time that is too early for `later` is within the times in question.
+pub in_question : (a T W : ℚ) (S : ℝ) → Q.𝟘 ≺ a → a ⊠ (T ⊟ part 40) ≼ (nat 1 ⊞ part 38) ⊠ W → later S ≤ real T → real a * S ≤ real W
+in_question a T W S a0 reach early =
+    let it = lift (by (num a) (minus (num T) (num (part 40)))) (by (plus (num (nat 1)) (num (part 38))) (num W)) reach in
+    lin (it & total _ _ (rat_pos a a0) ✕ early) (reify atom) unfold follows in tt
+
+pub mirrored : (d u w v a : ℚ) (S x y : ℝ) → Changes (real d + x) (real u) (real w + y) (real v) (real a) S
+    → Changes (real (Q.neg d) + neg x) (real (Q.neg u)) (real (Q.neg w) + neg y) (real v) (real a) S
+mirrored d u w v a S x y path =
+    let turned : (q : ℚ) → real (Q.neg q) ≡ neg (real q) = λ q.
+      let zero : q ⊞ Q.neg q ≡ Q.𝟘 = R.ring (reify R.atom) unfold R.alike in tt in
+      to_≡ (lin (of_≡ (sym (rat-add q (Q.neg q)) ∙ ap real zero)) (reify atom) unfold follows in tt) in
+    reflectIn (real d + x) (real u) (real w + y) _ _ _ (real v) (real v) (real a) S
+      (to_≡ (lin (of_≡ (turned d)) (reify atom) unfold follows in tt)) (turned u) (to_≡ (lin (of_≡ (turned w)) (reify atom) unfold follows in tt)) path
+
+mod _ (q : Plain-Ask) (S x y : ℝ) (S0 : 𝟘 ≤ S) (near : Plain-Within table q (Q.◌//◌ 3 4) S x y) where
+  abbrev n : ℚ
+  n = larger (Q.abs q.u) (Q.abs q.w)
+
+  pub speed_off : (s : ℚ) → Q.𝟘 ≼ s → nat 3 ⊠ part 53 ⊠ n ≼ s → (neg (real s) ≤ y) × (y ≤ real s)
+  speed_off s s0 low = of_abs_le y (real s) (elim near.0 [
+    | inl it ↦ ≤_trans _ _ _ it (rat_mono _ _ (R.lin low (reify R.atom) unfold R.follows in tt))
+    | inr it ↦ ≤_trans _ _ _ it (rat_mono _ _ (R.lin s0 (reify R.atom) unfold R.follows in tt))
+  ])
+
+  pub place_off : (k : ℚ) → Q.𝟘 ≼ k → (nat 12 ⊠ part 53 ⊠ n ≼ k) ⊎ (nat 6 ⊠ part 53 ⊠ q.v ≼ k) → (neg (real k * S) ≤ x) × (x ≤ real k * S)
+  place_off k k0 low =
+      let grown : (c : ℚ) → c ≼ k → abs x ≤ real c * S → abs x ≤ real k * S = λ c ck it. lin (it & rat_mono _ _ ck ✕ S0) (reify atom) unfold follows in tt in
+      of_abs_le x (real k * S) (elim near.1 [
+        | inl (own, limit) ↦ elim low [
+          | inl it ↦ grown _ (R.lin it (reify R.atom) unfold R.follows in tt) own
+          | inr it ↦ grown _ (R.lin it (reify R.atom) unfold R.follows in tt) limit
+        ]
+        | inr (it, _) ↦
+            let zero : Q.◌//◌ 3 4 ⊠ Q.𝟘 ≡ Q.𝟘 = R.ring (reify R.atom) unfold R.alike in tt in
+            lin (it & of_≡ (ap real zero) & rat_nonneg k k0 ✕ S0) (reify atom) unfold follows in tt
+      ])
