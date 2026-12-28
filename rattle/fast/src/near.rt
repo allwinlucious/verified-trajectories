@@ -7,7 +7,7 @@ use pairs::pair::{add, exactly, multiply, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::one_answer::{added, closer, guess, length, words};
-use crate::one_check::{JOINS, LANDS, Stretch, errors, faults, gap, least, missed, stretch, turned};
+use crate::one_check::{JOINS, KEEPS, LANDS, Stretch, errors, faults, gap, least, missed, stretch, turned};
 use crate::twice::{max, min, times};
 
 /// A motion that lands, in the reading `v`.
@@ -382,13 +382,16 @@ fn closest(s: &Sums, t: &Sums) -> Option<Found> {
             if least(t, &v, &at, &root).is_none() {
                 root = closer(t, &v, &root);
             }
-            let row = polish(&e, &v, &words(&v, t.speed.high, &root, exactly(length(&v, t.speed.high, &root))), true);
+            let row = words(&v, t.speed.high, &root, exactly(length(&v, t.speed.high, &root)));
+            // With a peak below 0 there is no phase at a steady speed: what rounding leaves of one is none.
+            let row = if min(row.p, row.z) < 0.0 { Row { c: 0.0, ..row } } else { row };
+            let row = polish(&e, &v, &row, true);
             let row = Row { p: max(row.p, v.b), z: max(row.z, -v.f), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
-            // The phase between the peaks would last less than nothing.
-            if !(row.p + row.z >= 0.0) {
+            let mut x = Found { v, row, time: taken(&row) };
+            // A root that is no motion, or none within the limits.
+            if faults(t, &v, x.time, &row, true) & KEEPS != 0 {
                 continue;
             }
-            let mut x = Found { v, row, time: taken(&row) };
             if let Some(old) = &best {
                 if lasting(old) <= lasting(&x) {
                     continue;
@@ -474,9 +477,18 @@ pub fn list(s: &Sums) -> Option<Found> {
                 // The words of the moved target are read in the view of the given one.
                 let v = view(s, x.v.down);
                 let row = turned(v.back != x.v.back, &x.row);
-                let new = better(s, &v, row, None);
-                if new.is_some() {
-                    best = new;
+                let mut new = better(s, &v, row, None);
+                if new.is_none() {
+                    if let Some(x) = closest(s, &t) {
+                        let v = view(s, x.v.down);
+                        new = better(s, &v, turned(v.back != x.v.back, &x.row), None);
+                    }
+                }
+                if let Some(x) = new {
+                    best = match best {
+                        Some(old) if lasting(&old) <= lasting(&x) => Some(old),
+                        _ => Some(x),
+                    };
                     done = true;
                     break;
                 }
