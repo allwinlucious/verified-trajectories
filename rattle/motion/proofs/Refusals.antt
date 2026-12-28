@@ -10,7 +10,7 @@ from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-lt
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, Finite, Limit, Within, Zero, Relaxed, Settled, infinity, PlannedAt, Moves, Unsigned, Effective,
-    PositionJerkAsked, VelocityPlain, VelocityJerk, VelocitySwept, PositionPlain, OverTrapezoid, PositionJerk, OverRest, QuickJerk, QuickPlain
+    PositionJerkAsked, VelocityPlain, VelocityJerk, VelocitySwept, PositionPlain, OverTrapezoid, PositionJerk, OverRest, QuickJerk, QuickPlain, RampPlain
 from Rattle.motion.specs.Reason use
     Applies, HoldsAt, Jerking, Moderate, SettlesAt
 from Rattle.motion.types use
@@ -30,6 +30,7 @@ from Rattle.motion.crate.proofs.Same use
     Valued, braking, driving-valued, finite-is, limit-finite, limit-low, limit-pos, limit-valued, moderate-of, near-relaxed, no-raise,
     relaxed-limit, relaxed-near, relaxed-of, relaxed-one, relaxed-some, relaxed-up, settled-one, settled-up, turns-still, valued-driving,
     valued-limit, zero-within
+from Rattle.motion.specs.Lemmas.Ramped use as-quick
 from Rattle.motion.specs.Lemmas.Words use nonneg, zero-of
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from native.Rat use total
@@ -398,6 +399,12 @@ quick-plain i (Ok tr) fit (cap, asked, _) =
     plain-position i cap fp fq za lv b.1 wf rel (moderate-of _ cap (small i.current.v fit.1) b.2 b.0) b.2
 quick-plain i (Err e) fit h = absurd h.lower
 
+ramp-plain : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → RampPlain i r → Says Position true i r
+ramp-plain i (Ok tr) fit (cap, asked, _) =
+    let (fp, fq, za, lv, wf, rel, b) = asked in
+    plain-position i cap fp fq za lv b.1 wf rel (moderate-of _ cap (small i.current.v fit.1) b.2 b.0) b.2
+ramp-plain i (Err e) fit h = absurd h.lower
+
 quick-jerk : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → QuickJerk i r → Says Position false i r
 quick-jerk i (Ok tr) fit (asked, (speed, acc, eff, (_, _, _, _, _, _, (fp, fq, k), _, _))) =
     general-all i speed acc fit fp fq asked eff k.7 k.8 k.0 k.1 k.10.0 k.10.1 k.12.0 k.12.1 k.14 k.15
@@ -409,9 +416,9 @@ pub says : (c : input-Control) (u : Bool) (i : input-Input) (r : Result sample-T
     → PlannedAt c u i r → Says c u i r
 says Velocity true i r fit h = velocity-plain i r fit h
 says Velocity false i r fit h = elim h [ inl a ↦ velocity-jerk i r fit a | inr b ↦ velocity-swept i r fit b ]
-says Position true i r fit h = elim h [ inl a ↦ position-plain i r fit a | inr (inl b) ↦ over-trapezoid i r fit b | inr (inr q) ↦ quick-plain i r fit q ]
+says Position true i r fit h = elim h [ inl a ↦ position-plain i r fit a | inr (inl b) ↦ over-trapezoid i r fit b | inr (inr (inl q)) ↦ quick-plain i r fit q | inr (inr (inr q)) ↦ ramp-plain i r fit q ]
 says Position false i r fit h =
-    elim h [ inl a ↦ position-jerk i r fit a | inr (inl b) ↦ over-rest i r fit b | inr (inr q) ↦ quick-jerk i r fit q ]
+    elim h [ inl a ↦ position-jerk i r fit a | inr (inl b) ↦ over-rest i r fit b | inr (inr (inl q)) ↦ quick-jerk i r fit q | inr (inr (inr q)) ↦ quick-jerk i r fit (as-quick i r q) ]
 
 pub ok-not : {A : Type 0} (x : A) (e : input-Error) → Ok x ≡ Err e → ⊥
 ok-not {A} x e same = subst (λ (r : Result A input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) same tt

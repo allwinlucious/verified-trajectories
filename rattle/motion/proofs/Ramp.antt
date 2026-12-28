@@ -1,0 +1,185 @@
+-- The single ramp and the shortest motion of all (specs/Shortest.antt): that they keep to the errors of the table, and that no motion to the
+-- target's speed and acceleration is shorter. Nothing here cites a goal.
+from RattleFloats.Proofs.Real use abs_le, rat-add, rat-mul, rat-sub, rat_mono, rat_pos, ≤_refl
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RR
+from RattleGenerated.Prelude use Bool, ℕ, ◌≡◌, ◌⊎◌
+from Rattle.fast.specs.PlainClause use About, Plain-Ask, Plain-Soonest
+from Rattle.motion.crate.proofs.Checked use most, one-up, size-low
+from Rattle.motion.crate.proofs.Position use gone, last, Own, peak, Rows, wide-of
+from Rattle.motion.specs use rate-miss, Size, signed, way-miss
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
+from Rattle.motion.specs.Shortest use Ends-near, larger, Ramp-ends, ramp-way
+from Rattle.pairs.specs use part
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.ramps.specs use Rounding, scale, size, value
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.RatLaws use ℚ_algebra
+from native.Rat use inv-pos, leb→≤, mul-inv_of_pos, total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use inv, leb, neg as qneg, ℚ, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+use reals.Solver.Order as O
+from std.Bool use cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub cases : (x y : ℚ) → (x ≼ y) ⊎ (y ≺ x)
+cases x y = elim (which (leb x y)) [
+    | inl e ↦ inl (leb→≤ x y (of_path _ e))
+    | inr e ↦ inr (λ h. absurd (false≢true (sym e ∙ leb_yes x y h)))
+  ]
+
+-- Both numbers are below the larger one.
+pub under-larger : (x y : ℚ) → (x ≼ larger x y) × (y ≼ larger x y)
+under-larger x y = elim (cases x y) [
+    | inl h ↦ subst (λ b. (x ≼ cond b y x) × (y ≼ cond b y x)) (sym (leb_yes x y h)) (h, lin tt (reify atom) unfold follows in tt)
+    | inr h ↦ subst (λ b. (x ≼ cond b y x) × (y ≼ cond b y x)) (sym (leb_no x y h)) (lin tt (reify atom) unfold follows in tt, total x y h)
+  ]
+
+pub larger-least : (x y m : ℚ) → x ≼ m → y ≼ m → larger x y ≼ m
+larger-least x y m hx hy = elim (which (leb x y)) [
+    | inl e ↦ subst (λ b. cond b y x ≼ m) (sym e) hy
+    | inr e ↦ subst (λ b. cond b y x ≼ m) (sym e) hx
+  ]
+
+pub size0 : (x : ℚ) → Q0 ≼ size x
+size0 x = let h = size-low x (size x) (lin tt (reify atom) unfold follows in tt) in lin (h.0 & h.1) (reify atom) unfold follows in tt
+
+-- What ends near d ends within `own` of a place that counts.
+pub near-place : (x d o own k : ℚ) → Q0 ≺ k → Q0 ≼ own → Q0 ≼ o → Ends-near x d o own k
+    → (e : ℚ) × ((e ≡ d) ⊎ Rounding d e o) × Size (x ⊟ k ⊠ e) own
+near-place x d o own k kp own0 o0 (one, two) =
+    let i = inv k in
+    let i0 : Q0 ≼ i = total i Q0 (inv-pos k kp) in
+    let ki : k ⊠ i ≡ 1 // 1 = mul-inv_of_pos k kp in
+    let h1 = size-low _ _ one in
+    let h2 = size-low _ _ two in
+    let s = x ⊟ k ⊠ d in
+    let sd = size0 d in
+    -- What is past `own`, y, taken off as t = y / k.
+    let less : (y : ℚ) → Q0 ≼ y → y ≼ (1 // (2 ^ 49)) ⊠ (k ⊠ o) → y ≼ (1 // (2 ^ 10)) ⊠ (k ⊠ size d)
+        → (Q0 ≼ y ⊠ i) × (k ⊠ (y ⊠ i) ≡ y) × (y ⊠ i ≼ (1 // (2 ^ 49)) ⊠ o) × (y ⊠ i ≼ (1 // (2 ^ 10)) ⊠ size d) =
+      λ y y0 a b.
+        (lin (y0 ✕ i0) (reify atom) unfold follows in tt, lin (multiple y ki) (reify atom) unfold follows in tt,
+         lin (a ✕ i0 & multiple ((1 // (2 ^ 49)) ⊠ o) ki) (reify atom) unfold follows in tt,
+         lin (b ✕ i0 & multiple ((1 // (2 ^ 10)) ⊠ size d) ki) (reify atom) unfold follows in tt) in
+    elim (cases s own) [
+      | inr over ↦
+        let up = total s own over in
+        let (t0, kt, t1, t2) = less (s ⊟ own) (lin up (reify atom) unfold follows in tt)
+              (lin h1.1 (reify atom) unfold follows in tt) (lin h2.1 (reify atom) unfold follows in tt) in
+        let t = (s ⊟ own) ⊠ i in
+        (d ⊞ t, inr ((lin t1 (reify atom) unfold follows in tt, lin (t0 & t1) (reify atom) unfold follows in tt),
+                     (lin t2 (reify atom) unfold follows in tt, lin (t0 & t2) (reify atom) unfold follows in tt)),
+         (lin (kt & own0) (reify atom) unfold follows in tt, lin kt (reify atom) unfold follows in tt))
+      | inl low ↦ elim (cases (qneg own) s) [
+          | inl high ↦ (d, inl refl, (high, low))
+          | inr over' ↦
+            let up = total (qneg own) s over' in
+            let (t0, kt, t1, t2) = less (qneg own ⊟ s) (lin up (reify atom) unfold follows in tt)
+                  (lin h1.0 (reify atom) unfold follows in tt) (lin h2.0 (reify atom) unfold follows in tt) in
+            let t = (qneg own ⊟ s) ⊠ i in
+            (d ⊟ t, inr ((lin (t0 & t1) (reify atom) unfold follows in tt, lin t1 (reify atom) unfold follows in tt),
+                         (lin (t0 & t2) (reify atom) unfold follows in tt, lin t2 (reify atom) unfold follows in tt)),
+             (lin kt (reify atom) unfold follows in tt, lin (kt & own0) (reify atom) unfold follows in tt))
+        ]
+    ]
+
+-- ---- Without a jerk limit
+
+-- What Moves.kept asks of the row R, 0, 0, seen in the direction of the ramp.
+pub ramp-rows : (d o u w v a R : ℚ) → Q0 ≺ a → Q0 ≼ R → Q0 ≼ o → Size u v → Size w v → Ramp-ends d o u w v a R
+    → (R ≼ 7000 // 1) × Rows v a u w d R Q0 Q0
+      × ((e : ℚ) × ((e ≡ d) ⊎ Rounding d e o) × Own a u w e R Q0 Q0)
+ramp-rows d o u w v a R ap R0 o0 hu hw (uw, brief, low, close, wide, ends) =
+    let a0 : Q0 ≼ a = total a Q0 ap in
+    let m = larger (size u) (size w) in
+    let (um, wm) = under-larger (size u) (size w) in
+    let su = size-low u (size u) (lin tt (reify atom) unfold follows in tt) in
+    let sw = size-low w (size w) (lin tt (reify atom) unfold follows in tt) in
+    let m0 : Q0 ≼ m = lin (um & size0 u) (reify atom) unfold follows in tt in
+    let v0 : Q0 ≼ v = lin (hu.0 & hu.1) (reify atom) unfold follows in tt in
+    let top : R ≼ 7000 // 1 = O.mul_cancel ℚ_algebra R (7000 // 1) a ap (lin (low & brief) (reify atom) unfold follows in tt) in
+    let won : Q0 ≼ a ⊠ R = lin (a0 ✕ R0) (reify atom) unfold follows in tt in
+    let W = size-low _ _ wide in
+    let vR : Q0 ≼ v ⊠ R = lin (v0 ✕ R0) (reify atom) unfold follows in tt in
+    let mR : Q0 ≼ m ⊠ R = lin (m0 ✕ R0) (reify atom) unfold follows in tt in
+    let (e, counts, at) = near-place (ramp-way u a R) d o ((1 // (2 ^ 48)) ⊠ (m ⊠ R)) (2 // 1) (λ h. absurd (lin h (reify atom) unfold follows in tt)) (lin mR (reify atom) unfold follows in tt) o0 ends in
+    (top,
+     (R0, lin tt (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin top (reify atom) unfold follows in tt,
+      (lin (hu.0 & won & v0) (reify atom) unfold follows in tt, lin (hw.1 & low & v0) (reify atom) unfold follows in tt),
+      (lin (hu.0 & won & v0) (reify atom) unfold follows in tt, lin (hw.1 & low & v0) (reify atom) unfold follows in tt),
+      (lin (close & hu.0 & hw.1) (reify atom) unfold follows in tt, lin (low & v0) (reify atom) unfold follows in tt),
+      (lin (W.0 & one-up v) (reify atom) unfold follows in tt, lin (W.1 & one-up v) (reify atom) unfold follows in tt)),
+     (e, counts, λ σ k0 _ _ k3.
+        let small = larger-least (size u) (size w) σ (most u σ k0.0 k0.1) (most w σ k3.0 k3.1) in
+        let s0 : Q0 ≼ σ = lin (k0.0 & k0.1) (reify atom) unfold follows in tt in
+        let part' : m ⊠ R ≼ σ ⊠ R = lin (small ✕ R0) (reify atom) unfold follows in tt in
+        ((lin (close & a0 & k0.0 & k3.1) (reify atom) unfold follows in tt, lin (low & a0 & s0) (reify atom) unfold follows in tt),
+         (lin (at.0 & part' & s0 & a0 & s0 ✕ R0 & won) (reify atom) unfold follows in tt, lin (at.1 & part' & s0 & a0 & s0 ✕ R0 & won) (reify atom) unfold follows in tt))))
+
+-- No motion to the speed w is shorter than the ramp, whose time the word R is but for its rounding.
+pub ramp-soonest : (q : Plain-Ask) (u w R : ℚ) (down : Bool) → u ≡ signed down q.u → w ≡ signed down q.w → Q0 ≺ q.a → u ≼ w
+    → q.a ⊠ R ≼ w ⊟ u → (w ⊟ u) ⊟ q.a ⊠ R ≼ (1 // (2 ^ 52)) ⊠ (w ⊟ u)
+    → (T : ℝ) × Plain-Soonest q T × About (part 52) T R
+ramp-soonest q u w R down ue we pos uw low close =
+    let i = inv q.a in
+    let i0 : Q0 ≼ i = total i Q0 (inv-pos q.a pos) in
+    let ai : q.a ⊠ i ≡ 1 // 1 = mul-inv_of_pos q.a pos in
+    let T = (w ⊟ u) ⊠ i in
+    let aT : T ⊠ q.a ≡ w ⊟ u = lin (multiple (w ⊟ u) ai) (reify atom) unfold follows in tt in
+    let above : R ≼ T = lin (low ✕ i0 & multiple R ai) (reify atom) unfold follows in tt in
+    let below : T ⊟ R ≼ part 52 ⊠ T = lin (close ✕ i0 & multiple R ai) (reify atom) unfold follows in tt in
+    let T0 : Q0 ≼ T = lin (uw ✕ i0) (reify atom) unfold follows in tt in
+    (real T,
+     λ x s (f, v, s0, first, last, _, path).
+       let step = path C.𝟘 s (≤_refl C.𝟘) s0 (≤_refl s) in
+       let whole : C.◌*◌ (real T) (real q.a) ≡ real (w ⊟ u) = sym (rat-mul T q.a) ∙ ap real aT in
+       O.mul_cancel RR.ℝ_algebra (real T) s (real q.a) (rat_pos _ pos) (reached down ue we (f C.𝟘) (f s) s whole first last step.2 step.3),
+     lifted T R above below T0)
+  where
+    reached : (down : Bool) → u ≡ signed down q.u → w ≡ signed down q.w → (f0 fs s : ℝ) → C.◌*◌ (real ((w ⊟ u) ⊠ inv q.a)) (real q.a) ≡ real (w ⊟ u)
+        → f0 ≡ real q.u → fs ≡ real q.w
+        → C.◌≤◌ (C.neg (C.◌*◌ (real q.a) (C.◌-◌ s C.𝟘))) (C.◌-◌ fs f0) → C.◌≤◌ (C.◌-◌ fs f0) (C.◌*◌ (real q.a) (C.◌-◌ s C.𝟘))
+        → C.◌≤◌ (C.◌*◌ (real ((w ⊟ u) ⊠ inv q.a)) (real q.a)) (C.◌*◌ s (real q.a))
+    reached false eu ew f0 fs s whole first last lo hi =
+        RR.lin (RR.◌&◌ (RR.of_≡ whole) (RR.◌&◌ (RR.of_≡ (ap real (λ n. ew n ⊟ eu n) ∙ rat-sub q.w q.u)) (RR.◌&◌ hi (RR.◌&◌ (RR.of_≡ first) (RR.of_≡ last))))) (reify RR.atom) unfold RR.follows in tt
+    reached true eu ew f0 fs s whole first last lo hi =
+        RR.lin (RR.◌&◌ (RR.of_≡ whole) (RR.◌&◌ (RR.of_≡ (ap real ((λ n. ew n ⊟ eu n) ∙ swap q.u q.w) ∙ rat-sub q.u q.w)) (RR.◌&◌ lo (RR.◌&◌ (RR.of_≡ first) (RR.of_≡ last))))) (reify RR.atom) unfold RR.follows in tt
+      where
+        swap : (x y : ℚ) → qneg y ⊟ qneg x ≡ x ⊟ y
+        swap x y = ring (reify atom) (unfold alike in tt)
+    lifted : (T R : ℚ) → R ≼ T → T ⊟ R ≼ part 52 ⊠ T → Q0 ≼ T → About (part 52) (real T) R
+    lifted T R above below T0 =
+        let up = rat_mono _ _ above in
+        let dn = rat_mono _ _ below in
+        let e : real (part 52 ⊠ T) ≡ C.◌*◌ (real (part 52)) (real T) = rat-mul (part 52) T in
+        let more = rat_mono Q0 (part 52 ⊠ T) (lin T0 (reify atom) unfold follows in tt) in
+        let facts = RR.◌&◌ up (RR.◌&◌ dn (RR.◌&◌ (RR.of_≡ e) (RR.◌&◌ more (RR.of_≡ (rat-sub T R))))) in
+        abs_le _ _ (RR.lin facts (reify RR.atom) unfold RR.follows in tt) (RR.lin facts (reify RR.atom) unfold RR.follows in tt)
+
+pub scale0 : (x y : ℕ) → Q0 ≼ scale x y
+scale0 x y = lin (size0 (value x) & size0 (value y)) (reify atom) unfold follows in tt
+
+pub size-turned : (down : Bool) (x : ℚ) → size (signed down x) ≼ size x
+size-turned false x = lin tt (reify atom) unfold follows in tt
+size-turned true x =
+    let h = size-low x (size x) (lin tt (reify atom) unfold follows in tt) in
+    most (qneg x) (size x) (lin h.1 (reify atom) unfold follows in tt) (lin h.0 (reify atom) unfold follows in tt)
+
+-- The same place in the direction of the positions.
+pub unfaced : (down : Bool) (d x o : ℚ) → (x ≡ signed down d) ⊎ Rounding (signed down d) x o
+    → ((signed down x ≡ d) ⊎ Rounding d (signed down x) o) × (signed down (signed down x) ≡ x)
+unfaced down d x o it = (elim it [ | inl e ↦ inl (ap (signed down) e ∙ twice down d) | inr h ↦ inr (turn down h) ], twice down x)
+  where
+    twice : (down : Bool) (x : ℚ) → signed down (signed down x) ≡ x
+    twice false x = refl
+    twice true x = ring (reify atom) (unfold alike in tt)
+    turn : (down : Bool) → Rounding (signed down d) x o → Rounding d (signed down x) o
+    turn false h = h
+    turn true ((a, b), (c, e)) =
+        let s = size-turned true d in
+        ((lin b (reify atom) unfold follows in tt, lin a (reify atom) unfold follows in tt),
+         (lin (e & s) (reify atom) unfold follows in tt, lin (c & s) (reify atom) unfold follows in tt))

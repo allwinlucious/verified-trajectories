@@ -3,10 +3,11 @@
 from RattleGenerated.Prelude use Bool, false, true, eqb, ℕ, Result, Ok, Err, ⊤, ◌≡◌, ◌⊎◌
 from native.Rat use total
 from Rattle.motion.crate.proofs.Jerk use limit-pos
-from Rattle.motion.specs.Lemmas.FiniteWords use finite-word
-from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-word, room, room-small, size-finite
+from Rattle.motion.specs.Lemmas.Ramped use three
+from Rattle.motion.specs.Lemmas.Words use nonneg, value-to_bits, zero-word
 from Rattle.motion.specs use
-    displacement, plain-ask, value, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit,
+    displacement, plain-ask, positions, ramp-time, signed, v-start, v-target, value, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit,
     Always, Keeps, PlannedAt, VelocityPlain, VelocityJerk, VelocitySwept, PositionPlain, OverTrapezoid,
     PositionJerk, OverRest, exact, extended, infinity, KeepsFor, Planned, PlannedFor, Safe as Promised, flag
 from Rattle.motion.crate.proofs.Formed use built, flag-small, zero-finite, one-finite, still-finite
@@ -22,13 +23,16 @@ use Rattle.motion.crate.proofs.Position as Moves
 use Rattle.motion.crate.proofs.General as General
 use Rattle.motion.crate.proofs.Rest as Rest
 use Rattle.motion.crate.proofs.Checked as Checked
+use Rattle.motion.crate.proofs.Ramp as Ramp
+from Rattle.motion.crate.proofs.Down use turned
+from Rattle.motion.crate.proofs.Position use Own, Rows
 from Rattle.motion.crate.proofs.Bound use timed
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌
 from std.Bool use false≢true
 from Prim.Native.Nat use ◌^◌
 from std.Logic use inl, inr
-from std.Path use refl, sym, ◌∙◌
+from std.Path use refl, subst, sym, ◌∙◌
 
 abbrev pub At : input-Input → sample-Trajectory → input-Control → Bool → Type 0
 At i tr c u = Always i tr × Keeps c u i tr
@@ -93,7 +97,7 @@ dispatch i tr fit Position true control unlimited planned =
       | inl plain ↦
         let found = plain.2 in
         let done = Moves.safe i tr fit control plain.0 plain.1 found.0 found.1 found.2 found.3 found.4
-              found.6.0 (elim found.6.1 [ inl own ↦ inl own | inr aside ↦ inr (aside.0, aside.1) ]) found.6.3 found.7 in
+              found.6.0 (elim found.6.1 [ inl own ↦ inl own | inr aside ↦ inr aside.1 ]) found.6.3 found.7 in
         let asked = plain.1 in
         let bounds = asked.6 in
         let kept = found.4 in
@@ -106,7 +110,36 @@ dispatch i tr fit Position true control unlimited planned =
         ((done.3, done.0, λ _. done.1,
           λ limited. absurd (false≢true (sym limited ∙ unlimited)), done.4, done.5, whole, done.6),
          inr (found.7.0, done.2))
-      | inr (inr quick) ↦
+      | inr (inr (inr ramp)) ↦
+        let cap = ramp.0 in
+        let asked = ramp.1 in
+        let bounds = asked.6 in
+        let found = ramp.2 in
+        let down = found.0 in
+        let r = ramp-time i down in
+        let R0 = nonneg r found.1 in
+        let (top, rows, (x, counts, own)) =
+            Ramp.ramp-rows (signed down (displacement i)) (positions i) (signed down (v-start i)) (signed down (v-target i)) (value cap) (a-limit i) (value r)
+              (limit-pos (to_bits i.limits.a_max) bounds.1) R0 (Ramp.scale0 (to_bits i.current.p) (to_bits i.target.p))
+              (turned down _ _ (bounds.2.0, bounds.2.1)) (turned down _ _ (bounds.3.0, bounds.3.1)) found.2 in
+        let (back, same-x) = Ramp.unfaced down (displacement i) x (positions i) counts in
+        let done = Moves.kept i tr fit control cap asked r 0 0 down
+              (subst (λ z. Rows (value cap) (a-limit i) (signed down (v-start i)) (signed down (v-target i)) (signed down (displacement i)) (value r) z z) (sym zero-word) rows)
+              (signed down x) back
+              (subst (λ y. Own (a-limit i) (signed down (v-start i)) (signed down (v-target i)) y (value r) (value 0) (value 0)) (sym same-x)
+                (subst (λ z. Own (a-limit i) (signed down (v-start i)) (signed down (v-target i)) x (value r) z z) (sym zero-word) own))
+              found.4 in
+        let w1 = size-finite r room (lin R0 (reify atom) unfold follows in tt) (lin top (reify atom) unfold follows in tt) room-small in
+        let whole =
+            built tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
+                (to_bits i.target.v) (to_bits i.target.a) 4607182418800017408 (to_bits i.limits.a_max)
+                r 0 0 0 0 found.4 omega (flag-small down)
+                asked.0 bounds.6 zero-finite asked.1 bounds.7 (still-finite (to_bits i.target.a) asked.2)
+                one-finite bounds.4 w1 zero-finite zero-finite zero-finite zero-finite in
+        ((done.3, done.0, λ _. done.1,
+          λ limited. absurd (false≢true (sym limited ∙ unlimited)), done.4, done.5, whole, done.6),
+         inr (found.4.0, done.2))
+      | inr (inr (inl quick)) ↦
         let asked = quick.1 in
         let bounds = asked.6 in
         let found = quick.2 in
@@ -140,7 +173,7 @@ dispatch i tr fit Position true control unlimited planned =
          inl (found.5.0, done.2))
     ]
 dispatch i tr fit Position false control unlimited planned =
-    elim planned [
+    elim (three i (Ok tr) planned) [
       | inl general ↦
         let asked = general.0 in
         let limits = general.1 in

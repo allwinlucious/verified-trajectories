@@ -1,17 +1,20 @@
 #![dialect(Rattle)]
 
-// One joint in position control in floating point, checked once (`rattle/fast`). Where the check takes no request or no answer, the exact
-// solvers of plan.rt answer.
+// One joint in position control in floating point, checked once (`rattle/fast`). Where the check takes no request or no answer, or the answer is a
+// detour next to a jump of the least time (aside.rt), the single ramp and the shortest motion of all are tried exactly (shortest.rt). Where
+// there is no answer yet, the exact solvers of plan.rt give one.
 
 use fast::one_check::{Limits, State};
 use fast::way;
 use ramps::input::within;
 use ramps::nat::decode;
 
+use crate::aside;
 use crate::input::{Error, Input};
 use crate::plan::{position_jerk, position_plain};
 use crate::reason::turns;
 use crate::sample::Trajectory;
+use crate::shortest;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 
@@ -45,8 +48,21 @@ fn clear_jerk(input: &Input) -> bool
 pub(crate) fn jerk<level l>(input: &Input, near: &mut bool) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures row { specs.PlannedAt types.Position false input.now result }
+    ensures short { specs.ShortAt false input.now result }
 {
-    match try_jerk(input, near) {
+    let quick = try_jerk(input, near);
+    // Next to a jump the answer in floating point may be a detour.
+    let ask = match &quick {
+        Some(tr) => (*near || aside::small(input)) && aside::jerk(input, tr),
+        None => true,
+    };
+    if ask {
+        if let Some(tr) = shortest::jerk(input) {
+            *near = false; // no raise makes the shortest motion shorter by 2^-10
+            return Ok(tr);
+        }
+    }
+    match quick {
         Some(tr) => Ok(tr),
         None => position_jerk(input),
     }
@@ -58,8 +74,21 @@ pub(crate) fn plain<level l>(input: &Input, near: &mut bool) -> Result<Trajector
     where l >= 1, logic l
     requires { to_bits input.now.limits.j_max ≡ 9218868437227405312 }
     ensures row { specs.PlannedAt types.Position true input.now result }
+    ensures short { specs.ShortAt true input.now result }
 {
-    match try_plain(input, near) {
+    let quick = try_plain(input, near);
+    // Next to a jump the answer in floating point may be a detour.
+    let ask = match &quick {
+        Some(tr) => (*near || aside::small(input)) && aside::plain(input, tr),
+        None => true,
+    };
+    if ask {
+        if let Some(tr) = shortest::plain(input) {
+            *near = false; // no raise makes the shortest motion shorter by 2^-10
+            return Ok(tr);
+        }
+    }
+    match quick {
         Some(tr) => Ok(tr),
         None => position_plain(input),
     }

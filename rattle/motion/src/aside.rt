@@ -1,0 +1,68 @@
+#![dialect(Rust)]
+
+// Where an answer in floating point may be a detour that the planner does not take for one (checked.rt). It only chooses whether the exact test
+// of shortest.rt is made, so nothing is promised of it.
+
+use crate::input::Input;
+use crate::sample::Trajectory;
+
+// Whether the positions are so large next to the way between them that their rounding, 2^-49 of them, may count for more than what the planner
+// in floating point takes for near, which goes by the size of the motion.
+#[inline(always)]
+#[total]
+pub(crate) fn small(input: &Input) -> bool {
+    let (p, q) = (input.current.p, input.target.p);
+    (q - p).abs() <= 0.001953125 * (p.abs() + q.abs())
+}
+
+// Whether the motion that covers x in the time t ends next to the target, by that rounding or by its own size, and the answer takes longer. Some
+// room is left, since all of this is rounded.
+#[inline(always)]
+#[total]
+fn beaten(input: &Input, x: f64, t: f64, speed: f64, answer: f64) -> bool {
+    let (p, q) = (input.current.p, input.target.p);
+    // 2^-48, 2^-40 and 1 + 2^-40.
+    let room = 3.552713678800501e-15 * (p.abs() + q.abs()) + 9.094947017729282e-13 * (speed * t);
+    (q - p - x).abs() <= room && answer > 1.0000000000009095 * t
+}
+
+// The single ramp against an answer of the row 2.
+#[inline(never)]
+#[total]
+pub(crate) fn plain(input: &Input, tr: &Trajectory) -> bool {
+    let (u, w) = (input.current.v, input.target.v);
+    let t = (w - u).abs() / input.limits.a_max;
+    let answer = f64::from_bits(tr.w0) + f64::from_bits(tr.w1) + f64::from_bits(tr.w2);
+    beaten(input, 0.5 * (u + w) * t, t, u.abs() + w.abs(), answer)
+}
+
+// The single ramp, where it ends at the speed asked for, and the shortest motion of all, against an answer of the row 3. That motion is seen in
+// the direction in which it goes. Next to a single ramp it can be another one that takes far longer, by a rounding error of the speed.
+#[inline(never)]
+#[total]
+pub(crate) fn jerk(input: &Input, tr: &Trajectory) -> bool {
+    let (u, b) = (input.current.v, input.current.a);
+    let (w, f) = (input.target.v, input.target.a);
+    let j = input.limits.j_max;
+    let ends = if tr.flip == 0 { f - b } else { b - f };
+    let peaks = 2.0 * (f64::from_bits(tr.w0) + f64::from_bits(tr.w1));
+    let answer = (peaks + ends + f64::from_bits(tr.w2) + f64::from_bits(tr.w3) + f64::from_bits(tr.w4)) / j;
+    let t = (f - b).abs() / j;
+    let won = 0.5 * (b + f) * t;
+    let sum = u.abs() + w.abs() + (b.abs() + f.abs()) * t;
+    if (w - u - won).abs() <= 9.094947017729282e-13 * sum && beaten(input, (u + (b + b + f) * t / 6.0) * t, t, sum, answer) {
+        return true;
+    }
+    let turn = if w - u >= won { 1.0 } else { -1.0 };
+    let (u, b, w, f) = (turn * u, turn * b, turn * w, turn * f);
+    let g = j * (w - u) + 0.5 * (b * b + f * f);
+    let top = input.limits.a_max.max(b.abs());
+    let p = g.max(0.0).sqrt().min(top).max(b).max(f);
+    let hold = if g > top * top { (g / top - top) / j } else { 0.0 };
+    let (rise, fall) = ((p - b) / j, (p - f) / j);
+    let first = u + 0.5 * (b + p) * rise;
+    let last = first + p * hold;
+    let x = (u + (0.5 * b + j * rise / 6.0) * rise) * rise + (first + 0.5 * p * hold) * hold + (last + (0.5 * p - j * fall / 6.0) * fall) * fall;
+    let speed = u.abs() + first.abs() + last.abs() + w.abs() + (b.abs() + p.abs() + f.abs()) * (rise + fall);
+    beaten(input, turn * x, rise + hold + fall, speed, answer)
+}
