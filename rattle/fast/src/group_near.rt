@@ -4,19 +4,20 @@
 //! of them at which all joints land.
 
 use pairs::exact::Pair;
-use pairs::pair::exactly;
+use pairs::exact::{two_prod, two_sum};
+use pairs::pair::{add, divide, exactly, multiply, subtract};
 
 use crate::group::{apart_at, spanned, whole_at};
 use crate::group_answer::settled;
 use crate::group_check::{Move, fair, rests, seconds, stays, strays_alone};
-use crate::level::{Row, Sums, View, peak, view};
+use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::near::{pulse, taken};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{Stretch, accept, gap, least, turned};
 use crate::plain::{Joint, MOST};
 use crate::twice::max;
 
-const EACH: usize = 24;
+const EACH: usize = 60;
 
 /// A motion with which a joint may arrive first, and its time in seconds.
 #[derive(Copy, Clone, Drop)]
@@ -41,7 +42,58 @@ fn over(s: &Sums, v: &View, time: Pair) -> f64 {
     }
 }
 
+/// Twice the length of one half, times it.
+fn half(p: f64, h: f64) -> Pair {
+    add(two_prod(p, 2.0), exactly(h))
+}
+
+/// The row after one step of Newton's rule for the speed and, if `whole`, the way: what it misses is found in twice the digits.
+fn polished(e: &Exact, v: &View, q: &Row, whole: bool) -> Row {
+    let m = add(multiply(exactly(q.p), two_sum(q.p, q.h)), e.l);
+    let n = add(multiply(exactly(q.z), two_sum(q.z, q.k)), e.r);
+    let off = subtract(m, n);
+    let (t1, t2) = (half(q.p, q.h), half(q.z, q.k));
+    let run = add(exactly(q.c), add(t2, t2));
+    let x = add(add(multiply(add(m, e.l), t1), multiply(add(n, e.r), t2)), add(multiply(add(m, n), exactly(q.c)), multiply(off, run)));
+    // Twice the way past the target, less what the speed adds to it after the end.
+    let far = 0.5 * subtract(x, e.x2).high;
+    let (off, m, n, t1, t2) = (off.high, m.high, n.high, t1.high, t2.high);
+    let (dm, dt) = if q.h > 0.0 { (q.p, 1.0) } else { (t1, 2.0) };
+    let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (t2, 2.0) };
+    let to_z = m * du - 0.5 * (dn * t2 + (n - v.r) * du);
+    let (mut a, mut b, mut c) = (0.0, 0.0, 0.0);
+    if !whole {
+        a = -off / dm;
+    } else if q.c > 0.0 {
+        b = off / dn;
+        c = -(far + to_z * b) / m;
+    } else {
+        let to_p = 0.5 * (dm * t1 + (m + v.l) * dt) + dm * t2;
+        let det = dm * to_z + dn * to_p;
+        a = -(off * to_z + dn * far) / det;
+        b = (off * to_p - dm * far) / det;
+    }
+    let mut r = *q;
+    if q.h > 0.0 { r.h += a } else { r.p += a }
+    if q.k > 0.0 { r.k += b } else { r.z += b }
+    r.c += c;
+    r
+}
+
 impl Firsts {
+    /// The row, and the same after one step and two.
+    fn all(&mut self, e: &Exact, v: &View, row: Row, whole: bool, time: Option<Pair>) {
+        self.take(v, row, time);
+        let mut q = row;
+        for _ in 0..2 {
+            q = polished(e, v, &q, whole);
+            if !(q.p.abs() + q.z.abs() + q.h.abs() + q.k.abs() + q.c.abs() < 1e60) {
+                return;
+            }
+            self.take(v, q, None);
+        }
+    }
+
     fn take(&mut self, v: &View, row: Row, time: Option<Pair>) {
         let row = Row { p: max(row.p, v.b), z: max(row.z, -v.f), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
         let time = over(&self.s, v, time.unwrap_or(taken(&row)));
@@ -58,14 +110,13 @@ fn firsts(s: Sums) -> Firsts {
     let speed = s.speed.high;
     for down in [false, true] {
         let v = view(&s, down);
-        f.take(&v, Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 }, None);
+        let e = exact(&s, &v);
+        let ramp = Row { p: max(v.b, v.f), z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
+        f.all(&e, &v, ramp, true, None);
         f.take(&v, pulse(&s, &v), None);
         let (p, h) = peak(&v, -v.f);
-        f.take(&v, Row { p, z: -v.f, h, k: 0.0, c: 0.0 }, None);
+        f.all(&e, &v, Row { p, z: -v.f, h, k: 0.0, c: 0.0 }, false, None);
         let g = gap(&v);
-        for y in [g, -g] {
-            f.take(&v, Row { p: v.b, z: y, h: 0.0, k: 0.0, c: 0.0 }, None);
-        }
         for from in [-v.f, g, -g, 0.0, v.cap] {
             if from >= -v.f {
                 let at = Stretch { from, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: true };
@@ -76,11 +127,20 @@ fn firsts(s: Sums) -> Firsts {
                     time = least(&s, &v, &at, &root);
                 }
                 let sum = time.unwrap_or(exactly(length(&v, speed, &root)));
-                f.take(&v, words(&v, speed, &root, sum), Some(sum));
+                f.all(&e, &v, words(&v, speed, &root, sum), true, Some(sum));
             }
         }
     }
+    if coasts(&s) && fair(s.d2.high / (2.0 * s.u.high * s.jerk)) {
+        f.all[f.n] = First { time: s.d2.high / (2.0 * s.u.high * s.jerk), ..none };
+        f.n += 1;
+    }
     f
+}
+
+/// Whether the joint may go on at its speed to the target.
+fn coasts(s: &Sums) -> bool {
+    (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high * s.u.high > 0.0)
 }
 
 /// A motion of the joint that lands after `time`.
@@ -89,6 +149,19 @@ fn arrives(f: &Firsts, time: f64) -> Option<Move> {
     let span = spanned(s, time);
     if rests(s) {
         return Some(stays(s, time, span));
+    }
+    if time == 0.0 {
+        let same = (s.a0 == s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high == 0.0);
+        let row = Row { p: s.a0, z: -s.a0, h: 0.0, k: 0.0, c: 0.0 };
+        return if same { Some(Move { time, cap: s.a0.abs(), mix: 1.0, low: row, high: row, apart: 0, kinds: 2 }) } else { None };
+    }
+    if coasts(s) {
+        let miss = subtract(multiply(two_prod(time, s.jerk), add(s.u, s.u)), s.d2).high;
+        // Twice 15/16 of a 2^-50th of both speeds.
+        if (miss.abs() <= 3.3306690738754696e-15 * s.u.high.abs() * span) & (s.u.high.abs() <= s.speed.high) {
+            let row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
+            return Some(Move { time, cap: 0.0, mix: 0.0, low: row, high: row, apart: 0, kinds: 0 });
+        }
     }
     for i in 0..f.n {
         let x = &f.all[i];
@@ -149,4 +222,22 @@ pub fn search(joints: &[Joint], out: &mut [Move]) -> Option<f64> {
             return Some(time);
         }
     }
+}
+
+/// DEBUG
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_debug(q: &Joint, out: &mut [f64; 600]) -> u32 {
+    let Ok(s) = accept(&q.current, &q.target, &q.limits, true) else { return 99 };
+    let f = firsts(s);
+    for i in 0..f.n {
+        let x = &f.all[i];
+        let span = spanned(&f.s, x.time);
+        let r = turned(x.v.back, &settled(&x.v, span, &x.row));
+        let q = Move { time: x.time, cap: max(max(r.p, r.z), max(s.a0.abs(), s.af.abs())), mix: if x.v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
+        let o = [x.time, x.row.p, x.row.z, x.row.h, x.row.k, x.row.c, if x.v.down { 1.0 } else { 0.0 }, if x.v.back { 1.0 } else { 0.0 }, x.v.b, strays_alone(&f.s, &x.v, x.time, span, &q) as f64];
+        for j in 0..10 {
+            out[10 * i + j] = o[j];
+        }
+    }
+    f.n as u32
 }
