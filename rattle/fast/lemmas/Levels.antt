@@ -1,0 +1,135 @@
+-- The levels of a direction: each has a peak, those of a motion lie outside the gap, and from level 0 on the way passes a target once.
+from RattleGenerated.Prelude use Bool, cond, false, true
+from Rattle.fast.specs.Clause use Ask, Soonest
+from Rattle.fast.specs.One use doubled, Level-of, Ordered, Short, Side, side, Sound
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
+from Rattle.position_jerk_general.specs.Lemmas.Level use area, high, Level, tangent, rate, time
+from Rattle.position_jerk_general.specs.Lemmas.Profile use canon, higher, level_at, longer, low_le, low_mono, low_of, rest_mono, rest_of
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from Rattle.ramps.specs use size
+from RattleFloats.Proofs.Real use rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-≤
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌, refl
+
+-- A bound of the size of a rational bounds it from both sides.
+pub sized : (x y : ℚ) → size x ≼ y → (neg (real y) ≤ real x) × (real x ≤ real y)
+sized x y h = elim (which (leb Q0 x)) [
+    | inl e ↦
+        let up : real x ≤ real y = rat_mono _ _ (subst (λ t. cond t x (Q.neg x) ≼ y) e h) in
+        (lin (up & leb_true _ _ e) (reify atom) unfold follows in tt, up)
+    | inr e ↦
+        let down : real (Q.neg x) ≤ real y = rat_mono _ _ (subst (λ t. cond t x (Q.neg x) ≼ y) e h) in
+        (lin (down & of_≡ (negq x)) (reify atom) unfold follows in tt,
+          lin (down & of_≡ (negq x) & ≤_of_< _ _ (leb_false _ _ e)) (reify atom) unfold follows in tt)
+  ]
+
+mod _ (l r a : ℝ) (ap_ : 𝟘 < a) (lr : l ≤ r) where
+
+  a0 : 𝟘 ≤ a
+  a0 = ≤_of_< _ _ ap_
+
+  pub level_of : (z : ℝ) → neg a ≤ z → z ≤ a → (p : ℝ) × (h : ℝ) × Level l r a p h z 𝟘
+  level_of z az za =
+      let (e, e') = low_le l r a ap_ lr z za in
+      let (p, h, L) : (p : ℝ) × (h : ℝ) × Level l r a p h (low_of l r a ap_ lr z) (rest_of l r a ap_ lr z) = (_, _, level_at l r a ap_ lr z az) in
+      (p, h, subst (λ k. Level l r a p h z k) e' (subst (λ x. Level l r a p h x (rest_of l r a ap_ lr z)) e L))
+
+  -- Below the level a there is no second hold.
+  pub no_hold : (p h z k : ℝ) → Level l r a p h z k → (a ≤ z → ⊥) → k ≡ 𝟘
+  no_hold p h z k (_, _, _, _, za, k0, _, fk, _) low =
+      ≤_antisymm _ _ (mul_cancel ℝ_algebra k 𝟘 (a - z) (λ bad. low (lin bad (reify atom) unfold follows in tt)) (lin (of_≡ fk) (reify atom) unfold follows in tt)) k0
+
+  pub waits_free : (p h z k : ℝ) → Level l r a p h z k → (𝟘 ≤ z → ⊥) → k ≡ 𝟘
+  waits_free p h z k L low = no_hold p h z k L (λ bad. low (≤_trans _ _ _ a0 bad))
+
+  -- Below level 0 the last acceleration is not below 0.
+  pub sign : (p h z k : ℝ) → Level l r a p h z k → 𝟘 ≤ z + k → 𝟘 ≤ z
+  sign p h z k L y0 = classical (𝟘 ≤ z) _ _ (λ s. s) (λ s. lin (y0 & of_≡ (waits_free p h z k L s)) (reify atom) unfold follows in tt)
+
+  -- A level with room for the first ramp is behind the gap or before it, whose end t is that of the peak b.
+  mod _ (b t : ℝ) (b0 : 𝟘 ≤ b) (t0 : 𝟘 ≤ t) (ta : t ≤ a) (square : t * t ≡ b * b - (r - l)) where
+
+    big : (p h z k : ℝ) → Level l r a p h z k → b ≤ p → t * t ≤ z * z + z * k
+    big p h z k (p0, _, h0, _, _, _, _, _, e) fits =
+        let d : 𝟘 ≤ p - b = lin fits (reify atom) unfold follows in tt in
+        lin (of_≡ square & of_≡ e & d ✕ d & d ✕ b0 & p0 ✕ h0) (reify atom) unfold follows in tt
+
+    pub behind : (p h z k : ℝ) → Level l r a p h z k → b ≤ p → 𝟘 ≤ z → t ≤ z + k
+    behind p h z k L fits z0 =
+        let (_, _, _, _, _, k0, _, _, _) = L in
+        ≤_of_squares ℝ_algebra t (z + k) (lin (z0 & k0) (reify atom) unfold follows in tt)
+          (lin (big p h z k L fits & k0 ✕ z0 & k0 ✕ k0) (reify atom) unfold follows in tt)
+
+    pub before : (p h z k : ℝ) → Level l r a p h z k → b ≤ p → (𝟘 ≤ z → ⊥) → z ≤ neg t
+    before p h z k L fits low =
+        let k0 = waits_free p h z k L low in
+        lin (≤_of_squares ℝ_algebra t (neg z) (lin (≤_of_not-≤ _ _ low) (reify atom) unfold follows in tt)
+          (lin (big p h z k L fits & multiple z (of_≡ k0)) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
+
+    -- The level at -t with room for the first ramp has the peak b.
+    pub edge : (p h z k : ℝ) → (b ≤ 𝟘 → ⊥) → Level l r a p h z k → b ≤ p → (𝟘 ≤ z → ⊥) → neg t ≤ z → (p ≡ b) × (h ≡ 𝟘) × (k ≡ 𝟘)
+    edge p h z k bp L fits low far =
+        let (p0, _, h0, _, _, _, _, _, e) = L in
+        let k0 = waits_free p h z k L low in
+        let zt : z ≡ neg t = ≤_antisymm _ _ (before p h z k L fits low) far in
+        let same : p * p + p * h ≡ b * b = to_≡ (lin (of_≡ e & of_≡ square & multiple z (of_≡ k0) & multiple (z - t) (of_≡ zt)) (reify atom) unfold follows in tt) in
+        let pb : p ≡ b = ≤_antisymm _ _ (≤_of_squares ℝ_algebra p b b0 (lin (of_≡ same & p0 ✕ h0) (reify atom) unfold follows in tt)) fits in
+        let hz : h ≤ 𝟘 = mul_cancel ℝ_algebra h 𝟘 b bp (lin (of_≡ same & multiple (p + b + h) (of_≡ pb)) (reify atom) unfold follows in tt) in
+        (pb, ≤_antisymm _ _ hz h0, k0)
+
+  -- From a level on at which the joint does not wait, the way passes a target once.
+  pub late_once : (X p0 h0 z0 k0 p h z k p' h' z' k' : ℝ) → Level l r a p0 h0 z0 k0 → Level l r a p h z k → Level l r a p' h' z' k'
+      → 𝟘 ≤ z0 → Short (area l r p0 h0 z0 k0) X → area l r p h z k ≤ X
+      → z0 + k0 ≤ z' + k' → (z + k ≤ z' + k' → ⊥) → Short (area l r p' h' z' k') X
+  late_once X p0 h0 z0 k0 p h z k p' h' z' k' L0 L L' zz low far on before hit =
+      let mono : (p h z k p' h' z' k' : ℝ) → Level l r a p h z k → Level l r a p' h' z' k' → z + k ≤ z' + k' → (z ≤ z') × (k ≤ k') =
+        λ p h z k p' h' z' k' L L' le.
+          let (_, _, e, f, _) = canon l r a ap_ lr p h z k L in
+          let (_, _, e', f', _) = canon l r a ap_ lr p' h' z' k' L' in
+          (lin (of_≡ e & of_≡ e' & low_mono l r a ap_ lr _ _ le) (reify atom) unfold follows in tt,
+            lin (of_≡ f & of_≡ f' & rest_mono l r a ap_ lr _ _ le) (reify atom) unfold follows in tt) in
+      let (a1, a2) = mono _ _ _ _ _ _ _ _ L0 L' on in
+      let (b1, b2) = mono _ _ _ _ _ _ _ _ L' L (≤_of_not-≤ _ _ before) in
+      let z0' : 𝟘 ≤ z' = ≤_trans _ _ _ zz a1 in
+      let D : 𝟘 ≤ time p' h' z' k' - time p0 h0 z0 k0 = lin (longer l r a ap_ lr _ _ _ _ _ _ _ _ L0 L' a1 a2) (reify atom) unfold follows in tt in
+      let E : 𝟘 ≤ time p h z k - time p' h' z' k' = lin (longer l r a ap_ lr _ _ _ _ _ _ _ _ L' L b1 b2) (reify atom) unfold follows in tt in
+      let g = tangent l r a _ _ _ _ _ _ _ _ L' L0 z0' zz in
+      let g' = tangent l r a _ _ _ _ _ _ _ _ L' L z0' (≤_trans _ _ _ z0' b1) in
+      let first : 𝟘 ≤ rate r p' z' k' * (time p' h' z' k' - time p0 h0 z0 k0) - (area l r p' h' z' k' - area l r p0 h0 z0 k0) =
+        lin g (reify atom) unfold follows in tt in
+      let last : 𝟘 ≤ neg (rate r p' z' k' * (time p h z k - time p' h' z' k')) = lin (g' & far & hit) (reify atom) unfold follows in tt in
+      let same : time p h z k - time p' h' z' k' ≤ 𝟘 =
+        mul_cancel ℝ_algebra _ _ (area l r p' h' z' k' - area l r p0 h0 z0 k0) (λ bad. low (lin (hit & bad) (reify atom) unfold follows in tt))
+          (lin (first ✕ E & last ✕ D) (reify atom) unfold follows in tt) in
+      let (q0, qa, i0, _, _, k0', fq, _, e') = L' in
+      let (p0', pa, h0', _, _, _, fh, _, e) = L in
+      let zs : 𝟘 ≤ z - z' = lin b1 (reify atom) unfold follows in tt in
+      let ks : 𝟘 ≤ k - k' = lin b2 (reify atom) unfold follows in tt in
+      let gain : p' * p' + p' * h' ≤ p * p + p * h =
+        lin (of_≡ e & of_≡ e' & zs ✕ zs & zs ✕ z0' & zs ✕ k0' & zs ✕ ks & ks ✕ z0') (reify atom) unfold follows in tt in
+      let up = (higher l r a ap_ lr p' h' p h q0 qa i0 p0' pa h0' fq fh gain).1 in
+      before (lin (same & up & zs) (reify atom) unfold follows in tt)
+
+-- No motion is shorter than the change of its acceleration takes at full jerk.
+pub ramp_soonest : (q : Ask) (down back : Bool) → Soonest q (real (side q down back).b - real (side q down back).f)
+ramp_soonest q down back x s (g, _, _, s0, g0, gt, _, _, _, _, slope, _, _) =
+    let (low, high) = slope 𝟘 s (≤_refl _) s0 (≤_refl _) in
+    by down back low high g0 gt
+  where
+    by : (down back : Bool) {A B : ℝ} → neg (real q.j * (s - 𝟘)) ≤ B - A → B - A ≤ real q.j * (s - 𝟘) → A ≡ real q.b → B ≡ real q.f
+        → real (side q down back).b - real (side q down back).f ≤ real q.j * s
+    by false false low high e e' = lin (low & of_≡ e & of_≡ e') (reify atom) unfold follows in tt
+    by false true low high e e' = lin (low & of_≡ e & of_≡ e' & of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt
+    by true false low high e e' = lin (high & of_≡ e & of_≡ e' & of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt
+    by true true low high e e' =
+        lin (high & of_≡ e & of_≡ e' & of_≡ (negq (Q.neg q.b)) & of_≡ (negq (Q.neg q.f)) & of_≡ (negq q.b) & of_≡ (negq q.f)) (reify atom) unfold follows in tt

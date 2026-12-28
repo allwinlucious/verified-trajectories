@@ -8,8 +8,8 @@ use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::one_check::{LASTS, Limits, State, broken};
 use crate::one::{contained, lifted};
-use crate::plain_answer::{nearer, speed_in, words};
-use crate::plain_check::{Plain, Ramps, accept, allowed, faults, least};
+use crate::plain_answer::{added, nearer, speed_in, words};
+use crate::plain_check::{Peak, Plain, Ramps, accept, allowed, faults, least};
 use crate::twice::{min, neg, plus, scale};
 use crate::why;
 
@@ -31,8 +31,22 @@ pub struct Joint {
 pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32> {
     let p = accept(start, target, limits)?;
     let peak = least(&p, false)?;
-    let q = words(&p, &peak);
-    if faults(&p, peak.time, peak.down, &q) == 0 { Ok(q) } else { Err(if q.time < 6999.9 { why::CHECK } else { why::LONG }) }
+    checked(&p, &peak)
+}
+
+/// The words of the motion, if the check admits them.
+#[inline(always)]
+fn checked(p: &Plain, peak: &Peak) -> Result<Ramps, u32> {
+    let q = words(p, peak);
+    if faults(p, peak.time, peak.down, &q) == 0 {
+        return Ok(q);
+    }
+    if !(peak.time.high < 6999.9) {
+        // The least time is known to a part of 2^-57 of it.
+        return Err(if peak.time.high > 7000.000001 { why::LONG } else { why::CHECK });
+    }
+    let q = added(&q);
+    if faults(p, peak.time, peak.down, &q) == 0 { Ok(q) } else { Err(why::CHECK) }
 }
 
 const NONE: Pair = Pair { high: 0.0, low: 0.0 };
@@ -58,10 +72,7 @@ pub fn speed(p: &Plain, time: f64) -> Option<f64> {
 pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Ramps, u32> {
     let p = accept(start, target, limits)?;
     let peak = least(&p, false)?;
-    let q = words(&p, &peak);
-    if faults(&p, peak.time, peak.down, &q) != 0 {
-        return Err(if q.time < 6999.9 { why::CHECK } else { why::LONG });
-    }
+    let q = checked(&p, &peak)?;
     if !peak.near | (start.v == 0.0) | (target.v == 0.0) | (limits.v_max > 999999999.0) {
         return Ok(q);
     }
