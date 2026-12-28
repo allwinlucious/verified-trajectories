@@ -759,9 +759,9 @@ const TINY: f64 = 1.262177448353619e-29; // 2^-96
 #[inline(always)]
 pub fn at_free<level l>(s: &Sums, v: &View, x: f64) -> At
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 140 x }
+    requires { specs.Seen s.now v.now × specs.Hint x }
     ensures free {
-        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Free-at q v.now x result
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Less specs.nought (specs.val x) → specs.Free-at q v.now x result
     }
 {
     let e = exact(s, v);
@@ -771,7 +771,7 @@ pub fn at_free<level l>(s: &Sums, v: &View, x: f64) -> At
         f: subtract(subtract(multiply(add(t, c), t), times(scale(e.x2, 2.0), x)), multiply(e.e, e.e)),
         slope: (4.0 * t.high + 2.0 * c.high) * x - 2.0 * e.x2.high,
         bend: 6.0 * t.high + c.high.abs(),
-        off: TINY * ((t.high + 4.0 * s.mass) * t.high + 2.0 * (s.size + v.x2.abs()) * x + s.mass * (2.0 * v.e + TINY * s.mass)),
+        off: TINY * ((t.high + 4.0 * s.mass) * t.high + 2.125 * (s.size + v.x2.abs()) * x + s.mass * (2.0 * e.e.high.abs() + TINY * s.mass)),
         reach: 0.001 * x,
         long: 2.0 * x - (v.b - v.f),
         e: e.e.high,
@@ -782,7 +782,7 @@ pub fn at_free<level l>(s: &Sums, v: &View, x: f64) -> At
 #[inline(always)]
 pub fn at_held<level l>(s: &Sums, v: &View, y: f64) -> At
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 140 y }
+    requires { specs.Seen s.now v.now × specs.Hint y }
     ensures held {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Held-at q v.now y result
     }
@@ -798,7 +798,7 @@ pub fn at_held<level l>(s: &Sums, v: &View, y: f64) -> At
         bend: square.high + sum.high.abs() + 6.0 * t.high + 6.0 * a * y.abs(),
         off: TINY * ((s.mass + t.high) * (square.high + s.mass + t.high) + 2.0 * a * y.abs() * (2.0 * s.mass + t.high) + a * (s.size + v.x2.abs())),
         reach: 0.001 * a,
-        long: 0.5 * (2.0 * y + a + (v.e + t.high) / a - (v.b - v.f)),
+        long: 0.5 * (2.0 * y + a + (e.e.high + t.high) / a - (v.b - v.f)),
         e: e.e.high,
     }
 }
@@ -807,7 +807,7 @@ pub fn at_held<level l>(s: &Sums, v: &View, y: f64) -> At
 #[inline(always)]
 pub fn at_both<level l>(s: &Sums, v: &View, m: f64) -> At
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 140 m }
+    requires { specs.Seen s.now v.now × specs.Hint m }
     ensures both {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Both-at q v.now m result
     }
@@ -908,12 +908,15 @@ fn inside<level l>(s: &Sums, at: &Stretch, y: f64, m: f64, size: f64) -> bool
 #[inline(always)]
 fn free<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 140 x }
+    requires { specs.Seen s.now v.now × specs.Hint x }
     ensures found {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → specs.Bounds (specs.Side-of q v.now) at.now → result.1 ≡ true → specs.Found q v.now at.now result.0
     }
 {
+    if !(x > 0.0) {
+        return (Pair { high: x, low: 0.0 }, false);
+    }
     let f = at_free(s, v, x);
     let (z, good) = near(x, &f);
     if !good {
@@ -922,15 +925,16 @@ fn free<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     let q = f.e / z.high;
     let p = 0.5 * (z.high + q);
     let y = 0.5 * (z.high - q);
-    let size = p + f.long;
-    (scale(z, 2.0), inside(s, at, y, v.r + y * y, size) & (v.cap - p >= 1e-15 * size))
+    // z is off by a share of `long` and e by one of `mass`: in q both count by what they are beside z.
+    let size = p + f.long + (0.004 * p.abs() * f.long + 1e-13 * s.mass) / z.high;
+    (scale(z, 2.0), inside(s, at, y, v.r + y * y, size) & (v.cap - p >= 1e-15 * size) & (f.long >= 5e-13 * z.high))
 }
 
 /// The same with a hold at the first peak and the last peak x.
 #[inline(always)]
 fn held<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 140 x }
+    requires { specs.Seen s.now v.now × specs.Hint x }
     ensures found {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → specs.Bounds (specs.Side-of q v.now) at.now → result.1 ≡ true → specs.Found q v.now at.now result.0
@@ -945,32 +949,34 @@ fn held<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     let size = y.abs() + 2.0 * f.long;
     let hair = 1e-15 * size;
     let over = f.e + y * y - v.cap * v.cap;
-    (long_held(s, v, z), inside(s, at, y, v.r + y * y, size) & (v.cap - y >= hair) & (over >= 2.0 * y.abs() * hair + 1e-15 * (v.cap * v.cap + f.e)))
+    (long_held(s, v, z), inside(s, at, y, v.r + y * y, size) & (v.cap - y.abs() >= hair) & (over >= 2.0 * y.abs() * hair + 1e-15 * (v.cap * v.cap + f.e) + 1e-28 * s.mass)
+        & (f.long * v.cap >= 2e-10 * (s.mass + v.cap * v.cap + y * y)))
 }
 
 /// The same with holds at both peaks and the speed x between them.
 #[inline(always)]
 fn both<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
     where l >= 1, logic l
-    requires { specs.Seen s.now v.now × specs.Upto 140 x }
+    requires { specs.Seen s.now v.now × specs.Hint x }
     ensures found {
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
         → specs.Bounds (specs.Side-of q v.now) at.now → result.1 ≡ true → specs.Found q v.now at.now result.0
     }
 {
-    let (n, good) = near(x, &at_both(s, v, x));
+    let f = at_both(s, v, x);
+    let (n, good) = near(x, &f);
     if !good | at.shut {
         return (n, false);
     }
     let m = n.high;
     let hair = 1e-15 * (s.mass + s.speed.high + m.abs());
-    (long_both(s, v, n), (m - v.r - v.cap * v.cap >= hair) & (s.speed.high - m >= hair))
+    (long_both(s, v, n), (m - v.r - v.cap * v.cap >= hair) & (s.speed.high - m >= hair) & (f.long >= 2e-10 * (s.mass + v.cap * v.cap + m.abs())))
 }
 
 /// Whether a hint is 0, or of a size at which nothing in the last step overflows.
 #[inline(always)]
 pub fn fair(x: f64) -> bool
-    ensures fair { result ≡ true → specs.Upto 140 x }
+    ensures fair { result ≡ true → specs.Hint x }
 {
     (x == 0.0) | ((x.abs() >= 1e-40) & (x.abs() < 1e40))
 }
@@ -1082,6 +1088,8 @@ fn keeps(s: &Sums, v: &View, m: f64, q: &Row) -> bool
         & (q.h >= 0.0)
         & (q.k >= 0.0)
         & (q.c >= 0.0)
+        & ((q.h <= 0.0) | (q.p >= 0.0)) // no motion holds a peak below 0, and the pace would count that below 0
+        & ((q.k <= 0.0) | (q.z >= 0.0))
 }
 
 /// Whether the words are numbers with which nothing below overflows.
@@ -1109,12 +1117,15 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
     let m = row.p.mul_add(row.p + row.h, v.l);
     let n = row.z.mul_add(row.z + row.k, v.r);
     let may = allowed(s, row.p.mul_add(row.p + row.h, row.z * (row.z + row.k)));
-    // Twice the way if both halves had the speed at which they join; that they do not adds up to twice the difference by the time.
+    // Twice the way if both halves had the speed at which they join; that they do not adds up to twice the difference by the time, and by
+    // the size of a peak below 0.
+    let low = max(max(-row.p, -row.z), 0.0);
     let x = (m + v.l).mul_add(row.p + row.p + row.h, (n + v.r).mul_add(row.z + row.z + row.k, (m + n) * row.c));
     broken(
         lasts(time, whole, row) & (whole < 6999.99 * s.jerk),
-        (m - n).abs() <= may,
-        (x - v.x2).abs() + 2.0 * (m - n).abs() * whole + 8.881784197001252e-16 * s.size <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
+        // Below these numbers the products of the third test may round to 0.
+        ((m - n).abs() <= may) & (((may > 0.0) & (whole >= 1e-100)) | (whole <= 0.0)),
+        (x - v.x2).abs() + 2.0 * (m - n).abs() * (whole + low) + 8.881784197001252e-16 * s.size <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
         keeps(s, v, m, row),
     )
 }
