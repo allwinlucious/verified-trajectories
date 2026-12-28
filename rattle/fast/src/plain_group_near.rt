@@ -115,6 +115,30 @@ fn solved(p: &Plain, time: f64, down: bool) -> Option<f64> {
     Some(more(exactly(s * w), 0.0).high)
 }
 
+/// The first of the joint's times from `after` on at which it lands.
+fn alone(f: &Firsts, after: f64) -> Option<f64> {
+    if after >= 0.0 && arrives(f, after).is_some() {
+        return Some(after);
+    }
+    let mut from = after;
+    loop {
+        let mut time = f64::INFINITY;
+        for x in &f.all[..f.n] {
+            if (x.time >= from) & (x.time < time) {
+                time = x.time;
+            }
+        }
+        if !(time < f64::INFINITY) {
+            // Its last time is before: it arrives at any later one.
+            return Some(after.max(0.0));
+        }
+        if arrives(f, time).is_some() {
+            return Some(time);
+        }
+        from = f64::from_bits(time.to_bits() + 1);
+    }
+}
+
 /// The least of the times at which every joint lands.
 #[inline(never)]
 pub fn search(joints: &[Joint], out: &mut [Turn]) -> Option<f64> {
@@ -124,8 +148,20 @@ pub fn search(joints: &[Joint], out: &mut [Turn]) -> Option<f64> {
         let q = &joints[i];
         all[i] = Some(firsts(accept(&q.current, &q.target, &q.limits).ok()?));
     }
+    // No joint arrives before its own first time.
     let mut after = -1.0;
     let mut hard = 0;
+    for i in 0..n {
+        let Some(f) = &all[i] else { return None };
+        let own = alone(f, after)?;
+        if own > after {
+            (after, hard) = (own, i);
+        }
+    }
+    after = f64::from_bits(after.to_bits().wrapping_sub(1)).max(-1.0);
+    if after.is_nan() {
+        after = -1.0;
+    }
     loop {
         let mut time = f64::INFINITY;
         for f in all[..n].iter().flatten() {
