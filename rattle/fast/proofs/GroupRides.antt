@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod GroupRides ⦃this_target : ThisTarget⦄ where
 
 from Rattle.fast.crate.proofs.GroupCarried use Ended, carried5, carried7
-from Rattle.fast.crate.proofs.GroupMotion use drive_cruised, drive_straight, Ends, W
+from Rattle.fast.crate.proofs.GroupMotion use drive_cruised, drive_straight
 from Rattle.fast.crate.proofs.GroupWords use decoded-bits
 from Rattle.fast.specs.Group use words
 from Rattle.fast.specs.GroupRow use between, hold, hold-last, named, taken
@@ -16,7 +16,7 @@ from Rattle.position_jerk_general.specs.Motion use Follows
 from Rattle.position_jerk_general.specs.Solve use value
 from RattleFloats.Ieee use Float, binary64, fits, to_bits
 from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub
-from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ
 from reals.Dedekind use ℝ
@@ -24,6 +24,7 @@ from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from native.Rat.Dec use T
 from reals.Rational.Rat use nat, ℚ, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ◌//◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -87,3 +88,64 @@ mod _ (q : level-Row) (fp : Fit q.p) (fz : Fit q.z) (fh : Fit q.h) (fk : Fit q.k
       (cons_same refl first (cons_same refl (ap (λ y. i * y) eh) (cons_same refl both-peaks
         (cons_same refl (to_≡ (lin (multiple i (of_≡ (left_is (val q.p) (val q.z) (val q.h) s)) & multiple i (of_≡ time) & multiple i (of_≡ ep) & multiple i (of_≡ ez)
           & multiple i (of_≡ eh) & multiple i (of_≡ nothing)) (reify atom) unfold follows in tt)) (cons_same refl last refl)))))
+
+-- ---- The row as a motion
+
+-- The speed at which the row ends and the way that it covers, from the speed u: in the units of the check and in the direction of the row.
+abbrev pub speed-after : (u b f P Z H K : ℝ) → ℝ
+speed-after u b f P Z H K = u - ½ * b * b + P * (P + H) - Z * (Z + K) + ½ * f * f
+
+abbrev pub way-after : (u b f P Z H K C : ℝ) → ℝ
+way-after u b f P Z H K C =
+    let l = u - ½ * b * b in
+    let S = l + P * (P + H) in
+    ½ * ((S + l) * (P + P + H) + (S + (S - Z * (Z + K))) * (Z + Z + K)) + S * C - l * b + (S - Z * (Z + K)) * f - rat (1 // 6) * (b * b * b - f * f * f)
+
+mod _ (v a V j i : ℝ) (j0 : 𝟘 ≤ j) (i0 : 𝟘 ≤ i) (ji : j * i ≡ 𝟙) (sign : Bool) (u b w f m δ P Z H K C : ℝ) where
+
+  abbrev U : ℝ
+  U = signed sign u * j
+  abbrev B : ℝ
+  B = signed sign b
+  abbrev X : ℝ
+  X = signed sign w * j
+  abbrev G : ℝ
+  G = signed sign f
+
+  -- What has to be known of the row, for the limit V of the speed.
+  pub record Rows : Type 1 where
+    pub limit : m + δ ≤ V * j
+    pub gap : 𝟘 ≤ δ
+    pub start : Calm U B m a
+    pub target : Calm X (neg G) m a
+    pub ramp-up : B ≤ P
+    pub top-p : P ≤ a
+    pub low-p : neg a ≤ P
+    pub ramp-down : 𝟘 ≤ P + Z
+    pub ramp-last : neg G ≤ Z
+    pub top-z : Z ≤ a
+    pub low-z : neg a ≤ Z
+    pub hold0 : 𝟘 ≤ H
+    pub last0 : 𝟘 ≤ K
+    pub cruise0 : 𝟘 ≤ C
+    pub shape : ((𝟘 ≤ P) × (𝟘 ≤ Z)) ⊎ ((Z ≤ 𝟘) ⊎ (P ≤ 𝟘))
+    pub top : 𝟘 ≤ P → 𝟘 ≤ Z → U - ½ * B * B + P * (P + H) ≤ V * j
+    pub sign-b : (B ≤ 𝟘) ⊎ (𝟘 ≤ B)
+    pub sign-f : (G ≤ 𝟘) ⊎ (𝟘 ≤ G)
+    pub near-low : X - δ ≤ speed-after U B G P Z H K
+    pub near-high : speed-after U B G P Z H K ≤ X + δ
+
+  abbrev pub Arrives : List (ℝ × ℝ) → Type 1
+  Arrives ps = Follows V a ps 𝟘 u b (Ended sign (way-after U B G P Z H K C * (i * i)) (speed-after U B G P Z H K * i) f)
+
+  pub moves5 : Rows → C ≡ 𝟘 → Arrives (five (signed sign j) i B G P Z H K)
+  moves5 r none = carried5 V a j i j0 i0 ji u b f P Z H K C (way-after U B G P Z H K C) (speed-after U B G P Z H K) sign
+      (drive_straight (V * j) a m δ U B X G P Z H K C r.limit r.gap r.start r.target r.ramp-up r.top-p r.low-p r.ramp-down r.ramp-last r.top-z r.low-z
+        r.hold0 r.last0 r.cruise0 r.shape r.top r.sign-b r.sign-f r.near-low r.near-high
+        (Ended false (way-after U B G P Z H K C) (speed-after U B G P Z H K) G) (refl, refl, refl) none)
+
+  pub moves7 : Rows → 𝟘 ≤ P → 𝟘 ≤ Z → Arrives (seven (signed sign j) i B G P Z H K C)
+  moves7 r P0 Z0 = carried7 V a j i j0 i0 ji u b f P Z H K C (way-after U B G P Z H K C) (speed-after U B G P Z H K) sign
+      (drive_cruised (V * j) a m δ U B X G P Z H K C r.limit r.gap r.start r.target r.ramp-up r.top-p r.low-p r.ramp-down r.ramp-last r.top-z r.low-z
+        r.hold0 r.last0 r.cruise0 r.shape r.top r.sign-b r.sign-f r.near-low r.near-high
+        (Ended false (way-after U B G P Z H K C) (speed-after U B G P Z H K) G) (refl, refl, refl) P0 Z0)
