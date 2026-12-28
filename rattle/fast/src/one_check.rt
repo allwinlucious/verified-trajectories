@@ -86,7 +86,10 @@ fn settled(u: Pair, a: f64, q: Pair) -> (Pair, bool)
     requires { specs.Within 440 u × specs.Within 440 q }
     ensures settled { specs.Settled u a q result }
 {
-    (add(if a > 0.0 { u } else { neg(u) }, scale(q, 0.5)), (u.low == 0.0) & (q.low == 0.0))
+    if (u.low == 0.0) & (q.low == 0.0) {
+        return (two_sum(if a > 0.0 { u.high } else { -u.high }, 0.5 * q.high), true);
+    }
+    (add(if a > 0.0 { u } else { neg(u) }, scale(q, 0.5)), false)
 }
 
 /// Whether x is at most the limit, if that is certain: far from it the sign of the difference says so, and an exact x
@@ -115,7 +118,10 @@ fn within(u: Pair, a: f64, q: Pair, speed: Pair) -> bool
     }
 {
     let (x, exact) = settled(u, a, q);
-    reaches(speed, x, exact) == Some(true)
+    match reaches(speed, x, exact) {
+        Some(yes) => yes,
+        None => false,
+    }
 }
 
 const SHARE: f64 = 1.000000000000999; // what a start may be past its limits, less than 1 + 1e-12
@@ -132,7 +138,7 @@ pub fn counts(limit: f64, x: f64) -> f64
 /// that speed rounded up to a double. `given` is the limit before `counts`.
 #[inline(never)]
 fn counts_settled(u: Pair, a: f64, q: Pair, speed: Pair, given: f64, jerk: f64) -> Option<Pair>
-    requires { specs.Settling u a q speed }
+    requires { specs.Settling u a q speed × specs.Limit given × specs.Limit jerk }
     ensures counts { specs.Counted-speed u a q speed given jerk result }
 {
     let (x, exact) = settled(u, a, q);
@@ -176,7 +182,9 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
         return Err(why::START);
     }
     let square = two_prod(jerk, jerk);
-    let d2 = if once {
+    let d2 = if target.p == start.p {
+        Pair { high: 0.0, low: 0.0 }
+    } else if once {
         times(square, 2.0 * (target.p - start.p))
     } else {
         let d = two_sum(target.p, -start.p);
@@ -190,6 +198,7 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
 
 const NARROW: f64 = 5.684341886080802e-14; // 2^-44
 const NEXT: f64 = 1.8189894035458565e-12; // 2^-39
+const GAP: f64 = 3.2e-14; // `Marks` alone takes 1.6e-14
 
 /// The target less the way of a level, both doubled, and whether its sign is certain. `at_gap`: the level is an end of
 /// the gap, where the first peak is b.
@@ -207,8 +216,10 @@ pub fn past<level l>(s: &Sums, v: &View, y: f64, at_gap: bool) -> (f64, bool, bo
     let t = y * y;
     let x = v.x2 - way(v, v.r + t, p, h, y, 0.0);
     let all = s.size + (v.l.abs() + v.r.abs() + 2.0 * t + v.e) * (2.0 * (p + y.abs()) + h);
-    // The peak, and the end of a gap, are roots of sums that are off by a share of `mass`.
-    let root = 4e-15 * s.mass * s.mass / (if at_gap { min(p, y.abs()) } else { p } + 1e-200);
+    // The peak, and the end of a gap, are roots of sums that are off by a share of `mass`, the end of a gap by more. 1e-250 is for
+    // what products next to 0 lose.
+    let (share, least) = if at_gap { (GAP, min(p, y.abs())) } else { (4e-15, p) };
+    let root = (share * s.mass).mul_add(s.mass, 1e-250) / (least + 1e-200);
     if x.abs() > NEXT * all + root {
         return (x, true, false);
     }
@@ -230,21 +241,35 @@ fn past_exact<level l>(s: &Sums, v: &View, y: f64, at_gap: bool, all: f64) -> (f
         → specs.IsFinite result.0 × specs.Level-misses q (specs.Side-of q v.now) (specs.val y) at_gap (specs.val result.0)
     }
 {
+    // The square of y may have digits below the least float, and the sign of y = 0 does not say which end of the gap is meant.
+    if !sound(y) | (at_gap & (y == 0.0)) {
+        return (0.0, false);
+    }
     let e = exact(s, v);
-    let (first, last, t) = if at_gap {
+    // The first peak is off by an error of e divided by `least`.
+    let (first, last, t, least) = if at_gap {
         let t = subtract(sqr(v.b), e.e);
-        (Pair { high: 2.0 * v.b, low: 0.0 }, scale(sqrt(t), if y < 0.0 { -2.0 } else { 2.0 }), t)
+        let last = scale(sqrt(t), if y < 0.0 { -2.0 } else { 2.0 });
+        (Pair { high: 2.0 * v.b, low: 0.0 }, last, t, min(2.0 * v.b, last.high.abs()))
     } else {
         let t = sqr(y);
         let square = add(e.e, t);
-        let first = if y.abs() > v.free { plus(over(square, v.cap), v.cap) } else { scale(sqrt(square), 2.0) };
-        (first, Pair { high: 2.0 * y, low: 0.0 }, t)
+        // `free` comes from the rounded e, which may be past cap^2 where this one is not.
+        let (first, least) = if square.high > v.cap * v.cap {
+            (plus(over(square, v.cap), v.cap), v.cap)
+        } else {
+            let first = scale(sqrt(square), 2.0);
+            (first, first.high)
+        };
+        (first, Pair { high: 2.0 * y, low: 0.0 }, t, least)
     };
     let m = add(e.r, t);
     let x = subtract(subtract(e.x2, multiply(add(m, e.l), first)), multiply(add(m, e.r), last));
-    let least = if at_gap { min(first.high, last.high.abs()) } else { first.high };
-    let root = if e.e.high == 0.0 { 0.0 } else { 1e-28 * s.mass * s.mass / least };
-    (x.high, x.high.abs() > 1.262177448353619e-29 * all + root)
+    // With one speed at both ends e is 0, and the first peak of the level 0 too: then only the products with 0 may be off, each
+    // by 2^-1000. Otherwise e may still be computed as 0.
+    let same = (s.a0.abs() == s.af.abs()) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (e.e.high == 0.0);
+    let root = if same & (y == 0.0) { 1e-290 } else { 1e-28 * s.mass * s.mass / least.abs() };
+    (x.high, x.high.abs() > 2.019483917365790e-28 * all + root) // 2^-92
 }
 
 /// The end of the levels without a motion, or 0.
@@ -575,8 +600,11 @@ fn allowed(s: &Sums, gained: f64) -> f64
 {
     let size = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high;
     let q = size + gained;
-    if q < 1e-12 * size {
-        return -1.0; // too much cancels for the sum to say anything
+    if q < 1e-12 * size + 1e-200 {
+        if q < 1e-12 * size {
+            return -1.0; // too much cancels for the sum to say anything
+        }
+        return 0.0; // the product may lose digits
     }
     1.0658141036401503e-13 * min(q, s.speed.high) // 15/16 of 2^-43
 }
@@ -607,7 +635,8 @@ fn wide(s: &Sums, may: f64, time: f64) -> f64
         → specs.Wide s.now may time result
     }
 {
-    max(2.0 * may * time, min(s.room, 2.1316282072803006e-13 * s.speed.high * time))
+    let way = max(2.0 * may * time, min(s.room, 2.1316282072803006e-13 * s.speed.high * time));
+    if way < 1e-290 { 0.0 } else { way } // below that a product loses digits
 }
 
 /// Whether one ramp from the start's acceleration to the target's ends at the target.
