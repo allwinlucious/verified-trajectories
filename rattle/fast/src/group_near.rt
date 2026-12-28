@@ -11,15 +11,15 @@ use crate::group::{apart_at, spanned, whole_at};
 use crate::group_answer::{gentle, need, settle, settled};
 use crate::group_check::{Move, around, fair, halves, lasting, misses, one_ramp, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
-use crate::near::{CORNERS, balanced, beside, gain, missing, moved, pulse, taken};
+use crate::near::{CORNERS, EDGE, balanced, beside, gain, missing, moved, polish, pulse, taken};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{Stretch, errors, gap, least, turned};
 use crate::search::Comes;
 use crate::twice::{max, min};
 
 /// In both directions two for the ramp, two for the first level, the pulse, six that balance what is allowed or use it, and for each of five
-/// stretches two and eight for a moved target; and going on at the same speed.
-const EACH: usize = 123;
+/// stretches two and four for a moved target; and going on at the same speed.
+const EACH: usize = 83;
 
 /// A motion with which a joint may arrive first, and its time in seconds.
 #[derive(Copy, Clone, Drop)]
@@ -97,57 +97,16 @@ fn mixed_closely(s: &Sums, time: f64, span: f64, start: f64) -> Option<Move> {
     if (mix >= 0.0) && strays_closely(s, &t, time, span, &q) == 0 { Some(q) } else { None }
 }
 
-/// The row after one step of Newton's rule for the speed and, if `whole`, the way, which it misses by `off` and `far`.
-fn polished(v: &View, q: &Row, whole: bool, off: f64, far: f64) -> Row {
-    let (t1, t2) = (2.0 * q.p + q.h, 2.0 * q.z + q.k);
-    let (m, n) = (q.p * (q.p + q.h) + v.l, q.z * (q.z + q.k) + v.r);
-    let (dm, dt) = if q.h > 0.0 { (q.p, 1.0) } else { (t1, 2.0) };
-    let (dn, du) = if q.k > 0.0 { (q.z, 1.0) } else { (t2, 2.0) };
-    let to_z = m * du - 0.5 * (dn * t2 + (n - v.r) * du);
-    let to_p = 0.5 * (dm * t1 + (m + v.l) * dt) + dm * t2;
-    let (mut a, mut b, mut c) = (0.0, 0.0, 0.0);
-    if !whole {
-        a = -off / dm;
-    } else if q.c > 0.0 {
-        (a, b) = if dn > 0.0 { (0.0, off / dn) } else if dm > 0.0 { (-off / dm, 0.0) } else { (0.0, 0.0) };
-        c = -(far + to_z * b + (to_p + dm * q.c) * a) / m;
-    } else {
-        let det = dm * to_z + dn * to_p;
-        a = -(off * to_z + dn * far) / det;
-        b = (off * to_p - dm * far) / det;
-    }
-    let mut r = *q;
-    if q.h > 0.0 { r.h += a } else { r.p += a }
-    if q.k > 0.0 { r.k += b } else { r.z += b }
-    r.c += c;
-    r
-}
-
 /// Whether the words are those of the single ramp.
 fn ramps(v: &View, q: &Row) -> bool {
     (q.p == v.b) & (q.z == -v.f) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0)
-}
-
-/// By how much the row misses the speed and the way, found in twice the digits, and both as one length.
-fn off(e: &Exact, q: &Row) -> (f64, f64, f64) {
-    let (speed, way) = missing(e, q);
-    (speed.high, way.high, (speed.high * (2.0 * (q.p + q.z) + q.h + q.k + q.c)).abs() + way.high.abs())
 }
 
 impl Firsts {
     /// The row, and the one that Newton's rule ends at: it goes on as long as a step halves what the row misses.
     fn all(&mut self, s: &Sums, e: &Exact, v: &View, row: Row, whole: bool, time: Option<Pair>) {
         self.take(s, v, row, time);
-        let mut best = row;
-        let mut miss = off(e, &row);
-        loop {
-            let q = polished(v, &best, whole, miss.0, miss.1);
-            let now = off(e, &q);
-            if !(now.2 < 0.5 * miss.2) {
-                break;
-            }
-            (best, miss) = (q, now);
-        }
+        let best = polish(e, v, &row, whole);
         if best.p != row.p || best.z != row.z || best.h != row.h || best.k != row.k || best.c != row.c {
             self.take(s, v, best, None);
         }
@@ -178,7 +137,7 @@ pub fn steep(s: &Sums, v: &View, q: &Row) -> bool {
 #[inline(never)]
 fn sooner(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, may: f64, twice: f64) {
     for (speed, way) in CORNERS {
-        let t = moved(s, 0.92 * speed * may, 0.92 * way * twice);
+        let t = moved(s, EDGE * speed * may, EDGE * way * twice);
         let v = view(&t, down);
         let mut root = guess(&v, t.speed.high, at);
         let mut time = least(&t, &v, at, &root);
@@ -202,7 +161,7 @@ fn firsts(s: &Sums, f: &mut Firsts) {
         let ramp = Row { p: max(v.b, v.f), z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
         f.all(s, &e, &v, ramp, true, None);
         f.take(s, &v, pulse(s, &v), None);
-        if beside(s) {
+        if beside(s, true) {
             for row in balanced(s, &v, true).into_iter().flatten() {
                 f.take(s, &v, row, None);
             }
