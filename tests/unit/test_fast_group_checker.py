@@ -1,6 +1,8 @@
 """The checker of groups in the fast planner follows a motion to its end, and reads the kept wrong answers."""
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -39,6 +41,9 @@ class FastGroupChecker(unittest.TestCase):
         self.assertTrue(off(joint([0, 1, 0, 1.5 - 3 * 2 ** -52, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 2 ** -52, 0)))
         self.assertTrue(off(hold, Ramps(3, 1, 1 + 3 * 2 ** -52, 1, 1 - 3 * 2 ** -52)))
         self.assertFalse(off(hold, Ramps(3, 1, 1, 1 + 2 ** -52, 1)))
+        beside = joint([0, 0, 0, -7 / 16 + 3 * 2 ** -54, -.5, 0, 3, 2, INF])
+        self.assertTrue(off(beside, Ramps(1, -.5, 1 / 4 + 2 ** -54, 3 / 4 + 2 ** -53, 0)), "only the written lengths miss the target")
+        self.assertFalse(off(beside, Ramps(1, -.5, 1 / 4, 3 / 4, 0)))
         back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
         self.assertTrue(off(back, move([3, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
         hold = lifted(joint([0, 1, 0, 8, 1, 0, 3, 1, 1]))
@@ -68,6 +73,20 @@ class FastGroupChecker(unittest.TestCase):
     def test_a_planner_that_never_answers_is_refused(self):
         self.assertLess(most_refused(.0074, 20000), 200)
         self.assertGreater(20, most_refused(.0001, 20000))
+
+        class Never:
+            raised = False
+
+            def plan(self, joints, jerk, raised=True):
+                return 9, []
+
+            def judge(self, joints, answers, jerk):
+                return 512
+
+        with patch.object(sys, "argv", ["", "no library", "1"]), patch("check_fast_group.Planner", lambda _: Never()), \
+                redirect_stdout(StringIO()) as said:
+            self.assertTrue(main())
+        self.assertIn("no motion to restart from", said.getvalue())
 
     def test_kept_wrong_answers(self):
         cases = list(read_cases())

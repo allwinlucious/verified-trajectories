@@ -399,7 +399,8 @@ is still short of `D`; one direction is enough.
 
 In place of the exact crest any level of the first zone will do. If its waiting speed is `s`, and the levels to be
 excluded span the time `t`, no `F` in the first zone is more than `2|s|t` above the one there; beyond that zone the miss at `b`
-counts as before. And a computed miss counts if it is larger than its own error.
+counts as before. At `b` a computed miss must be larger than its own error, and at the level used in place of the crest
+it must be larger than the sum of its own error and `2|s|t`.
 
 **The reading** in which `r ≥ l` is free to choose at `r = l`, but for one case. A single rising line from `a0` to `af`
 with `a0 ≤ af < 0` has no level there; it has one when read backwards.
