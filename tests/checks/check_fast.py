@@ -106,8 +106,11 @@ def ends(given, phases, group, room=0):
     (way, speed, acceleration), fastest, hardest, rate = found
     v, a, j = given[6:]
     keeps = fastest <= v and hardest <= a and (rate <= j and acceleration == F(given[5]) if j < INF else rate <= a)
-    rooms = table(given, sum(length for length, _ in phases), group, turn(given, phases) if group and j == INF else 0)
-    return keeps and abs(speed - F(given[4])) <= SHARE * rooms[0] and abs(way - F(given[3]) + F(given[0])) <= SHARE * (rooms[1] + room)
+    time = sum(length for length, _ in phases)
+    rooms = table(given, time, group, turn(given, phases) if group and j == INF else 0)
+    # With that room too no answer may miss the way by more than the speed limit's share, and what no answer may do is asked of none.
+    far = min(rooms[1] + room, F(v) * time / 2 ** 43) if room else rooms[1]
+    return keeps and abs(speed - F(given[4])) <= SHARE * rooms[0] and abs(way - F(given[3]) + F(given[0])) <= SHARE * far
 
 
 def may_ask(given):
