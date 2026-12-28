@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fast_group import CLAUSE, INF, Ramps, along, joint, lifted, main, most_refused, move, off, read_cases
+from check_fast_group import CLAUSE, INF, Ramps, along, joint, lifted, main, most_refused, move, nearest, off, read_cases
 
 
 class FastGroupChecker(unittest.TestCase):
@@ -34,6 +34,9 @@ class FastGroupChecker(unittest.TestCase):
         late = joint([0, 1, 0, 1.5 - 2 ** -43, 2, 0, 3, 1, INF])
         self.assertTrue(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1, 0, 0)))
         self.assertFalse(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1 - 2 ** -42, 2 ** -43, 0)))
+        near = joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])
+        self.assertFalse(off(near, Ramps(1, 2, 1, 2 ** -52, 0)))
+        self.assertTrue(off(joint([0, 1, 0, 1.5 - 3 * 2 ** -52, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 2 ** -52, 0)))
         back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
         self.assertTrue(off(back, move([3, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
         hold = lifted(joint([0, 1, 0, 8, 1, 0, 3, 1, 1]))
@@ -41,6 +44,12 @@ class FastGroupChecker(unittest.TestCase):
         jerk = joint([0, 0, 0, -2, 0, 0, 9, 9, 1])
         self.assertFalse(off(jerk, move([4, 1, 0, 0, 2, *[1, 1, 0, 0, 0] * 2])))
         self.assertTrue(off(jerk, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
+
+    def test_how_near_a_short_motion_ends(self):
+        self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])), .4)
+        self.assertEqual(nearest(joint([0, 0, 0, 1, 1, 0, 2, 1, 1])), 0)
+        self.assertLess(nearest(joint([0, 1, 1, 1 + 1 / 2 - 1 / 6, 1.5, 0, 9, 9, 1])), 1)
+        self.assertGreater(nearest(joint([0, 0, 0, 1 + 2 ** -30, 1, 0, 2, 1, 1])), 100)
 
     def test_raised_limits(self):
         self.assertEqual(lifted(joint([0, 1, 0, 8, 1, 0, 2, 1, 1])).limits.v_max, 2 + 2 ** -41)

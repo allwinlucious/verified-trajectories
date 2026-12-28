@@ -4,13 +4,16 @@
 
 The proof says that no answer is wrong, but not of the lengths of the phases that the C interface writes: each answer is also followed to its end.
 No proof says that there is an answer: a planner that never has one keeps the contract. So at most
-`most_refused` of the requests of each kind may go without. Every wrong answer that was ever given is in fast_group_wrong.txt with its
-fault, and has to be refused by the clause for that fault; the planner's own answer to the same request has to pass.
+`most_refused` of the requests of each kind may go without, and far fewer where no short motion ends near the target. Every wrong answer that
+was ever given is in fast_group_wrong.txt with its fault, and has to be refused by the clause for that fault; the planner's own answer to the
+same request has to pass, or the planner has to decline it for the reason that is kept with the case.
 """
 import ctypes
 import math
 import random
+import re
 import sys
+from decimal import Decimal as D, localcontext
 from fractions import Fraction as F
 from pathlib import Path
 
@@ -25,6 +28,9 @@ KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short
 # short motion that may end within the table's row, and there the exact planner has to answer.
 MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0032, (True, True, 7): .0036,
             (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0151, (False, True, 7): .0150}
+# The same share where no joint's short motion ends within twice the table's row.
+ALONE = {(True, 2): .0008, (True, 7): .0018, (False, 2): .0001, (False, 7): .0001}
+TIE = 6
 
 
 def most_refused(measured, count):
@@ -98,7 +104,8 @@ def read_cases():
                 found[word].append([float(x) for x in numbers])
             joints, wrong = [found[word] for word in ("request", "wrong")]
             answers = (Move * len(wrong))(*map(move, wrong)) if jerk else (Ramps * len(wrong))(*(Ramps(*x) for x in wrong))
-            yield head[2], jerk, (Joint * len(joints))(*map(joint, joints)), answers, "exact path" in line
+            reason = re.search(r"exact path (\d+)\]", line)
+            yield head[2], jerk, (Joint * len(joints))(*map(joint, joints)), answers, int(reason[1]) if reason else 0
 
 
 def ride(state, phases, t):
@@ -147,6 +154,32 @@ def along(q, r, t):
     return [float(p), max(-q.limits.v_max, min(q.limits.v_max, float(v))), 0.0]
 
 
+def nearest(q):
+    """How many times the table's row for groups the short motion of this joint that ends nearest to its target misses it."""
+    with localcontext() as context:
+        context.prec = 60
+        u, b, w, f, v, a, j = [D(x) for x in (q.current.v, q.current.a, q.target.v, q.target.a, q.limits.v_max, q.limits.a_max, q.limits.j_max)]
+        if j == INF:
+            way, change, time = D(q.target.p) - D(q.current.p), abs(w - u), abs(w - u) / a
+            return float(abs((u + w) / 2 * time - way) / ((2 * change + abs(u) + abs(w)) * time / 2 ** 53 + D("1e-300")))
+        way = D(q.target.p - q.current.p)
+        motions = [[(abs(f - b) / j, j if f > b else -j, None)]]
+        for s in (1, -1):
+            gain, most = s * j * (w - u) + (b * b + f * f) / 2, max(s * b, s * f)
+            if gain >= most * most:
+                peak = min(gain.sqrt(), a)
+                hold = max(gain / a - a, D(0)) / j
+                motions.append([((peak - s * b) / j, s * j, None), (hold, D(0), None), ((peak - s * f) / j, -s * j, None)])
+        found = []
+        for phases in motions:
+            time = sum(length for length, _, _ in phases)
+            x, speed, _ = ride((D(0), u, b), phases, time)
+            size = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * way - (u + w) * time) / time ** 2)) if time else D(0)
+            rows = (min(size * time, v) / 2 ** 43, min(size * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42))
+            found.append(max(miss / (row + D("1e-300")) for miss, row in zip((abs(speed - w), abs(x - way)), rows)))
+        return float(min(found))
+
+
 def lift(x):
     """The 1024th number after a limit, or the largest one below 1e9."""
     return x if x == INF else min(math.nextafter(x, INF, steps=1024), math.nextafter(1e9, 0))
@@ -164,15 +197,17 @@ def lifted(q):
 
 def off(q, r):
     """Whether the answer as it is written has a phase that is too short, or misses its duration, the target or the acceleration limit. With a jerk
-    limit the errors at the end are the parts of the table's rows that count from the limits."""
+    limit the errors at the end are the parts of the table's rows that count from the limits. Without one they are the table's row, which counts
+    exact lengths, and what the rounding of the lengths adds: at most a 2^-52th of the way at the largest speed."""
     time, v, a = F(r.time), max(F(q.limits.v_max), abs(F(q.current.v))), F(q.limits.a_max)
     start, unit = (F(q.current.p), F(q.current.v), F(q.current.a)), F(1, 2 ** 52)
     if not isinstance(r, Move):
         lengths, w, u = [F(x) for x in (r.t1, r.t2, r.t3)], F(r.w), F(q.target.v)
         way = (start[1] + w) / 2 * lengths[0] + w * lengths[1] + (w + u) / 2 * lengths[2]
+        row = (2 * abs(w - start[1]) + abs(start[1]) + abs(u)) / 2 + max(abs(start[1]), abs(w), abs(u))
         steps = ((abs(w - start[1]), lengths[0]), (abs(u - w), lengths[2]))
         return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or any(step > a * (long + unit * time) for step, long in steps)
-                or abs(start[0] + way - F(q.target.p)) > 8 * unit * v * time)
+                or abs(start[0] + way - F(q.target.p)) > unit * row * time)
     x = u = F(0)
     for share, row, down in ((1 - F(r.mix), r.low, True), (F(r.mix), r.high, False)):
         if share:
@@ -223,9 +258,12 @@ def main():
             failed = True
             print("a kept wrong answer is not refused for", fault, said, "case", cases)
         code, right = planner.plan(joints, jerk, raised=False)
-        if not declined and (code or planner.judge(joints, right, jerk)):
+        if code != declined or (not code and planner.judge(joints, right, jerk)):
             failed = True
-            print("no right answer to case", cases)
+            print("no right answer to case", cases, "but", code, "where", declined, "is kept")
+        if declined == TIE and min(map(nearest, joints)) > 3:
+            failed = True
+            print("no short motion ends near the target in case", cases)
     print(cases, "kept wrong answers")
 
     # Where the ramp ends within the table's row, the contract refuses the detour of 5 s. Beside it the raise that avoids the detour is a "may":
@@ -242,7 +280,7 @@ def main():
             if kind == "target accelerates" and not jerk:
                 continue
             for n in (2, 7):
-                asked = refused = wrong = 0
+                asked = refused = alone = wrong = 0
                 while asked < count:
                     joints = (Joint * n)(*(joint(fresh(rng, "through" if kind == "restarted" else kind, jerk, i == 0)) for i in range(n)))
                     if kind == "restarted":
@@ -255,11 +293,13 @@ def main():
                     asked += 1
                     code, answers = planner.plan(joints, jerk)
                     refused += code != 0
+                    alone += code != 0 and min(map(nearest, joints)) > 2
                     wrong += code == 0 and bad_answer(planner, joints, answers, jerk)
                 most = most_refused(MEASURED[jerk, kind == "restarted", n], count)
-                bad = refused > most or wrong > 0
+                few = most_refused(ALONE[jerk, n], count)
+                bad = refused > most or alone > few or wrong > 0
                 failed |= bad
-                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {wrong} wrong", flush=True)
+                print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joints, {refused} of {count} without an answer, at most {int(most)}, {alone} of these with no short motion near, at most {int(few)}, {wrong} wrong", flush=True)
     return failed
 
 
