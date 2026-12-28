@@ -61,6 +61,7 @@ static bool same(double x, double y) { return bits(x) == bits(y); }
 // A number of the kind: anywhere, on a grid of decimal or binary steps, or over the whole range of the limits.
 static double number(const std::string &kind, double low, double high) {
     double x = draw(low, high);
+    if (kind == "whole") return std::nearbyint(x);
     if (kind != "round") return x;
     static const double steps[] = {1, 0.5, 0.25, 0.1, 0.05};
     double step = steps[random_() % 5];
@@ -75,15 +76,17 @@ static motion_joint joint(const std::string &kind) {
             static const double nice[] = {0.5, 1, 2, 5, 10};
             v = nice[random_() % 3], a = nice[random_() % 5], j = nice[random_() % 5] * (random_() % 2 ? 1 : 10);
         } else v = draw(0.5, 3), a = draw(1, 10), j = draw(10, 100);
+        // Whole numbers: speed control often comes to rest at exactly a float then.
+        if (kind == "whole") v = 3, a = 1 + random_() % 3, j = 1 + random_() % 3;
         q = motion_joint{};
-        q.mode = MOTION_TIME, q.control = random_() % 4 ? MOTION_POSITION : MOTION_VELOCITY;
+        q.mode = MOTION_TIME, q.control = random_() % 4 && kind != "whole" ? MOTION_POSITION : MOTION_VELOCITY;
         q.limits.v_max = v, q.limits.a_max = a, q.limits.j_max = random_() % 3 ? j : INFINITY;
         double way = kind == "wide" ? v * std::pow(10, draw(-3, 3)) : 3;
         q.current.p = number(kind, -way, way), q.target.p = number(kind, -way, way);
         int start = random_() % 4;
         if (start) {
-            q.current.v = number(kind, -1, 1) * 0.8 * v;
-            if (std::isfinite(q.limits.j_max)) q.current.a = number(kind, -1, 1) * 0.8 * a;
+            q.current.v = kind == "whole" ? number(kind, -3, 3) : number(kind, -1, 1) * 0.8 * v;
+            if (std::isfinite(q.limits.j_max) && kind != "whole") q.current.a = number(kind, -1, 1) * 0.8 * a;
         }
         if (start == 3) {
             q.target.v = number(kind, -1, 1) * 0.8 * v;
@@ -201,15 +204,31 @@ static void from_kept(const std::string &name, const motion_move &m, double end)
 static const double paces[] = {0.001, 0.002, 0.005, 0.01, 0.0078125, 0.25, 1e-6, 1. / 3};
 
 // Both controllers get the same requests for several joints; the prototype hands the cycles that it does not answer to the library.
-static long settled = 0;  // cycles at rest from a kept phase
+static long settled = 0, settled_joints = 0;  // cycles at rest
+
+// Whether the prototype takes the words of a motion at all.
+static bool within(const motion_move &m, double t) {
+    static auto f = find<move_sample>(prototype, "quick_move_sample");
+    quick x{};
+    f(&m, t, 1, &x);
+    return x.open < 16;
+}
+
+// Whether the cycle time changed under the motion of a joint: then the prototype does not count.
+static bool passed(const std::vector<motion_joint_place> &places) {
+    for (const motion_joint_place &x : places) if (x.now.passed_low || x.now.passed_high) return true;
+    return false;
+}
+
 static void loops(const std::string &source, long cases) {
     static auto quickly = find<joints_cycle>(prototype, "quick_joints_update");
     static auto alone_quickly = find<one_cycle>(prototype, "quick_update");
     for (long i = 0; i < cases; ++i) {
         size_t n = 1 + random_() % 7;
-        double pace = paces[random_() % 8];
+        double pace = source == "whole" ? 1 : paces[random_() % 8];
         std::vector<motion_joint> want(n);
         for (motion_joint &q : want) q = joint(source), q.mode = random_() % 6 ? MOTION_TIME : MOTION_INDEPENDENT;
+        if (source == "whole" && random_() % 2) for (motion_joint &q : want) q.mode = MOTION_LINE, q.limits = want[0].limits;
         motion_joints_head heads[2];
         std::vector<motion_joint_place> places[2];
         std::vector<motion_output> out[2];
@@ -225,7 +244,7 @@ static void loops(const std::string &source, long cases) {
         motion_input ask = alone(want[0]);
         count &c = counts["cycles of joints, " + source], &d = counts["cycles of one joint, " + source];
         const int cycles = 400;
-        long at_rest = 0;
+        long at_rest = 0, all_at_rest = 0;
         bool forget = random_() % 4 == 0;
         for (int k = 0; k < cycles; ++k) {
             if (random_() % 100 == 0) want[random_() % n].target.p = number(source, -3, 3);
@@ -240,10 +259,12 @@ static void loops(const std::string &source, long cases) {
             }
             motion_joints_flags flags[2] = {};
             uint32_t status = today_motion_joints_controller_update()(&heads[0], places[0].data(), n, want.data(), n, nullptr, out[0].data(), n, &flags[0], nullptr), other = MOTION_OK;
-            if (quickly(&heads[1], places[1].data(), n, kept.data(), n, want.data(), n, forget, out[1].data(), n, &flags[1])) {
+            const std::vector<phase_kept> before_all = kept;
+            const uint32_t left_all = quickly(&heads[1], places[1].data(), n, kept.data(), n, want.data(), n, forget, out[1].data(), n, &flags[1]);
+            if (left_all) {
                 other = today_motion_joints_controller_update()(&heads[1], places[1].data(), n, want.data(), n, nullptr, out[1].data(), n, &flags[1], nullptr);
-                // A cycle that plans, stops or fails is not one that follows; after a change of the cycle time the prototype does not count.
-                bool other_kind = other != MOTION_OK || flags[1].new_calculation || heads[1].mode != 1 || places[1][0].now.passed_low || places[1][0].now.passed_high;
+                // A cycle that plans, stops or fails is not one that follows.
+                bool other_kind = other != MOTION_OK || flags[1].new_calculation || heads[1].mode != 1 || passed(places[1]);
                 if (!other_kind) ++c.slow;
                 c.refused += other_kind;
             }
@@ -253,22 +274,31 @@ static void loops(const std::string &source, long cases) {
             for (size_t h = 0; h < n; ++h) bad |= std::memcmp(&places[0][h].now, &places[1][h].now, sizeof places[0][h].now) != 0;
             if (bad && ++c.wrong <= 3) std::printf("WRONG cycle %d of %zu joints, %u %u\n", k, n, status, other);
             if (status != MOTION_OK || bad) break;
+            bool all_rest = flags[0].finished && !flags[0].new_calculation && !forget;
+            for (const motion_output &x : out[0]) all_rest &= x.finished && x.state.v == 0 && x.state.a == 0;
+            all_at_rest = all_rest ? all_at_rest + 1 : 0;
+            all_rest &= heads[1].mode == 1 && !passed(places[1]);
+            for (size_t h = 0; h < n && all_rest; ++h) all_rest &= within(places[1][h].now.motion, out[0][h].time);
+            if (all_rest && all_at_rest > 2) {
+                bool walked = left_all;
+                for (size_t h = 0; h < n; ++h) walked |= before_all[h].walks != kept[h].walks;
+                ++settled_joints;
+                if (walked && ++c.wrong <= 3) std::printf("WRONG: joints at rest walked again in cycle %d\n", k);
+            }
             for (size_t h = 0; h < n; ++h) want[h].current = out[0][h].state;
 
             if (random_() % 150 == 0) ask.target.p = number(source, -3, 3);
             uint32_t one = today_motion_controller_update()(&single[0], &ask, &told[0]), two = MOTION_OK;
             const phase_kept before = kept_one;
-            const bool rests = told[0].finished && told[0].state.v == 0 && told[0].state.a == 0 && before.until > before.from && before.ended;
             const uint32_t left = alone_quickly(&single[1], &kept_one, &ask, &told[1]);
             if (left) {
                 two = today_motion_controller_update()(&single[1], &ask, &told[1]);
                 if (two == MOTION_OK && !told[1].new_calculation) ++d.slow; else ++d.refused;
             }
-            // The second cycle at rest may still walk once to learn that the place is exactly a float. A new request is planned or refused.
-            const bool goes_on = rests && two == MOTION_OK && !told[1].new_calculation, long_since = goes_on && at_rest++ > 0;
-            if (!goes_on) at_rest = 0;
-            if (long_since && (left || before.walks != kept_one.walks) && ++d.wrong <= 3) std::printf("WRONG: a motion at rest walked again in cycle %d\n", k);
-            settled += long_since;
+            const bool rests = one == MOTION_OK && !told[0].new_calculation && told[0].finished && told[0].state.v == 0 && told[0].state.a == 0;
+            at_rest = rests ? at_rest + 1 : 0;
+            if (at_rest > 2 && within(single[1].motion, told[0].time) && (++settled, left || before.walks != kept_one.walks) && ++d.wrong <= 3)
+                std::printf("WRONG: a motion at rest walked again in cycle %d\n", k);
             ++d.all;
             if (one != two || std::memcmp(&single[0], &single[1], sizeof single[0]) || std::memcmp(&told[0], &told[1], sizeof told[0]))
                 if (++d.wrong <= 3) std::printf("WRONG cycle %d of one joint, %u %u: %a %a %a %a / %a %a %a %a\n", k, one, two, told[0].state.p, told[0].state.v, told[0].state.a, told[0].jerk,
@@ -342,9 +372,10 @@ static void summary(const std::vector<std::string> &kinds) {
 
 static void check(const std::string &kind, long cases) {
     if (kind == "cycles") {
-        for (const char *source : {"plain", "round", "wide"}) loops(source, cases);
-        if (settled < 100) std::printf("only %ld cycles at rest\n", settled), std::exit(1);
-        return summary({"cycles of joints, plain", "cycles of joints, round", "cycles of joints, wide", "cycles of one joint, plain", "cycles of one joint, round", "cycles of one joint, wide"});
+        for (const char *source : {"plain", "round", "wide", "whole"}) loops(source, cases);
+        if (settled < 100 || settled_joints < 100) std::printf("only %ld and %ld cycles at rest\n", settled, settled_joints), std::exit(1);
+        return summary({"cycles of joints, plain", "cycles of joints, round", "cycles of joints, wide", "cycles of joints, whole",
+                        "cycles of one joint, plain", "cycles of one joint, round", "cycles of one joint, wide", "cycles of one joint, whole"});
     }
     const std::string source = kind == "broken" ? "plain" : kind;
     for (long i = 0; i < cases; ++i) {
@@ -587,6 +618,63 @@ static long cases(const char *file) {
     return failed + !all;
 }
 
+// Speed control from -1 to 0 comes to rest at 1 exactly, by a sum of sixths.
+static long rests() {
+    static auto one_update = find<one_cycle>(prototype, "quick_update");
+    static auto update = find<joints_cycle>(prototype, "quick_joints_update");
+    long failed = 0;
+    motion_joint q{};
+    q.control = MOTION_VELOCITY, q.current.p = 2, q.current.v = -1, q.limits.v_max = q.limits.a_max = q.limits.j_max = 1;
+    motion_input ask{};
+    ask.control = q.control, ask.current = q.current, ask.target = q.target, ask.limits = q.limits;
+    motion_controller one{};
+    motion_output told{};
+    phase_kept kept{};
+    today_motion_controller_init()(&one, 1);
+    uint64_t walks = 0;
+    for (int k = 0; k < 20; ++k) {
+        const uint32_t left = one_update(&one, &kept, &ask, &told);
+        if (left && today_motion_controller_update()(&one, &ask, &told) != MOTION_OK) std::exit(1);
+        if (k > 5) failed += left || walks != kept.walks || told.state.p != 1;
+        walks = kept.walks, ask.current = told.state;
+    }
+    std::printf("one joint at rest: %s\n", failed ? "WRONG" : "no walk");
+    // By themselves, together, and together with six that go a third of the way of the first, with a jerk limit and without.
+    const char *names[] = {"by themselves", "together", "at a third", "by themselves without a jerk limit", "together without a jerk limit", "at a third without a jerk limit"};
+    for (int way = 0; way < 6; ++way) {
+        std::vector<motion_joint> joints(7, q);
+        for (size_t h = 0; h < 7; ++h) {
+            motion_joint &x = joints[h];
+            x.mode = way % 3 ? MOTION_LINE : MOTION_INDEPENDENT;
+            if (way % 3 == 2 && h == 0) x.current.v = -3;
+            if (way % 3 == 2) x.limits.v_max = 3;
+            if (way > 2) x.limits.j_max = HUGE_VAL;
+        }
+        std::vector<motion_joint_place> places(7);
+        std::vector<phase_kept> all(7, phase_kept{});
+        std::vector<motion_output> out(7);
+        motion_joints_head head{};
+        motion_joints_flags flags{};
+        today_motion_joints_controller_init()(&head, places.data(), 7, 1);
+        long bad = 0;
+        std::vector<phase_kept> last = all;
+        std::vector<motion_state> rest(7);
+        for (int k = 0; k < 20; ++k) {
+            const uint32_t left = update(&head, places.data(), 7, all.data(), 7, joints.data(), 7, 0, out.data(), 7, &flags);
+            if (left && today_motion_joints_controller_update()(&head, places.data(), 7, joints.data(), 7, nullptr, out.data(), 7, &flags, nullptr) != MOTION_OK) std::exit(1);
+            for (size_t h = 0; h < 7; ++h) {
+                if (k > 7) bad += left || last[h].walks != all[h].walks || !out[h].finished || !same(rest[h].p, out[h].state.p);
+                rest[h] = out[h].state;
+                joints[h].current = out[h].state;
+            }
+            last = all;
+        }
+        std::printf("seven joints at rest %s: at %g and %g, %s\n", names[way], rest[0].p, rest[1].p, bad ? "WRONG" : "no walk");
+        failed += bad;
+    }
+    return failed;
+}
+
 // Every call of the prototype leaves a thread with other floating-point settings to the library, which refuses it.
 static long settings() {
     motion_move move{};
@@ -649,7 +737,7 @@ int main(int argc, char **argv) {
     if (!library || !prototype) return std::fprintf(stderr, "%s\n", dlerror()), 1;
     random_.seed(std::strtoull(argv[6], nullptr, 10));
     if (std::string(argv[3]) == "check") check(argv[4], std::atol(argv[5]));
-    else if (std::string(argv[3]) == "cases") return cases(argv[4]) + settings() != 0;
+    else if (std::string(argv[3]) == "cases") return cases(argv[4]) + rests() + settings() != 0;
     else if (std::string(argv[3]) == "count") timed(0, std::atol(argv[5]), std::atoi(argv[4])), timed_cycles(0, std::max(2l, std::atol(argv[5]) / 20), std::atoi(argv[4]));
     else timed(std::atoi(argv[4]), std::atol(argv[5]), -1), timed_cycles(std::atoi(argv[4]), std::max(2l, std::atol(argv[5]) / 20), -1);
 }
