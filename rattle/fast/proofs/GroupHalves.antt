@@ -194,47 +194,54 @@ twice_ramps p z two twice by two-is (P, (p-size, _)) (Z, (z-size, _)) (N, sum) (
         ]
       ]
 
--- All that a row lasts, in size.
-abbrev pub all-of : level-Row → Pair → ℚ
-all-of q sum = size (exact sum) + nat 2 * (size (val q.p) + size (val q.z)) + size (val q.h) + size (val q.k)
+-- All that a row lasts, in size, with the holds x and y that it names.
+abbrev pub all-with : level-Row → Pair → (x y : ℚ) → ℚ
+all-with q sum x y = size (exact sum) + nat 2 * (size (val q.p) + size (val q.z)) + size x + size y
 
-pub all_pos : (q : level-Row) (sum : Pair) → 𝟘 ≤ all-of q sum
-all_pos q sum = lin (nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (val q.h) & nonneg (val q.k)) (reify atom) unfold follows in tt
+abbrev pub all-of : level-Row → Pair → ℕ → ℚ
+all-of q sum n = all-with q sum (cond (eqb n 0) 𝟘 (val q.h)) (cond (eqb n 2) 𝟘 (val q.k))
 
-pub all_top : (q : level-Row) (sum : Pair) → Words-fit q → Within 120 sum → all-of q sum ≤ power 203
-all_top q sum (P, Z, (H, _), (K, _), _) (_, S) =
-    lin (S & (sizes_bound P).1 & (sizes_bound Z).1 & (sizes_bound H).1 & (sizes_bound K).1) (reify atom) unfold follows in tt
+pub all_pos : (q : level-Row) (sum : Pair) (n : ℕ) → 𝟘 ≤ all-of q sum n
+all_pos q sum n = lin (nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (cond (eqb n 0) 𝟘 (val q.h)) & nonneg (cond (eqb n 2) 𝟘 (val q.k))) (reify atom) unfold follows in tt
+
+none_or : (b : Bool) (x : ℚ) → size (cond b 𝟘 x) ≤ size x
+none_or true x = lin (zero_size & nonneg x) (reify atom) unfold follows in tt
+none_or false x = O.≤_refl ℚ_algebra _
+
+pub all_top : (q : level-Row) (sum : Pair) (n : ℕ) → Words-fit q → Within 120 sum → all-of q sum n ≤ power 203
+all_top q sum n (P, Z, (H, _), (K, _), _) (_, S) =
+    lin (S & (sizes_bound P).1 & (sizes_bound Z).1 & (sizes_bound H).1 & (sizes_bound K).1 & none_or (eqb n 0) (val q.h) & none_or (eqb n 2) (val q.k)) (reify atom) unfold follows in tt
 
 -- What is left of the time, with the holds that the row names.
 pub left_hold : (q : level-Row) (sum two twice rest held left : Pair) (by h0 k0 : Float) → val by ≡ nat 2 → Words-fit q → Within 120 sum
     → IsSum q.p q.z two → Scaled two by twice → SumNear (exact sum) (neg (exact twice)) rest
     → size (val h0) ≤ size (val q.h) → size (val k0) ≤ size (val q.k) → IsSum h0 k0 held → SumNear (exact rest) (neg (exact held)) left
-    → Hold (exact sum - nat 2 * (val q.p + val q.z) - (val h0 + val k0)) (all-of q sum) left
+    → Hold (exact sum - nat 2 * (val q.p + val q.z) - (val h0 + val k0)) (all-with q sum (val h0) (val k0)) left
 left_hold q sum two twice rest held left by h0 k0 two-is W S sum-is scaled rn hl kl held-is ln =
-    let (P, Z, _, _, _) = W in
+    let (P, Z, (H, _), (K, _), _) = W in
     let turned : (x y r : ℚ) → size (r - (x + neg y)) ≤ part 100 * (size x + size (neg y)) → size (r - (x - y)) ≤ part 100 * (size x + size y) =
         λ x y r near. lin (near & neg_is y & ap size {x = r - (x + neg y)} {y = r - (x - y)} (ring (reify atom) unfold alike in tt)) (reify atom) unfold follows in tt in
-    let (near, top) = left_near (exact sum) (val q.p) (val q.z) (val q.h) (val q.k) _ (exact twice) (exact rest) (exact held) (exact left) refl
-          (twice_ramps q.p q.z two twice by two-is P Z sum-is scaled) (turned _ _ _ rn.1) (val h0) (val k0) hl kl held-is.1 (turned _ _ _ ln.1) in
-    record { near = near; top = top; fits = (ln.0, lin (top & all_top q sum W S) (reify atom) unfold follows in tt) }
+    let (near, top) = left_near (exact sum) (val q.p) (val q.z) (val h0) (val k0) _ (exact twice) (exact rest) (exact held) (exact left) refl
+          (twice_ramps q.p q.z two twice by two-is P Z sum-is scaled) (turned _ _ _ rn.1) (val h0) (val k0) (O.≤_refl ℚ_algebra _) (O.≤_refl ℚ_algebra _) held-is.1 (turned _ _ _ ln.1) in
+    record { near = near; top = top; fits = (ln.0, lin (top & hl & kl & S.1 & (sizes_bound P).1 & (sizes_bound Z).1 & (sizes_bound H).1 & (sizes_bound K).1) (reify atom) unfold follows in tt) }
 
 -- A hold that the row names itself.
-pub own_hold : (q : level-Row) (sum : Pair) (x : Float) → Words-fit q → Within 120 sum → Sizes x → Word x → size (val x) ≤ all-of q sum → Hold (val x) (all-of q sum) (x, bits 0)
-own_hold q sum x W S (X, _) X' le =
+pub own_hold : (q : level-Row) (sum : Pair) (n : ℕ) (x : Float) → Words-fit q → Within 120 sum → Sizes x → Word x → size (val x) ≤ all-of q sum n → Hold (val x) (all-of q sum n) (x, bits 0)
+own_hold q sum n x W S (X, _) X' le =
     let (N, is) = lone x X X' in
     let zero : size (exact (x, bits 0) - val x) ≤ 𝟘 = both _ _ (lin is (reify atom) unfold follows in tt) (lin is (reify atom) unfold follows in tt) in
-    record { near = lin (zero & all_pos q sum) (reify atom) unfold follows in tt; top = lin (ap size is & le & all_pos q sum) (reify atom) unfold follows in tt;
-      fits = (N, lin (ap size is & le & all_top q sum W S) (reify atom) unfold follows in tt) }
+    record { near = lin (zero & all_pos q sum n) (reify atom) unfold follows in tt; top = lin (ap size is & le & all_pos q sum n) (reify atom) unfold follows in tt;
+      fits = (N, lin (ap size is & le & all_top q sum n W S) (reify atom) unfold follows in tt) }
 
 -- The hold of one half: what is left, or the row's.
-pub chosen_hold : (H L all : ℚ) (n i : ℕ) (h left own : Pair) → Hold L all left → Hold H all own → ((n ≡ i) × (h ≡ left)) ⊎ (¬ (n ≡ i) × (h ≡ own)) → Hold (cond (eqb n i) L H) all h
+pub chosen_hold : (H L all : ℚ) (n i : ℕ) (h left own : Pair) → Hold L all left → (¬ (n ≡ i) → Hold H all own) → ((n ≡ i) × (h ≡ left)) ⊎ (¬ (n ≡ i) × (h ≡ own)) → Hold (cond (eqb n i) L H) all h
 chosen_hold H L all n i h left own LL OO (inl (is, same)) =
     subst (λ b. Hold (cond b L H) all h) (sym (ap (λ m. eqb m i) is ∙ self i)) (subst (Hold L all) (sym same) LL)
   where
     self : (m : ℕ) → eqb m m ≡ true
     self m = grind_qf
 chosen_hold H L all n i h left own LL OO (inr (other, same)) =
-    subst (λ b. Hold (cond b L H) all h) (sym (unlike n i other)) (subst (Hold H all) (sym same) OO)
+    subst (λ b. Hold (cond b L H) all h) (sym (unlike n i other)) (subst (Hold H all) (sym same) (OO other))
 
 two_is : val (bits 4611686018427387904) ≡ nat 2
 two_is = ≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
@@ -256,28 +263,30 @@ Rest-of q sum n = exact sum - nat 2 * (val q.p + val q.z) - (cond (eqb n 0) 𝟘
 rest_hold : (q : level-Row) (sum two twice rest held left : Pair) (h0 k0 : Float) (n : ℕ) → Words-fit q → Within 120 sum
     → IsSum q.p q.z two → Scaled two (bits 4611686018427387904) twice → SumNear (exact sum) (neg (exact twice)) rest
     → ((n ≡ 0) × (h0 ≡ bits 0)) ⊎ (¬ (n ≡ 0) × (h0 ≡ q.h)) → ((n ≡ 2) × (k0 ≡ bits 0)) ⊎ (¬ (n ≡ 2) × (k0 ≡ q.k))
-    → IsSum h0 k0 held → SumNear (exact rest) (neg (exact held)) left → Hold (Rest-of q sum n) (all-of q sum) left
+    → IsSum h0 k0 held → SumNear (exact rest) (neg (exact held)) left → Hold (Rest-of q sum n) (all-of q sum n) left
 rest_hold q sum two twice rest held left h0 k0 n W S sum-is scaled rn hc kc held-is ln =
     let (_, _, (H, _), (K, _), _) = W in
     let (h-is, (_, hl)) = picked q.h h0 n 0 H hc in
     let (k-is, (_, kl)) = picked q.k k0 n 2 K kc in
-    subst (λ y. Hold (exact sum - nat 2 * (val q.p + val q.z) - (y + cond (eqb n 2) 𝟘 (val q.k))) (all-of q sum) left) h-is
-      (subst (λ y. Hold (exact sum - nat 2 * (val q.p + val q.z) - (val h0 + y)) (all-of q sum) left) k-is
+    subst (λ y. Hold (exact sum - nat 2 * (val q.p + val q.z) - (y + cond (eqb n 2) 𝟘 (val q.k))) (all-with q sum y (cond (eqb n 2) 𝟘 (val q.k))) left) h-is
+      (subst (λ y. Hold (exact sum - nat 2 * (val q.p + val q.z) - (val h0 + y)) (all-with q sum (val h0) y) left) k-is
         (left_hold q sum two twice rest held left _ h0 k0 two_is W S sum-is scaled rn hl kl held-is ln))
 
-h_hold : (q : level-Row) (sum left h : Pair) (n : ℕ) → Words-fit q → Within 120 sum → Word q.h → Hold (Rest-of q sum n) (all-of q sum) left
-    → ((n ≡ 0) × (h ≡ left)) ⊎ (¬ (n ≡ 0) × (h ≡ (q.h, bits 0))) → Hold (cond (eqb n 0) (Rest-of q sum n) (val q.h)) (all-of q sum) h
+h_hold : (q : level-Row) (sum left h : Pair) (n : ℕ) → Words-fit q → Within 120 sum → Word q.h → Hold (Rest-of q sum n) (all-of q sum n) left
+    → ((n ≡ 0) × (h ≡ left)) ⊎ (¬ (n ≡ 0) × (h ≡ (q.h, bits 0))) → Hold (cond (eqb n 0) (Rest-of q sum n) (val q.h)) (all-of q sum n) h
 h_hold q sum left h n W S HW LL way =
     let (_, _, (H, _), _, _) = W in
-    chosen_hold (val q.h) (Rest-of q sum n) (all-of q sum) n 0 h left (q.h, bits 0) LL
-      (own_hold q sum q.h W S H HW (lin (nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (val q.k)) (reify atom) unfold follows in tt)) way
+    chosen_hold (val q.h) (Rest-of q sum n) (all-of q sum n) n 0 h left (q.h, bits 0) LL
+      (λ other. own_hold q sum n q.h W S H HW (lin (nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (cond (eqb n 2) 𝟘 (val q.k))
+        & ap (λ b. size (cond b 𝟘 (val q.h))) (unlike n 0 other)) (reify atom) unfold follows in tt)) way
 
-k_hold : (q : level-Row) (sum left h : Pair) (n : ℕ) → Words-fit q → Within 120 sum → Word q.k → Hold (Rest-of q sum n) (all-of q sum) left
-    → ((n ≡ 2) × (h ≡ left)) ⊎ (¬ (n ≡ 2) × (h ≡ (q.k, bits 0))) → Hold (cond (eqb n 2) (Rest-of q sum n) (val q.k)) (all-of q sum) h
+k_hold : (q : level-Row) (sum left h : Pair) (n : ℕ) → Words-fit q → Within 120 sum → Word q.k → Hold (Rest-of q sum n) (all-of q sum n) left
+    → ((n ≡ 2) × (h ≡ left)) ⊎ (¬ (n ≡ 2) × (h ≡ (q.k, bits 0))) → Hold (cond (eqb n 2) (Rest-of q sum n) (val q.k)) (all-of q sum n) h
 k_hold q sum left h n W S KW LL way =
     let (_, _, _, (K, _), _) = W in
-    chosen_hold (val q.k) (Rest-of q sum n) (all-of q sum) n 2 h left (q.k, bits 0) LL
-      (own_hold q sum q.k W S K KW (lin (nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (val q.h)) (reify atom) unfold follows in tt)) way
+    chosen_hold (val q.k) (Rest-of q sum n) (all-of q sum n) n 2 h left (q.k, bits 0) LL
+      (λ other. own_hold q sum n q.k W S K KW (lin (nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (cond (eqb n 0) 𝟘 (val q.h))
+        & ap (λ b. size (cond b 𝟘 (val q.k))) (unlike n 2 other)) (reify atom) unfold follows in tt)) way
 
 pub group_check-halves-two_sum-requires {𝓁} : group_check-halves-two_sum-requires-goal {𝓁}
 group_check-halves-two_sum-requires k =
@@ -389,7 +398,7 @@ Halved-at e q sum x n =
     let L = Rest-of q sum n in
     let h = cond (eqb n 0) L (val q.h) in
     let k = cond (eqb n 2) L (val q.k) in
-    let all = all-of q sum in
+    let all = all-of q sum n in
     Halves-fit x
     × (size (exact x.first - (nat 2 * val q.p + h)) ≤ part 95 * all) × (size (exact x.last - (nat 2 * val q.z + k)) ≤ part 95 * all)
     × (size (exact x.cruise - cond (eqb n 1) L 𝟘) ≤ part 95 * all)
@@ -431,8 +440,8 @@ group_check-halves-returns-clause-halves k =
     let q = k.args.q.now in
     let sum = k.args.sum in
     let n = k.if-back-h.kind in
-    let all = all-of q sum in
-    let a0 = all_pos q sum in
+    let all = all-of q sum n in
+    let a0 = all_pos q sum n in
     let ((EL, ER, _), (P, Z, (H, _), (K, _), (C, _)), S) = k.requires in
     let LL = rest_hold k.args.q.now k.args.sum _ _ _ _ _ _ _ k.if-back-h.kind k.requires.1 k.requires.2 k.two_sum.ensures.sum k.scale.ensures.near k.subtract-rest.ensures.near
       (elim k.if-kind-eq0.branch [ inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ])
@@ -440,8 +449,8 @@ group_check-halves-returns-clause-halves k =
       k.two_sum-2.ensures.sum k.subtract-left.ensures.near in
     let HH = h_hold k.args.q.now k.args.sum _ _ k.if-back-h.kind k.requires.1 k.requires.2 k.ranges.q-h.0 LL (elim k.if-kind-eq0-2.branch [ inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
     let KK = k_hold k.args.q.now k.args.sum _ _ k.if-back-h.kind k.requires.1 k.requires.2 k.ranges.q-k.0 LL (elim k.if-kind-eq2-2.branch [ inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
-    let CC = chosen_hold 𝟘 (Rest-of q sum n) all n 1 _ _ _ LL (nothing all a0) (elim k.if-kind-eq1.branch [ inl way ↦ inl (way.if-kind-eq1.is, way.value-is) | inr way ↦ inr (way.if-kind-eq1.is, way.value-is) ]) in
-    let above = nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (val q.h) & nonneg (val q.k) in
+    let CC = chosen_hold 𝟘 (Rest-of q sum n) all n 1 _ _ _ LL (λ _. nothing all a0) (elim k.if-kind-eq1.branch [ inl way ↦ inl (way.if-kind-eq1.is, way.value-is) | inr way ↦ inr (way.if-kind-eq1.is, way.value-is) ]) in
+    let above = nonneg (exact sum) & nonneg (val q.p) & nonneg (val q.z) & nonneg (cond (eqb n 0) 𝟘 (val q.h)) & nonneg (cond (eqb n 2) 𝟘 (val q.k)) in
     let up = one_half e.l _ _ _ _ _ _ q.p _ all EL P a0 (lin above (reify atom) unfold follows in tt) HH k.two_sum-3.ensures.sum k.add.ensures.near k.plus.ensures.near k.times.ensures.near k.add-3.ensures.near in
     let down = one_half e.r _ _ _ _ _ _ q.z _ all ER Z a0 (lin above (reify atom) unfold follows in tt) KK k.two_sum-4.ensures.sum k.add-2.ensures.near k.plus-2.ensures.near k.times-2.ensures.near k.add-4.ensures.near in
     let same : n ≡ own-kind k.args.back q = kind_same k.args.back q k.kind-kind.result n H.0 K.0 (k.kind-kind.ensures.kind (P.0, Z.0, H.0, K.0, C.0))
