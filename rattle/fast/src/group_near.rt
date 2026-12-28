@@ -9,7 +9,7 @@ use pairs::pair::{add, exactly, multiply, subtract};
 
 use crate::group::{apart_at, spanned, whole_at};
 use crate::group_answer::{gentle, need, settle, settled};
-use crate::group_check::{Move, around, fair, halves, lasting, misses, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
+use crate::group_check::{Move, around, fair, halves, lasting, misses, one_ramp, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::near::{pulse, taken};
 use crate::one_answer::{closer, guess, length, words};
@@ -133,6 +133,11 @@ fn polished(e: &Exact, v: &View, q: &Row, whole: bool) -> Row {
     r
 }
 
+/// Whether the words are those of the single ramp.
+fn ramps(v: &View, q: &Row) -> bool {
+    (q.p == v.b) & (q.z == -v.f) & (q.h == 0.0) & (q.k == 0.0) & (q.c == 0.0)
+}
+
 impl Firsts {
     /// The row, and the same after one step and two.
     fn all(&mut self, e: &Exact, v: &View, row: Row, whole: bool, time: Option<Pair>) {
@@ -149,7 +154,10 @@ impl Firsts {
 
     fn take(&mut self, v: &View, row: Row, time: Option<Pair>) {
         let row = Row { p: max(row.p, v.b), z: max(row.z, -v.f), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
-        let time = over(&self.s, v, time.unwrap_or(taken(&row)));
+        let time = match one_ramp(&self.s, v) {
+            Some(t) if ramps(v, &row) => t,
+            _ => over(&self.s, v, time.unwrap_or(taken(&row))),
+        };
         if fair(time) && self.n < EACH {
             self.all[self.n] = First { v: *v, row, time };
             self.n += 1;
@@ -219,7 +227,7 @@ fn arrives(f: &Firsts, time: f64) -> Option<Move> {
     for i in 0..f.n {
         let x = &f.all[i];
         if (x.time - time).abs() <= 1e-14 * time {
-            let r = turned(x.v.back, &settled(&x.v, span, &x.row));
+            let r = turned(x.v.back, &if ramps(&x.v, &x.row) { x.row } else { settled(&x.v, span, &x.row) });
             let cap = max(max(r.p, r.z), max(s.a0.abs(), s.af.abs()));
             let q = Move { time, cap, mix: if x.v.down { 0.0 } else { 1.0 }, low: r, high: r, apart: 0, kinds: 2 };
             if strays_alone(s, &x.v, time, span, &q) == 0 {
