@@ -824,6 +824,21 @@ in binary64, and the proofs bound the rounding. For the cube root, `position_jer
 scaling `D/(2J)` could be rounded to 0 for the smallest distances, and the joint would not move. Exact arithmetic
 decides only what is too close to tell, such as whether a move takes more than 7000 s.
 
+**A sample without a jerk limit is mostly found without exact numbers.** Each number on the way from the start of the
+motion to the state is held as the sum of two binary64 numbers, with a proved bound on what that sum is off by: about
+`2⁻⁸⁸` of the size of its terms and `2⁻¹⁷⁰`. If every number within the bound rounds toward zero to the same word, that
+is the word of the exact one. The test for that never says yes wrongly, but it can miss some cases. It is sure to say
+yes if the first number is from `2⁻¹⁰⁰⁰` to below `2¹⁰⁰⁰` in size and the bound is less than the size of the second, or
+if the first is below `2¹⁰⁰⁰` in size and the bound and the second are both 0. Where the exact number is itself a
+binary64 number, those a little nearer to 0 round to the word before it, however small the bound is. So a second pass
+over the same steps looks at each one for what it loses. Where it finds that nothing was lost, the sum is exact, and the
+bound is 0. It may miss that: products of two floats other than 0 count as lost up to `2⁻⁹⁶⁰`, even if they are exact,
+and so does half of a product if the factor that is halved has no half, such as `2⁻¹⁰⁷⁴`. Then the bound stays. Where
+this does not tell either, the state is searched on enclosures, as with a jerk limit, and only where those cannot tell
+is it computed with exact numbers. The same bound decides whether a time lies before the end of the braking. The proof
+is in [`Quick.antt`](../rattle/motion/proofs/Quick.antt), and holds for the scale 1, for motions whose words `p0` to
+`w2` are up to `2¹⁰⁰` in size, and for times from 0 to `2¹⁰⁰` but not −0.0; all else starts with the enclosures.
+
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at
 least `10⁻⁹ s`.

@@ -1,0 +1,494 @@
+-- The flag of a watched pair: src/watched.rt.
+from RattleGenerated.Prelude use ThisTarget
+mod Watched ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌, ℕ
+use Prim.Native.Nat as N
+from Rattle.pairs.crate.needs use
+    watched-allowance-returns-clause-most-goal, watched-allowance-returns-clause-none-goal, watched-reach-returns-clause-size-goal,
+    watched-difference_of-returns-clause-number-goal, watched-difference_of-two_sum-requires-goal, watched-negated-returns-clause-number-goal,
+    watched-half_times-is_half-requires-goal, watched-half_times-is_product-requires-goal, watched-half_times-returns-clause-near-goal, watched-half_times-returns-clause-sure-goal,
+    watched-half_times-times-at-requires-goal, watched-is_half-returns-clause-exact-goal, watched-is_half-two_sum-back-requires-goal, watched-is_product-returns-clause-exact-goal, watched-is_product-two_prod-p-requires-goal,
+    watched-is_product-two_prod-q-requires-goal, watched-is_product-two_sum-r-requires-goal, watched-is_product-two_sum-w-requires-goal,
+    watched-is_product-whole-else-not-whole-requires-goal, watched-is_product-whole-requires-goal, watched-is_sum-returns-clause-exact-goal,
+    watched-is_sum-two_sum-r-requires-goal, watched-is_sum-two_sum-s-requires-goal, watched-is_sum-two_sum-t-requires-goal,
+    watched-is_sum-two_sum-w-requires-goal, watched-multiply-is_product-requires-goal, watched-multiply-is_product-then-low-eq0-requires-goal,
+    watched-multiply-returns-clause-sure-goal, watched-whole-returns-clause-lossless-goal
+from Rattle.pairs.crate.proofs.Floats use Gives, Word, added, fl64, multiplied
+from Rattle.pairs.crate.proofs.Multiply use product_size
+from Rattle.pairs.crate.proofs.Parts use Part, opened, stays, upto
+from Rattle.pairs.crate.proofs.Sizes use both, eta, fl_zero, off, off_units, sizes, times, u, units, units_sum
+from Rattle.pairs.crate.proofs.Sums use low_part, triangle
+from Rattle.pairs.specs use HasProduct, IsProduct, IsSum, Lossless, Normal, Pair, Upto, Within, exact, part, power
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, of_bits
+from RattleFloats.Proofs.Compare use eq_iff, lt_iff
+from RattleFloats.Proofs.ErrorFree use Good, Good-neg, Held-val
+from RattleFloats.Proofs.Exact use //_same
+from RattleFloats.Proofs.FloatOps use abs_val, val-zero
+from RattleFloats.Proofs.Patterns use of_bits_power
+from RattleFloats.Proofs.Results use fl_doubled
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, least_normal, val
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec, ≤_trans
+use reals.Solver.Order as O
+from std.Bool use false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+no : {A : Type 0} {b : _} → b ≡ false → b ≡ true → A
+no off on = absurd (false≢true (sym off ∙ on))
+
+equal : {a b : Float} → IsFinite a → IsFinite b → F.eq a b ≡ true → val a ≡ val b
+equal A B is = (eq_iff _ _ A B).0 (subst T (sym is) tt)
+
+nothing : {a : Float} → IsFinite a → F.eq a (of_bits binary64 0) ≡ true → val a ≡ 𝟘
+nothing {a} A is = equal {b = of_bits binary64 0} A tt is ∙ val-zero _ _
+
+-- What a sum of two floats leaves in a pair, by the sizes of the two.
+record Sum (n : ℕ) (a b h l : Float) : Type 0 where
+  high : IsFinite h
+  low : IsFinite l
+  whole : val h + val l ≡ val a + val b
+  high_most : abs (val h) ≤ power n
+  low_most : abs (val l) ≤ u * power n
+
+sum : (n : ℕ) (a b h l : Float) (p : Pair) → p ≡ (h, l) → Word h → Word l → IsSum a b p → abs (val a + val b) ≤ power n
+    → Sum n a b h l
+sum n a b h l p is H L given most =
+    let ((hf, lf, value), whole) = subst (IsSum a b) is given in
+    let small = low_part _ _ (units_sum h l (hf, H) (lf, L)) value in
+    record {
+      high = hf; low = lf; whole = whole;
+      high_most = stays n h _ (value ∙ ap fl64 whole) most;
+      low_most = lin (small & ap abs whole & most) (reify atom) unfold follows in tt;
+    }
+
+low_size : (n : ℕ) (h l : Float) → Part n h l → abs (val l) ≤ u * power n
+low_size n h l x = lin (x.small & x.whole) (reify atom) unfold follows in tt
+
+-- The pair at has the floats of a sum r.
+same : (r at : Pair) (rh rl ah al : Float) (whole : ℚ) → r ≡ (rh, rl) → at ≡ (ah, al) → IsFinite rh → IsFinite rl → Normal at
+    → F.eq rh ah ≡ true → F.eq rl al ≡ true → val rh + val rl ≡ whole → exact at ≡ whole
+same r at rh rl ah al whole r_is at_is H L normal high low is =
+    let (AH, AL, _) = subst Normal at_is normal in
+    ap exact at_is ∙ lin (equal H AH high & equal L AL low & is) (reify atom) unfold follows in tt
+
+-- ---- Sums
+
+record Added (xh xl yh yl sh sl th tl : Float) : Type 0 where
+  s : Sum 999 xh yh sh sl
+  t : Sum 999 xl yl th tl
+  inner : abs (val sl + val th) ≤ power 999 + power 999
+
+adds : (xh xl yh yl sh sl th tl : Float) (S K : Pair) → Part 998 xh xl → Part 998 yh yl
+    → S ≡ (sh, sl) → K ≡ (th, tl) → Word sh → Word sl → Word th → Word tl → IsSum xh yh S → IsSum xl yl K
+    → Added xh xl yh yl sh sl th tl
+adds xh xl yh yl sh sl th tl S K x y s_is t_is s1 s2 t1 t2 s_sum t_sum =
+    let s = sum 999 xh yh sh sl S s_is s1 s2 s_sum
+        (lin (triangle (val xh) (val yh) & x.most & y.most) (reify atom) unfold follows in tt) in
+    let t = sum 999 xl yl th tl K t_is t1 t2 t_sum
+        (lin (triangle (val xl) (val yl) & low_size _ _ _ x & low_size _ _ _ y) (reify atom) unfold follows in tt) in
+    record {
+      s = s; t = t;
+      inner = lin (triangle (val sl) (val th) & s.low_most & t.high_most) (reify atom) unfold follows in tt;
+    }
+
+wide : power 998 ≤ power 1000
+wide = lin tt (reify atom) unfold follows in tt
+
+pub watched-is_sum-two_sum-s-requires {𝓁} : watched-is_sum-two_sum-s-requires-goal {𝓁}
+watched-is_sum-two_sum-s-requires k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    (upto 998 _ _ wide x, upto 998 _ _ wide y)
+
+pub watched-is_sum-two_sum-t-requires {𝓁} : watched-is_sum-two_sum-t-requires-goal {𝓁}
+watched-is_sum-two_sum-t-requires k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    ((x.low.0, lin (low_size _ _ _ x) (reify atom) unfold follows in tt), (y.low.0, lin (low_size _ _ _ y) (reify atom) unfold follows in tt))
+
+pub watched-is_sum-two_sum-w-requires {𝓁} : watched-is_sum-two_sum-w-requires-goal {𝓁}
+watched-is_sum-two_sum-w-requires k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    let it = adds _ _ _ _ _ _ _ _ _ _ x y k.fields_of-s.is k.fields_of-t.is k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0
+        k.ranges-fields_of-t.t-high.0 k.ranges-fields_of-t.t-low.0 k.two_sum-s.ensures.sum k.two_sum-t.ensures.sum in
+    ((it.s.low, lin it.s.low_most (reify atom) unfold follows in tt), (it.t.high, lin it.t.high_most (reify atom) unfold follows in tt))
+
+pub watched-is_sum-two_sum-r-requires {𝓁} : watched-is_sum-two_sum-r-requires-goal {𝓁}
+watched-is_sum-two_sum-r-requires k =
+    let x = opened 998 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let y = opened 998 _ _ _ k.fields_of-y.is k.ranges-fields_of-y.y-high.0 k.ranges-fields_of-y.y-low.0 k.requires.1 in
+    let it = adds _ _ _ _ _ _ _ _ _ _ x y k.fields_of-s.is k.fields_of-t.is k.ranges-fields_of-s.s-high.0 k.ranges-fields_of-s.s-low.0
+        k.ranges-fields_of-t.t-high.0 k.ranges-fields_of-t.t-low.0 k.two_sum-s.ensures.sum k.two_sum-t.ensures.sum in
+    let w = sum 1000 _ _ _ _ _ k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 k.two_sum-w.ensures.sum
+        (lin it.inner (reify atom) unfold follows in tt) in
+    ((it.s.high, lin it.s.high_most (reify atom) unfold follows in tt), (w.high, w.high_most))
+
+pub watched-is_sum-returns-clause-exact {𝓁} : watched-is_sum-returns-clause-exact-goal {𝓁}
+watched-is_sum-returns-clause-exact k on = elim k.after-if-low-eq0.branch [
+  | inr way ↦ no way.value-is on
+  | inl way ↦
+      let (_, s) = subst (IsSum _ _) k.fields_of-s.is k.two_sum-s.ensures.sum in
+      let ((_, TL, _), t) = subst (IsSum _ _) k.fields_of-t.is k.two_sum-t.ensures.sum in
+      let ((_, WL, _), w) = subst (IsSum _ _) k.fields_of-w.is k.two_sum-w.ensures.sum in
+      let ((RH, RL, _), r) = subst (IsSum _ _) way.fields_of-r.is k.two_sum-r.ensures.sum in
+      rw (k.fields_of-x.is, k.fields_of-y.is)
+        (same _ _ _ _ _ _ _ way.fields_of-r.is way.fields_of-at.is RH RL k.requires.2 way.if-high-high.is way.if-low-low.is
+          (lin (r & w & t & s & nothing TL way.if-low-eq0.is & nothing WL way.if-low-eq0-then-low-eq0.is) (reify atom) unfold follows in tt))
+]
+
+-- ---- Products
+
+least : Float
+least = of_bits binary64 (N.◌*◌ 63 (2 ^ 52))
+
+least_is : part 960 ≤ val least
+unfolding least
+least_is = lin ((of_bits_power 63 omega omega).1 ∙ //_same _ _ 1 (2 ^ 960) (pow_pos 1023) (pow_pos 960) omega) (reify atom) unfold follows in tt
+
+least_finite : IsFinite least
+unfolding least
+least_finite = (of_bits_power 63 omega omega).0.0
+
+wider : power 1000 ≤ nat (2 ^ 1020)
+wider = lin tt (reify atom) unfold follows in tt
+
+zero_left : (x y : ℚ) → x ≡ 𝟘 → x * y ≡ 𝟘
+zero_left x y is = lin (multiple y is) (reify atom) unfold follows in tt
+
+zero_right : (x y : ℚ) → y ≡ 𝟘 → x * y ≡ 𝟘
+zero_right x y is = lin (multiple x is) (reify atom) unfold follows in tt
+
+pub watched-whole-returns-clause-lossless {𝓁} : watched-whole-returns-clause-lossless-goal {𝓁}
+unfolding least
+watched-whole-returns-clause-lossless k on = elim k.after-if-a-eq0.branch [
+  | inr way ↦ no way.value-is on
+  | inl way ↦ elim way.after-if-a-eq0-2.branch [
+      | inl zero ↦ elim zero.after-if-a-eq0-3.branch [
+          | inl a ↦ inl (zero_left _ _ (nothing k.requires.0 a.if-a-eq0.is))
+          | inr b ↦ inl (zero_right _ _ (nothing k.requires.1 b.if-b-eq0.is))
+        ]
+      | inr some ↦
+          let (P, value) = multiplied k.args.a k.args.b (k.requires.0, k.ranges.a.0) (k.requires.1, k.ranges.b.0) some.mul.result
+              some.mul.ensures.value (≤_trans _ _ _ k.requires.2 wider) in
+          let size = abs_val some.mul.result P.0 in
+          let is : val some.abs.result ≡ abs (val some.mul.result) = ap val some.abs.ensures.value ∙ size.1 in
+          let more = (lt_iff least some.abs.result least_finite (subst IsFinite (sym some.abs.ensures.value) size.0)).0
+              (subst T (sym some.if-abs-gt.is) tt) in
+          let ab = val k.args.a * val k.args.b in
+          let split = triangle (fl64 ab - ab) ab in
+          let back : fl64 ab - ab + ab ≡ fl64 ab = ring (reify atom) unfold alike in tt in
+          inr (lin (more & least_is & is & ap abs value & ap abs back & split & off ab) (reify atom) unfold follows in tt)
+    ]
+]
+
+-- Both products of a pair and a float are far from overflow.
+made : (h y : Float) → Good h → Good y → abs (val h) ≤ power 490 → abs (val y) ≤ power 490 → HasProduct h y
+made h y H Y p q = (H.0, Y.0, lin (product_size _ _ p q) (reify atom) unfold follows in tt)
+
+low_490 : (h l : Float) → Part 490 h l → abs (val l) ≤ power 490
+low_490 h l x = lin (x.small & x.whole) (reify atom) unfold follows in tt
+
+pub watched-is_product-whole-requires {𝓁} : watched-is_product-whole-requires-goal {𝓁}
+watched-is_product-whole-requires k =
+    let x = opened 490 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    made _ _ x.high (k.requires.1.0, k.ranges.y.0) x.most k.requires.1.1
+
+pub watched-is_product-whole-else-not-whole-requires {𝓁} : watched-is_product-whole-else-not-whole-requires-goal {𝓁}
+watched-is_product-whole-else-not-whole-requires k =
+    let x = opened 490 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    made _ _ x.low (k.requires.1.0, k.ranges.y.0) (low_490 _ _ x) k.requires.1.1
+
+pub watched-is_product-two_prod-p-requires {𝓁} : watched-is_product-two_prod-p-requires-goal {𝓁}
+watched-is_product-two_prod-p-requires k =
+    let x = opened 490 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    made _ _ x.high (k.requires.1.0, k.ranges.y.0) x.most k.requires.1.1
+
+pub watched-is_product-two_prod-q-requires {𝓁} : watched-is_product-two_prod-q-requires-goal {𝓁}
+watched-is_product-two_prod-q-requires k =
+    let x = opened 490 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    made _ _ x.low (k.requires.1.0, k.ranges.y.0) (low_490 _ _ x) k.requires.1.1
+
+-- The two floats of a product that loses nothing, as those of a sum.
+product : (n : ℕ) (a b h l : Float) (p : Pair) → p ≡ (h, l) → Word h → Word l → IsProduct a b p → Lossless a b
+    → abs (val a * val b) ≤ power n
+    → IsFinite h × IsFinite l × (val h + val l ≡ val a * val b) × (abs (val h) ≤ power n) × (abs (val l) ≤ u * power n)
+product n a b h l p is H L given lossless most =
+    let (_, _, _, _, exactly) = subst (IsProduct a b) is given in
+    let ((hf, lf, value), whole) = exactly lossless in
+    let small = low_part _ _ (units_sum h l (hf, H) (lf, L)) value in
+    (hf, lf, whole, stays n h _ (value ∙ ap fl64 whole) most, lin (small & ap abs whole & most) (reify atom) unfold follows in tt)
+
+pub watched-is_product-two_sum-w-requires {𝓁} : watched-is_product-two_sum-w-requires-goal {𝓁}
+watched-is_product-two_sum-w-requires k =
+    let x = opened 490 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let p = product 980 _ _ _ _ _ k.fields_of-p.is k.ranges-fields_of-p.p-high.0 k.ranges-fields_of-p.p-low.0 k.two_prod-p.ensures.product
+        (k.whole.ensures.lossless k.if-not-whole.is) (product_size _ _ x.most k.requires.1.1) in
+    let q = product 980 _ _ _ _ _ k.fields_of-q.is k.ranges-fields_of-q.q-high.0 k.ranges-fields_of-q.q-low.0 k.two_prod-q.ensures.product
+        (k.whole-else-not-whole.ensures.lossless k.if-not-whole-else-not-whole.is) (product_size _ _ (low_490 _ _ x) k.requires.1.1) in
+    ((p.1, lin p.4 (reify atom) unfold follows in tt), (q.0, lin q.3 (reify atom) unfold follows in tt))
+
+pub watched-is_product-two_sum-r-requires {𝓁} : watched-is_product-two_sum-r-requires-goal {𝓁}
+watched-is_product-two_sum-r-requires k =
+    let x = opened 490 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+    let p = product 980 _ _ _ _ _ k.fields_of-p.is k.ranges-fields_of-p.p-high.0 k.ranges-fields_of-p.p-low.0 k.two_prod-p.ensures.product
+        (k.whole.ensures.lossless k.if-not-whole.is) (product_size _ _ x.most k.requires.1.1) in
+    let q = product 980 _ _ _ _ _ k.fields_of-q.is k.ranges-fields_of-q.q-high.0 k.ranges-fields_of-q.q-low.0 k.two_prod-q.ensures.product
+        (k.whole-else-not-whole.ensures.lossless k.if-not-whole-else-not-whole.is) (product_size _ _ (low_490 _ _ x) k.requires.1.1) in
+    let w = sum 1000 _ _ _ _ _ k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 k.two_sum-w.ensures.sum
+        (lin (triangle (val k.fields_of-p.low) (val k.fields_of-q.high) & p.4 & q.3) (reify atom) unfold follows in tt) in
+    ((p.0, lin p.3 (reify atom) unfold follows in tt), (w.high, w.high_most))
+
+pub watched-is_product-returns-clause-exact {𝓁} : watched-is_product-returns-clause-exact-goal {𝓁}
+watched-is_product-returns-clause-exact k on = elim k.after-if-low-eq0.branch [
+  | inr way ↦ no way.value-is on
+  | inl way ↦
+      let x = opened 490 _ _ _ k.fields_of-x.is k.ranges-fields_of-x.x-high.0 k.ranges-fields_of-x.x-low.0 k.requires.0 in
+      let p = product 980 _ _ _ _ _ k.fields_of-p.is k.ranges-fields_of-p.p-high.0 k.ranges-fields_of-p.p-low.0 k.two_prod-p.ensures.product
+          (k.whole.ensures.lossless k.if-not-whole.is) (product_size _ _ x.most k.requires.1.1) in
+      let q = product 980 _ _ _ _ _ k.fields_of-q.is k.ranges-fields_of-q.q-high.0 k.ranges-fields_of-q.q-low.0 k.two_prod-q.ensures.product
+          (k.whole-else-not-whole.ensures.lossless k.if-not-whole-else-not-whole.is) (product_size _ _ (low_490 _ _ x) k.requires.1.1) in
+      let ((_, WL, _), w) = subst (IsSum _ _) k.fields_of-w.is k.two_sum-w.ensures.sum in
+      let ((RH, RL, _), r) = subst (IsSum _ _) way.fields_of-r.is k.two_sum-r.ensures.sum in
+      rw k.fields_of-x.is
+        (same _ _ _ _ _ _ _ way.fields_of-r.is way.fields_of-at.is RH RL k.requires.2 way.if-high-high.is way.if-low-low.is
+          (lin (r & w & p.2 & q.2 & nothing q.1 way.if-low-eq0.is & nothing WL way.if-low-eq0-then-low-eq0.is) (reify atom) unfold follows in tt))
+]
+
+pub watched-multiply-is_product-requires {𝓁} : watched-multiply-is_product-requires-goal {𝓁}
+watched-multiply-is_product-requires k =
+    let y = opened 490 _ _ _ k.fields_of-y-at.is k.ranges-fields_of-y-at.y-at-high.0 k.ranges-fields_of-y-at.y-at-low.0 k.requires.1 in
+    (k.requires.0, (y.high.0, y.most), k.multiply-at.ensures.near.0)
+
+pub watched-multiply-is_product-then-low-eq0-requires {𝓁} : watched-multiply-is_product-then-low-eq0-requires-goal {𝓁}
+watched-multiply-is_product-then-low-eq0-requires k =
+    let x = opened 490 _ _ _ k.fields_of-x-at.is k.ranges-fields_of-x-at.x-at-high.0 k.ranges-fields_of-x-at.x-at-low.0 k.requires.0 in
+    (k.requires.1, (x.high.0, x.most), k.multiply-at.ensures.near.0)
+
+-- A pair whose low float is 0 is its high float.
+alone : (p : Pair) (h l : Float) → p ≡ (h, l) → Normal p → F.eq l (of_bits binary64 0) ≡ true → val h ≡ exact p
+alone p h l is normal zero =
+    let (_, L, _) = subst Normal is normal in
+    lin (nothing L zero & ap exact is) (reify atom) unfold follows in tt
+
+pub watched-multiply-returns-clause-sure {𝓁} : watched-multiply-returns-clause-sure-goal {𝓁}
+watched-multiply-returns-clause-sure k on = elim k.after-if-sure.branch [
+  | inr way ↦ no way.kept-is on
+  | inl way ↦ (way.if-sure.is, way.if-sure-then-sure.is, elim way.after-if-low-eq0.branch [
+      | inl a ↦ a.is_product.ensures.exact a.if-is_product.is
+          ∙ ap (λ z. exact k.args.x.at * z) (alone _ _ _ k.fields_of-y-at.is k.requires.1.0 a.if-low-eq0.is)
+      | inr b ↦
+          let is = b.is_product-then-low-eq0.ensures.exact b.if-is_product-then-low-eq0.is in
+          let h = multiple (exact k.args.y.at) (alone _ _ _ k.fields_of-x-at.is k.requires.0.0 b.if-low-eq0-else-low-eq0.is) in
+          lin (is & h) (reify atom) unfold follows in tt
+    ])
+]
+
+-- ---- Half of a float
+
+halving : Float
+halving = of_bits binary64 (N.◌*◌ 1022 (2 ^ 52))
+
+halving_is : Good halving × (val halving ≡ 1 // 2)
+unfolding halving
+halving_is = let it = of_bits_power 1022 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) omega omega)
+
+halved : (a h : Float) → Good a → Gives h (val a * val halving) → (IsFinite h) × (abs (val h - part 1 * val a) ≤ part 1051)
+halved a h A H =
+    let q = val a * val halving in
+    let two : q + q ≡ val a = lin (multiple (val a) halving_is.1) (reify atom) unfold follows in tt in
+    (H.0.0, elim (≤_dec (part 1000) (abs (val a))) [
+      | inl large ↦
+          let whole : nat (2 ^ 1) * q ≡ val a = lin two (reify atom) unfold follows in tt in
+          let normal : least_normal binary64 ≤ abs q =
+            lin (O.abs-add ℚ_algebra q q & ap abs two & large) (reify atom) unfold follows in tt in
+          let is : val h - part 1 * val a ≡ 𝟘 =
+            lin (H.1 & fl_doubled binary64 1 q normal & ap fl64 whole & Held-val _ A & two) (reify atom) unfold follows in tt in
+          let none = O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra 𝟘) in
+          lin (ap abs is & none) (reify atom) unfold follows in tt
+      | inr small ↦
+          let is : val h - part 1 * val a ≡ fl64 q - q = lin (H.1 & two) (reify atom) unfold follows in tt in
+          let size : abs q ≤ part 1000 = both _ _
+              (lin (two & small & sizes (val a)) (reify atom) unfold follows in tt)
+              (lin (two & small & sizes (val a)) (reify atom) unfold follows in tt) in
+          lin (ap abs is & off q & size) (reify atom) unfold follows in tt
+    ])
+
+pub watched-is_half-two_sum-back-requires {𝓁} : watched-is_half-two_sum-back-requires-goal {𝓁}
+watched-is_half-two_sum-back-requires k = (k.requires.0, k.requires.0)
+
+pub watched-is_half-returns-clause-exact {𝓁} : watched-is_half-returns-clause-exact-goal {𝓁}
+watched-is_half-returns-clause-exact k on = elim k.after-if-low-eq0.branch [
+  | inr way ↦ no way.value-is on
+  | inl way ↦
+      let ((H, L, _), whole) = subst (IsSum _ _) k.fields_of-back.is k.two_sum-back.ensures.sum in
+      lin (whole & nothing L way.if-low-eq0.is & equal H k.requires.1 way.if-high-a.is) (reify atom) unfold follows in tt
+]
+
+half_most : (y h : ℚ) → abs y ≤ power 490 → abs (h - part 1 * y) ≤ part 1051 → abs h ≤ power 490
+half_most y h most near =
+    both _ _ (lin (most & near & sizes y & sizes (h - part 1 * y)) (reify atom) unfold follows in tt)
+      (lin (most & near & sizes y & sizes (h - part 1 * y)) (reify atom) unfold follows in tt)
+
+half : (y h : Float) → Upto 490 y → Word y → Word h
+    → F.canonicalize h ≡ F.mul binary64 (F.rounded binary64 y) (F.rounded binary64 (of_bits binary64 (N.◌*◌ 1022 (2 ^ 52))))
+    → Upto 490 h × (abs (val h - part 1 * val y) ≤ part 1051)
+unfolding halving
+half y h (Y, most) yw hw is =
+    let size : abs (val y * val halving) ≤ nat (2 ^ 1020) =
+      both _ _ (lin (multiple (val y) halving_is.1 & most & sizes (val y) & wider) (reify atom) unfold follows in tt)
+        (lin (multiple (val y) halving_is.1 & most & sizes (val y) & wider) (reify atom) unfold follows in tt) in
+    let (H, near) = halved y h (Y, yw) (multiplied y halving (Y, yw) halving_is.0 h is size) in
+    ((H, half_most _ _ most near), near)
+
+pub watched-half_times-times-at-requires {𝓁} : watched-half_times-times-at-requires-goal {𝓁}
+watched-half_times-times-at-requires k =
+    (k.requires.0, (half _ _ k.requires.1 k.ranges.y.0 k.mul-half.range.0 k.mul-half.ensures.value).0)
+
+pub watched-half_times-is_half-requires {𝓁} : watched-half_times-is_half-requires-goal {𝓁}
+watched-half_times-is_half-requires k =
+    let (H, most) = (half _ _ k.requires.1 k.ranges.y.0 k.mul-half.range.0 k.mul-half.ensures.value).0 in
+    ((H, lin most (reify atom) unfold follows in tt), k.requires.1.0)
+
+pub watched-half_times-is_product-requires {𝓁} : watched-half_times-is_product-requires-goal {𝓁}
+watched-half_times-is_product-requires k =
+    (k.requires.0, (half _ _ k.requires.1 k.ranges.y.0 k.mul-half.range.0 k.mul-half.ensures.value).0, k.times-at.ensures.near.0)
+
+half_near : (r x y h : ℚ) → abs (r - x * h) ≤ part 100 * abs (x * h) + part 1000 → abs (h - part 1 * y) ≤ part 1051
+    → abs (r - part 1 * (x * y)) ≤ part 100 * abs (x * y) + part 1000 + part 1050 * abs x
+half_near r x y h near off =
+    let gap : abs (x * (h - part 1 * y)) ≤ abs x * part 1051 =
+      times x (h - part 1 * y) (abs x) (part 1051) (O.≤_refl ℚ_algebra _) off in
+    let split = triangle (r - x * h) (x * (h - part 1 * y)) in
+    let is : r - x * h + x * (h - part 1 * y) ≡ r - part 1 * (x * y) = ring (reify atom) unfold alike in tt in
+    let split2 = triangle (part 1 * (x * y)) (x * (h - part 1 * y)) in
+    let is2 : part 1 * (x * y) + x * (h - part 1 * y) ≡ x * h = ring (reify atom) unfold alike in tt in
+    let scale : abs (part 1 * (x * y)) ≤ part 1 * abs (x * y) =
+      both _ _ (lin (sizes (x * y)) (reify atom) unfold follows in tt) (lin (sizes (x * y)) (reify atom) unfold follows in tt) in
+    lin (near & gap & split & ap abs is & split2 & ap abs is2 & scale & sizes x & sizes (x * y)) (reify atom) unfold follows in tt
+
+pub watched-half_times-returns-clause-near {𝓁} : watched-half_times-returns-clause-near-goal {𝓁}
+watched-half_times-returns-clause-near k =
+    (k.times-at.ensures.near.0, half_near _ _ _ _ k.times-at.ensures.near.1
+      (half _ _ k.requires.1 k.ranges.y.0 k.mul-half.range.0 k.mul-half.ensures.value).1)
+
+pub watched-half_times-returns-clause-sure {𝓁} : watched-half_times-returns-clause-sure-goal {𝓁}
+watched-half_times-returns-clause-sure k on = elim k.after-if-sure.branch [
+  | inr way ↦ no way.value-is on
+  | inl way ↦
+      let is = way.is_product.ensures.exact way.if-is_product.is in
+      let two = multiple (exact k.args.x.at) (way.is_half.ensures.exact way.if-is_half.is) in
+      (way.if-sure.is, lin (is & two) (reify atom) unfold follows in tt)
+]
+
+-- ---- Another sign
+
+pub watched-negated-returns-clause-number {𝓁} : watched-negated-returns-clause-number-goal {𝓁}
+watched-negated-returns-clause-number k = let (N, is) = Good-neg k.args.a (k.requires, k.ranges.a.0) in (N.0, is)
+
+pub watched-difference_of-two_sum-requires {𝓁} : watched-difference_of-two_sum-requires-goal {𝓁}
+watched-difference_of-two_sum-requires k =
+    let (N, is) = Good-neg k.args.b (k.requires.1.0, k.ranges.b.0) in
+    (k.requires.0, (N.0, rw (is, O.abs-neg ℚ_algebra (val k.args.b)) k.requires.1.1))
+
+pub watched-difference_of-returns-clause-number {𝓁} : watched-difference_of-returns-clause-number-goal {𝓁}
+watched-difference_of-returns-clause-number k =
+    let (N, is) = Good-neg k.args.b (k.requires.1.0, k.ranges.b.0) in
+    let (normal, whole) = k.two_sum.ensures.sum in
+    (normal, lin (whole & is) (reify atom) unfold follows in tt)
+
+-- ---- Sizes
+
+pub watched-reach-returns-clause-size {𝓁} : watched-reach-returns-clause-size-goal {𝓁}
+watched-reach-returns-clause-size k =
+    let ((A, a_most), (B, b_most), (T, t_most)) = k.requires in
+    let bt = val k.args.b * val k.args.t in
+    let product_most : abs bt ≤ power 400 * power 100 = times _ _ _ _ b_most t_most in
+    let (P, p_is) = multiplied _ _ (B, k.ranges.b.0) (T, k.ranges.t.0) _ k.mul.ensures.value
+        (lin product_most (reify atom) unfold follows in tt) in
+    let (a_finite, a_size) = abs_val k.args.a A in
+    let (p_finite, p_size) = abs_val k.mul.result P.0 in
+    let a_is : val k.abs.result ≡ abs (val k.args.a) = ap val k.abs.ensures.value ∙ a_size in
+    let p_abs : val k.abs-2.result ≡ abs (val k.mul.result) = ap val k.abs-2.ensures.value ∙ p_size in
+    let p_near = off bt in
+    let p_is_size : abs (val k.mul.result) ≡ abs (fl64 bt) = ap abs p_is in
+    let split = triangle (fl64 bt - bt) bt in
+    let back : fl64 bt - bt + bt ≡ fl64 bt = ring (reify atom) unfold alike in tt in
+    let split2 = triangle (fl64 bt) (neg (fl64 bt - bt)) in
+    let back2 : fl64 bt + neg (fl64 bt - bt) ≡ bt = ring (reify atom) unfold alike in tt in
+    let sum = val k.abs.result + val k.abs-2.result in
+    let up : abs (val k.mul.result) ≤ (nat 1 + u) * abs bt + eta =
+      lin (p_is_size & split & ap abs back & p_near) (reify atom) unfold follows in tt in
+    let down : abs bt ≤ abs (val k.mul.result) + u * abs bt + eta =
+      lin (p_is_size & split2 & ap abs back2 & p_near & O.abs-neg ℚ_algebra (fl64 bt - bt)) (reify atom) unfold follows in tt in
+    let nonneg : 𝟘 ≤ sum = lin (a_is & p_abs & sizes (val k.args.a) & sizes (val k.mul.result)) (reify atom) unfold follows in tt in
+    let sum_is = O.abs_of_nonneg ℚ_algebra sum nonneg in
+    let one : Good k.abs.result = (subst IsFinite (sym k.abs.ensures.value) a_finite, k.abs.range.0) in
+    let two : Good k.abs-2.result = (subst IsFinite (sym k.abs-2.ensures.value) p_finite, k.abs-2.range.0) in
+    let (S, s_is) = added _ _ one two _ k.add.ensures.value
+        (lin (sum_is & a_is & p_abs & a_most & up & product_most) (reify atom) unfold follows in tt) in
+    let error = off_units sum (units_sum _ _ one two) in
+    let whole : abs bt ≡ abs (val k.args.b) * abs (val k.args.t) = O.abs-mul ℚ_algebra _ _ in
+    (S.0,
+      (lin (s_is & sizes (fl64 sum - sum) & error & sum_is & nonneg) (reify atom) unfold follows in tt,
+      lin (s_is & sizes (fl64 sum - sum) & error & sum_is & a_is & p_abs & up & down & whole & sizes (val k.args.a) & sizes bt)
+        (reify atom) unfold follows in tt,
+      lin (s_is & sizes (fl64 sum - sum) & error & sum_is & a_is & p_abs & up & down & whole & sizes (val k.args.a) & sizes bt)
+        (reify atom) unfold follows in tt))
+
+pub watched-allowance-returns-clause-none {𝓁} : watched-allowance-returns-clause-none-goal {𝓁}
+watched-allowance-returns-clause-none k on = elim k.if-sure.branch [
+  | inl way ↦ ap val way.value-is ∙ val-zero _ _
+  | inr way ↦ no way.if-sure.is on
+]
+
+slope : Float
+slope = of_bits binary64 (N.◌*◌ 935 (2 ^ 52))
+
+slope_is : Good slope × (val slope ≡ part 88)
+unfolding slope
+slope_is = let it = of_bits_power 935 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 88) omega)
+
+floor : Float
+floor = of_bits binary64 (N.◌*◌ 853 (2 ^ 52))
+
+floor_is : Good floor × (val floor ≡ part 170)
+unfolding floor
+floor_is = let it = of_bits_power 853 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 170) omega)
+
+pub watched-allowance-returns-clause-most {𝓁} : watched-allowance-returns-clause-most-goal {𝓁}
+unfolding slope floor
+watched-allowance-returns-clause-most k = elim k.if-sure.branch [
+  | inl way ↦ (subst IsFinite (sym way.value-is) tt, λ off. no off way.if-sure.is)
+  | inr way ↦
+      let ((A, most), up) = k.requires in
+      let s = val k.args.size in
+      let is : abs s ≡ s = O.abs_of_nonneg ℚ_algebra s up in
+      let product : s * val slope ≡ part 88 * s = lin (multiple s slope_is.1) (reify atom) unfold follows in tt in
+      let p_size : abs (s * val slope) ≤ part 88 * s =
+        both _ _ (lin (product & up) (reify atom) unfold follows in tt) (lin (product & up) (reify atom) unfold follows in tt) in
+      let (P, p_is) = multiplied k.args.size slope (A, k.ranges.size.0) slope_is.0 way.mul.result way.mul.ensures.value
+          (lin (p_size & is & most) (reify atom) unfold follows in tt) in
+      let error = off (s * val slope) in
+      let p_near = sizes (fl64 (s * val slope) - s * val slope) in
+      let sum = val way.mul.result + val floor in
+      let low : part 88 * s * (nat 1 - u) + part 170 - eta ≤ sum =
+        lin (p_is & error & p_near & p_size & product & floor_is.1) (reify atom) unfold follows in tt in
+      let high : sum ≤ part 88 * s * (nat 1 + u) + part 170 + eta =
+        lin (p_is & error & p_near & p_size & product & floor_is.1) (reify atom) unfold follows in tt in
+      let nonneg : 𝟘 ≤ sum = lin (low & up) (reify atom) unfold follows in tt in
+      let sum_is = O.abs_of_nonneg ℚ_algebra sum nonneg in
+      let (S, s_is) = added way.mul.result floor P floor_is.0 way.add.result way.add.ensures.value
+          (lin (sum_is & high & is & most) (reify atom) unfold follows in tt) in
+      let error2 = off sum in
+      (subst IsFinite (sym way.value-is) S.0,
+        λ _.
+          (lin (ap val way.value-is & s_is & error2 & sizes (fl64 sum - sum) & sum_is & low & up) (reify atom) unfold follows in tt,
+            lin (ap val way.value-is & s_is & error2 & sizes (fl64 sum - sum) & sum_is & high & up) (reify atom) unfold follows in tt))
+]
