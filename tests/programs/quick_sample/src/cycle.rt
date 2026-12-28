@@ -11,7 +11,7 @@ use crate::four;
 use crate::kept::{Kept, NOTHING, Told, holds, read};
 use crate::own::value;
 use crate::numbers::Watched;
-use crate::{Move, at_rest, default_settings, kept_as, move_at};
+use crate::{Move, default_settings, kept_as, move_at, resting};
 
 /// `motion_input` of include/motion.h, and with the mode in the place of its padding `motion_joint`.
 #[derive(Copy, Clone, Drop)]
@@ -107,36 +107,29 @@ fn same(control: u32, current: &State, target: &State, limits: &Limits, now: &St
         & (speed | (limits.v_min == under.v_min)) & (limits.a_min == under.a_min)
 }
 
-/// The time of the cycle before, 0 for none, and the position that it gave.
-#[derive(Copy, Clone, Drop)]
-struct Last {
-    t: Pair,
-    p: f64,
-}
-
 // The answer at the time, from the phase that is kept or a new one, which is kept from then on.
 #[inline(always)]
-fn state(k: &mut Kept, m: &Move, t: Pair, last: Last) -> Option<Answer> {
+fn state(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
     if holds(k, t) {
         let x = read(k, t);
         if x.sure {
             return Some(answer(k, &x, t.high));
         }
     }
-    anew(k, m, t, last)
+    anew(k, m, t)
 }
 
 #[inline(never)]
-fn anew(k: &mut Kept, m: &Move, t: Pair, last: Last) -> Option<Answer> {
+fn anew(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
     if !holds(k, t) {
         renew(k, m, t);
     }
-    decided(k, m, t, last)
+    decided(k, m, t)
 }
 
 // From the phase that is kept, or without it.
 #[inline(never)]
-fn decided(k: &mut Kept, m: &Move, t: Pair, last: Last) -> Option<Answer> {
+fn decided(k: &mut Kept, m: &Move, t: Pair) -> Option<Answer> {
     let unknown = !holds(k, t);
     if unknown || (k.ended == 1 && !read(k, t).sure) {
         // Where the motion came to rest is often exactly a float, and a phase often lasts exactly 0: known only if nothing was lost.
@@ -146,8 +139,8 @@ fn decided(k: &mut Kept, m: &Move, t: Pair, last: Last) -> Option<Answer> {
             *k = fresh;
         }
         k.walks = walks;
-        if !(holds(k, t) && read(k, t).sure) && last.t.high > 0.0 {
-            settle(k, m, last);
+        if !(holds(k, t) && read(k, t).sure) {
+            settle(k, m, before(t));
         }
     }
     let x = read(k, t);
@@ -163,14 +156,14 @@ fn decided(k: &mut Kept, m: &Move, t: Pair, last: Last) -> Option<Answer> {
     Some(Answer { state: x.state, time: t.high, finished: x.ended as u32, new_calculation: 0, jerk: x.jerk })
 }
 
-// A motion that was at rest in the cycle before is where it was then, also where no bound tells that place from a float.
+// At rest a motion has one place for ever: the library's, where no bound tells it from a float.
 #[inline(never)]
-fn settle(k: &mut Kept, m: &Move, last: Last) {
-    let from = before(last.t);
-    k.walks += 1;
-    if at_rest(m, from) {
-        *k = Kept { from, until: 1e300, p: Pair { high: last.p, low: 0.0 }, ended: 1, walks: k.walks, ..NOTHING };
+fn settle(k: &mut Kept, m: &Move, from: f64) {
+    let walks = k.walks + 1;
+    if let Some(p) = resting(m, from) {
+        *k = Kept { from, until: 1e300, p: Pair { high: p, low: 0.0 }, ended: 1, ..NOTHING };
     }
+    k.walks = walks;
 }
 
 // A float that is not after `t`: a product of a count and a cycle time can be rounded up.
@@ -208,8 +201,7 @@ pub extern "C" fn quick_update(memory: Option<&mut Memory>, kept: Option<&mut Ke
     }
     let count = m.count + 1;
     let t = two_prod(count as f64, m.cycle);
-    let last = Last { t: two_prod(m.count as f64, m.cycle), p: m.current.p };
-    let Some(told) = state(k, &m.motion, t, last) else {
+    let Some(told) = state(k, &m.motion, t) else {
         *k = NOTHING;
         return 1;
     };
@@ -286,9 +278,7 @@ fn all(cycle: f64, places: &mut [Place], kept: &mut [Kept], joints: &[Entry], fo
             let next = if sure >> h & 1 == 1 && holds(&kept[i], t[h]) {
                 answer(&kept[i], &told[h], t[h].high)
             } else {
-                let now = &places[i].now;
-                let last = Last { t: two_prod(now.count as f64, cycle), p: now.joint.current.p };
-                let Some(next) = decided(&mut kept[i], &now.motion, t[h], last) else {
+                let Some(next) = decided(&mut kept[i], &places[i].now.motion, t[h]) else {
                     return None;
                 };
                 next

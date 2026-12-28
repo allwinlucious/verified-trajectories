@@ -110,9 +110,9 @@ fn first<T: Number>(p0: u64, v0: u64, a: f64, x: &Found<T>) -> Quick {
 }
 
 #[inline(always)]
-fn own_as<T: Number>(tr: &Trajectory, t: Pair) -> Quick {
-    let x = own::at::<T>(tr, T::both(t.high, t.low));
-    if t.high == 0.0 {
+fn own_as<T: Number>(tr: &Trajectory, t: Watched) -> Quick {
+    let x = own::at::<T>(tr, T::known(t));
+    if t.at.high == 0.0 {
         let jumps = tr.row == 0 || tr.row == 2 || tr.row == 5;
         // Every phase has passed at 0 only where none takes time.
         let still = value(tr.w0) == 0.0 && value(tr.w1) == 0.0 && value(tr.w2) == 0.0;
@@ -128,14 +128,14 @@ fn own_as<T: Number>(tr: &Trajectory, t: Pair) -> Quick {
 }
 
 #[inline(never)]
-fn own_watched(tr: &Trajectory, t: Pair) -> Quick {
+fn own_watched(tr: &Trajectory, t: Watched) -> Quick {
     own_as::<Watched>(tr, t)
 }
 
 /// One joint's own motion at a time that is not negative.
 #[inline(always)]
-pub fn own_at(tr: &Trajectory, t: Pair, jerk: bool) -> Quick {
-    let why = own_words(tr, t.high);
+pub fn own_at(tr: &Trajectory, t: Watched, jerk: bool) -> Quick {
+    let why = own_words(tr, t.at.high);
     if why != 0 {
         return open(why);
     }
@@ -190,9 +190,9 @@ fn group_words(m: &Shared, t: f64) -> u32 {
 }
 
 #[inline(always)]
-fn group_as<T: Number>(m: &Shared, t: Pair) -> Quick {
-    let x = group::at::<T>(m, T::both(t.high, t.low));
-    if t.high == 0.0 {
+fn group_as<T: Number>(m: &Shared, t: Watched) -> Quick {
+    let x = group::at::<T>(m, T::known(t));
+    if t.at.high == 0.0 {
         if !x.known || m.kind == 4 || value(m.t) == 0.0 {
             return open(PHASE);
         }
@@ -207,14 +207,14 @@ fn group_as<T: Number>(m: &Shared, t: Pair) -> Quick {
 }
 
 #[inline(never)]
-fn group_watched(m: &Shared, t: Pair) -> Quick {
+fn group_watched(m: &Shared, t: Watched) -> Quick {
     group_as::<Watched>(m, t)
 }
 
 /// A joint's motion in a group at a time that is not negative.
 #[inline(always)]
-pub fn group_at(m: &Shared, t: Pair, jerk: bool) -> Quick {
-    let why = group_words(m, t.high);
+pub fn group_at(m: &Shared, t: Watched, jerk: bool) -> Quick {
+    let why = group_words(m, t.at.high);
     if why != 0 {
         return open(why);
     }
@@ -224,15 +224,17 @@ pub fn group_at(m: &Shared, t: Pair, jerk: bool) -> Quick {
 
 // The time since the main part began, if that is known to be behind, or why there is none.
 #[inline(always)]
-fn since(lead: &Lead, t: Pair) -> Result<Pair, u32> {
-    if !tidy(lead) || !parts::formed(lead) || !(t.high >= 0.0) {
+fn since(lead: &Lead, t: Watched) -> Result<Watched, u32> {
+    if !tidy(lead) || !parts::formed(lead) || !(t.at.high >= 0.0) {
         return Err(WORDS);
     }
-    if !ranged(lead.d1) || !ranged(lead.d2) || !moment(t.high) {
+    if !ranged(lead.d1) || !ranged(lead.d2) || !moment(t.at.high) {
         return Err(OUTSIDE);
     }
-    let d = subtract(t, two_sum(value(lead.d1), value(lead.d2)));
-    if d.high > loss(t.high) { Ok(d) } else { Err(PHASE) }
+    let d = subtract(t, Watched::sum(value(lead.d1), value(lead.d2)));
+    // What was lost is a part of `t`, and every bound is one of what is left.
+    let fine = d.sure || d.at.high * 256.0 > t.at.high;
+    if fine && d.at.high > loss(t.at.high) { Ok(d) } else { Err(PHASE) }
 }
 
 // The words that a way back leaves at 0: all where there is none, and the acceleration of one without a jerk limit.
@@ -242,7 +244,7 @@ fn tidy(x: &Lead) -> bool {
 }
 
 #[inline(always)]
-pub fn single_at(m: &Single, t: Pair, jerk: bool) -> Quick {
+pub fn single_at(m: &Single, t: Watched, jerk: bool) -> Quick {
     if m.lead.kind == 0 {
         return if tidy(&m.lead) { own_at(&m.main, t, jerk) } else { open(WORDS) };
     }
@@ -255,7 +257,7 @@ pub fn single_at(m: &Single, t: Pair, jerk: bool) -> Quick {
 /// The phase of a motion at the time `t` > 0, as numbers to keep.
 #[inline(always)]
 pub fn kept_as<T: Number>(m: &Move, t: f64) -> Kept {
-    let mut d = float::<Pair>(t);
+    let mut d = float::<Watched>(t);
     if m.lead.kind != 0 {
         match since(&m.lead, d) {
             Ok(past) => d = past,
@@ -265,21 +267,40 @@ pub fn kept_as<T: Number>(m: &Move, t: f64) -> Kept {
         return NOTHING;
     }
     if m.shared == 1 {
-        if group_words(&m.group, t) != 0 { NOTHING } else { keep(&group::at::<T>(&m.group, T::both(d.high, d.low)), t) }
+        if group_words(&m.group, t) != 0 { NOTHING } else { keep(&group::at::<T>(&m.group, T::known(d)), t) }
     } else if m.shared == 0 {
-        if own_words(&m.own, t) != 0 { NOTHING } else { keep(&own::at::<T>(&m.own, T::both(d.high, d.low)), t) }
+        if own_words(&m.own, t) != 0 { NOTHING } else { keep(&own::at::<T>(&m.own, T::known(d)), t) }
     } else {
         NOTHING
     }
 }
 
-/// Whether a motion that has a state at the time `t` is known to be at rest there.
-pub fn at_rest(m: &Move, t: f64) -> bool {
-    if m.shared != 1 {
-        let k = kept_as::<Watched>(m, t);
-        return k.ended == 1 && k.v.high == 0.0 && k.ev == 0.0 && k.a.high == 0.0 && k.ea == 0.0;
+/// The place of a motion that is known to have ended at the time `t` and is at rest, as the library samples it. It refuses words that
+/// are no motion.
+pub fn resting(m: &Move, t: f64) -> Option<f64> {
+    // After the end of the main part, which began at 0 or later.
+    let later = 2.0 * t + 1.0;
+    let state = if m.shared == 1 {
+        if !over(m, t) {
+            return None;
+        }
+        shared_motion::sample::sample(&m.group, later)
+    } else {
+        if kept_as::<Watched>(m, t).ended == 0 {
+            return None;
+        }
+        motion::sample::sample(&m.own, later)
+    };
+    match state {
+        Ok(x) => if x.v == 0.0 && x.a == 0.0 { Some(x.p) } else { None },
+        Err(_) => None,
     }
-    let mut d = float::<Pair>(t);
+}
+
+// Whether the motion of a joint in a group is known to have ended.
+#[inline(always)]
+fn over(m: &Move, t: f64) -> bool {
+    let mut d = float::<Watched>(t);
     if m.lead.kind != 0 {
         match since(&m.lead, d) {
             Ok(past) => d = past,
@@ -288,15 +309,15 @@ pub fn at_rest(m: &Move, t: f64) -> bool {
     } else if !tidy(&m.lead) {
         return false;
     }
-    // From the end on the speed and the acceleration are words. The difference of two floats is exact.
     let end = value(m.group.t);
-    let past = subtract(d, float(end)).high;
-    let over = past > loss(end) || (m.lead.kind == 0 && past >= 0.0);
-    over && group_words(&m.group, t) == 0 && value(m.group.vf) == 0.0 && value(m.group.af) == 0.0
+    let past = subtract(d, float(end)).at.high;
+    // Without a way back this is the difference of two floats, which is exact.
+    group_words(&m.group, t) == 0 && (past > loss(end) || (m.lead.kind == 0 && past >= 0.0))
 }
 
 #[inline(always)]
 pub fn move_at(m: &Move, t: Pair, jerk: bool) -> Quick {
+    let t = Watched { at: t, sure: true };
     let mut from_start = t;
     if m.lead.kind != 0 {
         match since(&m.lead, t) {

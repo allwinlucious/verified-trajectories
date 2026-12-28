@@ -176,6 +176,17 @@ template <class M> static void all_times(const std::string &name, const M &m, do
     for (double t : {0.0, 5e-324, 1e-310, 1e-200, 1e-30, 1e-12, 1e6, 1e14, 1e30, 1e300}) compare(name + " at tiny and huge times", m, t);
 }
 
+// Samples soon after a way back: what is left of the time is what three floats leave, and often a short number but for the last of them.
+static void after_way_back(const std::string &name, const motion_move &m) {
+    if (!m.lead) return;
+    double d1, d2;
+    std::memcpy(&d1, &m.way[4], 8), std::memcpy(&d2, &m.way[5], 8);
+    for (int i = 1; i <= 8; ++i) {
+        for (double from : {d1, d2, d1 + d2}) if (from + i / 64. > d1 + d2) compare(name + " after a way back", m, from + i / 64.);
+        compare(name + " after a way back", m, (d1 + d2) * (1 + std::exp2(-draw(0, 50))));
+    }
+}
+
 // Samples from a kept phase, also at its very ends.
 static void from_kept(const std::string &name, const motion_move &m, double end) {
     static auto keep = find<keep_phase>(prototype, "quick_keep");
@@ -346,7 +357,7 @@ static double allowed(const std::string &name) {
     if (has("broken") || has("tiny and huge")) return 100;  // most of them are no motion, or states below any bound
     if (has("next to a switch")) return 20;
     if (has("phases kept")) return 25;
-    if (has("cycles")) return 15;
+    if (has("cycles") || has("after a way back")) return 15;
     if (has("from a kept phase")) return 5;
     return 1;
 }
@@ -396,7 +407,11 @@ static void check(const std::string &kind, long cases) {
         }
         size_t n = 2 + random_() % 6;
         std::vector<motion_joint> joints(n);
-        for (motion_joint &x : joints) x = joint(source);
+        for (motion_joint &x : joints) {
+            x = joint(source);
+            // Often too fast at the start: then a way back comes first.
+            if (random_() % 4 == 0 && std::fabs(x.target.v) < 0.25 * x.limits.v_max) x.limits.v_max *= random_() % 2 ? 0.5 : 0.25;
+        }
         std::vector<motion_move> moves(n);
         if (today_motion_plan_joints()(joints.data(), n, nullptr, moves.data(), n, nullptr, nullptr) != MOTION_OK) continue;
         for (size_t k = 0; k < n; ++k) {
@@ -407,6 +422,7 @@ static void check(const std::string &kind, long cases) {
             if (today_motion_move_phases()(&moves[k], &phases) == MOTION_OK)
                 for (size_t h = 1; h < phases.count; ++h) knots.push_back(phases.phases[h].start);
             all_times(name, moves[k], end, knots.data(), knots.size());
+            after_way_back(name, moves[k]);
             from_kept(name, moves[k], end);
         }
     }
@@ -414,7 +430,7 @@ static void check(const std::string &kind, long cases) {
     std::vector<std::string> kinds;
     for (const char *what : {"one, jerk limit", "one, no jerk limit", "group, jerk limit", "group, no jerk limit"})
         for (const char *when : {" on the way", " after the end", " at round times", " next to a switch"}) kinds.push_back(std::string(what) + when);
-    for (const char *what : {"group, jerk limit", "group, no jerk limit"}) kinds.push_back(std::string(what) + " from a kept phase");
+    for (const char *what : {"group, jerk limit", "group, no jerk limit"}) for (const char *when : {" from a kept phase", " after a way back"}) kinds.push_back(std::string(what) + when);
     summary(kinds);
 }
 
@@ -618,29 +634,34 @@ static long cases(const char *file) {
     return failed + !all;
 }
 
-// Speed control from -1 to 0 comes to rest at 1 exactly, by a sum of sixths.
+// Speed control from -1 to 0 comes to rest at 1 exactly, by a sum of sixths. Every cycle is compared with a controller of the library.
 static long rests() {
     static auto one_update = find<one_cycle>(prototype, "quick_update");
     static auto update = find<joints_cycle>(prototype, "quick_joints_update");
     long failed = 0;
     motion_joint q{};
     q.control = MOTION_VELOCITY, q.current.p = 2, q.current.v = -1, q.limits.v_max = q.limits.a_max = q.limits.j_max = 1;
-    motion_input ask{};
-    ask.control = q.control, ask.current = q.current, ask.target = q.target, ask.limits = q.limits;
-    motion_controller one{};
-    motion_output told{};
+    motion_input ask = alone(q);
+    motion_controller one[2]{};
+    motion_output told[2]{};
     phase_kept kept{};
-    today_motion_controller_init()(&one, 1);
+    for (motion_controller &x : one) today_motion_controller_init()(&x, 1);
     uint64_t walks = 0;
     for (int k = 0; k < 20; ++k) {
-        const uint32_t left = one_update(&one, &kept, &ask, &told);
-        if (left && today_motion_controller_update()(&one, &ask, &told) != MOTION_OK) std::exit(1);
-        if (k > 5) failed += left || walks != kept.walks || told.state.p != 1;
-        walks = kept.walks, ask.current = told.state;
+        const uint32_t left = one_update(&one[1], &kept, &ask, &told[1]);
+        if (left && today_motion_controller_update()(&one[1], &ask, &told[1]) != MOTION_OK) std::exit(1);
+        if (today_motion_controller_update()(&one[0], &ask, &told[0]) != MOTION_OK) std::exit(1);
+        failed += std::memcmp(&told[0], &told[1], sizeof told[0]) != 0;
+        if (k > 5) failed += left || walks != kept.walks || told[1].state.p != 1;
+        walks = kept.walks, ask.current = told[0].state;
     }
     std::printf("one joint at rest: %s\n", failed ? "WRONG" : "no walk");
-    // By themselves, together, and together with six that go a third of the way of the first, with a jerk limit and without.
-    const char *names[] = {"by themselves", "together", "at a third", "by themselves without a jerk limit", "together without a jerk limit", "at a third without a jerk limit"};
+    // By themselves, together, and together with six that go a third of the way of the first, with a jerk limit and without: the
+    // places of the first and of the others.
+    static const struct { const char *name; double first, others; } ways[] = {
+        {"by themselves", 1, 1}, {"together", 1, 1}, {"at a third", -4, 0},
+        {"by themselves without a jerk limit", 1.5, 1.5}, {"together without a jerk limit", 1.5, 1.5}, {"at a third without a jerk limit", -2.5, 0.5},
+    };
     for (int way = 0; way < 6; ++way) {
         std::vector<motion_joint> joints(7, q);
         for (size_t h = 0; h < 7; ++h) {
@@ -650,29 +671,91 @@ static long rests() {
             if (way % 3 == 2) x.limits.v_max = 3;
             if (way > 2) x.limits.j_max = HUGE_VAL;
         }
-        std::vector<motion_joint_place> places(7);
+        std::vector<motion_joint_place> places[2];
+        std::vector<motion_output> out[2];
         std::vector<phase_kept> all(7, phase_kept{});
-        std::vector<motion_output> out(7);
-        motion_joints_head head{};
-        motion_joints_flags flags{};
-        today_motion_joints_controller_init()(&head, places.data(), 7, 1);
+        motion_joints_head heads[2] = {};
+        motion_joints_flags flags[2] = {};
+        for (int w = 0; w < 2; ++w) places[w].resize(7), out[w].resize(7), today_motion_joints_controller_init()(&heads[w], places[w].data(), 7, 1);
+        auto today = [&](int w) {
+            if (today_motion_joints_controller_update()(&heads[w], places[w].data(), 7, joints.data(), 7, nullptr, out[w].data(), 7, &flags[w], nullptr) != MOTION_OK) std::exit(1);
+        };
         long bad = 0;
-        std::vector<phase_kept> last = all;
-        std::vector<motion_state> rest(7);
         for (int k = 0; k < 20; ++k) {
-            const uint32_t left = update(&head, places.data(), 7, all.data(), 7, joints.data(), 7, 0, out.data(), 7, &flags);
-            if (left && today_motion_joints_controller_update()(&head, places.data(), 7, joints.data(), 7, nullptr, out.data(), 7, &flags, nullptr) != MOTION_OK) std::exit(1);
+            const std::vector<phase_kept> last = all;
+            const uint32_t left = update(&heads[1], places[1].data(), 7, all.data(), 7, joints.data(), 7, 0, out[1].data(), 7, &flags[1]);
+            if (left) today(1);
+            today(0);
+            bad += std::memcmp(out[0].data(), out[1].data(), 7 * sizeof out[0][0]) != 0 || std::memcmp(&flags[0], &flags[1], sizeof flags[0]) != 0;
             for (size_t h = 0; h < 7; ++h) {
-                if (k > 7) bad += left || last[h].walks != all[h].walks || !out[h].finished || !same(rest[h].p, out[h].state.p);
-                rest[h] = out[h].state;
-                joints[h].current = out[h].state;
+                if (k > 7) bad += left || last[h].walks != all[h].walks || !out[1][h].finished || out[1][h].state.p != (h ? ways[way].others : ways[way].first);
+                joints[h].current = out[0][h].state;
             }
-            last = all;
         }
-        std::printf("seven joints at rest %s: at %g and %g, %s\n", names[way], rest[0].p, rest[1].p, bad ? "WRONG" : "no walk");
+        std::printf("seven joints at rest %s: %s\n", ways[way].name, bad ? "WRONG" : "no walk");
         failed += bad;
     }
     return failed;
+}
+
+// A controller whose memory nobody planned, long after the end of its motion in a group: the prototype takes neither a hold of less
+// than no time nor a position that the motion does not have.
+static long forged() {
+    static auto one_update = find<one_cycle>(prototype, "quick_update");
+    static const struct { const char *name; double from, level, p0, current; bool motion; } all[] = {
+        {"a hold of -3 seconds", 0, 2, 0, 1, false},
+        {"a hold of -2^-100 seconds", 0x1p-100, 0.5, 0, 1, false},
+        {"a hold of 2^-100 seconds", -0x1p-100, 0.5, 0, 1, true},
+        {"a hold of no time", 0, 0.5, 0, 1, true},
+        {"another position", 0, 0.5, 0.875, 5, true},
+    };
+    long failed = 0;
+    for (const auto &c : all) {
+        motion_move move{};
+        move.shared = 1;
+        // The words of a group follow the 14 of a motion of one joint: kind 1, then the numbers in the order of `Shared`.
+        uint64_t *w = &move.words[14];
+        w[0] = 1;
+        w[1] = w[2] = w[25] = w[26] = bits(1), w[3] = bits(c.p0), w[10] = bits(c.level), w[22] = bits(c.from);
+        motion_controller today[2]{};
+        for (motion_controller &x : today) x.mode = 1, x.cycle = 1, x.count = 2, x.current.p = c.current, x.motion = move;
+        motion_input ask{};
+        ask.current.p = c.current;
+        motion_output told[2]{};
+        const uint32_t want = today_motion_controller_update()(&today[0], &ask, &told[0]);
+        bool bad = (want == MOTION_OK && !told[0].new_calculation) != c.motion;
+        phase_kept kept{};
+        const uint32_t left = one_update(&today[1], &kept, &ask, &told[1]);
+        bad |= left != !c.motion || (!left && (std::memcmp(&told[0], &told[1], sizeof told[0]) || std::memcmp(&today[0], &today[1], sizeof today[0])));
+        std::printf("memory that nobody planned, %s: library %u, prototype %s, %s\n", c.name, want, left ? "refuses" : "answers", bad ? "WRONG" : "right");
+        failed += bad;
+    }
+    return failed;
+}
+
+// Cycle 36 of 1 / 3 seconds, soon after a way back of which the first part lasts 2^-57 seconds: the acceleration is less than a float by
+// less than 2^-100 of it. The state of the library's own cycle is the right one.
+static long cycle_after_way_back() {
+    static auto one_update = find<one_cycle>(prototype, "quick_update");
+    static const uint64_t words[33] = {
+        0, 0x40afefe6989683ab, 0x4059000000000000, 0xc09fef5922fde5b9, 0xbfe0000000000000, 0x4013ffffffffffff, 0, 0xbfb47ae147ae147c, 0xc004000000000000, 0x3ff0000000000000,
+        1, 0x400c48c6001f0abe, 0x4014000000000000, 0, 0x4010199999999999, 1, 0x4014000000000000, 0x4014000000000000, 0x40317fffffffffff, 0x401ce66666666666,
+        0xc09fef5922fde5b9, 0xbfe0000000000000, 0x4013ffffffffffff, 0xbfb47ae147ae147c, 0xc004000000000000, 0x3ff0000000000000, 0x3ff0000000000000,
+        0xc09a69ecdfac5515, 0xc04db9111bfd44f1, 0x4013ffffffffffff, 0x4059000000000000, 0x3c647ae147ae147a, 0x4027940daffdd0c0,
+    };
+    motion_controller today[2]{};
+    for (motion_controller &x : today) {
+        x.mode = 1, x.cycle = 1. / 3, x.count = 35, x.motion.shared = 1, x.motion.lead = 1;
+        std::memcpy(&x.motion.words[14], words, 27 * 8), std::memcpy(x.motion.way, words + 27, 6 * 8);
+    }
+    motion_input ask{};
+    motion_output told[2]{};
+    if (today_motion_controller_update()(&today[0], &ask, &told[0]) != MOTION_OK) return std::printf("the cycle after a way back is no case\n"), 1;
+    phase_kept kept{};
+    const uint32_t left = one_update(&today[1], &kept, &ask, &told[1]);
+    const bool bad = told[0].state.a != 0x1.6aac5f92c5923p+0 || (!left && std::memcmp(&told[0], &told[1], sizeof told[0]) != 0);
+    std::printf("a cycle after a way back: %s\n", bad ? "WRONG" : left ? "refused" : "right");
+    return bad;
 }
 
 // Every call of the prototype leaves a thread with other floating-point settings to the library, which refuses it.
@@ -737,7 +820,7 @@ int main(int argc, char **argv) {
     if (!library || !prototype) return std::fprintf(stderr, "%s\n", dlerror()), 1;
     random_.seed(std::strtoull(argv[6], nullptr, 10));
     if (std::string(argv[3]) == "check") check(argv[4], std::atol(argv[5]));
-    else if (std::string(argv[3]) == "cases") return cases(argv[4]) + rests() + settings() != 0;
+    else if (std::string(argv[3]) == "cases") return cases(argv[4]) + rests() + forged() + cycle_after_way_back() + settings() != 0;
     else if (std::string(argv[3]) == "count") timed(0, std::atol(argv[5]), std::atoi(argv[4])), timed_cycles(0, std::max(2l, std::atol(argv[5]) / 20), std::atoi(argv[4]));
     else timed(std::atoi(argv[4]), std::atol(argv[5]), -1), timed_cycles(std::atoi(argv[4]), std::max(2l, std::atol(argv[5]) / 20), -1);
 }
