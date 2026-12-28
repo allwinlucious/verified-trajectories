@@ -322,6 +322,9 @@ A proof shows that the code meets a statement, not that the statement is the rig
   [`checked.rt`](../rattle/motion/src/checked.rt), and `plan` of [`quick.rt`](../rattle/group_motion/src/quick.rt) with `smooth` and `turned`, which write its answers. All
   other goals of `motion`, `group_motion` and the crates above them are proved from these. `bazel run //fast:fast.dev`, `//motion:motion.dev` and
   `//group_motion:group_motion.dev` name the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses the crates.
+  For one joint by position with finite limits the contract says what the planner promises: its end is within the table, and no motion that ends within three quarters of those errors is
+  shorter by more than the tolerance on the time (`Right` and `Plain-Right`). By velocity under a jerk limit, with a missing limit and for groups it still describes the answers of the
+  exact solvers. The planner does not give those to the last digit, so these goals cannot be closed before they are restated, and nothing is proved there.
   [The exact model](../tests/random/stress_library.py) tests the answers. Joints from rest to rest under a jerk limit, on a line, with limits per direction, of mixed kinds, more than 16, and with a minimum duration or whole
   cycles are still planned by the exact solvers, and so are a way back and a stop.
 - **That a loop which plans in every cycle arrives is a theorem beside the contracts.** No contract of `replan` says it. `arrives` proves it from
