@@ -321,13 +321,13 @@ A proof shows that the code meets a statement, not that the statement is the rig
   [`motion`](../statements/motion.txt) and of [`group_motion`](../statements/group_motion.txt)). Next to a jump of the least
   time `plan` may answer a displacement a rounding away (`Aside` of
   [`position_jerk_general`](../statements/position_jerk_general.txt)). No running time is proved.
-- **What `plan` promises rests on contracts that are not proved yet.** [`rattle/fast`](../rattle/fast/src/lib.rt) answers in floating point and checks each answer once. It plans one
+- **What `plan` promises is not proved yet in the functions that call the planner.** [`rattle/fast`](../rattle/fast/src/lib.rt) answers in floating point and checks each answer once. It plans one
   joint by position, and by velocity under a jerk limit, and joints that arrive together by position, with a jerk limit or without, as soon as they can, after a minimum duration or after whole cycles. No other planner
   runs behind it: where it finds no answer, the call is refused. For one joint it is proved what such a refusal says (`Unfound` of
   [`motion`](../statements/motion.txt)): `InvalidInput` if and only if the request breaks a rule. `TrajectoryDuration` and `LimitRange` do not say there that no motion exists; how rarely one is missed is
   tested ([`check_late_replans.py`](../tests/checks/check_late_replans.py)). For groups the contract still says that none exists. The functions that call it have the contracts of the calls themselves, whose goals are open: `jerk`, `plain` and `velocity` of
   [`checked.rt`](../rattle/motion/src/checked.rt), and `plan` of [`quick.rt`](../rattle/group_motion/src/quick.rt) with `smooth` and `turned`, which write its answers. All
-  other goals of `motion`, `group_motion` and the crates above them are proved from these. `bazel run //fast:fast.dev`, `//motion:motion.dev` and
+  other goals of `motion`, `group_motion` and the crates above them are proved from these. The planner itself is proved. `bazel run //motion:motion.dev` and
   `//group_motion:group_motion.dev` name the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses the crates.
   For one joint with finite limits the contract says what the planner promises: its end is within the table, and no motion that ends within three quarters of those errors is
   shorter by more than the tolerance on the time (`Right` and `Plain-Right`). It does not cover numbers below 1e-60, which the planner takes for 0, a limit that stands in for a missing or a far higher

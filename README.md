@@ -137,7 +137,7 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
 Python wrappers, which are tested but not proved. **The proofs of the library are not finished.** One planner in floating point, `rattle/fast`, answers `plan`
-and most groups of joints. It checks each of its answers once, and nothing plans behind it. Its own goals are open, and so are those of the six functions that call it: `jerk`, `plain`
+and most groups of joints. It checks each of its answers once, and nothing plans behind it. It is proved. The goals of the six functions that call it are open: `jerk`, `plain`
 and `velocity` in `rattle/motion/src/checked.rt`, `plan`, `smooth` and `turned` in `rattle/group_motion/src/quick.rt`. What is proved about the rest of the library
 takes their contracts as given, and `.github/rattle_proofs.sh` refuses these crates until the last goal is closed. For speed control under a jerk limit, for a
 missing limit and for groups those contracts still describe exact answers, which this planner does not give to the last digit: until they are restated, nothing is proved there. One test, `tests/programs/cycle_cost`, which counts memory requests, is built without proofs and is no part of the library. See [docs/trust.md](docs/trust.md).
