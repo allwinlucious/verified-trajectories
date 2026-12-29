@@ -3,7 +3,7 @@
     python3 tests/checks/check_fast_plain.py bazel-bin/fast/fast_shared [REQUESTS] [SEED]
 
 The proof says that the check admits no wrong answer; `clauses` below reads the same contract
-(rattle/fast/specs/PlainClause.antt) in fractions. No proof says that it admits the right ones: a check that always says no
+(rattle/fast/specs/PlainClause.antt) in fractions, and so that no motion which ends within three quarters of the errors is shorter by more than it allows. No proof says that it admits the right ones: a check that always says no
 keeps the contract. So at most `MOST_REFUSED` of the requests of each kind may go without an answer, but for those whose least time is over 7000 s,
 and the check itself has to say yes to every answer. Every wrong answer that
 was ever given is in fast_plain_wrong.txt with the clause that it breaks, and has to be refused by that clause.
@@ -57,16 +57,38 @@ def decimal(x):
     return Decimal(x.numerator) / Decimal(x.denominator)
 
 
-def least_times(d, u, w, v, a):
-    """The time of the one ramp, which no motion to the speed w beats, and that of the fastest motion to the target."""
-    ramp = abs(w - u) / a
-    end = abs(w - u) * (w + u) / (2 * a)
-    if d == end:
-        return decimal(ramp), decimal(ramp)
-    s = 1 if d > end else -1
-    square = (u * u + w * w) / 2 + s * a * d
-    peaks = decimal(square / v + v) if square >= v * v else 2 * decimal(square).sqrt()
-    return decimal(ramp), (peaks - decimal(s * (u + w))) / decimal(a)
+def root(a, b, c, sign):
+    """A time P with a P^2 + b P = c."""
+    square = b * b + 4 * a * c
+    return None if square < 0 else (-decimal(b) + sign * decimal(square).sqrt()) / decimal(2 * a)
+
+
+def soonest(d, u, w, v, a, share):
+    """The least time of a motion that ends within the share of the errors: `Plain-Within` with the table. The speed and the way may be off by the
+    first and by the second of `rooms` for each second. All times are multiplied by a."""
+    most = max(abs(u), abs(w))
+    rooms = share * 4 * UNIT * most, share * min(16 * most, 8 * v) * UNIT
+    ramp, s = abs(w - u), 1 if w >= u else -1
+    # A single ramp comes first. It may end before the target's speed or behind it.
+    first, last = max(ramp - rooms[0], F(0)), ramp + rooms[0]
+    beside = a * d - first * u - s * first**2 / 2
+    if abs(beside) <= rooms[1] * first:
+        return decimal(first / a)
+    up = 1 if beside > 0 else -1
+    found = [root(F(s, 2), u + up * rooms[1], a * d, sign) for sign in (1, -1)]
+    # Then one over a peak or a dip, to the nearest corner of the errors.
+    start, end, way = up * u, up * w + rooms[0], up * a * d
+    square = way + (start**2 + end**2) / 2
+    peak = root(F(1, 4), (start + end) / 2 + rooms[1], way + (end - start) ** 2 / 4, 1)
+    if peak is not None and peak + decimal(start + end) > decimal(2 * v):
+        peak = decimal((square + v * v - v * (start + end)) / (v + rooms[1]))
+    ramps = [x for x in found if x is not None and decimal(first) <= x <= decimal(last)]
+    return min([*ramps, *([peak] if peak is not None else [])]) / decimal(a)
+
+
+def later(time):
+    """By how much an answer may be later than another motion."""
+    return time * (1 + decimal(F(1, 2**38))) + decimal(F(1, 2**40))
 
 
 def clauses(q, r):
@@ -89,9 +111,7 @@ def clauses(q, r):
         broken.add("joins")
     if abs(way - d) > min(8 * v, 16 * most) * UNIT * total:
         broken.add("lands")
-    near = [all(abs(decimal(t) - least) <= decimal(2 * UNIT) * least for t in (total, time))
-            for least in least_times(d, u, vf, v, a)]
-    if abs(total - time) > 2 * UNIT * time or not any(near):
+    if abs(total - time) > 2 * UNIT * time or decimal(time) > later(soonest(d, u, vf, v, a, F(3, 4))):
         broken.add("lasts")
     return broken
 
@@ -100,7 +120,7 @@ def too_long(q):
     """Whether no motion to the target takes 7000 s or less."""
     u, vf = F(q.current.v), F(q.target.v)
     d, v = F(q.target.p) - F(q.current.p), max(F(q.limits.v_max), abs(u))
-    return least_times(d, u, vf, v, F(q.limits.a_max))[1] > 7000
+    return soonest(d, u, vf, v, F(q.limits.a_max), F(0)) > 7000
 
 
 def admits(library, q, r):
@@ -121,6 +141,14 @@ def fresh(rng, kind):
         pf = p0 + rng.uniform(-.1, .1)
     if kind == "tiny way":
         pf = p0 + rng.choice((-1, 1)) * 10 ** rng.uniform(-12, -1)
+    if kind == "next to a tie":
+        # Next to the end of a ramp, by a few times the errors, with speeds and accelerations far apart.
+        v, a = 10 ** rng.uniform(-3, 3), 10 ** rng.uniform(-3, 3)
+        v0, vf = rng.uniform(-1, 1) * v, rng.uniform(-1, 1) * v
+        if rng.random() < .5:
+            vf = max(-v, min(v, v0 + rng.choice((-1, 1)) * v * 10 ** rng.uniform(-16, -1)))
+        ramp, row = abs(F(vf) - F(v0)) / F(a), min(16 * max(abs(v0), abs(vf)), 8 * v) * UNIT
+        p0, pf = 0.0, float(ramp * ((F(v0) + F(vf)) / 2 + F(rng.uniform(-3, 3)) * F(row)))
     if kind == "at the limits":
         v0, vf = rng.choice(((v, vf), (-v, vf), (v0, v), (v0, -v), (v, v)))
     return p0, v0, pf, vf, v, a
@@ -138,7 +166,7 @@ def restarted(given, r, t):
     return p + u * x - s * a * x * x / 2, max(-v, min(v, u - s * a * x)), pf, vf, v, a
 
 
-KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "restarted")
+KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "restarted")
 
 
 def read_cases():
