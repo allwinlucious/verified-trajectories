@@ -9,11 +9,11 @@ ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌
 
 use position_jerk_directional::solve::solve;
 use pairs::exact::Pair;
-use pairs::once::{by, larger, minus, smaller};
-use ramps::nat::{D, at_most, constant, decode, difference, minus as opposite, plus, times};
+use pairs::once::{by, double, larger, minus, plus, size, smaller};
+use ramps::nat::{D, at_most, constant, decode, difference, minus as opposite, plus as sum, times};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
-use crate::near::{self, CORNERS, Found, balanced, moved, polish, pulse, reach, room, sharp, span, summed, taken, unpeaked};
+use crate::near::{self, CORNERS, Found, aimed, balanced, polish, pulse, reach, room, sharp, span, summed, taken, unpeaked};
 use crate::one::{self, Plan};
 use crate::one_check::{LASTS, Limits, State, bounded, errors, faults, turned};
 use crate::plain_check::{counts, range, sized};
@@ -54,7 +54,7 @@ fn settles(u: f64, a: f64, top: f64, jerk: f64) -> bool
 {
     let two = times(&constant(2, 0), &exactly(jerk));
     let a = exactly(a);
-    at_most(&plus(&times(&two, &exactly(u)), &times(&a, &a)), &times(&two, &exactly(top)))
+    at_most(&sum(&times(&two, &exactly(u)), &times(&a, &a)), &times(&two, &exactly(top)))
 }
 
 /// The limit that counts for the settled speed of a start: `top`, or that speed rounded up if it is past the given limit by no more than the share.
@@ -126,7 +126,10 @@ fn widest(up: f64, down: f64, rise: f64, fall: f64, jerk: f64) -> Limits
 /// The limits of the first and of the last peak of a view, and that of its speed.
 #[inline(always)]
 #[total]
-fn seen(x: &Sided, v: &View) -> (f64, f64, f64) {
+fn seen(x: &Sided, v: &View) -> (f64, f64, f64)
+    requires { specs.Sided-Held x.now }
+    ensures caps { specs.Capping result.0 × specs.Capping result.1 }
+{
     let (first, last, top) = if v.down { (x.fall, x.rise, x.down) } else { (x.rise, x.fall, x.up) };
     if v.back { (last, first, top) } else { (first, last, top) }
 }
@@ -134,7 +137,9 @@ fn seen(x: &Sided, v: &View) -> (f64, f64, f64) {
 /// Whether the words keep the limits of their direction, as `one_check::keeps` reads the larger ones.
 #[inline(always)]
 #[total]
-pub fn keeps(x: &Sided, v: &View, q: &Row) -> bool {
+pub fn keeps(x: &Sided, v: &View, q: &Row) -> bool
+    requires { specs.Sided-Held x.now }
+{
     let (first, last, top) = seen(x, v);
     let m = if v.back { q.z.mul_add(q.z + q.k, v.r) } else { q.p.mul_add(q.p + q.h, v.l) };
     (q.p <= first) & (q.z <= last) & ((m <= top * x.jerk * 1.0000000000000282) | (q.p <= 0.0) | (q.z <= 0.0))
@@ -173,7 +178,7 @@ fn exact_least(x: &Sided, off: f64, more: f64, speed: f64, way: f64) -> Option<(
 fn before(x: &Sided, off: f64, time: f64) -> bool
     requires { specs.Sided-Held x.now × specs.Upto 100 off × specs.Lasted time }
 {
-    match exact_least(x, off, 2.0 * off.abs(), off, 0.0) {
+    match exact_least(x, off, double(size(off)), off, 0.0) {
         None => true,
         Some((down, row)) => {
             if !bounded(&row) {
@@ -200,7 +205,10 @@ pub fn unbeaten<level l>(x: &Sided, time: f64) -> bool
 
 /// The request under the limit `cap` of the acceleration, if that is no less than the accelerations at the ends.
 #[total]
-fn limited(s: &Sums, cap: f64) -> Option<Sums> {
+fn limited(s: &Sums, cap: f64) -> Option<Sums>
+    requires { specs.Held s.now × specs.Capping cap }
+    ensures held { (t : _) → result ≡ Some t → specs.Held t }
+{
     if (s.a0.abs() <= cap) & (s.af.abs() <= cap) { Some(Sums { cap, ..*s }) } else { None }
 }
 
@@ -209,9 +217,11 @@ fn limited(s: &Sums, cap: f64) -> Option<Sums> {
 #[total]
 fn peakless<level l>(s: &Sums, cap: f64, down: bool, time: f64, more: f64) -> bool
     where l >= 1, logic l
+    requires { specs.Held s.now × specs.Capping cap × specs.Lasted time × specs.Small more }
 {
-    let over = max(max(s.a0.abs(), s.af.abs()) - cap, 0.0);
-    unpeaked(&Sums { cap, ..*s }, down, time, more + 1.8e-14 * over * (time + 3.0 * over + 3.0 * cap))
+    let over = larger(minus(larger(size(s.a0), size(s.af)), cap), 0.0);
+    let long = plus(time, by(3.0, plus(over, cap)));
+    unpeaked(&Sums { cap, ..*s }, down, time, plus(more, larger(by(by(1.8e-14, over), long), 0.0)))
 }
 
 /// The same where only these limits rule a shorter motion out.
@@ -227,16 +237,25 @@ fn slower<level l>(x: &Sided, time: f64) -> bool
     }
     let s = &x.wide;
     let time = reach(s, time);
-    for part in SIZES {
-        let may = room(s, part);
-        let more = by(may, 1.000000001);
-        // As a speed, rounded up: larger errors only make this harder.
-        let off = by(may / x.jerk, 1.0000000000000009);
-        if peakless(s, x.rise, false, time, more) && peakless(s, x.fall, true, time, more) && before(x, off, time) && before(x, -off, time) {
-            return true;
-        }
+    outlasts(x, time, room(s, SIZES[0])) || outlasts(x, time, room(s, SIZES[1])) || outlasts(x, time, room(s, SIZES[2]))
+}
+
+/// Whether no motion that ends within the errors `may` of the speed, and as much of the way for each second, is over before `time`, both times the
+/// jerk limit.
+#[total]
+fn outlasts<level l>(x: &Sided, time: f64, may: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Sided-Held-with x.now may × specs.Lasted time }
+    ensures outlasts {
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Roomy q may
+        → specs.Sided-Unmatched q (specs.bounds x.now) (specs.real (specs.val time))
     }
-    false
+{
+    let s = &x.wide;
+    let more = by(may, 1.000000001);
+    // As a speed, rounded up: larger errors only make this harder.
+    let off = by(may / x.jerk, 1.0000000000000009);
+    peakless(s, x.rise, false, time, more) && peakless(s, x.fall, true, time, more) && before(x, off, time) && before(x, -off, time)
 }
 
 /// Whether the words land and keep the limits.
@@ -259,13 +278,14 @@ fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
 #[total]
 fn better<level l>(x: &Sided, v: &View, row: Row, best: Option<Found>) -> Option<Found>
     where l >= 1, logic l
+    requires { specs.Seen x.now.wide v.now × specs.Sided-Held x.now }
 {
     let (first, last, _) = seen(x, v);
     let row = Row { p: min(max(row.p, v.b), first), z: min(max(row.z, -v.f), last), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
     if !bounded(&row) {
         return best;
     }
-    let time = taken(&row);
+    let time = summed(&row);
     let new = Found { v: *v, row, time, root: near::NONE };
     if let Some(old) = &best {
         if near::lasting(old) <= near::lasting(&new) {
@@ -279,6 +299,7 @@ fn better<level l>(x: &Sided, v: &View, row: Row, best: Option<Found>) -> Option
 #[total]
 fn closer<level l>(x: &Sided, t: &Sums, down: bool, row: &Row, best: Option<Found>) -> Option<Found>
     where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Held t.now }
 {
     let v = sharp(t, &view(t, down));
     let e: Exact = exact(t, &v);
@@ -316,6 +337,7 @@ fn inside(x: &Sided, by: f64) -> f64 {
 #[total]
 fn list<level l>(x: &Sided, long: f64, best: Option<Found>) -> Option<Found>
     where l >= 1, logic l
+    requires { specs.Sided-Held x.now }
 {
     let s = &x.wide;
     let mut best = best;
@@ -344,8 +366,11 @@ fn list<level l>(x: &Sided, long: f64, best: Option<Found>) -> Option<Found>
             for _ in 0..3 {
                 let (may, twice) = errors(s, 0.0, time, false);
                 let (w, d) = (inside(x, part * speed * may / x.jerk), 0.5 * part * way * twice / (x.jerk * x.jerk));
+                if !(sized(w) & sized(d)) {
+                    break;
+                }
                 let Some((down, row)) = exact_least(x, 0.0, 0.0, w, d) else { break };
-                let t = moved(s, w * x.jerk, 2.0 * d * x.jerk * x.jerk);
+                let Some(t) = aimed(s, w * x.jerk, 2.0 * d * x.jerk * x.jerk) else { break };
                 let (b, f) = if down { (-s.a0, -s.af) } else { (s.a0, s.af) };
                 time = taken(&row).high - (b - f);
                 found = closer(x, &t, down, &row, None);
@@ -406,7 +431,7 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
     // The fastest motion under wider limits is the fastest, if it keeps these.
     if let Ok(q) = one::plan(start, target, &widest(x.up, x.down, x.rise, x.fall, x.jerk)) {
         let v = View { back: q.back, ..view(&x.wide, q.down) };
-        if let Some(p) = answer(&x, &Found { v, row: q.row, time: summed(&q.row), root: near::NONE }, q.near) {
+        if let Some(p) = answer(&x, &Found { v, row: q.row, time: taken(&q.row), root: near::NONE }, q.near) {
             return Ok(p);
         }
     }
