@@ -5,6 +5,7 @@
 
 ghost { from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable };
 ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt, Tried, Turned, UnderwayAt, ending, instant, on, sampling, snap, snapped, turning };
+ghost { from Rattle.motion.specs use tick };
 ghost { from Rattle.motion.specs.Quick use Timed };
 ghost { from reals.Rational.Rat use ℚ };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
@@ -19,7 +20,7 @@ use ::motion::ticks::{ended_tick, instant as set_instant, sample_tick, ticks};
 use ramps::fixed::{F, at_most, blank, set_constant, set_decode, set_times};
 use ramps::nat::{D, constant, decode, plus, times};
 use ramps::near::{self, N};
-use pairs::exact::{Pair, two_prod};
+use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::pair::{above, exactly};
 use shared_motion::jerk as shared;
 use shared_motion::near::state;
@@ -31,6 +32,10 @@ const LAST: u64 = 9007199254740992;
 
 // The word of 2^100.
 const TOP: u64 = 5057542381537067008;
+
+// 2^-19 and 2^-72 s.
+const WHOLE: f64 = 0.0000019073486328125;
+const TICK: f64 = 2.117582368135750730409e-22;
 
 /// How long ago a motion began: `count` cycles. Once the cycle time has changed since, `passed` is not 0 and says the time, in ticks
 /// of 2^-72 s, and `count` only the number of cycles. Every cycle time is a whole number of ticks, so nothing is rounded.
@@ -164,14 +169,32 @@ pub fn near_time(clock: &Clock, cycle: f64) -> N
     }
 }
 
-// The time on the clock as a pair of floats, once a cycle has passed and while the cycle time has not changed.
+// The time of n ticks as a pair of floats: the first 53 of its digits, and the 53 before the last. `None` from 2^34 s on.
+#[inline(always)]
+#[total]
+fn counted(ticks: u128) -> Option<Pair>
+    requires { 0 < ticks }
+    ensures { Each result λ at. Since (tick ticks) at }
+{
+    let high = ticks / 9007199254740992;
+    if high >= 9007199254740992 {
+        return None;
+    }
+    let low = (ticks % 9007199254740992) as u64;
+    Some(two_sum(high as u64 as f64 * WHOLE, low as f64 * TICK))
+}
+
+// The time on the clock as a pair of floats, once a cycle has passed.
 #[inline(always)]
 #[total]
 fn paired(clock: &Clock, cycle: f64) -> Option<Pair>
     requires { Regular cycle }
     ensures { Each result λ at. Since (on clock.now cycle) at }
 {
-    if clock.passed != 0 || clock.count == 0 || clock.count > LAST {
+    if clock.passed != 0 {
+        return counted(clock.passed);
+    }
+    if clock.count == 0 || clock.count > LAST {
         return None;
     }
     Some(two_prod(clock.count as f64, cycle))

@@ -2,6 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod Clock ⦃this_target : ThisTarget⦄ where
 
 -- The time on a motion, and a motion at an exact time: src/clock.rt.
+use RattleFloats.Ieee as Ieee
+from RattleFloats.Support.Numbers use pow_pos
+from native.Rat use nat-mul
+from Rattle.joint_modes.crate.needs use clock-counted-two_sum-requires-goal
+from Rattle.joint_modes.crate.needs use clock-counted-returns-goal
+from RattleFloats.Ieee use of_bits
+from RattleFloats.Proofs.Patterns use of_bits_power
+from RattleFloats.Proofs.ErrorFree use Good, mul_good
+from RattleFloats.Proofs.Exact use Multiple, Short, fl_of_Multiple
+from RattleFloats.Proofs.Rounding use step_pos
+from RattleFloats.Value use step
+from native.Rat use nat-add
+from RattleFloats.Solve.Rat use multiple
+from RattleFloats.Value use fl
 from native.Rat use nat_mono
 from native.Rat use computes
 from Prim.Native.Nat use suc, ◌^◌
@@ -425,6 +439,63 @@ size_of n d some few low high =
     let is : abs (nat n ⊠ d) ≡ nat n ⊠ d = O.abs_of_nonneg ℚ_algebra _ (lin (floor & up) (reify atom) (unfold follows in tt)) in
     (lin (is & floor & low) (reify atom) (unfold follows in tt), lin (is & roof & high) (reify atom) (unfold follows in tt),
      λ back. lin (back & floor & low) (reify atom) (unfold follows in tt))
+
+-- A count below 2^53 times a power of 2 loses nothing.
+shifted : (n j : ℕ) (c : Float) → n < 2 ^ 53 → Good c → val c ≡ step binary64 j → nat n ⊠ val c ≼ nat (2 ^ 1000)
+    → IsFinite (Ieee.mul binary64 (of_int binary64 (pos n)) c) × (val (Ieee.mul binary64 (of_int binary64 (pos n)) c) ≡ nat n ⊠ val c)
+shifted n j c few C is most =
+    let (good, n_is) = of_int_exact (pos n) (omega only few) in
+    let whole : Multiple binary64 j (nat n ⊠ val c) = (n, 0, lin (multiple (nat n) is) (reify atom) (unfold follows in tt)) in
+    let up : Q0 ≼ nat n ⊠ val c = lin (nat_mono 0 n omega ✕ (let least : Q0 ≼ val c = native.Rat.total _ _ (subst (λ z. Q0 ≺ z) (sym is) (step_pos binary64 j)) in least)) (reify atom) (unfold follows in tt) in
+    let size : abs (nat n ⊠ val c) ≡ nat n ⊠ val c = O.abs_of_nonneg ℚ_algebra _ up in
+    let least : Q0 ≺ step binary64 j = step_pos binary64 j in
+    let more : nat n ⊞ nat 1 ≼ nat (2 ^ 53) = subst (λ z. z ≼ nat (2 ^ 53)) (nat-add n 1) (nat_mono (n + 1) (2 ^ 53) (omega only few)) in
+    let below : nat n ⊠ val c ≺ nat (2 ^ 53) ⊠ step binary64 j =
+          lin (multiple (nat n) is & more ✕ native.Rat.total _ _ least & least) (reify atom) (unfold follows in tt) in
+    let short : Short binary64 j (nat n ⊠ val c) = subst (λ z. z ≺ nat (2 ^ 53) ⊠ step binary64 j) (sym size) below in
+    let same : val (of_int binary64 (pos n)) ⊠ val c ≡ nat n ⊠ val c = ap (λ z. z ⊠ val c) n_is in
+    let (fine, product) = mul_good _ c good C (subst (λ z. abs z ≼ nat (2 ^ 1020)) (sym same) (lin (size & most) (reify atom) (unfold follows in tt))) in
+    (fine.0, product ∙ ap (fl binary64) same ∙ fl_of_Multiple binary64 j _ whole short)
+
+-- 2^-19 and 2^-72 are steps.
+tall : Good (of_bits binary64 4521614025879977984) × (val (of_bits binary64 4521614025879977984) ≡ step binary64 1055) × (step binary64 1055 ≡ part 19)
+tall = let it = of_bits_power 1004 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 1074) omega, //_same _ _ _ _ (pow_pos 1074) (pow_pos 19) omega)
+
+fine : Good (of_bits binary64 4282923245629341696) × (val (of_bits binary64 4282923245629341696) ≡ step binary64 1002) × (step binary64 1002 ≡ part 72)
+fine = let it = of_bits_power 951 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 1074) omega, //_same _ _ _ _ (pow_pos 1074) (pow_pos 72) omega)
+
+parted : (n j e : ℕ) (c : Float) → n < 2 ^ 53 → Good c × (val c ≡ step binary64 j) × (step binary64 j ≡ part e) → part e ≼ nat 1
+    → Upto 1000 (Ieee.mul binary64 (of_int binary64 (pos n)) c) × (val (Ieee.mul binary64 (of_int binary64 (pos n)) c) ≡ nat n ⊠ part e)
+parted n j e c few (C, is, small) one =
+    let up : Q0 ≼ part e = native.Rat.total _ _ (subst (λ z. Q0 ≺ z) small (step_pos binary64 j)) in
+    let c_is : val c ≡ part e = is ∙ small in
+    let some : Q0 ≼ nat n = nat_mono 0 n omega in
+    let most : nat n ≼ nat (2 ^ 53) = nat_mono n (2 ^ 53) (omega only few) in
+    let low : nat n ⊠ part e ≼ nat (2 ^ 53) = lin (most & one ✕ some) (reify atom) (unfold follows in tt) in
+    let (finite, value) = shifted n j c few C is (lin (low & multiple (nat n) c_is) (reify atom) (unfold follows in tt)) in
+    let value' = value ∙ ap (λ z. nat n ⊠ z) c_is in
+    let size : abs (nat n ⊠ part e) ≡ nat n ⊠ part e = O.abs_of_nonneg ℚ_algebra _ (lin (some ✕ up) (reify atom) (unfold follows in tt)) in
+    ((finite, subst (λ z. abs z ≼ power 1000) (sym value') (lin (size & low) (reify atom) (unfold follows in tt))), value')
+
+pub clock-counted-two_sum-requires {𝓁} : clock-counted-two_sum-requires-goal {𝓁}
+clock-counted-two_sum-requires k =
+    ((parted k.high.result 1055 19 _ (omega only k.if-high-ge9007199254740992.is) tall (lin tt (reify atom) (unfold follows in tt))).0,
+     (parted k.low.result 1002 72 _ (omega only k.low.is) fine (lin tt (reify atom) (unfold follows in tt))).0)
+
+pub clock-counted-returns {𝓁} : clock-counted-returns-goal {𝓁}
+clock-counted-returns k = λ at is.
+    let n = k.args.ticks in
+    let high = k.high.result in
+    let low = k.low.result in
+    let (normal, total) = k.two_sum.ensures.sum in
+    let a = (parted high 1055 19 _ (omega only k.if-high-ge9007199254740992.is) tall (lin tt (reify atom) (unfold follows in tt))).1 in
+    let b = (parted low 1002 72 _ (omega only k.low.is) fine (lin tt (reify atom) (unfold follows in tt))).1 in
+    let split : n ≡ high * 2 ^ 53 + low = omega only (k.high.is, k.low.is) in
+    let sum : nat n ≡ nat high ⊠ nat (2 ^ 53) ⊞ nat low = ap nat split ∙ nat-add _ _ ∙ ap (λ z. z ⊞ nat low) (nat-mul high (2 ^ 53)) in
+    let tick_is : tick n ≡ nat n ⊠ part 72 = sym (nat-mul-// n 1 (2 ^ 72) ∙ ap (λ z. z // (2 ^ 72)) (let one : n * 1 ≡ n = omega in one)) in
+    let time : number k.two_sum.result ≡ tick n = lin (total & a & b & tick_is & sum) (reify atom) (unfold follows in tt) in
+    let some : nat 1 ≼ nat n = nat_mono 1 n (omega only k.requires) in
+    subst (Since (tick n)) (some-injective _ _ is) (normal, time, λ back. lin (tick_is & back & some) (reify atom) (unfold follows in tt))
 
 pub clock-paired-two_prod-requires {𝓁} : clock-paired-two_prod-requires-goal {𝓁}
 clock-paired-two_prod-requires k =
