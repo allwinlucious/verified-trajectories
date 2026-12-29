@@ -349,13 +349,24 @@ fn unfit<level l>(s: &Sums, speed: f64, pace: f64, from: f64, to: f64) -> bool
     (first < last) && (first <= ramp || outside(s, speed, pace, ramp, first)) && outside(s, speed, pace, first, last) && (last >= to || outside(s, speed, pace, last, to))
 }
 
+/// A hair more than m, for what the corners and the test of the peaks lose, also where the window is tiny against the speeds.
+fn eased<level l>(s: &Sums, m: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Few-errors m }
+    ensures sized { specs.Misses-by result }
+    ensures eased { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Eased q m result }
+{
+    let speeds = sum(size(s.u.high), size(s.w.high));
+    sum(by(m, 1.000000001), sum(by(3.2e-30, speeds), 1e-270))
+}
+
 /// Whether no motion before `time` ends within these errors: none of the short list does.
 fn none<level l>(s: &Sums, speed: f64, pace: f64, time: f64) -> bool
     where l >= 1, logic l
     requires { specs.Held-by specs.Rooms s.now speed pace × specs.Asked time }
     ensures vacant { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Rooms q speed pace → specs.Vacant-before q speed pace time }
 {
-    let (wide, fast) = (by(speed, 1.000000001), by(pace, 1.000000001));
+    let (wide, fast) = (eased(s, speed), eased(s, pace));
     before(s, speed, pace, time) && before(s, -speed, -pace, time) && unpeaked(s, false, 0.0, time, wide, fast) && unpeaked(s, true, 0.0, time, wide, fast)
 }
 
@@ -409,11 +420,11 @@ fn unlisted<level l>(s: &Sums, speed: f64, pace: f64, from: f64, to: f64) -> boo
     requires { specs.Held-by specs.Rooms s.now speed pace × specs.Between-times from to }
     ensures vacant { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Rooms q speed pace → specs.Vacant q speed pace from to }
 {
-    let wide = by(speed, 1.000000001);
+    let wide = eased(s, speed);
     if !behind(&look(&going(s, false), from), wide) && !behind(&look(&going(s, true), from), wide) {
         return false;
     }
-    let fast = by(pace, 1.000000001);
+    let fast = eased(s, pace);
     unpeaked(s, false, from, to, wide, fast) && unpeaked(s, true, from, to, wide, fast) && passes(s, speed, pace, from, to) && passes(s, -speed, -pace, from, to)
 }
 
