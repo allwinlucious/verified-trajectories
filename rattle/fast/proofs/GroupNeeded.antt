@@ -37,8 +37,9 @@ from Rattle.fast.specs use Cleared, Fair, Holds, Inverse, Lasts-exactly, Spans
 from Rattle.fast.types use level-Sums
 from Rattle.fast.specs.Clause use Ask
 from Rattle.fast.specs.Group use Is-time
+from Rattle.fast.specs.GroupRow use Counts-in
 from Rattle.fast.specs.One use Sound
-from Rattle.pairs.specs use exact, Lossless, Normal, Once, OneOf, Pair, part, power, ProductNear, Rounds as Close, size, SumNear, Within
+from Rattle.pairs.specs use exact, IsProduct, product, Lossless, Normal, Once, OneOf, Pair, part, power, ProductNear, Rounds as Close, size, SumNear, Within
 use Rattle.ramps.specs as R
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use binary64, canonicalize, fin, Float, rounded
@@ -307,6 +308,29 @@ speeds_first : (o : ℚ) (q : Ask) (s : level-Sums) (u' ul w' wl : Float) → So
 speeds_first o q s u' ul w' wl sound holds ui wi (a, b, c, d) =
     let ((_, v1), _, (j0, j1), zu, _, zw, _, _, qu, qw, _, _, _, _) = sound in
     ((speed_first q.u q.v q.j _ _ _ qu v1 j0 j1 zu holds.0 ui (a, b)).0, (speed_first q.w q.v q.j _ _ _ qw v1 j0 j1 zw holds.1 wi (c, d)).0)
+
+-- The time of the group times the jerk limit.
+pub counted : (o : ℚ) (q : Ask) (s : level-Sums) (time : Float) → Sound q → Holds o q s → Is-time time → Fair time → Counts-in s time
+counted o q s time sound holds (T', t0, t1) fair =
+    let (_, _, _, _, _, _, _, _, _, (J, j), _, _, _) = holds in
+    let (j0, j1) = sound.2 in
+    let t = val time in
+    let p0 : 𝟘 ≤ part 20 = lin tt (reify atom) unfold follows in tt in
+    let top = times t q.j (nat 7000) (power 30) (lin (plain t t0 & t1) (reify atom) unfold follows in tt) (lin (plain q.j (lin (j0 & p0) (reify atom) unfold follows in tt) & j1) (reify atom) unfold follows in tt) in
+    let lossless : (t * q.j ≡ 𝟘) ⊎ (part 968 ≤ size (t * q.j)) = elim fair [
+      | inl zero ↦ inl (lin (multiple q.j zero) (reify atom) unfold follows in tt)
+      | inr some ↦
+          let some : part 200 ≤ t = some in
+          inr (lin (O.mul_mono₂ ℚ_algebra (part 200) t (part 20) q.j (lin tt (reify atom) unfold follows in tt) p0 some j0 & sizes (t * q.j)) (reify atom) unfold follows in tt)
+    ] in
+    (subst (λ y. (t * y ≡ 𝟘) ⊎ (part 968 ≤ size (t * y))) (sym j) lossless, subst (λ y. size (t * y) ≤ power 100) (sym j) (lin top (reify atom) unfold follows in tt), (T', J))
+
+-- The product of the time and the jerk limit.
+pub whole_time : (s : level-Sums) (time : Float) (p : Pair) → Counts-in s time → IsProduct time s.jerk p → Normal p × (exact p ≡ product time s.jerk)
+whole_time s time p (lossless, _, _) (_, _, _, _, all) = all lossless
+
+pub exactly_lasts : (o : ℚ) (q : Ask) (s : level-Sums) (time : Float) (p : Pair) → Sound q → Holds o q s → Is-time time → Fair time → IsProduct time s.jerk p → Lasts-exactly s time p
+exactly_lasts o q s time p sound holds is-time fair product' = whole_time s time p (counted o q s time sound holds is-time fair) product'
 
 -- ---- What the steps may take for granted
 

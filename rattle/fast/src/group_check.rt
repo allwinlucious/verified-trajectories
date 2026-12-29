@@ -361,7 +361,7 @@ fn hits(mix: f64, a: &Path, x: f64, c: &Path, y: f64, bulk: f64, far: f64) -> bo
 #[inline(always)]
 pub fn strays<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Move) -> u32
     where l >= 1, logic l
-    requires { specs.Paced-by s.now span × ((at : _) → specs.Task-of s.now at span (specs.apart-of q.now) t.now) }
+    requires { specs.Paced-at s.now time span × ((at : _) → specs.Task-of s.now at span (specs.apart-of q.now) t.now) }
     ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
 {
     let speed = s.speed.high;
@@ -411,21 +411,32 @@ struct Gone {
 
 /// On for the time t, in which the acceleration goes from a to b.
 #[inline(always)]
-fn on(x: &Gone, t: Pair, a: f64, b: f64) -> Gone {
+#[total]
+fn on(x: &Gone, t: Pair, a: f64, b: f64) -> Gone
+    requires { specs.Within 260 x.now.speed × specs.Within 470 x.now.way × specs.Within 210 t × specs.Upto 41 a × specs.Upto 41 b }
+    ensures on { specs.Goes-on x.now t a b result }
+{
     let far = add(scale(x.speed, 2.0), multiply(t, over(plus(two_sum(a, a), b), 3.0)));
     Gone { speed: add(x.speed, scale(multiply(t, two_sum(a, b)), 0.5)), way: add(x.way, multiply(t, far)) }
 }
 
 /// u and w exactly alike differ by nothing, which `subtract` does not say.
 #[inline(always)]
-fn alike(s: &Sums) -> bool {
+#[total]
+fn alike(s: &Sums) -> bool
+    ensures alike { result ≡ specs.same-speeds s.now }
+{
     (s.u.high == s.w.high) & (s.u.low == s.w.low)
 }
 
 /// `q` in the direction `down`, as it stands in the answer, in the time `all` in the units of the check. Of two holds of one length the first is
 /// what the others leave of the time.
 #[inline(always)]
-pub fn run(s: &Sums, down: bool, q: &Row, all: Pair) -> Run {
+#[total]
+pub fn run(s: &Sums, down: bool, q: &Row, all: Pair) -> Run
+    requires { specs.Held s.now × specs.Moderate q.now × specs.Within 45 all }
+    ensures ran { specs.Row-ran s.now down q.now all result }
+{
     let (b, f) = if down { (-s.a0, -s.af) } else { (s.a0, s.af) };
     let kind = kind(q);
     let (first, last) = (two_sum(q.p, -b), two_sum(q.z, f));
@@ -448,58 +459,6 @@ pub fn run(s: &Sums, down: bool, q: &Row, all: Pair) -> Run {
     Run { off: subtract(x.speed, apart), way: subtract(x.way, far), top }
 }
 
-#[derive(Copy, Clone, Drop)]
-pub struct Halves {
-    first: Pair,
-    last: Pair,
-    cruise: Pair,
-    m: Pair,
-    n: Pair,
-}
-
-/// The lengths and the speeds of one row in twice the digits: the first and the last half with their ramps in full, the cruise,
-/// and the speed after each half. Of two holds of one length the first one of the motion is left: if `back`, the second one here.
-#[inline(always)]
-#[total]
-pub fn halves(e: &Exact, q: &Row, sum: Pair, back: bool) -> Halves
-    requires { specs.Ends-exact e.now × specs.Words-fit q.now × specs.Within 120 sum }
-    ensures halves { specs.Halved-row e.now q.now sum back result }
-{
-    let kind = kind(q);
-    let kind = if back & (kind == 0) & (q.h <= q.k) { 2 } else { kind };
-    let rest = subtract(sum, scale(two_sum(q.p, q.z), 2.0));
-    let left = subtract(rest, two_sum(if kind == 0 { 0.0 } else { q.h }, if kind == 2 { 0.0 } else { q.k }));
-    let h = if kind == 0 { left } else { Pair { high: q.h, low: 0.0 } };
-    let k = if kind == 2 { left } else { Pair { high: q.k, low: 0.0 } };
-    Halves {
-        first: add(two_sum(q.p, q.p), h),
-        last: add(two_sum(q.z, q.z), k),
-        cruise: if kind == 1 { left } else { ZERO },
-        m: add(e.l, times(plus(h, q.p), q.p)),
-        n: add(e.r, times(plus(k, q.z), q.z)),
-    }
-}
-
-/// The end errors of one row: the speed, and twice the way. b and f as in the row; it runs from its last phase to its first
-/// if `back`.
-#[inline(always)]
-#[total]
-pub fn misses(e: &Exact, x: &Halves, b: f64, f: f64, back: bool) -> (Pair, Pair)
-    requires { specs.Ends-exact e.now × specs.Halves-fit x.now × specs.Upto 100 b × specs.Upto 100 f }
-    ensures misses { specs.Missed e.now x.now b f back result }
-{
-    let ramps = add(multiply(add(x.m, e.l), x.first), multiply(add(x.n, e.r), x.last));
-    let way = add(ramps, multiply(add(x.m, x.n), x.cruise));
-    let off = subtract(x.m, x.n);
-    let cruise = x.cruise.high;
-    let moved = if back {
-        by(off.high, minus(double(b), sum(double(x.first.high), cruise)))
-    } else {
-        by(off.high, sum(sum(double(x.last.high), cruise), double(f)))
-    };
-    (off, plus(subtract(way, e.x2), moved))
-}
-
 /// Whether the row is one ramp of the whole jerk from b to f that has room in the time, exactly, and lasts it.
 #[inline(always)]
 #[total]
@@ -518,7 +477,11 @@ fn single(s: &Sums, v: &View, time: f64, whole: f64, q: &Row) -> bool
 /// in size.
 #[inline(always)]
 #[total]
-fn enough(s: &Sums, peaks: f64, span: f64, may: f64, far: f64) -> bool {
+fn enough(s: &Sums, peaks: f64, span: f64, may: f64, far: f64) -> bool
+    requires { specs.Held s.now × specs.Amount 205 peaks × specs.Amount 45 span × specs.IsFinite may × specs.IsFinite far }
+    requires allowed { specs.Upto 100 may }
+    ensures enough { result ≡ true → specs.Enough s.now peaks span may far }
+{
     let speeds = sum(size(s.u.high), size(s.w.high));
     let gained = by(by(sum(peaks, sum(size(s.a0), size(s.af))), span), 1.2924697071141057e-26); // 2^-86
     let lost = sum(if alike(s) { 0.0 } else { by(speeds, 5.048709793414476e-29) }, gained); // 2^-94
@@ -624,14 +587,19 @@ pub fn rests(s: &Sums) -> bool
 /// Whether the joint may go on at its speed to the target.
 #[inline(always)]
 #[total]
-pub fn coasts(s: &Sums) -> bool {
+pub fn coasts(s: &Sums) -> bool
+    ensures coasts { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → result ≡ true → specs.Steady-ends q }
+{
     (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == s.w.high) & (s.u.low == s.w.low)
 }
 
 /// Whether a joint that goes on at its speed for the time ends within its errors.
 #[inline(always)]
 #[total]
-pub fn glides(s: &Sums, time: f64, span: f64) -> bool {
+pub fn glides(s: &Sums, time: f64, span: f64) -> bool
+    requires { specs.Paced-at s.now time span }
+    ensures glides { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Steady-ends q → result ≡ true → specs.Glides q (specs.val time) }
+{
     let miss = subtract(multiply(two_prod(time, s.jerk), add(s.u, s.u)), s.d2).high;
     // Twice 15/16 of a 2^-50th of both speeds.
     (size(miss) <= by(by(3.3306690738754696e-15, size(s.u.high)), span)) & (size(s.u.high) <= s.speed.high)
@@ -641,7 +609,10 @@ pub fn glides(s: &Sums, time: f64, span: f64) -> bool {
 #[inline(always)]
 pub fn stays<level l>(s: &Sums, time: f64, span: f64) -> Move
     where l >= 1, logic l
-    ensures drives { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.At-rest q → specs.Is-time time → specs.IsFinite span → specs.Drives time q result }
+    ensures drives {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Steady-ends q → specs.Glides q (specs.val time) → specs.Is-time time → specs.IsFinite span
+        → specs.Drives time q result
+    }
 {
     let still = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
     Move { time, cap: 0.0, mix: 0.0, low: still, high: still, apart: 0, kinds: 0 }
