@@ -8,7 +8,7 @@ use fast::{one, plain};
 use fast::one_check::{Limits, State};
 use fast::plain_check::Ramps;
 use fast::why;
-use pairs::exact::two_sum;
+use ramps::nat::{at_most, constant, decode, plus};
 
 use crate::input::{Control, Error, Input, Limits as Given};
 use crate::plan::INFINITY;
@@ -16,6 +16,8 @@ use crate::reason::check;
 use crate::sample::Trajectory;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use value };
+ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Raise use Planned-even as Planned_even };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from Rattle.motion.types use Position, Velocity };
@@ -470,19 +472,20 @@ fn ramped(input: &Input, q: &Ramps, from: f64, to: f64, a: f64, by: Units) -> Tr
     }
 }
 
-// Whether the three times are at most `last` together, exactly.
+// Whether the three times are at most 3500 together, exactly: 7000 s in units of 2 s.
 #[total]
-fn within(q: &Ramps, last: f64) -> bool {
-    let x = two_sum(q.t1, q.t2);
-    let y = two_sum(x.high, q.t3);
-    y.high < last || (y.high == last && x.low + y.low <= 0.0)
+fn in_time(q: &Ramps) -> bool
+    ensures { result ≡ true → value (to_bits q.now.t1) ⊞ value (to_bits q.now.t2) ⊞ value (to_bits q.now.t3) ≼ 3500 // 1 }
+{
+    let ramps = plus(&decode(q.t1.to_bits()), &decode(q.t2.to_bits()));
+    at_most(&plus(&ramps, &decode(q.t3.to_bits())), &constant(3500, 0))
 }
 
 // The answer under limits with a speed limit, and its duration in units of `by`. An answer under raised limits has the raised rate.
 fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32> {
     let mut tries = 0;
     let q = plain::plan_raised(start, target, limits, &mut tries)?;
-    if !within(&q, 7000.0 / by.time) {
+    if by.time > 1.0 && !in_time(&q) {
         return Err(why::LONG);
     }
     let raised = tries != 0 && match plain::plan(start, target, limits) {
