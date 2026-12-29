@@ -5,9 +5,11 @@
 
 use pairs::exact::Pair;
 
-use crate::group::{EMPTY, Known, certify, join, judge_joint, known, lands, own_time};
+use crate::group::{EMPTY, Known, arrives_in, asked, certify, join, judge_joint, known, known_of, lands, own_time, roughly};
 use crate::group_check::{Move, NO_ROW, fair};
-use crate::group_near::unbeaten;
+use crate::group_near::{shut_from, unbeaten};
+use crate::level::Sums;
+use crate::plain_group_near::reach;
 use crate::pace::{Pace, SOON};
 use crate::search::{hardly, sooner, surely};
 use crate::waiting;
@@ -120,6 +122,63 @@ fn quickly<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, 
     Err(why::BLOCKED)
 }
 
+/// The least time of one joint, where that is surely the group's: the others land in it, and the joint has no shorter motion.
+/// Of the others nothing else has to be known. Up to three joints are tried, each one that the time of the last did not do for.
+fn led<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Option<f64>
+    where l >= 1, logic l
+    requires { (length out.old ≡ length joints.now) × (0 < length joints.now) × (length joints.now ≤ 16) }
+    ensures group { (t : _) → result ≡ Some t → specs.Arrive-together specs.table joints.now out.new t }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = joints.len();
+    let mut s: [Sums; MOST] = [EMPTY.s; MOST];
+    let mut most = -1.0;
+    let mut top = 0;
+    let mut i = 0;
+    while i < n {
+        s[i] = asked(&joints[i]).ok()?;
+        let about = roughly(&s[i]);
+        if about > most {
+            most = about;
+            top = i;
+        }
+        i += 1;
+    }
+    let mut least = 0.0;
+    let mut round = 0;
+    while round < 3 {
+        let (mut k, _) = known_of(s[top]);
+        let time = certify(&mut k).ok()?;
+        if !fair(time) | !(time > least) {
+            return None;
+        }
+        if !matches!(join(&mut k, time, true, &mut out[top]), Ok(None)) {
+            return None;
+        }
+        let mut late = n;
+        let mut i = 0;
+        while i < n {
+            if i != top && !arrives_in(&s[i], time, &mut out[i]) {
+                late = i;
+                break;
+            }
+            i += 1;
+        }
+        if late == n {
+            let last = reach(time);
+            if (last <= 0.0) || shut_from(&k, last) {
+                *near = k.at.near;
+                return Some(time);
+            }
+            return None;
+        }
+        least = time;
+        top = late;
+        round += 1;
+    }
+    None
+}
+
 /// The quick way, and where that cannot tell or goes past a shorter motion that ends near the targets, the search.
 fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
     where l >= 1, logic l
@@ -130,6 +189,9 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
     let n = joints.len();
     if (n == 0) | (n > MOST) | (out.len() != n) {
         return Err(why::INPUT);
+    }
+    if let Some(time) = led(joints, out, near) {
+        return Ok(time);
     }
     let mut joint = [EMPTY; MOST];
     let mut own = [0.0; MOST];
