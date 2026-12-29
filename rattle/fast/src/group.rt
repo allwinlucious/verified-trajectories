@@ -15,6 +15,7 @@ use crate::level::{Row, Sums, View, view};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
 use crate::one_check::{LANDS, LASTS, Root, Stretch, accept, ends, least, stretch, turned};
 use crate::plain::Joint;
+use crate::plain_group_near::reach;
 use crate::short::{gone, single_gone};
 use crate::twice::max;
 use crate::why;
@@ -352,15 +353,94 @@ pub fn known<level l>(q: &Joint) -> Result<(Known, f64), u32>
     where l >= 1, logic l
     ensures knows { (r : _) → result ≡ Ok r → specs.Reads q.now r.0 }
 {
+    Ok(known_of(asked(q)?))
+}
+
+/// What the joint is asked for.
+#[inline(always)]
+#[total]
+pub fn asked(q: &Joint) -> Result<Sums, u32>
+    ensures asked { (s : _) → result ≡ Ok s → (q.now.mode ≡ 0) × (q.now.control ≡ 0) × specs.Accepted q.now.current q.now.target q.now.limits true s }
+{
     if (q.mode != 0) | (q.control != 0) {
         return Err(why::INPUT);
     }
-    let s = accept(&q.current, &q.target, &q.limits, true)?;
+    accept(&q.current, &q.target, &q.limits, true)
+}
+
+/// What is known of a joint that is asked for this, and a guess of its least time.
+#[inline(always)]
+#[total]
+pub fn known_of<level l>(s: Sums) -> (Known, f64)
+    where l >= 1, logic l
+    requires { specs.Held s }
+    ensures knows { (o : _) (q : _) → specs.Sound q → specs.Holds o q s → specs.Fresh q result.0 }
+    ensures sums { result.0.s ≡ s }
+{
     let (v, at) = stretch(&s, true);
     let (root, own) = first_guess(&s, &v, &at);
     // Where doubles cannot tell, the view may be anything.
     let v = if at.why == 0 { v } else { view(&s, false) };
-    Ok((Known { s, v, at, root, time: NONE }, own))
+    (Known { s, v, at, root, time: NONE }, own)
+}
+
+/// About how long the joint takes, to tell which one of a group takes longest: from rest to rest over the way with those that the two speeds
+/// take, less their times.
+#[inline(always)]
+#[total]
+pub fn roughly(s: &Sums) -> f64 {
+    let (cap, top) = (s.cap, s.speed.high);
+    let by = 1.0 / cap;
+    let (u, w) = (s.u.high + 0.5 * s.a0 * s.a0.abs(), s.w.high - 0.5 * s.af * s.af.abs());
+    let side = |u: f64| (u.abs() * by + cap, 0.5 * u.abs());
+    let ((t0, x0), (t1, x1)) = (side(u), side(w));
+    let (t0, t1) = (if u == 0.0 { 0.0 } else { t0 }, if w == 0.0 { 0.0 } else { t1 });
+    let way = 0.5 * s.d2.high.abs() + x0 * t0 + x1 * t1;
+    let long = if way > top * (top * by + cap) {
+        way / top + top * by + cap
+    } else if way > 2.0 * cap * cap * cap {
+        (4.0 * way * by + cap * cap).sqrt() + cap
+    } else {
+        (32.0 * way).cbrt_nearest()
+    };
+    let ahead = if s.d2.high < 0.0 { -1.0 } else { 1.0 };
+    let less = |x: f64, t: f64| if x * ahead < 0.0 { -t } else { t };
+    (long - less(u, t0) - less(w, t1)) / s.jerk
+}
+
+/// A motion of the joint in the time of the group, where the first tries do.
+#[inline(always)]
+#[total]
+pub fn arrives_in<level l>(s: &Sums, time: f64, out: &mut Move) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Is-time time × specs.Fair time }
+    ensures drives { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives time q out.new }
+{
+    let span = spanned(s, time);
+    if let Some(q) = apart(s, time, span) {
+        *out = q;
+        return true;
+    }
+    if rests(s) {
+        *out = stays(s, time, span);
+        return true;
+    }
+    let t = whole(s, span);
+    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+    if need < 1e-90 {
+        return false;
+    }
+    let (m, cap) = gentle(&t, around(s, span), need, s.cap, s.speed.high);
+    if m.fit != 1 {
+        return false;
+    }
+    match mixed(s, &t, time, span, cap, &m, false) {
+        Some(q) => {
+            *out = q;
+            true
+        }
+        None => false,
+    }
 }
 
 #[inline(always)]
@@ -409,10 +489,10 @@ pub fn judge_joint(joint: &Joint, own: &Move, q: &Move) -> u32 {
     let Ok(s) = accept(&joint.current, &joint.target, &joint.limits, true) else {
         return 256;
     };
-    let lasts = if q.time == own.time { 0 } else { LASTS };
     if !fair(q.time) {
         return 256;
     }
+    let lasts = if own.time < reach(q.time) { LASTS } else { 0 };
     let span = spanned(&s, q.time);
     if rests(&s) {
         let r = &q.low;
