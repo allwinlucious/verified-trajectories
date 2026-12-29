@@ -660,9 +660,9 @@ fn below(low: f64, high: f64) -> f64 {
     if low == 0.0 { high } else { -low }
 }
 
-// `wider` for limits that differ: a start that `check` lets pass is past a limit by no more than a hair of the larger one of the two.
+/// `wider` for limits that differ: a start that `check` lets pass is past a limit by no more than a hair of the larger one of the two.
 #[total]
-fn wider_sides(start: &State, l: &Limits) -> Limits {
+pub fn wider_sides(start: &State, l: &Limits) -> Limits {
     let left = start.v + start.a * start.a.abs() / (2.0 * l.j_max);
     let speed = |x: f64, y: f64, limit: f64| {
         let own = most(limit, x);
@@ -674,6 +674,14 @@ fn wider_sides(start: &State, l: &Limits) -> Limits {
     }
 }
 
+/// The limits in units of `unit` of the time (`shrunk`), the lower ones too.
+#[total]
+pub fn shrunk_sides(given: &Given, unit: f64) -> Given {
+    let l = shrunk(&Given { v_min: 0.0, a_min: 0.0, ..*given }, unit);
+    let low = shrunk(&Given { v_max: below(given.v_min, given.v_max), a_max: below(given.a_min, given.a_max), j_max: given.j_max, v_min: 0.0, a_min: 0.0 }, unit);
+    Given { v_min: -low.v_max, a_min: -low.a_max, ..l }
+}
+
 // The answer in units of `unit`, for a motion of about the time t, and its own time, or None for the motion if the limits did not do for that.
 #[total]
 fn turned_out<level l>(input: &Input, t: f64, unit: f64, own: bool) -> Result<(Option<Trajectory>, f64), u32>
@@ -681,9 +689,7 @@ fn turned_out<level l>(input: &Input, t: f64, unit: f64, own: bool) -> Result<(O
 {
     let (start, target) = seen(input, unit);
     let given = &input.limits;
-    let l = shrunk(&Given { v_min: 0.0, a_min: 0.0, ..*given }, unit);
-    let low = shrunk(&Given { v_max: below(given.v_min, given.v_max), a_max: below(given.a_min, given.a_max), j_max: given.j_max, v_min: 0.0, a_min: 0.0 }, unit);
-    let l = Given { v_min: -low.v_max, a_min: -low.a_max, ..l };
+    let l = shrunk_sides(given, unit);
     let limits = if own { sides(&start, &target, &l, t / unit) } else { Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min } };
     let q = match sided::plan(&start, &target, &limits) {
         Err(why::START) => sided::plan(&start, &target, &wider_sides(&start, &limits))?,

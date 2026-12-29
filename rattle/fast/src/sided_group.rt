@@ -1,0 +1,274 @@
+#![dialect(Rust)]
+
+//! A joint of a group whose limits differ by direction, with a jerk limit. Its motions of a given time are the mixes of the furthest one in each
+//! direction, each within the limits of its own; a mix keeps what both keep. What has to be proved is `again` and `shut`.
+
+use pairs::exact::Pair;
+use pairs::once::by;
+use pairs::pair::exactly;
+
+use crate::group::{lands, spanned};
+use crate::group_answer::{Sides, Tops, between, gently, moved, need};
+use crate::group_check::{Move, around, coasts, fair, glides, one_ramp, rests, stays, strays, strays_closely, whole};
+use crate::group_near::{alone, mixed_closely, waved};
+use crate::level::{Row, view};
+use crate::search::{Checks, Comes};
+use crate::sided::{SIZES, Sided, caps, may, seen_by, toward};
+use crate::sided_level::{EACH, all, starts};
+use crate::sided_short::falls_short;
+use crate::twice::max;
+
+#[derive(Copy, Clone, Drop)]
+pub struct Near {
+    x: Sided,
+}
+
+const ALL: usize = 5 * EACH + 14;
+
+/// The times at which the joint may arrive first, in seconds: first those that end at the target, then those that end at the edge of the errors where
+/// that is worth more than half of the tolerance on the time.
+#[derive(Copy, Clone, Drop)]
+pub struct Firsts {
+    times: [f64; ALL],
+}
+
+pub const EMPTY: Firsts = Firsts { times: [f64::INFINITY; ALL] };
+
+impl Near {
+    #[total]
+    pub fn new(x: &Sided) -> Near
+        ensures { result.x ≡ x.now }
+    {
+        Near { x: *x }
+    }
+}
+
+/// The errors at whose edge a motion is tried, as shares of what it may miss of the speed and, for each second, of the way.
+const EDGES: [(f64, f64); 4] = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
+const EDGE: f64 = 0.875;
+
+#[total]
+fn arrivals(x: &Sided, out: &mut Firsts) {
+    *out = EMPTY;
+    let found = all(&seen_by(x, 0.0, 0.0, 0.0), &caps(x, 0.0));
+    for i in 0..EACH {
+        out.times[i] = found[i].time / x.jerk;
+    }
+    let miss = may(x, EDGE);
+    for k in 0..EDGES.len() {
+        let edge = |long: f64| all(&seen_by(x, 0.0, EDGES[k].0 * miss, EDGES[k].1 * miss * long), &caps(x, 0.0));
+        // The way that may be missed grows with the time, which is hardly another one with it.
+        let mut long = f64::INFINITY;
+        for q in edge(0.0) {
+            long = if q.time < long { q.time } else { long };
+        }
+        let near = edge(if long < f64::INFINITY { long } else { 0.0 });
+        for i in 0..EACH {
+            let time = near[i].time / x.jerk;
+            let mut worth = time > 0.0;
+            for j in 0..EACH {
+                worth = worth & !((out.times[j] - time).abs() <= 1.8e-12 * time + 4.5e-13);
+            }
+            let at = EACH * (k + 1) + i;
+            if worth & (at < ALL) {
+                out.times[at] = time;
+            }
+        }
+    }
+    // The first times at which the target's speed is reached, or one at the edge.
+    for (k, share) in [(0, 0.0), (1, 1.0), (2, -1.0)] {
+        let first = starts(&seen_by(x, 0.0, share * miss, 0.0), &caps(x, 0.0));
+        for i in 0..4 {
+            let at = 5 * EACH + 4 * k + i;
+            if at < ALL {
+                out.times[at] = first[i] / x.jerk;
+            }
+        }
+    }
+    // The ramp from the one acceleration to the other.
+    for (k, down) in [(2, false), (1, true)] {
+        if let Some(time) = one_ramp(&x.wide, &view(&x.wide, down)) {
+            out.times[ALL - k] = time;
+        }
+    }
+}
+
+/// The first of them well after `time`.
+#[total]
+fn after(list: &Firsts, time: f64) -> f64 {
+    let mut next = f64::INFINITY;
+    for t in list.times {
+        if (t > time) & (t < next) {
+            next = t;
+        }
+    }
+    next
+}
+
+/// Whether a row with these speeds at its ends keeps the limits of its direction, as `sided::keeps` reads them.
+#[inline(always)]
+#[total]
+fn within(q: &Row, l: f64, first: f64, last: f64, top: f64) -> bool {
+    (q.p <= first) & (q.z <= last) & ((q.p.mul_add(q.p + q.h, l) <= top * 1.0000000000000282) | (q.p <= 0.0) | (q.z <= 0.0))
+}
+
+/// Whether both rows of the mix keep the limits of their directions.
+#[total]
+fn keeps(x: &Sided, q: &Move) -> bool {
+    let s = &x.wide;
+    let half = 0.5 * s.q0.high;
+    ((q.mix == 0.0) || within(&q.high, s.u.high - half, x.rise, x.fall, x.up * x.jerk))
+        && ((q.mix == 1.0) || within(&q.low, -(s.u.high + half), x.fall, x.rise, x.down * x.jerk))
+}
+
+/// The limits, times the jerk limit those of the speed.
+#[inline(always)]
+#[total]
+fn sides(x: &Sided) -> Sides {
+    Sides { rise: x.rise, fall: x.fall, up: x.up * x.jerk, down: x.down * x.jerk }
+}
+
+/// The motion of this time to the target.
+#[total]
+fn made<level l>(x: &Sided, time: f64, start: f64) -> Option<Move>
+    where l >= 1, logic l
+{
+    let s = &x.wide;
+    let span = spanned(s, time);
+    let t = whole(s, span);
+    let (m, _) = gently(&t, around(s, span), start, &sides(x));
+    if m.fit == 0 {
+        return None;
+    }
+    let q = moved(time, s.cap, &m, false);
+    if keeps(x, &q) && (strays(s, &t, time, span, &q) == 0 || strays_closely(s, &t, time, span, &q) == 0) { Some(q) } else { None }
+}
+
+/// Whether surely no motion of a time from `from` to `to`, both times the jerk limit, ends near the target.
+#[total]
+fn misses<level l>(x: &Sided, from: f64, to: f64, may: f64) -> bool
+    where l >= 1, logic l
+{
+    let more = may + 1e-60;
+    let (one, other) = (toward(x, false, more), toward(x, true, more));
+    if falls_short(&one, from, to) || falls_short(&other, from, to) {
+        return true;
+    }
+    // Before and after the time at which the motion with one peak is slowest, or fastest.
+    let turn = (one.b + one.f).abs();
+    (turn > from) && (turn < to) && (falls_short(&one, from, turn) || falls_short(&other, from, turn)) && (falls_short(&one, turn, to) || falls_short(&other, turn, to))
+}
+
+/// The same in seconds.
+#[total]
+fn shut<level l>(x: &Sided, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+{
+    // No motion is shorter than its ramp.
+    let least = (x.wide.a0 - x.wide.af).abs() * 0.999999999999998 - 1e-290;
+    let (soon, late) = (max(from * x.jerk * 0.999999999999999, least), to * x.jerk * 1.000000000000001);
+    (late <= soon) || misses(x, soon, late, may(x, SIZES[0])) || misses(x, soon, late, may(x, SIZES[1])) || misses(x, soon, late, may(x, SIZES[2]))
+}
+
+impl Comes for Near {
+    type Answer = Move;
+    type List = Firsts;
+    ghost known = { λ x. specs.Sided-Held x.x };
+
+    #[total]
+    fn list(&self, out: &mut Firsts) {
+        arrivals(&self.x, out);
+    }
+
+    #[total]
+    fn lands(&self, time: f64) -> Option<Move> {
+        let (x, s) = (&self.x, &self.x.wide);
+        if !fair(time) {
+            return None;
+        }
+        let span = spanned(s, time);
+        if rests(s) || coasts(s) && glides(s, time, span) {
+            return Some(stays(s, time, span));
+        }
+        if time == 0.0 {
+            let same = (s.a0 == s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high == 0.0);
+            let row = Row { p: s.a0, z: -s.a0, h: 0.0, k: 0.0, c: 0.0 };
+            return if same { Some(Move { time, cap: s.a0.abs(), mix: 1.0, low: row, high: row, apart: 0, kinds: 2 }) } else { None };
+        }
+        let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+        made(x, time, need).or_else(|| made(x, time, s.cap))
+    }
+
+    #[total]
+    fn lands_first(&self, time: f64, list: &Firsts) -> Option<Move> {
+        let x = &self.x;
+        let mut listed = false;
+        for k in EACH..ALL {
+            listed = listed | ((list.times[k] - time).abs() <= 1e-12 * time);
+        }
+        if !listed | (time == 0.0) | !fair(time) || self.lands(time).is_some() {
+            return None;
+        }
+        let s = &x.wide;
+        let span = spanned(s, time);
+        let limits = sides(x);
+        let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+        let kept = |q: Option<Move>| match q {
+            Some(q) if keeps(x, &q) => Some(q),
+            _ => None,
+        };
+        kept(waved(s, &limits, time, span)).or_else(|| kept(mixed_closely(s, &limits, time, span, need)))
+    }
+
+    #[total]
+    fn never(&self, time: f64) -> bool {
+        let (x, s) = (&self.x, &self.x.wide);
+        if !(time > 0.0) || !fair(time) {
+            return true;
+        }
+        let span = spanned(s, time);
+        let (up, down) = (Tops { first: x.rise, last: x.fall, most: s.cap, speed: x.up * x.jerk }, Tops { first: x.fall, last: x.rise, most: s.cap, speed: x.down * x.jerk });
+        between(&whole(s, span), around(s, span), &up, &down, 0.0).fit == 0
+    }
+
+    #[total]
+    fn leaps(&self, time: f64, list: &Firsts) -> f64 {
+        let next = after(list, 1.000000001 * time);
+        let to = 0.999999999999 * next;
+        if (next > 1e-9) & (next <= 7000.0) && fair(time) && shut(&self.x, time, to) { next } else { time }
+    }
+
+    #[total]
+    fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
+        (after(list, time), true)
+    }
+}
+
+impl<level l> Checks<l> for Near where l >= 1 {
+    ghost holds = { specs.Asks-sided };
+    ghost says = { λ m. specs.jerked m };
+
+    #[total]
+    fn again(&self, time: f64, answer: &Move) -> Option<Move> {
+        let mut q = *answer;
+        if fair(time) && lands(&self.x.wide, time, &mut q) && (rests(&self.x.wide) || keeps(&self.x, &q)) { Some(q) } else { None }
+    }
+
+    #[total]
+    fn shut(&self, from: Pair, to: Pair) -> bool {
+        match (alone(from), alone(to)) {
+            (Some(from), Some(to)) => shut(&self.x, from, to),
+            _ => false,
+        }
+    }
+
+    #[total]
+    fn opens(&self, from: Pair) -> Option<Pair> {
+        let from = alone(from)?;
+        let mut list = EMPTY;
+        arrivals(&self.x, &mut list);
+        let next = after(&list, from * 1.00000000001);
+        let until = if next < 7000.0 { next * 0.9999999999927 } else { 7000.0 };
+        if until > from { Some(exactly(until)) } else { None }
+    }
+}

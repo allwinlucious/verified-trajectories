@@ -154,7 +154,7 @@ pub fn keeps(x: &Sided, v: &View, q: &Row) -> bool
 /// jerk limit, the way times its square.
 #[inline(always)]
 #[total]
-fn seen_by(x: &Sided, off: f64, speed: f64, way: f64) -> Ends {
+pub(crate) fn seen_by(x: &Sided, off: f64, speed: f64, way: f64) -> Ends {
     let s = &x.wide;
     Ends { u: added(s.u, off), w: added(s.w, off + speed), b: s.a0, f: s.af, d2: added(s.d2, 2.0 * way) }
 }
@@ -162,7 +162,7 @@ fn seen_by(x: &Sided, off: f64, speed: f64, way: f64) -> Ends {
 /// The limits, of the speed as much wider as `more` says.
 #[inline(always)]
 #[total]
-fn caps(x: &Sided, more: f64) -> Caps {
+pub(crate) fn caps(x: &Sided, more: f64) -> Caps {
     Caps { up: x.up * x.jerk + more, down: x.down * x.jerk + more, rise: x.rise, fall: x.fall }
 }
 
@@ -178,7 +178,7 @@ fn widened(v: f64, jerk: f64, may: f64) -> Counted
 /// The request in the direction `down`, with what a motion may miss: all times the jerk limit, the way times its square.
 #[inline(always)]
 #[total]
-fn toward<level l>(x: &Sided, down: bool, may: f64) -> Toward
+pub(crate) fn toward<level l>(x: &Sided, down: bool, may: f64) -> Toward
     where l >= 1, logic l
     requires { specs.Sided-Held x.now × specs.IsFinite may }
     ensures ends { specs.Upto 100 result.b × specs.Upto 100 result.f }
@@ -190,7 +190,19 @@ fn toward<level l>(x: &Sided, down: bool, may: f64) -> Toward
     if down { opposite(&v, x.fall, x.rise, widened(x.down, x.jerk, may)) } else { v }
 }
 
-const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
+/// What a motion that counts against an answer may miss (`near::room`), here by no more than 16 times the smaller limit of the speed
+/// (`Slight` in specs/Sided.antt).
+#[inline(always)]
+#[total]
+pub(crate) fn may<level l>(x: &Sided, part: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Share-of part }
+    ensures may { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Slight-by q (specs.bounds x.now) result }
+{
+    smaller(room(&x.wide, part), by(by(1.8189894035458565e-12, part), by(smaller(x.up, x.down), x.jerk)))
+}
+
+pub(crate) const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
 
 /// What `near::unbeaten` promises, for these limits. A motion that keeps them keeps the larger ones too, so that a yes for those is enough.
 #[total]
@@ -222,9 +234,8 @@ fn slower<level l>(x: &Sided, time: f64, down: bool) -> bool
     if !((time >= 0.0) & (time <= 1e13)) {
         return false;
     }
-    let s = &x.wide;
-    let time = reach(s, time);
-    outlasts(x, time, room(s, SIZES[0]), down) || outlasts(x, time, room(s, SIZES[1]), down) || outlasts(x, time, room(s, SIZES[2]), down)
+    let time = reach(&x.wide, time);
+    outlasts(x, time, may(x, SIZES[0]), down) || outlasts(x, time, may(x, SIZES[1]), down) || outlasts(x, time, may(x, SIZES[2]), down)
 }
 
 /// Whether no motion that ends within the errors `may` of the speed, and as much of the way for each second, is over before `time`, both times the
@@ -234,7 +245,7 @@ fn outlasts<level l>(x: &Sided, time: f64, may: f64, down: bool) -> bool
     where l >= 1, logic l
     requires { specs.Sided-Held-with x.now may × specs.Lasted time }
     ensures outlasts {
-        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Roomy q may
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Slight-by q (specs.bounds x.now) may
         → specs.Sided-Unmatched q (specs.bounds x.now) (specs.real (specs.val time))
     }
 {
@@ -255,6 +266,15 @@ fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
     }
 {
     keeps(x, v, row) && faults(&x.wide, v, time, row, true) == 0
+}
+
+/// About how long the joint takes on its own, in seconds.
+#[total]
+pub fn about(x: &Sided) -> f64 {
+    match least(&seen_by(x, 0.0, 0.0, 0.0), &caps(x, 0.0)) {
+        Some((down, row)) => (taken(&row).high - if down { x.wide.af - x.wide.a0 } else { x.wide.a0 - x.wide.af }) / x.jerk,
+        None => 0.0,
+    }
 }
 
 // The search: it may give anything, since `right` decides.

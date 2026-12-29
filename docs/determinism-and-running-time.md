@@ -195,6 +195,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/group_all.rt` | `read` | loop | 1 | the joints left | `n` | one joint checked, and a guess of its time, in floats |
 | fast | `src/group_all.rt` | `slowest` | loop | 3 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
 | fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
+| fast | `src/group_answer.rt` | `gently` | loop | 1 | the range | at most 64 | the same with limits for each direction, in floats |
 | fast | `src/group_near.rt` | `back` | loop | 3 | the rounds left | at most 64, each with 4 and up to 9 inside | four tests of a joint for the times between two, in floats |
 | fast | `src/group_near.rt` | `corners` | loop | 2 | the range | 4, each with up to 3 inside | one motion to a corner of what is allowed, in floats |
 | fast | `src/group_near.rt` | `firsts` | loop | 5 | the range | 2, each with up to 6 and up to 8 inside, then 2 with 8 inside | one motion and the `corners` next to it, or one time, in floats |
@@ -258,6 +259,12 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/counted.rt` | `clear` | loop | 1 | the range | at most 40 | one stretch, halved until the signs are sure, in pairs of floats |
 | fast | `src/sided_short.rt` | `crest` | loop | 1 | the range | 50 | one halving, in floats |
 | fast | `src/sided_level.rt` | `least` | loop | 2 | the range | 2, each with 5 inside | one `crossing`, in floats |
+| fast | `src/sided_level.rt` | `all` | loop | 2 | the range | 2, each with 5 inside | one `crossing`, in floats |
+| fast | `src/sided_level.rt` | `starts` | loop | 1 | the range | 2 | two rows, in floats |
+| fast | `src/sided_group.rt` | `after` | loop | 1 | the range | 74 | two compares |
+| fast | `src/sided_group.rt` | `arrivals` | loop | 8 | the range | 12, then 4 with 12 and 12 with 60 inside, then 3 with 4 inside, then 2 | one time, or one `all`, in floats |
+| fast | `src/sided_group.rt` | `lands_first` | loop | 1 | the range | 62 | one compare |
+| fast | `src/sided_group.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | up to three tests, each of up to six crests, in floats |
 | fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |
 | fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
 | fast | `src/search.rt` | `all_land` | loop | 1 | the range | `n`, or up to the first joint that does not land | one motion in a given time, with its check, in floats |
