@@ -200,6 +200,28 @@ class FastChecker(unittest.TestCase):
                     if kind == "at the speed limit":
                         self.assertTrue(all(max(abs(x[1]), abs(x[4])) >= x[6] * (1 - 2.0 ** -42) for x in asked))
 
+    def test_the_known_motions_in_round_phases(self):
+        for kind in check_fast.DRAWN:
+            rng, signs = random.Random(1), set()
+            for _ in range(200):
+                (given, phases), = check_fast.gathered(rng, kind, True, 1)
+                self.assertTrue(may_ask(given) and ends(given, phases, False))
+                (way, speed, acceleration), *_ = follow(given, phases)
+                hair = F(math.ulp(given[1])) + F(math.ulp(given[4]))
+                self.assertLessEqual(abs(way - F(given[3])), 3 * F(math.ulp(given[3])) + hair * time_of(phases))
+                self.assertLessEqual(abs(speed - F(given[4])), hair)
+                still = [(p[1], p[2]) for p in (given[:3], given[3:6]) if p[1] == 0 and abs(p[2]) == given[7]]
+                self.assertTrue(still or kind != check_fast.LIMIT)
+                self.assertTrue(kind == check_fast.LIMIT or all((x * 64).is_integer() for x in (given[2], given[5], *given[7:])))
+                signs.add((given[1] == 0, (given[2] if given[1] == 0 else given[5]) > 0))
+            self.assertGreaterEqual(len(signs), 4, "both ends and both directions")
+
+    def test_how_many_requests_may_go_without_an_answer(self):
+        self.assertEqual(check_fast.most_unanswered(check_fast.MEETING, True, 1, 4000), 0)
+        self.assertEqual(check_fast.most_unanswered("at a tie", True, 2, 4000), 0)
+        self.assertEqual(check_fast.most_unanswered("at a tie", False, 1, 4000), 0)
+        self.assertLess(check_fast.most_unanswered(check_fast.LIMIT, True, 1, 4000), .004 * 4000)
+
     def test_the_known_motions_with_a_pace(self):
         rng = random.Random(5)
         for jerk, n in ((True, 2), (False, 3), (None, 3), (None, 20)):
@@ -339,7 +361,13 @@ class FastChecker(unittest.TestCase):
         e = F(1, 2 ** 45)
         self.assertTrue(ends(both, [(F(1, 2) + e, F(1)), (F(1), F(-1)), (F(1, 2) - e, F(1))], True))
         self.assertEqual(whole(0.0, .5, check_fast.rest_time([both] * 2))[0], 2)
-        # No hair is added to the least time itself.
+        # Nothing is added to the least time itself, not even the rounding to a float.
+        time = 2 - 6 * F(1, 2 ** 52) + F(1, 2 ** 98)
+        unit = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertTrue(ends(unit, [(time / 2, F(1)), (time / 2, F(-1))], True))
+        self.assertLessEqual(check_fast.rest_time([unit] * 2), time)
+        self.assertEqual(up(check_fast.rest_time([unit] * 2)), up(time))
+        self.assertGreater(F(float.fromhex("0x1.00000000047fdp+1")), check_fast.allowed(check_fast.rest_time([unit] * 2)))
         self.assertLessEqual(check_fast.rest_time([(*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)] * 2), 2)
         # And where the hair is many cycles long.
         x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
