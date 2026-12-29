@@ -848,8 +848,8 @@ The durations that are tested are guesses again: where several joints arrive at 
 when the others arrive. And before a group is planned once more under limits raised by a hair, it is asked by the same chain whether that
 can be shorter at all.
 
-**Proved:** in AnTT the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt). Open is that a joint is blocked where `back` in
-[`group_near.rt`](../rattle/fast/src/group_near.rt) says so.
+**Proved:** in AnTT the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt), and that a joint is blocked where it says so in
+[`GroupShut`](../rattle/fast/proofs/GroupShut.antt).
 
 ### At least so long, and whole cycles
 

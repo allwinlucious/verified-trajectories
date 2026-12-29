@@ -1,0 +1,207 @@
+-- When the furthest motion in a direction gets to the target, of all from a time on: each that gets there or past it takes no less than the
+-- first one that the levels of the direction find.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupAfter ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use eqb, ℕ
+from Rattle.fast.crate.needs use
+    group_near-arrives_after-waits-first-requires-goal, group_near-arrives_after-waits_past-first-requires-goal, group_near-arrives_after-waits_behind-requires-goal, group_near-arrives_after-least-found-requires-goal, group_near-arrives_after-closer-requires-goal, group_near-arrives_after-least-found-then-is_none-requires-goal, group_near-arrives_after-lasts_until-requires-goal, group_near-arrives_after-returns-clause-after-goal
+from Rattle.fast.crate.proofs.NearAimed use both_false
+from Rattle.fast.crate.proofs.NearTimes use ramped_by
+from Rattle.fast.crate.proofs.PlainBase use plain
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.GroupNear use Between-times
+from Rattle.fast.specs.GroupSteps use Awaits, Gets-to, less-than
+from Rattle.fast.specs.Near use Asked, Ramped-with, Reached
+from Rattle.fast.specs.Steps use Bounds
+from Rattle.fast.specs.One use Counted, Found, Held, Holds, Ordered, Seen, Sees, Side-of, Sound
+from Rattle.fast.types use level-Sums, level-View, one_check-Stretch
+from Rattle.pairs.specs use Normal, Pair, part
+from Rattle.position_jerk_general.specs.Contract use real
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use rat_mono, ≤_trans
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+use RattleFloats.Solve.Real as RL
+from RattleFloats.Value use IsFinite, val
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Field.FieldLaws use ≤_of_not-lt, not-lt_of_≤, ≤_of_<
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌*◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Bool use Bool, beq, false, not, true, true≢false, false≢true, ◌||◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What is known of the levels that are waited for.
+abbrev Waited : level-Sums → Float → Bool → level-View → one_check-Stretch → Type 1
+Waited s from down v at =
+    (at.ends ≡ 0) × (v.down ≡ down) × ((o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v × Awaits q from v at)
+
+same_down : (a b : Bool) → not (beq a b) ≡ false → a ≡ b
+same_down true true _ = refl
+same_down false false _ = refl
+same_down true false h = absurd (true≢false h)
+same_down false true h = absurd (true≢false h)
+
+none_of : (n : ℕ) → not (eqb n 0) ≡ false → n ≡ 0
+none_of n h = grind_qf only (h)
+
+-- The motion that is found is over first.
+after_by : (s : level-Sums) (from to : Float) (down : Bool) (v : level-View) (at : one_check-Stretch) (x : Pair) (o : ℚ) (q : Ask) → Sound q → Holds o q s → Between-times from to → Waited s from down v at
+    → (Ordered (Side-of q v) → Bounds (Side-of q v) at → Found q v at x) → ((T : ℝ) → Counted q v x T → Ramped-with q to T → Reached (val to) T)
+    → (X : ℝ) → Gets-to down X q → C.◌≤◌ (real (val from)) (C.◌*◌ (real q.j) X) → C.◌≤◌ (real (val to)) (C.◌*◌ (real q.j) X)
+after_by s from to down v at x o q sound holds (from_, to_, order) (_, turned, known) found_ lasts_ X gets since =
+    let (sees, (ordered, bounds, first)) = known o q sound holds in
+    let (T, p, h, z, k, c, counted, rowed, within, there) = found_ ordered bounds in
+    let from0 : 𝟘 ≤ val from = lin from_.1 (reify atom) unfold follows in tt in
+    let less : less-than from ≤ val from = lin from0 (reify atom) unfold follows in tt in
+    let TX = first from0 T p h z k c rowed within there X (subst (λ d. Gets-to d X q) (sym turned) gets) (RL.lin (RL.◌&◌ since (rat_mono _ _ less)) (reify RL.atom) unfold RL.follows in tt) in
+    let long = ramped_by_any q X gets in
+    ≤_of_not-lt _ _ (λ early.
+      let short = ≤_of_< _ _ early in
+      -- the ramp is no longer than the motion, and that is over before `to`
+      let ramp : Ramped-with q to T = RL.lin (RL.◌&◌ long (RL.◌&◌ short (RL.◌&◌ counted.1 (RL.◌&◌ (rat_mono (val to) (nat 2 * val to) (lin to_.1 (reify atom) unfold follows in tt)) (rat_mono _ _ from0))))) (reify RL.atom) unfold RL.follows in tt in
+      not-lt_of_≤ _ _ (≤_trans _ _ _ (lasts_ T counted ramp) TX) early)
+  where
+    ramped_by_any : (q : Ask) (X : ℝ) → Gets-to down X q → C.◌≤◌ (C.abs (C.◌-◌ (real q.f) (real q.b))) (C.◌*◌ (real q.j) X)
+    ramped_by_any q X (y, path, _) = ramped_by q y X path
+
+
+pub group_near-arrives_after-waits-first-requires {𝓁} : group_near-arrives_after-waits-first-requires-goal {𝓁}
+group_near-arrives_after-waits-first-requires k =
+    let ((o, q, sound, holds), (from_, to_, order)) = k.requires in
+    (o, q, sound, holds, (k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds).0)
+
+pub group_near-arrives_after-waits_past-first-requires {𝓁} : group_near-arrives_after-waits_past-first-requires-goal {𝓁}
+group_near-arrives_after-waits_past-first-requires k =
+    let ((o, q, sound, holds), (from_, to_, order)) = k.requires in
+    (o, q, sound, holds, (k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds).0)
+
+pub group_near-arrives_after-waits_behind-requires {𝓁} : group_near-arrives_after-waits_behind-requires-goal {𝓁}
+group_near-arrives_after-waits_behind-requires k =
+    let ((o, q, sound, holds), (from_, to_, order)) = k.requires in
+    ((o, q, sound, holds), (from_.0, lin (from_.1 & from_.2 & plain (val k.args.from) (lin from_.1 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt), lin from_.1 (reify atom) unfold follows in tt)
+
+pub group_near-arrives_after-least-found-requires {𝓁} : group_near-arrives_after-least-found-requires-goal {𝓁}
+group_near-arrives_after-least-found-requires k =
+    let ((o, q, sound, holds), (from_, to_, order)) = k.requires in
+    let waited : Waited k.args.t.now k.args.from k.args.down k.match-first.value-field-0 k.match-first.value-field-1 =
+          (let (a, b) = both_false _ _ k.if-why-down.is in
+           let (why, ends) = both_false _ _ a in
+           (none_of _ ends, same_down _ _ b, λ o q sound holds.
+             let (sees0, ordered) = k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+             elim k.match-first.branch [
+               | inl way ↦ rw (way.value-field-0-is, way.value-field-1-is) (elim k.if-y-y.branch [
+                   | inl one ↦ (one.waits-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                   | inr one ↦ (one.waits_past-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits_past-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                 ])
+               | inr way ↦ rw (way.value-field-0-is, way.value-field-1-is)
+                   (way.waits_behind.ensures.sees _ way.in-Some-waits_behind.is o q sound holds,
+                    way.waits_behind.ensures.awaits _ way.in-Some-waits_behind.is o q sound holds (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+             ])) in
+    (o, q, sound, holds, (waited.2 o q sound holds).0)
+
+pub group_near-arrives_after-closer-requires {𝓁} : group_near-arrives_after-closer-requires-goal {𝓁}
+group_near-arrives_after-closer-requires k =
+    let ((o, q, sound, holds), (from_, to_, order)) = k.requires in
+    let waited : Waited k.args.t.now k.args.from k.args.down k.match-first.value-field-0 k.match-first.value-field-1 =
+          (let (a, b) = both_false _ _ k.if-why-down.is in
+           let (why, ends) = both_false _ _ a in
+           (none_of _ ends, same_down _ _ b, λ o q sound holds.
+             let (sees0, ordered) = k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+             elim k.match-first.branch [
+               | inl way ↦ rw (way.value-field-0-is, way.value-field-1-is) (elim k.if-y-y.branch [
+                   | inl one ↦ (one.waits-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                   | inr one ↦ (one.waits_past-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits_past-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                 ])
+               | inr way ↦ rw (way.value-field-0-is, way.value-field-1-is)
+                   (way.waits_behind.ensures.sees _ way.in-Some-waits_behind.is o q sound holds,
+                    way.waits_behind.ensures.awaits _ way.in-Some-waits_behind.is o q sound holds (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+             ])) in
+    (o, q, sound, holds, (waited.2 o q sound holds).0)
+
+pub group_near-arrives_after-least-found-then-is_none-requires {𝓁} : group_near-arrives_after-least-found-then-is_none-requires-goal {𝓁}
+group_near-arrives_after-least-found-then-is_none-requires k =
+    let ((o, q, sound, holds), (from_, to_, order)) = k.requires in
+    let waited : Waited k.args.t.now k.args.from k.args.down k.match-first.value-field-0 k.match-first.value-field-1 =
+          (let (a, b) = both_false _ _ k.if-why-down.is in
+           let (why, ends) = both_false _ _ a in
+           (none_of _ ends, same_down _ _ b, λ o q sound holds.
+             let (sees0, ordered) = k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+             elim k.match-first.branch [
+               | inl way ↦ rw (way.value-field-0-is, way.value-field-1-is) (elim k.if-y-y.branch [
+                   | inl one ↦ (one.waits-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                   | inr one ↦ (one.waits_past-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits_past-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                 ])
+               | inr way ↦ rw (way.value-field-0-is, way.value-field-1-is)
+                   (way.waits_behind.ensures.sees _ way.in-Some-waits_behind.is o q sound holds,
+                    way.waits_behind.ensures.awaits _ way.in-Some-waits_behind.is o q sound holds (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+             ])) in
+    (o, q, sound, holds, (waited.2 o q sound holds).0)
+
+pub group_near-arrives_after-lasts_until-requires {𝓁} : group_near-arrives_after-lasts_until-requires-goal {𝓁}
+group_near-arrives_after-lasts_until-requires k =
+    let ((o, q, sound, holds), (from_, to_, order)) = k.requires in
+    let waited : Waited k.args.t.now k.args.from k.args.down k.match-first.value-field-0 k.match-first.value-field-1 =
+          (let (a, b) = both_false _ _ k.if-why-down.is in
+           let (why, ends) = both_false _ _ a in
+           (none_of _ ends, same_down _ _ b, λ o q sound holds.
+             let (sees0, ordered) = k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+             elim k.match-first.branch [
+               | inl way ↦ rw (way.value-field-0-is, way.value-field-1-is) (elim k.if-y-y.branch [
+                   | inl one ↦ (one.waits-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                   | inr one ↦ (one.waits_past-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits_past-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                 ])
+               | inr way ↦ rw (way.value-field-0-is, way.value-field-1-is)
+                   (way.waits_behind.ensures.sees _ way.in-Some-waits_behind.is o q sound holds,
+                    way.waits_behind.ensures.awaits _ way.in-Some-waits_behind.is o q sound holds (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+             ])) in
+    let found : (o : ℚ) (q : Ask) → Sound q → Holds o q k.args.t.now → Sees q k.match-first.value-field-0 → Ordered (Side-of q k.match-first.value-field-0) → Bounds (Side-of q k.match-first.value-field-0) k.match-first.value-field-1
+          → Found q k.match-first.value-field-0 k.match-first.value-field-1 k.in-Some-found.field-0 = λ o q sound holds sees ordered bounds.
+          elim k.if-is_none.branch [
+            | inl way ↦ way.least-found-then-is_none.ensures.found _ (sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees ordered bounds
+            | inr way ↦ k.least-found.ensures.found _ (sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees ordered bounds
+          ] in
+    let (sees, (ordered, bounds, _)) = waited.2 o q sound holds in
+    let (_, _, _, _, _, _, counted, _, _, _) = found o q sound holds sees ordered bounds in
+    ((o, q, sound, holds, sees), counted.0, to_)
+
+pub group_near-arrives_after-returns-clause-after {𝓁} : group_near-arrives_after-returns-clause-after-goal {𝓁}
+group_near-arrives_after-returns-clause-after k good o q sound holds =
+    let waited : Waited k.args.t.now k.args.from k.args.down k.match-first.value-field-0 k.match-first.value-field-1 =
+          (let (a, b) = both_false _ _ k.if-why-down.is in
+           let (why, ends) = both_false _ _ a in
+           (none_of _ ends, same_down _ _ b, λ o q sound holds.
+             let (sees0, ordered) = k.direction-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
+             elim k.match-first.branch [
+               | inl way ↦ rw (way.value-field-0-is, way.value-field-1-is) (elim k.if-y-y.branch [
+                   | inl one ↦ (one.waits-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                   | inr one ↦ (one.waits_past-first.ensures.sees _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0,
+                                one.waits_past-first.ensures.awaits _ (sym one.first-is ∙ way.in-Some-first.is) o q sound holds sees0 ordered (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+                 ])
+               | inr way ↦ rw (way.value-field-0-is, way.value-field-1-is)
+                   (way.waits_behind.ensures.sees _ way.in-Some-waits_behind.is o q sound holds,
+                    way.waits_behind.ensures.awaits _ way.in-Some-waits_behind.is o q sound holds (ap (λ z. z.why) (sym way.value-field-1-is) ∙ none_of _ why))
+             ])) in
+    elim k.match-found.branch [
+      | inr none ↦ absurd (true≢false (sym good ∙ none.value-is))
+      | inl some ↦
+          let found : (o : ℚ) (q : Ask) → Sound q → Holds o q k.args.t.now → Sees q k.match-first.value-field-0 → Ordered (Side-of q k.match-first.value-field-0) → Bounds (Side-of q k.match-first.value-field-0) k.match-first.value-field-1
+                → Found q k.match-first.value-field-0 k.match-first.value-field-1 some.in-Some-found.field-0 = λ o q sound holds sees ordered bounds.
+                elim k.if-is_none.branch [
+                  | inl way ↦ way.least-found-then-is_none.ensures.found _ (sym way.found-is ∙ some.in-Some-found.is) o q sound holds sees ordered bounds
+                  | inr way ↦ k.least-found.ensures.found _ (sym way.found-is ∙ some.in-Some-found.is) o q sound holds sees ordered bounds
+                ] in
+          let sees = (waited.2 o q sound holds).0 in
+          after_by k.args.t.now k.args.from k.args.to k.args.down k.match-first.value-field-0 k.match-first.value-field-1 some.in-Some-found.field-0 o q sound holds k.requires.1 waited
+            (found o q sound holds sees) (some.lasts_until.ensures.lasts (sym some.value-is ∙ good) o q sound holds sees)
+    ]

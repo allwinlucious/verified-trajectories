@@ -295,9 +295,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/search.rt` | `later` | loop | 1 | what is left up to 131072 | at most 16: it doubles from 2 to 65536 | one compare |
 | fast | `src/search.rt` | `search` | loop | 3 | the times left to try, then the joints left | `n`, then at most 65,536 times of `n`, then `n`; none of the checks tries 256 times | one motion of a joint in a given time, with its check, in floats; where that fails, the list of its arrivals |
 | fast | `src/waiting.rt` | `at_once` | loop | 1 | the joints left | `n` | two compares |
-| fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint checked, in floats |
+| fast | `src/waiting.rt` | `placed` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
-| fast | `src/waiting.rt` | `sought` | loop | 2 | the range | `n`, then 2 | one joint checked, in floats |
+| fast | `src/waiting.rt` | `sought` | loop | 1 | the range | 2 | two writes |
 | fast | `src/waiting.rt` | `timed` | loop | 1 | the range | `n` | a few compares |
 | motion | `src/curve.rt` | `steps` | loop | 1 | `7 - i` | 7 | one phase on pairs of floats: constant work, no allocation; run at most twice in a call |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
