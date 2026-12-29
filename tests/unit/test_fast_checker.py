@@ -131,7 +131,7 @@ class FastChecker(unittest.TestCase):
         third = (0.0, 0.0, 0.0, 1 / 6, 1.0, 0.0, 1.0, 3.0, INF)
         self.assertFalse(check_fast.impossible([third, third], F(1, 2)))
         early = (0.0, 0.0, 0.0, .25, 0.0, 0.0, 1.0, 1.0, INF)
-        self.assertTrue(check_fast.impossible([third, early], F(1) - F(1, 2 ** 40)))
+        self.assertTrue(check_fast.impossible([third, early], F(1) - F(1, 2 ** 30)))
         self.assertFalse(check_fast.impossible([third, early], F(1)))
         for time, said in ((F(1) - F(1, 2 ** 30), "impossible"), (F(1), "refused")):
             with patch.object(check_fast, "planned", lambda planner, asked: (9, [])):
@@ -140,7 +140,13 @@ class FastChecker(unittest.TestCase):
         # The time is a number, but the speed that the last joint needs is none.
         tiny = [(-0.28746222069109406, -0.4958825152642486, 0.0, -0.2874622206910946, -0.49588251526425114, 0.0, 0.9480752374346285, 2.2810595702155494, INF),
                 (2.2972608149181246, 2.7769420854797997, 0.0, 2.2972608149181277, 2.7769420854797997, 0.0, 4.934231576152281, 1.1249978530867437, INF)]
-        self.assertTrue(check_fast.impossible(tiny, allowed(F(1.1194415919600754e-15))))
+        self.assertTrue(check_fast.impossible(tiny, F(1.1194415919600754e-15)))
+        # A number answers just before the known time, but a time between two numbers is shorter by more than an answer may be.
+        between = [(1.237589947420429, -1.0045945521190755e-14, 0.0, 1.237620908716492, 0.007404166879965208, 0.0, 3.8603626012050665, 0.8853261031921075, INF),
+                   (0.0, -1.846418282477062, 0.0, -0.015365809281920937, -1.8346955549765696, 0.0, 2.21895261196824, 3.708221137942925, INF)]
+        known = F(0.008363208812851257)
+        self.assertLess(allowed(check_fast.earliest(between, known)), known)
+        self.assertTrue(check_fast.impossible(between, known))
 
     def test_the_speed_limit_of_an_answer(self):
         self.assertFalse(faulty(REST, None, words(1, 1, 0, 0, 0), False))

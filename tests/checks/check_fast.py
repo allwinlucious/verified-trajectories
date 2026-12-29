@@ -41,6 +41,9 @@ FIXED = (
        -1, (4.090249271430824e-15, 0.020781776274956476, 0.0, 3.926816796927943e-18, 0.0)),)),
     ("two joints whose ramps end beside the targets, no jerk limit",
      tuple(((0.0, .5 * s, 0.0, (1.25 - 2.0 ** -51) * s, 2.0 * s, 0.0, 3.0, 1.5, INF), s, (2.0,)) for s in (1, -1))),
+    ("a joint that slows down to just before its target beside one that gets just past it, no jerk limit",
+     (((7 * 2.0 ** -56, 2.0, 0.0, 1.5 + 3 * 2.0 ** -52, 1.0, 0.0, 3.0, 1.0, INF), 1, (-1.0, 1.0)),
+      ((14 * 2.0 ** -55, 1.0, 0.0, 1.5, 2.0, 0.0, 3.0, 1.0, INF), 1, (-1.0, 2.0)))),
     ("two joints whose ramps end beside the targets, jerk limit",
      tuple(((0.0, 1.0 * s, 0.0, (1.5 - 2.0 ** -52) * s, 2.5 * s, 3.0 * s, 4.0, 3.0, 3.0), s, (3.0, -3.0, 0.0, 0.0, 0.0)) for s in (1, -1))),
     ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
@@ -245,11 +248,11 @@ def number_from(x):
     return near if F(near) >= x else math.nextafter(near, math.inf)
 
 
-def shut(given, start, end):
-    """Whether a joint without a jerk limit misses the target by more than the whole row of a group at every time from `start` to `end`. Where all ways
+def shut(given, start, end, share=1, numbers=False):
+    """Whether a joint without a jerk limit misses the target by more than a share of the row of a group at every time from `start` to `end`. Where all ways
     are too short, or all too long, the miss less the row is least at one of four speeds between the ramps: those of the ends, the highest and the
-    lowest. The way at an end's speed is linear in the time, that at the highest convex. For the lowest its slope at `start` bounds it. At one time
-    the two are rounded to the next number that the joint can still hold, as an answer has numbers alone."""
+    lowest. The way at an end's speed is linear in the time, that at the highest convex. For the lowest its slope at `start` bounds it.
+    With `numbers`, for one time, the two are rounded to the next number that the joint can still hold, as an answer has numbers alone."""
     p0, u, _, pf, w, _, v, a = map(F, given[:8])
     start, v = max(start, abs(w - u) / a), max(v, abs(u))
     if start > end:
@@ -258,7 +261,7 @@ def shut(given, start, end):
     def ways(time):
         hold = time - abs(w - u) / a
         peak, least = min((a * time + u + w) / 2, v), max((u + w - a * time) / 2, -v)
-        if start == end:
+        if numbers:
             peak, least = -F(number_from(-peak)), F(number_from(least))
         for speed, rest in ((peak, time - (2 * peak - u - w) / a), (least, time - (u + w - 2 * least) / a), (u, hold), (w, hold)):
             way = follow(given, through(u, [(speed, rest), (w, F(0))], a))[0][0]
@@ -271,13 +274,34 @@ def shut(given, start, end):
             first[:2], last[:2] = first[1::-1], last[1::-1]
         bounds = [max(first[i][0], last[i][0]) for i in range(4)]
         bounds[1] = first[1][0] + max(first[1][1], 0) * (end - start)
-        if all(target - far > table(given, end, True, change)[1] for far, (_, _, change) in zip(bounds, last)):
+        if all(target - far > share * table(given, end, True, change)[1] for far, (_, _, change) in zip(bounds, last)):
             return True
     return False
 
 
-def impossible(asked, until):
-    """Whether at every number up to that time one of the joints without a jerk limit misses the target by more than the whole row of a group. No if that takes too long to show."""
+def earliest(asked, until):
+    """A time, not always a number, at which each joint without a jerk limit has a motion that ends within the share of its row, as early as found."""
+    ramps = {abs(F(x[4]) - F(x[1])) / F(x[7]) for x in asked}
+    marks = sorted({F(0), until, *(ramp for ramp in ramps if ramp < until)})
+    left = list(zip(marks, marks[1:]))[::-1]
+    for _ in range(3000):
+        if not left:
+            break
+        low, high = left.pop()
+        if any(shut(x, low, high, SHARE) for x in asked):
+            continue
+        if not any(shut(x, low, low, SHARE) for x in asked):
+            return low
+        if (high - low) * 2 ** 80 > high:
+            middle = (low + high) / 2
+            left += (middle, high), (low, middle)
+    return until
+
+
+def impossible(asked, time):
+    """Whether at every number up to the last allowed one of the joints without a jerk limit misses the target by more than the whole row of a group.
+    All have a motion of that time, and maybe an earlier one, which counts then. No if that takes too long to show."""
+    until = allowed(earliest(asked, time))
     number = lambda i: struct.unpack("<d", struct.pack("<q", i))[0]
     left = [(0, struct.unpack("<q", struct.pack("<d", float(until)))[0] + 1)]
     for _ in range(3000):
@@ -287,7 +311,7 @@ def impossible(asked, until):
         if any(shut(x, F(number(low)), F(number(high))) for x in asked):
             continue
         if high - low < 2:
-            if not all(any(shut(x, F(number(i)), F(number(i))) for x in asked) for i in (low, high)):
+            if not all(F(at) > until or any(shut(x, F(at), F(at), numbers=True) for x in asked) for at in (number(low), number(high))):
                 return False
             continue
         middle = (low + high) // 2
@@ -299,7 +323,7 @@ def judged(planner, asked, time):
     """What is wrong with the answer to a request whose joints all have a motion of the time: a word, and the time of the answer."""
     code, answers = planned(planner, asked)
     if code:
-        return "impossible" if len(asked) > 1 and asked[0][8] == INF and impossible(asked, allowed(time)) else "refused", None
+        return "impossible" if len(asked) > 1 and asked[0][8] == INF and impossible(asked, time) else "refused", None
     if len(asked) > 1 and len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
     longest = max(lasts(r, steps(x, q, r)) for x, (q, r) in zip(asked, answers))

@@ -180,7 +180,7 @@ fn time_of(x: Pair) -> Option<Pair>
 // ---- The search: it may give anything, since `unbeaten` and the check of each joint decide.
 
 /// The times at which a joint may arrive first, and those next to them.
-const EACH: usize = 48;
+const EACH: usize = 64;
 
 #[derive(Copy, Clone, Drop)]
 pub struct Near {
@@ -256,6 +256,20 @@ fn crossings(p: &Plain, s: f64, part: f64) -> (Pair, Pair) {
     (added(first, ramp), added(second, ramp))
 }
 
+/// The time, by the acceleration, at which the same way is as long with the slower speed of the ends held between the ramps. Next to the ramp a joint
+/// that slows down may miss more with it than over a peak.
+fn levels(p: &Plain, s: f64, part: f64) -> Pair {
+    let unit = part * 1.1102230246251565e-16;
+    let (u, w) = (s * p.v0, s * p.vf);
+    let low = u.min(w);
+    let ramp = joined(u.max(w), -low);
+    let past = added(scaled(p.ad, 4.0 * s), scaled(product(ramp, joined(u, w)), -2.0));
+    // With g the time beside the ramp: 4 g low + row (ramp + g) = past.
+    let row = 4.0 * unit * (p.v0.abs() + p.vf.abs() + 2.0 * (u - low));
+    let slope = joined(4.0 * low, row);
+    if slope.high > 0.0 { added(quotient(added(past, scaled(ramp, -row)), slope), ramp) } else { NONE }
+}
+
 fn firsts(p: &Plain, f: &mut Firsts) {
     f.n = 0;
     let a = one(p.a);
@@ -264,7 +278,7 @@ fn firsts(p: &Plain, f: &mut Firsts) {
     for part in [0.875, 0.9296875, 0.0] {
         for s in [1.0, -1.0] {
             let (first, second) = crossings(p, s, part);
-            for x in [first, second] {
+            for x in [first, second, levels(p, s, part)] {
                 if (x.high >= ramp.high) & (x.high < f64::INFINITY) {
                     f.take(quotient(x, a));
                 }
@@ -281,7 +295,7 @@ fn opens(p: &Plain, from: Pair) -> Option<Pair>
     // A little more than the row that `missed` counts.
     let (one_way, other_way) = (crossings(p, 1.0, 0.750002), crossings(p, -1.0, 0.750002));
     let mut best = NONE;
-    for x in [ramp, one_way.0, one_way.1, other_way.0, other_way.1] {
+    for x in [ramp, one_way.0, one_way.1, other_way.0, other_way.1, levels(p, 1.0, 0.750002), levels(p, -1.0, 0.750002)] {
         if (x.high >= ramp.high) & (x.high < f64::INFINITY) {
             // A 2^-80th less.
             let time = quotient(x, one(p.a));

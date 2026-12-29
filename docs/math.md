@@ -801,8 +801,9 @@ The planner in doubles may miss a target by a few roundings, so a common duratio
 one is shorter than an answer is decided for one joint and two durations at a time. In the duration `t` a joint gets at most `F(t)` far,
 and the slope of `F` is the peak speed, which grows with `t`: so `F` is convex. If the target lies beyond `F` by more than the errors
 that count at two durations, it does so at all between them, with the errors of the later one, since they grow with `t`. The other
-direction is the same, mirrored. The errors contain the change of speed between the ramps. So a slower peak is allowed less but misses by
-more, and two speeds have to be compared: the highest peak, and the slower of the two end speeds.
+direction is the same, mirrored. The errors contain the change of speed between the ramps. So above the
+slower end speed a slower peak is allowed less or misses by more, and two speeds have to be compared: the highest peak, and the slower end
+speed. Below that one the errors can grow again, but no more than the way falls short, up to a rest that the test leaves room for.
 
 The program starts at 0 and takes the latest duration up to which one of the joints is blocked in this way, then the next from there,
 until it is past every duration in question. Its guesses of these durations need no proof, because each step is tested: a wrong guess
