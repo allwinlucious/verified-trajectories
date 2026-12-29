@@ -497,15 +497,36 @@ that starts and ends at `v_max` and has to be at `d(t) = v_max t` does so at eve
 
 **Proved** for limits per direction, with any jerk limit and without one, in [`Window`](../lean/Trajectories/Window.lean):
 `search` (the least time of the list is the least time of all motions), `listed_finite`, `exists_least`, `crest_unique`,
-`trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). No program uses it yet.
+`trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). The speeds of the window are fixed there. No program
+uses it yet.
 
-**From a later duration on.** If no motion of the duration `o` ends in the window, the least duration after `o` at which one does is on
-the list too. So a joint that waits for others takes its next possible time from the same list. Go back from a duration at which a
-motion ends in the window. As long as none of the four does, motion 3 ends beyond the far bound or too fast, with a motion to `w2` beyond the
-near bound, and motion 4 the other way round. If that is still so at `o`, some motion of the duration `o` ends in the window.
-Proved in AnTT for one axis with a jerk limit, equal limits in both directions and bounds that are straight lines:
-`Listed` and `Listed-from` in [`Listed`](../rattle/fast/specs/Goals/Listed.antt), the first being the statement of `search`. The
-durations at which motions 1 to 4 reach the window are found there by halving an interval, so the numbers of the window are rational.
+**From a later duration on, and for speeds that change.** If no motion of the duration `o` ends in the window, the least
+duration after `o` at which one does belongs to one of the four motions too. So a joint that waits for others takes its next
+possible time from the same motions. The speeds `w1(t)`, `w2(t)` may change with the duration as well; a corner is then the
+one of the duration in question. For let `W(t)` be `w2(t)`, or the speed of motion 3 if that is less. Some motion of the
+duration `t` ends in the window exactly if
+
+- motion 3 ends at least as fast as `w1(t)`, and motion 4 at most as fast as `w2(t)`;
+- the furthest motion to the speed `W(t)` gets to `d1(t)`, and in the mirror image the same holds for `d2(t)`.
+
+Each of these compares two numbers that change without jumps. Between a duration at which all hold and an earlier one at
+which one fails there is one at which all hold and one is an equality. Then motion 3 or 4 ends in the window, or a corner is
+reached.
+
+**Proved in AnTT** for one axis with a jerk limit and equal limits in both directions, in
+[`Listed`](../rattle/fast/specs/Goals/Listed.antt):
+
+- `Listed-from`: from a later duration on, for a window whose four bounds are continuous functions of the duration. That
+  duration is found by halving an interval, so the bounds have to be rational at rational durations.
+- `Listed-group`: the same for what a joint of a group may miss by. Its share of the speed is an acceleration times the
+  duration, and where that acceleration is the one needed to cover the way, it falls as `1/t`.
+- `Listed`: from the start on, for fixed speeds and positions between two lines.
+
+They say less than `search` in one point. Their premise is that no motion to a corner takes less than `T`, wherever the
+corner lies among the ends of the motions of its duration; `search` asks this only of a corner at the furthest or the least
+position. A corner can be reached at every duration from some on, so these premises do not describe a finite list. A program
+has to show that none is reached before `T`. The requests are all that have a start as above, an end acceleration within its
+limit and `a_max`, `j_max` above 0; no range of the numbers is asked.
 
 ## 4. Where the least time jumps
 
