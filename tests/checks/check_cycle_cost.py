@@ -32,7 +32,7 @@ the rows:
 - `stop` and `plan` are measured and reported, not required to be free of allocation: they still compute on
   numbers from the heap on some inputs (docs/determinism-and-running-time.md).
 
-A counted cycle reports the longest of its three exact results, in limbs. That is 0 where the enclosures
+A counted cycle reports the longest of its three exact results, in limbs. That is 0 where floats or enclosures
 answered, and also where exact numbers decided and all three results are 0, so the column of cycles on exact
 numbers counts those that certainly were, and may miss some. `sample` and `duration` have no counted
 form, and `ended` reports its steps only: whether one of their calls was on exact numbers is not reported, and not required here.

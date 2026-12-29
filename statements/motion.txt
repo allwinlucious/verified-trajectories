@@ -43,14 +43,15 @@ ghost { from Rattle.motion.specs.Axes use Near, Planned, Row };
 
 == rattle/motion/src/curve.rt
 #![dialect(Rattle)]
-use pairs::pair::below;
+use pairs::exact::Pair;
+use pairs::pair::{ above, below };
 use pairs::watched::{ Watched, add, allowance, difference_of, doubled, float, multiply, negated, negative, over
   , plus, reach, sixth, size, sum_of, thrice, times, };
 ghost { from Prim.Native.Nat use ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌ };
-ghost { from Rattle.motion.specs use Given, Proper, Sampled, Scale, exact as moved, sign, velocity_row };
+ghost { from Rattle.motion.specs use Proper, Scale, sign, velocity_row };
 ghost
   { from Rattle.motion.specs.Quick use Carries, Curve, Curved, Ended, Lasting, Left, Paced, Phased, Placed, Roomy,
-  Rounds, Settled, Slight, Smooth, Sped, bend, pace, passed_by, span, swing }
+  Rounds, Settled, Slight, Smooth, Sped, Timed, Does, bend, pace, passed_by, span, swing }
   ;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.pairs.specs use Holding, IsFinite, Normal, Upto, Within, exact, part, val };
@@ -59,7 +60,7 @@ ghost
   { from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ }
   ;
 use crate::input::State;
-use crate::quick::held;
+use crate::quick::{ Moment, held };
 use crate::round::toward_zero;
 use crate::sample::Trajectory;
 #[derive(Copy, Clone, Drop)] struct Leg { len: Watched, jerk: u32, empty: bool, }
@@ -71,17 +72,28 @@ use crate::sample::Trajectory;
     { (E K G S X W Q L : ℚ) → Paced E K G S → 𝟘 ≼ L → Curve E G S x X W Q → Holding (K ⊠ (S ⊞ L)) l.at l.sure L →
   Curve (E ⊞ nat 6 ⊠ K ⊞ part 95) (G ⊞ L) (S ⊞ L) result (X ⊞ sign jerk ⊠ L) (swing (sign jerk) L X W) (bend (
   sign jerk) L X W Q) }
-#[inline(never)] #[total] pub fn state(tr: &Trajectory, t: f64) -> Option<State>
-  requires { Proper tr.now }
-  ensures { Each result λ out. Sampled tr.now t (Ok out) }
-  ensures rests { Curved tr.now (to_bits t) → Settled tr.now (value (to_bits t)) → result ≢ None }
+#[inline(never)] #[total] pub fn moment(tr: &Trajectory, t: Pair, span: f64) -> Option<Moment>
+  requires { Proper tr.now
+  × Timed 1000 t span }
+  ensures { Each result λ out. Does tr.now (exact t) out }
+  ensures rests { Curved tr.now (to_bits span) → Settled tr.now (exact t) (val span) → result ≢ None }
 
 == rattle/motion/src/cycles.rt
 #![dialect(Rattle)]
 use ramps::input::finite;
 use ramps::fixed::{ F, at_most, blank, limbs, set_constant, set_decode, set_times };
+use pairs::exact::Pair;
 use crate::input::{ Error, State };
+use crate::quick;
+use crate::rate::signed;
 use crate::sample::{ Trajectory, at, summed, toward, wellformed };
+ghost { from Rattle.motion.specs.Quick use Timed };
+ghost { from Rattle.motion.specs.Rate use Answers };
+ghost { from Rattle.pairs.specs use exact };
+ghost { from Rattle.ramps.specs use Each };
+#[inline(always)] #[total] pub fn reading(tr: &Trajectory, t: Pair, span: f64) -> Option<(State, bool, f64)>
+  requires { Timed 1000 t span }
+  ensures { Each result λ out. Answers tr.now (exact t) out }
 #[total] pub(crate) fn decided(tr: &Trajectory, j: &F, time: &F, before: u64, s0: &mut F, s1: &mut F, s2: &mut
   F, work: &mut u64) ->(Result<State, Error>, u64, u64)
   requires { (j.now.0 ≡ specs.value tr.now.j)
@@ -362,16 +374,16 @@ const ONE: u64 =
 == rattle/motion/src/quick.rt
 #![dialect(Rattle)]
 use pairs::exact::Pair;
-use pairs::pair::{ above, below, exactly };
+use pairs::pair::{ above, before, below, exactly };
 use pairs::watched::{ Watched, add, allowance, difference_of, float, half_times, multiply, negated, negative,
   plus, reach, sum_of, times };
-ghost { from Rattle.motion.specs use Given, Proper, Sampled, exact as moved };
+ghost { from Rattle.motion.specs use Given, Proper, Sampled, exact as moved, length-of as length_of };
 ghost
-  { from Rattle.motion.specs.Quick use Based, Between, Curved, Plain, Ramped, Rests, Rounds, Settled, Single, Small
-  , Stands, cruise, gone, long, margin }
+  { from Rattle.motion.specs.Quick use Based, Between, Curved, Does, Plain, Ramped, Rests, Rounds, Settled, Single
+  , Small, Stands, Tells, Timed, cruise, gone, long, margin }
   ;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.pairs.specs use IsFinite, IsSize, Upto, Within, exact, val };
+ghost { from Rattle.pairs.specs use IsFinite, IsSize, Upto, Within, exact, part, val };
 ghost { from Rattle.ramps.specs use Each, value };
 ghost { from reals.Rational.Rat use ℚ, neg, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
 use crate::input::State;
@@ -379,6 +391,7 @@ use crate::round::toward_zero;
 use crate::sample::Trajectory;
 const ONE: u64 =
   4607182418800017408;
+#[derive(Copy, Clone, Drop)] pub struct Moment { pub state: State, pub jerk: u32, pub ended: bool, }
 #[inline(always)] #[total] pub fn held(p: Watched, size: f64, v: f64, a: f64, left: Watched, span: f64) ->
   Option<State>
   requires
@@ -393,11 +406,19 @@ const ONE: u64 =
     { Each result λ out. (P L : ℚ) → Based p.at p.sure size P → Stands 32 (long span) left.at left.sure L → Rounds
   out (val a) (val v ⊞ L ⊠ val a) (P ⊞ gone (val v) (val a) L (L ⊠ L)) }
   ensures rests { p.sure ≡ true → val p.at.1 ≡ 𝟘 → val v ≡ 𝟘 → val a ≡ 𝟘 → result ≢ None }
+#[inline(always)] #[total] pub fn moment(tr: &Trajectory, t: Pair, span: f64) -> Option<Moment>
+  requires { Proper tr.now
+  × Timed 1000 t span }
+  ensures { Each result λ out. Does tr.now (exact t) out }
+  ensures rests { Plain tr.now (to_bits span) → Rests tr.now (exact t) (val span) → result ≢ None }
+  ensures settled { Curved tr.now (to_bits span) → Settled tr.now (exact t) (val span) → result ≢ None }
 #[inline(always)] #[total] pub fn state(tr: &Trajectory, t: f64) -> Option<State>
   requires { Proper tr.now }
   ensures { Each result λ out. Sampled tr.now t (Ok out) }
-  ensures rests { Plain tr.now (to_bits t) → Rests tr.now (value (to_bits t)) → result ≢ None }
-  ensures settled { Curved tr.now (to_bits t) → Settled tr.now (value (to_bits t)) → result ≢ None }
+  ensures rests
+    { Plain tr.now (to_bits t) → Rests tr.now (value (to_bits t)) (value (to_bits t)) → result ≢ None }
+  ensures settled
+    { Curved tr.now (to_bits t) → Settled tr.now (value (to_bits t)) (value (to_bits t)) → result ≢ None }
 
 == rattle/motion/src/raise.rt
 #![dialect(Rattle)]
@@ -449,9 +470,9 @@ pub const CAP: u64 =
 use ramps::fixed::{ F, blank, set_decode };
 use crate::jerk::turning;
 use crate::sample::Trajectory;
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.motion.specs.Jerk use Later };
-ghost { from Rattle.motion.specs.Rate use Ends, Inside, JerkAt };
+ghost { from Rattle.motion.specs.Rate use Ends, Inside, JerkAt, worded };
 #[total] pub fn jerk_at(tr: &Trajectory, t: &F, work: &mut u64) -> f64
   requires { specs.Wellformed tr.now
   × Later tr.now t.now.0 }
@@ -464,6 +485,8 @@ ghost { from Rattle.motion.specs.Rate use Ends, Inside, JerkAt };
   ensures only { (r : _) → JerkAt tr.now t.now.0 r → r ≡ result }
   ensures steps { work.new ≤ work.old + 29967 }
   ensures least { specs.counted work.old 2 ≤ work.new }
+#[inline(always)] #[total] pub fn signed(sign: u32, j: u64) -> f64
+  ensures { result ≡ from_bits (worded sign j) }
 
 == rattle/motion/src/reason.rt
 #![dialect(Rattle)]
@@ -707,8 +730,10 @@ const INFINITY: u64 =
   ensures back { result ≡ false → ¬ (specs.Proper tr.now) }
 #[total] pub fn sample_counted(tr: &Trajectory, t: f64) ->(Result<State, Error>, u64)
   ensures { specs.Sampled tr.now t result.0 }
-  ensures rests { Plain tr.now (word_of t) → Rests tr.now (specs.value (word_of t)) → result.1 ≡ 0 }
-  ensures settled { Curved tr.now (word_of t) → Settled tr.now (specs.value (word_of t)) → result.1 ≡ 0 }
+  ensures rests
+    { Plain tr.now (word_of t) → Rests tr.now (specs.value (word_of t)) (specs.value (word_of t)) → result.1 ≡ 0 }
+  ensures settled
+    { Curved tr.now (word_of t) → Settled tr.now (specs.value (word_of t)) (specs.value (word_of t)) → result.1 ≡ 0 }
   ensures most { result.1 ≤ 600 }
 #[total] pub fn sample(tr: &Trajectory, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled tr.now t result }
@@ -2492,17 +2517,20 @@ Ticked cycle (Some n) =
   Ticks cycle n
 Ticked cycle None =
   (4722366482869645 // (2 ^ 72) ≼ value (to_bits cycle)) → (value (to_bits cycle) ≼ 1000 // (2 ^ 0)) → ⊥
-abbrev pub SampledTick : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
-SampledTick tr n (Ok out) =
+abbrev pub SampledAt : sample-Trajectory → ℚ → Result input-State input-Error → Type 0
+SampledAt tr t (Ok out) =
   Scale tr
-  × Given out tr (exact tr (tick n))
+  × Given out tr (exact tr t)
   × Proper tr
-SampledTick tr n (Err InvalidInput) =
+SampledAt tr t (Err InvalidInput) =
   (¬ (Proper tr))
   ⊎ ((¬ (Scale tr))
-  ⊎ Beyond tr (exact tr (tick n)))
-SampledTick tr n (Err _) =
+  ⊎ Beyond tr (exact tr t))
+SampledAt tr t (Err _) =
   ⊥
+abbrev pub SampledTick : sample-Trajectory → ℕ → Result input-State input-Error → Type 0
+SampledTick tr n r =
+  SampledAt tr (tick n) r
 abbrev pub EndedTick : sample-Trajectory → ℕ → Type 0
 EndedTick tr n =
   length-of tr ≼ value tr.j ⊠ tick n
@@ -2556,9 +2584,11 @@ TickArrives tr n (Err e) =
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌≤◌, ◌^◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Toward, length-of, phase, six-jj, value, velocity_row
-from Rattle.motion.types use curve-Walk, input-State, sample-Trajectory
-from Rattle.pairs.specs use Holding, Pair, Within, part, val
+from Rattle.motion.specs use Given, Scale, Toward, exact as moved, length-of, phase, six-jj, value,
+  velocity_row
+from Rattle.motion.specs.Jerk use Turning
+from Rattle.motion.types use curve-Walk, input-State, quick-Moment, sample-Trajectory
+from Rattle.pairs.specs use Holding, Normal, Pair, Upto, Within, exact, part, val
 from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as
   ◌≺◌
 from native.Bool use eqb
@@ -2619,6 +2649,22 @@ Plain tr t =
   × Small tr.w0
   × Small tr.w1
   × Small tr.w2
+abbrev pub Timed : ℕ → Pair → Float → Type 0
+Timed n t top =
+  Normal t
+  × (𝟘 ≼ exact t)
+  × (exact t ≼ val top)
+  × Upto n top
+abbrev pub Tells : Bool → ℚ → ℚ → Type 0
+Tells over s t =
+  (over ≡ true → s ≼ t)
+  × (over ≡ false → t ≺ s)
+abbrev pub Does : sample-Trajectory → ℚ → quick-Moment → Type 0
+Does tr t out =
+  Scale tr
+  × Given out.state tr (moved tr t)
+  × Turning tr t out.jerk
+  × Tells out.ended (length-of tr) (value tr.j ⊠ t)
 abbrev pub Single : input-State → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Type 0
 Single out p0 v0 a0 a vf af l t =
   ((t ≺ l)
@@ -2667,18 +2713,18 @@ ending tr =
 abbrev pub margin : ℚ → ℚ
 margin t =
   part 80 ⊠ t ⊞ part 160
-abbrev pub Rested : sample-Trajectory → ℚ → Type 0
-Rested tr t =
+abbrev pub Rested : sample-Trajectory → ℚ → ℚ → Type 0
+Rested tr t top =
   ((tr.row ≡ 2)
   ⊎ (tr.row ≡ 5))
   × (value tr.vf ≡ 𝟘)
   × (value tr.af ≡ 𝟘)
   × (𝟘 ≺ t)
-  × (ending tr ⊞ margin t ≼ t)
-abbrev pub Rests : sample-Trajectory → ℚ → Type 0
-Rests tr t =
+  × (ending tr ⊞ margin top ≼ t)
+abbrev pub Rests : sample-Trajectory → ℚ → ℚ → Type 0
+Rests tr t top =
   Stays tr t
-  ⊎ Rested tr t
+  ⊎ Rested tr t top
 abbrev pub Slight : ℕ → Type 0
 Slight x =
   x % 9223372036854775808 ≤ 4877398396442247168
@@ -2774,13 +2820,13 @@ Ended tr t q out =
   × ((y T p : ℚ) → value tr.j ⊠ T ≡ passed_by tr 7 → y ≡ t ⊟ T → cond (velocity_row tr.row) (Placed tr T q p) (
   p ≡ value tr.pf) → Rounds out (value tr.af) (value tr.vf ⊞ y ⊠ value tr.af) (p ⊞ gone (value tr.vf) (value
   tr.af) y (y ⊠ y))))
-abbrev pub Settled : sample-Trajectory → ℚ → Type 0
-Settled tr t =
+abbrev pub Settled : sample-Trajectory → ℚ → ℚ → Type 0
+Settled tr t top =
   (value tr.vf ≡ 𝟘)
   × (value tr.af ≡ 𝟘)
   × (𝟘 ≺ t)
   × (((velocity_row tr.row ≡ false)
-  × (length-of tr ⊞ margin (value tr.j ⊠ t) ≼ value tr.j ⊠ t))
+  × (length-of tr ⊞ margin (value tr.j ⊠ top) ≼ value tr.j ⊠ t))
   ⊎ ((velocity_row tr.row ≡ true)
   × (length-of tr ≡ 𝟘)))
 
@@ -2965,12 +3011,14 @@ Safe i (Err e) =
   ⊤
 
 == rattle/motion/specs/Rate.antt
-from RattleGenerated.Prelude use eqb, ℕ, ◌%◌, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, eqb, ℕ, ◌%◌, ◌+◌, ◌≡◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Holds-exact, Jerks, Size, length-of, moment, value
+from Rattle.motion.specs use Accelerates, At-place, Fit-target, Given, Holds-exact, Jerks, Proper, Scale, Size
+  , Speeds, Unramped, a-target, exact, length-of, moment, p-target, v-target, value
 from Rattle.motion.specs.Jerk use Turning
-from Rattle.motion.types use input-Input, sample-Trajectory
+from Rattle.motion.specs.Quick use Tells
+from Rattle.motion.types use input-Input, input-State, sample-Trajectory
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
 from std.Bool use cond
 abbrev pub worded : ℕ → ℕ → ℕ
@@ -2987,6 +3035,32 @@ Inside tr t out =
 abbrev pub Ends : sample-Trajectory → ℚ → Float → Type 0
 Ends tr t out =
   (i : input-Input) → Holds-exact i tr → length-of tr ≼ value tr.j ⊠ t → value (to_bits out) ≡ Q0
+abbrev pub Kept : sample-Trajectory → ℚ → input-State → Type 0
+Kept tr t out =
+  ((A : ℚ) → Accelerates tr A → Size (value (to_bits out.a)) A)
+  × ((V : ℚ) → Speeds tr V → Unramped tr t → Size (value (to_bits out.v)) V)
+abbrev pub Aimed : sample-Trajectory → ℚ → input-State → Type 0
+Aimed tr t out =
+  (i : input-Input) → Fit-target i → Holds-exact i tr → Q0 ≺ t → length-of tr ≼ value tr.j ⊠ t → (value (
+  to_bits out.a) ≡ a-target i)
+  × (a-target i ≡ Q0 → (value (to_bits out.v) ≡ v-target i)
+  × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
+abbrev pub Turns : sample-Trajectory → ℚ → Float → Type 0
+Turns tr t out =
+  JerkAt tr t out
+  × Inside tr t out
+  × Ends tr t out
+abbrev pub Answers : sample-Trajectory → ℚ → (input-State
+  × Bool
+  × Float) → Type 0
+Answers tr t out =
+  (Scale tr
+  × Given out.0 tr (exact tr t)
+  × Proper tr)
+  × Kept tr t out.0
+  × Aimed tr t out.0
+  × Tells out.1 (length-of tr) (value tr.j ⊠ t)
+  × Turns tr t out.2
 
 == rattle/motion/specs/Reason.antt
 from Prim.Native.Nat use suc, zero

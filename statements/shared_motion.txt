@@ -252,8 +252,9 @@ pub type Room =
 == rattle/shared_motion/src/quick.rt
 #![dialect(Rattle)]
 ghost { from Prim.Native.Nat use ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌ };
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Quick use Based, Rounds, Stands };
+ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
+ghost { from Rattle.shared_motion.specs.Jerk use JerkAt };
+ghost { from Rattle.motion.specs.Quick use Based, Rounds, Stands, Tells, Timed };
 ghost
   { from Rattle.pairs.specs use Holding, IsFinite, IsNothing, IsSize, Least, Normal, Upto, exact, part, val };
 ghost { from Rattle.ramps.specs use Each };
@@ -264,8 +265,9 @@ ghost
   signed, square, value, whole as entire }
   ;
 ghost
-  { from Rattle.shared_motion.specs.Quick use Alike, Blurry, Extent, Finds, Follows, Goes, Lasting, Legs, Owns,
-  Plain, Scaled, Settled, Sized, Slight, filled, long, loss, lower, padded, upper, wide }
+  { from Rattle.shared_motion.specs.Quick use Alike, Blurry, Does, Extent, Finds, Follows, Goes, Lasting, Legs,
+  Owns, Plain, Scaled, Settled, Sized, Slight, Turns, filled, long, loss, lower, padded, swerve, upper, veer,
+  wide }
   ;
 ghost
   { from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
@@ -273,7 +275,8 @@ use motion::curve::{ Walk, advance };
 use motion::input::State;
 use motion::quick::held;
 use motion::round::toward_zero;
-use pairs::pair::{ above, below };
+use pairs::exact::Pair;
+use pairs::pair::{ above, below, exactly };
 use pairs::watched::{ Watched, add, allowance, difference_of, doubled, float, half_times, multiply, negated,
   negative, over, plus, reach, sixth, size, sum_of, times, };
 use crate::sample::{ Shared, named };
@@ -282,8 +285,19 @@ const ONE: u64 =
 #[derive(Copy, Clone, Drop)] pub struct Leg { pub len: Watched, pub code: u32, pub empty: bool, }
 #[derive(Copy, Clone, Drop)] pub struct Found { pub a: Watched, pub v: Watched, pub way: Watched, pub push: f64
   , pub fast: f64, pub far: f64, }
+#[derive(Copy, Clone, Drop)] pub struct Moment { pub state: State, pub turn: Watched, pub ended: bool, }
+#[inline(always)] #[total] pub fn jerk_of(m: &Shared, turn: Watched) -> Option<f64> ghost t: { ℚ }
+  requires { Plain m.now
+  × Formed m.now
+  × (𝟘 ≼ t)
+  × Turns turn.at turn.sure (veer m.now t) }
+  ensures { Each result λ out. JerkAt m.now t out }
 #[inline(never)] #[total] pub fn state(m: &Shared, t: f64) -> Option<State>
   ensures { Each result λ out. Sampled m.now t (Ok out) }
+#[inline(always)] #[total] pub fn moment(m: &Shared, t: Pair, span: f64) -> Option<Moment>
+  requires { Timed 1000 t span }
+  ensures { Each result λ out. Plain m.now
+  × Does m.now (exact t) out }
 
 == rattle/shared_motion/src/sample.rt
 #![dialect(Rattle)]
@@ -426,6 +440,7 @@ Jerked m t (Err _) =
 
 == rattle/shared_motion/specs/Lemmas.antt
 pub mod JerkLimit
+pub mod Once
 
 == rattle/shared_motion/specs/Lib.antt
 pub mod Jerk
@@ -968,16 +983,16 @@ Lengths down p z h k b f s x both r y =
 
 == rattle/shared_motion/specs/Quick.antt
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, List, cond, eqb, ltb, false, true, [], ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌,
-  ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, Ok, cond, eqb, ltb, false, true, [], ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌
+  , ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from RattleFloats.Ieee use Float
-from Rattle.motion.specs.Quick use Curve
+from Rattle.motion.specs.Quick use Curve, Tells
 from Rattle.motion.types use curve-Walk
 from Rattle.pairs.specs use Holding, IsFinite, IsSize, Pair, Upto, part, val
-from Rattle.shared_motion.specs use Fills, Named, Phase, State3, at, back, coded, first, height, is-down, last
-  , lengths, level, negative, rest, square, state-is, up, value, whole
-from Rattle.shared_motion.types use quick-Found, quick-Leg, sample-Shared
-from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from Rattle.shared_motion.specs use Fills, Named, Phase, Read, State3, at, back, coded, first, height, high,
+  is-down, last, lengths, level, low, mixed, negative, rest, sign, square, state-is, up, value, whole
+from Rattle.shared_motion.types use quick-Found, quick-Leg, quick-Moment, sample-Shared
+from reals.Rational.Rat use ℚ, abs, leb, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 abbrev pub Slight : ℕ → Type 0
 Slight x =
   x % 9223372036854775808 ≤ 4877398396442247168
@@ -1011,9 +1026,9 @@ Plain m =
   × Slight m.ra
   × Slight m.rvf
   × Slight m.raf)
-abbrev pub Settled : sample-Shared → ℕ → Type 0
-Settled m t =
-  (t ≡ 0) → (m.kind ≢ 4)
+abbrev pub Settled : sample-Shared → Type 0
+Settled m =
+  (m.kind ≢ 4)
   × (m.a0 ≢ 9223372036854775808)
 abbrev pub Extent : ℚ → Type 0
 Extent u =
@@ -1066,7 +1081,8 @@ quicker m =
   level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)
 abbrev pub Alike : List Phase → List Phase → Type 0
 Alike ps qs =
-  (s : ℚ) (x : State3) → 𝟘 ≺ s → (at ps s x) .0 ≡ (at qs s x) .0
+  ((s : ℚ) (x : State3) → 𝟘 ≺ s → (at ps s x) .0 ≡ (at qs s x) .0)
+  × ((s : ℚ) → 𝟘 ≼ s → coded ps s ≡ coded qs s)
 abbrev pub long : ℚ → ℚ
 long u =
   part 340 ⊞ nat 2 ⊠ u
@@ -1113,6 +1129,22 @@ Owns m x s =
   × Scaled 249 x.v.at x.v.sure x.fast v
   × Scaled 300 x.way.at x.way.sure x.far d)
   × state-is (value m.den ⊠ a) (value m.den ⊠ (value m.j ⊠ v)) (value m.den ⊠ (square m ⊠ (value m.p0 ⊞ d))) s
+abbrev pub swerve : sample-Shared → ℚ → ℚ
+swerve m s =
+  cond (eqb m.kind 0) (mixed (value m.weight) (sign (coded (low m) s)) (sign (coded (high m) s))) (cond (eqb
+  m.kind 1) (sign (coded (levels m) s)) 𝟘)
+abbrev pub veer : sample-Shared → ℚ → ℚ
+veer m t =
+  cond (leb (value m.t) t) 𝟘 (swerve m (value m.j ⊠ t))
+abbrev pub Turns : Pair → Bool → ℚ → Type 0
+Turns x sure X =
+  Holding (part 87) x sure X
+  × (abs X ≼ nat 1)
+abbrev pub Does : sample-Shared → ℚ → quick-Moment → Type 0
+Does m t out =
+  Read m t (Ok out.state)
+  × (𝟘 ≺ t → Turns out.turn.at out.turn.sure (veer m t)
+  × Tells out.ended (value m.t) t)
 abbrev pub Underway : ℚ → (a s : ℚ) → List Phase → ℕ → curve-Walk → Pair → Bool → List quick-Leg → List Phase →
   Type 0
 Underway u a s ps i x left sure legs qs =
