@@ -1273,8 +1273,9 @@ pub const MOST: usize =
   16;
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Joint { pub mode: u32, pub control: u32, pub current: State
   , pub target: State, pub limits: Limits, }
-#[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<
-  Ramps, u32>
+#[derive(Copy, Clone, Drop)] pub struct Plan { pub ramps: Ramps, pub down: bool, pub rate: f64, }
+#[inline(always)] #[total] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
+  , u32>
   where l >= 1, logic l
   ensures answers { (r : _) → result ≡ Ok r → specs.Plain-Planned start.now target.now limits.now r }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
@@ -1282,7 +1283,7 @@ pub const EMPTY: Plain =
   Plain { v0: 0.0, vf: 0.0, top: 0.0, a: 0.0, d: Pair { high: 0.0, low: 0.0 }, half: Pair { high: 0.0, low: 0.
   0 }, ad: Pair { high: 0.0, low: 0.0 }, };
 #[total] pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result
-  <Ramps, u32>
+  <Plan, u32>
   where l >= 1, logic l
   ensures answers { (r : _) → result ≡ Ok r → specs.Plain-Planned-raised start.now target.now limits.now r }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
@@ -1561,11 +1562,10 @@ use crate::why;
 #[inline(always)] #[total] pub fn quotient(x: Pair, y: Pair) -> Pair
 #[inline(always)] #[total] pub fn root(x: Pair) -> Pair
 #[inline(always)] #[total] pub fn counted(x: f64) -> f64
-#[inline(never)] #[total] pub fn any<level l>(p: &Plain) -> Result<Ramps, u32>
+#[inline(never)] #[total] pub fn any<level l>(p: &Plain) -> Result<(Ramps, bool), u32>
   where l >= 1, logic l
   requires { specs.Sane p.now }
-  ensures right { (r : _) → result ≡ Ok r → (down : _)
-  × specs.Plain-Good p.now down r }
+  ensures right { (r : _) → result ≡ Ok r → specs.Plain-Good p.now r.1 r.0 }
   ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 
 == rattle/fast/src/plain_sided.rt
@@ -27721,7 +27721,7 @@ from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
 from Rattle.fast.specs.PlainClause use About, covered, ended, Keeps, larger, lasted, Plain-Answers, Plain-Ask,
   Plain-Asks, Plain-Fastest, Plain-Right, Plain-Soonest, reached, toward, Words
 from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Peak, plain_check-Plain,
-  plain_check-Ramps, plain_check-Side, plain_near-Rooms, plain-Joint
+  plain_check-Ramps, plain_check-Side, plain_near-Rooms, plain-Joint, plain-Plan
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size, Within
 from reals.Dedekind use ℝ
 from reals.Rational.Rat use ℚ, 𝟘, nat, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
@@ -28021,11 +28021,11 @@ abbrev pub Plain-Good : plain_check-Plain → Bool → plain_check-Ramps → Typ
 Plain-Good p down r =
   Plain-Right table (request p) down r
   × Is-time r.time
-abbrev pub Plain-Planned : one_check-State → one_check-State → one_check-Limits → plain_check-Ramps → Type 1
-Plain-Planned start target limits r =
-  ((down : Bool)
-  × Plain-Answers table start target limits down r)
-  × Is-time r.time
+abbrev pub Plain-Planned : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
+Plain-Planned start target limits q =
+  Plain-Answers table start target limits q.down q.ramps
+  × Is-time q.ramps.time
+  × (q.rate ≡ limits.a_max)
 abbrev pub alone : one_check-State → one_check-State → one_check-Limits → plain-Joint
 alone start target limits =
   record { mode =
@@ -28034,18 +28034,17 @@ alone start target limits =
   start; target =
   target; limits =
   limits }
-abbrev pub Plain-Planned-raised : one_check-State → one_check-State → one_check-Limits → plain_check-Ramps →
-  Type 1
-Plain-Planned-raised start target limits r =
-  Plain-Planned start target limits r
-  ⊎ ((first : plain_check-Ramps)
+abbrev pub Plain-Planned-raised : one_check-State → one_check-State → one_check-Limits → plain-Plan → Type 1
+Plain-Planned-raised start target limits q =
+  Plain-Planned start target limits q
+  ⊎ ((first : plain-Plan)
   × (wide : plain-Joint)
   × Plain-Planned start target limits first
   × Moves limits start.v start.a
   × Moves limits target.v target.a
   × Widened (alone start target limits) wide
-  × Plain-Planned start target wide.limits r
-  × Saves first.time r.time)
+  × Plain-Planned start target wide.limits q
+  × Saves first.ramps.time q.ramps.time)
 
 == rattle/fast/specs/PlainClause.antt
 from Prim.Native.Nat use ◌^◌

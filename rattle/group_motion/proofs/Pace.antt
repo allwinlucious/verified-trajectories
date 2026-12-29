@@ -8,6 +8,8 @@ from RattleFloats.Ieee use binary64, canonicalize, rounded, Float, fin, inf, nan
 from RattleFloats.Proofs.Bounds use finite_between
 from RattleFloats.Proofs.ErrorFree use canonicalize_finite
 from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, lt_iff
+from RattleFloats.Proofs.Whole use of_int_exact
+from RattleIntegers.Integer use pos
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
 from RattleSep.Proofs.Floats use rounded_same
@@ -20,10 +22,10 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.group_motion.crate.needs use
     group-even-rounded-requires-clause-positive-goal, group-floor-quotient-requires-clause-low-goal, group-passed-after-requires-goal, group-proper-returns-goal,
-    group-proper-returns-clause-back-goal, group-chosen-returns-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
+    group-proper-returns-clause-back-goal, group-whole-returns-goal, group-chosen-returns-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
     line-way-returns-goal, quick-waiting-two_sum-requires-goal, quick-waiting-plus-requires-goal
 from Rattle.group_motion.specs use is-placed, placed, Coasts, inert, level, ramps, Sound, Taken
-from Rattle.group_motion.specs.Pace use Allows, last, lasting, Proper, Up
+from Rattle.group_motion.specs.Pace use Counts, Allows, last, lasting, Proper, Up
 from Rattle.fast.specs.Paced use ended, First-from
 from Rattle.motion.specs use frozen, frozen-at, Finite, infinity, served, special, usual, value, zero?
 from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit, word-is
@@ -78,11 +80,11 @@ finite-yes (fin _ _ _) _ = refl
 finite-yes (inf _) h = absurd h
 finite-yes (nan _ _ _) h = absurd h
 
-from-T : {b : Bool} → T b → b ≡ true
+pub from-T : {b : Bool} → T b → b ≡ true
 from-T {b = true} _ = refl
 from-T {b = false} h = absurd h
 
-and-false : (b : Bool) → (b && false) ≡ false
+pub and-false : (b : Bool) → (b && false) ≡ false
 and-false true = refl
 and-false false = refl
 
@@ -175,16 +177,18 @@ group-proper-returns-clause-back k no it = elim k.match-pace.branch [
 -- ---- The rate of a joint that the group takes
 
 -- A limit that is served, and neither infinite nor 0, is above 0.
-some-limit : (l : ℕ) → served l ≡ true → l ≢ infinity → zero? l ≡ false → 𝟘 < value l
+some-limit : (l : ℕ) → served l ≡ true → l ≢ infinity → zero? l ≡ false → (𝟘 < value l) × (value l ≤ 1000000000 // 1)
 some-limit l is finite some = elim (one-of (special l) (usual l) is) [
     | inl odd ↦ elim (one-of (eqb l infinity) (zero? l) odd) [
         | inl top ↦ absurd (finite (word-is l infinity top))
         | inr none ↦ absurd (not-both none some)
       ]
-    | inr it ↦ lin (usual-limit l it).0 (reify atom) unfold follows in tt
+    | inr it ↦
+      let (low, high) = usual-limit l it in
+      (lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
   ]
 
-pub level-some : (i : input-Input) → Taken i → inert i ≡ false → ramps i ≡ true → 𝟘 < value (level i)
+pub level-some : (i : input-Input) → Taken i → inert i ≡ false → ramps i ≡ true → (𝟘 < value (level i)) × (value (level i) ≤ 1000000000 // 1)
 level-some i (fits, even) moves ramp =
     let it : Sound i × (ramps i ≡ true → level i ≢ infinity) =
       subst (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not (sided i) && b) moves ∙ and-false (not (sided i))) fits in
@@ -192,28 +196,28 @@ level-some i (fits, even) moves ramp =
     pick i.control refl (rules SpeedLimit) (rules AccelerationLimit) (it.1 ramp) (none-of _ _ moves).0
   where
     pick : (c : input-Control) → i.control ≡ c → Placed i.control (served (to_bits i.limits.v_max) ≡ true) → served (to_bits i.limits.a_max) ≡ true
-        → level i ≢ infinity → frozen i ≡ false → 𝟘 < value (level i)
+        → level i ≢ infinity → frozen i ≡ false → (𝟘 < value (level i)) × (value (level i) ≤ 1000000000 // 1)
     pick Position e v a finite thaw =
         let is : level i ≡ to_bits i.limits.v_max = ap (λ c. cond (is-placed c) (to_bits i.limits.v_max) (to_bits i.limits.a_max)) e in
         let frozen-is = ap (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) e in
-        subst (λ l. 𝟘 < value l) (sym is)
+        subst (λ l. (𝟘 < value l) × (value l ≤ 1000000000 // 1)) (sym is)
           (some-limit _ (subst (λ c. Placed c (served (to_bits i.limits.v_max) ≡ true)) e v) (λ h. finite (is ∙ h)) (none-of _ _ (sym frozen-is ∙ thaw)).0)
     pick Velocity e v a finite thaw =
         let is : level i ≡ to_bits i.limits.a_max = ap (λ c. cond (is-placed c) (to_bits i.limits.v_max) (to_bits i.limits.a_max)) e in
         let frozen-is = ap (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) e in
-        subst (λ l. 𝟘 < value l) (sym is) (some-limit _ a (λ h. finite (is ∙ h)) (none-of _ _ (sym frozen-is ∙ thaw)).0)
+        subst (λ l. (𝟘 < value l) × (value l ≤ 1000000000 // 1)) (sym is) (some-limit _ a (λ h. finite (is ∙ h)) (none-of _ _ (sym frozen-is ∙ thaw)).0)
 
 pub group-floor-quotient-requires-clause-some {𝓁} : group-floor-quotient-requires-clause-some-goal {𝓁}
 group-floor-quotient-requires-clause-some k none =
     let i = k.element-inputs.value in
     let up = level-some i (k.requires.taken k.loop-i.i i k.element-inputs.is) (sym k.inert.ensures.value ∙ k.if-not-inert.is) (sym k.ramps.ensures.value ∙ k.if-ramps.is) in
-    lin (up & k.decode.ensures.value & ap value k.rate.ensures.value & none) (reify atom) unfold follows in tt
+    lin (up.0 & k.decode.ensures.value & ap value k.rate.ensures.value & none) (reify atom) unfold follows in tt
 
 pub group-floor-quotient-requires-clause-positive {𝓁} : group-floor-quotient-requires-clause-positive-goal {𝓁}
 group-floor-quotient-requires-clause-positive k =
     let i = k.element-inputs.value in
     let up = level-some i (k.requires.taken k.loop-i.i i k.element-inputs.is) (sym k.inert.ensures.value ∙ k.if-not-inert.is) (sym k.ramps.ensures.value ∙ k.if-ramps.is) in
-    lin (up & k.decode.ensures.value & ap value k.rate.ensures.value) (reify atom) unfold follows in tt
+    lin (up.0 & k.decode.ensures.value & ap value k.rate.ensures.value) (reify atom) unfold follows in tt
 
 -- ---- Waits
 
@@ -353,7 +357,7 @@ low-field (suc e) t low =
     subst IsFinite (sym is) (odd-number (2 ^ 52 + t) e)
 
 -- The words up to that of 7000 s are numbers.
-word-number : (n : ℕ) → n ≤ₙ last → IsFinite (of_bits binary64 n) × (val (of_bits binary64 n) ≡ value n)
+pub word-number : (n : ℕ) → n ≤ₙ last → IsFinite (of_bits binary64 n) × (val (of_bits binary64 n) ≡ value n)
 word-number n h =
     let less : leb (2 ^ 63) n ≡ false = grind_qf in
     let field : eqb ((n % (2 ^ 63)) / (2 ^ 52)) 2047 ≡ false = grind_qf in
@@ -422,3 +426,26 @@ group-chosen-returns k n is = elim k.match-pace.branch [
   where
     T_ : IsFinite k.args.t
     T_ = finite-is k.args.t k.ranges.t.0 (short-finite _ k.requires.1)
+
+-- What is equal to a number is one.
+equal-number : (x y : Float) → IsFinite x → F.eq x y ≡ true → IsFinite y × (val y ≡ val x)
+equal-number x y X h =
+    let Y = number x y X h in
+    (Y, sym ((eq_iff x y X Y).0 (is-true h)))
+  where
+    number : (x y : Float) → IsFinite x → F.eq x y ≡ true → IsFinite y
+    number (fin _ _ _) (fin _ _ _) _ _ = tt
+    number (fin _ _ _) (inf _) _ h = absurd (false≢true h)
+    number (fin _ _ _) (nan _ _ _) _ h = absurd (false≢true h)
+    number (inf _) y X _ = absurd X
+    number (nan _ _ _) y X _ = absurd X
+
+pub group-whole-returns {𝓁} : group-whole-returns-goal {𝓁}
+group-whole-returns k n is = elim k.after-if-k-le9007199254740992.branch [
+    | inl w ↦
+      let c-is : k.cast-k.result ≡ n = some-injective _ _ (sym w.value-is ∙ is) in
+      let (X, x-is) = of_int_exact (pos k.cast-k.result) w.if-k-le9007199254740992.is in
+      let (C, same) = equal-number _ k.args.c X.0 w.if-rounding_cast-c.is in
+      subst (Counts k.args.c) c-is (w.if-k-le9007199254740992.is, C, same ∙ x-is)
+    | inr w ↦ absurd (none-ne-some _ (sym w.value-is ∙ is))
+  ]

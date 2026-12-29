@@ -13,7 +13,7 @@ from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-
 from Rattle.group_motion.specs.Steady use On-time
 from Rattle.group_motion.types use group-Fault, group-Pace, quick-Asking, quick-Found
 from Rattle.motion.specs use infinity, value
-from Rattle.motion.specs.Seen use Unit, In-units, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.motion.specs.Seen use Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, LimitRange, Position, Velocity, TrajectoryDuration
 from Rattle.pairs.specs use Pair
@@ -68,13 +68,13 @@ All-still js =
     → (val a.input.current.p ≡ val a.input.target.p) × (val a.input.current.v ≡ val a.input.target.v)
       × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
 
--- The pace in units allows every arrival that the pace in seconds allows, but for one after 0 cycles of joints that are not at their targets, and it
+-- The pace in units allows every arrival that is not before the least time and after whole cycles, but for one after 0 cycles of joints that are not at their targets, and it
 -- cannot tell times below 2⁻⁹¹ from each other.
 abbrev pub Beat-in : List quick-Asking → pace-Pace → (r : ℚ) → pace-Pace → Type 0
 Beat-in js pace r beat =
     (val beat.cycle ≡ r ⊠ val pace.cycle)
     × ((val beat.least ≼ 1 // (2 ^ 91))
-       ⊎ ((s : Float) (k : ℕ) → On-pace pace k s → (0 < k ⊎ ((val pace.cycle ≡ Q0) ⊎ All-still js)) → val beat.least ≼ r ⊠ val s))
+       ⊎ ((s : ℚ) (k : ℕ) → val pace.least ≼ s → (k // 1) ⊠ val pace.cycle ≼ s → (0 < k ⊎ ((val pace.cycle ≡ Q0) ⊎ All-still js)) → val beat.least ≼ r ⊠ s))
 
 -- ---- What it answers
 
@@ -90,14 +90,18 @@ abbrev pub seconds-of : List quick-Found → List mixed-Either
 seconds-of [] = []
 seconds-of (f ∷ fs) = f.motion ∷ seconds-of fs
 
+-- 1 s has r of these units, a power of 2.
+abbrev pub Scaled-by : Float → ℚ → Type 0
+Scaled-by unit r = (k : ℕ) × Halved unit k × (r ≡ (2 ^ k) // 1)
+
 -- They are in units of u, of which 1 s has r.
 abbrev pub Said-in : (u r : ℚ) → List quick-Found → Type 0
-Said-in u r fs = (n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → (val f.unit ≡ u) × In-units f.unit r
+Said-in u r fs = (n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → (val f.unit ≡ u) × Scaled-by f.unit r
 
 -- The motions fs arrive together at the time t in seconds, after k cycles, and no earlier time does, by the planner's word.
 abbrev pub Planned-by : List quick-Asking → pace-Pace → Float × ℕ × List quick-Found → Type 1
 Planned-by js pace (t, k, fs) =
-    (unit : Float) × (r : ℚ) × In-units unit r × ((n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → f.unit ≡ unit)
+    (unit : Float) × (r : ℚ) × Scaled-by unit r × ((n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → f.unit ≡ unit)
     × (length fs ≡ length js) × On-pace pace k t
     × ((raised : Bool) × (whole : ℕ → Bool) × (beat : pace-Pace) × (xs : List plain-Joint) × (ws : List Pair) × (T c : Float)
        × Beat-in js pace r beat × Asks-by whole js r (val T) xs ws × Used raised beat ws xs (firsts-of fs) T
@@ -141,12 +145,12 @@ Of-kind i (Plain m) = plainly i ≡ true
 abbrev pub Answer-for : input-Input → quick-Found → Type 1
 Answer-for i f =
     Of-kind i f.motion
-    × ((r : ℚ) × (q : Kind) × (d : Float) × In-units f.unit r × Mixed-Wants f.asked q × Mixed-Drives table d q f.motion
+    × ((r : ℚ) × (q : Kind) × (d : Float) × Scaled-by f.unit r × Mixed-Wants f.asked q × Mixed-Drives table d q f.motion
        × cond (plainly i) (Sees-plain i r (1 // 1) f.asked.current f.asked.target) (Sees-jerk i r f.asked.current f.asked.target))
 
 -- Its motion for the duration of the word t, in words.
 abbrev pub Written : input-Input → quick-Found → ℕ → sample-Shared → Type 0
-Written i f t m = (r : ℚ) → In-units f.unit r → Said-as (val f.unit) r i t (f.asked, f.motion) m
+Written i f t m = (r : ℚ) → Scaled-by f.unit r → Said-as (val f.unit) r i t (f.asked, f.motion) m
 
 -- ---- The common time of the whole group
 

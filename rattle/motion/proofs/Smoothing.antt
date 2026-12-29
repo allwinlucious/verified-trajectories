@@ -6,19 +6,21 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌<◌ as ◌<ℕ◌, ◌≤�
 use Prim.Native.Nat as N
 from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, lt, nan, of_bits, rounded, with_sign
 use RattleFloats.Ieee as F
-from RattleFloats.Proofs.ErrorFree use canonicalize_finite, Good, mul_good
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite, Good
 from RattleFloats.Proofs.Exact use fl-val, fl_of_Multiple, Multiple, Short, val_steps
-from RattleFloats.Proofs.FloatOps use abs_val, lt_iff, mul_val
+from RattleFloats.Proofs.FloatOps use abs_val, InRange, lt_iff, mul_val
+from RattleFloats.Proofs.Patterns use Good_in_range
 from RattleFloats.Proofs.Rounding use fl_error_in_binade, fl_mono, reach, step-add, step_mono
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Support.Numbers use pow_mono, pow_pos
 from RattleFloats.Value use fl, IsFinite, step, val
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
 from RattleSep.Proofs.Floats use rounded_same
+from RattleSep.Proofs.Ieee.Fits use mul-fits
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.Lemmas.Floats use operand, settled, wide, both, divided, multiplied, plain, product, sizes, u
-from Rattle.motion.crate.needs use checked-faint-returns-goal, checked-peak-returns-goal, checked-smooth-returns-goal
+from Rattle.motion.crate.needs use checked-brought-returns-goal, checked-faint-returns-goal, checked-peak-returns-goal, checked-smooth-returns-goal
 from Rattle.motion.crate.proofs.Floats use negated, word
 from Rattle.motion.crate.proofs.Reaching use greater
 from Rattle.motion.crate.proofs.Seen use below, least, no-more
@@ -138,18 +140,24 @@ brought-whole k x u' small fits X one' large = of (val_steps binary64 x fits X)
           ]
 
 -- The product with a unit, as a word.
-pub product-word : (k : ℕ) (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → T (F.fits binary64 r) → Halved unit k → IsFinite x → size (val x) ≤ nat (2 ^ 60)
+pub product-word : (k : ℕ) (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → T (F.fits binary64 r) → Halved unit k → IsFinite x
     → canonicalize r ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 unit)
     → IsFinite r × (val r ≡ fl binary64 (val x * val unit)) × Said (val unit) x (to_bits r)
-product-word k x unit r x-fits u-fits r-fits (small', U, one') X most is = 
+product-word k x unit r x-fits u-fits r-fits (small', U, one') X is =
     let k1 = nat_mono 1 (2 ^ k) (pow_pos k) in
     let k0 : 𝟘 ≤ nat (2 ^ k) = lin k1 (reify atom) unfold follows in tt in
     let pos : 𝟘 < val unit = λ down. no-one (lin (one' & k0 ✕ down) (reify atom) unfold follows in tt) in
     let u0 : 𝟘 ≤ val unit = lin pos (reify atom) unfold follows in tt in
     let u1 : val unit ≤ nat 1 = lin (one' & u0 ✕ k1) (reify atom) unfold follows in tt in
-    let short : abs (val x * val unit) ≤ power 1000 =
-          lin (product (val x) (val unit) & ap (λ y. abs (val x) * y) (plain (val unit) u0) & (sizes (val x)).2 ✕ u1 & most) (reify atom) unfold follows in tt in
-    let (good, value') = mul_good x unit (X, x-fits) (U, u-fits) (lin (short & wide) (reify atom) unfold follows in tt) in
+    let (low, high) = Good_in_range x (X, x-fits) in
+    let range : InRange binary64 (val x * val unit) = elim (≤_dec 𝟘 (val x)) [
+        | inl up ↦ (lin (up ✕ u0 & low & high & up) (reify atom) unfold follows in tt, lin (up ✕ u1 & high) (reify atom) unfold follows in tt)
+        | inr no' ↦
+          let down : val x ≤ 𝟘 = total _ _ no' in
+          (lin (down ✕ u1 & low) (reify atom) unfold follows in tt, lin (down ✕ u0 & low & high & down) (reify atom) unfold follows in tt)
+      ] in
+    let (finite', value') = mul_val binary64 x unit X U range in
+    let good : Good (F.mul binary64 x unit) = (finite', mul-fits binary64 x unit) in
     let same = settled r _ (is ∙ ap₂ (F.mul binary64) (operand x (X, x-fits)) (operand unit (U, u-fits))) good in
     let R : IsFinite r = subst IsFinite (sym same) good.0 in
     let r-is = ap val same ∙ value' in
@@ -158,14 +166,18 @@ product-word k x unit r x-fits u-fits r-fits (small', U, one') X most is =
     no-one : nat 1 ≤ 𝟘 → ⊥
     no-one h = lin h (reify atom) unfold follows in tt
 
+pub checked-brought-returns {𝓁} : checked-brought-returns-goal {𝓁}
+checked-brought-returns known k halved X =
+    (product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 known.mul.range.0 halved X known.mul.ensures.value).2
+
 pub checked-peak-returns {𝓁} : checked-peak-returns-goal {𝓁}
-checked-peak-returns known k halved X most = elim known.if-faint.branch [
+checked-peak-returns known k halved X = elim known.if-faint.branch [
     | inr w ↦ inl (subst (λ r. Said (val known.args.unit) known.args.x (to_bits r)) (sym w.value-is)
-        (product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 w.mul-else-faint.range.0 halved X most w.mul-else-faint.ensures.value).2)
+        (product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 w.mul-else-faint.range.0 halved X w.mul-else-faint.ensures.value).2)
     | inl w ↦
       let (D, small) = known.faint.ensures.value w.if-faint.is in
       let (B, scaled') = step-up k known.args.beside known.args.unit known.div.result known.ranges.beside.0 known.ranges.unit.0 halved known.div.ensures.value D in
-      let (M, m-is, said) = product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 w.mul.range.0 halved X most w.mul.ensures.value in
+      let (M, m-is, said) = product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 w.mul.range.0 halved X w.mul.ensures.value in
       let q = val known.args.x * val known.args.unit in
       let b = val known.args.beside in
       subst (λ r. Said-peak (val known.args.unit) (nat (2 ^ k)) known.args.x b (to_bits r)) (sym (w.value-is ∙ w.most.ensures.value))
@@ -272,16 +284,16 @@ checked-smooth-returns known k s e l halved sees planned =
         | inl w ↦ inl (w.if-down.is, w.value-field-0-is, w.value-field-1-is)
         | inr w ↦ inr (w.if-down.is, w.value-field-0-is, w.value-field-1-is)
       ]) in
-    let P' = known.peak.ensures.value k halved (back _ _ row.0 few'.0).0 (back _ _ row.0 few'.0).1 in
-    let Z' = known.peak-2.ensures.value k halved (back _ _ row.1 few'.1).0 (back _ _ row.1 few'.1).1 in
-    let H' = (product-word k _ _ _ known.ranges-h.h.0 u-fits known.mul.range.0 halved (back _ _ row.2 few'.2).0 (back _ _ row.2 few'.2).1 known.mul.ensures.value).2 in
-    let K' = (product-word k _ _ _ known.ranges-k.k.0 u-fits known.mul-2.range.0 halved (back _ _ row.3 few'.3).0 (back _ _ row.3 few'.3).1 known.mul-2.ensures.value).2 in
-    let C' = (product-word k _ _ _ known.ranges.q-row-c.0 u-fits known.mul-3.range.0 halved (back _ _ row.4 few'.4).0 (back _ _ row.4 few'.4).1 known.mul-3.ensures.value).2 in
-    (to_bits known.peak.result, to_bits known.peak-2.result, to_bits known.mul.result, to_bits known.mul-2.result, to_bits known.mul-3.result,
+    let P' = known.peak.ensures.value k halved (back _ _ row.0 few'.0).0 in
+    let Z' = known.peak-2.ensures.value k halved (back _ _ row.1 few'.1).0 in
+    let H' = known.brought.ensures.value k halved (back _ _ row.2 few'.2).0 in
+    let K' = known.brought-2.ensures.value k halved (back _ _ row.3 few'.3).0 in
+    let C' = known.brought-3.ensures.value k halved (back _ _ row.4 few'.4).0 in
+    (to_bits known.peak.result, to_bits known.peak-2.result, to_bits known.brought.result, to_bits known.brought-2.result, to_bits known.brought-3.result,
      subst₂ (λ x b. Said-peak u' r x b (to_bits known.peak.result)) row.0 b-is P',
      subst₂ (λ x b. Said-peak u' r x b (to_bits known.peak-2.result)) row.1 (minus _ known.ranges-f.f.0 ∙ ap (λ z. 𝟘 - z) f-is) Z',
-     subst (λ x. Said u' x (to_bits known.mul.result)) row.2 H', subst (λ x. Said u' x (to_bits known.mul-2.result)) row.3 K',
-     subst (λ x. Said u' x (to_bits known.mul-3.result)) row.4 C',
+     subst (λ x. Said u' x (to_bits known.brought.result)) row.2 H', subst (λ x. Said u' x (to_bits known.brought-2.result)) row.3 K',
+     subst (λ x. Said u' x (to_bits known.brought-3.result)) row.4 C',
      (refl, elim known.if-down-2.branch [
         | inl w ↦ w.value-is ∙ ap flag (sym w.if-down-2.is)
         | inr w ↦ w.value-is ∙ ap flag (sym w.if-down-2.is)

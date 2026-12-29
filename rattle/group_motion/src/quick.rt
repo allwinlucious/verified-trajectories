@@ -18,14 +18,14 @@ use fast::plain_joint::Turn;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
-use motion::checked::{about, brief, faint, given, most, over, placed_in as moved, serves, shrunk, sized, topped, unit_below, wider};
+use motion::checked::{self, Units, about, brief, brought, faint, given, most, peak, serves, shrunk, told, topped, unit_below, wider};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
 use pairs::exact::{Pair, two_sum};
 use shared_motion::build::{blend, position_plain, velocity_jerk};
 use shared_motion::joint::{Level, Row, Smooth};
 use shared_motion::sample::{Shared, formed};
 
-use crate::group::{Fault, Pace, passed};
+use crate::group::{Fault, Pace, passed, whole};
 use crate::steady::placed;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
@@ -79,15 +79,14 @@ pub fn beat(pace: Pace, first: f64) -> Beat
 // The joint in units of `unit` of the time (`motion::checked::shrunk`), under these limits.
 #[total]
 fn asked(input: &Input, l: &Given, unit: f64) -> Asked {
-    let free = loose(input);
-    let n = if free { 1 } else { 2 };
-    let (from, to) = moved(input.current.p, input.target.p, unit, n + 1);
-    let speed = |v: f64| sized(over(v, unit, n));
-    let rate = |a: f64| sized(over(a, unit, n - 1));
+    let (current, target) = if loose(input) {
+        let (s, e) = (&input.current, &input.target);
+        told(&State { p: s.p, v: s.v, a: s.a }, &State { p: e.p, v: e.v, a: e.a }, Units { time: unit, length: 1.0 })
+    } else {
+        checked::seen(input, unit)
+    };
     Asked {
-        mode: 0, control: 0,
-        current: State { p: from, v: speed(input.current.v), a: if free { 0.0 } else { rate(input.current.a) } },
-        target: State { p: to, v: speed(input.target.v), a: if free { input.target.a } else { rate(input.target.a) } },
+        mode: 0, control: 0, current, target,
         limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: 0.0, a_min: 0.0 },
     }
 }
@@ -146,9 +145,7 @@ fn left_out(input: &Input, unit: f64) -> f64 {
 #[total]
 fn lengths(r: &Lengths, b: f64, f: f64, down: bool, unit: f64) -> Lengths {
     let (b, f) = if down { (-b, -f) } else { (b, f) };
-    let p = if faint(b / unit) { most(r.p * unit, b) } else { r.p * unit };
-    let z = if faint(f / unit) { most(r.z * unit, -f) } else { r.z * unit };
-    Lengths { p, z, h: r.h * unit, k: r.k * unit, c: r.c * unit }
+    Lengths { p: peak(r.p, unit, b), z: peak(r.z, unit, -f), h: brought(r.h, unit), k: brought(r.k, unit), c: brought(r.c, unit) }
 }
 
 #[total]
@@ -316,8 +313,11 @@ fn tried(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) -> Result
         return Err(code);
     }
     if when.beat.cycle > 0.0 {
-        return match passed(out.cycles as u64, when.beat.cycle) {
-            Some(t) => Ok((tries == 2, t)),
+        return match whole(out.cycles) {
+            Some(k) => match passed(k, when.beat.cycle) {
+                Some(t) => Ok((tries == 2, t)),
+                None => Err(why::INPUT),
+            },
             None => Err(why::INPUT),
         };
     }
@@ -475,8 +475,11 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
                         out.push(Found { asked: joints[i], motion: own(kind, &found, i), unit });
                         i += 1;
                     }
-                    let k = if pace.cycle > 0.0 { found.cycles as u64 } else { 0 };
-                    let whole = if pace.cycle > 0.0 {
+                    let k = match if pace.cycle > 0.0 { whole(found.cycles) } else { Some(0) } {
+                        Some(k) => k,
+                        None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+                    };
+                    let end = if pace.cycle > 0.0 {
                         match passed(k, pace.cycle) {
                             Some(t) => t,
                             None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
@@ -485,8 +488,8 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
                         most(time * unit + when.left, pace.least)
                     };
                     // In seconds the time can be too small for a number of its own. Then the next one is taken.
-                    let whole = if whole / unit < time || (when.left > 0.0 && whole < 7000.0) { next(whole) } else { whole };
-                    return Ok((whole, k, out));
+                    let end = if end / unit < time || (when.left > 0.0 && end < 7000.0) { next(end) } else { end };
+                    return Ok((end, k, out));
                 }
                 time
             }
