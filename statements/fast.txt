@@ -387,12 +387,20 @@ use crate::level::{ Exact, Row, Sums, View, exact, peak, view };
 use crate::near::{ Bow, CORNERS, EDGE, Look, Peaks, ahead, arc, balanced, behind, bend, beside, bow, cruises,
   early, gain, held, lasts_until, later, made, missing, moved, polish, pulse, sharp, short_of, slight, slower,
   stretches, taken, toward };
+use crate::plain_group_near::reach;
 use crate::one_answer::{ closer, guess, length, words };
 use crate::one_check::{ PAST, Stretch, errors, least, stretch_to, turned };
 use crate::search::Comes;
 use crate::plain::MOST;
 use crate::twice::{ max, min, neg, scale, times };
-pub fn shut(s: &Sums, from: f64, to: f64) -> bool
+#[derive(Copy, Clone, Drop)] struct Going { bow: Bow, start: Pair, far: Pair, change: f64, }
+pub fn shut<level l>(s: &Sums, from: f64, to: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Held s.now
+  × specs.Seconds from
+  × specs.Seconds to }
+  ensures shut
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Shuts q from to }
 pub fn unbeaten<level l>(all: &[Known; MOST], n: usize, hard: usize, time: f64) -> bool
   where l >= 1, logic l
   requires { (hard < n)
@@ -676,10 +684,12 @@ pub fn made<level l>(s: &Sums, u: Pair, w: Pair, d2: Pair, top: Pair) -> Option<
   requires { specs.Look-sized y.now
   × specs.Misses-by may }
   ensures behind { result ≡ true → specs.Behind y.now may }
+  ensures slower { result ≡ true → specs.Slower-by y.now may }
 #[inline(always)] pub fn ahead(y: &Look, may: f64) -> bool
   requires { specs.Look-sized y.now
   × specs.Misses-by may }
   ensures ahead { result ≡ true → specs.Leads-by y.now may }
+  ensures faster { result ≡ true → specs.Faster-by y.now may }
 #[inline(always)] pub fn early(y: &Look, t: f64, wide: f64, bent: f64) -> bool
   requires { specs.Look-sized y.now
   × specs.Moment t
@@ -2240,6 +2250,183 @@ Goes-by joints n =
   × (get_elem? joints i ≡ Some x)
   × Moves x.limits x.target.v x.target.a
 
+== rattle/fast/specs/GroupNear.antt
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, ⊤, ◌≡◌
+from Rattle.fast.specs.Clause use Ask, Keeps-at, table
+from Rattle.fast.specs.Group use Reaches, Within as Ends-within
+from Rattle.fast.specs.GroupSteps use Gets-to, less-than, speeds-of
+from Rattle.fast.specs.Near use Asked, Beside-by, Beside-near, Beside-well, Bowed, Bow-sized, Corner-after,
+  fast-at, first-by, last-by, less-by, Moment, needs, pace-at, past-at, seen-from, speed-by, to-by, way-by,
+  wider
+from Rattle.fast.specs.One use Holds, part, Sound
+from Rattle.fast.types use group_near-Going, level-Sums, near-Look
+from Rattle.pairs.specs use exact, Normal, Pair, size, Upto, Within
+from Rattle.position_jerk_general.specs.Contract use real, signed
+from Rattle.position_jerk_general.specs.Motion use Motion
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use ◌⊎◌
+abbrev pub Edge : Ask → (speed pace : Float) → Type 0
+Edge q speed pace =
+  let V =
+  q.v ⊠ q.j in
+  IsFinite speed
+  × IsFinite pace
+  × (size (val speed) ≼ (7 // 8) ⊠ (part 43 ⊠ V))
+  × (size (val pace) ≼ (7 // 8) ⊠ (part 42 ⊠ V))
+  × (size (val pace) ≼ (2 // 1) ⊠ size (val speed) ⊞ part 50 ⊠ speeds-of q)
+abbrev pub Rooms : Ask → (speed pace : Float) → Type 0
+Rooms q speed pace =
+  (Q.𝟘 ≼ val speed)
+  × (Q.𝟘 ≼ val pace)
+  × Edge q speed pace
+abbrev pub Held-by : (Ask → Float → Float → Type 0) → level-Sums → (speed pace : Float) → Type 0
+Held-by Errors s speed pace =
+  (o : ℚ)
+  × (q : Ask)
+  × Sound q
+  × Holds o q s
+  × Errors q speed pace
+abbrev pub lessened : Ask → Float → ℚ
+lessened q m =
+  ((1 // 1) ⊟ part 35) ⊠ val m ⊟ part 101 ⊠ speeds-of q
+abbrev pub Inside-by : Ask → (speed pace : Float) → (s x y : ℝ) → Type 0
+Inside-by q speed pace s x y =
+  Keeps-at q y
+  × (real q.j * abs y ≤ real (lessened q speed))
+  × (real q.j * abs x ≤ real (lessened q pace) * s)
+abbrev pub Vacant : Ask → (speed pace : Float) → (from to : Float) → Type 1
+Vacant q speed pace from to =
+  (s x y : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (
+  real q.j) s → Inside-by q speed pace s x y → real (val from) ≤ real q.j * s → real (val to) ≤ real q.j * s
+abbrev pub Vacant-before : Ask → (speed pace to : Float) → Type 1
+Vacant-before q speed pace to =
+  (s x y : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (
+  real q.j) s → Inside-by q speed pace s x y → real (val to) ≤ real q.j * s
+abbrev pub Not-after : Float → Float → Type 0
+Not-after x y =
+  val x ≼ val y
+abbrev pub Since : Float → Type 0
+Since t =
+  (IsFinite t
+  × (val t ≡ Q.𝟘))
+  ⊎ Asked t
+abbrev pub Between-times : (from to : Float) → Type 0
+Between-times from to =
+  Asked from
+  × Asked to
+  × (val from ≼ val to)
+abbrev pub Part : Float → Type 0
+Part x =
+  IsFinite x
+  × ((3 // 4) ⊞ part 11 ≼ val x)
+  × (val x ≼ 13 // 16)
+abbrev pub Covers-all : Ask → (from to speed pace : Float) → Type 1
+Covers-all q from to speed pace =
+  (s x y : ℝ) → real (val from) ≤ real q.j * s → real q.j * s ≤ real (val to) → Ends-within table q (3 // 4) s
+  x y → Inside-by q speed pace s x y
+abbrev pub Closed : Ask → (from to : Float) → Type 1
+Closed q from to =
+  (T : ℝ) → real (val from) ≤ real q.j * T → Reaches table T q → real (val to) ≤ real q.j * T
+abbrev pub Shuts : Ask → (from to : Float) → Type 1
+Shuts q from to =
+  (T : ℝ) → real (val from) ≤ T → T ≤ real (val to) → Reaches table T q → ⊥
+abbrev pub Seconds : Float → Type 0
+Seconds t =
+  IsFinite t
+  × (Q.𝟘 ≼ val t)
+  × (val t ≼ 8000 // 1)
+abbrev pub Nearly : Ask → Float → ℚ → Type 0
+Nearly q m x =
+  size (x ⊠ q.j ⊟ val m) ≼ part 50 ⊠ size (val m) ⊞ part 101 ⊠ speeds-of q
+abbrev pub Over-edge : Ask → Float → Pair → Type 0
+Over-edge q pace top =
+  Within 300 top
+  × (wider q ⊠ q.j ⊞ ((1 // 1) ⊞ part 50) ⊠ size (val pace) ⊞ part 100 ⊠ speeds-of q ≼ exact top)
+abbrev pub Raises : Float → Type 0
+Raises x =
+  IsFinite x
+  × (part 42 ⊞ part 92 ≼ val x)
+  × (val x ≼ part 40)
+abbrev pub Seen-moving : Ask → (speed pace : Float) → level-Sums → Type 0
+Seen-moving q speed pace t =
+  (k y v : ℚ)
+  × Nearly q pace k
+  × Nearly q speed y
+  × (wider q ⊞ size k ≼ v)
+  × Sound (seen-from q k y v)
+  × ((o : ℚ)
+  × Holds o (seen-from q k y v) t)
+abbrev pub Before-edge : Ask → (speed pace t : Float) → Type 1
+Before-edge q speed pace t =
+  (k y : ℚ)
+  × Nearly q pace k
+  × Nearly q speed y
+  × Corner-after q k y (real (val t))
+abbrev pub After-edge : Ask → (speed pace : Float) → Bool → (from to : Float) → Type 1
+After-edge q speed pace down from to =
+  (k y : ℚ)
+  × Nearly q pace k
+  × Nearly q speed y
+  × ((x s : ℝ) → Motion x (real q.u) (real q.b) (real q.w + real y) (real q.f) (real (wider q)) (real q.a) (
+  real q.j) s → signed down (real q.d - real k * s) ≤ signed down x → real (val from) ≤ real q.j * s → real (
+  val to) ≤ real q.j * s)
+abbrev pub Arrives-after : Ask → Bool → (from to : Float) → Type 1
+Arrives-after q down from to =
+  (X : ℝ) → Gets-to down X q → real (val from) ≤ real q.j * X → real (val to) ≤ real q.j * X
+abbrev pub change-by : Ask → Bool → ℚ
+change-by q down =
+  to-by q down ⊟ speed-by q down
+abbrev pub Going-sized : group_near-Going → Type 0
+Going-sized x =
+  Bow-sized x.bow
+  × Within 100 x.start
+  × Within 270 x.far
+  × Upto 100 x.change
+abbrev pub Going-of : Ask → Bool → group_near-Going → Type 0
+Going-of q down x =
+  Bowed q down x.bow
+  × (size (val x.bow.gain ⊟ needs q down) ≼ part 50 ⊠ (size (change-by q down) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)) ⊞
+  part 99 ⊠ speeds-of q ⊞ part 700)
+  × (Normal x.start
+  × (exact x.start ≡ speed-by q down))
+  × (Normal x.far
+  × (size (exact x.far ⊟ way-by q down) ≼ part 98 ⊠ size (way-by q down)))
+  × (IsFinite x.change
+  × (size (val x.change ⊟ change-by q down) ≼ part 52 ⊠ size (change-by q down) ⊞ part 99 ⊠ speeds-of q))
+abbrev pub Looks-at : Ask → Bool → ℚ → near-Look → Type 0
+Looks-at q down t l =
+  Beside-by l.fast l.hair (fast-at q down t)
+  × Beside-well l.past l.mist (past-at q down t)
+  × Beside-near l.pace l.haze (pace-at q down t)
+  × (part 640 ≼ val l.hair)
+  × (part 640 ≼ val l.mist)
+  × (part 49 ⊠ size (change-by q down) ⊞ (5 // 4) ⊠ (part 99 ⊠ speeds-of q) ≼ val l.hair)
+abbrev pub Slower-by : near-Look → Float → Type 0
+Slower-by l m =
+  (X : ℚ) → part 640 ≼ val l.hair → Beside-by l.fast l.hair X → X ⊞ less-by (val m) ≺ Q.𝟘
+abbrev pub Faster-by : near-Look → Float → Type 0
+Faster-by l m =
+  (X : ℚ) → part 640 ≼ val l.hair → Beside-by l.fast l.hair X → less-by (val m) ≺ X
+abbrev pub Unpeaked-in : Ask → Bool → (In : ℝ → Type 0) → (S T m n : ℝ) → Type 1
+Unpeaked-in q down In S T m n =
+  (p h : ℝ) → let b =
+  real (first-by q down) in
+  let f =
+  real (last-by q down) in
+  let t =
+  p + p + h - b - f in
+  let gain =
+  p * (p + h) in
+  b ≤ p → f ≤ p → p ≤ real q.a → 𝟘 ≤ h → real q.a * h ≡ p * h → In p → S ≤ t → abs (gain - real (needs q down)
+  ) ≤ m → abs (rat (2 // 1) * real (speed-by q down) * t + gain * (t + b - f) - b * b * t - rat (1 // 3) * (b *
+  b * b - f * f * f) - real (way-by q down)) ≤ rat (2 // 1) * n * t → T ≤ t
+
 == rattle/fast/specs/GroupRow.antt
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
@@ -2951,6 +3138,11 @@ pub from Rattle.fast.specs.Near use Alike, all-of, Arc-near, Arc-sized, bend-of,
   Modest, Moment, Narrow, needs, Outlasts, Held-with, Over-corner, Raise, pace-at, past-at, peak-of, Planned,
   Planned-raised, Ramped, Reach, Reached, Rises, Roomy, row-lasts, seen-from, Share-of, Slow-enough, Time-of,
   speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unpeaked, way-by, Wide-by, wider
+pub mod GroupNear
+pub from Rattle.fast.specs.GroupNear use After-edge, Arrives-after, Before-edge, Between-times, Closed,
+  Covers-all, Edge, Faster-by, Going-of, Going-sized, Held-by, Inside-by, Looks-at, Nearly, Not-after,
+  Over-edge, Part, Raises, Rooms, Seconds, Seen-moving, Shuts, Since, Slower-by, Unpeaked-in, Vacant,
+  Vacant-before, change-by, lessened
 
 == rattle/fast/specs/Near.antt
 from Prim.Native.Nat use ◌^◌
