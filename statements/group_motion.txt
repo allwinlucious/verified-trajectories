@@ -18,14 +18,14 @@ deps = [
 
 == rattle/group_motion/src/group.rt
 #![dialect(Rust)]
-use fast::pace::{ Pace as Beat, after };
+use fast::pace::{ Pace as Beat, after, ends, lasts };
 use fast::waiting::NONE;
 use motion::input::{ Error, Input };
 use motion::reason::check;
 use motion::replan::paced;
 use motion::sample::rounded;
 use motion::sides::sided;
-use pairs::exact::{ Pair, two_sum };
+use pairs::exact::Pair;
 use ramps::nat::{ D, at_most, constant, decode, difference, minus, times };
 use shared_motion::build::{ position_jumps, velocity_plain };
 use shared_motion::joint::Level;
@@ -45,9 +45,12 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 #[total] pub fn refused(inputs: &[Input]) -> Option<Fault>
   ensures { result ≡ None → specs.All-taken inputs.now }
   ensures back { (f : _) → result ≡ Some f → specs.Refused-one inputs.now f }
-#[total] pub(crate) fn ending(wait: &Pair, t: f64) -> f64
+#[total] pub(crate) fn passed(k: u64, cycle: f64) -> Option<f64>
+  ensures { (r : _) → result ≡ Some r → specs.First-from (specs.ended k cycle) r }
 #[total] pub fn chosen(pace: Pace, t: f64) -> Option<u64>
-  ensures { specs.Chosen pace (to_bits t) result }
+  requires { specs.Proper pace
+  × (to_bits t ≤ specs.last) }
+  ensures { (k : _) → result ≡ Some k → specs.Allows pace k (to_bits t) }
 #[total] pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   requires { length waits.now ≡ length inputs.now }
@@ -144,7 +147,8 @@ use fast::group_all;
 use fast::group_check::{ Move, NO_ROW };
 use fast::level::Row as Lengths;
 use fast::one_check::{ Limits, State };
-use fast::pace::{ Pace as Beat, after };
+use fast::twice::plus;
+use fast::pace::{ Pace as Beat, ends, next };
 use fast::plain::{ Joint as Asked, MOST };
 use fast::plain_group;
 use fast::mixed::{ self, Either };
@@ -159,17 +163,27 @@ use pairs::exact::{ Pair, two_sum };
 use shared_motion::build::{ blend, position_plain, velocity_jerk };
 use shared_motion::joint::{ Level, Row, Smooth };
 use shared_motion::sample::{ Shared, formed };
-use crate::group::{ Fault, Pace, ending };
+use crate::group::{ Fault, Pace, passed };
 use crate::steady::placed;
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 #[derive(Copy, Clone, Drop)] pub struct Asking { pub input: Input, pub place: usize, pub wait: Pair, }
 #[total] pub fn seen(input: &Input) -> Input
+  ensures { result ≡ specs.seen input.now }
 #[total] pub fn beat(pace: Pace, first: f64) -> Beat
+  requires { specs.Proper pace
+  × specs.First first }
+  ensures { specs.Beat-from pace first result }
+#[derive(Copy, Clone, Drop)] enum Kind { Plain, Jerk, Any, }
 #[derive(Drop)] struct Answers { cycles: f64, turns: [Turn; MOST], moves: [Move; MOST], any: Vec<Either>, }
 #[derive(Copy, Clone, Drop)] pub struct Found { asked: Asked, motion: Either, unit: f64, }
-#[total] pub fn write(input: &Input, found: &Found, time: f64) -> Shared
-pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<Found>), Fault>
+#[total] pub fn write<level l>(input: &Input, found: &Found, time: f64) -> Shared
   where l >= 1, logic l
-  ensures long { (r : _) → result ≡ Ok r → length r.2 ≡ length asked_by.now }
+  requires { specs.Answer-for input.now found.now }
+  ensures { specs.Written input.now found.now (to_bits time) result }
+#[total] pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<Found>), Fault>
+  where l >= 1, logic l
+  requires { 0 < length asked_by.now }
+  ensures { specs.Quick asked_by.now pace.now result }
 
 == rattle/group_motion/src/steady.rt
 #![dialect(Rattle)]
@@ -211,29 +225,243 @@ use shared_motion::sample::Shared;
   requires { specs.All-coast inputs.now }
   ensures { specs.All-dated inputs.now (length inputs.now) result }
 
+== rattle/group_motion/specs/Asked.antt
+from Prim.Native.Nat use suc, ◌^◌
+from RattleFloats.Ieee use Float, inf
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb, false,
+  length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Paced use Kind, Mixed-Drives, Mixed-on, Mixed-Wants, On-pace
+from Rattle.fast.types use Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint
+from Rattle.group_motion.specs.Lines use placed
+from Rattle.group_motion.specs.Pace use Allows, counted, cycle-of, last, least-of
+from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-jerk, Limits-plain, planned,
+  plainly, Said-as, Soonest, Spoken, Used, Wait-in
+from Rattle.group_motion.specs.Steady use On-time
+from Rattle.group_motion.types use group-Fault, group-Pace, quick-Asking, quick-Found
+from Rattle.motion.specs use infinity, value
+from Rattle.motion.specs.Seen use Unit, In-units, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.motion.types use input-Control, input-Input, LimitRange, Position, Velocity, TrajectoryDuration
+from Rattle.pairs.specs use Pair
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+abbrev pub seen : input-Input → input-Input
+seen i =
+  cond (placed i) i (record { control =
+  Position; current =
+  record { p =
+  i.current.v; v =
+  i.current.a; a =
+  from_bits 0; }; target =
+  record { p =
+  i.target.v; v =
+  i.target.a; a =
+  from_bits 0; }; limits =
+  record { v_max =
+  i.limits.a_max; a_max =
+  i.limits.j_max; j_max =
+  from_bits infinity; v_min =
+  from_bits 0; a_min =
+  from_bits 0; }; })
+abbrev pub askings : ℕ → List input-Input → List Pair → List quick-Asking
+askings k [] ws =
+  []
+askings k (i ∷ is) [] =
+  []
+askings k (i ∷ is) (w ∷ ws) =
+  cond (planned i) (record { input =
+  seen i; place =
+  k; wait =
+  w; } ∷ askings (suc k) is ws) (askings (suc k) is ws)
+abbrev pub Held : one_check-State → one_check-Limits → one_check-Limits → Type 0
+Held s l m =
+  (m ≡ l)
+  ⊎ (Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max)
+  × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
+  × (m.j_max ≡ l.j_max)
+  × (m.v_min ≡ l.v_min)
+  × (m.a_min ≡ l.a_min))
+abbrev pub Sees-by : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
+Sees-by full i r t x =
+  (x.mode ≡ 0)
+  × (x.control ≡ 0)
+  × ((l : one_check-Limits)
+  × Held x.current l x.limits
+  × cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target
+  × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target
+  × Limits-jerk full i r x.current x.target t l))
+abbrev pub Asks-by : (whole : ℕ → Bool) → List quick-Asking → (r t : ℚ) → List plain-Joint → List Pair → Type 0
+Asks-by whole js r t xs ws =
+  (length xs ≡ length js)
+  × (length ws ≡ length js)
+  × ((n : ℕ) (a : quick-Asking) (x : plain-Joint) (w : Pair) → get_elem? js n ≡ Some a → get_elem? xs n ≡ Some
+  x → get_elem? ws n ≡ Some w → Sees-by (whole n) a.input r t x
+  × Wait-in r a.wait w)
+abbrev pub All-still : List quick-Asking → Type 0
+All-still js =
+  (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → (val a.input.current.p ≡ val a.input.target.p)
+  × (val a.input.current.v ≡ val a.input.target.v)
+  × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
+abbrev pub Beat-in : List quick-Asking → pace-Pace → (r : ℚ) → pace-Pace → Type 0
+Beat-in js pace r beat =
+  (val beat.cycle ≡ r ⊠ val pace.cycle)
+  × ((val beat.least ≼ 1 // (2 ^ 91))
+  ⊎ ((s : Float) (k : ℕ) → On-pace pace k s → (0 < k
+  ⊎ ((val pace.cycle ≡ Q0)
+  ⊎ All-still js)) → val beat.least ≼ r ⊠ val s))
+abbrev pub pairs : List quick-Found → List (plain-Joint
+  × mixed-Either)
+pairs [] =
+  []
+pairs (f ∷ fs) =
+  (f.asked, f.motion) ∷ pairs fs
+abbrev pub firsts-of : List quick-Found → List plain-Joint
+firsts-of [] =
+  []
+firsts-of (f ∷ fs) =
+  f.asked ∷ firsts-of fs
+abbrev pub seconds-of : List quick-Found → List mixed-Either
+seconds-of [] =
+  []
+seconds-of (f ∷ fs) =
+  f.motion ∷ seconds-of fs
+abbrev pub Said-in : (u r : ℚ) → List quick-Found → Type 0
+Said-in u r fs =
+  (n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → (val f.unit ≡ u)
+  × In-units f.unit r
+abbrev pub Planned-by : List quick-Asking → pace-Pace → Float
+  × ℕ
+  × List quick-Found → Type 1
+Planned-by js pace (t, k, fs) =
+  (unit : Float)
+  × (r : ℚ)
+  × In-units unit r
+  × ((n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → f.unit ≡ unit)
+  × (length fs ≡ length js)
+  × On-pace pace k t
+  × ((raised : Bool)
+  × (whole : ℕ → Bool)
+  × (beat : pace-Pace)
+  × (xs : List plain-Joint)
+  × (ws : List Pair)
+  × (T c : Float)
+  × Beat-in js pace r beat
+  × Asks-by whole js r (val T) xs ws
+  × Used raised beat ws xs (firsts-of fs) T
+  × Mixed-on table beat ws (firsts-of fs) (seconds-of fs) T c
+  × Soonest whole beat ws xs T
+  × Spoken (val unit) T (to_bits t))
+abbrev pub Unplanned : List quick-Asking → group-Fault → Type 0
+Unplanned js f =
+  ((f.error ≡ TrajectoryDuration)
+  × (f.joint ≡ None))
+  ⊎ ((f.error ≡ LimitRange)
+  × ((n : ℕ)
+  × (a : quick-Asking)
+  × (get_elem? js n ≡ Some a)
+  × (f.joint ≡ Some a.place)
+  × ((to_bits a.input.limits.v_max ≡ infinity)
+  ⊎ (to_bits a.input.limits.a_max ≡ infinity))))
+abbrev pub Quick : List quick-Asking → pace-Pace → Result (Float
+  × ℕ
+  × List quick-Found) group-Fault → Type 1
+Quick js pace (Ok r) =
+  Planned-by js pace r
+Quick js pace (Err f) =
+  Lift (Unplanned js f)
+abbrev pub First : Float → Type 0
+First x =
+  IsFinite x
+  × (Q0 ≼ val x)
+abbrev pub Soon : List input-Input → List Pair → Float → Type 0
+Soon is ws x =
+  First x
+  × ((s : ℕ) → s ≤ last → Evens is ws s → val x ≼ value s)
+abbrev pub Beat-from : group-Pace → Float → pace-Pace → Type 0
+Beat-from pace first beat =
+  IsFinite beat.least
+  × (Q0 ≼ val beat.least)
+  × (least-of pace ≼ val beat.least)
+  × (val first ≼ val beat.least)
+  × ((val beat.least ≡ least-of pace)
+  ⊎ (val beat.least ≡ val first))
+  × IsFinite beat.cycle
+  × (val beat.cycle ≡ cycle-of pace)
+abbrev pub Of-kind : input-Input → mixed-Either → Type 0
+Of-kind i (Jerk m) =
+  plainly i ≡ false
+Of-kind i (Plain m) =
+  plainly i ≡ true
+abbrev pub Answer-for : input-Input → quick-Found → Type 1
+Answer-for i f =
+  Of-kind i f.motion
+  × ((r : ℚ)
+  × (q : Kind)
+  × (d : Float)
+  × In-units f.unit r
+  × Mixed-Wants f.asked q
+  × Mixed-Drives table d q f.motion
+  × cond (plainly i) (Sees-plain i r (1 // 1) f.asked.current f.asked.target) (Sees-jerk i r f.asked.current
+  f.asked.target))
+abbrev pub Written : input-Input → quick-Found → ℕ → sample-Shared → Type 0
+Written i f t m =
+  (r : ℚ) → In-units f.unit r → Said-as (val f.unit) r i t (f.asked, f.motion) m
+abbrev pub cycles-of : Option (Float
+  × ℕ) → ℕ → ℕ
+cycles-of None k =
+  k
+cycles-of (Some x) k =
+  x.1
+abbrev pub Common : List input-Input → List Pair → group-Pace → (cycles : ℕ) → (time : Float) → List
+  quick-Found → Type 1
+Common is ws pace cycles time found =
+  (to_bits time ≤ last)
+  × ((k : ℕ)
+  × (cycles ≡ counted pace k)
+  × Allows pace k (to_bits time))
+  × On-time is (length is) (to_bits time)
+  × (length found ≡ length (askings 0 is ws))
+  × ((n m : ℕ) (a : quick-Asking) (i : input-Input) (f : quick-Found) → get_elem? (askings 0 is ws) n ≡ Some a
+  → a.place ≡ m → get_elem? is m ≡ Some i → get_elem? found n ≡ Some f → Answer-for i f)
+  × ((u r : ℚ)
+  × Unit u r
+  × Said-in u r found
+  × ((raised : Bool)
+  × cond { 2 } (eqb (length (asking is ws)) 0) (Lift { 0, 1 } (raised ≡ false)
+  × Unsolved is ws pace (to_bits time)) (Solved raised is ws pace u r (to_bits time) (pairs found))))
+
 == rattle/group_motion/specs/Lib.antt
 pub mod Lines
 pub mod Pace
 pub mod Steady
+pub mod Asked
 pub mod Seen
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false,
   length, ltb, not, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
-from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from RattleFloats.Ieee use eq
 pub from Rattle.group_motion.specs.Lines use All-even, Some-uneven, AllOn, blurred, Dim, faint, given, Along,
   Astray, Blamed, Off-at, Passed, Alike, bare, cap, copied, den, downward, facing, far, upward, flip, gone,
   head-or, is-placed, jerky, key, Largest, leads, Leads, Least, Shared-limits, marked, num, OnLine, opened,
   opened-pull, others, part, placed, places, scaled, Share, some-jerky, start, tail, way, Within, woven
-pub from Rattle.group_motion.specs.Pace use After, Allows, Chosen, counted, cycle-of, F, last, lasting,
-  least-of, Least-duration, Left, Proper, Up
+pub from Rattle.group_motion.specs.Pace use After, Allows, counted, cycle-of, F, last, lasting, least-of,
+  Least-duration, Left, Proper, Up
 pub from Rattle.group_motion.specs.Seen use Asks, Beats, change, Enough, Evenly, Evens, firsts, level, Motions
-  , planned, plainly, ramps, Said-as, seconds, Sees, Solved, Soonest, Spoken, Unsolved, Used, asking
+  , planned, plainly, ramps, Room, Said-as, seconds, Sees, Solved, Soonest, Spoken, Unsolved, Used, asking
+pub from Rattle.group_motion.specs.Asked use Answer-for, askings, Beat-from, Common, cycles-of, First,
+  firsts-of, pairs, Planned-by, Quick, Said-in, seconds-of, seen, Soon, Unplanned, Written
 pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Arrives, Bound,
   Coasted, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar,
   steady
 from Rattle.fast.types use mixed-Either, plain-Joint
+pub from Rattle.fast.specs.Paced use ended, First-from
 from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, line-Error, line-Fault, line-Member,
   line-Reference, InvalidInput as Invalid, LimitRange as Outranged, Line, TrajectoryDuration as Longer
 from Rattle.motion.specs use infinity, value
+pub from Rattle.motion.specs use mag
 from Rattle.motion.specs.Reason use Holds
 from Rattle.motion.specs.Seen use Unit
 from Rattle.motion.specs.Sides use a-low, sided, v-low
@@ -311,7 +539,7 @@ Delayed-at is ws n =
   × (get_elem? is n ≡ Some i)
   × (get_elem? ws n ≡ Some w)
   × (inert i ≡ true)
-  × (¬ (value (to_bits w.0) ≡ Q0))
+  × (eq w.0 (from_bits 0) ≡ false)
 abbrev pub Endless-at : List input-Input → ℕ → Type 0
 Endless-at is n =
   (i : input-Input)
@@ -419,7 +647,8 @@ Apart-at ms ws n k =
   × (m.line ≡ true)
   × (get_elem? ws k ≡ Some v)
   × (get_elem? ws n ≡ Some w)
-  × (¬ (v ≡ w))
+  × (¬ ((eq v.0 w.0 ≡ true)
+  × (eq v.1 w.1 ≡ true)))
 abbrev pub Strays : List line-Member → List Pair → ℕ → Type 0
 Strays ms ws n =
   (1 < lines ms)
@@ -432,6 +661,15 @@ Strays ms ws n =
   × (((n ≡ k)
   × Head-refused Barred is)
   ⊎ Apart-at ms ws k n)))
+abbrev pub told-as : input-Error → line-Error
+told-as InvalidInput =
+  Invalid
+told-as TrajectoryDuration =
+  Longer
+told-as LimitRange =
+  Outranged
+told-as _ =
+  Invalid
 abbrev pub Jammed : List line-Member → List Pair → group-Pace → input-Error → Type 0
 Jammed ms ws pace e =
   (c n : ℕ)
@@ -897,12 +1135,6 @@ Allows (AtLeast m) k t =
 Allows (Cycles (c, m)) k t =
   (value (to_bits m) ≼ lasting k (to_bits c))
   × Up (lasting k (to_bits c)) t
-abbrev pub Chosen : group-Pace → ℕ → Option ℕ → Type 0
-Chosen pace t (Some k) =
-  Allows pace k t
-  × ((n : ℕ) → n < k → Allows pace n t → ⊥)
-Chosen pace t None =
-  (k : ℕ) → Allows pace k t → ⊥
 abbrev pub Left : Pair → (t d : ℕ) → Type 0
 Left w t d =
   (d ≡ to_bits (from_bits d))
@@ -925,7 +1157,7 @@ from Rattle.fast.types use level-Row, group_check-Move, mixed-Either, Jerk, Plai
 from Rattle.group_motion.specs.Lines use bare, placed
 from Rattle.group_motion.specs.Pace use Allows, cycle-of, last, least-of, Left
 from Rattle.group_motion.specs.Steady use Bound, Coasted, inert
-from Rattle.group_motion.types use group-Pace
+from Rattle.group_motion.types use group-Pace, quick-Kind, Any
 from Rattle.motion.specs use Toward, infinity, mag, value
 from Rattle.motion.specs.Seen use Holding, Limited, Rate-close, Rate-free, Said, Said-peak, Sees-jerk,
   Sees-plain, Speed-close, Speed-free, Stands, facing, rate as rate-of, top as top-of
@@ -955,6 +1187,11 @@ asking (i ∷ is) (w ∷ ws) =
 abbrev pub plainly : input-Input → Bool
 plainly i =
   not (placed i) || eqb (to_bits i.limits.j_max) infinity
+abbrev pub Room : quick-Kind → ℕ → Type 0
+Room Any n =
+  ⊤
+Room _ n =
+  n ≤ 16
 abbrev pub If : Bool → (ℚ → Type 0) → ℚ → Type 0
 If full P y =
   full ≡ true → P y
@@ -1204,7 +1441,7 @@ Unsolved is ws pace t =
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Lift, List, None, Option, Some, cond, eqb, false, not, true, ℕ, ⊤, ◌<◌,
   ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌ as ◌∸◌, ◌&&◌, ◌||◌
-pub from Rattle.group_motion.specs.Pace use After, Allows, Chosen, F, last, lasting, Up
+pub from Rattle.group_motion.specs.Pace use After, Allows, F, last, lasting, Up
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleFloats.Ieee use Float
 from Rattle.group_motion.specs.Lines use bare, placed, start

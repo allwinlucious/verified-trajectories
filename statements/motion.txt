@@ -49,16 +49,21 @@ use crate::plan::INFINITY;
 use crate::sample::Trajectory;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
-ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
+ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
 ghost
-  { from Rattle.motion.specs.Seen use Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed,
-  Read, Read-in as Read_in, Smooth-by as Smooth_by }
+  { from Rattle.motion.specs.Seen use Allowed, Vast, Dropped, Said-peak as Said_peak, counted as counted_as,
+  Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does,
+  Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as
+  In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as
+  Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by }
   ;
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use inf, lt as less };
 ghost { from std.Bool use cond };
 ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from Rattle.fast.specs use Planned-raised as Planned_raised };
+ghost { from Rattle.pairs.specs use size };
 ghost { use Rattle.fast.specs.Clause as Clause };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from Rattle.motion.types use Position, Velocity };
@@ -68,10 +73,24 @@ const ONE: u64 =
   ensures read { IsFinite x → Read x result }
   ensures faint { IsFinite x → Read_in x result }
   ensures past { IsFinite result → IsFinite x }
+  ensures clear { IsFinite result → Clear result }
 #[total] pub fn faint(x: f64) -> bool
+  ensures { result ≡ true → IsFinite x
+  × Dropped (val x) }
 #[total] pub fn over(x: f64, unit: f64, n: u32) -> f64
+  requires { n ≤ 3 }
+  ensures { Scales x unit n result }
+  ensures full
+    { (k : ℕ) → Halved unit k → IsFinite x → size (scaled (whole (2 ^ k)) n (val x)) ≼ (2 ^ 100) // 1 → IsFinite
+  result }
 #[total] pub fn placed_in(from: f64, to: f64, unit: f64, n: u32) ->(f64, f64)
+  requires { n ≤ 3 }
+  ensures way
+    { (r : _) → In_units unit r → IsFinite from → IsFinite to → IsFinite result.1 → Placed_at (scaled r n (val from)
+  ) (scaled r n (val to)) result.0 result.1 }
 #[total] pub fn unit_below(t: f64) -> f64
+  ensures { (k : ℕ)
+  × Halved result k }
 #[total] pub(crate) fn least(x: f64, y: f64) -> f64
   ensures { result ≡ cond (less x y) x y }
 #[total] pub fn most(x: f64, y: f64) -> f64
@@ -95,6 +114,12 @@ const ONE: u64 =
 #[total] pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) ->(bool, bool)
 #[total] pub fn topped(l: &Given, used: &Limits) -> bool
 #[total] pub fn shrunk(l: &Given, unit: f64) -> Given
+  ensures jerk
+    { (k : ℕ) → Halved unit k → Allowed l.now.v_max → Allowed l.now.a_max → l.now.j_max ≢ inf false → Shrunk_jerk (
+  whole (2 ^ k)) l.now result }
+  ensures plain
+    { (k : ℕ) → Halved unit k → Allowed l.now.v_max → Allowed l.now.a_max → l.now.j_max ≡ inf false → Shrunk_plain (
+  whole (2 ^ k)) l.now result }
 #[total] pub fn brief(d: f64, speeds:(f64, f64), rates:(f64, f64), l: &Given) -> Option<f64>
 #[total] pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
@@ -2771,12 +2796,12 @@ HoldsEven i =
   HoldsFor (extended i) i
 
 == rattle/motion/specs/Seen.antt
-from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float, binary64, inf, of_bits
+from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
+from RattleFloats.Ieee use Float, binary64, inf, lt, of_bits, with_sign
 from RattleFloats.Value use IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs use Plain-Answers, Plain-Planned, Planned-raised
-from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Clause use Limit, table
 from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
 from Rattle.fast.specs.Near use forwards
 from Rattle.fast.specs.Plain use alone
@@ -2787,6 +2812,7 @@ from Rattle.motion.types use input-Control, input-Input, input-Limits, input-Sta
   sample-Trajectory
 from RattleGenerated.Prelude use Bool, Lift, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌⊎◌
 from Rattle.pairs.specs use size
+from std.Bool use cond
 from Rattle.ramps.specs use Rounding
 from reals.Rational.Rat use ℚ, 𝟘, nat, ◌//◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 abbrev pub Unit : (u r : ℚ) → Type 0
@@ -2795,6 +2821,34 @@ Unit u r =
   × ((k : ℕ)
   × ((u ≡ nat (2 ^ k))
   ⊎ (r ≡ nat (2 ^ k))))
+abbrev pub Halved : Float → ℕ → Type 0
+Halved u k =
+  (k ≤ℕ 1000)
+  × IsFinite u
+  × (val u * nat (2 ^ k) ≡ nat 1)
+abbrev pub In-units : Float → ℚ → Type 0
+In-units u r =
+  ((k : ℕ)
+  × Halved u k
+  × (r ≡ nat (2 ^ k)))
+  ⊎ (IsFinite u
+  × (val u ≡ nat 2)
+  × (r ≡ 1 // 2))
+abbrev pub scaled : ℚ → ℕ → ℚ → ℚ
+scaled r zero z =
+  z
+scaled r (suc n) z =
+  r * scaled r n z
+abbrev pub Exactly-or-tiny : (r z : ℚ) → Float → Type 0
+Exactly-or-tiny r z y =
+  (val y ≡ z)
+  ⊎ ((r ≡ 1 // 2)
+  × (size z ≤ 1 // (2 ^ 800))
+  × (size (val y) ≤ 1 // (2 ^ 800)))
+abbrev pub Scales : (x unit : Float) → ℕ → Float → Type 0
+Scales x unit n y =
+  (r : ℚ) → In-units unit r → IsFinite y → IsFinite x
+  × Exactly-or-tiny r (scaled r n (val x)) y
 abbrev pub Dropped : ℚ → Type 0
 Dropped x =
   size x < 1 // (10 ^ 60)
@@ -2815,16 +2869,24 @@ Read-in x y =
   (y ≡ x)
   ⊎ ((size (val x) < val (of_bits binary64 3709195899275879974))
   × (y ≡ of_bits binary64 0))
+abbrev pub Clear : Float → Type 0
+Clear y =
+  (val y ≡ 𝟘)
+  ⊎ (val (of_bits binary64 3709195899275879974) ≤ size (val y))
 abbrev pub Way : (x y d : ℚ) → Type 0
 Way x y d =
   (d ≡ y - x)
   ⊎ (Rounding (y - x) d (size x + size y)
-  ⊎ (Dropped (y - x)
+  ⊎ ((size (y - x) < 1000001 // (10 ^ 66))
   × (d ≡ 𝟘)))
 abbrev pub Placed : (x y r q : Float) → Type 0
 Placed x y r q =
   IsFinite r
   × Way (val x) (val y) (val q - val r)
+abbrev pub Placed-at : (x y : ℚ) → (r q : Float) → Type 0
+Placed-at x y r q =
+  IsFinite r
+  × Way x y (val q - val r)
 abbrev pub Stands : (x : Float) (c : ℚ) (y : Float) (Free Close : ℚ → Type 0) → Type 0
 Stands x c y Free Close =
   (IsFinite x
@@ -2855,7 +2917,8 @@ Rate-free b f j t v c y =
 abbrev pub Rate-close : (b f j t : ℚ) → (v : Float) → (c : ℚ) → ℚ → Type 0
 Rate-close b f j t v c y =
   (y ≤ share * most-in b f j (nat 8 * t))
-  × (IsFinite v → y * y ≤ share * share * Top-squared b f j (c * val v))
+  × (IsFinite v → (nat 1000000000 ≤ c * val v)
+  ⊎ (y * y ≤ share * share * Top-squared b f j (c * val v)))
 abbrev pub Speed-free : (u w t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
 Speed-free u w t Rate y =
   (g : ℚ)
@@ -2872,6 +2935,92 @@ Speed-close u w b f j t Rate y =
   × ((g ≡ size b)
   ⊎ (g ≡ size f))
   × (nat 2 * j * y ≤ share * (nat 2 * j * s + g * g)))
+abbrev pub Modest : Float → Type 0
+Modest x =
+  IsFinite x
+  × (𝟘 ≤ val x)
+  × (val x ≤ nat (2 ^ 100))
+abbrev pub Ordinary : Float → Type 0
+Ordinary x =
+  IsFinite x
+  × (size (val x) ≤ nat (2 ^ 31))
+abbrev pub Up-to : ℚ → ℚ → Type 0
+Up-to x y =
+  x ≤ y + (1 // (2 ^ 45)) * y + 1 // (2 ^ 900)
+abbrev pub Allowed : Float → Type 0
+Allowed x =
+  Limit x
+  ⊎ (x ≡ inf false)
+abbrev pub Reaches : (x y most t r : Float) → Type 0
+Reaches x y most t r =
+  let z =
+  most-in (val x) (val y) (val most) (val t) in
+  IsFinite r
+  × (𝟘 ≤ val r)
+  × Up-to z (val r)
+  × Up-to (val r) z
+abbrev pub Climbs : (x y j v t r : Float) → Type 0
+Climbs x y j v t r =
+  let z =
+  most-in (val x) (val y) (val j) (val t) in
+  let s =
+  Top-squared (val x) (val y) (val j) (val v) in
+  IsFinite r
+  × (𝟘 ≤ val r)
+  × (Up-to z (val r)
+  ⊎ (Limit v
+  × (s ≤ val r * val r)))
+  × Up-to (val r) z
+  × (Limit v → val r * val r ≤ (1000003 // 1000000) * s)
+abbrev pub Turning-up : (u w b f j r : Float) → Type 0
+Turning-up u w b f j r =
+  IsFinite r
+  × (𝟘 ≤ val r)
+  × ((s g : ℚ)
+  × ((s ≡ size (val u))
+  ⊎ (s ≡ size (val w)))
+  × ((g ≡ size (val b))
+  ⊎ (g ≡ size (val f)))
+  × Up-to (nat 2 * val j * val r) (nat 2 * val j * s + g * g))
+abbrev pub Does : (x y need : Float) → Type 0
+Does x y need =
+  (IsFinite x
+  × (val y ≡ val x))
+  ⊎ (val need + (1 // (2 ^ 31)) * val need ≤ val y + 1 // (2 ^ 900))
+abbrev pub Tight : (y far : Float) → Type 0
+Tight y far =
+  (val y ≤ 1 // 1000000)
+  ⊎ (val y ≤ (10000011 // 10000000) * val far + 1 // (2 ^ 900))
+abbrev pub Under : (x y : Float) → Type 0
+Under x y =
+  (x ≡ inf false)
+  ⊎ (IsFinite x
+  × (val y ≤ val x))
+abbrev pub Shrinks : (c : ℚ) → (x y : Float) → Type 0
+Shrinks c x y =
+  (IsFinite x
+  × Limit y
+  × (val y ≡ c * val x))
+  ⊎ ((y ≡ inf false)
+  × ((x ≡ inf false)
+  ⊎ (IsFinite x
+  × (nat 1000000000 ≤ c * val x))))
+abbrev pub counted : Float → Float
+counted x =
+  cond (lt (with_sign false x) (of_bits binary64 4741671816366391296)) x (inf false)
+abbrev pub Vast : Float → Type 0
+Vast x =
+  lt (with_sign false x) (of_bits binary64 4741671816366391296) ≡ false
+abbrev pub Shrunk-jerk : (r : ℚ) → (l m : input-Limits) → Type 0
+Shrunk-jerk r l m =
+  Shrinks (r * r) l.v_max m.v_max
+  × Shrinks r l.a_max m.a_max
+  × (m.j_max ≡ l.j_max)
+abbrev pub Shrunk-plain : (r : ℚ) → (l m : input-Limits) → Type 0
+Shrunk-plain r l m =
+  Shrinks r l.v_max m.v_max
+  × Shrinks (nat 1) l.a_max m.a_max
+  × (m.j_max ≡ l.j_max)
 abbrev pub Limited : Float → ℚ → ℚ → Type 0
 Limited x c g =
   IsFinite x

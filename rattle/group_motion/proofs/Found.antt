@@ -1,0 +1,418 @@
+-- The common answer of a group: what the planner says of the joints that it planned, and the others.
+from RattleGenerated.Prelude use ThisTarget
+mod Found ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, eqb, ◌&&◌, ◌≢◌, List, None, Ok, Err, Some, [], Lift, cond, drop, false, inl, inr, length, not, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌∷◌, ◌≤◌, ◌++◌, ◌||◌, ◌⊎◌
+from Rattle.group_motion.crate.needs use
+    group-together-returns-then-high-ne0-goal, group-together-loop-i-preserved-goal, group-together-chosen-requires-goal, group-together-beat-beat-requires-goal,
+    group-together-add-n-allowed-goal, group-together-check_bound-else-ramps-2-allowed-goal, group-together-write-motion-requires-goal, group-together-loop-i-2-preserved-goal, group-together-returns-goal,
+    group-together-returns-in_err-time-goal, group-together-coasted-motion-requires-goal
+from Rattle.group_motion.crate.proofs.Lists use drop-at, drop-end
+from Rattle.fast.specs.Paced use Last-until
+from Rattle.fast.types use mixed-Either, plain-Joint
+from Rattle.shared_motion.specs use Formed
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+use RattleFloats.Ieee as F
+from RattleFloats.Value use val
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, ◌-◌ as ◌⊟◌
+from Rattle.group_motion.specs use Together-as, Evens, Enough, Common, cycles-of, pairs, Said-in, Said-as, Motions, Coasted, Evenly, Left, Least-duration, First, Proper, All-dated, Coasts, last, level, placed, Quick, Refused, Sound, Unplanned, All-taken, askings, inert, planned, ramps, seen
+from Rattle.group_motion.types use quick-Asking, quick-Found
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use infinity, value
+from Rattle.motion.types use input-Input, Position
+from RattleFloats.Ieee use binary64, eq, Float
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-of_bits
+from Rattle.group_motion.crate.proofs.Pace use short-finite
+from Rattle.motion.specs.Lemmas.Words use nonneg, value-to_bits
+from std.Bool use false≢true
+from std.Option use none-ne-some, some-injective
+from Rattle.pairs.specs use Pair, exact
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, ap₂, subst, subst₂, sym, ◌∙◌
+
+-- ---- The planned joints
+
+plans : (i : input-Input) → inert i ≡ false → ramps i ≡ false → planned i ≡ true
+plans i a b = ap (λ x. not (x || ramps i)) a ∙ ap not b
+
+skips-inert : (i : input-Input) → inert i ≡ true → planned i ≡ false
+skips-inert i a = ap (λ x. not (x || ramps i)) a
+
+skips-ramp : (i : input-Input) → inert i ≡ false → ramps i ≡ true → planned i ≡ false
+skips-ramp i a b = ap (λ x. not (x || ramps i)) a ∙ ap not b
+
+-- The joints from place k on, with the first of them.
+opened : (is : List input-Input) (ws : List Pair) (k : ℕ) (i : input-Input) (w : Pair) → get_elem? is k ≡ Some i → get_elem? ws k ≡ Some w
+    → askings k (drop k is) (drop k ws)
+      ≡ cond (planned i) (record { input = seen i; place = k; wait = w; } ∷ askings (suc k) (drop (suc k) is) (drop (suc k) ws)) (askings (suc k) (drop (suc k) is) (drop (suc k) ws))
+opened is ws k i w at-i at-w = ap (λ x. askings k x (drop k ws)) (drop-at is k i at-i) ∙ ap (askings k (i ∷ drop (suc k) is)) (drop-at ws k w at-w)
+
+skipped : (is : List input-Input) (ws : List Pair) (k : ℕ) (i : input-Input) (w : Pair) → get_elem? is k ≡ Some i → get_elem? ws k ≡ Some w → planned i ≡ false
+    → askings k (drop k is) (drop k ws) ≡ askings (suc k) (drop (suc k) is) (drop (suc k) ws)
+skipped is ws k i w at-i at-w b =
+    opened is ws k i w at-i at-w
+    ∙ ap (λ b. cond b (record { input = seen i; place = k; wait = w; } ∷ askings (suc k) (drop (suc k) is) (drop (suc k) ws)) (askings (suc k) (drop (suc k) is) (drop (suc k) ws))) b
+
+taken-one : (is : List input-Input) (ws : List Pair) (k : ℕ) (i : input-Input) (w : Pair) → get_elem? is k ≡ Some i → get_elem? ws k ≡ Some w → planned i ≡ true
+    → askings k (drop k is) (drop k ws) ≡ record { input = seen i; place = k; wait = w; } ∷ askings (suc k) (drop (suc k) is) (drop (suc k) ws)
+taken-one is ws k i w at-i at-w it =
+    opened is ws k i w at-i at-w
+    ∙ ap (λ b. cond b (record { input = seen i; place = k; wait = w; } ∷ askings (suc k) (drop (suc k) is) (drop (suc k) ws)) (askings (suc k) (drop (suc k) is) (drop (suc k) ws))) it
+
+-- An element for each place.
+elem-at : {A : Type 0} (xs : List A) (n : ℕ) → n < length xs → (x : A) × (get_elem? xs n ≡ Some x)
+elem-at [] n h = absurd (omega (h))
+elem-at (x ∷ xs) zero h = (x, refl)
+elem-at (x ∷ xs) (suc n) h = elem-at xs n (omega (h))
+
+-- Which joint a planned one is.
+asked-at : (k : ℕ) (is : List input-Input) (ws : List Pair) (n : ℕ) (a : quick-Asking) → get_elem? (askings k is ws) n ≡ Some a
+    → (m : ℕ) × (i : input-Input) × (a.place ≡ k + m) × (get_elem? is m ≡ Some i) × (planned i ≡ true) × (a.input ≡ seen i)
+asked-at k [] ws n a h = absurd (none-ne-some _ h)
+asked-at k (i ∷ is) [] n a h = absurd (none-ne-some _ h)
+asked-at k (i ∷ is) (w ∷ ws) n a h = pick (λ n h. asked-at (suc k) is ws n a h) (planned i) refl n h
+  where
+    later : ((m : ℕ) × (i' : input-Input) × (a.place ≡ suc k + m) × (get_elem? is m ≡ Some i') × (planned i' ≡ true) × (a.input ≡ seen i')) → (m : ℕ) × (i' : input-Input) × (a.place ≡ k + m) × (get_elem? (i ∷ is) m ≡ Some i') × (planned i' ≡ true) × (a.input ≡ seen i')
+    later (m, i', at, get, p, same) =
+        (suc m, i', omega (at), get, p, same)
+    pick : ((n : ℕ) → get_elem? (askings (suc k) is ws) n ≡ Some a → (m : ℕ) × (i' : input-Input) × (a.place ≡ suc k + m) × (get_elem? is m ≡ Some i') × (planned i' ≡ true) × (a.input ≡ seen i'))
+        → (b : Bool) → planned i ≡ b → (n : ℕ) → get_elem? (cond b (record { input = seen i; place = k; wait = w; } ∷ askings (suc k) is ws) (askings (suc k) is ws)) n ≡ Some a
+        → (m : ℕ) × (i' : input-Input) × (a.place ≡ k + m) × (get_elem? (i ∷ is) m ≡ Some i') × (planned i' ≡ true) × (a.input ≡ seen i')
+    pick go true p zero h =
+        let same = some-injective _ _ h in
+        (0, i, sym (ap (λ a. a.place) same) ∙ omega, refl, p, sym (ap (λ a. a.input) same))
+    pick go true p (suc n) h = later (go n h)
+    pick go false p n h = later (go n h)
+
+abbrev by-speed : input-Input → input-Input
+by-speed i = record {
+    control = Position;
+    current = record { p = i.current.v; v = i.current.a; a = from_bits 0; };
+    target = record { p = i.target.v; v = i.target.a; a = from_bits 0; };
+    limits = record { v_max = i.limits.a_max; a_max = i.limits.j_max; j_max = from_bits infinity; v_min = from_bits 0; a_min = from_bits 0; };
+  }
+
+seen-placed : (i : input-Input) → placed i ≡ true → seen i ≡ i
+seen-placed i b = ap (λ b. cond b i (by-speed i)) b
+
+seen-moving : (i : input-Input) → placed i ≡ false → seen i ≡ by-speed i
+seen-moving i b = ap (λ b. cond b i (by-speed i)) b
+
+or-yes : (b : Bool) → not (b || true) ≡ false
+or-yes true = refl
+or-yes false = refl
+
+endless-of : (i : input-Input) → planned i ≡ true → (to_bits (seen i).limits.v_max ≡ infinity) ⊎ (to_bits (seen i).limits.a_max ≡ infinity)
+    → (to_bits i.limits.a_max ≡ infinity) ⊎ ((placed i ≡ true) × (to_bits i.limits.v_max ≡ infinity))
+endless-of i p h = pick (placed i) refl h
+  where
+    pick : (b : Bool) → placed i ≡ b → (to_bits (seen i).limits.v_max ≡ infinity) ⊎ (to_bits (seen i).limits.a_max ≡ infinity)
+        → (to_bits i.limits.a_max ≡ infinity) ⊎ ((placed i ≡ true) × (to_bits i.limits.v_max ≡ infinity))
+    pick true b (inl v) = inr (b, sym (ap (λ x. to_bits x.limits.v_max) (seen-placed i b)) ∙ v)
+    pick true b (inr a) = inl (sym (ap (λ x. to_bits x.limits.a_max) (seen-placed i b)) ∙ a)
+    pick false b (inl v) = inl (sym (ap (λ x. to_bits x.limits.v_max) (seen-moving i b)) ∙ v)
+    pick false b (inr a) =
+        let j : to_bits i.limits.j_max ≡ infinity = sym (ap (λ x. to_bits x.limits.a_max) (seen-moving i b)) ∙ a in
+        let ramp : ramps i ≡ true =
+          ap (λ n. cond (eqb n infinity) (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) j ∙ ap (λ b. not b || eqb (to_bits i.limits.a_max) infinity) b in
+        absurd (false≢true (sym (ap (λ x. not (inert i || x)) ramp ∙ or-yes (inert i)) ∙ p))
+
+-- All that are asked for, in the end.
+all-asked : (asked : List quick-Asking) (is : List input-Input) (ws : List Pair) (n : ℕ) → length is ≤ n → asked ++ askings n (drop n is) (drop n ws) ≡ askings 0 is ws → asked ≡ askings 0 is ws
+all-asked asked is ws n h e = sym (append-nil asked) ∙ ap (λ x. asked ++ askings n x (drop n ws)) (sym (drop-end is n h)) ∙ e
+
+-- ---- One step through the joints
+
+drop-head : {A : Type 0} (xs : List A) (n : ℕ) (x : A) (ys : List A) → drop n xs ≡ x ∷ ys → (get_elem? xs n ≡ Some x) × (drop (suc n) xs ≡ ys) × (n < length xs)
+drop-head [] zero x ys e = grind e
+drop-head [] (suc n) x ys e = grind e
+drop-head (y ∷ xs) zero x ys e = grind e
+drop-head (y ∷ xs) (suc n) x ys e =
+    let (a, b, c) = drop-head xs n x ys e in
+    (a, b, omega (c))
+
+-- Joint j is the planned one of number n.
+planned-next : (is : List input-Input) (ws : List Pair) (n j : ℕ) (i : input-Input) (w : Pair) → get_elem? is j ≡ Some i → get_elem? ws j ≡ Some w → planned i ≡ true
+    → drop n (askings 0 is ws) ≡ askings j (drop j is) (drop j ws)
+    → (get_elem? (askings 0 is ws) n ≡ Some (record { input = seen i; place = j; wait = w; }))
+      × (drop (suc n) (askings 0 is ws) ≡ askings (suc j) (drop (suc j) is) (drop (suc j) ws)) × (n < length (askings 0 is ws))
+planned-next is ws n j i w at-i at-w p e = drop-head _ n _ _ (e ∙ taken-one is ws j i w at-i at-w p)
+
+askings-few : (k : ℕ) (is : List input-Input) (ws : List Pair) → length (askings k is ws) ≤ length is
+askings-few k [] ws = omega
+askings-few k (i ∷ is) [] = omega
+askings-few k (i ∷ is) (w ∷ ws) = pick (askings-few (suc k) is ws) (planned i)
+  where
+    pick : length (askings (suc k) is ws) ≤ length is → (b : Bool) → length (cond b (record { input = seen i; place = k; wait = w; } ∷ askings (suc k) is ws) (askings (suc k) is ws)) ≤ suc (length is)
+    pick h true = omega (h)
+    pick h false = omega (h)
+
+pub group-together-add-n-allowed {𝓁} : group-together-add-n-allowed-goal {𝓁}
+group-together-add-n-allowed k past =
+    let i = k.element-inputs.value in
+    let p = plans i (sym k.inert-2.ensures.value ∙ k.if-inert-2.is) (sym k.ramps-else-inert.ensures.value ∙ k.if-ramps.is) in
+    let (_, _, few) = planned-next k.args.inputs.now k.args.waits.now k.loop-i-2.n k.loop-i-2.i i k.element-waits.value k.element-inputs.is k.element-waits.is p k.loop-i-2.invariant.1 in
+    absurd (omega (past, few, askings-few 0 k.args.inputs.now k.args.waits.now, k.len-6.ensures.value, k.len-6.range))
+
+pub group-together-check_bound-else-ramps-2-allowed {𝓁} : group-together-check_bound-else-ramps-2-allowed-goal {𝓁}
+group-together-check_bound-else-ramps-2-allowed k past =
+    let i = k.element-inputs.value in
+    let p = plans i (sym k.inert-2.ensures.value ∙ k.if-inert-2.is) (sym k.ramps-else-inert.ensures.value ∙ k.if-ramps.is) in
+    let (_, _, few) = planned-next k.args.inputs.now k.args.waits.now k.loop-i-2.n k.loop-i-2.i i k.element-waits.value k.element-inputs.is k.element-waits.is p k.loop-i-2.invariant.1 in
+    absurd (omega (past, few, k.loop-i-2.invariant.2.3, ap length k.deref-else-ramps.ensures.value, k.n.is))
+
+pub group-together-write-motion-requires {𝓁} : group-together-write-motion-requires-goal {𝓁}
+group-together-write-motion-requires k =
+    let i = k.element-inputs.value in
+    let p = plans i (sym k.inert-2.ensures.value ∙ k.if-inert-2.is) (sym k.ramps-else-inert.ensures.value ∙ k.if-ramps.is) in
+    let n = k.loop-i-2.n in
+    let (at, _, _) = planned-next k.args.inputs.now k.args.waits.now n k.loop-i-2.i i k.element-waits.value k.element-inputs.is k.element-waits.is p k.loop-i-2.invariant.1 in
+    let same : k.n.result - 1 ≡ n = omega (k.n.is) in
+    k.loop-i-2.invariant.2.4 n k.loop-i-2.i _ i k.element-value.value at refl k.element-inputs.is
+      (sym (ap₂ get_elem? k.deref-else-ramps.ensures.value same) ∙ k.element-value.is)
+
+-- What comes after the motion of a joint.
+Rest : (u r : ℚ) (t : ℕ) → List input-Input → List Pair → List (plain-Joint × mixed-Either) → input-Input → ℕ → sample-Shared → List sample-Shared → Type 0
+Rest u r t is ws found i d m ms =
+    cond (planned i)
+      ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × Said-as u r i d q m × Motions u r t is ws rest ms)
+      (cond (inert i) (Coasted i d m) (Evenly i d m) × Motions u r t is ws found ms)
+
+advance : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (all here : List (plain-Joint × mixed-Either)) (j : ℕ) (i : input-Input) (w : Pair) (ms : List sample-Shared)
+    (m : sample-Shared) (d : ℕ) (rest : List sample-Shared) → get_elem? is j ≡ Some i → get_elem? ws j ≡ Some w → Left w t d → Formed m
+    → Rest u r t (drop (suc j) is) (drop (suc j) ws) here i d m rest
+    → ((rest : List sample-Shared) → Motions u r t (drop j is) (drop j ws) here rest → Motions u r t is ws all (ms ++ rest))
+    → Motions u r t is ws all ((ms ++ (m ∷ [])) ++ rest)
+unfolding Rest
+advance u r t is ws all here j i w ms m d rest at-i at-w own is-one step old =
+    subst (Motions u r t is ws all) (sym (append_assoc ms (m ∷ []) rest))
+      (old (m ∷ rest) (subst₂ (λ is ws. Motions u r t is ws here (m ∷ rest)) (sym (drop-at is j i at-i)) (sym (drop-at ws j w at-w)) (d, own, is-one, step)))
+
+rest-still : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (i : input-Input) (d : ℕ) (m : sample-Shared) (ms : List sample-Shared)
+    → planned i ≡ false → inert i ≡ true → Coasted i d m → Motions u r t is ws found ms → Rest u r t is ws found i d m ms
+unfolding Rest
+rest-still u r t is ws found i d m ms p still it after = rw (p, still) (it, after)
+
+rest-even : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (i : input-Input) (d : ℕ) (m : sample-Shared) (ms : List sample-Shared)
+    → planned i ≡ false → inert i ≡ false → Evenly i d m → Motions u r t is ws found ms → Rest u r t is ws found i d m ms
+unfolding Rest
+rest-even u r t is ws found i d m ms p moves it after = rw (p, moves) (it, after)
+
+rest-planned : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (i : input-Input) (d : ℕ) (m : sample-Shared) (ms : List sample-Shared)
+    → planned i ≡ true → (f : quick-Found) (rest : List (plain-Joint × mixed-Either)) → found ≡ (f.asked, f.motion) ∷ rest → Said-as u r i d (f.asked, f.motion) m
+    → Motions u r t is ws rest ms → Rest u r t is ws found i d m ms
+unfolding Rest
+rest-planned u r t is ws found i d m ms p f rest e it after = rw p ((f.asked, f.motion), rest, e, it, after)
+
+plus-one : (n : ℕ) → n + 1 ≡ suc n
+plus-one n = omega
+
+-- What the program computes is what the wait leaves.
+left-is : (w : Pair) (t d : Float) → T (F.fits binary64 t) → T (F.fits binary64 d) → to_bits t ≤ last → Last-until (val t ⊟ exact w) d → Left w (to_bits t) (to_bits d)
+left-is w t d t-held d-held short it =
+    let back : from_bits (to_bits d) ≡ d = of_bits-to_bits binary64 d d-held in
+    let same : val t ⊟ exact w ≡ value (to_bits t) ⊟ exact w = ap (λ x. x ⊟ exact w) (sym (value-to_bits t (finite-is t t-held (short-finite _ short)) t-held)) in
+    (sym (ap to_bits back), subst₂ Last-until same (sym back) it)
+
+pub group-together-loop-i-2-preserved {𝓁} : group-together-loop-i-2-preserved-goal {𝓁}
+group-together-loop-i-2-preserved k =
+    let j = k.loop-i-2.i in
+    let n = k.loop-i-2.n in
+    let N = k.if-inert-2.n in
+    let is = k.args.inputs.now in
+    let ws = k.args.waits.now in
+    let all = askings 0 is ws in
+    let found = k.if-len-eq0-2.value-field-2 in
+    let time = k.if-len-eq0-2.value-field-0 in
+    let t = to_bits time in
+    let i = k.element-inputs.value in
+    let w = k.element-waits.value in
+    let own = k.in-Some-lasts.field-0 in
+    let d = to_bits own in
+    let m = k.if-inert-2.motion in
+    let old = k.loop-i-2.invariant in
+    let next : k.i.result ≡ suc j = omega (k.i.is) in
+    let left : Left w t d = left-is w time own k.ranges-time.time.0 k.ranges-d.d.0 old.2.0 (k.lasts.ensures.lasts own k.in-Some-lasts.is) in
+    let make : drop N all ≡ askings (suc j) (drop (suc j) is) (drop (suc j) ws)
+        → ((u r : ℚ) (rest : List sample-Shared) → Said-in u r found → Motions u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop N found)) rest
+            → Rest u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop n found)) i d m rest)
+        → (k.i.result ≤ length is) × (drop N all ≡ askings k.i.result (drop k.i.result is) (drop k.i.result ws))
+          × Common is ws k.args.pace (cycles-of k.match-dates.value-field-1 k.if-len-eq0-2.value-field-1) time found
+          × ((u r : ℚ) (rest : List sample-Shared) → Said-in u r found → Motions u r t (drop k.i.result is) (drop k.i.result ws) (pairs (drop N found)) rest
+             → Motions u r t is ws (pairs found) (k.borrow-push-2.new ++ rest)) = λ e step.
+      (omega (k.loop-i-2-test.is, k.len-6.ensures.value, k.i.is),
+       subst (λ z. drop N all ≡ askings z (drop z is) (drop z ws)) (sym next) e, old.2,
+       λ u r rest said after.
+        subst (λ ms. Motions u r t is ws (pairs found) (ms ++ rest)) (sym k.push-2.ensures.value)
+          (advance u r t is ws (pairs found) (pairs (drop n found)) j i w k.loop-i-2.motions m d rest k.element-inputs.is k.element-waits.is left (k.formed.ensures.value k.if-not-formed.is)
+            (step u r rest said (subst (λ z. Motions u r t (drop z is) (drop z ws) (pairs (drop N found)) rest) next after)) (λ rest. old.3 u r rest said))) in
+    elim k.if-inert-2.branch [
+      | inl x ↦
+        let still = sym k.inert-2.ensures.value ∙ x.if-inert-2.is in
+        let no-plan = skips-inert i still in
+        make (ap (λ n. drop n all) x.n-is ∙ old.1 ∙ skipped is ws j i w k.element-inputs.is k.element-waits.is no-plan) (λ u r rest said after.
+          rest-still u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop n found)) i d m rest no-plan still
+            (subst₂ (Coasted i) (x.to_bits-then-inert.ensures.value) (sym x.motion-is) x.coasted-motion.ensures.value)
+            (subst (λ n. Motions u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop n found)) rest) x.n-is after))
+      | inr x ↦
+        let moves = sym k.inert-2.ensures.value ∙ x.if-inert-2.is in
+        elim x.if-ramps.branch [
+          | inl y ↦
+            let no-plan = skips-ramp i moves (sym x.ramps-else-inert.ensures.value ∙ y.if-ramps.is) in
+            make (ap (λ n. drop n all) (x.n-is ∙ y.n-is) ∙ old.1 ∙ skipped is ws j i w k.element-inputs.is k.element-waits.is no-plan) (λ u r rest said after.
+              rest-even u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop n found)) i d m rest no-plan moves
+                (subst (Evenly i d) (sym (x.motion-is ∙ y.motion-is)) y.even-motion.ensures.value)
+                (subst (λ n. Motions u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop n found)) rest) (x.n-is ∙ y.n-is) after))
+          | inr y ↦
+            let p = plans i moves (sym x.ramps-else-inert.ensures.value ∙ y.if-ramps.is) in
+            let up : N ≡ suc n = x.n-is ∙ y.n-is ∙ y.n.is ∙ plus-one n in
+            let back : y.n.result - 1 ≡ n = omega (y.n.is) in
+            let f = y.element-value.value in
+            let at : get_elem? found n ≡ Some f = sym (ap₂ get_elem? y.deref-else-ramps.ensures.value back) ∙ y.element-value.is in
+            make (ap (λ n. drop n all) up ∙ (planned-next is ws n j i w k.element-inputs.is k.element-waits.is p old.1).1) (λ u r rest said after.
+              rest-planned u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop n found)) i d m rest p f (pairs (drop (suc n) found)) (ap pairs (drop-at found n f at))
+                (subst₂ (λ u m. Said-as u r i d (f.asked, f.motion) m) (said n f at).0 (sym (x.motion-is ∙ y.motion-is)) (y.write-motion.ensures.value r (said n f at).1))
+                (subst (λ n. Motions u r t (drop (suc j) is) (drop (suc j) ws) (pairs (drop n found)) rest) up after))
+        ]
+    ]
+
+-- Written as they are, the joints at one rate had enough time.
+evens-of : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (ms : List sample-Shared) → Motions u r t is ws found ms → Evens is ws t
+evens-of u r t [] ws found ms h = λ n i w at-i at-w moves ramp. absurd (none-ne-some _ at-i)
+evens-of u r t (x ∷ is) [] found ms h = absurd h
+evens-of u r t (x ∷ is) (y ∷ ws) found [] h = absurd h
+evens-of u r t (x ∷ is) (y ∷ ws) found (m ∷ ms) (d, left, _, step) = λ n i w at-i at-w moves ramp.
+    pick (λ found h. evens-of u r t is ws found ms h) i w moves ramp (planned x) refl (inert x) refl step n at-i at-w
+  where
+    pick : ((found : List (plain-Joint × mixed-Either)) → Motions u r t is ws found ms → Evens is ws t) → (i : input-Input) (w : Pair) → inert i ≡ false → ramps i ≡ true → (b : Bool) → planned x ≡ b → (c : Bool) → inert x ≡ c
+        → cond b
+            ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × Said-as u r x d q m × Motions u r t is ws rest ms)
+            (cond c (Coasted x d m) (Evenly x d m) × Motions u r t is ws found ms)
+        → (n : ℕ) → get_elem? (x ∷ is) n ≡ Some i → get_elem? (y ∷ ws) n ≡ Some w → (d : ℕ) × Left w t d × Enough i d
+    pick go i w moves ramp true p c still (q, rest, e, said, after) zero at-i at-w =
+        let same = some-injective _ _ at-i in
+        absurd (false≢true (sym (skips-ramp i moves ramp) ∙ sym (ap planned same) ∙ p))
+    pick go i w moves ramp true p c still (q, rest, e, said, after) (suc n) at-i at-w = go rest after n i w at-i at-w moves ramp
+    pick go i w moves ramp false p true still (it, after) zero at-i at-w = absurd (false≢true (sym moves ∙ sym (ap inert (some-injective _ _ at-i)) ∙ still))
+    pick go i w moves ramp false p false still (it, after) zero at-i at-w =
+        (d, subst (λ w. Left w t d) (some-injective _ _ at-w) left, subst (λ i. Enough i d) (some-injective _ _ at-i) it.0)
+    pick go i w moves ramp false p c still (it, after) (suc n) at-i at-w = go found after n i w at-i at-w moves ramp
+
+pub group-together-returns {𝓁} : group-together-returns-goal {𝓁}
+group-together-returns k =
+    let is = k.args.inputs.now in
+    let ws = k.args.waits.now in
+    let pace = k.args.pace in
+    let j = k.loop-i-2.i in
+    let n = k.loop-i-2.n in
+    let time = k.if-len-eq0-2.value-field-0 in
+    let t = to_bits time in
+    let found = k.if-len-eq0-2.value-field-2 in
+    let ms = k.loop-i-2.motions in
+    let (_, here, (short, (count, counts, allows), on-time, many, _, (u, r, unit, said, (raised, answer))), all) = k.loop-i-2.invariant in
+    let past : length is ≤ j = omega (k.loop-i-2-test.is, k.len-6.ensures.value) in
+    let none : drop n (askings 0 is ws) ≡ [] = here ∙ ap (λ x. askings j x (drop j ws)) (drop-end is j past) in
+    let over : length found ≤ n = omega (many, dropped-all _ n none) in
+    let motions : Motions u r t is ws (pairs found) ms =
+      subst (Motions u r t is ws (pairs found)) (append-nil ms)
+        (all u r [] said (subst₂ (λ is fs. Motions u r t is (drop j ws) (pairs fs) []) (sym (drop-end is j past)) (sym (drop-end found n over)) (refl, refl))) in
+    let cycles-is : k.match-only-2.value ≡ cycles-of k.match-dates.value-field-1 k.if-len-eq0-2.value-field-1 = elim k.match-only-2.branch [
+      | inl x ↦ x.value-is ∙ sym (ap (λ o. cycles-of o k.if-len-eq0-2.value-field-1) x.in-Some-only-2.is)
+      | inr x ↦ x.value-is ∙ sym (ap (λ o. cycles-of o k.if-len-eq0-2.value-field-1) x.in-None-only-2.is)
+    ] in
+    (raised,
+     subst (λ d. Together-as raised is ws pace (record { cycles = k.match-only-2.value; duration = d; motions = ms; })) (sym k.to_bits-3.ensures.value)
+       ((k.refused.ensures.value k.in-None.is, k.proper.ensures.value k.if-not-proper.is, omega (k.if-len-eq0.is, k.len.ensures.value)),
+        (count, cycles-is ∙ counts, allows, short), evens-of u r t is ws (pairs found) ms motions, on-time, (u, r, pairs found, unit, motions, answer)))
+  where
+    dropped-all : {A : Type 0} (xs : List A) (n : ℕ) → drop n xs ≡ [] → length xs ≤ n
+    dropped-all [] n e = omega
+    dropped-all (x ∷ xs) zero e = grind e
+    dropped-all (x ∷ xs) (suc n) e = omega (dropped-all xs n e)
+
+pub group-together-returns-then-high-ne0 {𝓁} : group-together-returns-then-high-ne0-goal {𝓁}
+group-together-returns-then-high-ne0 k = record { lower =
+    inr (k.refused.ensures.value k.in-None.is, k.proper.ensures.value k.if-not-proper.is,
+      inl (k.element-inputs.value, k.element-waits.value, k.element-inputs.is, k.element-waits.is, sym k.inert.ensures.value ∙ k.if-inert.is,
+        ap (λ w. eq w.0 (from_bits 0)) k.fields_of-waits.is ∙ k.if-high-ne0.is)) }
+
+pub group-together-loop-i-preserved {𝓁} : group-together-loop-i-preserved-goal {𝓁}
+group-together-loop-i-preserved k =
+    let is = k.args.inputs.now in
+    let ws = k.args.waits.now in
+    let j = k.loop-i.i in
+    let i = k.element-inputs.value in
+    let at-w = elem-at ws j (omega (k.loop-i-test.is, k.len-3.ensures.value, k.requires)) in
+    let w = at-w.0 in
+    let old = k.loop-i.invariant.lower.1 in
+    let next : j + 1 ≡ suc j = omega in
+    let rest = askings (suc j) (drop (suc j) is) (drop (suc j) ws) in
+    let to : (asked : List quick-Asking) → asked ++ askings (suc j) (drop (suc j) is) (drop (suc j) ws) ≡ askings 0 is ws
+        → Lift {0, 1} ((k.i.result ≤ length is) × (asked ++ askings k.i.result (drop k.i.result is) (drop k.i.result ws) ≡ askings 0 is ws)) = λ asked e. record { lower =
+      (omega (k.loop-i-test.is, k.len-3.ensures.value, k.i.is), subst (λ n. asked ++ askings n (drop n is) (drop n ws) ≡ askings 0 is ws) (sym (k.i.is ∙ next)) e) } in
+    elim k.if-inert.branch [
+      | inl x ↦ to k.if-inert.asked
+          (ap (λ a. a ++ rest) x.asked-is ∙ ap (λ a. k.loop-i.asked ++ a) (sym (skipped is ws j i w k.element-inputs.is at-w.1 (skips-inert i (sym k.inert.ensures.value ∙ x.if-inert.is)))) ∙ old)
+      | inr x ↦
+        let still = sym k.inert.ensures.value ∙ x.if-inert.is in
+        elim x.if-not-ramps.branch [
+          | inl y ↦
+            let one : quick-Asking = record { input = y.seen.result; place = j; wait = y.element-waits.value; } in
+            let same : one ≡ record { input = seen i; place = j; wait = w; } =
+              ap₂ (λ a b. record { input = a; place = j; wait = b; }) y.seen.ensures.value (some-injective _ _ (sym y.element-waits.is ∙ at-w.1)) in
+            to k.if-inert.asked
+              (ap (λ a. a ++ rest) (x.asked-is ∙ y.asked-is ∙ y.push.ensures.value) ∙ append_assoc k.loop-i.asked (one ∷ []) rest
+               ∙ ap (λ a. k.loop-i.asked ++ (a ∷ rest)) same
+               ∙ ap (λ a. k.loop-i.asked ++ a) (sym (taken-one is ws j i w k.element-inputs.is at-w.1 (plans i still (sym x.ramps.ensures.value ∙ y.if-not-ramps.is)))) ∙ old)
+          | inr y ↦ to k.if-inert.asked
+              (ap (λ a. a ++ rest) (x.asked-is ∙ y.asked-is)
+               ∙ ap (λ a. k.loop-i.asked ++ a) (sym (skipped is ws j i w k.element-inputs.is at-w.1 (skips-ramp i still (sym x.ramps.ensures.value ∙ y.if-not-ramps.is)))) ∙ old)
+        ]
+    ]
+
+pub group-together-chosen-requires {𝓁} : group-together-chosen-requires-goal {𝓁}
+group-together-chosen-requires k =
+    let short : k.in-At.field-0 ≤ last = (subst (All-dated k.args.inputs.now (length k.args.inputs.now)) k.in-At.is k.dates.ensures.value).0 in
+    (k.proper.ensures.value k.if-not-proper.is, subst (λ n. n ≤ last) (sym (ap to_bits k.from_bits-t.ensures.value ∙ to_bits-of_bits binary64 k.in-At.field-0 (omega (short)))) short)
+
+pub group-together-beat-beat-requires {𝓁} : group-together-beat-beat-requires-goal {𝓁}
+group-together-beat-beat-requires k = elim k.match-dates.branch [
+    | inl w ↦ (subst Proper (sym w.value-field-0-is) (k.proper.ensures.value k.if-not-proper.is), first)
+    | inr w ↦
+      let short : w.in-At.field-0 ≤ last = (subst (All-dated k.args.inputs.now (length k.args.inputs.now)) w.in-At.is k.dates.ensures.value).0 in
+      let same : to_bits w.from_bits-t.result ≡ w.in-At.field-0 = ap to_bits w.from_bits-t.ensures.value ∙ to_bits-of_bits binary64 w.in-At.field-0 (omega (short)) in
+      (subst Proper (sym w.value-field-0-is) (subst Least-duration (sym same) (short-finite _ short, nonneg _ (omega (short)))), first)
+  ]
+  where
+    first : First k.in-Some-floor.field-0
+    first = (k.floor.ensures.value _ k.in-Some-floor.is).0
+
+pub group-together-returns-in_err-time {𝓁} : group-together-returns-in_err-time-goal {𝓁}
+group-together-returns-in_err-time k =
+    let is = k.args.inputs.now in
+    let ws = k.args.waits.now in
+    let f = k.in_err-time.field-0 in
+    let taken = k.refused.ensures.value k.in-None.is in
+    let ok = k.proper.ensures.value k.if-not-proper.is in
+    let asked : k.deref.result.now ≡ askings 0 is ws =
+      k.deref.ensures.value ∙ all-asked k.loop-i.asked is ws k.loop-i.i (omega (k.loop-i-test.is, k.len-3.ensures.value)) k.loop-i.invariant.lower.1 in
+    let it : Unplanned (askings 0 is ws) f = (subst₂ (λ js r. Quick js k.beat-beat.result r) asked k.in_err-time.is k.plan-time.ensures.value).lower in
+    record { lower = elim it [
+      | inl h ↦ subst₂ (Refused is ws k.args.pace) (sym h.0) (sym h.1) (taken, ok, omega (k.if-len-eq0.is, k.len.ensures.value))
+      | inr h ↦
+        let (n, a, at, named, far) = h.1 in
+        let (m, i, place, get, p, same) = asked-at 0 is ws n a at in
+        subst₂ (Refused is ws k.args.pace) (sym h.0) (sym (named ∙ ap Some (place ∙ omega)))
+          (inr (taken, ok, inr (i, get, p, endless-of i p (subst (λ i. (to_bits i.limits.v_max ≡ infinity) ⊎ (to_bits i.limits.a_max ≡ infinity)) same far))))
+    ] }
+
+pub group-together-coasted-motion-requires {𝓁} : group-together-coasted-motion-requires-goal {𝓁}
+group-together-coasted-motion-requires k =
+    let i = k.element-inputs.value in
+    let (fits, even) = k.refused.ensures.value k.in-None.is k.loop-i-2.i i k.element-inputs.is in
+    (subst (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not b && inert i) even ∙ sym k.inert-2.ensures.value ∙ k.if-inert-2.is) fits,
+     subst (λ n. n ≤ last) (k.to_bits-2.ensures.value ∙ sym k.to_bits-then-inert.ensures.value) k.if-to_bits-gt4664418596095524864-2.is)
