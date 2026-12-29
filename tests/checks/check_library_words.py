@@ -307,6 +307,11 @@ def check():
     for wrong in groups:
         expect("faint accelerations", wrong or [])
     expect("faint accelerations", [] if groups.count(None) <= 15 else [f"{groups.count(None)} of 1500 groups have no answer"])
+    # What was left out takes no longer than it has to beside an ordinary acceleration.
+    for b, f in ((1e-65, 3.0), (-1e-65, 3.0), (0.0, 3.0)):
+        plan = answer(lambda: motion.plan_joints([motion.Joint((0, 0, b), (0.5, 1.5, f), 4, 3, 3)]*2)[0])
+        lasts = plan if isinstance(plan, str) else plan.duration
+        expect(f"a ramp from {b}", [] if not isinstance(lasts, str) and abs(lasts - 1) < 1e-11 else [f"{lasts}"])
     # What is too small for the planner to see still counts for the rules: 2 j v + a^2 is past 2 j v_max.
     for v, a in ((1e-65, -1.0), (-1e-65, 1.0)):
         joint = motion.Joint((0, 0, 0), (1, v, a), 1, 1, 0.5)

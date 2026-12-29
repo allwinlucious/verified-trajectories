@@ -76,7 +76,13 @@ class FastChecker(unittest.TestCase):
         # Between two states at rest that is the peak.
         for more, counts in ((6, True), (7, False)):
             self.assertEqual(ends((*PLAIN[:3], 1 + more * 2.0 ** -52, *PLAIN[4:]), [(F(1), F(1)), (F(1), F(-1))], True), counts)
-        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), 0)
+        # For a motion of another form the one at the full acceleration counts that goes as far in the same time.
+        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), F(3, 2))
+        slow = [(F(1), F(1, 2)), (F(1), F(-1, 2))]
+        self.assertAlmostEqual(float(check_fast.turn((*PLAIN[:3], .5, 0.0, 0.0, 1.0, 1.0, INF), slow)), 1 - math.sqrt(.5))
+        for more, counts in ((1, True), (4, False)):
+            self.assertEqual(ends((*PLAIN[:3], .5 + more * 2.0 ** -52, 0.0, 0.0, 1.0, 1.0, INF), slow, True), counts)
+        self.assertEqual(check_fast.turn((*PLAIN[:3], 9.0, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(2)), (F(1), F(-2))]), 0)
 
     def test_the_joints_of_a_group_have_one_time(self):
         asked = [(0.0, 0.0, 0.0, way, 0.0, 0.0, 3.0, 1.0, INF) for way in (3.0, 4.0)]
@@ -262,9 +268,18 @@ class FastChecker(unittest.TestCase):
         for jerk in (True, False, None):
             for pace in check_fast.PACES:
                 asked, least, cycle, time, waits = check_fast.resting(random.Random(7), jerk, 3, pace)
-                self.assertGreaterEqual(time, max(check_fast.rest_to_rest(x) for x in asked))
+                self.assertTrue(all(check_fast.far_enough(x, time if not cycle else math.nextafter(float(time), INF)) for x in asked))
                 with patch.object(check_fast, "paced", lambda *_: (9, [], -1.0)):
                     self.assertEqual(on_pace(None, asked, least, cycle, time, waits), ("refused", None))
+
+    def test_the_cycle_in_which_a_joint_just_arrives_counts(self):
+        x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertEqual(check_fast.resting_for([x] * 2, 0.0, .5, check_fast.rest_to_rest(x)), 2)
+        self.assertEqual(check_fast.resting_for([x] * 2, 2.25, .5, check_fast.rest_to_rest(x)), F(5, 2))
+        for way, v, a, j, time in ((1, 2, 1, INF, 2), (4, 2, 1, INF, 4), (2, 2, 1, 1, 4), (-6, 2, 1, 1, 6), (.25, 2, 1, 1, 2), (4, 1, 4, 1, 6)):
+            x = (*PLAIN[:3], float(way), 0.0, 0.0, float(v), float(a), float(j))
+            self.assertTrue(check_fast.far_enough(x, time), x)
+            self.assertFalse(check_fast.far_enough(x, F(time) - F(1, 10 ** 9)), x)
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):

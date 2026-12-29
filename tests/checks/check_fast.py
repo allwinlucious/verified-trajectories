@@ -105,13 +105,26 @@ def rounded(given):
 
 
 def turn(given, phases):
-    """The speed between two ramps at the full acceleration, or 0 if the motion has another form."""
-    u, a = F(given[1]), F(given[7])
-    phases = [(length, rate) for length, rate in phases if length]
-    if not phases:
+    """The speed between the two ramps of the motion at the full acceleration that goes as far in the same time as this one, whose end speed is that of the
+    target: of the two numbers around it the one nearer to 0. Without one, 0."""
+    u, w, a = F(given[1]), F(given[4]), F(given[7])
+    found, time = follow(given, phases), sum(length for length, _ in phases)
+    if found is None or a * time < abs(w - u):
         return F(0)
-    fits = len(phases) <= 3 and all(abs(rate) in (0, a) for _, rate in phases) and (len(phases) < 3 or not phases[1][1])
-    return u + phases[0][0] * phases[0][1] if fits else F(0)
+    way = found[0][0]
+    covers = lambda x: ((u + x) * abs(x - u) + (x + w) * abs(x - w)) / (2 * a) + x * (time - (abs(x - u) + abs(x - w)) / a)
+    low, high = (u + w - a * time) / 2, (u + w + a * time) / 2  # with no hold
+    if not covers(low) <= way <= covers(high):
+        return F(0)
+    for x in (low, high):
+        if covers(x) == way:
+            return x
+    for _ in range(60):
+        middle = F(float((low + high) / 2)) if low < F(float((low + high) / 2)) < high else (low + high) / 2
+        if covers(middle) == way:
+            return middle
+        low, high = (middle, high) if covers(middle) < way else (low, middle)
+    return min(low, high, key=abs) if low * high > 0 else F(0)
 
 
 def row_of_group(u, b, w, f, v, a, d, time):
@@ -608,6 +621,28 @@ def rest_to_rest(x):
     return time * (1 + 1e-12)
 
 
+def far_enough(x, time):
+    """Whether the joint has a motion between its two states at rest in just this time, decided in fractions."""
+    way, v, a, j, time = abs(F(x[3]) - F(x[0])), F(x[6]), F(x[7]), x[8], F(time)
+    if j == INF:
+        w = min(v, a * time / 2)
+        return w * (time - w / a) >= way
+    j = F(j)
+    ramped = v / a + a / j if v * j > a * a else None  # from rest to the speed limit; None for the root of 4 v / j
+    if time >= 2 * ramped if ramped else time ** 2 >= 16 * v / j:
+        rest = time - way / v
+        return rest >= ramped if ramped else rest >= 0 and rest ** 2 >= 4 * v / j
+    w = a * (time / 2 - a / j) if time >= 4 * a / j else j * time ** 2 / 16
+    return w * time / 2 >= way
+
+
+def resting_for(asked, least, cycle, fastest):
+    """The first time that is allowed and in which each joint has its motion. `fastest` is a hair too long, which can hide a cycle."""
+    time, count = whole(least, cycle, fastest)
+    before = (count - 1) * F(cycle)
+    return before if count and before >= least and all(far_enough(x, up(before)) for x in asked) else time
+
+
 def resting(rng, jerk, n, pace):
     """The same between states at rest, where each time from the least one on is possible: the first that is allowed there is known."""
     while True:
@@ -615,8 +650,8 @@ def resting(rng, jerk, n, pace):
         asked = [tuple(fresh(rng, "from rest to rest", x, i == 0)) for i, x in enumerate(kinds)]
         fastest = max(map(rest_to_rest, asked))
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
-        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
-        time, _ = whole(least, cycle, fastest)
+        cycle = rng.choice((1e-3, 5e-4, .01, .5, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
+        time = resting_for(asked, least, cycle, fastest)
         if time < LONGEST:
             return asked, least, cycle, time, None
 
