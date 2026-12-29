@@ -1236,6 +1236,7 @@ pub fn brief(q: &Row, v: &View, jerk: f64) -> bool
 #[inline(always)]
 pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
     where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
     ensures right {
         result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
         → specs.Follows o q v.now time next row.now
@@ -1249,6 +1250,7 @@ pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) ->
 #[inline(never)]
 fn faults_closely<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
     where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
     ensures right {
         result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
         → specs.Follows o q v.now time next row.now
@@ -1261,6 +1263,7 @@ fn faults_closely<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool
 #[inline(always)]
 fn faults_by<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool, close: bool) -> u32
     where l >= 1, logic l
+    requires { specs.Seen s.now v.now }
     ensures right {
         result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time
         → specs.Follows o q v.now time next row.now
@@ -1275,10 +1278,11 @@ fn faults_by<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool, clo
     let gained = row.p.mul_add(row.p + row.h, row.z * (row.z + row.k));
     let may = most(s, gained);
     let miss = if close { closely(s, v, row, whole) } else { roughly(s, v, row, whole, gained) };
+    // Shorter rows allow less than what the products next to 0 lose.
+    let long = if close { whole >= 1e-60 } else { whole >= 1e-100 };
     broken(
         lasts(time, whole, row) & ((whole < 6999.99999999999 * s.jerk) || ((whole < 7001.0 * s.jerk) && brief(row, v, s.jerk))),
-        // Below these numbers the products of the third test may round to 0.
-        (miss.speed.abs() + miss.by <= may) & (((may > 0.0) & (whole >= 1e-100)) | (whole <= 0.0)),
+        (miss.speed.abs() + miss.by <= may) & (((may > 0.0) & long) | (!close & (whole <= 0.0))),
         miss.way.abs() + miss.lag <= if next { wide(s, may, whole) } else { 2.0 * may * whole },
         keeps(s, v, if v.back { n } else { m }, row), // a view backwards in time has the start's half last
     )
@@ -1296,7 +1300,12 @@ pub struct Miss {
 
 /// In doubles, run from the start. `gained` is what the peaks change the speed by.
 #[inline(always)]
-pub fn roughly(s: &Sums, v: &View, row: &Row, whole: f64, gained: f64) -> Miss {
+pub fn roughly(s: &Sums, v: &View, row: &Row, whole: f64, gained: f64) -> Miss
+    ensures roughly {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Steady q v.now row.now → specs.Gained row.now gained
+        → specs.Misses false q v.now row.now whole result
+    }
+{
     let (speed, way) = missed(s, v, row, whole);
     let by = 3.552713678800501e-15 * (s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high + gained); // of the sums in `missed`
     Miss { speed, by, way: 2.0 * way, lag: 2.0 * (by * whole) }
@@ -1306,6 +1315,10 @@ pub fn roughly(s: &Sums, v: &View, row: &Row, whole: f64, gained: f64) -> Miss {
 #[inline(never)]
 pub fn closely(s: &Sums, v: &View, row: &Row, whole: f64) -> Miss
     requires { specs.Seen s.now v.now × specs.Bounded row.now }
+    ensures closely {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Steady q v.now row.now
+        → specs.Misses true q v.now row.now whole result
+    }
 {
     let e = exact(s, v);
     let (first, last) = (two_sum(row.p, row.h), two_sum(row.z, row.k));
