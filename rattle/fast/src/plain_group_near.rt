@@ -119,12 +119,14 @@ fn reach(time: f64) -> f64
 }
 
 #[inline(always)]
+#[total]
 fn before(x: Pair, y: Pair) -> bool {
     (x.high < y.high) | ((x.high == y.high) & (x.low < y.low))
 }
 
 /// Whether no time at which each joint has a motion that ends within three quarters of its errors is shorter than `time` by more than `later`
 /// allows. At each time in question a joint is `shut`. `hard`: the joint that is asked first.
+#[total]
 pub fn unbeaten<level l>(p: &[Plain; MOST], n: usize, hard: usize, time: f64) -> bool
     where l >= 1, logic l
     requires { (hard < n) × (n ≤ 16) × specs.Plain-Sane p.now n × specs.Plain-Time time }
@@ -166,6 +168,7 @@ pub fn unbeaten<level l>(p: &[Plain; MOST], n: usize, hard: usize, time: f64) ->
 
 /// The same for joints that arrive only when `pace` allows it, each after its wait: no such arrival leaves each joint time for its motion. Each
 /// one in question is passed by for a joint that is shut after it.
+#[total]
 pub fn unbeaten_on<level l>(p: &[Plain; MOST], waits: &[Pair], n: usize, pace: &Pace, time: f64) -> bool
     where l >= 1, logic l
     requires { (n ≤ 16) × (length waits.now ≡ n) × specs.Plain-Sane p.now n × specs.Plain-Time time }
@@ -211,6 +214,7 @@ pub fn unbeaten_on<level l>(p: &[Plain; MOST], waits: &[Pair], n: usize, pace: &
 
 /// A number before which no arrival from `from` on leaves the joint time for its motion. None if no arrival up to `last` does.
 #[inline(never)]
+#[total]
 fn passed<level l>(p: &Plain, wait: Pair, from: f64, last: f64) -> Option<f64>
     where l >= 1, logic l
     requires { specs.Sane p.now × specs.Is-time from }
@@ -273,6 +277,7 @@ pub const EMPTY: Firsts = Firsts { all: [0.0; EACH], n: 0 };
 
 impl Firsts {
     /// The time and the numbers after it.
+    #[total]
     fn take(&mut self, time: Pair) {
         let time = up(time);
         if !((time == 0.0) | ((time >= 1e-60) & (time <= 7000.0))) {
@@ -281,7 +286,7 @@ impl Firsts {
         let bits = time.to_bits();
         for i in 0..if time > 0.0 { 3 } else { 1 } {
             if self.n < EACH {
-                self.all[self.n] = f64::from_bits(bits + i);
+                self.all[self.n] = f64::from_bits(bits.wrapping_add(i));
                 self.n += 1;
             }
         }
@@ -291,12 +296,14 @@ impl Firsts {
 const NONE: Pair = Pair { high: f64::INFINITY, low: 0.0 };
 
 #[inline(always)]
+#[total]
 fn one(x: f64) -> Pair {
     Pair { high: x, low: 0.0 }
 }
 
 /// The two times, by the acceleration, at which the way over a peak is as long as that to the target, if a motion may miss `part` of the row.
 /// With s = 1 the peak is above the speeds at the ends, with s = -1 below them.
+#[total]
 fn crossings(p: &Plain, s: f64, part: f64) -> (Pair, Pair) {
     let unit = part * 8.881784197001252e-16;
     let (u, w) = (s * p.v0, s * p.vf);
@@ -321,6 +328,7 @@ fn crossings(p: &Plain, s: f64, part: f64) -> (Pair, Pair) {
 }
 
 /// The two solutions, the smaller first, of g (g + 4 high) + 4 unit (speed + more g) (ramp + g) = past, with g the time beside the ramp.
+#[total]
 fn roots(past: &Pair, ramp: &Pair, high: f64, unit: f64, speed: f64, more: f64) -> (Pair, Pair) {
     let a = joined(1.0, 4.0 * unit * more);
     let half = added(one(2.0 * high), one(2.0 * unit * (speed + more * ramp.high)));
@@ -339,6 +347,7 @@ fn roots(past: &Pair, ramp: &Pair, high: f64, unit: f64, speed: f64, more: f64) 
     }
 }
 
+#[total]
 fn firsts(p: &Plain, f: &mut Firsts) {
     f.n = 0;
     let a = one(p.a);
@@ -357,6 +366,7 @@ fn firsts(p: &Plain, f: &mut Firsts) {
 }
 
 /// The first time after `from` past which the joint may arrive within three quarters of its errors, less a hair.
+#[total]
 fn opens(p: &Plain, from: Pair) -> Option<Pair>
     ensures times { (r : _) → result ≡ Some r → specs.Plain-Span r }
 {
@@ -379,6 +389,7 @@ fn opens(p: &Plain, from: Pair) -> Option<Pair>
 
 /// A speed with which the joint lands after `time`: that of a motion to the target itself, or of the one that gets farthest in a direction.
 #[inline(never)]
+#[total]
 fn arrives(p: &Plain, time: f64) -> Option<f64>
     requires { specs.Sane p.now }
 {
@@ -402,6 +413,7 @@ fn arrives(p: &Plain, time: f64) -> Option<f64>
 }
 
 impl Near {
+    #[total]
     pub fn new(p: &Plain) -> Near
         requires { specs.Plain-Real p.now }
     {
@@ -413,10 +425,12 @@ impl Comes for Near {
     type Answer = Turn;
     type List = Firsts;
 
+    #[total]
     fn list(&self, out: &mut Firsts) {
         firsts(&self.p, out);
     }
 
+    #[total]
     fn lands(&self, time: f64) -> Option<Turn> {
         let p = &self.p;
         if !(p.a > 0.0) {
@@ -428,19 +442,23 @@ impl Comes for Near {
         arrives(p, time).map(|w| Turn { time, w })
     }
 
+    #[total]
     fn lands_first(&self, _: f64, _: &Firsts) -> Option<Turn> {
         None
     }
 
+    #[total]
     fn never(&self, _: f64) -> bool {
         false
     }
 
+    #[total]
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
         let mut next = f64::INFINITY;
-        for x in &list.all[..list.n] {
-            if (*x > time) & (*x < next) {
-                next = *x;
+        for i in 0..EACH {
+            let x = list.all[i];
+            if (i < list.n) & (x > time) & (x < next) {
+                next = x;
             }
         }
         (next, true)
