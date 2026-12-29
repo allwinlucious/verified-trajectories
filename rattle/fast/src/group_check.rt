@@ -592,9 +592,12 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
     let c = follow(&q.low, -t.ul, -t.ur, -t.b, -t.f, t.span, whole, s.cap, s.speed.high);
     let miss = subtract(times(add(x, y), mix), y); // mix · x - (1 - mix) · y, without a rounded 1 - mix
+    let off = subtract(times(add(v, w), mix), w);
+    // Alone each row only has to keep the limit of the speed until its end.
+    let most = by(SPEED, s.speed.high);
     broken(
         a.lasts & c.lasts & (q.time == time) & (q.apart == 0),
-        (v.high.abs() <= may) & (w.high.abs() <= may) & (TINY <= may),
+        (off.high.abs() <= may) & (v.high.abs() <= most) & (w.high.abs() <= most) & (TINY <= may),
         (miss.high.abs() <= far) & enough(s, sum(peaked(&high), peaked(&low)), span, may, far),
         a.keeps & c.keeps & fine,
     )
@@ -618,7 +621,23 @@ pub fn rests(s: &Sums) -> bool
     (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == 0.0) & (s.w.high == 0.0) & (s.d2.high == 0.0)
 }
 
-/// The motion of a joint at rest.
+/// Whether the joint may go on at its speed to the target.
+#[inline(always)]
+#[total]
+pub fn coasts(s: &Sums) -> bool {
+    (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == s.w.high) & (s.u.low == s.w.low)
+}
+
+/// Whether a joint that goes on at its speed for the time ends within its errors.
+#[inline(always)]
+#[total]
+pub fn glides(s: &Sums, time: f64, span: f64) -> bool {
+    let miss = subtract(multiply(two_prod(time, s.jerk), add(s.u, s.u)), s.d2).high;
+    // Twice 15/16 of a 2^-50th of both speeds.
+    (size(miss) <= by(by(3.3306690738754696e-15, size(s.u.high)), span)) & (size(s.u.high) <= s.speed.high)
+}
+
+/// The motion of a joint at rest, or of one that goes on at its speed.
 #[inline(always)]
 pub fn stays<level l>(s: &Sums, time: f64, span: f64) -> Move
     where l >= 1, logic l
@@ -863,7 +882,7 @@ fn outlasts_gap<level l>(s: &Sums, v: &View, span: f64) -> bool
 
 /// The levels of one direction for a joint that has no motion at the time `span`, if they begin at 0 or above.
 #[inline(always)]
-fn waits_behind<level l>(s: &Sums, down: bool, span: f64) -> Option<(View, Stretch)>
+pub fn waits_behind<level l>(s: &Sums, down: bool, span: f64) -> Option<(View, Stretch)>
     where l >= 1, logic l
     requires { specs.Held s.now × specs.Upto 60 span × specs.Moves-on span }
     ensures awaits {

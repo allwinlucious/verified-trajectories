@@ -5,21 +5,296 @@
 
 use pairs::exact::Pair;
 use pairs::exact::{two_prod, two_sum};
+use pairs::once::{by, double, larger, minus, more, plus as sum, size, smaller};
 use pairs::pair::{add, exactly, multiply, subtract};
 
-use crate::group::{apart_at, spanned, whole_at};
+use crate::group::{Known, apart_at, spanned, whole_at};
 use crate::group_answer::{gentle, need, settle, settled};
-use crate::group_check::{Move, around, fair, lasting, one_ramp, onwards, rests, run, seconds, stays, strays_alone, strays_closely, whole};
+use crate::group_check::{Move, around, coasts, direction, fair, glides, lasting, one_ramp, onwards, rests, run, seconds, stays, strays_alone, strays_closely, waits, waits_behind, waits_past, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
-use crate::near::{CORNERS, EDGE, balanced, beside, gain, held, slight, missing, moved, polish, pulse, sharp, stretches, taken};
+use crate::near::{CORNERS, EDGE, ahead, balanced, behind, beside, bow, cruises, early, gain, held, lasts_until, look, made, missing, moved, polish, pulse, sharp, short_in, short_of, slight, slower, stretches, taken, unpeaked};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{Stretch, errors, least, turned};
 use crate::search::Comes;
+use crate::plain::MOST;
 use crate::twice::{max, min};
 
+// ---- The test
+
+/// What a motion that counts against an answer may miss of the speed, and of the way for each second, at every time between two: the share
+/// `part` of the row of a group. All times the jerk limit.
+fn rooms(s: &Sums, from: f64, to: f64, part: f64) -> (f64, f64) {
+    let speeds = sum(size(s.u.high), size(s.w.high));
+    // The acceleration that the errors are counted in, times the time: at most the limit, one at an end, twice the change of the speed, or
+    // four times what the speeds at the ends lack of the way for each second. The last is greatest at one of the two times.
+    let lacks = |t: f64| by(4.000000001, sum(size(subtract(s.d2, multiply(add(s.u, s.w), exactly(t))).high), by(1e-15, by(speeds, t)))) / t;
+    let ends = larger(by(larger(size(s.a0), size(s.af)), to), by(2.000000001, size(subtract(s.w, s.u).high)));
+    let most = by(s.cap, to);
+    let count = if from > 0.0 { smaller(most, larger(ends, larger(lacks(from), lacks(to)))) } else { most };
+    let speed = by(by(1.1368683772161603e-13, part), smaller(count, s.speed.high)); // 2^-43
+    let way = by(part, smaller(sum(by(2.2737367544323206e-13, count), by(8.881784197001252e-16, speeds)), by(2.2737367544323206e-13, s.speed.high)));
+    (speed, way)
+}
+
+/// The request that a motion to a corner answers, seen by someone who moves at the speed `pace` the other way.
+fn corner(s: &Sums, speed: f64, pace: f64, top: Pair) -> Option<Sums> {
+    made(s, more(s.u, pace), more(s.w, sum(speed, pace)), s.d2, top)
+}
+
+const OPEN: f64 = 1073741824.0;
+
+/// The target keeps this limit, a hair above the given one, at each speed of the window.
+fn highest(s: &Sums, pace: f64) -> Pair {
+    more(s.speed, sum(by(2.2737367544323237e-13, s.speed.high), by(1.0000000000000009, size(pace))))
+}
+
+/// Whether surely no motion to a corner is over before `time`.
+fn before(s: &Sums, speed: f64, pace: f64, time: f64) -> bool {
+    if let Some(open) = corner(s, speed, pace, two_prod(OPEN, s.jerk)) {
+        if short_of(&open, time) || slower(&open, time) {
+            return true;
+        }
+    }
+    match corner(s, speed, pace, highest(s, pace)) {
+        Some(t) => cruises(&t, time),
+        None => false,
+    }
+}
+
+/// Whether the target is out of reach of every motion from the time `from` to `to`: each lies between the one that goes up and down, which is
+/// the fastest and the furthest of its time, and the one that goes down and up. What those two miss by has one low or one high point at most.
+fn outside(s: &Sums, speed: f64, pace: f64, from: f64, to: f64) -> bool {
+    let (wide, fast) = (by(speed, 1.000000001), by(pace, 2.000000002));
+    let long = minus(to, from);
+    [false, true].iter().any(|down| {
+        let o = bow(s, *down);
+        // With a peak from 0 on the way is a convex function of the time, and below it only up to this. The speed always is one.
+        let ends = if *down { -(s.a0 + s.af) } else { s.a0 + s.af };
+        let bent = if from >= -ends { 0.0 } else { 2.000001 * s.af.abs() * long * long };
+        let (x, y) = (look(&o, from), look(&o, to));
+        behind(&x, wide) & behind(&y, wide) || early(&x, from, fast, bent) & early(&y, to, fast, bent)
+    })
+}
+
+/// When a motion with one peak has changed the speed by what the target needs, less or more by `off`: first the one that goes up and down. The
+/// last four are the later times, where its acceleration first has the other sign, or below 0.
+fn gained_at(s: &Sums, off: f64) -> [f64; 8] {
+    let change = subtract(s.w, s.u).high;
+    let (m, c) = (0.5 * (s.a0 + s.af), s.a0 - s.af);
+    let at = |x: f64, sign: f64| {
+        let k = sign * x + 0.25 * (c * c);
+        let m = sign * m;
+        let r = max(m * m + k, 0.0).sqrt();
+        if m > 0.0 { (2.0 * k / (r + m), -1.0) } else if sign * change > 0.0 { (2.0 * (r - m), -1.0) } else { (-2.0 * k / (r - m), 2.0 * (r - m)) }
+    };
+    let (a, b, c, d) = (at(change - off, 1.0), at(change + off, 1.0), at(change - off, -1.0), at(change + off, -1.0));
+    [a.0, b.0, c.0, d.0, a.1, b.1, c.1, d.1]
+}
+
+/// Whether the joint is out of reach before and after the times at which its speed may fit, and at these.
+fn unfit(s: &Sums, speed: f64, pace: f64, from: f64, to: f64) -> bool {
+    // No motion is shorter than the change of the acceleration alone.
+    let ramp = max(from, by(size(minus(s.a0, s.af)), 0.9999999999999991));
+    if to < ramp || outside(s, speed, pace, ramp, to) {
+        return true;
+    }
+    let [a, b, c, d, ..] = gained_at(s, speed);
+    let first = max(ramp, 0.9999999999999 * min(min(a, b), min(c, d)));
+    let last = min(to, 1.0000000000001 * max(max(a, b), max(c, d)));
+    (first < last) && (first <= ramp || outside(s, speed, pace, ramp, first)) && outside(s, speed, pace, first, last) && (last >= to || outside(s, speed, pace, last, to))
+}
+
+/// Whether no motion before `time` ends within these errors: none of the short list does.
+fn none(s: &Sums, speed: f64, pace: f64, time: f64) -> bool {
+    let (wide, fast) = (by(speed, 1.000000001), by(pace, 1.000000001));
+    before(s, speed, pace, time) && before(s, -speed, -pace, time) && unpeaked(s, false, 0.0, time, wide, fast) && unpeaked(s, true, 0.0, time, wide, fast)
+}
+
+/// Whether every motion from the time `from` to `to` that ends within the errors of the speed is past the target, seen in the direction `down`:
+/// the one that comes nearest is so after `from`, and gets to the corner only after `to`.
+fn beyond(s: &Sums, down: bool, speed: f64, pace: f64, from: f64, to: f64) -> bool {
+    // By then the motions with one peak are all too fast, or too slow.
+    let level = max((s.a0 + s.af).abs(), (s.a0 - s.af).abs());
+    if !(from >= level) || !ahead(&look(&bow(s, false), from), speed) || !ahead(&look(&bow(s, true), from), speed) {
+        return false;
+    }
+    let sign = if down { -1.0 } else { 1.0 };
+    let (off, way) = (sign * speed, sign * pace);
+    if let Some(open) = corner(s, off, way, two_prod(OPEN, s.jerk)) {
+        if arrives_after(&open, down, from, to) {
+            return true;
+        }
+    }
+    match corner(s, off, way, highest(s, pace)) {
+        Some(t) => arrives_after(&t, down, from, to),
+        None => false,
+    }
+}
+
+/// The same from a time on at which every motion is too fast, or too slow: then none ends within the errors if none of the short list does.
+fn unlisted(s: &Sums, speed: f64, pace: f64, from: f64, to: f64) -> bool {
+    let wide = by(speed, 1.000000001);
+    if !behind(&look(&bow(s, false), from), wide) && !behind(&look(&bow(s, true), from), wide) {
+        return false;
+    }
+    let later = |sign: f64| {
+        let (off, way) = (sign * speed, sign * pace);
+        before(s, off, way, to) || [false, true].iter().any(|down| {
+            match corner(s, off, way, two_prod(OPEN, s.jerk)) {
+                Some(t) => arrives_after(&t, *down, from, to),
+                None => false,
+            }
+        })
+    };
+    let fast = by(pace, 1.000000001);
+    unpeaked(s, false, from, to, wide, fast) && unpeaked(s, true, from, to, wide, fast) && later(1.0) && later(-1.0)
+}
+
+/// Whether the furthest motion in a direction falls short of the target after `from`, and gets there only after `to`.
+#[inline(never)]
+fn arrives_after(t: &Sums, down: bool, from: f64, to: f64) -> bool {
+    if short_in(t, to) == Some(down) {
+        return true;
+    }
+    let Some(v) = direction(t, down) else {
+        return false;
+    };
+    let y = level_at(&v, from);
+    let Some((v, at)) = (if (y >= 0.0) & (y <= v.cap) { waits(t, v, y, from) } else { waits_past(t, v, from) }).or_else(|| waits_behind(t, down, from)) else {
+        return false;
+    };
+    if (at.why != 0) | (at.ends != 0) {
+        return false;
+    }
+    let root = guess(&v, t.speed.high, &at);
+    let mut found = least(t, &v, &at, &root);
+    if found.is_none() {
+        found = least(t, &v, &at, &closer(t, &v, &root));
+    }
+    match found {
+        Some(time) => lasts_until(t, &v, time, to),
+        None => false,
+    }
+}
+
+/// The last peak of the furthest motion that lasts a hair less than this time, with a hold at most at the first peak.
+fn level_at(v: &View, time: f64) -> f64 {
+    let all = time + (v.b - v.f);
+    let all = all - 1e-13 * (all.abs() + v.e / all + v.b.abs() + v.f.abs());
+    let (quarter, over) = (0.25 * all, v.e / all);
+    if quarter + over > v.cap { max(v.cap.mul_add(all, -v.e), 0.0).sqrt() - v.cap } else { quarter - over }
+}
+
+/// The same for the errors of all these times, which the first and the last of them bound.
+fn closed(s: &Sums, from: f64, to: f64) -> bool {
+    let (speed, pace) = rooms(s, from, to, SHARE);
+    none(s, speed, pace, to)
+        || unfit(s, speed, pace, from, to)
+        || (from > 0.0)
+            && (beyond(s, false, speed, pace, from, to) || beyond(s, true, speed, pace, from, to) || unlisted(s, speed, pace, from, to))
+}
+
+/// Where a piece begins, as a part of the time at which it ends: in a short one the errors are little more than those of each of its times.
+const PIECES: [f64; 6] = [0.0, 0.5, 0.8, 0.94, 0.98, 0.995];
+/// A little more than the three quarters that count.
+const SHARE: f64 = 0.751;
+const ROUNDS: u32 = 64;
+
+/// Whether the joint has no motion that ends within three quarters of its errors at any time from `from` to `to`, both of them included, in
+/// seconds. It goes back from `to` piece by piece.
+pub fn shut(s: &Sums, from: f64, to: f64) -> bool {
+    let (first, mut last) = (by(by(from, s.jerk), 0.9999999999999991), by(by(to, s.jerk), 1.0000000000000009));
+    // The change of the acceleration alone takes as long.
+    let ramp = by(size(minus(s.a0, s.af)), 0.9999999999999991);
+    let mut round = 0;
+    while round < ROUNDS {
+        if last < ramp {
+            return true;
+        }
+        let mut start = last;
+        for share in PIECES {
+            let from = max(first, by(share, last));
+            if (from < last) && closed(s, from, last) {
+                start = from;
+                break;
+            }
+        }
+        if !(start < last) {
+            return false;
+        }
+        if start <= first {
+            return true;
+        }
+        last = start;
+        round += 1;
+    }
+    false
+}
+
+/// How much before a joint's next arrival it is asked whether it is shut until then: at the arrival itself the errors decide.
+const HAIRS: [f64; 4] = [1.0, 0.99999999999999, 0.9999999999999, 0.999999999999];
+
+/// The longest time in question for an answer that lasts `time`, in seconds, and 0 if there is none.
+fn reach(time: f64) -> f64 {
+    let rest = minus(time, 9.094938344111902e-13);
+    if rest <= 4.336808689942018e-19 { 0.0 } else { by(rest, 0.9999999999963762) }
+}
+
+/// Whether no time at which each joint has a motion that ends within three quarters of its errors is shorter than `time` by more than the
+/// tolerance: at each time in question some joint is `shut`. `hard`: the joint that is asked first.
+pub fn unbeaten(all: &[Known; MOST], n: usize, hard: usize, time: f64) -> bool {
+    let last = reach(time);
+    if (last <= 0.0) || shut(&all[hard].s, 0.0, last) {
+        return true;
+    }
+    let mut from = 0.0;
+    let mut round = 0;
+    let mut list = EMPTY;
+    while round < 4 * MOST {
+        let mut best = from;
+        for k in &all[..n] {
+            let s = &k.s;
+            if shut(s, from, last) {
+                return true;
+            }
+            firsts(s, &mut list);
+            let mut until = from;
+            // As far as the joint stays shut, over the times at which it may arrive first.
+            loop {
+                let mut next = f64::INFINITY;
+                for x in &list.all[..list.n] {
+                    if (x.time > until) & (x.time < next) {
+                        next = x.time;
+                    }
+                }
+                let mut sure = until;
+                for less in HAIRS {
+                    let time = by(next, less);
+                    if (sure == until) & (time > until) & (time < last) && shut(s, from, time) {
+                        sure = time;
+                    }
+                }
+                if sure == until {
+                    break;
+                }
+                until = next;
+                best = max(best, sure);
+            }
+        }
+        if !(best > from) {
+            return false;
+        }
+        from = best;
+        round += 1;
+    }
+    false
+}
+
+// ---- The search
+
 /// In both directions two for the ramp, two for the first level, the pulse, six that balance what is allowed or use it, and for each of eight
-/// stretches two and four for a moved target; and going on at the same speed.
-const EACH: usize = 119;
+/// stretches two and four for a moved target; the times at which the speed alone fits; and going on at the same speed.
+const EACH: usize = 136;
 
 /// A motion with which a joint may arrive first, and its time in seconds.
 #[derive(Copy, Clone, Drop)]
@@ -127,6 +402,31 @@ fn mixed_closely(s: &Sums, time: f64, span: f64, start: f64) -> Option<Move> {
         }
     }
     None
+}
+
+/// The mix of the two motions with one peak, between which all others are: next to the shortest time of all, where the speeds of both are the same
+/// but for the errors.
+fn waved(s: &Sums, time: f64, span: f64) -> Option<Move> {
+    let all = two_prod(time, s.jerk);
+    let long = around(s, span);
+    let one = |sign: f64| {
+        let (b, f) = (sign * s.a0, sign * s.af);
+        let p = 0.5 * (span + (b + f));
+        let (p, h) = if p > s.cap { (s.cap, 2.0 * (p - s.cap)) } else { (p, 0.0) };
+        let (p, h) = held_below(p, h, 2e-15 * long, max(b, f));
+        settle(&Row { p, z: -f, h, k: 0.0, c: 0.0 }, sum_of(all, b, f), long, b, f)
+    };
+    let (high, low) = (one(1.0), one(-1.0));
+    let (a, b) = (run(s, false, &high, all).way.high, run(s, true, &low, all).way.high);
+    let mix = max(min(b / (a + b), 1.0), 0.0);
+    let cap = max(max(s.a0.abs(), s.af.abs()), max(max(high.p.abs(), low.p.abs()), 0.0));
+    let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
+    if (mix >= 0.0) && strays_closely(s, &whole(s, span), time, span, &q) == 0 { Some(q) } else { None }
+}
+
+/// The time with both ramps in full.
+fn sum_of(all: Pair, b: f64, f: f64) -> f64 {
+    add(all, two_sum(b, -f)).high
 }
 
 /// Whether the words are those of the single ramp.
@@ -250,15 +550,32 @@ fn firsts(s: &Sums, f: &mut Firsts) {
             corners(f, s, down, &at, &row);
         }
     }
+    let ramp = size(minus(s.a0, s.af));
+    for part in [0.0, EDGE] {
+        for long in gained_at(s, part * errors(s, 0.0, gained_at(s, 0.0)[0], true).0) {
+            let time = long / s.jerk;
+            if (long >= ramp) && fair(time) {
+                f.all[f.n] = First { time, near: true, ..NONE };
+                f.n += 1;
+            }
+        }
+    }
+    // Between the times at which each of the two has the target's speed, those with this speed go from the one to the other.
+    let [up, _, down, ..] = gained_at(s, 0.0);
+    if (min(up, down) >= ramp) & (max(up, down) < 1e13) {
+        let (past, short) = (look(&bow(s, false), up).past, look(&bow(s, true), down).past);
+        if (past > 0.0) == (short > 0.0) {
+            let time = (up + (down - up) * past / (past + short)) / s.jerk;
+            if fair(time) {
+                f.all[f.n] = First { time, near: true, ..NONE };
+                f.n += 1;
+            }
+        }
+    }
     if coasts(s) && fair(s.d2.high / (2.0 * s.u.high * s.jerk)) {
         f.all[f.n] = First { time: s.d2.high / (2.0 * s.u.high * s.jerk), near: true, ..NONE };
         f.n += 1;
     }
-}
-
-/// Whether the joint may go on at its speed to the target.
-fn coasts(s: &Sums) -> bool {
-    (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high * s.u.high > 0.0)
 }
 
 /// One of the joint's own motions that lands after `time`.
@@ -306,11 +623,8 @@ impl Comes for Near {
             return None;
         }
         if coasts(s) {
-            let miss = subtract(multiply(two_prod(time, s.jerk), add(s.u, s.u)), s.d2).high;
-            // Twice 15/16 of a 2^-50th of both speeds.
-            if (miss.abs() <= 3.3306690738754696e-15 * s.u.high.abs() * span) & (s.u.high.abs() <= s.speed.high) {
-                let row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: span };
-                return Some(Move { time, cap: 0.0, mix: 0.0, low: row, high: row, apart: 0, kinds: 0 });
+            if glides(s, time, span) {
+                return Some(stays(s, time, span));
             }
         }
         apart_at(s, time, span).or_else(|| whole_at(s, time, span))
@@ -323,7 +637,7 @@ impl Comes for Near {
         }
         let span = spanned(s, time);
         let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-        own(s, list, time, span).or_else(|| mixed_closely(s, time, span, need)).or_else(|| mixed_closely(s, time, span, s.cap))
+        own(s, list, time, span).or_else(|| mixed_closely(s, time, span, need)).or_else(|| mixed_closely(s, time, span, s.cap)).or_else(|| waved(s, time, span))
     }
 
     fn never(&self, time: f64) -> bool {
