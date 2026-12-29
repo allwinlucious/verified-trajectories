@@ -1,0 +1,154 @@
+-- The closest look at a turn, over the real numbers: from what is known of the rate at a few levels to the levels of `Turns`.
+from RattleGenerated.Prelude use ThisTarget
+mod Closest ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Gaps.Turning use climbs_turn, found, sinks_before, sinks_down, sinks_none
+from Rattle.fast.specs.Lemmas.Steep use between, computed_at, computed_free, computed_held, fall, grows, none_below, rise
+from Rattle.fast.specs.Lemmas.Waiting use a_pos, Below, by_mode, Grows, pace, square, Waiting, way, weak
+from Rattle.fast.specs.One use Climbs, Side, Sinks
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, <_of_≤_of_<, ≤_antisymm
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (σ : Side) (ap_ : 𝟘 < real σ.a) (lr : real σ.l ≤ real σ.r) (f : ℝ) (f0 : 𝟘 ≤ f) (fa : f ≤ real σ.a) where
+
+  abbrev E : ℝ
+  E = real σ.r - real σ.l
+
+  abbrev Wait : (x p h : ℝ) → Type 1
+  Wait x p h = Waiting (real σ.a) E x p h
+
+  aw : Below 𝟘 (real σ.a)
+  aw = a_pos (real σ.l) (real σ.r) (real σ.a) ap_ lr
+
+  level : (x : ℝ) → 𝟘 ≤ x → x ≤ real σ.a → (p : ℝ) × (h : ℝ) × Wait x p h
+  level = found σ ap_ lr
+
+  -- The rate is above 0 at every level from c up to f.
+  abbrev pub Positive : (c : ℝ) → Type 1
+  Positive c = Below 𝟘 E → (x p h : ℝ) → Wait x p h → c ≤ x → x ≤ f → Below 𝟘 (pace (real σ.r) x p)
+
+  -- A level has one peak.
+  peak_least : (Ep : Below 𝟘 E) (d p h p' h' : ℝ) → Wait d p h → Wait d p' h' → p ≤ p'
+  peak_least Ep d p h p' h' L L' =
+      let (_, _, _, pa, _, _, _) = L in
+      let (_, _, p0', _, _, _, _) = L' in
+      by_mode (real σ.r) (real σ.a) E aw Ep d p' h' p p' L'
+        (λ free. ≤_of_squares ℝ_algebra p p' p0' (let (_, _, p0, _, h0, _, e) = L in lin (of_≡ (square (real σ.r) (real σ.a) E aw Ep d p' h' L' free) & of_≡ e & p0 ✕ h0) (reify atom) unfold follows in tt))
+        (λ is. lin (pa & of_≡ is) (reify atom) unfold follows in tt)
+
+  one_peak : (Ep : Below 𝟘 E) (d p h p' h' : ℝ) → Wait d p h → Wait d p' h' → pace (real σ.r) d p ≤ 𝟘 → pace (real σ.r) d p' ≤ 𝟘
+  one_peak Ep d p h p' h' L L' down =
+      let (d0, _, _, _, _, _, _) = L in
+      let less = peak_least Ep d p h p' h' L L' in
+      lin (down & less ✕ d0) (reify atom) unfold follows in tt
+
+  pub positive_grows : (c t : ℝ) → 𝟘 ≤ c → t ≤ real σ.a → (Ep : Below 𝟘 E) → ((x p h : ℝ) → Wait x p h → c ≤ x → x ≤ t → Below 𝟘 (pace (real σ.r) x p)) → Grows (real σ.r) (real σ.a) E c t
+  positive_grows c t c0 ta Ep up = grows (real σ.r) (real σ.a) E aw Ep level c t c0 ta up
+
+  -- Down to 0 the way grows.
+  all_grow : (t : ℝ) → 𝟘 ≤ t → t ≤ real σ.a → (Ep : Below 𝟘 E) → ((x p h : ℝ) → Wait x p h → x ≤ t → Below 𝟘 (pace (real σ.r) x p))
+      → Grows (real σ.r) (real σ.a) E 𝟘 t × Below 𝟘 (real σ.r)
+  all_grow t t0 ta Ep up =
+      (positive_grows 𝟘 t (≤_refl _) ta Ep (λ x p h L _ xt. up x p h L xt),
+        λ no_. let (p, h, L) = level 𝟘 (≤_refl _) (weak _ _ aw) in up 𝟘 p h L t0 (lin no_ (reify atom) unfold follows in tt))
+
+  pub never : (In : ℝ → Type 0) → Positive 𝟘 → Sinks σ 𝟘 (neg f) In
+  never In up = sinks_none σ ap_ lr f f0 fa In (λ Ep. all_grow f f0 fa Ep (λ x p h L xf. let (x0, _, _, _, _, _, _) = L in up Ep x p h L x0 xf))
+
+  -- The way falls at the first level.
+  pub falls_at : (In : ℝ → Type 0) → (Below 𝟘 E → (p h : ℝ) → Wait f p h → pace (real σ.r) f p ≤ 𝟘) → Sinks σ 𝟘 (neg f) In
+  falls_at In down =
+      sinks_down σ ap_ lr f f0 fa f f 𝟘 f0 (≤_refl _) (≤_refl _) (≤_refl _)
+        (λ Ep x p h xq pq hq L Q is one two.
+          let e : x ≡ f = ≤_antisymm _ _ two one in
+          let on : x ≤ xq = lin (of_≡ e & of_≡ is) (reify atom) unfold follows in tt in
+          let gap_ : xq - x ≡ 𝟘 = to_≡ (lin (of_≡ e & of_≡ is) (reify atom) unfold follows in tt) in
+          lin (rise (real σ.r) (real σ.a) E aw Ep level 𝟘 (≤_refl _) xq pq hq x p h Q L on
+            (λ y q k Y a b.
+              let y_is : y ≡ f = ≤_antisymm _ _ (lin (b & of_≡ is) (reify atom) unfold follows in tt) (lin (a & of_≡ e) (reify atom) unfold follows in tt) in
+              subst (λ z. pace (real σ.r) z q ≤ 𝟘) (sym y_is) (down Ep q k (subst (λ z. Wait z q k) y_is Y)))) (reify atom) unfold follows in tt)
+        In down
+
+  -- The rate is no less below the first level: the way falls at once, or it grows down to 0.
+  pub falls_or_never : (In : ℝ → Type 0) → (Below 𝟘 E → (p h x p' h' : ℝ) → Wait f p h → Wait x p' h' → x ≤ f → pace (real σ.r) f p ≤ pace (real σ.r) x p') → Sinks σ 𝟘 (neg f) In
+  falls_or_never In more X W0 W y A0 short from iny A far y' W' from' on A' hit =
+      never In
+        (λ Ep x p h L _ xf low.
+          let (pf, hf, F_) = level f f0 fa in
+          let down : pace (real σ.r) f pf ≤ 𝟘 = ≤_trans _ _ _ (more Ep pf hf x p h F_ L xf) low in
+          falls_at In (λ _ p' h' F'. one_peak Ep f pf hf p' h' F_ F' down) X W0 W y A0 short from iny A far y' W' from' on A' hit)
+        X W0 W y A0 short from iny A far y' W' from' on A' hit
+
+  pub grows_to : (y1 : ℝ) → (In : ℝ → Type 0) → ((y : ℝ) → In y → y ≤ y1) → y1 ≤ 𝟘 → Positive (neg y1) → Sinks σ 𝟘 (neg f) In
+  grows_to y1 In last y10 up =
+      sinks_before σ ap_ lr f f0 fa y1 In last y10 (λ Ep. positive_grows (neg y1) f (lin y10 (reify atom) unfold follows in tt) fa Ep (up Ep))
+
+  -- The turn t that is computed from the level q: from c on, just above it, the rate is above 0. Next to q it is at most G, and so the way
+  -- rises by no more than w below t before it falls for good.
+  mod _ (t q c G G2 B w : ℝ) (t0 : 𝟘 ≤ t) (tq : t ≤ q) (qc : q ≤ c) (cf : c ≤ f) (G0 : 𝟘 ≤ G) (G20 : 𝟘 ≤ G2) (B0 : 𝟘 ≤ B) (w0 : 𝟘 ≤ w)
+      (BB : rat (2 // 1) * G ≤ B * B) (qt : q ≤ t + B) (wide : rat (4 // 1) * (G * (B + B)) ≤ w) (small : (c - t) * (rat (4 // 1) * G2 + (c - t) * (c - t)) ≤ w)
+      (at_q : Below 𝟘 E → (x p h : ℝ) → Wait x p h → x ≡ q → pace (real σ.r) x p ≤ G)
+      (near : Below 𝟘 E → (x p h : ℝ) → Wait x p h → t ≤ x → x ≤ c → (neg G2 ≤ pace (real σ.r) x p) × (pace (real σ.r) x p ≤ G2))
+      (above : Below 𝟘 E → Grows (real σ.r) (real σ.a) E c f) where
+
+    qf : q ≤ f
+    qf = ≤_trans _ _ _ qc cf
+
+    tf : t ≤ f
+    tf = ≤_trans _ _ _ tq qf
+
+    tc : t ≤ c
+    tc = ≤_trans _ _ _ tq qc
+
+    pub climbs_to : Climbs σ w (neg f) (neg t)
+    climbs_to =
+        climbs_turn σ ap_ lr f f0 fa t t c w t0 (≤_refl _) tc cf w0
+          (λ Ep x p h xq pq hq L Q is one two.
+            let on : xq ≤ x = lin (of_≡ is & one) (reify atom) unfold follows in tt in
+            let D0 : 𝟘 ≤ x - xq = lin on (reify atom) unfold follows in tt in
+            let Dc : x - xq ≤ c - t = lin (of_≡ is & two) (reify atom) unfold follows in tt in
+            let C0 : 𝟘 ≤ c - t = lin tc (reify atom) unfold follows in tt in
+            let sq : (x - xq) * (x - xq) ≤ (c - t) * (c - t) = lin (Dc ✕ D0 & Dc ✕ C0) (reify atom) unfold follows in tt in
+            let line : (x - xq) * (rat (4 // 1) * G2) ≤ (c - t) * (rat (4 // 1) * G2) = lin (Dc ✕ G20) (reify atom) unfold follows in tt in
+            let cube : (x - xq) * ((x - xq) * (x - xq)) ≤ (c - t) * ((c - t) * (c - t)) = lin (sq ✕ D0 & Dc ✕ square_nonneg ℝ_algebra (c - t)) (reify atom) unfold follows in tt in
+            let cube0 : 𝟘 ≤ (c - t) * ((c - t) * (c - t)) = lin (C0 ✕ square_nonneg ℝ_algebra (c - t)) (reify atom) unfold follows in tt in
+            let inside : (y q' k : ℝ) → Wait y q' k → xq ≤ y → y ≤ x → (neg G2 ≤ pace (real σ.r) y q') × (pace (real σ.r) y q' ≤ G2) = λ y q' k Y a b.
+              near Ep y q' k Y (lin (of_≡ is & a) (reify atom) unfold follows in tt) (≤_trans _ _ _ b two) in
+            (lin (fall (real σ.r) (real σ.a) E aw Ep level G2 G20 x p h xq pq hq L Q on (λ y q' k Y a b. (inside y q' k Y a b).0) & line & cube & small) (reify atom) unfold follows in tt,
+              lin (rise (real σ.r) (real σ.a) E aw Ep level G2 G20 x p h xq pq hq L Q on (λ y q' k Y a b. (inside y q' k Y a b).1) & line & cube0 & small) (reify atom) unfold follows in tt))
+          above
+
+    pub sinks_to : (In : ℝ → Type 0) → Sinks σ w (neg t) In
+    sinks_to In X W0 W y A0 short from iny A far y' W' from' on A' hit =
+        let ta : t ≤ real σ.a = ≤_trans _ _ _ tf fa in
+        -- A level next to q at which the way falls.
+        let none_near : (Ep : Below 𝟘 E) → (d pd hd : ℝ) → Wait d pd hd → d ≤ t → q ≤ d + (B + B) → Below 𝟘 (pace (real σ.r) d pd) = λ Ep d pd hd L dt dq down.
+          let (d0, _, _, _, _, _, _) = L in
+          let one : (x p h : ℝ) → Wait x p h → d ≤ x → x ≤ t → pace (real σ.r) x p ≤ G = λ x p h X dx xt.
+            classical (q ≤ d) _ _
+              (λ no_. at_q Ep x p h X (≤_antisymm _ _ (≤_trans _ _ _ xt tq) (≤_trans _ _ _ no_ dx)))
+              (λ yes.
+                let (pq, hq, Q) = level q (≤_trans _ _ _ t0 tq) (≤_trans _ _ _ qf fa) in
+                between (real σ.r) (real σ.a) E aw Ep d pd hd x p h q pq hq G L X Q dx (≤_trans _ _ _ xt tq) (≤_trans _ _ _ down G0) (at_q Ep q pq hq Q refl) yes) in
+          sinks_down σ ap_ lr f f0 fa d t w d0 dt tf w0
+            (λ _ x p h xq pq hq Y Q is dx xt.
+              let on : x ≤ xq = lin (of_≡ is & xt) (reify atom) unfold follows in tt in
+              let gap_ : xq - x ≤ B + B = lin (of_≡ is & dx & dq & tq) (reify atom) unfold follows in tt in
+              lin (rise (real σ.r) (real σ.a) E aw Ep level G G0 xq pq hq x p h Q Y on
+                (λ y q' k Z a b. one y q' k Z (≤_trans _ _ _ dx a) (lin (of_≡ is & b) (reify atom) unfold follows in tt)) & gap_ ✕ G0 & wide) (reify atom) unfold follows in tt)
+            In (λ _ p h L'. one_peak Ep d pd hd p h L L' down) X W0 W y A0 short from iny A far y' W' from' on A' hit in
+        sinks_none σ ap_ lr t t0 ta In
+          (λ Ep. all_grow t t0 ta Ep
+            (λ x p h L xt.
+              let (pq, hq, Q) = level q (≤_trans _ _ _ t0 tq) (≤_trans _ _ _ qf fa) in
+              none_below (real σ.r) (real σ.a) E aw Ep level G B q pq hq t Q (at_q Ep q pq hq Q refl) G0 B0 BB tq qt (none_near Ep) x p h L xt))
+          X W0 W y A0 (<_of_≤_of_< _ _ _ (lin w0 (reify atom) unfold follows in tt) short) from iny A far y' W' from' on A' hit
