@@ -2,9 +2,9 @@
 
 //! The furthest motions of a joint whose two peaks have a limit each, as `level` has them for one limit. Units: the jerk limit is 1.
 //!
-//! The level y is the last peak, and past its limit how long that is held: z (z + k) = `last` y. Along it the time grows. The way grows as fast as
-//! the time where the speed between the peaks is 1, and that speed falls up to the level 0 and grows from there on. So the way is concave in the
-//! time below 0 and convex above it, and over any stretch of the time the furthest way is that at an end or where the speed is 0.
+//! The level y is the last peak, and past its limit how long that is held: z (z + k) = `last` y. Along it the time grows, and twice the way grows by
+//! 2 m + z p for each unit of the time, where m is the speed between the peaks p and z. From the level 0 on that only grows. Below 0 it falls and
+//! then grows. So between the levels where it is 0 the way only grows or only falls.
 
 use pairs::exact::Pair;
 
@@ -101,7 +101,7 @@ fn at(v: &Way, y: f64) -> At {
 }
 
 /// The levels that there are: those below 0 from `from` to `rest`, and those from `rise` to `full`, where the speed reaches its limit. `split` says
-/// whether the motions of one part are not next to those of the other. At `still` and `-sunk` the speed between the peaks is 0.
+/// whether the motions of one part are not next to those of the other. The way turns at `still`, and below 0 at `crest` and `dip`.
 #[derive(Copy, Clone, Drop)]
 struct Levels {
     from: f64,
@@ -109,7 +109,8 @@ struct Levels {
     rise: f64,
     full: f64,
     still: f64,
-    sunk: f64,
+    crest: f64,
+    dip: f64,
     split: bool,
 }
 
@@ -126,7 +127,34 @@ fn levels(v: &Way) -> Levels {
     let gap = if v.b > 0.0 { max(v.b.mul_add(v.b, -v.e), 0.0) } else { 0.0 };
     let full = level(v, v.top - v.r);
     let rise = min(max(level(v, gap), -v.f), full);
-    Levels { from: -v.f, rest: -gap.sqrt(), rise, full, still: level(v, -v.r), sunk: max(-v.r, 0.0).sqrt(), split: gap > 0.0 }
+    let (from, rest) = (-v.f, -gap.sqrt());
+    let mut n = Levels { from, rest, rise, full, still: rise, crest: from, dip: from, split: gap > 0.0 };
+    if rise < full {
+        n.still = turn(v, rise, full);
+    }
+    if from < rest {
+        // Where the speed is least: with the first peak below its limit, at the limit, or where that begins.
+        let free = 0.2679491924311227 * (1.0773502691896257 * v.e).sqrt();
+        let held = 0.25 * v.first;
+        let edge = max(v.first.mul_add(v.first, -v.e), 0.0).sqrt();
+        let low = -(if free <= edge { free } else { max(held, edge) });
+        let low = min(max(low, from), rest);
+        n.crest = turn(v, from, low);
+        n.dip = turn(v, low, rest);
+    }
+    n
+}
+
+/// Where between these levels the way turns: the one nearer to where it does, if that is not between them.
+#[inline(always)]
+#[total]
+fn turn(v: &Way, from: f64, to: f64) -> f64 {
+    let rate = |y: f64| { let a = at(v, y); 2.0 * a.m + a.row.p * a.row.z };
+    let size = v.size + v.b * v.b + v.f * v.f;
+    match found(from, to, 0.0, size, rate) {
+        Some(y) => y,
+        None => if rate(from).abs() < rate(to).abs() { from } else { to },
+    }
 }
 
 /// The level in between at which `of` of the motion is `goal`, if it is on one side of it at the first and on the other at the last.
@@ -157,9 +185,7 @@ pub fn least(q: &Ends, x: &Caps) -> Option<(bool, Row)> {
         let n = levels(&v);
         let ends = v.b - v.f;
         let size = v.x2.abs() + v.size * (v.b.abs() + v.f.abs() + n.full);
-        let wait = min(max(-n.sunk, n.from), n.rest);
-        let turn = min(max(n.still, n.rise), n.full);
-        for (from, to) in [(n.from, wait), (wait, n.rest), (n.rise, turn), (turn, n.full)] {
+        for (from, to) in [(n.from, n.crest), (n.crest, n.dip), (n.dip, n.rest), (n.rise, n.still), (n.still, n.full)] {
             if !(from <= to) {
                 continue;
             }
@@ -193,9 +219,10 @@ fn short(v: &Way, n: &Levels, time: f64) -> (bool, bool) {
         None => to,
     };
     let goal = v.x2 - 1.5e-15 * (v.x2.abs() + v.size * (time.abs() + v.b.abs() + v.f.abs()));
+    // The furthest is where the way turns first, or the last.
     let waits = (n.from > n.rest) || at(v, n.from).long > long || {
         let to = until(n.from, n.rest);
-        at(v, min(max(-n.sunk, n.from), to)).way < goal
+        at(v, min(n.crest, to)).way < goal && at(v, to).way < goal
     };
     let first = at(v, n.rise);
     let rises = first.long > long || first.way < goal && {
