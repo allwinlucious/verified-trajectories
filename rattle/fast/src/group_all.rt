@@ -5,8 +5,9 @@
 
 use pairs::exact::Pair;
 
-use crate::group::{EMPTY, Known, certify, join, judge_joint, known, lands, own_time};
+use crate::group::{EMPTY, Known, asked, certify, join, judge_joint, known, lands, own_time};
 use crate::group_check::{Move, NO_ROW, fair};
+use crate::gaps::met;
 use crate::group_near::{surely as sure, unbeaten};
 use crate::guesses::{GUESSES, NO_MOVE, guess, hidden};
 use crate::one_check::LASTS;
@@ -162,43 +163,24 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
         *near = tie;
         return Ok(time);
     }
-    let mut joint = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    read(joints, &mut joint, &mut own, near)?;
-    let (first, fresh) = (own, joint);
-    match quickly(&mut joint, &mut own, n, out, near) {
-        Ok((time, hard)) => {
-            let mut other = [NO_MOVE; MOST];
-            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 0, 1, &mut other[..n]) {
-                copy(&other, out);
-                *near = true;
-                return Ok(early);
-            }
-            if sure(&joint, &own, n, hard, time) {
-                // Where it nearly was, limits raised by a hair may save a detour.
-                *near = *near | (hidden(&joint, &first, n, time) > 0.0);
-                return Ok(time);
-            }
-            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 1, 3, out) {
-                *near = true;
-                return Ok(early);
-            }
-        }
-        Err(code) => {
-            // The quick way may have gone on to a time that is too long past one at which all end near their targets.
-            // That test leaves out the last moments, so they are searched.
-            if (code == why::LONG) && sure(&fresh, &first, n, 0, 7000.0) {
-                *near = true;
-                return searched(joints, 6999.9999, 7000.0, false, out).or(Err(code));
-            }
-            *near = true;
-            if let Some(time) = guessed(joints, &fresh, &first, &own, n, 0, 0.0, 3, GUESSES, out) {
-                return Ok(time);
-            }
-        }
-    }
     *near = true;
-    searched(joints, 0.0, 7000.0, false, out)
+    all_meet(joints, 7000.0, out)
+}
+
+/// The first time at which all meet, by their gaps, up to a time.
+#[total]
+fn all_meet<level l>(joints: &[Joint], until: f64, out: &mut [Move]) -> Result<f64, u32>
+    where l >= 1, logic l
+    requires { (length out.old ≡ length joints.now) × (length joints.now ≤ 16) }
+    ensures group { (t : _) → result ≡ Ok t → specs.Arrive-together specs.table joints.now out.new t }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = joints.len();
+    let mut sums = [EMPTY.s; MOST];
+    for i in 0..n {
+        sums[i] = asked(&joints[i])?;
+    }
+    met(&sums, n, until, out)
 }
 
 /// The same by the search alone, from one time to another.
@@ -387,11 +369,8 @@ pub fn plan_group_raised<level l>(joints: &[Joint], out: &mut [Move], tries: &mu
     if !widen(joints, &mut wide) {
         return why::DONE;
     }
-    if !sooner_at_all(&wide, n, sooner(slow)) {
-        return why::DONE;
-    }
     let mut other = [out[0]; MOST];
-    let quick = match searched(&wide[..n], 0.0, sooner(slow), true, &mut other[..n]) {
+    let quick = match all_meet(&wide[..n], sooner(slow), &mut other[..n]) {
         Ok(time) => time,
         Err(_) => return why::DONE,
     };
