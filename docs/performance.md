@@ -162,6 +162,17 @@ above; median of 7 runs of the mean, with the slowest input at its fastest run:
 | the same over the whole range | 1,650 | 5.34 (5.32–5.43) | 23.1 | 0.38 (0.38–0.39) |
 | the same at the edges of the range | 13,865 | 6.76 (6.73–6.88) | 61.1 | 0.41 (0.41–0.41) |
 
+**A start outside the limits** costs the way back and then a plan from its end. The way back alone takes 0.59–0.68 µs a joint, or 0.22 µs without a jerk
+limit; on exact numbers alone, as before, it took 2.7–3.1 and 1.6 µs. A whole plan from 1% to 50% past the speed limit, before and after in turns, 2,000 random
+moves, median of 41 rounds (2026-12-28, AMD Ryzen 7 9850X3D):
+
+| Joints | Jerk limit | On exact numbers [µs] | On pairs of floats first [µs] |
+|---:|---|---:|---:|
+| 1 | yes | 6.15 | 3.82 |
+| 7, arriving together | yes | 137 | 121 |
+| 1 | no | 2.31 | 0.82 |
+| 7, arriving together | no | 32.6 | 22.1 |
+
 **Slow inputs.** Four inputs known from earlier random searches, with speeds or accelerations down to `5e-324`, take 8, 185, 657 and 710 µs.
 A short random search misses such inputs.
 

@@ -948,6 +948,14 @@ has ended. So the jerk needs no walk of its own. In a group that moves in whole 
 the end, but not past the end, is first moved to the end. If one of the three is not told, all are found as before. The proofs are in
 [`Clock.antt`](../rattle/joint_modes/proofs/Clock.antt) of `joint_modes`.
 
+**The way back into the limits is found in the same manner,** its times and the state in which it ends. Each number there is such a sum with
+its bound: a sum or a product adds `2⁻¹⁰⁰` of the size of its terms and `2⁻²⁰⁰` to what the errors of its operands can make, and takes one and
+a half times the result, or keeps the bound 0 if nothing was lost. A time is guessed in floats, and it is the right word if its number times the rate is
+not past what the time has to cover, and that of the next word is. A step is computed with exact numbers
+if the bound does not tell one of its comparisons, or if its guess is not the word that they ask for, also where that is only one word away. The proofs see the exact value of each such number, so the bounds are treated once, in
+[`Close.antt`](../rattle/recovery/proofs/Close.antt), and the steps above them are exact algebra
+([`recovery`](../rattle/recovery/src/quick.rt), [`outside`](../rattle/outside/src/quick.rt)). Numbers past `2⁹⁸` count as unknown.
+
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at
 least `10⁻⁹ s`.
