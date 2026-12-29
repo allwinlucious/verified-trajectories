@@ -6,9 +6,9 @@
 //! allowed there, or, if t is too short for that speed, than the motion with one peak. If all these fall short, no motion ends there. How far they
 //! get is a polynomial of half the time that a motion with both ramps in full would take, or of a peak: one for each choice of the peaks that are held.
 
-use pairs::exact::Pair;
+use pairs::once;
 
-use crate::counted::{Counted, NOTHING, Needs, Quadratic, Quartic, clear, float, less, minus, negative, sum, times};
+use crate::counted::{Counted, Needs, Quadratic, Quartic, between, clear, float, less, minus, negative, sum, times};
 use crate::twice::max;
 
 /// One direction of a request: the speeds and the accelerations at the ends, the way, the limits of the first and of the last peak and of the speed,
@@ -28,7 +28,10 @@ pub struct Toward {
 
 /// The other direction, under its limits.
 #[total]
-pub fn opposite(v: &Toward, first: f64, last: f64, top: Counted) -> Toward {
+pub fn opposite<level l>(v: &Toward, first: f64, last: f64, top: Counted) -> Toward
+    where l >= 1, logic l
+    ensures turns { specs.Turns-aim v.now first last top result }
+{
     Toward { u: minus(v.u), b: -v.b, w: minus(v.w), f: -v.f, d: minus(v.d), first, last, top, may: v.may }
 }
 
@@ -49,7 +52,10 @@ struct Read {
 const THIRD: Counted = Counted { high: 0.3333333333333333, low: 1.850371707708594e-17, off: 1.1e-33 };
 
 #[total]
-fn read(v: &Toward) -> Read {
+fn read<level l>(v: &Toward) -> Read
+    where l >= 1, logic l
+    ensures reads { specs.Reads-it v.now result }
+{
     let (half, two, b, f, may) = (float(0.5), float(2.0), float(v.b), float(v.f), float(v.may));
     let (b2, f2) = (times(b, b), times(f, f));
     let (left, right) = (less(v.u, times(half, b2)), less(sum(v.w, may), times(half, f2)));
@@ -93,7 +99,10 @@ const ALWAYS: Quadratic = Quadratic { c2: NONE, c1: NONE, c0: ONE };
 
 /// The motions with neither peak held: x is half of their time with both ramps in full.
 #[total]
-fn free(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
+fn free<level l>(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool
+    where l >= 1, logic l
+    ensures falls { result ≡ true → specs.Free-falls v.now r.now xa xb }
+{
     let (two, b, f) = (float(2.0), float(v.b), float(v.f));
     let c = r.gap;
     let q = Quartic { c4: ONE, c3: NONE, c2: times(float(4.0), r.wide), c1: minus(times(two, r.goal)), c0: minus(times(c, c)) };
@@ -116,7 +125,10 @@ fn free(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
 
 /// Whether at x both peaks are above 0 and the speed between them is at the limit.
 #[total]
-fn reached(c: Counted, spare: Counted, x: f64) -> bool {
+fn reached<level l>(c: Counted, spare: Counted, x: f64) -> bool
+    where l >= 1, logic l
+    ensures reached { result ≡ true → specs.Reached-from c spare x }
+{
     let x = float(x);
     let square = times(x, x);
     let all = sum(square, c);
@@ -137,7 +149,10 @@ fn crest(wide: f64, goal: f64, bend: f64) -> f64 {
 /// The motions with one of the two peaks held, at its limit `cap`: x is that and the other peak, whose limit is `other`, and that is no less than
 /// `end`. `c` and `spare` are read from the side of the other peak.
 #[total]
-fn held(cap: f64, other: f64, end: f64, c: Counted, spare: Counted, r: &Read, xa: f64, xb: f64) -> bool {
+fn held<level l>(cap: f64, other: f64, end: f64, c: Counted, spare: Counted, r: &Read, xa: f64, xb: f64) -> bool
+    where l >= 1, logic l
+    ensures falls { result ≡ true → specs.Held-falls cap other end c spare r.now xa xb }
+{
     let a = float(cap);
     let (a2, twice) = (times(a, a), times(float(2.0), a));
     let q = Quartic { c4: ONE, c3: minus(twice), c2: sum(a2, sum(r.wide, c)), c1: NONE, c0: less(times(c, less(r.wide, a2)), times(a, r.goal)) };
@@ -172,7 +187,10 @@ fn held(cap: f64, other: f64, end: f64, c: Counted, spare: Counted, r: &Read, xa
 
 /// The motions with both peaks held: x is by how much the speed between them is above the least at which the first is held.
 #[total]
-fn both(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
+fn both<level l>(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool
+    where l >= 1, logic l
+    ensures falls { result ≡ true → specs.Both-falls v.now r.now xa xb }
+{
     let (a, n, two, may) = (float(v.first), float(v.last), float(2.0), float(v.may));
     let (a2, n2, all, pair) = (times(a, a), times(n, n), sum(a, n), times(a, n));
     let m = sum(r.left, a2);
@@ -185,10 +203,10 @@ fn both(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
     let ways = less(times(pair, all), sum(times(r.left, n), times(r.right, a)));
     let c0 = less(sum(ends, times(times(two, may), ways)), times(pair, r.goal));
     let q = Quartic { c4: NONE, c3: NONE, c2: all, c1: sum(times(times(two, all), m), c1), c0: sum(times(m, sum(times(all, m), c1)), c0) };
-    let lasts = |x: f64| times(pair, less(times(two, float(x)), all));
+    let (early, late) = (times(pair, less(times(two, float(xa)), all)), times(pair, less(times(two, float(xb)), all)));
     let needs = Needs {
-        one: Quadratic { c2: NONE, c1: all, c0: less(line, lasts(xa)) },
-        two: Quadratic { c2: NONE, c1: minus(all), c0: less(lasts(xb), line) },
+        one: Quadratic { c2: NONE, c1: all, c0: less(line, early) },
+        two: Quadratic { c2: NONE, c1: minus(all), c0: less(late, line) },
         three: ALWAYS,
         four: ALWAYS,
     };
@@ -208,13 +226,17 @@ fn both(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
 
 /// A time that the peak and its hold surely take that gain the speed `gain`: 0 if that is below 0.
 #[total]
-fn least(gain: Counted, cap: f64) -> f64 {
+fn least<level l>(gain: Counted, cap: f64) -> f64
+    where l >= 1, logic l
+    ensures finite { specs.IsFinite result }
+    ensures least { specs.Gains-no-sooner gain cap result }
+{
     let high = max(gain.high, 0.0);
     let time = if high > cap * cap { cap + high / cap } else { 2.0 * high.sqrt() } * (1.0 - 4.0 * HAIR);
-    let (t, a) = (float(time), float(cap));
-    if time <= 0.0 {
+    if !((time > 0.0) & (time <= 1e70)) {
         return 0.0;
     }
+    let (t, a) = (float(time), float(cap));
     let square = times(a, a);
     let short = negative(less(times(t, t), times(float(4.0), gain)));
     let held = negative(less(square, gain)) && negative(less(times(t, a), sum(square, gain)));
@@ -223,7 +245,10 @@ fn least(gain: Counted, cap: f64) -> f64 {
 
 /// The motions that go on at the speed limit.
 #[total]
-fn on(v: &Toward, r: &Read, xb: f64) -> bool {
+fn on<level l>(v: &Toward, r: &Read, xb: f64) -> bool
+    where l >= 1, logic l
+    ensures falls { result ≡ true → specs.On-falls v.now r.now xb }
+{
     let (t1, t2) = (float(least(r.spare, v.first)), float(least(r.rest, v.last)));
     let (two, long) = (float(2.0), times(float(2.0), float(xb)));
     let way = times(times(two, sum(v.top, float(v.may))), long);
@@ -232,7 +257,10 @@ fn on(v: &Toward, r: &Read, xb: f64) -> bool {
 
 /// The motions with one peak that are too slow for the fastest speed allowed at the end, and not for the slowest: without a hold, and with one.
 #[total]
-fn single(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
+fn single<level l>(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool
+    where l >= 1, logic l
+    ensures falls { result ≡ true → specs.Single-falls v.now r.now xa xb }
+{
     let (two, a, b, f, may) = (float(2.0), float(v.first), float(v.b), float(v.f), float(v.may));
     let (b2, f2, lag) = (times(b, b), times(f, f), less(f, b));
     let fast = sum(r.gap, f2);
@@ -269,10 +297,16 @@ fn single(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
 
 /// Whether surely all motions that take between `soon` and `late` fall short in this direction.
 #[total]
-fn falls_short(v: &Toward, soon: f64, late: f64) -> bool {
+fn falls_short<level l>(v: &Toward, soon: f64, late: f64) -> bool
+    where l >= 1, logic l
+    ensures falls { result ≡ true → specs.All-falls v.now soon late }
+{
     let shift = 0.5 * (v.b - v.f);
     let hair = 4.0 * HAIR * (soon + late + v.b.abs() + v.f.abs());
     let (xa, xb) = (max(0.5 * soon + shift - hair, 0.0), 0.5 * late + shift + hair);
+    if !between(xa, xb) {
+        return false;
+    }
     let (two, lag) = (float(2.0), less(float(v.f), float(v.b)));
     if (xa != 0.0) && !negative(sum(times(two, float(xa)), less(lag, float(soon)))) || !negative(less(float(late), sum(times(two, float(xb)), lag))) {
         return false;
@@ -284,8 +318,12 @@ fn falls_short(v: &Toward, soon: f64, late: f64) -> bool {
 
 /// Whether surely no motion that is over before `time` ends near the target, from its two directions: the first is the one in which the answer goes.
 #[total]
-pub fn unmet(one: &Toward, other: &Toward, time: f64) -> bool {
-    let soon = (one.b - one.f).abs();
+pub fn unmet<level l>(one: &Toward, other: &Toward, time: f64) -> bool
+    where l >= 1, logic l
+    ensures unmet { result ≡ true → specs.Unmet-by one.now other.now time }
+{
+    // No motion is shorter than this: its jerk is 1 at most.
+    let soon = once::minus(once::by(once::size(once::minus(one.b, one.f)), 0.999999999999998), 1e-290);
     if time <= soon {
         return true;
     }
