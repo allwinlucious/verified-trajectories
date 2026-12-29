@@ -9,9 +9,9 @@ use pairs::pair::{add, exactly, multiply, subtract};
 
 use crate::group::{apart_at, spanned, whole_at};
 use crate::group_answer::{gentle, need, settle, settled};
-use crate::group_check::{Move, around, fair, halves, lasting, misses, one_ramp, onwards, rests, seconds, stays, strays_alone, strays_closely, whole};
+use crate::group_check::{Move, around, fair, lasting, one_ramp, onwards, rests, run, seconds, stays, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
-use crate::near::{CORNERS, EDGE, balanced, beside, gain, held, slight, missing, moved, polish, pulse, stretches, taken};
+use crate::near::{CORNERS, EDGE, balanced, beside, gain, held, slight, missing, moved, polish, pulse, sharp, stretches, taken};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{Stretch, errors, least, turned};
 use crate::search::Comes;
@@ -74,29 +74,59 @@ fn kept(e: &Exact, q: &Row, sum: Pair) -> Row {
     r
 }
 
+/// A peak as one that is lower by `by` and no lower than the end `least`, with the hold that makes up for it in the speed: a double says
+/// too little of the peak of a motion that is short beside it.
+fn held_below(p: f64, h: f64, by: f64, least: f64) -> (f64, f64) {
+    let low = max(p - by, least);
+    if (h > 0.0) | !(low.abs() > by) { (p, h) } else { (low, max((p - low) * (p + low) / low, 0.0)) }
+}
+
+/// The furthest motion of this time in twice the digits: `sum` is its time with both ramps in full.
+fn corrected(e: &Exact, q: &Row, sum: Pair, whole: f64, b: f64, f: f64) -> Row {
+    let mut r = kept(e, q, sum);
+    let long = sum.high - (b - f);
+    if (r.c <= 0.0) & (long < 0.05 * (r.p.abs() + r.z.abs())) {
+        r = kept(e, &r, sum);
+        let by = max(2e-15 * whole, 6.661338147750939e-16 * max(r.p.abs(), r.z.abs()));
+        let ((p, h), (z, k)) = (held_below(r.p, r.h, by, b), held_below(r.z, r.k, by, -f));
+        r = Row { p, z, h, k, c: 0.0 };
+    }
+    settle(&kept(e, &r, sum), sum.high, whole, b, f)
+}
+
 /// The mix of the two furthest motions, both corrected in twice the digits.
 fn mixed_closely(s: &Sums, time: f64, span: f64, start: f64) -> Option<Move> {
     let t = whole(s, span);
-    let (m, cap) = gentle(&t, around(s, span), start, s.cap, s.speed.high);
-    if (m.high.fit != 1) | (m.low.fit != 1) {
-        return None;
-    }
-    let (e, g) = (onwards(s, false), onwards(s, true));
+    let (all, long) = (two_prod(time, s.jerk), around(s, span));
     let (over, under) = (lasting(s, time, s.a0, s.af), lasting(s, time, -s.a0, -s.af));
-    let mut high = m.high.row;
-    let mut low = m.low.row;
-    for _ in 0..2 {
-        high = kept(&e, &high, over);
-        low = kept(&g, &low, under);
+    let (may, twice) = errors(s, 0.0, 0.0, 0.0, span, true);
+    // Next to a first arrival only some of the speeds that are allowed are reached in time.
+    for part in [0.0, 0.9, -0.9, 0.45, -0.45] {
+        let near = moved(s, held(s, part * may), 0.0);
+        let (m, cap) = gentle(&whole(&near, span), long, start, s.cap, s.speed.high);
+        let high = corrected(&onwards(&near, false), &m.high.row, over, long, s.a0, s.af);
+        let low = corrected(&onwards(&near, true), &m.low.row, under, long, -s.a0, -s.af);
+        // As the check runs them, which gives what is left of the time to a cruise or a hold.
+        let (a, b) = (run(s, false, &high, all).way.high, run(s, true, &low, all).way.high);
+        if (m.high.fit == 1) & (m.low.fit == 1) {
+            let mix = max(min(b / (a + b), 1.0), 0.0);
+            let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
+            if (mix >= 0.0) && strays_closely(s, &t, time, span, &q) == 0 {
+                return Some(q);
+            }
+        }
+        // One of them alone may do, also where there is no other or where that one is too coarse.
+        for (down, fit, row, off) in [(false, m.high.fit, high, a), (true, m.low.fit, low, b)] {
+            if (fit == 1) & (off.abs() <= twice) {
+                let cap = max(max(row.p, row.z), max(s.a0.abs(), s.af.abs()));
+                let q = Move { time, cap, mix: if down { 0.0 } else { 1.0 }, low: row, high: row, apart: 0, kinds: 2 };
+                if strays_alone(s, &view(s, down), time, span, &q) == 0 {
+                    return Some(q);
+                }
+            }
+        }
     }
-    let high = settle(&high, over.high, around(s, span), s.a0, s.af);
-    let low = settle(&low, under.high, around(s, span), -s.a0, -s.af);
-    // As the check runs them, which gives what is left of the time to a cruise or a hold.
-    let a = misses(&e, &halves(&e, &high, over, false), s.a0, s.af, false).1.high;
-    let b = misses(&g, &halves(&g, &low, under, false), -s.a0, -s.af, false).1.high;
-    let mix = max(min(b / (a + b), 1.0), 0.0);
-    let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
-    if (mix >= 0.0) && strays_closely(s, &t, time, span, &q) == 0 { Some(q) } else { None }
+    None
 }
 
 /// Whether the words are those of the single ramp.
@@ -152,7 +182,7 @@ fn corners(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, row: &Row) {
         for _ in 0..3 {
             let (may, twice) = errors(s, peaks.0, peaks.1, 0.0, long, true);
             let t = moved(s, held(s, EDGE * speed * may), EDGE * way * twice);
-            let v = view(&t, down);
+            let v = sharp(&t, &view(&t, down));
             let mut root = guess(&v, t.speed.high, at);
             if least(&t, &v, at, &root).is_none() {
                 root = closer(&t, &v, &root);
@@ -192,7 +222,7 @@ fn firsts(s: &Sums, f: &mut Firsts) {
     let speed = s.speed.high;
     let tie = beside(s, true);
     for down in [false, true] {
-        let v = view(s, down);
+        let v = sharp(s, &view(s, down));
         let e = exact(s, &v);
         let ramp = Row { p: max(v.b, v.f), z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
         f.all(s, &e, &v, ramp, true, None);
@@ -217,9 +247,8 @@ fn firsts(s: &Sums, f: &mut Firsts) {
             let sum = time.unwrap_or(exactly(length(&v, speed, &root)));
             let row = words(&v, speed, &root, sum);
             f.all(s, &e, &v, row, true, Some(sum));
-            if tie | time.is_none() || steep(s, &v, &row) {
-                corners(f, s, down, &at, &row);
-            }
+            // Also where they are hardly sooner: joints may only just meet.
+            corners(f, s, down, &at, &row);
         }
     }
     if coasts(s) && fair(s.d2.high / (2.0 * s.u.high * s.jerk)) {
@@ -301,7 +330,11 @@ impl Comes for Near {
     fn never(&self, time: f64) -> bool {
         let s = &self.s;
         let span = spanned(s, time);
-        !(time > 0.0) || gentle(&whole(s, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0
+        let (may, _) = errors(s, 0.0, 0.0, 0.0, span, true);
+        !(time > 0.0) || [0.0, 0.9, -0.9].iter().all(|part| {
+            let near = moved(s, held(s, part * may), 0.0);
+            gentle(&whole(&near, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0
+        })
     }
 
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {

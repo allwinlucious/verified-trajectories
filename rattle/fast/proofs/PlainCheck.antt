@@ -2,17 +2,47 @@
 from RattleGenerated.Prelude use ThisTarget
 mod PlainCheck ⦃this_target : ThisTarget⦄ where
 
-from native.Bool use eqb-eq-true_iff
-from Rattle.fast.crate.needs use plain_check-check-returns-clause-lands-goal
+from Rattle.fast.crate.needs use plain_check-check-returns-clause-lands-goal, plain_check-check-returns-clause-unbeaten-goal
+from Rattle.fast.specs.Clause use Counts, table
 from Rattle.fast.specs.Plain use request
-from std.Logic use inl
+from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks, Plain-NoLater
+from Rattle.fast.types use one_check-Limits, one_check-State
+from Rattle.position_jerk_general.specs.Contract use real
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use val
+from Rattle.pairs.specs use size
+from reals.Rational.Rat use ℚ
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub plain_check-check-returns-clause-lands {𝓁} : plain_check-check-returns-clause-lands-goal {𝓁}
 plain_check-check-returns-clause-lands k ok =
     let p = k.in-Ok.field-0 in
-    let (asks, sane) = k.accept-p.ensures.asked p k.in-Ok.is in
-    let (keeps, top, adds, words, time) = k.faults.ensures.follows ((eqb-eq-true_iff k.faults.result 0).0 ok) in
-    let (rows, long, w-top, p-top, e-top, way, near) = keeps in
-    (request p, asks,
-     ((rows, long, w-top, p-top, e-top, inl way, λ m u r w. let (join, end, miss) = near m u r w in (join, inl end, inl miss)),
-      adds))
+    let (asks, _) = k.accept-p.ensures.asked p k.in-Ok.is in
+    (request p, asks, (k.right.ensures.right ok).0.0)
+
+-- One limit counts, not two.
+counted : (x r c d : ℚ) → Counts x r c → Counts x r d → c ≡ d
+counted x r c d one two = elim one [
+  | inl (in_c, c_is) ↦ elim two [
+    | inl (_, d_is) ↦ c_is ∙ sym d_is
+    | inr ((past, _), _) ↦ absurd (past in_c)
+  ]
+  | inr ((past, _), c_is) ↦ elim two [
+    | inl (in_d, _) ↦ absurd (past in_d)
+    | inr (_, d_is) ↦ c_is ∙ sym d_is
+  ]
+]
+
+-- The numbers of a request are those of its floats.
+same_ask : (start target : one_check-State) (limits : one_check-Limits) (p q : Plain-Ask) → Plain-Asks start target limits p → Plain-Asks start target limits q → p ≡ q
+same_ask start target limits p q (_, _, _, _, (d, u, w, a), v) (_, _, _, _, (d', u', w', a'), v') =
+    let same_u = u ∙ sym u' in
+    let same_v = counted _ _ _ _ v (subst (λ z. Counts (size z) (val limits.v_max) q.v) (sym same_u) v') in
+    λ i. record { d = (d ∙ sym d') i; u = same_u i; w = (w ∙ sym w') i; v = same_v i; a = (a ∙ sym a') i }
+
+pub plain_check-check-returns-clause-unbeaten {𝓁} : plain_check-check-returns-clause-unbeaten-goal {𝓁}
+plain_check-check-returns-clause-unbeaten k ok q asks =
+    let p = k.in-Ok.field-0 in
+    let (ours, _) = k.accept-p.ensures.asked p k.in-Ok.is in
+    subst (λ z. Plain-NoLater table z (real (val k.args.q.now.time))) (same_ask k.args.start.now k.args.target.now k.args.limits.now (request p) q ours asks) (k.right.ensures.right ok).0.1

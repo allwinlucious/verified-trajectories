@@ -11,6 +11,7 @@ use crate::plain_check::{Plain, accept};
 use crate::plain_joint::{Turn, blocked, certify, speed, strays};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
+use crate::search::{Pace, SOON};
 use crate::waiting;
 use crate::why;
 
@@ -112,7 +113,7 @@ fn quickly<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Resu
     let mut time = slowest(&p, n, near)?;
     let mut round = 0;
     while round <= n {
-        if !(time < 6999.9) {
+        if !(time <= 7000.0) {
             return Err(if time > 7000.000001 { why::LONG } else { why::CHECK });
         }
         match turns(&p, n, time, out)? {
@@ -140,16 +141,38 @@ fn together<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Res
     }
     *near = true;
     let waits = [waiting::NONE; MOST];
-    waiting::plain_group(joints, &waits[..joints.len()], out)
+    Ok(waiting::plain_group(joints, &waits[..joints.len()], &SOON, 0.0, out)?.0)
 }
 
-/// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on: `out` gets the
-/// motion of each from there.
-pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], out: &mut [Turn]) -> u32
+/// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on, and that arrive at
+/// the first time that they all can and `pace` allows: `out` gets the motion of each from its start, and `cycles` their number until then.
+pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Turn], cycles: &mut f64) -> u32
     where l >= 1, logic l
 {
-    match waiting::plain_group(joints, waits, out) {
-        Ok(_) => why::DONE,
+    match waiting::plain_group(joints, waits, pace, 0.0, out) {
+        Ok((_, k)) => {
+            *cycles = k;
+            why::DONE
+        }
+        Err(code) => refused(code),
+    }
+}
+
+/// The same without waits, from the first time that the joints can.
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64) -> u32
+    where l >= 1, logic l
+{
+    let mut near = false;
+    let first = match together(joints, out, &mut near) {
+        Ok(time) => time,
+        Err(code) => return refused(code),
+    };
+    let waits = [waiting::NONE; MOST];
+    match waiting::plain_group(joints, &waits[..joints.len()], pace, first, out) {
+        Ok((_, k)) => {
+            *cycles = k;
+            why::DONE
+        }
         Err(code) => refused(code),
     }
 }

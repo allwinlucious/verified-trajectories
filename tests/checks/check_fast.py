@@ -1,0 +1,557 @@
+"""Checks that no answer of the fast planner takes much longer than a motion that ends within the errors of the table.
+
+    python3 tests/checks/check_fast.py bazel-bin/fast/fast_shared [short | REQUESTS] [SEED]
+
+Each request is drawn around a motion that is known, mostly next to a tie: where the shortest motion just misses the target, the fastest one that
+hits it can be a long detour. `ends` follows the known motion in fractions: it has to keep the limits as given, and to end within `SHARE` of the table.
+Only "restarted far away" counts a motion that needs the room for rounded positions: the statements promise nothing there, so only this test asks for it.
+Then the answer may last its time s, 2⁻³⁸ of it and 2⁻⁴⁰ s more, and nothing beyond. So that a short wrong answer does not count as a right one, `faulty`
+follows each answer in fractions too. The program is only asked for its answers, never whether they are right. The requests of `FIXED` are always asked.
+"""
+import ctypes
+import math
+import random
+import sys
+from collections import Counter
+from fractions import Fraction as F
+
+import check_fast_plain as one
+from check_fast_group import INF, KINDS as ORDINARY, Joint, Move, Planner, Ramps, fresh, joint, off, phases_of, ride
+from parallel import each
+
+SHARE = F(3, 4)
+KINDS = ("at a tie", "at the speed limit", "restarted", "tiny move", "restarted far away")
+JOINTS = (1, 2, 3, 7)
+BLOCK = 25
+# Fewer requests of a kind than this share with a known motion, and the kind counts as not checked.
+LEAST_KNOWN = .2
+# No answer may take more, in s.
+LONGEST = 7000
+# For each joint p0 v0 a0 pf vf af v a j, and the known motion: a row p z h k c with its direction, or without a jerk limit the levels of the speed.
+FIXED = (
+    ("a speed lower by a tenth of the table ends at the target",
+     (((0.0, 1.0, 0.0, 0.2009999999997693, 1.01, 0.0, 10.0, 10.0, 1.0), 1, (0.09999999999988636, 0.0, 0.0, 0.0, 0.0)),)),
+    ("a motion ends at the very target",
+     (((0.0, -1.8287103807828358, 0.0, -0.030472724676217238, -1.828687906245833, -0.026100751644788412,
+        1.9304967721873096, 0.7545719185757138, 4.0604888509887145),
+       -1, (4.090249271430824e-15, 0.020781776274956476, 0.0, 3.926816796927943e-18, 0.0)),)),
+    ("two joints whose ramps end beside the targets, no jerk limit",
+     tuple(((0.0, .5 * s, 0.0, (1.25 - 2.0 ** -51) * s, 2.0 * s, 0.0, 3.0, 1.5, INF), s, (2.0,)) for s in (1, -1))),
+    ("two joints whose ramps end beside the targets, jerk limit",
+     tuple(((0.0, 1.0 * s, 0.0, (1.5 - 2.0 ** -52) * s, 2.5 * s, 3.0 * s, 4.0, 3.0, 3.0), s, (3.0, -3.0, 0.0, 0.0, 0.0)) for s in (1, -1))),
+    ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
+)
+
+
+class Motion(ctypes.Structure):
+    _fields_ = [("row", ctypes.c_uint32), ("flip", ctypes.c_uint32), ("words", ctypes.c_double * 13), ("lead", ctypes.c_uint32),
+                ("down", ctypes.c_uint32), ("way", ctypes.c_double * 6)]
+
+
+# ---- Motions in fractions: phases of a length at a jerk or, without a jerk limit, at an acceleration
+
+def follow(given, phases):
+    """The way, the speed and the acceleration at the end, and the greatest speed, acceleration and rate, or None if a phase is negative."""
+    jerk = given[8] < INF
+    state = F(0), F(given[1]), F(given[2]) if jerk else F(0)
+    speed, acceleration, most = abs(state[1]), abs(state[2]), F(0)
+    for length, rate in phases:
+        if length < 0:
+            return None
+        if jerk and rate and 0 < -state[2] / rate < length:
+            speed = max(speed, abs(state[1] - state[2] ** 2 / (2 * rate)))
+        state = ride(state, [(length, rate, None) if jerk else (length, F(0), rate)], length)
+        speed, acceleration = max(speed, abs(state[1])), max(acceleration, abs(state[2]))
+        most = max(most, abs(rate))
+    return state, speed, acceleration, most
+
+
+def table(given, time, group, change=0):
+    """What the end may miss of the speed and of the way after the time: the row for one joint, by sizes that are known before the motion, or that for a
+    joint of a group. The change to the speed between the ramps counts in a group without a jerk limit."""
+    p0, u, b, pf, w, f, v, a = map(F, given[:8])
+    if given[8] == INF:
+        size = max(abs(u), abs(w))
+        return (F(0), (2 * change + abs(u) + abs(w)) * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
+    if group:
+        return row_of_group(u, b, w, f, v, a, pf - p0, time)
+    size = min(v, abs(u) + abs(w) + (b * b + f * f) / F(given[8]))
+    return size / 2 ** 43, size * time / 2 ** 43
+
+
+def rounded(given):
+    """What an answer of one joint with a jerk limit may miss beside that, for the rounding of the positions. No short motion is promised for it."""
+    p0, u, b, pf, w, f = map(F, given[:6])
+    return min((abs(p0) + abs(pf)) / 2 ** 49, abs(pf - p0) / 2 ** 10) if u or b or w or f else F(0)
+
+
+def turn(given, phases):
+    """The change to the speed between two ramps at the full acceleration, or 0 if the motion has another form."""
+    u, a = F(given[1]), F(given[7])
+    phases = [(length, rate) for length, rate in phases if length]
+    if not phases or not phases[0][1]:
+        return F(0)
+    fits = len(phases) <= 3 and all(abs(rate) in (0, a) for _, rate in phases) and (len(phases) < 3 or not phases[1][1])
+    return phases[0][0] * a if fits else F(0)
+
+
+def row_of_group(u, b, w, f, v, a, d, time):
+    """The errors of a joint of a group with a jerk limit, counted from an acceleration that the motion needs."""
+    most = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * d - (u + w) * time) / time ** 2)) if time else F(0)
+    return min(most * time, v) / 2 ** 43, min(most * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42)
+
+
+def ends(given, phases, group, room=0):
+    """Whether the motion keeps the limits as given and ends at the target within the share of the table, and of that room for the way."""
+    found = follow(given, phases)
+    if found is None:
+        return False
+    (way, speed, acceleration), fastest, hardest, rate = found
+    v, a, j = given[6:]
+    keeps = fastest <= v and hardest <= a and (rate <= j and acceleration == F(given[5]) if j < INF else rate <= a)
+    time = sum(length for length, _ in phases)
+    rooms = table(given, time, group, turn(given, phases) if group and j == INF else 0)
+    # With that room too no answer may miss the way by more than the speed limit's share, and what no answer may do is asked of none.
+    far = min(rooms[1] + room, F(v) * time / 2 ** 43) if room else rooms[1]
+    return keeps and abs(speed - F(given[4])) <= SHARE * rooms[0] and abs(way - F(given[3]) + F(given[0])) <= SHARE * far
+
+
+def may_ask(given):
+    """Whether the start and the target are states that the limits allow."""
+    _, u, b, _, w, f, v, a, j = map(F, (*given[:8], given[8] if given[8] < INF else 0))
+    settled = max(abs(u + b * abs(b) / (2 * j)), abs(w - f * abs(f) / (2 * j))) if j else 0
+    return max(abs(u), abs(w), settled) <= v and max(abs(b), abs(f)) <= a
+
+
+def blend(low, high, share):
+    """Two motions of the same time, mixed: high with the share."""
+    found, low, high = [], [list(x) for x in low if x[0]], [list(x) for x in high if x[0]]
+    while low and high:
+        length = min(low[0][0], high[0][0])
+        found.append((length, (1 - share) * low[0][1] + share * high[0][1]))
+        for phases in (low, high):
+            phases[0][0] -= length
+            if not phases[0][0]:
+                phases.pop(0)
+    return found
+
+
+def through(start, levels, rate):
+    """The phases from the start to each level at the full rate, held there for the length beside it."""
+    phases = []
+    for level, hold in levels:
+        phases += [(abs(level - start) / rate, rate if level > start else -rate), (hold, F(0))]
+        start = level
+    return phases
+
+
+def drawn(given, row, s):
+    """The phases of a row in the direction s."""
+    b, f, j = s * F(given[2]), s * F(given[5]), F(given[8])
+    p, z, h, k, c = map(F, row)
+    fall = [(p, -s), (c, 0), (z, -s)] if c else [(p + z, -s)]
+    return [(length / j, sign * j) for length, sign in ((p - b, s), (h, 0), *fall, (k, 0), (z + f, s))]
+
+
+# ---- The answers
+
+def planned(planner, asked):
+    """The code of the planner, and its answer: the time, and for each joint the phases, or None if its times or words are no motion."""
+    jerk = asked[0][8] < INF
+    if len(asked) > 1:
+        joints = (Joint * len(asked))(*map(joint, asked))
+        code, answers = planner.plan(joints, jerk, raised=False)
+        return code, list(zip(joints, answers))
+    x, = asked
+    q = one.Request(0, one.State(*x[:3]), one.State(*x[3:6]), one.Limits(*x[6:9], 0.0, 0.0))
+    r = Motion() if jerk else Ramps()
+    code = (planner.library.fast_plan if jerk else planner.library.fast_plain)(ctypes.byref(q), ctypes.byref(r))
+    return code, [(q, r)]
+
+
+def finite(r):
+    return all(finite(x) if isinstance(x, ctypes.Structure) else all(map(math.isfinite, x if isinstance(x, ctypes.Array) else (x,)))
+               for x in (getattr(r, name) for name, _ in r._fields_))
+
+
+def steps(given, q, r):
+    """The phases of a finite answer."""
+    if isinstance(r, Motion):
+        return drawn(given, r.words[8:], -1 if r.flip else 1)
+    if isinstance(r, Move):
+        low, high = [[(length, rate) for length, rate, _ in phases_of(q, r, row, down)] for row, down in ((r.low, True), (r.high, False))]
+        return high if r.mix == 1 else low if r.mix == 0 else blend(low, high, F(r.mix))
+    a = F(given[7])
+    first, last = F(r.w) - F(given[1]), F(given[4]) - F(r.w)
+    return [(F(r.t1), a if first > 0 else -a), (F(r.t2), F(0)), (F(r.t3), a if last > 0 else -a)]
+
+
+def lasts(r, phases):
+    return F(r.time) if isinstance(r, Move) else sum(length for length, _ in phases) if isinstance(r, Motion) else max(F(r.time), sum(length for length, _ in phases))
+
+
+def faulty(given, q, r, group):
+    """Whether the answer breaks a limit or misses the target by more than the table allows."""
+    if not finite(r):
+        return True
+    if isinstance(r, Ramps):
+        whole = sum(map(F, (r.t1, r.t2, r.t3)))
+        return off(q, r) or abs(r.w) > given[6] if group else bool(one.clauses(q, r) - {"lasts"}) or abs(whole - F(r.time)) > F(r.time) / 2 ** 52
+    p0, u, b, pf, w, f, v, a, j = map(F, given)
+    over = v + v / 2 ** 43
+    if group:
+        if not 0 <= r.mix <= 1:
+            return True
+        for row, down in ((r.low, True),) * (r.mix < 1) + ((r.high, False),) * (r.mix > 0):
+            found = follow(given, [(length, rate) for length, rate, _ in phases_of(q, r, row, down)])
+            if found is None or found[0][2] != f or found[1] > over or found[2] > a:
+                return True
+    phases = steps(given, q, r)
+    found = follow(given, phases)
+    if found is None:
+        return True
+    (way, speed, acceleration), fastest, hardest, _ = found
+    time, d = lasts(r, phases), pf - p0
+    if group:
+        rooms = row_of_group(u, b, w, f, v, a, d, time)
+    else:
+        p, z, h, k, _ = map(F, r.words[8:])
+        size = min(v, abs(u) + abs(w) + (b * b + f * f + p * (p + h) + z * (z + k)) / j)
+        rooms = size / 2 ** 43, min(size * time / 2 ** 43 + rounded(given), v * time / 2 ** 43)
+    return fastest > over or hardest > a or acceleration != f or abs(speed - w) > rooms[0] or abs(way - d) > rooms[1]
+
+
+def allowed(time):
+    return time + time / 2 ** 38 + F(1, 2 ** 40)
+
+
+def judged(planner, asked, time):
+    """What is wrong with the answer to a request whose joints all have a motion of the time: a word, and the time of the answer."""
+    code, answers = planned(planner, asked)
+    if code:
+        return "refused", None
+    if len(asked) > 1 and len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
+        return "wrong", None
+    longest = max(lasts(r, steps(x, q, r)) for x, (q, r) in zip(asked, answers))
+    if longest > LONGEST:
+        return "wrong", longest
+    return ("longer" if longest > allowed(time) else "right"), longest
+
+
+# ---- Requests around a motion
+
+def spread(rng, low, high):
+    return 10 ** rng.uniform(low, high)
+
+
+def missed(rng):
+    """The share of the table by which the known motion misses the target."""
+    most = rng.choice((2.0 ** -10, .1, .5, .74))
+    return F(rng.uniform(-most, most))
+
+
+def up(x):
+    """The first float that is not below x."""
+    y = float(x)
+    return y if F(y) >= x else math.nextafter(y, INF)
+
+
+def steps_away(p, way):
+    """The number next to p + way, but not p itself."""
+    q = float(F(p) + F(way))
+    return q if q != p else math.nextafter(p, INF if way > 0 else -INF)
+
+
+def place(rng, kind):
+    if kind == "tiny move":
+        return rng.choice((-1, 1)) * spread(rng, 0, 6)
+    return rng.choice((0.0, rng.uniform(-3, 3)))
+
+
+def bends(rng, shape, b, f, a, whole):
+    """Levels of the acceleration from b to f, with holds, that take whole / j. A turn has one peak and is the shortest motion to its end; a wave has two."""
+    s = rng.choice((-1, 1))
+    b, f = s * b, s * f
+    if shape == "turn":
+        peak = (b + f + whole) / 2
+        levels = [(min(peak, a), 2 * max(peak - a, 0))]
+    else:
+        cruise = whole - abs(f - b) if rng.random() < .3 else F(0)
+        cruise *= F(rng.random())
+        apart = (whole - cruise + b - f) / 2
+        first = b + F(rng.random()) * (whole - cruise + f - b) / 2
+        last = first - apart
+        if cruise and not first >= 0 >= last:
+            return None
+        levels = [(min(first, a), 2 * max(first - a, 0)), *([(F(0), cruise)] if cruise else []), (max(last, -a), 2 * max(-a - last, 0))]
+    return [(s * level, hold) for level, hold in (*levels, (f, F(0)))]
+
+
+def with_jerk(rng, kind, time, group):
+    """A joint with a jerk limit and the phases of a motion of the time, or None if the draw does not fit. The first joint of a request chooses the time."""
+    first = time is None
+    v, a, j = spread(rng, -.3, 1), spread(rng, -.3, 1.3), spread(rng, 0, 2)
+    p0, u = place(rng, kind), rng.choice((0.0, *[rng.uniform(-.9, .9) * v] * 5))
+    ahead = u
+    if kind == "tiny move":
+        ahead = u or .5 * v
+        way = math.ulp(p0) * spread(rng, 0, 3)
+        time = time or F(way / abs(ahead))
+    time = time or F(spread(rng, -6, .7))
+    whole = time * F(j)
+    b, near = rng.uniform(-a, a), float(whole) * rng.uniform(-1, 1)
+    b, f = rng.choice(((0.0, 0.0), (0.0, near), (near, 0.0), (b, b + near), (b, b + near)))
+    if kind == "at the speed limit":
+        b, f = rng.choice(((0.0, 0.0), (0.0, near), (near, 0.0)))
+    b, f = max(-a, min(a, b)), max(-a, min(a, f))
+    shape = "turn" if first else rng.choice(("turn", "turn", "wave"))
+    if first and f != b and rng.random() < .3:
+        whole = abs(F(f) - F(b))
+        time = whole / F(j)
+    if abs(F(f) - F(b)) > whole or not time:
+        return None
+    levels = bends(rng, shape, F(b), F(f), F(a), whole)
+    if levels is None:
+        return None
+    phases = through(F(b), [(level, hold / F(j)) for level, hold in levels], F(j))
+    # The way is that of a start at rest and the speed times the time: so the speed at the start carries the end to its place.
+    (way, gain, _), *_ = follow((0.0, 0.0, b, 0.0, 0.0, f, v, a, j), phases)
+    pf = steps_away(p0, F(ahead) * time + way)
+    rooms = table((p0, u, b, pf, float(F(u) + gain), f, v, a, j), time, group)
+    if u or p0:
+        u = float((F(pf) - F(p0) + missed(rng) * rooms[1] - way) / time)
+    w = F(u) + gain
+    if kind == "at the speed limit":
+        fastest = follow((0.0, u, b, 0.0, 0.0, f, v, a, j), phases)[1]
+        v = up(max(fastest, *(abs(x + s * F(c) * abs(F(c)) / (2 * F(j))) for x, c, s in ((F(u), b, 1), (w, f, -1)))))
+        if max(abs(u), abs(float(w))) < v * (1 - 2.0 ** -50) or not 1e-5 < v < 1e8:
+            return None
+    w = max(-v, min(v, float(w + missed(rng) * rooms[0])))
+    return (p0, u, b, pf, w, f, v, a, j), phases
+
+
+def reach(u, w, v, a, time):
+    """The two motions of the time between two speeds, without a jerk limit, that get least far and furthest. All that lies between is a mix of them."""
+    found = []
+    for s in (-1, 1):
+        peak = s * min((s * (u + w) + a * time) / 2, v)
+        hold = time - (abs(peak - u) + abs(w - peak)) / a
+        found.append(through(u, [(peak, hold), (w, F(0))], a))
+    return found
+
+
+def mix_to(given, speed, time):
+    """The phases of a motion of the time that ends at the speed, as near to the target as it can, or None."""
+    p0, u, _, pf, _, _, v, a = map(F, given[:8])
+    if abs(speed - u) > a * time or abs(speed) > v:
+        return None
+    low, high = reach(u, speed, v, a, time)
+    least, most = [follow(given, phases)[0][0] for phases in (low, high)]
+    d = pf - p0
+    return low if d <= least else high if d >= most else blend(low, high, (d - least) / (most - least))
+
+
+def without_jerk(rng, kind, time, group):
+    """The same without a jerk limit, where a tie is a single ramp."""
+    first = time is None
+    v, a = spread(rng, -.3, 1), spread(rng, -.3, 1.3)
+    p0, u = place(rng, kind), rng.choice((0.0, *[rng.uniform(-.9, .9) * v] * 5))
+    if first:
+        time = F(spread(rng, -6, .7))
+        if kind == "tiny move":
+            u = u or .5 * v
+            time = F(math.ulp(p0) * spread(rng, 0, 3) / abs(u))
+    part = rng.choice((-1, 1)) if first else rng.uniform(-1, 1)
+    w = float(F(u) + F(part) * F(a) * time)
+    if first:
+        time = abs(F(w) - F(u)) / F(a) * rng.choice((1, 1, 1 + F(spread(rng, -14, 0))))
+    if not time or abs(F(w) - F(u)) > F(a) * time:
+        return None
+    if kind == "at the speed limit":
+        v = max(abs(u), abs(w))
+    if not 1e-5 < v < 1e8 or max(abs(u), abs(w)) > v:
+        return None
+    given = (p0, u, 0.0, 0.0, w, 0.0, v, a, INF)
+    ways = [follow(given, phases)[0][0] for phases in reach(F(u), F(w), F(v), F(a), time)]
+    change = min(turn(given, phases) for phases in reach(F(u), F(w), F(v), F(a), time))
+    way = rng.choice((*ways, *ways, ways[0] + F(rng.random()) * (ways[1] - ways[0])))
+    pf = float(F(p0) + way + missed(rng) * table(given, time, group, change)[1]) if way else p0
+    if p0:
+        pf = steps_away(p0, way) if way else p0
+        faster = float((F(pf) - F(p0) - way) / time)
+        u, w = u + faster, w + faster
+        if kind == "at the speed limit":
+            v = max(abs(u), abs(w))
+    speed = F(w)
+    if first and rng.random() < .5:
+        w = float(speed + missed(rng) * max(abs(u), abs(w)) / 2 ** 51)
+        if kind == "at the speed limit":
+            v = max(v, abs(w))
+    given = (p0, u, 0.0, pf, w, 0.0, v, a, INF)
+    phases = mix_to(given, speed, time)
+    return phases and (given, phases)
+
+
+def around(rng, kind, jerk, n):
+    """A request whose joints all have a motion of the same time, and that time. The first joint is next to a tie."""
+    draw = with_jerk if jerk else without_jerk
+    while True:
+        found = draw(rng, kind, None, n > 1)
+        if not found:
+            continue
+        given, phases = found
+        time = sum(length for length, _ in phases)
+        if not time or not may_ask(given) or not ends(given, phases, n > 1):
+            continue
+        asked = [given]
+        for _ in range(100 * n):
+            if len(asked) == n:
+                rng.shuffle(asked)
+                return asked, time
+            if not jerk and rng.random() < .2:
+                # The same joint in another unit of length: the only other one whose single ramp takes exactly as long.
+                scale = rng.choice((-1, 1)) * 2.0 ** (rng.choice((-1, 1)) * len(asked))
+                other = (*[x * scale for x in given[:6]], *[x * abs(scale) for x in given[6:8]], INF)
+                asked.append(other)
+                continue
+            found = draw(rng, kind, time, True)
+            if found and may_ask(found[0]) and ends(*found, True):
+                asked.append(found[0])
+
+
+def repaired(given, phases, longer, group, room=0):
+    """The phases changed so that they end at the acceleration of the target and take longer by so much, or None."""
+    j = F(given[8])
+    phases = [(F(0), rate) for rate in (j, F(0), -j)] + phases + [(F(0), rate) for rate in (j, F(0), -j)]
+    gap = F(given[5]) - F(given[2]) - sum(length * rate for length, rate in phases)
+    order = sorted(range(len(phases)), key=lambda i: -phases[i][0])
+    for i in order:
+        for k in order:
+            if phases[i][1] <= phases[k][1]:
+                continue
+            more = (gap - longer * phases[k][1]) / (phases[i][1] - phases[k][1])
+            found = list(phases)
+            found[i], found[k] = (phases[i][0] + more, phases[i][1]), (phases[k][0] + longer - more, phases[k][1])
+            if ends(given, found, group, room):
+                return found
+    return None
+
+
+def restarted(planner, rng, jerk, n, far=False):
+    """The request from a state on the way of an answer, rounded, and a time in which each joint has a motion, or None if none is known: near the end what is
+    left misses the target by more than the table, since the positions are rounded. Far from 0 it counts with the room for that too."""
+    kind = rng.choice(ORDINARY[:-1])
+    asked = [tuple(fresh(rng, kind, jerk, i == 0)) for i in range(n)]
+    if far:
+        shift = rng.choice((-1, 1)) * spread(rng, 1, 5)
+        asked = [(x[0] + shift, *x[1:3], x[3] + shift, *x[4:]) for x in asked]
+    code, answers = planned(planner, asked)
+    if code or not all(finite(r) for _, r in answers):
+        return asked, None
+    ways = [steps(x, q, r) for x, (q, r) in zip(asked, answers)]
+    whole = max(lasts(r, way) for (_, r), way in zip(answers, ways))
+    left = whole * F(spread(rng, -4, 0))
+    now, rest = [], []
+    for x, way in zip(asked, ways):
+        at, before, after = whole - left, [], []
+        for length, rate in way:
+            part = min(length, max(at, 0))
+            before.append((part, rate))
+            after.append((length - part, rate))
+            at -= length
+        found = follow(x, before)
+        if found is None:
+            return asked, None
+        p, u, b = found[0]
+        v, a = x[6:8]
+        now.append((float(F(x[0]) + p), max(-v, min(v, float(u))), max(-a, min(a, float(b))) if jerk else 0.0, *x[3:]))
+        rest.append(after)
+    if not all(map(may_ask, now)):
+        return now, None
+    longer = max(left / 2 ** 44 + F(x[7] / x[8] if jerk else x[6] / x[7]) / 2 ** 50 for x in now)
+    time = left + longer
+    for x, way in zip(now, rest):
+        room = rounded(x) if far else 0
+        if jerk:
+            found = repaired(x, way, time - sum(length for length, _ in way), n > 1, room)
+        else:
+            found = mix_to(x, F(x[4]), time)
+        if found is None or not ends(x, found, n > 1, room):
+            return now, None
+    return now, time
+
+
+# ---- The check
+
+PLANNERS = {}
+
+
+def block(name, path, kind, jerk, n, count):
+    """The counts of some requests, and the longest answers: how many times the time of the known motion, how much longer, and the request."""
+    planner = PLANNERS.setdefault(path, Planner(path)) if path not in PLANNERS else PLANNERS[path]
+    rng = random.Random(name)
+    counts, worst = Counter(), []
+    for _ in range(count):
+        asked, time = restarted(planner, rng, jerk, n, kind != "restarted") if kind.startswith("restarted") else around(rng, kind, jerk, n)
+        if time is None:
+            counts["unknown"] += 1
+            continue
+        said, longest = judged(planner, asked, time)
+        counts[said] += 1
+        if said == "longer":
+            worst.append((float(longest / time), float(longest - time), asked, float(time)))
+        elif said != "right":
+            worst.append((0.0, 0.0, asked, float(time)))
+    return counts, worst
+
+
+def fixed(planner):
+    """Whether one of the fixed requests has no right answer."""
+    failed = False
+    for what, joints in FIXED:
+        asked, times = [x for x, _, _ in joints], set()
+        for given, s, row in joints:
+            phases = through(F(given[1]), [(s * F(level), F(0)) for level in row], F(given[7])) if given[8] == INF else drawn(given, row, s)
+            if not may_ask(given) or not ends(given, phases, len(joints) > 1):
+                sys.exit(f"the known motion of a fixed request does not end within the table: {what}")
+            times.add(sum(length for length, _ in phases))
+        time, = times
+        said, longest = judged(planner, asked, time)
+        failed |= said != "right"
+        print(f"{'ok' if said == 'right' else 'FAIL':5}{what}: {said}, {'no time' if longest is None else f'{float(longest):.6g} s'} where {float(time):.6g} s is enough")
+    return failed
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    count = sys.argv[2] if len(sys.argv) > 2 else "4000"
+    count, seed = 800 if count == "short" else int(count), int(sys.argv[3]) if len(sys.argv) > 3 else 1
+    if count < 1:
+        sys.exit("REQUESTS has to be at least 1")
+    failed = fixed(Planner(sys.argv[1]))
+    # The room for rounded positions is only in the row of one joint with a jerk limit.
+    rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk and n == 1]
+    parts = [min(BLOCK, count - at) for at in range(0, count, BLOCK)]
+    found = each(block, [(f"{seed} {kind} {jerk} {n} {i}", sys.argv[1], kind, jerk, n, part) for kind, jerk, n in rows for i, part in enumerate(parts)], 1)
+    for kind, jerk, n in rows:
+        counts, worst = Counter(), []
+        for _ in parts:
+            more, longest = next(found)
+            counts += more
+            worst += longest
+        known = count - counts["unknown"]
+        bad = counts["right"] < known or known < LEAST_KNOWN * count
+        failed |= bad
+        longer = [x for x in worst if x[0]]
+        print(f"{'FAIL' if bad else 'ok':5}{'jerk limit' if jerk else 'no jerk limit':14}{kind:20}{n} joint{'s' if n > 1 else ' '} {known} of {count} with a known motion, "
+              f"{counts['longer']} answers longer" + (f", up to {max(x[0] for x in longer):.3g} times and {max(x[1] for x in longer):.3g} s" if longer else "")
+              + f", {counts['refused']} without an answer, {counts['wrong']} wrong", flush=True)
+        if worst:
+            times, _, asked, time = max(worst, key=lambda x: x[0])
+            print(f"       {'the longest' if times else 'one without a right answer'}, where {time!r} s is enough: {asked}")
+    return failed
+
+
+if __name__ == "__main__":
+    sys.exit(main())

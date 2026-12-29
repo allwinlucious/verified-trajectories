@@ -1,0 +1,148 @@
+-- No motion that ends near the target is shorter than a time, from two inequalities: the bound on the way is convex in the time. On real
+-- numbers, for a target that lies in the direction in which the speed can first go up.
+mod PlainShorter where
+
+from Rattle.velocity_state.specs.Lemmas.Motion use bound
+from Rattle.velocity_state.specs.Motion use Changes
+from RattleFloats.Proofs.Real use stable, total, ≤_antisymm, ≤_refl, ◌<◌
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use mul_cancel, square_nonneg
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use subst, sym, ◌≡◌
+
+abbrev pub two : ℝ → ℝ
+two z = z + z
+
+abbrev pub four : ℝ → ℝ
+four z = two (two z)
+
+-- All speeds: the ends u and w, the limit V, what the end may miss of the speed, δ, and of the way for each second, κ. r is the size of
+-- w - u and M the higher end. The time p is a speed too, by the acceleration, and all ways are four times as long.
+mod _ (u w V κ δ r M : ℝ) where
+  -- What the errors add to the way.
+  abbrev pub added : ℝ → ℝ
+  added p = four (κ * p) + two (δ * (p - (w - u))) + four (δ * δ)
+
+  -- How far past the end of the one ramp a motion comes, without the limit and under it.
+  abbrev pub free : ℝ → ℝ
+  free p = (p - r) * (p - r + four M)
+
+  abbrev pub held : ℝ → ℝ
+  held p = four ((p - r) * V - (V - M) * (V - M))
+
+  abbrev pub Ends : Type 1
+  Ends = ((M ≡ w) × (r ≡ w - u)) ⊎ ((M ≡ u) × (r ≡ u - w))
+
+  ≤_cases' : (x y : ℝ) → (x ≤ y → ⊥) → (y ≤ x → ⊥) → ⊥
+  ≤_cases' x y one other = one (stable x y (λ no. other (total x y no)))
+
+  convex : (X e p q t : ℝ) → 𝟘 < e → p ≤ t → t ≤ q → free p + added p + e ≤ X → free q + added q + e ≤ X → ¬ (X ≤ free t + added t)
+  convex X e p q t e0 pt tq first last far =
+      let e1 = total _ _ e0 in
+      let pt0 : 𝟘 ≤ t - p = lin pt (reify atom) unfold follows in tt in
+      let tq0 : 𝟘 ≤ q - t = lin tq (reify atom) unfold follows in tt in
+      let pq0 : 𝟘 ≤ q - p = lin (pt & tq) (reify atom) unfold follows in tt in
+      let one : 𝟘 ≤ (q - t) * (t - p) = lin (tq0 ✕ pt0) (reify atom) unfold follows in tt in
+      let flat : (q - p) * e ≤ 𝟘 * e = lin (tq0 ✕ first & pt0 ✕ last & one ✕ pq0 & pq0 ✕ far) (reify atom) unfold follows in tt in
+      let same : q ≤ p = lin (mul_cancel ℝ_algebra (q - p) 𝟘 e e0 flat) (reify atom) unfold follows in tt in
+      let t_is : t ≡ p = ≤_antisymm t p (lin (tq & same) (reify atom) unfold follows in tt) pt in
+      let far : X ≤ free p + added p = subst (λ z. X ≤ free z + added z) t_is far in
+      e0 (lin (far & first) (reify atom) unfold follows in tt)
+
+  mod _ (d a ia s x y : ℝ) (a0 : 𝟘 < a) (inverse : a * ia ≡ 𝟙) (δ0 : 𝟘 ≤ δ) (κ0 : 𝟘 ≤ κ) (ends : Ends)
+        (path : Changes (d + x) u (w + y) V a s) (y_low : neg δ ≤ y) (y_high : y ≤ δ) (x_low : neg (κ * s) ≤ x) where
+    -- Four times how far the target is past the end of the one ramp.
+    abbrev pub past : ℝ
+    past = four (a * d) - two (r * (u + w))
+
+    abbrev p : ℝ
+    p = a * s
+
+    abbrev top : ℝ
+    top = ½ * (a * s + u + (w + y))
+
+    a1 : 𝟘 ≤ a
+    a1 = total _ _ a0
+
+    long : (w + y - u ≤ p) × (neg p ≤ w + y - u)
+    long =
+        let it = path.6 𝟘 s (≤_refl 𝟘) path.2 (≤_refl s) in
+        (lin (it.3 & of_≡ path.3 & of_≡ path.4) (reify atom) unfold follows in tt, lin (it.2 & of_≡ path.3 & of_≡ path.4) (reify atom) unfold follows in tt)
+
+    slack : 𝟘 ≤ p - (w - u) + δ
+    slack = lin (long.0 & y_low) (reify atom) unfold follows in tt
+
+    pub enough : r - δ ≤ p
+    enough = elim ends [
+      | inl (_, is) ↦ lin (long.0 & y_low & of_≡ is) (reify atom) unfold follows in tt
+      | inr (_, is) ↦ lin (long.1 & y_high & of_≡ is) (reify atom) unfold follows in tt
+    ]
+
+    short : 𝟘 ≤ a * x + κ * p
+    short = lin (a1 ✕ x_low) (reify atom) unfold follows in tt
+
+    reaches : past ≤ free p + added p
+    reaches =
+        let it = bound (d + x) u (w + y) V V a ia a0 inverse s top path (lin long.1 (reify atom) unfold follows in tt) (lin long.0 (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+        let above : 𝟘 ≤ δ - y = lin y_high (reify atom) unfold follows in tt in
+        let below : 𝟘 ≤ y + δ = lin y_low (reify atom) unfold follows in tt in
+        let turn : 𝟘 ≤ (δ - y) * (p - (w - u) + δ) = lin (above ✕ slack) (reify atom) unfold follows in tt in
+        let more : 𝟘 ≤ δ * (y + δ) = lin (δ0 ✕ below) (reify atom) unfold follows in tt in
+        elim ends [
+          | inl (is, r_is) ↦ rw (is, r_is) (lin (it & short & turn & more & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt)
+          | inr (is, r_is) ↦ rw (is, r_is) (lin (it & short & turn & more & square_nonneg ℝ_algebra y) (reify atom) unfold follows in tt)
+        ]
+
+    reaches_held : V ≤ top → past ≤ held p + added p
+    reaches_held over =
+        let first = path.6 𝟘 s (≤_refl 𝟘) path.2 (≤_refl s) in
+        let last = path.6 s s path.2 (≤_refl s) (≤_refl s) in
+        let uV : u ≤ V = lin (first.1 & of_≡ path.3) (reify atom) unfold follows in tt in
+        let wV : w + y ≤ V = lin (last.1 & of_≡ path.4) (reify atom) unfold follows in tt in
+        let it = bound (d + x) u (w + y) V V a ia a0 inverse s V path uV wV (lin over (reify atom) unfold follows in tt) in
+        let above : 𝟘 ≤ δ - y = lin y_high (reify atom) unfold follows in tt in
+        let below : 𝟘 ≤ y + δ = lin y_low (reify atom) unfold follows in tt in
+        let room : 𝟘 ≤ V - w - y = lin wV (reify atom) unfold follows in tt in
+        let late : 𝟘 ≤ p + u + w + y - (V + V) = lin over (reify atom) unfold follows in tt in
+        let wide : 𝟘 ≤ δ + δ - y = lin (above & δ0) (reify atom) unfold follows in tt in
+        let turn : 𝟘 ≤ (δ - y) * (V - w - y) = lin (above ✕ room) (reify atom) unfold follows in tt in
+        let more : 𝟘 ≤ δ * (p + u + w + y - (V + V)) = lin (δ0 ✕ late) (reify atom) unfold follows in tt in
+        let rest : 𝟘 ≤ (δ + δ - y) * (y + δ) = lin (wide ✕ below) (reify atom) unfold follows in tt in
+        elim ends [
+          | inl (is, r_is) ↦ rw (is, r_is) (lin (it & short & turn & more & rest) (reify atom) unfold follows in tt)
+          | inr (is, r_is) ↦ rw (is, r_is) (lin (it & short & turn & more & rest) (reify atom) unfold follows in tt)
+        ]
+
+    -- b is the most by which a motion may end before the one ramp, W a time that is no shorter than its own.
+    pub none : (W b e : ℝ) → 𝟘 < e → 𝟘 ≤ V → p ≤ W → 𝟘 ≤ b → b ≤ two δ → (r ≤ b) ⊎ (δ ≤ b)
+        → four (κ * r) + two (δ * (r - (w - u))) - four (b * M) + two (four (δ * δ)) + e ≤ past
+        → (free W + added W + four (δ * δ) + e ≤ past) ⊎ ((two (V - M) ≤ W - r) × (held W + added W + four (δ * δ) + e ≤ past))
+        → ⊥
+    none W b e e0 V0 pW b0 b_top b_low first last =
+        let P0 : 𝟘 ≤ p = lin (a1 ✕ path.2) (reify atom) unfold follows in tt in
+        let start : r - b ≤ p = elim b_low [ inl it ↦ lin (it & P0) (reify atom) unfold follows in tt | inr it ↦ lin (it & enough) (reify atom) unfold follows in tt ] in
+        let squares = square_nonneg ℝ_algebra δ in
+        let begin : free (r - b) + added (r - b) + e ≤ past = lin (first & b0 ✕ b_top & κ0 ✕ b0 & δ0 ✕ b0 & squares) (reify atom) unfold follows in tt in
+        elim last [
+          | inl last ↦ convex past e (r - b) W p e0 start pW begin (lin (last & squares) (reify atom) unfold follows in tt) reaches
+          | inr (wide, last) ↦
+              let grows : (z : ℝ) → z ≤ W → held z + added z ≤ held W + added W =
+                λ z zW. lin (V0 ✕ zW & κ0 ✕ zW & δ0 ✕ zW) (reify atom) unfold follows in tt in
+              let z = r + two (V - M) in
+              let at_z : free z + added z + e ≤ past = lin (grows z (lin wide (reify atom) unfold follows in tt) & last & squares) (reify atom) unfold follows in tt in
+              ≤_cases' V top
+                (λ over. e0 (lin (reaches_held over & grows p pW & last & squares) (reify atom) unfold follows in tt))
+                (λ under. ≤_cases' p z
+                  (λ it. convex past e (r - b) z p e0 start it begin at_z reaches)
+                  (λ it.
+                    let near : p - z ≤ δ = elim ends [
+                      | inl (is, r_is) ↦ lin (under & y_low & of_≡ is & of_≡ r_is) (reify atom) unfold follows in tt
+                      | inr (is, r_is) ↦ lin (under & y_low & of_≡ is & of_≡ r_is) (reify atom) unfold follows in tt
+                    ] in
+                    let past_z : 𝟘 ≤ p - z = lin it (reify atom) unfold follows in tt in
+                    let gap : (p - z) * (p - z) ≤ δ * δ = lin (past_z ✕ near & δ0 ✕ near) (reify atom) unfold follows in tt in
+                    e0 (lin (reaches & gap & grows p pW & last & squares) (reify atom) unfold follows in tt)))
+        ]

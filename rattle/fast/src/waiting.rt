@@ -12,26 +12,31 @@ use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
-use crate::search::search;
+use crate::search::{Pace, search};
 use crate::why;
 
 pub const NONE: Pair = Pair { high: 0.0, low: 0.0 };
 
-/// Whether each of the joints has a motion to fill in, and a time from which on it may move: 0 or later, high and low.
-fn asked(joints: &[Joint], waits: &[Pair], out: usize) -> bool {
-    let n = joints.len();
-    let mut good = (n > 0) & (n <= MOST) & (waits.len() == n) & (out == n);
+/// Whether each of n joints has a time from which on it may move: 0 or later, high and low.
+pub fn timed(waits: &[Pair], n: usize) -> bool {
+    let mut good = waits.len() == n;
     for w in waits {
         good = good & (w.high >= 0.0) & (w.high < f64::INFINITY) & (w.high + w.low == w.high);
     }
     good
 }
 
+/// The same, for as many joints as fit here, and a motion of each to fill in.
+fn asked(joints: &[Joint], waits: &[Pair], out: usize) -> bool {
+    let n = joints.len();
+    (n > 0) & (n <= MOST) & (out == n) & timed(waits, n)
+}
+
 /// Joints with a jerk limit, each within its limits when its time in `waits` is over: how long all take together, and in `out` the
-/// motion of each from then on.
+/// motion of each from then on; and the whole number of cycles in that time. `first`: no earlier time is one for all.
 #[inline(never)]
-pub fn group(joints: &[Joint], waits: &[Pair], out: &mut [Move]) -> Result<f64, u32> {
-    if !asked(joints, waits, out.len()) {
+pub fn group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, out: &mut [Move]) -> Result<(f64, f64), u32> {
+    if !asked(joints, waits, out.len()) | !pace.fair() {
         return Err(why::INPUT);
     }
     let n = joints.len();
@@ -46,13 +51,13 @@ pub fn group(joints: &[Joint], waits: &[Pair], out: &mut [Move]) -> Result<f64, 
         }
     }
     let mut lists = [group_near::EMPTY; 2];
-    search(&all[..n], waits, hard, &mut lists, out).ok_or(if last > 6999.0 { why::LONG } else { why::CHECK })
+    search(&all[..n], waits, hard, pace, first, &mut lists, out).ok_or(if f64::max(last, pace.least) > 7000.0 { why::LONG } else { why::CHECK })
 }
 
 /// The same without a jerk limit.
 #[inline(never)]
-pub fn plain_group(joints: &[Joint], waits: &[Pair], out: &mut [Turn]) -> Result<f64, u32> {
-    if !asked(joints, waits, out.len()) {
+pub fn plain_group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, out: &mut [Turn]) -> Result<(f64, f64), u32> {
+    if !asked(joints, waits, out.len()) | !pace.fair() {
         return Err(why::INPUT);
     }
     let n = joints.len();
@@ -71,5 +76,5 @@ pub fn plain_group(joints: &[Joint], waits: &[Pair], out: &mut [Turn]) -> Result
         }
     }
     let mut lists = [plain_group_near::EMPTY; 2];
-    search(&all[..n], waits, hard, &mut lists, out).ok_or(if last > 6999.0 { why::LONG } else { why::CHECK })
+    search(&all[..n], waits, hard, pace, first, &mut lists, out).ok_or(if f64::max(last, pace.least) > 7000.0 { why::LONG } else { why::CHECK })
 }
