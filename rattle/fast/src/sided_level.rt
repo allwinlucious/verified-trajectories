@@ -1,0 +1,219 @@
+#![dialect(Rust)]
+
+//! The furthest motions of a joint whose two peaks have a limit each, as `level` has them for one limit. Units: the jerk limit is 1.
+//!
+//! The level y is the last peak, and past its limit how long that is held: z (z + k) = `last` y. Along it the time grows. The way grows as fast as
+//! the time where the speed between the peaks is 1, and that speed falls up to the level 0 and grows from there on. So the way is concave in the
+//! time below 0 and convex above it, and over any stretch of the time the furthest way is that at an end or where the speed is 0.
+
+use pairs::exact::Pair;
+
+use crate::level::{Row, Sums};
+use crate::near::crossing;
+use crate::one_answer::{exact_product, product_of, rest_of, scaled, together};
+use crate::one_check::turned;
+use crate::twice::{max, min};
+
+/// The two ends of a request, and twice the way between them.
+#[derive(Copy, Clone, Drop)]
+pub struct Ends {
+    pub u: Pair,
+    pub w: Pair,
+    pub b: f64,
+    pub f: f64,
+    pub d2: Pair,
+}
+
+/// The limits, each a size: of the speed, and of the acceleration.
+#[derive(Copy, Clone, Drop)]
+pub struct Caps {
+    pub up: f64,
+    pub down: f64,
+    pub rise: f64,
+    pub fall: f64,
+}
+
+/// A direction, read so that e = r - l is not below 0, as in `level::View`. `first` and `last` are the limits of the peaks, `top` that of the speed.
+#[derive(Copy, Clone, Drop)]
+pub struct Way {
+    pub l: f64,
+    pub r: f64,
+    pub e: f64,
+    pub x2: f64,
+    pub b: f64,
+    pub f: f64,
+    pub first: f64,
+    pub last: f64,
+    pub top: f64,
+    pub back: bool,
+    /// How large the numbers are that the way comes from.
+    pub size: f64,
+}
+
+/// The motion of a level: its words, the speed between the peaks, the time with both ramps in full, and twice the way.
+#[derive(Copy, Clone, Drop)]
+struct At {
+    row: Row,
+    m: f64,
+    long: f64,
+    way: f64,
+}
+
+const THIRD: Pair = Pair { high: 0.3333333333333333, low: 1.850371707708594e-17 };
+
+#[total]
+pub fn read(q: &Ends, x: &Caps, down: bool) -> Way {
+    let (g0, g1) = (exact_product(q.b, q.b), exact_product(q.f, q.f));
+    // Twice the way with the ramps to both ends in full.
+    let even = rest_of(product_of(q.u, Pair { high: q.b, low: 0.0 }), product_of(q.w, Pair { high: q.f, low: 0.0 }));
+    let cubes = rest_of(product_of(g0, Pair { high: q.b, low: 0.0 }), product_of(g1, Pair { high: q.f, low: 0.0 }));
+    let odd = rest_of(q.d2, scaled(product_of(cubes, THIRD), 2.0));
+    let even = scaled(even, 2.0);
+    let (g0, g1) = (scaled(g0, 0.5), scaled(g1, 0.5));
+    let zero = Pair { high: 0.0, low: 0.0 };
+    let (l, r, x2) = if down {
+        (rest_of(zero, together(q.u, g0)), rest_of(zero, together(q.w, g1)), rest_of(even, odd))
+    } else {
+        (rest_of(q.u, g0), rest_of(q.w, g1), together(even, odd))
+    };
+    let (b, f, first, last, top) = if down { (-q.b, -q.f, x.fall, x.rise, x.down) } else { (q.b, q.f, x.rise, x.fall, x.up) };
+    let e = rest_of(r, l).high;
+    let size = q.u.high.abs() + q.w.high.abs() + g0.high + g1.high;
+    // Between equal speeds the ramp from b to f is a level of only one of the readings, if both are below 0.
+    if (e < 0.0) | ((e == 0.0) & (f < 0.0) & (f >= b)) {
+        Way { l: r.high, r: l.high, e: -e, x2: x2.high, b: -f, f: -b, first: last, last: first, top, back: true, size }
+    } else {
+        Way { l: l.high, r: r.high, e, x2: x2.high, b, f, first, last, top, back: false, size }
+    }
+}
+
+#[inline(always)]
+#[total]
+fn at(v: &Way, y: f64) -> At {
+    let (z, k) = if y > v.last { (v.last, y - v.last) } else { (y, 0.0) };
+    let gain = z * (z + k);
+    let all = max(gain + v.e, 0.0);
+    let root = all.sqrt();
+    let (p, h) = if root > v.first { (v.first, all / v.first - v.first) } else { (root, 0.0) };
+    let m = v.r + gain;
+    let (one, two) = (p + p + h, z + z + k);
+    At { row: Row { p, z, h, k, c: 0.0 }, m, long: one + two, way: (m + v.l) * one + (m + v.r) * two }
+}
+
+/// The levels that there are: those below 0 from `from` to `rest`, and those from `rise` to `full`, where the speed reaches its limit. `split` says
+/// whether the motions of one part are not next to those of the other. At `still` and `-sunk` the speed between the peaks is 0.
+#[derive(Copy, Clone, Drop)]
+struct Levels {
+    from: f64,
+    rest: f64,
+    rise: f64,
+    full: f64,
+    still: f64,
+    sunk: f64,
+    split: bool,
+}
+
+/// The level from 0 on whose last peak and its hold lose the speed `gain`.
+#[inline(always)]
+#[total]
+fn level(v: &Way, gain: f64) -> f64 {
+    if gain > v.last * v.last { gain / v.last } else { max(gain, 0.0).sqrt() }
+}
+
+#[total]
+fn levels(v: &Way) -> Levels {
+    // Where the first ramp would have to go below b there is no level: for what that is above 0, between -g and g.
+    let gap = if v.b > 0.0 { max(v.b.mul_add(v.b, -v.e), 0.0) } else { 0.0 };
+    let full = level(v, v.top - v.r);
+    let rise = min(max(level(v, gap), -v.f), full);
+    Levels { from: -v.f, rest: -gap.sqrt(), rise, full, still: level(v, -v.r), sunk: max(-v.r, 0.0).sqrt(), split: gap > 0.0 }
+}
+
+/// The level in between at which `of` of the motion is `goal`, if it is on one side of it at the first and on the other at the last.
+#[inline(always)]
+#[total]
+fn found<F: Fn(f64) -> f64 + Copy + Drop>(from: f64, to: f64, goal: f64, size: f64, of: F) -> Option<f64> {
+    let (under, above) = (of(from) - goal, of(to) - goal);
+    let sign = if under <= above { 1.0 } else { -1.0 };
+    let unit = sign / (1e-10 * size + 1e-290);
+    if (under * sign > 0.0) | (above * sign < 0.0) {
+        None
+    } else if under == 0.0 {
+        Some(from)
+    } else if above == 0.0 {
+        Some(to)
+    } else {
+        Some(crossing(from, to, under * unit, above * unit, |y: f64| (of(y) - goal) * unit))
+    }
+}
+
+/// The shortest motion to the target, as words from the start on, and its direction.
+#[total]
+pub fn least(q: &Ends, x: &Caps) -> Option<(bool, Row)> {
+    let mut best = None;
+    let mut time = f64::INFINITY;
+    for down in [false, true] {
+        let v = read(q, x, down);
+        let n = levels(&v);
+        let ends = v.b - v.f;
+        let size = v.x2.abs() + v.size * (v.b.abs() + v.f.abs() + n.full);
+        let wait = min(max(-n.sunk, n.from), n.rest);
+        let turn = min(max(n.still, n.rise), n.full);
+        for (from, to) in [(n.from, wait), (wait, n.rest), (n.rise, turn), (turn, n.full)] {
+            if !(from <= to) {
+                continue;
+            }
+            if let Some(y) = found(from, to, v.x2, size, |y: f64| at(&v, y).way) {
+                let a = at(&v, y);
+                if a.long - ends < time {
+                    (best, time) = (Some((down, turned(v.back, &a.row))), a.long - ends);
+                }
+            }
+        }
+        let a = at(&v, n.full);
+        if (v.x2 > a.way) & (v.top > 0.0) {
+            let c = (v.x2 - a.way) / (2.0 * v.top);
+            if a.long + c - ends < time {
+                (best, time) = (Some((down, turned(v.back, &Row { c, ..a.row }))), a.long + c - ends);
+            }
+        }
+    }
+    best
+}
+
+/// Whether all motions of the time `time` or less fall short of the target in this direction: those of the levels below 0, and the others.
+#[total]
+fn short(v: &Way, n: &Levels, time: f64) -> (bool, bool) {
+    let ends = v.b - v.f;
+    let long = time + ends;
+    let long = long + 2e-15 * (time.abs() + v.b.abs() + v.f.abs());
+    // Up to the level that takes as long, a hair further.
+    let until = |from: f64, to: f64| match found(from, to, long, long.abs(), |y: f64| at(v, y).long) {
+        Some(y) => min(y + 4e-15 * (y.abs() + time.abs()), to),
+        None => to,
+    };
+    let goal = v.x2 - 1.5e-15 * (v.x2.abs() + v.size * (time.abs() + v.b.abs() + v.f.abs()));
+    let waits = (n.from > n.rest) || at(v, n.from).long > long || {
+        let to = until(n.from, n.rest);
+        at(v, min(max(-n.sunk, n.from), to)).way < goal
+    };
+    let first = at(v, n.rise);
+    let rises = first.long > long || first.way < goal && {
+        let last = at(v, n.full);
+        if last.long < long { last.way + 2.0 * v.top * (long - last.long) < goal } else { at(v, until(n.rise, n.full)).way < goal }
+    };
+    (waits, rises)
+}
+
+/// Whether surely no motion to the target is over before `time`: over each stretch of the time all of them are on one side of it.
+#[total]
+pub fn unmet(q: &Ends, x: &Caps, time: f64) -> bool {
+    let (up, down) = (read(q, x, false), read(q, x, true));
+    let (n, m) = (levels(&up), levels(&down));
+    let (a, b) = short(&up, &n, time);
+    if a & b {
+        return true;
+    }
+    let (c, d) = short(&down, &m, time);
+    (c & d) | (n.split & m.split & (a | c) & (b | d))
+}
