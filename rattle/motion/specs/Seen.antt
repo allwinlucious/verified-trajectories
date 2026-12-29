@@ -2,7 +2,7 @@
 -- limit that is missing.
 from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
 from RattleFloats.Ieee use Float, binary64, inf, lt, of_bits, with_sign
-from RattleFloats.Value use IsFinite, val
+from RattleFloats.Value use fl, IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs use Plain-Planned-raised, Planned-raised
 from Rattle.fast.specs.Clause use Limit
@@ -244,16 +244,28 @@ Said u x w = size (value w - u * val x) ≤ 1 // (2 ^ 1074)
 abbrev pub Said-peak : (u r : ℚ) → Float → (beside : ℚ) → ℕ → Type 0
 Said-peak u r x beside w = Said u x w ⊎ (Dropped (r * beside) × (value w ≡ beside) × (u * val x ≤ beside))
 
+-- What the program takes for it: the larger one of the two.
+abbrev pub Peak-word : (u : ℚ) → Float → (beside : ℚ) → ℕ → Type 0
+Peak-word u x beside w =
+    (beside ≤ value w) × (fl binary64 (val x * u) ≤ value w) × (Said u x w ⊎ ((value w ≡ beside) × (u * val x ≤ beside)))
+
 abbrev pub facing : Bool → ℚ → ℚ
 facing true x = 𝟘 - x
 facing false x = x
+
+-- No phase of the row runs backward, from the acceleration b to f as the row sees them.
+abbrev pub Onward : (b f : ℚ) → (w0 w1 w2 w3 w4 : ℕ) → Type 0
+Onward b f w0 w1 w2 w3 w4 =
+    let P = value w0 in
+    let Z = value w1 in
+    (b ≤ P) × (𝟘 ≤ P + Z) × (𝟘 - f ≤ Z) × (𝟘 ≤ value w2) × (𝟘 ≤ value w3) × (𝟘 ≤ value w4) × ((value w4 ≤ 𝟘) ⊎ ((𝟘 ≤ P) × (𝟘 ≤ Z)))
 
 abbrev pub Words-jerk : input-Input → (u r : ℚ) → one-Plan → sample-Trajectory → Type 0
 Words-jerk i u r q tr =
     let row = forwards q in
     (w0 w1 w2 w3 w4 : ℕ)
     × Said-peak u r row.p (facing q.down (val i.current.a)) w0 × Said-peak u r row.z (𝟘 - facing q.down (val i.target.a)) w1
-    × Said u row.h w2 × Said u row.k w3 × Said u row.c w4
+    × Said u row.h w2 × Said u row.k w3 × Said u row.c w4 × Onward (facing q.down (val i.current.a)) (facing q.down (val i.target.a)) w0 w1 w2 w3 w4
     × Holds tr 3 (flag q.down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
         (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits q.jerk) 0 w0 w1 w2 w3 w4
 
@@ -287,7 +299,7 @@ rate Velocity l = l.j_max
 -- The states a and b in units of the time and with all lengths times c.
 abbrev pub Told : (r c : ℚ) → (a b s e : one_check-State) → Type 0
 Told r c a b s e =
-    IsFinite s.p × Way (r * r * c * val a.p) (r * r * c * val b.p) (val e.p - val s.p) × Reads (r * c * val a.v) s.v × Reads (r * c * val b.v) e.v
+    IsFinite s.p × Way (r * r * c * val a.p) (r * r * c * val b.p) (val e.p - val s.p) × Reads (r * c * val a.v) s.v × Reads (r * c * val b.v) e.v × (val s.a ≡ 𝟘)
 
 -- a and b are the request, v and x its limits.
 abbrev pub Asks-plain : input-Input → (a b : one_check-State) → (v x : Float) → Type 0
@@ -301,10 +313,11 @@ Suits time length v x r k =
     let c = nat (2 ^ k) in
     In-units time r × Halved length k × (c * val x < nat 1000000000) × (IsFinite v → (nat 1 ≤ r * c) ⊎ (4722366482869645 // (2 ^ 72) ≤ r * c * val v))
 
+-- The acceleration of the start may jump, so it counts for nothing.
 abbrev pub Sees-plain : input-Input → (r c : ℚ) → one_check-State → one_check-State → Type 0
 Sees-plain i r c s e =
     IsFinite s.p × Way (r * r * c * val (place i.control i.current)) (r * r * c * val (place i.control i.target)) (val e.p - val s.p)
-    × Reads (r * c * val (speed i.control i.current)) s.v × Reads (r * c * val (speed i.control i.target)) e.v
+    × Reads (r * c * val (speed i.control i.current)) s.v × Reads (r * c * val (speed i.control i.target)) e.v × (val s.a ≡ 𝟘)
 
 abbrev pub Limits-plain : input-Input → (r c : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
 Limits-plain i r c s e t l =
@@ -321,6 +334,7 @@ Ramp-words Velocity i w w0 w1 w2 tr down =
 abbrev pub Words-plain : input-Input → (u c : ℚ) → plain-Plan → sample-Trajectory → Type 0
 Words-plain i u c q tr =
     (w0 w1 w2 w : ℕ) × Said u q.ramps.t1 w0 × Said u q.ramps.t2 w1 × Said u q.ramps.t3 w2 × (c * value w ≡ val q.rate)
+    × ((𝟘 ≤ value w0) × (𝟘 ≤ value w1) × (𝟘 ≤ value w2))
     × Ramp-words i.control i w w0 w1 w2 tr q.down
 
 -- The planner's answer in units of the time u and with all lengths times c, as the words of a motion. In units of 2 s it could last too long.
@@ -331,4 +345,4 @@ Ramped-by i u c s e l q tr =
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
 Plainly i tr =
     (u r c d : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : plain-Plan)
-    × Unit u r × Unit c d × Sees-plain i r c s e × Limits-plain i r c s e (val q.ramps.time) l × Ramped-by i u c s e l q tr
+    × (Unit u r × (u ≤ nat 2)) × (Unit c d × (nat 1 ≤ c)) × Sees-plain i r c s e × Limits-plain i r c s e (val q.ramps.time) l × Ramped-by i u c s e l q tr

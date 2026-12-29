@@ -26,8 +26,8 @@ from Rattle.motion.crate.needs use
     checked-paced-returns-goal, checked-told-returns-goal, checked-ramped-returns-goal, checked-ramps_in-returns-clause-found-goal, checked-ramps-returns-clause-found-goal
 from Rattle.motion.crate.proofs.Floats use word
 from Rattle.motion.crate.proofs.Places use is-exact, reads
-from Rattle.motion.crate.proofs.Sizing use halved-most, ok-injective, reads-request, reads-velocity, there
-from Rattle.motion.crate.proofs.Smoothing use brought-whole, product-word
+from Rattle.motion.crate.proofs.Sizing use halved-most, ok-injective, reads-request, zero-is, reads-velocity, there
+from Rattle.motion.crate.proofs.Smoothing use brought-whole, halved-low, kept-low, product-word
 from Rattle.motion.crate.proofs.Units use one-unit
 from Rattle.motion.crate.proofs.Wider use from-T, is-true
 from Rattle.motion.specs use extended, flag, infinity, value, Limit as Word-limit
@@ -62,7 +62,7 @@ checked-told-returns known r k units halved P V W =
     let (first, way) = known.placed_in-from.ensures.way r units A B P in
     (first, subst₂ (λ x y. Way x y (val known.placed_in-from.result.1 - val known.placed_in-from.result.0))
         (ap (λ x. r * (r * x)) a ∙ ring (reify atom) (unfold alike in tt)) (ap (λ x. r * (r * x)) b ∙ ring (reify atom) (unfold alike in tt)) way,
-      known.paced.ensures.value r k units halved V, known.paced-2.ensures.value r k units halved W)
+      known.paced.ensures.value r k units halved V, known.paced-2.ensures.value r k units halved W, zero-is)
 
 -- What the planner says of its words and of the rate.
 pub Sound : plain-Plan → Type 0
@@ -75,9 +75,10 @@ sound s e l q (inr (_, _, _, _, _, _, ((_, asks, ((keeps, _), _)), time, rate), 
 
 -- A time in units, as a word: exact in units of 2 s, and else as `product-word`.
 said : (r : ℚ) (x unit y : Float) → In-units unit r → T (F.fits binary64 x) → T (F.fits binary64 unit) → T (F.fits binary64 y) → IsFinite x → 𝟘 ≤ val x → val x ≤ nat 7000
-    → canonicalize y ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 unit) → Said (val unit) x (to_bits y)
+    → canonicalize y ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 unit) → Said (val unit) x (to_bits y) × (𝟘 ≤ value (to_bits y))
 said r x unit y (inl (k, halved, _)) fx fu fy X x0 most is =
-    (product-word k x unit y fx fu fy halved X (lin (plain (val x) x0 & most) (reify atom) unfold follows in tt) is).2
+    let (Y, y-is, it) = product-word k x unit y fx fu fy halved X (lin (plain (val x) x0 & most) (reify atom) unfold follows in tt) is in
+    (it, lin (word y (Y, fy) & y-is & kept-low (val x) (val unit) x0 (halved-low unit k halved)) (reify atom) unfold follows in tt)
 said r x unit y (inr (U, two, _)) fx fu fy X x0 most is =
     let twice : val x * val unit ≡ nat (2 ^ 1) * val x = lin (multiple (val x) two) (reify atom) unfold follows in tt in
     let small : abs (val x * val unit) ≤ nat (2 ^ 1020) =
@@ -87,7 +88,7 @@ said r x unit y (inr (U, two, _)) fx fu fy X x0 most is =
     let Y : IsFinite y = subst IsFinite (sym same) good.0 in
     let y-is : val y ≡ nat (2 ^ 1) * val x = ap val same ∙ value' ∙ ap (fl binary64) twice ∙ fl_scaled binary64 x fx X 1 in
     let none : value (to_bits y) - val unit * val x ≡ 𝟘 = lin (word y (Y, fy) & y-is & multiple (val x) two) (reify atom) unfold follows in tt in
-    both _ _ (lin none (reify atom) unfold follows in tt) (lin none (reify atom) unfold follows in tt)
+    (both _ _ (lin none (reify atom) unfold follows in tt) (lin none (reify atom) unfold follows in tt), lin (word y (Y, fy) & y-is & x0) (reify atom) unfold follows in tt)
 
 -- The rate, which is a limit, back from its units.
 rate-word : (k : ℕ) (x unit y : Float) → Halved unit k → T (F.fits binary64 x) → T (F.fits binary64 unit) → T (F.fits binary64 y) → Limit x
@@ -112,7 +113,7 @@ checked-ramped-returns known r k s e l units halved planned =
     let W2 = said r _ _ known.mul-2.result units known.ranges.q-ramps-t2.0 fu known.mul-2.range.0 T2 t2 (lin (long & t1 & t3) (reify atom) unfold follows in tt) known.mul-2.ensures.value in
     let W3 = said r _ _ known.mul-3.result units known.ranges.q-ramps-t3.0 fu known.mul-3.range.0 T3 t3 (lin (long & t1 & t2) (reify atom) unfold follows in tt) known.mul-3.ensures.value in
     let A = rate-word k _ _ known.mul-4.result halved known.ranges.q-rate.0 known.ranges.by-length.0 known.mul-4.range.0 L known.mul-4.ensures.value in
-    (to_bits known.mul.result, to_bits known.mul-2.result, to_bits known.mul-3.result, to_bits known.mul-4.result, W1, W2, W3, A,
+    (to_bits known.mul.result, to_bits known.mul-2.result, to_bits known.mul-3.result, to_bits known.mul-4.result, W1.0, W2.0, W3.0, A, (W1.1, W2.1, W3.1),
      elim known.match-control.branch [
        | inl w ↦ subst₂ (λ c t. Ramp-words c known.args.input.now (to_bits known.mul-4.result) (to_bits known.mul.result) (to_bits known.mul-2.result) (to_bits known.mul-3.result) t q.down)
            (sym w.in-Position.is) (sym w.value-is) (refl, flip-is, known.to_bits.ensures.value, known.to_bits-2.ensures.value, refl, w.to_bits-in-Position.ensures.value, known.to_bits-3.ensures.value,
