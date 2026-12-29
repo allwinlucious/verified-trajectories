@@ -83,6 +83,15 @@ class FastChecker(unittest.TestCase):
         self.assertAlmostEqual(float(check_fast.turn((*PLAIN[:3], .5, 0.0, 0.0, 1.0, 1.0, INF), slow)), 1 - math.sqrt(.5))
         for more, counts in ((1, True), (4, False)):
             self.assertEqual(ends((*PLAIN[:3], .5 + more * 2.0 ** -52, 0.0, 0.0, 1.0, 1.0, INF), slow, True), counts)
+        small = (*PLAIN[:3], 2.0 ** -80 + 2.0 ** -132, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(1, 2 ** 80)), (F(1), F(-1, 2 ** 80))]
+        self.assertGreaterEqual(check_fast.turn(*small), F(1, 2 ** 81))
+        self.assertTrue(ends(*small, True))
+        # A miss of just three quarters of the row at a peak that no search finds, and a hair more.
+        w = 1 + F(1, 2 ** 70)
+        for more, counts in ((0, True), (F(1, 2 ** 200), False)):
+            time = (2 + w * w) / (w * (1 + F(6 + more, 2 ** 53)))
+            self.assertEqual(ends((*PLAIN[:3], 2.0, 0.0, 0.0, 2.0, 1.0, INF), [(w, F(1)), (time - 2 * w, F(0)), (w, F(-1))], True), counts)
+            self.assertEqual(ends((*PLAIN[:3], -2.0, 0.0, 0.0, 2.0, 1.0, INF), [(w, F(-1)), (time - 2 * w, F(0)), (w, F(1))], True), counts)
         self.assertEqual(check_fast.turn((*PLAIN[:3], 9.0, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(2)), (F(1), F(-2))]), 0)
 
     def test_the_joints_of_a_group_have_one_time(self):
@@ -345,6 +354,36 @@ class FastChecker(unittest.TestCase):
                 self.assertTrue(all(check_fast.reaches(x, up(time)) for x in asked))
                 with patch.object(check_fast, "paced", lambda *_: (9, [], -1.0)):
                     self.assertEqual(on_pace(None, asked, least, cycle, time, waits), ("refused", None))
+
+    def test_the_cycle_in_which_a_joint_just_arrives_counts(self):
+        x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertEqual(whole(0.0, .5, check_fast.rest_time([x] * 2))[0], 2)
+        self.assertEqual(whole(2.25, .5, check_fast.rest_time([x] * 2))[0], F(5, 2))
+        for way, v, a, j, time in ((1, 2, 1, INF, 2), (4, 2, 1, INF, 4), (2, 2, 1, 1, 4), (-6, 2, 1, 1, 6), (.25, 2, 1, 1, 2), (4, 1, 4, 1, 6)):
+            x = (*PLAIN[:3], float(way), 0.0, 0.0, float(v), float(a), float(j))
+            self.assertTrue(check_fast.reaches(x, time), x)
+            self.assertFalse(check_fast.reaches(x, F(time) - F(1, 10 ** 9)), x)
+        # It counts too where the joint arrives within three quarters of its errors.
+        near = (*PLAIN[:3], 1 + 2.0 ** -52, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertTrue(ends(near, [(F(1), F(1)), (F(1), F(-1))], True))
+        self.assertEqual(whole(0.0, .5, check_fast.rest_time([near] * 2))[0], 2)
+        # The speed at the end may be off as well.
+        both = (*PLAIN[:3], .25 + 6200 * 2.0 ** -54, 0.0, 0.0, 2.0, 1.0, 1.0)
+        e = F(1, 2 ** 45)
+        self.assertTrue(ends(both, [(F(1, 2) + e, F(1)), (F(1), F(-1)), (F(1, 2) - e, F(1))], True))
+        self.assertEqual(whole(0.0, .5, check_fast.rest_time([both] * 2))[0], 2)
+        # Nothing is added to the least time itself, not even the rounding to a float.
+        time = 2 - 6 * F(1, 2 ** 52) + F(1, 2 ** 98)
+        unit = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertTrue(ends(unit, [(time / 2, F(1)), (time / 2, F(-1))], True))
+        self.assertLessEqual(check_fast.rest_time([unit] * 2), time)
+        self.assertEqual(up(check_fast.rest_time([unit] * 2)), up(time))
+        self.assertGreater(F(float.fromhex("0x1.00000000047fdp+1")), check_fast.allowed(check_fast.rest_time([unit] * 2)))
+        self.assertLessEqual(check_fast.rest_time([(*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)] * 2), 2)
+        # And where the hair is many cycles long.
+        x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertLessEqual(whole(0.0, 2.0 ** -48, check_fast.rest_time([x] * 2))[0], 2)
+        self.assertGreater(whole(0.0, 2.0 ** -48, check_fast.rest_time([x] * 2))[0], 2 - F(1, 2 ** 48))
 
     def test_the_fixed_cases_want_the_end_of_the_cycle(self):
         for time, missed in ((4.5, False), (4.500000000000001, True)):

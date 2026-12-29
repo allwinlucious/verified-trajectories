@@ -16,15 +16,22 @@ pub trait Comes {
     type Answer;
     /// Every motion with which the joint may arrive first.
     type List;
-    fn list(&self, out: &mut Self::List);
+    /// What a joint has to be for its answers to make sense.
+    ghost known: { Self → Type 0 };
+    fn list(&self, out: &mut Self::List)
+        requires { known self.now };
     /// A motion that lands after `time`, if that is not one of the list.
-    fn lands(&self, time: f64) -> Option<Self::Answer>;
+    fn lands(&self, time: f64) -> Option<Self::Answer>
+        requires { known self.now × specs.Plain-Time time };
     /// One of the list, or next to one.
-    fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>;
+    fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>
+        requires { known self.now × specs.Plain-Time time };
     /// Whether the joint surely has no motion to its target in this time, by more than rounding.
-    fn never(&self, time: f64) -> bool;
+    fn never(&self, time: f64) -> bool
+        requires { known self.now × specs.Plain-Time time };
     /// The first time of the list well past `time`, if the joint surely cannot arrive before it, or `time`.
-    fn leaps(&self, time: f64, list: &Self::List) -> f64;
+    fn leaps(&self, time: f64, list: &Self::List) -> f64
+        requires { known self.now × specs.Plain-Time time };
     /// The least time of the list past `time`, infinity if there is none, and whether that motion ends near the target.
     fn next(&self, time: f64, list: &Self::List) -> (f64, bool);
 }
@@ -102,6 +109,7 @@ pub fn sooner(slow: f64) -> f64 {
 #[total]
 fn all_land<A: Comes>(all: &[A], waits: &[Pair], time: f64) -> bool
     requires { length waits.now ≡ length all.now }
+    requires known { specs.Each-is A-Comes.known all.now }
 {
     for i in 0..all.len() {
         let Some(own) = lasts(time, waits[i]) else {
@@ -120,6 +128,7 @@ fn all_land<A: Comes>(all: &[A], waits: &[Pair], time: f64) -> bool
 #[total]
 pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, until: f64, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)>
     requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) × (hard < length all.now) }
+    requires known { specs.Each-is A-Comes.known all.now }
 {
     let n = all.len();
     // The joints whose lists those are: only a joint that stops the others needs one, and two may stop each other in turn.
@@ -236,6 +245,7 @@ pub fn arrivals<level l, A: Checks>(
 ) -> Option<(f64, f64)>
     where l >= 1, logic l
     requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) × (hard < length all.now) }
+    requires known { specs.Each-is A-Comes.known all.now }
     requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
     ensures arrive {
         (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now
