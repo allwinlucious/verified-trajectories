@@ -5,10 +5,15 @@
 
 use motion::input::{Error, State};
 use motion::sample::{self, Trajectory, at, summed, toward, wellformed};
+use pairs::exact::Pair;
+use pairs::pair::above;
+use pairs::watched::{Watched, add, negative, sum_of};
 use ramps::input::finite;
 use ramps::fixed::{F, at_most, blank, limbs, set_constant, set_decode, set_difference, set_plus, set_sum, set_times};
 
-ghost { from reals.Rational.Rat use ◌-◌ as ◌⊟◌ };
+ghost { from Rattle.pairs.specs use Normal, Within, exact };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use 𝟘, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
 
 // The sign bit: a word below it is a number that is not negative.
@@ -16,6 +21,8 @@ const SIGN: u64 = 9223372036854775808;
 const ONE: u64 = 4607182418800017408;
 // The word of the largest number.
 const LARGEST: u64 = 9218868437227405311;
+// The word of 2^100.
+const TOP: u64 = 5057542381537067008;
 
 /// The way back into the limits, from the state p0, v0, a0. `formed` says which words are one.
 #[derive(Copy, Clone, Drop)]
@@ -102,6 +109,32 @@ pub fn start(out: &mut F, lead: &Lead, s0: &mut F, s1: &mut F, work: &mut u64)
     set_decode(s0, lead.d1, work);
     set_decode(s1, lead.d2, work);
     set_sum(out, s0, s1, work);
+}
+
+/// `start` as a pair of floats. `None` for words that are not numbers from 0 to 2^100.
+#[inline(always)]
+#[total]
+pub fn paired(lead: &Lead) -> Option<Watched>
+    ensures { Each result λ from. Within 101 from.at × (exact from.at ≡ specs.begins lead.now) × (from.sure ≡ true) }
+{
+    if lead.d1 > TOP || lead.d2 > TOP {
+        return None;
+    }
+    Some(sum_of(f64::from_bits(lead.d1), f64::from_bits(lead.d2), true))
+}
+
+/// The time `at` less `from`, where a pair of floats is that exactly.
+#[inline(always)]
+#[total]
+pub fn since(at: Pair, from: Watched) -> Option<Pair>
+    requires { Normal at × (𝟘 ≼ exact at) × Within 101 from.at }
+    ensures { Each result λ past. Normal past × (exact past ≡ exact at ⊟ exact from.at) }
+{
+    if above(at, f64::from_bits(TOP)) {
+        return None;
+    }
+    let past = add(Watched { at, sure: true }, negative(from));
+    if past.sure { Some(past.at) } else { None }
 }
 
 // The longer of two lengths.

@@ -7,6 +7,7 @@ ghost { from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable };
 ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt, Tried, Turned, UnderwayAt, ending, instant, on, sampling, snap, snapped, turning };
 ghost { from Rattle.motion.specs use tick };
 ghost { from Rattle.motion.specs.Quick use Timed };
+ghost { from Rattle.pairs.specs use exact };
 ghost { from reals.Rational.Rat use ℚ };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 
@@ -184,10 +185,10 @@ fn counted(ticks: u128) -> Option<Pair>
     Some(two_sum(high as u64 as f64 * WHOLE, low as f64 * TICK))
 }
 
-// The time on the clock as a pair of floats, once a cycle has passed.
+/// The time on the clock as a pair of floats, once a cycle has passed.
 #[inline(always)]
 #[total]
-fn paired(clock: &Clock, cycle: f64) -> Option<Pair>
+pub fn paired(clock: &Clock, cycle: f64) -> Option<Pair>
     requires { Regular cycle }
     ensures { Each result λ at. Since (on clock.now cycle) at }
 {
@@ -247,6 +248,19 @@ fn reading_shared(x: &Shared, at: Pair, whole: bool) -> Option<(State, bool, f64
     Some((found.state, found.ended, quick::jerk_of(x, found.turn)?))
 }
 
+/// What a loop reads at a time that is a pair of floats, with `whole` as for `sample`.
+#[inline(always)]
+#[total]
+pub fn reading_at(m: &Motion, at: Pair, whole: bool) -> Option<(State, bool, f64)>
+    requires { Since (exact at) at }
+    ensures { Each result λ out. Answers m.now (snap whole m.now (exact at)) out }
+{
+    match m {
+        Motion::Own(x) => own_reading(x, at, reach(at)?),
+        Motion::Shared(x) => reading_shared(x, at, whole),
+    }
+}
+
 /// What a loop reads at the time on the clock, from pairs of floats: what `sample`, `ended` and `jerk` give there. `None` where they have
 /// to find it.
 #[total]
@@ -254,11 +268,7 @@ pub fn reading(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(St
     requires { Regular cycle }
     ensures { Each result λ out. Answers m.now (instant whole m.now clock.now cycle) out }
 {
-    let at = paired(clock, cycle)?;
-    match m {
-        Motion::Own(x) => own_reading(x, at, reach(at)?),
-        Motion::Shared(x) => reading_shared(x, at, whole),
-    }
+    reading_at(m, paired(clock, cycle)?, whole)
 }
 
 // The instant of a motion whose state a loop commands, as an enclosure. `None` where it is not known whether it is the end.
