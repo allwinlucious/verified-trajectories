@@ -15,7 +15,7 @@ from RattleFloats.Value use fl, IsFinite, signed, val
 from RattleTriples.Tests use T
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
 from Rattle.fast.specs.Lemmas.Floats use divided, eta, off, operand, plain, product, sizes, triangle, u
-from Rattle.motion.crate.needs use checked-unit_below-returns-goal, checked-over-returns-clause-full-goal, checked-over-returns-goal, checked-shrunk-returns-clause-jerk-goal, checked-shrunk-returns-clause-plain-goal
+from Rattle.motion.crate.needs use checked-unit_below-returns-goal, checked-over-returns-clause-full-goal, checked-over-returns-clause-half-goal, checked-over-returns-goal, checked-shrunk-returns-clause-jerk-goal, checked-shrunk-returns-clause-plain-goal
 from RattleFloats.Proofs.Fractions use //_same
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-of_bits
 from Rattle.motion.specs use Finite, infinity
@@ -34,7 +34,7 @@ from std.Bool use cond, false≢true
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
 
-one-unit : Halved (of_bits binary64 4607182418800017408) 0
+pub one-unit : Halved (of_bits binary64 4607182418800017408) 0
 one-unit = (omega, tt, (let is : val (of_bits binary64 4607182418800017408) ≡ 1 // 1 = unfold val computes in refl in lin is (reify atom) unfold follows in tt))
 
 small-unit : Halved (of_bits binary64 103582791429521408) 1000
@@ -91,11 +91,11 @@ divides (inf s) (inf t) r x-fits Y some is R = absurd Y.0
 divides (inf s) (nan _ _ _) r x-fits Y some is R = absurd Y.0
 divides (nan a b c) y r x-fits Y some is R = absurd (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R)
 
-nothing : nat 1 ≤ 𝟘 → ⊥
+pub nothing : nat 1 ≤ 𝟘 → ⊥
 nothing h = lin h (reify atom) unfold follows in tt
 
 -- One step of `over`: by 2⁻ᵏ,
-step-up : (k : ℕ) (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → Halved unit k
+pub step-up : (k : ℕ) (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → Halved unit k
     → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 unit) → IsFinite r → IsFinite x × (val r ≡ nat (2 ^ k) * val x)
 step-up k x unit r x-fits u-fits (_, U, back) is R =
     let some : ¬ (val unit ≡ 𝟘) = λ e. nothing (lin (back & multiple (nat (2 ^ k)) e) (reify atom) unfold follows in tt) in
@@ -257,6 +257,38 @@ checked-over-returns-clause-full known k halved X top =
         let whole : val x / val unit ≡ nat (2 ^ k) * scaled (nat (2 ^ k)) m z = same ∙ ap (λ y. nat (2 ^ k) * y) value in
         let R = (divided x unit (X, x-fits) (halved.1, u-fits) r is some (lin (ap abs whole & small) (reify atom) unfold follows in tt)).0.0 in
         (R, (step-up k x unit r x-fits u-fits halved is R).1 ∙ ap (λ y. nat (2 ^ k) * y) value)
+
+-- One by 2 and more does too.
+pub checked-over-returns-clause-half {𝓁} : checked-over-returns-clause-half-goal {𝓁}
+checked-over-returns-clause-half known X most U two =
+    let a = known.args in
+    let u-fits = known.ranges.unit.0 in
+    let one' : Small known.if-n-gt0.x = elim known.if-n-gt0.branch [
+        | inl w ↦ subst Small (sym w.x-is) (halved-on a.x a.unit w.div-x.result known.ranges.x.0 u-fits U two w.div-x.ensures.value (X, most))
+        | inr w ↦ subst Small (sym w.x-is) (X, most)
+      ] in
+    let two' : Small known.if-n-gt1.x = elim known.if-n-gt1.branch [
+        | inl w ↦ subst Small (sym w.x-is) (halved-on _ a.unit w.div-x-then-n-gt1.result known.ranges-if-n-gt0.x.0 u-fits U two w.div-x-then-n-gt1.ensures.value one')
+        | inr w ↦ subst Small (sym w.x-is) one'
+      ] in
+    elim known.if-n-gt2.branch [
+      | inl w ↦ subst IsFinite (sym w.value-is) (halved-on _ a.unit w.div.result known.ranges-if-n-gt1.x.0 u-fits U two w.div.ensures.value two').0
+      | inr w ↦ subst IsFinite (sym w.value-is) two'.0
+    ]
+  where
+    Small : Float → Type 0
+    Small r = IsFinite r × (abs (val r) ≤ nat (2 ^ 100))
+    halved-on : (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → IsFinite unit → val unit ≡ nat 2
+        → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 unit) → Small x → Small r
+    halved-on x unit r x-fits u-fits U two is (X, most) =
+        let some : ¬ (val unit ≡ 𝟘) = λ e. nothing (lin (two & e) (reify atom) unfold follows in tt) in
+        let same : val x / val unit ≡ (1 // 2) * val x =
+              lin (multiple (val x / val unit) two & multiple (1 // 2) (multiple (val x) (mul-inv (val unit) some))) (reify atom) unfold follows in tt in
+        let near = divided x unit (X, x-fits) (U, u-fits) r is some (lin (ap abs same & half-size (val x) & most & (sizes (val x)).2) (reify atom) unfold follows in tt) in
+        (near.0.0, elim (step-down x unit r x-fits u-fits U two is near.0.0).1 [
+          | inl e ↦ lin (ap abs e & half-size (val x) & most & (sizes (val x)).2) (reify atom) unfold follows in tt
+          | inr (_, less) ↦ lin less (reify atom) unfold follows in tt
+        ])
 
 -- ---- The limits in units
 

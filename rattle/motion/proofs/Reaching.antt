@@ -29,7 +29,7 @@ from native.Rat use mul_nonneg, mul-inv, stable, total
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
-from std.Bool use cond, false≢true
+from std.Bool use cond, false≢true, true≢false
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
@@ -49,7 +49,7 @@ from-zero r (R, fits) low = elim (zero_or_step binary64 0 _ (val_units binary64 
     nothing h = lin h (reify atom) unfold follows in tt
 
 -- The bounds of a rounded number from 0 on.
-near-up : (r : Float) (q : ℚ) → 𝟘 ≤ q → Rounds r q → (𝟘 ≤ val r) × (val r ≤ q + u * q + eta) × (q ≤ val r + u * q + eta)
+pub near-up : (r : Float) (q : ℚ) → 𝟘 ≤ q → Rounds r q → (𝟘 ≤ val r) × (val r ≤ q + u * q + eta) × (q ≤ val r + u * q + eta)
 near-up r q q0 (R, near) =
     let (hi, lo, _) = sizes (val r - q) in
     let is = plain q q0 in
@@ -125,7 +125,7 @@ lesser x y r is X Y = of (lt x y) refl
 not-inf : (x : Float) → T (F.fits binary64 x) → Limit x → to_bits x ≡ infinity → ⊥
 not-inf x fits X is = let ends = good-finite x X.0 fits in omega only (ends, is)
 
-square-nonneg : (x : ℚ) → 𝟘 ≤ x * x
+pub square-nonneg : (x : ℚ) → 𝟘 ≤ x * x
 square-nonneg x = elim (≤_dec 𝟘 x) [
     | inl up ↦ mul_nonneg _ _ up up
     | inr down ↦ let n : 𝟘 ≤ neg x = lin (total _ _ down) (reify atom) unfold follows in tt in lin (mul_nonneg _ _ n n) (reify atom) unfold follows in tt
@@ -215,19 +215,64 @@ checked-climb-returns k X Y J V T' =
       ])
     ]
 
+LOW : Float
+LOW = of_bits binary64 4517329193108106637
+
+HIGH : Float
+HIGH = of_bits binary64 4741671816366391295
+
+low-limit : Limit LOW
+unfolding LOW computes
+low-limit = (tt, unfold val computes in tt, unfold val computes in (λ h. h))
+
+high-limit : Limit HIGH
+unfolding HIGH
+high-limit = (tt, unfold val computes in tt, unfold val computes in (λ h. h))
+
+between : (x : Float) → lt x LOW ≡ false → lt x HIGH ≡ true → Limit x
+unfolding LOW HIGH
+between (fin s m e) over under =
+    let x = fin s m e in
+    let lo : val LOW ≤ val x = stable _ _ (λ no'. false≢true (sym over ∙ from-T _ ((lt_iff x LOW tt tt).1 no'))) in
+    let hi = (lt_iff x HIGH tt tt).0 (is-true under) in
+    (tt, lin (lo & low-limit.1) (reify atom) unfold follows in tt, lin (hi & total _ _ high-limit.2) (reify atom) unfold follows in tt)
+between (inf true) over under = absurd (true≢false over)
+between (inf false) over under = absurd (false≢true under)
+between (nan _ _ _) over under = absurd (false≢true under)
+
 pub checked-instead-returns {𝓁} : checked-instead-returns-goal {𝓁}
-checked-instead-returns k X R = elim X [
-    | inr is ↦ inl is
-    | inl L ↦ inr (L.0, of (lt k.args.x k.least.result) refl L.0)
-  ]
+unfolding LOW HIGH
+checked-instead-returns k X = of (lt k.args.x k.least.result) refl X
   where
-    of : (b : Bool) → lt k.args.x k.least.result ≡ b → IsFinite k.args.x → val k.least-2.result ≤ val k.args.x
-    of true h X' = lin (ap val (k.least-2.ensures.value ∙ ap (λ b. cond b k.args.x k.least.result) h)) (reify atom) unfold follows in tt
-    of false h X' =
-        let same = k.least-2.ensures.value ∙ ap (λ b. cond b k.args.x k.least.result) h in
-        let F' = subst IsFinite same R in
-        let more : val k.least.result ≤ val k.args.x = stable _ _ (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff _ _ X' F').1 no'))) in
-        lin (ap val same & more) (reify atom) unfold follows in tt
+    inner : Limit k.least.result
+    inner = subst Limit (sym k.least.ensures.value) (elim k.if-own-lt.branch [
+        | inl w ↦ pick (lt k.if-own-lt.value HIGH) (λ _. subst Limit (sym w.value-is) low-limit)
+        | inr w ↦ pick' (lt k.if-own-lt.value HIGH) refl (λ h. subst Limit (sym w.value-is) (between _ w.if-own-lt.is (subst (λ y. lt y HIGH ≡ true) w.value-is h)))
+      ])
+      where
+        pick : (b : Bool) → (b ≡ true → Limit k.if-own-lt.value) → Limit (cond b k.if-own-lt.value HIGH)
+        pick true f = f refl
+        pick false f = high-limit
+        pick' : (b : Bool) → lt k.if-own-lt.value HIGH ≡ b → (lt k.if-own-lt.value HIGH ≡ true → Limit k.if-own-lt.value) → Limit (cond b k.if-own-lt.value HIGH)
+        pick' true h f = f h
+        pick' false h f = high-limit
+    of : (b : Bool) → lt k.args.x k.least.result ≡ b → Allowed k.args.x → Limit k.least-2.result × Under k.args.x k.least-2.result
+    of true h (inl L) =
+        let same : k.least-2.result ≡ k.args.x = k.least-2.ensures.value ∙ ap (λ b. cond b k.args.x k.least.result) h in
+        (subst Limit (sym same) L, inr (L.0, lin (ap val same) (reify atom) unfold follows in tt))
+    of true h (inr e) = absurd (below-none k.least.result (subst (λ x. lt x k.least.result ≡ true) e h))
+      where
+        below-none : (y : Float) → lt (inf false) y ≡ true → ⊥
+        below-none (fin _ _ _) h = false≢true h
+        below-none (inf true) h = false≢true h
+        below-none (inf false) h = false≢true h
+        below-none (nan _ _ _) h = false≢true h
+    of false h allowed =
+        let same : k.least-2.result ≡ k.least.result = k.least-2.ensures.value ∙ ap (λ b. cond b k.args.x k.least.result) h in
+        (subst Limit (sym same) inner, elim allowed [
+          | inr e ↦ inl e
+          | inl L ↦ inr (L.0, lin (ap val same & stable (val k.least.result) (val k.args.x) (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff _ _ L.0 inner.0).1 no')))) (reify atom) unfold follows in tt)
+        ])
 
 SURE : Float
 SURE = of_bits binary64 4607182418804521008
@@ -311,7 +356,7 @@ greater x y r is = of (lt x y) refl
     of false h = inl (is ∙ ap (λ b. cond b y x) h)
 
 chosen : (x y ax ay r : Float) → Ordinary x → Ordinary y → ax ≡ with_sign false x → ay ≡ with_sign false y → r ≡ cond (lt ax ay) ay ax
-    → (s : ℚ) × ((s ≡ size (val x)) ⊎ (s ≡ size (val y))) × IsFinite r × (val r ≡ s) × (s ≤ nat (2 ^ 45))
+    → (s : ℚ) × ((s ≡ size (val x)) ⊎ (s ≡ size (val y))) × IsFinite r × (val r ≡ s) × (s ≤ nat (2 ^ 31))
 chosen x y ax ay r X Y x-is y-is r-is =
     let (Ax, ax-is) = size-of x ax X.0 x-is in
     let (Ay, ay-is) = size-of y ay Y.0 y-is in

@@ -6,9 +6,9 @@ use pairs::exact::Pair;
 use pairs::once::{size, smaller};
 
 use crate::level::{Row, Sums, View, view};
-use crate::near::{Found, fastest, list, right, span, summed, unbeaten};
+use crate::near::{Found, fastest, list, right_from, span, summed, unbeaten};
 use crate::one_answer::{guess, length};
-use crate::one_check::{LASTS, Limits, State, accept, bounded, faults, onward, stretch, turned};
+use crate::one_check::{LASTS, Limits, State, Stretch, accept, bounded, faults, onward, stretch, turned};
 use crate::plain::Joint;
 use crate::raise;
 use crate::why;
@@ -37,12 +37,15 @@ fn done<level l>(s: &Sums, v: &View, time: Pair, row: &Row, near: bool) -> Plan
     Plan { down: v.down, back: v.back, row: *row, time: smaller(span(s, v, time) / s.jerk, 7000.0), near, jerk: s.jerk }
 }
 
-/// The plan of a motion that the search found, if that answers.
+/// The plan of a motion that the search found, if that answers. `at` is the stretch of the request in the reading `seen`.
 #[inline(always)]
 #[total]
-fn answer<level l>(s: &Sums, x: &Found, near: bool) -> Option<Plan>
+fn answer<level l>(s: &Sums, x: &Found, seen: &View, at: &Stretch) -> Option<Plan>
     where l >= 1, logic l
-    requires { specs.Held s.now }
+    requires {
+        specs.Held s.now
+        × ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → at.now.why ≡ 0 → specs.Sees q seen.now × specs.Located q seen.now at.now)
+    }
     ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
 {
     let v = view(s, x.v.down);
@@ -51,7 +54,7 @@ fn answer<level l>(s: &Sums, x: &Found, near: bool) -> Option<Plan>
         return None;
     }
     let time = summed(&row);
-    if right(s, &v, time, &row) { Some(done(s, &v, time, &row, near)) } else { None }
+    if right_from(s, &v, time, &row, seen, at) { Some(done(s, &v, time, &row, at.near)) } else { None }
 }
 
 /// From rest to rest the level 0 is the first and does not reach the target. Then nothing may be missed, and this is the fastest motion.
@@ -87,12 +90,12 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     }
     let (v, at) = stretch(&s, false);
     if let Some(x) = fastest(&s, v, &at) {
-        if let Some(p) = answer(&s, &x, at.near) {
+        if let Some(p) = answer(&s, &x, &v, &at) {
             return Ok(p);
         }
     }
     if let Some(x) = list(&s) {
-        if let Some(p) = answer(&s, &x, at.near) {
+        if let Some(p) = answer(&s, &x, &v, &at) {
             return Ok(p);
         }
     }

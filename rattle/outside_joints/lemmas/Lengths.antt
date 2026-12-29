@@ -2,10 +2,10 @@
 from Prim.Native.Nat use suc
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.specs.Lemmas.Lists use alones-length, dealt-length
-from Rattle.joint_modes.specs.Lemmas.Speed use motions-length
-from Rattle.joint_modes.types use joints-Joint, motion-Motion as Main
+from Rattle.joint_modes.types use joints-Joint, joints-Plan as J-Plan, motion-Motion as Main
 from Rattle.outside.types use parts-Lead
-from Rattle.outside_joints.specs use Onward, Planned, Readies, Starts, joined, unled
+from Rattle.outside_joints.specs use Onward, Planned, Readies, Starts, Waited, joined, unled
+from Rattle.pairs.specs use Pair
 from Rattle.outside_joints.types use joints-Plan, line-Drawn
 from RattleGenerated.Prelude use List, Ok, Option, [], length, ℕ, ◌≡◌, ◌∷◌, ◌⊎◌
 from std.Logic use inl, inr
@@ -28,17 +28,32 @@ joined-length [] (l ∷ ls) h = absurd omega
 joined-length (m ∷ ms) [] h = absurd omega
 joined-length (m ∷ ms) (l ∷ ls) h = ap suc (joined-length ms ls omega)
 
-pub onward-length : (js : List joints-Joint) (ls : List parts-Lead) (pace : _) (p : ℕ × List Main) → Onward js ls pace (Ok p) → length p.1 ≡ length js
-onward-length js ls pace p (inl h) = motions-length js pace _ h.1
-onward-length js ls pace p (inr (_, (_, (own, alone, inl h)))) = ap length h.3.lower ∙ dealt-length js own (J.shares h.0) (alones-length js own alone)
-onward-length js ls pace p (inr (_, (_, (own, alone, inr h)))) = ap length h.7.lower ∙ dealt-length js own _ (alones-length js own alone)
+besides-length : (js : List joints-Joint) (ms : List Main) → J.Besides js ms → length ms ≡ length js
+besides-length [] [] h = refl
+besides-length [] (m ∷ ms) h = absurd h.lower
+besides-length (j ∷ js) [] h = absurd h.lower
+besides-length (j ∷ js) (m ∷ ms) h = ap suc (besides-length js ms h.1)
+
+pub motions-length : (js : List joints-Joint) (ws : List Pair) (pace : _) (p : J-Plan) → J.Motions-at js ws pace p → length p.motions ≡ length js
+motions-length js ws pace p (inl h) = alones-length js p.motions h.2
+motions-length js ws pace p (inr (own, h, _, inl (_, (line, _, (moved, _, _, is))))) = ap length is ∙ dealt-length js own (J.owns moved) (besides-length js own h)
+motions-length js ws pace p (inr (own, h, _, inr (_, (g, _, _, is)))) = ap length is ∙ dealt-length js own (J.shares g.motions) (besides-length js own h)
+
+pub onward-length : (js : List joints-Joint) (ls : List parts-Lead) (pace : _) (p : J-Plan) → Onward js ls pace (Ok p) → length p.motions ≡ length js
+onward-length js ls pace p h = motions-length js h.0 pace p h.2
+
+pub waited-length : (ls : List parts-Lead) (ws : List Pair) → Waited ls ws → length ws ≡ length ls
+waited-length [] [] h = refl
+waited-length [] (w ∷ ws) h = absurd h
+waited-length (l ∷ ls) [] h = absurd h
+waited-length (l ∷ ls) (w ∷ ws) h = ap suc (waited-length ls ws h.1)
 
 unled-length : (ms : List Main) → length (unled ms) ≡ length ms
 unled-length [] = refl
 unled-length (m ∷ ms) = ap suc (unled-length ms)
 
 pub planned-length : (js : List joints-Joint) (pace : _) (p : joints-Plan) → Planned js pace (Ok p) → length p.motions ≡ length js
-planned-length js pace p (inl (ms, h, is)) = ap length is.lower ∙ unled-length ms ∙ motions-length js pace _ h.0
+planned-length js pace p (inl (ms, h, is)) = ap length is.lower ∙ unled-length ms ∙ motions-length js _ pace _ h.0
 planned-length js pace p (inr (_, _, ((rs, ls, ms, ready, on, is), _))) =
     let n = readies-length js rs ls ready in
     ap length is.lower ∙ joined-length ms ls (onward-length rs ls pace _ on ∙ n.0 ∙ sym n.1) ∙ n.1

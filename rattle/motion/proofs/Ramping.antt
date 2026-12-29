@@ -1,0 +1,231 @@
+-- Motions without a jerk limit: the answer in words, back from its units.
+from RattleGenerated.Prelude use ThisTarget
+mod Ramping ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌≤◌ as ◌≤ℕ◌
+use Prim.Native.Nat as N
+from RattleFloats.Ieee use Float, binary64, canonicalize, inf, lt, of_bits, rounded
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.ErrorFree use Good, mul_good
+from RattleFloats.Proofs.Exact use fl_scaled
+from RattleFloats.Proofs.FloatOps use le_iff, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Value use fl, IsFinite, val
+from RattleGenerated.Prelude use Bool, Ok, false, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs use Is-time, Plain-Planned, Plain-Planned-raised
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.PlainClause use lasted, Words
+from Rattle.fast.specs.Lemmas.Floats use both, operand, plain, product, settled, sizes, wide
+from Rattle.fast.types use one_check-Limits, one_check-State, plain-Plan
+from Rattle.motion.crate.needs use
+    checked-sliding-slid-requires-clause-units-goal, checked-sliding-slid-then-a-lt-requires-clause-units-goal, checked-sliding-slid-then-v-ge-requires-clause-units-goal,
+    checked-plain-sliding-requires-clause-asks-goal, checked-velocity-sliding-requires-clause-asks-goal,
+    checked-paced-returns-goal, checked-told-returns-goal, checked-ramped-returns-goal, checked-ramps_in-returns-clause-found-goal, checked-ramps-returns-clause-found-goal
+from Rattle.motion.crate.proofs.Floats use word
+from Rattle.motion.crate.proofs.Places use is-exact, reads
+from Rattle.motion.crate.proofs.Sizing use halved-most, ok-injective, reads-request, reads-velocity, there
+from Rattle.motion.crate.proofs.Smoothing use brought-whole, product-word
+from Rattle.motion.crate.proofs.Units use one-unit
+from Rattle.motion.crate.proofs.Wider use from-T, is-true
+from Rattle.motion.specs use extended, flag, infinity, value, Limit as Word-limit
+from Rattle.motion.crate.proofs.Ruled use usual-limits
+from Rattle.motion.crate.proofs.Served use endless-not
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Seen use place, rate, speed, top, Halved, In-units, Reads, Said, scaled, Ramp-words, Told, Way, Words-plain
+from Rattle.motion.types use AccelerationLimit, JerkLimit, Position, SpeedLimit, Velocity
+from Rattle.pairs.specs use part, power, size
+from native.Rat use nat_mono, stable, total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+pub checked-paced-returns {𝓁} : checked-paced-returns-goal {𝓁}
+checked-paced-returns known r k units halved R =
+    let c = nat (2 ^ k) in
+    let M = known.sized.ensures.past R in
+    let (X, made) = known.over-2.ensures.value r units M in
+    let first = is-exact k c _ _ refl (known.over.ensures.value c (inl (k, halved, refl)) X).1 in
+    subst (λ z. Reads z known.sized.result) (ap (λ x. r * x) first ∙ ring (reify atom) (unfold alike in tt))
+      (reads made M R known.sized.ensures.faint (known.sized.ensures.clear R))
+
+pub checked-told-returns {𝓁} : checked-told-returns-goal {𝓁}
+checked-told-returns known r k units halved P V W =
+    let c = nat (2 ^ k) in
+    let (A, B) = known.placed_in-from.ensures.ends r units P in
+    let length : In-units known.args.by.length c = inl (k, halved, refl) in
+    let a = is-exact k c _ _ refl (known.over.ensures.value c length A).1 in
+    let b = is-exact k c _ _ refl (known.over-2.ensures.value c length B).1 in
+    let (first, way) = known.placed_in-from.ensures.way r units A B P in
+    (first, subst₂ (λ x y. Way x y (val known.placed_in-from.result.1 - val known.placed_in-from.result.0))
+        (ap (λ x. r * (r * x)) a ∙ ring (reify atom) (unfold alike in tt)) (ap (λ x. r * (r * x)) b ∙ ring (reify atom) (unfold alike in tt)) way,
+      known.paced.ensures.value r k units halved V, known.paced-2.ensures.value r k units halved W)
+
+-- What the planner says of its words and of the rate.
+pub Sound : plain-Plan → Type 0
+Sound q = Words q.ramps × (lasted q.ramps ≤ nat 7000) × Limit q.rate × Is-time q.ramps.time
+
+pub sound : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-raised s e l q → Sound q
+unfolding Sound
+sound s e l q (inl ((_, asks, ((keeps, _), _)), time, rate)) = (keeps.0, keeps.1, subst Limit (sym rate) asks.1.1, time)
+sound s e l q (inr (_, _, _, _, _, _, ((_, asks, ((keeps, _), _)), time, rate), _)) = (keeps.0, keeps.1, subst Limit (sym rate) asks.1.1, time)
+
+-- A time in units, as a word: exact in units of 2 s, and else as `product-word`.
+said : (r : ℚ) (x unit y : Float) → In-units unit r → T (F.fits binary64 x) → T (F.fits binary64 unit) → T (F.fits binary64 y) → IsFinite x → 𝟘 ≤ val x → val x ≤ nat 7000
+    → canonicalize y ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 unit) → Said (val unit) x (to_bits y)
+said r x unit y (inl (k, halved, _)) fx fu fy X x0 most is =
+    (product-word k x unit y fx fu fy halved X (lin (plain (val x) x0 & most) (reify atom) unfold follows in tt) is).2
+said r x unit y (inr (U, two, _)) fx fu fy X x0 most is =
+    let twice : val x * val unit ≡ nat (2 ^ 1) * val x = lin (multiple (val x) two) (reify atom) unfold follows in tt in
+    let small : abs (val x * val unit) ≤ nat (2 ^ 1020) =
+          lin (ap abs twice & plain (nat (2 ^ 1) * val x) (lin x0 (reify atom) unfold follows in tt) & most) (reify atom) unfold follows in tt in
+    let (good, value') = mul_good x unit (X, fx) (U, fu) small in
+    let same = settled y _ (is ∙ ap₂ (F.mul binary64) (operand x (X, fx)) (operand unit (U, fu))) good in
+    let Y : IsFinite y = subst IsFinite (sym same) good.0 in
+    let y-is : val y ≡ nat (2 ^ 1) * val x = ap val same ∙ value' ∙ ap (fl binary64) twice ∙ fl_scaled binary64 x fx X 1 in
+    let none : value (to_bits y) - val unit * val x ≡ 𝟘 = lin (word y (Y, fy) & y-is & multiple (val x) two) (reify atom) unfold follows in tt in
+    both _ _ (lin none (reify atom) unfold follows in tt) (lin none (reify atom) unfold follows in tt)
+
+-- The rate, which is a limit, back from its units.
+rate-word : (k : ℕ) (x unit y : Float) → Halved unit k → T (F.fits binary64 x) → T (F.fits binary64 unit) → T (F.fits binary64 y) → Limit x
+    → canonicalize y ≡ F.mul binary64 (rounded binary64 x) (rounded binary64 unit) → nat (2 ^ k) * value (to_bits y) ≡ val x
+rate-word k x unit y halved fx fu fy L is =
+    let x0 : 𝟘 ≤ val x = lin L.1 (reify atom) unfold follows in tt in
+    let (Y, y-is, _) = product-word k x unit y fx fu fy halved L.0 (lin (plain (val x) x0 & total _ _ L.2) (reify atom) unfold follows in tt) is in
+    let whole = brought-whole k x (val unit) halved.0 fx L.0 halved.2 (lin L.1 (reify atom) unfold follows in tt) in
+    lin (multiple (nat (2 ^ k)) (word y (Y, fy) ∙ y-is ∙ whole) & multiple (val x) halved.2) (reify atom) unfold follows in tt
+
+pub checked-ramped-returns {𝓁} : checked-ramped-returns-goal {𝓁}
+unfolding Sound
+checked-ramped-returns known r k s e l units halved planned =
+    let q = known.args.q.now in
+    let (((_, _, T1, T2, T3), t1, t2, t3), long, L, _) = sound s e l q planned in
+    let fu = known.ranges.by-time.0 in
+    let flip-is : known.if-down.flip ≡ flag q.down = elim known.if-down.branch [
+        | inl w ↦ w.flip-is ∙ ap flag (sym w.if-down.is)
+        | inr w ↦ w.flip-is ∙ ap flag (sym w.if-down.is)
+      ] in
+    let W1 = said r _ _ known.mul.result units known.ranges.q-ramps-t1.0 fu known.mul.range.0 T1 t1 (lin (long & t2 & t3) (reify atom) unfold follows in tt) known.mul.ensures.value in
+    let W2 = said r _ _ known.mul-2.result units known.ranges.q-ramps-t2.0 fu known.mul-2.range.0 T2 t2 (lin (long & t1 & t3) (reify atom) unfold follows in tt) known.mul-2.ensures.value in
+    let W3 = said r _ _ known.mul-3.result units known.ranges.q-ramps-t3.0 fu known.mul-3.range.0 T3 t3 (lin (long & t1 & t2) (reify atom) unfold follows in tt) known.mul-3.ensures.value in
+    let A = rate-word k _ _ known.mul-4.result halved known.ranges.q-rate.0 known.ranges.by-length.0 known.mul-4.range.0 L known.mul-4.ensures.value in
+    (to_bits known.mul.result, to_bits known.mul-2.result, to_bits known.mul-3.result, to_bits known.mul-4.result, W1, W2, W3, A,
+     elim known.match-control.branch [
+       | inl w ↦ subst₂ (λ c t. Ramp-words c known.args.input.now (to_bits known.mul-4.result) (to_bits known.mul.result) (to_bits known.mul-2.result) (to_bits known.mul-3.result) t q.down)
+           (sym w.in-Position.is) (sym w.value-is) (refl, flip-is, known.to_bits.ensures.value, known.to_bits-2.ensures.value, refl, w.to_bits-in-Position.ensures.value, known.to_bits-3.ensures.value,
+             known.to_bits-4.ensures.value, refl, known.to_bits-a.ensures.value, known.to_bits-5.ensures.value, known.to_bits-6.ensures.value, known.to_bits-7.ensures.value, refl, refl)
+       | inr w ↦ subst₂ (λ c t. Ramp-words c known.args.input.now (to_bits known.mul-4.result) (to_bits known.mul.result) (to_bits known.mul-2.result) (to_bits known.mul-3.result) t q.down)
+           (sym w.in-Velocity.is) (sym w.value-is) (refl, flip-is, known.to_bits.ensures.value, known.to_bits-2.ensures.value, w.to_bits-in-Velocity.ensures.value, refl, known.to_bits-3.ensures.value,
+             known.to_bits-4.ensures.value, known.to_bits-a.ensures.value, refl, known.to_bits-5.ensures.value, known.to_bits-6.ensures.value, known.to_bits-7.ensures.value, refl, refl)
+     ])
+
+-- The start, and the limits that count for it.
+asked-plain : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-raised s e l q → IsFinite s.v × Limit l.v_max × (l.j_max ≡ inf false)
+asked-plain s e l q (inl ((_, asks, _), _, _)) = (asks.0.1, asks.1.0, asks.1.2)
+asked-plain s e l q (inr (_, _, ((_, asks, _), _, _), _, _, _, _, _)) = (asks.0.1, asks.1.0, asks.1.2)
+
+pub checked-ramps_in-returns-clause-found {𝓁} : checked-ramps_in-returns-clause-found-goal {𝓁}
+unfolding Sound
+checked-ramps_in-returns-clause-found known r k o units halved is =
+    let q = known.in_ok-q.field-0 in
+    let planned = known.plan_raised-q.ensures.answers q known.in_ok-q.is in
+    let (((_, _, T1, T2, T3), t1, t2, t3), long, _, _) = sound _ _ _ q planned in
+    let time = val known.args.by.time in
+    let last0 : 𝟘 ≤ lasted q.ramps = lin (t1 & t2 & t3) (reify atom) unfold follows in tt in
+    let short : time * lasted q.ramps ≤ nat 7000 = elim units [
+        | inl (j, u, _) ↦ lin (halved-most _ j u ✕ last0 & long) (reify atom) unfold follows in tt
+        | inr (U, two, _) ↦ elim known.not-then-time-gt.branch [
+          | inl w ↦ absurd (false≢true (sym w.if-time-gt.is ∙ from-T _ ((lt_iff (of_bits binary64 4607182418800017408) known.args.by.time tt U).1 (lin (two & one-is) (reify atom) unfold follows in tt))))
+          | inr w ↦
+            let it = w.in_time.ensures.value w.if-not-in_time.is in
+            let f = known.ranges-value-field-0 in
+            lin (it & word _ (T1, f.q-ramps-t1.0) & word _ (T2, f.q-ramps-t2.0) & word _ (T3, f.q-ramps-t3.0) & multiple (lasted q.ramps) two) (reify atom) unfold follows in tt
+        ]
+      ] in
+    subst (λ (o : _). (q : plain-Plan) × (o.1 ≡ q.ramps.time) × Plain-Planned-raised known.args.start.now known.args.target.now known.args.limits.now q
+              × (time * lasted q.ramps ≤ nat 7000) × Words-plain known.args.input.now time (nat (2 ^ k)) q o.0) (ok-injective _ _ _ refl is)
+      (q, refl, planned, short, known.ramped.ensures.value r k _ _ _ units halved planned)
+  where
+    one-is : val (of_bits binary64 4607182418800017408) ≡ 1 // 1
+    one-is = unfold val computes in refl
+
+pub checked-ramps-returns-clause-found {𝓁} : checked-ramps-returns-clause-found-goal {𝓁}
+checked-ramps-returns-clause-found known r k o units halved is = elim known.after-match-ramps_in.branch [
+    | inr w ↦
+      let (q, time, planned, short, words) = known.ramps_in.ensures.found r k o units halved (sym w.value-is ∙ is) in
+      (q, time, (known.args.limits.now, inl refl, planned, short, words))
+    | inl w ↦
+      let (q, time, planned, short, words) = w.ramps_in-then-ramps_in-eq3.ensures.found r k o units halved (sym w.value-is ∙ is) in
+      let (j-is, v-is, a-is) = w.wider-more.ensures.others in
+      let (V, L, J) = asked-plain _ _ _ q planned in
+      let (speed, same) = w.wider-more.ensures.free V L (sym j-is ∙ J) in
+      let e = ap val same in
+      (q, time, (w.wider-more.result, inr (known.requires.rules, speed, (lin e (reify atom) unfold follows in tt, inl e), j-is, v-is, a-is), planned, short, words))
+  ]
+
+-- ---- The units that the program tries
+
+pub checked-sliding-slid-requires-clause-units {𝓁} : checked-sliding-slid-requires-clause-units-goal {𝓁}
+checked-sliding-slid-requires-clause-units known =
+    let (_, _, L, _) = known.requires.asks in
+    let (k, halved) : (k : ℕ) × Halved known.after-match-brief.by-time k = elim known.after-match-brief.branch [
+        | inl w ↦ subst (λ t. (k : ℕ) × Halved t k) (sym w.by-time-is) w.unit_below-time.ensures.value
+        | inr w ↦ (0, subst (λ t. Halved t 0) (sym w.by-time-is) one-unit)
+      ] in
+    let k1 = nat_mono 1 (2 ^ k) (pow_pos k) in
+    (nat (2 ^ k), 0, (inl (k, halved, refl), one-unit, lin L.2 (reify atom) unfold follows in tt, λ _. inl (lin k1 (reify atom) unfold follows in tt)))
+
+two-unit : In-units (of_bits binary64 4611686018427387904) (1 // 2)
+two-unit = inr (tt, (unfold val computes in refl), refl)
+
+half-unit : Halved (of_bits binary64 4602678819172646912) 1
+half-unit = (omega, tt, (let is : val (of_bits binary64 4602678819172646912) ≡ 1 // 2 = unfold val computes in refl in lin is (reify atom) unfold follows in tt))
+
+pub checked-sliding-slid-then-a-lt-requires-clause-units {𝓁} : checked-sliding-slid-then-a-lt-requires-clause-units-goal {𝓁}
+checked-sliding-slid-then-a-lt-requires-clause-units known =
+    let (_, _, L, _) = known.requires.asks in
+    let less = (lt_iff known.args.a (of_bits binary64 4737168216739020800) L.0 tt).0 (is-true known.if-a-lt.is) in
+    (1 // 2, 1, (two-unit, half-unit, lin (less & bound) (reify atom) unfold follows in tt, λ _. inl (lin tt (reify atom) unfold follows in tt)))
+  where
+    bound : val (of_bits binary64 4737168216739020800) ≡ nat 500000000
+    bound = unfold val computes in refl
+
+pub checked-sliding-slid-then-v-ge-requires-clause-units {𝓁} : checked-sliding-slid-then-v-ge-requires-clause-units-goal {𝓁}
+checked-sliding-slid-then-v-ge-requires-clause-units known =
+    let (_, _, L, _) = known.requires.asks in
+    (1 // 2, 0, (two-unit, one-unit, lin L.2 (reify atom) unfold follows in tt,
+     λ V. inr (let more = (le_iff (of_bits binary64 4521832792735477133) known.args.v tt V).0 (is-true known.if-v-ge.is) in
+       lin (more & bound) (reify atom) unfold follows in tt)))
+  where
+    bound : nat 2 * (4722366482869645 // (2 ^ 72)) ≤ val (of_bits binary64 4521832792735477133)
+    bound = unfold val computes in tt
+
+pub checked-plain-sliding-requires-clause-asks {𝓁} : checked-plain-sliding-requires-clause-asks-goal {𝓁}
+checked-plain-sliding-requires-clause-asks known =
+    let i = known.args.input.now in
+    let R = known.ranges in
+    let (control, none, thawed) = known.requires.asked in
+    let (V, A, _, _) = reads-request i known.requires.rules control thawed (R.input-current-p.0, R.input-target-p.0, R.input-limits-v_max.0, R.input-limits-a_max.0) in
+    let some : to_bits i.limits.a_max ≢ infinity = λ e. elim (which (extended i)) [
+        | inl open' ↦ known.requires.bounded open' e
+        | inr usual' ↦
+          let L = (usual-limits i.control _ _ _ usual' (known.requires.rules SpeedLimit) (known.requires.rules AccelerationLimit) (known.requires.rules JerkLimit)).1 in
+          endless-not (subst Word-limit e L)
+      ] in
+    (subst (λ c. (i.current.p ≡ place c i.current) × (i.target.p ≡ place c i.target) × (i.current.v ≡ speed c i.current) × (i.target.v ≡ speed c i.target)
+         × (i.limits.v_max ≡ top c i.limits) × (i.limits.a_max ≡ rate c i.limits)) (sym control) (refl, refl, refl, refl, refl, refl), V, there _ A some, λ _. none)
+
+pub checked-velocity-sliding-requires-clause-asks {𝓁} : checked-velocity-sliding-requires-clause-asks-goal {𝓁}
+checked-velocity-sliding-requires-clause-asks known =
+    let i = known.args.input.now in
+    let (control, some, thawed) = known.requires.asked in
+    let (A, J) = reads-velocity i known.requires.rules control thawed known.ranges.input-limits-a_max.0 known.ranges.input-limits-j_max.0 in
+    (subst (λ c. (i.current.v ≡ place c i.current) × (i.target.v ≡ place c i.target) × (i.current.a ≡ speed c i.current) × (i.target.a ≡ speed c i.target)
+         × (i.limits.a_max ≡ top c i.limits) × (i.limits.j_max ≡ rate c i.limits)) (sym control) (refl, refl, refl, refl, refl, refl), A, there _ J some,
+     λ e. absurd (apart (sym control ∙ e)))
+  where
+    apart : Velocity ≡ Position → ⊥
+    apart e = subst (λ c. elim c [ Position ↦ ⊥ | Velocity ↦ ⊤ ]) e tt

@@ -3,16 +3,16 @@ from RattleGenerated.Prelude use ThisTarget
 mod Places ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
-from RattleFloats.Ieee use Float, binary64, eq, lt, of_bits
+from RattleFloats.Ieee use Float, binary64, canonicalize, eq, fin, inf, lt, nan, of_bits, rounded
 use RattleFloats.Ieee as F
 from RattleFloats.Proofs.Compare use eq_iff
-from RattleFloats.Proofs.ErrorFree use Good
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite, Good
 from RattleFloats.Proofs.FloatOps use lt_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use fl, IsFinite, val
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
 from Rattle.fast.specs.Lemmas.Floats use both, plain, product, sizes, triangle, u
-from Rattle.motion.crate.needs use checked-placed_in-returns-clause-way-goal, checked-seen-returns-goal
+from Rattle.motion.crate.needs use checked-placed_in-returns-clause-way-goal, checked-placed_in-returns-clause-ends-goal, checked-seen-returns-goal
 from Rattle.motion.crate.proofs.Seen use LEAST, least, less_by, near_by, no-more, none
 from Rattle.motion.crate.proofs.Wider use is-true
 from Rattle.motion.specs.Seen use Clear, Exactly-or-tiny, Halved, In-units, Dropped, Placed-at, Read-in, Reads, scaled, Way
@@ -128,7 +128,7 @@ small-unit {unit} (inr (U, two, _)) low =
       | inr h ↦ (let l = total _ _ ((lt_iff unit _ U tt).0 (is-true h)) in let it : nat 2 ≤ nat 1 = lin (l & two & one-is) (reify atom) unfold follows in tt in it)
     ]) (reify atom) unfold follows in tt))
 
-is-exact : (k : ℕ) (r z : ℚ) (y : Float) → r ≡ nat (2 ^ k) → Exactly-or-tiny r z y → val y ≡ z
+pub is-exact : (k : ℕ) (r z : ℚ) (y : Float) → r ≡ nat (2 ^ k) → Exactly-or-tiny r z y → val y ≡ z
 is-exact k r z y r-is (inl e) = e
 is-exact k r z y r-is (inr (half, _, _)) =
     absurd (no-less (lin (nat_mono 1 (2 ^ k) (pow_pos k) & r-is & half) (reify atom) unfold follows in tt))
@@ -215,3 +215,43 @@ checked-seen-returns k r units P Q S E =
     cubed z = ring (reify atom) (unfold alike in tt)
     squared : (z : ℚ) → r * (r * z) ≡ r * r * z
     squared z = ring (reify atom) (unfold alike in tt)
+
+no-less-inf : (x : Float) (t : Bool) → IsFinite (F.sub binary64 x (inf t)) → ⊥
+no-less-inf (fin _ _ _) true h = h
+no-less-inf (fin _ _ _) false h = h
+no-less-inf (inf true) true h = h
+no-less-inf (inf true) false h = h
+no-less-inf (inf false) true h = h
+no-less-inf (inf false) false h = h
+no-less-inf (nan _ _ _) true h = h
+no-less-inf (nan _ _ _) false h = h
+
+no-less-nan : (x : Float) → IsFinite (F.sub binary64 x F.canonical_nan) → ⊥
+no-less-nan (fin _ _ _) h = h
+no-less-nan (inf _) h = h
+no-less-nan (nan _ _ _) h = h
+
+inf-less : (s : Bool) (y : Float) → IsFinite (F.sub binary64 (inf s) y) → ⊥
+inf-less s (fin _ _ _) h = h
+inf-less s (inf t) h = no-less-inf (inf s) t h
+inf-less s (nan _ _ _) h = h
+
+-- A difference is a number only of two numbers.
+parts : (x y r : Float) → canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r → IsFinite x × IsFinite y
+parts (fin _ _ _) (fin _ _ _) r is R = (tt, tt)
+parts (fin s m e) (inf t) r is R = absurd (no-less-inf _ t (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R))
+parts (fin s m e) (nan a b c) r is R = absurd (no-less-nan _ (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R))
+parts (inf s) y r is R = absurd (inf-less s _ (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R))
+parts (nan a b c) y r is R = absurd (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R)
+
+pub checked-placed_in-returns-clause-ends {𝓁} : checked-placed_in-returns-clause-ends-goal {𝓁}
+checked-placed_in-returns-clause-ends k r units R = elim k.after-if-unit-eq.branch [
+    | inl w ↦
+      let P = small-finite' k.over.result (subst (λ z. lt z HUGE ≡ true) w.abs.ensures.value w.if-abs-lt.is) in
+      let Q = small-finite' k.over-2.result (subst (λ z. lt z HUGE ≡ true) w.abs-then-abs-lt.ensures.value w.if-abs-lt-then-abs-lt.is) in
+      ((k.over.ensures.value r units P).0, (k.over-2.ensures.value r units Q).0)
+    | inr w ↦
+      let M = w.sized.ensures.past (subst (λ v. IsFinite v.1) w.value-is R) in
+      let (D, _) = w.over-else-unit-lt.ensures.value r units M in
+      let (B, A) = parts _ _ _ w.sub-else-unit-lt.ensures.value D in (A, B)
+  ]
