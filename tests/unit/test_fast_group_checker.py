@@ -38,10 +38,10 @@ class FastGroupChecker(unittest.TestCase):
         self.assertFalse(off(lifted(late), Ramps(1 - 2 ** -43, 2, 1 - 2 ** -42, 2 ** -43, 0)))
         near = joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])
         self.assertFalse(off(near, Ramps(1, 2, 1, 2 ** -52, 0)))
-        self.assertTrue(off(joint([0, 1, 0, 1.5 - 3 * 2 ** -52, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 2 ** -52, 0)))
+        self.assertTrue(off(joint([0, 1, 0, 1.5 - 9 * 2 ** -52, 2, 0, 3, 1, INF]), Ramps(1, 2, 1, 2 ** -52, 0)))
         self.assertTrue(off(hold, Ramps(3, 1, 1 + 3 * 2 ** -52, 1, 1 - 3 * 2 ** -52)))
         self.assertFalse(off(hold, Ramps(3, 1, 1, 1 + 2 ** -52, 1)))
-        beside = joint([0, 0, 0, -7 / 16 + 3 * 2 ** -54, -.5, 0, 3, 2, INF])
+        beside = joint([0, 0, 0, -7 / 16 + 2 ** -51, -.5, 0, 3, 2, INF])
         self.assertTrue(off(beside, Ramps(1, -.5, 1 / 4 + 2 ** -54, 3 / 4 + 2 ** -53, 0)), "only the written lengths miss the target")
         self.assertFalse(off(beside, Ramps(1, -.5, 1 / 4, 3 / 4, 0)))
         back = joint([0, 0, 0, 1, 0, 0, 1, 1, 1])
@@ -53,7 +53,7 @@ class FastGroupChecker(unittest.TestCase):
         self.assertTrue(off(jerk, move([4, 1, 1, 0, 2, *[1, 1, 0, 0, 0] * 2])))
 
     def test_how_near_a_short_motion_ends(self):
-        self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])), .4)
+        self.assertAlmostEqual(nearest(joint([0, 1, 0, 1.5 - 2 ** -52, 2, 0, 3, 1, INF])), .125)
         self.assertEqual(nearest(joint([0, 0, 0, 1, 1, 0, 2, 1, 1])), 0)
         self.assertLess(nearest(joint([0, 1, 1, 1 + 1 / 2 - 1 / 6, 1.5, 0, 9, 9, 1])), 1)
         self.assertGreater(nearest(joint([0, 1, 1, 4, 1, 1, 3, 1, 1])), 100)

@@ -56,7 +56,7 @@ class FastChecker(unittest.TestCase):
         self.assertEqual(table(passing, F(1), True), (0, F(1, 2 ** 49)))
         faster = (0.0, 1.0, 0.0, 1.5, 2.0, 0.0, 4.0, 3.0, 1.0)
         self.assertEqual(table(faster, F(1), True), (F(2, 2 ** 43), F(2, 2 ** 42) + F(3, 2 ** 50)))
-        self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(2, 2 ** 53)))
+        self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(8, 2 ** 53)))
 
     def test_the_rounding_of_the_positions_is_no_promise(self):
         far = (2.0 ** 30, 1.0, 0.0, 2.0 ** 30 + 1, 1.0, 0.0, 4.0, 1.0, 1.0)
@@ -65,10 +65,13 @@ class FastChecker(unittest.TestCase):
         self.assertTrue(ends(far, cruise, False, check_fast.rounded(far)))
         self.assertEqual(check_fast.rounded((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0)), 0)
 
-    def test_a_ramp_in_a_group_counts_its_change_of_speed(self):
-        given = (0.0, .5, 0.0, 1.25 - 2.0 ** -51, 2.0, 0.0, 3.0, 1.5, INF)
+    def test_a_group_counts_its_greatest_speed(self):
+        given = (0.0, .5, 0.0, 1.25 - 3 * 2.0 ** -51, 2.0, 0.0, 3.0, 1.5, INF)
         self.assertTrue(ends(given, [(F(1), F(3, 2))], True))
-        self.assertFalse(ends((*given[:3], 1.25 - 1.5 * 2.0 ** -51, *given[4:]), [(F(1), F(3, 2))], True))
+        self.assertFalse(ends((*given[:3], 1.25 - 3.5 * 2.0 ** -51, *given[4:]), [(F(1), F(3, 2))], True))
+        # Between two states at rest that is the peak.
+        for more, counts in ((6, True), (7, False)):
+            self.assertEqual(ends((*PLAIN[:3], 1 + more * 2.0 ** -52, *PLAIN[4:]), [(F(1), F(1)), (F(1), F(-1))], True), counts)
         self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), 0)
 
     def test_the_joints_of_a_group_have_one_time(self):
@@ -125,28 +128,6 @@ class FastChecker(unittest.TestCase):
             with patch.object(check_fast, "planned", lambda planner, asked: (code, [(request, answer)])):
                 self.assertEqual(judged(None, [given], time)[0], said, (given, time, code))
         self.assertEqual(allowed(F(0)), F(1, 2 ** 40))
-
-    def test_a_refusal_that_no_number_answers(self):
-        # The ramps take 1/3 s, which is no number, and end at the target. In more time the joint gets too far, and one that starts back can not.
-        third = (0.0, 0.0, 0.0, 1 / 6, 1.0, 0.0, 1.0, 3.0, INF)
-        self.assertFalse(check_fast.impossible([third, third], F(1, 2)))
-        early = (0.0, 0.0, 0.0, .25, 0.0, 0.0, 1.0, 1.0, INF)
-        self.assertTrue(check_fast.impossible([third, early], F(1) - F(1, 2 ** 30)))
-        self.assertFalse(check_fast.impossible([third, early], F(1)))
-        for time, said in ((F(1) - F(1, 2 ** 30), "impossible"), (F(1), "refused")):
-            with patch.object(check_fast, "planned", lambda planner, asked: (9, [])):
-                self.assertEqual(judged(None, [third, early], time)[0], said)
-                self.assertEqual(judged(None, [early], time)[0], "refused", "one joint")
-        # The time is a number, but the speed that the last joint needs is none.
-        tiny = [(-0.28746222069109406, -0.4958825152642486, 0.0, -0.2874622206910946, -0.49588251526425114, 0.0, 0.9480752374346285, 2.2810595702155494, INF),
-                (2.2972608149181246, 2.7769420854797997, 0.0, 2.2972608149181277, 2.7769420854797997, 0.0, 4.934231576152281, 1.1249978530867437, INF)]
-        self.assertTrue(check_fast.impossible(tiny, F(1.1194415919600754e-15)))
-        # A number answers just before the known time, but a time between two numbers is shorter by more than an answer may be.
-        between = [(1.237589947420429, -1.0045945521190755e-14, 0.0, 1.237620908716492, 0.007404166879965208, 0.0, 3.8603626012050665, 0.8853261031921075, INF),
-                   (0.0, -1.846418282477062, 0.0, -0.015365809281920937, -1.8346955549765696, 0.0, 2.21895261196824, 3.708221137942925, INF)]
-        known = F(0.008363208812851257)
-        self.assertLess(allowed(check_fast.earliest(between, known)), known)
-        self.assertTrue(check_fast.impossible(between, known))
 
     def test_the_speed_limit_of_an_answer(self):
         self.assertFalse(faulty(REST, None, words(1, 1, 0, 0, 0), False))

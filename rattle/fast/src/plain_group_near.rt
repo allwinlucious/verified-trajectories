@@ -4,7 +4,7 @@
 //! errors of the table is shorter than an answer, proved, and the times at which a joint may arrive first.
 
 use pairs::exact::{Pair, two_sum};
-use pairs::once::{by, double, fused, larger, minus, opposite, plus as sum, size, smaller, times};
+use pairs::once::{by, double, fused, larger, minus, opposite, size, smaller, times};
 use pairs::pair::{above, below, exactly, subtract};
 
 use crate::plain::MOST;
@@ -20,8 +20,7 @@ use crate::search::Comes;
 pub struct Course {
     /// Four times how far the target is past the end of the one ramp, times the acceleration.
     pub past: Pair,
-    /// The speed at the start, and the higher and the lower of those at both ends.
-    pub start: f64,
+    /// The higher and the lower speed of those at both ends.
     pub top: f64,
     pub low: f64,
 }
@@ -29,11 +28,11 @@ pub struct Course {
 /// The speeds that the table's row counts for a joint that goes over the speed `w`.
 #[inline(always)]
 #[total]
-fn counted(p: &Plain, c: &Course, w: f64) -> f64
-    requires { specs.Sane p.now × specs.Plain-Fronts p.now c.now × specs.Plain-Speed p.now w }
-    ensures counts { specs.Plain-Counts p.now c.now w result }
+fn counted(p: &Plain, w: f64) -> f64
+    requires { specs.Sane p.now × specs.Plain-Speed p.now w }
+    ensures counts { specs.Plain-Counts p.now w result }
 {
-    sum(double(size(minus(w, c.start))), sum(size(p.v0), size(p.vf)))
+    double(double(double(larger(size(w), larger(size(p.v0), size(p.vf))))))
 }
 
 /// More than four times what a motion of the time `far` within three quarters of the row may miss. All times the acceleration.
@@ -59,7 +58,7 @@ fn short(p: &Plain, c: &Course, extra: Pair, far: f64) -> bool
     let hair = hair(p, far, scale);
     let peak = smaller(fused(0.5, extra.high, c.top), p.top);
     let level = times(extra, double(double(c.low)));
-    above(subtract(c.past, way), missed(counted(p, c, peak), far, hair)) && above(subtract(c.past, level), missed(counted(p, c, c.low), far, hair))
+    above(subtract(c.past, way), missed(counted(p, peak), far, hair)) && above(subtract(c.past, level), missed(counted(p, c.low), far, hair))
 }
 
 /// What a time leaves beside the one ramp, by the acceleration, or 0 before that ramp is over, where there is no motion yet.
@@ -102,7 +101,7 @@ pub fn shut<level l>(p: &Plain, from: Pair, to: Pair) -> bool
     // The other direction is that of a gap, or of a target before the end of the ramp. Either may be asked.
     let over = (first.high - 2.0 * (p.top - high)).max(0.0);
     let up = past.high >= first.high * (first.high + 4.0 * high) - over * over;
-    let c = if up { Course { past, start: p.v0, top: high, low } } else { Course { past: opposite(past), start: -p.v0, top: -low, low: -high } };
+    let c = if up { Course { past, top: high, low } } else { Course { past: opposite(past), top: -low, low: -high } };
     short(p, &c, first, whole(p, from, ramp)) && short(p, &c, kept(last), far)
 }
 
@@ -223,49 +222,56 @@ fn one(x: f64) -> Pair {
 /// The two times, by the acceleration, at which the way over a peak is as long as that to the target, if a motion may miss `part` of the row.
 /// With s = 1 the peak is above the speeds at the ends, with s = -1 below them.
 fn crossings(p: &Plain, s: f64, part: f64) -> (Pair, Pair) {
-    let unit = part * 1.1102230246251565e-16;
+    let unit = part * 8.881784197001252e-16;
     let (u, w) = (s * p.v0, s * p.vf);
     let (low, high) = (u.min(w), u.max(w));
+    let fast = high.max(-low);
     let ramp = joined(high, -low);
-    let ends = p.v0.abs() + p.vf.abs();
     let past = added(scaled(p.ad, 4.0 * s), scaled(product(ramp, joined(u, w)), -2.0));
-    // With g the time beside the ramp: g (g + 4 high) + 4 unit (ends + turn + g) (ramp + g) = past, where turn is twice the change over the peak at g = 0.
-    let turn = 2.0 * (high - u);
-    let a = joined(1.0, 4.0 * unit);
-    let half = added(one(2.0 * high), one(2.0 * unit * (ends + turn + ramp.high)));
-    let c = added(past, one(-4.0 * unit * (ends + turn) * ramp.high));
-    let square = added(product(half, half), product(a, c));
-    if !(square.high >= 0.0) {
-        return (NONE, NONE);
-    }
-    let r = root(square);
-    let (first, second) = if half.high > 0.0 {
-        let sum = added(half, r);
-        (quotient(scaled(sum, -1.0), a), quotient(c, sum))
-    } else {
-        let sum = added(r, scaled(half, -1.0));
-        (if sum.high > 0.0 { quotient(scaled(c, -1.0), sum) } else { NONE }, quotient(sum, a))
-    };
+    // The greatest speed is that of an end, or that of the peak once this is faster.
+    let slow = roots(&past, &ramp, high, unit, fast, 0.0);
+    let quick = roots(&past, &ramp, high, unit, high, 0.5);
+    let turned = 2.0 * (fast - high);
+    let first = if slow.0.high <= turned { slow.0 } else { quick.0 };
+    let second = if slow.1.high <= turned { slow.1 } else { quick.1 };
     let left = joined(p.top, -high);
-    if second.high > 2.0 * left.high {
-        // At the limit: 4 (g top - left^2) + 4 unit (ends + 2 (top - u)) (ramp + g) = past.
-        let row = unit * (ends + 2.0 * (p.top - u));
+    if (second.high > 2.0 * left.high) & (second.high < f64::INFINITY) {
+        // At the limit: 4 (g top - left^2) + 4 unit top (ramp + g) = past.
+        let row = unit * p.top;
         let way = added(added(scaled(past, 0.25), product(left, left)), scaled(ramp, -row));
         return (added(first, ramp), added(quotient(way, joined(p.top, row)), ramp));
     }
     (added(first, ramp), added(second, ramp))
 }
 
+/// The two solutions, the smaller first, of g (g + 4 high) + 4 unit (speed + more g) (ramp + g) = past, with g the time beside the ramp.
+fn roots(past: &Pair, ramp: &Pair, high: f64, unit: f64, speed: f64, more: f64) -> (Pair, Pair) {
+    let a = joined(1.0, 4.0 * unit * more);
+    let half = added(one(2.0 * high), one(2.0 * unit * (speed + more * ramp.high)));
+    let c = added(*past, one(-4.0 * unit * speed * ramp.high));
+    let square = added(product(half, half), product(a, c));
+    if !(square.high >= 0.0) {
+        return (NONE, NONE);
+    }
+    let r = root(square);
+    if half.high > 0.0 {
+        let sum = added(half, r);
+        (quotient(scaled(sum, -1.0), a), quotient(c, sum))
+    } else {
+        let sum = added(r, scaled(half, -1.0));
+        (if sum.high > 0.0 { quotient(scaled(c, -1.0), sum) } else { NONE }, quotient(sum, a))
+    }
+}
+
 /// The time, by the acceleration, at which the same way is as long with the slower speed of the ends held between the ramps. Next to the ramp a joint
-/// that slows down may miss more with it than over a peak.
+/// that slows down can be near its target with it before it is over a peak.
 fn levels(p: &Plain, s: f64, part: f64) -> Pair {
-    let unit = part * 1.1102230246251565e-16;
     let (u, w) = (s * p.v0, s * p.vf);
     let low = u.min(w);
     let ramp = joined(u.max(w), -low);
     let past = added(scaled(p.ad, 4.0 * s), scaled(product(ramp, joined(u, w)), -2.0));
     // With g the time beside the ramp: 4 g low + row (ramp + g) = past.
-    let row = 4.0 * unit * (p.v0.abs() + p.vf.abs() + 2.0 * (u - low));
+    let row = part * 3.552713678800501e-15 * p.v0.abs().max(p.vf.abs());
     let slope = joined(4.0 * low, row);
     if slope.high > 0.0 { added(quotient(added(past, scaled(ramp, -row)), slope), ramp) } else { NONE }
 }
