@@ -7,7 +7,7 @@ use pairs::pair::{add, exactly, multiply, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::one_answer::{added, closer, guess, length, words};
-use crate::one_check::{CRUISE, KEEPS, Root, Stretch, errors, faults, gap, closely, least, missed, past, roughly, stretch, stretch_to, turned, PAST};
+use crate::one_check::{CRUISE, KEEPS, Root, Stretch, errors, faults, gap, closely, least, missed, past, roughly, stretch, stretch_to, turned, FIRST, PAST, ends};
 use crate::twice::{max, min, times};
 
 /// A motion that lands, in the reading `v`.
@@ -83,14 +83,16 @@ fn level(s: &Sums, v: &View, y: f64) -> Row {
     Row { p, z: y, h, k: 0.0, c: 0.0 }
 }
 
-/// The single ramp, and at its larger end so much more that the way is right: the speed is then off by less than doubles tell.
+/// The single ramp, and at its larger end so much more that the way is right: the speed is then off by less than doubles tell. What a double is
+/// too coarse to say of the peak is a hold.
 pub fn pulse(s: &Sums, v: &View) -> Row {
     let p = max(v.b, v.f);
     let row = Row { p, z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
     let (_, way) = missed(s, v, &row, max(p - v.b, p - v.f));
     let sign = if v.down { -1.0 } else { 1.0 };
     let speed = sign * if v.back == (v.b >= v.f) { s.w.high } else { s.u.high };
-    Row { p: p + max(-0.5 * way / speed, 0.0), ..row }
+    let more = max(-way / speed, 0.0);
+    if more <= 1e-12 * p.abs() { Row { h: more, ..row } } else { Row { p: p + 0.5 * more, ..row } }
 }
 
 /// Whether a motion of one peak may end within the row: only those may be over before the ends of a motion with two peaks. In
@@ -614,9 +616,32 @@ fn corner(s: &Sums, by: f64) -> Sums {
     Sums { u, w, speed, mass, size, room: 0.0, ..*s }
 }
 
-/// Whether surely no motion answers the request before `time`, times the jerk limit: the furthest motion that lasts as long falls short of the
-/// target, and with it all before.
+/// Whether surely no motion answers the request before `time`, times the jerk limit.
 fn before(t: &Sums, time: f64) -> bool {
+    short_of(t, time) || slower(t, time)
+}
+
+/// Whether no motion to the target's speed and acceleration is over before `time`, wherever it ends.
+#[inline(never)]
+fn slower(t: &Sums, time: f64) -> bool {
+    let (v, at) = stretch_to(t, false, FIRST);
+    if (at.why != 0) | (at.ends == 0) {
+        return false;
+    }
+    match ends(t, &v, &at) {
+        Some(first) => lasts_until(first, &v, time),
+        None => false,
+    }
+}
+
+/// Whether a time in the measure of `least` is surely not before `time`.
+#[inline(always)]
+fn lasts_until(x: Pair, v: &View, time: f64) -> bool {
+    (x.high - (v.b - v.f)) - 8.881784197001252e-16 * (x.high.abs() + v.b.abs() + v.f.abs()) >= time
+}
+
+/// Whether the furthest motion that lasts as long falls short of the target, and with it all before.
+fn short_of(t: &Sums, time: f64) -> bool {
     let (v, at) = stretch_to(t, false, PAST);
     if (at.why != 0) | (at.ends != 0) {
         return false;
@@ -624,15 +649,17 @@ fn before(t: &Sums, time: f64) -> bool {
     let w = sharp(t, &v);
     let y = lasts_for(&w, time);
     let y = if y < at.from { at.from } else { y };
-    if (y <= 0.0) | (y.mul_add(y, v.r) <= t.speed.high * 0.9999999999999) && y <= v.cap {
-        return (!at.shut | (y <= at.to)) && long_enough(&w, y, time) && short(t, &v, y);
+    // Past the speed limit the level gets further than a motion within it, so that it falls short says enough there too.
+    if (y <= v.cap) && (!at.shut | (y <= at.to)) && long_enough(&w, y, time) && short(t, &v, y) {
+        return true;
+    }
+    if (y <= 0.0) | at.shut {
+        return false;
     }
     // Both peaks are held, or it goes on at the speed limit: then the time is known at once.
-    let root = Root { kind: CRUISE, x: t.speed.high };
-    let found = least(t, &v, &at, &root);
-    let found = if found.is_some() { found } else { least(t, &v, &at, &guess(&v, t.speed.high, &at)) };
-    match found {
-        Some(found) => found.high - (v.b - v.f) >= time,
+    let cruise = least(t, &v, &at, &Root { kind: CRUISE, x: t.speed.high });
+    match if cruise.is_some() { cruise } else { least(t, &v, &at, &guess(&v, t.speed.high, &at)) } {
+        Some(found) => lasts_until(found, &v, time),
         None => false,
     }
 }
