@@ -820,6 +820,7 @@ impl Firsts {
 }
 
 /// Whether what is allowed is worth more than the tolerance on the time.
+#[total]
 pub fn steep(s: &Sums, v: &View, q: &Row) -> bool {
     let long = 2.0 * (q.p + q.z) + q.h + q.k + q.c - (v.b - v.f);
     let (may, twice) = errors(s, 0.0, long, true);
@@ -935,6 +936,7 @@ fn firsts(s: &Sums, f: &mut Firsts) {
 
 /// Whether the joint surely has no motion to its target in the time `span`, by more than rounding: also none to a speed that is allowed.
 #[inline(never)]
+#[total]
 pub fn never(s: &Sums, span: f64) -> bool {
     let (may, _) = errors(s, 0.0, span, true);
     [0.0, 0.9, -0.9].iter().all(|part| {
@@ -960,6 +962,7 @@ fn own(s: &Sums, f: &Firsts, time: f64, span: f64) -> Option<Move> {
 }
 
 impl Near {
+    #[total]
     pub fn new(s: &Sums) -> Near
         ensures { result.s ≡ s.now }
     {
@@ -1007,6 +1010,7 @@ impl Comes for Near {
         own(s, list, time, span).or_else(|| mixed_closely(s, time, span, need)).or_else(|| waved(s, time, span))
     }
 
+    #[total]
     fn never(&self, time: f64) -> bool {
         !(time > 0.0) || never(&self.s, spanned(&self.s, time))
     }
@@ -1022,21 +1026,34 @@ impl Comes for Near {
     }
 }
 
+/// The time as one number, if it is one that a group may take.
+#[inline(always)]
+#[total]
+fn alone(t: Pair) -> Option<f64>
+    ensures alone { (r : _) → result ≡ Some r → specs.Seconds r × (specs.exact t ≡ specs.val r) }
+{
+    if (t.low == 0.0) & (t.high >= 0.0) & (t.high <= 7000.0) { Some(t.high) } else { None }
+}
+
 impl<level l> Checks<l> for Near where l >= 1 {
     ghost holds = { specs.Asks-jerk };
     ghost says = { λ m. specs.jerked m };
 
     fn again(&self, time: f64, answer: &Move) -> Option<Move> {
         let mut q = *answer;
-        if fair(time) && (time <= 7000.0) && lands(&self.s, time, &mut q) { Some(q) } else { None }
+        if fair(time) && lands(&self.s, time, &mut q) { Some(q) } else { None }
     }
 
     fn shut(&self, from: Pair, to: Pair) -> bool {
-        (from.low == 0.0) && (to.low == 0.0) && shut(&self.s, from.high, to.high)
+        match (alone(from), alone(to)) {
+            (Some(from), Some(to)) => shut(&self.s, from, to),
+            _ => false,
+        }
     }
 
     fn opens(&self, from: Pair) -> Option<Pair> {
-        let until = opens(&self.s, &mut EMPTY, from.high, from.high, 7000.0);
-        if (from.low == 0.0) & (until > from.high) { Some(exactly(until)) } else { None }
+        let from = alone(from)?;
+        let until = opens(&self.s, &mut EMPTY, from, from, 7000.0);
+        if until > from { Some(exactly(until)) } else { None }
     }
 }
