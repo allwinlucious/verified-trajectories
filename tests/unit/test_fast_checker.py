@@ -256,15 +256,27 @@ class FastChecker(unittest.TestCase):
                 self.assertEqual(check_fast.allowed_times(SimpleNamespace(raised=False)), missed)
 
     def test_the_least_time_between_two_states_at_rest_is_not_asked_of_the_planner(self):
-        for x, time in (((*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF), 2), ((*PLAIN[:3], 4.0, 0.0, 0.0, 2.0, 1.0, INF), 4), ((*PLAIN[:3], 2.0, 0.0, 0.0, 2.0, 1.0, 1.0), 4),
-                        ((*PLAIN[:3], -6.0, 0.0, 0.0, 2.0, 1.0, 1.0), 6), ((*PLAIN[:3], .25, 0.0, 0.0, 2.0, 1.0, 1.0), 2)):
-            self.assertTrue(time <= check_fast.rest_to_rest(x) <= time * (1 + 1e-11), x)
+        for way, jerk, time in ((1.0, INF, 2.0), (4.0, INF, 4.0), (2.0, 1.0, 4.0), (-6.0, 1.0, 6.0), (.25, 1.0, 2.0)):
+            x = (*PLAIN[:3], way, 0.0, 0.0, 2.0, 1.0, jerk)
+            self.assertEqual(check_fast.rest_time([x]), time, x)
+            self.assertFalse(check_fast.rests_by(x, math.nextafter(time, 0)))
+        # Slow enough that the ramp has no hold, with a cruise and without one.
+        for way, time in ((4.0, 6.0), (2.0, 4.0), (.25, 2.0)):
+            self.assertEqual(check_fast.rest_time([(*PLAIN[:3], way, 0.0, 0.0, 1.0, 4.0, 1.0)]), time)
+        # A cycle that ends as the joints can first be there is not passed over.
+        self.assertEqual(whole(0.0, .01, check_fast.rest_time([PLAIN, PLAIN]))[1], 200)
         for jerk in (True, False, None):
             for pace in check_fast.PACES:
                 asked, least, cycle, time, waits = check_fast.resting(random.Random(7), jerk, 3, pace)
-                self.assertGreaterEqual(time, max(check_fast.rest_to_rest(x) for x in asked))
+                self.assertTrue(all(check_fast.rests_by(x, up(time)) for x in asked))
                 with patch.object(check_fast, "paced", lambda *_: (9, [], -1.0)):
                     self.assertEqual(on_pace(None, asked, least, cycle, time, waits), ("refused", None))
+
+    def test_the_fixed_cases_want_the_end_of_the_cycle(self):
+        for time, missed in ((4.5, False), (4.500000000000001, True)):
+            with patch.object(check_fast, "ALLOWED", ((4.5, 1.5, 4.5),)), patch.object(check_fast, "STAYING", ()), redirect_stdout(StringIO()), \
+                    patch.object(check_fast, "paced", lambda *_: (0, [(None, Ramps(time, 0, 0, 0, 0))] * 2, 3)):
+                self.assertEqual(check_fast.allowed_times(SimpleNamespace(raised=False)), missed)
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):

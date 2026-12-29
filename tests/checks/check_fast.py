@@ -595,17 +595,34 @@ def allowing(rng, kind, jerk, n, pace):
             return [given for given, _ in found], least, cycle, time, None
 
 
-def rest_to_rest(x):
-    """The least time of a joint between two states at rest, by formula and a hair above it, so that no rounding puts it below."""
-    way, v, a, j = abs(x[3] - x[0]), *x[6:9]
-    ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)  # from rest to the speed w; without a jerk limit w / a
-    if way >= v * ramp(v):
-        time = way / v + ramp(v)
-    elif j < INF and way <= 2 * a ** 3 / j ** 2:
-        time = 4 * (way / (2 * j)) ** (1 / 3)
-    else:
-        time = a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
-    return time * (1 + 1e-12)
+def rests_by(x, time):
+    """Whether a joint gets from rest at its start to rest at its target in the time, in fractions: the furthest way that it can go is as long."""
+    way, v, a, t = abs(F(x[3]) - F(x[0])), F(x[6]), F(x[7]), F(time)
+    cruise = t - way / v  # as long as the ramp to the speed v and no shorter, if the motion gets to that speed
+    if x[8] == INF:
+        return cruise >= v / a if way >= v * v / a else t * t >= 4 * way / a
+    j = F(x[8])
+    held = v * j > a * a
+    ramp = v / a + a / j if held else None  # else it is the root of 4 v / j
+    if way >= v * ramp if held else way * way >= 4 * v ** 3 / j:
+        return cruise >= ramp if held else cruise >= 0 and cruise * cruise >= 4 * v / j
+    half = t / 2
+    peak = j * half * half / 4 if half <= 2 * a / j else a * (half - a / j)
+    return peak * half >= way
+
+
+def rest_time(asked):
+    """The first float in which all these joints get from rest to rest."""
+    def about(x):
+        way, v, a, j = abs(x[3] - x[0]), *x[6:9]
+        ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)
+        if way >= v * ramp(v):
+            return way / v + ramp(v)
+        return 4 * (way / (2 * j)) ** (1 / 3) if j < INF and way <= 2 * a ** 3 / j ** 2 else a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
+    time = max(map(about, asked)) * (1 - 1e-14)
+    while not all(rests_by(x, time) for x in asked):
+        time = math.nextafter(time, INF)
+    return time
 
 
 def resting(rng, jerk, n, pace):
@@ -613,7 +630,7 @@ def resting(rng, jerk, n, pace):
     while True:
         kinds = [jerk if jerk is not None else rng.random() < .5 for _ in range(n)]
         asked = [tuple(fresh(rng, "from rest to rest", x, i == 0)) for i, x in enumerate(kinds)]
-        fastest = max(map(rest_to_rest, asked))
+        fastest = rest_time(asked)
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
         cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
         time, _ = whole(least, cycle, fastest)
@@ -641,7 +658,8 @@ def allowed_times(planner):
             code, answers, cycles = paced(planner, asked, least, cycle)
             right = not code and allowed(F(time)) >= F(answers[0][1].time) >= max(2 * F(time) - allowed(F(time)), F(least)) if time else code == TOO_LONG
             if time:
-                right = right and len({r.time for _, r in answers}) == 1 and cycles == whole(least, cycle, 4.0)[1]
+                count = whole(least, cycle, 4.0)[1]
+                right = right and cycles == count and all(r.time == (up(count * F(cycle)) if cycle else answers[0][1].time) for _, r in answers)
             if not right:
                 failed += 1
                 print(f"FAIL from {least} s on in cycles of {cycle} s: {code or answers[0][1].time}, not {time or TOO_LONG}")
