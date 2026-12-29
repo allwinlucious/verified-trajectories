@@ -24,6 +24,9 @@ pub trait Comes {
 /// is longer by less than 2e-11 of it.
 const LATEST: u64 = 65536;
 
+/// How much later than a first arrival, 1 + 2^-39, the joints may arrive to end near their targets: half of what an answer may be later.
+const BESIDE: f64 = 1.000000000001819;
+
 /// The first time past `time` that is 2, 4, 8 and so on numbers after `from`, or infinity.
 #[inline(always)]
 fn later(from: f64, time: f64) -> f64 {
@@ -151,7 +154,10 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
     // The time at which the joint `whom` may arrive first, from which on `time` is counted.
     let (mut from, mut whom) = (time, n);
     let mut done = 0;
+    // Whether a joint has one of the motions of its list.
+    let mut edge = false;
     while done < n {
+        edge = edge & (done > 0);
         let i = if done == 0 { hard } else if done <= hard { done - 1 } else { done };
         let own = lasts(time, waits[i]);
         let mut found = None;
@@ -160,7 +166,8 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
             last = if whose[0] == i { 0 } else { 1 };
             found = all[i].lands_first(own, &lists[last]);
         }
-        if found.is_none() {
+        let mut listed = found.is_some();
+        if !listed {
             found = all[i].lands(own);
         }
         if found.is_none() & !known {
@@ -168,8 +175,10 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
             all[i].list(&mut lists[last]);
             whose[last] = i;
             found = all[i].lands_first(own, &lists[last]);
+            listed = true;
         }
         if let Some(q) = found {
+            edge = edge | listed;
             out[i] = q;
             done += 1;
             continue;
@@ -200,5 +209,18 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
         hard = i;
         done = 0;
     }
-    if time <= until { Some((time, cycles)) } else { None }
+    if !(time <= until) {
+        return None;
+    }
+    // A motion that may arrive first ends at the edge of what is allowed, and a plan anew on its way could then only take a detour.
+    let late = f64::min(from * BESIDE, until);
+    if edge & (pace.cycle == 0.0) & (late > time) && (0..n).all(|i| all[i].lands(lasts(late, waits[i])).is_some()) {
+        for i in 0..n {
+            if let Some(q) = all[i].lands(lasts(late, waits[i])) {
+                out[i] = q;
+            }
+        }
+        time = late;
+    }
+    Some((time, cycles))
 }

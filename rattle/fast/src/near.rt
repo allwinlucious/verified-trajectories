@@ -329,7 +329,14 @@ pub fn held(s: &Sums, by: f64) -> f64 {
 
 /// The motion of the stretch that `stretch` found: the fastest to the target, or the first of all where that ends there.
 #[inline(always)]
-pub fn fastest(s: &Sums, v: View, at: &Stretch) -> Option<Found> {
+pub fn fastest<level l>(s: &Sums, v: View, at: &Stretch) -> Option<Found>
+    where l >= 1, logic l
+    requires { at.now.why ≡ 0 → specs.Seen s.now v }
+    ensures timed {
+        (x : _) → result ≡ Some x → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Located q v at.now → at.now.ends ≡ 0
+        → specs.Timed q v x.time
+    }
+{
     if at.why != 0 {
         return None;
     }
@@ -709,8 +716,15 @@ fn before<level l>(s: &Sums, off: f64, time: f64) -> bool
             return true;
         }
     }
-    // The target keeps this limit, a hair above the given one, at each speed of the window.
-    match corner(s, off, more(s.speed, fused(2.2737367544323237e-13, s.speed.high, by(1.0000000000000009, size(off))))) {
+    // The target keeps this limit, a hair above the given one, at each speed of the window. Where the motion only just reaches it, a doubt is
+    // left, and a hair more has none.
+    cruises_at(s, off, 2.2737367544323237e-13, time) || cruises_at(s, off, 6.821210263296962e-13, time)
+}
+
+/// The same for the motions that go on at the limit, raised by the share `more` of it and by the speed `off`.
+#[inline(always)]
+fn cruises_at(s: &Sums, off: f64, share: f64, time: f64) -> bool {
+    match corner(s, off, more(s.speed, fused(share, s.speed.high, by(1.0000000000000009, size(off))))) {
         Some(t) => cruises(&t, time),
         None => false,
     }
@@ -773,8 +787,15 @@ pub fn cruises<level l>(t: &Sums, time: f64) -> bool
     if (at.why != 0) | (at.ends != 0) {
         return false;
     }
-    let cruise = least(t, &v, &at, &Root { kind: CRUISE, x: t.speed.high });
-    match if cruise.is_some() { cruise } else { least(t, &v, &at, &guess(&v, t.speed.high, &at)) } {
+    // The guess has lost digits where the speeds between the ramps nearly cancel.
+    let root = guess(&v, t.speed.high, &at);
+    if let Some(found) = least(t, &v, &at, &Root { kind: CRUISE, x: t.speed.high }) {
+        return lasts_until(t, &v, found, time);
+    }
+    if let Some(found) = least(t, &v, &at, &root) {
+        return lasts_until(t, &v, found, time);
+    }
+    match least(t, &v, &at, &closer(t, &v, &root)) {
         Some(found) => lasts_until(t, &v, found, time),
         None => false,
     }
@@ -787,7 +808,7 @@ pub fn lasts_until<level l>(t: &Sums, v: &View, x: Pair, time: f64) -> bool
     requires { specs.Seen t.now v.now × specs.Normal x × specs.Asked time }
     ensures lasts {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q t.now → specs.Sees q v.now
-        → (T : _) → specs.Counted q v.now x T → specs.Reached (specs.val time) T
+        → (T : _) → specs.Counted q v.now x T → specs.Ramped q T → specs.Reached (specs.val time) T
     }
 {
     // So that nothing below overflows.
@@ -918,10 +939,10 @@ pub fn look<level l>(o: &Bow, t: f64) -> Look
     let left = subtract(times(scale(o.start, 2.0), t), o.far).high;
     let past = sum(left, bend);
     let pace = sum(product(2.0, sum(o.w, fast)), product(last, last));
-    // The sizes of the terms, and what products next to 0 lose.
-    let gained = product(t, sum(size(o.b), product(1.5, t)));
-    let hair = sum(product(3.552713678800501e-15, sum(size(o.change), gained)), 1e-190);
-    let mist = sum(sum(product(5.329070518200751e-15, sum(size(left), product(square, sum(size(o.b), product(1.5, t))))), product(5e-29, sum(size(o.way), size(run)))), 1e-190);
+    // The sizes of the terms, and what products next to 0 lose. No peak is above the limit, so a long hold gains no more than that for each second.
+    let steep = sum(size(o.b), smaller(product(1.5, t), product(3.0, o.cap)));
+    let hair = sum(product(3.552713678800501e-15, sum(size(o.change), product(t, steep))), 1e-190);
+    let mist = sum(sum(product(5.329070518200751e-15, sum(size(left), product(square, steep))), product(5e-29, sum(size(o.way), size(run)))), 1e-190);
     Look { fast, past, pace, hair, mist, haze: product(4.0, sum(hair, product(3.552713678800501e-15, size(o.w)))) }
 }
 
@@ -1038,10 +1059,11 @@ pub fn unpeaked<level l>(s: &Sums, down: bool, since: f64, time: f64, may: f64, 
         let r = max(m * m + k, 0.0).sqrt();
         if r == 0.0 { max(-ends, 0.0) } else if (sign > 0.0) & (m * m + k > o.cap * o.cap) { (x + 0.5 * (o.b * o.b + o.f * o.f)) / o.cap + o.cap - ends } else if (sign > 0.0) == (m > 0.0) { 2.0 * sign * k / (r + m.abs()) } else { 2.0 * (sign * r - m) }
     };
-    let wide = |t: f64| 3e-15 * t.abs();
+    // At rest at both ends the first peak is 0, and only a little later one is surely too fast.
+    let wide = |t: f64| 3e-15 * t.abs() + 1e-90;
     // A hair more than `look` counts for the rounding.
     let long = max(until(o.change, 1.0), 0.0) + max(until(o.change, -1.0), 0.0) + (o.b - o.f).abs();
-    let edge = 1.01 * may + 4e-15 * (o.change.abs() + long * (o.b.abs() + 1.5 * long));
+    let edge = 1.01 * may + 4e-15 * (o.change.abs() + long * (o.b.abs() + min(1.5 * long, 3.0 * o.cap)));
     let (low, high) = (o.change - edge, o.change + edge);
     // The first of them, or the number before.
     let single = toward(max(o.b, o.f), -min(o.b, o.f), false);
