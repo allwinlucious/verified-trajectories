@@ -11,7 +11,7 @@ use joint_modes::settle::settle;
 use motion::input::{Control, Input, Limits, State};
 use motion::sample::Trajectory;
 use outside::parts::Lead;
-use outside_joints::joints::plan_joints_at;
+use outside_joints::joints::{MOST, direct, plain, plan_joints_at};
 use outside_joints::motion::{Motion, duration, recovery, sample};
 use shared_motion::sample::Shared;
 
@@ -312,6 +312,41 @@ fn chosen(entries: &[Entry]) -> Result<Vec<Joint>, usize>
     Ok(joints)
 }
 
+// Joints that the planner of a group takes as they are, without a list of them and of their motions in between.
+#[total]
+fn directly<level l>(entries: &[Entry], settings: Option<&Settings>, out: &mut [MaybeUninit<Move>]) -> Option<u64>
+    where l >= 1, logic l
+    requires { length out.old ≡ length entries.now }
+    ensures answers { (n : _) → result ≡ Some n → Answers entries.now (elim settings [ Some s ↦ Some s.now | None ↦ None ]) out.old out.new (Ok n) }
+    ensures none { result ≡ None → out.new ≡ out.old }
+{
+    let n = entries.len();
+    if n < 2 || n > MOST {
+        return None;
+    }
+    let first = &entries[0];
+    let mut inputs = [Input { control: Control::Position, current: first.current, target: first.target, limits: first.limits }; MOST];
+    let mut i = 0;
+    while i < n {
+        let entry = &entries[i];
+        if (entry.mode != 0) | (entry.control != 0) {
+            return None;
+        }
+        inputs[i] = Input { control: Control::Position, current: entry.current, target: entry.target, limits: entry.limits };
+        if !plain(&inputs[i]) {
+            return None;
+        }
+        i += 1;
+    }
+    let plan = direct(&inputs[..n], pace(settings))?;
+    let mut i = 0;
+    while i < n {
+        out[i] = MaybeUninit::new(Move { shared: 1, spare: 0, own: NO_OWN, group: plan.motions[i], lead: NO_LEAD });
+        i += 1;
+    }
+    Some(plan.cycles)
+}
+
 // The answer for a request, or its error and the joint that caused it.
 #[total]
 fn answer<level l>(entries: &[Entry], settings: Option<&Settings>, out: &mut [MaybeUninit<Move>]) -> Result<u64, (u32, u32)>
@@ -320,6 +355,9 @@ fn answer<level l>(entries: &[Entry], settings: Option<&Settings>, out: &mut [Ma
 {
     if entries.len() == 0 || out.len() != entries.len() {
         return Err((INVALID_INPUT, NOWHERE));
+    }
+    if let Some(cycles) = directly(entries, settings, out) {
+        return Ok(cycles);
     }
     let joints = match chosen(entries) {
         Ok(joints) => joints,

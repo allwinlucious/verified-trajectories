@@ -5,11 +5,12 @@
 use crate::line::{Drawn, aim, draw, follow};
 use crate::motion::{Motion, leaves};
 use crate::together::together;
-use group_motion::group::Pace;
+use group_motion::group::{Pace, Plan as Group};
+use group_motion::quick;
 use joint_modes::clock::START;
-use joint_modes::joints::{self as within, Error, Fault, Joint, Mode, crowd, free, grouped, motions, on_line, passed_on, place};
+use joint_modes::joints::{self as within, Error, Fault, Joint, Mode, crowd, free, grouped, motions, on_line, passed_on, place, resting, stands};
 use joint_modes::motion::Motion as Main;
-use motion::input::{Error as Refusal, Input};
+use motion::input::{Control, Error as Refusal, Input};
 use outside::parts::{Lead, none};
 use outside::plan::{back, outside};
 
@@ -245,6 +246,73 @@ fn recovered<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
     }
 }
 
+pub const MOST: usize = 16;
+
+/// Whether `direct` takes this joint, if its mode is `Time`: by position, not at its target, and with a limit of the speed and of the acceleration.
+#[total]
+pub fn plain(input: &Input) -> bool
+    ensures { result ≡ true → specs.Direct input.now }
+{
+    let Control::Position = input.control else {
+        return false;
+    };
+    let l = &input.limits;
+    l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && !stands(input)
+}
+
+/// What `plan_joints_at` finds for joints with the mode `Time` that are all `plain`, straight from the planner of a group. None for a group from
+/// rest to rest, and where that planner has no answer.
+#[total]
+pub fn direct<level l>(inputs: &[Input], pace: Pace) -> Option<Group>
+    where l >= 1, logic l
+    requires { specs.All-direct inputs.now }
+    ensures { (p : _) → result ≡ Some p → specs.Together inputs.now pace (Ok p) }
+{
+    if inputs.len() < 2 || inputs.len() > MOST {
+        return None;
+    }
+    let mut moves = !free(pace);
+    for input in inputs {
+        moves = moves || !resting(input);
+    }
+    if !moves || !quick::quick(inputs) {
+        return None;
+    }
+    quick::plan(inputs, pace).ok()
+}
+
+#[total]
+fn directly<level l>(joints: &[Joint], pace: Pace) -> Option<Plan>
+    where l >= 1, logic l
+    ensures planned { (p : _) → result ≡ Some p → specs.Planned joints.now pace (Ok p) }
+    ensures bounded { (p : _) → result ≡ Some p → specs.Bounded joints.now (Ok p) }
+    ensures kept { (p : _) → result ≡ Some p → specs.Kept joints.now (Ok p) }
+    ensures exact { (p : _) → result ≡ Some p → specs.Exact joints.now pace (Ok p) }
+{
+    let n = joints.len();
+    if n < 2 || n > MOST {
+        return None;
+    }
+    let mut inputs = [joints[0].input; MOST];
+    let mut i = 0;
+    while i < n {
+        let Mode::Time = joints[i].mode else {
+            return None;
+        };
+        if !plain(&joints[i].input) {
+            return None;
+        }
+        inputs[i] = joints[i].input;
+        i += 1;
+    }
+    let plan = direct(&inputs[..n], pace)?;
+    let mut motions = Vec::with_capacity(n);
+    for shared in &plan.motions {
+        motions.push(Motion { main: Main::Shared(*shared), lead: none() });
+    }
+    Some(Plan { cycles: plan.cycles, motions })
+}
+
 /// One motion for each joint, in order, all from the same instant on. `pace` is about the joints that arrive together. A joint that
 /// starts outside its limits gets back within them first, in the least time in which it can, or on a line along it, with the others on it.
 #[total]
@@ -255,6 +323,9 @@ pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fau
     ensures kept { specs.Kept joints.now result }
     ensures exact { specs.Exact joints.now pace result }
 {
+    if let Some(plan) = directly(joints, pace) {
+        return Ok(plan);
+    }
     match within::plan_joints_at(joints, pace) {
         Ok(plan) => Ok(Plan { cycles: plan.cycles, motions: unled(&plan.motions) }),
         Err(fault) => if some_strays(joints) { recovered(joints, pace) } else { Err(fault) },
