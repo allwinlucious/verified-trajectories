@@ -279,7 +279,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |
 | fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
 | fast | `src/search.rt` | `all_land` | loop | 1 | the range | `n`, or up to the first joint that does not land | one motion in a given time, with its check, in floats |
-| fast | `src/search.rt` | `later` | loop | 1 | what is left up to 16384 | at most 13: it doubles from 2 to 8192 | one compare |
+| fast | `src/search.rt` | `later` | loop | 1 | what is left up to 65536 | at most 16: it doubles from 2 to 65536 | one compare |
 | fast | `src/search.rt` | `search` | loop | 3 | the times left to try, then the joints left | `n`, then at most 65,536 times of `n`, then `n`; none of the checks tries 256 times | one motion of a joint in a given time, with its check, in floats; where that fails, the list of its arrivals |
 | fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
