@@ -9,10 +9,9 @@ use pairs::pair::{above, below, exactly, subtract};
 
 use crate::plain::MOST;
 use crate::plain_check::Plain;
-use crate::plain_joint::{Turn, lands, speed, up, not_less};
+use crate::plain_joint::{Turn, lands, speed, up};
 use crate::plain_near::{added, beyond, course, hair, joined, product, quotient, root, scaled};
-use crate::pace::{Pace, ends, lasts, next, some};
-use crate::search::Comes;
+use crate::search::{Checks, Comes};
 
 // ---- The test
 
@@ -109,7 +108,7 @@ pub fn shut<level l>(p: &Plain, from: Pair, to: Pair) -> bool
 /// The longest time in question for an answer that lasts `time`, and 0 if there is none.
 #[inline(always)]
 #[total]
-fn reach(time: f64) -> f64
+pub fn reach(time: f64) -> f64
     requires { specs.Plain-Time time }
     ensures reaches { specs.Plain-Asked time result }
 {
@@ -164,83 +163,6 @@ pub fn unbeaten<level l>(p: &[Plain; MOST], n: usize, hard: usize, time: f64) ->
         round += 1;
     }
     false
-}
-
-/// The same for joints that arrive only when `pace` allows it, each after its wait: no such arrival leaves each joint time for its motion. Each
-/// one in question is passed by for a joint that is shut after it.
-#[total]
-pub fn unbeaten_on<level l>(p: &[Plain; MOST], waits: &[Pair], n: usize, pace: &Pace, time: f64) -> bool
-    where l >= 1, logic l
-    requires { (n ≤ 16) × (length waits.now ≡ n) × specs.Plain-Sane p.now n × specs.Plain-Time time }
-    ensures unbeaten { result ≡ true → specs.Plain-NoLater-on pace.now waits.now p.now n time }
-{
-    let last = reach(time);
-    if last <= 0.0 {
-        return true;
-    }
-    let mut from = pace.from(0.0).0;
-    let mut round = 0;
-    while round < 8 * MOST {
-        if !(from <= 7000.0) {
-            return false;
-        }
-        if from > last {
-            return true;
-        }
-        let mut best = from;
-        let mut i = 0;
-        while i < n {
-            match passed(&p[i], waits[i], from, last) {
-                None => return true,
-                Some(past) => {
-                    if past > best {
-                        best = past;
-                    }
-                }
-            }
-            i += 1;
-        }
-        if best > last {
-            return true;
-        }
-        if !(best > from) {
-            return false;
-        }
-        from = pace.from(best).0;
-        round += 1;
-    }
-    false
-}
-
-/// A number before which no arrival from `from` on leaves the joint time for its motion. None if no arrival up to `last` does.
-#[inline(never)]
-#[total]
-fn passed<level l>(p: &Plain, wait: Pair, from: f64, last: f64) -> Option<f64>
-    where l >= 1, logic l
-    requires { specs.Sane p.now × specs.Is-time from }
-    ensures none { result ≡ None → specs.Plain-Passed p.now wait from (specs.up-to last) }
-    ensures some { (r : _) → result ≡ Some r → specs.IsFinite r × specs.Plain-Passed p.now wait from (specs.before r) }
-{
-    let Some(least) = lasts(from, wait) else {
-        return Some(ends(0.0, wait));
-    };
-    let Some(most) = lasts(last, wait) else {
-        return Some(from);
-    };
-    let start = exactly(least);
-    if shut(p, start, exactly(most)) {
-        return None;
-    }
-    if let Some(until) = opens(p, start) {
-        let high = if until.low >= 0.0 { until.high } else { 0.9999999999999998 * until.high };
-        if ((high >= 0.0) & (high <= 7000.0)) && not_less(until, exactly(high)) && shut(p, start, until) {
-            let late = ends(high, wait);
-            if late > from {
-                return Some(late);
-            }
-        }
-    }
-    if some(from) && shut(p, start, start) { Some(next(from)) } else { Some(from) }
 }
 
 /// A pair that is a time.
@@ -416,6 +338,7 @@ impl Near {
     #[total]
     pub fn new(p: &Plain) -> Near
         requires { specs.Plain-Real p.now }
+        ensures { result.p ≡ p.now }
     {
         Near { p: *p }
     }
@@ -462,5 +385,26 @@ impl Comes for Near {
             }
         }
         (next, true)
+    }
+}
+
+impl<level l> Checks<l> for Near where l >= 1 {
+    ghost ready = { λ x. specs.Sane x.p };
+    ghost asks = { λ x. specs.Smooth (specs.request x.p) };
+    ghost says = { λ m. specs.turned m };
+
+    #[total]
+    fn again(&self, time: f64, turn: &Turn) -> Option<Turn> {
+        if lands(&self.p, time, turn.w) { Some(Turn { time, w: turn.w }) } else { None }
+    }
+
+    #[total]
+    fn shut(&self, from: Pair, to: Pair) -> bool {
+        shut(&self.p, from, to)
+    }
+
+    #[total]
+    fn opens(&self, from: Pair) -> Option<Pair> {
+        opens(&self.p, from)
     }
 }
