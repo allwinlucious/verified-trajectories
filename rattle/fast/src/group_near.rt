@@ -535,6 +535,11 @@ pub fn back<level l>(s: &Sums, from: f64, to: f64) -> f64
             }
         }
         let long = last - edge;
+        let hair = max(first, last - ENDS[2] * long);
+        // Where not even the shortest piece is shut, no longer one is.
+        if (hair < last) && !closed(s, hair, last) {
+            return sure;
+        }
         let mut start = last;
         // All that is left at once, if nothing is known yet. In such a piece no shorter one helps, and only just before it the shortest do.
         let least = if (round == 0) | (edge == 0.0) { 0 } else { 1 };
@@ -565,8 +570,7 @@ pub fn back<level l>(s: &Sums, from: f64, to: f64) -> f64
 /// The times just before and just past those at which the motion with one peak in each direction may have the speed of the target.
 fn fitting(s: &Sums) -> [f64; 4] {
     let at = gained_at(s, 0.0)[0].abs();
-    let (speed, _) = rooms(s, at, at, SHARE);
-    let [a, b, c, d, ..] = gained_at(s, 1.01 * speed);
+    let [a, b, c, d, ..] = gained_at(s, 0.76 * errors(s, 0.0, at, true).0);
     [0.999999999999 * min(a, b), 1.000000000001 * max(a, b), 0.999999999999 * min(c, d), 1.000000000001 * max(c, d)]
 }
 
@@ -653,8 +657,53 @@ pub fn unbeaten<level l>(all: &[Known; MOST], n: usize, hard: usize, time: f64) 
     false
 }
 
-/// The same by the few questions that are nearly always enough, or no. It goes back from `time`: a joint that is shut there is so from some
-/// time on, and before that another one is. `own`: a guess of the least time of each joint.
+/// A joint that is surely shut just before `last`, and since when: none if it is so from 0 on, and `last` itself if there is no such joint. `was`:
+/// one that is not asked. `hard`: one that is asked first, if none arrives alone just then. `own`: a guess of the least time of each joint.
+fn opened<level l>(all: &[Known; MOST], own: &[f64; MOST], n: usize, hard: usize, was: usize, last: f64) -> Option<(f64, usize)>
+    where l >= 1, logic l
+    requires { (n ≤ 16) × specs.Each-seen all.now n × specs.Seconds last }
+    ensures none { result ≡ None → (q : _) → specs.Each-known q all.now n → specs.Barred-until q n last }
+    ensures some { (r : _) → result ≡ Some r → specs.Seconds r.0 × ((q : _) → specs.Each-known q all.now n → specs.Barred-from q n r.0 last) }
+{
+    // One that arrives just then, or the hard one, and then those that arrive last.
+    let mut early = hard;
+    let mut close = 1e-9 * last;
+    for k in 0..n {
+        if (own[k] - last).abs() < close {
+            (early, close) = (k, (own[k] - last).abs());
+        }
+    }
+    let mut asked = [false; MOST];
+    for j in 0..n {
+        let mut i = n;
+        for k in 0..n {
+            if !asked[k] && ((i == n) || (own[k] > own[i])) {
+                i = k;
+            }
+        }
+        if (j == 0) & (early < n) {
+            i = early;
+        }
+        if i >= n {
+            break;
+        }
+        asked[i] = true;
+        if i == was {
+            continue;
+        }
+        let start = back(&all[i].s, 0.0, last);
+        if start <= 0.0 {
+            return None;
+        }
+        if start < last {
+            return Some((start, i));
+        }
+    }
+    Some((last, n))
+}
+
+/// The same as `unbeaten` by the few questions that are nearly always enough, or no. It goes back from `time`: a joint that is shut there is so
+/// from some time on, and before that another one is.
 pub fn surely<level l>(all: &[Known; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64) -> bool
     where l >= 1, logic l
     requires { (hard < n) × (n ≤ 16) × specs.Each-seen all.now n × specs.Is-time time }
@@ -664,46 +713,21 @@ pub fn surely<level l>(all: &[Known; MOST], own: &[f64; MOST], n: usize, hard: u
     if last <= 0.0 {
         return true;
     }
+    if !(last <= 7000.0) {
+        return false;
+    }
     let mut whom = n;
     let mut round = 0;
     while round < MOST {
-        let was = whom;
-        // Those that arrive last at first.
-        let mut asked = [false; MOST];
-        for j in 0..n {
-            let mut i = n;
-            for k in 0..n {
-                if !asked[k] && ((i == n) || (own[k] > own[i])) {
-                    i = k;
+        match opened(all, own, n, if round == 0 { hard } else { n }, whom, last) {
+            None => return true,
+            Some((start, i)) => {
+                if !(start < last) {
+                    return false;
                 }
+                last = start;
+                whom = i;
             }
-            if j == 0 {
-                // Before all these one that arrives just then.
-                let mut close = 1e-9 * last;
-                for k in 0..n {
-                    if (own[k] - last).abs() < close {
-                        (i, close) = (k, (own[k] - last).abs());
-                    }
-                }
-                if (round == 0) & (close == 1e-9 * last) {
-                    i = hard;
-                }
-            }
-            asked[i] = true;
-            if i == was {
-                continue;
-            }
-            let start = back(&all[i].s, 0.0, last);
-            if start <= 0.0 {
-                return true;
-            }
-            if start < last {
-                (last, whom) = (start, i);
-                break;
-            }
-        }
-        if whom == was {
-            return false;
         }
         round += 1;
     }
@@ -978,7 +1002,7 @@ pub fn along(s: &Sums, down: bool, at: &Stretch, row: &Row, time: f64) -> Option
     let mut f = EMPTY;
     f.take(s, &view(s, down), *row, None);
     corners(&mut f, s, down, at, row);
-    own(s, &f, time, spanned(s, time))
+    own(s, &f, time, time * s.jerk)
 }
 
 /// Whether no motion of the stretch ends at the target or at a corner: from a last peak at or above 0 on the way only grows, if the
@@ -1089,28 +1113,32 @@ fn own(s: &Sums, f: &Firsts, time: f64, span: f64) -> Option<Move> {
 }
 
 /// When a motion with one peak has the speed of the target, in either direction, in seconds.
-pub fn fits(s: &Sums) -> [f64; 2] {
+pub fn fits(s: &Sums) -> [f64; 2]
+    requires { specs.Held s.now }
+{
     let [a, _, c, ..] = gained_at(s, 0.0);
     [a / s.jerk, c / s.jerk]
 }
 
 /// Whether the joint surely has no motion to its target in this time.
 pub fn gone(s: &Sums, time: f64) -> bool {
-    never(s, spanned(s, time))
+    never(s, time * s.jerk)
 }
 
 /// A motion of the joint in this time, without a list of its arrivals.
-pub fn some(s: &Sums, time: f64) -> Option<Move> {
+pub fn some(s: &Sums, time: f64) -> Option<Move>
+    requires { specs.Held s.now }
+{
+    if !fair(time) {
+        return None;
+    }
     let x = Near { s: *s };
     if let Some(q) = x.lands(time) {
         return Some(q);
     }
-    if !fair(time) {
-        return None;
-    }
-    let span = spanned(s, time);
+    let span = time * s.jerk;
     let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-    mixed_closely(s, time, span, need).or_else(|| waved(s, time, span))
+    waved(s, time, span).or_else(|| mixed_closely(s, time, span, need))
 }
 
 impl Near {
@@ -1160,7 +1188,7 @@ impl Comes for Near {
         }
         let span = spanned(s, time);
         let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-        own(s, list, time, span).or_else(|| mixed_closely(s, time, span, need)).or_else(|| waved(s, time, span))
+        own(s, list, time, span).or_else(|| waved(s, time, span)).or_else(|| mixed_closely(s, time, span, need))
     }
 
     #[total]
@@ -1169,15 +1197,18 @@ impl Comes for Near {
     }
 
     fn leaps(&self, time: f64, list: &Firsts) -> f64 {
-        let past = by(time, 1.000000001);
+        let past = 1.000000001 * time;
         let mut next = f64::INFINITY;
         for x in &list.all[..list.n] {
             if (x.time > past) & (x.time < next) {
                 next = x.time;
             }
         }
-        if (next < f64::INFINITY) && shut(&self.s, time, by(next, 0.999999999999)) { next } else { time }
+        // In a time that is hardly one the errors alone are as much as the way.
+        let to = 0.999999999999 * next;
+        if (next > 1e-9) && ((to >= 0.0) & (to <= 7000.0)) && fair(time) && shut(&self.s, time, to) { next } else { time }
     }
+
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
         let mut next = (f64::INFINITY, false);
         for x in &list.all[..list.n] {
