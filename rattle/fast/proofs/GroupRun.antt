@@ -1,0 +1,996 @@
+-- A row that is run from its start in twice the digits: what it misses, and by how much its speed is past the start's.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupRun ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    group_check-run-add-requires-goal,
+    group_check-run-multiply-requires-goal,
+    group_check-run-neg-requires-goal,
+    group_check-run-neg-then-down-requires-goal,
+    group_check-run-on-2-requires-goal,
+    group_check-run-on-else-kind-eq1-requires-goal,
+    group_check-run-on-requires-goal,
+    group_check-run-on-then-kind-eq1-2-requires-goal,
+    group_check-run-on-then-kind-eq1-requires-goal,
+    group_check-run-on-x-2-requires-goal,
+    group_check-run-on-x-requires-goal,
+    group_check-run-on-x-then-kind-eq1-requires-goal,
+    group_check-run-returns-clause-ran-goal,
+    group_check-run-scale-2-requires-goal,
+    group_check-run-scale-requires-goal,
+    group_check-run-subtract-2-requires-goal,
+    group_check-run-subtract-3-requires-goal,
+    group_check-run-subtract-4-requires-goal,
+    group_check-run-subtract-apart-requires-goal,
+    group_check-run-subtract-far-requires-goal,
+    group_check-run-subtract-left-requires-goal,
+    group_check-run-subtract-requires-goal,
+    group_check-run-subtract-rest-requires-goal,
+    group_check-run-two_prod-requires-goal,
+    group_check-run-two_sum-2-requires-goal,
+    group_check-run-two_sum-3-requires-goal,
+    group_check-run-two_sum-4-requires-goal,
+    group_check-run-two_sum-else-kind-eq1-requires-goal,
+    group_check-run-two_sum-requires-goal
+from Rattle.fast.crate.proofs.GroupBase use same_size, to_true, unlike
+from Rattle.fast.crate.proofs.GroupHalf use sizes_bound
+from Rattle.fast.crate.proofs.GroupLeaves use minus_is
+from Rattle.fast.crate.proofs.GroupOn use half_is, scale_in, two_is
+from Rattle.fast.crate.proofs.GroupPairs use In, added, multiplied, neg_is, sum_in, taken, wider
+from Rattle.fast.crate.proofs.GroupRunning use A0, After, Beside, from_cruise, in_range, one_more, S2, S3, S5, straight, t0, to_cruise, to_end, two_phases
+from Rattle.fast.crate.proofs.GroupShape use One, cruise_peaks, kinds, lengths_all, lengths_pos
+from Rattle.fast.crate.proofs.GroupTasks use loosen
+from Rattle.fast.crate.proofs.GroupWay use nonneg
+from Rattle.fast.crate.proofs.PlainBase use Word, and_true, bits, both, no, plain, same, sizes
+from Rattle.fast.crate.proofs.PlainSide use grown, times
+from Rattle.fast.crate.proofs.PlainWords use Bound
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Group use Finite-row, kind
+use Rattle.fast.specs.GroupRow as G
+from Rattle.fast.specs.GroupRow use between, Goes-on, goes-on, hold, hold-last, loses, named, Phased, ran, same-speeds
+from Rattle.fast.specs.One use Holds, Sound, turned
+from Rattle.fast.specs.Plain use Lasts, Sizes
+from Rattle.fast.specs.Steps use Turned
+from Rattle.fast.types use group_check-Gone, level-Row, level-Sums
+from Rattle.pairs.specs use exact, IsProduct, IsSum, Normal, Pair, SumNear, Upto, Within, part, power, size
+use Rattle.ramps.specs as R
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Proofs.ErrorFree use Held-val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleGenerated.Prelude use Bool, cond, eqb, false, true, ℕ, ◌&&◌
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A float alone as a pair.
+pub lone : (x : Float) → IsFinite x → Word x → Normal (x, bits 0) × (exact (x, bits 0) ≡ val x)
+lone x X W =
+    let same : exact (x, bits 0) ≡ val x = lin no (reify atom) unfold follows in tt in
+    ((X, tt, sym (ap (fl binary64) same ∙ Held-val x (X, W))), same)
+
+zero-word : Word (bits 0)
+unfolding F.fits
+zero-word = tt
+
+pub zero_size : size 𝟘 ≡ 𝟘
+zero_size = plain 𝟘 (lin tt (reify atom) unfold follows in tt)
+
+pub turned_size : (down : Bool) (x : ℚ) → size (turned down x) ≡ size x
+turned_size false x = refl
+turned_size true x = O.abs-neg ℚ_algebra x
+
+-- ---- The words that the steps take
+
+-- The hold that is left, or the one that the row names.
+abbrev pub Chosen : (n i : ℕ) (h left : Pair) (x : Float) → Type 0
+Chosen n i h left x = ((n ≡ i) × (h ≡ left)) ⊎ (¬ (n ≡ i) × (h ≡ (x, bits 0)))
+
+-- An acceleration at an end, as the direction has it.
+pub end_up : (down : Bool) {x y : Float} → Upto 30 x → Word x → ((down ≡ true) × (y ≡ F.neg x)) ⊎ ((down ≡ false) × (y ≡ x)) → Upto 30 y × (val y ≡ turned down (val x))
+end_up down {x} (X, top) W (inl (on, is)) =
+    let (N, v) = minus_is x X W in
+    subst (λ z. Upto 30 z × (val z ≡ turned down (val x))) (sym is) ((N, lin (ap size v & neg_is (val x) & top) (reify atom) unfold follows in tt), v ∙ sym (ap (λ b. turned b (val x)) on))
+end_up down {x} (X, top) W (inr (off, is)) =
+    subst (λ z. Upto 30 z × (val z ≡ turned down (val x))) (sym is) ((X, top), sym (ap (λ b. turned b (val x)) off))
+
+pub minus_in : {x : Float} {a : ℚ} → Bound a x → Word x → Bound a (F.neg x) × (val (F.neg x) ≡ neg (val x))
+minus_in {x} (X, top) W = let (N, v) = minus_is x X W in ((N, lin (ap size v & neg_is (val x) & top) (reify atom) unfold follows in tt), v)
+
+-- What a hold counts for beside the one that is left.
+pub picked : (x v : Float) (n i : ℕ) → Sizes x → ((n ≡ i) × (v ≡ bits 0)) ⊎ (¬ (n ≡ i) × (v ≡ x)) → (val v ≡ cond (eqb n i) 𝟘 (val x)) × (Bound (size (val x)) v)
+picked x v n i (X, _) (inl (is, zero)) =
+    let v0 : val v ≡ 𝟘 = ap val zero ∙ no in
+    (v0 ∙ sym (ap (λ b. cond b 𝟘 (val x)) (ap (λ m. eqb m i) is ∙ self i)),
+     subst (λ y. IsFinite y × (size (val y) ≤ size (val x))) (sym zero) (tt, lin (ap size {x = val (bits 0)} no & sizes 𝟘 & zero_size & nonneg (val x)) (reify atom) unfold follows in tt))
+  where
+    self : (m : ℕ) → eqb m m ≡ true
+    self m = grind_qf
+picked x v n i (X, _) (inr (other, same)) =
+    (ap val same ∙ sym (ap (λ b. cond b 𝟘 (val x)) (unlike n i other)), subst (λ y. IsFinite y × (size (val y) ≤ size (val x))) (sym same) (X, O.≤_refl ℚ_algebra _))
+
+-- What is left of the time, in size.
+pub left_in : {all first last ends held r1 r2 r3 left : Pair} → In (power 45) all → In (power 41) first → In (power 41) last → In (power 41) ends → In (power 201) held
+    → SumNear (exact all) (neg (exact first)) r1 → SumNear (exact r1) (neg (exact last)) r2 → SumNear (exact r2) (neg (exact ends)) r3 → SumNear (exact r3) (neg (exact held)) left
+    → In (power 50) r1 × In (power 50) r2 × In (power 50) r3 × In (power 203) left
+left_in a f l e h n1 n2 n3 n4 =
+    let one = taken a f n1 in
+    let two = taken one l n2 in
+    let three = taken two e n3 in
+    (wider (lin tt (reify atom) unfold follows in tt) one, wider (lin tt (reify atom) unfold follows in tt) two, wider (lin tt (reify atom) unfold follows in tt) three, wider (lin tt (reify atom) unfold follows in tt) (taken three h n4))
+
+pub hold_in : {x : Float} {left h : Pair} {n i : ℕ} → Sizes x → Word x → In (power 203) left → ((n ≡ i) × (h ≡ left)) ⊎ (¬ (n ≡ i) × (h ≡ (x, bits 0))) → In (power 203) h
+hold_in X W L (inl (_, is)) = subst (In (power 203)) (sym is) L
+hold_in {x} X W L (inr (_, is)) =
+    let (N, e) = lone x (sizes_bound X).0 W in
+    subst (In (power 203)) (sym is) (N, lin (ap size e & (sizes_bound X).1) (reify atom) unfold follows in tt)
+
+nothing_yet : Pair
+nothing_yet = (bits 0, bits 0)
+
+zero_after : (x : group_check-Gone) → x.speed ≡ (bits 0, bits 0) → x.way ≡ (bits 0, bits 0) → After 𝟘 x
+zero_after x sp wy =
+    let (N, e) = lone (bits 0) tt zero-word in
+    let z : (a : ℚ) → In (𝟘 * a) (bits 0, bits 0) = λ a. (N, lin (ap size (e ∙ no) & zero_size) (reify atom) unfold follows in tt) in
+    record { speed = subst (In (𝟘 * power 252)) (sym sp) (z _); way = subst (In (𝟘 * power 466)) (sym wy) (z _) }
+
+pub longer : {m n : ℚ} {x : group_check-Gone} → m ≤ n → After m x → After n x
+longer le a = record { speed = wider (lin le (reify atom) unfold follows in tt) a.speed; way = wider (lin le (reify atom) unfold follows in tt) a.way }
+
+-- The words of a joint in the units of the check.
+pub record Fits (s : level-Sums) : Type 0 where
+  pub a0 : Upto 30 s.a0
+  pub af : Upto 30 s.af
+  pub u : In (power 60) s.u
+  pub w : In (power 60) s.w
+  pub d2 : In (power 263) s.d2
+
+pub fits_of : (o : ℚ) (q : Ask) (s : level-Sums) → Sound q → Holds o q s → Fits s
+fits_of o q s sound holds =
+    let ((_, v1), (_, a1), (j0, j1), _, _, _, _, dt, u_in, w_in, b_in, f_in, _, _) = sound in
+    let J = plain q.j (lin j0 (reify atom) unfold follows in tt) in
+    let J1 : size q.j ≤ power 30 = lin (J & j1) (reify atom) unfold follows in tt in
+    let U = times q.u q.j (power 30) (power 30) (lin (same_size q.u & u_in & v1) (reify atom) unfold follows in tt) J1 in
+    let V = times q.w q.j (power 30) (power 30) (lin (same_size q.w & w_in & v1) (reify atom) unfold follows in tt) J1 in
+    let JJ = times q.j q.j (power 30) (power 30) J1 J1 in
+    let D = times (nat 2 * q.d) (q.j * q.j) (power 202) (power 60)
+          (both _ _ (lin (sizes q.d & same_size q.d & dt) (reify atom) unfold follows in tt) (lin (sizes q.d & same_size q.d & dt) (reify atom) unfold follows in tt)) (lin JJ (reify atom) unfold follows in tt) in
+    let (Nd, near, _) = holds.5 in
+    let d-is = nat 2 * q.d * (q.j * q.j) in
+    record {
+      a0 = (holds.6.0, lin (ap size holds.6.1 & sym (same_size q.b) & b_in & a1) (reify atom) unfold follows in tt);
+      af = (holds.7.0, lin (ap size holds.7.1 & sym (same_size q.f) & f_in & a1) (reify atom) unfold follows in tt);
+      u = (holds.0.0, lin (ap size holds.0.1 & U) (reify atom) unfold follows in tt);
+      w = (holds.1.0, lin (ap size holds.1.1 & V) (reify atom) unfold follows in tt);
+      d2 = (Nd, lin (grown (exact s.d2) d-is (part 98 * size d-is) (lin (near & same_size (exact s.d2 - d-is) & same_size d-is) (reify atom) unfold follows in tt) & D) (reify atom) unfold follows in tt) }
+
+two_top : size (val (bits 4611686018427387904)) ≤ nat 2
+two_top = unfold val computes in tt
+half_top : size (val (bits 4602678819172646912)) ≤ nat 2
+half_top = unfold val computes in tt
+
+-- The square of a peak has no digit below the least float.
+pub square_in : (p : Float) (r : Pair) → Sizes p → size (val p) ≤ power 40 → IsProduct p p r → In (power 80) r × (exact r ≡ val p * val p)
+square_in p r (_, which) top (_, _, _, _, all) =
+    let x = val p in
+    let (N, is) = all (elim which.0 [
+        | inl none ↦ inl (lin (multiple x none) (reify atom) unfold follows in tt)
+        | inr big ↦ inr (lin (O.mul_mono₂ ℚ_algebra (part 200) (size x) (part 200) (size x) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) big big & O.abs-mul ℚ_algebra x x) (reify atom) unfold follows in tt)
+      ]) in
+    ((N, lin (ap size is & times x x (power 40) (power 40) top top) (reify atom) unfold follows in tt), is)
+
+-- By how much the target's speed is above that at the start: nothing if both are the same pair.
+pub apart_of : (s : level-Sums) (a : Pair) (on : Bool) → Fits s → on ≡ same-speeds s → ((on ≡ true) × (a ≡ (bits 0, bits 0))) ⊎ ((on ≡ false) × SumNear (exact s.w) (neg (exact s.u)) a)
+    → In (power 62) a × (size (exact a - (exact s.w - exact s.u)) ≤ part 100 * loses s) × (size (exact s.w - exact s.u) ≤ loses s)
+apart_of s a on fits is (inl (alike', zero)) =
+    let same-pair : same-speeds s ≡ true = sym is ∙ alike' in
+    let (hi, lo) = and_true _ _ same-pair in
+    let eh = same s.u.0 s.w.0 fits.u.0.0 fits.w.0.0 hi in
+    let el = same s.u.1 s.w.1 fits.u.0.1 fits.w.0.1 lo in
+    let none : exact s.w - exact s.u ≡ 𝟘 = lin (eh & el) (reify atom) unfold follows in tt in
+    let L : loses s ≡ 𝟘 = ap (λ b. cond b 𝟘 (size (exact s.u) + size (exact s.w))) same-pair in
+    let (N, e) = lone (bits 0) tt zero-word in
+    let ez : exact a ≡ 𝟘 = ap exact zero ∙ e ∙ no in
+    (subst (In (power 62)) (sym zero) (N, lin (ap size (e ∙ no) & zero_size) (reify atom) unfold follows in tt),
+     lin (ap size {x = exact a - (exact s.w - exact s.u)} {y = 𝟘} (lin (ez & none) (reify atom) unfold follows in tt) & zero_size & L) (reify atom) unfold follows in tt,
+     lin (ap size none & zero_size & L) (reify atom) unfold follows in tt)
+apart_of s a on fits is (inr (off, (N, near))) =
+    let L : loses s ≡ size (exact s.u) + size (exact s.w) = ap (λ b. cond b 𝟘 (size (exact s.u) + size (exact s.w))) (sym is ∙ off) in
+    let near' : size (exact a - (exact s.w - exact s.u)) ≤ part 100 * (size (exact s.u) + size (exact s.w)) =
+          lin (near & neg_is (exact s.u) & ap size {x = exact a - (exact s.w + neg (exact s.u))} {y = exact a - (exact s.w - exact s.u)} (ring (reify atom) unfold alike in tt)) (reify atom) unfold follows in tt in
+    let top : size (exact s.w - exact s.u) ≤ size (exact s.u) + size (exact s.w) =
+          both _ _ (lin (sizes (exact s.u) & sizes (exact s.w)) (reify atom) unfold follows in tt) (lin (sizes (exact s.u) & sizes (exact s.w)) (reify atom) unfold follows in tt) in
+    ((N, lin (grown (exact a) _ _ near' & top & fits.u.1 & fits.w.1) (reify atom) unfold follows in tt), lin (near' & L) (reify atom) unfold follows in tt, lin (top & L) (reify atom) unfold follows in tt)
+
+pub turn_of : (down : Bool) {x y : Pair} {a : ℚ} → In a x → ((down ≡ true) × Turned x y) ⊎ ((down ≡ false) × (y ≡ x)) → In a y × (exact y ≡ turned down (exact x))
+turn_of down {x} {y} {a} (_, top) (inl (on, (N, is))) = ((N, lin (ap size is & neg_is (exact x) & top) (reify atom) unfold follows in tt), is ∙ sym (ap (λ b. turned b (exact x)) on))
+turn_of down {x} {y} {a} X (inr (off, is)) = (subst (In a) (sym is) X, ap exact is ∙ sym (ap (λ b. turned b (exact x)) off))
+
+-- ---- The calls
+
+pub group_check-run-two_sum-requires {𝓁} : group_check-run-two_sum-requires-goal {𝓁}
+group_check-run-two_sum-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    (loosen (lin tt (reify atom) unfold follows in tt) P, loosen (lin tt (reify atom) unfold follows in tt) NB)
+
+pub group_check-run-two_sum-2-requires {𝓁} : group_check-run-two_sum-2-requires-goal {𝓁}
+group_check-run-two_sum-2-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    (loosen (lin tt (reify atom) unfold follows in tt) Z, loosen (lin tt (reify atom) unfold follows in tt) FF)
+
+pub group_check-run-subtract-requires {𝓁} : group_check-run-subtract-requires-goal {𝓁}
+group_check-run-subtract-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    (wider (lin tt (reify atom) unfold follows in tt) all, wider (lin tt (reify atom) unfold follows in tt) first)
+
+pub group_check-run-subtract-2-requires {𝓁} : group_check-run-subtract-2-requires-goal {𝓁}
+group_check-run-subtract-2-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    (wider (lin tt (reify atom) unfold follows in tt) r1, wider (lin tt (reify atom) unfold follows in tt) last)
+
+pub group_check-run-two_sum-3-requires {𝓁} : group_check-run-two_sum-3-requires-goal {𝓁}
+group_check-run-two_sum-3-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    (loosen (lin tt (reify atom) unfold follows in tt) P, loosen (lin tt (reify atom) unfold follows in tt) Z)
+
+pub group_check-run-subtract-rest-requires {𝓁} : group_check-run-subtract-rest-requires-goal {𝓁}
+group_check-run-subtract-rest-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    (wider (lin tt (reify atom) unfold follows in tt) r2, wider (lin tt (reify atom) unfold follows in tt) ends)
+
+pub group_check-run-two_sum-4-requires {𝓁} : group_check-run-two_sum-4-requires-goal {𝓁}
+group_check-run-two_sum-4-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    (loosen (lin (sizes_bound words.2.0).1 (reify atom) unfold follows in tt) V0, loosen (lin (sizes_bound words.3.0).1 (reify atom) unfold follows in tt) V2)
+
+pub group_check-run-subtract-left-requires {𝓁} : group_check-run-subtract-left-requires-goal {𝓁}
+group_check-run-subtract-left-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    (wider (lin tt (reify atom) unfold follows in tt) r3, wider (lin tt (reify atom) unfold follows in tt) held)
+
+pub group_check-run-on-requires {𝓁} : group_check-run-on-requires-goal {𝓁}
+group_check-run-on-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) in (s, w, wider (lin tt (reify atom) unfold follows in tt) first, loosen (lin tt (reify atom) unfold follows in tt) B, loosen (lin tt (reify atom) unfold follows in tt) P)
+
+pub group_check-run-on-x-requires {𝓁} : group_check-run-on-x-requires-goal {𝓁}
+group_check-run-on-x-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) A1 in (s, w, wider (lin tt (reify atom) unfold follows in tt) h, loosen (lin tt (reify atom) unfold follows in tt) P, loosen (lin tt (reify atom) unfold follows in tt) P)
+
+pub group_check-run-on-x-then-kind-eq1-requires {𝓁} : group_check-run-on-x-then-kind-eq1-requires-goal {𝓁}
+group_check-run-on-x-then-kind-eq1-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) A2 in (s, w, wider (lin tt (reify atom) unfold follows in tt) lp, loosen (lin tt (reify atom) unfold follows in tt) P, O0)
+
+pub group_check-run-on-then-kind-eq1-requires {𝓁} : group_check-run-on-then-kind-eq1-requires-goal {𝓁}
+group_check-run-on-then-kind-eq1-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let A3 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 k.on-x-then-kind-eq1.ensures.on in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) A3 in (s, w, wider (lin tt (reify atom) unfold follows in tt) left, O0, O0)
+
+pub group_check-run-on-then-kind-eq1-2-requires {𝓁} : group_check-run-on-then-kind-eq1-2-requires-goal {𝓁}
+group_check-run-on-then-kind-eq1-2-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let A3 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 k.on-x-then-kind-eq1.ensures.on in
+    let A4 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A3 (wider (lin tt (reify atom) unfold follows in tt) left) O0 O0 k.on-then-kind-eq1.ensures.on in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) A4 in (s, w, wider (lin tt (reify atom) unfold follows in tt) lz, O0, loosen (lin tt (reify atom) unfold follows in tt) NZ)
+
+pub group_check-run-two_sum-else-kind-eq1-requires {𝓁} : group_check-run-two_sum-else-kind-eq1-requires-goal {𝓁}
+group_check-run-two_sum-else-kind-eq1-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    (loosen (lin tt (reify atom) unfold follows in tt) P, loosen (lin tt (reify atom) unfold follows in tt) Z)
+
+pub group_check-run-on-else-kind-eq1-requires {𝓁} : group_check-run-on-else-kind-eq1-requires-goal {𝓁}
+group_check-run-on-else-kind-eq1-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let ends' : In (power 41) k.two_sum-else-kind-eq1.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-else-kind-eq1.ensures.sum) in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) A2 in (s, w, wider (lin tt (reify atom) unfold follows in tt) ends', loosen (lin tt (reify atom) unfold follows in tt) P, loosen (lin tt (reify atom) unfold follows in tt) NZ)
+
+pub group_check-run-two_prod-requires {𝓁} : group_check-run-two_prod-requires-goal {𝓁}
+group_check-run-two_prod-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    (P.0, P.0, lin (times (val k.args.q.now.p) (val k.args.q.now.p) (power 40) (power 40) p1 p1) (reify atom) unfold follows in tt)
+
+pub group_check-run-scale-requires {𝓁} : group_check-run-scale-requires-goal {𝓁}
+group_check-run-scale-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let pp = square_in k.args.q.now.p k.two_prod.result words.0 p1 k.two_prod.ensures.product in
+    (wider (lin tt (reify atom) unfold follows in tt) pp.0, (tt, inl (unfold val computes in refl)))
+
+pub group_check-run-add-requires {𝓁} : group_check-run-add-requires-goal {𝓁}
+group_check-run-add-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let pp = square_in k.args.q.now.p k.two_prod.result words.0 p1 k.two_prod.ensures.product in
+    let hs = scale_in half_top pp.0 k.scale.ensures.near in
+    (wider (lin tt (reify atom) unfold follows in tt) A2.speed, wider (lin tt (reify atom) unfold follows in tt) hs)
+
+pub group_check-run-on-2-requires {𝓁} : group_check-run-on-2-requires-goal {𝓁}
+group_check-run-on-2-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let A5 : After (nat 5) k.if-kind-eq1.value-field-0 = elim k.if-kind-eq1.branch [
+      | inl way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 way.on-x-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) left) O0 O0 way.on-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) lz) O0 (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-then-kind-eq1-2.ensures.on))
+      | inr way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z way.two_sum-else-kind-eq1.ensures.sum)) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-else-kind-eq1.ensures.on))
+    ] in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) A5 in (s, w, wider (lin tt (reify atom) unfold follows in tt) l, loosen (lin tt (reify atom) unfold follows in tt) NZ, loosen (lin tt (reify atom) unfold follows in tt) NZ)
+
+pub group_check-run-on-x-2-requires {𝓁} : group_check-run-on-x-2-requires-goal {𝓁}
+group_check-run-on-x-2-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let A5 : After (nat 5) k.if-kind-eq1.value-field-0 = elim k.if-kind-eq1.branch [
+      | inl way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 way.on-x-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) left) O0 O0 way.on-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) lz) O0 (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-then-kind-eq1-2.ensures.on))
+      | inr way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z way.two_sum-else-kind-eq1.ensures.sum)) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-else-kind-eq1.ensures.on))
+    ] in
+    let A6 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A5 (wider (lin tt (reify atom) unfold follows in tt) l) (loosen (lin tt (reify atom) unfold follows in tt) NZ) (loosen (lin tt (reify atom) unfold follows in tt) NZ) k.on-2.ensures.on in
+    let (s, w) = in_range (lin tt (reify atom) unfold follows in tt) A6 in (s, w, wider (lin tt (reify atom) unfold follows in tt) last, loosen (lin tt (reify atom) unfold follows in tt) NZ, loosen (lin tt (reify atom) unfold follows in tt) FF)
+
+pub group_check-run-subtract-apart-requires {𝓁} : group_check-run-subtract-apart-requires-goal {𝓁}
+group_check-run-subtract-apart-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    (wider (lin tt (reify atom) unfold follows in tt) fits.w, wider (lin tt (reify atom) unfold follows in tt) fits.u)
+
+pub group_check-run-scale-2-requires {𝓁} : group_check-run-scale-2-requires-goal {𝓁}
+group_check-run-scale-2-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    (wider (lin tt (reify atom) unfold follows in tt) fits.u, (tt, inr (inl (unfold val computes in refl))))
+
+pub group_check-run-multiply-requires {𝓁} : group_check-run-multiply-requires-goal {𝓁}
+group_check-run-multiply-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let u2 = scale_in two_top fits.u k.scale-2.ensures.near in
+    (wider (lin tt (reify atom) unfold follows in tt) u2, wider (lin tt (reify atom) unfold follows in tt) k.requires.2)
+
+pub group_check-run-subtract-far-requires {𝓁} : group_check-run-subtract-far-requires-goal {𝓁}
+group_check-run-subtract-far-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let u2 = scale_in two_top fits.u k.scale-2.ensures.near in
+    let mm = multiplied u2 all k.multiply.ensures.near in
+    (wider (lin tt (reify atom) unfold follows in tt) fits.d2, wider (lin tt (reify atom) unfold follows in tt) mm)
+
+pub group_check-run-neg-requires {𝓁} : group_check-run-neg-requires-goal {𝓁}
+group_check-run-neg-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (ap-in, ap-near, ap-top) = apart_of k.args.s.now k.if-alike.apart k.alike.result fits k.alike.ensures.alike (elim k.if-alike.branch [ | inl way ↦ inl (way.if-alike.is, way.apart-is) | inr way ↦ inr (way.if-alike.is, subst (SumNear (exact k.args.s.now.w) (neg (exact k.args.s.now.u))) (sym way.apart-is) way.subtract-apart.ensures.near) ]) in
+    ap-in.0
+
+pub group_check-run-neg-then-down-requires {𝓁} : group_check-run-neg-then-down-requires-goal {𝓁}
+group_check-run-neg-then-down-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let u2 = scale_in two_top fits.u k.scale-2.ensures.near in
+    let mm = multiplied u2 all k.multiply.ensures.near in
+    let far : In (power 266) k.subtract-far.result = wider (lin tt (reify atom) unfold follows in tt) (taken fits.d2 mm k.subtract-far.ensures.near) in
+    far.0
+
+pub group_check-run-subtract-3-requires {𝓁} : group_check-run-subtract-3-requires-goal {𝓁}
+group_check-run-subtract-3-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let A5 : After (nat 5) k.if-kind-eq1.value-field-0 = elim k.if-kind-eq1.branch [
+      | inl way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 way.on-x-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) left) O0 O0 way.on-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) lz) O0 (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-then-kind-eq1-2.ensures.on))
+      | inr way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z way.two_sum-else-kind-eq1.ensures.sum)) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-else-kind-eq1.ensures.on))
+    ] in
+    let A6 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A5 (wider (lin tt (reify atom) unfold follows in tt) l) (loosen (lin tt (reify atom) unfold follows in tt) NZ) (loosen (lin tt (reify atom) unfold follows in tt) NZ) k.on-2.ensures.on in
+    let A7 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A6 (wider (lin tt (reify atom) unfold follows in tt) last) (loosen (lin tt (reify atom) unfold follows in tt) NZ) (loosen (lin tt (reify atom) unfold follows in tt) FF) k.on-x-2.ensures.on in
+    let (ap-in, ap-near, ap-top) = apart_of k.args.s.now k.if-alike.apart k.alike.result fits k.alike.ensures.alike (elim k.if-alike.branch [ | inl way ↦ inl (way.if-alike.is, way.apart-is) | inr way ↦ inr (way.if-alike.is, subst (SumNear (exact k.args.s.now.w) (neg (exact k.args.s.now.u))) (sym way.apart-is) way.subtract-apart.ensures.near) ]) in
+    let (F0, f0-is) = turn_of k.args.down ap-in (elim k.if-down-2.branch [ | inl way ↦ inl (way.if-down-2.is, subst (Turned k.if-alike.apart) (sym way.value-field-0-is) way.neg.ensures.turned) | inr way ↦ inr (way.if-down-2.is, way.value-field-0-is) ]) in
+    (wider (lin tt (reify atom) unfold follows in tt) A7.speed, wider (lin tt (reify atom) unfold follows in tt) F0)
+
+pub group_check-run-subtract-4-requires {𝓁} : group_check-run-subtract-4-requires-goal {𝓁}
+group_check-run-subtract-4-requires k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let A5 : After (nat 5) k.if-kind-eq1.value-field-0 = elim k.if-kind-eq1.branch [
+      | inl way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 way.on-x-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) left) O0 O0 way.on-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) lz) O0 (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-then-kind-eq1-2.ensures.on))
+      | inr way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z way.two_sum-else-kind-eq1.ensures.sum)) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-else-kind-eq1.ensures.on))
+    ] in
+    let A6 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A5 (wider (lin tt (reify atom) unfold follows in tt) l) (loosen (lin tt (reify atom) unfold follows in tt) NZ) (loosen (lin tt (reify atom) unfold follows in tt) NZ) k.on-2.ensures.on in
+    let A7 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A6 (wider (lin tt (reify atom) unfold follows in tt) last) (loosen (lin tt (reify atom) unfold follows in tt) NZ) (loosen (lin tt (reify atom) unfold follows in tt) FF) k.on-x-2.ensures.on in
+    let u2 = scale_in two_top fits.u k.scale-2.ensures.near in
+    let mm = multiplied u2 all k.multiply.ensures.near in
+    let far : In (power 266) k.subtract-far.result = wider (lin tt (reify atom) unfold follows in tt) (taken fits.d2 mm k.subtract-far.ensures.near) in
+    let (F1, f1-is) = turn_of k.args.down far (elim k.if-down-2.branch [ | inl way ↦ inl (way.if-down-2.is, subst (Turned k.subtract-far.result) (sym way.value-field-1-is) way.neg-then-down.ensures.turned) | inr way ↦ inr (way.if-down-2.is, way.value-field-1-is) ]) in
+    (wider (lin tt (reify atom) unfold follows in tt) A7.way, wider (lin tt (reify atom) unfold follows in tt) F1)
+
+-- ---- What a row of which no phase lasts a negative time gives
+
+left_near : (t a b c d r1 r2 r3 l : ℚ) → 𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ c → 𝟘 ≤ d → a + b + c + d ≤ t
+    → size (r1 - (t + neg a)) ≤ part 100 * (size t + size (neg a)) → size (r2 - (r1 + neg b)) ≤ part 100 * (size r1 + size (neg b))
+    → size (r3 - (r2 + neg c)) ≤ part 100 * (size r2 + size (neg c)) → size (l - (r3 + neg d)) ≤ part 100 * (size r3 + size (neg d)) → size (l - (t - a - b - c - d)) ≤ part 97 * t
+left_near t a b c d r1 r2 r3 l a0 b0 c0 d0 all n1 n2 n3 n4 =
+    let t0 : 𝟘 ≤ t = lin (a0 & b0 & c0 & d0 & all) (reify atom) unfold follows in tt in
+    let st = plain t t0 in
+    let sa = neg_is a & plain a a0 in
+    let sb = neg_is b & plain b b0 in
+    let sc = neg_is c & plain c c0 in
+    let sd = neg_is d & plain d d0 in
+    let top : (x e : ℚ) → 𝟘 ≤ x → size x ≡ x = λ x e x0. plain x x0 in
+    let g1 = grown r1 (t + neg a) _ n1 & plain (t + neg a) (lin (b0 & c0 & d0 & all) (reify atom) unfold follows in tt) in
+    let e1 : size (r1 - (t - a)) ≤ part 100 * (t + a) = lin (n1 & st & sa & ap size {x = r1 - (t + neg a)} {y = r1 - (t - a)} (ring (reify atom) unfold alike in tt)) (reify atom) unfold follows in tt in
+    let e2 : size (r2 - (t - a - b)) ≤ part 100 * (nat 2 * t + b + part 90 * t) =
+          both _ _ (lin (sizes (r2 - (r1 + neg b)) & n2 & sizes (r1 - (t - a)) & e1 & g1 & st & sa & sb & t0 & a0 & b0 & c0 & d0 & all) (reify atom) unfold follows in tt)
+                   (lin (sizes (r2 - (r1 + neg b)) & n2 & sizes (r1 - (t - a)) & e1 & g1 & st & sa & sb & t0 & a0 & b0 & c0 & d0 & all) (reify atom) unfold follows in tt) in
+    let g2 = grown r2 (t - a - b) _ e2 & plain (t - a - b) (lin (c0 & d0 & all) (reify atom) unfold follows in tt) in
+    let e3 : size (r3 - (t - a - b - c)) ≤ part 100 * (nat 3 * t + c + part 89 * t) =
+          both _ _ (lin (sizes (r3 - (r2 + neg c)) & n3 & sizes (r2 - (t - a - b)) & e2 & g2 & sc & t0 & a0 & b0 & c0 & d0 & all) (reify atom) unfold follows in tt)
+                   (lin (sizes (r3 - (r2 + neg c)) & n3 & sizes (r2 - (t - a - b)) & e2 & g2 & sc & t0 & a0 & b0 & c0 & d0 & all) (reify atom) unfold follows in tt) in
+    let g3 = grown r3 (t - a - b - c) _ e3 & plain (t - a - b - c) (lin (d0 & all) (reify atom) unfold follows in tt) in
+    both _ _ (lin (sizes (l - (r3 + neg d)) & n4 & sizes (r3 - (t - a - b - c)) & e3 & g3 & sd & t0 & a0 & b0 & c0 & d0 & all) (reify atom) unfold follows in tt)
+             (lin (sizes (l - (r3 + neg d)) & n4 & sizes (r3 - (t - a - b - c)) & e3 & g3 & sd & t0 & a0 & b0 & c0 & d0 & all) (reify atom) unfold follows in tt)
+
+zero_one : ◌≡◌ {A = ℕ} 0 1 → ⊥
+zero_one = grind_qf
+zero_two : ◌≡◌ {A = ℕ} 0 2 → ⊥
+zero_two = grind_qf
+one_two : ◌≡◌ {A = ℕ} 1 2 → ⊥
+one_two = grind_qf
+
+-- Which of the lengths is the one that is left.
+hold_is : (r : level-Row) (n : ℕ) (g : ℚ) → One n → ((n ≡ 0) × (hold r n g ≡ g - G.taken r n)) ⊎ (¬ (n ≡ 0) × (hold r n g ≡ val r.h))
+hold_is r n g (inl is) = inl (is, subst (λ n. hold r n g ≡ g - G.taken r n) (sym is) refl)
+hold_is r n g (inr (inl is)) = inr (λ no'. zero_one (sym no' ∙ is), subst (λ n. hold r n g ≡ val r.h) (sym is) refl)
+hold_is r n g (inr (inr is)) = inr (λ no'. zero_two (sym no' ∙ is), subst (λ n. hold r n g ≡ val r.h) (sym is) refl)
+
+last_is : (r : level-Row) (n : ℕ) (g : ℚ) → One n → ((n ≡ 2) × (hold-last r n g ≡ g - G.taken r n)) ⊎ (¬ (n ≡ 2) × (hold-last r n g ≡ val r.k))
+last_is r n g (inl is) = inr (λ no'. zero_two (sym is ∙ no'), subst (λ n. hold-last r n g ≡ val r.k) (sym is) refl)
+last_is r n g (inr (inl is)) = inr (λ no'. one_two (sym is ∙ no'), subst (λ n. hold-last r n g ≡ val r.k) (sym is) refl)
+last_is r n g (inr (inr is)) = inl (is, subst (λ n. hold-last r n g ≡ g - G.taken r n) (sym is) refl)
+
+pub between_is : (r : level-Row) (n : ℕ) (g : ℚ) → One n → (n ≡ 1 → between r n g ≡ g - G.taken r n) × (¬ (n ≡ 1) → between r n g ≡ 𝟘)
+between_is r n g one =
+    (λ is. subst (λ n. between r n g ≡ g - G.taken r n) (sym is) refl,
+     λ other. elim one [
+       | inl is ↦ subst (λ n. between r n g ≡ 𝟘) (sym is) refl
+       | inr (inl is) ↦ absurd (other is)
+       | inr (inr is) ↦ subst (λ n. between r n g ≡ 𝟘) (sym is) refl
+     ])
+
+named_is : (r : level-Row) (n : ℕ) → One n → cond (eqb n 0) 𝟘 (val r.h) + cond (eqb n 2) 𝟘 (val r.k) ≡ named r n
+named_is r n (inl is) = subst (λ n. cond (eqb n 0) 𝟘 (val r.h) + cond (eqb n 2) 𝟘 (val r.k) ≡ named r n) (sym is) (ring (reify atom) unfold alike in tt)
+named_is r n (inr (inl is)) = subst (λ n. cond (eqb n 0) 𝟘 (val r.h) + cond (eqb n 2) 𝟘 (val r.k) ≡ named r n) (sym is) refl
+named_is r n (inr (inr is)) = subst (λ n. cond (eqb n 0) 𝟘 (val r.h) + cond (eqb n 2) 𝟘 (val r.k) ≡ named r n) (sym is) (ring (reify atom) unfold alike in tt)
+
+no_less : (b : Bool) (x : ℚ) → 𝟘 ≤ x → 𝟘 ≤ cond b 𝟘 x
+no_less true x x0 = lin tt (reify atom) unfold follows in tt
+no_less false x x0 = x0
+
+chosen_near : (n i : ℕ) (h left : Pair) (x : Float) (H ℓ d : ℚ) → IsFinite x → Word x → 𝟘 ≤ d → Chosen n i h left x → ((n ≡ i) × (H ≡ ℓ)) ⊎ (¬ (n ≡ i) × (H ≡ val x)) → size (exact left - ℓ) ≤ d → size (exact h - H) ≤ d
+chosen_near n i h left x H ℓ d X W d0 (inl (_, is)) (inl (_, e)) near = subst (λ y. size (exact h - y) ≤ d) (sym e) (subst (λ y. size (exact y - ℓ) ≤ d) (sym is) near)
+chosen_near n i h left x H ℓ d X W d0 (inl (at, _)) (inr (not-at, _)) near = absurd (not-at at)
+chosen_near n i h left x H ℓ d X W d0 (inr (not-at, _)) (inl (at, _)) near = absurd (not-at at)
+chosen_near n i h left x H ℓ d X W d0 (inr (_, is)) (inr (_, e)) near =
+    lin (ap size {x = exact h - H} {y = 𝟘} (lin (ap exact is & (lone x X W).1 & e) (reify atom) unfold follows in tt) & zero_size & d0) (reify atom) unfold follows in tt
+
+pub record Lengths (r : level-Row) (n : ℕ) (b f t : ℚ) (h l left : Pair) : Type 0 where
+  pub H0 : 𝟘 ≤ hold r n (t + b - f)
+  pub K0 : 𝟘 ≤ hold-last r n (t + b - f)
+  pub C0 : 𝟘 ≤ between r n (t + b - f)
+  pub all : nat 2 * (val r.p + val r.z) + hold r n (t + b - f) + hold-last r n (t + b - f) + between r n (t + b - f) ≡ t + b - f
+  pub first : size (exact h - hold r n (t + b - f)) ≤ part 97 * t
+  pub last : size (exact l - hold-last r n (t + b - f)) ≤ part 97 * t
+  pub middle : size (exact left - (t + b - f - G.taken r n)) ≤ part 97 * t
+
+pub lengths : (r : level-Row) (n : ℕ) (b f t : ℚ) (v0 v2 : Float) (first last ends held r1 r2 r3 left h l : Pair) → One n → Finite-row r → Word r.h → Word r.k
+    → (b ≤ val r.p) × (neg f ≤ val r.z) × (𝟘 ≤ val r.p + val r.z) × (𝟘 ≤ val r.h) × (𝟘 ≤ val r.k) × (𝟘 ≤ t + b - f - G.taken r n)
+    → exact first ≡ val r.p - b → exact last ≡ val r.z + f → exact ends ≡ val r.p + val r.z → exact held ≡ val v0 + val v2
+    → val v0 ≡ cond (eqb n 0) 𝟘 (val r.h) → val v2 ≡ cond (eqb n 2) 𝟘 (val r.k)
+    → size (exact r1 - (t + neg (exact first))) ≤ part 100 * (size t + size (neg (exact first))) → size (exact r2 - (exact r1 + neg (exact last))) ≤ part 100 * (size (exact r1) + size (neg (exact last)))
+    → size (exact r3 - (exact r2 + neg (exact ends))) ≤ part 100 * (size (exact r2) + size (neg (exact ends)))
+    → size (exact left - (exact r3 + neg (exact held))) ≤ part 100 * (size (exact r3) + size (neg (exact held)))
+    → Chosen n 0 h left r.h → Chosen n 2 l left r.k → Lengths r n b f t h l left
+lengths r n b f t v0 v2 first last ends held r1 r2 r3 left h l one (_, _, HF, KF, _) hw kw (pb, zf, pz, h0, k0, left0) e1 e2 e3 e4 is0 is2 n1 n2 n3 n4 ch cl =
+    let g = t + b - f in
+    let (H0, K0, C0) = lengths_pos r n g one h0 k0 left0 in
+    let nm = named_is r n one in
+    let a0 = no_less (eqb n 0) (val r.h) h0 in
+    let c0 = no_less (eqb n 2) (val r.k) k0 in
+    let near = left_near t (exact first) (exact last) (exact ends) (exact held) (exact r1) (exact r2) (exact r3) (exact left)
+          (lin (e1 & pb) (reify atom) unfold follows in tt) (lin (e2 & zf) (reify atom) unfold follows in tt) (lin (e3 & pz) (reify atom) unfold follows in tt) (lin (e4 & is0 & is2 & a0 & c0) (reify atom) unfold follows in tt)
+          (lin (e1 & e2 & e3 & e4 & is0 & is2 & nm & left0) (reify atom) unfold follows in tt) n1 n2 n3 n4 in
+    let same' : t - exact first - exact last - exact ends - exact held ≡ g - G.taken r n = lin (e1 & e2 & e3 & e4 & is0 & is2 & nm) (reify atom) unfold follows in tt in
+    let mid : size (exact left - (g - G.taken r n)) ≤ part 97 * t = subst (λ y. size (exact left - y) ≤ part 97 * t) same' near in
+    let d0 : 𝟘 ≤ part 97 * t = lin (near & nonneg (exact left - (t - exact first - exact last - exact ends - exact held))) (reify atom) unfold follows in tt in
+    record { H0 = H0; K0 = K0; C0 = C0; all = lengths_all r n g one;
+             first = chosen_near n 0 h left r.h _ _ _ HF hw d0 ch (hold_is r n g one) mid;
+             last = chosen_near n 2 l left r.k _ _ _ KF kw d0 cl (last_is r n g one) mid; middle = mid }
+
+-- What the end misses, with the target's own speed and way taken away.
+miss_near : (down : Bool) (x X a D y r e l : ℚ) → size (x - X) ≤ e → size (a - D) ≤ l → y ≡ turned down a → size (r - (x + neg y)) ≤ part 100 * (size x + size (neg y))
+    → size (r - (X - turned down D)) ≤ e + l + part 100 * (size X + e + size D + l)
+miss_near down x X a D y r e l one two is near =
+    let t : turned down a - turned down D ≡ turned down (a - D) = go down in
+    let tt' = turned_size down (a - D) in
+    let sy : size (neg y) ≡ size a = neg_is y ∙ ap size is ∙ turned_size down a in
+    let facts = sizes (r - (x + neg y)) & near & sizes (x - X) & one & sizes (turned down a - turned down D) & ap size t & tt' & two & is & sy & grown x X e one & grown a D l two in
+    both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt)
+  where
+    go : (c : Bool) → turned c a - turned c D ≡ turned c (a - D)
+    go false = refl
+    go true = ring (reify atom) unfold alike in tt
+
+far_near : (u t d v m r : ℚ) → 𝟘 ≤ t → v ≡ u * nat 2 → size (m - v * t) ≤ part 100 * size (v * t) + part 1000 → size (r - (d + neg m)) ≤ part 100 * (size d + size (neg m))
+    → (size (r - (d - nat 2 * u * t)) ≤ part 97 * (size u * t + size d) + part 990) × (size (d - nat 2 * u * t) ≤ nat 2 * (size u * t) + size d)
+far_near u t d v m r t0 vi mn rn =
+    let same' : v * t ≡ nat 2 * (u * t) = lin (multiple t vi) (reify atom) unfold follows in tt in
+    let ut : size (u * t) ≤ size u * t = lin (O.abs-mul ℚ_algebra u t & multiple (size u) (plain t t0)) (reify atom) unfold follows in tt in
+    let vt : size (v * t) ≤ nat 2 * (size u * t) = both _ _ (lin (same' & sizes (u * t) & ut) (reify atom) unfold follows in tt) (lin (same' & sizes (u * t) & ut) (reify atom) unfold follows in tt) in
+    let ut0 : 𝟘 ≤ size u * t = lin (nonneg u ✕ t0) (reify atom) unfold follows in tt in
+    let facts = sizes (r - (d + neg m)) & rn & sizes (m - v * t) & mn & vt & neg_is m & grown m (v * t) _ mn & same' & nonneg d & ut0 in
+    (both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt),
+     both _ _ (lin (sizes d & sizes (u * t) & ut) (reify atom) unfold follows in tt) (lin (sizes d & sizes (u * t) & ut) (reify atom) unfold follows in tt))
+
+short_of : (p z b f H K C t : ℚ) → neg f ≤ z → 𝟘 ≤ p + z → 𝟘 ≤ K → 𝟘 ≤ C → nat 2 * (p + z) + H + K + C ≡ t + b - f → 𝟘 ≤ t - (p - b + H)
+short_of p z b f H K C t zf pz K0 C0 all = lin (zf & pz & K0 & C0 & all) (reify atom) unfold follows in tt
+
+-- The speed between the halves of a row without a cruise.
+top_near : (p b H N v q h r : ℚ) → 𝟘 ≤ N → size (v - (p * (p + H) - (1 // 2) * (b * b) - (1 // 2) * (p * p))) ≤ nat 2 * (part 96 * N + part 980) → size (p * (p + H) - (1 // 2) * (b * b) - (1 // 2) * (p * p)) ≤ N → q ≡ p * p
+    → R.size (h - q * val (bits 4602678819172646912)) ≤ part 1000 → size (r - (v + h)) ≤ part 100 * (size v + size h) → size (r - (p * (p + H) - (1 // 2) * (b * b))) ≤ part 90 * N + part 98 * (p * p) + part 800
+top_near p b H N v q h r N0 vn vt qi hn rn =
+    let pp = O.square_nonneg ℚ_algebra p in
+    let hn' : size (h - (1 // 2) * (p * p)) ≤ part 1000 =
+          lin (hn & same_size (h - q * val (bits 4602678819172646912)) & ap size {x = h - q * val (bits 4602678819172646912)} {y = h - (1 // 2) * (p * p)} (lin (qi & multiple q half_is) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let hp = plain ((1 // 2) * (p * p)) (lin pp (reify atom) unfold follows in tt) in
+    let facts = sizes (r - (v + h)) & rn & sizes (v - (p * (p + H) - (1 // 2) * (b * b) - (1 // 2) * (p * p))) & vn & sizes (h - (1 // 2) * (p * p)) & hn' & grown h _ _ hn' & grown v _ _ vn & vt & hp & pp & N0 in
+    both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt)
+
+pub group_check-run-returns-clause-ran {𝓁} : group_check-run-returns-clause-ran-goal {𝓁}
+group_check-run-returns-clause-ran k =
+    let fits = fits_of k.requires.0.0 k.requires.0.1 k.args.s.now k.requires.0.2 k.requires.0.3 in
+    let (B, b-is) = end_up k.args.down fits.a0 k.ranges.s-a0.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-0-is) | inr way ↦ inr (way.if-down.is, way.value-field-0-is) ]) in
+    let (FF, f-is) = end_up k.args.down fits.af k.ranges.s-af.0 (elim k.if-down.branch [ | inl way ↦ inl (way.if-down.is, way.value-field-1-is) | inr way ↦ inr (way.if-down.is, way.value-field-1-is) ]) in
+    let (NB, nb-is) = minus_in B k.ranges-b.b.0 in
+    let (_, (words, p1, z1), all) = k.requires in
+    let P : Bound (power 40) k.args.q.now.p = (words.0.0, p1) in
+    let Z : Bound (power 40) k.args.q.now.z = (words.1.0, z1) in
+    let first : In (power 41) k.two_sum.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P NB k.two_sum.ensures.sum) in
+    let last : In (power 41) k.two_sum-2.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in Z FF k.two_sum-2.ensures.sum) in
+    let r1 : In (power 50) k.subtract.result = wider (lin tt (reify atom) unfold follows in tt) (taken all first k.subtract.ensures.near) in
+    let r2 : In (power 60) k.subtract-2.result = wider (lin tt (reify atom) unfold follows in tt) (taken r1 last k.subtract-2.ensures.near) in
+    let ends : In (power 41) k.two_sum-3.result = wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z k.two_sum-3.ensures.sum) in
+    let r3 : In (power 70) k.subtract-rest.result = wider (lin tt (reify atom) unfold follows in tt) (taken r2 ends k.subtract-rest.ensures.near) in
+    let (v0-is, V0) = picked k.args.q.now.h k.if-kind-eq0.value k.kind-kind.result 0 words.2.0 (elim k.if-kind-eq0.branch [ | inl way ↦ inl (way.if-kind-eq0.is, way.value-is) | inr way ↦ inr (way.if-kind-eq0.is, way.value-is) ]) in
+    let (v2-is, V2) = picked k.args.q.now.k k.if-kind-eq2.value k.kind-kind.result 2 words.3.0 (elim k.if-kind-eq2.branch [ | inl way ↦ inl (way.if-kind-eq2.is, way.value-is) | inr way ↦ inr (way.if-kind-eq2.is, way.value-is) ]) in
+    let held : In (power 201) k.two_sum-4.result = wider (lin ((sizes_bound words.2.0).1 & (sizes_bound words.3.0).1) (reify atom) unfold follows in tt) (sum_in V0 V2 k.two_sum-4.ensures.sum) in
+    let left : In (power 203) k.subtract-left.result = wider (lin tt (reify atom) unfold follows in tt) (taken r3 held k.subtract-left.ensures.near) in
+    let h-way : Chosen k.kind-kind.result 0 k.if-kind-eq0-2.h k.subtract-left.result k.args.q.now.h = (elim k.if-kind-eq0-2.branch [ | inl way ↦ inl (way.if-kind-eq0-2.is, way.h-is) | inr way ↦ inr (way.if-kind-eq0-2.is, way.h-is) ]) in
+    let h = hold_in words.2.0 k.ranges.q-h.0 left h-way in
+    let k-way : Chosen k.kind-kind.result 2 k.if-kind-eq2-2.k k.subtract-left.result k.args.q.now.k = (elim k.if-kind-eq2-2.branch [ | inl way ↦ inl (way.if-kind-eq2-2.is, way.k-is) | inr way ↦ inr (way.if-kind-eq2-2.is, way.k-is) ]) in
+    let l = hold_in words.3.0 k.ranges.q-k.0 left k-way in
+    let A1 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (zero_after _ refl refl) (wider (lin tt (reify atom) unfold follows in tt) first) (loosen (lin tt (reify atom) unfold follows in tt) B) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on.ensures.on in
+    let A2 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A1 (wider (lin tt (reify atom) unfold follows in tt) h) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) P) k.on-x.ensures.on in
+    let (NZ, nz-is) = minus_in Z k.ranges.q-z.0 in
+    let lp : In (power 40) (k.args.q.now.p, bits 0) = let (N, e) = lone _ P.0 k.ranges.q-p.0 in (N, lin (ap size e & P.1) (reify atom) unfold follows in tt) in
+    let lz : In (power 40) (k.args.q.now.z, bits 0) = let (N, e) = lone _ Z.0 k.ranges.q-z.0 in (N, lin (ap size e & Z.1) (reify atom) unfold follows in tt) in
+    let O0 : Upto 41 (bits 0) = (tt, lin (ap size {x = val (bits 0)} no & zero_size) (reify atom) unfold follows in tt) in
+    let A5 : After (nat 5) k.if-kind-eq1.value-field-0 = elim k.if-kind-eq1.branch [
+      | inl way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 way.on-x-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) left) O0 O0 way.on-then-kind-eq1.ensures.on) (wider (lin tt (reify atom) unfold follows in tt) lz) O0 (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-then-kind-eq1-2.ensures.on))
+      | inr way ↦ subst (After (nat 5)) (sym way.value-field-0-is) (longer (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) (sum_in P Z way.two_sum-else-kind-eq1.ensures.sum)) (loosen (lin tt (reify atom) unfold follows in tt) P) (loosen (lin tt (reify atom) unfold follows in tt) NZ) way.on-else-kind-eq1.ensures.on))
+    ] in
+    let A6 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A5 (wider (lin tt (reify atom) unfold follows in tt) l) (loosen (lin tt (reify atom) unfold follows in tt) NZ) (loosen (lin tt (reify atom) unfold follows in tt) NZ) k.on-2.ensures.on in
+    let A7 = one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A6 (wider (lin tt (reify atom) unfold follows in tt) last) (loosen (lin tt (reify atom) unfold follows in tt) NZ) (loosen (lin tt (reify atom) unfold follows in tt) FF) k.on-x-2.ensures.on in
+    let (ap-in, ap-near, ap-top) = apart_of k.args.s.now k.if-alike.apart k.alike.result fits k.alike.ensures.alike (elim k.if-alike.branch [ | inl way ↦ inl (way.if-alike.is, way.apart-is) | inr way ↦ inr (way.if-alike.is, subst (SumNear (exact k.args.s.now.w) (neg (exact k.args.s.now.u))) (sym way.apart-is) way.subtract-apart.ensures.near) ]) in
+    let (F0, f0-is) = turn_of k.args.down ap-in (elim k.if-down-2.branch [ | inl way ↦ inl (way.if-down-2.is, subst (Turned k.if-alike.apart) (sym way.value-field-0-is) way.neg.ensures.turned) | inr way ↦ inr (way.if-down-2.is, way.value-field-0-is) ]) in
+    let u2 = scale_in two_top fits.u k.scale-2.ensures.near in
+    let mm = multiplied u2 all k.multiply.ensures.near in
+    let far : In (power 266) k.subtract-far.result = wider (lin tt (reify atom) unfold follows in tt) (taken fits.d2 mm k.subtract-far.ensures.near) in
+    let (F1, f1-is) = turn_of k.args.down far (elim k.if-down-2.branch [ | inl way ↦ inl (way.if-down-2.is, subst (Turned k.subtract-far.result) (sym way.value-field-1-is) way.neg-then-down.ensures.turned) | inr way ↦ inr (way.if-down-2.is, way.value-field-1-is) ]) in
+    let r = k.args.q.now in
+    let t = exact k.args.all in
+    let s = k.args.s.now in
+    let topped : In (power 256) k.if-kind-eq1.value-field-1 = elim k.if-kind-eq1.branch [
+      | inl way ↦ subst (In (power 256)) (sym way.value-field-1-is) (wider (lin tt (reify atom) unfold follows in tt) (one_more (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) A2 (wider (lin tt (reify atom) unfold follows in tt) lp) (loosen (lin tt (reify atom) unfold follows in tt) P) O0 way.on-x-then-kind-eq1.ensures.on).speed)
+      | inr way ↦ subst (In (power 256)) (sym way.value-field-1-is)
+          (wider (lin tt (reify atom) unfold follows in tt) (added A2.speed (scale_in half_top (square_in r.p way.two_prod.result words.0 p1 way.two_prod.ensures.product).0 way.scale.ensures.near) way.add.ensures.near))
+    ] in
+    (wider (lin tt (reify atom) unfold follows in tt) (taken A7.speed F0 k.subtract-3.ensures.near), wider (lin tt (reify atom) unfold follows in tt) (taken A7.way F1 k.subtract-4.ensures.near), wider (lin tt (reify atom) unfold follows in tt) topped,
+     λ (pb, zf, pz, h0, k0, peaks, left0).
+       let b = turned k.args.down (val s.a0) in
+       let f = turned k.args.down (val s.af) in
+       let n = kind r in
+       let whole : Finite-row r = (words.0.0, words.1.0, words.2.0.0, words.3.0.0, words.4.0.0) in
+       let kd : k.kind-kind.result ≡ n = k.kind-kind.ensures.kind whole in
+       let one = kinds r in
+       let first-is : exact k.two_sum.result ≡ val r.p - b = lin (k.two_sum.ensures.sum.1 & nb-is & b-is) (reify atom) unfold follows in tt in
+       let last-is : exact k.two_sum-2.result ≡ val r.z + f = lin (k.two_sum-2.ensures.sum.1 & f-is) (reify atom) unfold follows in tt in
+       let long = lengths r n b f t k.if-kind-eq0.value k.if-kind-eq2.value k.two_sum.result k.two_sum-2.result k.two_sum-3.result k.two_sum-4.result k.subtract.result k.subtract-2.result k.subtract-rest.result k.subtract-left.result
+             k.if-kind-eq0-2.h k.if-kind-eq2-2.k one whole k.ranges.q-h.0 k.ranges.q-k.0 (pb, zf, pz, h0, k0, left0) first-is last-is k.two_sum-3.ensures.sum.1 k.two_sum-4.ensures.sum.1
+             (subst (λ m. val k.if-kind-eq0.value ≡ cond (eqb m 0) 𝟘 (val r.h)) kd v0-is) (subst (λ m. val k.if-kind-eq2.value ≡ cond (eqb m 2) 𝟘 (val r.k)) kd v2-is)
+             k.subtract.ensures.near.1 k.subtract-2.ensures.near.1 k.subtract-rest.ensures.near.1 k.subtract-left.ensures.near.1
+             (subst (λ m. Chosen m 0 k.if-kind-eq0-2.h k.subtract-left.result r.h) kd h-way) (subst (λ m. Chosen m 2 k.if-kind-eq2-2.k k.subtract-left.result r.k) kd k-way) in
+       let g = t + b - f in
+       let H = hold r n g in
+       let K = hold-last r n g in
+       let C = between r n g in
+       let t1 : t ≤ power 45 = lin (sizes t & all.1) (reify atom) unfold follows in tt in
+       let zz : exact (bits 0, bits 0) ≡ 𝟘 = (lone (bits 0) tt zero-word).1 ∙ no in
+       let T = t0 b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 in
+       let two = two_phases b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 {first = k.two_sum.result} {h = k.if-kind-eq0-2.h} zz zz first-is long.first b-is refl k.on.ensures.on k.on-x.ensures.on in
+       let A = size (val r.p) + size (val r.z) + size b + size f in
+       let A' : 𝟘 ≤ A = A0 b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 in
+       let AT : 𝟘 ≤ A * t = lin (A' ✕ T) (reify atom) unfold follows in tt in
+       let AM : 𝟘 ≤ A * t * t = lin (AT ✕ T) (reify atom) unfold follows in tt in
+       let both-ways : Beside A t A' T t1 (nat 5) (val r.p - b + H + (val r.p + val r.z) + C) k.if-kind-eq1.value-field-0 (S5 b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1)
+             × (size (exact k.if-kind-eq1.value-field-1 - (val r.p * (val r.p + H) - (1 // 2) * (b * b))) ≤ part 90 * (A * t) + part 98 * (val r.p * val r.p) + part 800) = elim k.if-kind-eq1.branch [
+         | inl way ↦
+             let is1 : n ≡ 1 = sym kd ∙ way.if-kind-eq1.is in
+             let (p0, z0) = cruise_peaks r peaks is1 in
+             let three = to_cruise b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 {lp = (r.p, bits 0)} p0 z0 two (lone r.p P.0 k.ranges.q-p.0).1 refl no way.on-x-then-kind-eq1.ensures.on in
+             let five = from_cruise b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 {left = k.subtract-left.result} {lz = (r.z, bits 0)} p0 z0 three
+                   (subst (λ y. size (exact k.subtract-left.result - y) ≤ part 97 * t) (sym ((between_is r n g one).0 is1)) long.middle) (lone r.z Z.0 k.ranges.q-z.0).1 no nz-is way.on-then-kind-eq1.ensures.on way.on-then-kind-eq1-2.ensures.on in
+             (subst (λ x. Beside A t A' T t1 (nat 5) _ x _) (sym way.value-field-0-is) five,
+              subst (λ x. size (exact x - (val r.p * (val r.p + H) - (1 // 2) * (b * b))) ≤ part 90 * (A * t) + part 98 * (val r.p * val r.p) + part 800) (sym way.value-field-1-is)
+                (lin (ap size {x = exact way.on-x-then-kind-eq1.result.speed - (S3 b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1).0} {y = exact way.on-x-then-kind-eq1.result.speed - (val r.p * (val r.p + H) - (1 // 2) * (b * b))}
+                    (ring (reify atom) unfold alike in tt) & three.speed-off & AT & O.square_nonneg ℚ_algebra (val r.p)) (reify atom) unfold follows in tt))
+         | inr way ↦
+             let other : ¬ (n ≡ 1) = λ is. way.if-kind-eq1.is (kd ∙ is) in
+             let five = straight b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 {both' = way.two_sum-else-kind-eq1.result} ((between_is r n g one).1 other) two way.two_sum-else-kind-eq1.ensures.sum.1 refl nz-is way.on-else-kind-eq1.ensures.on in
+             let (_, pp-is) = square_in r.p way.two_prod.result words.0 p1 way.two_prod.ensures.product in
+             let S = S2 b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 in
+             let S-is : S.0 ≡ val r.p * (val r.p + H) - (1 // 2) * (b * b) - (1 // 2) * (val r.p * val r.p) = ring (reify atom) unfold alike in tt in
+             let short : A * (val r.p - b + H) ≤ A * t = lin (A' ✕ short_of (val r.p) (val r.z) b f H K C t zf pz long.K0 long.C0 long.all) (reify atom) unfold follows in tt in
+             (subst (λ x. Beside A t A' T t1 (nat 5) _ x _) (sym way.value-field-0-is) five,
+              subst (λ x. size (exact x - (val r.p * (val r.p + H) - (1 // 2) * (b * b))) ≤ part 90 * (A * t) + part 98 * (val r.p * val r.p) + part 800) (sym way.value-field-1-is)
+                (top_near (val r.p) b H (A * t) (exact k.on-x.result.speed) (exact way.two_prod.result) (exact way.scale.result) (exact way.add.result) AT
+                  (subst (λ y. size (exact k.on-x.result.speed - y) ≤ nat 2 * (part 96 * (A * t) + part 980)) S-is two.speed-off)
+                  (subst (λ y. size y ≤ A * t) S-is (lin (two.speed & short) (reify atom) unfold follows in tt)) pp-is way.scale.ensures.near.0.1 way.add.ensures.near.1))
+       ] in
+       let seven = to_end b f (val r.p) (val r.z) H K C t pb zf pz long.H0 long.K0 long.C0 long.all t1 {k = k.if-kind-eq2-2.k} {last = k.two_sum-2.result} both-ways.0 long.last last-is nz-is f-is k.on-2.ensures.on k.on-x-2.ensures.on in
+       let (far1, far2) = far_near (exact s.u) t (exact s.d2) (exact k.scale-2.result) (exact k.multiply.result) (exact k.subtract-far.result) T
+             (k.scale-2.ensures.enlarged (unfold val computes in tt) ∙ ap (λ y. exact s.u * y) two_is) k.multiply.ensures.near.1 k.subtract-far.ensures.near.1 in
+       let sp = miss_near k.args.down (exact k.on-x-2.result.speed) _ (exact k.if-alike.apart) (exact s.w - exact s.u) (exact k.if-down-2.value-field-0) (exact k.subtract-3.result) _ _ seven.speed-off ap-near f0-is k.subtract-3.ensures.near.1 in
+       let wy = miss_near k.args.down (exact k.on-x-2.result.way) _ (exact k.subtract-far.result) (exact s.d2 - nat 2 * exact s.u * t) (exact k.if-down-2.value-field-1) (exact k.subtract-4.result) _ _ seven.way-off far1 f1-is k.subtract-4.ensures.near.1 in
+       let ut0 : 𝟘 ≤ size (exact s.u) * t = lin (nonneg (exact s.u) ✕ T) (reify atom) unfold follows in tt in
+       (lin (sp & seven.speed & ap-top & AT & nonneg (exact s.w - exact s.u)) (reify atom) unfold follows in tt,
+        lin (wy & seven.way & far2 & AM & T & ut0 & nonneg (exact s.d2)) (reify atom) unfold follows in tt,
+        both-ways.1))
