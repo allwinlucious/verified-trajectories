@@ -20,7 +20,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Dropped, Said-peak as Said_peak, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Allowed, Vast, Dropped, Said-peak as Said_peak, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use inf, lt as less };
 ghost { from std.Bool use cond };
@@ -196,7 +196,9 @@ fn up(x: f64) -> f64
 
 // Whether a start at `x` can raise the limit y to itself: to none from 1e9 on.
 #[total]
-fn raises(x: f64, y: f64) -> bool {
+fn raises(x: f64, y: f64) -> bool
+    ensures { result ≡ false → Vast x × (y ≢ inf false) }
+{
     x.abs() < 1000000000.0 || missing(y)
 }
 
@@ -420,7 +422,7 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let (start, target) = seen(input, 1.0);
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
-    if !raises(start.v, v) || !raises(start.a, a) {
+    if !raises(input.current.v, v) || !raises(input.current.a, a) {
         return Err(refusal(input, true));
     }
     let (s, e) = (&input.current, &input.target);
@@ -505,8 +507,9 @@ fn sizing<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
     let fits = does(a, cap, need) && does(v, top, reach(start.v, target.v, least(need, a), time));
-    let hard = climb(start.a, target.a, j, v, 8.0 * time);
-    let far = most(turn, reach(start.v, target.v, least(hard, a), 8.0 * time));
+    let later = 8.0 * time;
+    let hard = climb(start.a, target.a, j, v, later);
+    let far = most(turn, reach(start.v, target.v, least(hard, a), later));
     Ok(Sized { motion: smooth(input, &q, unit), time: time * unit, fits: fits && !loose(a, cap, hard) && !loose(v, top, far) })
 }
 
@@ -632,6 +635,7 @@ fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64
     requires rules { Keeps_rules input.now }
     requires even { sided_as input.now ≡ false }
     requires endless { to_bits v ≡ specs.infinity → Endless input.now }
+    requires edge { Vast start.now.v → v ≢ inf false → Endless input.now }
     ensures { Searched input.now result }
 {
     if !raises(start.v, v) {

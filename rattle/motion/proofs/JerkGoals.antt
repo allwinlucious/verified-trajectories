@@ -1,0 +1,161 @@
+-- `jerk` and the starts that no limit can be raised to.
+from RattleGenerated.Prelude use ThisTarget
+mod JerkGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌, ◌%◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+from RattleFloats.Ieee use Float, binary64, inf, lt, of_bits, with_sign
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.FloatOps use abs_val, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, eqb, false, true, ◌≡◌, ◌≢◌, ◌⊎◌, ◌||◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.crate.needs use
+    checked-raises-returns-goal, checked-jerk-refusal-requires-clause-endless-goal, checked-jerk-returns-in-Ok-goal, checked-jerk-loop-input-init-goal,
+    checked-jerk-loop-input-preserved-2-goal, checked-plain-sliding-requires-clause-edge-goal, checked-velocity-sliding-requires-clause-edge-goal
+from Rattle.motion.crate.proofs.Floats use abs-mag, word
+from Rattle.motion.crate.proofs.Ruled use frozen-is
+from Rattle.motion.crate.proofs.Served use none-of, one-of, word-is
+from Rattle.motion.crate.proofs.Units use one-unit
+from Rattle.motion.crate.proofs.Wider use from-T
+from Rattle.motion.specs use Relaxed, extended, extended-at, Finite, frozen, infinity, mag, special, served, value, Within, zero?, Limit as Word-limit
+from Rattle.motion.specs.Answer use Endless, Found-at
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Kinds use both
+from Rattle.motion.specs.Lemmas.Words use cleared
+from Rattle.motion.specs.Rules use HoldsFor, Jerking, Keeping, Placed, unlimited
+from Rattle.motion.specs.Seen use Allowed, Limits-jerk, Smooth, Vast
+from Rattle.motion.crate.proofs.Sizing use reads-request, told-ends, zero-is
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.types use AccelerationLimit, CurrentAcceleration, CurrentPastAcceleration, CurrentPastSpeed, CurrentVelocity, input-Control, input-Input, JerkLimit, Position, SpeedLimit, Velocity
+from native.Rat use stable, total
+from Rattle.fast.specs.Lemmas.Floats use plain
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+use reals.Solver.Order as O
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false≢true, true≢false, ◌&&◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+endless : (l : ℕ) → special l ≡ true → zero? l ≡ false → l ≡ infinity
+endless l s z = elim (one-of (eqb l infinity) _ s) [ | inl e ↦ word-is _ _ e | inr e ↦ absurd (false≢true (sym z ∙ e)) ]
+
+-- With an infinite or a zero limit, and none that is zero, one that counts is infinite.
+pub endless-open : (i : input-Input) → extended i ≡ true → frozen i ≡ false → Endless i
+endless-open i open' thawed = of i.control refl
+  where
+    of : (c : input-Control) → i.control ≡ c → Endless i
+    of Position is =
+        let on = subst (λ c. extended-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ true) is open' in
+        let nought = none-of (zero? (to_bits i.limits.v_max)) _ (sym (frozen-is i Position is) ∙ thawed) in
+        let nought' = none-of (zero? (to_bits i.limits.a_max)) _ nought.1 in
+        elim (one-of (special (to_bits i.limits.v_max)) _ (both _ _ on).0) [
+          | inl v ↦ inl (is, endless _ v nought.0)
+          | inr rest ↦ elim (one-of (special (to_bits i.limits.a_max)) _ rest) [
+            | inl a ↦ inr (endless _ a nought'.0)
+            | inr j ↦ absurd (false≢true (sym nought'.1 ∙ j))
+          ]
+        ]
+    of Velocity is =
+        let on = subst (λ c. extended-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ true) is open' in
+        let nought = none-of (zero? (to_bits i.limits.a_max)) _ (sym (frozen-is i Velocity is) ∙ thawed) in
+        elim (one-of (special (to_bits i.limits.a_max)) _ (both _ _ on).0) [
+          | inl a ↦ inr (endless _ a nought.0)
+          | inr j ↦ absurd (false≢true (sym nought.1 ∙ j))
+        ]
+
+moderate-not : (x : Float) → T (F.fits binary64 x) → IsFinite x → abs (val x) < nat 1000000000 → Vast x → ⊥
+moderate-not x fits X small vast =
+    let (A, a-is) = abs_val x X in
+    let big-is : val (of_bits binary64 4741671816366391296) ≡ nat 1000000000 = unfold val computes in refl in
+    false≢true (sym vast ∙ from-T _ ((lt_iff _ _ A tt).1 (lin (a-is & big-is & small) (reify atom) unfold follows in tt)))
+
+-- A start past every limit: some limit that counts is infinite.
+pub past-speed : (i : input-Input) → Keeps-rules i → i.control ≡ Position → (extended i ≡ true → frozen i ≡ false) → T (F.fits binary64 i.current.v)
+    → Vast i.current.v → Endless i
+past-speed i rules is thawed fits vast = elim (which (extended i)) [
+    | inl e ↦ endless-open i e (thawed e)
+    | inr e ↦
+      let V : Finite (to_bits i.current.v) = subst (λ e. HoldsFor e i CurrentVelocity) e (rules CurrentVelocity) in
+      let (small, _) = subst (λ c. Placed c (Keeping i)) is (subst (λ e. HoldsFor e i CurrentPastSpeed) e (rules CurrentPastSpeed)) in
+      let X = finite-is _ fits V in
+      absurd (moderate-not _ fits X
+        (lin (small & sym (cleared (to_bits i.current.v) (to_bits-lt binary64 _ fits)) & ap mag (word _ (X, fits)) & abs-mag (val i.current.v)) (reify atom) unfold follows in tt) vast)
+  ]
+
+pub past-rate : (i : input-Input) → Keeps-rules i → unlimited i ≡ false → (extended i ≡ true → frozen i ≡ false) → T (F.fits binary64 i.current.a)
+    → Vast i.current.a → Endless i
+past-rate i rules jerked thawed fits vast = elim (which (extended i)) [
+    | inl e ↦ endless-open i e (thawed e)
+    | inr e ↦
+      let (r, _, L, (lo, hi, V, _)) = subst (λ u. Jerking u ((r : ℕ) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) r × Word-limit r × Within (to_bits i.current.a) r)) jerked
+            (subst (λ e. HoldsFor e i CurrentPastAcceleration) e (rules CurrentPastAcceleration)) in
+      let X = finite-is _ fits V in
+      let w = word _ (X, fits) in
+      absurd (moderate-not _ fits X
+        (below' _ _ (lin (lo & w & L.1) (reify atom) unfold follows in tt) (lin (hi & w & L.1) (reify atom) unfold follows in tt)) vast)
+  ]
+  where
+    below' : (x m : ℚ) → neg m < x → x < m → abs x < m
+    below' x m lo hi = elim (≤_dec 𝟘 x) [
+        | inl up ↦ lin (plain x up & hi) (reify atom) unfold follows in tt
+        | inr down ↦ lin (O.abs_of_nonpos ℚ_algebra x (total _ _ down) & lo) (reify atom) unfold follows in tt
+      ]
+
+pub checked-raises-returns {𝓁} : checked-raises-returns-goal {𝓁}
+checked-raises-returns k no' = elim k.after-if-abs-lt.branch [
+    | inl w ↦ absurd (false≢true (sym no' ∙ w.value-is))
+    | inr w ↦ (subst (λ z. lt z (of_bits binary64 4741671816366391296) ≡ false) w.abs.ensures.value w.if-abs-lt.is, λ e. w.missing.ensures.back (sym w.value-is ∙ no') (ap to_bits e))
+  ]
+
+pub checked-jerk-refusal-requires-clause-endless {𝓁} : checked-jerk-refusal-requires-clause-endless-goal {𝓁}
+checked-jerk-refusal-requires-clause-endless k _ =
+    let i = k.args.input.now in
+    let (control, some, thawed) = k.requires.asked in
+    let jerked : unlimited i ≡ false = differ _ _ some in
+    elim k.after-if-not-raises-2.branch [
+      | inl w ↦ past-speed i k.requires.rules control thawed k.ranges.input-current-v.0 (k.raises.ensures.value w.if-not-raises.is).0
+      | inr w ↦ past-rate i k.requires.rules jerked thawed k.ranges.input-current-a.0 (w.raises-else-not-raises.ensures.value w.if-not-raises-else-not-raises.is).0
+    ]
+
+pub checked-jerk-loop-input-init {𝓁} : checked-jerk-loop-input-init-goal {𝓁}
+checked-jerk-loop-input-init k = (omega, omega, (0, one-unit))
+
+pub checked-jerk-loop-input-preserved-2 {𝓁} : checked-jerk-loop-input-preserved-2-goal {𝓁}
+checked-jerk-loop-input-preserved-2 k = (omega only (k.loop-input.invariant.0, k.left.is), k.loop-input.invariant.1, (0, one-unit))
+
+pub checked-plain-sliding-requires-clause-edge {𝓁} : checked-plain-sliding-requires-clause-edge-goal {𝓁}
+checked-plain-sliding-requires-clause-edge k vast _ =
+    let (control, _, thawed) = k.requires.asked in past-speed k.args.input.now k.requires.rules control thawed k.ranges.input-current-v.0 vast
+
+pub checked-velocity-sliding-requires-clause-edge {𝓁} : checked-velocity-sliding-requires-clause-edge-goal {𝓁}
+checked-velocity-sliding-requires-clause-edge k vast _ =
+    let (_, some, thawed) = k.requires.asked in past-rate k.args.input.now k.requires.rules (differ _ _ some) thawed k.ranges.input-current-a.0 vast
+
+pub checked-jerk-returns-in-Ok {𝓁} : checked-jerk-returns-in-Ok-goal {𝓁}
+checked-jerk-returns-in-Ok k =
+    let i = k.args.input.now in
+    let given = i.limits in
+    let asked = k.requires.asked in
+    let R = k.ranges in
+    let (V, A, P, Q) = reads-request i k.requires.rules asked (R.input-current-p.0, R.input-target-p.0, R.input-limits-v_max.0, R.input-limits-a_max.0) in
+    let r = nat (2 ^ 0) in
+    let one' : r ≡ nat 1 = refl in
+    let s = k.seen-start.result.0 in
+    let e = k.seen-start.result.1 in
+    let plan = k.in-Ok.field-0 in
+    let (m, holding, planned) = k.smoothly.ensures.found plan k.in-Ok.is in
+    let (S, E, _, _, _, _, _) = told-ends _ _ m plan planned in
+    let sees = k.seen-start.ensures.value r (inl (0, one-unit, refl)) P Q S E in
+    let finite = λ (x : Float) (a : Allowed x) (no' : ¬ (to_bits x ≡ infinity)). let it : IsFinite x = elim a [ | inl L ↦ L.0 | inr e ↦ absurd (no' (ap to_bits e)) ] in it in
+    let VX = finite _ V (k.missing.ensures.back k.if-not-missing.is) in
+    let AX = finite _ A (k.missing-then-not-missing.ensures.back k.if-not-missing-then-not-missing.is) in
+    let limits : Limits-jerk i r s e (val plan.time)
+            (record { v_max = given.v_max; a_max = given.a_max; j_max = given.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }) =
+          (refl, zero-is, zero-is, inl (AX, ring (reify atom) (unfold alike in tt)), inl (VX, ring (reify atom) (unfold alike in tt))) in
+    let found : Smooth i k.smooth.result = (val (of_bits binary64 4607182418800017408), r, s, e, _, plan, (one-unit.2, (0, inr refl)), sees, limits, (m, holding, planned),
+          k.smooth.ensures.value 0 s e m one-unit sees planned) in
+    (k.requires.rules, subst₂ (λ c u. Found-at c u i k.smooth.result) (sym asked.0) (sym (differ _ _ asked.1)) found)
