@@ -7,22 +7,23 @@ from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, nan, of_bits
 use RattleFloats.Ieee as F
 from RattleFloats.Proofs.ErrorFree use canonicalize_finite, Good
 from RattleFloats.Proofs.Exact use fl-val, fl_error_units, Multiple-add, Multiple-neg, val_units
-from RattleFloats.Proofs.FloatOps use abs_val, lt_iff, round_gives, sub_made
+from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, lt_iff, round_gives, sub_made
 from RattleFloats.Proofs.Rounding use fl_mono, fl-neg
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use fl, IsFinite, signed, val
 from RattleSep.Proofs.Floats use rounded_same
 from RattleTriples.Tests use T
-from Rattle.motion.crate.needs use checked-placed-returns-clause-way-goal, checked-sized-returns-clause-faint-goal, checked-sized-returns-clause-read-goal, checked-smoothly-returns-clause-found-goal
+from Rattle.motion.crate.needs use checked-placed-returns-clause-way-goal, checked-sized-returns-clause-faint-goal, checked-sized-returns-clause-read-goal, checked-sized-returns-clause-clear-goal, checked-smoothly-returns-clause-found-goal
 from Rattle.fast.specs use Planned-raised
 from Rattle.fast.specs.Clause use Finite, Limit
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.types use reason-Reason
 from Rattle.pairs.specs use size
-from Rattle.ramps.specs use size as size'
-from native.Rat use leb→≤, ≤→leb
+from Rattle.ramps.specs use Rounding, size as size'
+from Rattle.motion.crate.proofs.Wider use from-T, is-true
+from native.Rat use leb→≤, ≤→leb, stable
 from native.Rat.Dec use T as T'
-from Rattle.motion.specs.Seen use Dropped, Placed, Read, Read-in, Way
+from Rattle.motion.specs.Seen use Clear, Dropped, Placed, Read, Read-in, Way
 from reals.Rational.Rat use computes, leb, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use Bool, false, None, Option, Some, true, ◌≡◌, ◌⊎◌
 from std.Bool use cond, false≢true
@@ -31,18 +32,18 @@ from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
-abbrev LEAST : Float
+abbrev pub LEAST : Float
 LEAST = of_bits binary64 3709195899275879974
 
-below : (x : Float) → IsFinite x → F.lt (with_sign false x) LEAST ≡ true → size (val x) < val LEAST
+pub below : (x : Float) → IsFinite x → F.lt (with_sign false x) LEAST ≡ true → size (val x) < val LEAST
 below x X is =
     let (A, same) = abs_val x X in
     lin ((lt_iff _ _ A tt).0 (subst T (sym is) tt) & same) (reify atom) unfold follows in tt
 
-least : val LEAST < 1 // (10 ^ 60)
+pub least : val LEAST < 1 // (10 ^ 60)
 least = unfold val computes in (λ h. h)
 
-none : val (of_bits binary64 0) ≡ 𝟘
+pub none : val (of_bits binary64 0) ≡ 𝟘
 none = unfold val computes in refl
 
 pub checked-sized-returns-clause-faint {𝓁} : checked-sized-returns-clause-faint-goal {𝓁}
@@ -59,8 +60,27 @@ checked-sized-returns-clause-read known X = elim (checked-sized-returns-clause-f
   | inr (small, is) ↦ subst (Read known.args.x) (sym is) (tt, inr (lin (small & least) (reify atom) unfold follows in tt, none))
 ]
 
+pub checked-sized-returns-clause-clear {𝓁} : checked-sized-returns-clause-clear-goal {𝓁}
+checked-sized-returns-clause-clear known R = elim known.after-if-x-ne0.branch [
+  | inl way ↦ subst Clear (sym way.value-is) (inl none)
+  | inr way ↦ subst Clear (sym way.value-is) (elim way.not-then-x-ne0.branch [
+      | inl w ↦ inl (nought-eq _ w.if-x-ne0.is)
+      | inr w ↦
+        let X = subst IsFinite way.value-is R in
+        let (A, same) = abs_val known.args.x X in
+        let no : ¬ (F.lt (with_sign false known.args.x) LEAST ≡ true) =
+              λ h. false≢true (sym w.if-abs-lt.is ∙ subst (λ z. F.lt z LEAST ≡ true) (sym w.abs.ensures.value) h) in
+        inr (stable _ _ (λ far. no (from-T _ ((lt_iff _ _ A tt).1 (λ back. far (lin (back & same) (reify atom) unfold follows in tt))))))
+    ])
+]
+  where
+    nought-eq : (x : Float) → F.eq x (of_bits binary64 0) ≡ true → val x ≡ 𝟘
+    nought-eq (fin s m e) h = (eq_iff (fin s m e) (of_bits binary64 0) tt tt).0 (is-true h) ∙ none
+    nought-eq (inf _) h = absurd (false≢true h)
+    nought-eq (nan _ _ _) h = absurd (false≢true h)
+
 -- What a difference that does not overflow is.
-less_by : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r
+pub less_by : (x y r : Float) → Good x → Good y → canonicalize r ≡ F.sub binary64 (rounded binary64 x) (rounded binary64 y) → IsFinite r
     → val r ≡ fl binary64 (val x - val y)
 less_by x y r X Y is R =
     let same : r ≡ F.sub binary64 x y =
@@ -70,7 +90,7 @@ less_by x y r X Y is R =
     let (_, it) = round_gives binary64 s a c positive (inr (subst IsFinite (same ∙ made) R)) in
     ap val (same ∙ made) ∙ it ∙ ap (fl binary64) (sym value)
 
-near_by : (x y : Float) → Good x → Good y
+pub near_by : (x y : Float) → Good x → Good y
     → size (fl binary64 (val x - val y) - (val x - val y)) ≤ (1 // (2 ^ 53)) * size (val x - val y)
 near_by x y X Y =
     let units = Multiple-add binary64 0 (val x) (neg (val y)) (val_units binary64 x X.1 X.0) (Multiple-neg binary64 0 (val y) (val_units binary64 y Y.1 Y.0)) in
@@ -78,7 +98,7 @@ near_by x y X Y =
     O.abs-≤ ℚ_algebra _ _ (lin up (reify atom) unfold follows in tt) (lin down (reify atom) unfold follows in tt)
 
 -- The size as a case, and as the larger one of z and -z.
-no-more : (z : ℚ) → size z ≤ size' z
+pub no-more : (z : ℚ) → size z ≤ size' z
 no-more z = of (leb 𝟘 z) refl
   where
     of : (b : Bool) → leb 𝟘 z ≡ b → size z ≤ cond b z (neg z)
@@ -93,7 +113,7 @@ held : fl binary64 (val LEAST) ≡ val LEAST
 unfolding F.fits
 held = fl-val binary64 LEAST tt tt
 
-faint : (z : ℚ) → size (fl binary64 z) < val LEAST → Dropped z
+faint : (z : ℚ) → size (fl binary64 z) < val LEAST → size z < 1000001 // (10 ^ 66)
 faint z small large =
     let low : val LEAST ≤ size z = lin (large & least) (reify atom) unfold follows in tt in
     elim (≤_dec 𝟘 z) [
@@ -106,8 +126,8 @@ faint z small large =
           small (lin (up' & held & fl-neg binary64 z & O.neg-≤-abs ℚ_algebra (fl binary64 z)) (reify atom) unfold follows in tt)
     ]
 
-rounded_way : (x y : Float) → Good x → Good y → Way (val x) (val y) (fl binary64 (val y - val x))
-rounded_way x y X Y =
+pub rounded_by : (x y : Float) → Good x → Good y → Rounding (val y - val x) (fl binary64 (val y - val x)) (size (val x) + size (val y))
+rounded_by x y X Y =
     let z = val y - val x in
     let near = near_by y x Y X in
     let up = O.≤-abs ℚ_algebra (fl binary64 z - z) in
@@ -116,8 +136,11 @@ rounded_way x y X Y =
     let most : size z ≤ size (val x) + size (val y) =
           O.abs-≤ ℚ_algebra _ _ (lin (O.≤-abs ℚ_algebra (val y) & O.neg-≤-abs ℚ_algebra (val x)) (reify atom) unfold follows in tt)
             (lin (O.neg-≤-abs ℚ_algebra (val y) & O.≤-abs ℚ_algebra (val x)) (reify atom) unfold follows in tt) in
-    inr (inl ((lin (near & up & some & most) (reify atom) unfold follows in tt, lin (near & down & some & most) (reify atom) unfold follows in tt),
-              (lin (near & up & some & no-more z) (reify atom) unfold follows in tt, lin (near & down & some & no-more z) (reify atom) unfold follows in tt)))
+    ((lin (near & up & some & most) (reify atom) unfold follows in tt, lin (near & down & some & most) (reify atom) unfold follows in tt),
+     (lin (near & up & some & no-more z) (reify atom) unfold follows in tt, lin (near & down & some & no-more z) (reify atom) unfold follows in tt))
+
+rounded_way : (x y : Float) → Good x → Good y → Way (val x) (val y) (fl binary64 (val y - val x))
+rounded_way x y X Y = inr (inl (rounded_by x y X Y))
 
 -- What is below a number is one.
 finite-below : (x : Float) → F.lt (with_sign false x) LEAST ≡ true → IsFinite x
@@ -159,9 +182,9 @@ checked-placed-returns-clause-way known X Y R = elim known.after-if-abs-lt.branc
 -- ---- The planner's answer under the limits of the request, or under those that its start needs
 
 -- What the planner has answered it was asked with finite numbers and with limits that it serves.
-served : (s e : one_check-State) (m : one_check-Limits) (q : one-Plan) → Planned-raised s e m q → Finite s × Limit m.v_max × Limit m.a_max × Limit m.j_max
+pub served : (s e : one_check-State) (m : one_check-Limits) (q : one-Plan) → Planned-raised s e m q → Finite s × Limit m.v_max × Limit m.a_max × Limit m.j_max
 served s e m q (inl ((ask, asks, _), _, _)) = (asks.0, asks.2, asks.3, asks.4)
-served s e m q (inr (first, wide, ((ask, asks, _), _, _), _)) = (asks.0, asks.2, asks.3, asks.4)
+served s e m q (inr (_, _, ((ask, asks, _), _, _), _, _, _, _, _)) = (asks.0, asks.2, asks.3, asks.4)
 
 pub checked-smoothly-returns-clause-found {𝓁} : checked-smoothly-returns-clause-found-goal {𝓁}
 checked-smoothly-returns-clause-found k q is = elim k.after-match-plan_raised.branch [

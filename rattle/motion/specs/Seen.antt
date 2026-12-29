@@ -1,20 +1,20 @@
 -- The request as the planner in floating point sees it: in units of its own, without what is too small to count, and with a number for each
 -- limit that is missing.
-from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float, binary64, inf, of_bits
+from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
+from RattleFloats.Ieee use Float, binary64, inf, lt, of_bits, with_sign
 from RattleFloats.Value use IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fast.specs use Plain-Answers, Plain-Planned, Planned-raised
-from Rattle.fast.specs.Clause use table
-from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
+from Rattle.fast.specs use Plain-Planned-raised, Planned-raised
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.PlainClause use lasted
 from Rattle.fast.specs.Near use forwards
-from Rattle.fast.specs.Plain use alone
-from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain_check-Ramps, plain-Joint
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Plan
 from Rattle.motion.specs use value, flag, one, Holds
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.types use input-Control, input-Input, input-Limits, input-State, Position, Velocity, sample-Trajectory
 from RattleGenerated.Prelude use Bool, Lift, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌⊎◌
 from Rattle.pairs.specs use size
+from std.Bool use cond
 from Rattle.ramps.specs use Rounding
 from reals.Rational.Rat use ℚ, 𝟘, nat, ◌//◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 
@@ -23,6 +23,25 @@ from reals.Rational.Rat use ℚ, 𝟘, nat, ◌//◌, ◌+◌, ◌-◌, ◌*◌,
 -- A power of 2, and what 1 is in units of it.
 abbrev pub Unit : (u r : ℚ) → Type 0
 Unit u r = (u * r ≡ nat 1) × ((k : ℕ) × ((u ≡ nat (2 ^ k)) ⊎ (r ≡ nat (2 ^ k))))
+
+-- A unit of the program: 2⁻ᵏ, with k up to 1000.
+abbrev pub Halved : Float → ℕ → Type 0
+Halved u k = (k ≤ℕ 1000) × IsFinite u × (val u * nat (2 ^ k) ≡ nat 1)
+
+-- 1 is r in units of u: one of those, or 2.
+abbrev pub In-units : Float → ℚ → Type 0
+In-units u r = ((k : ℕ) × Halved u k × (r ≡ nat (2 ^ k))) ⊎ (IsFinite u × (val u ≡ nat 2) × (r ≡ 1 // 2))
+
+abbrev pub scaled : ℚ → ℕ → ℚ → ℚ
+scaled r zero z = z
+scaled r (suc n) z = r * scaled r n z
+
+-- y is x in units of u to the power n, if it is not past the largest number. In units of 2 a number that is as good as 0 can lose a digit.
+abbrev pub Exactly-or-tiny : (r z : ℚ) → Float → Type 0
+Exactly-or-tiny r z y = (val y ≡ z) ⊎ ((r ≡ 1 // 2) × (size z ≤ 1 // (2 ^ 800)) × (size (val y) ≤ 1 // (2 ^ 800)))
+
+abbrev pub Scales : (x unit : Float) → ℕ → Float → Type 0
+Scales x unit n y = (r : ℚ) → In-units unit r → IsFinite y → IsFinite x × Exactly-or-tiny r (scaled r n (val x)) y
 
 -- ---- Small numbers
 
@@ -41,13 +60,22 @@ Read x y = IsFinite y × ((y ≡ x) ⊎ (Dropped (val x) × (val y ≡ 𝟘)))
 abbrev pub Read-in : Float → Float → Type 0
 Read-in x y = (y ≡ x) ⊎ ((size (val x) < val (of_bits binary64 3709195899275879974)) × (y ≡ of_bits binary64 0))
 
--- d stands for the way between the positions x and y: it is that way, or off by the rounding of the positions, or 0 for a way below 10⁻⁶⁰.
+-- What it reads is 0 or not smaller than that.
+abbrev pub Clear : Float → Type 0
+Clear y = (val y ≡ 𝟘) ⊎ (val (of_bits binary64 3709195899275879974) ≤ size (val y))
+
+-- d stands for the way between the positions x and y: it is that way, or off by the rounding of the positions, or 0 for a way below 10⁻⁶⁰, up to
+-- a millionth of that.
 abbrev pub Way : (x y d : ℚ) → Type 0
-Way x y d = (d ≡ y - x) ⊎ (Rounding (y - x) d (size x + size y) ⊎ (Dropped (y - x) × (d ≡ 𝟘)))
+Way x y d = (d ≡ y - x) ⊎ (Rounding (y - x) d (size x + size y) ⊎ ((size (y - x) < 1000001 // (10 ^ 66)) × (d ≡ 𝟘)))
 
 -- The planner sees the positions r and q in place of x and y.
 abbrev pub Placed : (x y r q : Float) → Type 0
 Placed x y r q = IsFinite r × Way (val x) (val y) (val q - val r)
+
+-- The same for positions in units.
+abbrev pub Placed-at : (x y : ℚ) → (r q : Float) → Type 0
+Placed-at x y r q = IsFinite r × Way x y (val q - val r)
 
 -- ---- Missing limits
 
@@ -79,7 +107,7 @@ Rate-free b f j t v c y = (most-in b f j t ≤ y) ⊎ (IsFinite v × (𝟘 ≤ y
 
 abbrev pub Rate-close : (b f j t : ℚ) → (v : Float) → (c : ℚ) → ℚ → Type 0
 Rate-close b f j t v c y =
-    (y ≤ share * most-in b f j (nat 8 * t)) × (IsFinite v → y * y ≤ share * share * Top-squared b f j (c * val v))
+    (y ≤ share * most-in b f j (nat 8 * t)) × (IsFinite v → (nat 1000000000 ≤ c * val v) ⊎ (y * y ≤ share * share * Top-squared b f j (c * val v)))
 
 -- Their speeds: the acceleration is at most the limit, or a number as above.
 abbrev pub Speed-free : (u w t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
@@ -89,6 +117,75 @@ abbrev pub Speed-close : (u w b f j t : ℚ) → (Rate : ℚ → Type 0) → ℚ
 Speed-close u w b f j t Rate y =
     ((g : ℚ) × Rate g × (y ≤ share * most-in u w g (nat 8 * t)))
     ⊎ ((s g : ℚ) × ((s ≡ size u) ⊎ (s ≡ size w)) × ((g ≡ size b) ⊎ (g ≡ size f)) × (nat 2 * j * y ≤ share * (nat 2 * j * s + g * g)))
+
+-- ---- What the program computes of these
+
+-- A number from 0 on, up to 2¹⁰⁰.
+abbrev pub Modest : Float → Type 0
+Modest x = IsFinite x × (𝟘 ≤ val x) × (val x ≤ nat (2 ^ 100))
+
+-- One of either sign.
+abbrev pub Ordinary : Float → Type 0
+Ordinary x = IsFinite x × (size (val x) ≤ nat (2 ^ 31))
+
+-- x is at most y, up to rounding.
+abbrev pub Up-to : ℚ → ℚ → Type 0
+Up-to x y = x ≤ y + (1 // (2 ^ 45)) * y + 1 // (2 ^ 900)
+
+-- A limit that is missing, or one as the planner takes it.
+abbrev pub Allowed : Float → Type 0
+Allowed x = Limit x ⊎ (x ≡ inf false)
+
+abbrev pub Reaches : (x y most t r : Float) → Type 0
+Reaches x y most t r =
+    let z = most-in (val x) (val y) (val most) (val t) in
+    IsFinite r × (𝟘 ≤ val r) × Up-to z (val r) × Up-to (val r) z
+
+abbrev pub Climbs : (x y j v t r : Float) → Type 0
+Climbs x y j v t r =
+    let z = most-in (val x) (val y) (val j) (val t) in
+    let s = Top-squared (val x) (val y) (val j) (val v) in
+    IsFinite r × (𝟘 ≤ val r) × (Up-to z (val r) ⊎ (Limit v × (s ≤ val r * val r)))
+    × Up-to (val r) z × (Limit v → val r * val r ≤ (1000003 // 1000000) * s)
+
+abbrev pub Turning-up : (u w b f j r : Float) → Type 0
+Turning-up u w b f j r =
+    IsFinite r × (𝟘 ≤ val r)
+    × ((s g : ℚ) × ((s ≡ size (val u)) ⊎ (s ≡ size (val w))) × ((g ≡ size (val b)) ⊎ (g ≡ size (val f)))
+       × Up-to (nat 2 * val j * val r) (nat 2 * val j * s + g * g))
+
+-- y does for a motion that stays below `need`.
+abbrev pub Does : (x y need : Float) → Type 0
+Does x y need = (IsFinite x × (val y ≡ val x)) ⊎ (val need + (1 // (2 ^ 31)) * val need ≤ val y + 1 // (2 ^ 900))
+
+-- y is not far above what a motion reaches.
+abbrev pub Tight : (y far : Float) → Type 0
+Tight y far = (val y ≤ 1 // 1000000) ⊎ (val y ≤ (10000011 // 10000000) * val far + 1 // (2 ^ 900))
+
+-- y is no more than the limit x.
+abbrev pub Under : (x y : Float) → Type 0
+Under x y = (x ≡ inf false) ⊎ (IsFinite x × (val y ≤ val x))
+
+-- y is the limit x times c, or it counts as missing.
+abbrev pub Shrinks : (c : ℚ) → (x y : Float) → Type 0
+Shrinks c x y =
+    (IsFinite x × Limit y × (val y ≡ c * val x))
+    ⊎ ((y ≡ inf false) × ((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))))
+
+-- A limit as the planner takes it, up to 10⁹, and from there on as good as missing.
+abbrev pub counted : Float → Float
+counted x = cond (lt (with_sign false x) (of_bits binary64 4741671816366391296)) x (inf false)
+
+-- A number from 10⁹ on, or none: past every limit.
+abbrev pub Vast : Float → Type 0
+Vast x = lt (with_sign false x) (of_bits binary64 4741671816366391296) ≡ false
+
+-- The limits l in units of which 1 is r, with a jerk limit and without one.
+abbrev pub Shrunk-jerk : (r : ℚ) → (l m : input-Limits) → Type 0
+Shrunk-jerk r l m = Shrinks (r * r) l.v_max m.v_max × Shrinks r l.a_max m.a_max × (m.j_max ≡ l.j_max)
+
+abbrev pub Shrunk-plain : (r : ℚ) → (l m : input-Limits) → Type 0
+Shrunk-plain r l m = Shrinks r l.v_max m.v_max × Shrinks (nat 1) l.a_max m.a_max × (m.j_max ≡ l.j_max)
 
 abbrev pub Limited : Float → ℚ → ℚ → Type 0
 Limited x c g = IsFinite x × (g ≡ c * val x)
@@ -167,7 +264,7 @@ Smooth-by i start target l q = (m : one_check-Limits) × Holding i start l m × 
 abbrev pub Smooth : input-Input → sample-Trajectory → Type 1
 Smooth i tr =
     (u r : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : one-Plan)
-    × Unit u r × Sees-jerk i r s e × Limits-jerk i r s e (val q.time) l × Smooth-by i s e l q × Words-jerk i u r q tr
+    × (Unit u r × (u ≤ nat 1)) × Sees-jerk i r s e × Limits-jerk i r s e (val q.time) l × Smooth-by i s e l q × Words-jerk i u r q tr
 
 -- ---- Without a jerk limit, or by velocity with one, which is the same problem one derivative lower
 
@@ -187,7 +284,23 @@ abbrev pub rate : input-Control → input-Limits → Float
 rate Position l = l.a_max
 rate Velocity l = l.j_max
 
--- In units of the time and with all lengths times c.
+-- The states a and b in units of the time and with all lengths times c.
+abbrev pub Told : (r c : ℚ) → (a b s e : one_check-State) → Type 0
+Told r c a b s e =
+    IsFinite s.p × Way (r * r * c * val a.p) (r * r * c * val b.p) (val e.p - val s.p) × Reads (r * c * val a.v) s.v × Reads (r * c * val b.v) e.v
+
+-- a and b are the request, v and x its limits.
+abbrev pub Asks-plain : input-Input → (a b : one_check-State) → (v x : Float) → Type 0
+Asks-plain i a b v x =
+    (a.p ≡ place i.control i.current) × (b.p ≡ place i.control i.target) × (a.v ≡ speed i.control i.current) × (b.v ≡ speed i.control i.target)
+    × (v ≡ top i.control i.limits) × (x ≡ rate i.control i.limits)
+
+-- Units for a request without a jerk limit in which its limits v and x are still some for the planner: `time`, and 1 / `length` for the lengths.
+abbrev pub Suits : (time length v x : Float) → (r : ℚ) → ℕ → Type 0
+Suits time length v x r k =
+    let c = nat (2 ^ k) in
+    In-units time r × Halved length k × (c * val x < nat 1000000000) × (IsFinite v → (nat 1 ≤ r * c) ⊎ (4722366482869645 // (2 ^ 72) ≤ r * c * val v))
+
 abbrev pub Sees-plain : input-Input → (r c : ℚ) → one_check-State → one_check-State → Type 0
 Sees-plain i r c s e =
     IsFinite s.p × Way (r * r * c * val (place i.control i.current)) (r * r * c * val (place i.control i.target)) (val e.p - val s.p)
@@ -199,25 +312,23 @@ Limits-plain i r c s e t l =
     (l.j_max ≡ inf false) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘) × (val l.a_max ≡ a)
     × Stands (top i.control i.limits) (r * c) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) (Speed-close (val s.v) (val e.v) 𝟘 𝟘 𝟘 t (λ g. g ≡ a))
 
--- The limits m are l, or those raised by a hair for a request under way whose answer that shortens by a 2⁻¹⁰th.
-abbrev pub Raised-to : one_check-State → one_check-State → one_check-Limits → one_check-Limits → plain_check-Ramps → Type 1
-Raised-to s e l m q =
-    ◌⊎◌ {1, 1} (Lift (m ≡ l))
-      ((first : plain_check-Ramps) × (wide : plain-Joint) × Plain-Planned s e l first × Moves l s.v s.a × Moves l e.v e.a
-         × Widened (alone s e l) wide × (m ≡ wide.limits) × Saves first.time q.time)
-
 abbrev pub Ramp-words : input-Control → input-Input → (w w0 w1 w2 : ℕ) → sample-Trajectory → Bool → Type 0
 Ramp-words Position i w w0 w1 w2 tr down =
     Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 0 0
 Ramp-words Velocity i w w0 w1 w2 tr down =
     Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a) w 0 w0 w1 w2 0 0
 
-abbrev pub Words-plain : input-Input → (u c : ℚ) → one_check-Limits → Bool → plain_check-Ramps → sample-Trajectory → Type 0
-Words-plain i u c m down q tr =
-    (w0 w1 w2 w : ℕ) × Said u q.t1 w0 × Said u q.t2 w1 × Said u q.t3 w2 × (c * value w ≡ val m.a_max) × Ramp-words i.control i w w0 w1 w2 tr down
+abbrev pub Words-plain : input-Input → (u c : ℚ) → plain-Plan → sample-Trajectory → Type 0
+Words-plain i u c q tr =
+    (w0 w1 w2 w : ℕ) × Said u q.ramps.t1 w0 × Said u q.ramps.t2 w1 × Said u q.ramps.t3 w2 × (c * value w ≡ val q.rate)
+    × Ramp-words i.control i w w0 w1 w2 tr q.down
+
+-- The planner's answer in units of the time u and with all lengths times c, as the words of a motion. In units of 2 s it could last too long.
+abbrev pub Ramped-by : input-Input → (u c : ℚ) → one_check-State → one_check-State → one_check-Limits → plain-Plan → sample-Trajectory → Type 1
+Ramped-by i u c s e l q tr =
+    (m : one_check-Limits) × Holding i s l m × Plain-Planned-raised s e m q × (u * lasted q.ramps ≤ nat 7000) × Words-plain i u c q tr
 
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
 Plainly i tr =
-    (u r c d : ℚ) × (s e : one_check-State) × (l h m : one_check-Limits) × (q : plain_check-Ramps) × (down : Bool)
-    × Unit u r × Unit c d × Sees-plain i r c s e × Limits-plain i r c s e (val q.time) l × Holding i s l h × Raised-to s e h m q
-    × Plain-Answers table s e m down q × Is-time q.time × Words-plain i u c m down q tr
+    (u r c d : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : plain-Plan)
+    × Unit u r × Unit c d × Sees-plain i r c s e × Limits-plain i r c s e (val q.ramps.time) l × Ramped-by i u c s e l q tr

@@ -1,0 +1,176 @@
+-- The answer for a group with a line is that for the reference and the joints beside the line.
+from RattleGenerated.Prelude use ThisTarget
+mod Arranged ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Some, [], cond, false, inl, inr, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, ◌≤◌, ◌⊎◌
+from Rattle.group_motion.crate.needs use
+    line-apart-returns-clause-none-goal, line-arrange-together-requires-goal, line-arrange-returns-in-None-goal, line-arrange-apart-requires-goal, line-arrange-returns-in-Some-goal,
+    line-arrange-check_bound-allowed-goal, line-arrange-together-2-requires-goal, line-arrange-woven-requires-goal, line-arrange-returns-goal
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.specs use
+    All-taken, Apart-at, Arranged, behind, Coasted, Evenly, First-refused, inert, inputs, lines, Motions, other-waits, planned, Said-as, others, Problem, Referred, Refused, Taken, Together, told-as, Unarranged, Unfit, woven
+from Rattle.group_motion.types use group-Pace, line-Error, line-Member, line-Reference
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, LimitRange, TrajectoryDuration, NoMotion, Unbounded
+from Rattle.pairs.specs use Pair
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub line-apart-returns-clause-none {𝓁} : line-apart-returns-clause-none-goal {𝓁}
+line-apart-returns-clause-none k _ n h =
+    let w = within k.args.members.now n h.0 h.3 in
+    k.loop-i.invariant.1 n (omega (w, k.loop-i-test.is, k.len.ensures.value)) h
+
+inputs-length : (ms : List line-Member) → length (inputs ms) ≡ length ms
+inputs-length [] = refl
+inputs-length (m ∷ ms) = ap suc (inputs-length ms)
+
+waits-length : (ms : List line-Member) (ws : List Pair) → length ws ≡ length ms → length (other-waits ms ws) ≡ length (others ms)
+waits-length [] ws h = refl
+waits-length (m ∷ ms) [] h = absurd (omega (h))
+waits-length (m ∷ ms) (w ∷ ws) h = pick (waits-length ms ws (omega (h))) m.line
+  where
+    pick : length (other-waits ms ws) ≡ length (others ms) → (b : Bool) → length (cond b (other-waits ms ws) (w ∷ other-waits ms ws)) ≡ length (cond b (others ms) (m.input ∷ others ms))
+    pick e true = e
+    pick e false = ap suc e
+
+pub motions-length : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : _) (ms : List sample-Shared) → Motions u r t is ws found ms → length ms ≡ length is
+motions-length u r t [] ws found ms h = ap length h.1
+motions-length u r t (i ∷ is) [] found ms h = absurd h
+motions-length u r t (i ∷ is) (w ∷ ws) found [] h = absurd h
+motions-length u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) h =
+    pick (λ found h. motions-length u r t is ws found ms h) (planned i) h.3
+  where
+    pick : ((found : _) → Motions u r t is ws found ms → length ms ≡ length is) → (b : Bool)
+        → cond b ((q : _) × (rest : _) × (found ≡ q ∷ rest) × Said-as u r i h.0 q m × Motions u r t is ws rest ms)
+            (cond (inert i) (Coasted i h.0 m) (Evenly i h.0 m) × Motions u r t is ws found ms)
+        → suc (length ms) ≡ suc (length is)
+    pick go true h = ap suc (go h.1 h.4)
+    pick go false h = ap suc (go found h.1)
+
+pub line-arrange-together-requires {𝓁} : line-arrange-together-requires-goal {𝓁}
+line-arrange-together-requires k = k.requires ∙ sym (ap length (k.deref.ensures.value ∙ k.inputs.ensures.value) ∙ inputs-length k.args.members.now)
+
+pub line-arrange-returns-in-None {𝓁} : line-arrange-returns-in-None-goal {𝓁}
+line-arrange-returns-in-None k =
+    let ms = k.args.members.now in
+    let ws = k.args.waits.now in
+    let pace = k.args.pace in
+    let one : lines ms ≤ 1 = subst (Rattle.group_motion.specs.Second ms) k.in-None.is k.second.ensures.value in
+    let t : Together (inputs ms) ws pace k.together.result = subst (λ l. Together l ws pace k.together.result) (k.deref.ensures.value ∙ k.inputs.ensures.value) k.together.ensures.value in
+    elim k.match-together.branch [
+      | inl w ↦
+        let h = subst (Together (inputs ms) ws pace) w.in-Ok.is t in
+        subst (Arranged ms ws pace) (sym w.value-is) (h.0, inl (one, h.1))
+      | inr w ↦
+        let f = w.in-Err.field-0 in
+        let h = (subst (Together (inputs ms) ws pace) w.in-Err.is t).lower in
+        subst (Arranged ms ws pace) (sym w.value-is)
+          (record { lower = subst (λ e. Unarranged ms ws pace e w.told.result.joint) (sym w.told.ensures.value.0)
+            (subst (Unarranged ms ws pace (told-as f.error)) (sym w.told.ensures.value.1) (say ms ws pace one f.error f.joint h)) })
+    ]
+  where
+    say : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) → lines ms ≤ 1 → (e : input-Error) (n : Option ℕ) → Refused (inputs ms) ws pace e n → Unarranged ms ws pace (told-as e) n
+    say ms ws pace one InvalidInput None h = inl (one, h)
+    say ms ws pace one InvalidInput (Some n) h = h
+    say ms ws pace one TrajectoryDuration None h = inl (one, h)
+    say ms ws pace one TrajectoryDuration (Some n) h = absurd h
+    say ms ws pace one LimitRange None h = absurd h
+    say ms ws pace one LimitRange (Some n) h = inl (one, h)
+    say ms ws pace one NoMotion n h = absurd h
+    say ms ws pace one Unbounded n h = absurd h
+
+-- The place of the reference is one of the joints.
+in-group : (ms : List line-Member) (r : line-Reference) → Referred ms (Ok r) → r.n < length ms
+in-group ms r h = within ms r.n h.0 h.2.2.0.0
+
+pub line-arrange-apart-requires {𝓁} : line-arrange-apart-requires-goal {𝓁}
+line-arrange-apart-requires k =
+    (k.requires, in-group k.args.members.now k.in_ok-r.field-0 (subst (Referred k.args.members.now) k.in_ok-r.is k.reference-r.ensures.value))
+
+pub line-arrange-returns-in-Some {𝓁} : line-arrange-returns-in-Some-goal {𝓁}
+line-arrange-returns-in-Some k =
+    let ms = k.args.members.now in
+    let f = k.in_ok-r.field-0 in
+    let h = subst (Referred ms) k.in_ok-r.is k.reference-r.ensures.value in
+    record { lower = (h.2.0, h.2.1, inr (f.c, f.n, h.0, f.asked ∷ others ms, h.2, inr (k.apart.ensures.some k.in-Some-apart.field-0 k.in-Some-apart.is))) }
+
+pub line-arrange-check_bound-allowed {𝓁} : line-arrange-check_bound-allowed-goal {𝓁}
+line-arrange-check_bound-allowed k past =
+    let w = in-group k.args.members.now k.in_ok-r.field-0 (subst (Referred k.args.members.now) k.in_ok-r.is k.reference-r.ensures.value) in
+    absurd (omega (w, past, k.requires))
+
+pub line-arrange-together-2-requires {𝓁} : line-arrange-together-2-requires-goal {𝓁}
+line-arrange-together-2-requires k =
+    ap length (k.deref-3.ensures.value ∙ k.behind.ensures.value) ∙ ap suc (waits-length k.args.members.now k.args.waits.now k.requires)
+    ∙ sym (ap length (k.deref-2.ensures.value ∙ k.after.ensures.value))
+
+headed : (n : ℕ) (ms : List sample-Shared) → length ms ≡ suc n → (g : sample-Shared) × (gs : List sample-Shared) × (ms ≡ g ∷ gs) × (length gs ≡ n)
+headed n [] h = absurd (omega (h))
+headed n (g ∷ gs) h = (g, gs, refl, omega (h))
+
+pub line-arrange-woven-requires {𝓁} : line-arrange-woven-requires-goal {𝓁}
+line-arrange-woven-requires k =
+    let plan = k.in-Ok-together.field-0 in
+    let t = subst (Together k.deref-2.result.now k.deref-3.result.now k.args.pace) k.in-Ok-together.is k.together-2.ensures.value in
+    let (u, r, found, unit, m, rest) = t.1.4 in
+    let long = motions-length u r plan.duration k.deref-2.result.now k.deref-3.result.now found plan.motions m in
+    headed (length (others k.args.members.now)) k.deref-in-Ok.result.now
+      (ap length k.deref-in-Ok.ensures.value ∙ long ∙ ap length (k.deref-2.ensures.value ∙ k.after.ensures.value))
+
+-- The group takes the joints beside the line, as it takes them all.
+others-at : (ms : List line-Member) (n : ℕ) (i : input-Input) → get_elem? (others ms) n ≡ Some i → (k : ℕ) × (get_elem? (inputs ms) k ≡ Some i)
+others-at [] n i at = absurd (grind (at))
+others-at (m ∷ ms) n i at = pick (λ n at. others-at ms n i at) m.line n at
+  where
+    pick : ((n : ℕ) → get_elem? (others ms) n ≡ Some i → (k : ℕ) × (get_elem? (inputs ms) k ≡ Some i)) → (b : Bool) (n : ℕ) → get_elem? (cond b (others ms) (m.input ∷ others ms)) n ≡ Some i → (k : ℕ) × (get_elem? (inputs (m ∷ ms)) k ≡ Some i)
+    pick go true n at = let r = go n at in (suc r.0, r.1)
+    pick go false zero at = (zero, at)
+    pick go false (suc n) at = let r = go n at in (suc r.0, r.1)
+
+none-refused : (ms : List line-Member) (a : input-Input) → All-taken (inputs ms) → Taken a → (n : ℕ) → First-refused Unfit (a ∷ others ms) n → ⊥
+none-refused ms a all ta zero h = h.0.2 (subst Taken (some-injective _ _ h.0.1) ta)
+none-refused ms a all ta (suc n) h = let r = others-at ms n h.0.0 h.0.1 in h.0.2 (all r.0 h.0.0 r.1)
+
+pub line-arrange-returns {𝓁} : line-arrange-returns-goal {𝓁}
+line-arrange-returns k =
+    let ms = k.args.members.now in
+    let ws = k.args.waits.now in
+    let pace = k.args.pace in
+    let f = k.in_ok-r.field-0 in
+    let is = f.asked ∷ others ms in
+    let v = k.element-waits.value in
+    let (r, own, p, ta) = subst (Referred ms) k.in_ok-r.is k.reference-r.ensures.value in
+    let t : Together is (behind v ms ws) pace k.together-2.result =
+        subst (λ l. Together is l pace k.together-2.result) (k.deref-3.ensures.value ∙ k.behind.ensures.value)
+          (subst (λ l. Together l k.deref-3.result.now pace k.together-2.result) (k.deref-2.ensures.value ∙ k.after.ensures.value) k.together-2.ensures.value) in
+    elim k.match-together-2.branch [
+      | inl w ↦
+        let q = w.in-Ok-together.field-0 in
+        let h = subst (Together is (behind v ms ws) pace) w.in-Ok-together.is t in
+        let e = w.woven.ensures.value in
+        let same : q.motions ≡ e.0 ∷ e.1 = sym w.deref-in-Ok.ensures.value ∙ e.2 in
+        subst (Arranged ms ws pace) (sym w.value-is)
+          (h.0, inr (f.c, f.n, r, is, v, p, k.element-waits.is, k.apart.ensures.none k.in-None-apart.is,
+            (e.0, e.1, subst (λ z. Rattle.group_motion.specs.Together-as h.0 is (behind v ms ws) pace (record { cycles = q.cycles; duration = q.duration; motions = z })) same h.1,
+              e.3 ∙ ap (λ i. woven f.c i e.0 ms e.1) (sym own))))
+      | inr w ↦
+        let g = w.in-Err-together.field-0 in
+        let h = (subst (Together is (behind v ms ws) pace) w.in-Err-together.is t).lower in
+        subst (Arranged ms ws pace) (sym w.value-is)
+          (record { lower = subst (λ e. Unarranged ms ws pace e None) (sym w.told-in-Err.ensures.value.0) (say ms ws pace f r v p ta k.element-waits.is g.error g.joint h) })
+    ]
+  where
+    say : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (f : line-Reference) (r : line-Member) (v : Pair) → Problem ms f.c f.n r (f.asked ∷ others ms) → Taken f.asked
+        → get_elem? ws f.n ≡ Some v → (e : input-Error) (n : Option ℕ) → Refused (f.asked ∷ others ms) (behind v ms ws) pace e n → Unarranged ms ws pace (told-as e) None
+    say ms ws pace f r v p ta at InvalidInput None h = inr (f.c, f.n, r, f.asked ∷ others ms, v, p, at, h)
+    say ms ws pace f r v p ta at InvalidInput (Some n) h = absurd (none-refused ms f.asked p.1 ta n h)
+    say ms ws pace f r v p ta at TrajectoryDuration None h = inr (f.c, f.n, r, f.asked ∷ others ms, v, p, at, h)
+    say ms ws pace f r v p ta at TrajectoryDuration (Some n) h = absurd h
+    say ms ws pace f r v p ta at LimitRange None h = absurd h
+    say ms ws pace f r v p ta at LimitRange (Some n) h = (f.c, f.n, r, f.asked ∷ others ms, p, inl (n, v, at, h))
+    say ms ws pace f r v p ta at NoMotion n h = absurd h
+    say ms ws pace f r v p ta at Unbounded n h = absurd h

@@ -436,6 +436,15 @@ class CInterface(unittest.TestCase):
         with self.assertRaises(motion.NoMotion):
             motion.plan((0., math.nextafter(1., 2.), 0.), (5., 1., 0.), v_max=1., a_max=0.)
 
+    def test_a_group_takes_a_joint_that_is_almost_there(self) -> None:
+        for size in (10.**-n for n in range(9, 17)):
+            for jerks in ((math.inf,)*3, (math.inf, 50., math.inf)):
+                joints = [motion.Joint((0., 0., 0.), (way, 0., 0.), 1., 5., jerk) for way, jerk in zip((1., .5, size), jerks)]
+                for pace in ({}, {"min_duration": 7.3}):
+                    with self.subTest(size=size, jerks=jerks, pace=pace):
+                        slight = motion.plan_joints(joints, **pace)[2]
+                        self.assertAlmostEqual(slight.sample(slight.duration)[0], size, delta=1e-3*size)
+
     def test_every_state_next_to_the_largest_limit_is_a_start(self):
         """Raised, the first motion had states whose speed without the acceleration is over 1e9, so that `plan` refused any new target. The second is
         the short motion to a target next to a jump, under the largest speed limit that allows a raise."""
