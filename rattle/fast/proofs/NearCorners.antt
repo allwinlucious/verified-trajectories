@@ -85,10 +85,10 @@ corner_after q k y v T more unmet s path =
 -- ---- The weights of a request, in plain floats
 
 -- r is x, which is not below 0, up to n units of it.
-abbrev Share : ℕ → ℚ → ℚ → Type 0
+abbrev pub Share : ℕ → ℚ → ℚ → Type 0
 Share n x r = ((nat 1 - nat n * u) * x ≤ r) × (r ≤ (nat 1 + nat n * u) * x)
 
-once_share : (x r : ℚ) → 𝟘 ≤ x → size (r - x) ≤ u * size x → Share 1 x r
+pub once_share : (x r : ℚ) → 𝟘 ≤ x → size (r - x) ≤ u * size x → Share 1 x r
 once_share x r x0 near =
     let facts = near & sizes (r - x) & plain x x0 in
     (lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt)
@@ -142,7 +142,7 @@ extent M E L m e t l p z M0 E0 L0 mn en tn ln pn zn =
     (lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt)
 
 -- A pair for a number, and its first float.
-high_share : (X : ℚ) (p : Pair) (h l : Float) → p ≡ (h, l) → Word h → Word l → Normal p → exact p ≡ X → Share 1 (size X) (size (val h))
+pub high_share : (X : ℚ) (p : Pair) (h l : Float) → p ≡ (h, l) → Word h → Word l → Normal p → exact p ≡ X → Share 1 (size X) (size (val h))
 high_share X p h l is H L N value =
     let near = (parts p h l is H L N).near in
     let near : size (val h - X) ≤ u * size X = subst (λ z. size (val h - z) ≤ u * size z) value near in
@@ -165,6 +165,31 @@ l_grain_by b f l one two near =
               inl (≤_antisymm _ _ (lin (near.1 & ap size b_none & ap size f_none & z) (reify atom) unfold follows in tt) (lin (near.0 & ap size b_none & ap size f_none & z) (reify atom) unfold follows in tt))
         ]
     ]
+
+-- Half of a square, from its first float.
+pub half_share : (y : ℚ) (p : Pair) (h l r_ : Float) → Sized y → Is (y * y) p → p ≡ (h, l) → Word h → Word l
+    → (Lossless (bits 4602678819172646912) h → Once (val (bits 4602678819172646912) * val h) r_) → Share 3 ((1 // 2) * (y * y)) (val r_)
+half_share y p h l r_ y_sized is p_is H L r_by =
+    let yy = y * y in
+    let yy0 : 𝟘 ≤ yy = O.square_nonneg ℚ_algebra y in
+    let c : val (bits 4602678819172646912) ≡ 1 // 2 = unfold val computes in refl in
+    let near = (parts p h l p_is H L is.0).near in
+    let near : size (val h - yy) ≤ u * size yy = subst (λ z. size (val h - z) ≤ u * size z) is.1 near in
+    let facts = near & sizes (val h - yy) & plain yy yy0 & yy0 in
+    let h_low : (nat 1 - u) * yy ≤ val h = lin facts (reify atom) unfold follows in tt in
+    let h_top : val h ≤ (nat 1 + u) * yy = lin facts (reify atom) unfold follows in tt in
+    let h0 : 𝟘 ≤ val h = lin (h_low & yy0) (reify atom) unfold follows in tt in
+    let grain : Grain 700 (val h) = elim y_sized [
+        | inl none ↦ inl (≤_antisymm _ _ (lin (h_top & multiple y none) (reify atom) unfold follows in tt) h0)
+        | inr (some, _) ↦
+            let big : 𝟘 ≤ size y - part 200 = lin (some & same_size y) (reify atom) unfold follows in tt in
+            inr (lin (h_low & product y y & plain yy yy0 & big ✕ big & big) (reify atom) unfold follows in tt)
+      ] in
+    let near = (r_by (lossless_large _ h (lin c (reify atom) unfold follows in tt) h0 grain)).1 in
+    let z = val (bits 4602678819172646912) * val h in
+    let z_is : z ≡ (1 // 2) * val h = lin (multiple (val h) c) (reify atom) unfold follows in tt in
+    let facts = near & sizes (val r_ - z) & plain z (lin (z_is & h0) (reify atom) unfold follows in tt) & z_is & h_low & h_top & yy0 in
+    (lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt)
 
 -- The request r, which q is with other speeds, another way and another limit.
 mod _ (o : ℚ) (q : Ask) (sound : Sound q) (s : level-Sums) (holds : Holds o q s) (r : Ask) (alike : Alike q r) (x w d2 top : Pair) (asks : Asks-as r x w d2 top) (within : Limits-hold r)
@@ -251,30 +276,6 @@ mod _ (o : ℚ) (q : Ask) (sound : Sound q) (s : level-Sums) (holds : Holds o q 
 
       F2 : 𝟘 ≤ q.f * q.f
       F2 = O.square_nonneg ℚ_algebra q.f
-
-      half_share : (y : ℚ) (p : Pair) (h l r_ : Float) → Sized y → Is (y * y) p → p ≡ (h, l) → Word h → Word l
-          → (Lossless (bits 4602678819172646912) h → Once (val (bits 4602678819172646912) * val h) r_) → Share 3 ((1 // 2) * (y * y)) (val r_)
-      half_share y p h l r_ y_sized is p_is H L r_by =
-          let yy = y * y in
-          let yy0 : 𝟘 ≤ yy = O.square_nonneg ℚ_algebra y in
-          let c : val (bits 4602678819172646912) ≡ 1 // 2 = unfold val computes in refl in
-          let near = (parts p h l p_is H L is.0).near in
-          let near : size (val h - yy) ≤ u * size yy = subst (λ z. size (val h - z) ≤ u * size z) is.1 near in
-          let facts = near & sizes (val h - yy) & plain yy yy0 & yy0 in
-          let h_low : (nat 1 - u) * yy ≤ val h = lin facts (reify atom) unfold follows in tt in
-          let h_top : val h ≤ (nat 1 + u) * yy = lin facts (reify atom) unfold follows in tt in
-          let h0 : 𝟘 ≤ val h = lin (h_low & yy0) (reify atom) unfold follows in tt in
-          let grain : Grain 700 (val h) = elim y_sized [
-              | inl none ↦ inl (≤_antisymm _ _ (lin (h_top & multiple y none) (reify atom) unfold follows in tt) h0)
-              | inr (some, _) ↦
-                  let big : 𝟘 ≤ size y - part 200 = lin (some & same_size y) (reify atom) unfold follows in tt in
-                  inr (lin (h_low & product y y & plain yy yy0 & big ✕ big & big) (reify atom) unfold follows in tt)
-            ] in
-          let near = (r_by (lossless_large _ h (lin c (reify atom) unfold follows in tt) h0 grain)).1 in
-          let z = val (bits 4602678819172646912) * val h in
-          let z_is : z ≡ (1 // 2) * val h = lin (multiple (val h) c) (reify atom) unfold follows in tt in
-          let facts = near & sizes (val r_ - z) & plain z (lin (z_is & h0) (reify atom) unfold follows in tt) & z_is & h_low & h_top & yy0 in
-          (lin facts (reify atom) unfold follows in tt, lin facts (reify atom) unfold follows in tt)
 
       abbrev M : ℚ
       M = mass r
@@ -402,7 +403,7 @@ mod _ (o : ℚ) (q : Ask) (sound : Sound q) (s : level-Sums) (holds : Holds o q 
 
 -- ---- The goals of `made`
 
-in_300 : (p : Pair) (h l : Float) → p ≡ (h, l) → Word h → Word l → Within 300 p → Bound (power 301) h
+pub in_300 : (p : Pair) (h l : Float) → p ≡ (h, l) → Word h → Word l → Within 300 p → Bound (power 301) h
 in_300 p h l is H L (N, top) =
     let (H_, most_) = (first_in (N, top) is H L).0 in
     (H_, lin most_ (reify atom) unfold follows in tt)
@@ -420,17 +421,17 @@ square_high y p h l is H L (N, value) most_ =
     let (H_, top) = (first_in (N, p_most) is H L).0 in
     (H_, lin top (reify atom) unfold follows in tt)
 
-q0_top : (s : level-Sums) → Held s → (h l : Float) → s.q0 ≡ (h, l) → Word h → Word l → Bound (power 62) h
+pub q0_top : (s : level-Sums) → Held s → (h l : Float) → s.q0 ≡ (h, l) → Word h → Word l → Bound (power 62) h
 q0_top s (_, q, sound, holds) h l is H L = square_high q.b s.q0 h l is H L holds.2 (lin (sound.10 & sound.1.1) (reify atom) unfold follows in tt)
 
-q1_top : (s : level-Sums) → Held s → (h l : Float) → s.q1 ≡ (h, l) → Word h → Word l → Bound (power 62) h
+pub q1_top : (s : level-Sums) → Held s → (h l : Float) → s.q1 ≡ (h, l) → Word h → Word l → Bound (power 62) h
 q1_top s (_, q, sound, holds) h l is H L = square_high q.f s.q1 h l is H L holds.3 (lin (sound.11 & sound.1.1) (reify atom) unfold follows in tt)
 
-accelerations : (s : level-Sums) → Held s → Bound (power 30) s.a0 × Bound (power 30) s.af
+pub accelerations : (s : level-Sums) → Held s → Bound (power 30) s.a0 × Bound (power 30) s.af
 accelerations s (_, q, sound, holds) =
     ((holds.6.0, lin (ap size holds.6.1 & same_size q.b & sound.10 & sound.1.1) (reify atom) unfold follows in tt), (holds.7.0, lin (ap size holds.7.1 & same_size q.f & sound.11 & sound.1.1) (reify atom) unfold follows in tt))
 
-half_unit : Bound (nat 1) (bits 4602678819172646912)
+pub half_unit : Bound (nat 1) (bits 4602678819172646912)
 half_unit = (tt, unfold val computes in tt)
 
 three_unit : Bound (nat 4) (bits 4613937818241073152)
@@ -443,10 +444,10 @@ loosen le (F, top) = (F, lin (top & le) (reify atom) unfold follows in tt)
 s1_top : {xh wh ax aw s1 : Float} → Bound (power 301) xh → Bound (power 301) wh → IsFinite ax × (val ax ≡ size (val xh)) → IsFinite aw × (val aw ≡ size (val wh)) → Once (val ax + val aw) s1 → Bound (power 303) s1
 s1_top X W ax_is aw_is by_ = loosen (lin tt (reify atom) unfold follows in tt) (sum_bound (size_bound X ax_is) (size_bound W aw_is) by_)
 
-half_top : {h r : Float} → Bound (power 62) h → Rounds (val (bits 4602678819172646912) * val h) r → Bound (power 64) r
+pub half_top : {h r : Float} → Bound (power 62) h → Rounds (val (bits 4602678819172646912) * val h) r → Bound (power 64) r
 half_top H by_ = loosen (lin tt (reify atom) unfold follows in tt) (near_bound half_unit H by_)
 
-s2_top : {p1 g1 h1 h2 s2 : Float} → Bound (power 62) p1 → Bound (power 62) g1 → Rounds (val (bits 4602678819172646912) * val p1) h1 → Rounds (val (bits 4602678819172646912) * val g1) h2 → Once (val h1 + val h2) s2 → Bound (power 66) s2
+pub s2_top : {p1 g1 h1 h2 s2 : Float} → Bound (power 62) p1 → Bound (power 62) g1 → Rounds (val (bits 4602678819172646912) * val p1) h1 → Rounds (val (bits 4602678819172646912) * val g1) h2 → Once (val h1 + val h2) s2 → Bound (power 66) s2
 s2_top P G h1_by h2_by by_ = loosen (lin tt (reify atom) unfold follows in tt) (sum_bound (half_top P h1_by) (half_top G h2_by) by_)
 
 m_top : {s1 s2 m : Float} → Bound (power 303) s1 → Bound (power 66) s2 → Once (val s1 + val s2) m → Bound (power 305) m
@@ -464,10 +465,10 @@ p4_top A B by_ = loosen (lin tt (reify atom) unfold follows in tt) (near_bound A
 dd_top : {ad dd : Float} → Bound (power 301) ad → IsFinite dd × (val dd ≡ val ad + val ad) → Bound (power 302) dd
 dd_top A by_ = loosen (lin tt (reify atom) unfold follows in tt) (double_bound A by_)
 
-fine_upto : {x : Float} (n : ℕ) → power n ≤ power 1000 → Bound (power n) x → Upto 1000 x
+pub fine_upto : {x : Float} (n : ℕ) → power n ≤ power 1000 → Bound (power n) x → Upto 1000 x
 fine_upto n le (F, top) = (F, lin (top & le) (reify atom) unfold follows in tt)
 
-product_fine : {x y : Float} {a b : ℚ} → a * b ≤ power 1000 → Bound a x → Bound b y → HasProduct x y
+pub product_fine : {x y : Float} {a b : ℚ} → a * b ≤ power 1000 → Bound a x → Bound b y → HasProduct x y
 product_fine {x} {y} {a} {b} le (X_, p) (Y_, q) = (X_, Y_, lin (times (val x) (val y) a b p q & le) (reify atom) unfold follows in tt)
 
 jerk_float : (s : level-Sums) → Held s → IsFinite s.jerk × (size (val s.jerk) ≤ power 30)
@@ -736,14 +737,14 @@ mod _ (o : ℚ) (q : Ask) (sound : Sound q) (s : level-Sums) (holds : Holds o q 
     answers t each = cornered t (each r (refl, refl, refl, refl) asks_ within_)
 
 -- The sums of a sound request are far from the end of the format.
-speed_top : (o : ℚ) (q : Ask) → Sound q → (y : ℚ) (p : Pair) → R.size y ≤ q.v → Is (y * q.j) p → In (power 60) p
+pub speed_top : (o : ℚ) (q : Ask) → Sound q → (y : ℚ) (p : Pair) → R.size y ≤ q.v → Is (y * q.j) p → In (power 60) p
 speed_top o q sound y p le (N, is) =
     let j0 : 𝟘 ≤ q.j = lin sound.2.0 (reify atom) unfold follows in tt in
     let one : size y ≤ power 30 = lin (same_size y & le & sound.0.1) (reify atom) unfold follows in tt in
     let two : size q.j ≤ power 30 = lin (plain q.j j0 & sound.2.1) (reify atom) unfold follows in tt in
     (N, lin (ap size is & times y q.j _ _ one two) (reify atom) unfold follows in tt)
 
-way_top : (o : ℚ) (q : Ask) → Sound q → (s : level-Sums) → Holds o q s → In (power 264) s.d2
+pub way_top : (o : ℚ) (q : Ask) → Sound q → (s : level-Sums) → Holds o q s → In (power 264) s.d2
 way_top o q sound s holds =
     let D = nat 2 * q.d * (q.j * q.j) in
     let j0 : 𝟘 ≤ q.j = lin sound.2.0 (reify atom) unfold follows in tt in
