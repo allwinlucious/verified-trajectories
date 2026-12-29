@@ -1,0 +1,360 @@
+#![dialect(Rust)]
+
+//! One joint with a jerk limit whose limits may differ by direction. Equal ones are left to `one`. The check asks two things that are there for
+//! equal limits already, under the larger limits of the two directions: that the motion lands, and, where that settles it, that none is shorter.
+//! Else the corners of the errors are asked of the exact solver of position_jerk_directional, which is proved for these limits.
+
+use position_jerk_directional::solve::solve;
+use pairs::exact::Pair;
+use pairs::once::{by, larger, minus, smaller};
+use ramps::nat::{D, at_most, constant, decode, difference, minus as opposite, plus, times};
+
+use crate::level::{Exact, Row, Sums, View, exact, view};
+use crate::near::{self, CORNERS, Found, balanced, moved, polish, pulse, reach, room, sharp, span, summed, taken, unpeaked};
+use crate::one::{self, Plan};
+use crate::one_check::{LASTS, Limits, State, bounded, counts, errors, faults, turned};
+use crate::plain_sided::{below, equal};
+use crate::twice::{max, min};
+use crate::why;
+
+/// The request under the larger limits, and the limits that count for its start: each a size, up and down.
+#[derive(Copy, Clone, Drop)]
+pub struct Sided {
+    pub start: State,
+    pub target: State,
+    pub wide: Sums,
+    pub jerk: f64,
+    pub up: f64,
+    pub down: f64,
+    pub rise: f64,
+    pub fall: f64,
+}
+
+#[inline(always)]
+#[total]
+fn exactly(x: f64) -> D {
+    decode(x.to_bits())
+}
+
+/// Whether the speed u is within `top` once the acceleration a, which is not below 0, is gone.
+#[inline(always)]
+#[total]
+fn settles(u: f64, a: f64, top: f64, jerk: f64) -> bool {
+    let two = times(&constant(2, 0), &exactly(jerk));
+    let a = exactly(a);
+    at_most(&plus(&times(&two, &exactly(u)), &times(&a, &a)), &times(&two, &exactly(top)))
+}
+
+/// The limit that counts for the settled speed of a start: the given one, or that speed rounded up if it is past it by no more than the share.
+#[total]
+fn settled(u: f64, a: f64, top: f64, given: f64, jerk: f64) -> Option<f64> {
+    if a <= 0.0 || settles(u, a, top, jerk) {
+        return Some(top);
+    }
+    let most = (u + 0.5 * a * a / jerk) * 1.000000000000001;
+    if (most <= given * 1.000000000000998) && settles(u, a, most, jerk) { Some(max(most, top)) } else { None }
+}
+
+#[total]
+pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Sided, u32> {
+    let (down, fall) = (below(limits.v_min, limits.v_max), below(limits.a_min, limits.a_max));
+    let least = 1e-6;
+    if !((down >= least) & (down < 1e9) & (fall >= least) & (fall < 1e9) & (limits.v_max >= least) & (limits.v_max < 1e9) & (limits.a_max >= least) & (limits.a_max < 1e9)) {
+        return Err(why::INPUT);
+    }
+    let all = Limits { v_max: larger(limits.v_max, down), a_max: larger(limits.a_max, fall), j_max: limits.j_max, v_min: 0.0, a_min: 0.0 };
+    let wide = crate::one_check::accept(start, target, &all, false)?;
+    let (rise, sink) = (counts(limits.a_max, start.a), counts(fall, -start.a));
+    let (up, low) = (counts(limits.v_max, start.v), counts(down, -start.v));
+    if !((start.a <= rise) & (-start.a <= sink) & (target.a <= limits.a_max) & (-target.a <= fall)) {
+        return Err(why::START);
+    }
+    if !((start.v <= up) & (-start.v <= low) & (target.v <= limits.v_max) & (-target.v <= down)) {
+        return Err(why::START);
+    }
+    let jerk = limits.j_max;
+    let up = settled(start.v, start.a, up, limits.v_max, jerk).ok_or(why::START)?;
+    let low = settled(-start.v, -start.a, low, down, jerk).ok_or(why::START)?;
+    // The target's acceleration is reached from the limit, so its own sign counts the other way.
+    if !((target.a >= 0.0 || settles(target.v, -target.a, up, jerk)) && (target.a <= 0.0 || settles(-target.v, target.a, low, jerk))) {
+        return Err(why::START);
+    }
+    Ok(Sided { start: *start, target: *target, wide, jerk, up, down: low, rise, fall: sink })
+}
+
+/// The limits of the first and of the last peak of a view, and that of its speed.
+#[inline(always)]
+#[total]
+fn seen(x: &Sided, v: &View) -> (f64, f64, f64) {
+    let (first, last, top) = if v.down { (x.fall, x.rise, x.down) } else { (x.rise, x.fall, x.up) };
+    if v.back { (last, first, top) } else { (first, last, top) }
+}
+
+/// Whether the words keep the limits of their direction, as `one_check::keeps` reads the larger ones.
+#[inline(always)]
+#[total]
+pub fn keeps(x: &Sided, v: &View, q: &Row) -> bool {
+    let (first, last, top) = seen(x, v);
+    let m = if v.back { q.z.mul_add(q.z + q.k, v.r) } else { q.p.mul_add(q.p + q.h, v.l) };
+    (q.p <= first) & (q.z <= last) & ((m <= top * x.jerk * 1.0000000000000282) | (q.p <= 0.0) | (q.z <= 0.0))
+}
+
+/// The least motion of the solver to a target that is `speed` faster and `way` further, seen by someone who moves at the speed `off` the other way,
+/// under limits that are as much wider. The numbers are exact, but for the speeds, which are counted times the jerk limit.
+#[total]
+fn exact_least(x: &Sided, off: &D, speed: &D, way: &D) -> Option<(bool, Row)> {
+    let (s, t) = (&x.start, &x.target);
+    let least = opposite(constant(0, 0));
+    let wider = if at_most(&least, off) { plus(off, &constant(0, 0)) } else { opposite(plus(off, &constant(0, 0))) };
+    let d = difference(&difference(&exactly(t.p), &exactly(s.p)), &opposite(difference(way, &constant(0, 0))));
+    let u = difference(&exactly(s.v), &opposite(difference(off, &constant(0, 0))));
+    let w = difference(&exactly(t.v), &opposite(difference(speed, &constant(0, 0))));
+    let hi = difference(&exactly(x.up), &opposite(difference(&plus(&wider, &wider), &constant(0, 0))));
+    let lo = opposite(difference(&exactly(x.down), &opposite(difference(&plus(&wider, &wider), &constant(0, 0)))));
+    let (down, r) = solve(&d, &u, &exactly(s.a), &w, &exactly(t.a), &lo, &hi, &opposite(exactly(x.fall)), &exactly(x.rise), &exactly(x.jerk))?;
+    let (p, z, h, k, c) = r;
+    Some((down, Row { p: f64::from_bits(p), z: f64::from_bits(z), h: f64::from_bits(h), k: f64::from_bits(k), c: f64::from_bits(c) }))
+}
+
+/// Whether surely no motion to a corner is over before `time`, times the jerk limit. `off` is a speed.
+#[total]
+fn before(x: &Sided, off: f64, time: f64) -> bool {
+    let off = exactly(off);
+    match exact_least(x, &off, &plus(&off, &off), &constant(0, 0)) {
+        None => true,
+        Some((down, row)) => {
+            if !bounded(&row) {
+                return false;
+            }
+            let (b, f) = if down { (-x.start.a, -x.target.a) } else { (x.start.a, x.target.a) };
+            let long = pairs::pair::subtract(summed(&row), pairs::exact::two_sum(b, -f));
+            pairs::pair::above(long, by(time, 1.0000000000000018))
+        }
+    }
+}
+
+const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
+
+/// `near::unbeaten` for these limits.
+#[total]
+pub fn unbeaten<level l>(x: &Sided, time: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held x.now.wide }
+{
+    if near::unbeaten(&x.wide, time) {
+        return true;
+    }
+    if !((time >= 0.0) & (time <= 1e13)) {
+        return false;
+    }
+    let s = &x.wide;
+    let time = reach(s, time);
+    if (time <= 0.0) | (time <= pairs::once::size(minus(s.a0, s.af))) {
+        return true;
+    }
+    for part in SIZES {
+        let may = room(s, part);
+        let more = by(may, 1.000000001);
+        // As a speed, rounded up: larger errors only make this harder.
+        let off = by(may / x.jerk, 1.0000000000000009);
+        if unpeaked(&Sums { cap: x.rise, ..*s }, false, time, more) && unpeaked(&Sums { cap: x.fall, ..*s }, true, time, more)
+            && before(x, off, time) && before(x, -off, time)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the words land and keep the limits.
+#[inline(always)]
+#[total]
+fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen x.now.wide v.now }
+{
+    keeps(x, v, row) && faults(&x.wide, v, time, row, true) == 0
+}
+
+// The search: it may give anything, since `right` decides.
+
+#[total]
+fn done<level l>(x: &Sided, a: &Found, near: bool) -> Plan
+    where l >= 1, logic l
+{
+    let long = a.time.high - (a.v.b - a.v.f);
+    Plan { down: a.v.down, back: a.v.back, row: a.row, time: smaller(long / x.jerk, 7000.0), near, jerk: x.jerk }
+}
+
+/// The shorter one of `best` and these words, if they land.
+#[total]
+fn better<level l>(x: &Sided, v: &View, row: Row, best: Option<Found>) -> Option<Found>
+    where l >= 1, logic l
+{
+    let (first, last, _) = seen(x, v);
+    let row = Row { p: min(max(row.p, v.b), first), z: min(max(row.z, -v.f), last), h: max(row.h, 0.0), k: max(row.k, 0.0), c: max(row.c, 0.0) };
+    if !bounded(&row) {
+        return best;
+    }
+    let time = taken(&row);
+    let new = Found { v: *v, row, time, root: near::NONE };
+    if let Some(old) = &best {
+        if near::lasting(old) <= near::lasting(&new) {
+            return best;
+        }
+    }
+    if lands(x, v, time, &row) { Some(new) } else { best }
+}
+
+/// The words of the solver, whose numbers are rounded down, made to end at the target that is asked for.
+#[total]
+fn closer<level l>(x: &Sided, t: &Sums, down: bool, row: &Row, best: Option<Found>) -> Option<Found>
+    where l >= 1, logic l
+{
+    let v = sharp(t, &view(t, down));
+    let e: Exact = exact(t, &v);
+    let row = turned(v.back, row);
+    let (first, last, top) = seen(x, &v);
+    let long = row.p + row.p + row.z + row.z + row.h + row.k + row.c;
+    let m = row.p.mul_add(row.p + row.h, v.l);
+    // Below the speed limit the solver has a cruise only for what it rounds.
+    let cruises = (row.c > 1e-12 * long) & (m >= 0.999999999 * top * x.jerk);
+    let own = view(&x.wide, down);
+    let q = if cruises { row } else { Row { c: 0.0, ..row } };
+    // A peak at the limit is held, and what it lacks is time.
+    let q = Row { h: if (q.p >= first) & (q.h == 0.0) { 1e-300 } else { q.h }, k: if (q.z >= last) & (q.k == 0.0) { 1e-300 } else { q.k }, ..q };
+    let found = better(x, &own, polish(&e, &v, &q, true), None);
+    let found = if found.is_none() { better(x, &own, row, better(x, &own, polish(&e, &v, &row, true), None)) } else { found };
+    match (found, best) {
+        (Some(new), Some(old)) => Some(if near::lasting(&old) <= near::lasting(&new) { old } else { new }),
+        (Some(new), None) => Some(new),
+        (None, best) => best,
+    }
+}
+
+/// The target's speed moved by `by`, as far as the target can keep the limits with it.
+#[total]
+fn inside(x: &Sided, by: f64) -> f64 {
+    let (w, f) = (x.target.v, x.target.a);
+    let left = 0.5 * f * f / x.jerk;
+    let high = w + if f < 0.0 { left } else { 0.0 };
+    let low = w - if f > 0.0 { left } else { 0.0 };
+    max(min(by, max(0.9999999999999956 * x.up - high, 0.0)), min(-0.9999999999999956 * x.down - low, 0.0))
+}
+
+/// Next to a jump of the least time: motions of one peak, and those to the corners of the errors.
+#[inline(never)]
+#[total]
+fn list<level l>(x: &Sided, long: f64, best: Option<Found>) -> Option<Found>
+    where l >= 1, logic l
+{
+    let s = &x.wide;
+    let mut best = best;
+    for down in [false, true] {
+        let v = view(s, down);
+        let (first, last, _) = seen(x, &v);
+        best = better(x, &v, Row { p: v.b, z: -v.f, h: 0.0, k: 0.0, c: 0.0 }, best);
+        best = better(x, &v, pulse(s, &v), best);
+        let [a, b, _, _, _, _] = balanced(s, &View { cap: first, ..v }, false);
+        let [_, _, c, d, e, f] = balanced(s, &View { cap: last, ..v }, false);
+        for row in [a, b, c, d, e, f].into_iter().flatten() {
+            best = better(x, &v, row, best);
+        }
+    }
+    for (speed, way) in CORNERS {
+        for part in [0.9333333333333333, 0.8666666666666667, 0.8] {
+            let mut time = long;
+            let mut found = None;
+            for _ in 0..3 {
+                let (may, twice) = errors(s, 0.0, time, false);
+                let (w, d) = (inside(x, part * speed * may / x.jerk), 0.5 * part * way * twice / (x.jerk * x.jerk));
+                let Some((down, row)) = exact_least(x, &constant(0, 0), &exactly(w), &exactly(d)) else { break };
+                let t = moved(s, w * x.jerk, 2.0 * d * x.jerk * x.jerk);
+                let (b, f) = if down { (-s.a0, -s.af) } else { (s.a0, s.af) };
+                time = taken(&row).high - (b - f);
+                found = closer(x, &t, down, &row, None);
+                if found.is_some() {
+                    break;
+                }
+            }
+            if let Some(new) = found {
+                best = match best {
+                    Some(old) => Some(if near::lasting(&old) <= near::lasting(&new) { old } else { new }),
+                    None => Some(new),
+                };
+                break;
+            }
+        }
+    }
+    best
+}
+
+#[total]
+fn right<level l>(x: &Sided, a: &Found) -> bool
+    where l >= 1, logic l
+{
+    let v = view(&x.wide, a.v.down);
+    let time = summed(&a.row);
+    lands(x, &v, time, &a.row) && unbeaten(x, span(&x.wide, &v, time))
+}
+
+/// The motion of one joint.
+#[inline(always)]
+#[total]
+pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
+    where l >= 1, logic l
+{
+    if equal(limits) {
+        return one::plan(start, target, &Limits { v_min: 0.0, a_min: 0.0, ..*limits });
+    }
+    apart(start, target, limits)
+}
+
+#[inline(never)]
+#[total]
+fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
+    where l >= 1, logic l
+{
+    let x = accept(start, target, limits)?;
+    // The fastest motion under wider limits is the fastest, if it keeps these.
+    let all = Limits { v_max: larger(x.up, x.down), a_max: larger(x.rise, x.fall), j_max: x.jerk, v_min: 0.0, a_min: 0.0 };
+    if let Ok(q) = one::plan(start, target, &all) {
+        if keeps(&x, &view(&x.wide, q.down), &q.row) {
+            return Ok(q);
+        }
+    }
+    let first = exact_least(&x, &constant(0, 0), &constant(0, 0), &constant(0, 0));
+    let mut best = None;
+    let mut long = 7000.0 * x.jerk;
+    if let Some((down, row)) = first {
+        let (b, f) = if down { (-start.a, -target.a) } else { (start.a, target.a) };
+        long = taken(&row).high - (b - f);
+        best = closer(&x, &x.wide, down, &row, None);
+        if let Some(a) = &best {
+            if right(&x, a) {
+                return Ok(done(&x, a, false));
+            }
+        }
+    }
+    if let Some(a) = list(&x, long, best) {
+        if right(&x, &a) {
+            return Ok(done(&x, &a, true));
+        }
+    }
+    Err(if first.is_none() { why::LONG } else { why::CHECK })
+}
+
+/// Which clauses this answer breaks, for the tests, as `one::judge` tells: 256 if the request is refused.
+pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> u32 {
+    let Ok(x) = accept(start, target, limits) else {
+        return 256;
+    };
+    let v = view(&x.wide, down);
+    let q = turned(v.back, q);
+    if !bounded(&q) {
+        return 128;
+    }
+    let time = summed(&q);
+    let late = if unbeaten(&x, span(&x.wide, &v, time)) { 0 } else { LASTS };
+    late | faults(&x.wide, &v, time, &q, true) | if keeps(&x, &v, &q) { 0 } else { crate::one_check::KEEPS }
+}
