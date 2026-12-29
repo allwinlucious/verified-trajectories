@@ -2,17 +2,24 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.fast.crate.given use
-    group_all-copy-given, group_all-moves-given, group_all-read-given, group_all-slowest-given, group_all-together-given,
-    one_check-brief-given, plain_group-copy-given, plain_group-read-given, plain_group-slowest-given, plain_group-landed-given, plain_group-quickly-given, plain_group-turns-given, plain_group_near-unbeaten-given,
+    group_all-copy-given, group_all-moves-given, group_all-read-given, group_all-slowest-given, one_check-brief-given,
+    pace-ends-given, pace-lasts-given, plain_group-judge_group-given, search-later-given, search-search-given, waiting-timed-given,
+    waiting-group-given, waiting-plain_group-given, pace-impl-Pace-from-given, search-landed-given, search-unbeaten-given,
+    plain_group-copy-given, plain_group-read-given, plain_group-slowest-given, plain_group-landed-given, plain_group-quickly-given,
+    plain_group-turns-given, plain_group_near-unbeaten-given, group_all-quickly-given, group_all-landed-given,
     raise_all-under_way-given, raise_all-widen-given
 from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.Group use Read, Wants
 from Rattle.fast.specs use
-    All-read, Driven-by, Each-kept, Each-known, Each-seen, Each-seen-by, Passed-by, Sure-by, All-widened, Goes-by, Plain-Barred, Plain-Driven, Plain-Reads, Plain-Span, Starts-by
+    All-read, Driven-by, Each-kept, Each-known, Each-seen, All-widened, Goes-by, Is-time, Plain-Barred, Plain-Driven, Plain-Held, Barred-on, Counts, Driven-on, Lands-as, Plain-Reads, Plain-Span, Starts-by
 from Rattle.fast.specs.Steps use Remaining
+from Rattle.fast.types use plain-Joint, plain_group_near-Near
 from std.Logic use Lift
-from RattleGenerated.Prelude use length, take, true, ⊤, ◌<◌, ◌≡◌, ◌≤◌, ℕ
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌
+from RattleGenerated.Prelude use length, Some, take, true, ⊤, ◌<◌, ◌≡◌, ◌≤◌, ℕ
 from native.List use get_elem?
+from Rattle.core.specs.Numbers.F64 use from_bits
+from RattleFloats.Ieee use le
+from RattleFloats.Value use IsFinite
 
 abbrev pub one_check-brief {𝓁} : one_check-brief-given {𝓁, _}
 one_check-brief = record {
@@ -22,6 +29,7 @@ one_check-brief = record {
 abbrev pub plain_group-read {𝓁} : plain_group-read-given {𝓁, _}
 plain_group-read = record {
   loop-i = λ now. (now.i ≤ length now.args.joints.now) × Plain-Reads now.args.joints.now now.p.old now.i;
+  loop-i-measure = λ now. length now.args.joints - now.i;
 }
 
 abbrev pub plain_group-slowest {𝓁} : plain_group-slowest-given {𝓁, _}
@@ -30,32 +38,42 @@ plain_group-slowest = record {
   loop-round = λ now. ⊤;
   loop-j = λ now. now.top < now.args.n;
   loop-k = λ now. ⊤;
+  loop-i-measure = λ now. now.args.n - now.i;
+  loop-round-measure = λ now. 17 - now.round;
+  loop-j-measure = λ now. now.args.n - now.j;
+  loop-k-measure = λ now. now.args.n - now.k;
 }
 
 abbrev pub plain_group-turns {𝓁} : plain_group-turns-given {𝓁, _}
 plain_group-turns = record {
   loop-i = λ now. (now.i ≤ now.args.n) × Plain-Driven now.args.p.now now.i now.args.time now.out.old;
+  loop-i-measure = λ now. now.args.n - now.i;
 }
 
 abbrev pub plain_group-quickly {𝓁} : plain_group-quickly-given {𝓁, _}
 plain_group-quickly = record {
   loop-round = λ now. length now.out.old ≡ now.args.n;
+  loop-round-measure = λ now. (now.args.n + 1) - now.round;
 }
 
 abbrev pub plain_group-landed {𝓁} : plain_group-landed-given {𝓁, _}
 plain_group-landed = record {
   loop-i = λ now. (now.i ≤ now.args.n) × Plain-Driven now.args.p.now now.i now.args.time now.out.old;
+  loop-i-measure = λ now. now.args.n - now.i;
 }
 
 abbrev pub plain_group_near-unbeaten {𝓁} : plain_group_near-unbeaten-given {𝓁, _}
 plain_group_near-unbeaten = record {
   loop-round = λ now. Plain-Span now.from × Plain-Barred now.args.p.now now.args.n now.from;
   loop-i = λ now. Plain-Span now.best × Plain-Barred now.args.p.now now.args.n now.best;
+  loop-round-measure = λ now. 64 - now.round;
+  loop-i-measure = λ now. now.args.n - now.i;
 }
 
 abbrev pub plain_group-copy {𝓁} : plain_group-copy-given {𝓁, _}
 plain_group-copy = record {
   loop-i = λ now. (now.i ≤ length now.out.old) × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ get_elem? now.args.other.now k);
+  loop-i-measure = λ now. length now.out - now.i;
 }
 
 abbrev pub raise_all-under_way {𝓁} : raise_all-under_way-given {𝓁, _}
@@ -63,11 +81,13 @@ raise_all-under_way = record {
   loop-i = λ now.
       (now.i ≤ length now.args.joints.now) × (now.starts ≡ true → Starts-by now.args.joints.now now.i)
       × (now.goes ≡ true → Goes-by now.args.joints.now now.i);
+  loop-i-measure = λ now. length now.args.joints - now.i;
 }
 
 abbrev pub raise_all-widen {𝓁} : raise_all-widen-given {𝓁, _}
 raise_all-widen = record {
   loop-i = λ now. (now.i ≤ length now.args.joints.now) × All-widened now.args.joints.now now.wide.old now.i;
+  loop-i-measure = λ now. length now.args.joints - now.i;
 }
 
 abbrev pub group_all-read {𝓁} : group_all-read-given {𝓁, 1}
@@ -75,11 +95,11 @@ group_all-read = record {
   loop-i = λ now. Lift {0, 1} (now.i ≤ length now.args.joints.now) × All-read now.args.joints.now now.joint.old now.i;
 }
 
-abbrev pub group_all-slowest {𝓁} : group_all-slowest-given {𝓁, 1}
+abbrev pub group_all-slowest {𝓁} : group_all-slowest-given {𝓁, _}
 group_all-slowest = record {
-  loop-round = λ now. Lift {0, 1} (Each-seen now.joint.old now.args.n) × Each-seen-by now.args.joint.old now.joint.old now.args.n × Sure-by now.args.joint.old now.args.n now.own.old now.sure;
-  loop-j = λ now. Lift {0, 1} (now.top < now.args.n);
-  loop-k = λ now. Lift {0, 1} (Each-seen now.joint.old now.args.n) × Each-seen-by now.args.joint.old now.joint.old now.args.n × Sure-by now.args.joint.old now.args.n now.own.old now.sure;
+  loop-round = λ now. Each-seen now.joint.old now.args.n × Each-kept now.args.joint.old now.joint.old now.args.n;
+  loop-j = λ now. now.top < now.args.n;
+  loop-k = λ now. Each-seen now.joint.old now.args.n × Each-kept now.args.joint.old now.joint.old now.args.n;
 }
 
 abbrev pub group_all-moves {𝓁} : group_all-moves-given {𝓁, 1}
@@ -89,12 +109,85 @@ group_all-moves = record {
       × ((q : ℕ → Ask) → Each-known q now.args.joint.old now.args.n → Driven-by q now.i now.args.time now.out.old);
 }
 
-abbrev pub group_all-together {𝓁} : group_all-together-given {𝓁}
-group_all-together = record {
-  loop-round = λ now. (q : ℕ → Ask) × Read Wants now.args.joints.now q × Lift {0, 1} (Each-known q now.joint now.n) × Passed-by q now.n now.time;
+abbrev pub group_all-quickly {𝓁} : group_all-quickly-given {𝓁, _}
+group_all-quickly = record {
+  loop-round = λ now. Each-seen now.joint.old now.args.n × Each-kept now.args.joint.old now.joint.old now.args.n;
+}
+
+abbrev pub group_all-landed {𝓁} : group_all-landed-given {𝓁, 1}
+group_all-landed = record {
+  loop-i = λ now. Lift {0, 1} (now.i ≤ now.args.n) × ((q : ℕ → Ask) → Each-known q now.args.joint.now now.args.n → Driven-by q now.i now.args.time now.out.old);
 }
 
 abbrev pub group_all-copy {𝓁} : group_all-copy-given {𝓁, _}
 group_all-copy = record {
   loop-i = λ now. (now.i ≤ length now.out.old) × ((k : ℕ) → k < now.i → get_elem? now.out.old k ≡ get_elem? now.args.other.now k);
+}
+
+abbrev pub pace-impl-Pace-from {𝓁} : pace-impl-Pace-from-given {𝓁, _}
+pace-impl-Pace-from = record {
+  loop-i = λ now. (now.i ≤ 5) × (now.k ≤ (9007199254740000 + now.i));
+  loop-i-measure = λ now. 5 - now.i;
+}
+
+abbrev pub pace-ends {𝓁} : pace-ends-given {𝓁, _}
+pace-ends = record {
+  loop-i = λ now. now.i ≤ 3;
+  loop-i-measure = λ now. 3 - now.i;
+}
+
+abbrev pub pace-lasts {𝓁} : pace-lasts-given {𝓁, _}
+pace-lasts = record {
+  loop-i = λ now. now.i ≤ 2;
+  loop-i-measure = λ now. 2 - now.i;
+}
+
+abbrev pub plain_group-judge_group {𝓁} : plain_group-judge_group-given {𝓁, _}
+plain_group-judge_group = record {
+  loop-i = λ now. now.i ≤ now.n;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub search-later {𝓁} : search-later-given {𝓁, _}
+search-later = record {
+  loop-late = λ now. (2 ≤ now.late) × (now.late ≤ 16384);
+  loop-late-measure = λ now. 16384 - now.late;
+}
+
+abbrev pub search-search {𝓁} : (g : _) → search-search-given {𝓁, _} g
+search-search g = record {
+  loop-w = λ now. ⊤;
+  loop-done = λ now. (now.done ≤ now.n) × (now.round < 65536) × (now.last ≤ 1) × (now.hard < now.n);
+  loop-done-measure = λ now. (65536 - now.round) * (now.n + 1) + (now.n - now.done);
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub waiting-timed {𝓁} : waiting-timed-given {𝓁, _}
+waiting-timed = record {
+  loop-w = λ now. now.good ≡ true → length now.args.waits.now ≡ now.args.n;
+}
+
+abbrev pub waiting-group {𝓁} : waiting-group-given {𝓁, _}
+waiting-group = record {
+  loop-i = λ now. now.hard < now.n;
+}
+
+abbrev pub waiting-plain_group {𝓁} : waiting-plain_group-given {𝓁, _}
+waiting-plain_group = record {
+  loop-i = λ now. (now.hard < now.n) × ((i : ℕ) (y : plain_group_near-Near) → i < now.i → get_elem? now.all i ≡ Some y → (x : plain-Joint) → get_elem? now.args.joints.now i ≡ Some x → Plain-Held x y.p);
+}
+
+abbrev pub search-landed {𝓁} : (g : _) → search-landed-given {𝓁, _} g
+search-landed g = record {
+  loop-i = λ now. (now.i ≤ length now.args.all.now) × Driven-on (Lands-as g.A-Checks.asks g.A-Checks.says) now.args.waits.now now.args.all.now now.i now.args.time now.out.old;
+  loop-i-measure = λ now. length now.all - now.i;
+}
+
+-- The next arrival, if it is a time, and a time that the joints seen so far pass every earlier arrival by for.
+abbrev pub search-unbeaten {𝓁} : (g : _) → search-unbeaten-given {𝓁, _} g
+search-unbeaten g = record {
+  loop-round = λ now. le now.from (from_bits 4664418596095524864) ≡ true → Is-time now.from × Barred-on (Counts g.A-Checks.asks) now.args.pace.now now.args.waits.now now.args.all.now now.from;
+  loop-i = λ now. IsFinite now.best × Barred-on (Counts g.A-Checks.asks) now.args.pace.now now.args.waits.now now.args.all.now now.best;
+  loop-round-measure = λ now. 2048 - now.round;
+  loop-i-measure = λ now. length now.all - now.i;
 }

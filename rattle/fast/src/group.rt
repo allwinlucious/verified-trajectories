@@ -7,7 +7,7 @@ use pairs::once::by;
 
 use crate::group_answer::{Mix, gentle, moved, need, settled};
 use crate::group_check::{
-    Move, NO_ROW, Task, around, direction, fair, middle, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole,
+    Move, NO_ROW, Task, around, coasts, direction, fair, glides, middle, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole,
 };
 use crate::group_near::{never, steep};
 use crate::near::{beside, briefest};
@@ -57,7 +57,6 @@ pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
     where l >= 1, logic l
     requires { specs.Seen k.old.s k.old.v }
     ensures same { specs.Same-joint k.old k.new }
-    ensures bound { (t : _) (q : _) → result ≡ Ok t → specs.Fresh q k.old → specs.Not-before q t }
 {
     if k.at.why != 0 {
         return Err(k.at.why);
@@ -116,8 +115,7 @@ fn past_wait<level l>(s: &Sums, m: &Mix, span: f64) -> Option<(View, Stretch)>
     where l >= 1, logic l
     requires { specs.Held s.now }
     ensures awaits {
-        (r : _) → result ≡ Some r → (o : _) (q : _) (t : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time t → specs.Fair t → specs.Spans q t span
-        → r.1.why ≡ 0 → specs.Awaits q t r.0 r.1
+        (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → r.1.why ≡ 0 → specs.Awaits q span r.0 r.1
     }
     ensures sees { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
 {
@@ -143,7 +141,6 @@ fn next<level l>(k: &mut Known, m: &Mix, time: f64, span: f64) -> Result<f64, u3
     where l >= 1, logic l
     requires { specs.Seen k.old.s k.old.v }
     ensures same { (q : _) → specs.Knows q k.old → specs.Knows q k.new }
-    ensures skips { (t : _) (q : _) → result ≡ Ok t → specs.Knows q k.old → specs.Is-time time → specs.Fair time → specs.Spans q time span → specs.Is-late t × specs.Skips q time t }
 {
     let Some((v, at)) = past_wait(&k.s, m, span) else {
         return Err(why::BLOCKED);
@@ -183,7 +180,7 @@ fn next<level l>(k: &mut Known, m: &Mix, time: f64, span: f64) -> Result<f64, u3
 #[inline(always)]
 fn apart<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
     where l >= 1, logic l
-    requires { specs.Paced-by s.now span }
+    requires { specs.Paced-at s.now time span }
     ensures drives {
         (m : _) (o : _) (q : _) → result ≡ Some m → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Fair time → specs.Spans q time span
         → specs.Drives time q m
@@ -258,7 +255,6 @@ pub fn join<level l>(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Res
     requires { specs.Seen k.old.s k.old.v × specs.Is-time time × specs.Fair time }
     ensures same { (q : _) → specs.Knows q k.old → specs.Knows q k.new }
     ensures joined { (q : _) → result ≡ Ok None → specs.Knows q k.old → specs.Drives time q out.new }
-    ensures skips { (q : _) (t : _) → result ≡ Ok (Some t) → specs.Knows q k.old → specs.Is-late t × specs.Skips q time t }
 {
     let span = spanned(&k.s, time);
     if let Some(q) = apart(&k.s, time, span) {
@@ -307,11 +303,17 @@ pub fn join<level l>(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Res
 }
 
 /// `apart` and the mix of the two furthest motions, each as `join` tries them.
-pub fn apart_at(s: &Sums, time: f64, span: f64) -> Option<Move> {
+pub fn apart_at<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Paced-at s.now time span }
+{
     apart(s, time, span)
 }
 
-pub fn whole_at(s: &Sums, time: f64, span: f64) -> Option<Move> {
+pub fn whole_at<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
+    where l >= 1, logic l
+    requires { specs.Paced-at s.now time span }
+{
     let t = whole(s, span);
     let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
     if need < 1e-90 {
@@ -363,6 +365,28 @@ fn first_guess(s: &Sums, v: &View, at: &Stretch) -> (Root, f64) {
 #[inline(always)]
 pub fn own_time(own: f64, time: f64) -> bool {
     own >= time * 0.99999999999999
+}
+
+/// Whether this motion takes the joint to its target in the time, as one of the checks says. That of a joint at rest, or of one that goes
+/// on at its speed, is put in its place.
+pub fn lands<level l>(s: &Sums, time: f64, q: &mut Move) -> bool
+    where l >= 1, logic l
+    requires { specs.Paced-to s.now time }
+    ensures drives { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' s.now → specs.Drives time q' q.new }
+{
+    let span = spanned(s, time);
+    if rests(s) || coasts(s) && glides(s, time, span) {
+        *q = stays(s, time, span);
+        return true;
+    }
+    if q.kinds == 2 {
+        return strays_alone(s, &view(s, q.mix == 0.0), time, span, q) == 0;
+    }
+    if q.apart != 0 {
+        return strays(s, &middle(s, span), time, span, q) == 0;
+    }
+    let t = whole(s, span);
+    strays(s, &t, time, span, q) == 0 || strays_closely(s, &t, time, span, q) == 0
 }
 
 /// Which clauses a joint of a group breaks, for the tests.

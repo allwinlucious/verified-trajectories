@@ -20,7 +20,7 @@ use crate::plain_joint::Turn;
 use crate::plain_near::{added, joined};
 use crate::plain_answer::words_in;
 use crate::raise_all::widen;
-use crate::search::Pace;
+use crate::pace::Pace;
 use crate::waiting::NONE;
 use crate::why;
 
@@ -217,7 +217,9 @@ pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], t
 }
 
 /// The ramps under the limits of the answer: `tries` is 2 where those are raised.
-fn ramps_under(joints: &[Joint], tries: u32, turns: &[Turn; 16], out: &mut [Ramps]) -> u32 {
+fn ramps_under(joints: &[Joint], tries: u32, turns: &[Turn; 16], out: &mut [Ramps]) -> u32
+    requires { length joints.now ≤ 16 }
+{
     if tries != 2 {
         return ramps(joints, turns, out);
     }
@@ -290,4 +292,27 @@ pub extern "C" fn fast_unbeaten(input: &Request, time: f64) -> u32 {
         Ok(s) => if crate::near::unbeaten(&s, time * s.jerk) { 0 } else { 1 },
         Err(_) => 256,
     }
+}
+
+/// Whether a joint of a group is shut from one time to another, in seconds, and whether a group is unbeaten in a time.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_shut(joints: &[Joint], from: f64, to: f64) -> u32 {
+    let q = &joints[0];
+    match crate::one_check::accept(&q.current, &q.target, &q.limits, true) {
+        Ok(s) => if crate::group_near::shut(&s, from, to) { 0 } else { 1 },
+        Err(_) => 256,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_group_unbeaten(joints: &[Joint], time: f64) -> u32 {
+    let mut all = [crate::group::EMPTY; 16];
+    let n = joints.len();
+    for i in 0..n {
+        match crate::group::known(&joints[i]) {
+            Ok((k, _)) => all[i] = k,
+            Err(_) => return 256,
+        }
+    }
+    if crate::group_near::unbeaten(&all, n, 0, time) { 0 } else { 1 }
 }
