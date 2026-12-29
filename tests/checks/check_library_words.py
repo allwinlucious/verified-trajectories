@@ -194,8 +194,9 @@ def faint_group(rng):
     with those that were asked for, and can be sampled all along."""
     small = lambda least, most: rng.choice((-1, 0, 1))*10**rng.uniform(least, most)
     whole = rng.random() < 0.5
+    there, v = rng.random() < 0.3, rng.choice((0, 1, rng.random()))
     joints = [motion.Joint((0, 0, small(-307.9, -290)), (0, 0, small(-307.9, -290)), 1, 1, 10**rng.uniform(0, 8.9)) if whole else
-              motion.Joint((0, 0, small(-300, -61)), (rng.uniform(-2, 2), 0, small(-300, -61)), 1, 1, 10**rng.uniform(0, 2)) for _ in range(rng.randint(1, 3))]
+              motion.Joint((0, v, small(-300, -61)), (0 if there else rng.uniform(1, 2), v, small(-300, -61)), 2, 1, 10**rng.uniform(0, 2)) for _ in range(rng.randint(1, 3))]
     try:
         plans = motion.plan_joints(joints)
     except motion.TrajectoryDuration:

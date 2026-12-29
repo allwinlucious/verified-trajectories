@@ -107,17 +107,22 @@ fn unused(b: f64, f: f64, down: bool) -> Row {
 }
 
 // The common time in seconds. It is no less than that of the planner, and a binary64 number more where a joint has an acceleration that the planner
-// took for 0: its peaks then hold that too, and a hold gives the rest.
+// took for 0: its peaks then hold that too, which takes up to 4 of its lengths, and a hold gives the rest.
 #[total]
 fn lasting(inputs: &[Input], free: bool, time: f64, unit: f64) -> f64 {
     let whole = time * unit;
     let mut more = !free && whole / unit < time;
+    let mut left_out = 0.0;
     let mut i = 0;
     while !free && i < inputs.len() {
-        more = more || faint(inputs[i].current.a / unit) || faint(inputs[i].target.a / unit);
+        let (b, f) = (inputs[i].current.a, inputs[i].target.a);
+        if faint(b / unit) || faint(f / unit) {
+            more = true;
+            left_out = most(left_out, 4.0 * (b.abs() + f.abs()) / inputs[i].limits.j_max);
+        }
         i += 1;
     }
-    if more && whole < 7000.0 { f64::from_bits(whole.to_bits().wrapping_add(1)) } else { whole }
+    if more && whole < 7000.0 { f64::from_bits((whole + left_out).to_bits().wrapping_add(1)) } else { whole }
 }
 
 // The lengths in seconds. An acceleration that the planner took for 0 can be past a peak of the row: then it is that peak.
@@ -266,7 +271,6 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
         }
     }
     let mut found = nothing();
-    let mut spare = None;
     let mut left: u32 = 3;
     loop {
         let mut joints = plain;
@@ -299,20 +303,15 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
                     i += 1;
                 }
                 if !open || held == n || (top && held > 0 && alone(inputs, &mut rest, held, free, time)) {
-                    let answer = written(inputs, &joints, free, time, unit, &found);
                     if near {
-                        return Ok(answer);
+                        return Ok(written(inputs, &joints, free, time, unit, &found));
                     }
-                    spare = Some(answer);
                 }
                 time
             }
             Err(_) => 7000.0,
         };
         if !open || left == 0 {
-            if let Some(answer) = spare {
-                return Ok(answer);
-            }
             return Err(match questions(inputs) {
                 Err(i) => Fault { error: Error::InvalidInput, joint: Some(i) },
                 Ok(_) => Fault { error: if endless.is_some() { Error::LimitRange } else { Error::TrajectoryDuration }, joint: endless },

@@ -467,7 +467,7 @@ def group_problems(members, pace):
         wrong.append("cycles without a cycle")
     if last < pace.get("min_duration", 0):
         wrong.append(f"{last} is before the least duration")
-    if not set_times and shorter(asked, pace, sure(asked, pace, last), answer.cycles, begins):
+    if not set_times and shorter(asked, pace, sure(every, pace, last), answer.cycles, begins):
         wrong.append(f"lasts {last}, and less is possible")
     for i, (joint, trajectory) in enumerate(zip(given, answer)):
         if way_back(trajectory._raw) != ways[i]:

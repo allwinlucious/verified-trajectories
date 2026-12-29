@@ -63,20 +63,33 @@ def one_joint(rng, library, count):
     length = library.duration(raw)[1]
     for part in ON_THE_WAY:
         now = (case[0], *library.sample(raw, part*length)[1], *case[4:])
-        before = model.SEEN["raised"]
-        try:
-            model.check_case(library, now, rng)
-        except ValueError as error:
-            yield f"{error}: {now}"
-        count["one joint"] += 1
-        count["one joint, raised"] += model.SEEN["raised"] - before
-        if model.SEEN["raised"] > before:
-            count["one joint near 1e9, raised"] += 9e8 < joint.v_max < math.inf
-            count["one joint without a limit, raised"] += math.inf in (joint.v_max, joint.a_max)
-            code, raw, _ = library.plan(now)
-            yield from accepted(rng, library, now, lambda t: library.sample(raw, t)[1], library.duration(raw)[1], count, "one joint")
+        yield from anew(rng, library, now, joint, count)
         if joint.j_max != math.inf and helps(now):
             yield from raise_of_a_group(rng, library, joint._replace(current=now[1:4]), count)
+
+
+def anew(rng, library, now, joint, count):
+    """Problems of one plan, and of the rounded states of its motion where that is under raised limits."""
+    before = model.SEEN["raised"]
+    try:
+        model.check_case(library, now, rng)
+    except ValueError as error:
+        yield f"{error}: {now}"
+    count["one joint"] += 1
+    count["one joint, raised"] += model.SEEN["raised"] - before
+    if model.SEEN["raised"] > before:
+        count["one joint near 1e9, raised"] += 9e8 < joint.v_max < math.inf
+        count["one joint without a limit, raised"] += math.inf in (joint.v_max, joint.a_max)
+        code, raw, _ = library.plan(now)
+        yield from accepted(rng, library, now, lambda t: library.sample(raw, t)[1], library.duration(raw)[1], count, "one joint")
+
+
+def due(rng, library, count):
+    """Problems of one plan that needs a raise: its target is short of the end of a single ramp by more than the errors that the limits as given allow."""
+    a, v0, vf = rng.uniform(.5, 5), rng.uniform(.1, 1), rng.uniform(1.1, 2)
+    d = float((Q(vf)**2 - Q(v0)**2)/(2*Q(a))*(1 - Q(10**rng.uniform(-14, -12.8))))
+    joint = motion.Joint((0., v0, 0.), (d, vf, 0.), rng.choice((3., math.inf, 999999998., model.ROOMY)), a, math.inf, control="position", mode="time")
+    yield from anew(rng, library, ("position", *joint.current, *joint.target, joint.v_max, joint.a_max, joint.j_max), joint, count)
 
 
 def rates(rng, library, count):
@@ -373,6 +386,8 @@ def part(seed):
     for _ in range(MOVES//JOBS):
         problems += one_joint(rng, library, count)
         problems += at_an_end(rng, library, count)
+    for _ in range(60):
+        problems += due(rng, library, count)
     for _ in range(4000):
         problems += beside_a_ramp(rng, library, count)
         problems += beside_the_shortest(rng, library, count)

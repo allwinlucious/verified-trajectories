@@ -197,6 +197,11 @@ class States(unittest.TestCase):
         with mock.patch.object(motion, "plan_joints", lambda joints, **pace: late):
             self.assertEqual(checker.group_problems(slow, {"min_duration": 1.0}), ["lasts 3.84952017214217, and less is possible"])
             self.assertEqual(checker.group_problems(slow, {}), [])
+        # A joint that has nothing to do still sends its group to the exact solvers if one of its limits is zero.
+        pair = [Joint((0, 0, 0), (0, 0, 0), 0, 1), Joint((0, 1, 0), (1, 1, 0), 1, 1)]
+        late = motion.plan_joints([pair[1]] * 2, min_duration=1 + 2**-39)
+        with mock.patch.object(motion, "plan_joints", lambda joints: late):
+            self.assertIn(f"lasts {1 + 2**-39}, and less is possible", checker.group_problems(pair, {}))
         # As soon as possible, the tolerance of the planner in floating point and no more: 1.5e-11 s here.
         late = motion.plan_joints(slow, min_duration=3.849520172158)
         with mock.patch.object(motion, "plan_joints", lambda joints: late):

@@ -371,16 +371,12 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     let mut unit = 1.0;
     let mut finer: u32 = 0;
     let mut left: u32 = 2;
-    let mut spare = None;
     loop {
         let tried = t;
         t = match sizing(input, t, unit) {
             Ok(q) => {
                 if q.fits {
-                    if !q.loose {
-                        return Ok(q.motion);
-                    }
-                    spare = Some(q.motion);
+                    return Ok(q.motion);
                 }
                 q.time
             }
@@ -395,7 +391,7 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
             Err(_) => 7000.0,
         };
         if left == 0 {
-            return spare.ok_or(refusal(input, (missing(a) || missing(v)) && short(input, turn, tried)));
+            return Err(refusal(input, (missing(a) || missing(v)) && short(input, turn, tried)));
         }
         unit = 1.0;
         left -= 1;
@@ -415,9 +411,8 @@ fn short(input: &Input, turn: f64, t: f64) -> bool {
 struct Sized {
     motion: Trajectory,
     time: f64,
-    // Whether those limits do for its own time.
+    // Whether those limits do for its own time, and none that stands in for a missing one is past all that it reaches in 8 times that.
     fits: bool,
-    loose: bool,
 }
 
 // The motion under limits that do for the time t, planned in units of `unit`.
@@ -436,7 +431,7 @@ fn sizing(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let need = climb(start.a, target.a, j, v, time);
     let fits = does(a, cap, need) && does(v, top, reach(start.v, target.v, least(need, a), time));
     let far = most(turn, reach(start.v, target.v, least(climb(start.a, target.a, j, v, 8.0 * time), a), 8.0 * time));
-    Ok(Sized { motion: smooth(input, &q, unit), time: time * unit, fits, loose: loose(v, top, far) })
+    Ok(Sized { motion: smooth(input, &q, unit), time: time * unit, fits: fits && !loose(v, top, far) })
 }
 
 // A motion of about the time t between numbers that are too small for the planner in units of the second.
@@ -447,16 +442,12 @@ fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
     ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
 {
     let mut t = t;
-    let mut spare = None;
     let mut left: u32 = 4;
     while left > 0 {
         t = match sizing(input, t, unit_below(t)) {
             Ok(q) => {
                 if q.fits {
-                    if !q.loose {
-                        return Ok(q.motion);
-                    }
-                    spare = Some(q.motion);
+                    return Ok(q.motion);
                 }
                 q.time
             }
@@ -464,7 +455,7 @@ fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
         };
         left -= 1;
     }
-    spare.ok_or(refusal(input, false))
+    Err(refusal(input, false))
 }
 
 // Units for a request without a jerk limit: `time`, and 1 / `space` for all lengths. Both are powers of 2.
@@ -573,24 +564,20 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     }
     let mut t = guessed(&start, &target, &Given { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 });
     let mut left: u32 = 2;
-    let mut spare = None;
     loop {
         let top = instead(v, reach(start.v, target.v, a, t));
         let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
         t = match ramps(input, &start, &target, &limits, by) {
             Ok((tr, time)) => {
-                if does(v, top, reach(start.v, target.v, a, time)) {
-                    if !loose(v, top, reach(start.v, target.v, a, 8.0 * time)) {
-                        return Ok(tr);
-                    }
-                    spare = Some(tr);
+                if does(v, top, reach(start.v, target.v, a, time)) && !loose(v, top, reach(start.v, target.v, a, 8.0 * time)) {
+                    return Ok(tr);
                 }
                 time
             }
             Err(_) => 7000.0 / by.time,
         };
         if left == 0 {
-            return spare.ok_or(refusal(input, free && top >= TOP));
+            return Err(refusal(input, free && top >= TOP));
         }
         left -= 1;
     }
