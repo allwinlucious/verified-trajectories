@@ -43,13 +43,17 @@ FIXED = (
     ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
 )
 
-# Rows p z h k c of a joint that passes at 1 m/s through 7000 m, with a jerk limit of 1, and whether they take at most `LONGEST`.
+# Requests of one joint, rows p z h k c for them, and whether these take at most `LONGEST`: a joint that passes at 1 m/s through 7000 m, one whose
+# time has no double, and one that starts a rounding above the largest acceleration limit.
 PASSING = (0.0, 1.0, 0.0, 7000.0, 1.0, 0.0, 2.0, 1.0, 1.0)
+STEEP = 1e9 + 2.0 ** -10
 LAST = (
-    ((0.0, 0.0, 7000 - 2.0 ** -40, 2.0 ** -41, 2.0 ** -41), True),
-    ((0.0, 0.0, 7000 - 2.0 ** -40, 2.0 ** -41, 2.0 ** -41 + 2.0 ** -90), False),
-    ((0.0, 0.0, 7000.0, 0.0, 0.0), True),
-    ((0.0, 0.0, 7000.0, 0.0, 5e-324), False),
+    (PASSING, (0.0, 0.0, 7000 - 2.0 ** -40, 2.0 ** -41, 2.0 ** -41), True),
+    (PASSING, (0.0, 0.0, 7000 - 2.0 ** -40, 2.0 ** -41, 2.0 ** -41 + 2.0 ** -90), False),
+    (PASSING, (0.0, 0.0, 7000.0, 0.0, 0.0), True),
+    (PASSING, (0.0, 0.0, 7000.0, 0.0, 5e-324), False),
+    ((0.0, 1.0, 0.0, 7000.0, 1.0, 513 * 2.0 ** -49, 2.0, 1.0, 5270498306774205 * 2.0 ** -52), (0.0, 0.0, 8192 + 39 * 2.0 ** -39, 511 * 2.0 ** -48, 0.0), True),
+    ((0.0, 0.0, STEEP, 3888683127579.6113, STEEP ** 2 / 1.8e9, 0.0, 9e8, 1e9 - 2.0 ** -23, 9e8), (STEEP, 0.0, 0.0, 0.0, 6.3e12 - STEEP), True),
 )
 LASTS = 1
 
@@ -533,9 +537,16 @@ def fixed(planner):
 def faults(planner, given, row):
     """The clauses that the check says the row breaks, if it is asked with the time `LONGEST`."""
     ask = planner.library.fast_faults
-    ask.argtypes = ctypes.POINTER(one.Request), ctypes.POINTER(Motion), ctypes.c_double
+    ask.argtypes = ctypes.POINTER(one.Request), ctypes.POINTER(Motion), ctypes.c_double, ctypes.c_double
     q = one.Request(0, one.State(*given[:3]), one.State(*given[3:6]), one.Limits(*given[6:], 0.0, 0.0))
-    return ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), LONGEST * given[8])
+    time = LONGEST * F(given[8]) + F(given[2]) - F(given[5])
+    return ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), float(time), float(time - F(float(time))))
+
+
+def spare(given, row):
+    """What the row leaves of `LONGEST`, times the jerk limit."""
+    p, z, h, k, c = map(F, row)
+    return LONGEST * F(given[8]) - (2 * p + 2 * z + h + k + c - F(given[2]) + F(given[5]))
 
 
 def last(rng):
@@ -549,19 +560,43 @@ def last(rng):
     if held:
         p = 0.0
     b, f = rng.choice((0.0, p, -tiny())), rng.choice((0.0, -z, tiny()))
-    left = lambda: whole - (2 * F(p) + 2 * F(z) + F(h) + F(k) + F(c) - F(b) + F(f))
+    given = (0.0, 1.0, b, 7000.0, 1.0, f, 2.0, 1.0, j)
+    left = lambda: spare(given, (p, z, h, k, c))
     long = float(left() + F(h if held else c) - whole / 2 ** rng.randint(50, 60))
     h, c = (long, c) if held else (h, long)
     k = max(float(F(k) + left()), 0.0)
     if rng.random() < .5:
         k = max(k + rng.choice((-1, 1)) * float(whole) * 2.0 ** -rng.randint(55, 110), 0.0)
-    return (0.0, 1.0, b, 7000.0, 1.0, f, 2.0, 1.0, j), (p, z, h, k, c), left() >= 0
+    return given, (p, z, h, k, c), left() >= 0
+
+
+def last_steep(rng):
+    """The same for a joint that starts at a large acceleration, now and then a rounding above the limit, and brakes at any one."""
+    while True:
+        a = rng.choice((spread(rng, -3, 9), 1e9 - 2.0 ** -23))
+        b = a * rng.choice((1, 1 + 2.0 ** -40, rng.random(), -rng.random()))
+        p, z = max(b, 0.0), a * rng.choice((0, rng.random()))
+        f = -z * rng.choice((0, 1, rng.random()))
+        j = min(9e8, max(1e-3, a * a / spread(rng, 0, 8.7)))
+        request = lambda way, w: (0.0, 0.0, b, way, w, f, 9e8, a, j)
+        c = float(spare(request(0.0, 0.0), (p, z, 0.0, 0.0, 0.0)) - LONGEST * F(j) / 2 ** rng.randint(50, 60))
+        if c < 0:
+            continue
+        k = max(float(spare(request(0.0, 0.0), (p, z, 0.0, 0.0, c))), 0.0) if z == 0 else 0.0
+        if z == 0 and rng.random() < .5:
+            k = max(k + rng.choice((-1, 1)) * LONGEST * j * 2.0 ** -rng.randint(55, 70), 0.0)
+        row = p, z, 0.0, k, c
+        (way, w, _), fastest, *_ = follow(request(0.0, 0.0), drawn(request(0.0, 0.0), row, 1))
+        given = request(float(way), float(w))
+        # A row whose time differs from the one it is asked with by more than its roundings is refused for that.
+        if fastest < 8e8 and abs(spare(given, row)) <= LONGEST * F(j) / 2 ** 53 and may_ask((*given[:2], max(-a, min(a, b)), *given[3:])):
+            return given, row, spare(given, row) >= 0
 
 
 def ending(planner, count, seed):
     """Whether the check is wrong about a row next to `LONGEST`."""
     rng = random.Random(f"{seed} last")
-    rows = [(PASSING, row, short) for row, short in LAST] + [last(rng) for _ in range(count)]
+    rows = [*LAST, *(rng.choice((last, last_steep))(rng) for _ in range(count))]
     wrong = [(given, row, short, said) for given, row, short in rows if (said := faults(planner, given, row)) != (0 if short else LASTS)]
     print(f"{'FAIL' if wrong else 'ok':5}rows next to {LONGEST} s: {sum(short for *_, short in rows)} that take no more, {sum(not short for *_, short in rows)} later, "
           f"{len(wrong)} judged wrongly" + (f", the first {wrong[0]}" if wrong else ""), flush=True)
