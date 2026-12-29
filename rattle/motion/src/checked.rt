@@ -20,7 +20,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use inf, lt as less };
 ghost { from std.Bool use cond };
@@ -50,6 +50,7 @@ pub fn sized(x: f64) -> f64
     ensures read { IsFinite x → Read x result }
     ensures faint { IsFinite x → Read_in x result }
     ensures past { IsFinite result → IsFinite x }
+    ensures clear { IsFinite result → Clear result }
 {
     if x != 0.0 && x.abs() < TINY { 0.0 } else { x }
 }
@@ -86,13 +87,21 @@ pub fn over(x: f64, unit: f64, n: u32) -> f64
 
 /// `placed` in units of `unit` to the power n.
 #[total]
-pub fn placed_in(from: f64, to: f64, unit: f64, n: u32) -> (f64, f64) {
+pub fn placed_in(from: f64, to: f64, unit: f64, n: u32) -> (f64, f64)
+    requires { n ≤ 3 }
+    ensures way {
+        (r : _) → In_units unit r → IsFinite from → IsFinite to → IsFinite result.1
+            → Placed_at (scaled r n (val from)) (scaled r n (val to)) result.0 result.1
+    }
+{
     let (p, q) = (over(from, unit, n), over(to, unit, n));
     // From the start on, where that is exact: then no rounding of the positions counts.
-    if unit != 1.0 && (to - from) + from == to && to - (to - from) == from {
-        return (0.0, sized(over(to - from, unit, n)));
+    let exact = (to - from) + from == to && to - (to - from) == from;
+    if (unit == 1.0 || (unit < 1.0 && !exact)) && p.abs() < HUGE && q.abs() < HUGE {
+        placed(p, q)
+    } else {
+        (0.0, sized(over(to - from, unit, n)))
     }
-    if p.abs() < HUGE && q.abs() < HUGE { placed(p, q) } else { (0.0, sized(over(to - from, unit, n))) }
 }
 
 /// The power of 2 below t, from 2^-1000 to 1: so what is in units of it is exact, if it is not past the largest number.
@@ -302,7 +311,12 @@ fn smooth(input: &Input, q: &one::Plan, unit: f64) -> Trajectory {
 // The two states of a request under a jerk limit in units of `unit`, a power of 2: of the time, of its square for the speeds and of its cube
 // for the positions. So the jerk limit is the same number.
 #[total]
-fn seen(input: &Input, unit: f64) -> (State, State) {
+fn seen(input: &Input, unit: f64) -> (State, State)
+    ensures {
+        (r : _) → In_units unit r → IsFinite input.now.current.p → IsFinite input.now.target.p → Clause.Finite result.0 → Clause.Finite result.1
+            → Sees_jerk input.now r result.0 result.1
+    }
+{
     let (s, e) = (&input.current, &input.target);
     let (from, to) = placed_in(s.p, e.p, unit, 3);
     (State { p: from, v: sized(over(s.v, unit, 2)), a: sized(over(s.a, unit, 1)) },
