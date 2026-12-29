@@ -20,9 +20,10 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Rate-raised as Rate_raised, Speed-raised as Speed_raised, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
-ghost { from RattleFloats.Ieee use inf };
+ghost { from RattleFloats.Ieee use inf, lt as less };
+ghost { from std.Bool use cond };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { use Rattle.fast.specs.Clause as Clause };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
@@ -36,6 +37,8 @@ const TINY: f64 = 1e-60;
 const HUGE: f64 = 1e60;
 // A little more than 1, for the rounding of a bound.
 const ROOM: f64 = 1.000001;
+// 1 + 2^-48
+const A_LITTLE: f64 = 1.0000000000000036;
 // 2^-1000 and 2^-180. In units of the second, the guess of the time of a motion between two subnormal numbers does not underflow.
 const SMALLEST: f64 = 9.332636185032189e-302;
 const FINE: f64 = 6.525304467998525e-55;
@@ -110,12 +113,16 @@ fn reach(x: f64, y: f64, most: f64, t: f64) -> f64 {
 }
 
 #[total]
-pub(crate) fn least(x: f64, y: f64) -> f64 {
+pub(crate) fn least(x: f64, y: f64) -> f64
+    ensures { result ≡ cond (less x y) x y }
+{
     if x < y { x } else { y }
 }
 
 #[total]
-pub fn most(x: f64, y: f64) -> f64 {
+pub fn most(x: f64, y: f64) -> f64
+    ensures { result ≡ cond (less x y) y x }
+{
     if x < y { y } else { x }
 }
 
@@ -127,7 +134,7 @@ fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
 }
 
 // The limits that count for a start that is past them by no more than `check` lets pass: its own acceleration, its own speed, and the speed
-// that is left without its acceleration. That last one is rounded here, so where it counts the limit is a few words above it.
+// that is left without its acceleration. That last one is rounded here, so where it counts the limit is a little above it.
 #[total]
 pub fn wider(start: &State, l: &Limits) -> Limits
     ensures raised {
@@ -151,8 +158,10 @@ pub fn wider(start: &State, l: &Limits) -> Limits
 }
 
 #[total]
-fn up(x: f64) -> f64 {
-    if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(16)) } else { x }
+fn up(x: f64) -> f64
+    ensures { IsFinite result → IsFinite x × Lifted x result }
+{
+    if x > 0.0000001 && x < 999999999.0 { x * A_LITTLE } else { x }
 }
 
 // Whether a start at `x` can raise the limit y to itself: to none from 1e9 on.

@@ -29,9 +29,10 @@ use pairs::exact::{ Pair, two_sum };
 use ramps::nat::{ D, at_most, constant, decode, difference, minus, times };
 use shared_motion::build::{ position_jumps, velocity_plain };
 use shared_motion::joint::Level;
-use shared_motion::sample::Shared;
+use shared_motion::sample::{ Shared, formed };
 use crate::quick::{ self, Asking };
 use crate::steady::{ Date, coasted, coasting, dates, inert, placed, quotient };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 const INFINITY: u64 =
   9218868437227405312;
 #[derive(Copy, Clone, Drop)] pub enum Pace { Fastest, AtLeast(f64), Cycles((f64, f64)), }
@@ -41,14 +42,18 @@ const INFINITY: u64 =
   ensures { result ≡ true → specs.Proper pace }
   ensures back { result ≡ false → ¬ (specs.Proper pace) }
 #[total] pub fn unfit(input: &Input) -> Option<Error>
+  ensures { result ≡ None → specs.Taken input.now }
+  ensures back { (e : _) → result ≡ Some e → specs.Unfit-for input.now e }
 #[total] pub fn refused(inputs: &[Input]) -> Option<Fault>
+  ensures { result ≡ None → specs.All-taken inputs.now }
+  ensures back { (f : _) → result ≡ Some f → specs.Refused-one inputs.now f }
 #[total] pub(crate) fn ending(wait: &Pair, t: f64) -> f64
 #[total] pub fn chosen(pace: Pace, t: f64) -> Option<u64>
   ensures { specs.Chosen pace (to_bits t) result }
 #[total] pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   requires { length waits.now ≡ length inputs.now }
-  ensures { specs.Together inputs.now pace result }
+  ensures { specs.Together inputs.now waits.now pace result }
 
 == rattle/group_motion/src/lib.rt
 #![targets("x86_64-linux")]
@@ -135,7 +140,7 @@ const INFINITY: u64 =
 #[total] pub fn arrange<level l>(members: &[Member], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   requires { length waits.now ≡ length members.now }
-  ensures { specs.Arranged members.now pace result }
+  ensures { specs.Arranged members.now waits.now pace result }
 
 == rattle/group_motion/src/quick.rt
 #![dialect(Rust)]
@@ -215,465 +220,144 @@ const INFINITY: u64 =
   requires { specs.All-coast inputs.now }
   ensures { specs.All-dated inputs.now (length inputs.now) result }
 
-== rattle/group_motion/specs/Lemmas.antt
-pub mod Speed
-pub mod Sided
-pub mod Full
-pub mod Coast
-pub mod Follow
-pub mod Drawn
-pub mod Lengths
-pub mod Raise
-pub mod Hair
-pub mod Wide
-pub mod Jerk
-
 == rattle/group_motion/specs/Lib.antt
 pub mod Lines
-pub mod Loose
+pub mod Pace
 pub mod Steady
-pub mod Raise
-pub mod Lemmas
-from RattleFloats.Ieee use Float, binary64, sub
-from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, length
-  , take, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+pub mod Seen
+from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false,
+  length, ltb, not, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
 from Rattle.core.specs.Numbers.F64 use to_bits
-from RattleFloats.Value use IsFinite
-from Rattle.durations.specs.Step use Zip1
 pub from Rattle.group_motion.specs.Lines use All-even, Some-uneven, AllOn, blurred, Dim, faint, given, Along,
   Astray, Blamed, Off-at, Passed, Alike, bare, cap, copied, den, downward, facing, far, upward, flip, gone,
   head-or, is-placed, jerky, key, Largest, leads, Leads, Least, Shared-limits, marked, num, OnLine, opened,
   opened-pull, others, part, placed, places, scaled, Share, some-jerky, start, tail, way, Within, woven
-pub from Rattle.group_motion.specs.Loose use Free, Freed, Frees, Kept, lacks, leaping, level, First-narrow,
-  Narrow-at, real, Sound, stood, vast, Wide, Wides
-pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Allows, Arrives,
-  Bound, Chosen, Coasted, Coasting, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient,
-  Ranged, rate, Sofar, steady
-from Rattle.durations.specs.Step use After, Can, Each1, F
-pub from Rattle.durations.specs.Step use Drives, JointV, last, Lasts, MotionV, Starts, Valid
-from Rattle.durations.types use step-Joint, Jerky, Plain, Skew, Uneven, step-Motion, Mix, Level
-from Rattle.durations.specs use Cycle, Cycles as Fewest-cycles, lasting, Least as Least-duration, Minimum
-from Rattle.durations.types use plan-Error, InvalidInput as Bad, TrajectoryDuration as Long
-from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, AtLeast, Cycles, Fastest, steady-Date,
-  Any, line-Error, line-Fault, line-Member, line-Reference, InvalidInput as Invalid, LimitRange as Outranged,
-  Line, TrajectoryDuration as Longer
-from Rattle.motion.specs use Effective, infinity, Relaxed, value, Within as Inside, Zero
-from Rattle.motion.specs.Axes use Near as Beside
-from Rattle.motion.specs.Sides use a-low, Among, Fair, Ranged as Ranged-sides, Ranging, rates, sided,
-  Speeds-under
-from Rattle.motion.types use input-Control, input-Error, input-Input, InvalidInput, LimitRange, Position,
-  TrajectoryDuration, Velocity
-from Rattle.ramps.specs use Finite, Limit
-from Rattle.shared_motion.specs use Blended, Ends, Formed, Keeps, KeepsPositionJumps, KeepsPositionPlain,
-  KeepsSkew, KeepsUneven, KeepsVelocityJerk, KeepsVelocityPlain, Levelled, ONE, Spanned, Written-uneven
+pub from Rattle.group_motion.specs.Pace use After, Allows, Chosen, counted, cycle-of, F, last, lasting,
+  least-of, Least-duration, Left, Proper, Up
+pub from Rattle.group_motion.specs.Seen use Asks, Beats, change, Enough, Evenly, Evens, firsts, level, Motions
+  , planned, plainly, ramps, Said-as, seconds, Sees, Solved, Soonest, Spoken, Unsolved, Used, asking
+pub from Rattle.group_motion.specs.Steady use Near, full, inert, alike, Aimed, All-dated, Arrives, Bound,
+  Coasted, Coasts, Dated, Frozen-at, gain, In-step, Joined, Meets, On-time, Quotient, Ranged, rate, Sofar,
+  steady
+from Rattle.fast.types use mixed-Either, plain-Joint
+from Rattle.group_motion.types use group-Fault, group-Pace, group-Plan, line-Error, line-Fault, line-Member,
+  line-Reference, InvalidInput as Invalid, LimitRange as Outranged, Line, TrajectoryDuration as Longer
+from Rattle.motion.specs use infinity, value
+from Rattle.motion.specs.Reason use Holds
+from Rattle.motion.specs.Seen use Unit
+from Rattle.motion.specs.Sides use a-low, sided, v-low
+from Rattle.motion.types use input-Error, input-Input, reason-Rule, InvalidInput, LimitRange,
+  TrajectoryDuration
+from Rattle.pairs.specs use Pair, exact
 from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?
-from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, ◌≤◌ as ◌≤ℝ◌
-from reals.Rational.Rat use ◌//◌, ◌≤◌ as ◌≼◌
-abbrev pub Distance : Float → Float → ℕ → Type 0
-Distance start target d =
-  IsFinite start
-  × IsFinite target
-  × (d ≡ to_bits (sub binary64 target start))
-  × Beside d (to_bits start) (to_bits target)
-abbrev pub Limited : input-Input → Type 0
-Limited i =
-  to_bits i.limits.j_max ≢ infinity
-abbrev pub Unlimited : input-Input → Type 0
-Unlimited i =
-  (to_bits i.limits.j_max ≡ infinity)
-  × Zero (to_bits i.target.a)
-abbrev pub Leaping : input-Input → Type 0
-Leaping i =
-  (placed i ≡ true)
-  × (to_bits i.limits.a_max ≡ infinity)
-abbrev pub Posed : input-Input → JointV → Type 0
-Posed i (Jerky (d, u, b, w, f, v, a, j)) =
-  Finite (to_bits i.current.p)
-  × (placed i ≡ true)
-  × Limited i
-  × Distance i.current.p i.target.p d
-  × Limit (to_bits i.limits.v_max)
-  × Limit (to_bits i.limits.a_max)
-  × (u ≡ to_bits i.current.v)
-  × (b ≡ to_bits i.current.a)
-  × (w ≡ to_bits i.target.v)
-  × (f ≡ to_bits i.target.a)
-  × Effective i v a
-  × (j ≡ to_bits i.limits.j_max)
-Posed i (Uneven q) =
+from reals.Rational.Rat use ℚ, 𝟘 as Q0
+abbrev pub Sound : input-Input → Type 0
+Sound i =
+  (s : reason-Rule) → Holds i s
+abbrev pub Fits : input-Input → Type 0
+Fits i =
+  cond (not (sided i) && inert i) (Coasts i) (Sound i
+  × (ramps i ≡ true → level i ≢ infinity))
+abbrev pub Taken : input-Input → Type 0
+Taken i =
+  Fits i
+  × (sided i ≡ false)
+abbrev pub All-taken : List input-Input → Type 0
+All-taken is =
+  (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → Taken i
+abbrev pub First-refused : (input-Input → Type 0) → List input-Input → ℕ → Type 0
+First-refused P is n =
+  ((i : input-Input)
+  × (get_elem? is n ≡ Some i)
+  × (¬ (Taken i))
+  × P i)
+  × ((k : ℕ) (i : input-Input) → k < n → get_elem? is k ≡ Some i → Taken i)
+abbrev pub All-coast : List input-Input → Type 0
+All-coast is =
+  (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → inert i ≡ true → Coasts i
+abbrev pub Unfit : input-Input → Type 0
+Unfit i =
+  ¬ (Fits i)
+abbrev pub Uneven : input-Input → Type 0
+Uneven i =
+  Fits i
+  × (sided i ≡ true)
+abbrev pub Unfit-for : input-Input → input-Error → Type 0
+Unfit-for i InvalidInput =
+  Unfit i
+Unfit-for i LimitRange =
+  Uneven i
+Unfit-for i _ =
   ⊥
-Posed i (Skew q) =
-  ⊥
-Posed i (Plain (true, p, q, u, w, m, r)) =
-  Finite (to_bits i.current.p)
-  × Unlimited i
-  × (u ≡ 0)
-  × (w ≡ 0)
-  × (m ≡ 0)
-  × (((placed i ≡ false)
-  × (p ≡ to_bits i.current.v)
-  × (q ≡ to_bits i.target.v)
-  × (r ≡ to_bits i.limits.a_max))
-  ⊎ (Leaping i
-  × (p ≡ to_bits i.current.p)
-  × (q ≡ to_bits i.target.p)
-  × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) r
-  × Limit (to_bits i.limits.v_max)
-  × Inside (to_bits i.current.v) r
-  × Inside (to_bits i.target.v) r))
-Posed i (Plain (false, p, q, u, w, m, r)) =
-  Finite (to_bits i.current.p)
-  × (((placed i ≡ true)
-  × Unlimited i
-  × (to_bits i.limits.a_max ≢ infinity)
-  × (p ≡ to_bits i.current.p)
-  × (q ≡ to_bits i.target.p)
-  × (u ≡ to_bits i.current.v)
-  × (w ≡ to_bits i.target.v)
-  × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) m
-  × (r ≡ to_bits i.limits.a_max)
-  × Limit (to_bits i.limits.v_max))
-  ⊎ ((placed i ≡ false)
-  × Limited i
-  × (p ≡ to_bits i.current.v)
-  × (q ≡ to_bits i.target.v)
-  × (u ≡ to_bits i.current.a)
-  × (w ≡ to_bits i.target.a)
-  × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) m
-  × (r ≡ to_bits i.limits.j_max)
-  × Limit (to_bits i.limits.a_max)))
-abbrev pub Parted : input-Input → JointV → Type 0
-Parted i (Uneven (d, u, b, w, f, lo, hi, n, p, j)) =
-  Finite (to_bits i.current.p)
-  × (placed i ≡ true)
-  × Distance i.current.p i.target.p d
-  × Ranged-sides i
-  × Fair i
-  × (u ≡ to_bits i.current.v)
-  × (b ≡ to_bits i.current.a)
-  × (w ≡ to_bits i.target.v)
-  × (f ≡ to_bits i.target.a)
-  × ((s : ℕ
-  × ℕ)
-  × Speeds-under i s
-  × (lo ≡ s.0 + 9223372036854775808)
-  × (hi ≡ s.1))
-  × (n ≡ (rates i) .0 + 9223372036854775808)
-  × (p ≡ (rates i) .1)
-  × (j ≡ to_bits i.limits.j_max)
-Parted i (Skew (g, p, q, u, w, m, r, l)) =
-  Finite (to_bits i.current.p)
-  × (placed i ≡ false)
-  × Ranging i
-  × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max)
-  × (g ≡ false)
-  × (p ≡ to_bits i.current.v)
-  × (q ≡ to_bits i.target.v)
-  × (u ≡ to_bits i.current.a)
-  × (w ≡ to_bits i.target.a)
-  × (m ≡ (rates i) .1)
-  × (r ≡ to_bits i.limits.j_max)
-  × (l ≡ (rates i) .0)
-Parted i (Jerky q) =
-  ⊥
-Parted i (Plain q) =
-  ⊥
-abbrev pub Asked : input-Input → JointV → Type 0
-Asked i q =
-  cond (sided i) (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q))
-abbrev pub Unasked : input-Input → Type 0
-Unasked i =
-  (q : JointV) → Asked i q → Valid q → ⊥
-abbrev pub Question : input-Input → Option JointV → Type 0
-Question i (Some q) =
-  Asked i q
-  × Valid q
-Question i None =
-  Unasked i
-abbrev pub Questioned : input-Input → Option JointV → Type 0
-Questioned i (Some q) =
-  Posed i q
-  × ((q' : JointV) → Posed i q' → Valid q' → Valid q)
-Questioned i None =
-  (q : JointV) → Posed i q → Valid q → ⊥
-abbrev pub Parting : input-Input → Option JointV → Type 0
-Parting i (Some q) =
-  Parted i q
-  × ((q' : JointV) → Parted i q' → q' ≡ q)
-Parting i None =
-  (q : JointV) → Parted i q → ⊥
-abbrev pub Asks : List input-Input → List JointV → Type 0
-Asks [] [] =
-  ⊤
-Asks [] (q ∷ qs) =
-  ⊥
-Asks (i ∷ is) [] =
-  ⊥
-Asks (i ∷ is) (q ∷ qs) =
-  (Asked i q
-  × Valid q)
-  × Asks is qs
-abbrev pub Unasked-at : List input-Input → ℕ → Type 0
-Unasked-at is n =
+abbrev pub Refused-one : List input-Input → group-Fault → Type 0
+Refused-one is f =
+  (n : ℕ)
+  × (f.joint ≡ Some n)
+  × First-refused (λ i. Unfit-for i f.error) is n
+abbrev pub Together-as : (raised : Bool) → List input-Input → List Pair → group-Pace → group-Plan → Type 1
+Together-as raised is ws pace plan =
+  (All-taken is
+  × Proper pace
+  × (0 < length is))
+  × ((k : ℕ)
+  × (plan.cycles ≡ counted pace k)
+  × Allows pace k plan.duration
+  × (plan.duration ≤ last))
+  × Evens is ws plan.duration
+  × On-time is (length is) plan.duration
+  × ((u r : ℚ)
+  × (found : List (plain-Joint
+  × mixed-Either))
+  × Unit u r
+  × Motions u r plan.duration is ws found plan.motions
+  × cond { 2 } (eqb (length (asking is ws)) 0) (Lift { 0, 1 } (raised ≡ false)
+  × Unsolved is ws pace plan.duration) (Solved raised is ws pace u r plan.duration found))
+abbrev pub Delayed-at : List input-Input → List Pair → ℕ → Type 0
+Delayed-at is ws n =
+  (i : input-Input)
+  × (w : Pair)
+  × (get_elem? is n ≡ Some i)
+  × (get_elem? ws n ≡ Some w)
+  × (inert i ≡ true)
+  × (¬ (value (to_bits w.0) ≡ Q0))
+abbrev pub Endless-at : List input-Input → ℕ → Type 0
+Endless-at is n =
   (i : input-Input)
   × (get_elem? is n ≡ Some i)
-  × Unasked i
-abbrev pub First-unasked : List input-Input → ℕ → Type 0
-First-unasked is n =
-  ((qs : List JointV)
-  × Asks (take n is) qs)
-  × Unasked-at is n
-abbrev pub Questions : List input-Input → Result (List JointV) ℕ → Type 0
-Questions is (Ok qs) =
-  Asks is qs
-Questions is (Err n) =
-  First-unasked is n
-abbrev pub Wrote : input-Input → ℕ → JointV → MotionV → sample-Shared → Type 0
-Wrote i t (Jerky q) (Mix p) m =
-  Blended (to_bits i.current.p) (to_bits i.target.p) t q p m
-  × Keeps (to_bits i.current.p) t q m
-  × Formed m
-  × Spanned m
-Wrote i t (Plain (true, p, q, u, w, l, r)) (Level x) m =
-  cond (placed i) (Levelled 4 t ONE x m
-  × Ends m p (to_bits i.current.v) 0 q (to_bits i.target.v) 0
-  × KeepsPositionJumps t (true, p, q, u, w, l, r) x m
-  × Formed m
-  × Spanned m) (Levelled 3 t ONE x m
-  × Ends m (to_bits i.current.p) p 9223372036854775808 0 q 0
-  × KeepsVelocityPlain t (true, p, q, u, w, l, r) x m
-  × Formed m
-  × Spanned m)
-Wrote i t (Plain (false, p, q, u, w, l, r)) (Level x) m =
-  cond (placed i) (Levelled 2 t r x m
-  × Ends m p u 9223372036854775808 q w 0
-  × KeepsPositionPlain t (false, p, q, u, w, l, r) x m
-  × Formed m
-  × Spanned m) (Levelled 1 t r x m
-  × Ends m (to_bits i.current.p) p u 0 q w
-  × KeepsVelocityJerk t (false, p, q, u, w, l, r) x m
-  × Formed m
-  × Spanned m)
-Wrote i t (Uneven q) (Mix p) m =
-  Written-uneven (to_bits i.current.p) (to_bits i.target.p) t q p m
-  × KeepsUneven (to_bits i.current.p) t q m
-  × Formed m
-  × Spanned m
-Wrote i t (Uneven q) (Level p) m =
-  ⊥
-Wrote i t (Skew (g, p, q, u, w, a, r, l)) (Level x) m =
-  Levelled 1 t r x m
-  × Ends m (to_bits i.current.p) p u 0 q w
-  × KeepsSkew t (g, p, q, u, w, a, r, l) x m
-  × Formed m
-  × Spanned m
-Wrote i t (Skew q) (Mix p) m =
-  ⊥
-Wrote i t (Jerky q) (Level p) m =
-  ⊥
-Wrote i t (Plain q) (Mix p) m =
-  ⊥
-abbrev pub Written : input-Input → ℕ → JointV → MotionV → sample-Shared → Type 0
-Written i t q p m =
-  cond (inert i) (Coasted i t m) (Wrote i t q p m)
-abbrev pub Solves : ℕ → List input-Input → List JointV → List MotionV → Type 1
-Solves t [] [] [] =
-  Lift ⊤
-Solves t [] [] (p ∷ ps) =
-  Lift ⊥
-Solves t [] (q ∷ qs) ps =
-  Lift ⊥
-Solves t (i ∷ is) [] ps =
-  Lift ⊥
-Solves t (i ∷ is) (q ∷ qs) [] =
-  Lift ⊥
-Solves t (i ∷ is) (q ∷ qs) (p ∷ ps) =
-  (Asked i q
-  × Valid q
-  × Drives t q p)
-  × Solves t is qs ps
-abbrev pub Writes : ℕ → List input-Input → List JointV → List MotionV → List sample-Shared → Type 0
-Writes t [] [] [] [] =
-  ⊤
-Writes t (i ∷ is) (q ∷ qs) (p ∷ ps) (m ∷ ms) =
-  Written i t q p m
-  × Writes t is qs ps ms
-Writes t [] [] [] (m ∷ ms) =
-  ⊥
-Writes t [] [] (p ∷ ps) ms =
-  ⊥
-Writes t [] (q ∷ qs) ps ms =
-  ⊥
-Writes t (i ∷ is) [] ps ms =
-  ⊥
-Writes t (i ∷ is) (q ∷ qs) [] ms =
-  ⊥
-Writes t (i ∷ is) (q ∷ qs) (p ∷ ps) [] =
-  ⊥
-abbrev pub Answered : List JointV → group-Pace → Result (ℕ
-  × ℕ
-  × List MotionV
-  × ℕ) plan-Error → Type 1
-Answered qs Fastest r =
-  Minimum qs 0 r
-Answered qs (AtLeast m) r =
-  Minimum qs (to_bits m) r
-Answered qs (Cycles (c, m)) r =
-  Fewest-cycles qs (to_bits m) (to_bits c) r
-abbrev pub counted : group-Pace → ℕ → ℕ
-counted Fastest k =
-  0
-counted (AtLeast m) k =
-  0
-counted (Cycles c) k =
-  k
-abbrev pub Quicker : ℕ → List input-Input → List JointV → ℕ → Type 1
-Quicker m is qs t =
-  (T : ℝ) → F m ≤ℝ T → Frees T is qs → After t T
-abbrev pub Soonest : List input-Input → List JointV → group-Pace → ℕ → ℕ → Type 1
-Soonest is qs Fastest k t =
-  Quicker 0 is qs t
-Soonest is qs (AtLeast m) k t =
-  Quicker (to_bits m) is qs t
-Soonest is qs (Cycles (c, m)) k t =
-  (n : ℕ) → n < k → value (to_bits m) ≼ lasting n (to_bits c) → Frees (rat (lasting n (to_bits c))) is qs → ⊥
-abbrev pub Never : List input-Input → List JointV → group-Pace → Type 1
-Never is qs Fastest =
-  Quicker 0 is qs (last + 1)
-Never is qs (AtLeast m) =
-  Quicker (to_bits m) is qs (last + 1)
-Never is qs (Cycles (c, m)) =
-  (n : ℕ) → lasting n (to_bits c) ≼ 7000 // 1 → value (to_bits m) ≼ lasting n (to_bits c) → Frees (rat (
-  lasting n (to_bits c))) is qs → ⊥
-abbrev pub Floor : group-Pace → ℕ → ℕ → Type 0
-Floor Fastest k t =
-  t ≡ 0
-Floor (AtLeast m) k t =
-  t ≡ to_bits m
-Floor (Cycles (c, m)) k t =
-  (k ≡ 0)
-  ⊎ (value (to_bits m) ≼ lasting (k - 1) (to_bits c) → ⊥)
-abbrev pub Ending : Option (ℕ
-  × ℕ) → Result (ℕ
-  × ℕ
-  × List MotionV
-  × ℕ) plan-Error → Type 0
-Ending (Some (k, t)) (Ok (k', t', ps, n)) =
-  (k' ≡ k)
-  × (t' ≡ t)
-Ending None (Err Long) =
-  ⊤
-Ending (Some e) (Err x) =
-  ⊥
-Ending None (Err Bad) =
-  ⊥
-Ending None (Ok r) =
-  ⊥
-abbrev pub Spare : List input-Input → List JointV → group-Pace → ℕ → Option (ℕ
-  × ℕ) → Type 1
-Spare is qs pace t e =
-  (ws : List JointV)
-  × Kept t is qs ws
-  × ((r : Result (ℕ
-  × ℕ
-  × List MotionV
-  × ℕ) plan-Error)
-  × Answered ws pace r
-  × (¬ (Ending e r)))
-abbrev pub Reached : List input-Input → List JointV → group-Pace → ℕ → Type 1
-Reached is qs pace t =
-  ◌⊎◌ { 1, 1 } ((k : ℕ)
-  × (ps : List MotionV)
-  × (n : ℕ)
-  × Answered qs pace (Ok (k, t, ps, n))
-  × (¬ (Floor pace k t))
-  × Spare is qs pace t (Some (k, t))) (Answered qs pace (Err Long)
-  × (t ≡ last)
-  × Spare is qs pace t None)
-abbrev pub Tight : List input-Input → group-Pace → ℕ → Type 1
-Tight is pace n =
-  (qs : List JointV)
-  × Asks is qs
-  × All-dated is (length is) Any
-  × (t : ℕ)
-  × Reached is qs pace t
-  × Narrow-at t is qs n
-abbrev pub Proper : group-Pace → Type 0
-Proper Fastest =
-  ⊤
-Proper (AtLeast m) =
-  Least-duration (to_bits m)
-Proper (Cycles (c, m)) =
-  Least-duration (to_bits m)
-  × Cycle (to_bits c)
-abbrev pub Pressed : List input-Input → group-Pace → ℕ → Type 1
-Pressed is pace n =
-  (qs : List JointV)
-  × Asks is qs
+  × (planned i ≡ true)
+  × ((to_bits i.limits.a_max ≡ infinity)
+  ⊎ ((placed i ≡ true)
+  × (to_bits i.limits.v_max ≡ infinity)))
+abbrev pub Refused : List input-Input → List Pair → group-Pace → input-Error → Option ℕ → Type 0
+Refused is ws pace InvalidInput (Some n) =
+  First-refused Unfit is n
+Refused is ws pace InvalidInput None =
+  All-taken is
+  × ((¬ (Proper pace))
+  ⊎ (is ≡ []))
+Refused is ws pace TrajectoryDuration None =
+  All-taken is
   × Proper pace
-  × (t : ℕ)
-  × (t ≤ last)
-  × Bound is (length is) t
-  × On-time is (length is) t
-  × ((k : ℕ)
-  × Allows pace k t)
-  × ((T : ℝ) → In-step t T → Each1 (Can T) qs → ⊥)
-  × Narrow-at t is qs n
-  × ((ws : List JointV)
-  × Kept t is qs ws
-  × ((ps : List MotionV)
-  × Zip1 (Starts t) ws ps))
-abbrev pub Some-frozen : List input-Input → Type 0
-Some-frozen is =
-  (n : ℕ)
-  × (i : input-Input)
-  × Frozen-at is n i
-abbrev pub Found : List input-Input → List JointV → group-Pace → (k t : ℕ) → List MotionV → ℕ → Type 1
-Found is qs pace k t ps n =
-  ◌⊎◌ { 1, 1 } (Answered qs pace (Ok (k, t, ps, n))) (Bound is (length is) t
+  × (0 < length is)
+Refused is ws pace TrajectoryDuration (Some n) =
+  ⊥
+Refused is ws pace LimitRange (Some n) =
+  First-refused Uneven is n
+  ⊎ (All-taken is
   × Proper pace
-  × Allows pace k t
-  × (t ≤ last)
-  × Zip1 (Drives t) qs ps
-  × Zip1 (Lasts t) qs ps)
-abbrev pub Refused : List input-Input → group-Pace → input-Error → Option ℕ → Type 1
-Refused is pace InvalidInput (Some n) =
-  Lift (First-unasked is n)
-Refused is pace InvalidInput None =
-  (qs : List JointV)
-  × Asks is qs
-  × Answered qs pace (Err Bad)
-Refused is pace TrajectoryDuration None =
-  (qs : List JointV)
-  × Asks is qs
-  × ◌⊎◌ { 1, 1 } (Answered qs pace (Err Long)) (Lift (Proper pace
-  × Some-frozen is))
-  × Never is qs pace
-Refused is pace TrajectoryDuration (Some n) =
-  Lift ⊥
-Refused is pace LimitRange (Some n) =
-  ◌⊎◌ { 1, 1 } (Tight is pace n) (Pressed is pace n)
-Refused is pace LimitRange None =
-  Lift ⊥
-Refused is pace _ n =
-  Lift ⊥
-abbrev pub Together : List input-Input → group-Pace → Result group-Plan group-Fault → Type 1
-Together is pace (Ok plan) =
-  (qs : List JointV)
-  × (ps : List MotionV)
-  × (k : ℕ)
-  × (n : ℕ)
-  × Asks is qs
-  × Found is qs pace k plan.duration ps n
-  × (plan.cycles ≡ counted pace k)
-  × Writes plan.duration is qs ps plan.motions
-  × Soonest is qs pace k plan.duration
-  × On-time is (length is) plan.duration
-Together is pace (Err fault) =
-  Refused is pace fault.error fault.joint
+  × (Delayed-at is ws n
+  ⊎ Endless-at is n))
+Refused is ws pace LimitRange None =
+  ⊥
+Refused is ws pace _ n =
+  ⊥
+abbrev pub Together : List input-Input → List Pair → group-Pace → Result group-Plan group-Fault → Type 1
+Together is ws pace (Ok plan) =
+  (raised : Bool)
+  × Together-as raised is ws pace plan
+Together is ws pace (Err fault) =
+  Lift (Refused is ws pace fault.error fault.joint)
 abbrev pub inputs : List line-Member → List input-Input
 inputs [] =
   []
@@ -692,22 +376,41 @@ Second ms (Some n) =
   × ((m : line-Member)
   × (get_elem? ms n ≡ Some m)
   × (m.line ≡ true))
+abbrev pub other-waits : List line-Member → List Pair → List Pair
+other-waits [] ws =
+  []
+other-waits (m ∷ ms) [] =
+  []
+other-waits (m ∷ ms) (w ∷ ws) =
+  cond m.line (other-waits ms ws) (w ∷ other-waits ms ws)
+abbrev pub behind : Pair → List line-Member → List Pair → List Pair
+behind w ms ws =
+  w ∷ other-waits ms ws
 abbrev pub Problem : List line-Member → (c n : ℕ) → line-Member → List input-Input → Type 0
 Problem ms c n r is =
   (1 < lines ms)
-  × ((qs : List JointV)
-  × Asks (inputs ms) qs)
+  × All-taken (inputs ms)
   × Leads ms c n r
   × AllOn ms c r.input
   × ((i : input-Input)
   × Shared-limits ms c r.input i
   × (is ≡ i ∷ others ms))
-abbrev pub Head-unasked : (input-Input → Type 0) → List input-Input → Type 0
-Head-unasked P is =
+abbrev pub Head-refused : (input-Input → Type 0) → List input-Input → Type 0
+Head-refused P is =
   (i : input-Input)
   × (get_elem? is 0 ≡ Some i)
-  × Unasked i
+  × (¬ (Taken i))
   × P i
+abbrev pub lacks : input-Input → Bool
+lacks i =
+  not (inert i) && (eqb (to_bits i.limits.a_max) infinity || (placed i && eqb (to_bits i.limits.v_max) infinity
+  ))
+abbrev pub vast : input-Input → Bool
+vast i =
+  (eqb (to_bits i.limits.j_max) infinity && (not (eqb (to_bits i.limits.a_max) infinity) && not (ltb (to_bits
+  i.limits.a_max) 4741671816366391296))) || (sided i && ((eqb (to_bits i.limits.a_max) infinity || eqb (a-low
+  i.limits) infinity) || (placed i && (eqb (to_bits i.limits.v_max) infinity || eqb (v-low i.limits) infinity)
+  )))
 abbrev pub Barred : input-Input → Type 0
 Barred i =
   (vast i ≡ false)
@@ -717,81 +420,105 @@ Doubtful i =
   (vast i ≡ true)
   ⊎ ((lacks i ≡ true)
   × Sound i)
-abbrev pub Strays : List line-Member → ℕ → Type 0
-Strays ms n =
+abbrev pub Apart-at : List line-Member → List Pair → (n k : ℕ) → Type 0
+Apart-at ms ws n k =
+  (m : line-Member)
+  × (v w : Pair)
+  × (get_elem? ms k ≡ Some m)
+  × (m.line ≡ true)
+  × (get_elem? ws k ≡ Some v)
+  × (get_elem? ws n ≡ Some w)
+  × (¬ (v ≡ w))
+abbrev pub Strays : List line-Member → List Pair → ℕ → Type 0
+Strays ms ws n =
   (1 < lines ms)
-  × ((qs : List JointV)
-  × Asks (inputs ms) qs)
+  × All-taken (inputs ms)
   × (Astray ms n
-  ⊎ ((c : ℕ)
-  × (r : line-Member)
-  × (is : List input-Input)
-  × Problem ms c n r is
-  × Head-unasked Barred is))
-abbrev pub Jammed : List line-Member → group-Pace → input-Error → Type 1
-Jammed ms pace e =
-  (c : ℕ)
-  × (n : ℕ)
-  × (r : line-Member)
-  × (is : List input-Input)
-  × Problem ms c n r is
-  × Refused is pace e None
-abbrev pub Straight : List line-Member → group-Pace → group-Plan → Type 1
-Straight ms pace plan =
-  (c : ℕ)
-  × (n : ℕ)
-  × (r : line-Member)
-  × (is : List input-Input)
-  × Problem ms c n r is
-  × ((g : sample-Shared)
-  × (gs : List sample-Shared)
-  × Together is pace (Ok (record { cycles =
-  plan.cycles; duration =
-  plan.duration; motions =
-  g ∷ gs }))
-  × (plan.motions ≡ woven c r.input g ms gs))
-abbrev pub Unarranged : List line-Member → group-Pace → line-Error → Option ℕ → Type 1
-Unarranged ms pace Invalid (Some n) =
-  Lift (First-unasked (inputs ms) n)
-Unarranged ms pace Invalid None =
-  ◌⊎◌ { 1, 1 } ((lines ms ≤ 1)
-  × Refused (inputs ms) pace InvalidInput None) (Jammed ms pace InvalidInput)
-Unarranged ms pace Longer (Some n) =
-  Lift ⊥
-Unarranged ms pace Longer None =
-  ◌⊎◌ { 1, 1 } ((lines ms ≤ 1)
-  × Refused (inputs ms) pace TrajectoryDuration None) (Jammed ms pace TrajectoryDuration)
-Unarranged ms pace Outranged (Some n) =
-  (lines ms ≤ 1)
-  × Refused (inputs ms) pace LimitRange (Some n)
-Unarranged ms pace Outranged None =
-  (c : ℕ)
-  × (k : ℕ)
+  ⊎ ((c k : ℕ)
   × (r : line-Member)
   × (is : List input-Input)
   × Problem ms c k r is
-  × ◌⊎◌ { 1, 1 } ((n : ℕ)
-  × Refused is pace LimitRange (Some n)) (Lift (Head-unasked Doubtful is))
-Unarranged ms pace Line (Some n) =
-  Lift (Strays ms n)
-Unarranged ms pace Line None =
-  Lift ⊥
-abbrev pub Referred : List line-Member → Result line-Reference line-Fault → Type 1
+  × (((n ≡ k)
+  × Head-refused Barred is)
+  ⊎ Apart-at ms ws k n)))
+abbrev pub Jammed : List line-Member → List Pair → group-Pace → input-Error → Type 0
+Jammed ms ws pace e =
+  (c n : ℕ)
+  × (r : line-Member)
+  × (is : List input-Input)
+  × (w : Pair)
+  × Problem ms c n r is
+  × (get_elem? ws n ≡ Some w)
+  × Refused is (behind w ms ws) pace e None
+abbrev pub Straight : (raised : Bool) → List line-Member → List Pair → group-Pace → group-Plan → Type 1
+Straight raised ms ws pace plan =
+  (c n : ℕ)
+  × (r : line-Member)
+  × (is : List input-Input)
+  × (w : Pair)
+  × Problem ms c n r is
+  × (get_elem? ws n ≡ Some w)
+  × ((k : ℕ) → ¬ (Apart-at ms ws n k))
+  × ((g : sample-Shared)
+  × (gs : List sample-Shared)
+  × Together-as raised is (behind w ms ws) pace (record { cycles =
+  plan.cycles; duration =
+  plan.duration; motions =
+  g ∷ gs })
+  × (plan.motions ≡ woven c r.input g ms gs))
+abbrev pub Unarranged : List line-Member → List Pair → group-Pace → line-Error → Option ℕ → Type 0
+Unarranged ms ws pace Invalid (Some n) =
+  First-refused Unfit (inputs ms) n
+Unarranged ms ws pace Invalid None =
+  ((lines ms ≤ 1)
+  × Refused (inputs ms) ws pace InvalidInput None)
+  ⊎ Jammed ms ws pace InvalidInput
+Unarranged ms ws pace Longer (Some n) =
+  ⊥
+Unarranged ms ws pace Longer None =
+  ((lines ms ≤ 1)
+  × Refused (inputs ms) ws pace TrajectoryDuration None)
+  ⊎ Jammed ms ws pace TrajectoryDuration
+Unarranged ms ws pace Outranged (Some n) =
+  ((lines ms ≤ 1)
+  × Refused (inputs ms) ws pace LimitRange (Some n))
+  ⊎ First-refused Uneven (inputs ms) n
+Unarranged ms ws pace Outranged None =
+  (c k : ℕ)
+  × (r : line-Member)
+  × (is : List input-Input)
+  × Problem ms c k r is
+  × (((n : ℕ)
+  × (w : Pair)
+  × (get_elem? ws k ≡ Some w)
+  × Refused is (behind w ms ws) pace LimitRange (Some n))
+  ⊎ ((i : input-Input)
+  × (get_elem? is 0 ≡ Some i)
+  × (¬ (Taken i))
+  × ((sided i ≡ true)
+  ⊎ Doubtful i)))
+Unarranged ms ws pace Line (Some n) =
+  Strays ms ws n
+Unarranged ms ws pace Line None =
+  ⊥
+abbrev pub Referred : List line-Member → Result line-Reference line-Fault → Type 0
 Referred ms (Ok f) =
-  Lift { 0, 1 } ((r : line-Member)
+  (r : line-Member)
   × (r.input ≡ f.own)
   × Problem ms f.c f.n r (f.asked ∷ others ms)
-  × ((q : JointV)
-  × Asked f.asked q
-  × Valid q))
+  × Taken f.asked
 Referred ms (Err f) =
-  (pace : group-Pace) → Unarranged ms pace f.error f.joint
-abbrev pub Arranged : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
-Arranged ms pace (Ok plan) =
+  (ws : List Pair) (pace : group-Pace) → Unarranged ms ws pace f.error f.joint
+abbrev pub Arranged-as : (raised : Bool) → List line-Member → List Pair → group-Pace → group-Plan → Type 1
+Arranged-as raised ms ws pace plan =
   ◌⊎◌ { 1, 1 } ((lines ms ≤ 1)
-  × Together (inputs ms) pace (Ok plan)) (Straight ms pace plan)
-Arranged ms pace (Err fault) =
-  Unarranged ms pace fault.error fault.joint
+  × Together-as raised (inputs ms) ws pace plan) (Straight raised ms ws pace plan)
+abbrev pub Arranged : List line-Member → List Pair → group-Pace → Result group-Plan line-Fault → Type 1
+Arranged ms ws pace (Ok plan) =
+  (raised : Bool)
+  × Arranged-as raised ms ws pace plan
+Arranged ms ws pace (Err fault) =
+  Lift (Unarranged ms ws pace fault.error fault.joint)
 
 == rattle/group_motion/specs/Lines.antt
 from Prim.Native.Nat use suc, zero, ◌^◌
@@ -1104,257 +831,395 @@ woven c r g [] xs =
 woven c r g (m ∷ ms) xs =
   cond m.line (copied c r m.input g ∷ woven c r g ms xs) (head-or g xs ∷ woven c r g ms (tail xs))
 
-== rattle/group_motion/specs/Loose.antt
+== rattle/group_motion/specs/Pace.antt
+from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Lift, List, Some, [], cond, eqb, false, ltb, not, true, ℕ, ⊤, ◌∷◌, ◌<◌,
-  ◌≡◌, ◌&&◌, ◌||◌, ◌⊎◌
-from Rattle.motion.specs.Reason use Holds
-from Rattle.durations.specs.Step use Can, F, JointV
-from Rattle.durations.types use Jerky, Plain, Skew, Uneven
-from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.group_motion.specs.Lines use placed
-from Rattle.group_motion.specs.Steady use full, inert, Meets
-from Rattle.motion.specs.Sides use a-low, sided, v-low
-from Rattle.motion.types use input-Input, reason-Rule
-from Rattle.unlimited.specs use Ample, Enough, infinity, Jerked, Leaps, Sloped, value
-from native.List use get_elem?
+from RattleGenerated.Prelude use ⊤, Option, None, Some, ℕ, ◌-◌ as ◌∸◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Paced use Last-until
+from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest
+from Rattle.motion.specs use Finite, value
+from Rattle.motion.specs.Replan use Pace as Cycle
+from Rattle.pairs.specs use Pair, exact
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use ◌-◌
-from reals.Rational.Rat use ◌*◌ as ◌⊠◌
-abbrev pub leaping : input-Input → Bool
-leaping i =
-  eqb (to_bits i.limits.a_max) infinity && eqb (to_bits i.limits.j_max) infinity
-abbrev pub stood : input-Input → input-Input
-stood i =
-  record { control =
-  i.control; current =
-  i.current; target =
-  i.target; limits =
-  record { v_max =
-  cond (leaping i) i.limits.v_max (full i.limits.v_max); a_max =
-  cond (eqb (to_bits i.limits.j_max) infinity) i.limits.a_max (full i.limits.a_max); j_max =
-  i.limits.j_max; v_min =
-  i.limits.v_min; a_min =
-  i.limits.a_min; };
-}
-abbrev pub real : Float → ℕ → ℕ
-real x m =
-  cond (eqb (to_bits x) infinity) infinity m
-abbrev pub level : input-Input → Float
-level i =
-  cond (placed i) i.limits.v_max i.limits.a_max
-abbrev pub either-way : Bool → Type 1 → Type 1 → Type 1
-either-way true A B =
-  A
-either-way false A B =
-  B
-abbrev pub Freed : ℝ → input-Input → JointV → Type 1
-Freed T i (Jerky (d, u, b, w, f, v, a, j)) =
-  Jerked (F d) (F u) (F b) (F w) (F f) (real i.limits.v_max v) (real i.limits.a_max a) j T
-Freed T i (Uneven q) =
-  Can T (Uneven q)
-Freed T i (Skew q) =
-  Can T (Skew q)
-Freed T i (Plain (true, p, q, u, w, m, r)) =
-  either-way (placed i) (Leaps (F q - F p) r T) (Can T (Plain (true, p, q, u, w, m, r)))
-Freed T i (Plain (false, p, q, u, w, m, r)) =
-  Sloped (F q - F p) (F u) (F w) (real (level i) m) r T
-abbrev pub Free : ℝ → input-Input → JointV → Type 1
-Free T i q =
-  either-way (inert i) (Meets T i) (Freed T i q)
-abbrev pub Frees : ℝ → List input-Input → List JointV → Type 1
-Frees T [] [] =
-  Lift ⊤
-Frees T [] (q ∷ qs) =
-  Lift ⊥
-Frees T (i ∷ is) [] =
-  Lift ⊥
-Frees T (i ∷ is) (q ∷ qs) =
-  Free T i q
-  × Frees T is qs
-abbrev pub Wide : ℕ → input-Input → JointV → Type 0
-Wide t i (Jerky (d, u, b, w, f, v, a, j)) =
-  Enough (value u) (value b) (value w) (value f) (real i.limits.v_max v) v (real i.limits.a_max a) a j (value j
-  ⊠ value t)
-Wide t i (Uneven q) =
+from reals.Field.CompleteField use rat, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+abbrev pub last : ℕ
+last =
+  4664418596095524864
+abbrev pub F : ℕ → ℝ
+F t =
+  rat { R =
+  ℝ } (value t)
+abbrev pub After : ℕ → ℝ → Type 0
+After t T =
+  (n : ℕ) → n < t → ¬ (T ≤ℝ F n)
+abbrev pub Least-duration : ℕ → Type 0
+Least-duration m =
+  Finite m
+  × (Q0 ≼ value m)
+abbrev pub lasting : ℕ → ℕ → ℚ
+lasting k c =
+  (k // 1) ⊠ value c
+abbrev pub Up : ℚ → ℕ → Type 0
+Up x t =
+  (t ≤ last)
+  × (x ≼ value t)
+  × ((t ≡ 0)
+  ⊎ (x ≼ value (t ∸ 1) → ⊥))
+abbrev pub Proper : group-Pace → Type 0
+Proper Fastest =
   ⊤
-Wide t i (Skew q) =
-  ⊤
-Wide t i (Plain (true, p, q, u, w, m, r)) =
-  ⊤
-Wide t i (Plain (false, p, q, u, w, m, r)) =
-  Ample (value u) (value w) (real (level i) m) m r (value t)
-abbrev pub Wides : ℕ → List input-Input → List JointV → Type 0
-Wides t [] [] =
-  ⊤
-Wides t [] (q ∷ qs) =
-  ⊥
-Wides t (i ∷ is) [] =
-  ⊥
-Wides t (i ∷ is) (q ∷ qs) =
-  Wide t i q
-  × Wides t is qs
-abbrev pub Kept : ℕ → List input-Input → List JointV → List JointV → Type 0
-Kept t [] [] ws =
-  ws ≡ []
-Kept t [] (q ∷ qs) ws =
-  ⊥
-Kept t (i ∷ is) [] ws =
-  ⊥
-Kept t (i ∷ is) (q ∷ qs) ws =
-  (Wide t i q
-  × ((vs : List JointV)
-  × (ws ≡ q ∷ vs)
-  × Kept t is qs vs))
-  ⊎ ((¬ (Wide t i q))
-  × Kept t is qs ws)
-abbrev pub lacks : input-Input → Bool
-lacks i =
-  not (inert i) && (eqb (to_bits i.limits.a_max) infinity || (placed i && eqb (to_bits i.limits.v_max) infinity
-  ))
-abbrev pub vast : input-Input → Bool
-vast i =
-  (eqb (to_bits i.limits.j_max) infinity && (not (eqb (to_bits i.limits.a_max) infinity) && not (ltb (to_bits
-  i.limits.a_max) 4741671816366391296))) || (sided i && ((eqb (to_bits i.limits.a_max) infinity || eqb (a-low
-  i.limits) infinity) || (placed i && (eqb (to_bits i.limits.v_max) infinity || eqb (v-low i.limits) infinity)
-  )))
-abbrev pub Sound : input-Input → Type 0
-Sound i =
-  (s : reason-Rule) → Holds i s
-abbrev pub Narrow-at : ℕ → List input-Input → List JointV → ℕ → Type 0
-Narrow-at t is qs n =
-  (i : input-Input)
-  × (q : JointV)
-  × (get_elem? is n ≡ Some i)
-  × (get_elem? qs n ≡ Some q)
-  × (¬ (Wide t i q))
-abbrev pub First-narrow : ℕ → List input-Input → List JointV → ℕ → Type 0
-First-narrow t is qs n =
-  Narrow-at t is qs n
-  × ((k : ℕ) → k < n → ¬ (Narrow-at t is qs k))
+Proper (AtLeast m) =
+  Least-duration (to_bits m)
+Proper (Cycles (c, m)) =
+  Least-duration (to_bits m)
+  × Cycle (to_bits c)
+abbrev pub least-of : group-Pace → ℚ
+least-of Fastest =
+  Q0
+least-of (AtLeast m) =
+  value (to_bits m)
+least-of (Cycles (c, m)) =
+  value (to_bits m)
+abbrev pub cycle-of : group-Pace → ℚ
+cycle-of Fastest =
+  Q0
+cycle-of (AtLeast m) =
+  Q0
+cycle-of (Cycles (c, m)) =
+  value (to_bits c)
+abbrev pub counted : group-Pace → ℕ → ℕ
+counted Fastest k =
+  0
+counted (AtLeast m) k =
+  0
+counted (Cycles c) k =
+  k
+abbrev pub Allows : group-Pace → ℕ → ℕ → Type 0
+Allows Fastest k t =
+  k ≡ 0
+Allows (AtLeast m) k t =
+  (k ≡ 0)
+  × (value (to_bits m) ≼ value t)
+Allows (Cycles (c, m)) k t =
+  (value (to_bits m) ≼ lasting k (to_bits c))
+  × Up (lasting k (to_bits c)) t
+abbrev pub Chosen : group-Pace → ℕ → Option ℕ → Type 0
+Chosen pace t (Some k) =
+  Allows pace k t
+  × ((n : ℕ) → n < k → Allows pace n t → ⊥)
+Chosen pace t None =
+  (k : ℕ) → Allows pace k t → ⊥
+abbrev pub Left : Pair → (t d : ℕ) → Type 0
+Left w t d =
+  (d ≡ to_bits (from_bits d))
+  × Last-until (value t ⊟ exact w) (from_bits d)
 
-== rattle/group_motion/specs/Raise.antt
-from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, false, true,
-  ℕ, ⊤, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
+== rattle/group_motion/specs/Seen.antt
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float, inf
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌
+  , ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌||◌
+from RattleGenerated.Prelude use Lift
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.durations.specs.Step use Can, Each1, F, JointV, last
-from Rattle.durations.specs use lasting
-from Rattle.group_motion.specs use Arranged as Direct, Asks, Frozen-at, inputs, lines, Meets, Problem
-from Rattle.position_jerk_general.specs.Contract use real
-from Rattle.group_motion.types use group-Pace, group-Plan, AtLeast, Cycles, Fastest, line-Error, line-Fault,
-  line-Member, InvalidInput, Line, LimitRange, TrajectoryDuration
+from Rattle.fast.specs.Clause use later, table
+from Rattle.fast.specs.Group use Is-time, Read, Saves, Under-way, Widened
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Paced use At-once, Kind, Left-for, Mixed-on, Mixed-Reaches, Mixed-Wants, On-pace
+from Rattle.fast.types use level-Row, group_check-Move, mixed-Either, Jerk, Plain, one_check-Limits,
+  one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
+from Rattle.group_motion.specs.Lines use bare, placed
+from Rattle.group_motion.specs.Pace use Allows, cycle-of, last, least-of, Left
+from Rattle.group_motion.specs.Steady use Bound, Coasted, inert
+from Rattle.group_motion.types use group-Pace
+from Rattle.motion.specs use Toward, infinity, mag, value
+from Rattle.motion.specs.Seen use Holding, Limited, Rate-close, Rate-free, Said, Said-peak, Sees-jerk,
+  Sees-plain, Speed-close, Speed-free, Stands, facing, rate as rate-of, top as top-of
 from Rattle.motion.types use input-Input
-from Rattle.motion.specs use value
-from Rattle.motion.specs.Sides use sided
-from Rattle.motion.specs.Answer use CAP, Contained, goes, lifted, roomy, starts
+from Rattle.pairs.specs use Pair, exact
+from Rattle.shared_motion.specs use Ends, Formed, Itself, Levelled, ONE
+from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌
-from reals.Rational.Rat use ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
-abbrev pub lifted-one : ℕ → line-Member → line-Member
-lifted-one k m =
-  record { input =
-  lifted k m.input; line =
-  m.line }
-abbrev pub Able : input-Input → Type 0
-Able i =
-  (sided i ≡ false)
-  × (roomy i ≡ true)
-  × Contained (lifted CAP i)
-abbrev pub Lifts : ℕ → List line-Member → List line-Member → Type 0
-Lifts k [] [] =
-  ⊤
-Lifts k [] (l ∷ ls) =
+from reals.Rational.Rat use ℚ, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+abbrev pub ramps : input-Input → Bool
+ramps i =
+  cond (eqb (to_bits i.limits.j_max) infinity) (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false
+abbrev pub planned : input-Input → Bool
+planned i =
+  not (inert i || ramps i)
+abbrev pub asking : List input-Input → List Pair → List (input-Input
+  × Pair)
+asking [] ws =
+  []
+asking (i ∷ is) [] =
+  []
+asking (i ∷ is) (w ∷ ws) =
+  cond (planned i) ((i, w) ∷ asking is ws) (asking is ws)
+abbrev pub plainly : input-Input → Bool
+plainly i =
+  not (placed i) || eqb (to_bits i.limits.j_max) infinity
+abbrev pub If : Bool → (ℚ → Type 0) → ℚ → Type 0
+If full P y =
+  full ≡ true → P y
+abbrev pub Limits-jerk : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Limits-jerk full i r s e t l =
+  let given =
+  i.limits in
+  let j =
+  val given.j_max in
+  let free =
+  Rate-free (val s.a) (val e.a) j t given.v_max (r ⊠ r) in
+  let close =
+  Rate-close (val s.a) (val e.a) j t given.v_max (r ⊠ r) in
+  (l.j_max ≡ given.j_max)
+  × (val l.v_min ≡ Q0)
+  × (val l.a_min ≡ Q0)
+  × Stands given.a_max r l.a_max (If full free) close
+  × Stands given.v_max (r ⊠ r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g
+  ⊎ free g))) (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited given.a_max r g
+  ⊎ close g))
+abbrev pub Limits-plain : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Limits-plain full i r s e t l =
+  let a =
+  val (rate-of i.control i.limits) in
+  (l.j_max ≡ inf false)
+  × (val l.v_min ≡ Q0)
+  × (val l.a_min ≡ Q0)
+  × (val l.a_max ≡ a)
+  × Stands (top-of i.control i.limits) r l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a))) (
+  Speed-close (val s.v) (val e.v) Q0 Q0 Q0 t (λ g. g ≡ a))
+abbrev pub Sees : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
+Sees full i r t x =
+  (x.mode ≡ 0)
+  × (x.control ≡ 0)
+  × ((l : one_check-Limits)
+  × Holding i x.current l x.limits
+  × cond (plainly i) (Sees-plain i r (nat 1) x.current x.target
+  × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target
+  × Limits-jerk full i r x.current x.target t l))
+abbrev pub lag : ℚ
+lag =
+  1 // (2 ^ 160)
+abbrev pub Wait-in : ℚ → Pair → Pair → Type 0
+Wait-in r w w' =
+  (r ⊠ exact w ≼ exact w' ⊠ (((2 ^ 100) + 1) // (2 ^ 100)))
+  × (exact w' ≼ r ⊠ (exact w ⊠ (((2 ^ 100) + 1) // (2 ^ 100)) ⊞ lag))
+abbrev pub Asks : (whole : ℕ → Bool) → List (input-Input
+  × Pair) → (r t : ℚ) → List plain-Joint → List Pair → Type 0
+Asks whole js r t xs ws' =
+  (length xs ≡ length js)
+  × (length ws' ≡ length js)
+  × ((n : ℕ) (a : input-Input
+  × Pair) (x : plain-Joint) (w : Pair) → get_elem? js n ≡ Some a → get_elem? xs n ≡ Some x → get_elem? ws' n ≡
+  Some w → Sees (whole n) a.0 r t x
+  × Wait-in r a.1 w)
+abbrev pub level : input-Input → ℕ
+level i =
+  cond (placed i) (to_bits i.limits.v_max) (to_bits i.limits.a_max)
+abbrev pub change : input-Input → ℚ
+change i =
+  cond (placed i) (value (to_bits i.target.p) ⊟ value (to_bits i.current.p)) (value (to_bits i.target.v) ⊟
+  value (to_bits i.current.v))
+abbrev pub Enough : input-Input → ℕ → Type 0
+Enough i d =
+  mag (change i) ≼ value (level i) ⊠ value d
+abbrev pub Evenly : input-Input → ℕ → sample-Shared → Type 0
+Evenly i d m =
+  Enough i d
+  × ((down : Bool)
+  × (x : ℕ)
+  × (down ≡ true → change i ≺ Q0)
+  × (down ≡ false → Q0 ≼ change i)
+  × (Q0 ≺ value d → Toward x (value d) (mag (change i)))
+  × (value d ≡ Q0 → x ≡ 0)
+  × cond (placed i) (Levelled 4 d ONE (down, x) m
+  × Ends m (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0) (
+  Levelled 3 d ONE (down, x) m
+  × Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0))
+abbrev pub Evens : List input-Input → List Pair → ℕ → Type 0
+Evens is ws s =
+  (n : ℕ) (i : input-Input) (w : Pair) → get_elem? is n ≡ Some i → get_elem? ws n ≡ Some w → inert i ≡ false →
+  ramps i ≡ true → (d : ℕ)
+  × Left w s d
+  × Enough i d
+abbrev pub All-there : List (input-Input
+  × Pair) → Type 0
+All-there js =
+  (n : ℕ) (a : input-Input
+  × Pair) → get_elem? js n ≡ Some a → (value (to_bits a.0.current.p) ≡ value (to_bits a.0.target.p))
+  × (value (to_bits a.0.current.v) ≡ value (to_bits a.0.target.v))
+  × (eqb (to_bits a.0.limits.j_max) infinity ≡ false → value (to_bits a.0.current.a) ≡ value (to_bits
+  a.0.target.a))
+abbrev pub Beats : List input-Input → List Pair → group-Pace → (r : ℚ) → pace-Pace → Type 1
+Beats is ws pace r beat =
+  ◌⊎◌ { 1, 1 } ((t : ℕ)
+  × Bound is (length is) t
+  × (val beat.cycle ≡ Q0)
+  × (val beat.least ≼ r ⊠ value t)) (Lift ((val beat.cycle ≡ r ⊠ cycle-of pace)
+  × ((val beat.least ≼ 1 // (2 ^ 91))
+  ⊎ ((s k : ℕ) → s ≤ last → Allows pace k s → Evens is ws s → (0 < k
+  ⊎ ((cycle-of pace ≡ Q0)
+  ⊎ All-there (asking is ws))) → val beat.least ≼ r ⊠ value s))))
+abbrev pub Row-said : (u r : ℚ) → (apart down : Bool) → (b f : ℚ) → level-Row → ℕ
+  × ℕ
+  × ℕ
+  × ℕ
+  × ℕ → Type 0
+Row-said u r apart down b f row (n, p, z, h, k) =
+  (n < 6)
+  × (apart ≡ true → 3 ≤ n)
+  × (apart ≡ false → n < 3)
+  × Said-peak u r row.p (facing down b) p
+  × Said-peak u r row.z (Q0 ⊟ facing down f) z
+  × cond (eqb (n % 3) 1) (Said u row.h h
+  × Said u row.k k) ((val row.c ≼ Q0)
+  × cond (eqb (n % 3) 0) ((h ≡ 0)
+  × Said u row.k k) (Said u row.h h
+  × (k ≡ 0)))
+abbrev pub Smooth-said : (u r : ℚ) → input-Input → ℕ → plain-Joint → group_check-Move → sample-Shared → Type 0
+Smooth-said u r i d x q m =
+  let b =
+  value (to_bits i.current.a) in
+  let f =
+  value (to_bits i.target.a) in
+  let apart =
+  not (eqb q.apart 0) in
+  (m.kind ≡ 0)
+  × (m.down ≡ 0)
+  × (m.t ≡ d)
+  × (m.j ≡ to_bits x.limits.j_max)
+  × Itself m
+  × Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.p) (to_bits
+  i.target.v) (to_bits i.target.a)
+  × (m.weight ≡ to_bits q.mix)
+  × (val q.mix ≺ nat 1 → Row-said u r apart true b f q.low (m.l0, m.l1, m.l2, m.l3, m.l4))
+  × (Q0 ≺ val q.mix → Row-said u r apart false b f q.high (m.h0, m.h1, m.h2, m.h3, m.h4))
+abbrev pub Turned-said : (u : ℚ) → (from : ℕ) → plain_joint-Turn → Bool
+  × ℕ → Type 0
+Turned-said u from q (down, x) =
+  let gap =
+  u ⊠ val q.w ⊟ value from in
+  (y : ℕ)
+  × (x ≤ y)
+  × (y ≤ x + 4)
+  × (down ≡ true → gap ≼ 1 // (2 ^ 1074))
+  × (down ≡ false → Q0 ⊟ (1 // (2 ^ 1074)) ≼ gap)
+  × (mag (value y ⊟ mag gap) ≼ (1 // (2 ^ 52)) ⊠ mag gap ⊞ (1 // (2 ^ 1073)))
+abbrev pub Plain-said : (u : ℚ) → input-Input → ℕ → plain-Joint → plain_joint-Turn → sample-Shared → Type 0
+Plain-said u i d x q m =
+  (l : Bool
+  × ℕ)
+  × cond (placed i) (Turned-said u (to_bits i.current.v) q l
+  × Levelled 2 d (to_bits x.limits.a_max) l m
+  × Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits
+  i.target.v) 0) (Turned-said u (to_bits i.current.a) q l
+  × Levelled 1 d (to_bits x.limits.a_max) l m
+  × Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits
+  i.target.a))
+abbrev pub Said-as : (u r : ℚ) → input-Input → ℕ → plain-Joint
+  × mixed-Either → sample-Shared → Type 0
+Said-as u r i d (x, Jerk q) m =
+  (plainly i ≡ false)
+  × Smooth-said u r i d x q m
+Said-as u r i d (x, Plain q) m =
+  (plainly i ≡ true)
+  × Plain-said u i d x q m
+abbrev pub Motions : (u r : ℚ) → (t : ℕ) → List input-Input → List Pair → List (plain-Joint
+  × mixed-Either) → List sample-Shared → Type 0
+Motions u r t [] ws found ms =
+  (found ≡ [])
+  × (ms ≡ [])
+Motions u r t (i ∷ is) [] found ms =
   ⊥
-Lifts k (m ∷ ms) [] =
+Motions u r t (i ∷ is) (w ∷ ws) found [] =
   ⊥
-Lifts k (m ∷ ms) (l ∷ ls) =
-  ((Able m.input
-  × Contained (lifted k m.input)
-  × (l ≡ lifted-one k m))
-  ⊎ ((¬ (Able m.input))
-  × (l ≡ m)))
-  × Lifts k ms ls
-abbrev pub some-starts : List line-Member → Bool
-some-starts [] =
-  false
-some-starts (m ∷ ms) =
-  starts m.input || some-starts ms
-abbrev pub some-goes : List line-Member → Bool
-some-goes [] =
-  false
-some-goes (m ∷ ms) =
-  goes m.input || some-goes ms
-abbrev pub Some-able : List line-Member → Type 0
-Some-able ms =
-  (n : ℕ)
-  × (m : line-Member)
-  × (get_elem? ms n ≡ Some m)
-  × Able m.input
-abbrev pub Under-way : List line-Member → Type 0
-Under-way ms =
-  (some-starts ms ≡ true)
-  × (some-goes ms ≡ true)
-  × Some-able ms
-abbrev pub Saves-for : line-Error → ℕ → Type 0
-Saves-for InvalidInput _ =
-  ⊥
-Saves-for Line _ =
-  ⊥
-Saves-for LimitRange _ =
-  ⊥
-Saves-for TrajectoryDuration t =
-  (1025 // 1) ⊠ value t ≼ 7168000 // 1
-abbrev pub Early : ℕ → ℕ → Type 0
-Early held t =
-  (1025 // 1) ⊠ value t ≼ (1024 // 1) ⊠ value held
-abbrev pub Beats : Result group-Plan line-Fault → ℕ → Type 0
-Beats (Ok slow) t =
-  Early slow.duration t
-Beats (Err f) t =
-  Saves-for f.error t
-abbrev pub Saves : Result group-Plan line-Fault → group-Plan → Type 0
-Saves slow quick =
-  Beats slow quick.duration
-abbrev pub Raised : List line-Member → group-Pace → group-Plan → Type 1
-Raised ms pace plan =
-  Under-way ms
-  × ((slow : Result group-Plan line-Fault)
-  × Direct ms pace slow
-  × ((k : ℕ)
-  × (1 ≤ k)
-  × (k ≤ CAP)
-  × ((ls : List line-Member)
-  × Lifts k ms ls
-  × Direct ls pace (Ok plan))
-  × Saves slow plan))
-abbrev pub Unarranged : List line-Member → group-Pace → line-Error → Option ℕ → Type 1
-Unarranged ms pace e n =
-  Direct ms pace (Err (record { error =
-  e; joint =
-  n }))
-abbrev pub Arranged : List line-Member → group-Pace → Result group-Plan line-Fault → Type 1
-Arranged ms pace (Ok plan) =
-  ◌⊎◌ { 1, 1 } (Direct ms pace (Ok plan)) (Raised ms pace plan)
-Arranged ms pace (Err f) =
-  Unarranged ms pace f.error f.joint
+Motions u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) =
+  ((d : ℕ)
+  × Left w t d
+  × Formed m
+  × cond (planned i) ((q : plain-Joint
+  × mixed-Either)
+  × (rest : List (plain-Joint
+  × mixed-Either))
+  × (found ≡ q ∷ rest)
+  × Said-as u r i d q m
+  × Motions u r t is ws rest ms) (cond (inert i) (Coasted i d m) (Evenly i d m)
+  × Motions u r t is ws found ms))
+abbrev pub firsts : List (plain-Joint
+  × mixed-Either) → List plain-Joint
+firsts [] =
+  []
+firsts (q ∷ qs) =
+  q.0 ∷ firsts qs
+abbrev pub seconds : List (plain-Joint
+  × mixed-Either) → List mixed-Either
+seconds [] =
+  []
+seconds (q ∷ qs) =
+  q.1 ∷ seconds qs
+abbrev pub Used : (raised : Bool) → pace-Pace → List Pair → (xs used : List plain-Joint) → Float → Type 1
+Used false beat ws xs used T =
+  Lift (used ≡ xs)
+Used true beat ws xs used T =
+  At-once ws (length ws)
+  × Under-way xs
+  × (length used ≡ length xs)
+  × ((n : ℕ) (x y : plain-Joint) → get_elem? xs n ≡ Some x → get_elem? used n ≡ Some y → Widened x y)
+  × ((first : List mixed-Either)
+  × (t c : Float)
+  × Mixed-on table beat ws xs first t c
+  × Saves t T)
+abbrev pub Soonest : (whole : ℕ → Bool) → pace-Pace → List Pair → List plain-Joint → Float → Type 1
+Soonest whole beat ws xs T =
+  (q : ℕ → Kind)
+  × Read Mixed-Wants xs q
+  × ((s : Float) (k : ℕ) → Is-time s → On-pace beat k s → ((n : ℕ) → n < length xs → whole n ≡ true → (d :
+  Float)
+  × Lift { 0, 1 } (Left-for ws n s d)
+  × Mixed-Reaches table (real (val d)) (q n)) → real (val T) ≤ℝ later (real (val s)))
+abbrev pub Spoken : (u : ℚ) → Float → ℕ → Type 0
+Spoken u T t =
+  (u ⊠ val T ≼ value t)
+  × (value t ≼ u ⊠ val T ⊠ (((2 ^ 50) + 1) // (2 ^ 50)) ⊞ lag ⊞ 1 // (2 ^ 1073))
+abbrev pub Solved : (raised : Bool) → List input-Input → List Pair → group-Pace → (u r : ℚ) → (t : ℕ) → List (
+  plain-Joint
+  × mixed-Either) → Type 1
+Solved raised is ws pace u r t found =
+  (whole : ℕ → Bool)
+  × (beat : pace-Pace)
+  × (xs : List plain-Joint)
+  × (ws' : List Pair)
+  × (T c : Float)
+  × Beats is ws pace r beat
+  × Asks whole (asking is ws) r (val T) xs ws'
+  × Used raised beat ws' xs (firsts found) T
+  × Mixed-on table beat ws' (firsts found) (seconds found) T c
+  × Soonest whole beat ws' xs T
+  × Spoken u T t
+abbrev pub Unsolved : List input-Input → List Pair → group-Pace → ℕ → Type 1
+Unsolved is ws pace t =
+  ◌⊎◌ { 1, 1 } (Bound is (length is) t) (Lift ((s k : ℕ) → s ≤ last → Allows pace k s → Evens is ws s → value t
+  ≼ value s))
 
 == rattle/group_motion/specs/Steady.antt
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Lift, List, None, Option, Some, cond, eqb, false, not, true, ℕ, ⊤, ◌<◌,
   ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌ as ◌∸◌, ◌&&◌, ◌||◌
-from Rattle.durations.specs.Step use After, F, JointV, last
-from Rattle.durations.types use Plain
+pub from Rattle.group_motion.specs.Pace use After, Allows, Chosen, F, last, lasting, Up
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.unlimited.specs use ceiling, infinity
 from RattleFloats.Ieee use Float
-from Rattle.durations.specs use lasting, Up
 from Rattle.group_motion.specs.Lines use bare, placed, start
-from Rattle.group_motion.types use group-Pace, AtLeast, Cycles, Fastest, steady-Date, Any, At, Late
+from Rattle.group_motion.types use steady-Date, Any, At, Late
 pub from Rattle.motion.specs use Near
-from Rattle.motion.specs use extended, frozen, signed, value, zero?
+from Rattle.motion.specs use extended, frozen, infinity, signed, value, zero?
 from Rattle.motion.types use input-Input
 from Rattle.ramps.specs use Finite, Limit
 from Rattle.shared_motion.specs use Constant, Ends, Formed, has-target, Itself, ONE, Spanned
@@ -1376,7 +1241,7 @@ inert i =
   frozen i || idle i
 abbrev pub full : Float → Float
 full x =
-  cond (eqb (to_bits x) infinity) (from_bits ceiling) x
+  cond (eqb (to_bits x) infinity) (from_bits 4741671816366391295) x
 abbrev pub Meets : ℝ → input-Input → Type 1
 Meets T i =
   (𝟘 ≤ℝ T)
@@ -1426,10 +1291,6 @@ abbrev pub Coasts : input-Input → Type 0
 Coasts i =
   Ranged i
   × Aimed i
-abbrev pub Coasting : input-Input → JointV → Type 0
-Coasting i q =
-  (q ≡ Plain (true, 0, 0, 0, 0, 0, ONE))
-  × Coasts i
 abbrev pub Coasted : input-Input → ℕ → sample-Shared → Type 0
 Coasted i t m =
   Coasts i
@@ -1503,19 +1364,4 @@ Sofar is m Any =
   All-dated is m Any
 Sofar is m (At t) =
   All-dated is m (At t)
-abbrev pub Allows : group-Pace → ℕ → ℕ → Type 0
-Allows Fastest k t =
-  k ≡ 0
-Allows (AtLeast m) k t =
-  (k ≡ 0)
-  × (value (to_bits m) ≼ value t)
-Allows (Cycles (c, m)) k t =
-  (value (to_bits m) ≼ lasting k (to_bits c))
-  × Up (lasting k (to_bits c)) t
-abbrev pub Chosen : group-Pace → ℕ → Option ℕ → Type 0
-Chosen pace t (Some k) =
-  Allows pace k t
-  × ((n : ℕ) → n < k → Allows pace n t → ⊥)
-Chosen pace t None =
-  (k : ℕ) → Allows pace k t → ⊥
 
