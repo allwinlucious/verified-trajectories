@@ -747,6 +747,8 @@ def reaches(x, time):
         for peak in (high, *[None] * 180):
             peak = (low + high) / 2 if peak is None else peak
             low, high = (peak, high) if ramp(peak) + ramp(peak - left) <= t * slack else (low, peak)
+            if high - low <= high * Decimal("1e-52"):
+                break
         first, last = ramp(low), ramp(low - left)
         far = low * first / 2 + (low + left) * last / 2 + low * (t - first - last)
         return (far + number(SHARE * table(x, F(time), True, F(low))[1])) * slack >= way
@@ -768,7 +770,7 @@ def rest_time(asked):
         middle = low + (high - low) / 2
         low, high = (low, middle) if all(reaches(x, middle) for x in slow) else (middle, high)
     low, high = F(low), F(high)
-    for _ in range(100):
+    for _ in range(50):
         middle = (low + high) / 2
         low, high = (low, middle) if all(reaches(x, middle) for x in slow) else (middle, high)
     return high
