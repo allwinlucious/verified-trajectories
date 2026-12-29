@@ -6,13 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / "docs/lean-to-antt.md"
 CASES = {
-    "velocity": ("Velocity1D", "fastest_isLeast"),
-    "position": ("Position1D", "fastest_isLeast", "exists_moves_iff"),
-    "position_jerk": ("PositionJerk1D", "fastest_isLeast"),
-    "brake": ("Brake", "optimal_stop", "exists_stop"),
-    "velocity_state": ("VelocityState1D", "fastest_isLeast"),
-    "velocity_state for a position": ("PositionState1D", "fastest_isLeast"),
-    "position_jerk_general": ("PositionJerkGeneral1D", "closed_isLeast"),
+    "With a jerk limit": ("PositionJerkGeneral1D", "closed_isLeast", ("Motion ", "NoLater ", "Answers ")),
+    "Without a jerk limit": ("PositionState1D", "fastest_isLeast", ("Plain-NoLater ", "Plain-Answers ")),
 }
 
 
@@ -34,22 +29,18 @@ class LeanAnTTDoc(unittest.TestCase):
                         self.assertTrue(1 <= int(start) <= int(end) <= len(lines))
                         self.assertEqual(code, "".join(lines[int(start)-1:int(end)]))
 
-    def test_each_crate_links_to_its_theorems_and_contract(self):
+    def test_each_kind_links_to_its_theorem_and_clauses(self):
         guide = GUIDE.read_text()
-        for heading, (module, *names) in CASES.items():
-            crate, *position = heading.split()
+        for heading, (module, theorem, clauses) in CASES.items():
             with self.subTest(heading=heading):
-                self.assertIn(f"## {heading}\n", guide)
                 part = guide.split(f"## {heading}\n")[1].split("\n## ")[0]
                 self.assertIn(f"lean/Trajectories/{module}.lean:", part)
-                for name in names:
-                    self.assertIn(f"theorem {name} ", part)
-                if not position:  # it is read with the definitions that the section on the crate quotes
-                    self.assertIn(f"rattle/{crate}/specs/Motion.antt:", part)
-                    self.assertIn("abbrev pub IsLeast ", part)
-                contract = "check.rt" if crate.endswith(("_state", "_general")) else "motion.rt"
-                self.assertIn(f"rattle/{crate}/src/{contract}:", part)
-                # position_jerk may also refuse, so optimality sits inside its one outcome contract.
-                # position returns a profile or a refusal under `found`, optimality included.
-                clause = {"position_jerk": "outcome", "position": "found", "velocity_state for a position": "fits"}.get(heading, "optimal")
-                self.assertIn(f"ensures {clause} ", part)
+                self.assertIn(f"theorem {theorem} ", part)
+                for clause in clauses:
+                    self.assertIn(f"abbrev pub {clause}", part)
+        self.assertIn("rattle/fast/src/one.rt:", guide)
+        self.assertIn("ensures planned ", guide)
+
+
+if __name__ == "__main__":
+    unittest.main()

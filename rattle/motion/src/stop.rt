@@ -1,22 +1,18 @@
 #![dialect(Rattle)]
 
-// The protective stop: brake's proved stop as a trajectory of this library, or, for a state
-// that brake does not take, the fastest change to rest in velocity control.
+// The protective stop: the fastest change to rest in velocity control. From a state within the limits it stays within all of them.
 
-use brake::motion::Profile;
-use ramps::input::finite;
+use ramps::input::{finite, within};
+use ramps::nat::{at_most, constant, decode, plus, times};
 
-use crate::extended::{extended_counted, opened, served_counted};
+use crate::extended::usual;
 use crate::input::{Control, Error, Input, Limits, State};
-use crate::plan::{INFINITY, velocity_jerk_counted, velocity_plain, velocity_swept_counted, zero};
+use crate::plan::plan;
+use crate::reason::turns;
 use crate::sample::Trajectory;
-use crate::sides::{self, even, sided};
+use crate::sides::speed_allowed;
 
-ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs use Zero };
-ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops, Stops-even as Stops_even, Halts-even as Halts_even, Halts-sided as Halts_sided, Stops-sided as Stops_sided, Takes, halt as halted };
-ghost { from Rattle.motion.specs.Sides use even as even_as };
-ghost { from Rattle.motion.types use Velocity };
+ghost { from Rattle.motion.specs.Stop use Halts, Inside, Stops, halt as halted };
 
 /// The input that asks for rest: velocity control to velocity 0 and acceleration 0.
 #[total]
@@ -31,153 +27,83 @@ pub fn halt(state: &State, limits: &Limits) -> Input
     }
 }
 
-// brake's phases, a jerk, a hold and the opposite jerk, are those of the row of velocity_state.
-#[total]
-fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
-    ensures { Carried state.now limits.now q.now result }
-{
-    let flip: u32 = if q.j1 < 0.0 { 1 } else { 0 };
-    Trajectory {
-        row: 1, flip, p0: state.p.to_bits(), v0: state.v.to_bits(), a0: state.a.to_bits(), pf: 0, vf: 0, af: 0,
-        j: limits.j_max.to_bits(), lim: 0,
-        w0: q.d1.to_bits(), w1: q.d2.to_bits(), w2: q.d3.to_bits(), w3: 0, w4: 0,
-    }
-}
-
-// Velocity control to rest, by the solver for the state. `tried` and `work` grow as in `stop_counted`. It is the
-// choice of `plan`, made here because the contract of `plan` does not say which solver answers. With an infinite or a zero limit
-// `opened` answers, as in `plan`. `work` gets the steps of the checks of the limits, of position and of velocity_state; velocity has none.
-#[total]
-fn slowing<level l>(input: &Input, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires rest { (input.now.control ≡ Velocity) × Zero (to_bits input.now.target.a) }
-    requires room { tried.old ≤ 1000 }
-    ensures planned { specs.Planned input.now result }
-    ensures safe { specs.Safe input.now result }
-    ensures takes { Takes input.now result }
-    ensures steps { tried.new ≤ tried.old + 837 }
-    ensures counted { specs.extended input.now ≡ false → Zero (to_bits input.now.current.a) ⊎ (to_bits input.now.limits.j_max ≡ specs.infinity) → tried.new ≡ tried.old }
-    ensures single { specs.extended input.now ≡ false → tried.new ≤ tried.old + 279 }
-    ensures work { specs.extended input.now ≡ false → work.new ≤ work.old + 1397062 }
-    ensures searchless {
-        specs.extended input.now ≡ false → Zero (to_bits input.now.current.a) ⊎ (to_bits input.now.limits.j_max ≡ specs.infinity) → work.new ≤ work.old + 68184
-    }
-    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
-    ensures tries {
-        (q : _) → specs.extended input.now ≡ false → result ≡ Ok q → (Zero (to_bits input.now.current.a) ⊎ (to_bits input.now.limits.j_max ≡ specs.infinity)) ⊎ (tried.old + 2 ≤ tried.new)
-    }
-    ensures onward { tried.old ≤ tried.new }
-{
-    if extended_counted(input, work) {
-        // The steps of this solver are not counted, but for one for each word tried.
-        let before = *tried;
-        let answer = opened(input, tried);
-        *work = work.saturating_add(tried.saturating_sub(before));
-        return answer;
-    }
-    if input.limits.j_max.to_bits() == INFINITY {
-        velocity_plain(input)
-    } else if zero(input.current.a.to_bits()) {
-        velocity_swept_counted(input, work)
-    } else {
-        velocity_jerk_counted(input, tried, work)
-    }
-}
-
-// The stop under limits that differ by direction. Within them it is the fastest one that keeps to all of them, and from any other state the
-// fastest change to rest in velocity control, as with one limit.
-#[total]
-fn halting<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires { even_as limits.now ≡ false }
-    requires room { tried.old ≤ 1000 }
-    ensures stops { Stops_sided state.now limits.now result }
-    ensures safe { elim result [ Ok tr ↦ Halts_sided state.now limits.now tr | Err e ↦ ⊤ ] }
-    ensures steps { tried.new ≤ tried.old + 837 }
-    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
-{
-    let input = halt(state, limits);
-    if !sides::speed_ranged(limits) || !sides::ranging(&input, work) || !finite(state.p.to_bits()) {
-        return Err(Error::InvalidInput);
-    }
-    match sides::stopped(state, limits, tried, work) {
-        Ok(tr) => Ok(tr),
-        Err(Error::InvalidInput) => if sided(&input) { sides::turned(&input, tried, work) } else { slowing(&input, tried, work) },
-        Err(e) => Err(e),
-    }
-}
-
-// The stop under limits that are the same in both directions.
-#[total]
-fn stop_even<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires { even_as limits.now ≡ true }
-    requires room { tried.old ≤ 1000 }
-    ensures stops { Stops_even state.now limits.now result }
-    ensures safe { elim result [ Ok tr ↦ Halts_even state.now limits.now tr | Err e ↦ ⊤ ] }
-    ensures steps { tried.new ≤ tried.old + 837 }
-    ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
-    ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
-    ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
-    ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
-    ensures searchless { Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + 1857203 }
-    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
-    ensures tries { (q : _) → Ordinary limits.now → result ≡ Ok q → Counted state.now limits.now ⊎ (tried.old + 2 ≤ tried.new) }
-    ensures onward { tried.old ≤ tried.new }
-{
-    // The solvers would not look at it: velocity control has no use for a speed limit.
-    if !served_counted(limits.v_max.to_bits(), work) {
-        return Err(Error::InvalidInput);
-    }
-    let input = halt(state, limits);
-    if finite(state.p.to_bits()) {
-        match brake::motion::stop_counted(state.v, state.a, limits.v_max, limits.a_max, limits.j_max, work) {
-            Ok(q) => return Ok(braking(state, limits, &q)),
-            Err(brake::motion::Error::TrajectoryDuration) => return Err(Error::TrajectoryDuration),
-            Err(brake::motion::Error::InvalidInput) => {}
-        }
-    }
-    slowing(&input, tried, work)
-}
-
-/// The same stop as `stop`, and how many words its searches tried, without those of enclosures that did not tell, added to `tried`: at most 279, and 837 with an
-/// infinite or a zero acceleration limit, or a zero jerk limit. Only a stop from an
-/// acceleration that is not 0, from a state outside the limits, runs any search. `work` gets the steps of the checks and of all the exact numbers and one
-/// for each word that enclosures tried, at most 3,186,081, and at most 1,857,203 without a search.
-/// With one of those limits the solver adds one step for each word in `tried` and no other. With them, or with limits that differ by direction, no clause bounds the steps. An answer by search has tried two words or more (`tries`), and each word
-/// tried costs a step or more (`least`), so a program that loses both counts does not meet the clauses.
-#[total]
-pub fn stop_counted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires room { tried.old ≤ 1000 }
-    ensures stops { Stops state.now limits.now result }
-    ensures safe { Halts state.now limits.now result }
-    ensures steps { tried.new ≤ tried.old + 837 }
-    ensures none { even_as limits.now ≡ true → Inside state.now limits.now → tried.new ≡ tried.old }
-    ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
-    ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
-    ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
-    ensures searchless { Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + 1857203 }
-    ensures least { specs.counted work.old (tried.new - tried.old) ≤ work.new }
-    ensures tries { (q : _) → Ordinary limits.now → result ≡ Ok q → Counted state.now limits.now ⊎ (tried.old + 2 ≤ tried.new) }
-{
-    if even(limits) { stop_even(state, limits, tried, work) } else { halting(state, limits, tried, work) }
-}
-
 /// The fastest stop from a state under the limits, as a trajectory to sample. From a state within the
-/// limits it stays within them exactly and is the fastest; from any other state the acceleration
+/// limits it stays within them; from any other state the acceleration
 /// limit still holds as `plan` keeps it, and the speed is not bounded. Every limit has to be one that `plan` serves,
-/// `v_max` too. With an infinite or a zero limit the answer is that of `plan`: no stop if the speed cannot change, and no
-/// fastest one if neither the acceleration nor the jerk is limited. With limits that differ by direction, each in its range, a stop from
-/// within them stays within them, and every other start is as with one limit.
+/// `v_max` too, although a stop may pass it. All other answers are those of `plan`.
 #[total]
 pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
     where l >= 1, logic l
     ensures stops { Stops state.now limits.now result }
     ensures safe { Halts state.now limits.now result }
-    ensures only { even_as limits.now ≡ true → (r : _) → Stops state.now limits.now r → r ≡ result }
 {
-    let mut tried = 0;
-    let mut work = 0;
-    stop_counted(state, limits, &mut tried, &mut work)
+    if !speed_allowed(limits) {
+        return Err(Error::InvalidInput);
+    }
+    match plan(&halt(state, limits)) {
+        Ok(tr) => Ok(if tr.row == 1 && inside(state, limits) { brief(kept(tr, limits.a_max.to_bits()), limits) } else { tr }),
+        Err(error) => Err(error),
+    }
+}
+
+// Whether the state is within the limits, also once its acceleration is taken away.
+#[total]
+fn inside(state: &State, limits: &Limits) -> bool
+    ensures { result ≡ true → Inside state.now limits.now }
+    ensures back { result ≡ false → ¬ (Inside state.now limits.now) }
+{
+    let (v0, a0) = (state.v.to_bits(), state.a.to_bits());
+    let (v, a, j) = (limits.v_max.to_bits(), limits.a_max.to_bits(), limits.j_max.to_bits());
+    finite(state.p.to_bits()) && finite(v0) && finite(a0) && usual(v) && usual(a) && usual(j) && within(v0, v) && within(a0, a)
+        && turns(&decode(v0), &decode(a0), &decode(v), &decode(j))
+}
+
+// Whether the first ramp of a stop with a jerk limit passes the limit `a`, exactly.
+#[total]
+fn passes(tr: &Trajectory, a: u64) -> bool {
+    let change = times(&decode(tr.j), &decode(tr.w0));
+    let start = decode(tr.a0);
+    if tr.flip == 1 { !at_most(&change, &plus(&start, &decode(a))) } else { !at_most(&plus(&start, &change), &decode(a)) }
+}
+
+// The same stop, whose first ramp is a number or two shorter where its rounding passes the acceleration limit.
+#[total]
+fn kept(tr: Trajectory, a: u64) -> Trajectory {
+    let mut tr = tr;
+    let mut left: u32 = 4;
+    while left > 0 && tr.w0 > 0 && passes(&tr, a) {
+        tr.w0 -= 1;
+        left -= 1;
+    }
+    tr
+}
+
+// Whether a stop with a jerk limit takes longer than v / a + 2 a / j, exactly: no stop from a state within the limits needs more.
+#[total]
+fn long(tr: &Trajectory, l: &Limits) -> bool {
+    let (a, j) = (decode(l.a_max.to_bits()), decode(l.j_max.to_bits()));
+    let time = plus(&plus(&decode(tr.w0), &decode(tr.w1)), &decode(tr.w2));
+    let bound = plus(&times(&decode(l.v_max.to_bits()), &j), &times(&constant(2, 0), &times(&a, &a)));
+    !at_most(&times(&time, &times(&a, &j)), &bound)
+}
+
+// The same stop, whose longest phase is some numbers shorter where the rounding passes that time.
+#[total]
+fn brief(tr: Trajectory, l: &Limits) -> Trajectory {
+    let mut out = tr;
+    let mut left: u32 = 16;
+    while left > 0 {
+        if !long(&out, l) {
+            return out;
+        }
+        if out.w1 >= out.w0 && out.w1 >= out.w2 && out.w1 > 0 {
+            out.w1 -= 1;
+        } else if out.w0 >= out.w2 && out.w0 > 0 {
+            out.w0 -= 1;
+        } else if out.w2 > 0 {
+            out.w2 -= 1;
+        }
+        left -= 1;
+    }
+    tr
 }

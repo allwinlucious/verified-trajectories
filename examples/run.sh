@@ -6,11 +6,12 @@
 #     examples/run.sh delta --test          the delta robot's tests
 #     examples/run.sh rail --check          only the checks (any option of shared/run.py works here)
 #     examples/run.sh --solve               ask the verified binaries again and record their answers for the demos
+# The programs that gave the recorded answers are those of commit 3027e4a3: build them there.
 # For --solve, BIN is where the rattle service finds the binaries and PROJECT is the Docker project that holds
-# Rattle's build cache, as in tools/readme_figures.sh.
+# Rattle's build cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ $# -gt 0 ] || { sed -n '2,10p' "$0"; exit 1; }
+[ $# -gt 0 ] || { sed -n '2,11p' "$0"; exit 1; }
 mkdir -p build     # or Docker makes it for root, and later commands cannot write there
 demo() { docker compose -f examples/docker-compose.yml run --rm -T "$@"; }
 # An image that is there is not rebuilt on its own. Without network it is used as it is.

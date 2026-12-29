@@ -9,7 +9,7 @@ The range mode runs boundary, cap and random cases at the edges of the spec's
 accepted range and checks every row exactly. The edges mode runs the binary64
 optimality edge cases. The corpus mode writes cases for a binary and for
 tests/ruckig; the oracle mode strict-checks the binary on them and compares
-both programs on every case the binary solves, in both directions (tools/ruckig_range.sh runs the whole comparison).
+both programs on every case the binary solves, in both directions.
 """
 import argparse
 import json

@@ -2,9 +2,9 @@
 
 Two planners implement it today:
 
-- `VerifiedPlanner`: answered by this repository's verified binaries. One joint between any states
-  (rattle/position_jerk and rattle/position_jerk_general), several joints from rest to rest (rattle/multi_axis), or
-  several joints between any velocities (rattle/moving_axes_general).
+- `VerifiedPlanner`: recorded answers of the verified binaries of commit 3027e4a3. One joint between any states
+  (position_jerk and position_jerk_general), several joints from rest to rest (multi_axis), or several joints between
+  any velocities (moving_axes_general).
 - `RuckigPlanner`: any number of joints between any states, planned and synchronised by Ruckig through its public
   Python API. Not verified code.
 
@@ -133,9 +133,9 @@ class Planner(Protocol):
 class VerifiedPlanner:
     """By the verified binaries: one joint or several joints, between any velocities.
 
-    Several joints from rest to rest are rattle/multi_axis. With `straight` they stay on a
+    Several joints from rest to rest are multi_axis. With `straight` they stay on a
     straight line in joint space; otherwise each takes its own path and they arrive together, to within rounding.
-    Several joints that start or end moving are rattle/moving_axes_general: all take
+    Several joints that start or end moving are moving_axes_general: all take
     exactly the same time.
 
     The binaries only run on x86-64 Linux, so run.sh runs them in the `rattle` service, and this class reads their

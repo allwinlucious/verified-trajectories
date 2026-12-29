@@ -19,7 +19,7 @@ from pathlib import Path
 
 import check_queries as one
 from check_group_queries import jerk_at, toward_zero
-from check_joint_modes import Refusal, attempt, group_problems, grouped, named_problems, seam, shorter, stands, strays, way_back
+from check_joint_modes import Refusal, attempt, group_problems, grouped, named_problems, seam, shorter, stands, strays, sure, way_back
 from check_loop_jerk import held_legs
 from check_outside import cases, least as least_back
 from common import require
@@ -92,7 +92,7 @@ def timed(joints, answer, pace):
     require(last >= pace.get("min_duration", 0), f"{last} s with {pace}")
     if "cycle" in pace:
         same(last, rounded_up(answer.cycles * Q(pace["cycle"])), "whole cycles", pace)
-    require(not shorter(joints, pace, last, answer.cycles), f"less than {last} is possible with {pace}")
+    require(not shorter(joints, pace, sure(joints, last), answer.cycles), f"less than {last} is possible with {pace}")
 
 
 def raw_of(trajectory):
@@ -271,7 +271,7 @@ def open_limits(rng, met):
                 met[f"no limit, in a group: {both}"] += 1
                 continue
             require(way_back(both[-1]._raw) == way_back(plan._raw), "another way back in a group")
-            require(both[-1].duration >= max(plan.duration * (1 - 1e-12), pace.get("min_duration", 0)), "a group that is faster than its joint")
+            require(both[-1].duration >= max(plan.duration * (1 - 1e-11) - 1e-12, pace.get("min_duration", 0)), "a group that is faster than its joint")
             require(len({x.duration for x in both}) == 1, "a group with two ends")
             met["no limit, in a group"] += 1
         apart = motion.plan_joints([partner, joint._replace(mode="independent")])

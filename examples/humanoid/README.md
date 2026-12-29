@@ -5,7 +5,7 @@
   <img src="../media/humanoid-light.gif" alt="A Unitree G1 humanoid raises its arms, squats, turns and waves. Beside it: the paths of its hands in 3D, a heat map of all 29 joint velocities, and the busiest joint's velocity, acceleration and jerk as shares of its limits. Planned by the verified multi-joint binary.">
 </picture>
 
-**Planned by this repository's verified binary [`multi_axis`](../../rattle/multi_axis/)**, one call per move for
+**Planned by this repository's verified binary [`multi_axis`](https://github.com/allwinlucious/verified-trajectories/tree/3027e4a3/rattle/multi_axis)**, one call per move for
 all 29 body joints, including those that stay still. The demo uses its straight-line mode, which moves the joints in
 proportion to each other. That keeps the feet flat, because hip, knee and ankle angles cancel all the way (up to
 rounding).
