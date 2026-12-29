@@ -517,14 +517,14 @@ use crate::plain_joint::Turn;
 use crate::raise::{ raised, saves };
 use crate::raise_all::under_way;
 use crate::pace::Pace;
-use crate::search::{ Comes, search, sooner };
-use crate::waiting::timed;
+use crate::search::{ Checks, Comes, arrivals, sooner };
+use crate::waiting::{ at_once, timed };
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub enum Either { Jerk(Move), Plain(Turn), }
 pub fn nobody() -> Near
 pub const NOTHING: Either =
   Either::Plain(Turn { time: 0.0, w: 0.0 });
-#[derive(Copy, Clone, Drop)] pub enum Near { Jerk(group_near::Near), Plain(plain_group_near::Near), }
+#[derive(Copy, Clone, Drop)] pub enum Near { With(group_near::Near), Without(plain_group_near::Near), }
 #[derive(Copy, Clone, Drop)] pub struct Lists { jerk: group_near::Firsts, plain: plain_group_near::Firsts, }
 impl Comes for Near {
   type Answer =
@@ -536,6 +536,16 @@ impl Comes for Near {
   fn lands_first(&self, time: f64, list: &Lists) -> Option<Either>
   fn never(&self, time: f64) -> bool
   fn next(&self, time: f64, list: &Lists) ->(f64, bool)
+}
+impl<level l> Checks<l> for Near
+  where l >= 1 {
+  ghost holds =
+     { specs.Asks-either };
+  ghost says =
+     { λ m. m };
+  fn again(&self, time: f64, answer: &Either) -> Option<Either>
+  fn shut(&self, from: Pair, to: Pair) -> bool
+  fn opens(&self, from: Pair) -> Option<Pair>
 }
 #[inline(never)] pub fn plan<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles
   : &mut f64, tries: &mut u32) -> u32
@@ -1154,8 +1164,7 @@ impl Comes for Near {
 impl<level l> Checks<l> for Near
   where l >= 1 {
   ghost holds =
-     { λ q x. specs.Sane x.p
-    × (q ≡ specs.Smooth (specs.request x.p)) };
+     { specs.Asks-smooth };
   ghost says =
      { λ m. specs.turned m };
   #[total] fn again(&self, time: f64, turn: &Turn) -> Option<Turn>
@@ -1398,6 +1407,8 @@ pub const NONE: Pair =
   Pair { high: 0.0, low: 0.0 };
 #[total] pub fn timed(waits: &[Pair], n: usize) -> bool
   ensures long { result ≡ true → length waits.now ≡ n }
+#[total] pub fn at_once(waits: &[Pair]) -> bool
+  ensures none { result ≡ true → specs.At-once waits.now (length waits.now) }
 #[inline(never)] pub fn group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64,
   out: &mut [Move]) -> Result<(f64, f64), u32>
   where l >= 1, logic l
@@ -3150,11 +3161,12 @@ pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, a
   levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by, Reads, Rides-by, Rounds,
   Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
 pub mod Paced
-pub from Rattle.fast.specs.Paced use after-wait, Arrive-on, Barred-on, Asks-jerk, before, Cycles, Each-near,
-  Group-on, Driven-on, Held-each, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from, Smooth, turned
-  , Passed, Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on,
-  Last-until, less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on
-  , Too-soon, unwaited, up-to, Waited
+pub from Rattle.fast.specs.Paced use after-wait, Arrive-on, Barred-on, Asks-either, Asks-jerk, Asks-smooth,
+  At-once, before, Cycles, Each-either, Each-near, Group-on, Mixed-on, Mixed-under, Driven-on, Held-each,
+  jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from, Smooth, turned, Passed, Unbeaten-on, ended,
+  Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on, Last-until, less-wait,
+  Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on, Too-soon, unwaited,
+  up-to, Waited
 pub mod Way
 pub from Rattle.fast.specs.Way use Near-speed, Plain-Brief, Plain-short, Plain-Taken, Plain-Worded, Stored,
   Worded, Worded-ask, Worded-plan, Worded-short
@@ -4118,16 +4130,17 @@ from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ, ◌≤◌ as ◌≤ℕ◌, 
 from native.List use get_elem?, replicate
 from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use false, length, List, Some, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, false, length, List, Some, true, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
 from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, Reaches, Read, Saves, Under-way
   , Wants, Widened
 from Rattle.fast.specs.One use Holds, Sound
+from Rattle.fast.specs.Plain use request, Sane
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
-from Rattle.fast.types use group_check-Move, group_near-Near, mixed-Either, Jerk, Plain, plain-Joint,
-  plain_joint-Turn, pace-Pace
+from Rattle.fast.types use group_check-Move, group_near-Near, mixed-Either, mixed-Near, Jerk, Plain, With,
+  Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.position_jerk_general.specs.Contract use real
 from reals.Dedekind use ℝ
@@ -4230,6 +4243,9 @@ abbrev pub Plain-Group-Answers-on : Window → pace-Pace → List Pair → List 
   Float → Type 1
 Plain-Group-Answers-on W pace waits =
   Answered-on (Plain-Group-on W pace waits) waits
+abbrev pub At-once : List Pair → ℕ → Type 0
+At-once waits n =
+  (i : ℕ) (w : Pair) → i <ℕ n → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘
 pub data Kind : Type 0 where Jerky : Ask → Kind Smooth : Plain-Ask → Kind
 abbrev pub Mixed-Wants : plain-Joint → Kind → Type 0
 Mixed-Wants x (Jerky q) =
@@ -4336,6 +4352,35 @@ Asks-jerk (Jerky q) x =
   × Holds o q x.s
 Asks-jerk (Smooth q) x =
   ⊥
+abbrev pub Asks-smooth : Kind → plain_group_near-Near → Type 0
+Asks-smooth q x =
+  Sane x.p
+  × (q ≡ Smooth (request x.p))
+abbrev pub Asks-either : Kind → mixed-Near → Type 0
+Asks-either q (With x) =
+  Asks-jerk q x
+Asks-either q (Without x) =
+  Asks-smooth q x
+abbrev pub Raised-to : Bool → plain-Joint → plain-Joint → Type 0
+Raised-to true x y =
+  Widened x y
+Raised-to false x y =
+  y ≡ x
+abbrev pub Mixed-under : Bool → (List plain-Joint → Type 1) → List plain-Joint → Type 1
+Mixed-under raise Good joints =
+  (wide : List plain-Joint)
+  × (length wide ≡ length joints)
+  × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? wide i ≡ Some y → Raised-to raise x
+  y)
+  × Good wide
+abbrev pub Each-either : Bool → List plain-Joint → List mixed-Near → ℕ → Type 0
+Each-either raise joints all n =
+  (i : ℕ) (x : plain-Joint) (y : mixed-Near) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡ Some y
+  → (x' : plain-Joint)
+  × (q : Kind)
+  × Raised-to raise x x'
+  × Mixed-Wants x' q
+  × Asks-either q y
 abbrev pub Each-near : List plain-Joint → List group_near-Near → ℕ → Type 0
 Each-near joints all n =
   (i : ℕ) (x : plain-Joint) (y : group_near-Near) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡

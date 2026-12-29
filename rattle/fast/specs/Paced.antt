@@ -4,14 +4,15 @@ from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ, ◌≤◌ as ◌≤ℕ◌, 
 from native.List use get_elem?, replicate
 from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use false, length, List, Some, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, false, length, List, Some, true, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
 from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, Reaches, Read, Saves, Under-way, Wants, Widened
 from Rattle.fast.specs.One use Holds, Sound
+from Rattle.fast.specs.Plain use request, Sane
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
-from Rattle.fast.types use group_check-Move, group_near-Near, mixed-Either, Jerk, Plain, plain-Joint, plain_joint-Turn, pace-Pace
+from Rattle.fast.types use group_check-Move, group_near-Near, mixed-Either, mixed-Near, Jerk, Plain, With, Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.position_jerk_general.specs.Contract use real
 from reals.Dedekind use ℝ
@@ -97,6 +98,10 @@ Plain-Group-on W = Together-on Plain-Wants (Plain-Reaches W) (Plain-Drives-with 
 
 abbrev pub Plain-Group-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → Float → Type 1
 Plain-Group-Answers-on W pace waits = Answered-on (Plain-Group-on W pace waits) waits
+
+-- The first n joints do not wait.
+abbrev pub At-once : List Pair → ℕ → Type 0
+At-once waits n = (i : ℕ) (w : Pair) → i <ℕ n → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘
 
 -- ---- Both kinds
 
@@ -187,6 +192,29 @@ jerked m = Jerk m
 abbrev pub Asks-jerk : Kind → group_near-Near → Type 0
 Asks-jerk (Jerky q) x = (o : ℚ) × Sound q × Holds o q x.s
 Asks-jerk (Smooth q) x = ⊥
+
+abbrev pub Asks-smooth : Kind → plain_group_near-Near → Type 0
+Asks-smooth q x = Sane x.p × (q ≡ Smooth (request x.p))
+
+abbrev pub Asks-either : Kind → mixed-Near → Type 0
+Asks-either q (With x) = Asks-jerk q x
+Asks-either q (Without x) = Asks-smooth q x
+
+-- The joint as given, or under raised limits.
+abbrev pub Raised-to : Bool → plain-Joint → plain-Joint → Type 0
+Raised-to true x y = Widened x y
+Raised-to false x y = y ≡ x
+
+-- Good of these joints, as given or raised.
+abbrev pub Mixed-under : Bool → (List plain-Joint → Type 1) → List plain-Joint → Type 1
+Mixed-under raise Good joints =
+    (wide : List plain-Joint) × (length wide ≡ length joints)
+    × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? wide i ≡ Some y → Raised-to raise x y) × Good wide
+
+abbrev pub Each-either : Bool → List plain-Joint → List mixed-Near → ℕ → Type 0
+Each-either raise joints all n =
+    (i : ℕ) (x : plain-Joint) (y : mixed-Near) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡ Some y
+    → (x' : plain-Joint) × (q : Kind) × Raised-to raise x x' × Mixed-Wants x' q × Asks-either q y
 
 -- The first joints of the list stand for requests of these joints.
 abbrev pub Each-near : List plain-Joint → List group_near-Near → ℕ → Type 0
