@@ -40,7 +40,7 @@ LEAST_KNOWN = .2
 LONGEST = 7000
 # The best of five calls for each of 400 groups of seven joints with a jerk limit may take so long at most, in s: about five times what was measured
 # (docs/progress.md), for slower and busy machines. A single slow call is only printed.
-SLOWEST = {"ordinary": .002, "at a tie": .008, "restarted": .02}
+SLOWEST = {"ordinary": .0005, "at a tie": .006, "restarted": .01}
 # For each joint p0 v0 a0 pf vf af v a j, and the known motion: a row p z h k c with its direction, or without a jerk limit the levels of the speed.
 FIXED = (
     ("a speed lower by a tenth of the table ends at the target",
