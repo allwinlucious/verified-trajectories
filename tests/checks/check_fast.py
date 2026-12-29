@@ -10,7 +10,7 @@ cycles, or both: s is then a time that this allows, and answers under limits rai
 a right one, `faulty` follows each answer in fractions too. The program is only asked for its answers, never whether they are right. The requests of `FIXED` are always asked.
 Of one joint with a jerk limit a few requests may go without an answer, at most `most_refused` of the share in `UNANSWERED`. Beside the kinds next to ties it is asked
 the ones of `DRAWN`, whose motions have round phases: there two motions meet, a joint starts with the speed 0 at the acceleration limit or ends like that, or the greatest speed is the limit itself.
-Before that the plans of seven joints are timed, the least of five calls each, and the slowest has to stay below `SLOWEST`.
+Before that the plans of seven joints are timed, the best of five calls each, and the largest of these has to stay below `SLOWEST`.
 Its check of an answer is asked only about rows next to `LONGEST`: it has to say yes up to exactly this time, and no to every later one.
 """
 import ctypes
@@ -38,7 +38,8 @@ BLOCK = 25
 LEAST_KNOWN = .2
 # No answer may take more, in s.
 LONGEST = 7000
-# The slowest plan of 400 groups of seven joints with a jerk limit may take so long, in s: at least five times what a cloud machine takes on one core.
+# The best of five calls for each of 400 groups of seven joints with a jerk limit may take so long at most, in s: about five times what was measured
+# (docs/progress.md), for slower and busy machines. A single slow call is only printed.
 SLOWEST = {"ordinary": .002, "at a tie": .008, "restarted": .02}
 # For each joint p0 v0 a0 pf vf af v a j, and the known motion: a row p z h k c with its direction, or without a jerk limit the levels of the speed.
 FIXED = (
@@ -944,7 +945,7 @@ def timed(planner, count=400, n=7):
     """Whether a plan of a group takes longer than it may."""
     failed = False
     for kind, most in SLOWEST.items():
-        rng, found = random.Random(f"times {kind}"), []
+        rng, found, slowest = random.Random(f"times {kind}"), [], 0
         for _ in range(count):
             if kind == "ordinary":
                 asked = [tuple(fresh(rng, rng.choice(ORDINARY[:-1]), True, i == 0)) for i in range(n)]
@@ -954,12 +955,13 @@ def timed(planner, count=400, n=7):
             for _ in range(5):
                 start = clock.perf_counter()
                 planner.plan(joints, True)
-                least = min(least, clock.perf_counter() - start)
+                took = clock.perf_counter() - start
+                least, slowest = min(least, took), max(slowest, took)
             found.append(least)
         found.sort()
         failed |= found[-1] > most
-        print(f"{'FAIL' if found[-1] > most else 'ok':5}{count} plans of {n} joints, {kind}: {sum(found) / count * 1e6:.0f} µs on average, 99 % within {found[count * 99 // 100 - 1] * 1e6:.0f}, "
-              f"the slowest {found[-1] * 1e6:.0f}, at most {most * 1e6:.0f}", flush=True)
+        print(f"{'FAIL' if found[-1] > most else 'ok':5}{count} plans of {n} joints, {kind}, the best of 5 calls each: {sum(found) / count * 1e6:.0f} µs on average, 99 % within {found[count * 99 // 100 - 1] * 1e6:.0f}, "
+              f"the largest {found[-1] * 1e6:.0f}, at most {most * 1e6:.0f}; the slowest call {slowest * 1e6:.0f}", flush=True)
     return failed
 
 
