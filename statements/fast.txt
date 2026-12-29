@@ -508,7 +508,8 @@ use pairs::filter::{ difference, product, sum };
 use pairs::once::{ by, double, fused, minus, more, opposite, plus, size, smaller };
 use pairs::pair::{ above, add, below, exactly, multiply, subtract };
 use crate::level::{ Exact, Row, Sums, View, exact, peak, view };
-use crate::one_answer::{ added, closer, guess, length, words };
+use crate::one_answer::{ added, alone, closer, exact_product, guess, length, product_of, rest_of, scaled,
+  together, words };
 use crate::one_check::{ CRUISE, FIRST, KEEPS, Limits, PAST, Root, State, Stretch, accept, bounded, ends, errors
   , faults, gap, least, missed, past, sound, stretch, stretch_to, turned };
 use crate::plain_near::joined;
@@ -520,9 +521,13 @@ const NONE: Root =
 #[inline(always)] pub fn lasting(x: &Found) -> f64
 pub fn missing(e: &Exact, q: &Row) ->(Pair, Pair)
 pub fn sharp(s: &Sums, v: &View) -> View
+  requires { specs.Seen s.now v.now }
+  ensures sees
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Sees q result }
 pub fn pulse(s: &Sums, v: &View) -> Row
 #[inline(always)] pub fn beside(s: &Sums, group: bool) -> bool
 pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6]
+  requires { specs.Seen s.now v.now }
 pub fn moved(s: &Sums, speed: f64, way: f64) -> Sums
 #[inline(always)] pub fn gain(v: &View, q: &Row, may: f64, twice: f64) -> f64
 pub const EDGE: f64 =
@@ -564,10 +569,13 @@ pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool
     { result ≡ true → specs.Answers-unbeaten specs.table start.now target.now limits.now down q.now }
 pub fn slight(off: f64) ->(f64, f64)
 pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row
-pub fn stretches(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 8]
+pub fn stretches<level l>(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 8]
+  where l >= 1, logic l
+  requires { specs.Held s.now }
 pub fn briefest(s: &Sums, row: &Row, long: f64, group: bool) -> bool
-pub fn first(s: &Sums, v: &View, at: &Stretch) -> Option<Found>
-#[inline(never)] pub fn list(s: &Sums) -> Option<Found>
+#[inline(never)] pub fn list<level l>(s: &Sums) -> Option<Found>
+  where l >= 1, logic l
+  requires { specs.Held s.now }
 #[derive(Copy, Clone, Drop)] struct Bow { u: f64, w: f64, b: f64, f: f64, cap: f64, gain: f64, way: f64, }
 #[derive(Copy, Clone, Drop)] struct Look { fast: f64, past: f64, pace: f64, hair: f64, mist: f64, haze: f64, }
 pub fn unbeaten<level l>(s: &Sums, time: f64) -> bool
@@ -606,10 +614,17 @@ use pairs::exact::Pair;
 use pairs::pair::sqrt;
 use crate::level::{ Row, Sums, View, peak, way };
 use crate::one_check::{ BOTH, CRUISE, FREE, HELD, Root, Stretch, at_both, at_free, at_held, fair, newton };
+use crate::plain_near::joined;
 use crate::twice::{ max, min };
 #[inline(always)] pub fn guess(v: &View, speed: f64, at: &Stretch) -> Root
 #[inline(always)] pub fn length(v: &View, speed: f64, root: &Root) -> f64
 #[inline(always)] pub fn added(x: Pair, y: f64) -> Pair
+#[inline(always)] pub fn together(x: Pair, y: Pair) -> Pair
+#[inline(always)] pub fn rest_of(x: Pair, y: Pair) -> Pair
+#[inline(always)] pub fn product_of(x: Pair, y: Pair) -> Pair
+#[inline(always)] pub fn exact_product(a: f64, b: f64) -> Pair
+#[inline(always)] pub fn scaled(x: Pair, y: f64) -> Pair
+#[inline(always)] pub fn alone(x: f64) -> Pair
 #[inline(always)] pub fn words(v: &View, speed: f64, root: &Root, time: Pair) -> Row
 #[inline(always)] pub fn words_of_level(v: &View, y: f64, at_gap: bool, time: Pair) -> Row
 #[inline(never)] pub fn closer(s: &Sums, v: &View, root: &Root) -> Root
@@ -2838,10 +2853,10 @@ pub mod Near
 pub from Rattle.fast.specs.Near use Alike, all-of, Answered, Anywhere, Asked, Asks-as, Before, Behind, Bend,
   Beside, Beside-by, Bow-sized, Bowed, Corner-after, Cornered, Done, Early, Falls-short, fast-at, first-by,
   forwards, Follows-any, From-ramp, gain-of, Good, last-by, Lasted, Later, Leads-by, less-by, Lasts-as, less-of
-  , Limits-hold, Look-sized, Looks, Misses-by, Modest, Moment, Narrow, needs, Outlasts, Over-corner, pace-at,
-  past-at, peak-of, Planned, Planned-raised, Ramped, Reach, Reached, Rises, Roomy, row-lasts, seen-from,
-  Share-of, Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unpeaked,
-  way-by, wider
+  , Limits-hold, Look-sized, Looks, Misses-by, Modest, Moment, Narrow, needs, Outlasts, Held-with, Over-corner
+  , Raise, pace-at, past-at, peak-of, Planned, Planned-raised, Ramped, Reach, Reached, Rises, Roomy, row-lasts
+  , seen-from, Share-of, Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched,
+  Unpeaked, way-by, wider
 
 == rattle/fast/specs/Near.antt
 from Prim.Native.Nat use ◌^◌
@@ -2929,6 +2944,13 @@ Modest q m =
   IsFinite m
   × (Q.𝟘 ≼ val m)
   × (val m ≼ (7 // 8) ⊠ (part 43 ⊠ speeds-of q))
+abbrev pub Held-with : (Ask → Float → Type 0) → level-Sums → Float → Type 0
+Held-with Errors s m =
+  (o : ℚ)
+  × (q : Ask)
+  × Sound q
+  × Holds o q s
+  × Errors q m
 abbrev pub Alike : Ask → Ask → Type 0
 Alike q r =
   (r.b ≡ q.b)
@@ -2975,6 +2997,11 @@ abbrev pub Over-corner : Ask → Float → Pair → Type 0
 Over-corner q m top =
   Normal top
   × (wider q ⊠ q.j ⊞ ((1 // 1) ⊞ part 50) ⊠ size (val m) ≼ exact top)
+abbrev pub Raise : Float → Type 0
+Raise x =
+  IsFinite x
+  × (part 42 ⊞ part 92 ≼ val x)
+  × (val x ≼ part 40)
 abbrev pub Cornered : Ask → Float → Pair → level-Sums → Type 0
 Cornered q m top t =
   (k y v : ℚ)
