@@ -265,6 +265,13 @@ class FastChecker(unittest.TestCase):
             self.assertEqual(check_fast.rest_time([(*PLAIN[:3], way, 0.0, 0.0, 1.0, 4.0, 1.0)]), time)
         # A cycle that ends as the joints can first be there is not passed over.
         self.assertEqual(whole(0.0, .01, check_fast.rest_time([PLAIN, PLAIN]))[1], 200)
+        self.assertEqual(check_fast.first_arrival(0.0, .01, 2.0), 200 * F(.01))
+        self.assertEqual(check_fast.first_arrival(0.0, .5, 2.0), 2)
+        # Four of these cycles end just before 2 s, in time for a motion that ends beside the target: nothing is asked there.
+        early = math.nextafter(.5, 0)
+        self.assertTrue(ends((*PLAIN[:3], 1.0, *PLAIN[4:]), [(2 * F(early), F(1)), (2 * F(early), F(-1))], True))
+        self.assertIsNone(check_fast.first_arrival(0.0, early, 2.0))
+        self.assertEqual(check_fast.first_arrival(2.5, 0.0, 2.0), F(5, 2))
         for jerk in (True, False, None):
             for pace in check_fast.PACES:
                 asked, least, cycle, time, waits = check_fast.resting(random.Random(7), jerk, 3, pace)

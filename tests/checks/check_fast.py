@@ -625,6 +625,13 @@ def rest_time(asked):
     return time
 
 
+def first_arrival(least, cycle, fastest):
+    """The first time that the pace allows for joints that need `fastest` from rest to rest, or None where what an answer may miss could decide about a cycle:
+    a motion that ends beside the target takes less time by a 10⁻¹¹th at most."""
+    time, sooner = whole(least, cycle, fastest)[0], whole(least, cycle, fastest * (1 - 1e-10))[0]
+    return time if not cycle or time == sooner else None
+
+
 def resting(rng, jerk, n, pace):
     """The same between states at rest, where each time from the least one on is possible: the first that is allowed there is known."""
     while True:
@@ -633,8 +640,8 @@ def resting(rng, jerk, n, pace):
         fastest = rest_time(asked)
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
         cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
-        time, _ = whole(least, cycle, fastest)
-        if time < LONGEST:
+        time = first_arrival(least, cycle, fastest)
+        if time is not None and time < LONGEST:
             return asked, least, cycle, time, None
 
 
