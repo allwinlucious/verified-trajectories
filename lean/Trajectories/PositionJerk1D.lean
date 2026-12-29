@@ -210,11 +210,12 @@ theorem Motion.scale {L : Bounds} {D v0 a0 vf af s : ℝ} {a : ℝ → ℝ}
     exact mul_le_mul_of_nonneg_left (h.jerk t ht u hu) hs.le
   · simp_rw [hv, intervalIntegral.integral_const_mul, h.displacement]
 
-/-- A convex combination of two motions with the same ends is a motion, over the combined distance. -/
-theorem Motion.mix {L : Bounds} {d1 d2 v a w f x : ℝ} {b c : ℝ → ℝ}
+/-- A convex combination of two motions from the same start to the same end acceleration is a motion, over the
+combined distance to the combined end speed. -/
+theorem Motion.mix_ends {L : Bounds} {d1 d2 v a w1 w2 f x : ℝ} {b c : ℝ → ℝ}
     (hj : 0 ≤ L.j) (x0 : 0 ≤ x) (x1 : x ≤ 1)
-    (hb : Motion L d1 v a w f T b) (hc : Motion L d2 v a w f T c) :
-    Motion L ((1-x)*d1 + x*d2) v a w f T (fun t => (1-x)*b t + x*c t) := by
+    (hb : Motion L d1 v a w1 f T b) (hc : Motion L d2 v a w2 f T c) :
+    Motion L ((1-x)*d1 + x*d2) v a ((1-x)*w1 + x*w2) f T (fun t => (1-x)*b t + x*c t) := by
   have hy : 0 ≤ 1 - x := sub_nonneg.mpr x1
   have int_mix {g i : ℝ → ℝ} {t : ℝ} (hg : IntervalIntegrable g volume 0 t)
       (hi : IntervalIntegrable i volume 0 t) :
@@ -233,7 +234,7 @@ theorem Motion.mix {L : Bounds} {d1 d2 v a w f x : ℝ} {b c : ℝ → ℝ}
     integrableOn_segment (continuousOn_const.add (continuousOn_velocity hg hT)) le_rfl hT le_rfl
   refine ⟨hT, by simp only [hb.acc_start, hc.acc_start]; ring,
     by simp only [hb.acc_end, hc.acc_end]; ring, fun s hs t ht => ?_, fun t ht => ?_, fun t ht => ?_,
-    by rw [hv T ⟨hT, le_rfl⟩, hb.vel_end, hc.vel_end]; ring, ?_⟩
+    by rw [hv T ⟨hT, le_rfl⟩, hb.vel_end, hc.vel_end], ?_⟩
   · show |(1-x)*b t + x*c t - ((1-x)*b s + x*c s)| ≤ L.j * |t - s|
     rw [show (1-x)*b t + x*c t - ((1-x)*b s + x*c s) = (1-x)*(b t - b s) + x*(c t - c s) by ring]
     refine (abs_add_le _ _).trans ?_
@@ -253,6 +254,14 @@ theorem Motion.mix {L : Bounds} {d1 d2 v a w f x : ℝ} {b c : ℝ → ℝ}
       by linarith [mul_nonneg hy (sub_nonneg.mpr b1.2), mul_nonneg x0 (sub_nonneg.mpr b2.2)]⟩
   · rw [integral_congr (fun t ht => hv t (uIcc_of_le hT ▸ ht)), int_mix (vi cb) (vi cc),
       hb.displacement, hc.displacement]
+
+/-- A convex combination of two motions with the same ends is a motion, over the combined distance. -/
+theorem Motion.mix {L : Bounds} {d1 d2 v a w f x : ℝ} {b c : ℝ → ℝ}
+    (hj : 0 ≤ L.j) (x0 : 0 ≤ x) (x1 : x ≤ 1)
+    (hb : Motion L d1 v a w f T b) (hc : Motion L d2 v a w f T c) :
+    Motion L ((1-x)*d1 + x*d2) v a w f T (fun t => (1-x)*b t + x*c t) := by
+  have m := hb.mix_ends hj x0 x1 hc
+  rwa [show (1-x)*w + x*w = w by ring] at m
 
 /-! ### Joining pieces -/
 

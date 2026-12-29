@@ -221,7 +221,7 @@ at least zero, and `v`, `a` and `j` lie in `[1e-6, 1e9)`. The answer is
 `specs.Optimal`, or a refusal, `specs.Refused`, which proves that the
 least duration is over `7000 s`.
 
-[lean/Trajectories/PositionJerk1D.lean:947-948](../lean/Trajectories/PositionJerk1D.lean#L947-L948)
+[lean/Trajectories/PositionJerk1D.lean:956-957](../lean/Trajectories/PositionJerk1D.lean#L956-L957)
 
 ```lean
 theorem fastest_isLeast (hD : 0 ≤ D) (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax) :
