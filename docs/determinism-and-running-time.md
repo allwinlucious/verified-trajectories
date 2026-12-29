@@ -216,7 +216,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/motion.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes and the count, in the contract** | 85 probes | `decode`, `times`, `plus`, one or two `at_most`, with `root` a square: exact numbers of sizes up to 20000. In a stop at most 7,396 steps, proved |
 | ramps | `src/near_motion.rt` | `search` | recursion | 1 | `hi - lo`; **93 probes, in the contract**, also where it stops without a word | 85 probes | as `motion.rt`, on enclosures: constant work. It tries the same words |
 | ramps | `src/nat.rt` | `whole` | recursion | 1 | `length m - i` | the limbs of the number, at most 36 for a difference of two binary64 numbers | two products and one sum of enclosures: constant work |
-| velocity_state | `src/check.rt` | `longest` | recursion | 1 | `hi - lo`; **at most 63 probes and the count, in the contract** (its fuel) | 62 or 63 where it runs: it halves `[0, q)` for a word `q` of a time near 1 s. It runs only where the last ramp would end past the smaller of two limits; **never with one limit, proved** (`plain`) | `decode`, `times`, one `at_most` on exact numbers of sizes up to 6000: at most 1,509 steps for each word tried, proved |
 | ramps | `src/jump.rt` | `ramp_word_counted` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
 | fast | `src/c.rt` | `fast_group_unbeaten` | loop | 1 | the range | `n` | one joint copied, for the tests |
 | fast | `src/c.rt` | `fast_judge_plain_group` | loop | 2 | the range | `n`, twice | one copy or one compare. Only the measurements call this file |
@@ -295,7 +294,10 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
 | motion | `src/plan.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | the same search on the numbers of the heap: `decode`, `times`, `at_most`. Only `plan` between moving states runs it, at most once |
-| motion | `src/axes.rt` | `plan_axes` | loop | 2 | the range, and `length axes - i` | `n` each | exact compares, one `push` |
+| motion | `src/axes.rt` | `plan_axes` | loop | 2 | `length axes - i` | `n` each | the plan of one joint; one motion written |
+| motion | `src/axes.rt` | `common` | loop | 2 | the range | `n` each | a few operations on floats |
+| motion | `src/axes.rt` | `stretched` | loop | 1 | `left` | at most 8 | one sum of floats |
+| motion | `src/stop.rt` | `kept` | loop | 1 | `left` | at most 4 | one exact comparison |
 | motion | `src/jerk.rt` | `turning` | loop | 1 | `7 - i` | 7, or up to the phase that holds the time | one phase, one compare and one difference on exact numbers |
 | motion | `src/reason.rt` | `broken` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule: compares, for some rules on exact numbers. The search for the speed limit that applies runs once, before the loop |
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
@@ -325,93 +327,21 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/several.rt` | `set_cycle` | loop | 1 | `size - i` | `n`, or up to the first joint whose time does not fit | the exact time on one motion, in two words, one copy of a joint and its motion |
 | recovery | `src/solve.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes, in the contract** | 85 probes | as `ramps` (row added later on 2026-12-24) |
 | outside | `src/back.rt` | `root` | recursion | 1 | `hi - lo`: at most `2.3·10^17`, the words from 1e-6 to the acceleration limit | at most 58 probes, not in the contract | `decode`, one square, one `at_most` on exact numbers. Only from a start outside, in a narrow speed range |
-| multi_axis | `src/solve.rt` | `all_valid` | loop | 1 | the range | `n` | float tests |
-| multi_axis | `src/solve.rt` | `longest` | loop | 1 | the range | `n` | one float compare |
-| multi_axis | `src/solve.rt` | `holds` | loop | 1 | the range | the number of caps: 4, or `n` along a line | `times`, `at_most` on exact numbers |
-| multi_axis | `src/solve.rt` | `last` | loop | 1 | `hi - lo`: `4.7·10^18`, or `2.2·10^17` along a line; **93 probes and the count, in the contract** | 84 probes, or 78 | `pick`, one `holds` |
-| multi_axis | `src/solve.rt` | `first` | loop | 1 | `hi - lo`: `4.7·10^18`; **93 probes and the count, in the contract** | 84 probes | `decode`, `times`, `at_most` on sizes up to 20000 |
-| multi_axis | `src/solve.rt` | `path` | loop | 1 | the range | `n` | float guesses, three exact operations, one `push` |
-| multi_axis | `src/solve.rt` | `still` | loop | 1 | the range | `n` | one `push` |
-| multi_axis | `src/solve.rt` | `straight` | loop | 1 | the range | `n` | one `last` search over 4 caps |
-| multi_axis | `src/solve.rt` | `together` | loop | 2 | the range, and `length joints - i` | `n` each | the fastest motion of a joint; then up to three `first` searches and one `last` |
-| position_jerk_general | `src/guess.rt` | `near` | loop | 1 | the range | 80 | float |
-| position_jerk_general | `src/guess.rt` | `refine` | loop | 1 | the range | 60 | double-double float |
-| position_jerk_general | `src/solve.rt` | `find` | recursion | 1 | `hi - lo`: `4.8·10^18` | 85 probes | `decode`, `times`, `sub`, and compares with squares, sizes up to `10^8` |
-| position_jerk_general | `src/solve.rt` | `find_time` | recursion | 1 | `hi - lo` | 85 probes | one `arrive`: straight-line exact arithmetic, not counted |
-| position_jerk_general | `src/near_solve.rt` | `find` | recursion | 1 | `hi - lo` | 85 probes | the same on enclosures: constant work |
-| position_jerk_general | `src/near_solve.rt` | `find_time` | recursion | 1 | `hi - lo` | 85 probes | the same on enclosures: constant work |
-| position_jerk_directional | `src/check.rt` | `place` | loop | 1 | the range | 8 | one `jumps_from`: straight-line exact arithmetic, not counted |
-| position_jerk_directional | `src/timing.rt` | `main` | loop | 9 | the lines read, the cases, the runs | as many as asked for | a program that measures times, not a part of the library |
-| position_jerk_directional | `src/guess.rt` | `time` | loop | 1 | the range | 62 | one test in f64, straight-line |
-| position_jerk_directional | `src/solve.rt` | `find` | recursion | 1 | `hi - lo`: `4.8·10^18` | 85 probes | `decode`, `times`, `sub`, and compares with squares, sizes up to `10^8` |
-| position_jerk_directional | `src/solve.rt` | `find_time` | recursion | 1 | `hi - lo` | 85 probes | one `arrive`: straight-line exact arithmetic, not counted |
-| brake | `src/guess.rt` | `careful` | loop | 2 | the ranges | 16 and 4 | float |
-| brake | `src/nat.rt` | `add_mul` | recursion | 1 | `length x + length y` | the longer length, plus 1 (**proved**, `steps`); **not a jump**: one frame per word | one multiply-add, one `push` |
-| brake | `src/nat.rt` | `mul` | recursion | 1 | `length x` | the same (`steps`, `least`: with the sums at most `1 + a (a + b + 2)`, **proved**); not a jump | one `add_mul` over `y` and the partial product |
-| brake | `src/nat.rt` | `le` | recursion | 1 | `length x + length y` | the longer length, plus 1 (**proved**, `steps`) | one compare |
-| brake | `src/nat.rt` | `shift` | recursion | 1 | `k` | `k / 32 + 1`, and the `add_mul` inside it: `length x + k / 32 + 2` steps in all (**proved**, `steps`); not a jump; `k` is the size of the other operand of a sum | one `push` |
-| position | `src/nat.rt` | `add_mul` | recursion | 1 | as in `brake` | as in `brake` | the same text |
-| position | `src/nat.rt` | `mul` | recursion | 1 | as in `brake` | as in `brake` | the same text |
-| position | `src/nat.rt` | `le` | recursion | 1 | as in `brake` | as in `brake` | the same text |
-| position | `src/nat.rt` | `shift` | recursion | 1 | as in `brake` | as in `brake` | the same text |
-| position_jerk | `src/exact.rt` | `add_mul` | recursion | 1 | as in `brake` | as in `brake` | the same text, without the counter and its clauses |
-| position_jerk | `src/exact.rt` | `mul` | recursion | 1 | as in `brake` | as in `brake` | the same text, without the counter and its clauses |
-| position_jerk | `src/exact.rt` | `le` | recursion | 1 | as in `brake` | as in `brake` | the same text, without the counter and its clauses |
-| position_jerk | `src/exact.rt` | `shift` | recursion | 1 | as in `brake` | as in `brake` | the same text, without the counter and its clauses |
-| fixed_duration_general | `src/check.rt` | `lower` | recursion | 1 | halvings left | 429 together with `halve`, or with `halve_middle` | one compare |
-| fixed_duration_general | `src/check.rt` | `lower_seen` | recursion | 1 | halvings left | as `lower`, which runs only if this one does not tell | one compare of enclosures: constant work |
-| fixed_duration_general | `src/check.rt` | `skip` | recursion | 1 | `n`: 429 | 429 | one subtraction of words |
-| fixed_duration_general | `src/guess.rt` | `halvings` | loop | 1 | the range | 429 | about 60 float operations |
-| fixed_duration_general | `src/check.rt` | `halve` | recursion | 1 | halvings left | 429 together with `lower` | a whole solve of one joint in a given duration |
-| fixed_duration_general | `src/check.rt` | `halve_middle` | recursion | 1 | halvings left | 429 together with `lower`, and never beside `halve` | a whole solve of the middle |
-| fixed_duration_general | `src/directional.rt` | `descend` | recursion | 1 | eight times the halvings left, and the halvings at a time | 6 steps of 64 halvings, 7 of 8 and 7 of one, and one more that ends each kind: 23 | one question to the exact table of both directions |
-| durations | `src/guess.rt` | `slowest` | loop | 1 | the range | `n`, or up to the first joint with a jerk limit in position control | float |
-| durations | `src/step.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
-| durations | `src/step.rt` | `step` | loop | 1 | `length joints - i` | `n` | one step of one joint |
-| durations | `src/step.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` at most |
-| durations | `src/grid.rt` | `over` | recursion | 1 | `left`: 33 | 33 | one exact compare |
-| durations | `src/plan.rt` | `search` | recursion | 1 | `remaining`: `16 n` | `16 n + 1` durations asked, in the contract | one `step` of `durations::step`, one `over` |
-| fixed_duration_state | `src/solve.rt` | `level` | recursion | 1 | `left`: 63 | 63; at most 3 if the guess is the answer and above `1e-67` | one `pick` and one test on enclosures: constant work; one exact test where that does not tell |
-| fixed_duration_state | `src/solve.rt` | `slope` | recursion | 1 | `left`: 63 | 63; at most 3 if the guess is the answer and above `1e-67` | one `pick` and one test on enclosures: constant work; one exact test where that does not tell |
-| fixed_duration_state | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63; at most 3 if the guess is the answer and above `1e-67` | one `pick` and one test on enclosures: constant work; one exact test where that does not tell |
-| moving_axes_general | `src/solve.rt` | `all_valid` | loop | 1 | the range | `n` | exact compares |
-| moving_axes_general | `src/solve.rt` | `rows` | loop | 1 | `length joints - i` | `n` | a whole solve of one joint in a given duration |
-| moving_axes_general | `src/solve.rt` | `narrow` | recursion | 1 | `tries`: 12 | 12 | one exact test, no solve; then one `release` |
-| moving_axes_general | `src/solve.rt` | `release` | recursion | 1 | `left`: 63 | 63 | one exact test, no solve |
-| moving_axes_general | `src/solve.rt` | `common` | recursion | 1 | `remaining`: `16 n` | `16 n` | `n` solves, one `narrow` search |
-| moving_axes_general | `src/solve.rt` | `needed` | loop | 1 | `length joints - i` | `n` | one `tighten` |
-| moving_axes_general | `src/sided.rt` | `all_accepted` | loop | 1 | the range | `n` | exact compares |
-| moving_axes_general | `src/sided.rt` | `all_even` | loop | 1 | the range | `n` | four compares of words |
-| moving_axes_general | `src/sided.rt` | `plains` | loop | 1 | the range | `n` | one copy |
-| moving_axes_general | `src/sided.rt` | `reach` | recursion | 1 | `left`: 63 | 63 | one question to the exact table and its way, no solve |
-| moving_axes_general | `src/sided.rt` | `first` | loop | 1 | `length joints - i` | `n` | for a joint with equal limits a solve and one `narrow` search, else two questions to the exact table and one `reach` |
-| moving_axes_general | `src/sided.rt` | `answers` | loop | 1 | `length joints - i` | `n` | a whole solve of one joint with a limit for each direction |
-| moving_axes_general | `src/sided.rt` | `search` | recursion | 1 | `last + 1 - t`: the binary64 numbers up to 7000 s | no bound is proved below that | one `first` |
 | shared_motion | `src/quick.rt` | `walk` | loop | 1 | the phases left | 9 | one phase on pairs of floats: constant work, no allocation; run at most four times in a call, for two rows and two passes |
 | shared_motion | `src/quick.rt` | `through` | loop | 1 | the phases left | 3 | the same over a whole level; run at most twice in a call |
 | shared_motion | `src/sample.rt` | `fills` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one compare and one difference on exact numbers, in buffers that it is lent |
 | shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
 | shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 9, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
-| group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |
-| group_motion | `src/group.rt` | `motions` | loop | 1 | the joints left | `n` | one motion written, no search |
-| group_motion | `src/quick.rt` | `quick` | loop | 1 | the joints left | `n`, or up to the first joint that the planner does not take | a few compares |
+| group_motion | `src/group.rt` | `refused` | loop | 1 | the joints left | `n`, or up to the first joint that the group cannot have | exact comparisons |
+| group_motion | `src/group.rt` | `floor` | loop | 1 | the joints left | `n` | for a joint at one rate, one exact quotient rounded up, a search of 88 probes |
+| group_motion | `src/group.rt` | `together` | loop | 2 | the joints left | `n` each | one copy; one motion written |
 | group_motion | `src/quick.rt` | `turned` | loop | 1 | `left` | at most 4 | one motion written and checked |
 | group_motion | `src/quick.rt` | `solved` | loop | 3 | `again`, and the joints left | at most 2, with up to `n` in all in each | one plan of the group, in floats |
-| group_motion | `src/quick.rt` | `tried` | loop | 1 | the joints left | `n` | three places filled |
-| group_motion | `src/quick.rt` | `alone` | loop | 1 | the joints left | `n` | one place filled |
+| group_motion | `src/quick.rt` | `tried` | loop | 2 | the joints left | `n` each | three places filled; one sum of floats |
 | group_motion | `src/quick.rt` | `kind_of` | loop | 1 | the joints left | `n` | one compare |
-| group_motion | `src/quick.rt` | `written` | loop | 1 | the joints left | `n` | one motion written |
-| group_motion | `src/quick.rt` | `lasting` | loop | 1 | the joints left | `n` | two divisions, in floats |
-| group_motion | `src/quick.rt` | `when` | loop | 3 | the joints left | at most `2 n` | three divisions, in floats |
-| group_motion | `src/quick.rt` | `plan` | loop | 4 | the joints left, and `left` | at most 3 rounds of `2 n`, after one of `n` | one plan of the group, in floats; a second one where the largest limit stands in for a missing one |
+| group_motion | `src/quick.rt` | `when` | loop | 1 | the joints left | `n` | three divisions, in floats |
+| group_motion | `src/quick.rt` | `plan` | loop | 5 | the joints left, and `left` | at most 3 rounds of `2 n`, after one of `n` and before one of `n` | one plan of the group, in floats; a second one where the largest limit stands in for a missing one |
 | group_motion | `src/quick.rt` | `unit_of` | loop | 1 | the joints left | `n`, or up to the first joint that is not tiny | a few operations on floats |
-| group_motion | `src/raise.rt` | `too_late` | recursion | 1 | `remaining`: `16 n`; the binary64 numbers up to 7000 s if limits differ by direction in position control with a jerk limit | `16 n + 1` rounds, or up to the first time that is too late to count | one exact compare, one common time asked of up to `n` joints, and with a control cycle one `next` |
-| group_motion | `src/raise.rt` | `lifted_all` | loop | 1 | the joints left | `n` | one copy with raised limits |
-| group_motion | `src/raise.rt` | `some_starts` | loop | 1 | the joints left | `n` | one test |
-| group_motion | `src/raise.rt` | `some_goes` | loop | 1 | the joints left | `n` | one test |
-| group_motion | `src/raise.rt` | `some_able` | loop | 1 | the joints left | `n`, or up to the first joint that can take part in a raise | one `able` |
-| group_motion | `src/wide.rt` | `narrow` | loop | 1 | the joints left | `n`, or up to the first joint that might pass a number for a missing limit | exact comparisons, no search |
-| group_motion | `src/wide.rt` | `kept` | loop | 1 | the joints left | `n` | exact comparisons, one `push` |
 | group_motion | `src/steady.rt` | `dates` | loop | 1 | the joints left | `n`, or up to the first joint that does not fit | for a joint that goes on as it is, one exact quotient rounded up, a search of 88 probes; for any other one test |
 | group_motion | `src/line.rt` | `second` | loop | 1 | the joints left | `n` | one test |
 | group_motion | `src/line.rt` | `inputs` | loop | 1 | the joints left | `n` | one copy |
@@ -423,6 +353,8 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/line.rt` | `uneven` | loop | 1 | the joints left | `n`, or up to the first joint on the line whose limits differ by direction | one test |
 | group_motion | `src/line.rt` | `after` | loop | 1 | the joints left | `n` | one copy |
 | group_motion | `src/line.rt` | `woven` | loop | 1 | the joints left | `n` | one copy |
+| group_motion | `src/line.rt` | `apart` | loop | 1 | the joints left | `n`, or up to the first joint on the line that starts at another time | two compares |
+| group_motion | `src/line.rt` | `behind` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `each_alone` | loop | 1 | the joints left | `n` | `plan` for one joint |
 | joint_modes | `src/joints.rt` | `all_fit` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `members` | loop | 1 | the joints left | `n` | one copy |
@@ -430,8 +362,10 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_modes | `src/joints.rt` | `place` | loop | 1 | the joints left | `n` | one test |
 | joint_modes | `src/joints.rt` | `own_motions` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `shared_motions` | loop | 1 | the joints left | `n` | one copy |
-| joint_modes | `src/joints.rt` | `deal` | loop | 1 | the joints left | `n` | one copy |
+| joint_modes | `src/joints.rt` | `deal` | loop | 1 | the joints left | `n` | one copy, or `plan` for a joint beside the group |
 | joint_modes | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
+| joint_modes | `src/joints.rt` | `waiting` | loop | 1 | the joints left | `n` | one copy |
+| joint_modes | `src/joints.rt` | `no_waits` | loop | 1 | `n - i` | `n` | one `push` |
 | joint_modes | `src/settle.rt` | `one_moving` | loop | 1 | the joints left | `n`, or up to the first joint that arrives moving | compares of one joint |
 | joint_modes | `src/settle.rt` | `settle` | loop | 1 | `length joints - i` | `n` | one test, one copy of a joint |
 | joint_modes | `src/timing.rt` | `apart` | loop | 1 | `length joints - i` | `n`, or up to the first joint without a motion | `plan_joints` for a group of one, or one copy of a motion |
@@ -439,26 +373,15 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/slices.rt` | `group_stays` | loop | 1 | `length joints - i` | `n`, or up to the first joint of the group that changed | compares of one joint |
 | joint_loop | `src/slices.rt` | `first_leaves` | loop | 2 | `n - i`, and `n - k` inside it | `n`, and `n` in each pass: `n²` pairs | one `leaves`: two motion lengths and about 25 exact operations for a joint that ends with an acceleration, else a compare |
 | joint_loop | `src/slices.rt` | `calculate` | loop | 2 | `length joints - i` | `n` | one copy of a joint, or of a motion |
-| durations | `src/late.rt` | `every` | loop | 1 | the joints left | `n` | one test |
-| durations | `src/late.rt` | `all` | loop | 1 | `length ls - i` | `n`, or up to the first joint without a motion at that time | one `step` of `durations::step` for one joint, and the duration that the time leaves it, on exact numbers |
-| durations | `src/late.rt` | `settled` | loop | 1 | `length ls - i` | `n` | one `needed` of `durations::step` for one joint |
-| durations | `src/late.rt` | `search` | recursion | 1 | the words up to that of 7000 s: each round asks for a later time | no better bound in the contract. Each round passes one place where a joint is blocked, of which `durations` counts at most 16 for a joint; that this carries over is not proved | one `all` |
 | outside_joints | `src/joints.rt` | `one_strays` | loop | 1 | the joints left | `n` | one `check` |
 | outside_joints | `src/joints.rt` | `all_ready` | loop | 1 | the joints left | `n` | one way back of `outside`, for a joint outside |
-| outside_joints | `src/joints.rt` | `late` | loop | 1 | the joints left | `n` | one test |
 | outside_joints | `src/joints.rt` | `joined` | loop | 1 | the joints left | `n` | one copy |
 | outside_joints | `src/joints.rt` | `unled` | loop | 1 | the motions left | `n` | one copy |
 | outside_joints | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
+| outside_joints | `src/joints.rt` | `lasting` | loop | 1 | the range | `n` | one sum of floats |
 | outside_joints | `src/line.rt` | `first_out` | loop | 1 | `length members - i` | `n`, or up to the first joint on the line that starts outside | one `check` |
 | outside_joints | `src/line.rt` | `pick` | loop | 1 | `length members - i` | the same, for one that can lead | one `check` |
 | outside_joints | `src/line.rt` | `tell` | loop | 1 | `4 - c` | 4, or up to the first number that puts all on the line | one `stray` of `group_motion` |
-| outside_joints | `src/meet.rt` | `delayed` | loop | 1 | `length inputs - i` | `n` | one test |
-| outside_joints | `src/meet.rt` | `lates` | loop | 1 | `length asked - i` | `n` | one copy |
-| outside_joints | `src/meet.rt` | `kept` | loop | 1 | `length inputs - i` | `n` | one test of the numbers that stand for a limit |
-| outside_joints | `src/meet.rt` | `written` | loop | 1 | `length inputs - i` | `n` | one motion written |
-| outside_joints | `src/together.rt` | `led` | loop | 1 | `length joints - i` | `n` | one copy |
-| outside_joints | `src/together.rt` | `split_off` | loop | 1 | `length members - i` | `n`, or up to the first joint on the line that begins at another time | one comparison |
-| outside_joints | `src/together.rt` | `behind` | loop | 1 | `length members - i` | `n` | one copy |
 | outside_joints | `src/span.rt` | `check` | loop | 1 | `length motions - i` | `n`, or up to the first motion without a duration | one `duration` |
 | outside_joints | `src/span.rt` | `latest` | loop | 1 | `length motions - i` | `n` | one exact comparison of two durations, on numbers of the heap |
 | outside_joints | `src/span.rt` | `earliest` | loop | 1 | `length motions - i` | `n` | the same |

@@ -7,7 +7,7 @@
 #     examples/run.sh rail --check          only the checks (any option of shared/run.py works here)
 #     examples/run.sh --solve               ask the verified binaries again and record their answers for the demos
 # For --solve, BIN is where the rattle service finds the binaries and PROJECT is the Docker project that holds
-# Rattle's build cache, as in tools/readme_figures.sh.
+# Rattle's build cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { sed -n '2,10p' "$0"; exit 1; }
