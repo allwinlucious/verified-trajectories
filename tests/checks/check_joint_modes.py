@@ -415,9 +415,8 @@ def shorter(members, pace, before=None, cycles=None, begins=None):
 def sure(asked, last):
     """The time before which no motion may end, for a group that lasts `last`: that one, or where the planner in floating point answers, less by its
     tolerance of 2⁻³⁸ of the time and 2⁻⁴⁰ s."""
-    even = lambda low, high: not low or low == -high
     still = lambda j: 0 in ((j.a_max, j.v_max) if j.j_max == math.inf else (j.a_max, j.v_max, j.j_max))
-    quick = all(j.control == "position" and even(j.v_min, j.v_max) and even(j.a_min, j.a_max) and not still(j) and min(j.a_max, j.j_max) < math.inf for j in asked)
+    quick = any(not still(j) and (j.j_max < math.inf or j.control == "position" and j.a_max < math.inf) for j in asked)
     return max(float((Fraction(last) - Fraction(1, 2**40)) / (1 + Fraction(1, 2**38))), 0.0) if quick else last
 
 

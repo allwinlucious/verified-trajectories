@@ -169,12 +169,9 @@ class States(unittest.TestCase):
         joints = [Joint((0, 1, 0), (0, 1, 0), 1, 1, 1)] * 2
         self.assertTrue(4*(1 - 2**-38) - 2**-39 < checker.sure(joints, 4.0) < 4*(1 - 2**-38))
         self.assertEqual(checker.sure(joints, 0.0), 0.0)
-        # The exact solvers answer the others: limits per direction, by velocity.
-        for others in ([joints[0], joints[0]._replace(v_min=-2.0)], [joints[0], joints[0]._replace(control="velocity")]):
-            self.assertEqual(checker.sure(others, 4.0), 4.0)
-        # But not of many joints and of both kinds.
-        for others in (joints * 9, [joints[0], joints[0]._replace(j_max=math.inf)]):
+        for others in (joints * 9, [joints[0], joints[0]._replace(j_max=math.inf)], [joints[0]._replace(control="velocity")]):
             self.assertLess(checker.sure(others, 4.0), 4.0)
+        # One rate, or nothing that can change.
         for others in (dict(v_max=0), dict(a_max=0), dict(j_max=0), dict(a_max=math.inf, j_max=math.inf)):
             self.assertEqual(checker.sure([joints[0]._replace(**others)] * 2, 4.0), 4.0)
         # Lower limits that say the same as the upper ones change nothing.

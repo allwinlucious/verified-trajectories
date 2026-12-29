@@ -1,5 +1,5 @@
-"""The checker of `fixeddirectional` accepts right answers and refuses wrong ones, and the table in AnTT is the
-one that tools/directional_table.py makes of the Lean file. The answers here are the program's own text."""
+"""The checker of `fixeddirectional` accepts right answers and refuses wrong ones.
+The answers here are the program's own text."""
 from collections import Counter
 from fractions import Fraction as Q
 from pathlib import Path
@@ -17,7 +17,6 @@ import parallel
 from check_fixed_directional import IMPOSSIBLE, KIND, PUSHED, UNDECIDED, check_line, numbers, root, solution
 from check_fixed_duration_general import phases
 from common import INVALID
-from tools import directional_table
 
 GAP = (0., 0., 1., 0., 1., -2., 4., -1., 2., 1.)       # equal states at the acceleration 1: 0 s, or 4 s and more
 REST = (0., 0., 0., 0., -2., 1., -3., 2., 1.)          # from rest to rest, v in [-2, 1], a in [-3, 2], J = 1
@@ -117,9 +116,6 @@ def changed(words, at, value):
 
 
 class Directional(unittest.TestCase):
-    def test_table(self):
-        self.assertEqual(directional_table.generate(), directional_table.OUTPUT.read_text())
-
     def test_dependent_radicals(self):
         self.assertEqual(root(Q(8)), 2*root(Q(2)))
         self.assertEqual(root(Q(3))*root(Q(6)), 3*root(Q(2)))

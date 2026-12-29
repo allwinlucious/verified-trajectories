@@ -1,5 +1,5 @@
 == depends on
-group_motion motion multi_axis pairs ramps shared_motion
+fast group_motion motion pairs ramps shared_motion
 
 == rattle/joint_modes/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -7,9 +7,9 @@ rattle_library(
 name = "joint_modes",
 visibility = ["//visibility:public"],
 deps = [
+"//fast",
 "//group_motion",
 "//motion",
-"//multi_axis",
 "//pairs",
 "//ramps",
 "//shared_motion",
@@ -105,8 +105,7 @@ ghost { from Rattle.joint_modes.specs.Jerk use Jerked };
 #![dialect(Rattle)]
 use crate::motion::{ Motion, rate, span };
 use group_motion::group::Pace;
-use group_motion::line::{ self, Member };
-use group_motion::raise::arrange;
+use group_motion::line::{ self, Member, arrange };
 use motion::axes::{ Axis, plan_axes };
 use motion::extended::extended;
 use motion::input::{ Control, Error as Refusal, Input };
@@ -116,6 +115,8 @@ use motion::sides::{ sided, speed_low };
 ghost { from native.List use get_elem? as item_at };
 use ramps::input::finite;
 use shared_motion::sample::Shared;
+use fast::waiting::{ NONE, at_once };
+use pairs::exact::Pair;
 use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
 #[derive(Copy, Clone, Drop)] pub enum Mode { Time, IfNecessary, Line, Independent, Off, }
 #[derive(Copy, Clone, Drop)] pub struct Joint { pub mode: Mode, pub input: Input, }
@@ -139,13 +140,6 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   requires { (m : _)
   × (item_at (specs.crowd joints.now) k ≡ Some m) }
   ensures { specs.Place joints.now k result }
-#[total] pub fn each_alone<level l>(joints: &[Joint]) -> Result<Vec<Motion>, Fault>
-  where l >= 1, logic l
-  ensures { specs.EachAlone joints.now result }
-#[total] pub fn deal(joints: &[Joint], own: &[Motion], moved: &[Motion]) -> Vec<Motion>
-  requires { length own.now ≡ length joints.now }
-  requires all { length moved.now ≡ length (specs.members joints.now) }
-  ensures { result ≡ specs.dealt joints.now own.now moved.now }
 #[total] pub fn shared_motions(all: &[Shared]) -> Vec<Motion>
   ensures { result ≡ specs.shares all.now }
 #[total] pub fn drifts(joint: &Joint) -> bool
@@ -165,9 +159,12 @@ use ramps::nat::{ D, at_most, constant, decode, minus, plus, sub, times };
   ensures { result ≡ specs.no-group free e }
 #[total] pub fn free(pace: Pace) -> bool
   ensures { result ≡ specs.free pace }
-#[total] pub fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
+#[total] pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
+  requires { length waits.now ≡ length joints.now }
   ensures { specs.Moved joints.now pace result }
+#[total] pub fn no_waits(n: usize) -> Vec<Pair>
+  ensures { length result ≡ n }
 #[total] pub fn plan_joints_at<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   ensures planned { specs.Planned joints.now pace result }
@@ -232,8 +229,8 @@ ghost
   { from Rattle.joint_modes.specs.Timing use Apart, Each, Each-bounded as Each_bounded, Each-kept as Each_kept,
   Timed, Timely, Unspread, pace-of as pace_of, single }
   ;
-use crate::joints::{ Error, Fault, Joint, Mode, first_leaves, free, grouped, motions, plan_joints_at, stands,
-  zero };
+use crate::joints::{ Error, Fault, Joint, Mode, first_leaves, free, grouped, motions, no_waits, plan_joints_at
+  , stands, zero };
 use crate::motion::Motion;
 use group_motion::group::Pace;
 use motion::input::Input;
