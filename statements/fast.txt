@@ -51,6 +51,7 @@ whole_program = True,
 use std::mem::MaybeUninit;
 use pairs::exact::two_sum;
 use pairs::pair::{ add, exactly };
+use pairs::exact::Pair;
 use crate::group_all;
 use crate::group_check::Move;
 use crate::level::Row;
@@ -92,11 +93,11 @@ pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_raised_group(joints: &[Joint], out: &mut [Move], tries: &mut u32)
   -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_paced_group(joints: &[Joint], out: &mut [Move], least: f64, cycle:
-  f64, cycles: &mut f64) -> u32
+  f64, cycles: &mut f64, tries: &mut u32) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_paced_plain_group(joints: &[Joint], out: &mut [Ramps], least: f64,
-  cycle: f64, cycles: &mut f64) -> u32
+  cycle: f64, cycles: &mut f64, tries: &mut u32) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &mut [Ramps
-  ], least: f64, cycle: f64, cycles: &mut f64) -> u32
+  ], waits: &[f64], least: f64, cycle: f64, cycles: &mut f64, tries: &mut u32) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_unbeaten(input: &Request, time: f64) -> u32
 
 == rattle/fast/src/group.rt
@@ -159,7 +160,7 @@ pub fn judge_joint(joint: &Joint, own: &Move, q: &Move) -> u32
 use pairs::exact::Pair;
 use crate::group::{ EMPTY, Known, certify, join, judge_joint, known, own_time };
 use crate::group_check::{ Move, NO_ROW, fair };
-use crate::search::{ Pace, SOON };
+use crate::search::{ Pace, SOON, sooner, surely };
 use crate::waiting;
 use crate::plain::{ Joint, MOST, next_to };
 use crate::raise::saves;
@@ -168,8 +169,16 @@ use crate::why;
 pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Move], cycles: &mut f64
   ) -> u32
   where l >= 1, logic l
-pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64) -> u32
+  ensures answers
+    { result ≡ 0 → specs.Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+  ensures declines { result ≢ 0 → specs.Declines result }
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64, tries: &mut u32)
+  -> u32
   where l >= 1, logic l
+  ensures answers
+    { result ≡ 0 → specs.Group-Answers-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now
+  out.new cycles.new }
+  ensures declines { result ≢ 0 → specs.Declines result }
 pub fn plan_group<level l>(joints: &[Joint], out: &mut [Move]) -> u32
   where l >= 1, logic l
   ensures answers { result ≡ 0 → specs.Group-Answers specs.table joints.now out.new }
@@ -452,7 +461,9 @@ use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
-use crate::search::{ Comes, Pace, search };
+use crate::raise::{ raised, saves };
+use crate::raise_all::under_way;
+use crate::search::{ Comes, Pace, search, sooner };
 use crate::waiting::timed;
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub enum Either { Jerk(Move), Plain(Turn), }
@@ -472,22 +483,33 @@ impl Comes for Near {
   fn never(&self, time: f64) -> bool
   fn next(&self, time: f64, list: &Lists) ->(f64, bool)
 }
-#[inline(never)] pub fn plan(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut
-  f64) -> u32
-#[inline(never)] pub fn plan_many(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], out: &mut [
-  Either], cycles: &mut f64) -> u32
+#[inline(never)] pub fn plan<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles
+  : &mut f64, tries: &mut u32) -> u32
+  where l >= 1, logic l
+  ensures answers
+    { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+  ensures declines { result ≢ 0 → specs.Declines result }
+#[inline(never)] pub fn plan_many<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near],
+  other: &mut [Either], out: &mut [Either], cycles: &mut f64, tries: &mut u32,) -> u32
+  where l >= 1, logic l
+  ensures answers
+    { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+  ensures declines { result ≢ 0 → specs.Declines result }
 pub fn jerky(x: &Either) -> Move
 pub fn turning(x: &Either) -> Turn
 
 == rattle/fast/src/near.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_prod, two_sum };
-use pairs::pair::{ add, exactly, multiply, subtract };
+use pairs::filter::{ difference, product, sum };
+use pairs::once::{ by, double, fused, minus, more, opposite, plus, size, smaller };
+use pairs::pair::{ above, add, below, exactly, multiply, subtract };
 use crate::level::{ Exact, Row, Sums, View, exact, peak, view };
 use crate::one_answer::{ added, closer, guess, length, words };
-use crate::one_check::{ CRUISE, KEEPS, Root, Stretch, errors, faults, gap, closely, least, missed, past,
-  roughly, stretch, stretch_to, turned, PAST };
-use crate::twice::{ max, min, times };
+use crate::one_check::{ CRUISE, FIRST, KEEPS, Limits, PAST, Root, State, Stretch, accept, bounded, ends, errors
+  , faults, gap, least, missed, past, sound, stretch, stretch_to, turned };
+use crate::plain_near::joined;
+use crate::twice::{ max, min, scale, sqr, times };
 #[derive(Copy, Clone, Drop)] pub struct Found { pub v: View, pub row: Row, pub time: Pair, pub root: Root, }
 const NONE: Root =
   Root { kind: 4, x: 0.0 };
@@ -506,30 +528,66 @@ pub const CORNERS: [(f64, f64); 4] =
   [(1.0, 1.0),(1.0, - 1.0),(- 1.0, 1.0),(- 1.0, - 1.0)];
 pub fn held(s: &Sums, by: f64) -> f64
 #[inline(always)] pub fn fastest(s: &Sums, v: View, at: &Stretch) -> Option<Found>
-#[inline(always)] pub fn right(s: &Sums, x: &Found) -> bool
+#[inline(always)] pub fn summed(q: &Row) -> Pair
+  requires { specs.Bounded q.now }
+  ensures summed { specs.Within 300 result }
+#[inline(always)] pub fn span<level l>(s: &Sums, v: &View, time: Pair) -> f64
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now
+  × specs.Within 300 time }
+  ensures time
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Time-of q v.now time
+  result }
+#[inline(always)] pub fn right<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> bool
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now
+  × specs.Within 300 time }
+  ensures right
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Good o q
+  v.now row.now }
+  ensures follows
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now →
+  specs.Follows-any o q v.now time row.now }
+pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> bool
+  where l >= 1, logic l
+  ensures lands { result ≡ true → specs.Answers-land specs.table start.now target.now limits.now down q.now }
+  ensures unbeaten
+    { result ≡ true → specs.Answers-unbeaten specs.table start.now target.now limits.now down q.now }
 pub fn slight(off: f64) ->(f64, f64)
 pub fn polish(e: &Exact, v: &View, row: &Row, whole: bool) -> Row
 pub fn stretches(s: &Sums, v: &View, group: bool) -> [Option<Stretch>; 8]
 pub fn briefest(s: &Sums, row: &Row, long: f64, group: bool) -> bool
 pub fn first(s: &Sums, v: &View, at: &Stretch) -> Option<Found>
 #[inline(never)] pub fn list(s: &Sums) -> Option<Found>
-pub fn unbeaten(s: &Sums, time: f64) -> bool
+#[derive(Copy, Clone, Drop)] struct Bow { u: f64, w: f64, b: f64, f: f64, cap: f64, gain: f64, way: f64, }
+#[derive(Copy, Clone, Drop)] struct Look { fast: f64, past: f64, pace: f64, hair: f64, mist: f64, haze: f64, }
+pub fn unbeaten<level l>(s: &Sums, time: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Held s.now }
+  ensures unbeaten
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Unbeaten-by q time }
 
 == rattle/fast/src/one.rt
 #![dialect(Rust)]
-use pairs::exact::Pair;
-use pairs::pair::exactly;
-use crate::level::{ Row, View, view };
-use crate::one_answer::{ added, closer, guess, length, words };
-use crate::one_check::{ Limits, Root, State, Stretch, accept, ends, errors, faults, least, stretch };
-use crate::near::{ Found, fastest, lasting, list, right };
+use pairs::once::smaller;
+use crate::level::{ Row, Sums, view };
+use crate::near::{ Found, fastest, list, right, span, summed, unbeaten };
+use crate::one_answer::{ guess, length };
+use crate::one_check::{ LASTS, Limits, State, accept, bounded, faults, onward, stretch, turned };
+use crate::plain::Joint;
+use crate::raise;
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub struct Plan { pub down: bool, pub back: bool, pub row: Row, pub time: f64, pub
-  whole: f64, pub near: bool, pub jerk: f64, }
-#[inline(always)] pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
-pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
-pub fn lifted(l: &Limits) -> Limits
-pub fn contained(start: &State, l: &Limits) -> bool
+  near: bool, pub jerk: f64, }
+#[inline(always)] pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
+  where l >= 1, logic l
+  ensures planned { (p : _) → result ≡ Ok p → specs.Planned start.now target.now limits.now p }
+  ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan,
+  u32>
+  where l >= 1, logic l
+  ensures planned { (p : _) → result ≡ Ok p → specs.Planned-raised start.now target.now limits.now p }
+  ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> u32
 
 == rattle/fast/src/one_answer.rt
@@ -684,6 +742,8 @@ pub const KEEPS: u32 =
   × (joins ≡ true)
   × (lands ≡ true)
   × (keeps ≡ true) }
+#[inline(always)] pub fn bounded(q: &Row) -> bool
+  ensures bounded { result ≡ true → specs.Bounded q.now }
 #[derive(Copy, Clone, Drop)] pub struct Terms { pub t0: f64, pub t1: f64, pub t2: f64, pub t3: f64, pub t4: f64
   , pub t5: f64, pub t6: f64, pub t7: f64, pub t8: f64, }
 #[inline(never)] pub fn brief(q: &Row, v: &View, jerk: f64) -> bool
@@ -707,11 +767,6 @@ pub const KEEPS: u32 =
   specs.Strays q v.now row.now whole result }
 #[inline(always)] pub fn turned(back: bool, q: &Row) -> Row
   ensures turned { result ≡ specs.back-row back q.now }
-pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, root: &Root, q: &Row) -> bool
-  where l >= 1, logic l
-  ensures lands { result ≡ true → specs.Answers-land specs.table start.now target.now limits.now down q.now }
-  ensures unbeaten
-    { result ≡ true → specs.Answers-unbeaten specs.table start.now target.now limits.now down q.now }
 
 == rattle/fast/src/plain.rt
 #![dialect(Rust)]
@@ -822,14 +877,22 @@ use crate::plain_check::{ Plain, accept };
 use crate::plain_joint::{ Turn, blocked, certify, speed, strays };
 use crate::raise::saves;
 use crate::raise_all::{ under_way, widen };
-use crate::search::{ Pace, SOON };
+use crate::search::{ Pace, SOON, sooner, surely };
 use crate::waiting;
 use crate::why;
 pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Turn], cycles: &mut f64
   ) -> u32
   where l >= 1, logic l
-pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64) -> u32
+  ensures answers
+    { result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+  ensures declines { result ≢ 0 → specs.Declines result }
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64, tries: &mut u32)
+  -> u32
   where l >= 1, logic l
+  ensures answers
+    { result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now
+  out.new cycles.new }
+  ensures declines { result ≢ 0 → specs.Declines result }
 pub fn plan_group<level l>(joints: &[Joint], out: &mut [Turn]) -> u32
   where l >= 1, logic l
   ensures answers { result ≡ 0 → specs.Plain-Group-Answers specs.table joints.now out.new }
@@ -972,7 +1035,6 @@ pub fn widen<level l>(joints: &[Joint], wide: &mut [Joint; MOST]) -> bool
 == rattle/fast/src/search.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_prod, two_sum };
-use pairs::pair::{ add, exactly };
 pub trait Comes { type Answer; type List; fn list(&self, out: &mut Self::List); fn lands(&self, time: f64) ->
   Option<Self::Answer>; fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>; fn never(
   &self, time: f64) -> bool; fn next(&self, time: f64, list: &Self::List) ->(f64, bool); }
@@ -985,9 +1047,12 @@ pub const SOON: Pace =
   Pace { least: 0.0, cycle: 0.0 };
 impl Pace {
   pub fn fair(&self) -> bool
+  pub fn from(&self, time: f64) ->(f64, f64)
 }
-#[inline(never)] pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, lists
-  : &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)>
+#[inline(always)] pub fn surely(first: f64) -> f64
+#[inline(always)] pub fn sooner(slow: f64) -> f64
+#[inline(never)] pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, until
+  : f64, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)>
 
 == rattle/fast/src/short.rt
 #![dialect(Rust)]
@@ -1056,10 +1121,10 @@ use crate::why;
 pub const NONE: Pair =
   Pair { high: 0.0, low: 0.0 };
 pub fn timed(waits: &[Pair], n: usize) -> bool
-#[inline(never)] pub fn group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, out: &mut [Move]) ->
-  Result<(f64, f64), u32>
-#[inline(never)] pub fn plain_group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, out: &mut [Turn
-  ]) -> Result<(f64, f64), u32>
+#[inline(never)] pub fn group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64, out: &mut
+  [Move]) -> Result<(f64, f64), u32>
+#[inline(never)] pub fn plain_group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64, out
+  : &mut [Turn]) -> Result<(f64, f64), u32>
 
 == rattle/fast/src/why.rt
 #![dialect(Rust)]
@@ -1392,15 +1457,17 @@ LeastRow =
 
 == rattle/fast/specs/Goals/Listed.antt
 from RattleGenerated.Prelude use Bool, ◌≡◌
-from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.One use Sound
+from Rattle.fast.specs.Clause use Ask, Window
+from Rattle.fast.specs.Group use Within
 from Rattle.position_jerk_general.specs.Contract use real, signed
 from Rattle.position_jerk_general.specs.Motion use distance, Motion
 from Rattle.ramps.specs use size
+from reals.Analysis.Continuous use Uniform
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
-from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from reals.Field.CompleteField use abs, In, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
 from std.Logic use ◌⊎◌
 pub record Box : Type 0 where pub slow : ℚ pub fast : ℚ pub near : ℚ pub near-pace : ℚ pub far : ℚ pub far-pace
   : ℚ
@@ -1416,10 +1483,22 @@ Inside B s x w =
   × (w ≤ real B.fast)
   × (nearest B s ≤ x)
   × (x ≤ furthest B s)
+abbrev pub Able : Ask → Type 0
+Able q =
+  (Q.𝟘 ≺ q.a)
+  × (Q.𝟘 ≺ q.j)
+  × (size q.b ≼ q.a)
+  × (size q.f ≼ q.a)
+  × (size q.u ≼ q.v)
+  × (size ((2 // 1) ⊠ q.j ⊠ q.u ⊞ q.b ⊠ size q.b) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
 abbrev pub Target : Ask → ℚ → Type 0
 Target q w =
   (size w ≼ q.v)
   × (size ((2 // 1) ⊠ q.j ⊠ w ⊟ q.f ⊠ size q.f) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+abbrev pub Keeps : Ask → ℝ → Type 0
+Keeps q w =
+  (abs w ≤ real q.v)
+  × (abs (real ((2 // 1) ⊠ q.j) * w - real (q.f ⊠ size q.f)) ≤ real ((2 // 1) ⊠ q.j ⊠ q.v))
 abbrev pub Window-of : Ask → Box → Type 0
 Window-of q B =
   Target q B.slow
@@ -1456,25 +1535,78 @@ Unlisted q B T =
   × ((down : Bool) (p h s x w : ℝ) → Peak q down p h s x w → Inside B s x w → T ≤ s)
 abbrev pub Listed : Type 1
 Listed =
-  (q : Ask) (B : Box) (T : ℝ) → Sound q → Window-of q B → Unlisted q B T → (x w s : ℝ) → Takes-to q s x w →
+  (q : Ask) (B : Box) (T : ℝ) → Able q → Window-of q B → Unlisted q B T → (x w s : ℝ) → Takes-to q s x w →
   Inside B s x w → T ≤ s
-abbrev pub Shut : Ask → Box → ℝ → Type 1
-Shut q B o =
-  ((x w : ℝ) → Takes-to q o x w → real B.slow ≤ w → w ≤ real B.fast → nearest B o ≤ x → ⊥)
-  ⊎ ((x w : ℝ) → Takes-to q o x w → real B.slow ≤ w → w ≤ real B.fast → x ≤ furthest B o → ⊥)
-abbrev pub Unlisted-from : Ask → Box → (o T : ℝ) → Type 1
-Unlisted-from q B o T =
-  ((s : ℝ) → o ≤ s → Takes-to q s (nearest B s) (real B.fast) → T ≤ s)
-  × ((s : ℝ) → o ≤ s → Takes-to q s (furthest B s) (real B.slow) → T ≤ s)
-  × ((down : Bool) (p h s x w : ℝ) → o ≤ s → Peak q down p h s x w → Inside B s x w → T ≤ s)
-abbrev pub Listed-from : Type 1
-Listed-from =
-  (q : Ask) (B : Box) (o T : ℝ) → Sound q → Window-of q B → Shut q B o → Unlisted-from q B o T → (x w s : ℝ) →
-  o ≤ s → Takes-to q s x w → Inside B s x w → T ≤ s
 abbrev pub Peak-moves : Type 1
 Peak-moves =
-  (q : Ask) (B : Box) (down : Bool) (p h s x w : ℝ) → Sound q → Window-of q B → Peak q down p h s x w → real
-  B.slow ≤ w → w ≤ real B.fast → Takes-to q s x w
+  (q : Ask) (down : Bool) (p h s x w : ℝ) → Able q → Keeps q w → Peak q down p h s x w → Takes-to q s x w
+pub record Edges : Type 1 where pub slow : ℝ → ℝ pub fast : ℝ → ℝ pub near : ℝ → ℝ pub far : ℝ → ℝ
+abbrev pub Ends-in : Edges → (s x w : ℝ) → Type 0
+Ends-in M s x w =
+  (M.slow s ≤ w)
+  × (w ≤ M.fast s)
+  × (M.near s ≤ x)
+  × (x ≤ M.far s)
+abbrev pub lines : Box → Edges
+lines B =
+  record { slow =
+  λ _. real B.slow; fast =
+  λ _. real B.fast; near =
+  nearest B; far =
+  furthest B }
+abbrev pub Steady : (o s : ℝ) → (ℝ → ℝ) → Type 1
+Steady o s F =
+  Uniform o s F
+  × ((q : ℚ) → In o s (rat q) → (y : ℚ)
+  × (rat y ≡ F (rat q)))
+abbrev pub Moves-between : Ask → Edges → (o s : ℝ) → Type 1
+Moves-between q M o s =
+  Steady o s M.slow
+  × Steady o s M.fast
+  × Steady o s M.near
+  × Steady o s M.far
+  × ((t : ℝ) → In o s t → Keeps q (M.slow t)
+  × Keeps q (M.fast t)
+  × (M.slow t ≤ M.fast t)
+  × (M.near t ≤ M.far t))
+abbrev pub Shut : Ask → Edges → ℝ → Type 1
+Shut q M o =
+  (real q.j * o ≤ abs (real q.f - real q.b))
+  ⊎ ((x w x' w' : ℝ) → Takes-to q o x w → M.slow o ≤ w → w ≤ M.fast o → M.near o ≤ x → Takes-to q o x' w' →
+  M.slow o ≤ w' → w' ≤ M.fast o → x' ≤ M.far o → ⊥)
+abbrev pub Unlisted-from : Ask → Edges → (o T : ℝ) → Type 1
+Unlisted-from q M o T =
+  ((s : ℝ) → o ≤ s → Takes-to q s (M.near s) (M.fast s) → T ≤ s)
+  × ((s : ℝ) → o ≤ s → Takes-to q s (M.far s) (M.slow s) → T ≤ s)
+  × ((down : Bool) (p h s x w : ℝ) → o ≤ s → Peak q down p h s x w → Ends-in M s x w → T ≤ s)
+abbrev pub Listed-from : Type 1
+Listed-from =
+  (q : Ask) (M : Edges) (o T : ℝ) → Able q → ((s : ℝ) → o ≤ s → Moves-between q M o s) → Shut q M o →
+  Unlisted-from q M o T → (x w s : ℝ) → o ≤ s → Takes-to q s x w → Ends-in M s x w → T ≤ s
+abbrev pub Misses-by : Ask → (s x y : ℝ) → Type 1
+Misses-by q s x y =
+  Takes-to q s (real q.d + x) (real q.w + y)
+abbrev pub Allowed : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 1
+Allowed W q θ s x y =
+  Within W q θ s x y
+  × (abs (real q.w + y) ≤ real q.v)
+abbrev pub Shut-group : Window → Ask → (θ : ℚ) → ℝ → Type 1
+Shut-group W q θ o =
+  (real q.j * o ≤ abs (real q.f - real q.b))
+  ⊎ ((x x0 y x' x0' y' : ℝ) → Misses-by q o x y → Allowed W q θ o x0 y → x0 ≤ x → Misses-by q o x' y' → Allowed
+  W q θ o x0' y' → x' ≤ x0' → ⊥)
+abbrev pub Unlisted-group : Window → Ask → (θ : ℚ) → (o T : ℝ) → Type 1
+Unlisted-group W q θ o T =
+  ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y' ≤ y)
+  × (x ≤ x')) → Misses-by q s x y → T ≤ s)
+  × ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y ≤ y')
+  × (x' ≤ x)) → Misses-by q s x y → T ≤ s)
+  × ((down : Bool) (p h s x y : ℝ) → o ≤ s → Peak q down p h s (real q.d + x) (real q.w + y) → Allowed W q θ s
+  x y → T ≤ s)
+abbrev pub Listed-group : Type 1
+Listed-group =
+  (W : Window) (q : Ask) (θ : ℚ) (o T : ℝ) → Able q → Target q q.w → Q.𝟘 ≼ θ → 𝟘 ≤ o → Shut-group W q θ o →
+  Unlisted-group W q θ o T → (s x y : ℝ) → o ≤ s → Misses-by q s x y → Within W q θ s x y → T ≤ s
 
 == rattle/fast/specs/Goals/OtherFirst.antt
 from RattleGenerated.Prelude use Bool, not
@@ -2559,8 +2691,8 @@ pub mod Lemmas
 pub from Rattle.fast.specs.Clause use Answers, Answers-land, Answers-unbeaten, Declines, Finite, Limit, places
   , table
 pub from Rattle.fast.specs.One use Accepted, back-row, Between, Clear-of, Enters, Exactly, Follows, Found,
-  Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened, Ordered, part, Passes, Seen, Sees,
-  Settles-turn, Side-of, Sound, Timed, Turns
+  Counted, Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened, Ordered, part, Passes, Seen,
+  Sees, Settles-turn, Side-of, Sound, Timed, Turns
 pub from Rattle.fast.specs.Steps use Ahead, Allowed, An-eighth, At-most, Blurred, Both-at, Both-long, Bounded,
   Bounds, Brief, Carried, Counted-speed, Counting, Covers, Divided, Divides, Doubles, Ending, Ends, Enlarged,
   Falls, Far-from, Finite-at, Finite-gap, Finite-terms, First, Forward, Free-at, Halved, Held-at, Held-long,
@@ -2599,11 +2731,384 @@ pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, All-sure, Allows
   Measured, Not-before, Over, Over-gap, Paced-at, Paced-by, Passed-by, Reads, Rides-by, Rounds, Same-joint,
   Short-gone, Single-gone, Skips, Spans, Tied, Sure-by, Task-of, Turned-gone, Counts-size, Misses-speed,
   Misses-way, over-speed, Ramp-way, ramp-way, Row-size, Timely
+pub mod Paced
+pub from Rattle.fast.specs.Paced use Group-Answers-on, Mixed-Answers-on, Plain-Group-Answers-on, unwaited
 pub mod Way
 pub from Rattle.fast.specs.Way use Near-speed, Plain-Brief, Plain-short, Plain-Taken, Plain-Worded, Stored,
   Worded, Worded-ask, Worded-plan, Worded-short
 pub mod Shortest
 pub from Rattle.fast.specs.Shortest use Lone, Never, Plain-Never
+pub mod Near
+pub from Rattle.fast.specs.Near use Alike, all-of, Anywhere, Asked, Asks-as, Before, Behind, Bend, Beside,
+  Beside-by, Bow-sized, Bowed, Corner-after, Cornered, Done, Early, Falls-short, fast-at, first-by, forwards,
+  Follows-any, From-ramp, gain-of, Good, last-by, Lasted, Later, Leads-by, less-by, Lasts-as, less-of,
+  Limits-hold, Look-sized, Looks, Misses-by, Modest, Moment, Narrow, needs, Outlasts, Over-corner, pace-at,
+  past-at, peak-of, Planned, Planned-raised, Reach, Reached, Rises, Roomy, row-lasts, seen-from, Share-of,
+  Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unmet, Unpeaked, way-by
+  , wider
+
+== rattle/fast/specs/Near.antt
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, false, true, ⊤, ◌≡◌
+from Rattle.fast.specs.Clause use Answers, Ask, later, NoLater, Right, smaller, table, Within as Ends-within,
+  words
+from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
+from Rattle.fast.specs.One use back-row, doubled, Follows, Holds, Level-of, Near, part, Side, Side-of, Sound,
+  turned
+from Rattle.fast.types use level-Row, level-Sums, level-View, near-Bow, near-Found, near-Look, one-Plan,
+  one_check-Limits, one_check-State, plain-Joint
+from Rattle.pairs.specs use exact, Normal, Pair, Upto
+from Rattle.position_jerk_general.specs.Contract use real, total
+from Rattle.position_jerk_general.specs.Lemmas.Level use time
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.ramps.specs use size
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use leb, ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use ◌⊎◌
+abbrev pub Unmet : Ask → ℝ → Type 1
+Unmet q T =
+  (s : ℝ) → Motion (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) s →
+  T ≤ real q.j * s
+abbrev pub Lasted : Float → Type 0
+Lasted t =
+  IsFinite t
+  × (Q.𝟘 ≼ val t)
+  × (val t ≼ (2 ^ 44) // 1)
+abbrev pub Asked : Float → Type 0
+Asked t =
+  IsFinite t
+  × (part 92 ≼ val t)
+  × (val t ≼ (2 ^ 44) // 1)
+abbrev pub Stands-for : Ask → Float → ℝ → Type 0
+Stands-for q t T =
+  abs (real (val t) - real q.j * T) ≤ rat (part 50) * (real q.j * T)
+abbrev pub Reach : Ask → (t r : Float) → Type 1
+Reach q t r =
+  (IsFinite r
+  × (val r ≼ (2 ^ 44) // 1)
+  × ((val r ≡ Q.𝟘)
+  ⊎ (part 92 ≼ val r)))
+  × ((T s : ℝ) → 𝟘 ≤ T → 𝟘 ≤ s → Stands-for q t T → real (val r) ≤ rat ((1 // 1) ⊞ part 50) * (real q.j * s) →
+  T ≤ later s)
+abbrev pub Time-of : Ask → level-View → Pair → Float → Type 0
+Time-of q v t r =
+  let σ =
+  Side-of q v in
+  let S =
+  exact t ⊟ (σ.b ⊟ σ.f) in
+  IsFinite r
+  × (size (val r ⊟ S) ≼ part 52 ⊠ size S ⊞ part 99 ⊠ (size (exact t) ⊞ size (σ.b ⊟ σ.f)))
+abbrev pub Reached : ℚ → ℝ → Type 0
+Reached t T =
+  real t ≤ T
+abbrev pub speeds-of : Ask → ℚ
+speeds-of q =
+  smaller (q.v ⊠ q.j) (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f))
+abbrev pub Share-of : Float → Type 0
+Share-of x =
+  IsFinite x
+  × ((3 // 4) ⊞ part 11 ≼ val x)
+  × (val x ≼ 13 // 16)
+abbrev pub Misses-by : Float → Type 0
+Misses-by m =
+  IsFinite m
+  × (Q.𝟘 ≼ val m)
+  × (val m ≼ (2 ^ 40) // 1)
+abbrev pub Roomy : Ask → Float → Type 0
+Roomy q m =
+  Misses-by m
+  × (((3 // 4) ⊞ part 12) ⊠ (part 43 ⊠ speeds-of q) ≼ val m)
+  × (val m ≼ (27 // 32) ⊠ (part 43 ⊠ speeds-of q))
+abbrev pub Narrow : Ask → Float → Type 0
+Narrow q m =
+  IsFinite m
+  × ((1 // 2) ⊠ (part 43 ⊠ speeds-of q) ≼ size (val m))
+  × (size (val m) ≼ (27 // 32) ⊠ (part 43 ⊠ speeds-of q))
+abbrev pub Modest : Ask → Float → Type 0
+Modest q m =
+  IsFinite m
+  × (Q.𝟘 ≼ val m)
+  × (val m ≼ (7 // 8) ⊠ (part 43 ⊠ speeds-of q))
+abbrev pub Alike : Ask → Ask → Type 0
+Alike q r =
+  (r.b ≡ q.b)
+  × (r.f ≡ q.f)
+  × (r.a ≡ q.a)
+  × (r.j ≡ q.j)
+abbrev pub Asks-as : Ask → (u w d2 top : Pair) → Type 0
+Asks-as r u w d2 top =
+  let d =
+  (2 // 1) ⊠ r.d ⊠ (r.j ⊠ r.j) in
+  (r.u ⊠ r.j ≡ exact u)
+  × (r.w ⊠ r.j ≡ exact w)
+  × (r.v ⊠ r.j ≡ exact top)
+  × Near 98 (size d) d (exact d2)
+  × ((size r.d ≼ Q.𝟘)
+  ⊎ (part 254 ≼ size r.d))
+  × (size r.d ≼ (2 ^ 201) // 1)
+abbrev pub Limits-hold : Ask → Type 0
+Limits-hold q =
+  (part 20 ≼ q.v)
+  × (size q.u ≼ q.v)
+  × (size q.w ≼ q.v)
+  × (size ((2 // 1) ⊠ q.j ⊠ q.u ⊞ q.b ⊠ size q.b) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+  × (size ((2 // 1) ⊠ q.j ⊠ q.w ⊟ q.f ⊠ size q.f) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+abbrev pub wider : Ask → ℚ
+wider q =
+  ((1 // 1) ⊞ part 42) ⊠ q.v
+abbrev pub seen-from : Ask → (k y v : ℚ) → Ask
+seen-from q k y v =
+  record { d =
+  q.d; u =
+  q.u ⊞ k; b =
+  q.b; w =
+  q.w ⊞ y ⊞ k; f =
+  q.f; v =
+  v; a =
+  q.a; j =
+  q.j }
+abbrev pub Beside : Ask → Float → (k y : ℚ) → Type 0
+Beside q m k y =
+  (size (k ⊠ q.j ⊟ val m) ≼ part 50 ⊠ size (val m))
+  × (size (y ⊠ q.j ⊟ val m) ≼ part 50 ⊠ size (val m))
+abbrev pub Over-corner : Ask → Float → Pair → Type 0
+Over-corner q m top =
+  Normal top
+  × (wider q ⊠ q.j ⊞ ((1 // 1) ⊞ part 50) ⊠ size (val m) ≼ exact top)
+abbrev pub Cornered : Ask → Float → Pair → level-Sums → Type 0
+Cornered q m top t =
+  (k y v : ℚ)
+  × Beside q m k y
+  × (v ⊠ q.j ≡ exact top)
+  × (wider q ⊞ size k ≼ v)
+  × Sound (seen-from q k y v)
+  × ((o : ℚ)
+  × Holds o (seen-from q k y v) t)
+abbrev pub Corner-after : Ask → (k y : ℚ) → ℝ → Type 1
+Corner-after q k y t =
+  (s : ℝ) → Motion (real q.d - real k * s) (real q.u) (real q.b) (real q.w + real y) (real q.f) (real (wider q
+  )) (real q.a) (real q.j) s → t ≤ real q.j * s
+abbrev pub Before : Ask → Float → ℚ → Type 1
+Before q m t =
+  (k y : ℚ)
+  × Beside q m k y
+  × (wider q ≼ (2 ^ 30) // 1)
+  × Corner-after q k y (real t)
+abbrev pub Slow-enough : Side → ℚ → Type 0
+Slow-enough σ y =
+  (y ≼ Q.𝟘)
+  ⊎ (σ.r ⊞ y ⊠ y ≼ σ.v)
+abbrev pub Outlasts : Side → (y t : ℚ) → Type 1
+Outlasts σ y t =
+  (p h z k : ℝ) → Level-of σ p h z k → z ≡ real y → k ≡ 𝟘 → real t + real σ.b - real σ.f ≤ time p h z k
+abbrev pub Falls-short : Side → (y : ℚ) → Type 1
+Falls-short σ y =
+  (p h z k : ℝ) → Level-of σ p h z k → z ≡ real y → k ≡ 𝟘 → doubled σ p h z k 𝟘 < real σ.x
+abbrev pub speed-by : Ask → Bool → ℚ
+speed-by q down =
+  turned down (q.u ⊠ q.j)
+abbrev pub to-by : Ask → Bool → ℚ
+to-by q down =
+  turned down (q.w ⊠ q.j)
+abbrev pub first-by : Ask → Bool → ℚ
+first-by q down =
+  turned down q.b
+abbrev pub last-by : Ask → Bool → ℚ
+last-by q down =
+  turned down q.f
+abbrev pub way-by : Ask → Bool → ℚ
+way-by q down =
+  turned down ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j))
+abbrev pub needs : Ask → Bool → ℚ
+needs q down =
+  to-by q down ⊟ speed-by q down ⊞ (1 // 2) ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)
+abbrev pub Bowed : Ask → Bool → near-Bow → Type 0
+Bowed q down o =
+  (IsFinite o.u
+  × (size (val o.u ⊟ speed-by q down) ≼ part 52 ⊠ size (speed-by q down)))
+  × (IsFinite o.w
+  × (size (val o.w ⊟ to-by q down) ≼ part 52 ⊠ size (to-by q down)))
+  × (IsFinite o.b
+  × (val o.b ≡ first-by q down))
+  × (IsFinite o.f
+  × (val o.f ≡ last-by q down))
+  × (IsFinite o.cap
+  × (val o.cap ≡ q.a))
+  × (IsFinite o.gain
+  × (size (val o.gain ⊟ needs q down) ≼ part 50 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f
+  ))))
+  × (IsFinite o.way
+  × (size (val o.way ⊟ way-by q down) ≼ part 52 ⊠ size (way-by q down)))
+abbrev pub gain-of : (a P : ℚ) → ℚ
+gain-of a P =
+  cond (leb P ((2 // 1) ⊠ a)) ((1 // 4) ⊠ (P ⊠ P)) (a ⊠ (P ⊟ a))
+abbrev pub peak-of : (a P : ℚ) → ℚ
+peak-of a P =
+  cond (leb P ((2 // 1) ⊠ a)) ((1 // 2) ⊠ P) a
+abbrev pub all-of : Ask → Bool → ℚ → ℚ
+all-of q down t =
+  t ⊞ (first-by q down ⊞ last-by q down)
+abbrev pub fast-at : Ask → Bool → ℚ → ℚ
+fast-at q down t =
+  gain-of q.a (all-of q down t) ⊟ needs q down
+abbrev pub past-at : Ask → Bool → ℚ → ℚ
+past-at q down t =
+  let b =
+  first-by q down in
+  let f =
+  last-by q down in
+  (2 // 1) ⊠ speed-by q down ⊠ t ⊞ gain-of q.a (all-of q down t) ⊠ (t ⊞ b ⊟ f) ⊟ b ⊠ b ⊠ t ⊟ (1 // 3) ⊠ (b ⊠ b
+  ⊠ b ⊟ f ⊠ f ⊠ f) ⊟ way-by q down
+abbrev pub pace-at : Ask → Bool → ℚ → ℚ
+pace-at q down t =
+  let last =
+  peak-of q.a (all-of q down t) ⊟ last-by q down in
+  (2 // 1) ⊠ (to-by q down ⊞ fast-at q down t) ⊞ last ⊠ last
+abbrev pub From-ramp : Ask → ℚ → Type 0
+From-ramp q t =
+  size (q.b ⊟ q.f) ≼ ((1 // 1) ⊞ part 49) ⊠ t
+abbrev pub Moment : Float → Type 0
+Moment t =
+  IsFinite t
+  × (Q.𝟘 ≼ val t)
+  × (val t ≼ (2 ^ 50) // 1)
+abbrev pub Bow-sized : near-Bow → Type 0
+Bow-sized o =
+  Upto 100 o.u
+  × Upto 100 o.w
+  × Upto 31 o.b
+  × Upto 31 o.f
+  × Upto 31 o.cap
+  × Upto 101 o.gain
+  × Upto 270 o.way
+abbrev pub Look-sized : near-Look → Type 0
+Look-sized l =
+  Upto 280 l.fast
+  × Upto 280 l.past
+  × Upto 280 l.pace
+  × Upto 280 l.hair
+  × Upto 280 l.mist
+  × Upto 280 l.haze
+abbrev pub Beside-by : (x h : Float) → ℚ → Type 0
+Beside-by x h X =
+  ((1 // 1) ⊞ part 30) ⊠ size (val x ⊟ X) ≼ val h
+abbrev pub Looks : Ask → Bool → ℚ → near-Look → Type 0
+Looks q down t l =
+  Look-sized l
+  × Beside-by l.fast l.hair (fast-at q down t)
+  × Beside-by l.past l.mist (past-at q down t)
+  × Beside-by l.pace l.haze (pace-at q down t)
+  × (part 640 ≼ val l.hair)
+  × (part 640 ≼ val l.mist)
+  × (part 49 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)) ≼ val l.hair)
+abbrev pub Behind : near-Look → Float → Type 0
+Behind l m =
+  (X : ℚ) → part 640 ≼ val l.hair → part 10 ⊠ val m ≼ val l.hair → Beside-by l.fast l.hair X → X ⊞ val m ≺ Q.𝟘
+abbrev pub Leads-by : near-Look → Float → Type 0
+Leads-by l m =
+  (X : ℚ) → part 640 ≼ val l.hair → part 10 ⊠ val m ≼ val l.hair → Beside-by l.fast l.hair X → val m ≺ X
+abbrev pub Bend : Float → Type 0
+Bend x =
+  Upto 200 x
+  × (Q.𝟘 ≼ val x)
+abbrev pub less-by : ℚ → ℚ
+less-by x =
+  ((1 // 1) ⊟ part 40) ⊠ x
+abbrev pub Early : near-Look → (t wide bent : Float) → Type 0
+Early l t wide bent =
+  (X : ℚ) → part 640 ≼ val l.mist → Beside-by l.past l.mist X → X ⊞ less-by (val wide ⊠ val t) ⊞ less-by (val
+  bent) ≺ Q.𝟘
+abbrev pub Later : near-Look → (t wide bent slope long : Float) → Type 0
+Later l t wide bent slope long =
+  (X : ℚ) → part 640 ≼ val l.mist → Beside-by l.past l.mist X → let far =
+  X ⊟ less-by (val wide ⊠ val t) ⊟ less-by (val bent) in
+  (Q.𝟘 ≺ far)
+  × (((1 // 1) ⊞ part 31) ⊠ (val slope ⊠ val long) ≺ far)
+abbrev pub Unpeaked : Ask → Bool → (In : ℝ → Type 0) → (T m : ℝ) → Type 1
+Unpeaked q down In T m =
+  (p h : ℝ) → let b =
+  real (first-by q down) in
+  let f =
+  real (last-by q down) in
+  let t =
+  p + p + h - b - f in
+  let gain =
+  p * (p + h) in
+  b ≤ p → f ≤ p → p ≤ real q.a → 𝟘 ≤ h → real q.a * h ≡ p * h → In p → abs (gain - real (needs q down)) ≤ m →
+  abs (rat (2 // 1) * real (speed-by q down) * t + gain * (t + b - f) - b * b * t - rat (1 // 3) * (b * b * b -
+  f * f * f) - real (way-by q down)) ≤ rat (2 // 1) * m * t → T ≤ t
+abbrev pub Rises : Bool → ℝ → Type 0
+Rises true p =
+  𝟘 ≤ p
+Rises false p =
+  p ≤ 𝟘
+abbrev pub Anywhere : ℝ → Type 0
+Anywhere p =
+  ⊤
+abbrev pub less-of : Float → ℝ
+less-of m =
+  real (((1 // 1) ⊟ part 35) ⊠ val m)
+abbrev pub Unmatched : Ask → ℝ → Type 1
+Unmatched q T =
+  (x y s : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (
+  real q.j) s → Ends-within table q (3 // 4) s x y → T ≤ real q.j * s
+abbrev pub Good : ℚ → Ask → level-View → level-Row → Type 1
+Good o q v r =
+  Right table o q (v.down, words (back-row v.back r))
+abbrev pub Unbeaten-by : Ask → Float → Type 1
+Unbeaten-by q t =
+  (T : ℝ) → 𝟘 ≤ T → Stands-for q t T → NoLater table q T
+abbrev pub forwards : one-Plan → level-Row
+forwards p =
+  back-row p.back p.row
+abbrev pub Lasts-as : Float → (j : ℚ) → ℝ → Type 0
+Lasts-as time j T =
+  Is-time time
+  × (abs (real (val time) * real j - T) ≤ rat (part 48) * T)
+abbrev pub row-lasts : Ask → Bool → level-Row → ℝ
+row-lasts q down r =
+  total down (words r) (real q.b) (real q.f)
+abbrev pub Follows-any : ℚ → Ask → level-View → Pair → level-Row → Type 1
+Follows-any o q v t r =
+  (next : Bool)
+  × Follows o q v t next r
+abbrev pub Done : Ask → near-Found → one-Plan → Type 0
+Done q x p =
+  (p.down ≡ x.v.down)
+  × (p.back ≡ x.v.back)
+  × (p.row ≡ x.row)
+  × (val p.jerk ≡ q.j)
+  × Lasts-as p.time q.j (row-lasts q x.v.down (back-row x.v.back x.row))
+abbrev pub Planned : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Planned start target limits p =
+  Answers table start target limits p.down (forwards p)
+  × (val p.jerk ≡ val limits.j_max)
+  × Lasts-as p.time (val limits.j_max) (total p.down (words (forwards p)) (real (val start.a)) (real (val
+  target.a)))
+abbrev pub alone : one_check-State → one_check-State → one_check-Limits → plain-Joint
+alone start target limits =
+  record { mode =
+  0; control =
+  0; current =
+  start; target =
+  target; limits =
+  limits }
+abbrev pub Planned-raised : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Planned-raised start target limits p =
+  Planned start target limits p
+  ⊎ ((first : one-Plan)
+  × (wide : plain-Joint)
+  × Planned start target limits first
+  × Moves limits start.v start.a
+  × Moves limits target.v target.a
+  × Widened (alone start target limits) wide
+  × Planned start target wide.limits p
+  × Saves first.time p.time)
 
 == rattle/fast/specs/One.antt
 from Prim.Native.Nat use ◌^◌, ℕ
@@ -3071,6 +3576,151 @@ Follows o q v t next r =
   ⊎ (Moving q
   × Rounding q.d e o))
   × Paced (real e) (real q.u) (real q.b) (real q.w) (real q.f) (real q.a) (real q.j) p)
+
+== rattle/fast/specs/Paced.antt
+from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
+from native.List use get_elem?, replicate
+from RattleFloats.Ieee use Float, inf
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use false, length, List, Some, ◌≡◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.fast.specs.Clause use Ask, In-place, later, Window
+from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, Reaches, Read, Saves, Under-way
+  , Wants, Widened
+from Rattle.fast.specs.PlainClause use Plain-Ask
+from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
+from Rattle.fast.types use group_check-Move, mixed-Either, Jerk, Plain, plain-Joint, plain_joint-Turn,
+  search-Pace
+from Rattle.pairs.specs use exact, Pair
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.ramps.specs use size
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, nat, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Logic use Lift, ◌⊎◌
+abbrev pub First-from : ℚ → Float → Type 0
+First-from x t =
+  Binary64 t
+  × (x ≼ val t)
+  × ((y : Float) → Binary64 y → x ≼ val y → val t ≼ val y)
+abbrev pub Last-until : ℚ → Float → Type 0
+Last-until x t =
+  Binary64 t
+  × (Q.𝟘 ≼ val t)
+  × (val t ≼ x)
+  × ((y : Float) → Binary64 y → val y ≼ x → val y ≼ val t)
+abbrev pub On-pace : search-Pace → ℕ → Float → Type 0
+On-pace pace k t =
+  ((val pace.cycle ≡ Q.𝟘)
+  × (k ≡ 0)
+  × Binary64 t
+  × (val pace.least ≼ val t))
+  ⊎ ((Q.𝟘 ≺ val pace.cycle)
+  × (val pace.least ≼ nat k ⊠ val pace.cycle)
+  × First-from (nat k ⊠ val pace.cycle) t)
+abbrev pub Arrives-on : search-Pace → Float → Float → Type 0
+Arrives-on pace t c =
+  (k : ℕ)
+  × IsFinite c
+  × (val c ≡ nat k)
+  × On-pace pace k t
+abbrev pub Left-for : List Pair → ℕ → Float → Float → Type 0
+Left-for waits i t d =
+  (w : Pair)
+  × (get_elem? waits i ≡ Some w)
+  × Last-until (val t ⊟ exact w) d
+abbrev pub unwaited : ℕ → List Pair
+unwaited n =
+  replicate n (from_bits 0, from_bits 0)
+abbrev pub NoLater-on : { Q : Type 0 } → (ℝ → Q → Type 1) → search-Pace → List Pair → ℕ → (ℕ → Q) → ℝ → Type 1
+NoLater-on Reach pace waits n q T =
+  (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → ((i : ℕ) → i <ℕ n → (d : Float)
+  × Lift { 0, 1 } (Left-for waits i s d)
+  × Reach (real (val d)) (q i)) → T ≤ later (real (val s))
+abbrev pub Together-on : { Q M : Type 0 } → (plain-Joint → Q → Type 0) → (ℝ → Q → Type 1) → (Float → Q → M →
+  Type 1) → search-Pace → List Pair → List plain-Joint → List M → (t c : Float) → Type 1
+Together-on { Q =
+  Q } { M =
+  M } Wants Reach Drives pace waits joints moves t c =
+  (0 <ℕ length joints)
+  × (length waits ≡ length joints)
+  × (length moves ≡ length joints)
+  × Is-time t
+  × Arrives-on pace t c
+  × ((q : ℕ → Q)
+  × Read Wants joints q
+  × ((i : ℕ) (m : M) → get_elem? moves i ≡ Some m → (d : Float)
+  × Lift { 0, 1 } (Left-for waits i t d)
+  × Drives d (q i) m)
+  × NoLater-on Reach pace waits (length joints) q (real (val t)))
+abbrev pub Answered-on : { M : Type 0 } → (List plain-Joint → List M → (t c : Float) → Type 1) → List Pair →
+  List plain-Joint → List M → Float → Type 1
+Answered-on { M =
+  M } Good waits joints moves c =
+  ((t : Float)
+  × Good joints moves t c)
+  ⊎ (((i : ℕ) (w : Pair) → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘)
+  × ((first : List M)
+  × (t t' c' : Float)
+  × (raised : List plain-Joint)
+  × Good joints first t c'
+  × Under-way joints
+  × (length raised ≡ length joints)
+  × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Widened x y)
+  × Good raised moves t' c
+  × Saves t t'))
+abbrev pub Group-on : Window → search-Pace → List Pair → List plain-Joint → List group_check-Move → (t c :
+  Float) → Type 1
+Group-on W =
+  Together-on Wants (Reaches W) (Drives-with (Lands-window W))
+abbrev pub Group-Answers-on : Window → search-Pace → List Pair → List plain-Joint → List group_check-Move →
+  Float → Type 1
+Group-Answers-on W pace waits =
+  Answered-on (Group-on W pace waits) waits
+abbrev pub Plain-Place : Window → Plain-Ask → (miss row : ℚ) → Type 0
+Plain-Place W q miss row =
+  (size miss ≼ row)
+  ⊎ In-place W (size q.d) (nat 1) (real miss)
+abbrev pub Plain-Group-on : Window → search-Pace → List Pair → List plain-Joint → List plain_joint-Turn → (t c
+  : Float) → Type 1
+Plain-Group-on W =
+  Together-on Plain-Wants (Plain-Reaches W) (Plain-Drives-with (Plain-Place W))
+abbrev pub Plain-Group-Answers-on : Window → search-Pace → List Pair → List plain-Joint → List plain_joint-Turn
+  → Float → Type 1
+Plain-Group-Answers-on W pace waits =
+  Answered-on (Plain-Group-on W pace waits) waits
+pub data Kind : Type 0 where Jerky : Ask → Kind Smooth : Plain-Ask → Kind
+abbrev pub Mixed-Wants : plain-Joint → Kind → Type 0
+Mixed-Wants x (Jerky q) =
+  (¬ (x.limits.j_max ≡ inf false))
+  × Wants x q
+Mixed-Wants x (Smooth q) =
+  (x.limits.j_max ≡ inf false)
+  × Plain-Wants x q
+abbrev pub Mixed-Reaches : Window → ℝ → Kind → Type 1
+Mixed-Reaches W s (Jerky q) =
+  Reaches W s q
+Mixed-Reaches W s (Smooth q) =
+  Plain-Reaches W s q
+abbrev pub Mixed-Drives : Window → Float → Kind → mixed-Either → Type 1
+Mixed-Drives W t (Jerky q) (Jerk m) =
+  Drives-with (Lands-window W) t q m
+Mixed-Drives W t (Jerky q) (Plain m) =
+  Lift ⊥
+Mixed-Drives W t (Smooth q) (Jerk m) =
+  Lift ⊥
+Mixed-Drives W t (Smooth q) (Plain m) =
+  Plain-Drives-with (Plain-Place W) t q m
+abbrev pub Mixed-on : Window → search-Pace → List Pair → List plain-Joint → List mixed-Either → (t c : Float) →
+  Type 1
+Mixed-on W =
+  Together-on Mixed-Wants (Mixed-Reaches W) (Mixed-Drives W)
+abbrev pub Mixed-Answers-on : Window → search-Pace → List Pair → List plain-Joint → List mixed-Either → Float →
+  Type 1
+Mixed-Answers-on W pace waits =
+  Answered-on (Mixed-on W pace waits) waits
 
 == rattle/fast/specs/Plain.antt
 from Prim.Native.Nat use ◌^◌, ℕ
