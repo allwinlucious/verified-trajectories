@@ -166,15 +166,28 @@ fn caps(x: &Sided, more: f64) -> Caps {
     Caps { up: x.up * x.jerk + more, down: x.down * x.jerk + more, rise: x.rise, fall: x.fall }
 }
 
+/// The limit `v` of the speed, with what a motion may miss: times the jerk limit.
+#[inline(always)]
+#[total]
+fn widened(v: f64, jerk: f64, may: f64) -> Counted
+    ensures top { specs.Widened-top v jerk may result }
+{
+    sum(times(float(v), float(jerk)), float(may))
+}
+
 /// The request in the direction `down`, with what a motion may miss: all times the jerk limit, the way times its square.
 #[inline(always)]
 #[total]
-fn toward(x: &Sided, down: bool, may: f64) -> Toward {
+fn toward<level l>(x: &Sided, down: bool, may: f64) -> Toward
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.IsFinite may }
+    ensures ends { specs.Upto 100 result.b × specs.Upto 100 result.f }
+    ensures aims { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Aims (specs.Asked-in q (specs.bounds x.now) (specs.number may) down) result }
+{
     let s = &x.wide;
     let way = Counted { high: s.d2.high, low: s.d2.low, off: by(1e-29, size(s.d2.high)) };
-    let top = |v: f64| sum(times(float(v), float(x.jerk)), float(may));
-    let v = Toward { u: pair(s.u), b: s.a0, w: pair(s.w), f: s.af, d: times(float(0.5), way), first: x.rise, last: x.fall, top: top(x.up), may };
-    if down { opposite(&v, x.fall, x.rise, top(x.down)) } else { v }
+    let v = Toward { u: pair(s.u), b: s.a0, w: pair(s.w), f: s.af, d: times(float(0.5), way), first: x.rise, last: x.fall, top: widened(x.up, x.jerk, may), may };
+    if down { opposite(&v, x.fall, x.rise, widened(x.down, x.jerk, may)) } else { v }
 }
 
 const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
