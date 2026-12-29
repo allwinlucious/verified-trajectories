@@ -3,11 +3,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod SidedOutlasts ⦃this_target : ThisTarget⦄ where
 
 from Rattle.fast.crate.needs use
+    sided_group-misses-plus-more-requires-goal, sided_group-misses-returns-clause-misses-goal, sided_group-misses-returns-then-falls_short-clause-misses-goal,
+    sided_group-misses-toward-2-requires-goal, sided_group-misses-toward-requires-goal,
     sided-outlasts-plus-more-requires-goal, sided-outlasts-returns-clause-outlasts-goal, sided-outlasts-toward-2-requires-goal, sided-outlasts-toward-requires-goal
 from Rattle.fast.crate.proofs.GroupTasks use loosen
 from Rattle.fast.crate.proofs.PlainBase use bits, both, plain, sizes
 from Rattle.fast.crate.proofs.PlainWords use Bound
-from Rattle.fast.crate.proofs.ShortSteps use as_is
+from Rattle.fast.crate.proofs.Motions.Crosses use split
+from Rattle.fast.crate.proofs.ShortSteps use as_is, one_side, other_side
+from Rattle.fast.crate.proofs.ShortUnmet use within
 from Rattle.fast.crate.proofs.SidedWithin use settled
 from Rattle.fast.specs.Clause use Ask, speeds, table, Within
 from Rattle.fast.specs.LeastTime.Contract use real
@@ -17,7 +21,7 @@ from Rattle.fast.specs.Lemmas.LeastTime.Compete use times_nonneg
 from Rattle.fast.specs.Lemmas.LeastTime.Mirror use negate, negated, negated_speed
 from Rattle.fast.specs.Lemmas.LeastTime.Rescale use stretch, stretched
 from Rattle.fast.specs.One use Holds, Sound
-from Rattle.fast.specs.Short use Aim, Aims, Fair-aim, number, Stays-below, turned-aim, two, Unmet-by
+from Rattle.fast.specs.Short use Aim, Aims, All-falls, Fair-aim, number, Stays-below, turned-aim, two, Unmet-by
 from Rattle.fast.specs.Sided use Asked-aim, Asked-in, Bounds, bounds, Settled-in, Sided-Fits, Sided-Motion, Slight, Slight-by
 from Rattle.fast.types use sided-Sided, sided_short-Toward
 from Rattle.pairs.specs use Once, part, power, size, sum, Upto
@@ -29,13 +33,13 @@ from RattleFloats.Value use IsFinite, val
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use abs, inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Field.FieldLaws use mul-inv, not-lt_of_≤, rat-lt, ≤_of_<
+from reals.Field.FieldLaws use mul-inv, ≤_of_not-≤, not-lt_of_≤, rat-lt, ≤_of_<
 from reals.Field.Strict use inv-pos
 use reals.Rational.Rat as R
 from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
 use reals.Solver.Order as O
 from reals.Solver.Ring use rat-neg
-from std.Bool use Bool, false, not, true
+from std.Bool use Bool, false, false≢true, not, true
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -52,12 +56,16 @@ twice_fair : (σ : Aim) (v : ℝ) → Fair-aim σ → Fair-aim (turned-aim (turn
 twice_fair σ v (a0, n0, b1, b2, f1, f2, m0, s1, s2, u1, w1, v0) =
     (a0, n0, (lin (b1) (reify atom) unfold follows in tt), (lin (b2) (reify atom) unfold follows in tt), (lin (f1) (reify atom) unfold follows in tt), (lin (f2) (reify atom) unfold follows in tt), m0, (λ z. (lin (s1 (lin (z) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)), (λ z. (lin (s2 (lin (z) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)), (lin (u1) (reify atom) unfold follows in tt), (lin (w1) (reify atom) unfold follows in tt), v0)
 
--- What the test promises, whichever direction it asks first.
-abbrev Unmet-in : (σ : Aim) (v : ℝ) (time : Float) → Type 1
-Unmet-in σ v time =
+-- P holds for the time of every motion that ends near the target.
+abbrev Promised : (σ : Aim) (v : ℝ) (P : ℝ → Type 0) → Type 1
+Promised σ v P =
     (d w V A t : ℝ) (path : Motion d σ.u σ.b w σ.f V A 𝟙 t) → Stays-below path.0 t σ.a → Stays-below (λ s. neg (path.0 s)) t σ.n
     → Stays-below path.1 t σ.v → Stays-below (λ s. neg (path.1 s)) t v → w ≤ σ.w + σ.m → σ.w - σ.m ≤ w → σ.d - σ.m * t ≤ d → d ≤ σ.d + σ.m * t
-    → number time ≤ t
+    → P t
+
+-- What the test promises, whichever direction it asks first.
+abbrev Unmet-in : (σ : Aim) (v : ℝ) (time : Float) → Type 1
+Unmet-in σ v time = Promised σ v (λ t. number time ≤ t)
 
 either : (σ : Aim) (v : ℝ) (one other : sided_short-Toward) (time : Float) → Unmet-by one other time → Fair-aim σ → Fair-aim (turned-aim σ σ.n σ.a v) → IsFinite time
     → (Aims σ one × Aims (turned-aim σ σ.n σ.a v) other) ⊎ (Aims (turned-aim σ σ.n σ.a v) one × Aims σ other) → Unmet-in σ v time
@@ -173,8 +181,8 @@ mod _ (o : ℚ) (q : Ask) (x : sided-Sided) (sound : Sound q) (holds : Holds o q
         (λ z. (lin (settled (R.neg q.w) q.f q.j (val x.down) (neg (real q.w)) (real q.f) (sym (minus_is q.w)) refl fits.15.1 (lin (z) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)),
         (lin ((rat_mono _ _ fits.10 & d_is) ✕ j0 & m0) (reify atom) unfold follows in tt), (lin ((rat_mono _ _ fits.12 & d_is) ✕ j0) (reify atom) unfold follows in tt), (lin (low_ ✕ j0 & m0) (reify atom) unfold follows in tt))
 
-  unmatched : (time : Float) → Unmet-in σ v' time → (dx dy s : ℝ) → Sided-Motion q l (real q.d + dx) (real q.w + dy) s → Within table q (3 // 4) s dx dy → Slight l (3 // 4) s dx dy → number time ≤ j * s
-  unmatched time unmet dx dy s path near few =
+  unmatched : (P : ℝ → Type 0) → Promised σ v' P → (dx dy s : ℝ) → Sided-Motion q l (real q.d + dx) (real q.w + dy) s → Within table q (3 // 4) s dx dy → Slight l (3 // 4) s dx dy → P (j * s)
+  unmatched P unmet dx dy s path near few =
       let i = inv j (inr jp) in
       let i0 = ≤_of_< _ _ (inv-pos j (inr jp) jp) in
       let ji = mul-inv j (inr jp) in
@@ -232,4 +240,68 @@ sided-outlasts-returns-clause-outlasts k ok o q sound holds fits room dx dy s pa
     let both_ = sides q (bounds x) m k.args.down k.toward.result k.toward-2.result (k.toward.ensures.aims o q sound holds fits) (k.toward-2.ensures.aims o q sound holds fits) in
     let promise = either (Asked-aim q (bounds x) m) (real (val x.down) * real q.j + m) k.toward.result k.toward-2.result k.args.time (k.unmet.ensures.unmet ok)
           (fair o q x sound holds fits k.args.may k.plus-more.result room near_) (fair' o q x sound holds fits k.args.may k.plus-more.result room near_) k.requires.1.0 both_ in
-    unmatched o q x sound holds fits k.args.may k.plus-more.result room near_ k.args.time promise dx dy s path near few
+    unmatched o q x sound holds fits k.args.may k.plus-more.result room near_ (λ t. number k.args.time ≤ t) promise dx dy s path near few
+
+-- ---- No motion between two times
+
+mod _ (o : ℚ) (q : Ask) (x : sided-Sided) (sound : Sound q) (holds : Holds o q x.wide) (fits : Sided-Fits q x) (may more : Float) (room : Slight-by q (bounds x) may)
+      (more_is : Once (sum may (bits 3709195899275879974)) more) (one other : sided_short-Toward)
+      (first_ : Aims (Asked-in q (bounds x) (number more) false) one) (second : Aims (Asked-in q (bounds x) (number more) true) other) where
+  abbrev Between : (from to : Float) → ℝ → Type 0
+  Between from to t = number from ≤ t → t ≤ number to → ⊥
+
+  -- One of the two directions falls short.
+  falls : (from to : Float) → IsFinite from → IsFinite to → All-falls one from to ⊎ All-falls other from to
+      → Promised (Asked-aim q (bounds x) (number more)) (real (val x.down) * real q.j + number more) (Between from to)
+  falls from to F T which d w V A t path top low slow slow' w1 w2 d1 d2 early late =
+      let σ = Asked-aim q (bounds x) (number more) in
+      let v = real (val x.down) * real q.j + number more in
+      let fair_ = fair o q x sound holds fits may more room more_is in
+      let fair_2 = fair' o q x sound holds fits may more room more_is in
+      elim which [
+        | inl it ↦ one_side σ v fair_ fair_2 d w V A t path top low slow slow' w1 w2 d1 d2 _ _ (it σ first_ fair_ F T) early late
+        | inr it ↦ other_side σ v fair_ fair_2 d w V A t path top low slow slow' w1 w2 d1 d2 _ _ (it (turned-aim σ σ.n σ.a v) second fair_2 F T) early late
+      ]
+
+pub sided_group-misses-plus-more-requires {𝓁} : sided_group-misses-plus-more-requires-goal {𝓁}
+sided_group-misses-plus-more-requires k = let (_, q, _, _, _, room) = k.requires.0 in more_from q (bounds k.args.x.now) k.args.may room
+
+pub sided_group-misses-toward-requires {𝓁} : sided_group-misses-toward-requires-goal {𝓁}
+sided_group-misses-toward-requires k = let (o, q, sound, holds, fits, _) = k.requires.0 in ((o, q, sound, holds, fits), k.plus-more.ensures.near.0)
+
+pub sided_group-misses-toward-2-requires {𝓁} : sided_group-misses-toward-2-requires-goal {𝓁}
+sided_group-misses-toward-2-requires k = let (o, q, sound, holds, fits, _) = k.requires.0 in ((o, q, sound, holds, fits), k.plus-more.ensures.near.0)
+
+pub sided_group-misses-returns-then-falls_short-clause-misses {𝓁} : sided_group-misses-returns-then-falls_short-clause-misses-goal {𝓁}
+sided_group-misses-returns-then-falls_short-clause-misses k _ o q sound holds fits room dx dy s path near few =
+    let x = k.args.x.now in
+    let one = k.toward.ensures.aims o q sound holds fits in
+    let other = k.toward-2.ensures.aims o q sound holds fits in
+    let which : All-falls k.toward.result k.args.from k.args.to ⊎ All-falls k.toward-2.result k.args.from k.args.to = elim k.after-if-falls_short-2.branch [
+          | inl z ↦ inl (k.falls_short.ensures.falls z.if-falls_short.is)
+          | inr z ↦ inr (z.falls_short-else-falls_short.ensures.falls z.if-falls_short-else-falls_short.is)
+        ] in
+    unmatched o q x sound holds fits k.args.may k.plus-more.result room k.plus-more.ensures.near _
+      (falls o q x sound holds fits k.args.may k.plus-more.result room k.plus-more.ensures.near _ _ one other k.args.from k.args.to k.requires.1 k.requires.2 which) dx dy s path near few
+
+pub sided_group-misses-returns-clause-misses {𝓁} : sided_group-misses-returns-clause-misses-goal {𝓁}
+sided_group-misses-returns-clause-misses k ok o q sound holds fits room dx dy s path near few early late =
+    let x = k.args.x.now in
+    let one = k.toward.ensures.aims o q sound holds fits in
+    let other = k.toward-2.ensures.aims o q sound holds fits in
+    let over = λ (from to : Float) (F : IsFinite from) (T : IsFinite to) (which : All-falls k.toward.result from to ⊎ All-falls k.toward-2.result from to).
+          unmatched o q x sound holds fits k.args.may k.plus-more.result room k.plus-more.ensures.near _
+            (falls o q x sound holds fits k.args.may k.plus-more.result room k.plus-more.ensures.near _ _ one other from to F T which) dx dy s path near few in
+    elim k.after-if-turn-from.branch [ | inr z ↦ absurd (false≢true (sym z.value-is ∙ ok)) | inl z ↦
+      let M = within k.args.from k.args.to k.abs-turn.result k.requires.1 k.requires.2 z.if-turn-from.is z.if-turn-to.is in
+      let turn = number k.abs-turn.result in
+      split (real q.j * s ≤ turn)
+        (λ before. over k.args.from k.abs-turn.result k.requires.1 M (elim z.after-if-falls_short-then-turn-to.branch [
+          | inl y ↦ inl (z.falls_short-then-turn-to.ensures.falls y.if-falls_short-then-turn-to.is)
+          | inr y ↦ inr (y.falls_short-else-falls_short-2.ensures.falls y.if-falls_short-else-falls_short-2.is)
+        ]) early before)
+        (λ none. over k.abs-turn.result k.args.to M k.requires.2 (elim z.after-if-falls_short-then-falls_short.branch [
+          | inl y ↦ inl (z.falls_short-then-falls_short.ensures.falls y.if-falls_short-then-falls_short.is)
+          | inr y ↦ inr (y.falls_short-else-falls_short-3.ensures.falls y.if-falls_short-else-falls_short-3.is)
+        ]) (≤_of_not-≤ _ _ none) late)
+    ]

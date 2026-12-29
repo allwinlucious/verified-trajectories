@@ -4,7 +4,7 @@
 //! direction, each within the limits of its own; a mix keeps what both keep. What has to be proved is `again` and `shut`.
 
 use pairs::exact::Pair;
-use pairs::once::by;
+use pairs::once::{by, larger, minus, plus};
 use pairs::pair::exactly;
 
 use crate::group::{lands, spanned};
@@ -15,7 +15,7 @@ use crate::level::{Row, view};
 use crate::search::{Checks, Comes};
 use crate::sided::{SIZES, Sided, caps, may, seen_by, toward};
 use crate::sided_level::{EACH, all, starts};
-use crate::sided_short::falls_short;
+use crate::sided_short::{falls_short, quickest};
 use crate::twice::max;
 
 #[derive(Copy, Clone, Drop)]
@@ -148,8 +148,10 @@ fn made<level l>(x: &Sided, time: f64, start: f64) -> Option<Move>
 #[total]
 fn misses<level l>(x: &Sided, from: f64, to: f64, may: f64) -> bool
     where l >= 1, logic l
+    requires { specs.Sided-Held-with x.now may × specs.IsFinite from × specs.IsFinite to }
+    ensures misses { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Slight-by q (specs.bounds x.now) may → specs.Sided-Misses q (specs.bounds x.now) from to }
 {
-    let more = may + 1e-60;
+    let more = plus(may, 1e-60);
     let (one, other) = (toward(x, false, more), toward(x, true, more));
     if falls_short(&one, from, to) || falls_short(&other, from, to) {
         return true;
@@ -159,15 +161,35 @@ fn misses<level l>(x: &Sided, from: f64, to: f64, may: f64) -> bool
     (turn > from) && (turn < to) && (falls_short(&one, from, turn) || falls_short(&other, from, turn)) && (falls_short(&one, turn, to) || falls_short(&other, turn, to))
 }
 
+/// Seconds times the jerk limit, rounded down.
+#[inline(always)]
+#[total]
+fn begins(x: &Sided, t: f64) -> f64
+    requires { specs.Sided-Held x.now × specs.Seconds t }
+    ensures before { specs.Sided-Begins t x.now.jerk result }
+{
+    minus(by(by(t, x.jerk), 0.999999999999999), 1e-290)
+}
+
+/// The same, rounded up.
+#[inline(always)]
+#[total]
+fn stops(x: &Sided, t: f64) -> f64
+    requires { specs.Sided-Held x.now × specs.Seconds t }
+    ensures after { specs.Sided-Stops t x.now.jerk result }
+{
+    plus(by(by(t, x.jerk), 1.000000000000001), 1e-290)
+}
+
 /// The same in seconds.
 #[total]
 fn shut<level l>(x: &Sided, from: f64, to: f64) -> bool
     where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Seconds from × specs.Seconds to }
+    ensures shut { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Shuts q (specs.bounds x.now) from to }
 {
-    // No motion is shorter than its ramp.
-    let least = (x.wide.a0 - x.wide.af).abs() * 0.999999999999998 - 1e-290;
-    let (soon, late) = (max(from * x.jerk * 0.999999999999999, least), to * x.jerk * 1.000000000000001);
-    (late <= soon) || misses(x, soon, late, may(x, SIZES[0])) || misses(x, soon, late, may(x, SIZES[1])) || misses(x, soon, late, may(x, SIZES[2]))
+    let (soon, late) = (larger(begins(x, from), quickest(x.wide.a0, x.wide.af)), stops(x, to));
+    (late < soon) || misses(x, soon, late, may(x, SIZES[0])) || misses(x, soon, late, may(x, SIZES[1])) || misses(x, soon, late, may(x, SIZES[2]))
 }
 
 impl Comes for Near {

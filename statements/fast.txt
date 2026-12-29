@@ -1755,7 +1755,7 @@ pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row
 == rattle/fast/src/sided_group.rt
 #![dialect(Rust)]
 use pairs::exact::Pair;
-use pairs::once::by;
+use pairs::once::{ by, larger, minus, plus };
 use pairs::pair::exactly;
 use crate::group::{ lands, spanned };
 use crate::group_answer::{ Sides, Tops, between, gently, moved, need };
@@ -1766,7 +1766,7 @@ use crate::level::{ Row, view };
 use crate::search::{ Checks, Comes };
 use crate::sided::{ SIZES, Sided, caps, may, seen_by, toward };
 use crate::sided_level::{ EACH, all, starts };
-use crate::sided_short::falls_short;
+use crate::sided_short::{ falls_short, quickest };
 use crate::twice::max;
 #[derive(Copy, Clone, Drop)] pub struct Near { x: Sided, }
 const ALL: usize =
@@ -1853,6 +1853,10 @@ const NONE: Counted =
 #[total] pub(crate) fn falls_short<level l>(v: &Toward, soon: f64, late: f64) -> bool
   where l >= 1, logic l
   ensures falls { result ≡ true → specs.All-falls v.now soon late }
+#[inline(always)] #[total] pub(crate) fn quickest(b: f64, f: f64) -> f64
+  requires { specs.Upto 100 b
+  × specs.Upto 100 f }
+  ensures least { specs.Quickest b f result }
 #[total] pub fn unmet<level l>(one: &Toward, other: &Toward, time: f64) -> bool
   where l >= 1, logic l
   requires { specs.Upto 100 one.now.b
@@ -26347,9 +26351,10 @@ pub mod Paced
 pub from Rattle.fast.specs.Paced use after-wait, Arrive-on, Barred-on, Asks-either, Asks-jerk, Asks-sided,
   Asks-smooth, At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on, Mixed-on, Mixed-under,
   Driven-on, Held-each, Known-either, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from,
-  Raised-joint, Sided-Keeps-mix, Sided-Reaches, Smooth, Uneven, turned, Passed, Unbeaten-on, ended, Exactly-is
-  , Fair-pace, First-from, First-on, Following, Group-Answers-on, Last-until, less-wait, Mixed-Answers-on,
-  No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on, Too-soon, unwaited, up-to, Waited
+  Raised-joint, Sided-Keeps-mix, Sided-Reaches, Sided-Shuts, Smooth, Uneven, turned, Passed, Unbeaten-on, ended
+  , Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on, Last-until, less-wait,
+  Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on, Too-soon, unwaited,
+  up-to, Waited
 pub mod Way
 pub from Rattle.fast.specs.Way use Near-speed, Plain-Brief, Plain-short, Plain-Taken, Plain-Worded, Stored,
   Worded, Worded-ask, Worded-plan, Worded-short
@@ -26375,10 +26380,10 @@ pub from Rattle.fast.specs.PlainClause use toward
 pub from Rattle.pairs.specs use size
 pub mod Directed
 pub mod Sided
-pub from Rattle.fast.specs.Sided use Asked-in, bounds, Capping, Raised-to, Raising, Settles-below, Settles-over
-  , Sided-Accepted, Sided-Answered, Sided-Answers-jerk, Sided-Fits, Sided-Held, Sided-Held-with,
-  Sided-Planned-jerk, Sided-Keeps, Sided-Sees, Sided-Stays, Sided-Tops, Sided-Unbeaten-by, Sided-Unmatched,
-  Slight, Slight-by, Small, Sided-Widest
+pub from Rattle.fast.specs.Sided use Asked-in, Sided-Begins, bounds, Capping, Raised-to, Raising, Settles-below
+  , Settles-over, Sided-Accepted, Sided-Answered, Sided-Answers-jerk, Sided-Fits, Sided-Held, Sided-Held-with,
+  Sided-Planned-jerk, Quickest, Sided-Keeps, Sided-Misses, Sided-Sees, Sided-Stays, Sided-Tops,
+  Sided-Unbeaten-by, Sided-Unmatched, Slight, Slight-by, Small, Sided-Widest, Sided-Stops
 pub from Rattle.fast.specs.Clause use words as words-of
 pub mod Short
 pub from Rattle.fast.specs.Short use Aims, All-falls, Below-0, Both-falls, Clears, Free-falls, Gains-no-sooner
@@ -27505,6 +27510,9 @@ Sided-Reaches W s q l =
   )
   × Within W q (3 // 4) s x y
   × Slight l (3 // 4) s x y
+abbrev pub Sided-Shuts : Ask → Bounds → (from to : Float) → Type 1
+Sided-Shuts q l from to =
+  (s : ℝ) → real (val from) ≤ s → s ≤ real (val to) → Sided-Reaches table s q l → ⊥
 abbrev pub Sided-Keeps-mix : Float → Ask → Bounds → group_check-Move → Type 1
 Sided-Keeps-mix t q l m =
   let M =
@@ -29246,7 +29254,7 @@ from Rattle.fast.specs.One use back-row, Holds, part, Side, side, Sound
 from Rattle.fast.specs.PlainSided use Below, Equal-limits
 from Rattle.fast.specs.Short use Aim, turned-aim
 from Rattle.fast.types use level-Row, level-View, one-Plan, one_check-Limits, one_check-State, sided-Sided
-from Rattle.pairs.specs use OneOf, Up
+from Rattle.pairs.specs use OneOf, size as amount, Up
 use Rattle.fast.specs.Directed as D
 from Rattle.fast.specs.LeastTime.Contract use longest, phases, real, total
 from Rattle.fast.specs.LeastTime.Solve use Words
@@ -29537,6 +29545,22 @@ Sided-Unmatched q l T =
   real q.w + y) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.up)) → (𝟘 ≤ real q.f → neg (real ((2 // 1) ⊠ q.j
   ) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.down)) → Within table q (3 // 4) s x y →
   Slight l (3 // 4) s x y → T ≤ real q.j * s
+abbrev pub Sided-Misses : Ask → Bounds → (soon late : Float) → Type 1
+Sided-Misses q l soon late =
+  (x y s : ℝ) → Sided-Motion q l (real q.d + x) (real q.w + y) s → Within table q (3 // 4) s x y → Slight l (3
+  // 4) s x y → real (val soon) ≤ real q.j * s → real q.j * s ≤ real (val late) → ⊥
+abbrev pub Sided-Begins : (t j r : Float) → Type 0
+Sided-Begins t j r =
+  IsFinite r
+  × (val r ≼ val t ⊠ val j)
+abbrev pub Sided-Stops : (t j r : Float) → Type 0
+Sided-Stops t j r =
+  IsFinite r
+  × (val t ⊠ val j ≼ val r)
+abbrev pub Quickest : (b f r : Float) → Type 0
+Quickest b f r =
+  IsFinite r
+  × (val r ≼ amount (val b ⊟ val f))
 
 == rattle/fast/specs/SpeedOnly/Motion.antt
 from reals.Dedekind use ℝ
