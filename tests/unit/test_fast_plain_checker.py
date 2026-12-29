@@ -34,18 +34,22 @@ class FastPlainChecker(unittest.TestCase):
 
     def test_soonest(self):
         exact, most = F(0), F(3, 4)
-        self.assertEqual(soonest(F(1), F(0), F(0), F(2), F(1), exact), 2)
-        self.assertEqual(soonest(F(1), F(0), F(0), F(2), F(1), most), 2)
-        self.assertEqual(soonest(F(8), F(0), F(0), F(2), F(1), exact), 6)
-        self.assertEqual(soonest(F(-1), F(0), F(0), F(2), F(1), exact), 2)
-        self.assertEqual(soonest(F(3, 2), F(1), F(2), F(3), F(1), exact), 1)
+        self.assertEqual(soonest(F(1), F(0), F(0), (F(2), F(2)), (F(1), F(1)), exact), 2)
+        self.assertEqual(soonest(F(1), F(0), F(0), (F(2), F(2)), (F(1), F(1)), most), 2)
+        self.assertEqual(soonest(F(8), F(0), F(0), (F(2), F(2)), (F(1), F(1)), exact), 6)
+        self.assertEqual(soonest(F(-1), F(0), F(0), (F(2), F(2)), (F(1), F(1)), exact), 2)
+        self.assertEqual(soonest(F(3, 2), F(1), F(2), (F(3), F(3)), (F(1), F(1)), exact), 1)
         # 24 units of 2^-53 short of the ramp from 1 to 2: exactly there takes a dip below 0, beside it less than the ramp.
-        self.assertAlmostEqual(float(soonest(F(3, 2) - F(24, 2**53), F(1), F(2), F(3), F(1), exact)), 5)
-        self.assertAlmostEqual(float(soonest(F(3, 2) - F(24, 2**53), F(1), F(2), F(3), F(1), most)), 1)
+        self.assertAlmostEqual(float(soonest(F(3, 2) - F(24, 2**53), F(1), F(2), (F(3), F(3)), (F(1), F(1)), exact)), 5)
+        self.assertAlmostEqual(float(soonest(F(3, 2) - F(24, 2**53), F(1), F(2), (F(3), F(3)), (F(1), F(1)), most)), 1)
         # Where the least time is steep, a motion beside the target is 2^-32 s shorter and more.
-        steep = [soonest(F(1, 2**40) - F(1, 2), F(0), F(-1), F(2), F(1), share) for share in (exact, most)]
+        steep = [soonest(F(1, 2**40) - F(1, 2), F(0), F(-1), (F(2), F(2)), (F(1), F(1)), share) for share in (exact, most)]
         self.assertEqual(steep[0], 1 + F(1, 2**19))
         self.assertGreater(steep[0] - steep[1], 2**-32)
+        # Up to a speed of 2 and by 1 a second, down by a half: a third of the time goes up.
+        self.assertAlmostEqual(float(soonest(F(3, 2), F(0), F(0), (F(2), F(1)), (F(1), F(1, 2)), exact)), 3)
+        self.assertAlmostEqual(float(soonest(F(-3, 2), F(0), F(0), (F(1), F(2)), (F(1, 2), F(1)), exact)), 3)
+        self.assertAlmostEqual(float(soonest(F(-3, 2), F(0), F(0), (F(2), F(1, 2)), (F(1, 2), F(1)), exact)), 3.75)
 
     def test_kept_wrong_answers(self):
         cases = list(read_cases())

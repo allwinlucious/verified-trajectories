@@ -23,7 +23,7 @@ pub struct Found {
     pub root: Root,
 }
 
-const NONE: Root = Root { kind: 4, x: 0.0 };
+pub const NONE: Root = Root { kind: 4, x: 0.0 };
 
 /// The time that the words take, in the measure of `least`.
 #[inline(always)]
@@ -211,7 +211,7 @@ fn level_out<F: Fn(f64) -> Row + Copy + Drop>(s: &Sums, e: &Exact, v: &View, gro
 /// Where the growing `of` is 0 up to 1e-6, or the last number before.
 #[inline(always)]
 #[total]
-fn crossing<F: Fn(f64) -> f64 + Copy + Drop>(from: f64, to: f64, under: f64, above: f64, of: F) -> f64 {
+pub fn crossing<F: Fn(f64) -> f64 + Copy + Drop>(from: f64, to: f64, under: f64, above: f64, of: F) -> f64 {
     let (mut from, mut to, mut under, mut above) = (from, to, under, above);
     let mut halve = false;
     for _ in 0..256 {
@@ -327,7 +327,7 @@ pub fn moved(s: &Sums, speed: f64, way: f64) -> Sums {
 /// The same with the speed as far as the target can keep the limits with it, a hair inside of them for rounding. None if a number is then too
 /// small or too large for the check.
 #[total]
-fn aimed<level l>(s: &Sums, by_speed: f64, way: f64) -> Option<Sums>
+pub fn aimed<level l>(s: &Sums, by_speed: f64, way: f64) -> Option<Sums>
     where l >= 1, logic l
     requires { specs.Held s.now }
     ensures held { (t : _) → result ≡ Some t → specs.Held t }
@@ -730,7 +730,7 @@ pub fn list<level l>(s: &Sums) -> Option<Found>
 /// than the tolerance. 0 if there is none.
 #[inline(always)]
 #[total]
-fn reach<level l>(s: &Sums, time: f64) -> f64
+pub fn reach<level l>(s: &Sums, time: f64) -> f64
     where l >= 1, logic l
     requires { specs.Held s.now × specs.Lasted time }
     ensures reach { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Reach q time result }
@@ -742,7 +742,7 @@ fn reach<level l>(s: &Sums, time: f64) -> f64
 /// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of the row.
 #[inline(always)]
 #[total]
-fn room<level l>(s: &Sums, part: f64) -> f64
+pub fn room<level l>(s: &Sums, part: f64) -> f64
     where l >= 1, logic l
     requires { specs.Held s.now × specs.Share-of part }
     ensures room { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Roomy q result }
@@ -977,7 +977,8 @@ pub struct Bow {
 #[total]
 pub fn bow<level l>(s: &Sums, down: bool) -> Bow
     where l >= 1, logic l
-    requires { specs.Held s.now }
+    requires { specs.Held-under s.now }
+    ensures wide { specs.Bowed-under s.now down result }
     ensures bowed { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Bowed q down result }
 {
     let change = subtract(s.w, s.u).high;
@@ -1188,9 +1189,9 @@ pub fn toward(x: f64, y: f64, up: bool) -> f64 {
 
 /// Whether no motion with one peak in the direction `down` that is shorter than `time` ends within `may` of the target.
 #[total]
-fn unpeaked<level l>(s: &Sums, down: bool, time: f64, may: f64) -> bool
+pub fn unpeaked<level l>(s: &Sums, down: bool, time: f64, may: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Moment time × specs.Misses-by may }
+    requires { specs.Held-under s.now × specs.Moment time × specs.Misses-by may }
     ensures unpeaked {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Modest q may
         → specs.Unpeaked q down specs.Anywhere (specs.real (specs.val time)) (specs.less-of may)
@@ -1215,8 +1216,10 @@ fn unpeaked<level l>(s: &Sums, down: bool, time: f64, may: f64) -> bool
     if max(o.b, o.f) >= 0.0 {
         return true;
     }
-    let from = max(single, -most - ends - wide);
-    let to = min(min(-least - ends + wide, time), toward(-o.b, -o.f, true));
+    // A peak below 0 is between the ends, so it is never held.
+    let root = |x: f64| 2.0 * max(x, 0.0).sqrt();
+    let from = max(single, -root(o.gain + edge) - ends - wide);
+    let to = min(min(-root(o.gain - edge) - ends + wide, time), toward(-o.b, -o.f, true));
     apart(&o, &Peaks { from, to: max(to, from), rising: false }, time, may)
 }
 
