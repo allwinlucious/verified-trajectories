@@ -5,10 +5,12 @@
 
 use pairs::exact::Pair;
 
+use crate::one_check::LASTS;
 use crate::plain::{EMPTY, Joint, MOST, next_to};
 use crate::plain_answer::guess;
 use crate::plain_check::{Plain, accept};
-use crate::plain_joint::{Turn, blocked, certify, speed, strays};
+use crate::plain_group_near::unbeaten;
+use crate::plain_joint::{Turn, blocked, certify, lands, speed, strays};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
 use crate::search::{Pace, SOON, sooner, surely};
@@ -33,11 +35,11 @@ fn read<level l>(joints: &[Joint], p: &mut [Plain; MOST]) -> Result<(), u32>
     Ok(())
 }
 
-/// The largest of the least times, rounded up: a guess for each joint says which ones have to be known exactly.
-fn slowest<level l>(p: &[Plain; MOST], n: usize, near: &mut bool) -> Result<f64, u32>
+/// The largest of the least times, rounded up, and its joint: a guess for each joint says which ones have to be known exactly.
+fn slowest<level l>(p: &[Plain; MOST], n: usize, near: &mut bool) -> Option<(f64, usize)>
     where l >= 1, logic l
     requires { (0 < n) × (n ≤ 16) × specs.Plain-Sane p.now n }
-    ensures passed { (t : _) → result ≡ Ok t → specs.Plain-Passed p.now n t }
+    ensures joint { (r : _) → result ≡ Some r → r.1 < n }
 {
     let mut own = [0.0; MOST];
     let mut sure = [false; MOST];
@@ -57,7 +59,7 @@ fn slowest<level l>(p: &[Plain; MOST], n: usize, near: &mut bool) -> Result<f64,
             j += 1;
         }
         if sure[top] {
-            return Ok(own[top]);
+            return Some((own[top], top));
         }
         let time = own[top];
         let mut k = 0;
@@ -72,33 +74,54 @@ fn slowest<level l>(p: &[Plain; MOST], n: usize, near: &mut bool) -> Result<f64,
         }
         round += 1;
     }
-    Err(why::ROOT)
+    None
 }
 
-/// A turn of each joint for the time `time`, or a later time.
-fn turns<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &mut [Turn]) -> Result<Option<f64>, u32>
+/// A turn of each joint for the time `time`, or a later time that is worth a try.
+fn turns<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &mut [Turn]) -> Option<Option<f64>>
     where l >= 1, logic l
-    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n × specs.Plain-Passed p.now n time }
-    ensures tried { (r : _) → result ≡ Ok r → specs.Plain-Tried p.now n time out.new r }
+    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n }
+    ensures driven { result ≡ Some None → specs.Plain-Driven p.now n time out.new }
     ensures same { length out.new ≡ length out.old }
 {
     let mut i = 0;
     while i < n {
         match speed(&p[i], time) {
             Some(w) => out[i] = Turn { time, w },
-            None => {
-                return match blocked(&p[i], time) {
-                    Some(later) => Ok(Some(later)),
-                    None => Err(why::CHECK),
-                };
-            }
+            None => return Some(Some(blocked(&p[i], time)?)),
         }
         i += 1;
     }
-    Ok(None)
+    Some(None)
 }
 
-fn quickly<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Result<f64, u32>
+/// The motions to the targets themselves: a time at which all joints land, and the joint with the largest least time.
+fn quickly<level l>(p: &[Plain; MOST], n: usize, out: &mut [Turn], near: &mut bool) -> Option<(f64, usize)>
+    where l >= 1, logic l
+    requires { (length out.old ≡ n) × (0 < n) × (n ≤ 16) × specs.Plain-Sane p.now n }
+    ensures driven { (r : _) → result ≡ Some r → specs.Is-time r.0 × (r.1 < n) × specs.Plain-Driven p.now n r.0 out.new }
+    ensures same { length out.new ≡ length out.old }
+{
+    let (mut time, hard) = slowest(p, n, near)?;
+    let mut round = 0;
+    while round <= n {
+        if !((time >= 0.0) & (time <= 7000.0)) {
+            return None;
+        }
+        match turns(p, n, time, out)? {
+            None => return Some((time, hard)),
+            Some(later) => {
+                *near = true;
+                time = later;
+            }
+        }
+        round += 1;
+    }
+    None
+}
+
+/// The quick way, and where that cannot tell or goes past a shorter motion that ends near the targets, the search.
+fn together<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Result<f64, u32>
     where l >= 1, logic l
     ensures group { (t : _) → result ≡ Ok t → specs.Plain-Group specs.table joints.now out.new t }
     ensures few { (t : _) → result ≡ Ok t → length joints.now ≤ 16 }
@@ -110,38 +133,37 @@ fn quickly<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Resu
     }
     let mut p = [EMPTY; MOST];
     read(joints, &mut p)?;
-    let mut time = slowest(&p, n, near)?;
-    let mut round = 0;
-    while round <= n {
-        if !(time <= 7000.0) {
-            return Err(if time > 7000.000001 { why::LONG } else { why::CHECK });
+    if let Some((time, hard)) = quickly(&p, n, out, near) {
+        if unbeaten(&p, n, hard, time) {
+            return Ok(time);
         }
-        match turns(&p, n, time, out)? {
-            None => return Ok(time),
-            Some(later) => {
-                *near = true;
-                time = later;
-            }
-        }
-        round += 1;
-    }
-    Err(why::BLOCKED)
-}
-
-/// The quick way, and where that cannot tell the search.
-fn together<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Result<f64, u32>
-    where l >= 1, logic l
-{
-    let code = match quickly(joints, out, near) {
-        Ok(time) => return Ok(time),
-        Err(code) => code,
-    };
-    if (code == why::INPUT) | (code == why::START) | (code == why::LONG) {
-        return Err(code);
     }
     *near = true;
     let waits = [waiting::NONE; MOST];
-    Ok(waiting::plain_group(joints, &waits[..joints.len()], &SOON, 0.0, 7000.0, out)?.0)
+    let (time, _) = waiting::plain_group(joints, &waits[..n], &SOON, 0.0, 7000.0, out)?;
+    if landed(&p, n, time, out) && unbeaten(&p, n, 0, time) { Ok(time) } else { Err(why::CHECK) }
+}
+
+/// Whether each joint lands after `time` with the speed of its turn, which gets that time.
+fn landed<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &mut [Turn]) -> bool
+    where l >= 1, logic l
+    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n }
+    ensures driven { result ≡ true → specs.Is-time time × specs.Plain-Driven p.now n time out.new }
+    ensures same { length out.new ≡ length out.old }
+{
+    if !((time >= 0.0) & (time <= 7000.0)) {
+        return false;
+    }
+    let mut i = 0;
+    while i < n {
+        let w = out[i].w;
+        if !lands(&p[i], time, w) {
+            return false;
+        }
+        out[i] = Turn { time, w };
+        i += 1;
+    }
+    true
 }
 
 /// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on, and that arrive at
@@ -279,20 +301,18 @@ fn copy(other: &[Turn; MOST], out: &mut [Turn])
     }
 }
 
-/// The same for joints that arrive together, all clauses that any joint breaks.
+/// All clauses that any joint of the group breaks, for the tests: 256 if the request is refused.
 pub fn judge_group(joints: &[Joint], moves: &[Turn]) -> u32 {
-    let mut own = [Turn { time: 0.0, w: 0.0 }; MOST];
     let n = joints.len();
-    if (n > MOST) | (moves.len() != n) {
+    let mut p = [EMPTY; MOST];
+    if (n == 0) | (n > MOST) | (moves.len() != n) || read(joints, &mut p).is_err() {
         return 256;
     }
-    if plan_group(joints, &mut own[..n]) != why::DONE {
-        return 512;
-    }
-    let mut all = 0;
+    let time = moves[0].time;
+    let mut all = if (time >= 0.0) & (time <= 7000.0) && unbeaten(&p, n, 0, time) { 0 } else { LASTS };
     let mut i = 0;
     while i < n {
-        all = all | strays(&joints[i], &own[i], &moves[i]);
+        all = all | strays(&p[i], &moves[i]) | if moves[i].time == time { 0 } else { LASTS };
         i += 1;
     }
     all

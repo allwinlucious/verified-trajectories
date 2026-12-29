@@ -3,9 +3,11 @@
     python3 tests/checks/check_fast_plain.py bazel-bin/fast/fast_shared [REQUESTS] [SEED]
 
 The proof says that the check admits no wrong answer; `clauses` below reads the same contract
-(rattle/fast/specs/PlainClause.antt) in fractions, and so that no motion which ends within three quarters of the errors is shorter by more than it allows. No proof says that it admits the right ones: a check that always says no
-keeps the contract. So at most `MOST_REFUSED` of the requests of each kind may go without an answer, but for those whose least time is over 7000 s,
-and the check itself has to say yes to every answer. Every wrong answer that
+(rattle/fast/specs/PlainClause.antt) in fractions: the phases add up to the duration that is named up to a 2⁻⁵²th of it, and no motion that ends
+within three quarters of the errors is shorter by more than `later` allows, a 2⁻³⁸th of its time and 2⁻⁴⁰ s. No proof says that the check admits the
+right answers: one that always says no keeps the contract. So at most `MOST_REFUSED` of the requests of each kind may go without an answer, but for
+those where every motion that ends within three quarters of the errors takes more than 7000 s, and the check itself has to say yes to every answer.
+The requests of `ANSWERED` have to get one. Every wrong answer that
 was ever given is in fast_plain_wrong.txt with the clause that it breaks, and has to be refused by that clause.
 """
 import ctypes
@@ -30,6 +32,8 @@ RIGHT = (
     ((0.0, 0.0, 0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.0, 0.0, 0.0), [True, True]),
     ((0.0, 2.0**-199, 0.0, 2.0**-199, 1.0, 1.0), (0.0, 2.0**-199, 0.0, 0.0, 0.0), [True, True]),
 )
+# A ramp of 2000 s ends beside the target, and the fastest motion to the target itself takes 10000 s.
+ANSWERED = ((0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),)
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
 
 
@@ -70,14 +74,14 @@ def soonest(d, u, w, v, a, share):
     rooms = share * 4 * UNIT * most, share * min(16 * most, 8 * v) * UNIT
     ramp, s = abs(w - u), 1 if w >= u else -1
     # A single ramp comes first. It may end before the target's speed or behind it.
-    first, last = max(ramp - rooms[0], F(0)), ramp + rooms[0]
+    first, last = max(ramp - rooms[0], F(0)), min(ramp + rooms[0], v - s * u)
     beside = a * d - first * u - s * first**2 / 2
     if abs(beside) <= rooms[1] * first:
         return decimal(first / a)
     up = 1 if beside > 0 else -1
     found = [root(F(s, 2), u + up * rooms[1], a * d, sign) for sign in (1, -1)]
     # Then one over a peak or a dip, to the nearest corner of the errors.
-    start, end, way = up * u, up * w + rooms[0], up * a * d
+    start, end, way = up * u, min(up * w + rooms[0], v), up * a * d
     square = way + (start**2 + end**2) / 2
     peak = root(F(1, 4), (start + end) / 2 + rooms[1], way + (end - start) ** 2 / 4, 1)
     if peak is not None and peak + decimal(start + end) > decimal(2 * v):
@@ -117,10 +121,10 @@ def clauses(q, r):
 
 
 def too_long(q):
-    """Whether no motion to the target takes 7000 s or less."""
+    """Whether no motion that ends within three quarters of the errors takes 7000 s or less."""
     u, vf = F(q.current.v), F(q.target.v)
     d, v = F(q.target.p) - F(q.current.p), max(F(q.limits.v_max), abs(u))
-    return soonest(d, u, vf, v, F(q.limits.a_max), F(0)) > 7000
+    return soonest(d, u, vf, v, F(q.limits.a_max), F(3, 4)) > 7000
 
 
 def admits(library, q, r):
@@ -202,6 +206,13 @@ def main():
         if any(admits(library, q, r)):
             failed = True
             print("the check admits an answer to a request that the planner refuses for its control", given, answer)
+
+    for given in ANSWERED:
+        q, r = request(*given), Ramps()
+        code = library.fast_plain(ctypes.byref(q), ctypes.byref(r))
+        if code or clauses(q, r):
+            failed = True
+            print("no right answer to", given, code)
 
     for kind in KINDS:
         long = 0
