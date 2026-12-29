@@ -1,0 +1,99 @@
+#![dialect(Rust)]
+
+// What doubles tell of a way back, with more to spare than their sums lose. Where they do not, pairs are asked.
+
+use pairs::exact::Pair;
+
+ghost { from Rattle.pairs.specs use exact as sum, power, val };
+ghost { from reals.Rational.Rat use abs, neg, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ };
+
+// `falls` of the state (v, a), or where `mirrored` of (-v, -a) under the limits with the other sign: `hi` is the limit of the speed that it
+// falls to, and `ends` has the limit of the acceleration that is left behind last.
+#[total]
+#[inline(always)]
+pub fn plainly_falls(state: (u64, u64), hi: u64, ends: (u64, u64), j: u64, mirrored: bool) -> Option<bool>
+    ensures { result ≡ Some true → mirrored ≡ false → specs.Falls (specs.value state.0) (specs.value state.1) (specs.value hi) (specs.value ends.0) (specs.value ends.1) (specs.value j) }
+    ensures back { result ≡ Some false → mirrored ≡ false → specs.Stays (specs.value state.0) (specs.value state.1) (specs.value hi) (specs.value ends.0) (specs.value ends.1) (specs.value j) }
+    ensures mirrored { result ≡ Some true → mirrored ≡ true → specs.Falls (neg (specs.value state.0)) (neg (specs.value state.1)) (neg (specs.value hi)) (neg (specs.value ends.0)) (neg (specs.value ends.1)) (specs.value j) }
+    ensures mirrored_back { result ≡ Some false → mirrored ≡ true → specs.Stays (neg (specs.value state.0)) (neg (specs.value state.1)) (neg (specs.value hi)) (neg (specs.value ends.0)) (neg (specs.value ends.1)) (specs.value j) }
+{
+    let side = if mirrored { -1.0 } else { 1.0 };
+    let (v, a, top) = (side * f64::from_bits(state.0), side * f64::from_bits(state.1), side * f64::from_bits(hi));
+    let (n, p, rate) = (side * f64::from_bits(ends.0), side * f64::from_bits(ends.1), f64::from_bits(j));
+    if !(v.abs() + a.abs() + top.abs() + n.abs() + p.abs() + rate.abs() < 1e100) {
+        return None;
+    }
+    if a > p {
+        return Some(true);
+    }
+    if a < n {
+        return Some(false);
+    }
+    if a < 0.0 {
+        return Some(v > top);
+    }
+    let (fast, square) = (2.0 * rate * (v - top), a * a);
+    // More than these four roundings lose, also where a product is too small for a double.
+    let lost = 0.000000000001 * (fast.abs() + square) + 1e-300;
+    let w = fast + square;
+    if w > lost { Some(true) } else if w < -lost { Some(false) } else { None }
+}
+
+// Whether both limits of the acceleration can be reached and left between those of the speed.
+#[total]
+#[inline(always)]
+pub fn roomy(v_min: u64, v_max: u64, a_min: u64, a_max: u64, j: u64) -> bool
+    ensures { result ≡ true → specs.Wide v_min v_max a_min a_max j }
+{
+    let (least, most) = (f64::from_bits(a_min), f64::from_bits(a_max));
+    // Far more than the products lose.
+    let space = 0.999999999999 * (2.0 * f64::from_bits(j) * (f64::from_bits(v_max) - f64::from_bits(v_min)));
+    space < 1e100 && most * most < space && least * least < space
+}
+
+// Whether x ≤ y for any numbers that these pairs are at most so far off.
+#[total]
+#[inline(always)]
+pub fn ordered(x: (Pair, f64), y: (Pair, f64)) -> Option<bool>
+    ensures {
+        (a b : _) → result ≡ Some true → (val x.1 ≺ power 100 → abs (sum x.0 ⊟ a) ≼ val x.1) → (val y.1 ≺ power 100 → abs (sum y.0 ⊟ b) ≼ val y.1) → a ≼ b
+    }
+    ensures back {
+        (a b : _) → result ≡ Some false → (val x.1 ≺ power 100 → abs (sum x.0 ⊟ a) ≼ val x.1) → (val y.1 ≺ power 100 → abs (sum y.0 ⊟ b) ≼ val y.1) → b ≺ a
+    }
+{
+    let (left, right) = (x.0.high, y.0.high);
+    let lost = 0.000000000001 * (left.abs() + right.abs()) + 2.0 * (x.1 + y.1) + 1e-300;
+    if right - left > lost {
+        Some(true)
+    } else if left - right > lost {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+// Whether x is surely at most 7000 y, for y > 0.
+#[total]
+#[inline(always)]
+pub fn well_below(x: (Pair, f64), y: (Pair, f64)) -> bool
+    ensures {
+        (a b : _) → result ≡ true → (val x.1 ≺ power 100 → abs (sum x.0 ⊟ a) ≼ val x.1) → (val y.1 ≺ power 100 → abs (sum y.0 ⊟ b) ≼ val y.1) → a ≼ (7000 // (2 ^ 0)) ⊠ b
+    }
+{
+    let unit = y.0.high;
+    x.0.high < 6900.0 * unit && x.1 < unit && y.1 < 0.01 * unit
+}
+
+// Whether (a + √w) / j is surely at most 7000 s.
+#[total]
+#[inline(always)]
+pub fn soon_over(a: (Pair, f64), w: (Pair, f64), j: (Pair, f64)) -> bool
+    ensures {
+        (b x k : _) → result ≡ true → (val a.1 ≺ power 100 → abs (sum a.0 ⊟ b) ≼ val a.1) → (val w.1 ≺ power 100 → abs (sum w.0 ⊟ x) ≼ val w.1)
+        → (val j.1 ≺ power 100 → abs (sum j.0 ⊟ k) ≼ val j.1) → specs.Brief-ramp b x k
+    }
+{
+    let far = 3000.0 * j.0.high;
+    a.0.high.abs() < far && w.0.high < far * far && a.1 < far && w.1 < far * far && j.1 < 0.01 * j.0.high && far < 1e14
+}

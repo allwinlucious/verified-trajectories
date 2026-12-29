@@ -2,12 +2,13 @@
 
 // What solve.rt decides, on pairs of floats with a bound. Where the bound does not tell, there is no answer.
 
-use crate::close::{Close, at_most, longest, minus, off, parts, plus, sub, times, word, zero};
+use crate::close::{Close, about, at_most, longest, minus, parts, plus, sub, times, word, zero};
 use crate::guess::{quotient, rooted};
+use crate::plain::{ordered, plainly_falls, roomy, soon_over, well_below};
 use crate::solve::Error;
 
 ghost { from Rattle.ramps.specs use Each };
-ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+ghost { from reals.Rational.Rat use ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
 
 // Whether the word t is below the bound of a search, where pairs tell.
 #[total]
@@ -36,26 +37,6 @@ fn placed(x: &Close, y: &Close, q: &Close, root: bool, guess: u64) -> Option<u64
         return None;
     }
     Some(guess)
-}
-
-// `falls` for limits and a state that are doubles, where their first few sums tell. The first two comparisons are exact.
-#[total]
-#[inline(always)]
-fn plainly_falls(v: f64, a: f64, hi: f64, n: f64, p: f64, j: f64) -> Option<bool> {
-    if a > p {
-        return Some(true);
-    }
-    if a < n {
-        return Some(false);
-    }
-    if a < 0.0 {
-        return Some(v > hi);
-    }
-    let (fast, square) = (2.0 * j * (v - hi), a * a);
-    // More than these four roundings lose, also where a product is too small for a double.
-    let lost = 0.000000000001 * (fast.abs() + square) + 1e-300;
-    let w = fast + square;
-    if w > lost { Some(true) } else if w < -lost { Some(false) } else { None }
 }
 
 // `falls`, where pairs tell.
@@ -87,15 +68,10 @@ fn no_more(x: &Close, y: &Close) -> Option<bool>
     ensures { result ≡ Some true → x.now ≼ y.now }
     ensures back { result ≡ Some false → y.now ≺ x.now }
 {
-    let (left, right) = (parts(x).0, parts(y).0);
-    let lost = 0.000000000001 * (left.abs() + right.abs()) + 2.0 * (off(x) + off(y)) + 1e-300;
-    if right - left > lost {
-        return Some(true);
+    match ordered(about(x), about(y)) {
+        Some(is) => Some(is),
+        None => at_most(x, y),
     }
-    if left - right > lost {
-        return Some(false);
-    }
-    at_most(x, y)
 }
 
 // Whether x is at most 7000 y, for y > 0: well below that their first words tell.
@@ -105,8 +81,7 @@ fn brief(x: &Close, y: &Close) -> Option<bool>
     ensures { result ≡ Some true → x.now ≼ (7000 // (2 ^ 0)) ⊠ y.now }
     ensures back { result ≡ Some false → (7000 // (2 ^ 0)) ⊠ y.now ≺ x.now }
 {
-    let unit = parts(y).0;
-    if parts(x).0 < 6900.0 * unit && off(x) < unit && off(y) < 0.01 * unit {
+    if well_below(about(x), about(y)) {
         return Some(true);
     }
     at_most(x, &times(&longest(), y))
@@ -115,9 +90,11 @@ fn brief(x: &Close, y: &Close) -> Option<bool>
 // Whether the ramp from a, whose square of the speed is w, takes at most 7000 s.
 #[total]
 #[inline(always)]
-fn short_enough(a: &Close, w: &Close, j: &Close) -> Option<bool> {
-    let (from, square, far) = (parts(a).0, parts(w).0, 3000.0 * parts(j).0);
-    if from.abs() < far && square < far * far && off(a) < far && off(w) < far * far {
+fn short_enough(a: &Close, w: &Close, j: &Close) -> Option<bool>
+    ensures { result ≡ Some true → specs.Brief-ramp a.now w.now j.now }
+    ensures back { result ≡ Some false → ¬ (specs.Brief-ramp a.now w.now j.now) }
+{
+    if soon_over(about(a), about(w), about(j)) {
         return Some(true);
     }
     let room = sub(&times(&longest(), j), a);
@@ -191,13 +168,7 @@ pub fn quick(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j
     let n = word(a_min);
     let p = word(a_max);
     let jerk = word(j);
-    let (w0, b0, low, high, least, most, rate) = (
-        f64::from_bits(v0), f64::from_bits(a0), f64::from_bits(v_min), f64::from_bits(v_max), f64::from_bits(a_min), f64::from_bits(a_max),
-        f64::from_bits(j),
-    );
-    // Far more than the products lose.
-    let space = 0.999999999999 * (2.0 * rate * (high - low));
-    if !(most * most < space && least * least < space) {
+    if !roomy(v_min, v_max, a_min, a_max, j) {
         let room = times(&plus(&jerk, &jerk), &sub(&hi, &lo));
         if !at_most(&times(&p, &p), &room)? {
             return Some(Err(Error::VelocityRange));
@@ -206,7 +177,7 @@ pub fn quick(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j
             return Some(Err(Error::VelocityRange));
         }
     }
-    let falls = match plainly_falls(w0, b0, high, least, most, rate) {
+    let falls = match plainly_falls((v0, a0), v_max, (a_min, a_max), j, false) {
         Some(is) => is,
         None => soon_falls(&v, &a, &hi, &n, &p, &jerk)?,
     };
@@ -222,7 +193,7 @@ pub fn quick(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j
     let mhi = minus(&lo);
     let mn = minus(&p);
     let mp = minus(&n);
-    let rises = match plainly_falls(-w0, -b0, -low, -most, -least, rate) {
+    let rises = match plainly_falls((v0, a0), v_min, (a_max, a_min), j, true) {
         Some(is) => is,
         None => soon_falls(&mv, &ma, &mhi, &mn, &mp, &jerk)?,
     };

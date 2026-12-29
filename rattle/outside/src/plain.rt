@@ -1,0 +1,84 @@
+#![dialect(Rust)]
+
+//! What doubles tell of a start and of its way back, with more to spare than their sums lose. Where they do not, pairs or exact numbers are asked.
+
+use motion::input::{Control, Input};
+use motion::sides::sided;
+
+use crate::parts::Lead;
+
+const INFINITY: u64 = 9218868437227405312;
+
+// Whether this is a limit from 1e-6 to below 1e9.
+#[total]
+#[inline(always)]
+fn usual(l: f64) -> bool {
+    l >= 0.000001 && l < 1000000000.0
+}
+
+/// Whether the start of a joint in position control is so far outside its limits that doubles tell, and no rule before that one is broken.
+#[total]
+#[inline(always)]
+pub fn surely(input: &Input) -> bool
+    ensures { result ≡ true → specs.Out input.now }
+{
+    let Control::Position = input.control else {
+        return false;
+    };
+    let (l, s, e) = (&input.limits, &input.current, &input.target);
+    let free = l.j_max == f64::INFINITY;
+    // More than the relative 1e-12 that counts as within a limit, and than what these few sums can lose.
+    let past = |x: f64, l: f64| x.abs() > l * 1.000000001;
+    let out = past(s.v, l.v_max) || !free && (past(s.a, l.a_max) || past(s.v + 0.5 * s.a * s.a.abs() / l.j_max, l.v_max));
+    let held = if free { e.a == 0.0 } else { usual(l.j_max) && e.a.abs() <= l.a_max && s.a.abs() < f64::INFINITY };
+    out && usual(l.v_max) && usual(l.a_max) && held && e.v.abs() <= l.v_max && s.v.abs() < f64::INFINITY
+        && s.p.abs() < f64::INFINITY && e.p.abs() < f64::INFINITY && !sided(input)
+}
+
+/// Whether doubles tell that the joint starts within its limits.
+#[total]
+pub fn inside(input: &Input) -> bool
+    ensures { result ≡ true → ¬ (specs.Out input.now) }
+{
+    let (l, s) = (&input.limits, &input.current);
+    if !(s.v.abs() <= l.v_max) {
+        return false;
+    }
+    if l.j_max == f64::INFINITY || s.a == 0.0 {
+        return true;
+    }
+    // The speed that is left once the acceleration is gone.
+    s.a.abs() <= l.a_max && (s.v + 0.5 * s.a * s.a.abs() / l.j_max).abs() <= 0.999999999999 * l.v_max
+}
+
+/// Whether a² is below 4 j v, so that the acceleration a can be reached and left between -v and v.
+#[total]
+#[inline(always)]
+pub fn reachable(a: u64, v: u64, j: u64) -> bool
+    requires { specs.Limit a × specs.Limit v × specs.Limit j }
+    ensures { result ≡ true → specs.Usable a v j a }
+{
+    let (limit, most) = (f64::from_bits(a), 4.0 * f64::from_bits(j) * f64::from_bits(v));
+    // By more than these three products lose.
+    limit * limit <= most * 0.999999999999
+}
+
+/// `fine` in doubles, which tell it nearly always: no term is negative, and half of what is allowed is more than their sums lose.
+#[total]
+#[inline(always)]
+pub fn roughly_fine(input: &Input, lead: &Lead, acc: u64) -> bool
+    ensures { result ≡ true → specs.Fine input.now acc lead.now }
+{
+    let Control::Position = input.control else {
+        return false;
+    };
+    let (rate, d1, d2, most) = (f64::from_bits(lead.rate), f64::from_bits(lead.d1), f64::from_bits(lead.d2), f64::from_bits(acc));
+    // 2^-52, and 2^-21 of the limits.
+    let gap = |d: f64| d * 2.220446049250313e-16 + 1e-300;
+    let share = |l: f64| l * 4.76837158203125e-7;
+    if input.limits.j_max.to_bits() == INFINITY {
+        return rate * gap(d2) <= share(input.limits.v_max);
+    }
+    let slip = rate * gap(d1);
+    slip <= share(most) && (most + 2.0 * slip) * (2.0 * gap(d1) + gap(d2)) + slip * d2 <= share(input.limits.v_max)
+}

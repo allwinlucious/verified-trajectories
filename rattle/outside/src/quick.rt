@@ -9,11 +9,11 @@ ghost { from reals.Rational.Rat use 𝟘, neg, ◌≤◌ as ◌≼◌, ◌<◌ a
 
 use motion::input::{Control, Input};
 use motion::sample::Trajectory;
-use motion::sides::sided;
 use recovery::close::{Close, at_most, longest, minus, parts, plus, sub, times, word, zero};
 use recovery::guess::{quotient, rooted};
 
 use crate::parts::Lead;
+use crate::plain::{reachable, roughly_fine};
 
 const INFINITY: u64 = 9218868437227405312;
 const SIGN: u64 = 9223372036854775808;
@@ -28,32 +28,6 @@ const STEP: u64 = 4372995238176751616;
 const SMALL: u64 = 4517110426252607488;
 // The word of 1e-6, the least limit.
 const LEAST: u64 = 4517329193108106637;
-
-// Whether this is a limit from 1e-6 to below 1e9.
-#[total]
-#[inline(always)]
-fn usual(l: f64) -> bool {
-    l >= 0.000001 && l < 1000000000.0
-}
-
-/// Whether the start of a joint in position control is so far outside its limits that doubles tell, and no rule before that one is broken.
-#[total]
-#[inline(always)]
-pub fn surely(input: &Input) -> bool
-    ensures { result ≡ true → specs.Out input.now }
-{
-    let Control::Position = input.control else {
-        return false;
-    };
-    let (l, s, e) = (&input.limits, &input.current, &input.target);
-    let free = l.j_max == f64::INFINITY;
-    // More than the relative 1e-12 that counts as within a limit, and than what these few sums can lose.
-    let past = |x: f64, l: f64| x.abs() > l * 1.000000001;
-    let out = past(s.v, l.v_max) || !free && (past(s.a, l.a_max) || past(s.v + 0.5 * s.a * s.a.abs() / l.j_max, l.v_max));
-    let held = if free { e.a == 0.0 } else { usual(l.j_max) && e.a.abs() <= l.a_max && s.a.abs() < f64::INFINITY };
-    out && usual(l.v_max) && usual(l.a_max) && held && e.v.abs() <= l.v_max && s.v.abs() < f64::INFINITY
-        && s.p.abs() < f64::INFINITY && e.p.abs() < f64::INFINITY && !sided(input)
-}
 
 // m / y rounded down.
 #[total]
@@ -72,12 +46,12 @@ fn floored(m: &Close, y: &Close) -> Option<u64>
 #[total]
 #[inline(always)]
 fn rounded(q: &Close) -> Option<u64>
-    ensures { Each result λ w. Toward w (specs.value ONE) q.now }
+    ensures { Each result λ w. Toward w (specs.value types.quick-ONE) q.now }
 {
     let down = !at_most(&zero(), q)?;
     let m = if down { minus(q) } else { sub(q, &zero()) };
     let (high, low) = parts(&m);
-    let r = if low < 0.0 && high > 0.0 { high.to_bits() - 1 } else { high.to_bits() };
+    let r = if low < 0.0 && high > 0.0 { high.to_bits().wrapping_sub(1) } else { high.to_bits() };
     if r >= INFINITY - 1 || !at_most(&word(r), &m)? || at_most(&word(r + 1), &m)? {
         return None;
     }
@@ -104,9 +78,7 @@ pub fn usable(a: u64, v: u64, j: u64) -> Option<u64>
     requires { specs.Limit a × specs.Limit v × specs.Limit j }
     ensures { Each result (specs.Usable a v j) }
 {
-    let (limit, most) = (f64::from_bits(a), 4.0 * f64::from_bits(j) * f64::from_bits(v));
-    // By more than these three products lose.
-    if limit * limit <= most * 0.999999999999 {
+    if reachable(a, v, j) {
         return Some(a);
     }
     let room = times(&word(FOUR), &times(&word(j), &word(v)));
@@ -155,26 +127,6 @@ fn small(x: &Close, l: u64) -> Option<bool>
     ensures back { result ≡ Some false → ¬ (x.now ≼ specs.part l) }
 {
     at_most(x, &times(&word(l), &word(SMALL)))
-}
-
-// The same in doubles, which tell it nearly always: no term is negative, and half of what is allowed is more than their sums lose.
-#[total]
-#[inline(always)]
-fn roughly_fine(input: &Input, lead: &Lead, acc: u64) -> bool
-    ensures { result ≡ true → specs.Fine input.now acc lead.now }
-{
-    let Control::Position = input.control else {
-        return false;
-    };
-    let (rate, d1, d2, most) = (f64::from_bits(lead.rate), f64::from_bits(lead.d1), f64::from_bits(lead.d2), f64::from_bits(acc));
-    // 2^-52, and 2^-21 of the limits.
-    let gap = |d: f64| d * 2.220446049250313e-16 + 1e-300;
-    let share = |l: f64| l * 4.76837158203125e-7;
-    if input.limits.j_max.to_bits() == INFINITY {
-        return rate * gap(d2) <= share(input.limits.v_max);
-    }
-    let slip = rate * gap(d1);
-    slip <= share(most) && (most + 2.0 * slip) * (2.0 * gap(d1) + gap(d2)) + slip * d2 <= share(input.limits.v_max)
 }
 
 #[total]
