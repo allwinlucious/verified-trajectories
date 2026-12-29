@@ -1,0 +1,361 @@
+#![dialect(Rust)]
+
+//! Without a jerk limit: one joint whose limits may differ by direction. Equal ones are left to `plain`. The check compares exact numbers, or
+//! enclosures of them that may say that they cannot tell; the search in front of it is trusted for nothing.
+
+use pairs::exact::Pair;
+use ramps::near::{N, at_most, constant, copy, decode, minus, plus as sum, sub, times};
+
+use crate::one_check::{Limits, State};
+use crate::plain;
+use crate::plain_check::{LATEST, Ramps, counts, lasting, range, sized};
+use crate::plain_near::{added, counted, joined, product, quotient, root, scaled};
+use crate::why;
+
+/// The way d, the speeds u and w at its ends, and the limits that count for its start: each a size, up and down.
+#[derive(Drop)]
+pub struct Sided {
+    pub from: f64,
+    pub to: f64,
+    pub u: f64,
+    pub w: f64,
+    pub up: f64,
+    pub down: f64,
+    pub rise: f64,
+    pub fall: f64,
+}
+
+/// The limit down: the given one, or that up where none is given.
+#[inline(always)]
+#[total]
+fn below(least: f64, most: f64) -> f64 {
+    if least == 0.0 { most } else { -least }
+}
+
+#[inline(always)]
+#[total]
+pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Sided, u32> {
+    let (down, fall) = (below(limits.v_min, limits.v_max), below(limits.a_min, limits.a_max));
+    if !((limits.j_max == f64::INFINITY) & range(limits.v_max) & range(down) & range(limits.a_max) & range(fall) & (target.a == 0.0)) {
+        return Err(why::INPUT);
+    }
+    let (u, w) = (start.v, target.v);
+    if !(sized(start.p) & sized(target.p) & sized(u) & sized(w)) {
+        return Err(why::START);
+    }
+    let (up, low) = (counts(limits.v_max, u), counts(down, -u));
+    if !((u <= up) & (-u <= low) & (w <= limits.v_max) & (-w <= down)) {
+        return Err(why::START);
+    }
+    Ok(Sided { from: start.p, to: target.p, u, w, up, down: low, rise: limits.a_max, fall })
+}
+
+/// The number, or its opposite.
+#[inline(always)]
+#[total]
+fn seen(x: f64, flip: bool) -> N {
+    let n = decode(x.to_bits());
+    if flip { minus(n) } else { n }
+}
+
+#[inline(always)]
+#[total]
+fn known(x: Option<bool>) -> bool {
+    match x {
+        Some(yes) => yes,
+        None => false,
+    }
+}
+
+#[inline(always)]
+#[total]
+fn under(x: &N, y: &N) -> bool {
+    known(at_most(x, y))
+}
+
+/// Whether surely |x| <= y.
+#[inline(always)]
+#[total]
+fn within(x: &N, y: &N) -> bool {
+    under(x, y) && under(&minus(copy(x)), y)
+}
+
+/// The size of a double, as a number.
+#[inline(always)]
+#[total]
+fn size(x: f64) -> N {
+    decode(x.abs().to_bits())
+}
+
+/// Whether the words, with their first ramp down if `down`, keep the limits and end at the target up to the errors of the table.
+#[total]
+pub fn lands(p: &Sided, down: bool, q: &Ramps) -> bool {
+    if !(lasting(q.time) & lasting(q.t1) & lasting(q.t2) & lasting(q.t3) & sized(q.w) & (q.time < LATEST)) {
+        return false;
+    }
+    if !((q.w <= p.up) & (-q.w <= p.down)) {
+        return false;
+    }
+    let (first, last) = if down { (seen(p.fall, true), seen(p.rise, true)) } else { (seen(p.rise, false), seen(p.fall, false)) };
+    let (t1, t2, t3, time) = (seen(q.t1, false), seen(q.t2, false), seen(q.t3, false), seen(q.time, false));
+    let (u, w) = (seen(p.u, false), seen(p.w, false));
+    let peak = sum(&u, &times(&first, &t1));
+    let end = sub(&peak, &times(&last, &t3));
+    let all = sum(&sum(&t1, &t2), &t3);
+    if !within(&sub(&all, &time), &times(&constant(1, 52), &time)) {
+        return false;
+    }
+    let more = sum(&constant(1, 0), &constant(1, 51));
+    let (high, low) = (times(&more, &seen(p.up, false)), times(&more, &seen(p.down, true)));
+    if !(under(&peak, &high) && under(&end, &high) && under(&low, &peak) && under(&low, &end)) {
+        return false;
+    }
+    // The greatest speed. That it is, the guess decides: any of the three will do for the proof.
+    let ends = p.u.abs().max(p.w.abs());
+    let most = if ends >= q.w.abs() { size(ends) } else if q.w < 0.0 { minus(copy(&peak)) } else { copy(&peak) };
+    let row = times(&constant(1, 51), &most);
+    if !(within(&sub(&seen(q.w, false), &peak), &row) && within(&sub(&end, &w), &row)) {
+        return false;
+    }
+    let ways = sum(&times(&sum(&u, &peak), &t1), &times(&sum(&peak, &end), &t3));
+    let way = sum(&times(&constant(1, 1), &ways), &times(&peak, &t2));
+    let miss = sub(&way, &sub(&seen(p.to, false), &seen(p.from, false)));
+    within(&miss, &times(&times(&constant(1, 49), &most), &all)) && within(&miss, &times(&times(&constant(1, 50), &size(p.up.max(p.down))), &all))
+}
+
+/// Whether surely no motion ends within three quarters of the errors that takes at most `time` and passes the target's side in the direction
+/// up, or down if `flip`. The speeds are multiplied by the sum c of both accelerations, and the times by twice their product.
+#[total]
+pub fn clear(p: &Sided, flip: bool, time: &N) -> bool {
+    let c = sum(&seen(p.rise, false), &seen(p.fall, false));
+    let (first, last) = if flip { (p.fall, p.rise) } else { (p.rise, p.fall) };
+    let (first, last) = (seen(first, false), seen(last, false));
+    let area = times(&constant(2, 0), &times(&first, &last));
+    let whole = times(&area, time);
+    let (u, w) = (times(&c, &seen(p.u, flip)), times(&c, &seen(p.w, flip)));
+    let top = times(&c, &seen(if flip { p.down } else { p.up }, false));
+    let (a, b) = if flip { (-p.u, -p.w) } else { (p.u, p.w) };
+    let most = if a >= b { copy(&u) } else { copy(&w) };
+    let twice = if b >= a { times(&constant(2, 0), &last) } else { times(&constant(2, 0), &first) };
+    let change = if b >= a { sub(&seen(p.w, flip), &seen(p.u, flip)) } else { sub(&seen(p.u, flip), &seen(p.w, flip)) };
+    let ramp = times(&twice, &change);
+    // What a motion within the errors may miss of the speed, and of the way for each second.
+    let ends = size(p.u.abs().max(p.w.abs()));
+    let speed = times(&constant(3, 53), &ends);
+    let slow = 2.0 * p.u.abs().max(p.w.abs()) <= p.up.max(p.down);
+    let place = if slow { times(&constant(12, 53), &ends) } else { times(&constant(6, 53), &size(p.up.max(p.down))) };
+    let short = sub(&ramp, &times(&twice, &speed));
+    if !under(&short, &whole) {
+        return under(&whole, &short);
+    }
+    let way = sub(&seen(p.to, flip), &seen(p.from, flip));
+    let past = sub(&times(&constant(4, 0), &times(&area, &times(&c, &way))), &times(&times(&constant(2, 0), &ramp), &sum(&u, &w)));
+    let part = times(&constant(4, 0), &times(&c, &place));
+    let turn = times(&times(&constant(4, 0), &first), &speed);
+    let loose = times(&c, &speed);
+    let square = times(&constant(4, 0), &times(&loose, &loose));
+    let shift = times(&times(&constant(2, 0), &last), &sub(&seen(p.w, flip), &seen(p.u, flip)));
+    let left = sub(&top, &most);
+    let knee = sum(&sum(&ramp, &times(&constant(2, 0), &left)), &times(&times(&constant(2, 0), &first), &speed));
+    let least = if p.u == p.w { constant(0, 0) } else if under(&constant(0, 0), &short) { short } else { constant(0, 0) };
+    let long = under(&knee, &whole);
+    let free = Free { ramp, most, part, turn, shift, square };
+    if long {
+        let extra = sub(&whole, &free.ramp);
+        let held = times(&constant(4, 0), &sub(&times(&extra, &top), &times(&left, &left)));
+        let slack = sum(&sum(&times(&free.part, &whole), &times(&times(&constant(2, 0), &free.turn), &sub(&top, &w))), &free.square);
+        less(&free.way(&least), &past) && less(&free.way(&knee), &past) && less(&sum(&held, &slack), &past)
+    } else {
+        less(&free.way(&least), &past) && less(&free.way(&whole), &past)
+    }
+}
+
+#[inline(always)]
+#[total]
+fn less(x: &N, y: &N) -> bool {
+    match at_most(y, x) {
+        Some(yes) => !yes,
+        None => false,
+    }
+}
+
+/// How far a motion comes past the end of the one ramp without a speed limit, by its time.
+#[derive(Drop)]
+struct Free {
+    ramp: N,
+    most: N,
+    part: N,
+    turn: N,
+    shift: N,
+    square: N,
+}
+
+impl Free {
+    #[total]
+    fn way(&self, time: &N) -> N {
+        let extra = sub(time, &self.ramp);
+        let own = times(&extra, &sum(&extra, &times(&constant(4, 0), &self.most)));
+        sum(&sum(&own, &times(&self.part, time)), &sum(&times(&self.turn, &sub(time, &self.shift)), &self.square))
+    }
+}
+
+/// Whether no motion that ends within three quarters of the errors is shorter than `time` by more than `later` allows.
+#[total]
+pub fn unbeaten(p: &Sided, time: f64) -> bool {
+    // (1 - x + x^2) (1 + x) is more than 1.
+    let part = sum(&sub(&constant(1, 0), &constant(1, 38)), &constant(1, 76));
+    let rest = times(&part, &sub(&seen(time, false), &constant(1, 40)));
+    if under(&rest, &constant(0, 0)) {
+        return true;
+    }
+    let rises = rising(p);
+    clear(p, !rises, &rest) || clear(p, rises, &rest)
+}
+
+/// Whether these words answer the request, `down` if their first ramp goes down.
+#[total]
+pub fn right(p: &Sided, down: bool, q: &Ramps) -> bool {
+    lands(p, down, q) && unbeaten(p, q.time)
+}
+
+// The search: it may give anything, since `right` decides.
+
+/// Whether the target is past the end of the one ramp.
+#[total]
+fn rising(p: &Sided) -> bool {
+    let (a, s) = if p.w >= p.u { (p.rise, 1.0) } else { (p.fall, -1.0) };
+    let far = scaled(joined(p.to, -p.from), 2.0 * a);
+    let ramp = scaled(product(joined(p.w, -p.u), joined(p.w, p.u)), s);
+    added(far, scaled(ramp, -1.0)).high >= 0.0
+}
+
+const ZERO: Pair = Pair { high: 0.0, low: 0.0 };
+
+#[inline(always)]
+#[total]
+fn over(x: Pair, a: f64) -> Pair {
+    quotient(x, Pair { high: a, low: 0.0 })
+}
+
+/// The number at or just below x, which is not below 0.
+#[inline(always)]
+#[total]
+fn shorter(x: Pair) -> f64 {
+    if (x.low < 0.0) & (x.high > 0.0) { f64::from_bits(x.high.to_bits().wrapping_sub(1)) } else { x.high }
+}
+
+/// The words of a motion in the direction up, or down if `flip`, to a speed that is higher by `speed`, if all of it is faster by `place`.
+#[total]
+fn corner(p: &Sided, flip: bool, speed: f64, place: f64) -> Ramps {
+    let (s, first, last, top) = if flip { (-1.0, p.fall, p.rise, p.down) } else { (1.0, p.rise, p.fall, p.up) };
+    let u = Pair { high: s * p.u, low: 0.0 };
+    let w = joined(s * p.w, speed);
+    let way = scaled(joined(p.to, -p.from), s);
+    let (one, two) = (scaled(added(u, joined(place, place)), last), scaled(added(w, joined(place, place)), first));
+    // The square of the peak, but for twice the place times the peak.
+    let all = added(scaled(scaled(way, 2.0 * first), last), added(product(one, u), product(two, w)));
+    let square = quotient(all, joined(first, last));
+    let lift = joined(place, 0.0);
+    let mut peak = added(root(added(square, product(lift, lift))), Pair { high: -place, low: 0.0 });
+    let held = peak.high > top;
+    if held {
+        peak = Pair { high: top, low: 0.0 };
+    }
+    let x = added(peak, scaled(u, -1.0));
+    let a = over(x, first);
+    // A rounding of a long ramp counts for much next to a low limit, so it goes to the side within.
+    let t1 = counted(if held & (x.high > top) { shorter(a) } else { a.high });
+    let y = added(added(u, product(Pair { high: t1, low: 0.0 }, Pair { high: first, low: 0.0 })), scaled(w, -1.0));
+    let b = over(y, last);
+    let t3 = counted(if y.high > peak.high { shorter(b) } else { b.high });
+    let t2 = if held {
+        let lost = scaled(added(product(x, a), product(y, b)), 0.5);
+        let time = quotient(added(way, lost), joined(top, place));
+        counted(added(time, joined(-t1, -t3)).high)
+    } else {
+        0.0
+    };
+    Ramps { time: 0.0, w: s * peak.high, t1, t2, t3 }
+}
+
+/// The one ramp from the start's speed, for a change of the speed by `change`.
+#[total]
+fn single(p: &Sided, change: Pair) -> Ramps {
+    let a = if p.w < p.u { p.fall } else { p.rise };
+    Ramps { time: 0.0, w: p.w, t1: counted(over(change, a).high), t2: 0.0, t3: 0.0 }
+}
+
+/// Where the ramp towards the target's speed is as far as the target, by the change of its speed.
+#[total]
+fn crossing(p: &Sided) -> Pair {
+    let (s, a) = if p.w < p.u { (-1.0, p.fall) } else { (1.0, p.rise) };
+    let u = Pair { high: s * p.u, low: 0.0 };
+    let twice = scaled(scaled(joined(p.to, -p.from), a), 2.0 * s);
+    let r = root(added(product(u, u), twice));
+    quotient(twice, added(u, if u.high < 0.0 { scaled(r, -1.0) } else { r }))
+}
+
+/// These words with their sum as the duration, if they are right.
+#[total]
+fn tried(p: &Sided, down: bool, q: &Ramps) -> Option<Ramps> {
+    let time = joined(q.t1, q.t3);
+    let q = Ramps { time: added(time, Pair { high: q.t2, low: 0.0 }).high, ..*q };
+    if right(p, down, &q) { Some(q) } else { None }
+}
+
+#[total]
+fn search(p: &Sided) -> Result<Ramps, u32> {
+    let up = rising(p);
+    let q = corner(p, !up, 0.0, 0.0);
+    if let Some(q) = tried(p, !up, &q) {
+        return Ok(q);
+    }
+    let most = p.u.abs().max(p.w.abs());
+    let unit = 1.1102230246251565e-16 * most;
+    let row = (2.0 * unit).min(1.1102230246251565e-16 * p.up.max(p.down));
+    let ramp = joined(p.u.max(p.w), -p.u.min(p.w));
+    let falls = p.w < p.u;
+    // Rounding the time of a long ramp takes up to one unit of the room for the speed.
+    for change in [ramp, added(ramp, joined(0.0, -2.625 * unit)), added(ramp, joined(0.0, -3.5 * unit)), crossing(p)] {
+        if let Some(q) = tried(p, falls, &single(p, change)) {
+            return Ok(q);
+        }
+    }
+    let long = q.t1 + q.t2 + q.t3 > 7000.000001;
+    for down in [!up, up] {
+        for (speed, place) in [(3.5, 7.0), (2.625, 7.0), (3.25, 6.5), (3.0, 6.25), (2.625, 6.75), (1.75, 7.25), (0.0, 7.0), (0.0, 0.0)] {
+            if let Some(q) = tried(p, down, &corner(p, down, speed * unit, place * row)) {
+                return Ok(q);
+            }
+        }
+    }
+    Err(if long { why::LONG } else { why::CHECK })
+}
+
+/// Whether the limits are the same in both directions.
+#[inline(always)]
+#[total]
+fn equal(limits: &Limits) -> bool {
+    ((limits.v_min == 0.0) | (limits.v_min == -limits.v_max)) & ((limits.a_min == 0.0) | (limits.a_min == -limits.a_max))
+}
+
+/// The motion of one joint.
+#[inline(always)]
+#[total]
+pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32>
+    where l >= 1, logic l
+{
+    if equal(limits) {
+        return plain::plan(start, target, &Limits { v_min: 0.0, a_min: 0.0, ..*limits });
+    }
+    apart(start, target, limits)
+}
+
+#[inline(never)]
+#[total]
+fn apart(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32> {
+    match accept(start, target, limits) {
+        Ok(p) => search(&p),
+        Err(code) => Err(code),
+    }
+}
