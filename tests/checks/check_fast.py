@@ -132,13 +132,26 @@ def rounded(given):
 
 
 def turn(given, phases):
-    """The speed between two ramps at the full acceleration, or 0 if the motion has another form."""
-    u, a = F(given[1]), F(given[7])
-    phases = [(length, rate) for length, rate in phases if length]
-    if not phases:
+    """The speed between the two ramps of the motion at the full acceleration that goes as far in the same time as this one, whose end speed is that of the
+    target: of the two numbers around it the one nearer to 0. Without one, 0."""
+    u, w, a = F(given[1]), F(given[4]), F(given[7])
+    found, time = follow(given, phases), sum(length for length, _ in phases)
+    if found is None or a * time < abs(w - u):
         return F(0)
-    fits = len(phases) <= 3 and all(abs(rate) in (0, a) for _, rate in phases) and (len(phases) < 3 or not phases[1][1])
-    return u + phases[0][0] * phases[0][1] if fits else F(0)
+    way = found[0][0]
+    covers = lambda x: ((u + x) * abs(x - u) + (x + w) * abs(x - w)) / (2 * a) + x * (time - (abs(x - u) + abs(x - w)) / a)
+    low, high = (u + w - a * time) / 2, (u + w + a * time) / 2  # with no hold
+    if not covers(low) <= way <= covers(high):
+        return F(0)
+    for x in (low, high):
+        if covers(x) == way:
+            return x
+    for _ in range(60):
+        middle = F(float((low + high) / 2)) if low < F(float((low + high) / 2)) < high else (low + high) / 2
+        if covers(middle) == way:
+            return middle
+        low, high = (middle, high) if covers(middle) < way else (low, middle)
+    return min(low, high, key=abs) if low * high > 0 else F(0)
 
 
 def row_of_group(u, b, w, f, v, a, d, time):

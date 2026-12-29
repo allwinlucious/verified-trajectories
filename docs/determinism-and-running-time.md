@@ -218,14 +218,14 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/nat.rt` | `whole` | recursion | 1 | `length m - i` | the limbs of the number, at most 36 for a difference of two binary64 numbers | two products and one sum of enclosures: constant work |
 | velocity_state | `src/check.rt` | `longest` | recursion | 1 | `hi - lo`; **at most 63 probes and the count, in the contract** (its fuel) | 62 or 63 where it runs: it halves `[0, q)` for a word `q` of a time near 1 s. It runs only where the last ramp would end past the smaller of two limits; **never with one limit, proved** (`plain`) | `decode`, `times`, one `at_most` on exact numbers of sizes up to 6000: at most 1,509 steps for each word tried, proved |
 | ramps | `src/jump.rt` | `ramp_word_counted` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
-| fast | `src/c.rt` | `fast_group_unbeaten` | loop | 1 | the range | `n` | one joint checked, in floats. Only the measurements call this file |
+| fast | `src/c.rt` | `fast_group_unbeaten` | loop | 1 | the range | `n` | one joint copied, for the tests |
 | fast | `src/c.rt` | `fast_judge_plain_group` | loop | 2 | the range | `n`, twice | one copy or one compare. Only the measurements call this file |
 | fast | `src/c.rt` | `fast_mixed_group` | loop | 2 | the range | `n`, twice | one copy |
 | fast | `src/c.rt` | `ramps` | loop | 1 | the range | `n` | the times of one motion |
 | fast | `src/group.rt` | `whole_at` | loop | 2 | the range | 2, each with up to 2 inside | one motion in a given time, with its check, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
 | fast | `src/group_all.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
-| fast | `src/group_all.rt` | `landed` | loop | 1 | the joints left | `n`, or up to the first joint that does not land | one check of a joint, in floats |
+| fast | `src/group_all.rt` | `landed` | loop | 1 | the joints left | `n` | one motion checked, in floats |
 | fast | `src/group_all.rt` | `moves` | loop | 1 | the joints left | `n`, or up to the first joint that needs longer | one answer of a joint in a given time, with its check, in floats |
 | fast | `src/group_all.rt` | `quickly` | loop | 1 | the rounds left | at most 49 | one `moves` |
 | fast | `src/group_all.rt` | `read` | loop | 1 | the joints left | `n` | one joint checked, and a guess of its time, in floats |
@@ -237,8 +237,10 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/group_near.rt` | `never` | recursion | 1 | none | 1: the method asks the function of the same name | three motions in a given time, in floats |
 | fast | `src/group_near.rt` | `next` | loop | 1 | the range | the arrivals listed for one joint | two compares |
 | fast | `src/group_near.rt` | `opens` | loop | 3 | the times of the list left | at most 136, each with the list and up to 4 `shut` inside | one compare, or one `shut` |
+| fast | `src/group_near.rt` | `opens` | recursion | 1 | none | 1: the method asks the function of the same name | the times next to the arrivals listed for one joint, in floats |
 | fast | `src/group_near.rt` | `own` | loop | 1 | the range | the arrivals listed for one joint | one compare; next to the time asked for, one check |
 | fast | `src/group_near.rt` | `shut` | loop | 2 | the rounds left | at most 64, each with up to 6 inside | four tests of a joint for the times between two, in floats |
+| fast | `src/group_near.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one test, in floats |
 | fast | `src/group_near.rt` | `unbeaten` | loop | 3 | the rounds left, then the joints | at most 64, each with `n` and `n` inside | one `shut`, and one `opens` |
 | fast | `src/mixed.rt` | `plan_many` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
 | fast | `src/mixed.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
@@ -279,8 +281,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |
 | fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
 | fast | `src/search.rt` | `all_land` | loop | 1 | the range | `n`, or up to the first joint that does not land | one motion in a given time, with its check, in floats |
-| fast | `src/search.rt` | `later` | loop | 1 | what is left up to 65536 | at most 16: it doubles from 2 to 65536 | one compare |
+| fast | `src/search.rt` | `later` | loop | 1 | what is left up to 131072 | at most 16: it doubles from 2 to 65536 | one compare |
 | fast | `src/search.rt` | `search` | loop | 3 | the times left to try, then the joints left | `n`, then at most 65,536 times of `n`, then `n`; none of the checks tries 256 times | one motion of a joint in a given time, with its check, in floats; where that fails, the list of its arrivals |
+| fast | `src/waiting.rt` | `at_once` | loop | 1 | the joints left | `n` | two compares |
 | fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `timed` | loop | 1 | the range | `n` | a few compares |

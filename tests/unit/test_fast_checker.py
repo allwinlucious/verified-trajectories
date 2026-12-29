@@ -77,7 +77,13 @@ class FastChecker(unittest.TestCase):
         # Between two states at rest that is the peak.
         for more, counts in ((6, True), (7, False)):
             self.assertEqual(ends((*PLAIN[:3], 1 + more * 2.0 ** -52, *PLAIN[4:]), [(F(1), F(1)), (F(1), F(-1))], True), counts)
-        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), 0)
+        # For a motion of another form the one at the full acceleration counts that goes as far in the same time.
+        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), F(3, 2))
+        slow = [(F(1), F(1, 2)), (F(1), F(-1, 2))]
+        self.assertAlmostEqual(float(check_fast.turn((*PLAIN[:3], .5, 0.0, 0.0, 1.0, 1.0, INF), slow)), 1 - math.sqrt(.5))
+        for more, counts in ((1, True), (4, False)):
+            self.assertEqual(ends((*PLAIN[:3], .5 + more * 2.0 ** -52, 0.0, 0.0, 1.0, 1.0, INF), slow, True), counts)
+        self.assertEqual(check_fast.turn((*PLAIN[:3], 9.0, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(2)), (F(1), F(-2))]), 0)
 
     def test_the_joints_of_a_group_have_one_time(self):
         asked = [(0.0, 0.0, 0.0, way, 0.0, 0.0, 3.0, 1.0, INF) for way in (3.0, 4.0)]
