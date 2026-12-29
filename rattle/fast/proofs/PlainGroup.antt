@@ -44,8 +44,8 @@ from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.crate.proofs.Pace use arrival
 from Rattle.fast.crate.proofs.PlainBase use and_true, bits, finite_none, less, most, no, none
 from Rattle.fast.specs use All-finite, Plain-Driven, Plain-Group, Plain-Group-NoLater, Plain-Held, Plain-Reads, real, Plain-Sane, table
-from Rattle.fast.specs.Group use Binary64, Is-time
-from Rattle.fast.specs.Paced use Held-each, Last-until, Left-for, Plain-Group-Answers-on, Plain-Place, Smooth, Plain-Group-on, unwaited
+from Rattle.fast.specs.Group use Binary64, Is-time, Together
+from Rattle.fast.specs.Paced use Held-each, Last-until, Left-for, Plain-Group-Answers-on, Plain-Place, Smooth, Plain-Group-on, Together-on, unwaited
 from Rattle.fast.specs.Clause use In-place
 from Rattle.fast.specs.Plain use Plain-Time, request, Sane
 from Rattle.fast.specs.PlainGroup use ask-in, plain-ask, Plain-Drives, Plain-Drives-with, Plain-Reaches, Plain-Wants
@@ -58,6 +58,7 @@ from RattleLanguage.Target use address_space
 from RattleFloats.Ieee use Float, fin, inf, nan
 from RattleFloats.Value use IsFinite, val
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from reals.Dedekind use ℝ
 from reals.Rational.Rat use ℚ, 𝟘, nat, computes, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌
 from std.Bool use false≢true
 from reals.Rational.RatLaws use ≤_antisymm
@@ -451,10 +452,10 @@ waiting-plain_group-returns-clause-group k r is =
         λ s j s-time s-on all. last s j s-time s-on (λ i below. let (d, left, reach) = all i (omega only (below, long)) in (d, left, reach))))
 
 -- Joints that may all start at once.
-abbrev nothing : Pair
+abbrev pub nothing : Pair
 nothing = (from_bits 0, from_bits 0)
 
-nothing_is : exact nothing ≡ 𝟘
+pub nothing_is : exact nothing ≡ 𝟘
 nothing_is = let none_ : val (from_bits 0) ≡ 𝟘 = no in lin none_ (reify atom) unfold follows in tt
 
 at_replicate : {A : Type 0} (x : A) (n i : ℕ) → i < n → get_elem? (replicate n x) i ≡ Some x
@@ -463,13 +464,13 @@ at_replicate x zero i bad = absurd (omega only bad)
 at_replicate x (suc n) zero _ = refl
 at_replicate x (suc n) (suc i) less = at_replicate x n i (omega only less)
 
-in_replicate : {A : Type 0} (x y : A) (n i : ℕ) → get_elem? (replicate n x) i ≡ Some y → x ≡ y
+pub in_replicate : {A : Type 0} (x y : A) (n i : ℕ) → get_elem? (replicate n x) i ≡ Some y → x ≡ y
 unfolding replicate
 in_replicate x y zero _ bad = grind only (bad)
 in_replicate x y (suc n) zero is = some-injective _ _ is
 in_replicate x y (suc n) (suc i) is = in_replicate x y n i is
 
-take_replicate : {A : Type 0} (x : A) (n m : ℕ) → n ≤ m → take n (replicate m x) ≡ replicate n x
+pub take_replicate : {A : Type 0} (x : A) (n m : ℕ) → n ≤ m → take n (replicate m x) ≡ replicate n x
 unfolding replicate
 take_replicate x zero _ _ = refl
 take_replicate x (suc n) zero bad = absurd (omega only bad)
@@ -491,18 +492,19 @@ left_all n i t d T_ (w, w-is, last) =
     ≤_antisymm (val d) (val t) (lin (under & nothing_is) (reify atom) unfold follows in tt) (most_ t T_ (lin nothing_is (reify atom) unfold follows in tt))
 
 -- Without cycles, an answer that comes after the least time is one on the pace.
-unpaced : (pace : pace-Pace) (joints : List plain-Joint) (out : List plain_joint-Turn) (t : Float) → Binary64 t → val pace.cycle ≡ 𝟘 → val pace.least ≼ val t
-    → Plain-Group table joints out t → Plain-Group-on table pace (unwaited (length joints)) joints out t (bits 0)
-unpaced pace joints out t T_ none_ least (some, long, time, (q, wants, driven, last)) =
+pub unpaced :
+    {Q M : Type 0} (Want : plain-Joint → Q → Type 0) (Reach : ℝ → Q → Type 1) (Drive : Float → Q → M → Type 1) (pace : pace-Pace) (joints : List plain-Joint) (out : List M) (t : Float) → Binary64 t → val pace.cycle ≡ 𝟘 → val pace.least ≼ val t
+    → Together Want Reach Drive joints out t → Together-on Want Reach Drive pace (unwaited (length joints)) joints out t (bits 0)
+unpaced Want Reach Drive pace joints out t T_ none_ least (some, long, time, (q, wants, driven, last)) =
     let n = length joints in
     (some, length_replicate nothing n, long, time, (0, tt, no, inl (none_, refl, T_, least)),
      (q, wants,
       (λ i m is. let below : i < n = subst (λ n. i < n) long (at_bound out i is) in (t, record { lower = all_left n i t below T_ time.1 }, driven i m below is)),
       λ s k (S, _, _) on all. last (real (val s)) (λ i below.
         let (d, left, reach) = all i below in
-        subst (λ x. Plain-Reaches table (real x) (q i)) (left_all n i s d (arrival pace k s on) left.lower) reach)))
+        subst (λ x. Reach (real x) (q i)) (left_all n i s d (arrival pace k s on) left.lower) reach)))
 
-triple-injective : {a b : Float × Float × Float} → (let x : Result (Float × Float × Float) ℕ = Ok a in x) ≡ Ok b → a ≡ b
+pub triple-injective : {a b : Float × Float × Float} → (let x : Result (Float × Float × Float) ℕ = Ok a in x) ≡ Ok b → a ≡ b
 triple-injective is = grind only (is)
 
 pub plain_group-on_pace-returns-then-cycle-least-clause-group {𝓁} : plain_group-on_pace-returns-then-cycle-least-clause-group-goal {𝓁}
@@ -515,7 +517,7 @@ plain_group-on_pace-returns-then-cycle-least-clause-group k r is =
     let T_ = good.2.0 in
     let fair = k.fair.ensures.fair k.if-not-fair.is in
     subst2 (λ o (r : Float × Float × Float). Plain-Group-on table pace (unwaited (length joints)) joints o r.0 r.1) (sym k.end-out) (triple-injective is)
-      (unpaced pace joints k.borrow-together-2.new t (T_, k.ranges-value-field-0.value.0) (none pace.cycle cycle).1 (most pace.least t fair.0 T_ least) good)
+      (unpaced Plain-Wants (Plain-Reaches table) (Plain-Drives-with (Plain-Place table)) pace joints k.borrow-together-2.new t (T_, k.ranges-value-field-0.value.0) (none pace.cycle cycle).1 (most pace.least t fair.0 T_ least) good)
 
 pub plain_group-on_pace-returns-clause-group {𝓁} : plain_group-on_pace-returns-clause-group-goal {𝓁}
 plain_group-on_pace-returns-clause-group k r is =
