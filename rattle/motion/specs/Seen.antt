@@ -4,12 +4,11 @@ from Prim.Native.Nat use suc, zero, ◌^◌, ◌≤◌ as ◌≤ℕ◌
 from RattleFloats.Ieee use Float, binary64, inf, lt, of_bits, with_sign
 from RattleFloats.Value use IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fast.specs use Plain-Answers, Plain-Planned, Planned-raised
-from Rattle.fast.specs.Clause use Limit, table
-from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
+from Rattle.fast.specs use Plain-Planned-raised, Planned-raised
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.PlainClause use lasted
 from Rattle.fast.specs.Near use forwards
-from Rattle.fast.specs.Plain use alone
-from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain_check-Ramps, plain-Joint
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Plan
 from Rattle.motion.specs use value, flag, one, Holds
 from Rattle.motion.specs.Special use Keeps-rules
 from Rattle.motion.types use input-Control, input-Input, input-Limits, input-State, Position, Velocity, sample-Trajectory
@@ -265,7 +264,7 @@ Smooth-by i start target l q = (m : one_check-Limits) × Holding i start l m × 
 abbrev pub Smooth : input-Input → sample-Trajectory → Type 1
 Smooth i tr =
     (u r : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : one-Plan)
-    × Unit u r × Sees-jerk i r s e × Limits-jerk i r s e (val q.time) l × Smooth-by i s e l q × Words-jerk i u r q tr
+    × (Unit u r × (u ≤ nat 1)) × Sees-jerk i r s e × Limits-jerk i r s e (val q.time) l × Smooth-by i s e l q × Words-jerk i u r q tr
 
 -- ---- Without a jerk limit, or by velocity with one, which is the same problem one derivative lower
 
@@ -285,7 +284,23 @@ abbrev pub rate : input-Control → input-Limits → Float
 rate Position l = l.a_max
 rate Velocity l = l.j_max
 
--- In units of the time and with all lengths times c.
+-- The states a and b in units of the time and with all lengths times c.
+abbrev pub Told : (r c : ℚ) → (a b s e : one_check-State) → Type 0
+Told r c a b s e =
+    IsFinite s.p × Way (r * r * c * val a.p) (r * r * c * val b.p) (val e.p - val s.p) × Reads (r * c * val a.v) s.v × Reads (r * c * val b.v) e.v
+
+-- a and b are the request, v and x its limits.
+abbrev pub Asks-plain : input-Input → (a b : one_check-State) → (v x : Float) → Type 0
+Asks-plain i a b v x =
+    (a.p ≡ place i.control i.current) × (b.p ≡ place i.control i.target) × (a.v ≡ speed i.control i.current) × (b.v ≡ speed i.control i.target)
+    × (v ≡ top i.control i.limits) × (x ≡ rate i.control i.limits)
+
+-- Units for a request without a jerk limit in which its limits v and x are still some for the planner: `time`, and 1 / `length` for the lengths.
+abbrev pub Suits : (time length v x : Float) → (r : ℚ) → ℕ → Type 0
+Suits time length v x r k =
+    let c = nat (2 ^ k) in
+    In-units time r × Halved length k × (c * val x < nat 1000000000) × (IsFinite v → (nat 1 ≤ r * c) ⊎ (4722366482869645 // (2 ^ 72) ≤ r * c * val v))
+
 abbrev pub Sees-plain : input-Input → (r c : ℚ) → one_check-State → one_check-State → Type 0
 Sees-plain i r c s e =
     IsFinite s.p × Way (r * r * c * val (place i.control i.current)) (r * r * c * val (place i.control i.target)) (val e.p - val s.p)
@@ -297,25 +312,23 @@ Limits-plain i r c s e t l =
     (l.j_max ≡ inf false) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘) × (val l.a_max ≡ a)
     × Stands (top i.control i.limits) (r * c) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) (Speed-close (val s.v) (val e.v) 𝟘 𝟘 𝟘 t (λ g. g ≡ a))
 
--- The limits m are l, or those raised by a hair for a request under way whose answer that shortens by a 2⁻¹⁰th.
-abbrev pub Raised-to : one_check-State → one_check-State → one_check-Limits → one_check-Limits → plain_check-Ramps → Type 1
-Raised-to s e l m q =
-    ◌⊎◌ {1, 1} (Lift (m ≡ l))
-      ((first : plain_check-Ramps) × (wide : plain-Joint) × Plain-Planned s e l first × Moves l s.v s.a × Moves l e.v e.a
-         × Widened (alone s e l) wide × (m ≡ wide.limits) × Saves first.time q.time)
-
 abbrev pub Ramp-words : input-Control → input-Input → (w w0 w1 w2 : ℕ) → sample-Trajectory → Bool → Type 0
 Ramp-words Position i w w0 w1 w2 tr down =
     Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) one w w0 w1 w2 0 0
 Ramp-words Velocity i w w0 w1 w2 tr down =
     Holds tr 1 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a) w 0 w0 w1 w2 0 0
 
-abbrev pub Words-plain : input-Input → (u c : ℚ) → one_check-Limits → Bool → plain_check-Ramps → sample-Trajectory → Type 0
-Words-plain i u c m down q tr =
-    (w0 w1 w2 w : ℕ) × Said u q.t1 w0 × Said u q.t2 w1 × Said u q.t3 w2 × (c * value w ≡ val m.a_max) × Ramp-words i.control i w w0 w1 w2 tr down
+abbrev pub Words-plain : input-Input → (u c : ℚ) → plain-Plan → sample-Trajectory → Type 0
+Words-plain i u c q tr =
+    (w0 w1 w2 w : ℕ) × Said u q.ramps.t1 w0 × Said u q.ramps.t2 w1 × Said u q.ramps.t3 w2 × (c * value w ≡ val q.rate)
+    × Ramp-words i.control i w w0 w1 w2 tr q.down
+
+-- The planner's answer in units of the time u and with all lengths times c, as the words of a motion. In units of 2 s it could last too long.
+abbrev pub Ramped-by : input-Input → (u c : ℚ) → one_check-State → one_check-State → one_check-Limits → plain-Plan → sample-Trajectory → Type 1
+Ramped-by i u c s e l q tr =
+    (m : one_check-Limits) × Holding i s l m × Plain-Planned-raised s e m q × (u * lasted q.ramps ≤ nat 7000) × Words-plain i u c q tr
 
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
 Plainly i tr =
-    (u r c d : ℚ) × (s e : one_check-State) × (l h m : one_check-Limits) × (q : plain_check-Ramps) × (down : Bool)
-    × Unit u r × Unit c d × Sees-plain i r c s e × Limits-plain i r c s e (val q.time) l × Holding i s l h × Raised-to s e h m q
-    × Plain-Answers table s e m down q × Is-time q.time × Words-plain i u c m down q tr
+    (u r c d : ℚ) × (s e : one_check-State) × (l : one_check-Limits) × (q : plain-Plan)
+    × Unit u r × Unit c d × Sees-plain i r c s e × Limits-plain i r c s e (val q.ramps.time) l × Ramped-by i u c s e l q tr

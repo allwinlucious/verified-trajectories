@@ -9,7 +9,7 @@ from RattleFloats.Proofs.ErrorFree use Good
 from RattleFloats.Proofs.FloatOps use lt_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, eqb, false, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.fast.specs.Clause use Counts, Finite as Finite-state, Limit
 from Rattle.fast.specs use Is-time, Planned, Planned-raised
 from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
@@ -17,13 +17,13 @@ from Rattle.motion.crate.proofs.Seen use no-more, served as planned-for
 from Rattle.ramps.specs use size as size'
 from Rattle.motion.crate.needs use checked-sizing-returns-goal
 from Rattle.motion.specs use Finite, extended, frozen, infinity, served, zero?, Limit as Word-limit
-from Rattle.motion.crate.proofs.Served use kinds, none-of
+from Rattle.motion.crate.proofs.Served use kinds, none-of, word-is
 from Rattle.motion.crate.proofs.Units use endless-is
 from Rattle.motion.crate.proofs.Floats use word
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from Rattle.motion.specs.Lemmas.Limits use limit-finite
 from Rattle.motion.specs.Special use Keeps-rules
-from Rattle.motion.types use AccelerationLimit, CurrentPosition, input-Input, JerkLimit, Position, SpeedLimit, TargetPosition
+from Rattle.motion.types use AccelerationLimit, CurrentPosition, input-Input, JerkLimit, Position, SpeedLimit, TargetPosition, Velocity
 from Rattle.motion.specs.Rules use HoldsFor, Placed
 from Rattle.motion.crate.proofs.Ruled use frozen-is, usual-limits
 from Rattle.motion.specs.Lemmas.Facts use which
@@ -31,9 +31,10 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Lemmas.Floats use multiplied, plain, sizes
 from Rattle.motion.crate.proofs.Reaching use greater, near-up, square-nonneg
-from Rattle.motion.specs.Seen use Allowed, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Rate-close, Rate-free, Reaches, share, Shrinks, Speed-close, Speed-free, Stands, Tight, Top-squared, Turning-up, Under, Up-to
+from Rattle.motion.specs.Seen use Allowed, Halved, Limits-jerk, Smooth, Climbs, Does, Limited, Modest, most-in, Ordinary, Rate-close, Rate-free, Reaches, share, Shrinks, Speed-close, Speed-free, Stands, Tight, Top-squared, Turning-up, Under, Up-to
 from Rattle.pairs.specs use part, size
-from native.Rat use mul_nonneg, stable, total
+from RattleFloats.Support.Numbers use pow_pos
+from native.Rat use mul_nonneg, nat_mono, stable, total
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ≤_dec
 from std.Bool use cond, false≢true, true≢false
@@ -258,16 +259,13 @@ taken-limit x fits s z = elim (kinds _ s) [
     some : (w : ℕ) → w % (2 ^ 63) ≡ 0 → zero? w ≡ false → ⊥
     some w e h = absurd (false≢true (sym h ∙ ap (λ n. eqb n 0) e))
 
--- The rules of a request with a jerk limit under position control.
-abbrev pub Asked : input-Input → Type 0
-Asked i = (i.control ≡ Position) × (to_bits i.limits.j_max ≢ infinity) × (extended i ≡ true → frozen i ≡ false)
-
+-- The numbers of a request under position control.
 abbrev pub Fits-request : input-Input → Type 0
 Fits-request i = T (F.fits binary64 i.current.p) × T (F.fits binary64 i.target.p) × T (F.fits binary64 i.limits.v_max) × T (F.fits binary64 i.limits.a_max)
 
-pub reads-request : (i : input-Input) → Keeps-rules i → Asked i → Fits-request i
+pub reads-request : (i : input-Input) → Keeps-rules i → i.control ≡ Position → (extended i ≡ true → frozen i ≡ false) → Fits-request i
     → Allowed i.limits.v_max × Allowed i.limits.a_max × IsFinite i.current.p × IsFinite i.target.p
-reads-request i rules (control, some, thawed) (fp, ft, fv, fa) =
+reads-request i rules control thawed (fp, ft, fv, fa) =
     let sv : served (to_bits i.limits.v_max) ≡ true = subst (λ c. Placed c (served (to_bits i.limits.v_max) ≡ true)) control (rules SpeedLimit) in
     let sa : served (to_bits i.limits.a_max) ≡ true = rules AccelerationLimit in
     let P : Finite (to_bits i.current.p) = place (extended i) (rules CurrentPosition) in
@@ -288,6 +286,29 @@ reads-request i rules (control, some, thawed) (fp, ft, fv, fa) =
     end : (e : Bool) → HoldsFor e i TargetPosition → Placed i.control (Finite (to_bits i.target.p))
     end true h = h
     end false h = h
+
+-- A limit that is asked for as one that is there.
+pub there : (x : Float) → Allowed x → to_bits x ≢ infinity → Limit x
+there x (inl L) _ = L
+there x (inr e) some = absurd (some (ap to_bits e))
+
+-- The limits under velocity control.
+pub reads-velocity : (i : input-Input) → Keeps-rules i → i.control ≡ Velocity → (extended i ≡ true → frozen i ≡ false)
+    → T (F.fits binary64 i.limits.a_max) → T (F.fits binary64 i.limits.j_max) → Allowed i.limits.a_max × Allowed i.limits.j_max
+reads-velocity i rules control thawed fa fj =
+    let sa : served (to_bits i.limits.a_max) ≡ true = rules AccelerationLimit in
+    let sj : served (to_bits i.limits.j_max) ≡ true = rules JerkLimit in
+    elim (which (extended i)) [
+      | inl e ↦
+        let nought = none-of (zero? (to_bits i.limits.a_max)) _ (sym (frozen-is i Velocity control) ∙ thawed e) in
+        (taken-limit _ fa sa nought.0, taken-limit _ fj sj nought.1)
+      | inr e ↦
+        let (_, a, j) = usual-limits i.control _ _ _ e (rules SpeedLimit) sa sj in
+        (inl (as-limit _ fa a), elim (which (eqb (to_bits i.limits.j_max) infinity)) [
+          | inl none ↦ inr (endless-is _ fj (word-is _ _ none))
+          | inr some ↦ inl (as-limit _ fj (subst (λ b. cond b ⊤ (Word-limit (to_bits i.limits.j_max))) some j))
+        ])
+    ]
 
 -- What the planner says of the ends and of the time.
 abbrev pub Told-ends : one_check-State → one_check-State → one-Plan → Type 0
@@ -316,7 +337,16 @@ allowed-of : (c : ℚ) (x y : Float) → Shrinks c x y → Allowed y
 allowed-of c x y (inl (_, L, _)) = inl L
 allowed-of c x y (inr (e, _)) = inr e
 
-ok-injective : {A E : Type 0} (r : Result A E) (x y : A) → r ≡ Ok x → r ≡ Ok y → x ≡ y
+pub halved-most : (unit : Float) (k : ℕ) → Halved unit k → val unit ≤ nat 1
+halved-most unit k (_, U, back) = elim (≤_dec (val unit) (nat 1)) [
+    | inl it ↦ it
+    | inr far ↦
+      let up : nat 1 ≤ val unit = total _ _ far in
+      let k1 = nat_mono 1 (2 ^ k) (pow_pos k) in
+      absurd (far (lin (back & up ✕ k1 & k1) (reify atom) unfold follows in tt))
+  ]
+
+pub ok-injective : {A E : Type 0} (r : Result A E) (x y : A) → r ≡ Ok x → r ≡ Ok y → x ≡ y
 ok-injective r x y e e' = ap (λ r. elim r [ Ok z ↦ z | Err _ ↦ x ]) (sym e ∙ e')
 
 -- The smaller one of a bound and of a limit that may be missing.
@@ -406,7 +436,7 @@ checked-sizing-returns known q is fits =
     let given = i.limits in
     let asked = known.requires.asked in
     let R = known.ranges in
-    let (V, A, P, Q) = reads-request i known.requires.rules asked (R.input-current-p.0, R.input-target-p.0, R.input-limits-v_max.0, R.input-limits-a_max.0) in
+    let (V, A, P, Q) = reads-request i known.requires.rules asked.0 asked.2 (R.input-current-p.0, R.input-target-p.0, R.input-limits-v_max.0, R.input-limits-a_max.0) in
     let (k, halved) = known.requires.unit in
     let r = nat (2 ^ k) in
     let some : ¬ (given.j_max ≡ inf false) = λ e. asked.1 (ap to_bits e) in
@@ -477,4 +507,4 @@ checked-sizing-returns known q is fits =
     let limits : Limits-jerk i r s e (val t) (record { v_max = known.instead-top.result; a_max = known.instead-cap.result; j_max = l.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0 }) =
           subst (λ j. Limits-by i r s e (val t) known.instead-top.result known.instead-cap.result l.j_max j) SJ (SJ, zero-is, zero-is, rates, speeds) in
     subst (λ q. Smooth i q.motion) inj
-      (val known.args.unit, r, s, e, _, plan, (halved.2, (k, inr refl)), sees, limits, (m, holding, planned), known.smooth.ensures.value k s e m halved sees planned)
+      (val known.args.unit, r, s, e, _, plan, ((halved.2, (k, inr refl)), halved-most _ k halved), sees, limits, (m, holding, planned), known.smooth.ensures.value k s e m halved sees planned)
