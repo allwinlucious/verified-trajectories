@@ -608,11 +608,20 @@ UNPLANNED = [
     ("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, 1.0),
     ("position", 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, 1.0, 1.0, math.inf),
 ]
-# Small moves: 2^-76 is below the cutoff 2^-74 of `position`, so `plan` uses row 2 for it; 2^-60 - 1 is no binary64 number, so a move
-# from rest to rest under a jerk limit uses row 3.
-SMALL = [
+# Never refused: small moves, down to the smallest number, whose way or speeds are far below what the planner computes with, and motions of exactly 7000 s.
+PLANNED = [
     ("position", 0.0, 0.0, 0.0, 2.0**-76, 0.0, 0.0, 1.0, 1.0, math.inf),
     ("position", 1.0, 0.0, 0.0, 2.0**-60, 0.0, 0.0, 1.0, 1.0, 1.0),
+    ("position", 0.0, 0.0, 0.0, 2.0**-200, 0.0, 0.0, 1.0, 1.0, math.inf),
+    ("position", 0.0, 0.0, 0.0, -(2.0**-200), 0.0, 0.0, 1.0, 1.0, 1.0),
+    ("position", 0.0, 2.0**-210, 0.0, 2.0**-400, -(2.0**-211), 0.0, 1.0, 2.0, math.inf),
+    ("position", 0.0, -(2.0**-210), 2.0**-100, 0.0, 2.0**-212, 2.0**-104, math.inf, 1.0, 1.0),
+    ("position", 0.0, 0.0, 0.0, 5e-324, 0.0, 0.0, 1.0, 1.0, math.inf),
+    ("position", 0.0, 0.0, 0.0, 5e-324, 0.0, 0.0, 1.0, 1.0, 1e8),
+    ("velocity", 0.0, 0.0, 0.0, 0.0, 2.0**-210, 0.0, 1.0, 1.0, 1.0),
+    ("velocity", 0.0, 0.0, 2.0**-220, 0.0, 2.0**-210, 0.0, 1.0, 1.0, 1.0),
+    ("position", 0.0, 1.0, 0.0, 7000.0, 1.0, 0.0, 1.0, 1.0, math.inf),
+    ("position", 0.0, 0.0, 0.0, 12250000.0, 0.0, 0.0, 1e8, 1.0, math.inf),
 ]
 # What N = 100 calls and single joints always have of each kind of motion and answer, at least.
 KINDS = ("kind 0", "kind 1", "kind 2", "kind 3", "kind 4", "one acceleration", "own, one speed", "own, row 0", "own, row 1", "own, row 2", "own, row 3", "own, row 4")
@@ -668,7 +677,7 @@ def check(count, seed, program=None):
                 check_jerk_limit(trajectory, joints, i, tally)
             except (ValueError, OverflowError, AssertionError, motion.Error) as error:
                 failures.append(f"call {n}, joint {i}: {type(error).__name__}: {error}: {joints[i]} {pace}")
-    singles = [(given,) for given in SMALL] + [(single(rng) if n % 2 else open_single(rng),) for n in range(2 * count)]
+    singles = [(given,) for given in PLANNED] + [(single(rng) if n % 2 else open_single(rng),) for n in range(2 * count)]
     singles += [(given, question) for given, *question in one.planned_cases(rng, count)]
     for n, (given, *questions) in enumerate(singles):
         try:
@@ -678,6 +687,8 @@ def check(count, seed, program=None):
             continue
         if trajectory is None:
             tally["refused", ""] += 1
+            if given in PLANNED:
+                failures.append(f"refused: {given}")
             continue
         raw = trajectory._raw
         kind = ("a zero limit" if 0 in given[7:] else "an infinite limit" if math.inf in given[7:9] else
@@ -710,11 +721,11 @@ def check(count, seed, program=None):
                 check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
         except (ValueError, OverflowError, AssertionError, motion.Error) as error:
             failures.append(f"beside a jump: {type(error).__name__}: {error}: {given}")
-    if planned(one.LONG) is not None:
-        failures.append("the detour of more than 7000 s is planned")
-    for given, late in (*one.JUMPS, (one.TURNS, 0.0), (one.ENDS, 0.0)):
+    for given, late in (*one.JUMPS, (one.TURNS, 0.0), (one.ENDS, 0.0), (one.LONG, 7000.0)):
         try:
             trajectory = alone(given, (given[4], late))
+            if trajectory is None and given is one.LONG:  # only the rounding of its positions lets the direct motion count, which need not be used
+                continue
             check_motion(rng, trajectory, given, tally)
             check_jerk_limit(trajectory, [as_joint(given)], 0, tally)
             require(trajectory.first_time_at(given[4], late) is None, "a fixed input next to a jump got the detour")
