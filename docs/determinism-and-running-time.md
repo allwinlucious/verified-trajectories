@@ -346,6 +346,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_modes | `src/joints.rt` | `own_motions` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `shared_motions` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `deal` | loop | 1 | the joints left | `n` | one copy, or `plan` for a joint beside the group |
+| joint_modes | `src/joints.rt` | `dealt` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `first_leaves` | loop | 2 | the joints left, inside each other | `n` each, so `n²` together | one exact comparison |
 | joint_modes | `src/joints.rt` | `waiting` | loop | 1 | the joints left | `n` | one copy |
 | joint_modes | `src/joints.rt` | `no_waits` | loop | 1 | `n - i` | `n` | one `push` |
