@@ -3,12 +3,13 @@
 //! One joint without a jerk limit in a group: the check.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::once::{by, fused, minus, opposite, over, plus as sum, size, times, twofold};
-use pairs::pair::{add, multiply, sqrt, subtract};
+use pairs::once::{by, fused, opposite, plus as sum, size, times, twofold};
+use pairs::pair::{add, multiply, subtract};
 
 use crate::plain_answer::{nearer, speed_in};
 use crate::one_check::{KEEPS, LANDS, sound};
 use crate::plain_check::{Plain, least};
+use crate::plain_near::{added, joined, quotient, root, scaled};
 
 const LEAST: f64 = 6.223015277861142e-61; // 2^-200
 const HAIR: f64 = 8.077935669463161e-28; // 2^-90
@@ -40,14 +41,6 @@ pub fn cover<level l>(x: Pair) -> Option<f64>
     if x.low > by(1.39e-17, x.high) { Some(f64::from_bits(x.high.to_bits().wrapping_add(1))) } else { Some(x.high) }
 }
 
-/// The joint's least time rounded up, and whether its target is next to a jump.
-#[inline(always)]
-#[total]
-pub fn certify(p: &Plain) -> Option<(f64, bool)> {
-    let peak = least(p, true).ok()?;
-    Some((cover(peak.time)?, peak.near))
-}
-
 /// Whether x is at least y, exactly.
 #[inline(always)]
 #[total]
@@ -59,45 +52,41 @@ pub fn not_less(x: Pair, y: Pair) -> bool
     (x.high > y.high) | ((x.high == y.high) & (x.low >= y.low))
 }
 
-/// Whether the one ramp to the target's speed is over at the time `time`.
+// The search: it may give anything, since `arrives` decides.
+
+/// The joint's least time rounded up, and whether its target is next to a jump.
 #[inline(always)]
-#[total]
-fn ramp_over<level l>(p: &Plain, time: f64) -> bool
+pub fn certify<level l>(p: &Plain) -> Option<(f64, bool)>
     where l >= 1, logic l
-    requires { specs.Sane p.now × specs.Is-late time × specs.Upto 14 time }
-    ensures over { result ≡ true → specs.Plain-Over p.now time }
+    requires { specs.Sane p.now }
 {
-    // 1 + 2^-50 and 2^-440.
-    by(p.a, time) > fused(1.0000000000000009, size(minus(p.vf, p.v0)), 3.522101828684134e-133)
+    match least(p) {
+        Ok(peak) => match cover(peak.time) {
+            Some(time) => Some((time, peak.near)),
+            None => None,
+        },
+        Err(_) => None,
+    }
 }
 
-/// The end of the times in which the joint cannot arrive, if `time` and the number before it are among them.
+/// The end of the times in which the joint cannot arrive, if `time` is among them.
 #[inline(never)]
-#[total]
-pub fn blocked<level l>(p: &Plain, time: f64) -> Option<f64>
-    where l >= 1, logic l
-    requires { specs.Sane p.now × specs.Is-late time }
-    ensures skips { (r : _) → result ≡ Some r → specs.Is-late r × specs.Plain-Skips p.now time r }
-{
-    let one = (p.v0 > 0.0) & (p.vf > 0.0);
-    if !(one | ((p.v0 < 0.0) & (p.vf < 0.0))) | !((time >= LEAST) & (time < 1e4)) {
+pub fn blocked(p: &Plain, time: f64) -> Option<f64> {
+    let s = if p.v0 > 0.0 { 1.0 } else { -1.0 };
+    if !(s * p.vf > 0.0) | !((time >= LEAST) & (time < 1e4)) {
         return None;
     }
-    let g = add(p.half, if one { opposite(p.ad) } else { p.ad });
-    // A narrower gap is not worth it: next to 0 the root of g is known less well.
-    if !(g.high > by(CLEAR, p.half.high)) {
+    let g = added(p.half, scaled(p.ad, -s));
+    if !(g.high > CLEAR * p.half.high) {
         return None;
     }
-    let r = sqrt(g);
-    let speeds = two_sum(size(p.v0), size(p.vf));
-    let first = over(subtract(speeds, twofold(r)), p.a);
-    let last = over(add(speeds, twofold(r)), p.a);
-    let before = f64::from_bits(time.to_bits().wrapping_sub(1));
-    if !ramp_over(p, before) {
-        return None;
-    }
-    let hair = by(CLEAR, last.high);
-    if (minus(before, first.high) > sum(hair, size(first.low))) & (minus(last.high, time) > sum(hair, size(last.low))) { cover(last) } else { None }
+    let r = scaled(root(g), 2.0);
+    let speeds = joined(p.v0.abs(), p.vf.abs());
+    let a = Pair { high: p.a, low: 0.0 };
+    let first = quotient(added(speeds, scaled(r, -1.0)), a);
+    let last = quotient(added(speeds, r), a);
+    let hair = CLEAR * last.high;
+    if (time - first.high > hair) & (last.high - time > hair) { cover(last) } else { None }
 }
 
 /// All times the acceleration a: the whole time, the two ramps to and from the speed w, what they leave of the time, and twice what the way
@@ -200,15 +189,24 @@ pub fn speed<level l>(p: &Plain, time: f64) -> Option<f64>
 }
 
 /// Whether the joint lands with this speed.
-pub fn lands(p: &Plain, time: f64, w: f64) -> bool {
-    sound(w) && arrives(p, time, w, &left(p, time, w))
+pub fn lands<level l>(p: &Plain, time: f64, w: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Sane p.now }
+    ensures lands { result ≡ true → specs.Plain-Arrives p.now time w }
+{
+    sound(w) && (sound(time) & (time >= 0.0)) && arrives(p, time, w, &left(p, time, w))
 }
 
 /// Which clauses a joint of a group breaks, for the tests.
-pub fn strays(p: &Plain, turn: &Turn) -> u32 {
+pub fn strays(p: &Plain, turn: &Turn) -> u32
+    requires { specs.Sane p.now }
+{
+    if lands(p, turn.time, turn.w) {
+        return 0;
+    }
     if !sound(turn.w) | !(sound(turn.time) & (turn.time >= 0.0)) {
         return KEEPS;
     }
     let r = left(p, turn.time, turn.w);
-    if arrives(p, turn.time, turn.w, &r) { 0 } else if !fits(&r) | (size(turn.w) > p.top) { KEEPS } else { LANDS }
+    if !fits(&r) | (size(turn.w) > p.top) { KEEPS } else { LANDS }
 }
