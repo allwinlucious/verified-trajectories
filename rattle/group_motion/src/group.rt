@@ -4,14 +4,14 @@
 // to be brought from one state to another go to the planner in floating point (`quick`). Those at one rate, and those that go on as they
 // are, only say when the others may arrive.
 
-use fast::pace::{Pace as Beat, after};
+use fast::pace::{Pace as Beat, after, ends, lasts};
 use fast::waiting::NONE;
 use motion::input::{Error, Input};
 use motion::reason::check;
 use motion::replan::paced;
 use motion::sample::rounded;
 use motion::sides::sided;
-use pairs::exact::{Pair, two_sum};
+use pairs::exact::Pair;
 use ramps::nat::{D, at_most, constant, decode, difference, minus, times};
 use shared_motion::build::{position_jumps, velocity_plain};
 use shared_motion::joint::Level;
@@ -132,6 +132,14 @@ fn size(x: D) -> D
     if at_most(&constant(0, 0), &x) { x } else { minus(x) }
 }
 
+// Whether the time t is enough for a joint at one rate.
+#[total]
+fn enough(input: &Input, t: f64) -> bool
+    ensures { result ≡ true → specs.Enough input.now (to_bits t) }
+{
+    at_most(&size(gain(input)), &times(&decode(rate(input)), &decode(t.to_bits())))
+}
+
 // The motion of a joint at one rate that takes the time t. The rate is rounded toward 0.
 #[total]
 fn even(input: &Input, t: f64) -> Shared {
@@ -148,22 +156,6 @@ fn even(input: &Input, t: f64) -> Shared {
     }
 }
 
-/// The first number that is no less than the time t after the wait.
-#[total]
-pub(crate) fn ending(wait: &Pair, t: f64) -> f64 {
-    let s = two_sum(wait.high, t);
-    let r = two_sum(s.high, s.low + wait.low);
-    if r.low > 0.0 { f64::from_bits(r.high.to_bits() + 1) } else { r.high }
-}
-
-// The last number that is no more than what the wait leaves of the time t.
-#[total]
-fn left(wait: &Pair, t: f64) -> f64 {
-    let s = two_sum(t, -wait.high);
-    let r = two_sum(s.high, s.low - wait.low);
-    if !(r.high > 0.0) { 0.0 } else if r.low < 0.0 { f64::from_bits(r.high.to_bits() - 1) } else { r.high }
-}
-
 // The earliest time that the joints at one rate allow, or None if that is past 7000 s.
 #[total]
 fn floor(inputs: &[Input], waits: &[Pair]) -> Option<f64>
@@ -175,7 +167,7 @@ fn floor(inputs: &[Input], waits: &[Pair]) -> Option<f64>
         if !inert(&inputs[i]) && ramps(&inputs[i]) {
             match quotient(&size(gain(&inputs[i])), &decode(rate(&inputs[i]))) {
                 Date::At(t) => {
-                    let end = ending(&waits[i], f64::from_bits(t));
+                    let end = ends(f64::from_bits(t), waits[i]);
                     if end > least {
                         least = end;
                     }
@@ -186,6 +178,14 @@ fn floor(inputs: &[Input], waits: &[Pair]) -> Option<f64>
         i += 1;
     }
     Some(least)
+}
+
+/// The first number that is not before the end of k cycles, or None if these numbers are past what a pace has.
+#[total]
+pub(crate) fn passed(k: u64, cycle: f64) -> Option<f64>
+    ensures { (r : _) → result ≡ Some r → specs.First-from (specs.ended k cycle) r }
+{
+    if k <= 9007199254740992 && cycle >= 1e-12 && cycle <= 7000.0 { Some(after(k, cycle)) } else { None }
 }
 
 /// The cycles with which the pace allows a joint that arrives only in the step that ends at t: they end in that step, too.
@@ -199,7 +199,10 @@ pub fn chosen(pace: Pace, t: f64) -> Option<u64>
         Pace::Cycles((c, m)) => {
             let k = (t / c).round() as u64;
             let end = times(&constant(k, 0), &decode(c.to_bits()));
-            if m <= t && after(k, c) == t && at_most(&decode(m.to_bits()), &end) { Some(k) } else { None }
+            match passed(k, c) {
+                Some(first) => if m <= t && first == t && at_most(&decode(m.to_bits()), &end) { Some(k) } else { None },
+                None => None,
+            }
         }
     }
 }
@@ -265,10 +268,16 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
     let mut n = 0;
     let mut i = 0;
     while i < inputs.len() {
-        let own = left(&waits[i], time);
+        let own = match lasts(time, waits[i]) {
+            Some(d) => d,
+            None => return Err(late),
+        };
         let motion = if inert(&inputs[i]) {
             coasted(&inputs[i], own.to_bits())
         } else if ramps(&inputs[i]) {
+            if !enough(&inputs[i], own) {
+                return Err(late);
+            }
             even(&inputs[i], own)
         } else {
             n += 1;
