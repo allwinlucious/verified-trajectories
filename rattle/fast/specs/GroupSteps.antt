@@ -5,13 +5,14 @@ from native.List use get_elem?
 from RattleFloats.Ieee use binary64, Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
-from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.Group use After, Can, Driven, Drives, Is-late, Is-time, May, Needs, Passed, Short, Single, Turned, Wants
+from Rattle.fast.specs.Clause use Ask, table
+from Rattle.fast.specs.Group use After, Can, Driven, Drives, Is-late, Is-time, May, Needs, NoLater, Passed, Reaches, Short, Single, Turned, Wants
 from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Level-of, Located, mass, Near, Ordered, part, Rowed, Sees, Side, side, Side-of, Sound, Within
 from Rattle.fast.specs.Steps use Bounds
 from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View, one_check-Stretch, plain-Joint
 from Rattle.pairs.specs use exact, Normal, Pair, Upto
-from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Contract use real, signed
+from Rattle.position_jerk_general.specs.Motion use Motion
 from Rattle.ramps.specs use size
 from RattleIeee.Bits use of_bits
 use RattleIeee.Compare as F
@@ -37,6 +38,14 @@ Paced-by s span = (o : ℚ) × (q : Ask) × (t : Float) × Sound q × Holds o q 
 -- The span is that of this time.
 abbrev pub Paced-at : level-Sums → (time span : Float) → Type 0
 Paced-at s time span = (o : ℚ) × (q : Ask) × Sound q × Holds o q s × Is-time time × Fair time × Spans q time span
+
+-- The pair is the time, times the jerk limit.
+abbrev pub Lasts-exactly : level-Sums → (time : Float) → Pair → Type 0
+Lasts-exactly s time all = Normal all × (exact all ≡ val time ⊠ val s.jerk)
+
+-- The joint is asked for a time that nothing underflows in.
+abbrev pub Paced-to : level-Sums → (time : Float) → Type 0
+Paced-to s time = (o : ℚ) × (q : Ask) × Sound q × Holds o q s × Is-time time × Fair time
 
 -- A length of time whose inverse is a number, and the float for it.
 abbrev pub Measured : Float → Type 0
@@ -109,16 +118,33 @@ Alone q v r = let σ = Side-of q v in Is-late r × ((X : ℝ) → real σ.b - re
 abbrev pub Is-ramp : level-View → Pair → Type 0
 Is-ramp v time = Normal time × (exact time ≡ (2 // 1) ⊠ (val v.b ⊟ val v.f))
 
--- Each motion of the stretch that ends at the target is the first one from the time t on.
+-- A motion of the time X that ends with the speed of the target gets there or past it, in the direction.
+abbrev pub Gets-to : Bool → ℝ → Ask → Type 1
+Gets-to down X q = (x : ℝ) × Motion x (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) X × (signed down (real q.d) ≤ signed down x)
+
+-- A hair less than the time.
+abbrev pub less-than : Float → ℚ
+less-than span = ((1 // 1) ⊟ part 51 ⊟ part 52) ⊠ val span
+
+-- Each motion of the stretch that ends at the target is the first one that gets there or past it, of all that take no less than a hair less
+-- than the time `span`, in the units of the check.
 abbrev pub Awaits : Ask → Float → level-View → one_check-Stretch → Type 1
-Awaits q t v at =
+Awaits q span v at =
     let σ = Side-of q v in
     Ordered σ × Bounds σ at
-    × ((T p h z k c : ℝ) → Rowed σ T p h z k c → Within at σ z k → doubled σ p h z k c ≡ real σ.x
-       → (X : ℝ) → Can X q → After t X → T ≤ real q.j * X)
+    × (Q.𝟘 ≼ val span → (T p h z k c : ℝ) → Rowed σ T p h z k c → Within at σ z k → doubled σ p h z k c ≡ real σ.x
+       → (X : ℝ) → Gets-to v.down X q → real (less-than span) ≤ real q.j * X → T ≤ real q.j * X)
 
 abbrev pub At-rest : Ask → Type 0
 At-rest q = (q.u ≡ Q.𝟘) × (q.b ≡ Q.𝟘) × (q.w ≡ Q.𝟘) × (q.f ≡ Q.𝟘) × (q.d ≡ Q.𝟘)
+
+-- The joint starts and ends at the same speed, without an acceleration.
+abbrev pub Steady-ends : Ask → Type 0
+Steady-ends q = (q.b ≡ Q.𝟘) × (q.f ≡ Q.𝟘) × (q.u ≡ q.w)
+
+-- Going on at that speed for the time T it ends within the row of the table for what no acceleration misses.
+abbrev pub Glides : Ask → ℚ → Type 0
+Glides q T = (size (q.u ⊠ T ⊟ q.d) ≼ part 50 ⊠ ((size q.u ⊞ size q.w) ⊠ T)) × (size (q.u ⊠ T ⊟ q.d) ≼ part 42 ⊠ (q.v ⊠ T))
 
 abbrev pub apart-of : group_check-Move → Bool
 apart-of m = not (eqb m.apart 0)
@@ -172,20 +198,14 @@ Passed-by q n t = Is-late t × Passed May n q t
 abbrev pub Driven-by : (ℕ → Ask) → ℕ → Float → List group_check-Move → Type 1
 Driven-by q n t out = Driven Drives n q t out
 
--- A time that is sure is a bound for its joint.
-abbrev pub All-sure : (ℕ → Ask) → ℕ → List Float → List Bool → Type 1
-All-sure q n own sure = (i : ℕ) (t : Float) → i <ℕ n → get_elem? own i ≡ Some t → get_elem? sure i ≡ Some true → Not-before (q i) t
+-- No time at which each joint has a motion that ends within three quarters of its errors is shorter by more than the tolerance.
+abbrev pub Not-beaten : (ℕ → Ask) → ℕ → Float → Type 1
+Not-beaten q n t = NoLater (Reaches table) n q (real (val t))
 
 -- ---- What a loop over the joints keeps: whatever the requests are
 
 abbrev pub Each-kept : List group-Known → List group-Known → ℕ → Type 0
 Each-kept old new n = (q : ℕ → Ask) → Each-known q old n → Each-known q new n
-
-abbrev pub Each-seen-by : List group-Known → List group-Known → ℕ → Type 1
-Each-seen-by old new n = (q : ℕ → Ask) → Each-fresh q old n → Each-fresh q new n
-
-abbrev pub Sure-by : List group-Known → ℕ → List Float → List Bool → Type 1
-Sure-by old n own sure = (q : ℕ → Ask) → Each-fresh q old n → All-sure q n own sure
 
 -- ---- Waiting past the last level
 

@@ -4,12 +4,13 @@ from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, ℕ, ◌≡◌
 from std.Logic use ◌⊎◌
-from RattleGenerated.Prelude use Bool, eqb, false, true
+from RattleGenerated.Prelude use Bool, eqb, false, true, ◌&&◌
+use RattleIeee.Compare as F
 from Rattle.fast.specs.Group use kind
 from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.One use back-row, bulk, mass, Near, side
+from Rattle.fast.specs.One use bulk, mass, Near, side, turned
 from Rattle.fast.specs.Plain use Lasts, Sizes
-from Rattle.fast.types use group_check-Halves, group_check-Path, level-Exact, level-Row, level-Sums, level-View
+from Rattle.fast.types use group_check-Gone, group_check-Path, group_check-Run, level-Exact, level-Row, level-Sums, level-View
 from Rattle.pairs.specs use exact, Lossless, Normal, Within, Once, Pair, product, Upto, part, power, size
 from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 
@@ -185,55 +186,70 @@ Ends-exact e = Within 64 e.l × Within 64 e.r × Within 400 e.x2
 abbrev pub Words-fit : level-Row → Type 0
 Words-fit q = Sizes q.p × Sizes q.z × Lasts q.h × Lasts q.k × Lasts q.c
 
--- The length that is left, of a row that is read backwards: the one that `kind` names in the row as it is given.
-abbrev pub own-kind : Bool → level-Row → ℕ
-own-kind false q = kind q
-own-kind true q = let n = kind (back-row true q) in cond (eqb n 1) 1 (cond (eqb n 0) 2 0)
+-- What a joint gains beside one that goes on at the speed of its start: the speed, and twice the way. It goes on for the time t, in which
+-- the acceleration changes from a to b.
+abbrev pub goes-on : ℚ × ℚ → (t a b : ℚ) → ℚ × ℚ
+goes-on (v, x) t a b = (v + (1 // 2) * (t * (a + b)), x + t * (nat 2 * v + (1 // 3) * (t * (nat 2 * a + b))))
 
-abbrev pub Halves-fit : group_check-Halves → Type 0
-Halves-fit x = Within 210 x.first × Within 210 x.last × Within 210 x.cruise × Within 420 x.m × Within 420 x.n
+-- All seven phases of a row between the accelerations b and f.
+abbrev pub ran : (b f p z h k c : ℚ) → ℚ × ℚ
+ran b f p z h k c =
+    goes-on (goes-on (goes-on (goes-on (goes-on (goes-on (goes-on (𝟘, 𝟘) (p - b) b p) h p p) p p 𝟘) c 𝟘 𝟘) z 𝟘 (neg z)) k (neg z) (neg z)) (z + f) (neg z) f
 
--- The lengths of the row that lasts `sum`, and the speeds after its halves.
-abbrev pub Halved-row : level-Exact → level-Row → Pair → Bool → group_check-Halves → Type 0
-Halved-row e q sum back x =
-    let n = own-kind back q in
-    let h0 = cond (eqb n 0) 𝟘 (val q.h) in
-    let k0 = cond (eqb n 2) 𝟘 (val q.k) in
-    let left = exact sum - nat 2 * (val q.p + val q.z) - (h0 + k0) in
-    let h = cond (eqb n 0) left (val q.h) in
-    let k = cond (eqb n 2) left (val q.k) in
-    let all = size (exact sum) + nat 2 * (size (val q.p) + size (val q.z)) + size h0 + size k0 in
-    Halves-fit x
-    × (size (exact x.first - (nat 2 * val q.p + h)) ≤ part 95 * all) × (size (exact x.last - (nat 2 * val q.z + k)) ≤ part 95 * all)
-    × (size (exact x.cruise - cond (eqb n 1) left 𝟘) ≤ part 95 * all)
-    × (size (exact x.m - (exact e.l + val q.p * (val q.p + h))) ≤ part 95 * (size (exact e.l) + size (val q.p) * all) + part 590)
-    × (size (exact x.n - (exact e.r + val q.z * (val q.z + k))) ≤ part 95 * (size (exact e.r) + size (val q.z) * all) + part 590)
+-- The same of one phase, computed.
+abbrev pub Goes-on : group_check-Gone → Pair → (a b : Float) → group_check-Gone → Type 0
+Goes-on x t a b r =
+    let (v, y) = goes-on (exact x.speed, exact x.way) (exact t) (val a) (val b) in
+    let gain = size (exact t) * (size (val a) + size (val b)) in
+    Normal r.speed × Normal r.way
+    × (size (exact r.speed - v) ≤ part 99 * (size (exact x.speed) + gain) + part 990)
+    × (size (exact r.way - y) ≤ part 99 * size (exact x.way) + part 97 * (size (exact t) * (size (exact x.speed) + gain)) + part 599 * (size (exact t) * size (exact t)) + part 900 * size (exact t) + part 990)
+
+-- The words of a row whose peaks are accelerations.
+abbrev pub Moderate : level-Row → Type 0
+Moderate q = Words-fit q × (size (val q.p) ≤ power 40) × (size (val q.z) ≤ power 40)
+
+-- The speeds at both ends are the same pair, and the size of what their difference loses.
+abbrev pub same-speeds : level-Sums → Bool
+same-speeds s = F.eq s.u.0 s.w.0 && F.eq s.u.1 s.w.1
+
+abbrev pub loses : level-Sums → ℚ
+loses s = cond (same-speeds s) 𝟘 (size (exact s.u) + size (exact s.w))
+
+-- No phase of the row lasts a negative time.
+abbrev pub Phased : (b f t : ℚ) → level-Row → Type 0
+Phased b f t r =
+    (b ≤ val r.p) × (neg f ≤ val r.z) × (𝟘 ≤ val r.p + val r.z) × (𝟘 ≤ val r.h) × (𝟘 ≤ val r.k)
+    × ((val r.c ≤ 𝟘) ⊎ ((𝟘 ≤ val r.p) × (𝟘 ≤ val r.z))) × (𝟘 ≤ t + b - f - taken r (kind r))
+
+-- A row that is run in the time `all`: what it misses of the speed and of twice the way, and by how much its speed is past that of the start
+-- between the two halves.
+abbrev pub Row-ran : level-Sums → Bool → level-Row → Pair → group_check-Run → Type 0
+Row-ran s down r all x =
+    let t = exact all in
+    let b = turned down (val s.a0) in
+    let f = turned down (val s.af) in
+    let p = val r.p in
+    let z = val r.z in
+    let n = kind r in
+    let g = t + b - f in
+    let (v, y) = ran b f p z (hold r n g) (hold-last r n g) (between r n g) in
+    let gain = (size p + size z + size b + size f) * t in
+    Within 260 x.off × Within 470 x.way × Within 260 x.top
+    × (Phased b f t r
+       → (size (exact x.off - (v - turned down (exact s.w - exact s.u))) ≤ part 92 * gain + (part 100 + part 110) * loses s + part 99 * size (exact x.off) + part 800)
+       × (size (exact x.way - (y - turned down (exact s.d2 - nat 2 * exact s.u * t))) ≤ (3 // 4) * part 91 * (gain * t) + part 96 * (size (exact s.u) * t + size (exact s.d2)) + part 554 * t + part 800)
+       × (size (exact x.top - (p * (p + hold r n g) - (1 // 2) * (b * b))) ≤ part 92 * gain + part 98 * (p * p) + part 800)
+       × (size v ≤ gain) × (size y ≤ nat 2 * (gain * t)))
 
 -- What twice the digits may lose is far below what is allowed: of the speed and of twice the way.
-abbrev pub Enough : level-Sums → (peaks whole may far : Float) → Type 0
-Enough s peaks whole may far =
-    let W = val whole in
-    let speeds = val s.mass + val peaks * W in
-    (part 86 * speeds ≤ (nat 1 + part 40) * val may + part 900)
-    × (part 81 * (speeds * W + val s.size) + part 40 * (val may * W) ≤ (nat 1 + part 40) * val far + part 900) × (part 500 ≤ val far)
+abbrev pub Enough : level-Sums → (peaks span may far : Float) → Type 0
+Enough s peaks span may far =
+    let T = val span in
+    let gain = (val peaks + size (val s.a0) + size (val s.af)) * T in
+    (part 86 * gain + part 94 * loses s ≤ (nat 1 + part 40) * val may + part 900)
+    × (part 90 * ((size (exact s.u) + size (exact s.w)) * T + size (exact s.d2)) + part 86 * (gain * T) + part 40 * (val may * T) ≤ (nat 1 + part 40) * val far + part 900)
+    × (part 500 ≤ val far)
 
 abbrev pub Peaks : level-Row → Float → Type 0
-Peaks q r = Amount 205 r × (size (val q.p) + size (val q.z) ≤ (nat 1 + part 50) * val r)
-
--- What the end misses of the speed, and of twice the way: where the halves miss each other's speed, that goes on for the rest of the time.
-abbrev pub Missed : level-Exact → group_check-Halves → (b f : Float) → Bool → Pair × Pair → Type 0
-Missed e x b f back (off, way) =
-    let l = exact e.l in
-    let r = exact e.r in
-    let m = exact x.m in
-    let n = exact x.n in
-    let first = exact x.first in
-    let last = exact x.last in
-    let c = exact x.cruise in
-    let gap = m - n in
-    let long = size first + size last + size c in
-    let moved = cond back (neg gap * (nat 2 * first + c - nat 2 * val b)) (gap * (nat 2 * last + c + nat 2 * val f)) in
-    Normal off × Normal way × (size (exact off - gap) ≤ part 100 * (size m + size n))
-    × (size (exact way - ((m + l) * first + (n + r) * last + (m + n) * c - exact e.x2 + moved))
-       ≤ part 94 * ((size m + size n + size l + size r) * (long + size (val b) + size (val f)) + size (exact e.x2))
-         + part 49 * (size gap * (long + size (val b) + size (val f))) + part 990)
+Peaks q r = Amount 203 r × (size (val q.p) + size (val q.z) ≤ (nat 1 + part 50) * val r)

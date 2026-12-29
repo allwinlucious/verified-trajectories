@@ -17,14 +17,17 @@ from Rattle.fast.crate.needs use
     search-unbeaten-returns-in-None-clause-unbeaten-goal,
     search-unbeaten-loop-i-preserved-goal,
     search-landed-loop-i-preserved-goal,
+    search-landed-again-q-requires-goal,
+    search-unbeaten-passed-requires-goal,
     search-arrivals-unbeaten-requires-clause-unnamed-1-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.fast.crate.proofs.Pace use arrival
 from Rattle.fast.crate.proofs.PlainBase use bits, less, most, no
 from Rattle.fast.crate.proofs.PlainGroup use one_more, short_time
 from Rattle.fast.crate.proofs.PlainSooner use in_question, some, span_of
+from Rattle.fast.specs.Clause use table
 from Rattle.fast.specs.Group use Binary64, Is-time
-from Rattle.fast.specs.Paced use All-reach, Barred-on, before, Counts, First-on, in-place, Lands-as, Last-until, Left-for, less-wait, On-pace, Passed, Unbeaten-on, up-to
+from Rattle.fast.specs.Paced use All-reach, Barred-on, before, First-on, Held-each, Kind, Last-until, Left-for, less-wait, Mixed-Drives, Mixed-Reaches, On-pace, Passed, Unbeaten-on, up-to
 from Rattle.fast.specs.Plain use Plain-Time
 from Rattle.fast.specs.PlainGroup use Plain-Asked, Plain-Span
 from Rattle.fast.types use pace-Pace
@@ -63,15 +66,15 @@ span_time : (x : Pair) (t : Float) → Normal x × (exact x ≡ val t) → Plain
 span_time x t it (_, low, high) = span_of x (val t) it low (R.lin high (reify R.atom) unfold R.follows in tt)
 
 -- No arrival is from t on and before it.
-none_between : (C : ℝ → Type 1) (w : Pair) (t : Float) → Passed C w t (before t)
-none_between C w t s d _ from under _ _ = under from
+none_between : (q : Kind) (w : Pair) (t : Float) → Passed q w t (before t)
+none_between q w t s d _ from under _ _ = under from
 
 pub search-passed-returns-else-lasts-clause-some {𝓁} : search-passed-returns-else-lasts-clause-some-goal {𝓁}
 search-passed-returns-else-lasts-clause-some g k r is =
     let (R_, _, least) = k.ends.ensures.ends in
     let (_, (_, t0, _)) = k.requires in
-    subst (λ r. IsFinite r × Passed (λ s. Counts g.A-Checks.asks s k.args.x.now) k.args.wait k.args.from (before r)) (some-injective _ _ is)
-      (R_.0, λ s d S from under left _. let (_, d0, up, _) = left in
+    subst (λ r. IsFinite r × ((q : Kind) → g.A-Checks.holds q k.args.x.now → Passed q k.args.wait k.args.from (before r))) (some-injective _ _ is)
+      (R_.0, λ q held s d S from under left _. let (_, d0, up, _) = left in
         under (least s S (R.lin (R.◌&◌ t0 from) (reify R.atom) unfold R.follows in tt) (R.lin (R.◌&◌ d0 (R.◌&◌ up no)) (reify R.atom) unfold R.follows in tt)))
 
 pub search-passed-shut-requires {𝓁} : search-passed-shut-requires-goal {𝓁}
@@ -79,11 +82,11 @@ search-passed-shut-requires g k =
     (k.requires.0, span_time _ _ k.exactly-start.ensures.number (k.lasts-least.ensures.short _ k.in-Some.is), span_time _ _ k.exactly.ensures.number (k.lasts-most.ensures.short _ k.in-Some-lasts.is))
 
 pub search-passed-returns-then-shut-clause-none {𝓁} : search-passed-returns-then-shut-clause-none-goal {𝓁}
-search-passed-returns-then-shut-clause-none g k _ s d S from under left reaches =
+search-passed-returns-then-shut-clause-none g k _ q held s d S from under left reaches =
     let w = k.args.wait in
     let start = k.lasts-least.ensures.lasts _ k.in-Some.is in
     let end = k.lasts-most.ensures.lasts _ k.in-Some-lasts.is in
-    k.shut.ensures.value k.if-shut.is (real (val d))
+    k.shut.ensures.value k.if-shut.is q held (real (val d))
       (real_mono k.exactly-start.ensures.number.1 (later_leaves w k.args.from s k.in-Some.field-0 d from start left))
       (real_mono' k.exactly.ensures.number.1 (later_leaves w s k.args.last d k.in-Some-lasts.field-0 under left end)) reaches
 
@@ -99,9 +102,9 @@ search-passed-returns-then-late-from-clause-some g k r is =
     let start = k.lasts-least.ensures.lasts _ k.in-Some.is in
     let more = k.not_less.ensures.more k.if-not_less.is in
     let high = k.exactly-then-high-high.ensures.number.1 in
-    subst (λ r. IsFinite r × Passed (λ s. Counts g.A-Checks.asks s k.args.x.now) w k.args.from (before r)) (some-injective _ _ is)
-      (R_.0, λ s d S from under left reaches. elim (≤_dec (val d) (exact k.in-Some-opens.field-0)) [
-        | inl short ↦ k.shut-then-not_less.ensures.value k.if-shut-then-not_less.is (real (val d))
+    subst (λ r. IsFinite r × ((q : Kind) → g.A-Checks.holds q k.args.x.now → Passed q w k.args.from (before r))) (some-injective _ _ is)
+      (R_.0, λ q held s d S from under left reaches. elim (≤_dec (val d) (exact k.in-Some-opens.field-0)) [
+        | inl short ↦ k.shut-then-not_less.ensures.value k.if-shut-then-not_less.is q held (real (val d))
             (real_mono k.exactly-start.ensures.number.1 (later_leaves w k.args.from s k.in-Some.field-0 d from start left)) (rat_mono _ _ short) reaches
         | inr long ↦ under (least s S (R.lin (R.◌&◌ t0 from) (reify R.atom) unfold R.follows in tt)
             (R.lin (R.◌&◌ long (R.◌&◌ left.2 (R.◌&◌ more high))) (reify R.atom) unfold R.follows in tt))
@@ -113,24 +116,24 @@ search-passed-shut-then-some-requires g k =
 
 pub search-passed-returns-clause-some {𝓁} : search-passed-returns-clause-some-goal {𝓁}
 search-passed-returns-clause-some g k r is = elim k.after-if-some.branch [
-  | inr way ↦ subst (λ r. IsFinite r × Passed (λ s. Counts g.A-Checks.asks s k.args.x.now) k.args.wait k.args.from (before r)) (some-injective _ _ (sym way.value-is ∙ is))
-      (k.requires.1.0, none_between (λ s. Counts g.A-Checks.asks s k.args.x.now) k.args.wait k.args.from)
+  | inr way ↦ subst (λ r. IsFinite r × ((q : Kind) → g.A-Checks.holds q k.args.x.now → Passed q k.args.wait k.args.from (before r))) (some-injective _ _ (sym way.value-is ∙ is))
+      (k.requires.1.0, λ q _. none_between q k.args.wait k.args.from)
   | inl way ↦
       let w = k.args.wait in
       let start = k.lasts-least.ensures.lasts _ k.in-Some.is in
       let (N_, _, none) = way.next.ensures.follows (k.some.ensures.ordinary way.if-some.is).0 in
-      subst (λ r. IsFinite r × Passed (λ s. Counts g.A-Checks.asks s k.args.x.now) w k.args.from (before r)) (some-injective _ _ (sym way.value-is ∙ is))
-        (N_.0, λ s d S from under left reaches.
-          way.shut-then-some.ensures.value way.if-shut-then-some.is (real (val d))
+      subst (λ r. IsFinite r × ((q : Kind) → g.A-Checks.holds q k.args.x.now → Passed q w k.args.from (before r))) (some-injective _ _ (sym way.value-is ∙ is))
+        (N_.0, λ q held s d S from under left reaches.
+          way.shut-then-some.ensures.value way.if-shut-then-some.is q held (real (val d))
             (real_mono k.exactly-start.ensures.number.1 (later_leaves w k.args.from s k.in-Some.field-0 d from start left))
             (real_mono' k.exactly-start.ensures.number.1 (later_leaves w s k.args.from d k.in-Some.field-0 (none s S under) left start)) reaches)
 ]
 
 -- With no arrival up to the last time in question, none is too short.
-unbeaten_by : {A : Type 0} (C : ℝ → A → Type 1) (pace : pace-Pace) (waits : List Pair) (all : List A) (t r : Float) → Plain-Asked t r → F.le r (bits 0) ≡ false
-    → ((s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≼ val r → All-reach (in-place C) waits (length all) (get_elem? all) s → ⊥)
-    → Unbeaten-on C pace waits all t
-unbeaten_by C pace waits all t r asked over barred s k time on each =
+unbeaten_by : (pace : pace-Pace) (waits : List Pair) (n : ℕ) (q : ℕ → Kind) (t r : Float) → Plain-Asked t r → F.le r (bits 0) ≡ false
+    → ((s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≼ val r → All-reach (Mixed-Reaches table) waits n q s → ⊥)
+    → Unbeaten-on pace waits n q t
+unbeaten_by pace waits n q t r asked over barred s k time on each =
     let (_, _, _, covers) = some t r asked over in
     elim (≤_dec (val s) (val r)) [
       | inl early ↦ absurd (barred s k time on early each)
@@ -138,70 +141,70 @@ unbeaten_by C pace waits all t r asked over barred s k time on each =
     ]
 
 pub search-unbeaten-returns-then-last-le0-clause-unbeaten {𝓁} : search-unbeaten-returns-then-last-le0-clause-unbeaten-goal {𝓁}
-search-unbeaten-returns-then-last-le0-clause-unbeaten g k _ s _ (_, s0, _) _ _ =
+search-unbeaten-returns-then-last-le0-clause-unbeaten g k _ _ _ s _ (_, s0, _) _ _ =
     elim k.reach-last.ensures.reaches [
       | inl (_, _, early) ↦ (lin (rat_mono _ _ early & rat_mono _ _ s0 & rat_mono Q.𝟘 (part 38) (R.lin tt (reify R.atom) unfold R.follows in tt) ✕ rat_mono _ _ s0) (reify atom) unfold follows in tt)
       | inr (X, low, _, _) ↦ absurd (R.lin (R.◌&◌ (most k.reach-last.result (bits 0) X tt k.if-last-le0.is) (R.◌&◌ no low)) (reify R.atom) unfold R.follows in tt)
     ]
 
 -- The first arrival from t on is barred like t.
-next_arrival : {A : Type 0} (C : ℝ → A → Type 1) (pace : pace-Pace) (waits : List Pair) (all : List A) (t r c : Float) → IsFinite t → Barred-on C pace waits all t → First-on pace t r c
-    → F.le r (bits 4664418596095524864) ≡ true → Is-time r × Barred-on C pace waits all r
-next_arrival C pace waits all t r c T_ barred first short =
+next_arrival : (H : (ℕ → Kind) → Type 0) (pace : pace-Pace) (waits : List Pair) (n : ℕ) (t r c : Float) → IsFinite t → ((q : ℕ → Kind) → H q → Barred-on pace waits n q t) → First-on pace t r c
+    → F.le r (bits 4664418596095524864) ≡ true → Is-time r × ((q : ℕ → Kind) → H q → Barred-on pace waits n q r)
+next_arrival H pace waits n t r c T_ barred first short =
     let (time, _, _, least) = first short in
-    (time, λ s k s-time on under each. barred s k s-time on (λ from. under (least s k T_ on from)) each)
+    (time, λ q held s k s-time on under each. barred q held s k s-time on (λ from. under (least s k T_ on from)) each)
 
 pub search-unbeaten-loop-round-init {𝓁} : search-unbeaten-loop-round-init-goal {𝓁}
 search-unbeaten-loop-round-init g k =
-    next_arrival (Counts g.A-Checks.asks) k.args.pace.now k.args.waits.now k.args.all.now (bits 0) k.from-from.result.0 k.from-from.result.1 tt
-      (λ s _ (_, s0, _) _ under _. under (R.lin (R.◌&◌ s0 no) (reify R.atom) unfold R.follows in tt)) k.from-from.ensures.first
+    next_arrival (λ q. Held-each g.A-Checks.holds q k.args.all.now) k.args.pace.now k.args.waits.now (length k.args.all.now) (bits 0) k.from-from.result.0 k.from-from.result.1 tt
+      (λ _ _ s _ (_, s0, _) _ under _. under (R.lin (R.◌&◌ s0 no) (reify R.atom) unfold R.follows in tt)) k.from-from.ensures.first
 
 pub search-unbeaten-returns-then-from-last-clause-unbeaten {𝓁} : search-unbeaten-returns-then-from-last-clause-unbeaten-goal {𝓁}
-search-unbeaten-returns-then-from-last-clause-unbeaten g k _ =
+search-unbeaten-returns-then-from-last-clause-unbeaten g k _ q held =
     let r = k.reach-last.result in
     let (X, _, _, _) = some k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is in
     let (time, barred) = k.loop-round.invariant k.if-not-from-le.is in
     let past = less r k.loop-round.from X time.0 k.if-from-last.is in
-    unbeaten_by (Counts g.A-Checks.asks) k.args.pace.now k.args.waits.now k.args.all.now k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is
-      (λ s j s-time on early. barred s j s-time on (λ from. past (R.lin (R.◌&◌ from early) (reify R.atom) unfold R.follows in tt)))
+    unbeaten_by k.args.pace.now k.args.waits.now (length k.args.all.now) q k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is
+      (λ s j s-time on early. barred q held s j s-time on (λ from. past (R.lin (R.◌&◌ from early) (reify R.atom) unfold R.follows in tt)))
 
 pub search-unbeaten-returns-then-best-last-clause-unbeaten {𝓁} : search-unbeaten-returns-then-best-last-clause-unbeaten-goal {𝓁}
-search-unbeaten-returns-then-best-last-clause-unbeaten g k _ =
+search-unbeaten-returns-then-best-last-clause-unbeaten g k _ q held =
     let r = k.reach-last.result in
     let (X, _, _, _) = some k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is in
     let (B, barred) = k.loop-i.invariant in
     let past = less r k.loop-i.best X B k.if-best-last.is in
-    unbeaten_by (Counts g.A-Checks.asks) k.args.pace.now k.args.waits.now k.args.all.now k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is
-      (λ s j s-time on early. barred s j s-time on (λ from. past (R.lin (R.◌&◌ from early) (reify R.atom) unfold R.follows in tt)))
+    unbeaten_by k.args.pace.now k.args.waits.now (length k.args.all.now) q k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is
+      (λ s j s-time on early. barred q held s j s-time on (λ from. past (R.lin (R.◌&◌ from early) (reify R.atom) unfold R.follows in tt)))
 
 -- An arrival that the joint i passes by leaves it no motion.
-passed_by : {A : Type 0} (C : ℝ → A → Type 1) (all : List A) (waits : List Pair) (i : ℕ) (x : A) (w : Pair) (t : Float) (In : Float → Type 0) → get_elem? all i ≡ Some x → get_elem? waits i ≡ Some w
-    → Passed (λ s. C s x) w t In → (s : Float) → Binary64 s → val t ≼ val s → In s → All-reach (in-place C) waits (length all) (get_elem? all) s → ⊥
-passed_by C all waits i x w t In x-is w-is passed s S from inside each =
-    let (d, left, reaches) = each i (at_bound all i x-is) in
+passed_by : (waits : List Pair) (n i : ℕ) (q : ℕ → Kind) (w : Pair) (t : Float) (In : Float → Type 0) → i <ℕ n → get_elem? waits i ≡ Some w
+    → Passed (q i) w t In → (s : Float) → Binary64 s → val t ≼ val s → In s → All-reach (Mixed-Reaches table) waits n q s → ⊥
+passed_by waits n i q w t In below w-is passed s S from inside each =
+    let (d, left, reaches) = each i below in
     let (w', w'-is, last) = left.lower in
-    passed s d S from inside (subst (λ w. Last-until (val s ⊟ exact w) d) (some-injective _ _ (sym w'-is ∙ w-is)) last) (subst (in-place C (real (val d))) x-is reaches)
+    passed s d S from inside (subst (λ w. Last-until (val s ⊟ exact w) d) (some-injective _ _ (sym w'-is ∙ w-is)) last) reaches
 
 pub search-unbeaten-returns-in-None-clause-unbeaten {𝓁} : search-unbeaten-returns-in-None-clause-unbeaten-goal {𝓁}
-search-unbeaten-returns-in-None-clause-unbeaten g k _ =
+search-unbeaten-returns-in-None-clause-unbeaten g k _ q held =
     let r = k.reach-last.result in
     let (_, barred) = k.loop-round.invariant k.if-not-from-le.is in
-    unbeaten_by (Counts g.A-Checks.asks) k.args.pace.now k.args.waits.now k.args.all.now k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is
-      (λ s j s-time on early all. barred s j s-time on (λ from.
-        passed_by (Counts g.A-Checks.asks) k.args.all.now k.args.waits.now k.loop-i.i k.element-all.value k.element-waits.value k.loop-round.from (up-to r) k.element-all.is k.element-waits.is
-          (k.passed.ensures.none k.in-None.is) s (arrival k.args.pace.now j s on) from early all) all)
+    unbeaten_by k.args.pace.now k.args.waits.now (length k.args.all.now) q k.args.time r k.reach-last.ensures.reaches k.if-last-le0.is
+      (λ s j s-time on early all. barred q held s j s-time on (λ from.
+        passed_by k.args.waits.now (length k.args.all.now) k.loop-i.i q k.element-waits.value k.loop-round.from (up-to r) (at_bound k.args.all.now k.loop-i.i k.element-all.is) k.element-waits.is
+          (k.passed.ensures.none k.in-None.is (q k.loop-i.i) (held k.loop-i.i k.element-all.value k.element-all.is)) s (arrival k.args.pace.now j s on) from early all) all)
 
 pub search-unbeaten-loop-i-preserved {𝓁} : search-unbeaten-loop-i-preserved-goal {𝓁}
 search-unbeaten-loop-i-preserved g k =
-    let Keeps : Float → Type 1 = λ x. IsFinite x × Barred-on (Counts g.A-Checks.asks) k.args.pace.now k.args.waits.now k.args.all.now x in
+    let Keeps : Float → Type 1 = λ x. IsFinite x × ((q : ℕ → Kind) → Held-each g.A-Checks.holds q k.args.all.now → Barred-on k.args.pace.now k.args.waits.now (length k.args.all.now) q x) in
     elim k.if-past-best.branch [
       | inr way ↦ subst Keeps (sym way.best-is) k.loop-i.invariant
       | inl way ↦
           let (_, barred) = k.loop-round.invariant k.if-not-from-le.is in
           let (P_, passed) = k.passed.ensures.some k.in-Some.field-0 k.in-Some.is in
-          subst Keeps (sym way.best-is) (P_, λ s j s-time on under all. barred s j s-time on (λ from.
-            passed_by (Counts g.A-Checks.asks) k.args.all.now k.args.waits.now k.loop-i.i k.element-all.value k.element-waits.value k.loop-round.from (before k.in-Some.field-0) k.element-all.is k.element-waits.is
-              passed s (arrival k.args.pace.now j s on) from under all) all)
+          subst Keeps (sym way.best-is) (P_, λ q held s j s-time on under all. barred q held s j s-time on (λ from.
+            passed_by k.args.waits.now (length k.args.all.now) k.loop-i.i q k.element-waits.value k.loop-round.from (before k.in-Some.field-0) (at_bound k.args.all.now k.loop-i.i k.element-all.is) k.element-waits.is
+              (passed (q k.loop-i.i) (held k.loop-i.i k.element-all.value k.element-all.is)) s (arrival k.args.pace.now j s on) from under all) all)
     ]
 
 -- ---- The answers
@@ -213,11 +216,23 @@ search-landed-loop-i-preserved g k =
     let t = k.args.time in
     let own = k.in-Some.field-0 in
     let new = k.again-q.ensures.value k.in-Some-again.field-0 k.in-Some-again.is in
-    let more = one_more (λ i m. (x : _) → get_elem? k.args.all.now i ≡ Some x → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Lands-as g.A-Checks.asks g.A-Checks.says d x m)
-        k.loop-i.out k.loop-i.i k.in-Some-again.field-0 (λ i m less is x x-is. old i x m less x-is is)
-        (λ x x-is. (own, record { lower = (k.element-waits.value, k.element-waits.is, k.lasts-own.ensures.lasts own k.in-Some.is) },
-          subst (λ x. Lands-as g.A-Checks.asks g.A-Checks.says own x k.in-Some-again.field-0) (some-injective _ _ (sym k.element-all.is ∙ x-is)) new)) in
-    (grind, λ i x m less x-is m-is. more i m (subst (λ n. i <ℕ n) k.i.is less) m-is x x-is)
+    let S = g.A-Checks.says in
+    let All = λ (q : ℕ → Kind). Held-each g.A-Checks.holds q k.args.all.now in
+    let more = one_more (λ i m. (q : ℕ → Kind) → All q → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Mixed-Drives table d (q i) (S m))
+        k.loop-i.out k.loop-i.i k.in-Some-again.field-0 (λ i m less is q held. old q held i m less is)
+        (λ q held. (own, record { lower = (k.element-waits.value, k.element-waits.is, k.lasts-own.ensures.lasts own k.in-Some.is) },
+          new (q k.loop-i.i) (held k.loop-i.i k.element-all.value k.element-all.is))) in
+    (grind, λ q held i m less m-is. more i m (subst (λ n. i <ℕ n) k.i.is less) m-is q held)
+
+pub search-landed-again-q-requires {𝓁} : search-landed-again-q-requires-goal {𝓁}
+search-landed-again-q-requires g k =
+    let (q, held) = k.requires.held in
+    ((q k.loop-i.i, held k.loop-i.i k.element-all.value k.element-all.is), k.lasts-own.ensures.short k.in-Some.field-0 k.in-Some.is)
+
+pub search-unbeaten-passed-requires {𝓁} : search-unbeaten-passed-requires-goal {𝓁}
+search-unbeaten-passed-requires g k =
+    let (q, held) = k.requires.held in
+    ((q k.loop-i.i, held k.loop-i.i k.element-all.value k.element-all.is), (k.loop-round.invariant k.if-not-from-le.is).0)
 
 pub search-arrivals-unbeaten-requires-clause-unnamed-1 {𝓁} : search-arrivals-unbeaten-requires-clause-unnamed-1-goal {𝓁}
 search-arrivals-unbeaten-requires-clause-unnamed-1 g k = (k.requires.unnamed-1.0, short_time _ (k.from-end.ensures.first k.if-end-le.is).0)

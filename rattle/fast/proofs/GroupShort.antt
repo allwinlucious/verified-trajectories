@@ -16,9 +16,9 @@ from Rattle.fast.crate.proofs.Check use jerk_pos
 from Rattle.fast.crate.proofs.PlainGroup use ok-injective, subst2
 from Rattle.fast.crate.proofs.GroupBase use same_size
 from Rattle.fast.crate.proofs.GroupJoint use ok_err, quickest_least, ramp_opened, seen_held
-from Rattle.fast.crate.proofs.GroupWaitsYes use sooner
+from Rattle.fast.crate.proofs.GroupWaitsYes use jerk0, since
 from Rattle.fast.crate.proofs.PlainBase use sizes
-from Rattle.fast.specs use Awaits, Drives, Fair, Fresh, Is-late, Is-ramp, Knows, Not-before, Paced-at, Paced-by, Reads, Rounds, Skips, Spans, Task-of
+from Rattle.fast.specs use Awaits, Drives, Gets-to, Fair, Fresh, Is-late, Is-ramp, Knows, less-than, Not-before, Paced-at, Paced-by, Reads, Rounds, Skips, Spans, Task-of
 from Rattle.fast.specs.Clause use Ask, places, Soonest
 from Rattle.fast.specs.Group use After, Can, Ends-by, Is-time, May, Short, Single, Turned, Wants
 from Rattle.fast.specs.One use Counted, Found, Holds, Located, Opened, part, Quickest, Seen, Sees, side, Side-of, Sound, Timed
@@ -63,7 +63,7 @@ zero-is = unfold val computes in refl
 -- The shortest motion of all to the target's speed is not shorter than what no such motion is shorter than.
 turned_later : (q : Ask) (T X : ℝ) → Soonest q T → Turned X q → T ≤ real q.j * X
 turned_later q T X soonest (x, u, P, motion, (at-speed, _), _, _) =
-    soonest x X (subst (λ u. Motion x (real q.u) (real q.b) u (real q.f) (real q.v) (real q.a) (real q.j) X) at-speed motion)
+    soonest.0 x X (subst (λ u. Motion x (real q.u) (real q.b) u (real q.f) (real q.v) (real q.a) (real q.j) X) at-speed motion)
 
 -- Nor is a single ramp shorter than the change of the acceleration, in any direction.
 change_low : (q : Ask) (down back : Bool) → let σ = side q down back in real σ.b - real σ.f ≤ abs (real q.f - real q.b)
@@ -103,13 +103,9 @@ span_up t span q sound (_, t0, _) (S, near) =
 gone_before : (t span : Float) (q : Ask) → Sound q → Is-time t → Fair t → Spans q t span → Q.𝟘 ≼ val span → (X : ℝ) → 𝟘 ≤ X
     → real q.j * X < real (((1 // 1) ⊟ part 50) ⊠ val span) → After t X → ⊥
 gone_before t span q sound time fair spans up X X0 over after =
-    elim (≤_dec (val span) Q.𝟘) [
-      | inl low ↦
-          let j1 : 𝟘 ≤ real q.j = lin (jerk_pos q sound) (reify atom) unfold follows in tt in
-          let less : ((1 // 1) ⊟ part 50) ⊠ val span ≼ Q.𝟘 = QR.lin (QR.◌&◌ low up) (reify QR.atom) unfold QR.follows in tt in
-          not-≤_of_< _ _ over (lin (j1 ✕ X0 & rat_mono _ _ less) (reify atom) unfold follows in tt)
-      | inr some ↦ not-≤_of_< _ _ over (≤_of_< _ _ (sooner t span q X (QR.lin sound.2.0 (reify QR.atom) unfold QR.follows in tt) time fair spans some X0 after))
-    ]
+    let on = (since t span q X (jerk0 q sound) time fair spans X0 after).1 in
+    let less : ((1 // 1) ⊟ part 50) ⊠ val span ≼ less-than span = QR.lin up (reify QR.atom) unfold QR.follows in tt in
+    not-≤_of_< _ _ over (lin (rat_mono _ _ less & on) (reify atom) unfold follows in tt)
 
 -- The time of a short motion is not below 0.
 short_nonneg : (q : Ask) (X : ℝ) → Short X q → 𝟘 ≤ X
@@ -120,7 +116,7 @@ mod _ (q : Ask) (v : level-View) (t : Pair) (r : Float) (rounds : Rounds q v t r
 
   opened_bound : Opened q v t → ((X : ℝ) → Single X q → ⊥) → Not-before q r
   opened_bound (T, counted, soonest) single = (rounds.0, λ X may. elim may [
-      | inl can ↦ rounds.1 T X counted (soonest (real q.d) X can)
+      | inl can ↦ rounds.1 T X counted (soonest.0 (real q.d) X can)
       | inr (inl ramp) ↦ absurd (single X ramp)
       | inr (inr turned) ↦ rounds.1 T X counted (turned_later q T X soonest turned)
     ])
@@ -168,7 +164,7 @@ group-certify-returns-clause-bound k t q is ((o, sound, holds, sees), locates) =
                 let ends : at.ends ≡ 2 = (eqb-eq-true_iff at.ends 2).0 (sym k.ramp.is ∙ one.if-ramp-3.is) in
                 let (late, after) = one.one_ramp.ensures.alone r (sym one.value-is ∙ way.in-Some-one_ramp.is) o q sound holds sees in
                 (late, λ X may. after X (elim may [
-                  | inl can ↦ (located.3 ends).1 (real q.d) X can
+                  | inl can ↦ (located.3 ends).1.0 (real q.d) X can
                   | inr (inl (_, _, _, _, lasts, _, _)) ↦ lin (change_low q v.down v.back & of_≡ lasts) (reify atom) unfold follows in tt
                   | inr (inr turned) ↦ turned_later q _ X (located.3 ends).1 turned
                 ]))
@@ -202,14 +198,19 @@ group-certify-single_gone-clear-requires k = seen_held k.args.k.old k.requires
 pub group-next-gone-requires {𝓁} : group-next-gone-requires-goal {𝓁}
 group-next-gone-requires k = seen_held k.args.k.old k.requires
 
+-- To the target is not short of it.
+gets : (down : Bool) (X : ℝ) (q : Ask) → Can X q → Gets-to down X q
+gets true X q can = (real q.d, can, ≤_refl _)
+gets false X q can = (real q.d, can, ≤_refl _)
+
 pub group-next-returns-clause-skips {𝓁} : group-next-returns-clause-skips-goal {𝓁}
 group-next-returns-clause-skips k t q is (o, sound, holds, _) time fair spans =
     let v = k.in-Some.field-0.0 in
     let at = k.in-Some.field-0.1 in
-    let why : at.why ≡ 0 = grind only (k.if-why-ends.is) in
-    let ends : at.ends ≡ 0 = grind only (k.if-why-ends.is) in
+    let why : at.why ≡ 0 = grind only (k.if-why-ne0.is) in
+    let ends : at.ends ≡ 0 = grind only (k.if-ends-ne0.is) in
     let sees = k.past_wait-v.ensures.sees k.in-Some.field-0 k.in-Some.is o q sound holds in
-    let (ordered, bounds, first) = k.past_wait-v.ensures.awaits k.in-Some.field-0 k.in-Some.is o q k.args.time sound holds time fair spans why in
+    let (ordered, bounds, first) = k.past_wait-v.ensures.awaits k.in-Some.field-0 k.in-Some.is o q sound holds why in
     let pair = k.in-Some-found.field-0 in
     let found : Found q v at pair = elim k.if-is_none.branch [
       | inl way ↦ way.later_least-found-then-is_none.ensures.found pair (sym way.found-is ∙ k.in-Some-found.is) o q sound holds sees ordered bounds
@@ -223,7 +224,9 @@ group-next-returns-clause-skips k t q is (o, sound, holds, _) time fair spans =
           let (late, after) = k.seconds.ensures.rounds r way.in-Some-seconds.is o q sound holds sees in
           subst (λ t. Is-late t × Skips q k.args.time t) (ok-injective (sym way.value-is ∙ is))
             (late, λ X may past. elim may [
-              | inl can ↦ after T X counted (first T p h z l c rowed within hits X can past)
+              | inl can ↦
+                  let (span0, on) = since k.args.time k.args.span q X (jerk0 q sound) time fair spans can.3 past in
+                  after T X counted (first span0 T p h z l c rowed within hits X (gets v.down X q can) on)
               | inr brief ↦
                   let X0 = short_nonneg q X brief in
                   let over = k.gone.ensures.gone (grind_qf only (k.if-not-gone.is)) (span_up k.args.time k.args.span q sound time spans) o q sound holds X brief in
