@@ -12,8 +12,8 @@ use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
-use crate::pace::Pace;
-use crate::search::arrivals;
+use crate::pace::{Pace, SOON};
+use crate::search::{arrivals, search};
 use crate::why;
 
 pub const NONE: Pair = Pair { high: 0.0, low: 0.0 };
@@ -54,6 +54,29 @@ fn asked(joints: &[Joint], waits: &[Pair], out: usize) -> bool
     (n > 0) & (n <= MOST) & (out == n) & timed(waits, n)
 }
 
+/// These joints with a jerk limit, and which of them arrives last on its own, and when.
+fn placed<level l>(joints: &[Joint], waits: &[Pair], all: &mut [group_near::Near; MOST]) -> Result<(usize, f64), u32>
+    where l >= 1, logic l
+    requires { (0 < length joints.now) × (length joints.now ≤ 16) × (length waits.now ≡ length joints.now) }
+    ensures placed { (r : _) → result ≡ Ok r → (r.0 < length joints.now) × specs.Each-near joints.now all.new (length joints.now) }
+{
+    let n = joints.len();
+    let (mut hard, mut last) = (0, -1.0);
+    for i in 0..n {
+        let (k, own) = known(&joints[i])?;
+        all[i] = group_near::Near::new(&k.s);
+        let ends = own + waits[i].high;
+        if ends > last {
+            (hard, last) = (i, ends);
+        }
+    }
+    Ok((hard, last))
+}
+
+fn refusal(pace: &Pace, last: f64) -> u32 {
+    if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK }
+}
+
 /// Joints with a jerk limit, each within its limits when its time in `waits` is over: how long all take together, and in `out` the
 /// motion of each from then on; and the whole number of cycles in that time. `first`: no earlier time is one for all. `until`: later ones do not
 /// count.
@@ -69,17 +92,29 @@ pub fn group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64,
     }
     let n = joints.len();
     let mut all = [group_near::Near::new(&EMPTY.s); MOST];
-    let (mut hard, mut last) = (0, -1.0);
-    for i in 0..n {
-        let (k, own) = known(&joints[i])?;
-        all[i] = group_near::Near::new(&k.s);
-        let ends = own + waits[i].high;
-        if ends > last {
-            (hard, last) = (i, ends);
-        }
-    }
+    let (hard, last) = placed(joints, waits, &mut all)?;
     let mut lists = [group_near::EMPTY; 2];
-    arrivals(&all[..n], waits, hard, pace, first, until, &mut lists, out).ok_or(if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK })
+    arrivals(&all[..n], waits, hard, pace, first, until, &mut lists, out).ok_or(refusal(pace, last))
+}
+
+/// What the search finds for joints that start at once and arrive as soon as they can. Nothing of it is checked here.
+#[inline(never)]
+pub fn sought<level l>(joints: &[Joint], out: &mut [Move]) -> Result<f64, u32>
+    where l >= 1, logic l
+    ensures same { length out.new ≡ length out.old }
+{
+    let waits = [NONE; MOST];
+    let n = joints.len();
+    if (n == 0) | (n > MOST) | (out.len() != n) {
+        return Err(why::INPUT);
+    }
+    let mut all = [group_near::Near::new(&EMPTY.s); MOST];
+    let (hard, last) = placed(joints, &waits[..n], &mut all)?;
+    let mut lists = [group_near::EMPTY; 2];
+    match search(&all[..n], &waits[..n], hard, &SOON, 0.0, 7000.0, &mut lists, out) {
+        Some((time, _)) => Ok(time),
+        None => Err(refusal(&SOON, last)),
+    }
 }
 
 /// The same without a jerk limit.
