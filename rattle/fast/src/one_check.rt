@@ -568,6 +568,22 @@ fn crest_closely<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f
     (-1.0, false)
 }
 
+/// Whether the way of every level at which the joint waits is surely shorter than the target's, by more than `short`.
+#[inline(always)]
+#[total]
+pub fn quiet<level l>(s: &Sums, v: &View, short: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Amount 100 short }
+    ensures quiet {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → specs.Waits-first (specs.Side-of q v.now) → result ≡ true → specs.Beyond-by (specs.Side-of q v.now) (specs.val short)
+    }
+{
+    let small = v.r.abs() + v.e + 1e-14 * s.mass;
+    // No waiting level gets further than the first term, and the second is for what x2 may be off by.
+    v.x2 > 5.0 * small * (small.sqrt() + small / v.cap) + 1e-14 * s.size + short
+}
+
 /// The same, or -1 where the way of every level up to 0 is surely shorter than the target's.
 #[inline(always)]
 #[total]
@@ -586,9 +602,7 @@ fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
         return (q, true);
     }
     // A turn that is not certain, but at a level next to 0.
-    let small = v.r.abs() + v.e + 1e-14 * s.mass;
-    // No waiting level gets further than the first term, and the second is for what x2 may be off by.
-    if v.x2 > 5.0 * small * (small.sqrt() + small / v.cap) + 1e-14 * s.size { (-1.0, true) } else { crest_closely(s, v, end, hair, f) }
+    if quiet(s, v, 0.0) { (-1.0, true) } else { crest_closely(s, v, end, hair, f) }
 }
 
 /// Whether x is not next to 0: a turn is off by a share of 1e-9 at most, and the way there by less than this.
@@ -1047,7 +1061,7 @@ fn side<level l>(g: Pair, a: f64) -> Pair
 
 #[inline(always)]
 #[total]
-fn least_cruise<level l>(s: &Sums, v: &View) -> (Pair, bool)
+pub fn least_cruise<level l>(s: &Sums, v: &View) -> (Pair, bool)
     where l >= 1, logic l
     requires { specs.Seen s.now v.now }
     ensures found {

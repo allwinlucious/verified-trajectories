@@ -85,6 +85,23 @@ pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_shut(joints: &[Joint], from: f64, to: f64) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_group_unbeaten(joints: &[Joint], time: f64) -> u32
 
+== rattle/fast/src/clear.rt
+#![dialect(Rust)]
+use crate::level::{ Sums, View, peak };
+use crate::group_check::{ cruising, holding };
+use crate::one_check::{ Stretch, least_cruise, past, quiet };
+use crate::twice::{ max, min };
+#[inline(always)] #[total] pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, pace
+  : f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now
+  × specs.Asked time
+  × specs.Misses-by speed
+  × specs.Misses-by pace }
+  ensures clear
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q
+  v.now at.now → specs.Vacant-before q speed pace time }
+
 == rattle/fast/src/group.rt
 #![dialect(Rust)]
 use pairs::exact::Pair;
@@ -353,6 +370,16 @@ pub const NO_ROW: Row =
   ensures sees
     { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v →
   specs.Sees q r.0 }
+#[inline(always)] #[total] pub fn cruising<level l>(s: &Sums, v: &View, begin: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now
+  × specs.Upto 150 begin }
+  ensures cruises { result ≡ true → specs.Cruising s.now v.now begin }
+#[inline(always)] #[total] pub fn holding(s: &Sums, v: &View, begin: f64, short: f64) -> bool
+  requires { specs.Seen s.now v.now
+  × specs.Upto 150 begin
+  × specs.Amount 100 short }
+  ensures holds { result ≡ true → specs.Holding s.now v.now begin short }
 #[inline(always)] #[total] pub fn waits_past<level l>(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)>
   where l >= 1, logic l
   requires { specs.Seen s.now v }
@@ -546,6 +573,7 @@ use crate::twice::{ neg, scale, times };
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
 pub mod c;
+pub mod clear;
 pub mod group;
 pub mod group_all;
 pub mod group_answer;
@@ -642,6 +670,7 @@ use pairs::exact::{ Pair, two_prod, two_sum };
 use pairs::filter::{ difference, product, sum };
 use pairs::once::{ by, double, fused, minus, more, opposite, plus, size, smaller };
 use pairs::pair::{ above, add, below, exactly, multiply, subtract };
+use crate::clear::clear;
 use crate::level::{ Exact, Row, Sums, View, exact, peak, view };
 use crate::one_answer::{ added, alone, closer, exact_product, guess, length, product_of, rest_of, scaled,
   together, words };
@@ -698,6 +727,19 @@ pub const CORNERS: [(f64, f64); 4] =
   ensures right
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Good o q
   v.now row.now }
+  ensures follows
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now →
+  specs.Follows-any o q v.now time row.now }
+#[inline(always)] #[total] pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &View,
+  at: &Stretch) -> bool
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now
+  × specs.Within 300 time
+  × (at.now.why ≡ 0 → specs.Seen s.now seen.now) }
+  ensures right
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → (at.now.why ≡ 0
+  → specs.Sees q seen.now
+  × specs.Located q seen.now at.now) → specs.Good o q v.now row.now }
   ensures follows
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now →
   specs.Follows-any o q v.now time row.now }
@@ -812,15 +854,22 @@ pub const CORNERS: [(f64, f64); 4] =
   requires { specs.Held s.now }
   ensures unbeaten
     { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Unbeaten-by q time }
+#[inline(always)] #[total] pub fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, time: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Held s.now
+  × (at.now.why ≡ 0 → specs.Seen s.now v.now) }
+  ensures unbeaten
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → (at.now.why ≡ 0 → specs.Sees q v.now
+  × specs.Located q v.now at.now) → specs.Unbeaten-by q time }
 
 == rattle/fast/src/one.rt
 #![dialect(Rust)]
 use pairs::exact::Pair;
 use pairs::once::{ size, smaller };
 use crate::level::{ Row, Sums, View, view };
-use crate::near::{ Found, fastest, list, right, span, summed, unbeaten };
+use crate::near::{ Found, fastest, list, right_from, span, summed, unbeaten };
 use crate::one_answer::{ guess, length };
-use crate::one_check::{ LASTS, Limits, State, accept, bounded, faults, onward, stretch, turned };
+use crate::one_check::{ LASTS, Limits, State, Stretch, accept, bounded, faults, onward, stretch, turned };
 use crate::plain::Joint;
 use crate::raise;
 use crate::why;
@@ -915,6 +964,14 @@ const GAP: f64 =
 #[inline(always)] #[total] pub fn blur(s: &Sums, g: f64) -> f64
   ensures blurred { specs.Blurred s.now.mass g result }
 #[derive(Copy, Clone, Drop)] pub struct Gap { end: f64, hair: f64, past: f64, sure: bool, }
+#[inline(always)] #[total] pub fn quiet<level l>(s: &Sums, v: &View, short: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now
+  × specs.Amount 100 short }
+  ensures quiet
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q
+  v.now) → specs.Waits-first (specs.Side-of q v.now) → result ≡ true → specs.Beyond-by (specs.Side-of q v.now)
+  (specs.val short) }
 #[inline(always)] #[total] pub fn onward<level l>(s: &Sums, v: View, from: f64, fine: bool) ->(View, Stretch)
   where l >= 1, logic l
   requires { specs.Seen s.now v
@@ -966,6 +1023,12 @@ const TINY: f64 =
   × specs.Hint m }
   ensures both
     { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Both-at q v.now m result }
+#[inline(always)] #[total] pub fn least_cruise<level l>(s: &Sums, v: &View) ->(Pair, bool)
+  where l >= 1, logic l
+  requires { specs.Seen s.now v.now }
+  ensures found
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q
+  v.now) → result.1 ≡ true → (at : _) → at.shut ≡ false → specs.Found q v.now at result.0 }
 #[inline(always)] #[total] pub fn fair(x: f64) -> bool
   ensures fair { result ≡ true → specs.Hint x }
 #[inline(always)] #[total] pub fn least<level l>(s: &Sums, v: &View, at: &Stretch, root: &Root) -> Option<Pair
@@ -13809,6 +13872,131 @@ from reals.Solver.Order use mul_cancel, mul_mono, square_nonneg, ≤_cases, ≤_
 from reals.Rational.Rat use ◌//◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, sym, ◌≡◌, refl
+mod _ (l r b f a x : ℝ) (ap_ : 𝟘 < a) (ba : b ≤ a) (fa : f ≤ a) (af : neg a ≤ f) (x0 : 𝟘 ≤ x) (gain : r - l ≤ x
+  * (x + f + f)) (loss : x * (b + b - x) ≤ r - l) (capped : a - f ≤ x → r - l ≤ a * (x + x) - (a - f) * (a - f
+  )) (straight : b - f ≤ x + x) where abbrev rise : ℝ rise =
+  r - l pub rowed : 𝟘 ≤ rise → (rise ≤ 𝟘 → (𝟘 ≤ b)
+  ⊎ (𝟘 ≤ f)) → (X Y : ℝ) → ((p h z k : ℝ) → Level l r a p h z k
+  × (b ≤ p)
+  × (neg f ≤ z)
+  × (x + x ≡ time p h z k) → X ≤ Y) → X ≤ Y rowed c0 tie X Y each =
+  let a0 : 𝟘 ≤ a =
+  ≤_of_< _ _ ap_ in
+  let zero : a * 𝟘 ≡ 𝟘 =
+  ring (reify atom) (unfold alike in
+  tt) in
+  classical (𝟘 < x) X Y (λ xp. let i =
+  inv x (inr xp) in
+  let ei : x * i ≡ 𝟙 =
+  mul-inv x (inr xp) in
+  let i0 : 𝟘 ≤ i =
+  ≤_of_< _ _ (inv-pos x (inr xp) xp) in
+  let q =
+  rise * i in
+  let xq : x * q ≡ rise =
+  to_≡ (lin (multiple rise (of_≡ ei)) (reify atom) unfold follows in
+  tt) in
+  let q0 : 𝟘 ≤ q =
+  times_nonneg _ _ c0 i0 in
+  let nx : x ≤ 𝟘 → ⊥ =
+  λ bad. not-lt_of_≤ _ _ bad xp in
+  ≤_cases ℝ_algebra (x * x + rise) (a * (x + x)) (λ ramp. let small : x + q ≤ a + a =
+  mul_cancel ℝ_algebra _ _ x nx (lin (ramp & of_≡ xq) (reify atom) unfold follows in
+  tt) in
+  let up : q ≤ x + f + f =
+  mul_cancel ℝ_algebra _ _ x nx (lin (gain & of_≡ xq) (reify atom) unfold follows in
+  tt) in
+  let dn : b + b - x ≤ q =
+  mul_cancel ℝ_algebra _ _ x nx (lin (loss & of_≡ xq) (reify atom) unfold follows in
+  tt) in
+  each (½ * (x + q)) 𝟘 (½ * (x - q)) 𝟘 ((lin (x0 & q0) (reify atom) unfold follows in
+  tt, lin small (reify atom) unfold follows in
+  tt, ≤_refl _, lin (small & x0) (reify atom) unfold follows in
+  tt, lin (small & q0) (reify atom) unfold follows in
+  tt, ≤_refl _, ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt), to_≡ (lin (of_≡ xq) (reify atom) unfold follows in
+  tt)), lin dn (reify atom) unfold follows in
+  tt, lin up (reify atom) unfold follows in
+  tt, ring (reify atom) (unfold alike in
+  tt))) (λ hold. let ia =
+  inv a (inr ap_) in
+  let ea : a * ia ≡ 𝟙 =
+  mul-inv a (inr ap_) in
+  let ia0 : 𝟘 ≤ ia =
+  ≤_of_< _ _ (inv-pos a (inr ap_) ap_) in
+  let G =
+  a * (x + x) - rise in
+  let long : a - f ≤ x =
+  mul_cancel ℝ_algebra _ _ x nx (lin (hold & gain) (reify atom) unfold follows in
+  tt) in
+  let Gf : (a - f) * (a - f) ≤ G =
+  lin (capped long) (reify atom) unfold follows in
+  tt in
+  let G0 : 𝟘 ≤ G =
+  ≤_trans _ _ _ (square_nonneg ℝ_algebra (a - f)) Gf in
+  ≤_cases ℝ_algebra G (rat (4 // 1) * (a * a)) (λ low. let ρ =
+  sqrt G in
+  let ρ0 =
+  sqrt_nonneg G in
+  let ρρ : ρ * ρ ≡ G =
+  sqrt-mul-sqrt_of_nonneg G G0 in
+  let ρa : ρ ≤ a + a =
+  ≤_of_squares ℝ_algebra _ _ (lin a0 (reify atom) unfold follows in
+  tt) (lin (low & of_≡ ρρ) (reify atom) unfold follows in
+  tt) in
+  let ρx : ρ ≤ x =
+  ≤_of_squares ℝ_algebra _ _ x0 (lin (hold & of_≡ ρρ) (reify atom) unfold follows in
+  tt) in
+  let fρ : a - f ≤ ρ =
+  ≤_of_squares ℝ_algebra _ _ ρ0 (lin (Gf & of_≡ ρρ) (reify atom) unfold follows in
+  tt) in
+  each a (x + x - ρ - ρ) (ρ - a) 𝟘 ((a0, ≤_refl _, lin ρx (reify atom) unfold follows in
+  tt, lin ρ0 (reify atom) unfold follows in
+  tt, lin ρa (reify atom) unfold follows in
+  tt, ≤_refl _, refl, ring (reify atom) (unfold alike in
+  tt), to_≡ (lin (of_≡ ρρ) (reify atom) unfold follows in
+  tt)), ba, lin fρ (reify atom) unfold follows in
+  tt, ring (reify atom) (unfold alike in
+  tt))) (λ top. let e =
+  rise * ia in
+  let ae : a * e ≡ rise =
+  to_≡ (lin (multiple rise (of_≡ ea)) (reify atom) unfold follows in
+  tt) in
+  let e0 : 𝟘 ≤ e =
+  times_nonneg _ _ c0 ia0 in
+  let k =
+  ½ * (x + x - rat (4 // 1) * a - e) in
+  let na : a ≤ 𝟘 → ⊥ =
+  λ bad. not-lt_of_≤ _ _ bad ap_ in
+  let k0 : 𝟘 ≤ k =
+  mul_cancel ℝ_algebra _ _ a na (lin (top & of_≡ ae) (reify atom) unfold follows in
+  tt) in
+  each a (k + e) a k ((a0, ≤_refl _, lin (k0 & e0) (reify atom) unfold follows in
+  tt, lin a0 (reify atom) unfold follows in
+  tt, ≤_refl _, k0, refl, refl, to_≡ (lin (of_≡ ae) (reify atom) unfold follows in
+  tt)), ba, lin af (reify atom) unfold follows in
+  tt, ring (reify atom) (unfold alike in
+  tt))))) (λ none. let xz : x ≡ 𝟘 =
+  ≤_antisymm _ _ (le_of_not_lt _ _ none) x0 in
+  let flat : rise ≡ 𝟘 =
+  ≤_antisymm _ _ (lin (gain & multiple (x + f + f) (of_≡ xz)) (reify atom) unfold follows in
+  tt) c0 in
+  let bf : b ≤ f =
+  lin (of_≡ xz & straight) (reify atom) unfold follows in
+  tt in
+  let f0 : 𝟘 ≤ f =
+  elim (tie (lin (of_≡ flat) (reify atom) unfold follows in
+  tt)) [
+  | inl b0 ↦ ≤_trans _ _ _ b0 bf
+  | inr f0 ↦ f0] in
+  each f 𝟘 (neg f) 𝟘 ((f0, fa, ≤_refl _, lin fa (reify atom) unfold follows in
+  tt, lin af (reify atom) unfold follows in
+  tt, ≤_refl _, ring (reify atom) (unfold alike in
+  tt), ring (reify atom) (unfold alike in
+  tt), to_≡ (lin (of_≡ flat) (reify atom) unfold follows in
+  tt)), bf, ≤_refl _, to_≡ (lin (of_≡ xz) (reify atom) unfold follows in
+  tt)))
 mod _ (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) where abbrev c : ℝ c =
   w - ½ * f * f - (u - ½ * b * b) abbrev x : ℝ x =
   ½ * (t - f + b) slope0 : (neg t ≤ f - b)
@@ -13817,7 +14005,7 @@ mod _ (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) where abbrev 
   path.10 𝟘 t (≤_refl _) path.3 (≤_refl _) in
   (lin (l.0 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in
   tt, lin (l.1 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in
-  tt) gain : c ≤ x * (x + f + f) gain =
+  tt) pub gain : c ≤ x * (x + f + f) gain =
   let s =
   ½ * (t + f - b) in
   let s0 : 𝟘 ≤ s =
@@ -13837,7 +14025,7 @@ mod _ (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) where abbrev 
   lin (l.0 & of_≡ path.5) (reify atom) unfold follows in
   tt) in
   lin (one & two & of_≡ path.6 & of_≡ path.7) (reify atom) unfold follows in
-  tt loss : x * (b + b - x) ≤ c loss =
+  tt pub loss : x * (b + b - x) ≤ c loss =
   let s =
   ½ * (t - f + b) in
   let s0 : 𝟘 ≤ s =
@@ -13857,7 +14045,7 @@ mod _ (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) where abbrev 
   lin (l.1 & of_≡ path.5) (reify atom) unfold follows in
   tt) in
   lin (one & two & of_≡ path.6 & of_≡ path.7) (reify atom) unfold follows in
-  tt capped : a - f ≤ x → c ≤ a * (x + x) - (a - f) * (a - f) capped long =
+  tt pub capped : a - f ≤ x → c ≤ a * (x + x) - (a - f) * (a - f) capped long =
   let lims =
   path.9 𝟘 (≤_refl _) path.3 in
   let lime =
@@ -13905,134 +14093,13 @@ mod _ (d u b w f v a t : ℝ) (path : Motion d u b w f v a 𝟙 t) where abbrev 
   path.9 𝟘 (≤_refl _) path.3 in
   let lime =
   path.9 t path.3 (≤_refl _) in
-  let ba : b ≤ a =
-  lin (lims.1 & of_≡ path.4) (reify atom) unfold follows in
-  tt in
-  let fa : f ≤ a =
-  lin (lime.1 & of_≡ path.5) (reify atom) unfold follows in
-  tt in
-  let af : neg a ≤ f =
-  lin (lime.0 & of_≡ path.5) (reify atom) unfold follows in
-  tt in
-  let a0 : 𝟘 ≤ a =
-  ≤_of_< _ _ ap_ in
-  let x0 : 𝟘 ≤ x =
-  lin slope0.1 (reify atom) unfold follows in
-  tt in
-  let zero : a * 𝟘 ≡ 𝟘 =
-  ring (reify atom) (unfold alike in
-  tt) in
-  classical (𝟘 < x) X Y (λ xp. let i =
-  inv x (inr xp) in
-  let ei : x * i ≡ 𝟙 =
-  mul-inv x (inr xp) in
-  let i0 : 𝟘 ≤ i =
-  ≤_of_< _ _ (inv-pos x (inr xp) xp) in
-  let q =
-  c * i in
-  let xq : x * q ≡ c =
-  to_≡ (lin (multiple c (of_≡ ei)) (reify atom) unfold follows in
-  tt) in
-  let q0 : 𝟘 ≤ q =
-  times_nonneg _ _ c0 i0 in
-  let nx : x ≤ 𝟘 → ⊥ =
-  λ bad. not-lt_of_≤ _ _ bad xp in
-  ≤_cases ℝ_algebra (x * x + c) (a * (x + x)) (λ ramp. let small : x + q ≤ a + a =
-  mul_cancel ℝ_algebra _ _ x nx (lin (ramp & of_≡ xq) (reify atom) unfold follows in
-  tt) in
-  let up : q ≤ x + f + f =
-  mul_cancel ℝ_algebra _ _ x nx (lin (gain & of_≡ xq) (reify atom) unfold follows in
-  tt) in
-  let dn : b + b - x ≤ q =
-  mul_cancel ℝ_algebra _ _ x nx (lin (loss & of_≡ xq) (reify atom) unfold follows in
-  tt) in
-  each (½ * (x + q)) 𝟘 (½ * (x - q)) 𝟘 ((lin (x0 & q0) (reify atom) unfold follows in
-  tt, lin small (reify atom) unfold follows in
-  tt, ≤_refl _, lin (small & x0) (reify atom) unfold follows in
-  tt, lin (small & q0) (reify atom) unfold follows in
-  tt, ≤_refl _, ring (reify atom) (unfold alike in
-  tt), ring (reify atom) (unfold alike in
-  tt), to_≡ (lin (of_≡ xq) (reify atom) unfold follows in
-  tt)), lin dn (reify atom) unfold follows in
-  tt, lin up (reify atom) unfold follows in
-  tt, ring (reify atom) (unfold alike in
-  tt))) (λ hold. let ia =
-  inv a (inr ap_) in
-  let ea : a * ia ≡ 𝟙 =
-  mul-inv a (inr ap_) in
-  let ia0 : 𝟘 ≤ ia =
-  ≤_of_< _ _ (inv-pos a (inr ap_) ap_) in
-  let G =
-  a * (x + x) - c in
-  let long : a - f ≤ x =
-  mul_cancel ℝ_algebra _ _ x nx (lin (hold & gain) (reify atom) unfold follows in
-  tt) in
-  let Gf : (a - f) * (a - f) ≤ G =
-  lin (capped long) (reify atom) unfold follows in
-  tt in
-  let G0 : 𝟘 ≤ G =
-  ≤_trans _ _ _ (square_nonneg ℝ_algebra (a - f)) Gf in
-  ≤_cases ℝ_algebra G (rat (4 // 1) * (a * a)) (λ low. let ρ =
-  sqrt G in
-  let ρ0 =
-  sqrt_nonneg G in
-  let ρρ : ρ * ρ ≡ G =
-  sqrt-mul-sqrt_of_nonneg G G0 in
-  let ρa : ρ ≤ a + a =
-  ≤_of_squares ℝ_algebra _ _ (lin a0 (reify atom) unfold follows in
-  tt) (lin (low & of_≡ ρρ) (reify atom) unfold follows in
-  tt) in
-  let ρx : ρ ≤ x =
-  ≤_of_squares ℝ_algebra _ _ x0 (lin (hold & of_≡ ρρ) (reify atom) unfold follows in
-  tt) in
-  let fρ : a - f ≤ ρ =
-  ≤_of_squares ℝ_algebra _ _ ρ0 (lin (Gf & of_≡ ρρ) (reify atom) unfold follows in
-  tt) in
-  each a (x + x - ρ - ρ) (ρ - a) 𝟘 ((a0, ≤_refl _, lin ρx (reify atom) unfold follows in
-  tt, lin ρ0 (reify atom) unfold follows in
-  tt, lin ρa (reify atom) unfold follows in
-  tt, ≤_refl _, refl, ring (reify atom) (unfold alike in
-  tt), to_≡ (lin (of_≡ ρρ) (reify atom) unfold follows in
-  tt)), ba, lin fρ (reify atom) unfold follows in
-  tt, ring (reify atom) (unfold alike in
-  tt))) (λ top. let e =
-  c * ia in
-  let ae : a * e ≡ c =
-  to_≡ (lin (multiple c (of_≡ ea)) (reify atom) unfold follows in
-  tt) in
-  let e0 : 𝟘 ≤ e =
-  times_nonneg _ _ c0 ia0 in
-  let k =
-  ½ * (x + x - rat (4 // 1) * a - e) in
-  let na : a ≤ 𝟘 → ⊥ =
-  λ bad. not-lt_of_≤ _ _ bad ap_ in
-  let k0 : 𝟘 ≤ k =
-  mul_cancel ℝ_algebra _ _ a na (lin (top & of_≡ ae) (reify atom) unfold follows in
-  tt) in
-  each a (k + e) a k ((a0, ≤_refl _, lin (k0 & e0) (reify atom) unfold follows in
-  tt, lin a0 (reify atom) unfold follows in
-  tt, ≤_refl _, k0, refl, refl, to_≡ (lin (of_≡ ae) (reify atom) unfold follows in
-  tt)), ba, lin af (reify atom) unfold follows in
-  tt, ring (reify atom) (unfold alike in
-  tt))))) (λ none. let xz : x ≡ 𝟘 =
-  ≤_antisymm _ _ (le_of_not_lt _ _ none) x0 in
-  let flat : c ≡ 𝟘 =
-  ≤_antisymm _ _ (lin (gain & multiple (x + f + f) (of_≡ xz)) (reify atom) unfold follows in
-  tt) c0 in
-  let bf : b ≤ f =
-  lin (of_≡ xz & path.3) (reify atom) unfold follows in
-  tt in
-  let f0 : 𝟘 ≤ f =
-  elim (tie (lin (of_≡ flat) (reify atom) unfold follows in
-  tt)) [
-  | inl b0 ↦ ≤_trans _ _ _ b0 bf
-  | inr f0 ↦ f0] in
-  each f 𝟘 (neg f) 𝟘 ((f0, fa, ≤_refl _, lin fa (reify atom) unfold follows in
-  tt, lin af (reify atom) unfold follows in
-  tt, ≤_refl _, ring (reify atom) (unfold alike in
-  tt), ring (reify atom) (unfold alike in
-  tt), to_≡ (lin (of_≡ flat) (reify atom) unfold follows in
-  tt)), bf, ≤_refl _, to_≡ (lin (of_≡ xz) (reify atom) unfold follows in
+  rowed (u - ½ * b * b) (w - ½ * f * f) b f a x ap_ (lin (lims.1 & of_≡ path.4) (reify atom) unfold follows in
+  tt) (lin (lime.1 & of_≡ path.5) (reify atom) unfold follows in
+  tt) (lin (lime.0 & of_≡ path.5) (reify atom) unfold follows in
+  tt) (lin slope0.1 (reify atom) unfold follows in
+  tt) gain loss capped (lin path.3 (reify atom) unfold follows in
+  tt) c0 tie X Y (λ p h z k (L, bp, fz, et) . each p h z k (L, bp, fz, to_≡ (lin (of_≡ et) (reify atom) unfold
+  follows in
   tt)))
 
 == rattle/fast/lemmas/LeastTime/Profile.antt
@@ -23140,6 +23207,63 @@ Declines code =
   × (code ≢ 2)
   × (code ≢ 6)
 
+== rattle/fast/specs/Clear.antt
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Lemmas.LeastTime.Level use time
+from Rattle.fast.specs.One use Beyond-by, Level-of, Marks, mass, part, Side, Sinks, Up-to
+from Rattle.pairs.specs use Upto
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, ◌*◌, ◌+◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use Bool, false, true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+abbrev pub Turns-by : Ask → (turn : ℚ) → (x : ℝ) → Type 0
+Turns-by q turn x =
+  real (turn ⊠ turn) ≤ rat ((1 // 1) ⊞ part 46) * (x * x) + real (part 46 ⊠ mass q ⊞ part 850)
+abbrev pub Opening : Ask → Side → (y : ℚ) → Bool → (turn : ℚ) → (p z : ℝ) → Type 0
+Opening q σ y false turn p z =
+  (y ≡ Q.neg σ.f)
+  × (real σ.b ≤ p)
+  × ((Q.𝟘 ≼ σ.b)
+  ⊎ (Q.𝟘 ≼ σ.f))
+  × ((real σ.b ≤ 𝟘)
+  ⊎ ((real σ.b * real σ.b + real σ.l ≤ real σ.r)
+  ⊎ (real σ.f ≤ 𝟘)))
+  × Turns-by q turn p
+Opening q σ y true turn p z =
+  (Q.𝟘 ≺ σ.b)
+  × (𝟘 ≤ z)
+  × (Q.𝟘 ≼ y)
+  × (real σ.f * real σ.f + rat (part 20) * (z * z) ≤ z * z)
+  × Turns-by q turn z
+abbrev pub Opens-at : Ask → Side → Float → Bool → Float → Type 1
+Opens-at q σ y gap turn =
+  Upto 240 y
+  × Upto 240 turn
+  × (Q.𝟘 ≼ val turn)
+  × ((p : ℝ)
+  × (h : ℝ)
+  × (z : ℝ)
+  × (k : ℝ)
+  × Marks q σ (val y) gap p h z k
+  × Opening q σ (val y) gap (val turn) p z)
+abbrev pub Dips : Side → ℚ → Type 1
+Dips σ d =
+  Sinks σ 𝟘 (neg (real σ.f)) (Up-to 𝟘 false)
+  ⊎ Beyond-by σ d
+abbrev pub Lasting-at : Side → (all : ℚ) → Float → Type 1
+Lasting-at σ all z =
+  Upto 240 z
+  × (neg (real σ.a) ≤ real (val z))
+  × (real (val z) ≤ real σ.a)
+  × ((p h : ℝ) → Level-of σ p h (real (val z)) 𝟘 → real all ≤ time p h (real (val z)) 𝟘)
+
 == rattle/fast/specs/FixedTime/Contract.antt
 from Rattle.fast.specs.FixedTime.Rows use Row
 from Rattle.fast.specs.FixedTime.Solve use Far, Near, Never, solve-Reason
@@ -25044,14 +25168,16 @@ Cruising s v begin =
 abbrev pub covered : Side → ℚ → ℚ
 covered σ m =
   (2 // 1) ⊠ (m ⊠ m) ⊞ σ.a ⊠ σ.a ⊠ ((2 // 1) ⊠ m ⊞ σ.l ⊞ σ.r) ⊟ σ.l ⊠ σ.l ⊟ σ.r ⊠ σ.r
-abbrev pub Holding : level-Sums → level-View → Float → Type 0
-Holding s v begin =
+abbrev pub Holding : level-Sums → level-View → (begin short : Float) → Type 0
+Holding s v begin short =
   (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v → let σ =
   Side-of q v in
   (m : ℚ)
   × (σ.r ⊞ σ.a ⊠ σ.a ≼ m)
   × ((2 // 1) ⊠ m ⊟ σ.l ⊟ σ.r ⊞ (2 // 1) ⊠ (σ.a ⊠ σ.a) ≼ val begin ⊟ part 200)
-  × (covered σ m ≺ σ.a ⊠ σ.x)
+  × (covered σ m ⊞ σ.a ⊠ val short ≺ σ.a ⊠ σ.x)
+  × (σ.l ≼ σ.r → val begin ≼ (2 // 1) ⊠ m ⊟ σ.l ⊟ σ.r ⊞ (2 // 1) ⊠ (σ.a ⊠ σ.a) ⊞ part 42 ⊠ val begin ⊞ part 40
+  ⊠ val s.mass)
 abbrev pub speeds-of : Ask → ℚ
 speeds-of q =
   size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)
@@ -25753,6 +25879,7 @@ pub mod SpeedOnly
 
 == rattle/fast/specs/Lib.antt
 pub mod Clause
+pub mod Clear
 pub mod One
 pub mod Steps
 pub mod Goals
@@ -25762,9 +25889,10 @@ pub mod FixedTime
 pub mod SpeedOnly
 pub from Rattle.fast.specs.Clause use Answers, Answers-land, Answers-timely, Answers-unbeaten, Declines, Finite
   , Limit, places, table
-pub from Rattle.fast.specs.One use Accepted, back-row, Between, Clear-of, Enters, Exactly, Follows, Found,
-  Counted, Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened, Ordered, part, Passes, Seen,
-  Sees, Settles-turn, Side-of, Sound, Timed, Turns, Unmet
+pub from Rattle.fast.specs.Clear use Opens-at, Dips, Lasting-at
+pub from Rattle.fast.specs.One use Accepted, back-row, Beyond-by, Between, Clear-of, Enters, Exactly, Follows,
+  Found, Counted, Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened, Ordered, part, Passes,
+  Seen, Sees, Settles-turn, Side-of, Sound, Timed, Turns, Unmet, Waits-first
 pub from Rattle.fast.specs.Steps use Ahead, Allowed, An-eighth, At-most, Blurred, Both-at, Both-long, Bounded,
   Bounds, Brief, Carried, Counted-speed, Counting, Covers, Divided, Divides, Doubles, Ending, Ends, Enlarged,
   Falls, Far-from, Finite-at, Finite-gap, Finite-terms, First, Forward, Free-at, Gained, Halved, Held-at,
@@ -26677,6 +26805,12 @@ Turns q σ y1 lens x =
 abbrev pub Beyond : Side → Type 1
 Beyond σ =
   (y W : ℝ) → neg (real σ.f) ≤ y → y ≤ 𝟘 → At σ y W → Short W (real σ.x)
+abbrev pub Beyond-by : Side → ℚ → Type 1
+Beyond-by σ d =
+  (y W : ℝ) → neg (real σ.f) ≤ y → y ≤ 𝟘 → At σ y W → Short (W + real d) (real σ.x)
+abbrev pub Waits-first : Side → Type 0
+Waits-first σ =
+  Q.𝟘 ≺ σ.f
 abbrev pub Settles-turn : Ask → Side → (y1 : ℝ) → (lens : Bool) → ℚ → Type 1
 Settles-turn q σ y1 lens x =
   Turns q σ y1 lens x
