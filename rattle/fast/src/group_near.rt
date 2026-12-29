@@ -1018,21 +1018,34 @@ impl Comes for Near {
     }
 }
 
+/// The time as one number, if it is one that a group may take.
+#[inline(always)]
+#[total]
+fn alone(t: Pair) -> Option<f64>
+    ensures alone { (r : _) → result ≡ Some r → specs.Seconds r × (specs.exact t ≡ specs.val r) }
+{
+    if (t.low == 0.0) & (t.high >= 0.0) & (t.high <= 7000.0) { Some(t.high) } else { None }
+}
+
 impl<level l> Checks<l> for Near where l >= 1 {
     ghost holds = { specs.Asks-jerk };
     ghost says = { λ m. specs.jerked m };
 
     fn again(&self, time: f64, answer: &Move) -> Option<Move> {
         let mut q = *answer;
-        if fair(time) && (time <= 7000.0) && lands(&self.s, time, &mut q) { Some(q) } else { None }
+        if fair(time) && lands(&self.s, time, &mut q) { Some(q) } else { None }
     }
 
     fn shut(&self, from: Pair, to: Pair) -> bool {
-        (from.low == 0.0) && (to.low == 0.0) && shut(&self.s, from.high, to.high)
+        match (alone(from), alone(to)) {
+            (Some(from), Some(to)) => shut(&self.s, from, to),
+            _ => false,
+        }
     }
 
     fn opens(&self, from: Pair) -> Option<Pair> {
-        let until = opens(&self.s, &mut EMPTY, from.high, from.high, 7000.0);
-        if (from.low == 0.0) & (until > from.high) { Some(exactly(until)) } else { None }
+        let from = alone(from)?;
+        let until = opens(&self.s, &mut EMPTY, from, from, 7000.0);
+        if until > from { Some(exactly(until)) } else { None }
     }
 }
