@@ -1,10 +1,11 @@
 -- One joint without a jerk limit, with limits of its own for each direction. Where the limits are equal, this is PlainClause.antt.
 from Rattle.fast.specs.Clause use Counts, later, Limit
 from Rattle.fast.specs.PlainClause use larger, lasted, None, Words
-from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Ramps, plain_sided-Sided
+from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Ramps, plain_sided-Run, plain_sided-Shared, plain_sided-Sided, plain_sided-View
 from Rattle.pairs.specs use part, size
 from Rattle.position_jerk_general.specs.Contract use real
-from RattleFloats.Ieee use Float, inf
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, inf, of_bits
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, true, ◌≡◌
 from reals.Dedekind use ℝ
@@ -54,9 +55,9 @@ Sided-Asks start target limits q =
     × (q.w ≤ val limits.v_max) × Counts q.u (val limits.v_max) q.up
 
 -- The request seen from the other direction.
-abbrev pub turned : Bool → Sided-Ask → Sided-Ask
-turned false q = q
-turned true q = record { d = neg q.d; u = neg q.u; w = neg q.w; up = q.down; down = q.up; rise = q.fall; fall = q.rise }
+abbrev pub Sided-turned : Bool → Sided-Ask → Sided-Ask
+Sided-turned false q = q
+Sided-turned true q = record { d = neg q.d; u = neg q.u; w = neg q.w; up = q.down; down = q.up; rise = q.fall; fall = q.rise }
 
 abbrev pub fastest : Sided-Ask → ℚ
 fastest q = larger (size q.u) (size q.w)
@@ -181,3 +182,26 @@ Sided-Tested q whole =
       ((whole ≤ ramp - twice * speed)
        ⊎ ((start : ℚ) × ((start ≡ 𝟘) ⊎ (start ≡ ramp - twice * speed)) × (free start < past)
           × ((free whole < past) ⊎ ((free (Sided-knee q speed most ramp) < past) × (held whole < past)))))
+
+-- ---- What the parts of the test hold
+
+abbrev pub Sided-Run : Sided-Ask → Bool → plain_check-Ramps → plain_sided-Run → Type 0
+Sided-Run q down r x =
+    (x.peak ≡ Sided-reached q down r) × (x.end ≡ Sided-ended q down r) × (x.all ≡ lasted r) × (x.way ≡ Sided-covered q down r)
+
+abbrev pub Sided-Inside : Sided-Ask → ℚ → Type 0
+Sided-Inside q v = (neg ((nat 1 + part 51) * q.down) ≤ v) × (v ≤ (nat 1 + part 51) * q.up)
+
+abbrev pub Sided-View : Sided-Ask → plain_sided-View → Type 0
+Sided-View q v =
+    (v.d ≡ q.d) × (v.u ≡ q.u) × (v.w ≡ q.w) × (v.up ≡ q.up) × (v.rise ≡ q.rise) × (v.fall ≡ q.fall)
+    × (v.both ≡ both-rates q) × (v.area ≡ area q) × (v.top ≡ both-rates q * q.up) × (v.from ≡ both-rates q * q.u) × (v.to ≡ both-rates q * q.w)
+
+abbrev pub Sided-Shared : Sided-Ask → (speed place : ℚ) → plain_sided-Shared → Type 0
+Sided-Shared q speed place s =
+    let c = both-rates q in
+    (s.part ≡ nat 4 * (c * place)) × (s.turn ≡ nat 4 * q.rise * speed) × (s.square ≡ nat 4 * ((c * speed) * (c * speed)))
+
+-- The limit for the other direction: the given one, or `most` where that is 0.
+abbrev pub other-limit : (least most : Float) → Float
+other-limit least most = cond (F.eq least (of_bits binary64 0)) most (F.neg least)
