@@ -254,6 +254,12 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/plain_group_near.rt` | `unbeaten` | loop | 2 | the rounds left, and the joints left | at most 64 rounds of `n`; a joint shuts at most twice | at most two tests of a joint, in pairs of floats |
 | fast | `src/search.rt` | `unbeaten` | loop | 2 | the rounds left, and the joints left | at most 2048 rounds of `n`, one for each arrival in question; a joint shuts at most twice | at most three tests of a joint, in pairs of floats |
 | fast | `src/plain_near.rt` | `any` | loop | 2 | the range | 4, then 8 | one test, in floats |
+| fast | `src/plain_sided.rt` | `search` | loop | 3 | the range | 4, then 2, each with 8 inside | one motion with its check, in pairs of floats |
+| fast | `src/sided.rt` | `list` | loop | 6 | the range | 2, each with 2 and 4 inside, then 4 corners with up to 3 shares of at most 3 steps | one motion compared with the best, in floats |
+| fast | `src/counted.rt` | `after` | loop | 1 | the range | at most 10 | one compare |
+| fast | `src/counted.rt` | `clear` | loop | 1 | the range | at most 40 | one stretch, halved until the signs are sure, in pairs of floats |
+| fast | `src/sided_short.rt` | `crest` | loop | 1 | the range | 50 | one halving, in floats |
+| fast | `src/sided_level.rt` | `least` | loop | 2 | the range | 2, each with 5 inside | one `crossing`, in floats |
 | fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |
 | fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
 | fast | `src/search.rt` | `all_land` | loop | 1 | the range | `n`, or up to the first joint that does not land | one motion in a given time, with its check, in floats |

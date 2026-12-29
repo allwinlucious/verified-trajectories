@@ -1,0 +1,266 @@
+#![dialect(Rust)]
+
+//! Numbers in two floats that carry how far they are off, and the signs of polynomials in them.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{by, plus, size};
+
+/// A number that `high + low` misses by no more than `off`, or any number if `off` is not finite.
+#[derive(Copy, Clone, Drop)]
+pub struct Counted {
+    pub high: f64,
+    pub low: f64,
+    pub off: f64,
+}
+
+pub const NOTHING: Counted = Counted { high: 0.0, low: 0.0, off: f64::INFINITY };
+
+const MOST: f64 = 1e70;
+
+/// Whether nothing overflows with it.
+#[inline(always)]
+#[total]
+fn tame(x: &Counted) -> bool
+    ensures tame { result ≡ true → specs.Tame x.now }
+{
+    (x.high.abs() <= MOST) & (x.low.abs() <= MOST) & (x.off.abs() <= MOST)
+}
+
+#[inline(always)]
+#[total]
+pub fn float(a: f64) -> Counted
+    ensures same { specs.Same-number a result }
+{
+    Counted { high: a, low: 0.0, off: 0.0 }
+}
+
+#[inline(always)]
+#[total]
+pub fn pair(x: Pair) -> Counted
+    ensures same { specs.Same-pair x result }
+{
+    Counted { high: x.high, low: x.low, off: 0.0 }
+}
+
+#[inline(always)]
+#[total]
+pub fn minus<level l>(x: Counted) -> Counted
+    where l >= 1, logic l
+    ensures stands { specs.Turns-over x result }
+{
+    Counted { high: -x.high, low: -x.low, off: x.off }
+}
+
+#[inline(always)]
+#[total]
+pub fn sum<level l>(x: Counted, y: Counted) -> Counted
+    where l >= 1, logic l
+    ensures stands { specs.Sums-up x y result }
+{
+    if !(tame(&x) & tame(&y)) {
+        return NOTHING;
+    }
+    let s = two_sum(x.high, y.high);
+    let t = plus(x.low, y.low);
+    let low = plus(s.low, t);
+    let r = two_sum(s.high, low);
+    let lost = by(2.220446049250313e-16, plus(size(t), size(low)));
+    Counted { high: r.high, low: r.low, off: by(1.000000000000001, plus(plus(x.off.abs(), y.off.abs()), plus(lost, 1e-290))) }
+}
+
+#[inline(always)]
+#[total]
+pub fn less<level l>(x: Counted, y: Counted) -> Counted
+    where l >= 1, logic l
+    ensures stands { specs.Takes-off x y result }
+{
+    sum(x, minus(y))
+}
+
+#[inline(always)]
+#[total]
+pub fn times<level l>(x: Counted, y: Counted) -> Counted
+    where l >= 1, logic l
+    ensures stands { specs.Multiplies x y result }
+{
+    if !(tame(&x) & tame(&y)) {
+        return NOTHING;
+    }
+    let p = two_prod(x.high, y.high);
+    let (one, two) = (by(x.high, y.low), by(x.low, y.high));
+    let t = plus(one, two);
+    let low = plus(p.low, t);
+    let r = two_sum(p.high, low);
+    // What rounding loses, and the product of the low parts.
+    let lost = plus(by(2.220446049250313e-16, plus(plus(size(one), size(two)), plus(size(t), size(low)))), by(size(x.low), size(y.low)));
+    let (a, b) = (plus(plus(size(x.high), size(x.low)), x.off.abs()), plus(size(y.high), size(y.low)));
+    let off = plus(plus(by(a, y.off.abs()), by(b, x.off.abs())), plus(lost, 1e-290));
+    Counted { high: r.high, low: r.low, off: by(1.000000000000001, off) }
+}
+
+/// Whether the number is surely below 0.
+#[inline(always)]
+#[total]
+pub fn negative<level l>(x: Counted) -> bool
+    where l >= 1, logic l
+    ensures negative { result ≡ true → specs.Below-0 x }
+{
+    tame(&x) && x.high < -by(1.000000000000001, plus(plus(size(x.low), x.off.abs()), 1e-290))
+}
+
+/// c4 x⁴ + c3 x³ + c2 x² + c1 x + c0.
+#[derive(Copy, Clone, Drop)]
+pub struct Quartic {
+    pub c4: Counted,
+    pub c3: Counted,
+    pub c2: Counted,
+    pub c1: Counted,
+    pub c0: Counted,
+}
+
+/// c2 x² + c1 x + c0.
+#[derive(Copy, Clone, Drop)]
+pub struct Quadratic {
+    pub c2: Counted,
+    pub c1: Counted,
+    pub c0: Counted,
+}
+
+/// Whether a stretch between the two can be asked for.
+#[inline(always)]
+#[total]
+pub fn between(from: f64, to: f64) -> bool
+    ensures finite { result ≡ true → specs.IsFinite from × specs.IsFinite to }
+{
+    (from.abs() <= MOST) & (to.abs() <= MOST)
+}
+
+/// Whether the polynomial is surely below 0 from `from` to `to`: all its Bernstein coefficients are.
+#[total]
+pub fn quartic_under<level l>(q: &Quartic, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    ensures under { result ≡ true → specs.Quartic-under q.now from to }
+    ensures finite { result ≡ true → specs.IsFinite from × specs.IsFinite to }
+{
+    if !between(from, to) {
+        return false;
+    }
+    let (a, h) = (float(from), less(float(to), float(from)));
+    // First the coefficients of its value at from + s.
+    let c3 = sum(q.c3, times(a, q.c4));
+    let c2 = sum(q.c2, times(a, c3));
+    let c1 = sum(q.c1, times(a, c2));
+    let b0 = sum(q.c0, times(a, c1));
+    if !negative(b0) {
+        return false;
+    }
+    let d3 = sum(c3, times(a, q.c4));
+    let d2 = sum(c2, times(a, d3));
+    let b1 = sum(c1, times(a, d2));
+    let e3 = sum(d3, times(a, q.c4));
+    let b2 = sum(d2, times(a, e3));
+    let b3 = sum(e3, times(a, q.c4));
+    let h2 = times(h, h);
+    let (f1, f2, f3, f4) = (times(h, b1), times(h2, b2), times(times(h2, h), b3), times(times(h2, h2), q.c4));
+    let (four, thrice) = (times(float(4.0), b0), times(float(3.0), f1));
+    negative(sum(four, f1))
+        && negative(sum(sum(b0, f1), sum(f2, sum(f3, f4))))
+        && negative(sum(times(float(6.0), b0), sum(thrice, f2)))
+        && negative(sum(sum(four, thrice), sum(times(float(2.0), f2), f3)))
+}
+
+/// The same for a polynomial of degree 2.
+#[total]
+pub fn quadratic_under<level l>(q: &Quadratic, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    ensures under { result ≡ true → specs.Quadratic-under q.now from to }
+    ensures finite { result ≡ true → specs.IsFinite from × specs.IsFinite to }
+{
+    let rough = |x: f64| (q.c2.high * x + q.c1.high) * x + q.c0.high;
+    if !between(from, to) | !(rough(from) < 0.0) | !(rough(to) < 0.0) {
+        return false;
+    }
+    let (a, h) = (float(from), less(float(to), float(from)));
+    let c1 = sum(q.c1, times(a, q.c2));
+    let b0 = sum(q.c0, times(a, c1));
+    if !negative(b0) {
+        return false;
+    }
+    let f1 = times(h, sum(c1, times(a, q.c2)));
+    let all = sum(b0, f1);
+    negative(sum(b0, all)) && negative(sum(all, times(times(h, h), q.c2)))
+}
+
+/// What a number has to be for a case to count: none of these is below 0.
+#[derive(Copy, Clone, Drop)]
+pub struct Needs {
+    pub one: Quadratic,
+    pub two: Quadratic,
+    pub three: Quadratic,
+    pub four: Quadratic,
+}
+
+/// Whether one of the polynomials is surely below 0 all the way.
+#[total]
+fn covers<level l>(q: &Quartic, needs: &Needs, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    ensures clears { result ≡ true → specs.Clears q.now needs.now from to }
+    ensures finite { result ≡ true → specs.IsFinite to }
+{
+    if quadratic_under(&needs.one, from, to) {
+        return true;
+    }
+    if quadratic_under(&needs.two, from, to) {
+        return true;
+    }
+    if quadratic_under(&needs.three, from, to) {
+        return true;
+    }
+    if quadratic_under(&needs.four, from, to) {
+        return true;
+    }
+    quartic_under(q, from, to)
+}
+
+/// Whether, from `from` to `to`, `q` is surely below 0 wherever nothing in `needs` is. `cuts` is where it may help to cut.
+#[total]
+pub fn clear<level l>(q: &Quartic, needs: &Needs, cuts: &[f64], from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    ensures clears { result ≡ true → specs.Clears q.now needs.now from to }
+    ensures finite { result ≡ true → specs.IsFinite from × specs.IsFinite to }
+{
+    if !between(from, to) {
+        return false;
+    }
+    if from > to {
+        return true;
+    }
+    let mut at = from;
+    let mut some = false;
+    let mut next = after(cuts, at, to);
+    for _ in 0..40 {
+        if some & (at >= to) {
+            return true;
+        }
+        if covers(q, needs, at, next) {
+            at = next;
+            some = true;
+            next = after(cuts, at, to);
+        } else {
+            next = at + 0.5 * (next - at);
+        }
+    }
+    false
+}
+
+/// The first of the cuts past `at`, or `to`.
+#[total]
+fn after(cuts: &[f64], at: f64, to: f64) -> f64 {
+    let mut best = to;
+    for &x in cuts {
+        if (x > at) & (x < best) {
+            best = x;
+        }
+    }
+    best
+}
