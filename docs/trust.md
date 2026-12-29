@@ -318,13 +318,16 @@ A proof shows that the code meets a statement, not that the statement is the rig
   [`position_jerk_general`](../statements/position_jerk_general.txt)). No running time is proved.
 - **What `plan` promises rests on contracts that are not proved yet.** [`rattle/fast`](../rattle/fast/src/lib.rt) answers in floating point and checks each answer once. It plans one
   joint by position, and by velocity under a jerk limit, and up to 16 joints that arrive together as soon as they can, all by position and all with a jerk limit or all without. No other planner
-  runs behind it: where it finds no answer, the call is refused. The functions that call it have the contracts of the calls themselves, whose goals are open: `jerk`, `plain` and `velocity` of
+  runs behind it: where it finds no answer, the call is refused. For one joint it is proved what such a refusal says (`Unfound` of
+  [`motion`](../statements/motion.txt)): `InvalidInput` if and only if the request breaks a rule. `TrajectoryDuration` and `LimitRange` do not say there that no motion exists; how rarely one is missed is
+  tested ([`check_late_replans.py`](../tests/checks/check_late_replans.py)). For groups the contract still says that none exists. The functions that call it have the contracts of the calls themselves, whose goals are open: `jerk`, `plain` and `velocity` of
   [`checked.rt`](../rattle/motion/src/checked.rt), and `plan` of [`quick.rt`](../rattle/group_motion/src/quick.rt) with `smooth` and `turned`, which write its answers. All
   other goals of `motion`, `group_motion` and the crates above them are proved from these. `bazel run //fast:fast.dev`, `//motion:motion.dev` and
   `//group_motion:group_motion.dev` name the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses the crates.
-  For one joint by position with finite limits the contract says what the planner promises: its end is within the table, and no motion that ends within three quarters of those errors is
-  shorter by more than the tolerance on the time (`Right` and `Plain-Right`). By velocity under a jerk limit, with a missing limit and for groups it still describes the answers of the
-  exact solvers. The planner does not give those to the last digit, so these goals cannot be closed before they are restated, and nothing is proved there.
+  For one joint with finite limits the contract says what the planner promises: its end is within the table, and no motion that ends within three quarters of those errors is
+  shorter by more than the tolerance on the time (`Right` and `Plain-Right`). It does not cover numbers below 1e-60, which the planner takes for 0, a limit that stands in for a missing or a far higher
+  one, and tiny motions that are planned in finer units. With a missing limit and for groups the contract still describes the answers of the exact solvers, which this planner does not
+  give to the last digit. These goals cannot be closed before the contracts are restated, and nothing is proved there.
   [The exact model](../tests/random/stress_library.py) tests the answers. Joints from rest to rest under a jerk limit, on a line, with limits per direction, of mixed kinds, more than 16, and with a minimum duration or whole
   cycles are still planned by the exact solvers, and so are a way back and a stop.
 - **That a loop which plans in every cycle arrives is a theorem beside the contracts.** No contract of `replan` says it. `arrives` proves it from
