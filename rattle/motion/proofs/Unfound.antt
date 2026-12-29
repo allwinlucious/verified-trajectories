@@ -1,0 +1,97 @@
+-- Where the planner in floating point found nothing, the error says whether the request keeps the rules.
+from RattleGenerated.Prelude use ThisTarget
+mod Unfound ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, eqb, Err, false, None, Option, Some, true, ℕ, ◌&&◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌||◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.crate.needs use checked-refusal-returns-goal
+from Rattle.motion.crate.proofs.Chosen use broken-of
+from Rattle.motion.specs use extended, extended-at, infinity, served, special, zero?
+from Rattle.motion.specs.Raise use Endless, Searched, Unfound as Unanswered
+from Rattle.motion.specs.Reason use Checked, Holds, HoldsAt, HoldsEven, HoldsFor, HoldsSided, Placed
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.types use
+    AccelerationLimit, input-Control, input-Input, InvalidInput, JerkLimit, LimitRange, Position, reason-Reason, reason-Rule, SpeedLimit, TrajectoryDuration, Velocity
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌
+
+evenly : (i : input-Input) → sided i ≡ false → (s : reason-Rule) → Holds i s ≡ HoldsEven i s
+evenly i even s = λ n. cond (even n) (HoldsSided i.control i s) (HoldsEven i s)
+
+infinite : (l : ℕ) → l ≡ infinity → special l ≡ true
+infinite l is = subst (λ n. special n ≡ true) (sym is) refl
+
+-- With limits that are all served and an infinite one the request is `extended`.
+extends : (i : input-Input) → ((s : reason-Rule) → HoldsEven i s) → Endless i → extended i ≡ true
+extends i all free = of i.control refl free
+  where
+    v : ℕ
+    v = to_bits i.limits.v_max
+    a : ℕ
+    a = to_bits i.limits.a_max
+    j : ℕ
+    j = to_bits i.limits.j_max
+    of-a : (b : Bool) → HoldsFor b i AccelerationLimit → served a ≡ true
+    of-a true h = h
+    of-a false h = h
+    of-j : (b : Bool) → HoldsFor b i JerkLimit → served j ≡ true
+    of-j true h = h
+    of-j false h = h
+    of-v : (b : Bool) → HoldsFor b i SpeedLimit → Placed i.control (served v ≡ true)
+    of-v true h = h
+    of-v false h = h
+    placed : (x y z p q r : Bool) → (x ≡ true) ⊎ (y ≡ true) → p ≡ true → q ≡ true → r ≡ true → ((x || (y || z)) && (p && (q && r))) ≡ true
+    placed x y z p q r = grind_qf
+    turned : (y z q r : Bool) → y ≡ true → q ≡ true → r ≡ true → ((y || z) && (q && r)) ≡ true
+    turned y z q r = grind_qf
+    differs : Velocity ≡ Position → ⊥
+    differs h = grind_qf
+    of : (c : input-Control) → i.control ≡ c → Endless i → extended i ≡ true
+    of Position is h =
+        subst (λ c. extended-at c v a j ≡ true) (sym is)
+          (placed (special v) (special a) (zero? j) (served v) (served a) (served j)
+            (elim h [ inl x ↦ inl (infinite v x.1) | inr x ↦ inr (infinite a x) ])
+            (subst (λ c. Placed c (served v ≡ true)) is (of-v (extended i) (all SpeedLimit)))
+            (of-a (extended i) (all AccelerationLimit)) (of-j (extended i) (all JerkLimit)))
+    of Velocity is (inl x) = absurd (differs (sym is ∙ x.0))
+    of Velocity is (inr x) =
+        subst (λ c. extended-at c v a j ≡ true) (sym is)
+          (turned (special a) (zero? j) (served a) (served j) (infinite a x)
+            (of-a (extended i) (all AccelerationLimit)) (of-j (extended i) (all JerkLimit)))
+
+abbrev has : Option reason-Reason → Bool
+has (Some _) = true
+has None = false
+
+broken : (o : Option reason-Reason) (i : input-Input) → Checked i o → has o ≡ true → sided i ≡ false → ¬ ((s : reason-Rule) → HoldsEven i s)
+broken (Some r) i h some even all = broken-of i r h (λ s. transport (sym (evenly i even s)) (all s))
+broken None i h some even all = false≢true some
+
+kept : (o : Option reason-Reason) (i : input-Input) → Checked i o → has o ≡ false → sided i ≡ false → (s : reason-Rule) → HoldsEven i s
+kept (Some r) i h none even s = absurd (false≢true (sym none))
+kept None i h none even s = transport (evenly i even s) (h s)
+
+pub checked-refusal-returns {𝓁} : checked-refusal-returns-goal {𝓁}
+checked-refusal-returns k =
+    let i = k.args.input.now in
+    let even = k.requires.even in
+    let known = k.check.ensures.checked in
+    let some-is : k.is_some.result ≡ has k.check.result = k.is_some.ensures.value ∙ same k.check.result in
+    elim k.if-is_some.branch [
+      | inl x ↦
+        subst (λ e. Unanswered i (Err e)) (sym x.value-is)
+          (record { lower = (k.requires.searched, broken k.check.result i known (sym some-is ∙ x.if-is_some.is) even) })
+      | inr x ↦
+        let all = kept k.check.result i known (sym some-is ∙ x.if-is_some.is) even in
+        elim x.if-free.branch [
+          | inl y ↦
+            subst (λ e. Unanswered i (Err e)) (sym (x.value-is ∙ y.value-is))
+              (record { lower = (k.requires.searched, extends i all (k.requires.endless y.if-free.is), all) })
+          | inr y ↦ subst (λ e. Unanswered i (Err e)) (sym (x.value-is ∙ y.value-is)) (record { lower = (k.requires.searched, all) })
+        ]
+    ]
+  where
+    same : (o : Option reason-Reason) → elim o [ Some _ ↦ true | None ↦ false ] ≡ has o
+    same (Some _) = refl
+    same None = refl

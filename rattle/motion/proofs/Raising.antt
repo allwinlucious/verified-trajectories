@@ -13,7 +13,7 @@ from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
 from Rattle.motion.specs.Lemmas.Kinds use same-extended, same-frozen
 from Rattle.motion.specs.Lemmas.Raise use Hairs, Like, a-even, v-even, hairs-any, like-of, loose, pulls, runs, still-limited
 from Rattle.motion.specs.Sides use Within-sides, sided
-from Rattle.motion.specs.Raise use Contained, Hair, One, Planned-even as Planned, Safe, Safe-even, lift, lift-speed, lifted, limit-word, up-to
+from Rattle.motion.specs.Raise use Contained, Hair, One, Planned-even as Planned, Solved, Turned, Unfound, Safe, Safe-even, lift, lift-speed, lifted, limit-word, up-to
 from Rattle.motion.specs.Replan use aims-at
 from Rattle.motion.specs.Lemmas.Aims use one-aims
 from Rattle.motion.crate.proofs.Kept use Near-limits, opened, within-size
@@ -26,7 +26,7 @@ from Rattle.motion.types use
     AccelerationLimit, JerkLimit, SpeedLimit, TargetPastSpeed, TargetVelocity
 from Rattle.motion.crate.proofs.Finish use wider, wider-accelerates, wider-speeds
 from Rattle.motion.crate.proofs.Plain use Fit
-from Rattle.motion.crate.proofs.Refusals use Says, Tells, ok-not, refused-iff, says, small, turned
+from Rattle.motion.crate.proofs.Refusals use Says, Tells, long-not, ok-not, refused-iff, says, small, turned
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from native.Rat use total
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -36,25 +36,45 @@ from std.Path use ap, refl, subst, sym, ◌∙◌
 
 -- ---- What an answer says of the rules
 
+solved : (i : input-Input) (tr : sample-Trajectory) → One i (Ok tr) → Solved i (Ok tr)
+solved i tr (inl h) = inl h
+solved i tr (inr (inl h)) = inr h
+solved i tr (inr (inr h)) = absurd h.lower
+
 -- One solve with an infinite or a zero limit, and one without.
-at-open : (i : input-Input) (r : Result sample-Trajectory input-Error) → extended i ≡ true → One i r → PlannedFor true i r
+at-open : (i : input-Input) (r : Result sample-Trajectory input-Error) → extended i ≡ true → Solved i r → PlannedFor true i r
 at-open i r e (inl planned) = subst (λ b. PlannedFor b i r) e planned
 at-open i (Ok tr) e (inr found) = absurd (false≢true (sym found.2 ∙ e))
 at-open i (Err x) e (inr found) = absurd found.lower
 
-at-usual : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → extended i ≡ false → One i r → Says i.control (unlimited i) i r
+-- Where nothing was found, the error says itself whether the rules are kept.
+unfound-tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Unfound i r → Tells (Holds i) r
+unfound-tells i (Ok tr) h = absurd h.lower
+unfound-tells i (Err InvalidInput) h = (λ _. h.lower.1, λ _. refl)
+unfound-tells i (Err TrajectoryDuration) h = (λ e. absurd (long-not _ refl e), λ n. absurd (n h.lower.1))
+unfound-tells i (Err LimitRange) h = (λ e. absurd (range-not e), λ n. absurd (n h.lower.2))
+  where
+    range-not : ◌≡◌ {A = Result sample-Trajectory input-Error} (Err LimitRange) (Err InvalidInput) → ⊥
+    range-not e = grind_qf
+unfound-tells i (Err NoMotion) h = absurd h.lower
+unfound-tells i (Err Unbounded) h = absurd h.lower
+
+at-usual : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → extended i ≡ false → Solved i r → Says i.control (unlimited i) i r
 at-usual i r fit e (inl planned) = says i.control (unlimited i) i r fit (subst (λ b. PlannedFor b i r) e planned)
 at-usual i (Ok tr) fit e (inr found) =
     subst (λ u. Says i.control u i (Ok tr)) (sym found.1) (subst (λ c. Says c false i (Ok tr)) (sym found.0) (turned i tr found))
 at-usual i (Err x) fit e (inr found) = absurd found.lower
 
-tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → One i r → Tells (Holds i) r
-tells i r fit h = elim (which (extended i)) [
+found-tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Solved i r → Tells (Holds i) r
+found-tells i r fit h = elim (which (extended i)) [
     | inl e ↦ opened-tells i r fit e (at-open i r e h)
-    | inr e ↦
-      usual-tells i r e (refused-iff i.control (unlimited i) i r
-        (at-usual i r fit e h))
+    | inr e ↦ usual-tells i r e (refused-iff i.control (unlimited i) i r (at-usual i r fit e h))
   ]
+
+tells : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → One i r → Tells (Holds i) r
+tells i r fit (inr (inr none')) = unfound-tells i r none'
+tells i r fit (inl h) = found-tells i r fit (inl h)
+tells i r fit (inr (inl h)) = found-tells i r fit (inr h)
 
 pub saves-valid : (r : Result sample-Trajectory input-Error) (tr : sample-Trajectory) → Rattle.motion.specs.Raise.Saves r tr → r ≢ Err InvalidInput
 saves-valid r tr saves is = subst (λ x. Rattle.motion.specs.Raise.Saves x tr) is saves
@@ -65,7 +85,7 @@ plan-tells i r fit (inl kept) = tells i r fit kept
 plan-tells i (Ok tr) fit (inr h) =
     let slow = h.1.0 in
     ((λ e. absurd (ok-not tr InvalidInput e)),
-     (λ no'. absurd (saves-valid slow tr h.1.2.4 ((tells i slow fit h.1.1).1 no'))))
+     (λ no'. absurd (saves-valid slow tr h.1.2.4 ((found-tells i slow fit h.1.1).1 no'))))
 plan-tells i (Err e) fit (inr h) = absurd h.lower
 
 wider-jerks : (tr : sample-Trajectory) (J J' : ℚ) → J ≼ J' → Jerks tr J → Jerks tr J'
@@ -89,7 +109,7 @@ limit-served : (l : ℕ) → Limit l → served l ≡ true
 limit-served l h = or-true (special l) (usual l) (limit-usual l h)
 
 -- An answer under limits that are usual keeps every rule, but for the refusal.
-rules-of : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → extended i ≡ false → One i r → r ≢ Err InvalidInput
+rules-of : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → extended i ≡ false → Solved i r → r ≢ Err InvalidInput
     → (s : reason-Rule) → HoldsAt i.control (unlimited i) i s
 rules-of i r fit e planned valid = of r (at-usual i r fit e planned) valid
   where
@@ -105,10 +125,10 @@ rules-of i r fit e planned valid = of r (at-usual i r fit e planned) valid
 at-place : (i : input-Input) (P : Type 0) → i.control ≡ Position → Placed i.control P → P
 at-place i P is h = subst (λ c. Placed c P) is h
 
-finite-target : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → One i r → r ≢ Err InvalidInput → Finite (to_bits i.target.v)
+finite-target : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Solved i r → r ≢ Err InvalidInput → Finite (to_bits i.target.v)
 finite-target i r fit planned valid = elim (either (to_bits i.target.v)) [
     | inl fin ↦ fin
-    | inr no' ↦ absurd (valid ((tells i r fit planned).1 (λ all. no' (of (extended i) (all TargetVelocity)))))
+    | inr no' ↦ absurd (valid ((found-tells i r fit planned).1 (λ all. no' (of (extended i) (all TargetVelocity)))))
   ]
   where
     either : (x : ℕ) → Finite x ⊎ (¬ (Finite x))
@@ -117,7 +137,7 @@ finite-target i r fit planned valid = elim (either (to_bits i.target.v)) [
     of true h = h
     of false h = h
 
-pub ruled : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → One i r → r ≢ Err InvalidInput → Ruled i
+pub ruled : (i : input-Input) (r : Result sample-Trajectory input-Error) → Fit i → Solved i r → r ≢ Err InvalidInput → Ruled i
 ruled i r fit planned valid = elim (which (extended i)) [
     | inr e ↦
       let rules = rules-of i r fit e planned valid in
@@ -183,9 +203,9 @@ close i tr fit rules scale keeps start =
 -- Under any limits, but a zero one.
 near-any : (i : input-Input) (tr : sample-Trajectory) → Fit i → frozen i ≡ false → Contained i → One i (Ok tr) → Kept-direct i (Ok tr) → Near-limits i tr
 near-any i tr fit some start planned kept = elim (which (extended i)) [
-    | inl e ↦ (opened i tr fit e (at-open i (Ok tr) e planned)).2 (some, start)
+    | inl e ↦ (opened i tr fit e (at-open i (Ok tr) e (solved i tr planned))).2 (some, start)
     | inr e ↦
-      close i tr fit (rules-of i (Ok tr) fit e planned (λ is. ok-not tr InvalidInput is)) kept.0.0
+      close i tr fit (rules-of i (Ok tr) fit e (solved i tr planned) (λ is. ok-not tr InvalidInput is)) kept.0.0
         (subst (λ b. KeepsFor b i tr) e kept.1) start
   ]
 
@@ -200,7 +220,7 @@ even-safe i tr even a s = (a, subst (λ b. cond b (Within-sides i tr) (Safe-even
 pub plain-safe : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Fit i → One i r → Kept-direct i r → Safe i r
 plain-safe i (Err e) even fit planned h = tt
 plain-safe i (Ok tr) even fit planned h =
-    let r = ruled i (Ok tr) fit planned (λ is. ok-not tr InvalidInput is) in
+    let r = ruled i (Ok tr) fit (solved i tr planned) (λ is. ok-not tr InvalidInput is) in
     let A0 = served-low _ (small _ fit.7) r.0 in
     even-safe i tr even (loose i tr even h.0) (inl (h.1, h.0.3), (held-word i.control i tr (one-aims i tr planned), aim r (which (frozen i))),
      (λ some start.
@@ -215,7 +235,7 @@ plain-safe i (Ok tr) even fit planned h =
     aim r (inl e) = subst Goal (sym e) (λ is. elim (which (extended i)) [
         | inl x ↦ (subst (λ b. KeepsFor b i tr) x h.1).0.1 is
         | inr x ↦
-          let w = at-place i _ is (rules-of i (Ok tr) fit x planned (λ no'. ok-not tr InvalidInput no') TargetPastSpeed) in
+          let w = at-place i _ is (rules-of i (Ok tr) fit x (solved i tr planned) (λ no'. ok-not tr InvalidInput no') TargetPastSpeed) in
           let V0 = served-low _ (small _ fit.6) (r.2 is) in
           wider _ _ _ (w.0, w.1) (lin V0 (reify atom) unfold follows in tt)
       ])

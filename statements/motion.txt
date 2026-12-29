@@ -56,7 +56,7 @@ use crate::sample::Trajectory;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
-ghost { from Rattle.motion.specs.Raise use Planned-even as Planned_even };
+ghost { from Rattle.motion.specs.Raise use Endless, Planned-even as Planned_even, Searched, Unfound };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from Rattle.motion.types use Position, Velocity };
 const ONE: u64 =
@@ -90,6 +90,7 @@ const ONE: u64 =
     { (input.now.control ≡ Position)
   × (to_bits input.now.limits.j_max ≡ specs.infinity)
   × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
+  requires bounded { specs.extended input.now ≡ true → to_bits input.now.limits.a_max ≢ specs.infinity }
   requires even { sided_as input.now ≡ false }
   ensures planned { Planned_even input.now result }
 #[total] pub(crate) fn velocity<level l>(input: &Input) -> Result<Trajectory, Error>
@@ -1210,6 +1211,7 @@ pub mod Axes
 pub mod Jerk
 pub mod Rate
 pub mod Reason
+pub mod Rules
 pub mod Times
 pub mod Stop
 pub mod Swept
@@ -2913,7 +2915,7 @@ Settled tr t =
 == rattle/motion/specs/Raise.antt
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, leb, true, ℕ, ⊤,
-  ◌%◌, ◌+◌, ◌-◌, ◌&&◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
+  ◌%◌, ◌+◌, ◌-◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌||◌
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Clause use table
@@ -2925,10 +2927,11 @@ from Rattle.motion.specs use value, Within, Size, Scale, Accelerates, Speeds, Je
   , Wellformed, Timely, KeepsFor, Planned as Direct, Unless-infinite, infinity, extended, frozen, a-limit,
   v-limit, j-limit, a-start, v-start, length-of, over, change, a-target, Finite, flag, Holds, Limit, Relaxed,
   VelocityJerkAsked
+from Rattle.motion.specs.Rules use HoldsEven
 from Rattle.motion.specs.Sides use Sided, Within-sides, a-room, sided, v-room
 from Rattle.position_jerk_general.specs use Turns
-from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, TrajectoryDuration,
-  sample-Trajectory
+from Rattle.motion.types use input-Control, Position, Velocity, input-Input, input-Error, InvalidInput,
+  LimitRange, TrajectoryDuration, reason-Rule, sample-Trajectory
 from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
 from std.Bool use cond, not
 abbrev pub turn-ask : input-Input → ℕ → Plain-Ask
@@ -2965,9 +2968,36 @@ Turned i (Ok tr) =
   ))
 Turned i (Err e) =
   Lift ⊥
+abbrev pub Searched : input-Input → Type 0
+Searched i =
+  ((i.control ≡ Position)
+  ⊎ (eqb (to_bits i.limits.j_max) infinity ≡ false))
+  × (extended i ≡ true → frozen i ≡ false)
+  × (to_bits i.limits.j_max ≡ infinity → extended i ≡ true → to_bits i.limits.a_max ≢ infinity)
+abbrev pub Endless : input-Input → Type 0
+Endless i =
+  ((i.control ≡ Position)
+  × (to_bits i.limits.v_max ≡ infinity))
+  ⊎ (to_bits i.limits.a_max ≡ infinity)
+abbrev pub Unfound : input-Input → Result sample-Trajectory input-Error → Type 1
+Unfound i (Err InvalidInput) =
+  Lift (Searched i
+  × (¬ ((s : reason-Rule) → HoldsEven i s)))
+Unfound i (Err TrajectoryDuration) =
+  Lift (Searched i
+  × ((s : reason-Rule) → HoldsEven i s))
+Unfound i (Err LimitRange) =
+  Lift (Searched i
+  × (extended i ≡ true)
+  × ((s : reason-Rule) → HoldsEven i s))
+Unfound i _ =
+  Lift ⊥
+abbrev pub Solved : input-Input → Result sample-Trajectory input-Error → Type 1
+Solved i r =
+  ◌⊎◌ { 1, 1 } (Direct i r) (Turned i r)
 abbrev pub One : input-Input → Result sample-Trajectory input-Error → Type 1
 One i r =
-  ◌⊎◌ { 1, 1 } (Direct i r) (Turned i r)
+  ◌⊎◌ { 1, 1 } (Direct i r) (◌⊎◌ { 1, 1 } (Turned i r) (Unfound i r))
 abbrev pub CAP : ℕ
 CAP =
   1024
@@ -3050,7 +3080,7 @@ abbrev pub Raised : input-Input → Result sample-Trajectory input-Error → Typ
 Raised i (Ok tr) =
   Under-way i
   × ((slow : Result sample-Trajectory input-Error)
-  × One i slow
+  × Solved i slow
   × ((k : ℕ)
   × (1 ≤ k)
   × (k ≤ CAP)
@@ -3159,6 +3189,8 @@ from Rattle.position_jerk_general.specs use Turns
 from native.List use get_elem?
 from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, ◌<◌ as ◌≺◌
 from std.Bool use cond
+pub from Rattle.motion.specs.Rules use Applies, Escapes, HoldsAt, HoldsEven, HoldsFor, HoldsOpen, Jerking,
+  Jumping, Keeping, Moderate, Placed, Raised, Settles, SettlesAt, Unfrozen, unlimited
 abbrev pub number : reason-Rule → ℕ
 number Control =
   1
@@ -3200,130 +3232,6 @@ number NoStop =
   19
 number TargetUnreachable =
   20
-abbrev pub unlimited : input-Input → Bool
-unlimited i =
-  eqb (to_bits i.limits.j_max) infinity
-abbrev pub Placed : input-Control → Type 0 → Type 0
-Placed c P =
-  elim c [Position ↦ P
-  | Velocity ↦ ⊤]
-abbrev pub Jerking : Bool → Type 0 → Type 0
-Jerking u P =
-  cond u ⊤ P
-abbrev pub Jumping : Bool → Type 0 → Type 0
-Jumping u P =
-  cond u P ⊤
-abbrev pub Applies : Bool → input-Input → ℕ → Type 0
-Applies u i r =
-  cond u (Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) r) ((cap : ℕ)
-  × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
-  × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r
-  )
-abbrev pub Raised : input-Input → ℕ → Type 0
-Raised i r =
-  i.control ≡ Position → Jerking (unlimited i) (Limit (to_bits i.limits.j_max)) → Applies (unlimited i) i r
-abbrev pub Moderate : ℕ → Type 0
-Moderate x =
-  value (x % 9223372036854775808) ≺ 1000000000 // 1
-abbrev pub Keeping : input-Input → Type 0
-Keeping i =
-  Moderate (to_bits i.current.v)
-  × Close (to_bits i.current.v) (to_bits i.limits.v_max)
-abbrev pub SettlesAt : Bool → input-Input → ℚ → ℚ → Type 0
-SettlesAt u i s b =
-  (r : ℕ)
-  × Applies u i r
-  × Limit r
-  × Turns s b (value r) (value (to_bits i.limits.j_max))
-abbrev pub Settles : input-Input → ℚ → ℚ → Type 0
-Settles i s b =
-  SettlesAt (unlimited i) i s b
-abbrev pub HoldsAt : input-Control → Bool → input-Input → reason-Rule → Type 0
-HoldsAt c u i Control =
-  ⊤
-HoldsAt c u i Line =
-  ⊤
-HoldsAt c u i Joints =
-  ⊤
-HoldsAt c u i SpeedLimit =
-  Placed c (Limit (to_bits i.limits.v_max))
-HoldsAt c u i AccelerationLimit =
-  Limit (to_bits i.limits.a_max)
-HoldsAt c u i JerkLimit =
-  Jerking u (Limit (to_bits i.limits.j_max))
-HoldsAt c u i CurrentPosition =
-  Finite (to_bits i.current.p)
-HoldsAt c u i CurrentVelocity =
-  Finite (to_bits i.current.v)
-HoldsAt c u i CurrentAcceleration =
-  Jerking u (Finite (to_bits i.current.a))
-HoldsAt c u i TargetPosition =
-  Placed c (Finite (to_bits i.target.p))
-HoldsAt c u i TargetVelocity =
-  Finite (to_bits i.target.v)
-HoldsAt c u i TargetAcceleration =
-  Finite (to_bits i.target.a)
-HoldsAt c u i Distance =
-  ⊤
-HoldsAt c u i TargetNotHeld =
-  Jumping u (Zero (to_bits i.target.a))
-HoldsAt c u i TargetPastSpeed =
-  Placed c (Within (to_bits i.target.v) (to_bits i.limits.v_max))
-HoldsAt c u i TargetPastAcceleration =
-  Jerking u (Within (to_bits i.target.a) (to_bits i.limits.a_max))
-HoldsAt c u i CurrentPastSpeed =
-  Placed c (Keeping i)
-HoldsAt c u i CurrentPastAcceleration =
-  Jerking u ((r : ℕ)
-  × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) r
-  × Limit r
-  × Within (to_bits i.current.a) r)
-HoldsAt c u i NoStop =
-  Placed c (Jerking u (SettlesAt u i (value (to_bits i.current.v)) (value (to_bits i.current.a))))
-HoldsAt c u i TargetUnreachable =
-  Placed c (Jerking u (SettlesAt u i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a)))))
-abbrev pub Unfrozen : input-Input → Type 0 → Type 0
-Unfrozen i P =
-  cond (frozen i) ⊤ P
-abbrev pub Escapes : input-Input → ℚ → ℚ → Type 0
-Escapes i s b =
-  (r : ℕ)
-  × Speeding i r
-  × Unless-infinite r (Turns s b (value r) (value (to_bits i.limits.j_max)))
-abbrev pub HoldsOpen : input-Control → Bool → input-Input → reason-Rule → Type 0
-HoldsOpen c u i TargetPastSpeed =
-  Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.target.v) (to_bits
-  i.limits.v_max))))
-HoldsOpen c u i TargetPastAcceleration =
-  Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Within (to_bits i.target.a) (to_bits
-  i.limits.a_max))))
-HoldsOpen c u i CurrentPastSpeed =
-  Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Close (to_bits i.current.v) (to_bits
-  i.limits.v_max))))
-HoldsOpen c u i CurrentPastAcceleration =
-  Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Close (to_bits i.current.a) (to_bits
-  i.limits.a_max))))
-HoldsOpen c u i NoStop =
-  Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.current.v)) (value (to_bits i.current.a)))))
-HoldsOpen c u i TargetUnreachable =
-  Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a))))
-  ))
-HoldsOpen c u i s =
-  HoldsAt c u i s
-abbrev pub HoldsFor : Bool → input-Input → reason-Rule → Type 0
-HoldsFor e i SpeedLimit =
-  Placed i.control (served (to_bits i.limits.v_max) ≡ true)
-HoldsFor e i AccelerationLimit =
-  served (to_bits i.limits.a_max) ≡ true
-HoldsFor e i JerkLimit =
-  served (to_bits i.limits.j_max) ≡ true
-HoldsFor true i s =
-  HoldsOpen i.control (unlimited i) i s
-HoldsFor false i s =
-  HoldsAt i.control (unlimited i) i s
-abbrev pub HoldsEven : input-Input → reason-Rule → Type 0
-HoldsEven i =
-  HoldsFor (extended i) i
 abbrev pub HoldsSided : input-Control → input-Input → reason-Rule → Type 0
 HoldsSided c i SpeedLimit =
   Placed c (Limit (to_bits i.limits.v_max)
@@ -3653,6 +3561,143 @@ Clear x off =
   × (val off < abs (val x.1)))
   ⊎ ((val off ≡ 𝟘)
   × (val x.1 ≡ 𝟘))
+
+== rattle/motion/specs/Rules.antt
+from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ⊤, ◌%◌, ◌≡◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, extended, frozen, served, Finite, Limit, Near, Within, Zero, Relaxed,
+  Settled, Speeding, Unless-infinite, infinity
+from Rattle.motion.types use input-Control, input-Input, Position, Velocity, reason-Rule, Control, Line, Joints
+  , SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration,
+  TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
+  TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
+from Rattle.position_jerk_general.specs use Turns
+from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, ◌<◌ as ◌≺◌
+from std.Bool use cond
+abbrev pub unlimited : input-Input → Bool
+unlimited i =
+  eqb (to_bits i.limits.j_max) infinity
+abbrev pub Placed : input-Control → Type 0 → Type 0
+Placed c P =
+  elim c [Position ↦ P
+  | Velocity ↦ ⊤]
+abbrev pub Jerking : Bool → Type 0 → Type 0
+Jerking u P =
+  cond u ⊤ P
+abbrev pub Jumping : Bool → Type 0 → Type 0
+Jumping u P =
+  cond u P ⊤
+abbrev pub Applies : Bool → input-Input → ℕ → Type 0
+Applies u i r =
+  cond u (Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) r) ((cap : ℕ)
+  × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
+  × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r
+  )
+abbrev pub Raised : input-Input → ℕ → Type 0
+Raised i r =
+  i.control ≡ Position → Jerking (unlimited i) (Limit (to_bits i.limits.j_max)) → Applies (unlimited i) i r
+abbrev pub Moderate : ℕ → Type 0
+Moderate x =
+  value (x % 9223372036854775808) ≺ 1000000000 // 1
+abbrev pub Keeping : input-Input → Type 0
+Keeping i =
+  Moderate (to_bits i.current.v)
+  × Near (to_bits i.current.v) (to_bits i.limits.v_max)
+abbrev pub SettlesAt : Bool → input-Input → ℚ → ℚ → Type 0
+SettlesAt u i s b =
+  (r : ℕ)
+  × Applies u i r
+  × Limit r
+  × Turns s b (value r) (value (to_bits i.limits.j_max))
+abbrev pub Settles : input-Input → ℚ → ℚ → Type 0
+Settles i s b =
+  SettlesAt (unlimited i) i s b
+abbrev pub HoldsAt : input-Control → Bool → input-Input → reason-Rule → Type 0
+HoldsAt c u i Control =
+  ⊤
+HoldsAt c u i Line =
+  ⊤
+HoldsAt c u i Joints =
+  ⊤
+HoldsAt c u i SpeedLimit =
+  Placed c (Limit (to_bits i.limits.v_max))
+HoldsAt c u i AccelerationLimit =
+  Limit (to_bits i.limits.a_max)
+HoldsAt c u i JerkLimit =
+  Jerking u (Limit (to_bits i.limits.j_max))
+HoldsAt c u i CurrentPosition =
+  Finite (to_bits i.current.p)
+HoldsAt c u i CurrentVelocity =
+  Finite (to_bits i.current.v)
+HoldsAt c u i CurrentAcceleration =
+  Jerking u (Finite (to_bits i.current.a))
+HoldsAt c u i TargetPosition =
+  Placed c (Finite (to_bits i.target.p))
+HoldsAt c u i TargetVelocity =
+  Finite (to_bits i.target.v)
+HoldsAt c u i TargetAcceleration =
+  Finite (to_bits i.target.a)
+HoldsAt c u i Distance =
+  ⊤
+HoldsAt c u i TargetNotHeld =
+  Jumping u (Zero (to_bits i.target.a))
+HoldsAt c u i TargetPastSpeed =
+  Placed c (Within (to_bits i.target.v) (to_bits i.limits.v_max))
+HoldsAt c u i TargetPastAcceleration =
+  Jerking u (Within (to_bits i.target.a) (to_bits i.limits.a_max))
+HoldsAt c u i CurrentPastSpeed =
+  Placed c (Keeping i)
+HoldsAt c u i CurrentPastAcceleration =
+  Jerking u ((r : ℕ)
+  × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) r
+  × Limit r
+  × Within (to_bits i.current.a) r)
+HoldsAt c u i NoStop =
+  Placed c (Jerking u (SettlesAt u i (value (to_bits i.current.v)) (value (to_bits i.current.a))))
+HoldsAt c u i TargetUnreachable =
+  Placed c (Jerking u (SettlesAt u i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a)))))
+abbrev pub Unfrozen : input-Input → Type 0 → Type 0
+Unfrozen i P =
+  cond (frozen i) ⊤ P
+abbrev pub Escapes : input-Input → ℚ → ℚ → Type 0
+Escapes i s b =
+  (r : ℕ)
+  × Speeding i r
+  × Unless-infinite r (Turns s b (value r) (value (to_bits i.limits.j_max)))
+abbrev pub HoldsOpen : input-Control → Bool → input-Input → reason-Rule → Type 0
+HoldsOpen c u i TargetPastSpeed =
+  Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.target.v) (to_bits
+  i.limits.v_max))))
+HoldsOpen c u i TargetPastAcceleration =
+  Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Within (to_bits i.target.a) (to_bits
+  i.limits.a_max))))
+HoldsOpen c u i CurrentPastSpeed =
+  Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Near (to_bits i.current.v) (to_bits
+  i.limits.v_max))))
+HoldsOpen c u i CurrentPastAcceleration =
+  Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Near (to_bits i.current.a) (to_bits
+  i.limits.a_max))))
+HoldsOpen c u i NoStop =
+  Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.current.v)) (value (to_bits i.current.a)))))
+HoldsOpen c u i TargetUnreachable =
+  Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a))))
+  ))
+HoldsOpen c u i s =
+  HoldsAt c u i s
+abbrev pub HoldsFor : Bool → input-Input → reason-Rule → Type 0
+HoldsFor e i SpeedLimit =
+  Placed i.control (served (to_bits i.limits.v_max) ≡ true)
+HoldsFor e i AccelerationLimit =
+  served (to_bits i.limits.a_max) ≡ true
+HoldsFor e i JerkLimit =
+  served (to_bits i.limits.j_max) ≡ true
+HoldsFor true i s =
+  HoldsOpen i.control (unlimited i) i s
+HoldsFor false i s =
+  HoldsAt i.control (unlimited i) i s
+abbrev pub HoldsEven : input-Input → reason-Rule → Type 0
+HoldsEven i =
+  HoldsFor (extended i) i
 
 == rattle/motion/specs/Sides.antt
 from Prim.Native.Nat use ◌^◌

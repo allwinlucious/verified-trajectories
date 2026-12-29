@@ -3,7 +3,7 @@
 -- "a start next to a jump" in spec/motion.md.
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, leb, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌&&◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌||◌
+    Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, leb, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌||◌
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Clause use table
@@ -14,10 +14,11 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, Within, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, Wellformed, Timely, KeepsFor, Planned as Direct, Unless-infinite, infinity, extended, frozen,
     a-limit, v-limit, j-limit, a-start, v-start, length-of, over, change, a-target, Finite, flag, Holds, Limit, Relaxed, VelocityJerkAsked
+from Rattle.motion.specs.Rules use HoldsEven
 from Rattle.motion.specs.Sides use Sided, Within-sides, a-room, sided, v-room
 from Rattle.position_jerk_general.specs use Turns
 from Rattle.motion.types use
-    input-Control, Position, Velocity, input-Input, input-Error, TrajectoryDuration, sample-Trajectory
+    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, LimitRange, TrajectoryDuration, reason-Rule, sample-Trajectory
 from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌
 from std.Bool use cond, not
 
@@ -40,9 +41,33 @@ Turned i (Ok tr) =
               (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0 0))
 Turned i (Err e) = Lift ⊥
 
+-- ---- No answer.
+
+-- The planner in floating point is asked: not by speed without a jerk limit, not with a zero limit, and not where the speed jumps, with neither
+-- an acceleration nor a jerk limit.
+abbrev pub Searched : input-Input → Type 0
+Searched i =
+    ((i.control ≡ Position) ⊎ (eqb (to_bits i.limits.j_max) infinity ≡ false)) × (extended i ≡ true → frozen i ≡ false)
+    × (to_bits i.limits.j_max ≡ infinity → extended i ≡ true → to_bits i.limits.a_max ≢ infinity)
+
+-- A limit that the planner reads is infinite, but for the jerk limit.
+abbrev pub Endless : input-Input → Type 0
+Endless i = ((i.control ≡ Position) × (to_bits i.limits.v_max ≡ infinity)) ⊎ (to_bits i.limits.a_max ≡ infinity)
+
+-- It found no motion that passes its check. The error says whether the request keeps the rules, and not that every motion takes too long.
+abbrev pub Unfound : input-Input → Result sample-Trajectory input-Error → Type 1
+Unfound i (Err InvalidInput) = Lift (Searched i × (¬ ((s : reason-Rule) → HoldsEven i s)))
+Unfound i (Err TrajectoryDuration) = Lift (Searched i × ((s : reason-Rule) → HoldsEven i s))
+Unfound i (Err LimitRange) = Lift (Searched i × (extended i ≡ true) × ((s : reason-Rule) → HoldsEven i s))
+Unfound i _ = Lift ⊥
+
+-- One solve that has an answer, or that refuses because every motion takes too long.
+abbrev pub Solved : input-Input → Result sample-Trajectory input-Error → Type 1
+Solved i r = ◌⊎◌ {1, 1} (Direct i r) (Turned i r)
+
 -- The answer of one solve.
 abbrev pub One : input-Input → Result sample-Trajectory input-Error → Type 1
-One i r = ◌⊎◌ {1, 1} (Direct i r) (Turned i r)
+One i r = ◌⊎◌ {1, 1} (Direct i r) (◌⊎◌ {1, 1} (Turned i r) (Unfound i r))
 
 -- ---- Raised limits.
 
@@ -139,7 +164,7 @@ Counts slow (Err e) = ⊥
 abbrev pub Raised : input-Input → Result sample-Trajectory input-Error → Type 1
 Raised i (Ok tr) =
     Under-way i
-    × ((slow : Result sample-Trajectory input-Error) × One i slow
+    × ((slow : Result sample-Trajectory input-Error) × Solved i slow
        × ((k : ℕ) × (1 ≤ k) × (k ≤ CAP) × One (lifted k i) (Ok tr) × Saves slow tr × Contained (lifted k i)))
 Raised i (Err e) = Lift ⊥
 

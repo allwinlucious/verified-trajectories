@@ -18,7 +18,7 @@ use crate::sample::Trajectory;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
-ghost { from Rattle.motion.specs.Raise use Planned-even as Planned_even };
+ghost { from Rattle.motion.specs.Raise use Endless, Planned-even as Planned_even, Searched, Unfound };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from Rattle.motion.types use Position, Velocity };
 
@@ -86,7 +86,9 @@ pub fn unit_below(t: f64) -> f64 {
 }
 
 #[total]
-fn missing(x: f64) -> bool {
+fn missing(x: f64) -> bool
+    ensures { result ≡ true → to_bits x ≡ specs.infinity }
+{
     x.to_bits() == INFINITY
 }
 
@@ -245,12 +247,18 @@ pub fn topped(l: &Given, used: &Limits) -> bool {
     (missing(l.a_max) && used.a_max >= TOP) || (missing(l.v_max) && used.v_max >= TOP)
 }
 
-// What the caller is told where the planner has no answer. `open`: the largest number below 1e9 stood in for a missing limit.
+// What the caller is told where the planner has no answer. `free`: the largest number below 1e9 stood in for a missing limit.
 #[total]
-fn refusal(input: &Input, open: bool) -> Error {
+fn refusal<level l>(input: &Input, free: bool) -> Error
+    where l >= 1, logic l
+    requires searched { Searched input.now }
+    requires even { sided_as input.now ≡ false }
+    requires endless { free ≡ true → Endless input.now }
+    ensures { Unfound input.now (Err result) }
+{
     if check(input).is_some() {
         Error::InvalidInput
-    } else if open {
+    } else if free {
         Error::LimitRange
     } else {
         Error::TrajectoryDuration
@@ -326,11 +334,8 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let (start, target) = seen(input, 1.0);
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
-    if !raises(start.v, v) || !raises(start.a, a) {
-        return Err(Error::InvalidInput);
-    }
-    if !fits(v) || !fits(a) {
-        return Err(refusal(input, false));
+    if !raises(start.v, v) || !raises(start.a, a) || !fits(v) || !fits(a) {
+        return Err(refusal(input, missing(a) || missing(v)));
     }
     if (topmost(v) || topmost(a) || grazes(input)) && check(input).is_some() {
         return Err(Error::InvalidInput);
@@ -420,7 +425,12 @@ fn sizing(input: &Input, t: f64, unit: f64) -> Result<Sized, u32> {
 }
 
 // A motion of about the time t between numbers that are too small for the planner in units of the second.
-fn briefly(input: &Input, t: f64) -> Result<Trajectory, Error> {
+fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires searched { Searched input.now }
+    requires even { sided_as input.now ≡ false }
+    ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
+{
     let mut t = t;
     let mut spare = None;
     let mut left: u32 = 4;
@@ -511,12 +521,15 @@ fn told(start: &State, target: &State, by: Units) -> (State, State) {
 }
 
 // From `start` to `target` at the rate `a` and with a speed of at most `v`, which may be missing.
-fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Result<Trajectory, Error> {
-    if !raises(start.v, v) {
-        return Err(Error::InvalidInput);
-    }
-    if !fits(v) {
-        return Err(refusal(input, false));
+fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires searched { Searched input.now }
+    requires even { sided_as input.now ≡ false }
+    requires endless { to_bits v ≡ specs.infinity → Endless input.now }
+    ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
+{
+    if !raises(start.v, v) || !fits(v) {
+        return Err(refusal(input, missing(v)));
     }
     if topmost(v) && check(input).is_some() {
         return Err(Error::InvalidInput);
@@ -534,7 +547,14 @@ fn sliding(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Resu
     }
 }
 
-fn slid(input: &Input, start: &State, target: &State, v: f64, a: f64, by: Units) -> Result<Trajectory, Error> {
+fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, by: Units) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires searched { Searched input.now }
+    requires even { sided_as input.now ≡ false }
+    requires endless { to_bits v ≡ specs.infinity → Endless input.now }
+    ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
+{
+    let free = missing(v);
     let (start, target) = told(start, target, by);
     let (v, a) = (v * by.space / by.time, a * by.space);
     if !missing(v) && target.v != 0.0 {
@@ -561,7 +581,7 @@ fn slid(input: &Input, start: &State, target: &State, v: f64, a: f64, by: Units)
             Err(_) => 7000.0 / by.time,
         };
         if left == 0 {
-            return spare.ok_or(refusal(input, missing(v) && top >= TOP));
+            return spare.ok_or(refusal(input, free && top >= TOP));
         }
         left -= 1;
     }
@@ -572,6 +592,7 @@ fn slid(input: &Input, start: &State, target: &State, v: f64, a: f64, by: Units)
 pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires asked { (input.now.control ≡ Position) × (to_bits input.now.limits.j_max ≡ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
+    requires bounded { specs.extended input.now ≡ true → to_bits input.now.limits.a_max ≢ specs.infinity }
     requires even { sided_as input.now ≡ false }
     ensures planned { Planned_even input.now result }
 {
@@ -589,7 +610,7 @@ pub(crate) fn velocity<level l>(input: &Input) -> Result<Trajectory, Error>
     ensures planned { Planned_even input.now result }
 {
     if !input.current.p.is_finite() {
-        return Err(Error::InvalidInput);
+        return Err(refusal(input, false));
     }
     let start = State { p: input.current.v, v: input.current.a, a: 0.0 };
     let target = State { p: input.target.v, v: input.target.a, a: 0.0 };
