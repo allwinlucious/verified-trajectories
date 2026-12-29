@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from fractions import Fraction as F
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
@@ -59,7 +60,7 @@ class FastChecker(unittest.TestCase):
         self.assertEqual(table(passing, F(1), True), (0, F(1, 2 ** 49)))
         faster = (0.0, 1.0, 0.0, 1.5, 2.0, 0.0, 4.0, 3.0, 1.0)
         self.assertEqual(table(faster, F(1), True), (F(2, 2 ** 43), F(2, 2 ** 42) + F(3, 2 ** 50)))
-        self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(2, 2 ** 53)))
+        self.assertEqual(table((*passing[:8], INF), F(1), True), (0, F(8, 2 ** 53)))
 
     def test_the_rounding_of_the_positions_is_no_promise(self):
         far = (2.0 ** 30, 1.0, 0.0, 2.0 ** 30 + 1, 1.0, 0.0, 4.0, 1.0, 1.0)
@@ -68,10 +69,13 @@ class FastChecker(unittest.TestCase):
         self.assertTrue(ends(far, cruise, False, check_fast.rounded(far)))
         self.assertEqual(check_fast.rounded((1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0, 1.0, 1.0)), 0)
 
-    def test_a_ramp_in_a_group_counts_its_change_of_speed(self):
-        given = (0.0, .5, 0.0, 1.25 - 2.0 ** -51, 2.0, 0.0, 3.0, 1.5, INF)
+    def test_a_group_counts_its_greatest_speed(self):
+        given = (0.0, .5, 0.0, 1.25 - 3 * 2.0 ** -51, 2.0, 0.0, 3.0, 1.5, INF)
         self.assertTrue(ends(given, [(F(1), F(3, 2))], True))
-        self.assertFalse(ends((*given[:3], 1.25 - 1.5 * 2.0 ** -51, *given[4:]), [(F(1), F(3, 2))], True))
+        self.assertFalse(ends((*given[:3], 1.25 - 3.5 * 2.0 ** -51, *given[4:]), [(F(1), F(3, 2))], True))
+        # Between two states at rest that is the peak.
+        for more, counts in ((6, True), (7, False)):
+            self.assertEqual(ends((*PLAIN[:3], 1 + more * 2.0 ** -52, *PLAIN[4:]), [(F(1), F(1)), (F(1), F(-1))], True), counts)
         self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), 0)
 
     def test_the_joints_of_a_group_have_one_time(self):
@@ -128,26 +132,6 @@ class FastChecker(unittest.TestCase):
             with patch.object(check_fast, "planned", lambda planner, asked: (code, [(request, answer)])):
                 self.assertEqual(judged(None, [given], time)[0], said, (given, time, code))
         self.assertEqual(allowed(F(0)), F(1, 2 ** 40))
-
-    def test_a_refusal_that_no_number_answers(self):
-        # The ramps take 1/3 s, which is no number, and end at the target. In more time the joint gets too far, and one that starts back can not.
-        third = (0.0, 0.0, 0.0, 1 / 6, 1.0, 0.0, 1.0, 3.0, INF)
-        self.assertFalse(check_fast.impossible([third, third], F(1, 2)))
-        early = (0.0, 0.0, 0.0, .25, 0.0, 0.0, 1.0, 1.0, INF)
-        self.assertTrue(check_fast.impossible([third, early], F(1) - F(1, 2 ** 40)))
-        self.assertFalse(check_fast.impossible([third, early], F(1)))
-        # It can go on at its speed for 2^-7 s, or turn back, which takes more than 2 s.
-        passing = (0.0, 1.0, 0.0, 2.0 ** -7, 1.0, 0.0, 2.0, 1.0, INF)
-        self.assertFalse(check_fast.impossible([passing], F(1)))
-        self.assertTrue(check_fast.impossible([passing], F(1), .5))
-        for time, said in ((F(1) - F(1, 2 ** 30), "impossible"), (F(1), "refused")):
-            with patch.object(check_fast, "planned", lambda planner, asked: (9, [])):
-                self.assertEqual(judged(None, [third, early], time)[0], said)
-                self.assertEqual(judged(None, [early], time)[0], "refused", "one joint")
-        # The time is a number, but the speed that the last joint needs is none.
-        tiny = [(-0.28746222069109406, -0.4958825152642486, 0.0, -0.2874622206910946, -0.49588251526425114, 0.0, 0.9480752374346285, 2.2810595702155494, INF),
-                (2.2972608149181246, 2.7769420854797997, 0.0, 2.2972608149181277, 2.7769420854797997, 0.0, 4.934231576152281, 1.1249978530867437, INF)]
-        self.assertTrue(check_fast.impossible(tiny, allowed(F(1.1194415919600754e-15))))
 
     def test_the_speed_limit_of_an_answer(self):
         self.assertFalse(faulty(REST, None, words(1, 1, 0, 0, 0), False))
@@ -208,6 +192,11 @@ class FastChecker(unittest.TestCase):
         self.assertEqual(whole(1.5, .5), (F(3, 2), 3))
         self.assertEqual(whole(math.nextafter(1.5, 2), .5), (F(2), 4))
         self.assertEqual(whole(0.0, .5), (0, 0))
+        # Three cycles of 0.1 s are less than this number, which they are rounded up to.
+        self.assertEqual(whole(0.0, .1, 0.30000000000000004), (3 * F(.1), 3))
+        self.assertEqual(whole(0.30000000000000004, .1), (4 * F(.1), 4))
+        self.assertEqual(whole(0.0, .1, math.nextafter(0.30000000000000004, 1)), (4 * F(.1), 4))
+        self.assertEqual(whole(1.0, 0.0, 2.0), (2, 0))
 
     def test_an_answer_at_a_time_that_the_pace_does_not_allow_is_wrong(self):
         # From rest to rest over 1 with an acceleration of 1: 2 s, and every time after that with a lower peak.
@@ -232,15 +221,80 @@ class FastChecker(unittest.TestCase):
                                                         (2.5, 5, 0.0, .5, F(2), "longer"), (2.5, 5, 2.6, .5, F(3), "wrong")):
             self.assertEqual(on_pace(Group(time, cycles), [PLAIN, PLAIN], least, cycle, known)[0], said, (time, cycles, least, cycle))
         self.assertEqual(on_pace(Group(2.5, 5, 9), [PLAIN, PLAIN], 0.0, .5, F(5, 2)), ("refused", None))
+        for cycles in (17, -1, math.nan, math.inf):
+            self.assertEqual(on_pace(Group(2.5, cycles), [PLAIN, PLAIN], 2.5, 0.0, F(5, 2)), ("wrong", None), "a count without a cycle")
+
+    def test_a_joint_that_waits_moves_until_the_arrival(self):
+        still, waits = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0, INF), [(.5, 0.0), (.5, 0.0)]
+
+        def said(times, cycles, cycle, least=0.0):
+            group = SimpleNamespace(raised=False)
+            with patch.object(check_fast, "paced", lambda *_: (0, [(check_fast.joint(still), Ramps(t, 0, 0, t, 0)) for t in times], cycles)):
+                return on_pace(group, [still, still], least, cycle, F(2), waits)[0]
+
+        early, late = math.nextafter(1.5, 0), math.nextafter(1.5, 2)
+        for cycles, cycle in ((4, .5), (0, 0.0)):
+            self.assertEqual(said((1.5, 1.5), cycles, cycle), "right")
+            for times in ((early, 1.5), (1.5, early), (late, 1.5)):
+                self.assertEqual(said(times, cycles, cycle), "wrong", (times, cycle))
+        self.assertEqual(said((1.5, 1.5), 17, 0.0), "wrong")
+        self.assertEqual(said((1.5, 1.5), 3, .5), "wrong")
 
     def test_a_planner_that_is_done_too_early_or_too_late_misses_the_first_time(self):
-        for late, missed in ((0.0, False), (-1e-6, True), (1e-6, True)):
-            def paced(planner, asked, least, cycle, late=late):
+        for late, more, second, missed in ((0.0, 0, 1.0, False), (-1e-6, 0, 1.0, True), (1e-6, 0, 1.0, True), (0.0, 1, 1.0, True), (0.0, -1, 1.0, True), (0.0, 0, .25, True)):
+            def paced(planner, asked, least, cycle, waits=None, late=late, more=more, second=second):
+                if waits:
+                    count = next(x[3] for x in check_fast.STAYING if x[:3] == (waits[0], least, cycle)) + (late > 0) - (late < 0)
+                    times = [check_fast.down(F(up(count * F(cycle))) - sum(map(F, w))) for w in waits]
+                    return 0, [(check_fast.joint(x), Ramps(t, 0, 0, t, 0)) for x, t in zip(asked, times)], count
                 time = next(x[2] for x in check_fast.ALLOWED if x[:2] == (least, cycle))
-                return (0, [(None, Ramps(time + late, 0, 0, 0, 0))], 0) if time else (check_fast.TOO_LONG, [], 0)
+                if not time:
+                    return check_fast.TOO_LONG, [], 0
+                return 0, [(None, Ramps(t, 0, 0, 0, 0)) for t in (time + late, (time + late) * second)], (round(time / cycle) if cycle else 0) + more
 
             with patch("check_fast.paced", paced), redirect_stdout(StringIO()):
-                self.assertEqual(check_fast.allowed_times(None), missed)
+                self.assertEqual(check_fast.allowed_times(SimpleNamespace(raised=False)), missed)
+
+    def test_the_least_time_between_two_states_at_rest_is_not_asked_of_the_planner(self):
+        for way, v, a, jerk, time in ((1.0, 2.0, 1.0, INF, 2), (4.0, 2.0, 1.0, INF, 4), (2.0, 2.0, 1.0, 1.0, 4), (-6.0, 2.0, 1.0, 1.0, 6), (.25, 2.0, 1.0, 1.0, 2),
+                                      (4.0, 1.0, 4.0, 1.0, 6), (2.0, 1.0, 4.0, 1.0, 4)):
+            x = (*PLAIN[:3], way, 0.0, 0.0, v, a, jerk)
+            first = check_fast.rest_time([x])
+            self.assertTrue(time * (1 - 1e-12) <= first <= time, (x, first))
+            self.assertTrue(check_fast.reaches(x, first))
+            self.assertFalse(check_fast.reaches(x, math.nextafter(first, 0)))
+        # A motion that ends beside the target within the share of the row counts: four of the cycles that end just before 2 s are enough. A little less is not.
+        for cycle, count in ((.01, 200), (.5, 4), (math.nextafter(.5, 0), 4), (.49999999999, 5)):
+            self.assertEqual(whole(0.0, cycle, check_fast.rest_time([PLAIN, PLAIN]))[1], count)
+        early = 2 * F(math.nextafter(.5, 0))
+        self.assertTrue(ends((*PLAIN[:3], 1.0, *PLAIN[4:]), [(early, F(1)), (early, F(-1))], True))
+
+        def said(cycle, count):
+            time = up(count * F(cycle))
+            peak = .5 if count == 5 else time / 2
+            answer = Ramps(time, peak, peak, time - 2 * peak, peak)
+            with patch.object(check_fast, "paced", lambda *_: (0, [(check_fast.joint(PLAIN), answer)] * 2, count)):
+                return on_pace(SimpleNamespace(raised=False), [PLAIN, PLAIN], 0.0, cycle, whole(0.0, cycle, check_fast.rest_time([PLAIN, PLAIN]))[0])[0]
+
+        self.assertEqual([said(math.nextafter(.5, 0), count) for count in (4, 5)], ["right", "longer"])
+        # A motion may end exactly on the row, with the speed limit held and without.
+        for way, v, time in ((3 + 6 * 2.0 ** -51, 1.0, 4), (1 + 6 * 2.0 ** -52, 2.0, 2)):
+            x = (*PLAIN[:3], way, 0.0, 0.0, v, 1.0, INF)
+            self.assertTrue(check_fast.reaches(x, float(time)))
+            self.assertFalse(check_fast.reaches(x, math.nextafter(time, 0)))
+            self.assertEqual(whole(0.0, .5, check_fast.rest_time([x, x]))[1], 2 * time)
+        for jerk in (True, False, None):
+            for pace in check_fast.PACES:
+                asked, least, cycle, time, waits = check_fast.resting(random.Random(7), jerk, 3, pace)
+                self.assertTrue(all(check_fast.reaches(x, up(time)) for x in asked))
+                with patch.object(check_fast, "paced", lambda *_: (9, [], -1.0)):
+                    self.assertEqual(on_pace(None, asked, least, cycle, time, waits), ("refused", None))
+
+    def test_the_fixed_cases_want_the_end_of_the_cycle(self):
+        for time, missed in ((4.5, False), (4.500000000000001, True)):
+            with patch.object(check_fast, "ALLOWED", ((4.5, 1.5, 4.5),)), patch.object(check_fast, "STAYING", ()), redirect_stdout(StringIO()), \
+                    patch.object(check_fast, "paced", lambda *_: (0, [(None, Ramps(time, 0, 0, 0, 0))] * 2, 3)):
+                self.assertEqual(check_fast.allowed_times(SimpleNamespace(raised=False)), missed)
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):
