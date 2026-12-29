@@ -1,85 +1,66 @@
 -- A motion at one speed ends at its target as `drift` measures it: its time is the exact one, rounded, and the exact one covers the way.
-from Prim.Native.Nat use zero, ◌^◌
-from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌≡◌
-from Rattle.motion.specs use Zero, one
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌≡◌, ◌+◌, ◌<◌
+from Rattle.motion.specs use Toward, infinity, one, sign-bit
 use Rattle.motion.specs as P
-from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, value-one, zero-word
+from Rattle.motion.specs.Lemmas.Rounding use mag-within
+from Rattle.motion.specs.Lemmas.Words use close, mag-neg, mag-of, mag-pos, mono, nonneg, value-one, zero-word
 from Rattle.motion.types use sample-Trajectory
 from Rattle.queries.crate.proofs.Facts use which
 from Rattle.queries.crate.proofs.Zero use no, yes
 from Rattle.queries.specs use drift, length-of, mag, reached, six-jj, value
-from RattleFloats.Proofs.Real use of_abs_le, rat-add, rat-sub, rat_mono, rat_reflects
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Support.Numbers use pow_pos
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
-use RattleFloats.Solve.Real as R
 from native.Rat use total
-from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use abs, rat, 𝟘, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
-from reals.Field.FieldLaws use rat-mul
 from reals.Rational.Rat use
-    ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
-from std.Logic use inl, inr, ◌⊎◌
+    ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
-abbrev pub F : ℚ → ℝ
-F = rat {R = ℝ}
-
--- As `Accurate` of the solvers without a jerk limit.
-abbrev pub Close : ℝ → ℝ → Type 0
-Close best t = abs (t - best) ≤ F (1 // (2 ^ 52)) * best + F (3 // (2 ^ 1074))
-
-abbrev room : ℚ → ℚ
+abbrev pub room : ℚ → ℚ
 room T = (1 // (2 ^ 50)) ⊠ T ⊞ (1 // (2 ^ 1000))
 
-room-is : (T : ℚ) → F (room T) ≡ F (1 // (2 ^ 50)) * F T + F (1 // (2 ^ 1000))
-room-is T = rat-add ((1 // (2 ^ 50)) ⊠ T) (1 // (2 ^ 1000)) ∙ (λ n. rat-mul (1 // (2 ^ 50)) T n + F (1 // (2 ^ 1000)))
+seven : value 4666723172467343360 ≡ 10000 // 1
+seven = mag-of 4666723172467343360 omega ∙ //_same _ _ _ _ (pow_pos 39) (pow_pos 0) omega
 
-opposite : (v : ℚ) → F (qneg v) ≡ F Q0 - F v
-opposite v = ap F (ring (reify atom) (unfold alike in tt)) ∙ rat-sub Q0 v
-
--- The rounded time is within `room` of the exact one.
-timed : (best : ℝ) (T : ℚ) → 𝟘 ≤ best → Close best (F T) → (F T - best ≤ F (room T)) × (best - F T ≤ F (room T))
-timed best T b0 near =
-    let (lo, hi) = of_abs_le _ _ near in
-    let is = R.of_≡ (room-is T) in
-    (R.lin (lo R.& hi R.& b0 R.& is) (reify R.atom) unfold R.follows in tt, R.lin (lo R.& hi R.& b0 R.& is) (reify R.atom) unfold R.follows in tt)
+-- A quotient of at most 7000, rounded down to a word, is within `room` of that word.
+pub rounded : (w : ℕ) (y q : ℚ) → Q0 ≺ y → Q0 ≼ q → q ≼ (7000 // 1) ⊠ y → Toward w y q
+    → (Q0 ≼ value w) × (value w ⊠ y ≼ q) × (q ≼ (value w ⊞ room (value w)) ⊠ y)
+rounded w y q y0 q0 low (m, small, fits, next', _, way) =
+    let size = mag-pos q q0 in
+    elim way [
+      | inr (neg', _) ↦ absurd (neg' q0)
+      | inl (_, is) ↦
+        let fits' : value m ⊠ y ≼ q = subst (λ z. value m ⊠ y ≼ z) size fits in
+        let m0 = nonneg m omega in
+        elim next' [
+          | inl top ↦
+            let big : 10000 // 1 ≼ value m = subst (λ z. z ≼ value m) seven (mono 4666723172467343360 m omega omega) in
+            let more = big ✕ total _ _ y0 in
+            absurd (y0 (lin (more & fits' & low) (reify atom) unfold follows in tt))
+          | inr past ↦
+            let up : q ≺ value (m + 1) ⊠ y = subst (λ z. z ≺ value (m + 1) ⊠ y) size past in
+            let near' = close m omega ✕ total _ _ y0 in
+            let all : q ≼ (value m ⊞ room (value m)) ⊠ y =
+              lin (total _ _ up & near' & (m0 ✕ total _ _ y0) & total _ _ y0) (reify atom) unfold follows in tt in
+            subst (λ x. (Q0 ≼ value x) × (value x ⊠ y ≼ q) × (q ≼ (value x ⊞ room (value x)) ⊠ y)) (sym is) (m0, fits', all)
+        ]
+    ]
 
 -- What the time misses, times the speed, is what the way misses.
-pub covers-way : (v T d : ℚ) (best : ℝ) → 𝟘 ≤ best → Close best (F T) → F v * best ≡ F d → mag (v ⊠ T ⊟ d) ≼ drift v T
-covers-way v T d best b0 near way =
-    let (hi, lo) = timed best T b0 near in
-    let is : F (v ⊠ T ⊟ d) ≡ F v * F T - F d = rat-sub (v ⊠ T) d ∙ (λ n. rat-mul v T n - F d) in
-    let as' : F (d ⊟ v ⊠ T) ≡ F d - F v * F T = rat-sub d (v ⊠ T) ∙ (λ n. F d - rat-mul v T n) in
-    let both : (w : ℚ) → (Q0 ≼ w) → ((w ≡ v) ⊎ (w ≡ qneg v)) → (v ⊠ T ⊟ d ≼ w ⊠ room T) × (d ⊟ v ⊠ T ≼ w ⊠ room T) = signs is as' hi lo in
-    let size : (v ⊠ T ⊟ d ≼ mag v ⊠ room T) × (d ⊟ v ⊠ T ≼ mag v ⊠ room T) =
-      elim (which (leb Q0 v)) [
-        | inl y ↦ let e = mag-pos v (yes _ _ y) in both (mag v) (subst (λ z. Q0 ≼ z) (sym e) (yes _ _ y)) (inl e)
-        | inr n ↦
-          let low : v ≼ Q0 = total _ _ (no _ _ n) in
-          let e = mag-neg v (qneg v) (ring (reify atom) (unfold alike in tt)) (lin low (reify atom) unfold follows in tt) in
-          both (mag v) (subst (λ z. Q0 ≼ z) (sym e) (lin low (reify atom) unfold follows in tt)) (inr e)
-      ] in
-    let x = v ⊠ T ⊟ d in
-    elim (which (leb Q0 x)) [
-      | inl y ↦ subst (λ z. z ≼ drift v T) (sym (mag-pos x (yes _ _ y))) size.0
-      | inr n ↦ subst (λ z. z ≼ drift v T) (sym (mag-neg x (d ⊟ v ⊠ T) (ring (reify atom) (unfold alike in tt)) (lin (total _ _ (no _ _ n)) (reify atom) unfold follows in tt))) size.1
+pub covers-way : (v T w d : ℚ) → w ≼ T → T ≼ w ⊞ room w → v ⊠ T ≡ d → mag (v ⊠ w ⊟ d) ≼ drift v w
+covers-way v T w d lo hi way =
+    elim (which (leb Q0 v)) [
+      | inl y ↦
+        let v0 = yes _ _ y in
+        subst (λ z. mag (v ⊠ w ⊟ d) ≼ z ⊠ room w) (sym (mag-pos v v0))
+          (mag-within _ _ (lin ((v0 ✕ hi) & way) (reify atom) unfold follows in tt, lin ((v0 ✕ lo) & (v0 ✕ hi) & way) (reify atom) unfold follows in tt))
+      | inr n ↦
+        let v0 : Q0 ≼ qneg v = lin (total _ _ (no _ _ n)) (reify atom) unfold follows in tt in
+        subst (λ z. mag (v ⊠ w ⊟ d) ≼ z ⊠ room w) (sym (mag-neg v (qneg v) (ring (reify atom) (unfold alike in tt)) v0))
+          (mag-within _ _ (lin ((v0 ✕ lo) & (v0 ✕ hi) & way) (reify atom) unfold follows in tt, lin ((v0 ✕ hi) & way) (reify atom) unfold follows in tt))
     ]
-  where
-    signs : F (v ⊠ T ⊟ d) ≡ F v * F T - F d → F (d ⊟ v ⊠ T) ≡ F d - F v * F T
-        → F T - best ≤ F (room T) → best - F T ≤ F (room T)
-        → (w : ℚ) → (Q0 ≼ w) → ((w ≡ v) ⊎ (w ≡ qneg v)) → (v ⊠ T ⊟ d ≼ w ⊠ room T) × (d ⊟ v ⊠ T ≼ w ⊠ room T)
-    signs is as' hi lo w w0 (inl e) =
-        let W = rat_mono _ _ (subst (λ z. Q0 ≼ z) e w0) in
-        let m = R.of_≡ (rat-mul {R = ℝ} v (room T)) in
-        subst (λ z. (v ⊠ T ⊟ d ≼ z ⊠ room T) × (d ⊟ v ⊠ T ≼ z ⊠ room T)) (sym e)
-          (rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ is R.& m R.& W R.✕ hi) (reify R.atom) unfold R.follows in tt),
-           rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ as' R.& m R.& W R.✕ lo) (reify R.atom) unfold R.follows in tt))
-    signs is as' hi lo w w0 (inr e) =
-        let W' : F v ≤ 𝟘 = R.lin (rat_mono _ _ (subst (λ z. Q0 ≼ z) e w0) R.& R.of_≡ (opposite v)) (reify R.atom) unfold R.follows in tt in
-        let m = R.of_≡ (rat-mul {R = ℝ} (qneg v) (room T) ∙ (λ n. opposite v n * F (room T))) in
-        subst (λ z. (v ⊠ T ⊟ d ≼ z ⊠ room T) × (d ⊟ v ⊠ T ≼ z ⊠ room T)) (sym e)
-          (rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ is R.& m R.& W' R.✕ lo) (reify R.atom) unfold R.follows in tt),
-           rat_reflects _ _ (R.lin (R.of_≡ way R.& R.of_≡ as' R.& m R.& W' R.✕ hi) (reify R.atom) unfold R.follows in tt))
 
 -- ---- The phases of such a motion
 
