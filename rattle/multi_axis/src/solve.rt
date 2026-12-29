@@ -2,8 +2,8 @@
 
 // Several axes from rest to rest. Chapter 5 of spec/motion.md says in words what `together` and `straight` promise.
 //
-// Every returned time and jerk is compared with its bound in the exact arithmetic of ramps, and found by
-// a search over binary64 words, so no claim here depends on how a floating-point operation rounds. The
+// `together` is quick.rt. On a line, every returned time and jerk is compared with its bound in the exact arithmetic of ramps, and found by
+// a search over binary64 words, so no claim there depends on how a floating-point operation rounds. The
 // estimates of guess.rt only choose which words the searches try first.
 
 use std::marker::Model;
@@ -216,40 +216,6 @@ fn last(low: u64, high: u64, caps: &[Cap], guess: u64) -> (u64, u64)
     (lo, tried)
 }
 
-// The word that reaches b ≤ x * a and whose predecessor does not, and the number of words tried, as for `last`.
-#[total]
-fn first(high: u64, a: &D, b: &D, guess: u64) -> (u64, u64)
-    requires size { 0 < high × high ≤ specs.top }
-    requires short { a.now.1 ≤ 20000 × b.now.1 ≤ 20000 }
-    requires at_low { specs.Short-of (specs.value 0) a.now.0 b.now.0 }
-    requires at_high { specs.Reaches (specs.value high) a.now.0 b.now.0 }
-    requires rising { specs.nought ≤ᵣ a.now.0 }
-    ensures range { 0 < result.0 × result.0 ≤ high }
-    ensures reaches { specs.Reaches (specs.value result.0) a.now.0 b.now.0 }
-    ensures before { specs.Short-of (specs.value (result.0 - 1)) a.now.0 b.now.0 }
-    ensures exact { result.0 ≡ specs.lowest high a.now.0 b.now.0 }
-    ensures count { (fuel : ℕ) → high ≤ fuel → result.1 ≡ specs.probes fuel 0 high guess 1 (result.0 - 1) }
-    ensures most { result.1 ≤ 93 }
-{
-    let mut lo = 0;
-    let mut hi = high;
-    let mut step = 1;
-    let mut tried = 0;
-    while hi - lo > 1 {
-        let next = pick(lo, hi, guess, step);
-        let mid = next.0;
-        step = next.1;
-        tried += 1;
-        let left = times(&decode(mid), a);
-        if at_most(b, &left) {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
-    (hi, tried)
-}
-
 // (1 + 5·2⁻⁵³) x
 #[total]
 fn loosen(x: f64) -> D
@@ -376,94 +342,18 @@ pub fn straight<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
     }
 }
 
-// The duration 4r + 2h + c.
-#[total]
-fn duration(r: f64, h: f64, c: f64) -> D
-    requires finite { IsFinite r × IsFinite h × IsFinite c }
-    ensures { result.0 ≡ specs.span (val r) (val h) (val c) }
-    ensures size { result.1 ≤ 8000 }
-{
-    let ramps = plus(&plus(&exact(r), &exact(r)), &plus(&exact(r), &exact(r)));
-    plus(&ramps, &plus(&plus(&exact(h), &exact(h)), &exact(c)))
-}
-
-// The least float that is at least x * to / own.
-#[total]
-fn stretched(x: f64, to: &D, own: &D, guess: u64) -> f64
-    requires { specs.Stretchable x to.now.0 own.now.0 }
-    requires short { to.now.1 ≤ 8000 × own.now.1 ≤ 8000 }
-    ensures { specs.Stretched x to.now.0 own.now.0 result }
-    ensures exact { result ≡ specs.stretched_to x to.now.0 own.now.0 }
-{
-    if x == 0.0 {
-        return 0.0;
-    }
-    let b = times(&exact(x), to);
-    // 4665729213955833856 is the word of 8192.
-    f64::from_bits(first(4665729213955833856, own, &b, guess).0)
-}
-
-// The times of `p`, stretched to the duration `to`, with the jerk that they allow. `near` is about `to`.
-#[total]
-fn slowed<level l>(p: Profile, q: Joint, to: &D, near: (f64, f64)) -> Profile
-    where l >= 1, logic l
-    requires joint { specs.Good-joint q }
-    requires solved { specs.Solved q p }
-    requires long { specs.Longer p to.now.0 }
-    requires short { to.now.1 ≤ 8000 }
-    ensures { specs.Slowed q p to.now.0 result }
-    ensures exact { result ≡ specs.slowed_to to.now.0 q p }
-{
-    let own = duration(p.r, p.h, p.c);
-    if at_most(&own, &zero()) {
-        return Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 };
-    }
-    if at_most(to, &own) {
-        // The slowest axis: a search would find the times themselves.
-        return profile(p.r, p.h, p.c, q);
-    }
-    let about = guess::span(p.r, p.h, p.c);
-    let r = stretched(p.r, to, &own, guess::stretch(p.r, near, about));
-    let h = stretched(p.h, to, &own, guess::stretch(p.h, near, about));
-    let c = stretched(p.c, to, &own, guess::stretch(p.c, near, about));
-    profile(r, h, c, q)
-}
-
-/// Each axis takes its own fastest move, slowed down to the duration of the slowest one.
+/// Several joints from rest to rest that arrive together. There is no answer if one of them alone takes 6999 s or more.
 #[total]
 pub fn together<level l>(joints: &[Joint]) -> Result<Vec<Profile>, Error>
     where l >= 1, logic l
-    ensures answer { specs.Together joints.now result }
-    ensures arrives { specs.All-arrive joints.now result }
-    ensures exact { result ≡ specs.together_of joints.now }
+    ensures answer { (ps : _) → result ≡ Ok ps → specs.Together joints.now result }
+    ensures arrives { (ps : _) → result ≡ Ok ps → specs.All-arrive joints.now result }
 {
-    if let Some(all) = quick::together(joints) {
-        return Ok(all);
-    }
     if joints.len() == 0 || !all_valid(joints) {
         return Err(Error::InvalidInput);
     }
-    let mut own = Vec::new();
-    let mut slowest = zero();
-    let mut near = (0.0, 0.0);
-    for &q in joints {
-        match fastest(magnitude(q.distance), q.v_max, q.a_max, q.j_max) {
-            Err(_) => return Err(Error::TrajectoryDuration),
-            Ok(p) => {
-                let t = duration(p.r, p.h, p.c);
-                if at_most(&slowest, &t) {
-                    slowest = t;
-                    near = guess::span(p.r, p.h, p.c);
-                }
-                own.push(p);
-            }
-        }
+    match quick::together(joints) {
+        Some(all) => Ok(all),
+        None => Err(Error::TrajectoryDuration),
     }
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < joints.len() {
-        out.push(slowed(own[i], joints[i], &slowest, near));
-        i += 1;
-    }
-    Ok(out)
 }
