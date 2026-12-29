@@ -83,6 +83,9 @@ fn unit_of(inputs: &[Input], free: bool, named: f64) -> f64 {
                 }
             }
         }
+        if most >= 0.000001 {
+            return 1.0;
+        }
         i += 1;
     }
     if most > 0.0 && most < 0.000001 { unit_below(most) } else { 1.0 }
@@ -155,6 +158,14 @@ fn smooth(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64) -> Shared {
     blend(input.current.p.to_bits(), input.target.p.to_bits(), time.to_bits(), joint, (cap.to_bits(), m.mix.to_bits(), low, high))
 }
 
+// Whether the two ramps of this level take surely less than the time, by more than all roundings here.
+#[total]
+fn spare(u: f64, w: f64, gap: f64, whole: f64) -> bool {
+    let rest = ((u + gap) - w).abs();
+    let all = gap.abs() + rest + 0.000000000001 * (u.abs() + w.abs() + gap.abs());
+    all < 0.999999999999 * whole && whole < 1e300
+}
+
 // The level is the change of the speed in the first ramp. Where the two ramps fill the duration, their sum may be past it by a rounding: then the
 // level is a word or two lower.
 #[total]
@@ -166,6 +177,9 @@ fn turned(input: &Input, q: &Asked, m: &Turn, time: f64, unit: f64) -> Shared {
     };
     let mut level = gap.abs().to_bits();
     let mut motion = position_plain(time.to_bits(), joint, (gap < 0.0, level));
+    if spare(input.current.v, input.target.v, gap, q.limits.a_max * time) {
+        return motion;
+    }
     let mut left: u32 = 4;
     while left > 0 && level > 0 && !formed(&motion) {
         level -= 1;
@@ -327,10 +341,6 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
         plain[i] = q;
         open = open || l.v_max.to_bits() == INFINITY || l.a_max.to_bits() == INFINITY;
         high = high || !fits(inputs[i].limits.v_max) || !fits(inputs[i].limits.a_max) || topmost(inputs[i].limits.v_max) || topmost(inputs[i].limits.a_max) || (!free && grazes(&inputs[i]));
-        let own = about(&q.current, &q.target, &l);
-        if own > t {
-            t = own;
-        }
         i += 1;
     }
     if high {
@@ -339,6 +349,20 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
         }
     }
     let mut found = nothing();
+    if !open {
+        return match solved(inputs, &mut plain, n, free, &when, &mut found) {
+            Ok(time) => Ok(written(inputs, &plain, free, cycles, time, unit, &found)),
+            Err(_) => Err(match questions(inputs) {
+                Err(i) => Fault { error: Error::InvalidInput, joint: Some(i) },
+                Ok(_) => Fault { error: Error::TrajectoryDuration, joint: None },
+            }),
+        };
+    }
+    let mut i = 0;
+    while i < n {
+        t = most(t, about(&plain[i].current, &plain[i].target, &limits[i]));
+        i += 1;
+    }
     let mut left: u32 = 3;
     loop {
         let mut joints = plain;
@@ -346,7 +370,7 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
         let mut top = false;
         let mut endless = None;
         let mut i = 0;
-        while open && i < n {
+        while i < n {
             joints[i].limits = given(&plain[i].current, &plain[i].target, &limits[i], t);
             top = top || topped(&limits[i], &joints[i].limits);
             if endless.is_none() && topped(&inputs[i].limits, &joints[i].limits) {
@@ -361,7 +385,7 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
                 let mut rest = own;
                 let (mut held, mut near) = (0, true);
                 let mut i = 0;
-                while open && i < n {
+                while i < n {
                     let (a, b) = serves(&own[i].current, &own[i].target, &limits[i], &own[i].limits, time);
                     if a {
                         rest[held] = own[i];
@@ -370,7 +394,7 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
                     near = near && b;
                     i += 1;
                 }
-                if !open || held == n || (top && held > 0 && alone(inputs, &mut rest, held, free, &when, time)) {
+                if held == n || (top && held > 0 && alone(inputs, &mut rest, held, free, &when, time)) {
                     if near {
                         return Ok(written(inputs, &joints, free, cycles, time, unit, &found));
                     }
@@ -379,7 +403,7 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
             }
             Err(_) => 7000.0,
         };
-        if !open || left == 0 {
+        if left == 0 {
             return Err(match questions(inputs) {
                 Err(i) => Fault { error: Error::InvalidInput, joint: Some(i) },
                 Ok(_) => Fault { error: if endless.is_some() { Error::LimitRange } else { Error::TrajectoryDuration }, joint: endless },

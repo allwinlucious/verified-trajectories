@@ -330,6 +330,28 @@ pub fn deal(joints: &[Joint], own: &[Motion], moved: &[Motion]) -> Vec<Motion>
     out
 }
 
+// The same, for the motions of a group in motion.
+#[total]
+fn deal_shared(joints: &[Joint], own: &[Motion], moved: &[Shared]) -> Vec<Motion>
+    requires { length own.now ≡ length joints.now }
+    requires all { length moved.now ≡ length (specs.members joints.now) }
+    ensures { result ≡ specs.dealt joints.now own.now (specs.shares moved.now) }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    let mut m = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) {
+            out.push(Motion::Shared(moved[m]));
+            m += 1;
+        } else {
+            out.push(own[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
 // The answers of plan_axes as motions.
 #[total]
 fn own_motions(all: &[Trajectory]) -> Vec<Motion>
@@ -417,9 +439,11 @@ pub(crate) fn first_leaves(joints: &[Joint], planned: &[Motion]) -> Option<usize
 {
     let mut i = 0;
     while i < joints.len() {
-        for last in planned {
-            if leaves(&joints[i], &planned[i], last) {
-                return Some(i);
+        if drifts(&joints[i]) {
+            for last in planned {
+                if leaves(&joints[i], &planned[i], last) {
+                    return Some(i);
+                }
             }
         }
         i += 1;
@@ -471,8 +495,7 @@ fn moving<level l>(joints: &[Joint], own: &[Motion], pace: Pace) -> Result<Plan,
 {
     match arrange(&crowd(joints), pace) {
         Ok(plan) => {
-            let moved = shared_motions(&plan.motions);
-            Ok(Plan { cycles: plan.cycles, motions: deal(joints, own, &moved) })
+            Ok(Plan { cycles: plan.cycles, motions: deal_shared(joints, own, &plan.motions) })
         }
         Err(f) => {
             let joint = match f.joint {
