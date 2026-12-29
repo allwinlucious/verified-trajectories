@@ -25,7 +25,7 @@ use shared_motion::build::{blend, position_plain, velocity_jerk};
 use shared_motion::joint::{Level, Row, Smooth};
 use shared_motion::sample::{Shared, formed};
 
-use crate::group::{Fault, Pace, passed};
+use crate::group::{Fault, Pace, passed, whole};
 use crate::steady::placed;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
@@ -316,8 +316,11 @@ fn tried(joints: &[Asked], kind: Kind, when: &When, out: &mut Answers) -> Result
         return Err(code);
     }
     if when.beat.cycle > 0.0 {
-        return match passed(out.cycles as u64, when.beat.cycle) {
-            Some(t) => Ok((tries == 2, t)),
+        return match whole(out.cycles) {
+            Some(k) => match passed(k, when.beat.cycle) {
+                Some(t) => Ok((tries == 2, t)),
+                None => Err(why::INPUT),
+            },
             None => Err(why::INPUT),
         };
     }
@@ -475,8 +478,11 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
                         out.push(Found { asked: joints[i], motion: own(kind, &found, i), unit });
                         i += 1;
                     }
-                    let k = if pace.cycle > 0.0 { found.cycles as u64 } else { 0 };
-                    let whole = if pace.cycle > 0.0 {
+                    let k = match if pace.cycle > 0.0 { whole(found.cycles) } else { Some(0) } {
+                        Some(k) => k,
+                        None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
+                    };
+                    let end = if pace.cycle > 0.0 {
                         match passed(k, pace.cycle) {
                             Some(t) => t,
                             None => return Err(Fault { error: Error::TrajectoryDuration, joint: None }),
@@ -485,8 +491,8 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
                         most(time * unit + when.left, pace.least)
                     };
                     // In seconds the time can be too small for a number of its own. Then the next one is taken.
-                    let whole = if whole / unit < time || (when.left > 0.0 && whole < 7000.0) { next(whole) } else { whole };
-                    return Ok((whole, k, out));
+                    let end = if end / unit < time || (when.left > 0.0 && end < 7000.0) { next(end) } else { end };
+                    return Ok((end, k, out));
                 }
                 time
             }

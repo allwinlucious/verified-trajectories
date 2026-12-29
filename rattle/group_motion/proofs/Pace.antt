@@ -8,6 +8,8 @@ from RattleFloats.Ieee use binary64, canonicalize, rounded, Float, fin, inf, nan
 from RattleFloats.Proofs.Bounds use finite_between
 from RattleFloats.Proofs.ErrorFree use canonicalize_finite
 from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, lt_iff
+from RattleFloats.Proofs.Whole use of_int_exact
+from RattleIntegers.Integer use pos
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
 from RattleSep.Proofs.Floats use rounded_same
@@ -20,10 +22,10 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.group_motion.crate.needs use
     group-even-rounded-requires-clause-positive-goal, group-floor-quotient-requires-clause-low-goal, group-passed-after-requires-goal, group-proper-returns-goal,
-    group-proper-returns-clause-back-goal, group-chosen-returns-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
+    group-proper-returns-clause-back-goal, group-whole-returns-goal, group-chosen-returns-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
     line-way-returns-goal, quick-waiting-two_sum-requires-goal, quick-waiting-plus-requires-goal
 from Rattle.group_motion.specs use is-placed, placed, Coasts, inert, level, ramps, Sound, Taken
-from Rattle.group_motion.specs.Pace use Allows, last, lasting, Proper, Up
+from Rattle.group_motion.specs.Pace use Counts, Allows, last, lasting, Proper, Up
 from Rattle.fast.specs.Paced use ended, First-from
 from Rattle.motion.specs use frozen, frozen-at, Finite, infinity, served, special, usual, value, zero?
 from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit, word-is
@@ -78,7 +80,7 @@ finite-yes (fin _ _ _) _ = refl
 finite-yes (inf _) h = absurd h
 finite-yes (nan _ _ _) h = absurd h
 
-from-T : {b : Bool} → T b → b ≡ true
+pub from-T : {b : Bool} → T b → b ≡ true
 from-T {b = true} _ = refl
 from-T {b = false} h = absurd h
 
@@ -424,3 +426,26 @@ group-chosen-returns k n is = elim k.match-pace.branch [
   where
     T_ : IsFinite k.args.t
     T_ = finite-is k.args.t k.ranges.t.0 (short-finite _ k.requires.1)
+
+-- What is equal to a number is one.
+equal-number : (x y : Float) → IsFinite x → F.eq x y ≡ true → IsFinite y × (val y ≡ val x)
+equal-number x y X h =
+    let Y = number x y X h in
+    (Y, sym ((eq_iff x y X Y).0 (is-true h)))
+  where
+    number : (x y : Float) → IsFinite x → F.eq x y ≡ true → IsFinite y
+    number (fin _ _ _) (fin _ _ _) _ _ = tt
+    number (fin _ _ _) (inf _) _ h = absurd (false≢true h)
+    number (fin _ _ _) (nan _ _ _) _ h = absurd (false≢true h)
+    number (inf _) y X _ = absurd X
+    number (nan _ _ _) y X _ = absurd X
+
+pub group-whole-returns {𝓁} : group-whole-returns-goal {𝓁}
+group-whole-returns k n is = elim k.after-if-k-le9007199254740992.branch [
+    | inl w ↦
+      let c-is : k.cast-k.result ≡ n = some-injective _ _ (sym w.value-is ∙ is) in
+      let (X, x-is) = of_int_exact (pos k.cast-k.result) w.if-k-le9007199254740992.is in
+      let (C, same) = equal-number _ k.args.c X.0 w.if-rounding_cast-c.is in
+      subst (Counts k.args.c) c-is (w.if-k-le9007199254740992.is, C, same ∙ x-is)
+    | inr w ↦ absurd (none-ne-some _ (sym w.value-is ∙ is))
+  ]
