@@ -105,18 +105,33 @@ def rounded(given):
     return min((abs(p0) + abs(pf)) / 2 ** 49, abs(pf - p0) / 2 ** 10) if u or b or w or f else F(0)
 
 
-def turn(given, phases):
-    """The speed between the two ramps of the motion at the full acceleration that goes as far in the same time as this one, whose end speed is that of the
-    target: of the two numbers around it the one nearer to 0. Without one, 0."""
+def full(given, phases):
+    """For the motion at the full acceleration that goes as far in the same time as this one, whose end speed is that of the target: how far it goes with the
+    speed x between its two ramps, the least and the greatest x, and that way. None if there is no such motion."""
     u, w, a = F(given[1]), F(given[4]), F(given[7])
     found, time = follow(given, phases), sum(length for length, _ in phases)
     if found is None or a * time < abs(w - u):
-        return F(0)
-    way = found[0][0]
+        return None
     covers = lambda x: ((u + x) * abs(x - u) + (x + w) * abs(x - w)) / (2 * a) + x * (time - (abs(x - u) + abs(x - w)) / a)
     low, high = (u + w - a * time) / 2, (u + w + a * time) / 2  # with no hold
-    if not covers(low) <= way <= covers(high):
+    return (covers, low, high, found[0][0]) if covers(low) <= found[0][0] <= covers(high) else None
+
+
+def peaks(given, phases, least):
+    """Whether the speed between the ramps of that motion is at least so large, in either direction, decided without a rounding."""
+    motion = full(given, phases)
+    if motion is None:
+        return least <= 0
+    covers, low, high, way = motion
+    return least <= 0 or least <= high and (least <= low or covers(least) <= way) or -least >= low and (-least >= high or covers(-least) >= way)
+
+
+def turn(given, phases):
+    """That speed, or of the two numbers around it the one nearer to 0. Without such a motion, 0."""
+    motion = full(given, phases)
+    if motion is None:
         return F(0)
+    covers, low, high, way = motion
     for x in (low, high):
         if covers(x) == way:
             return x
@@ -146,10 +161,12 @@ def ends(given, phases, group, room=0):
     v, a, j = given[6:]
     keeps = fastest <= v and hardest <= a and (rate <= j and acceleration == F(given[5]) if j < INF else rate <= a)
     time = sum(length for length, _ in phases)
-    rooms = table(given, time, group, turn(given, phases) if group and j == INF else 0)
+    rooms, miss = table(given, time, group), abs(way - F(given[3]) + F(given[0])) / SHARE
     # With that room too no answer may miss the way by more than the speed limit's share, and what no answer may do is asked of none.
-    far = min(rooms[1] + room, F(v) * time / 2 ** 43) if room else rooms[1]
-    return keeps and abs(speed - F(given[4])) <= SHARE * rooms[0] and abs(way - F(given[3]) + F(given[0])) <= SHARE * far
+    if not keeps or abs(speed - F(given[4])) > SHARE * rooms[0] or room and miss > F(v) * time / 2 ** 43:
+        return False
+    # The row of a joint of a group without a jerk limit grows with its speed between the ramps.
+    return miss <= rooms[1] + room or group and j == INF and time > 0 and peaks(given, phases, (miss - room) * 2 ** 53 / (8 * time))
 
 
 def may_ask(given):
