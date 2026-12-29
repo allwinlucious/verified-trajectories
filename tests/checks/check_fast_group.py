@@ -39,7 +39,7 @@ KINDS = ("through", "to rest", "from rest to rest", "target accelerates", "short
 # The share without an answer in 30000 requests each: (jerk limit, restarted, joints). A restart shortly before the end of a motion leaves a
 # short motion that may end within the table's row, and there the exact planner has to answer.
 MEASURED = {(True, False, 2): .0001, (True, False, 7): .0001, (True, True, 2): .0032, (True, True, 7): .0036,
-            (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0151, (False, True, 7): .0150}
+            (False, False, 2): .0001, (False, False, 7): .0001, (False, True, 2): .0001, (False, True, 7): .0001}
 # The same share where no joint's short motion ends within twice the table's row.
 ALONE = {(True, 2): .0008, (True, 7): .0018, (False, 2): .0001, (False, 7): .0001}
 
@@ -170,8 +170,8 @@ def nearest(q):
         context.prec = 60
         u, b, w, f, v, a, j = [D(x) for x in (q.current.v, q.current.a, q.target.v, q.target.a, q.limits.v_max, q.limits.a_max, q.limits.j_max)]
         if j == INF:
-            way, change, time = D(q.target.p) - D(q.current.p), abs(w - u), abs(w - u) / a
-            return float(abs((u + w) / 2 * time - way) / ((2 * change + abs(u) + abs(w)) * time / 2 ** 53 + D("1e-300")))
+            way, time = D(q.target.p) - D(q.current.p), abs(w - u) / a
+            return float(abs((u + w) / 2 * time - way) / (8 * max(abs(u), abs(w)) * time / 2 ** 53 + D("1e-300")))
         way = D(q.target.p - q.current.p)
         ramp, turns = [(abs(f - b) / j, j if f > b else -j, None)], []
         for s in (1, -1):
@@ -217,14 +217,14 @@ def off(q, r):
         first, last = w - start[1], u - w
         up, down = abs(first) / a, abs(last) / a
         way = (start[1] + w) / 2 * up + w * (time - up - down) + (w + u) / 2 * down
-        row = 2 * abs(first) + abs(start[1]) + abs(u)
+        row = 8 * max(abs(start[1]), abs(w), abs(u))
         rates = (a if first > 0 else -a, F(0), a if last > 0 else -a)
         x, end, _ = ride(start, [(length, F(0), rate) for length, rate in zip(lengths, rates)], sum(lengths))
         turned = abs(first) + abs(last)
         return (min(lengths) < 0 or abs(sum(lengths) - time) > unit * time or up + down > time
                 or any(abs(long - exact) > unit * exact for exact, long in ((up, lengths[0]), (down, lengths[2])))
                 or abs(start[0] + way - F(q.target.p)) > unit / 2 * row * time or abs(end - u) > unit * turned
-                or abs(x - F(q.target.p)) > unit * (row / 2 + max(abs(start[1]), abs(w), abs(u)) + turned / 2) * time)
+                or abs(x - F(q.target.p)) > unit * (row / 2 + row / 8 + turned / 2) * time)
     x = u = F(0)
     for share, row, down in ((1 - F(r.mix), r.low, True), (F(r.mix), r.high, False)):
         if share:
