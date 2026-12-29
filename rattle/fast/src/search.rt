@@ -4,7 +4,6 @@
 //! for the next time at which it may arrive first, and the others are asked again.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::pair::{add, exactly};
 
 pub trait Comes {
     type Answer;
@@ -39,14 +38,23 @@ fn later(from: f64, time: f64) -> f64 {
     f64::INFINITY
 }
 
+/// The number next to x + y + z, and what is left: only its sign counts, and that is exact.
+#[inline(always)]
+fn summed(x: f64, y: f64, z: f64) -> (f64, f64) {
+    let some = two_sum(x, y);
+    let rest = two_sum(some.low, z);
+    let all = two_sum(some.high, rest.high);
+    (all.high, if all.low != 0.0 { all.low } else { rest.low })
+}
+
 /// The least number that is not before `time` past `wait`.
 #[inline(always)]
 pub fn ends(time: f64, wait: Pair) -> f64 {
     if wait.high == 0.0 {
         return time;
     }
-    let x = add(wait, exactly(time));
-    if x.low > 0.0 { f64::from_bits(x.high.to_bits() + 1) } else { x.high }
+    let (sum, rest) = summed(wait.high, time, wait.low);
+    if rest > 0.0 { f64::from_bits(sum.to_bits() + 1) } else { sum }
 }
 
 /// The largest number that is not past `time` less `wait`.
@@ -55,14 +63,13 @@ pub fn lasts(time: f64, wait: Pair) -> f64 {
     if wait.high == 0.0 {
         return time;
     }
-    let x = two_sum(time, -wait.high);
-    let x = add(x, exactly(-wait.low));
-    if x.high <= 0.0 {
+    let (left, rest) = summed(time, -wait.high, -wait.low);
+    if left <= 0.0 {
         0.0
-    } else if x.low < 0.0 {
-        f64::from_bits(x.high.to_bits() - 1)
+    } else if rest < 0.0 {
+        f64::from_bits(left.to_bits() - 1)
     } else {
-        x.high
+        left
     }
 }
 
@@ -97,7 +104,8 @@ impl Pace {
     /// The first time from `time` on at which the joints may arrive, and its cycles.
     pub fn from(&self, time: f64) -> (f64, f64) {
         let time = f64::max(time, self.least);
-        if self.cycle == 0.0 {
+        // From 7000 s on no arrival counts, and past 2^53 cycles their numbers could not be told apart.
+        if (self.cycle == 0.0) | (time > 7000.0) {
             return (time, 0.0);
         }
         let mut k = (time / self.cycle).ceil();

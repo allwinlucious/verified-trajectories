@@ -570,6 +570,27 @@ def resting(planner, rng, jerk, n, pace):
             return asked, least, cycle, time
 
 
+# A duration and a cycle for two joints that take 4 s, and the time of their arrival, or None if the code has to be that for more than 7000 s.
+TOO_LONG = 8
+ALLOWED = ((0.0, 0.0, 4.0), (5.0, 0.0, 5.0), (LONGEST, 0.0, LONGEST), (0.0, 7000.0, LONGEST), (4.5, 1.5, 4.5), (4.6, 1.5, 6.0), (math.nextafter(LONGEST, INF), 0.0, None),
+           (0.0, 7000.1, None), (6999.9999, 0.3, None), (1e20, 0.0, None), (1e20, 0.7, None), (1e300, 1e-12, None), (0.0, 1e300, None))
+
+
+def allowed_times(planner):
+    """Whether an arrival is not the first one that is allowed, for `ALLOWED` and each kind of joints."""
+    failed = 0
+    for jerks in ((1.0, 1.0), (INF, INF), (1.0, INF)):
+        asked = [(0.0, 0.0, 0.0, 2.0 if j < INF else 4.0, 0.0, 0.0, 2.0, 1.0, j) for j in jerks]
+        for least, cycle, time in ALLOWED:
+            code, answers, _ = paced(planner, asked, least, cycle)
+            right = not code and allowed(F(time)) >= F(answers[0][1].time) >= max(2 * F(time) - allowed(F(time)), F(least)) if time else code == TOO_LONG
+            if not right:
+                failed += 1
+                print(f"FAIL from {least} s on in cycles of {cycle} s: {code or answers[0][1].time}, not {time or TOO_LONG}")
+    print(f"{'FAIL' if failed else 'ok':5}the first times that are allowed: {failed} of {3 * len(ALLOWED)} missed", flush=True)
+    return bool(failed)
+
+
 def on_pace(planner, asked, least, cycle, time):
     """As `judged`, for a group that may arrive only when that is allowed."""
     code, answers, cycles = paced(planner, asked, least, cycle)
@@ -682,6 +703,7 @@ def main():
     if count < 1:
         sys.exit("REQUESTS has to be at least 1")
     failed = fixed(Planner(sys.argv[1]))
+    failed |= allowed_times(Planner(sys.argv[1]))
     failed |= ending(Planner(sys.argv[1]), 20 * count, seed)
     # The room for rounded positions is only in the row of one joint with a jerk limit.
     rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk and n == 1]

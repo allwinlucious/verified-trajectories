@@ -3,7 +3,9 @@ import math
 import random
 import sys
 import unittest
+from contextlib import redirect_stdout
 from fractions import Fraction as F
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -203,6 +205,15 @@ class FastChecker(unittest.TestCase):
                                                         (2.5, 5, 0.0, .5, F(2), "longer"), (2.5, 5, 2.6, .5, F(3), "wrong")):
             self.assertEqual(on_pace(Group(time, cycles), [PLAIN, PLAIN], least, cycle, known)[0], said, (time, cycles, least, cycle))
         self.assertEqual(on_pace(Group(2.5, 5, 9), [PLAIN, PLAIN], 0.0, .5, F(5, 2)), ("refused", None))
+
+    def test_a_planner_that_is_done_too_early_or_too_late_misses_the_first_time(self):
+        for late, missed in ((0.0, False), (-1e-6, True), (1e-6, True)):
+            def paced(planner, asked, least, cycle, late=late):
+                time = next(x[2] for x in check_fast.ALLOWED if x[:2] == (least, cycle))
+                return (0, [(None, Ramps(time + late, 0, 0, 0, 0))], 0) if time else (check_fast.TOO_LONG, [], 0)
+
+            with patch("check_fast.paced", paced), redirect_stdout(StringIO()):
+                self.assertEqual(check_fast.allowed_times(None), missed)
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):
