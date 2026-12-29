@@ -852,7 +852,7 @@ binary64 number that is not above the exact `T − T_r,i`.
 
 **Proved:** `DirectionalSync.search_isLeast`, `DirectionalSync.discrete_search`, `MinDuration.example_min_duration`,
 `MinDuration.example_discrete`. Program: `durations`. In AnTT for the planner in doubles, without a jerk limit:
-the arrivals in [`Pace`](../rattle/fast/proofs/Pace.antt), the walk in [`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
+the pace in [`Pace`](../rattle/fast/proofs/Pace.antt), the walk in [`Arrivals`](../rattle/fast/proofs/Arrivals.antt).
 
 ### On a straight line
 
