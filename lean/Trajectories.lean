@@ -31,3 +31,4 @@ import Trajectories.DurationSearch
 import Trajectories.DirectionalSync
 import Trajectories.DirectionalLine
 import Trajectories.DirectionalExact
+import Trajectories.Window

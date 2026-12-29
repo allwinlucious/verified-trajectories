@@ -404,13 +404,13 @@ theorem Fits.motion (fit : Fits v a w f V P N T p z h k c)
     UnitMotion (area v a w f p z h k c) v a w f lo V P N T (profile a f P N T (2*p+h-a) c) :=
   Phases.motion fit.1 fit.2.1 fit.2.2.2 hv hw
 
-/-- **An envelope contact goes furthest:** no motion of the same duration covers more. -/
-theorem Upper.greatest {U : ℝ} (hU : Upper U v a w f V P N T)
-    (hv : Safe lo V P N v a) (hw : Safe lo V N P w (-f)) :
-    IsGreatest {d | ∃ g, UnitMotion d v a w f lo V P N T g} U := by
+/-- **An envelope contact goes furthest,** also beside motions to a lower end speed: none of the same duration
+covers more. -/
+theorem Upper.ahead {U x : ℝ} {u : ℝ → ℝ} (hU : Upper U v a w f V P N T)
+    (hv : Safe lo V P N v a) (hw : Safe lo V N P w (-f)) (hu : UnitMotion D v a x f lo V P N T u)
+    (xw : x ≤ w) : D ≤ U := by
   obtain ⟨p, z, h, k, c, fit, rfl⟩ := hU
-  have motion := fit.motion hv hw
-  have ht := motion.time_nonneg
+  have ht := hu.time_nonneg
   obtain ⟨hp, hr, hm, cap⟩ := fit
   let b := 2*p+h-a
   let g := profile a f P N T b c
@@ -418,15 +418,13 @@ theorem Upper.greatest {U : ℝ} (hU : Upper U v a w f V P N T)
   have ha : -N ≤ a ∧ a ≤ P := ⟨hv.1, hv.2.1⟩
   have hf : -N ≤ f ∧ f ≤ P := ⟨by linarith [hw.2.1], by linarith [hw.1]⟩
   obtain ⟨last, dist, coast, _⟩ := integrate (lo := lo) (V := V) ha hf hp rfl hr
-  refine ⟨⟨g, motion⟩, ?_⟩
-  rintro D ⟨u, hu⟩
   rw [← hu.displacement, ← dist]
   have hc := continuousOn_of_jerk zero_le_one hu.jerk
   apply integral_mono_on ht ((continuousOn_const.add
     (continuousOn_velocity hc ht)).intervalIntegrable_of_Icc ht)
     ((vel_cont hg).intervalIntegrable _ _)
   have left : vel v u 0 ≤ vel v g 0 := by simp [vel, velocity]
-  have right : vel v u T ≤ vel v g T := by rw [hu.vel_end, show vel v g T = w from last]
+  have right : vel v u T ≤ vel v g T := by rwa [hu.vel_end, show vel v g T = w from last]
   by_cases cz : c = 0
   · apply dominates hu hg (B := b) le_rfl le_rfl left right
     intro t _
@@ -448,6 +446,14 @@ theorem Upper.greatest {U : ℝ} (hU : Upper U v a w f V P N T)
   intro s hs
   simp only [g, profile, min_eq_right (sub_nonpos.mpr hs.1),
     max_eq_right (show b-s ≤ b+c-s by linarith [bc.2.2])]
+
+/-- **An envelope contact goes furthest:** no motion of the same duration covers more. -/
+theorem Upper.greatest {U : ℝ} (hU : Upper U v a w f V P N T)
+    (hv : Safe lo V P N v a) (hw : Safe lo V N P w (-f)) :
+    IsGreatest {d | ∃ g, UnitMotion d v a w f lo V P N T g} U := by
+  refine ⟨?_, fun D ⟨u, hu⟩ => hU.ahead hv hw hu le_rfl⟩
+  obtain ⟨p, z, h, k, c, fit, rfl⟩ := hU
+  exact ⟨_, fit.motion hv hw⟩
 
 /-! ### Phase count -/
 
