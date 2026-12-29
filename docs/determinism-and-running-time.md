@@ -218,6 +218,65 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/nat.rt` | `whole` | recursion | 1 | `length m - i` | the limbs of the number, at most 36 for a difference of two binary64 numbers | two products and one sum of enclosures: constant work |
 | velocity_state | `src/check.rt` | `longest` | recursion | 1 | `hi - lo`; **at most 63 probes and the count, in the contract** (its fuel) | 62 or 63 where it runs: it halves `[0, q)` for a word `q` of a time near 1 s. It runs only where the last ramp would end past the smaller of two limits; **never with one limit, proved** (`plain`) | `decode`, `times`, one `at_most` on exact numbers of sizes up to 6000: at most 1,509 steps for each word tried, proved |
 | ramps | `src/jump.rt` | `ramp_word_counted` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
+| fast | `src/c.rt` | `fast_judge_plain_group` | loop | 2 | the range | `n`, twice | one copy or one compare. Only the measurements call this file |
+| fast | `src/c.rt` | `fast_mixed_group` | loop | 2 | the range | `n`, twice | one copy |
+| fast | `src/c.rt` | `ramps` | loop | 1 | the range | `n` | the times of one motion |
+| fast | `src/group.rt` | `whole_at` | loop | 2 | the range | 2, each with up to 2 inside | one motion in a given time, with its check, in floats |
+| fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
+| fast | `src/group_all.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
+| fast | `src/group_all.rt` | `moves` | loop | 1 | the joints left | `n`, or up to the first joint that needs longer | one answer of a joint in a given time, with its check, in floats |
+| fast | `src/group_all.rt` | `quickly` | loop | 1 | the rounds left | at most 49 | one `moves` |
+| fast | `src/group_all.rt` | `read` | loop | 1 | the joints left | `n` | one joint checked, and a guess of its time, in floats |
+| fast | `src/group_all.rt` | `slowest` | loop | 3 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
+| fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
+| fast | `src/group_near.rt` | `corners` | loop | 2 | the range | 4, each with up to 3 inside | one motion to a corner of what is allowed, in floats |
+| fast | `src/group_near.rt` | `firsts` | loop | 3 | the range | 2, each with up to 6 and up to 8 inside | one motion and the `corners` next to it, in floats |
+| fast | `src/group_near.rt` | `mixed_closely` | loop | 2 | the range | 5, each with up to 2 inside | two motions in a given time, with their check, in floats |
+| fast | `src/group_near.rt` | `never` | recursion | 1 | none | 1: the method asks the function of the same name | three motions in a given time, in floats |
+| fast | `src/group_near.rt` | `next` | loop | 1 | the range | the arrivals listed for one joint | two compares |
+| fast | `src/group_near.rt` | `own` | loop | 1 | the range | the arrivals listed for one joint | one compare; next to the time asked for, one check |
+| fast | `src/mixed.rt` | `plan_many` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
+| fast | `src/mixed.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
+| fast | `src/near.rt` | `closest` | loop | 2 | the range | 2, each with up to 8 inside | one motion with two peaks, in floats |
+| fast | `src/near.rt` | `crossing` | loop | 1 | the steps left | at most 256: it ends within 1e-6 of the root, and of any two steps one halves what is left | one value of a function, in floats |
+| fast | `src/near.rt` | `finer` | loop | 1 | the range | at most 2 | what a motion misses, in pairs of floats |
+| fast | `src/near.rt` | `list` | loop | 5 | the range | 2, each with up to 6 inside, then 4 corners with up to 5 shares of at most 3 steps | one motion compared with the best, in floats |
+| fast | `src/near.rt` | `polish` | loop | 1 | the steps left | at most 64: each step but two halves what the motion misses | one step of Newton's rule, in pairs of floats |
+| fast | `src/near.rt` | `soonest` | loop | 1 | the range | 2 | one root, in floats |
+| fast | `src/one_answer.rt` | `closer` | loop | 1 | the range | at most 8 | one step towards a root, in pairs of floats |
+| fast | `src/one_answer.rt` | `held` | loop | 1 | the range | at most 40 | one step towards a root, in floats |
+| fast | `src/one_answer.rt` | `quartic` | loop | 1 | the range | at most 40 | one step towards a root, in floats |
+| fast | `src/one_check.rt` | `brief` | loop | 1 | the range | 8 | one sweep of exact sums over nine floats |
+| fast | `src/one_check.rt` | `crest_closely` | loop | 1 | the range | 60 | one step towards a root, in pairs of floats |
+| fast | `src/pace.rt` | `ends` | loop | 1 | the steps left | 3 | one compare, in pairs of floats |
+| fast | `src/pace.rt` | `from` | loop | 1 | the steps left | at most 5, 1 or 2 as a rule: the quotient is off by a rounding | two products and compares, exact |
+| fast | `src/pace.rt` | `lasts` | loop | 1 | the steps left | 2 | one compare, in pairs of floats |
+| fast | `src/plain_group.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
+| fast | `src/plain_group.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
+| fast | `src/plain_group.rt` | `landed` | loop | 1 | the joints left | `n`, or up to the first joint that does not land | one check of a joint, in floats |
+| fast | `src/plain_group.rt` | `quickly` | loop | 1 | the rounds left | at most `n + 1` | one `turns` |
+| fast | `src/plain_group.rt` | `read` | loop | 1 | the joints left | `n` | one joint checked, in floats |
+| fast | `src/plain_group.rt` | `slowest` | loop | 4 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
+| fast | `src/plain_group.rt` | `turns` | loop | 1 | the joints left | `n`, or up to the first joint that needs longer | one answer of a joint in a given time, with its check, in floats |
+| fast | `src/plain_group.rt` | `landed_after` | loop | 1 | the joints left | `n`, or up to the first joint that does not land | one check of a joint, in floats |
+| fast | `src/plain_group_near.rt` | `arrives` | loop | 2 | the range | 2, each with up to 3 inside | one check, in floats |
+| fast | `src/plain_group_near.rt` | `arrives` | recursion | 1 | none | 1: it asks the functions `speed` and `lands`, and a method `lands` asks it | one speed for a given time, in floats |
+| fast | `src/plain_group_near.rt` | `firsts` | loop | 3 | the range | 3, each with 2 and 2 inside | one arrival, in pairs of floats |
+| fast | `src/plain_group_near.rt` | `lands` | recursion | 1 | none | 1: the method asks `arrives`, which asks the function of the same name | one check, in floats |
+| fast | `src/plain_group_near.rt` | `next` | loop | 1 | the range | 48 | two compares |
+| fast | `src/plain_group_near.rt` | `opens` | loop | 1 | the range | 5 | two compares, in pairs of floats |
+| fast | `src/plain_group_near.rt` | `take` | loop | 1 | the range | at most 3 | one write into the buffer |
+| fast | `src/plain_group_near.rt` | `unbeaten` | loop | 2 | the rounds left, and the joints left | at most 64 rounds of `n`; a joint shuts at most twice | at most two tests of a joint, in pairs of floats |
+| fast | `src/plain_group_near.rt` | `unbeaten_on` | loop | 2 | the rounds left, and the joints left | at most 128 rounds of `n`, one for each arrival in question | at most three tests of a joint, in pairs of floats |
+| fast | `src/plain_near.rt` | `any` | loop | 2 | the range | 4, then 8 | one test, in floats |
+| fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |
+| fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
+| fast | `src/search.rt` | `all_land` | loop | 1 | the range | `n`, or up to the first joint that does not land | one motion in a given time, with its check, in floats |
+| fast | `src/search.rt` | `later` | loop | 1 | what is left up to 16384 | at most 13: it doubles from 2 to 8192 | one compare |
+| fast | `src/search.rt` | `search` | loop | 3 | the times left to try, then the joints left | `n`, then at most 65,536 times of `n`, then `n`; none of the checks tries 256 times | one motion of a joint in a given time, with its check, in floats; where that fails, the list of its arrivals |
+| fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint checked, in floats |
+| fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
+| fast | `src/waiting.rt` | `timed` | loop | 1 | the range | `n` | a few compares |
 | motion | `src/curve.rt` | `steps` | loop | 1 | `7 - i` | 7 | one phase on pairs of floats: constant work, no allocation; run at most twice in a call |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |

@@ -29,12 +29,16 @@ const LATEST: u64 = 8192;
 /// How much later than a first arrival, 1 + 2^-39, the joints may arrive to end near their targets: half of what an answer may be later.
 const BESIDE: f64 = 1.000000000001819;
 
+/// How many times are tried at most: 17 n + 1 for n joints, at most 256 of them, and each up to 13 times a little later.
+const ROUNDS: u32 = 65536;
+
 /// The first time past `time` that is 2, 4, 8 and so on numbers after `from`, or infinity.
 #[inline(always)]
+#[total]
 fn later(from: f64, time: f64) -> f64 {
     let mut late = 2;
     while (late <= LATEST) & (from > 0.0) {
-        let t = f64::from_bits(from.to_bits() + late);
+        let t = f64::from_bits(from.to_bits().wrapping_add(late));
         if t > time {
             return t;
         }
@@ -46,26 +50,48 @@ fn later(from: f64, time: f64) -> f64 {
 /// A time before which no group arrives for which the first time found is `first`: an answer may be later than a motion by a 2^-38th and
 /// 2^-40 s, here twice both.
 #[inline(always)]
+#[total]
 pub fn surely(first: f64) -> f64 {
     f64::max(first * 0.999999999992724 - 1.8189894035458565e-12, 0.0)
 }
 
 /// A hair before the first arrival: raised limits only move it by less where it is not next to a jump.
 #[inline(always)]
+#[total]
 pub fn hardly(first: f64) -> f64 {
     first * 0.999999999
 }
 
 /// The latest arrival that saves enough against `slow` for limits raised by a hair.
 #[inline(always)]
+#[total]
 pub fn sooner(slow: f64) -> f64 {
     slow * 0.9990243902
+}
+
+/// Whether each joint has a motion that lands when all arrive at `time`.
+#[total]
+fn all_land<A: Comes>(all: &[A], waits: &[Pair], time: f64) -> bool
+    requires { length waits.now ≡ length all.now }
+{
+    for i in 0..all.len() {
+        let Some(own) = lasts(time, waits[i]) else {
+            return false;
+        };
+        if all[i].lands(own).is_none() {
+            return false;
+        }
+    }
+    true
 }
 
 /// The least time that all joints can take and the pace allows, and its cycles. `hard`: the joint that is asked first. `first`: no time
 /// before it is one for all. `until`: later ones do not count.
 #[inline(never)]
-pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, until: f64, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)> {
+#[total]
+pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, until: f64, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)>
+    requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) × (hard < length all.now) }
+{
     let n = all.len();
     // The joints whose lists those are: only a joint that stops the others needs one, and two may stop each other in turn.
     let mut whose = [n; 2];
@@ -84,6 +110,7 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
     // The time at which the joint `whom` may arrive first, from which on `time` is counted.
     let (mut from, mut whom) = (time, n);
     let mut done = 0;
+    let mut round = 0;
     // Whether a joint has one of the motions of its list.
     let mut edge = false;
     while done < n {
@@ -133,7 +160,8 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
             }
             time = f64::min(arrival, late);
         }
-        if !(time <= until) {
+        round += 1;
+        if !(time <= until) | (round >= ROUNDS) {
             return None;
         }
         hard = i;
@@ -141,10 +169,12 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
     }
     // A motion that may arrive first ends at the edge of what is allowed, and a plan anew on its way could then only take a detour.
     let late = f64::min(from * BESIDE, until);
-    if edge & (pace.cycle == 0.0) & (late > time) && (0..n).all(|i| lasts(late, waits[i]).and_then(|own| all[i].lands(own)).is_some()) {
+    if edge & (pace.cycle == 0.0) & (late > time) && all_land(all, waits, late) {
         for i in 0..n {
-            if let Some(q) = lasts(late, waits[i]).and_then(|own| all[i].lands(own)) {
-                out[i] = q;
+            if let Some(own) = lasts(late, waits[i]) {
+                if let Some(q) = all[i].lands(own) {
+                    out[i] = q;
+                }
             }
         }
         time = late;
