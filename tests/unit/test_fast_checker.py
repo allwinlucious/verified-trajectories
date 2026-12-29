@@ -82,6 +82,9 @@ class FastChecker(unittest.TestCase):
         self.assertAlmostEqual(float(check_fast.turn((*PLAIN[:3], .5, 0.0, 0.0, 1.0, 1.0, INF), slow)), 1 - math.sqrt(.5))
         for more, counts in ((1, True), (4, False)):
             self.assertEqual(ends((*PLAIN[:3], .5 + more * 2.0 ** -52, 0.0, 0.0, 1.0, 1.0, INF), slow, True), counts)
+        small = (*PLAIN[:3], 2.0 ** -80 + 2.0 ** -132, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(1, 2 ** 80)), (F(1), F(-1, 2 ** 80))]
+        self.assertGreaterEqual(check_fast.turn(*small), F(1, 2 ** 81))
+        self.assertTrue(ends(*small, True))
         self.assertEqual(check_fast.turn((*PLAIN[:3], 9.0, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(2)), (F(1), F(-2))]), 0)
 
     def test_the_joints_of_a_group_have_one_time(self):
@@ -280,6 +283,14 @@ class FastChecker(unittest.TestCase):
             x = (*PLAIN[:3], float(way), 0.0, 0.0, float(v), float(a), float(j))
             self.assertTrue(check_fast.far_enough(x, time), x)
             self.assertFalse(check_fast.far_enough(x, F(time) - F(1, 10 ** 9)), x)
+        # It counts too where the joint arrives within three quarters of its errors.
+        near = (*PLAIN[:3], 1 + 2.0 ** -52, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertTrue(ends(near, [(F(1), F(1)), (F(1), F(-1))], True))
+        self.assertEqual(check_fast.resting_for([near] * 2, 0.0, .5, check_fast.rest_to_rest(near)), 2)
+        # And where the hair is many cycles long.
+        x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF)
+        self.assertLessEqual(check_fast.resting_for([x] * 2, 0.0, 2.0 ** -48, check_fast.rest_to_rest(x)), 2)
+        self.assertGreater(check_fast.resting_for([x] * 2, 0.0, 2.0 ** -48, check_fast.rest_to_rest(x)), 2 - F(1, 2 ** 48))
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):

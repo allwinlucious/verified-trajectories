@@ -119,7 +119,10 @@ def turn(given, phases):
     for x in (low, high):
         if covers(x) == way:
             return x
-    for _ in range(60):
+    # Until the two are next to each other for their own size, also where that is far below the speeds that the time allows.
+    for _ in range(2200):
+        if low * high > 0 and high - low <= min(abs(low), abs(high)) / 2 ** 60:
+            break
         middle = F(float((low + high) / 2)) if low < F(float((low + high) / 2)) < high else (low + high) / 2
         if covers(middle) == way:
             return middle
@@ -622,11 +625,13 @@ def rest_to_rest(x):
 
 
 def far_enough(x, time):
-    """Whether the joint has a motion between its two states at rest in just this time, decided in fractions."""
+    """Whether the joint of a group has a motion between its two states at rest in just this time, decided in fractions: it may end within the share of
+    the errors that `ends` allows a known motion."""
     way, v, a, j, time = abs(F(x[3]) - F(x[0])), F(x[6]), F(x[7]), x[8], F(time)
     if j == INF:
         w = min(v, a * time / 2)
-        return w * (time - w / a) >= way
+        return w * (time - w / a) + SHARE * table(x, time, True, w)[1] >= way
+    way -= SHARE * table(x, time, True)[1]
     j = F(j)
     ramped = v / a + a / j if v * j > a * a else None  # from rest to the speed limit; None for the root of 4 v / j
     if time >= 2 * ramped if ramped else time ** 2 >= 16 * v / j:
@@ -637,10 +642,18 @@ def far_enough(x, time):
 
 
 def resting_for(asked, least, cycle, fastest):
-    """The first time that is allowed and in which each joint has its motion. `fastest` is a hair too long, which can hide a cycle."""
-    time, count = whole(least, cycle, fastest)
-    before = (count - 1) * F(cycle)
-    return before if count and before >= least and all(far_enough(x, up(before)) for x in asked) else time
+    """The first time that is allowed and in which each joint has its motion. `fastest` is a hair too long, which can hide cycles."""
+    time, high = whole(least, cycle, fastest)
+    if not cycle:
+        return time
+    low = math.ceil(F(least) / F(cycle))
+    while low < high:
+        middle = (low + high) // 2
+        if all(far_enough(x, up(middle * F(cycle))) for x in asked):
+            high = middle
+        else:
+            low = middle + 1
+    return high * F(cycle)
 
 
 def resting(rng, jerk, n, pace):
