@@ -8,8 +8,8 @@
 All are played in real time.
 
 **Everything that moves is planned by this repository's verified binaries:** joints that move together by
-[`multi_axis`](../../rattle/multi_axis/), those that move on their own (the Franka's fingers, the belts) by
-[`position_jerk`](../../rattle/position_jerk/). `position_jerk` also plans the delta robot's way along a line in
+[`multi_axis`](https://github.com/allwinlucious/verified-trajectories/tree/3027e4a3/rattle/multi_axis), those that move on their own (the Franka's fingers, the belts) by
+[`position_jerk`](https://github.com/allwinlucious/verified-trajectories/tree/3027e4a3/rattle/position_jerk). `position_jerk` also plans the delta robot's way along a line in
 its motor angles. The answers are recorded ([Franka](answers.json)), with the binaries' SHA-256. The Franka's limits are
 those of the [Franka demo](../franka/README.md#limits).
 

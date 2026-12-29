@@ -15,7 +15,7 @@ A frame takes about 10 s in light and 12 s in dark on a MacBook with an M5, so b
 
 ## How it works
 
-The robot, its masses and its payload of 1 kg are those of the [delta demo](../../delta/README.md), and so is the planning: a move is a straight line in the three motor angles, and the verified binary [`position_jerk`](../../../rattle/position_jerk/) plans how far along it the robot is. The limits of each move are worked out from the torque that its motors may use. All 24 moves go from rest to rest. The belts are planned by `position_jerk` too. The recorded answers are in [`answers.json`](answers.json), the checks in [`checks.json`](checks.json).
+The robot, its masses and its payload of 1 kg are those of the [delta demo](../../delta/README.md), and so is the planning: a move is a straight line in the three motor angles, and the verified binary [`position_jerk`](https://github.com/allwinlucious/verified-trajectories/tree/3027e4a3/rattle/position_jerk) plans how far along it the robot is. The limits of each move are worked out from the torque that its motors may use. All 24 moves go from rest to rest. The belts are planned by `position_jerk` too. The recorded answers are in [`answers.json`](answers.json), the checks in [`checks.json`](checks.json).
 
 **The limits are lower than in the demo:** one part takes about 1.8 s here and 0.73 s there.
 

@@ -9,8 +9,8 @@
 
 | Move | Binary |
 |---|---|
-| Along the whole rail, rest to rest | [`position_jerk`](../../rattle/position_jerk/) |
-| Arrive at the first part already moving at the scanning speed of 0.4 m/s | [`position_jerk_general`](../../rattle/position_jerk_general/) |
+| Along the whole rail, rest to rest | [`position_jerk`](https://github.com/allwinlucious/verified-trajectories/tree/3027e4a3/rattle/position_jerk) |
+| Arrive at the first part already moving at the scanning speed of 0.4 m/s | [`position_jerk_general`](https://github.com/allwinlucious/verified-trajectories/tree/3027e4a3/rattle/position_jerk_general) |
 | Scan the parts at 0.4 m/s | `position_jerk_general`, with the velocity limit lowered to 0.4 m/s |
 | Turn round and pass a point behind at 0.5 m/s | `position_jerk_general` |
 | Turn round again and stop at home | `position_jerk_general` |
