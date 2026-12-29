@@ -4,6 +4,8 @@
 
 use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::pair::{add, multiply, sqrt, subtract};
+use pairs::watched;
+use pairs::watched::Watched;
 
 use crate::level::{Exact, Row, Sums, View, exact, peak, view, way};
 use crate::plain_check::cover;
@@ -96,7 +98,9 @@ fn settled(u: Pair, a: f64, q: Pair) -> (Pair, bool)
     if (u.low == 0.0) & (q.low == 0.0) {
         return (two_sum(if a > 0.0 { u.high } else { -u.high }, 0.5 * q.high), true);
     }
-    (add(if a > 0.0 { u } else { neg(u) }, scale(q, 0.5)), false)
+    let left = Watched { at: if a > 0.0 { u } else { neg(u) }, sure: true };
+    let sum = watched::add(left, Watched { at: scale(q, 0.5), sure: q.low == 0.0 });
+    (sum.at, sum.sure)
 }
 
 /// Whether x is at most the limit, if that is certain: far from it the sign of the difference says so, and an exact x
@@ -541,19 +545,20 @@ fn crest_closely<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f
         let slope = if held { steep } else { steep - 0.5 * (q * (q / p.high)) };
         // The waiting speed is no less than this line: below q, and above it as far as the step to q was rounded.
         let flat = 1e-15 * (q + v.cap);
-        if (i == 0) & ((at.high < -off) | (steep < -flat)) {
+        if (i == 0) & ((at.high < -off) | ((steep < -flat) & (p.high * p.high > 1e-13 * s.mass))) {
             return (-1.0, true);
         }
         let next = q - (at.high - off) / slope;
         if (at.high > off) & if slope > flat { next + flat < end - hair } else { at.high > off + max(slope, -1e-15 * slope) * q } {
             return (-1.0, true);
         }
-        if (at.high > off) & (slope > flat) & (next > 0.0) & (next < q) {
+        if (at.high > off) & (slope > flat) & (next > 1e-100) & (next < q) {
             q = next;
             continue;
         }
         let miss = at.high.abs() + off;
-        let sure = 32.0 * miss * miss.sqrt() <= 2e-22 * (s.size + s.mass * (v.cap + v.e / v.cap));
+        // The way may be off by that at most, without what e may be off by.
+        let sure = 32.0 * miss * miss.sqrt() <= 2e-22 * (s.size + s.mass * (v.cap + (v.e - 1e-15 * s.mass) / v.cap));
         // Not the first level itself.
         let q = min(q, f * 0.9999999999999998);
         return (q, sure & (q - end > hair) & (q > 0.0));
@@ -722,6 +727,17 @@ fn allowed(s: &Sums, gained: f64) -> f64
     1.0658141036401503e-13 * min(q, s.speed.high) // 15/16 of 2^-43
 }
 
+/// `add` of `pairs` for any numbers at all: it promises nothing, and asks for nothing.
+#[inline(always)]
+#[total]
+fn guessed(x: Pair, y: Pair) -> Pair {
+    let high = x.high + y.high;
+    let t = high - x.high;
+    let low = (x.high - (high - t)) + (y.high - t) + (x.low + y.low);
+    let sum = high + low;
+    Pair { high: sum, low: (high - sum) + low }
+}
+
 /// The same by the table's row for a joint of a group, which counts from an acceleration that the time alone says: that of
 /// `group_check::needed`, up to twice the largest one of the motion.
 #[inline(always)]
@@ -731,8 +747,12 @@ fn allowed_together(s: &Sums, time: f64) -> (f64, f64) {
         return (0.0, 0.0);
     }
     let (speeds, each) = (s.u.high.abs() + s.w.high.abs(), 1.0 / time);
-    let turn = subtract(s.w, s.u).high.abs() - 1.262177448353619e-29 * speeds;
-    let way = subtract(s.d2, times(add(s.u, s.w), time)).high.abs() - 1.1102230246251568e-16 * speeds * time - 1.262177448353619e-29 * s.d2.high.abs();
+    let turn = guessed(s.w, Pair { high: -s.u.high, low: -s.u.low }).high.abs() - 1.262177448353619e-29 * speeds;
+    let sum = guessed(s.u, s.w);
+    let far = -sum.high * time;
+    let run = guessed(Pair { high: far, low: (-sum.low).mul_add(time, (-sum.high).mul_add(time, -far)) }, Pair { high: 0.0, low: 0.0 });
+    let left = guessed(s.d2, run);
+    let way = left.high.abs() - 1.1102230246251568e-16 * speeds * time - 1.262177448353619e-29 * s.d2.high.abs();
     let most = max(1.9999999999 * turn * each, 3.9999999999 * way * each * each);
     let slack = min(s.cap, max(max(s.a0.abs(), s.af.abs()), most)) * time;
     let small = 1.0658141036401503e-13;

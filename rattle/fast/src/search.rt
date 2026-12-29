@@ -16,13 +16,19 @@ pub trait Comes {
     type Answer;
     /// Every motion with which the joint may arrive first.
     type List;
-    fn list(&self, out: &mut Self::List);
+    /// What a joint has to be for its answers to make sense.
+    ghost known: { Self → Type 0 };
+    fn list(&self, out: &mut Self::List)
+        requires { known self.now };
     /// A motion that lands after `time`, if that is not one of the list.
-    fn lands(&self, time: f64) -> Option<Self::Answer>;
+    fn lands(&self, time: f64) -> Option<Self::Answer>
+        requires { known self.now × specs.Plain-Time time };
     /// One of the list, or next to one.
-    fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>;
+    fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>
+        requires { known self.now × specs.Plain-Time time };
     /// Whether the joint surely has no motion to its target in this time, by more than rounding.
-    fn never(&self, time: f64) -> bool;
+    fn never(&self, time: f64) -> bool
+        requires { known self.now × specs.Plain-Time time };
     /// The least time of the list past `time`, infinity if there is none, and whether that motion ends near the target.
     fn next(&self, time: f64, list: &Self::List) -> (f64, bool);
 }
@@ -34,27 +40,26 @@ const LATEST: u64 = 65536;
 /// How much later than a first arrival, 1 + 2^-39, the joints may arrive to end near their targets: half of what an answer may be later.
 const BESIDE: f64 = 1.000000000001819;
 
-/// A joint whose answers are checked.
+/// A joint whose answers are checked, against each request that it may stand for.
 pub trait Checks<level l>: Comes where l >= 1, logic l {
-    ghost ready: { Self → Type 0 };
-    // What it asks for, and what an answer says.
-    ghost asks: { Self → specs.Kind };
+    ghost holds: { specs.Kind → Self → Type 0 };
     ghost says: { Self-Answer → Either };
 
     /// The answer once more for the time `time`, if it lands.
     fn again(&self, time: f64, answer: &Self::Answer) -> Option<Self::Answer>
-        requires { ready self.now }
-        ensures { (m : _) → result ≡ Some m → specs.Lands-as asks says time self.now m };
+        requires { ((q : _) × holds q self.now) × specs.Plain-Time time }
+        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → specs.Mixed-Drives specs.table time q (says m) };
     /// No motion of a time from `from` to `to` counts against an answer.
     fn shut(&self, from: Pair, to: Pair) -> bool
-        requires { ready self.now × specs.Plain-Span from × specs.Plain-Span to }
-        ensures { result ≡ true → specs.Never-from (λ s. specs.Counts asks s self.now) from to };
+        requires { ((q : _) × holds q self.now) × specs.Plain-Span from × specs.Plain-Span to }
+        ensures { result ≡ true → (q : _) → holds q self.now → specs.Never-from q from to };
     /// A guess until when the joint is shut from `from` on.
     fn opens(&self, from: Pair) -> Option<Pair>
+        requires { ((q : _) × holds q self.now) × specs.Plain-Span from }
         ensures { (r : _) → result ≡ Some r → specs.Plain-Span r };
 }
 
-/// How many times are tried at most: 17 n + 1 for n joints, at most 256 of them, and each up to 13 times a little later.
+/// How many times are tried at most: 17 n + 1 for n joints, at most 256 of them, and each up to 16 times a little later.
 const ROUNDS: u32 = 65536;
 
 /// How many arrivals are looked at that may count against an answer. A joint shuts at most twice, and there are at most 256.
@@ -101,6 +106,7 @@ pub fn sooner(slow: f64) -> f64 {
 #[total]
 fn all_land<A: Comes>(all: &[A], waits: &[Pair], time: f64) -> bool
     requires { length waits.now ≡ length all.now }
+    requires known { specs.Each-is A-Comes.known all.now }
 {
     for i in 0..all.len() {
         let Some(own) = lasts(time, waits[i]) else {
@@ -119,6 +125,7 @@ fn all_land<A: Comes>(all: &[A], waits: &[Pair], time: f64) -> bool
 #[total]
 pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, until: f64, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)>
     requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) × (hard < length all.now) }
+    requires known { specs.Each-is A-Comes.known all.now }
 {
     let n = all.len();
     // The joints whose lists those are: only a joint that stops the others needs one, and two may stop each other in turn.
@@ -218,8 +225,12 @@ pub fn arrivals<level l, A: Checks>(
 ) -> Option<(f64, f64)>
     where l >= 1, logic l
     requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) × (hard < length all.now) }
-    requires ready { specs.Each-in A-Checks.ready all.now }
-    ensures arrive { (r : _) → result ≡ Some r → specs.Arrive-on (specs.Counts A-Checks.asks) (specs.Lands-as A-Checks.asks A-Checks.says) pace.now waits.now all.now out.new r.0 r.1 }
+    requires known { specs.Each-is A-Comes.known all.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures arrive {
+        (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now
+        → specs.Arrive-on A-Checks.says pace.now waits.now (length all.now) q out.new r.0 r.1
+    }
     ensures same { length out.new ≡ length out.old }
 {
     let (time, _) = search(all, waits, hard, pace, first, until, lists, out)?;
@@ -232,8 +243,8 @@ pub fn arrivals<level l, A: Checks>(
 fn landed<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64, out: &mut [A::Answer]) -> bool
     where l >= 1, logic l
     requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) }
-    requires ready { specs.Each-in A-Checks.ready all.now }
-    ensures landed { result ≡ true → specs.Driven-on (specs.Lands-as A-Checks.asks A-Checks.says) waits.now all.now (length all.now) time out.new }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures landed { result ≡ true → (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Driven-on A-Checks.says waits.now (length all.now) q time out.new }
     ensures same { length out.new ≡ length out.old }
 {
     let mut i = 0;
@@ -256,8 +267,8 @@ fn landed<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64, out: &mut [A
 fn unbeaten<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, time: f64) -> bool
     where l >= 1, logic l
     requires { (length waits.now ≡ length all.now) × specs.Plain-Time time }
-    requires ready { specs.Each-in A-Checks.ready all.now }
-    ensures unbeaten { result ≡ true → specs.Unbeaten-on (specs.Counts A-Checks.asks) pace.now waits.now all.now time }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures unbeaten { result ≡ true → (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Unbeaten-on pace.now waits.now (length all.now) q time }
 {
     let last = reach(time);
     if last <= 0.0 {
@@ -302,9 +313,9 @@ fn unbeaten<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, time: f6
 #[total]
 fn passed<level l, A: Checks>(x: &A, wait: Pair, from: f64, last: f64) -> Option<f64>
     where l >= 1, logic l
-    requires { A-Checks.ready x.now × specs.Is-time from }
-    ensures none { result ≡ None → specs.Passed (λ s. specs.Counts A-Checks.asks s x.now) wait from (specs.up-to last) }
-    ensures some { (r : _) → result ≡ Some r → specs.IsFinite r × specs.Passed (λ s. specs.Counts A-Checks.asks s x.now) wait from (specs.before r) }
+    requires { ((q : _) × A-Checks.holds q x.now) × specs.Is-time from }
+    ensures none { result ≡ None → (q : _) → A-Checks.holds q x.now → specs.Passed q wait from (specs.up-to last) }
+    ensures some { (r : _) → result ≡ Some r → specs.IsFinite r × ((q : _) → A-Checks.holds q x.now → specs.Passed q wait from (specs.before r)) }
 {
     let Some(least) = lasts(from, wait) else {
         return Some(ends(0.0, wait));

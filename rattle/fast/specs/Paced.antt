@@ -4,13 +4,15 @@ from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ, ◌≤◌ as ◌≤ℕ◌, 
 from native.List use get_elem?, replicate
 from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use false, length, List, None, Option, Some, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, false, length, List, Some, true, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
 from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, Reaches, Read, Saves, Under-way, Wants, Widened
+from Rattle.fast.specs.One use Held, Holds, Sound
+from Rattle.fast.specs.Plain use request, Sane
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
-from Rattle.fast.types use group_check-Move, mixed-Either, Jerk, Plain, plain-Joint, plain_joint-Turn, pace-Pace
+from Rattle.fast.types use group_check-Move, group_near-Near, mixed-Either, mixed-Near, Jerk, Plain, With, Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.position_jerk_general.specs.Contract use real
 from reals.Dedekind use ℝ
@@ -97,6 +99,10 @@ Plain-Group-on W = Together-on Plain-Wants (Plain-Reaches W) (Plain-Drives-with 
 abbrev pub Plain-Group-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → Float → Type 1
 Plain-Group-Answers-on W pace waits = Answered-on (Plain-Group-on W pace waits) waits
 
+-- The first n joints do not wait.
+abbrev pub At-once : List Pair → ℕ → Type 0
+At-once waits n = (i : ℕ) (w : Pair) → i <ℕ n → get_elem? waits i ≡ Some w → exact w ≡ Q.𝟘
+
 -- ---- Both kinds
 
 pub data Kind : Type 0 where
@@ -174,34 +180,65 @@ Waited w = IsFinite w.0 × IsFinite w.1 × (Q.𝟘 ≼ val w.0) × (val w.0 ≼ 
 abbrev pub No-later : ℚ → Float → Type 0
 No-later x r = Binary64 r × (Q.𝟘 ≼ val r) × ((s : Float) → Binary64 s → Q.𝟘 ≼ val s → x ≼ val s → val r ≼ val s)
 
--- ---- For any joints: asks says what a joint wants, and says what an answer is. Only motions as in the table count.
-
-abbrev pub Counts : {A : Type 0} → (A → Kind) → ℝ → A → Type 1
-Counts asks s x = Mixed-Reaches table s (asks x)
+-- ---- For joints of any kind: q i is the request of the joint i, and only motions as in the table count
 
 abbrev pub turned : plain_joint-Turn → mixed-Either
 turned m = Plain m
 
-abbrev pub Lands-as : {A M : Type 0} → (A → Kind) → (M → mixed-Either) → Float → A → M → Type 1
-Lands-as asks says t x m = Mixed-Drives table t (asks x) (says m)
+abbrev pub jerked : group_check-Move → mixed-Either
+jerked m = Jerk m
 
--- ---- C s x says that x has a motion of the time s that counts against an answer
+-- The sums stand for a request with a jerk limit.
+abbrev pub Asks-jerk : Kind → group_near-Near → Type 0
+Asks-jerk (Jerky q) x = (o : ℚ) × Sound q × Holds o q x.s
+Asks-jerk (Smooth q) x = ⊥
 
-abbrev pub Each-in : {A : Type 0} → (A → Type 0) → List A → Type 0
-Each-in P all = (i : ℕ) (x : _) → get_elem? all i ≡ Some x → P x
+abbrev pub Asks-smooth : Kind → plain_group_near-Near → Type 0
+Asks-smooth q x = Sane x.p × (q ≡ Smooth (request x.p))
 
--- The same of a place in a list, which may be empty.
-abbrev pub in-place : {A : Type 0} → (ℝ → A → Type 1) → ℝ → Option A → Type 1
-in-place C s None = Lift ⊥
-in-place C s (Some x) = C s x
+abbrev pub Asks-either : Kind → mixed-Near → Type 0
+Asks-either q (With x) = Asks-jerk q x
+Asks-either q (Without x) = Asks-smooth q x
 
-abbrev pub Unbeaten-on : {A : Type 0} → (ℝ → A → Type 1) → pace-Pace → List Pair → List A → Float → Type 1
-Unbeaten-on C pace waits all time = NoLater-on (in-place C) pace waits (length all) (get_elem? all) (real (val time))
+-- The joint as given, or under raised limits.
+abbrev pub Raised-to : Bool → plain-Joint → plain-Joint → Type 0
+Raised-to true x y = Widened x y
+Raised-to false x y = y ≡ x
+
+-- Good of these joints, as given or raised.
+abbrev pub Mixed-under : Bool → (List plain-Joint → Type 1) → List plain-Joint → Type 1
+Mixed-under raise Good joints =
+    (wide : List plain-Joint) × (length wide ≡ length joints)
+    × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? wide i ≡ Some y → Raised-to raise x y) × Good wide
+
+abbrev pub Each-either : Bool → List plain-Joint → List mixed-Near → ℕ → Type 0
+Each-either raise joints all n =
+    (i : ℕ) (x : plain-Joint) (y : mixed-Near) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡ Some y
+    → (x' : plain-Joint) × (q : Kind) × Raised-to raise x x' × Mixed-Wants x' q × Asks-either q y
+
+-- The first joints of the list stand for requests of these joints.
+abbrev pub Each-near : List plain-Joint → List group_near-Near → ℕ → Type 0
+Each-near joints all n =
+    (i : ℕ) (x : plain-Joint) (y : group_near-Near) → i <ℕ n → get_elem? joints i ≡ Some x → get_elem? all i ≡ Some y → (q : Ask) × Wants x q × Asks-jerk (Jerky q) y
+
+-- For the search a joint with a jerk limit needs a request.
+abbrev pub Known-either : mixed-Near → Type 0
+Known-either (With x) = Held x.s
+Known-either (Without x) = ⊤
+
+abbrev pub Each-is : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each-is {A = A} P all = (i : ℕ) (x : A) → get_elem? all i ≡ Some x → P x
+
+-- Each joint of the list stands for its request, as H says.
+abbrev pub Held-each : {A : Type 0} → (Kind → A → Type 0) → (ℕ → Kind) → List A → Type 0
+Held-each {A = A} H q all = (i : ℕ) (x : A) → get_elem? all i ≡ Some x → H (q i) x
+
+abbrev pub Unbeaten-on : pace-Pace → List Pair → ℕ → (ℕ → Kind) → Float → Type 1
+Unbeaten-on pace waits n q time = NoLater-on (Mixed-Reaches table) pace waits n q (real (val time))
 
 -- At each arrival before t some joint has no motion.
-abbrev pub Barred-on : {A : Type 0} → (ℝ → A → Type 1) → pace-Pace → List Pair → List A → Float → Type 1
-Barred-on C pace waits all t =
-    (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≺ val t → All-reach (in-place C) waits (length all) (get_elem? all) s → ⊥
+abbrev pub Barred-on : pace-Pace → List Pair → ℕ → (ℕ → Kind) → Float → Type 1
+Barred-on pace waits n q t = (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≺ val t → All-reach (Mixed-Reaches table) waits n q s → ⊥
 
 abbrev pub up-to : Float → Float → Type 0
 up-to t s = val s ≼ val t
@@ -209,17 +246,17 @@ up-to t s = val s ≼ val t
 abbrev pub before : Float → Float → Type 0
 before t s = val s ≺ val t
 
-abbrev pub Never-from : (ℝ → Type 1) → (t t' : Pair) → Type 1
-Never-from C t t' = (s : ℝ) → real (exact t) ≤ s → s ≤ real (exact t') → ¬ (C s)
+abbrev pub Never-from : Kind → (t t' : Pair) → Type 1
+Never-from q t t' = (s : ℝ) → real (exact t) ≤ s → s ≤ real (exact t') → ¬ (Mixed-Reaches table s q)
 
 -- The joint has no motion in what its wait leaves of an arrival from t on, if In holds of that.
-abbrev pub Passed : (ℝ → Type 1) → Pair → Float → (Float → Type 0) → Type 1
-Passed C wait t In = (s d : Float) → Binary64 s → val t ≼ val s → In s → Last-until (val s ⊟ exact wait) d → C (real (val d)) → ⊥
+abbrev pub Passed : Kind → Pair → Float → (Float → Type 0) → Type 1
+Passed q wait t In = (s d : Float) → Binary64 s → val t ≼ val s → In s → Last-until (val s ⊟ exact wait) d → Mixed-Reaches table (real (val d)) q → ⊥
 
--- The first n joints land with their answers in what their waits leave of t.
-abbrev pub Driven-on : {A M : Type 0} → (Float → A → M → Type 1) → List Pair → List A → ℕ → Float → List M → Type 1
-Driven-on {A = A} {M = M} D waits all n t out =
-    (i : ℕ) (x : A) (m : M) → i <ℕ n → get_elem? all i ≡ Some x → get_elem? out i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × D d x m
+-- The first n joints land with their answers, as S reads them, in what their waits leave of t.
+abbrev pub Driven-on : {M : Type 0} → (M → mixed-Either) → List Pair → ℕ → (ℕ → Kind) → Float → List M → Type 1
+Driven-on {M = M} S waits n q t out =
+    (i : ℕ) (m : M) → i <ℕ n → get_elem? out i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Mixed-Drives table d (q i) (S m)
 
-abbrev pub Arrive-on : {A M : Type 0} → (ℝ → A → Type 1) → (Float → A → M → Type 1) → pace-Pace → List Pair → List A → List M → (t c : Float) → Type 1
-Arrive-on C D pace waits all out t c = Is-time t × Arrives-on pace t c × Driven-on D waits all (length all) t out × Unbeaten-on C pace waits all t
+abbrev pub Arrive-on : {M : Type 0} → (M → mixed-Either) → pace-Pace → List Pair → ℕ → (ℕ → Kind) → List M → (t c : Float) → Type 1
+Arrive-on S pace waits n q out t c = Is-time t × Arrives-on pace t c × Driven-on S waits n q t out × Unbeaten-on pace waits n q t

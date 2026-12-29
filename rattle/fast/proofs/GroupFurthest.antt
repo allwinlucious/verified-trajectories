@@ -1,0 +1,149 @@
+-- Of all motions of a joint that take one time, the one with one peak ends fastest and furthest.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupFurthest ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.GroupArrives use units
+from Rattle.fast.crate.proofs.GroupReal use inverse
+from Rattle.fast.crate.proofs.Motions.Peaks use beats, fastest, from_b, from_f, held, hold, hold0, peak, under_limit, way_over
+use Rattle.fast.crate.proofs.NearBent as Bent
+from Rattle.fast.crate.proofs.NearPeaks use fixed
+from Rattle.fast.crate.proofs.NearSooner use fixed_is
+from Rattle.fast.crate.proofs.NearLook use turned_size
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.PlainBase use sizes
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Near use first-by, last-by, needs, speed-by, to-by, way-by
+from Rattle.fast.specs.One use Sound, turned
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Mirror use negate, rename
+from Rattle.position_jerk_general.specs.Motion use Motion
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono
+use RattleFloats.Solve.Rat as Q
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌
+from reals.Dedekind.Real use ℝ_field
+from reals.Dedekind use ℝ
+from reals.Field.CompleteField use neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use Rattle.ramps.specs as S
+use reals.Rational.Rat as R
+from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
+from reals.Solver.Ring use rat-neg
+from std.Bool use Bool, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- What the peak p with the hold h gains and how far it gets, by the time.
+fast_is : (u b f p h : ℝ) → u + ½ * (p * p - b * b) + p * h + ½ * (p * p - f * f) ≡ u + p * (p + h) - ½ * (b * b + f * f)
+fast_is u b f p h = ring (reify atom) (unfold alike in tt)
+
+far_is : (u b f y p h : ℝ) → Bent.two * way_over u b f 𝟘 p h - y ≡ Bent.past b f u (rat (1 // 3) * (b * b * b - f * f * f) + y) (p + p + h) (p * (p + h))
+far_is u b f y p h = ring (reify atom) (unfold alike in tt)
+
+abbrev pub seen-as : Bool → ℝ → ℝ
+seen-as true x = neg x
+seen-as false x = x
+
+-- One with a peak p and a hold h that takes as long as the motion and ends no slower and no nearer, seen in the direction.
+abbrev pub Ahead-of : Ask → Bool → (x y s p h : ℝ) → Type 1
+Ahead-of q down x y s p h =
+    let B = real (first-by q down) in
+    let F = real (last-by q down) in
+    (B ≤ p) × (F ≤ p) × (p ≤ real q.a) × (𝟘 ≤ h) × (real q.a * h ≡ p * h) × (p + p + h ≡ real q.j * s + (B + F))
+    × (real (needs q down) + seen-as down (y * real q.j) ≤ p * (p + h))
+    × (Bent.two * seen-as down (x * (real q.j * real q.j)) ≤ Bent.past B F (real (speed-by q down)) (real (fixed q down)) (p + p + h) (p * (p + h)))
+
+-- The same without the names of the request.
+mod _ (u b f a : ℝ) (ba : b ≤ a) (fa : f ≤ a) (D w v s y : ℝ) (path : Motion D u b w f v a 𝟙 s) where
+
+  enough : (f - b ≤ s) × (b - f ≤ s)
+  enough =
+      let it = path.10 𝟘 s (lin (tt) (reify atom) unfold follows in tt) path.3 (lin (tt) (reify atom) unfold follows in tt) in
+      ((lin (it.1 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt), (lin (it.0 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt))
+
+  abbrev p : ℝ
+  p = peak u b f a s
+
+  abbrev h : ℝ
+  h = hold u b f a s
+
+  lasts_ : p + p + h ≡ s + (b + f)
+  lasts_ = ring (reify atom) (unfold alike in tt)
+
+  fast_ : w ≤ u + p * (p + h) - ½ * (b * b + f * f)
+  fast_ =
+      let ends : fastest u b f a s ≡ u + p * (p + h) - ½ * (b * b + f * f) = ring (reify atom) (unfold alike in tt) in
+      (lin ((beats u b f a ba fa s enough D w v path).0 & of_≡ ends) (reify atom) unfold follows in tt)
+
+  far_ : Bent.two * D - y ≤ Bent.past b f u (rat (1 // 3) * (b * b * b - f * f * f) + y) (p + p + h) (p * (p + h))
+  far_ = (lin ((beats u b f a ba fa s enough D w v path).1 & of_≡ (far_is u b f y p h)) (reify atom) unfold follows in tt)
+
+mod _ (q : Ask) (sound : Sound q) where
+
+  abbrev A : ℝ
+  A = real q.a
+
+  j0 : 𝟘 ≤ real q.j
+  j0 = rat_mono _ _ (Q.lin (sound.2.0) (reify Q.atom) unfold Q.follows in tt)
+
+  both_ : (down : Bool) (x y : ℝ) → seen-as down ((x + y) * real q.j) ≡ seen-as down (x * real q.j) + seen-as down (y * real q.j)
+  both_ true x y = ring (reify atom) (unfold alike in tt)
+  both_ false x y = ring (reify atom) (unfold alike in tt)
+
+  size_in : (down : Bool) (x : ℚ) → S.size x ≼ q.a → real (turned down x) ≤ real q.a
+  size_in down x top = rat_mono _ _ (Q.lin (Q.◌&◌ (sizes (turned down x)) (Q.◌&◌ (turned_size down x) (Q.◌&◌ (same_size x) (top)))) (reify Q.atom) unfold Q.follows in tt)
+
+  -- A sum and a product of the request, in the direction.
+  seen : (down : Bool) (x : ℚ) → real (turned down x) ≡ seen-as down (real x)
+  seen true x = rat-neg ℝ_algebra x
+  seen false x = refl
+
+  directed : (v : ℚ) (down : Bool) (x w s i : ℝ) → 𝟘 ≤ i → real q.j * i ≡ 𝟙 → Motion x (real q.u) (real q.b) w (real q.f) (real v) (real q.a) (real q.j) s
+    → Motion (seen-as down (x * (real q.j * real q.j))) (real (speed-by q down)) (real (first-by q down)) (seen-as down (w * real q.j)) (real (last-by q down)) (real (v ⊠ q.j)) (real q.a) 𝟙 (real q.j * s)
+  directed v false x w s i i0 ji path = units (record q { v = v }) x w s i j0 i0 ji path
+  directed v true x w s i i0 ji path =
+      let n = λ (y : ℚ). sym (rat-neg ℝ_algebra y) in
+      rename _ _ _ _ _ _ _ _ _ _ _ _ _ _ refl (n (q.u ⊠ q.j)) (n q.b) refl (n q.f) (negate _ _ _ _ _ _ _ _ _ (units (record q { v = v }) x w s i j0 i0 ji path))
+
+  needs_by : (down : Bool) → needs q down ≡ to-by q down ⊟ speed-by q down ⊞ (1 // 2) ⊠ (first-by q down ⊠ first-by q down ⊞ last-by q down ⊠ last-by q down)
+  needs_by true = Q.ring (reify Q.atom) (unfold Q.alike in tt)
+  needs_by false = refl
+
+  needs_is : (down : Bool) → real (needs q down) ≡ seen-as down (real q.w * real q.j) - real (speed-by q down) + ½ * (real (first-by q down) * real (first-by q down) + real (last-by q down) * real (last-by q down))
+  needs_is down =
+      let W = to-by q down in
+      let U = speed-by q down in
+      let b = first-by q down in
+      let f = last-by q down in
+      let w_ : real W ≡ seen-as down (real q.w * real q.j) = seen down (q.w ⊠ q.j) ∙ ap (seen-as down) (rat-mul q.w q.j) in
+      let is : needs q down ≡ W ⊟ U ⊞ (1 // 2) ⊠ (b ⊠ b ⊞ f ⊠ f) = needs_by down in
+      to_≡ (lin (of_≡ (ap real is) & of_≡ w_ & of_≡ (rat-add (W ⊟ U) ((1 // 2) ⊠ (b ⊠ b ⊞ f ⊠ f))) & of_≡ (rat-sub W U) & of_≡ (rat-mul (1 // 2) (b ⊠ b ⊞ f ⊠ f)) & multiple (rat (1 // 2)) (of_≡ (rat-add (b ⊠ b) (f ⊠ f))) & multiple (rat (1 // 2)) (of_≡ (rat-mul b b)) & multiple (rat (1 // 2)) (of_≡ (rat-mul f f))) (reify atom) unfold follows in tt)
+
+  split : (down : Bool) (x : ℝ) → Bent.two * seen-as down ((real q.d + x) * (real q.j * real q.j)) ≡ seen-as down (Bent.two * (real q.d * (real q.j * real q.j))) + Bent.two * seen-as down (x * (real q.j * real q.j))
+  split true x = ring (reify atom) (unfold alike in tt)
+  split false x = ring (reify atom) (unfold alike in tt)
+
+  way_is : (down : Bool) (x : ℝ) → Bent.two * seen-as down ((real q.d + x) * (real q.j * real q.j)) - real (way-by q down) ≡ Bent.two * seen-as down (x * (real q.j * real q.j))
+  way_is down x =
+      let two_d : real ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ≡ Bent.two * (real q.d * (real q.j * real q.j)) =
+            to_≡ (lin (of_≡ (rat-mul ((2 // 1) ⊠ q.d) (q.j ⊠ q.j)) & multiple (real ((2 // 1) ⊠ q.d)) (of_≡ (rat-mul q.j q.j)) & multiple (real q.j * real q.j) (of_≡ (rat-mul (2 // 1) q.d))) (reify atom) unfold follows in tt) in
+      to_≡ (lin (of_≡ (seen down ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ∙ ap (seen-as down) two_d) & of_≡ (split down x)) (reify atom) unfold follows in tt)
+
+  -- Whatever the speed limit is.
+  pub furthest_under : (v : ℚ) (down : Bool) (x y s : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real v) (real q.a) (real q.j) s → (p h : ℝ) × Ahead-of q down x y s p h
+  furthest_under v down x y s path =
+      let (i, ji, i0) = inverse (real q.j) (rat_mono _ _ sound.2.0) in
+      let it = directed v down _ _ s i i0 ji path in
+      let U = real (speed-by q down) in
+      let B = real (first-by q down) in
+      let F = real (last-by q down) in
+      let ba = size_in down q.b sound.10 in
+      let fa = size_in down q.f sound.11 in
+      let T = real q.j * s in
+      let e = enough U B F A ba fa _ _ _ T (real (way-by q down)) it in
+      let p = peak U B F A T in
+      let h = hold U B F A T in
+      let w_ : seen-as down ((real q.w + y) * real q.j) ≡ seen-as down (real q.w * real q.j) + seen-as down (y * real q.j) = both_ down (real q.w) y in
+      (p, h, (from_b U B F A ba fa T e, from_f U B F A ba fa T e, under_limit U B F A T, hold0 U B F A ba fa T e, held U B F A ba fa T e, lasts_ U B F A ba fa _ _ _ T (real (way-by q down)) it,
+       (lin (fast_ U B F A ba fa _ _ _ T (real (way-by q down)) it & of_≡ (needs_is down) & of_≡ w_) (reify atom) unfold follows in tt),
+       (lin (far_ U B F A ba fa _ _ _ T (real (way-by q down)) it & of_≡ (way_is down x) & of_≡ (fixed_is q down sound R.𝟘 (Q.lin tt (reify Q.atom) unfold Q.follows in tt))) (reify atom) unfold follows in tt)))
+
+  pub furthest : (down : Bool) (x y s : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s → (p h : ℝ) × Ahead-of q down x y s p h
+  furthest = furthest_under q.v

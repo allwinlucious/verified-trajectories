@@ -1,0 +1,391 @@
+-- The errors that the test of a joint in a group asks with, from what they are counted in.
+from RattleGenerated.Prelude use ThisTarget
+mod GroupWindow ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    group_near-rooms-plus-speeds-requires-goal, group_near-rooms-counted-count-requires-goal, group_near-rooms-by-requires-goal, group_near-rooms-by-2-requires-goal, group_near-rooms-by-3-requires-goal, group_near-rooms-plus-requires-goal, group_near-rooms-plus-speed-requires-goal, group_near-rooms-by-4-requires-goal, group_near-rooms-by-5-requires-goal, group_near-rooms-plus-2-requires-goal, group_near-rooms-plus-3-requires-goal, group_near-rooms-by-6-requires-goal, group_near-rooms-by-way-requires-goal, group_near-rooms-returns-clause-sizes-goal, group_near-rooms-returns-clause-covers-goal
+from Rattle.fast.crate.proofs.GroupBase use same_size
+from Rattle.fast.crate.proofs.GroupCorners use limit_low, limit_near, speeds_in, speeds_is
+from Rattle.fast.crate.proofs.GroupRooms use adds_top, from_low, pick
+from Rattle.fast.crate.proofs.GroupTasks use by_bound, loosen, size_bound, sum_bound
+from Rattle.fast.crate.proofs.NearCorners use fine_upto, product_fine, speed_bound
+from Rattle.fast.crate.proofs.PlainBase use bits, both, parts, plain, sizes, u, Word
+from Rattle.fast.crate.proofs.PlainWords use Bound
+from Rattle.fast.specs.Clause use Ask, Keeps-at, table
+from Rattle.fast.specs.Group use Needs-in, Within as Ends-within
+from Rattle.fast.specs.GroupNear use Adds, Counting-up, Counts-over, Edge, Inside-by, lessened, Part, Rooms
+from Rattle.fast.specs.GroupSteps use speeds-of
+from Rattle.fast.specs.Lemmas.Floats use product
+from Rattle.fast.specs.One use Held, Holds, Sound
+from Rattle.fast.types use level-Sums
+use Rattle.ramps.specs as R
+from Rattle.pairs.specs use exact, Once, OneOf, Pair, part, power, Rounds, size, Upto
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, ≤_refl, ℝ_algebra
+use RattleFloats.Solve.Real as RL
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from Rattle.position_jerk_general.specs.Contract use real
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Field.CompleteField use abs
+from reals.Field.FieldLaws use not-≤_of_<, rat-lt
+use reals.Solver.Order as O
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌, computes
+from reals.Rational.RatLaws use ℚ_algebra
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- ---- Sizes
+
+pub float_near : (s : level-Sums) → (o : ℚ) (q : Ask) → Holds o q s → (hu lu hw lw : Float) → s.u ≡ (hu, lu) → s.w ≡ (hw, lw) → Word hu → Word lu → Word hw → Word lw
+    → (IsFinite hu × (size (val hu - q.u * q.j) ≤ part 53 * size (q.u * q.j))) × (IsFinite hw × (size (val hw - q.w * q.j) ≤ part 53 * size (q.w * q.j)))
+float_near s o q holds hu lu hw lw us ws Hu Lu Hw Lw =
+    let a = parts s.u hu lu us Hu Lu holds.0.0 in
+    let b = parts s.w hw lw ws Hw Lw holds.1.0 in
+    ((a.high.0, subst (λ x. size (val hu - x) ≤ u * size x) holds.0.1 a.near), (b.high.0, subst (λ x. size (val hw - x) ≤ u * size x) holds.1.1 b.near))
+
+sizes_near : (x X : ℚ) → size (x - X) ≤ part 53 * size X → size (size x - size X) ≤ part 53 * size X
+sizes_near x X near =
+    let c = near & sizes (x - X) & sizes x & sizes X in
+    let one : size x ≤ size X + size (x - X) = both _ _ (lin c (reify atom) unfold follows in tt) (lin c (reify atom) unfold follows in tt) in
+    let two : size X ≤ size x + size (x - X) = both _ _ (lin c (reify atom) unfold follows in tt) (lin c (reify atom) unfold follows in tt) in
+    both _ _ (lin (one & near) (reify atom) unfold follows in tt) (lin (two & near) (reify atom) unfold follows in tt)
+
+pub speeds_near : (s : level-Sums) (hu lu hw lw x y r : Float) → s.u ≡ (hu, lu) → s.w ≡ (hw, lw) → Word hu → Word lu → Word hw → Word lw → IsFinite x × (val x ≡ size (val hu)) → IsFinite y × (val y ≡ size (val hw))
+    → Once (val x + val y) r → Adds s r
+speeds_near s hu lu hw lw x y r us ws Hu Lu Hw Lw xs ys r_by = (r_by.0, λ o q sound holds.
+    let ((_, a), (_, b)) = float_near s o q holds hu lu hw lw us ws Hu Lu Hw Lw in
+    let U = q.u * q.j in
+    let W = q.w * q.j in
+    let c = sizes_near (val hu) U a & sizes_near (val hw) W b & sizes (size (val hu) - size U) & sizes (size (val hw) - size W) & (sizes U).2 & (sizes W).2 & xs.1 & ys.1 in
+    let Y = val x + val y in
+    let Y0 : 𝟘 ≤ Y = lin (xs.1 & ys.1 & (sizes (val hu)).2 & (sizes (val hw)).2) (reify atom) unfold follows in tt in
+    let d = c & r_by.1 & sizes (val r - Y) & plain Y Y0 & speeds_is q in
+    both _ _ (lin d (reify atom) unfold follows in tt) (lin d (reify atom) unfold follows in tt))
+
+-- The sizes of the speeds as floats.
+pub sizes_top : (q : Ask) → Sound q → (hu hw : ℚ) (x y : Float) → size (hu - q.u * q.j) ≤ part 53 * size (q.u * q.j) → size (hw - q.w * q.j) ≤ part 53 * size (q.w * q.j)
+    → IsFinite x × (val x ≡ size hu) → IsFinite y × (val y ≡ size hw) → Upto 1000 x × Upto 1000 y
+sizes_top q sound hu hw x y a b (X, xs) (Y, ys) =
+    let (Us, Ws) = speeds_in q sound in
+    let V_top = (limit_low q sound).1 in
+    let up : (x X z : ℚ) → size (x - X) ≤ part 53 * size X → size X ≤ q.v * q.j → z ≡ size x → size z ≤ power 1000 = λ x X z near le is.
+      let c = near & sizes (x - X) & sizes X & le & V_top in
+      let top : size x ≤ power 62 = both _ _ (lin c (reify atom) unfold follows in tt) (lin c (reify atom) unfold follows in tt) in
+      lin (ap size is & plain (size x) (sizes x).2 & top) (reify atom) unfold follows in tt in
+    ((X, up _ _ _ a Us xs), (Y, up _ _ _ b Ws ys))
+
+pub group_near-rooms-plus-speeds-requires {𝓁} : group_near-rooms-plus-speeds-requires-goal {𝓁}
+group_near-rooms-plus-speeds-requires k =
+    let ((o, q, sound, holds), _, _, _, _) = k.requires in
+    let ((Fu, a), (Fw, b)) = float_near k.args.s.now o q holds k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.fields_of-s-u.is k.fields_of-s-w.is
+          k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 in
+    sizes_top q sound (val k.fields_of-s-u.high) (val k.fields_of-s-w.high) k.size.result k.size-2.result a b k.size.ensures.number k.size-2.ensures.number
+
+pub group_near-rooms-counted-count-requires {𝓁} : group_near-rooms-counted-count-requires-goal {𝓁}
+group_near-rooms-counted-count-requires k = let (held, _, from_, to_, _) = k.requires in (held, (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near), from_, to_)
+
+part_top : {x : Float} → Part x → Bound (nat 1) x
+part_top {x} (F_, low_, high_) = (F_, lin (plain (val x) (lin low_ (reify atom) unfold follows in tt) & high_) (reify atom) unfold follows in tt)
+
+abbrev p43 : Float
+p43 = bits 4413527634823086080
+
+abbrev p98 : Float
+p98 = bits 4165893248306997376
+
+abbrev tiny : Float
+tiny = bits 567708407528440906
+
+abbrev p42 : Float
+p42 = bits 4418031234450456576
+
+abbrev p50 : Float
+p50 = bits 4382002437431492608
+
+one43 : Bound (nat 1) (bits 4413527634823086080)
+one43 = (tt, unfold val computes in tt)
+
+pub one98 : Bound (nat 1) (bits 4165893248306997376)
+one98 = (tt, unfold val computes in tt)
+
+pub one_tiny : Bound (nat 1) (bits 567708407528440906)
+one_tiny = (tt, unfold val computes in tt)
+
+one42 : Bound (nat 1) (bits 4418031234450456576)
+one42 = (tt, unfold val computes in tt)
+
+one50 : Bound (nat 1) (bits 4382002437431492608)
+one50 = (tt, unfold val computes in tt)
+
+count_top : {c : Float} → Counting-up c → Bound (power 510) c
+count_top {c} (F_, c0, c1) = (F_, lin (plain (val c) c0 & c1) (reify atom) unfold follows in tt)
+
+-- The sizes of the products.
+pub near_b3 : {sp r : Float} → Bound (power 62) sp → Rounds (val (bits 4165893248306997376) * val sp) r → Bound (power 64) r
+near_b3 a by_ = loosen (lin tt (reify atom) unfold follows in tt) (by_bound one98 a by_)
+
+near_b5 : {sp r : Float} → Bound (power 62) sp → Rounds (val (bits 4382002437431492608) * val sp) r → Bound (power 64) r
+near_b5 a by_ = loosen (lin tt (reify atom) unfold follows in tt) (by_bound one50 a by_)
+
+with_tiny : {x r : Float} → Bound (power 64) x → Once (val x + val (bits 567708407528440906)) r → Bound (power 66) r
+with_tiny a by_ = loosen (lin tt (reify atom) unfold follows in tt) (sum_bound a one_tiny by_)
+
+pub group_near-rooms-by-requires {𝓁} : group_near-rooms-by-requires-goal {𝓁}
+group_near-rooms-by-requires k = product_fine (lin tt (reify atom) unfold follows in tt) one43 (part_top {x = k.args.part} k.requires.1)
+
+pub group_near-rooms-by-2-requires {𝓁} : group_near-rooms-by-2-requires-goal {𝓁}
+group_near-rooms-by-2-requires k = product_fine (lin tt (reify atom) unfold follows in tt) (by_bound one43 (part_top {x = k.args.part} k.requires.1) k.by.ensures.close) (pick (Bound (power 510)) k.smaller.ensures.one (count_top {c = k.counted-count.result} k.counted-count.ensures.sized) (loosen {b = power 510} (lin tt (reify atom) unfold follows in tt) (speed_bound k.args.s.now k.requires.0 k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is)))
+
+pub group_near-rooms-by-3-requires {𝓁} : group_near-rooms-by-3-requires-goal {𝓁}
+group_near-rooms-by-3-requires k = product_fine (lin tt (reify atom) unfold follows in tt) one98 (adds_top k.args.s.now k.plus-speeds.result k.requires.0 (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near))
+
+pub group_near-rooms-plus-requires {𝓁} : group_near-rooms-plus-requires-goal {𝓁}
+group_near-rooms-plus-requires k = (fine_upto 64 (lin tt (reify atom) unfold follows in tt) (near_b3 (adds_top k.args.s.now k.plus-speeds.result k.requires.0 (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near)) k.by-3.ensures.close), fine_upto 1 (lin tt (reify atom) unfold follows in tt) (loosen {b = power 1} (lin tt (reify atom) unfold follows in tt) one_tiny))
+
+pub group_near-rooms-plus-speed-requires {𝓁} : group_near-rooms-plus-speed-requires-goal {𝓁}
+group_near-rooms-plus-speed-requires k = (fine_upto 513 (lin tt (reify atom) unfold follows in tt) (loosen {b = power 513} (lin tt (reify atom) unfold follows in tt) (by_bound (by_bound one43 (part_top {x = k.args.part} k.requires.1) k.by.ensures.close) (pick (Bound (power 510)) k.smaller.ensures.one (count_top {c = k.counted-count.result} k.counted-count.ensures.sized) (loosen {b = power 510} (lin tt (reify atom) unfold follows in tt) (speed_bound k.args.s.now k.requires.0 k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is))) k.by-2.ensures.close)), fine_upto 66 (lin tt (reify atom) unfold follows in tt) (with_tiny (near_b3 (adds_top k.args.s.now k.plus-speeds.result k.requires.0 (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near)) k.by-3.ensures.close) k.plus.ensures.near))
+
+pub group_near-rooms-by-4-requires {𝓁} : group_near-rooms-by-4-requires-goal {𝓁}
+group_near-rooms-by-4-requires k = product_fine (lin tt (reify atom) unfold follows in tt) one42 (count_top {c = k.counted-count.result} k.counted-count.ensures.sized)
+
+pub group_near-rooms-by-5-requires {𝓁} : group_near-rooms-by-5-requires-goal {𝓁}
+group_near-rooms-by-5-requires k = product_fine (lin tt (reify atom) unfold follows in tt) one50 (adds_top k.args.s.now k.plus-speeds.result k.requires.0 (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near))
+
+pub group_near-rooms-plus-2-requires {𝓁} : group_near-rooms-plus-2-requires-goal {𝓁}
+group_near-rooms-plus-2-requires k = (fine_upto 64 (lin tt (reify atom) unfold follows in tt) (near_b5 (adds_top k.args.s.now k.plus-speeds.result k.requires.0 (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near)) k.by-5.ensures.close), fine_upto 1 (lin tt (reify atom) unfold follows in tt) (loosen {b = power 1} (lin tt (reify atom) unfold follows in tt) one_tiny))
+
+pub group_near-rooms-plus-3-requires {𝓁} : group_near-rooms-plus-3-requires-goal {𝓁}
+group_near-rooms-plus-3-requires k = (fine_upto 512 (lin tt (reify atom) unfold follows in tt) (loosen {b = power 512} (lin tt (reify atom) unfold follows in tt) (by_bound one42 (count_top {c = k.counted-count.result} k.counted-count.ensures.sized) k.by-4.ensures.close)), fine_upto 66 (lin tt (reify atom) unfold follows in tt) (with_tiny (near_b5 (adds_top k.args.s.now k.plus-speeds.result k.requires.0 (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near)) k.by-5.ensures.close) k.plus-2.ensures.near))
+
+pub group_near-rooms-by-6-requires {𝓁} : group_near-rooms-by-6-requires-goal {𝓁}
+group_near-rooms-by-6-requires k = product_fine (lin tt (reify atom) unfold follows in tt) one42 (speed_bound k.args.s.now k.requires.0 k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is)
+
+pub group_near-rooms-by-way-requires {𝓁} : group_near-rooms-by-way-requires-goal {𝓁}
+group_near-rooms-by-way-requires k = product_fine (lin tt (reify atom) unfold follows in tt) (part_top {x = k.args.part} k.requires.1) (pick (Bound (power 514)) k.smaller-2.ensures.one (loosen {b = power 514} (lin tt (reify atom) unfold follows in tt) (sum_bound (loosen {b = power 512} (lin tt (reify atom) unfold follows in tt) (by_bound one42 (count_top {c = k.counted-count.result} k.counted-count.ensures.sized) k.by-4.ensures.close)) (loosen {b = power 512} (lin tt (reify atom) unfold follows in tt) (with_tiny (near_b5 (adds_top k.args.s.now k.plus-speeds.result k.requires.0 (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near)) k.by-5.ensures.close) k.plus-2.ensures.near)) k.plus-3.ensures.near)) (loosen {b = power 514} (lin tt (reify atom) unfold follows in tt) (loosen {b = power 63} (lin tt (reify atom) unfold follows in tt) (by_bound one42 (speed_bound k.args.s.now k.requires.0 k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is) k.by-6.ensures.close))))
+
+-- ---- What the two numbers are
+
+p43_is : val (bits 4413527634823086080) ≡ part 43
+p43_is = unfold val computes in refl
+
+p42_is : val (bits 4418031234450456576) ≡ part 42
+p42_is = unfold val computes in refl
+
+p50_is : val (bits 4382002437431492608) ≡ part 50
+p50_is = unfold val computes in refl
+
+pub p98_low : part 98 + part 105 ≤ val (bits 4165893248306997376)
+p98_low = unfold val computes in tt
+
+pub p98_high : val (bits 4165893248306997376) ≤ (9 // 8) * part 98
+p98_high = unfold val computes in tt
+
+pub tiny_low : (nat 1 + part 6) * part 897 ≤ val (bits 567708407528440906)
+tiny_low = unfold val computes in tt
+
+pub tiny_high : val (bits 567708407528440906) ≤ (17 // 16) * part 897
+tiny_high = unfold val computes in tt
+
+-- p is the share, m what the speed is counted in, c the count, sp the speeds and S what they are.
+mod _ (p c h V S sp : ℚ) (p0 : (3 // 4) + part 11 ≤ p) (p1 : p ≤ 13 // 16) (c0 : 𝟘 ≤ c) (S0 : 𝟘 ≤ S) (spn : size (sp - S) ≤ part 51 * S) (V0 : part 40 ≤ V) (h0 : (nat 1 - u) * V ≤ h) (h1 : h ≤ (nat 1 + u) * V) where
+
+  sp_low : (nat 1 - part 51) * S ≤ sp
+  sp_low = lin (spn & sizes (sp - S)) (reify atom) unfold follows in tt
+
+  sp_high : sp ≤ (nat 1 + part 51) * S
+  sp_high = lin (spn & sizes (sp - S)) (reify atom) unfold follows in tt
+
+  -- The rounded product of numbers that are not below 0.
+  rounded_low : (x y r : ℚ) → 𝟘 ≤ x * y → size (r - x * y) ≤ part 53 * size (x * y) + part 1075 → ((nat 1 - u) * (x * y) - part 1075 ≤ r) × (r ≤ (nat 1 + u) * (x * y) + part 1075)
+  rounded_low x y r xy near = let c = near & sizes (r - x * y) & plain (x * y) xy in (lin c (reify atom) unfold follows in tt, lin c (reify atom) unfold follows in tt)
+
+  added : (x y r : ℚ) → 𝟘 ≤ x + y → size (r - (x + y)) ≤ part 53 * size (x + y) → ((nat 1 - u) * (x + y) ≤ r) × (r ≤ (nat 1 + u) * (x + y))
+  added x y r xy near = let c = near & sizes (r - (x + y)) & plain (x + y) xy in (lin c (reify atom) unfold follows in tt, lin c (reify atom) unfold follows in tt)
+
+  speed_near : (m k43 k98 z b1 b2 b3 pl r : ℚ) → 𝟘 ≤ m → k43 ≡ part 43 → part 98 + part 105 ≤ k98 → k98 ≤ (9 // 8) * part 98 → (nat 1 + part 6) * part 897 ≤ z → z ≤ (17 // 16) * part 897
+    → size (b1 - k43 * p) ≤ part 53 * size (k43 * p) + part 1075 → size (b2 - b1 * m) ≤ part 53 * size (b1 * m) + part 1075 → size (b3 - k98 * sp) ≤ part 53 * size (k98 * sp) + part 1075
+    → size (pl - (b3 + z)) ≤ part 53 * size (b3 + z) → size (r - (b2 + pl)) ≤ part 53 * size (b2 + pl)
+    → (((3 // 4) + part 12) * (part 43 * m) + (part 98 + part 107) * S + part 897 ≤ r) × (r ≤ ((13 // 16) + part 19) * (part 43 * m) + part 95 * S + part 896)
+  speed_near m k43 k98 z b1 b2 b3 pl r m0 k1 k2 k3 z0 z1 n1 n2 n3 n4 n5 =
+      let kp : k43 * p ≡ part 43 * p = lin (multiple p k1) (reify atom) unfold follows in tt in
+      let (l1, g1) = rounded_low k43 p b1 (lin (kp & p0) (reify atom) unfold follows in tt) n1 in
+      let b1_low : ((3 // 4) + part 12 + part 13) * part 43 ≤ b1 = lin (l1 & kp & p0) (reify atom) unfold follows in tt in
+      let b1_high : b1 ≤ ((13 // 16) + part 22) * part 43 = lin (g1 & kp & p1) (reify atom) unfold follows in tt in
+      let e1 : 𝟘 ≤ b1 - ((3 // 4) + part 12 + part 13) * part 43 = lin (b1_low) (reify atom) unfold follows in tt in
+      let e2 : 𝟘 ≤ ((13 // 16) + part 22) * part 43 - b1 = lin (b1_high) (reify atom) unfold follows in tt in
+      let (l2, g2) = rounded_low b1 m b2 (lin (e1 ✕ m0 & m0) (reify atom) unfold follows in tt) n2 in
+      let b2_low : ((3 // 4) + part 12 + part 14) * (part 43 * m) - part 1075 ≤ b2 = lin (l2 & e1 ✕ m0 & m0) (reify atom) unfold follows in tt in
+      let b2_high : b2 ≤ ((13 // 16) + part 21) * (part 43 * m) + part 1075 = lin (g2 & e2 ✕ m0 & m0) (reify atom) unfold follows in tt in
+      let f1 : 𝟘 ≤ k98 - (part 98 + part 105) = lin (k2) (reify atom) unfold follows in tt in
+      let f2 : 𝟘 ≤ (9 // 8) * part 98 - k98 = lin (k3) (reify atom) unfold follows in tt in
+      let sp0 : 𝟘 ≤ sp = lin (sp_low & S0) (reify atom) unfold follows in tt in
+      let (l3, g3) = rounded_low k98 sp b3 (lin (f1 ✕ sp0 & sp0) (reify atom) unfold follows in tt) n3 in
+      let b3_low : (part 98 + part 106) * S - part 1075 ≤ b3 = lin (l3 & f1 ✕ sp0 & sp_low & S0) (reify atom) unfold follows in tt in
+      let b3_high : b3 ≤ part 97 * S + part 1075 = lin (g3 & f2 ✕ sp0 & sp_high & S0) (reify atom) unfold follows in tt in
+      let (l4, g4) = added b3 z pl (lin (b3_low & S0 & z0) (reify atom) unfold follows in tt) n4 in
+      let (l5, g5) = added b2 pl r (lin (b2_low & m0 & l4 & b3_low & S0 & z0) (reify atom) unfold follows in tt) n5 in
+      (lin (l5 & b2_low & l4 & b3_low & z0 & m0 & S0) (reify atom) unfold follows in tt,
+       lin (g5 & b2_high & g4 & b3_high & z1 & m0 & S0) (reify atom) unfold follows in tt)
+
+  abbrev Way-low : ℚ → Type 0
+  Way-low w = (((3 // 4) + part 12) * (part 42 * c + part 50 * S) + part 898 ≤ w) ⊎ (((3 // 4) + part 12) * (part 42 * V) ≤ w)
+
+  way_near : (k42 k50 z b4 b5 pl s b6 m w : ℚ) → k42 ≡ part 42 → k50 ≡ part 50 → (nat 1 + part 6) * part 897 ≤ z → z ≤ (17 // 16) * part 897
+    → size (b4 - k42 * c) ≤ part 53 * size (k42 * c) + part 1075 → size (b5 - k50 * sp) ≤ part 53 * size (k50 * sp) + part 1075 → size (pl - (b5 + z)) ≤ part 53 * size (b5 + z)
+    → size (s - (b4 + pl)) ≤ part 53 * size (b4 + pl) → size (b6 - k42 * h) ≤ part 53 * size (k42 * h) + part 1075 → (m ≡ s) ⊎ (m ≡ b6) → m ≤ s → m ≤ b6
+    → size (w - p * m) ≤ part 53 * size (p * m) + part 1075
+    → Way-low w × (w ≤ ((13 // 16) + part 20) * (part 42 * c + part 50 * S) + (15 // 16) * part 897) × (w ≤ ((13 // 16) + part 20) * (part 42 * V))
+  way_near k42 k50 z b4 b5 pl s b6 m w k1 k2 z0 z1 n4 n5 n6 n7 n8 which ms mb n9 =
+      let kc : k42 * c ≡ part 42 * c = lin (multiple c k1) (reify atom) unfold follows in tt in
+      let kh : k42 * h ≡ part 42 * h = lin (multiple h k1) (reify atom) unfold follows in tt in
+      let ks : k50 * sp ≡ part 50 * sp = lin (multiple sp k2) (reify atom) unfold follows in tt in
+      let sp0 : 𝟘 ≤ sp = lin (sp_low & S0) (reify atom) unfold follows in tt in
+      let (l4, g4) = rounded_low k42 c b4 (lin (kc & c0) (reify atom) unfold follows in tt) n4 in
+      let (l5, g5) = rounded_low k50 sp b5 (lin (ks & sp0) (reify atom) unfold follows in tt) n5 in
+      let (l6, g6) = added b5 z pl (lin (l5 & ks & sp0 & z0) (reify atom) unfold follows in tt) n6 in
+      let (l7, g7) = added b4 pl s (lin (l4 & kc & c0 & l6 & l5 & ks & sp0 & z0) (reify atom) unfold follows in tt) n7 in
+      let (l8, g8) = rounded_low k42 h b6 (lin (kh & h0 & V0) (reify atom) unfold follows in tt) n8 in
+      let s_low : (nat 1 - part 48) * (part 42 * c + part 50 * S) + (nat 1 + part 7) * part 897 ≤ s = lin (l7 & l4 & kc & c0 & l6 & l5 & ks & sp_low & S0 & z0) (reify atom) unfold follows in tt in
+      let s_high : s ≤ (nat 1 + part 48) * (part 42 * c + part 50 * S) + (9 // 8) * part 897 = lin (g7 & g4 & kc & c0 & g6 & g5 & ks & sp_high & S0 & z1) (reify atom) unfold follows in tt in
+      let b_low : (nat 1 - part 48) * (part 42 * V) ≤ b6 = lin (l8 & kh & h0 & V0) (reify atom) unfold follows in tt in
+      let b_high : b6 ≤ (nat 1 + part 48) * (part 42 * V) = lin (g8 & kh & h1 & V0) (reify atom) unfold follows in tt in
+      let m0 : 𝟘 ≤ m = elim which [ inl is ↦ lin (is & s_low & c0 & S0) (reify atom) unfold follows in tt | inr is ↦ lin (is & b_low & V0) (reify atom) unfold follows in tt ] in
+      let e1 : 𝟘 ≤ p - ((3 // 4) + part 11) = lin (p0) (reify atom) unfold follows in tt in
+      let e2 : 𝟘 ≤ (13 // 16) - p = lin (p1) (reify atom) unfold follows in tt in
+      let (l9, g9) = rounded_low p m w (lin (e1 ✕ m0 & m0) (reify atom) unfold follows in tt) n9 in
+      let w_low : ((3 // 4) + part 11) * (nat 1 - u) * m - part 1075 ≤ w = lin (l9 & e1 ✕ m0) (reify atom) unfold follows in tt in
+      let w_high : w ≤ (13 // 16) * (nat 1 + u) * m + part 1075 = lin (g9 & e2 ✕ m0) (reify atom) unfold follows in tt in
+      ((elim which [ inl is ↦ inl (lin (w_low & is & s_low & c0 & S0) (reify atom) unfold follows in tt) | inr is ↦ inr (lin (w_low & is & b_low & V0) (reify atom) unfold follows in tt) ]),
+       lin (w_high & ms & s_high & c0 & S0) (reify atom) unfold follows in tt, lin (w_high & mb & b_high & V0) (reify atom) unfold follows in tt)
+
+pub group_near-rooms-returns-clause-sizes {𝓁} : group_near-rooms-returns-clause-sizes-goal {𝓁}
+group_near-rooms-returns-clause-sizes k o q sound holds =
+    let (_, share, _, _, _) = k.requires in
+    let V = q.v * q.j in
+    let S = speeds-of q in
+    let c = val k.counted-count.result in
+    let h = val k.fields_of-s-speed.high in
+    let (V0, V1) = limit_low q sound in
+    let (h0, h1) = limit_near o q sound k.args.s.now holds k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0 in
+    let h_ : 𝟘 ≤ h = lin (h0 & V0) (reify atom) unfold follows in tt in
+    let c0 : 𝟘 ≤ c = k.counted-count.ensures.sized.1 in
+    let S0 : 𝟘 ≤ S = lin (speeds_is q & (sizes (q.u * q.j)).2 & (sizes (q.w * q.j)).2) (reify atom) unfold follows in tt in
+    let S2 : S ≤ nat 2 * V = lin (speeds_is q & (speeds_in q sound).0 & (speeds_in q sound).1) (reify atom) unfold follows in tt in
+    let sp = (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near).1 o q sound holds in
+    let m0 : 𝟘 ≤ val k.smaller.result = pick (λ x. 𝟘 ≤ val x) k.smaller.ensures.one c0 h_ in
+    let which : (val k.smaller.result ≡ c) ⊎ (val k.smaller.result ≡ h) = elim k.smaller.ensures.one [ inl is ↦ inl (ap val is) | inr is ↦ inr (ap val is) ] in
+    let which2 : (val k.smaller-2.result ≡ val k.plus-3.result) ⊎ (val k.smaller-2.result ≡ val k.by-6.result) = elim k.smaller-2.ensures.one [ inl is ↦ inl (ap val is) | inr is ↦ inr (ap val is) ] in
+    let (speed_low, speed_high) = speed_near (val k.args.part) c h V S (val k.plus-speeds.result) share.1 share.2 c0 S0 sp V0 h0 h1 (val k.smaller.result) (val (bits 4413527634823086080)) (val (bits 4165893248306997376)) (val (bits 567708407528440906))
+          (val k.by.result) (val k.by-2.result) (val k.by-3.result) (val k.plus.result) (val k.plus-speed.result) m0 p43_is p98_low p98_high tiny_low tiny_high k.by.ensures.close.1 k.by-2.ensures.close.1 k.by-3.ensures.close.1 k.plus.ensures.near.1 k.plus-speed.ensures.near.1 in
+    let (way_low, way_1, way_2) = way_near (val k.args.part) c h V S (val k.plus-speeds.result) share.1 share.2 c0 S0 sp V0 h0 h1 (val (bits 4418031234450456576)) (val (bits 4382002437431492608)) (val (bits 567708407528440906))
+          (val k.by-4.result) (val k.by-5.result) (val k.plus-2.result) (val k.plus-3.result) (val k.by-6.result) (val k.smaller-2.result) (val k.by-way.result) p42_is p50_is tiny_low tiny_high k.by-4.ensures.close.1 k.by-5.ensures.close.1
+          k.plus-2.ensures.near.1 k.plus-3.ensures.near.1 k.by-6.ensures.close.1 which2 k.smaller-2.ensures.least.0 k.smaller-2.ensures.least.1 k.by-way.ensures.close.1 in
+    let speed = val k.plus-speed.result in
+    let way = val k.by-way.result in
+    let speed0 : 𝟘 ≤ speed = lin (speed_low & m0 & S0) (reify atom) unfold follows in tt in
+    let way0 : 𝟘 ≤ way = elim way_low [ inl low_ ↦ lin (low_ & c0 & S0) (reify atom) unfold follows in tt | inr low_ ↦ lin (low_ & V0) (reify atom) unfold follows in tt ] in
+    let ps = plain speed speed0 in
+    let pw = plain way way0 in
+    (speed0, way0, (k.plus-speed.ensures.near.0, k.by-way.ensures.close.0,
+     lin (ps & speed_high & k.smaller.ensures.least.1 & h1 & V0 & S2 & m0) (reify atom) unfold follows in tt,
+     lin (pw & way_2 & V0) (reify atom) unfold follows in tt,
+     elim which [
+       | inl is ↦ lin (ps & pw & is & way_1 & speed_low & c0 & S0) (reify atom) unfold follows in tt
+       | inr is ↦ lin (ps & pw & is & way_2 & speed_low & h0 & V0 & S0) (reify atom) unfold follows in tt
+     ]))
+
+-- ---- Every motion that counts ends in the window
+
+pub speeds_times : (q : Ask) → Sound q → (R.size q.u + R.size q.w) * q.j ≡ speeds-of q
+speeds_times q sound =
+    let j_ = plain q.j (lin (sound.2.0) (reify atom) unfold follows in tt) in
+    lin (speeds_is q & product q.u q.j & product q.w q.j & multiple (size q.u) j_ & multiple (size q.w) j_ & multiple q.j (same_size q.u) & multiple q.j (same_size q.w)) (reify atom) unfold follows in tt
+
+-- An error e that is at most κ times what is counted, both for the whole, is within what is allowed.
+within_by : (e A : ℝ) (κ C_ L : ℚ) → 𝟘 ≤ κ → C.◌≤◌ e (C.◌*◌ (real κ) A) → C.◌≤◌ A (real C_) → κ * C_ ≤ L → C.◌≤◌ e (real L)
+within_by e A κ C_ L κ0 one two three =
+    let g : C.◌≤◌ C.𝟘 (C.◌-◌ (real C_) A) = RL.lin (two) (reify RL.atom) unfold RL.follows in tt in
+    RL.lin (RL.◌&◌ one (RL.◌&◌ (RL.◌✕◌ (rat_mono 𝟘 κ κ0) g) (RL.◌&◌ (rat_mono _ _ three) (RL.of_≡ (rat-mul κ C_))))) (reify RL.atom) unfold RL.follows in tt
+
+pub group_near-rooms-returns-clause-covers {𝓁} : group_near-rooms-returns-clause-covers-goal {𝓁}
+group_near-rooms-returns-clause-covers k o q sound holds s x y sf st (P, needs_, keeps, y_, x_) =
+    let (_, share, _, _, _) = k.requires in
+    let V = q.v * q.j in
+    let S = speeds-of q in
+    let c = val k.counted-count.result in
+    let h = val k.fields_of-s-speed.high in
+    let (V0, V1) = limit_low q sound in
+    let (h0, h1) = limit_near o q sound k.args.s.now holds k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0 in
+    let h_ : 𝟘 ≤ h = lin (h0 & V0) (reify atom) unfold follows in tt in
+    let c0 : 𝟘 ≤ c = k.counted-count.ensures.sized.1 in
+    let S0 : 𝟘 ≤ S = lin (speeds_is q & (sizes (q.u * q.j)).2 & (sizes (q.w * q.j)).2) (reify atom) unfold follows in tt in
+    let S2 : S ≤ nat 2 * V = lin (speeds_is q & (speeds_in q sound).0 & (speeds_in q sound).1) (reify atom) unfold follows in tt in
+    let sp = (speeds_near k.args.s.now k.fields_of-s-u.high k.fields_of-s-u.low k.fields_of-s-w.high k.fields_of-s-w.low k.size.result k.size-2.result k.plus-speeds.result k.fields_of-s-u.is k.fields_of-s-w.is
+      k.ranges-fields_of-s-u.s-u-high.0 k.ranges-fields_of-s-u.s-u-low.0 k.ranges-fields_of-s-w.s-w-high.0 k.ranges-fields_of-s-w.s-w-low.0 k.size.ensures.number k.size-2.ensures.number k.plus-speeds.ensures.near).1 o q sound holds in
+    let m0 : 𝟘 ≤ val k.smaller.result = pick (λ x. 𝟘 ≤ val x) k.smaller.ensures.one c0 h_ in
+    let which : (val k.smaller.result ≡ c) ⊎ (val k.smaller.result ≡ h) = elim k.smaller.ensures.one [ inl is ↦ inl (ap val is) | inr is ↦ inr (ap val is) ] in
+    let which2 : (val k.smaller-2.result ≡ val k.plus-3.result) ⊎ (val k.smaller-2.result ≡ val k.by-6.result) = elim k.smaller-2.ensures.one [ inl is ↦ inl (ap val is) | inr is ↦ inr (ap val is) ] in
+    let (speed_low, speed_high) = speed_near (val k.args.part) c h V S (val k.plus-speeds.result) share.1 share.2 c0 S0 sp V0 h0 h1 (val k.smaller.result) (val (bits 4413527634823086080)) (val (bits 4165893248306997376)) (val (bits 567708407528440906))
+          (val k.by.result) (val k.by-2.result) (val k.by-3.result) (val k.plus.result) (val k.plus-speed.result) m0 p43_is p98_low p98_high tiny_low tiny_high k.by.ensures.close.1 k.by-2.ensures.close.1 k.by-3.ensures.close.1 k.plus.ensures.near.1 k.plus-speed.ensures.near.1 in
+    let (way_low, way_1, way_2) = way_near (val k.args.part) c h V S (val k.plus-speeds.result) share.1 share.2 c0 S0 sp V0 h0 h1 (val (bits 4418031234450456576)) (val (bits 4382002437431492608)) (val (bits 567708407528440906))
+          (val k.by-4.result) (val k.by-5.result) (val k.plus-2.result) (val k.plus-3.result) (val k.by-6.result) (val k.smaller-2.result) (val k.by-way.result) p42_is p50_is tiny_low tiny_high k.by-4.ensures.close.1 k.by-5.ensures.close.1
+          k.plus-2.ensures.near.1 k.plus-3.ensures.near.1 k.by-6.ensures.close.1 which2 k.smaller-2.ensures.least.0 k.smaller-2.ensures.least.1 k.by-way.ensures.close.1 in
+    let speed = val k.plus-speed.result in
+    let way = val k.by-way.result in
+    let counts = k.counted-count.ensures.counts o q sound holds s P sf st needs_ in
+    let (_, _, from_, _, _) = k.requires in
+    let J = real q.j in
+    let J0 : C.◌≤◌ C.𝟘 J = rat_mono 𝟘 q.j (lin (sound.2.0) (reify atom) unfold follows in tt) in
+    let f0 : C.◌≤◌ C.𝟘 (real (val k.args.from)) = rat_mono _ _ (from_low k.args.from from_) in
+    let s0 : C.◌≤◌ C.𝟘 s = O.mul_cancel ℝ_algebra C.𝟘 s J (λ none. not-≤_of_< _ _ ((rat-lt ℝ 𝟘 q.j).0 (λ no_. lin (no_ & sound.2.0) (reify atom) unfold follows in tt)) none) (RL.lin (RL.◌&◌ sf f0) (reify RL.atom) unfold RL.follows in tt) in
+    let θ = 3 // 4 in
+    let C_ = (nat 1 + part 40) * c + part 97 * S + part 1000 in
+    let ls = lessened q k.plus-speed.result in
+    let lw = lessened q k.by-way.result in
+    let ls0 : 𝟘 ≤ ls = lin (speed_low & m0 & S0) (reify atom) unfold follows in tt in
+    let lw0 : 𝟘 ≤ lw = elim way_low [ inl low_ ↦ lin (low_ & c0 & S0) (reify atom) unfold follows in tt | inr low_ ↦ lin (low_ & V0 & S2) (reify atom) unfold follows in tt ] in
+    (keeps,
+     elim y_ [
+       | inr none ↦ RL.lin (RL.◌&◌ (RL.◌✕◌ J0 (nothing (abs y) (θ * 𝟘) none (lin (tt) (reify atom) unfold follows in tt))) (rat_mono _ _ ls0)) (reify RL.atom) unfold RL.follows in tt
+       | inl (one, two) ↦ elim which [
+           | inl is ↦ within_by _ _ (θ * part 43) C_ ls (unfold computes in tt) (RL.lin (RL.◌✕◌ J0 (gap one)) (reify RL.atom) unfold RL.follows in tt) counts (lin (speed_low & is & c0 & S0) (reify atom) unfold follows in tt)
+           | inr is ↦ within_by _ C.𝟙 (θ * (part 43 * V)) (nat 1) ls (lin (V0) (reify atom) unfold follows in tt) (RL.lin (RL.◌&◌ (RL.◌✕◌ J0 (gap two)) (RL.of_≡ (limit_is θ (part 43)))) (reify RL.atom) unfold RL.follows in tt) (≤_refl _) (lin (speed_low & is & h0 & V0 & S0) (reify atom) unfold follows in tt)
+         ]
+     ],
+     elim x_ [
+       | inr (none, _) ↦ RL.lin (RL.◌&◌ (RL.◌✕◌ J0 (nothing (abs x) (θ * 𝟘) none (lin (tt) (reify atom) unfold follows in tt))) (RL.◌✕◌ (rat_mono 𝟘 lw lw0) s0)) (reify RL.atom) unfold RL.follows in tt
+       | inl (one, two) ↦ elim way_low [
+           | inl low_ ↦
+               let K = θ * part 42 * C_ + θ * part 50 * S in
+               let β = θ * (part 50 * (R.size q.u + R.size q.w)) in
+               let βj : β * q.j ≡ θ * part 50 * S = lin (multiple (θ * part 50) (speeds_times q sound)) (reify atom) unfold follows in tt in
+               let top : C.◌≤◌ (real K) (real lw) = rat_mono _ _ (lin (low_ & c0 & S0) (reify atom) unfold follows in tt) in
+               let κ0 : C.◌≤◌ C.𝟘 (real (θ * part 42)) = rat_mono _ _ (unfold computes in tt) in
+               let g : C.◌≤◌ C.𝟘 (C.◌-◌ (real C_) (C.◌*◌ P (C.◌*◌ J s))) = gap counts in
+               let K_is : real K ≡ C.◌+◌ (C.◌*◌ (real (θ * part 42)) (real C_)) (C.◌*◌ (real β) J) =
+                 rat-add (θ * part 42 * C_) (θ * part 50 * S) ∙ ap (λ z. C.◌+◌ z (real (θ * part 50 * S))) (rat-mul (θ * part 42) C_) ∙ ap (λ z. C.◌+◌ (C.◌*◌ (real (θ * part 42)) (real C_)) z) (ap real (sym βj) ∙ rat-mul β q.j) in
+               RL.lin (RL.◌&◌ (RL.◌✕◌ J0 (gap one)) (RL.◌&◌ (RL.◌✕◌ (RL.◌✕◌ κ0 g) s0) (RL.◌&◌ (RL.◌✕◌ (gap top) s0) (RL.multiple s (RL.of_≡ K_is))))) (reify RL.atom) unfold RL.follows in tt
+           | inr low_ ↦
+               let top : C.◌≤◌ (real (θ * (part 42 * V))) (real lw) = rat_mono _ _ (lin (low_ & V0 & S2 & S0) (reify atom) unfold follows in tt) in
+               RL.lin (RL.◌&◌ (RL.◌✕◌ J0 (gap two)) (RL.◌&◌ (RL.◌✕◌ (gap top) s0) (RL.multiple s (RL.of_≡ (limit_is θ (part 42)))))) (reify RL.atom) unfold RL.follows in tt
+         ]
+     ])
+  where
+    nothing : (e : ℝ) (z : ℚ) → C.◌≤◌ e (real z) → z ≡ 𝟘 → C.◌≤◌ C.𝟘 (C.◌-◌ C.𝟘 e)
+    nothing e z le is = RL.lin (RL.◌&◌ le (RL.of_≡ (ap real is))) (reify RL.atom) unfold RL.follows in tt
+    gap : {a b : ℝ} → C.◌≤◌ a b → C.◌≤◌ C.𝟘 (C.◌-◌ b a)
+    gap le = RL.lin (le) (reify RL.atom) unfold RL.follows in tt
+    limit_is : (θ π : ℚ) → real (θ * (π * (q.v * q.j))) ≡ C.◌*◌ (real q.j) (real (θ * (π * q.v)))
+    limit_is θ π = ap real (ring (reify atom) (unfold alike in tt)) ∙ rat-mul q.j (θ * (π * q.v))
