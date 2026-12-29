@@ -845,8 +845,14 @@ was before `T_r,i`, and the next one is not: at most once for each joint. Or the
 be blocked, at most 16 and never growing with `T`, gets smaller. This is an argument and not a theorem; that the search ends
 is proved.
 
+**The planner in doubles** does not trust its search here either. It goes over the arrivals once more, from the first one that is allowed:
+a joint is blocked from what its wait leaves of this arrival up to some later duration, by the test of the section before. So every
+arrival before that duration has passed is out, and the walk goes on at the next one that is allowed. The time of a joint is the last
+binary64 number that is not above the exact `T − T_r,i`.
+
 **Proved:** `DirectionalSync.search_isLeast`, `DirectionalSync.discrete_search`, `MinDuration.example_min_duration`,
-`MinDuration.example_discrete`. Program: `durations`.
+`MinDuration.example_discrete`. Program: `durations`. In AnTT for the planner in doubles, without a jerk limit:
+the arrivals in [`Pace`](../rattle/fast/proofs/Pace.antt), the walk in [`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
 
 ### On a straight line
 

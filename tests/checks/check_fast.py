@@ -517,10 +517,14 @@ NAMES = {True: "jerk limit", False: "no jerk limit", None: "both kinds"}
 MANY = 16  # more joints than this need memory of the caller
 
 
-def whole(least, cycle):
-    """The first time from `least` on after a whole number of cycles, and the number; without a cycle `least` itself."""
-    count = math.ceil(F(least) / F(cycle)) if cycle else 0
-    return (count * F(cycle), count) if cycle else (F(least), 0)
+def whole(least, cycle, end=0.0):
+    """The first time from `least` on after a whole number of cycles that is not before the number `end` when it is rounded up, and the number of cycles;
+    without a cycle the later of the two."""
+    if not cycle:
+        return max(F(least), F(end)), 0
+    count = max(math.ceil(F(least) / F(cycle)), math.floor(F(end) / F(cycle)))
+    count += F(up(count * F(cycle))) < end
+    return count * F(cycle), count
 
 
 def paced(planner, asked, least, cycle, waits=None):
@@ -558,7 +562,7 @@ def parts_of(x):
 def paces(rng, pace, time):
     """A cycle that ends at about the time, or 0, the time of the arrival after whole cycles of it, and a least duration."""
     cycle = up(time / rng.choice((1, 2, 3, rng.randint(1, 3000)))) if pace != PACES[0] else 0.0
-    time = F(up(whole(up(time), cycle)[0])) if cycle else time
+    time = F(up(whole(0.0, cycle, up(time))[0])) if cycle else time
     return cycle, time, 0.0 if pace == PACES[1] else math.nextafter(float(time * F(rng.choice((1, .5, rng.random())))), 0)
 
 
@@ -591,18 +595,28 @@ def allowing(rng, kind, jerk, n, pace):
             return [given for given, _ in found], least, cycle, time, None
 
 
-def resting(planner, rng, jerk, n, pace):
+def rest_to_rest(x):
+    """The least time of a joint between two states at rest, by formula and a hair above it, so that no rounding puts it below."""
+    way, v, a, j = abs(x[3] - x[0]), *x[6:9]
+    ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)  # from rest to the speed w; without a jerk limit w / a
+    if way >= v * ramp(v):
+        time = way / v + ramp(v)
+    elif j < INF and way <= 2 * a ** 3 / j ** 2:
+        time = 4 * (way / (2 * j)) ** (1 / 3)
+    else:
+        time = a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
+    return time * (1 + 1e-12)
+
+
+def resting(rng, jerk, n, pace):
     """The same between states at rest, where each time from the least one on is possible: the first that is allowed there is known."""
     while True:
         kinds = [jerk if jerk is not None else rng.random() < .5 for _ in range(n)]
         asked = [tuple(fresh(rng, "from rest to rest", x, i == 0)) for i, x in enumerate(kinds)]
-        code, answers, _ = paced(planner, asked, 0.0, 0.0)
-        if code:
-            return asked, 0.0, 0.0, F(0), None
-        fastest = answers[0][1].time
+        fastest = max(map(rest_to_rest, asked))
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
-        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), fastest / 3)) if pace != PACES[0] else 0.0
-        time, _ = whole(max(least, fastest), cycle)
+        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
+        time, _ = whole(least, cycle, fastest)
         if time < LONGEST:
             return asked, least, cycle, time, None
 
@@ -613,18 +627,32 @@ ALLOWED = ((0.0, 0.0, 4.0), (5.0, 0.0, 5.0), (LONGEST, 0.0, LONGEST), (0.0, 7000
            (0.0, 7000.1, None), (6999.9999, 0.3, None), (1e20, 0.0, None), (1e20, 0.7, None), (1e300, 1e-12, None), (0.0, 1e300, None))
 
 
+# Waits, a least duration and a cycle for two joints that stay where they are, and the number of cycles until they arrive. Three cycles of 0.1 s end
+# after 0.30000000000000004 s only if they are rounded up, as an arrival is; the least duration counts without rounding.
+STAYING = (((0.30000000000000004, 0.0), 0.0, 0.1, 3), ((0.0, 0.0), 0.30000000000000004, 0.1, 4), ((0.30000000000000004, 2.0 ** -55), 0.0, 0.1, 4), ((0.5, 0.0), 2.0, 0.5, 4))
+
+
 def allowed_times(planner):
-    """Whether an arrival is not the first one that is allowed, for `ALLOWED` and each kind of joints."""
+    """Whether an arrival is not the first one that is allowed, for `ALLOWED`, `STAYING` and each kind of joints."""
     failed = 0
     for jerks in ((1.0, 1.0), (INF, INF), (1.0, INF)):
         asked = [(0.0, 0.0, 0.0, 2.0 if j < INF else 4.0, 0.0, 0.0, 2.0, 1.0, j) for j in jerks]
         for least, cycle, time in ALLOWED:
-            code, answers, _ = paced(planner, asked, least, cycle)
+            code, answers, cycles = paced(planner, asked, least, cycle)
             right = not code and allowed(F(time)) >= F(answers[0][1].time) >= max(2 * F(time) - allowed(F(time)), F(least)) if time else code == TOO_LONG
+            if time:
+                right = right and len({r.time for _, r in answers}) == 1 and cycles == whole(least, cycle, 4.0)[1]
             if not right:
                 failed += 1
                 print(f"FAIL from {least} s on in cycles of {cycle} s: {code or answers[0][1].time}, not {time or TOO_LONG}")
-    print(f"{'FAIL' if failed else 'ok':5}the first times that are allowed: {failed} of {3 * len(ALLOWED)} missed", flush=True)
+        for wait, least, cycle, count in STAYING:
+            still = [(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0, j) for j in jerks]
+            waits = [wait, (0.0, 0.0)]
+            code, _, cycles = paced(planner, still, least, cycle, waits)
+            if code or cycles != count or on_pace(planner, still, least, cycle, F(up(count * F(cycle))), waits)[0] != "right":
+                failed += 1
+                print(f"FAIL after a wait of {wait}, from {least} s on in cycles of {cycle} s: {code or cycles}, not {count} cycles")
+    print(f"{'FAIL' if failed else 'ok':5}the first times that are allowed: {failed} of {3 * len(ALLOWED + STAYING)} missed", flush=True)
     return bool(failed)
 
 
@@ -638,12 +666,14 @@ def on_pace(planner, asked, least, cycle, time, waits=None):
         asked = [(*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max) for x, (q, _) in zip(asked, answers)]
     if any(faulty(x, q, r, True) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
+    if not math.isfinite(cycles) or not cycle and cycles:
+        return "wrong", None
     exact = F(cycles) * F(cycle)
     if waits:
-        # Each joint ends on the last float that is not past the arrival, which is known only with a cycle; else the latest of the ends counts.
-        over = [sum(map(F, w)) + F(r.time) for w, (_, r) in zip(waits, answers)]
-        longest = F(up(exact)) if cycle else F(up(max(over)))
-        if any(end > longest or end - sum(map(F, w)) + math.ulp(r.time) * F(2 if cycle else 3) <= longest - sum(map(F, w)) for end, w, (_, r) in zip(over, waits, answers)):
+        # Each motion lasts the last float that its wait leaves until the arrival, so the end of any of them, rounded up, is the arrival.
+        before = [sum(map(F, w)) for w in waits]
+        longest = F(up(exact)) if cycle else F(up(max(w + F(r.time) for w, (_, r) in zip(before, answers))))
+        if any(longest < w or r.time != down(longest - w) for w, (_, r) in zip(before, answers)):
             return "wrong", None
     else:
         longest = F(answers[0][1].time)
@@ -666,7 +696,7 @@ def block(name, path, kind, jerk, n, count):
     counts, worst = Counter(), []
     for _ in range(count if isinstance(kind, tuple) else 0):
         what, pace = kind
-        asked, least, cycle, time, waits = resting(planner, rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
+        asked, least, cycle, time, waits = resting(rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
         said, longest = on_pace(planner, asked, least, cycle, time, waits)
         counts[said] += 1
         if said != "right":
