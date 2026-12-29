@@ -2,13 +2,33 @@ from RattleGenerated.Prelude use ThisTarget
 mod ExtendedGoals ⦃this_target : ThisTarget⦄ where
 
 -- The answers to the goals of src/extended.rt.
-from Rattle.motion.crate.needs use extended-usual-returns-goal
+from Prim.Native.Nat use ◌^◌
+from Rattle.motion.crate.needs use
+    extended-passing-returns-goal, extended-passing-returns-then-not-at_most-goal, extended-passing-rounded-requires-clause-positive-goal,
+    extended-same-returns-goal, extended-same-returns-clause-back-goal, extended-usual-returns-goal,
+    extended-ramp-passing-requires-clause-some-goal, extended-ramp-overflow_add-result-goal, extended-ramp-returns-clause-row-goal,
+    extended-opened-held-requires-goal, extended-opened-leaping-requires-clause-unnamed-2-goal,
+    extended-leaping-returns-then-v-eq9218868437227405312-goal, extended-leaping-returns-then-still-goal,
+    extended-leaping-passing-requires-clause-some-goal, extended-leaping-overflow_add-result-goal, extended-leaping-returns-goal
+from Rattle.motion.crate.proofs.Alone use edge
 from Rattle.motion.crate.proofs.Served use limit-usual, usual-limit
-from Rattle.motion.specs use usual
-from Rattle.motion.specs.Lemmas.Facts use which
-from RattleGenerated.Prelude use ◌≡◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use a-limit, change, displacement, Speeding, v-start, v-target, extended, extended-at, infinity, mag, one, overflow, sign-bit, usual, value, Finite, Limit, Relaxed, Rounded, Settled, Toward
+from Rattle.motion.specs.Rules use unlimited, HoldsFor
+from Rattle.motion.crate.proofs.Ruled use usual-limits
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
+from Rattle.motion.types use
+    input-Input, sample-Trajectory, Position, Velocity, reason-Rule, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, TargetVelocity
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
+from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, strict, zero-word
+from Rattle.motion.specs.Special use Already-at, leaping, Leapt, ends-at, Keeps-rules, Passing, ramped, Ramped, rows, signed-limit, steady-on
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use None, Ok, Option, Some, eqb, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌⊎◌
+from native.Rat use mul-pos, total, ≤_antisymm, ≤_dec
+from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, false≢true, true
 from std.Logic use inl, inr
-from std.Path use sym, ◌∙◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 pub extended-usual-returns {𝓁} : extended-usual-returns-goal {𝓁}
 extended-usual-returns k = elim (which k.limit.result) [
@@ -18,3 +38,320 @@ extended-usual-returns k = elim (which k.limit.result) [
       | inr u ↦ e ∙ sym u
     ]
   ]
+
+-- ---- Exact numbers
+
+pub extended-same-returns {𝓁} : extended-same-returns-goal {𝓁}
+extended-same-returns k = λ e. elim k.after-if-at_most.branch [
+    | inl w ↦ ≤_antisymm _ _ (k.at_most.ensures.value w.if-at_most.is) (w.at_most-then-at_most.ensures.value w.if-at_most-then-at_most.is)
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ e))
+  ]
+
+pub extended-same-returns-clause-back {𝓁} : extended-same-returns-clause-back-goal {𝓁}
+extended-same-returns-clause-back k = λ e is. elim k.after-if-at_most.branch [
+    | inl w ↦ absurd (false≢true (sym e ∙ w.value-is))
+    | inr w ↦ elim w.not-then-at_most.branch [
+      | inl t ↦ k.at_most.ensures.back t.if-at_most.is (lin is (reify atom) unfold follows in tt)
+      | inr t ↦ t.at_most-then-at_most.ensures.back t.if-at_most-then-at_most.is (lin is (reify atom) unfold follows in tt)
+    ]
+  ]
+
+-- The size of a number, as the program finds it.
+size-up : (x z s : ℚ) → z ≡ 0 // (2 ^ 0) → z ≼ x → s ≡ x ⊞ z → s ≡ mag x
+size-up x z s none le is =
+    let same : s ≡ x = lin (is & none) (reify atom) unfold follows in tt in
+    same ∙ sym (mag-pos x (lin (none & le) (reify atom) unfold follows in tt))
+
+size-down : (x z s : ℚ) → z ≡ 0 // (2 ^ 0) → x ≺ z → s ≡ z ⊟ x → s ≡ mag x
+size-down x z s none lt is =
+    sym (mag-neg x s (lin (is & none) (reify atom) unfold follows in tt) (lin (is & none & total _ _ lt) (reify atom) unfold follows in tt))
+
+size-pos : (x : ℚ) → ¬ (x ≡ Q0) → Q0 ≺ mag x
+size-pos x some none = elim (≤_dec Q0 x) [
+    | inl up ↦ let is = mag-pos x up in some (≤_antisymm x Q0 (lin (none & is) (reify atom) unfold follows in tt) up)
+    | inr down ↦
+      let is = mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin (total _ _ down) (reify atom) unfold follows in tt) in
+      down (lin (none & is) (reify atom) unfold follows in tt)
+  ]
+
+mag-low : (x : ℚ) → Q0 ≼ mag x
+mag-low x = elim (≤_dec Q0 x) [
+    | inl up ↦ lin (up & mag-pos x up) (reify atom) unfold follows in tt
+    | inr down ↦
+      let is = mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin (total _ _ down) (reify atom) unfold follows in tt) in
+      lin (is & total _ _ down) (reify atom) unfold follows in tt
+  ]
+
+-- A quotient of at most 7000, rounded.
+passed : (g r : ℚ) (o : Option ℕ) → Q0 ≺ mag r → mag g ≼ (7000 // 1) ⊠ mag r → Rounded (mag r) (mag g) o → Passing g r o
+passed g r None some le big =
+    let is = mag-pos (mag g) (mag-low g) in
+    absurd (absurd-low (lin (big & is & le & (some ✕ edge)) (reify atom) unfold follows in tt))
+  where
+    absurd-low : (1 // 1) ≼ Q0 → ⊥
+    absurd-low h = lin h (reify atom) unfold follows in tt
+passed g r (Some w) some le to =
+    let (m, small, _, _, _, sign) = to in
+    let word : w < sign-bit = elim sign [
+        | inl up ↦ omega only (up.1, small)
+        | inr down ↦ absurd (down.0 (mag-low g))
+      ] in
+    (to, word, le)
+
+zero-in : (y z : ℚ) → z ≡ 0 // (2 ^ 0) → y ≡ z → y ≡ Q0
+zero-in y z none e = lin (e & none) (reify atom) unfold follows in tt
+
+pub extended-passing-returns-then-not-at_most {𝓁} : extended-passing-returns-then-not-at_most-goal {𝓁}
+extended-passing-returns-then-not-at_most k =
+    let none = k.constant-none.ensures.value in
+    let g : k.if-at_most.g.0 ≡ mag k.args.g.now.0 = elim k.if-at_most.branch [
+        | inl w ↦ ap (λ d. d.0) w.g-is ∙ size-up _ _ _ none (k.at_most.ensures.value w.if-at_most.is) w.plus-g.ensures.value
+        | inr w ↦ ap (λ d. d.0) w.g-is ∙ size-down _ _ _ none (k.at_most.ensures.back w.if-at_most.is) w.sub-g.ensures.value
+      ] in
+    let r : k.if-at_most-2.r.0 ≡ mag k.args.r.now.0 = elim k.if-at_most-2.branch [
+        | inl w ↦ ap (λ d. d.0) w.r-is ∙ size-up _ _ _ none (k.at_most-2.ensures.value w.if-at_most-2.is) w.plus-r.ensures.value
+        | inr w ↦ ap (λ d. d.0) w.r-is ∙ size-down _ _ _ none (k.at_most-2.ensures.back w.if-at_most-2.is) w.sub-r.ensures.value
+      ] in
+    let most : k.times.result.0 ≡ (7000 // 1) ⊠ mag k.args.r.now.0 =
+        k.times.ensures.value ∙ λ n. k.constant.ensures.value n ⊠ r n in
+    subst₂ (λ x y. y ≺ x) g most (k.at_most-3.ensures.back k.if-not-at_most.is)
+
+pub extended-passing-rounded-requires-clause-positive {𝓁} : extended-passing-rounded-requires-clause-positive-goal {𝓁}
+extended-passing-rounded-requires-clause-positive k =
+    let none = k.constant-none.ensures.value in
+    let r : k.if-at_most-2.r.0 ≡ mag k.args.r.now.0 = elim k.if-at_most-2.branch [
+        | inl w ↦ ap (λ d. d.0) w.r-is ∙ size-up _ _ _ none (k.at_most-2.ensures.value w.if-at_most-2.is) w.plus-r.ensures.value
+        | inr w ↦ ap (λ d. d.0) w.r-is ∙ size-down _ _ _ none (k.at_most-2.ensures.back w.if-at_most-2.is) w.sub-r.ensures.value
+      ] in
+    subst (λ x. Q0 ≺ x) (sym r) (size-pos _ k.requires.some)
+
+pub extended-passing-returns {𝓁} : extended-passing-returns-goal {𝓁}
+extended-passing-returns k =
+    let none = k.constant-none.ensures.value in
+    let g : k.if-at_most.g.0 ≡ mag k.args.g.now.0 = elim k.if-at_most.branch [
+        | inl w ↦ ap (λ d. d.0) w.g-is ∙ size-up _ _ _ none (k.at_most.ensures.value w.if-at_most.is) w.plus-g.ensures.value
+        | inr w ↦ ap (λ d. d.0) w.g-is ∙ size-down _ _ _ none (k.at_most.ensures.back w.if-at_most.is) w.sub-g.ensures.value
+      ] in
+    let r : k.if-at_most-2.r.0 ≡ mag k.args.r.now.0 = elim k.if-at_most-2.branch [
+        | inl w ↦ ap (λ d. d.0) w.r-is ∙ size-up _ _ _ none (k.at_most-2.ensures.value w.if-at_most-2.is) w.plus-r.ensures.value
+        | inr w ↦ ap (λ d. d.0) w.r-is ∙ size-down _ _ _ none (k.at_most-2.ensures.back w.if-at_most-2.is) w.sub-r.ensures.value
+      ] in
+    let most : k.times.result.0 ≡ (7000 // 1) ⊠ mag k.args.r.now.0 =
+        k.times.ensures.value ∙ λ n. k.constant.ensures.value n ⊠ r n in
+    passed k.args.g.now.0 k.args.r.now.0 k.rounded.result.0 (size-pos _ k.requires.some)
+      (subst₂ (λ x y. x ≼ y) g most (k.at_most-3.ensures.value k.if-not-at_most.is))
+      (subst₂ (λ x y. Rounded x y k.rounded.result.0) r g k.rounded.ensures.value)
+
+-- ---- One ramp at the acceleration limit
+
+-- By velocity without a jerk limit, and without a special limit, the acceleration limit is a usual one.
+ramp-limit : (i : input-Input) → Keeps-rules i → i.control ≡ Velocity → extended i ≡ false → Limit (to_bits i.limits.a_max)
+ramp-limit i all is no' =
+    let v = to_bits i.limits.v_max in
+    let a = to_bits i.limits.a_max in
+    let j = to_bits i.limits.j_max in
+    (usual-limits Velocity v a j (subst (λ c. extended-at c v a j ≡ false) is no') tt (all AccelerationLimit) (all JerkLimit)).1
+
+pub extended-ramp-passing-requires-clause-some {𝓁} : extended-ramp-passing-requires-clause-some-goal {𝓁}
+extended-ramp-passing-requires-clause-some k = λ e.
+    let lim = ramp-limit k.args.input.now k.requires.unnamed-1 k.requires.asked.0 k.requires.asked.2 in
+    limit-pos _ lim (lin (e & k.decode-3.ensures.value & ap value k.to_bits-a.ensures.value) (reify atom) unfold follows in tt)
+
+pub extended-ramp-overflow_add-result {𝓁} : extended-ramp-overflow_add-result-goal {𝓁}
+extended-ramp-overflow_add-result k =
+    let low = limit-low _ (ramp-limit k.args.input.now k.requires.unnamed-1 k.requires.asked.0 k.requires.asked.2) in
+    omega only (low, k.to_bits-a.ensures.value)
+
+-- The words of the ramp.
+ramp-words : (i : input-Input) (w t : ℕ) → i.control ≡ Velocity → unlimited i ≡ true → w ≡ signed-limit i
+    → (let s = steady-on i (to_bits i.current.v) t in
+       record { row = s.row; flip = s.flip; p0 = s.p0; v0 = s.v0; a0 = s.a0; pf = s.pf; vf = s.vf; af = s.af; j = s.j; lim = s.lim;
+                w0 = w; w1 = s.w1; w2 = s.w2; w3 = s.w3; w4 = s.w4; }) ≡ ramped i t
+ramp-words i w t is free up = λ n. record {
+  row = rows (is n) (free n); flip = 0; p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = cond (free n) 0 (to_bits i.current.a);
+  pf = ends-at i (is n); vf = to_bits i.target.v; af = to_bits i.target.a; j = one; lim = 0; w0 = up n; w1 = t; w2 = 0; w3 = 0; w4 = 0;
+}
+
+pub extended-ramp-returns-clause-row {𝓁} : extended-ramp-returns-clause-row-goal {𝓁}
+extended-ramp-returns-clause-row k =
+    let i = k.args.input.now in
+    let is = k.requires.asked.0 in
+    let free : unlimited i ≡ true = ap (λ n. eqb n infinity) k.requires.asked.1 in
+    let a-is = k.to_bits-a.ensures.value in
+    let gain : k.difference-gain.result.0 ≡ change i =
+        k.difference-gain.ensures.value
+        ∙ λ n. (k.decode.ensures.value ∙ ap value k.to_bits.ensures.value) n ⊟ (k.decode-2.ensures.value ∙ ap value k.to_bits-2.ensures.value) n in
+    let rate : k.decode-3.result.0 ≡ a-limit i = k.decode-3.ensures.value ∙ ap value a-is in
+    let pass : Passing (change i) (a-limit i) k.passing.result = subst₂ (λ g r. Passing g r k.passing.result) gain rate k.passing.ensures.value in
+    let none = k.constant.ensures.value in
+    elim k.match-passing.branch [
+      | inl w ↦
+        let up : w.if-up.value ≡ signed-limit i = elim w.if-up.branch [
+            | inl u ↦
+              let le = k.at_most-up.ensures.value u.if-up.is in
+              u.value-is ∙ a-is ∙ sym (ap (λ b. cond b (to_bits i.limits.a_max) (to_bits i.limits.a_max + sign-bit))
+                (leb_yes Q0 (change i) (lin (none & le & gain) (reify atom) unfold follows in tt)))
+            | inr u ↦
+              let lt = k.at_most-up.ensures.back u.if-up.is in
+              u.value-is ∙ ap (λ m. m + sign-bit) a-is ∙ sym (ap (λ b. cond b (to_bits i.limits.a_max) (to_bits i.limits.a_max + sign-bit))
+                (leb_no Q0 (change i) (lin (none & lt & gain) (reify atom) unfold follows in tt)))
+          ] in
+        let from : w.steady.result ≡ steady-on i (to_bits i.current.v) w.in-Some.field-0 =
+            w.steady.ensures.value ∙ ap (λ v. steady-on i v w.in-Some.field-0) w.to_bits-in-Some.ensures.value in
+        subst (Ramped i) (sym (w.value-is ∙ ap (λ (s : sample-Trajectory). Ok (record {
+            row = s.row; flip = s.flip; p0 = s.p0; v0 = s.v0; a0 = s.a0; pf = s.pf; vf = s.vf; af = s.af; j = s.j; lim = s.lim;
+            w0 = w.if-up.value; w1 = s.w1; w2 = s.w2; w3 = s.w3; w4 = s.w4; })) from))
+          (k.requires.unnamed-1, (w.in-Some.field-0, subst (Passing (change i) (a-limit i)) w.in-Some.is pass,
+            ramp-words i w.if-up.value w.in-Some.field-0 is free up))
+      | inr w ↦ subst (Ramped i) (sym w.value-is) (k.requires.unnamed-1, subst (Passing (change i) (a-limit i)) w.in-None.is pass)
+    ]
+
+-- ---- With a zero limit, or where the speed may jump
+
+finite-ends : (i : input-Input) → Keeps-rules i → extended i ≡ true
+    → Finite (to_bits i.current.p) × Finite (to_bits i.current.v) × Finite (to_bits i.target.v)
+finite-ends i all e =
+    let at : (s : reason-Rule) → HoldsFor true i s = λ s. subst (λ b. HoldsFor b i s) e (all s) in
+    (at CurrentPosition, at CurrentVelocity, at TargetVelocity)
+
+pub extended-opened-held-requires {𝓁} : extended-opened-held-requires-goal {𝓁}
+extended-opened-held-requires k = finite-ends k.args.input.now k.requires.unnamed-1 k.requires.open
+
+pub extended-opened-leaping-requires-clause-unnamed-2 {𝓁} : extended-opened-leaping-requires-clause-unnamed-2-goal {𝓁}
+extended-opened-leaping-requires-clause-unnamed-2 k = finite-ends k.args.input.now k.requires.unnamed-1 k.requires.open
+
+-- Without a jerk limit only an infinite speed limit is one for the state.
+speed-endless : (i : input-Input) (r : ℕ) → to_bits i.limits.j_max ≡ infinity → to_bits i.current.v < 2 ^ 64 → Finite (to_bits i.current.v) → Speeding i r → r ≡ infinity → to_bits i.limits.v_max ≡ infinity
+speed-endless i r free small fin h is = elim (which (eqb v infinity)) [
+    | inl e ↦ grind_qf only (e)
+    | inr e ↦
+      let (cap, loose, rest) = subst (λ b. cond b (r ≡ infinity) ((cap : ℕ) × Relaxed x v cap
+            × ((Limit j × Settled x (to_bits i.current.a) v j cap r) ⊎ ((¬ (Limit j)) × (r ≡ cap))))) e h in
+      let same : cap ≡ infinity = elim rest [
+          | inl w ↦ let ends = limit-finite j w.0 in absurd (omega only (ends, free))
+          | inr w ↦ sym w.1 ∙ is
+        ] in
+      elim loose [
+        | inl w ↦ sym w.1 ∙ same
+        | inr (inl w) ↦ absurd (omega only (w.2, same, fin))
+        | inr (inr w) ↦ sym w.2 ∙ same
+      ]
+  ]
+  where
+    v : ℕ
+    v = to_bits i.limits.v_max
+    j : ℕ
+    j = to_bits i.limits.j_max
+    x : ℕ
+    x = to_bits i.current.v
+
+-- Not at the target: another place, or another speed.
+elsewhere : (i : input-Input) → i.control ≡ Position → ¬ ((displacement i ≡ Q0) × (v-start i ≡ v-target i)) → ¬ (Already-at i.control i)
+elsewhere i is no' = subst (λ c. ¬ (Already-at c i)) (sym is) no'
+
+-- What a test on exact numbers says of the way and of the speeds.
+read-gap : (x y d a b none : ℚ) → a ≡ x → b ≡ y → d ≡ a ⊟ b → none ≡ 0 // (2 ^ 0) → (d ≡ x ⊟ y) × (none ≡ Q0)
+read-gap x y d a b none e f g h = (g ∙ λ n. e n ⊟ f n, lin h (reify atom) unfold follows in tt)
+
+no-way : (V : ℚ) → Q0 ≺ V → Passing Q0 V (Some 0)
+no-way V some =
+    let m = mag-pos V (total _ _ some) in
+    let z = mag-pos Q0 (lin tt (reify atom) unfold follows in tt) in
+    let zz : mag (mag Q0) ≡ Q0 = ap mag z ∙ z in
+    let first : Q0 ≺ value 1 = subst (λ q. q ≺ value 1) zero-word (strict 0 1 omega omega) in
+    ((0, omega, lin (zz & ap (λ q. q ⊠ mag V) zero-word) (reify atom) unfold follows in tt,
+      inr (λ back. first (absurd (none (lin (back & zz & m) (reify atom) unfold follows in tt)))),
+      λ back. some (lin (back & zz & m & (some ✕ edge)) (reify atom) unfold follows in tt),
+      inl (mag-low Q0, refl)),
+     omega, lin (m & z & total _ _ some) (reify atom) unfold follows in tt)
+  where
+    none : value 1 ⊠ V ≼ Q0 → ⊥
+    none h =
+        let first : Q0 ≺ value 1 = subst (λ q. q ≺ value 1) zero-word (strict 0 1 omega omega) in
+        mul-pos _ _ first some h
+
+way-forward : (i : input-Input) (s : ℕ) → Q0 ≺ displacement i → leaping i s ≡ s
+way-forward i s up =
+    ap (λ b. cond b (cond (leb Q0 (displacement i)) (to_bits i.target.v) (s + sign-bit)) s) (leb_no _ _ up)
+
+way-back : (i : input-Input) (s : ℕ) → displacement i ≺ Q0 → leaping i s ≡ s + sign-bit
+way-back i s down =
+    ap (λ b. cond b (cond (leb Q0 (displacement i)) (to_bits i.target.v) (s + sign-bit)) s) (leb_yes _ _ (total _ _ down))
+    ∙ ap (λ b. cond b (to_bits i.target.v) (s + sign-bit)) (leb_no _ _ down)
+
+no-way-on : (i : input-Input) (s : ℕ) → displacement i ≡ Q0 → leaping i s ≡ to_bits i.target.v
+no-way-on i s is =
+    ap (λ b. cond b (cond (leb Q0 (displacement i)) (to_bits i.target.v) (s + sign-bit)) s) (leb_yes _ _ (lin is (reify atom) unfold follows in tt))
+    ∙ ap (λ b. cond b (to_bits i.target.v) (s + sign-bit)) (leb_yes _ _ (lin is (reify atom) unfold follows in tt))
+
+pub extended-leaping-returns-then-v-eq9218868437227405312 {𝓁} : extended-leaping-returns-then-v-eq9218868437227405312-goal {𝓁}
+extended-leaping-returns-then-v-eq9218868437227405312 k =
+    let i = k.args.input.now in
+    let (d-is, none) = read-gap _ _ _ _ _ _ (k.decode-in-Position.ensures.value ∙ ap value k.to_bits-in-Position.ensures.value)
+          (k.decode-in-Position-2.ensures.value ∙ ap value k.to_bits-in-Position-2.ensures.value) k.difference-d.ensures.value k.constant-none.ensures.value in
+    let u = k.decode.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let w' = k.decode-2.ensures.value ∙ ap value k.to_bits-2.ensures.value in
+    let away : ¬ ((displacement i ≡ Q0) × (v-start i ≡ v-target i)) = λ at. elim k.not-then-still.branch [
+        | inl w ↦ k.same-still.ensures.back w.if-still.is (d-is ∙ at.0 ∙ sym none)
+        | inr w ↦ k.same-level.ensures.back w.if-level-then-still.is (u ∙ at.1 ∙ sym w')
+      ] in
+    (elsewhere i k.in-Position.is away,
+     inr (speed-endless i k.speeding-v.result k.requires.free (subst (λ n. n < 2 ^ 64) k.to_bits.ensures.value k.to_bits.range)
+       k.requires.unnamed-2.1 k.speeding-v.ensures.value k.if-v-eq9218868437227405312.is))
+
+pub extended-leaping-returns-then-still {𝓁} : extended-leaping-returns-then-still-goal {𝓁}
+extended-leaping-returns-then-still k =
+    let i = k.args.input.now in
+    let v = k.speeding-v.result in
+    let (d-is, none) = read-gap _ _ _ _ _ _ (k.decode-in-Position.ensures.value ∙ ap value k.to_bits-in-Position.ensures.value)
+          (k.decode-in-Position-2.ensures.value ∙ ap value k.to_bits-in-Position-2.ensures.value) k.difference-d.ensures.value k.constant-none.ensures.value in
+    let u = k.decode.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let w' = k.decode-2.ensures.value ∙ ap value k.to_bits-2.ensures.value in
+    let still : displacement i ≡ Q0 = sym d-is ∙ k.same-still.ensures.value k.if-still-2.is ∙ none in
+    let away : ¬ ((displacement i ≡ Q0) × (v-start i ≡ v-target i)) = λ at. elim k.not-then-still.branch [
+        | inl w ↦ absurd (false≢true (sym w.if-still.is ∙ k.if-still-2.is))
+        | inr w ↦ k.same-level.ensures.back w.if-level-then-still.is (u ∙ at.1 ∙ sym w')
+      ] in
+    let lim = k.limit.ensures.value k.if-not-limit.is in
+    inr (elsewhere i k.in-Position.is away, k.in-Position.is,
+      (v, k.speeding-v.ensures.value, lim,
+        (0, subst (λ d. Passing d (value v) (Some 0)) (sym still) (no-way (value v) (limit-pos v lim)),
+         k.steady-then-still.ensures.value ∙ ap (λ x. steady-on i x 0) (k.to_bits-2.ensures.value ∙ sym (no-way-on i v still)))))
+
+pub extended-leaping-passing-requires-clause-some {𝓁} : extended-leaping-passing-requires-clause-some-goal {𝓁}
+extended-leaping-passing-requires-clause-some k = λ e.
+    limit-pos _ (k.limit.ensures.value k.if-not-limit.is) (lin (e & k.decode-top.ensures.value) (reify atom) unfold follows in tt)
+
+pub extended-leaping-overflow_add-result {𝓁} : extended-leaping-overflow_add-result-goal {𝓁}
+extended-leaping-overflow_add-result k =
+    let low = limit-low _ (k.limit.ensures.value k.if-not-limit.is) in omega only low
+
+pub extended-leaping-returns {𝓁} : extended-leaping-returns-goal {𝓁}
+extended-leaping-returns k =
+    let i = k.args.input.now in
+    let v = k.speeding-v.result in
+    let (d-is, none) = read-gap _ _ _ _ _ _ (k.decode-in-Position.ensures.value ∙ ap value k.to_bits-in-Position.ensures.value)
+          (k.decode-in-Position-2.ensures.value ∙ ap value k.to_bits-in-Position-2.ensures.value) k.difference-d.ensures.value k.constant-none.ensures.value in
+    let moved : ¬ (displacement i ≡ Q0) = λ at. k.same-still.ensures.back k.if-still-2.is (d-is ∙ at ∙ sym none) in
+    let away : ¬ ((displacement i ≡ Q0) × (v-start i ≡ v-target i)) = λ at. moved at.0 in
+    let lim = k.limit.ensures.value k.if-not-limit.is in
+    let pass : Passing (displacement i) (value v) k.passing.result = subst₂ (λ g r. Passing g r k.passing.result) d-is k.decode-top.ensures.value k.passing.ensures.value in
+    elim k.match-passing.branch [
+      | inl w ↦
+        let to : w.if-positive.value ≡ leaping i v = elim w.if-positive.branch [
+            | inl u ↦
+              let up = w.positive.ensures.value u.if-positive.is in
+              u.value-is ∙ sym (way-forward i v (subst (λ d. Q0 ≺ d) d-is up))
+            | inr u ↦
+              let low = subst (λ d. d ≼ Q0) d-is (w.positive.ensures.back u.if-positive.is) in
+              u.value-is ∙ sym (way-back i v (λ back. moved (≤_antisymm _ _ low back)))
+          ] in
+        subst (Leapt i) (sym w.value-is)
+          (inr (elsewhere i k.in-Position.is away, k.in-Position.is,
+            (v, k.speeding-v.ensures.value, lim,
+              (w.in-Some.field-0, subst (Passing (displacement i) (value v)) w.in-Some.is pass,
+               w.steady-in-Some.ensures.value ∙ ap (λ x. steady-on i x w.in-Some.field-0) to))))
+      | inr w ↦
+        subst (Leapt i) (sym w.value-is)
+          (k.in-Position.is, (v, k.speeding-v.ensures.value, lim, subst (Passing (displacement i) (value v)) w.in-None.is pass))
+    ]
