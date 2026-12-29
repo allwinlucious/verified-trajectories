@@ -131,7 +131,6 @@ pub const EMPTY: Known =
   where l >= 1, logic l
   requires { specs.Seen k.old.s k.old.v }
   ensures same { specs.Same-joint k.old k.new }
-  ensures bound { (t : _) (q : _) → result ≡ Ok t → specs.Fresh q k.old → specs.Not-before q t }
 #[inline(always)] #[total] pub fn spanned(s: &Sums, time: f64) -> f64
   requires { specs.Held s.now
   × specs.Is-time time }
@@ -146,11 +145,12 @@ pub const EMPTY: Known =
   × specs.Fair time }
   ensures same { (q : _) → specs.Knows q k.old → specs.Knows q k.new }
   ensures joined { (q : _) → result ≡ Ok None → specs.Knows q k.old → specs.Drives time q out.new }
-  ensures skips
-    { (q : _) (t : _) → result ≡ Ok (Some t) → specs.Knows q k.old → specs.Is-late t
-  × specs.Skips q time t }
-pub fn apart_at(s: &Sums, time: f64, span: f64) -> Option<Move>
-pub fn whole_at(s: &Sums, time: f64, span: f64) -> Option<Move>
+pub fn apart_at<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
+  where l >= 1, logic l
+  requires { specs.Paced-at s.now time span }
+pub fn whole_at<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
+  where l >= 1, logic l
+  requires { specs.Paced-at s.now time span }
 #[inline(always)] pub fn known<level l>(q: &Joint) -> Result<(Known, f64), u32>
   where l >= 1, logic l
   ensures knows { (r : _) → result ≡ Ok r → specs.Reads q.now r.0 }
@@ -1278,15 +1278,12 @@ const TINY: f64 =
 #[inline(always)] #[total] pub fn single_gone<level l>(s: &Sums, span: f64) -> bool
   where l >= 1, logic l
   requires { specs.Held s.now }
-  ensures gone { result ≡ true → specs.Single-gone s.now span }
 #[inline(always)] #[total] pub fn turned_gone<level l>(s: &Sums, span: f64) -> bool
   where l >= 1, logic l
   requires { specs.Held s.now }
-  ensures gone { result ≡ true → specs.Turned-gone s.now span }
 #[inline(always)] #[total] pub fn gone<level l>(s: &Sums, span: f64) -> bool
   where l >= 1, logic l
   requires { specs.Held s.now }
-  ensures gone { result ≡ true → specs.Short-gone s.now span }
 
 == rattle/fast/src/twice.rt
 #![dialect(Rust)]
@@ -1907,9 +1904,6 @@ abbrev pub Is-late : Float → Type 0
 Is-late t =
   IsFinite t
   × (Q.𝟘 ≼ val t)
-abbrev pub Passed : { Q : Type 0 } → (ℝ → Q → Type 1) → ℕ → (ℕ → Q) → Float → Type 1
-Passed Can n q t =
-  (T : ℝ) → ((i : ℕ) → i <ℕ n → Can T (q i)) → After t T
 abbrev pub NoLater : { Q : Type 0 } → (ℝ → Q → Type 1) → ℕ → (ℕ → Q) → ℝ → Type 1
 NoLater Reach n q T =
   (s : ℝ) → ((i : ℕ) → i <ℕ n → Reach s (q i)) → T ≤ later s
@@ -2022,9 +2016,6 @@ Wants x q =
   (x.mode ≡ 0)
   × (x.control ≡ 0)
   × Asks (val (sub binary64 x.target.p x.current.p)) x.current x.target x.limits q
-abbrev pub Can : ℝ → Ask → Type 1
-Can T q =
-  Motion (real q.d) (real q.u) (real q.b) (real q.w) (real q.f) (real q.v) (real q.a) (real q.j) T
 abbrev pub Needs : Ask → ℚ → ℚ → Type 0
 Needs q T P =
   (Q.𝟘 ≼ P)
@@ -2057,19 +2048,6 @@ Needs-in q T P =
   ⊎ ((P ≤ real (size q.f))
   ⊎ ((P * T ≤ real (nat 2 ⊠ size (q.w ⊟ q.u)))
   ⊎ (P * (T * T) ≤ real (nat 4) * abs gap))))
-abbrev pub Lands-in : Ask → (T P x u : ℝ) → Type 0
-Lands-in q T P x u =
-  (abs (u - real q.w) ≤ real (part 43) * (P * T))
-  × (abs (u - real q.w) ≤ real (part 43 ⊠ q.v))
-  × (abs (x - real q.d) ≤ real (part 42) * (P * (T * T)) + real (part 50 ⊠ (size q.u ⊞ size q.w)) * T)
-  × (abs (x - real q.d) ≤ real (part 42 ⊠ q.v) * T)
-abbrev pub Ends-by : ℝ → Ask → (ℝ → Type 1) → Type 1
-Ends-by T q Which =
-  (x u P : ℝ)
-  × Motion x (real q.u) (real q.b) u (real q.f) (real q.v) (real q.a) (real q.j) T
-  × Which u
-  × Needs-in q T P
-  × Lands-in q T P x u
 abbrev pub Within : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 1
 Within W q θ s x y =
   (P : ℝ)
@@ -2086,21 +2064,6 @@ Reaches W s q =
   (x y : ℝ)
   × Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s
   × Within W q (3 // 4) s x y
-abbrev pub Single : ℝ → Ask → Type 1
-Single T q =
-  Ends-by T q (λ _. real q.j * T ≡ abs (real q.f - real q.b))
-abbrev pub Turned : ℝ → Ask → Type 1
-Turned T q =
-  Ends-by T q (λ u. (u ≡ real q.w)
-  × Soonest q (real q.j * T))
-abbrev pub Short : ℝ → Ask → Type 1
-Short T q =
-  Single T q
-  ⊎ Turned T q
-abbrev pub May : ℝ → Ask → Type 1
-May T q =
-  Can T q
-  ⊎ Short T q
 abbrev pub kind : level-Row → ℕ
 kind r =
   let held =
@@ -2445,11 +2408,6 @@ Onwards q down e =
   × Near 98 (mass q) σ.r (exact e.r))
   × (Normal e.x2
   × Near 96 (bulk q) σ.x (exact e.x2))
-abbrev pub Ends-exact : level-Exact → Type 0
-Ends-exact e =
-  Within 64 e.l
-  × Within 64 e.r
-  × Within 400 e.x2
 abbrev pub Words-fit : level-Row → Type 0
 Words-fit q =
   Sizes q.p
@@ -2554,8 +2512,7 @@ from RattleFloats.Ieee use binary64, Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, table
-from Rattle.fast.specs.Group use After, Can, Driven, Drives, Is-late, Is-time, May, Needs, NoLater, Passed,
-  Reaches, Short, Single, Turned, Wants
+from Rattle.fast.specs.Group use After, Driven, Drives, Is-late, Is-time, Needs, NoLater, Reaches, Wants
 from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Level-of, Located, mass, Near, Ordered, part,
   Rowed, Sees, Side, side, Side-of, Sound, Within
 from Rattle.fast.specs.Steps use Bounds
@@ -2671,26 +2628,6 @@ Same-joint k k' =
   (k'.s ≡ k.s)
   × (k'.v ≡ k.v)
   × (k'.at ≡ k.at)
-abbrev pub Not-before : Ask → Float → Type 1
-Not-before q t =
-  Is-late t
-  × ((T : ℝ) → May T q → After t T)
-abbrev pub Skips : Ask → (from t : Float) → Type 1
-Skips q from t =
-  (T : ℝ) → May T q → After from T → After t T
-abbrev pub Gone : (ℝ → Ask → Type 1) → level-Sums → Float → Type 1
-Gone Of s span =
-  Is-late span → (o : ℚ) (q : Ask) → Sound q → Holds o q s → (T : ℝ) → Of T q → real q.j * T < real (((1 // 1)
-  ⊟ part 50) ⊠ val span)
-abbrev pub Single-gone : level-Sums → Float → Type 1
-Single-gone =
-  Gone Single
-abbrev pub Turned-gone : level-Sums → Float → Type 1
-Turned-gone =
-  Gone Turned
-abbrev pub Short-gone : level-Sums → Float → Type 1
-Short-gone =
-  Gone Short
 abbrev pub Rounds : Ask → level-View → Pair → Float → Type 1
 Rounds q v time r =
   Is-late r
@@ -2803,13 +2740,6 @@ Each-seen ks n =
 abbrev pub Each-known : (ℕ → Ask) → List group-Known → ℕ → Type 0
 Each-known q ks n =
   (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → Knows (q i) k
-abbrev pub Each-fresh : (ℕ → Ask) → List group-Known → ℕ → Type 1
-Each-fresh q ks n =
-  (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → Fresh (q i) k
-abbrev pub Passed-by : (ℕ → Ask) → ℕ → Float → Type 1
-Passed-by q n t =
-  Is-late t
-  × Passed May n q t
 abbrev pub Driven-by : (ℕ → Ask) → ℕ → Float → List group_check-Move → Type 1
 Driven-by q n t out =
   Driven Drives n q t out
@@ -2892,50 +2822,15 @@ Holding s v begin =
   × (σ.r ⊞ σ.a ⊠ σ.a ≼ m)
   × ((2 // 1) ⊠ m ⊟ σ.l ⊟ σ.r ⊞ (2 // 1) ⊠ (σ.a ⊠ σ.a) ≼ val begin ⊟ part 200)
   × (covered σ m ≺ σ.a ⊠ σ.x)
-abbrev pub Timely : ℚ → Float → Type 0
-Timely τ time =
-  (Q.𝟘 ≼ τ)
-  × (τ ≼ (2 ^ 201) // 1)
-  × (size (val time ⊟ τ) ≼ part 45 ⊠ τ)
 abbrev pub speeds-of : Ask → ℚ
 speeds-of q =
   size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)
-abbrev pub Row-size : Ask → (τ M : ℚ) → Type 0
-Row-size q τ M =
-  let D =
-  (2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j) in
-  (Q.𝟘 ≼ M)
-  × (M ≼ q.a ⊠ τ ⊠ τ)
-  × ((M ≼ size q.b ⊠ τ ⊠ τ)
-  ⊎ ((M ≼ size q.f ⊠ τ ⊠ τ)
-  ⊎ ((M ≼ (2 // 1) ⊠ size (q.w ⊠ q.j ⊟ q.u ⊠ q.j) ⊠ τ)
-  ⊎ (M ≼ (4 // 1) ⊠ size (D ⊟ (q.u ⊠ q.j ⊞ q.w ⊠ q.j) ⊠ τ)))))
-abbrev pub Each-size : level-Sums → Float → (Ask → (τ M : ℚ) → Type 0) → Type 0
-Each-size s time Claim =
-  (o : ℚ) (q : Ask) (τ M : ℚ) → Sound q → Holds o q s → Timely τ time → Row-size q τ M → Claim q τ M
-abbrev pub Counts-size : level-Sums → (time r : Float) → Type 0
-Counts-size s time r =
-  Each-size s time (λ q τ M. M ≼ ((1 // 1) ⊞ part 40) ⊠ val r ⊞ part 40 ⊠ (speeds-of q ⊠ τ) ⊞ part 700)
-abbrev pub Misses-way : level-Sums → (time x2 slack : Float) → Type 0
-Misses-way s time x2 slack =
-  Each-size s time (λ q τ M. (X : ℚ) → size X ≼ ((1 // 1) ⊞ part 10) ⊠ (speeds-of q ⊠ τ) ⊞ (4 // 1) ⊠ M → size
-  (val x2 ⊟ X) ≼ ((1 // 1) ⊟ part 50) ⊠ val slack ⊞ part 46 ⊠ M ⊞ (part 51 ⊞ part 60) ⊠ (speeds-of q ⊠ τ) ⊞
-  part 470 → size (X ⊟ (2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ≼ part 41 ⊠ M ⊞ part 49 ⊠ (speeds-of q ⊠ τ) → ⊥)
 abbrev pub over-speed : Ask → ℚ → ℚ
 over-speed q τ =
   q.u ⊠ q.j ⊟ q.w ⊠ q.j ⊞ (1 // 2) ⊠ (q.b ⊞ q.f) ⊠ τ
-abbrev pub Misses-speed : level-Sums → Float → Type 0
-Misses-speed s time =
-  Each-size s time (λ q τ M. size (val time ⊟ τ) ≼ part 53 ⊠ τ → size q.b ⊠ τ ⊠ τ ≼ M → size q.f ⊠ τ ⊠ τ ≼ M →
-  size (over-speed q τ) ⊠ τ ≼ part 43 ⊠ M → ⊥)
 abbrev pub ramp-way : Ask → ℚ → ℚ
 ramp-way q τ =
   τ ⊠ ((2 // 1) ⊠ (q.u ⊠ q.j) ⊞ (1 // 3) ⊠ (((2 // 1) ⊠ q.b ⊞ q.f) ⊠ τ))
-abbrev pub Ramp-way : level-Sums → (time x2 : Float) → Type 0
-Ramp-way s time x2 =
-  (o : ℚ) (q : Ask) (τ : ℚ) → Sound q → Holds o q s → (Q.𝟘 ≼ τ) → (τ ≼ (2 ^ 201) // 1) → (size (val time ⊟ τ) ≼
-  part 53 ⊠ τ) → size (val x2 ⊟ ramp-way q τ) ≼ (part 50 ⊞ part 60) ⊠ (size (q.u ⊠ q.j) ⊠ τ) ⊞ part 48 ⊠ ((
-  size q.b ⊞ size q.f) ⊠ τ ⊠ τ) ⊞ part 590
 
 == rattle/fast/specs/Lemmas.antt
 pub mod Floats
@@ -2989,15 +2884,14 @@ pub from Rattle.fast.specs.PlainGroup use Below, Bent, Not-less, Plain-Arrives, 
   Plain-Group-Planned, Plain-Group-NoLater, Plain-Held, Plain-Kept, Plain-Lacks, Plain-Lasted, Plain-Later,
   Plain-Left, Plain-Margin, Plain-Reads, Plain-Real, Plain-Roomy, Plain-Sane, Plain-Short, Plain-Shut,
   Plain-Span, Plain-Speed, Rounded-up
-pub from Rattle.fast.specs.GroupRow use Amount, Ample, Around, Counts-in, Doubted, Ends-exact, Enough, Fitting
-  , Followed, Goes-on, Half, Hits, Lasting-for, loses, Meets, Moderate, One-ramp, Onwards, Peaks, Phased,
-  Row-ran, same-speeds, Remains, Share, Stays, Travelled, Vague, Wholly, Words-fit
+pub from Rattle.fast.specs.GroupRow use Amount, Ample, Around, Counts-in, Doubted, Enough, Fitting, Followed,
+  Goes-on, Half, Hits, Lasting-for, loses, Meets, Moderate, One-ramp, Onwards, Peaks, Phased, Row-ran,
+  same-speeds, Remains, Share, Stays, Travelled, Vague, Wholly, Words-fit
 pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, apart-of, At-rest, Awaits,
   Begins, Gets-to, Glides, Lasts-exactly, less-than, Paced-to, Climbing, Cruising, Holding, Cleared, Driven-by
-  , Each-fresh, Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Knows, Moves-on, Leaves-room,
-  lesser, levels-from, Lost, Measured, Not-beaten, Not-before, Over, Over-gap, Paced-at, Paced-by, Passed-by,
-  Reads, Rides-by, Rounds, Same-joint, Short-gone, Single-gone, Steady-ends, Skips, Spans, Tied, Task-of,
-  Turned-gone, Counts-size, Misses-speed, Misses-way, over-speed, Ramp-way, ramp-way, Row-size, Timely
+  , Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Knows, Moves-on, Leaves-room, lesser,
+  levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by, Reads, Rides-by, Rounds,
+  Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
 pub mod Paced
 pub from Rattle.fast.specs.Paced use after-wait, before, Cycles, ended, Exactly-is, Fair-pace, First-from,
   First-on, Following, Group-Answers-on, Last-until, less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary

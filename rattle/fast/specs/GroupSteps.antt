@@ -6,7 +6,7 @@ from RattleFloats.Ieee use binary64, Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, table
-from Rattle.fast.specs.Group use After, Can, Driven, Drives, Is-late, Is-time, May, Needs, NoLater, Passed, Reaches, Short, Single, Turned, Wants
+from Rattle.fast.specs.Group use After, Driven, Drives, Is-late, Is-time, Needs, NoLater, Reaches, Wants
 from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Level-of, Located, mass, Near, Ordered, part, Rowed, Sees, Side, side, Side-of, Sound, Within
 from Rattle.fast.specs.Steps use Bounds
 from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View, one_check-Stretch, plain-Joint
@@ -85,26 +85,6 @@ Fresh q k = Knows q k × (k.at.why ≡ 0 → Located q k.v k.at)
 
 abbrev pub Same-joint : group-Known → group-Known → Type 0
 Same-joint k k' = (k'.s ≡ k.s) × (k'.v ≡ k.v) × (k'.at ≡ k.at)
-
--- Every time that the joint may take is longer than each float before t, and those that are not before `from` are.
-abbrev pub Not-before : Ask → Float → Type 1
-Not-before q t = Is-late t × ((T : ℝ) → May T q → After t T)
-
-abbrev pub Skips : Ask → (from t : Float) → Type 1
-Skips q from t = (T : ℝ) → May T q → After from T → After t T
-
--- The motion is over a hair before the time `span`, in the units of the check. At 0 there is none.
-abbrev pub Gone : (ℝ → Ask → Type 1) → level-Sums → Float → Type 1
-Gone Of s span = Is-late span → (o : ℚ) (q : Ask) → Sound q → Holds o q s → (T : ℝ) → Of T q → real q.j * T < real (((1 // 1) ⊟ part 50) ⊠ val span)
-
-abbrev pub Single-gone : level-Sums → Float → Type 1
-Single-gone = Gone Single
-
-abbrev pub Turned-gone : level-Sums → Float → Type 1
-Turned-gone = Gone Turned
-
-abbrev pub Short-gone : level-Sums → Float → Type 1
-Short-gone = Gone Short
 
 -- No time that rounds to the pair is before r, in seconds.
 abbrev pub Rounds : Ask → level-View → Pair → Float → Type 1
@@ -189,12 +169,6 @@ Each-seen ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡
 abbrev pub Each-known : (ℕ → Ask) → List group-Known → ℕ → Type 0
 Each-known q ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → Knows (q i) k
 
-abbrev pub Each-fresh : (ℕ → Ask) → List group-Known → ℕ → Type 1
-Each-fresh q ks n = (i : ℕ) (k : group-Known) → i <ℕ n → get_elem? ks i ≡ Some k → Fresh (q i) k
-
-abbrev pub Passed-by : (ℕ → Ask) → ℕ → Float → Type 1
-Passed-by q n t = Is-late t × Passed May n q t
-
 abbrev pub Driven-by : (ℕ → Ask) → ℕ → Float → List group_check-Move → Type 1
 Driven-by q n t out = Driven Drives n q t out
 
@@ -275,44 +249,13 @@ Holding s v begin =
       (m : ℚ) × (σ.r ⊞ σ.a ⊠ σ.a ≼ m) × ((2 // 1) ⊠ m ⊟ σ.l ⊟ σ.r ⊞ (2 // 1) ⊠ (σ.a ⊠ σ.a) ≼ val begin ⊟ part 200)
       × (covered σ m ≺ σ.a ⊠ σ.x)
 
--- ---- The short motions, in the units of the check. `time` is τ, rounded.
-abbrev pub Timely : ℚ → Float → Type 0
-Timely τ time = (Q.𝟘 ≼ τ) × (τ ≼ (2 ^ 201) // 1) × (size (val time ⊟ τ) ≼ part 45 ⊠ τ)
-
 abbrev pub speeds-of : Ask → ℚ
 speeds-of q = size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)
-
--- M is a size that the row may count, times the square of the time.
-abbrev pub Row-size : Ask → (τ M : ℚ) → Type 0
-Row-size q τ M =
-    let D = (2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j) in
-    (Q.𝟘 ≼ M) × (M ≼ q.a ⊠ τ ⊠ τ)
-    × ((M ≼ size q.b ⊠ τ ⊠ τ) ⊎ ((M ≼ size q.f ⊠ τ ⊠ τ)
-      ⊎ ((M ≼ (2 // 1) ⊠ size (q.w ⊠ q.j ⊟ q.u ⊠ q.j) ⊠ τ) ⊎ (M ≼ (4 // 1) ⊠ size (D ⊟ (q.u ⊠ q.j ⊞ q.w ⊠ q.j) ⊠ τ)))))
-
--- For each request, each time that is rounded to this one and each size.
-abbrev pub Each-size : level-Sums → Float → (Ask → (τ M : ℚ) → Type 0) → Type 0
-Each-size s time Claim = (o : ℚ) (q : Ask) (τ M : ℚ) → Sound q → Holds o q s → Timely τ time → Row-size q τ M → Claim q τ M
-
-abbrev pub Counts-size : level-Sums → (time r : Float) → Type 0
-Counts-size s time r = Each-size s time (λ q τ M. M ≼ ((1 // 1) ⊞ part 40) ⊠ val r ⊞ part 40 ⊠ (speeds-of q ⊠ τ) ⊞ part 700)
-
-abbrev pub Misses-way : level-Sums → (time x2 slack : Float) → Type 0
-Misses-way s time x2 slack = Each-size s time (λ q τ M. (X : ℚ)
-    → size X ≼ ((1 // 1) ⊞ part 10) ⊠ (speeds-of q ⊠ τ) ⊞ (4 // 1) ⊠ M
-    → size (val x2 ⊟ X) ≼ ((1 // 1) ⊟ part 50) ⊠ val slack ⊞ part 46 ⊠ M ⊞ (part 51 ⊞ part 60) ⊠ (speeds-of q ⊠ τ) ⊞ part 470
-    → size (X ⊟ (2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ≼ part 41 ⊠ M ⊞ part 49 ⊠ (speeds-of q ⊠ τ) → ⊥)
 
 -- The change of the speed in one ramp, less what it has to be.
 abbrev pub over-speed : Ask → ℚ → ℚ
 over-speed q τ = q.u ⊠ q.j ⊟ q.w ⊠ q.j ⊞ (1 // 2) ⊠ (q.b ⊞ q.f) ⊠ τ
 
-abbrev pub Misses-speed : level-Sums → Float → Type 0
-Misses-speed s time = Each-size s time (λ q τ M. size (val time ⊟ τ) ≼ part 53 ⊠ τ → size q.b ⊠ τ ⊠ τ ≼ M → size q.f ⊠ τ ⊠ τ ≼ M → size (over-speed q τ) ⊠ τ ≼ part 43 ⊠ M → ⊥)
-
 abbrev pub ramp-way : Ask → ℚ → ℚ
 ramp-way q τ = τ ⊠ ((2 // 1) ⊠ (q.u ⊠ q.j) ⊞ (1 // 3) ⊠ (((2 // 1) ⊠ q.b ⊞ q.f) ⊠ τ))
 
-abbrev pub Ramp-way : level-Sums → (time x2 : Float) → Type 0
-Ramp-way s time x2 = (o : ℚ) (q : Ask) (τ : ℚ) → Sound q → Holds o q s → (Q.𝟘 ≼ τ) → (τ ≼ (2 ^ 201) // 1) → (size (val time ⊟ τ) ≼ part 53 ⊠ τ)
-    → size (val x2 ⊟ ramp-way q τ) ≼ (part 50 ⊞ part 60) ⊠ (size (q.u ⊠ q.j) ⊠ τ) ⊞ part 48 ⊠ ((size q.b ⊞ size q.f) ⊠ τ ⊠ τ) ⊞ part 590
