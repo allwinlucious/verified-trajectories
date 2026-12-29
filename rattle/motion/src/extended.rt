@@ -11,7 +11,7 @@ use crate::plan::{INFINITY, near, relaxed, settled};
 use crate::sample::{Trajectory, rounded};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Special use Held, Joined, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Placed-at as Placed_at, Ramped, steady-on as steady_on };
+ghost { from Rattle.motion.specs.Special use Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
@@ -158,35 +158,76 @@ fn inside(x: u64, l: u64) -> bool
     l == INFINITY || within(x, l)
 }
 
+// The acceleration that counts at the start: without a jerk limit it may jump, and then to 0 alone.
+#[total]
+fn bent(input: &Input) -> u64
+    ensures { result ≡ bent_of input.now }
+{
+    if input.limits.j_max.to_bits() == INFINITY { 0 } else { input.current.a.to_bits() }
+}
+
+#[total]
+fn by_position(input: &Input) -> bool
+    ensures { result ≡ true → input.now.control ≡ types.Position }
+    ensures back { result ≡ false → input.now.control ≡ types.Velocity }
+{
+    match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    }
+}
+
+// Whether the target has the acceleration of the start, and both are within the limits.
+#[total]
+fn stays(input: &Input) -> bool
+    ensures { result ≡ true → Stays input.now }
+    ensures back { result ≡ false → ¬ (Stays input.now) }
+{
+    let v = input.limits.v_max.to_bits();
+    if input.limits.j_max.to_bits() != INFINITY && !same(&decode(input.current.a.to_bits()), &decode(input.target.a.to_bits())) {
+        return false;
+    }
+    if !inside(bent(input), input.limits.a_max.to_bits()) {
+        return false;
+    }
+    !by_position(input) || (inside(input.current.v.to_bits(), v) && inside(input.target.v.to_bits(), v))
+}
+
+#[total]
+fn way(input: &Input) -> D
+    ensures { result.0 ≡ to_go input.now.control input.now }
+    ensures size { result.1 ≤ 1074 }
+    ensures limbs { result.2 ≤ 18 }
+{
+    match input.control {
+        Control::Position => difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())),
+        Control::Velocity => constant(0, 0),
+    }
+}
+
 // With a zero limit. The acceleration never changes, and there is at most one motion: the state that goes on as it is reaches the target.
 #[total]
 fn held(input: &Input) -> Result<Trajectory, Error>
     requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.current.v) × specs.Finite (to_bits input.now.target.v) }
     ensures { Held input.now result }
 {
-    let placed = match input.control {
-        Control::Position => true,
-        Control::Velocity => false,
-    };
-    let none = constant(0, 0);
-    let (v0, vf) = (input.current.v.to_bits(), input.target.v.to_bits());
-    let jerked = input.limits.j_max.to_bits() != INFINITY;
-    let (a0, af) = if jerked { (input.current.a.to_bits(), input.target.a.to_bits()) } else { (0, 0) };
-    let (v, a) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits());
-    let b = decode(a0);
-    if !same(&b, &decode(af)) || !inside(a0, a) || (placed && !(inside(v0, v) && inside(vf, v))) {
+    if !stays(input) {
         return Err(Error::NoMotion);
     }
-    let gain = difference(&decode(vf), &decode(v0));
-    let way = if placed { difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())) } else { constant(0, 0) };
+    let none = constant(0, 0);
+    let placed = by_position(input);
+    let (a0, v0) = (bent(input), input.current.v.to_bits());
+    let b = decode(a0);
+    let gain = difference(&decode(input.target.v.to_bits()), &decode(v0));
+    let far = way(input);
     let level = same(&gain, &none);
-    if level && same(&way, &none) {
+    if level && same(&far, &none) {
         return Ok(steady(input, v0, 0));
     }
     // What changes, and at which rate.
     let flat = same(&b, &none);
-    let (g, r, rate) = if flat { (way, decode(v0), v0) } else { (gain, b, a0) };
-    if (placed && nought(v)) || (flat && !level) || !positive(&times(&g, &r)) || (placed && !flat && !joined(input)) {
+    let (g, r, rate) = if flat { (far, decode(v0), v0) } else { (gain, b, a0) };
+    if (placed && nought(input.limits.v_max.to_bits())) || (flat && !level) || !positive(&times(&g, &r)) || (placed && !flat && !joined(input)) {
         return Err(Error::NoMotion);
     }
     if !limit(rate % 9223372036854775808) {

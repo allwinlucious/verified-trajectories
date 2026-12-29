@@ -6,6 +6,8 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.motion.crate.needs use
     extended-passing-returns-goal, extended-passing-returns-then-not-at_most-goal, extended-passing-rounded-requires-clause-positive-goal,
     extended-same-returns-goal, extended-same-returns-clause-back-goal, extended-usual-returns-goal,
+    extended-held-returns-goal, extended-held-returns-then-same-goal, extended-held-returns-then-not-joined-goal,
+    extended-held-returns-then-not-limit-goal, extended-held-passing-requires-clause-some-goal, 
     extended-ramp-passing-requires-clause-some-goal, extended-ramp-overflow_add-result-goal, extended-ramp-returns-clause-row-goal,
     extended-opened-held-requires-goal, extended-opened-leaping-requires-clause-unnamed-2-goal,
     extended-leaping-returns-then-v-eq9218868437227405312-goal, extended-leaping-returns-then-still-goal,
@@ -13,18 +15,18 @@ from Rattle.motion.crate.needs use
 from Rattle.motion.crate.proofs.Alone use edge
 from Rattle.motion.crate.proofs.Served use limit-usual, usual-limit
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use a-limit, change, displacement, Speeding, v-start, v-target, extended, extended-at, infinity, mag, one, overflow, sign-bit, usual, value, Finite, Limit, Relaxed, Rounded, Settled, Toward
+from Rattle.motion.specs use zero?, a-start, a-target, Unless-infinite, Within, a-limit, change, displacement, Speeding, v-start, v-target, extended, extended-at, infinity, mag, one, overflow, sign-bit, usual, value, Finite, Limit, Relaxed, Rounded, Settled, Toward
 from Rattle.motion.specs.Rules use unlimited, HoldsFor
 from Rattle.motion.crate.proofs.Ruled use usual-limits
-from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Limits use cancel, less-of, limit-finite, limit-low, limit-pos
 from Rattle.motion.types use
-    input-Input, sample-Trajectory, Position, Velocity, reason-Rule, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, TargetVelocity
+    input-Control, input-Input, sample-Trajectory, Position, Velocity, reason-Rule, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, TargetVelocity
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
-from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, strict, zero-word
-from Rattle.motion.specs.Special use Already-at, leaping, Leapt, ends-at, Keeps-rules, Passing, ramped, Ramped, rows, signed-limit, steady-on
+from Rattle.motion.specs.Lemmas.Words use cleared, zero-of, mag-neg, mag-pos, strict, zero-word
+from Rattle.motion.specs.Special use carried, bent, driving, to-go, First-going, Going, Held, Joined, Placed-at, Stays, Already-at, leaping, Leapt, ends-at, Keeps-rules, Passing, ramped, Ramped, rows, signed-limit, steady-on
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
-from RattleGenerated.Prelude use None, Ok, Option, Some, eqb, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌⊎◌
-from native.Rat use mul-pos, total, ≤_antisymm, ≤_dec
+from RattleGenerated.Prelude use None, Ok, Option, Some, eqb, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌⊎◌
+from native.Rat use inv, mul-inv, mul-pos, mul_nonneg, total, ≤_antisymm, ≤_dec
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false, false≢true, true
 from std.Logic use inl, inr
@@ -354,4 +356,398 @@ extended-leaping-returns k =
       | inr w ↦
         subst (Leapt i) (sym w.value-is)
           (k.in-Position.is, (v, k.speeding-v.ensures.value, lim, subst (Passing (displacement i) (value v)) w.in-None.is pass))
+    ]
+
+-- ---- With a zero limit
+
+times : (y : ℚ) {a b : ℚ} → a ≡ b → a ⊠ y ≡ b ⊠ y
+times y e = ap (λ q. q ⊠ y) e
+
+decided : (x : ℚ) → ¬ ¬ (x ≡ Q0) → x ≡ Q0
+decided x h = elim (≤_dec x Q0) [
+    | inl low ↦ elim (≤_dec Q0 x) [
+      | inl up ↦ ≤_antisymm _ _ low up
+      | inr down ↦ absurd (h (λ e. down (lin e (reify atom) unfold follows in tt)))
+    ]
+    | inr up ↦ absurd (h (λ e. up (lin e (reify atom) unfold follows in tt)))
+  ]
+
+square-pos : (x : ℚ) → ¬ (x ≡ Q0) → Q0 ≺ x ⊠ x
+square-pos x some = elim (≤_dec Q0 x) [
+    | inl up ↦ let on : Q0 ≺ x = λ back. some (≤_antisymm _ _ back up) in mul-pos _ _ on on
+    | inr down ↦
+      let on : Q0 ≺ Q0 ⊟ x = λ back. down (lin back (reify atom) unfold follows in tt) in
+      let both = mul-pos _ _ on on in
+      λ back. both (lin back (reify atom) unfold follows in tt)
+  ]
+
+square-zero : (x : ℚ) → x ⊠ x ≼ Q0 → x ≡ Q0
+square-zero x h = decided x (λ some. square-pos x some h)
+
+-- Along equal products.
+cancel-same : (r x y : ℚ) → ¬ (r ≡ Q0) → r ⊠ x ≡ r ⊠ y → x ≡ y
+cancel-same r x y some h =
+    let one' = mul-inv r some in
+    lin (times (inv r) h & times x one' & times y one') (reify atom) unfold follows in tt
+
+-- A quotient above 0.
+quotient-of : (g r : ℚ) → Q0 ≺ g ⊠ r → (T : ℚ) × (r ⊠ T ≡ g) × (Q0 ≺ T) × (mag g ≡ T ⊠ mag r) × (Q0 ≺ mag r)
+quotient-of g r up = (T, on, above, size, size-pos r not-zero)
+  where
+    not-zero : ¬ (r ≡ Q0)
+    not-zero e = up (lin (times g e) (reify atom) unfold follows in tt)
+    T : ℚ
+    T = g ⊠ inv r
+    on : r ⊠ T ≡ g
+    on = lin (times g (mul-inv r not-zero)) (reify atom) unfold follows in tt
+    above : Q0 ≺ T
+    above = less-of (r ⊠ r) Q0 T (square-pos r not-zero) (λ h. up (lin (h & times r on) (reify atom) unfold follows in tt))
+    size : mag g ≡ T ⊠ mag r
+    size = elim (≤_dec Q0 r) [
+        | inl right ↦
+          let is = mag-pos r right in
+          mag-pos g (lin (on & (total _ _ above ✕ right)) (reify atom) unfold follows in tt)
+          ∙ (let same : g ≡ T ⊠ mag r = lin (on & times T is) (reify atom) unfold follows in tt in same)
+        | inr left ↦
+          let m = qneg r in
+          let low : Q0 ≼ m = lin (total _ _ left) (reify atom) unfold follows in tt in
+          let is : mag r ≡ m = mag-neg r m (ring (reify atom) (unfold alike in tt)) low in
+          let to : mag g ≡ T ⊠ m = mag-neg g (T ⊠ m) (lin on (reify atom) unfold follows in tt) (mul_nonneg _ _ (total _ _ above) low) in
+          to ∙ ap (λ q. T ⊠ q) (sym is)
+      ]
+
+-- ---- What the program finds, in numbers: u and w the speeds, b the acceleration, d the way.
+
+-- What changes by g at the rate r: the way at a steady speed, or the speed.
+abbrev Drives : input-Input → ℚ → ℚ → Type 0
+Drives i g r =
+    ((carried i ≡ Q0) × (change i ≡ Q0) × (i.control ≡ Position) × (g ≡ displacement i) × (r ≡ v-start i))
+    ⊎ ((¬ (carried i ≡ Q0)) × (g ≡ change i) × (r ≡ carried i) × (i.control ≡ Position → Joined i))
+
+-- What every time of a motion gives.
+gained : (i : input-Input) (T : ℚ) → Going i T → carried i ⊠ T ≡ change i
+gained i T h = let is = h.3 in lin is (reify atom) unfold follows in tt
+
+gone : (i : input-Input) (T : ℚ) → i.control ≡ Position → Going i T → v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ displacement i
+gone i T is h = (subst (λ c. Placed-at c i T) is h.4).1
+
+-- Only with a jerk limit an acceleration counts, and then it is that of the start.
+jerked : (i : input-Input) → ¬ (carried i ≡ Q0) → (unlimited i ≡ false) × (carried i ≡ a-start i)
+jerked i some = elim (which (unlimited i)) [
+    | inl free ↦ absurd (some (ap (λ b. value (cond b 0 (to_bits i.current.a))) free ∙ zero-word))
+    | inr no' ↦ (no', ap (λ b. value (cond b 0 (to_bits i.current.a))) no')
+  ]
+
+rate-on : (i : input-Input) (g r s : ℚ) → Drives i g r → Going i s → r ⊠ s ≡ g
+rate-on i g r s (inl (flat, level, is, g-is, r-is)) h =
+    let on = gone i s is h in
+    lin (times s r-is & g-is & on & times (s ⊠ s) flat) (reify atom) unfold follows in tt
+rate-on i g r s (inr (some, g-is, r-is, _)) h = times s r-is ∙ gained i s h ∙ sym g-is
+
+going : (i : input-Input) (g r T : ℚ) → Stays i → Drives i g r → (i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true → ⊥)
+    → r ⊠ T ≡ g → Q0 ≺ T → Going i T
+going i g r T (same', inner, inner') way some on up =
+    (total _ _ up, same', inner, speeds way, places i.control refl, λ is none. absurd (some is none))
+  where
+    speeds : Drives i g r → v-start i ⊞ carried i ⊠ T ≡ v-target i
+    speeds (inl (flat, level, _, _, _)) = lin (times T flat & level) (reify atom) unfold follows in tt
+    speeds (inr (_, g-is, r-is, _)) = lin (times T r-is & g-is & on) (reify atom) unfold follows in tt
+    ways : i.control ≡ Position → Drives i g r → v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ displacement i
+    ways is (inl (flat, _, _, g-is, r-is)) =
+        lin (times (T ⊠ T) flat & times T r-is & g-is & on) (reify atom) unfold follows in tt
+    ways is (inr (b-some, g-is, r-is, fits)) =
+        let b = carried i in
+        let u = v-start i in
+        let bT : b ⊠ T ≡ change i = lin (times T r-is & g-is & on) (reify atom) unfold follows in tt in
+        let two : (2 // 1) ⊠ (b ⊠ displacement i) ≡ v-target i ⊠ v-target i ⊟ u ⊠ u =
+            ap (λ a. (2 // 1) ⊠ (a ⊠ displacement i)) (jerked i b-some).1 ∙ fits is in
+        cancel-same b _ _ b-some
+          (lin (times u bT & times (b ⊠ T) bT & times (change i) bT & two) (reify atom) unfold follows in tt)
+    places : (c : input-Control) → (i.control ≡ c) → Placed-at c i T
+    places Position is = (inner' is, ways is way)
+    places Velocity is = tt
+
+-- The word of what changes the state.
+drive-flat : (i : input-Input) → bent i < 2 ^ 64 → carried i ≡ Q0 → driving i ≡ to_bits i.current.v % (2 ^ 63)
+drive-flat i short flat =
+    ap (λ b. cond b (to_bits i.current.v % sign-bit) (bent i % sign-bit)) (elim (which (eqb (bent i % sign-bit) 0)) [
+      | inl yes' ↦ yes'
+      | inr no' ↦
+        let some : 0 < bent i % (2 ^ 63) = grind_qf only (no') in
+        let small : bent i % (2 ^ 63) < 2 ^ 63 = omega in
+        let up = strict 0 (bent i % (2 ^ 63)) some small in
+        let is = cleared (bent i) short in
+        absurd (up (lin (is & flat & mag-pos Q0 (lin tt (reify atom) unfold follows in tt) & ap mag flat & zero-word) (reify atom) unfold follows in tt))
+    ])
+
+drive-bent : (i : input-Input) → bent i < 2 ^ 64 → ¬ (carried i ≡ Q0) → driving i ≡ bent i % (2 ^ 63)
+drive-bent i short some =
+    ap (λ b. cond b (to_bits i.current.v % sign-bit) (bent i % sign-bit)) (elim (which (eqb (bent i % sign-bit) 0)) [
+      | inl yes' ↦ absurd (some (zero-of (bent i) short (grind_qf only (yes'))))
+      | inr no' ↦ no'
+    ])
+
+either-way : (c : input-Control) → (c ≡ Position) ⊎ (c ≡ Velocity)
+either-way Position = inl refl
+either-way Velocity = inr refl
+
+not-both : (i : input-Input) → i.control ≡ Position → i.control ≡ Velocity → ⊥
+not-both i p v = subst (λ c. told c) (sym p ∙ v) tt
+  where
+    told : input-Control → Type 0
+    told Position = ⊤
+    told Velocity = ⊥
+
+nought-is : (x z : ℚ) → z ≡ 0 // (2 ^ 0) → x ≡ Q0 → x ≡ z
+nought-is x z none e = lin (e & none) (reify atom) unfold follows in tt
+
+-- The one motion.
+moves : (i : input-Input) (g r : ℚ) → Stays i → Drives i g r → (i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true → ⊥) → Q0 ≺ g ⊠ r
+    → (T : ℚ) × First-going i T × (Q0 ≺ T) × (mag g ≡ T ⊠ mag r) × (Q0 ≺ mag r)
+moves i g r stay way some up =
+    let (T, on, above, size, wide) = quotient-of g r up in
+    let not-zero : ¬ (r ≡ Q0) = λ e. up (lin (times g e) (reify atom) unfold follows in tt) in
+    (T, (going i g r T stay way some on above,
+         λ s h. let is = cancel-same r T s not-zero (on ∙ sym (rate-on i g r s way h)) in lin is (reify atom) unfold follows in tt),
+     above, size, wide)
+
+-- At the time 0 nothing has changed.
+at-once : (i : input-Input) (T : ℚ) → Going i T → T ≡ Q0 → (change i ≡ Q0) × (to-go i.control i ≡ Q0)
+at-once i T h is = (level, way (either-way i.control))
+  where
+    level : change i ≡ Q0
+    level = lin (gained i T h & times (carried i) is) (reify atom) unfold follows in tt
+    way : (i.control ≡ Position) ⊎ (i.control ≡ Velocity) → to-go i.control i ≡ Q0
+    way (inl p) =
+        let on = gone i T p h in
+        ap (λ c. to-go c i) p ∙ (let zero' : displacement i ≡ Q0 = lin (on & times (v-start i) is & times (carried i ⊠ T) is) (reify atom) unfold follows in tt in zero')
+    way (inr v) = ap (λ c. to-go c i) v
+
+-- What moves away from the target does not reach it.
+backward : (i : input-Input) (T : ℚ) → Going i T → ¬ ((change i ≡ Q0) × (to-go i.control i ≡ Q0))
+    → (((carried i ≡ Q0) × (change i ≡ Q0) × (to-go i.control i ⊠ v-start i ≼ Q0)) ⊎ ((¬ (carried i ≡ Q0)) × (change i ⊠ carried i ≼ Q0))) → ⊥
+backward i T h away (inl (flat, level, low)) = elim (either-way i.control) [
+    | inl p ↦
+      let d-is = ap (λ c. to-go c i) p in
+      let on = gone i T p h in
+      let d = displacement i in
+      let low' : d ⊠ v-start i ≼ Q0 = subst (λ q. q ⊠ v-start i ≼ Q0) d-is low in
+      let T0 : Q0 ≼ T = h.0 in
+      away (level, d-is ∙ square-zero d (lin ((low' ✕ T0) & times d on & times ((T ⊠ T) ⊠ d) flat) (reify atom) unfold follows in tt))
+    | inr v ↦ away (level, ap (λ c. to-go c i) v)
+  ]
+backward i T h away (inr (some, low)) =
+    let on = gained i T h in
+    let T0 : Q0 ≼ T = h.0 in
+    let level : change i ≡ Q0 = square-zero (change i) (lin ((low ✕ T0) & times (change i) on) (reify atom) unfold follows in tt) in
+    let now' : T ≡ Q0 = cancel-same (carried i) T Q0 some (lin (on & level) (reify atom) unfold follows in tt) in
+    away (at-once i T h now')
+
+-- A motion at one acceleration fits.
+fitted : (i : input-Input) (T : ℚ) → Going i T → i.control ≡ Position → ¬ (carried i ≡ Q0) → Joined i
+fitted i T h p some =
+    let b = carried i in
+    let u = v-start i in
+    let on = gained i T h in
+    let way = gone i T p h in
+    ap (λ a. (2 // 1) ⊠ (a ⊠ displacement i)) (sym (jerked i some).1)
+    ∙ (let is : (2 // 1) ⊠ (b ⊠ displacement i) ≡ v-target i ⊠ v-target i ⊟ u ⊠ u =
+             lin (times b way & times u on & times (b ⊠ T) on & times (change i) on) (reify atom) unfold follows in tt in is)
+
+-- A time rounded.
+time-word : (w : ℕ) (R G T : ℚ) → Q0 ≺ R → Q0 ≺ T → Q0 ≼ G → G ≡ T ⊠ R → Toward w R G → Toward w (1 // 1) T
+time-word w R G T pos above up is (m, small, fits, last, most, sign) =
+    (m, small, cancel _ _ R pos (lin (fits & g & times R t & is) (reify atom) unfold follows in tt),
+     elim last [
+       | inl e ↦ inl e
+       | inr lt ↦ inr (less-of R _ _ pos (λ back. lt (lin (back & g & times R t & is) (reify atom) unfold follows in tt)))
+     ],
+     less-of R _ _ pos (λ back. most (lin (back & g & times R t & is) (reify atom) unfold follows in tt)),
+     elim sign [
+       | inl s ↦ inl (total _ _ above, s.1)
+       | inr s ↦ absurd (s.0 up)
+     ])
+  where
+    g : mag G ≡ G
+    g = mag-pos G up
+    t : mag T ≡ T
+    t = mag-pos T (total _ _ above)
+
+pub extended-held-returns-then-same {𝓁} : extended-held-returns-then-same-goal {𝓁}
+extended-held-returns-then-same k =
+    let i = k.args.input.now in
+    let none = k.constant-none.ensures.value in
+    let b-is = k.decode-b.ensures.value ∙ ap value k.bent.ensures.value in
+    let u-is = k.decode-2.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let gain : k.difference-gain.result.0 ≡ change i =
+        k.difference-gain.ensures.value ∙ λ n. (k.decode.ensures.value ∙ ap value k.to_bits-2.ensures.value) n ⊟ u-is n in
+    let far = k.way-far.ensures.value in
+    let level : change i ≡ Q0 = sym gain ∙ zero-in _ _ none (k.same-level.ensures.value k.if-level.is) in
+    let still : to-go i.control i ≡ Q0 = sym far ∙ zero-in _ _ none (k.same.ensures.value k.if-same.is) in
+    let (same', inner, inner') = k.stays.ensures.value k.if-not-stays.is in
+    let places : (c : input-Control) → i.control ≡ c → Placed-at c i Q0 = λ c. elim c as (λ c. i.control ≡ c → Placed-at c i Q0) [
+        | Position ↦ λ is. (inner' is, let d : displacement i ≡ Q0 = sym (ap (λ c. to-go c i) is) ∙ still in lin d (reify atom) unfold follows in tt)
+        | Velocity ↦ λ is. tt
+      ] in
+    let zero' : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    let z = mag-pos Q0 zero' in
+    let first : Q0 ≺ value 1 = subst (λ q. q ≺ value 1) zero-word (strict 0 1 omega omega) in
+    (Q0, ((zero', same', inner, lin level (reify atom) unfold follows in tt, places i.control refl, λ is e. refl), λ s h. h.0),
+     lin tt (reify atom) unfold follows in tt,
+     (0, (0, omega, lin (z & zero-word) (reify atom) unfold follows in tt,
+          inr (λ back. first (lin (back & z) (reify atom) unfold follows in tt)),
+          λ back. absurd (lin (back & z & edge) (reify atom) unfold follows in tt),
+          inl (zero', refl)),
+      omega, k.steady.ensures.value ∙ ap (λ v. steady-on i v 0) k.to_bits.ensures.value))
+
+pub extended-held-returns-then-not-joined {𝓁} : extended-held-returns-then-not-joined-goal {𝓁}
+extended-held-returns-then-not-joined k T h =
+    let i = k.args.input.now in
+    let none = k.constant-none.ensures.value in
+    let b-is = k.decode-b.ensures.value ∙ ap value k.bent.ensures.value in
+    let u-is = k.decode-2.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let gain : k.difference-gain.result.0 ≡ change i =
+        k.difference-gain.ensures.value ∙ λ n. (k.decode.ensures.value ∙ ap value k.to_bits-2.ensures.value) n ⊟ u-is n in
+    let far = k.way-far.ensures.value in
+    let away : ¬ ((change i ≡ Q0) × (to-go i.control i ≡ Q0)) = λ at. elim k.not-then-level.branch [
+        | inl w ↦ k.same-level.ensures.back w.if-level.is (nought-is _ _ none (gain ∙ at.0))
+        | inr w ↦ w.same.ensures.back w.if-same.is (nought-is _ _ none (far ∙ at.1))
+      ] in
+    elim k.after-if-placed-2.branch [
+      | inl a ↦ elim a.after-if-placed-3.branch [
+        | inl b ↦ elim b.after-if-placed-4.branch [
+          | inl w ↦
+            let is = k.by_position-placed.ensures.value w.if-placed.is in
+            away (at-once i T h (h.5 is (sym (w.nought.ensures.value ∙ ap zero? w.to_bits-then-placed.ensures.value) ∙ w.if-nought.is)))
+          | inr w ↦
+            let flat : carried i ≡ Q0 = sym b-is ∙ zero-in _ _ none (k.same-flat.ensures.value w.if-flat-else-placed.is) in
+            let level : change i ≡ Q0 = lin (gained i T h & times T flat) (reify atom) unfold follows in tt in
+            k.same-level.ensures.back w.if-not-level.is (nought-is _ _ none (gain ∙ level))
+        ]
+        | inr w ↦
+          let low = subst (λ q. q ≼ Q0) w.times.ensures.value (w.positive.ensures.back w.if-not-positive.is) in
+          backward i T h away (elim k.if-flat.branch [
+            | inl f ↦
+              let flat : carried i ≡ Q0 = sym b-is ∙ zero-in _ _ none (k.same-flat.ensures.value f.if-flat.is) in
+              inl (flat, lin (gained i T h & times T flat) (reify atom) unfold follows in tt,
+                   subst₂ (λ x y. x ⊠ y ≼ Q0) (ap (λ d. d.0) f.value-field-0-is ∙ far)
+                     (ap (λ d. d.0) f.value-field-1-is ∙ f.decode-then-flat.ensures.value ∙ ap value k.to_bits.ensures.value) low)
+            | inr f ↦
+              inr (λ e. k.same-flat.ensures.back f.if-flat.is (nought-is _ _ none (b-is ∙ e)),
+                   subst₂ (λ x y. x ⊠ y ≼ Q0) (ap (λ d. d.0) f.value-field-0-is ∙ gain) (ap (λ d. d.0) f.value-field-1-is ∙ b-is) low)
+          ])
+      ]
+      | inr w ↦
+        let is = k.by_position-placed.ensures.value w.if-placed-else-not-positive.is in
+        let some : ¬ (carried i ≡ Q0) = λ e. k.same-flat.ensures.back w.if-not-flat.is (nought-is _ _ none (b-is ∙ e)) in
+        w.joined.ensures.back w.if-not-joined.is (fitted i T h is some)
+    ]
+
+pub extended-held-returns-then-not-limit {𝓁} : extended-held-returns-then-not-limit-goal {𝓁}
+extended-held-returns-then-not-limit k =
+    let i = k.args.input.now in
+    let none = k.constant-none.ensures.value in
+    let b-is = k.decode-b.ensures.value ∙ ap value k.bent.ensures.value in
+    let u-is = k.decode-2.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let gain : k.difference-gain.result.0 ≡ change i =
+        k.difference-gain.ensures.value ∙ λ n. (k.decode.ensures.value ∙ ap value k.to_bits-2.ensures.value) n ⊟ u-is n in
+    let far = k.way-far.ensures.value in
+    let away : ¬ ((change i ≡ Q0) × (to-go i.control i ≡ Q0)) = λ at. elim k.not-then-level.branch [
+        | inl w ↦ k.same-level.ensures.back w.if-level.is (nought-is _ _ none (gain ∙ at.0))
+        | inr w ↦ w.same.ensures.back w.if-same.is (nought-is _ _ none (far ∙ at.1))
+      ] in
+    let level : k.same-flat.result ≡ true → change i ≡ Q0 = λ e. elim k.not-then-flat.branch [
+        | inl w ↦ absurd (false≢true (sym w.if-flat-else-placed.is ∙ e))
+        | inr w ↦ sym gain ∙ zero-in _ _ none (k.same-level.ensures.value w.if-not-level.is)
+      ] in
+    let short = subst (λ n. n < 2 ^ 64) k.bent.ensures.value k.bent.range in
+    let (drives, word) : Drives i k.if-flat.value-field-0.0 k.if-flat.value-field-1.0 × (k.if-flat.value-field-2 % (2 ^ 63) ≡ driving i) = elim k.if-flat.branch [
+        | inl w ↦
+          let flat : carried i ≡ Q0 = sym b-is ∙ zero-in _ _ none (k.same-flat.ensures.value w.if-flat.is) in
+          let same' = level w.if-flat.is in
+          let is : i.control ≡ Position = elim (either-way i.control) [
+              | inl p ↦ p
+              | inr v ↦ absurd (away (same', ap (λ c. to-go c i) v))
+            ] in
+          (inl (flat, same', is, ap (λ d. d.0) w.value-field-0-is ∙ far ∙ ap (λ c. to-go c i) is,
+                ap (λ d. d.0) w.value-field-1-is ∙ w.decode-then-flat.ensures.value ∙ ap value k.to_bits.ensures.value),
+           ap (λ n. n % (2 ^ 63)) (w.value-field-2-is ∙ k.to_bits.ensures.value) ∙ sym (drive-flat i short flat))
+        | inr w ↦
+          let some : ¬ (carried i ≡ Q0) = λ e. k.same-flat.ensures.back w.if-flat.is (nought-is _ _ none (b-is ∙ e)) in
+          (inr (some, ap (λ d. d.0) w.value-field-0-is ∙ gain, ap (λ d. d.0) w.value-field-1-is ∙ b-is, λ is. elim k.not-then-placed.branch [
+              | inl u ↦ absurd (not-both i is (k.by_position-placed.ensures.back u.if-placed-else-not-positive.is))
+              | inr (inl u) ↦ absurd (false≢true (sym w.if-flat.is ∙ u.if-not-flat.is))
+              | inr (inr u) ↦ u.joined.ensures.value u.if-not-joined.is
+            ]),
+           ap (λ n. n % (2 ^ 63)) (w.value-field-2-is ∙ k.bent.ensures.value) ∙ sym (drive-bent i short some))
+      ] in
+    let some : i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true → ⊥ = λ is no'. elim k.not-then-placed-2.branch [
+        | inl w ↦ not-both i is (k.by_position-placed.ensures.back w.if-placed.is)
+        | inr w ↦ false≢true (sym w.if-nought.is ∙ w.nought.ensures.value ∙ ap zero? w.to_bits-then-placed.ensures.value ∙ no')
+      ] in
+    let up = subst (λ q. Q0 ≺ q) k.times.ensures.value (k.positive.ensures.value k.if-not-positive.is) in
+    let (T, first, above, size, wide) = moves i _ _ (k.stays.ensures.value k.if-not-stays.is) drives some up in
+    (T, first, above, λ lim. k.limit.ensures.back k.if-not-limit.is (subst Limit (sym word) lim))
+
+pub extended-held-passing-requires-clause-some {𝓁} : extended-held-passing-requires-clause-some-goal {𝓁}
+extended-held-passing-requires-clause-some k e =
+    let up = subst (λ q. Q0 ≺ q) k.times.ensures.value (k.positive.ensures.value k.if-not-positive.is) in
+    up (lin (times k.if-flat.value-field-0.0 e) (reify atom) unfold follows in tt)
+
+pub extended-held-returns {𝓁} : extended-held-returns-goal {𝓁}
+extended-held-returns k =
+    let i = k.args.input.now in
+    let none = k.constant-none.ensures.value in
+    let b-is = k.decode-b.ensures.value ∙ ap value k.bent.ensures.value in
+    let u-is = k.decode-2.ensures.value ∙ ap value k.to_bits.ensures.value in
+    let gain : k.difference-gain.result.0 ≡ change i =
+        k.difference-gain.ensures.value ∙ λ n. (k.decode.ensures.value ∙ ap value k.to_bits-2.ensures.value) n ⊟ u-is n in
+    let far = k.way-far.ensures.value in
+    let away : ¬ ((change i ≡ Q0) × (to-go i.control i ≡ Q0)) = λ at. elim k.not-then-level.branch [
+        | inl w ↦ k.same-level.ensures.back w.if-level.is (nought-is _ _ none (gain ∙ at.0))
+        | inr w ↦ w.same.ensures.back w.if-same.is (nought-is _ _ none (far ∙ at.1))
+      ] in
+    let level : k.same-flat.result ≡ true → change i ≡ Q0 = λ e. elim k.not-then-flat.branch [
+        | inl w ↦ absurd (false≢true (sym w.if-flat-else-placed.is ∙ e))
+        | inr w ↦ sym gain ∙ zero-in _ _ none (k.same-level.ensures.value w.if-not-level.is)
+      ] in
+    let short = subst (λ n. n < 2 ^ 64) k.bent.ensures.value k.bent.range in
+    let (drives, word) : Drives i k.if-flat.value-field-0.0 k.if-flat.value-field-1.0 × (k.if-flat.value-field-2 % (2 ^ 63) ≡ driving i) = elim k.if-flat.branch [
+        | inl w ↦
+          let flat : carried i ≡ Q0 = sym b-is ∙ zero-in _ _ none (k.same-flat.ensures.value w.if-flat.is) in
+          let same' = level w.if-flat.is in
+          let is : i.control ≡ Position = elim (either-way i.control) [
+              | inl p ↦ p
+              | inr v ↦ absurd (away (same', ap (λ c. to-go c i) v))
+            ] in
+          (inl (flat, same', is, ap (λ d. d.0) w.value-field-0-is ∙ far ∙ ap (λ c. to-go c i) is,
+                ap (λ d. d.0) w.value-field-1-is ∙ w.decode-then-flat.ensures.value ∙ ap value k.to_bits.ensures.value),
+           ap (λ n. n % (2 ^ 63)) (w.value-field-2-is ∙ k.to_bits.ensures.value) ∙ sym (drive-flat i short flat))
+        | inr w ↦
+          let some : ¬ (carried i ≡ Q0) = λ e. k.same-flat.ensures.back w.if-flat.is (nought-is _ _ none (b-is ∙ e)) in
+          (inr (some, ap (λ d. d.0) w.value-field-0-is ∙ gain, ap (λ d. d.0) w.value-field-1-is ∙ b-is, λ is. elim k.not-then-placed.branch [
+              | inl u ↦ absurd (not-both i is (k.by_position-placed.ensures.back u.if-placed-else-not-positive.is))
+              | inr (inl u) ↦ absurd (false≢true (sym w.if-flat.is ∙ u.if-not-flat.is))
+              | inr (inr u) ↦ u.joined.ensures.value u.if-not-joined.is
+            ]),
+           ap (λ n. n % (2 ^ 63)) (w.value-field-2-is ∙ k.bent.ensures.value) ∙ sym (drive-bent i short some))
+      ] in
+    let some : i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true → ⊥ = λ is no'. elim k.not-then-placed-2.branch [
+        | inl w ↦ not-both i is (k.by_position-placed.ensures.back w.if-placed.is)
+        | inr w ↦ false≢true (sym w.if-nought.is ∙ w.nought.ensures.value ∙ ap zero? w.to_bits-then-placed.ensures.value ∙ no')
+      ] in
+    let up = subst (λ q. Q0 ≺ q) k.times.ensures.value (k.positive.ensures.value k.if-not-positive.is) in
+    let (T, first, above, size, wide) = moves i _ _ (k.stays.ensures.value k.if-not-stays.is) drives some up in
+    let pass = k.passing.ensures.value in
+    elim k.match-passing.branch [
+      | inl w ↦
+        let (to, small, most) = subst (Passing _ _) w.in-Some.is pass in
+        subst (Held i) (sym w.value-is)
+          (T, first, cancel T _ _ wide (lin (most & size) (reify atom) unfold follows in tt),
+           (w.in-Some.field-0, time-word _ _ _ T wide above (mag-low _) size to, small,
+            w.steady-in-Some.ensures.value ∙ ap (λ v. steady-on i v w.in-Some.field-0) k.to_bits.ensures.value))
+      | inr w ↦
+        let far' = subst (Passing _ _) w.in-None.is pass in
+        subst (Held i) (sym w.value-is)
+          (T, first, less-of _ _ _ wide (λ back. far' (lin (back & size) (reify atom) unfold follows in tt)))
     ]
