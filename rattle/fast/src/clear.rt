@@ -7,8 +7,82 @@
 
 use crate::level::{Sums, View, peak};
 use crate::group_check::{cruising, holding};
-use crate::one_check::{Stretch, least_cruise, past};
+use crate::one_check::{Stretch, least_cruise, past, quiet};
 use crate::twice::{max, min};
+
+/// The first level, whether it is the end of a gap, and the peak there, or the end itself. The last says whether all that is certain.
+#[inline(always)]
+#[total]
+fn first(s: &Sums, v: &View) -> (f64, bool, f64, bool)
+    requires { specs.Seen s.now v.now }
+    ensures begins {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → result.3 ≡ true → specs.Opens-at q (specs.Side-of q v.now) result.0 result.1 result.2
+    }
+{
+    let square = v.b * v.b;
+    let d = square - v.e;
+    if (v.b < 0.0) & (v.f < 0.0) | (v.b > 0.0) & (d.abs() <= 1e-8 * s.mass) {
+        return (0.0, false, 0.0, false);
+    }
+    if (v.b > 0.0) & (d > 0.0) {
+        let last = v.f * v.f;
+        // Next to an end of the gap, or past it.
+        if ((last - d).abs() <= 2e-6 * d) | (v.f > 0.0) & (last > d) {
+            return (0.0, false, 0.0, false);
+        }
+        if last < d {
+            let gap = d.sqrt();
+            return (gap, true, gap, true);
+        }
+    }
+    let (p, _) = peak(v, -v.f);
+    (-v.f, false, p, true)
+}
+
+/// Whether the way surely falls at the first level -f, or grows up to the level 0, or misses the target by `short` until there: one that
+/// grows first and then falls gets furthest in between.
+#[inline(always)]
+#[total]
+fn dips<level l>(s: &Sums, v: &View, short: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Amount 100 short }
+    ensures dips {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → specs.Waits-first (specs.Side-of q v.now) → result ≡ true → specs.Dips (specs.Side-of q v.now) (specs.val short)
+    }
+{
+    if quiet(s, v, short) {
+        return true;
+    }
+    let hair = 1e-12 * s.mass;
+    if 16.0 * v.r > v.cap * v.cap + hair {
+        return true;
+    }
+    let (p, _) = peak(v, -v.f);
+    v.f * v.f + v.r + hair <= 0.5 * (p * v.f)
+}
+
+/// A level that surely lasts no less than `all`, counted without the first and the last ramp.
+#[inline(always)]
+#[total]
+fn lasting(s: &Sums, v: &View, all: f64) -> (f64, bool)
+    requires { specs.Seen s.now v.now × specs.Upto 100 all }
+    ensures lasts {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → result.1 ≡ true → specs.Lasting-at (specs.Side-of q v.now) (specs.val all) result.0
+    }
+{
+    // Guessed for what the check takes off.
+    let aim = all * 1.00000000000001 + 3e-14 * s.mass / min(v.cap, 0.25 * all);
+    let (quarter, less) = (0.25 * aim, v.e / aim);
+    let z = if quarter + less > v.cap { max(v.cap.mul_add(aim, -v.e), 0.0).sqrt() - v.cap } else { quarter - less };
+    if !((z >= -v.cap) & (z <= v.cap)) {
+        return (0.0, false);
+    }
+    let (p, h) = peak(v, z);
+    (z, (p > 0.0) & (2.0 * (p + z) + h - 1e-14 * s.mass / p >= all))
+}
 
 /// Whether surely no motion that ends within `speed` of the target's speed and, for each second, within `pace` of its place is over before
 /// `time`. `v` and `at` are what `stretch` says of the request. All times the jerk limit.
@@ -21,30 +95,18 @@ pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, p
         → specs.Vacant-before q speed pace time
     }
 {
-    if (at.why != 0) | (at.ends != 0) | at.shut | ((v.b < 0.0) & (v.f < 0.0)) {
+    if (at.why != 0) | (at.ends != 0) {
         return false;
     }
-    let still = s.mass == 0.0;
-    // The first level, away from the ends of a gap. One that comes after a turn of the way or after a gap is not the first.
-    let d = v.b * v.b - v.e;
-    let gap = if (v.b > 0.0) & (d > 0.0) { d.sqrt() } else { 0.0 };
-    if (v.b > 0.0) & (d.abs() <= 1e-8 * s.mass) | (gap > 0.0) & ((v.f.abs() - gap).abs() <= 1e-6 * gap) | (gap > 0.0) & (v.f > gap) {
-        return false;
-    }
-    let at_gap = (gap > 0.0) & (v.f.abs() < gap);
-    let y = if at_gap { gap } else { -v.f };
-    if !at_gap & (at.from != y) {
-        return false;
-    }
-    let (p, _) = if at_gap { (v.b, 0.0) } else { peak(v, y) };
-    let turn = if at_gap { gap } else { p };
-    let wide = 2.0001 * time * (speed + pace);
-    let small = v.r.abs() + v.e + 1e-14 * s.mass;
-    if (y < 0.0) & !(v.x2 > 5.0 * small * (small.sqrt() + small / v.cap) + 1e-14 * s.size + wide) & !((p * y).mul_add(0.5, y.mul_add(y, v.r)) <= -1e-12 * s.mass) & !(16.0 * v.r > p * p + 1e-12 * s.mass) {
+    let (y, at_gap, turn, sure) = first(s, v);
+    // 1e-250 is for what products next to 0 lose.
+    let wide = 2.0001 * (time * (speed + pace)) + 1e-250;
+    if !sure | (y < 0.0) & !dips(s, v, wide) {
         return false;
     }
     // Before the first level only motions with nearly one peak end at nearly that speed, and none is much shorter. From rest to rest it takes
     // no time.
+    let still = s.mass == 0.0;
     let square = turn * turn;
     if !still & !((square > 1e-9 * s.mass) & (speed <= 1e-7 * square)) {
         return false;
@@ -55,24 +117,20 @@ pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, p
         return false;
     }
     // What `time` is of a row, a hair more.
-    let all = (time + (v.b - v.f)) * 1.000000000000004;
-    let begin = v.cap * all;
-    if cruising(s, v, begin) {
+    let all = time + (v.b - v.f) + 2e-15 * (time + v.cap);
+    if cruising(s, v, v.cap * all) {
         // Each second less is a way at the speed limit less.
         let (end, sure) = least_cruise(s, v);
-        return sure & (2.0 * s.speed.high * (end.high * 0.999999999999999 - all) > wide);
+        return sure & (2.0 * s.speed.high * (end.high - 1e-15 * (end.high + v.cap) - all) > wide);
     }
-    if holding(s, v, begin, wide) {
+    // What `holding` takes off.
+    if holding(s, v, v.cap * (all * 1.0000000000003) + 1e-12 * s.mass, wide) {
         return true;
     }
-    // A level that takes no less, guessed for what the check of its duration takes off.
-    let aim = all * 1.00000000000001 + 3e-14 * s.mass / min(v.cap, 0.25 * all);
-    let (quarter, less) = (0.25 * aim, v.e / aim);
-    let z = if quarter + less > v.cap { max(v.cap.mul_add(aim, -v.e), 0.0).sqrt() - v.cap } else { quarter - less };
-    if !((z >= y) & (z <= v.cap)) {
+    let (z, sure) = lasting(s, v, all);
+    if !sure {
         return false;
     }
-    let (p, h) = peak(v, z);
     let (x, sure, _) = past(s, v, z, false);
-    sure & (x > 2.0 * wide) & (2.0 * (p + z) + h - 1e-14 * s.mass / p >= all)
+    sure & (x > 2.0 * wide)
 }
