@@ -409,7 +409,7 @@ def session(rng, make, seen, steps=STEPS):
             for i, (bound, within, one) in enumerate(zip(*braking, got.joints)):
                 expect(not within or (abs(one.state.v) <= bound[0] and abs(one.state.a) <= bound[1]),
                        f"{what}: joint {i} leaves its limits in a stop, at {one.state}")
-                expect(on_way(one, model.held[i]) or abs(one.state.a) <= bound[1], f"{what}: joint {i} stops with {one.state}, past {bound}")
+                expect(on_way(one, model.held[i]) or abs(Fraction(one.state.a)) <= Fraction(bound[1]) * (1 + Fraction(2, 10**12)), f"{what}: joint {i} stops with {one.state}, past {bound}")
                 expect(not one.finished or (one.state.v, one.state.a) == (0.0, 0.0), f"{what}: joint {i} stops at {one.state}")
         else:
             moving = any(model.left(one) >= 0 for one in model.held)

@@ -2,6 +2,7 @@
 import math
 import random
 import sys
+import time
 import unittest
 from contextlib import redirect_stdout
 from fractions import Fraction as F
@@ -210,11 +211,21 @@ class FastChecker(unittest.TestCase):
                 hair = F(math.ulp(given[1])) + F(math.ulp(given[4]))
                 self.assertLessEqual(abs(way - F(given[3])), 3 * F(math.ulp(given[3])) + hair * time_of(phases))
                 self.assertLessEqual(abs(speed - F(given[4])), hair)
-                still = [(p[1], p[2]) for p in (given[:3], given[3:6]) if p[1] == 0 and abs(p[2]) == given[7]]
-                self.assertTrue(still or kind != check_fast.LIMIT)
-                self.assertTrue(kind == check_fast.LIMIT or all((x * 64).is_integer() for x in (given[2], given[5], *given[7:])))
+                start, end = [p[1] == 0 and abs(p[2]) == given[7] for p in (given[:3], given[3:6])]
+                self.assertTrue(start if kind == check_fast.LIMIT else end if kind == check_fast.ENDING else True)
+                self.assertTrue(kind in (check_fast.LIMIT, check_fast.ENDING) or all((x * 64).is_integer() for x in (given[2], given[5], *given[7:])))
                 signs.add((given[1] == 0, (given[2] if given[1] == 0 else given[5]) > 0))
-            self.assertGreaterEqual(len(signs), 4, "both ends and both directions")
+            self.assertGreaterEqual(len(signs), 2 if kind in (check_fast.LIMIT, check_fast.ENDING) else 4, "both directions, and both ends where these are free")
+
+    def test_a_slow_plan_is_no_pass(self):
+        class Slow:
+            def plan(self, joints, jerk):
+                time.sleep(wait)
+                return 1, None
+        for wait, failed in ((0, False), (.002, True)):
+            with patch.dict(check_fast.SLOWEST, {"ordinary": .001, "at a tie": .001}, clear=True), redirect_stdout(StringIO()) as out:
+                self.assertEqual(check_fast.timed(Slow(), 3, 2), failed)
+            self.assertEqual(out.getvalue().count("FAIL"), 2 * failed)
 
     def test_how_many_requests_may_go_without_an_answer(self):
         self.assertEqual(check_fast.most_unanswered(check_fast.MEETING, True, 1, 4000), 0)
@@ -379,6 +390,14 @@ class FastChecker(unittest.TestCase):
             with patch.object(check_fast, "ALLOWED", ((4.5, 1.5, 4.5),)), patch.object(check_fast, "STAYING", ()), redirect_stdout(StringIO()), \
                     patch.object(check_fast, "paced", lambda *_: (0, [(None, Ramps(time, 0, 0, 0, 0))] * 2, 3)):
                 self.assertEqual(check_fast.allowed_times(SimpleNamespace(raised=False)), missed)
+
+    def test_only_the_code_for_no_answer_counts_as_a_refusal(self):
+        x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, 1.0)
+        for code in (check_fast.NO_ANSWER, 1, 3, 0xffffffff):
+            with patch.object(check_fast, "planned", lambda *_: (code, [])), patch.object(check_fast, "paced", lambda *_: (code, [], 0)):
+                said = "refused" if code == check_fast.NO_ANSWER else "wrong"
+                self.assertEqual(check_fast.judged(None, [x], F(4)), (said, None))
+                self.assertEqual(on_pace(None, [x], 0.0, 0.0, F(4)), (said, None))
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):

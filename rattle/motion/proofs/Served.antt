@@ -1,25 +1,24 @@
 -- Limits that are infinite or zero, or usual: which one it is, and what the limits that apply to a state are then.
-from RattleGenerated.Prelude use eqb, ⊤, ℕ, ◌%◌, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use eqb, ⊤, ℕ, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    value, over, Finite, Limit, Within, Near, Relaxed, Settled, Raise, settling, infinity, special, usual, served, zero?,
-    Loosened, Speeding, Unless-infinite
+    value, over, Finite, Limit, Within, Near, Relaxed, Settled, Raise, settling, infinity, usual, served, zero?, Loosened, Speeding,
+    Unless-infinite
 from Rattle.motion.types use input-Input
-use Rattle.unlimited.specs as U
 pub from Rattle.motion.specs.Lemmas.Kinds use both, limit-usual, none-of, one-of, usual-limit, word-is
-from Rattle.motion.specs.Lemmas.Facts use differ, leb_yes, of_path, which
+from Rattle.motion.specs.Lemmas.Facts use differ, which
 from Rattle.motion.specs.Lemmas.FiniteWords use size-finite, twice-room
-from Rattle.motion.specs.Lemmas.Raised use floor, relaxed-bound, relaxed-nonneg, settled-bound
+from Rattle.motion.specs.Lemmas.Raised use relaxed-bound, relaxed-nonneg, settled-bound
 from Rattle.motion.crate.proofs.Same use
     limit-finite, limit-low, limit-pos, near-relaxed, relaxed-one, relaxed-some, relaxed-up, settled-one, settled-some, settled-up, twice-pos
 from Rattle.motion.specs.Lemmas.Words use nonneg, strict, zero-of, zero-word, mag-nonneg
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
-from native.Rat use leb→≤, total, ≤_antisymm
+from native.Rat use total, ≤_antisymm
 from Prim.Native.Nat use ◌^◌
-from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 from std.Bool use Bool, cond, false, false≢true, true
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub endless-not : ¬ (Limit infinity)
 endless-not h = absurd (omega only (limit-finite infinity h))
@@ -58,12 +57,19 @@ asks l P h = elim (which (eqb l infinity)) [
     | inr e ↦ subst (λ b. cond b ⊤ P) (sym e) (h (λ is. false≢true (sym e ∙ ap (λ n. eqb n infinity) is)))
   ]
 
+-- A limit as a word: none, or a size, or -0.
+abbrev pub Legal : ℕ → Type 0
+Legal l = (l ≤ infinity) ⊎ (l ≡ 9223372036854775808)
+
+abbrev pub Allows : ℕ → ℚ → Type 0
+Allows l x = l ≢ infinity → (qneg (value l) ≼ x) × (x ≼ value l)
+
 -- ---- The limit r that applies to the state x under the limit l.
 
 abbrev pub Lifted : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
 Lifted n d x l r =
     ((l ≡ infinity) × (r ≡ infinity))
-    ⊎ (((l % (2 ^ 63) ≡ 0) × (value r ≡ Q0) × U.Legal r)
+    ⊎ (((l % (2 ^ 63) ≡ 0) × (value r ≡ Q0) × Legal r)
        ⊎ (Limit l × Finite r × (r < 2 ^ 63) × (value l ≼ value r) × (value r ≼ over n d (value l)) × (Near x l → Within x r)))
 
 room : (r : ℕ) (v : ℚ) → Q0 ≼ value r → v ≺ 1000000000 // 1 → value r ≼ over 12 (10 ^ 13) v → Finite r
@@ -71,26 +77,26 @@ room r v pos small top =
     size-finite r ((1000000000 // 1) ⊞ (1000000000 // 1)) (lin pos (reify atom) unfold follows in tt)
       (lin (top & total _ _ small) (reify atom) unfold follows in tt) twice-room
 
-legal-mod : (x : ℕ) → Finite x → U.Legal (x % (2 ^ 63))
+legal-mod : (x : ℕ) → Finite x → Legal (x % (2 ^ 63))
 legal-mod x h = inl (omega only h)
 
-legal-zero : (l : ℕ) → l < 2 ^ 64 → l % (2 ^ 63) ≡ 0 → U.Legal l
+legal-zero : (l : ℕ) → l < 2 ^ 64 → l % (2 ^ 63) ≡ 0 → Legal l
 legal-zero l small z =
     let either : (l ≡ 0) ⊎ (l ≡ 9223372036854775808) = omega only (small, z) in
     elim either [ inl e ↦ inl (omega only e) | inr e ↦ inr e ]
 
 -- Under a zero limit nothing is lifted.
-relaxed-zero : (x l r : ℕ) → x < 2 ^ 64 → l < 2 ^ 64 → Finite x → l % (2 ^ 63) ≡ 0 → Relaxed x l r → (value r ≡ Q0) × U.Legal r
+relaxed-zero : (x l r : ℕ) → x < 2 ^ 64 → l < 2 ^ 64 → Finite x → l % (2 ^ 63) ≡ 0 → Relaxed x l r → (value r ≡ Q0) × Legal r
 relaxed-zero x l r fx fl fin z h =
     let z0 = zero-of l fl z in
     let low : Q0 ≼ value r = relaxed-nonneg x l r fx (lin z0 (reify atom) unfold follows in tt) h in
     let top = relaxed-bound x l r fx low h in
     (≤_antisymm _ _ (lin (top & z0) (reify atom) unfold follows in tt) low,
      elim h [
-       | inl w ↦ subst U.Legal (sym w.1) (legal-zero l fl z)
+       | inl w ↦ subst Legal (sym w.1) (legal-zero l fl z)
        | inr q ↦ elim q [
-         | inl s ↦ subst U.Legal (sym s.2) (legal-mod x fin)
-         | inr s ↦ subst U.Legal (sym s.2) (legal-zero l fl z)
+         | inl s ↦ subst Legal (sym s.2) (legal-mod x fin)
+         | inr s ↦ subst Legal (sym s.2) (legal-zero l fl z)
        ]
      ])
 
@@ -158,7 +164,7 @@ speeding i r fx fl fin s h = elim (kinds v s) [
         ]
         | inr (_, e) ↦ e
       ] in
-      inr (inl (z, ap value is ∙ c0, subst U.Legal (sym is) legal))
+      inr (inl (z, ap value is ∙ c0, subst Legal (sym is) legal))
     | inr (inr lim) ↦
       let (cap, rel, rest) = speed-of i r (limit-ends v lim) h in
       let up = relaxed-lifts x v cap fx fin lim rel in
@@ -230,47 +236,15 @@ one-speed i r r' lim h h' fin =
 
 -- ---- Which limits are zero.
 
-pub legal-of : (l : ℕ) → l < 2 ^ 64 → served l ≡ true → U.Legal l
-legal-of l small s = elim (kinds l s) [
-    | inl e ↦ inl (omega only e)
-    | inr (inl z) ↦ legal-zero l small z
-    | inr (inr h) ↦ let f = limit-finite l h in let low = limit-low l h in inl (omega only (f, low))
-  ]
-
-pub lifted-legal : (n d x l r : ℕ) → Lifted n d x l r → U.Legal r
-lifted-legal n d x l r (inl e) = inl (omega only e)
-lifted-legal n d x l r (inr (inl z)) = z.2
-lifted-legal n d x l r (inr (inr h)) = let f = h.1 in let low = h.2 in inl (omega only (f, low))
-
 infinite-pos : Q0 ≺ value infinity
 infinite-pos = subst (λ q. q ≺ value infinity) zero-word (strict 0 infinity omega omega)
 
 pub limit-mod : (l : ℕ) → Limit l → l % (2 ^ 63) ≢ 0
 limit-mod l h z = let low = limit-low l h in nothing-not l (omega only low) z h
 
-pub lifted-zero : (n d x l r : ℕ) → Lifted n d x l r → zero? l ≡ true → U.Zero r
-lifted-zero n d x l r (inl e) z = absurd (zero-ends l (word-is _ _ z) e.0)
-lifted-zero n d x l r (inr (inl h)) z = lin h.1 (reify atom) unfold follows in tt
-lifted-zero n d x l r (inr (inr h)) z = absurd (limit-mod l h.0 (word-is _ _ z))
-
-pub lifted-some : (n d x l r : ℕ) → Lifted n d x l r → zero? l ≡ false → ¬ (U.Zero r)
-lifted-some n d x l r (inl e) z = λ back. infinite-pos (subst (λ q. value q ≼ Q0) e.1 back)
-lifted-some n d x l r (inr (inl h)) z = absurd (false≢true (sym z ∙ grind_qf only (h.0)))
-lifted-some n d x l r (inr (inr h)) z = λ back. limit-pos l h.0 (lin (back & h.3) (reify atom) unfold follows in tt)
-
--- A limit that is passed on as it is.
-pub plainly : (l : ℕ) → l < 2 ^ 64 → served l ≡ true → (zero? l ≡ true → U.Zero l) × (zero? l ≡ false → ¬ (U.Zero l))
-plainly l small s =
-    ((λ z. lin (zero-of l small (word-is _ _ z)) (reify atom) unfold follows in tt),
-     λ z back. elim (kinds l s) [
-       | inl e ↦ infinite-pos (subst (λ q. value q ≼ Q0) e back)
-       | inr (inl h) ↦ false≢true (sym z ∙ grind_qf only (h))
-       | inr (inr h) ↦ limit-pos l h back
-     ])
-
 -- States that fit are within the limit that applies, where that is not zero.
 pub lifted-fits : (n d x y l r : ℕ) → Lifted n d x l r → zero? l ≡ false → Unless-infinite l (Within y l) → Unless-infinite l (Near x l)
-    → U.Allows r (value x) × U.Allows r (value y)
+    → Allows r (value x) × Allows r (value y)
 lifted-fits n d x y l r (inl e) z w near = ((λ no'. absurd (no' e.1)), (λ no'. absurd (no' e.1)))
 lifted-fits n d x y l r (inr (inl h)) z w near = absurd (false≢true (sym z ∙ grind_qf only (h.0)))
 lifted-fits n d x y l r (inr (inr h)) z w near =

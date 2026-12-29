@@ -9,13 +9,15 @@ Then the answer may last its time s, 2⁻³⁸ of it and 2⁻⁴⁰ s more, and 
 cycles, or both: s is then a time that this allows, and answers under limits raised by a hair count too. So that a short wrong answer does not count as
 a right one, `faulty` follows each answer in fractions too. The program is only asked for its answers, never whether they are right. The requests of `FIXED` are always asked.
 Of one joint with a jerk limit a few requests may go without an answer, at most `most_refused` of the share in `UNANSWERED`. Beside the kinds next to ties it is asked
-the ones of `DRAWN`, whose motions have round phases: there two motions meet, a joint starts at the acceleration limit, or the greatest speed is the limit itself.
+the ones of `DRAWN`, whose motions have round phases: there two motions meet, a joint starts with the speed 0 at the acceleration limit or ends like that, or the greatest speed is the limit itself.
+Before that the plans of seven joints are timed, the best of five calls each, and the largest of these has to stay below `SLOWEST`.
 Its check of an answer is asked only about rows next to `LONGEST`: it has to say yes up to exactly this time, and no to every later one.
 """
 import ctypes
 import math
 import random
 import sys
+import time as clock
 from collections import Counter
 from decimal import Decimal, localcontext
 from fractions import Fraction as F
@@ -27,15 +29,20 @@ from parallel import each
 SHARE = F(3, 4)
 KINDS = ("at a tie", "at the speed limit", "restarted", "tiny move", "restarted far away")
 # Kinds of one joint with a jerk limit, most in small round numbers.
-MEETING, LIMIT, ROUND = "next to a jump", "at the acceleration limit", "in round phases"
+MEETING, LIMIT, ENDING, ROUND = "next to a jump", "at the acceleration limit", "ending at the acceleration limit", "in round phases"
 # The share of the requests of one joint with a jerk limit that may go without an answer, measured on 200000 of a kind. Of a kind that is not here each has to have one.
-UNANSWERED = {LIMIT: .0008, ROUND: .00012, "at a tie": .00017, "tiny move": .00001}
+UNANSWERED = {LIMIT: .000005, ROUND: .00012, "at a tie": .00017, "tiny move": .00001}
 JOINTS = (1, 2, 3, 7)
 BLOCK = 25
 # Fewer requests of a kind than this share with a known motion, and the kind counts as not checked.
 LEAST_KNOWN = .2
 # No answer may take more, in s.
 LONGEST = 7000
+# The best of five calls for each of 400 groups of seven joints with a jerk limit may take so long at most, in s: about five times what was measured
+# (docs/progress.md), for slower and busy machines. A single slow call is only printed.
+SLOWEST = {"ordinary": .0005, "at a tie": .006, "restarted": .01}
+# The code for a request that no answer was found for (`CHECK` of rattle/fast/src/why.rt). Any other one is wrong for a request with a known motion.
+NO_ANSWER = 9
 # For each joint p0 v0 a0 pf vf af v a j, and the known motion: a row p z h k c with its direction, or without a jerk limit the levels of the speed.
 FIXED = (
     ("a speed lower by a tenth of the table ends at the target",
@@ -56,6 +63,11 @@ FIXED = (
     ("the same where a hold begins", (((0.0, 2.234375, -2.0, -68.81022135416667, -8.8046875, 2.625, 100.0, 4.0, 1.0), 1, (-1.875, 4.0, 0.0, 0.0, 0.0)),)),
     ("a start with the speed 0 at the acceleration limit", (((0.0, 0.0, 3.0, 1.0078125, 2.0625, 1.5, 100.0, 3.0, 2.0), 1, (3.0, -1.5, 0.25, 0.0, 0.0)),)),
     ("the same without a change of the acceleration, a jerk limit of 1e-6", (((0.0, 0.0, 1.0, 2.0, 2.0, 1.0, 1e6, 1.0, 1e-6), 1, (1.0, -1.0, 2e-6, 0.0, 0.0)),)),
+    ("a start whose speed becomes the speed limit itself once its acceleration is gone",
+     (((0.0, 0.5484375, 1.875, 0.6535546875, 0.0, -3.0, 0.9, 3.0, 5.0), 1, (1.875, 3.0, 0.0, 0.0, 0.0)),)),
+    ("the same after a start at rest at the acceleration limit, whose square is no double",
+     (((0.0, 0.0, 3 + 3 * 2.0 ** -27, 8 + 8 * 2.0 ** -27, 0.0, -3 - 3 * 2.0 ** -27, 3 + 3 * 2.0 ** -27, 3 + 3 * 2.0 ** -27, 1.5 + 1.5 * 2.0 ** -27),
+       1, (3 + 3 * 2.0 ** -27, 3 + 3 * 2.0 ** -27, 0.0, 0.0, 0.0)),)),
     ("a joint back at its start after 2^-22 s at a large acceleration",
      (((0.0, -2.0 ** -21, 4.0, 0.0, 2.0 ** -21, 4.0, 8.0, 8.0, 1.0), 1, (4.0, -4.0, 2.0 ** -22, 0.0, 0.0)),)),
     ("a move of less than 2^-29 s from the speed 0, far below the speed limit",
@@ -303,7 +315,7 @@ def judged(planner, asked, time):
     """What is wrong with the answer to a request whose joints all have a motion of the time: a word, and the time of the answer."""
     code, answers = planned(planner, asked)
     if code:
-        return "refused", None
+        return ("refused" if code == NO_ANSWER else "wrong"), None
     if len(asked) > 1 and len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
     longest = max(lasts(r, steps(x, q, r)) for x, (q, r) in zip(asked, answers))
@@ -512,7 +524,7 @@ def in_round(rng):
     return eighths(rng, 4), b, levels, a, j
 
 
-DRAWN = {MEETING: meeting, LIMIT: at_limit, ROUND: in_round}
+DRAWN = {MEETING: meeting, LIMIT: at_limit, ENDING: at_limit, ROUND: in_round}
 
 
 def in_numbers(rng, kind):
@@ -524,7 +536,7 @@ def in_numbers(rng, kind):
     phases = through(b, levels, j)
     # Read the other way round the way stays, and the accelerations change their signs. And the other direction changes all signs.
     (way, w, f), *_ = follow((0.0, u, b, 0.0, 0.0, 0.0, 1.0, a, j), phases)
-    if rng.random() < .5:
+    if rng.random() < .5 if kind in (MEETING, ROUND) else kind == ENDING:
         u, b, w, f, phases = w, -f, u, -b, phases[::-1]
     if rng.random() < .5:
         u, b, w, f, way, phases = -u, -b, -w, -f, -way, [(length, -rate) for length, rate in phases]
@@ -829,7 +841,7 @@ def on_pace(planner, asked, least, cycle, time, waits=None):
     """As `judged`, for a group that may arrive only when that is allowed."""
     code, answers, cycles = paced(planner, asked, least, cycle, waits)
     if code:
-        return "refused", None
+        return ("refused" if code == NO_ANSWER else "wrong"), None
     if planner.raised:
         answers = [(lifted(q), r) for q, r in answers]
         asked = [(*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max) for x, (q, _) in zip(asked, answers)]
@@ -971,6 +983,30 @@ def ending(planner, count, seed):
     return bool(wrong)
 
 
+def timed(planner, count=400, n=7):
+    """Whether a plan of a group takes longer than it may."""
+    failed = False
+    for kind, most in SLOWEST.items():
+        rng, found, slowest = random.Random(f"times {kind}"), [], 0
+        for _ in range(count):
+            if kind == "ordinary":
+                asked = [tuple(fresh(rng, rng.choice(ORDINARY[:-1]), True, i == 0)) for i in range(n)]
+            else:
+                asked = (restarted(planner, rng, True, n) if kind == "restarted" else around(rng, kind, True, n))[0]
+            joints, least = (Joint * n)(*map(joint, asked)), INF
+            for _ in range(5):
+                start = clock.perf_counter()
+                planner.plan(joints, True)
+                took = clock.perf_counter() - start
+                least, slowest = min(least, took), max(slowest, took)
+            found.append(least)
+        found.sort()
+        failed |= found[-1] > most
+        print(f"{'FAIL' if found[-1] > most else 'ok':5}{count} plans of {n} joints, {kind}, the best of 5 calls each: {sum(found) / count * 1e6:.0f} µs on average, 99 % within {found[count * 99 // 100 - 1] * 1e6:.0f}, "
+              f"the largest {found[-1] * 1e6:.0f}, at most {most * 1e6:.0f}; the slowest call {slowest * 1e6:.0f}", flush=True)
+    return failed
+
+
 def most_unanswered(kind, jerk, n, count):
     """How many of the requests may go without an answer."""
     return int(most_refused(UNANSWERED[kind], count)) if jerk and n == 1 and kind in UNANSWERED else 0
@@ -985,6 +1021,7 @@ def main():
         sys.exit("REQUESTS has to be at least 1")
     failed = fixed(Planner(sys.argv[1]))
     failed |= allowed_times(Planner(sys.argv[1]))
+    failed |= timed(Planner(sys.argv[1]))
     failed |= ending(Planner(sys.argv[1]), 20 * count, seed)
     # The room for rounded positions is only in the row of one joint with a jerk limit.
     rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk and n == 1]

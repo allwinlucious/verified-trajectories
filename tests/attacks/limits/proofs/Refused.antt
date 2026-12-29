@@ -5,18 +5,23 @@ from Rattle.attack_limits.specs use Answers, One-phase
 from Rattle.attack_routes.specs use Asks
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use
-    extended, extended-at, frozen-at, infinity, one, value, Fitting, Fitting-at, Leapt, Limit, Loosened, Near, Planned as Direct, Relaxed, Settled,
+    extended, extended-at, Finite, frozen-at, served, Zero, infinity, one, value, Fitting, Fitting-at, Leapt, Limit, Loosened, Near, Planned as Direct, Relaxed, Settled,
     Speeding, Unless-infinite, Within
-from Rattle.motion.specs.Raise use Planned, Planned-even, starts
+from Rattle.motion.specs.Answer use Planned, Planned-even, starts, Unfound
+from Rattle.motion.specs.Rules use Escapes, HoldsEven, HoldsFor, Jerking, Jumping as Jumps, Placed
+from Rattle.motion.specs.Lemmas.Raise use opened-direct
 from Rattle.motion.specs.Sides use Sided, sided
 from Rattle.motion.specs.Replan use Holdable, Pace, Replanned
-from Rattle.motion.types use input-Error, input-Input, Position, sample-Trajectory, replan-Held, InvalidInput, NoMotion, Unbounded
+from Rattle.motion.types use
+    AccelerationLimit, Control, CurrentAcceleration, CurrentPastAcceleration, CurrentPastSpeed, CurrentPosition, CurrentVelocity, Distance, input-Error, input-Input,
+    InvalidInput, JerkLimit, Joints, LimitRange, Line, NoMotion, NoStop, Position, reason-Rule, replan-Held, sample-Trajectory, SpeedLimit, TargetAcceleration, TargetNotHeld,
+    TargetPastAcceleration, TargetPastSpeed, TargetPosition, TargetUnreachable, TargetVelocity, TrajectoryDuration, Unbounded
 use Rattle.unlimited.specs as U
 from Rattle.unlimited.types use plan-Kind, Stuck, Endless, Moves
 from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleFloats.Solve.Rat use atom, follows, lin
 from native.Rat use ≤_antisymm
-from reals.Rational.Rat use computes, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
+from reals.Rational.Rat use computes, neg, ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
 from std.Bool use false≢true, not, ◌&&◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌
@@ -24,15 +29,18 @@ from std.Path use ap, refl, subst, sym, transport, ◌∙◌
 wrong-answer : {k : input-Error} (tr : sample-Trajectory) → ◌≡◌ {A = Result sample-Trajectory input-Error} (Ok tr) (Err k) → ⊥
 wrong-answer tr h = grind_qf only h
 
--- Nothing is raised from rest. The limits here are the same in both directions.
-from-rest : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → to_bits i.current.v ≡ 0 → to_bits i.current.a ≡ 0
-    → Planned i r → Direct i r
-from-rest i r even v a h = by r (subst (λ b. cond b (Sided i r) (Planned-even i r)) even h)
+-- Nothing is raised from rest. The limits here are the same in both directions, and one is infinite or zero.
+from-rest : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → extended i ≡ true → to_bits i.current.v ≡ 0 → to_bits i.current.a ≡ 0
+    → (Unfound i r → ⊥) → Planned i r → Direct i r
+from-rest i r even opens v a asked h = by r asked (subst (λ b. cond b (Sided i r) (Planned-even i r)) even h)
   where
-    by : (r : Result sample-Trajectory input-Error) → Planned-even i r → Direct i r
-    by r (inl h) = h.0
-    by (Err e) (inr h) = absurd h.lower
-    by (Ok tr) (inr h) =
+    by : (r : Result sample-Trajectory input-Error) → (Unfound i r → ⊥) → Planned-even i r → Direct i r
+    by (Ok tr) asked (inl h) = opened-direct i tr opens h
+    by (Err e) asked (inl (inl h)) = h
+    by (Err e) asked (inl (inr (inl h))) = absurd h.lower
+    by (Err e) asked (inl (inr (inr h))) = absurd (asked h)
+    by (Err e) asked (inr h) = absurd h.lower
+    by (Ok tr) asked (inr h) =
         let still : starts i ≡ false = grind_qf only (v, a) in
         absurd (false≢true (sym still ∙ h.0.0))
 
@@ -99,7 +107,7 @@ moves =
             turned), refl)))))
 
 pub closed-refused : (i : input-Input) → sided i ≡ false → Asks i true (0, 0, one, 0, infinity, one, one) → Planned i (Err InvalidInput) → ⊥
-closed-refused i even e plan = no (position-kind i (Err InvalidInput) Moves opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even e.2 e.3 plan))
+closed-refused i even e plan = no (position-kind i (Err InvalidInput) Moves opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even opens e.2 e.3 (λ h. h.lower.1 rules) plan))
   where
     no : Answers Moves (Err InvalidInput) → ⊥
     no (inl (tr, h)) = wrong-answer tr (sym h)
@@ -109,6 +117,28 @@ closed-refused i even e plan = no (position-kind i (Err InvalidInput) Moves open
     opens = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ unfold computes in refl
     room : Within 0 one
     room = (unfold computes in tt, unfold computes in tt, omega, omega)
+    escapes : (s b : ℚ) → Escapes i s b
+    escapes s b = (infinity, transport (sym (λ n. cond (eqb (e.7 n) infinity) (infinity ≡ infinity) (Sped i infinity))) refl, tt)
+    limits : (s : reason-Rule) → HoldsFor true i s
+    limits = elim [
+        Control ↦ tt | Line ↦ tt | Joints ↦ tt |
+        SpeedLimit ↦ transport (sym (λ n. Placed (e.0 n) (served (e.7 n) ≡ true))) (unfold computes in refl) |
+        AccelerationLimit ↦ transport (sym (λ n. served (e.8 n) ≡ true)) (unfold computes in refl) |
+        JerkLimit ↦ transport (sym (λ n. served (e.9 n) ≡ true)) (unfold computes in refl) |
+        CurrentPosition ↦ transport (sym (λ n. Finite (e.1 n))) omega | CurrentVelocity ↦ transport (sym (λ n. Finite (e.2 n))) omega |
+        CurrentAcceleration ↦ transport (sym (λ n. Jerking (eqb (e.9 n) infinity) (Finite (e.3 n)))) omega |
+        TargetPosition ↦ transport (sym (λ n. Placed (e.0 n) (Finite (e.4 n)))) omega | TargetVelocity ↦ transport (sym (λ n. Finite (e.5 n))) omega |
+        TargetAcceleration ↦ transport (sym (λ n. Finite (e.6 n))) omega | Distance ↦ tt |
+        TargetNotHeld ↦ transport (sym (λ n. Jumps (eqb (e.9 n) infinity) (Zero (e.6 n)))) tt |
+        TargetPastSpeed ↦ transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Placed (e.0 n) (Unless-infinite (e.7 n) (Within (e.5 n) (e.7 n)))))) tt |
+        TargetPastAcceleration ↦ transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Jerking (eqb (e.9 n) infinity) (Unless-infinite (e.8 n) (Within (e.6 n) (e.8 n)))))) room |
+        CurrentPastSpeed ↦ transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Placed (e.0 n) (Unless-infinite (e.7 n) (Near (e.2 n) (e.7 n)))))) tt |
+        CurrentPastAcceleration ↦ transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Jerking (eqb (e.9 n) infinity) (Unless-infinite (e.8 n) (Near (e.3 n) (e.8 n)))))) (inl room) |
+        NoStop ↦ transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Placed (e.0 n) (Jerking (eqb (e.9 n) infinity) (Escapes i (value (to_bits i.current.v)) (value (to_bits i.current.a))))))) (escapes _ _) |
+        TargetUnreachable ↦ transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Placed (e.0 n) (Jerking (eqb (e.9 n) infinity) (Escapes i (value (to_bits i.target.v)) (neg (value (to_bits i.target.a)))))))) (escapes _ _)
+      ]
+    rules : (s : reason-Rule) → HoldsEven i s
+    rules s = subst (λ b. HoldsFor b i s) (sym opens) (limits s)
     fit : Fitting i
     fit =
       transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Fitting-at (e.0 n) (eqb (e.9 n) infinity) i)))
@@ -137,7 +167,7 @@ Jumping i = Asks i true (0, 0, one, 0, one, infinity, infinity)
 
 jumping : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Jumping i → Planned i r → Leapt i one r
 jumping i r even e plan =
-    let (v, speeding, leapt) = endless-kind i r opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i r even e.2 e.3 plan) in
+    let (v, speeding, leapt) = endless-kind i r opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i r even opens e.2 e.3 (unsearched r) plan) in
     subst (λ v. Leapt i v r) (v-is v speeding) leapt
   where
     opens : extended i ≡ true
@@ -148,6 +178,13 @@ jumping i r even e plan =
     fit =
       transport (sym (λ n. cond (frozen-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ⊤ (Fitting-at (e.0 n) (eqb (e.9 n) infinity) i)))
         (transport (sym (λ n. Unless-infinite (e.7 n) (Within (e.5 n) (e.7 n) × Near (e.2 n) (e.7 n)))) (room, inl room))
+    unsearched : (r : Result sample-Trajectory input-Error) → Unfound i r → ⊥
+    unsearched (Err InvalidInput) h = h.lower.0.2 e.9 opens e.8
+    unsearched (Err TrajectoryDuration) h = h.lower.0.2 e.9 opens e.8
+    unsearched (Err LimitRange) h = h.lower.0.2 e.9 opens e.8
+    unsearched (Err NoMotion) h = h.lower
+    unsearched (Err Unbounded) h = h.lower
+    unsearched (Ok tr) h = h.lower
     endless : Limit infinity → ⊥
     endless h = h.1 (unfold computes in tt)
     v-is : (v : ℕ) → Speeding i v → v ≡ one
@@ -191,7 +228,7 @@ stays-kind =
           inr ((λ h. away h.0), inl (unfold computes in tt, refl))))))
 
 pub stays-refused : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Asks i true (0, 0, one, 0, 0, one, 0) → Planned i (Ok tr) → ⊥
-stays-refused i tr even e plan = wrong-answer tr (position-kind i (Ok tr) Stuck opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even e.2 e.3 plan))
+stays-refused i tr even e plan = wrong-answer tr (position-kind i (Ok tr) Stuck opens e.0 (ap (λ z. eqb z infinity) e.9) fit is (from-rest i _ even opens e.2 e.3 (λ h. h.lower) plan))
   where
     opens : extended i ≡ true
     opens = (λ n. extended-at (e.0 n) (e.7 n) (e.8 n) (e.9 n)) ∙ unfold computes in refl

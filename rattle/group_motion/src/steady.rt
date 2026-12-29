@@ -5,8 +5,6 @@
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌ };
 
-use durations::step::Joint;
-use fixed_duration_state::solve as plain;
 use motion::extended::{extended, frozen};
 use motion::input::{Control, Input};
 use motion::plan::near;
@@ -16,8 +14,24 @@ use ramps::nat::{D, at_most, constant, decode, difference, minus, sub, times};
 use shared_motion::build::coast;
 use shared_motion::sample::Shared;
 
-use crate::ask::placed;
-use crate::wide::full;
+
+#[total]
+pub(crate) fn placed(input: &Input) -> bool
+    ensures { result ≡ specs.placed input.now }
+{
+    match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    }
+}
+
+// The number that stands for a limit that is not there: the largest below 1e9.
+#[total]
+fn full(x: f64) -> f64
+    ensures { result ≡ specs.full x }
+{
+    if x.to_bits() == INFINITY { f64::from_bits(4741671816366391295) } else { x }
+}
 
 const INFINITY: u64 = 9218868437227405312;
 const HIGH: u64 = 9223372036854775808;
@@ -155,19 +169,18 @@ fn aimed(input: &Input) -> bool
     !same(&r, &constant(0, 0)) || same(&g, &constant(0, 0))
 }
 
-/// What a joint with a zero limit asks. No solver has work with it: its speed is asked to stay what it is, for any time.
+/// Whether such a joint gets to its target by itself. What it asks the others is only its date.
 #[total]
-pub(crate) fn coasting(input: &Input) -> Option<Joint>
-    ensures some { (q : _) → result ≡ Some q → specs.Coasting input.now q }
-    ensures none { result ≡ None → ¬ (specs.Coasts input.now) }
+pub(crate) fn coasting(input: &Input) -> bool
+    ensures some { result ≡ true → specs.Coasts input.now }
+    ensures none { result ≡ false → ¬ (specs.Coasts input.now) }
 {
-    if !ranged(input) || !aimed(input) { return None; }
-    Some(Joint::Plain(plain::Joint { ramp: true, p: 0, q: 0, u: 0, w: 0, m: 0, r: ONE }))
+    ranged(input) && aimed(input)
 }
 
 // The first binary64 number that is not below g / r.
 #[total]
-fn quotient(g: &D, r: &D) -> Date
+pub(crate) fn quotient(g: &D, r: &D) -> Date
     requires { (g.now.1 ≤ 3000) × (r.now.1 ≤ 3000) }
     requires low { Q0 ≼ g.now.0 }
     requires some { r.now.0 ≡ Q0 → ⊥ }
@@ -206,11 +219,11 @@ pub(crate) fn coasted(input: &Input, t: u64) -> Shared
     coast(on, t, (input.current.p.to_bits(), input.current.v.to_bits(), start(input)), (pf, input.target.v.to_bits(), input.target.a.to_bits()))
 }
 
-/// When all joints with a zero limit can arrive together.
+/// When all joints with a zero limit can arrive together. Each of them gets to its target by itself.
 #[total]
-pub fn dates<level l>(inputs: &[Input], joints: &[Joint]) -> Date
+pub fn dates<level l>(inputs: &[Input]) -> Date
     where l >= 1, logic l
-    requires { specs.Asks inputs.now joints.now }
+    requires { specs.All-coast inputs.now }
     ensures { specs.All-dated inputs.now (length inputs.now) result }
 {
     let mut all = Date::Any;

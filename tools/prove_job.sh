@@ -2,8 +2,7 @@
 # Builds and proves this repository's Rattle crate (rattle/) on a Linux x86-64 host.
 #
 # Inputs in $IN: `rattle` (the compiler from bootstrap_job.sh) and `crate.tar` (this repo's rattle/ folder).
-# Optional: `cases.txt` (from tests/checks/cases.py); `velocity_cli` is then run on it, into $OUT/results.txt.
-# Outputs in $OUT: prove.log, every built program (NAME_cli), and results.txt when cases were given.
+# Output in $OUT: prove.log.
 set -euo pipefail
 RATTLE_SHA=3237c1496bb7566637d2bacf51c67d8c984d4e56
 BAZELISK=v1.25.0
@@ -55,14 +54,3 @@ status=$?
 set -e
 echo "== bazel exit $status $(date -u)"
 [ $status -eq 0 ] || exit $status
-
-# Every program NAME/NAME_cli that was built, each with its proof verdict beside it.
-for bin in bazel-bin/*/*_cli; do
-  [ -f "$bin" ] && [ -x "$bin" ] && [ -s "$bin.verdict" ] || { echo "no built program with a proof verdict: $bin" >&2; exit 1; }
-  install -m 755 "$bin" "$OUT/$(basename "$bin")"
-done
-ls -l "$OUT"
-if [ -f "$IN/cases.txt" ]; then
-  "$OUT/velocity_cli" < "$IN/cases.txt" > "$OUT/results.txt"
-  wc -l "$OUT/results.txt"
-fi

@@ -1,64 +1,61 @@
 -- What a joint needs alone: the duration of an accepted move is far below the largest float, and the lists of
 -- `times.shortest_times`. Nothing here cites a goal.
 from RattleGenerated.Prelude use
-    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌∷◌, ◌++◌, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌
-from Prim.Native.Nat use suc, zero, ◌^◌
-from RattleFloats.Ieee use Float, binary64, fits, sub
-from RattleFloats.Proofs.Real use of_abs_le, rat_mono, rat_reflects
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-use RattleFloats.Solve.Real as RS
-from RattleFloats.Value use IsFinite
+    Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, length, ℕ, ⊤, ◌∷◌, ◌++◌, ◌%◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌ as ◌≤ₙ◌
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use value, mag, overflow
-from Rattle.motion.specs.Axes use Held-axis
+from Rattle.motion.specs use extended, frozen, infinity, Lasts, length-of, Limit, mag, overflow, value, zero?
 from Rattle.motion.specs.Axes use Planned as Plans-axes
-from Rattle.motion.specs.Reason use Agreed, All-hold, Checks, Keeps, gap
-from Rattle.motion.specs.Times use Alike, Own, Owns, lasting, size
+from Rattle.motion.specs.Lemmas.Facts use differ
+from Rattle.motion.specs.Lemmas.Raise use limit-range
+from Rattle.motion.specs.Lemmas.Words use mag-pos
+from Rattle.motion.specs.Answer use Always
+from Rattle.motion.specs.Reason use Agreed, All-hold, Checks, Keeps
+from Rattle.motion.specs.Axes use alone
+from Rattle.motion.specs.Times use Alike, Own, Owns
 from Rattle.motion.types use
-    axes-Axis, input-Error, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, reason-Reason, reason-Rule,
-    AccelerationLimit, Distance, JerkLimit, SpeedLimit
-from Rattle.motion.crate.proofs.Path use mag-within
-from Rattle.motion.crate.proofs.Refusals use distance-of
-from Rattle.motion.crate.proofs.Same use limit-valued
-use Rattle.position_jerk.specs as J
-from native.Rat use nat
-from reals.Dedekind use ℝ
-from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use rat, ◌≤◌ as ◌≤ᵣ◌
-from reals.Rational.Rat use ℚ, computes, neg as qneg, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌
+    axes-Axis, input-Error, input-Input, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, reason-Reason, reason-Rule,
+    AccelerationLimit, JerkLimit, SpeedLimit
+from reals.Rational.Rat use ℚ, computes, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
 from std.Bool use false, false≢true, true
+from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 -- ---- One joint.
 
-lasting-bounds : (p : Float × Float × Float × Float) (best : ℝ) → ◌≤ᵣ◌ best (rat (nat 7000)) → J.Accurate best p
-    → (qneg (8000 // 1) ≼ lasting p) × (lasting p ≼ 8000 // 1)
-lasting-bounds p best top close =
-    let both = of_abs_le _ _ close in
-    (rat_reflects _ _ (RS.lin (RS.◌&◌ both.0 both.1) (reify RS.atom) unfold RS.follows in tt),
-     rat_reflects _ _ (RS.lin (RS.◌&◌ both.0 (RS.◌&◌ both.1 top)) (reify RS.atom) unfold RS.follows in tt))
+-- What is asked for one joint has limits that are all there, the same in both directions.
+usual-one : (l : ℕ) → Limit l → (eqb l infinity ≡ false) × (zero? l ≡ false)
+usual-one l h =
+    let r = limit-range l h in
+    (differ _ _ (λ e. omega only (e, r)), differ _ _ (λ e. omega only (e, r)))
 
-edge : 8001 // 1 ≼ overflow
+pub asked : (a : axes-Axis) → ((s : reason-Rule) → Keeps a s) → (extended (alone a) ≡ true → frozen (alone a) ≡ false)
+asked a all _ =
+    let v = usual-one _ (all SpeedLimit).0 in
+    let b = usual-one _ (all AccelerationLimit).0 in
+    let j = usual-one _ (all JerkLimit) in
+    grind_qf only (v, b, j)
+
+pub usual-jerk : (a : axes-Axis) → ((s : reason-Rule) → Keeps a s) → to_bits a.limits.j_max ≢ infinity
+usual-jerk a all e = let r = limit-range _ (all JerkLimit) in omega only (e, r)
+
+-- A planned motion has a duration.
+pub edge : 7001 // 1 ≺ overflow
 unfolding computes
-edge = tt
+edge = λ x. x
 
--- The rounded duration is always there.
-pub no-overflow : (p : Float × Float × Float × Float) (d v a j : Float) → J.Optimal d v a j p
-    → overflow ⊠ (1 // (2 ^ 0)) ≼ mag (lasting p) → ⊥
-no-overflow p d v a j (best, _, top, close) big =
-    let small = mag-within (lasting p) (8000 // 1) (lasting-bounds p best top close) in
-    lin (big & small & edge) (reify atom) unfold follows in tt
-
-pub asks-of : (a : axes-Axis) (m : ℕ) → Held-axis a → ((s : reason-Rule) → Keeps a s)
-    → m ≡ to_bits (gap a) % 9223372036854775808
-    → J.Inputs (from_bits m) a.limits.v_max a.limits.a_max a.limits.j_max
-asks-of a m held all is =
-    let near = all Distance in
-    let small : m < 2 ^ 64 = omega only is in
-    let low : m < 9223372036854775808 = omega only is in
-    let fin : m % 9223372036854775808 < 9218868437227405312 = omega only (is, near.1) in
-    (distance-of m small fin low, limit-valued a.limits.v_max held.2 (all SpeedLimit).0,
-     limit-valued a.limits.a_max held.3 (all AccelerationLimit).0, limit-valued a.limits.j_max held.4 (all JerkLimit))
+pub lasts-some : (i : input-Input) (tr : sample-Trajectory) → Always i tr → Lasts tr (Err InvalidInput) → ⊥
+lasts-some i tr h (inl improper) = improper (h.6, λ _. h.7.0)
+lasts-some i tr h (inr (inl no-scale)) = no-scale h.0
+lasts-some i tr h (inr (inr big)) =
+    let f = h.7.0 in
+    let up : Q0 ≼ length-of tr =
+      lin (f 0 omega & f 1 omega & f 2 omega & f 3 omega & f 4 omega & f 5 omega & f 6 omega) (reify atom) unfold follows in tt in
+    let J : Q0 ≺ value tr.j = h.0 in
+    let big' = subst (λ m. overflow ⊠ value tr.j ≼ m) (mag-pos (length-of tr) up) big in
+    lin (big' & h.7.1 & (J ✕ edge)) (reify atom) unfold follows in tt
 
 -- ---- Several joints.
 

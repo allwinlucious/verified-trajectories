@@ -7,7 +7,8 @@ from Prim.Native.Nat use ℕ
 from Rattle.fast.crate.needs use
     near-aimed-by-2-requires-goal, near-aimed-by-3-requires-goal, near-aimed-by-4-requires-goal, near-aimed-by-requires-goal, near-aimed-by-square-requires-goal,
     near-aimed-made-requires-goal, near-aimed-minus-settled-requires-goal, near-aimed-more-2-requires-goal, near-aimed-more-requires-goal,
-    near-aimed-plus-settled-requires-goal, near-aimed-returns-clause-held-goal
+    near-aimed-plus-settled-requires-goal, near-aimed-returns-clause-held-goal, near-list-aimed-t-requires-goal,
+    group_near-near_to-aimed-requires-goal, group_near-near_to-by-requires-goal
 from Rattle.fast.crate.proofs.GroupBase use same_size
 from Rattle.fast.crate.proofs.GroupPairs use first_in
 from Rattle.fast.crate.proofs.NearCorners use fine_upto, half_top, half_unit, in_300, jerk_float, loosen, near_bound, product_fine, q1_top
@@ -15,7 +16,7 @@ from Rattle.fast.crate.proofs.PlainBase use and_true, bits, both, finite_abs, le
 from Rattle.fast.crate.proofs.PlainWords use Bound
 from Rattle.fast.specs.Clause use Ask
 from Rattle.fast.specs.Lemmas.Floats use product, times
-from Rattle.fast.specs.Near use Alike, Asks-as, Limits-hold
+from Rattle.fast.specs.Near use Alike, Asks-as, Limit-near, Limits-hold
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.types use level-Sums
 use Rattle.ramps.specs as R
@@ -162,7 +163,7 @@ half_near y hh r F2 F0 near (_, by_) =
 
 -- ---- The request
 
-mod _ (s : level-Sums) (o : ℚ) (q : Ask) (sound : Sound q) (holds : Holds o q s) (w d2 : Pair) where
+mod _ (s : level-Sums) (o : ℚ) (q : Ask) (sound : Sound q) (holds : Holds o q s) (w d2 top : Pair) (grown : exact s.speed ≤ exact top) where
 
   i : ℚ
   i = nat 1 / q.j
@@ -172,13 +173,20 @@ mod _ (s : level-Sums) (o : ℚ) (q : Ask) (sound : Sound q) (holds : Holds o q 
   ij = lin (multiple (nat 1) (mul-inv q.j (λ is. lin (is & sound.2.0) (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt
 
   abbrev aim : Ask
-  aim = record { d = (1 // 2) * exact d2 * i * i; u = q.u; b = q.b; w = exact w * i; f = q.f; v = q.v; a = q.a; j = q.j }
+  aim = record { d = (1 // 2) * exact d2 * i * i; u = q.u; b = q.b; w = exact w * i; f = q.f; v = exact top * i; a = q.a; j = q.j }
 
   aim_alike : Alike q aim
   aim_alike = (refl, refl, refl, refl)
 
   aim_w : aim.w * q.j ≡ exact w
   aim_w = lin (multiple (exact w) ij) (reify atom) unfold follows in tt
+
+  aim_v : aim.v * q.j ≡ exact top
+  aim_v = lin (multiple (exact top) ij) (reify atom) unfold follows in tt
+
+  -- The limit of the speed is no lower.
+  v_up : q.v ≤ aim.v
+  v_up = O.mul_cancel ℚ_algebra q.v aim.v q.j (lin sound.2.0 (reify atom) unfold follows in tt) (lin (holds.4.1 & grown & aim_v) (reify atom) unfold follows in tt)
 
   aim_d : nat 2 * aim.d * (q.j * q.j) ≡ exact d2
   aim_d = lin (multiple (exact d2 * i * q.j) ij & multiple (exact d2) ij) (reify atom) unfold follows in tt
@@ -218,34 +226,48 @@ mod _ (s : level-Sums) (o : ℚ) (q : Ask) (sound : Sound q) (holds : Holds o q 
       let cut = O.mul_cancel ℚ_algebra (size aim.d) 𝟘 (q.j * q.j) jj1 (lin (way_is & le) (reify atom) unfold follows in tt) in
       lin (cut & same_size aim.d) (reify atom) unfold follows in tt
 
-  aim_asks : (R.size aim.d ≤ 𝟘) ⊎ (part 254 ≤ R.size aim.d) → R.size aim.d ≤ power 201 → Asks-as aim s.u w d2 s.speed
+  aim_asks : (R.size aim.d ≤ 𝟘) ⊎ (part 254 ≤ R.size aim.d) → R.size aim.d ≤ power 201 → Asks-as aim s.u w d2 top
   aim_asks low high =
       let e = exact d2 - nat 2 * aim.d * (q.j * q.j) in
       let none : e ≡ 𝟘 = lin aim_d (reify atom) unfold follows in tt in
       let z : R.size e ≤ 𝟘 = lin (same_size e & ap size none & plain 𝟘 (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
       let X = nat 2 * aim.d * (q.j * q.j) in
-      (sym holds.0.1, aim_w, sym holds.4.1, lin (z & same_size X & sizes X) (reify atom) unfold follows in tt, low, high)
+      (sym holds.0.1, aim_w, aim_v, lin (z & same_size X & sizes X) (reify atom) unfold follows in tt, low, high)
 
   j1 : 𝟘 < q.j
   j1 = lin sound.2.0 (reify atom) unfold follows in tt
 
+  -- What the start keeps, it keeps under the higher limit.
+  start_in : size q.u ≤ q.v → size (nat 2 * q.j * q.u + q.b * R.size q.b) ≤ nat 2 * q.j * q.v
+      → (part 20 ≤ aim.v) × (R.size aim.u ≤ aim.v) × (R.size (nat 2 * aim.j * aim.u + aim.b * R.size aim.b) ≤ nat 2 * aim.j * aim.v)
+  start_in speed left_ =
+      let grows : 𝟘 ≤ aim.v - q.v = lin v_up (reify atom) unfold follows in tt in
+      let j0' : 𝟘 ≤ q.j = lin j1 (reify atom) unfold follows in tt in
+      (lin (v_up & sound.0.0) (reify atom) unfold follows in tt, lin (v_up & speed & same_size q.u) (reify atom) unfold follows in tt,
+       lin (left_ & same_size (nat 2 * q.j * q.u + q.b * R.size q.b) & grows ✕ j0') (reify atom) unfold follows in tt)
+
+  started : (part 20 ≤ aim.v) × (R.size aim.u ≤ aim.v) × (R.size (nat 2 * aim.j * aim.u + aim.b * R.size aim.b) ≤ nat 2 * aim.j * aim.v)
+  started = start_in (lin (sound.8 & same_size q.u) (reify atom) unfold follows in tt) (lin (sound.12 & same_size (nat 2 * q.j * q.u + q.b * R.size q.b)) (reify atom) unfold follows in tt)
+
   -- Within the limits, if the speeds are.
-  aim_within : size (exact w) ≤ q.v * q.j → size (exact w + neg ((1 // 2) * (q.f * R.size q.f))) ≤ q.v * q.j → Limits-hold aim
+  aim_within : size (exact w) ≤ exact top → size (exact w + neg ((1 // 2) * (q.f * R.size q.f))) ≤ exact top → Limits-hold aim
   aim_within speed left_ =
       let pr : size (aim.w * q.j) ≡ size aim.w * q.j = lin (product aim.w q.j & multiple (size aim.w) (plain q.j (lin j1 (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt in
-      let cut = O.mul_cancel ℚ_algebra (size aim.w) q.v q.j j1 (lin (pr & ap size aim_w & speed) (reify atom) unfold follows in tt) in
+      let cut = O.mul_cancel ℚ_algebra (size aim.w) aim.v q.j j1 (lin (pr & ap size aim_w & speed & aim_v) (reify atom) unfold follows in tt) in
       let X = nat 2 * q.j * aim.w - q.f * R.size q.f in
       let Y = exact w + neg ((1 // 2) * (q.f * R.size q.f)) in
       let xy : X ≡ nat 2 * Y = lin aim_w (reify atom) unfold follows in tt in
-      let x_top : size X ≤ nat 2 * q.j * q.v = both _ _ (lin (xy & sizes Y & left_) (reify atom) unfold follows in tt) (lin (xy & sizes Y & left_) (reify atom) unfold follows in tt) in
-      (sound.0.0, sound.8, lin (cut & same_size aim.w) (reify atom) unfold follows in tt, sound.12, lin (x_top & same_size X) (reify atom) unfold follows in tt)
+      let x_top : size X ≤ nat 2 * q.j * aim.v = both _ _ (lin (xy & sizes Y & left_ & aim_v) (reify atom) unfold follows in tt) (lin (xy & sizes Y & left_ & aim_v) (reify atom) unfold follows in tt) in
+      (started.0, started.1, lin (cut & same_size aim.w) (reify atom) unfold follows in tt, started.2, lin (x_top & same_size X) (reify atom) unfold follows in tt)
 
   -- The same where the speed is that of the request.
   aim_kept : exact w ≡ q.w * q.j → Limits-hold aim
   aim_kept is =
       let ww : aim.w ≡ q.w = lin (multiple i is & multiple q.w ij) (reify atom) unfold follows in tt in
-      (sound.0.0, sound.8, subst (λ z. R.size z ≤ q.v) (sym ww) sound.9, sound.12,
-       subst (λ z. R.size (nat 2 * q.j * z - q.f * R.size q.f) ≤ nat 2 * q.j * q.v) (sym ww) sound.13)
+      let grows : 𝟘 ≤ aim.v - q.v = lin v_up (reify atom) unfold follows in tt in
+      let j0' : 𝟘 ≤ q.j = lin j1 (reify atom) unfold follows in tt in
+      (started.0, started.1, subst (λ z. R.size z ≤ aim.v) (sym ww) (lin (sound.9 & v_up) (reify atom) unfold follows in tt), started.2,
+       subst (λ z. R.size (nat 2 * q.j * z - q.f * R.size q.f) ≤ nat 2 * q.j * aim.v) (sym ww) (lin (sound.13 & grows ✕ j0') (reify atom) unfold follows in tt))
 
 -- ---- The premises of the program's steps
 
@@ -280,41 +302,47 @@ high_top in_ is H L = (first_in in_ is H L).0
 square_top : (s : level-Sums) (r : Float) → Held s → Rounds (val s.jerk * val s.jerk) r → Bound (power 62) r
 square_top s r held by_ = loosen (lin tt (reify atom) unfold follows in tt) (near_bound (jerk_float s held) (jerk_float s held) by_)
 
+-- The limit of the speed there.
+limit_top : (s : level-Sums) (top : Pair) → Held s → Limit-near s top → Normal top × (size (exact top) ≤ power 61)
+limit_top s top (o, q, sound, holds) (N, low, high) =
+    let v = v_top s o q sound holds in
+    (N, both _ _ (lin (high & sizes (exact s.speed) & v) (reify atom) unfold follows in tt) (lin (low & high & sizes (exact s.speed) & v) (reify atom) unfold follows in tt))
+
 pub near-aimed-more-requires {𝓁} : near-aimed-more-requires-goal {𝓁}
 near-aimed-more-requires k =
-    let (_, (N, top), _, _) = held_top k.args.s.now k.requires in
+    let (_, (N, top), _, _) = held_top k.args.s.now k.requires.0 in
     let (X, most_) = by_speed _ _ _ k.abs.ensures.value k.if-not-abs-abs.is in
     ((N, lin top (reify atom) unfold follows in tt), (X, lin most_ (reify atom) unfold follows in tt))
 
 pub near-aimed-more-2-requires {𝓁} : near-aimed-more-2-requires-goal {𝓁}
 near-aimed-more-2-requires k =
-    let (_, _, _, (N, top)) = held_top k.args.s.now k.requires in
+    let (_, _, _, (N, top)) = held_top k.args.s.now k.requires.0 in
     let (X, most_) = by_way _ _ _ k.abs-2.ensures.value k.if-not-abs-abs.is in
     ((N, lin top (reify atom) unfold follows in tt), (X, lin most_ (reify atom) unfold follows in tt))
 
 pub near-aimed-by-requires {𝓁} : near-aimed-by-requires-goal {𝓁}
 near-aimed-by-requires k =
     let c : size (val (bits 4607182418800017388)) ≤ nat 1 = unfold val computes in tt in
-    product_fine {a = nat 1} {b = nat 2 * power 60} (lin tt (reify atom) unfold follows in tt) (tt, c)
-      (high_top (held_top k.args.s.now k.requires).2 k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0)
+    product_fine {a = nat 1} {b = nat 2 * power 61} (lin tt (reify atom) unfold follows in tt) (tt, c)
+      (high_top (limit_top k.args.s.now k.args.top k.requires.0 k.requires.1) k.fields_of-top.is k.ranges-fields_of-top.top-high.0 k.ranges-fields_of-top.top-low.0)
 
 pub near-aimed-by-2-requires {𝓁} : near-aimed-by-2-requires-goal {𝓁}
 near-aimed-by-2-requires k =
     product_fine (lin tt (reify atom) unfold follows in tt) half_unit
-      (q1_top k.args.s.now k.requires k.fields_of-s-q1.high k.fields_of-s-q1.low k.fields_of-s-q1.is k.ranges-fields_of-s-q1.s-q1-high.0 k.ranges-fields_of-s-q1.s-q1-low.0)
+      (q1_top k.args.s.now k.requires.0 k.fields_of-s-q1.high k.fields_of-s-q1.low k.fields_of-s-q1.is k.ranges-fields_of-s-q1.s-q1-high.0 k.ranges-fields_of-s-q1.s-q1-low.0)
 
 pub near-aimed-by-square-requires {𝓁} : near-aimed-by-square-requires-goal {𝓁}
-near-aimed-by-square-requires k = product_fine (lin tt (reify atom) unfold follows in tt) (jerk_float k.args.s.now k.requires) (jerk_float k.args.s.now k.requires)
+near-aimed-by-square-requires k = product_fine (lin tt (reify atom) unfold follows in tt) (jerk_float k.args.s.now k.requires.0) (jerk_float k.args.s.now k.requires.0)
 
 pub near-aimed-by-3-requires {𝓁} : near-aimed-by-3-requires-goal {𝓁}
 near-aimed-by-3-requires k =
     let c : size (val (bits 5516870654445795437)) ≤ power 203 = unfold val computes in tt in
-    product_fine {a = power 203} {b = power 62} (lin tt (reify atom) unfold follows in tt) (tt, c) (square_top k.args.s.now k.by-square.result k.requires k.by-square.ensures.close)
+    product_fine {a = power 203} {b = power 62} (lin tt (reify atom) unfold follows in tt) (tt, c) (square_top k.args.s.now k.by-square.result k.requires.0 k.by-square.ensures.close)
 
 pub near-aimed-by-4-requires {𝓁} : near-aimed-by-4-requires-goal {𝓁}
 near-aimed-by-4-requires k =
     let c : size (val (bits 3484927056235360856)) ≤ nat 1 = unfold val computes in tt in
-    product_fine {a = nat 1} {b = power 62} (lin tt (reify atom) unfold follows in tt) (tt, c) (square_top k.args.s.now k.by-square.result k.requires k.by-square.ensures.close)
+    product_fine {a = nat 1} {b = power 62} (lin tt (reify atom) unfold follows in tt) (tt, c) (square_top k.args.s.now k.by-square.result k.requires.0 k.by-square.ensures.close)
 
 -- The speed of the target and half the square of its acceleration.
 settled_by : (s : level-Sums) (x a : Float) (b : Bool) (w : Pair) (h l q1 q0 r : Float) → Held s → a ≡ with_sign false x → (F.le a (bits 5504500338876674884)) && b ≡ true
@@ -326,24 +354,25 @@ settled_by s x a b w h l q1 q0 r held is tests by w_is H L q_is Q1 Q0 half_by =
 
 pub near-aimed-plus-settled-requires {𝓁} : near-aimed-plus-settled-requires-goal {𝓁}
 near-aimed-plus-settled-requires k =
-    settled_by k.args.s.now k.inside-speed.result k.abs.result _ k.if-speed-eq0.value k.fields_of-w.high k.fields_of-w.low k.fields_of-s-q1.high k.fields_of-s-q1.low k.by-2.result k.requires
+    settled_by k.args.s.now k.inside-speed.result k.abs.result _ k.if-speed-eq0.value k.fields_of-w.high k.fields_of-w.low k.fields_of-s-q1.high k.fields_of-s-q1.low k.by-2.result k.requires.0
       k.abs.ensures.value k.if-not-abs-abs.is (elim k.if-speed-eq0.branch [ inl way ↦ inl way.value-is | inr way ↦ inr (subst (SumNear _ _) (sym way.value-is) way.more.ensures.near) ])
       k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 k.fields_of-s-q1.is k.ranges-fields_of-s-q1.s-q1-high.0 k.ranges-fields_of-s-q1.s-q1-low.0 k.by-2.ensures.close
 
 pub near-aimed-minus-settled-requires {𝓁} : near-aimed-minus-settled-requires-goal {𝓁}
 near-aimed-minus-settled-requires k =
-    settled_by k.args.s.now k.inside-speed.result k.abs.result _ k.if-speed-eq0.value k.fields_of-w.high k.fields_of-w.low k.fields_of-s-q1.high k.fields_of-s-q1.low k.by-2.result k.requires
+    settled_by k.args.s.now k.inside-speed.result k.abs.result _ k.if-speed-eq0.value k.fields_of-w.high k.fields_of-w.low k.fields_of-s-q1.high k.fields_of-s-q1.low k.by-2.result k.requires.0
       k.abs.ensures.value k.if-not-abs-abs.is (elim k.if-speed-eq0.branch [ inl way ↦ inl way.value-is | inr way ↦ inr (subst (SumNear _ _) (sym way.value-is) way.more.ensures.near) ])
       k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 k.fields_of-s-q1.is k.ranges-fields_of-s-q1.s-q1-high.0 k.ranges-fields_of-s-q1.s-q1-low.0 k.by-2.ensures.close
 
 pub near-aimed-made-requires {𝓁} : near-aimed-made-requires-goal {𝓁}
 near-aimed-made-requires k =
-    let (U_, _, V_, _) = held_top k.args.s.now k.requires in
+    let (U_, _, _, _) = held_top k.args.s.now k.requires.0 in
+    let V_ = limit_top k.args.s.now k.args.top k.requires.0 k.requires.1 in
     let x = by_speed _ _ _ k.abs.ensures.value k.if-not-abs-abs.is in
-    let W_ = speed_top k.args.s.now k.inside-speed.result k.if-speed-eq0.value k.requires x
+    let W_ = speed_top k.args.s.now k.inside-speed.result k.if-speed-eq0.value k.requires.0 x
       (elim k.if-speed-eq0.branch [ inl way ↦ inl way.value-is | inr way ↦ inr (subst (SumNear _ _) (sym way.value-is) way.more.ensures.near) ]) in
-    let D_ = far_top k.args.s.now k.args.way k.more-2.result k.requires (by_way _ _ _ k.abs-2.ensures.value k.if-not-abs-abs.is) k.more-2.ensures.near in
-    (k.requires, within_300 U_ (lin tt (reify atom) unfold follows in tt), within_300 W_ (lin tt (reify atom) unfold follows in tt),
+    let D_ = far_top k.args.s.now k.args.way k.more-2.result k.requires.0 (by_way _ _ _ k.abs-2.ensures.value k.if-not-abs-abs.is) k.more-2.ensures.near in
+    (k.requires.0, within_300 U_ (lin tt (reify atom) unfold follows in tt), within_300 W_ (lin tt (reify atom) unfold follows in tt),
      within_300 D_ (lin tt (reify atom) unfold follows in tt), within_300 V_ (lin tt (reify atom) unfold follows in tt))
 
 -- ---- The answer
@@ -397,15 +426,11 @@ mod _ (J D : ℚ) (jj0 : part 40 ≤ J * J) (j sq h far : Float) (j_is : val j �
       let z : val h ≡ 𝟘 = same_number h (bits 0) H tt test ∙ no in
       lin (far_near.0 & far_is.1 & ap size z & plain 𝟘 (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt
 
-in_limits : (q : Ask) → Sound q → (W : ℚ) (H Vh top hq hh S af : Float) → size (val H - W) ≤ u * size W → size (val Vh - q.v * q.j) ≤ u * size (q.v * q.j)
+in_limits : (q : Ask) (V : ℚ) → part 40 ≤ V → (W : ℚ) (H Vh top hq hh S af : Float) → size (val H - W) ≤ u * size W → size (val Vh - V) ≤ u * size V
     → Rounds (val (bits 4607182418800017388) * val Vh) top → size (val hq - q.f * q.f) ≤ u * size (q.f * q.f) → Rounds (val (bits 4602678819172646912) * val hq) hh → IsFinite af × (val af ≡ q.f)
     → ((F.lt af (bits 0) ≡ true) × Once (val H + val hh) S) ⊎ ((F.lt af (bits 0) ≡ false) × Once (val H - val hh) S)
-    → size (val H) ≤ val top → size (val S) ≤ val top → (size W ≤ q.v * q.j) × (size (W + neg ((1 // 2) * (q.f * R.size q.f))) ≤ q.v * q.j)
-in_limits q sound W H Vh top hq hh S af h_near v_near top_by q_near half_by (Af, f_is) by h_most s_most =
-    let V = q.v * q.j in
-    let gv : 𝟘 ≤ q.v - part 20 = lin sound.0.0 (reify atom) unfold follows in tt in
-    let gj : 𝟘 ≤ q.j - part 20 = lin sound.2.0 (reify atom) unfold follows in tt in
-    let V_low : part 40 ≤ V = lin (gv ✕ gj & gv & gj) (reify atom) unfold follows in tt in
+    → size (val H) ≤ val top → size (val S) ≤ val top → (size W ≤ V) × (size (W + neg ((1 // 2) * (q.f * R.size q.f))) ≤ V)
+in_limits q V V_low W H Vh top hq hh S af h_near v_near top_by q_near half_by (Af, f_is) by h_most s_most =
     let F2 = q.f * q.f in
     let F0 : 𝟘 ≤ F2 = O.square_nonneg ℚ_algebra q.f in
     let half_ = half_near hh hq hh F2 F0 q_near half_by in
@@ -435,40 +460,88 @@ in_limits q sound W H Vh top hq hh S af h_near v_near top_by q_near half_by (Af,
 pub near-aimed-returns-clause-held {𝓁} : near-aimed-returns-clause-held-goal {𝓁}
 near-aimed-returns-clause-held k t is =
     let s = k.args.s.now in
-    let (o, q, sound, holds) = k.requires in
+    let (o, q, sound, holds) = k.requires.0 in
+    let top = k.args.top in
+    let grown = k.requires.1.1 in
     let w = k.if-speed-eq0.value in
     let d2 = k.more-2.result in
     let (_, _, W_, D_, V_) = near-aimed-made-requires {𝓁} k.at-made-requires in
     let (kept, not_far_, not_near_) = tested _ _ _ _ _ _ k.if-speed-high.is in
     let D' = parts d2 k.fields_of-d2.high k.fields_of-d2.low k.fields_of-d2.is k.ranges-fields_of-d2.d2-high.0 k.ranges-fields_of-d2.d2-low.0 D_.0 in
     let W' = parts w k.fields_of-w.high k.fields_of-w.low k.fields_of-w.is k.ranges-fields_of-w.w-high.0 k.ranges-fields_of-w.w-low.0 W_.0 in
-    let jj = jj0 s o q sound holds w d2 in
-    let high = way_top s o q sound holds w d2
+    let jj = jj0 s o q sound holds w d2 top grown in
+    let high = way_top s o q sound holds w d2 top grown
       (not_far q.j (exact d2) jj s.jerk k.by-square.result k.fields_of-d2.high k.size-far.result holds.9.1 k.by-square.ensures.close D'.near k.size-far.ensures.number k.by-3.result k.by-3.ensures.close not_far_) in
-    let low : (R.size (aim s o q sound holds w d2).d ≤ 𝟘) ⊎ (part 254 ≤ R.size (aim s o q sound holds w d2).d) = elim not_near_ [
-        | inl z ↦ inl (way_none s o q sound holds w d2
+    let low : (R.size (aim s o q sound holds w d2 top grown).d ≤ 𝟘) ⊎ (part 254 ≤ R.size (aim s o q sound holds w d2 top grown).d) = elim not_near_ [
+        | inl z ↦ inl (way_none s o q sound holds w d2 top grown
             (nought q.j (exact d2) jj s.jerk k.by-square.result k.fields_of-d2.high k.size-far.result holds.9.1 k.by-square.ensures.close D'.near k.size-far.ensures.number z D'.high.0))
-        | inr z ↦ inr (way_low s o q sound holds w d2
+        | inr z ↦ inr (way_low s o q sound holds w d2 top grown
             (not_near q.j (exact d2) jj s.jerk k.by-square.result k.fields_of-d2.high k.size-far.result holds.9.1 k.by-square.ensures.close D'.near k.size-far.ensures.number k.by-4.result k.by-4.ensures.close z))
       ] in
-    let V' = parts s.speed k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0 V_.0 in
+    let V' = parts top k.fields_of-top.high k.fields_of-top.low k.fields_of-top.is k.ranges-fields_of-top.top-high.0 k.ranges-fields_of-top.top-low.0 V_.0 in
+    let gv : 𝟘 ≤ q.v - part 20 = lin sound.0.0 (reify atom) unfold follows in tt in
+    let gj : 𝟘 ≤ q.j - part 20 = lin sound.2.0 (reify atom) unfold follows in tt in
+    let V_low : part 40 ≤ exact top = lin (gv ✕ gj & gv & gj & holds.4.1 & grown) (reify atom) unfold follows in tt in
     let Q' = parts s.q1 k.fields_of-s-q1.high k.fields_of-s-q1.low k.fields_of-s-q1.is k.ranges-fields_of-s-q1.s-q1-high.0 k.ranges-fields_of-s-q1.s-q1-low.0 holds.3.0 in
     let speeds : F.le k.size.result k.by.result ≡ true → F.le k.size-2.result k.by.result ≡ true
-        → (size (exact w) ≤ q.v * q.j) × (size (exact w + neg ((1 // 2) * (q.f * R.size q.f))) ≤ q.v * q.j) = λ a b.
-      in_limits q sound (exact w) k.fields_of-w.high k.fields_of-s-speed.high k.by.result k.fields_of-s-q1.high k.by-2.result k.if-af-lt0.settled s.af W'.near
-        (subst (λ z. size (val k.fields_of-s-speed.high - z) ≤ u * size z) holds.4.1 V'.near) k.by.ensures.close (subst (λ z. size (val k.fields_of-s-q1.high - z) ≤ u * size z) holds.3.1 Q'.near) k.by-2.ensures.close holds.7
+        → (size (exact w) ≤ exact top) × (size (exact w + neg ((1 // 2) * (q.f * R.size q.f))) ≤ exact top) = λ a b.
+      in_limits q (exact top) V_low (exact w) k.fields_of-w.high k.fields_of-top.high k.by.result k.fields_of-s-q1.high k.by-2.result k.if-af-lt0.settled s.af W'.near
+        V'.near k.by.ensures.close (subst (λ z. size (val k.fields_of-s-q1.high - z) ≤ u * size z) holds.3.1 Q'.near) k.by-2.ensures.close holds.7
         (elim k.if-af-lt0.branch [
           | inl way ↦ inl (way.if-af-lt0.is, subst (Once _) (sym way.settled-is) way.plus-settled.ensures.near)
           | inr way ↦ inr (way.if-af-lt0.is, subst (Once _) (sym way.settled-is) way.minus-settled.ensures.near)
         ])
         (lin (most k.size.result k.by.result k.size.ensures.number.0 k.by.ensures.close.0 a & k.size.ensures.number.1) (reify atom) unfold follows in tt)
         (lin (most k.size-2.result k.by.result k.size-2.ensures.number.0 k.by.ensures.close.0 b & k.size-2.ensures.number.1) (reify atom) unfold follows in tt) in
-    let within : Limits-hold (aim s o q sound holds w d2) = elim k.if-speed-eq0.branch [
-        | inl way ↦ aim_kept s o q sound holds w d2 (ap exact way.value-is ∙ holds.1.1)
+    let within : Limits-hold (aim s o q sound holds w d2 top grown) = elim k.if-speed-eq0.branch [
+        | inl way ↦ aim_kept s o q sound holds w d2 top grown (ap exact way.value-is ∙ holds.1.1)
         | inr way ↦ elim kept [
             | inl zero ↦ absurd (true≢false (sym zero ∙ way.if-speed-eq0.is))
-            | inr (a, b) ↦ aim_within s o q sound holds w d2 (speeds a b).0 (speeds a b).1
+            | inr (a, b) ↦ aim_within s o q sound holds w d2 top grown (speeds a b).0 (speeds a b).1
           ]
       ] in
-    let (sound', holds') = k.made.ensures.made t is o q sound holds (aim s o q sound holds w d2) (aim_alike s o q sound holds w d2) (aim_asks s o q sound holds w d2 low high) within in
-    (o, aim s o q sound holds w d2, sound', holds')
+    let (sound', holds') = k.made.ensures.made t is o q sound holds (aim s o q sound holds w d2 top grown) (aim_alike s o q sound holds w d2 top grown) (aim_asks s o q sound holds w d2 top grown low high) within in
+    (o, aim s o q sound holds w d2 top grown, sound', holds')
+
+-- ---- The limits it is asked with
+
+speed_low : (s : level-Sums) → Held s → part 40 ≤ exact s.speed
+speed_low s (o, q, sound, holds) =
+    let gv : 𝟘 ≤ q.v - part 20 = (lin (sound.0.0) (reify atom) unfold follows in tt) in
+    let gj : 𝟘 ≤ q.j - part 20 = (lin (sound.2.0) (reify atom) unfold follows in tt) in
+    (lin (gv ✕ gj & gv & gj & holds.4.1) (reify atom) unfold follows in tt)
+
+pub own_limit : (s : level-Sums) → Held s → Limit-near s s.speed
+own_limit s held = ((held_top s held).2.0, lin tt (reify atom) unfold follows in tt, lin (speed_low s held) (reify atom) unfold follows in tt)
+
+pub near-list-aimed-t-requires {𝓁} : near-list-aimed-t-requires-goal {𝓁}
+near-list-aimed-t-requires k = (k.requires, own_limit k.args.s.now k.requires)
+
+pub group_near-near_to-by-requires {𝓁} : group_near-near_to-by-requires-goal {𝓁}
+group_near-near_to-by-requires k =
+    let c : size (val (bits 4607182418800017428)) ≤ nat 2 = unfold val computes in tt in
+    product_fine {a = nat 2 * power 60} {b = nat 2} (lin (tt) (reify atom) unfold follows in tt)
+      (high_top (held_top k.args.s.now k.requires).2 k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0) (tt, c)
+
+-- A hair more than the first float of a pair is no less than the pair.
+hair_more : (V : ℚ) (h r : Float) → part 40 ≤ V → size (val h - V) ≤ u * size V → Rounds (val h * val (bits 4607182418800017428)) r → (V ≤ val r) × (val r ≤ nat 2 * V)
+hair_more V h r low near (_, by_) =
+    let c = val (bits 4607182418800017428) in
+    let c_low : nat 1 + nat 30 * u ≤ c = unfold val computes in tt in
+    let c_top : c ≤ nat 1 + nat 50 * u = unfold val computes in tt in
+    let v = near & sizes (val h - V) & plain V (lin (low) (reify atom) unfold follows in tt) & low in
+    let h0 : 𝟘 ≤ val h = (lin (v) (reify atom) unfold follows in tt) in
+    let below : 𝟘 ≤ c - (nat 1 + nat 30 * u) = (lin (c_low) (reify atom) unfold follows in tt) in
+    let above_ : 𝟘 ≤ nat 1 + nat 50 * u - c = (lin (c_top) (reify atom) unfold follows in tt) in
+    let p0 : 𝟘 ≤ val h * c = (lin (below ✕ h0 & h0) (reify atom) unfold follows in tt) in
+    let facts = by_ & sizes (val r - val h * c) & plain (val h * c) p0 & below ✕ h0 & above_ ✕ h0 & v in
+    ((lin (facts) (reify atom) unfold follows in tt), (lin (facts) (reify atom) unfold follows in tt))
+
+pub group_near-near_to-aimed-requires {𝓁} : group_near-near_to-aimed-requires-goal {𝓁}
+group_near-near_to-aimed-requires k =
+    let s = k.args.s.now in
+    let V_ = (held_top s k.requires).2 in
+    let near = (parts s.speed k.fields_of-s-speed.high k.fields_of-s-speed.low k.fields_of-s-speed.is k.ranges-fields_of-s-speed.s-speed-high.0 k.ranges-fields_of-s-speed.s-speed-low.0 V_.0).near in
+    let (N, is) = k.exactly.ensures.number in
+    let (low, high) = hair_more (exact s.speed) k.fields_of-s-speed.high k.by.result (speed_low s k.requires) near k.by.ensures.close in
+    (k.requires, (N, (lin (low & is) (reify atom) unfold follows in tt), (lin (high & is) (reify atom) unfold follows in tt)))

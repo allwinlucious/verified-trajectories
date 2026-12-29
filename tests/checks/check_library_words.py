@@ -11,13 +11,17 @@ sampled.
 The same holds of the way back into the limits before a motion: words that a plan does not write are refused by every function,
 at every time, and so is a main part that is no motion at a time on the way back.
 
+A motion next to a jump of the least time has to end at its target by its own words, also where the limit that it is under was raised.
+
 It also checks the smallest moves without a jerk limit, relative to their own size. check_library.py allows 1e-6 and cannot see
 a motion that stands still.
 """
 import ctypes
 import math
+import random
 import struct
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
@@ -68,16 +72,14 @@ def refused(trajectory):
 
 
 def planned():
-    """One motion of every row."""
+    """One motion of every row that is planned. Row 4 is that of `plan_axes`."""
     inf = math.inf
     return {
         0: motion.plan((0, 0, 0), (0, 1, 0), 1, 1, inf, "velocity"),
         1: motion.plan((0, 0, 0.25), (0, 1, 0), 1, 1, 1, "velocity"),
         2: motion.plan((0, 0.5, 0), (1, 0, 0), 1, 1, inf),
         3: motion.plan((0, 0, 0.25), (1, 0, 0), 1, 1, 1),
-        4: motion.plan((0, 0, 0), (1, 0, 0), 1, 1, 1),
-        5: motion.plan((0, 0, 0), (1, 0, 0), 1, 1, inf),
-        6: motion.plan((0, 0, 0), (0, 1, 0), 1, 1, 1, "velocity"),
+        4: motion.plan_axes([0], [1], [1], [1], [1])[0],
     }
 
 
@@ -153,18 +155,80 @@ def small_move(d):
     """What is wrong with the move from 0 to d without a jerk limit, |d| <= 1: it takes 2 sqrt(|d|), and at half that
     time it is half way."""
     trajectory = motion.plan((0, 0, 0), (d, 0, 0), 1, 1)
-    row = 2 if abs(d) < 2.0**-74 else 5
     lasts = 2 * math.sqrt(abs(d))
     half = trajectory.sample(lasts / 2)
     wrong = []
-    if trajectory._raw.row != row:
-        wrong.append(f"plan used row {trajectory._raw.row}, not {row}")
+    if trajectory._raw.row != 2:
+        wrong.append(f"plan used row {trajectory._raw.row}, not 2")
     if not math.isclose(trajectory.duration, lasts, rel_tol=1e-12):
         wrong.append(f"it takes {trajectory.duration!r}, not {lasts!r}")
     if not math.isclose(half.p, d / 2, rel_tol=1e-12):
         wrong.append(f"at half time it is at {half.p!r}, not {d / 2!r}")
     if not math.isclose(trajectory.sample(trajectory.duration * (1 - 2**-20)).p, d, rel_tol=1e-9):
         wrong.append("it does not arrive")
+    return wrong
+
+
+def beside_ramp(rng, least, most):
+    """What is wrong with a plan next to the jump at a single ramp, under an acceleration limit from `least` to `most`: its words, in exact numbers, end
+    within the row "by position, no jerk limit" of the target. Whether the words have another rate than the limit given."""
+    a, size = rng.uniform(least, most), 10**rng.uniform(1, 6)
+    v0, vf = rng.uniform(0.1, 1)*size, rng.uniform(0.1, 1)*size
+    ramp = (Fraction(vf)**2 - Fraction(v0)**2) / (2*Fraction(a))
+    d = float(ramp*(1 + Fraction(10**rng.uniform(-14.2, -12.7))*(1 if vf < v0 else -1)))
+    raw = motion.plan((0, v0, 0), (d, vf, 0), 3*size, a, math.inf)._raw
+    if raw.row != 2:
+        return [f"row {raw.row}"], False
+    rate, t1, t2, t3 = (Fraction(struct.unpack("<d", struct.pack("<Q", raw.words[WORDS.index(name)]))[0]) for name in ("lim", "w0", "w1", "w2"))
+    pull = -rate if raw.flip else rate
+    peak = Fraction(v0) + pull*t1
+    end = peak - pull*t3
+    way = (Fraction(v0) + peak)*t1/2 + peak*t2 + (peak + end)*t3/2
+    row = Fraction(1, 2**49)*max(abs(Fraction(v0)), abs(Fraction(vf)), abs(peak))*(t1 + t2 + t3)
+    far = abs(way - Fraction(d))
+    return ([] if far <= row else [f"{v0, vf, d, a} ends {float(far/row)} times the row off the target"]), rate != Fraction(a)
+
+
+def off_pace(joints, plans, pace):
+    """What is wrong with the duration of a group under this pace, exactly. A joint at rest at its target is not part of the group."""
+    times = {plan.duration for joint, plan in zip(joints, plans) if joint.current != joint.target or any(joint.current[1:])}
+    if len(times) != 1:
+        return [f"{pace}: lasts {times}, {joints}"] if times else []
+    lasts, least = Fraction(times.pop()), Fraction(pace.get("min_duration", 0))
+    if lasts < least or lasts > 7000:
+        return [f"{pace}: lasts {float(lasts)!r}, {joints}"]
+    if "cycle" in pace:
+        end = plans.cycles * Fraction(pace["cycle"])
+        if end < least or not (end <= lasts and (lasts == 0 or Fraction(math.nextafter(float(lasts), 0.0)) < end)):
+            return [f"{pace}: {plans.cycles} cycles in {float(lasts)!r}"]
+    return []
+
+
+def faint_group(rng, pace):
+    """None if no motion was found. Else what is wrong with a group under a jerk limit whose accelerations are far below 1e-60, or whose whole motion is that small: it begins and ends
+    with those that were asked for, and can be sampled all along."""
+    small = lambda least, most: rng.choice((-1, 0, 1))*10**rng.uniform(least, most)
+    whole = rng.random() < 0.5
+    there, v = rng.random() < 0.3, rng.choice((0, 1, rng.random()))
+    joints = [motion.Joint((0, 0, small(-307.9, -290)), (0, 0, small(-307.9, -290)), 1, 1, 10**rng.uniform(0, 8.9)) if whole else
+              motion.Joint((0, v, small(-300, -61)), (0 if there else rng.uniform(1, 2), v, small(-300, -61)), 2, 1, 10**rng.uniform(0, 2)) for _ in range(rng.randint(1, 3))]
+    try:
+        plans = motion.plan_joints(joints, **pace)
+    except motion.TrajectoryDuration:
+        return None
+    except motion.Error as error:
+        return [f"{joints}: {type(error).__name__}"]
+    wrong = off_pace(joints, plans, pace)
+    for joint, plan in zip(joints, plans):
+        lasts = answer(lambda: plan.duration)
+        if isinstance(lasts, str):
+            wrong.append(f"{joints}: the duration is {lasts}")
+            continue
+        got = [answer(lambda: plan.sample(t)) for t in (0.0, lasts/3, lasts*0.7, lasts, 2*lasts)]
+        if any(isinstance(state, str) for state in got):
+            wrong.append(f"{joints}: sampled as {got}")
+        elif len(joints) > 1 and (got[0].a, got[4].a) != (joint.current[2], joint.target[2]):
+            wrong.append(f"{joints}: accelerations {got[0].a}, {got[4].a}")
     return wrong
 
 
@@ -211,8 +275,7 @@ def check():
             expect(f"row {row}, flip = {flip}", refused(broken))
 
     # A phase of negative length is none, in every function. These words are lengths of phases in the row they are of.
-    lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4"),
-               5: ("w0",), 6: ("w0",)}
+    lengths = {0: ("w1",), 1: ("w0", "w1", "w2"), 2: ("w0", "w1", "w2"), 3: ("w2", "w3"), 4: ("w0", "w1", "w2", "w3", "w4")}
     for row, trajectory in plans.items():
         for name in lengths[row]:
             broken = copy(trajectory)
@@ -241,10 +304,61 @@ def check():
 
     ways(expect)
 
-    # On both sides of the size from which `position` answers.
-    for size in (2.0**-75, math.nextafter(2.0**-74, 0), 2.0**-74, 2.0**-100):
+    for size in (2.0**-74, 2.0**-100, 2.0**-190):
         for d in (size, -size):
             expect(f"a move of {d!r}", small_move(d))
+
+    # Next to a jump the answer may be under limits raised by a hair, but by none from 1e9 on.
+    rng = random.Random(5)
+    for least, most in ((1e-6, 1e8), (999999999.0, 999999999.9998), (999999999.9998, 999999999.9999998)):
+        raised = 0
+        for _ in range(1500):
+            wrong, other = beside_ramp(rng, least, most)
+            raised += other
+            expect("a plan next to a jump", wrong)
+        expect(f"plans next to a jump from {least} to {most}", [] if raised > 100 else [f"only {raised} are under raised limits"])
+
+    groups = [faint_group(rng, {}) for _ in range(1500)]
+    for wrong in groups:
+        expect("faint accelerations", wrong or [])
+    expect("faint accelerations", [] if groups.count(None) <= 15 else [f"{groups.count(None)} of 1500 groups have no answer"])
+    # The same at a pace, which holds exactly. Also with a joint that is at its target, and where the least duration is as small as the motions.
+    paced = []
+    for _ in range(1500):
+        least = rng.choice((0, 10**rng.uniform(-300, -1), rng.uniform(1, 6)))
+        cycle = rng.choice((1e-6, 1e-3, 0.01, 10**rng.uniform(-6, 1)))
+        paced.append(faint_group(rng, {"min_duration": max(least, 5e-324)} if rng.random() < 0.4 else {"min_duration": max(least, 5e-324), "cycle": cycle}))
+    for wrong in paced:
+        expect("faint accelerations at a pace", wrong or [])
+    expect("faint accelerations at a pace", [] if paced.count(None) <= 15 else [f"{paced.count(None)} of 1500 groups have no answer"])
+    # However small a move is, it takes a cycle. A least duration of 7000 s and one of a float less are possible.
+    for size, cycles in ((0.0, 0), (5e-324, 1), (2.0**-1000, 1), (2.0**-210, 1), (2.0**-70, 1), (1e-9, 4)):
+        for jerk in (1.0, math.inf):
+            for least in (None, 5e-324, 0.0025):
+                pace = {"cycle": 0.001} | ({} if least is None else {"min_duration": least})
+                joints = [motion.Joint((0, 0, 0), (size, 0, 0), 1, 1, jerk)]*2
+                plans = answer(lambda: motion.plan_joints(joints, **pace))
+                count = None if size == 0 else max(3 if least == 0.0025 else 1, 1 if jerk == math.inf else cycles)
+                expect(f"a move of {size} with a jerk limit of {jerk} at the pace {pace}",
+                       [f"{plans}"] if isinstance(plans, str) else [f"{plans.cycles} cycles, not {count}"] if plans.cycles != count else off_pace(joints, plans, pace))
+    for least in (6999.0, math.nextafter(7000, 0), 7000.0):
+        for jerk in (1.0, math.inf):
+            for cycle in ({}, {"cycle": 0.5}, {"cycle": 1000.0}):
+                pace = {"min_duration": least} | cycle
+                joints = [motion.Joint((0, 0, 0), (d, 0, 0), 1, 1, jerk) for d in (1, 2)]
+                plans = answer(lambda: motion.plan_joints(joints, **pace))
+                expect(f"the pace {pace} with a jerk limit of {jerk}", [plans] if isinstance(plans, str) else off_pace(joints, plans, pace))
+    # What was left out takes no longer than it has to beside an ordinary acceleration.
+    for b, f in ((1e-65, 3.0), (-1e-65, 3.0), (0.0, 3.0)):
+        plan = answer(lambda: motion.plan_joints([motion.Joint((0, 0, b), (0.5, 1.5, f), 4, 3, 3)]*2)[0])
+        lasts = plan if isinstance(plan, str) else plan.duration
+        expect(f"a ramp from {b}", [] if not isinstance(lasts, str) and abs(lasts - 1) < 1e-11 else [f"{lasts}"])
+    # What is too small for the planner to see still counts for the rules: 2 j v + a^2 is past 2 j v_max.
+    for v, a in ((1e-65, -1.0), (-1e-65, 1.0)):
+        joint = motion.Joint((0, 0, 0), (1, v, a), 1, 1, 0.5)
+        for name, call in (("plan", lambda: motion.plan(*joint[:5])), ("plan_joints", lambda: motion.plan_joints([joint]*2))):
+            got = answer(call)
+            expect(f"{name} to a speed {v}", [] if got == "InvalidInput" else [f"{got!r}"])
 
     for failure in failures:
         print(failure)

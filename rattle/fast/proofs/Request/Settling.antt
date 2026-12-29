@@ -5,27 +5,29 @@ mod Settling ⦃this_target : ThisTarget⦄ where
 from Rattle.fast.crate.needs use
     one_check-settled-returns-clause-settled-goal, one_check-settled-returns-then-low-low-clause-settled-goal,
     one_check-settled-two_sum-requires-goal, one_check-within-returns-clause-within-goal
-from Rattle.fast.crate.proofs.PlainBase use and_true, bits, less, no, none, not_less
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, less, most, no, none, not_less, or_true
 from Rattle.fast.crate.proofs.Request.Bounds use leb_no, leb_yes
 from Rattle.fast.crate.proofs.Request.Rounding use half_is, size_by
-from Rattle.fast.crate.proofs.Request.Scaling use halved, low_first, product_is
+from Rattle.fast.crate.proofs.Request.Scaling use halved, low_first, low_most, product_is
 from Rattle.fast.crate.proofs.Twice use same
 from Rattle.fast.specs.Lemmas.Floats use both, eta, off, plain, sizes, times, triangle
 from Rattle.fast.specs.Steps use Large, left-of, Settled, Settling
 from Rattle.pairs.specs use exact, IsFinite, Normal, Pair, part, power, Within
-from Rattle.position_jerk_general.specs.Lemmas.Radical use which
+from Rattle.fast.specs.Lemmas.LeastTime.Radical use which
 from Rattle.ramps.specs use size
 use RattleFloats.Ieee as F
-from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Ieee use binary64, Float, fits, with_sign
+from RattleFloats.Proofs.FloatOps use abs_val
 from RattleFloats.Proofs.ErrorFree use Good, Good-neg
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use fl, val
 from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from RattleGenerated.Prelude use Option, Some
-from reals.Rational.Rat use abs, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, computes, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
-from std.Bool use Bool, cond, false, false≢true, true
+from std.Bool use Bool, cond, false, false≢true, true, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -131,10 +133,26 @@ one_check-settled-returns-then-low-low-clause-settled k A =
     let gap : exact k.two_sum.result - left-of (exact k.args.u) (val k.args.a) (exact k.args.q) ≡ m - val qh * 1 // 2 = lin (r_is & left & q_is) (reify atom) unfold follows in tt in
     ((R_, lin (same (exact k.two_sum.result - left-of (exact k.args.u) (val k.args.a) (exact k.args.q)) & ap abs gap & near
         & same (exact k.args.u) & same (exact k.args.q) & sizes (exact k.args.u) & sizes (exact k.args.q)) (reify atom) unfold follows in tt),
-      λ _. (ap (λ p. val p.1) k.fields_of-q.is ∙ q0, λ large.
+      λ _. (inl (ap (λ p. val p.1) k.fields_of-q.is ∙ q0), λ large.
         let (_, sized) = subst Large k.fields_of-q.is large in
         let sort : (val qh ≡ 𝟘) ⊎ (part 900 ≤ abs (val qh)) = elim sized [ inl z ↦ inl z | inr z ↦ inr (lin (z & same (val qh)) (reify atom) unfold follows in tt) ] in
         lin (gap & whole sort) (reify atom) unfold follows in tt))
+
+-- What the test of the low half says of both.
+least_is : part 200 ≤ val (bits 3706462493325918208)
+least_is = unfold val computes in tt
+
+whole_half : (q : Pair) (h l m : Float) → m ≡ with_sign false l → q ≡ (h, l) → Within 440 q → T (fits binary64 h) → T (fits binary64 l)
+    → (F.eq l (bits 0)) || (F.le (bits 3706462493325918208) m) ≡ true → (val q.1 ≡ 𝟘) ⊎ Large q
+whole_half q h l m abs_is is within hf lf ok = elim (or_true _ _ ok) [
+    | inl zero ↦ inl (ap (λ p. val p.1) is ∙ (none l zero).1)
+    | inr large ↦
+        let (N_, _) = good_pair 440 is within in
+        let (A_, size_is) = abs_val l N_.1 in
+        let low : part 200 ≤ abs (val l) = lin (least_is & most (bits 3706462493325918208) (with_sign false l) tt A_ (subst (λ z. F.le (bits 3706462493325918208) z ≡ true) abs_is large) & size_is) (reify atom) unfold follows in tt in
+        let high = low_most h l (N_.0, hf) (N_.1, lf) N_.2 in
+        inr (subst Large (sym is) (inr (lin (low & same (val l)) (reify atom) unfold follows in tt), inr (lin (low & high & sizes (val h) & same (val h)) (reify atom) unfold follows in tt)))
+  ]
 
 pub one_check-settled-returns-clause-settled {𝓁} : one_check-settled-returns-clause-settled-goal {𝓁}
 one_check-settled-returns-clause-settled k A =
@@ -160,8 +178,7 @@ one_check-settled-returns-clause-settled k A =
         & same u & same q & sizes u & sizes q) (reify atom) unfold follows in tt),
       λ sure.
         let (_, low, whole) = k.add-sum.ensures.sure sure in
-        let q0 = (none k.fields_of-q.low low).1 in
-        (ap (λ p. val p.1) k.fields_of-q.is ∙ q0, λ large.
+        (whole_half k.args.q k.fields_of-q.high k.fields_of-q.low k.abs.result k.abs.ensures.value k.fields_of-q.is k.requires.1 k.ranges-fields_of-q.q-high.0 k.ranges-fields_of-q.q-low.0 (sym k.whole.is ∙ low), λ large.
           lin (whole & k.scale.ensures.near.1 large & half_ & left) (reify atom) unfold follows in tt))
 
 -- ---- Within the limit
@@ -195,10 +212,10 @@ settled_near u a q speed r (_, _, _, A, u_sort, q0, low, most, q_sort) it =
         (lin (near & same (exact r.0 - X) & same (exact u) & same (exact q)) (reify atom) unfold follows in tt)
         (which_left (exact u) (val a) (exact q)) q0 (lin (most & same (exact u)) (reify atom) unfold follows in tt) low,
       λ ok.
-        let (q1, whole) = flag ok in
+        let (sort, whole) = flag ok in
+        whole (elim sort [ inr large ↦ large | inl q1 ↦
         let q_high : exact q ≡ val q.0 = lin q1 (reify atom) unfold follows in tt in
-        let ql : Large q = elim q_sort [ inl it ↦ it | inr it ↦ (q1, inr (lin (it & q_high & same (val q.0) & sizes (val q.0)) (reify atom) unfold follows in tt)) ] in
-        whole ql)
+          elim q_sort [ inl it ↦ it | inr it ↦ (inl q1, inr (lin (it & q_high & same (val q.0) & sizes (val q.0)) (reify atom) unfold follows in tt)) ] ]))
 
 pub one_check-within-returns-clause-within {𝓁} : one_check-within-returns-clause-within-goal {𝓁}
 one_check-within-returns-clause-within k ok = elim k.match-reaches.branch [

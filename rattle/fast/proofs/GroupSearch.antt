@@ -1,0 +1,340 @@
+-- What the parts of the search for the shortest time may take for granted.
+from RattleGenerated.Prelude use Bool, ThisTarget, ◌^◌, ◌||◌
+mod GroupSearch ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use group_near-along-take-requires-goal, group_near-along-corners-requires-goal, group_near-soonest-corners-requires-goal, group_near-along-spanned-requires-goal, group_near-along-own-requires-goal, group_near-firsts-over-requires-goal, group_near-gone-never-requires-goal, group_near-gone-spanned-requires-goal, group_near-some-spanned-span-requires-goal, group_near-some-waved-requires-goal, group_near-some-or_else-requires-mixed_closely-requires-goal, group_near-corners-near_to-t-requires-goal, group_near-corners-closer-root-requires-goal, group_near-corners-exact-requires-goal, group_near-corners-least-requires-goal, group_near-corners-sharp-v-requires-goal, group_near-corners-take-requires-goal, group_near-ended-run-end-requires-goal, group_near-firsts-all-2-requires-goal, group_near-firsts-all-3-requires-goal, group_near-firsts-all-requires-goal, group_near-firsts-balanced-requires-goal, group_near-firsts-closer-root-requires-goal, group_near-firsts-corners-requires-goal, group_near-firsts-exact-e-requires-goal, group_near-firsts-gained_at-2-requires-goal, group_near-firsts-gained_at-requires-goal, group_near-firsts-gained_at-up-requires-goal, group_near-firsts-going-requires-goal, group_near-firsts-going-then-up-down-requires-goal, group_near-firsts-least-time-requires-goal, group_near-firsts-least-time-then-is_none-requires-goal, group_near-firsts-look-requires-goal, group_near-firsts-look-then-up-down-requires-goal, group_near-firsts-minus-requires-goal, group_near-firsts-sharp-v-requires-goal, group_near-firsts-take-requires-goal, group_near-firsts-take-then-tie-requires-goal, group_near-impl-Comes-for-Near-lands_first-or_else-requires-waved-requires-goal, group_near-impl-Comes-for-Near-lands_first-or_else-2-requires-mixed_closely-requires-goal, group_near-impl-Comes-for-Near-lands_first-own-requires-goal, group_near-impl-Comes-for-Near-never-never-requires-goal, group_near-mixed_closely-near_to-near-requires-goal, group_near-mixed_closely-around-requires-goal, group_near-mixed_closely-ended-high-requires-goal, group_near-mixed_closely-ended-low-requires-goal, group_near-mixed_closely-lasting-2-requires-goal, group_near-mixed_closely-lasting-requires-goal, group_near-mixed_closely-room-most-requires-goal, group_near-mixed_closely-strays_alone-requires-goal, group_near-mixed_closely-two_prod-requires-goal, group_near-mixed_closely-whole-t-requires-goal, group_near-own-strays_alone-requires-goal, group_near-unreached-near_to-requires-goal, group_near-unreached-around-requires-goal, group_near-unreached-whole-requires-goal, group_near-waved-around-long-requires-goal, group_near-waved-run-2-requires-goal, group_near-waved-run-requires-goal, group_near-waved-two_prod-all-requires-goal, group_near-waved-whole-requires-goal
+from Rattle.fast.crate.proofs.GroupVacant use sooner
+from Rattle.fast.crate.proofs.Reads use at_least
+from Rattle.fast.crate.proofs.NearArc use more_room
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, finite_low, sizes
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.GroupSteps use Paced-at
+from Rattle.fast.types use level-Row, level-Sums, level-View
+from Rattle.fast.specs.Near use Moment
+from Rattle.fast.specs.One use Held, Holds, Seen, Sees, Sound
+from Rattle.pairs.specs use HasProduct, Upto, power
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from reals.Dedekind.Real use ℝ_field
+from reals.Rational.Rat use computes, neg, ℚ, ◌-◌, ◌//◌, ◌≤◌, 𝟘
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm
+from std.Bool use false, false≢true, not, true
+from RattleTriples.Tests use T as Truth
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌
+from Rattle.fast.crate.proofs.GroupLeaves use minus_is
+from Rattle.fast.crate.proofs.GroupNeeded use counted, exactly_lasts
+from Rattle.fast.crate.proofs.GroupOwn use short_fits
+from Rattle.fast.crate.proofs.GroupRun use fits_of
+from Rattle.fast.crate.proofs.GroupStrays use neg_size, paced_around
+from Rattle.fast.specs.GroupRow use Fitting, Moderate
+from Rattle.fast.crate.proofs.GroupAll use paced_at
+from Rattle.fast.crate.proofs.GroupJoint use paced
+from Rattle.fast.crate.proofs.GroupOwnRun use all_in
+use RattleFloats.Ieee as F
+
+-- ---- What the parts of the search may take for granted
+
+seen : (s : level-Sums) (v : level-View) → Held s → ((o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v) → Seen s v
+seen s v (o, q, sound, holds) sees = (o, q, sound, holds, sees o q sound holds)
+
+held : (s : level-Sums) (time span : Float) → Paced-at s time span → Held s
+held s time span (o, q, sound, holds, _, _, _) = (o, q, sound, holds)
+
+has_product : (s : level-Sums) (time span : Float) → Paced-at s time span → HasProduct time s.jerk
+has_product s time span (o, q, sound, holds, is-time, fair, _) =
+    let counts = counted o q s time sound holds is-time fair in
+    (counts.2.0, counts.2.1, (lin (counts.1) (reify atom) unfold follows in tt))
+
+-- The accelerations at the ends, as they are and seen in the other direction.
+ends_in : (s : level-Sums) → Held s → Truth (F.fits binary64 s.a0) → Truth (F.fits binary64 s.af)
+    → (Upto 30 s.a0 × Upto 30 s.af) × (Upto 30 (F.neg s.a0) × Upto 30 (F.neg s.af)) × (val s.cap ≤ power 30)
+ends_in s (o, q, sound, holds) A F' =
+    let fits = fits_of o q s sound holds in
+    let (NB, b) = minus_is s.a0 fits.a0.0 A in
+    let (NF, f) = minus_is s.af fits.af.0 F' in
+    ((fits.a0, fits.af), ((NB, (lin (neg_size _ _ b & fits.a0.1) (reify atom) unfold follows in tt)), (NF, (lin (neg_size _ _ f & fits.af.1) (reify atom) unfold follows in tt))), (lin (holds.8.1 & sound.1.1) (reify atom) unfold follows in tt))
+
+moderate : (r : level-Row) (b f cap : Float) → Upto 30 b → Upto 30 f → val cap ≤ power 30 → Fitting r b f cap → Moderate r
+moderate r b f cap B_ F' C fit =
+    let (p, z) = short_fits r b f cap B_.1 F'.1 C fit in
+    (fit.0, (lin (p) (reify atom) unfold follows in tt), (lin (z) (reify atom) unfold follows in tt))
+
+pub group_near-ended-run-end-requires {𝓁} : group_near-ended-run-end-requires-goal {𝓁}
+group_near-ended-run-end-requires k =
+    let S = k.args.s.now in
+    let (up, down, C) = ends_in S k.requires.0 k.ranges.s-a0.0 k.ranges.s-af.0 in
+    let fit = k.fitting.ensures.fitting k.if-not-fitting.is in
+    let (B_, F') : Upto 30 k.if-down.value-field-0 × Upto 30 k.if-down.value-field-1 = elim k.if-down.branch [
+      | inl way ↦ (subst (Upto 30) (sym way.value-field-0-is) down.0, subst (Upto 30) (sym way.value-field-1-is) down.1)
+      | inr way ↦ (subst (Upto 30) (sym way.value-field-0-is) up.0, subst (Upto 30) (sym way.value-field-1-is) up.1) ] in
+    (k.requires.0, moderate k.corrected-row.result _ _ S.cap B_ F' C fit, k.requires.2)
+
+pub group_near-mixed_closely-whole-t-requires {𝓁} : group_near-mixed_closely-whole-t-requires-goal {𝓁}
+group_near-mixed_closely-whole-t-requires k =
+    held k.args.s.now k.args.time k.args.span k.requires
+
+pub group_near-mixed_closely-near_to-near-requires {𝓁} : group_near-mixed_closely-near_to-near-requires-goal {𝓁}
+group_near-mixed_closely-near_to-near-requires k =
+    held k.args.s.now k.args.time k.args.span k.requires
+
+pub group_near-mixed_closely-two_prod-requires {𝓁} : group_near-mixed_closely-two_prod-requires-goal {𝓁}
+group_near-mixed_closely-two_prod-requires k =
+    has_product k.args.s.now k.args.time k.args.span k.requires
+
+pub group_near-mixed_closely-around-requires {𝓁} : group_near-mixed_closely-around-requires-goal {𝓁}
+group_near-mixed_closely-around-requires k =
+    paced_around k.args.s.now k.args.span (paced k.args.s.now k.args.time k.args.span k.requires)
+
+pub group_near-mixed_closely-lasting-requires {𝓁} : group_near-mixed_closely-lasting-requires-goal {𝓁}
+group_near-mixed_closely-lasting-requires k =
+    let (o, q, sound, holds, is-time, fair, _) = k.requires in
+    let (up, down, _) = ends_in k.args.s.now (o, q, sound, holds) k.ranges.s-a0.0 k.ranges.s-af.0 in
+    (counted o q k.args.s.now k.args.time sound holds is-time fair,
+     more_room 30 100 (lin (tt) (reify atom) unfold follows in tt) up.0, more_room 30 100 (lin (tt) (reify atom) unfold follows in tt) up.1)
+
+pub group_near-mixed_closely-lasting-2-requires {𝓁} : group_near-mixed_closely-lasting-2-requires-goal {𝓁}
+group_near-mixed_closely-lasting-2-requires k =
+    let (o, q, sound, holds, is-time, fair, _) = k.requires in
+    let (up, down, _) = ends_in k.args.s.now (o, q, sound, holds) k.ranges.s-a0.0 k.ranges.s-af.0 in
+    (counted o q k.args.s.now k.args.time sound holds is-time fair,
+     more_room 30 100 (lin (tt) (reify atom) unfold follows in tt) down.0, more_room 30 100 (lin (tt) (reify atom) unfold follows in tt) down.1)
+
+pub group_near-mixed_closely-room-most-requires {𝓁} : group_near-mixed_closely-room-most-requires-goal {𝓁}
+group_near-mixed_closely-room-most-requires k =
+    let (o, q, sound, holds, is-time, fair, _) = k.requires in
+    (k.args.time, k.requires, exactly_lasts o q k.args.s.now k.args.time k.two_prod.result sound holds is-time fair k.two_prod.ensures.product,
+     (tt, unfold val computes in tt, unfold val computes in tt, inl (≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt))))
+
+pub group_near-mixed_closely-ended-high-requires {𝓁} : group_near-mixed_closely-ended-high-requires-goal {𝓁}
+group_near-mixed_closely-ended-high-requires k =
+    ((held k.args.s.now k.args.time k.args.span k.requires), k.near_to-near.ensures.held _ k.in-Some-near_to.is, all_in k.args.s.now k.args.time k.args.span k.two_prod.result k.requires k.two_prod.ensures.product)
+
+pub group_near-mixed_closely-ended-low-requires {𝓁} : group_near-mixed_closely-ended-low-requires-goal {𝓁}
+group_near-mixed_closely-ended-low-requires k =
+    ((held k.args.s.now k.args.time k.args.span k.requires), k.near_to-near.ensures.held _ k.in-Some-near_to.is, all_in k.args.s.now k.args.time k.args.span k.two_prod.result k.requires k.two_prod.ensures.product)
+
+pub group_near-mixed_closely-strays_alone-requires {𝓁} : group_near-mixed_closely-strays_alone-requires-goal {𝓁}
+group_near-mixed_closely-strays_alone-requires k =
+    (seen k.args.s.now k.view.result (held k.args.s.now k.args.time k.args.span k.requires) (λ o q sound holds. (k.view.ensures.sees o q sound holds).0), k.requires)
+
+pub group_near-waved-two_prod-all-requires {𝓁} : group_near-waved-two_prod-all-requires-goal {𝓁}
+group_near-waved-two_prod-all-requires k =
+    has_product k.args.s.now k.args.time k.args.span k.requires
+
+pub group_near-waved-around-long-requires {𝓁} : group_near-waved-around-long-requires-goal {𝓁}
+group_near-waved-around-long-requires k =
+    paced_around k.args.s.now k.args.span (paced k.args.s.now k.args.time k.args.span k.requires)
+
+pub group_near-waved-whole-requires {𝓁} : group_near-waved-whole-requires-goal {𝓁}
+group_near-waved-whole-requires k =
+    held k.args.s.now k.args.time k.args.span k.requires
+
+pub group_near-waved-run-requires {𝓁} : group_near-waved-run-requires-goal {𝓁}
+group_near-waved-run-requires k =
+    let S = k.args.s.now in
+    let (up, down, C) = ends_in S (held k.args.s.now k.args.time k.args.span k.requires) k.ranges.s-a0.0 k.ranges.s-af.0 in
+    let fit = k.fitting.ensures.fitting (and_true _ _ k.if-not-fitting-fitting.is).0 in
+    ((held k.args.s.now k.args.time k.args.span k.requires), moderate k.one.result _ _ S.cap up.0 up.1 C fit, all_in k.args.s.now k.args.time k.args.span k.two_prod-all.result k.requires k.two_prod-all.ensures.product)
+
+pub group_near-waved-run-2-requires {𝓁} : group_near-waved-run-2-requires-goal {𝓁}
+group_near-waved-run-2-requires k =
+    let S = k.args.s.now in
+    let (up, down, C) = ends_in S (held k.args.s.now k.args.time k.args.span k.requires) k.ranges.s-a0.0 k.ranges.s-af.0 in
+    let fit = k.fitting-2.ensures.fitting (and_true _ _ k.if-not-fitting-fitting.is).1 in
+    ((held k.args.s.now k.args.time k.args.span k.requires), moderate k.one-2.result _ _ S.cap down.0 down.1 C fit, all_in k.args.s.now k.args.time k.args.span k.two_prod-all.result k.requires k.two_prod-all.ensures.product)
+
+pub group_near-corners-near_to-t-requires {𝓁} : group_near-corners-near_to-t-requires-goal {𝓁}
+group_near-corners-near_to-t-requires k =
+    k.requires
+
+pub group_near-corners-sharp-v-requires {𝓁} : group_near-corners-sharp-v-requires-goal {𝓁}
+group_near-corners-sharp-v-requires k =
+    seen k.in-Some-near_to.field-0 k.view.result (k.near_to-t.ensures.held _ k.in-Some-near_to.is) (λ o q sound holds. (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-corners-least-requires {𝓁} : group_near-corners-least-requires-goal {𝓁}
+group_near-corners-least-requires k =
+    seen k.in-Some-near_to.field-0 k.sharp-v.result (k.near_to-t.ensures.held _ k.in-Some-near_to.is) (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-corners-closer-root-requires {𝓁} : group_near-corners-closer-root-requires-goal {𝓁}
+group_near-corners-closer-root-requires k =
+    seen k.in-Some-near_to.field-0 k.sharp-v.result (k.near_to-t.ensures.held _ k.in-Some-near_to.is) (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-corners-exact-requires {𝓁} : group_near-corners-exact-requires-goal {𝓁}
+group_near-corners-exact-requires k =
+    seen k.in-Some-near_to.field-0 k.sharp-v.result (k.near_to-t.ensures.held _ k.in-Some-near_to.is) (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-corners-take-requires {𝓁} : group_near-corners-take-requires-goal {𝓁}
+group_near-corners-take-requires k =
+    seen k.args.s.now k.view-own.result k.requires (λ o q sound holds. (k.view-own.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-sharp-v-requires {𝓁} : group_near-firsts-sharp-v-requires-goal {𝓁}
+group_near-firsts-sharp-v-requires k =
+    seen k.args.s.now k.view.result k.requires (λ o q sound holds. (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-exact-e-requires {𝓁} : group_near-firsts-exact-e-requires-goal {𝓁}
+group_near-firsts-exact-e-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-all-requires {𝓁} : group_near-firsts-all-requires-goal {𝓁}
+group_near-firsts-all-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-take-requires {𝓁} : group_near-firsts-take-requires-goal {𝓁}
+group_near-firsts-take-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-balanced-requires {𝓁} : group_near-firsts-balanced-requires-goal {𝓁}
+group_near-firsts-balanced-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-take-then-tie-requires {𝓁} : group_near-firsts-take-then-tie-requires-goal {𝓁}
+group_near-firsts-take-then-tie-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-all-2-requires {𝓁} : group_near-firsts-all-2-requires-goal {𝓁}
+group_near-firsts-all-2-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-least-time-requires {𝓁} : group_near-firsts-least-time-requires-goal {𝓁}
+group_near-firsts-least-time-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-closer-root-requires {𝓁} : group_near-firsts-closer-root-requires-goal {𝓁}
+group_near-firsts-closer-root-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-least-time-then-is_none-requires {𝓁} : group_near-firsts-least-time-then-is_none-requires-goal {𝓁}
+group_near-firsts-least-time-then-is_none-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-all-3-requires {𝓁} : group_near-firsts-all-3-requires-goal {𝓁}
+group_near-firsts-all-3-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-firsts-corners-requires {𝓁} : group_near-firsts-corners-requires-goal {𝓁}
+group_near-firsts-corners-requires k =
+    k.requires
+
+pub group_near-firsts-gained_at-requires {𝓁} : group_near-firsts-gained_at-requires-goal {𝓁}
+group_near-firsts-gained_at-requires k =
+    k.requires
+
+pub group_near-firsts-gained_at-2-requires {𝓁} : group_near-firsts-gained_at-2-requires-goal {𝓁}
+group_near-firsts-gained_at-2-requires k =
+    k.requires
+
+pub group_near-firsts-gained_at-up-requires {𝓁} : group_near-firsts-gained_at-up-requires-goal {𝓁}
+group_near-firsts-gained_at-up-requires k =
+    k.requires
+
+pub group_near-firsts-going-requires {𝓁} : group_near-firsts-going-requires-goal {𝓁}
+group_near-firsts-going-requires k =
+    k.requires
+
+pub group_near-firsts-going-then-up-down-requires {𝓁} : group_near-firsts-going-then-up-down-requires-goal {𝓁}
+group_near-firsts-going-then-up-down-requires k =
+    k.requires
+
+pub group_near-firsts-minus-requires {𝓁} : group_near-firsts-minus-requires-goal {𝓁}
+group_near-firsts-minus-requires k =
+    let ((a, b), _, _) = ends_in k.args.s.now k.requires k.ranges.s-a0.0 k.ranges.s-af.0 in
+    (more_room 30 1000 (lin (tt) (reify atom) unfold follows in tt) a, more_room 30 1000 (lin (tt) (reify atom) unfold follows in tt) b)
+
+-- A time from a ramp up to 10^13.
+short_time : (ramp t : Float) → IsFinite ramp → 𝟘 ≤ val ramp → F.le ramp t ≡ true → F.lt t (bits 4801453603149578240) ≡ true → Moment t
+short_time ramp t R_ r0 low high =
+    let T_ = finite_low ramp (bits 4801453603149578240) t R_ tt low high in
+    let most : val (bits 4801453603149578240) ≤ (2 ^ 50) // 1 = unfold val computes in tt in
+    (T_, (lin (r0 & at_least R_ T_ low) (reify atom) unfold follows in tt), (lin (sooner t (bits 4801453603149578240) T_ tt high & most) (reify atom) unfold follows in tt))
+
+pub group_near-firsts-look-requires {𝓁} : group_near-firsts-look-requires-goal {𝓁}
+group_near-firsts-look-requires k =
+    let (R_, r_is) = k.size-ramp.ensures.number in
+    let (first, _) = and_true _ _ k.if-up-down.is in
+    let (low, high) = and_true _ _ (and_true _ _ first).0 in
+    (k.going.ensures.sizes, short_time _ _ R_ (lin (r_is & sizes (val k.minus.result)) (reify atom) unfold follows in tt) low high)
+
+pub group_near-firsts-look-then-up-down-requires {𝓁} : group_near-firsts-look-then-up-down-requires-goal {𝓁}
+group_near-firsts-look-then-up-down-requires k =
+    let (R_, r_is) = k.size-ramp.ensures.number in
+    let (first, high) = and_true _ _ k.if-up-down.is in
+    (k.going-then-up-down.ensures.sizes, short_time _ _ R_ (lin (r_is & sizes (val k.minus.result)) (reify atom) unfold follows in tt) (and_true _ _ first).1 high)
+
+pub group_near-unreached-around-requires {𝓁} : group_near-unreached-around-requires-goal {𝓁}
+group_near-unreached-around-requires k =
+    let ((a, b), _, _) = ends_in k.args.s.now k.requires.0 k.ranges.s-a0.0 k.ranges.s-af.0 in
+    (k.requires.1, more_room 30 210 (lin (tt) (reify atom) unfold follows in tt) a, more_room 30 210 (lin (tt) (reify atom) unfold follows in tt) b)
+
+pub group_near-unreached-near_to-requires {𝓁} : group_near-unreached-near_to-requires-goal {𝓁}
+group_near-unreached-near_to-requires k =
+    k.requires.0
+
+pub group_near-unreached-whole-requires {𝓁} : group_near-unreached-whole-requires-goal {𝓁}
+group_near-unreached-whole-requires k =
+    k.near_to.ensures.held _ k.in-Some.is
+
+pub group_near-own-strays_alone-requires {𝓁} : group_near-own-strays_alone-requires-goal {𝓁}
+group_near-own-strays_alone-requires k =
+    (seen k.args.s.now k.view-v.result (held k.args.s.now k.args.time k.args.span k.requires) (λ o q sound holds. (k.view-v.ensures.sees o q sound holds).0), k.requires)
+
+fair_of : (a b : Bool) → a || not b ≡ false → b ≡ true
+fair_of false true _ = refl
+fair_of false false is = absurd (false≢true (sym is))
+fair_of true _ is = absurd (false≢true (sym is))
+
+pub group_near-impl-Comes-for-Near-lands_first-own-requires {𝓁} : group_near-impl-Comes-for-Near-lands_first-own-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-lands_first-own-requires k =
+    paced_at k.args.self.now.s k.args.time k.spanned-span.result k.requires.0 (k.fair.ensures.time (fair_of _ _ k.if-time-fair.is)) k.spanned-span.ensures.spans
+
+pub group_near-impl-Comes-for-Near-lands_first-or_else-2-requires-mixed_closely-requires {𝓁} : group_near-impl-Comes-for-Near-lands_first-or_else-2-requires-mixed_closely-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-lands_first-or_else-2-requires-mixed_closely-requires k _ =
+    record { lower = λ _. paced_at k.args.self.now.s k.args.time k.spanned-span.result k.requires.0 (k.fair.ensures.time (fair_of _ _ k.if-time-fair.is)) k.spanned-span.ensures.spans }
+
+pub group_near-impl-Comes-for-Near-lands_first-or_else-requires-waved-requires {𝓁} : group_near-impl-Comes-for-Near-lands_first-or_else-requires-waved-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-lands_first-or_else-requires-waved-requires k _ =
+    record { lower = λ _. paced_at k.args.self.now.s k.args.time k.spanned-span.result k.requires.0 (k.fair.ensures.time (fair_of _ _ k.if-time-fair.is)) k.spanned-span.ensures.spans }
+
+pub group_near-impl-Comes-for-Near-never-never-requires {𝓁} : group_near-impl-Comes-for-Near-never-never-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-never-never-requires k =
+    let S = k.args.self.now.s in
+    (k.requires.0, (paced_around S k.spanned.result (paced S k.args.time k.spanned.result
+      (paced_at S k.args.time k.spanned.result k.requires.0 (k.fair.ensures.time k.if-not-fair.is) k.spanned.ensures.spans))).0)
+
+pub group_near-along-take-requires {𝓁} : group_near-along-take-requires-goal {𝓁}
+group_near-along-take-requires k =
+    seen k.args.s.now k.view.result k.requires (λ o q sound holds. (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-along-corners-requires {𝓁} : group_near-along-corners-requires-goal {𝓁}
+group_near-along-corners-requires k = k.requires
+
+pub group_near-soonest-corners-requires {𝓁} : group_near-soonest-corners-requires-goal {𝓁}
+group_near-soonest-corners-requires k = k.requires
+
+pub group_near-along-spanned-requires {𝓁} : group_near-along-spanned-requires-goal {𝓁}
+group_near-along-spanned-requires k = (k.requires, (k.fair.ensures.time k.if-not-fair.is).0)
+
+pub group_near-along-own-requires {𝓁} : group_near-along-own-requires-goal {𝓁}
+group_near-along-own-requires k = paced_at k.args.s.now k.args.time k.spanned.result k.requires (k.fair.ensures.time k.if-not-fair.is) k.spanned.ensures.spans
+
+pub group_near-firsts-over-requires {𝓁} : group_near-firsts-over-requires-goal {𝓁}
+group_near-firsts-over-requires k =
+    seen k.args.s.now k.sharp-v.result k.requires (λ o q sound holds. k.sharp-v.ensures.sees o q sound holds (k.view.ensures.sees o q sound holds).0)
+
+pub group_near-gone-never-requires {𝓁} : group_near-gone-never-requires-goal {𝓁}
+group_near-gone-never-requires k =
+    let S = k.args.s.now in
+    (k.requires, (paced_around S k.spanned.result (paced S k.args.time k.spanned.result (paced_at k.args.s.now k.args.time k.spanned.result k.requires (k.fair.ensures.time k.if-fair.is) k.spanned.ensures.spans))).0)
+
+pub group_near-gone-spanned-requires {𝓁} : group_near-gone-spanned-requires-goal {𝓁}
+group_near-gone-spanned-requires k = (k.requires, (k.fair.ensures.time k.if-fair.is).0)
+
+pub group_near-some-spanned-span-requires {𝓁} : group_near-some-spanned-span-requires-goal {𝓁}
+group_near-some-spanned-span-requires k = (k.requires, (k.fair.ensures.time k.if-not-fair.is).0)
+
+pub group_near-some-waved-requires {𝓁} : group_near-some-waved-requires-goal {𝓁}
+group_near-some-waved-requires k = paced_at k.args.s.now k.args.time k.spanned-span.result k.requires (k.fair.ensures.time k.if-not-fair.is) k.spanned-span.ensures.spans
+
+pub group_near-some-or_else-requires-mixed_closely-requires {𝓁} : group_near-some-or_else-requires-mixed_closely-requires-goal {𝓁}
+group_near-some-or_else-requires-mixed_closely-requires k _ = record { lower = λ _. paced_at k.args.s.now k.args.time k.spanned-span.result k.requires (k.fair.ensures.time k.if-not-fair.is) k.spanned-span.ensures.spans }

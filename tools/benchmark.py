@@ -1,6 +1,6 @@
 """Speed benchmark and all figure generation for the documentation.
 
-Benchmark modes (see docs/performance.md and tools/bench_job.sh):
+Benchmark modes (see docs/performance.md):
     python tools/benchmark.py --native --ruckig ... --bin-dir ... --json FILE --plot FILE
     python tools/benchmark.py --ruckig build/ruckig-harness --bin-dir build -n 2000
 
@@ -926,7 +926,7 @@ def cycle_speed_main():
 
 
 def ruckig_main():
-    """Median and 99th-percentile duration error of both, from docs/data/ruckig-range.json (tools/ruckig_range.sh)."""
+    """Median and 99th-percentile duration error of both, from docs/data/ruckig-range.json."""
     results = json.loads((ROOT / "docs" / "data" / "ruckig-range.json").read_text())["results"]
     rows = [(PROGRAMS[p][0], results[p]["wide"]["groups"]["fastest"]) for p in PROGRAMS]
     for name, theme in THEMES.items():

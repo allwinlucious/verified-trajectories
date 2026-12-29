@@ -1,19 +1,19 @@
 -- A planned motion aims at the target it was planned for.
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌≡◌
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, cond, false, true, ℕ, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.types use
-    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, sample-Trajectory
-use Rattle.unlimited.specs as U
-from Rattle.unlimited.types use
-    plan-Answer, plan-Error, Still, Steady, Moving as Phased, InvalidInput as UBad, LimitRange as URange, NoMotion as UNone, Unbounded as UEndless,
-    TrajectoryDuration as ULong, WithoutJerk as UJerkless
-from Rattle.motion.specs use extended, Bent, OpenedAt, Planned, PlannedAt, PlannedFor, Slid, Slides, Turning, infinity, velocity_row
+    input-Control, Position, Velocity, input-Error, input-Input, sample-Trajectory
+from Rattle.motion.specs use frozen, velocity_row
 from Rattle.motion.specs.Lemmas.Facts use which
-from Rattle.motion.specs.Raise use Planned as Any, Planned-even, lifted
+from Rattle.motion.specs.Answer use Found-at, Planned, Planned-even, Searched, ramping, special, without
+from Rattle.motion.specs.Seen use Plainly, Ramp-words, Smooth
+from Rattle.motion.specs.Special use Held, Leapt, Opened, Ramped, ends-at, rows, steady-on
+from Rattle.motion.specs.Rules use unlimited
 from Rattle.motion.specs.Replan use aims, aims-at
-from Rattle.motion.specs.Sides use Sided, Sided-at, sided
+from Rattle.motion.specs.Sides use Sided, sided
 from std.Logic use inl, inr
-from std.Path use refl, subst
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 turning : (i : input-Input) (tr : sample-Trajectory) (r : ℕ) → velocity_row r ≡ true → tr.row ≡ r
     → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a → aims-at Velocity i tr ≡ true
@@ -23,82 +23,62 @@ moving : (i : input-Input) (tr : sample-Trajectory) (r : ℕ) → velocity_row r
     → tr.pf ≡ to_bits i.target.p → tr.vf ≡ to_bits i.target.v → tr.af ≡ to_bits i.target.a → aims-at Position i tr ≡ true
 moving i tr r turn row pf vf af = rw (row, turn, pf, vf, af) grind_qf
 
-planned-aims : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory)
-    → PlannedAt c free i (Ok tr) → aims-at c i tr ≡ true
-planned-aims Velocity true i tr h = let g = h.1.4 in turning i tr 0 refl g.0 g.6 g.7
-planned-aims Velocity false i tr (inl h) = let g = h.1.2.5 in turning i tr 1 refl g.0 g.6 g.7
-planned-aims Velocity false i tr (inr h) = let g = h.2.5 in turning i tr 6 refl g.0 g.6 g.7
-planned-aims Position true i tr (inl h) = let g = h.2.7 in moving i tr 2 refl g.0 g.5 g.6 g.7
-planned-aims Position true i tr (inr h) = let g = h.4.5 in moving i tr 5 refl g.0 g.5 g.6 g.7
-planned-aims Position false i tr (inl h) = let g = h.1.3.7 in moving i tr 3 refl g.0 g.5 g.6 g.7
-planned-aims Position false i tr (inr h) = elim h.6.6 [
-    | inl g ↦ moving i tr 4 refl g.1.0 g.1.5 g.1.6 g.1.7
-    | inr g ↦ moving i tr 4 refl g.1.0 g.1.5 g.1.6 g.1.7
-  ]
+smooth-aims : (i : input-Input) (tr : sample-Trajectory) → Smooth i tr → aims-at Position i tr ≡ true
+smooth-aims i tr (_, _, _, _, _, _, _, _, _, _, words) = let g = words.10 in moving i tr 3 refl g.0 g.5 g.6 g.7
 
-slid-aims : (i : input-Input) (tr : sample-Trajectory) (ans : Result (plan-Answer U.Phases) plan-Error) → Slid i ans (Ok tr)
-    → aims-at Position i tr ≡ true
-slid-aims i tr (Ok Still) g = moving i tr 2 refl g.0 g.5 g.6 g.7
-slid-aims i tr (Ok (Steady T)) g = moving i tr 2 refl g.0 g.5 g.6 g.7
-slid-aims i tr (Ok (Phased ((r, h, s, down), m))) g = moving i tr 2 refl g.0 g.5 g.6 g.7
-slid-aims i tr (Err e) g = absurd g
-
-turned-aims : (i : input-Input) (tr : sample-Trajectory) (ans : Result (plan-Answer U.Phases) plan-Error) → Turning i ans (Ok tr)
-    → aims-at Velocity i tr ≡ true
-turned-aims i tr (Ok Still) g = turning i tr 1 refl g.0 g.6 g.7
-turned-aims i tr (Ok (Steady T)) g = turning i tr 1 refl g.0 g.6 g.7
-turned-aims i tr (Ok (Phased ((r, h, s, down), m))) g = turning i tr 1 refl g.0 g.6 g.7
-turned-aims i tr (Err e) g = absurd g
-
-bent-aims : (i : input-Input) (tr : sample-Trajectory) (ans : Result (plan-Answer U.Rows) plan-Error) → Bent i ans (Ok tr)
-    → aims-at Position i tr ≡ true
-bent-aims i tr (Ok Still) g = moving i tr 4 refl g.0 g.5 g.6 g.7
-bent-aims i tr (Ok (Steady T)) g = moving i tr 4 refl g.0 g.5 g.6 g.7
-bent-aims i tr (Ok (Phased (down, (p, z, h, k, c), v', a'))) g = moving i tr 3 refl g.0 g.5 g.6 g.7
-bent-aims i tr (Err e) g = absurd g
-
-slides-aims : (i : input-Input) (tr : sample-Trajectory) (speed : ℕ) (ans : Result (plan-Answer U.Phases) plan-Error) → Slides i speed ans (Ok tr)
-    → aims-at Position i tr ≡ true
-slides-aims i tr speed (Ok ans) g = slid-aims i tr (Ok ans) g.lower
-slides-aims i tr speed (Err UEndless) g = let h = g.1.3 in moving i tr 2 refl h.0 h.5 h.6 h.7
-slides-aims i tr speed (Err UBad) g = absurd g.lower
-slides-aims i tr speed (Err URange) g = absurd g.lower
-slides-aims i tr speed (Err UNone) g = absurd g.lower
-slides-aims i tr speed (Err ULong) g = absurd g.lower
-slides-aims i tr speed (Err UJerkless) g = absurd g.lower
-
-opened-aims : (c : input-Control) (free : Bool) (i : input-Input) (tr : sample-Trajectory) → OpenedAt c free i (Ok tr)
-    → aims-at c i tr ≡ true
-opened-aims Velocity true i tr h = let g = h.lower.2 in turning i tr 0 refl g.0 g.6 g.7
-opened-aims Velocity false i tr h = turned-aims i tr h.1.2.0 h.1.2.2
-opened-aims Position true i tr h = slides-aims i tr h.0 h.2.0 h.2.2
-opened-aims Position false i tr h = bent-aims i tr h.2.2.0 h.2.2.2
-
-sided-aims : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) → Sided-at c i (Ok tr) → aims-at c i tr ≡ true
-sided-aims Position i tr h = let g = h.2.2.7 in moving i tr 3 refl g.0 g.5 g.6 g.7
-sided-aims Velocity i tr h = let g = h.1.5 in turning i tr 1 refl g.0 g.6 g.7
-
--- The motion that `plan` answers aims at the target, for any limits.
-pub answer-aims : (i : input-Input) (tr : sample-Trajectory) → Planned i (Ok tr) → aims-at i.control i tr ≡ true
-answer-aims i tr h = elim (which (extended i)) [
-    | inl e ↦ elim (subst (λ b. PlannedFor b i (Ok tr)) e h) [
-        | inl out ↦ absurd (ok-not tr InvalidInput out.lower.1)
-        | inr (inl start) ↦ absurd (ok-not tr InvalidInput start.lower.2)
-        | inr (inr (_, answer)) ↦ opened-aims i.control (eqb (to_bits i.limits.j_max) infinity) i tr answer
-      ]
-    | inr e ↦ planned-aims i.control (eqb (to_bits i.limits.j_max) infinity) i tr (subst (λ b. PlannedFor b i (Ok tr)) e h)
-  ]
+plainly-aims : (i : input-Input) (tr : sample-Trajectory) → Plainly i tr → aims i tr ≡ true
+plainly-aims i tr (_, _, _, _, _, _, _, _, _, _, down, _, _, _, _, _, _, _, _, words) = go i.control words.8
   where
-    ok-not : (x : sample-Trajectory) (e : input-Error) → Ok x ≡ Err e → ⊥
-    ok-not x e same = subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) same tt
+    go : (c : input-Control) → Ramp-words c i words.3 words.0 words.1 words.2 tr down → aims-at c i tr ≡ true
+    go Position g = moving i tr 2 refl g.0 g.5 g.6 g.7
+    go Velocity g = turning i tr 1 refl g.0 g.6 g.7
 
-even-aims : (i : input-Input) (tr : sample-Trajectory) → Planned-even i (Ok tr) → aims i tr ≡ true
-even-aims i tr (inl kept) = answer-aims i tr kept.0
-even-aims i tr (inr h) = answer-aims (lifted h.1.2.0 i) tr h.1.2.3
+steady-aims : (i : input-Input) (tr : sample-Trajectory) (v w : ℕ) → tr ≡ steady-on i v w → aims i tr ≡ true
+steady-aims i tr v w e = go i.control (unlimited i) refl refl
+  where
+    go : (c : input-Control) (free : Bool) → i.control ≡ c → unlimited i ≡ free → aims i tr ≡ true
+    go Position true c f = subst (λ c. aims-at c i tr ≡ true) (sym c)
+        (moving i tr 2 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.pf) e ∙ ap (ends-at i) c) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+    go Position false c f = subst (λ c. aims-at c i tr ≡ true) (sym c)
+        (moving i tr 4 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.pf) e ∙ ap (ends-at i) c) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+    go Velocity true c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 0 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+    go Velocity false c f = subst (λ c. aims-at c i tr ≡ true) (sym c) (turning i tr 1 refl (ap (λ t. t.row) e ∙ (λ n. rows (c n) (f n))) (ap (λ t. t.vf) e) (ap (λ t. t.af) e))
+
+opened-aims : (i : input-Input) (tr : sample-Trajectory) → Opened i (Ok tr) → aims i tr ≡ true
+opened-aims i tr (inl bad) = absurd (subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) bad.1 tt)
+opened-aims i tr (inr (_, h)) = elim (which (frozen i)) [
+    | inl e ↦ let g = subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) e h in steady-aims i tr _ g.3.0 g.3.3
+    | inr e ↦ elim (subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) e h) [
+      | inl g ↦ steady-aims i tr _ 0 g.1
+      | inr g ↦ steady-aims i tr _ g.2.3.0 g.2.3.2
+    ]
+  ]
+
+ramp-aims : (i : input-Input) (tr : sample-Trajectory) → ramping i.control i ≡ true → Ramped i (Ok tr) → aims i tr ≡ true
+ramp-aims i tr is (_, (w, _, e)) = go i.control is
+  where
+    go : (c : input-Control) → ramping c i ≡ true → aims-at c i tr ≡ true
+    go Position off = absurd (false≢true off)
+    go Velocity _ = turning i tr 0 refl (ap (λ t. t.row) e) (ap (λ t. t.vf) e) (ap (λ t. t.af) e)
 
 -- A motion that `plan` answers with aims at the target of its input.
-pub plan-aims : (i : input-Input) (tr : sample-Trajectory) → Any i (Ok tr) → aims i tr ≡ true
+pub plan-aims : (i : input-Input) (tr : sample-Trajectory) → Planned i (Ok tr) → aims i tr ≡ true
 plan-aims i tr h = elim (which (sided i)) [
-    | inl yes' ↦ sided-aims i.control i tr (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) yes' h)
-    | inr no' ↦ even-aims i tr (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) no' h)
+    | inl yes' ↦ absurd (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) yes' h).lower
+    | inr no' ↦ even (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) no' h)
   ]
+  where
+    found : (c : input-Control) (free : Bool) → i.control ≡ c → Found-at c free i tr → aims i tr ≡ true
+    found Position false is h = subst (λ c. aims-at c i tr ≡ true) (sym is) (smooth-aims i tr h)
+    found Position true is h = plainly-aims i tr h
+    found Velocity _ is h = plainly-aims i tr h
+    even : Planned-even i (Ok tr) → aims i tr ≡ true
+    even h = elim (which (special i)) [
+        | inl e ↦ opened-aims i tr (subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) e h).lower
+        | inr e ↦
+          let h' = subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) e h in
+          elim (which (ramping i.control i)) [
+            | inl f ↦ ramp-aims i tr f (subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) f h').lower
+            | inr f ↦ found i.control (without i) refl (subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) f h').1
+          ]
+      ]

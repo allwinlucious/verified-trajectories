@@ -3,7 +3,7 @@
 A formally verified trajectory generation library for robots. It computes the fastest motion from one state to another
 within a joint's velocity, acceleration and jerk limits.
 
-Every solver starts as a [spec](spec/motion.md) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
+The planner starts as a [spec](spec/motion.md) in plain language. The math is proved in [Lean](https://lean-lang.org), the code is
 written in [Rattle](https://github.com/anthropics/rattle) and proved to do what the spec says. The result is an ordinary
 native library, callable from Python and C.
 
@@ -13,8 +13,7 @@ native library, callable from Python and C.
 </picture>
 
 <sub>Unitree G1 (29 joints), Franka arm (7 joints), Shadow Hand (20 drives) and a delta robot (3 motors), in real time,
-rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
-[`position_jerk`](rattle/position_jerk/). Nothing is simulated. [Source](examples/blender/README.md),
+rendered in Blender. Planned with [earlier programs](examples/README.md) of this repository. Nothing is simulated. [Source](examples/blender/README.md),
 [delta robot within its torque limits](examples/delta/README.md), [more robots](examples/README.md)</sub>
 
 [![Lean proofs](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml/badge.svg)](https://github.com/allwinlucious/verified-trajectories/actions/workflows/lean.yml)
@@ -25,10 +24,9 @@ rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
 
 | Status | What |
 |---|---|
-| Proved | From a start within the limits, `plan` (one joint) and `plan_axes` (joints at rest; with `line`, on the line) take no longer than the fastest motion there is, up to a stated rounding error. `plan` can take much less where the least time jumps, by missing a limit or the target by a rounding. From outside the limits, `plan` first gets back within them. In general that way back is not the shortest of all: it is compared with ways that take the excess of the acceleration away at the full jerk ([the exact promise](spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind)). |
-| Proved | From a start within the limits, the motion of `plan` keeps the acceleration and jerk limits, and in position control the speed limit, until it ends, and reaches the target (in velocity control a velocity, not a position), each up to a stated allowance. |
-| Proved | The same input gives the same bits in `sample`, `duration`, a stop from within limits that are equal in both directions and a one-joint control cycle that follows its motion, among others. |
-| Proved | For one joint, a stop from within the limits and such a control cycle report a number of steps with a proved upper limit (a stop not with limits per direction, nor with every infinite or zero limit). No running time is proved. |
+| Proved | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. |
+| Proved | The fastest way back inside the limits from a state outside them (`rattle/recovery`), and the exact numbers below all of it. |
+| Not proved now | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. The planner is new, and their proofs are being written again on its contract. |
 | Tested only | The C and C++ headers, the Python wrapper, the shared library as built, the same bits from `plan`, `plan_axes` and `plan_joints`, that the reported steps are all the steps, and that a following control cycle asks for no memory. |
 | Assumed | The specs and contracts say the right thing: a proof only shows that the code meets them. |
 | Assumed | The tools are sound: Rattle and its proof language AnTT (a research preview), and the step that joins the shared library. |
@@ -38,31 +36,31 @@ rendered in Blender. Planned with [`multi_axis`](rattle/multi_axis/) and
 
 ## How it works
 
-Each solver goes through the same steps:
+The planner went through these steps:
 
-1. **Spec.** A [document](spec/motion.md) says what the solver has to do: the inputs, the limits, what "fastest" means, how much
+1. **Spec.** A [document](spec/motion.md) says what it has to do: the inputs, the limits, what "fastest" means, how much
    rounding error is allowed. For example: "no motion within the limits takes less than `T*`".
 2. **Lean proof.** The spec is turned into [theorems](lean/Trajectories/) about real numbers, which are then proved. This
    settles whether the math is right, separately from any code.
 3. **Rattle code.** Rattle looks like Rust, but a function can carry a contract. The theorem becomes a contract that also
-   covers floating-point rounding, and the [solver](rattle/) is written together with its proof.
+   covers floating-point rounding, and the [program](rattle/fast/) is written together with its proof.
 4. **Binary.** The compiler checks the proof and only then emits machine code. If the code and the contract disagree,
    there is no binary.
 
-[docs/lean-to-antt.md](docs/lean-to-antt.md) shows the theorems next to the contracts. The solvers were written
+[docs/lean-to-antt.md](docs/lean-to-antt.md) shows the theorems next to the contracts. All of it was written
 [without access to other planners' source](docs/reproduce.md#clean-room).
 
 ## Folders
 
 | Folder | What is in it |
 |---|---|
-| [`spec/`](spec/) | what every solver has to do, in plain language |
+| [`spec/`](spec/) | what the library has to do, in plain language |
 | [`lean/`](lean/) | the math, proved about real numbers |
-| [`rattle/`](rattle/) | the solvers and the library, each crate with its contract and its proof |
+| [`rattle/`](rattle/) | the planner and the library, each crate with its contract and its proof |
 | [`statements/`](statements/) | what is proved about each crate, for reading |
 | [`include/`](include/), [`python/`](python/) | the C and C++ headers, and the Python package |
 | [`examples/`](examples/) | short programs that use the library, and the robot demos |
-| [`tests/`](tests/) | `checks`: exact checkers of the solvers and the library; `unit`: the tests of those checkers and of the tools; `random`: random tests; `interfaces`: tests from C, C++ and Rust; `attacks` and `refused`: programs, most of them wrong, that show what the contracts admit and refuse; `programs`: a test program that counts memory requests; `ruckig`: the same inputs given to Ruckig |
+| [`tests/`](tests/) | `checks`: exact checkers of the library and of Ruckig; `unit`: the tests of those checkers and of the tools; `random`: random tests; `interfaces`: tests from C, C++ and Rust; `attacks` and `refused`: programs, most of them wrong, that show what the contracts admit and refuse; `programs`: a test program that counts memory requests; `ruckig`: the same inputs given to Ruckig |
 | [`docs/`](docs/) | the pages, with their pictures in `media` and the raw measurements in `data` |
 | [`packaging/`](packaging/) | what builds and checks a release |
 | [`tools/`](tools/) | measurements, figures and helpers |
@@ -91,26 +89,13 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 ## Status
 
 Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
-already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it; with limits per direction this is [not possible yet](spec/motion.md#what-is-refused). Joints can have separate
-limits for each direction, also when they arrive together. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
+already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it; limits that differ by direction are refused today. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
 open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
 ## Performance
 
-Time per call for one joint, next to [Ruckig](https://github.com/pantor/ruckig) on the same inputs:
-
-| | this library | Ruckig |
-|---|---:|---:|
-| velocity | 6.7 ns | 29 ns |
-| velocity, jerk-limited | 14 ns | 59 ns |
-| position, rest to rest | 13 ns | 55 ns |
-| position, rest to rest, jerk-limited | 31 ns | 144 ns |
-| stop | 26 ns | 61 ns |
-
-These are special cases with a solver of their own, timed without the library around it, while Ruckig runs its general one. Called through
-the C interface the library is slower than Ruckig: 2.9 µs against 0.13 µs for a jerk-limited move of a joint that is already moving, and
-100 µs against 3.0 µs for seven such joints that arrive together.
-[Setup and all numbers](docs/performance.md), [accuracy](docs/performance.md#the-eight-binaries-over-their-whole-input-range).
+[Setup and all numbers](docs/performance.md), next to [Ruckig](https://github.com/pantor/ruckig) on the same inputs. They were measured before the planner in floating point and
+will be measured again.
 
 ## Building
 
@@ -136,10 +121,8 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
-Python wrappers, which are tested but not proved. Rattle code in three crates is built without proofs:
-`tests/programs/cycle_cost`, a test that counts memory requests, `rattle/fast`, an experiment with a faster planner, and `rattle/fast/any`,
-which measures it and alone uses its target `//fast:fast.unproved`. The proofs of `//fast`, the same code with its contracts, are not finished;
-only the wrong programs in `tests/attacks` use it. None of them is part of the library. See [docs/trust.md](docs/trust.md).
+Python wrappers, which are tested but not proved. **The proofs of the library are not finished.** One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks each of its answers
+once, and nothing plans behind it. It is proved. `rattle/motion` and the crates over it are not: their proofs were written for solvers that are gone, and `.github/rattle_proofs.sh` refuses these crates until the last goal is closed. One test, `tests/programs/cycle_cost`, which counts memory requests, is built without proofs and is no part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

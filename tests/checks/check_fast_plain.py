@@ -35,6 +35,7 @@ RIGHT = (
 # A ramp of 2000 s ends beside the target, and the fastest motion to the target itself takes 10000 s.
 ANSWERED = ((0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),)
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")
+FEWEST = 56  # kept wrong answers, and none broke the clause "keeps"
 
 
 class State(ctypes.Structure):
@@ -229,6 +230,14 @@ def read_cases():
             yield clause, numbers[:6], numbers[6:]
 
 
+def kept():
+    """All kept wrong answers: none may be lost, so there is one for each clause that was ever broken."""
+    cases = list(read_cases())
+    if len(cases) < FEWEST or {clause for clause, *_ in cases} != set(BITS) - {"keeps"}:
+        sys.exit(f"{CASES.name} has {len(cases)} cases, but at least {FEWEST} belong there, for each clause but keeps")
+    return cases
+
+
 def main():
     library = ctypes.CDLL(str(Path(sys.argv[1]).resolve()))
     count, seed = [int(x) for x in sys.argv[2:4]] + [20000, 1][len(sys.argv) - 2:]
@@ -237,7 +246,7 @@ def main():
     rng = random.Random(seed)
     failed = False
 
-    for clause, given, answer in read_cases():
+    for clause, given, answer in kept():
         q, r = request(*given), Ramps(*answer)
         if any(admits(library, q, r)):
             failed = True

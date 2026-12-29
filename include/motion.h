@@ -50,7 +50,8 @@ extern "C" {
 #define MOTION_OK 0
 #define MOTION_INVALID_INPUT 1
 /* The fastest motion takes more than 7000 s, under the limits that the solver was given: these, or
- * for a current state past one, that limit raised by about a relative 1e-12. */
+ * for a current state past one, that limit raised by about a relative 1e-12. Or, rarely, no motion was found that
+ * passes the library's own check, although there is one. */
 #define MOTION_TRAJECTORY_DURATION 2
 /* motion_plan_joints and motion_joints_controller.h only: several joints have to stay on a line, and one is not on
  * it, or no motion there is within the limits of all. */
@@ -122,9 +123,9 @@ typedef struct motion_limits {
  * its limits, above or below, by more than that 1e-12, and for it only a_min counts there, although it reads the speed limits too. Not every such start has a motion: the way back may take more than 7000 s, for example. With a limit of 0 a state outside the limits is MOTION_NO_MOTION instead.
  *
  * If the current state and the target are both in motion, a rounded current state can miss a limit by a hair and need a
- * long detour. Where that saves at least 2^-10 of the time, the plan raises v_max, a_max and j_max by a number of units in the last
- * place that avoids it, where one unit less does not, at most 1024 and to less than 1e9. Speed, acceleration and jerk then pass the limits
- * by at most a relative 1e-12 in all. INFINITY stays INFINITY. Nothing is raised
+ * long detour. Where that saves at least 2^-10 of the time, the plan may raise v_max, a_max and j_max by up to 1024 units in the last
+ * place each, the same number for all, and to less than 1e9. Speed, acceleration and jerk then pass the limits by at most a relative
+ * 1e-12 in all. INFINITY stays INFINITY. A detour can be left all the same. Nothing is raised
  *   - for a current state that passes a limit by more than about 2.3e-13 (relative), the speeds above included. One outside the limits
  *     gets back within the limits as given, and the motion from there on can be raised,
  *   - in position control with a finite v_max above 999999999: give INFINITY there if no speed limit is meant,
@@ -331,7 +332,8 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * rounding. Otherwise the call is refused with MOTION_NO_LINE. Limits may be INFINITY or 0 in a
  * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint
  * if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in motion_plan, but not on a line. Position control
- * without any limit is MOTION_UNBOUNDED in a group, also in the target state. MOTION_LIMIT_RANGE is
+ * without any limit is MOTION_UNBOUNDED in a group, also in the target state. A joint without a jerk limit in a group
+ * may miss the position of its target by 8 * 2^-53 * s * T, where s is its greatest speed on the way and T the duration. MOTION_LIMIT_RANGE is
  * also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not need the time by
  * themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there,
  * or if none of them has an acceleration or a jerk limit.
