@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_controller as one_joint  # noqa: E402
 import check_joint_modes as modes  # noqa: E402  (it adds python/ to the path)
 import motion  # noqa: E402
 from motion import Joint  # noqa: E402
@@ -706,6 +707,27 @@ def refusals():
     expect(not controller.update(joints).new_calculation, "a refused joint more ends the motions")
 
 
+def spare_word():
+    """Seven joints that follow the motions of check_controller.py: at rest after the end, and refused with a word in the spare one of any joint."""
+    for words, state in ((one_joint.SETTLED, (1.0, 0.0, 0.0)), (one_joint.HOLD, None)):
+        for count in (2, 3, 4):
+            joints = [Joint((1.0, 0.0, 0.0), (1.0, 0.0, 0.0), mode="independent", **LIMITS)] * 7
+            controller = motion.JointController(1.0)
+            controller.update(joints)
+            for place in controller._places:
+                place.now.motion, place.now.count = one_joint.moved(words), count
+            for place in controller._places:
+                place.now.motion.spare = 1
+                before = memory(controller)
+                expect(isinstance(modes.attempt(lambda: controller.update(joints)), str), "a word set in motion.spare is accepted")
+                expect(memory(controller) == before, "a refused cycle changes the memory")
+                place.now.motion.spare = 0
+            output = controller.update(joints)
+            expect(output.finished and not output.new_calculation, f"{output} at {count + 1} s")
+            for one in output.joints:
+                expect(state is None or one == motion.Output(motion.State(*state), True, False, count + 1.0, 0.0), f"{one} at {count + 1} s")
+
+
 def bits(rng, count):
     """Memory that no call wrote: every call answers or refuses, and an error changes nothing."""
     seen = Counter()
@@ -751,7 +773,7 @@ def bits(rng, count):
 
 def main():
     seen = Counter()
-    for call in (chased, late_speed, grouped_stop, released_in_motion, fixed_answers, long_ago, one_moves, words_of_c, follows_group, many_joints, refusals):
+    for call in (chased, late_speed, grouped_stop, released_in_motion, fixed_answers, long_ago, one_moves, words_of_c, follows_group, many_joints, spare_word, refusals):
         call()
     for n in range(SESSIONS):
         try:

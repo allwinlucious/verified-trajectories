@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod Clock ⦃this_target : ThisTarget⦄ where
 
 -- The time on a motion, and a motion at an exact time: src/clock.rt.
+from native.Rat use nat_mono
+from native.Rat use computes
 from Prim.Native.Nat use suc, ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_modes.crate.needs use
@@ -12,12 +14,36 @@ from Rattle.joint_modes.crate.needs use
     clock-jerk-jerk_at-requires-clause-unnamed-1-goal, clock-jerk-returns-clause-only-goal,
     clock-near_time-returns-goal, clock-ended_shared-returns-in-Some-goal, clock-ended_shared-returns-in-Some-clause-back-goal,
     clock-ended_shared-returns-goal, clock-ended_shared-returns-clause-back-goal, clock-jerk_shared-jerk_near-requires-goal,
-    clock-jerk_shared-jerk_at-requires-clause-unnamed-1-goal
+    clock-jerk_shared-jerk_at-requires-clause-unnamed-1-goal, clock-paired-two_prod-requires-goal, clock-paired-returns-goal, clock-reach-returns-goal,
+    clock-snap_pair-returns-then-not-above-goal, clock-snap_pair-returns-then-t-eq0-goal, clock-snap_pair-returns-goal, clock-reading_shared-snap_pair-at-requires-goal,
+    clock-reading_shared-reach-requires-goal, clock-reading_shared-moment-found-requires-goal, clock-reading_shared-jerk_of-requires-goal,
+    clock-reading_shared-returns-goal, clock-reading-reach-requires-goal, clock-reading-reading-requires-goal,
+    clock-reading-reading_shared-requires-goal, clock-reading-returns-goal
 from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds-at
 from Rattle.joint_modes.specs use Accelerates, Keeps-motion
 from Rattle.joint_modes.specs.Clock use
-    ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Room, StateAt, Tried, Turned, UnderwayAt, held, instant, on, snap, snapped, stepped
-from Rattle.joint_modes.specs.Jerk use JerkAt, Readable
+    ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Room, Since, StateAt, Tried, Turned, UnderwayAt, held, instant, on, snap, snapped, stepped
+from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Settling use loaded_in, wider_float
+from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.motion.specs.Quick use Timed
+from Rattle.motion.specs.Rate use Answers as Answers-own
+from Rattle.pairs.specs use HasProduct, Normal, Pair, Upto, exact as number, part, power
+from Rattle.shared_motion.types use quick-Moment
+from Rattle.shared_motion.specs.Quick use Does as Does-shared
+from Rattle.shared_motion.specs.Jerk use JerkAt as JerkAt-shared
+from RattleFloats.Ieee use of_int
+from RattleFloats.Proofs.Whole use of_int_exact
+from RattleFloats.Value use IsFinite
+from RattleIntegers.Integer use pos
+from reals.Rational.Rat use abs
+from reals.Rational.RatLaws use ℚ_algebra
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from RattleGenerated.Prelude use ◌↔◌
+from RattleFloats.Solve.Rat use ◌✕◌
+use reals.Solver.Order as O
 from Rattle.joint_modes.specs.Lemmas.Instants use on-nonneg, snap-is
 from Rattle.joint_modes.specs.Lemmas.Jerks use jerk-one
 from Rattle.joint_modes.specs.Lemmas.Slower use one
@@ -382,3 +408,180 @@ clock-jerk-returns-clause-only k r h =
             (w.jerk_at.ensures.exact, w.jerk_at.ensures.bounds, w.jerk_at.ensures.ends))
       | inr w ↦ subst₂ at (sym w.in-Shared.is) (sym w.value-is) w.jerk_shared.ensures.exact
     ])
+
+-- ---- The time as a pair.
+
+whole_count : (n : ℕ) → n ≤ 2 ^ 53 → IsFinite (of_int binary64 (pos n)) × (val (of_int binary64 (pos n)) ≡ nat n)
+whole_count n h = let (good, is) = of_int_exact (pos n) h in (good.0, is)
+
+size_of : (n : ℕ) (d : ℚ) → 0 < n → n ≤ 2 ^ 53 → 4722366482869645 // (2 ^ 72) ≼ d → d ≼ 1000 // (2 ^ 0)
+    → (part 968 ≼ abs (nat n ⊠ d)) × (abs (nat n ⊠ d) ≼ power 1000) × (Q0 ≺ nat n ⊠ d)
+size_of n d some few low high =
+    let least : nat 1 ≼ nat n = nat_mono 1 n some in
+    let most : nat n ≼ nat (2 ^ 53) = nat_mono n (2 ^ 53) few in
+    let up : Q0 ≼ d = lin low (reify atom) (unfold follows in tt) in
+    let floor : d ≼ nat n ⊠ d = lin (least ✕ up) (reify atom) (unfold follows in tt) in
+    let roof : nat n ⊠ d ≼ nat (2 ^ 53) ⊠ d = lin (most ✕ up) (reify atom) (unfold follows in tt) in
+    let is : abs (nat n ⊠ d) ≡ nat n ⊠ d = O.abs_of_nonneg ℚ_algebra _ (lin (floor & up) (reify atom) (unfold follows in tt)) in
+    (lin (is & floor & low) (reify atom) (unfold follows in tt), lin (is & roof & high) (reify atom) (unfold follows in tt),
+     λ back. lin (back & floor & low) (reify atom) (unfold follows in tt))
+
+pub clock-paired-two_prod-requires {𝓁} : clock-paired-two_prod-requires-goal {𝓁}
+clock-paired-two_prod-requires k =
+    let n = k.args.clock.now.count in
+    let δ = k.args.cycle in
+    let whole = whole_count n k.if-count-gt9007199254740992.is in
+    let v = value-to_bits δ k.requires.3 k.ranges.cycle.0 in
+    let sizes = size_of n (val δ) (omega only k.if-count-eq0.is) k.if-count-gt9007199254740992.is
+        (subst (λ z. 4722366482869645 // (2 ^ 72) ≼ z) v k.requires.0) (subst (λ z. z ≼ 1000 // (2 ^ 0)) v k.requires.1) in
+    (whole.0, k.requires.3, subst (λ z. abs (z ⊠ val δ) ≼ power 1000) (sym whole.1) sizes.1)
+
+pub clock-paired-returns {𝓁} : clock-paired-returns-goal {𝓁}
+clock-paired-returns k = λ at is.
+    let c = k.args.clock.now in
+    let n = c.count in
+    let δ = k.args.cycle in
+    let whole = whole_count n k.if-count-gt9007199254740992.is in
+    let v = value-to_bits δ k.requires.3 k.ranges.cycle.0 in
+    let sizes = size_of n (val δ) (omega only k.if-count-eq0.is) k.if-count-gt9007199254740992.is
+        (subst (λ z. 4722366482869645 // (2 ^ 72) ≼ z) v k.requires.0) (subst (λ z. z ≼ 1000 // (2 ^ 0)) v k.requires.1) in
+    let (normal, exactly) = k.two_prod.ensures.product.4 (inr (subst (λ z. part 968 ≼ abs (z ⊠ val δ)) (sym whole.1) sizes.0)) in
+    let time : number k.two_prod.result ≡ nat n ⊠ val δ = exactly ∙ ap (λ z. z ⊠ val δ) whole.1 in
+    let there : nat n ⊠ val δ ≡ on c δ = ap (λ z. nat n ⊠ z) (sym v) ∙ sym (on-count c δ k.if-passed-ne0.is) in
+    subst (Since (on c δ)) (some-injective _ _ is) (normal, time ∙ there, subst (λ z. Q0 ≺ z) there sizes.2)
+
+-- The number of a word of at most 2^100.
+hundred : value 5057542381537067008 ≼ power 100
+unfolding computes
+hundred = tt
+
+short : (x : Float) (w : ℕ) → x ≡ from_bits w → w ≤ 5057542381537067008 → Upto 100 x × (val x ≡ value w)
+short x w is low = loaded_in 100 5057542381537067008 hundred omega x w is omega omega
+
+told_not : {b : Bool} {x y : ℚ} → ((b ≡ true) ↔ (x ≺ y)) → b ≡ false → y ≼ x
+told_not {b} {x} {y} told off = native.Rat.stable _ _ (λ more. false≢true (sym off ∙ told.1 more))
+
+pub clock-reach-returns {𝓁} : clock-reach-returns-goal {𝓁}
+clock-reach-returns ghosts k = λ span is.
+    let s = k.span.result in
+    let held : T (fits binary64 s) = k.span.range.0 in
+    let (up, _) = short s (to_bits s) (sym (of_bits-to_bits binary64 s held)) (omega only (k.to_bits.ensures.value, k.if-to_bits-gt5057542381537067008.is)) in
+    let (normal, time, some) = k.requires in
+    subst (λ z. Timed 1000 k.args.at z) (some-injective _ _ is)
+      (normal, subst (λ z. Q0 ≼ z) (sym time) (native.Rat.total _ _ some), told_not k.above.ensures.exact k.if-above.is,
+       wider_float 100 1000 s (lin tt (reify atom) (unfold follows in tt)) up)
+
+pub clock-snap_pair-returns-then-not-above {𝓁} : clock-snap_pair-returns-then-not-above-goal {𝓁}
+clock-snap_pair-returns-then-not-above ghosts k = λ out is.
+    let m = k.args.m.now in
+    let t = ghosts.t in
+    let (normal, time, some) = k.requires in
+    let low = k.if-t-gt5057542381537067008.is in
+    let before = short k.from_bits.result (m.t - 1) k.from_bits.ensures.value (omega only low) in
+    let end = short k.from_bits-then-above.result m.t k.from_bits-then-above.ensures.value low in
+    let end' = short k.from_bits-then-not-above.result m.t k.from_bits-then-not-above.ensures.value low in
+    let after : value (m.t - 1) ≺ t = subst₂ (λ x y. x ≺ y) before.1 time (k.above.ensures.exact.0 k.if-above.is) in
+    let within : t ≼ value m.t = subst₂ (λ x y. x ≼ y) time end.1 (told_not k.above-then-above.ensures.exact k.if-not-above.is) in
+    let (normal', is') = k.exactly.ensures.number in
+    let at-end : number k.exactly.result ≡ value m.t = is' ∙ end'.1 in
+    let moved : Since (snapped m t) k.exactly.result =
+        (normal', at-end ∙ inside m t after within,
+         subst (λ z. Q0 ≺ z) (inside m t after within) (λ back. some (lin (back & within) (reify atom) (unfold follows in tt)))) in
+    subst₂ (λ w p. Since (snap w (Shared m) t) p) (sym k.if-not-whole.is) (some-injective _ _ is) moved
+
+unmoved : (whole : Bool) (m : sample-Shared) (t : ℚ) (at : Pair) → Since t at → t ≡ snap whole (Shared m) t → Since (snap whole (Shared m) t) at
+unmoved whole m t at (normal, time, some) is = (normal, time ∙ is, subst (λ z. Q0 ≺ z) is some)
+
+-- A motion that takes no time is over before the first cycle.
+no-length : (m : sample-Shared) (t : ℚ) → m.t ≡ 0 → Q0 ≺ t → t ≡ snapped m t
+no-length m t none some =
+    let zero-end : value m.t ≡ Q0 = ap value none ∙ zero-word in
+    let zero-before : value (m.t - 1) ≡ Q0 = ap value (let q : m.t - 1 ≡ 0 = omega only none in q) ∙ zero-word in
+    past m t (subst (λ z. z ≺ t) (sym zero-before) some) (subst (λ z. z ≺ t) (sym zero-end) some)
+
+pub clock-snap_pair-returns-then-t-eq0 {𝓁} : clock-snap_pair-returns-then-t-eq0-goal {𝓁}
+clock-snap_pair-returns-then-t-eq0 ghosts k = λ out is.
+    let m = k.args.m.now in
+    let t = ghosts.t in
+    let Same = λ (w : Bool). t ≡ snap w (Shared m) t in
+    subst (λ p. Since (snap k.args.whole (Shared m) t) p) (some-injective _ _ is)
+      (unmoved k.args.whole m t _ k.requires (elim k.after-if-not-whole-2.branch [
+        | inl w ↦ subst Same (sym w.if-not-whole.is) refl
+        | inr w ↦ subst Same (sym w.if-not-whole.is) (no-length m t w.if-t-eq0.is k.requires.2) ]))
+
+pub clock-snap_pair-returns {𝓁} : clock-snap_pair-returns-goal {𝓁}
+clock-snap_pair-returns ghosts k = λ out is.
+    let m = k.args.m.now in
+    let t = ghosts.t in
+    let (normal, time, some) = k.requires in
+    let low = k.if-t-gt5057542381537067008.is in
+    let before = short k.from_bits.result (m.t - 1) k.from_bits.ensures.value (omega only low) in
+    let same : t ≡ snapped m t = elim k.not-then-above.branch [
+        | inl w ↦ outside-first m t (subst₂ (λ x y. x ≼ y) time before.1 (told_not k.above.ensures.exact w.if-above.is))
+        | inr w ↦
+          let end = short w.from_bits-then-above.result m.t w.from_bits-then-above.ensures.value low in
+          past m t (subst₂ (λ x y. x ≺ y) before.1 time (k.above.ensures.exact.0 w.if-above.is))
+            (subst₂ (λ x y. x ≺ y) end.1 time (w.above-then-above.ensures.exact.0 w.if-not-above.is)) ] in
+    subst (λ p. Since (snap k.args.whole (Shared m) t) p) (some-injective _ _ is)
+      (unmoved k.args.whole m t _ k.requires (subst (λ w. t ≡ snap w (Shared m) t) (sym k.if-not-whole.is) same))
+
+-- ---- What a loop reads.
+
+pub clock-reading_shared-snap_pair-at-requires {𝓁} : clock-reading_shared-snap_pair-at-requires-goal {𝓁}
+clock-reading_shared-snap_pair-at-requires ghosts k = k.requires
+
+pub clock-reading_shared-reach-requires {𝓁} : clock-reading_shared-reach-requires-goal {𝓁}
+clock-reading_shared-reach-requires ghosts k = k.snap_pair-at.ensures.value _ k.in_ok-at.is
+
+pub clock-reading_shared-moment-found-requires {𝓁} : clock-reading_shared-moment-found-requires-goal {𝓁}
+clock-reading_shared-moment-found-requires ghosts k = k.reach.ensures.value _ k.in_ok-reach.is
+
+shared-reading : (m : sample-Shared) (t : ℚ) (out : quick-Moment) (jerk : Float) → Q0 ≺ t → Does-shared m t out → JerkAt-shared m t jerk
+    → Answers (Shared m) t (out.state, out.ended, jerk)
+shared-reading m t out jerk some (read, rest) turn =
+    let (_, tells) = rest some in
+    (read, shared-bounds-at m t (Ok out.state) read, shared-arrives-at m t (Ok out.state) read,
+     λ on. subst (λ z. value m.t ≼ z) (sym (unrated t)) (tells.0 on), λ off. subst (λ z. z ≺ value m.t) (sym (unrated t)) (tells.1 off), turn)
+
+pub clock-reading_shared-jerk_of-requires {𝓁} : clock-reading_shared-jerk_of-requires-goal {𝓁}
+clock-reading_shared-jerk_of-requires ghosts k =
+    let since = k.snap_pair-at.ensures.value _ k.in_ok-at.is in
+    let (plain, does) = k.moment-found.ensures.value _ k.in_ok-found.is in
+    let does' = subst (λ z. Does-shared k.args.x.now z k.in_ok-found.field-0) since.1 does in
+    (plain, does'.0.0, native.Rat.total _ _ since.2, (does'.1 since.2).0)
+
+pub clock-reading_shared-returns {𝓁} : clock-reading_shared-returns-goal {𝓁}
+clock-reading_shared-returns ghosts k = λ out is.
+    let m = k.args.x.now in
+    let t = snap k.args.whole (Shared m) ghosts.t in
+    let since = k.snap_pair-at.ensures.value _ k.in_ok-at.is in
+    let (plain, does) = k.moment-found.ensures.value _ k.in_ok-found.is in
+    let does' = subst (λ z. Does-shared m z k.in_ok-found.field-0) since.1 does in
+    subst (Answers (Shared m) t) (some-injective _ _ is)
+      (shared-reading m t k.in_ok-found.field-0 _ since.2 does' (k.jerk_of.ensures.value _ k.in_ok-jerk_of.is))
+
+pub clock-reading-reach-requires {𝓁} : clock-reading-reach-requires-goal {𝓁}
+clock-reading-reach-requires k = k.paired-at.ensures.value _ k.in_ok-at.is
+
+pub clock-reading-reading-requires {𝓁} : clock-reading-reading-requires-goal {𝓁}
+clock-reading-reading-requires k = k.reach.ensures.value _ k.in_ok-reach.is
+
+pub clock-reading-reading_shared-requires {𝓁} : clock-reading-reading_shared-requires-goal {𝓁}
+clock-reading-reading_shared-requires k = k.paired-at.ensures.value _ k.in_ok-at.is
+
+own-answers : (tr : sample-Trajectory) (t : ℚ) (out : _) → Answers-own tr t out → Answers (Own tr) t out
+own-answers tr t out (state, kept, aimed, tells, turns) = (state, λ _. kept, aimed, tells.0, tells.1, turns)
+
+pub clock-reading-returns {𝓁} : clock-reading-returns-goal {𝓁}
+clock-reading-returns k = λ out is.
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let time = (k.paired-at.ensures.value _ k.in_ok-at.is).1 in
+    elim k.match-m.branch [
+      | inl w ↦
+        subst (λ m. Answers m (instant k.args.whole m c δ) out) (sym w.in-Own.is)
+          (own-answers w.in-Own.field-0 (on c δ) out (subst (λ z. Answers-own w.in-Own.field-0 z out) time (w.reading.ensures.value out (sym w.value-is ∙ is))))
+      | inr w ↦
+        subst (λ m. Answers m (instant k.args.whole m c δ) out) (sym w.in-Shared.is)
+          (w.reading_shared.ensures.value out (sym w.value-is ∙ is))
+    ]

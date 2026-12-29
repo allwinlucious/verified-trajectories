@@ -15,6 +15,7 @@ import math
 import random
 import sys
 from collections import Counter
+from decimal import Decimal, localcontext
 from fractions import Fraction as F
 
 import check_fast_plain as one
@@ -225,9 +226,14 @@ def lasts(r, phases):
     return F(r.time) if isinstance(r, Move) else sum(length for length, _ in phases) if isinstance(r, Motion) else max(F(r.time), sum(length for length, _ in phases))
 
 
+def packed(given, r):
+    """Whether a motion of one joint is written as the library reads it: the row of phases, the request, and no way back before it."""
+    return (r.row, r.lead, r.down) == (3, 0, 0) and r.flip <= 1 and tuple(r.words[:8]) == (*given[:6], given[8], 0.0) and not any(bytes(r.way))
+
+
 def faulty(given, q, r, group):
     """Whether the answer breaks a limit or misses the target by more than the table allows."""
-    if not finite(r):
+    if not finite(r) or isinstance(r, Motion) and not packed(given, r):
         return True
     if isinstance(r, Ramps):
         whole = sum(map(F, (r.t1, r.t2, r.t3)))
@@ -611,49 +617,47 @@ def allowing(rng, kind, jerk, n, pace):
             return [given for given, _ in found], least, cycle, time, None
 
 
-def rest_to_rest(x):
-    """The least time of a joint between two states at rest, by formula and a hair above it, so that no rounding puts it below."""
-    way, v, a, j = abs(x[3] - x[0]), *x[6:9]
-    ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)  # from rest to the speed w; without a jerk limit w / a
-    if way >= v * ramp(v):
-        time = way / v + ramp(v)
-    elif j < INF and way <= 2 * a ** 3 / j ** 2:
-        time = 4 * (way / (2 * j)) ** (1 / 3)
-    else:
-        time = a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
-    return time * (1 + 1e-12)
+def reaches(x, time):
+    """Whether a joint that starts at rest has a motion of the time that ends within the share of the row around a target at rest, in 60 digits: whether the
+    furthest one that ends as fast as the row allows gets there."""
+    with localcontext() as context:
+        context.prec = 60
+        def number(y):
+            return Decimal(F(y).numerator) / F(y).denominator
+
+        def ramp(w):  # from rest to the speed w
+            return w / a if x[8] == INF else w / a + a / j if w * j > a * a else 2 * (w / j).sqrt()
+
+        way, v, a, t = abs(number(x[3]) - number(x[0])), number(x[6]), number(x[7]), number(time)
+        j = number(x[8]) if x[8] < INF else None
+        left = number(SHARE * table(x, F(time), True)[0])
+        low, high = left, v
+        if ramp(left) > t:
+            return False
+        slack = 1 + Decimal("1e-50")  # what 60 digits lose: a motion may take the time or end on the row exactly
+        for peak in (high, *[None] * 180):
+            peak = (low + high) / 2 if peak is None else peak
+            low, high = (peak, high) if ramp(peak) + ramp(peak - left) <= t * slack else (low, peak)
+        first, last = ramp(low), ramp(low - left)
+        far = low * first / 2 + (low + left) * last / 2 + low * (t - first - last)
+        return (far + number(SHARE * table(x, F(time), True, F(low))[1])) * slack >= way
 
 
-def far_enough(x, time):
-    """Whether the joint of a group has a motion between its two states at rest in just this time, decided in fractions: it may end within the share of
-    the errors that `ends` allows a known motion."""
-    way, v, a, j, time = abs(F(x[3]) - F(x[0])), F(x[6]), F(x[7]), x[8], F(time)
-    if j == INF:
-        w = min(v, a * time / 2)
-        return w * (time - w / a) + SHARE * table(x, time, True, w)[1] >= way
-    way -= SHARE * table(x, time, True)[1]
-    j = F(j)
-    ramped = v / a + a / j if v * j > a * a else None  # from rest to the speed limit; None for the root of 4 v / j
-    if time >= 2 * ramped if ramped else time ** 2 >= 16 * v / j:
-        rest = time - way / v
-        return rest >= ramped if ramped else rest >= 0 and rest ** 2 >= 4 * v / j
-    w = a * (time / 2 - a / j) if time >= 4 * a / j else j * time ** 2 / 16
-    return w * time / 2 >= way
-
-
-def resting_for(asked, least, cycle, fastest):
-    """The first time that is allowed and in which each joint has its motion. `fastest` is a hair too long, which can hide cycles."""
-    time, high = whole(least, cycle, fastest)
-    if not cycle:
-        return time
-    low = math.ceil(F(least) / F(cycle))
-    while low < high:
-        middle = (low + high) // 2
-        if all(far_enough(x, up(middle * F(cycle))) for x in asked):
-            high = middle
-        else:
-            low = middle + 1
-    return high * F(cycle)
+def rest_time(asked):
+    """The first float in which each of these joints, all from rest to rest, has a motion that ends within the share of its row."""
+    def about(x):
+        way, v, a, j = abs(x[3] - x[0]), *x[6:9]
+        ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)
+        if way >= v * ramp(v):
+            return way / v + ramp(v)
+        return 4 * (way / (2 * j)) ** (1 / 3) if j < INF and way <= 2 * a ** 3 / j ** 2 else a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
+    times = [about(x) for x in asked]
+    slow = [x for x, time in zip(asked, times) if time >= max(times) * (1 - 1e-9)]
+    low, high = max(times) * (1 - 1e-10), max(times) * (1 + 1e-10)
+    while math.nextafter(low, INF) < high:
+        middle = low + (high - low) / 2
+        low, high = (low, middle) if all(reaches(x, middle) for x in slow) else (middle, high)
+    return high
 
 
 def resting(rng, jerk, n, pace):
@@ -661,10 +665,10 @@ def resting(rng, jerk, n, pace):
     while True:
         kinds = [jerk if jerk is not None else rng.random() < .5 for _ in range(n)]
         asked = [tuple(fresh(rng, "from rest to rest", x, i == 0)) for i, x in enumerate(kinds)]
-        fastest = max(map(rest_to_rest, asked))
+        fastest = rest_time(asked)
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
-        cycle = rng.choice((1e-3, 5e-4, .01, .5, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
-        time = resting_for(asked, least, cycle, fastest)
+        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
+        time, _ = whole(least, cycle, fastest)
         if time < LONGEST:
             return asked, least, cycle, time, None
 
@@ -689,7 +693,8 @@ def allowed_times(planner):
             code, answers, cycles = paced(planner, asked, least, cycle)
             right = not code and allowed(F(time)) >= F(answers[0][1].time) >= max(2 * F(time) - allowed(F(time)), F(least)) if time else code == TOO_LONG
             if time:
-                right = right and len({r.time for _, r in answers}) == 1 and cycles == whole(least, cycle, 4.0)[1]
+                count = whole(least, cycle, 4.0)[1]
+                right = right and cycles == count and all(r.time == (up(count * F(cycle)) if cycle else answers[0][1].time) for _, r in answers)
             if not right:
                 failed += 1
                 print(f"FAIL from {least} s on in cycles of {cycle} s: {code or answers[0][1].time}, not {time or TOO_LONG}")

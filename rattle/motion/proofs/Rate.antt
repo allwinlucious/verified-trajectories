@@ -5,8 +5,8 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.motion.types use input-Input, sample-Trajectory
 from Rattle.motion.specs use
     advance, after, concluded, enter, exact, initial, length-of, passed, Phase, phase, phase-is, sign, State3, step, target,
-    value, walked, Walk, Scale, Size, Jerks, Holds-exact, a-target
-from Rattle.motion.specs.Jerk use Drives, Later, Rated
+    value, walked, Walk, Forward, Scale, Size, Jerks, Holds-exact, a-target
+from Rattle.motion.specs.Jerk use Drives, Later, Rated, Turning
 from Rattle.motion.crate.proofs.Enclosed use remaining, onward, stopped, finished
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.crate.proofs.Finish use end-time
@@ -260,3 +260,41 @@ no-word j k one two =
     let e : sign k ≡ Q0 =
         rw (Rattle.motion.specs.Lemmas.Facts.differ k 1 one, Rattle.motion.specs.Lemmas.Facts.differ k 2 two) refl in
     Rattle.motion.specs.Lemmas.Words.zero-word ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ x. x ⊠ value j) e)
+
+-- The same from how many phases the time has passed.
+ahead-at : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) → Later tr t → Forward tr → i ≤ 7 → before tr i ≼ value tr.j ⊠ t
+    → Ahead tr t i (value tr.j ⊠ t ⊟ before tr i)
+ahead-at tr t zero later forth le over =
+    subst (Ahead tr t 0) (ring (reify atom) (unfold alike in tt)) (ahead-first tr t (value tr.j ⊠ t) later refl)
+ahead-at tr t (suc i) later forth le over =
+    let len : Q0 ≼ (phase tr i).0 = forth i omega in
+    let so-far : before tr i ≼ value tr.j ⊠ t = lin (len & over) (reify atom) unfold follows in tt in
+    ahead-next tr t i (suc i) _ _ _ _ _ _ later.0 omega refl (ahead-at tr t i later forth omega so-far) (refl, refl, refl, refl)
+      (lin over (reify atom) unfold follows in tt) (ring (reify atom) (unfold alike in tt))
+
+pub turning-in : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) → Later tr t → Forward tr → i < 7 → before tr i ≼ value tr.j ⊠ t
+    → value tr.j ⊠ t ≺ before tr (suc i) → Turning tr t (phase tr i).3
+turning-in tr t i later forth lt over early =
+    inl (drives-in tr t i _ _ _ _ _ later.0 lt (ahead-at tr t i later forth omega over) (refl, refl, refl, refl)
+      (λ back. early (lin back (reify atom) unfold follows in tt)))
+
+pub turning-over : (tr : sample-Trajectory) (t : ℚ) → Later tr t → Forward tr → before tr 7 ≼ value tr.j ⊠ t → Turning tr t 0
+turning-over tr t later forth over = rated-after tr t 7 _ later omega omega (ahead-at tr t 7 later forth omega over)
+
+-- Where no phase has a jerk there is none.
+turning-from : (tr : sample-Trajectory) (t : ℚ) (n i : ℕ) → n + i ≡ 7 → Later tr t → Forward tr → ((m : ℕ) → m < 7 → (phase tr m).3 ≡ 0)
+    → before tr i ≼ value tr.j ⊠ t → Turning tr t 0
+turning-from tr t zero i is later forth flat over =
+    let all : i ≡ 7 = omega in
+    turning-over tr t later forth (subst (λ m. before tr m ≼ value tr.j ⊠ t) all over)
+turning-from tr t (suc n) i is later forth flat over =
+    let lt : i < 7 = omega in
+    elim (≤_dec (before tr (suc i)) (value tr.j ⊠ t)) [
+      | inl more ↦ turning-from tr t n (suc i) omega later forth flat more
+      | inr early ↦ subst (Turning tr t) (flat i lt) (turning-in tr t i later forth lt over early)
+    ]
+
+pub turning-flat : (tr : sample-Trajectory) (t : ℚ) → Later tr t → Forward tr → ((m : ℕ) → m < 7 → (phase tr m).3 ≡ 0) → Turning tr t 0
+turning-flat tr t later forth flat =
+    let j0 : Q0 ≼ value tr.j = total (value tr.j) Q0 later.0 in
+    turning-from tr t 7 0 omega later forth flat (lin (j0 ✕ later.1) (reify atom) unfold follows in tt)

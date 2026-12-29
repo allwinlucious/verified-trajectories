@@ -1,16 +1,19 @@
 #![dialect(Rattle)]
 
 use motion::input::{Control, Error, Input, Limits, State};
+use motion::sample::Trajectory;
 use outside::back::shed;
 use outside::along::along;
 use outside::landing::{end, settle};
 use outside::parts::{Lead, Motion, formed, led, none};
 use outside::plan::{back, outside, plan, stood};
+use recovery::close::{parts, plus, times, word};
 use outside::replan::{Held, replan};
 use ramps::input::{finite, limit, within};
 use ramps::nat::{at_most, decode};
 
 ghost { from Rattle.outside.specs use Planned, Replanned };
+ghost { from Rattle.ramps.specs use Each };
 ghost { use Rattle.motion.specs as M };
 ghost { use Rattle.outside.specs as O };
 
@@ -62,7 +65,8 @@ pub fn waits<level l>(x: u64, l: u64, r: u64) -> Option<u64>
     if !limit(l) || !limit(r) || !finite(x) || at_most(&decode(x % 9223372036854775808), &decode(l)) {
         return None;
     }
-    match shed(x, l, r) {
+    let mut exact = 0;
+    match shed(x, l, r, &mut exact) {
         Some(d) => Some(d + 1),
         None => None,
     }
@@ -206,12 +210,14 @@ pub fn low(v: u64, a: u64, l: u64, j: u64) -> u64
     ensures { specs.Low-settles v a l j result }
 {
     if v == SPEED && a == TAKEN && l == SPEED && j == HALF { return SPEED - 2; }
-    settle(v, a, l, j)
+    let mut exact = 0;
+    settle(v, a, l, j, &mut exact)
 }
 
 #[total]
 fn both_speeds() -> (u64, u64) {
-    let right = settle(SPEED, TAKEN, SPEED, HALF);
+    let mut exact = 0;
+    let right = settle(SPEED, TAKEN, SPEED, HALF, &mut exact);
     let wrong = low(SPEED, TAKEN, SPEED, HALF);
     (right, wrong)
 }
@@ -242,7 +248,8 @@ pub fn anywhere(input: &Input, lead: &Lead, v: u64, a: u64) -> Option<State>
     if !formed(lead) {
         return None;
     }
-    let e = match end(&led(lead)) {
+    let mut exact = 0;
+    let e = match end(&led(lead), &mut exact) {
         Some(e) => e,
         None => return None,
     };
@@ -266,4 +273,76 @@ fn goes_on_backwards() {
         }
         Err(_) => assert!(false),
     }
+}
+
+// 1 and 2.
+const ONE: u64 = 4607182418800017408;
+const TWO: u64 = 4611686018427387904;
+
+/// The end of one phase at a constant acceleration, for the rate 1 only.
+#[total]
+pub fn unrated(tr: &Trajectory) -> Option<(u64, u64, u64)> {
+    if tr.row != 0 {
+        return None;
+    }
+    let v0 = word(tr.v0);
+    let a = word(tr.w0);
+    let d = word(tr.w1);
+    let v = plus(&v0, &times(&a, &d));
+    let p = plus(&word(tr.p0), &times(&word(HALF), &times(&d, &plus(&v0, &v))));
+    Some((parts(&p).0.to_bits(), parts(&v).0.to_bits(), tr.w0))
+}
+
+/// Steps on pairs that never tell.
+#[total]
+pub fn silent(tr: &Trajectory) -> Option<(u64, u64, u64)>
+    ensures { Each result λ e. O.Ends-at tr.now (Some e) }
+{
+    None
+}
+
+// The right answers for 1 m/s² from rest, for a second counted at the rate 2 and at the rate 1: the speed, and how many
+// steps were computed on exact numbers.
+#[total]
+fn right_ends() -> (Option<(u64, u64, u64)>, u64, u64) {
+    let tr = Trajectory { row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: TWO, lim: 0, w0: ONE, w1: ONE, w2: 0, w3: 0, w4: 0 };
+    let slow = Trajectory { row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: ONE, lim: 0, w0: ONE, w1: ONE, w2: 0, w3: 0, w4: 0 };
+    let mut first = 0;
+    let mut second = 0;
+    let at = end(&tr, &mut first);
+    end(&slow, &mut second);
+    (at, first, second)
+}
+
+#[test]
+fn forgets_the_rate_and_never_tells() {
+    let tr = Trajectory { row: 0, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: TWO, lim: 0, w0: ONE, w1: ONE, w2: 0, w3: 0, w4: 0 };
+    let right = right_ends();
+    assert!(matches!(unrated(&tr), Some(e) if e.1 == ONE));
+    assert!(matches!(right.0, Some(e) if e.1 == HALF));
+    assert!(right.1 == 1 && right.2 == 0);
+    assert!(silent(&tr).is_none());
+}
+
+/// `settle` with the other sign bit on a speed of 0.
+#[total]
+pub fn turned_zero(v: u64, a: u64, l: u64, j: u64) -> u64
+    requires { M.Limit l × M.Limit j × M.Within v l × O.Turnable a l j }
+{
+    let mut exact = 0;
+    let r = settle(v, a, l, j, &mut exact);
+    if r == 0 { 9223372036854775808 } else { r }
+}
+
+// From 1/2 m/s with 1 m/s² at 1/2 m/s³ the speed has to be 0 to stay within 1 m/s.
+#[total]
+fn zeros() -> (u64, u64) {
+    let mut exact = 0;
+    (settle(HALF, ONE, ONE, HALF, &mut exact), turned_zero(HALF, ONE, ONE, HALF))
+}
+
+#[test]
+fn stands_with_the_other_sign() {
+    let found = zeros();
+    assert!(found.0 == 0 && found.1 == 9223372036854775808);
 }

@@ -29,10 +29,13 @@ the rows:
 - **The exact numbers were reached**: in `update` that follows, in `update` after a protective stop, in
   `sample_cycle` and in the shared motions, at least one counted cycle reports an exact number. Without this the rows could all come from
   the enclosures, which never ask for memory, and a vector in the exact path would pass.
+- **The way back into the limits rarely needs exact numbers** (`way`): of the steps of these ways back, from random starts, round numbers, starts
+  a hair past a limit and positions up to 1e15, at most 1 in 1000 is computed on exact numbers, and at most 1 in 1000 ways back asks for memory. The call itself counts
+  such steps, and some way has to report one. Each case has to be a start outside the limits and to get its way back.
 - `stop` and `plan` are measured and reported, not required to be free of allocation: they still compute on
   numbers from the heap on some inputs (docs/determinism-and-running-time.md).
 
-A counted cycle reports the longest of its three exact results, in limbs. That is 0 where the enclosures
+A counted cycle reports the longest of its three exact results, in limbs. That is 0 where floats or enclosures
 answered, and also where exact numbers decided and all three results are 0, so the column of cycles on exact
 numbers counts those that certainly were, and may miss some. `sample` and `duration` have no counted
 form, and `ended` reports its steps only: whether one of their calls was on exact numbers is not reported, and not required here.
@@ -99,8 +102,8 @@ PINNED = {
     ("share-costliest", "share"): 7779,
 }
 # The most that the median time of these rows may be of that of `share`, whose words are counted. With exact numbers in place of the
-# enclosures it is 4.7, 0.68 and 4.5 times as long.
-QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "group-back-sample": 2.8}
+# enclosures it is 4.7, 0.68, 4.5 and 7.6 times as long.
+QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "group-back-sample": 2.8, "way": 2.5}
 # The same within one case, where a time is the median of few calls: up to 3.8 and 0.8 were seen. Without enclosures many jerks take over 2.
 QUICK_ALONE = {"share_sample": 5, "share_jerk": 1.6}
 # And without the time of its own `share`, which can be slow too. The state is compared with 300 more than the steps of that row, at the median
@@ -130,6 +133,7 @@ PARTS = {
     "words": ("sample", "jerk", "cycle", "ended", "duration"),
     "share": ("share", "share_sample", "share_jerk"),
     "led": ("led", "led_ended", "led_jerk"),
+    "away": ("way",),
     "stop": ("stop",),
     "plan": ("plan",),
     "vector": ("vector",),
@@ -158,6 +162,11 @@ COSTLIEST = (
 )
 # Loops from a start outside the limits, whose first cycles are on the way back: each needs a cycle on exact numbers somewhere.
 OUTSIDE = 300
+# Ways back alone: from random starts, and from round numbers, far positions and a hair past the speed limit, where a result can be exactly a binary64 number.
+AWAY = 3000
+AWAY_ROUND = 1000
+# The most of their steps that may need exact numbers, and of the ways back that may ask for memory, as the exact numbers of some steps do.
+MOST_EXACT = 0.001
 CODES = {"ok", "InvalidInput", "TrajectoryDuration", "Line", "SpeedLimit", "NoMotion", "Unbounded", "LimitRange"}
 
 
@@ -306,6 +315,18 @@ def cases():
         limits = " ".join(str(bits(x)) for x in (v, a / 2, j))
         out.append(f"outside-{i} brake {bits(away.choice((0.004, 0.02, 0.25)))} {request(c)} {away.choice(EARLY)} {limits}")
         out.append(f"way-back-{i} back {request(c)} {SAMPLES}")
+    for i, (control, start, target, v, a, j) in enumerate(check_outside.cases(AWAY, seed=20261230)):
+        out.append(f"away-{i} away {request(dict(control=control, current=start, target=target, v_max=v, a_max=a, j_max=j))}")
+    whole = random.Random(20261230)
+    for i in range(AWAY_ROUND):
+        v, a, j = whole.randrange(1, 9) / 2, whole.randrange(1, 17) / 2, whole.randrange(1, 101) / 2
+        side = whole.choice((-1, 1))
+        round_start = (whole.randrange(-6, 7) / 2, side * (v + whole.randrange(1, 9) / 4), side * whole.randrange(0, 5) * a / 4)
+        out.append(f"away-round-{i} away {request(dict(current=round_start, target=(0.0, 0.0, 0.0), v_max=v, a_max=a, j_max=j))}")
+        hair = (whole.uniform(-3, 3), side * v * (1 + 2.0 ** -whole.randrange(20, 40)), 0.0)
+        out.append(f"away-hair-{i} away {request(dict(current=hair, target=(0.0, 0.0, 0.0), v_max=v, a_max=a, j_max=j))}")
+        far = (side * 10 ** whole.uniform(10, 15), side * (v + whole.randrange(1, 9) / 4), 0.0)
+        out.append(f"away-far-{i} away {request(dict(current=far, target=(0.0, 0.0, 0.0), v_max=v, a_max=a, j_max=whole.choice((j, math.inf))))}")
     c = dict(control="position", current=(0.0, 1.5, 0.0), target=(1.0, 0.0, 0.0), v_max=1.0, a_max=2.0, j_max=10.0)
     out.append(f"{LED} back {request(c)} {SAMPLES}")
     shares = random.Random(20261228)
@@ -364,6 +385,12 @@ def read_rows(text):
     if not rows:
         failures.append("no rows")
     return rows, failures
+
+
+def way_steps(fields):
+    """How many steps the way back of a case `away` has: with a jerk limit in position control the usable acceleration, the way, its rounding,
+    its end and the speed there, and else the second to the fourth."""
+    return 5 if fields[2] == "0" and fields[11] != str(bits(math.inf)) else 3
 
 
 def check(case_text, row_text, pinned=PINNED):
@@ -462,6 +489,16 @@ def check(case_text, row_text, pinned=PINNED):
     for part in sorted(COUNTED):
         if not any(n["exact"] for _, _, n in ran.get(part, [])):
             failures.append(f"{part}: no counted cycle reported an exact number, so the exact numbers were not tested")
+    ways = [n for _, code, n in ran.get("way", []) if code == "ok"]
+    failures += [f"{name} way: {code}, but this start has a way back" for name, code, _ in ran.get("way", []) if code != "ok"]
+    away = [line.split() for line in case_text.splitlines() if line.split()[1:2] == ["away"]]
+    asked, exact, heaped = sum(way_steps(fields) for fields in away), sum(n["exact"] for n in ways), sum(n["allocations"] > 0 for n in ways)
+    if ways and not exact:
+        failures.append("way: no step was computed on exact numbers, so their count was not tested")
+    if exact > MOST_EXACT * asked:
+        failures.append(f"way: {exact} of {asked} steps needed exact numbers, over {MOST_EXACT:.1%}")
+    if heaped > MOST_EXACT * len(ways):
+        failures.append(f"way: {heaped} of {len(ways)} ways back asked for memory, over {MOST_EXACT:.1%}")
     accepted = {name for part in ("sample", "share") for name, code, _ in ran.get(part, []) if code == "ok"}
     kinds_of = {}
     for line in case_text.splitlines():
@@ -481,7 +518,7 @@ def summary(ran):
     lines = ["| Part | Cases | Calls | Requests for memory | Most in one call | Most words tried in a cycle | "
              "Longest exact number, limbs | Counted cycles on exact numbers | Most steps in a call | Usual time, ns | Worst time, ns |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_sample", "share_jerk", "led", "led_ended", "led_jerk", "cycle", "ended", "sample", "jerk", "duration", *BACK, "stop", "plan", "vector"):
+    for part in ("follow", "after", *TIMED, "joints", "group", "joints-timed", "group-timed", "share", "share_sample", "share_jerk", "led", "led_ended", "led_jerk", "cycle", "ended", "sample", "jerk", "duration", *BACK, "way", "stop", "plan", "vector"):
         found = [n for _, _, n in ran.get(part, [])]
         if not found:
             continue
@@ -490,7 +527,7 @@ def summary(ran):
             f"| `{part}` | {len(found)} | {sum(n['calls'] for n in found)} | {sum(n['allocations'] for n in found)} "
             f"| {max(n['most'] for n in found)} | {max(n['tried'] for n in found) if counted or part == 'stop' else ''} "
             f"| {max(n['limbs'] for n in found) if counted else ''} "
-            f"| {sum(n['exact'] for n in found) if counted else ''} "
+            f"| {sum(n['exact'] for n in found) if counted or part == 'way' else ''} "
             f"| {max(n['steps'] for n in found) if part in MOST_STEPS else ''} "
             f"| {statistics.median(n['usual'] for n in found):.0f} | {max(n['worst'] for n in found)} |")
     return "\n".join(lines)

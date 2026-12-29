@@ -8,8 +8,8 @@ mod Single ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, false, true, ⊤, ◌⊎◌
 from Rattle.controller.crate.needs use
-    control-follow-returns-clause-only-goal, control-follow_counted-returns-clause-only-goal, control-protective_stop-returns-clause-only-goal, control-protective_stop-returns-clause-stopped-goal, control-update_timed-returns-then-follows-clause-only-goal
-from Rattle.controller.crate.proofs.Calls use control-follow-returns
+    control-follow-returns-in-Err-clause-only-goal, control-follow-returns-clause-only-goal, control-follow_counted-returns-clause-only-goal, control-protective_stop-returns-clause-only-goal, control-protective_stop-returns-clause-stopped-goal, control-update_timed-returns-then-follows-clause-only-goal
+from Rattle.controller.crate.proofs.Calls use refused-on, control-follow-returns
 from Rattle.controller.specs use Followed, Told, Left, Stepped, Stopped, UpdatedAs, beside, follows, joined, onward, stopping
 from Rattle.controller.types use Following, Idle, Released, Stopping, control-Controller, control-Mode, control-Output
 from Rattle.joint_modes.specs.Clock use Later, on
@@ -17,7 +17,8 @@ from Rattle.joint_modes.types use clock-Clock
 from Rattle.outside.specs use Stopped as Halted
 from Rattle.outside.types use parts-Motion
 from Rattle.outside_joints.specs use EndedOn, StateOn, UnderwayOn
-from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Seen
+from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Seen, state-of
+from Rattle.outside_joints.specs.Lemmas.Jerks use one-jerk
 from Rattle.outside_joints.specs.Lemmas.Instants use instant-one
 from Rattle.outside_joints.types use motion-Motion
 from Rattle.core.specs.Numbers.F64 use from_bits
@@ -58,7 +59,7 @@ control-follow-returns-clause-only k (Err InvalidInput) (inr (inr none)) =
     let c = k.args.c.old in
     let next = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
     let one = subst (λ n. Seen c.timing.whole c.motion n c.cycle (Err InvalidInput)) (sym next.1) none in
-    let same : Err InvalidInput ≡ Ok k.in-Ok.field-0 = k.sample-sampled.ensures.only (Err InvalidInput) one ∙ k.in-Ok.is in
+    let same : Err InvalidInput ≡ Ok k.in-Ok.field-0.0 = k.command-read.ensures.only (Err InvalidInput) one ∙ ap state-of k.in-Ok.is in
     absurd (false≢true (ap answered same))
 control-follow-returns-clause-only k (Err TrajectoryDuration) h = absurd h
 control-follow-returns-clause-only k (Err NoMotion) h = absurd h
@@ -72,7 +73,7 @@ control-follow-returns-clause-only k (Ok (out, next)) h =
     let (u, at-u, (_, over-u, under-u, _)) = mine.2 in
     let whole = c.timing.whole in
     let at-n : Instant whole c.motion k.in-Some.field-0 c.cycle t = subst (λ n. Instant whole c.motion n c.cycle t) (sym on-it.1) at in
-    let same : Ok out.state ≡ Ok k.in-Ok.field-0 = k.sample-sampled.ensures.only (Ok out.state) (t, at-n, state-at) ∙ k.in-Ok.is in
+    let same : Ok out.state ≡ Ok k.in-Ok.field-0.0 = k.command-read.ensures.only (Ok out.state) (t, at-n, state-at) ∙ ap state-of k.in-Ok.is in
     let state = ap (answer-of out.state) same in
     let there = instant-one whole c.motion _ c.cycle u t at-u at in
     let done = one-end c.motion t _ _ over under (subst (λ x. _ ≡ true → EndedOn c.motion x) there over-u)
@@ -80,10 +81,27 @@ control-follow-returns-clause-only k (Ok (out, next)) h =
     let clock = ap (λ x. x.clock) h.5 ∙ sym on-it.1 in
     let time = one-time (on k.args.c.new.clock c.cycle) _ _
         (subst (λ n. Told (on n c.cycle) out.time) (clock ∙ sym (ap (λ x. x.clock) k.end-c)) h.4) mine.4 in
-    let jerk = k.jerk-jerk.ensures.only out.jerk
-        (λ x at-x. subst (λ y. JerkOn c.motion y out.jerk) (instant-one whole c.motion _ c.cycle t x at-n at-x) jerk-at) in
+    let (_, _, _, _, mine-at) = (k.command-read.ensures.value _ k.in-Ok.is).1 t at-n in
+    let jerk = one-jerk c.motion t out.state out.jerk _ state-at jerk-at mine-at in
     let kept = h.5 ∙ ap (onward c) state ∙ sym mine.5 in
     λ i. Ok (record { state = state i; finished = done i; new_calculation = h.3 i; time = time i; jerk = jerk i; }, kept i)
+
+-- A refusal is the only answer where there is no state.
+pub control-follow-returns-in-Err-clause-only {𝓁} : control-follow-returns-in-Err-clause-only-goal {𝓁}
+control-follow-returns-in-Err-clause-only k (Err InvalidInput) h =
+    let (t, _, state) = k.command-read.ensures.refused k.in-Err.field-0 k.in-Err.is in
+    ap Err (sym (refused-on k.args.c.old.motion t _ state))
+control-follow-returns-in-Err-clause-only k (Err TrajectoryDuration) h = absurd h
+control-follow-returns-in-Err-clause-only k (Err NoMotion) h = absurd h
+control-follow-returns-in-Err-clause-only k (Err Unbounded) h = absurd h
+control-follow-returns-in-Err-clause-only k (Err LimitRange) h = absurd h
+control-follow-returns-in-Err-clause-only k (Ok (out, next)) h =
+    let c = k.args.c.old in
+    let on-it = subst (Later c.cycle c.clock) k.in-Some.is k.later.ensures.value in
+    let (t, at, (state-at, _, _, _)) = h.2 in
+    let at-n = subst (λ n. Instant c.timing.whole c.motion n c.cycle t) (sym on-it.1) at in
+    let same : Ok out.state ≡ Err k.in-Err.field-0 = k.command-read.ensures.only (Ok out.state) (t, at-n, state-at) ∙ ap state-of k.in-Err.is in
+    absurd (false≢true (sym (ap answered same)))
 
 pub control-follow_counted-returns-clause-only {𝓁} : control-follow_counted-returns-clause-only-goal {𝓁}
 control-follow_counted-returns-clause-only k r h = k.follow.ensures.only r h ∙ elim k.match-follow.branch [
