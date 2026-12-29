@@ -20,9 +20,11 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Past-by as Past_by, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Rate-raised as Rate_raised, Speed-raised as Speed_raised, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
-ghost { from RattleFloats.Value use IsFinite };
+ghost { from RattleFloats.Ieee use inf };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { use Rattle.fast.specs.Clause as Clause };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from Rattle.motion.types use Position, Velocity };
 
@@ -128,6 +130,15 @@ fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
 // that is left without its acceleration. That last one is rounded here, so where it counts the limit is a few words above it.
 #[total]
 pub fn wider(start: &State, l: &Limits) -> Limits
+    ensures raised {
+        IsFinite start.now.v → IsFinite start.now.a → Clause.Limit result.v_max → Clause.Limit result.a_max → Clause.Limit l.now.j_max
+            → Speed_raised (val l.now.v_max) (val start.now.v) (val start.now.a) l.now.j_max (val result.v_max)
+                × Rate_raised (val l.now.a_max) (val start.now.a) (val result.a_max)
+    }
+    ensures free {
+        IsFinite start.now.v → Clause.Limit result.v_max → l.now.j_max ≡ inf false
+            → Speed_raised (val l.now.v_max) (val start.now.v) (val start.now.a) l.now.j_max (val result.v_max) × (result.a_max ≡ l.now.a_max)
+    }
     ensures others { (result.j_max ≡ l.now.j_max) × (result.v_min ≡ l.now.v_min) × (result.a_min ≡ l.now.a_min) }
 {
     let speed = most(l.v_max, start.v.abs());
@@ -139,20 +150,10 @@ pub fn wider(start: &State, l: &Limits) -> Limits
     Limits { v_max, a_max: most(l.a_max, start.a.abs()), ..*l }
 }
 
-// Whether the limit y is x or above it by no more than `check` lets a start pass it.
-#[total]
-fn by_a_hair(x: f64, y: f64) -> bool
-    ensures { result ≡ true → Past_by x y }
-{
-    x.is_finite() && y.is_finite() && x >= 0.0 && x <= y && y * 0.9999999999985 <= x
-}
-
 #[total]
 fn up(x: f64) -> f64 {
     if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(16)) } else { x }
 }
-
-
 
 // Whether a start at `x` can raise the limit y to itself: to none from 1e9 on.
 #[total]
@@ -323,11 +324,7 @@ fn smoothly<level l>(input: &Input, start: &State, target: &State, limits: &Limi
     match one::plan_raised(start, target, limits, &mut tries) {
         Err(why::START) => {
             let more = wider(start, limits);
-            if by_a_hair(limits.v_max, more.v_max) && by_a_hair(limits.a_max, more.a_max) {
-                one::plan_raised(start, target, &more, &mut tries)
-            } else {
-                Err(why::START)
-            }
+            one::plan_raised(start, target, &more, &mut tries)
         }
         found => found,
     }
@@ -535,7 +532,7 @@ fn ramps(input: &Input, start: &State, target: &State, limits: &Limits, by: Unit
     match ramps_in(input, start, target, limits, by) {
         Err(why::START) => {
             let more = wider(start, limits);
-            if by_a_hair(limits.v_max, more.v_max) { ramps_in(input, start, target, &more, by) } else { Err(why::START) }
+            ramps_in(input, start, target, &more, by)
         }
         found => found,
     }
