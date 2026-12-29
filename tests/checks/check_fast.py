@@ -15,6 +15,7 @@ import math
 import random
 import sys
 from collections import Counter
+from decimal import Decimal, localcontext
 from fractions import Fraction as F
 
 import check_fast_plain as one
@@ -595,41 +596,46 @@ def allowing(rng, kind, jerk, n, pace):
             return [given for given, _ in found], least, cycle, time, None
 
 
-def rests_by(x, time):
-    """Whether a joint gets from rest at its start to rest at its target in the time, in fractions: the furthest way that it can go is as long."""
-    way, v, a, t = abs(F(x[3]) - F(x[0])), F(x[6]), F(x[7]), F(time)
-    cruise = t - way / v  # as long as the ramp to the speed v and no shorter, if the motion gets to that speed
-    if x[8] == INF:
-        return cruise >= v / a if way >= v * v / a else t * t >= 4 * way / a
-    j = F(x[8])
-    held = v * j > a * a
-    ramp = v / a + a / j if held else None  # else it is the root of 4 v / j
-    if way >= v * ramp if held else way * way >= 4 * v ** 3 / j:
-        return cruise >= ramp if held else cruise >= 0 and cruise * cruise >= 4 * v / j
-    half = t / 2
-    peak = j * half * half / 4 if half <= 2 * a / j else a * (half - a / j)
-    return peak * half >= way
+def reaches(x, time):
+    """Whether a joint that starts at rest has a motion of the time that ends within the share of the row around a target at rest, in 60 digits: whether the
+    furthest one that ends as fast as the row allows gets there."""
+    with localcontext() as context:
+        context.prec = 60
+        def number(y):
+            return Decimal(F(y).numerator) / F(y).denominator
+
+        def ramp(w):  # from rest to the speed w
+            return w / a if x[8] == INF else w / a + a / j if w * j > a * a else 2 * (w / j).sqrt()
+
+        way, v, a, t = abs(number(x[3]) - number(x[0])), number(x[6]), number(x[7]), number(time)
+        j = number(x[8]) if x[8] < INF else None
+        left = number(SHARE * table(x, F(time), True)[0])
+        low, high = left, v
+        if ramp(left) > t:
+            return False
+        for _ in range(180):
+            peak = (low + high) / 2
+            low, high = (peak, high) if ramp(peak) + ramp(peak - left) <= t else (low, peak)
+        first, last = ramp(low), ramp(low - left)
+        far = low * first / 2 + (low + left) * last / 2 + low * (t - first - last)
+        return far + number(SHARE * table(x, F(time), True, F(low))[1]) >= way
 
 
 def rest_time(asked):
-    """The first float in which all these joints get from rest to rest."""
+    """The first float in which each of these joints, all from rest to rest, has a motion that ends within the share of its row."""
     def about(x):
         way, v, a, j = abs(x[3] - x[0]), *x[6:9]
         ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)
         if way >= v * ramp(v):
             return way / v + ramp(v)
         return 4 * (way / (2 * j)) ** (1 / 3) if j < INF and way <= 2 * a ** 3 / j ** 2 else a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
-    time = max(map(about, asked)) * (1 - 1e-14)
-    while not all(rests_by(x, time) for x in asked):
-        time = math.nextafter(time, INF)
-    return time
-
-
-def first_arrival(least, cycle, fastest):
-    """The first time that the pace allows for joints that need `fastest` from rest to rest, or None where what an answer may miss could decide about a cycle:
-    a motion that ends beside the target takes less time by a 10⁻¹¹th at most."""
-    time, sooner = whole(least, cycle, fastest)[0], whole(least, cycle, fastest * (1 - 1e-10))[0]
-    return time if not cycle or time == sooner else None
+    times = [about(x) for x in asked]
+    slow = [x for x, time in zip(asked, times) if time >= max(times) * (1 - 1e-9)]
+    low, high = max(times) * (1 - 1e-10), max(times) * (1 + 1e-10)
+    while math.nextafter(low, INF) < high:
+        middle = low + (high - low) / 2
+        low, high = (low, middle) if all(reaches(x, middle) for x in slow) else (middle, high)
+    return high
 
 
 def resting(rng, jerk, n, pace):
@@ -640,8 +646,8 @@ def resting(rng, jerk, n, pace):
         fastest = rest_time(asked)
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
         cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
-        time = first_arrival(least, cycle, fastest)
-        if time is not None and time < LONGEST:
+        time, _ = whole(least, cycle, fastest)
+        if time < LONGEST:
             return asked, least, cycle, time, None
 
 
