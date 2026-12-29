@@ -1,0 +1,99 @@
+-- The limits of the reference are words of limits, and the same in both directions if those of the joints are.
+from Prim.Native.Nat use suc, zero as nought
+from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, ltb, min, true, ℕ, ◌≡◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌+◌, ◌-◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use All-even, cap, den, facing, far, is-placed, Least, num, opened, opened-pull, placed, Share
+from Rattle.group_motion.types use line-Member
+from Rattle.motion.specs use infinity
+from Rattle.motion.specs use zero?
+from Rattle.motion.specs.Sides use a-low, low, matches, sided, sided-at, v-low
+from Rattle.motion.types use input-Input, Position, Velocity
+from std.Bool use false≢true
+from native.List use get_elem?
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+either-way : (P : ℕ → Type 0) (b : Bool) (x y : ℕ) → P x → P y → P (cond b x y)
+either-way P true x y p q = p
+either-way P false x y p q = q
+
+pub least-small : (d : Bool) (k c : ℕ) (r : input-Input) (ms : List line-Member) (w : ℕ) → Least d k c r ms w → w ≤ₙ infinity
+least-small d k c r [] w h = omega (h)
+least-small d k c r (x ∷ ms) w h = go (least-small d k c r ms) x.line h
+  where
+    go : ((w' : ℕ) → Least d k c r ms w' → w' ≤ₙ infinity) → (b : Bool)
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r x.input) d) k x.input) (num c r x.input) (den c r x.input) a × Least d k c r ms b' × (w ≡ min a b')) (Least d k c r ms w)
+        → w ≤ₙ infinity
+    go rec true (a, b', s, l, is) = let up = rec b' l in grind (is, up)
+    go rec false l = rec w l
+
+-- Where no joint on the line differs, the least limits for the reference going down are those for it going up.
+same-low : (hi lo : ℕ) → matches hi lo ≡ true → low hi lo ≡ hi
+same-low hi lo h = pick (zero? lo) refl
+  where
+    pick : (b : Bool) → zero? lo ≡ b → cond b hi (lo - 9223372036854775808) ≡ hi
+    pick true e = refl
+    pick false e = let is : lo ≡ hi + 9223372036854775808 = grind (e, h) in omega (is)
+
+even-speeds : (i : input-Input) → placed i ≡ true → sided i ≡ false → matches (to_bits i.limits.v_max) (to_bits i.limits.v_min) ≡ true
+even-speeds i at h = pick i.control at h
+  where
+    pick : (c : _) → is-placed c ≡ true → sided-at c i.limits ≡ false → matches (to_bits i.limits.v_max) (to_bits i.limits.v_min) ≡ true
+    pick Position at h = grind_qf only (h)
+    pick Velocity at h = absurd (false≢true at)
+
+even-pulls : (i : input-Input) → sided i ≡ false → matches (to_bits i.limits.a_max) (to_bits i.limits.a_min) ≡ true
+even-pulls i h = pick i.control h
+  where
+    pick : (c : _) → sided-at c i.limits ≡ false → matches (to_bits i.limits.a_max) (to_bits i.limits.a_min) ≡ true
+    pick Position h = grind_qf only (h)
+    pick Velocity h = grind_qf only (h)
+
+even-cap : (k n : ℕ) (i : input-Input) → sided i ≡ false → cap (facing n true) k i ≡ cap (facing n false) k i
+even-cap k n i even = pick (placed i) refl
+  where
+    low-pull : a-low i.limits ≡ to_bits i.limits.a_max
+    low-pull = same-low _ _ (even-pulls i even)
+    pull : (x y : Bool) → far (cond x (a-low i.limits) (to_bits i.limits.a_max)) ≡ far (cond y (a-low i.limits) (to_bits i.limits.a_max))
+    pull x y = ap far (each x ∙ sym (each y))
+      where
+        each : (x : Bool) → cond x (a-low i.limits) (to_bits i.limits.a_max) ≡ to_bits i.limits.a_max
+        each true = low-pull
+        each false = refl
+    speed : placed i ≡ true → (x y : Bool) → far (cond x (v-low i.limits) (to_bits i.limits.v_max)) ≡ far (cond y (v-low i.limits) (to_bits i.limits.v_max))
+    speed at x y = ap far (each x ∙ sym (each y))
+      where
+        each : (x : Bool) → cond x (v-low i.limits) (to_bits i.limits.v_max) ≡ to_bits i.limits.v_max
+        each true = same-low _ _ (even-speeds i at even)
+        each false = refl
+    rest : (x : Bool) → ℕ
+    rest x = cond (eqb k 1) (far (cond x (a-low i.limits) (to_bits i.limits.a_max))) (to_bits i.limits.j_max)
+    rests : (x y : Bool) → rest x ≡ rest y
+    rests x y = ap (λ w. cond (eqb k 1) w (to_bits i.limits.j_max)) (pull x y)
+    pick : (b : Bool) → placed i ≡ b → cap (facing n true) k i ≡ cap (facing n false) k i
+    pick true e =
+        ap (λ w. cond (eqb k 0) (cond (placed i) w infinity) (rest (facing n true))) (speed e (facing n true) (facing n false))
+        ∙ ap (λ w. cond (eqb k 0) (cond (placed i) (far (cond (facing n false) (v-low i.limits) (to_bits i.limits.v_max))) infinity) w) (rests (facing n true) (facing n false))
+    pick false e =
+        ap (λ b. cond (eqb k 0) (cond b (far (cond (facing n true) (v-low i.limits) (to_bits i.limits.v_max))) infinity) (rest (facing n true))) e
+        ∙ ap (λ w. cond (eqb k 0) infinity w) (rests (facing n true) (facing n false))
+        ∙ sym (ap (λ b. cond (eqb k 0) (cond b (far (cond (facing n false) (v-low i.limits) (to_bits i.limits.v_max))) infinity) (rest (facing n false))) e)
+
+pub least-even : (k c : ℕ) (r : input-Input) (ms : List line-Member) (w : ℕ) → All-even ms → Least false k c r ms w → Least true k c r ms w
+least-even k c r [] w even h = h
+least-even k c r (m ∷ ms) w even h = pick (λ w h. least-even k c r ms w (λ n x at on. even (suc n) x at on) h) m.line refl h
+  where
+    pick : ((w : ℕ) → Least false k c r ms w → Least true k c r ms w) → (b : Bool) → m.line ≡ b
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r m.input) false) k m.input) (num c r m.input) (den c r m.input) a × Least false k c r ms b' × (w ≡ min a b'))
+            (Least false k c r ms w)
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r m.input) true) k m.input) (num c r m.input) (den c r m.input) a × Least true k c r ms b' × (w ≡ min a b'))
+            (Least true k c r ms w)
+    pick rec true e (a, b', s, l, is) =
+        (a, b', subst (λ l. Share l (num c r m.input) (den c r m.input) a) (sym (even-cap k (num c r m.input) m.input (even nought m refl e))) s, rec b' l, is)
+    pick rec false e l = rec w l
+
+pub opened-small : (v : ℕ) → v ≤ₙ infinity → opened v ≤ₙ infinity
+opened-small v s = either-way (λ x. x ≤ₙ infinity) (ltb v 4741671816366391296) v infinity s omega
+
+pub pull-small : (a j : ℕ) → a ≤ₙ infinity → opened-pull a j ≤ₙ infinity
+pull-small a j s =
+    either-way (λ x. x ≤ₙ infinity) (eqb j infinity) (far a) (opened a) (either-way (λ x. x ≤ₙ infinity) (eqb a infinity) 9218868437227405311 a omega s) (opened-small a s)
