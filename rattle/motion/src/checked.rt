@@ -857,7 +857,7 @@ pub(crate) fn uneven_velocity<level l>(input: &Input) -> Result<Trajectory, Erro
     let (start, target) = (State { p: c.v, v: c.a, a: 0.0 }, State { p: g.v, v: g.a, a: 0.0 });
     let limits = Limits { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: -below(l.a_min, l.a_max), a_min: 0.0 };
     let quick = brief(g.v - c.v, (c.a, g.a), (0.0, 0.0), &Given { v_max: least(l.a_max, -limits.v_min), a_max: l.j_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 });
-    let mut by = Units { time: 1.0, space: 1.0 };
+    let mut by = Units { time: 1.0, length: 1.0 };
     if let Some(t) = quick {
         by.time = unit_below(t);
     }
@@ -867,7 +867,7 @@ pub(crate) fn uneven_velocity<level l>(input: &Input) -> Result<Trajectory, Erro
             return Ok(tr);
         }
         // The planner refuses the last part of a second before 7000. In units of 2 s that is not the last.
-        by = if left == 3 { Units { time: 2.0, space: if l.j_max < 500000000.0 { 2.0 } else { 1.0 } } } else { Units { time: least(unit_below(own_time(input)), 1.0), space: 1.0 } };
+        by = if left == 3 { Units { time: 2.0, length: if l.j_max < 500000000.0 { 0.5 } else { 1.0 } } } else { Units { time: least(unit_below(own_time(input)), 1.0), length: 1.0 } };
         left -= 1;
     }
     Err(Error::TrajectoryDuration)
@@ -878,15 +878,15 @@ fn sloped<level l>(input: &Input, start: &State, target: &State, l: &Limits, by:
     where l >= 1, logic l
 {
     let (start, target) = told(start, target, by);
-    let far = |x: f64| least(x * by.space / by.time, TOP);
-    let limits = Limits { v_max: far(l.v_max), a_max: l.a_max * by.space, j_max: l.j_max, v_min: -far(-l.v_min), a_min: 0.0 };
+    let far = |x: f64| least(x / by.length / by.time, TOP);
+    let limits = Limits { v_max: far(l.v_max), a_max: l.a_max / by.length, j_max: l.j_max, v_min: -far(-l.v_min), a_min: 0.0 };
     // A limit past the range of the planner stands for one that no motion reaches.
     let q = match plain_sided::plan(&start, &target, &limits) {
         Err(why::START) => plain_sided::plan(&start, &target, &Limits { v_max: most(limits.v_max, start.v), v_min: -most(-limits.v_min, -start.v), ..limits }).ok()?,
         found => found.ok()?,
     };
-    if by.time == 2.0 && !in_time(&q) {
+    if by.time == 2.0 && !in_time(&q.ramps) {
         return None;
     }
-    Some(ramped(input, &q, start.v, target.v, limits.a_max, by))
+    Some(ramped(input, &q, by))
 }

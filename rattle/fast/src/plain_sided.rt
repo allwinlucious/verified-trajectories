@@ -10,7 +10,7 @@ use pairs::exact::Pair;
 use ramps::near::{N, at_most, constant, copy, decode, minus, plus as sum, sub, times};
 
 use crate::one_check::{Limits, State};
-use crate::plain;
+use crate::plain::{self, Plan};
 use crate::plain_check::{LATEST, Ramps, counts, lasting, range, sized};
 use crate::plain_near::{added, counted, joined, product, quotient, root, scaled};
 use crate::why;
@@ -459,16 +459,16 @@ fn tried<level l>(p: &Sided, down: bool, q: &Ramps) -> Option<Ramps>
 }
 
 #[total]
-fn search<level l>(p: &Sided) -> Result<Ramps, u32>
+fn search<level l>(p: &Sided) -> Result<(Ramps, bool), u32>
     where l >= 1, logic l
     requires { specs.Sided-Sane p.now }
-    ensures found { (r : _) → result ≡ Ok r → (down : _) × specs.Sided-Right (specs.sided p.now) down r }
+    ensures found { (r : _) → result ≡ Ok r → specs.Sided-Right (specs.sided p.now) r.1 r.0 }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     let up = rising(p);
     let q = corner(p, !up, 0.0, 0.0);
     if let Some(q) = tried(p, !up, &q) {
-        return Ok(q);
+        return Ok((q, !up));
     }
     let most = p.u.abs().max(p.w.abs());
     let unit = 1.1102230246251565e-16 * most;
@@ -478,14 +478,14 @@ fn search<level l>(p: &Sided) -> Result<Ramps, u32>
     // Rounding the time of a long ramp takes up to one unit of the room for the speed.
     for change in [ramp, added(ramp, joined(0.0, -2.625 * unit)), added(ramp, joined(0.0, -3.5 * unit)), crossing(p)] {
         if let Some(q) = tried(p, falls, &single(p, change)) {
-            return Ok(q);
+            return Ok((q, falls));
         }
     }
     let long = q.t1 + q.t2 + q.t3 > 7000.000001;
     for down in [!up, up] {
         for (speed, place) in [(3.5, 7.0), (2.625, 7.0), (3.25, 6.5), (3.0, 6.25), (2.625, 6.75), (1.75, 7.25), (0.0, 7.0), (0.0, 0.0)] {
             if let Some(q) = tried(p, down, &corner(p, down, speed * unit, place * row)) {
-                return Ok(q);
+                return Ok((q, down));
             }
         }
     }
@@ -502,32 +502,32 @@ pub fn equal(limits: &Limits) -> bool
     ((limits.v_min == 0.0) | (limits.v_min == -limits.v_max)) & ((limits.a_min == 0.0) | (limits.a_min == -limits.a_max))
 }
 
-/// The motion of one joint.
+/// The motion of one joint, whether its first ramp goes down, and the acceleration limit up, which is that of its ramps where the limits are the same.
 #[inline(always)]
 #[total]
-pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32>
+pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
     where l >= 1, logic l
     ensures answers { (r : _) → result ≡ Ok r → specs.Sided-Planned start.now target.now limits.now r }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     if equal(limits) {
-        return match plain::plan(start, target, &Limits { v_min: 0.0, a_min: 0.0, ..*limits }) {
-            Ok(q) => Ok(q.ramps),
-            Err(code) => Err(code),
-        };
+        return plain::plan(start, target, &Limits { v_min: 0.0, a_min: 0.0, ..*limits });
     }
     apart(start, target, limits)
 }
 
 #[inline(never)]
 #[total]
-fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32>
+fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
     where l >= 1, logic l
     ensures answers { (r : _) → result ≡ Ok r → specs.Sided-Answers start.now target.now limits.now r }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     match accept(start, target, limits) {
-        Ok(p) => search(&p),
+        Ok(p) => match search(&p) {
+            Ok((ramps, down)) => Ok(Plan { ramps, down, rate: limits.a_max }),
+            Err(code) => Err(code),
+        },
         Err(code) => Err(code),
     }
 }
