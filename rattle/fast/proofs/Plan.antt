@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use Bool, cond, Err, false, inl, inr, None, not, Ok
 mod Plan ⦃this_target : ThisTarget⦄ where
 
 from Rattle.fast.crate.needs use
-    one-answer-done-requires-goal, one-answer-right_from-requires-goal, one-done-returns-clause-done-goal, one-done-smaller-requires-goal,
+    one-answer-done-requires-goal, one-answer-returns-clause-answers-goal, one-answer-right_from-requires-goal, one-done-returns-clause-done-goal, one-done-smaller-requires-goal,
     one-judge-span-requires-goal, one-judge-unbeaten-requires-goal, one-plan-answer-in-Some-requires-goal, one-plan-answer-requires-goal,
     one-plan-fastest-requires-goal, one-plan-resting-requires-goal, one-plan-returns-in-Some-2-clause-planned-goal,
     one-plan-returns-in-Some-3-clause-planned-goal, one-plan-returns-in-Some-clause-planned-goal, one-plan-stretch-v-requires-goal,
@@ -59,12 +59,12 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub one-answer-right_from-requires {𝓁} : one-answer-right_from-requires-goal {𝓁}
 one-answer-right_from-requires k =
-    let (o, q, sound, holds, _) = k.requires in
-    ((o, q, sound, holds, (k.view-v.ensures.sees o q sound holds).0), k.summed-time.ensures.summed)
+    let ((o, q, sound, holds), located) = k.requires in
+    ((o, q, sound, holds, (k.view-v.ensures.sees o q sound holds).0), k.summed-time.ensures.summed, λ is. (o, q, sound, holds, (located o q sound holds is).0))
 
 pub one-answer-done-requires {𝓁} : one-answer-done-requires-goal {𝓁}
 one-answer-done-requires k =
-    let (o, q, sound, holds, _) = k.requires in
+    let ((o, q, sound, holds), _) = k.requires in
     ((o, q, sound, holds, (k.view-v.ensures.sees o q sound holds).0), k.summed-time.ensures.summed)
 
 -- ---- The time in seconds
@@ -217,13 +217,11 @@ one-plan-stretch-v-requires k = held _ _ _ k.in_ok-s.field-0 (k.accept-s.ensures
 
 pub one-plan-answer-requires {𝓁} : one-plan-answer-requires-goal {𝓁}
 one-plan-answer-requires k =
-    let (o, q, sound, holds) = held _ _ _ k.in_ok-s.field-0 (k.accept-s.ensures.asked _ k.in_ok-s.is) in
-    (o, q, sound, holds, k.stretch-v.ensures.located o q sound holds)
+    (held _ _ _ k.in_ok-s.field-0 (k.accept-s.ensures.asked _ k.in_ok-s.is), k.stretch-v.ensures.located)
 
 pub one-plan-answer-in-Some-requires {𝓁} : one-plan-answer-in-Some-requires-goal {𝓁}
 one-plan-answer-in-Some-requires k =
-    let (o, q, sound, holds) = held _ _ _ k.in_ok-s.field-0 (k.accept-s.ensures.asked _ k.in_ok-s.is) in
-    (o, q, sound, holds, k.stretch-v.ensures.located o q sound holds)
+    (held _ _ _ k.in_ok-s.field-0 (k.accept-s.ensures.asked _ k.in_ok-s.is), k.stretch-v.ensures.located)
 
 pub one-plan-returns-in-Some-clause-planned {𝓁} : one-plan-returns-in-Some-clause-planned-goal {𝓁}
 one-plan-returns-in-Some-clause-planned k p is =
@@ -471,6 +469,18 @@ by_done o q v row p (d, b, r, j, time) right =
   where
     same : forwards p ≡ back-row v.back row
     same = (λ i. back-row (b i) (r i))
+
+pub one-answer-returns-clause-answers {𝓁} : one-answer-returns-clause-answers-goal {𝓁}
+one-answer-returns-clause-answers k p is o q sound holds =
+    let v = k.view-v.result in
+    let sees = (k.view-v.ensures.sees o q sound holds).0 in
+    let row = k.turned-row.result in
+    elim k.if-right_from.branch [
+      | inr way ↦ absurd (none_some _ (sym way.value-is ∙ is))
+      | inl way ↦
+          subst (Answered o q) (some-injective _ _ (sym way.value-is ∙ is))
+            (by_done o q v row way.done.result (way.done.ensures.done o q sound holds sees (k.right_from.ensures.follows way.if-right_from.is o q sound holds sees))
+              (k.right_from.ensures.right way.if-right_from.is o q sound holds sees (k.requires.1 o q sound holds))) ]
 
 -- What `resting` knows once the fastest motion is found.
 pub record Rested (o : ℚ) (q : Ask) (v : level-View) (t : Pair) : Type 1 where
