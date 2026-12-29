@@ -8,14 +8,11 @@ Only "restarted far away" counts a motion that needs the room for rounded positi
 Then the answer may last its time s, 2⁻³⁸ of it and 2⁻⁴⁰ s more, and nothing beyond. In some requests the joints may arrive only from a time on, after whole
 cycles, or both: s is then a time that this allows, and answers under limits raised by a hair count too. So that a short wrong answer does not count as
 a right one, `faulty` follows each answer in fractions too. The program is only asked for its answers, never whether they are right. The requests of `FIXED` are always asked.
-Joints without a jerk limit can share a time that lies between two numbers, and none that is a number. Then no answer is right: `impossible` proves it
-in fractions for each such refusal, which counts apart.
 Its check of an answer is asked only about rows next to `LONGEST`: it has to say yes up to exactly this time, and no to every later one.
 """
 import ctypes
 import math
 import random
-import struct
 import sys
 from collections import Counter
 from fractions import Fraction as F
@@ -42,6 +39,9 @@ FIXED = (
        -1, (4.090249271430824e-15, 0.020781776274956476, 0.0, 3.926816796927943e-18, 0.0)),)),
     ("two joints whose ramps end beside the targets, no jerk limit",
      tuple(((0.0, .5 * s, 0.0, (1.25 - 2.0 ** -51) * s, 2.0 * s, 0.0, 3.0, 1.5, INF), s, (2.0,)) for s in (1, -1))),
+    ("a joint that slows down to just before its target beside one that gets just past it, no jerk limit",
+     (((7 * 2.0 ** -56, 2.0, 0.0, 1.5 + 3 * 2.0 ** -52, 1.0, 0.0, 3.0, 1.0, INF), 1, (-1.0, 1.0)),
+      ((14 * 2.0 ** -55, 1.0, 0.0, 1.5, 2.0, 0.0, 3.0, 1.0, INF), 1, (-1.0, 2.0)))),
     ("two joints whose ramps end beside the targets, jerk limit",
      tuple(((0.0, 1.0 * s, 0.0, (1.5 - 2.0 ** -52) * s, 2.5 * s, 3.0 * s, 4.0, 3.0, 3.0), s, (3.0, -3.0, 0.0, 0.0, 0.0)) for s in (1, -1))),
     ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
@@ -85,13 +85,13 @@ def follow(given, phases):
     return state, speed, acceleration, most
 
 
-def table(given, time, group, change=0):
+def table(given, time, group, peak=0):
     """What the end may miss of the speed and of the way after the time: the row for one joint, by sizes that are known before the motion, or that for a
-    joint of a group. The change to the speed between the ramps counts in a group without a jerk limit."""
+    joint of a group. Without a jerk limit this one counts the greatest speed on the way, so that between the ramps too."""
     p0, u, b, pf, w, f, v, a = map(F, given[:8])
     if given[8] == INF:
         size = max(abs(u), abs(w))
-        return (F(0), (2 * change + abs(u) + abs(w)) * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
+        return (F(0), 8 * max(size, abs(peak)) * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
     if group:
         return row_of_group(u, b, w, f, v, a, pf - p0, time)
     size = min(v, abs(u) + abs(w) + (b * b + f * f) / F(given[8]))
@@ -105,13 +105,13 @@ def rounded(given):
 
 
 def turn(given, phases):
-    """The change to the speed between two ramps at the full acceleration, or 0 if the motion has another form."""
+    """The speed between two ramps at the full acceleration, or 0 if the motion has another form."""
     u, a = F(given[1]), F(given[7])
     phases = [(length, rate) for length, rate in phases if length]
-    if not phases or not phases[0][1]:
+    if not phases:
         return F(0)
     fits = len(phases) <= 3 and all(abs(rate) in (0, a) for _, rate in phases) and (len(phases) < 3 or not phases[1][1])
-    return phases[0][0] * a if fits else F(0)
+    return u + phases[0][0] * phases[0][1] if fits else F(0)
 
 
 def row_of_group(u, b, w, f, v, a, d, time):
@@ -244,68 +244,11 @@ def allowed(time):
     return time + time / 2 ** 38 + F(1, 2 ** 40)
 
 
-def number_from(x):
-    """The least number that is not below."""
-    near = float(x)
-    return near if F(near) >= x else math.nextafter(near, math.inf)
-
-
-def shut(given, start, end):
-    """Whether a joint without a jerk limit misses the target by more than the whole row of a group at every time from `start` to `end`. Where all ways
-    are too short, or all too long, the miss less the row is least at one of four speeds between the ramps: those of the ends, the highest and the
-    lowest. The way at an end's speed is linear in the time, that at the highest convex. For the lowest its slope at `start` bounds it. At one time
-    the two are rounded to the next number that the joint can still hold, as an answer has numbers alone."""
-    p0, u, _, pf, w, _, v, a = map(F, given[:8])
-    start, v = max(start, abs(w - u) / a), max(v, abs(u))
-    if start > end:
-        return True
-
-    def ways(time):
-        hold = time - abs(w - u) / a
-        peak, least = min((a * time + u + w) / 2, v), max((u + w - a * time) / 2, -v)
-        if start == end:
-            peak, least = -F(number_from(-peak)), F(number_from(least))
-        for speed, rest in ((peak, time - (2 * peak - u - w) / a), (least, time - (u + w - 2 * least) / a), (u, hold), (w, hold)):
-            way = follow(given, through(u, [(speed, rest), (w, F(0))], a))[0][0]
-            yield s * way, s * speed, abs(speed - u)
-
-    for s in (1, -1):
-        target = s * (pf - p0)
-        first, last = list(ways(start)), list(ways(end))
-        if s < 0:
-            first[:2], last[:2] = first[1::-1], last[1::-1]
-        bounds = [max(first[i][0], last[i][0]) for i in range(4)]
-        bounds[1] = first[1][0] + max(first[1][1], 0) * (end - start)
-        if all(target - far > table(given, end, True, change)[1] for far, (_, _, change) in zip(bounds, last)):
-            return True
-    return False
-
-
-def impossible(asked, until, since=0.0):
-    """Whether at every number from `since` up to that time one of the joints without a jerk limit misses the target by more than the whole row of a group. No if that takes too long to show."""
-    number = lambda i: struct.unpack("<d", struct.pack("<q", i))[0]
-    place = lambda x: struct.unpack("<q", struct.pack("<d", float(x)))[0]
-    left = [(place(since), place(until) + 1)]
-    for _ in range(3000):
-        if not left:
-            return True
-        low, high = left.pop()
-        if any(shut(x, F(number(low)), F(number(high))) for x in asked):
-            continue
-        if high - low < 2:
-            if not all(any(shut(x, F(number(i)), F(number(i))) for x in asked) for i in (low, high)):
-                return False
-            continue
-        middle = (low + high) // 2
-        left += (middle, high), (low, middle)
-    return False
-
-
 def judged(planner, asked, time):
     """What is wrong with the answer to a request whose joints all have a motion of the time: a word, and the time of the answer."""
     code, answers = planned(planner, asked)
     if code:
-        return "impossible" if len(asked) > 1 and asked[0][8] == INF and impossible(asked, allowed(time)) else "refused", None
+        return "refused", None
     if len(asked) > 1 and len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
     longest = max(lasts(r, steps(x, q, r)) for x, (q, r) in zip(asked, answers))
@@ -449,9 +392,9 @@ def without_jerk(rng, kind, time, group):
         return None
     given = (p0, u, 0.0, 0.0, w, 0.0, v, a, INF)
     ways = [follow(given, phases)[0][0] for phases in reach(F(u), F(w), F(v), F(a), time)]
-    change = min(turn(given, phases) for phases in reach(F(u), F(w), F(v), F(a), time))
+    peak = min((turn(given, phases) for phases in reach(F(u), F(w), F(v), F(a), time)), key=abs)
     way = rng.choice((*ways, *ways, ways[0] + F(rng.random()) * (ways[1] - ways[0])))
-    pf = float(F(p0) + way + missed(rng) * table(given, time, group, change)[1]) if way else p0
+    pf = float(F(p0) + way + missed(rng) * table(given, time, group, peak)[1]) if way else p0
     if p0:
         pf = steps_away(p0, way) if way else p0
         faster = float((F(pf) - F(p0) - way) / time)
@@ -574,10 +517,14 @@ NAMES = {True: "jerk limit", False: "no jerk limit", None: "both kinds"}
 MANY = 16  # more joints than this need memory of the caller
 
 
-def whole(least, cycle):
-    """The first time from `least` on after a whole number of cycles, and the number; without a cycle `least` itself."""
-    count = math.ceil(F(least) / F(cycle)) if cycle else 0
-    return (count * F(cycle), count) if cycle else (F(least), 0)
+def whole(least, cycle, end=0.0):
+    """The first time from `least` on after a whole number of cycles that is not before the number `end` when it is rounded up, and the number of cycles;
+    without a cycle the later of the two."""
+    if not cycle:
+        return max(F(least), F(end)), 0
+    count = max(math.ceil(F(least) / F(cycle)), math.floor(F(end) / F(cycle)))
+    count += F(up(count * F(cycle))) < end
+    return count * F(cycle), count
 
 
 def paced(planner, asked, least, cycle, waits=None):
@@ -615,7 +562,7 @@ def parts_of(x):
 def paces(rng, pace, time):
     """A cycle that ends at about the time, or 0, the time of the arrival after whole cycles of it, and a least duration."""
     cycle = up(time / rng.choice((1, 2, 3, rng.randint(1, 3000)))) if pace != PACES[0] else 0.0
-    time = F(up(whole(up(time), cycle)[0])) if cycle else time
+    time = F(up(whole(0.0, cycle, up(time))[0])) if cycle else time
     return cycle, time, 0.0 if pace == PACES[1] else math.nextafter(float(time * F(rng.choice((1, .5, rng.random())))), 0)
 
 
@@ -648,18 +595,28 @@ def allowing(rng, kind, jerk, n, pace):
             return [given for given, _ in found], least, cycle, time, None
 
 
-def resting(planner, rng, jerk, n, pace):
+def rest_to_rest(x):
+    """The least time of a joint between two states at rest, by formula and a hair above it, so that no rounding puts it below."""
+    way, v, a, j = abs(x[3] - x[0]), *x[6:9]
+    ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)  # from rest to the speed w; without a jerk limit w / a
+    if way >= v * ramp(v):
+        time = way / v + ramp(v)
+    elif j < INF and way <= 2 * a ** 3 / j ** 2:
+        time = 4 * (way / (2 * j)) ** (1 / 3)
+    else:
+        time = a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
+    return time * (1 + 1e-12)
+
+
+def resting(rng, jerk, n, pace):
     """The same between states at rest, where each time from the least one on is possible: the first that is allowed there is known."""
     while True:
         kinds = [jerk if jerk is not None else rng.random() < .5 for _ in range(n)]
         asked = [tuple(fresh(rng, "from rest to rest", x, i == 0)) for i, x in enumerate(kinds)]
-        code, answers, _ = paced(planner, asked, 0.0, 0.0)
-        if code:
-            return asked, 0.0, 0.0, F(0), None
-        fastest = answers[0][1].time
+        fastest = max(map(rest_to_rest, asked))
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
-        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), fastest / 3)) if pace != PACES[0] else 0.0
-        time, _ = whole(max(least, fastest), cycle)
+        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
+        time, _ = whole(least, cycle, fastest)
         if time < LONGEST:
             return asked, least, cycle, time, None
 
@@ -670,18 +627,31 @@ ALLOWED = ((0.0, 0.0, 4.0), (5.0, 0.0, 5.0), (LONGEST, 0.0, LONGEST), (0.0, 7000
            (0.0, 7000.1, None), (6999.9999, 0.3, None), (1e20, 0.0, None), (1e20, 0.7, None), (1e300, 1e-12, None), (0.0, 1e300, None))
 
 
+# Waits, a least duration and a cycle for two joints that stay where they are, and the number of cycles until they arrive. Three cycles of 0.1 s end
+# after 0.30000000000000004 s only if they are rounded up, as an arrival is; the least duration counts without rounding.
+STAYING = (((0.30000000000000004, 0.0), 0.0, 0.1, 3), ((0.0, 0.0), 0.30000000000000004, 0.1, 4), ((0.30000000000000004, 2.0 ** -55), 0.0, 0.1, 4), ((0.5, 0.0), 2.0, 0.5, 4))
+
+
 def allowed_times(planner):
-    """Whether an arrival is not the first one that is allowed, for `ALLOWED` and each kind of joints."""
+    """Whether an arrival is not the first one that is allowed, for `ALLOWED`, `STAYING` and each kind of joints."""
     failed = 0
     for jerks in ((1.0, 1.0), (INF, INF), (1.0, INF)):
         asked = [(0.0, 0.0, 0.0, 2.0 if j < INF else 4.0, 0.0, 0.0, 2.0, 1.0, j) for j in jerks]
         for least, cycle, time in ALLOWED:
             code, answers, _ = paced(planner, asked, least, cycle)
             right = not code and allowed(F(time)) >= F(answers[0][1].time) >= max(2 * F(time) - allowed(F(time)), F(least)) if time else code == TOO_LONG
+            right = right and (not time or on_pace(planner, asked, least, cycle, F(time))[0] == "right")
             if not right:
                 failed += 1
                 print(f"FAIL from {least} s on in cycles of {cycle} s: {code or answers[0][1].time}, not {time or TOO_LONG}")
-    print(f"{'FAIL' if failed else 'ok':5}the first times that are allowed: {failed} of {3 * len(ALLOWED)} missed", flush=True)
+        for wait, least, cycle, count in STAYING:
+            still = [(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0, j) for j in jerks]
+            waits = [wait, (0.0, 0.0)]
+            code, _, cycles = paced(planner, still, least, cycle, waits)
+            if code or cycles != count or on_pace(planner, still, least, cycle, F(up(count * F(cycle))), waits)[0] != "right":
+                failed += 1
+                print(f"FAIL after a wait of {wait}, from {least} s on in cycles of {cycle} s: {code or cycles}, not {count} cycles")
+    print(f"{'FAIL' if failed else 'ok':5}the first times that are allowed: {failed} of {3 * len(ALLOWED + STAYING)} missed", flush=True)
     return bool(failed)
 
 
@@ -689,19 +659,20 @@ def on_pace(planner, asked, least, cycle, time, waits=None):
     """As `judged`, for a group that may arrive only when that is allowed."""
     code, answers, cycles = paced(planner, asked, least, cycle, waits)
     if code:
-        none = not cycle and not waits and all(x[8] == INF for x in asked) and impossible(asked, allowed(time), least)
-        return "impossible" if none else "refused", None
+        return "refused", None
     if planner.raised:
         answers = [(lifted(q), r) for q, r in answers]
         asked = [(*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max) for x, (q, _) in zip(asked, answers)]
     if any(faulty(x, q, r, True) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
+    if not math.isfinite(cycles) or not cycle and cycles:
+        return "wrong", None
     exact = F(cycles) * F(cycle)
     if waits:
-        # Each joint ends on the last float that is not past the arrival, which is known only with a cycle; else the latest of the ends counts.
-        over = [sum(map(F, w)) + F(r.time) for w, (_, r) in zip(waits, answers)]
-        longest = F(up(exact)) if cycle else F(up(max(over)))
-        if any(end > longest or end - sum(map(F, w)) + math.ulp(r.time) * F(2 if cycle else 3) <= longest - sum(map(F, w)) for end, w, (_, r) in zip(over, waits, answers)):
+        # Each motion lasts the last float that its wait leaves until the arrival, so the end of any of them, rounded up, is the arrival.
+        before = [sum(map(F, w)) for w in waits]
+        longest = F(up(exact)) if cycle else F(up(max(w + F(r.time) for w, (_, r) in zip(before, answers))))
+        if any(longest < w or r.time != down(longest - w) for w, (_, r) in zip(before, answers)):
             return "wrong", None
     else:
         longest = F(answers[0][1].time)
@@ -724,10 +695,10 @@ def block(name, path, kind, jerk, n, count):
     counts, worst = Counter(), []
     for _ in range(count if isinstance(kind, tuple) else 0):
         what, pace = kind
-        asked, least, cycle, time, waits = resting(planner, rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
+        asked, least, cycle, time, waits = resting(rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
         said, longest = on_pace(planner, asked, least, cycle, time, waits)
         counts[said] += 1
-        if said not in ("right", "impossible"):
+        if said != "right":
             late = said == "longer"
             worst.append((float(longest / time) if late else 0.0, float(longest - time) if late else 0.0, (least, cycle, waits, asked), float(time)))
     for _ in range(0 if isinstance(kind, tuple) else count):
@@ -739,7 +710,7 @@ def block(name, path, kind, jerk, n, count):
         counts[said] += 1
         if said == "longer":
             worst.append((float(longest / time), float(longest - time), asked, float(time)))
-        elif said not in ("right", "impossible"):
+        elif said != "right":
             worst.append((0.0, 0.0, asked, float(time)))
     return counts, worst
 
@@ -855,12 +826,12 @@ def main():
             counts += more
             worst += longest
         known = count - counts["unknown"]
-        bad = counts["right"] + counts["impossible"] < known or known < LEAST_KNOWN * count
+        bad = counts["right"] < known or known < LEAST_KNOWN * count
         failed |= bad
         longer = [x for x in worst if x[0]]
         print(f"{'FAIL' if bad else 'ok':5}{NAMES[jerk]:14}{', '.join(kind) if isinstance(kind, tuple) else kind:32}{n:2} joint{'s' if n > 1 else ' '} {known} of {count} with a known motion, "
               f"{counts['longer']} answers longer" + (f", up to {max(x[0] for x in longer):.3g} times and {max(x[1] for x in longer):.3g} s" if longer else "")
-              + f", {counts['refused']} without an answer, {counts['impossible']} that no number answers, {counts['wrong']} wrong", flush=True)
+              + f", {counts['refused']} without an answer, {counts['wrong']} wrong", flush=True)
         if worst:
             times, _, asked, time = max(worst, key=lambda x: x[0])
             print(f"       {'the longest' if times else 'one without a right answer'}, where {time!r} s is enough: {asked}")
