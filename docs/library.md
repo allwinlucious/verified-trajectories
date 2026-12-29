@@ -54,7 +54,7 @@ The library keeps nothing between calls. [What is accepted](../spec/motion.md#wh
 **Python:**
 
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
-`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`; a joint with an infinite or a zero limit has
+`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second one says that the fastest motion takes more than 7000 s or, rarely, that none was found; a joint with an infinite or a zero limit has
 [three more](#a-joint-without-a-limit-or-with-a-limit-of-zero).
 `plan_axes(start, target, v_max, a_max, j_max, line=False)` plans any number of joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
@@ -474,6 +474,9 @@ for k in range(1, arm.cycles + 1):
     states = [joint.sample(t) for joint in arm]
 ```
 
+A joint without a jerk limit in a group may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is its greatest speed on the way and `T` the duration: the only
+short common time can lie between two binary64 numbers.
+
 The duration is the whole number of cycles rounded up to a binary64 number, so it can be one rounding step more than `cycles * cycle` in Python or C. The count
 decides when the motion is over, as in the loop above. `while k * cycle < duration` runs one cycle more for about half of all numbers.
 `cycles` is 0 for a group that is at its targets at once, and `None` without `cycle` or a group; in C both are 0.
@@ -511,9 +514,9 @@ while True:
   every cycle, and the others still arrive on time. The joints that arrive together are the exception: if one of them changes, all of them are planned again.
 - With another number of joints than in the cycle before, every joint is planned again.
 - Such a group can get a new target while it moves: it is planned from the commanded states and arrives together. With `"line"` that raises `motion.NoLine` if no straight line
-  leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32, and several times that where a detour is [avoided](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
+  leads there from these states. Such a plan took 0.1 to 0.4 ms for 6 joints and 0.6 to 1.5 ms for 32, and about twice that where the group is [planned again under raised limits](#a-start-that-misses-a-limit-by-its-rounding), so it can be longer than a cycle. The old motions go on if the old joints are passed again.
 - **To a target in motion, change a joint only when it has a new target.** A commanded state is rounded, and can miss by a hair the only motion that is as fast. Then the rule of
-  [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves the detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
+  [the next section](#a-start-that-misses-a-limit-by-its-rounding) saves nearly every detour, but each new plan uses up some of its room. A joint that is passed back unchanged keeps its motion and needs none of it.
 - `controller.update(joints, min_duration=2.0)` lets no joint arrive before 2 s, counted from the cycle in which this request is new, and `whole_cycles=True`
   lets every motion end exactly in a control cycle. Both count for each joint that has to move, also for one that is `"independent"`, or `"time_if_necessary"` with a target at rest: it waits for no other joint, but ends no earlier than that. (In
   `plan_joints` they are about the group alone.) A target that changes counts the minimum anew for the joints that are planned again. A joint that is at rest at its target has arrived in the first cycle, whatever the two are.
@@ -554,8 +557,8 @@ How long a cycle takes for 1 to 128 joints is in [a table](performance.md#the-co
 A sampled state is rounded. On the way to a target **in motion** it can miss by a hair the only motion that is as fast, and within the exact limits the joint then has to turn back and come again: up to minutes later.
 So `plan`, `plan_joints` and the loops do this:
 
-- **The limits as given are tried first.** Their answer stays unless the rule below saves at least `2⁻¹⁰` (0.1 %) of its time.
-- If it does, `v_max` (in position control), `a_max` and `j_max` are [raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) that saves the detour.
+- **The limits as given are tried first.** For one joint in position control the shortest motion to the target's speed and acceleration is the answer if it ends at the target up to a rounding error, also where the fastest exact motion takes much longer.
+- Where the target may be next to a jump of the least time and raised limits save at least `2⁻¹⁰` (0.1 %) of the time, `v_max` (in position control), `a_max` and `j_max` may be [raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) that saves the detour.
   Joints that arrive together are raised alike.
 - **A joint is not raised** if it starts too far past a limit, for one joint if a limit is 0, or in position control if `v_max` is finite and above
   `999999999`: give `math.inf` if no speed limit is meant ([the exact rule](../spec/motion.md#promise-a-start-next-to-a-jump)).
@@ -566,19 +569,21 @@ So `plan`, `plan_joints` and the loops do this:
 - **From rest or to rest nothing is raised** for one joint, and nothing takes longer. A group is raised only if some joint starts in motion and some target is in motion, but then its joints from rest or to rest get the same `k`.
 - **With a finite `v_max` just below `1e9`** `plan` refuses some rounded states of its own motions, because their speed, or the speed that is left without the acceleration, comes out at `1e9` or more. Give `math.inf` if no speed limit is meant.
 
-| Replans on the way | Number | Detours without the rule | With it | Worst delay without | With it |
-|---|---:|---:|---:|---:|---:|
-| one joint, position control, target in motion | 15,000 | 402 | 0 | 23 s | 3 ms |
-| one joint, velocity control, target in motion | 15,000 | 102 | 2 | 41 s | 13 ms |
-| three joints together, targets in motion | 15,000 | 416 | 0 | 157 s | 75 ns |
-| six joints together, targets in motion | 7,020 | 229 | 0 | 157 s | 44 ns |
-| targets at rest | 22,500 | 0 | 0 | 0.07 ms | 0.07 ms |
+| New plans on the way, position control, target in motion | Number | Detours |
+|---|---:|---:|
+| one joint, with a jerk limit | 50,000 | 66 |
+| one joint, without | 50,000 | 58 |
+| seven joints together, with a jerk limit | 3,000 | 43 |
+| seven joints together, without | 3,000 | 20 |
 
-**`plan` in every cycle uses up the room**, because each new state is rounded again. Of 100 joints planned 400 times on the way, 38 still arrived late (63 without the rule). Use `replan`, `Controller` or
+A detour is a new motion that takes longer than the rest of the old one by more than 0.1 %. The rule may leave one, and
+[a test](../tests/checks/check_late_replans.py) has a fixed limit for how many.
+
+**`plan` in every cycle uses up the room**, because each new state is rounded again, and then a joint can still arrive late. Use `replan`, `Controller` or
 `JointsController`: they keep the rest of the motion instead.
 
-With start and target in motion a `plan` is mostly made twice, but in position control with a jerk limit mostly once. Where a detour is avoided it takes about 0.1 ms. Joints together are planned a second time only
-where they could arrive early enough, and else only a common time is searched again. Where a detour is avoided they take 0.7 ms for three joints and 1.5 ms for six, up to 3 and 5 ms for 99 of 100: more than a control cycle of 1 ms.
+On the way to a target in motion a `plan` took 0.5 µs (median; 1 µs for 99 of 100), and 1 to 2 µs where the limits were raised, 30 µs for 99 of 100. Joints together are planned a second time only
+where they could arrive early enough. Three joints took 0.02 ms without and 0.06 ms with a jerk limit, six 0.03 and 0.11 ms, and about twice as long where the limits were raised (2026-12-28, one PC, through Python).
 
 ## What is proved
 

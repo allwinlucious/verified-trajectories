@@ -573,7 +573,8 @@ such times do not compare the two. Rattle is built [as described here](reproduce
 - **A pull request next to `main`:** the job `slower` of [`rattle.yml`](../.github/workflows/rattle.yml) runs the library of the pull request
   and that of `main` on the same seeded moves, without Ruckig: plans, samples and control cycles of one and seven joints. It fails if a kind
   of call needs over 2% more instructions, counted by valgrind, or over 25% more time with every round slower than all of `main`'s, unless
-  the pull request has the label `slower-on-purpose`. The same library gives the same count to the last instruction; its times differed by
+  the pull request has the label `slower-on-purpose`. A plan of one joint in motion also has a fixed limit (`MOST` in the tool), which no label
+  lifts: it fails if an exact solver runs beside the planner in floating point. The same library gives the same count to the last instruction; its times differed by
   up to 3.4% in four runs on GitHub. If the calls of the tool do not build with the headers of `main`, nothing is compared, and the job fails
   too without that label. All moves are in position control, in the least time and with the same limits both ways: velocity control, minimum
   durations, lines, limits per direction, stops and the way back into the limits are not compared. By hand, for two folders that each have `libmotion.so` and its `include/`, with valgrind installed:

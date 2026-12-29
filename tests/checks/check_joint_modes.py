@@ -412,6 +412,15 @@ def shorter(members, pace, before=None, cycles=None, begins=None):
     return before != 0 and possible_from(asked, least, most, None, begins) is not None
 
 
+def sure(asked, last):
+    """The time before which no motion may end, for a group that lasts `last`: that one, or where the planner in floating point answers, less by its
+    tolerance of 2⁻³⁸ of the time and 2⁻⁴⁰ s."""
+    even = lambda low, high: not low or low == -high
+    still = lambda j: 0 in ((j.a_max, j.v_max) if j.j_max == math.inf else (j.a_max, j.v_max, j.j_max))
+    quick = all(j.control == "position" and even(j.v_min, j.v_max) and even(j.a_min, j.a_max) and not still(j) and min(j.a_max, j.j_max) < math.inf for j in asked)
+    return max(float((Fraction(last) - Fraction(1, 2**40)) / (1 + Fraction(1, 2**38))), 0.0) if quick else last
+
+
 def paced(t, pace):
     """Whether a pace allows the duration t: at most 7000 s, not below the least, and a whole number of cycles rounded up."""
     if not pace.get("min_duration", 0) <= t <= 7000:
@@ -456,7 +465,7 @@ def group_problems(members, pace):
         wrong.append("cycles without a cycle")
     if last < pace.get("min_duration", 0):
         wrong.append(f"{last} is before the least duration")
-    if not set_times and shorter(asked, pace, last, answer.cycles, begins):
+    if not set_times and shorter(asked, pace, sure(every, last), answer.cycles, begins):
         wrong.append(f"lasts {last}, and less is possible")
     for i, (joint, trajectory) in enumerate(zip(given, answer)):
         if way_back(trajectory._raw) != ways[i]:

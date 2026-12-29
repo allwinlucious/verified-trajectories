@@ -470,10 +470,10 @@ velocity), if **all** of this holds:
 So `T` can be less than the least time to `d`. It is never more, up to the accuracy above. Between two states at rest nothing
 jumps, and `e` is always `d`.
 
-That the short motion is taken whenever it could be is tested, not proved: the contract allows it and does not ask for it. Two
-cases are known in which this rule alone leaves a detour, both with start and target in motion: the short motion is one single ramp
-of the acceleration that ends at no binary64 number, or the target is at the start or only some rounding errors away from it. The
-next rule avoids many of these detours, but not all. Between two equal states in motion, a target a hair behind the start keeps the
+By this rule alone the short motion may be taken and need not be. Two cases are known in which it leaves a detour, both with start
+and target in motion: the short motion is one single ramp of the acceleration that ends at no binary64 number, or the target is at
+the start or only some rounding errors away from it. The next rule asks for the short motion in position control where it ends within
+the errors of the table, and avoids many of the other detours, but not all. Between two equal states in motion, a target a hair behind the start keeps the
 long way, as in the example above: slightly higher limits do not shorten it. And where limits differ by direction (chapter 9) none
 is raised.
 
@@ -482,37 +482,42 @@ is raised.
 
 ### Promise: a start next to a jump
 
-On the way to a target in motion the limits are raised by a hair if that avoids a detour:
+The limits stay as given. If the shortest motion of all to the target's speed and acceleration, or one single ramp at the full jerk
+(without a jerk limit: at the full acceleration), ends within the errors of [the table](#11-all-tolerances), it is the answer,
+although an exact motion to the target may take longer. *A target next to a jump* counts among these errors: its row is added to the
+error of the motion's own size. If both end there, it is the single ramp, which is never longer. Otherwise the answer is
+the fastest motion under the given limits. Instead of it the answer may be the fastest motion, in the same sense, under limits that
+are each replaced by the `k`-th binary64 number after it (or the last one below `10⁹`), with one `k` from 1 to 1024 for all, if that
+is shorter by a factor of at least `1 + 2⁻¹⁰`, start and target are in motion, the start is within the raised limits, its settled
+speed included, no limit is zero, and `v_max` is at most `999999999` or missing.
 
-- `v_max` (in position control), `a_max` and `j_max` are each replaced by the `k`-th binary64 number after it, or the last one
-  below `10⁹`, with one `k` from 1 to 1024 for all. That is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³`. A missing limit stays missing.
-- This is done if the start is within the raised limits, its settled speed included, and the motion under them is shorter by a
-  factor of at least `1 + 2⁻¹⁰`, or exists within 7000 s where there was none.
-- `k` is the smallest for which that holds, in the sense that it does not hold for `k − 1`.
-- A joint in motion that is already at its target takes 0 s, with raised limits or without. It counts as raised, with `k = 1`,
-  and its motion stays the one of 0 s.
-- A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not count, because
-  it is not read. So with `v0 = 0` a move that needs a hair more than 7000 s is `TrajectoryDuration`, and with whole cycles
-  (chapter 5) one that needs a hair more than 2 cycles takes 3. The same holds for a group in which no joint starts in motion.
-  Before, an `a0` other than 0 could get such requests raised limits, and with them an answer or a shorter motion.
-- For one joint it is never done from rest or to rest, with a zero limit, or in position control with a finite `v_max` above
-  `999999999`.
+What the words mean:
 
-The answer then has the least time under the raised limits, so it can be faster than any motion under those given. The bounds of
-*within the limits* include this. The target is reached as always, and errors other than `TrajectoryDuration` stay as they are.
+- **The shortest motion of all** is the shortest one to the target's speed and acceleration that may end at any place. No motion to the
+  target is shorter. This is said for position control and limits that are neither missing (but for the jerk limit), nor zero, nor
+  different by direction. Elsewhere the answer is the fastest motion, as chapter 3 says so far.
+- **For one joint.** Joints that arrive together share a duration that each of them can take to exactly its target, and the short
+  motion that ends a rounding error off is not among those durations.
+- **"May", not "must".** Any `k` that is allowed may be used, and a detour that a raise would avoid is not a wrong answer.
+- **How far.** A raise is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³` of a limit. In velocity control `v_max` is no limit and stays. A
+  missing limit stays missing.
+- **In motion.** A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not
+  count, because it is not read.
+- **More than 7000 s.** Where the motion under the given limits takes too long, a raised one is an answer only if it takes at most
+  `7000/(1 + 2⁻¹⁰)` s, so that it is shorter by that factor there too. Otherwise the answer is `TrajectoryDuration`.
 
-For joints that arrive together (chapter 5) the rule is about their common duration, with one `k` for all. It applies if some joint
-of the group starts in motion and some joint, the same or another, has a target in motion. Then the limits of **every** joint of
-the group are raised, **also of one that itself starts or ends at rest**. Only two kinds of joints keep theirs: one whose start is
-outside even the limits raised with `k = 1024`, and one in position control with a finite `v_max` above `999999999`. (So does one
-whose limits differ by direction, chapter 9.) A joint with a zero limit keeps that one, and its other limits are raised with the
-rest. A group keeps its limits if its answer under the largest raise, `k = 1024`, is not shorter by that factor, or if no motion of all its
-joints under that raise is possible that early in a time that the request allows, with a number in the place of each missing speed or
-acceleration limit. The second can be told without a plan under the raised limits.
+An answer under raised limits can be faster than any motion under those given. The bounds of *within the limits* include this. The
+target is reached as always, and errors other than `TrajectoryDuration` stay as they are.
 
-- **Contract:** `motion plan: planned` (`Kept`, `Raised`), `motion plan: safe` (`Kept-to`); `group_motion raise::arrange`
-  (`Kept`, `Raised`, `Hopeless`).
-- **Tested, not proved:** that the states of such a motion are accepted again as a start.
+For joints that arrive together (chapter 5): The same holds for the common duration, with one `k` for all joints, if some joint starts
+in motion and some joint has a target in motion. A joint whose start is outside the limits raised with `k = 1024`, or whose finite
+`v_max` is above `999999999`, keeps its limits. So does one whose limits differ by direction (chapter 9). All others are raised,
+**also a joint that itself starts or ends at rest**. A joint with a zero limit keeps that one, and its other limits are raised.
+
+- **Contract:** `motion plan: planned` (`QuickJerk`, `QuickPlain`, `RampJerk`, `RampPlain`, `Raised`), `motion plan: short`,
+  `motion plan: safe` (`Kept-to`); `group_motion raise::arrange` (`Raised`).
+- **Tested, not proved:** that the states of such a motion are accepted again as a start, how rarely a detour is left, and what
+  `short` takes as given of the planner in floating point ([chapter 12](#12-what-is-not-proved)).
 
 ### Example
 
@@ -1341,8 +1346,8 @@ rounding.
 
 For a motion that takes time, and `after ≤ T`, the answer for `pf` is **proved** never to be "never" for a motion from rest to
 rest of the kind ◦, which every motion of `plan_axes` is, and for one at one speed without a jerk limit. For the others it is
-tested. One kind fails: after *a target next to a jump* the motion ends a rounding error of the positions away, and the answer can
-be "never".
+tested. One kind fails: after *a target next to a jump*, or the shortest motion of all in *a start next to a jump*, the motion ends
+a rounding error away, and the answer can be "never".
 
 - **Contract:** `queries first_time_at: exact, replies, hits`; `queries motion_first_time_at: exact, replies, hits`;
   `ffi motion_first_time_at`, `ffi motion_move_first_time_at`.
@@ -1855,10 +1860,20 @@ A promise that is not in this list has a proof behind it, named under its headin
 
 **What is tested and not proved**
 
+- For one joint in position control, what `plan` promises where a planner in floating point answers (`rattle/fast`, asked first). The
+  promises of chapters 3 and 8 follow from the contracts of its check, and those have open goals ([docs/trust.md](../docs/trust.md)).
 - That changed floating-point settings are noticed (chapter 2).
-- That a rounding error of the target or the start never costs a detour. Proved is that the two rules of chapter 3 keep their
-  bounds, not that they always find the short motion. In the tests none of 66,791 targets at a jump took a detour, and 2 of 52,020
-  new plans on the way to a target in motion did, by at most 13 ms.
+- How rarely a rounding error of the target or the start costs a detour. Proved is that the two rules of chapter 3 keep their
+  bounds, not that they always find the short motion. In the tests none of 3,087 targets at a jump took a detour. Of new plans on the
+  way to a target in motion, in position control, 49 of 50,000 did for one joint with a jerk limit and 61 of 50,000 without one; for
+  seven joints that arrive together 7 of 3,000 and 22 of 3,000. `tests/checks/check_late_replans.py` fails above a fixed limit for
+  each of these shares.
+- That the look in floating point which keeps a longer answer of that planner (`rattle/fast/src/far.rt`) does so only where neither the
+  single ramp nor the shortest motion of all ends within the errors of the table (*a start next to a jump*). `motion plan: short` asks
+  every answer in position control for the short motion where it ends there, also those of the planner in floating point, and is proved
+  from the contract of that look, which has open goals like that of the check. Where the look cannot tell, exact numbers decide.
+  `tests/checks/check_late_replans.py` has 42,927 targets beside a single ramp or the shortest motion of all, up to the edge of the
+  table, and none took longer.
 - That the rounded states of a motion with raised limits are accepted again as a start (chapter 3).
 - That the joints of a line are on it at every instant of a way back (chapter 4).
 - For several joints over a whole loop: that with whole cycles every motion of a group ends in its planned cycle, and that a joint

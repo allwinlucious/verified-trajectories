@@ -66,7 +66,7 @@ inline const char *text(Error error) noexcept {
     switch (error) {
         case Error::none: return "no error";
         case Error::invalid_input: return "a value, or the number of joints or values, is outside what is accepted, or no state was commanded yet";
-        case Error::trajectory_duration: return "the fastest motion takes more than 7000 s";
+        case Error::trajectory_duration: return "the fastest motion takes more than 7000 s, or none was found";
         case Error::no_line: return "the joints have no motion on one line within their limits";
         case Error::speed_limit: return "after its own end a joint would pass v_max before the last joint ends";
         case Error::no_motion: return "a limit is zero, and no motion of any duration keeps to the limits";

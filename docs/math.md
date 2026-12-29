@@ -622,8 +622,9 @@ conditions are [in the specification](../spec/motion.md#promise-a-target-next-to
 before and after. If its end is no binary64 number, both neighbours need the detour, and there is no `e`. It takes
 `2J(vf − v0) = ±(af² − a0²)` exactly, or nearly so. And next to displacement 0 the last condition leaves no room.
 Between two equal states the direct motion is no motion at all, so a target a hair behind keeps its long way round. For
-the first two the library [raises the limits by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are
-equal in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all: the solver
+one joint the planner in floating point therefore looks for the shortest motion that ends within a share of the errors of the table, and not only for one that ends exactly at the target. For the first
+two the library also [solves once more under limits raised by a hair](../spec/motion.md#promise-a-start-next-to-a-jump) if they are equal
+in both directions. That avoids many of these detours, and in the tests of 2026-12-25 it avoided all: the solver
 alone took one at 833 of 841 single ramps, and at 246 of 10,428 targets at or near displacement 0.
 
 **Why the raise is that small.** The states of a raised motion have to be accepted again as a start, which may pass a limit
@@ -633,29 +634,12 @@ that of `j` twice. With 1024 steps of `2⁻⁵²` and the error of the solver it
 Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
-[specification](../spec/motion.md#promise-a-start-next-to-a-jump), the start within the raised limits among them; for every other input the
-first answer stands, and nothing below applies. Where there is a motion under the limits as given, a raise counts only if it makes it shorter by
-a factor of `1 + 2⁻¹⁰`; where there is none within 7000 s, every one that the raised limits allow within that time counts. So in position
-control with finite limits on speed, acceleration and jerk, equal in both directions, the library first asks, with the test of the [search
-for the least time](#decide-exactly-round-once), whether any motion to the target under the limits raised by 1024 steps arrives within
-`1024/1025` of the time `T` that it has. If none does, the answer stands. The solver may answer a hair sooner than the least time, by its
-rounding, so the time asked for is a little longer: `(1024/1025 · (1 + 2⁻⁴⁰) · T · j + 2⁻¹⁰⁰⁰) / j'`, with the jerk limit `j` as given and `j'`
-raised, the first factor rounded to a multiple of `2⁻⁶⁰`. Since `j'` is at most a share of `2⁻⁴²` above `j`, more than half of the `2⁻⁴⁰` is left.
-The library solves again as before where
-
-- there is no such motion under the limits as given within 7000 s, or the enclosures cannot tell;
-- the search for nearby ends, the one in floating point that the solver makes itself, names a motion of this chapter that ends within a
-  rounding error of the target, however long it takes. There the solver may answer for the end of that motion, sooner than any motion to
-  the target itself. The search does not find every such end: it leaves out a motion whose time times `j` is `10⁻⁶⁰` or less, and the solver
-  then does not answer for that end either.
+[specification](../spec/motion.md#promise-a-start-next-to-a-jump). The planner tries once more under raised limits only where its search met such a jump, and keeps that
+answer if it is shorter by a factor of `1 + 2⁻¹⁰`. A group that the exact solvers plan is solved again only if a search for a common time finds one early enough.
 
 **Proved:** in AnTT, the conditions for every answer that uses them, and that no motion that takes a little longer than a listed one gets
-further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal limits); and that where the test before the
-second solve says no, an answer that the contract allows under the raised limits, the one for the target itself, does not count
-([`Early`](../rattle/motion/proofs/Early.antt)). That the second solve would have given this answer, and not one for a nearby end, rests on
-the unproved search for such ends. [Tests](../tests/attacks/late/src/lib.rt) compare the words with those of a planner that solves at every
-raise it tries. The wrong programs are in [`tests/attacks`](../tests/attacks/README.md). That the short motion is found wherever it is
-allowed is tested.
+further (`jump_right` in [`Input`](../rattle/position_jerk_general/lemmas/Input.antt), for equal limits). The wrong programs are in
+[`tests/attacks`](../tests/attacks/README.md). That the short motion is found wherever it is allowed is tested.
 
 ## 5. Stopping, and getting back within the limits
 

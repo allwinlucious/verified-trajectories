@@ -16,7 +16,7 @@ use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::near::{Bow, CORNERS, EDGE, Look, Peaks, ahead, arc, balanced, behind, bend, beside, bow, cruises, early, gain, held, lasts_until, later, made, missing, moved, polish, pulse, sharp, short_of, slight, slower, stretches, taken, toward};
 use crate::plain_group_near::reach;
 use crate::one_answer::{closer, guess, length, words};
-use crate::one_check::{PAST, Stretch, errors, least, stretch_to, turned};
+use crate::one_check::{Stretch, errors, least, stretch_to, turned};
 use crate::search::{Checks, Comes};
 use crate::plain::MOST;
 use crate::twice::{max, min, neg, scale, times};
@@ -449,18 +449,19 @@ fn arrives_after<level l>(t: &Sums, down: bool, from: f64, to: f64) -> bool
     requires { specs.Held t.now × specs.Between-times from to }
     ensures after { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q t.now → specs.Arrives-after q down from to }
 {
-    // It is the direction in which the furthest motion that lasts as long falls short.
-    if short_of(t, to) && stretch_to(t, false, PAST).0.down == down {
-        return true;
-    }
     let Some(v) = direction(t, down) else {
         return false;
     };
     let y = level_at(&v, from);
-    let Some((v, at)) = (if (y >= 0.0) & (y <= v.cap) { waits(t, v, y, from) } else { waits_past(t, v, from) }).or_else(|| waits_behind(t, down, from)) else {
-        return false;
+    let first = if (y >= 0.0) & (y <= v.cap) { waits(t, v, y, from) } else { waits_past(t, v, from) };
+    let (v, at) = match first {
+        Some(found) => found,
+        None => match waits_behind(t, down, from) {
+            Some(found) => found,
+            None => return false,
+        },
     };
-    if (at.why != 0) | (at.ends != 0) {
+    if (at.why != 0) | (at.ends != 0) | (v.down != down) {
         return false;
     }
     let root = guess(&v, t.speed.high, &at);
