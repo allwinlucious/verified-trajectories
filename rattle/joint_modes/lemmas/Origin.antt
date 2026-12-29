@@ -1,24 +1,37 @@
--- Where a motion of an answer comes from: a joint that moves by itself, the joints from rest to rest that arrive together, or a group.
+-- Where a motion of an answer comes from: a joint that moves by itself, the joints from rest to rest that arrive together, or a group, whose motions
+-- last at most 7000 s.
 from Prim.Native.Nat use suc, zero
 from Rattle.group_motion.specs use Arranged, inputs, woven
 use Rattle.group_motion.specs as B
-from Rattle.fast.types use mixed-Either, plain-Joint
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.types use Jerk, Plain, mixed-Either, plain-Joint
+from Rattle.group_motion.specs.Seen use Turned-said
 from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
 from Rattle.joint_modes.specs use
     Alone, Alones, Beside, Besides, Motions-at, crowd, dealt, endless, grouped, head-or, members, owns, shares, tail
 use Rattle.joint_modes.specs as J
 from Rattle.joint_modes.specs.Lemmas.Lists use crowd-length, members-in, members-out
 from Rattle.joint_modes.types use Own, Shared, joints-Joint, joints-Plan, motion-Motion
+from Rattle.motion.specs use value
 from Rattle.motion.specs.Axes use Rows
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Words use mag-of, mono, value-to_bits
 from Rattle.motion.types use axes-Axis, input-Input, sample-Trajectory
-from Rattle.pairs.specs use Pair
+from Rattle.pairs.specs use Pair, exact
+from Rattle.shared_motion.specs use Ends, Levelled, ONE
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Lift, List, Ok, Some, [], false, length, true, ℕ, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌
-from native.List use get_elem?
-from reals.Rational.Rat use ℚ
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, Lift, List, Ok, Some, [], false, length, true, ℕ, ⊤, ◌≤◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.List use get_elem?, replicate
+
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
 from std.Bool use cond
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
@@ -27,7 +40,7 @@ abbrev pub Origin : motion-Motion → Type 1
 Origin (Own tr) =
     ◌⊎◌ {1, 1} ((j : joints-Joint) × Alone j (Ok tr))
       ((as' : List axes-Axis) × (line : Bool) × (trs : List sample-Trajectory) × (n : ℕ) × PlannedAxes as' line (Ok trs) × (get_elem? trs n ≡ Some tr))
-Origin (Shared m) = Lift ⊤
+Origin (Shared m) = Lift (value m.t ≼ 7000 // 1)
 
 abbrev Origins : List motion-Motion → Type 1
 Origins [] = Lift ⊤
@@ -49,9 +62,13 @@ owns-from : (trs : List sample-Trajectory) → ((n : ℕ) (tr : sample-Trajector
 owns-from [] h = record { lower = tt }
 owns-from (tr ∷ trs) h = (h 0 tr refl, owns-from trs (λ n x at. h (suc n) x at))
 
-shares-from : (ms : List sample-Shared) → Origins (shares ms)
-shares-from [] = record { lower = tt }
-shares-from (m ∷ ms) = (record { lower = tt }, shares-from ms)
+abbrev All-end : List sample-Shared → Type 0
+All-end [] = ⊤
+All-end (m ∷ ms) = (value m.t ≼ 7000 // 1) × All-end ms
+
+shares-from : (ms : List sample-Shared) → All-end ms → Origins (shares ms)
+shares-from [] h = record { lower = tt }
+shares-from (m ∷ ms) h = (record { lower = h.0 }, shares-from ms h.1)
 
 -- ---- A group has a motion for each of its joints.
 
@@ -104,6 +121,121 @@ pub arranged-length : (ms : List line-Member) (ws : List Pair) (pace : group-Pac
 arranged-length ms ws pace g (raised, inl (_, (_, _, _, _, (u, r, found, _, h, _)))) = row-length u r _ (inputs ms) ws found g.motions h ∙ inputs-length ms
 arranged-length ms ws pace g (raised, inr (c, n, r, is, w, _, _, _, (x, xs, _, same))) = ap length same ∙ woven-length c r.input x ms xs
 
+-- ---- It ends in time.
+
+abbrev pub Not-early : List Pair → Type 0
+Not-early [] = ⊤
+Not-early (w ∷ ws) = (Q0 ≼ exact w) × Not-early ws
+
+latest : value B.last ≡ 7000 // 1
+latest = mag-of B.last omega ∙ //_same _ _ _ _ (pow_pos 40) (pow_pos 0) omega
+
+left-ends : (w : Pair) (t d : ℕ) → Q0 ≼ exact w → t ≤ B.last → B.Left w t d → value d ≼ 7000 // 1
+left-ends w t d w0 low (is, (sound, _, fits, _)) =
+    let same : value d ≡ val (from_bits d) = ap value is ∙ value-to_bits (from_bits d) sound.0 sound.1 in
+    lin (same & fits & w0 & mono t B.last low omega & latest) (reify atom) unfold follows in tt
+
+said-lasts : (u r : ℚ) (i : input-Input) (d : ℕ) (q : plain-Joint × mixed-Either) (m : sample-Shared) → B.Said-as u r i d q m → m.t ≡ d
+said-lasts u r i d (x, Jerk q) m (_, h) = h.2
+said-lasts u r i d (x, Plain q) m (_, (l, h)) = step (B.placed i) h
+  where
+    step : (b : Bool)
+        → cond b
+            (Turned-said u (to_bits i.current.v) q l × Levelled 2 d (to_bits x.limits.a_max) l m
+             × Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0)
+            (Turned-said u (to_bits i.current.a) q l × Levelled 1 d (to_bits x.limits.a_max) l m
+             × Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a))
+        → m.t ≡ d
+    step true h = h.1.2
+    step false h = h.1.2
+
+even-lasts : (i : input-Input) (d : ℕ) (m : sample-Shared) → B.Evenly i d m → m.t ≡ d
+even-lasts i d m (_, (down, x, _, _, _, _, h)) = step (B.placed i) h
+  where
+    step : (b : Bool)
+        → cond b
+            (Levelled 4 d ONE (down, x) m
+             × Ends m (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0)
+            (Levelled 3 d ONE (down, x) m
+             × Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0)
+        → m.t ≡ d
+    step true h = h.0.2
+    step false h = h.0.2
+
+row-ends : (u r : ℚ) (t : ℕ) (is : List input-Input) (ws : List Pair) (found : List (plain-Joint × mixed-Either)) (ms : List sample-Shared)
+    → t ≤ B.last → Not-early ws → B.Motions u r t is ws found ms → All-end ms
+row-ends u r t [] ws found ms low early h = subst All-end (sym h.1) tt
+row-ends u r t (i ∷ is) [] found ms low early h = absurd h
+row-ends u r t (i ∷ is) (w ∷ ws) found [] low early h = absurd h
+row-ends u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) low early (d, left, _, h) = step (B.planned i) (λ found. row-ends u r t is ws found ms low early.1) h
+  where
+    ends : m.t ≡ d → value m.t ≼ 7000 // 1
+    ends is = subst (λ x. value x ≼ 7000 // 1) (sym is) (left-ends w t d early.0 low left)
+
+    kept : (b : Bool) → cond b (B.Coasted i d m) (B.Evenly i d m) → m.t ≡ d
+    kept true h = h.2
+    kept false h = even-lasts i d m h
+
+    step : (b : Bool) → ((found : List (plain-Joint × mixed-Either)) → B.Motions u r t is ws found ms → All-end ms)
+        → cond b
+            ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × B.Said-as u r i d q m
+             × B.Motions u r t is ws rest ms)
+            (cond (B.inert i) (B.Coasted i d m) (B.Evenly i d m) × B.Motions u r t is ws found ms)
+        → All-end (m ∷ ms)
+    step true go (q, rest, _, said, h) = (ends (said-lasts u r i d q m said), go rest h)
+    step false go (own, h) = (ends (kept (B.inert i) own), go found h)
+
+woven-ends : (c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (xs : List sample-Shared)
+    → value g.t ≼ 7000 // 1 → All-end xs → All-end (woven c r g ms xs)
+woven-ends c r g [] xs h k = tt
+woven-ends c r g (m ∷ ms) xs h k = step m.line xs k (λ xs. woven-ends c r g ms xs h)
+  where
+    step : (b : Bool) (xs : List sample-Shared) → All-end xs → ((xs : List sample-Shared) → All-end xs → All-end (woven c r g ms xs))
+        → All-end (cond b (B.copied c r m.input g ∷ woven c r g ms xs) (B.head-or g xs ∷ woven c r g ms (B.tail xs)))
+    step true xs k go = (h, go xs k)
+    step false [] k go = (h, go [] tt)
+    step false (x ∷ xs) k go = (k.0, go xs k.1)
+
+others-early : (ms : List line-Member) (ws : List Pair) → Not-early ws → Not-early (B.other-waits ms ws)
+others-early [] ws h = tt
+others-early (m ∷ ms) [] h = tt
+others-early (m ∷ ms) (w ∷ ws) h = step m.line (others-early ms ws h.1)
+  where
+    step : (b : Bool) → Not-early (B.other-waits ms ws) → Not-early (cond b (B.other-waits ms ws) (w ∷ B.other-waits ms ws))
+    step true k = k
+    step false k = (h.0, k)
+
+one-early : (ws : List Pair) (n : ℕ) (w : Pair) → Not-early ws → get_elem? ws n ≡ Some w → Q0 ≼ exact w
+one-early [] n w h at = absurd (grind (at))
+one-early (x ∷ ws) zero w h at = subst (λ w. Q0 ≼ exact w) (grind (at)) h.0
+one-early (x ∷ ws) (suc n) w h at = one-early ws n w h.1 at
+
+arranged-ends : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (g : group-Plan) → Not-early ws → Arranged ms ws pace (Ok g) → All-end g.motions
+arranged-ends ms ws pace g early (raised, inl (_, (_, (_, _, _, low), _, _, (u, r, found, _, h, _)))) = row-ends u r _ (inputs ms) ws found g.motions low early h
+arranged-ends ms ws pace g early (raised, inr (c, n, r, is, w, _, at, _, (x, xs, (_, (_, _, _, low), _, _, (u, r', found, _, h, _)), same))) =
+    let all = row-ends u r' _ is (B.behind w ms ws) found (x ∷ xs) low (one-early ws n w early at, others-early ms ws early) h in
+    subst All-end (sym same) (woven-ends c r.input x ms xs all.0 all.1)
+
+waiting-early : (js : List joints-Joint) (ws : List Pair) → Not-early ws → Not-early (J.waiting js ws)
+waiting-early [] ws h = tt
+waiting-early (j ∷ js) [] h = tt
+waiting-early (j ∷ js) (w ∷ ws) h = step (grouped j) (waiting-early js ws h.1)
+  where
+    step : (b : Bool) → Not-early (J.waiting js ws) → Not-early (cond b (w ∷ J.waiting js ws) (J.waiting js ws))
+    step true k = (h.0, k)
+    step false k = k
+
+pub at-once-early : (n : ℕ) → Not-early (J.unwaited n)
+unfolding replicate
+at-once-early zero = tt
+at-once-early (suc n) = (subst (λ x. Q0 ≼ x) (sym none') (lin tt (reify atom) unfold follows in tt), at-once-early n)
+  where
+    zero-is : val (from_bits 0) ≡ Q0
+    zero-is = val-zero _ _
+
+    none' : exact (from_bits 0, from_bits 0) ≡ Q0
+    none' = (λ n. zero-is n ⊞ zero-is n) ∙ ring (reify atom) (unfold alike in tt)
+
 -- ---- All joints
 
 shares-length : (ms : List sample-Shared) → length (shares ms) ≡ length ms
@@ -133,8 +265,8 @@ dealt-from (j ∷ js) (m ∷ own) moved h n k = step (grouped j) moved (λ rest.
     step false moved go a n k = (alone-as m a, go moved omega k)
 
 pub origin-at : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (p : joints-Plan) (n : ℕ) (m : motion-Motion)
-    → Motions-at js ws pace p → get_elem? p.motions n ≡ Some m → Origin m
-origin-at js ws pace p n m h at = one-of p.motions n m (all h) at
+    → Not-early ws → Motions-at js ws pace p → get_elem? p.motions n ≡ Some m → Origin m
+origin-at js ws pace p n m early h at = one-of p.motions n m (all h) at
   where
     all : Motions-at js ws pace p → Origins p.motions
     all (inl h) = alones-from js p.motions h.2
@@ -145,4 +277,5 @@ origin-at js ws pace p n m h at = one-of p.motions n m (all h) at
             (owns-from moved (λ n tr at. inr (members js, line, moved, n, planned, at))))
     all (inr (own, h, _, inr (_, (g, arranged, _, is)))) =
         subst Origins (sym is)
-          (dealt-from js own (shares g.motions) h (shares-length g.motions ∙ arranged-length _ _ pace g arranged ∙ crowd-length js) (shares-from g.motions))
+          (dealt-from js own (shares g.motions) h (shares-length g.motions ∙ arranged-length _ _ pace g arranged ∙ crowd-length js)
+            (shares-from g.motions (arranged-ends _ _ pace g (waiting-early js ws early) arranged)))

@@ -116,6 +116,7 @@ use crate::level::{ Row, Sums, View, view };
 use crate::one_answer::{ closer, guess, length, words, words_of_level };
 use crate::one_check::{ LANDS, LASTS, Root, Stretch, accept, ends, least, stretch, turned };
 use crate::plain::Joint;
+use crate::plain_group_near::reach;
 use crate::short::{ gone, single_gone };
 use crate::twice::max;
 use crate::why;
@@ -159,6 +160,24 @@ pub const EMPTY: Known =
 #[inline(always)] #[total] pub fn known<level l>(q: &Joint) -> Result<(Known, f64), u32>
   where l >= 1, logic l
   ensures knows { (r : _) → result ≡ Ok r → specs.Reads q.now r.0 }
+#[inline(always)] #[total] pub fn asked(q: &Joint) -> Result<Sums, u32>
+  ensures asked
+    { (s : _) → result ≡ Ok s → (q.now.mode ≡ 0)
+  × (q.now.control ≡ 0)
+  × specs.Accepted q.now.current q.now.target q.now.limits true s }
+#[inline(always)] #[total] pub fn known_of<level l>(s: Sums) ->(Known, f64)
+  where l >= 1, logic l
+  requires { specs.Held s }
+  ensures knows { (o : _) (q : _) → specs.Sound q → specs.Holds o q s → specs.Fresh q result.0 }
+  ensures sums { result.0.s ≡ s }
+#[inline(always)] #[total] pub fn roughly(s: &Sums) -> f64
+#[inline(always)] #[total] pub fn arrives_in<level l>(s: &Sums, time: f64, out: &mut Move) -> bool
+  where l >= 1, logic l
+  requires { specs.Held s.now
+  × specs.Is-time time
+  × specs.Fair time }
+  ensures drives
+    { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives time q out.new }
 #[inline(always)] #[total] pub fn own_time(own: f64, time: f64) -> bool
 #[total] pub fn lands<level l>(s: &Sums, time: f64, q: &mut Move) -> bool
   where l >= 1, logic l
@@ -174,6 +193,7 @@ use crate::group::{ EMPTY, Known, certify, join, judge_joint, known, lands, own_
 use crate::group_check::{ Move, NO_ROW, fair };
 use crate::group_near::{ surely as sure, unbeaten };
 use crate::guesses::{ GUESSES, NO_MOVE, guess, hidden };
+use crate::one_check::LASTS;
 use crate::pace::{ Pace, SOON };
 use crate::search::{ hardly, sooner, surely };
 use crate::waiting;
@@ -416,7 +436,9 @@ use pairs::exact::{ two_prod, two_sum };
 use pairs::filter::{ difference, product, sum as total };
 use pairs::once::{ by, double, larger, minus, more, opposite, plus as sum, size, smaller };
 use pairs::pair::{ above, add, below, exactly, multiply, subtract };
-use crate::group::{ Known, apart_at, lands, spanned, whole_at };
+use crate::clear::clear;
+use crate::guesses::NO_MOVE;
+use crate::group::{ arrives_in, certify, join, known_of, roughly, Known, apart_at, lands, spanned, whole_at };
 use crate::group_answer::{ Fixed, gentle, mix, need, settle, settled };
 use crate::group_check::{ Move, around, coasts, direction, fair, fitting, glides, inverse, lasting, one_ramp,
   onwards, rests, room, run, seconds, stays, strays_alone, strays_closely, waits, waits_behind, waits_past,
@@ -450,6 +472,13 @@ use crate::twice::{ max, min, neg, scale, times };
   ensures shut
     { specs.Earlier to result
   ⊎ ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Shuts q result to) }
+#[inline(always)] #[total] pub fn shut_from<level l>(k: &Known, to: f64) -> bool
+  where l >= 1, logic l
+  requires { specs.Seen k.now.s k.now.v
+  × specs.Seconds to }
+  ensures shut
+    { result ≡ true → (q : _) → specs.Fresh q k.now → (from : _) → specs.At-most specs.nought (specs.val from) →
+  specs.Shuts q from to }
 #[total] pub fn unbeaten<level l>(all: &[Known; MOST], n: usize, hard: usize, time: f64) -> bool
   where l >= 1, logic l
   requires { (hard < n)
@@ -511,10 +540,19 @@ impl Comes for Near {
 }
 impl<level l> Checks<l> for Near
   where l >= 1 {
+  type Best =
+    Known;
   ghost holds =
      { specs.Asks-jerk };
   ghost says =
      { λ m. specs.jerked m };
+  ghost knows =
+     { specs.Knows-jerk };
+  #[inline(always)] #[total] fn about(&self) -> f64
+  #[inline(always)] #[total] fn alone(&self) -> Option<(f64, Known, bool)>
+  #[inline(always)] #[total] fn joins(&self, best: &Known, time: f64) -> Option<Move>
+  #[inline(always)] #[total] fn comes(&self, time: f64) -> Option<Move>
+  #[inline(always)] #[total] fn bars(&self, best: &Known, to: f64) -> bool
   #[total] fn again(&self, time: f64, answer: &Move) -> Option<Move>
   #[total] fn shut(&self, from: Pair, to: Pair) -> bool
   #[total] fn opens(&self, from: Pair) -> Option<Pair>
@@ -605,7 +643,7 @@ pub mod why;
 == rattle/fast/src/mixed.rt
 #![dialect(Rust)]
 use pairs::exact::Pair;
-use crate::group::{ EMPTY, known };
+use crate::group::{ EMPTY, Known, asked, roughly };
 use crate::group_check::{ Move, NO_ROW };
 use crate::group_near;
 use crate::plain::{ self, Joint, MOST };
@@ -616,7 +654,7 @@ use crate::plain_joint::Turn;
 use crate::raise::{ raised, saves };
 use crate::raise_all::under_way;
 use crate::pace::Pace;
-use crate::search::{ Checks, Comes, arrivals, sooner };
+use crate::search::{ Checks, Comes, arrivals, led, sooner };
 use crate::waiting::{ at_once, timed };
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub enum Either { Jerk(Move), Plain(Turn), }
@@ -639,12 +677,22 @@ impl Comes for Near {
   #[total] fn leaps(&self, time: f64, list: &Lists) -> f64
   #[total] fn next(&self, time: f64, list: &Lists) ->(f64, bool)
 }
+#[derive(Copy, Clone, Drop)] pub enum Best { Own(Known), Any, }
 impl<level l> Checks<l> for Near
   where l >= 1 {
+  type Best =
+    Best;
   ghost holds =
      { specs.Asks-either };
   ghost says =
      { λ m. m };
+  ghost knows =
+     { specs.Knows-either };
+  #[inline(always)] #[total] fn about(&self) -> f64
+  #[inline(always)] #[total] fn alone(&self) -> Option<(f64, Best, bool)>
+  #[inline(always)] #[total] fn joins(&self, best: &Best, time: f64) -> Option<Either>
+  #[inline(always)] #[total] fn comes(&self, time: f64) -> Option<Either>
+  #[inline(always)] #[total] fn bars(&self, best: &Best, to: f64) -> bool
   #[total] fn again(&self, time: f64, answer: &Either) -> Option<Either>
   #[total] fn shut(&self, from: Pair, to: Pair) -> bool
   #[total] fn opens(&self, from: Pair) -> Option<Pair>
@@ -1121,6 +1169,7 @@ impl Pace {
 #[inline(always)] #[total] pub fn lasts(time: f64, wait: Pair) -> Option<f64>
   ensures lasts { (r : _) → result ≡ Some r → specs.Last-until (specs.less-wait time wait) r }
   ensures short { (r : _) → result ≡ Some r → specs.Plain-Time r }
+  ensures whole { (r : _) → result ≡ Some r → wait ≡ specs.no-wait → r ≡ time }
 
 == rattle/fast/src/plain.rt
 #![dialect(Rust)]
@@ -1164,6 +1213,9 @@ use crate::plain_near::{ added as sum, joined };
 use crate::twice::{ max, min, neg, plus, scale };
 #[inline(always)] #[total] pub fn guess(p: &Plain) -> f64
 #[inline(always)] #[total] pub fn words(p: &Plain, q: &Peak) -> Ramps
+#[inline(always)] #[total] pub fn speed_as_is(p: &Plain, time: f64) -> f64
+  requires { specs.Sane p.now
+  × specs.Lasts time }
 #[inline(always)] #[total] pub fn speed_in(p: &Plain, time: f64) -> f64
   requires { specs.Sane p.now
   × specs.Lasts time }
@@ -1264,8 +1316,9 @@ use pairs::exact::{ Pair, two_sum };
 use pairs::once::{ by, double, fused, larger, minus, opposite, size, smaller, times };
 use pairs::pair::{ above, below, exactly, subtract };
 use crate::plain::MOST;
+use crate::plain_answer::guess;
 use crate::plain_check::Plain;
-use crate::plain_joint::{ Turn, lands, speed, up };
+use crate::plain_joint::{ Turn, certify, lands, speed, up };
 use crate::plain_near::{ added, beyond, course, hair, joined, product, quotient, root, scaled };
 use crate::search::{ Checks, Comes };
 #[derive(Copy, Clone, Drop)] pub struct Course { pub past: Pair, pub top: f64, pub low: f64, }
@@ -1317,10 +1370,19 @@ impl Comes for Near {
 }
 impl<level l> Checks<l> for Near
   where l >= 1 {
+  type Best =
+    ();
   ghost holds =
      { specs.Asks-smooth };
   ghost says =
      { λ m. specs.turned m };
+  ghost knows =
+     { λ q _. specs.Knows-smooth q };
+  #[inline(always)] #[total] fn about(&self) -> f64
+  #[inline(always)] #[total] fn alone(&self) -> Option<(f64,(), bool)>
+  #[inline(always)] #[total] fn joins(&self, _: &(), time: f64) -> Option<Turn>
+  #[inline(always)] #[total] fn comes(&self, time: f64) -> Option<Turn>
+  #[inline(always)] #[total] fn bars(&self, _: &(), to: f64) -> bool
   #[total] fn again(&self, time: f64, turn: &Turn) -> Option<Turn>
   #[total] fn shut(&self, from: Pair, to: Pair) -> bool
   #[total] fn opens(&self, from: Pair) -> Option<Pair>
@@ -1331,7 +1393,7 @@ impl<level l> Checks<l> for Near
 use pairs::exact::{ Pair, two_prod, two_sum };
 use pairs::once::{ by, larger, opposite, size, times, twofold };
 use pairs::pair::{ add, multiply, subtract };
-use crate::plain_answer::{ nearer, speed_in };
+use crate::plain_answer::{ nearer, speed_as_is, speed_in };
 use crate::one_check::{ KEEPS, LANDS, sound };
 use crate::plain_check::{ Plain, least };
 use crate::plain_near::{ added, joined, quotient, root, scaled };
@@ -1462,8 +1524,9 @@ pub trait Comes { type Answer; type List; ghost known: { Self → Type 0 }; fn l
 const LATEST: u64 =
   65536;
 pub trait Checks<level l>: Comes
-  where l >= 1, logic l { ghost holds: { specs.Kind → Self → Type 0 }; ghost says: { Self-Answer → Either }; fn
-    again(&self, time: f64, answer: &Self::Answer) -> Option<Self::Answer>
+  where l >= 1, logic l { type Best; ghost holds: { specs.Kind → Self → Type 0 }; ghost says:
+    { Self-Answer → Either }; ghost knows: { specs.Kind → Self-Best → Type 1 }; fn again(&self, time: f64, answer
+    : &Self::Answer) -> Option<Self::Answer>
   requires { ((q : _)
   × holds q self.now)
   × specs.Plain-Time time }
@@ -1474,8 +1537,33 @@ pub trait Checks<level l>: Comes
   × holds q self.now)
   × specs.Plain-Span from
   × specs.Plain-Span to }
-  ensures { result ≡ true → (q : _) → holds q self.now → specs.Never-from q from to }; fn opens(&self, from: Pair
-    ) -> Option<Pair>
+  ensures { result ≡ true → (q : _) → holds q self.now → specs.Never-from q from to }; fn about(&self) -> f64
+  requires { (q : _)
+  × holds q self.now }; fn alone(&self) -> Option<(f64, Self::Best, bool)>
+  requires { (q : _)
+  × holds q self.now }
+  ensures { (r : _) → result ≡ Some r → (q : _) → holds q self.now → knows q r.1 }; fn joins(&self, best: &Self
+    ::Best, time: f64) -> Option<Self::Answer>
+  requires { ((q : _)
+  × holds q self.now
+  × knows q best.now)
+  × specs.Plain-Time time }
+  ensures
+    { (m : _) → result ≡ Some m → (q : _) → holds q self.now → knows q best.now → specs.Mixed-Drives specs.table time
+  q (says m) }
+    ; fn comes(&self, time: f64) -> Option<Self::Answer>
+  requires { ((q : _)
+  × holds q self.now)
+  × specs.Plain-Time time }
+  ensures
+    { (m : _) → result ≡ Some m → (q : _) → holds q self.now → specs.Mixed-Drives specs.table time q (says m) };
+    fn bars(&self, best: &Self::Best, to: f64) -> bool
+  requires { ((q : _)
+  × holds q self.now
+  × knows q best.now)
+  × specs.Plain-Time to }
+  ensures { result ≡ true → (q : _) → holds q self.now → knows q best.now → specs.Never-until q to }; fn opens(&
+    self, from: Pair) -> Option<Pair>
   requires { ((q : _)
   × holds q self.now)
   × specs.Plain-Span from }
@@ -1503,6 +1591,23 @@ pub trait Checks<level l>: Comes
   ensures arrive
     { (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Arrive-on A-Checks.says
   pace.now waits.now (length all.now) q out.new r.0 r.1 }
+  ensures same { length out.new ≡ length out.old }
+#[inline(always)] #[total] pub fn led<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, out: &mut [A
+  ::Answer]) -> Option<(f64, f64, bool)>
+  where l >= 1, logic l
+  requires
+    { (length waits.now ≡ length all.now)
+  × (length out.old ≡ length all.now)
+  × (0 < length all.now)
+  × specs.Fair-pace pace.now }
+  requires held { (q : _)
+  × specs.Held-each A-Checks.holds q all.now }
+  ensures arrive
+    { (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Arrive-on A-Checks.says
+  pace.now waits.now (length all.now) q out.new r.0 r.1 }
+  ensures at_once
+    { (r : _) → result ≡ Some r → waits.now ≡ specs.unwaited (length all.now) → (q : _) → specs.Held-each
+  A-Checks.holds q all.now → specs.Arrive-at-once A-Checks.says (length all.now) q out.new r.0 }
   ensures same { length out.new ≡ length out.old }
 
 == rattle/fast/src/short.rt
@@ -1556,7 +1661,7 @@ use pairs::once::{ more, opposite };
 == rattle/fast/src/waiting.rt
 #![dialect(Rust)]
 use pairs::exact::Pair;
-use crate::group::{ EMPTY, known };
+use crate::group::{ EMPTY, asked as sums, known };
 use crate::group_check::Move;
 use crate::group_near;
 use crate::plain::{ self, Joint, MOST };
@@ -1565,7 +1670,7 @@ use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
 use crate::pace::Pace;
-use crate::search::{ arrivals, search };
+use crate::search::{ arrivals, led, search };
 use crate::why;
 pub const NONE: Pair =
   Pair { high: 0.0, low: 0.0 };
@@ -1573,6 +1678,16 @@ pub const NONE: Pair =
   ensures long { result ≡ true → length waits.now ≡ n }
 #[total] pub fn at_once(waits: &[Pair]) -> bool
   ensures none { result ≡ true → specs.At-once waits.now (length waits.now) }
+#[inline(always)] #[total] pub fn quick<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [
+  Move]) -> Option<(f64, f64, bool)>
+  where l >= 1, logic l
+  ensures group
+    { (r : _) → result ≡ Some r → specs.Group-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
+  ensures at_once
+    { (r : _) → result ≡ Some r → waits.now ≡ specs.unwaited (length joints.now) → specs.Arrive-together specs.table
+  joints.now out.new r.0 }
+  ensures few { (r : _) → result ≡ Some r → length joints.now ≤ 16 }
+  ensures same { length out.new ≡ length out.old }
 #[inline(never)] #[total] pub fn group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64,
   until: f64, out: &mut [Move]) -> Result<(f64, f64), u32>
   where l >= 1, logic l
@@ -25932,10 +26047,11 @@ pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, a
   , Leaves-room, lesser, levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by, Reads,
   Rides-by, Rounds, Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
 pub mod Paced
-pub from Rattle.fast.specs.Paced use after-wait, Arrive-on, Barred-on, Asks-either, Asks-jerk, Asks-smooth,
-  At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on, Mixed-on, Mixed-under, Driven-on,
-  Held-each, Known-either, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from, Smooth, turned, Passed
-  , Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on, Last-until,
+pub from Rattle.fast.specs.Paced use after-wait, Arrive-at-once, Arrive-on, no-wait, Barred-on, Asks-either,
+  Asks-jerk, Asks-smooth, At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on, Mixed-on,
+  Mixed-under, Driven-on, Driven-beside, Held-each, Known-either, Knows-either, Knows-jerk, Knows-smooth,
+  Never-until, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from, Smooth, turned, Passed,
+  Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on, Last-until,
   less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on, Too-soon,
   unwaited, up-to, Waited
 pub mod Way
@@ -26920,14 +27036,15 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, false, length, List, Some, true, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
-from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, Reaches, Read, Saves, Under-way
-  , Wants, Widened
+from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, NoLater, Reaches, Read, Saves,
+  Under-way, Wants, Widened
+from Rattle.fast.specs.GroupSteps use Fresh
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Plain use request, Sane
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
-from Rattle.fast.types use group_check-Move, group_near-Near, mixed-Either, mixed-Near, Jerk, Plain, With,
-  Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
+from Rattle.fast.types use Any, group-Known, Own, mixed-Best, group_check-Move, group_near-Near, mixed-Either,
+  mixed-Near, Jerk, Plain, With, Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.fast.specs.LeastTime.Contract use real
 from reals.Dedekind use ℝ
@@ -26967,9 +27084,12 @@ Left-for waits i t d =
   (w : Pair)
   × (get_elem? waits i ≡ Some w)
   × Last-until (val t ⊟ exact w) d
+abbrev pub no-wait : Pair
+no-wait =
+  (from_bits 0, from_bits 0)
 abbrev pub unwaited : ℕ → List Pair
 unwaited n =
-  replicate n (from_bits 0, from_bits 0)
+  replicate n no-wait
 abbrev pub All-reach : { Q : Type 0 } → (ℝ → Q → Type 1) → List Pair → ℕ → (ℕ → Q) → Float → Type 1
 All-reach Reach waits n q s =
   (i : ℕ) → i <ℕ n → (d : Float)
@@ -27214,6 +27334,40 @@ Driven-on { M =
   (i : ℕ) (m : M) → i <ℕ n → get_elem? out i ≡ Some m → (d : Float)
   × Lift { 0, 1 } (Left-for waits i t d)
   × Mixed-Drives table d (q i) (S m)
+abbrev pub Left-exactly : List Pair → ℕ → Float → Float → Type 0
+Left-exactly waits i t d =
+  Left-for waits i t d
+  × (get_elem? waits i ≡ Some no-wait → d ≡ t)
+abbrev pub Driven-beside : { M : Type 0 } → (M → mixed-Either) → List Pair → ℕ → ℕ → (ℕ → Kind) → Float → List
+  M → Type 1
+Driven-beside { M =
+  M } S waits n top q t out =
+  (i : ℕ) (m : M) → i <ℕ n → ¬ (i ≡ top) → get_elem? out i ≡ Some m → (d : Float)
+  × Lift { 0, 1 } (Left-exactly waits i t d)
+  × Mixed-Drives table d (q i) (S m)
+abbrev pub Knows-jerk : Kind → group-Known → Type 1
+Knows-jerk (Jerky q) k =
+  Fresh q k
+Knows-jerk (Smooth _) _ =
+  Lift ⊥
+abbrev pub Knows-smooth : Kind → Type 1
+Knows-smooth _ =
+  Lift ⊤
+abbrev pub Knows-either : Kind → mixed-Best → Type 1
+Knows-either q (Own k) =
+  Knows-jerk q k
+Knows-either (Jerky _) Any =
+  Lift ⊥
+Knows-either (Smooth _) Any =
+  Lift ⊤
+abbrev pub Never-until : Kind → Float → Type 1
+Never-until q t =
+  (s : ℝ) → real Q.𝟘 ≤ s → s ≤ real (val t) → ¬ (Mixed-Reaches table s q)
+abbrev pub Arrive-at-once : { M : Type 0 } → (M → mixed-Either) → ℕ → (ℕ → Kind) → List M → Float → Type 1
+Arrive-at-once { M =
+  M } S n q out t =
+  ((i : ℕ) (m : M) → i <ℕ n → get_elem? out i ≡ Some m → Mixed-Drives table t (q i) (S m))
+  × NoLater (Mixed-Reaches table) n q (real (val t))
 abbrev pub Arrive-on : { M : Type 0 } → (M → mixed-Either) → pace-Pace → List Pair → ℕ → (ℕ → Kind) → List M →
   (t c : Float) → Type 1
 Arrive-on S pace waits n q out t c =
