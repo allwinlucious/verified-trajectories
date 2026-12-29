@@ -1,5 +1,5 @@
 == depends on
-ramps
+motion pairs ramps
 
 == rattle/recovery/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
@@ -7,6 +7,8 @@ rattle_library(
 name = "recovery",
 visibility = ["//visibility:public"],
 deps = [
+"//motion",
+"//pairs",
 "//ramps",
 "@rattle//library/std",
 ],
@@ -23,14 +25,57 @@ deps = [
 ],
 )
 
+== rattle/recovery/src/close.rt
+#![dialect(Rattle)]
+use pairs::exact::Pair;
+use pairs::pair::{ above, below };
+use pairs::once::opposite;
+use pairs::watched::{ Watched, add, float, multiply, negated, reach, size };
+use ramps::exact::{ self, Exact };
+use std::marker::Model;
+ghost { from Rattle.pairs.specs use IsSize, Normal, Upto, Within, nat, part, power, val };
+ghost { from Rattle.pairs.specs use exact as sum };
+ghost
+  { from reals.Rational.Rat use ℚ, 𝟘, abs, neg, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌//◌, ◌-◌ as ◌⊟◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ }
+  ;
+#[derive(Drop)] #[total] pub struct Close { at: Pair, off: f64, exact: Exact, ghost room: { Within 99 at },
+  ghost bound: { Upto 100 off
+  × IsSize off }, ghost near:
+  { val off ≺ power 100 → abs (sum at ⊟ exact) ≼ val off }, }
+impl Model for Close { ghost Value =
+   { ℚ }; ghost Close =
+   { λ at off exact. exact }; }
+#[total] #[inline(always)] pub fn word(bits: u64) -> Close
+  ensures { result ≡ specs.value bits }
+#[total] #[inline(always)] pub fn zero() -> Close
+  ensures { result ≡ 𝟘 }
+#[total] #[inline(always)] pub fn longest() -> Close
+  ensures { result ≡ 7000 // (2 ^ 0) }
+#[total] #[inline(always)] pub fn minus(x: &Close) -> Close
+  ensures { result ≡ neg x.now }
+#[total] #[inline(always)] pub fn plus(x: &Close, y: &Close) -> Close
+  ensures { result ≡ x.now ⊞ y.now }
+#[total] #[inline(always)] pub fn sub(x: &Close, y: &Close) -> Close
+  ensures { result ≡ x.now ⊟ y.now }
+#[total] #[inline(always)] pub fn times(x: &Close, y: &Close) -> Close
+  ensures { result ≡ x.now ⊠ y.now }
+#[total] #[inline(always)] pub fn at_most(x: &Close, y: &Close) -> Option<bool>
+  ensures { result ≡ Some true → x.now ≼ y.now }
+  ensures back { result ≡ Some false → y.now ≺ x.now }
+#[total] #[inline(always)] pub fn parts(x: &Close) ->(f64, f64)
+
 == rattle/recovery/src/guess.rt
 #![dialect(Rust)]
 #[total] pub fn words(shape: u64, given:(u64, u64, u64, u64, u64, u64, u64, bool)) ->(u64, u64)
+#[total] pub fn quotient(x:(f64, f64), y:(f64, f64)) -> u64
+#[total] pub fn rooted(a: f64, w:(f64, f64), j: f64) -> u64
 
 == rattle/recovery/src/lib.rt
 #![targets("x86_64-linux")]
 #![dialect(Rust)]
-mod guess;
+pub mod close;
+pub mod guess;
+mod quick;
 pub mod solve;
 
 == rattle/recovery/src/main.rt
@@ -40,14 +85,32 @@ use recovery::solve;
 fn main()
 calls solve::Error, solve::recover
 
+== rattle/recovery/src/quick.rt
+#![dialect(Rattle)]
+use crate::close::{ Close, at_most, longest, minus, parts, plus, sub, times, word, zero };
+use crate::guess::{ quotient, rooted };
+use crate::solve::Error;
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌ };
+#[total] pub fn quick(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j: u64) -> Option<
+  Result<(u64, u64, bool), Error>>
+  ensures { Each result (specs.Decided v0 a0 v_min v_max a_min a_max j) }
+
 == rattle/recovery/src/solve.rt
 #![dialect(Rattle)]
+use crate::quick::quick;
 use ramps::input::{ finite, limit };
 use ramps::nat::{ D, at_most, constant, copy, decode, difference, minus, plus, sub, times };
 ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌ };
 #[derive(Copy, Clone, Drop)] pub enum Error { InvalidInput, VelocityRange, TrajectoryDuration, }
 #[total] pub fn recover<level l>(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j: u64) ->
   Result<(u64, u64, bool), Error>
+  where l >= 1, logic l
+  ensures fastest { specs.Answer v0 a0 v_min v_max a_min a_max j result }
+  ensures exact { result ≡ specs.answered v0 a0 v_min v_max a_min a_max j }
+  ensures plain { specs.Plain v0 a0 v_min v_max a_min a_max j result }
+#[total] pub fn recover_counted<level l>(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j:
+  u64, exact: &mut u64) -> Result<(u64, u64, bool), Error>
   where l >= 1, logic l
   ensures fastest { specs.Answer v0 a0 v_min v_max a_min a_max j result }
   ensures exact { result ≡ specs.answered v0 a0 v_min v_max a_min a_max j }
@@ -286,6 +349,41 @@ Fallen v a lo hi n p j r =
   × Through v a hi n j r)
   ⊎ ((a ≼ p)
   × Through v a hi n j r)
+abbrev pub Decided : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Result Profile solve-Error → Type 0
+Decided v0 a0 vlo vhi alo ahi j r =
+  let v =
+  value v0 in
+  let a =
+  value a0 in
+  let lo =
+  value vlo in
+  let hi =
+  value vhi in
+  let n =
+  value alo in
+  let p =
+  value ahi in
+  let k =
+  value j in
+  ((¬ (Wide vlo vhi alo ahi j))
+  × (r ≡ Err VelocityRange))
+  ⊎ ((Wide vlo vhi alo ahi j
+  × Falls v a hi n p k
+  × ((q : Option (ℕ
+  × ℕ))
+  × Fallen v a lo hi n p k q
+  × (r ≡ reply false q)))
+  ⊎ ((Wide vlo vhi alo ahi j
+  × Stays v a hi n p k
+  × Falls (Q.neg v) (Q.neg a) (Q.neg lo) (Q.neg p) (Q.neg n) k
+  × ((q : Option (ℕ
+  × ℕ))
+  × Fallen (Q.neg v) (Q.neg a) (Q.neg hi) (Q.neg lo) (Q.neg p) (Q.neg n) k q
+  × (r ≡ reply true q)))
+  ⊎ (Wide vlo vhi alo ahi j
+  × Stays v a hi n p k
+  × Stays (Q.neg v) (Q.neg a) (Q.neg lo) (Q.neg p) (Q.neg n) k
+  × (r ≡ Ok (0, 0, false)))))
 
 == rattle/recovery/specs/Motion.antt
 from reals.Dedekind use ℝ

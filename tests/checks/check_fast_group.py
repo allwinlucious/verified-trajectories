@@ -87,8 +87,7 @@ class Planner:
         self.library = ctypes.CDLL(str(Path(path).resolve()))
 
     def call(self, name, joints, answers, *more):
-        n = ctypes.c_size_t(len(joints))
-        return getattr(self.library, name)(joints, n, answers, n, *more)
+        return getattr(self.library, name)(joints, ctypes.c_size_t(len(joints)), answers, ctypes.c_size_t(len(answers)), *more)
 
     def plan(self, joints, jerk, raised=True):
         """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these."""
@@ -101,8 +100,8 @@ class Planner:
         return code, answers
 
     def judge(self, joints, answers, jerk):
-        """The clauses that the answers break, or 256 if the request is none. 512 beside them only says that the planner leaves it to the exact one."""
-        return 511 & self.call("fast_judge_group" if jerk else "fast_judge_plain_group", joints, answers)
+        """The clauses that the answers break, 256 if the request is none, and 512 if the planner has no answer: then the times are not compared."""
+        return self.call("fast_judge_group" if jerk else "fast_judge_plain_group", joints, answers)
 
 
 def read_cases():
@@ -271,7 +270,7 @@ def main():
     for fault, jerk, joints, wrong in read_cases():
         cases += 1
         said = planner.judge(joints, wrong, jerk)
-        if said >= 256 or not said & CLAUSE[fault]:
+        if said & 256 or not said & CLAUSE[fault]:
             failed = True
             print("a kept wrong answer is not refused for", fault, said, "case", cases)
         code, right = planner.plan(joints, jerk, raised=False)

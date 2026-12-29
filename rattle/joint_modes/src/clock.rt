@@ -3,12 +3,14 @@
 // The time on a motion in a control loop, also when the cycle time changes on the way: "the cycle time may change" in
 // spec/motion.md. A cycle that follows calls the allocator nowhere here.
 
-ghost { from Rattle.joint_modes.specs.Jerk use JerkAt, Readable };
-ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, StateAt, Tried, Turned, UnderwayAt, ending, instant, on, sampling, snapped, turning };
+ghost { from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable };
+ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt, Tried, Turned, UnderwayAt, ending, instant, on, sampling, snap, snapped, turning };
+ghost { from Rattle.motion.specs.Quick use Timed };
+ghost { from reals.Rational.Rat use ℚ };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 
 use crate::motion::Motion;
-use ::motion::cycles::{ended_counted as ended_cycle, sample_cycle_counted};
+use ::motion::cycles::{ended_counted as ended_cycle, reading as own_reading, sample_cycle_counted};
 use ::motion::input::{Error, State};
 use ::motion::near::instant as near_instant;
 use ::motion::rate;
@@ -17,12 +19,18 @@ use ::motion::ticks::{ended_tick, instant as set_instant, sample_tick, ticks};
 use ramps::fixed::{F, at_most, blank, set_constant, set_decode, set_times};
 use ramps::nat::{D, constant, decode, plus, times};
 use ramps::near::{self, N};
+use pairs::exact::{Pair, two_prod};
+use pairs::pair::{above, exactly};
 use shared_motion::jerk as shared;
 use shared_motion::near::state;
+use shared_motion::quick;
 use shared_motion::sample::{Shared, read};
 
 // 2^53 cycles: every count up to it is a binary64 number.
 const LAST: u64 = 9007199254740992;
+
+// The word of 2^100.
+const TOP: u64 = 5057542381537067008;
 
 /// How long ago a motion began: `count` cycles. Once the cycle time has changed since, `passed` is not 0 and says the time, in ticks
 /// of 2^-72 s, and `count` only the number of cycles. Every cycle time is a whole number of ticks, so nothing is rounded.
@@ -153,6 +161,80 @@ pub fn near_time(clock: &Clock, cycle: f64) -> N
         near::times(&near::constant(clock.count, 0), &near::decode(cycle.to_bits()))
     } else {
         near_instant(clock.passed)
+    }
+}
+
+// The time on the clock as a pair of floats, once a cycle has passed and while the cycle time has not changed.
+#[inline(always)]
+#[total]
+fn paired(clock: &Clock, cycle: f64) -> Option<Pair>
+    requires { Regular cycle }
+    ensures { Each result λ at. Since (on clock.now cycle) at }
+{
+    if clock.passed != 0 || clock.count == 0 || clock.count > LAST {
+        return None;
+    }
+    Some(two_prod(clock.count as f64, cycle))
+}
+
+// A float that the time does not pass, of at most 2^100.
+#[inline(always)]
+#[total]
+fn reach(at: Pair) -> Option<f64>
+    ghost t: { ℚ }
+    requires { Since t at }
+    ensures { Each result λ span. Timed 1000 at span }
+{
+    let span = at.high + at.high;
+    if span.to_bits() > TOP || above(at, span) {
+        return None;
+    }
+    Some(span)
+}
+
+// `snap` on a pair. `None` for a motion that lasts longer than 2^100 s.
+#[inline(always)]
+#[total]
+fn snap_pair(at: Pair, m: &Shared, whole: bool) -> Option<Pair>
+    ghost t: { ℚ }
+    requires { Since t at }
+    ensures { Each result λ out. Since (snap whole (types.Shared m.now) t) out }
+{
+    if !whole || m.t == 0 {
+        return Some(at);
+    }
+    if m.t > TOP {
+        return None;
+    }
+    if above(at, f64::from_bits(m.t - 1)) && !above(at, f64::from_bits(m.t)) {
+        return Some(exactly(f64::from_bits(m.t)));
+    }
+    Some(at)
+}
+
+#[inline(always)]
+#[total]
+fn reading_shared(x: &Shared, at: Pair, whole: bool) -> Option<(State, bool, f64)>
+    ghost t: { ℚ }
+    requires { Since t at }
+    ensures { Each result λ out. Answers (types.Shared x.now) (snap whole (types.Shared x.now) t) out }
+{
+    let at = snap_pair(at, x, whole)?;
+    let found = quick::moment(x, at, reach(at)?)?;
+    Some((found.state, found.ended, quick::jerk_of(x, found.turn)?))
+}
+
+/// What a loop reads at the time on the clock, from pairs of floats: what `sample`, `ended` and `jerk` give there. `None` where they have
+/// to find it.
+#[total]
+pub fn reading(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(State, bool, f64)>
+    requires { Regular cycle }
+    ensures { Each result λ out. Answers m.now (instant whole m.now clock.now cycle) out }
+{
+    let at = paired(clock, cycle)?;
+    match m {
+        Motion::Own(x) => own_reading(x, at, reach(at)?),
+        Motion::Shared(x) => reading_shared(x, at, whole),
     }
 }
 

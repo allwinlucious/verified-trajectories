@@ -25,7 +25,7 @@ ghost { from Rattle.joint_modes.specs.Clock use Reached, Regular, on };
 ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 ghost { from Rattle.joint_modes.types use Own, Shared };
-ghost { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Seen, Shown, Slid, ending, sampling, turning };
+ghost { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Reads, Seen, Shown, Slid, ending, sampling, state-of as state_of, turning };
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 // Whether the time `at` lies between the end of the whole and the binary64 number before that end rounded up. `from` is the start of
@@ -316,4 +316,45 @@ pub fn jerk(m: &Motion, clock: &Clock, cycle: f64, whole: bool, work: &mut u64) 
         }
     }
     jerk_exact(m, clock, cycle, whole, work)
+}
+
+// The same from pairs of floats, for a motion without a way back.
+#[total]
+fn reading(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> Option<(State, bool, f64)>
+    requires { Regular cycle }
+    ensures { Each result λ out. Reads whole m.now clock.now cycle out }
+{
+    if m.lead.kind != 0 {
+        return None;
+    }
+    within::reading(&m.main, clock, cycle, whole)
+}
+
+/// What a loop commands at the time on the clock: the state, whether the motion has ended, and the jerk, each as `sample`, `ended` and
+/// `jerk` give it. The other results are those of `sample`, with the steps of all three.
+#[total]
+pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) -> (Result<(State, bool, f64), Error>, u64, u64, u64)
+    requires { Regular cycle }
+    ensures { (out : _) → result.0 ≡ Ok out → Reads whole m.now clock.now cycle out }
+    ensures refused { (e : _) → result.0 ≡ Err e → Seen whole m.now clock.now cycle (Err e) }
+    ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ state_of result.0 }
+    ensures most { result.1 ≤ 600 }
+    ensures limbs { Reached m.now.main result.2 }
+    ensures steps { result.3 ≤ sampling m.now + ending m.now + turning m.now }
+    ensures least { result.1 ≤ result.3 }
+    ensures passes { (out : _) → result.0 ≡ Ok out → result.1 + 15 ≤ result.3 }
+{
+    if let Some(found) = reading(m, clock, cycle, whole) {
+        // An operation on floats has no loop and is no step. Fifteen are counted for `passes`.
+        return (Ok(found), 0, 0, 15);
+    }
+    let sampled = sample(m, clock, cycle, whole);
+    let state = match sampled.0 {
+        Ok(state) => state,
+        Err(error) => return (Err(error), sampled.1, sampled.2, sampled.3),
+    };
+    let mut work = sampled.3;
+    let over = ended(m, clock, cycle, whole, &mut work);
+    let turn = jerk(m, clock, cycle, whole, &mut work);
+    (Ok((state, over, turn)), sampled.1, sampled.2, work)
 }

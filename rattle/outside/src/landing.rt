@@ -1,7 +1,7 @@
 #![dialect(Rattle)]
 
 // The state in which the main part starts: where the way back ends, each number rounded to binary64 and moved to its limit where it
-// is past it. So the main part starts within the limits exactly.
+// is past it. So the main part starts within the limits exactly. `exact` grows by one for each step that is computed on exact numbers.
 
 ghost { from reals.Rational.Rat use 𝟘, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌ };
 
@@ -9,6 +9,8 @@ use motion::input::{Error, State};
 use motion::sample::{Trajectory, advance, below, initial, phase, toward};
 use ramps::input::within;
 use ramps::fixed::{F, at_most, blank, negate, set_constant, set_copy, set_decode, set_sub, set_times};
+
+use crate::quick;
 
 const INFINITY: u64 = 9218868437227405312;
 const SIGN: u64 = 9223372036854775808;
@@ -90,6 +92,7 @@ fn floor(q: &F, y: &F, l: u64) -> u64
     requires reach { (q.now.2 ≤ 60) × (q.now.3 ≤ 60) × (y.now.2 ≤ 60) × (y.now.3 ≤ 60) }
     requires inside { specs.Size q.now.0 (specs.value l ⊠ y.now.0) }
     ensures { specs.Floor q.now.0 y.now.0 l result }
+    ensures word { result ≢ 9223372036854775808 }
 {
     // Nobody asks for the steps here.
     let mut work = 0;
@@ -111,10 +114,14 @@ fn floor(q: &F, y: &F, l: u64) -> u64
 /// The speed v, or where that is past it the one nearest to v from which the acceleration a can be taken away within the speeds
 /// -l and l at the jerk j.
 #[total]
-pub fn settle(v: u64, a: u64, l: u64, j: u64) -> u64
+pub fn settle(v: u64, a: u64, l: u64, j: u64, exact: &mut u64) -> u64
     requires { specs.Limit l × specs.Limit j × specs.Within v l × specs.Turnable a l j }
     ensures { specs.Settles v a l j result }
 {
+    if let Some(r) = quick::settle(v, a, l, j) {
+        return r;
+    }
+    *exact = exact.saturating_add(1);
     // Nobody asks for the steps here.
     let mut work = 0;
     let mut two = blank();
@@ -148,10 +155,14 @@ pub fn settle(v: u64, a: u64, l: u64, j: u64) -> u64
 
 /// Where the way back `tr` ends, each number rounded toward zero. None if one is too large for binary64.
 #[total]
-pub fn end(tr: &Trajectory) -> Option<(u64, u64, u64)>
+pub fn end(tr: &Trajectory, exact: &mut u64) -> Option<(u64, u64, u64)>
     requires { specs.Scale tr.now }
     ensures { specs.Ends-at tr.now result }
 {
+    if let Some(e) = quick::end(tr) {
+        return Some(e);
+    }
+    *exact = exact.saturating_add(1);
     // Nobody asks for the steps here.
     let mut work = 0;
     let mut end_a = blank();

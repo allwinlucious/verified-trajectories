@@ -20,8 +20,8 @@ REST = (0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 1.0, 1.0)
 PLAIN = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, INF)
 
 
-def words(*row, flip=0):
-    return Motion(3, flip, (*[0.0] * 8, *row))
+def words(*row, flip=0, given=None):
+    return Motion(3, flip, (*(given or REST)[:6], (given or REST)[8], 0.0, *row))
 
 
 def time_of(phases):
@@ -98,7 +98,7 @@ class FastChecker(unittest.TestCase):
             move = check_fast_group.Move(long, 1, 1, row, row, 0, 2)
             with patch.object(check_fast, "planned", lambda planner, asked: (0, [(check_fast.joint(given), move)] * 2)):
                 self.assertEqual(judged(None, [given] * 2, F(long))[0], said)
-            with patch.object(check_fast, "planned", lambda planner, asked: (0, [(None, words(0, 0, 0, 0, long))])):
+            with patch.object(check_fast, "planned", lambda planner, asked: (0, [(None, words(0, 0, 0, 0, long, given=given))])):
                 self.assertEqual(judged(None, [given], F(long))[0], said)
 
     def test_both_motions_of_a_mix_keep_the_limits(self):
@@ -114,7 +114,7 @@ class FastChecker(unittest.TestCase):
             self.assertTrue(may_ask(given) and ends(given, phases, False), what)
             detour, flip = {.2: ((1.3902556780486928, 1.3938474989562635, 0, 0, 0), 1),
                       .0167: ((0.7545719185757138, 0.7545719185757138, 18.881590199972663, 18.881920674782478, 0), 0)}[round(float(time_of(phases)), 4)]
-            answer = words(*detour, flip=flip)
+            answer = words(*detour, flip=flip, given=given)
             with patch.object(check_fast, "planned", lambda planner, asked: (0, [(None, answer)])):
                 said, longest = judged(None, [given], time_of(phases))
             self.assertEqual(said, "longer", what)
@@ -145,6 +145,23 @@ class FastChecker(unittest.TestCase):
         held = mix_to((0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 1.0, 1.0, INF), F(0), F(5))
         self.assertEqual(follow(PLAIN, held)[:2], ((4, 0, 0), 1))
         self.assertIsNone(mix_to((0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 1.0, 1.0, INF), F(1), F(1, 2)))
+
+    def test_a_motion_is_read_as_the_library_reads_it(self):
+        given = (0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 2.0, 1.0, 1.0)
+        right = lambda: words(0, 0, 0, 0, 1, given=given)
+        self.assertFalse(faulty(given, None, right(), False))
+        for name, wrong in (("row", 99), ("flip", 2), ("lead", 1), ("down", 1)):
+            answer = right()
+            setattr(answer, name, wrong)
+            self.assertTrue(faulty(given, None, answer, False), name)
+        for at, wrong in ((0, 1.0), (4, 2.0), (6, 0.0), (7, 1.0)):
+            answer = right()
+            answer.words[at] = wrong
+            self.assertTrue(faulty(given, None, answer, False), at)
+        for wrong in (1.0, -0.0):
+            answer = right()
+            answer.way[2] = wrong
+            self.assertTrue(faulty(given, None, answer, False), wrong)
 
     def test_repairs_what_is_left_of_a_motion(self):
         start = (0.0, 1.0, 2.0 ** -52, 6.0, 1.0, 0.0, 2.0, 1.0, 1.0)
