@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use Bool, false, inl, inr, true
 from Rattle.fast.specs.Clause use Ask
 from Rattle.fast.specs.Goals.LeastRow use LeastRow
-from Rattle.fast.specs.One use At, Beyond, Climbs, doubled, Fits, Keeps, Level-of, Meets, Ordered, Quickest, Rowed, Short, Side, side, Sinks, Sound
+from Rattle.fast.specs.One use At, Beyond, Climbs, doubled, Fits, Keeps, Level-of, Meets, Ordered, Outrun, Rowed, Short, Side, side, Sinks, Sound
 from Rattle.fast.specs.Lemmas.Levels use behind, edge, late_once, level_of, sized, waits_free
 from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
@@ -79,8 +79,8 @@ mod _ (q : Ask) (down back : Bool) (sound : Sound q) (ordered : Ordered (side q 
       subst (λ s. 𝟘 ≤ real s) (sym (limited q down back sound).5) (lin (v2 ✕ j2 & of_≡ (rat-mul q.v q.j)) (reify atom) unfold follows in tt)
 
   -- Without its cruise a row does not get past the target.
-  pub ran : (p h z k c : ℝ) → 𝟘 ≤ c → doubled σ p h z k c ≡ x → doubled σ p h z k 𝟘 ≤ x
-  ran p h z k c c0 end = lin (v0 ✕ c0 & of_≡ end) (reify atom) unfold follows in tt
+  pub ran : (p h z k c : ℝ) → 𝟘 ≤ c → doubled σ p h z k c ≤ x → doubled σ p h z k 𝟘 ≤ x
+  ran p h z k c c0 end = lin (v0 ✕ c0 & end) (reify atom) unfold follows in tt
 
   pub level : (z : ℝ) → neg a ≤ z → z ≤ a → (p : ℝ) × (h : ℝ) × Level-of σ p h z 𝟘
   level = level_of l r a ap_ lr
@@ -118,13 +118,16 @@ mod _ (q : Ask) (down back : Bool) (sound : Sound q) (ordered : Ordered (side q 
         (λ bad. notyet (lin (bad & of_≡ e & of_≡ e') (reify atom) unfold follows in tt))
         (lin (hit & of_≡ d') (reify atom) unfold follows in tt)
 
-  mod _ (least : LeastRow) (T p h z k c : ℝ) (row : Rowed σ T p h z k c) (room : Fits σ p z) (end : doubled σ p h z k c ≡ x) where
+  mod _ (least : LeastRow) (T p h z k c : ℝ) (row : Rowed σ T p h z k c) (room : Fits σ p z) (end : doubled σ p h z k c ≤ x) where
+
+    abbrev Shown : Type 1
+    Shown = Outrun q σ T (doubled σ p h z k c)
 
     far : doubled σ p h z k 𝟘 ≤ x
     far = ran p h z k c row.1 end
 
     -- Behind the turn.
-    pub turned : (s0 : ℝ) (In : ℝ → Type 0) → Key s0 In → s0 ≤ z + k → In (z + k) → Quickest q T
+    pub turned : (s0 : ℝ) (In : ℝ → Type 0) → Key s0 In → s0 ≤ z + k → In (z + k) → Shown
     turned s0 In key on into =
         least q down back T p h z k c sound ordered row room end (λ p' h' z' k' L' fits notyet.
           let k0' = L'.5 in
@@ -133,32 +136,19 @@ mod _ (q : Ask) (down back : Bool) (sound : Sound q) (ordered : Ordered (side q 
 
     -- Behind a level at which the joint does not wait and that no motion is before.
     pub risen : (p0 h0 z0 k0 : ℝ) → Level-of σ p0 h0 z0 k0 → 𝟘 ≤ z0 → Short (doubled σ p0 h0 z0 k0 𝟘) x
-        → ((p' h' z' k' : ℝ) → Level-of σ p' h' z' k' → Fits σ p' z' → z0 + k0 ≤ z' + k') → Quickest q T
+        → ((p' h' z' k' : ℝ) → Level-of σ p' h' z' k' → Fits σ p' z' → z0 + k0 ≤ z' + k') → Shown
     risen p0 h0 z0 k0 L0 zz low entry =
         least q down back T p h z k c sound ordered row room end (λ p' h' z' k' L' fits notyet.
           once x p0 h0 z0 k0 p h z k p' h' z' k' L0 row.0 L' zz low far (entry p' h' z' k' L' fits) notyet)
 
-    -- A row at which the joint waits does not cruise.
-    pub waits : (z + k ≤ 𝟘) → (𝟘 ≤ z + k → ⊥) → c ≡ 𝟘
-    waits low below = elim row.2 [
-        | inl e ↦ e
-        | inr e ↦
-            let z0 = e.0 in
-            let k0 = row.0.5 in
-            absurd (below (lin (z0 & k0) (reify atom) unfold follows in tt))
-      ]
-
     -- Before the turn.
-    pub climbing : (y1 : ℝ) → Meets σ y1 → z + k ≤ y1 → (𝟘 ≤ y1 → ⊥) → Quickest q T
+    pub climbing : (y1 : ℝ) → Meets σ y1 → z + k ≤ y1 → (𝟘 ≤ y1 → ⊥) → Shown
     climbing y1 meets low neg1 =
         let k0 = row.0.5 in
-        let below : 𝟘 ≤ z + k → ⊥ = λ bad. neg1 (≤_trans _ _ _ bad low) in
-        let c0 = waits (≤_of_not-≤ _ _ below) below in
         let on : neg (real σ.f) ≤ z + k = lin (room.1 & k0) (reify atom) unfold follows in tt in
-        let whole : doubled σ p h z k 𝟘 ≡ x = subst (λ s. doubled σ p h z k s ≡ x) c0 end in
         least q down back T p h z k c sound ordered row room end (λ p' h' z' k' L' fits' notyet.
           let k0' = L'.5 in
-          meets (z + k) on low (p, h, z, k, row.0, refl, whole) (z' + k') _
+          meets (z + k) _ on low (p, h, z, k, row.0, refl, refl) far (z' + k') _
             (lin (fits'.1 & k0') (reify atom) unfold follows in tt) notyet (p', h', z', k', L', refl, refl))
 
   -- Behind a gap whose two ends miss the target.
@@ -180,9 +170,9 @@ mod _ (q : Ask) (down back : Bool) (sound : Sound q) (ordered : Ordered (side q 
         key (neg t) W1 on into at low (z' + k') _ (lin (fits.1 & k0') (reify atom) unfold follows in tt)
           (λ bad. far' (lin (bad & of_≡ e3) (reify atom) unfold follows in tt)) (p', h', z', k', L', refl, refl) hit
 
-    pub crossed : (least : LeastRow) (T p h z k c : ℝ) → Rowed σ T p h z k c → Fits σ p z → doubled σ p h z k c ≡ x
+    pub crossed : (least : LeastRow) (T p h z k c : ℝ) → Rowed σ T p h z k c → Fits σ p z → doubled σ p h z k c ≤ x
         → ((p' h' z' k' : ℝ) → Level-of σ p' h' z' k' → Fits σ p' z' → (𝟘 ≤ z' → ⊥) → Short (doubled σ p' h' z' k' 𝟘) x)
-        → (h0 k0 : ℝ) → Level-of σ (real σ.b) h0 t k0 → k0 ≡ 𝟘 → Short (doubled σ (real σ.b) h0 t k0 𝟘) x → Quickest q T
+        → (h0 k0 : ℝ) → Level-of σ (real σ.b) h0 t k0 → k0 ≡ 𝟘 → Short (doubled σ (real σ.b) h0 t k0 𝟘) x → Outrun q σ T (doubled σ p h z k c)
     crossed least T p h z k c row room end early h0 k0 L0 none low0 =
         least q down back T p h z k c sound ordered row room end (λ p' h' z' k' L' fits notyet hit.
           let down : 𝟘 ≤ z' → ⊥ = λ up.
