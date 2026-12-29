@@ -56,7 +56,7 @@ class TrajectoryDuration(Error):
     """The fastest motion takes more than 7000 s, under the limits that the solver was given.
 
     Those are the caller's, or for a current state past one, that limit raised by about a relative
-    1e-12.
+    1e-12. Or, rarely, no motion was found that passes the library's own check, although there is one.
     """
 
 
@@ -236,7 +236,7 @@ def _call(name, *arguments):
 
 _ERRORS = {
     1: (InvalidInput, "a value is not finite or outside the accepted range"),
-    2: (TrajectoryDuration, "the fastest motion takes more than 7000 s"),
+    2: (TrajectoryDuration, "the fastest motion takes more than 7000 s, or none was found"),
     3: (NoLine, "its speeds, accelerations and way are not in one ratio to those of the other joints on the line, or no motion on "
         "the line is within the limits of all"),
     4: (SpeedLimit, "after its own end it would pass v_max before the last joint ends"),

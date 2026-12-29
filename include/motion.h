@@ -50,7 +50,8 @@ extern "C" {
 #define MOTION_OK 0
 #define MOTION_INVALID_INPUT 1
 /* The fastest motion takes more than 7000 s, under the limits that the solver was given: these, or
- * for a current state past one, that limit raised by about a relative 1e-12. */
+ * for a current state past one, that limit raised by about a relative 1e-12. Or, rarely, no motion was found that
+ * passes the library's own check, although there is one. */
 #define MOTION_TRAJECTORY_DURATION 2
 /* motion_plan_joints and motion_joints_controller.h only: several joints have to stay on a line, and one is not on
  * it, or no motion there is within the limits of all. */
