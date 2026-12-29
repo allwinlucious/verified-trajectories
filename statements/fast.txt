@@ -1403,15 +1403,18 @@ LeastRow =
 
 == rattle/fast/specs/Goals/Listed.antt
 from RattleGenerated.Prelude use Bool, ◌≡◌
-from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.One use Sound
+from Rattle.fast.specs.Clause use Ask, Window
+from Rattle.fast.specs.Group use Within
 from Rattle.position_jerk_general.specs.Contract use real, signed
 from Rattle.position_jerk_general.specs.Motion use distance, Motion
 from Rattle.ramps.specs use size
+from reals.Analysis.Continuous use Uniform
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
-from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from reals.Field.CompleteField use abs, In, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
 from std.Logic use ◌⊎◌
 pub record Box : Type 0 where pub slow : ℚ pub fast : ℚ pub near : ℚ pub near-pace : ℚ pub far : ℚ pub far-pace
   : ℚ
@@ -1427,10 +1430,22 @@ Inside B s x w =
   × (w ≤ real B.fast)
   × (nearest B s ≤ x)
   × (x ≤ furthest B s)
+abbrev pub Able : Ask → Type 0
+Able q =
+  (Q.𝟘 ≺ q.a)
+  × (Q.𝟘 ≺ q.j)
+  × (size q.b ≼ q.a)
+  × (size q.f ≼ q.a)
+  × (size q.u ≼ q.v)
+  × (size ((2 // 1) ⊠ q.j ⊠ q.u ⊞ q.b ⊠ size q.b) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
 abbrev pub Target : Ask → ℚ → Type 0
 Target q w =
   (size w ≼ q.v)
   × (size ((2 // 1) ⊠ q.j ⊠ w ⊟ q.f ⊠ size q.f) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+abbrev pub Keeps : Ask → ℝ → Type 0
+Keeps q w =
+  (abs w ≤ real q.v)
+  × (abs (real ((2 // 1) ⊠ q.j) * w - real (q.f ⊠ size q.f)) ≤ real ((2 // 1) ⊠ q.j ⊠ q.v))
 abbrev pub Window-of : Ask → Box → Type 0
 Window-of q B =
   Target q B.slow
@@ -1460,32 +1475,106 @@ Peak q down p h s x w =
 abbrev pub Takes-to : Ask → (s x w : ℝ) → Type 1
 Takes-to q s x w =
   Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) s
+abbrev pub Furthest : Ask → (s x w : ℝ) → Type 1
+Furthest q s x w =
+  (x' : ℝ) → Takes-to q s x' w → x' ≤ x
+abbrev pub Nearest : Ask → (s x w : ℝ) → Type 1
+Nearest q s x w =
+  (x' : ℝ) → Takes-to q s x' w → x ≤ x'
+abbrev pub Ramp-time : Ask → ℝ → Type 1
+Ramp-time q s =
+  real q.j * s ≡ abs (real q.f - real q.b)
+pub record Edges : Type 1 where pub slow : ℝ → ℝ pub fast : ℝ → ℝ pub near : ℝ → ℝ pub far : ℝ → ℝ
+abbrev pub Ends-in : Edges → (s x w : ℝ) → Type 0
+Ends-in M s x w =
+  (M.slow s ≤ w)
+  × (w ≤ M.fast s)
+  × (M.near s ≤ x)
+  × (x ≤ M.far s)
+abbrev pub lines : Box → Edges
+lines B =
+  record { slow =
+  λ _. real B.slow; fast =
+  λ _. real B.fast; near =
+  nearest B; far =
+  furthest B }
+abbrev pub Enters : Ask → Edges → Bool → (s x w : ℝ) → Type 1
+Enters q M down s x w =
+  Ramp-time q s
+  ⊎ ((w ≡ cond down (M.fast s) (M.slow s))
+  ⊎ (x ≡ cond down (M.far s) (M.near s)))
 abbrev pub Unlisted : Ask → Box → ℝ → Type 1
 Unlisted q B T =
-  ((s : ℝ) → Takes-to q s (nearest B s) (real B.fast) → T ≤ s)
-  × ((s : ℝ) → Takes-to q s (furthest B s) (real B.slow) → T ≤ s)
-  × ((down : Bool) (p h s x w : ℝ) → Peak q down p h s x w → Inside B s x w → T ≤ s)
+  ((s : ℝ) → Takes-to q s (nearest B s) (real B.fast) → Furthest q s (nearest B s) (real B.fast) → T ≤ s)
+  × ((s : ℝ) → Takes-to q s (furthest B s) (real B.slow) → Nearest q s (furthest B s) (real B.slow) → T ≤ s)
+  × ((down : Bool) (p h s x w : ℝ) → Peak q down p h s x w → Inside B s x w → Enters q (lines B) down s x w → T
+  ≤ s)
 abbrev pub Listed : Type 1
 Listed =
-  (q : Ask) (B : Box) (T : ℝ) → Sound q → Window-of q B → Unlisted q B T → (x w s : ℝ) → Takes-to q s x w →
+  (q : Ask) (B : Box) (T : ℝ) → Able q → Window-of q B → Unlisted q B T → (x w s : ℝ) → Takes-to q s x w →
   Inside B s x w → T ≤ s
-abbrev pub Shut : Ask → Box → ℝ → Type 1
-Shut q B o =
-  ((x w : ℝ) → Takes-to q o x w → real B.slow ≤ w → w ≤ real B.fast → nearest B o ≤ x → ⊥)
-  ⊎ ((x w : ℝ) → Takes-to q o x w → real B.slow ≤ w → w ≤ real B.fast → x ≤ furthest B o → ⊥)
-abbrev pub Unlisted-from : Ask → Box → (o T : ℝ) → Type 1
-Unlisted-from q B o T =
-  ((s : ℝ) → o ≤ s → Takes-to q s (nearest B s) (real B.fast) → T ≤ s)
-  × ((s : ℝ) → o ≤ s → Takes-to q s (furthest B s) (real B.slow) → T ≤ s)
-  × ((down : Bool) (p h s x w : ℝ) → o ≤ s → Peak q down p h s x w → Inside B s x w → T ≤ s)
-abbrev pub Listed-from : Type 1
-Listed-from =
-  (q : Ask) (B : Box) (o T : ℝ) → Sound q → Window-of q B → Shut q B o → Unlisted-from q B o T → (x w s : ℝ) →
-  o ≤ s → Takes-to q s x w → Inside B s x w → T ≤ s
 abbrev pub Peak-moves : Type 1
 Peak-moves =
-  (q : Ask) (B : Box) (down : Bool) (p h s x w : ℝ) → Sound q → Window-of q B → Peak q down p h s x w → real
-  B.slow ≤ w → w ≤ real B.fast → Takes-to q s x w
+  (q : Ask) (down : Bool) (p h s x w : ℝ) → Able q → Keeps q w → Peak q down p h s x w → Takes-to q s x w
+abbrev pub Steady : (o s : ℝ) → (ℝ → ℝ) → Type 1
+Steady o s F =
+  Uniform o s F
+  × ((q : ℚ) → In o s (rat q) → (y : ℚ)
+  × (rat y ≡ F (rat q)))
+abbrev pub Moves-between : Ask → Edges → (o s : ℝ) → Type 1
+Moves-between q M o s =
+  Steady o s M.slow
+  × Steady o s M.fast
+  × Steady o s M.near
+  × Steady o s M.far
+  × ((t : ℝ) → In o s t → Keeps q (M.slow t)
+  × Keeps q (M.fast t)
+  × (M.slow t ≤ M.fast t)
+  × (M.near t ≤ M.far t))
+abbrev pub Shut : Ask → Edges → ℝ → Type 1
+Shut q M o =
+  (real q.j * o ≤ abs (real q.f - real q.b))
+  ⊎ ((x w x' w' : ℝ) → Takes-to q o x w → M.slow o ≤ w → w ≤ M.fast o → M.near o ≤ x → Takes-to q o x' w' →
+  M.slow o ≤ w' → w' ≤ M.fast o → x' ≤ M.far o → ⊥)
+abbrev pub Unlisted-from : Ask → Edges → (o T : ℝ) → Type 1
+Unlisted-from q M o T =
+  ((s : ℝ) → o ≤ s → Takes-to q s (M.near s) (M.fast s) → Furthest q s (M.near s) (M.fast s) → T ≤ s)
+  × ((s : ℝ) → o ≤ s → Takes-to q s (M.far s) (M.slow s) → Nearest q s (M.far s) (M.slow s) → T ≤ s)
+  × ((down : Bool) (p h s x w : ℝ) → o ≤ s → Peak q down p h s x w → Ends-in M s x w → Enters q M down s x w →
+  T ≤ s)
+abbrev pub Listed-from : Type 1
+Listed-from =
+  (q : Ask) (M : Edges) (o T : ℝ) → Able q → ((s : ℝ) → o ≤ s → s < T → Moves-between q M o s) → Shut q M o →
+  Unlisted-from q M o T → (x w s : ℝ) → o ≤ s → Takes-to q s x w → Ends-in M s x w → T ≤ s
+abbrev pub Misses-by : Ask → (s x y : ℝ) → Type 1
+Misses-by q s x y =
+  Takes-to q s (real q.d + x) (real q.w + y)
+abbrev pub Allowed : Window → Ask → (θ : ℚ) → (s x y : ℝ) → Type 1
+Allowed W q θ s x y =
+  Within W q θ s x y
+  × (abs (real q.w + y) ≤ real q.v)
+abbrev pub Shut-group : Window → Ask → (θ : ℚ) → ℝ → Type 1
+Shut-group W q θ o =
+  (real q.j * o ≤ abs (real q.f - real q.b))
+  ⊎ ((x x0 y x' x0' y' : ℝ) → Misses-by q o x y → Allowed W q θ o x0 y → x0 ≤ x → Misses-by q o x' y' → Allowed
+  W q θ o x0' y' → x' ≤ x0' → ⊥)
+abbrev pub Enters-group : Window → Ask → (θ : ℚ) → Bool → (s x y : ℝ) → Type 1
+Enters-group W q θ down s x y =
+  Ramp-time q s
+  ⊎ (((x' y' : ℝ) → Allowed W q θ s x' y' → signed down y ≤ signed down y')
+  ⊎ ((x' y' : ℝ) → Allowed W q θ s x' y' → signed down x ≤ signed down x'))
+abbrev pub Unlisted-group : Window → Ask → (θ : ℚ) → (o T : ℝ) → Type 1
+Unlisted-group W q θ o T =
+  ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y' ≤ y)
+  × (x ≤ x')) → Misses-by q s x y → ((x' : ℝ) → Misses-by q s x' y → x' ≤ x) → T ≤ s)
+  × ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y ≤ y')
+  × (x' ≤ x)) → Misses-by q s x y → ((x' : ℝ) → Misses-by q s x' y → x ≤ x') → T ≤ s)
+  × ((down : Bool) (p h s x y : ℝ) → o ≤ s → Peak q down p h s (real q.d + x) (real q.w + y) → Allowed W q θ s
+  x y → Enters-group W q θ down s x y → T ≤ s)
+abbrev pub Listed-group : Type 1
+Listed-group =
+  (W : Window) (q : Ask) (θ : ℚ) (o T : ℝ) → Able q → Target q q.w → Q.𝟘 ≼ θ → 𝟘 ≤ o → Shut-group W q θ o →
+  Unlisted-group W q θ o T → (s x y : ℝ) → o ≤ s → Misses-by q s x y → Within W q θ s x y → T ≤ s
 
 == rattle/fast/specs/Goals/OtherFirst.antt
 from RattleGenerated.Prelude use Bool, not
