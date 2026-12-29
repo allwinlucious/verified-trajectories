@@ -1,0 +1,117 @@
+-- What `plan` answers and promises. The planner in floating point (`rattle/fast`) finds the motion, but for the requests of Special.antt, and
+-- promises what the clauses there say of the request that it sees; Seen.antt says what it sees of this one.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, eqb, false, true, ℕ, ⊤, ◌&&◌, ◌≡◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.LeastTime.Contract use Turns
+from Rattle.motion.specs use
+    value, Within, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, Wellformed, Timely, Unless-infinite, infinity, extended, frozen, over,
+    a-limit, v-limit, j-limit, a-start, v-start
+from Rattle.motion.specs.Seen use Plainly, Smooth
+from Rattle.motion.specs.Sides use Sided, Within-sides, a-room, sided, v-room
+from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
+from Rattle.motion.types use
+    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, LimitRange, TrajectoryDuration, sample-Trajectory
+from reals.Rational.Rat use ◌//◌
+from std.Bool use cond
+
+-- ---- Which requests go to the planner.
+
+abbrev pub without : input-Input → Bool
+without i = eqb (to_bits i.limits.j_max) infinity
+
+-- Not those with a zero limit, and not those without a limit for the acceleration and for the jerk.
+abbrev pub special : input-Input → Bool
+special i = extended i && cond (frozen i) true (without i && eqb (to_bits i.limits.a_max) infinity)
+
+-- Nor those by velocity without a jerk limit.
+abbrev pub ramping : input-Control → input-Input → Bool
+ramping Position i = false
+ramping Velocity i = without i
+
+-- ---- The planner's answer, and none.
+
+-- The planner answers with a jerk limit by the clause for that, and else by the one without; velocity control under a jerk limit is the latter,
+-- one derivative lower.
+abbrev pub Found-at : input-Control → Bool → input-Input → sample-Trajectory → Type 1
+Found-at Position false i tr = Smooth i tr
+Found-at Position true i tr = Plainly i tr
+Found-at Velocity _ i tr = Plainly i tr
+
+-- A limit that the planner reads is infinite, but for the jerk limit.
+abbrev pub Endless : input-Input → Type 0
+Endless i = ((i.control ≡ Position) × (to_bits i.limits.v_max ≡ infinity)) ⊎ (to_bits i.limits.a_max ≡ infinity)
+
+-- It found no motion that passes its check. The error says whether the request keeps the rules, and not that every motion takes too long.
+abbrev pub Unfound : input-Input → input-Error → Type 0
+Unfound i InvalidInput = ¬ (Keeps-rules i)
+Unfound i TrajectoryDuration = Keeps-rules i
+Unfound i LimitRange = Keeps-rules i × Endless i
+Unfound i _ = ⊥
+
+abbrev pub Searched : input-Input → Result sample-Trajectory input-Error → Type 1
+Searched i (Ok tr) = Keeps-rules i × Found-at i.control (without i) i tr
+Searched i (Err e) = Lift (Unfound i e)
+
+-- ---- The answer.
+
+abbrev pub Planned-even : input-Input → Result sample-Trajectory input-Error → Type 1
+Planned-even i r = cond (special i) (Lift (Opened i r)) (cond (ramping i.control i) (Lift (Ramped i r)) (Searched i r))
+
+abbrev pub Planned : input-Input → Result sample-Trajectory input-Error → Type 1
+Planned i r = cond (sided i) (Sided i r) (Planned-even i r)
+
+-- ---- What the motion keeps to.
+
+-- Its limits, with 2·10⁻¹² of room, and 10⁻¹² on the jerk; and the target once there. Its words are a trajectory, so `sample` and `duration` refuse it
+-- only for the time or for a value too large for binary64. No phase of it runs backward, and it ends within 7001 s. Where a limit differs by
+-- direction, this is stated for the larger of the two, and `Within-sides` says it for each.
+abbrev pub Always : input-Input → sample-Trajectory → Type 0
+Always i tr =
+    Scale tr
+    × Accelerates tr (a-room i)
+    × (i.control ≡ Position → Speeds tr (v-room i))
+    × (eqb (to_bits i.limits.j_max) infinity ≡ false → Jerks tr (over 1 (10 ^ 12) (j-limit i)))
+    × Holds-exact i tr × Holds-target i tr × Wellformed tr × Timely tr
+
+-- The limits as given hold up to 10⁻¹² of them, the errors of the planner included.
+abbrev pub Hair : input-Input → sample-Trajectory → Type 0
+Hair i tr =
+    Accelerates tr (over 1 (10 ^ 12) (a-limit i)) × (i.control ≡ Position → Speeds tr (over 1 (10 ^ 12) (v-limit i)))
+
+-- The start is within the limits, and so is the speed that is left when its acceleration is taken away at full jerk. Without a jerk limit the
+-- acceleration does not count, and in velocity control the speed does not. An infinite limit asks nothing.
+abbrev pub Contained : input-Input → Type 0
+Contained i =
+    (eqb (to_bits i.limits.j_max) infinity ≡ false → Unless-infinite (to_bits i.limits.a_max) (Within (to_bits i.current.a) (to_bits i.limits.a_max)))
+    × (i.control ≡ Position
+       → Unless-infinite (to_bits i.limits.v_max)
+           (Within (to_bits i.current.v) (to_bits i.limits.v_max)
+            × (eqb (to_bits i.limits.j_max) infinity ≡ false → Turns (v-start i) (a-start i) (v-limit i) (j-limit i))))
+
+-- The target acceleration is the one that is held at the end. The target speed is within the
+-- speed limit as given, or next to a zero limit within that with the room of `Always`: there a joint that starts
+-- past the speed limit by a rounding error may have to keep its speed.
+abbrev pub Target-held : input-Input → sample-Trajectory → Type 0
+Target-held i tr =
+    (tr.af ≡ to_bits i.target.a)
+    × (i.control ≡ Position → Size (value (to_bits i.target.v)) (cond (frozen i) (over 2 (10 ^ 12) (v-limit i)) (v-limit i)))
+
+-- The jerk limit without room, if there is one.
+abbrev pub Jerk-exact : input-Input → sample-Trajectory → Type 0
+Jerk-exact i tr = without i ≡ false → Jerks tr (j-limit i)
+
+-- What a motion kept to without room for the request `old` it keeps to for the request `now`.
+abbrev pub Jerk-on : input-Input → input-Input → sample-Trajectory → Type 0
+Jerk-on old now tr = Jerk-exact old tr → Jerk-exact now tr
+
+-- The planner raises the limits by at most a 2⁻⁴²th.
+abbrev pub Jerk-kept : input-Input → sample-Trajectory → Type 0
+Jerk-kept i tr = Jerk-exact i tr ⊎ Jerks tr (over 1 (2 ^ 42) (j-limit i))
+
+abbrev pub Safe-even : input-Input → sample-Trajectory → Type 0
+Safe-even i tr = Target-held i tr × Jerk-kept i tr × (frozen i ≡ false → Contained i → Hair i tr)
+
+abbrev pub Safe : input-Input → Result sample-Trajectory input-Error → Type 0
+Safe i (Ok tr) = Always i tr × cond (sided i) (Within-sides i tr) (Safe-even i tr)
+Safe i (Err e) = ⊤

@@ -7,14 +7,14 @@ use ramps::nat::{D, at_most, constant, decode, minus, plus, sub, times};
 
 use crate::axes::{Axis, near};
 use crate::extended::{extended, frozen, served, speeding};
-use crate::input::{Control, Input};
+use crate::input::{Control, Input, State};
 use crate::plan::{INFINITY, near as close, relaxed, settled, zero};
 use crate::sides::{self, sided};
 
 ghost { from Rattle.motion.specs.Reason use Agrees, Agreed, Before, HoldsSided, Checked, Checks, First, Holds, HoldsEven, Keeps, Keeping, Moderate, Raised, Settles, Escapes, HoldsAt, HoldsOpen, about, named, number, unlimited };
 ghost { from Rattle.motion.specs use Speeding };
 ghost { from Rattle.motion.types use Position };
-ghost { from Rattle.position_jerk_general.specs use Turns };
+ghost { from Rattle.fast.specs.LeastTime.Contract use Turns };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
@@ -375,6 +375,30 @@ fn broken(input: &Input) -> Option<Rule>
     None
 }
 
+// Whether all is clearly within usual limits. Most inputs are, and then no exact number is needed.
+#[total]
+fn surely(input: &Input) -> bool
+    requires { sided_as input.now ≡ false }
+    ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let usual = |x: f64| x >= 0.000001 && x < 1000000000.0;
+    let position = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    let (free, v, a, j) = (l.j_max == f64::INFINITY, l.v_max, l.a_max, l.j_max);
+    if !s.p.is_finite() || !usual(a) || !(free || usual(j)) || (position && !(usual(v) && e.p.is_finite())) {
+        return false;
+    }
+    if free {
+        return s.v.is_finite() && e.v.is_finite() && e.a == 0.0 && (!position || (s.v.abs() <= v && e.v.abs() <= v));
+    }
+    let top = 2.0 * j * v;
+    let within = |s: &State| s.v.is_finite() && s.a.abs() <= a && (!position || (2.0 * j * s.v.abs() + s.a * s.a) * 1.000000001 <= top);
+    within(s) && within(e)
+}
+
 /// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not. The other errors
 /// (`NoMotion`, `Unbounded`, `LimitRange`, `TrajectoryDuration`) say their reason themselves.
 #[total]
@@ -383,7 +407,13 @@ pub fn check<level l>(input: &Input) -> Option<Reason>
     ensures checked { Checked input.now result }
     ensures agrees { Agrees input.now result }
 {
-    let found = if sided(input) { broken_sided(input) } else { broken(input) };
+    let found = if sided(input) {
+        broken_sided(input)
+    } else if surely(input) {
+        None
+    } else {
+        broken(input)
+    };
     match found {
         None => None,
         Some(rule) => Some(Reason { rule, joint: 0, value: named_value(input, rule) }),

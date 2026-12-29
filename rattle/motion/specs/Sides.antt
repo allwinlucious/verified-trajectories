@@ -135,21 +135,6 @@ Stoppable i u b mirrored =
 abbrev pub blamed : Float → Float → Bool → Float
 blamed hi lo differ = cond (differ && usual (to_bits hi)) lo hi
 
--- What position control asks before it calls the solver. The start is looked at by itself, or the rounding of the speed that is left without its
--- acceleration could let one in that is past the limit by more.
-abbrev pub Fair : input-Input → Type 0
-Fair i = Aimed i × Nearly (to_bits i.current.v) (v-low i.limits) (to_bits i.limits.v_max)
-
--- The limits that apply to such an input in position control, those of the speed first, or nothing where `plan` would not ask the solver.
-abbrev pub Applied : input-Input → Option ((ℕ × ℕ) × (ℕ × ℕ)) → Type 0
-Applied i (Some x) = Ranged i × Fair i × Speeds-under i x.0 × (x.1 ≡ rates i)
-Applied i None = ¬ (Ranged i × Fair i)
-
--- The same in velocity control.
-abbrev pub Turning : input-Input → Option (ℕ × ℕ) → Type 0
-Turning i (Some r) = Ranging i × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max) × (r ≡ rates i)
-Turning i None = ¬ (Ranging i × Among (to_bits i.target.a) (a-low i.limits) (to_bits i.limits.a_max))
-
 -- ---- What `plan` answers.
 
 -- What each rule asks where a limit that is read differs by direction. All limits that are read are in [1e-6, 1e9) then, the jerk limit too.
@@ -215,50 +200,6 @@ Speeds-in tr l h =
     ((t : ℚ) → Q0 ≼ t → Unramped tr t → Inside (exact tr t).1 (value tr.j ⊠ l) (value tr.j ⊠ h))
     × ((t : Float) (out : input-State) → Sampled tr t (Ok out) → Unramped tr (value (to_bits t)) → Inside (value (to_bits out.v)) l h)
 
--- The pace of a row of position_jerk_directional, over the rationals, where u is one over the jerk limit: the speeds at its ends, and
--- every change of its speed on the way without sign. Its allowances are parts of it.
-abbrev pub pace-of : (v0 vf b f P Z H K C u : ℚ) → ℚ
-pace-of v0 vf b f P Z H K C u =
-    let small = 1 // (2 ^ 1022) in
-    let whole = (P ⊟ b) ⊞ H ⊞ (P ⊞ Z) ⊞ C ⊞ K ⊞ (Z ⊞ f) in
-    mag v0 ⊞ mag vf
-    ⊞ u ⊠ (mag P ⊠ (P ⊞ H) ⊞ mag Z ⊠ (Z ⊞ K) ⊞ (1 // 2) ⊠ (f ⊠ mag f ⊟ b ⊠ mag b)
-           ⊞ (2 // 1) ⊠ (small ⊠ (mag P ⊞ mag Z ⊞ whole ⊞ small)))
-
-abbrev pub facing : sample-Trajectory → ℕ → ℚ
-facing tr w = cond (eqb tr.flip 1) (qneg (value w)) (value w)
-
-abbrev pub row-pace : sample-Trajectory → ℚ → ℚ
-row-pace tr u =
-    pace-of (value tr.v0) (value tr.vf) (facing tr tr.a0) (facing tr tr.af) (value tr.w0) (value tr.w1) (value tr.w2) (value tr.w3) (value tr.w4) u
-
-abbrev pub part : ℚ → ℚ
-part x = (1 // (2 ^ 41)) ⊠ x
-
--- Position control: the acceleration keeps to the limits that apply with no room, and the speed up to a 2⁻⁴¹ of the pace. So do the ends.
-abbrev pub Row-keeps : input-Input → sample-Trajectory → Type 0
-Row-keeps i tr =
-    (s : ℕ × ℕ) × Speeds-under i s
-    × Rates-in tr (value (rates i).0) (value (rates i).1) × Ends-a tr (a-target i) Q0
-    × ((u : ℚ) → j-limit i ⊠ u ≡ unity
-       → Speeds-in tr (value s.0 ⊞ part (row-pace tr u)) (value s.1 ⊞ part (row-pace tr u))
-         × Ends-v tr (v-target i) (part (row-pace tr u))
-         × Lasting tr (λ T. Ends-p tr (p-target i) (part (row-pace tr u) ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u))))
-
--- Velocity control: each limit that applies holds up to 2⁻⁵¹ of it, and the allowances at the end are those of the larger one.
-abbrev pub Turn-keeps : input-Input → sample-Trajectory → Type 0
-Turn-keeps i tr =
-    let n = value (rates i).0 in
-    let p = value (rates i).1 in
-    let w = value (max (rates i).0 (rates i).1) in
-    Rates-in tr (n ⊞ more 1 (2 ^ 51) n) (p ⊞ more 1 (2 ^ 51) p)
-    × Ends-a tr (a-target i) (w ⊠ (1 // (2 ^ 51)))
-    × Lasting tr (λ T. Ends-v tr (v-target i) ((4 // (2 ^ 52)) ⊠ (w ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one w))
-
-abbrev pub Route-keeps : input-Control → input-Input → sample-Trajectory → Type 0
-Route-keeps Position i tr = (tr.row ≡ 3) × Row-keeps i tr
-Route-keeps Velocity i tr = (tr.row ≡ 1) × Turn-keeps i tr
-
 -- Each limit by itself, with a part of the larger of the two as its room: the sizes of the lower and of the upper bound.
 abbrev pub a-sides : input-Limits → ℚ × ℚ
 a-sides l = (value (a-low l) ⊞ more 2 (10 ^ 12) (a-most l), value (to_bits l.a_max) ⊞ more 2 (10 ^ 12) (a-most l))
@@ -278,6 +219,6 @@ Sides-in i tr =
 abbrev pub Directed : input-Input → sample-Trajectory → Type 0
 Directed i tr = sided i ≡ true → Sides-in i tr
 
--- And what the solver keeps to. Nothing is raised here, so the jerk limit holds without room.
+-- Nothing is raised here, so the jerk limit holds without room.
 abbrev pub Within-sides : input-Input → sample-Trajectory → Type 0
-Within-sides i tr = Sides-in i tr × Route-keeps i.control i tr × Jerks tr (j-limit i)
+Within-sides i tr = Sides-in i tr × Jerks tr (j-limit i)

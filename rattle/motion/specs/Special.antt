@@ -1,0 +1,123 @@
+-- The requests that no planner is asked for: with a zero limit, without a limit for the acceleration and for the jerk, and by velocity
+-- without a jerk limit. Their fastest motion has one phase.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Err, Lift, None, Ok, Option, Result, Some, eqb, false, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use
+    Limit, Speeding, Toward, Unless-infinite, Within, a-limit, a-start, a-target, change, displacement, frozen, infinity, mag, one, sign-bit, v-start, v-target, value, zero?
+from Rattle.motion.specs.Rules use HoldsEven, unlimited
+from Rattle.motion.types use
+    input-Control, Position, Velocity, input-Input, input-Error, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, sample-Trajectory
+from reals.Rational.Rat use ℚ, leb, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
+from std.Bool use cond
+
+abbrev pub Keeps-rules : input-Input → Type 0
+Keeps-rules i = (s : reason-Rule) → HoldsEven i s
+
+-- What changes by g at the rate r takes |g| / |r|: that time, rounded toward 0 to a word, or none if it is more than 7000 s. At no rate up to |r|
+-- it takes less.
+abbrev pub Passing : ℚ → ℚ → Option ℕ → Type 0
+Passing g r (Some w) = Toward w (mag r) (mag g) × (w < sign-bit) × (mag g ≼ (7000 // 1) ⊠ mag r)
+Passing g r None = (7000 // 1) ⊠ mag r ≺ mag g
+
+-- ---- The words: one phase of the time w1 in which the acceleration stays, from the speed v.
+
+abbrev pub rows : input-Control → Bool → ℕ
+rows Position free = cond free 2 4
+rows Velocity free = cond free 0 1
+
+abbrev pub ends-at : input-Input → input-Control → ℕ
+ends-at i Position = to_bits i.target.p
+ends-at i Velocity = 0
+
+abbrev pub bent : input-Input → ℕ
+bent i = cond (unlimited i) 0 (to_bits i.current.a)
+
+abbrev pub steady-on : input-Input → ℕ → ℕ → sample-Trajectory
+steady-on i v t = record {
+  row = rows i.control (unlimited i); flip = 0; p0 = to_bits i.current.p; v0 = v; a0 = bent i; pf = ends-at i i.control;
+  vf = to_bits i.target.v; af = to_bits i.target.a; j = one; lim = 0; w0 = 0; w1 = t; w2 = 0; w3 = 0; w4 = 0;
+}
+
+-- ---- A zero limit. The speed, the acceleration or the jerk is 0 all the way, so in every case the acceleration never changes.
+
+-- The acceleration of the start that counts: without a jerk limit it may jump, and then to 0 alone.
+abbrev pub carried : input-Input → ℚ
+carried i = value (bent i)
+
+abbrev pub Placed-at : input-Control → input-Input → ℚ → Type 0
+Placed-at Position i T =
+    Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.current.v) (to_bits i.limits.v_max) × Within (to_bits i.target.v) (to_bits i.limits.v_max))
+    × (v-start i ⊠ T ⊞ (1 // 2) ⊠ (carried i ⊠ (T ⊠ T)) ≡ displacement i)
+Placed-at Velocity i T = ⊤
+
+-- From the start at one acceleration the joint is at the target after the time T, within the limits. In position control a speed limit of 0
+-- leaves only the time 0.
+abbrev pub Going : input-Input → ℚ → Type 0
+Going i T =
+    (Q0 ≼ T) × (unlimited i ≡ false → a-start i ≡ a-target i)
+    × Unless-infinite (to_bits i.limits.a_max) (Within (bent i) (to_bits i.limits.a_max))
+    × (v-start i ⊞ carried i ⊠ T ≡ v-target i) × Placed-at i.control i T
+    × (i.control ≡ Position → zero? (to_bits i.limits.v_max) ≡ true → T ≡ Q0)
+
+abbrev pub First-going : input-Input → ℚ → Type 0
+First-going i T = Going i T × ((s : ℚ) → Going i s → T ≼ s)
+
+-- The word of what changes the state on the way: the acceleration, or without one the speed.
+abbrev pub driving : input-Input → ℕ
+driving i = cond (eqb (bent i % sign-bit) 0) (to_bits i.current.v % sign-bit) (bent i % sign-bit)
+
+abbrev pub Held : input-Input → Result sample-Trajectory input-Error → Type 0
+Held i (Ok tr) =
+    (T : ℚ) × First-going i T × (T ≼ 7000 // 1)
+    × ((w : ℕ) × Toward w (1 // 1) T × (w < sign-bit) × (tr ≡ steady-on i (to_bits i.current.v) w))
+Held i (Err NoMotion) = (T : ℚ) → ¬ (Going i T)
+Held i (Err TrajectoryDuration) = (T : ℚ) × First-going i T × (7000 // 1 ≺ T)
+Held i (Err LimitRange) = (T : ℚ) × First-going i T × (Q0 ≺ T) × (¬ (Limit (driving i)))
+Held i (Err _) = ⊥
+
+-- ---- Neither the acceleration nor the jerk has a limit: the speed may jump.
+
+abbrev pub Already-at : input-Control → input-Input → Type 0
+Already-at Position i = (displacement i ≡ Q0) × (v-start i ≡ v-target i)
+Already-at Velocity i = v-start i ≡ v-target i
+
+-- The speed limit s towards the target, or where nothing is to go the speed of the target.
+abbrev pub leaping : input-Input → ℕ → ℕ
+leaping i s = cond (leb (displacement i) Q0) (cond (leb Q0 (displacement i)) (to_bits i.target.v) (s + sign-bit)) s
+
+abbrev pub Leapt : input-Input → Result sample-Trajectory input-Error → Type 0
+Leapt i (Ok tr) =
+    (Already-at i.control i × (tr ≡ steady-on i (to_bits i.current.v) 0))
+    ⊎ ((¬ (Already-at i.control i)) × (i.control ≡ Position)
+       × ((s : ℕ) × Speeding i s × Limit s
+          × ((w : ℕ) × Passing (displacement i) (value s) (Some w) × (tr ≡ steady-on i (leaping i s) w))))
+Leapt i (Err Unbounded) =
+    (¬ (Already-at i.control i)) × ((i.control ≡ Velocity) ⊎ (to_bits i.limits.v_max ≡ infinity))
+Leapt i (Err LimitRange) =
+    (¬ (Already-at i.control i)) × (i.control ≡ Position) × ((s : ℕ) × Speeding i s × (s ≢ infinity) × (¬ (Limit s)))
+Leapt i (Err TrajectoryDuration) =
+    (i.control ≡ Position) × ((s : ℕ) × Speeding i s × Limit s × Passing (displacement i) (value s) None)
+Leapt i (Err _) = ⊥
+
+-- What such a request is answered.
+abbrev pub Opened : input-Input → Result sample-Trajectory input-Error → Type 0
+Opened i r = ((¬ (Keeps-rules i)) × (r ≡ Err InvalidInput)) ⊎ (Keeps-rules i × cond (frozen i) (Held i r) (Leapt i r))
+
+-- ---- By velocity without a jerk limit: one ramp at the acceleration limit.
+
+abbrev pub signed-limit : input-Input → ℕ
+signed-limit i = cond (leb Q0 (change i)) (to_bits i.limits.a_max) (to_bits i.limits.a_max + sign-bit)
+
+abbrev pub ramped : input-Input → ℕ → sample-Trajectory
+ramped i t = record {
+  row = 0; flip = 0; p0 = to_bits i.current.p; v0 = to_bits i.current.v; a0 = 0; pf = 0; vf = to_bits i.target.v; af = to_bits i.target.a;
+  j = one; lim = 0; w0 = signed-limit i; w1 = t; w2 = 0; w3 = 0; w4 = 0;
+}
+
+abbrev pub Ramped : input-Input → Result sample-Trajectory input-Error → Type 0
+Ramped i (Ok tr) = Keeps-rules i × ((w : ℕ) × Passing (change i) (a-limit i) (Some w) × (tr ≡ ramped i w))
+Ramped i (Err InvalidInput) = ¬ (Keeps-rules i)
+Ramped i (Err TrajectoryDuration) = Keeps-rules i × Passing (change i) (a-limit i) None
+Ramped i (Err _) = ⊥

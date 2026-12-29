@@ -8,11 +8,10 @@ use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
 
 use crate::input::{Control, Error, Input};
 use crate::plan::{INFINITY, near, relaxed, settled};
-use crate::reason::check;
 use crate::sample::{Trajectory, rounded};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Sides use sided as sided_as };
+ghost { from Rattle.motion.specs.Special use Held, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Placed-at as Placed_at, Ramped, steady-on as steady_on };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
@@ -104,7 +103,7 @@ pub(crate) fn kept(x: u64, y: u64, l: u64) -> bool
 fn passing(g: &D, r: &D) -> Option<u64>
     requires { (g.now.1 ≤ 3000) × (r.now.1 ≤ 3000) }
     requires some { ¬ (r.now.0 ≡ Q0) }
-    ensures { specs.Passing g.now.0 r.now.0 result }
+    ensures { Passing g.now.0 r.now.0 result }
 {
     let none = constant(0, 0);
     let g = if at_most(&none, g) { plus(g, &none) } else { sub(&none, g) };
@@ -136,7 +135,7 @@ fn positive(x: &D) -> bool
 // The motion that keeps the acceleration and, but for that, the speed `v` for the time `t`, a word: up to then nothing else changes.
 #[total]
 fn steady(input: &Input, v: u64, t: u64) -> Trajectory
-    ensures { result ≡ specs.steady-on input.now v t }
+    ensures { result ≡ steady_on input.now v t }
 {
     let jerked = input.limits.j_max.to_bits() != INFINITY;
     let a0 = if jerked { input.current.a.to_bits() } else { 0 };
@@ -163,7 +162,7 @@ fn inside(x: u64, l: u64) -> bool
 #[total]
 fn held(input: &Input) -> Result<Trajectory, Error>
     requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.current.v) × specs.Finite (to_bits input.now.target.v) }
-    ensures { specs.Held input.now result }
+    ensures { Held input.now result }
 {
     let placed = match input.control {
         Control::Position => true,
@@ -214,7 +213,7 @@ fn joined(input: &Input) -> bool
 #[total]
 fn leaping(input: &Input) -> Result<Trajectory, Error>
     requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.current.v) × specs.Finite (to_bits input.now.target.v) }
-    ensures { specs.Leapt input.now result }
+    ensures { Leapt input.now result }
 {
     let (v0, vf) = (input.current.v.to_bits(), input.target.v.to_bits());
     let level = same(&decode(v0), &decode(vf));
@@ -248,13 +247,10 @@ fn leaping(input: &Input) -> Result<Trajectory, Error>
 #[total]
 pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires { sided_as input.now ≡ false }
+    requires { Keeps_rules input.now }
     requires open { specs.extended input.now ≡ true }
-    ensures opened { specs.Opened input.now result }
+    ensures opened { Opened input.now result }
 {
-    if check(input).is_some() {
-        return Err(Error::InvalidInput);
-    }
     if frozen(input) { held(input) } else { leaping(input) }
 }
 
@@ -262,13 +258,10 @@ pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
 #[total]
 pub(crate) fn ramp<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires { sided_as input.now ≡ false }
+    requires { Keeps_rules input.now }
     requires asked { (input.now.control ≡ types.Velocity) × (to_bits input.now.limits.j_max ≡ specs.infinity) × (specs.extended input.now ≡ false) }
-    ensures row { specs.VelocityPlain input.now result }
+    ensures row { Ramped input.now result }
 {
-    if check(input).is_some() {
-        return Err(Error::InvalidInput);
-    }
     let a = input.limits.a_max.to_bits();
     let gain = difference(&decode(input.target.v.to_bits()), &decode(input.current.v.to_bits()));
     let up = at_most(&constant(0, 0), &gain);

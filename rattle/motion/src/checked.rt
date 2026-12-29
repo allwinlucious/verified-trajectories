@@ -6,20 +6,20 @@
 
 use fast::{one, plain};
 use fast::one_check::{Limits, State};
+use fast::plain::Joint;
 use fast::plain_check::Ramps;
+use fast::raise::{raised, saves};
 use fast::why;
 use ramps::nat::{at_most, constant, decode, plus};
 
 use crate::input::{Control, Error, Input, Limits as Given};
 use crate::plan::INFINITY;
-use crate::raise::lift;
-use crate::reason::check;
 use crate::sample::Trajectory;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
-ghost { from Rattle.motion.specs.Raise use Endless, Planned-even as Planned_even, Searched, Unfound };
+ghost { from Rattle.motion.specs.Answer use Endless, Planned-even as Planned_even, Searched, Unfound };
 ghost { from Rattle.motion.specs.Seen use Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
 ghost { from RattleFloats.Value use IsFinite };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
@@ -145,30 +145,10 @@ fn up(x: f64) -> f64 {
 
 
 
-// Whether a limit is missing or in the range of the planner. Where another takes its place, nothing else looks at it.
-#[total]
-pub fn fits(x: f64) -> bool {
-    missing(x) || (x >= 0.000001 && x < 1000000000.0)
-}
-
 // Whether a start at `x` can raise the limit y to itself: to none from 1e9 on.
 #[total]
 fn raises(x: f64, y: f64) -> bool {
     x.abs() < 1000000000.0 || missing(y)
-}
-
-/// Whether a limit is so near to 1e9 that a start past it by no more than is accepted elsewhere can raise it to 1e9, which `check` refuses and the
-/// planner does not.
-#[total]
-pub fn topmost(x: f64) -> bool {
-    x > 999999998.0 && !missing(x)
-}
-
-/// Whether the target has a speed or an acceleration that is too small for the planner to see. With it the target can ask for more than the limits
-/// allow, which `check` refuses.
-#[total]
-pub fn grazes(input: &Input) -> bool {
-    faint(input.target.v) || faint(input.target.a)
 }
 
 // The limit `x`, which may be missing, or a lower one that nothing up to `need` passes. The planner measures its errors against the limits, so
@@ -179,10 +159,10 @@ fn instead(x: f64, need: f64) -> f64 {
     least(x, least(if own < 0.000001 { 0.000001 } else { own }, TOP))
 }
 
-// Whether the limit y does in place of x for a motion that stays below `need`.
+// Whether the limit y does in place of x for a motion that stays below `need`, with room for the rounding of that.
 #[total]
 fn does(x: f64, y: f64, need: f64) -> bool {
-    y == x || need <= y
+    y == x || need * 1.000000001 <= y
 }
 
 // Whether the limit y that stood in for a missing one is past all that a motion reaches in 8 times its time. The errors of the table are measured
@@ -266,9 +246,7 @@ fn refusal<level l>(input: &Input, free: bool) -> Error
     requires endless { free ≡ true → Endless input.now }
     ensures { Unfound input.now (Err result) }
 {
-    if check(input).is_some() {
-        Error::InvalidInput
-    } else if free {
+    if free {
         Error::LimitRange
     } else {
         Error::TrajectoryDuration
@@ -334,7 +312,7 @@ fn smoothly<level l>(input: &Input, start: &State, target: &State, limits: &Limi
 {
     let mut tries = 0;
     match one::plan_raised(start, target, limits, &mut tries) {
-        Err(why::START) if check(input).is_none() => one::plan_raised(start, target, &wider(start, limits), &mut tries),
+        Err(why::START) => one::plan_raised(start, target, &wider(start, limits), &mut tries),
         found => found,
     }
 }
@@ -349,11 +327,8 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let (start, target) = seen(input, 1.0);
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
-    if !raises(start.v, v) || !raises(start.a, a) || !fits(v) || !fits(a) {
-        return Err(refusal(input, missing(a) || missing(v)));
-    }
-    if (topmost(v) || topmost(a) || grazes(input)) && check(input).is_some() {
-        return Err(Error::InvalidInput);
+    if !raises(start.v, v) || !raises(start.a, a) {
+        return Err(refusal(input, true));
     }
     let (s, e) = (&input.current, &input.target);
     if let Some(t) = brief(e.p - s.p, (s.v, e.v), (s.a, e.a), &input.limits) {
@@ -508,26 +483,39 @@ fn in_time(q: &Ramps) -> bool
     at_most(&plus(&ramps, &decode(q.t3.to_bits())), &constant(3500, 0))
 }
 
-// The answer under limits with a speed limit, and its duration in units of `by`. An answer under raised limits has the raised rate, as the planner raises it.
+// The answer of the planner and the rate of its ramps, which is another one where the planner raised the limits by a hair.
 #[total]
-fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32> {
+fn rated(start: &State, target: &State, limits: &Limits) -> Result<(Ramps, f64), u32> {
     let mut tries = 0;
     let q = plain::plan_raised(start, target, limits, &mut tries)?;
+    if tries == 0 {
+        return Ok((q, limits.a_max));
+    }
+    let first = plain::plan(start, target, limits)?;
+    if let Some(wide) = raised(&Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits }) {
+        if let Ok(q) = plain::plan(start, target, &wide.limits) {
+            if saves(first.time, q.time) {
+                return Ok((q, wide.limits.a_max));
+            }
+        }
+    }
+    Ok((first, limits.a_max))
+}
+
+// The answer under limits with a speed limit, and its duration in units of `by`.
+#[total]
+fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32> {
+    let (q, a) = rated(start, target, limits)?;
     if by.time > 1.0 && !in_time(&q) {
         return Err(why::LONG);
     }
-    let raised = tries != 0 && match plain::plan(start, target, limits) {
-        Ok(r) => q.time < r.time,
-        Err(_) => false,
-    };
-    let a = if raised { lift(1024, limits.a_max) } else { limits.a_max };
     Ok((ramped(input, &q, start.v, target.v, a, by), q.time))
 }
 
 #[total]
 fn ramps(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32> {
     match ramps_in(input, start, target, limits, by) {
-        Err(why::START) if check(input).is_none() => ramps_in(input, start, target, &wider(start, limits), by),
+        Err(why::START) => ramps_in(input, start, target, &wider(start, limits), by),
         found => found,
     }
 }
@@ -548,11 +536,8 @@ fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64
     requires endless { to_bits v ≡ specs.infinity → Endless input.now }
     ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
 {
-    if !raises(start.v, v) || !fits(v) {
-        return Err(refusal(input, missing(v)));
-    }
-    if topmost(v) && check(input).is_some() {
-        return Err(Error::InvalidInput);
+    if !raises(start.v, v) {
+        return Err(refusal(input, true));
     }
     let mut by = Units { time: 1.0, space: 1.0 };
     let limits = Given { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
@@ -626,9 +611,6 @@ pub(crate) fn velocity<level l>(input: &Input) -> Result<Trajectory, Error>
     requires even { sided_as input.now ≡ false }
     ensures planned { Planned_even input.now result }
 {
-    if !input.current.p.is_finite() {
-        return Err(refusal(input, false));
-    }
     let start = State { p: input.current.v, v: input.current.a, a: 0.0 };
     let target = State { p: input.target.v, v: input.target.a, a: 0.0 };
     sliding(input, &start, &target, input.limits.a_max, input.limits.j_max)

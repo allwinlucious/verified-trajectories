@@ -3,8 +3,9 @@
 // The protective stop: the fastest change to rest in velocity control. From a state within the limits it stays within all of them.
 
 use ramps::input::within;
-use ramps::nat::{at_most, decode, plus, times};
+use ramps::nat::{at_most, constant, decode, plus, times};
 
+use crate::extended::usual;
 use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::plan;
 use crate::sample::Trajectory;
@@ -39,7 +40,7 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
         return Err(Error::InvalidInput);
     }
     match plan(&halt(state, limits)) {
-        Ok(tr) => Ok(kept(tr, limits.a_max.to_bits())),
+        Ok(tr) => Ok(if tr.row == 1 && within(tr.a0, limits.a_max.to_bits()) { brief(kept(tr, limits.a_max.to_bits()), limits) } else { tr }),
         Err(error) => Err(error),
     }
 }
@@ -57,8 +58,42 @@ fn passes(tr: &Trajectory, a: u64) -> bool {
 fn kept(tr: Trajectory, a: u64) -> Trajectory {
     let mut tr = tr;
     let mut left: u32 = 4;
-    while left > 0 && tr.row == 1 && tr.w0 > 0 && within(tr.a0, a) && passes(&tr, a) {
+    while left > 0 && tr.w0 > 0 && passes(&tr, a) {
         tr.w0 -= 1;
+        left -= 1;
+    }
+    tr
+}
+
+// Whether a stop with a jerk limit takes longer than v / a + 2 a / j, exactly: no stop from a state within the limits needs more.
+#[total]
+fn long(tr: &Trajectory, l: &Limits) -> bool {
+    let (a, j) = (decode(l.a_max.to_bits()), decode(l.j_max.to_bits()));
+    let time = plus(&plus(&decode(tr.w0), &decode(tr.w1)), &decode(tr.w2));
+    let bound = plus(&times(&decode(l.v_max.to_bits()), &j), &times(&constant(2, 0), &times(&a, &a)));
+    !at_most(&times(&time, &times(&a, &j)), &bound)
+}
+
+// The same stop, whose longest phase is some numbers shorter where the rounding passes that time. From a state past the speed limit it can take
+// longer, and stays.
+#[total]
+fn brief(tr: Trajectory, l: &Limits) -> Trajectory {
+    if !usual(l.v_max.to_bits()) || !usual(l.a_max.to_bits()) {
+        return tr;
+    }
+    let mut out = tr;
+    let mut left: u32 = 16;
+    while left > 0 {
+        if !long(&out, l) {
+            return out;
+        }
+        if out.w1 >= out.w0 && out.w1 >= out.w2 && out.w1 > 0 {
+            out.w1 -= 1;
+        } else if out.w0 >= out.w2 && out.w0 > 0 {
+            out.w0 -= 1;
+        } else if out.w2 > 0 {
+            out.w2 -= 1;
+        }
         left -= 1;
     }
     tr
