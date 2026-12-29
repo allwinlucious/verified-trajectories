@@ -14,6 +14,9 @@ from RattleFloats.Value use fl, IsFinite, signed, val
 from RattleSep.Proofs.Floats use rounded_same
 from RattleTriples.Tests use T
 from Rattle.motion.crate.needs use checked-placed-returns-clause-way-goal, checked-sized-returns-clause-faint-goal, checked-sized-returns-clause-read-goal, checked-smoothly-returns-clause-found-goal
+from Rattle.fast.specs use Planned-raised
+from Rattle.fast.specs.Clause use Finite, Limit
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.types use reason-Reason
 from Rattle.pairs.specs use size
 from Rattle.ramps.specs use size as size'
@@ -153,5 +156,20 @@ checked-placed-returns-clause-way known X Y R = elim known.after-if-abs-lt.branc
     Y' : Good y
     Y' = (Y, known.ranges.to.0)
 
+-- ---- The planner's answer under the limits of the request, or under those that its start needs
+
+-- What the planner has answered it was asked with finite numbers and with limits that it serves.
+served : (s e : one_check-State) (m : one_check-Limits) (q : one-Plan) → Planned-raised s e m q → Finite s × Limit m.v_max × Limit m.a_max × Limit m.j_max
+served s e m q (inl ((ask, asks, _), _, _)) = (asks.0, asks.2, asks.3, asks.4)
+served s e m q (inr (first, wide, ((ask, asks, _), _, _), _)) = (asks.0, asks.2, asks.3, asks.4)
+
 pub checked-smoothly-returns-clause-found {𝓁} : checked-smoothly-returns-clause-found-goal {𝓁}
-checked-smoothly-returns-clause-found k q is = ?
+checked-smoothly-returns-clause-found k q is = elim k.after-match-plan_raised.branch [
+    | inl w ↦
+      let planned = w.plan_raised-then-plan_raised-eq3.ensures.planned q (sym w.value-is ∙ is) in
+      let (finite, V, A, J) = served _ _ _ q planned in
+      let (j-is, v-is, a-is) = w.wider-more.ensures.others in
+      let (speed, rate) = w.wider-more.ensures.raised finite.1 finite.2 V A (subst Limit j-is J) in
+      (w.wider-more.result, inr (k.requires.rules, speed, rate, j-is, v-is, a-is), planned)
+    | inr w ↦ (k.args.limits.now, inl refl, k.plan_raised.ensures.planned q (sym w.value-is ∙ is))
+  ]

@@ -1,6 +1,6 @@
--- What the stop promises: it is what `plan` answers to the request for rest, up to a few words of its phases, and from a state within the limits
+-- What the stop promises: it is what `plan` answers to the request for rest, or no longer than that, and from a state within the limits
 -- it stays within them.
-from RattleGenerated.Prelude use Err, Ok, Result, true, ℕ, ⊤, ◌+◌, ◌≡◌, ◌≤◌ as ◌≤ℕ◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, Ok, Result, true, ℕ, ⊤, ◌≡◌, ◌⊎◌
 from std.Bool use cond
 from RattleFloats.Ieee use Float, binary64, of_bits
 from RattleFloats.Value use underflow_error, unit_error, val
@@ -33,20 +33,21 @@ Inside s l =
     × Within (to_bits s.v) (to_bits l.v_max) × Within (to_bits s.a) (to_bits l.a_max)
     × Turns (value (to_bits s.v)) (value (to_bits s.a)) (value (to_bits l.v_max)) (value (to_bits l.j_max))
 
--- The phases w0, w1 and w2 of `new` are those of `old`, or up to 16 words shorter; the first may be 4 more. All else is the same.
-abbrev pub Trimmed : sample-Trajectory → sample-Trajectory → Type 0
-Trimmed old new =
+-- From a state within the limits the phases can be other ones, which take no longer: those keep to `Exactly`.
+abbrev pub Repaired : input-State → input-Limits → sample-Trajectory → sample-Trajectory → Type 0
+Repaired s l old new =
     (new ≡ old)
-    ⊎ ((x y z : ℕ) × (x ≤ℕ 20) × (y ≤ℕ 16) × (z ≤ℕ 16)
-       × (old ≡ record {
-            row = 1; flip = new.flip; p0 = new.p0; v0 = new.v0; a0 = new.a0; pf = new.pf; vf = new.vf; af = new.af; j = new.j; lim = new.lim;
-            w0 = new.w0 + x; w1 = new.w1 + y; w2 = new.w2 + z; w3 = new.w3; w4 = new.w4;
+    ⊎ (Inside s l × (old.row ≡ 1)
+       × (value new.w0 ⊞ value new.w1 ⊞ value new.w2 ≼ value old.w0 ⊞ value old.w1 ⊞ value old.w2)
+       × (new ≡ record {
+            row = 1; flip = new.flip; p0 = old.p0; v0 = old.v0; a0 = old.a0; pf = old.pf; vf = old.vf; af = old.af; j = old.j; lim = old.lim;
+            w0 = new.w0; w1 = new.w1; w2 = new.w2; w3 = old.w3; w4 = old.w4;
           }))
 
 -- Velocity control does not read the speed limits, so a stop checks them itself. It may pass them, so one that is the same in both directions may be
 -- zero or missing too. Limits of the acceleration that differ by direction no planner takes yet, and `plan` says so.
 abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-Stops s l (Ok tr) = Speed-allowed l × ((found : sample-Trajectory) × Planned (halt s l) (Ok found) × Trimmed found tr)
+Stops s l (Ok tr) = Speed-allowed l × ((found : sample-Trajectory) × Planned (halt s l) (Ok found) × Repaired s l found tr)
 Stops s l (Err InvalidInput) = ◌⊎◌ {0, 1} (¬ (Speed-allowed l)) (Speed-allowed l × Planned (halt s l) (Err InvalidInput))
 Stops s l (Err e) = Speed-allowed l × Planned (halt s l) (Err e)
 
