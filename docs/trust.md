@@ -159,6 +159,13 @@ In the library, `plan_axes` and `stop` pass the bounds relative to the move on, 
 asks. Wrong programs that met the contracts without those are in [`tests/attacks`](../tests/attacks/README.md).
 The [tests](reproduce.md) check the returned answers, which is evidence, not proof.
 
+**Joints of a group without a jerk limit, in the planner in doubles.** Each may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is the
+greatest speed on its way and `T` the common time ([contract](../rattle/fast/specs/PlainGroup.antt), [why this much](math.md#next-to-a-tie-without-a-jerk-limit)).
+Until 2026-12-29 it was `2⁻⁵³·T` times the sum of the speeds at both ends and twice the change of speed after the start, which is between an eighth
+and three quarters of the new bound. The reason for the change: sometimes the only short common time lies between two binary64 numbers, and then no
+answer was within the old bound. The speed at the end is that of the target exactly, and one joint alone may still miss up to twice as much. An example: a joint goes from rest to rest in 2 s and at most at 1 m/s. It may miss its target by `1.8·10⁻¹⁵ m`, before by
+`4.4·10⁻¹⁶ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`. No crate of the library uses this planner yet.
+
 ### Two acceleration limits of very different size
 
 `velocity_state` can take one acceleration limit for each direction, `a_min < 0 < a_max` (`fastest_directional`;

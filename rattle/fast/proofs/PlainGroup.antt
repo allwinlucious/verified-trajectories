@@ -30,24 +30,38 @@ from Rattle.fast.crate.needs use
     plain_group-plan_group_raised-returns-in-Err-clause-answers-goal,
     plain_group-plan_group_raised-under_way-requires-goal,
     plain_group-read-loop-i-preserved-goal,
-    plain_group-turns-loop-i-preserved-goal
-from Rattle.fast.crate.proofs.PlainBase use and_true, bits, finite_none, less, most, no
+    plain_group-turns-loop-i-preserved-goal,
+    plain_group-landed_after-loop-i-preserved-goal,
+    plain_group-on_pace-returns-clause-group-goal,
+    plain_group-on_pace-returns-then-cycle-least-clause-group-goal,
+    plain_group-plan_paced-copy-requires-goal,
+    plain_group-plan_paced-in_bounds-out-goal,
+    plain_group-plan_paced-returns-clause-answers-goal,
+    plain_group-plan_paced-under_way-requires-goal,
+    plain_group-searched-landed_after-requires-goal,
+    plain_group-searched-returns-clause-group-goal,
+    plain_group-searched-unbeaten_on-requires-goal
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.fast.crate.proofs.Pace use arrival
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, finite_none, less, most, no, none
 from Rattle.fast.specs use All-finite, Plain-Driven, Plain-Group, Plain-Group-NoLater, Plain-Held, Plain-Reads, real, Plain-Sane, table
-from Rattle.fast.specs.Group use Is-time
+from Rattle.fast.specs.Group use Binary64, Is-time
+from Rattle.fast.specs.Paced use Last-until, Left-for, Plain-Group-Answers-on, Plain-Group-on, Plain-NoLater-on, unwaited
 from Rattle.fast.specs.Clause use In-place
 from Rattle.fast.specs.Plain use Plain-Time, Sane
-from Rattle.fast.specs.PlainGroup use ask-in, plain-ask, Plain-Drives, Plain-Drives-with, Plain-Wants
+from Rattle.fast.specs.PlainGroup use ask-in, plain-ask, Plain-Drives, Plain-Drives-with, Plain-Reaches, Plain-Wants
 from Rattle.fast.specs.PlainClause use Plain-Ask
-from Rattle.pairs.specs use size
-from Rattle.fast.types use plain-Joint, plain_check-Plain, plain_joint-Turn
+from Rattle.pairs.specs use exact, Pair, size
+from Rattle.fast.types use pace-Pace, plain-Joint, plain_check-Plain, plain_joint-Turn
 from RattleGenerated.Prelude use [], Bool, Err, ◌&&◌, drop, ◌++◌, eqb, false, ltb, not, ◌||◌, length, List, None, Ok, Option, Result, Some, take, true, ℕ, ⊤, ◌+◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float, fin, inf, nan
 from RattleFloats.Value use IsFinite, val
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from reals.Rational.Rat use nat, computes, ◌≤◌ as ◌≼◌
+from reals.Rational.Rat use ℚ, 𝟘, nat, computes, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌
 from std.Bool use false≢true
-from std.Logic use inl, inr, ◌⊎◌
+from reals.Rational.RatLaws use ≤_antisymm
+from std.Logic use inl, inr, ◌⊎◌, Lift
 from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -135,7 +149,7 @@ sane_of joints ps reads i p less p-is = let (x, x-is) = has_some joints i less i
 
 pub plain_group-plan_group-returns-clause-answers {𝓁} : plain_group-plan_group-returns-clause-answers-goal {𝓁}
 plain_group-plan_group-returns-clause-answers k zero-is = elim k.match-together.branch [
-  | inl way ↦ inl (way.in-Ok.field-0, subst (λ o. Plain-Group table k.args.joints.now o way.in-Ok.field-0) (sym k.end-out) (k.together.ensures.group way.in-Ok.field-0 way.in-Ok.is))
+  | inl way ↦ (way.in-Ok.field-0, subst (λ o. Plain-Group table k.args.joints.now o way.in-Ok.field-0) (sym k.end-out) (k.together.ensures.group way.in-Ok.field-0 way.in-Ok.is))
   | inr way ↦ absurd (way.refused.ensures.refused.0 (sym way.value-is ∙ zero-is))
 ]
 
@@ -355,3 +369,202 @@ plain_group-landed-returns-clause-driven k _ =
 
 pub waiting-plain_group-new-requires {𝓁} : waiting-plain_group-new-requires-goal {𝓁}
 waiting-plain_group-new-requires k = inr (tt, no)
+
+-- ---- On a pace, after waits
+
+pub plain_group-landed_after-loop-i-preserved {𝓁} : plain_group-landed_after-loop-i-preserved-goal {𝓁}
+plain_group-landed_after-loop-i-preserved k =
+    let (below, old) = k.loop-i.invariant in
+    let ps = k.args.p.now in
+    let waits = k.args.waits.now in
+    let t = k.args.time in
+    let own = k.in-Some.field-0 in
+    let turn : plain_joint-Turn = record { time = own; w = k.element-out.value.w } in
+    let new = k.lands.ensures.lands k.if-not-lands.is in
+    let more = one_more (λ i m. (d : Float) × Lift {0, 1} (Left-for waits i t d) × Plain-Drives d (plain-ask ps i) m) k.loop-i.out k.loop-i.i turn old
+        (own, record { lower = (k.element-waits.value, k.element-waits.is, k.lasts-own.ensures.lasts own k.in-Some.is) }, subst (λ p. Plain-Drives own (ask-in p) turn) (sym k.element-p.is) new) in
+    (grind, λ i m less m-is. more i m (subst (λ n. i < n) k.i.is less) m-is)
+
+-- What the tests of `searched` say.
+tested : (n m o : ℕ) (b : Bool) → (((eqb n 0 || ltb 16 n) || not (eqb m n)) || not (eqb o n)) || not b ≡ false → (0 < n) × (n ≤ 16) × (m ≡ n) × (o ≡ n)
+tested n m o b is = (grind only (is), grind only (is), grind only (is), grind only (is))
+
+pub plain_group-searched-landed_after-requires {𝓁} : plain_group-searched-landed_after-requires-goal {𝓁}
+plain_group-searched-landed_after-requires k =
+    let (_, few, m, o) = tested _ _ _ _ k.if-n-fair.is in
+    (k.borrow-plain_group.length ∙ sym k.len.ensures.value ∙ m, sym k.len-2.ensures.value ∙ o, few, all_sane _ _ _ k.len-n.ensures.value (k.read.ensures.reads k.in_ok-read.is))
+
+pub plain_group-searched-unbeaten_on-requires {𝓁} : plain_group-searched-unbeaten_on-requires-goal {𝓁}
+plain_group-searched-unbeaten_on-requires k =
+    let (_, few, _, o) = tested _ _ _ _ k.if-n-fair.is in
+    (few, sym k.len-2.ensures.value ∙ o, all_sane _ _ _ k.len-n.ensures.value (k.read.ensures.reads k.in_ok-read.is), short_time _ (k.from-end.ensures.first k.if-end-le.is).0)
+
+pub pair-injective : {a b : Float × Float} → (let x : Result (Float × Float) ℕ = Ok a in x) ≡ Ok b → a ≡ b
+pair-injective is = grind only (is)
+
+pair-err : {b : Float × Float} {c : ℕ} → (let x : Result (Float × Float) ℕ = Err c in x) ≡ Ok b → ⊥
+pair-err is = grind only (is)
+
+pub plain_group-searched-returns-clause-group {𝓁} : plain_group-searched-returns-clause-group-goal {𝓁}
+plain_group-searched-returns-clause-group k r is = elim k.after-if-end-le.branch [
+  | inr way ↦ absurd (pair-err (sym way.value-is ∙ is))
+  | inl way ↦
+      let joints = k.args.joints.now in
+      let waits = k.args.waits.now in
+      let pace = k.args.pace.now in
+      let ps = k.borrow-read.new in
+      let n = k.len-n.result in
+      let n-is = k.len-n.ensures.value in
+      let (some, few, m, o) = tested _ _ _ _ k.if-n-fair.is in
+      let (time, _, on, _) = k.from-end.ensures.first way.if-end-le.is in
+      let reads = k.read.ensures.reads k.in_ok-read.is in
+      let driven = way.landed_after.ensures.driven way.if-landed_after.is in
+      let last = way.unbeaten_on.ensures.unbeaten way.if-unbeaten_on.is in
+      let out = way.borrow-landed_after.new in
+      let long : length out ≡ length joints = way.landed_after.ensures.same ∙ k.borrow-plain_group.length ∙ sym k.len.ensures.value ∙ m ∙ n-is in
+      let good : Plain-Group-on table pace waits joints out k.from-end.result.0 k.from-end.result.1 =
+        (subst (λ n. 0 < n) n-is some, sym k.len-2.ensures.value ∙ o ∙ n-is, long, time, on,
+         (plain-ask ps,
+          (λ i x x-is.
+             let (p, p-is) = has_some ps i (let below = at_bound joints i x-is in omega only (below, n-is, few, k.ranges-returned-p.p-length)) in
+             subst (λ p. Plain-Wants x (ask-in p)) (sym p-is) (reads i x p (at_bound joints i x-is) x-is p-is).0),
+          (λ i m found. let (d, left, drives) = driven i m (let below = at_bound out i found in omega only (below, long, n-is)) found in (d, left, placed drives)),
+          subst (λ n. Plain-NoLater-on pace waits ps n k.from-end.result.0) n-is last)) in
+      subst2 (λ o (r : Float × Float). Plain-Group-on table pace waits joints o r.0 r.1) (sym (k.end-out ∙ way.out-is)) (pair-injective (sym way.value-is ∙ is)) good
+]
+
+-- Joints that may all start at once.
+abbrev nothing : Pair
+nothing = (from_bits 0, from_bits 0)
+
+nothing_is : exact nothing ≡ 𝟘
+nothing_is = let none_ : val (from_bits 0) ≡ 𝟘 = no in lin none_ (reify atom) unfold follows in tt
+
+at_replicate : {A : Type 0} (x : A) (n i : ℕ) → i < n → get_elem? (replicate n x) i ≡ Some x
+unfolding replicate
+at_replicate x zero i bad = absurd (omega only bad)
+at_replicate x (suc n) zero _ = refl
+at_replicate x (suc n) (suc i) less = at_replicate x n i (omega only less)
+
+in_replicate : {A : Type 0} (x y : A) (n i : ℕ) → get_elem? (replicate n x) i ≡ Some y → x ≡ y
+unfolding replicate
+in_replicate x y zero _ bad = grind only (bad)
+in_replicate x y (suc n) zero is = some-injective _ _ is
+in_replicate x y (suc n) (suc i) is = in_replicate x y n i is
+
+take_replicate : {A : Type 0} (x : A) (n m : ℕ) → n ≤ m → take n (replicate m x) ≡ replicate n x
+unfolding replicate
+take_replicate x zero _ _ = refl
+take_replicate x (suc n) zero bad = absurd (omega only bad)
+take_replicate x (suc n) (suc m) less = ap (λ xs. x ∷ xs) (take_replicate x n m (omega only less))
+
+length_replicate : {A : Type 0} (x : A) (n : ℕ) → length (replicate n x) ≡ n
+unfolding replicate
+length_replicate x zero = refl
+length_replicate x (suc n) = ap suc (length_replicate x n)
+
+-- All of an arrival is left without a wait.
+all_left : (n i : ℕ) (t : Float) → i < n → Binary64 t → 𝟘 ≼ val t → Left-for (unwaited n) i t t
+all_left n i t less T_ t0 =
+    (nothing, at_replicate nothing n i less, (T_, t0, lin nothing_is (reify atom) unfold follows in tt, λ y _ under. lin (under & nothing_is) (reify atom) unfold follows in tt))
+
+left_all : (n i : ℕ) (t d : Float) → Binary64 t → Left-for (unwaited n) i t d → val d ≡ val t
+left_all n i t d T_ (w, w-is, last) =
+    let (_, _, under, most_) = subst (λ w. Last-until (val t ⊟ exact w) d) (sym (in_replicate nothing w n i w-is)) last in
+    ≤_antisymm (val d) (val t) (lin (under & nothing_is) (reify atom) unfold follows in tt) (most_ t T_ (lin nothing_is (reify atom) unfold follows in tt))
+
+-- Without cycles, an answer that comes after the least time is one on the pace.
+unpaced : (pace : pace-Pace) (joints : List plain-Joint) (out : List plain_joint-Turn) (t : Float) → Binary64 t → val pace.cycle ≡ 𝟘 → val pace.least ≼ val t
+    → Plain-Group table joints out t → Plain-Group-on table pace (unwaited (length joints)) joints out t (bits 0)
+unpaced pace joints out t T_ none_ least (some, long, time, (q, wants, driven, last)) =
+    let n = length joints in
+    (some, length_replicate nothing n, long, time, (0, tt, no, inl (none_, refl, T_, least)),
+     (q, wants,
+      (λ i m is. let below : i < n = subst (λ n. i < n) long (at_bound out i is) in (t, record { lower = all_left n i t below T_ time.1 }, driven i m below is)),
+      λ s k (S, _, _) on all. last (real (val s)) (λ i below.
+        let (d, left, reach) = all i below in
+        subst (λ x. Plain-Reaches table (real x) (q i)) (left_all n i s d (arrival pace k s on) left.lower) reach)))
+
+triple-injective : {a b : Float × Float × Float} → (let x : Result (Float × Float × Float) ℕ = Ok a in x) ≡ Ok b → a ≡ b
+triple-injective is = grind only (is)
+
+pub plain_group-on_pace-returns-then-cycle-least-clause-group {𝓁} : plain_group-on_pace-returns-then-cycle-least-clause-group-goal {𝓁}
+plain_group-on_pace-returns-then-cycle-least-clause-group k r is =
+    let joints = k.args.joints.now in
+    let pace = k.args.pace.now in
+    let t = k.in_ok-first.field-0 in
+    let (cycle, least) = and_true _ _ k.if-cycle-least.is in
+    let good = k.together-first.ensures.group t k.in_ok-first.is in
+    let T_ = good.2.0 in
+    let fair = k.fair.ensures.fair k.if-not-fair.is in
+    subst2 (λ o (r : Float × Float × Float). Plain-Group-on table pace (unwaited (length joints)) joints o r.0 r.1) (sym k.end-out) (triple-injective is)
+      (unpaced pace joints k.borrow-together-2.new t (T_, k.ranges-value-field-0.value.0) (none pace.cycle cycle).1 (most pace.least t fair.0 T_ least) good)
+
+pub plain_group-on_pace-returns-clause-group {𝓁} : plain_group-on_pace-returns-clause-group-goal {𝓁}
+plain_group-on_pace-returns-clause-group k r is =
+    let joints = k.args.joints.now in
+    let pace = k.args.pace.now in
+    let few = k.together-first.ensures.few _ k.in_ok-first.is in
+    let n-is = k.len.ensures.value in
+    let waits : k.index.result.now ≡ unwaited (length joints) = k.index.ensures.value ∙ take_replicate nothing k.len.result 16 (omega only (n-is, few)) ∙ ap unwaited n-is in
+    let good = k.searched-time.ensures.group k.in_ok-time.field-0 k.in_ok-time.is in
+    subst2 (λ o (r : Float × Float × Float). Plain-Group-on table pace (unwaited (length joints)) joints o r.0 r.1) (sym k.end-out) (triple-injective is)
+      (subst (λ w. Plain-Group-on table pace w joints k.borrow-searched.new k.in_ok-time.field-0.0 k.in_ok-time.field-0.1) waits good)
+
+told_on : (pace : pace-Pace) (waits : List Pair) (joints : List plain-Joint) (out : List plain_joint-Turn) (t c : Float) → Plain-Group-on table pace waits joints out t c → All-finite joints
+told_on pace waits joints out t c (_, _, _, _, _, (q, wants, _, _)) i x is =
+    let (_, _, asks) = wants i x is in
+    let ((_, v, _, w), (_, _, free), (_, _, f), _, _, _) = asks in
+    ((v, λ jerk. absurd (jerk free)), (w, λ _. f.0))
+
+pub plain_group-plan_paced-under_way-requires {𝓁} : plain_group-plan_paced-under_way-requires-goal {𝓁}
+plain_group-plan_paced-under_way-requires k =
+    told_on k.args.pace.now _ k.args.joints.now k.borrow-on_pace-2.new k.in-Ok.field-0.0 k.in-Ok.field-0.1 (k.on_pace.ensures.group k.in-Ok.field-0 k.in-Ok.is)
+
+pub plain_group-plan_paced-in_bounds-out {𝓁} : plain_group-plan_paced-in_bounds-out-goal {𝓁}
+plain_group-plan_paced-in_bounds-out k =
+    let (some, _, long, _, _, _) = k.on_pace.ensures.group k.in-Ok.field-0 k.in-Ok.is in subst (λ n. 0 < n) (sym long) some
+
+pub plain_group-plan_paced-copy-requires {𝓁} : plain_group-plan_paced-copy-requires-goal {𝓁}
+plain_group-plan_paced-copy-requires k =
+    let (_, _, long, _, _, _) = k.on_pace.ensures.group k.in-Ok.field-0 k.in-Ok.is in
+    subst (λ n. n ≤ 16) (sym long) (k.on_pace.ensures.few k.in-Ok.field-0 k.in-Ok.is)
+
+pub plain_group-plan_paced-returns-clause-answers {𝓁} : plain_group-plan_paced-returns-clause-answers-goal {𝓁}
+plain_group-plan_paced-returns-clause-answers k _ =
+    let joints = k.args.joints.now in
+    let pace = k.args.pace.now in
+    let waits = unwaited (length joints) in
+    let slow = k.in-Ok.field-0 in
+    let n = k.len-n.ensures.value in
+    let first = k.on_pace.ensures.group slow k.in-Ok.is in
+    let few = k.on_pace.ensures.few slow k.in-Ok.is in
+    let Answer : List plain_joint-Turn → Float → Type 1 = λ o c. Plain-Group-Answers-on table pace waits joints o c in
+    let plainly : Answer k.borrow-on_pace-2.new slow.1 = inl (slow.0, first) in
+    elim k.after-match-searched.branch [
+      | inr way ↦ subst2 Answer (sym (k.end-out ∙ way.out-is)) (sym (k.end-cycles ∙ way.cycles-is)) plainly
+      | inl way ↦ elim way.if-saves.branch [
+          | inr other ↦ subst2 Answer (sym (k.end-out ∙ way.out-is ∙ other.out-is)) (sym (k.end-cycles ∙ way.cycles-is ∙ other.cycles-is)) plainly
+          | inl it ↦
+              let quick = way.in-Ok-searched.field-0 in
+              let raised = k.index.result.now in
+              let picked : raised ≡ take k.len-n.result k.borrow-widen.new = k.index.ensures.value in
+              let room : k.len-n.result ≤ length k.borrow-widen.new = omega only (n, few, k.ranges-returned-wide.wide-length) in
+              let long : length raised ≡ length joints = ap length picked ∙ length-take_of_le k.len-n.result k.borrow-widen.new room ∙ n in
+              let free : k.index-2.result.now ≡ waits = k.index-2.ensures.value ∙ take_replicate nothing k.len-n.result 16 (omega only (n, few)) ∙ ap unwaited n in
+              let good = subst (λ w. Plain-Group-on table pace w raised k.borrow.new quick.0 quick.1) free (k.searched.ensures.group quick way.in-Ok-searched.is) in
+              let wide = k.widen.ensures.wide k.if-not-widen.is in
+              let size : length k.borrow.new ≡ length k.borrow-on_pace-2.new = good.2 ∙ long ∙ sym first.2 in
+              let lent : k.borrow-index.new ≡ k.index-3.result.new ++ drop k.len-n.result (replicate 16 k.element-out.value) = k.index-3.ensures.value.1 in
+              let same : k.args.out.new ≡ k.borrow.new =
+                  k.end-out ∙ way.out-is ∙ it.out-is ∙ it.copy.ensures.copied ∙ ap (take (length k.borrow-on_pace-2.new)) (lent ∙ ap (λ xs. xs ++ drop k.len-n.result (replicate 16 k.element-out.value)) k.end-value)
+                  ∙ take_front k.borrow.new _ _ (sym size) in
+              subst2 Answer (sym same) (sym (k.end-cycles ∙ way.cycles-is ∙ it.cycles-is))
+                (inr ((λ i w is. sym (ap exact (in_replicate nothing w (length joints) i is)) ∙ nothing_is),
+                  (k.borrow-on_pace-2.new, slow.0, quick.0, slow.1, raised, first, k.under_way.ensures.way k.if-not-under_way.is, long,
+                   (λ i x y x-is y-is.
+                      let below = at_bound joints i x-is in
+                      wide i x y below x-is (sym (ap (λ xs. get_elem? xs i) picked ∙ at_take k.borrow-widen.new k.len-n.result i (subst (λ m. i < m) (sym n) below)) ∙ y-is)),
+                   good, way.saves.ensures.saves it.if-saves.is)))
+        ]
+    ]

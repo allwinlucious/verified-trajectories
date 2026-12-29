@@ -4,13 +4,14 @@
 //! errors of the table is shorter than an answer, proved, and the times at which a joint may arrive first.
 
 use pairs::exact::{Pair, two_sum};
-use pairs::once::{by, double, fused, larger, minus, opposite, plus as sum, size, smaller, times};
+use pairs::once::{by, double, fused, larger, minus, opposite, size, smaller, times};
 use pairs::pair::{above, below, exactly, subtract};
 
 use crate::plain::MOST;
 use crate::plain_check::Plain;
-use crate::plain_joint::{Turn, lands, speed, up};
+use crate::plain_joint::{Turn, lands, speed, up, not_less};
 use crate::plain_near::{added, beyond, course, hair, joined, product, quotient, root, scaled};
+use crate::pace::{Pace, ends, lasts, next, some};
 use crate::search::Comes;
 
 // ---- The test
@@ -20,8 +21,7 @@ use crate::search::Comes;
 pub struct Course {
     /// Four times how far the target is past the end of the one ramp, times the acceleration.
     pub past: Pair,
-    /// The speed at the start, and the higher and the lower of those at both ends.
-    pub start: f64,
+    /// The higher and the lower speed of those at both ends.
     pub top: f64,
     pub low: f64,
 }
@@ -29,11 +29,11 @@ pub struct Course {
 /// The speeds that the table's row counts for a joint that goes over the speed `w`.
 #[inline(always)]
 #[total]
-fn counted(p: &Plain, c: &Course, w: f64) -> f64
-    requires { specs.Sane p.now × specs.Plain-Fronts p.now c.now × specs.Plain-Speed p.now w }
-    ensures counts { specs.Plain-Counts p.now c.now w result }
+fn counted(p: &Plain, w: f64) -> f64
+    requires { specs.Sane p.now × specs.Plain-Speed p.now w }
+    ensures counts { specs.Plain-Counts p.now w result }
 {
-    sum(double(size(minus(w, c.start))), sum(size(p.v0), size(p.vf)))
+    double(double(double(larger(size(w), larger(size(p.v0), size(p.vf))))))
 }
 
 /// More than four times what a motion of the time `far` within three quarters of the row may miss. All times the acceleration.
@@ -59,7 +59,7 @@ fn short(p: &Plain, c: &Course, extra: Pair, far: f64) -> bool
     let hair = hair(p, far, scale);
     let peak = smaller(fused(0.5, extra.high, c.top), p.top);
     let level = times(extra, double(double(c.low)));
-    above(subtract(c.past, way), missed(counted(p, c, peak), far, hair)) && above(subtract(c.past, level), missed(counted(p, c, c.low), far, hair))
+    above(subtract(c.past, way), missed(counted(p, peak), far, hair)) && above(subtract(c.past, level), missed(counted(p, c.low), far, hair))
 }
 
 /// What a time leaves beside the one ramp, by the acceleration, or 0 before that ramp is over, where there is no motion yet.
@@ -102,7 +102,7 @@ pub fn shut<level l>(p: &Plain, from: Pair, to: Pair) -> bool
     // The other direction is that of a gap, or of a target before the end of the ramp. Either may be asked.
     let over = (first.high - 2.0 * (p.top - high)).max(0.0);
     let up = past.high >= first.high * (first.high + 4.0 * high) - over * over;
-    let c = if up { Course { past, start: p.v0, top: high, low } } else { Course { past: opposite(past), start: -p.v0, top: -low, low: -high } };
+    let c = if up { Course { past, top: high, low } } else { Course { past: opposite(past), top: -low, low: -high } };
     short(p, &c, first, whole(p, from, ramp)) && short(p, &c, kept(last), far)
 }
 
@@ -119,12 +119,14 @@ fn reach(time: f64) -> f64
 }
 
 #[inline(always)]
+#[total]
 fn before(x: Pair, y: Pair) -> bool {
     (x.high < y.high) | ((x.high == y.high) & (x.low < y.low))
 }
 
 /// Whether no time at which each joint has a motion that ends within three quarters of its errors is shorter than `time` by more than `later`
 /// allows. At each time in question a joint is `shut`. `hard`: the joint that is asked first.
+#[total]
 pub fn unbeaten<level l>(p: &[Plain; MOST], n: usize, hard: usize, time: f64) -> bool
     where l >= 1, logic l
     requires { (hard < n) × (n ≤ 16) × specs.Plain-Sane p.now n × specs.Plain-Time time }
@@ -164,6 +166,83 @@ pub fn unbeaten<level l>(p: &[Plain; MOST], n: usize, hard: usize, time: f64) ->
     false
 }
 
+/// The same for joints that arrive only when `pace` allows it, each after its wait: no such arrival leaves each joint time for its motion. Each
+/// one in question is passed by for a joint that is shut after it.
+#[total]
+pub fn unbeaten_on<level l>(p: &[Plain; MOST], waits: &[Pair], n: usize, pace: &Pace, time: f64) -> bool
+    where l >= 1, logic l
+    requires { (n ≤ 16) × (length waits.now ≡ n) × specs.Plain-Sane p.now n × specs.Plain-Time time }
+    ensures unbeaten { result ≡ true → specs.Plain-NoLater-on pace.now waits.now p.now n time }
+{
+    let last = reach(time);
+    if last <= 0.0 {
+        return true;
+    }
+    let mut from = pace.from(0.0).0;
+    let mut round = 0;
+    while round < 8 * MOST {
+        if !(from <= 7000.0) {
+            return false;
+        }
+        if from > last {
+            return true;
+        }
+        let mut best = from;
+        let mut i = 0;
+        while i < n {
+            match passed(&p[i], waits[i], from, last) {
+                None => return true,
+                Some(past) => {
+                    if past > best {
+                        best = past;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if best > last {
+            return true;
+        }
+        if !(best > from) {
+            return false;
+        }
+        from = pace.from(best).0;
+        round += 1;
+    }
+    false
+}
+
+/// A number before which no arrival from `from` on leaves the joint time for its motion. None if no arrival up to `last` does.
+#[inline(never)]
+#[total]
+fn passed<level l>(p: &Plain, wait: Pair, from: f64, last: f64) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Sane p.now × specs.Is-time from }
+    ensures none { result ≡ None → specs.Plain-Passed p.now wait from (specs.up-to last) }
+    ensures some { (r : _) → result ≡ Some r → specs.IsFinite r × specs.Plain-Passed p.now wait from (specs.before r) }
+{
+    let Some(least) = lasts(from, wait) else {
+        return Some(ends(0.0, wait));
+    };
+    let Some(most) = lasts(last, wait) else {
+        return Some(from);
+    };
+    let start = exactly(least);
+    if shut(p, start, exactly(most)) {
+        return None;
+    }
+    if let Some(until) = opens(p, start) {
+        let high = if until.low >= 0.0 { until.high } else { 0.9999999999999998 * until.high };
+        if ((high >= 0.0) & (high <= 7000.0)) && not_less(until, exactly(high)) && shut(p, start, until) {
+            let late = ends(high, wait);
+            if late > from {
+                return Some(late);
+            }
+        }
+    }
+    if some(from) && shut(p, start, start) { Some(next(from)) } else { Some(from) }
+}
+
 /// A pair that is a time.
 #[inline(always)]
 #[total]
@@ -198,6 +277,7 @@ pub const EMPTY: Firsts = Firsts { all: [0.0; EACH], n: 0 };
 
 impl Firsts {
     /// The time and the numbers after it.
+    #[total]
     fn take(&mut self, time: Pair) {
         let time = up(time);
         if !((time == 0.0) | ((time >= 1e-60) & (time <= 7000.0))) {
@@ -206,7 +286,7 @@ impl Firsts {
         let bits = time.to_bits();
         for i in 0..if time > 0.0 { 3 } else { 1 } {
             if self.n < EACH {
-                self.all[self.n] = f64::from_bits(bits + i);
+                self.all[self.n] = f64::from_bits(bits.wrapping_add(i));
                 self.n += 1;
             }
         }
@@ -216,46 +296,58 @@ impl Firsts {
 const NONE: Pair = Pair { high: f64::INFINITY, low: 0.0 };
 
 #[inline(always)]
+#[total]
 fn one(x: f64) -> Pair {
     Pair { high: x, low: 0.0 }
 }
 
 /// The two times, by the acceleration, at which the way over a peak is as long as that to the target, if a motion may miss `part` of the row.
 /// With s = 1 the peak is above the speeds at the ends, with s = -1 below them.
+#[total]
 fn crossings(p: &Plain, s: f64, part: f64) -> (Pair, Pair) {
-    let unit = part * 1.1102230246251565e-16;
+    let unit = part * 8.881784197001252e-16;
     let (u, w) = (s * p.v0, s * p.vf);
     let (low, high) = (u.min(w), u.max(w));
+    let fast = high.max(-low);
     let ramp = joined(high, -low);
-    let ends = p.v0.abs() + p.vf.abs();
     let past = added(scaled(p.ad, 4.0 * s), scaled(product(ramp, joined(u, w)), -2.0));
-    // With g the time beside the ramp: g (g + 4 high) + 4 unit (ends + turn + g) (ramp + g) = past, where turn is twice the change over the peak at g = 0.
-    let turn = 2.0 * (high - u);
-    let a = joined(1.0, 4.0 * unit);
-    let half = added(one(2.0 * high), one(2.0 * unit * (ends + turn + ramp.high)));
-    let c = added(past, one(-4.0 * unit * (ends + turn) * ramp.high));
-    let square = added(product(half, half), product(a, c));
-    if !(square.high >= 0.0) {
-        return (NONE, NONE);
-    }
-    let r = root(square);
-    let (first, second) = if half.high > 0.0 {
-        let sum = added(half, r);
-        (quotient(scaled(sum, -1.0), a), quotient(c, sum))
-    } else {
-        let sum = added(r, scaled(half, -1.0));
-        (if sum.high > 0.0 { quotient(scaled(c, -1.0), sum) } else { NONE }, quotient(sum, a))
-    };
+    // The greatest speed is that of an end, or that of the peak once this is faster.
+    let slow = roots(&past, &ramp, high, unit, fast, 0.0);
+    let quick = roots(&past, &ramp, high, unit, high, 0.5);
+    let turned = 2.0 * (fast - high);
+    let first = if slow.0.high <= turned { slow.0 } else { quick.0 };
+    let second = if slow.1.high <= turned { slow.1 } else { quick.1 };
     let left = joined(p.top, -high);
-    if second.high > 2.0 * left.high {
-        // At the limit: 4 (g top - left^2) + 4 unit (ends + 2 (top - u)) (ramp + g) = past.
-        let row = unit * (ends + 2.0 * (p.top - u));
+    if (second.high > 2.0 * left.high) & (second.high < f64::INFINITY) {
+        // At the limit: 4 (g top - left^2) + 4 unit top (ramp + g) = past.
+        let row = unit * p.top;
         let way = added(added(scaled(past, 0.25), product(left, left)), scaled(ramp, -row));
         return (added(first, ramp), added(quotient(way, joined(p.top, row)), ramp));
     }
     (added(first, ramp), added(second, ramp))
 }
 
+/// The two solutions, the smaller first, of g (g + 4 high) + 4 unit (speed + more g) (ramp + g) = past, with g the time beside the ramp.
+#[total]
+fn roots(past: &Pair, ramp: &Pair, high: f64, unit: f64, speed: f64, more: f64) -> (Pair, Pair) {
+    let a = joined(1.0, 4.0 * unit * more);
+    let half = added(one(2.0 * high), one(2.0 * unit * (speed + more * ramp.high)));
+    let c = added(*past, one(-4.0 * unit * speed * ramp.high));
+    let square = added(product(half, half), product(a, c));
+    if !(square.high >= 0.0) {
+        return (NONE, NONE);
+    }
+    let r = root(square);
+    if half.high > 0.0 {
+        let sum = added(half, r);
+        (quotient(scaled(sum, -1.0), a), quotient(c, sum))
+    } else {
+        let sum = added(r, scaled(half, -1.0));
+        (if sum.high > 0.0 { quotient(scaled(c, -1.0), sum) } else { NONE }, quotient(sum, a))
+    }
+}
+
+#[total]
 fn firsts(p: &Plain, f: &mut Firsts) {
     f.n = 0;
     let a = one(p.a);
@@ -274,6 +366,7 @@ fn firsts(p: &Plain, f: &mut Firsts) {
 }
 
 /// The first time after `from` past which the joint may arrive within three quarters of its errors, less a hair.
+#[total]
 fn opens(p: &Plain, from: Pair) -> Option<Pair>
     ensures times { (r : _) → result ≡ Some r → specs.Plain-Span r }
 {
@@ -296,6 +389,7 @@ fn opens(p: &Plain, from: Pair) -> Option<Pair>
 
 /// A speed with which the joint lands after `time`: that of a motion to the target itself, or of the one that gets farthest in a direction.
 #[inline(never)]
+#[total]
 fn arrives(p: &Plain, time: f64) -> Option<f64>
     requires { specs.Sane p.now }
 {
@@ -319,6 +413,7 @@ fn arrives(p: &Plain, time: f64) -> Option<f64>
 }
 
 impl Near {
+    #[total]
     pub fn new(p: &Plain) -> Near
         requires { specs.Plain-Real p.now }
     {
@@ -330,10 +425,12 @@ impl Comes for Near {
     type Answer = Turn;
     type List = Firsts;
 
+    #[total]
     fn list(&self, out: &mut Firsts) {
         firsts(&self.p, out);
     }
 
+    #[total]
     fn lands(&self, time: f64) -> Option<Turn> {
         let p = &self.p;
         if !(p.a > 0.0) {
@@ -345,19 +442,23 @@ impl Comes for Near {
         arrives(p, time).map(|w| Turn { time, w })
     }
 
+    #[total]
     fn lands_first(&self, _: f64, _: &Firsts) -> Option<Turn> {
         None
     }
 
+    #[total]
     fn never(&self, _: f64) -> bool {
         false
     }
 
+    #[total]
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
         let mut next = f64::INFINITY;
-        for x in &list.all[..list.n] {
-            if (*x > time) & (*x < next) {
-                next = *x;
+        for i in 0..EACH {
+            let x = list.all[i];
+            if (i < list.n) & (x > time) & (x < next) {
+                next = x;
             }
         }
         (next, true)
