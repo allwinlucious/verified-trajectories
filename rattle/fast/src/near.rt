@@ -715,8 +715,15 @@ fn before<level l>(s: &Sums, off: f64, time: f64) -> bool
             return true;
         }
     }
-    // The target keeps this limit, a hair above the given one, at each speed of the window.
-    match corner(s, off, more(s.speed, fused(2.2737367544323237e-13, s.speed.high, by(1.0000000000000009, size(off))))) {
+    // The target keeps this limit, a hair above the given one, at each speed of the window. Where the motion only just reaches it, a doubt is
+    // left, and a hair more has none.
+    cruises_at(s, off, 2.2737367544323237e-13, time) || cruises_at(s, off, 6.821210263296962e-13, time)
+}
+
+/// The same for the motions that go on at the limit, raised by the share `more` of it and by the speed `off`.
+#[inline(always)]
+fn cruises_at(s: &Sums, off: f64, share: f64, time: f64) -> bool {
+    match corner(s, off, more(s.speed, fused(share, s.speed.high, by(1.0000000000000009, size(off))))) {
         Some(t) => cruises(&t, time),
         None => false,
     }
@@ -905,10 +912,10 @@ fn look<level l>(o: &Bow, t: f64) -> Look
     let run = product(product(2.0, o.u), t);
     let past = sum(difference(run, o.way), bend);
     let pace = sum(product(2.0, sum(o.w, fast)), product(last, last));
-    // The sizes of the terms, and what products next to 0 lose.
+    // The sizes of the terms, and what products next to 0 lose. No peak is above the limit, so a long hold gains no more than that for each second.
     let long = sum(t, sum(size(o.b), size(o.f)));
-    let hair = sum(product(3.552713678800501e-15, sum(sum(size(o.u), size(o.w)), product(long, long))), 1e-190);
-    let mist = sum(product(5.329070518200751e-15, sum(sum(size(o.way), size(run)), product(square, sum(size(o.b), product(1.5, t))))), 1e-190);
+    let hair = sum(product(3.552713678800501e-15, sum(sum(size(o.u), size(o.w)), product(long, smaller(long, o.cap)))), 1e-190);
+    let mist = sum(product(5.329070518200751e-15, sum(sum(size(o.way), size(run)), product(square, sum(size(o.b), smaller(product(1.5, t), product(3.0, o.cap)))))), 1e-190);
     Look { fast, past, pace, hair, mist, haze: product(4.0, hair) }
 }
 
@@ -1018,10 +1025,11 @@ fn unpeaked<level l>(s: &Sums, down: bool, time: f64, may: f64) -> bool
     let o = bow(s, down);
     let ends = o.b + o.f;
     let whole = |x: f64| if x > o.cap * o.cap { x / o.cap + o.cap } else { 2.0 * max(x, 0.0).sqrt() };
-    let wide = 3e-15 * (o.b.abs() + o.f.abs());
+    // At rest at both ends the first peak is 0, and only a little later one is surely too fast.
+    let wide = 3e-15 * (o.b.abs() + o.f.abs()) + 1e-90;
     // A hair more than `look` counts for the rounding.
     let long = (whole(o.gain) - ends).abs() + o.b.abs() + o.f.abs();
-    let edge = 1.01 * may + 4e-15 * (o.u.abs() + o.w.abs() + long * long);
+    let edge = 1.01 * may + 4e-15 * (o.u.abs() + o.w.abs() + long * min(long, o.cap));
     let (least, most) = (whole(o.gain - edge), whole(o.gain + edge));
     // The first of them, or the number before.
     let single = toward(max(o.b, o.f), -min(o.b, o.f), false);
