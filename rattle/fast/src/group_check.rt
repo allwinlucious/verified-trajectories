@@ -455,6 +455,58 @@ pub fn run(s: &Sums, down: bool, q: &Row, all: Pair) -> Run {
     Run { off: subtract(x.speed, apart), way: subtract(x.way, far), top }
 }
 
+#[derive(Copy, Clone, Drop)]
+pub struct Halves {
+    first: Pair,
+    last: Pair,
+    cruise: Pair,
+    m: Pair,
+    n: Pair,
+}
+
+/// The lengths and the speeds of one row in twice the digits: the first and the last half with their ramps in full, the cruise,
+/// and the speed after each half. Of two holds of one length the first one of the motion is left: if `back`, the second one here.
+#[inline(always)]
+#[total]
+pub fn halves(e: &Exact, q: &Row, sum: Pair, back: bool) -> Halves
+    requires { specs.Ends-exact e.now × specs.Words-fit q.now × specs.Within 120 sum }
+    ensures halves { specs.Halved-row e.now q.now sum back result }
+{
+    let kind = kind(q);
+    let kind = if back & (kind == 0) & (q.h <= q.k) { 2 } else { kind };
+    let rest = subtract(sum, scale(two_sum(q.p, q.z), 2.0));
+    let left = subtract(rest, two_sum(if kind == 0 { 0.0 } else { q.h }, if kind == 2 { 0.0 } else { q.k }));
+    let h = if kind == 0 { left } else { Pair { high: q.h, low: 0.0 } };
+    let k = if kind == 2 { left } else { Pair { high: q.k, low: 0.0 } };
+    Halves {
+        first: add(two_sum(q.p, q.p), h),
+        last: add(two_sum(q.z, q.z), k),
+        cruise: if kind == 1 { left } else { ZERO },
+        m: add(e.l, times(plus(h, q.p), q.p)),
+        n: add(e.r, times(plus(k, q.z), q.z)),
+    }
+}
+
+/// The end errors of one row: the speed, and twice the way. b and f as in the row; it runs from its last phase to its first
+/// if `back`.
+#[inline(always)]
+#[total]
+pub fn misses(e: &Exact, x: &Halves, b: f64, f: f64, back: bool) -> (Pair, Pair)
+    requires { specs.Ends-exact e.now × specs.Halves-fit x.now × specs.Upto 100 b × specs.Upto 100 f }
+    ensures misses { specs.Missed e.now x.now b f back result }
+{
+    let ramps = add(multiply(add(x.m, e.l), x.first), multiply(add(x.n, e.r), x.last));
+    let way = add(ramps, multiply(add(x.m, x.n), x.cruise));
+    let off = subtract(x.m, x.n);
+    let cruise = x.cruise.high;
+    let moved = if back {
+        by(off.high, minus(double(b), sum(double(x.first.high), cruise)))
+    } else {
+        by(off.high, sum(sum(double(x.last.high), cruise), double(f)))
+    };
+    (off, plus(subtract(way, e.x2), moved))
+}
+
 /// Whether the row is one ramp of the whole jerk from b to f that has room in the time, exactly, and lasts it.
 #[inline(always)]
 #[total]

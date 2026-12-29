@@ -318,13 +318,17 @@ Wide s may time r =
     IsFinite r × ((val r ≼ ((2 // 1) ⊞ part 50) ⊠ val may ⊠ val time)
       ⊎ ((val r ≼ val s.room) × (val r ≼ ((15 // 16) ⊠ ((1 // 1) ⊞ part 50) ⊠ part 42) ⊠ val s.speed.0 ⊠ val time)))
 
+-- A peak below 0 is held for no more than a rounding of it.
+abbrev pub Holds-little : (peak hold : ℚ) → Type 0
+Holds-little y h = (h ≼ part 38 ⊠ Q.neg y) ⊎ (Q.𝟘 ≼ y)
+
 abbrev pub Kept : level-Sums → level-View → Float → level-Row → Type 0
 Kept s v m r =
     ((val m ≼ ((1 // 1) ⊞ part 45) ⊠ val s.speed.0) ⊎ ((val r.p ≼ Q.𝟘) ⊎ (val r.z ≼ Q.𝟘)))
     × ((val r.c ≼ Q.𝟘) ⊎ ((Q.𝟘 ≼ val r.p) × (Q.𝟘 ≼ val r.z))) × (Q.𝟘 ≼ val r.p ⊞ val r.z)
     × (val v.b ≼ val r.p) × (Q.neg (val v.f) ≼ val r.z) × (val r.p ≼ val v.cap) × (val r.z ≼ val v.cap)
     × (Q.𝟘 ≼ val r.h) × (Q.𝟘 ≼ val r.k) × (Q.𝟘 ≼ val r.c)
-    × ((val r.h ≼ Q.𝟘) ⊎ (Q.𝟘 ≼ val r.p)) × ((val r.k ≼ Q.𝟘) ⊎ (Q.𝟘 ≼ val r.z))
+    × Holds-little (val r.p) (val r.h) × Holds-little (val r.z) (val r.k)
 
 -- ---- What the contracts take for granted
 
@@ -388,3 +392,67 @@ Far-from q σ x = (2 // 1) ⊠ slack q σ ≺ size x
 
 abbrev pub Lasts-at : level-View → Float → Type 0
 Lasts-at v f = IsFinite f × (val f ≡ val v.f) × (Q.𝟘 ≺ val f)
+
+-- ---- The motion of the words, run from the start
+
+-- One phase of the length t, in which the acceleration goes from a to b: how much speed it adds, and how much more than the speed at its
+-- start the mean one is.
+abbrev pub adds : (t a b : ℚ) → ℚ
+adds t a b = (1 // 2) ⊠ (t ⊠ (a ⊞ b))
+
+abbrev pub leans : (t a b : ℚ) → ℚ
+leans t a b = (1 // 6) ⊠ (t ⊠ ((2 // 1) ⊠ a ⊞ b))
+
+-- The speed and the way after it. What rounding adds counts by the speeds of this phase, and by the way so far.
+abbrev pub Ran : Float × Float → Float → Float → Float → Float × Float → Type 0
+Ran p t a b r =
+    let s = val p.0 in
+    let x = val p.1 in
+    let one = adds (val t) (val a) (val b) in
+    let mean = s ⊞ leans (val t) (val a) (val b) in
+    let v = ((1 // 1) ⊞ part 40) ⊠ part 53 in
+    Upto 100 p.0 → Upto 200 p.1 → Upto 60 t → Upto 60 a → Upto 60 b
+    → IsFinite r.0 × (size (val r.0 ⊟ (s ⊞ one)) ≼ v ⊠ (size (s ⊞ one) ⊞ (3 // 1) ⊠ size one) ⊞ part 1070)
+      × IsFinite r.1 × (size (val r.1 ⊟ (x ⊞ val t ⊠ mean))
+        ≼ v ⊠ (size (x ⊞ val t ⊠ mean) ⊞ size (val t) ⊠ ((2 // 1) ⊠ size mean ⊞ (5 // 1) ⊠ size (leans (val t) (val a) (val b)))) ⊞ part 1070 ⊠ (size (val t) ⊞ (1 // 1)))
+
+-- The time of the words, by how much their two halves do not join, and twice what they miss the way by if they are run from the first end.
+abbrev pub span : Side → level-Row → ℚ
+span σ r = val r.p ⊟ σ.b ⊞ val r.h ⊞ (val r.p ⊞ val r.z) ⊞ val r.c ⊞ val r.k ⊞ (val r.z ⊞ σ.f)
+
+abbrev pub parts : Side → level-Row → ℚ
+parts σ r = (σ.l ⊞ val r.p ⊠ (val r.p ⊞ val r.h)) ⊟ (σ.r ⊞ val r.z ⊠ (val r.z ⊞ val r.k))
+
+abbrev pub lacks : Side → level-Row → ℚ
+lacks σ r =
+    let m = σ.l ⊞ val r.p ⊠ (val r.p ⊞ val r.h) in
+    let n = σ.r ⊞ val r.z ⊠ (val r.z ⊞ val r.k) in
+    let two = 2 // 1 in
+    (m ⊞ σ.l) ⊠ (two ⊠ val r.p ⊞ val r.h) ⊞ (n ⊞ σ.r) ⊠ (two ⊠ val r.z ⊞ val r.k) ⊞ (m ⊞ n) ⊠ val r.c ⊟ σ.x
+    ⊞ two ⊠ (parts σ r ⊠ (val r.z ⊞ val r.z ⊞ val r.k ⊞ (1 // 2) ⊠ val r.c ⊞ σ.f))
+
+-- The speeds of the words, added up without sign.
+abbrev pub paces : Ask → level-Row → ℚ
+paces q r =
+    size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ q.b ⊠ q.b ⊞ q.f ⊠ q.f ⊞ val r.p ⊠ (val r.p ⊞ val r.h) ⊞ val r.z ⊠ (val r.z ⊞ val r.k)
+
+-- Words of a motion, by what `keeps` says and by their time.
+abbrev pub Steady : Ask → level-View → level-Row → Type 0
+Steady q v r =
+    let σ = Side-of q v in
+    Bounded r × (σ.b ≼ val r.p) × (Q.neg σ.f ≼ val r.z) × (val r.p ≼ σ.a) × (val r.z ≼ σ.a) × (Q.𝟘 ≼ val r.p ⊞ val r.z)
+    × (Q.𝟘 ≼ val r.h) × (Q.𝟘 ≼ val r.k) × (Q.𝟘 ≼ val r.c) × Holds-little (val r.p) (val r.h) × Holds-little (val r.z) (val r.k)
+    × ((val r.c ≼ Q.𝟘) ⊎ ((Q.𝟘 ≼ val r.p) × (Q.𝟘 ≼ val r.z))) × (span σ r ≼ (2 ^ 45) // 1)
+
+-- What the run gives, up to its roundings: the speed, and the way with the speeds counted from the start of the motion.
+abbrev pub Strays : Ask → level-View → level-Row → Float → Float × Float → Type 0
+Strays q v r whole p =
+    let σ = Side-of q v in
+    let S = paces q r in
+    let T = span σ r in
+    IsFinite whole → size (val whole ⊟ T) ≼ part 50 ⊠ T
+    → Upto 100 p.0 × Upto 320 p.1
+      × (size (val p.0) ≼ part 42 ⊠ S ⊞ part 1060
+        → (size (val p.0 ⊟ parts σ r) ≼ (9 // 1) ⊠ part 53 ⊠ S ⊞ part 1040)
+          × (size ((2 // 1) ⊠ val p.1 ⊟ (lacks σ r ⊟ cond v.back ((2 // 1) ⊠ (parts σ r ⊠ T)) Q.𝟘))
+            ≼ (60 // 1) ⊠ part 53 ⊠ (S ⊠ T) ⊞ part 50 ⊠ size ((2 // 1) ⊠ val p.1) ⊞ part 1030 ⊠ T ⊞ part 1060))
