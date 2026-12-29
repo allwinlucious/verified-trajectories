@@ -12,6 +12,7 @@ use ramps::nat::{at_most, constant, decode, plus};
 
 use crate::input::{Control, Error, Input, Limits as Given};
 use crate::plan::INFINITY;
+use crate::raise::lift;
 use crate::reason::check;
 use crate::sample::Trajectory;
 
@@ -459,12 +460,6 @@ fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
     spare.ok_or(refusal(input, false))
 }
 
-// The same number under limits raised by 1024 words, as the planner raises them.
-#[total]
-fn lift(x: f64) -> f64 {
-    if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(1024)) } else { x }
-}
-
 // Units for a request without a jerk limit: `time`, and 1 / `space` for all lengths. Both are powers of 2.
 #[derive(Copy, Clone, Drop)]
 struct Units {
@@ -498,7 +493,7 @@ fn in_time(q: &Ramps) -> bool
     at_most(&plus(&ramps, &decode(q.t3.to_bits())), &constant(3500, 0))
 }
 
-// The answer under limits with a speed limit, and its duration in units of `by`. An answer under raised limits has the raised rate.
+// The answer under limits with a speed limit, and its duration in units of `by`. An answer under raised limits has the raised rate, as the planner raises it.
 fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32> {
     let mut tries = 0;
     let q = plain::plan_raised(start, target, limits, &mut tries)?;
@@ -509,7 +504,7 @@ fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits, by: U
         Ok(r) => q.time < r.time,
         Err(_) => false,
     };
-    let a = if raised { lift(limits.a_max) } else { limits.a_max };
+    let a = if raised { lift(1024, limits.a_max) } else { limits.a_max };
     Ok((ramped(input, &q, start.v, target.v, a, by), q.time))
 }
 

@@ -11,13 +11,17 @@ sampled.
 The same holds of the way back into the limits before a motion: words that a plan does not write are refused by every function,
 at every time, and so is a main part that is no motion at a time on the way back.
 
+A motion next to a jump of the least time has to end at its target by its own words, also where the limit that it is under was raised.
+
 It also checks the smallest moves without a jerk limit, relative to their own size. check_library.py allows 1e-6 and cannot see
 a motion that stands still.
 """
 import ctypes
 import math
+import random
 import struct
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
@@ -165,6 +169,26 @@ def small_move(d):
     return wrong
 
 
+def beside_ramp(rng, least, most):
+    """What is wrong with a plan next to the jump at a single ramp, under an acceleration limit from `least` to `most`: its words, in exact numbers, end
+    within the row "by position, no jerk limit" of the target. Whether the words have another rate than the limit given."""
+    a, size = rng.uniform(least, most), 10**rng.uniform(1, 6)
+    v0, vf = rng.uniform(0.1, 1)*size, rng.uniform(0.1, 1)*size
+    ramp = (Fraction(vf)**2 - Fraction(v0)**2) / (2*Fraction(a))
+    d = float(ramp*(1 + Fraction(10**rng.uniform(-14.2, -12.7))*(1 if vf < v0 else -1)))
+    raw = motion.plan((0, v0, 0), (d, vf, 0), 3*size, a, math.inf)._raw
+    if raw.row != 2:
+        return [f"row {raw.row}"], False
+    rate, t1, t2, t3 = (Fraction(struct.unpack("<d", struct.pack("<Q", raw.words[WORDS.index(name)]))[0]) for name in ("lim", "w0", "w1", "w2"))
+    pull = -rate if raw.flip else rate
+    peak = Fraction(v0) + pull*t1
+    end = peak - pull*t3
+    way = (Fraction(v0) + peak)*t1/2 + peak*t2 + (peak + end)*t3/2
+    row = Fraction(1, 2**49)*max(abs(Fraction(v0)), abs(Fraction(vf)), abs(peak))*(t1 + t2 + t3)
+    far = abs(way - Fraction(d))
+    return ([] if far <= row else [f"{v0, vf, d, a} ends {float(far/row)} times the row off the target"]), rate != Fraction(a)
+
+
 def check():
     failures = []
     checked = 0
@@ -240,6 +264,16 @@ def check():
     for size in (2.0**-74, 2.0**-100, 2.0**-190):
         for d in (size, -size):
             expect(f"a move of {d!r}", small_move(d))
+
+    # Next to a jump the answer may be under limits raised by a hair, but by none from 1e9 on.
+    rng = random.Random(5)
+    for least, most in ((1e-6, 1e8), (999999999.0, 999999999.9998), (999999999.9998, 999999999.9999998)):
+        raised = 0
+        for _ in range(1500):
+            wrong, other = beside_ramp(rng, least, most)
+            raised += other
+            expect("a plan next to a jump", wrong)
+        expect(f"plans next to a jump from {least} to {most}", [] if raised > 100 else [f"only {raised} are under raised limits"])
 
     for failure in failures:
         print(failure)
