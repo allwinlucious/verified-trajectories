@@ -81,9 +81,15 @@ fn held_below(p: f64, h: f64, by: f64, least: f64) -> (f64, f64) {
     if (h > 0.0) | !(low.abs() > by) { (p, h) } else { (low, max((p - low) * (p + low) / low, 0.0)) }
 }
 
+/// A peak without a hold that is as short as rounding, which leaves no room for a step.
+fn unheld(p: f64, h: f64, hair: f64) -> (f64, f64) {
+    if h <= hair { (0.5f64.mul_add(h, p), 0.0) } else { (p, h) }
+}
+
 /// The furthest motion of this time in twice the digits: `sum` is its time with both ramps in full.
 fn corrected(e: &Exact, q: &Row, sum: Pair, whole: f64, b: f64, f: f64) -> Row {
-    let mut r = kept(e, q, sum);
+    let ((p, h), (z, k)) = (unheld(q.p, q.h, 7e-15 * whole), unheld(q.z, q.k, 7e-15 * whole));
+    let mut r = kept(e, &Row { p, z, h, k, ..*q }, sum);
     let long = sum.high - (b - f);
     if (r.c <= 0.0) & (long < 0.05 * (r.p.abs() + r.z.abs())) {
         r = kept(e, &r, sum);
@@ -262,6 +268,16 @@ fn coasts(s: &Sums) -> bool {
     (s.a0 == 0.0) & (s.af == 0.0) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high * s.u.high > 0.0)
 }
 
+/// Whether the joint surely has no motion to its target in the time `span`, by more than rounding: also none to a speed that is allowed.
+#[inline(never)]
+pub fn never(s: &Sums, span: f64) -> bool {
+    let (may, _) = errors(s, 0.0, 0.0, 0.0, span, true);
+    [0.0, 0.9, -0.9].iter().all(|part| {
+        let near = moved(s, held(s, part * may), 0.0);
+        gentle(&whole(&near, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0
+    })
+}
+
 /// One of the joint's own motions that lands after `time`.
 fn own(s: &Sums, f: &Firsts, time: f64, span: f64) -> Option<Move> {
     for x in &f.all[..f.n] {
@@ -328,13 +344,7 @@ impl Comes for Near {
     }
 
     fn never(&self, time: f64) -> bool {
-        let s = &self.s;
-        let span = spanned(s, time);
-        let (may, _) = errors(s, 0.0, 0.0, 0.0, span, true);
-        !(time > 0.0) || [0.0, 0.9, -0.9].iter().all(|part| {
-            let near = moved(s, held(s, part * may), 0.0);
-            gentle(&whole(&near, span), around(s, span), s.cap, s.cap, s.speed.high).0.fit == 0
-        })
+        !(time > 0.0) || never(&self.s, spanned(&self.s, time))
     }
 
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
