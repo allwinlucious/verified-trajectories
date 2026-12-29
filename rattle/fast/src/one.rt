@@ -2,9 +2,10 @@
 
 //! One joint with a jerk limit.
 
-use pairs::once::smaller;
+use pairs::exact::Pair;
+use pairs::once::{size, smaller};
 
-use crate::level::{Row, Sums, view};
+use crate::level::{Row, Sums, View, view};
 use crate::near::{Found, fastest, list, right, span, summed, unbeaten};
 use crate::one_answer::{guess, length};
 use crate::one_check::{LASTS, Limits, State, accept, bounded, faults, onward, stretch, turned};
@@ -25,14 +26,48 @@ pub struct Plan {
     pub jerk: f64,
 }
 
-/// The plan of a motion that answers. The time that its row is made for may be a rounding above the longest one.
+/// The plan of these words in the reading `v`. The time that the row is made for may be a rounding above the longest one.
 #[inline(always)]
-fn done<level l>(s: &Sums, x: &Found, near: bool) -> Plan
+fn done<level l>(s: &Sums, v: &View, time: Pair, row: &Row, near: bool) -> Plan
     where l >= 1, logic l
-    requires { specs.Seen s.now x.now.v × specs.Within 300 x.now.time }
-    ensures done { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q x.now.v → specs.Follows-any o q x.now.v x.now.time x.now.row → specs.Done q x.now result }
+    requires { specs.Seen s.now v.now × specs.Within 300 time }
+    ensures done { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time row.now → specs.Done q v.now row.now result }
 {
-    Plan { down: x.v.down, back: x.v.back, row: x.row, time: smaller(span(s, &x.v, x.time) / s.jerk, 7000.0), near, jerk: s.jerk }
+    Plan { down: v.down, back: v.back, row: *row, time: smaller(span(s, v, time) / s.jerk, 7000.0), near, jerk: s.jerk }
+}
+
+/// The plan of a motion that the search found, if that answers.
+#[inline(always)]
+fn answer<level l>(s: &Sums, x: &Found, near: bool) -> Option<Plan>
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
+{
+    let v = view(s, x.v.down);
+    let row = turned(v.back != x.v.back, &x.row);
+    if !bounded(&row) {
+        return None;
+    }
+    let time = summed(&row);
+    if right(s, &v, time, &row) { Some(done(s, &v, time, &row, near)) } else { None }
+}
+
+/// From rest to rest the level 0 is the first and does not reach the target. Then nothing may be missed, and this is the fastest motion.
+#[inline(always)]
+fn resting<level l>(s: &Sums) -> Option<Plan>
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
+{
+    if !((s.u.high == 0.0) & (s.w.high == 0.0) & (s.a0 == 0.0) & (s.af == 0.0) & (s.d2.high != 0.0)) {
+        return None;
+    }
+    let (v, at) = onward(s, view(s, s.d2.high < 0.0), 0.0, false);
+    if at.why != 0 {
+        return None;
+    }
+    let x = fastest(s, v, &at)?;
+    if (size(x.time.high) <= 1e90) && faults(s, &v, x.time, &x.row, false) == 0 { Some(done(s, &v, x.time, &x.row, false)) } else { None }
 }
 
 /// The motion of one joint. `near::check` says yes to it.
@@ -43,22 +78,18 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     let s = accept(start, target, limits, false)?;
-    let still = (s.u.high == 0.0) & (s.w.high == 0.0) & (s.a0 == 0.0) & (s.af == 0.0) & (s.d2.high != 0.0);
-    let (v, at) = if still {
-        // From rest to rest the level 0 is the first and does not reach the target.
-        onward(&s, view(&s, s.d2.high < 0.0), 0.0, false)
-    } else {
-        stretch(&s, false)
-    };
+    if let Some(p) = resting(&s) {
+        return Ok(p);
+    }
+    let (v, at) = stretch(&s, false);
     if let Some(x) = fastest(&s, v, &at) {
-        // Between two states at rest nothing may be missed, and this is the fastest motion.
-        if (still && faults(&s, &x.v, x.time, &x.row, false) == 0) || right(&s, &x.v, x.time, &x.row) {
-            return Ok(done(&s, &x, at.near));
+        if let Some(p) = answer(&s, &x, at.near) {
+            return Ok(p);
         }
     }
     if let Some(x) = list(&s) {
-        if right(&s, &x.v, x.time, &x.row) {
-            return Ok(done(&s, &x, at.near));
+        if let Some(p) = answer(&s, &x, at.near) {
+            return Ok(p);
         }
     }
     let whole = length(&v, s.speed.high, &guess(&v, s.speed.high, &at)) - (v.b - v.f);

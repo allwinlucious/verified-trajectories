@@ -522,11 +522,12 @@ reached.
   duration, and where that acceleration is the one needed to cover the way, it falls as `1/t`.
 - `Listed`: from the start on, for fixed speeds and positions between two lines.
 
-They say less than `search` in one point. Their premise is that no motion to a corner takes less than `T`, wherever the
-corner lies among the ends of the motions of its duration; `search` asks this only of a corner at the furthest or the least
-position. A corner can be reached at every duration from some on, so these premises do not describe a finite list. A program
-has to show that none is reached before `T`. The requests are all that have a start as above, an end acceleration within its
-limit and `a_max`, `j_max` above 0; no range of the numbers is asked.
+Their list is that of `search`, and says more of which side a motion is on. A corner at `w2`, `d1` counts only as the
+end of the furthest motion of its duration to that speed, one at `w1`, `d2` only as the end of the nearest. Motion 3
+counts only where it ends with the speed `w1` or at `d1`, motion 4 only with `w2` or at `d2`, and both as the single
+ramp, at the shortest duration of all. The window counts only up to `T`, the time below which nothing of the list may
+lie. The requests are all that have a start as above, an end acceleration within its limit and `a_max`, `j_max` above 0;
+no range of the numbers is asked.
 
 ## 4. Where the least time jumps
 

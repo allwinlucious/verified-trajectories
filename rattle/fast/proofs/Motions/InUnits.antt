@@ -11,7 +11,7 @@ from Rattle.fast.crate.proofs.Motions.Peaks use Enough, ends_at, farthest_way, f
 from Rattle.fast.crate.proofs.Motions.Seat use above_or_below
 from Rattle.fast.specs.Clause use Ask
 from Rattle.fast.specs.Goals.Listed use
-    Able, Edges, Ends-in, Keeps, lines, Listed, Listed-from, Moves-between, Peak, Peak-moves, Shut, Steady, Takes-to, Target, Unlisted-from
+    Able, Edges, Ends-in, Furthest, Keeps, lines, Listed, Listed-from, Moves-between, Nearest, Peak, Peak-moves, Ramp-time, Shut, Steady, Takes-to, Target, Unlisted-from
 from Rattle.fast.specs.Lemmas.Levels use sized
 from Rattle.fast.specs.One use Sound
 from Rattle.position_jerk_general.specs.Contract use real
@@ -28,10 +28,10 @@ from Rattle.position_jerk_general.specs.Lemmas.Decide use negq
 from reals.Analysis.Continuous use Uniform-after
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use In, inv, max, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.CompleteField use abs, In, inv, max, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Field.FieldLaws use max-eq_left, max-eq_right, mul-inv, not-lt_of_≤, rat-pos, ≤_antisymm, ≤_of_<, ≤_of_not-lt, ≤_of_not-≤
 from reals.Field.Strict use inv-pos
-from reals.Solver.Order use abs_nonneg, max-≤, mul_cancel, ≤-max_left, ≤-max_right
+from reals.Solver.Order use abs_nonneg, max-≤, mul_cancel, neg-≤-abs, ≤-abs, ≤-max_left, ≤-max_right
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, leb, ◌//◌, ◌*◌ as ◌⊠◌
 from Prim.Native.Nat use ◌^◌
@@ -177,6 +177,28 @@ mod _ (q : Ask) (able : Able q) where
   timed : (t : ℝ) → i * (j * t) ≡ t
   timed t = to_≡ (lin (multiple t (of_≡ inverse)) (reify atom) unfold follows in tt)
 
+  timed' : (t : ℝ) → j * (i * t) ≡ t
+  timed' t = to_≡ (lin (multiple t (of_≡ inverse)) (reify atom) unfold follows in tt)
+
+  -- And a motion of the request as a scaled one.
+  into : (x w s : ℝ) → Takes-to q s x w → Motion (x * (j * j)) u b (w * j) f v a 𝟙 (j * s)
+  into x w s path =
+      subst (λ z. Motion (x * (j * j)) u b (w * j) f z a 𝟙 (j * s)) (ring (reify atom) (unfold alike in tt))
+        (rename _ _ _ _ _ _ _ _ _ _ (j * real q.v) a 𝟙 (j * s) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) refl
+          (ring (reify atom) (unfold alike in tt)) refl (scaled_in q j' i i' inverse x w s path))
+
+  -- A time that is the change of the acceleration is that of a single ramp.
+  single : (t : ℝ) → Enough u b f a t → (t ≡ f - b) ⊎ (t ≡ b - f) → Ramp-time q (i * t)
+  single t (e1, e2) how =
+      let up = ≤-abs ℝ_algebra (f - b) in
+      let down = neg-≤-abs ℝ_algebra (f - b) in
+      timed' t ∙ ≤_antisymm _ _
+        (elim how [
+          | inl e ↦ lin (of_≡ e & up) (reify atom) unfold follows in tt
+          | inr e ↦ lin (of_≡ e & down) (reify atom) unfold follows in tt
+        ])
+        (abs_le _ _ (lin e2 (reify atom) unfold follows in tt) (lin e1 (reify atom) unfold follows in tt))
+
   mod _ (M : Edges) (o T : ℝ) (unlisted : Unlisted-from q M o T) (x w s : ℝ) (window : Moves-between q M o s)
         (path : Takes-to q s x w) (inside : Ends-in M s x w) (early : s < T) where
 
@@ -220,9 +242,6 @@ mod _ (q : Ask) (able : Able q) where
           let (t1, t2, t3, t4, facts) = window in
           let kj = known_rat q.j in
           let kjj = known_mul _ _ kj kj in
-          let moved = subst (λ z. Motion (x * (j * j)) u b (w * j) f z a 𝟙 (j * s)) (ring (reify atom) (unfold alike in tt))
-                (rename _ _ _ _ _ _ _ _ _ _ (j * real q.v) a 𝟙 (j * s) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) refl
-                  (ring (reify atom) (unfold alike in tt)) refl (scaled_in q j' i i' inverse x w s path)) in
           let at : (F : ℝ → ℝ) → F (i * (j * s)) ≡ F s = λ F. ap F (timed s) in
           let enough_at : (t : ℝ) → In O (j * s) t → Enough u b f a t = λ t k. (≤_trans _ _ _ enough.0 k.0, ≤_trans _ _ _ enough.1 k.0) in
           record {
@@ -232,15 +251,17 @@ mod _ (q : Ask) (able : Able q) where
               calm = λ t k y h h'. let (k1, k2, _, _) = facts (i * t) (during t k) in between _ _ k1 k2 y h h';
               speeds = λ t k. lin ((facts (i * t) (during t k)).2 ✕ j') (reify atom) unfold follows in tt;
               places = λ t k. lin ((facts (i * t) (during t k)).3 ✕ j' ✕ j') (reify atom) unfold follows in tt;
-              path = moved;
+              path = into x w s path;
               in_speeds = (lin (slow ✕ j' & multiple j (of_≡ (at M.slow))) (reify atom) unfold follows in tt,
                            lin (fast ✕ j' & multiple j (of_≡ (at M.fast))) (reify atom) unfold follows in tt);
               in_places = (lin (near ✕ j' ✕ j' & multiple (j * j) (of_≡ (at M.near))) (reify atom) unfold follows in tt,
                            lin (far ✕ j' ✕ j' & multiple (j * j) (of_≡ (at M.far))) (reify atom) unfold follows in tt);
               first = enough; later = os;
-              corner = λ t k m. no_later t k.1 (unlisted.0 (i * t) (during t k).0 (cornered M.near M.fast t m));
-              corner' = λ t k m. no_later t k.1 (unlisted.1 (i * t) (during t k).0 (cornered M.far M.slow t m));
-              up = λ t k h1 h2 h3 h4.
+              corner = λ t k m most. no_later t k.1 (unlisted.0 (i * t) (during t k).0 (cornered M.near M.fast t m)
+                (λ x' m'. lin (scaled2 _ _ (most _ (at_time _ _ t m')) & of_≡ (back2 (M.near (i * t)))) (reify atom) unfold follows in tt));
+              corner' = λ t k m least. no_later t k.1 (unlisted.1 (i * t) (during t k).0 (cornered M.far M.slow t m)
+                (λ x' m'. lin (scaled2' _ _ (least _ (at_time _ _ t m')) & of_≡ (back2 (M.far (i * t)))) (reify atom) unfold follows in tt));
+              up = λ t k h1 h2 h3 h4 comes.
                 let e = enough_at t k in
                 let speed = fastest u b f a t in
                 let way = farthest_way u b f a t in
@@ -248,8 +269,13 @@ mod _ (q : Ask) (able : Able q) where
                   (from_b u b f a limits.1 limits.3 t e, from_f u b f a limits.1 limits.3 t e, under_limit u b f a t, hold0 u b f a limits.1 limits.3 t e,
                     held u b f a limits.1 limits.3 t e, to_≡ (lin (multiple t (of_≡ inverse) & of_≡ (lasts u b f a limits.1 limits.3 t e)) (reify atom) unfold follows in tt),
                     unscaled speed ∙ sym (ends_at u b f a limits.1 limits.3 t e), unscaled' way)
-                  (scaled _ _ h1, scaled' _ _ h2, scaled2 _ _ h3, scaled2' _ _ h4));
-              down = λ t k h1 h2 h3 h4.
+                  (scaled _ _ h1, scaled' _ _ h2, scaled2 _ _ h3, scaled2' _ _ h4)
+                  (elim comes [
+                    | inl how ↦ inl (single t e how)
+                    | inr (inl is) ↦ inr (inl (ap (λ z. z * i) is ∙ back1 _))
+                    | inr (inr is) ↦ inr (inr (ap (λ z. z * (i * i)) is ∙ back2 _))
+                  ]));
+              down = λ t k h1 h2 h3 h4 comes.
                 let e = enough_at t k in
                 let speed = fastest (neg u) (neg b) (neg f) a t in
                 let way = farthest_way (neg u) (neg b) (neg f) a t in
@@ -263,9 +289,21 @@ mod _ (q : Ask) (able : Able q) where
                     to_≡ (lin (of_≡ (unscaled (neg speed)) & of_≡ (ends_at (neg u) (neg b) (neg f) a nb nf t e')) (reify atom) unfold follows in tt),
                     to_≡ (lin (of_≡ (unscaled' (neg way))) (reify atom) unfold follows in tt))
                   (scaled _ _ (lin h2 (reify atom) unfold follows in tt), scaled' _ _ (lin h1 (reify atom) unfold follows in tt),
-                    scaled2 _ (neg way) (lin h4 (reify atom) unfold follows in tt), scaled2' _ (neg way) (lin h3 (reify atom) unfold follows in tt)));
+                    scaled2 _ (neg way) (lin h4 (reify atom) unfold follows in tt), scaled2' _ (neg way) (lin h3 (reify atom) unfold follows in tt))
+                  (elim comes [
+                    | inl (inl is) ↦ inl (single t e (inr (to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt))))
+                    | inl (inr is) ↦ inl (single t e (inl (to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt))))
+                    | inr (inl is) ↦ inr (inl (to_≡ (lin (multiple i (of_≡ is) & of_≡ (back1 (M.fast (i * t)))) (reify atom) unfold follows in tt)))
+                    | inr (inr is) ↦ inr (inr (to_≡ (lin (multiple (i * i) (of_≡ is) & of_≡ (back2 (M.far (i * t)))) (reify atom) unfold follows in tt)))
+                  ]));
           }
         where
+          back1 : (z : ℝ) → z * j * i ≡ z
+          back1 z = to_≡ (lin (multiple z (of_≡ inverse)) (reify atom) unfold follows in tt)
+          back2 : (z : ℝ) → z * (j * j) * (i * i) ≡ z
+          back2 z = to_≡ (lin (multiple (z * (𝟙 + j * i)) (of_≡ inverse)) (reify atom) unfold follows in tt)
+          at_time : (x w t : ℝ) → Takes-to q (i * t) x w → Motion (x * (j * j)) u b (w * j) f v a 𝟙 t
+          at_time x w t m = subst (λ r. Motion (x * (j * j)) u b (w * j) f v a 𝟙 r) (timed' t) (into x w (i * t) m)
           cornered : (F G : ℝ → ℝ) (t : ℝ) → Motion (place_by F t) u b (speed_by G t) f v a 𝟙 t → Takes-to q (i * t) (F (i * t)) (G (i * t))
           cornered F G t m =
               rename _ _ _ _ _ _ _ _ _ _ _ _ _ (i * t) (to_≡ (lin (multiple (F (i * t) * (𝟙 + j * i)) (of_≡ inverse)) (reify atom) unfold follows in tt)) refl refl
@@ -311,7 +349,7 @@ mod _ (q : Ask) (able : Able q) where
 
 pub listed_from : Listed-from
 listed_from q M o T able window shut unlisted x w s os path inside =
-    ≤_of_not-lt _ _ (λ early. contradiction q able M o T unlisted x w s (window s os) path inside early os shut)
+    ≤_of_not-lt _ _ (λ early. contradiction q able M o T unlisted x w s (window s os early) path inside early os shut)
 
 -- A speed as `Target` has it.
 pub keeps : (q : Ask) (y : ℚ) → Target q y → Keeps q (real y)
