@@ -2,41 +2,46 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Pace ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌^◌
+from Prim.Native.Nat use suc, zero, ◌^◌
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use binary64, canonicalize, rounded, Float, fin, inf, nan, of_bits, sub
 from RattleFloats.Proofs.Bounds use finite_between
 from RattleFloats.Proofs.ErrorFree use canonicalize_finite
-from RattleFloats.Proofs.FloatOps use abs_val, le_iff, lt_iff
+from RattleFloats.Proofs.FloatOps use abs_val, eq_iff, le_iff, lt_iff
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
 from RattleSep.Proofs.Floats use rounded_same
 from RattleSep.Proofs.Ieee.Class use finite_no_nan, NotNan
 from RattleSep.Proofs.Ieee.Nan use sub_finite
+from RattleIeee.Bits use of_fields
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.group_motion.crate.needs use
     group-even-rounded-requires-clause-positive-goal, group-floor-quotient-requires-clause-low-goal, group-passed-after-requires-goal, group-proper-returns-goal,
-    group-proper-returns-clause-back-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
+    group-proper-returns-clause-back-goal, group-chosen-returns-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
     line-way-returns-goal, quick-waiting-two_sum-requires-goal, quick-waiting-plus-requires-goal
 from Rattle.group_motion.specs use is-placed, placed, Coasts, inert, level, ramps, Sound, Taken
-from Rattle.group_motion.specs.Pace use Proper
+from Rattle.group_motion.specs.Pace use Allows, last, lasting, Proper, Up
+from Rattle.fast.specs.Paced use ended, First-from
 from Rattle.motion.specs use frozen, frozen-at, Finite, infinity, served, special, usual, value, zero?
 from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit, word-is
 from Rattle.motion.specs.Reason use HoldsEven, Placed
 from Rattle.motion.specs.Sides use HoldsSided, sided
+from Rattle.group_motion.types use Cycles
 from Rattle.motion.types use input-Control, input-Input, reason-Rule, AccelerationLimit, Position, SpeedLimit, Velocity
 from Rattle.motion.specs.Replan use Pace as Cycle
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is, finite-word
-from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-nonneg, mag-pos, value-to_bits
+from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-nonneg, mag-pos, value-of_bits, value-to_bits, strict
 from Rattle.pairs.specs use part, power
-from RattleGenerated.Prelude use cond, eqb, not, ℕ, ◌&&◌, ◌≢◌, Bool, false, true, inl, inr, ◌≡◌, ◌≤◌ as ◌≤ₙ◌
-from reals.Rational.Rat use ℚ, abs as size, computes, nat, neg, 𝟘, ◌//◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use cond, eqb, leb, ◌%◌, ◌/◌, ◌+◌, ◌-◌ as ◌∸◌, ◌⊎◌, not, ℕ, ◌&&◌, ◌≢◌, Bool, false, true, inl, inr, ◌≡◌, ◌≤◌ as ◌≤ₙ◌
+from reals.Rational.Rat use ℚ, abs as size, computes, nat, neg, 𝟘, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
 from std.Bool use false≢true
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 zero-is : 0 // (2 ^ 0) ≡ 𝟘
 zero-is = refl
@@ -334,3 +339,86 @@ line-way-returns k = elim k.after-if-placed.branch [
         | inr (inr v) ↦ no-third (placed k.args.input.now) (is_finite k.args.input.now.target.p) (is_finite k.args.input.now.current.p) _ (sym v.is_finite-then-is_finite.ensures.value ∙ v.if-is_finite-then-is_finite.is)
       ])
   ]
+
+-- ---- The cycles that end in a step
+
+odd-number : (q k : ℕ) → IsFinite (F.odd 53 false q k 1074)
+odd-number zero k = tt
+odd-number (suc q) k = tt
+
+low-field : (e t : ℕ) → eqb e 2047 ≡ false → IsFinite (of_fields binary64 false e t)
+low-field zero t low = odd-number t 0
+low-field (suc e) t low =
+    let is : of_fields binary64 false (suc e) t ≡ F.odd 53 false (2 ^ 52 + t) e 1074 = rw low refl in
+    subst IsFinite (sym is) (odd-number (2 ^ 52 + t) e)
+
+-- The words up to that of 7000 s are numbers.
+word-number : (n : ℕ) → n ≤ₙ last → IsFinite (of_bits binary64 n) × (val (of_bits binary64 n) ≡ value n)
+word-number n h =
+    let less : leb (2 ^ 63) n ≡ false = grind_qf in
+    let field : eqb ((n % (2 ^ 63)) / (2 ^ 52)) 2047 ≡ false = grind_qf in
+    let N : IsFinite (of_bits binary64 n) = rw less (low-field ((n % (2 ^ 63)) / (2 ^ 52)) (n % (2 ^ 52)) field) in
+    (N, value-of_bits n (omega h) N)
+
+one-less : (n : ℕ) → suc n ∸ 1 ≡ n
+one-less n = omega
+
+pub up-of : (x : ℚ) (t : Float) → First-from x t → to_bits t ≤ₙ last → Up x (to_bits t)
+up-of x t (T_, low, least) short = (short, lin (value-to_bits t T_.0 T_.1 & low) (reify atom) unfold follows in tt, before (to_bits t) refl)
+  where
+    before : (n : ℕ) → to_bits t ≡ n → (to_bits t ≡ 0) ⊎ (x ≤ value (to_bits t ∸ 1) → ⊥)
+    before zero e = inl e
+    before (suc n) e = inr (λ back.
+        let small : suc n ≤ₙ last = subst (λ m. m ≤ₙ last) e short in
+        let (N, is) = word-number n (omega small) in
+        let back' : x ≤ value n = subst (λ m. x ≤ value m) (ap (λ m. m ∸ 1) e ∙ one-less n) back in
+        let after = least (of_bits binary64 n) (N, of_bits-fits binary64 n) (lin (is & back') (reify atom) unfold follows in tt) in
+        strict n (suc n) (omega small) (omega small) (lin (after & is & value-to_bits t T_.0 T_.1 & ap value e) (reify atom) unfold follows in tt))
+
+short-finite : (n : ℕ) → n ≤ₙ last → Finite n
+short-finite n h = omega (h)
+
+pub group-chosen-returns {𝓁} : group-chosen-returns-goal {𝓁}
+group-chosen-returns k n is = elim k.match-pace.branch [
+    | inl w ↦ subst (λ p. Allows p n (to_bits k.args.t)) (sym w.in-Fastest.is) (sym (some-injective _ _ (sym w.value-is ∙ is)))
+    | inr (inl w) ↦ elim w.if-m-t.branch [
+        | inl y ↦
+          let m = w.in-AtLeast.field-0 in
+          let (m-finite, _) = subst Proper w.in-AtLeast.is k.requires.0 in
+          let M = finite-is m w.ranges-m.m.0 m-finite in
+          subst (λ p. Allows p n (to_bits k.args.t)) (sym w.in-AtLeast.is)
+            (sym (some-injective _ _ (sym y.value-is ∙ sym w.value-is ∙ is)),
+             lin (below m k.args.t M T_ y.if-m-t.is & value-to_bits m M w.ranges-m.m.0 & value-to_bits k.args.t T_ k.ranges.t.0) (reify atom) unfold follows in tt)
+        | inr y ↦ absurd (none-ne-some _ (sym y.value-is ∙ sym w.value-is ∙ is))
+      ]
+    | inr (inr w) ↦ elim w.match-passed.branch [
+        | inl y ↦ elim y.after-if-m-t.branch [
+            | inl z ↦
+              let c = w.in-Cycles.field-0.0 in
+              let m = w.in-Cycles.field-0.1 in
+              let j = w.cast-k.result in
+              let f = y.in-Some.field-0 in
+              let c-finite = (subst Proper w.in-Cycles.is k.requires.0).1.0 in
+              let C = finite-is c w.ranges-c.c.0 c-finite in
+              let first : First-from (ended j c) f = w.passed.ensures.value f y.in-Some.is in
+              let same : val f ≡ val k.args.t = (eq_iff f k.args.t first.0.0 T_).0 (is-true z.if-first-t.is) in
+              let c-is = value-to_bits c C w.ranges-c.c.0 in
+              let length-is : lasting j (to_bits c) ≡ ended j c = ap (λ v. (j // 1) * v) c-is in
+              let end : Up (lasting j (to_bits c)) (to_bits k.args.t) =
+                subst (λ x. Up x (to_bits k.args.t)) (sym length-is)
+                  (up-of (ended j c) k.args.t
+                    ((T_, k.ranges.t.0), lin (first.1 & same) (reify atom) unfold follows in tt, λ y Y h. lin (first.2 y Y h & same) (reify atom) unfold follows in tt) k.requires.1) in
+              let more : value (to_bits m) ≤ lasting j (to_bits c) =
+                subst₂ (λ x y. x ≤ y) (z.decode-then-first-t.ensures.value ∙ ap value z.to_bits-then-first-t.ensures.value)
+                  (w.times-end.ensures.value ∙ ap₂ (λ x y. x * y) w.constant.ensures.value (w.decode.ensures.value ∙ ap value w.to_bits.ensures.value))
+                  (z.at_most.ensures.value z.if-at_most.is) in
+              let is-n : j ≡ n = some-injective _ _ (sym z.value-is ∙ sym y.value-is ∙ sym w.value-is ∙ is) in
+              subst (λ p. Allows p n (to_bits k.args.t)) (sym w.in-Cycles.is) (subst (λ n. Allows (Cycles (c, m)) n (to_bits k.args.t)) is-n (more, end))
+            | inr z ↦ absurd (none-ne-some _ (sym z.value-is ∙ sym y.value-is ∙ sym w.value-is ∙ is))
+          ]
+        | inr y ↦ absurd (none-ne-some _ (sym y.value-is ∙ sym w.value-is ∙ is))
+      ]
+  ]
+  where
+    T_ : IsFinite k.args.t
+    T_ = finite-is k.args.t k.ranges.t.0 (short-finite _ k.requires.1)
