@@ -153,7 +153,36 @@ fn going<level l>(s: &Sums, down: bool) -> Going
     Going { bow: Bow { gain, ..o }, start, far, change }
 }
 
-/// What `near::look` tells, but the speed is counted from that at the start: so every term is as small as the motion.
+/// How steeply the speed changes at most in the time t.
+#[inline(always)]
+fn steepest(o: &Bow, t: f64) -> f64
+    requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures steep { specs.Steep o.now (specs.val t) result }
+{
+    total(size(o.b), smaller(product(1.5, t), product(3.0, o.cap)))
+}
+
+/// More than the rounding of the speed, which is counted from that at the start: so every term is as small as the motion.
+#[inline(always)]
+fn hair(x: &Going, t: f64, steep: f64) -> f64
+    requires { specs.Going-sized x.now × specs.Moment t × specs.Steep x.now.bow (specs.val t) steep }
+    ensures hair { specs.Hair-of x.now (specs.val t) result }
+{
+    let o = &x.bow;
+    total(total(product(3.552713678800501e-15, total(size(x.change), product(t, steep))), product(2e-30, total(size(o.u), size(o.w)))), 1e-190)
+}
+
+/// The same for the place: `left` is what the speed at the start leaves of the way.
+#[inline(always)]
+fn mist(o: &Bow, t: f64, square: f64, steep: f64, left: f64) -> f64
+    requires { specs.Bow-sized o.now × specs.Moment t × specs.Squared t square × specs.Steep o.now (specs.val t) steep × specs.Upto 272 left }
+    ensures mist { specs.Mist-of o.now (specs.val t) left result }
+{
+    let run = product(product(2.0, o.u), t);
+    total(total(product(5.329070518200751e-15, total(size(left), product(square, steep))), product(5e-29, total(size(o.way), size(run)))), 1e-190)
+}
+
+/// What `near::look` tells, with errors that are as small as the motion.
 fn look<level l>(x: &Going, t: f64) -> Look
     where l >= 1, logic l
     requires { specs.Going-sized x.now × specs.Moment t }
@@ -163,15 +192,14 @@ fn look<level l>(x: &Going, t: f64) -> Look
     let o = &x.bow;
     let a = arc(o, t);
     let square = product(t, t);
-    let fast = difference(total(product(o.b, t), difference(product(a.first, difference(t, product(0.5, a.first))), product(0.5, product(a.last, a.last)))), x.change);
-    let run = product(product(2.0, o.u), t);
+    let rise = difference(product(a.first, difference(t, product(0.5, a.first))), product(0.5, product(a.last, a.last)));
+    let fast = difference(total(product(o.b, t), rise), x.change);
     let left = subtract(times(scale(x.start, 2.0), t), x.far).high;
     let past = total(left, bend(o, t, square, &a));
     let pace = total(product(2.0, total(o.w, fast)), product(a.last, a.last));
-    let steep = total(size(o.b), smaller(product(1.5, t), product(3.0, o.cap)));
-    let hair = total(total(product(3.552713678800501e-15, total(size(x.change), product(t, steep))), product(2e-30, total(size(o.u), size(o.w)))), 1e-190);
-    let mist = total(total(product(5.329070518200751e-15, total(size(left), product(square, steep))), product(5e-29, total(size(o.way), size(run)))), 1e-190);
-    Look { fast, past, pace, hair, mist, haze: product(4.0, total(hair, product(3.552713678800501e-15, size(o.w)))) }
+    let steep = steepest(o, t);
+    let hair = hair(x, t, steep);
+    Look { fast, past, pace, hair, mist: mist(o, t, square, steep, left), haze: product(4.0, total(hair, product(3.552713678800501e-15, size(o.w)))) }
 }
 
 /// Whether none of these motions that is shorter than `time`, and no shorter than `since`, ends within `may` of the target's speed and, for each
