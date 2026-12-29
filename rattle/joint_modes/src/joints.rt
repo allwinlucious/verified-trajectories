@@ -273,6 +273,41 @@ pub fn each_alone<level l>(joints: &[Joint]) -> Result<Vec<Motion>, Fault>
     Ok(out)
 }
 
+// Whether the joint is in the group, and no limit that it lacks can make its own motion `LimitRange`.
+#[total]
+fn led(joint: &Joint) -> bool
+    ensures { result ≡ specs.led joint.now }
+{
+    let l = &joint.input.limits;
+    grouped(joint) && l.v_max.to_bits() != INFINITY && l.a_max.to_bits() != INFINITY
+}
+
+const STILL: Motion = Motion::Own(Trajectory {
+    row: 4, flip: 0, p0: 0, v0: 0, a0: 0, pf: 0, vf: 0, af: 0, j: ONE, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+});
+
+// Every joint by itself, but for those of the group whose own motion no answer needs: they stand still here.
+#[total]
+fn rest_alone<level l>(joints: &[Joint]) -> Option<Vec<Motion>>
+    where l >= 1, logic l
+    ensures { (own : _) → result ≡ Some own → specs.Apart joints.now own }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    while i < joints.len() {
+        if led(&joints[i]) {
+            out.push(STILL);
+        } else {
+            match alone(&joints[i]) {
+                Ok(trajectory) => out.push(Motion::Own(trajectory)),
+                Err(_) => return None,
+            }
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
 /// The answers in the order of the joints: the group's from `moved`, the others from `own`.
 #[total]
 pub fn deal(joints: &[Joint], own: &[Motion], moved: &[Motion]) -> Vec<Motion>
@@ -431,7 +466,7 @@ pub fn no_group(free: bool, e: line::Error) -> Error
 #[total]
 fn moving<level l>(joints: &[Joint], own: &[Motion], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
-    requires { specs.Alones joints.now own.now }
+    requires { specs.Apart joints.now own.now }
     ensures { specs.Moving joints.now own.now pace result }
 {
     match arrange(&crowd(joints), pace) {
@@ -453,7 +488,7 @@ fn moving<level l>(joints: &[Joint], own: &[Motion], pace: Pace) -> Result<Plan,
 #[total]
 fn from_rest<level l>(joints: &[Joint], own: &[Motion], line: bool) -> Result<Plan, Fault>
     where l >= 1, logic l
-    requires { specs.Alones joints.now own.now }
+    requires { specs.Apart joints.now own.now }
     requires fit { specs.together line joints.now ≡ true }
     ensures { specs.Resting joints.now own.now line result }
 {
@@ -474,7 +509,26 @@ pub fn free(pace: Pace) -> bool
     }
 }
 
-/// The motions, without a look at what the joints do after their own ends.
+// The answer for the group, and the motions of the others beside it.
+#[total]
+fn gathered<level l>(joints: &[Joint], own: &[Motion], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    requires { specs.Apart joints.now own.now }
+    requires some { specs.lonely joints.now pace ≡ false }
+    ensures { specs.Gathered joints.now own.now pace result }
+{
+    if free(pace) {
+        if all_fit(joints, true) {
+            return from_rest(joints, own, true);
+        }
+        if all_fit(joints, false) {
+            return from_rest(joints, own, false);
+        }
+    }
+    moving(joints, own, pace)
+}
+
+/// The motions, without a look at what the joints do after their own ends. A joint that has none by itself is named before the group.
 #[total]
 pub fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
@@ -483,23 +537,32 @@ pub fn motions<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
     if joints.len() == 0 {
         return Err(Fault { error: Error::InvalidInput, joint: None });
     }
-    let own = match each_alone(joints) {
-        Ok(own) => own,
-        Err(fault) => return Err(fault),
-    };
-    let count = members(joints).len();
+    let mut count = 0;
+    let mut i = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) {
+            count += 1;
+        }
+        i += 1;
+    }
     if count == 0 || (free(pace) && count == 1) {
-        return Ok(Plan { cycles: 0, motions: own });
+        return match each_alone(joints) {
+            Ok(own) => Ok(Plan { cycles: 0, motions: own }),
+            Err(fault) => Err(fault),
+        };
     }
-    if free(pace) {
-        if all_fit(joints, true) {
-            return from_rest(joints, &own, true);
-        }
-        if all_fit(joints, false) {
-            return from_rest(joints, &own, false);
-        }
+    let refused = match rest_alone(joints) {
+        Some(own) => match gathered(joints, &own, pace) {
+            Ok(plan) => return Ok(plan),
+            Err(fault) => Some(fault),
+        },
+        None => None,
+    };
+    match (each_alone(joints), refused) {
+        (Err(fault), _) => Err(fault),
+        (Ok(_), Some(fault)) => Err(fault),
+        (Ok(own), None) => gathered(joints, &own, pace),
     }
-    moving(joints, &own, pace)
 }
 
 /// One motion for each joint, in order, all from the same instant on. `pace` is about the joints that arrive together.

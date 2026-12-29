@@ -246,6 +246,18 @@ Alones (j ∷ js) [] = Lift ⊥
 Alones (j ∷ js) (Own tr ∷ ms) = Alone j (Ok tr) × Alones js ms
 Alones (j ∷ js) (Shared m ∷ ms) = Lift ⊥
 
+-- The joint is in the group and has a limit for the speed and one for the acceleration.
+abbrev pub led : joints-Joint → Bool
+led j = grouped j && (not (eqb (to_bits j.input.limits.v_max) infinity) && not (eqb (to_bits j.input.limits.a_max) infinity))
+
+-- The same for every joint that is not `led`. The answer for the group takes the place of the others.
+abbrev pub Apart : List joints-Joint → List motion-Motion → Type 1
+Apart [] [] = Lift ⊤
+Apart [] (m ∷ ms) = Lift ⊥
+Apart (j ∷ js) [] = Lift ⊥
+Apart (j ∷ js) (Own tr ∷ ms) = (led j ≡ false → Alone j (Ok tr)) × Apart js ms
+Apart (j ∷ js) (Shared m ∷ ms) = Lift ⊥
+
 -- Every joint before n has one.
 abbrev pub Alone-before : List joints-Joint → ℕ → Type 1
 Alone-before js n = (i : ℕ) (x : joints-Joint) → i < n → get_elem? js i ≡ Some x → (tr : sample-Trajectory) × Alone x (Ok tr)
@@ -311,7 +323,7 @@ Travelled js own pace p =
 abbrev pub Motions : List joints-Joint → group-Pace → joints-Plan → Type 1
 Motions js pace p =
     ◌⊎◌ {1, 1} (Lonely js pace p)
-      ((own : List motion-Motion) × Alones js own × (lonely js pace ≡ false)
+      ((own : List motion-Motion) × Apart js own × (lonely js pace ≡ false)
        × ◌⊎◌ {1, 1} ((free pace ≡ true) × ((line : Bool) × (together line js ≡ true) × Rested js own line p))
            ((rests js pace ≡ false) × Travelled js own pace p))
 
@@ -346,6 +358,11 @@ Moving js own pace (Err f) = (e : line-Error) × (f.error ≡ no-group (boundles
 abbrev pub Resting : List joints-Joint → List motion-Motion → Bool → Result joints-Plan joints-Fault → Type 1
 Resting js own line (Ok p) = Rested js own line p
 Resting js own line (Err f) = (e : input-Error) × (f.error ≡ passed-on e) × (f.joint ≡ None) × PlannedAxes (members js) line (Err e)
+
+abbrev pub Gathered : List joints-Joint → List motion-Motion → group-Pace → Result joints-Plan joints-Fault → Type 1
+Gathered js own pace r =
+    ◌⊎◌ {1, 1} ((free pace ≡ true) × ((line : Bool) × (together line js ≡ true) × Resting js own line r))
+        ((rests js pace ≡ false) × Moving js own pace r)
 
 -- The group is refused although every joint has a motion of its own. So there is a group, and the function that refuses it is the
 -- one that answers for it.
