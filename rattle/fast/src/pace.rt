@@ -1,0 +1,187 @@
+#![dialect(Rust)]
+
+//! When a group may arrive: not before a least time, after whole cycles, and each joint after its own wait. All of it exactly: a number is guessed,
+//! and then compared.
+
+use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::pair::{above, below};
+
+use crate::plain_joint::not_less;
+
+/// When the joints may arrive: not before `least`, and after a whole number of cycles if `cycle` is not 0.
+#[derive(Copy, Clone, Drop)]
+pub struct Pace {
+    pub least: f64,
+    pub cycle: f64,
+}
+
+pub const SOON: Pace = Pace { least: 0.0, cycle: 0.0 };
+
+/// Below this a number has no neighbours to compare with.
+const LEAST: f64 = 1e-200;
+
+/// The number after x, which is above 0.
+#[inline(always)]
+#[total]
+pub fn next(x: f64) -> f64
+    ensures follows { specs.Ordinary x → specs.Following x result }
+{
+    f64::from_bits(x.to_bits().wrapping_add(1))
+}
+
+/// Whether x is such a number, and no long time.
+#[inline(always)]
+#[total]
+pub fn some(x: f64) -> bool
+    ensures ordinary { result ≡ true → specs.Ordinary x × specs.Not-long x }
+{
+    (x >= LEAST) & (x < 20000.0)
+}
+
+/// k cycles, exactly.
+#[inline(always)]
+#[total]
+fn over(k: u64, cycle: f64) -> Pair
+    requires { specs.Cycles k cycle }
+    ensures over { specs.Exactly-is result (specs.ended k cycle) }
+{
+    two_prod(k as f64, cycle)
+}
+
+/// The first number that is not before the end of k cycles.
+#[inline(always)]
+#[total]
+fn after(k: u64, cycle: f64) -> f64
+    requires { specs.Cycles k cycle }
+    ensures after { specs.First-from (specs.ended k cycle) result }
+{
+    if k == 0 {
+        return 0.0;
+    }
+    let x = over(k, cycle);
+    if above(x, x.high) { next(x.high) } else { x.high }
+}
+
+/// Whether k cycles are over before the least time, or let the group arrive before `time`.
+#[inline(always)]
+#[total]
+fn early(pace: &Pace, k: u64, time: f64) -> bool
+    requires { specs.Cycles k pace.now.cycle × specs.IsFinite pace.now.least × specs.IsFinite time }
+    ensures early { result ≡ true → specs.Too-soon pace.now k time }
+    ensures not { result ≡ false → specs.Too-soon pace.now k time → ⊥ }
+{
+    below(over(k, pace.cycle), pace.least) || (after(k, pace.cycle) < time)
+}
+
+impl Pace {
+    /// Whether these are settings that a group can keep to.
+    #[total]
+    pub fn fair(&self) -> bool
+        ensures fair { result ≡ true → specs.Fair-pace self.now }
+    {
+        (self.least >= 0.0) & (self.least < f64::INFINITY) & (self.cycle >= 0.0) & (self.cycle < f64::INFINITY)
+            & ((self.cycle == 0.0) | (self.cycle >= 1e-12))
+    }
+
+    /// The first time from `time` on at which the joints may arrive, and its cycles; infinity if that is past 7000 s.
+    pub fn from(&self, time: f64) -> (f64, f64)
+        ensures first { specs.First-on self.now time result.0 result.1 }
+    {
+        let never = (f64::INFINITY, 0.0);
+        let time = if time >= self.least { time } else { self.least };
+        if !self.fair() || !(time <= 7000.0) {
+            return never;
+        }
+        if self.cycle == 0.0 {
+            return (time, 0.0);
+        }
+        if self.cycle > 7000.0 {
+            return if time == 0.0 { (0.0, 0.0) } else { never };
+        }
+        // Off by less than 2.
+        let some = (time / self.cycle) as u64;
+        if some > 9007199254740000 {
+            return never;
+        }
+        let mut k = if some < 2 { 0 } else { some - 2 };
+        let mut i: u64 = 0;
+        while i < 5 {
+            if early(self, k, time) {
+                k += 1;
+            }
+            i += 1;
+        }
+        let end = after(k, self.cycle);
+        if !(end <= 7000.0) || early(self, k, time) || ((k > 0) && !early(self, k - 1, time)) {
+            return never;
+        }
+        (end, k as f64)
+    }
+}
+
+/// Whether this is a wait that leaves something of 7000 s.
+#[inline(always)]
+#[total]
+fn waited(wait: Pair) -> bool
+    ensures sized { result ≡ true → specs.Waited wait }
+{
+    (wait.high >= 0.0) & (wait.high <= 7000.0) & (wait.low >= -1.0) & (wait.low <= 1.0)
+}
+
+/// The least number that is not before `time` past `wait`, or 0 where that cannot be told.
+#[inline(always)]
+pub fn ends(time: f64, wait: Pair) -> f64
+    ensures ends { specs.No-later (specs.after-wait time wait) result }
+{
+    if (wait.high == 0.0) & (wait.low == 0.0) & (time >= 0.0) & (time <= 7000.0) {
+        return time;
+    }
+    if !waited(wait) || !((time >= 0.0) & (time <= 7000.0)) {
+        return 0.0;
+    }
+    let to = two_sum(time, wait.low);
+    // The number before the one that is asked for, from a little below.
+    let mut x = f64::from_bits((to.high + wait.high).to_bits().wrapping_sub(2));
+    let mut i = 0;
+    while i < 3 {
+        let y = next(x);
+        if some(y) && !not_less(two_sum(y, -wait.high), to) {
+            x = y;
+        }
+        i += 1;
+    }
+    if some(x) && !not_less(two_sum(x, -wait.high), to) { next(x) } else { 0.0 }
+}
+
+/// The largest number that is not past `time` less `wait`; None if that is below 0 or cannot be told.
+#[inline(always)]
+pub fn lasts(time: f64, wait: Pair) -> Option<f64>
+    ensures lasts { (r : _) → result ≡ Some r → specs.Last-until (specs.less-wait time wait) r }
+{
+    if !waited(wait) || !((time >= 0.0) & (time <= 7000.0)) {
+        return None;
+    }
+    if (wait.high == 0.0) & (wait.low == 0.0) {
+        return Some(time);
+    }
+    let left = two_sum(time, -wait.high);
+    let guess = left.high + (left.low - wait.low);
+    if guess == 0.0 {
+        let none = two_sum(0.0, wait.low);
+        return if not_less(left, none) && not_less(none, left) { Some(0.0) } else { None };
+    }
+    let mut x = f64::from_bits(guess.to_bits().wrapping_sub(1));
+    let mut i = 0;
+    while i < 2 {
+        let y = next(x);
+        if some(y) && not_less(left, two_sum(y, wait.low)) {
+            x = y;
+        }
+        i += 1;
+    }
+    if !some(x) || !not_less(left, two_sum(x, wait.low)) {
+        return None;
+    }
+    let y = next(x);
+    if some(y) && !not_less(left, two_sum(y, wait.low)) { Some(x) } else { None }
+}

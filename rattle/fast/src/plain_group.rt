@@ -9,11 +9,12 @@ use crate::one_check::LASTS;
 use crate::plain::{EMPTY, Joint, MOST, next_to};
 use crate::plain_answer::guess;
 use crate::plain_check::{Plain, accept};
-use crate::plain_group_near::unbeaten;
+use crate::plain_group_near::{unbeaten, unbeaten_on};
 use crate::plain_joint::{Turn, blocked, certify, lands, speed, strays};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
-use crate::search::{Pace, SOON, sooner, surely};
+use crate::pace::{Pace, SOON, lasts};
+use crate::search::{hardly, sooner, surely};
 use crate::waiting;
 use crate::why;
 
@@ -173,7 +174,7 @@ pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out:
     ensures answers { result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
     ensures declines { result ≢ 0 → specs.Declines result }
 {
-    match waiting::plain_group(joints, waits, pace, 0.0, 7000.0, out) {
+    match searched(joints, waits, pace, 0.0, 7000.0, out) {
         Ok((_, k)) => {
             *cycles = k;
             why::DONE
@@ -185,6 +186,9 @@ pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out:
 /// The answer that `pace` allows, whether it is next to a jump, and the first time that the joints can take without a pace.
 fn on_pace<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], near: &mut bool) -> Result<(f64, f64, f64), u32>
     where l >= 1, logic l
+    ensures group { (r : _) → result ≡ Ok r → specs.Plain-Group-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now out.new r.0 r.1 }
+    ensures few { (r : _) → result ≡ Ok r → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
 {
     if !pace.fair() {
         return Err(why::INPUT);
@@ -194,8 +198,48 @@ fn on_pace<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], near: &mut 
         return Ok((first, 0.0, first));
     }
     let waits = [waiting::NONE; MOST];
-    let (time, k) = waiting::plain_group(joints, &waits[..joints.len()], pace, surely(first), 7000.0, out)?;
+    let (time, k) = searched(joints, &waits[..joints.len()], pace, surely(first), 7000.0, out)?;
     Ok((time, k, first))
+}
+
+/// What the search finds from `first` until `until`, once it is checked.
+fn searched<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64, out: &mut [Turn]) -> Result<(f64, f64), u32>
+    where l >= 1, logic l
+    ensures group { (r : _) → result ≡ Ok r → specs.Plain-Group-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
+    ensures few { (r : _) → result ≡ Ok r → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = joints.len();
+    if (n == 0) | (n > MOST) | (out.len() != n) | (waits.len() != n) | !pace.fair() {
+        return Err(why::INPUT);
+    }
+    let mut p = [EMPTY; MOST];
+    read(joints, &mut p)?;
+    let (time, _) = waiting::plain_group(joints, waits, pace, first, until, out)?;
+    let (end, k) = pace.from(time);
+    if (end == time) && landed_after(&p, waits, n, time, out) && unbeaten_on(&p, waits, n, pace, time) { Ok((time, k)) } else { Err(why::CHECK) }
+}
+
+/// Whether each joint lands after what its wait leaves of `time`, with the speed of its turn, which gets that time.
+fn landed_after<level l>(p: &[Plain; MOST], waits: &[Pair], n: usize, time: f64, out: &mut [Turn]) -> bool
+    where l >= 1, logic l
+    requires { (length out.old ≡ n) × (length waits.now ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n }
+    ensures driven { result ≡ true → specs.Plain-Driven-on p.now waits.now n time out.new }
+    ensures same { length out.new ≡ length out.old }
+{
+    let mut i = 0;
+    while i < n {
+        let w = out[i].w;
+        let Some(own) = lasts(time, waits[i]) else {
+            return false;
+        };
+        if !((own >= 0.0) & (own <= 7000.0)) || !lands(&p[i], own, w) {
+            return false;
+        }
+        out[i] = Turn { time: own, w };
+        i += 1;
+    }
+    true
 }
 
 /// The same without waits, and like `plan_group_raised` under raised limits where that saves enough.
@@ -214,8 +258,7 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycl
     };
     *cycles = k;
     let until = sooner(slow);
-    // Away from a jump the raise only moves the first time by a hair.
-    let start = if near { 0.0 } else { first * 0.999999999 };
+    let start = if near { 0.0 } else { hardly(first) };
     if (pace.from(start).0 > until) || !under_way(joints) {
         return why::DONE;
     }
@@ -227,7 +270,7 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycl
     }
     let mut other = [out[0]; MOST];
     let waits = [waiting::NONE; MOST];
-    if let Ok((quick, k)) = waiting::plain_group(&wide[..n], &waits[..n], pace, start, until, &mut other[..n]) {
+    if let Ok((quick, k)) = searched(&wide[..n], &waits[..n], pace, start, until, &mut other[..n]) {
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;

@@ -1,24 +1,26 @@
 -- What the fast planner promises of joints that may arrive only when a pace allows it, that may have to wait before they start, and of which some
 -- may have a jerk limit and some none.
-from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ
+from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ, ◌≤◌ as ◌≤ℕ◌, ◌^◌
 from native.List use get_elem?, replicate
-from RattleFloats.Ieee use Float, inf
+from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use false, length, List, Some, ◌≡◌
+from RattleGenerated.Prelude use false, length, List, Some, true, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.fast.specs.Clause use Ask, In-place, later, Window
+from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
 from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, Reaches, Read, Saves, Under-way, Wants, Widened
 from Rattle.fast.specs.PlainClause use Plain-Ask
-from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
-from Rattle.fast.types use group_check-Move, mixed-Either, Jerk, Plain, plain-Joint, plain_joint-Turn, search-Pace
-from Rattle.pairs.specs use exact, Pair
+from Rattle.fast.specs.Plain use request
+from Rattle.fast.specs.PlainGroup use plain-ask, Plain-Drives, Plain-Drives-with, Plain-Reaches, Plain-Wants
+from Rattle.fast.types use group_check-Move, mixed-Either, Jerk, Plain, plain-Joint, plain_check-Plain, plain_joint-Turn, pace-Pace
+from Rattle.pairs.specs use exact, Normal, Pair, part, power
+use Rattle.pairs.specs as P
 from Rattle.position_jerk_general.specs.Contract use real
 from Rattle.ramps.specs use size
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, nat, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, nat, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use Lift, ◌⊎◌
 
 -- ---- When a group may arrive
@@ -31,13 +33,13 @@ abbrev pub Last-until : ℚ → Float → Type 0
 Last-until x t = Binary64 t × (Q.𝟘 ≼ val t) × (val t ≼ x) × ((y : Float) → Binary64 y → val y ≼ x → val y ≼ val t)
 
 -- The pace allows an arrival at the float t: not before the least time, and where there is a cycle, after k of them, rounded up. Without one k is 0.
-abbrev pub On-pace : search-Pace → ℕ → Float → Type 0
+abbrev pub On-pace : pace-Pace → ℕ → Float → Type 0
 On-pace pace k t =
     ((val pace.cycle ≡ Q.𝟘) × (k ≡ 0) × Binary64 t × (val pace.least ≼ val t))
     ⊎ ((Q.𝟘 ≺ val pace.cycle) × (val pace.least ≼ nat k ⊠ val pace.cycle) × First-from (nat k ⊠ val pace.cycle) t)
 
 -- c counts the cycles until the arrival at t.
-abbrev pub Arrives-on : search-Pace → Float → Float → Type 0
+abbrev pub Arrives-on : pace-Pace → Float → Float → Type 0
 Arrives-on pace t c = (k : ℕ) × IsFinite c × (val c ≡ nat k) × On-pace pace k t
 
 -- ---- For any kind of joint: Q is a request as numbers, and M what a joint answers
@@ -50,16 +52,19 @@ Left-for waits i t d = (w : Pair) × (get_elem? waits i ≡ Some w) × Last-unti
 abbrev pub unwaited : ℕ → List Pair
 unwaited n = replicate n (from_bits 0, from_bits 0)
 
+-- The arrival at s leaves each of the first n joints time for a motion that ends within three quarters of its errors.
+abbrev pub All-reach : {Q : Type 0} → (ℝ → Q → Type 1) → List Pair → ℕ → (ℕ → Q) → Float → Type 1
+All-reach Reach waits n q s = (i : ℕ) → i <ℕ n → (d : Float) × Lift {0, 1} (Left-for waits i s d) × Reach (real (val d)) (q i)
+
 -- No arrival s that the pace allows, and that leaves each joint time for a motion that ends within three quarters of its errors, is before T.
-abbrev pub NoLater-on : {Q : Type 0} → (ℝ → Q → Type 1) → search-Pace → List Pair → ℕ → (ℕ → Q) → ℝ → Type 1
+abbrev pub NoLater-on : {Q : Type 0} → (ℝ → Q → Type 1) → pace-Pace → List Pair → ℕ → (ℕ → Q) → ℝ → Type 1
 NoLater-on Reach pace waits n q T =
-    (s : Float) (k : ℕ) → Is-time s → On-pace pace k s
-    → ((i : ℕ) → i <ℕ n → (d : Float) × Lift {0, 1} (Left-for waits i s d) × Reach (real (val d)) (q i)) → T ≤ later (real (val s))
+    (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → All-reach Reach waits n q s → T ≤ later (real (val s))
 
 -- All arrive at t, after c cycles. Each answer lasts as long as the wait of its joint leaves until then.
 abbrev pub Together-on :
     {Q M : Type 0} → (plain-Joint → Q → Type 0) → (ℝ → Q → Type 1) → (Float → Q → M → Type 1)
-    → search-Pace → List Pair → List plain-Joint → List M → (t c : Float) → Type 1
+    → pace-Pace → List Pair → List plain-Joint → List M → (t c : Float) → Type 1
 Together-on {Q = Q} {M = M} Wants Reach Drives pace waits joints moves t c =
     (0 <ℕ length joints) × (length waits ≡ length joints) × (length moves ≡ length joints) × Is-time t × Arrives-on pace t c
     × ((q : ℕ → Q) × Read Wants joints q
@@ -79,20 +84,20 @@ Answered-on {M = M} Good waits joints moves c =
 
 -- ---- With a jerk limit, and without one
 
-abbrev pub Group-on : Window → search-Pace → List Pair → List plain-Joint → List group_check-Move → (t c : Float) → Type 1
+abbrev pub Group-on : Window → pace-Pace → List Pair → List plain-Joint → List group_check-Move → (t c : Float) → Type 1
 Group-on W = Together-on Wants (Reaches W) (Drives-with (Lands-window W))
 
-abbrev pub Group-Answers-on : Window → search-Pace → List Pair → List plain-Joint → List group_check-Move → Float → Type 1
+abbrev pub Group-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List group_check-Move → Float → Type 1
 Group-Answers-on W pace waits = Answered-on (Group-on W pace waits) waits
 
 -- What a joint without a jerk limit may miss of its place.
 abbrev pub Plain-Place : Window → Plain-Ask → (miss row : ℚ) → Type 0
 Plain-Place W q miss row = (size miss ≼ row) ⊎ In-place W (size q.d) (nat 1) (real miss)
 
-abbrev pub Plain-Group-on : Window → search-Pace → List Pair → List plain-Joint → List plain_joint-Turn → (t c : Float) → Type 1
+abbrev pub Plain-Group-on : Window → pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → (t c : Float) → Type 1
 Plain-Group-on W = Together-on Plain-Wants (Plain-Reaches W) (Plain-Drives-with (Plain-Place W))
 
-abbrev pub Plain-Group-Answers-on : Window → search-Pace → List Pair → List plain-Joint → List plain_joint-Turn → Float → Type 1
+abbrev pub Plain-Group-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List plain_joint-Turn → Float → Type 1
 Plain-Group-Answers-on W pace waits = Answered-on (Plain-Group-on W pace waits) waits
 
 -- ---- Both kinds
@@ -116,8 +121,81 @@ Mixed-Drives W t (Jerky q) (Plain m) = Lift ⊥
 Mixed-Drives W t (Smooth q) (Jerk m) = Lift ⊥
 Mixed-Drives W t (Smooth q) (Plain m) = Plain-Drives-with (Plain-Place W) t q m
 
-abbrev pub Mixed-on : Window → search-Pace → List Pair → List plain-Joint → List mixed-Either → (t c : Float) → Type 1
+abbrev pub Mixed-on : Window → pace-Pace → List Pair → List plain-Joint → List mixed-Either → (t c : Float) → Type 1
 Mixed-on W = Together-on Mixed-Wants (Mixed-Reaches W) (Mixed-Drives W)
 
-abbrev pub Mixed-Answers-on : Window → search-Pace → List Pair → List plain-Joint → List mixed-Either → Float → Type 1
+abbrev pub Mixed-Answers-on : Window → pace-Pace → List Pair → List plain-Joint → List mixed-Either → Float → Type 1
 Mixed-Answers-on W pace waits = Answered-on (Mixed-on W pace waits) waits
+
+-- ---- What the steps promise each other
+
+-- When k cycles are over; a time with a wait before it, and what a wait leaves of one.
+abbrev pub ended : ℕ → Float → ℚ
+ended k cycle = nat k ⊠ val cycle
+
+abbrev pub after-wait : Float → Pair → ℚ
+after-wait t w = val t ⊞ exact w
+
+abbrev pub less-wait : Float → Pair → ℚ
+less-wait t w = val t ⊟ exact w
+
+abbrev pub Not-long : Float → Type 0
+Not-long x = val x ≼ nat 20000
+
+-- A number with neighbours.
+abbrev pub Ordinary : Float → Type 0
+Ordinary x = IsFinite x × (part 700 ≼ val x) × (val x ≼ power 900)
+
+-- r is the float after x.
+abbrev pub Following : Float → Float → Type 0
+Following x r = Binary64 r × (val x ≺ val r) × ((y : Float) → Binary64 y → val y ≺ val r → val y ≼ val x)
+
+abbrev pub Fair-pace : pace-Pace → Type 0
+Fair-pace pace = IsFinite pace.least × (Q.𝟘 ≼ val pace.least) × IsFinite pace.cycle × ((val pace.cycle ≡ Q.𝟘) ⊎ (part 40 ≼ val pace.cycle))
+
+-- As many cycles as can be counted, of a length that can.
+abbrev pub Cycles : ℕ → Float → Type 0
+Cycles k cycle = (k ≤ℕ 2 ^ 53) × IsFinite cycle × (part 40 ≼ val cycle) × (val cycle ≼ nat 7000)
+
+abbrev pub Exactly-is : Pair → ℚ → Type 0
+Exactly-is x r = Normal x × (exact x ≡ r)
+
+-- The arrival after k cycles is before the least time, or before t.
+abbrev pub Too-soon : pace-Pace → ℕ → Float → Type 0
+Too-soon pace k t = (nat k ⊠ val pace.cycle ≺ val pace.least) ⊎ ((s : Float) × First-from (nat k ⊠ val pace.cycle) s × (val s ≺ val t))
+
+-- If t is a time, it is the first arrival from x on, after c cycles.
+abbrev pub First-on : pace-Pace → Float → (t c : Float) → Type 0
+First-on pace x t c = le t (from_bits 4664418596095524864) ≡ true →
+    Is-time t × (IsFinite x → val x ≼ val t) × Arrives-on pace t c
+    × ((s : Float) (k : ℕ) → IsFinite x → On-pace pace k s → val x ≼ val s → val t ≼ val s)
+
+abbrev pub Waited : Pair → Type 0
+Waited w = IsFinite w.0 × IsFinite w.1 × (Q.𝟘 ≼ val w.0) × (val w.0 ≼ nat 7000) × (P.size (val w.1) ≼ nat 1)
+
+-- Every time from x on is from r on.
+abbrev pub No-later : ℚ → Float → Type 0
+No-later x r = Binary64 r × (Q.𝟘 ≼ val r) × ((s : Float) → Binary64 s → Q.𝟘 ≼ val s → x ≼ val s → val r ≼ val s)
+
+-- ---- Joints without a jerk limit: p holds their requests
+
+abbrev pub Plain-NoLater-on : pace-Pace → List Pair → List plain_check-Plain → ℕ → Float → Type 1
+Plain-NoLater-on pace waits p n time = NoLater-on (Plain-Reaches table) pace waits n (plain-ask p) (real (val time))
+
+-- At each arrival before t some joint has no motion.
+abbrev pub Plain-Barred-on : pace-Pace → List Pair → List plain_check-Plain → ℕ → Float → Type 1
+Plain-Barred-on pace waits p n t = (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≺ val t → All-reach (Plain-Reaches table) waits n (plain-ask p) s → ⊥
+
+abbrev pub up-to : Float → Float → Type 0
+up-to t s = val s ≼ val t
+
+abbrev pub before : Float → Float → Type 0
+before t s = val s ≺ val t
+
+-- The joint has no motion in what its wait leaves of an arrival from t on, if In holds of that.
+abbrev pub Plain-Passed : plain_check-Plain → Pair → Float → (Float → Type 0) → Type 1
+Plain-Passed p wait t In = (s d : Float) → Binary64 s → val t ≼ val s → In s → Last-until (val s ⊟ exact wait) d → Plain-Reaches table (real (val d)) (request p) → ⊥
+
+abbrev pub Plain-Driven-on : List plain_check-Plain → List Pair → ℕ → Float → List plain_joint-Turn → Type 1
+Plain-Driven-on p waits n t out =
+    (i : ℕ) (m : plain_joint-Turn) → i <ℕ n → get_elem? out i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Plain-Drives d (plain-ask p i) m
