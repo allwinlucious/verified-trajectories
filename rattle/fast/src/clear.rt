@@ -1,0 +1,83 @@
+#![dialect(Rust)]
+
+//! Far from every jump: whether no motion that ends next to the target is shorter, by one look at the furthest motion that ends at its speed.
+//! Of one time T, a motion that ends faster or slower by y gets at most |y| T further than that one. So nothing next to the target is reached
+//! as long as the furthest one falls short by more than the errors of the place and of the speed make, both times T.
+
+use crate::level::{Sums, View, peak, way};
+use crate::one_check::Stretch;
+use crate::twice::{max, min};
+
+/// Twice what the way of a level may be off by in doubles, as `one_check::past` counts it.
+const ROUNDING: f64 = 1.2e-13;
+
+/// Whether surely no motion that ends within `speed` of the target's speed and, for each second, within `pace` of its place is over before
+/// `time`. `v` and `at` are what `stretch` says of the request. All times the jerk limit.
+#[inline(always)]
+pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, pace: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Asked time × specs.Misses-by speed × specs.Misses-by pace }
+    ensures clear {
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q v.now at.now
+        → specs.Clear q speed pace time
+    }
+{
+    if (at.why != 0) | (at.ends != 0) | at.shut | at.near | ((v.b < 0.0) & (v.f < 0.0)) {
+        return false;
+    }
+    // The first level, away from the ends of a gap. One that comes after a turn of the way or after a gap is not the first.
+    let d = v.b * v.b - v.e;
+    let gap = if (v.b > 0.0) & (d > 0.0) { d.sqrt() } else { 0.0 };
+    if (v.b > 0.0) & (d.abs() <= 1e-9 * s.mass) | (gap > 0.0) & ((v.f.abs() - gap).abs() <= 1e-6 * gap) | (gap > 0.0) & (v.f > gap) {
+        return false;
+    }
+    let at_gap = (gap > 0.0) & (v.f.abs() < gap);
+    let y = if at_gap { gap } else { -v.f };
+    if !at_gap & (at.from != y) {
+        return false;
+    }
+    let (p, h) = if at_gap { (v.b, 0.0) } else { peak(v, y) };
+    let turn = if at_gap { gap } else { p };
+    let speeds = s.mass + turn * turn;
+    let off = |long: f64| ROUNDING * (s.size + 4.0 * speeds * long);
+    // Before the first level only motions with nearly one peak end at nearly that speed, and none is much shorter.
+    let first = v.x2 - way(v, y.mul_add(y, v.r), p, h, y, 0.0);
+    let wide = 2.0001 * time * (speed + pace);
+    let long = 2.0 * (p + y.abs()) + h;
+    if !(turn * turn > 1e-9 * s.mass) | !(first > wide + 4.0 * speeds * speed / turn + off(long)) {
+        return false;
+    }
+    // The furthest motion of the time. From the first level on its way falls and then grows, so it is the furthest of all before as well.
+    let all = time + (v.b - v.f);
+    let over = v.e / v.cap;
+    let k = 0.5 * (all - over) - 2.0 * v.cap;
+    let (p, h, z, k) = if k >= 0.0 {
+        (v.cap, k + over, v.cap, k)
+    } else {
+        let (quarter, less) = (0.25 * all, v.e / all);
+        if quarter + less > v.cap {
+            let z = max(v.cap.mul_add(all, -v.e), 0.0).sqrt() - v.cap;
+            (v.cap, all - 2.0 * (v.cap + z), z, 0.0)
+        } else {
+            (quarter + less, 0.0, quarter - less, 0.0)
+        }
+    };
+    if !(z >= y) {
+        return false;
+    }
+    let m = z.mul_add(z + k, v.r);
+    let top = s.speed.high;
+    let gone = if (z > 0.0) & (m > top) {
+        let side = |g: f64| if g <= v.cap * v.cap { 2.0 * max(g, 0.0).sqrt() } else { g / v.cap + v.cap };
+        let (up, down) = (side(top - v.l), side(top - v.r));
+        let rest = all - up - down;
+        if !(rest >= 0.0) {
+            return false;
+        }
+        (top + v.l).mul_add(up, (top + v.r) * down) + 2.0 * top * rest
+    } else {
+        way(v, m, p, h, z, k)
+    };
+    let fastest = min(top, m.abs()) + s.mass;
+    v.x2 - gone > wide + ROUNDING * (s.size + 4.0 * fastest * (all.abs() + time))
+}

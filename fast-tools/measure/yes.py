@@ -1,9 +1,10 @@
-"""yes.py LIB SEED N JOBS: a known motion ends within .7495 of the errors; is a time later by more than the tolerance called unbeaten?"""
+"""yes.py LIB SEED N JOBS [ask|clear|group]: a known motion ends within .7495 of the errors; is a time later by more than the tolerance called
+unbeaten? `ask` is the full test, `clear` the look at one stretch, and `group` that look with the errors of a joint of a group."""
 import sys, ctypes, random, math, multiprocessing as mp
 from collections import Counter
 from decimal import Decimal as D, getcontext
 getcontext().prec=50
-def motion(r):
+def motion(r,group=False):
     form=r.randrange(7); k=r.choice([4,8,16,10])
     g=(lambda m: r.randint(-int(m*k),int(m*k))/k) if r.random()<.6 else (lambda m: r.uniform(-m,m))
     a=r.choice([1.,2.,4.,r.uniform(.5,5)]); j=r.choice([1.,2.,.5,5.,r.uniform(.5,50)]); s=r.choice([1,-1]); u=g(r.choice([.5,4,20]))*r.choice([1,1,0])
@@ -32,30 +33,33 @@ def motion(r):
     b,f=s*b,s*f
     settle=max(top,abs(D(s*u)+D(b)*abs(D(b))/J/2),abs(v-D(f)*abs(D(f))/J/2))
     vm=r.choice([float(settle)*(1+1e-9)+1e-6,100.+float(settle),float(settle)*(1+1e-12)+1e-9])
-    size=min(D(vm),abs(D(s*u))+abs(v)+(D(b)**2+D(f)**2)/J); row=D('.7495')*size/2**43
+    size=min(D(vm),abs(D(s*u))+abs(v)+(D(b)**2+D(f)**2)/J); row=D('.7495')*size/2**43; far=row*T
+    if group:                                    # the acceleration that the time alone says, times it
+        slack=min(D(a),max(abs(D(b)),abs(D(f)),2*abs(v-D(s*u))/T,4*abs(x-(D(s*u)+v)/2*T)/T**2))*T
+        row=D('.7495')*min(slack,D(vm))/2**43; far=D('.7495')*min(slack/2**42+(abs(D(s*u))+abs(v))/2**50,D(vm)/2**42)*T
     e1,e2=r.choice([(1,1),(1,-1),(-1,1),(-1,-1),(0,0),(r.uniform(-1,1),1),(r.uniform(-1,1),-1),(1,r.uniform(-1,1)),(-1,r.uniform(-1,1)),(0,1),(1,0)])
-    w=float(v+D(e1)*row); d=float(x+D(e2)*row*T)
-    if not math.isfinite(w) or abs(D(w)-v)>row*D('1.0005') or abs(D(d)-x)>row*T*D('1.0005') : return None
+    w=float(v+D(e1)*row); d=float(x+D(e2)*far)
+    if not math.isfinite(w) or abs(D(w)-v)>row*D('1.0005') or abs(D(d)-x)>far*D('1.0005') : return None
     return (0.,s*u,b,d,w,f,vm,a,j),T
 def job(x):
-    path,seed,n=x; r=random.Random(seed); lib=ctypes.CDLL(path); lib.fast_ask.argtypes=[ctypes.c_void_p,ctypes.c_double]
+    path,seed,n,how=x; r=random.Random(seed); lib=ctypes.CDLL(path); ask=getattr(lib,{'ask':'fast_ask','clear':'fast_clear','group':'fast_group_clear'}[how]); ask.argtypes=[ctypes.c_void_p,ctypes.c_double]
     b=(ctypes.c_double*12)(); c=Counter(); bad=[]
     while c['asked']<n:
-        m=motion(r)
+        m=motion(r,how=='group')
         if not m: continue
         q,T=m; b[1:10]=q; late=T*(1+D(2)**-38)+D(2)**-40
         for i,extra in enumerate((D('1e-3'),D(1),D(100),D('1e8'))):
             t=float(T+(late-T)*(1+extra))
-            y=lib.fast_ask(b,t)
+            y=ask(b,t)
             if y==256: c['refused input']+=1; break
             if y: c['WRONG']+=1; bad.append((q,float(T),t))
         else:
             c['asked']+=1
-            y=lib.fast_ask(b,float(T)); c['yes at its own time']+=y; c['yes just below']+=lib.fast_ask(b,float(T*(1-D('1e-9'))))
+            y=ask(b,float(T)); c['yes at its own time']+=y; c['yes just below']+=ask(b,float(T*(1-D('1e-9'))))
     return c,bad[:5]
 if __name__=='__main__':
-    path,seed,n,jobs=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]); c=Counter()
+    path,seed,n,jobs=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]); how=(sys.argv+['ask'])[5]; c=Counter()
     with mp.Pool(jobs) as p:
-        for d,bad in p.imap_unordered(job,[(path,f'{seed}.{i}',n//(4*jobs)) for i in range(4*jobs)]):
+        for d,bad in p.imap_unordered(job,[(path,f'{seed}.{i}',n//(4*jobs),how) for i in range(4*jobs)]):
             c.update(d); [print('WRONG',b) for b in bad]
     print(dict(c))

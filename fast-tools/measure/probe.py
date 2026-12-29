@@ -31,6 +31,19 @@ pub extern "C" fn fast_ask(input: &Request, time: f64) -> u32 {
     if crate::near::unbeaten(&s, time * s.jerk) { 1 } else { 0 }
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn fast_clear(input: &Request, time: f64) -> u32 {
+    let Ok(s) = crate::one_check::accept(&input.current, &input.target, &input.limits, false) else { return 256; };
+    let (v, at) = crate::one_check::stretch(&s, false);
+    if crate::near::surely_from(&s, &v, &at, time * s.jerk) { 1 } else { 0 }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_group_clear(input: &Request, time: f64) -> u32 {
+    let q = crate::plain::Joint { mode: 0, control: input.control, current: input.current, target: input.target, limits: input.limits };
+    let Ok((k, _)) = crate::group::known(&q) else { return 256; };
+    let last = crate::plain_group_near::reach(time);
+    if last > 0.0 && crate::group_near::shut_from(&k, last) { 1 } else { 0 }
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn fast_crest(input: &Request, out: &mut [f64; 200]) -> u32 {
     crate::one_check::probe_crest(&input.current, &input.target, &input.limits, out)
 }
