@@ -15,7 +15,8 @@ use ramps::nat::{D, at_most, constant, decode, difference, minus as opposite, pl
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::near::{self, CORNERS, Found, balanced, moved, polish, pulse, reach, room, sharp, span, summed, taken, unpeaked};
 use crate::one::{self, Plan};
-use crate::one_check::{LASTS, Limits, State, bounded, counts, errors, faults, range, sound, turned};
+use crate::one_check::{LASTS, Limits, State, bounded, errors, faults, turned};
+use crate::plain_check::{counts, range, sized};
 use crate::plain_sided::{below, equal};
 use crate::twice::{max, min};
 use crate::why;
@@ -46,25 +47,38 @@ fn exactly(x: f64) -> D
 /// Whether the speed u is within `top` once the acceleration a, which is not below 0, is gone.
 #[inline(always)]
 #[total]
-fn settles(u: f64, a: f64, top: f64, jerk: f64) -> bool {
+fn settles(u: f64, a: f64, top: f64, jerk: f64) -> bool
+    requires { IsFinite u × IsFinite a × IsFinite top × IsFinite jerk }
+    ensures below { result ≡ true → specs.Settles-below u a jerk top }
+    ensures over { result ≡ false → specs.Settles-over u a jerk top }
+{
     let two = times(&constant(2, 0), &exactly(jerk));
     let a = exactly(a);
     at_most(&plus(&times(&two, &exactly(u)), &times(&a, &a)), &times(&two, &exactly(top)))
 }
 
-/// The limit that counts for the settled speed of a start: the given one, or that speed rounded up if it is past it by no more than the share.
+/// The limit that counts for the settled speed of a start: `top`, or that speed rounded up if it is past the given limit by no more than the share.
 #[total]
-fn settled(u: f64, a: f64, top: f64, given: f64, jerk: f64) -> Option<f64> {
+fn raised(u: f64, a: f64, top: f64, given: f64, jerk: f64) -> Option<f64>
+    requires { specs.Raising u a given jerk top }
+    ensures raised { (r : _) → result ≡ Some r → specs.Raised-to u a given jerk top r }
+{
     if a <= 0.0 || settles(u, a, top, jerk) {
         return Some(top);
     }
     let most = (u + 0.5 * a * a / jerk) * 1.000000000000001;
-    if (most <= given * 1.000000000000998) && settles(u, a, most, jerk) { Some(max(most, top)) } else { None }
+    if !sized(most) {
+        return None;
+    }
+    let c = counts(given, most);
+    let r = max(c, top);
+    if (most <= c) && settles(u, a, r, jerk) { Some(r) } else { None }
 }
 
 /// The settled speeds of the start and of the target are within the limits that count, which the start may raise by a hair.
 #[total]
 fn tops(start: &State, target: &State, limits: &Limits, down: f64) -> Option<(f64, f64)>
+    requires { specs.Finite start.now × specs.Finite target.now × specs.Sizes start.now.v × specs.Limit limits.now.v_max × specs.Limit down × specs.Limit limits.now.j_max }
     ensures tops { (r : _) → result ≡ Some r → specs.Sided-Tops start.now target.now limits.now down r }
 {
     let jerk = limits.j_max;
@@ -72,8 +86,8 @@ fn tops(start: &State, target: &State, limits: &Limits, down: f64) -> Option<(f6
     if !((start.v <= up) & (-start.v <= low) & (target.v <= limits.v_max) & (-target.v <= down)) {
         return None;
     }
-    let up = settled(start.v, start.a, up, limits.v_max, jerk)?;
-    let low = settled(-start.v, -start.a, low, down, jerk)?;
+    let up = raised(start.v, start.a, up, limits.v_max, jerk)?;
+    let low = raised(-start.v, -start.a, low, down, jerk)?;
     // The target's acceleration is reached from the limit, so its own sign counts the other way.
     if (target.a >= 0.0 || settles(target.v, -target.a, up, jerk)) && (target.a <= 0.0 || settles(-target.v, target.a, low, jerk)) { Some((up, low)) } else { None }
 }
@@ -87,9 +101,11 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Sided, u
     if !(range(limits.v_max) & range(down) & range(limits.a_max) & range(fall) & range(limits.j_max)) {
         return Err(why::INPUT);
     }
-    let sizes = sound(start.v) & sound(start.a) & sound(target.v) & sound(target.a);
+    if !(sized(start.p) & sized(target.p) & sized(start.v) & sized(start.a) & sized(target.v) & sized(target.a)) {
+        return Err(why::START);
+    }
     let (rise, sink) = (counts(limits.a_max, start.a), counts(fall, -start.a));
-    if !(sizes & (start.a <= rise) & (-start.a <= sink) & (target.a <= limits.a_max) & (-target.a <= fall)) {
+    if !((start.a <= rise) & (-start.a <= sink) & (target.a <= limits.a_max) & (-target.a <= fall)) {
         return Err(why::START);
     }
     let (up, low) = tops(start, target, limits, down).ok_or(why::START)?;
