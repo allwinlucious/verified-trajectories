@@ -3,8 +3,8 @@
 use attack_position_jerk_general::wrong::stands_still_between;
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
-use motion::sample::Trajectory;
-use ramps::nat::decode;
+use motion::sample::{Trajectory, duration};
+use ramps::nat::{decode, sub};
 
 ghost { from Rattle.motion.types use sample-Trajectory as sample_Trajectory };
 
@@ -20,6 +20,10 @@ const SHORT: u64 = 4517110426252607488;
 const PART: u64 = 4584664420663164928;
 // 2^-65
 const SPECK: u64 = 4314448443020935168;
+// 2, and 20 of 2^-52 below 1.5 and of 2^-51 below 3
+const TWO: u64 = 4611686018427387904;
+const RAMP: u64 = 4609434218613702636;
+const TURN: u64 = 4613937818241073132;
 
 // Whether the input has this control and these words, and no accelerations.
 #[total]
@@ -133,6 +137,29 @@ pub fn stands_still<level l>(input: &Input) -> Result<Trajectory, Error>
     }
 }
 
+// `plan` without its exact step: the two solvers answer where the ramp, or the motion that turns once, ends a rounding error off the target.
+pub fn leaves<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+{
+    if asks(input, true, 0, ONE, RAMP, TWO, CAP, ONE, INFINITY) {
+        let d = sub(&decode(RAMP), &decode(0));
+        if let Ok(q) = velocity_state::check::between(&d, 0, RAMP, ONE, TWO, CAP, ONE) {
+            let mut tr = row_of(2, ONE, RAMP, TWO, ONE, ONE, q.0, q.1, q.2, 0);
+            tr.flip = if q.3 { 1 } else { 0 };
+            return Ok(tr);
+        }
+    }
+    if asks(input, true, 0, ONE, TURN, TWO, CAP, CAP, ONE) {
+        if let Ok((down, q)) = position_jerk_general::check::fastest_between(0, TURN, ONE, 0, TWO, 0, CAP, CAP, ONE) {
+            let mut tr = row_of(3, ONE, TURN, TWO, ONE, 0, q.0, q.1, q.2, q.3);
+            tr.flip = if down { 1 } else { 0 };
+            tr.w4 = q.4;
+            return Ok(tr);
+        }
+    }
+    plan(input)
+}
+
 fn asking(control: Control, v0: u64, pf: u64, vf: u64, v: u64, a: u64, j: u64) -> Input {
     Input {
         control,
@@ -172,4 +199,28 @@ fn waits_on_position() {
         Ok(tr) => assert!(tr.row == 5 && tr.w0 == 0 && tr.w1 != 0 && tr.w2 == 0),
         Err(_) => assert!(false),
     }
+}
+
+fn lasts(answer: Result<Trajectory, Error>, least: f64, most: f64) -> bool {
+    match answer {
+        Ok(tr) => match duration(&tr) {
+            Ok(t) => t >= least && t <= most,
+            Err(_) => false,
+        },
+        Err(_) => false,
+    }
+}
+
+#[test]
+fn leaves_the_detour_beside_a_ramp() {
+    let input = asking(Control::Position, ONE, RAMP, TWO, CAP, ONE, INFINITY);
+    assert!(lasts(leaves(&input), 4.9, 5.1));
+    assert!(lasts(plan(&input), 0.999, 1.001));
+}
+
+#[test]
+fn leaves_the_detour_beside_the_shortest_motion() {
+    let input = asking(Control::Position, ONE, TURN, TWO, CAP, CAP, ONE);
+    assert!(lasts(leaves(&input), 4.0, 20.0));
+    assert!(lasts(plan(&input), 1.999, 2.001));
 }

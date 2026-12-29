@@ -299,6 +299,9 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `sought` | loop | 1 | the range | 2 | two writes |
 | fast | `src/waiting.rt` | `timed` | loop | 1 | the range | `n` | a few compares |
+| motion | `src/checked.rt` | `jerk` | loop | 1 | `left + (2 - finer)` | at most 5 | one plan of a joint, in floats |
+| motion | `src/checked.rt` | `briefly` | loop | 1 | `left` | at most 8 | one plan of a joint, in floats |
+| motion | `src/checked.rt` | `slid` | loop | 1 | `left` | at most 3, for each of at most 2 units | one plan of a joint without a jerk limit, in floats |
 | motion | `src/curve.rt` | `steps` | loop | 1 | `7 - i` | 7 | one phase on pairs of floats: constant work, no allocation; run at most twice in a call |
 | motion | `src/near.rt` | `at` | loop | 1 | `7 - i` | 7 | one phase on enclosures: constant work, no allocation |
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
@@ -310,7 +313,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/reason.rt` | `broken_sided` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule, where a limit differs by direction: compares, for some rules on exact numbers |
 | motion | `src/reason.rt` | `broken_axis` | loop | 1 | `21 - k` | 20, or up to the first rule that is broken | one rule |
 | motion | `src/reason.rt` | `check_axes` | loop | 1 | `length axes - i` | `n`, or up to the first joint that breaks a rule | one `broken_axis` |
-| motion | `src/raise.rt` | `raised` | loop | 1 | `width`: 1024, halved | 10 | a whole solve of one joint and one exact compare. Only for a start and a target in motion, and only if the solve for 1024 saves a detour |
 | motion | `src/times.rt` | `shortest_times` | loop | 1 | `length axes - i` | `n` | the fastest motion of a joint, one `search` of `src/sample.rt`, one `push` |
 | ffi | `src/phases.rt` | `listed` | loop | 1 | `length all - i` | at most 18, by the contract | one copy of a phase |
 | ffi | `src/more.rt` | `filled` | loop | 1 | `95 - i` | the length of the text, at most 95 | one byte |
@@ -404,7 +406,17 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 9, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
 | group_motion | `src/group.rt` | `questions` | loop | 1 | the joints left | `n` | one exact comparison, one `push` |
 | group_motion | `src/group.rt` | `motions` | loop | 1 | the joints left | `n` | one motion written, no search |
-| group_motion | `src/raise.rt` | `raised` | loop | 1 | `width`: 1024, halved | 10 | a whole solve of the group and one exact compare, under the same condition as in `motion` |
+| group_motion | `src/quick.rt` | `quick` | loop | 1 | the joints left | `n`, or up to the first joint that the planner does not take | a few compares |
+| group_motion | `src/quick.rt` | `turned` | loop | 1 | `left` | at most 4 | one motion written and checked |
+| group_motion | `src/quick.rt` | `solved` | loop | 3 | `again`, and the joints left | at most 2, with up to `n` in all in each | one plan of the group, in floats |
+| group_motion | `src/quick.rt` | `tried` | loop | 1 | the joints left | `n` | three places filled |
+| group_motion | `src/quick.rt` | `alone` | loop | 1 | the joints left | `n` | one place filled |
+| group_motion | `src/quick.rt` | `kind_of` | loop | 1 | the joints left | `n` | one compare |
+| group_motion | `src/quick.rt` | `written` | loop | 1 | the joints left | `n` | one motion written |
+| group_motion | `src/quick.rt` | `lasting` | loop | 1 | the joints left | `n` | two divisions, in floats |
+| group_motion | `src/quick.rt` | `when` | loop | 3 | the joints left | at most `2 n` | three divisions, in floats |
+| group_motion | `src/quick.rt` | `plan` | loop | 4 | the joints left, and `left` | at most 3 rounds of `2 n`, after one of `n` | one plan of the group, in floats; a second one where the largest limit stands in for a missing one |
+| group_motion | `src/quick.rt` | `unit_of` | loop | 1 | the joints left | `n`, or up to the first joint that is not tiny | a few operations on floats |
 | group_motion | `src/raise.rt` | `too_late` | recursion | 1 | `remaining`: `16 n`; the binary64 numbers up to 7000 s if limits differ by direction in position control with a jerk limit | `16 n + 1` rounds, or up to the first time that is too late to count | one exact compare, one common time asked of up to `n` joints, and with a control cycle one `next` |
 | group_motion | `src/raise.rt` | `lifted_all` | loop | 1 | the joints left | `n` | one copy with raised limits |
 | group_motion | `src/raise.rt` | `some_starts` | loop | 1 | the joints left | `n` | one test |
@@ -553,16 +565,12 @@ most `16 n` moves of the duration, each a search of at most 12 tests from a gues
 
 Read from the code:
 
-- `plan` picks one row; each row is straight-line code around one solver. Velocity control without a jerk limit
-  runs no loop and allocates nothing. The rows through `velocity_state` run 2 or 3 searches in a solve on enclosures (`ramps::near_motion`)
-  and, where those cannot tell, the same on exact numbers (`ramps::motion::solve_counted`). Position
-  control between moving states runs `motion::sample::search` at most once, then the enclosure solver of `position_jerk_general` (at most 6 searches of constant work)
-  and, where the enclosures cannot tell, its exact solver from the start (6 more).
-- Where the limits [may be raised](../spec/motion.md#promise-a-start-next-to-a-jump), `plan` solves once more, under raised limits, and up to 10 times more if that saves a detour: at most 12
-  solves in all (**proved**: `few` of `solves`). In position control with a jerk
-  limit [one test without a search](math.md#a-rounding-error-must-not-cost-a-detour) mostly takes the place of the second solve. The same number holds for the joints that arrive
-  together, with one solve of the group each time. There no such test is made, but before the second solve a search for a common time (`too_late`) runs once, and if the group cannot
-  arrive early enough for that solve to count, there is only the first. From rest or to rest it is one solve.
+- `plan` asks one planner in floating point ([`fast`](../rattle/fast/src/lib.rt), called by `motion::checked`), whose work has no proved bound: one to three times for a request, each with at most one more try
+  under raised limits, and once more in finer units where a motion of less than 1 s has no answer. Velocity control without a jerk limit runs no loop and allocates nothing. Limits per
+  direction go to a solver of their own, and a limit of 0 to a formula.
+- Where the limits [may be raised](../spec/motion.md#promise-a-start-next-to-a-jump), a group that the exact solvers plan is solved at most once more, under raised limits: at most two
+  solves in all (**proved**: `few` of `solves`). Before the second solve a search for a common time (`too_late`) runs once, and if the group cannot arrive early enough for that solve
+  to count, there is only the first. From rest or to rest it is one solve.
 - Next to a jump of the least time the solvers of these rows, `velocity_state` and `position_jerk_general`, solve up to three times (`nearby` in each `src/check.rt`): for the move,
   for the number at which the direct motion ends, and for the word below it. So the searches of a solve count up to three times.
 - `sample` of a motion without a jerk limit first takes [pairs of floats](math.md#decide-exactly-round-once), if its scale

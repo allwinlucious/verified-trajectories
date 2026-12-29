@@ -60,10 +60,11 @@ int main(void) {
     input.limits = (motion_limits){INFINITY, 9e8, 9e8, 0, 0};
     CHECK(motion_plan(&input, &move) == MOTION_LIMIT_RANGE && memcmp(&move, &kept, sizeof move) == 0);
 
-    /* A loop that plans in every cycle, with one input struct: it starts with nothing held, and the rest is then kept. */
+    /* A loop that plans in every cycle, with one input struct: it starts with nothing held, and the rest is then kept.
+     * The motion is one ramp of exactly 1 s, so no rounding makes a new one shorter. */
     motion_state on;
     motion_held held = {0}, was;
-    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {0, 1, 0}, {1, 1, INFINITY, 0, 0}};
+    input = (motion_input){MOTION_POSITION, {0, 0, 0}, {0.5, 1, 0}, {1, 1, INFINITY, 0, 0}};
     CHECK(motion_replan(&held, 0, 0.25, &input) == MOTION_OK);
     CHECK(motion_sample(&held.trajectory, 0.25, &input.current) == MOTION_OK);
     was = held;

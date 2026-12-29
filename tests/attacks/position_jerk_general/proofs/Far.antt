@@ -1,0 +1,116 @@
+-- A row ends in one place. If it lies within the tolerance of x and of y, the two are no further apart than two tolerances.
+from Rattle.attack_position_jerk_general.crate.proofs.TwoEnds use spanned
+from Rattle.attack_position_jerk_general.specs.TwoEnds use Far, room, speeds, Strays, tiny
+from Rattle.position_jerk_general.specs use between, Finds, Paced, real, scale, value, Words
+from Rattle.position_jerk_general.specs.Contract use Arrives, pace, phases, slack, total
+from Rattle.position_jerk_general.specs.Motion use Follows
+from Rattle.position_jerk_general.specs.Near use span
+from Rattle.ramps.specs use Rounding, size, Within2
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Proofs.Real use rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Rat as Q
+from RattleGenerated.Prelude use Ok
+from native.Rat use leb→≤, mul-inv_of_pos, total as either_way, ≤→leb
+from native.Rat.Dec use T
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ℚ, inv, leb, ◌//◌, 𝟘 as Q0, neg as qneg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Solver.Order use abs_nonneg, abs_of_nonneg, abs_of_nonpos, neg-≤-abs, ≤-abs
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+both : (V a : ℝ) (E F : ℝ → ℝ → ℝ → Type 1) (ps : List (ℝ × ℝ)) (x u b : ℝ) → Follows V a ps x u b E → Follows V a ps x u b F
+    → (y w c : ℝ) × E y w c × F y w c
+both V a E F [] x u b h g = (x, u, b, h, g)
+both V a E F ((k, t) ∷ ps) x u b h g = both V a E F ps _ _ _ h.1 g.1
+
+near : (V a s i T u b w f x y : ℝ) (ps : List (ℝ × ℝ)) → Follows V a ps 𝟘 u b (Arrives x w f s i T) → Follows V a ps 𝟘 u b (Arrives y w f s i T)
+    → x - y ≤ rat (2 // 1) * (slack * s * (T + rat (1 // (2 ^ 1022)) * i))
+near V a s i T u b w f x y ps h g =
+    let (z, _, _, one, two) = both V a _ _ ps 𝟘 u b h g in
+    lin (≤_trans _ _ _ (neg-≤-abs ℝ_algebra (z - x)) one.0 & ≤_trans _ _ _ (≤-abs ℝ_algebra (z - y)) two.0) (reify atom) unfold follows in tt
+
+-- The same j² times as large. Q is the part of the pace with 1 / j.
+scaled : (j i e W Q N gap : ℝ) → 𝟘 ≤ j → j * i ≡ 𝟙 → gap ≤ rat (2 // 1) * (slack * (W + i * Q) * (i * N + e * i))
+    → j * j * gap ≤ rat (1 // (2 ^ 42)) * ((W * j + Q) * (N + e))
+scaled j i e W Q N gap j0 one h =
+    let up : j * j * gap ≤ j * j * (rat (2 // 1) * (slack * (W + i * Q) * (i * N + e * i))) =
+      lin (j0 ✕ (j0 ✕ h)) (reify atom) unfold follows in tt in
+    let shape : j * j * (rat (2 // 1) * (slack * (W + i * Q) * (i * N + e * i))) ≡ rat (1 // (2 ^ 42)) * ((W * j + (j * i) * Q) * ((j * i) * N + e * (j * i))) =
+      ring (reify atom) (unfold alike in tt) in
+    let done : rat (1 // (2 ^ 42)) * ((W * j + (j * i) * Q) * ((j * i) * N + e * (j * i))) ≡ rat (1 // (2 ^ 42)) * ((W * j + Q) * (N + e)) =
+      (λ n. rat (1 // (2 ^ 42)) * ((W * j + one n * Q) * (one n * N + e * one n))) ∙ ring (reify atom) (unfold alike in tt) in
+    subst (λ z. j * j * gap ≤ z) (shape ∙ done) up
+
+rat_neg : (q : ℚ) → real (qneg q) ≡ neg (real q)
+rat_neg q = ap real (Q.ring (reify Q.atom) unfold Q.alike in tt) ∙ rat-sub Q0 q ∙ ring (reify atom) (unfold alike in tt)
+
+yes : (x y : ℚ) → leb x y ≡ true → x ≼ y
+yes x y e = leb→≤ x y (subst T (sym e) tt)
+
+no : (x y : ℚ) → leb x y ≡ false → y ≼ x
+no x y e = either_way x y (λ h. subst T e (≤→leb x y h))
+
+sized : (x : ℚ) → abs (real x) ≡ real (size x)
+sized x = by (leb Q0 x) refl
+  where
+    by : (c : Bool) → leb Q0 x ≡ c → abs (real x) ≡ real (cond c x (qneg x))
+    by true e = abs_of_nonneg ℝ_algebra _ (rat_mono Q0 x (yes _ _ e))
+    by false e = abs_of_nonpos ℝ_algebra _ (rat_mono x Q0 (no _ _ e)) ∙ sym (rat_neg x)
+
+-- What two places that the row q ends near to differ by at most.
+joined : (q : Bool × Words) (x y u b w f a j : ℚ) → Q0 ≺ j
+    → Paced (real x) (real u) (real b) (real w) (real f) (real a) (real j) q → Paced (real y) (real u) (real b) (real w) (real f) (real a) (real j) q
+    → j ⊠ j ⊠ (x ⊟ y) ≼ (1 // (2 ^ 42)) ⊠ (speeds q u b w f j ⊠ (span q b f ⊞ tiny))
+joined (t, (p, z, h, k, c)) x y u b w f a j pos one two =
+    let i = inv j in
+    let J0 : 𝟘 ≤ real j = rat_mono Q0 j (either_way j Q0 pos) in
+    let ji : real j * real i ≡ 𝟙 = sym (rat-mul j i) ∙ ap real (mul-inv_of_pos j pos) in
+    let q : Bool × Words = (t, (p, z, h, k, c)) in
+    let N = total t (p, z, h, k, c) (real b) (real f) in
+    let W = real (size u) + real (size w) in
+    let B = real b * real b + real f * real f + real (value p) * (real (value p) + real (value h)) + real (value z) * (real (value z) + real (value k))
+        + rat (2 // 1) * (real tiny * real tiny) in
+    let gap = near _ _ _ _ _ _ _ _ _ _ _ _ (one (real i) ji) (two (real i) ji) in
+    let named : real x - real y ≤ rat (2 // 1) * (slack * (W + real i * B) * (real i * N + real tiny * real i)) =
+      subst (λ l. real x - real y ≤ rat (2 // 1) * (slack * (l + real i * B) * (real i * N + real tiny * real i))) (λ n. sized u n + sized w n) gap in
+    let all = scaled (real j) (real i) (real tiny) W B N _ J0 ji named in
+    let left : real (j ⊠ j ⊠ (x ⊟ y)) ≡ real j * real j * (real x - real y) =
+      rat-mul (j ⊠ j) (x ⊟ y) ∙ (λ n. rat-mul j j n * rat-sub x y n) in
+    let fast : real (speeds q u b w f j) ≡ W * real j + B = simp (rat-add, rat-mul) refl in
+    let right : real ((1 // (2 ^ 42)) ⊠ (speeds q u b w f j ⊠ (span q b f ⊞ tiny))) ≡ rat (1 // (2 ^ 42)) * ((W * real j + B) * (N + real tiny)) =
+      rat-mul (1 // (2 ^ 42)) (speeds q u b w f j ⊠ (span q b f ⊞ tiny))
+      ∙ (λ n. rat (1 // (2 ^ 42)) * (rat-mul (speeds q u b w f j) (span q b f ⊞ tiny)
+          ∙ (λ m. fast m * (rat-add (span q b f) tiny ∙ (λ o. spanned q b f o + real tiny)) m)) n) in
+    rat_reflects _ _ (subst₂ (λ l r. l ≤ r) (sym left) (sym right) all)
+
+-- Next to x lies what counts for x.
+beside : (d x o : ℚ) → (x ≡ d) ⊎ Rounding d x o → Within2 x d ((1 // (2 ^ 10)) ⊠ size d)
+beside d x o (inr h) = h.1
+beside d x o (inl same) =
+    let up = size0 d in
+    (Q.lin (Q.◌&◌ same up) (reify Q.atom) unfold Q.follows in tt, Q.lin (Q.◌&◌ same up) (reify Q.atom) unfold Q.follows in tt)
+  where
+    size0 : (d : ℚ) → Q0 ≼ size d
+    size0 d = rat_reflects Q0 (size d) (subst (λ z. 𝟘 ≤ z) (sized d) (abs_nonneg ℝ_algebra (real d)))
+
+pub strays : (d : ℚ) (o : ℚ) (u b w f v a j e : ℕ) (q : Bool × Words)
+    → Far q d (value e) (value u) (value b) (value w) (value f) (value j) → Finds e u b w f v a j (Ok q)
+    → Strays d o (value u) (value b) (value w) (value f) (value a) (value j) q
+strays d o u b w f v a j e q far (ask, (y, place, _, _, own)) x where' paced =
+    let pos : Q0 ≺ value j = λ h. Q.lin (Q.◌&◌ h ask.10.0) (reify Q.atom) unfold Q.follows in tt in
+    let J0 : Q0 ≼ value j = either_way (value j) Q0 pos in
+    let K : Q0 ≼ value j ⊠ value j = Q.lin (Q.◌✕◌ J0 J0) (reify Q.atom) unfold Q.follows in tt in
+    let one = beside d x o where' in
+    let two = beside (value e) y _ (elim place [ | inl same ↦ inl same | inr aside ↦ inr aside.1 ]) in
+    let there = joined q y x _ _ _ _ _ _ pos own paced in
+    let back = joined q x y _ _ _ _ _ _ pos paced own in
+    let forth : value j ⊠ value j ⊠ (value e ⊟ d) ≼ room q d (value e) (value u) (value b) (value w) (value f) (value j) =
+      Q.lin (Q.◌&◌ there (Q.◌&◌ (Q.◌✕◌ K two.1) (Q.◌✕◌ K one.0))) (reify Q.atom) unfold Q.follows in tt in
+    let home : value j ⊠ value j ⊠ (d ⊟ value e) ≼ room q d (value e) (value u) (value b) (value w) (value f) (value j) =
+      Q.lin (Q.◌&◌ back (Q.◌&◌ (Q.◌✕◌ K two.0) (Q.◌✕◌ K one.1))) (reify Q.atom) unfold Q.follows in tt in
+    elim far [ | inl never ↦ never forth | inr never ↦ never home ]

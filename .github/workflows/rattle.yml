@@ -65,8 +65,11 @@ jobs:
       - name: Package the library and Python wheel
         run: python3 packaging/release.py --disk-cache "$RATTLE_DISK_CACHE"
 
+      - name: Build the planner in floating point by itself, to count how often it has no answer
+        run: cd rattle && $BAZEL build $OPTIONS $BUILD_OPTIONS //fast:fast_shared
+
       - name: Pack the programs, the library and the packages, for the jobs that check them
-        run: tar -cf programs.tar rattle/bazel-bin/*/*_cli rattle/bazel-bin/ffi/motion_shared build/release
+        run: tar -cf programs.tar rattle/bazel-bin/*/*_cli rattle/bazel-bin/ffi/motion_shared rattle/bazel-bin/fast/fast_shared build/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: programs
@@ -191,8 +194,16 @@ jobs:
           python3 tests/unit/test_stress_replan.py
           python3 tests/random/stress_replan.py check "$MOTION_LIBRARY" --moves 200 --cycle 0.01 --jobs 4
 
-      - name: Test that a rounded state on the way to a target in motion costs no detour
+      - name: Test how rarely a rounded state on the way to a target in motion costs a detour, and how rarely the planner has no answer
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_late_replans.py
+
+      - name: Check the answers of the planner in floating point with exact arithmetic, and how rarely it has none
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/checks/check_fast.py rattle/bazel-bin/fast/fast_shared short
+          python3 tests/checks/check_fast_plain.py rattle/bazel-bin/fast/fast_shared 5000
+          python3 tests/checks/check_fast_group.py rattle/bazel-bin/fast/fast_shared 1000
 
       - name: Test planning several joints through Python
         run: MOTION_LIBRARY="$PWD/rattle/bazel-bin/ffi/motion_shared" python3 tests/checks/check_axes.py

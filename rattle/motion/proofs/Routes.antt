@@ -1,8 +1,12 @@
 -- What each route's solver promises, carried to the motion that `sample` reads: the limits and the end of the phases. Nothing
 -- here cites a goal.
 from RattleGenerated.Prelude use Bool, false, true, eqb, ℕ, Result, Ok, Err, ⊤, ◌≡◌, ◌⊎◌
+from native.Rat use total
+from Rattle.motion.crate.proofs.Down use limit-pos
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-word, room, room-small, size-finite
+from Rattle.motion.specs.Lemmas.Words use nonneg, value-to_bits, zero-word
 from Rattle.motion.specs use
-    value, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit,
+    displacement, plain-ask, signed, v-start, v-target, value, Size, Scale, Accelerates, Speeds, Jerks, Holds-exact, Holds-target, over, a-limit, v-limit, j-limit,
     Always, Keeps, PlannedAt, VelocityPlain, VelocityJerk, VelocitySwept, PositionPlain, OverTrapezoid,
     PositionJerk, OverRest, exact, extended, infinity, KeepsFor, Planned, PlannedFor, Safe as Promised, flag
 from Rattle.motion.crate.proofs.Formed use built, flag-small, zero-finite, one-finite, still-finite
@@ -17,12 +21,17 @@ use Rattle.motion.crate.proofs.Trapezoid as Trapezoid
 use Rattle.motion.crate.proofs.Position as Moves
 use Rattle.motion.crate.proofs.General as General
 use Rattle.motion.crate.proofs.Rest as Rest
+use Rattle.motion.crate.proofs.Checked as Checked
+from Rattle.motion.crate.proofs.Down use turned
+from Rattle.motion.specs.Lemmas.Landed use landed, lands
+from Rattle.motion.crate.proofs.Position use Own, Rows
+from Rattle.motion.crate.proofs.Bound use timed
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌
+from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌
 from std.Bool use false≢true
 from Prim.Native.Nat use ◌^◌
 from std.Logic use inl, inr
-from std.Path use refl, sym, ◌∙◌
+from std.Path use refl, subst, sym, ◌∙◌
 
 abbrev pub At : input-Input → sample-Trajectory → input-Control → Bool → Type 0
 At i tr c u = Always i tr × Keeps c u i tr
@@ -100,7 +109,30 @@ dispatch i tr fit Position true control unlimited planned =
         ((done.3, done.0, λ _. done.1,
           λ limited. absurd (false≢true (sym limited ∙ unlimited)), done.4, done.5, whole, done.6),
          inr (found.7.0, done.2))
-      | inr over' ↦
+      | inr (inr quick) ↦
+        let asked = quick.1 in
+        let bounds = asked.6 in
+        let found = quick.2 in
+        let q = found.0 in
+        let kept = landed (plain-ask i quick.0) found.1 q found.3.0 in
+        let fine = kept.0 in
+        let w1 = finite-word q.t1 fine.0.2 found.2.0 in
+        let w2 = finite-word q.t2 fine.0.3 found.2.1 in
+        let w3 = finite-word q.t3 fine.0.4 found.2.2 in
+        let both = Checked.rows (plain-ask i quick.0) found.1 q _ _ _ (value-to_bits q.t1 fine.0.2 found.2.0) (value-to_bits q.t2 fine.0.3 found.2.1)
+              (value-to_bits q.t3 fine.0.4 found.2.2) (total _ Q0 (limit-pos (to_bits i.limits.a_max) bounds.1)) kept found.4 in
+        let done = Moves.kept i tr fit control quick.0 asked (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) found.1 both.0
+              (displacement i) (inl refl) both.1 found.5 in
+        let whole =
+            built tr 2 (flag found.1) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
+                (to_bits i.target.v) (to_bits i.target.a) 4607182418800017408 (to_bits i.limits.a_max)
+                (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0 0 found.5 omega (flag-small found.1)
+                asked.0 bounds.6 zero-finite asked.1 bounds.7 (still-finite (to_bits i.target.a) asked.2)
+                one-finite bounds.4 w1 w2 w3 zero-finite zero-finite in
+        ((done.3, done.0, λ _. done.1,
+          λ limited. absurd (false≢true (sym limited ∙ unlimited)), done.4, done.5, whole, done.6),
+         inr (found.5.0, done.2))
+      | inr (inl over') ↦
         let m = over'.0 in
         let down = over'.1 in
         let found = over'.4 in
@@ -119,8 +151,8 @@ dispatch i tr fit Position false control unlimited planned =
         let solved = found.6.0 in
         let words' = found.6.1.3 in
         let both = General.safe i tr fit control asked limits.0 limits.1 limits.2 found.0 found.1 found.2
-              found.3 found.4 found.5 solved.2 solved.3 solved.4
-              words'.0 (elim words'.1 [ inl own ↦ inl own | inr aside ↦ inr (aside.0, aside.1) ]) words'.4 found.7 in
+              found.3 found.4 found.5 solved.2 solved.3 (timed _ _ _ _ _ _ _ _ _ _ _ solved.4)
+              words'.0 (elim words'.1 [ inl own ↦ inl own | inr aside ↦ inr (inr aside.0, aside.1) ]) words'.4 found.7 in
         let done = both.0 in
         let words = both.1 in
         let given = solved.2 in
@@ -132,7 +164,26 @@ dispatch i tr fit Position false control unlimited planned =
                 words.0 words.1 words.2 words.3 words.4 in
         ((done.4, done.0, λ _. done.1, λ _. done.2, done.5, done.6, whole, both.2),
          inl (found.7.0, done.3))
-      | inr rest ↦
+      | inr (inr quick) ↦
+        let asked = quick.0 in
+        let limits = quick.1 in
+        let found = limits.3 in
+        let given = found.6.2 in
+        let pos = limit-pos (to_bits i.limits.j_max) given.9 in
+        let way = lands i limits.0 limits.1 found.0 (found.1, found.2, found.3, found.4, found.5) pos found.7 in
+        let both = General.safe i tr fit control asked limits.0 limits.1 limits.2 found.0 found.1 found.2
+              found.3 found.4 found.5 given way.1 way.0 way.2.0 way.2.1 way.2.2 found.8 in
+        let done = both.0 in
+        let words = both.1 in
+        let whole =
+            built tr 3 (flag found.0) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+                (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0
+                found.1 found.2 found.3 found.4 found.5 found.8 omega (flag-small found.0)
+                found.6.0 given.0 given.1 found.6.1 given.2 given.3 given.6 zero-finite
+                words.0 words.1 words.2 words.3 words.4 in
+        ((done.4, done.0, λ _. done.1, λ _. done.2, done.5, done.6, whole, both.2),
+         inl (found.8.0, done.3))
+      | inr (inl rest) ↦
         let m = rest.0 in
         let down = rest.1 in
         let found = rest.6 in

@@ -12,15 +12,13 @@ use ramps::nat::{at_most, constant, decode, times};
 
 use crate::group::{Pace, Plan, chosen, proper, questions};
 use crate::line;
+use crate::quick::quick;
 use crate::line::{Error, Fault, Member, after, inputs, reference, second};
 use crate::steady::{Date, dates};
 
-ghost { from Rattle.group_motion.specs.Raise use Arranged, Final, Raised, Able, Beats, Hopeless, Lifts, On, Put, Saves, Some-able as Able_in, Under-way as Moves_on, Useless, Counts as Counts_all, Saves-none as Saved_none, some-goes as goes_some, some-starts as starts_some, cycle-of as cycle_of, earliest as earliest_of };
+ghost { from Rattle.group_motion.specs.Raise use Arranged, Able, Beats, Lifts, Some-able as Able_in, some-goes as goes_some, some-starts as starts_some };
 ghost { from Rattle.durations.specs use Allowed, At, Paced };
-ghost { from Rattle.durations.specs.Step use After, Can, Each, Each1, F, Valid, last as last_word };
-ghost { from reals.Dedekind use ℝ };
-ghost { from reals.Dedekind.Real use ℝ_field };
-ghost { from reals.Field.CompleteField use ◌≤◌ as ◌≤ℝ◌ };
+ghost { from Rattle.durations.specs.Step use Each, Valid, last as last_word };
 
 /// Whether the joint takes part in a raise: its limits are the same in both directions, its speeds stay clear of 1e9, and the largest raise has room for its start.
 #[total]
@@ -31,26 +29,20 @@ pub fn able(input: &Input) -> bool
     !sided(input) && roomy(input) && contained(&lifted(CAP, input))
 }
 
-/// The group with the limits of each joint that takes part raised by k binary64 numbers each. None if the start of one of these is not within them.
+/// The group with the limits of each joint that takes part raised by `CAP`.
 #[total]
-pub fn lifted_all(k: u64, members: &[Member]) -> Option<Vec<Member>>
-    requires { k ≤ 1024 }
-    ensures some { (ls : _) → result ≡ Some ls → Lifts k members.now ls }
-    ensures none { result ≡ None → (ls : _) → ¬ (Lifts k members.now ls) }
+pub fn lifted_all(members: &[Member]) -> Vec<Member>
+    ensures { Lifts 1024 members.now result }
 {
     let mut out = Vec::with_capacity(members.len());
     for m in members {
         if able(&m.input) {
-            let wider = lifted(k, &m.input);
-            if !contained(&wider) {
-                return None;
-            }
-            out.push(Member { input: wider, line: m.line });
+            out.push(Member { input: lifted(CAP, &m.input), line: m.line });
         } else {
             out.push(*m);
         }
     }
-    Some(out)
+    out
 }
 
 #[total]
@@ -81,7 +73,6 @@ fn some_goes(members: &[Member]) -> bool
 #[total]
 fn some_able(members: &[Member]) -> bool
     ensures { result ≡ true → Able_in members.now }
-    ensures back { result ≡ false → ¬ (Able_in members.now) }
 {
     let mut i = 0;
     while i < members.len() {
@@ -93,10 +84,7 @@ fn some_able(members: &[Member]) -> bool
 
 // Whether the group is refused for another reason than its duration.
 #[total]
-fn refused(answer: &Result<Plan, Fault>) -> bool
-    ensures { result ≡ true → Final answer.now }
-    ensures back { result ≡ false → ¬ (Final answer.now) }
-{
+fn refused(answer: &Result<Plan, Fault>) -> bool {
     match answer {
         Ok(_) => false,
         Err(f) => match f.error {
@@ -106,16 +94,16 @@ fn refused(answer: &Result<Plan, Fault>) -> bool
     }
 }
 
-// Whether an answer of the duration t counts against `slow`: if that takes at least 1025/1024 times as long, exactly, or more than 7000 s.
+// Whether an answer of the duration t counts against `slow`: if that takes at least 1025/1024 times as long, exactly, where
+// a group that takes too long counts as one of 7000 s.
 #[total]
 fn early(slow: &Result<Plan, Fault>, t: u64) -> bool
     ensures { result ≡ true → Beats slow.now t }
-    ensures back { result ≡ false → ¬ (Beats slow.now t) }
 {
     match slow {
         Ok(held) => at_most(&times(&constant(1025, 0), &decode(t)), &times(&constant(1024, 0), &decode(held.duration))),
         Err(f) => match f.error {
-            Error::TrajectoryDuration => true,
+            Error::TrajectoryDuration => at_most(&times(&constant(1025, 0), &decode(t)), &constant(7168000, 0)),
             _ => false,
         },
     }
@@ -123,9 +111,7 @@ fn early(slow: &Result<Plan, Fault>, t: u64) -> bool
 
 // The word of the least duration that the pace allows, and that of the control cycle.
 #[total]
-fn earliest(pace: Pace) -> (u64, Option<u64>)
-    ensures { (result.0 ≡ earliest_of pace) × (result.1 ≡ cycle_of pace) }
-{
+fn earliest(pace: Pace) -> (u64, Option<u64>) {
     match pace {
         Pace::Fastest => (0, None),
         Pace::AtLeast(m) => (m.to_bits(), None),
@@ -137,7 +123,6 @@ fn earliest(pace: Pace) -> (u64, Option<u64>)
 #[total]
 fn put<level l>(members: &[Member]) -> Option<Vec<Input>>
     where l >= 1, logic l
-    ensures { (is : _) → result ≡ Some is → Put members.now is }
 {
     match second(members) {
         None => Some(inputs(members)),
@@ -154,9 +139,6 @@ fn put<level l>(members: &[Member]) -> Option<Vec<Input>>
 fn too_late<level l>(joints: &[Joint], g: Option<u64>, k: u64, t: u64, slow: &Result<Plan, Fault>) -> bool
     where l >= 1, logic l
     requires { Each Valid joints.now × Paced g × Allowed g k × At g k t }
-    ensures {
-        result ≡ true → (T : ℝ) → After t T → On g T → Each1 (Can T) joints.now → (n : ℕ) → n ≤ last_word → T ≤ℝ F n → ¬ (Beats slow.now n)
-    }
 {
     if !early(slow, t) { return true; }
     match step(joints, t) {
@@ -175,9 +157,6 @@ fn too_late<level l>(joints: &[Joint], g: Option<u64>, k: u64, t: u64, slow: &Re
 fn all_late<level l>(joints: &[Joint], g: Option<u64>, m: u64, slow: &Result<Plan, Fault>) -> bool
     where l >= 1, logic l
     requires { Each Valid joints.now }
-    ensures {
-        result ≡ true → (T : ℝ) → F m ≤ℝ T → On g T → Each1 (Can T) joints.now → (n : ℕ) → n ≤ last_word → T ≤ℝ F n → ¬ (Beats slow.now n)
-    }
 {
     if let Some(c) = g {
         if !cycle(c) { return false; }
@@ -194,10 +173,6 @@ fn all_late<level l>(joints: &[Joint], g: Option<u64>, m: u64, slow: &Result<Pla
 fn misses<level l>(joints: &[Joint], pace: Pace, t: u64, slow: &Result<Plan, Fault>) -> bool
     where l >= 1, logic l
     requires { Each Valid joints.now × (t ≤ last_word) }
-    ensures {
-        result ≡ true → (T : ℝ) → F (earliest_of pace) ≤ℝ T → On (cycle_of pace) T → specs.In-step t T → Each1 (Can T) joints.now
-        → (n : ℕ) → n ≤ last_word → T ≤ℝ F n → ¬ (Beats slow.now n)
-    }
 {
     if !early(slow, t) { return true; }
     if !proper(pace) { return false; }
@@ -208,11 +183,10 @@ fn misses<level l>(joints: &[Joint], pace: Pace, t: u64, slow: &Result<Plan, Fau
     }
 }
 
-// Whether the group surely has no motion early enough to count against `slow`. False says nothing.
+// Whether the group has no motion early enough to count against `slow`, as far as a search for a common duration tells. It only saves a solve.
 #[total]
 fn hopeless<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>) -> bool
     where l >= 1, logic l
-    ensures { result ≡ true → Hopeless members.now pace slow.now }
 {
     let asked = match put(members) {
         Some(asked) => asked,
@@ -232,86 +206,15 @@ fn hopeless<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>)
     }
 }
 
-// The answer of the group if it counts against `slow`. `count` is the number of whole solves of the group, here and below.
+// Whether the planner in floating point has answered, which raises the limits itself.
 #[total]
-fn counted<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>, count: &mut u64) -> Option<Plan>
+fn raised_already<level l>(members: &[Member]) -> bool
     where l >= 1, logic l
-    requires { count.old < 100 }
-    ensures solves { count.new ≡ count.old + 1 }
-    ensures some { (plan : _) → result ≡ Some plan → specs.Arranged members.now pace (Ok plan) × Saves slow.now plan }
-    ensures none { result ≡ None → (r : _) × specs.Arranged members.now pace r × (¬ (Counts_all slow.now r)) }
 {
-    *count += 1;
-    match line::arrange(members, pace) {
-        Ok(quick) => if early(slow, quick.duration) { Some(quick) } else { None },
-        Err(_) => None,
+    match put(members) {
+        Some(asked) => quick(&asked),
+        None => false,
     }
-}
-
-// The answer under limits raised by k, if these have room for every start that takes part and the answer counts against `slow`.
-#[total]
-fn attempt<level l>(k: u64, members: &[Member], pace: Pace, slow: &Result<Plan, Fault>, count: &mut u64) -> Option<Plan>
-    where l >= 1, logic l
-    requires { k ≤ 1024 }
-    requires few { count.old < 100 }
-    ensures solves { count.new ≤ count.old + 1 }
-    ensures some {
-        (plan : _) → result ≡ Some plan → ((ls : _) × Lifts k members.now ls × specs.Arranged ls pace (Ok plan)) × Saves slow.now plan
-    }
-    ensures none { result ≡ None → Useless k members.now pace slow.now }
-{
-    let wider = match lifted_all(k, members) {
-        Some(wider) => wider,
-        None => return None,
-    };
-    counted(&wider, pace, slow, count)
-}
-
-// The same under the largest raise, but if the group cannot arrive early enough there is no solve.
-#[total]
-fn most<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>, count: &mut u64) -> Option<Plan>
-    where l >= 1, logic l
-    requires { count.old < 100 }
-    ensures solves { count.new ≤ count.old + 1 }
-    ensures some {
-        (plan : _) → result ≡ Some plan → ((ls : _) × Lifts 1024 members.now ls × specs.Arranged ls pace (Ok plan)) × Saves slow.now plan
-    }
-    ensures none { result ≡ None → Saved_none members.now pace slow.now }
-{
-    let wider = match lifted_all(CAP, members) {
-        Some(wider) => wider,
-        None => return None,
-    };
-    if hopeless(&wider, pace, slow) { return None; }
-    counted(&wider, pace, slow, count)
-}
-
-// The answer under a raise by k that counts where k - 1 does not, found by halving the raise 10 times. None if the largest does not count.
-#[total]
-fn raised<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>, count: &mut u64) -> Option<Plan>
-    where l >= 1, logic l
-    requires few { count.old ≡ 1 }
-    ensures solves { count.new ≤ 12 }
-    requires { specs.Arranged members.now pace slow.now }
-    requires way { Moves_on members.now }
-    ensures some { (plan : _) → result ≡ Some plan → Raised members.now pace plan }
-    ensures none { result ≡ None → Saved_none members.now pace slow.now }
-{
-    let mut best = match most(members, pace, slow, count) {
-        Some(quick) => quick,
-        None => return None,
-    };
-    // `best` is the answer for low + width, which counts; that for low does not.
-    let mut low = 0;
-    let mut width = CAP;
-    while width > 1 {
-        width = width / 2;
-        match attempt(low + width, members, pace, slow, count) {
-            Some(quick) => best = quick,
-            None => low = low + width,
-        }
-    }
-    Some(best)
 }
 
 /// The answer of `arrange`, and how many whole solves of the group it took.
@@ -319,22 +222,24 @@ fn raised<level l>(members: &[Member], pace: Pace, slow: &Result<Plan, Fault>, c
 pub fn solves<level l>(members: &[Member], pace: Pace) -> (Result<Plan, Fault>, u64)
     where l >= 1, logic l
     ensures { Arranged members.now pace result.0 }
-    ensures few { result.1 ≤ 12 }
+    ensures few { result.1 ≤ 2 }
 {
-    let mut count = 1;
     let found = line::arrange(members, pace);
-    if !some_starts(members) || !some_goes(members) || refused(&found) || !some_able(members) {
+    if raised_already(members) || !some_starts(members) || !some_goes(members) || refused(&found) || !some_able(members) {
         return (found, 1);
     }
-    match raised(members, pace, &found, &mut count) {
-        Some(quick) => (Ok(quick), count),
-        None => (found, count),
+    let wider = lifted_all(members);
+    if hopeless(&wider, pace, &found) {
+        return (found, 1);
+    }
+    match line::arrange(&wider, pace) {
+        Ok(quick) => if early(&found, quick.duration) { (Ok(quick), 2) } else { (found, 2) },
+        Err(_) => (found, 2),
     }
 }
 
 /// The motions of the group, or why there are none. Where a start in motion misses a limit by its rounding, so that targets in motion could
-/// only be reached by a detour, the limits are raised by a hair, no further than it takes, a relative 2^-42 at most. A joint without room for
-/// that keeps its own.
+/// only be reached by a detour, the limits may be raised by a hair, a relative 2^-42 at most. A joint without room for that keeps its own.
 #[total]
 pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l

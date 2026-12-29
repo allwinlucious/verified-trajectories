@@ -89,7 +89,7 @@ uint32_t motion_joints_controller_init(motion_joints_head *MOTION_RESTRICT head,
  * count: the others go on along the line without it. The state commanded is past a limit only before motion_move_recovery of places[i].now.motion.
  *
  * A group that has to arrive MOVING: change a joint only when it has a new target. A commanded state is rounded, and can miss by a hair the only
- * motion that is as fast. The limits are then raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up
+ * motion that is as fast. The limits may then be raised by at most a relative 2^-42 to save the detour, but each new plan on the way uses up
  * some of that room, and a joint that starts more than about 2.3e-13 past a limit is not raised. A joint that is passed back unchanged needs none of it.
  *
  * A joint that is MOTION_OFF counts as finished from its first cycle on, also while it goes on moving. So a loop that ends when

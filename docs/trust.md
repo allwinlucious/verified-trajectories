@@ -162,7 +162,7 @@ The [tests](reproduce.md) check the returned answers, which is evidence, not pro
 **Joints of a group without a jerk limit, in the planner in doubles.** Each may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is the
 greatest speed on its way and `T` the common time ([contract](../rattle/fast/specs/PlainGroup.antt), [why this much](math.md#next-to-a-tie-without-a-jerk-limit)).
 The speed at the end is that of the target exactly, and one joint alone may still miss up to twice as much. An example: a joint goes from rest to rest in 2 s and at most at 1 m/s. It may miss
-its target by about `1.8·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`. No crate of the library uses this planner yet.
+its target by about `1.8·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`. The library plans such groups by it.
 
 ### Two acceleration limits of very different size
 
@@ -321,6 +321,20 @@ A proof shows that the code meets a statement, not that the statement is the rig
   [`motion`](../statements/motion.txt) and of [`group_motion`](../statements/group_motion.txt)). Next to a jump of the least
   time `plan` may answer a displacement a rounding away (`Aside` of
   [`position_jerk_general`](../statements/position_jerk_general.txt)). No running time is proved.
+- **What `plan` promises rests on contracts that are not proved yet.** [`rattle/fast`](../rattle/fast/src/lib.rt) answers in floating point and checks each answer once. It plans one
+  joint by position, and by velocity under a jerk limit, and joints that arrive together by position, with a jerk limit or without, as soon as they can, after a minimum duration or after whole cycles. No other planner
+  runs behind it: where it finds no answer, the call is refused. For one joint it is proved what such a refusal says (`Unfound` of
+  [`motion`](../statements/motion.txt)): `InvalidInput` if and only if the request breaks a rule. `TrajectoryDuration` and `LimitRange` do not say there that no motion exists; how rarely one is missed is
+  tested ([`check_late_replans.py`](../tests/checks/check_late_replans.py)). For groups the contract still says that none exists. The functions that call it have the contracts of the calls themselves, whose goals are open: `jerk`, `plain` and `velocity` of
+  [`checked.rt`](../rattle/motion/src/checked.rt), and `plan` of [`quick.rt`](../rattle/group_motion/src/quick.rt) with `smooth` and `turned`, which write its answers. All
+  other goals of `motion`, `group_motion` and the crates above them are proved from these. `bazel run //fast:fast.dev`, `//motion:motion.dev` and
+  `//group_motion:group_motion.dev` name the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses the crates.
+  For one joint with finite limits the contract says what the planner promises: its end is within the table, and no motion that ends within three quarters of those errors is
+  shorter by more than the tolerance on the time (`Right` and `Plain-Right`). It does not cover numbers below 1e-60, which the planner takes for 0, a limit that stands in for a missing or a far higher
+  one, and tiny motions that are planned in finer units. With a missing limit and for groups the contract still describes the answers of the exact solvers, which this planner does not
+  give to the last digit. These goals cannot be closed before the contracts are restated, and nothing is proved there.
+  [The exact model](../tests/random/stress_library.py) tests the answers. What `plan_axes` plans, joints of a group by velocity, with a limit of zero or whose speed jumps, and limits per direction
+  are still planned by the exact solvers, and so are a way back and a stop.
 - **That a loop which plans in every cycle arrives is a theorem beside the contracts.** No contract of `replan` says it. `arrives` proves it from
   the contract alone: in [`motion`](../rattle/motion/proofs/Arrives.antt) for motions without a way back, and in
   [`outside`](../rattle/outside/proofs/Arrives.antt), whose `replan` the library calls, for all, with the way back counted in the time left.
@@ -406,9 +420,9 @@ together, and the comparison is a test.
   the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
   other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
   adapter from the two to a slice is trusted too.
-- **Three crates outside the library are built without their proofs** (`proved = False`). No crate of the library depends on them,
-  and they are in no release. Two are a [faster planner](../rattle/fast/BUILD.bazel), an experiment, and [its measurements](../rattle/fast/any/BUILD.bazel).
-  The contracts of the planner are not all proved. The third is the test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the
+- **Three crates are built without their proofs** (`proved = False`). One is the [planner in floating point](../rattle/fast/BUILD.bazel), on which the library
+  rests as said above: not all of its contracts are proved. The other two are outside the library and in no release: [its measurements](../rattle/fast/any/BUILD.bazel),
+  and the test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the
   requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
   an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
   `outside_joints`, `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.
@@ -423,6 +437,7 @@ together, and the comparison is a test.
   do not ask for it: [a program that always takes the detour to the exact target](../tests/attacks/velocity_state/src/counts.rt) is proved to meet every clause of `between`.
   Tests fail on such a program for the two position solvers ([`stress_direct.py`](../tests/random/stress_direct.py),
   [`stress_directional_near.py`](../tests/random/stress_directional_near.py)). For `velocity_state` that is one example, in the tests of the attack.
+  `plan` promises more for one joint in position control ([`short`](../spec/motion.md#promise-a-start-next-to-a-jump)).
 
 - **The last bits of a time in `unlimited`.** The time of a steady motion or of a jump of the position is proved to be within a share `2⁻⁵²` of the exact one, plus `3·2⁻¹⁰⁷⁴` s, and no clause
   says which of the numbers there it is, as `exact` does in the other solvers for one joint: for a change of 1 at the rate 1 a program that answers the number after 1.0 s
