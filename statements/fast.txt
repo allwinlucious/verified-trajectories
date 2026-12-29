@@ -756,14 +756,21 @@ pub const KEEPS: u32 =
   ensures brief { result ≡ true → specs.Brief q.now v.now jerk }
 #[inline(always)] pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
   where l >= 1, logic l
+  requires { specs.Seen s.now v.now }
   ensures right
     { result ≡ 0 → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Normal time →
   specs.Follows o q v.now time next row.now }
 #[derive(Copy, Clone, Drop)] pub struct Miss { pub speed: f64, pub by: f64, pub way: f64, pub lag: f64, }
 #[inline(always)] pub fn roughly(s: &Sums, v: &View, row: &Row, whole: f64, gained: f64) -> Miss
+  ensures roughly
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Steady q v.now row.now →
+  specs.Gained row.now gained → specs.Misses false q v.now row.now whole result }
 #[inline(never)] pub fn closely(s: &Sums, v: &View, row: &Row, whole: f64) -> Miss
   requires { specs.Seen s.now v.now
   × specs.Bounded row.now }
+  ensures closely
+    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Steady q v.now row.now →
+  specs.Misses true q v.now row.now whole result }
 #[inline(always)] pub fn run(at:(f64, f64), time: f64, a: f64, b: f64) ->(f64, f64)
   ensures ran { specs.Ran at time a b result }
 #[inline(always)] pub fn missed(s: &Sums, v: &View, row: &Row, whole: f64) ->(f64, f64)
@@ -1463,9 +1470,10 @@ from Rattle.ramps.specs use size
 from reals.Analysis.Continuous use Uniform
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use abs, In, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.CompleteField use abs, In, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond
 from std.Logic use ◌⊎◌
 pub record Box : Type 0 where pub slow : ℚ pub fast : ℚ pub near : ℚ pub near-pace : ℚ pub far : ℚ pub far-pace
   : ℚ
@@ -1526,18 +1534,15 @@ Peak q down p h s x w =
 abbrev pub Takes-to : Ask → (s x w : ℝ) → Type 1
 Takes-to q s x w =
   Motion x (real q.u) (real q.b) w (real q.f) (real q.v) (real q.a) (real q.j) s
-abbrev pub Unlisted : Ask → Box → ℝ → Type 1
-Unlisted q B T =
-  ((s : ℝ) → Takes-to q s (nearest B s) (real B.fast) → T ≤ s)
-  × ((s : ℝ) → Takes-to q s (furthest B s) (real B.slow) → T ≤ s)
-  × ((down : Bool) (p h s x w : ℝ) → Peak q down p h s x w → Inside B s x w → T ≤ s)
-abbrev pub Listed : Type 1
-Listed =
-  (q : Ask) (B : Box) (T : ℝ) → Able q → Window-of q B → Unlisted q B T → (x w s : ℝ) → Takes-to q s x w →
-  Inside B s x w → T ≤ s
-abbrev pub Peak-moves : Type 1
-Peak-moves =
-  (q : Ask) (down : Bool) (p h s x w : ℝ) → Able q → Keeps q w → Peak q down p h s x w → Takes-to q s x w
+abbrev pub Furthest : Ask → (s x w : ℝ) → Type 1
+Furthest q s x w =
+  (x' : ℝ) → Takes-to q s x' w → x' ≤ x
+abbrev pub Nearest : Ask → (s x w : ℝ) → Type 1
+Nearest q s x w =
+  (x' : ℝ) → Takes-to q s x' w → x ≤ x'
+abbrev pub Ramp-time : Ask → ℝ → Type 1
+Ramp-time q s =
+  real q.j * s ≡ abs (real q.f - real q.b)
 pub record Edges : Type 1 where pub slow : ℝ → ℝ pub fast : ℝ → ℝ pub near : ℝ → ℝ pub far : ℝ → ℝ
 abbrev pub Ends-in : Edges → (s x w : ℝ) → Type 0
 Ends-in M s x w =
@@ -1552,6 +1557,24 @@ lines B =
   λ _. real B.fast; near =
   nearest B; far =
   furthest B }
+abbrev pub Enters : Ask → Edges → Bool → (s x w : ℝ) → Type 1
+Enters q M down s x w =
+  Ramp-time q s
+  ⊎ ((w ≡ cond down (M.fast s) (M.slow s))
+  ⊎ (x ≡ cond down (M.far s) (M.near s)))
+abbrev pub Unlisted : Ask → Box → ℝ → Type 1
+Unlisted q B T =
+  ((s : ℝ) → Takes-to q s (nearest B s) (real B.fast) → Furthest q s (nearest B s) (real B.fast) → T ≤ s)
+  × ((s : ℝ) → Takes-to q s (furthest B s) (real B.slow) → Nearest q s (furthest B s) (real B.slow) → T ≤ s)
+  × ((down : Bool) (p h s x w : ℝ) → Peak q down p h s x w → Inside B s x w → Enters q (lines B) down s x w → T
+  ≤ s)
+abbrev pub Listed : Type 1
+Listed =
+  (q : Ask) (B : Box) (T : ℝ) → Able q → Window-of q B → Unlisted q B T → (x w s : ℝ) → Takes-to q s x w →
+  Inside B s x w → T ≤ s
+abbrev pub Peak-moves : Type 1
+Peak-moves =
+  (q : Ask) (down : Bool) (p h s x w : ℝ) → Able q → Keeps q w → Peak q down p h s x w → Takes-to q s x w
 abbrev pub Steady : (o s : ℝ) → (ℝ → ℝ) → Type 1
 Steady o s F =
   Uniform o s F
@@ -1574,12 +1597,13 @@ Shut q M o =
   M.slow o ≤ w' → w' ≤ M.fast o → x' ≤ M.far o → ⊥)
 abbrev pub Unlisted-from : Ask → Edges → (o T : ℝ) → Type 1
 Unlisted-from q M o T =
-  ((s : ℝ) → o ≤ s → Takes-to q s (M.near s) (M.fast s) → T ≤ s)
-  × ((s : ℝ) → o ≤ s → Takes-to q s (M.far s) (M.slow s) → T ≤ s)
-  × ((down : Bool) (p h s x w : ℝ) → o ≤ s → Peak q down p h s x w → Ends-in M s x w → T ≤ s)
+  ((s : ℝ) → o ≤ s → Takes-to q s (M.near s) (M.fast s) → Furthest q s (M.near s) (M.fast s) → T ≤ s)
+  × ((s : ℝ) → o ≤ s → Takes-to q s (M.far s) (M.slow s) → Nearest q s (M.far s) (M.slow s) → T ≤ s)
+  × ((down : Bool) (p h s x w : ℝ) → o ≤ s → Peak q down p h s x w → Ends-in M s x w → Enters q M down s x w →
+  T ≤ s)
 abbrev pub Listed-from : Type 1
 Listed-from =
-  (q : Ask) (M : Edges) (o T : ℝ) → Able q → ((s : ℝ) → o ≤ s → Moves-between q M o s) → Shut q M o →
+  (q : Ask) (M : Edges) (o T : ℝ) → Able q → ((s : ℝ) → o ≤ s → s < T → Moves-between q M o s) → Shut q M o →
   Unlisted-from q M o T → (x w s : ℝ) → o ≤ s → Takes-to q s x w → Ends-in M s x w → T ≤ s
 abbrev pub Misses-by : Ask → (s x y : ℝ) → Type 1
 Misses-by q s x y =
@@ -1593,14 +1617,19 @@ Shut-group W q θ o =
   (real q.j * o ≤ abs (real q.f - real q.b))
   ⊎ ((x x0 y x' x0' y' : ℝ) → Misses-by q o x y → Allowed W q θ o x0 y → x0 ≤ x → Misses-by q o x' y' → Allowed
   W q θ o x0' y' → x' ≤ x0' → ⊥)
+abbrev pub Enters-group : Window → Ask → (θ : ℚ) → Bool → (s x y : ℝ) → Type 1
+Enters-group W q θ down s x y =
+  Ramp-time q s
+  ⊎ (((x' y' : ℝ) → Allowed W q θ s x' y' → signed down y ≤ signed down y')
+  ⊎ ((x' y' : ℝ) → Allowed W q θ s x' y' → signed down x ≤ signed down x'))
 abbrev pub Unlisted-group : Window → Ask → (θ : ℚ) → (o T : ℝ) → Type 1
 Unlisted-group W q θ o T =
   ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y' ≤ y)
-  × (x ≤ x')) → Misses-by q s x y → T ≤ s)
+  × (x ≤ x')) → Misses-by q s x y → ((x' : ℝ) → Misses-by q s x' y → x' ≤ x) → T ≤ s)
   × ((s x y : ℝ) → o ≤ s → Allowed W q θ s x y → ((x' y' : ℝ) → Allowed W q θ s x' y' → (y ≤ y')
-  × (x' ≤ x)) → Misses-by q s x y → T ≤ s)
+  × (x' ≤ x)) → Misses-by q s x y → ((x' : ℝ) → Misses-by q s x' y → x ≤ x') → T ≤ s)
   × ((down : Bool) (p h s x y : ℝ) → o ≤ s → Peak q down p h s (real q.d + x) (real q.w + y) → Allowed W q θ s
-  x y → T ≤ s)
+  x y → Enters-group W q θ down s x y → T ≤ s)
 abbrev pub Listed-group : Type 1
 Listed-group =
   (W : Window) (q : Ask) (θ : ℚ) (o T : ℝ) → Able q → Target q q.w → Q.𝟘 ≼ θ → 𝟘 ≤ o → Shut-group W q θ o →
@@ -2693,10 +2722,10 @@ pub from Rattle.fast.specs.One use Accepted, back-row, Between, Clear-of, Enters
   Sees, Settles-turn, Side-of, Sound, Timed, Turns, Unmet
 pub from Rattle.fast.specs.Steps use Ahead, Allowed, An-eighth, At-most, Blurred, Both-at, Both-long, Bounded,
   Bounds, Brief, Carried, Counted-speed, Counting, Covers, Divided, Divides, Doubles, Ending, Ends, Enlarged,
-  Falls, Far-from, Finite-at, Finite-gap, Finite-terms, First, Forward, Free-at, Halved, Held-at, Held-long,
-  Hint, In-cap, Inside, Kept, Lasting, Lasts-at, Least, Long, Most, Multiplied, Peaked, Pushed, Raised, Ran,
-  Reaches, Remaining, Rooted, Same-limit, Scaled, Settled, Settling, Side-time, Sized-float, Sized-gap, Steady
-  , Strays, sum-of, Turned, Under, Waits, Wayed, Weighs, Wide, left-of, nought
+  Falls, Far-from, Finite-at, Finite-gap, Finite-terms, First, Forward, Free-at, Gained, Halved, Held-at,
+  Held-long, Hint, In-cap, Inside, Kept, Lasting, Lasts-at, Least, Long, Misses, Most, Multiplied, Peaked,
+  Pushed, Raised, Ran, Reaches, Remaining, Rooted, Same-limit, Scaled, Settled, Settling, Side-time,
+  Sized-float, Sized-gap, Steady, Strays, Turned, Under, Waits, Wayed, Weighs, Wide, left-of, nought, sum-of
 pub from Rattle.pairs.specs use exact, HasProduct, IsFinite, IsProduct, Less, neg, Normal, SumNear, Upto, val,
   Within
 pub from Rattle.position_jerk_general.specs.Contract use real
@@ -2741,8 +2770,9 @@ pub from Rattle.fast.specs.Near use Alike, all-of, Answered, Anywhere, Asked, As
   Beside, Beside-by, Bow-sized, Bowed, Corner-after, Cornered, Done, Early, Falls-short, fast-at, first-by,
   forwards, Follows-any, From-ramp, gain-of, Good, last-by, Lasted, Later, Leads-by, less-by, Lasts-as, less-of
   , Limits-hold, Look-sized, Looks, Misses-by, Modest, Moment, Narrow, needs, Outlasts, Over-corner, pace-at,
-  past-at, peak-of, Planned, Planned-raised, Reach, Reached, Rises, Roomy, row-lasts, seen-from, Share-of,
-  Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unpeaked, way-by, wider
+  past-at, peak-of, Planned, Planned-raised, Ramped, Reach, Reached, Rises, Roomy, row-lasts, seen-from,
+  Share-of, Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unpeaked,
+  way-by, wider
 
 == rattle/fast/specs/Near.antt
 from Prim.Native.Nat use ◌^◌
@@ -2799,6 +2829,9 @@ Time-of q v t r =
 abbrev pub Reached : ℚ → ℝ → Type 0
 Reached t T =
   real t ≤ T
+abbrev pub Ramped : Ask → ℝ → Type 0
+Ramped q T =
+  abs (real q.f - real q.b) ≤ T
 abbrev pub speeds-of : Ask → ℚ
 speeds-of q =
   smaller (q.v ⊠ q.j) (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f))
@@ -4602,8 +4635,8 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, Option, Some
 from Rattle.fast.specs.Clause use Ask, Close, Limit, Settles
 from Rattle.fast.specs.One use bulk, mass, Marks, Near, part, Side, Side-of, Sized, slack
-from Rattle.fast.types use level-Row, level-Sums, level-View, one_check-At, one_check-Gap, one_check-Stretch,
-  one_check-Terms
+from Rattle.fast.types use level-Row, level-Sums, level-View, one_check-At, one_check-Gap, one_check-Miss,
+  one_check-Stretch, one_check-Terms
 from Rattle.pairs.specs use exact, Normal, Pair, Upto
 use Rattle.pairs.specs as P
 from Rattle.position_jerk_general.specs.Contract use real
@@ -5153,6 +5186,34 @@ Steady q v r =
   ⊎ ((Q.𝟘 ≼ val r.p)
   × (Q.𝟘 ≼ val r.z)))
   × (span σ r ≼ (2 ^ 45) // 1)
+abbrev pub Gained : level-Row → Float → Type 0
+Gained r g =
+  let gg =
+  val r.p ⊠ (val r.p ⊞ val r.h) ⊞ val r.z ⊠ (val r.z ⊞ val r.k) in
+  Upto 240 g
+  × (Q.𝟘 ≼ val g)
+  × (size (val g ⊟ gg) ≼ part 45 ⊠ gg ⊞ part 1072)
+abbrev pub Misses : (close : Bool) → Ask → level-View → level-Row → Float → one_check-Miss → Type 0
+Misses close q v r whole m =
+  let σ =
+  Side-of q v in
+  let S =
+  paces q r in
+  let T =
+  span σ r in
+  let far =
+  lacks σ r ⊟ cond v.back ((2 // 1) ⊠ (parts σ r ⊠ T)) Q.𝟘 in
+  IsFinite whole → size (val whole ⊟ T) ≼ part 50 ⊠ T → (Upto 500 m.speed
+  × Upto 500 m.by
+  × Upto 800 m.way
+  × Upto 800 m.lag)
+  × (Q.𝟘 ≼ val m.by)
+  × (Q.𝟘 ≼ val m.lag)
+  × (size (val m.speed) ≼ part 42 ⊠ S ⊞ part 1060 → ((close ≡ false)
+  ⊎ (part 668 ≼ S) → size (val m.speed ⊟ parts σ r) ≼ val m.by ⊞ part 1039)
+  × (close ≡ false → T ≼ Q.𝟘 → size (val m.way ⊟ far) ≼ part 50 ⊠ size (val m.way) ⊞ part 1060)
+  × (part 668 ≼ S → part (cond close 200 333) ≼ T → size (val m.way ⊟ far) ≼ val m.lag ⊞ part 50 ⊠ size (val
+  m.way)))
 abbrev pub Carried : Float → Float → Pair → Type 0
 Carried a b p =
   IsFinite p.0

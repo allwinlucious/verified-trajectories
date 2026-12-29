@@ -108,6 +108,10 @@ spread u b f a t ba fa ab af (e1, e2) = classical (b ≤ f) _ _
 
 -- ---- What the proof goes on
 
+-- The motion with one peak comes over the slowest speed or the first place, or it is a single ramp.
+abbrev pub Comes : (u b f a : ℝ) (w1 near : ℝ → ℝ) → ℝ → Type 1
+Comes u b f a w1 near t = ((t ≡ f - b) ⊎ (t ≡ b - f)) ⊎ ((fastest u b f a t ≡ w1 t) ⊎ (farthest_way u b f a t ≡ near t))
+
 -- A motion that ends in the window at the time s, and nothing of the list from the time o up to then. The numbers of the window are functions of
 -- the time, and between its speeds the limits can be kept.
 pub record Given (u b f v a : ℝ) (w1 w2 near far : ℝ → ℝ) (o s x w : ℝ) : Type 1 where
@@ -132,12 +136,13 @@ pub record Given (u b f v a : ℝ) (w1 w2 near far : ℝ → ℝ) (o s x w : ℝ
   pub in_places : (near s ≤ x) × (x ≤ far s)
   pub first : Enough u b f a o
   pub later : o ≤ s
-  pub corner : (t : ℝ) → In o s t → Motion (near t) u b (w2 t) f v a 𝟙 t → ⊥
-  pub corner' : (t : ℝ) → In o s t → Motion (far t) u b (w1 t) f v a 𝟙 t → ⊥
+  pub corner : (t : ℝ) → In o s t → Motion (near t) u b (w2 t) f v a 𝟙 t → ((D : ℝ) → Motion D u b (w2 t) f v a 𝟙 t → D ≤ near t) → ⊥
+  pub corner' : (t : ℝ) → In o s t → Motion (far t) u b (w1 t) f v a 𝟙 t → ((D : ℝ) → Motion D u b (w1 t) f v a 𝟙 t → far t ≤ D) → ⊥
   pub up : (t : ℝ) → In o s t → w1 t ≤ fastest u b f a t → fastest u b f a t ≤ w2 t
-      → near t ≤ farthest_way u b f a t → farthest_way u b f a t ≤ far t → ⊥
+      → near t ≤ farthest_way u b f a t → farthest_way u b f a t ≤ far t → Comes u b f a w1 near t → ⊥
   pub down : (t : ℝ) → In o s t → neg (w2 t) ≤ fastest (neg u) (neg b) (neg f) a t → fastest (neg u) (neg b) (neg f) a t ≤ neg (w1 t)
-      → neg (far t) ≤ farthest_way (neg u) (neg b) (neg f) a t → farthest_way (neg u) (neg b) (neg f) a t ≤ neg (near t) → ⊥
+      → neg (far t) ≤ farthest_way (neg u) (neg b) (neg f) a t → farthest_way (neg u) (neg b) (neg f) a t ≤ neg (near t)
+      → Comes (neg u) (neg b) (neg f) a (λ r. neg (w2 r)) (λ r. neg (far r)) t → ⊥
 
 abbrev other : (ℝ → ℝ) → ℝ → ℝ
 other F t = neg (F t)
@@ -158,14 +163,22 @@ flip u b f v a w1 w2 near far o s x w G = record {
     in_speeds = (lin G.in_speeds.1 (reify atom) unfold follows in tt, lin G.in_speeds.0 (reify atom) unfold follows in tt);
     in_places = (lin G.in_places.1 (reify atom) unfold follows in tt, lin G.in_places.0 (reify atom) unfold follows in tt);
     first = (lin G.first.1 (reify atom) unfold follows in tt, lin G.first.0 (reify atom) unfold follows in tt); later = G.later;
-    corner = λ t i m. G.corner' t i (unnegate _ u b (w1 t) f v a 𝟙 t m);
-    corner' = λ t i m. G.corner t i (unnegate _ u b (w2 t) f v a 𝟙 t m);
-    up = λ t i h1 h2 h3 h4. G.down t i h1 h2 h3 h4;
-    down = λ t i h1 h2 h3 h4.
+    corner = λ t i m most_. G.corner' t i (unnegate _ u b (w1 t) f v a 𝟙 t m)
+      (λ D m'. lin (most_ (neg D) (negate D u b (w1 t) f v a 𝟙 t m')) (reify atom) unfold follows in tt);
+    corner' = λ t i m most_. G.corner t i (unnegate _ u b (w2 t) f v a 𝟙 t m)
+      (λ D m'. lin (most_ (neg D) (negate D u b (w2 t) f v a 𝟙 t m')) (reify atom) unfold follows in tt);
+    up = λ t i h1 h2 h3 h4 c. G.down t i h1 h2 h3 h4 c;
+    down = λ t i h1 h2 h3 h4 c.
       let es = of_≡ (same_speed u b f a t) in
       let ew = of_≡ (same_way u b f a t) in
       G.up t i (lin (h1 & es) (reify atom) unfold follows in tt)
-        (lin (h2 & es) (reify atom) unfold follows in tt) (lin (h3 & ew) (reify atom) unfold follows in tt) (lin (h4 & ew) (reify atom) unfold follows in tt);
+        (lin (h2 & es) (reify atom) unfold follows in tt) (lin (h3 & ew) (reify atom) unfold follows in tt) (lin (h4 & ew) (reify atom) unfold follows in tt)
+        (elim c [
+          | inl (inl e) ↦ inl (inl (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+          | inl (inr e) ↦ inl (inr (to_≡ (lin (of_≡ e) (reify atom) unfold follows in tt)))
+          | inr (inl e) ↦ inr (inl (to_≡ (lin (of_≡ e & es) (reify atom) unfold follows in tt)))
+          | inr (inr e) ↦ inr (inr (to_≡ (lin (of_≡ e & ew) (reify atom) unfold follows in tt)))
+        ]);
   }
 
 -- ---- One side
@@ -235,7 +248,9 @@ mod _ (u b f v a : ℝ) (w1 w2 near far : ℝ → ℝ) (o s x w : ℝ) (G : Give
         split (w2 t ≤ fastest u b f a t)
           (λ slow.
             let e : fastest_end t ≡ w2 t = ≤_antisymm _ _ (within t).0 (up_to t (w2 t) (≤_refl _) slow) in
-            G.corner t i (subst (λ y. Motion y u b (w2 t) f v a 𝟙 t) at (subst (λ y. Motion D u b y f v a 𝟙 t) e path)))
+            G.corner t i (subst (λ y. Motion y u b (w2 t) f v a 𝟙 t) at (subst (λ y. Motion D u b y f v a 𝟙 t) e path))
+              (λ D2 m2. lin (best_ D2 (fastest_end t) t 𝟘 𝟘 (subst (λ y. Motion D2 u b y f v a 𝟙 t) (sym e) m2) (≤_refl _) (ring (reify atom) (unfold alike in tt)) (≤_refl _)
+                (lin tt (reify atom) unfold follows in tt) & of_≡ at) (reify atom) unfold follows in tt))
           (λ n.
             let fast = ≤_of_not-≤ _ _ n in
             let near_top = up_to t (fastest u b f a t) fast (≤_refl _) in
@@ -243,7 +258,8 @@ mod _ (u b f v a : ℝ) (w1 w2 near far : ℝ → ℝ) (o s x w : ℝ) (G : Give
             let same : farthest_way u b f a t ≤ D =
                   lin (back_ & near_top ✕ time0 t i & (within t).1 ✕ time0 t i) (reify atom) unfold follows in tt in
             G.up t i high fast (lin (of_≡ at & (ends t i D _ path).1) (reify atom) unfold follows in tt)
-              (lin (of_≡ at & same & G.places t i) (reify atom) unfold follows in tt)))
+              (lin (of_≡ at & same & G.places t i) (reify atom) unfold follows in tt)
+              (inr (inr (≤_antisymm _ _ (lin (of_≡ at & same) (reify atom) unfold follows in tt) (lin (of_≡ at & (ends t i D _ path).1) (reify atom) unfold follows in tt))))))
 
   -- Where the motion with one peak ends with the slowest speed itself, it is on the list if both sides are reached: it is the only one as fast.
   tips : (t : ℝ) → In o s t → Reached t → (D' y : ℝ) → Motion D' u b y f v a 𝟙 t → w1 t ≤ y → D' ≤ far t → fastest u b f a t ≤ w1 t → w1 t ≤ fastest u b f a t → ⊥
@@ -251,7 +267,7 @@ mod _ (u b f v a : ℝ) (w1 w2 near far : ℝ → ℝ) (o s x w : ℝ) (G : Give
       reached (λ D path le.
         let back_ = only u b f a t G.start.1 limits.0 (enough t i) D' y v path' in
         G.up t i high (≤_trans _ _ _ slow (G.speeds t i)) (≤_trans _ _ _ le (ends t i D _ path).1)
-          (lin (back_ & far' & (≤_trans _ _ _ slow wy) ✕ time0 t i) (reify atom) unfold follows in tt))
+          (lin (back_ & far' & (≤_trans _ _ _ slow wy) ✕ time0 t i) (reify atom) unfold follows in tt) (inr (inl (≤_antisymm _ _ slow high))))
 
   -- At the time s of the motion that ends in the window.
   last : In o s s
@@ -389,4 +405,4 @@ nothing_earlier u b f v a w1 w2 near far o s x w G how =
       let (e, ed) = ends_ D y m in
       let (_, ed') = ends_ D' y' m' in
       G.up o i (lin (h & of_≡ e) (reify atom) unfold follows in tt) (lin (k & of_≡ e) (reify atom) unfold follows in tt)
-        (lin (beyond & of_≡ ed) (reify atom) unfold follows in tt) (lin (before_ & of_≡ ed') (reify atom) unfold follows in tt)))
+        (lin (beyond & of_≡ ed) (reify atom) unfold follows in tt) (lin (before_ & of_≡ ed') (reify atom) unfold follows in tt) (inl how)))

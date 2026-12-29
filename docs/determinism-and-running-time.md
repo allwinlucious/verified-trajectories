@@ -232,6 +232,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/group_near.rt` | `corners` | loop | 2 | the range | 4, each with up to 3 inside | one motion to a corner of what is allowed, in floats |
 | fast | `src/group_near.rt` | `firsts` | loop | 3 | the range | 2, each with up to 6 and up to 8 inside | one motion and the `corners` next to it, in floats |
 | fast | `src/group_near.rt` | `mixed_closely` | loop | 2 | the range | 5, each with up to 2 inside | two motions in a given time, with their check, in floats |
+| fast | `src/group_near.rt` | `never` | recursion | 1 | none | 1: the method asks the function of the same name | three motions in a given time, in floats |
 | fast | `src/group_near.rt` | `next` | loop | 1 | the range | the arrivals listed for one joint | two compares |
 | fast | `src/group_near.rt` | `own` | loop | 1 | the range | the arrivals listed for one joint | one compare; next to the time asked for, one check |
 | fast | `src/mixed.rt` | `plan_many` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
@@ -261,7 +262,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/raise_all.rt` | `widen` | loop | 1 | the joints left | `n` | three limits raised by some words |
 | fast | `src/search.rt` | `from` | loop | 2 | none | 1 or 2 each: the quotient is off by a rounding | one product and one compare, exact |
 | fast | `src/search.rt` | `later` | loop | 1 | none | at most 13: it doubles from 2 to 8192 | one compare |
-| fast | `src/search.rt` | `search` | loop | 2 | none | `n`, and then `n` for each time tried: those are the arrivals listed for the joints and up to 13 numbers after each, with a cycle up to 8 whole cycles after each | one answer of a joint in a given time, with its check, in floats |
+| fast | `src/search.rt` | `search` | loop | 3 | none | `n`, and then `n` for each time tried, with up to `n` more for one a little later: those are the arrivals listed for the joints and up to 13 numbers after each, with a cycle up to 8 whole cycles after each | one answer of a joint in a given time, with its check, in floats |
 | fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
 | fast | `src/waiting.rt` | `timed` | loop | 1 | the range | `n` | a few compares |
