@@ -438,7 +438,15 @@ fn sizing(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     Ok(Sized { motion: smooth(input, &q, unit), time: time * unit, fits: fits && !loose(a, cap, hard) && !loose(v, top, far) })
 }
 
-// A motion of about the time t between numbers that are too small for the planner in units of the second.
+// A unit of time in which no speed or acceleration of the request is above 1, and in which they change by their own size in at most 1.
+#[total]
+fn own_time(input: &Input) -> f64 {
+    let (s, e, j) = (&input.current, &input.target, least(input.limits.j_max, 1.0));
+    most((most(s.v.abs(), e.v.abs()) / j).sqrt(), most(s.a.abs(), e.a.abs()) / j)
+}
+
+// A motion of about the time t between numbers that are too small for the planner in units of the second. In units of that time the speeds can be too
+// large for it, beside a way that is far smaller or under a very large jerk limit. Then it is asked in units of their own.
 #[total]
 fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
     where l >= 1, logic l
@@ -447,9 +455,13 @@ fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
     ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
 {
     let mut t = t;
-    let mut left: u32 = 4;
+    let mut unit = 0.0;
+    let mut left: u32 = 8;
     while left > 0 {
-        t = match sizing(input, t, unit_below(t)) {
+        if left == 4 {
+            unit = unit_below(own_time(input));
+        }
+        t = match sizing(input, t, if unit > 0.0 { unit } else { unit_below(t) }) {
             Ok(q) => {
                 if q.fits {
                     return Ok(q.motion);
