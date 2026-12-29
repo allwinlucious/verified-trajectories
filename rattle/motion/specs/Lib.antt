@@ -36,7 +36,7 @@ from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDur
 from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, Exact as VelocityStateExact, Bounds, SafeAt, FastestAt, RefusedAt, WordsAt as PlainWords
 from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
 from Rattle.ramps.specs use scale, Jump, Rounding
-from Rattle.position_jerk_general.specs use Turns, AnswerBetween, FindsBetween, Words, between
+from Rattle.position_jerk_general.specs use Turns, AnswerBetween, FindsBetween, Words, between, jumps
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
 from Rattle.position_jerk_general.specs use Rest as Admitted
 from Rattle.position_jerk_general.specs.Contract use Safe as Motion-safe, real
@@ -1115,9 +1115,19 @@ abbrev pub VelocityCounts : input-Input → ℚ → Type 0
 VelocityCounts i e =
     Counts (Jump (change i) e (a-start i) (a-target i) (j-limit i)) (change i) e (scale (to_bits i.current.v) (to_bits i.target.v))
 
--- In position control the motion need not be next to a jump: the shortest motion of all counts wherever it ends that near to the target.
-abbrev pub PlaceCounts : input-Input → ℚ → Type 0
-PlaceCounts i e = (e ≡ displacement i) ⊎ Rounding (displacement i) e (scale (to_bits i.current.p) (to_bits i.target.p))
+abbrev pub PlainCounts : input-Input → ℚ → Type 0
+PlainCounts i e =
+    Counts (Jump (displacement i) e (v-start i) (v-target i) (a-limit i)) (displacement i) e
+        (scale (to_bits i.current.p) (to_bits i.target.p))
+
+-- With a jerk limit, of a joint that starts or ends in motion, the end need not be next to a jump.
+abbrev pub Stirs : input-Input → Type 0
+Stirs i = ¬ ((v-start i ≡ Q0) × (a-start i ≡ Q0) × (v-target i ≡ Q0) × (a-target i ≡ Q0))
+
+abbrev pub GeneralCounts : input-Input → ℚ → ℚ → Type 0
+GeneralCounts i acc e =
+    Counts (Stirs i ⊎ (jumps (displacement i) e (v-start i) (a-start i) (v-target i) (a-target i) acc (j-limit i) ≡ true)) (displacement i) e
+        (scale (to_bits i.current.p) (to_bits i.target.p))
 
 -- ---- What each route keeps to, under its solver's own tolerances. Those that are relative to a limit say nothing of
 -- a small move: a motion that stands still would meet them. So each route also says what it misses next to its own size, off the start
@@ -1164,7 +1174,7 @@ PlainKeeps i tr =
     × Ends-v tr (v-target i) (value cap ⊠ (1 // (2 ^ 51)))
     × Lasting tr (λ T. Ends-p tr (p-target i)
         ((4 // (2 ^ 52)) ⊠ (value cap ⊠ T) ⊞ (8 // (2 ^ 1074)) ⊠ atleast-one (value cap)))
-    × ((e : ℚ) × PlaceCounts i e
+    × ((e : ℚ) × PlainCounts i e
        × ((s : ℚ) → Slow i tr s
           → Ends-v tr (v-target i) (rate-miss s (a-limit i))
             × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) (way-miss s (a-limit i) T))))
@@ -1177,7 +1187,7 @@ GeneralKeeps i tr =
     × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) (value speed ⊠ (1 // (2 ^ 43)))
     × Lasting tr (λ T. (u : ℚ) → j-limit i ⊠ u ≡ unity
         → Ends-p tr (p-target i) ((1 // (2 ^ 43)) ⊠ value speed ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))
-    × ((e : ℚ) × PlaceCounts i e
+    × ((e : ℚ) × GeneralCounts i (value acc) e
        × ((u : ℚ) → j-limit i ⊠ u ≡ unity
           → Ends-v tr (v-target i) ((1 // (2 ^ 43)) ⊠ own-pace i tr u)
             × Lasting tr (λ T. Ends-p tr (p-start i ⊞ e) ((1 // (2 ^ 43)) ⊠ own-pace i tr u ⊠ (T ⊞ (1 // (2 ^ 1022)) ⊠ u)))))
