@@ -1012,6 +1012,7 @@ fn mist(o: &Bow, t: f64, square: f64, run: f64) -> f64
 fn look<level l>(o: &Bow, t: f64) -> Look
     where l >= 1, logic l
     requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures sizes { specs.Look-sized result }
     ensures looks { (q : _) (down : _) → specs.Sound q → specs.Bowed q down o.now → specs.From-ramp q (specs.val t) → specs.Looks q down (specs.val t) result }
 {
     let a = arc(o, t);
@@ -1045,7 +1046,7 @@ fn ahead(y: &Look, may: f64) -> bool
 /// Whether this motion, of the time t, ends short of the place of the target by more than `wide` for each second and `bent`.
 #[inline(always)]
 fn early(y: &Look, t: f64, wide: f64, bent: f64) -> bool
-    requires { specs.Look-sized y.now × specs.Moment t × specs.Misses-by wide × specs.Bend bent }
+    requires { specs.Look-sized y.now × specs.Moment t × specs.Wide-by wide × specs.Bend bent }
     ensures early { result ≡ true → specs.Early y.now t wide bent }
 {
     sum(sum(sum(y.past, y.mist), product(wide, t)), bent) < 0.0
@@ -1054,7 +1055,7 @@ fn early(y: &Look, t: f64, wide: f64, bent: f64) -> bool
 /// Whether it ends beyond by more than that, and so do all up to `long` earlier or later, along which it comes back by `slope` for each second.
 #[inline(always)]
 fn later(y: &Look, t: f64, wide: f64, bent: f64, slope: f64, long: f64) -> bool
-    requires { specs.Look-sized y.now × specs.Moment t × specs.Misses-by wide × specs.Bend bent × specs.Upto 300 slope × specs.Moment long }
+    requires { specs.Look-sized y.now × specs.Moment t × specs.Wide-by wide × specs.Bend bent × specs.Upto 300 slope × specs.Moment long }
     ensures later { result ≡ true → specs.Later y.now t wide bent slope long }
 {
     let far = difference(difference(difference(y.past, y.mist), product(wide, t)), bent);
@@ -1080,7 +1081,8 @@ fn apart<level l>(o: &Bow, x: &Peaks, time: f64, may: f64) -> bool
     }
 {
     let least = two_sum(max(o.b, o.f), -min(o.b, o.f));
-    if !((x.from >= 0.0) & (x.from <= x.to) & (x.to <= 1e15)) || above(least, by(x.from, 1.0000000000000009)) {
+    // No time that lasts at all is next to 0.
+    if !(((x.from == 0.0) | (x.from >= 1e-200)) & (x.from <= x.to) & (x.to <= 1e15)) || above(least, by(x.from, 1.0000000000000009)) {
         return false;
     }
     let (first, last) = (look(o, x.from), look(o, x.to));
@@ -1100,8 +1102,8 @@ fn apart<level l>(o: &Bow, x: &Peaks, time: f64, may: f64) -> bool
     let long = minus(x.to, x.from);
     // From a third of the target's acceleration on the way is a convex function of the time, and below only up to this.
     let slip = by(1.7763568394002505e-15, sum(size(o.b), size(o.f)));
-    let bent = if after0 | (sum(x.from, sum(o.b, product(0.3333333333333333, o.f))) > slip) { 0.0 } else { product(product(2.000001, sum(size(o.f), slip)), product(long, long)) };
-    let wide = by(2.000000000004, may);
+    let bent = if after0 | (sum(x.from, sum(o.b, product(0.3333333333333333, o.f))) > slip) { 0.0 } else { size(product(product(2.000001, sum(size(o.f), slip)), product(long, long))) };
+    let wide = size(by(2.000000000004, may));
     let (back, on) = (difference(sum(first.haze, wide), first.pace), sum(sum(last.pace, last.haze), wide));
     (early(&first, x.from, wide, bent) & early(&last, x.to, wide, bent))
         | later(&first, x.from, wide, bent, back, long)
