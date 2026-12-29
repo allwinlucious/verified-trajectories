@@ -42,7 +42,7 @@ fn starts_past(rule: Rule) -> bool
 
 // The way back into the limits, and the acceleration limit that it was planned with.
 #[total]
-fn way_back<level l>(input: &Input) -> Result<(Lead, u64), Error>
+fn way_back<level l>(input: &Input, exact: &mut u64) -> Result<(Lead, u64), Error>
     where l >= 1, logic l
     requires { specs.Ready input.now }
     ensures { specs.Ways input.now result }
@@ -50,19 +50,19 @@ fn way_back<level l>(input: &Input) -> Result<(Lead, u64), Error>
     let a = input.limits.a_max.to_bits();
     let j = input.limits.j_max.to_bits();
     if let Control::Velocity = input.control {
-        return match one(input, true) {
+        return match one(input, true, exact) {
             Ok(lead) => Ok((lead, a)),
             Err(e) => Err(e),
         };
     }
     if j == INFINITY {
-        return match one(input, false) {
+        return match one(input, false, exact) {
             Ok(lead) => Ok((lead, a)),
             Err(e) => Err(e),
         };
     }
-    let acc = usable(a, input.limits.v_max.to_bits(), j);
-    match both(input, acc) {
+    let acc = usable(a, input.limits.v_max.to_bits(), j, exact);
+    match both(input, acc, exact) {
         Ok(lead) => Ok((lead, acc)),
         Err(e) => Err(e),
     }
@@ -70,15 +70,15 @@ fn way_back<level l>(input: &Input) -> Result<(Lead, u64), Error>
 
 // The state in which the main part starts.
 #[total]
-fn landed<level l>(input: &Input, lead: &Lead, acc: u64) -> Result<State, Error>
+fn landed<level l>(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> Result<State, Error>
     where l >= 1, logic l
     requires { specs.Ready input.now × specs.Way input.now lead.now acc }
     ensures { specs.Landed input.now lead.now acc result }
 {
-    if !fine(input, lead, acc) {
+    if !fine(input, lead, acc, exact) {
         return Err(Error::InvalidInput);
     }
-    let found = match end(&led(lead)) {
+    let found = match end(&led(lead), exact) {
         Some(x) => x,
         None => return Err(Error::InvalidInput),
     };
@@ -93,7 +93,7 @@ fn landed<level l>(input: &Input, lead: &Lead, acc: u64) -> Result<State, Error>
         return Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(speed), a: 0.0 });
     }
     let a = clamp(found.2, acc);
-    Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(settle(speed, a, v, j)), a: f64::from_bits(a) })
+    Ok(State { p: f64::from_bits(found.0), v: f64::from_bits(settle(speed, a, v, j, exact)), a: f64::from_bits(a) })
 }
 
 /// Whether the start is outside the limits, and nothing else is wrong with the request.
@@ -117,12 +117,24 @@ pub fn back<level l>(input: &Input) -> Result<(Lead, State), Error>
     ensures { specs.Returned input.now result }
     ensures kept { specs.Returning input.now result }
 {
+    let mut exact = 0;
+    back_counted(input, &mut exact)
+}
+
+/// `back`, which adds to `exact` how many of its steps were computed on exact numbers.
+#[total]
+pub fn back_counted<level l>(input: &Input, exact: &mut u64) -> Result<(Lead, State), Error>
+    where l >= 1, logic l
+    requires { specs.Out input.now }
+    ensures { specs.Returned input.now result }
+    ensures kept { specs.Returning input.now result }
+{
     let own = stood(input);
-    let way = match way_back(&own) {
+    let way = match way_back(&own, exact) {
         Ok(way) => way,
         Err(e) => return Err(e),
     };
-    match landed(&own, &way.0, way.1) {
+    match landed(&own, &way.0, way.1, exact) {
         Ok(state) => Ok((way.0, state)),
         Err(e) => Err(e),
     }

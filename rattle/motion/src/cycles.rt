@@ -10,8 +10,32 @@
 use ramps::input::finite;
 use ramps::fixed::{F, at_most, blank, limbs, set_constant, set_decode, set_times};
 
+use pairs::exact::Pair;
+
 use crate::input::{Error, State};
+use crate::quick;
+use crate::rate::signed;
 use crate::sample::{Trajectory, at, summed, toward, wellformed};
+
+ghost { from Rattle.motion.specs.Quick use Timed };
+ghost { from Rattle.motion.specs.Rate use Answers };
+ghost { from Rattle.pairs.specs use exact };
+ghost { from Rattle.ramps.specs use Each };
+
+/// What a loop reads at a time that is a pair, of at most `span`: the state, whether the motion has ended, and the jerk. `None` where
+/// enclosures or exact numbers have to find it, and for words that are not a trajectory.
+#[inline(always)]
+#[total]
+pub fn reading(tr: &Trajectory, t: Pair, span: f64) -> Option<(State, bool, f64)>
+    requires { Timed 1000 t span }
+    ensures { Each result λ out. Answers tr.now (exact t) out }
+{
+    if !wellformed(tr) {
+        return None;
+    }
+    let found = quick::moment(tr, t, span)?;
+    Some((found.state, found.ended, signed(found.jerk, tr.j)))
+}
 
 // The time k·δ, written into `out`. `s0` and `s1` are scratch space.
 #[total]

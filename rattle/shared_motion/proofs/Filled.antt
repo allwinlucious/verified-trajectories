@@ -8,7 +8,7 @@ from Rattle.ramps.specs use Each
 from Rattle.shared_motion.crate.proofs.Paired use stays
 from Rattle.shared_motion.crate.proofs.Enclosed use goes_past, lengths_both, onward_both, stops_at
 from Rattle.shared_motion.crate.proofs.Spans use known_lasts, near_within, positive_abs
-from Rattle.shared_motion.specs use Fills, Onward, Phase, State3, advance, apart, at, back, first, height, last, lengths, negative, ramps, rest, row, sign, signed, up
+from Rattle.shared_motion.specs use Fills, Onward, Phase, State3, advance, apart, at, back, coded, first, height, last, lengths, negative, ramps, rest, row, sign, signed, up
 from Rattle.shared_motion.specs.Quick use Alike, Lasting, Legs, filled, loss, padded
 from Rattle.shared_motion.types use quick-Leg
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
@@ -76,40 +76,50 @@ ramped_2 u c down n p z h k b f s o e r is cu F R H B L none all =
 
 -- ---- Phases that take no time
 
--- One more phase of no length changes no state that is after the start.
+-- One more phase of no length changes no state that is after the start, and no rate.
 pub no_phase : (c : ℕ) (qs : List Phase) (s : ℚ) (x : State3) → 𝟘 < s → (at ((𝟘, c) ∷ qs) s x).0 ≡ (at qs s x).0
 no_phase c qs s (a, w, q) s0 =
     let same : s - 𝟘 ≡ s = ring (reify atom) unfold alike in tt in
     ap (λ z. z.0) (goes_past 𝟘 s c qs (a, w, q) (leb_no _ _ s0)) ∙ ap (λ z. (at qs z (advance (sign c) 𝟘 (a, w, q))).0) same ∙ ap (λ z. (at qs s z).0) (stays (sign c) 𝟘 a w q refl)
 
--- Phases that agree after the start and, if they are reached at their start, there.
+no_rate : (c : ℕ) (qs : List Phase) (s : ℚ) → 𝟘 ≤ s → coded ((𝟘, c) ∷ qs) s ≡ coded qs s
+no_rate c qs s s0 =
+    let same : s - 𝟘 ≡ s = ring (reify atom) unfold alike in tt in
+    ap (λ b. cond b (coded qs (s - 𝟘)) c) (leb_yes _ _ s0) ∙ ap (coded qs) same
+
+-- Phases that agree after the start, with rates that agree from the start on.
 unfoldable pub Agree : List Phase → List Phase → Type 0
-Agree ps qs = (s : ℚ) (x : State3) → 𝟘 < s → (at ps s x).0 ≡ (at qs s x).0
+Agree ps qs = ((s : ℚ) (x : State3) → 𝟘 < s → (at ps s x).0 ≡ (at qs s x).0) × ((s : ℚ) → 𝟘 ≤ s → coded ps s ≡ coded qs s)
 
 pub after_one : (p : Phase) (ps qs : List Phase) → Agree ps qs → Agree (p ∷ ps) (p ∷ qs)
 unfolding Agree
-after_one (p, c) ps qs same s x s0 = split (which (leb s p))
+after_one (p, c) ps qs same = (λ s x s0. split s x (which (leb s p)), λ s s0. turn s (which (leb p s)))
   where
-    split : (leb s p ≡ true) ⊎ (leb s p ≡ false) → (at ((p, c) ∷ ps) s x).0 ≡ (at ((p, c) ∷ qs) s x).0
-    split (inl on) = ap (λ z. z.0) (stops_at p s c ps x on ∙ sym (stops_at p s c qs x on))
-    split (inr past) =
-      ap (λ z. z.0) (goes_past p s c ps x past) ∙ same (s - p) _ (λ back. let no : ¬ (s ≤ p) = λ le. absurd (let clash : true ≡ false = sym (leb_yes _ _ le) ∙ past in cc) in
+    split : (s : ℚ) (x : State3) → (leb s p ≡ true) ⊎ (leb s p ≡ false) → (at ((p, c) ∷ ps) s x).0 ≡ (at ((p, c) ∷ qs) s x).0
+    split s x (inl on) = ap (λ z. z.0) (stops_at p s c ps x on ∙ sym (stops_at p s c qs x on))
+    split s x (inr past) =
+      ap (λ z. z.0) (goes_past p s c ps x past) ∙ same.0 (s - p) _ (λ back. let no : ¬ (s ≤ p) = λ le. absurd (let clash : true ≡ false = sym (leb_yes _ _ le) ∙ past in cc) in
           no (lin back (reify atom) unfold follows in tt))
         ∙ sym (ap (λ z. z.0) (goes_past p s c qs x past))
+    turn : (s : ℚ) → (leb p s ≡ true) ⊎ (leb p s ≡ false) → coded ((p, c) ∷ ps) s ≡ coded ((p, c) ∷ qs) s
+    turn s (inl past) =
+      ap (λ b. cond b (coded ps (s - p)) c) past ∙ same.1 (s - p) (lin (leb→≤ _ _ (of_path _ past)) (reify atom) unfold follows in tt)
+        ∙ sym (ap (λ b. cond b (coded qs (s - p)) c) past)
+    turn s (inr on) = ap (λ b. cond b (coded ps (s - p)) c) on ∙ sym (ap (λ b. cond b (coded qs (s - p)) c) on)
 
 pub then : (ps qs rs : List Phase) → Agree ps qs → Agree qs rs → Agree ps rs
 unfolding Agree
-then ps qs rs one two s x s0 = one s x s0 ∙ two s x s0
+then ps qs rs one two = (λ s x s0. one.0 s x s0 ∙ two.0 s x s0, λ s s0. one.1 s s0 ∙ two.1 s s0)
 
 -- At the end of the list a phase of no length changes nothing.
 pub no_last : (c : ℕ) → Agree ((𝟘, c) ∷ []) []
 unfolding Agree
-no_last c s x s0 = no_phase c [] s x s0
+no_last c = (no_phase c [], no_rate c [])
 
 -- A phase of no length at the start.
 pub no_first : (c : ℕ) (qs : List Phase) → Agree ((𝟘, c) ∷ qs) qs
 unfolding Agree
-no_first c qs = no_phase c qs
+no_first c qs = (no_phase c qs, no_rate c qs)
 
 pub same_states : (ps qs : List Phase) → Agree ps qs → Alike ps qs
 unfolding Agree
@@ -117,7 +127,7 @@ same_states ps qs it = it
 
 pub same_phases : (ps : List Phase) → Agree ps ps
 unfolding Agree
-same_phases ps s x s0 = refl
+same_phases ps = (λ s x s0. refl, λ s s0. refl)
 
 pub trailing : (c : ℕ) (ps : List Phase) → Agree (ps ++ ((𝟘, c) ∷ [])) ps
 trailing c [] = no_last c

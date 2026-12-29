@@ -1,0 +1,184 @@
+-- What src/quick.rt decides, and what `recover` promises of it.
+from RattleGenerated.Prelude use ThisTarget
+mod Quick ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, false, inl, inr, true, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.motion.specs.Lemmas.Words use mag-of, negated, nonneg, zero-word
+from Rattle.ramps.specs use Each, Limit
+from Rattle.ramps.specs.Lemmas.Known use each, nothing
+from Rattle.recovery.crate.needs use
+    close-zero-returns-goal, close-longest-returns-goal, quick-quick-returns-goal, solve-lower-returns-goal, solve-lower-returns-clause-back-goal,
+    solve-recover_counted-returns-in-Some-clause-fastest-goal, solve-recover_counted-returns-in-Some-clause-exact-goal, solve-recover_counted-returns-in-Some-clause-plain-goal
+from Rattle.recovery.crate.proofs.Bridge use Reply, backward, forward, replied, resting
+from Rattle.recovery.crate.proofs.One use answered-falls, answered-mirror, answered-narrow, answered-still
+from Rattle.recovery.crate.proofs.Plain use plain, plain-mirror
+from Rattle.recovery.specs use Answer, Decided, Fallen, Falls, Inputs, Lower, Plain, Stays, Wide, answered, reply, value
+from Rattle.recovery.types use solve-Error, TrajectoryDuration, VelocityRange
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Support.Numbers use pow_pos
+from reals.Rational.Rat use ℚ, neg, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use false≢true
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub close-zero-returns {𝓁} : close-zero-returns-goal {𝓁}
+close-zero-returns k = k.word.ensures.value ∙ zero-word
+
+pub close-longest-returns {𝓁} : close-longest-returns-goal {𝓁}
+close-longest-returns k =
+    let small : 4664418596095524864 < 2 ^ 63 = omega in
+    k.word.ensures.value ∙ mag-of 4664418596095524864 small ∙ //_same _ _ _ _ (pow_pos 40) (pow_pos 0) omega
+
+-- ---- The lower limits are upper ones with the other sign.
+
+turned : (x : ℕ) → x < 2 ^ 64 → 9223372036854775808 ≤ x → value x ≡ neg (value (x - 9223372036854775808))
+turned x fits high =
+    let is : x ≡ x - 9223372036854775808 + 2 ^ 63 = omega in
+    ap value is ∙ negated (x - 9223372036854775808) omega
+
+pub solve-lower-returns {𝓁} : solve-lower-returns-goal {𝓁}
+solve-lower-returns k yes' = elim k.after-if-x-ge9223372036854775808.branch [
+  | inl way ↦
+      let is = turned k.args.x k.ranges.x way.if-x-ge9223372036854775808.is in
+      let (low, high) = way.limit.ensures.value way.if-limit.is in
+      (lin (low & is) (reify atom) unfold follows in tt, λ back. high (lin (back & is) (reify atom) unfold follows in tt))
+  | inr way ↦ absurd (false≢true (sym way.value-is ∙ yes'))
+]
+
+pub solve-lower-returns-clause-back {𝓁} : solve-lower-returns-clause-back-goal {𝓁}
+solve-lower-returns-clause-back k no' (low, high) = elim k.after-if-x-ge9223372036854775808.branch [
+  | inl way ↦ absurd (false≢true (sym no' ∙ way.value-is))
+  | inr way ↦ elim way.not-then-x-ge9223372036854775808.branch [
+      | inl small ↦
+          absurd (positive (lin (low & nonneg k.args.x small.if-x-ge9223372036854775808.is) (reify atom) unfold follows in tt))
+      | inr other ↦
+          let is = turned k.args.x k.ranges.x other.if-x-ge9223372036854775808.is in
+          other.limit.ensures.back other.if-limit.is
+            (lin (low & is) (reify atom) unfold follows in tt, λ back. high (lin (back & is) (reify atom) unfold follows in tt))
+    ]
+]
+  where
+    positive : 4722366482869645 // 4722366482869645213696 ≼ 𝟘 → ⊥
+    positive h = lin h (reify atom) unfold follows in tt
+
+-- ---- The three promises
+
+answer : (q : Option (ℕ × ℕ)) (b : Bool) → reply b q ≡ Reply q b
+answer none b = refl
+answer (some q) b = refl
+
+fastest : (v0 a0 vlo vhi alo ahi j : ℕ) (r : Result (ℕ × ℕ × Bool) solve-Error) → Inputs v0 a0 vlo vhi alo ahi j
+    → Decided v0 a0 vlo vhi alo ahi j r → Answer v0 a0 vlo vhi alo ahi j r
+fastest v0 a0 vlo vhi alo ahi j r good way =
+    let P = Answer v0 a0 vlo vhi alo ahi j in
+    elim way [
+      | inl (narrow, is) ↦ subst P (sym is) (record { lower = (good, narrow) })
+      | inr (inl (wide, falls, (q, shape, is))) ↦
+          subst P (sym (is ∙ answer q false))
+            (replied v0 a0 vlo vhi alo ahi j q false good wide (forward v0 a0 vlo vhi alo ahi j q good wide falls shape))
+      | inr (inr (inl (wide, _, falls, (q, shape, is)))) ↦
+          subst P (sym (is ∙ answer q true))
+            (replied v0 a0 vlo vhi alo ahi j q true good wide (backward v0 a0 vlo vhi alo ahi j q good wide falls shape))
+      | inr (inr (inr (wide, here, there, is))) ↦
+          subst P (sym is)
+            (replied v0 a0 vlo vhi alo ahi j (some (0, 0)) false good wide (resting v0 a0 vlo vhi alo ahi j good wide here there))
+    ]
+
+decided-is : (v0 a0 vlo vhi alo ahi j : ℕ) (r : Result (ℕ × ℕ × Bool) solve-Error) → Inputs v0 a0 vlo vhi alo ahi j
+    → Decided v0 a0 vlo vhi alo ahi j r → r ≡ answered v0 a0 vlo vhi alo ahi j
+decided-is v0 a0 vlo vhi alo ahi j r good way =
+    elim way [
+      | inl (narrow, is) ↦ is ∙ answered-narrow v0 a0 vlo vhi alo ahi j good narrow
+      | inr (inl (wide, falls, (q, shape, is))) ↦
+          is ∙ answer q false ∙ answered-falls v0 a0 vlo vhi alo ahi j q good wide falls shape
+      | inr (inr (inl (wide, here, falls, (q, shape, is)))) ↦
+          is ∙ answer q true ∙ answered-mirror v0 a0 vlo vhi alo ahi j q good wide here falls shape
+      | inr (inr (inr (wide, here, there, is))) ↦ is ∙ answered-still v0 a0 vlo vhi alo ahi j good wide here there
+    ]
+
+plainly : (v0 a0 vlo vhi alo ahi j : ℕ) (r : Result (ℕ × ℕ × Bool) solve-Error)
+    → Decided v0 a0 vlo vhi alo ahi j r → Plain v0 a0 vlo vhi alo ahi j r
+plainly v0 a0 vlo vhi alo ahi j r way =
+    let P = Plain v0 a0 vlo vhi alo ahi j in
+    elim way [
+      | inl (_, is) ↦ subst P (sym is) tt
+      | inr (inl (_, falls, (q, shape, is))) ↦ subst P (sym (is ∙ answer q false)) (plain v0 a0 vlo vhi alo ahi j q falls shape)
+      | inr (inr (inl (_, _, falls, (q, shape, is)))) ↦
+          subst P (sym (is ∙ answer q true)) (plain-mirror v0 a0 vlo vhi alo ahi j q falls shape)
+      | inr (inr (inr (_, _, _, is))) ↦ subst P (sym is) (omega, omega, λ _. (refl, refl, refl))
+    ]
+
+pub solve-recover_counted-returns-in-Some-clause-fastest {𝓁} : solve-recover_counted-returns-in-Some-clause-fastest-goal {𝓁}
+solve-recover_counted-returns-in-Some-clause-fastest k =
+    let a = k.args in
+    let input : Inputs a.v0 a.a0 a.v_min a.v_max a.a_min a.a_max a.j = (
+      k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+      k.lower.ensures.value k.if-not-lower.is, k.limit.ensures.value k.if-not-limit.is,
+      k.lower-2.ensures.value k.if-not-lower-2.is, k.limit-2.ensures.value k.if-not-limit-2.is,
+      k.limit-3.ensures.value k.if-not-limit-3.is) in
+    fastest a.v0 a.a0 a.v_min a.v_max a.a_min a.a_max a.j _ input (k.quick.ensures.value _ k.in-Some.is)
+
+pub solve-recover_counted-returns-in-Some-clause-exact {𝓁} : solve-recover_counted-returns-in-Some-clause-exact-goal {𝓁}
+solve-recover_counted-returns-in-Some-clause-exact k =
+    let a = k.args in
+    let input : Inputs a.v0 a.a0 a.v_min a.v_max a.a_min a.a_max a.j = (
+      k.finite.ensures.value k.if-not-finite.is, k.finite-2.ensures.value k.if-not-finite-2.is,
+      k.lower.ensures.value k.if-not-lower.is, k.limit.ensures.value k.if-not-limit.is,
+      k.lower-2.ensures.value k.if-not-lower-2.is, k.limit-2.ensures.value k.if-not-limit-2.is,
+      k.limit-3.ensures.value k.if-not-limit-3.is) in
+    decided-is a.v0 a.a0 a.v_min a.v_max a.a_min a.a_max a.j _ input (k.quick.ensures.value _ k.in-Some.is)
+
+pub solve-recover_counted-returns-in-Some-clause-plain {𝓁} : solve-recover_counted-returns-in-Some-clause-plain-goal {𝓁}
+solve-recover_counted-returns-in-Some-clause-plain k =
+    let a = k.args in
+    plainly a.v0 a.a0 a.v_min a.v_max a.a_min a.a_max a.j _ (k.quick.ensures.value _ k.in-Some.is)
+
+-- An answer that is not there promises nothing.
+unsaid : {A : Type 0} {r : Option A} (P : A → Type 0) → r ≡ none → Each r P
+unsaid P is x e = absurd (nothing (sym is ∙ e))
+
+pub quick-quick-returns {𝓁} : quick-quick-returns-goal {𝓁}
+quick-quick-returns k =
+    let a = k.args in
+    let P = Decided a.v0 a.a0 a.v_min a.v_max a.a_min a.a_max a.j in
+    elim k.after-try-at_most-2.branch [
+      | inl way ↦ unsaid P way.value-is
+      | inr (inl way) ↦
+          let less : (value a.j ⊞ value a.j) ⊠ (value a.v_max ⊟ value a.v_min) ≺ value a.a_max ⊠ value a.a_max = grind_qf in
+          each P way.value-is (inl (λ wide. less wide.0, refl))
+      | inr (inr (inl way)) ↦ unsaid P way.value-is
+      | inr (inr (inr (inl way))) ↦
+          let less : (value a.j ⊞ value a.j) ⊠ (value a.v_max ⊟ value a.v_min) ≺ value a.a_min ⊠ value a.a_min = grind_qf in
+          each P way.value-is (inl (λ wide. less wide.1, refl))
+      | inr (inr (inr (inr (inl way)))) ↦ unsaid P way.value-is
+      | inr (inr (inr (inr (inr (inl way))))) ↦ unsaid P way.value-is
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦
+          let wide : Wide a.v_min a.v_max a.a_min a.a_max a.j = (grind_qf, grind_qf) in
+          let falls : Falls (value a.v0) (value a.a0) (value a.v_max) (value a.a_min) (value a.a_max) (value a.j) = grind_qf in
+          let shape : Fallen (value a.v0) (value a.a0) (value a.v_min) (value a.v_max) (value a.a_min) (value a.a_max) (value a.j) way.in_ok-soon.field-0 =
+            rw (sym k.word-v.ensures.value, sym k.word-a.ensures.value, sym k.word-lo.ensures.value, sym k.word-hi.ensures.value,
+              sym k.word-n.ensures.value, sym k.word-p.ensures.value, sym k.word-jerk.ensures.value)
+              (way.soon.ensures.value _ way.in_ok-soon.is) in
+          elim way.match-soon.branch [
+            | inl s ↦ each P (way.value-is ∙ s.value-is) (inr (inl (wide, falls, (way.in_ok-soon.field-0, shape, sym (ap (reply false) s.in-Some.is)))))
+            | inr s ↦ each P (way.value-is ∙ s.value-is) (inr (inl (wide, falls, (way.in_ok-soon.field-0, shape, sym (ap (reply false) s.in-None.is)))))
+          ]
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ unsaid P way.value-is
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦ unsaid P way.value-is
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr way)))))))) ↦
+          let wide : Wide a.v_min a.v_max a.a_min a.a_max a.j = (grind_qf, grind_qf) in
+          let here : Stays (value a.v0) (value a.a0) (value a.v_max) (value a.a_min) (value a.a_max) (value a.j) = grind_qf in
+          let falls : Falls (neg (value a.v0)) (neg (value a.a0)) (neg (value a.v_min)) (neg (value a.a_max)) (neg (value a.a_min)) (value a.j) = grind_qf in
+          let shape : Fallen (neg (value a.v0)) (neg (value a.a0)) (neg (value a.v_max)) (neg (value a.v_min)) (neg (value a.a_max)) (neg (value a.a_min)) (value a.j) way.in_ok-soon-2.field-0 =
+            rw (sym k.word-v.ensures.value, sym k.word-a.ensures.value, sym k.word-lo.ensures.value, sym k.word-hi.ensures.value,
+              sym k.word-n.ensures.value, sym k.word-p.ensures.value, sym k.word-jerk.ensures.value, sym way.minus-mv.ensures.value,
+              sym way.minus-ma.ensures.value, sym way.minus-mlo.ensures.value, sym way.minus-mhi.ensures.value,
+              sym way.minus-mn.ensures.value, sym way.minus-mp.ensures.value)
+              (way.soon-then-soon_falls.ensures.value _ way.in_ok-soon-2.is) in
+          elim way.match-soon-then-soon_falls.branch [
+            | inl s ↦ each P (way.value-is ∙ s.value-is) (inr (inr (inl (wide, here, falls, (way.in_ok-soon-2.field-0, shape, sym (ap (reply true) s.in-Some-soon.is))))))
+            | inr s ↦ each P (way.value-is ∙ s.value-is) (inr (inr (inl (wide, here, falls, (way.in_ok-soon-2.field-0, shape, sym (ap (reply true) s.in-None-soon.is))))))
+          ]
+    ]

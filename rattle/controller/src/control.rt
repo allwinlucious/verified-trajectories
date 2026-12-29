@@ -16,7 +16,7 @@ use motion::stop::halt;
 use outside::parts::{self, none};
 use outside::plan::plan;
 use outside::stop::stop;
-use outside_joints::clock::{ended, jerk, sample};
+use outside_joints::clock::command;
 use outside_joints::motion::Motion;
 use outside_joints::timing::plan_timed;
 
@@ -187,17 +187,15 @@ fn follow(c: &mut Controller, fresh: bool, tried: &mut u64, longest: &mut u64, w
         Some(clock) => clock,
         None => return Err(Error::InvalidInput),
     };
-    let sampled = sample(&c.motion, &clock, c.cycle, c.timing.whole);
-    *tried = sampled.1;
-    *longest = sampled.2;
-    *work = sampled.3;
-    let state = match sampled.0 {
-        Ok(state) => state,
+    let read = command(&c.motion, &clock, c.cycle, c.timing.whole);
+    *tried = read.1;
+    *longest = read.2;
+    *work = read.3;
+    let (state, finished, jerk) = match read.0 {
+        Ok(found) => found,
         Err(error) => return Err(error),
     };
-    let finished = ended(&c.motion, &clock, c.cycle, c.timing.whole, work);
     let time = stamp(&clock, c.cycle);
-    let jerk = jerk(&c.motion, &clock, c.cycle, c.timing.whole, work);
     // The rest of the controller stays in its place: a motion is a third of a kilobyte.
     c.clock = clock;
     c.expected.current = state;
@@ -207,12 +205,12 @@ fn follow(c: &mut Controller, fresh: bool, tried: &mut u64, longest: &mut u64, w
 /// The cycle that `update` runs when it follows the motion that the controller holds (`fresh` is false
 /// then), and what it cost. The second result is the number of words that the searches for its state tried: at most
 /// 600. The third is the length in 64-bit limbs of the longest of the three exact results of its sample (the acceleration, the speed times `j`, the position times `6 j²`): at most 259, and 336 for a
-/// motion that was planned with a timing. It does not measure the numbers on the way to them. It is 0 where the enclosures
+/// motion that was planned with a timing. It does not measure the numbers on the way to them. It is 0 where floats or enclosures
 /// answered, and also where exact numbers decided and all three results are 0, so a 0 does not say which. The fourth is the whole
 /// work of the cycle in steps: its sample, the question whether the motion has ended and its jerk, with the searches of at most
 /// 100 words each that the second result leaves out: those that round the jerk of a motion with a timing and the end of one with a way back. It is
 /// at most 1,168,340, and 2,675,671 for a motion that was planned with a timing. A motion with a way back
-/// takes at most 93,000 steps more. See `outside_joints::clock::sample`.
+/// takes at most 93,000 steps more. See `outside_joints::clock::command`.
 /// The cycle calls no allocator: its exact numbers are in buffers of fixed size. That is tested
 /// (`tests/checks/check_cycle_cost.py`), not proved.
 #[total]
