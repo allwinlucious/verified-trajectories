@@ -276,13 +276,15 @@ fn each_alone<level l>(joints: &[Joint]) -> Result<Vec<Motion>, Fault>
 
 // Whether a limit is missing that can make the joint's own motion `LimitRange`, which refuses the whole call.
 #[total]
-fn endless(input: &Input) -> bool {
+fn endless(input: &Input) -> bool
+    ensures { result ≡ specs.endless input.now }
+{
     input.limits.v_max.to_bits() == INFINITY || input.limits.a_max.to_bits() == INFINITY
 }
 
-// The answers in the order of the joints: the group's from `moved`, and each of the others by itself.
+// The answers in the order of the joints: the group's from `moved`, and each of the others by itself. None if a joint has none that it needs.
 #[total]
-fn deal<level l>(joints: &[Joint], moved: &[Motion]) -> Result<Vec<Motion>, Fault>
+fn deal<level l>(joints: &[Joint], moved: &[Motion]) -> Option<Vec<Motion>>
     where l >= 1, logic l
     requires { length moved.now ≡ length (specs.members joints.now) }
     ensures { specs.Dealt joints.now moved.now result }
@@ -299,7 +301,7 @@ fn deal<level l>(joints: &[Joint], moved: &[Motion]) -> Result<Vec<Motion>, Faul
                         out.push(Motion::Own(trajectory));
                     }
                 }
-                Err(error) => return Err(Fault { error, joint: Some(i) }),
+                Err(_) => return None,
             }
         }
         if member {
@@ -308,7 +310,28 @@ fn deal<level l>(joints: &[Joint], moved: &[Motion]) -> Result<Vec<Motion>, Faul
         }
         i += 1;
     }
-    Ok(out)
+    Some(out)
+}
+
+// The same where every joint has its own motion already.
+#[total]
+fn dealt(joints: &[Joint], own: &[Motion], moved: &[Motion]) -> Vec<Motion>
+    requires { (length own.now ≡ length joints.now) × (length moved.now ≡ length (specs.members joints.now)) }
+    ensures { result ≡ specs.dealt joints.now own.now moved.now }
+{
+    let mut out = Vec::with_capacity(joints.len());
+    let mut i = 0;
+    let mut m = 0;
+    while i < joints.len() {
+        if grouped(&joints[i]) {
+            out.push(moved[m]);
+            m += 1;
+        } else {
+            out.push(own[i]);
+        }
+        i += 1;
+    }
+    out
 }
 
 // The answers of plan_axes as motions.
@@ -448,7 +471,7 @@ pub fn no_group(free: bool, e: line::Error) -> Error
 fn moving<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<(u64, Vec<Motion>), Fault>
     where l >= 1, logic l
     requires { length waits.now ≡ length (specs.members joints.now) }
-    ensures { specs.Moving joints.now pace result }
+    ensures { specs.Group-moves joints.now waits.now pace result }
 {
     match arrange(&crowd(joints), waits, pace) {
         Ok(plan) => Ok((plan.cycles, shared_motions(&plan.motions))),
@@ -467,7 +490,7 @@ fn moving<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<(u64,
 fn from_rest<level l>(joints: &[Joint], line: bool) -> Result<(u64, Vec<Motion>), Fault>
     where l >= 1, logic l
     requires fit { specs.together line joints.now ≡ true }
-    ensures { specs.Resting joints.now line result }
+    ensures { specs.Group-rests joints.now line result }
 {
     match plan_axes(&members(joints), line) {
         Ok(moved) => Ok((0, own_motions(&moved))),
@@ -490,7 +513,7 @@ pub fn free(pace: Pace) -> bool
 #[total]
 fn waiting(joints: &[Joint], waits: &[Pair]) -> Vec<Pair>
     requires { length waits.now ≡ length joints.now }
-    ensures long { length result ≡ length (specs.members joints.now) }
+    ensures { result ≡ specs.waiting joints.now waits.now }
 {
     let mut out = Vec::with_capacity(joints.len());
     let mut i = 0;
@@ -508,7 +531,7 @@ fn waiting(joints: &[Joint], waits: &[Pair]) -> Vec<Pair>
 pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
     requires { length waits.now ≡ length joints.now }
-    ensures { specs.Moved joints.now pace result }
+    ensures { specs.Moved-at joints.now waits.now pace result }
 {
     if joints.len() == 0 {
         return Err(Fault { error: Error::InvalidInput, joint: None });
@@ -530,8 +553,12 @@ pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<
     };
     match found {
         Ok((cycles, moved)) => match deal(joints, &moved) {
-            Ok(motions) => Ok(Plan { cycles, motions }),
-            Err(fault) => Err(fault),
+            Some(motions) => Ok(Plan { cycles, motions }),
+            // The first joint that has none is named.
+            None => match each_alone(joints) {
+                Ok(own) => Ok(Plan { cycles, motions: dealt(joints, &own, &moved) }),
+                Err(fault) => Err(fault),
+            },
         },
         // An error that a joint has alone counts first.
         Err(fault) => match each_alone(joints) {
@@ -544,7 +571,7 @@ pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<
 /// As many joints that do not wait.
 #[total]
 pub fn no_waits(n: usize) -> Vec<Pair>
-    ensures { length result ≡ n }
+    ensures { result ≡ specs.unwaited n }
 {
     let mut out = Vec::with_capacity(n);
     let mut i = 0;

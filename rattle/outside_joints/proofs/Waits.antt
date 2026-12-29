@@ -1,0 +1,130 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Waits ⦃this_target : ThisTarget⦄ where
+
+-- Each main part waits as long as the way back before it takes. That is at most 7000 s, so the sum of its two times is exact.
+from Prim.Native.Nat use ◌^◌
+use Rattle.joint_modes.specs as J
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.joint_modes.types use joints-Joint
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Words use nonneg, value-to_bits
+use Rattle.outside.specs as O
+from Rattle.outside.specs.Lemmas.Brief use returned-brief, zero-brief
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.crate.needs use
+    joints-lasting-two_sum-requires-goal, joints-lasting-loop-lead-preserved-goal, joints-lasting-returns-goal, joints-gone-lasting-requires-goal,
+    joints-gone-motions-requires-goal, joints-gone-joined-requires-goal
+from Rattle.outside_joints.specs use All-brief, Readied, Readies, Started, Starts, Waited
+from Rattle.outside_joints.specs.Aligned use Drawing
+from Rattle.outside_joints.specs.Lemmas.Lengths use motions-length, readies-length, waited-length
+from Rattle.outside_joints.types use line-Drawn
+from Rattle.pairs.specs use Pair, Upto, power
+from RattleFloats.Ieee use Float, binary64, fits
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use abs_of_nonneg
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, None, Ok, Option, Some, [], length, ℕ, ◌++◌, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, abs, 𝟘, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- ---- One time
+
+far : 7000 // (2 ^ 0) ≼ power 1000
+far = lin tt (reify atom) unfold follows in tt
+
+word-of : (x : Float) (d : ℕ) → x ≡ from_bits d → d < 2 ^ 63 → to_bits x ≡ d
+word-of x d is small = ap to_bits is ∙ word-bits d (omega only (small))
+
+finite-of : (x : Float) (d : ℕ) → x ≡ from_bits d → T (fits binary64 x) → O.Brief d → IsFinite x
+finite-of x d is held (small, finite, _) = finite-is x held (subst (λ w. O.Finite w) (sym (word-of x d is small)) finite)
+
+val-of : (x : Float) (d : ℕ) → x ≡ from_bits d → T (fits binary64 x) → O.Brief d → val x ≡ value d
+val-of x d is held b = sym (value-to_bits x (finite-of x d is held b) held) ∙ ap value (word-of x d is b.0)
+
+upto-of : (x : Float) (d : ℕ) → x ≡ from_bits d → T (fits binary64 x) → O.Brief d → Upto 1000 x
+upto-of x d is held b =
+    let same = val-of x d is held b in
+    let low = nonneg d b.0 in
+    let most = b.2 in
+    (finite-of x d is held b, subst (λ q. abs q ≼ power 1000) (sym same) (subst (λ q. q ≼ power 1000) (sym (abs_of_nonneg ℚ_algebra _ low)) (lin (most & far) (reify atom) unfold follows in tt)))
+
+-- ---- All of them
+
+started-brief : (o : Option line-Drawn) (ms : _) (j r : joints-Joint) (l : parts-Lead) → Drawing ms (Ok o) → Started o j (Ok (r, l)) → O.Brief l.d1 × O.Brief l.d2
+started-brief o ms j r l drawn h = at o drawn h
+  where
+    Both : parts-Lead → Type 0
+    Both l = O.Brief l.d1 × O.Brief l.d2
+    off : Readied j (Ok (r, l)) → Both l
+    off (inl h) = subst Both (sym h.lower.2) (zero-brief, zero-brief)
+    off (inr (_, (s, way, _))) = returned-brief j.input (l, s) way
+    at : (o : Option line-Drawn) → Drawing ms (Ok o) → Started o j (Ok (r, l)) → Both l
+    at None drawn h = off h
+    at (Some d) drawn (inr h) = off h.1
+    at (Some d) drawn (inl h) =
+        let (_, (_, (_, _, _, _, _, is, _, _), _)) = h.lower in
+        subst Both (sym is) (returned-brief d.aim.asked (d.lead, d.state) drawn.1)
+
+starts-brief : (o : Option line-Drawn) (ms : _) (js rs : List joints-Joint) (ls : List parts-Lead) → Drawing ms (Ok o) → Starts o js rs ls → All-brief ls
+starts-brief o ms js rs [] drawn h = tt
+starts-brief o ms [] [] (l ∷ ls) drawn h = absurd h.lower
+starts-brief o ms [] (r ∷ rs) (l ∷ ls) drawn h = absurd h.lower
+starts-brief o ms (j ∷ js) [] (l ∷ ls) drawn h = absurd h.lower
+starts-brief o ms (j ∷ js) (r ∷ rs) (l ∷ ls) drawn h = (started-brief o ms j r l drawn h.0, starts-brief o ms js rs ls drawn h.1)
+
+-- ---- The goals
+
+pub joints-lasting-two_sum-requires {𝓁} : joints-lasting-two_sum-requires-goal {𝓁}
+joints-lasting-two_sum-requires k =
+    let l = k.in-Some.field-0.now in
+    let split : k.loop-lead.lead-iterator ≡ l ∷ k.borrow-next.new = grind (k.next.ensures.value, k.in-Some.is) in
+    let b = (subst All-brief split k.loop-lead.invariant.0).0 in
+    (upto-of _ l.d1 k.from_bits.ensures.value k.from_bits.range.0 b.0, upto-of _ l.d2 k.from_bits-2.ensures.value k.from_bits-2.range.0 b.1)
+
+pub joints-lasting-loop-lead-preserved {𝓁} : joints-lasting-loop-lead-preserved-goal {𝓁}
+joints-lasting-loop-lead-preserved k =
+    let l = k.in-Some.field-0.now in
+    let rest = k.borrow-next.new in
+    let w = k.two_sum.result in
+    let split : k.loop-lead.lead-iterator ≡ l ∷ rest = grind (k.next.ensures.value, k.in-Some.is) in
+    let brief = subst All-brief split k.loop-lead.invariant.0 in
+    let one = val-of _ l.d1 k.from_bits.ensures.value k.from_bits.range.0 brief.0.0 in
+    let two = val-of _ l.d2 k.from_bits-2.ensures.value k.from_bits-2.range.0 brief.0.1 in
+    let sum = k.two_sum.ensures.sum in
+    (brief.1, λ ws h.
+      subst (Waited k.args.leads.now) (sym (ap (λ out. out ++ ws) k.push.ensures.value ∙ append_assoc k.loop-lead.out [ w ] ws))
+        (k.loop-lead.invariant.1 (w ∷ ws)
+          (subst (λ ls. Waited ls (w ∷ ws)) (sym split) ((sum.0, sum.1 ∙ ap₂ (λ x y. x ⊞ y) one two), h))))
+
+pub joints-lasting-returns {𝓁} : joints-lasting-returns-goal {𝓁}
+joints-lasting-returns k =
+    let empty : k.loop-lead.lead-iterator ≡ [] = grind (k.next.ensures.value, k.in-None.is) in
+    subst (Waited k.args.leads.now) (append-nil k.loop-lead.out) (k.loop-lead.invariant.1 [] (subst (λ ls. Waited ls []) (sym empty) tt))
+
+pub joints-gone-lasting-requires {𝓁} : joints-gone-lasting-requires-goal {𝓁}
+joints-gone-lasting-requires k =
+    let ls-is : k.deref-2.result.now ≡ k.in-Ok.field-0.1 = grind (k.deref-2.ensures.value) in
+    let ready = rw k.in-Ok.is at k.all_ready.ensures.value in
+    subst All-brief (sym ls-is) (starts-brief ready.0 _ _ _ _ ready.1 ready.2)
+
+pub joints-gone-motions-requires {𝓁} : joints-gone-motions-requires-goal {𝓁}
+joints-gone-motions-requires k =
+    let rs-is : k.deref.result.now ≡ k.in-Ok.field-0.0 = grind (k.deref.ensures.value) in
+    let ls-is : k.deref-2.result.now ≡ k.in-Ok.field-0.1 = grind (k.deref-2.ensures.value) in
+    let ws-is : k.deref-3.result.now ≡ k.lasting.result = grind (k.deref-3.ensures.value) in
+    let n = readies-length _ _ _ (rw k.in-Ok.is at k.all_ready.ensures.value) in
+    ap length ws-is ∙ waited-length _ _ k.lasting.ensures.value ∙ ap length ls-is ∙ n.1 ∙ sym n.0 ∙ sym (ap length rs-is)
+
+pub joints-gone-joined-requires {𝓁} : joints-gone-joined-requires-goal {𝓁}
+joints-gone-joined-requires k =
+    let rs-is : k.deref.result.now ≡ k.in-Ok.field-0.0 = grind (k.deref.ensures.value) in
+    let ls-is : k.deref-in-Ok-2.result.now ≡ k.in-Ok.field-0.1 = grind (k.deref-in-Ok-2.ensures.value) in
+    let ms-is : k.deref-in-Ok.result.now ≡ k.in-Ok-motions.field-0.motions = grind (k.deref-in-Ok.ensures.value) in
+    let n = readies-length _ _ _ (rw k.in-Ok.is at k.all_ready.ensures.value) in
+    ap length ms-is ∙ motions-length _ _ _ _ (rw k.in-Ok-motions.is at k.motions.ensures.value) ∙ ap length rs-is ∙ n.0 ∙ sym n.1 ∙ sym (ap length ls-is)
