@@ -7,6 +7,7 @@ hits it can be a long detour. `ends` follows the known motion in fractions: it h
 Only "restarted far away" counts a motion that needs the room for rounded positions: the statements promise nothing there, so only this test asks for it.
 Then the answer may last its time s, 2⁻³⁸ of it and 2⁻⁴⁰ s more, and nothing beyond. So that a short wrong answer does not count as a right one, `faulty`
 follows each answer in fractions too. The program is only asked for its answers, never whether they are right. The requests of `FIXED` are always asked.
+Its check of an answer is asked only about rows next to `LONGEST`: it has to say yes up to exactly this time, and no to every later one.
 """
 import ctypes
 import math
@@ -41,6 +42,16 @@ FIXED = (
      tuple(((0.0, 1.0 * s, 0.0, (1.5 - 2.0 ** -52) * s, 2.5 * s, 3.0 * s, 4.0, 3.0, 3.0), s, (3.0, -3.0, 0.0, 0.0, 0.0)) for s in (1, -1))),
     ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
 )
+
+# Rows p z h k c of a joint that passes at 1 m/s through 7000 m, with a jerk limit of 1, and whether they take at most `LONGEST`.
+PASSING = (0.0, 1.0, 0.0, 7000.0, 1.0, 0.0, 2.0, 1.0, 1.0)
+LAST = (
+    ((0.0, 0.0, 7000 - 2.0 ** -40, 2.0 ** -41, 2.0 ** -41), True),
+    ((0.0, 0.0, 7000 - 2.0 ** -40, 2.0 ** -41, 2.0 ** -41 + 2.0 ** -90), False),
+    ((0.0, 0.0, 7000.0, 0.0, 0.0), True),
+    ((0.0, 0.0, 7000.0, 0.0, 5e-324), False),
+)
+LASTS = 1
 
 
 class Motion(ctypes.Structure):
@@ -522,6 +533,44 @@ def fixed(planner):
     return failed
 
 
+def faults(planner, given, row):
+    """The clauses that the check says the row breaks, if it is asked with the time `LONGEST`."""
+    ask = planner.library.fast_faults
+    ask.argtypes = ctypes.POINTER(one.Request), ctypes.POINTER(Motion), ctypes.c_double
+    q = one.Request(0, one.State(*given[:3]), one.State(*given[3:6]), one.Limits(*given[6:], 0.0, 0.0))
+    return ask(ctypes.byref(q), ctypes.byref(Motion(3, 0, (*[0.0] * 8, *row))), LONGEST * given[8])
+
+
+def last(rng):
+    """A joint that passes at 1 m/s, and a row of about `LONGEST` with parts of every size, often of exactly this time; also whether it takes no more."""
+    j = rng.choice((1.0, 2.0 ** rng.randint(-8, 8), spread(rng, -2, 2)))
+    whole = LONGEST * F(j)
+    tiny = lambda: rng.choice((0.0, *[float(whole) * 2.0 ** -rng.randint(46, 110) * rng.choice((1, rng.random()))] * 3))
+    p, z, h, k, c = [tiny() for _ in range(5)]
+    # The long phase is the hold at a peak of 0 or the cruise: at any other acceleration the speed would change.
+    held = rng.random() < .5
+    if held:
+        p = 0.0
+    b, f = rng.choice((0.0, p, -tiny())), rng.choice((0.0, -z, tiny()))
+    left = lambda: whole - (2 * F(p) + 2 * F(z) + F(h) + F(k) + F(c) - F(b) + F(f))
+    long = float(left() + F(h if held else c) - whole / 2 ** rng.randint(50, 60))
+    h, c = (long, c) if held else (h, long)
+    k = max(float(F(k) + left()), 0.0)
+    if rng.random() < .5:
+        k = max(k + rng.choice((-1, 1)) * float(whole) * 2.0 ** -rng.randint(55, 110), 0.0)
+    return (0.0, 1.0, b, 7000.0, 1.0, f, 2.0, 1.0, j), (p, z, h, k, c), left() >= 0
+
+
+def ending(planner, count, seed):
+    """Whether the check is wrong about a row next to `LONGEST`."""
+    rng = random.Random(f"{seed} last")
+    rows = [(PASSING, row, short) for row, short in LAST] + [last(rng) for _ in range(count)]
+    wrong = [(given, row, short, said) for given, row, short in rows if (said := faults(planner, given, row)) != (0 if short else LASTS)]
+    print(f"{'FAIL' if wrong else 'ok':5}rows next to {LONGEST} s: {sum(short for *_, short in rows)} that take no more, {sum(not short for *_, short in rows)} later, "
+          f"{len(wrong)} judged wrongly" + (f", the first {wrong[0]}" if wrong else ""), flush=True)
+    return bool(wrong)
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -530,6 +579,7 @@ def main():
     if count < 1:
         sys.exit("REQUESTS has to be at least 1")
     failed = fixed(Planner(sys.argv[1]))
+    failed |= ending(Planner(sys.argv[1]), 20 * count, seed)
     # The room for rounded positions is only in the row of one joint with a jerk limit.
     rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk and n == 1]
     parts = [min(BLOCK, count - at) for at in range(0, count, BLOCK)]
