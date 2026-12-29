@@ -595,17 +595,27 @@ def allowing(rng, kind, jerk, n, pace):
             return [given for given, _ in found], least, cycle, time, None
 
 
-def resting(planner, rng, jerk, n, pace):
+def rest_to_rest(x):
+    """The least time of a joint between two states at rest, by formula and a hair above it, so that no rounding puts it below."""
+    way, v, a, j = abs(x[3] - x[0]), *x[6:9]
+    ramp = lambda w: w / a + a / j if w * j > a * a else 2 * math.sqrt(w / j)  # from rest to the speed w; without a jerk limit w / a
+    if way >= v * ramp(v):
+        time = way / v + ramp(v)
+    elif j < INF and way <= 2 * a ** 3 / j ** 2:
+        time = 4 * (way / (2 * j)) ** (1 / 3)
+    else:
+        time = a / j + math.sqrt((a / j) ** 2 + 4 * way / a)
+    return time * (1 + 1e-12)
+
+
+def resting(rng, jerk, n, pace):
     """The same between states at rest, where each time from the least one on is possible: the first that is allowed there is known."""
     while True:
         kinds = [jerk if jerk is not None else rng.random() < .5 for _ in range(n)]
         asked = [tuple(fresh(rng, "from rest to rest", x, i == 0)) for i, x in enumerate(kinds)]
-        code, answers, _ = paced(planner, asked, 0.0, 0.0)
-        if code:
-            return asked, 0.0, 0.0, F(0), None
-        fastest = answers[0][1].time
+        fastest = max(map(rest_to_rest, asked))
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
-        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), fastest / 3)) if pace != PACES[0] else 0.0
+        cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), up(F(fastest) / 3))) if pace != PACES[0] else 0.0
         time, _ = whole(least, cycle, fastest)
         if time < LONGEST:
             return asked, least, cycle, time, None
@@ -628,8 +638,10 @@ def allowed_times(planner):
     for jerks in ((1.0, 1.0), (INF, INF), (1.0, INF)):
         asked = [(0.0, 0.0, 0.0, 2.0 if j < INF else 4.0, 0.0, 0.0, 2.0, 1.0, j) for j in jerks]
         for least, cycle, time in ALLOWED:
-            code, answers, _ = paced(planner, asked, least, cycle)
+            code, answers, cycles = paced(planner, asked, least, cycle)
             right = not code and allowed(F(time)) >= F(answers[0][1].time) >= max(2 * F(time) - allowed(F(time)), F(least)) if time else code == TOO_LONG
+            if time:
+                right = right and len({r.time for _, r in answers}) == 1 and cycles == whole(least, cycle, 4.0)[1]
             if not right:
                 failed += 1
                 print(f"FAIL from {least} s on in cycles of {cycle} s: {code or answers[0][1].time}, not {time or TOO_LONG}")
@@ -684,7 +696,7 @@ def block(name, path, kind, jerk, n, count):
     counts, worst = Counter(), []
     for _ in range(count if isinstance(kind, tuple) else 0):
         what, pace = kind
-        asked, least, cycle, time, waits = resting(planner, rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
+        asked, least, cycle, time, waits = resting(rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
         said, longest = on_pace(planner, asked, least, cycle, time, waits)
         counts[said] += 1
         if said != "right":
