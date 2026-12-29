@@ -430,13 +430,13 @@ bracket of these searches reaches up to the word of infinity, so their proved li
 | `replan` | as `plan`, and where the input held asks for the same, as one `sample` | twice seven exact phase lengths in buffers, then some products and one comparison on numbers of the heap; allocates |
 | `sample` | none where pairs of floats tell the state; else 3 on enclosures; only when those cannot tell, 3 more on exact numbers. **Proved: at most 100 words in each, 600 in a call** (88 occur in the model) | one loop of 7; exact numbers in buffers, nothing allocates |
 | `duration` | 1 on enclosures; only when those cannot tell, 1 more on exact numbers. **Proved: at most 100 words in each** | seven phase lengths; exact numbers in buffers, nothing allocates |
-| `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases: without a way back on pairs of floats, at most twice, and only when those cannot tell on enclosures, after a way back on enclosures at once; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
+| `move_sample` | as `sample`, **proved: at most 600 words** also for a joint in a group that moves, before and after a way back | in such a group two walks over at most 9 phases: on pairs of floats, at most twice, and only when those cannot tell on enclosures; only when those cannot tell, the same on numbers of at most 337 limbs in buffers (the results have at most 336); nothing allocates |
 | `move_duration` | as `duration` for a joint outside such a group, otherwise none; in one after a way back, one on exact numbers for the sum rounded toward zero | |
 | `move_recovery` | as `recovery` | none |
-| `move_jerk` | none for a joint outside a group that moves; in one, 1 on enclosures to round the jerk, and only when those cannot tell 1 more on exact numbers (88). **Proved: at most 100 words** in each; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on enclosures, and only when those cannot tell on exact numbers in buffers; nothing allocates |
+| `move_jerk` | none for a joint outside a group that moves, or where pairs of floats tell the jerk; else, in one, 1 on enclosures to round the jerk, and only when those cannot tell 1 more on exact numbers (88). **Proved: at most 100 words** in each; no function reports the number | as `jerk` for a joint outside such a group; in one, a walk over at most 9 phases for each of the two rows, on pairs of floats, where those cannot tell on enclosures, and only when those cannot tell on exact numbers in buffers; nothing allocates |
 | `moves_duration`, `n` joints | `duration` for each joint, then for the first and the last one again | two loops over the joints with an exact comparison each; allocates |
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
-| `jerk` | none | seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
+| `jerk` | none | one walk on pairs of floats, in one pass or two; where those cannot tell, seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
 | `stop`: only its first attempt, `stop_counted`. If that refuses an acceleration outside its limit, with a jerk limit, the call looks for a way back or refuses too, and that work has no bound | none within limits that are equal in both directions: that the counter does not change is **proved**, that `brake` has no search is read from its body. From another state, velocity control: 2 or 3 (85), in one solve, and as many before them if [the enclosures do not tell](#the-work-of-the-exact-numbers-in-a-stop); **at most 279 probes in a call on the path that answers, proved** for limits that are equal in both directions. With an infinite or a zero acceleration limit, or a zero jerk limit, the velocity solver of `rattle/unlimited` answers: **at most 837 on the path that answers, proved**, and no smaller number under limits per direction | float loops of 16 and 4; all exact numbers and those loops together have **[a proved limit](../spec/motion.md#promise-the-work-is-bounded)**, and a smaller one without a search. With an infinite or a zero acceleration limit, a zero jerk limit, or limits per direction, steps are counted too, but **no limit on them is proved** |
 | `plan_axes`, `n` joints | per joint at most 4 (84), plus 3 searches (78) whose every probe is a loop over the joints, for a straight line | loops over the joints |
@@ -490,21 +490,24 @@ Read from the code:
   float operations, in one pass or two, with no loop and no search. Where they tell the state, that is all.
 - With a jerk limit it takes the pairs first too, if `j` is from `2⁻⁶⁰` to `2⁶⁰`, the time is from 0 to `2⁶⁰` and not −0.0, and
   none of the other words but `lim` is beyond `2⁶⁰` in size: one pass or two, each a loop of 7 with no search.
-- A sample of a joint of a group that moves, without a way back, takes them first too, for [the words and times named there](math.md#decide-exactly-round-once):
+- A sample of a joint of a group that moves takes them first too, for [the words and times named there](math.md#decide-exactly-round-once):
   one pass or two, each with at most two walks over at most 9 phases, with no search.
 - Otherwise, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.
-- `sample_cycle` does not take the pairs of floats. It starts with the time `k·δ` as an enclosure of the exact product, then the
+- After a way back both take them first where the time since the main part began is one pair exactly. `jerk` takes them first under the same
+  conditions as `sample`, for a time up to `2¹⁰⁰`.
+- `joint_modes::motion::sample_cycle` takes them first for a cycle time from 1e-6 to 1000 s. `motion::cycles::sample_cycle` and
+  `shared_motion::sample::sample_cycle` do not. They start with the time `k·δ` as an enclosure of the exact product, then the
   walk and three searches on enclosures (`near::state_at`), and the exact path only where a comparison cannot
-  tell. Its searches count their words: at most 600 in a call, proved.
+  tell. Their searches count their words: at most 600 in a call, proved.
 - `ended` asks the enclosures first too (`near::ended`: seven phase lengths, two products, one comparison), and
   adds the seven exact phase lengths only where that comparison cannot tell. No search, nothing that allocates.
 - `duration` asks the enclosures first as well (`near::lasts`: seven phase lengths and one search), and adds
   seven exact phase lengths and **one** exact search, of at most 100 words, in buffers, only where they cannot
   tell.
 - The controller's `update`, when it follows, first takes [pairs of floats](math.md#decide-exactly-round-once) for the state, the end and the jerk
-  together, on a motion without a way back whose cycle time has not changed. That is one walk in one pass or two, as for a sample, with no search. Where they do not
+  together, also on a motion with a way back and once the cycle time has changed. That is one walk in one pass or two, as for a sample, with no search. Where they do not
   tell all three, it runs `sample`, `ended` and `jerk` of `outside_joints::clock`. So **a control cycle that
   follows runs at most six searches of at most 100 words each, or nine for a motion planned with a timing, in buffers of 340 limbs, and calls
   nothing that allocates**, in [a proved number of steps](../spec/motion.md#promise-the-work-is-bounded). With a timing it is at most eight without a way back: six for the state and two that round the jerk, half of them on enclosures and the other half only where those cannot tell. A motion with a way back in whole cycles can also need its end rounded up, one search in each of `sample`, `ended` and `jerk`. That runs only where the enclosures do not tell the time, and then the main part is read on exact numbers alone: seven searches, or on the way back itself, whose state asks the enclosures and whose jerk has no search, nine. `control::follow_counted` returns
@@ -782,4 +785,4 @@ The answers of two builds of the library, bit for bit:
 The proofs of the two theorems of `velocity`: `bazel build //velocity` in `rattle/`, as for every crate
 ([reproduce.md](reproduce.md)).
 `tests/refused/cycle_refused.sh` keeps wrong programs that the contracts of a following cycle in `motion`, of the search of
-`ramps`, of `velocity` and of the searches of `fixed_duration_state` refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
+`ramps`, of `velocity`, of the searches of `fixed_duration_state`, and of the times that `joint_modes`, `outside` and `outside_joints` read refuse. It changes a copy of `rattle/` in `build/refused/`, not the sources that are checked out.
