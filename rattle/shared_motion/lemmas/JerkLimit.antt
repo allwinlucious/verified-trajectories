@@ -5,15 +5,13 @@ from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, true, ℕ, �
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use j-limit, mag, over, overflow
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, which
-from Rattle.motion.specs.Lemmas.Raise use hairs-any
 from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of, word-bits
 from Rattle.motion.specs.Lemmas.Limits use cancel
 from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-pos, negated, nonneg, value-one, zero-word
-from Rattle.motion.specs.Answer use lift
 from Rattle.motion.types use input-Input
 from Rattle.shared_motion.specs use
-    Answers, advance, along, arrived, at, begins, begun, blended, Blended, Constant, exact, Fills, Formed, gliding, going, high, is-down, Jerks-shared, level,
-    levelled, Levelled, low, mixed, ONE, Onward, Phase, pulled, reference, Rows-fill, sign, Size, sped, State3, value, Weighed, whole
+    advance, along, arrived, at, begins, begun, blended, Blended, Constant, exact, Fills, Formed, gliding, going, high, is-down, Jerks-shared, level,
+    levelled, Levelled, low, mixed, ONE, Onward, Phase, pulled, reference, Rows-fill, RowV, sign, Size, sped, State3, value, Weighed, whole
 from Rattle.shared_motion.specs.Jerk use Cut, Drives, jolt, Under, Worded
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Ieee use Float
@@ -181,26 +179,10 @@ looser m J K d0 le h s t s0 st t1 =
 abbrev pub Row : Type 0
 Row = ℕ × ℕ × ℕ × ℕ × ℕ
 
-abbrev pub Found : Type 0
-Found = ℕ × ℕ × Row × Row
-
-inverse : (j : ℚ) → Q0 ≺ j → (i : ℝ) × (rat j * i ≡ 𝟙)
-inverse j pos = (rat (inv j), sym (rat-mul j (inv j)) ∙ ap rat (mul-inv_of_pos j pos))
-
--- The weight that the solver answers is one from 0 to 1.
-pub weight-of : (t d u b w f v a j : ℕ) (found : Found) → Answers t (d, u, b, w, f, v, a, j) found → Weight (value found.1)
-weight-of t d u b w f v a j (c, part, low, high) (ok, tl, inl ((need, (room, kind, kind', m0, m1, all)), alone)) = (rat_reflects _ _ m0, rat_reflects _ _ m1)
-weight-of t d u b w f v a j (c, part, low, high) (ok, tl, inr (x, y, is, is', mid, all)) =
-    let low' = ok.10.0 in
-    let i = inverse (value j) (λ back. lin (low' & back) (reify atom) unfold follows in tt) in
-    let r = (mid i.0 i.1).1 in
-    (rat_reflects _ _ r.3, rat_reflects _ _ r.4)
-
 -- Position control with a jerk limit: the jerk limit j of the question.
-pub blended-keeps : (p q t : ℕ) (d u b w f v a j : ℕ) (found : Found) (m : sample-Shared) → Answers t (d, u, b, w, f, v, a, j) found
+pub blended-keeps : (p q t : ℕ) (d u b w f v a j : ℕ) (found : RowV) (m : sample-Shared) → Weight (value found.1)
     → Blended p q t (d, u, b, w, f, v, a, j) found m → Formed m → Jerks-shared m (value j)
-blended-keeps p q t d u b w f v a j (c, part, low, high) m ans h form =
-    let weight = weight-of t d u b w f v a j (c, part, low, high) ans in
+blended-keeps p q t d u b w f v a j (c, part, low, high) m weight h form =
     subst (λ x. Jerks-shared m (value x)) h.3
       (own-keeps m form (λ _. subst (λ x. Weight (value x)) (sym h.6) weight) (λ two. absurd (omega (h.0, two))) (h.5.5, h.5.6))
 
@@ -253,13 +235,6 @@ followed-keeps g m N K J same units ones num less h s t s0 st t1 =
 -- With the room of 10⁻¹² that a motion of its own has too: kept without a raise,
 pub plain-keeps : (i : input-Input) (m : sample-Shared) → Q0 ≼ value m.den → Q0 ≼ j-limit i → Jerks-shared m (j-limit i) → Jerks-shared m (over 1 (10 ^ 12) (j-limit i))
 plain-keeps i m d0 J0 h = looser m _ _ d0 (lin J0 (reify atom) unfold follows in tt) h
-
--- and under the limit raised by k binary64 numbers.
-pub raised-keeps : (k : ℕ) (i : input-Input) (m : sample-Shared) → k ≤ₙ 1024 → Q0 ≼ value m.den → Q0 ≼ j-limit i → Jerks-shared m (value (to_bits (lift k i.limits.j_max)))
-    → Jerks-shared m (over 1 (10 ^ 12) (j-limit i))
-raised-keeps k i m small d0 J0 h =
-    let r = hairs-any k i.limits.j_max small J0 in
-    looser m _ _ d0 (lin (r.1 & J0) (reify atom) unfold follows in tt) h
 
 -- ---- The jerk of the moment
 
