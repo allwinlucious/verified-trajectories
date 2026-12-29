@@ -823,6 +823,27 @@ only makes it say no. The durations are sums of two floats, since next to a tie 
 **Proved:** in AnTT, one step in [`PlainShut`](../rattle/fast/proofs/PlainShut.antt) and the chain of steps in
 [`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
 
+### Next to a tie, with a jerk limit
+
+For one joint the full test looks at the corners of the window around the target and at the motions with one peak (chapter 3). Far from every
+jump two looks at the furthest way do the same. Read the motions so that the joint first goes towards the target, and let the errors allow `e` of the
+speed at the end and `p t` of the position after the time `t`.
+
+- **A motion that ends faster or slower by `y` moves the furthest way by at most `|y| t`.** Change its end evenly over the time: this is again a
+  motion, and the change of the way is at most that. So a motion of the time `t` that ends inside of the errors is no further than the furthest one
+  that ends exactly at the target's speed, plus `(e + p) t`.
+- **Along the levels the furthest way falls first and then grows.** If it is short of the target by more than `(e + p) T` at the first level and at
+  one that lasts at least `T`, it is so between them. If the joint waits before the first level can end, the way may have a crest there, so it must
+  fall from the first level on, or grow up to the level 0, or miss by enough up to there.
+- **Before the first level** only motions with nearly one peak end at nearly the target's speed. From a peak `P` on they are shorter by about
+  `e / P` at most, so the first level has to miss by that much more.
+
+The level that lasts long enough may be a guess: it is tested. Where the joint would reach the speed limit first, or hold both peaks, that motion takes
+the place of the second look. If one of these says no, the full test decides.
+
+**Proved:** in AnTT, for the program with its roundings, in [`ClearFar`](../rattle/fast/proofs/ClearFar.antt), and for each step in
+[`ClearYes`](../rattle/fast/proofs/ClearYes.antt).
+
 ### At least so long, and whole cycles
 
 With a **minimum duration** the same search starts there: the least possible duration from `t_min` on is `t_min` itself
