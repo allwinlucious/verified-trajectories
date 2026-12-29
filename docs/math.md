@@ -447,6 +447,58 @@ in AnTT: `farthest` in [`Level`](../rattle/position_jerk_general/lemmas/Level.an
 [`Place`](../rattle/position_jerk_general/lemmas/Place.antt). Programs: `position_jerk`, `position_jerk_general`,
 `position_jerk_directional`.
 
+### A window at the target
+
+Let a motion end with a speed in `[w1, w2]` and at a position in `[d1(t), d2(t)]`, where `t` is its duration: both position
+bounds may change with it. The start keeps the limits also while its acceleration is taken off at full jerk
+([the settled speed](#the-settled-speed)), and the end acceleration `af` is within its own limits. What is the least time?
+
+The pairs (end speed, end position) that motions of the duration `t` reach form a convex set, since a mix of two motions is a
+motion. It lies aslant: to a higher end speed there is always a motion that goes at least as far. So as long as it misses the
+window and then meets it, at the least time one of four motions ends in the window:
+
+1. one to the corner `(w2, d1)`, fast and near;
+2. one to the corner `(w1, d2)`, slow and far;
+3. the one with a single peak: up at full jerk, held at the acceleration limit if it gets there, down at full jerk. It is the
+   only motion of its duration that ends so fast, so it has one parameter, the duration;
+4. its mirror, down and up.
+
+At the other two corners motion 3 or 4 does the same. In 1 and 2 the position is the furthest or the least one for that end
+speed at its duration. So its duration solves the equation of the furthest motion ([with a jerk
+limit](#the-furthest-motion-of-a-duration), [without one](#the-ramp-problem)), or of its mirror, with the bound at that same duration, `d1(t)` or `d2(t)`, in place of a fixed distance. If the bound moves, this need
+not be the least time to the point where the motion ends: a shorter motion can reach that point when the bound is not there yet.
+Motions 3 and 4 end on the edge of the window, a root for the speed or for the position, or they are the single ramp of the
+duration `|af − a0|/j`. Without a jerk limit 3 is the speed that rises at the full rate from the start to the end, 4 the one
+that falls, and the first of both is no motion at all.
+
+**What the window needs.** It may have any size and shape, also none in one direction, and may move, grow or shrink with the
+duration, without jumps. But `w1` and `w2` have to be end speeds that keep the limits: the speed itself, and with a jerk limit also
+its settled speed `w − af |af|/(2j)`, read backwards in time, at which a ramp from acceleration zero to `af` begins. How the axis
+could go on after the end does not matter. So the window has to lie in the interval
+
+    max(v_min, v_min + af |af|/(2j)) ≤ w ≤ min(v_max, v_max + af |af|/(2j))
+
+(without a jerk limit in `v_min ≤ w ≤ v_max`). In position control the library refuses a target outside this interval, for the
+limits that count: those given, or those raised for a start a hair beyond them ([the specification](../spec/motion.md)).
+
+**Cutting a wider window** off there can change the problem, and its least time. Only a motion shorter than `|af|/j` can end outside
+the interval, one whose acceleration is never zero, and the cut drops it. With all limits 1, the start at the speed −15/16 and the
+acceleration 1/2, and `af = 1`, the interval begins at −1/2. A single ramp of 1/2 ends at the speed −9/16 and the position −37/96.
+With `d1 = d2 = −37/96` it is the first motion to end in the speeds from −9/16 to −1/2, and it does not end in what the cut leaves.
+Without a jerk limit no motion ends outside the interval, so there the cut changes nothing.
+
+Of a window that is not cut the list can miss the shortest motion: from rest over the distance 100, with `v_max = a_max = 1` and no
+jerk limit, the least time to a speed from 9/10 to 11/10 is 100.5, at the speed 1. The corner at 11/10 has no motion, and the one at
+9/10 takes 100.505.
+
+**When the list is finite.** If each position bound is always on one of finitely many lines `p + q t` with `v_min < q < v_max`, the
+list has finitely many durations. A line is a target at rest for speeds that are all less by `q`. At `q = v_max` this fails: an axis
+that starts and ends at `v_max` and has to be at `d(t) = v_max t` does so at every duration, at the furthest position each time.
+
+**Proved** for limits per direction, with any jerk limit and without one, in [`Window`](../lean/Trajectories/Window.lean):
+`search` (the least time of the list is the least time of all motions), `listed_finite`, `exists_least`, `crest_unique`,
+`trough_unique`, `rise_unique`, `fall_unique`, and `not_uncut` (the example). No program uses it yet.
+
 ## 4. Where the least time jumps
 
 Fix the end states and move the target. `T*(D)` is the time of the first level that reaches `D`. So it can jump only at
@@ -853,11 +905,25 @@ and twice by `j`. A sixth is not a binary64 number, so a quotient counts as exac
 gives the dividend back. Each phase adds at most `40·2⁻¹⁰⁰` of the size of the terms to the error, which stays below
 `2⁻⁹¹` of it up to the last division. After the end of a motion that holds the place that it reaches, its duration is
 added up from the phases. It is not taken as `t` less what is left of `t`, because the error of that grows with `t`.
-The proofs are in [`Curving.antt`](../rattle/motion/proofs/Curving.antt), for one phase,
+The proofs are in [`Curving.antt`](../rattle/motion/lemmas/Curving.antt), for one phase,
 [`Curve.antt`](../rattle/motion/proofs/Curve.antt) and [`Walking.antt`](../rattle/motion/proofs/Walking.antt). They hold
 for `j` from `2⁻⁶⁰` to `2⁶⁰`, for motions whose other words but `lim` are up to `2⁶⁰` in size, and for times from 0 to
 `2⁶⁰` but not −0.0. All else starts with the enclosures. So do the last moments before a stop, where the speed is so
 close to 0 that its last digit is finer than the bound.
+
+**So is a sample of a joint that moves in a group,** but not after a way back into its limits: there the enclosures start.
+Its words name phases that hold only if none has a negative length, so all lengths of a level or a row are found on pairs
+before the walk, and a sample from its end on or at its start looks at them too. Under position control without a jerk limit
+the first phase may last longer than the motion. Then the joint has one acceleration, and no other length is looked at. Every
+word is read, also those that the kind of the motion does not use: a motion that is not well formed has no answer here, and
+is refused as before. The walk is the one above, over one level, or over two rows with up to nine phases whose results are mixed by the
+weight. Position control without a jerk limit walks with the speed in the place of the acceleration. A joint without
+a jerk limit under velocity control, and one whose speed jumps, have one phase. What the walk adds is multiplied by the joint's
+scale `num/den`, and its start is added last. Next to a switch, within the error of the lengths, there is no answer. The
+proofs are in [`Quick.antt`](../rattle/shared_motion/proofs/Quick.antt) of `shared_motion` and the files that it uses. They hold for the
+rate `j` from `2⁻⁶⁰` to `2⁶⁰`, a duration up to `2⁵⁰` s, a weight from 0 to 1, a denominator from `2⁻⁴⁰` to `2⁴⁰`, a numerator up to
+`2⁴⁰` and other words up to `2⁶⁰` in size, and for times from 0 to `2⁶⁰` but not −0.0. At the time 0 a joint whose speed or
+acceleration jumps there is left out. Where the pairs do not tell, enclosures and exact numbers decide.
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it. For the same reason a requested duration of `velocity` is at

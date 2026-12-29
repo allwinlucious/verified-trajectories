@@ -685,7 +685,23 @@ def listedTheorems : List Name := [
   `Trajectories.DirectionalLine.common_eq_line_of_joint,
   `Trajectories.DirectionalLine.line_fast_of_joint,
   `Trajectories.DirectionalLine.example_direction,
-]
+  `Trajectories.Recovery.Motion.mix_ends,
+  `Trajectories.Directional.Upper.ahead,
+  `Trajectories.Ramp.Moves.mix,
+  `Trajectories.Window.Listed.mem,
+  `Trajectories.Window.Jerk.crest_unique,
+  `Trajectories.Window.Jerk.trough_unique,
+  `Trajectories.Window.Jerk.exists_least,
+  `Trajectories.Window.Jerk.least_listed,
+  `Trajectories.Window.Jerk.search,
+  `Trajectories.Window.Jerk.listed_finite,
+  `Trajectories.Window.Plain.rise_unique,
+  `Trajectories.Window.Plain.fall_unique,
+  `Trajectories.Window.Plain.exists_least,
+  `Trajectories.Window.Plain.least_listed,
+  `Trajectories.Window.Plain.search,
+  `Trajectories.Window.Plain.listed_finite,
+  `Trajectories.Window.Plain.not_uncut]
 
 def isTrajectoriesModule (n : Name) : Bool :=
   n == `Trajectories || (`Trajectories).isPrefixOf n

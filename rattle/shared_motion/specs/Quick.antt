@@ -1,0 +1,131 @@
+-- What the steps of src/quick.rt promise each other. Lengths are j times a time.
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use
+    Bool, List, cond, eqb, ltb, false, true, [], ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs.Quick use Curve
+from Rattle.motion.types use curve-Walk
+from Rattle.pairs.specs use Holding, IsFinite, IsSize, Pair, Upto, part, val
+from Rattle.shared_motion.specs use
+    Fills, Named, Phase, State3, at, back, coded, first, height, is-down, last, lengths, level, negative, rest, square, state-is, up, value, whole
+from Rattle.shared_motion.types use quick-Found, quick-Leg, sample-Shared
+from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+
+-- 2^60
+abbrev pub Slight : ℕ → Type 0
+Slight x = x % 9223372036854775808 ≤ 4877398396442247168
+
+-- The motions that are read here.
+abbrev pub Plain : sample-Shared → Type 0
+Plain m =
+    Named m × (4336966441157787648 ≤ m.j) × (m.j ≤ 4877398396442247168) × (m.t ≤ 4832362400168542208) × (m.weight ≤ 4607182418800017408)
+    × (4427038433705197568 ≤ m.den) × (m.den ≤ 4787326403894837248) × (m.num % 9223372036854775808 ≤ 4787326403894837248)
+    × (Slight m.p0 × Slight m.v0 × Slight m.a0 × Slight m.pf × Slight m.vf × Slight m.af)
+    × (Slight m.l0 × Slight m.l1 × Slight m.l2 × Slight m.l3 × Slight m.l4)
+    × (Slight m.h1 × Slight m.h2 × Slight m.h3 × Slight m.h4)
+    × (Slight m.rp × Slight m.rv × Slight m.ra × Slight m.rvf × Slight m.raf)
+
+-- At the time 0 a joint can start with the speed or the acceleration of the motion.
+abbrev pub Settled : sample-Shared → ℕ → Type 0
+Settled m t = (t ≡ 0) → (m.kind ≢ 4) × (m.a0 ≢ 9223372036854775808)
+
+-- The length of a motion.
+abbrev pub Extent : ℚ → Type 0
+Extent u = (𝟘 ≼ u) × (u ≼ nat (2 ^ 111))
+
+-- More than what the lengths of a motion of the length u are off by.
+abbrev pub Blurry : ℚ → Float → Type 0
+Blurry u e = IsFinite e × (part 90 ⊠ u ⊞ part 172 ≼ val e) × (val e ≼ part 86 ⊠ u ⊞ part 168)
+
+-- What a length may be off by.
+abbrev pub loss : ℚ → ℚ
+loss u = part 96 ⊠ u ⊞ part 990
+
+abbrev pub Lasting : ℚ → Pair → Bool → ℚ → Type 0
+Lasting u x sure l = Holding (loss u) x sure l × (𝟘 ≼ l) × (l ≼ u)
+
+abbrev pub Legs : ℚ → List quick-Leg → List Phase → Type 0
+Legs u [] [] = ⊤
+Legs u (l ∷ ls) (p ∷ ps) = Lasting u l.len.at l.len.sure p.0 × (l.code ≡ p.1) × (l.empty ≡ true → p.0 ≡ 𝟘) × Legs u ls ps
+Legs u _ _ = ⊥
+
+-- The phases of a row with the ones that it does not have, which take no time.
+abbrev pub filled : Bool → ℕ → (p z h k b f s : ℚ) → (c d : Phase) → List Phase
+filled down n p z h k b f s c d =
+    let r = rest down p z h k b f s in
+    c ∷ (first down p b, up down) ∷ (cond (eqb n 0) r h, 0) ∷ (cond (eqb n 1) p (p ⊞ z), back down) ∷ (cond (eqb n 0) 𝟘 r, 0)
+      ∷ (cond (eqb n 1) z 𝟘, back down) ∷ (k, 0) ∷ (last down z f, up down) ∷ d ∷ []
+
+abbrev pub padded : Bool → ℕ → (p z h k b f s : ℚ) → List Phase
+padded down n p z h k b f s =
+    cond (ltb n 3) (filled down n p z h k b f s (𝟘, 0) (𝟘, 0))
+      (filled down (n - 3) p z h k 𝟘 𝟘 (s ⊟ (height b ⊞ height f)) (height b, back (negative b)) (height f, up (negative f)))
+
+abbrev pub lower : sample-Shared → List Phase
+lower m = padded true m.l0 (value m.l1) (value m.l2) (value m.l3) (value m.l4) (value m.ra) (value m.raf) (whole m)
+
+abbrev pub upper : sample-Shared → List Phase
+upper m = padded false m.h0 (value m.h1) (value m.h2) (value m.h3) (value m.h4) (value m.ra) (value m.raf) (whole m)
+
+-- The phases of a velocity with a jerk limit, and those of a position without one.
+abbrev pub levels : sample-Shared → List Phase
+levels m = level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)
+
+abbrev pub quicker : sample-Shared → List Phase
+quicker m = level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)
+
+-- The two lead to the same states.
+abbrev pub Alike : List Phase → List Phase → Type 0
+Alike ps qs = (s : ℚ) (x : State3) → 𝟘 ≺ s → (at ps s x).0 ≡ (at qs s x).0
+
+-- The sizes of the lengths and of the acceleration on a walk from the acceleration a, which are never 0.
+abbrev pub long : ℚ → ℚ
+long u = part 340 ⊞ nat 2 ⊠ u
+
+abbrev pub wide : ℚ → ℚ → ℚ
+wide a u = abs a ⊞ part 210 ⊞ long u
+
+-- The walk x has come from the acceleration a over the length s to where f leads.
+abbrev pub Goes : ℚ → (a u s : ℚ) → curve-Walk → (State3 → State3) → Type 0
+Goes E a u s x f =
+    (X : ℚ) × (W : ℚ) × (Q : ℚ) × Curve E (wide a u) (long u) x X W Q
+    × ((w q : ℚ) → state-is X (w ⊞ part 1 ⊠ W) (q ⊞ (nat 6 ⊠ (w ⊠ s) ⊞ Q)) (f (a, w, q)))
+
+-- x is X up to a part of its size.
+abbrev pub Sized : ℕ → Pair → Bool → Float → ℚ → Type 0
+Sized n x sure size X =
+    Upto n size × IsSize size × Holding (part 86 ⊠ val size ⊞ part 290) x sure X × (abs X ≼ nat 2 ⊠ val size ⊞ part 209)
+
+abbrev pub Finds : quick-Found → (a v d : ℚ) → Type 0
+Finds x a v d = Sized 113 x.a.at x.a.sure x.push a × Sized 166 x.v.at x.v.sure x.fast v × Sized 218 x.way.at x.way.sure x.far d
+
+-- The reference joint is there: it has gone the way d.
+abbrev pub Follows : sample-Shared → quick-Found → State3 → Type 0
+Follows m x s =
+    (a : ℚ) × (v : ℚ) × (d : ℚ) × Finds x a v d × state-is a (value m.j ⊠ v) (square m ⊠ (value m.rp ⊞ d)) s
+
+-- The same of this joint, whose scale can be 2^80.
+abbrev pub Scaled : ℕ → Pair → Bool → Float → ℚ → Type 0
+Scaled n x sure size X =
+    Upto n size × IsSize size × Holding (part 85 ⊠ val size ⊞ part 190) x sure X × (abs X ≼ nat 4 ⊠ val size ⊞ part 120)
+
+abbrev pub Owns : sample-Shared → quick-Found → State3 → Type 0
+Owns m x s =
+    (a : ℚ) × (v : ℚ) × (d : ℚ) × (Scaled 196 x.a.at x.a.sure x.push a × Scaled 249 x.v.at x.v.sure x.fast v × Scaled 300 x.way.at x.way.sure x.far d)
+    × state-is (value m.den ⊠ a) (value m.den ⊠ (value m.j ⊠ v)) (value m.den ⊠ (square m ⊠ (value m.p0 ⊞ d))) s
+
+-- After i phases of ps, the ones that qs leaves, l is left of the length s.
+abbrev pub Underway : ℚ → (a s : ℚ) → List Phase → ℕ → curve-Walk → Pair → Bool → List quick-Leg → List Phase → Type 0
+Underway u a s ps i x left sure legs qs =
+    (l : ℚ) × (X : ℚ) × (W : ℚ) × (Q : ℚ)
+    × Curve (nat (7 * i) ⊠ part 95) (abs a ⊞ part 210 ⊞ (part 340 ⊞ u ⊞ (s ⊟ l))) (part 340 ⊞ u ⊞ (s ⊟ l)) x X W Q
+    × Holding (nat (5 * i + 4) ⊠ (part 98 ⊠ u ⊞ part 988)) left sure l × (𝟘 ≺ l) × (l ≼ s) × Legs u legs qs
+    × ((w q : ℚ) → (at ps s (a, w, q)).0 ≡ (at qs l (X, w ⊞ part 1 ⊠ W, q ⊞ (nat 6 ⊠ (w ⊠ (s ⊟ l)) ⊞ Q))).0) × (coded ps s ≡ coded qs l)
+
+-- The same on the walk over all phases of ps, which ends with them.
+abbrev pub Passing : ℚ → (a s : ℚ) → List Phase → ℕ → curve-Walk → List quick-Leg → List Phase → Type 0
+Passing u a s ps i x legs qs =
+    (X : ℚ) × (W : ℚ) × (Q : ℚ)
+    × Curve (nat (7 * i) ⊠ part 95) (abs a ⊞ part 210 ⊞ (part 340 ⊞ u ⊞ (s ⊟ lengths qs))) (part 340 ⊞ u ⊞ (s ⊟ lengths qs)) x X W Q
+    × (𝟘 ≼ lengths qs) × (lengths qs ≼ s) × Legs u legs qs
+    × ((w q : ℚ) → (at ps s (a, w, q)).0 ≡ (at qs (lengths qs) (X, w ⊞ part 1 ⊠ W, q ⊞ (nat 6 ⊠ (w ⊠ (s ⊟ lengths qs)) ⊞ Q))).0)

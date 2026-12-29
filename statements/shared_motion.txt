@@ -1,5 +1,5 @@
 == depends on
-fixed_duration_general fixed_duration_state motion moving_axes_general position_jerk_directional position_jerk_general ramps velocity_state
+fixed_duration_general fixed_duration_state motion moving_axes_general pairs position_jerk_directional position_jerk_general ramps velocity_state
 
 == rattle/shared_motion/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -11,6 +11,7 @@ deps = [
 "//fixed_duration_state",
 "//motion",
 "//moving_axes_general",
+"//pairs",
 "//position_jerk_directional",
 "//position_jerk_general",
 "//ramps",
@@ -160,6 +161,7 @@ pub mod build;
 pub mod jerk;
 pub mod near;
 pub mod phases;
+pub mod quick;
 pub mod sample;
 
 == rattle/shared_motion/src/near.rt
@@ -187,9 +189,10 @@ ghost
   ensures most { result.1 ≤ 300 }
 #[total] pub(crate) fn word(bits: u64) -> N
   ensures { result ≡ specs.value bits }
-#[total] pub(crate) fn state_from(m: &Shared, t: &N) -> Option<State>
-  ensures { Each result λ out. (qzero ≼ t.now)
+#[total] pub(crate) fn state_from(m: &Shared, t: &N) ->(Option<State>, u64)
+  ensures { Each result.0 λ out. (qzero ≼ t.now)
   × specs.Read m.now t.now (Ok out) }
+  ensures most { result.1 ≤ 300 }
 #[total] pub(crate) fn state_cycle(m: &Shared, count: u64, cycle: u64) ->(Option<State>, u64)
   ensures
     { Each result.0 λ out. (qzero ≼ specs.value cycle)
@@ -246,6 +249,42 @@ pub type Room =
   ensures steps { work.new ≤ work.old + 1416 }
   ensures grows { work.old ≤ work.new }
 
+== rattle/shared_motion/src/quick.rt
+#![dialect(Rattle)]
+ghost { from Prim.Native.Nat use ◌+◌ as ◌+ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌<◌ as ◌<ₙ◌ };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Quick use Based, Rounds, Stands };
+ghost
+  { from Rattle.pairs.specs use Holding, IsFinite, IsNothing, IsSize, Least, Normal, Upto, exact, part, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost
+  { from Rattle.shared_motion.specs use Fills, Formed, Named, Phase, Read, Rows-fill as Rows_fill, Sampled, State3
+  , at as states, begins, begun, blended as blend, coded, first as opening, going, last as closing, level as
+  leveled, low as lows, high as highs, own as owned, reference as referred, rest as resting, row as rowed,
+  signed, square, value, whole as entire }
+  ;
+ghost
+  { from Rattle.shared_motion.specs.Quick use Alike, Blurry, Extent, Finds, Follows, Goes, Lasting, Legs, Owns,
+  Plain, Scaled, Settled, Sized, Slight, filled, long, loss, lower, padded, upper, wide }
+  ;
+ghost
+  { from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
+use motion::curve::{ Walk, advance };
+use motion::input::State;
+use motion::quick::held;
+use motion::round::toward_zero;
+use pairs::pair::{ above, below };
+use pairs::watched::{ Watched, add, allowance, difference_of, doubled, float, half_times, multiply, negated,
+  negative, over, plus, reach, sixth, size, sum_of, times, };
+use crate::sample::{ Shared, named };
+const ONE: u64 =
+  4607182418800017408;
+#[derive(Copy, Clone, Drop)] pub struct Leg { pub len: Watched, pub code: u32, pub empty: bool, }
+#[derive(Copy, Clone, Drop)] pub struct Found { pub a: Watched, pub v: Watched, pub way: Watched, pub push: f64
+  , pub fast: f64, pub far: f64, }
+#[inline(never)] #[total] pub fn state(m: &Shared, t: f64) -> Option<State>
+  ensures { Each result λ out. Sampled m.now t (Ok out) }
+
 == rattle/shared_motion/src/sample.rt
 #![dialect(Rattle)]
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, 𝟘 as qzero, ◌//◌, ◌*◌ as ◌⊠◌ };
@@ -253,6 +292,7 @@ ghost { from Rattle.ramps.specs use counted as at_least };
 use crate::jerk::turning;
 use crate::near;
 use crate::phases::{ Phase, Room, level, row, signed };
+use crate::quick;
 use motion::input::{ Error, State };
 use motion::sample::{ advance, toward };
 use ramps::fixed::{ F, at_most, blank, limbs, negate, set_constant, set_copy, set_decode, set_plus, set_sub,
@@ -307,6 +347,9 @@ use ramps::input::finite;
   ensures back { result ≡ false → ¬ (specs.Time t) }
   ensures steps { work.new ≤ work.old + 76 }
   ensures grows { work.old ≤ work.new }
+#[total] pub fn sample_counted(m: &Shared, t: f64) ->(Result<State, Error>, u64)
+  ensures exact { specs.Sampled m.now t result.0 }
+  ensures most { result.1 ≤ 600 }
 #[total] pub fn sample(m: &Shared, t: f64) -> Result<State, Error>
   ensures exact { specs.Sampled m.now t result }
 #[total] pub fn sample_cycle_counted(m: &Shared, count: u64, cycle: f64) ->(Result<State, Error>, u64, u64, u64
@@ -388,6 +431,7 @@ pub mod JerkLimit
 pub mod Jerk
 pub mod Lemmas
 pub mod Near
+pub mod Quick
 from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], cond, eqb, false,
   ltb, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
@@ -921,4 +965,179 @@ Lengths down p z h k b f s x both r y =
   × (both ≡ p ⊞ z)
   × (r ≡ rest down p z h k b f s)
   × (y ≡ last down z f)
+
+== rattle/shared_motion/specs/Quick.antt
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use Bool, List, cond, eqb, ltb, false, true, [], ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌,
+  ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs.Quick use Curve
+from Rattle.motion.types use curve-Walk
+from Rattle.pairs.specs use Holding, IsFinite, IsSize, Pair, Upto, part, val
+from Rattle.shared_motion.specs use Fills, Named, Phase, State3, at, back, coded, first, height, is-down, last
+  , lengths, level, negative, rest, square, state-is, up, value, whole
+from Rattle.shared_motion.types use quick-Found, quick-Leg, sample-Shared
+from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+abbrev pub Slight : ℕ → Type 0
+Slight x =
+  x % 9223372036854775808 ≤ 4877398396442247168
+abbrev pub Plain : sample-Shared → Type 0
+Plain m =
+  Named m
+  × (4336966441157787648 ≤ m.j)
+  × (m.j ≤ 4877398396442247168)
+  × (m.t ≤ 4832362400168542208)
+  × (m.weight ≤ 4607182418800017408)
+  × (4427038433705197568 ≤ m.den)
+  × (m.den ≤ 4787326403894837248)
+  × (m.num % 9223372036854775808 ≤ 4787326403894837248)
+  × (Slight m.p0
+  × Slight m.v0
+  × Slight m.a0
+  × Slight m.pf
+  × Slight m.vf
+  × Slight m.af)
+  × (Slight m.l0
+  × Slight m.l1
+  × Slight m.l2
+  × Slight m.l3
+  × Slight m.l4)
+  × (Slight m.h1
+  × Slight m.h2
+  × Slight m.h3
+  × Slight m.h4)
+  × (Slight m.rp
+  × Slight m.rv
+  × Slight m.ra
+  × Slight m.rvf
+  × Slight m.raf)
+abbrev pub Settled : sample-Shared → ℕ → Type 0
+Settled m t =
+  (t ≡ 0) → (m.kind ≢ 4)
+  × (m.a0 ≢ 9223372036854775808)
+abbrev pub Extent : ℚ → Type 0
+Extent u =
+  (𝟘 ≼ u)
+  × (u ≼ nat (2 ^ 111))
+abbrev pub Blurry : ℚ → Float → Type 0
+Blurry u e =
+  IsFinite e
+  × (part 90 ⊠ u ⊞ part 172 ≼ val e)
+  × (val e ≼ part 86 ⊠ u ⊞ part 168)
+abbrev pub loss : ℚ → ℚ
+loss u =
+  part 96 ⊠ u ⊞ part 990
+abbrev pub Lasting : ℚ → Pair → Bool → ℚ → Type 0
+Lasting u x sure l =
+  Holding (loss u) x sure l
+  × (𝟘 ≼ l)
+  × (l ≼ u)
+abbrev pub Legs : ℚ → List quick-Leg → List Phase → Type 0
+Legs u [] [] =
+  ⊤
+Legs u (l ∷ ls) (p ∷ ps) =
+  Lasting u l.len.at l.len.sure p.0
+  × (l.code ≡ p.1)
+  × (l.empty ≡ true → p.0 ≡ 𝟘)
+  × Legs u ls ps
+Legs u _ _ =
+  ⊥
+abbrev pub filled : Bool → ℕ → (p z h k b f s : ℚ) → (c d : Phase) → List Phase
+filled down n p z h k b f s c d =
+  let r =
+  rest down p z h k b f s in
+  c ∷ (first down p b, up down) ∷ (cond (eqb n 0) r h, 0) ∷ (cond (eqb n 1) p (p ⊞ z), back down) ∷ (cond (eqb
+  n 0) 𝟘 r, 0) ∷ (cond (eqb n 1) z 𝟘, back down) ∷ (k, 0) ∷ (last down z f, up down) ∷ d ∷ []
+abbrev pub padded : Bool → ℕ → (p z h k b f s : ℚ) → List Phase
+padded down n p z h k b f s =
+  cond (ltb n 3) (filled down n p z h k b f s (𝟘, 0) (𝟘, 0)) (filled down (n - 3) p z h k 𝟘 𝟘 (s ⊟ (height b ⊞
+  height f)) (height b, back (negative b)) (height f, up (negative f)))
+abbrev pub lower : sample-Shared → List Phase
+lower m =
+  padded true m.l0 (value m.l1) (value m.l2) (value m.l3) (value m.l4) (value m.ra) (value m.raf) (whole m)
+abbrev pub upper : sample-Shared → List Phase
+upper m =
+  padded false m.h0 (value m.h1) (value m.h2) (value m.h3) (value m.h4) (value m.ra) (value m.raf) (whole m)
+abbrev pub levels : sample-Shared → List Phase
+levels m =
+  level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)
+abbrev pub quicker : sample-Shared → List Phase
+quicker m =
+  level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)
+abbrev pub Alike : List Phase → List Phase → Type 0
+Alike ps qs =
+  (s : ℚ) (x : State3) → 𝟘 ≺ s → (at ps s x) .0 ≡ (at qs s x) .0
+abbrev pub long : ℚ → ℚ
+long u =
+  part 340 ⊞ nat 2 ⊠ u
+abbrev pub wide : ℚ → ℚ → ℚ
+wide a u =
+  abs a ⊞ part 210 ⊞ long u
+abbrev pub Goes : ℚ → (a u s : ℚ) → curve-Walk → (State3 → State3) → Type 0
+Goes E a u s x f =
+  (X : ℚ)
+  × (W : ℚ)
+  × (Q : ℚ)
+  × Curve E (wide a u) (long u) x X W Q
+  × ((w q : ℚ) → state-is X (w ⊞ part 1 ⊠ W) (q ⊞ (nat 6 ⊠ (w ⊠ s) ⊞ Q)) (f (a, w, q)))
+abbrev pub Sized : ℕ → Pair → Bool → Float → ℚ → Type 0
+Sized n x sure size X =
+  Upto n size
+  × IsSize size
+  × Holding (part 86 ⊠ val size ⊞ part 290) x sure X
+  × (abs X ≼ nat 2 ⊠ val size ⊞ part 209)
+abbrev pub Finds : quick-Found → (a v d : ℚ) → Type 0
+Finds x a v d =
+  Sized 113 x.a.at x.a.sure x.push a
+  × Sized 166 x.v.at x.v.sure x.fast v
+  × Sized 218 x.way.at x.way.sure x.far d
+abbrev pub Follows : sample-Shared → quick-Found → State3 → Type 0
+Follows m x s =
+  (a : ℚ)
+  × (v : ℚ)
+  × (d : ℚ)
+  × Finds x a v d
+  × state-is a (value m.j ⊠ v) (square m ⊠ (value m.rp ⊞ d)) s
+abbrev pub Scaled : ℕ → Pair → Bool → Float → ℚ → Type 0
+Scaled n x sure size X =
+  Upto n size
+  × IsSize size
+  × Holding (part 85 ⊠ val size ⊞ part 190) x sure X
+  × (abs X ≼ nat 4 ⊠ val size ⊞ part 120)
+abbrev pub Owns : sample-Shared → quick-Found → State3 → Type 0
+Owns m x s =
+  (a : ℚ)
+  × (v : ℚ)
+  × (d : ℚ)
+  × (Scaled 196 x.a.at x.a.sure x.push a
+  × Scaled 249 x.v.at x.v.sure x.fast v
+  × Scaled 300 x.way.at x.way.sure x.far d)
+  × state-is (value m.den ⊠ a) (value m.den ⊠ (value m.j ⊠ v)) (value m.den ⊠ (square m ⊠ (value m.p0 ⊞ d))) s
+abbrev pub Underway : ℚ → (a s : ℚ) → List Phase → ℕ → curve-Walk → Pair → Bool → List quick-Leg → List Phase →
+  Type 0
+Underway u a s ps i x left sure legs qs =
+  (l : ℚ)
+  × (X : ℚ)
+  × (W : ℚ)
+  × (Q : ℚ)
+  × Curve (nat (7 * i) ⊠ part 95) (abs a ⊞ part 210 ⊞ (part 340 ⊞ u ⊞ (s ⊟ l))) (part 340 ⊞ u ⊞ (s ⊟ l)) x X W
+  Q
+  × Holding (nat (5 * i + 4) ⊠ (part 98 ⊠ u ⊞ part 988)) left sure l
+  × (𝟘 ≺ l)
+  × (l ≼ s)
+  × Legs u legs qs
+  × ((w q : ℚ) → (at ps s (a, w, q)) .0 ≡ (at qs l (X, w ⊞ part 1 ⊠ W, q ⊞ (nat 6 ⊠ (w ⊠ (s ⊟ l)) ⊞ Q))) .0)
+  × (coded ps s ≡ coded qs l)
+abbrev pub Passing : ℚ → (a s : ℚ) → List Phase → ℕ → curve-Walk → List quick-Leg → List Phase → Type 0
+Passing u a s ps i x legs qs =
+  (X : ℚ)
+  × (W : ℚ)
+  × (Q : ℚ)
+  × Curve (nat (7 * i) ⊠ part 95) (abs a ⊞ part 210 ⊞ (part 340 ⊞ u ⊞ (s ⊟ lengths qs))) (part 340 ⊞ u ⊞ (s ⊟
+  lengths qs)) x X W Q
+  × (𝟘 ≼ lengths qs)
+  × (lengths qs ≼ s)
+  × Legs u legs qs
+  × ((w q : ℚ) → (at ps s (a, w, q)) .0 ≡ (at qs (lengths qs) (X, w ⊞ part 1 ⊠ W, q ⊞ (nat 6 ⊠ (w ⊠ (s ⊟
+  lengths qs)) ⊞ Q))) .0)
 
