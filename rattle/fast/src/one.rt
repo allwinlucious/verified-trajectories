@@ -2,47 +2,63 @@
 
 //! One joint with a jerk limit.
 
-use pairs::exact::Pair;
-use pairs::pair::exactly;
+use pairs::once::smaller;
 
-use crate::level::{Row, View, view};
-use crate::one_answer::{added, closer, guess, length, words};
-use crate::one_check::{Limits, Root, State, Stretch, accept, ends, errors, faults, least, stretch};
-use crate::near::{Found, fastest, lasting, list, right};
+use crate::level::{Row, Sums, view};
+use crate::near::{Found, fastest, list, right, span, summed, unbeaten};
+use crate::one_answer::{guess, length};
+use crate::one_check::{LASTS, Limits, State, accept, bounded, faults, onward, stretch, turned};
+use crate::plain::Joint;
+use crate::raise;
 use crate::why;
 
+/// A motion in the reading in which its hold at the first peak comes first: read backwards in time if `back`.
 #[derive(Copy, Clone, Drop)]
 pub struct Plan {
     pub down: bool,
     pub back: bool,
     pub row: Row,
+    /// How long it lasts, in seconds.
     pub time: f64,
-    /// The whole duration times the jerk limit.
-    pub whole: f64,
+    /// The target is next to a jump of the least time.
     pub near: bool,
     pub jerk: f64,
 }
 
+/// The plan of a motion that answers. The time that its row is made for may be a rounding above the longest one.
 #[inline(always)]
-pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32> {
+fn done<level l>(s: &Sums, x: &Found, near: bool) -> Plan
+    where l >= 1, logic l
+    requires { specs.Seen s.now x.now.v × specs.Within 300 x.now.time }
+    ensures done { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q x.now.v → specs.Follows-any o q x.now.v x.now.time x.now.row → specs.Done q x.now result }
+{
+    Plan { down: x.v.down, back: x.v.back, row: x.row, time: smaller(span(s, &x.v, x.time) / s.jerk, 7000.0), near, jerk: s.jerk }
+}
+
+/// The motion of one joint. `near::check` says yes to it.
+#[inline(always)]
+pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
+    where l >= 1, logic l
+    ensures planned { (p : _) → result ≡ Ok p → specs.Planned start.now target.now limits.now p }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
     let s = accept(start, target, limits, false)?;
-    // From rest to rest the level 0 is the first and does not reach the target.
     let still = (s.u.high == 0.0) & (s.w.high == 0.0) & (s.a0 == 0.0) & (s.af == 0.0) & (s.d2.high != 0.0);
     let (v, at) = if still {
-        (view(&s, s.d2.high < 0.0), Stretch { from: 0.0, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false })
+        // From rest to rest the level 0 is the first and does not reach the target.
+        onward(&s, view(&s, s.d2.high < 0.0), 0.0, false)
     } else {
         stretch(&s, false)
     };
-    let done = |x: &Found| Plan { down: x.v.down, back: x.v.back, row: x.row, time: x.time.high, whole: lasting(x), near: at.near & s.moving, jerk: s.jerk };
     if let Some(x) = fastest(&s, v, &at) {
         // Between two states at rest nothing may be missed, and this is the fastest motion.
-        if (still && faults(&s, &x.v, x.time, &x.row, false) == 0) || right(&s, &x) {
-            return Ok(done(&x));
+        if (still && faults(&s, &x.v, x.time, &x.row, false) == 0) || right(&s, &x.v, x.time, &x.row) {
+            return Ok(done(&s, &x, at.near));
         }
     }
     if let Some(x) = list(&s) {
-        if right(&s, &x) {
-            return Ok(done(&x));
+        if right(&s, &x.v, x.time, &x.row) {
+            return Ok(done(&s, &x, at.near));
         }
     }
     let whole = length(&v, s.speed.high, &guess(&v, s.speed.high, &at)) - (v.b - v.f);
@@ -50,61 +66,34 @@ pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
 }
 
 /// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th.
-pub fn plan_raised(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32> {
-    let p = plan(start, target, limits)?;
-    if !p.near | (limits.v_max > 999999999.0) {
-        return Ok(p);
+/// `tries`: 1 if the raised limits were tried.
+pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
+    where l >= 1, logic l
+    ensures planned { (p : _) → result ≡ Ok p → specs.Planned-raised start.now target.now limits.now p }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
+    let q = plan(start, target, limits)?;
+    let joint = Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits };
+    if !q.near || !raise::moves(&joint, start) || !raise::moves(&joint, target) {
+        return Ok(q);
     }
     *tries = 1;
-    let wide = lifted(limits);
-    if !contained(start, &wide) {
-        return Ok(p);
-    }
-    match plan(start, target, &wide) {
-        Ok(q) if q.whole / q.jerk * 1.0009765626 <= p.whole / p.jerk => Ok(q),
-        _ => Ok(p),
-    }
+    let Some(wide) = raise::raised(&joint) else { return Ok(q) };
+    let Ok(r) = plan(start, target, &wide.limits) else { return Ok(q) };
+    Ok(if raise::saves(q.time, r.time) { r } else { q })
 }
 
-pub fn lifted(l: &Limits) -> Limits {
-    Limits { v_max: lift(l.v_max), a_max: lift(l.a_max), j_max: lift(l.j_max), v_min: 0.0, a_min: 0.0 }
-}
-
-fn lift(x: f64) -> f64 {
-    if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(1024)) } else { x }
-}
-
-pub fn contained(start: &State, l: &Limits) -> bool {
-    let left = start.v + if l.j_max == f64::INFINITY { 0.0 } else { start.a * start.a.abs() / (2.0 * l.j_max) };
-    (start.v.abs() <= l.v_max) & ((start.a.abs() <= l.a_max) | (l.j_max == f64::INFINITY)) & (left.abs() <= l.v_max)
-}
-
-/// Which clauses this answer breaks, for the tests: 256 and more if the request goes the exact way.
+/// Which clauses this answer breaks, for the tests: 256 if the request is refused, 128 if the words are no numbers of a motion.
 pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> u32 {
     let Ok(s) = accept(start, target, limits, false) else {
         return 256;
     };
-    let (v, at) = stretch(&s, false);
-    let time = if at.why != 0 {
-        None
-    } else if at.ends != 0 {
-        ends(&s, &v, &at)
-    } else {
-        let root = guess(&v, s.speed.high, &at);
-        match least(&s, &v, &at, &root) {
-            Some(time) => Some(time),
-            None => least(&s, &v, &at, &closer(&s, &v, &root)),
-        }
-    };
-    let Some(time) = time else {
-        return 512;
-    };
-    if v.down == down {
-        let q = if v.back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { *q };
-        return faults(&s, &v, time, &q, at.ends != 0);
+    let v = view(&s, down);
+    let q = turned(v.back, q);
+    if !bounded(&q) {
+        return 128;
     }
-    // Read in its own direction, and it lasts another time if it is another motion.
-    let w = view(&s, down);
-    let q = if w.back { Row { p: q.z, z: q.p, h: q.k, k: q.h, c: q.c } } else { *q };
-    faults(&s, &w, added(added(added(added(time, v.f), -v.b), w.b), -w.f), &q, at.ends != 0)
+    let time = summed(&q);
+    let late = if unbeaten(&s, span(&s, &v, time)) { 0 } else { LASTS };
+    late | faults(&s, &v, time, &q, true)
 }
