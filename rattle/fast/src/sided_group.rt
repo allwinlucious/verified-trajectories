@@ -9,7 +9,7 @@ use pairs::pair::exactly;
 
 use crate::group::{lands, spanned};
 use crate::group_answer::{Sides, Tops, between, gently, moved, need};
-use crate::group_check::{Move, around, coasts, fair, glides, one_ramp, rests, stays, strays, strays_closely, whole};
+use crate::group_check::{Move, around, coasts, fair, glides, one_ramp, rests, rides, stays, strays, strays_closely, whole};
 use crate::group_near::{alone, mixed_closely, waved};
 use crate::level::{Row, view};
 use crate::search::{Checks, Comes};
@@ -45,18 +45,21 @@ impl Near {
 
 /// The errors at whose edge a motion is tried, as shares of what it may miss of the speed and, for each second, of the way.
 const EDGES: [(f64, f64); 4] = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
-const EDGE: f64 = 0.875;
+const EDGE: f64 = 0.8125;
 
 #[total]
-fn arrivals(x: &Sided, out: &mut Firsts) {
+fn arrivals(x: &Sided, out: &mut Firsts)
+    requires { specs.Sided-Held x.now }
+{
     *out = EMPTY;
     let found = all(&seen_by(x, 0.0, 0.0, 0.0), &caps(x, 0.0));
     for i in 0..EACH {
         out.times[i] = found[i].time / x.jerk;
     }
     let miss = may(x, EDGE);
-    for k in 0..EDGES.len() {
-        let edge = |long: f64| all(&seen_by(x, 0.0, EDGES[k].0 * miss, EDGES[k].1 * miss * long), &caps(x, 0.0));
+    for k in 0..4 {
+        let (fast, far) = EDGES[k];
+        let edge = |long: f64| all(&seen_by(x, 0.0, fast * miss, far * miss * long), &caps(x, 0.0));
         // The way that may be missed grows with the time, which is hardly another one with it.
         let mut long = f64::INFINITY;
         for q in edge(0.0) {
@@ -76,8 +79,8 @@ fn arrivals(x: &Sided, out: &mut Firsts) {
         }
     }
     // The first times at which the target's speed is reached, or one at the edge.
-    for (k, share) in [(0, 0.0), (1, 1.0), (2, -1.0)] {
-        let first = starts(&seen_by(x, 0.0, share * miss, 0.0), &caps(x, 0.0));
+    for k in 0..3 {
+        let first = starts(&seen_by(x, 0.0, [0.0, 1.0, -1.0][k] * miss, 0.0), &caps(x, 0.0));
         for i in 0..4 {
             let at = 5 * EACH + 4 * k + i;
             if at < ALL {
@@ -86,11 +89,8 @@ fn arrivals(x: &Sided, out: &mut Firsts) {
         }
     }
     // The ramp from the one acceleration to the other.
-    for (k, down) in [(2, false), (1, true)] {
-        if let Some(time) = one_ramp(&x.wide, &view(&x.wide, down)) {
-            out.times[ALL - k] = time;
-        }
-    }
+    out.times[ALL - 2] = one_ramp(&x.wide, &view(&x.wide, false)).unwrap_or(f64::INFINITY);
+    out.times[ALL - 1] = one_ramp(&x.wide, &view(&x.wide, true)).unwrap_or(f64::INFINITY);
 }
 
 /// The first of them well after `time`.
@@ -105,20 +105,17 @@ fn after(list: &Firsts, time: f64) -> f64 {
     next
 }
 
-/// Whether a row with these speeds at its ends keeps the limits of its direction, as `sided::keeps` reads them.
-#[inline(always)]
-#[total]
-fn within(q: &Row, l: f64, first: f64, last: f64, top: f64) -> bool {
-    (q.p <= first) & (q.z <= last) & ((q.p.mul_add(q.p + q.h, l) <= top * 1.0000000000000282) | (q.p <= 0.0) | (q.z <= 0.0))
-}
-
 /// Whether both rows of the mix keep the limits of their directions.
 #[total]
-fn keeps(x: &Sided, q: &Move) -> bool {
+fn keeps<level l>(x: &Sided, time: f64, span: f64, q: &Move) -> bool
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
+    ensures keeps { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' x.now.wide → specs.Sided-Fits q' x.now → specs.Is-time time → specs.Fair time → specs.Spans q' time span → specs.Sided-Keeps-mix time q' (specs.bounds x.now) q.now }
+{
     let s = &x.wide;
-    let half = 0.5 * s.q0.high;
-    ((q.mix == 0.0) || within(&q.high, s.u.high - half, x.rise, x.fall, x.up * x.jerk))
-        && ((q.mix == 1.0) || within(&q.low, -(s.u.high + half), x.fall, x.rise, x.down * x.jerk))
+    (q.apart == 0)
+        && ((q.mix == 1.0) || rides(s, true, time, span, &q.low, x.fall, x.rise, by(x.down, x.jerk)))
+        && ((q.mix == 0.0) || rides(s, false, time, span, &q.high, x.rise, x.fall, by(x.up, x.jerk)))
 }
 
 /// The limits, times the jerk limit those of the speed.
@@ -130,18 +127,17 @@ fn sides(x: &Sided) -> Sides {
 
 /// The motion of this time to the target.
 #[total]
-fn made<level l>(x: &Sided, time: f64, start: f64) -> Option<Move>
-    where l >= 1, logic l
+fn made(x: &Sided, time: f64, span: f64, start: f64) -> Option<Move>
+    requires { specs.Sided-Held x.now × specs.Paced-at x.now.wide time span }
 {
     let s = &x.wide;
-    let span = spanned(s, time);
     let t = whole(s, span);
     let (m, _) = gently(&t, around(s, span), start, &sides(x));
     if m.fit == 0 {
         return None;
     }
     let q = moved(time, s.cap, &m, false);
-    if keeps(x, &q) && (strays(s, &t, time, span, &q) == 0 || strays_closely(s, &t, time, span, &q) == 0) { Some(q) } else { None }
+    if keeps(x, time, span, &q) && (strays(s, &t, time, span, &q) == 0 || strays_closely(s, &t, time, span, &q) == 0) { Some(q) } else { None }
 }
 
 /// Whether surely no motion of a time from `from` to `to`, both times the jerk limit, ends near the target.
@@ -218,7 +214,7 @@ impl Comes for Near {
             return if same { Some(Move { time, cap: s.a0.abs(), mix: 1.0, low: row, high: row, apart: 0, kinds: 2 }) } else { None };
         }
         let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-        made(x, time, need).or_else(|| made(x, time, s.cap))
+        made(x, time, span, need).or_else(|| made(x, time, span, s.cap))
     }
 
     #[total]
@@ -235,11 +231,15 @@ impl Comes for Near {
         let span = spanned(s, time);
         let limits = sides(x);
         let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-        let kept = |q: Option<Move>| match q {
-            Some(q) if keeps(x, &q) => Some(q),
+        if let Some(q) = waved(s, &limits, time, span) {
+            if keeps(x, time, span, &q) {
+                return Some(q);
+            }
+        }
+        match mixed_closely(s, &limits, time, span, need) {
+            Some(q) if keeps(x, time, span, &q) => Some(q),
             _ => None,
-        };
-        kept(waved(s, &limits, time, span)).or_else(|| kept(mixed_closely(s, &limits, time, span, need)))
+        }
     }
 
     #[total]
@@ -257,7 +257,7 @@ impl Comes for Near {
     fn leaps(&self, time: f64, list: &Firsts) -> f64 {
         let next = after(list, 1.000000001 * time);
         let to = 0.999999999999 * next;
-        if (next > 1e-9) & (next <= 7000.0) && fair(time) && shut(&self.x, time, to) { next } else { time }
+        if (next > 1e-9) && ((to >= 0.0) & (to <= 7000.0)) && fair(time) && shut(&self.x, time, to) { next } else { time }
     }
 
     #[total]
@@ -273,7 +273,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
     #[total]
     fn again(&self, time: f64, answer: &Move) -> Option<Move> {
         let mut q = *answer;
-        if fair(time) && lands(&self.x.wide, time, &mut q) && (rests(&self.x.wide) || keeps(&self.x, &q)) { Some(q) } else { None }
+        if fair(time) && lands(&self.x.wide, time, &mut q) && keeps(&self.x, time, spanned(&self.x.wide, time), &q) { Some(q) } else { None }
     }
 
     #[total]
@@ -291,6 +291,6 @@ impl<level l> Checks<l> for Near where l >= 1 {
         arrivals(&self.x, &mut list);
         let next = after(&list, from * 1.00000000001);
         let until = if next < 7000.0 { next * 0.9999999999927 } else { 7000.0 };
-        if until > from { Some(exactly(until)) } else { None }
+        if ((until >= 0.0) & (until <= 7000.0)) && until > from { Some(exactly(until)) } else { None }
     }
 }

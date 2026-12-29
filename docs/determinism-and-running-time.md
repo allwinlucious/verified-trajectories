@@ -262,7 +262,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/sided_level.rt` | `all` | loop | 2 | the range | 2, each with 5 inside | one `crossing`, in floats |
 | fast | `src/sided_level.rt` | `starts` | loop | 1 | the range | 2 | two rows, in floats |
 | fast | `src/sided_group.rt` | `after` | loop | 1 | the range | 74 | two compares |
-| fast | `src/sided_group.rt` | `arrivals` | loop | 8 | the range | 12, then 4 with 12 and 12 with 60 inside, then 3 with 4 inside, then 2 | one time, or one `all`, in floats |
+| fast | `src/sided_group.rt` | `arrivals` | loop | 7 | the range | 12, then 4 with 12 and 12 with 60 inside, then 3 with 4 inside | one time, or one `all`, in floats |
 | fast | `src/sided_group.rt` | `lands_first` | loop | 1 | the range | 62 | one compare |
 | fast | `src/sided_group.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | up to three tests, each of up to six crests, in floats |
 | fast | `src/raise_all.rt` | `under_way` | loop | 1 | the joints left | `n`, or up to the first joint in motion | a few compares |

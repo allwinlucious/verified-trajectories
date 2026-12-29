@@ -367,6 +367,17 @@ pub const NO_ROW: Row =
   requires { specs.Seen s.now v.now
   × specs.Paced-at s.now time span }
   ensures drives { result ≡ 0 → specs.Rides-by s.now time span q.now }
+#[total] pub fn rides<level l>(s: &Sums, down: bool, time: f64, span: f64, q: &Row, first: f64, last: f64, top
+  : f64) -> bool
+  where l >= 1, logic l
+  requires
+    { specs.Paced-at s.now time span
+  × specs.IsFinite first
+  × specs.IsFinite last
+  × specs.Upto 100 top }
+  ensures kept
+    { result ≡ true → (o : _) (q' : _) → specs.Sound q' → specs.Holds o q' s.now → specs.Is-time time → specs.Fair
+  time → specs.Spans q' time span → specs.Kept-row q' (specs.val time) down first last top q.now }
 #[inline(always)] #[total] pub fn onwards(s: &Sums, down: bool) -> Exact
   requires { specs.Held s.now }
   ensures onwards { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Onwards q down result }
@@ -1759,8 +1770,8 @@ use pairs::once::{ by, larger, minus, plus };
 use pairs::pair::exactly;
 use crate::group::{ lands, spanned };
 use crate::group_answer::{ Sides, Tops, between, gently, moved, need };
-use crate::group_check::{ Move, around, coasts, fair, glides, one_ramp, rests, stays, strays, strays_closely,
-  whole };
+use crate::group_check::{ Move, around, coasts, fair, glides, one_ramp, rests, rides, stays, strays,
+  strays_closely, whole };
 use crate::group_near::{ alone, mixed_closely, waved };
 use crate::level::{ Row, view };
 use crate::search::{ Checks, Comes };
@@ -1779,7 +1790,7 @@ impl Near {
     ensures { result.x ≡ x.now }
 }
 const EDGE: f64 =
-  0.875;
+  0.8125;
 impl Comes for Near {
   type Answer =
     Move;
@@ -25272,11 +25283,12 @@ from RattleFloats.Ieee use binary64, Float
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, List, not, Some, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, table
-from Rattle.fast.specs.Group use After, Driven, Drives, Is-late, Is-time, Needs, NoLater, Reaches, Wants
+from Rattle.fast.specs.Group use After, Driven, Drives, Is-late, Is-time, kind, Needs, NoLater, Reaches, Wants
+from Rattle.fast.specs.GroupRow use speed-down, speed-up, taken
 from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Level-of, Located, mass, Near, Ordered, part,
-  Rowed, Sees, Side, side, Side-of, Sound, Within
+  Rowed, Sees, Side, side, Side-of, Sound, turned, Within
 from Rattle.fast.specs.Steps use Bounds
-from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Sums, level-View,
+from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Row, level-Sums, level-View,
   one_check-Stretch, plain-Joint
 from Rattle.pairs.specs use exact, Normal, Pair, Upto
 from Rattle.fast.specs.LeastTime.Contract use real, signed
@@ -25288,7 +25300,7 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use nat, ℚ, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use ◌⊎◌
 abbrev pub Fair : Float → Type 0
 Fair t =
@@ -25484,6 +25496,39 @@ Task-of s time span apart t =
 abbrev pub Rides-by : level-Sums → (time span : Float) → group_check-Move → Type 1
 Rides-by s time span m =
   (o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Fair time → Spans q time span → Drives time q m
+abbrev pub Kept-row : Ask → (T : ℚ) → (down : Bool) → (first last top : Float) → level-Row → Type 0
+Kept-row q T down first last top r =
+  let b =
+  turned down q.b in
+  let f =
+  turned down q.f in
+  let s =
+  T ⊠ q.j ⊞ b ⊟ f in
+  let n =
+  kind r in
+  let m =
+  speed-up r n (turned down (q.u ⊠ q.j) ⊟ (1 // 2) ⊠ (b ⊠ b)) s in
+  let e =
+  speed-down r n (turned down (q.w ⊠ q.j) ⊟ (1 // 2) ⊠ (f ⊠ f)) s in
+  (IsFinite r.p
+  × IsFinite r.z
+  × IsFinite r.h
+  × IsFinite r.k)
+  × (b ≼ val r.p)
+  × (Q.neg f ≼ val r.z)
+  × (Q.𝟘 ≼ val r.p ⊞ val r.z)
+  × (val r.p ≼ val first)
+  × (val r.z ≼ val last)
+  × (Q.𝟘 ≼ val r.h)
+  × (Q.𝟘 ≼ val r.k)
+  × ((val r.c ≼ Q.𝟘)
+  ⊎ ((Q.𝟘 ≼ val r.p)
+  × (Q.𝟘 ≼ val r.z)))
+  × (Q.𝟘 ≼ s ⊟ taken r n)
+  × (size (m ⊟ e) ≼ part 43 ⊠ (q.v ⊠ q.j))
+  × (Q.𝟘 ≼ val top → val top ≼ (nat 1 ⊞ part 50) ⊠ (q.v ⊠ q.j) → (m ≼ val top ⊞ part 44 ⊠ (q.v ⊠ q.j))
+  ⊎ ((val r.p ≼ Q.𝟘)
+  ⊎ (val r.z ≼ Q.𝟘)))
 abbrev pub Reads : plain-Joint → group-Known → Type 1
 Reads x k =
   (q : Ask)
@@ -26344,9 +26389,9 @@ pub from Rattle.fast.specs.GroupRow use Amount, Ample, Around, Counts-in, Doubte
   same-speeds, Remains, Share, Stays, Travelled, Vague, Wholly, Words-fit
 pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, apart-of, At-rest, Awaits,
   Barred-from, Barred-until, Begins, Gets-to, Glides, Lasts-exactly, less-than, Paced-to, Climbing, Cruising,
-  Holding, Cleared, Driven-by, Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Knows, Moves-on
-  , Leaves-room, lesser, levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by, Reads,
-  Rides-by, Rounds, Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
+  Holding, Cleared, Driven-by, Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Kept-row, Knows
+  , Moves-on, Leaves-room, lesser, levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by
+  , Reads, Rides-by, Rounds, Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
 pub mod Paced
 pub from Rattle.fast.specs.Paced use after-wait, Arrive-on, Barred-on, Asks-either, Asks-jerk, Asks-sided,
   Asks-smooth, At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on, Mixed-on, Mixed-under,
