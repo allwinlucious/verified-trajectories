@@ -19,7 +19,7 @@ the rows:
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
   duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
-  `group-back-…` for three that are to arrive together). `jerk` has no enclosures for a motion of its own: every call computes on exact numbers.
+  `group-back-…` for three that are to arrive together), and `joint_modes::motion::sample_cycle` on their main parts (`back-cycle`). `jerk` has no enclosures for a motion of its own: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk and of the end) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 600 and 336, and each gives the same bits as its counted form.
   A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,671 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
@@ -103,8 +103,10 @@ PINNED = {
     ("share-costliest", "share"): 7779,
 }
 # The most that the median time of these rows may be of that of `share`, whose words are counted. With exact numbers in place of the
-# enclosures it is 4.7, 0.68, 4.5 and 7.6 times as long.
-QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "group-back-sample": 2.8, "way": 2.5}
+# enclosures it is 4.7, 0.68 and 7.6 times as long. On a motion with a way back pairs of floats answer, in 0.2 to 0.45 of that time; without
+# them it is 3.3, 0.88, 0.94, 1.9, 0.76 and 1.9 times as long.
+QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "way": 2.5, "back-sample": 1, "back-jerk": 0.55, "back-cycle": 0.6,
+         "group-back-sample": 1, "group-back-jerk": 0.5, "group-back-cycle": 1}
 # The same within one case, where a time is the median of few calls: up to 3.8 and 0.8 were seen. Without enclosures many jerks take over 2.
 QUICK_ALONE = {"share_sample": 5, "share_jerk": 1.6}
 # And without the time of its own `share`, which can be slow too. The state is compared with 300 more than the steps of that row, at the median
@@ -122,7 +124,7 @@ FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "u
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
 TIMED = ("timed", "recycled")
 # Motions with a way back, read at times in seconds.
-BACK = ("back-duration", "back-sample", "back-jerk", "group-back-duration", "group-back-sample", "group-back-jerk")
+BACK = ("back-duration", "back-sample", "back-jerk", "back-cycle", "group-back-duration", "group-back-sample", "group-back-jerk", "group-back-cycle")
 # The parts that a request can be refused in, before a cycle follows or a motion is read.
 MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-timed", *BACK}
 # The parts that each kind of case must print, in order. A case stops at the first part that is refused.
@@ -464,7 +466,7 @@ def check(case_text, row_text, pinned=PINNED):
     for part, most in QUICK.items():
         if times["share"] and times[part] and statistics.median(times[part]) > most * statistics.median(times["share"]):
             failures.append(f"{part}: {statistics.median(times[part]):.0f} ns, over {most} times the {statistics.median(times['share']):.0f} ns of share: "
-                            "the enclosures did not decide")
+                            "the quick way did not decide")
     counted = [n for _, code, n in ran.get("share", []) if code == "ok" and n["calls"]]
     step = statistics.median(n["usual"] / (300 + n["steps"]) for n in counted) if counted else 0
     for part, limit in QUICK_ALONE.items():

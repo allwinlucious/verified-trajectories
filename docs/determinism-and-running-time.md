@@ -495,8 +495,8 @@ Read from the code:
 - Otherwise, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.
-- After a way back both take them first where the time since the main part began is one pair exactly. `jerk` takes them first under the same
-  conditions as `sample`, for a time up to `2¹⁰⁰`.
+- After a way back both take them first where the time since the main part began is one pair exactly. `jerk` takes them first for
+  the same words and times as `sample`, in one pass or two, but for a joint of a group that moves not at the time 0.
 - `joint_modes::motion::sample_cycle` takes them first for a cycle time from 1e-6 to 1000 s. `motion::cycles::sample_cycle` and
   `shared_motion::sample::sample_cycle` do not. They start with the time `k·δ` as an enclosure of the exact product, then the
   walk and three searches on enclosures (`near::state_at`), and the exact path only where a comparison cannot

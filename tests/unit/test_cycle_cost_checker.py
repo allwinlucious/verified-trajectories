@@ -43,7 +43,7 @@ def rows(change=None, drop=(), extra=()):
             if part == "stop":
                 n.update(tried=3)
             if part in check_cycle_cost.BACK:
-                n.update(calls=(3 if "group" in part else 1)*(1 if "duration" in part else 3))
+                n.update(calls=(3 if "group" in part else 1)*(1 if "duration" in part else 3), usual=200)
             if part in ("vector", "plan"):
                 n.update(allocations=1, most=1)
             if change:
@@ -233,20 +233,20 @@ class CycleCostChecker(unittest.TestCase):
         self.assert_fails(rows(set_in("group-back-sample", code="within")), "way-back-fixed group-back-sample: within")
 
     def test_a_joint_or_a_time_of_a_way_back_that_was_left_out_fails(self):
-        for part, calls in zip(check_cycle_cost.BACK, (1, 3, 3, 3, 9, 9)):
+        for part, calls in zip(check_cycle_cost.BACK, (1, 3, 3, 3, 3, 9, 9, 9)):
             for wrong in {1, calls - 1, calls + 1} - {0, calls}:
                 with self.subTest(part=part, calls=wrong):
                     self.assert_fails(rows(set_in(part, calls=wrong)), f"way-back-fixed {part}: {wrong} calls, not {calls}")
 
     def test_the_fixed_way_back_has_to_be_answered(self):
         more = CASES + "way-back-b back 0 0 1 0 1 0 0 1 2 10 3\n"
-        other = [f"way-back-b {part} ok {calls} 0 0 0 0 0 0 900 4000" for part, calls in zip(check_cycle_cost.BACK, (1, 3, 3, 3, 9, 9))]
+        other = [f"way-back-b {part} ok {calls} 0 0 0 0 0 0 200 4000" for part, calls in zip(check_cycle_cost.BACK, (1, 3, 3, 3, 3, 9, 9, 9))]
         self.assertEqual(self.failures(rows(extra=other), more), [])
 
         def refused(name, part, n):
             if part.startswith("group-back"):
                 n.update(code="InvalidInput", calls=0, usual=0, worst=0)
-        self.assert_fails(rows(refused, extra=other), *(f"way-back-fixed {part}: this fixed case was not answered" for part in check_cycle_cost.BACK[3:]), cases=more)
+        self.assert_fails(rows(refused, extra=other), *(f"way-back-fixed {part}: this fixed case was not answered" for part in check_cycle_cost.BACK[4:]), cases=more)
         self.assert_fails(rows(drop={("way-back-fixed", part) for part in check_cycle_cost.BACK}, extra=other), "way-back-fixed back-sample: this fixed case was not answered", cases=CASES.replace("way-back-fixed", "way-back-b"))
 
     def test_a_way_back_without_a_number_of_samples_fails(self):

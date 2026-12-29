@@ -33,7 +33,8 @@ from Rattle.joint_modes.crate.needs use
     clock-reading_shared-reach-requires-goal, clock-reading_shared-moment-found-requires-goal, clock-reading_shared-jerk_of-requires-goal,
     clock-reading_shared-returns-goal, clock-reading_at-reach-requires-goal, clock-reading_at-reading-requires-goal, clock-reading_at-returns-goal,
     clock-reading_at-reading_shared-requires-goal, clock-reading-reading_at-requires-goal, clock-reading-returns-goal,
-    clock-cycled-paired-requires-goal, clock-cycled-returns-goal, clock-cycled-returns-clause-bounds-goal
+    clock-cycled-paired-requires-goal, clock-cycled-returns-goal, clock-cycled-returns-clause-bounds-goal, clock-cycled-state_at-requires-goal, clock-state_at-reach-span-requires-goal,
+    clock-state_at-reading-requires-goal, clock-state_at-moment-requires-goal, clock-state_at-returns-goal
 from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds-at
 from Rattle.joint_modes.specs use Accelerates, Keeps-motion
 from Rattle.joint_modes.specs.Clock use
@@ -694,9 +695,41 @@ pub clock-cycled-paired-requires {𝓁} : clock-cycled-paired-requires-goal {�
 clock-cycled-paired-requires k =
     paced k.args.cycle k.ranges.cycle.0 (omega only (k.to_bits-bits.ensures.value, k.if-bits-lt4517329193108106637.is)) (omega only (k.to_bits-bits.ensures.value, k.if-bits-gt4652007308841189376.is))
 
-unsnapped : (x : motion-Motion) (t : ℚ) → snap false x t ≡ t
-unsnapped (Own tr) t = refl
-unsnapped (Shared x) t = refl
+own-answers-state : (tr : sample-Trajectory) (t : ℚ) (out : _) → Answers-own tr t out
+    → StateAt (Own tr) t (Ok out.0) × BoundsAt (Own tr) t (Ok out.0) × ArrivesAt (Own tr) t (Ok out.0)
+own-answers-state tr t out (state, kept, aimed, _, _) = (state, λ _. kept, aimed)
+
+pub clock-state_at-reach-span-requires {𝓁} : clock-state_at-reach-span-requires-goal {𝓁}
+clock-state_at-reach-span-requires k = k.requires
+
+pub clock-state_at-reading-requires {𝓁} : clock-state_at-reading-requires-goal {𝓁}
+clock-state_at-reading-requires k = k.reach-span.ensures.value _ k.in_ok-span.is
+
+pub clock-state_at-moment-requires {𝓁} : clock-state_at-moment-requires-goal {𝓁}
+clock-state_at-moment-requires k = k.reach-span.ensures.value _ k.in_ok-span.is
+
+pub clock-state_at-returns {𝓁} : clock-state_at-returns-goal {𝓁}
+clock-state_at-returns k = λ out is.
+    let t = number k.args.at in
+    elim k.match-m.branch [
+      | inl w ↦
+        let same = some-injective _ _ (sym w.value-is ∙ is) in
+        subst (λ m. StateAt m t (Ok out) × BoundsAt m t (Ok out) × ArrivesAt m t (Ok out)) (sym w.in-Own.is)
+          (subst (λ z. StateAt (Own w.in-Own.field-0) t (Ok z) × BoundsAt (Own w.in-Own.field-0) t (Ok z) × ArrivesAt (Own w.in-Own.field-0) t (Ok z)) same
+            (own-answers-state w.in-Own.field-0 t _ (w.reading.ensures.value _ w.in_ok-reading.is)))
+      | inr w ↦
+        let m = w.in-Shared.field-0 in
+        let same = some-injective _ _ (sym w.value-is ∙ is) in
+        let read = (w.moment.ensures.value _ w.in_ok-moment.is).1.0 in
+        subst (λ m. StateAt m t (Ok out) × BoundsAt m t (Ok out) × ArrivesAt m t (Ok out)) (sym w.in-Shared.is)
+          (subst (λ z. StateAt (Shared m) t (Ok z) × BoundsAt (Shared m) t (Ok z) × ArrivesAt (Shared m) t (Ok z)) same
+            (read, shared-bounds-at m t (Ok w.in_ok-moment.field-0.state) read, shared-arrives-at m t (Ok w.in_ok-moment.field-0.state) read))
+    ]
+
+pub clock-cycled-state_at-requires {𝓁} : clock-cycled-state_at-requires-goal {𝓁}
+clock-cycled-state_at-requires k =
+    let (normal, is, some) = k.paired.ensures.value _ k.in_ok-paired.is in
+    (normal, refl, subst (λ z. Q0 ≺ z) (sym is) some)
 
 pub clock-cycled-returns {𝓁} : clock-cycled-returns-goal {𝓁}
 clock-cycled-returns k = λ out got.
@@ -705,13 +738,11 @@ clock-cycled-returns k = λ out got.
     let regular = paced δ k.ranges.cycle.0 (omega only (k.to_bits-bits.ensures.value, k.if-bits-lt4517329193108106637.is)) (omega only (k.to_bits-bits.ensures.value, k.if-bits-gt4652007308841189376.is)) in
     let (_, is, some) = k.paired.ensures.value _ k.in_ok-paired.is in
     let time = is ∙ on-count (record { count = k.args.count; passed = 0 }) δ refl in
-    let (state, _, _, _, _, _) = k.reading_at-found.ensures.value _ k.in_ok-found.is in
-    (regular, subst (λ z. Q0 ≺ z) (sym is ∙ time) some,
-     subst₂ (λ z o. StateAt m z (Ok o)) (unsnapped m _ ∙ time) (some-injective _ _ got) state)
+    (regular, subst (λ z. Q0 ≺ z) (sym is ∙ time) some, subst (λ z. StateAt m z (Ok out)) time (k.state_at.ensures.value out got).0)
 
 pub clock-cycled-returns-clause-bounds {𝓁} : clock-cycled-returns-clause-bounds-goal {𝓁}
 clock-cycled-returns-clause-bounds k = λ out got.
     let m = k.args.m.now in
     let time = (k.paired.ensures.value _ k.in_ok-paired.is).1 ∙ on-count (record { count = k.args.count; passed = 0 }) k.args.cycle refl in
-    let (_, bounds, arrives, _, _, _) = k.reading_at-found.ensures.value _ k.in_ok-found.is in
-    subst₂ (λ z o. BoundsAt m z (Ok o) × ArrivesAt m z (Ok o)) (unsnapped m _ ∙ time) (some-injective _ _ got) (bounds, arrives)
+    let (_, bounds, arrives) = k.state_at.ensures.value out got in
+    subst (λ z. BoundsAt m z (Ok out) × ArrivesAt m z (Ok out)) time (bounds, arrives)

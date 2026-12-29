@@ -175,7 +175,7 @@ pub fn near_time(clock: &Clock, cycle: f64) -> N
     }
 }
 
-// The time of n ticks as a pair of floats: the first 53 of its digits, and the 53 before the last. `None` from 2^34 s on.
+// The time of n ticks as a pair of floats: the binary digits of n above the last 53, and those 53. `None` from 2^34 s on.
 #[inline(always)]
 #[total]
 fn counted(ticks: u128) -> Option<Pair>
@@ -266,6 +266,20 @@ pub fn reading_at(m: &Motion, at: Pair, whole: bool) -> Option<(State, bool, f64
     }
 }
 
+// The state at a time that is a pair of floats.
+#[inline(always)]
+#[total]
+fn state_at(m: &Motion, at: Pair) -> Option<State>
+    requires { Since (exact at) at }
+    ensures { Each result λ out. StateAt m.now (exact at) (Ok out) × BoundsAt m.now (exact at) (Ok out) × ArrivesAt m.now (exact at) (Ok out) }
+{
+    let span = reach(at)?;
+    match m {
+        Motion::Own(x) => Some(own_reading(x, at, span)?.0),
+        Motion::Shared(x) => Some(quick::moment(x, at, span)?.state),
+    }
+}
+
 /// The state at the time count · cycle, from pairs of floats. `None` where `motion::sample_cycle` has to find it, and for a cycle time that
 /// no loop takes.
 #[total]
@@ -277,8 +291,7 @@ pub fn cycled(m: &Motion, count: u64, cycle: f64) -> Option<State>
     if bits < SHORTEST || bits > LONGEST {
         return None;
     }
-    let found = reading_at(m, paired(&Clock { count, passed: 0 }, cycle)?, false)?;
-    Some(found.0)
+    state_at(m, paired(&Clock { count, passed: 0 }, cycle)?)
 }
 
 /// What a loop reads at the time on the clock, from pairs of floats: what `sample`, `ended` and `jerk` give there. `None` where they have
