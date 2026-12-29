@@ -17,8 +17,10 @@ from Rattle.motion.specs use
     SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
 from Rattle.motion.specs.Sides use Directed, Inside, Positive, a-room, a-sides, sided, v-low, v-room, v-sides
 from Rattle.motion.specs.Answer use Always, Planned as Solved, Safe
-from Rattle.group_motion.specs use Unasked
-from Rattle.group_motion.specs.Raise use Arranged, Raised, Unarranged
+from Rattle.fast.specs.Paced use At-once
+pub from Rattle.fast.specs.Paced use unwaited
+from Rattle.group_motion.specs use Arranged, Arranged-as, Unarranged
+from Rattle.pairs.specs use Pair
 from Rattle.motion.specs.Axes use Planned as PlannedAxes
 from Rattle.motion.types use
     axes-Axis, input-Input, input-Control, Position, Velocity, input-Error, InvalidInput as Refused,
@@ -180,6 +182,12 @@ abbrev pub crowd : List joints-Joint → List line-Member
 crowd [] = []
 crowd (j ∷ js) = cond (grouped j) [ member j ] [] ++ crowd js
 
+-- The waits of the joints of the group.
+abbrev pub waiting : List joints-Joint → List Pair → List Pair
+waiting [] ws = []
+waiting (j ∷ js) [] = []
+waiting (j ∷ js) (w ∷ ws) = cond (grouped j) (w ∷ waiting js ws) (waiting js ws)
+
 -- Joint n is the joint k of the group.
 abbrev pub Place : List joints-Joint → ℕ → ℕ → Type 0
 Place js k n = (j : joints-Joint) × (get_elem? js n ≡ Some j) × (grouped j ≡ true) × (get_elem? (crowd js) k ≡ Some (member j))
@@ -279,6 +287,29 @@ dealt (j ∷ js) [] moved = []
 dealt (j ∷ js) (m ∷ own) moved =
     cond (grouped j) (head-or m moved) m ∷ dealt js own (cond (grouped j) (tail moved) moved)
 
+-- A limit is missing for which the joint alone can be `LimitRange`. That refuses the whole call, also for a joint of the group.
+abbrev pub endless : input-Input → Bool
+endless i = eqb (to_bits i.limits.v_max) infinity || eqb (to_bits i.limits.a_max) infinity
+
+abbrev pub Alone-as : joints-Joint → motion-Motion → Type 1
+Alone-as j (Own tr) = Alone j (Ok tr)
+Alone-as j (Shared m) = Lift ⊥
+
+-- The motions that the joints beside the group have of their own. For a joint of the group nothing is said of m, but that it has one if a limit is missing.
+abbrev pub Beside : joints-Joint → motion-Motion → Type 1
+Beside j m = cond (grouped j) (endless j.input ≡ true → (tr : sample-Trajectory) × Alone j (Ok tr)) (Alone-as j m)
+
+abbrev pub Besides : List joints-Joint → List motion-Motion → Type 1
+Besides [] [] = Lift ⊤
+Besides [] (m ∷ ms) = Lift ⊥
+Besides (j ∷ js) [] = Lift ⊥
+Besides (j ∷ js) (m ∷ ms) = Beside j m × Besides js ms
+
+-- The motions of all: those of the group from `moved`, and of every other joint its own. None if one has none.
+abbrev pub Dealt : List joints-Joint → List motion-Motion → Option (List motion-Motion) → Type 1
+Dealt js moved (Some ms) = (own : List motion-Motion) × Besides js own × (ms ≡ dealt js own moved)
+Dealt js moved None = Lift ⊤
+
 abbrev pub free : group-Pace → Bool
 free Soonest = true
 free (AtLeast m) = false
@@ -288,9 +319,13 @@ free (Cycles c) = false
 abbrev pub lonely : List joints-Joint → group-Pace → Bool
 lonely js pace = eqb (length (members js)) 0 || (free pace && eqb (length (members js)) 1)
 
--- plan_axes answers for the group: the shortest duration from rest to rest, all on the line or all off it.
+-- plan_axes answers for the group if no joint of it waits: the shortest duration from rest to rest, all on the line or all off it.
 abbrev pub rests : List joints-Joint → group-Pace → Bool
 rests js pace = free pace && (together true js || together false js)
+
+-- It does not.
+abbrev pub Goes : List joints-Joint → List Pair → group-Pace → Type 0
+Goes js ws pace = (rests js pace ≡ false) ⊎ (¬ (At-once (waiting js ws) (length (waiting js ws))))
 
 -- No joint arrives together with another one, and no setting is about the group: every joint has its own motion.
 abbrev pub Lonely : List joints-Joint → group-Pace → joints-Plan → Type 1
@@ -304,21 +339,26 @@ Rested js own line p =
     × (p.cycles ≡ 0) × (p.motions ≡ dealt js own (owns moved))
 
 -- Any other group, or one with a setting: the answer of rattle/group_motion.
-abbrev pub Travelled : List joints-Joint → List motion-Motion → group-Pace → joints-Plan → Type 1
-Travelled js own pace p =
-    (g : group-Plan) × Arranged (crowd js) pace (Ok g) × (p.cycles ≡ g.cycles) × (p.motions ≡ dealt js own (shares g.motions))
+abbrev pub Travelled : List joints-Joint → List Pair → List motion-Motion → group-Pace → joints-Plan → Type 1
+Travelled js ws own pace p =
+    (g : group-Plan) × Arranged (crowd js) (waiting js ws) pace (Ok g) × (p.cycles ≡ g.cycles) × (p.motions ≡ dealt js own (shares g.motions))
 
-abbrev pub Motions : List joints-Joint → group-Pace → joints-Plan → Type 1
-Motions js pace p =
+-- Each joint of the group starts after its wait of ws. Any other one has its own motion.
+abbrev pub Motions-at : List joints-Joint → List Pair → group-Pace → joints-Plan → Type 1
+Motions-at js ws pace p =
     ◌⊎◌ {1, 1} (Lonely js pace p)
-      ((own : List motion-Motion) × Alones js own × (lonely js pace ≡ false)
+      ((own : List motion-Motion) × Besides js own × (lonely js pace ≡ false)
        × ◌⊎◌ {1, 1} ((free pace ≡ true) × ((line : Bool) × (together line js ≡ true) × Rested js own line p))
-           ((rests js pace ≡ false) × Travelled js own pace p))
+           (Goes js ws pace × Travelled js ws own pace p))
+
+-- All start at once.
+abbrev pub Motions : List joints-Joint → group-Pace → joints-Plan → Type 1
+Motions js pace p = Motions-at js (unwaited (length js)) pace p
 
 -- The group is refused for the reason e, about the joint n of all joints if there is one.
-abbrev pub Unplanned : List joints-Joint → group-Pace → line-Error → Option ℕ → Type 1
-Unplanned js pace e None = Unarranged (crowd js) pace e None
-Unplanned js pace e (Some n) = (k : ℕ) × Place js k n × Unarranged (crowd js) pace e (Some k)
+abbrev pub Unplanned : List joints-Joint → List Pair → group-Pace → line-Error → Option ℕ → Type 0
+Unplanned js ws pace e None = Unarranged (crowd js) (waiting js ws) pace e None
+Unplanned js ws pace e (Some n) = (k : ℕ) × Place js k n × Unarranged (crowd js) (waiting js ws) pace e (Some k)
 
 -- Position control without any limit. Alone, such a joint has an answer only if it is in the target state; for a longer time it has none
 -- that is the right one, since any speed is as good as another.
@@ -339,32 +379,44 @@ no-group free Longer-group = TrajectoryDuration
 no-group free Ranged-group = LimitRange
 no-group free Unlined = NoLine
 
-abbrev pub Moving : List joints-Joint → List motion-Motion → group-Pace → Result joints-Plan joints-Fault → Type 1
-Moving js own pace (Ok p) = Travelled js own pace p
-Moving js own pace (Err f) = (e : line-Error) × (f.error ≡ no-group (boundless-at js f.joint) e) × Unplanned js pace e f.joint
+abbrev pub Group-moves : List joints-Joint → List Pair → group-Pace → Result (ℕ × List motion-Motion) joints-Fault → Type 1
+Group-moves js ws pace (Ok r) =
+    (g : group-Plan) × Arranged (crowd js) ws pace (Ok g) × (r.0 ≡ g.cycles) × (r.1 ≡ shares g.motions)
+Group-moves js ws pace (Err f) =
+    Lift ((e : line-Error) × (f.error ≡ no-group (boundless-at js f.joint) e) × Refused-at f.joint e)
+  where
+    Refused-at : Option ℕ → line-Error → Type 0
+    Refused-at None e = Unarranged (crowd js) ws pace e None
+    Refused-at (Some n) e = (k : ℕ) × Place js k n × Unarranged (crowd js) ws pace e (Some k)
 
-abbrev pub Resting : List joints-Joint → List motion-Motion → Bool → Result joints-Plan joints-Fault → Type 1
-Resting js own line (Ok p) = Rested js own line p
-Resting js own line (Err f) = (e : input-Error) × (f.error ≡ passed-on e) × (f.joint ≡ None) × PlannedAxes (members js) line (Err e)
+abbrev pub Group-rests : List joints-Joint → Bool → Result (ℕ × List motion-Motion) joints-Fault → Type 1
+Group-rests js line (Ok r) = (moved : List sample-Trajectory) × PlannedAxes (members js) line (Ok moved) × (r.0 ≡ 0) × (r.1 ≡ owns moved)
+Group-rests js line (Err f) = (e : input-Error) × (f.error ≡ passed-on e) × (f.joint ≡ None) × PlannedAxes (members js) line (Err e)
 
 -- The group is refused although every joint has a motion of its own. So there is a group, and the function that refuses it is the
 -- one that answers for it.
-abbrev pub Group-refused : List joints-Joint → group-Pace → joints-Error → Option ℕ → Type 1
-Group-refused js pace e n =
+abbrev pub Group-refused : List joints-Joint → List Pair → group-Pace → joints-Error → Option ℕ → Type 1
+Group-refused js ws pace e n =
     ((own : List motion-Motion) × Alones js own) × (lonely js pace ≡ false)
     × ◌⊎◌ {1, 1} ((e' : input-Error) × (e ≡ passed-on e') × (n ≡ None) × (free pace ≡ true)
           × ((line : Bool) × (together line js ≡ true) × PlannedAxes (members js) line (Err e')))
-        ((e' : line-Error) × (e ≡ no-group (boundless-at js n) e') × (rests js pace ≡ false) × Unplanned js pace e' n)
+        (Lift ((e' : line-Error) × (e ≡ no-group (boundless-at js n) e') × Goes js ws pace × Unplanned js ws pace e' n))
 
 -- Why there are no motions, and which joint caused it. Every error names something that is wrong with the joints given, never
 -- only that no answer was found. Without a joint it is about the list or the group as a whole.
+abbrev pub Stuck-at : List joints-Joint → List Pair → group-Pace → joints-Error → Option ℕ → Type 1
+Stuck-at js ws pace e n =
+    ◌⊎◌ {1, 1} (Lift ((js ≡ []) × (e ≡ InvalidInput) × (n ≡ None))) (◌⊎◌ {1, 1} (Fails js e n) (Group-refused js ws pace e n))
+
 abbrev pub Stuck : List joints-Joint → group-Pace → joints-Error → Option ℕ → Type 1
-Stuck js pace e n =
-    ◌⊎◌ {1, 1} (Lift ((js ≡ []) × (e ≡ InvalidInput) × (n ≡ None))) (◌⊎◌ {1, 1} (Fails js e n) (Group-refused js pace e n))
+Stuck js pace e n = Stuck-at js (unwaited (length js)) pace e n
+
+abbrev pub Moved-at : List joints-Joint → List Pair → group-Pace → Result joints-Plan joints-Fault → Type 1
+Moved-at js ws pace (Ok p) = Motions-at js ws pace p
+Moved-at js ws pace (Err f) = Stuck-at js ws pace f.error f.joint
 
 abbrev pub Moved : List joints-Joint → group-Pace → Result joints-Plan joints-Fault → Type 1
-Moved js pace (Ok p) = Motions js pace p
-Moved js pace (Err f) = Stuck js pace f.error f.joint
+Moved js pace r = Moved-at js (unwaited (length js)) pace r
 
 -- ---- After a joint's own end.
 
@@ -578,7 +630,7 @@ All-exact (j ∷ js) (m ∷ ms) = Exact-one j.input m × All-exact js ms
 
 -- The motions of a group whose limits were raised to save a detour: some joint of it moves at the start, and some target is in motion.
 abbrev pub By-raise : List joints-Joint → group-Pace → List motion-Motion → Type 1
-By-raise js pace ms = (own : List motion-Motion) × (g : group-Plan) × Raised (crowd js) pace g × (ms ≡ dealt js own (shares g.motions))
+By-raise js pace ms = (own : List motion-Motion) × (g : group-Plan) × Arranged-as true (crowd js) (waiting js (unwaited (length js))) pace g × (ms ≡ dealt js own (shares g.motions))
 
 abbrev pub Exact : List joints-Joint → group-Pace → List motion-Motion → Type 1
 Exact js pace ms = ◌⊎◌ {0, 1} (All-exact js ms) (By-raise js pace ms)
