@@ -106,7 +106,7 @@ class Jerks(unittest.TestCase):
         given = ("position", 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0)
         for kind in (self.ramp, self.own):
             with (self.subTest(kind.__name__),
-                  patch.multiple(checker, FIXED=[joints], CRUISES=[], OUTSIDE=[given], SMALL=[], UNPLANNED=[], check_motion=lambda *_: None, calls=lambda rng, n: [],
+                  patch.multiple(checker, FIXED=[joints], CRUISES=[], OUTSIDE=[given], PLANNED=[], UNPLANNED=[], check_motion=lambda *_: None, calls=lambda rng, n: [],
                                  special=lambda rng: joints, at_once=lambda rng: joints, single=lambda rng: given, open_single=lambda rng: given,
                                  planned=lambda _: kind(), check_words=lambda *_: "", printed=lambda *_: ""),
                   patch.multiple(one, JUMPS=[(given, 0.0)], TURNS=given, ENDS=given, LONG=given, beside_jump=lambda rng: given, planned_cases=lambda rng, n: [(given, 1.0, 0.0)] * n,

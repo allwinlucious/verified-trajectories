@@ -69,6 +69,10 @@ pub fn over(x: f64, unit: f64, n: u32) -> f64 {
 #[total]
 pub fn placed_in(from: f64, to: f64, unit: f64, n: u32) -> (f64, f64) {
     let (p, q) = (over(from, unit, n), over(to, unit, n));
+    // From the start on, where that is exact: then no rounding of the positions counts.
+    if unit != 1.0 && (to - from) + from == to && to - (to - from) == from {
+        return (0.0, sized(over(to - from, unit, n)));
+    }
     if p.abs() < HUGE && q.abs() < HUGE { placed(p, q) } else { (0.0, sized(over(to - from, unit, n))) }
 }
 
@@ -144,6 +148,14 @@ fn raises(x: f64, y: f64) -> bool {
 #[total]
 pub fn topmost(x: f64) -> bool {
     x > 999999998.0 && !missing(x)
+}
+
+/// Whether the target's speed is the limit itself and its acceleration, too small for the planner to see, asks for more than that at the end.
+/// `check` refuses such a target.
+#[total]
+pub fn grazes(input: &Input) -> bool {
+    let (v, a) = (input.target.v, input.target.a);
+    faint(a) && v.abs() == input.limits.v_max && (v < 0.0) == (a > 0.0)
 }
 
 // The limit `x`, which may be missing, or a lower one that nothing up to `need` passes. The planner measures its errors against the limits, so
@@ -289,7 +301,8 @@ pub fn brief(d: f64, speeds: (f64, f64), rates: (f64, f64), l: &Given) -> Option
     let n = if missing(l.j_max) { 1 } else { 2 };
     let from = State { p: 0.0, v: over(v0, FINE, n), a: over(a0, FINE, n - 1) };
     let to = State { p: over(d, FINE, n + 1), v: over(vf, FINE, n), a: over(af, FINE, n - 1) };
-    let t = guessed(&from, &to, &shrunk(l, FINE)) * FINE;
+    let limits = Given { v_max: over(l.v_max, FINE, n), a_max: over(l.a_max, FINE, n - 1), ..*l };
+    let t = guessed(&from, &to, &limits) * FINE + if missing(l.v_max) { 0.0 } else { d.abs() / l.v_max };
     if t < BRIEF { Some(t) } else { None }
 }
 
@@ -317,7 +330,7 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     if !fits(v) || !fits(a) {
         return Err(refusal(input, false));
     }
-    if (topmost(v) || topmost(a)) && check(input).is_some() {
+    if (topmost(v) || topmost(a) || grazes(input)) && check(input).is_some() {
         return Err(Error::InvalidInput);
     }
     let (s, e) = (&input.current, &input.target);
@@ -465,27 +478,13 @@ fn within(q: &Ramps, last: f64) -> bool {
     y.high < last || (y.high == last && x.low + y.low <= 0.0)
 }
 
-// The answer, if it takes at most `last`. One that is past that by a rounding gets a longest phase that is a word shorter, if it still lands.
-fn in_time(q: Ramps, last: f64, start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32> {
-    if within(&q, last) {
-        return Ok(q);
-    }
-    let less = |t: f64| f64::from_bits(t.to_bits().wrapping_sub(1));
-    let mut r = Ramps { time: last, ..q };
-    if q.t2 >= q.t1 && q.t2 >= q.t3 {
-        r.t2 = less(q.t2);
-    } else if q.t1 >= q.t3 {
-        r.t1 = less(q.t1);
-    } else {
-        r.t3 = less(q.t3);
-    }
-    if within(&r, last) && plain::judge(start, target, limits, &r) == 0 { Ok(r) } else { Err(why::LONG) }
-}
-
 // The answer under limits with a speed limit, and its duration in units of `by`. An answer under raised limits has the raised rate.
 fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32> {
     let mut tries = 0;
-    let q = in_time(plain::plan_raised(start, target, limits, &mut tries)?, 7000.0 / by.time, start, target, limits)?;
+    let q = plain::plan_raised(start, target, limits, &mut tries)?;
+    if !within(&q, 7000.0 / by.time) {
+        return Err(why::LONG);
+    }
     let raised = tries != 0 && match plain::plan(start, target, limits) {
         Ok(r) => q.time < r.time,
         Err(_) => false,

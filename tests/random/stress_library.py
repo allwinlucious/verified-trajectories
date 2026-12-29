@@ -207,12 +207,19 @@ def phases(case, raw, row):
             (w[3], None, -s*jerk), (w[4], None, Q(0)), (w[3], None, s*jerk)]
 
 
-EDGE = Q(1, 10**6)  # a motion that takes 7000 s up to this much may be refused as too long
-SMALL = Q(1e-60)  # a speed, an acceleration or a way below it counts as 0
+def edge(case):
+    """How little less than 7000 s a motion may take to be refused as too long: the rounding of three times, but in position control under a jerk limit, and
+    where one limit is near the least and the other near the largest."""
+    limits = case[7:9] if case[0] == "position" else case[8:]
+    wide = limits[0] < 2e-6 and limits[1] >= 5e8
+    return Q(1, 10**6) if wide or case[0] == "position" and case[9] < INF else Q(1, 2**38)
 
 
-def seen(x):
-    return 0.0 if 0 < abs(x) < 1e-60 else x
+def overlooked(case):
+    """The way, or in velocity control the change of the speed, that counts as 0: none between two states at rest."""
+    control, _, v0, a0, _, vf, af, *_, j = case
+    ends = (a0, af) if control == "velocity" else (v0, vf) if j == INF else (v0, a0, vf, af)
+    return Q(1e-60) if any(ends) else 0
 
 
 def check_words(case, raw, row):
@@ -221,8 +228,8 @@ def check_words(case, raw, row):
     plain, position = j == INF, control == "position"
     names = "p0 v0 a0 pf vf af j lim w0 w1 w2 w3 w4".split()
     words = dict(zip(names, raw.words))
-    want = {"p0": p0, "v0": v0, "a0": 0.0 if plain else seen(a0), "pf": pf if position else 0.0,
-            "vf": vf, "af": seen(af), "lim": a if row == "position_state" else 0.0}
+    want = {"p0": p0, "v0": v0, "a0": 0.0 if plain else a0, "pf": pf if position else 0.0,
+            "vf": vf, "af": af, "lim": a if row == "position_state" else 0.0}
     if plain:
         want["j"] = 1.0
     else:
@@ -571,13 +578,6 @@ def leap_verdict(case, status, raw, cap, fast):
     return status, "leap", phases(case, raw, "position_state"), T
 
 
-def stands_still(case, raw):
-    """Whether an answer has no phases because all that is left to do is below 1e-60."""
-    control, p0, v0, a0, pf, vf, af, *_ = case
-    left = (Q(vf) - Q(v0), Q(af) - Q(a0)) if control == "velocity" else (Q(pf) - Q(p0), v0, a0, vf, af)
-    return not any(raw.words[8:]) and all(abs(x) < SMALL for x in left)
-
-
 def followed(case, row, raw):
     """The case to sample the motion by: one with jumps of the speed begins with its own speed, not with that of the joint."""
     return (*case[:2], struct.unpack("d", struct.pack("Q", raw.words[1]))[0], *case[3:]) if row == "leap" else case
@@ -595,10 +595,7 @@ def open_verdict(case, code, raw, given=None):
     right = motion if isinstance(motion, str) else open_limits.due(motion, not code)
     if right == open_limits.OPEN and control == "position" and v < INF:
         return leap_verdict(case, status, raw, asked[1][6], (given or case)[7])
-    if right == "ok" and not code and stands_still(case, raw):
-        row = {("velocity", INF): "velocity", ("position", INF): "position_state"}.get((control, j), "velocity_state" if control == "velocity" else "position_jerk_general")
-        return status, row, phases(case, raw, row), Q(0)
-    if code == 2 and right == "ok" and open_least(case) > T_HI - EDGE:
+    if code == 2 and right == "ok" and open_least(case) > T_HI - edge(case):
         return status, None, None, None
     if code and isinstance(asked, tuple):
         open_limits.check_line(*asked, [status])
@@ -648,7 +645,7 @@ def open_verdict(case, code, raw, given=None):
         rooms = end_room(row, case, T, cap, top)
         misses = state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)
         for name, miss, room in zip("avp", misses, rooms):
-            require(room is None or abs(miss) <= room + SMALL, f"ends off the target {name}")
+            require(room is None or abs(miss) <= room + (overlooked(case) if name == control[0] else 0), f"ends off the target {name}")
         least = open_least(case)
         require(least is not None and at_least(T) <= least, "longer than the shortest motion")
     return status, row, plan, T
@@ -685,7 +682,7 @@ def one_verdict(case, code, raw, given=None):
         error = stress.check.TOO_LONG if bounds[0] > T_HI else None
     if code:
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
-    if code == 2 and not error and least(case) > T_HI - EDGE:
+    if code == 2 and not error and least(case) > T_HI - edge(case):
         return stress.check.TOO_LONG, row, None, None
     # Past a jump of the least time a shorter motion may be answered for (check_time decides).
     near = error == stress.check.TOO_LONG and row in ("velocity_state", "position_state", "position_jerk_general")
@@ -719,7 +716,7 @@ def one_verdict(case, code, raw, given=None):
     names = zip("avp", (state[2] - Q(af), state[1] - Q(vf), state[0] - Q(pf) if control == "position" else Q(0)),
                 end_room(row, case, T, cap, top))
     for name, miss, room in names:
-        require(room is None or abs(miss) <= room + SMALL, f"ends off the target {name}")
+        require(room is None or abs(miss) <= room + (overlooked(case) if name == control[0] else 0), f"ends off the target {name}")
     check_time(row, case, T, cap, top, bounds)
     return status, row, plan, T
 
@@ -1003,8 +1000,6 @@ def check_case(library, case, rng, times=6):
         require(all(word == MARK for word in (raw.row, raw.flip, *raw.words)), "an error wrote to the output")
         return stress.check.TOO_LONG, None, None, spent, 0.0
     require(code or not (raw.lead or raw.down or any(raw.way)), "a way back from a start within the limits")
-    if not code and case[9] != INF:
-        case = (*case[:3], seen(case[3]), *case[4:6], seen(case[6]), *case[7:])
     status, row, plan, T = verdict(case, code, raw)
     if plan is None:
         return status, row, None, spent, 0.0
