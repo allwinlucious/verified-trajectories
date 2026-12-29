@@ -3,50 +3,48 @@
 pub from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-low, limit-finite, relaxed-one, relaxed-some, twice-pos, settled-one, settled-up, settled-some
 use RattleFloats.Ieee as F
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
-from RattleGenerated.Prelude use Bool, ℕ, ◌+◌, ◌-◌, ◌%◌, ◌≤◌, ◌<◌, ◌≡◌, ◌⊎◌
-from RattleFloats.Ieee use Float, binary64, fits, le, lt, neg
-from RattleFloats.Proofs.Compare use le_iff, lt_iff
+from RattleGenerated.Prelude use ℕ, ◌-◌, ◌%◌, ◌≤◌, ◌<◌, ◌≡◌
+from RattleFloats.Ieee use Float, binary64, fits, le
 from RattleFloats.Value use IsFinite, val
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs use
-    value, mag, Finite, Limit, Within, Zero, Near, Relaxed, Tolerated, Settled, Raise, settling, infinity
+from Rattle.motion.specs use value, mag, Finite, Limit, Within, Zero, Near, Relaxed, Raise, settling, infinity
 from Rattle.motion.specs.Reason use Moderate
-use Rattle.velocity.specs as V
-use Rattle.position.specs as P
-use Rattle.position_jerk.specs as J
-from Rattle.position_jerk_general.specs use Turns
+from Rattle.fast.specs.LeastTime.Contract use Turns
 from Rattle.motion.specs.Lemmas.Facts use which, of_path, leb_yes
-from Rattle.motion.specs.Lemmas.FiniteWords use finite-word, limit-room, size-finite
-from Rattle.motion.crate.proofs.Floats use word, negated
-from Rattle.motion.crate.proofs.Numbers use mag_nonneg
-from Rattle.motion.crate.proofs.Path use cancel
-from Rattle.motion.specs.Lemmas.Words use cleared, either, high, mono, nonneg, strict, mag-pos, mag-neg, zero-of
+from Rattle.motion.crate.proofs.Floats use word
+from Rattle.motion.specs.Lemmas.Words use cleared, either, nonneg, strict, mag-pos, mag-neg, zero-of
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from Prim.Native.Nat use ◌^◌
-from native.Rat use leb→≤, mul-pos, total, ≤_antisymm, ≤_dec
+from native.Rat use leb→≤, total, ≤_dec
 from reals.Rational.Rat use
     ℚ, computes, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond, false, false≢true, true
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 abbrev pub Fits : Float → Type 0
 Fits x = T (fits binary64 x)
 
 -- ---- Finite numbers and limits.
 
-lowest : val V.a_lo ≡ 4722366482869645 // 4722366482869645213696
-unfolding val computes
+pub lo : Float
+lo = F.of_bits binary64 4517329193108106637
+
+pub hi : Float
+hi = F.of_bits binary64 4741671816366391296
+
+lowest : val lo ≡ 4722366482869645 // 4722366482869645213696
+unfolding val computes lo
 lowest = refl
 
-highest : val V.l_hi ≡ 1000000000 // 1
-unfolding val computes
+highest : val hi ≡ 1000000000 // 1
+unfolding val computes hi
 highest = refl
 
 -- A limit as a float with a value.
 abbrev pub Valued : Float → Type 0
-Valued x = IsFinite x × (val V.a_lo ≼ val x) × (val x ≺ val V.l_hi)
+Valued x = IsFinite x × (val lo ≼ val x) × (val x ≺ val hi)
 
 pub limit-valued : (x : Float) → Fits x → Limit (to_bits x) → Valued x
 limit-valued x fit h =
@@ -60,30 +58,6 @@ valued-limit x fit h =
     let is = word x (h.0, fit) in
     (lin (h.1 & is & lowest) (reify atom) unfold follows in tt,
      λ back. h.2 (lin (back & is & highest) (reify atom) unfold follows in tt))
-
--- A limit as a comparison of floats: velocity's `Driving`.
-pub valued-driving : (x : Float) → Valued x → V.Driving x
-valued-driving x h = ((le_iff V.a_lo x tt h.0).1 h.1, (lt_iff x V.l_hi h.0 tt).1 h.2)
-
-pub driving-valued : (x : Float) → V.Driving x → Valued x
-driving-valued x h =
-    let f = Rattle.motion.crate.proofs.Floats.finite-driving x h in
-    (f, (le_iff V.a_lo x tt f).0 h.0, (lt_iff x V.l_hi f tt).0 h.1)
-
-neg-highest : val V.l_neg_hi ≡ qneg (1000000000 // 1)
-unfolding val computes
-neg-highest = refl
-
-neg-lowest : val V.braking_hi ≡ qneg (4722366482869645 // 4722366482869645213696)
-unfolding val computes
-neg-lowest = refl
-
-pub braking : (x : Float) → Fits x → Valued x → V.Braking (neg x)
-braking x fit h =
-    let n = negated x (h.0, fit) in
-    ((lt_iff V.l_neg_hi (neg x) tt n.0.0).1
-       (λ back. h.2 (lin (back & n.1 & neg-highest & highest) (reify atom) unfold follows in tt)),
-     (le_iff (neg x) V.braking_hi n.0.0 tt).1 (lin (h.1 & n.1 & neg-lowest & lowest) (reify atom) unfold follows in tt))
 
 -- ---- The limit that applies.
 

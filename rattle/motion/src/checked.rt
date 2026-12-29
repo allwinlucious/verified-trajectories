@@ -19,8 +19,9 @@ use crate::sample::Trajectory;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
-ghost { from Rattle.motion.specs.Answer use Endless, Planned-even as Planned_even, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
+ghost { from Rattle.motion.specs.Seen use Past-by as Past_by, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Value use IsFinite };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from Rattle.motion.types use Position, Velocity };
@@ -138,6 +139,14 @@ pub fn wider(start: &State, l: &Limits) -> Limits
     Limits { v_max, a_max: most(l.a_max, start.a.abs()), ..*l }
 }
 
+// Whether the limit y is x or above it by no more than `check` lets a start pass it.
+#[total]
+fn by_a_hair(x: f64, y: f64) -> bool
+    ensures { result ≡ true → Past_by x y }
+{
+    x.is_finite() && y.is_finite() && x >= 0.0 && x <= y && y * 0.9999999999985 <= x
+}
+
 #[total]
 fn up(x: f64) -> f64 {
     if x < 999999999.0 { f64::from_bits(x.to_bits().wrapping_add(16)) } else { x }
@@ -241,10 +250,10 @@ pub fn topped(l: &Given, used: &Limits) -> bool {
 #[total]
 fn refusal<level l>(input: &Input, free: bool) -> Error
     where l >= 1, logic l
-    requires searched { Searched input.now }
+    requires rules { Keeps_rules input.now }
     requires even { sided_as input.now ≡ false }
     requires endless { free ≡ true → Endless input.now }
-    ensures { Unfound input.now (Err result) }
+    ensures { Unfound input.now result }
 {
     if free {
         Error::LimitRange
@@ -307,12 +316,19 @@ pub fn brief(d: f64, speeds: (f64, f64), rates: (f64, f64), l: &Given) -> Option
 #[total]
 fn smoothly<level l>(input: &Input, start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
     where l >= 1, logic l
-    requires even { sided_as input.now ≡ false }
+    requires rules { Keeps_rules input.now }
     ensures found { (q : _) → result ≡ Ok q → Smooth_by input.now start.now target.now limits.now q }
 {
     let mut tries = 0;
     match one::plan_raised(start, target, limits, &mut tries) {
-        Err(why::START) => one::plan_raised(start, target, &wider(start, limits), &mut tries),
+        Err(why::START) => {
+            let more = wider(start, limits);
+            if by_a_hair(limits.v_max, more.v_max) && by_a_hair(limits.a_max, more.a_max) {
+                one::plan_raised(start, target, &more, &mut tries)
+            } else {
+                Err(why::START)
+            }
+        }
         found => found,
     }
 }
@@ -321,9 +337,10 @@ fn smoothly<level l>(input: &Input, start: &State, target: &State, limits: &Limi
 #[total]
 pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
+    requires rules { Keeps_rules input.now }
     requires asked { (input.now.control ≡ Position) × (to_bits input.now.limits.j_max ≢ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
     requires even { sided_as input.now ≡ false }
-    ensures planned { Planned_even input.now result }
+    ensures { Searched input.now result }
 {
     let (start, target) = seen(input, 1.0);
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
@@ -394,8 +411,9 @@ struct Sized {
 
 // The motion under limits that do for the time t, planned in units of `unit`.
 #[total]
-fn sizing(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
-    requires even { sided_as input.now ≡ false }
+fn sizing<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
+    where l >= 1, logic l
+    requires rules { Keeps_rules input.now }
 {
     let (start, target) = seen(input, unit);
     let l = shrunk(&input.limits, unit);
@@ -425,9 +443,9 @@ fn own_time(input: &Input) -> f64 {
 #[total]
 fn briefly<level l>(input: &Input, t: f64) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires searched { Searched input.now }
+    requires rules { Keeps_rules input.now }
     requires even { sided_as input.now ≡ false }
-    ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
+    ensures { Searched input.now result }
 {
     let mut t = t;
     let mut unit = 0.0;
@@ -515,7 +533,10 @@ fn ramps_in(input: &Input, start: &State, target: &State, limits: &Limits, by: U
 #[total]
 fn ramps(input: &Input, start: &State, target: &State, limits: &Limits, by: Units) -> Result<(Trajectory, f64), u32> {
     match ramps_in(input, start, target, limits, by) {
-        Err(why::START) => ramps_in(input, start, target, &wider(start, limits), by),
+        Err(why::START) => {
+            let more = wider(start, limits);
+            if by_a_hair(limits.v_max, more.v_max) { ramps_in(input, start, target, &more, by) } else { Err(why::START) }
+        }
         found => found,
     }
 }
@@ -531,10 +552,10 @@ fn told(start: &State, target: &State, by: Units) -> (State, State) {
 #[total]
 fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires searched { Searched input.now }
+    requires rules { Keeps_rules input.now }
     requires even { sided_as input.now ≡ false }
     requires endless { to_bits v ≡ specs.infinity → Endless input.now }
-    ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
+    ensures { Searched input.now result }
 {
     if !raises(start.v, v) {
         return Err(refusal(input, true));
@@ -555,10 +576,10 @@ fn sliding<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64
 #[total]
 fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, by: Units) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires searched { Searched input.now }
+    requires rules { Keeps_rules input.now }
     requires even { sided_as input.now ≡ false }
     requires endless { to_bits v ≡ specs.infinity → Endless input.now }
-    ensures refused { (e : _) → result ≡ Err e → Unfound input.now (Err e) }
+    ensures { Searched input.now result }
 {
     let free = missing(v);
     let (start, target) = told(start, target, by);
@@ -593,10 +614,11 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
 #[total]
 pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
+    requires rules { Keeps_rules input.now }
     requires asked { (input.now.control ≡ Position) × (to_bits input.now.limits.j_max ≡ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
     requires bounded { specs.extended input.now ≡ true → to_bits input.now.limits.a_max ≢ specs.infinity }
     requires even { sided_as input.now ≡ false }
-    ensures planned { Planned_even input.now result }
+    ensures { Searched input.now result }
 {
     let start = State { p: input.current.p, v: input.current.v, a: 0.0 };
     let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
@@ -607,9 +629,10 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
 #[total]
 pub(crate) fn velocity<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
+    requires rules { Keeps_rules input.now }
     requires asked { (input.now.control ≡ Velocity) × (to_bits input.now.limits.j_max ≢ specs.infinity) × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
     requires even { sided_as input.now ≡ false }
-    ensures planned { Planned_even input.now result }
+    ensures { Searched input.now result }
 {
     let start = State { p: input.current.v, v: input.current.a, a: 0.0 };
     let target = State { p: input.target.v, v: input.target.a, a: 0.0 };
