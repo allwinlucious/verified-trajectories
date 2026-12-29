@@ -249,6 +249,7 @@ fn recovered<level l>(joints: &[Joint], pace: Pace) -> Result<Plan, Fault>
 pub const MOST: usize = 16;
 
 /// Whether `direct` takes this joint, if its mode is `Time`: by position, not at its target, and with a limit of the speed and of the acceleration.
+/// One that surely starts outside its limits is left out, since it gets back first.
 #[total]
 pub fn plain(input: &Input) -> bool
     ensures { result ≡ true → specs.Direct input.now }
@@ -257,7 +258,11 @@ pub fn plain(input: &Input) -> bool
         return false;
     };
     let l = &input.limits;
-    l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && !stands(input)
+    let s = &input.current;
+    // The speed that is left once the acceleration is gone. Without a jerk limit none counts.
+    let (rate, left) = if l.j_max < f64::INFINITY { (s.a.abs(), (s.v + 0.5 * s.a * s.a.abs() / l.j_max).abs()) } else { (0.0, 0.0) };
+    l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && s.v.abs() <= l.v_max * 1.00001 && rate <= l.a_max * 1.00001 && left <= l.v_max * 1.00001
+        && !stands(input)
 }
 
 /// What `plan_joints_at` finds for joints with the mode `Time` that are all `plain`, straight from the planner of a group. None for a group from
