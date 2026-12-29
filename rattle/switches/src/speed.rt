@@ -1,0 +1,72 @@
+#![dialect(Rust)]
+
+//! Joints of a group without a jerk limit, strictly between the start and the end. The speed goes to a level and to its end, at the largest
+//! acceleration, so there are two switches: the length x after the start and |gap| before the end.
+
+use std::simd::prelude::*;
+
+use shared_motion::sample::Shared;
+
+use crate::lanes::{self, Four, Time, timed, 
+    BLUR, Pair4, TINY, all, four, inverse, less, more, only, plus, positive, powers, scaled, times, toward_zero, two_prod, two_sum, write,
+};
+
+macro_rules! each {
+    ($m:ident $field:ident) => {
+        four($m[0].$field, $m[1].$field, $m[2].$field, $m[3].$field)
+    };
+}
+
+/// The states of four motions for which `group::plain` holds with the kind 2, and a bit for each that is told.
+#[inline(never)]
+pub fn states(m: [&Shared; 4], t: f64, out: &mut Four) -> u64 {
+    found(m, Time { high: t, low: 0.0 }, false, out)
+}
+
+/// The same for a cycle of a control loop, with the jerks. None of the motions that are told has ended.
+#[inline(never)]
+pub fn cycle(m: [&Shared; 4], t: Time, out: &mut Four) -> u64 {
+    found(m, t, true, out)
+}
+
+#[inline(always)]
+fn found(m: [&Shared; 4], t: Time, cycle: bool, out: &mut Four) -> u64 {
+    let zero = all(0.0);
+    let end = each!(m t);
+    let j = each!(m j);
+    let s = timed(j, t, cycle);
+    let whole = two_prod(j, end);
+    let rest = less(whole, s);
+    let falls = u64x4::from_array([m[0].down as u64, m[1].down as u64, m[2].down as u64, m[3].down as u64]).simd_eq(u64x4::splat(1));
+    let way = falls.select(all(-1.0), all(1.0));
+    let u = each!(m rv);
+    let x = each!(m l0);
+    let gap = more(two_sum(way * u, x), -(way * each!(m rvf)));
+    let over = positive(gap);
+    let last = Pair4 { high: over.select(gap.high, -gap.high), low: over.select(gap.low, -gap.low) };
+    let back = over.select(-way, way);
+    let past = less(s, Pair4 { high: x, low: zero });
+    let into = less(last, rest);
+    let k1 = positive(past);
+    let k2 = positive(into);
+    let size = whole.high + whole.high + u.abs() + x;
+    let sure = lanes::size(past).simd_min(lanes::size(into)).simd_gt((size + last.high) * all(BLUR) + all(TINY));
+    let fills = x.simd_ge(zero) & (x + last.high).simd_lt(whole.high * all(0.9999999999999964));
+    let a = k2.select(back * j, k1.select(zero, way * j));
+    let gone = Pair4 { high: k1.select(x, s.high), low: only(!k1, s.low) };
+    let (w1, _) = powers(k1, past);
+    let (w2, _) = powers(k2, into);
+    let turned = Pair4 { high: only(k2, into.high) * back, low: only(k2, into.low) * back };
+    let speed = plus(more(Pair4 { high: gone.high * way, low: gone.low * way }, u), turned);
+    let bent = plus(scaled(less(times(s, s), w1), way), scaled(w2, back));
+    let r = inverse(j);
+    let half = all(0.5);
+    let p0 = each!(m p0);
+    let place = more(plus(timed(u, t, cycle), times(bent, Pair4 { high: r.high * half, low: r.low * half })), p0);
+    let long = end + end;
+    let fast = size + size;
+    let (v, v_told) = toward_zero(speed, fast, k1 & !k2);
+    let (p, p_told) = toward_zero(place, p0.abs() + fast * long, zero.simd_gt(zero));
+    write(p, v, a, if cycle { Some(zero) } else { None }, out);
+    (sure & fills & v_told & p_told).to_bitmask()
+}

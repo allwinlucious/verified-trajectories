@@ -1,0 +1,128 @@
+#![dialect(Rust)]
+
+//! Joints of a group with a jerk limit, strictly between the start and the end.
+
+use std::simd::prelude::*;
+
+use shared_motion::sample::Shared;
+
+use crate::lanes::{Four, Time, timed, LEAST, LIMIT, LONGEST, Pair4, all, four, inverse, less, more, only, plus, scaled, sixth, times, toward_zero, two_prod, two_sum, write};
+use crate::row::{Row, added};
+
+const ONE: u64 = 4607182418800017408;
+
+macro_rules! each {
+    ($m:ident $field:ident) => {
+        four($m[0].$field, $m[1].$field, $m[2].$field, $m[3].$field)
+    };
+}
+
+macro_rules! words {
+    ($m:ident $field:ident) => {
+        u64x4::from_array([$m[0].$field, $m[1].$field, $m[2].$field, $m[3].$field])
+    };
+}
+
+/// The motions that are read here: every word is looked at, also those that the state does not use.
+#[inline(always)]
+pub fn plain(m: &Shared, t: f64) -> bool {
+    let limit = all(LIMIT);
+    let small = four(m.t, m.j, m.p0, m.v0).abs().simd_le(limit) & four(m.a0, m.pf, m.vf, m.af).abs().simd_le(limit)
+        & four(m.l1, m.l2, m.l3, m.l4).abs().simd_le(limit) & four(m.h1, m.h2, m.h3, m.h4).abs().simd_le(limit)
+        & four(m.rp, m.rv, m.ra, m.rvf).abs().simd_le(limit) & four(m.rvf, m.raf, m.num, m.den).abs().simd_le(limit);
+    small.all() && (m.kind == 0 && m.l0 <= 5 || m.kind == 2 && f64::from_bits(m.l0).abs() <= LIMIT) && m.down <= 1 && m.h0 <= 5 && m.t <= LONGEST && m.j >= LEAST && m.weight <= ONE && m.num == ONE
+        && m.den == ONE && t > 0.0 && t < f64::from_bits(m.t) * 0.9999999999999
+}
+
+/// The states of four `plain` motions, and a bit for each that is told. The rest is left to today's way.
+#[inline(never)]
+pub fn states(m: [&Shared; 4], t: f64, out: &mut Four) -> u64 {
+    found(m, Time { high: t, low: 0.0 }, false, out)
+}
+
+/// The same for a cycle of a control loop, with the jerks. None of the motions that are told has ended.
+#[inline(never)]
+pub fn cycle(m: [&Shared; 4], t: Time, out: &mut Four) -> u64 {
+    found(m, t, true, out)
+}
+
+#[inline(always)]
+fn found(m: [&Shared; 4], t: Time, cycle: bool, out: &mut Four) -> u64 {
+    let zero = all(0.0);
+    let end = each!(m t);
+    let j = each!(m j);
+    let s = timed(j, t, cycle);
+    let whole = two_prod(j, end);
+    let rest = less(whole, s);
+    let most = whole.high * all(0.9999999999999964);
+    let b = each!(m ra);
+    let f = each!(m raf);
+    let first = b.abs();
+    // Which of the sorts 0 to 5: from 3 on the row stands between a ramp that takes b away and one that builds f up.
+    let low = words!(m l0);
+    let high = words!(m h0);
+    let far = low.simd_gt(u64x4::splat(2));
+    let shift = far.select(u64x4::splat(3), u64x4::splat(0));
+    let both = shift.simd_eq(high.simd_gt(u64x4::splat(2)).select(u64x4::splat(3), u64x4::splat(0)));
+    let inside = both & (!far | (s.high.simd_gt(first) & rest.high.simd_gt(f.abs())));
+    let low = low - shift;
+    let high = high - shift;
+    let two = u64x4::splat(2);
+    let none = u64x4::splat(0);
+    let r1 = Row { p: each!(m l1), z: each!(m l2), h: each!(m l3), k: each!(m l4), early: low.simd_eq(none), late: low.simd_eq(two) };
+    let r2 = Row { p: each!(m h1), z: each!(m h2), h: each!(m h3), k: each!(m h4), early: high.simd_eq(none), late: high.simd_eq(two) };
+    let down = added(r1, far.select(first, b), far.select(f.abs(), -f), s, rest, most);
+    let up = added(r2, far.select(first, -b), far.select(f.abs(), f), s, rest, most);
+    // The high row counts by c, the low one by c - 1 = -(o + ol).
+    let c = each!(m weight);
+    let o = c - all(1.0);
+    let o = Pair4 { high: o, low: c - (o + all(1.0)) };
+    let square = plus(scaled(up.square, c), times(down.square, o));
+    let cube = plus(scaled(up.cube, c), times(down.cube, o));
+    // The first ramp of both, from the start or from the end of the ramp that takes b away, and what the start has: b s or that ramp.
+    let past = only(far, -first);
+    let x = more(s, past);
+    let two_c = two_sum(c, o.high);
+    let w = times(times(x, x), Pair4 { high: two_c.high, low: two_c.low + o.low });
+    let q = times(w, x);
+    let gain = two_prod(b, far.select(first, s.high));
+    let gain = Pair4 { high: gain.high, low: gain.low + only(!far, b * s.low) };
+    let run = more(scaled(s, all(3.0)), past);
+    let place = times(gain, run);
+    let twice = far.select(all(1.0), all(2.0));
+    let square = plus(square, plus(w, Pair4 { high: gain.high * twice, low: gain.low * twice }));
+    let cube = plus(cube, plus(q, place));
+    // Times 1 / 2 j and 1 / 6 j².
+    let r = inverse(j);
+    let half = all(0.5);
+    let v0 = each!(m rv);
+    let speed = more(times(square, Pair4 { high: r.high * half, low: r.low * half }), v0);
+    let place = times(times(cube, times(r, r)), sixth());
+    let p0 = each!(m p0);
+    let place = more(plus(timed(v0, t, cycle), place), p0);
+    let long = end + end;
+    let push = first + j * long;
+    let fast = v0.abs() + push * long;
+    let far = p0.abs() + fast * long;
+    let (v, v_told) = toward_zero(speed, fast, none.simd_gt(none));
+    let (p, p_told) = toward_zero(place, far, none.simd_gt(none));
+    // The acceleration, which on a hold is known without an error where one row counts or both say the same.
+    let same = down.flat & up.flat & (up.a.high + down.a.high).simd_eq(zero);
+    let alone = (down.flat & c.simd_eq(zero)) | (up.flat & c.simd_eq(all(1.0)));
+    let sum = plus(scaled(up.a, c), times(down.a, o));
+    let (a, a_told) = toward_zero(sum, push, alone);
+    let a = same.select(up.a.high + zero, a);
+    let told = inside & down.lies & up.lies & v_told & p_told & (a_told | same);
+    if !cycle {
+        write(p, v, a, None, out);
+        return told.to_bitmask();
+    }
+    // Rows whose rates are opposite, or both 0, have one jerk.
+    let one = (up.rate + down.rate).simd_eq(zero);
+    let rate = plus(two_prod(c, up.rate), Pair4 { high: o.high * down.rate, low: o.low * down.rate });
+    let whole = c.simd_eq(zero) | c.simd_eq(all(1.0));
+    let (jerk, j_told) = toward_zero(scaled(rate, j), j + j, whole);
+    let told = told & up.sure & down.sure & (one | j_told);
+    write(p, v, a, Some(one.select(up.rate * j + zero, jerk)), out);
+    told.to_bitmask()
+}

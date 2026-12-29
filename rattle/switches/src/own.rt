@@ -1,0 +1,87 @@
+#![dialect(Rust)]
+
+//! Joints that follow a motion of their own with a jerk limit, strictly between the start and the end: row 4, seven phases counted in
+//! seconds, and row 3, whose words are lengths j·t and which may begin and end with an acceleration.
+
+use std::simd::prelude::*;
+
+use motion::sample::Trajectory;
+
+use crate::lanes::{Four, Time, timed, LEAST, LIMIT, Pair4, all, four, inverse, less, more, only, plus, scaled, sixth, times, toward_zero, two_prod, two_sum, write};
+use crate::row::{Row, added};
+
+macro_rules! each {
+    ($m:ident $field:ident) => {
+        four($m[0].$field, $m[1].$field, $m[2].$field, $m[3].$field)
+    };
+}
+
+/// The motions that are read here. In row 4 the accelerations at the ends are 0.
+#[inline(always)]
+pub fn plain(m: &Trajectory, t: f64) -> bool {
+    let limit = all(LIMIT);
+    let small = four(m.p0, m.v0, m.a0, m.pf).abs().simd_le(limit) & four(m.vf, m.af, m.j, m.lim).abs().simd_le(limit)
+        & four(m.w0, m.w1, m.w2, m.w3).abs().simd_le(limit) & four(m.w4, m.w4, m.w4, m.w4).abs().simd_le(limit);
+    small.all() && (m.row == 4 && m.a0 << 1 == 0 || m.row == 3) && m.flip <= 1 && m.j >= LEAST && t > 1e-15 && t < 1e5
+}
+
+/// The states of four `plain` motions, and a bit for each that is told. The rest is left to today's way.
+#[inline(never)]
+pub fn states(m: [&Trajectory; 4], t: f64, out: &mut Four) -> u64 {
+    found(m, Time { high: t, low: 0.0 }, false, out)
+}
+
+/// The same for a cycle of a control loop, with the jerks. None of the motions that are told has ended.
+#[inline(never)]
+pub fn cycle(m: [&Trajectory; 4], t: Time, out: &mut Four) -> u64 {
+    found(m, t, true, out)
+}
+
+#[inline(always)]
+fn found(m: [&Trajectory; 4], t: Time, cycle: bool, out: &mut Four) -> u64 {
+    let zero = all(0.0);
+    let general = u64x4::from_array([m[0].row as u64, m[1].row as u64, m[2].row as u64, m[3].row as u64]).simd_eq(u64x4::splat(3));
+    let falls = u64x4::from_array([m[0].flip as u64, m[1].flip as u64, m[2].flip as u64, m[3].flip as u64]).simd_eq(u64x4::splat(1));
+    let way = falls.select(all(-1.0), all(1.0));
+    let j = each!(m j);
+    let (w1, w2, w3, w4) = (each!(m w1), each!(m w2), each!(m w3), each!(m w4));
+    let b = only(general, each!(m a0) * way);
+    let f = only(general, each!(m af) * way);
+    let none = zero.simd_gt(zero);
+    let r = Row { p: each!(m w0), z: general.select(w1, w3), h: general.select(w2, w1), k: general.select(w3, w4), early: none, late: none };
+    let hold = general.select(w4.simd_max(zero), w2);
+    let s = timed(general.select(j, all(1.0)), t, cycle);
+    let front = more(two_sum(r.p, -b), r.h);
+    let back = more(two_sum(r.z, f), r.k);
+    let whole = more(plus(more(front, r.p), more(back, r.z)), hold);
+    let rest = less(whole, s);
+    let row = added(r, -b, f, s, rest, all(f64::INFINITY));
+    let inside = hold.simd_ge(zero) & rest.high.simd_gt(whole.high * all(8.271806125530277e-25)) & row.lies;
+    // The first ramp, and what the start has.
+    let square = times(s, s);
+    let twice = scaled(s, b + b);
+    let cube = plus(times(square, s), scaled(times(twice, s), all(1.5)));
+    let square = plus(plus(square, twice), row.square);
+    let cube = plus(cube, row.cube);
+    // Row 3 times 1 / 2 j and 1 / 6 j², row 4 times j / 2 and j / 6.
+    let i = inverse(j);
+    let half = all(0.5) * way;
+    let one = Pair4 { high: general.select(i.high, j) * half, low: only(general, i.low) * half };
+    let i2 = times(i, i);
+    let two = Pair4 { high: general.select(i2.high, j) * way, low: only(general, i2.low) * way };
+    let v0 = each!(m v0);
+    let p0 = each!(m p0);
+    let speed = more(times(square, one), v0);
+    let place = more(plus(timed(v0, t, cycle), times(cube, times(two, sixth()))), p0);
+    let sum = scaled(row.a, general.select(way, way * j));
+    let push = general.select(whole.high, whole.high * j) + b.abs();
+    let long = all(t.high + t.high) + general.select(whole.high * i.high, whole.high);
+    let fast = v0.abs() + push * long;
+    let (v, v_told) = toward_zero(speed, fast, none);
+    let (p, p_told) = toward_zero(place, p0.abs() + fast * long, none);
+    // A level times j is a pair without an error, unless the second float is too small to be one.
+    let (a, a_told) = toward_zero(sum, push + push, row.flat & (row.a.high.simd_eq(zero) | sum.high.abs().simd_gt(all(1e-200))));
+    let told = inside & v_told & p_told & a_told;
+    write(p, v, a, if cycle { Some(row.rate * way * j + zero) } else { None }, out);
+    if cycle { (told & row.sure).to_bitmask() } else { told.to_bitmask() }
+}

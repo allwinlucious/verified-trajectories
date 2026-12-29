@@ -1,0 +1,107 @@
+#![dialect(Rust)]
+
+//! What the row of a joint adds. Time is counted as the length s = j·t, and the rate is +1 on the first ramp of the row.
+//!
+//! The rate is constant between the switches s_k of the row and changes there by c_k. With x_k = max(0, s - s_k) the row adds Σ c_k x_k to the
+//! acceleration, Σ c_k x_k² to 2 j times the speed and Σ c_k x_k³ to 6 j² times the place. All of it is continuous in s_k, so nobody asks
+//! in which phase the time is. The first ramp begins for all rows at the same time, so it is not here.
+
+use std::simd::prelude::*;
+
+use crate::lanes::{size, BLUR, Pair4, TINY, all, less, more, only, plus, positive, powers, two_sum};
+
+/// The words of a row: the ramps back p and z, the holds h and k, and where the hold is that is left: beside the first ramp, the last
+/// one, or between the ramps back.
+#[derive(Copy, Clone)]
+pub struct Row {
+    pub p: f64x4,
+    pub z: f64x4,
+    pub h: f64x4,
+    pub k: f64x4,
+    pub early: mask64x4,
+    pub late: mask64x4,
+}
+
+/// The acceleration, the squares and the cubes. `lies` says that the words are a row: no phase takes less than no time. `flat` says
+/// that the time is surely on a hold: the acceleration is then a level without an error.
+#[derive(Copy, Clone)]
+pub struct Added {
+    pub a: Pair4,
+    pub square: Pair4,
+    pub cube: Pair4,
+    pub lies: mask64x4,
+    pub flat: mask64x4,
+    /// The rate, and whether the time is surely at no switch.
+    pub rate: f64x4,
+    pub sure: mask64x4,
+}
+
+// The three switches after the start, or before the end.
+#[inline(always)]
+fn switches(p: f64x4, edge: f64x4, h: f64x4, back: Pair4) -> (Pair4, Pair4, Pair4) {
+    let x1 = two_sum(p, edge);
+    let x2 = more(x1, h);
+    (x1, x2, plus(x2, back))
+}
+
+/// `first` and `last` are what the first ramp has more than p, and the last one more than z. `s` is the length since the start, `rest` that
+/// until the end, `most` a float below their sum.
+#[inline(always)]
+pub fn added(r: Row, first: f64x4, last: f64x4, s: Pair4, rest: Pair4, most: f64x4) -> Added {
+    let zero = all(0.0);
+    let one = all(1.0);
+    let both = two_sum(r.p, r.z);
+    let ahead = Pair4 { high: only(!r.early, r.late.select(both.high, r.p)), low: only(r.late, both.low) };
+    let behind = Pair4 { high: only(!r.late, r.early.select(both.high, r.z)), low: only(r.early, both.low) };
+    let (s1, s2, s3) = switches(r.p, first, r.h, ahead);
+    let (e1, e2, e3) = switches(r.z, last, r.k, behind);
+    let lies = r.p.simd_ge(zero) & r.z.simd_ge(zero) & r.h.simd_ge(zero) & r.k.simd_ge(zero) & s1.high.simd_ge(zero) & e1.high.simd_ge(zero)
+        & only(r.early, r.h).simd_eq(only(r.late, r.k)) & (s3.high + e3.high).simd_lt(most);
+    // From the hold that is left to both sides. On a hold the acceleration is the level itself.
+    let x = less(s, s3);
+    let mut near = size(x);
+    let k = positive(x);
+    let mut rate = one + only(k, one);
+    let (w3, q3) = powers(k, x);
+    let mut base = r.early.select(r.p, only(r.late, -r.z));
+    let mut off = Pair4 { high: only(!k, x.high), low: only(!k, x.low) };
+    let x = less(s, s2);
+    near = near.simd_min(size(x));
+    let k = positive(x);
+    rate = rate - only(k, one);
+    let (w2, q2) = powers(k, x);
+    base = k.select(base, r.p);
+    off = Pair4 { high: only(k, off.high), low: only(k, off.low) };
+    let x = less(s, s1);
+    near = near.simd_min(size(x));
+    let k = positive(x);
+    rate = rate - only(k, one);
+    let (w1, q1) = powers(k, x);
+    off = Pair4 { high: k.select(off.high, -x.high), low: k.select(off.low, -x.low) };
+    let mut square = less(w3, plus(w1, w2));
+    let mut cube = less(q3, plus(q1, q2));
+    let x = less(e3, rest);
+    near = near.simd_min(size(x));
+    let k = positive(x);
+    rate = rate - only(k, one);
+    let (w3, q3) = powers(k, x);
+    off = Pair4 { high: k.select(x.high, off.high), low: k.select(x.low, off.low) };
+    let x = less(e2, rest);
+    near = near.simd_min(size(x));
+    let k = positive(x);
+    rate = rate + only(k, one);
+    let (w2, q2) = powers(k, x);
+    base = k.select(-r.z, base);
+    off = Pair4 { high: only(!k, off.high), low: only(!k, off.low) };
+    let x = less(e1, rest);
+    near = near.simd_min(size(x));
+    let k = positive(x);
+    rate = rate + only(k, one);
+    let (w1, q1) = powers(k, x);
+    off = Pair4 { high: k.select(-x.high, off.high), low: k.select(-x.low, off.low) };
+    square = plus(square, less(plus(w1, w2), w3));
+    cube = plus(cube, less(plus(q1, q2), q3));
+    let sure = near.simd_gt((s.high + rest.high) * all(BLUR) + all(TINY));
+    let flat = off.high.simd_eq(zero) & off.low.simd_eq(zero) & sure;
+    Added { a: less(Pair4 { high: base, low: zero }, off), square, cube, lies, flat, rate, sure }
+}
