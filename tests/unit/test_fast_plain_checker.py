@@ -3,11 +3,12 @@ import sys
 import unittest
 from fractions import Fraction as F
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast_plain
-from check_fast_plain import Ramps, clauses, read_cases, request, soonest
+from check_fast_plain import Ramps, clauses, kept, read_cases, request, soonest
 
 
 class FastPlainChecker(unittest.TestCase):
@@ -48,10 +49,16 @@ class FastPlainChecker(unittest.TestCase):
         self.assertGreater(steep[0] - steep[1], 2**-32)
 
     def test_kept_wrong_answers(self):
-        cases = list(read_cases())
-        self.assertGreaterEqual(len(cases), 50)
+        cases = kept()
+        self.assertEqual(len(cases), len(list(read_cases())))
         for clause, given, answer in cases:
             self.assertIn(clause, clauses(request(*given), Ramps(*answer)))
+
+    def test_lost_wrong_answers_are_no_pass(self):
+        lines = check_fast_plain.CASES.read_text().splitlines()
+        for left in (["# none"], [x for x in lines if not x.startswith("joins")] + ["lands" + " 0" * 11] * 16, lines[:-1]):
+            with patch.object(check_fast_plain, "CASES", SimpleNamespace(read_text=lambda: "\n".join(left), name="cases")), self.assertRaisesRegex(SystemExit, "belong there"):
+                kept()
 
 
 if __name__ == "__main__":

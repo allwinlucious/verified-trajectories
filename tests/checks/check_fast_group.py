@@ -20,6 +20,7 @@ INF = float("inf")
 LASTS, JOINS, LANDS, KEEPS = 1, 2, 4, 8
 CLAUSE = {"NOT-THE-LEAST-TIME": LASTS, "END-SPEED": JOINS, "END-POSITION": LANDS, "NEGATIVE-PHASE": KEEPS, "OVER-LIMIT": KEEPS}
 CASES = Path(__file__).with_name("fast_group_wrong.txt")
+FEWEST = 161  # kept wrong answers
 # How far before a jump of the least time from 1 s to 5 s: twice within the errors of one ramp, and then within the raise of the limits.
 JUMPS = (2.0 ** -52, 2.0 ** -51, 2.0 ** -50, 2.0 ** -44, 2.0 ** -43)
 # Joints with a jerk limit that took detours or had no answer, and the time in s in which they can arrive:
@@ -115,6 +116,14 @@ def read_cases():
             joints, wrong = [found[word] for word in ("request", "wrong")]
             answers = (Move * len(wrong))(*map(move, wrong)) if jerk else (Ramps * len(wrong))(*(Ramps(*x) for x in wrong))
             yield head[2], jerk, (Joint * len(joints))(*map(joint, joints)), answers
+
+
+def kept():
+    """All kept wrong answers: none may be lost, so there is one for each fault."""
+    cases = list(read_cases())
+    if len(cases) < FEWEST or {fault for fault, *_ in cases} != set(CLAUSE):
+        sys.exit(f"{CASES.name} has {len(cases)} cases, but at least {FEWEST} and each fault of {', '.join(CLAUSE)} belong there")
+    return cases
 
 
 def ride(state, phases, t):
@@ -267,7 +276,7 @@ def main():
     failed = False
 
     cases = 0
-    for fault, jerk, joints, wrong in read_cases():
+    for fault, jerk, joints, wrong in kept():
         cases += 1
         said = planner.judge(joints, wrong, jerk)
         if said & 256 or not said & CLAUSE[fault]:

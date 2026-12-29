@@ -7,7 +7,8 @@ use pairs::exact::Pair;
 
 use crate::group::{EMPTY, Known, certify, join, judge_joint, known, lands, own_time};
 use crate::group_check::{Move, NO_ROW, fair};
-use crate::group_near::unbeaten;
+use crate::group_near::{surely as sure, unbeaten};
+use crate::guesses::{GUESSES, NO_MOVE, guess, hidden};
 use crate::pace::{Pace, SOON};
 use crate::search::{hardly, sooner, surely};
 use crate::waiting;
@@ -124,6 +125,25 @@ fn quickly<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, 
     Err(why::BLOCKED)
 }
 
+/// The first of the guesses `from` to `to` that is an answer.
+#[total]
+fn guessed<level l>(
+    joints: &[Joint], joint: &[Known; MOST], first: &[f64; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64, from: usize, to: usize, out: &mut [Move],
+) -> Option<f64>
+    where l >= 1, logic l
+    requires { (length out.old ≡ n) × (0 < n) × (n ≤ 16) × specs.Each-seen joint.now n }
+    ensures driven { (t : _) (q : _) → result ≡ Some t → specs.Each-known q joint.now n → specs.Is-time t × specs.Driven-by q n t out.new × specs.Not-beaten q n t }
+    ensures same { length out.new ≡ length out.old }
+{
+    for which in from..to {
+        let time = guess(joints, joint, first, own, n, hard, time, which, out);
+        if (time > 0.0) && fair(time) && landed(joint, n, time, out) && sure(joint, own, n, 0, time) {
+            return Some(time);
+        }
+    }
+    None
+}
+
 /// The quick way, and where that cannot tell or goes past a shorter motion that ends near the targets, the search.
 #[total]
 fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Result<f64, u32>
@@ -139,23 +159,57 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
     let mut joint = [EMPTY; MOST];
     let mut own = [0.0; MOST];
     read(joints, &mut joint, &mut own, near)?;
+    let (first, fresh) = (own, joint);
     match quickly(&mut joint, &mut own, n, out, near) {
         Ok((time, hard)) => {
-            if unbeaten(&joint, n, hard, time) {
+            let mut other = [NO_MOVE; MOST];
+            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 0, 1, &mut other[..n]) {
+                copy(&other, out);
+                *near = true;
+                return Ok(early);
+            }
+            if sure(&joint, &own, n, hard, time) {
+                // Where it nearly was, limits raised by a hair may save a detour.
+                *near = *near | (hidden(&joint, &first, n, time) > 0.0);
                 return Ok(time);
+            }
+            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 1, 3, out) {
+                *near = true;
+                return Ok(early);
             }
         }
         Err(code) => {
             if code == why::LONG {
                 return Err(code);
             }
+            *near = true;
+            if let Some(time) = guessed(joints, &fresh, &first, &own, n, 0, 0.0, 3, GUESSES, out) {
+                return Ok(time);
+            }
         }
     }
-    // The quick way may have stopped anywhere.
-    read(joints, &mut joint, &mut own, near)?;
     *near = true;
-    let time = waiting::sought(joints, out)?;
-    if landed(&joint, n, time, out) && unbeaten(&joint, n, 0, time) { Ok(time) } else { Err(why::CHECK) }
+    searched(joints, 7000.0, false, out)
+}
+
+/// The same by the search alone, up to a time.
+#[total]
+fn searched<level l>(joints: &[Joint], until: f64, every: bool, out: &mut [Move]) -> Result<f64, u32>
+    where l >= 1, logic l
+    ensures group { (t : _) → result ≡ Ok t → specs.Arrive-together specs.table joints.now out.new t }
+    ensures few { (t : _) → result ≡ Ok t → length joints.now ≤ 16 }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = joints.len();
+    if (n == 0) | (n > MOST) | (out.len() != n) {
+        return Err(why::INPUT);
+    }
+    let mut joint = [EMPTY; MOST];
+    let mut own = [0.0; MOST];
+    let mut near = false;
+    read(joints, &mut joint, &mut own, &mut near)?;
+    let time = waiting::sought(joints, &SOON, 0.0, until, 0.0, every, out)?;
+    if landed(&joint, n, time, out) && (sure(&joint, &own, n, 0, time) || unbeaten(&joint, n, 0, time)) { Ok(time) } else { Err(why::CHECK) }
 }
 
 /// Whether these motions take the joints to their targets in the time.
@@ -243,6 +297,9 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
     if !widen(joints, &mut wide) {
         return why::DONE;
     }
+    if !sooner_at_all(&wide, n, until) {
+        return why::DONE;
+    }
     let mut other = [out[0]; MOST];
     let waits = [waiting::NONE; MOST];
     if let Ok((quick, k)) = waiting::group(&wide[..n], &waits[..n], pace, start, until, &mut other[..n]) {
@@ -253,6 +310,28 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
         }
     }
     why::DONE
+}
+
+/// Whether the joints may arrive together before this time, asked before they are planned for it: mostly they surely do not. The limits are
+/// raised by one more hair for it, so that this also counts what ends near a target by more than `unbeaten` counts.
+#[total]
+fn sooner_at_all<level l>(joints: &[Joint; MOST], n: usize, time: f64) -> bool
+    where l >= 1, logic l
+{
+    if (n == 0) | (n > MOST) | !fair(time) {
+        return true;
+    }
+    let mut wide = *joints;
+    if !widen(&joints[..n], &mut wide) {
+        return true;
+    }
+    let mut joint = [EMPTY; MOST];
+    let mut own = [0.0; MOST];
+    let mut near = false;
+    match read(&wide[..n], &mut joint, &mut own, &mut near) {
+        Ok(_) => !sure(&joint, &own, n, 0, time),
+        Err(_) => true,
+    }
 }
 
 /// The reason of a refusal, which is never the word for an answer, nor one of the library's words 2 and 6, which deny that there is a motion.
@@ -299,8 +378,11 @@ pub fn plan_group_raised<level l>(joints: &[Joint], out: &mut [Move], tries: &mu
     if !widen(joints, &mut wide) {
         return why::DONE;
     }
+    if !sooner_at_all(&wide, n, sooner(slow)) {
+        return why::DONE;
+    }
     let mut other = [out[0]; MOST];
-    let quick = match together(&wide[..n], &mut other[..n], &mut near) {
+    let quick = match searched(&wide[..n], sooner(slow), true, &mut other[..n]) {
         Ok(time) => time,
         Err(_) => return why::DONE,
     };

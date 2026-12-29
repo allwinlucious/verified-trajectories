@@ -29,6 +29,9 @@ pub trait Comes {
     /// Whether the joint surely has no motion to its target in this time, by more than rounding.
     fn never(&self, time: f64) -> bool
         requires { known self.now × specs.Plain-Time time };
+    /// The first time of the list well past `time`, if the joint surely cannot arrive before it, or `time`.
+    fn leaps(&self, time: f64, list: &Self::List) -> f64
+        requires { known self.now × specs.Plain-Time time };
     /// The least time of the list past `time`, infinity if there is none, and whether that motion ends near the target.
     fn next(&self, time: f64, list: &Self::List) -> (f64, bool);
 }
@@ -144,6 +147,7 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
     let mut tries = 0;
     // The time at which the joint `whom` may arrive first, from which on `time` is counted.
     let (mut from, mut whom) = (time, n);
+    let (mut leapt, mut beyond) = (n, 0.0);
     let mut done = 0;
     let mut round = 0;
     // Whether a joint has one of the motions of its list.
@@ -179,6 +183,22 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, fir
         let (late, ends_near) = all[i].next(own, &lists[last]);
         let soon = next(time);
         let arrival = if late < f64::INFINITY { f64::max(ends(late, waits[i]), soon) } else { late };
+        // Next to one of its times a joint is only tried again if it may land there at all.
+        if (pace.cycle == 0.0) & ((i != leapt) | (time > beyond)) {
+            let far = all[i].leaps(own, &lists[last]);
+            (leapt, beyond) = (i, time * 1.000000001);
+            if far > own {
+                (time, cycles) = pace.from(ends(far, waits[i]));
+                (from, whom) = (time, i);
+                round += 1;
+                if !(time <= until) | (round >= ROUNDS) {
+                    return None;
+                }
+                hard = i;
+                done = 0;
+                continue;
+            }
+        }
         let vain = (i != whom) && all[i].never(own);
         if pace.cycle > 0.0 {
             // Only whole cycles count, so where rounding may be why it does not land the next one is tried.
