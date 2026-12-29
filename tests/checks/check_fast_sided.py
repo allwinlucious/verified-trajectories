@@ -19,7 +19,7 @@ from pathlib import Path
 from check_fast import Motion
 from check_fast_plain import MOST_REFUSED, Limits, Request, State
 
-DRAWN = ("from rest to rest", "to rest", "no acceleration", "any states")
+DRAWN = ("from rest to rest", "to rest", "no acceleration", "at a speed limit", "any states")
 KNOWN = ("two peaks", "one peak", "wide limits")
 
 
@@ -96,8 +96,10 @@ def drawn(rng, kind):
             w = f = 0.0
         if kind == "from rest to rest":
             u = b = 0.0
-        if kind == "no acceleration":
+        if kind in ("no acceleration", "at a speed limit"):
             b = f = 0.0
+        if kind == "at a speed limit":
+            u, w = rng.choice(((u, v), (u, -down), (v, w), (-down, w), (v, v), (v, -down)))
         q = Request(0, State(0.0, u, b), State(rng.uniform(-3, 3) * rng.choice((.1, 1, 3)), w, f), Limits(v, a, j, -down, -fall))
         if possible(q):
             return q
