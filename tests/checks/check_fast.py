@@ -29,7 +29,7 @@ KINDS = ("at a tie", "at the speed limit", "restarted", "tiny move", "restarted 
 # Kinds of one joint with a jerk limit, most in small round numbers.
 MEETING, LIMIT, ROUND = "next to a jump", "at the acceleration limit", "in round phases"
 # The share of the requests of one joint with a jerk limit that may go without an answer, measured on 200000 of a kind. Of a kind that is not here each has to have one.
-UNANSWERED = {LIMIT: .0008, ROUND: .00012, "at a tie": .00017, "tiny move": .00001}
+UNANSWERED = {LIMIT: .00002, ROUND: .00012, "at a tie": .00017, "tiny move": .00001}
 JOINTS = (1, 2, 3, 7)
 BLOCK = 25
 # Fewer requests of a kind than this share with a known motion, and the kind counts as not checked.
@@ -56,6 +56,8 @@ FIXED = (
     ("the same where a hold begins", (((0.0, 2.234375, -2.0, -68.81022135416667, -8.8046875, 2.625, 100.0, 4.0, 1.0), 1, (-1.875, 4.0, 0.0, 0.0, 0.0)),)),
     ("a start with the speed 0 at the acceleration limit", (((0.0, 0.0, 3.0, 1.0078125, 2.0625, 1.5, 100.0, 3.0, 2.0), 1, (3.0, -1.5, 0.25, 0.0, 0.0)),)),
     ("the same without a change of the acceleration, a jerk limit of 1e-6", (((0.0, 0.0, 1.0, 2.0, 2.0, 1.0, 1e6, 1.0, 1e-6), 1, (1.0, -1.0, 2e-6, 0.0, 0.0)),)),
+    ("a start whose speed becomes the speed limit itself once its acceleration is gone",
+     (((0.0, 0.5484375, 1.875, 0.6535546875, 0.0, -3.0, 0.9, 3.0, 5.0), 1, (1.875, 3.0, 0.0, 0.0, 0.0)),)),
     ("a joint back at its start after 2^-22 s at a large acceleration",
      (((0.0, -2.0 ** -21, 4.0, 0.0, 2.0 ** -21, 4.0, 8.0, 8.0, 1.0), 1, (4.0, -4.0, 2.0 ** -22, 0.0, 0.0)),)),
     ("a move of less than 2^-29 s from the speed 0, far below the speed limit",
