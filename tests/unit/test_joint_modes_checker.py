@@ -167,16 +167,16 @@ class States(unittest.TestCase):
 
     def test_the_time_that_a_group_may_lose(self):
         joints = [Joint((0, 1, 0), (0, 1, 0), 1, 1, 1)] * 2
-        self.assertTrue(4*(1 - 2**-38) - 2**-39 < checker.sure(joints, {}, 4.0) < 4*(1 - 2**-38))
-        self.assertEqual(checker.sure(joints, {}, 0.0), 0.0)
-        # The exact solvers answer the others: a wished duration, cycles, more than 16 joints, both kinds, limits per direction, by velocity.
-        for others, pace in ((joints, {"min_duration": 1.0}), (joints, {"cycle": 0.5}), (joints * 9, {}), ([joints[0], joints[0]._replace(j_max=math.inf)], {}),
-                             ([joints[0], joints[0]._replace(v_min=-2.0)], {}), ([joints[0], joints[0]._replace(control="velocity")], {})):
-            self.assertEqual(checker.sure(others, pace, 4.0), 4.0)
+        self.assertTrue(4*(1 - 2**-38) - 2**-39 < checker.sure(joints, 4.0) < 4*(1 - 2**-38))
+        self.assertEqual(checker.sure(joints, 0.0), 0.0)
+        # The exact solvers answer the others: more than 16 joints, both kinds, limits per direction, by velocity.
+        for others in (joints * 9, [joints[0], joints[0]._replace(j_max=math.inf)], [joints[0], joints[0]._replace(v_min=-2.0)],
+                       [joints[0], joints[0]._replace(control="velocity")]):
+            self.assertEqual(checker.sure(others, 4.0), 4.0)
         for others in (dict(v_max=0), dict(a_max=0), dict(j_max=0), dict(a_max=math.inf, j_max=math.inf)):
-            self.assertEqual(checker.sure([joints[0]._replace(**others)] * 2, {}, 4.0), 4.0)
+            self.assertEqual(checker.sure([joints[0]._replace(**others)] * 2, 4.0), 4.0)
         # Lower limits that say the same as the upper ones change nothing.
-        self.assertLess(checker.sure([joints[0]._replace(v_min=-1, a_min=-1)] * 2, {}, 4.0), 4.0)
+        self.assertLess(checker.sure([joints[0]._replace(v_min=-1, a_min=-1)] * 2, 4.0), 4.0)
 
     @needs_library
     def test_a_shorter_duration(self):
@@ -195,17 +195,18 @@ class States(unittest.TestCase):
         self.assertEqual(checker.group_problems(slow, {}), [])
         late = motion.plan_joints(slow, min_duration=3.8495201721421699)
         with mock.patch.object(motion, "plan_joints", lambda joints, **pace: late):
-            self.assertEqual(checker.group_problems(slow, {"min_duration": 1.0}), ["lasts 3.84952017214217, and less is possible"])
+            self.assertEqual(checker.group_problems(slow, {"min_duration": 1.0}), [])
             self.assertEqual(checker.group_problems(slow, {}), [])
         # A joint that has nothing to do still sends its group to the exact solvers if one of its limits is zero.
         pair = [Joint((0, 0, 0), (0, 0, 0), 0, 1), Joint((0, 1, 0), (1, 1, 0), 1, 1)]
         late = motion.plan_joints([pair[1]] * 2, min_duration=1 + 2**-39)
         with mock.patch.object(motion, "plan_joints", lambda joints: late):
             self.assertIn(f"lasts {1 + 2**-39}, and less is possible", checker.group_problems(pair, {}))
-        # As soon as possible, the tolerance of the planner in floating point and no more: 1.5e-11 s here.
+        # The tolerance of the planner in floating point and no more: 1.5e-11 s here.
         late = motion.plan_joints(slow, min_duration=3.849520172158)
-        with mock.patch.object(motion, "plan_joints", lambda joints: late):
-            self.assertEqual(checker.group_problems(slow, {}), ["lasts 3.849520172158, and less is possible"])
+        with mock.patch.object(motion, "plan_joints", lambda joints, **pace: late):
+            for pace in ({}, {"min_duration": 1.0}):
+                self.assertEqual(checker.group_problems(slow, pace), ["lasts 3.849520172158, and less is possible"])
 
 
 class Groups(unittest.TestCase):

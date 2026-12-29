@@ -1,5 +1,5 @@
 == depends on
-durations fast fixed_duration_general fixed_duration_state motion moving_axes_general position_jerk_general ramps shared_motion unlimited velocity_state
+durations fast fixed_duration_general fixed_duration_state motion moving_axes_general pairs position_jerk_general ramps shared_motion unlimited velocity_state
 
 == rattle/group_motion/BUILD.bazel
 load("@rattle//bazel:rules.bzl", "rattle_library")
@@ -13,6 +13,7 @@ deps = [
 "//fixed_duration_state",
 "//motion",
 "//moving_axes_general",
+"//pairs",
 "//position_jerk_general",
 "//ramps",
 "//shared_motion",
@@ -171,10 +172,12 @@ use fast::group_all;
 use fast::group_check::{ Move, NO_ROW };
 use fast::level::Row as Lengths;
 use fast::one_check::{ Limits, State };
+use fast::pace::Pace as Beat;
 use fast::plain::{ Joint as Asked, MOST };
 use fast::plain_group;
 use fast::plain_joint::Turn;
 use fast::raise_all::widen;
+use fast::waiting::NONE;
 use fast::why;
 use fixed_duration_general::rows::Row;
 use fixed_duration_state::solve as plain;
@@ -183,15 +186,16 @@ use motion::checked::{ about, brief, faint, fits, given, grazes, most, over, pla
 use motion::input::{ Error, Input, Limits as Given };
 use motion::sides::sided;
 use moving_axes_general::solve as jerky;
+use pairs::exact::Pair;
 use shared_motion::build::{ blend, position_plain };
 use shared_motion::sample::{ Shared, formed };
 use crate::ask::placed;
-use crate::group::{ Fault, Pace, Plan, questions };
+use crate::group::{ Fault, Pace, Plan, proper, questions };
 use crate::steady::inert;
-#[total] pub fn quick(inputs: &[Input], pace: Pace) -> bool
+#[total] pub fn quick(inputs: &[Input]) -> bool
   ensures { result ≡ true → (0 < length inputs.now)
   × (length inputs.now ≤ 16) }
-#[derive(Copy, Clone, Drop)] struct Found { turns: [Turn; MOST], moves: [Move; MOST], }
+#[derive(Copy, Clone, Drop)] struct Found { cycles: f64, turns: [Turn; MOST], moves: [Move; MOST], }
 #[total] pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
   where l >= 1, logic l
   requires { (0 < length inputs.now)

@@ -1237,7 +1237,9 @@ class Wrapper(unittest.TestCase):
         joints = [motion.Joint((1.946, 0, 0), (668.258, 0, 0), 4.28, 79501, 15788), motion.Joint((0, 0, 0), (1, 0, 0), 1, 1, 1)]
         for pace in ({}, {"min_duration": 200}):
             moved = motion.plan_joints(joints, **pace)[0]
-            self.assertAlmostEqual(moved.first_time_at(668.258), moved.duration)
+            # The end may miss by 2^-43 of the speed limit and the duration, and the last phase, with the jerk 15788, passes the target by no more.
+            late = (6 * 4.28 * moved.duration / 2 ** 43 / 15788) ** (1 / 3)
+            self.assertLessEqual(moved.duration - moved.first_time_at(668.258), late)
 
     def test_phases(self):
         # Thrown up at 1 and pulled back to -1.

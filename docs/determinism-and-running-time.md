@@ -399,6 +399,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/quick.rt` | `solved` | loop | 2 | `again`, and the joints left | at most 2, each with up to `n` | one plan of the group, in floats |
 | group_motion | `src/quick.rt` | `written` | loop | 1 | the joints left | `n` | one motion written |
 | group_motion | `src/quick.rt` | `lasting` | loop | 1 | the joints left | `n` | two divisions, in floats |
+| group_motion | `src/quick.rt` | `when` | loop | 2 | the joints left | `n` in one of them | three divisions, in floats |
 | group_motion | `src/quick.rt` | `plan` | loop | 4 | the joints left, and `left` | at most 3 rounds of `2 n`, after one of `n` | one plan of the group, in floats; a second one where the largest limit stands in for a missing one |
 | group_motion | `src/quick.rt` | `unit_of` | loop | 1 | the joints left | `n`, or up to the first joint that is not tiny | a few operations on floats |
 | group_motion | `src/raise.rt` | `too_late` | recursion | 1 | `remaining`: `16 n`; the binary64 numbers up to 7000 s if limits differ by direction in position control with a jerk limit | `16 n + 1` rounds, or up to the first time that is too late to count | one exact compare, one common time asked of up to `n` joints, and with a control cycle one `next` |

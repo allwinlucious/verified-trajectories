@@ -189,7 +189,22 @@ def beside_ramp(rng, least, most):
     return ([] if far <= row else [f"{v0, vf, d, a} ends {float(far/row)} times the row off the target"]), rate != Fraction(a)
 
 
-def faint_group(rng):
+def off_pace(joints, plans, pace):
+    """What is wrong with the duration of a group under this pace, exactly. A joint at rest at its target is not part of the group."""
+    times = {plan.duration for joint, plan in zip(joints, plans) if joint.current != joint.target or any(joint.current[1:])}
+    if len(times) != 1:
+        return [f"{pace}: lasts {times}, {joints}"] if times else []
+    lasts, least = Fraction(times.pop()), Fraction(pace.get("min_duration", 0))
+    if lasts < least or lasts > 7000:
+        return [f"{pace}: lasts {float(lasts)!r}, {joints}"]
+    if "cycle" in pace:
+        end = plans.cycles * Fraction(pace["cycle"])
+        if end < least or not (end <= lasts and (lasts == 0 or Fraction(math.nextafter(float(lasts), 0.0)) < end)):
+            return [f"{pace}: {plans.cycles} cycles in {float(lasts)!r}"]
+    return []
+
+
+def faint_group(rng, pace):
     """None if no motion was found. Else what is wrong with a group under a jerk limit whose accelerations are far below 1e-60, or whose whole motion is that small: it begins and ends
     with those that were asked for, and can be sampled all along."""
     small = lambda least, most: rng.choice((-1, 0, 1))*10**rng.uniform(least, most)
@@ -198,12 +213,12 @@ def faint_group(rng):
     joints = [motion.Joint((0, 0, small(-307.9, -290)), (0, 0, small(-307.9, -290)), 1, 1, 10**rng.uniform(0, 8.9)) if whole else
               motion.Joint((0, v, small(-300, -61)), (0 if there else rng.uniform(1, 2), v, small(-300, -61)), 2, 1, 10**rng.uniform(0, 2)) for _ in range(rng.randint(1, 3))]
     try:
-        plans = motion.plan_joints(joints)
+        plans = motion.plan_joints(joints, **pace)
     except motion.TrajectoryDuration:
         return None
     except motion.Error as error:
         return [f"{joints}: {type(error).__name__}"]
-    wrong = []
+    wrong = off_pace(joints, plans, pace)
     for joint, plan in zip(joints, plans):
         lasts = answer(lambda: plan.duration)
         if isinstance(lasts, str):
@@ -303,10 +318,36 @@ def check():
             expect("a plan next to a jump", wrong)
         expect(f"plans next to a jump from {least} to {most}", [] if raised > 100 else [f"only {raised} are under raised limits"])
 
-    groups = [faint_group(rng) for _ in range(1500)]
+    groups = [faint_group(rng, {}) for _ in range(1500)]
     for wrong in groups:
         expect("faint accelerations", wrong or [])
     expect("faint accelerations", [] if groups.count(None) <= 15 else [f"{groups.count(None)} of 1500 groups have no answer"])
+    # The same at a pace, which holds exactly. Also with a joint that is at its target, and where the least duration is as small as the motions.
+    paced = []
+    for _ in range(1500):
+        least = rng.choice((0, 10**rng.uniform(-300, -1), rng.uniform(1, 6)))
+        cycle = rng.choice((1e-6, 1e-3, 0.01, 10**rng.uniform(-6, 1)))
+        paced.append(faint_group(rng, {"min_duration": max(least, 5e-324)} if rng.random() < 0.4 else {"min_duration": max(least, 5e-324), "cycle": cycle}))
+    for wrong in paced:
+        expect("faint accelerations at a pace", wrong or [])
+    expect("faint accelerations at a pace", [] if paced.count(None) <= 15 else [f"{paced.count(None)} of 1500 groups have no answer"])
+    # However small a move is, it takes a cycle. A least duration of 7000 s and one of a float less are possible.
+    for size, cycles in ((0.0, 0), (5e-324, 1), (2.0**-1000, 1), (2.0**-210, 1), (2.0**-70, 1), (1e-9, 4)):
+        for jerk in (1.0, math.inf):
+            for least in (None, 5e-324, 0.0025):
+                pace = {"cycle": 0.001} | ({} if least is None else {"min_duration": least})
+                joints = [motion.Joint((0, 0, 0), (size, 0, 0), 1, 1, jerk)]*2
+                plans = answer(lambda: motion.plan_joints(joints, **pace))
+                count = None if size == 0 else max(3 if least == 0.0025 else 1, 1 if jerk == math.inf else cycles)
+                expect(f"a move of {size} with a jerk limit of {jerk} at the pace {pace}",
+                       [f"{plans}"] if isinstance(plans, str) else [f"{plans.cycles} cycles, not {count}"] if plans.cycles != count else off_pace(joints, plans, pace))
+    for least in (6999.0, math.nextafter(7000, 0), 7000.0):
+        for jerk in (1.0, math.inf):
+            for cycle in ({}, {"cycle": 0.5}, {"cycle": 1000.0}):
+                pace = {"min_duration": least} | cycle
+                joints = [motion.Joint((0, 0, 0), (d, 0, 0), 1, 1, jerk) for d in (1, 2)]
+                plans = answer(lambda: motion.plan_joints(joints, **pace))
+                expect(f"the pace {pace} with a jerk limit of {jerk}", [plans] if isinstance(plans, str) else off_pace(joints, plans, pace))
     # What was left out takes no longer than it has to beside an ordinary acceleration.
     for b, f in ((1e-65, 3.0), (-1e-65, 3.0), (0.0, 3.0)):
         plan = answer(lambda: motion.plan_joints([motion.Joint((0, 0, b), (0.5, 1.5, f), 4, 3, 3)]*2)[0])
