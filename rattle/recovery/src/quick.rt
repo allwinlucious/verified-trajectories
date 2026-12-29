@@ -38,6 +38,26 @@ fn placed(x: &Close, y: &Close, q: &Close, root: bool, guess: u64) -> Option<u64
     Some(guess)
 }
 
+// `falls` for limits and a state that are doubles, where their first few sums tell. The first two comparisons are exact.
+#[total]
+#[inline(always)]
+fn plainly_falls(v: f64, a: f64, hi: f64, n: f64, p: f64, j: f64) -> Option<bool> {
+    if a > p {
+        return Some(true);
+    }
+    if a < n {
+        return Some(false);
+    }
+    if a < 0.0 {
+        return Some(v > hi);
+    }
+    let (fast, square) = (2.0 * j * (v - hi), a * a);
+    // More than these four roundings lose, also where a product is too small for a double.
+    let lost = 0.000000000001 * (fast.abs() + square) + 1e-300;
+    let w = fast + square;
+    if w > lost { Some(true) } else if w < -lost { Some(false) } else { None }
+}
+
 // `falls`, where pairs tell.
 #[total]
 #[inline(always)]
@@ -128,14 +148,26 @@ pub fn quick(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j
     let n = word(a_min);
     let p = word(a_max);
     let jerk = word(j);
-    let room = times(&plus(&jerk, &jerk), &sub(&hi, &lo));
-    if !at_most(&times(&p, &p), &room)? {
-        return Some(Err(Error::VelocityRange));
+    let (w0, b0, low, high, least, most, rate) = (
+        f64::from_bits(v0), f64::from_bits(a0), f64::from_bits(v_min), f64::from_bits(v_max), f64::from_bits(a_min), f64::from_bits(a_max),
+        f64::from_bits(j),
+    );
+    // Far more than the products lose.
+    let space = 0.999999999999 * (2.0 * rate * (high - low));
+    if !(most * most < space && least * least < space) {
+        let room = times(&plus(&jerk, &jerk), &sub(&hi, &lo));
+        if !at_most(&times(&p, &p), &room)? {
+            return Some(Err(Error::VelocityRange));
+        }
+        if !at_most(&times(&n, &n), &room)? {
+            return Some(Err(Error::VelocityRange));
+        }
     }
-    if !at_most(&times(&n, &n), &room)? {
-        return Some(Err(Error::VelocityRange));
-    }
-    if soon_falls(&v, &a, &hi, &n, &p, &jerk)? {
+    let falls = match plainly_falls(w0, b0, high, least, most, rate) {
+        Some(is) => is,
+        None => soon_falls(&v, &a, &hi, &n, &p, &jerk)?,
+    };
+    if falls {
         return match soon(&v, &a, &lo, &hi, &n, &p, &jerk)? {
             Some(q) => Some(Ok((q.0, q.1, false))),
             None => Some(Err(Error::TrajectoryDuration)),
@@ -147,7 +179,11 @@ pub fn quick(v0: u64, a0: u64, v_min: u64, v_max: u64, a_min: u64, a_max: u64, j
     let mhi = minus(&lo);
     let mn = minus(&p);
     let mp = minus(&n);
-    if soon_falls(&mv, &ma, &mhi, &mn, &mp, &jerk)? {
+    let rises = match plainly_falls(-w0, -b0, -low, -most, -least, rate) {
+        Some(is) => is,
+        None => soon_falls(&mv, &ma, &mhi, &mn, &mp, &jerk)?,
+    };
+    if rises {
         return match soon(&mv, &ma, &mlo, &mhi, &mn, &mp, &jerk)? {
             Some(q) => Some(Ok((q.0, q.1, true))),
             None => Some(Err(Error::TrajectoryDuration)),
