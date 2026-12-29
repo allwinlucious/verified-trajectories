@@ -12,8 +12,14 @@ from Prim.Native.Nat use ◌-◌, ◌^◌
 from RattleGenerated.Prelude use Bool, Ok, cond, eqb, false, true, ℕ, ◌≡◌, ◌≢◌
 from Rattle.attack_group_motion.specs.Quick use stands, stretched
 from Rattle.attack_outside_joints.crate.needs use
-    cycles-hurried-returns-then-ended-clause-refused-goal, cycles-regular-returns-goal, cycles-hurried-returns-clause-refused-goal, cycles-kept-returns-clause-refused-goal, cycles-unmoved-returns-clause-refused-goal
-from Rattle.attack_outside_joints.specs.Cycles use lone
+    cycles-hurried-returns-then-ended-clause-refused-goal, cycles-regular-returns-goal, cycles-hurried-returns-clause-refused-goal, cycles-kept-returns-clause-refused-goal, cycles-unmoved-returns-clause-refused-goal,
+    cycles-unturned-returns-clause-refused-goal, cycles-unled-returns-clause-refused-goal,
+    cycles-floats-reading-requires-goal, cycles-floats-moment-requires-goal, cycles-floats-turn-requires-goal
+use native.Rat
+from Rattle.motion.specs.Quick use Timed
+from Rattle.pairs.specs use Normal, Pair, Upto, exact
+from RattleFloats.Proofs.FloatOps use val-zero
+from Rattle.attack_outside_joints.specs.Cycles use held, lone
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_modes.specs.Clock use Regular, instant, on, snapped
 from Rattle.joint_modes.specs.Lemmas.Instants use regular
@@ -22,6 +28,7 @@ from Rattle.motion.specs use moment, tick, value
 from Rattle.motion.specs.Lemmas.Facts use leb_yes
 from Rattle.motion.types use input-State
 from Rattle.outside_joints.specs.Clock use Instant, Reads, Seen
+use Rattle.outside.specs as O
 from Rattle.shared_motion.specs use Rows-fill
 from reals.Rational.Rat use ℚ, computes, leb, nat, neg, 𝟘, ◌+◌ as ◌⊞◌, ◌*◌, ◌-◌ as ◌⊟◌, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 from std.Bool use false≢true
@@ -81,6 +88,42 @@ cycles-kept-returns-clause-refused k out is m-is counts fresh near reads =
     apart false false b c δ out (subst (λ m. Reads false m b δ out) m-is (k.command.ensures.value out is)) (subst (λ m. Reads false m c δ out) m-is reads)
       (λ back. lin (back & before) (reify atom) unfold follows in tt) (lin at (reify atom) unfold follows in tt)
 
+-- After 3 cycles and half a second it has not ended, and after 3 s it has.
+half : tick (2 ^ 71) ≺ 1 // 1
+unfolding computes
+half back = false≢true (leb_yes (1 // 1) (tick (2 ^ 71)) back)
+
+pub cycles-unturned-returns-clause-refused {𝓁} : cycles-unturned-returns-clause-refused-goal {𝓁}
+cycles-unturned-returns-clause-refused k out is m-is counts since near reads =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let b : clock-Clock = record { count = c.count; passed = 0 } in
+    let past = time b δ 3 unit counts refl near in
+    let at : on c δ ≡ tick (2 ^ 71) = ap (λ p. cond (eqb p 0) (moment c.count (to_bits δ)) (tick p)) since in
+    apart false false c b δ out (subst (λ m. Reads false m c δ out) m-is reads) (subst (λ m. Reads false m b δ out) m-is (k.command.ensures.value out is))
+      (subst (λ t. t ≺ 1 // 1) (sym at) half) (lin past (reify atom) unfold follows in tt)
+
+-- After 1 s the hold is over and the main part, which lasts 1 s, begins.
+led-some : ◌≢◌ {A = ℕ} 2 0
+led-some = omega
+
+pub cycles-unled-returns-clause-refused {𝓁} : cycles-unled-returns-clause-refused-goal {𝓁}
+cycles-unled-returns-clause-refused k (state, true, turn) is m-is counts fresh near reads =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let told = subst (λ m. Reads false m c δ (state, true, turn)) m-is reads in
+    let ended = (told.1 (on c δ) (inr (led-some, refl))).2 refl in
+    let at = time c δ 1 unit counts fresh near in
+    lin (ended & at) (reify atom) unfold follows in tt
+cycles-unled-returns-clause-refused k (state, false, turn) is m-is counts fresh near reads =
+    let c = k.args.clock.now in
+    let δ = k.args.cycle in
+    let early = subst (λ x. Reads false (record { main = x; lead = O.none }) c δ (state, false, turn)) (ap (λ m. m.main) m-is) (subst (λ l. Reads false (record { main = k.args.m.now.main; lead = l }) c δ (state, false, turn)) k.none.ensures.value
+          (k.command.ensures.value (state, false, turn) is)) in
+    let under = (early.1 _ (inl (refl, refl))).3 refl in
+    let at = time c δ 1 unit counts fresh near in
+    under (lin at (reify atom) unfold follows in tt)
+
 -- The level 2 is not reached in 1 s.
 too_long : ¬ Rows-fill 1 stretched
 unfolding leb ◌*◌ ◌//◌ ◌⊞◌ ◌⊟◌ neg
@@ -97,6 +140,28 @@ cycles-hurried-returns-then-ended-clause-refused k out is m-is reads =
 pub cycles-hurried-returns-clause-refused {𝓁} : cycles-hurried-returns-clause-refused-goal {𝓁}
 cycles-hurried-returns-clause-refused k out is m-is reads =
     unread k.args.clock.now k.args.cycle out (subst (λ m. Reads false m k.args.clock.now k.args.cycle out) m-is reads)
+
+-- ---- What the tests ask of pairs of floats
+
+on-time : (past : Pair) (t : Float) (b : Bool) → Normal past → (b ≡ true → exact past ≺ val (F.of_bits binary64 0)) × (exact past ≺ val (F.of_bits binary64 0) → b ≡ true)
+    → b ≡ false → exact past ≼ val t → Upto 1000 t → Timed 1000 past t
+on-time past t b normal told off most up =
+    (normal, subst (λ z. z ≼ exact past) (val-zero _ _) (native.Rat.stable _ _ (λ more. false≢true (sym off ∙ told.1 more))), most, up)
+
+pub cycles-floats-reading-requires {𝓁} : cycles-floats-reading-requires-goal {𝓁}
+cycles-floats-reading-requires k =
+    let ((normal, _), most, up, _) = k.passed.ensures.value _ k.in-Some.is in
+    on-time _ _ _ normal k.below.ensures.exact k.if-below.is most up
+
+pub cycles-floats-moment-requires {𝓁} : cycles-floats-moment-requires-goal {𝓁}
+cycles-floats-moment-requires k =
+    let ((normal, _), most, up, _) = k.passed.ensures.value _ k.in-Some.is in
+    on-time _ _ _ normal k.below.ensures.exact k.if-below.is most up
+
+pub cycles-floats-turn-requires {𝓁} : cycles-floats-turn-requires-goal {𝓁}
+cycles-floats-turn-requires k =
+    let ((normal, _), most, up, _) = k.passed.ensures.value _ k.in-Some.is in
+    on-time _ _ _ normal k.below.ensures.exact k.if-below.is most up
 
 -- ---- The cycle times that the tests take
 

@@ -4,19 +4,22 @@
 
 use attack_group_motion::quick::{stands, stretched};
 use group_motion::group::Pace;
-use joint_modes::clock::Clock;
+use joint_modes::clock::{Clock, START, later, turned};
 use joint_modes::joints::{Joint, Mode};
 use joint_modes::motion::Motion as Main;
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::sample::Trajectory;
-use outside::parts::none;
+use motion::cycles;
+use outside::parts::{Lead, formed, none, passed};
+use pairs::pair::below;
+use shared_motion::quick as shared;
 use outside_joints::clock::{command, ended, jerk, sample};
 use outside_joints::motion::Motion;
 use outside_joints::timing::{plan_joints_each, plan_timed};
 use shared_motion::sample::Shared;
 
 ghost { from Rattle.attack_group_motion.specs.Quick use stands as still, stretched as long };
-ghost { from Rattle.attack_outside_joints.specs.Cycles use Third, Second, lone };
+ghost { from Rattle.attack_outside_joints.specs.Cycles use Third, Second, held as waited, lone };
 ghost { from Rattle.joint_modes.specs.Clock use Regular };
 ghost { from Rattle.outside_joints.specs.Clock use Reads };
 
@@ -55,6 +58,32 @@ pub fn kept(m: &Motion, clock: &Clock, cycle: f64) -> Told
     }
     let count = if clock.count == 0 { 0 } else { clock.count - 1 };
     command(m, &Clock { count, passed: clock.passed }, cycle, false).0
+}
+
+/// Takes the number of cycles times the new cycle time for the time since the motion began, though the cycle time has changed.
+#[total]
+pub fn unturned(m: &Motion, clock: &Clock, cycle: f64) -> Told
+    ensures refused {
+        (out : _) → result ≡ Ok out → m.now ≡ lone still → clock.now.count ≡ 3 → clock.now.passed ≡ 2 ^ 71 → Second cycle → ¬ (Reads false m.now clock.now cycle out)
+    }
+{
+    if !regular(cycle) {
+        return Err(Error::InvalidInput);
+    }
+    command(m, &Clock { count: clock.count, passed: 0 }, cycle, false).0
+}
+
+/// Reads the main part from the start of the way back on.
+#[total]
+pub fn unled(m: &Motion, clock: &Clock, cycle: f64) -> Told
+    ensures refused {
+        (out : _) → result ≡ Ok out → m.now ≡ waited still → clock.now.count ≡ 1 → clock.now.passed ≡ 0 → Second cycle → ¬ (Reads false m.now clock.now cycle out)
+    }
+{
+    if !regular(cycle) {
+        return Err(Error::InvalidInput);
+    }
+    command(&Motion { main: m.main, lead: none() }, clock, cycle, false).0
 }
 
 /// Gives the target from the end on, and does not look at the row of the motion.
@@ -115,14 +144,16 @@ fn same(x: &Told, y: &Told) -> bool {
     }
 }
 
-// How many of the cycles after `from`, up to `to`, need more than floats. 100000 if one has another answer than without them, or if a
-// cycle without them counts as one that needs no more.
-fn misses(m: &Motion, from: u64, to: u64, cycle: f64, whole: bool) -> u32 {
+// How many of the `n` cycles after `from` need more than floats. 100000 if one has another answer than without them, or if a cycle
+// without them counts as one that needs no more.
+fn misses(m: &Motion, from: Clock, n: u32, cycle: f64, whole: bool) -> u32 {
     let mut count = 0;
-    let mut n = from;
-    while n < to {
-        n += 1;
-        let clock = Clock { count: n, passed: 0 };
+    let mut clock = from;
+    for _ in 0..n {
+        clock = match following(&clock, cycle) {
+            Some(next) => next,
+            None => return 100000,
+        };
         let found = told(m, &clock, cycle, whole);
         let slow = asleep(m, &clock, cycle, whole);
         if !same(&found.0, &slow.0) || quick(&slow) {
@@ -135,10 +166,64 @@ fn misses(m: &Motion, from: u64, to: u64, cycle: f64, whole: bool) -> u32 {
     count
 }
 
+// One cycle later.
+fn following(clock: &Clock, cycle: f64) -> Option<Clock> {
+    if regular(cycle) && clock.count < 1000000 { later(clock, cycle) } else { None }
+}
+
 // The last 1000 cycles on the way and the first 1000 after the end.
 fn few(m: &Motion, end: f64, cycle: f64, whole: bool) -> bool {
     let last = (end / cycle) as u64;
-    last >= 1000 && misses(m, last - 1000, last, cycle, whole) <= 5 && misses(m, last, last + 1000, cycle, whole) <= 5
+    last >= 1000 && misses(m, Clock { count: last - 1000, passed: 0 }, 1000, cycle, whole) <= 5
+        && misses(m, Clock { count: last, passed: 0 }, 1000, cycle, whole) <= 5
+}
+
+// Whether the floats alone tell the state and the jerk at the time t, as `sample` and `jerk` ask them.
+#[total]
+fn floats(m: &Motion, t: f64) -> bool {
+    if !formed(&m.lead) {
+        return false;
+    }
+    let past = match passed(&m.lead, t) {
+        Some(past) => past,
+        None => return false,
+    };
+    if below(past, 0.0) {
+        return true;
+    }
+    match &m.main {
+        Main::Own(x) => cycles::reading(x, past, t).is_some(),
+        Main::Shared(x) => shared::moment(x, past, t).is_some() && shared::turn(x, past, t).is_some(),
+    }
+}
+
+// How many of 2000 times up to a third past the end they do not tell.
+fn untold(m: &Motion, end: f64) -> u32 {
+    let mut count = 0;
+    let mut t = 0.0;
+    for _ in 0..2000u32 {
+        t += end / 1500.0;
+        if !floats(m, t) {
+            count += 1;
+        }
+    }
+    count
+}
+
+// The same from the start on, and after the cycle time has changed halfway. The motion has a way back.
+fn few_back(m: &Motion, end: f64, cycle: f64, whole: bool) -> bool {
+    if !regular(cycle) {
+        return false;
+    }
+    let last = (end / cycle) as u32;
+    let half = Clock { count: (last / 2) as u64, passed: 0 };
+    let changed = match turned(&half, cycle) {
+        Some(clock) => clock,
+        None => return false,
+    };
+    m.lead.kind != 0 && last >= 1000 && changed.passed != 0 && untold(m, end) <= 10 && misses(m, START, last, cycle, whole) <= 5
+        && misses(m, Clock { count: last as u64, passed: 0 }, 1000, cycle, whole) <= 5
+        && misses(m, changed, last, cycle * 1.1, whole) <= 5
 }
 
 const NONE: f64 = f64::INFINITY;
@@ -174,6 +259,43 @@ fn one_joint_needs_no_more() {
             assert!(alone(&asked(Control::Position, 0.0, 0.0, j_max), whole));
             assert!(alone(&asked(Control::Position, 1.0, 0.2, j_max), whole));
             assert!(alone(&asked(Control::Velocity, 2.0, 5.3, j_max), whole));
+        }
+    }
+}
+
+// The same from a speed above its limit.
+fn above(k: f64, to: f64, j_max: f64) -> Input {
+    let current = State { p: 0.1 - 0.07 * k, v: 1.3 + 0.05 * k, a: 0.0 };
+    let target = State { p: 2.9 + 0.13 * k, v: to, a: 0.0 };
+    Input { control: Control::Position, current, target, limits: Limits { v_max: 1.1, a_max: 1.3, j_max, v_min: 0.0, a_min: 0.0 } }
+}
+
+#[test]
+fn way_back_needs_no_more() {
+    for j_max in [NONE, 7.0] {
+        for whole in [false, true] {
+            let pace = if whole { Pace::Cycles((CYCLE, 4.0)) } else { Pace::Fastest };
+            for to in [0.0, 0.2] {
+                match plan_timed(&above(1.0, to, j_max), pace) {
+                    Ok(m) => assert!(few_back(&m, end(&m), CYCLE, whole)),
+                    Err(_) => assert!(false),
+                }
+                let mut joints = Vec::new();
+                let mut k = 0.0;
+                for _ in 0..7u32 {
+                    joints.push(Joint { mode: Mode::Time, input: above(k, to, j_max) });
+                    k += 1.0;
+                }
+                match plan_joints_each(&joints, pace) {
+                    Ok(motions) => {
+                        assert!(motions.len() == 7);
+                        for m in &motions {
+                            assert!(few_back(m, end(m), CYCLE, whole));
+                        }
+                    }
+                    Err(_) => assert!(false),
+                }
+            }
         }
     }
 }
@@ -296,4 +418,20 @@ fn gives_the_wrong_answers() {
         assert!(told(&bad, &clock, 0.25, false).0.is_err());
         assert!(told(&bad, &clock, 1.0, false).0.is_err());
     }
+}
+
+#[test]
+fn gives_the_wrong_times() {
+    let m = lone(stands(1));
+    let half = Clock { count: 3, passed: 1 << 71 };
+    assert!(is(&unturned(&m, &half, 1.0), 0.0, true));
+    let right = told(&m, &half, 1.0, false);
+    assert!(quick(&right) && is(&right.0, 0.0, false));
+    let back = Motion {
+        main: Main::Shared(stands(1)),
+        lead: Lead { kind: 2, down: 0, p0: 4602678819172646912, v0: 13830554455654793216, a0: 0, rate: 4607182418800017408, d1: 0, d2: 4607182418800017408 },
+    };
+    let one = Clock { count: 1, passed: 0 };
+    assert!(is(&unled(&back, &one, 1.0), 0.0, true));
+    assert!(is(&told(&back, &one, 1.0, false).0, 0.0, false));
 }
