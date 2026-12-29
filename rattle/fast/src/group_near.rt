@@ -478,8 +478,6 @@ fn closed<level l>(s: &Sums, from: f64, to: f64) -> bool
             && (beyond(s, false, speed, pace, from, to) || beyond(s, true, speed, pace, from, to) || unlisted(s, speed, pace, from, to))
 }
 
-/// Where a piece begins, as a part of the time at which it ends: in a short one the errors are little more than those of each of its times.
-const PIECES: [f64; 6] = [0.0, 0.5, 0.8, 0.94, 0.98, 0.995];
 /// A little more than the three quarters that count.
 const SHARE: f64 = 0.751;
 const ROUNDS: u32 = 64;
@@ -493,8 +491,10 @@ pub fn shut<level l>(s: &Sums, from: f64, to: f64) -> bool
     back(s, from, to) <= from
 }
 
-/// How the piece past the moments at which the speed fits is cut, as a part of what is left of it: the errors matter most next to them.
-const PARTS: [f64; 4] = [0.0, 0.1, 0.5, 0.9];
+/// How the piece between two moments next to which the speed fits is cut, as parts of it from below and from above: the errors matter most next
+/// to these moments.
+const PARTS: [f64; 5] = [0.0, 0.1, 0.5, 0.8, 0.95];
+const ENDS: [f64; 3] = [1e-2, 1e-4, 1e-7];
 
 /// The time from which on until `to` the joint surely has no such motion, at least `from`: more than `to` if it may have one there. It goes
 /// back from `to` piece by piece.
@@ -507,9 +507,10 @@ pub fn back<level l>(s: &Sums, from: f64, to: f64) -> f64
     let first = if first < 2.0194839173657902e-28 { 0.0 } else { first };
     // The change of the acceleration alone takes as long.
     let ramp = by(size(minus(s.a0, s.af)), 0.9999999999999991);
-    let [past, before] = fitting(s);
+    let edges = fitting(s);
     let none = 2.0 * to + 1.0;
     let mut sure = none;
+    let mut at_edge = false;
     let mut round = 0;
     while round < ROUNDS {
         if last < ramp {
@@ -518,22 +519,26 @@ pub fn back<level l>(s: &Sums, from: f64, to: f64) -> f64
         if last < 2.0194839173657902e-28 || arrives(s, last) {
             return sure;
         }
+        // The next edge below it, or 0, and whether the piece between is one in which the speed fits.
+        let (mut edge, mut inside) = (0.0, false);
+        for i in 0..4 {
+            let x = edges[i];
+            if (x < last * 0.99999999999999) & (x > edge) {
+                (edge, inside) = (x, (i == 0) | (i == 2));
+            }
+        }
+        let long = last - edge;
         let mut start = last;
-        for i in 0..9 {
-            let to = if i == 0 {
-                0.0
-            } else if last > past {
-                if i < 5 { past + PARTS[i - 1] * (last - past) } else { by(PIECES[i - 3], last) }
-            } else if last > before {
-                if i == 1 { before } else { last }
-            } else if i < 6 {
-                by(PIECES[i], last)
-            } else {
-                last
-            };
+        // All that is left at once, if nothing is known yet. In such a piece no shorter one helps, and only just before it the shortest do.
+        let least = if (round == 0) | (edge == 0.0) { 0 } else { 1 };
+        let most = if inside & at_edge { 2 } else if at_edge { 9 } else { 6 };
+        at_edge = false;
+        for i in least..most {
+            let to = if i == 0 { 0.0 } else if i < 6 { edge + PARTS[i - 1] * long } else { last - ENDS[i - 6] * long };
             let from = max(first, to);
             if (from < last) && !arrives(s, from) && closed(s, from, last) {
                 start = from;
+                at_edge = (i == 1) & (edge > first);
                 break;
             }
         }
@@ -550,12 +555,12 @@ pub fn back<level l>(s: &Sums, from: f64, to: f64) -> f64
     sure
 }
 
-/// The times just past and just before those at which a motion with one peak may have the speed of the target.
-fn fitting(s: &Sums) -> [f64; 2] {
+/// The times just before and just past those at which the motion with one peak in each direction may have the speed of the target.
+fn fitting(s: &Sums) -> [f64; 4] {
     let at = gained_at(s, 0.0)[0].abs();
     let (speed, _) = rooms(s, at, at, SHARE);
     let [a, b, c, d, ..] = gained_at(s, 1.01 * speed);
-    [1.000000000001 * max(max(a, b), max(c, d)), 0.999999999999 * min(min(a, b), min(c, d))]
+    [0.999999999999 * min(a, b), 1.000000000001 * max(a, b), 0.999999999999 * min(c, d), 1.000000000001 * max(c, d)]
 }
 
 /// Whether doubles already show a motion to the target of this time, well between the two furthest ones: then the joint is not shut there.
@@ -932,6 +937,27 @@ fn corners(f: &mut Firsts, s: &Sums, down: bool, at: &Stretch, row: &Row) {
     }
 }
 
+/// The least time that this gives, or 0.
+pub fn soonest(s: &Sums, down: bool, at: &Stretch, row: &Row) -> f64 {
+    let mut f = EMPTY;
+    corners(&mut f, s, down, at, row);
+    let mut time = 0.0;
+    for x in &f.all[..f.n] {
+        if (time == 0.0) | (x.time < time) {
+            time = x.time;
+        }
+    }
+    time
+}
+
+/// Its motion to the target or to a corner that lands after `time`.
+pub fn along(s: &Sums, down: bool, at: &Stretch, row: &Row, time: f64) -> Option<Move> {
+    let mut f = EMPTY;
+    f.take(s, &view(s, down), *row, None);
+    corners(&mut f, s, down, at, row);
+    own(s, &f, time, spanned(s, time))
+}
+
 /// Whether no motion of the stretch ends at the target or at a corner: from a last peak at or above 0 on the way only grows, if the
 /// speed between the peaks is not below 0, and the first one is past the target by more than the corners are from it.
 fn empty(s: &Sums, e: &Exact, v: &View, at: &Stretch) -> bool {
@@ -1033,6 +1059,17 @@ fn own(s: &Sums, f: &Firsts, time: f64, span: f64) -> Option<Move> {
         }
     }
     None
+}
+
+/// When a motion with one peak has the speed of the target, in either direction, in seconds.
+pub fn fits(s: &Sums) -> [f64; 2] {
+    let [a, _, c, ..] = gained_at(s, 0.0);
+    [a / s.jerk, c / s.jerk]
+}
+
+/// Whether the joint surely has no motion to its target in this time.
+pub fn gone(s: &Sums, time: f64) -> bool {
+    never(s, spanned(s, time))
 }
 
 /// A motion of the joint in this time, without a list of its arrivals.
