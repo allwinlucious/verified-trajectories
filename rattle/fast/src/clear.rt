@@ -1,0 +1,78 @@
+#![dialect(Rust)]
+
+//! Far from every jump: whether no motion that ends next to the target is shorter, by a look at two levels.
+//! Of one time T, a motion that ends faster or slower by y gets at most |y| T further than the furthest one to the target's own speed. So nothing
+//! next to the target is reached as long as that one falls short by more than the errors of the place and of the speed make, both times T. Along
+//! the levels the furthest way falls first and then grows, so it is asked at the first level and at one that takes as long as the time in question.
+
+use crate::level::{Sums, View, peak};
+use crate::group_check::{cruising, holding};
+use crate::one_check::{Stretch, least_cruise, past};
+use crate::twice::{max, min};
+
+/// Whether surely no motion that ends within `speed` of the target's speed and, for each second, within `pace` of its place is over before
+/// `time`. `v` and `at` are what `stretch` says of the request. All times the jerk limit.
+#[inline(always)]
+pub fn clear<level l>(s: &Sums, v: &View, at: &Stretch, time: f64, speed: f64, pace: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Asked time × specs.Misses-by speed × specs.Misses-by pace }
+    ensures clear {
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q v.now at.now
+        → specs.Vacant-before q speed pace time
+    }
+{
+    if (at.why != 0) | (at.ends != 0) | at.shut | ((v.b < 0.0) & (v.f < 0.0)) {
+        return false;
+    }
+    let still = s.mass == 0.0;
+    // The first level, away from the ends of a gap. One that comes after a turn of the way or after a gap is not the first.
+    let d = v.b * v.b - v.e;
+    let gap = if (v.b > 0.0) & (d > 0.0) { d.sqrt() } else { 0.0 };
+    if (v.b > 0.0) & (d.abs() <= 1e-8 * s.mass) | (gap > 0.0) & ((v.f.abs() - gap).abs() <= 1e-6 * gap) | (gap > 0.0) & (v.f > gap) {
+        return false;
+    }
+    let at_gap = (gap > 0.0) & (v.f.abs() < gap);
+    let y = if at_gap { gap } else { -v.f };
+    if !at_gap & (at.from != y) {
+        return false;
+    }
+    let (p, _) = if at_gap { (v.b, 0.0) } else { peak(v, y) };
+    let turn = if at_gap { gap } else { p };
+    let wide = 2.0001 * time * (speed + pace);
+    let small = v.r.abs() + v.e + 1e-14 * s.mass;
+    if (y < 0.0) & !(v.x2 > 5.0 * small * (small.sqrt() + small / v.cap) + 1e-14 * s.size + wide) & !((p * y).mul_add(0.5, y.mul_add(y, v.r)) <= -1e-12 * s.mass) & !(16.0 * v.r > p * p + 1e-12 * s.mass) {
+        return false;
+    }
+    // Before the first level only motions with nearly one peak end at nearly that speed, and none is much shorter. From rest to rest it takes
+    // no time.
+    let square = turn * turn;
+    if !still & !((square > 1e-9 * s.mass) & (speed <= 1e-7 * square)) {
+        return false;
+    }
+    let apart = if still { 0.0 } else { 8.0 * (s.mass + square) * speed / turn };
+    let (x, sure, _) = past(s, v, y, at_gap);
+    if !(sure & (x > 2.0 * (wide + apart))) {
+        return false;
+    }
+    // What `time` is of a row, a hair more.
+    let all = (time + (v.b - v.f)) * 1.000000000000004;
+    let begin = v.cap * all;
+    if cruising(s, v, begin) {
+        // Each second less is a way at the speed limit less.
+        let (end, sure) = least_cruise(s, v);
+        return sure & (2.0 * s.speed.high * (end.high * 0.999999999999999 - all) > wide);
+    }
+    if holding(s, v, begin, wide) {
+        return true;
+    }
+    // A level that takes no less, guessed for what the check of its duration takes off.
+    let aim = all * 1.00000000000001 + 3e-14 * s.mass / min(v.cap, 0.25 * all);
+    let (quarter, less) = (0.25 * aim, v.e / aim);
+    let z = if quarter + less > v.cap { max(v.cap.mul_add(aim, -v.e), 0.0).sqrt() - v.cap } else { quarter - less };
+    if !((z >= y) & (z <= v.cap)) {
+        return false;
+    }
+    let (p, h) = peak(v, z);
+    let (x, sure, _) = past(s, v, z, false);
+    sure & (x > 2.0 * wide) & (2.0 * (p + z) + h - 1e-14 * s.mass / p >= all)
+}

@@ -7,6 +7,7 @@ use pairs::filter::{difference, product, sum};
 use pairs::once::{by, double, fused, minus, more, opposite, plus, size, smaller};
 use pairs::pair::{above, add, below, exactly, multiply, subtract};
 
+use crate::clear::clear;
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::one_answer::{added, alone, closer, exact_product, guess, length, product_of, rest_of, scaled, together, words};
 use crate::one_check::{CRUISE, FIRST, KEEPS, Limits, PAST, Root, State, Stretch, accept, bounded, ends, errors, faults, gap, least, missed, past, sound, stretch, stretch_to, turned};
@@ -449,6 +450,21 @@ pub fn right<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> bool
     ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time row.now }
 {
     faults(s, v, time, row, true) == 0 && unbeaten(s, span(s, v, time))
+}
+
+/// The same for a request of which `at` is the stretch in the reading `seen`: far from every jump one look is enough.
+#[inline(always)]
+pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &View, at: &Stretch) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Within 300 time }
+    ensures right {
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now
+        → specs.Sees q seen.now × specs.Located q seen.now at.now → specs.Good o q v.now row.now
+    }
+    ensures follows { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Follows-any o q v.now time row.now }
+{
+    let long = span(s, v, time);
+    faults(s, v, time, row, true) == 0 && (surely_from(s, seen, at, long) || unbeaten(s, long))
 }
 
 /// Whether these words answer the request, `down` if their first peak is below 0.
@@ -1241,6 +1257,24 @@ pub fn unbeaten<level l>(s: &Sums, time: f64) -> bool
     }
     // Larger errors than counted only make this harder, and next to a tie one size may be in doubt where another is not.
     surely(s, time, room(s, SIZES[0])) || surely(s, time, room(s, SIZES[1])) || surely(s, time, room(s, SIZES[2]))
+}
+
+/// The same by one look at the stretch `at` of the request.
+#[inline(always)]
+pub fn surely_from<level l>(s: &Sums, v: &View, at: &Stretch, time: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now }
+    ensures unbeaten {
+        result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Located q v.now at.now
+        → specs.Unbeaten-by q time
+    }
+{
+    if !((time > 0.0) & (time <= 1e13)) {
+        return false;
+    }
+    let time = reach(s, time);
+    let may = room(s, SIZES[0]);
+    (time > 0.0) && clear(s, v, at, time, may, may)
 }
 
 /// The same for the errors `may` of the speed, and as much of the way for each second.
