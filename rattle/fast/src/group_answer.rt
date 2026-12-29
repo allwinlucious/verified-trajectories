@@ -173,17 +173,21 @@ pub fn need(l: f64, r: f64, x: f64, span: f64) -> f64 {
 
 const LITTLE: f64 = 3.552713678800501e-15; // 2^-48
 
-/// The row, a little shorter where no length is surely left for its cruise or its longer hold.
+/// The row, where no length is surely left for its cruise or its longer hold with a peak that is a little lower and held for that: so its
+/// speed changes only by the square of what the peak loses.
 #[inline(always)]
 pub fn settle(q: &Row, sum: f64, whole: f64, b: f64, f: f64) -> Row {
     let plain = (q.h <= 0.0) & (q.k <= 0.0) & (q.p >= 0.0) & (q.z >= 0.0);
-    let left = if (q.c > 0.0) | plain { sum - (2.0 * (q.p + q.z) + q.h + q.k) } else { sum - (2.0 * (q.p + q.z) + min(q.h, q.k)) };
-    let short = 0.375 * LITTLE * whole - left;
-    if short <= 0.0 {
+    let peaks = 2.0 * (q.p + q.z);
+    let left = if (q.c > 0.0) | plain { sum - (peaks + q.h + q.k) } else { sum - (peaks + min(q.h, q.k)) };
+    let least = 0.375 * LITTLE * whole;
+    if left >= least {
         return *q;
     }
-    let by = 0.5 * short + 0.0625 * LITTLE * whole;
-    if q.p - b >= q.z + f { Row { p: q.p - by, ..*q } } else { Row { z: q.z - by, ..*q } }
+    let first = q.p - b >= q.z + f;
+    let hold = sum - (peaks + if first { q.k } else { q.h });
+    let by = max(0.5 * (least - hold) + 0.0625 * LITTLE * whole, 0.0);
+    if first { Row { p: q.p - by, h: hold + 2.0 * by, c: 0.0, ..*q } } else { Row { z: q.z - by, k: hold + 2.0 * by, c: 0.0, ..*q } }
 }
 
 /// The same for a joint's own fastest motion, in the direction of the view.

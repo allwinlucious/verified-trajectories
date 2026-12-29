@@ -1,16 +1,19 @@
 """The check of the fast planner next to ties follows motions in fractions, and finds an answer that is longer, wrong or missing."""
+import math
 import random
 import sys
 import unittest
+from contextlib import redirect_stdout
 from fractions import Fraction as F
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
 import check_fast_group
-from check_fast import (FIXED, INF, Motion, Ramps, allowed, around, blend, drawn, ends, faulty, follow, judged, may_ask, mix_to, one, reach, repaired,
-                        table, through)
+from check_fast import (FIXED, INF, LAST, LONGEST, PACES, Motion, Ramps, allowed, allowing, around, blend, drawn, ends, faulty, follow, judged, last, last_steep, may_ask,
+                        mix_to, on_pace, one, reach, repaired, spare, table, through, up, whole)
 
 REST = (0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 1.0, 1.0)
 PLAIN = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, INF)
@@ -164,6 +167,64 @@ class FastChecker(unittest.TestCase):
                     if kind == "at the speed limit":
                         self.assertTrue(all(max(abs(x[1]), abs(x[4])) >= x[6] * (1 - 2.0 ** -42) for x in asked))
 
+    def test_the_known_motions_with_a_pace(self):
+        rng = random.Random(5)
+        for jerk, n in ((True, 2), (False, 3), (None, 3), (None, 20)):
+            for pace in PACES:
+                asked, least, cycle, time, _ = allowing(rng, "at a tie", jerk, n, pace)
+                self.assertEqual(len(asked), n)
+                self.assertEqual((least > 0, cycle > 0), (pace != "cycles", pace != "a duration"))
+                self.assertLessEqual(least, time)
+                if cycle:
+                    self.assertEqual(time, up(round(time / F(cycle)) * F(cycle)))
+        self.assertEqual({x[8] < INF for x in asked}, {True, False})
+
+    def test_joints_that_wait_have_motions_of_their_own(self):
+        rng = random.Random(6)
+        for jerk in (True, False, None):
+            asked, _, _, time, waits = allowing(rng, check_fast.LATER, jerk, 4, "a duration")
+            self.assertEqual((len(asked), len(waits), len(set(waits))), (4, 4, 4))
+            self.assertTrue(all(high > 0 and high + low == high and F(high) + F(low) < time for high, low in waits))
+
+    def test_the_first_time_that_a_pace_allows(self):
+        self.assertEqual(whole(1.5, 0.0), (F(3, 2), 0))
+        self.assertEqual(whole(1.5, .5), (F(3, 2), 3))
+        self.assertEqual(whole(math.nextafter(1.5, 2), .5), (F(2), 4))
+        self.assertEqual(whole(0.0, .5), (0, 0))
+
+    def test_an_answer_at_a_time_that_the_pace_does_not_allow_is_wrong(self):
+        # From rest to rest over 1 with an acceleration of 1: 2 s, and every time after that with a lower peak.
+        def answer(time):
+            w = time / 2 - math.sqrt(time * time / 4 - 1)
+            return Ramps(time, w, w, time - 2 * w, w)
+
+        class Group:
+            raised = False
+
+            def __init__(self, time, cycles, code=0):
+                self.time, self.cycles, self.code = time, cycles, code
+
+            def call(self, name, joints, answers, least, cycle, cycles, tries):
+                answers[0] = answers[1] = answer(self.time)
+                cycles._obj.value = self.cycles
+                return self.code
+
+        # 2.5 s: peaks of a half, held for 1.5 s.
+        for time, cycles, least, cycle, known, said in ((2.5, 0, 2.5, 0.0, F(5, 2), "right"), (2.0, 0, 2.5, 0.0, F(5, 2), "wrong"), (2.5, 0, 2.0, 0.0, F(2), "longer"),
+                                                        (2.5, 5, 2.1, .5, F(5, 2), "right"), (2.5, 4, 2.1, .5, F(5, 2), "wrong"), (2.5, 2.5, 2.0, 1.0, F(5, 2), "wrong"),
+                                                        (2.5, 5, 0.0, .5, F(2), "longer"), (2.5, 5, 2.6, .5, F(3), "wrong")):
+            self.assertEqual(on_pace(Group(time, cycles), [PLAIN, PLAIN], least, cycle, known)[0], said, (time, cycles, least, cycle))
+        self.assertEqual(on_pace(Group(2.5, 5, 9), [PLAIN, PLAIN], 0.0, .5, F(5, 2)), ("refused", None))
+
+    def test_a_planner_that_is_done_too_early_or_too_late_misses_the_first_time(self):
+        for late, missed in ((0.0, False), (-1e-6, True), (1e-6, True)):
+            def paced(planner, asked, least, cycle, late=late):
+                time = next(x[2] for x in check_fast.ALLOWED if x[:2] == (least, cycle))
+                return (0, [(None, Ramps(time + late, 0, 0, 0, 0))], 0) if time else (check_fast.TOO_LONG, [], 0)
+
+            with patch("check_fast.paced", paced), redirect_stdout(StringIO()):
+                self.assertEqual(check_fast.allowed_times(None), missed)
+
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):
             with patch.object(sys, "argv", ["", "no library", count]), self.assertRaisesRegex(SystemExit, "REQUESTS"):
@@ -182,6 +243,32 @@ class FastChecker(unittest.TestCase):
                 counts, _ = check_fast.block("1", "never", kind, True, n, 5)
                 self.assertEqual(counts["right"], 0)
                 self.assertEqual(counts["unknown"] + counts["refused"], 5)
+
+    def test_rows_next_to_the_longest_time(self):
+        for given, row, short in LAST:
+            self.assertEqual(spare(given, row) >= 0, short, row)
+            self.assertLessEqual(abs(spare(given, row)), LONGEST * F(given[8]) / 2 ** 53)
+        rng, seen = random.Random(1), {(draw, side): 0 for draw in (last, last_steep) for side in (-1, 0, 1)}
+        for draw in (last, last_steep):
+            for _ in range(300):
+                given, row, short = draw(rng)
+                left = spare(given, row)
+                self.assertEqual(left >= 0, short)
+                self.assertTrue(all(x >= 0 for x in row[2:]) and row[0] >= given[2] and row[1] >= -given[5])
+                self.assertLessEqual(abs(left), LONGEST * F(given[8]) / 2 ** 53)
+                (way, speed, acceleration), *_ = follow(given, drawn(given, row, 1))
+                self.assertEqual(acceleration, F(given[5]))
+                size = max(abs(F(given[4])), F(row[0]) ** 2 / F(given[8]))
+                self.assertLess(abs(speed - F(given[4])), size / 2 ** 44)
+                self.assertLess(abs(way - F(given[3])), size * LONGEST / 2 ** 44)
+                seen[draw, (left > 0) - (left < 0)] += 1
+        self.assertGreater(min(seen.values()), 5, "each side of the longest time, and the time itself")
+
+    def test_a_check_that_is_wrong_next_to_the_longest_time_is_found(self):
+        right = lambda planner, given, row: 0 if spare(given, row) >= 0 else check_fast.LASTS
+        for faults, wrong in ((right, False), (lambda *_: 0, True), (lambda *_: check_fast.LASTS, True)):
+            with patch.object(check_fast, "faults", faults), patch("builtins.print"):
+                self.assertEqual(check_fast.ending(None, 200, 1), wrong)
 
 
 if __name__ == "__main__":

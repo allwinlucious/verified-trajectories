@@ -1,0 +1,319 @@
+-- One joint with a jerk limit: what the test whether a shorter motion ends near the target promises. Units as in One.antt: the jerk limit is 1.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, cond, false, true, ⊤, ◌≡◌
+from Rattle.fast.specs.Clause use Answers, Ask, later, NoLater, Right, smaller, table, Within as Ends-within, words
+from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
+from Rattle.fast.specs.One use back-row, doubled, Follows, Holds, Level-of, Near, part, Side, Side-of, Sound, turned
+from Rattle.fast.types use level-Row, level-Sums, level-View, near-Bow, near-Look, one-Plan, one_check-Limits, one_check-State, plain-Joint
+from Rattle.pairs.specs use exact, Normal, Pair, size, Upto
+from Rattle.position_jerk_general.specs.Contract use real, total
+from Rattle.position_jerk_general.specs.Lemmas.Level use time
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.ramps.specs use size as sized
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use leb, ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Logic use ◌⊎◌
+
+-- ---- Times
+
+-- The time of an answer, times the jerk limit: at most 2⁴⁴, more than 7000 s under any limit.
+abbrev pub Lasted : Float → Type 0
+Lasted t = IsFinite t × (Q.𝟘 ≼ val t) × (val t ≼ (2 ^ 44) // 1)
+
+-- A time that the test is asked about.
+abbrev pub Asked : Float → Type 0
+Asked t = IsFinite t × (part 92 ≼ val t) × (val t ≼ (2 ^ 44) // 1)
+
+-- t stands for T, times the jerk limit.
+abbrev pub Stands-for : Ask → Float → ℝ → Type 0
+Stands-for q t T = abs (real (val t) - real q.j * T) ≤ rat (part 50) * (real q.j * T)
+
+-- A motion that takes no less than r / j is not shorter by more than the tolerance than an answer of the time T that t stands for.
+abbrev pub Reach : Ask → (t r : Float) → Type 1
+Reach q t r =
+    (IsFinite r × (val r ≼ (2 ^ 44) // 1) × ((val r ≡ Q.𝟘) ⊎ (part 92 ≼ val r)))
+    × ((T s : ℝ) → 𝟘 ≤ T → 𝟘 ≤ s → Stands-for q t T → real (val r) ≤ rat ((1 // 1) ⊞ part 50) * (real q.j * s) → T ≤ later s)
+
+-- The time of the pair without what the first and the last ramp are short of in full.
+abbrev pub Time-of : Ask → level-View → Pair → Float → Type 0
+Time-of q v t r =
+    let σ = Side-of q v in
+    let S = exact t ⊟ (σ.b ⊟ σ.f) in
+    IsFinite r × (size (val r ⊟ S) ≼ part 52 ⊠ size S ⊞ part 99 ⊠ (size (exact t) ⊞ size (σ.b ⊟ σ.f)))
+
+abbrev pub Reached : ℚ → ℝ → Type 0
+Reached t T = real t ≤ T
+
+-- T is no less than the acceleration needs from the start's to the target's.
+abbrev pub Ramped : Ask → ℝ → Type 0
+Ramped q T = abs (real q.f - real q.b) ≤ T
+
+-- ---- Errors
+
+-- The size that `speeds` in Clause.antt counts the errors in, times the jerk limit.
+abbrev pub speeds-of : Ask → ℚ
+speeds-of q = smaller (q.v ⊠ q.j) (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f))
+
+abbrev pub Share-of : Float → Type 0
+Share-of x = IsFinite x × ((3 // 4) ⊞ part 11 ≼ val x) × (val x ≼ 13 // 16)
+
+-- What may be missed: a number that is not below 0.
+abbrev pub Misses-by : Float → Type 0
+Misses-by m = IsFinite m × (Q.𝟘 ≼ val m) × (val m ≼ (2 ^ 40) // 1)
+
+-- A little more than three quarters of what an answer may miss of the speed, and of the way for each second.
+abbrev pub Roomy : Ask → Float → Type 0
+Roomy q m = Misses-by m × (((3 // 4) ⊞ part 12) ⊠ (part 43 ⊠ speeds-of q) ≼ val m) × (val m ≼ (27 // 32) ⊠ (part 43 ⊠ speeds-of q))
+
+-- The same of either sign.
+abbrev pub Narrow : Ask → Float → Type 0
+Narrow q m = IsFinite m × ((1 // 2) ⊠ (part 43 ⊠ speeds-of q) ≼ size (val m)) × (size (val m) ≼ (27 // 32) ⊠ (part 43 ⊠ speeds-of q))
+
+abbrev pub Modest : Ask → Float → Type 0
+Modest q m = IsFinite m × (Q.𝟘 ≼ val m) × (val m ≼ (7 // 8) ⊠ (part 43 ⊠ speeds-of q))
+
+-- ---- Another request
+
+-- The same accelerations and the same limits of them.
+abbrev pub Alike : Ask → Ask → Type 0
+Alike q r = (r.b ≡ q.b) × (r.f ≡ q.f) × (r.a ≡ q.a) × (r.j ≡ q.j)
+
+abbrev pub Asks-as : Ask → (u w d2 top : Pair) → Type 0
+Asks-as r u w d2 top =
+    let d = (2 // 1) ⊠ r.d ⊠ (r.j ⊠ r.j) in
+    (r.u ⊠ r.j ≡ exact u) × (r.w ⊠ r.j ≡ exact w) × (r.v ⊠ r.j ≡ exact top)
+    × Near 98 (sized d) d (exact d2) × ((sized r.d ≼ Q.𝟘) ⊎ (part 254 ≼ sized r.d)) × (sized r.d ≼ (2 ^ 201) // 1)
+
+abbrev pub Limits-hold : Ask → Type 0
+Limits-hold q =
+    (part 20 ≼ q.v) × (sized q.u ≼ q.v) × (sized q.w ≼ q.v)
+    × (sized ((2 // 1) ⊠ q.j ⊠ q.u ⊞ q.b ⊠ sized q.b) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+    × (sized ((2 // 1) ⊠ q.j ⊠ q.w ⊟ q.f ⊠ sized q.f) ≼ (2 // 1) ⊠ q.j ⊠ q.v)
+
+-- ---- Corners
+
+-- The speed limit that the ends are counted under: a hair above the given one, so that the target can keep it at each speed of the window.
+abbrev pub wider : Ask → ℚ
+wider q = ((1 // 1) ⊞ part 42) ⊠ q.v
+
+-- The request as someone sees it who moves at the speed k the other way, with the target's speed y higher and the speed limit v.
+abbrev pub seen-from : Ask → (k y v : ℚ) → Ask
+seen-from q k y v = record { d = q.d; u = q.u ⊞ k; b = q.b; w = q.w ⊞ y ⊞ k; f = q.f; v = v; a = q.a; j = q.j }
+
+-- k and y are m, up to 2⁻⁵⁰ of it.
+abbrev pub Beside : Ask → Float → (k y : ℚ) → Type 0
+Beside q m k y =
+    (size (k ⊠ q.j ⊟ val m) ≼ part 50 ⊠ size (val m)) × (size (y ⊠ q.j ⊟ val m) ≼ part 50 ⊠ size (val m))
+
+abbrev pub Over-corner : Ask → Float → Pair → Type 0
+Over-corner q m top = Normal top × (wider q ⊠ q.j ⊞ ((1 // 1) ⊞ part 50) ⊠ size (val m) ≼ exact top)
+
+abbrev pub Cornered : Ask → Float → Pair → level-Sums → Type 0
+Cornered q m top t =
+    (k y v : ℚ) × Beside q m k y × (v ⊠ q.j ≡ exact top) × (wider q ⊞ size k ≼ v)
+    × Sound (seen-from q k y v) × ((o : ℚ) × Holds o (seen-from q k y v) t)
+
+-- No motion to the corner is over before t: it ends with the speed w + y at the place d - k s, s being its time.
+abbrev pub Corner-after : Ask → (k y : ℚ) → ℝ → Type 1
+Corner-after q k y t =
+    (s : ℝ) → Motion (real q.d - real k * s) (real q.u) (real q.b) (real q.w + real y) (real q.f) (real (wider q)) (real q.a) (real q.j) s → t ≤ real q.j * s
+
+abbrev pub Before : Ask → Float → ℚ → Type 1
+Before q m t = (k y : ℚ) × Beside q m k y × (wider q ≼ (2 ^ 30) // 1) × Corner-after q k y (real t)
+
+-- ---- A level
+
+-- The motion of the level y stays below the speed limit.
+abbrev pub Slow-enough : Side → ℚ → Type 0
+Slow-enough σ y = (y ≼ Q.𝟘) ⊎ (σ.r ⊞ y ⊠ y ≼ σ.v)
+
+-- It lasts no less than t.
+abbrev pub Outlasts : Side → (y t : ℚ) → Type 1
+Outlasts σ y t = (p h z k : ℝ) → Level-of σ p h z k → z ≡ real y → k ≡ 𝟘 → real t + real σ.b - real σ.f ≤ time p h z k
+
+-- It falls short of the target.
+abbrev pub Falls-short : Side → (y : ℚ) → Type 1
+Falls-short σ y = (p h z k : ℝ) → Level-of σ p h z k → z ≡ real y → k ≡ 𝟘 → doubled σ p h z k 𝟘 < real σ.x
+
+-- ---- The motions with one peak
+
+-- A request in one direction. The peak p with its hold h gains the speed p (p + h), and `needs` is what the target asks for.
+abbrev pub speed-by : Ask → Bool → ℚ
+speed-by q down = turned down (q.u ⊠ q.j)
+
+abbrev pub to-by : Ask → Bool → ℚ
+to-by q down = turned down (q.w ⊠ q.j)
+
+abbrev pub first-by : Ask → Bool → ℚ
+first-by q down = turned down q.b
+
+abbrev pub last-by : Ask → Bool → ℚ
+last-by q down = turned down q.f
+
+abbrev pub way-by : Ask → Bool → ℚ
+way-by q down = turned down ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j))
+
+abbrev pub needs : Ask → Bool → ℚ
+needs q down = to-by q down ⊟ speed-by q down ⊞ (1 // 2) ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)
+
+abbrev pub Bowed : Ask → Bool → near-Bow → Type 0
+Bowed q down o =
+    (IsFinite o.u × (size (val o.u ⊟ speed-by q down) ≼ part 52 ⊠ size (speed-by q down)))
+    × (IsFinite o.w × (size (val o.w ⊟ to-by q down) ≼ part 52 ⊠ size (to-by q down)))
+    × (IsFinite o.b × (val o.b ≡ first-by q down)) × (IsFinite o.f × (val o.f ≡ last-by q down)) × (IsFinite o.cap × (val o.cap ≡ q.a))
+    × (IsFinite o.gain × (size (val o.gain ⊟ needs q down) ≼ part 50 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f))))
+    × (IsFinite o.way × (size (val o.way ⊟ way-by q down) ≼ part 52 ⊠ size (way-by q down)))
+
+-- With P = 2 p + h, the peak and its hold gain this.
+abbrev pub gain-of : (a P : ℚ) → ℚ
+gain-of a P = cond (leb P ((2 // 1) ⊠ a)) ((1 // 4) ⊠ (P ⊠ P)) (a ⊠ (P ⊟ a))
+
+abbrev pub peak-of : (a P : ℚ) → ℚ
+peak-of a P = cond (leb P ((2 // 1) ⊠ a)) ((1 // 2) ⊠ P) a
+
+-- The motion that lasts t: by how much it is faster than the target, twice how far it is past it, and how fast that grows with t.
+abbrev pub all-of : Ask → Bool → ℚ → ℚ
+all-of q down t = t ⊞ (first-by q down ⊞ last-by q down)
+
+abbrev pub fast-at : Ask → Bool → ℚ → ℚ
+fast-at q down t = gain-of q.a (all-of q down t) ⊟ needs q down
+
+abbrev pub past-at : Ask → Bool → ℚ → ℚ
+past-at q down t =
+    let b = first-by q down in
+    let f = last-by q down in
+    (2 // 1) ⊠ speed-by q down ⊠ t ⊞ gain-of q.a (all-of q down t) ⊠ (t ⊞ b ⊟ f) ⊟ b ⊠ b ⊠ t ⊟ (1 // 3) ⊠ (b ⊠ b ⊠ b ⊟ f ⊠ f ⊠ f) ⊟ way-by q down
+
+abbrev pub pace-at : Ask → Bool → ℚ → ℚ
+pace-at q down t =
+    let last = peak-of q.a (all-of q down t) ⊟ last-by q down in
+    (2 // 1) ⊠ (to-by q down ⊞ fast-at q down t) ⊞ last ⊠ last
+
+-- No ramp straight from the start's acceleration to the target's is longer than t, up to a rounding.
+abbrev pub From-ramp : Ask → ℚ → Type 0
+From-ramp q t = size (q.b ⊟ q.f) ≼ ((1 // 1) ⊞ part 49) ⊠ t
+
+abbrev pub Moment : Float → Type 0
+Moment t = IsFinite t × (Q.𝟘 ≼ val t) × (val t ≼ (2 ^ 50) // 1)
+
+abbrev pub Bow-sized : near-Bow → Type 0
+Bow-sized o = Upto 100 o.u × Upto 100 o.w × Upto 31 o.b × Upto 31 o.f × Upto 31 o.cap × Upto 101 o.gain × Upto 270 o.way
+
+abbrev pub Look-sized : near-Look → Type 0
+Look-sized l = Upto 280 l.fast × Upto 280 l.past × Upto 280 l.pace × Upto 280 l.hair × Upto 280 l.mist × Upto 280 l.haze
+
+-- What a look promises of the number x for X: it is off by less than the hair h.
+abbrev pub Beside-by : (x h : Float) → ℚ → Type 0
+Beside-by x h X = ((1 // 1) ⊞ part 30) ⊠ size (val x ⊟ X) ≼ val h
+
+abbrev pub Looks : Ask → Bool → ℚ → near-Look → Type 0
+Looks q down t l =
+    Look-sized l × Beside-by l.fast l.hair (fast-at q down t) × Beside-by l.past l.mist (past-at q down t) × Beside-by l.pace l.haze (pace-at q down t)
+    × (part 640 ≼ val l.hair) × (part 640 ≼ val l.mist)
+    × (part 49 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) ⊞ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)) ≼ val l.hair)
+
+-- What `behind`, `ahead`, `early` and `later` find, of all numbers that the look may stand for.
+abbrev pub Behind : near-Look → Float → Type 0
+Behind l m = (X : ℚ) → part 640 ≼ val l.hair → part 10 ⊠ val m ≼ val l.hair → Beside-by l.fast l.hair X → X ⊞ val m ≺ Q.𝟘
+
+abbrev pub Leads-by : near-Look → Float → Type 0
+Leads-by l m = (X : ℚ) → part 640 ≼ val l.hair → part 10 ⊠ val m ≼ val l.hair → Beside-by l.fast l.hair X → val m ≺ X
+
+abbrev pub Bend : Float → Type 0
+Bend x = Upto 200 x × (Q.𝟘 ≼ val x)
+
+abbrev pub less-by : ℚ → ℚ
+less-by x = ((1 // 1) ⊟ part 40) ⊠ x
+
+abbrev pub Early : near-Look → (t wide bent : Float) → Type 0
+Early l t wide bent =
+    (X : ℚ) → part 640 ≼ val l.mist → Beside-by l.past l.mist X → X ⊞ less-by (val wide ⊠ val t) ⊞ less-by (val bent) ≺ Q.𝟘
+
+abbrev pub Later : near-Look → (t wide bent slope long : Float) → Type 0
+Later l t wide bent slope long =
+    (X : ℚ) → part 640 ≼ val l.mist → Beside-by l.past l.mist X
+    → let far = X ⊟ less-by (val wide ⊠ val t) ⊟ less-by (val bent) in
+      (Q.𝟘 ≺ far) × (((1 // 1) ⊞ part 31) ⊠ (val slope ⊠ val long) ≺ far)
+
+-- No motion whose peak p, held for h, is as In says is over before T, if it ends within m of the speed of the target and, for each second, of its place.
+abbrev pub Unpeaked : Ask → Bool → (In : ℝ → Type 0) → (T m : ℝ) → Type 1
+Unpeaked q down In T m =
+    (p h : ℝ) →
+    let b = real (first-by q down) in
+    let f = real (last-by q down) in
+    let t = p + p + h - b - f in
+    let gain = p * (p + h) in
+    b ≤ p → f ≤ p → p ≤ real q.a → 𝟘 ≤ h → real q.a * h ≡ p * h → In p
+    → abs (gain - real (needs q down)) ≤ m
+    → abs (rat (2 // 1) * real (speed-by q down) * t + gain * (t + b - f) - b * b * t - rat (1 // 3) * (b * b * b - f * f * f) - real (way-by q down)) ≤ rat (2 // 1) * m * t
+    → T ≤ t
+
+abbrev pub Rises : Bool → ℝ → Type 0
+Rises true p = 𝟘 ≤ p
+Rises false p = p ≤ 𝟘
+
+abbrev pub Anywhere : ℝ → Type 0
+Anywhere p = ⊤
+
+-- A hair less than the float says, for the rounding.
+abbrev pub less-of : Float → ℝ
+less-of m = real (((1 // 1) ⊟ part 35) ⊠ val m)
+
+-- ---- The answer
+
+-- No motion that ends within three quarters of the errors is over before T, times the jerk limit.
+abbrev pub Unmatched : Ask → ℝ → Type 1
+Unmatched q T =
+    (x y s : ℝ) → Motion (real q.d + x) (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s
+    → Ends-within table q (3 // 4) s x y → T ≤ real q.j * s
+
+-- The row is a right answer in the reading v.
+abbrev pub Good : ℚ → Ask → level-View → level-Row → Type 1
+Good o q v r = Right table o q (v.down, words (back-row v.back r))
+
+abbrev pub Unbeaten-by : Ask → Float → Type 1
+Unbeaten-by q t = (T : ℝ) → 𝟘 ≤ T → Stands-for q t T → NoLater table q T
+
+-- The row as `Answers` reads it, forwards in time.
+abbrev pub forwards : one-Plan → level-Row
+forwards p = back-row p.back p.row
+
+-- The time of the plan is a duration that may be asked for, and that of the row.
+abbrev pub Lasts-as : Float → (j : ℚ) → ℝ → Type 0
+Lasts-as time j T = Is-time time × (abs (real (val time) * real j - T) ≤ rat (part 48) * T + rat (part 1000))
+
+abbrev pub row-lasts : Ask → Bool → level-Row → ℝ
+row-lasts q down r = total down (words r) (real q.b) (real q.f)
+
+abbrev pub Follows-any : ℚ → Ask → level-View → Pair → level-Row → Type 1
+Follows-any o q v t r = (next : Bool) × Follows o q v t next r
+
+abbrev pub Done : Ask → level-View → level-Row → one-Plan → Type 0
+Done q v r p =
+    (p.down ≡ v.down) × (p.back ≡ v.back) × (p.row ≡ r) × (val p.jerk ≡ q.j) × Lasts-as p.time q.j (row-lasts q v.down (back-row v.back r))
+
+abbrev pub Answered : ℚ → Ask → one-Plan → Type 1
+Answered o q p =
+    Right table o q (p.down, words (forwards p)) × (val p.jerk ≡ q.j) × Lasts-as p.time q.j (row-lasts q p.down (forwards p))
+
+-- The words of the plan answer the request, and `time` is how long they last.
+abbrev pub Planned : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Planned start target limits p =
+    Answers table start target limits p.down (forwards p) × (val p.jerk ≡ val limits.j_max)
+    × Lasts-as p.time (val limits.j_max) (total p.down (words (forwards p)) (real (val start.a)) (real (val target.a)))
+
+abbrev pub alone : one_check-State → one_check-State → one_check-Limits → plain-Joint
+alone start target limits = record { mode = 0; control = 0; current = start; target = target; limits = limits }
+
+-- The answer under the limits as given, or, next to a jump and where that saves enough, one under the raised limits, as for a group.
+abbrev pub Planned-raised : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
+Planned-raised start target limits p =
+    Planned start target limits p
+    ⊎ ((first : one-Plan) × (wide : plain-Joint) × Planned start target limits first
+       × Moves limits start.v start.a × Moves limits target.v target.a
+       × Widened (alone start target limits) wide × Planned start target wide.limits p × Saves first.time p.time)

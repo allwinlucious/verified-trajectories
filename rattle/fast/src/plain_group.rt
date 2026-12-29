@@ -13,7 +13,7 @@ use crate::plain_group_near::unbeaten;
 use crate::plain_joint::{Turn, blocked, certify, lands, speed, strays};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
-use crate::search::{Pace, SOON};
+use crate::search::{Pace, SOON, sooner, surely};
 use crate::waiting;
 use crate::why;
 
@@ -140,7 +140,7 @@ fn together<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Res
     }
     *near = true;
     let waits = [waiting::NONE; MOST];
-    let (time, _) = waiting::plain_group(joints, &waits[..n], &SOON, 0.0, out)?;
+    let (time, _) = waiting::plain_group(joints, &waits[..n], &SOON, 0.0, 7000.0, out)?;
     if landed(&p, n, time, out) && unbeaten(&p, n, 0, time) { Ok(time) } else { Err(why::CHECK) }
 }
 
@@ -170,8 +170,10 @@ fn landed<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &mut [Turn]) -> 
 /// the first time that they all can and `pace` allows: `out` gets the motion of each from its start, and `cycles` their number until then.
 pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Turn], cycles: &mut f64) -> u32
     where l >= 1, logic l
+    ensures answers { result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+    ensures declines { result ≢ 0 → specs.Declines result }
 {
-    match waiting::plain_group(joints, waits, pace, 0.0, out) {
+    match waiting::plain_group(joints, waits, pace, 0.0, 7000.0, out) {
         Ok((_, k)) => {
             *cycles = k;
             why::DONE
@@ -180,23 +182,59 @@ pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out:
     }
 }
 
-/// The same without waits, from the first time that the joints can.
-pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64) -> u32
+/// The answer that `pace` allows, whether it is next to a jump, and the first time that the joints can take without a pace.
+fn on_pace<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], near: &mut bool) -> Result<(f64, f64, f64), u32>
     where l >= 1, logic l
 {
+    if !pace.fair() {
+        return Err(why::INPUT);
+    }
+    let first = together(joints, out, near)?;
+    if (pace.cycle == 0.0) & (pace.least <= first) {
+        return Ok((first, 0.0, first));
+    }
+    let waits = [waiting::NONE; MOST];
+    let (time, k) = waiting::plain_group(joints, &waits[..joints.len()], pace, surely(first), 7000.0, out)?;
+    Ok((time, k, first))
+}
+
+/// The same without waits, and like `plan_group_raised` under raised limits where that saves enough.
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64, tries: &mut u32) -> u32
+    where l >= 1, logic l
+    ensures answers {
+        result ≡ 0 → specs.Plain-Group-Answers-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now out.new cycles.new
+    }
+    ensures declines { result ≢ 0 → specs.Declines result }
+{
+    *tries = 0;
     let mut near = false;
-    let first = match together(joints, out, &mut near) {
-        Ok(time) => time,
+    let (slow, k, first) = match on_pace(joints, pace, out, &mut near) {
+        Ok(found) => found,
         Err(code) => return refused(code),
     };
-    let waits = [waiting::NONE; MOST];
-    match waiting::plain_group(joints, &waits[..joints.len()], pace, first, out) {
-        Ok((_, k)) => {
-            *cycles = k;
-            why::DONE
-        }
-        Err(code) => refused(code),
+    *cycles = k;
+    let until = sooner(slow);
+    // Away from a jump the raise only moves the first time by a hair.
+    let start = if near { 0.0 } else { first * 0.999999999 };
+    if (pace.from(start).0 > until) || !under_way(joints) {
+        return why::DONE;
     }
+    *tries = 1;
+    let n = joints.len();
+    let mut wide = [joints[0]; MOST];
+    if !widen(joints, &mut wide) {
+        return why::DONE;
+    }
+    let mut other = [out[0]; MOST];
+    let waits = [waiting::NONE; MOST];
+    if let Ok((quick, k)) = waiting::plain_group(&wide[..n], &waits[..n], pace, start, until, &mut other[..n]) {
+        if saves(slow, quick) {
+            *tries = 2;
+            *cycles = k;
+            copy(&other, out);
+        }
+    }
+    why::DONE
 }
 
 /// The reason of a refusal, which is never the word for an answer, nor one of the library's words 2 and 6, which deny that there is a motion.

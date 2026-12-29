@@ -408,8 +408,9 @@ together, and the comparison is a test.
   the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
   other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
   adapter from the two to a slice is trusted too.
-- **One crate outside the library is built without its proofs** (`proved = False`). Nothing in `rattle/` depends on it,
-  and it is in no release. The test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel) counts the
+- **Three crates outside the library are built without their proofs** (`proved = False`). No crate of the library depends on them,
+  and they are in no release. Two are a [faster planner](../rattle/fast/BUILD.bazel), an experiment, and [its measurements](../rattle/fast/any/BUILD.bazel).
+  The contracts of the planner are not all proved. The third is the test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the
   requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
   an allocator is not written. The crates that it links (`motion`, `controller`, `joint_loop`, `joint_modes`,
   `outside_joints`, `shared_motion`) are proved by their own builds. What it prints is a test result, not a theorem.

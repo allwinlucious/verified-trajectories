@@ -1,0 +1,512 @@
+-- What a joint of a group may miss by, as a window that moves with the time, and the list for it.
+from RattleGenerated.Prelude use ThisTarget
+mod Grouped ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, false, true
+from Rattle.fast.crate.proofs.Motions.Along use compare, known_inv
+from Rattle.fast.crate.proofs.Motions.Crosses use
+    known_mul, known_neg, known_rat, Rational, split, Tame, tame_add, tame_id, tame_known, tame_max, tame_mul, tame_neg
+from Rattle.fast.crate.proofs.Motions.InUnits use keeps, listed_from
+from Rattle.fast.crate.proofs.Motions.Swept use share, smaller
+from Rattle.fast.specs.Clause use Ask, Keeps-at, Window
+from Rattle.fast.specs.Goals.Listed use
+    Able, Allowed, Edges, Ends-in, Enters, Enters-group, Keeps, Listed-group, Misses-by, Moves-between, Peak, Shut, Shut-group, Takes-to, Target, Unlisted-from, Unlisted-group
+from Rattle.fast.specs.Group use Needs-in, Within
+from Rattle.fast.specs.Lemmas.Levels use sized
+from Rattle.fast.specs.One use part
+from Rattle.position_jerk_general.specs.Contract use real
+from Rattle.position_jerk_general.specs.Lemmas.Compete use times_nonneg
+from Rattle.position_jerk_general.specs.Lemmas.Profile use lesser
+from Rattle.position_jerk_general.specs.Lemmas.Upper use classical
+from Rattle.ramps.specs use size
+from RattleFloats.Proofs.Fractions use //_pos
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat-add, rat-mul, rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Continuous use Uniform-abs, Uniform-after
+from reals.Analysis.Inverse use inv_from, IsInv-inv_from, Uniform-inv
+from Prim.Native.Nat use ◌^◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_field
+from reals.Field.CompleteField use abs, inv, max, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use max-eq_left, max-eq_right, mul-inv, not-lt_of_≤, rat-pos, <_of_<_of_≤, ≤_antisymm, ≤_of_<, ≤_of_not-lt, ≤_of_not-≤
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use abs_nonneg, abs_of_nonneg, abs_of_nonpos, max-≤, mul_cancel, ≤-max_left, ≤-max_right
+from native.Rat use mul-pos as q_mul-pos, ≤_refl as q_refl
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The lesser and the larger of two numbers
+
+lesser_first : (x y : ℝ) → lesser x y ≤ x
+lesser_first x y = lin (≤-max_left ℝ_algebra (neg x) (neg y)) (reify atom) unfold follows in tt
+
+lesser_second : (x y : ℝ) → lesser x y ≤ y
+lesser_second x y = lin (≤-max_right ℝ_algebra (neg x) (neg y)) (reify atom) unfold follows in tt
+
+under_both : (c x y : ℝ) → c ≤ x → c ≤ y → c ≤ lesser x y
+under_both c x y h k =
+    let m = max-≤ ℝ_algebra (neg x) (neg y) (neg c) (lin h (reify atom) unfold follows in tt) (lin k (reify atom) unfold follows in tt) in
+    lin m (reify atom) unfold follows in tt
+
+under_one : (c x y : ℝ) → c ≤ max x y → (c ≤ x → ⊥) → (c ≤ y → ⊥) → ⊥
+under_one c x y h one two = split (x ≤ y)
+    (λ xy. two (subst (λ z. c ≤ z) (max-eq_right ℝ x y xy) h))
+    (λ n. one (subst (λ z. c ≤ z) (max-eq_left ℝ x y (≤_of_not-≤ _ _ n)) h))
+
+tame_lesser : (x y : ℝ) (xy : x ≤ y) (F G : ℝ → ℝ) → Tame x y F → Tame x y G → Tame x y (λ s. lesser (F s) (G s))
+tame_lesser x y xy F G f g = tame_neg x y xy _ (tame_max x y xy _ _ (tame_neg x y xy _ f) (tame_neg x y xy _ g))
+
+known_abs : (x : ℝ) → Rational x → Rational (abs x)
+known_abs x k = elim (compare 𝟘 x (known_rat Q.𝟘) k) [
+    | inl up ↦ (k.0, k.1 ∙ ≤_antisymm _ _ (≤_of_abs x).0 (abs_le _ _ (lin up (reify atom) unfold follows in tt) (≤_refl _)))
+    | inr down ↦ (let (y, e) = known_neg x k in (y, e ∙ ≤_antisymm _ _ (≤_of_abs x).1
+        (abs_le _ _ (lin tt (reify atom) unfold follows in tt) (lin (≤_of_< _ _ down) (reify atom) unfold follows in tt))))
+  ]
+  where
+    ≤_of_abs : (x : ℝ) → (x ≤ abs x) × (neg x ≤ abs x)
+    ≤_of_abs x = let (l, h) = of_abs_le x (abs x) (≤_refl _) in (h, lin l (reify atom) unfold follows in tt)
+
+tame_abs : (x y : ℝ) (F : ℝ → ℝ) → Tame x y F → Tame x y (λ s. abs (F s))
+tame_abs x y F (f, f') = (Uniform-abs x y F f, λ q i. known_abs _ (f' q i))
+
+size0 : (x : ℚ) → 𝟘 ≤ real (size x)
+size0 x = let (l, h) = sized x (size x) (q_refl _) in lin (l & h) (reify atom) unfold follows in tt
+
+mod _ (W : Window) (q : Ask) (θ : ℚ) (able : Able q) (target : Target q q.w) (θ0 : Q.𝟘 ≼ θ) where
+
+  abbrev a : ℝ
+  a = real q.a
+
+  abbrev gap : ℝ → ℝ
+  gap t = real (nat 2 ⊠ q.d) - real (q.u ⊞ q.w) * t
+
+  abbrev four : ℝ
+  four = real (nat 4)
+
+  a0 : 𝟘 ≤ a
+  a0 = ≤_of_< _ _ (rat-pos ℝ q.a able.0)
+
+  -- What the fourth case of `Needs-in` allows of P t, as a function of the time.
+  abbrev Fourth : (ℝ → ℝ) → ℝ → Type 1
+  Fourth R o =
+      ((s : ℝ) → o ≤ s → Tame o s R)
+      × ((t : ℝ) → o ≤ t → (𝟘 ≤ R t)
+          × ((P : ℝ) → P ≤ a → P * (t * t) ≤ four * abs (gap t) → P * t ≤ R t)
+          × ((G : ℝ) → 𝟘 ≤ G → G ≤ a * t → G ≤ R t → G * t ≤ four * abs (gap t)))
+
+  mod _ (o : ℝ) (from0 : 𝟘 ≤ o) (R : ℝ → ℝ) (fourth : Fourth R o) where
+
+    -- The most that P t may be: the changes of the speed that the errors are counted in.
+    abbrev grow : ℝ → ℝ
+    grow t = lesser (a * t) (max (max (real (size q.b)) (real (size q.f)) * t) (max (real (nat 2 ⊠ size (q.w ⊟ q.u))) (R t)))
+
+    abbrev by_row : ℝ → ℝ
+    by_row t = lesser (real (θ ⊠ part 43) * grow t) (real (θ ⊠ (part 43 ⊠ q.v)))
+
+    abbrev by_row' : ℝ → ℝ
+    by_row' t = lesser (real (θ ⊠ part 42) * (t * grow t) + real (θ ⊠ (part 50 ⊠ (size q.u ⊞ size q.w))) * t) (real (θ ⊠ (part 42 ⊠ q.v)) * t)
+
+    abbrev by_window : ℝ
+    by_window = lesser (real (θ ⊠ W.place)) (real (θ ⊠ (part 10 ⊠ size q.d)))
+
+    -- The most that the speed and the place may miss by.
+    abbrev speed_room : ℝ → ℝ
+    speed_room t = max (by_row t) (real (θ ⊠ W.speed))
+
+    abbrev place_room : ℝ → ℝ
+    place_room t = max (by_row' t) by_window
+
+    nonneg : (x : ℚ) → 𝟘 ≤ real x → 𝟘 ≤ real (θ ⊠ x)
+    nonneg x h = lin (of_≡ (rat-mul θ x) & rat_mono _ _ θ0 ✕ h) (reify atom) unfold follows in tt
+
+    v0 : 𝟘 ≤ real q.v
+    v0 = lin (size0 q.w & rat_mono _ _ target.0) (reify atom) unfold follows in tt
+
+    p43 : 𝟘 ≤ real (part 43)
+    p43 = ≤_of_< _ _ (rat-pos ℝ (part 43) (//_pos 1 (2 ^ 43) omega omega))
+
+    p42 : 𝟘 ≤ real (part 42)
+    p42 = ≤_of_< _ _ (rat-pos ℝ (part 42) (//_pos 1 (2 ^ 42) omega omega))
+
+    p50 : 𝟘 ≤ real (part 50)
+    p50 = ≤_of_< _ _ (rat-pos ℝ (part 50) (//_pos 1 (2 ^ 50) omega omega))
+
+    product0 : (x y : ℚ) → 𝟘 ≤ real x → 𝟘 ≤ real y → 𝟘 ≤ real (x ⊠ y)
+    product0 x y h k = lin (of_≡ (rat-mul x y) & h ✕ k) (reify atom) unfold follows in tt
+
+    needed : (t : ℝ) → o ≤ t → (P : ℝ) → Needs-in q t P → P * t ≤ grow t
+    needed t ot P (P0, Pa, how) =
+        let t0 = ≤_trans _ _ _ from0 ot in
+        let accelerations = max (real (size q.b)) (real (size q.f)) in
+        let changes = max (real (nat 2 ⊠ size (q.w ⊟ q.u))) (R t) in
+        let first : P ≤ accelerations → P * t ≤ max (accelerations * t) changes = λ h.
+              ≤_trans _ (accelerations * t) _ (lin (h ✕ t0) (reify atom) unfold follows in tt) (≤-max_left ℝ_algebra _ _) in
+        let second : P * t ≤ changes → P * t ≤ max (accelerations * t) changes = λ h. ≤_trans _ _ _ h (≤-max_right ℝ_algebra _ _) in
+        under_both _ _ _ (lin (Pa ✕ t0) (reify atom) unfold follows in tt) (elim how [
+          | inl by_b ↦ first (≤_trans _ _ _ by_b (≤-max_left ℝ_algebra _ _))
+          | inr (inl by_f) ↦ first (≤_trans _ _ _ by_f (≤-max_right ℝ_algebra _ _))
+          | inr (inr (inl by_speed)) ↦ second (≤_trans _ _ _ by_speed (≤-max_left ℝ_algebra _ _))
+          | inr (inr (inr by_way)) ↦ second (≤_trans _ _ _ ((fourth.1 t ot).1 P Pa by_way) (≤-max_right ℝ_algebra _ _))
+        ])
+
+    grow0 : (t : ℝ) → o ≤ t → 𝟘 ≤ grow t
+    grow0 t ot =
+        let t0 = ≤_trans _ _ _ from0 ot in
+        under_both _ _ _ (times_nonneg _ _ a0 t0)
+          (≤_trans _ _ _ (times_nonneg _ _ (≤_trans _ _ _ (size0 q.b) (≤-max_left ℝ_algebra _ _)) t0) (≤-max_left ℝ_algebra _ _))
+
+    -- And some acceleration does need as much.
+    needs_most : (t : ℝ) → o ≤ t → ((P : ℝ) → Needs-in q t P → P * t ≡ grow t → ⊥) → ⊥
+    needs_most t ot each =
+        let t0 = ≤_trans _ _ _ from0 ot in
+        let G = grow t in
+        let G0 = grow0 t ot in
+        let Ga = lesser_first (a * t) (max (max (real (size q.b)) (real (size q.f)) * t) (max (real (nat 2 ⊠ size (q.w ⊟ q.u))) (R t))) in
+        split (𝟘 < t)
+          (λ tp.
+            let i = inv t (inr tp) in
+            let e : t * i ≡ 𝟙 = mul-inv t (inr tp) in
+            let i0 = ≤_of_< _ _ (inv-pos t (inr tp) tp) in
+            let nt : t ≤ 𝟘 → ⊥ = λ bad. not-lt_of_≤ _ _ bad tp in
+            let P = G * i in
+            let is : P * t ≡ G = to_≡ (lin (multiple G (of_≡ e)) (reify atom) unfold follows in tt) in
+            let P0 = times_nonneg _ _ G0 i0 in
+            let less : (y : ℝ) → G ≤ y * t → P ≤ y = λ y h. mul_cancel ℝ_algebra P y t nt (lin (h & of_≡ is) (reify atom) unfold follows in tt) in
+            let Pa = less a Ga in
+            under_one G _ _ (lesser_second (a * t) (max (max (real (size q.b)) (real (size q.f)) * t) (max (real (nat 2 ⊠ size (q.w ⊟ q.u))) (R t))))
+              (λ h. under_one P _ _ (less _ h) (λ h'. each P (P0, Pa, inl h') is) (λ h'. each P (P0, Pa, inr (inl h')) is))
+              (λ h. under_one G _ _ h (λ h'. each P (P0, Pa, inr (inr (inl (lin (h' & of_≡ is) (reify atom) unfold follows in tt)))) is)
+                (λ h'. each P (P0, Pa, inr (inr (inr (lin ((fourth.1 t ot).2 G G0 Ga h' & multiple t (of_≡ is)) (reify atom) unfold follows in tt)))) is)))
+          (λ n.
+            let none : t ≡ 𝟘 = ≤_antisymm _ _ (≤_of_not-lt _ _ n) t0 in
+            each 𝟘 (≤_refl _, a0, inl (size0 q.b)) (≤_antisymm _ _ (lin G0 (reify atom) unfold follows in tt) (lin (Ga & multiple a (of_≡ none)) (reify atom) unfold follows in tt)))
+
+    -- ---- The errors allowed are those within the two rooms
+
+    speed_room0 : (t : ℝ) → o ≤ t → 𝟘 ≤ speed_room t
+    speed_room0 t ot = ≤_trans _ _ _
+        (under_both _ _ _ (times_nonneg _ _ (nonneg (part 43) p43) (grow0 t ot)) (nonneg _ (product0 (part 43) q.v p43 v0))) (≤-max_left ℝ_algebra _ _)
+
+    place_room0 : (t : ℝ) → o ≤ t → 𝟘 ≤ place_room t
+    place_room0 t ot =
+        let t0 = ≤_trans _ _ _ from0 ot in
+        let both : 𝟘 ≤ real (size q.u ⊞ size q.w) = lin (of_≡ (rat-add (size q.u) (size q.w)) & size0 q.u & size0 q.w) (reify atom) unfold follows in tt in
+        let one = times_nonneg _ _ (nonneg (part 42) p42) (times_nonneg _ _ t0 (grow0 t ot)) in
+        let two = times_nonneg _ _ (nonneg _ (product0 (part 50) _ p50 both)) t0 in
+        ≤_trans _ _ _ (under_both _ _ _ (lin (one & two) (reify atom) unfold follows in tt) (times_nonneg _ _ (nonneg _ (product0 (part 42) q.v p42 v0)) t0)) (≤-max_left ℝ_algebra _ _)
+
+    fits : (t x y : ℝ) → o ≤ t → Within W q θ t x y → (abs y ≤ speed_room t) × (abs x ≤ place_room t)
+    fits t x y ot (P, needs, _, speed, place) =
+        let t0 = ≤_trans _ _ _ from0 ot in
+        let most = needed t ot P needs in
+        (elim speed [
+           | inl (one, two) ↦ ≤_trans _ _ _ (under_both _ _ _ (lin (one & nonneg (part 43) p43 ✕ most) (reify atom) unfold follows in tt) two) (≤-max_left ℝ_algebra _ _)
+           | inr wide ↦ ≤_trans _ _ _ wide (≤-max_right ℝ_algebra _ _)
+         ],
+         elim place [
+           | inl (one, two) ↦
+             let more : P * (t * t) ≤ t * grow t = lin (most ✕ t0) (reify atom) unfold follows in tt in
+             ≤_trans _ _ _ (under_both _ _ _ (lin (one & nonneg (part 42) p42 ✕ more) (reify atom) unfold follows in tt) two) (≤-max_left ℝ_algebra _ _)
+           | inr (one, two) ↦ ≤_trans _ _ _ (under_both _ _ _ one two) (≤-max_right ℝ_algebra _ _)
+         ])
+
+    allowed : (t x y : ℝ) → o ≤ t → abs y ≤ speed_room t → abs x ≤ place_room t → Keeps-at q y → (Within W q θ t x y → ⊥) → ⊥
+    allowed t x y ot hy hx keep none = needs_most t ot (λ P needs is.
+        let speed : (((abs y ≤ real (θ ⊠ part 43) * (P * t)) × (abs y ≤ real (θ ⊠ (part 43 ⊠ q.v)))) ⊎ (abs y ≤ real (θ ⊠ W.speed)) → ⊥) → ⊥ = λ no_.
+              under_one _ _ _ hy
+                (λ h. no_ (inl (≤_trans _ _ _ (≤_trans _ _ _ h (lesser_first _ _)) (lin (multiple (real (θ ⊠ part 43)) (of_≡ is)) (reify atom) unfold follows in tt),
+                  ≤_trans _ _ _ h (lesser_second _ _))))
+                (λ h. no_ (inr h)) in
+        speed (λ s'.
+          under_one _ _ _ hx
+            (λ h. none (P, needs, keep, s', inl
+              (≤_trans _ _ _ (≤_trans _ _ _ h (lesser_first _ _)) (lin (multiple (real (θ ⊠ part 42) * t) (of_≡ is)) (reify atom) unfold follows in tt),
+               ≤_trans _ _ _ h (lesser_second _ _))))
+            (λ h. none (P, needs, keep, s', inr (≤_trans _ _ _ h (lesser_first _ _), ≤_trans _ _ _ h (lesser_second _ _))))))
+
+    -- ---- The speeds at the end that can keep the limits
+
+    abbrev twice_j : ℝ
+    twice_j = real ((2 // 1) ⊠ q.j)
+
+    twice_pos : 𝟘 < twice_j
+    twice_pos = rat-pos ℝ ((2 // 1) ⊠ q.j) (q_mul-pos (2 // 1) q.j (//_pos 2 1 omega omega) able.1)
+
+    abbrev shift : ℝ
+    shift = real (q.f ⊠ size q.f) * inv twice_j (inr twice_pos)
+
+    shifted : twice_j * shift ≡ real (q.f ⊠ size q.f)
+    shifted = to_≡ (lin (multiple (real (q.f ⊠ size q.f)) (of_≡ (mul-inv twice_j (inr twice_pos)))) (reify atom) unfold follows in tt)
+
+    limit_is : real ((2 // 1) ⊠ q.j ⊠ q.v) ≡ twice_j * real q.v
+    limit_is = rat-mul _ q.v
+
+    abbrev high : ℝ
+    high = lesser (real q.v) (real q.v + shift)
+
+    abbrev low : ℝ
+    low = max (neg (real q.v)) (neg (real q.v) + shift)
+
+    not_twice : twice_j ≤ 𝟘 → ⊥
+    not_twice bad = not-lt_of_≤ _ _ bad twice_pos
+
+    into : (y : ℝ) → Keeps q y → (low ≤ y) × (y ≤ high)
+    into y (small, settles) =
+        let (l, h) = of_abs_le _ _ small in
+        let (l', h') = of_abs_le _ _ settles in
+        (max-≤ ℝ_algebra _ _ _ l (mul_cancel ℝ_algebra _ _ twice_j not_twice (lin (l' & of_≡ limit_is & of_≡ shifted) (reify atom) unfold follows in tt)),
+         under_both _ _ _ h (mul_cancel ℝ_algebra _ _ twice_j not_twice (lin (h' & of_≡ limit_is & of_≡ shifted) (reify atom) unfold follows in tt)))
+
+    back : (y : ℝ) → low ≤ y → y ≤ high → Keeps q y
+    back y h k =
+        let j0 = ≤_of_< _ _ twice_pos in
+        let l' = ≤_trans _ _ _ (≤-max_right ℝ_algebra (neg (real q.v)) (neg (real q.v) + shift)) h in
+        let h' = ≤_trans _ _ _ k (lesser_second (real q.v) (real q.v + shift)) in
+        (abs_le _ _ (≤_trans _ _ _ (≤-max_left ℝ_algebra (neg (real q.v)) (neg (real q.v) + shift)) h) (≤_trans _ _ _ k (lesser_first (real q.v) (real q.v + shift))),
+         abs_le _ _ (lin (l' ✕ j0 & of_≡ limit_is & of_≡ shifted) (reify atom) unfold follows in tt) (lin (h' ✕ j0 & of_≡ limit_is & of_≡ shifted) (reify atom) unfold follows in tt))
+
+    -- ---- The window
+
+    abbrev w : ℝ
+    w = real q.w
+
+    abbrev d : ℝ
+    d = real q.d
+
+    abbrev edges : Edges
+    edges = record {
+        slow = λ t. max (w - speed_room t) low; fast = λ t. lesser (w + speed_room t) high;
+        near = λ t. d - place_room t; far = λ t. d + place_room t }
+
+    own : (low ≤ w) × (w ≤ high)
+    own = into w (keeps q q.w target)
+
+    outside : (t x y : ℝ) → o ≤ t → Allowed W q θ t x y → Ends-in edges t (d + x) (w + y)
+    outside t x y ot (within, small) =
+        let (hy, hx) = fits t x y ot within in
+        let (y1, y2) = of_abs_le _ _ hy in
+        let (x1, x2) = of_abs_le _ _ hx in
+        let (l, h) = into (w + y) (small, within.2) in
+        (max-≤ ℝ_algebra _ _ _ (lin y1 (reify atom) unfold follows in tt) l, under_both _ _ _ (lin y2 (reify atom) unfold follows in tt) h,
+         lin x1 (reify atom) unfold follows in tt, lin x2 (reify atom) unfold follows in tt)
+
+    inside : (t x y : ℝ) → o ≤ t → Ends-in edges t (d + x) (w + y) → (Allowed W q θ t x y → ⊥) → ⊥
+    inside t x y ot (y1, y2, x1, x2) none =
+        let keep = back (w + y) (≤_trans _ _ _ (≤-max_right ℝ_algebra (w - speed_room t) low) y1) (≤_trans _ _ _ y2 (lesser_second (w + speed_room t) high)) in
+        allowed t x y ot
+          (abs_le _ _ (lin (≤_trans _ _ _ (≤-max_left ℝ_algebra (w - speed_room t) low) y1) (reify atom) unfold follows in tt)
+            (lin (≤_trans _ _ _ y2 (lesser_first (w + speed_room t) high)) (reify atom) unfold follows in tt))
+          (abs_le _ _ (lin x1 (reify atom) unfold follows in tt) (lin x2 (reify atom) unfold follows in tt)) keep.1
+          (λ within. none (within, keep.0))
+
+    middle : (t : ℝ) → o ≤ t → (edges.slow t ≤ w) × (w ≤ edges.fast t)
+    middle t ot =
+        let room = speed_room0 t ot in
+        (max-≤ ℝ_algebra _ _ _ (lin room (reify atom) unfold follows in tt) own.0, under_both _ _ _ (lin room (reify atom) unfold follows in tt) own.1)
+
+    facts : (t : ℝ) → o ≤ t → Keeps q (edges.slow t) × Keeps q (edges.fast t) × (edges.slow t ≤ edges.fast t) × (edges.near t ≤ edges.far t)
+    facts t ot =
+        let (m1, m2) = middle t ot in
+        (back _ (≤-max_right ℝ_algebra (w - speed_room t) low) (≤_trans _ _ _ m1 own.1),
+         back _ (≤_trans _ _ _ own.0 m2) (lesser_second (w + speed_room t) high),
+         ≤_trans _ _ _ m1 m2, lin (place_room0 t ot) (reify atom) unfold follows in tt)
+
+    moves : (s : ℝ) → o ≤ s → Moves-between q edges o s
+    moves s os =
+        let still : (c : ℝ) → Rational c → Tame o s (λ _. c) = tame_known o s os in
+        let plus : (F G : ℝ → ℝ) → Tame o s F → Tame o s G → Tame o s (λ t. F t + G t) = tame_add o s os in
+        let times : (F G : ℝ → ℝ) → Tame o s F → Tame o s G → Tame o s (λ t. F t * G t) = tame_mul o s os in
+        let larger : (F G : ℝ → ℝ) → Tame o s F → Tame o s G → Tame o s (λ t. max (F t) (G t)) = tame_max o s os in
+        let less : (F G : ℝ → ℝ) → Tame o s F → Tame o s G → Tame o s (λ t. lesser (F t) (G t)) = tame_lesser o s os in
+        let turned : (F : ℝ → ℝ) → Tame o s F → Tame o s (λ t. neg (F t)) = tame_neg o s os in
+        let given : (c : ℚ) → Tame o s (λ _. real c) = λ c. still _ (known_rat c) in
+        let time = tame_id o s os in
+        let grows : Tame o s grow = less _ _ (times _ _ (given q.a) time)
+              (larger _ _ (times _ _ (larger _ _ (given (size q.b)) (given (size q.f))) time) (larger _ _ (given (nat 2 ⊠ size (q.w ⊟ q.u))) (fourth.0 s os))) in
+        let speeds : Tame o s speed_room = larger _ _ (less _ _ (times _ _ (given (θ ⊠ part 43)) grows) (given (θ ⊠ (part 43 ⊠ q.v)))) (given (θ ⊠ W.speed)) in
+        let places : Tame o s place_room = larger _ _
+              (less _ _ (plus _ _ (times _ _ (given (θ ⊠ part 42)) (times _ _ time grows)) (times _ _ (given (θ ⊠ (part 50 ⊠ (size q.u ⊞ size q.w)))) time))
+                (times _ _ (given (θ ⊠ (part 42 ⊠ q.v))) time))
+              (less _ _ (given (θ ⊠ W.place)) (given (θ ⊠ (part 10 ⊠ size q.d)))) in
+        let kshift : Rational shift = known_mul _ _ (known_rat _) (known_inv twice_j twice_pos (known_rat _)) in
+        (larger _ _ (plus _ _ (given q.w) (turned _ speeds)) (larger _ _ (turned _ (given q.v)) (plus _ _ (turned _ (given q.v)) (still _ kshift))),
+         less _ _ (plus _ _ (given q.w) speeds) (less _ _ (given q.v) (plus _ _ (given q.v) (still _ kshift))),
+         plus _ _ (given q.d) (turned _ places), plus _ _ (given q.d) places, λ t i. facts t i.0)
+
+    -- A place and a speed as misses.
+    missed : (c z : ℝ) → c + (z - c) ≡ z
+    missed c z = ring (reify atom) (unfold alike in tt)
+
+    misses : (t x y : ℝ) → Takes-to q t x y → Misses-by q t (x - d) (y - w)
+    misses t x y m = subst (λ z. Takes-to q t z (w + (y - w))) (sym (missed d x)) (subst (λ z. Takes-to q t x z) (sym (missed w y)) m)
+
+    -- What ends in the window is allowed.
+    within_edges : (t x y : ℝ) → o ≤ t → Ends-in edges t x y → (Allowed W q θ t (x - d) (y - w) → ⊥) → ⊥
+    within_edges t x y ot ends =
+        inside t (x - d) (y - w) ot (subst (λ z. Ends-in edges t z (w + (y - w))) (sym (missed d x)) (subst (λ z. Ends-in edges t x z) (sym (missed w y)) ends))
+
+    shuts : Shut-group W q θ o → Shut q edges o
+    shuts (inl soon) = inl soon
+    shuts (inr never) = inr (λ x1 w1 x2 w2 m1 slow1 fast1 near1 m2 slow2 fast2 far2.
+        let (_, _, _, order) = facts o (≤_refl _) in
+        within_edges o (edges.near o) w1 (≤_refl _) (slow1, fast1, ≤_refl _, order) (λ one.
+        within_edges o (edges.far o) w2 (≤_refl _) (slow2, fast2, order, ≤_refl _) (λ two.
+          never _ _ _ _ _ _ (misses o x1 w1 m1) one (lin near1 (reify atom) unfold follows in tt) (misses o x2 w2 m2) two (lin far2 (reify atom) unfold follows in tt))))
+
+    lists : (T : ℝ) → Unlisted-group W q θ o T → Unlisted-from q edges o T
+    lists T (one, two, peaks) =
+        (λ s os m most. ≤_of_not-lt _ _ (λ early.
+           let (_, _, speeds, places) = facts s os in
+           within_edges s (edges.near s) (edges.fast s) os (speeds, ≤_refl _, ≤_refl _, places) (λ ok.
+             not-lt_of_≤ _ _ (one s _ _ os ok (λ x' y' other. let e = outside s x' y' os other in
+               (lin e.1 (reify atom) unfold follows in tt, lin e.2 (reify atom) unfold follows in tt)) (misses s _ _ m)
+               (λ x' m'. lin (most (d + x') (subst (λ z. Takes-to q s (d + x') z) (missed w (edges.fast s)) m')) (reify atom) unfold follows in tt)) early)),
+         λ s os m least. ≤_of_not-lt _ _ (λ early.
+           let (_, _, speeds, places) = facts s os in
+           within_edges s (edges.far s) (edges.slow s) os (≤_refl _, speeds, places, ≤_refl _) (λ ok.
+             not-lt_of_≤ _ _ (two s _ _ os ok (λ x' y' other. let e = outside s x' y' os other in
+               (lin e.0 (reify atom) unfold follows in tt, lin e.3 (reify atom) unfold follows in tt)) (misses s _ _ m)
+               (λ x' m'. lin (least (d + x') (subst (λ z. Takes-to q s (d + x') z) (missed w (edges.slow s)) m')) (reify atom) unfold follows in tt)) early)),
+         λ down p h s x y os peak ends enters. ≤_of_not-lt _ _ (λ early.
+           within_edges s x y os ends (λ ok.
+             not-lt_of_≤ _ _ (peaks down p h s (x - d) (y - w) os
+               (subst (λ z. Peak q down p h s z (w + (y - w))) (sym (missed d x)) (subst (λ z. Peak q down p h s x z) (sym (missed w y)) peak)) ok (entered down s x y os enters)) early)))
+      where
+        entered : (down : Bool) (s x y : ℝ) → o ≤ s → Enters q edges down s x y → Enters-group W q θ down s (x - d) (y - w)
+        entered down s x y os (inl ramp) = inl ramp
+        entered false s x y os (inr (inl is)) = inr (inl (λ x' y' other. lin ((outside s x' y' os other).0 & of_≡ is) (reify atom) unfold follows in tt))
+        entered false s x y os (inr (inr is)) = inr (inr (λ x' y' other. lin ((outside s x' y' os other).2 & of_≡ is) (reify atom) unfold follows in tt))
+        entered true s x y os (inr (inl is)) = inr (inl (λ x' y' other. lin ((outside s x' y' os other).1 & of_≡ is) (reify atom) unfold follows in tt))
+        entered true s x y os (inr (inr is)) = inr (inr (λ x' y' other. lin ((outside s x' y' os other).3 & of_≡ is) (reify atom) unfold follows in tt))
+
+    by_fourth : (T : ℝ) → Shut-group W q θ o → Unlisted-group W q θ o T
+        → (s x y : ℝ) → o ≤ s → Misses-by q s x y → Within W q θ s x y → T ≤ s
+    by_fourth T shut unlisted s x y os path within =
+        let limits = path.9 s path.3 (≤_refl _) in
+        let small : abs (w + y) ≤ real q.v = abs_le _ _ (lin (limits.2 & of_≡ path.7) (reify atom) unfold follows in tt) (lin (limits.3 & of_≡ path.7) (reify atom) unfold follows in tt) in
+        listed_from q edges o T able (λ s' os' _. moves s' os') (shuts shut) (lists T unlisted) (d + x) (w + y) s os path (outside s x y os (within, small))
+
+  -- ---- The fourth case
+
+  abbrev away : ℝ
+  away = real (nat 2 ⊠ q.d)
+
+  abbrev both : ℝ
+  both = real (q.u ⊞ q.w)
+
+  four0 : 𝟘 ≤ four
+  four0 = ≤_of_< _ _ (rat-pos ℝ (nat 4) (//_pos 4 1 omega omega))
+
+  size_least : (x : ℝ) → (neg (abs x) ≤ x) × (x ≤ abs x)
+  size_least x = of_abs_le x (abs x) (≤_refl _)
+
+  -- Without a way to go, the bound is constant.
+  no_way : away ≡ 𝟘 → (o : ℝ) → 𝟘 ≤ o → Fourth (λ _. four * abs both) o
+  no_way none o from0 =
+      (λ s os. tame_mul o s os _ _ (tame_known o s os _ (known_rat _)) (tame_known o s os _ (known_abs _ (known_rat _))),
+       λ t ot.
+         let t0 = ≤_trans _ _ _ from0 ot in
+         let n0 = abs_nonneg ℝ_algebra both in
+         let is : abs (gap t) ≡ abs both * t = let (l, h) = size_least both in ≤_antisymm _ _
+               (abs_le _ _ (lin (of_≡ none & h ✕ t0) (reify atom) unfold follows in tt) (lin (of_≡ none & l ✕ t0) (reify atom) unfold follows in tt))
+               (by_size t t0 (gap t) (abs (gap t)) (size_least (gap t)) (to_≡ (lin (of_≡ none) (reify atom) unfold follows in tt))) in
+         (times_nonneg _ _ four0 n0,
+          λ P Pa h. classical (𝟘 < t) _ _
+            (λ tp. mul_cancel ℝ_algebra _ _ t (λ bad. not-lt_of_≤ _ _ bad tp) (lin (h & multiple four (of_≡ is)) (reify atom) unfold follows in tt))
+            (λ n. let z : t ≡ 𝟘 = ≤_antisymm _ _ (≤_of_not-lt _ _ n) t0 in lin (multiple P (of_≡ z) & four0 ✕ n0) (reify atom) unfold follows in tt),
+          λ G G0 Ga h. lin (h ✕ t0 & multiple four (of_≡ is)) (reify atom) unfold follows in tt))
+    where
+      by_size : (t : ℝ) → 𝟘 ≤ t → (g m : ℝ) → (neg m ≤ g) × (g ≤ m) → g ≡ neg (both * t) → abs both * t ≤ m
+      by_size t t0 g m (l, h) e = classical (𝟘 ≤ both) _ _
+          (λ up. lin (l & of_≡ e & multiple t (of_≡ (abs_of_nonneg ℝ_algebra both up))) (reify atom) unfold follows in tt)
+          (λ n. lin (h & of_≡ e & multiple t (of_≡ (abs_of_nonpos ℝ_algebra both (≤_of_not-≤ _ _ n)))) (reify atom) unfold follows in tt)
+
+  -- With one, it is four times the gap over t. Before a time η another bound of `Needs-in`, the limit a, is the lesser one.
+  mod _ (η : ℚ) (ηp : Q.𝟘 ≺ η) (early : (t : ℝ) → 𝟘 ≤ t → t ≤ rat η → a * (rat η * rat η) ≤ four * abs (gap t)) where
+
+    abbrev η' : ℝ
+    η' = rat η
+
+    abbrev pos : 𝟘 < η'
+    pos = rat-pos ℝ η ηp
+
+    abbrev from_η : ℝ → ℝ
+    from_η t = max η' t
+
+    from_pos : (t : ℝ) → 𝟘 < from_η t
+    from_pos t = <_of_<_of_≤ _ _ _ pos (≤-max_left ℝ_algebra η' t)
+
+    abbrev over_t : ℝ → ℝ
+    over_t t = inv_from η' pos (from_η t)
+
+    inverted : (t : ℝ) → inv (from_η t) (inr (from_pos t)) ≡ over_t t
+    inverted t = IsInv-inv_from η' (from_η t) pos (from_η t) (inr (from_pos t)) (≤-max_left ℝ_algebra η' t, ≤_refl _)
+
+    one : (t : ℝ) → from_η t * over_t t ≡ 𝟙
+    one t = ap (λ z. from_η t * z) (sym (inverted t)) ∙ mul-inv (from_η t) (inr (from_pos t))
+
+    over0 : (t : ℝ) → 𝟘 ≤ over_t t
+    over0 t = lin (≤_of_< _ _ (inv-pos (from_η t) (inr (from_pos t)) (from_pos t)) & of_≡ (inverted t)) (reify atom) unfold follows in tt
+
+    tame_over : (o s : ℝ) → o ≤ s → Tame o s over_t
+    tame_over o s os =
+        let larger = tame_max o s os _ _ (tame_known o s os η' (known_rat η)) (tame_id o s os) in
+        let B = from_η s in
+        (Uniform-after o s η' B (inv_from η' pos) from_η
+           (λ t i. (≤-max_left ℝ_algebra η' t, max-≤ ℝ_algebra _ _ _ (≤-max_left ℝ_algebra η' s) (≤_trans _ _ _ i.1 (≤-max_right ℝ_algebra η' s))))
+           (Uniform-inv η' B (inv_from η' pos) pos (IsInv-inv_from η' B pos)) larger.0,
+         λ r i. subst Rational (inverted (rat r)) (known_inv (from_η (rat r)) (from_pos (rat r)) (larger.1 r i)))
+
+    some_way : (o : ℝ) → 𝟘 ≤ o → Fourth (λ t. four * abs (gap t) * over_t t) o
+    some_way o from0 =
+        (λ s os.
+           let still : (c : ℝ) → Rational c → Tame o s (λ _. c) = tame_known o s os in
+           tame_mul o s os _ _ (tame_mul o s os _ _ (still _ (known_rat _)) (tame_abs o s _ (tame_add o s os _ _ (still _ (known_rat _))
+             (tame_neg o s os _ (tame_mul o s os _ _ (still _ (known_rat _)) (tame_id o s os)))))) (tame_over o s os),
+         λ t ot.
+           let t0 = ≤_trans _ _ _ from0 ot in
+           let g0 = times_nonneg _ _ four0 (abs_nonneg ℝ_algebra (gap t)) in
+           let E = over_t t in
+           let g = four * abs (gap t) in
+           let small : t ≤ η' → η' * E ≡ 𝟙 = λ h. ap (λ z. z * E) (sym (max-eq_left ℝ η' t h)) ∙ one t in
+           let large : (t ≤ η' → ⊥) → t * E ≡ 𝟙 = λ n. ap (λ z. z * E) (sym (max-eq_right ℝ η' t (≤_of_not-≤ _ _ n))) ∙ one t in
+           (times_nonneg _ _ g0 (over0 t),
+            λ P Pa h. classical (t ≤ η') _ _
+              (λ tη. lin (early t t0 tη ✕ over0 t & multiple (a * η') (of_≡ (small tη)) & a0 ✕ tη & Pa ✕ t0) (reify atom) unfold follows in tt)
+              (λ n. lin (h ✕ over0 t & multiple (P * t) (of_≡ (large n))) (reify atom) unfold follows in tt),
+            λ G G0 Ga h. classical (t ≤ η') _ _
+              (λ tη.
+                let square : t * t ≤ η' * η' = lin (tη ✕ t0 & tη ✕ ≤_of_< _ _ pos) (reify atom) unfold follows in tt in
+                lin (Ga ✕ t0 & a0 ✕ square & early t t0 tη) (reify atom) unfold follows in tt)
+              (λ n. lin (h ✕ t0 & multiple g (of_≡ (large n))) (reify atom) unfold follows in tt)))
+
+  -- Such a time.
+  before_most : 𝟘 < abs away → ((η : ℚ) → Q.𝟘 ≺ η → ((t : ℝ) → 𝟘 ≤ t → t ≤ rat η → a * (rat η * rat η) ≤ four * abs (gap t)) → ⊥) → ⊥
+  before_most some each = share (four * (abs both + a)) (abs away) some (λ ε e fits_.
+      let (η, ηp, l1, l2) = smaller ε (1 // 1) e (//_pos 1 1 omega omega) in
+      each η ηp (λ t t0 tη.
+        let η0 = ≤_of_< _ _ (rat-pos ℝ η ηp) in
+        let n0 = abs_nonneg ℝ_algebra both in
+        let (l, h) = size_least (gap t) in
+        let (l', h') = size_least both in
+        let apart : abs away ≤ abs (gap t) + abs both * t = abs_le _ _ (lin (l & l' ✕ t0) (reify atom) unfold follows in tt) (lin (h & h' ✕ t0) (reify atom) unfold follows in tt) in
+        let c0 : 𝟘 ≤ four * (abs both + a) = times_nonneg _ _ four0 (lin (n0 & a0) (reify atom) unfold follows in tt) in
+        let within : four * (abs both + a) * rat η ≤ abs away = lin (fits_ & c0 ✕ l1) (reify atom) unfold follows in tt in
+        let short : a * (rat η * rat η) ≤ a * rat η = lin (a0 ✕ η0 ✕ l2) (reify atom) unfold follows in tt in
+        let an : 𝟘 ≤ a * rat η = times_nonneg _ _ a0 η0 in
+        let nη : 𝟘 ≤ abs both * rat η = times_nonneg _ _ n0 η0 in
+        lin (apart & within & short & an & nη & n0 ✕ tη & abs_nonneg ℝ_algebra away) (reify atom) unfold follows in tt))
+
+pub listed_group : Listed-group
+listed_group W q θ o T able target θ0 from0 shut unlisted s x y os path within = ≤_of_not-lt _ _ (λ early.
+    let done : T ≤ s → ⊥ = λ h. not-lt_of_≤ _ _ h early in
+    split (𝟘 < abs (away W q θ able target θ0))
+      (λ some. before_most W q θ able target θ0 some (λ η ηp soon.
+        done (by_fourth W q θ able target θ0 o from0 _ (some_way W q θ able target θ0 η ηp soon o from0) T shut unlisted s x y os path within)))
+      (λ n.
+        let (l, h) = size_least W q θ able target θ0 (away W q θ able target θ0) in
+        let none = ≤_of_not-lt _ _ n in
+        done (by_fourth W q θ able target θ0 o from0 _
+          (no_way W q θ able target θ0 (≤_antisymm _ _ (≤_trans _ _ _ h none) (lin (l & none) (reify atom) unfold follows in tt)) o from0) T shut unlisted s x y os path within)))

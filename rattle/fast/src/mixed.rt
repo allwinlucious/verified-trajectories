@@ -12,7 +12,9 @@ use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
-use crate::search::{Comes, Pace, search};
+use crate::raise::{raised, saves};
+use crate::raise_all::under_way;
+use crate::search::{Comes, Pace, search, sooner};
 use crate::waiting::timed;
 use crate::why;
 
@@ -84,39 +86,66 @@ impl Comes for Near {
     }
 }
 
-/// As `plan_waiting` of `group_all` and `plain_group`, for at most 16 joints of both kinds.
+/// As `plan_waiting` of `group_all` and `plain_group`, for at most 16 joints of both kinds; without waits as `plan_paced`.
 #[inline(never)]
-pub fn plan(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut f64) -> u32 {
+pub fn plan<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut f64, tries: &mut u32) -> u32
+    where l >= 1, logic l
+    ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+    ensures declines { result ≢ 0 → specs.Declines result }
+{
     let n = joints.len();
     if n > MOST {
         return why::INPUT;
     }
-    let mut all = [nobody(); MOST];
-    plan_many(joints, waits, pace, &mut all[..n], out, cycles)
+    let (mut all, mut other) = ([nobody(); MOST], [NOTHING; MOST]);
+    plan_many(joints, waits, pace, &mut all[..n], &mut other[..n], out, cycles, tries)
 }
 
-/// The same for any number of joints, with one place for each in `all`.
+/// The same for any number of joints, with one place for each in `all` and in `other`.
 #[inline(never)]
-pub fn plan_many(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], out: &mut [Either], cycles: &mut f64) -> u32 {
-    match together(joints, waits, pace, all, out) {
-        Ok((_, k)) => {
-            *cycles = k;
-            why::DONE
-        }
-        Err(code) => code,
+pub fn plan_many<level l>(
+    joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], other: &mut [Either], out: &mut [Either], cycles: &mut f64, tries: &mut u32,
+) -> u32
+    where l >= 1, logic l
+    ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
+    ensures declines { result ≢ 0 → specs.Declines result }
+{
+    *tries = 0;
+    if other.len() != out.len() {
+        return why::INPUT;
     }
+    let (slow, k) = match together(joints, waits, pace, 7000.0, false, all, out) {
+        Ok(found) => found,
+        Err(code) => return if (code == why::DONE) | (code == 2) | (code == 6) { why::REFUSED } else { code },
+    };
+    *cycles = k;
+    let until = sooner(slow);
+    // A group that waits for a way back gets no raised limits.
+    if waits.iter().any(|w| w.high > 0.0) || (pace.from(0.0).0 > until) || !under_way(joints) {
+        return why::DONE;
+    }
+    *tries = 1;
+    if let Ok((quick, k)) = together(joints, waits, pace, until, true, all, other) {
+        if saves(slow, quick) {
+            *tries = 2;
+            *cycles = k;
+            out.copy_from_slice(other);
+        }
+    }
+    why::DONE
 }
 
-fn together(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], out: &mut [Either]) -> Result<(f64, f64), u32> {
+/// `raise`: under limits raised by a hair.
+fn together(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, raise: bool, all: &mut [Near], out: &mut [Either]) -> Result<(f64, f64), u32> {
     let n = joints.len();
     if !timed(waits, n) | (n == 0) | (all.len() != n) | (out.len() != n) | !pace.fair() {
         return Err(why::INPUT);
     }
     let (mut hard, mut last) = (0, -1.0);
     for i in 0..n {
-        let q = &joints[i];
+        let q = if raise { raised(&joints[i]).ok_or(why::INPUT)? } else { joints[i] };
         let own = if q.limits.j_max < f64::INFINITY {
-            let (k, own) = known(q)?;
+            let (k, own) = known(&q)?;
             all[i] = Near::Jerk(group_near::Near::new(&k.s));
             own
         } else {
@@ -133,7 +162,7 @@ fn together(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], out
         }
     }
     let mut lists = [Lists { jerk: group_near::EMPTY, plain: plain_group_near::EMPTY }; 2];
-    search(all, waits, hard, pace, 0.0, &mut lists, out).ok_or(if f64::max(last, pace.least) > 7000.0 { why::LONG } else { why::CHECK })
+    search(all, waits, hard, pace, 0.0, until, &mut lists, out).ok_or(if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK })
 }
 
 /// The motion as `Move`, where the joint has a jerk limit.
