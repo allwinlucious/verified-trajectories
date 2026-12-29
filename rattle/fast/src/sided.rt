@@ -9,7 +9,7 @@ ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌
 
 use pairs::exact::Pair;
 use pairs::once::{by, larger, minus, plus, size, smaller};
-use ramps::nat::{D, at_most, constant, decode, plus as sum, times};
+use ramps::nat::{D, at_most, constant, decode, plus as added_to, times as multiplied};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::near::{self, CORNERS, Found, aimed, balanced, polish, pulse, reach, room, sharp, span, summed, taken, unpeaked};
@@ -18,7 +18,9 @@ use crate::one_check::{LASTS, Limits, State, bounded, errors, faults, turned};
 use crate::one_answer::added;
 use crate::plain_check::{counts, range, sized};
 use crate::plain_sided::{below, equal};
-use crate::sided_level::{Caps, Ends, least, unmet};
+use crate::sided_level::{Caps, Ends, least};
+use crate::sided_short::{Toward, opposite, unmet};
+use crate::counted::{Counted, float, pair, sum, times};
 use crate::twice::{max, min};
 use crate::why;
 
@@ -53,9 +55,9 @@ fn settles(u: f64, a: f64, top: f64, jerk: f64) -> bool
     ensures below { result ≡ true → specs.Settles-below u a jerk top }
     ensures over { result ≡ false → specs.Settles-over u a jerk top }
 {
-    let two = times(&constant(2, 0), &exactly(jerk));
+    let two = multiplied(&constant(2, 0), &exactly(jerk));
     let a = exactly(a);
-    at_most(&sum(&times(&two, &exactly(u)), &times(&a, &a)), &times(&two, &exactly(top)))
+    at_most(&added_to(&multiplied(&two, &exactly(u)), &multiplied(&a, &a)), &multiplied(&two, &exactly(top)))
 }
 
 /// The limit that counts for the settled speed of a start: `top`, or that speed rounded up if it is past the given limit by no more than the share.
@@ -164,23 +166,40 @@ fn caps(x: &Sided, more: f64) -> Caps {
     Caps { up: x.up * x.jerk + more, down: x.down * x.jerk + more, rise: x.rise, fall: x.fall }
 }
 
-/// Whether surely no motion to a corner is over before `time`. `off` is a speed, and both are times the jerk limit.
+/// The limit `v` of the speed, with what a motion may miss: times the jerk limit.
 #[inline(always)]
 #[total]
-fn before(x: &Sided, off: f64, time: f64) -> bool {
-    unmet(&seen_by(x, off, off, 0.0), &caps(x, 2.0 * off.abs()), time)
+fn widened(v: f64, jerk: f64, may: f64) -> Counted
+    ensures top { specs.Widened-top v jerk may result }
+{
+    sum(times(float(v), float(jerk)), float(may))
+}
+
+/// The request in the direction `down`, with what a motion may miss: all times the jerk limit, the way times its square.
+#[inline(always)]
+#[total]
+fn toward<level l>(x: &Sided, down: bool, may: f64) -> Toward
+    where l >= 1, logic l
+    requires { specs.Sided-Held x.now × specs.IsFinite may }
+    ensures ends { specs.Upto 100 result.b × specs.Upto 100 result.f }
+    ensures aims { (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Aims (specs.Asked-in q (specs.bounds x.now) (specs.number may) down) result }
+{
+    let s = &x.wide;
+    let way = Counted { high: s.d2.high, low: s.d2.low, off: by(1e-29, size(s.d2.high)) };
+    let v = Toward { u: pair(s.u), b: s.a0, w: pair(s.w), f: s.af, d: times(float(0.5), way), first: x.rise, last: x.fall, top: widened(x.up, x.jerk, may), may };
+    if down { opposite(&v, x.fall, x.rise, widened(x.down, x.jerk, may)) } else { v }
 }
 
 const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
 
 /// What `near::unbeaten` promises, for these limits. A motion that keeps them keeps the larger ones too, so that a yes for those is enough.
 #[total]
-pub fn unbeaten<level l>(x: &Sided, time: f64) -> bool
+pub fn unbeaten<level l>(x: &Sided, time: f64, down: bool) -> bool
     where l >= 1, logic l
     requires { specs.Sided-Held x.now }
     ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Unbeaten-by q (specs.bounds x.now) time }
 {
-    near::unbeaten(&x.wide, time) || slower(x, time)
+    near::unbeaten(&x.wide, time) || slower(x, time, down)
 }
 
 /// The request under the limit `cap` of the acceleration, if that is no less than the accelerations at the ends.
@@ -192,22 +211,10 @@ fn limited(s: &Sums, cap: f64) -> Option<Sums>
     if (s.a0.abs() <= cap) & (s.af.abs() <= cap) { Some(Sums { cap, ..*s }) } else { None }
 }
 
-/// `near::unpeaked` for a direction whose limit is `cap`. That counts its rounding by the limit, so where an acceleration at an end is larger the
-/// errors are wider by as much as that adds.
-#[total]
-fn peakless<level l>(s: &Sums, cap: f64, down: bool, time: f64, more: f64) -> bool
-    where l >= 1, logic l
-    requires { specs.Held s.now × specs.Capping cap × specs.Lasted time × specs.Small more }
-{
-    let over = larger(minus(larger(size(s.a0), size(s.af)), cap), 0.0);
-    let long = plus(time, by(3.0, plus(over, cap)));
-    unpeaked(&Sums { cap, ..*s }, down, time, plus(more, larger(by(by(1.8e-14, over), long), 0.0)))
-}
-
 /// The same where only these limits rule a shorter motion out.
 #[inline(never)]
 #[total]
-fn slower<level l>(x: &Sided, time: f64) -> bool
+fn slower<level l>(x: &Sided, time: f64, down: bool) -> bool
     where l >= 1, logic l
     requires { specs.Sided-Held x.now }
     ensures unbeaten { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Unbeaten-by q (specs.bounds x.now) time }
@@ -217,13 +224,13 @@ fn slower<level l>(x: &Sided, time: f64) -> bool
     }
     let s = &x.wide;
     let time = reach(s, time);
-    outlasts(x, time, room(s, SIZES[0])) || outlasts(x, time, room(s, SIZES[1])) || outlasts(x, time, room(s, SIZES[2]))
+    outlasts(x, time, room(s, SIZES[0]), down) || outlasts(x, time, room(s, SIZES[1]), down) || outlasts(x, time, room(s, SIZES[2]), down)
 }
 
 /// Whether no motion that ends within the errors `may` of the speed, and as much of the way for each second, is over before `time`, both times the
 /// jerk limit.
 #[total]
-fn outlasts<level l>(x: &Sided, time: f64, may: f64) -> bool
+fn outlasts<level l>(x: &Sided, time: f64, may: f64, down: bool) -> bool
     where l >= 1, logic l
     requires { specs.Sided-Held-with x.now may × specs.Lasted time }
     ensures outlasts {
@@ -231,9 +238,9 @@ fn outlasts<level l>(x: &Sided, time: f64, may: f64) -> bool
         → specs.Sided-Unmatched q (specs.bounds x.now) (specs.real (specs.val time))
     }
 {
-    let s = &x.wide;
-    let more = by(may, 1.000000001);
-    peakless(s, x.rise, false, time, more) && peakless(s, x.fall, true, time, more) && before(x, more, time) && before(x, -more, time)
+    // So much more that it is above 0 between two states at rest too.
+    let more = plus(may, 1e-60);
+    unmet(&toward(x, down, more), &toward(x, !down, more), time)
 }
 
 /// Whether the words land and keep the limits.
@@ -381,7 +388,7 @@ fn answer<level l>(x: &Sided, a: &Found, near: bool) -> Option<Plan>
         return None;
     }
     let time = summed(&row);
-    if lands(x, &v, time, &row) && unbeaten(x, span(&x.wide, &v, time)) { Some(one::done(&x.wide, &v, time, &row, near)) } else { None }
+    if lands(x, &v, time, &row) && unbeaten(x, span(&x.wide, &v, time), v.down) { Some(one::done(&x.wide, &v, time, &row, near)) } else { None }
 }
 
 /// The motion of one joint.
@@ -445,6 +452,6 @@ pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row
         return 128;
     }
     let time = summed(&q);
-    let late = if unbeaten(&x, span(&x.wide, &v, time)) { 0 } else { LASTS };
+    let late = if unbeaten(&x, span(&x.wide, &v, time), v.down) { 0 } else { LASTS };
     late | faults(&x.wide, &v, time, &q, true) | if keeps(&x, &v, &q) { 0 } else { crate::one_check::KEEPS }
 }
