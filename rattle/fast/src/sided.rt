@@ -9,7 +9,7 @@ ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌
 
 use pairs::exact::Pair;
 use pairs::once::{by, larger, minus, plus, size, smaller};
-use ramps::nat::{D, at_most, constant, decode, plus as added_to, times as multiplied};
+use ramps::near::{N, at_most, constant, decode, plus as added_to, times as multiplied};
 
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::near::{self, CORNERS, Found, aimed, balanced, polish, pulse, reach, room, sharp, span, summed, taken, unpeaked};
@@ -39,21 +39,20 @@ pub struct Sided {
 
 #[inline(always)]
 #[total]
-fn exactly(x: f64) -> D
+fn exactly(x: f64) -> N
     requires { IsFinite x }
-    ensures value { result.0 ≡ val x }
-    ensures size { result.1 ≤ 1074 }
+    ensures { result ≡ val x }
 {
     decode(x.to_bits())
 }
 
-/// Whether the speed u is within `top` once the acceleration a, which is not below 0, is gone.
+/// Whether the speed u is within `top` once the acceleration a, which is not below 0, is gone. None where that is not certain.
 #[inline(always)]
 #[total]
-fn settles(u: f64, a: f64, top: f64, jerk: f64) -> bool
+fn settles(u: f64, a: f64, top: f64, jerk: f64) -> Option<bool>
     requires { IsFinite u × IsFinite a × IsFinite top × IsFinite jerk }
-    ensures below { result ≡ true → specs.Settles-below u a jerk top }
-    ensures over { result ≡ false → specs.Settles-over u a jerk top }
+    ensures below { result ≡ Some true → specs.Settles-below u a jerk top }
+    ensures over { result ≡ Some false → specs.Settles-over u a jerk top }
 {
     let two = multiplied(&constant(2, 0), &exactly(jerk));
     let a = exactly(a);
@@ -66,7 +65,7 @@ fn raised(u: f64, a: f64, top: f64, given: f64, jerk: f64) -> Option<f64>
     requires { specs.Raising u a given jerk top }
     ensures raised { (r : _) → result ≡ Some r → specs.Raised-to u a given jerk top r }
 {
-    if a <= 0.0 || settles(u, a, top, jerk) {
+    if a <= 0.0 || settles(u, a, top, jerk)? {
         return Some(top);
     }
     let most = (u + 0.5 * a * a / jerk) * 1.000000000000001;
@@ -75,7 +74,7 @@ fn raised(u: f64, a: f64, top: f64, given: f64, jerk: f64) -> Option<f64>
     }
     let c = counts(given, most);
     let r = max(c, top);
-    if (most <= c) && settles(u, a, r, jerk) { Some(r) } else { None }
+    if (most <= c) && settles(u, a, r, jerk)? { Some(r) } else { None }
 }
 
 /// The settled speeds of the start and of the target are within the limits that count, which the start may raise by a hair.
@@ -92,7 +91,7 @@ fn tops(start: &State, target: &State, limits: &Limits, down: f64) -> Option<(f6
     let up = raised(start.v, start.a, up, limits.v_max, jerk)?;
     let low = raised(-start.v, -start.a, low, down, jerk)?;
     // The target's acceleration is reached from the limit, so its own sign counts the other way.
-    if (target.a >= 0.0 || settles(target.v, -target.a, up, jerk)) && (target.a <= 0.0 || settles(-target.v, target.a, low, jerk)) { Some((up, low)) } else { None }
+    if (target.a >= 0.0 || settles(target.v, -target.a, up, jerk)?) && (target.a <= 0.0 || settles(-target.v, target.a, low, jerk)?) { Some((up, low)) } else { None }
 }
 
 #[total]
@@ -150,20 +149,19 @@ pub fn keeps(x: &Sided, v: &View, q: &Row) -> bool
     (q.p <= first) & (q.z <= last) & ((m <= top * x.jerk * 1.0000000000000282) | (q.p <= 0.0) | (q.z <= 0.0))
 }
 
-/// The request to a target that is `speed` faster and `way` further, seen by someone who moves at the speed `off` the other way: all times the
-/// jerk limit, the way times its square.
+/// The request to a target that is `speed` faster and `way` further: all times the jerk limit, the way times its square.
 #[inline(always)]
 #[total]
-pub(crate) fn seen_by(x: &Sided, off: f64, speed: f64, way: f64) -> Ends {
+pub(crate) fn shifted(x: &Sided, speed: f64, way: f64) -> Ends {
     let s = &x.wide;
-    Ends { u: added(s.u, off), w: added(s.w, off + speed), b: s.a0, f: s.af, d2: added(s.d2, 2.0 * way) }
+    Ends { u: s.u, w: added(s.w, speed), b: s.a0, f: s.af, d2: added(s.d2, 2.0 * way) }
 }
 
-/// The limits, of the speed as much wider as `more` says.
+/// The limits, that of the speed times the jerk limit.
 #[inline(always)]
 #[total]
-pub(crate) fn caps(x: &Sided, more: f64) -> Caps {
-    Caps { up: x.up * x.jerk + more, down: x.down * x.jerk + more, rise: x.rise, fall: x.fall }
+pub(crate) fn caps(x: &Sided) -> Caps {
+    Caps { up: x.up * x.jerk, down: x.down * x.jerk, rise: x.rise, fall: x.fall }
 }
 
 /// The limit `v` of the speed, with what a motion may miss: times the jerk limit.
@@ -271,7 +269,7 @@ fn lands<level l>(x: &Sided, v: &View, time: Pair, row: &Row) -> bool
 /// About how long the joint takes on its own, in seconds.
 #[total]
 pub fn about(x: &Sided) -> f64 {
-    match least(&seen_by(x, 0.0, 0.0, 0.0), &caps(x, 0.0)) {
+    match least(&shifted(x, 0.0, 0.0), &caps(x)) {
         Some((down, row)) => (taken(&row).high - if down { x.wide.af - x.wide.a0 } else { x.wide.a0 - x.wide.af }) / x.jerk,
         None => 0.0,
     }
@@ -374,7 +372,7 @@ fn list<level l>(x: &Sided, long: f64, best: Option<Found>) -> Option<Found>
                 if !(sized(w) & sized(d)) {
                     break;
                 }
-                let Some((down, row)) = least(&seen_by(x, 0.0, w, d), &caps(x, 0.0)) else { break };
+                let Some((down, row)) = least(&shifted(x, w, d), &caps(x)) else { break };
                 let Some(t) = aimed(s, w, 2.0 * d, s.speed) else { break };
                 let (b, f) = if down { (-s.a0, -s.af) } else { (s.a0, s.af) };
                 time = taken(&row).high - (b - f);
@@ -440,7 +438,7 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
             return Ok(p);
         }
     }
-    let first = least(&seen_by(&x, 0.0, 0.0, 0.0), &caps(&x, 0.0));
+    let first = least(&shifted(&x, 0.0, 0.0), &caps(&x));
     let mut best = None;
     let mut long = 7000.0 * x.jerk;
     if let Some((down, row)) = first {
