@@ -69,6 +69,11 @@ pub fn certify<level l>(p: &Plain) -> Option<(f64, bool)>
     }
 }
 
+/// The number at or just above.
+pub fn up(x: Pair) -> f64 {
+    if x.low > 0.0 { f64::from_bits(x.high.to_bits().wrapping_add(1)) } else { x.high }
+}
+
 /// The end of the times in which the joint cannot arrive, if `time` is among them.
 #[inline(never)]
 pub fn blocked(p: &Plain, time: f64) -> Option<f64> {
@@ -86,7 +91,7 @@ pub fn blocked(p: &Plain, time: f64) -> Option<f64> {
     let first = quotient(added(speeds, scaled(r, -1.0)), a);
     let last = quotient(added(speeds, r), a);
     let hair = CLEAR * last.high;
-    if (time - first.high > hair) & (last.high - time > hair) { cover(last) } else { None }
+    if (time - first.high > hair) & (last.high - time > hair) { Some(up(last)) } else { None }
 }
 
 /// All times the acceleration a: the whole time, the two ramps to and from the speed w, what they leave of the time, and twice what the way
@@ -161,7 +166,7 @@ fn arrives<level l>(p: &Plain, time: f64, w: f64, r: &Left) -> bool
 #[inline(always)]
 pub fn speed<level l>(p: &Plain, time: f64) -> Option<f64>
     where l >= 1, logic l
-    requires { specs.Sane p.now × specs.Is-late time }
+    requires { specs.Sane p.now }
     ensures arrives { (w : _) → result ≡ Some w → specs.Plain-Arrives p.now time w }
 {
     if !(sound(time) & (time >= 0.0)) {
@@ -194,7 +199,10 @@ pub fn lands<level l>(p: &Plain, time: f64, w: f64) -> bool
     requires { specs.Sane p.now }
     ensures lands { result ≡ true → specs.Plain-Arrives p.now time w }
 {
-    sound(w) && (sound(time) & (time >= 0.0)) && arrives(p, time, w, &left(p, time, w))
+    if !sound(w) | !(sound(time) & (time >= 0.0)) {
+        return false;
+    }
+    arrives(p, time, w, &left(p, time, w))
 }
 
 /// Which clauses a joint of a group breaks, for the tests.

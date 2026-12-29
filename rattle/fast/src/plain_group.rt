@@ -80,7 +80,7 @@ fn slowest<level l>(p: &[Plain; MOST], n: usize, near: &mut bool) -> Option<(f64
 /// A turn of each joint for the time `time`, or a later time that is worth a try.
 fn turns<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &mut [Turn]) -> Option<Option<f64>>
     where l >= 1, logic l
-    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n × specs.Is-late time }
+    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n }
     ensures driven { result ≡ Some None → specs.Plain-Driven p.now n time out.new }
     ensures same { length out.new ≡ length out.old }
 {
@@ -88,7 +88,7 @@ fn turns<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &mut [Turn]) -> O
     while i < n {
         match speed(&p[i], time) {
             Some(w) => out[i] = Turn { time, w },
-            None => return blocked(&p[i], time).map(Some),
+            None => return Some(Some(blocked(&p[i], time)?)),
         }
         i += 1;
     }
@@ -144,21 +144,23 @@ fn together<level l>(joints: &[Joint], out: &mut [Turn], near: &mut bool) -> Res
     if landed(&p, n, time, out) && unbeaten(&p, n, 0, time) { Ok(time) } else { Err(why::CHECK) }
 }
 
-/// Whether each joint lands after `time` with its turn.
-fn landed<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &[Turn]) -> bool
+/// Whether each joint lands after `time` with the speed of its turn, which gets that time.
+fn landed<level l>(p: &[Plain; MOST], n: usize, time: f64, out: &mut [Turn]) -> bool
     where l >= 1, logic l
-    requires { (length out.now ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n }
-    ensures driven { result ≡ true → specs.Is-time time × specs.Plain-Driven p.now n time out.now }
+    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Plain-Sane p.now n }
+    ensures driven { result ≡ true → specs.Is-time time × specs.Plain-Driven p.now n time out.new }
+    ensures same { length out.new ≡ length out.old }
 {
     if !((time >= 0.0) & (time <= 7000.0)) {
         return false;
     }
     let mut i = 0;
     while i < n {
-        let m = out[i];
-        if (m.time.to_bits() != time.to_bits()) || !lands(&p[i], time, m.w) {
+        let w = out[i].w;
+        if !lands(&p[i], time, w) {
             return false;
         }
+        out[i] = Turn { time, w };
         i += 1;
     }
     true
