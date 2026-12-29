@@ -1,0 +1,113 @@
+-- The furthest motion to one speed at the end, and the crossing of `Along`, whichever of the two ends is faster without its acceleration: where
+-- that is the start, the motions are read backwards.
+from RattleGenerated.Prelude use ThisTarget
+mod Passing ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Motions.Along use crossing
+from Rattle.fast.crate.proofs.Motions.Corner use furthest, Gate, l, r, tied
+from Rattle.fast.crate.proofs.Motions.Crosses use known_add, known_mul, known_neg, known_rat, Rational
+from Rattle.fast.crate.proofs.Motions.Peaks use meet, past
+from Rattle.position_jerk_general.specs.Motion use Motion
+from Rattle.position_jerk_general.specs.Lemmas.Attain use Calm
+from Rattle.position_jerk_general.specs.Lemmas.Mirror use unreverse
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
+from Rattle.position_jerk_general.specs.Lemmas.Upper use reverse
+from RattleFloats.Proofs.Real use ≤_refl
+from RattleFloats.Solve.Real use alike, atom, follows, lin, of_≡, ring, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use In, max, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<
+from reals.Field.Strict use zero-lt-one, <_of_same_gap
+from reals.Rational.Rat use leb, ◌//◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌≡◌
+
+-- Two rational values compare.
+pub compare : (x y : ℝ) → Rational x → Rational y → (x ≤ y) ⊎ (y < x)
+compare x y (p, ep) (q, eq) = elim (which (leb p q)) [
+    | inl le ↦ inl (lin (leb_true _ _ le & of_≡ ep & of_≡ eq) (reify atom) unfold follows in tt)
+    | inr gt ↦ inr (subst (λ z. z < x) eq (subst (λ z. rat q < z) ep (leb_false _ _ gt)))
+  ]
+
+twice_neg : (x : ℝ) → neg (neg x) ≡ x
+twice_neg x = ring (reify atom) (unfold alike in tt)
+
+pub no : 𝟙 {R = ℝ} ≤ 𝟘 → ⊥
+no bad = not-lt_of_≤ _ _ bad (zero-lt-one ℝ)
+
+mod _ (u b w f v a : ℝ) (ku : Rational u) (kb : Rational b) (kw : Rational w) (kf : Rational f) (ka : Rational a) where
+
+  abbrev Forward : Type 0
+  Forward = (l u b w f v a ≤ r u b w f v a) × ((𝟘 ≤ f) ⊎ ((f < b) ⊎ (l u b w f v a < r u b w f v a)))
+
+  abbrev Backward : Type 0
+  Backward =
+      (l w (neg f) u (neg b) v a ≤ r w (neg f) u (neg b) v a)
+      × ((𝟘 ≤ neg b) ⊎ ((neg b < neg f) ⊎ (l w (neg f) u (neg b) v a < r w (neg f) u (neg b) v a)))
+
+  known_square : (x : ℝ) → Rational x → Rational (½ * x * x)
+  known_square x k = known_mul _ _ (known_mul _ _ (known_rat (1 // 2)) k) k
+
+  oriented : Forward ⊎ Backward
+  oriented =
+      let kl = known_add _ _ ku (known_neg _ (known_square b kb)) in
+      let kr = known_add _ _ kw (known_neg _ (known_square f kf)) in
+      elim (compare (r u b w f v a) (l u b w f v a) kr kl) [
+        | inr less ↦ inl (≤_of_< _ _ less, inr (inr less))
+        | inl le ↦ elim (compare (l u b w f v a) (r u b w f v a) kl kr) [
+            | inr more ↦ inr (lin le (reify atom) unfold follows in tt, inr (inr (<_of_same_gap _ _ _ _ more (lin tt (reify atom) unfold follows in tt))))
+            | inl ge ↦ elim (compare 𝟘 f (known_rat (0 // 1)) kf) [
+                | inl f0 ↦ inl (ge, inl f0)
+                | inr f0 ↦ elim (compare b f kb kf) [
+                    | inr fb ↦ inl (ge, inr (inl fb))
+                    | inl bf ↦ inr (lin le (reify atom) unfold follows in tt, inl (lin (bf & ≤_of_< _ _ f0) (reify atom) unfold follows in tt))
+                  ]
+              ]
+          ]
+      ]
+
+  back_gate : (t : ℝ) → Gate u b w f a t → Gate w (neg f) u (neg b) a t
+  back_gate t ((e1, e2), up, down) =
+      let one : meet (neg u) (neg b) (neg f) a t ≡ meet w (neg f) (neg b) a t = ring (reify atom) (unfold alike in tt) in
+      let one' : past (neg u) (neg b) (neg f) a t ≡ past w (neg f) (neg b) a t = ap (λ m. max (m - a) 𝟘) one in
+      let two : meet u b f a t ≡ meet (neg w) (neg (neg f)) (neg (neg b)) a t = ring (reify atom) (unfold alike in tt) in
+      let two' : past u b f a t ≡ past (neg w) (neg (neg f)) (neg (neg b)) a t = ap (λ m. max (m - a) 𝟘) two in
+      ((lin e1 (reify atom) unfold follows in tt, lin e2 (reify atom) unfold follows in tt),
+       lin (down & of_≡ (ap (λ m. m * m) one')) (reify atom) unfold follows in tt,
+       lin (up & of_≡ (ap (λ m. m * m) two')) (reify atom) unfold follows in tt)
+
+  mod _ (ap_ : 𝟘 < a) (cb : Calm u b v a) (cf : Calm w (neg f) v a) (sb : (b ≤ 𝟘) ⊎ (𝟘 ≤ b)) (sf : (neg f ≤ 𝟘) ⊎ (𝟘 ≤ neg f)) where
+
+    back_calm : Calm u (neg (neg b)) v a
+    back_calm = subst (λ y. Calm u y v a) (sym (twice_neg b)) cb
+
+    back_sign : (neg (neg b) ≤ 𝟘) ⊎ (𝟘 ≤ neg (neg b))
+    back_sign = subst (λ y. (y ≤ 𝟘) ⊎ (𝟘 ≤ y)) (sym (twice_neg b)) sb
+
+    -- A motion that ends slower is no further than some motion to w.
+    pub some_further : (t : ℝ) → Gate u b w f a t → (x w0 : ℝ) → Motion x u b w0 f v a 𝟙 t → w0 ≤ w
+        → ((D : ℝ) → Motion D u b w f v a 𝟙 t → x ≤ D → ⊥) → ⊥
+    some_further t gate x w0 path ww each = elim oriented [
+        | inl (lr, apart) ↦
+          no (furthest u b w f v a ap_ lr cb cf sb sf t gate (tied u b w f v a t gate apart) 𝟙 𝟘
+            (λ D path' most. absurd (each D path' (most x u w0 path (≤_refl _) ww))))
+        | inr (lr, apart) ↦
+          let gate' = back_gate t gate in
+          no (furthest w (neg f) u (neg b) v a ap_ lr cf back_calm sf back_sign t gate' (tied w (neg f) u (neg b) v a t gate' apart) 𝟙 𝟘
+            (λ D path' most. absurd (each D (unreverse D u b w f v a 𝟙 t path') (most x w0 u (reverse x u b w0 f v a 𝟙 t path) ww (≤_refl _)))))
+      ]
+
+    -- If all motions of the first time end short of the line, and one of the last time beyond it, then one between them ends on it.
+    pub passes : (p1 q1 : ℝ) → Rational p1 → Rational q1 → (start stop : ℝ) → start ≤ stop
+        → ((t : ℝ) → In start stop t → Gate u b w f a t)
+        → ((t : ℝ) → In start stop t → Motion (p1 + q1 * t) u b w f v a 𝟙 t → ⊥)
+        → ((D : ℝ) → Motion D u b w f v a 𝟙 start → D ≤ p1 + q1 * start)
+        → (D : ℝ) → Motion D u b w f v a 𝟙 stop → p1 + q1 * stop ≤ D → ⊥
+    passes p1 q1 kp kq start stop forth gates none short D path far = elim oriented [
+        | inl (lr, apart) ↦ crossing u b w f v a p1 q1 ku kb kw kf ka kp kq ap_ lr cb cf sb sf apart start stop forth gates none short D path far
+        | inr (lr, apart) ↦
+          crossing w (neg f) u (neg b) v a p1 q1 kw (known_neg f kf) ku (known_neg b kb) ka kp kq ap_ lr cf back_calm sf back_sign apart start stop forth
+            (λ t i. back_gate t (gates t i)) (λ t i path'. none t i (unreverse _ u b w f v a 𝟙 t path'))
+            (λ D' path'. short D' (unreverse D' u b w f v a 𝟙 start path')) D (reverse D u b w f v a 𝟙 stop path) far
+      ]

@@ -1,10 +1,11 @@
 """The checker of the fast planner without a jerk limit refuses the wrong programs of tests/attacks/fast and the kept wrong answers."""
 import sys
 import unittest
+from fractions import Fraction as F
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fast_plain import Ramps, clauses, read_cases, request
+from check_fast_plain import Ramps, clauses, read_cases, request, soonest
 
 
 class FastPlainChecker(unittest.TestCase):
@@ -17,12 +18,27 @@ class FastPlainChecker(unittest.TestCase):
 
     def test_silly_answers(self):
         self.assertEqual(clauses(self.rest, Ramps(0.0, 0.0, 0.0, 0.0, 0.0)), {"lands"})
-        self.assertEqual(clauses(request(0.0, 0.0, 2.0, 0.0, 2.0, 1.0), Ramps(2.0, 1.0, 1.0, 0.0, 1.0)), {"lands", "lasts"})
+        self.assertEqual(clauses(request(0.0, 0.0, 2.0, 0.0, 2.0, 1.0), Ramps(2.0, 1.0, 1.0, 0.0, 1.0)), {"lands"})
         self.assertEqual(clauses(request(0.0, 0.0, 1.0, 1.0, 2.0, 1.0), Ramps(1.0, 1.0, 1.0, 0.0, 0.0)), {"lands"})
         self.assertEqual(clauses(self.rest, Ramps(2.5, 0.5, 0.5, 1.5, 0.5)), {"lasts"})
         self.assertEqual(clauses(self.rest, Ramps(2 - 2**-52, 1.0, 1.0, 2**-51, 1.0)), {"lasts"})
         self.assertEqual(clauses(self.rest, Ramps(float("nan"), 1.0, 1.0, 0.0, 1.0)), {"keeps"})
         self.assertIn("keeps", clauses(self.rest, Ramps(2.0, 1.0, 1.5, -1.0, 1.5)))
+
+    def test_soonest(self):
+        exact, most = F(0), F(3, 4)
+        self.assertEqual(soonest(F(1), F(0), F(0), F(2), F(1), exact), 2)
+        self.assertEqual(soonest(F(1), F(0), F(0), F(2), F(1), most), 2)
+        self.assertEqual(soonest(F(8), F(0), F(0), F(2), F(1), exact), 6)
+        self.assertEqual(soonest(F(-1), F(0), F(0), F(2), F(1), exact), 2)
+        self.assertEqual(soonest(F(3, 2), F(1), F(2), F(3), F(1), exact), 1)
+        # 24 units of 2^-53 short of the ramp from 1 to 2: exactly there takes a dip below 0, beside it less than the ramp.
+        self.assertAlmostEqual(float(soonest(F(3, 2) - F(24, 2**53), F(1), F(2), F(3), F(1), exact)), 5)
+        self.assertAlmostEqual(float(soonest(F(3, 2) - F(24, 2**53), F(1), F(2), F(3), F(1), most)), 1)
+        # Where the least time is steep, a motion beside the target is 2^-32 s shorter and more.
+        steep = [soonest(F(1, 2**40) - F(1, 2), F(0), F(-1), F(2), F(1), share) for share in (exact, most)]
+        self.assertEqual(steep[0], 1 + F(1, 2**19))
+        self.assertGreater(steep[0] - steep[1], 2**-32)
 
     def test_kept_wrong_answers(self):
         cases = list(read_cases())

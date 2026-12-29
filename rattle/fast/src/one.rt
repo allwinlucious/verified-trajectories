@@ -8,7 +8,7 @@ use pairs::pair::exactly;
 use crate::level::{Row, View, view};
 use crate::one_answer::{added, closer, guess, length, words};
 use crate::one_check::{Limits, Root, State, Stretch, accept, ends, errors, faults, least, stretch};
-use crate::near::{beside, first, gain, list};
+use crate::near::{Found, fastest, lasting, list, right};
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -26,42 +26,26 @@ pub struct Plan {
 #[inline(always)]
 pub fn plan(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32> {
     let s = accept(start, target, limits, false)?;
-    // From rest to rest the level 0 is the first and does not reach the target, and a motion of one peak ends at a speed: that is
-    // never within the row, a 2^-43rd of it.
+    // From rest to rest the level 0 is the first and does not reach the target.
     let still = (s.u.high == 0.0) & (s.w.high == 0.0) & (s.a0 == 0.0) & (s.af == 0.0) & (s.d2.high != 0.0);
     let (v, at) = if still {
         (view(&s, s.d2.high < 0.0), Stretch { from: 0.0, to: -1.0, first: 0.0, shut: false, ends: 0, why: 0, near: false })
     } else {
         stretch(&s, false)
     };
-    let speed = s.speed.high;
-    let done = |v: &View, row: Row, time: Pair| Plan { down: v.down, back: v.back, row, time: time.high, whole: time.high - (v.b - v.f), near: at.near & s.moving, jerk: s.jerk };
-    if (at.why == 0) & (at.ends == 0) && (still || !beside(&s, false)) {
-        let mut root = guess(&v, speed, &at);
-        let mut time = least(&s, &v, &at, &root);
-        if time.is_none() {
-            root = closer(&s, &v, &root);
-            time = least(&s, &v, &at, &root);
-        }
-        if let Some(time) = time {
-            let row = words(&v, speed, &root, time);
-            let whole = time.high - (v.b - v.f);
-            let (may, twice) = errors(&s, row.p, row.z, row.p.mul_add(row.p + row.h, row.z * (row.z + row.k)), whole, false);
-            // Elsewhere what is allowed is worth more than the tolerance on the time.
-            if gain(&v, &row, may, twice) <= 1e-12 * whole && faults(&s, &v, time, &row, false) == 0 {
-                return Ok(done(&v, row, time));
-            }
-        }
-    }
-    if (at.why == 0) & (at.ends != 0) {
-        if let Some(x) = first(&s, &v, &at) {
-            return Ok(done(&x.v, x.row, x.time));
+    let done = |x: &Found| Plan { down: x.v.down, back: x.v.back, row: x.row, time: x.time.high, whole: lasting(x), near: at.near & s.moving, jerk: s.jerk };
+    if let Some(x) = fastest(&s, v, &at) {
+        // Between two states at rest nothing may be missed, and this is the fastest motion.
+        if (still && faults(&s, &x.v, x.time, &x.row, false) == 0) || right(&s, &x) {
+            return Ok(done(&x));
         }
     }
     if let Some(x) = list(&s) {
-        return Ok(done(&x.v, x.row, x.time));
+        if right(&s, &x) {
+            return Ok(done(&x));
+        }
     }
-    let whole = length(&v, speed, &guess(&v, speed, &at)) - (v.b - v.f);
+    let whole = length(&v, s.speed.high, &guess(&v, s.speed.high, &at)) - (v.b - v.f);
     Err(if whole > 7000.0000000001 * s.jerk { why::REFUSED } else if whole > 6999.9999999999 * s.jerk { why::LONG } else { why::CHECK })
 }
 

@@ -10,6 +10,7 @@ use pairs::pair::{add, exactly};
 use crate::group_all;
 use crate::group_check::Move;
 use crate::level::Row;
+use crate::mixed::{self, NOTHING};
 use crate::one::{Plan, plan};
 use crate::one_check::{LASTS, Limits, State};
 use crate::plain;
@@ -19,6 +20,8 @@ use crate::plain_check::{Ramps, accept, check};
 use crate::plain_joint::Turn;
 use crate::plain_answer::words_in;
 use crate::raise_all::widen;
+use crate::search::Pace;
+use crate::waiting::NONE;
 use crate::why;
 
 #[derive(Copy, Clone, Drop)]
@@ -119,6 +122,17 @@ pub extern "C" fn fast_judge(input: &Request, q: &Motion) -> u32 {
     crate::one::judge(&input.current, &input.target, &input.limits, q.flip != 0, &Row { p: w[8], z: w[9], h: w[10], k: w[11], c: w[12] })
 }
 
+/// The clauses that words of the time `time`, times the jerk limit, break in the direction of `q`. The time need not be the least one.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_faults(input: &Request, q: &Motion, time: f64) -> u32 {
+    let Ok(s) = crate::one_check::accept(&input.current, &input.target, &input.limits, false) else {
+        return 256;
+    };
+    let v = crate::level::view(&s, q.flip != 0);
+    let row = Row { p: q.words[8], z: q.words[9], h: q.words[10], k: q.words[11], c: q.words[12] };
+    crate::one_check::faults(&s, &v, pairs::exact::Pair { high: time + (v.b - v.f), low: 0.0 }, &crate::one_check::turned(v.back, &row), false)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_judge_plain(input: &Request, q: &Ramps) -> u32 {
     plain::judge(&input.current, &input.target, &input.limits, q)
@@ -211,4 +225,61 @@ pub extern "C" fn fast_raised_plain_group(joints: &[Joint], out: &mut [Ramps], t
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_raised_group(joints: &[Joint], out: &mut [Move], tries: &mut u32) -> u32 {
     group_all::plan_group_raised(joints, out, tries)
+}
+
+/// Not before `least`, and after a whole number of cycles if `cycle` is not 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_paced_group(joints: &[Joint], out: &mut [Move], least: f64, cycle: f64, cycles: &mut f64) -> u32 {
+    group_all::plan_paced(joints, &Pace { least, cycle }, out, cycles)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_paced_plain_group(joints: &[Joint], out: &mut [Ramps], least: f64, cycle: f64, cycles: &mut f64) -> u32 {
+    let mut turns = [Turn { time: 0.0, w: 0.0 }; 16];
+    let n = joints.len();
+    if (n > 16) | (out.len() != n) {
+        return why::INPUT;
+    }
+    let code = plain_group::plan_paced(joints, &Pace { least, cycle }, &mut turns[..n], cycles);
+    if code == why::DONE { ramps(joints, &turns, out) } else { code }
+}
+
+/// Joints of both kinds, at most 256: `out` has the motions of those with a jerk limit, and `plain` of the others.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &mut [Ramps], least: f64, cycle: f64, cycles: &mut f64) -> u32 {
+    let n = joints.len();
+    if (n > 256) | (out.len() != n) | (plain.len() != n) {
+        return why::INPUT;
+    }
+    let mut found = [NOTHING; 256];
+    let pace = Pace { least, cycle };
+    let code = if n <= 16 {
+        mixed::plan(joints, &[NONE; 16][..n], &pace, &mut found[..n], cycles)
+    } else {
+        let mut all = [mixed::nobody(); 256];
+        mixed::plan_many(joints, &[NONE; 256][..n], &pace, &mut all[..n], &mut found[..n], cycles)
+    };
+    if code != why::DONE {
+        return code;
+    }
+    for i in 0..n {
+        out[i] = mixed::jerky(&found[i]);
+        if !(joints[i].limits.j_max < f64::INFINITY) {
+            let turns = [mixed::turning(&found[i]); 16];
+            let code = ramps(&joints[i..i + 1], &turns, &mut plain[i..i + 1]);
+            if code != why::DONE {
+                return code;
+            }
+        }
+    }
+    why::DONE
+}
+
+/// Which tests say that a motion near the target is shorter than `time`.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_unbeaten(input: &Request, time: f64) -> u32 {
+    match crate::one_check::accept(&input.current, &input.target, &input.limits, false) {
+        Ok(s) => if crate::near::unbeaten(&s, time * s.jerk) { 0 } else { 1 },
+        Err(_) => 256,
+    }
 }
