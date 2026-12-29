@@ -585,6 +585,81 @@ def bits(rng, count):
     return seen
 
 
+ONE = 0x3FF0 << 48
+QUARTER = 0x3FD0 << 48
+# From 2 back at the speed 1 with the jerk 1, 0 and 1: 2 s, to the place 1 exactly.
+SETTLED = [1, 0x4000 << 48, 0xBFF0 << 48, 0, 0, 0, 0, ONE, 0, ONE, 0, ONE, 0, 0] + [0] * 27
+# A joint of a group with a jerk limit in velocity control, for 1 s: to the acceleration 1/4 and back, with 0.5 s between, less 2^-100 s for the
+# acceleration -2^-100 that its reference begins with. The numbers of a joint of a group come after the 14 of a motion of its own.
+HOLD = [0] * 14 + [1, ONE, ONE, *[0] * 7, QUARTER, *[0] * 11, 0xB9B0 << 48, 0, 0, ONE, ONE]
+
+
+def moved(words, spare=0):
+    """The motion of these words, as C holds it."""
+    move = motion._Move(shared=not any(words[:14]), spare=spare)
+    move.words[:] = words
+    return move
+
+
+def held(words, cycle, count, state, spare=0):
+    """A controller that has followed the motion of these words for so many cycles, and the call that asks it for the next one."""
+    controller = motion.Controller(cycle)
+    given = dict(target=(1.0, 0.0, 0.0), v_max=1.0, a_max=1.0, j_max=1.0)
+    controller.update(state, **given)
+    controller._raw.motion = moved(words, spare)
+    controller._raw.count = count
+    controller._raw.current = motion._State(*state)
+    return controller, lambda: controller.update(state, **given)
+
+
+def spare_words():
+    """A cycle takes or refuses the words of a motion as a sample does, whichever word is damaged, on the way and after the end, with the same bits.
+    It also refuses a word in the half that the motion does not use."""
+    seen = Counter()
+    for words in (SETTLED, HOLD):
+        for place in range(-1, 2 * len(words)):
+            for change in (1, 0x7FF80000, 0x80000000):
+                bad = list(words)
+                if place >= 0:
+                    bad[place // 2] ^= change << 32 * (place % 2)
+                move = moved(words)
+                move.words[:] = bad
+                for cycle, count in ((0.25, 1), (0.25, 7), (1.0, 2)):
+                    t = (count + 1) * cycle
+                    state = motion._State()
+                    code = motion._function("motion_move_sample")(ctypes.byref(move), t, ctypes.byref(state))
+                    controller, call = held(words, cycle, count, (0.5, 0.0, 0.0))
+                    controller._raw.motion = move
+                    before = memory(controller)
+                    if code or any(bad[14:] if any(words[:14]) else bad[:14]):
+                        expect(refused(call), f"damaged word {place // 2}: a cycle answers")
+                        expect(memory(controller) == before, "a refused cycle changes the memory")
+                        seen["refused"] += 1
+                        continue
+                    output, turn = call(), ctypes.c_double()
+                    expect(not output.new_calculation, "a cycle that should follow plans")
+                    expect(bytes(controller._raw.current) == bytes(state), f"damaged word {place // 2}: a cycle is not the sample")
+                    code = motion._function("motion_move_jerk")(ctypes.byref(move), t, ctypes.byref(turn))
+                    expect(code == 0, f"damaged word {place // 2}: a cycle has a jerk and the motion has none")
+                    expect(bytes(turn) == bytes(ctypes.c_double(output.jerk)), f"damaged word {place // 2}: another jerk")
+                    seen["answered"] += 1
+    expect(min(seen["refused"], seen["answered"]) > 100, f"too few damaged motions: {seen}")
+    for words in (SETTLED, HOLD):
+        for cycle, count in ((0.25, 0), (0.25, 1), (0.25, 9), (1.0, 2), (1.0, 3)):
+            held(words, cycle, count, (0.5, 0.0, 0.0))[1]()
+            controller, call = held(words, cycle, count, (0.5, 0.0, 0.0), spare=1)
+            before = memory(controller)
+            expect(refused(call), "a word set in motion.spare is accepted")
+            expect(memory(controller) == before, "a refused cycle changes the memory")
+
+
+def at_rest():
+    """After the end of a motion whose place is exact only in the sum, every cycle gives it again."""
+    for count in (2, 3, 4):
+        output = held(SETTLED, 1.0, count, (1.0, 0.0, 0.0))[1]()
+        expect(output == motion.Output(motion.State(1.0, 0.0, 0.0), True, False, count + 1.0, 0.0), f"{output} at {count + 1} s")
+
+
 def main():
     rng = random.Random(20261224)
     seen, numbers = Counter(), Counter()
@@ -603,6 +678,8 @@ def main():
         seen["target changed: " + replan(name, c, rng)] += 1
         seen["stops, " + brake(name, c, rng)] += 1
     untouched()
+    spare_words()
+    at_rest()
     failing_sensor()
     slowing()
     ignored()

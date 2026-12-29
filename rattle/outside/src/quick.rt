@@ -1,0 +1,224 @@
+#![dialect(Rattle)]
+
+//! The steps of the way back on pairs of floats with a bound. Where the bound does not tell, there is no answer.
+
+ghost { from Rattle.motion.specs use Toward, Under, infinity };
+ghost { from Rattle.motion.specs use Positive };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use 𝟘, neg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌ };
+
+use motion::input::{Control, Input};
+use motion::sample::Trajectory;
+use recovery::close::{Close, at_most, longest, minus, parts, plus, sub, times, word, zero};
+use recovery::guess::{quotient, rooted};
+
+use crate::parts::Lead;
+
+const INFINITY: u64 = 9218868437227405312;
+const SIGN: u64 = 9223372036854775808;
+const ONE: u64 = 4607182418800017408;
+const TWO: u64 = 4611686018427387904;
+const THREE: u64 = 4613937818241073152;
+const FOUR: u64 = 4616189618054758400;
+const SIX: u64 = 4618441417868443648;
+// 2^-52 and 2^-20
+const STEP: u64 = 4372995238176751616;
+const SMALL: u64 = 4517110426252607488;
+// The word of 1e-6, the least limit.
+const LEAST: u64 = 4517329193108106637;
+
+// m / y rounded down.
+#[total]
+#[inline(always)]
+fn floored(m: &Close, y: &Close) -> Option<u64>
+    ensures { Each result λ r. Under m.now y.now 0 infinity r × (r + 1 < infinity) × (m.now ≺ specs.value (r + 1) ⊠ y.now) }
+{
+    let r = quotient(parts(m), parts(y));
+    if r >= INFINITY - 1 || !at_most(&times(&word(r), y), m)? || at_most(&times(&word(r + 1), y), m)? {
+        return None;
+    }
+    Some(r)
+}
+
+// q / y rounded toward zero.
+#[total]
+#[inline(always)]
+fn toward(q: &Close, y: &Close) -> Option<u64>
+    requires { Positive y.now }
+    ensures { Each result λ w. Toward w y.now q.now }
+{
+    if at_most(&zero(), q)? {
+        return floored(q, y);
+    }
+    let r = floored(&minus(q), y)?;
+    Some(if r == 0 { 0 } else { r + SIGN })
+}
+
+#[total]
+#[inline(always)]
+pub fn usable(a: u64, v: u64, j: u64) -> Option<u64>
+    requires { specs.Limit a × specs.Limit v × specs.Limit j }
+    ensures { Each result (specs.Usable a v j) }
+{
+    let room = times(&word(FOUR), &times(&word(j), &word(v)));
+    let x = word(a);
+    if at_most(&times(&x, &x), &room)? {
+        return Some(a);
+    }
+    let r = rooted(0.0, parts(&room), 1.0);
+    if r < LEAST || r >= a {
+        return None;
+    }
+    let low = word(r);
+    let high = word(r + 1);
+    if !at_most(&times(&low, &low), &room)? || at_most(&times(&high, &high), &room)? {
+        return None;
+    }
+    Some(r)
+}
+
+#[total]
+#[inline(always)]
+pub fn shed(x: u64, l: u64, r: u64) -> Option<Option<u64>>
+    requires { specs.Limit l × specs.Limit r × specs.Finite x × (specs.value l ≺ specs.value (x % 9223372036854775808)) }
+    ensures { Each result (specs.Shed x l r) }
+{
+    let gap = sub(&word(x % SIGN), &word(l));
+    let rate = word(r);
+    if !at_most(&gap, &times(&longest(), &rate))? {
+        return Some(None);
+    }
+    Some(Some(floored(&gap, &rate)?))
+}
+
+#[total]
+#[inline(always)]
+fn gap(d: u64) -> Close
+    ensures { result ≡ specs.gap d }
+{
+    plus(&times(&word(d), &word(STEP)), &word(1))
+}
+
+#[total]
+#[inline(always)]
+fn small(x: &Close, l: u64) -> Option<bool>
+    ensures { result ≡ Some true → x.now ≼ specs.part l }
+    ensures back { result ≡ Some false → ¬ (x.now ≼ specs.part l) }
+{
+    at_most(x, &times(&word(l), &word(SMALL)))
+}
+
+#[total]
+#[inline(always)]
+pub fn fine(input: &Input, lead: &Lead, acc: u64) -> Option<bool>
+    ensures { result ≡ Some true → specs.Fine input.now acc lead.now }
+    ensures back { result ≡ Some false → ¬ (specs.Fine input.now acc lead.now) }
+{
+    let v = input.limits.v_max.to_bits();
+    let rate = word(lead.rate);
+    if let Control::Velocity = input.control {
+        return small(&times(&rate, &gap(lead.d1)), acc);
+    }
+    if input.limits.j_max.to_bits() == INFINITY {
+        return small(&times(&rate, &gap(lead.d2)), v);
+    }
+    let first = gap(lead.d1);
+    let slip = times(&rate, &first);
+    if !small(&slip, acc)? {
+        return Some(false);
+    }
+    let most = plus(&plus(&word(acc), &slip), &slip);
+    let long = plus(&plus(&first, &first), &gap(lead.d2));
+    small(&plus(&times(&most, &long), &times(&slip, &word(lead.d2))), v)
+}
+
+#[total]
+#[inline(always)]
+fn floor(q: &Close, y: &Close, l: u64) -> Option<u64>
+    requires { (𝟘 ≺ y.now) × specs.Limit l }
+    requires inside { specs.Size q.now (specs.value l ⊠ y.now) }
+    ensures { Each result (specs.Floor q.now y.now l) }
+    ensures word { Each result λ r. r ≢ 9223372036854775808 }
+{
+    if at_most(&zero(), q)? {
+        return floored(q, y);
+    }
+    let m = minus(q);
+    let r = floored(&m, y)?;
+    Some(if at_most(&m, &times(&word(r), y))? { r + SIGN } else { r + 1 + SIGN })
+}
+
+#[total]
+#[inline(always)]
+pub fn settle(v: u64, a: u64, l: u64, j: u64) -> Option<u64>
+    requires { specs.Limit l × specs.Limit j × specs.Within v l × specs.Turnable a l j }
+    ensures { Each result (specs.Settles v a l j) }
+{
+    let two = times(&word(TWO), &word(j));
+    let speed = times(&two, &word(v));
+    let x = word(a);
+    let room = sub(&times(&two, &word(l)), &times(&x, &x));
+    if a < SIGN {
+        return if at_most(&speed, &room)? { Some(v) } else { floor(&room, &two, l) };
+    }
+    if at_most(&minus(&speed), &room)? {
+        return Some(v);
+    }
+    let r = floor(&room, &two, l)?;
+    Some(if r < SIGN { r + SIGN } else { r - SIGN })
+}
+
+// The end of a ramp and a hold, of twice the speed and six times the position.
+#[total]
+#[inline(always)]
+fn ramped(tr: &Trajectory) -> Option<(u64, u64, u64)>
+    requires { specs.Scale tr.now × (tr.now.row ≡ 1) × (tr.now.w2 ≡ 0) }
+    ensures { Each result λ e. specs.Ends-at tr.now (Some e) }
+{
+    let j = word(tr.j);
+    let a0 = word(tr.a0);
+    let d1 = word(tr.w0);
+    let d2 = word(tr.w1);
+    let two = word(TWO);
+    let three = word(THREE);
+    let gain = times(&j, &d1);
+    let a = if tr.flip == 1 { sub(&a0, &gain) } else { plus(&a0, &gain) };
+    let both = plus(&a0, &a);
+    let first = plus(&times(&two, &word(tr.v0)), &times(&d1, &both));
+    let held = times(&a, &d2);
+    let twice = plus(&first, &times(&two, &held));
+    let start = times(&word(SIX), &word(tr.p0));
+    let slope = plus(&times(&word(SIX), &word(tr.v0)), &times(&d1, &plus(&both, &a0)));
+    let turn = plus(&start, &times(&d1, &slope));
+    let place = plus(&turn, &times(&times(&three, &d2), &plus(&first, &held)));
+    Some((toward(&place, &word(SIX))?, toward(&twice, &two)?, toward(&a, &word(ONE))?))
+}
+
+// The end of one phase at the acceleration w0, of twice the position.
+#[total]
+#[inline(always)]
+fn steady(tr: &Trajectory) -> Option<(u64, u64, u64)>
+    requires { (tr.now.row ≡ 0) × (tr.now.j ≡ 4607182418800017408) }
+    ensures { Each result λ e. specs.Ends-at tr.now (Some e) }
+{
+    let a = word(tr.w0);
+    let v0 = word(tr.v0);
+    let d = word(tr.w1);
+    let two = word(TWO);
+    let one = word(ONE);
+    let v = plus(&v0, &times(&a, &d));
+    let place = plus(&times(&two, &word(tr.p0)), &times(&d, &plus(&v0, &v)));
+    Some((toward(&place, &two)?, toward(&v, &one)?, toward(&a, &one)?))
+}
+
+#[total]
+#[inline(always)]
+pub fn end(tr: &Trajectory) -> Option<(u64, u64, u64)>
+    requires { specs.Scale tr.now }
+    ensures { Each result λ e. specs.Ends-at tr.now (Some e) }
+{
+    if tr.row == 1 && tr.w2 == 0 {
+        return ramped(tr);
+    }
+    if tr.row == 0 && tr.j == ONE { steady(tr) } else { None }
+}

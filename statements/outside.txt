@@ -34,14 +34,15 @@ use motion::sample::below;
 use ramps::input::{ finite, limit };
 use ramps::fixed::{ blank, set_decode, set_difference };
 use ramps::nat::{ D, at_most, constant, decode, difference, plus, times };
-use recovery::solve::{ Error as Refusal, recover };
+use recovery::solve::{ Error as Refusal, recover_counted };
 use crate::parts::Lead;
-#[total] pub fn usable(a: u64, v: u64, j: u64) -> u64
+use crate::quick;
+#[total] pub fn usable(a: u64, v: u64, j: u64, exact: &mut u64) -> u64
   requires { specs.Limit a
   × specs.Limit v
   × specs.Limit j }
   ensures { specs.Usable a v j result }
-#[total] pub fn shed<level l>(x: u64, l: u64, r: u64) -> Option<u64>
+#[total] pub fn shed<level l>(x: u64, l: u64, r: u64, exact: &mut u64) -> Option<u64>
   where l >= 1, logic l
   requires
     { specs.Limit l
@@ -50,17 +51,17 @@ use crate::parts::Lead;
   × (specs.value l ≺ specs.value (x % 9223372036854775808)) }
   ensures { specs.Shed x l r result }
   ensures soonest { specs.Soonest x l r }
-#[total] pub fn both<level l>(input: &Input, acc: u64) -> Result<Lead, Error>
+#[total] pub fn both<level l>(input: &Input, acc: u64, exact: &mut u64) -> Result<Lead, Error>
   where l >= 1, logic l
   requires
     { specs.Limits input.now
   × specs.Usable (specs.a-word input.now) (specs.v-word input.now) (specs.j-word input.now) acc }
   ensures { specs.Both input.now acc result }
-#[total] pub fn one<level l>(input: &Input, turning: bool) -> Result<Lead, Error>
+#[total] pub fn one<level l>(input: &Input, turning: bool, exact: &mut u64) -> Result<Lead, Error>
   where l >= 1, logic l
   requires { specs.Single input.now turning }
   ensures { specs.One input.now turning result }
-#[total] pub fn fine(input: &Input, lead: &Lead, acc: u64) -> bool
+#[total] pub fn fine(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> bool
   ensures { result ≡ true → specs.Fine input.now acc lead.now }
   ensures back { result ≡ false → ¬ (specs.Fine input.now acc lead.now) }
 
@@ -82,6 +83,7 @@ use motion::input::{ Error, State };
 use motion::sample::{ Trajectory, advance, below, initial, phase, toward };
 use ramps::input::within;
 use ramps::fixed::{ F, at_most, blank, negate, set_constant, set_copy, set_decode, set_sub, set_times };
+use crate::quick;
 #[total] pub fn reached(a: &mut F, w: &mut F, q: &mut F, tr: &Trajectory)
   ensures { (a.new.0, w.new.0, q.new.0) ≡ specs.reached tr.now }
   ensures size { (a.new.1 ≤ 1125899906842624)
@@ -98,13 +100,13 @@ use ramps::fixed::{ F, at_most, blank, negate, set_constant, set_copy, set_decod
   requires { specs.Limit l
   × specs.Finite x }
   ensures { specs.Clamped x l result }
-#[total] pub fn settle(v: u64, a: u64, l: u64, j: u64) -> u64
+#[total] pub fn settle(v: u64, a: u64, l: u64, j: u64, exact: &mut u64) -> u64
   requires { specs.Limit l
   × specs.Limit j
   × specs.Within v l
   × specs.Turnable a l j }
   ensures { specs.Settles v a l j result }
-#[total] pub fn end(tr: &Trajectory) -> Option<(u64, u64, u64)>
+#[total] pub fn end(tr: &Trajectory, exact: &mut u64) -> Option<(u64, u64, u64)>
   requires { specs.Scale tr.now }
   ensures { specs.Ends-at tr.now result }
 
@@ -117,6 +119,7 @@ pub mod jerk;
 pub mod landing;
 pub mod parts;
 pub mod plan;
+mod quick;
 pub mod replan;
 pub mod stop;
 
@@ -206,11 +209,52 @@ use crate::parts::{ Lead, Motion, led, none };
   requires { specs.Out input.now }
   ensures { specs.Returned input.now result }
   ensures kept { specs.Returning input.now result }
+#[total] pub fn back_counted<level l>(input: &Input, exact: &mut u64) -> Result<(Lead, State), Error>
+  where l >= 1, logic l
+  requires { specs.Out input.now }
+  ensures { specs.Returned input.now result }
+  ensures kept { specs.Returning input.now result }
 #[total] pub fn plan<level l>(input: &Input) -> Result<Motion, Error>
   where l >= 1, logic l
   ensures { specs.Planned input.now result }
   ensures kept { specs.Keeps result }
   ensures safe { specs.Safe input.now result }
+
+== rattle/outside/src/quick.rt
+#![dialect(Rattle)]
+ghost { from Rattle.motion.specs use Toward, Under, infinity };
+ghost { from Rattle.motion.specs use Positive };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use 𝟘, neg, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌ };
+use motion::input::{ Control, Input };
+use motion::sample::Trajectory;
+use recovery::close::{ Close, at_most, longest, minus, parts, plus, sub, times, word, zero };
+use recovery::guess::{ quotient, rooted };
+use crate::parts::Lead;
+#[total] #[inline(always)] pub fn usable(a: u64, v: u64, j: u64) -> Option<u64>
+  requires { specs.Limit a
+  × specs.Limit v
+  × specs.Limit j }
+  ensures { Each result (specs.Usable a v j) }
+#[total] #[inline(always)] pub fn shed(x: u64, l: u64, r: u64) -> Option<Option<u64>>
+  requires
+    { specs.Limit l
+  × specs.Limit r
+  × specs.Finite x
+  × (specs.value l ≺ specs.value (x % 9223372036854775808)) }
+  ensures { Each result (specs.Shed x l r) }
+#[total] #[inline(always)] pub fn fine(input: &Input, lead: &Lead, acc: u64) -> Option<bool>
+  ensures { result ≡ Some true → specs.Fine input.now acc lead.now }
+  ensures back { result ≡ Some false → ¬ (specs.Fine input.now acc lead.now) }
+#[total] #[inline(always)] pub fn settle(v: u64, a: u64, l: u64, j: u64) -> Option<u64>
+  requires { specs.Limit l
+  × specs.Limit j
+  × specs.Within v l
+  × specs.Turnable a l j }
+  ensures { Each result (specs.Settles v a l j) }
+#[total] #[inline(always)] pub fn end(tr: &Trajectory) -> Option<(u64, u64, u64)>
+  requires { specs.Scale tr.now }
+  ensures { Each result λ e. specs.Ends-at tr.now (Some e) }
 
 == rattle/outside/src/replan.rt
 #![dialect(Rattle)]
@@ -812,10 +856,12 @@ Settles v a l j r =
   × Floor (room a l j) two l f
   × (((a < sign-bit)
   × (value r ≡ value f)
-  × (room a l j ≺ two ⊠ value v))
+  × (room a l j ≺ two ⊠ value v)
+  × (r ≢ sign-bit))
   ⊎ ((sign-bit ≤ a)
   × (value r ≡ qneg (value f))
-  × (room a l j ≺ qneg (two ⊠ value v))))))
+  × (room a l j ≺ qneg (two ⊠ value v))
+  × (r ≢ 0)))))
 abbrev pub Ends-at : sample-Trajectory → Option (ℕ
   × ℕ
   × ℕ) → Type 0
