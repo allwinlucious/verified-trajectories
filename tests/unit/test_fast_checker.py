@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
 import check_fast_group
 from check_fast import (FIXED, INF, PACES, Motion, Ramps, allowed, allowing, around, blend, drawn, ends, faulty, follow, judged, may_ask, mix_to, on_pace,
-                        one, reach, repaired, table, through, whole)
+                        one, reach, repaired, table, through, up, whole)
 
 REST = (0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 1.0, 1.0)
 PLAIN = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, INF)
@@ -173,8 +173,15 @@ class FastChecker(unittest.TestCase):
                 self.assertEqual((least > 0, cycle > 0), (pace != "cycles", pace != "a duration"))
                 self.assertLessEqual(least, time)
                 if cycle:
-                    self.assertEqual(time % F(cycle), 0)
+                    self.assertEqual(time, up(round(time / F(cycle)) * F(cycle)))
         self.assertEqual({x[8] < INF for x in asked}, {True, False})
+
+    def test_joints_that_wait_have_motions_of_their_own(self):
+        rng = random.Random(6)
+        for jerk in (True, False, None):
+            asked, _, _, time, waits = allowing(rng, check_fast.LATER, jerk, 4, "a duration")
+            self.assertEqual((len(asked), len(waits), len(set(waits))), (4, 4, 4))
+            self.assertTrue(all(high > 0 and high + low == high and F(high) + F(low) < time for high, low in waits))
 
     def test_the_first_time_that_a_pace_allows(self):
         self.assertEqual(whole(1.5, 0.0), (F(3, 2), 0))
