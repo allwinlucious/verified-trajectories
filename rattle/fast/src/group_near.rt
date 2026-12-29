@@ -224,10 +224,13 @@ fn apart<level l>(g: &Going, x: &Peaks, since: f64, time: f64, may: f64, pace: f
     let (after0, after1) = (!above(level, x.from), !above(level, x.to));
     let starts = !below(least, x.from) | (x.from <= since) | if x.rising { !below(level, x.from) | (after0 & behind(&first, may)) } else { !after0 & ahead(&first, may) };
     let stops = (x.to >= time) | if x.rising { after1 & ahead(&last, may) } else { after1 | behind(&last, may) };
-    // No peak gains less than nothing. And from the first on the speed changes one way only: below 0 it falls, and is least at the last.
+    // No peak gains less than nothing. And from the first on the speed changes one way only: below 0 it falls, and is least at the last. Where
+    // that one is later than the peak of 0, it counts a quarter of this square more than nothing.
     let squares = total(product(o.b, o.b), product(o.f, o.f));
     let none = total(total(o.gain, may), total(first.hair, product(8.881784197001252e-16, squares))) <= 0.0;
-    if starts & (none | (x.from >= time) | if x.rising { after0 & ahead(&first, may) } else { behind(&first, may) | (stops & ahead(&last, may)) }) {
+    let spill = if after1 { total(subtract(exactly(x.to), level).high, product(2e-30, x.to)) } else { 0.0 };
+    let more = total(may, total(product(spill, spill), 1e-290));
+    if starts & (none | (x.from >= time) | if x.rising { after0 & ahead(&first, may) } else { behind(&first, may) || (after1 | (x.to >= time)) && (more <= 1099511627776.0) && ahead(&last, more) }) {
         return true;
     }
     if !starts | !stops {
@@ -306,9 +309,10 @@ fn misses<level l>(s: &Sums, down: bool, speed: f64, pace: f64, from: f64, to: f
     let (wide, fast) = (by(speed, 1.000000001), by(pace, 2.000000002));
     let o = going(s, down);
     // With a peak from 0 on the way is a convex function of the time, and below it only up to this. The speed always is one.
-    let ends = sum(o.bow.b, o.bow.f);
+    let level = opposite(two_sum(o.bow.b, o.bow.f));
     let long = minus(to, from);
-    let bent = if from >= -ends { 0.0 } else { product(product(2.000001, size(o.bow.f)), product(long, long)) };
+    let slip = by(1.7763568394002505e-15, total(size(o.bow.b), size(o.bow.f)));
+    let bent = if !above(level, from) { 0.0 } else { size(product(product(2.000001, total(size(o.bow.f), slip)), product(long, long))) };
     let (x, y) = (look(&o, from), look(&o, to));
     behind(&x, wide) & behind(&y, wide) || early(&x, from, fast, bent) & early(&y, to, fast, bent)
 }
@@ -969,6 +973,7 @@ impl Near {
 impl Comes for Near {
     type Answer = Move;
     type List = Firsts;
+    ghost known = { λ x. specs.Held x.s };
 
     fn list(&self, out: &mut Firsts) {
         firsts(&self.s, out);
@@ -976,6 +981,9 @@ impl Comes for Near {
 
     fn lands(&self, time: f64) -> Option<Move> {
         let s = &self.s;
+        if !fair(time) {
+            return None;
+        }
         let span = spanned(s, time);
         if rests(s) {
             return Some(stays(s, time, span));
@@ -984,9 +992,6 @@ impl Comes for Near {
             let same = (s.a0 == s.af) & (s.u.high == s.w.high) & (s.u.low == s.w.low) & (s.d2.high == 0.0);
             let row = Row { p: s.a0, z: -s.a0, h: 0.0, k: 0.0, c: 0.0 };
             return if same { Some(Move { time, cap: s.a0.abs(), mix: 1.0, low: row, high: row, apart: 0, kinds: 2 }) } else { None };
-        }
-        if !fair(time) {
-            return None;
         }
         if coasts(s) {
             if glides(s, time, span) {
@@ -1008,7 +1013,7 @@ impl Comes for Near {
 
     #[total]
     fn never(&self, time: f64) -> bool {
-        !(time > 0.0) || never(&self.s, spanned(&self.s, time))
+        !(time > 0.0) || !fair(time) || never(&self.s, spanned(&self.s, time))
     }
 
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
