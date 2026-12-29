@@ -1,11 +1,37 @@
 """survey.py LIB.. -- SEED N JOBS: each kind of request, refusals by code, answers longer than the least time of the exact solver or wrong words."""
+from fractions import Fraction as F
 import sys, ctypes, random, math, subprocess, multiprocessing as mp, os
 from collections import Counter
 sys.path[:0]=['fast-tools/measure','tests/random','tests/checks']
 import stress_direct as sd, draw
-KINDS=('edge','ends','still','eighths','tenths','phases','ordinary','tiny','at limit','steep','turning')
+KINDS=('edge','ends','still','eighths','tenths','phases','ordinary','tiny','at limit','steep','turning','library','way','far','scaled')
 def grid(r,m,k=8): return r.randint(-m*k,m*k)/k
+ASK=[]; LIB=[]
+def library(r):
+    import stress_library as m
+    while not LIB: LIB.extend(x[1:] for x in m.draw(r,64) if x[0]=='position' and all(map(math.isfinite,x[1:])) and min(x[7:])>1e-6 and max(x[7:])<1e9 and abs(x[1])<1e12 and abs(x[4])<1e12)
+    p,u,b,d,w,f,v,a,j=LIB.pop(); return p,u,b,d,w,f,v,a,j
+def way(r):   # a rounded state on the way of the answer to an ordinary or a round request
+    q=make(r,r.choice(('ordinary','eighths','edge','turning')))
+    if not q or not valid(q): return None
+    q=tuple(map(float,q)); code,t=ASK[0](q)
+    if code or not t: return None
+    o=ASK[0].o; p,z,h,k,c=o[9:14]; s=-1 if ctypes.cast(o,ctypes.POINTER(ctypes.c_uint32))[1] else 1; j=q[8]
+    P=[((p-s*q[2])/j,s*j),(h/j,0.)]+([(p/j,-s*j),(c/j,0.),(z/j,-s*j)] if c else [((p+z)/j,-s*j)])+[(k/j,0.),((z+s*q[5])/j,s*j)]
+    left=t*r.choice((r.random(),r.random(),10**r.uniform(-6,0))); at=t-left; x,u,b=q[:3]
+    if r.random()<.3: at=sum(e for e,_ in P[:r.randrange(1,len(P))])    # where a phase ends
+    for e,g in P:
+        e=max(0.,min(e,at)); at-=e; x+=u*e+b*e*e/2+g*e**3/6; u+=b*e+g*e*e/2; b+=g*e
+    return x,max(-q[6],min(q[6],u)),max(-q[7],min(q[7],b)),*q[3:]
 def make(r,kind):
+    if kind=='library': return library(r)
+    if kind=='way': return way(r)
+    if kind in('far','scaled'):
+        q=make(r,r.choice(('ordinary','eighths','edge','turning','at limit','phases')))
+        if not q: return None
+        if kind=='far': x=r.choice((-1,1))*10**r.uniform(0,6); return (q[0]+x,*q[1:3],q[3]+x,*q[4:])
+        m,t=2.**r.randint(-12,12)*r.choice((1,r.uniform(1,2))),r.choice((1.,2.**r.randint(-4,4)))
+        return tuple(x*m*t**e for x,e in zip(q,(0,1,2,0,1,2,1,2,3)))
     if kind=='edge': 
         u,b,w,f,v,a,j=map(float,sd.edge(r)); return ends_of(r,u,b,w,f,v,a,j,True)
     if kind=='ends':
@@ -56,6 +82,7 @@ def ends_of(r,u,b,w,f,v,a,j,edges):
     return 0.,u,b,d,w,f,v,a,j
 def valid(q):
     p,u,b,d,w,f,v,a,j=q
+    if min(v,a,j)<1e-6 or max(v,a,j)>=1e9: return False
     return abs(b)<=a and abs(f)<=a and all(abs(x)<=v and abs(x+c*abs(c)/j/2)<=v for x,c in((u,b),(w,-f)))
 class Ask:
     def __init__(s,path):
@@ -66,18 +93,18 @@ class Ask:
         p,z,h,k,cc=s.o[9:14]; g=-1 if ctypes.cast(s.o,ctypes.POINTER(ctypes.c_uint32))[1] else 1
         return 0,((p-g*q[2])+(p+z)+(z+g*q[5])+h+k+cc)/q[8]
 def job(x):
-    libs,kind,seed,n=x; r=random.Random(f'{seed} {kind}'); rows=[]
+    libs,kind,seed,n=x; r=random.Random(f'{seed} {kind}'); rows=[]; ASK[:]=[Ask(libs[-1])]; LIB.clear(); way_of=lambda q:float(F(q[3])-F(q[0]))
     while len(rows)<n:
         q=make(r,kind)
         if q and valid(q) and all(map(math.isfinite,q)): rows.append(tuple(map(float,q)))
-    t=''.join(f"{i} pjgeneral {' '.join(map(repr,(q[3],q[1],q[2],q[4],q[5],q[6],q[7],q[8])))}\n" for i,q in enumerate(rows))
+    t=''.join(f"{i} pjgeneral {' '.join(map(repr,(way_of(q),q[1],q[2],q[4],q[5],q[6],q[7],q[8])))}\n" for i,q in enumerate(rows))
     ex=[l.split() for l in subprocess.run(['build/q/pjg'],input=t,capture_output=True,text=True).stdout.splitlines()]
     if len(ex)!=len(rows): return kind,None,[('exact rows',len(ex))]
     out={}; bad=[]
     for lib in libs:
         a=Ask(lib); c=Counter()
         for q,e in zip(rows,ex):
-            code,time=a(q); case=(q[3],q[1],q[2],q[4],q[5],q[6],q[7],q[8]); least=sd.duration(case,e)
+            code,time=a(q); case=(way_of(q),q[1],q[2],q[4],q[5],q[6],q[7],q[8]); least=sd.duration(case,e)
             if code:
                 c[f'code {code}' + ('' if least is not None else ' (exact: none)')]+=1
                 if code not in(3,) and least is not None and least<6999: bad.append((lib,'refused',code,q,least))
