@@ -38,7 +38,8 @@ ghost { from Rattle.motion.specs use value };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 ghost { from Rattle.joint_modes.types use Own, Shared };
 ghost
-  { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Seen, Shown, Slid, ending, sampling, turning }
+  { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Reads, Seen, Shown, Slid, ending, sampling,
+  state-of as state_of, turning }
   ;
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 #[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64,
@@ -65,6 +66,17 @@ ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌≤�
   ensures only { (r : _) → ((t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t r) → r ≡ result }
   ensures steps { work.new ≤ work.old + turning m.now }
   ensures least { at_least work.old 4 ≤ work.new }
+#[total] pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State, bool, f64), Error
+  >, u64, u64, u64)
+  requires { Regular cycle }
+  ensures { (out : _) → result.0 ≡ Ok out → Reads whole m.now clock.now cycle out }
+  ensures refused { (e : _) → result.0 ≡ Err e → Seen whole m.now clock.now cycle (Err e) }
+  ensures only { (r : _) → Seen whole m.now clock.now cycle r → r ≡ state_of result.0 }
+  ensures most { result.1 ≤ 600 }
+  ensures limbs { Reached m.now.main result.2 }
+  ensures steps { result.3 ≤ sampling m.now + ending m.now + turning m.now }
+  ensures least { result.1 ≤ result.3 }
+  ensures passes { (out : _) → result.0 ≡ Ok out → result.1 + 15 ≤ result.3 }
 
 == rattle/outside_joints/src/jerk.rt
 #![dialect(Rattle)]
@@ -495,7 +507,7 @@ from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Share
 from Rattle.motion.specs use value
 from Rattle.motion.types use input-Error, input-State
 use Rattle.outside.specs as O
-from Rattle.outside_joints.specs use StateOn
+from Rattle.outside_joints.specs use ArrivesOn, BoundsOn, EndedOn, StateOn, UnderwayOn
 from Rattle.outside_joints.types use motion-Motion as Move
 from Rattle.shared_motion.types use sample-Shared
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
@@ -543,6 +555,23 @@ JerkOn m t x =
   × J.JerkAt m.main (t ⊟ O.begins m.lead) x)
   ⊎ ((t ≺ O.begins m.lead)
   × J.JerkAt (Own (O.led m.lead)) t x)))
+abbrev pub Reads : Bool → Move → clock-Clock → Float → (input-State
+  × Bool
+  × Float) → Type 0
+Reads whole m c δ out =
+  Seen whole m c δ (Ok out.0)
+  × ((t : ℚ) → Instant whole m c δ t → BoundsOn m t (Ok out.0)
+  × ArrivesOn m t (Ok out.0)
+  × (out.1 ≡ true → EndedOn m t)
+  × (out.1 ≡ false → UnderwayOn m t)
+  × JerkOn m t out.2)
+abbrev pub state-of : Result (input-State
+  × Bool
+  × Float) input-Error → Result input-State input-Error
+state-of (Ok out) =
+  Ok out.0
+state-of (Err e) =
+  Err e
 abbrev pub longer : ℕ
 longer =
   31000

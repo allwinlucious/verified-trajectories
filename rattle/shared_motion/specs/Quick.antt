@@ -1,15 +1,15 @@
 -- What the steps of src/quick.rt promise each other. Lengths are j times a time.
 from Prim.Native.Nat use ◌^◌
 from RattleGenerated.Prelude use
-    Bool, List, cond, eqb, ltb, false, true, [], ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    Bool, List, Ok, cond, eqb, ltb, false, true, [], ⊤, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from RattleFloats.Ieee use Float
-from Rattle.motion.specs.Quick use Curve
+from Rattle.motion.specs.Quick use Curve, Tells
 from Rattle.motion.types use curve-Walk
 from Rattle.pairs.specs use Holding, IsFinite, IsSize, Pair, Upto, part, val
 from Rattle.shared_motion.specs use
-    Fills, Named, Phase, State3, at, back, coded, first, height, is-down, last, lengths, level, negative, rest, square, state-is, up, value, whole
-from Rattle.shared_motion.types use quick-Found, quick-Leg, sample-Shared
-from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+    Fills, Named, Phase, Read, State3, at, back, coded, first, height, high, is-down, last, lengths, level, low, mixed, negative, rest, sign, square, state-is, up, value, whole
+from Rattle.shared_motion.types use quick-Codes, quick-Found, quick-Leg, quick-Moment, sample-Shared
+from reals.Rational.Rat use ℚ, abs, leb, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
 
 -- 2^60
 abbrev pub Slight : ℕ → Type 0
@@ -26,8 +26,8 @@ Plain m =
     × (Slight m.rp × Slight m.rv × Slight m.ra × Slight m.rvf × Slight m.raf)
 
 -- At the time 0 a joint can start with the speed or the acceleration of the motion.
-abbrev pub Settled : sample-Shared → ℕ → Type 0
-Settled m t = (t ≡ 0) → (m.kind ≢ 4) × (m.a0 ≢ 9223372036854775808)
+abbrev pub Settled : sample-Shared → Type 0
+Settled m = (m.kind ≢ 4) × (m.a0 ≢ 9223372036854775808)
 
 -- The length of a motion.
 abbrev pub Extent : ℚ → Type 0
@@ -74,9 +74,9 @@ levels m = level (is-down m) (value m.l0) (value m.ra) (value m.raf) (whole m)
 abbrev pub quicker : sample-Shared → List Phase
 quicker m = level (is-down m) (value m.l0) (value m.rv) (value m.rvf) (whole m)
 
--- The two lead to the same states.
+-- The two lead to the same states, with the same rates.
 abbrev pub Alike : List Phase → List Phase → Type 0
-Alike ps qs = (s : ℚ) (x : State3) → 𝟘 ≺ s → (at ps s x).0 ≡ (at qs s x).0
+Alike ps qs = ((s : ℚ) (x : State3) → 𝟘 ≺ s → (at ps s x).0 ≡ (at qs s x).0) × ((s : ℚ) → 𝟘 ≼ s → coded ps s ≡ coded qs s)
 
 -- The sizes of the lengths and of the acceleration on a walk from the acceleration a, which are never 0.
 abbrev pub long : ℚ → ℚ
@@ -113,6 +113,27 @@ abbrev pub Owns : sample-Shared → quick-Found → State3 → Type 0
 Owns m x s =
     (a : ℚ) × (v : ℚ) × (d : ℚ) × (Scaled 196 x.a.at x.a.sure x.push a × Scaled 249 x.v.at x.v.sure x.fast v × Scaled 300 x.way.at x.way.sure x.far d)
     × state-is (value m.den ⊠ a) (value m.den ⊠ (value m.j ⊠ v)) (value m.den ⊠ (square m ⊠ (value m.p0 ⊞ d))) s
+
+-- The jerk of the reference joint as a share of the limit, the length s after the start.
+abbrev pub swerve : sample-Shared → ℚ → ℚ
+swerve m s =
+    cond (eqb m.kind 0) (mixed (value m.weight) (sign (coded (low m) s)) (sign (coded (high m) s)))
+      (cond (eqb m.kind 1) (sign (coded (levels m) s)) 𝟘)
+
+-- The same at the time t: nothing from the end on.
+abbrev pub veer : sample-Shared → ℚ → ℚ
+veer m t = cond (leb (value m.t) t) 𝟘 (swerve m (value m.j ⊠ t))
+
+abbrev pub Turns : Pair → Bool → ℚ → Type 0
+Turns x sure X = Holding (part 87) x sure X × (abs X ≼ nat 1)
+
+-- X is the share of the limit in the phases that the codes tell.
+abbrev pub Shows : sample-Shared → quick-Codes → ℚ → Type 0
+Shows m c X = X ≡ cond (eqb m.kind 0) (mixed (value m.weight) (sign c.up) (sign c.down)) (sign c.up)
+
+-- What the joint does at the time t. At the start only the state is told: `turn` and `ended` say nothing there.
+abbrev pub Does : sample-Shared → ℚ → quick-Moment → Type 0
+Does m t out = Read m t (Ok out.state) × (𝟘 ≺ t → Shows m out.turn (veer m t) × Tells out.ended (value m.t) t)
 
 -- After i phases of ps, the ones that qs leaves, l is left of the length s.
 abbrev pub Underway : ℚ → (a s : ℚ) → List Phase → ℕ → curve-Walk → Pair → Bool → List quick-Leg → List Phase → Type 0

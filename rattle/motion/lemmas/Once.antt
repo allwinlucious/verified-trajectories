@@ -1,5 +1,5 @@
 -- A state is rounded in one way only, and the product of a count and a cycle time is a number.
-from RattleGenerated.Prelude use Bool, ℕ, eqb, leb, false, true, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, ℕ, eqb, leb, false, true, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌&&◌, ◌||◌
 from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 use RattleFloats.Ieee as F
@@ -13,10 +13,10 @@ from RattleSep.Proofs.Ieee.Bits use to_bits-lt, of_bits-to_bits
 from RattleSep.Proofs.Ieee.Class use NotNan
 from RattleSep.Proofs.Ieee.Nan use finite_mul_finite
 from RattleTriples.Tests use T
-from native.Rat use total
+from native.Rat use mul-pos, total
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌
-from Rattle.motion.types use input-State
-from Rattle.motion.specs use value, mag, Finite, Toward, infinity
+from Rattle.motion.types use input-Error, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange
+from Rattle.motion.specs use Beyond, Given, Proper, SampledAt, Scale, State3, value, mag, Finite, Toward, exact, infinity, six-jj
 from Rattle.motion.specs.Replan use here, product
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Lemmas.Words use either, mono
@@ -98,3 +98,39 @@ pub product-number : (k : ℕ) (δ : Float) → k ≤ 2 ^ 53 → T (fits binary6
 unfolding RattleSep.Proofs.Ieee.Class.is_finite
 product-number k δ small held finite =
     finite_mul_finite binary64 (F.of_int binary64 (pos k)) δ (of_int_exact (pos k) small).0.0 (finite-float δ held finite)
+
+-- ---- A motion has one state at a time.
+
+six-jj-pos : (tr : sample-Trajectory) → Scale tr → Q0 ≺ six-jj tr
+six-jj-pos tr j = mul-pos _ _ (λ back. lin back (reify atom) unfold follows in tt) (mul-pos _ _ j j)
+
+pub given-one : (a b : input-State) (tr : sample-Trajectory) (s : State3) → Scale tr → Given a tr s → Given b tr s → a ≡ b
+given-one a b tr s j (p, v, c, tp, tv, tc, ep, ev, ec) (p', v', c', tp', tv', tc', ep', ev', ec') =
+    let at-p = ep ∙ ap from_bits (one-word p p' _ s.2 (six-jj-pos tr j) tp tp') ∙ sym ep' in
+    let at-v = ev ∙ ap from_bits (one-word v v' _ s.1 j tv tv') ∙ sym ev' in
+    let at-a = ec ∙ ap from_bits (one-word c c' _ s.0 (λ back. lin back (reify atom) unfold follows in tt) tc tc') ∙ sym ec' in
+    λ i. record { p = at-p i; v = at-v i; a = at-a i; }
+
+pub not-beyond : (a : input-State) (tr : sample-Trajectory) (s : State3) → Given a tr s → Beyond tr s → ⊥
+not-beyond a tr s (_, _, _, tp, tv, tc, _, _, _) (inl far) = tc.4 far
+not-beyond a tr s (_, _, _, tp, tv, tc, _, _, _) (inr (inl far)) = tv.4 far
+not-beyond a tr s (_, _, _, tp, tv, tc, _, _, _) (inr (inr far)) = tp.4 far
+
+pub state-one : (tr : sample-Trajectory) (t : ℚ) (r s : Result input-State input-Error)
+    → SampledAt tr t r → SampledAt tr t s → r ≡ s
+state-one tr t (Ok a) (Ok b) x y = ap Ok (given-one a b tr _ x.0 x.1 y.1)
+state-one tr t (Ok a) (Err InvalidInput) x (inl bad) = absurd (bad x.2)
+state-one tr t (Ok a) (Err InvalidInput) x (inr (inl bad)) = absurd (bad x.0)
+state-one tr t (Ok a) (Err InvalidInput) x (inr (inr far)) = absurd (not-beyond a tr _ x.1 far)
+state-one tr t (Err InvalidInput) (Ok b) (inl bad) y = absurd (bad y.2)
+state-one tr t (Err InvalidInput) (Ok b) (inr (inl bad)) y = absurd (bad y.0)
+state-one tr t (Err InvalidInput) (Ok b) (inr (inr far)) y = absurd (not-beyond b tr _ y.1 far)
+state-one tr t (Err InvalidInput) (Err InvalidInput) x y = refl
+state-one tr t (Err TrajectoryDuration) s x y = absurd x
+state-one tr t (Err NoMotion) s x y = absurd x
+state-one tr t (Err Unbounded) s x y = absurd x
+state-one tr t (Err LimitRange) s x y = absurd x
+state-one tr t r (Err TrajectoryDuration) x y = absurd y
+state-one tr t r (Err NoMotion) x y = absurd y
+state-one tr t r (Err Unbounded) x y = absurd y
+state-one tr t r (Err LimitRange) x y = absurd y
