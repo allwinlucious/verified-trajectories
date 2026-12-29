@@ -25,18 +25,18 @@ from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use Accelerates, Speeds, Unramped, grouped
 from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Joint, joints-Mode, Own, Time, IfNecessary, Line, Independent, Off
 use Rattle.outside.specs as O
+from Rattle.outside.specs.Lemmas.Halting use not-out
 from Rattle.outside.types use parts-Motion
 from Rattle.outside_joints.specs use Covers, Ways-of, spent
 from Rattle.outside_joints.types use motion-Motion
-from Rattle.motion.specs use Limit, Relaxed, Size, Within as Within-word, extended, frozen, infinity, moment, tick, value
+from Rattle.motion.specs use Size, frozen, moment, tick, value
 from Rattle.motion.specs.Answer use Found-at, Planned-even, Searched, ramping, special, without
-from Rattle.motion.specs.Rules use HoldsEven, HoldsFor, unlimited
 from Rattle.motion.specs.Seen use Plainly, Ramp-words
 from Rattle.motion.specs.Special use Held, Leapt, Opened, Ramped
 from Rattle.motion.specs.Stop use Exactly, Inside, Stops, halt
-from Rattle.motion.specs.Sides use HoldsSided, Inside as Each-side, Rates-in, Sided, Speeds-in, even, sided
+from Rattle.motion.specs.Sides use Inside as Each-side, Rates-in, Sided, Speeds-in, even, sided
 from Rattle.motion.types use
-    CurrentPastAcceleration, CurrentPastSpeed, NoStop, Position, Velocity, input-Control, input-Input, input-Limits, input-State, reason-Rule, sample-Trajectory
+    Position, Velocity, input-Control, input-Input, input-Limits, input-State, sample-Trajectory
 from native.List use get_elem?
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
 from std.Bool use Bool-discrete, cond, false≢true
@@ -351,32 +351,11 @@ unfolding Aimed
 at-rest s l tr (_, (found, plan, inl is)) = ap (λ x. value x.af) is ∙ ap value (aimed (sided (halt s l)) (halt s l) found plan) ∙ zero-// (2 ^ 1074)
 at-rest s l tr (_, (found, plan, inr (_, _, _, is))) = ap (λ x. value x.af) is ∙ ap value (aimed (sided (halt s l)) (halt s l) found plan) ∙ zero-// (2 ^ 1074)
 
--- A stop from a state within the limits has no way back.
-within-reach : (s : input-State) (l : input-Limits) → Inside s l → ¬ (O.Out (halt s l))
-within-reach s l inside (r, starts, (_, bad), same) =
-    bad (subst (λ b. cond b (HoldsSided Velocity (halt s l) r) (HoldsEven (halt s l) r)) (sym same) (kept (extended (halt s l)) r starts))
-  where
-    or-none : {P : Type 0} (b : Bool) → P → cond b ⊤ P
-    or-none true h = tt
-    or-none false h = h
-
-    room : (r : ℕ) × Relaxed (to_bits s.a) (to_bits l.a_max) r × Limit r × Within-word (to_bits s.a) r
-    room = (to_bits l.a_max, inl (inside.3, refl), inside.1.1, inside.3)
-
-    kept : (e : Bool) (r : reason-Rule) → O.starts-past r ≡ true → HoldsFor e (halt s l) r
-    kept true CurrentPastSpeed h = or-none (frozen (halt s l)) tt
-    kept true CurrentPastAcceleration h = or-none (frozen (halt s l)) (or-none (unlimited (halt s l)) (or-none (eqb (to_bits l.a_max) infinity) (inl inside.3)))
-    kept true NoStop h = or-none (frozen (halt s l)) tt
-    kept false CurrentPastSpeed h = tt
-    kept false CurrentPastAcceleration h = or-none (unlimited (halt s l)) room
-    kept false NoStop h = tt
-    kept e r h = absurd (false≢true h)
-
--- From there it is the stop of motion.
+-- From a state within the limits it is the stop of motion.
 straight : (s : input-State) (l : input-Limits) (m : parts-Motion) → even l ≡ true → Inside s l → O.Stopped s l (Ok m)
     → (m.lead ≡ O.none) × (value m.main.af ≡ Q0) × Exactly s l m.main
 straight s l m is inside (inl (none, stops, halts)) = (none.lower, at-rest s l m.main stops, halts.lower.1 is inside)
-straight s l m is inside (inr (_, limit, _, _)) = absurd (within-reach s l inside limit.lower.1)
+straight s l m is inside (inr (_, limit, _, _)) = absurd (not-out s l inside limit.lower.1)
 
 -- What a sample is within, in every cycle of a stop with no way back.
 Reads-of : sample-Trajectory → input-State → Type 0
