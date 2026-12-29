@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod SideGoals ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌^◌
-from RattleGenerated.Prelude use Bool, cond, false, leb, max, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, cond, false, leb, ltb, max, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.crate.needs use
     sides-cleared-below-r-requires-clause-low-goal,
@@ -12,18 +12,18 @@ from Rattle.motion.crate.needs use
     sides-left-returns-goal,
     sides-speeds-cleared-high-requires-clause-unnamed-1-goal,
     sides-speeds-cleared-requires-clause-unnamed-1-goal,
-    sides-speeds-returns-clause-size-goal,
+    sides-speeds-returns-clause-size-goal, sides-rates-returns-clause-size-goal,
     reason-holds_sided-stoppable-requires-goal,
     reason-holds_sided-stoppable-else-not-placed-requires-goal,
     sides-stoppable-returns-goal,
     sides-stoppable-returns-clause-back-goal
 from Rattle.motion.specs.Lemmas.Sides use cleared-up, lower-up, speeds-one, upper-up
-from Rattle.motion.specs use value, mag, Limit
+from Rattle.motion.specs use sign-bit, value, mag, Limit
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Limits use cancel, limit-low, twice-pos
 from Rattle.motion.specs.Lemmas.Words use either, nonneg, strict, zero-word
 from Rattle.motion.specs.Reason use Before, HoldsSided, number
-from Rattle.motion.specs.Sides use Cleared, Past, Ranged, eased, left, low
+from Rattle.motion.specs.Sides use Cleared, Past, Ranged, eased, left, low, lower, upper
 from Rattle.motion.types use input-Input, Position, Velocity, reason-Rule, SpeedLimit, AccelerationLimit, JerkLimit, NoStop, TargetUnreachable
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
@@ -275,3 +275,44 @@ sides-stoppable-returns-clause-back k no' h =
 -- ---- Position control.
 
 -- ---- The stop, and `plan`.
+
+eased-low : (x a m : ℕ) → x < 2 ^ 63 → a < 2 ^ 63 → eased x a m < 2 ^ 63
+eased-low x a m small low' = of (leb x a) (leq (value x ⊠ (1000000000000 // (2 ^ 0))) (value a ⊠ (1000000000000 // (2 ^ 0)) ⊞ value m))
+  where
+    of : (b c : Bool) → cond b a (cond c x a) < 2 ^ 63
+    of true c = low'
+    of false true = small
+    of false false = low'
+
+pub sides-rates-returns-clause-size {𝓁} : sides-rates-returns-clause-size-goal {𝓁}
+sides-rates-returns-clause-size k ranged =
+    let h = to_bits k.args.input.now.limits.a_max in
+    let l = low h (to_bits k.args.input.now.limits.a_min) in
+    let h-low = limit-low h ranged.0 in
+    let l-low = limit-low l ranged.1 in
+    let x = k.to_bits-a0.result in
+    let l-is : k.low-l.result ≡ l = k.low-l.ensures.value ∙ λ n. low (k.to_bits-h.ensures.value n) (k.to_bits.ensures.value n) in
+    let l-low' = subst (λ n. n < 2 ^ 63) (sym l-is) l-low in
+    let h-low' = subst (λ n. n < 2 ^ 63) (sym k.to_bits-h.ensures.value) h-low in
+    let short = k.to_bits-a0.range in
+    (subst (λ n. n < 2 ^ 63) (sym k.lower.ensures.value) (elim (either (2 ^ 63) x) [
+       | inl up ↦ lower-at x _ k.larger-m.result up l-low' (omega only (up, short))
+       | inr down ↦ lower-of x _ k.larger-m.result down l-low'
+     ]),
+     subst (λ n. n < 2 ^ 63) (sym k.upper.ensures.value) (elim (either (2 ^ 63) x) [
+       | inl up ↦ upper-at x _ k.larger-m.result up h-low'
+       | inr down ↦ upper-of x _ k.larger-m.result down h-low'
+     ]))
+  where
+    no : (x : ℕ) → 2 ^ 63 ≤ x → ltb x sign-bit ≡ false
+    no x up = grind_qf only (up)
+    yes' : (x : ℕ) → x < 2 ^ 63 → ltb x sign-bit ≡ true
+    yes' x down = grind_qf only (down)
+    lower-at : (x l m : ℕ) → 2 ^ 63 ≤ x → l < 2 ^ 63 → x - sign-bit < 2 ^ 63 → lower x l m < 2 ^ 63
+    lower-at x l m up l-low small = subst (λ b. cond b l (eased (x - sign-bit) l m) < 2 ^ 63) (sym (no x up)) (eased-low _ l m small l-low)
+    lower-of : (x l m : ℕ) → x < 2 ^ 63 → l < 2 ^ 63 → lower x l m < 2 ^ 63
+    lower-of x l m down l-low = subst (λ b. cond b l (eased (x - sign-bit) l m) < 2 ^ 63) (sym (yes' x down)) l-low
+    upper-at : (x h m : ℕ) → 2 ^ 63 ≤ x → h < 2 ^ 63 → upper x h m < 2 ^ 63
+    upper-at x h m up h-low = subst (λ b. cond b (eased x h m) h < 2 ^ 63) (sym (no x up)) h-low
+    upper-of : (x h m : ℕ) → x < 2 ^ 63 → h < 2 ^ 63 → upper x h m < 2 ^ 63
+    upper-of x h m down h-low = subst (λ b. cond b (eased x h m) h < 2 ^ 63) (sym (yes' x down)) (eased-low x h m down h-low)

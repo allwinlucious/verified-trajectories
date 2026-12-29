@@ -95,14 +95,25 @@ Limited x c g = IsFinite x × (g ≡ c * val x)
 
 -- ---- The limits that count for the start
 
--- They are l, or, for a request that keeps the rules, wider by as much as a start may be past them.
-abbrev pub Past-by : Float → Float → Type 0
-Past-by x y = (val x ≤ val y) × (nat 1000000000000 * val y ≤ nat 1000000000002 * val x)
+-- y is x or above it by the rounding of a sum.
+abbrev pub A-little : ℚ → ℚ → Type 0
+A-little y x = y ≤ x + (1 // (2 ^ 46)) * x
 
-abbrev pub Holding : input-Input → one_check-Limits → one_check-Limits → Type 0
-Holding i l m =
+-- The speed limit m is l, or as large as the start at the speed u and the acceleration b needs it: for its own speed, or under the jerk limit j for
+-- the one that is left without its acceleration.
+abbrev pub Speed-raised : (l u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised l u b j m =
+    (l ≤ m) × (A-little m l ⊎ (A-little m (size u) ⊎ (IsFinite j × A-little (nat 2 * (val j * m)) (size (nat 2 * (val j * u) + b * size b)))))
+
+abbrev pub Rate-raised : (l b m : ℚ) → Type 0
+Rate-raised l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ size b))
+
+-- They are l, or for a request that keeps the rules those that its start needs.
+abbrev pub Holding : input-Input → one_check-State → one_check-Limits → one_check-Limits → Type 0
+Holding i s l m =
     (m ≡ l)
-    ⊎ (Keeps-rules i × Past-by l.v_max m.v_max × Past-by l.a_max m.a_max × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
+    ⊎ (Keeps-rules i × Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
+       × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
 
 -- ---- With a jerk limit
 
@@ -147,7 +158,7 @@ Words-jerk i u r q tr =
 
 -- The planner's answer to the request, in units and under limits as above.
 abbrev pub Smooth-by : input-Input → one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
-Smooth-by i start target l q = (m : one_check-Limits) × Holding i l m × Planned-raised start target m q
+Smooth-by i start target l q = (m : one_check-Limits) × Holding i start l m × Planned-raised start target m q
 
 abbrev pub Smooth : input-Input → sample-Trajectory → Type 1
 Smooth i tr =
@@ -204,5 +215,5 @@ Words-plain i u c m down q tr =
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1
 Plainly i tr =
     (u r c d : ℚ) × (s e : one_check-State) × (l h m : one_check-Limits) × (q : plain_check-Ramps) × (down : Bool)
-    × Unit u r × Unit c d × Sees-plain i r c s e × Limits-plain i r c s e (val q.time) l × Holding i l h × Raised-to s e h m q
+    × Unit u r × Unit c d × Sees-plain i r c s e × Limits-plain i r c s e (val q.time) l × Holding i s l h × Raised-to s e h m q
     × Plain-Answers table s e m down q × Is-time q.time × Words-plain i u c m down q tr
