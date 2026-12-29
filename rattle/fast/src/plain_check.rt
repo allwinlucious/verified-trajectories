@@ -111,12 +111,11 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Plain, u
     Ok(Plain { v0, vf, top, a, d, half, ad: times(d, a) })
 }
 
-/// How far the end of the motion may be off, by its time: the table's row for one joint, or for a joint of a group.
-/// `most` is its greatest speed, `change` the largest change from the start's speed.
+/// How far the end of the motion may be off, by its time: the table's row for one joint. `most` is its greatest speed.
 #[inline(always)]
 #[total]
-pub fn allowed(p: &Plain, most: f64, change: f64, group: bool) -> f64 {
-    if group { UNIT * (2.0 * change + p.v0.abs() + p.vf.abs()) } else { UNIT * (16.0 * most).min(8.0 * p.top) }
+pub fn allowed(p: &Plain, most: f64) -> f64 {
+    UNIT * (16.0 * most).min(8.0 * p.top)
 }
 
 /// Where the target lies: before or past the end of the one ramp from v0 to vf, or next to it.
@@ -126,18 +125,15 @@ pub struct Side {
     /// The ramp ends at the target up to a part of the allowed errors, or doubles cannot tell where it ends.
     pub direct: bool,
     pub near: bool,
-    /// The ramp surely does not end within the table's row for a joint of a group.
-    pub apart: bool,
     /// Not 0 where doubles cannot tell.
     pub why: u32,
 }
 
 #[inline(always)]
 #[total]
-fn side(p: &Plain, group: bool) -> Side
+fn side(p: &Plain) -> Side
     requires { specs.Sane p.now }
     ensures past { specs.Plain-Sides p.now result }
-    ensures apart { result.apart ≡ true → ¬ (specs.Plain-Near (specs.request p.now)) }
 {
     let first = by(halve(p.v0), p.v0);
     let last = by(halve(p.vf), p.vf);
@@ -145,42 +141,27 @@ fn side(p: &Plain, group: bool) -> Side
     let all = sum(size(p.ad.high), p.half.high);
     // 2^-47 and 2^-440.
     if size(far) > fused(7.105427357601002e-15, all, 3.522101828684134e-133) {
-        return Side { up: far > 0.0, direct: false, near: size(far) <= 1.8189894035458565e-12 * all, apart: true, why: 0 };
+        return Side { up: far > 0.0, direct: false, near: size(far) <= 1.8189894035458565e-12 * all, why: 0 };
     }
-    beside(p, all, group)
-}
-
-/// The table's row for the ramp in a group, times the acceleration, and a little more.
-#[inline(always)]
-#[total]
-fn room(p: &Plain) -> f64
-    requires { specs.Sane p.now }
-    ensures room { specs.Plain-Room p.now result }
-{
-    let change = size(minus(p.vf, p.v0));
-    let speeds = sum(fused(2.0, change, size(p.v0)), size(p.vf));
-    // 2^-53 and a 2^-10th of it.
-    by(by(1.1113310340234414e-16, change), speeds)
+    beside(p, all)
 }
 
 /// The same where one ramp ends next to the target.
 #[inline(never)]
 #[total]
-fn beside(p: &Plain, all: f64, group: bool) -> Side
+fn beside(p: &Plain, all: f64) -> Side
     requires { specs.Sane p.now × specs.Terms p.now all }
     ensures past { specs.Plain-Sides p.now result }
-    ensures apart { result.apart ≡ true → ¬ (specs.Plain-Near (specs.request p.now)) }
 {
     let first = two_prod(halve(p.v0), p.v0);
     let last = two_prod(halve(p.vf), p.vf);
     let off = subtract(p.ad, if p.vf >= p.v0 { subtract(last, first) } else { subtract(first, last) }).high;
     let change = (p.vf - p.v0).abs();
-    let direct = off.abs() <= 0.75 * allowed(p, p.v0.abs().max(p.vf.abs()), change, group) * change;
+    let direct = off.abs() <= 0.75 * allowed(p, p.v0.abs().max(p.vf.abs())) * change;
     // 2^-70 and 2^-440.
     let least = fused(8.470329472543003e-22, all, 3.522101828684134e-133);
     let sure = size(off) > least;
-    let apart = size(off) > sum(least, room(p));
-    Side { up: off > 0.0, direct, near: true, apart, why: if sure { 0 } else { why::EDGE } }
+    Side { up: off > 0.0, direct, near: true, why: if sure { 0 } else { why::EDGE } }
 }
 
 /// The one ramp from v0 to vf.
@@ -190,7 +171,6 @@ fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
-    ensures told { (k : _) → result ≡ Ok k → specs.Plain-Told p.now k.time }
 {
     let down = p.vf < p.v0;
     let change = if down { two_sum(p.v0, -p.vf) } else { two_sum(p.vf, -p.v0) };
@@ -232,22 +212,17 @@ fn peak<level l>(p: &Plain, up: bool, near: bool) -> Result<Peak, u32>
 /// The least time, and the speed between the ramps.
 #[inline(always)]
 #[total]
-pub fn least<level l>(p: &Plain, group: bool) -> Result<Peak, u32>
+pub fn least<level l>(p: &Plain) -> Result<Peak, u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
-    ensures told { (k : _) → group ≡ true → result ≡ Ok k → specs.Plain-Told p.now k.time }
 {
-    let at = side(p, group);
+    let at = side(p);
     if at.direct {
         return ramp(p);
     }
     if at.why != 0 {
         return Err(at.why);
-    }
-    // The ramp is the shortest motion of all, so its time is a bound. Whether it ends at the target is for the check of the answer to say.
-    if group & !at.apart {
-        return ramp(p);
     }
     peak(p, at.up, at.near)
 }
@@ -323,7 +298,7 @@ fn misses(p: &Plain, time: Pair, off: f64, q: &Ramps, up: Pair, back: Pair) -> f
     sum(minus(r.high, double(p.d.high)), low)
 }
 
-/// Which of the four clauses these words break: they last the time `time`, the two ramps are at the full acceleration, the
+/// Which of the four clauses these words break: they last the time `time` up to a 2^-52th of it, the two ramps are at the full acceleration, the
 /// motion lands on the target, and it keeps the limits. `down`: the first ramp goes down.
 #[inline(always)]
 #[total]
@@ -354,7 +329,8 @@ pub fn faults(p: &Plain, time: Pair, down: bool, q: &Ramps) -> u32
     )
 }
 
-/// Whether these words answer the request, `down` if their first ramp goes down.
+/// Whether these words answer the request, `down` if their first ramp goes down: they land, and no motion that ends within three
+/// quarters of the errors is shorter by more than a 2^-38th of its time and 2^-40 s.
 #[total]
 pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Ramps) -> bool
     where l >= 1, logic l
