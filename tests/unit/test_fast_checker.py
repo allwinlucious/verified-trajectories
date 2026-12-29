@@ -76,7 +76,13 @@ class FastChecker(unittest.TestCase):
         # Between two states at rest that is the peak.
         for more, counts in ((6, True), (7, False)):
             self.assertEqual(ends((*PLAIN[:3], 1 + more * 2.0 ** -52, *PLAIN[4:]), [(F(1), F(1)), (F(1), F(-1))], True), counts)
-        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), 0)
+        # For a motion of another form the one at the full acceleration counts that goes as far in the same time.
+        self.assertEqual(check_fast.turn(given, [(F(1), F(1)), (F(1), F(1, 2))]), F(3, 2))
+        slow = [(F(1), F(1, 2)), (F(1), F(-1, 2))]
+        self.assertAlmostEqual(float(check_fast.turn((*PLAIN[:3], .5, 0.0, 0.0, 1.0, 1.0, INF), slow)), 1 - math.sqrt(.5))
+        for more, counts in ((1, True), (4, False)):
+            self.assertEqual(ends((*PLAIN[:3], .5 + more * 2.0 ** -52, 0.0, 0.0, 1.0, 1.0, INF), slow, True), counts)
+        self.assertEqual(check_fast.turn((*PLAIN[:3], 9.0, 0.0, 0.0, 1.0, 1.0, INF), [(F(1), F(2)), (F(1), F(-2))]), 0)
 
     def test_the_joints_of_a_group_have_one_time(self):
         asked = [(0.0, 0.0, 0.0, way, 0.0, 0.0, 3.0, 1.0, INF) for way in (3.0, 4.0)]
@@ -184,6 +190,28 @@ class FastChecker(unittest.TestCase):
                         self.assertTrue(all(0 < abs(F(x[3]) - F(x[0])) < abs(F(x[0])) / 2 ** 20 for x in asked))
                     if kind == "at the speed limit":
                         self.assertTrue(all(max(abs(x[1]), abs(x[4])) >= x[6] * (1 - 2.0 ** -42) for x in asked))
+
+    def test_the_known_motions_in_round_phases(self):
+        for kind in check_fast.DRAWN:
+            rng, signs = random.Random(1), set()
+            for _ in range(200):
+                (given, phases), = check_fast.gathered(rng, kind, True, 1)
+                self.assertTrue(may_ask(given) and ends(given, phases, False))
+                (way, speed, acceleration), *_ = follow(given, phases)
+                hair = F(math.ulp(given[1])) + F(math.ulp(given[4]))
+                self.assertLessEqual(abs(way - F(given[3])), 3 * F(math.ulp(given[3])) + hair * time_of(phases))
+                self.assertLessEqual(abs(speed - F(given[4])), hair)
+                still = [(p[1], p[2]) for p in (given[:3], given[3:6]) if p[1] == 0 and abs(p[2]) == given[7]]
+                self.assertTrue(still or kind != check_fast.LIMIT)
+                self.assertTrue(kind == check_fast.LIMIT or all((x * 64).is_integer() for x in (given[2], given[5], *given[7:])))
+                signs.add((given[1] == 0, (given[2] if given[1] == 0 else given[5]) > 0))
+            self.assertGreaterEqual(len(signs), 4, "both ends and both directions")
+
+    def test_how_many_requests_may_go_without_an_answer(self):
+        self.assertEqual(check_fast.most_unanswered(check_fast.MEETING, True, 1, 4000), 0)
+        self.assertEqual(check_fast.most_unanswered("at a tie", True, 2, 4000), 0)
+        self.assertEqual(check_fast.most_unanswered("at a tie", False, 1, 4000), 0)
+        self.assertLess(check_fast.most_unanswered(check_fast.LIMIT, True, 1, 4000), .004 * 4000)
 
     def test_the_known_motions_with_a_pace(self):
         rng = random.Random(5)
