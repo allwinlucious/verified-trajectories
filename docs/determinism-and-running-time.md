@@ -232,16 +232,16 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/group_all.rt` | `slowest` | loop | 3 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
 | fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
 | fast | `src/group_near.rt` | `corners` | loop | 2 | the range | 4, each with up to 3 inside | one motion to a corner of what is allowed, in floats |
-| fast | `src/group_near.rt` | `firsts` | loop | 5 | the range | 2, each with up to 6 and up to 8 inside; then 2, each with 8 inside | one motion and the `corners` next to it, in floats |
-| fast | `src/group_near.rt` | `mixed_closely` | loop | 2 | the range | 5, each with up to 2 inside | two motions in a given time, with their check, in floats |
+| fast | `src/group_near.rt` | `firsts` | loop | 5 | the range | 2, each with up to 6 and up to 8 inside, then 2 with 8 inside | one motion and the `corners` next to it, or one time, in floats |
+| fast | `src/group_near.rt` | `mixed_closely` | loop | 3 | the range | 2, each with up to 5, each of these with up to 2 inside | two motions in a given time, with their check, in floats |
 | fast | `src/group_near.rt` | `never` | recursion | 1 | none | 1: the method asks the function of the same name | three motions in a given time, in floats |
 | fast | `src/group_near.rt` | `next` | loop | 1 | the range | the arrivals listed for one joint | two compares |
-| fast | `src/group_near.rt` | `opens` | loop | 3 | the rounds left, and the range | at most 136 rounds, each with up to 136 arrivals and 4 times next to one | one `shut`, in floats |
+| fast | `src/group_near.rt` | `opens` | loop | 3 | the times of the list left | at most 136, each with the list and up to 4 `shut` inside | one compare, or one `shut` |
 | fast | `src/group_near.rt` | `opens` | recursion | 1 | none | 1: the method asks the function of the same name | the times next to the arrivals listed for one joint, in floats |
 | fast | `src/group_near.rt` | `own` | loop | 1 | the range | the arrivals listed for one joint | one compare; next to the time asked for, one check |
-| fast | `src/group_near.rt` | `shut` | loop | 2 | the range | at most 64 pieces, each tried at up to 6 lengths | the tests of one piece of time, in floats |
+| fast | `src/group_near.rt` | `shut` | loop | 2 | the rounds left | at most 64, each with up to 6 inside | four tests of a joint for the times between two, in floats |
 | fast | `src/group_near.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one test, in floats |
-| fast | `src/group_near.rt` | `unbeaten` | loop | 2 | the rounds left, and the joints left | at most 64 rounds of `n` | one `shut` and one `opens`, in floats |
+| fast | `src/group_near.rt` | `unbeaten` | loop | 3 | the rounds left, then the joints | at most 64, each with `n` and `n` inside | one `shut`, and one `opens` |
 | fast | `src/mixed.rt` | `plan_many` | library | 1 | none | `n`: the length of the slice | one copy of a motion |
 | fast | `src/mixed.rt` | `together` | loop | 1 | the range | `n`, or up to the first joint that is refused | one joint checked, in floats |
 | fast | `src/near.rt` | `closest` | loop | 2 | the range | 2, each with up to 8 inside | one motion with two peaks, in floats |

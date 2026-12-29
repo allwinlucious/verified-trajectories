@@ -8,6 +8,8 @@ Only "restarted far away" counts a motion that needs the room for rounded positi
 Then the answer may last its time s, 2⁻³⁸ of it and 2⁻⁴⁰ s more, and nothing beyond. In some requests the joints may arrive only from a time on, after whole
 cycles, or both: s is then a time that this allows, and answers under limits raised by a hair count too. So that a short wrong answer does not count as
 a right one, `faulty` follows each answer in fractions too. The program is only asked for its answers, never whether they are right. The requests of `FIXED` are always asked.
+Of one joint with a jerk limit a few requests may go without an answer, at most `most_refused` of the share in `UNANSWERED`. Beside the kinds next to ties it is asked
+the ones of `DRAWN`, whose motions have round phases: there two motions meet, a joint starts at the acceleration limit, or the greatest speed is the limit itself.
 Its check of an answer is asked only about rows next to `LONGEST`: it has to say yes up to exactly this time, and no to every later one.
 """
 import ctypes
@@ -19,11 +21,15 @@ from decimal import Decimal, localcontext
 from fractions import Fraction as F
 
 import check_fast_plain as one
-from check_fast_group import INF, KINDS as ORDINARY, Joint, Move, Planner, Ramps, fresh, joint, lifted, off, phases_of, ride
+from check_fast_group import INF, KINDS as ORDINARY, Joint, Move, Planner, Ramps, fresh, joint, lifted, most_refused, off, phases_of, ride
 from parallel import each
 
 SHARE = F(3, 4)
 KINDS = ("at a tie", "at the speed limit", "restarted", "tiny move", "restarted far away")
+# Kinds of one joint with a jerk limit, most in small round numbers.
+MEETING, LIMIT, ROUND = "next to a jump", "at the acceleration limit", "in round phases"
+# The share of the requests of one joint with a jerk limit that may go without an answer, measured on 200000 of a kind. Of a kind that is not here each has to have one.
+UNANSWERED = {LIMIT: .0008, ROUND: .00012, "at a tie": .00017, "tiny move": .00001}
 JOINTS = (1, 2, 3, 7)
 BLOCK = 25
 # Fewer requests of a kind than this share with a known motion, and the kind counts as not checked.
@@ -45,6 +51,16 @@ FIXED = (
       ((14 * 2.0 ** -55, 1.0, 0.0, 1.5, 2.0, 0.0, 3.0, 1.0, INF), 1, (-1.0, 2.0)))),
     ("two joints whose ramps end beside the targets, jerk limit",
      tuple(((0.0, 1.0 * s, 0.0, (1.5 - 2.0 ** -52) * s, 2.5 * s, 3.0 * s, 4.0, 3.0, 3.0), s, (3.0, -3.0, 0.0, 0.0, 0.0)) for s in (1, -1))),
+    ("a joint whose start and target lie next to a jump, where two motions meet",
+     (((0.0, 2.3046875, 1.375, 9.1787109375, -0.96875, -1.25, 100.0, 2.0, 1.0), -1, (2.0, -0.75, 0.0, 0.0, 0.0)),)),
+    ("the same where a hold begins", (((0.0, 2.234375, -2.0, -68.81022135416667, -8.8046875, 2.625, 100.0, 4.0, 1.0), 1, (-1.875, 4.0, 0.0, 0.0, 0.0)),)),
+    ("a start with the speed 0 at the acceleration limit", (((0.0, 0.0, 3.0, 1.0078125, 2.0625, 1.5, 100.0, 3.0, 2.0), 1, (3.0, -1.5, 0.25, 0.0, 0.0)),)),
+    ("the same without a change of the acceleration, a jerk limit of 1e-6", (((0.0, 0.0, 1.0, 2.0, 2.0, 1.0, 1e6, 1.0, 1e-6), 1, (1.0, -1.0, 2e-6, 0.0, 0.0)),)),
+    ("a joint back at its start after 2^-22 s at a large acceleration",
+     (((0.0, -2.0 ** -21, 4.0, 0.0, 2.0 ** -21, 4.0, 8.0, 8.0, 1.0), 1, (4.0, -4.0, 2.0 ** -22, 0.0, 0.0)),)),
+    ("a move of less than 2^-29 s from the speed 0, far below the speed limit",
+     (((0.0, 0.0, 5 * 2.0 ** -31, -4.0389678347315804e-27, -8.673617379884035e-18, -25 * 2.0 ** -31, 1.0, 4.0, 8.0),
+       -1, (8.849334215613826e-09, -8.600808529998303e-09, 0.0, 0.0, 0.0)),)),
     ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
 )
 
@@ -417,9 +433,85 @@ def without_jerk(rng, kind, time, group):
     return phases and (given, phases)
 
 
+def eighths(rng, most):
+    return F(rng.randint(-8 * most, 8 * most), 8)
+
+
+def meeting(rng):
+    """A start speed, a start acceleration, levels and limits at which two motions meet: the furthest motion of its duration is the direct one too, or its
+    hold begins there, or a single ramp joins the ends."""
+    a, j, y = F(rng.choice((1, 2, 4))), F(rng.choice((F(1, 2), 1, 2))), F(0)
+    b, how = max(-a, min(a, eighths(rng, 4))), rng.randrange(4)
+    if how == 3:
+        f = eighths(rng, 1) * a
+        return eighths(rng, 4), b, [(f, F(0))], a, j
+    # The levels are the first peak, y, at which the way turns, and the target's acceleration.
+    f = y = F(rng.randint(1, int(8 * a)), 8)
+    p = F(rng.randint(1, int(8 * a)), 8) if how == 2 else a
+    hold = F(rng.randint(1, 200), 8) / a if how == 0 else F(0)
+    if how == 1:
+        f = y + F(rng.randint(1, 16), 8)
+    if b > p or f > a:
+        return None
+    # The speed at the level y is p y / 2, and the first peak with its hold gains p (p + hold).
+    u = (p * y / 2 - p * (p + hold) + b * b / 2) / j
+    return u, b, [(p, hold / j), (y, F(0)), (f, F(0))], a, j
+
+
+def at_limit(rng):
+    """The same for a joint that starts with the speed 0 at the acceleration limit."""
+    exact = rng.random() < .5
+    a = F(rng.choice((1, 2, 3))) if exact else F(rng.uniform(.5, 5))
+    j = F(rng.choice((1, 2, 5))) if exact else F(rng.uniform(1, 20))
+    any_of = lambda most: F(rng.randint(-8, 8), 8) * most if exact else F(rng.uniform(-1, 1)) * most
+    hold = lambda: rng.choice((F(0), abs(any_of(1))))
+    low = any_of(a)
+    return F(0), a, [(a, hold()), (low, hold() if low in (0, -a) else F(0)), (rng.choice((a, any_of(a))), F(0))], a, j
+
+
+def in_round(rng):
+    """The same for any joint with levels in eighths, whose speed limit is often the greatest speed itself."""
+    a, j = F(rng.choice((1, 2, 4))), F(rng.choice((1, 2, 4)))
+    b, f = (F(rng.randint(-8, 8), 8) * a for _ in range(2))
+    high, low = F(rng.randint(0, 8), 8) * a, F(rng.randint(-8, 0), 8) * a
+    hold = lambda level, there: rng.choice((F(0), F(rng.randint(0, 16), 8))) if there else F(0)
+    levels = [(max(b, high), hold(high, max(b, high) == a))] + rng.choice(([], [(F(0), hold(F(0), True))])) + [(min(f, low), hold(low, min(f, low) == -a)), (f, F(0))]
+    return eighths(rng, 4), b, levels, a, j
+
+
+DRAWN = {MEETING: meeting, LIMIT: at_limit, ROUND: in_round}
+
+
+def in_numbers(rng, kind):
+    """A request of these kinds and the phases of its motion, or None if the draw does not fit."""
+    found = DRAWN[kind](rng)
+    if not found:
+        return None
+    u, b, levels, a, j = found
+    phases = through(b, levels, j)
+    # Read the other way round the way stays, and the accelerations change their signs. And the other direction changes all signs.
+    (way, w, f), *_ = follow((0.0, u, b, 0.0, 0.0, 0.0, 1.0, a, j), phases)
+    if rng.random() < .5:
+        u, b, w, f, phases = w, -f, u, -b, phases[::-1]
+    if rng.random() < .5:
+        u, b, w, f, way, phases = -u, -b, -w, -f, -way, [(length, -rate) for length, rate in phases]
+    fastest = follow((0.0, u, b, 0.0, 0.0, 0.0, 1.0, a, j), phases)[1]
+    settled = (abs(x + s * c * abs(c) / (2 * j)) for x, c, s in ((u, b, 1), (w, f, -1)))
+    v = 100.0 if kind == MEETING else rng.choice((100.0, up(max(fastest, *settled, F(1, 8)))))
+    pf = float(way)
+    for _ in range(rng.randrange(3) if pf else 0):
+        pf = math.nextafter(pf, rng.choice((-INF, INF)))
+    return (0.0, *map(float, (u, b)), pf, *map(float, (w, f)), v, float(a), float(j)), phases
+
+
 def gathered(rng, kind, jerk, n, group=None):
     """Joints with a motion of each that all take the same time. The first joint is next to a tie. Without a `jerk` that says it, some have a jerk limit."""
     group = n > 1 or jerk is None if group is None else group
+    if kind in DRAWN:
+        while True:
+            found = in_numbers(rng, kind)
+            if found and may_ask(found[0]) and sum(length for length, _ in found[1]) and ends(*found, group):
+                return [found]
     pick = lambda: (with_jerk if jerk or jerk is None and rng.random() < .5 else without_jerk)
     while True:
         found = pick()(rng, kind, None, group)
@@ -839,6 +931,11 @@ def ending(planner, count, seed):
     return bool(wrong)
 
 
+def most_unanswered(kind, jerk, n, count):
+    """How many of the requests may go without an answer."""
+    return int(most_refused(UNANSWERED[kind], count)) if jerk and n == 1 and kind in UNANSWERED else 0
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -851,6 +948,7 @@ def main():
     failed |= ending(Planner(sys.argv[1]), 20 * count, seed)
     # The room for rounded positions is only in the row of one joint with a jerk limit.
     rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk and n == 1]
+    rows += [(kind, True, 1) for kind in DRAWN]
     # Fewer of the kinds with a pace, which are many or slow to draw. A tiny move takes less than any cycle.
     rows += [((kind, pace), jerk, n) for jerk in (True, False, None) for kind in (*KINDS[:2], "tiny move", WAITING, LATER) for pace in PACES[:1 if kind == "tiny move" else 3]
              for n in ((2, 7) if jerk is not None else (2, 7, MANY + 8))]
@@ -864,12 +962,13 @@ def main():
             counts += more
             worst += longest
         known = count - counts["unknown"]
-        bad = counts["right"] < known or known < LEAST_KNOWN * count
+        most = most_unanswered(kind, jerk, n, known)
+        bad = counts["right"] + min(counts["refused"], most) < known or known < LEAST_KNOWN * count
         failed |= bad
         longer = [x for x in worst if x[0]]
         print(f"{'FAIL' if bad else 'ok':5}{NAMES[jerk]:14}{', '.join(kind) if isinstance(kind, tuple) else kind:32}{n:2} joint{'s' if n > 1 else ' '} {known} of {count} with a known motion, "
               f"{counts['longer']} answers longer" + (f", up to {max(x[0] for x in longer):.3g} times and {max(x[1] for x in longer):.3g} s" if longer else "")
-              + f", {counts['refused']} without an answer, {counts['wrong']} wrong", flush=True)
+              + f", {counts['refused']} without an answer{f', at most {most}' if most else ''}, {counts['wrong']} wrong", flush=True)
         if worst:
             times, _, asked, time = max(worst, key=lambda x: x[0])
             print(f"       {'the longest' if times else 'one without a right answer'}, where {time!r} s is enough: {asked}")
