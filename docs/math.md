@@ -801,6 +801,23 @@ holds is a parabola that opens upwards.
 [`Blocked`](../rattle/fixed_duration_state/proofs/Blocked.antt) (the ramp problem). For limits per direction the number
 of steps has no proved bound but the count of binary64 numbers.
 
+### Next to a tie, without a jerk limit
+
+The planner in doubles may miss a target by a few roundings, so a common duration counts where each joint ends *near* its target. Whether
+one is shorter than an answer is decided for one joint and two durations at a time. In the duration `t` a joint gets at most `F(t)` far,
+and the slope of `F` is the peak speed, which grows with `t`: so `F` is convex. If the target lies beyond `F` by more than the errors
+that count at two durations, it does so at all between them, with the errors of the later one, since they grow with `t`. The other
+direction is the same, mirrored. The errors contain the change of speed between the ramps. So a slower peak is allowed less but misses by
+more, and two speeds have to be compared: the highest peak, and the slower of the two end speeds.
+
+The program starts at 0 and takes the latest duration up to which one of the joints is blocked in this way, then the next from there,
+until it is past every duration in question. Its guesses of these durations need no proof, because each step is tested: a wrong guess
+only makes it say no. The durations are sums of two floats, since next to a tie the first possible one can lie between two numbers. If
+the last possible one lies there too, no answer is right, and the planner declines.
+
+**Proved:** in AnTT, one step in [`PlainShut`](../rattle/fast/proofs/PlainShut.antt) and the chain of steps in
+[`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
+
 ### At least so long, and whole cycles
 
 With a **minimum duration** the same search starts there: the least possible duration from `t_min` on is `t_min` itself

@@ -12,8 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
 import check_fast_group
-from check_fast import (FIXED, INF, LAST, LONGEST, PACES, Motion, Ramps, allowed, allowing, around, blend, drawn, ends, faulty, follow, judged,
-                        last, last_steep, may_ask, mix_to, on_pace, one, reach, repaired, spare, table, through, up, whole)
+from check_fast import (FIXED, INF, LAST, LONGEST, PACES, Motion, Ramps, allowed, allowing, around, blend, drawn, ends, faulty, follow, judged, last, last_steep, may_ask,
+                        mix_to, on_pace, one, reach, repaired, spare, table, through, up, whole)
 
 REST = (0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 1.0, 1.0)
 PLAIN = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, INF)
@@ -128,6 +128,26 @@ class FastChecker(unittest.TestCase):
             with patch.object(check_fast, "planned", lambda planner, asked: (code, [(request, answer)])):
                 self.assertEqual(judged(None, [given], time)[0], said, (given, time, code))
         self.assertEqual(allowed(F(0)), F(1, 2 ** 40))
+
+    def test_a_refusal_that_no_number_answers(self):
+        # The ramps take 1/3 s, which is no number, and end at the target. In more time the joint gets too far, and one that starts back can not.
+        third = (0.0, 0.0, 0.0, 1 / 6, 1.0, 0.0, 1.0, 3.0, INF)
+        self.assertFalse(check_fast.impossible([third, third], F(1, 2)))
+        early = (0.0, 0.0, 0.0, .25, 0.0, 0.0, 1.0, 1.0, INF)
+        self.assertTrue(check_fast.impossible([third, early], F(1) - F(1, 2 ** 40)))
+        self.assertFalse(check_fast.impossible([third, early], F(1)))
+        # It can go on at its speed for 2^-7 s, or turn back, which takes more than 2 s.
+        passing = (0.0, 1.0, 0.0, 2.0 ** -7, 1.0, 0.0, 2.0, 1.0, INF)
+        self.assertFalse(check_fast.impossible([passing], F(1)))
+        self.assertTrue(check_fast.impossible([passing], F(1), .5))
+        for time, said in ((F(1) - F(1, 2 ** 30), "impossible"), (F(1), "refused")):
+            with patch.object(check_fast, "planned", lambda planner, asked: (9, [])):
+                self.assertEqual(judged(None, [third, early], time)[0], said)
+                self.assertEqual(judged(None, [early], time)[0], "refused", "one joint")
+        # The time is a number, but the speed that the last joint needs is none.
+        tiny = [(-0.28746222069109406, -0.4958825152642486, 0.0, -0.2874622206910946, -0.49588251526425114, 0.0, 0.9480752374346285, 2.2810595702155494, INF),
+                (2.2972608149181246, 2.7769420854797997, 0.0, 2.2972608149181277, 2.7769420854797997, 0.0, 4.934231576152281, 1.1249978530867437, INF)]
+        self.assertTrue(check_fast.impossible(tiny, allowed(F(1.1194415919600754e-15))))
 
     def test_the_speed_limit_of_an_answer(self):
         self.assertFalse(faulty(REST, None, words(1, 1, 0, 0, 0), False))
