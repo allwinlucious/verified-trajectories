@@ -32,7 +32,8 @@ from Rattle.joint_modes.crate.needs use
     clock-snap_pair-returns-then-not-above-goal, clock-snap_pair-returns-then-t-eq0-goal, clock-snap_pair-returns-goal, clock-reading_shared-snap_pair-at-requires-goal,
     clock-reading_shared-reach-requires-goal, clock-reading_shared-moment-found-requires-goal, clock-reading_shared-jerk_of-requires-goal,
     clock-reading_shared-returns-goal, clock-reading_at-reach-requires-goal, clock-reading_at-reading-requires-goal, clock-reading_at-returns-goal,
-    clock-reading_at-reading_shared-requires-goal, clock-reading-reading_at-requires-goal, clock-reading-returns-goal
+    clock-reading_at-reading_shared-requires-goal, clock-reading-reading_at-requires-goal, clock-reading-returns-goal,
+    clock-cycled-paired-requires-goal, clock-cycled-returns-goal, clock-cycled-returns-clause-bounds-goal
 from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds-at
 from Rattle.joint_modes.specs use Accelerates, Keeps-motion
 from Rattle.joint_modes.specs.Clock use
@@ -41,7 +42,8 @@ from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Settling use loaded_in, wider_float
-from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg, zero-word
+from native.Rat use ≤_trans
 from Rattle.motion.specs.Quick use Timed
 from Rattle.motion.specs.Rate use Answers as Answers-own
 from Rattle.pairs.specs use HasProduct, Normal, Pair, Upto, exact as number, part, power
@@ -666,3 +668,50 @@ pub clock-reading-returns {𝓁} : clock-reading-returns-goal {𝓁}
 clock-reading-returns k = λ out is.
     let time = (k.paired.ensures.value _ k.in_ok-paired.is).1 in
     subst (λ t. Answers k.args.m.now (snap k.args.whole k.args.m.now t) out) time (k.reading_at.ensures.value out is)
+
+-- ---- A sample at k·δ
+
+shortest : 4722366482869645 // (2 ^ 72) ≼ value 4517329193108106637
+unfolding computes
+shortest = tt
+
+longest : value 4652007308841189376 ≼ 1000 // (2 ^ 0)
+unfolding computes
+longest = tt
+
+ten : value 4652007308841189376 ≼ power 10
+unfolding computes
+ten = tt
+
+paced : (δ : Float) → T (fits binary64 δ) → 4517329193108106637 ≤ to_bits δ → to_bits δ ≤ 4652007308841189376 → Regular δ
+paced δ fit low high =
+    let (up, _) = loaded_in 10 4652007308841189376 ten omega δ (to_bits δ) (sym (of_bits-to_bits binary64 δ fit)) omega omega in
+    let finite : M.Finite (to_bits δ) = omega only high in
+    (≤_trans _ _ _ shortest (mono 4517329193108106637 (to_bits δ) low omega), ≤_trans _ _ _ (mono (to_bits δ) 4652007308841189376 high omega) longest,
+     (finite, nonneg (to_bits δ) (omega only high)), up.0)
+
+pub clock-cycled-paired-requires {𝓁} : clock-cycled-paired-requires-goal {𝓁}
+clock-cycled-paired-requires k =
+    paced k.args.cycle k.ranges.cycle.0 (omega only (k.to_bits-bits.ensures.value, k.if-bits-lt4517329193108106637.is)) (omega only (k.to_bits-bits.ensures.value, k.if-bits-gt4652007308841189376.is))
+
+unsnapped : (x : motion-Motion) (t : ℚ) → snap false x t ≡ t
+unsnapped (Own tr) t = refl
+unsnapped (Shared x) t = refl
+
+pub clock-cycled-returns {𝓁} : clock-cycled-returns-goal {𝓁}
+clock-cycled-returns k = λ out got.
+    let m = k.args.m.now in
+    let δ = k.args.cycle in
+    let regular = paced δ k.ranges.cycle.0 (omega only (k.to_bits-bits.ensures.value, k.if-bits-lt4517329193108106637.is)) (omega only (k.to_bits-bits.ensures.value, k.if-bits-gt4652007308841189376.is)) in
+    let (_, is, some) = k.paired.ensures.value _ k.in_ok-paired.is in
+    let time = is ∙ on-count (record { count = k.args.count; passed = 0 }) δ refl in
+    let (state, _, _, _, _, _) = k.reading_at-found.ensures.value _ k.in_ok-found.is in
+    (regular, subst (λ z. Q0 ≺ z) (sym is ∙ time) some,
+     subst₂ (λ z o. StateAt m z (Ok o)) (unsnapped m _ ∙ time) (some-injective _ _ got) state)
+
+pub clock-cycled-returns-clause-bounds {𝓁} : clock-cycled-returns-clause-bounds-goal {𝓁}
+clock-cycled-returns-clause-bounds k = λ out got.
+    let m = k.args.m.now in
+    let time = (k.paired.ensures.value _ k.in_ok-paired.is).1 ∙ on-count (record { count = k.args.count; passed = 0 }) k.args.cycle refl in
+    let (_, bounds, arrives, _, _, _) = k.reading_at-found.ensures.value _ k.in_ok-found.is in
+    subst₂ (λ z o. BoundsAt m z (Ok o) × ArrivesAt m z (Ok o)) (unsnapped m _ ∙ time) (some-injective _ _ got) (bounds, arrives)

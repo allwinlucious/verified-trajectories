@@ -1,20 +1,22 @@
 -- A motion has one jerk at a time, so the word for it is one too.
 from Prim.Native.Nat use ◌^◌
-from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use Scale, exact, sign, value
 from Rattle.motion.specs.Jerk use Drives, Rated
-from Rattle.motion.specs.Lemmas.Facts use which
-from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of
-from Rattle.motion.specs.Rate use JerkAt
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.Rounding use above-of, below-of, word-bits
+from Rattle.motion.specs.Lemmas.Words use either, high, negated, zero-word
+from Rattle.motion.specs.Rate use JerkAt, worded
 from Rattle.motion.types use sample-Trajectory
 from RattleFloats.Ieee use Float
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌≡◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌
+from native.Bool use eqb-eq-false_iff
 from native.Rat use mul-pos, total, ≤_antisymm
 from reals.Rational.Rat use ℚ, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Bool use cond
 from std.Logic use inl, inr
-from std.Path use ap, refl, sym, ◌∙◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 cancel : (x y j : ℚ) → Q0 ≺ j → x ⊠ j ≼ y ⊠ j → x ≼ y
 cancel x y j pos h = elim (which (leb x y)) [
@@ -78,3 +80,64 @@ pub jerk-one : (tr : sample-Trajectory) (t : ℚ) (x y : Float) → Scale tr →
 jerk-one tr t x y scale (k, f, a) (l, g, b) =
     let same = apart (sign k) (sign l) (value tr.j) scale (rated-one tr t _ _ f g) in
     a ∙ ap from_bits (same-word (eqb k 1) (eqb k 2) (eqb l 1) (eqb l 2) tr.j same) ∙ sym b
+
+-- ---- The word of the jerk.
+
+pub up-word : (j k : ℕ) → k ≡ 1 → value j ≡ sign k ⊠ value j
+up-word j k e = ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ n. sign n ⊠ value j) e)
+
+pub down-word : (j k : ℕ) → Q0 ≺ value j → k ≡ 2
+    → value (j % 9223372036854775808 + 9223372036854775808) ≡ sign k ⊠ value j
+down-word j k pos e =
+    let small : j < 2 ^ 63 =
+        elim (either (2 ^ 63) j) [
+          | inl big ↦ absurd (pos (high j big))
+          | inr lt ↦ lt
+        ] in
+    let rest : j % 9223372036854775808 + 9223372036854775808 ≡ j + 2 ^ 63 = omega in
+    ap value rest ∙ negated j small ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ n. sign n ⊠ value j) e)
+
+pub no-word : (j k : ℕ) → k ≢ 1 → k ≢ 2 → value 0 ≡ sign k ⊠ value j
+no-word j k one two =
+    let e : sign k ≡ Q0 =
+        rw (differ k 1 one, differ k 2 two) refl in
+    zero-word ∙ ring (reify atom) (unfold alike in tt) ∙ sym (ap (λ x. x ⊠ value j) e)
+
+-- What the word stands for.
+worth : (j k : ℕ) → Q0 ≺ value j → j < 2 ^ 64 → (value (worded k j) ≡ sign k ⊠ value j) × (worded k j < 2 ^ 64)
+worth j k pos small =
+    elim (which (eqb k 1)) [
+      | inl one ↦
+        let is : k ≡ 1 = grind_qf only (one) in
+        let w : worded k j ≡ j = ap (λ c. cond c j (cond (eqb k 2) (j % 9223372036854775808 + 9223372036854775808) 0)) one in
+        (ap value w ∙ up-word j k is, omega only (w, small))
+      | inr other ↦
+        let not-one : k ≢ 1 = (eqb-eq-false_iff k 1).0 other in
+        let w = ap (λ c. cond c j (cond (eqb k 2) (j % 9223372036854775808 + 9223372036854775808) 0)) other in
+        elim (which (eqb k 2)) [
+          | inl two ↦
+            let is : k ≡ 2 = grind_qf only (two) in
+            let v = w ∙ ap (λ c. cond c (j % 9223372036854775808 + 9223372036854775808) 0) two in
+            (ap value v ∙ down-word j k pos is, omega only (v))
+          | inr none ↦
+            let v = w ∙ ap (λ c. cond c (j % 9223372036854775808 + 9223372036854775808) 0) none in
+            (ap value v ∙ no-word j k not-one ((eqb-eq-false_iff k 2).0 none), omega only (v))
+        ]
+    ]
+
+pub worded-small : (k j : ℕ) → j < 2 ^ 64 → worded k j < 2 ^ 64
+worded-small k j small =
+    elim (which (eqb k 1)) [
+      | inl one ↦ let w : worded k j ≡ j = ap (λ c. cond c j (cond (eqb k 2) (j % 9223372036854775808 + 9223372036854775808) 0)) one in omega only (w, small)
+      | inr other ↦
+        let w = ap (λ c. cond c j (cond (eqb k 2) (j % 9223372036854775808 + 9223372036854775808) 0)) other in
+        elim (which (eqb k 2)) [
+          | inl two ↦ let v = w ∙ ap (λ c. cond c (j % 9223372036854775808 + 9223372036854775808) 0) two in omega only (v)
+          | inr none ↦ let v = w ∙ ap (λ c. cond c (j % 9223372036854775808 + 9223372036854775808) 0) none in omega only (v)
+        ]
+    ]
+
+pub valued : (tr : sample-Trajectory) (t : ℚ) (out : Float) → tr.j < 2 ^ 64 → Scale tr → JerkAt tr t out → Rated tr t (value (to_bits out))
+valued tr t out ok scale (k, f, is) =
+    let w = worth tr.j k scale ok in
+    subst (Rated tr t) (sym (ap value (ap to_bits is ∙ word-bits (worded k tr.j) w.1) ∙ w.0)) f

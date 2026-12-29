@@ -5,9 +5,11 @@
 use joint_modes::motion::Motion as Main;
 use motion::input::Error;
 use outside::parts::{self, led, start};
+use pairs::pair::below;
 use ramps::fixed::{F, at_most, blank, set_decode, set_difference};
 use ramps::input::finite;
 use shared_motion::jerk as shared;
+use shared_motion::quick;
 use shared_motion::sample::{Shared, formed};
 
 use crate::motion::{Motion, past};
@@ -50,6 +52,16 @@ pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
     let bits = t.to_bits();
     if !finite(bits) || !parts::formed(&m.lead) {
         return Err(Error::InvalidInput);
+    }
+    if let Some(time) = parts::passed(&m.lead, t) {
+        if below(time, 0.0) {
+            return motion::jerk::jerk(&led(&m.lead), t);
+        }
+        if let Some(found) = quick::turn(&group, time, t) {
+            if let Some(out) = quick::jerk_of(&group, found) {
+                return Ok(out);
+            }
+        }
     }
     if let Some(time) = past(&m.lead, bits) {
         if formed(&group) {

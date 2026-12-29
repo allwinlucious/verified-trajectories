@@ -3,15 +3,18 @@
 // A motion in two parts: the way back into the limits, if there is one, and the main part. Times are compared and taken apart
 // exactly, so the main part begins at d1 + d2 and not at a rounded time.
 
+use motion::cycles::reading;
 use motion::input::{Error, State};
 use motion::sample::{self, Trajectory, at, summed, toward, wellformed};
 use pairs::exact::Pair;
-use pairs::pair::above;
+use pairs::pair::{above, below, exactly};
 use pairs::watched::{Watched, add, negative, sum_of};
 use ramps::input::finite;
 use ramps::fixed::{F, at_most, blank, limbs, set_constant, set_decode, set_difference, set_plus, set_sum, set_times};
 
-ghost { from Rattle.pairs.specs use Normal, Within, exact };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use Time };
+ghost { from Rattle.pairs.specs use Normal, Upto, Within, exact, val };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from reals.Rational.Rat use 𝟘, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.ramps.specs use counted as at_least };
@@ -137,6 +140,19 @@ pub fn since(at: Pair, from: Watched) -> Option<Pair>
     if past.sure { Some(past.at) } else { None }
 }
 
+/// The time t, from 0 to 2^100, less the start of the main part, where a pair of floats is that exactly.
+#[inline(always)]
+#[total]
+pub fn passed(lead: &Lead, t: f64) -> Option<Pair>
+    requires { specs.Formed lead.now }
+    ensures { Each result λ past. (Normal past × (exact past ≡ specs.value (to_bits t) ⊟ specs.begins lead.now)) × (exact past ≼ val t) × Upto 1000 t × Time (to_bits t) }
+{
+    if t.to_bits() > TOP {
+        return None;
+    }
+    since(exactly(t), paired(lead)?)
+}
+
 // The longer of two lengths.
 #[total]
 fn longer(x: u64, y: u64) -> u64
@@ -242,6 +258,14 @@ pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
     let bits = t.to_bits();
     if !finite(bits) || !formed(&m.lead) {
         return Err(Error::InvalidInput);
+    }
+    if let Some(past) = passed(&m.lead, t) {
+        if below(past, 0.0) {
+            return sample::sample(&led(&m.lead), t);
+        }
+        if let Some(found) = reading(&m.main, past, t) {
+            return Ok(found.0);
+        }
     }
     let mut time = blank();
     let mut from = blank();

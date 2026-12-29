@@ -5,10 +5,11 @@
 
 ghost { from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable };
 ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, Later, Reached, Regular, Since, StateAt, Tried, Turned, UnderwayAt, ending, instant, on, sampling, snap, snapped, turning };
-ghost { from Rattle.motion.specs use tick };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use moment, tick };
 ghost { from Rattle.motion.specs.Quick use Timed };
 ghost { from Rattle.pairs.specs use exact };
-ghost { from reals.Rational.Rat use ℚ };
+ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌<◌ as ◌≺◌ };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 
 use crate::motion::Motion;
@@ -33,6 +34,10 @@ const LAST: u64 = 9007199254740992;
 
 // The word of 2^100.
 const TOP: u64 = 5057542381537067008;
+
+// The words of 1e-6 and 1000, the cycle times that a loop takes.
+const SHORTEST: u64 = 4517329193108106637;
+const LONGEST: u64 = 4652007308841189376;
 
 // 2^-19 and 2^-72 s.
 const WHOLE: f64 = 0.0000019073486328125;
@@ -259,6 +264,21 @@ pub fn reading_at(m: &Motion, at: Pair, whole: bool) -> Option<(State, bool, f64
         Motion::Own(x) => own_reading(x, at, reach(at)?),
         Motion::Shared(x) => reading_shared(x, at, whole),
     }
+}
+
+/// The state at the time count · cycle, from pairs of floats. `None` where `motion::sample_cycle` has to find it, and for a cycle time that
+/// no loop takes.
+#[total]
+pub fn cycled(m: &Motion, count: u64, cycle: f64) -> Option<State>
+    ensures { Each result λ out. Regular cycle × (qzero ≺ moment count (to_bits cycle)) × StateAt m.now (moment count (to_bits cycle)) (Ok out) }
+    ensures bounds { Each result λ out. BoundsAt m.now (moment count (to_bits cycle)) (Ok out) × ArrivesAt m.now (moment count (to_bits cycle)) (Ok out) }
+{
+    let bits = cycle.to_bits();
+    if bits < SHORTEST || bits > LONGEST {
+        return None;
+    }
+    let found = reading_at(m, paired(&Clock { count, passed: 0 }, cycle)?, false)?;
+    Some(found.0)
 }
 
 /// What a loop reads at the time on the clock, from pairs of floats: what `sample`, `ended` and `jerk` give there. `None` where they have
