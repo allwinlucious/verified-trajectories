@@ -1,0 +1,135 @@
+-- Where the motions of a group are written: the common time and the planner's answers.
+from RattleGenerated.Prelude use ThisTarget
+mod Start ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, ◌&&◌, ◌≢◌, List, None, Option, Some, [], Lift, cond, eqb, false, inl, inr, length, not, true, ℕ, ◌+◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Paced use On-pace
+from Rattle.fast.types use mixed-Either, one_check-Limits, pace-Pace, plain-Joint
+from Rattle.group_motion.crate.proofs.Common use no-ramp, within, allowed-late, allows-of, answers, counted-is, on-pace-of, sees-seen, val-is
+from Rattle.group_motion.crate.proofs.Dates use arrives-any
+from Rattle.group_motion.crate.proofs.Found use elem-at, seen-moving, seen-placed
+from Rattle.group_motion.crate.proofs.Pace use and-false, short-finite, word-number
+from Rattle.group_motion.specs use
+    placed, Coasts, inert, level, ramps, Sound, Taken, All-dated, All-taken, Allows, asking, askings, Beat-from, Beats, Asks, Common, counted, cycles-of, Evens, firsts, firsts-of, last, On-time, over, pairs, planned, Planned-by, Proper,
+    seconds, seconds-of, seen, Sees, Solved, Soon, Unsolved, Used, Spoken
+from Rattle.group_motion.specs.Seen use All-there, Wait-in
+from Rattle.group_motion.specs.Asked use All-still, Asks-by, Beat-in, Sees-by
+from Rattle.group_motion.types use AtLeast, group-Pace, quick-Asking, quick-Found, steady-Date, Any, At
+from Rattle.motion.specs use value
+from Rattle.motion.types use input-Input
+from Rattle.motion.specs use infinity
+from Rattle.motion.specs.Reason use HoldsEven
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.specs.Sides use HoldsSided, sided
+from Rattle.motion.specs.Lemmas.Facts use not_true, which
+from Rattle.motion.specs.Lemmas.Kinds use none-of
+from Rattle.pairs.specs use Pair
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from RattleTriples.Tests use T
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, 𝟘, nat, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- The two lists of planned joints
+
+firsts-is : (fs : List quick-Found) → firsts (pairs fs) ≡ firsts-of fs
+firsts-is [] = refl
+firsts-is (f ∷ fs) = ap (λ l. f.asked ∷ l) (firsts-is fs)
+
+seconds-is : (fs : List quick-Found) → seconds (pairs fs) ≡ seconds-of fs
+seconds-is [] = refl
+seconds-is (f ∷ fs) = ap (λ l. f.motion ∷ l) (seconds-is fs)
+
+as-many : (k : ℕ) (is : List input-Input) (ws : List Pair) → length (askings k is ws) ≡ length (asking is ws)
+as-many k [] ws = refl
+as-many k (i ∷ is) [] = refl
+as-many k (i ∷ is) (w ∷ ws) = pick (as-many (suc k) is ws) (planned i)
+  where
+    pick : length (askings (suc k) is ws) ≡ length (asking is ws) → (b : Bool)
+        → length (cond b (record { input = seen i; place = k; wait = w; } ∷ askings (suc k) is ws) (askings (suc k) is ws)) ≡ length (cond b ((i, w) ∷ asking is ws) (asking is ws))
+    pick e true = ap suc e
+    pick e false = e
+
+-- The planned joint of number n in both.
+abbrev Both-at : ℕ → List input-Input → List Pair → ℕ → input-Input × Pair → Type 0
+Both-at k is ws n a =
+    (b : quick-Asking) × (get_elem? (askings k is ws) n ≡ Some b) × (b.input ≡ seen a.0) × (b.wait ≡ a.1) × (planned a.0 ≡ true) × ((m : ℕ) × (get_elem? is m ≡ Some a.0))
+
+both-at : (k : ℕ) (is : List input-Input) (ws : List Pair) (n : ℕ) (a : input-Input × Pair) → get_elem? (asking is ws) n ≡ Some a → Both-at k is ws n a
+both-at k [] ws n a h = absurd (none-ne-some _ h)
+both-at k (i ∷ is) [] n a h = absurd (none-ne-some _ h)
+both-at k (i ∷ is) (w ∷ ws) n a h = pick (λ n h. both-at (suc k) is ws n a h) (planned i) refl n h
+  where
+    Here : Bool → ℕ → Type 0
+    Here c n =
+        (b : quick-Asking) × (get_elem? (cond c (record { input = seen i; place = k; wait = w; } ∷ askings (suc k) is ws) (askings (suc k) is ws)) n ≡ Some b)
+        × (b.input ≡ seen a.0) × (b.wait ≡ a.1) × (planned a.0 ≡ true) × ((m : ℕ) × (get_elem? (i ∷ is) m ≡ Some a.0))
+    pick : ((n : ℕ) → get_elem? (asking is ws) n ≡ Some a → Both-at (suc k) is ws n a)
+        → (c : Bool) → planned i ≡ c → (n : ℕ) → get_elem? (cond c ((i, w) ∷ asking is ws) (asking is ws)) n ≡ Some a → Here c n
+    pick go true p zero h =
+        let e = some-injective _ _ h in
+        (record { input = seen i; place = k; wait = w; }, refl, ap (λ a. seen a.0) e, ap (λ a. a.1) e, sym (ap (λ a. planned a.0) e) ∙ p, (0, ap (λ a. Some a.0) e))
+    pick go true p (suc n) h =
+        let (b, at, x, y, z, (m, get)) = go n h in
+        (b, at, x, y, z, (suc m, get))
+    pick go false p n h =
+        let (b, at, x, y, z, (m, get)) = go n h in
+        (b, at, x, y, z, (suc m, get))
+
+-- ---- What the planner is asked
+
+-- The rules hold for a joint that is planned.
+ruled : (i : input-Input) → Taken i → planned i ≡ true → Keeps-rules i
+ruled i (fits, even) p s =
+    let still : inert i ≡ false = (none-of _ _ (not_true _ p)).0 in
+    let it : Sound i × (ramps i ≡ true → level i ≢ infinity) =
+      subst (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not (sided i) && b) still ∙ and-false (not (sided i))) fits in
+    subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even (it.0 s)
+
+sees-of : (i : input-Input) → Keeps-rules i → (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full i r t x → Sees full i r t x
+sees-of i rules full r t x (m, c, (l, held, both)) =
+    (m, c, (l, elim held [ | inl e ↦ inl e | inr h ↦ inr (rules, h.0, h.1, h.2, h.3, h.4) ], both))
+
+asks-of : (whole : ℕ → Bool) (is : List input-Input) (ws : List Pair) (r t : ℚ) (xs : List plain-Joint) (ws' : List Pair) → All-taken is
+    → Asks-by whole (askings 0 is ws) r t xs ws' → Asks whole (asking is ws) r t xs ws'
+asks-of whole is ws r t xs ws' taken (many, waits, each) =
+    (many ∙ as-many 0 is ws, waits ∙ as-many 0 is ws, λ n a x w at-a at-x at-w.
+      let (b, at, input, wait, p, (m, get)) = both-at 0 is ws n a at-a in
+      let (sees, in-units) = each n b x w at at-x at-w in
+      (sees-of a.0 (ruled a.0 (taken m a.0 get) p) (whole n) r t x (sees-seen a.0 p (whole n) r t x (subst (λ i. Sees-by (whole n) i r t x) input sees)),
+       subst (λ v. Wait-in r v w) wait in-units))
+
+still-of : (is : List input-Input) (ws : List Pair) → All-taken is → All-there (asking is ws) → All-still (askings 0 is ws)
+still-of is ws taken there n b at =
+    let few = within (askings 0 is ws) n b at in
+    let (a, at-a) = elem-at (asking is ws) n (subst (λ m. n <ₙ m) (as-many 0 is ws) few) in
+    let (b', at', input, _, p, _) = both-at 0 is ws n a at-a in
+    let same : b.input ≡ seen a.0 = ap (λ b. b.input) (some-injective _ _ (sym at ∙ at')) ∙ input in
+    let (at-place, at-speed, at-rate) = there n a at-a in
+    subst (λ i. (val i.current.p ≡ val i.target.p) × (val i.current.v ≡ val i.target.v) × (eqb (to_bits i.limits.j_max) infinity ≡ false → val i.current.a ≡ val i.target.a)) (sym same)
+      (elim (which (placed a.0)) [
+        | inl y ↦ subst (λ i. (val i.current.p ≡ val i.target.p) × (val i.current.v ≡ val i.target.v) × (eqb (to_bits i.limits.j_max) infinity ≡ false → val i.current.a ≡ val i.target.a))
+            (sym (seen-placed a.0 y)) (at-place y, at-speed, at-rate)
+        | inr y ↦ subst (λ i. (val i.current.p ≡ val i.target.p) × (val i.current.v ≡ val i.target.v) × (eqb (to_bits i.limits.j_max) infinity ≡ false → val i.current.a ≡ val i.target.a))
+            (sym (seen-moving a.0 y)) (at-speed, at-rate (no-ramp a.0 p y), λ _. refl)
+      ])
+
+-- Without a joint that arrives in one step only.
+beats-free : (is : List input-Input) (ws : List Pair) (pace : group-Pace) (first : Float) (sent : pace-Pace) (r : ℚ) (beat : pace-Pace)
+    → All-taken is → Soon is ws first → Beat-from pace first sent → Beat-in (askings 0 is ws) sent r beat → Beats is ws pace r beat
+beats-free is ws pace first sent r beat taken soon from (cycle, least) =
+    inr (record { lower = (cycle ∙ ap (λ c. r * c) from.6, elim least [
+      | inl h ↦ inl h
+      | inr h ↦ inr (λ s k short allows even some.
+          let (a, b) = allowed-late pace first sent k s short from allows (soon.1 s short even) in
+          h (value s) k a b (elim some [
+            | inl x ↦ inl x
+            | inr x ↦ inr (elim x [ | inl y ↦ inl (from.6 ∙ y) | inr y ↦ inr (still-of is ws taken y) ])
+          ]))
+    ]) })

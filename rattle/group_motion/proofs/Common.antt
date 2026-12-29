@@ -78,7 +78,16 @@ seen-by-speed i moving some full r t x h =
     pick Position e = absurd (false≢true (sym e))
     pick Velocity e = refl
 
-sees-seen : (i : input-Input) → planned i ≡ true → (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full (seen i) r t x → Sees-by full i r t x
+-- By speed only a joint with a jerk limit is planned.
+pub no-ramp : (i : input-Input) → planned i ≡ true → placed i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false
+no-ramp i p b = elim (which (eqb (to_bits i.limits.j_max) infinity)) [
+    | inr no-jerk ↦ no-jerk
+    | inl free ↦
+      let ramp : ramps i ≡ true = ap (λ e. cond e (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) free ∙ ap (λ b. not b || eqb (to_bits i.limits.a_max) infinity) b in
+      absurd (false≢true (sym (ap (λ x. not (inert i || x)) ramp ∙ or-yes (inert i)) ∙ p))
+  ]
+
+pub sees-seen : (i : input-Input) → planned i ≡ true → (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full (seen i) r t x → Sees-by full i r t x
 sees-seen i p full r t x h = elim (which (placed i)) [
     | inl b ↦ subst (λ i. Sees-by full i r t x) (seen-placed i b) h
     | inr b ↦
@@ -87,14 +96,6 @@ sees-seen i p full r t x h = elim (which (placed i)) [
       let plain : plainly i ≡ true = ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) b in
       (m, c, (l, held, rw plain (sees, limits)))
   ]
-  where
-    no-ramp : (i : input-Input) → planned i ≡ true → placed i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false
-    no-ramp i p b = elim (which (eqb (to_bits i.limits.j_max) infinity)) [
-        | inr no-jerk ↦ no-jerk
-        | inl free ↦
-          let ramp : ramps i ≡ true = ap (λ e. cond e (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) free ∙ ap (λ b. not b || eqb (to_bits i.limits.a_max) infinity) b in
-          absurd (false≢true (sym (ap (λ x. not (inert i || x)) ramp ∙ or-yes (inert i)) ∙ p))
-      ]
 
 state-seen : (i : input-Input) (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full i r t x → cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
 state-seen i full r t x h = pick (plainly i) h.2.2
@@ -165,7 +166,7 @@ second-at [] n f h = absurd (none-ne-some _ h)
 second-at (x ∷ fs) zero f h = ap (λ f. Some f.motion) (some-injective _ _ h)
 second-at (x ∷ fs) (suc n) f h = second-at fs n f h
 
-within : {A : Type 0} (xs : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ Some x → n <ₙ length xs
+pub within : {A : Type 0} (xs : List A) (n : ℕ) (x : A) → get_elem? xs n ≡ Some x → n <ₙ length xs
 within [] n x h = absurd (none-ne-some _ h)
 within (y ∷ xs) zero x h = omega
 within (y ∷ xs) (suc n) x h = omega (within xs n x h)
@@ -233,7 +234,7 @@ none-times : (k : ℕ) (c : ℚ) → c ≡ 𝟘 → (k // 1) * c ≡ 𝟘
 none-times k c e = ap (λ z. (k // 1) * z) e ∙ ring (reify atom) (unfold alike in tt)
 
 -- Neither the least time of the planner's pace nor the end of its cycles is after an arrival that the pace allows and that is late enough for the others.
-allowed-late : (pace : group-Pace) (first : Float) (beat : pace-Pace) (k s : ℕ) → s ≤ₙ last → Beat-from pace first beat → Allows pace k s → val first ≤ value s
+pub allowed-late : (pace : group-Pace) (first : Float) (beat : pace-Pace) (k s : ℕ) → s ≤ₙ last → Beat-from pace first beat → Allows pace k s → val first ≤ value s
     → (val beat.least ≤ value s) × ((k // 1) * val beat.cycle ≤ value s)
 allowed-late Fastest first beat k s short from allows late =
     (elim from.4 [
@@ -253,7 +254,7 @@ allowed-late (Cycles (c, m)) first beat k s short from allows late =
     ], lin (is & allows.1.1) (reify atom) unfold follows in tt)
 
 -- Such an arrival is one of the planner's pace, if it is late enough when the cycles are over.
-on-pace-of : (pace : group-Pace) (first : Float) (beat : pace-Pace) (k s : ℕ) → Proper pace → Beat-from pace first beat → s ≤ₙ last → Allows pace k s → val first ≤ over pace k s
+pub on-pace-of : (pace : group-Pace) (first : Float) (beat : pace-Pace) (k s : ℕ) → Proper pace → Beat-from pace first beat → s ≤ₙ last → Allows pace k s → val first ≤ over pace k s
     → On-pace beat k (from_bits s)
 on-pace-of Fastest first beat k s ok from short allows late =
     let (N, is) = word-number s short in
