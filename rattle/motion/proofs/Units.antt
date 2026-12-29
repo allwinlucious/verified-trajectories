@@ -1,0 +1,380 @@
+-- The units of `checked`: powers of 2, in which a number that is not past the largest one is exact.
+from RattleGenerated.Prelude use ThisTarget
+mod Units ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌%◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+use Prim.Native.Nat as N
+from RattleFloats.Ieee use Float, binary64, canonicalize, eq, fin, inf, lt, nan, of_bits, rounded, with_sign
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite, div-fits, Good
+from RattleFloats.Proofs.Exact use fl_of_Multiple, fl_scaled, Multiple, Short, val_steps
+from RattleFloats.Proofs.FloatOps use abs_val, div_made, eq_iff, lt_iff, round_gives
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Value use fl, IsFinite, signed, val
+from RattleTriples.Tests use T
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from Rattle.fast.specs.Lemmas.Floats use divided, eta, off, operand, plain, product, sizes, triangle, u
+from Rattle.motion.crate.needs use checked-unit_below-returns-goal, checked-over-returns-clause-full-goal, checked-over-returns-goal, checked-shrunk-returns-clause-jerk-goal, checked-shrunk-returns-clause-plain-goal
+from RattleFloats.Proofs.Fractions use //_same
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-of_bits
+from Rattle.motion.specs use Finite, infinity
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.motion.crate.proofs.Wider use from-T
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Words use mag-of, magnitude-spelled, spelled, value-of_bits
+from native.Nat use one-mul, pow-add
+from Rattle.motion.specs.Seen use Allowed, Shrunk-jerk, Shrunk-plain, counted, Shrinks, Exactly-or-tiny, Halved, In-units, scaled, Scales
+from Rattle.pairs.specs use part, size
+from RattleFloats.Proofs.Rounding use reach, step-suc
+from native.Rat use //-mul, mul-inv, nat_mono, stable, total
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+one-unit : Halved (of_bits binary64 4607182418800017408) 0
+one-unit = (omega, tt, (let is : val (of_bits binary64 4607182418800017408) ≡ 1 // 1 = unfold val computes in refl in lin is (reify atom) unfold follows in tt))
+
+small-unit : Halved (of_bits binary64 103582791429521408) 1000
+small-unit = (omega, tt, ap (λ q. q * nat (2 ^ 1000)) small-val ∙ //-mul 1 (2 ^ 1000) (pow_pos 1000))
+  where
+    small-val : val (of_bits binary64 103582791429521408) ≡ 1 // (2 ^ 1000)
+    small-val = unfold val computes in refl
+
+power-word : (e : ℕ) → 23 <ℕ e → e <ℕ 1023 → Halved (of_bits binary64 (N.◌*◌ e 4503599627370496)) (N.◌-◌ 1023 e)
+power-word e low high =
+    let w = N.◌*◌ e 4503599627370496 in
+    let small : w <ℕ 2 ^ 64 = omega in
+    let same = to_bits-of_bits binary64 w small in
+    let fine : w % (2 ^ 63) <ℕ 9218868437227405312 = omega in
+    let F = finite-is (of_bits binary64 w) (of_bits-fits binary64 w) (subst Finite (sym same) fine) in
+    let x = N.◌-◌ e 1 in
+    let c = N.◌-◌ 1023 e in
+    let front : N.◌/◌ w (2 ^ 52) ≡ suc x = omega in
+    let back : w % (2 ^ 52) ≡ 0 = omega in
+    let half : w <ℕ 2 ^ 63 = omega in
+    let all : N.◌+◌ (N.◌+◌ 52 x) c ≡ 1074 = omega in
+    let one-of : N.◌+◌ (2 ^ 52) 0 ≡ 2 ^ 52 = omega in
+    let whole : N.◌*◌ (N.◌*◌ (N.◌+◌ (2 ^ 52) 0) (2 ^ x)) (2 ^ c) ≡ N.◌*◌ 1 (2 ^ 1074) =
+          ap (λ m. N.◌*◌ (N.◌*◌ m (2 ^ x)) (2 ^ c)) one-of ∙ ap (λ m. N.◌*◌ m (2 ^ c)) (sym (pow-add 2 52 x)) ∙ sym (pow-add 2 (N.◌+◌ 52 x) c)
+          ∙ ap (λ m. 2 ^ m) all ∙ sym (one-mul (2 ^ 1074)) in
+    let is : val (of_bits binary64 w) ≡ 1 // (2 ^ c) =
+          value-of_bits w small F ∙ mag-of w half ∙ magnitude-spelled w ∙ ap₂ spelled front back
+          ∙ //_same _ _ _ _ (pow_pos 1074) (pow_pos c) whole in
+    (omega, F, ap (λ q. q * nat (2 ^ c)) is ∙ //-mul 1 (2 ^ c) (pow_pos c))
+
+pub checked-unit_below-returns {𝓁} : checked-unit_below-returns-goal {𝓁}
+checked-unit_below-returns k = elim k.if-exponent-ge1023.branch [
+    | inl w ↦ (0, subst (λ u. Halved u 0) (sym w.value-is) one-unit)
+    | inr w ↦ subst (λ u. (n : ℕ) × Halved u n) (sym w.value-is) (elim w.if-exponent-gt23.branch [
+        | inl v ↦ subst (λ u. (n : ℕ) × Halved u n) (sym (v.value-is ∙ v.from_bits.ensures.value))
+            (N.◌-◌ 1023 k.exponent.result, power-word k.exponent.result v.if-exponent-gt23.is w.if-exponent-ge1023.is)
+        | inr v ↦ (1000, subst (λ u. Halved u 1000) (sym v.value-is) small-unit)
+      ])
+  ]
+
+-- Only a finite number has a finite quotient, and that is the rounded one.
+divides : (x y r : Float) → T (F.fits binary64 x) → Good y → ¬ (val y ≡ 𝟘) → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 y)
+    → IsFinite r → IsFinite x × (val r ≡ fl binary64 (val x / val y))
+divides (fin s m e) y r x-fits Y some is R =
+    let x = fin s m e in
+    let same : r ≡ F.div binary64 x y =
+          sym (canonicalize_finite r R) ∙ is ∙ ap₂ (F.div binary64) (operand x (tt, x-fits)) (operand y Y) in
+    let (t, a, c, positive, made, value) = div_made binary64 x y tt Y.0 some in
+    let (_, it) = round_gives binary64 t a c positive (inr (subst IsFinite (same ∙ made) R)) in
+    (tt, ap val (same ∙ made) ∙ it ∙ ap (fl binary64) (sym value))
+divides (inf s) (fin t m e) r x-fits Y some is R =
+    absurd (subst IsFinite (sym (canonicalize_finite r R) ∙ is ∙ ap (F.div binary64 (inf s)) (operand (fin t m e) Y)) R)
+divides (inf s) (inf t) r x-fits Y some is R = absurd Y.0
+divides (inf s) (nan _ _ _) r x-fits Y some is R = absurd Y.0
+divides (nan a b c) y r x-fits Y some is R = absurd (subst IsFinite (sym (canonicalize_finite r R) ∙ is) R)
+
+nothing : nat 1 ≤ 𝟘 → ⊥
+nothing h = lin h (reify atom) unfold follows in tt
+
+-- One step of `over`: by 2⁻ᵏ,
+step-up : (k : ℕ) (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → Halved unit k
+    → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 unit) → IsFinite r → IsFinite x × (val r ≡ nat (2 ^ k) * val x)
+step-up k x unit r x-fits u-fits (_, U, back) is R =
+    let some : ¬ (val unit ≡ 𝟘) = λ e. nothing (lin (back & multiple (nat (2 ^ k)) e) (reify atom) unfold follows in tt) in
+    let (X, value) = divides x unit r x-fits (U, u-fits) some is R in
+    let same : val x / val unit ≡ nat (2 ^ k) * val x =
+          lin (multiple (val x / val unit) back & multiple (nat (2 ^ k)) (multiple (val x) (mul-inv (val unit) some))) (reify atom) unfold follows in tt in
+    (X, value ∙ ap (fl binary64) same ∙ fl_scaled binary64 x x-fits X k)
+
+half-size : (x : ℚ) → abs ((1 // 2) * x) ≡ (1 // 2) * abs x
+half-size x = product (1 // 2) x ∙ ap (λ y. y * abs x) (plain (1 // 2) (lin tt (reify atom) unfold follows in tt))
+
+least-reach : reach binary64 0 ≤ part 1000
+least-reach = lin tt (reify atom) unfold follows in tt
+
+-- and by 2, where a number that is not tiny keeps its digits.
+halves : (x : Float) → T (F.fits binary64 x) → IsFinite x → (fl binary64 ((1 // 2) * val x) ≡ (1 // 2) * val x) ⊎ (abs (val x) ≤ part 1000)
+halves x fits X = of (val_steps binary64 x fits X)
+  where
+    of : (j : ℕ) × Multiple binary64 j (val x) × Short binary64 j (val x) → (fl binary64 ((1 // 2) * val x) ≡ (1 // 2) * val x) ⊎ (abs (val x) ≤ part 1000)
+    of (zero, whole, short) = inr (lin (total _ _ short & least-reach) (reify atom) unfold follows in tt)
+    of (suc i, (p, n, is), short) = inl (fl_of_Multiple binary64 i _ (p, n, lin (is & multiple (nat p - nat n) (step-suc binary64 i)) (reify atom) unfold follows in tt)
+        (λ far. short (lin (far & half-size (val x) & multiple (nat (2 ^ 53)) (step-suc binary64 i)) (reify atom) unfold follows in tt)))
+
+step-down : (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → IsFinite unit → val unit ≡ nat 2
+    → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 unit) → IsFinite r
+    → IsFinite x × ((val r ≡ (1 // 2) * val x) ⊎ ((abs (val x) ≤ part 1000) × (abs (val r) ≤ part 900)))
+step-down x unit r x-fits u-fits U two is R =
+    let some : ¬ (val unit ≡ 𝟘) = λ e. nothing (lin (two & e) (reify atom) unfold follows in tt) in
+    let (X, value) = divides x unit r x-fits (U, u-fits) some is R in
+    let same : val x / val unit ≡ (1 // 2) * val x =
+          lin (multiple (val x / val unit) two & multiple (1 // 2) (multiple (val x) (mul-inv (val unit) some))) (reify atom) unfold follows in tt in
+    let r-is : val r ≡ fl binary64 ((1 // 2) * val x) = value ∙ ap (fl binary64) same in
+    (X, elim (halves x x-fits X) [
+      | inl exact' ↦ inl (r-is ∙ exact')
+      | inr small ↦
+        let h = (1 // 2) * val x in
+        let whole : abs (fl binary64 h) ≤ abs (fl binary64 h - h) + abs h =
+              subst (λ z. abs z ≤ abs (fl binary64 h - h) + abs h) (ring (reify atom) (unfold alike in tt)) (triangle (fl binary64 h - h) h) in
+        inr (small, lin (whole & off h & half-size (val x) & small & ap abs r-is) (reify atom) unfold follows in tt)
+    ])
+
+step : (q : ℚ) (x unit r : Float) (z : ℚ) → T (F.fits binary64 x) → T (F.fits binary64 unit) → In-units unit q
+    → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 unit) → IsFinite r → (IsFinite x → Exactly-or-tiny q z x)
+    → IsFinite x × Exactly-or-tiny q (q * z) r
+step q x unit r z x-fits u-fits (inl (k, halved, q-is)) is R before =
+    let (X, value) = step-up k x unit r x-fits u-fits halved is R in
+    (X, elim (before X) [
+      | inl e ↦ inl (value ∙ λ n. sym q-is n * e n)
+      | inr (e, _, _) ↦
+        let one-up : nat 1 ≤ nat (2 ^ k) = nat_mono 1 (2 ^ k) (pow_pos k) in
+        absurd (nothing' (lin (one-up & q-is & e) (reify atom) unfold follows in tt))
+    ])
+  where
+    nothing' : nat 1 ≤ 1 // 2 → ⊥
+    nothing' h = lin h (reify atom) unfold follows in tt
+step q x unit r z x-fits u-fits (inr (U, two, q-is)) is R before =
+    let (X, value) = step-down x unit r x-fits u-fits U two is R in
+    let z-half : abs (q * z) ≡ (1 // 2) * abs z = ap (λ w. abs (w * z)) q-is ∙ half-size z in
+    let v-half = half-size (val x) in
+    let bounds = (sizes (val r)).2 & (sizes (val x)).2 & (sizes z).2 in
+    (X, elim (before X) [
+      | inl e ↦ elim value [
+        | inl v ↦ inl (v ∙ λ n. sym q-is n * e n)
+        | inr (small, less) ↦ inr (q-is, lin (z-half & ap abs e & small & bounds) (reify atom) unfold follows in tt, lin (less & bounds) (reify atom) unfold follows in tt)
+      ]
+      | inr (_, z-small, x-small) ↦ inr (q-is, lin (z-half & z-small & bounds) (reify atom) unfold follows in tt, elim value [
+        | inl v ↦ lin (ap abs v & v-half & x-small & bounds) (reify atom) unfold follows in tt
+        | inr (_, less) ↦ lin (less & bounds) (reify atom) unfold follows in tt
+      ])
+    ])
+
+pub checked-over-returns {𝓁} : checked-over-returns-goal {𝓁}
+checked-over-returns k n unit R =
+    let a = k.args in
+    let u-fits = k.ranges.unit.0 in
+    -- After m steps.
+    let At : (m : ℕ) → Float → Type 0 = λ m r. IsFinite r → IsFinite a.x × Exactly-or-tiny n (scaled n m (val a.x)) r in
+    let one' : (0 <ℕ a.n × At 1 k.if-n-gt0.x) ⊎ (a.n ≤ℕ 0 × At 0 k.if-n-gt0.x) = elim k.if-n-gt0.branch [
+        | inl w ↦ inl (w.if-n-gt0.is, subst (At 1) (sym w.x-is) (λ R'. step n a.x a.unit w.div-x.result (val a.x) k.ranges.x.0 u-fits unit w.div-x.ensures.value R' (λ X. inl refl)))
+        | inr w ↦ inr (w.if-n-gt0.is, subst (At 0) (sym w.x-is) (λ X. (X, inl refl)))
+      ] in
+    let next : (m : ℕ) (x r : Float) → T (F.fits binary64 x) → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 a.unit) → At m x → At (suc m) r =
+          λ m x r fits is before R'. let (X, now') = step n x a.unit r (scaled n m (val a.x)) fits u-fits unit is R' (λ X. (before X).1) in
+            ((before X).0, now') in
+    let second : (m : ℕ) × At m k.if-n-gt1.x × (((1 <ℕ a.n) × (m ≡ 2)) ⊎ ((a.n ≤ℕ 1) × (m ≡ a.n))) = elim k.if-n-gt1.branch [
+        | inl w ↦ elim one' [
+          | inl b ↦ (2, subst (At 2) (sym w.x-is) (next 1 _ _ k.ranges-if-n-gt0.x.0 w.div-x-then-n-gt1.ensures.value b.1), inl (w.if-n-gt1.is, refl))
+          | inr b ↦ absurd (omega only (b.0, w.if-n-gt1.is))
+        ]
+        | inr w ↦ elim one' [
+          | inl b ↦ (1, subst (At 1) (sym w.x-is) b.1, inr (w.if-n-gt1.is, omega only (b.0, w.if-n-gt1.is)))
+          | inr b ↦ (0, subst (At 0) (sym w.x-is) b.1, inr (w.if-n-gt1.is, omega only (b.0)))
+        ]
+      ] in
+    let (m, at, size) = second in
+    let most = k.requires in
+    let third : (m : ℕ) × At m k.if-n-gt2.value × (m ≡ a.n) = elim k.if-n-gt2.branch [
+        | inl w ↦ (suc m, subst (At (suc m)) (sym w.value-is) (next m _ _ k.ranges-if-n-gt1.x.0 w.div.ensures.value at),
+            elim size [ | inl z ↦ omega only (z.1, w.if-n-gt2.is, most) | inr z ↦ absurd (omega only (z.0, w.if-n-gt2.is)) ])
+        | inr w ↦ (m, subst (At m) (sym w.value-is) at, elim size [ | inl z ↦ omega only (z.0, z.1, w.if-n-gt2.is) | inr z ↦ z.1 ])
+      ] in
+    let (A, value) = third.1 R in
+    (A, subst (λ m. Exactly-or-tiny n (scaled n m (val a.x)) k.if-n-gt2.value) third.2 value)
+
+-- A finite number stays finite while it is not past 2¹⁰⁰ in the units.
+larger-by : (k : ℕ) (z : ℚ) → abs z ≤ abs (nat (2 ^ k) * z)
+larger-by k z =
+    lin (product (nat (2 ^ k)) z & ap (λ y. y * abs z) (plain (nat (2 ^ k)) (lin (nat_mono 1 (2 ^ k) (pow_pos k)) (reify atom) unfold follows in tt))
+         & nat_mono 1 (2 ^ k) (pow_pos k) ✕ (sizes z).2) (reify atom) unfold follows in tt
+
+pub checked-over-returns-clause-full {𝓁} : checked-over-returns-clause-full-goal {𝓁}
+checked-over-returns-clause-full known k halved X top =
+    let a = known.args in
+    let u-fits = known.ranges.unit.0 in
+    let one' : ((0 <ℕ a.n) × Small k (val a.x) 1 known.if-n-gt0.x) ⊎ ((a.n ≤ℕ 0) × Small k (val a.x) 0 known.if-n-gt0.x) = elim known.if-n-gt0.branch [
+        | inl w ↦ inl (w.if-n-gt0.is, subst (Small k (val a.x) 1) (sym w.x-is)
+            (step-on k (val a.x) 0 a.x a.unit w.div-x.result known.ranges.x.0 u-fits halved w.div-x.ensures.value (X, refl) (under k (val a.x) a.n 1 (omega only (w.if-n-gt0.is)) top)))
+        | inr w ↦ inr (w.if-n-gt0.is, subst (Small k (val a.x) 0) (sym w.x-is) (X, refl))
+      ] in
+    let two' : ((1 <ℕ a.n) × Small k (val a.x) 2 known.if-n-gt1.x) ⊎ ((a.n ≤ℕ 1) × IsFinite known.if-n-gt1.x) = elim known.if-n-gt1.branch [
+        | inl w ↦ elim one' [
+          | inl b ↦ inl (w.if-n-gt1.is, subst (Small k (val a.x) 2) (sym w.x-is)
+              (step-on k (val a.x) 1 _ a.unit w.div-x-then-n-gt1.result known.ranges-if-n-gt0.x.0 u-fits halved w.div-x-then-n-gt1.ensures.value b.1
+                (under k (val a.x) a.n 2 (omega only (w.if-n-gt1.is)) top)))
+          | inr b ↦ absurd (omega only (b.0, w.if-n-gt1.is))
+        ]
+        | inr w ↦ inr (w.if-n-gt1.is, subst IsFinite (sym w.x-is) (elim one' [ | inl b ↦ b.1.0 | inr b ↦ b.1.0 ]))
+      ] in
+    elim known.if-n-gt2.branch [
+      | inl w ↦ elim two' [
+        | inl b ↦ subst IsFinite (sym w.value-is)
+            (step-on k (val a.x) 2 _ a.unit w.div.result known.ranges-if-n-gt1.x.0 u-fits halved w.div.ensures.value b.1
+              (under k (val a.x) a.n 3 (omega only (w.if-n-gt2.is)) top)).0
+        | inr b ↦ absurd (omega only (b.0, w.if-n-gt2.is))
+      ]
+      | inr w ↦ subst IsFinite (sym w.value-is) (elim two' [ | inl b ↦ b.1.0 | inr b ↦ b.1 ])
+    ]
+  where
+    Small : (k : ℕ) (z : ℚ) (m : ℕ) → Float → Type 0
+    Small k z m r = IsFinite r × (val r ≡ scaled (nat (2 ^ k)) m z)
+    down : (k : ℕ) (z : ℚ) (d m : ℕ) → abs (scaled (nat (2 ^ k)) (N.◌+◌ d m) z) ≤ nat (2 ^ 100) → abs (scaled (nat (2 ^ k)) m z) ≤ nat (2 ^ 100)
+    down k z zero m h = let is : N.◌+◌ 0 m ≡ m = omega in subst (λ n. abs (scaled (nat (2 ^ k)) n z) ≤ nat (2 ^ 100)) is h
+    down k z (suc d) m h =
+        let is : N.◌+◌ (suc d) m ≡ suc (N.◌+◌ d m) = omega in
+        let h' = subst (λ n. abs (scaled (nat (2 ^ k)) n z) ≤ nat (2 ^ 100)) is h in
+        down k z d m (lin (larger-by k (scaled (nat (2 ^ k)) (N.◌+◌ d m) z) & h') (reify atom) unfold follows in tt)
+    under : (k : ℕ) (z : ℚ) (n m : ℕ) → m ≤ℕ n → abs (scaled (nat (2 ^ k)) n z) ≤ nat (2 ^ 100) → abs (scaled (nat (2 ^ k)) m z) ≤ nat (2 ^ 100)
+    under k z n m le h =
+        let is : n ≡ N.◌+◌ (N.◌-◌ n m) m = omega only (le) in
+        down k z (N.◌-◌ n m) m (subst (λ n. abs (scaled (nat (2 ^ k)) n z) ≤ nat (2 ^ 100)) is h)
+    step-on : (k : ℕ) (z : ℚ) (m : ℕ) (x unit r : Float) → T (F.fits binary64 x) → T (F.fits binary64 unit) → Halved unit k
+        → canonicalize r ≡ F.div binary64 (rounded binary64 x) (rounded binary64 unit) → Small k z m x
+        → abs (scaled (nat (2 ^ k)) (suc m) z) ≤ nat (2 ^ 100) → Small k z (suc m) r
+    step-on k z m x unit r x-fits u-fits halved is (X, value) small =
+        let back = halved.2 in
+        let some : ¬ (val unit ≡ 𝟘) = λ e. nothing (lin (back & multiple (nat (2 ^ k)) e) (reify atom) unfold follows in tt) in
+        let same : val x / val unit ≡ nat (2 ^ k) * val x =
+              lin (multiple (val x / val unit) back & multiple (nat (2 ^ k)) (multiple (val x) (mul-inv (val unit) some))) (reify atom) unfold follows in tt in
+        let whole : val x / val unit ≡ nat (2 ^ k) * scaled (nat (2 ^ k)) m z = same ∙ ap (λ y. nat (2 ^ k) * y) value in
+        let R = (divided x unit (X, x-fits) (halved.1, u-fits) r is some (lin (ap abs whole & small) (reify atom) unfold follows in tt)).0.0 in
+        (R, (step-up k x unit r x-fits u-fits halved is R).1 ∙ ap (λ y. nat (2 ^ k) * y) value)
+
+-- ---- The limits in units
+
+mine : (k : ℕ) (r : ℚ) → r ≡ nat (2 ^ k) → nat 1 ≤ r
+mine k r is = lin (is & nat_mono 1 (2 ^ k) (pow_pos k)) (reify atom) unfold follows in tt
+
+BIG : Float
+BIG = of_bits binary64 4741671816366391296
+
+big-is : val BIG ≡ nat 1000000000
+unfolding BIG
+big-is = unfold val computes in refl
+
+below-big : (y : Float) → lt (with_sign false y) (of_bits binary64 4741671816366391296) ≡ true → IsFinite y
+below-big (fin _ _ _) _ = tt
+below-big (inf _) h = absurd (false≢true h)
+below-big (nan _ _ _) h = absurd (false≢true h)
+
+-- One of them: y is x over the unit to the power n, and `counted` drops what is past 10⁹.
+one-limit : (k n : ℕ) (x unit y r : Float) → T (F.fits binary64 x) → Halved unit k → Allowed x → Scales x unit n y
+    → (IsFinite x → abs (scaled (nat (2 ^ k)) n (val x)) ≤ nat (2 ^ 100) → IsFinite y) → r ≡ counted y
+    → (c : ℚ) → nat 1 ≤ c → ((z : ℚ) → scaled (nat (2 ^ k)) n z ≡ c * z) → Shrinks c x r
+unfolding BIG
+one-limit k n x unit y r fits halved allowed exact' full is c c1 power' = subst (Shrinks c x) (sym is) (of (lt (with_sign false y) BIG) refl)
+  where
+    units : In-units unit (nat (2 ^ k))
+    units = inl (k, halved, refl)
+    value : IsFinite y → IsFinite x × (val y ≡ c * val x)
+    value Y = let (X, e) = exact' (nat (2 ^ k)) units Y in (X, elim e [
+        | inl e ↦ e ∙ power' (val x)
+        | inr (half, _, _) ↦ absurd (no-half (lin (half & nat_mono 1 (2 ^ k) (pow_pos k)) (reify atom) unfold follows in tt))
+      ])
+      where
+        no-half : nat 1 ≤ 1 // 2 → ⊥
+        no-half h = lin h (reify atom) unfold follows in tt
+    of : (b : Bool) → lt (with_sign false y) BIG ≡ b → Shrinks c x (cond b y (inf false))
+    of true less =
+        let Y = below-big y less in
+        let (X, e) = value Y in
+        let L : Limit x = elim allowed [ | inl L ↦ L | inr e' ↦ absurd (subst IsFinite e' X) ] in
+        let (A, a-is) = abs_val y Y in
+        let small = (lt_iff _ _ A tt).0 (subst T (sym less) tt) in
+        inl (X, (Y, lin (e & L.1 & c1 ✕ L.1 & c1) (reify atom) unfold follows in tt,
+          lin ((sizes (val y)).0 & a-is & small & big-is) (reify atom) unfold follows in tt), e)
+    of false more = inr (refl, elim allowed [
+        | inr e' ↦ inl e'
+        | inl L ↦ inr (L.0, stable _ _ (λ no'.
+            let less : c * val x < nat 1000000000 = no' in
+            let x0 : 𝟘 ≤ val x = lin L.1 (reify atom) unfold follows in tt in
+            let cx : 𝟘 ≤ c * val x = lin (c1 ✕ x0 & x0) (reify atom) unfold follows in tt in
+            let Y = full L.0 (lin (ap abs (power' (val x)) & plain (c * val x) cx & less) (reify atom) unfold follows in tt) in
+            let (_, e) = value Y in
+            let (A, a-is) = abs_val y Y in
+            false≢true (sym more ∙ from-T _ ((lt_iff _ _ A tt).1 (lin (a-is & ap abs e & plain (c * val x) cx & big-is & less) (reify atom) unfold follows in tt)))))
+      ])
+
+same-limit : (x : Float) → Allowed x → Shrinks (nat 1) x x
+same-limit x (inl L) = inl (L.0, L, ring (reify atom) (unfold alike in tt))
+same-limit x (inr e) = inr (e, inl e)
+
+unit-one : (k : ℕ) (unit : Float) → Halved unit k → eq unit (of_bits binary64 4607182418800017408) ≡ true → nat (2 ^ k) ≡ nat 1
+unit-one k unit (_, U, back) is =
+    let one-is : val (of_bits binary64 4607182418800017408) ≡ 1 // 1 = unfold val computes in refl in
+    let e = (eq_iff unit _ U tt).0 (subst T (sym is) tt) in
+    lin (back & multiple (nat (2 ^ k)) (e ∙ one-is)) (reify atom) unfold follows in tt
+
+pub endless-is : (x : Float) → T (F.fits binary64 x) → to_bits x ≡ infinity → x ≡ inf false
+endless-is x fits is = sym (of_bits-to_bits binary64 x fits) ∙ ap (of_bits binary64) is
+
+pub checked-shrunk-returns-clause-jerk {𝓁} : checked-shrunk-returns-clause-jerk-goal {𝓁}
+checked-shrunk-returns-clause-jerk k' k halved V A some = elim k'.if-unit-eq.branch [
+    | inl w ↦ subst (Shrunk-jerk r k'.args.l.now) (sym w.value-is)
+        (let one' = unit-one k k'.args.unit halved w.if-unit-eq.is in
+         (subst (λ c. Shrinks c k'.args.l.now.v_max k'.args.l.now.v_max) (lin (one' & multiple r one') (reify atom) unfold follows in tt) (same-limit _ V),
+          subst (λ c. Shrinks c k'.args.l.now.a_max k'.args.l.now.a_max) (sym one') (same-limit _ A), refl))
+    | inr w ↦ subst (Shrunk-jerk r k'.args.l.now) (sym w.value-is)
+        (let up : nat 1 ≤ r = lin (nat_mono 1 (2 ^ k) (pow_pos k)) (reify atom) unfold follows in tt in
+         let v = subst (λ n. Scales k'.args.l.now.v_max k'.args.unit n w.over.result) two' w.over.ensures.value in
+         let v' = subst (λ n. (j : ℕ) → Halved k'.args.unit j → IsFinite k'.args.l.now.v_max → abs (scaled (nat (2 ^ j)) n (val k'.args.l.now.v_max)) ≤ nat (2 ^ 100) → IsFinite w.over.result) two' w.over.ensures.full in
+         let a = subst (λ n. Scales k'.args.l.now.a_max k'.args.unit n w.over-else-unit-eq.result) one' w.over-else-unit-eq.ensures.value in
+         let a' = subst (λ n. (j : ℕ) → Halved k'.args.unit j → IsFinite k'.args.l.now.a_max → abs (scaled (nat (2 ^ j)) n (val k'.args.l.now.a_max)) ≤ nat (2 ^ 100) → IsFinite w.over-else-unit-eq.result) one' w.over-else-unit-eq.ensures.full in
+         (one-limit k 2 k'.args.l.now.v_max k'.args.unit _ _ k'.ranges.l-v_max.0 halved V v (v' k halved) w.counted.ensures.value (r * r) (lin (up ✕ up & up) (reify atom) unfold follows in tt)
+            (λ z. ring (reify atom) (unfold alike in tt)),
+          one-limit k 1 k'.args.l.now.a_max k'.args.unit _ _ k'.ranges.l-a_max.0 halved A a (a' k halved) w.counted-else-unit-eq.ensures.value r up (λ z. refl), refl))
+  ]
+  where
+    r : ℚ
+    r = nat (2 ^ k)
+    two' : k'.if-missing.n ≡ 2
+    two' = elim k'.if-missing.branch [
+        | inl w ↦ absurd (some (endless-is _ k'.ranges.l-j_max.0 (k'.missing.ensures.value w.if-missing.is)))
+        | inr w ↦ w.n-is
+      ]
+    one' : N.◌-◌ k'.if-missing.n 1 ≡ 1
+    one' = omega only (two')
+
+pub checked-shrunk-returns-clause-plain {𝓁} : checked-shrunk-returns-clause-plain-goal {𝓁}
+checked-shrunk-returns-clause-plain k' k halved V A none = elim k'.if-unit-eq.branch [
+    | inl w ↦ subst (Shrunk-plain r k'.args.l.now) (sym w.value-is)
+        (let one' = unit-one k k'.args.unit halved w.if-unit-eq.is in
+         (subst (λ c. Shrinks c k'.args.l.now.v_max k'.args.l.now.v_max) (sym one') (same-limit _ V), same-limit _ A, refl))
+    | inr w ↦ subst (Shrunk-plain r k'.args.l.now) (sym w.value-is)
+        (let up : nat 1 ≤ r = lin (nat_mono 1 (2 ^ k) (pow_pos k)) (reify atom) unfold follows in tt in
+         let v = subst (λ n. Scales k'.args.l.now.v_max k'.args.unit n w.over.result) one' w.over.ensures.value in
+         let v' = subst (λ n. (j : ℕ) → Halved k'.args.unit j → IsFinite k'.args.l.now.v_max → abs (scaled (nat (2 ^ j)) n (val k'.args.l.now.v_max)) ≤ nat (2 ^ 100) → IsFinite w.over.result) one' w.over.ensures.full in
+         let a = subst (λ n. Scales k'.args.l.now.a_max k'.args.unit n w.over-else-unit-eq.result) none' w.over-else-unit-eq.ensures.value in
+         let a' = subst (λ n. (j : ℕ) → Halved k'.args.unit j → IsFinite k'.args.l.now.a_max → abs (scaled (nat (2 ^ j)) n (val k'.args.l.now.a_max)) ≤ nat (2 ^ 100) → IsFinite w.over-else-unit-eq.result) none' w.over-else-unit-eq.ensures.full in
+         (one-limit k 1 k'.args.l.now.v_max k'.args.unit _ _ k'.ranges.l-v_max.0 halved V v (v' k halved) w.counted.ensures.value r up (λ z. refl),
+          one-limit k 0 k'.args.l.now.a_max k'.args.unit _ _ k'.ranges.l-a_max.0 halved A a (a' k halved) w.counted-else-unit-eq.ensures.value (nat 1) (lin tt (reify atom) unfold follows in tt)
+            (λ z. ring (reify atom) (unfold alike in tt)), refl))
+  ]
+  where
+    r : ℚ
+    r = nat (2 ^ k)
+    one' : k'.if-missing.n ≡ 1
+    one' = elim k'.if-missing.branch [
+        | inl w ↦ w.n-is
+        | inr w ↦ absurd (k'.missing.ensures.back w.if-missing.is (ap to_bits none))
+      ]
+    none' : N.◌-◌ k'.if-missing.n 1 ≡ 0
+    none' = omega only (one')
