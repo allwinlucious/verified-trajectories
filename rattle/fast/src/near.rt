@@ -115,7 +115,7 @@ fn single(s: &Sums, sign: f64, group: bool) -> bool {
     let (b, f) = (sign * s.a0, sign * s.af);
     let square = sign * (s.w.high - s.u.high) + 0.5 * (b * b + f * f);
     let ends = max(b, f);
-    let (may, _) = errors(s, ends, ends, 2.0 * max(square, 0.0), 2.0 * s.mass / s.cap + 4.0 * s.cap, group);
+    let (may, _) = errors(s, 2.0 * max(square, 0.0), 2.0 * s.mass / s.cap + 4.0 * s.cap, group);
     let may = may + 1e-15 * s.mass;
     let most = max(square + may, 0.0).sqrt();
     if (square + may < 0.0) | (most < ends) {
@@ -132,7 +132,7 @@ fn single(s: &Sums, sign: f64, group: bool) -> bool {
         let top = u + 0.5 * (p + b) * t1;
         let turn = top + p * h;
         let way = t1 * (u + t1 * (b + b + p) * 0.16666666666666666) + h * 0.5 * (top + turn) + t2 * (turn + t2 * (p + p + f) * 0.16666666666666666);
-        let (_, twice) = errors(s, p, p, 2.0 * p * (p + h), long + wide, group);
+        let (_, twice) = errors(s, 2.0 * p * (p + h), long + wide, group);
         (2.0 * way - sign * s.d2.high).abs() <= 1.1 * twice + 2.0 * may * long + 4.0 * s.mass * if high > s.cap { wide } else { wide - 2.0 * may / s.cap } + 1e-15 * (s.mass * long)
     };
     near(least, most) || ((ends < 0.0) & (-least >= ends)) && near(-most, -least)
@@ -142,7 +142,7 @@ fn single(s: &Sums, sign: f64, group: bool) -> bool {
 fn shares(s: &Sums, e: &Exact, v: &View, q: &Row, group: bool) -> (f64, f64) {
     let long = q.p + q.p + q.h + q.k + q.c + q.z + q.z;
     let whole = long - (v.b - v.f);
-    let (may, twice) = errors(s, q.p, q.z, q.p.mul_add(q.p + q.h, q.z * (q.z + q.k)), whole, group);
+    let (may, twice) = errors(s, q.p.mul_add(q.p + q.h, q.z * (q.z + q.k)), whole, group);
     let (speed, way) = missed_closely(e, v, q, whole);
     (speed / may, 2.0 * way / twice)
 }
@@ -219,7 +219,7 @@ fn finer(s: &Sums, e: &Exact, v: &View, group: bool, row: Row, to: f64) -> Row {
     let pace = if v.down { -0.5 } else { 0.5 } * (s.u.high + s.w.high);
     for _ in 0..2 {
         let whole = q.p + q.p + q.h + q.k + q.c + q.z + q.z - (v.b - v.f);
-        let (_, twice) = errors(s, q.p, q.z, q.p.mul_add(q.p + q.h, q.z * (q.z + q.k)), whole, group);
+        let (_, twice) = errors(s, q.p.mul_add(q.p + q.h, q.z * (q.z + q.k)), whole, group);
         let (_, way) = missed_closely(e, v, &q, whole);
         let mut late = (0.5 * to * twice - way) / pace + if first { q.h } else { q.k };
         if !(late.abs() < 1e-12 * (v.b.abs() + v.f.abs() + q.p.abs() + q.z.abs())) {
@@ -257,7 +257,7 @@ pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6] {
         Row { p: max(p, least), z: -v.f, h, k: 0.0, c: 0.0 }
     };
     let row = tall(0.0);
-    let (may, _) = errors(s, row.p, row.z, row.p.mul_add(row.p + row.h, row.z * row.z), 2.0 * (row.p + row.z) + row.h - v.b + v.f, group);
+    let (may, _) = errors(s, row.p.mul_add(row.p + row.h, row.z * row.z), 2.0 * (row.p + row.z) + row.h - v.b + v.f, group);
     let floor = if least > 0.0 { subtract(two_prod(least, least), square).high } else { -square.high };
     let [a, b] = level_out(s, &all, v, group, tall, max(-may, floor), may);
     // By the square of the last peak: the speed at the end is a line in that.
@@ -274,10 +274,10 @@ pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6] {
     let time = |z: f64| 2.0 * (v.b + z) - v.b + v.f;
     let least = max(-v.f, -v.b);
     let room = |z: f64| subtract(square, two_prod(z, z)).high;
-    let (may, _) = errors(s, v.b, g, v.b * v.b + g * g, time(g), group);
+    let (may, _) = errors(s, v.b * v.b + g * g, time(g), group);
     let from = if least > 0.0 { -room(least) } else { -square.high };
     let [c, d] = level_out(s, &all, v, group, deep, max(-may, from), min(may, -room(v.cap)));
-    let (may, _) = errors(s, v.b, g, v.b * v.b + g * g, max(time(-g), 0.0), group);
+    let (may, _) = errors(s, v.b * v.b + g * g, max(time(-g), 0.0), group);
     let may = if least < 0.0 { may } else { -1.0 };
     let [e, f] = level_out(s, &all, v, group, under, max(-may, room(least)), min(may, square.high));
     let fine = |x: Option<Row>| x.map(|q| {
@@ -388,6 +388,7 @@ pub fn right<level l>(s: &Sums, v: &View, time: Pair, row: &Row) -> bool
 pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> bool
     where l >= 1, logic l
     ensures lands { result ≡ true → specs.Answers-land specs.table start.now target.now limits.now down q.now }
+    ensures timely { result ≡ true → specs.Answers-timely start.now target.now limits.now down q.now }
     ensures unbeaten { result ≡ true → specs.Answers-unbeaten specs.table start.now target.now limits.now down q.now }
 {
     let Ok(s) = accept(start, target, limits, false) else {
@@ -517,7 +518,7 @@ fn closest(s: &Sums, t: &Sums) -> Option<Found> {
                     continue;
                 }
             }
-            let (may, twice) = errors(s, row.p, row.z, row.p.mul_add(row.p + row.h, row.z * (row.z + row.k)), lasting(&x), false);
+            let (may, twice) = errors(s, row.p.mul_add(row.p + row.h, row.z * (row.z + row.k)), lasting(&x), false);
             let (mut speed, mut way) = missed_closely(&e, &v, &row, lasting(&x));
             if (speed.abs() <= 0.06 * may) & (2.0 * way.abs() > 0.06 * twice) {
                 let row = finer(t, &e, &v, false, row, 0.0);
@@ -553,7 +554,7 @@ fn soonest(s: &Sums) -> f64 {
 
 /// Whether no motion to a speed that is allowed is shorter by more than the tolerance on the time than this first level, which lasts `long`.
 pub fn briefest(s: &Sums, row: &Row, long: f64, group: bool) -> bool {
-    let (may, _) = errors(s, row.p, row.z, row.p.mul_add(row.p + row.h, row.z * row.z), long, group);
+    let (may, _) = errors(s, row.p.mul_add(row.p + row.h, row.z * row.z), long, group);
     let bound = min(soonest(&moved(s, may, 0.0)), soonest(&moved(s, -may, 0.0)));
     long <= bound + 3.637978807091713e-12 * bound + 9.094947017729282e-13 * s.jerk
 }
@@ -598,7 +599,7 @@ pub fn list(s: &Sums) -> Option<Found> {
         for part in PARTS {
             let mut time = long;
             for _ in 0..3 {
-                let (may, twice) = errors(s, 0.0, 0.0, 0.0, time, false);
+                let (may, twice) = errors(s, 0.0, time, false);
                 let t = moved(s, held(s, part * speed * may), part * way * twice);
                 let bound = soonest(&t);
                 if let Some(old) = &best {

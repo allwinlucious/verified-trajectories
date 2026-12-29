@@ -634,16 +634,6 @@ fn allowed(s: &Sums, gained: f64) -> f64
     1.0658141036401503e-13 * min(q, s.speed.high) // 15/16 of 2^-43
 }
 
-/// Trial: how far beside the target's position and speed the end may be if that is more than the table's row. The first counts for a
-/// 2^-10th of the distance at most, so that no small move is answered with none.
-pub const WINDOW: (f64, f64) = (0.0, 0.0);
-
-/// 15/16 of the windows, for the speed and for twice the way.
-#[inline(always)]
-pub fn windows(s: &Sums) -> (f64, f64) {
-    (0.9375 * WINDOW.1 * s.jerk, 1.875 * min(WINDOW.0 * s.jerk * s.jerk, 4.8828125e-4 * s.d2.high.abs()))
-}
-
 /// The same by the table's row for a joint of a group, which counts from an acceleration that the time alone says: that of
 /// `group_check::needed`, up to twice the largest one of the motion.
 #[inline(always)]
@@ -666,17 +656,14 @@ fn most(s: &Sums, gained: f64) -> f64
         (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Upto 240 gained → specs.Allowed s.now gained result
     }
 {
-    let may = allowed(s, gained);
-    if WINDOW.1 > 0.0 { max(may, windows(s).0) } else { may }
+    allowed(s, gained)
 }
 
 /// The errors allowed for the end of a motion of the time `time`: of the speed, and of twice the way.
 #[inline(always)]
-pub fn errors(s: &Sums, p: f64, z: f64, gained: f64, time: f64, group: bool) -> (f64, f64) {
+pub fn errors(s: &Sums, gained: f64, time: f64, group: bool) -> (f64, f64) {
     if group {
-        let (may, twice) = allowed_together(s, time);
-        let (speed, way) = windows(s);
-        return if WINDOW.0 + WINDOW.1 > 0.0 { (max(may, speed), max(twice, way)) } else { (may, twice) };
+        return allowed_together(s, time);
     }
     let may = most(s, gained);
     (may, wide(s, may, time))
@@ -691,7 +678,6 @@ fn wide(s: &Sums, may: f64, time: f64) -> f64
     }
 {
     let way = max(2.0 * may * time, min(s.room, 2.1316282072803006e-13 * s.speed.high * time));
-    let way = if WINDOW.0 > 0.0 { max(way, windows(s).1) } else { way };
     if way < 1e-290 { 0.0 } else { way } // below that a product loses digits
 }
 
@@ -710,7 +696,7 @@ fn ramp(s: &Sums, v: &View, group: bool) -> bool
     }
     let m = v.l + p * p;
     let n = v.r + z * z;
-    let (speed, way) = errors(s, p, z, p * p + z * z, p + z, group);
+    let (speed, way) = errors(s, p * p + z * z, p + z, group);
     let x = (m + v.l) * 2.0 * p + (n + v.r) * 2.0 * z - v.x2;
     let hair = 8.881784197001252e-16;
     let wide = s.mass + p * p + z * z;
@@ -776,7 +762,7 @@ pub fn stretch_to<level l>(s: &Sums, group: bool, first_is: u32) -> (View, Stret
     }
     let (p, h) = peak(&v, y);
     let first = 2.0 * (p + y) + h + v.f - v.b;
-    let (_, end) = errors(s, p, y, p * (p + h) + y * y, first, group);
+    let (_, end) = errors(s, p * (p + h) + y * y, first, group);
     if !lens && ((first_is == FIRST) || (first_is == NEAR) && (x.abs() <= end)) {
         return (v, Stretch { from: y, to: y, first, shut: at_gap, ends: 1, why: doubt, near: false });
     }
@@ -947,7 +933,7 @@ fn least_cruise<level l>(s: &Sums, v: &View) -> (Pair, bool)
     let last = side(subtract(s.speed, e.r), v.cap);
     let ramps = add(multiply(add(s.speed, e.l), first), multiply(add(s.speed, e.r), last));
     let rest = over_twice(subtract(e.x2, ramps), s.speed);
-    (add(add(first, last), rest), rest.high * v.cap >= 1e-13 * (s.speed.high + v.cap * v.cap))
+    (add(add(first, last), rest), rest.high * v.cap >= 2.3e-23 * (s.speed.high + v.cap * v.cap))
 }
 
 /// x / 2y
@@ -1040,8 +1026,8 @@ fn both<level l>(s: &Sums, v: &View, at: &Stretch, x: f64) -> (Pair, bool)
         return (n, false);
     }
     let m = n.high;
-    let hair = 1e-15 * (s.mass + s.speed.high + m.abs());
-    (long_both(s, v, n), (m - v.r - v.cap * v.cap >= hair) & (s.speed.high - m >= hair) & (f.long >= 2e-10 * (s.mass + v.cap * v.cap + m.abs())))
+    let hair = 1e-15 * (s.mass + m.abs());
+    (long_both(s, v, n), (m - v.r - v.cap * v.cap >= hair) & (s.speed.high - m >= hair + 1e-15 * s.speed.high) & (f.long >= 2e-10 * (s.mass + v.cap * v.cap + m.abs())))
 }
 
 /// Whether a hint is 0, or of a size at which nothing in the last step overflows.
@@ -1231,7 +1217,7 @@ pub fn brief(q: &Row, v: &View, jerk: f64) -> bool
     requires { specs.Bounded q.now }
     ensures brief { result ≡ true → specs.Brief q.now v.now jerk }
 {
-    if !(range(jerk) & (v.b.abs() <= 1e9) & (v.f.abs() <= 1e9)) {
+    if !(range(jerk) & (v.b.abs() <= 1e10) & (v.f.abs() <= 1e10)) {
         return false;
     }
     let limit = two_prod(7000.0, jerk);

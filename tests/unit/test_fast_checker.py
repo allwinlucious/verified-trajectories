@@ -9,8 +9,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import check_fast
 import check_fast_group
-from check_fast import (FIXED, INF, Motion, Ramps, allowed, around, blend, drawn, ends, faulty, follow, judged, may_ask, mix_to, one, reach, repaired,
-                        table, through)
+from check_fast import (FIXED, INF, LAST, LONGEST, Motion, Ramps, allowed, around, blend, drawn, ends, faulty, follow, judged, last, last_steep, may_ask, mix_to, one, reach, repaired,
+                        spare, table, through)
 
 REST = (0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 1.0, 1.0)
 PLAIN = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, INF)
@@ -179,6 +179,32 @@ class FastChecker(unittest.TestCase):
                 counts, _ = check_fast.block("1", "never", kind, True, n, 5)
                 self.assertEqual(counts["right"], 0)
                 self.assertEqual(counts["unknown"] + counts["refused"], 5)
+
+    def test_rows_next_to_the_longest_time(self):
+        for given, row, short in LAST:
+            self.assertEqual(spare(given, row) >= 0, short, row)
+            self.assertLessEqual(abs(spare(given, row)), LONGEST * F(given[8]) / 2 ** 53)
+        rng, seen = random.Random(1), {(draw, side): 0 for draw in (last, last_steep) for side in (-1, 0, 1)}
+        for draw in (last, last_steep):
+            for _ in range(300):
+                given, row, short = draw(rng)
+                left = spare(given, row)
+                self.assertEqual(left >= 0, short)
+                self.assertTrue(all(x >= 0 for x in row[2:]) and row[0] >= given[2] and row[1] >= -given[5])
+                self.assertLessEqual(abs(left), LONGEST * F(given[8]) / 2 ** 53)
+                (way, speed, acceleration), *_ = follow(given, drawn(given, row, 1))
+                self.assertEqual(acceleration, F(given[5]))
+                size = max(abs(F(given[4])), F(row[0]) ** 2 / F(given[8]))
+                self.assertLess(abs(speed - F(given[4])), size / 2 ** 44)
+                self.assertLess(abs(way - F(given[3])), size * LONGEST / 2 ** 44)
+                seen[draw, (left > 0) - (left < 0)] += 1
+        self.assertGreater(min(seen.values()), 5, "each side of the longest time, and the time itself")
+
+    def test_a_check_that_is_wrong_next_to_the_longest_time_is_found(self):
+        right = lambda planner, given, row: 0 if spare(given, row) >= 0 else check_fast.LASTS
+        for faults, wrong in ((right, False), (lambda *_: 0, True), (lambda *_: check_fast.LASTS, True)):
+            with patch.object(check_fast, "faults", faults), patch("builtins.print"):
+                self.assertEqual(check_fast.ending(None, 200, 1), wrong)
 
 
 if __name__ == "__main__":
