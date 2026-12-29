@@ -613,12 +613,13 @@ def reaches(x, time):
         low, high = left, v
         if ramp(left) > t:
             return False
-        for _ in range(180):
-            peak = (low + high) / 2
-            low, high = (peak, high) if ramp(peak) + ramp(peak - left) <= t else (low, peak)
+        slack = 1 + Decimal("1e-50")  # what 60 digits lose: a motion may take the time or end on the row exactly
+        for peak in (high, *[None] * 180):
+            peak = (low + high) / 2 if peak is None else peak
+            low, high = (peak, high) if ramp(peak) + ramp(peak - left) <= t * slack else (low, peak)
         first, last = ramp(low), ramp(low - left)
         far = low * first / 2 + (low + left) * last / 2 + low * (t - first - last)
-        return far + number(SHARE * table(x, F(time), True, F(low))[1]) >= way
+        return (far + number(SHARE * table(x, F(time), True, F(low))[1])) * slack >= way
 
 
 def rest_time(asked):
