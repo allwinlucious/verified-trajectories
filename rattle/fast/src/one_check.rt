@@ -524,28 +524,36 @@ fn crest_closely<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f
         return (-1.0, false);
     }
     let x = exact(s, v);
+    let limit = sqr(v.cap);
     let mut q = f;
     for i in 0..STEPS {
         let square = add(x.e, sqr(q));
-        let p = if square.high > v.cap * v.cap { Pair { high: v.cap, low: 0.0 } } else { sqrt(square) };
+        if !(square.high > 3e-29 * s.mass) {
+            return (-1.0, false);
+        }
+        // In pairs: next to the level where the hold begins, a rounding would take the wrong one of the two peaks.
+        let held = subtract(square, limit).high > 0.0;
+        let p = if held { Pair { high: v.cap, low: 0.0 } } else { sqrt(square) };
         let at = subtract(add(x.r, sqr(q)), scale(times(p, q), 0.5));
         let off = 1e-28 * (s.mass + q * q);
-        let slope = 2.0 * q - 0.5 * if square.high > v.cap * v.cap { v.cap } else { p.high + q * (q / p.high) };
-        // Below q the waiting speed is no less than this line.
+        // The slope with a held peak, which is no less than the one without a hold.
+        let steep = 2.0 * q - 0.5 * p.high;
+        let slope = if held { steep } else { steep - 0.5 * (q * (q / p.high)) };
+        // The waiting speed is no less than this line: below q, and above it as far as the step to q was rounded.
         let flat = 1e-15 * (q + v.cap);
-        if (i == 0) & ((at.high < -off) | (slope < -flat)) {
+        if (i == 0) & ((at.high < -off) | (steep < -flat)) {
             return (-1.0, true);
         }
         let next = q - (at.high - off) / slope;
-        if (at.high > off) & if slope > flat { next + flat < end - hair } else { at.high > off + flat * q } {
+        if (at.high > off) & if slope > flat { next + flat < end - hair } else { at.high > off + max(slope, -1e-15 * slope) * q } {
             return (-1.0, true);
         }
-        if (at.high.abs() > off) & (slope > flat) & (next > 0.0) & (next < q) {
+        if (at.high > off) & (slope > flat) & (next > 0.0) & (next < q) {
             q = next;
             continue;
         }
         let miss = at.high.abs() + off;
-        let sure = (slope >= -flat) & (32.0 * miss * miss.sqrt() <= 2e-22 * (s.size + s.mass * (v.cap + v.e / v.cap)));
+        let sure = 32.0 * miss * miss.sqrt() <= 2e-22 * (s.size + s.mass * (v.cap + v.e / v.cap));
         // Not the first level itself.
         let q = min(q, f * 0.9999999999999998);
         return (q, sure & (q - end > hair) & (q > 0.0));
