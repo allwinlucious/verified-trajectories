@@ -78,6 +78,7 @@ pub fn told(s: &State, t: &State, q: &Plan) -> Motion
 pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_group(joints: &[Joint], out: &mut [Move]) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_judge(input: &Request, q: &Motion) -> u32
+#[unsafe(no_mangle)] pub extern "C" fn fast_faults(input: &Request, q: &Motion, time: f64) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_judge_plain(input: &Request, q: &Ramps) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_check_plain(input: &Request, down: u32, q: &Ramps) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_judge_group(joints: &[Joint], moves: &[Move]) -> u32
@@ -700,6 +701,11 @@ pub const KEEPS: u32 =
   × (joins ≡ true)
   × (lands ≡ true)
   × (keeps ≡ true) }
+#[derive(Copy, Clone, Drop)] pub struct Terms { pub t0: f64, pub t1: f64, pub t2: f64, pub t3: f64, pub t4: f64
+  , pub t5: f64, pub t6: f64, pub t7: f64, pub t8: f64, }
+#[inline(never)] pub fn brief(q: &Row, v: &View, jerk: f64) -> bool
+  requires { specs.Bounded q.now }
+  ensures brief { result ≡ true → specs.Brief q.now v.now jerk }
 #[inline(always)] pub fn faults<level l>(s: &Sums, v: &View, time: Pair, row: &Row, next: bool) -> u32
   where l >= 1, logic l
   ensures right
@@ -2572,12 +2578,12 @@ pub from Rattle.fast.specs.Clause use Answers, Answers-land, Answers-unbeaten, D
 pub from Rattle.fast.specs.One use Accepted, back-row, Between, Clear-of, Enters, Exactly, Follows, Found,
   Gapped, Goes, Held, Holds, Located, Misses as Level-misses, Opened, Ordered, part, Passes, Seen, Sees,
   Settles-turn, Side-of, Sound, Timed, Turns
-pub from Rattle.fast.specs.Steps use Ahead, Allowed, At-most, Blurred, Both-at, Both-long, Bounded, Bounds,
-  Brief, Counted-speed, Counting, Covers, Divided, Divides, Doubles, Ending, Ends, Enlarged, Falls, Far-from,
-  Finite-at, Finite-gap, First, Forward, Free-at, Halved, Held-at, Held-long, Hint, In-cap, Inside, Kept,
-  Lasting, Lasts-at, Least, Long, Most, Multiplied, Peaked, Pushed, Raised, Ran, Reaches, Rooted, Same-limit,
-  Scaled, Settled, Settling, Side-time, Sized-float, Sized-gap, Steady, Strays, Turned, Under, Waits, Wayed,
-  Weighs, Wide, left-of, nought
+pub from Rattle.fast.specs.Steps use Ahead, Allowed, An-eighth, At-most, Blurred, Both-at, Both-long, Bounded,
+  Bounds, Brief, Carried, Counted-speed, Counting, Covers, Divided, Divides, Doubles, Ending, Ends, Enlarged,
+  Falls, Far-from, Finite-at, Finite-gap, Finite-terms, First, Forward, Free-at, Halved, Held-at, Held-long,
+  Hint, In-cap, Inside, Kept, Lasting, Lasts-at, Least, Long, Most, Multiplied, Peaked, Pushed, Raised, Ran,
+  Reaches, Remaining, Rooted, Same-limit, Scaled, Settled, Settling, Side-time, Sized-float, Sized-gap, Steady
+  , Strays, sum-of, Turned, Under, Waits, Wayed, Weighs, Wide, left-of, nought
 pub from Rattle.pairs.specs use exact, HasProduct, IsFinite, IsProduct, Less, neg, Normal, SumNear, Upto, val,
   Within
 pub from Rattle.position_jerk_general.specs.Contract use real
@@ -3957,7 +3963,8 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, Option, Some
 from Rattle.fast.specs.Clause use Ask, Close, Limit, Settles
 from Rattle.fast.specs.One use bulk, mass, Marks, Near, part, Side, Side-of, Sized, slack
-from Rattle.fast.types use level-Row, level-Sums, level-View, one_check-At, one_check-Gap, one_check-Stretch
+from Rattle.fast.types use level-Row, level-Sums, level-View, one_check-At, one_check-Gap, one_check-Stretch,
+  one_check-Terms
 from Rattle.pairs.specs use exact, Normal, Pair, Upto
 use Rattle.pairs.specs as P
 from Rattle.position_jerk_general.specs.Contract use real
@@ -4507,6 +4514,33 @@ Steady q v r =
   ⊎ ((Q.𝟘 ≼ val r.p)
   × (Q.𝟘 ≼ val r.z)))
   × (span σ r ≼ (2 ^ 45) // 1)
+abbrev pub Carried : Float → Float → Pair → Type 0
+Carried a b p =
+  IsFinite p.0
+  × IsFinite p.1
+  × (val p.0 ⊞ val p.1 ≡ val a ⊞ val b)
+abbrev pub An-eighth : Float → Float → Type 0
+An-eighth x y =
+  ((8 // 1) ⊠ val x ≼ val y)
+  × (Q.neg ((8 // 1) ⊠ val x) ≼ val y)
+abbrev pub Finite-terms : one_check-Terms → Type 0
+Finite-terms x =
+  IsFinite x.t0
+  × IsFinite x.t1
+  × IsFinite x.t2
+  × IsFinite x.t3
+  × IsFinite x.t4
+  × IsFinite x.t5
+  × IsFinite x.t6
+  × IsFinite x.t7
+  × IsFinite x.t8
+abbrev pub sum-of : one_check-Terms → ℚ
+sum-of x =
+  val x.t0 ⊞ val x.t1 ⊞ val x.t2 ⊞ val x.t3 ⊞ val x.t4 ⊞ val x.t5 ⊞ val x.t6 ⊞ val x.t7 ⊞ val x.t8
+abbrev pub Remaining : level-Row → level-View → Float → one_check-Terms → Type 0
+Remaining r v jerk x =
+  Finite-terms x
+  × (sum-of x ≡ (7000 // 1) ⊠ val jerk ⊟ (full r ⊟ (val v.b ⊟ val v.f)))
 abbrev pub Brief : level-Row → level-View → Float → Type 0
 Brief r v jerk =
   IsFinite v.b
