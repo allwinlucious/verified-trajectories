@@ -2,13 +2,15 @@
 
 // The jerk of a motion in two parts.
 
+use motion::cycles::reading;
 use motion::input::Error;
 use motion::jerk::turning;
 use motion::sample::wellformed;
+use pairs::pair::below;
 use ramps::input::finite;
 use ramps::fixed::{at_most, blank, set_constant, set_decode, set_difference};
 
-use crate::parts::{Motion, formed, led, start};
+use crate::parts::{Motion, formed, led, passed, start};
 
 /// The jerk from the time t ≥ 0 on. Before the main part it is that of the way back.
 #[total]
@@ -23,6 +25,14 @@ pub fn jerk(m: &Motion, t: f64) -> Result<f64, Error>
     let bits = t.to_bits();
     if !finite(bits) || !formed(&m.lead) {
         return Err(Error::InvalidInput);
+    }
+    if let Some(past) = passed(&m.lead, t) {
+        if below(past, 0.0) {
+            return motion::jerk::jerk(&led(&m.lead), t);
+        }
+        if let Some(found) = reading(&m.main, past, t) {
+            return Ok(found.2);
+        }
     }
     let mut time = blank();
     let mut from = blank();
