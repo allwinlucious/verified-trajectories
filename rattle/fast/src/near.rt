@@ -681,7 +681,7 @@ fn made<level l>(s: &Sums, u: Pair, w: Pair, d2: Pair, top: Pair) -> Option<Sums
     }
 {
     let least = by(6.3e-61, s.jerk);
-    let most = by(1073741824.0, s.jerk);
+    let most = by(1073741823.5, s.jerk);
     let sized = |x: f64| (x == 0.0) | (size(x) >= least);
     if !(sized(u.high) & sized(w.high)) || above(top, most) {
         return None;
@@ -711,9 +711,12 @@ fn before<level l>(s: &Sums, off: f64, time: f64) -> bool
     ensures before { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Narrow q off → specs.Before q off (specs.val time) }
 {
     // A motion within the limit of the speed is one within a higher limit too, and then fewer cases are left.
-    if let Some(open) = corner(s, off, two_prod(1073741824.0, s.jerk)) {
-        if short_of(&open, time) || slower(&open, time) {
-            return true;
+    let top = two_prod(1073741823.0, s.jerk);
+    if above(top, plus(by(1.0000000001, s.speed.high), by(2.0, size(off)))) {
+        if let Some(open) = corner(s, off, top) {
+            if short_of(&open, time) || slower(&open, time) {
+                return true;
+            }
         }
     }
     // The target keeps this limit, a hair above the given one, at each speed of the window. Where the motion only just reaches it, a doubt is
@@ -723,7 +726,11 @@ fn before<level l>(s: &Sums, off: f64, time: f64) -> bool
 
 /// The same for the motions that go on at the limit, raised by the share `more` of it and by the speed `off`.
 #[inline(always)]
-fn cruises_at(s: &Sums, off: f64, share: f64, time: f64) -> bool {
+fn cruises_at<level l>(s: &Sums, off: f64, share: f64, time: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Upto 200 off × specs.Raise share × specs.Asked time }
+    ensures before { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Narrow q off → specs.Before q off (specs.val time) }
+{
     match corner(s, off, more(s.speed, fused(share, s.speed.high, by(1.0000000000000009, size(off))))) {
         Some(t) => cruises(&t, time),
         None => false,
