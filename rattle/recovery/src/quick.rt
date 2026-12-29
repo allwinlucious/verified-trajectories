@@ -2,7 +2,7 @@
 
 // What solve.rt decides, on pairs of floats with a bound. Where the bound does not tell, there is no answer.
 
-use crate::close::{Close, at_most, longest, minus, parts, plus, sub, times, word, zero};
+use crate::close::{Close, at_most, longest, minus, off, parts, plus, sub, times, word, zero};
 use crate::guess::{quotient, rooted};
 use crate::solve::Error;
 
@@ -80,6 +80,53 @@ fn soon_falls(v: &Close, a: &Close, hi: &Close, n: &Close, p: &Close, j: &Close)
     Some(!up)
 }
 
+// Whether x ≤ y, where their first words tell.
+#[total]
+#[inline(always)]
+fn no_more(x: &Close, y: &Close) -> Option<bool>
+    ensures { result ≡ Some true → x.now ≼ y.now }
+    ensures back { result ≡ Some false → y.now ≺ x.now }
+{
+    let (left, right) = (parts(x).0, parts(y).0);
+    let lost = 0.000000000001 * (left.abs() + right.abs()) + 2.0 * (off(x) + off(y)) + 1e-300;
+    if right - left > lost {
+        return Some(true);
+    }
+    if left - right > lost {
+        return Some(false);
+    }
+    at_most(x, y)
+}
+
+// Whether x is at most 7000 y, for y > 0: well below that their first words tell.
+#[total]
+#[inline(always)]
+fn brief(x: &Close, y: &Close) -> Option<bool>
+    ensures { result ≡ Some true → x.now ≼ (7000 // (2 ^ 0)) ⊠ y.now }
+    ensures back { result ≡ Some false → (7000 // (2 ^ 0)) ⊠ y.now ≺ x.now }
+{
+    let unit = parts(y).0;
+    if parts(x).0 < 6900.0 * unit && off(x) < unit && off(y) < 0.01 * unit {
+        return Some(true);
+    }
+    at_most(x, &times(&longest(), y))
+}
+
+// Whether the ramp from a, whose square of the speed is w, takes at most 7000 s.
+#[total]
+#[inline(always)]
+fn short_enough(a: &Close, w: &Close, j: &Close) -> Option<bool> {
+    let (from, square, far) = (parts(a).0, parts(w).0, 3000.0 * parts(j).0);
+    if from.abs() < far && square < far * far && off(a) < far && off(w) < far * far {
+        return Some(true);
+    }
+    let room = sub(&times(&longest(), j), a);
+    if !at_most(&zero(), &room)? {
+        return Some(false);
+    }
+    at_most(w, &times(&room, &room))
+}
+
 // `descend`, where pairs tell.
 #[total]
 #[inline(always)]
@@ -92,10 +139,10 @@ fn soon(v: &Close, a: &Close, lo: &Close, hi: &Close, n: &Close, p: &Close, j: &
     let w = plus(&times(&jj, &sub(v, hi)), &aa);
     if !at_most(a, p)? {
         let u = sub(&plus(&times(&jj, &sub(v, lo)), &aa), &times(p, p));
-        if at_most(&u, &none)? {
+        if no_more(&u, &none)? {
             let jp = times(&jj, p);
             let total = sub(&times(&plus(p, p), &sub(a, p)), &u);
-            if !at_most(&total, &times(&longest(), &jp))? {
+            if !brief(&total, &jp)? {
                 return Some(None);
             }
             let rest = minus(&u);
@@ -103,21 +150,17 @@ fn soon(v: &Close, a: &Close, lo: &Close, hi: &Close, n: &Close, p: &Close, j: &
             let hold = placed(&none, &jp, &rest, false, quotient(parts(&rest), parts(&jp)))?;
             return Some(Some((ramp, hold)));
         }
-        if at_most(&w, &none)? {
+        if no_more(&w, &none)? {
             let gap = sub(a, p);
-            if !at_most(&gap, &times(&longest(), j))? {
+            if !brief(&gap, j)? {
                 return Some(None);
             }
             return Some(Some((placed(p, j, a, false, quotient(parts(&gap), parts(j)))?, 0)));
         }
     }
     let nn = times(n, n);
-    if at_most(&w, &nn)? {
-        let room = sub(&times(&longest(), j), a);
-        if !at_most(&none, &room)? {
-            return Some(None);
-        }
-        if !at_most(&w, &times(&room, &room))? {
+    if no_more(&w, &nn)? {
+        if !short_enough(a, &w, j)? {
             return Some(None);
         }
         let guess = rooted(parts(a).0, parts(&w), parts(j).0);
@@ -128,7 +171,7 @@ fn soon(v: &Close, a: &Close, lo: &Close, hi: &Close, n: &Close, p: &Close, j: &
     let rest = sub(&w, &nn);
     let gap = sub(a, n);
     let total = plus(&times(&plus(&m, &m), &gap), &rest);
-    if !at_most(&total, &times(&longest(), &jm))? {
+    if !brief(&total, &jm)? {
         return Some(None);
     }
     let ramp = placed(n, j, a, false, quotient(parts(&gap), parts(j)))?;
