@@ -19,9 +19,9 @@ plan-a plan 1 2 3
 share-0 share 1 2 3
 share-start-0 share 1 2 3
 led-a led 1 2 3
-"""
+""" + "".join(f"away-{i} away 0 1 2 3 4 5 6 7 8 9\n" for i in range(1000))
 KINDS = {"memory": "vector", "loop-a": "follow", "loop-b": "brake", "read-a": "sample", "way-back-fixed": "back", "forged-0": "words",
-         "halt-a": "stop", "plan-a": "plan", "share-0": "share", "share-start-0": "share", "led-a": "led"}
+         "halt-a": "stop", "plan-a": "plan", "share-0": "share", "share-start-0": "share", "led-a": "led", **{f"away-{i}": "away" for i in range(1000)}}
 
 
 def rows(change=None, drop=(), extra=()):
@@ -36,6 +36,8 @@ def rows(change=None, drop=(), extra=()):
                 n.update(tried=7, limbs=3, exact=1)
             if part in check_cycle_cost.MOST_STEPS:
                 n.update(steps=5000)
+            if part == "way":
+                n.update(calls=1, exact=int(name == "away-0"))
             if part == "share_jerk":
                 n.update(usual=200)
             if part == "stop":
@@ -111,6 +113,24 @@ class CycleCostChecker(unittest.TestCase):
     def test_stop_and_plan_may_ask_for_memory(self):
         self.assertEqual(self.failures(rows(set_in("stop", allocations=40, most=8))), [])
         self.assertEqual(self.failures(rows(set_in("plan", allocations=40, most=8))), [])
+
+    def test_ways_back_on_exact_numbers_fail(self):
+        def first(ways, **values):
+            return lambda name, part, n: n.update(values) if part == "way" and int(name[5:]) < ways else None
+        self.assertEqual(self.failures(rows(first(5, exact=1))), [])
+        self.assert_fails(rows(first(6, exact=1)), "way: 6 of 5000 steps needed exact numbers")
+        self.assertEqual(self.failures(rows(first(1, allocations=9, most=9))), [])
+        self.assert_fails(rows(first(2, allocations=9, most=9)), "way: 2 of 1000 ways back asked for memory")
+        self.assert_fails(rows(set_in("way", exact=0)), "way: no step was computed on exact numbers")
+
+    def test_the_steps_of_a_way_back(self):
+        infinite = check_cycle_cost.bits(float("inf"))
+        for control, j, steps in ((0, 9, 5), (0, infinite, 3), (1, 9, 3)):
+            self.assertEqual(check_cycle_cost.way_steps(f"away-0 away {control} 1 2 3 4 5 6 7 8 {j}".split()), steps)
+
+    def test_a_way_back_that_is_refused_fails(self):
+        self.assert_fails(rows(set_in("way", code="InvalidInput")), "away-1 way: InvalidInput, but this start has a way back")
+        self.assert_fails(rows(set_in("way", code="within", calls=0)), "away-1 way: within, but this start has a way back", "away-1 way: no call was made")
 
     def test_a_counter_that_is_stuck_fails(self):
         self.assert_fails(rows(set_in("vector", allocations=0, most=0)), "a request for memory was not counted")

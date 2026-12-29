@@ -2,6 +2,7 @@
 
 // How a start gets back within the limits, as a `Lead`. The crate recovery has the answer for a speed and an acceleration under a
 // jerk limit. With one number to bring back, the acceleration in velocity control or the speed without a jerk limit, it is one phase.
+// `exact` grows by one for each step that is computed on exact numbers.
 
 ghost { from reals.Rational.Rat use ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
@@ -10,9 +11,10 @@ use motion::sample::below;
 use ramps::input::{finite, limit};
 use ramps::fixed::{blank, set_decode, set_difference};
 use ramps::nat::{D, at_most, constant, decode, difference, plus, times};
-use recovery::solve::{Error as Refusal, recover};
+use recovery::solve::{Error as Refusal, recover_counted};
 
 use crate::parts::Lead;
+use crate::quick;
 
 const INFINITY: u64 = 9218868437227405312;
 const SIGN: u64 = 9223372036854775808;
@@ -37,10 +39,14 @@ fn root(q: &D, lo: u64, hi: u64) -> u64
 /// The acceleration limit that a motion within the limits can use: `a`, or 2 √(j v), rounded down, if that is less. More
 /// acceleration could not be taken away again between the speeds -v and v.
 #[total]
-pub fn usable(a: u64, v: u64, j: u64) -> u64
+pub fn usable(a: u64, v: u64, j: u64, exact: &mut u64) -> u64
     requires { specs.Limit a × specs.Limit v × specs.Limit j }
     ensures { specs.Usable a v j result }
 {
+    if let Some(r) = quick::usable(a, v, j) {
+        return r;
+    }
+    *exact = exact.saturating_add(1);
     let room = times(&constant(4, 0), &times(&decode(j), &decode(v)));
     let x = decode(a);
     if at_most(&times(&x, &x), &room) { a } else { root(&room, LEAST, a) }
@@ -48,12 +54,16 @@ pub fn usable(a: u64, v: u64, j: u64) -> u64
 
 /// The time in which |x| falls to the limit l at the rate r, rounded down, or None above 7000 s.
 #[total]
-pub fn shed<level l>(x: u64, l: u64, r: u64) -> Option<u64>
+pub fn shed<level l>(x: u64, l: u64, r: u64, exact: &mut u64) -> Option<u64>
     where l >= 1, logic l
     requires { specs.Limit l × specs.Limit r × specs.Finite x × (specs.value l ≺ specs.value (x % 9223372036854775808)) }
     ensures { specs.Shed x l r result }
     ensures soonest { specs.Soonest x l r }
 {
+    if let Some(d) = quick::shed(x, l, r) {
+        return d;
+    }
+    *exact = exact.saturating_add(1);
     // Nobody asks for the steps here.
     let mut work = 0;
     let gap = difference(&decode(x % SIGN), &decode(l));
@@ -85,7 +95,7 @@ fn refused(e: Refusal) -> Error
 
 // Under a jerk limit in position control: the fastest way back of speed and acceleration together.
 #[total]
-pub fn both<level l>(input: &Input, acc: u64) -> Result<Lead, Error>
+pub fn both<level l>(input: &Input, acc: u64, exact: &mut u64) -> Result<Lead, Error>
     where l >= 1, logic l
     requires { specs.Limits input.now × specs.Usable (specs.a-word input.now) (specs.v-word input.now) (specs.j-word input.now) acc }
     ensures { specs.Both input.now acc result }
@@ -94,7 +104,7 @@ pub fn both<level l>(input: &Input, acc: u64) -> Result<Lead, Error>
     let a0 = input.current.a.to_bits();
     let v = input.limits.v_max.to_bits();
     let j = input.limits.j_max.to_bits();
-    match recover(v0, a0, v + SIGN, v, acc + SIGN, acc, j) {
+    match recover_counted(v0, a0, v + SIGN, v, acc + SIGN, acc, j, exact) {
         Ok(q) => {
             let down: u32 = if q.2 { 0 } else { 1 };
             Ok(Lead { kind: 1, down, p0: input.current.p.to_bits(), v0, a0, rate: j, d1: q.0, d2: q.1 })
@@ -106,7 +116,7 @@ pub fn both<level l>(input: &Input, acc: u64) -> Result<Lead, Error>
 // With one number to bring back: the acceleration at the jerk limit in velocity control (`turning`), or the speed at the acceleration
 // limit in position control without a jerk limit.
 #[total]
-pub fn one<level l>(input: &Input, turning: bool) -> Result<Lead, Error>
+pub fn one<level l>(input: &Input, turning: bool, exact: &mut u64) -> Result<Lead, Error>
     where l >= 1, logic l
     requires { specs.Single input.now turning }
     ensures { specs.One input.now turning result }
@@ -118,13 +128,13 @@ pub fn one<level l>(input: &Input, turning: bool) -> Result<Lead, Error>
     if turning {
         let down: u32 = if a0 < SIGN { 1 } else { 0 };
         let j = input.limits.j_max.to_bits();
-        match shed(a0, a, j) {
+        match shed(a0, a, j, exact) {
             Some(d) => Ok(Lead { kind: 1, down, p0, v0, a0, rate: j, d1: d, d2: 0 }),
             None => Err(Error::TrajectoryDuration),
         }
     } else {
         let down: u32 = if v0 < SIGN { 1 } else { 0 };
-        match shed(v0, input.limits.v_max.to_bits(), a) {
+        match shed(v0, input.limits.v_max.to_bits(), a, exact) {
             Some(d) => Ok(Lead { kind: 2, down, p0, v0, a0: 0, rate: a, d1: 0, d2: d }),
             None => Err(Error::TrajectoryDuration),
         }
@@ -152,10 +162,14 @@ fn small(x: &D, l: u64) -> bool
 
 /// Whether what the rounding of the two times can leave at the end of the way back is small against the limits.
 #[total]
-pub fn fine(input: &Input, lead: &Lead, acc: u64) -> bool
+pub fn fine(input: &Input, lead: &Lead, acc: u64, exact: &mut u64) -> bool
     ensures { result ≡ true → specs.Fine input.now acc lead.now }
     ensures back { result ≡ false → ¬ (specs.Fine input.now acc lead.now) }
 {
+    if let Some(is) = quick::fine(input, lead, acc) {
+        return is;
+    }
+    *exact = exact.saturating_add(1);
     let v = input.limits.v_max.to_bits();
     let rate = decode(lead.rate);
     if let Control::Velocity = input.control {

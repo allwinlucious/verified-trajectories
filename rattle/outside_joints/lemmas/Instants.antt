@@ -1,15 +1,18 @@
 -- There is one instant of a motion for a time on the clock, and it is not earlier than that time.
 from Rattle.joint_modes.specs.Clock use on
-from Rattle.joint_modes.specs.Lemmas.Instants use snap-pos
+from Rattle.joint_modes.specs.Lemmas.Instants use snap-pos, state-one
+from Rattle.motion.types use input-Error, input-State
+from Rattle.outside_joints.specs use StateOn
 from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Shared
-from Rattle.outside_joints.specs.Clock use Instant, Moved, Placed
+from Rattle.outside_joints.specs.Clock use Instant, Moved, Placed, Seen
+use Rattle.outside.specs as O
 from Rattle.outside_joints.types use motion-Motion
 from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
-from RattleGenerated.Prelude use Bool, false, true, ◌≡◌
+from RattleGenerated.Prelude use Bool, Result, false, true, ◌≡◌
 from reals.Rational.Rat use ℚ, 𝟘, ◌<◌
 from std.Logic use inl, inr
-from std.Path use sym, ◌∙◌
+from std.Path use subst, sym, ◌∙◌
 
 moved-one : (whole : Bool) (x : Main) (from t a b : ℚ) → Moved whole x from t a → Moved whole x from t b → a ≡ b
 moved-one whole (Own tr) from t a b p q = p ∙ sym q
@@ -37,3 +40,18 @@ moved-pos true (Shared x) from t s t0 (inr (_, is)) = λ back. t0 (lin (back & i
 pub placed-pos : (whole : Bool) (m : motion-Motion) (t s : ℚ) → 𝟘 < t → Placed whole m t s → 𝟘 < s
 placed-pos whole m t s t0 (inl (_, is)) = λ back. snap-pos whole m.main t t0 (lin (back & is) (reify atom) (unfold follows in tt))
 placed-pos whole m t s t0 (inr (_, moved)) = moved-pos whole m.main _ t s t0 moved
+
+-- There is one state at an instant.
+state-on-one : (m : motion-Motion) (t : ℚ) (r s : Result input-State input-Error) → StateOn m t r → StateOn m t s → r ≡ s
+state-on-one m t r s (inl x) (inl y) = state-one m.main t r s x.1 y.1
+state-on-one m t r s (inl x) (inr y) = absurd (y.0 x.0)
+state-on-one m t r s (inr x) (inl y) = absurd (x.0 y.0)
+state-on-one m t r s (inr (_, inl x)) (inr (_, inl y)) = state-one m.main _ r s x.1 y.1
+state-on-one m t r s (inr (_, inl x)) (inr (_, inr y)) = absurd (y.0 x.0)
+state-on-one m t r s (inr (_, inr x)) (inr (_, inl y)) = absurd (x.0 y.0)
+state-on-one m t r s (inr (_, inr x)) (inr (_, inr y)) = state-one (Own (O.led m.lead)) t r s x.1 y.1
+
+pub seen-one : (whole : Bool) (m : motion-Motion) (c : clock-Clock) (δ : Float) (r s : Result input-State input-Error)
+    → Seen whole m c δ r → Seen whole m c δ s → r ≡ s
+seen-one whole m c δ r s (t, at, x) (u, at', y) =
+    state-on-one m t r s x (subst (λ z. StateOn m z s) (instant-one whole m c δ u t at' at) y)

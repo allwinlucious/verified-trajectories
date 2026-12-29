@@ -68,10 +68,11 @@ from Rattle.outside_joints.crate.needs use
     clock-jerk-returns-then-kind-eq0-clause-only-goal, clock-jerk_exact-jerk-requires-goal,
     clock-jerk_exact-returns-then-not-place-clause-exact-goal, clock-jerk_exact-returns-then-not-place-clause-only-goal,
     clock-jerk_exact-jerk_at-requires-clause-unnamed-1-goal, clock-jerk_exact-jerk_at-in-Shared-requires-clause-unnamed-1-goal,
-    clock-jerk_exact-returns-clause-exact-goal, clock-jerk_exact-returns-clause-only-goal
+    clock-jerk_exact-returns-clause-exact-goal, clock-jerk_exact-returns-clause-only-goal, clock-reading-returns-goal,
+    clock-command-returns-in-Some-clause-only-goal
 from Rattle.outside_joints.specs use ArrivesOn, BoundsOn, EndedOn, StateOn, UnderwayOn, Past, offset, part, spent
-from Rattle.outside_joints.specs.Clock use Shown, Instant, JerkOn, Moved, Seen, Slid
-from Rattle.outside_joints.specs.Lemmas.Instants use instant-one
+from Rattle.outside_joints.specs.Clock use Shown, Instant, JerkOn, Moved, Reads, Seen, Slid
+from Rattle.outside_joints.specs.Lemmas.Instants use instant-one, seen-one
 from Rattle.outside_joints.specs.Lemmas.Starts use none-or, not-zero, off-none, past-some, spent-none, spent-some
 from Rattle.outside_joints.types use motion-Motion
 use Rattle.shared_motion.specs as S
@@ -882,3 +883,25 @@ clock-sample_exact-returns-clause-limbs k = elim k.match-main.branch [
       | inl w ↦ subst₂ (λ x r. C.Reached x r) (sym w.in-Own.is) (sym w.got-field-2-is) w.sample_main-got.ensures.limbs
       | inr w ↦ subst₂ (λ x r. C.Reached x r) (sym w.in-Shared.is) (sym w.got-field-2-is) w.read-got.ensures.limbs
     ]
+
+-- ---- From pairs of floats
+
+plain-reads : (whole : Bool) (m : motion-Motion) (c : clock-Clock) (δ : Float) (out : _) → m.lead.kind ≡ 0
+    → K.Answers m.main (C.instant whole m.main c δ) out → Reads whole m c δ out
+plain-reads whole m c δ out z (state, bounds, arrives, over, under, turn) =
+    let t0 = C.instant whole m.main c δ in
+    ((t0, inl (z, refl), inl (z, state)),
+     λ t at.
+       let is : t0 ≡ t = sym (instant-none whole m c δ t z at) in
+       let spent-is : t0 ≡ spent t m.lead = is ∙ sym (spent-none t m.lead z) in
+       (plain-bounds m t (Ok out.0) z (subst (λ u. C.BoundsAt m.main u (Ok out.0)) is bounds), plain-arrives m t (Ok out.0) z (subst (λ u. C.ArrivesAt m.main u (Ok out.0)) is arrives),
+        (λ h. subst (λ u. J.span m.main ≼ value (J.rate m.main) ⊠ u) spent-is (over h)),
+        (λ h. subst (λ u. value (J.rate m.main) ⊠ u ≺ J.span m.main) spent-is (under h)),
+        inl (z, subst (λ u. K.JerkAt m.main u out.2) is turn)))
+
+pub clock-reading-returns {𝓁} : clock-reading-returns-goal {𝓁}
+clock-reading-returns k = λ out is. plain-reads k.args.whole k.args.m.now k.args.clock.now k.args.cycle out k.if-kind-ne0.is (k.reading.ensures.value out is)
+
+pub clock-command-returns-in-Some-clause-only {𝓁} : clock-command-returns-in-Some-clause-only-goal {𝓁}
+clock-command-returns-in-Some-clause-only k r seen =
+    seen-one k.args.whole k.args.m.now k.args.clock.now k.args.cycle r (Ok k.in-Some.field-0.0) seen (k.reading.ensures.value _ k.in-Some.is).0
