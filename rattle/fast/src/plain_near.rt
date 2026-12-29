@@ -91,15 +91,28 @@ fn gain(room: &Rooms, long: f64, wide: f64, hair: f64) -> f64
     fused(by(4.0, room.place), long, fused(by(2.0, room.speed), wide, sum(square, hair)))
 }
 
+/// Whether both speeds lead away from the target by far more than what the errors and the one ramp of `long` change: then the joint has to turn
+/// first, and by then it is too far from the target. `off` has the sign of the way, `top` is the higher speed.
+#[inline(always)]
+#[total]
+fn away(p: &Plain, room: &Rooms, long: f64, off: f64, top: f64) -> bool
+    requires { specs.Sane p.now × specs.Plain-Under p.now top × specs.Plain-Small room.now × specs.IsFinite long × specs.IsFinite off }
+    ensures away { result ≡ true → specs.Plain-Away room.now long off top }
+{
+    let least = by(-0.0625, top);
+    (off > 0.0) && (least > 1e-61) && (long <= by(4.0, least)) && (room.speed <= least) && (room.place <= least)
+}
+
 /// Whether the target is out of reach at all times in question: at the shortest ramp that ends within the errors of the speed, and at
 /// `whole`. The way is convex in the time.
 #[inline(always)]
 #[total]
-fn clear(p: &Plain, room: &Rooms, whole: f64, ramp: Pair, extra: Pair, past: Pair, top: f64, turned: f64) -> bool
+fn clear(p: &Plain, room: &Rooms, whole: f64, ramp: Pair, extra: Pair, past: Pair, off: f64, top: f64, turned: f64) -> bool
     requires sane { specs.Sane p.now × specs.Plain-Rooms p.now room.now × specs.Plain-Under p.now top }
+    requires target { specs.IsFinite off }
     requires times { specs.Plain-Whole whole × specs.Plain-Ramped p.now ramp × specs.SumNear (specs.neg (specs.exact ramp)) (specs.val whole) extra }
     requires ways { specs.Plain-Way past × specs.Plain-Turns ramp turned }
-    ensures clear { result ≡ true → specs.Plain-Clear p.now room.now whole ramp past top turned }
+    ensures clear { result ≡ true → specs.Plain-Clear p.now room.now whole ramp past off top turned }
 {
     // No less than the ramp: a pair with a second float above 0 is more than its first.
     let short = smaller(room.speed, if ramp.low > 0.0 { double(ramp.high) } else { ramp.high });
@@ -108,7 +121,21 @@ fn clear(p: &Plain, room: &Rooms, whole: f64, ramp: Pair, extra: Pair, past: Pai
     let hair = hair(p, far, scale);
     let first = minus(gain(room, ramp.high, turned, hair), by(by(4.0, short), top));
     let last = gain(room, whole, larger(sum(extra.high, turned), 0.0), hair);
-    above(past, first) && above(subtract(past, way), last)
+    let starts = away(p, room, ramp.high, off, top) || above(past, first);
+    starts && above(subtract(past, way), last)
+}
+
+/// The direction of the first ramp: that of the target where both speeds lead away from it, and `past` elsewhere.
+#[inline(always)]
+#[total]
+fn towards(p: &Plain, past: bool) -> bool {
+    if (p.d.high > 0.0) & (p.v0 < 0.0) & (p.vf < 0.0) {
+        true
+    } else if (p.d.high < 0.0) & (p.v0 > 0.0) & (p.vf > 0.0) {
+        false
+    } else {
+        past
+    }
 }
 
 /// Whether no motion that ends within three quarters of the errors is shorter than `time` by more than `later` allows.
@@ -135,9 +162,9 @@ pub fn unbeaten<level l>(p: &Plain, time: f64) -> bool
     let past = beyond(p, ramp, two_sum(high, low));
     let rises = p.vf >= p.v0;
     // At the shortest ramp that ends within the errors of the speed the target can be at the other side.
-    let up = past.high > -4.0 * room.speed.min(ramp.high) * p.vf;
+    let up = towards(p, past.high > -4.0 * room.speed.min(ramp.high) * p.vf);
     let turned = if up == rises { 0.0 } else { double(ramp.high) };
-    if up { clear(p, &room, whole, ramp, extra, past, high, turned) } else { clear(p, &room, whole, ramp, extra, opposite(past), -low, turned) }
+    if up { clear(p, &room, whole, ramp, extra, past, p.d.high, high, turned) } else { clear(p, &room, whole, ramp, extra, opposite(past), -p.d.high, -low, turned) }
 }
 
 /// Whether these words answer the request, `down` if their first ramp goes down.
@@ -294,7 +321,7 @@ pub fn any<level l>(p: &Plain) -> Result<Ramps, u32>
         }
     }
     let past = added(scaled(p.ad, 2.0), scaled(product(ramp, joined(p.v0, p.vf)), -1.0));
-    let up = past.high + 2.0 * ramp.high.min(3.5 * unit) * p.vf > 0.0;
+    let up = towards(p, past.high + 2.0 * ramp.high.min(3.5 * unit) * p.vf > 0.0);
     for (speed, place) in [(3.5, 7.0), (2.625, 7.0), (3.25, 6.5), (3.0, 6.25), (2.625, 6.75), (1.75, 7.25), (0.0, 7.0), (0.0, 0.0)] {
         let q = corner(p, up, speed * unit, place * row);
         if q.t1 + q.t2 + q.t3 > 7000.000001 {

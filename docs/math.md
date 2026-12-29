@@ -739,6 +739,11 @@ direction is the same, mirrored. The errors grow with the greatest speed on the 
 slower end speed a slower peak is allowed less or misses by more, and two speeds have to be compared: the highest peak, and the slower end
 speed. Below that one the errors can grow again, but no more than the way falls short, up to a rest that the test leaves room for.
 
+One joint alone starts with the duration of the one ramp from speed to speed, less what the errors allow. If the target is only a few roundings
+away and the speed hardly changes, the errors hide there on which side it is. But if both end speeds lead away from the target, the joint has
+to turn first. With `m` as the smaller size of the two speeds that takes `m/a` or longer, and a joint cannot be back by then. So the first
+of the two durations is `m/a` there ([`PlainShorter`](../rattle/fast/proofs/PlainShorter.antt)).
+
 **How large the errors have to be.** With `u = 2⁻⁵³`, the time `T` and the greatest speed `s` on the way, a joint may miss the position of its
 target by `8 u s T`. A motion counts against an answer if it ends within three quarters of that, `6 u s T`. The time of such a motion is a
 real number, and that of an answer a binary64 number, up to `2 u T` later. A joint that passes its target at the speed `s` is `2 u s T` farther
