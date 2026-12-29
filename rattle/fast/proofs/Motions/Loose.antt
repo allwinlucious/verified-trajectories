@@ -1,0 +1,111 @@
+-- The motions of a direction that start and end a little off its speeds: how far they get, by a row that lasts as long.
+from RattleGenerated.Prelude use ThisTarget
+mod Loose ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, false, true
+from Rattle.fast.crate.proofs.Motions.Frame use aim, limits_as, paced_in, plain_down, plain_up
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.LeastTime.Motion use Motion
+from Rattle.fast.specs.Lemmas.LeastTime.Decide use negq
+from Rattle.fast.specs.Lemmas.LeastTime.Level use high, time, wanted
+from Rattle.fast.specs.Lemmas.LeastTime.Mirror use negate, rename
+from Rattle.fast.specs.Lemmas.LeastTime.Settle use displacement, start_speed
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use first, last, middle, reverse
+from Rattle.fast.specs.One use backward, Side, side, Sound
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_mono
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Twice how far a row gets whose two halves need not meet at one speed: m and n are the speeds that they meet at.
+abbrev pub ragged : (l r p h z k : ℝ) → ℝ
+ragged l r p h z k =
+    let m = l + p * p + p * h in
+    let n = high r z k in
+    (m + l) * (p + p + h) + (n + r) * (z + z + k) + (m - n) * (z - p)
+
+pub along : (d u b w f v a t p h z k : ℝ) → Motion d u b w f v a 𝟙 t
+    → b ≤ p → neg f ≤ z → 𝟘 ≤ h → 𝟘 ≤ k → neg z ≤ p → a * h ≡ p * h → a * k ≡ z * k
+    → t ≡ time p h z k + f - b
+    → rat (2 // 1) * wanted d u b w f ≤ ragged (u - ½ * b * b) (w - ½ * f * f) p h z k
+along d u b w f v a t p h z k path bp fz h0 k0 pz fh fk et =
+    let t1 = p - b + h in
+    let t2 = z - neg f + k in
+    let L = p + z in
+    let split : t1 + L ≡ t - t2 = to_≡ (lin (of_≡ et) (reify atom) unfold follows in tt) in
+    let one = first d u b w f v a t path p h bp h0 (lin (of_≡ et & pz & k0 & fz) (reify atom) unfold follows in tt) fh in
+    let two = last d u b w f v a t path z k fz k0 (lin (of_≡ et & pz & h0 & bp) (reify atom) unfold follows in tt) fk in
+    let mid = middle d u b w f v a t path t1 L (lin (bp & h0) (reify atom) unfold follows in tt)
+      (lin pz (reify atom) unfold follows in tt) (lin (of_≡ split & fz & k0) (reify atom) unfold follows in tt) in
+    let mid' = rw split at mid in
+    let L0 : 𝟘 ≤ ½ * L = lin pz (reify atom) unfold follows in tt in
+    let m1 = mul_mono ℝ_algebra _ _ (½ * L) L0 one.0 in
+    let m2 = mul_mono ℝ_algebra _ _ (½ * L) L0 two.0 in
+    lin (one.1 & two.1 & mid' & m1 & m2 & of_≡ path.8) (reify atom) unfold follows in tt
+
+-- The motions of a direction that ask for the area W, and start α and end β faster.
+abbrev pub Loose : Side → (W α β t : ℝ) → Type 1
+Loose σ W α β t =
+    Motion (displacement W (real σ.l) (real σ.r) (real σ.b) (real σ.f)) (start_speed (real σ.l) (real σ.b) + α) (real σ.b)
+      (start_speed (real σ.r) (real σ.f) + β) (real σ.f) (real σ.v) (real σ.a) 𝟙 t
+
+-- By a row of their duration.
+pub loosely : (σ : Side) (W α β t p h z k : ℝ) → Loose σ W α β t
+    → real σ.b ≤ p → neg (real σ.f) ≤ z → 𝟘 ≤ h → 𝟘 ≤ k → neg z ≤ p → real σ.a * h ≡ p * h → real σ.a * k ≡ z * k
+    → t ≡ time p h z k + real σ.f - real σ.b
+    → rat (2 // 1) * W ≤ ragged (real σ.l) (real σ.r) p h z k + α * (p + p + h + h + z + p - (real σ.b + real σ.b)) + β * (z + z + k + k + p + z + (real σ.f + real σ.f))
+loosely σ W α β t p h z k path bp fz h0 k0 pz fh fk et =
+    lin (along _ _ _ _ _ _ _ t p h z k path bp fz h0 k0 pz fh fk et) (reify atom) unfold follows in tt
+
+abbrev pub sign : Bool → ℝ
+sign false = 𝟙
+sign true = neg 𝟙
+
+-- What a request's motion that misses the speed by y starts and ends faster by, all times the jerk limit.
+abbrev pub early : Bool → Bool → ℝ → ℝ
+early down false y = 𝟘
+early down true y = sign down * y
+
+abbrev pub late : Bool → Bool → ℝ → ℝ
+late down false y = sign down * y
+late down true y = 𝟘
+
+swapped : (σ : Side) (W α β t : ℝ) → Loose σ W α β t → Loose (backward true σ) W β α t
+swapped σ W α β t path =
+    let b = negq σ.b in
+    let f = negq σ.f in
+    rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 t
+      (rw (b, f) (ring (reify atom) (unfold alike in tt))) (rw f (ring (reify atom) (unfold alike in tt))) (sym f)
+      (rw b (ring (reify atom) (unfold alike in tt))) (sym b) (reverse _ _ _ _ _ _ _ 𝟙 t path)
+
+mod _ (q : Ask) (sound : Sound q) (i : ℝ) (inverse : real q.j * i ≡ 𝟙) (x y s : ℝ)
+      (path : Motion x (real q.u) (real q.b) (real q.w + y) (real q.f) (real q.v) (real q.a) (real q.j) s) where
+
+  ahead : (down : Bool) → Loose (side q down false) (aim q down x) 𝟘 (sign down * (real q.j * y)) (real q.j * s)
+  ahead false =
+      let (el, er, eb, ef, _, ev, ea) = plain_up q in
+      limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (to_≡ (lin (of_≡ ev) (reify atom) unfold follows in tt)) refl refl refl
+        (rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 _
+          (rw (el, er) (ring (reify atom) (unfold alike in tt))) (rw el (ring (reify atom) (unfold alike in tt))) refl
+          (rw er (ring (reify atom) (unfold alike in tt))) refl (paced_in q sound i inverse x _ s path))
+  ahead true =
+      let (el, er, eb, ef, _, ev, ea) = plain_down q in
+      let b : neg (real q.b) ≡ real (side q true false).b = sym (negq q.b) in
+      let f : neg (real q.f) ≡ real (side q true false).f = sym (negq q.f) in
+      limits_as _ _ _ _ _ _ _ _ _ _ _ _ _ (to_≡ (lin (of_≡ ev) (reify atom) unfold follows in tt)) refl refl refl
+        (rename _ _ _ _ _ _ _ _ _ _ _ _ 𝟙 _
+          (rw (el, er, negq q.b, negq q.f) (ring (reify atom) (unfold alike in tt))) (rw (el, negq q.b) (ring (reify atom) (unfold alike in tt))) b
+          (rw (er, negq q.f) (ring (reify atom) (unfold alike in tt))) f (negate _ _ _ _ _ _ _ 𝟙 _ (paced_in q sound i inverse x _ s path)))
+
+  pub loose_in : (down back : Bool) → Loose (side q down back) (aim q down x) (early down back (real q.j * y)) (late down back (real q.j * y)) (real q.j * s)
+  loose_in down false = by down
+    where
+      by : (down : Bool) → Loose (side q down false) (aim q down x) 𝟘 (sign down * (real q.j * y)) (real q.j * s)
+      by false = ahead false
+      by true = ahead true
+  loose_in false true = swapped (side q false false) _ _ _ _ (ahead false)
+  loose_in true true = swapped (side q true false) _ _ _ _ (ahead true)
