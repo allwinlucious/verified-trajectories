@@ -1,13 +1,13 @@
 -- Limits raised by k binary64 numbers each: how far that is, and that whatever a solver keeps under them is kept within a hair of
 -- the limits as given.
 from Prim.Native.Nat use suc, zero, ◌^◌
-from RattleGenerated.Prelude use Bool, Err, cond, eqb, false, leb as lebₙ, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, eqb, false, leb as lebₙ, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from RattleFloats.Ieee use Float
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
     value, mag, Size, Finite, Limit, Within, Tolerated, Relaxed, Settled, Raise, settling, over, sign-bit, zero?, Accelerates, Speeds, Jerks, Always as Strict, Scale, Keeps, infinity,
-    a-limit, v-limit, j-limit, a-start, v-start
-from Rattle.motion.specs.Raise use Always, lift, limit-word, up-to
+    a-limit, v-limit, j-limit, a-start, v-start, Planned as Direct, extended
+from Rattle.motion.specs.Raise use Always, One, Turned, lift, limit-word, up-to
 from Rattle.motion.specs.Stop use Brakeable, Halted
 from Rattle.velocity_state.specs use StopInputs
 from Rattle.motion.specs.Sides use a-low, a-most, a-room, larger, low, matches, more, sided, sided-at, v-low, v-most, v-room
@@ -17,7 +17,7 @@ from Rattle.motion.specs.Lemmas.Raised use floor, mag-within, relaxed-nonneg
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Words use close, either, high, mag-of, mono, nonneg, tiny
 from Rattle.position_jerk_general.specs use Turns
-from Rattle.motion.types use input-Control, input-Input, input-Limits, input-State, InvalidInput, Position, Velocity, sample-Trajectory
+from Rattle.motion.types use input-Control, input-Input, input-Limits, input-State, InvalidInput, Position, Velocity, input-Error, sample-Trajectory
 from RattleFloats.Proofs.Fractions use //_same, add-//, zero-//
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from native.Rat use leb→≤, total
@@ -391,6 +391,24 @@ stops-some s l can bad =
     bad.0.lower (omega, omega,
       subst (λ m. StopInputs (to_bits s.v) (to_bits s.a) m (to_bits l.v_max) ((a-low l + sign-bit) - sign-bit) (to_bits l.a_max) (to_bits l.j_max)) (sym (sum-back (v-low l)))
         (subst (λ n. StopInputs (to_bits s.v) (to_bits s.a) (v-low l) (to_bits l.v_max) n (to_bits l.a_max) (to_bits l.j_max)) (sym (sum-back (a-low l))) can))
+
+-- ---- Where one solve is an exact one: in position control, and with an infinite or a zero limit.
+
+pub turned-row : (i : input-Input) (tr : sample-Trajectory) → Turned i (Ok tr) → tr.row ≡ 1
+turned-row i tr (_, _, _, _, _, (_, _, _, (_, _, _, _, _, holds))) = holds.0
+
+pub placed-direct : (i : input-Input) (r : Result sample-Trajectory input-Error) → i.control ≡ Position → One i r → Direct i r
+placed-direct i r place (inl h) = h
+placed-direct i (Ok tr) place (inr h) = absurd (differs (sym h.0 ∙ place))
+  where
+    differs : Velocity ≡ Position → ⊥
+    differs h = grind_qf
+placed-direct i (Err e) place (inr h) = absurd h.lower
+
+pub opened-direct : (i : input-Input) (r : Result sample-Trajectory input-Error) → extended i ≡ true → One i r → Direct i r
+opened-direct i r opens (inl h) = h
+opened-direct i (Ok tr) opens (inr h) = absurd (false≢true (sym h.2 ∙ opens))
+opened-direct i (Err e) opens (inr h) = absurd h.lower
 
 -- ---- Halving the raise.
 
