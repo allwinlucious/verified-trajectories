@@ -17,7 +17,7 @@ ghost {
 };
 ghost {
     from Rattle.shared_motion.specs.Quick use
-        Alike, Blurry, Does, Extent, Finds, Follows, Goes, Lasting, Legs, Owns, Plain, Scaled, Settled, Sized, Slight, Turns, filled, long, loss, lower, padded, swerve, upper, veer, wide
+        Alike, Blurry, Does, Extent, Finds, Follows, Goes, Lasting, Legs, Owns, Plain, Scaled, Settled, Shows, Sized, Slight, Turns, filled, long, loss, lower, padded, swerve, upper, veer, wide
 };
 ghost { from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
@@ -309,6 +309,13 @@ fn mixed(c: f64, o: Watched, x: Watched, y: Watched) -> Watched
     add(multiply(o, x), times(y, c))
 }
 
+/// The jerk in the phases that a time lies in, of the two rows or of the only one: 1 up, 2 down, 0 none.
+#[derive(Copy, Clone, Drop)]
+pub struct Codes {
+    pub up: u32,
+    pub down: u32,
+}
+
 #[inline(always)]
 #[total]
 fn sign(code: u32) -> Watched
@@ -320,14 +327,14 @@ fn sign(code: u32) -> Watched
 // What the reference joint has added at the length s, with two rows.
 #[inline(always)]
 #[total]
-fn blended(m: &Shared, s: Watched, all: Watched, unsure: f64, sure: bool) -> Option<(Walk, Watched)>
+fn blended(m: &Shared, s: Watched, all: Watched, unsure: f64, sure: bool) -> Option<(Walk, Codes)>
     ghost of: { ℚ }
     requires { Plain m.now × (m.now.kind ≡ 0) × Blurry (entire m.now) unsure × Holding (part 100 ⊠ entire m.now ⊞ part 1000) all.at all.sure (entire m.now) }
     requires at { Holding (part 100 ⊠ entire m.now ⊞ part 1000) s.at s.sure of × (𝟘 ≺ of) × (of ≼ entire m.now) }
     ensures {
         Each result λ r. Rows_fill 0 m.now
           × Goes (part 87) (value m.now.ra) (entire m.now) of r.0 (λ x. specs.mix (value m.now.weight) (states (lows m.now) of x).0 (states (highs m.now) of x).0)
-          × Turns r.1.at r.1.sure (specs.mixed (value m.now.weight) (specs.sign (coded (lows m.now) of)) (specs.sign (coded (highs m.now) of)))
+          × (r.1.up ≡ coded (lows m.now) of) × (r.1.down ≡ coded (highs m.now) of)
     }
 {
     let one = low(m, all, unsure)?;
@@ -337,7 +344,7 @@ fn blended(m: &Shared, s: Watched, all: Watched, unsure: f64, sure: bool) -> Opt
     let (y, down) = walk(&two, b, s, unsure, sure)?;
     let c = word(m.weight);
     let o = difference_of(1.0, c, true);
-    Some((Walk { a: mixed(c, o, x.a, y.a), twice: mixed(c, o, x.twice, y.twice), q: mixed(c, o, x.q, y.q) }, mixed(c, o, sign(up), sign(down))))
+    Some((Walk { a: mixed(c, o, x.a, y.a), twice: mixed(c, o, x.twice, y.twice), q: mixed(c, o, x.q, y.q) }, Codes { up, down }))
 }
 
 // Whether the first phase of a joint without a jerk limit goes on beyond the end.
@@ -361,6 +368,7 @@ pub struct Found {
     pub push: f64,
     pub fast: f64,
     pub far: f64,
+    pub turn: Codes,
 }
 
 // One acceleration a from the speed v on.
@@ -369,21 +377,23 @@ pub struct Found {
 fn steady(a: f64, v: f64, t: Pair, span: f64, sure: bool) -> Found
     requires { Upto 60 a × Upto 60 v × Timed 60 t span }
     ensures { Finds result (val a) (val v ⊞ exact t ⊠ val a) (exact t ⊠ val v ⊞ part 1 ⊠ (exact t ⊠ exact t ⊠ val a)) }
+    ensures turn { (result.turn.up ≡ 0) × (result.turn.down ≡ 0) }
 {
     let at = Watched { at: t, sure };
     let push = reach(0.0, a, 1.0);
     let fast = reach(v, push, span);
-    Found { a: float(a, true), v: plus(times(at, a), v), way: add(times(at, v), half_times(multiply(at, at), a)), push, fast, far: reach(0.0, fast, span) }
+    Found { a: float(a, true), v: plus(times(at, a), v), way: add(times(at, v), half_times(multiply(at, at), a)), push, fast, far: reach(0.0, fast, span), turn: Codes { up: 0, down: 0 } }
 }
 
 // The state for what a walk at the limit j has added to the speed v, the time t after the start.
 #[inline(always)]
 #[total]
-fn curved(m: &Shared, x: Walk, t: Pair, sure: bool) -> Found
+fn curved(m: &Shared, x: Walk, turn: Codes, t: Pair, sure: bool) -> Found
     ghost f: { State3 → State3 }
     requires { Plain m.now × Normal t × (𝟘 ≼ exact t) × (exact t ≼ value m.now.t) }
     requires walk { Goes (part 87) (value m.now.ra) (entire m.now) (value m.now.j ⊠ exact t) x f }
     ensures { Follows m.now result (f (begins m.now)) }
+    ensures turn { result.turn ≡ turn }
 {
     let j = word(m.j);
     let v = word(m.rv);
@@ -392,7 +402,7 @@ fn curved(m: &Shared, x: Walk, t: Pair, sure: bool) -> Found
     let fast = reach(v, push, two);
     Found {
         a: x.a, v: plus(over(x.twice, doubled(j)), v), way: add(times(Watched { at: t, sure }, v), over(over(sixth(x.q), j), j)),
-        push, fast, far: reach(0.0, fast, two),
+        push, fast, far: reach(0.0, fast, two), turn,
     }
 }
 
@@ -404,6 +414,7 @@ fn sped(m: &Shared, s: Watched, all: Watched, unsure: f64, sure: bool) -> Option
     requires { Plain m.now × (m.now.kind ≡ 2) × Blurry (entire m.now) unsure × Holding (part 100 ⊠ entire m.now ⊞ part 1000) all.at all.sure (entire m.now) }
     requires at { Holding (part 100 ⊠ entire m.now ⊞ part 1000) s.at s.sure of × (𝟘 ≺ of) × (of ≼ entire m.now) }
     ensures { Each result λ r. Rows_fill 2 m.now × Follows m.now r (specs.sped m.now of) }
+    ensures turn { Each result λ r. (r.turn.up ≡ 0) × (r.turn.down ≡ 0) }
 {
     let j = word(m.j);
     let u = word(m.rv);
@@ -418,7 +429,7 @@ fn sped(m: &Shared, s: Watched, all: Watched, unsure: f64, sure: bool) -> Option
     let a = if code == 1 { j } else { if code == 2 { negated(j) } else { 0.0 } };
     let two = doubled(word(m.t));
     let fast = reach(u, j, two);
-    Some(Found { a: float(a, true), v: x.a, way: over(x.twice, doubled(j)), push: j, fast, far: reach(0.0, fast, two) })
+    Some(Found { a: float(a, true), v: x.a, way: over(x.twice, doubled(j)), push: j, fast, far: reach(0.0, fast, two), turn: Codes { up: 0, down: 0 } })
 }
 
 // The length of the whole motion, and more than what the lengths are off by.
@@ -454,30 +465,30 @@ fn runs(m: &Shared, sure: bool) -> bool
 // The reference joint at the time t before the end.
 #[inline(always)]
 #[total]
-fn reference(m: &Shared, t: Pair, span: f64, sure: bool) -> Option<(Found, Watched)>
+fn reference(m: &Shared, t: Pair, span: f64, sure: bool) -> Option<Found>
     requires { Plain m.now × Timed 60 t span × (𝟘 ≺ exact t) × (exact t ≺ value m.now.t) }
     ensures {
-        Each result λ r. (Rows_fill m.now.kind m.now × Follows m.now r.0 (referred m.now (value m.now.j ⊠ exact t))) × Turns r.1.at r.1.sure (swerve m.now (value m.now.j ⊠ exact t))
+        Each result λ r. (Rows_fill m.now.kind m.now × Follows m.now r (referred m.now (value m.now.j ⊠ exact t))) × Shows m.now r.turn (swerve m.now (value m.now.j ⊠ exact t))
     }
 {
     let down = m.down == 1;
     let x = word(m.l0);
     if m.kind >= 3 {
         let x = if down { negated(x) } else { x };
-        return Some((if m.kind == 3 { steady(x, word(m.rv), t, span, sure) } else { steady(0.0, x, t, span, sure) }, sign(0)));
+        return Some(if m.kind == 3 { steady(x, word(m.rv), t, span, sure) } else { steady(0.0, x, t, span, sure) });
     }
     let (all, unsure) = whole(m, sure);
     let s = times(Watched { at: t, sure }, word(m.j));
     if m.kind == 0 {
         let (x, turn) = blended(m, s, all, unsure, sure)?;
-        return Some((curved(m, x, t, sure), turn));
+        return Some(curved(m, x, turn, t, sure));
     }
     if m.kind == 1 {
         let b = word(m.ra);
         let (x, code) = walk(&level(down, x, b, word(m.raf), all, unsure)?, b, s, unsure, sure)?;
-        return Some((curved(m, x, t, sure), sign(code)));
+        return Some(curved(m, x, Codes { up: code, down: 0 }, t, sure));
     }
-    Some((sped(m, s, all, unsure, sure)?, sign(0)))
+    sped(m, s, all, unsure, sure)
 }
 
 // The reference joint at the end, for velocity control.
@@ -495,7 +506,7 @@ fn ended(m: &Shared, sure: bool) -> Option<Found>
     }
     let (all, unsure) = whole(m, sure);
     let b = word(m.ra);
-    Some(curved(m, through(&level(down, x, b, word(m.raf), all, unsure)?, b, sure), exactly(end), sure))
+    Some(curved(m, through(&level(down, x, b, word(m.raf), all, unsure)?, b, sure), Codes { up: 0, down: 0 }, exactly(end), sure))
 }
 
 // r times x. Nothing stays nothing, also where r is not known without an error.
@@ -518,6 +529,7 @@ fn own(m: &Shared, x: Found, sure: bool) -> Found
     requires { Plain m.now }
     requires found { (s : State3) × Follows m.now x s }
     ensures { (s : State3) → Follows m.now x s → Owns m.now result (owned m.now s) }
+    ensures turn { result.turn ≡ x.turn }
 {
     if m.num == ONE && m.den == ONE {
         return x;
@@ -526,7 +538,7 @@ fn own(m: &Shared, x: Found, sure: bool) -> Found
     let by = size(r);
     Found {
         a: part_of(r, x.a), v: part_of(r, x.v), way: part_of(r, x.way),
-        push: reach(0.0, x.push, by), fast: reach(0.0, x.fast, by), far: reach(0.0, x.far, by),
+        push: reach(0.0, x.push, by), fast: reach(0.0, x.fast, by), far: reach(0.0, x.far, by), turn: x.turn,
     }
 }
 
@@ -565,10 +577,9 @@ fn steps(m: &Shared, t: Pair, span: f64, sure: bool) -> Option<Moment>
         let x = own(m, ended(m, sure)?, sure);
         return over_by(held(plus(x.way, p0), reach(p0, x.far, WIDE), vf, af, rest, span));
     }
-    let (found, turn) = reference(m, t, span, sure)?;
-    let x = own(m, found, sure);
+    let x = own(m, reference(m, t, span, sure)?, sure);
     match (rounded(plus(x.way, p0), reach(p0, x.far, 1.0)), rounded(x.v, x.fast), rounded(x.a, x.push)) {
-        (Some(p), Some(v), Some(a)) => Some(Moment { state: State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }, turn, ended: false }),
+        (Some(p), Some(v), Some(a)) => Some(Moment { state: State { p: f64::from_bits(p), v: f64::from_bits(v), a: f64::from_bits(a) }, turn: x.turn, ended: false }),
         _ => None,
     }
 }
@@ -576,32 +587,47 @@ fn steps(m: &Shared, t: Pair, span: f64, sure: bool) -> Option<Moment>
 #[inline(always)]
 #[total]
 fn over_by(state: Option<State>) -> Option<Moment>
-    ensures { Each result λ out. (state ≡ Some out.state) × Turns out.turn.at out.turn.sure 𝟘 × (out.ended ≡ true) }
+    ensures { Each result λ out. (state ≡ Some out.state) × (out.turn.up ≡ 0) × (out.turn.down ≡ 0) × (out.ended ≡ true) }
 {
     match state {
-        Some(state) => Some(Moment { state, turn: float(0.0, true), ended: true }),
+        Some(state) => Some(Moment { state, turn: Codes { up: 0, down: 0 }, ended: true }),
         None => None,
     }
 }
 
-/// What a joint does at a time: its state, the jerk of the reference joint as a share of `j`, and whether it has ended.
+/// What a joint does at a time: its state, the jerk of the reference joint, and whether it has ended.
 #[derive(Copy, Clone, Drop)]
 pub struct Moment {
     pub state: State,
-    pub turn: Watched,
+    pub turn: Codes,
     pub ended: bool,
+}
+
+// The jerk of the reference joint as a share of `j`.
+#[inline(always)]
+#[total]
+fn share(m: &Shared, turn: Codes) -> Watched
+    requires { Plain m.now }
+    ensures { (X : ℚ) → Shows m.now turn X → Turns result.at result.sure X }
+{
+    let up = sign(turn.up);
+    if m.kind != 0 {
+        return up;
+    }
+    let c = word(m.weight);
+    mixed(c, difference_of(1.0, c, true), up, sign(turn.down))
 }
 
 /// The jerk of the joint, rounded toward zero.
 #[inline(always)]
 #[total]
-pub fn jerk_of(m: &Shared, turn: Watched) -> Option<f64>
+pub fn jerk_of(m: &Shared, turn: Codes) -> Option<f64>
     ghost t: { ℚ }
-    requires { Plain m.now × Formed m.now × (𝟘 ≼ t) × Turns turn.at turn.sure (veer m.now t) }
+    requires { Plain m.now × Formed m.now × (𝟘 ≼ t) × Shows m.now turn (veer m.now t) }
     ensures { Each result λ out. JerkAt m.now t out }
 {
     let j = word(m.j);
-    let x = times(turn, j);
+    let x = times(share(m, turn), j);
     if m.num == ONE && m.den == ONE {
         return cut(x, j);
     }
@@ -660,13 +686,13 @@ fn plain(m: &Shared, span: u64, moves: bool) -> bool
 pub fn state(m: &Shared, t: f64) -> Option<State>
     ensures { Each result λ out. Sampled m.now t (Ok out) }
 {
-    if t.to_bits() > TOP {
+    if !plain(m, t.to_bits(), t > 0.0) {
         return None;
     }
-    match moment(m, exactly(t), t) {
-        Some(found) => Some(found.state),
-        None => None,
+    if let Some(found) = steps(m, exactly(t), t, false) {
+        return Some(found.state);
     }
+    Some(exactly_steps(m, exactly(t), t)?.state)
 }
 
 /// What the joint does at a time that is a pair, of at most `span`. At the time 0 only the state is told: `turn` and `ended` say nothing there.
