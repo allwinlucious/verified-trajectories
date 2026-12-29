@@ -28,6 +28,8 @@ use shared_motion::sample::{Shared, formed};
 use crate::group::{Fault, Pace, passed};
 use crate::steady::placed;
 
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+
 const INFINITY: u64 = 9218868437227405312;
 // 2^-91: the planner cannot tell shorter least times from 0.
 const SHORTEST: f64 = 4.0389678347315804e-28;
@@ -48,7 +50,9 @@ pub struct Asking {
 
 /// The same request in position control. Velocity control under a jerk limit has the speed as the place and the acceleration as the speed.
 #[total]
-pub fn seen(input: &Input) -> Input {
+pub fn seen(input: &Input) -> Input
+    ensures { result ≡ specs.seen input.now }
+{
     if placed(input) {
         return *input;
     }
@@ -61,7 +65,10 @@ pub fn seen(input: &Input) -> Input {
 
 /// When the pace lets a group arrive that cannot before `first`.
 #[total]
-pub fn beat(pace: Pace, first: f64) -> Beat {
+pub fn beat(pace: Pace, first: f64) -> Beat
+    requires { specs.Proper pace × specs.First first }
+    ensures { specs.Beat-from pace first result }
+{
     match pace {
         Pace::Fastest => Beat { least: first, cycle: 0.0 },
         Pace::AtLeast(m) => Beat { least: most(m, first), cycle: 0.0 },
@@ -388,7 +395,11 @@ pub struct Found {
 
 /// The motion for `input` that lasts `time` seconds, which is what the pace and the others leave of the common time.
 #[total]
-pub fn write(input: &Input, found: &Found, time: f64) -> Shared {
+pub fn write<level l>(input: &Input, found: &Found, time: f64) -> Shared
+    where l >= 1, logic l
+    requires { specs.Answer-for input.now found.now }
+    ensures { specs.Written input.now found.now (to_bits time) result }
+{
     match &found.motion {
         Either::Jerk(m) => smooth(input, &found.asked, m, time, found.unit),
         Either::Plain(m) => turned(input, &found.asked, m, time, found.unit),
@@ -399,7 +410,8 @@ pub fn write(input: &Input, found: &Found, time: f64) -> Shared {
 #[total]
 pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<Found>), Fault>
     where l >= 1, logic l
-    ensures long { (r : _) → result ≡ Ok r → length r.2 ≡ length asked_by.now }
+    requires { 0 < length asked_by.now }
+    ensures { specs.Quick asked_by.now pace.now result }
 {
     let n = asked_by.len();
     let unit = unit_of(asked_by, most(pace.least, pace.cycle));

@@ -22,6 +22,9 @@ use crate::steady::{Date, coasted, coasting, dates, inert, placed, quotient};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 
+// The word of 7000 s.
+const LONGEST: u64 = 4664418596095524864;
+
 const INFINITY: u64 = 9218868437227405312;
 
 /// Which common duration is wanted.
@@ -142,7 +145,10 @@ fn enough(input: &Input, t: f64) -> bool
 
 // The motion of a joint at one rate that takes the time t. The rate is rounded toward 0.
 #[total]
-fn even(input: &Input, t: f64) -> Shared {
+fn even(input: &Input, t: f64) -> Shared
+    requires { specs.Enough input.now (to_bits t) × (to_bits t ≤ specs.last) }
+    ensures { specs.Evenly input.now (to_bits t) result }
+{
     let g = gain(input);
     let down = !at_most(&constant(0, 0), &g);
     let level = if t > 0.0 { rounded(&size(g), &decode(t.to_bits())).0.unwrap_or(0) } else { 0 };
@@ -161,6 +167,7 @@ fn even(input: &Input, t: f64) -> Shared {
 fn floor(inputs: &[Input], waits: &[Pair]) -> Option<f64>
     requires { length waits.now ≡ length inputs.now }
     requires taken { specs.All-taken inputs.now }
+    ensures { (x : _) → result ≡ Some x → specs.Soon inputs.now waits.now x }
 {
     let mut least = 0.0;
     let mut i = 0;
@@ -255,15 +262,15 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
     let beat = quick::beat(pace, first);
     let (time, cycles, found) = if asked.len() == 0 {
         let (t, k) = beat.from(0.0);
-        if !(t <= 7000.0) {
-            return Err(late);
-        }
         (t, k as u64, Vec::new())
     } else {
         quick::plan(&asked, &beat)?
     };
+    if time.to_bits() > LONGEST {
+        return Err(late);
+    }
     if let Some((t, _)) = only {
-        if time != t {
+        if time.to_bits() != t.to_bits() {
             return Err(late);
         }
     }
@@ -275,6 +282,9 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
             Some(d) => d,
             None => return Err(late),
         };
+        if own.to_bits() > LONGEST {
+            return Err(late);
+        }
         let motion = if inert(&inputs[i]) {
             coasted(&inputs[i], own.to_bits())
         } else if ramps(&inputs[i]) {
