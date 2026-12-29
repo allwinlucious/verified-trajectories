@@ -719,13 +719,13 @@ any duration and any line. Joints of a group may differ in control and in limits
 
 Of the other groups, a **group from rest to rest** is one without a duration setting in which every joint is in position control,
 is at rest now and at the target, and has three limits that are neither `∞` nor 0, and in which all joints have the mode `Line` or
-none has. Without a line, no joint of it takes 6999 s or more alone, and none has a way to go below `10⁻¹²⁰`. The bounds for it are
-sharper. Every other group is a **group in motion** here, also if its joints are all at rest. The reason for the two numbers: up to them twice
-the digits of binary64 decide each word, and beyond them the group has the planner and the check of every other group.
+none has. Without a line, no joint of it takes 6999 s or more alone. The bounds for it are sharper. Every other group is a **group in
+motion** here, also if its joints are all at rest. The reason for the 6999 s: up to there twice the digits of binary64 decide each word, and
+for a time that near to 7000 s the group has the planner and the check of every other group.
 
 `plan_axes` is a smaller call for the most common case: joints in position control with a jerk limit, all from rest to rest,
 together or on a line. `plan_joints` takes the same joints and keeps the same promises. It has no other planner behind it, so without a line it refuses
-what lies beyond the two numbers above, with `TrajectoryDuration`. The last bits can differ, and so can the
+a joint that takes 6999 s or more, with `TrajectoryDuration`. The last bits can differ, and so can the
 joint that an error names.
 
 This chapter is about joints that start within their limits. If one does not, chapter 4 says what comes first; the promises here

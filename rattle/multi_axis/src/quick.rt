@@ -9,8 +9,8 @@ use position_jerk::motion::Profile;
 use crate::guess::{jerk, loosen, noise, span, stretch, times, two_sum, Twice};
 use crate::solve::Joint;
 
-// Below these the last digits of a product could be lost.
-const SHORT: f64 = 1e-120;
+// Below this the last digits of a product with a time could be lost.
+const SHORT: f64 = 1e-250;
 
 const REST: Profile = Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 };
 
@@ -29,9 +29,12 @@ fn left(x: f64, a: Twice, b: Twice) -> f64 {
 fn strongest(r: f64, h: f64, c: f64, m: f64, q: &Joint) -> Option<f64> {
     let mut k = f64::from_bits(jerk(r, h, c, m, q.v_max, q.a_max, q.j_max));
     let rise = times((r, 0.0), two_sum(r, h));
-    let both = two_sum(r + r, h);
-    let all = two_sum(both.0, c);
-    let whole = times(rise, two_sum(all.0, all.1 + both.1));
+    // The cube of a tiny time would underflow. Times scale by a power of 2 and the way by its cube, with the same jerk.
+    let up = if m < 1e-120 { f64::from_bits(1323u64 << 52) } else { 1.0 };
+    let (r1, h1, m) = (r * up, h * up, m * up * up * up);
+    let both = two_sum(r1 + r1, h1);
+    let all = two_sum(both.0, c * up);
+    let whole = times(times((r1, 0.0), two_sum(r1, h1)), two_sum(all.0, all.1 + both.1));
     let (a, v) = (loosen(q.a_max), loosen(q.v_max));
     let mut tries: u32 = 4;
     while tries > 0 {
@@ -75,7 +78,7 @@ fn stretched(x: f64, to: Twice, own: Twice) -> Option<f64> {
 #[total]
 fn slowed(p: &Profile, q: &Joint, to: Twice) -> Option<Profile> {
     let m = q.distance.abs();
-    if m == 0.0 {
+    if p.k == 0.0 {
         return Some(REST);
     }
     let own = span(p.r, p.h, p.c);
@@ -103,11 +106,12 @@ pub fn together<level l>(joints: &[Joint]) -> Option<Vec<Profile>>
     let mut to = (0.0, 0.0);
     for q in joints {
         let m = q.distance.abs();
-        if !((m == 0.0 || (SHORT <= m && m <= 7e12)) && 1e-6 <= q.v_max && q.v_max < 1e9 && 1e-6 <= q.a_max && q.a_max < 1e9
+        if !(m <= 7e12 && 1e-6 <= q.v_max && q.v_max < 1e9 && 1e-6 <= q.a_max && q.a_max < 1e9
             && 1e-6 <= q.j_max && q.j_max < 1e9) {
             return None;
         }
-        if m == 0.0 {
+        // What a joint may miss anyway, 2⁻¹⁰³⁴: a jerk for less of a way could be 0.
+        if m <= f64::from_bits(1u64 << 40) {
             out.push(REST);
             continue;
         }
