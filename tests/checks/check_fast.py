@@ -25,6 +25,8 @@ JOINTS = (1, 2, 3, 7)
 BLOCK = 25
 # Fewer requests of a kind than this share with a known motion, and the kind counts as not checked.
 LEAST_KNOWN = .2
+# No answer may take more, in s.
+LONGEST = 7000
 # For each joint p0 v0 a0 pf vf af v a j, and the known motion: a row p z h k c with its direction, or without a jerk limit the levels of the speed.
 FIXED = (
     ("a speed lower by a tenth of the table ends at the target",
@@ -37,6 +39,7 @@ FIXED = (
      tuple(((0.0, .5 * s, 0.0, (1.25 - 2.0 ** -51) * s, 2.0 * s, 0.0, 3.0, 1.5, INF), s, (2.0,)) for s in (1, -1))),
     ("two joints whose ramps end beside the targets, jerk limit",
      tuple(((0.0, 1.0 * s, 0.0, (1.5 - 2.0 ** -52) * s, 2.5 * s, 3.0 * s, 4.0, 3.0, 3.0), s, (3.0, -3.0, 0.0, 0.0, 0.0)) for s in (1, -1))),
+    ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
 )
 
 
@@ -230,6 +233,8 @@ def judged(planner, asked, time):
     if len(asked) > 1 and len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
     longest = max(lasts(r, steps(x, q, r)) for x, (q, r) in zip(asked, answers))
+    if longest > LONGEST:
+        return "wrong", longest
     return ("longer" if longest > allowed(time) else "right"), longest
 
 
