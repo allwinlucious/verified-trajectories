@@ -5,7 +5,7 @@ from RattleFloats.Ieee use Float, binary64, inf, of_bits
 from RattleFloats.Value use IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs use Plain-Answers, Plain-Planned, Planned-raised
-from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Clause use Limit, table
 from Rattle.fast.specs.Group use Is-time, Moves, Saves, Widened
 from Rattle.fast.specs.Near use forwards
 from Rattle.fast.specs.Plain use alone
@@ -107,7 +107,7 @@ Rate-free b f j t v c y = (most-in b f j t ≤ y) ⊎ (IsFinite v × (𝟘 ≤ y
 
 abbrev pub Rate-close : (b f j t : ℚ) → (v : Float) → (c : ℚ) → ℚ → Type 0
 Rate-close b f j t v c y =
-    (y ≤ share * most-in b f j (nat 8 * t)) × (IsFinite v → y * y ≤ share * share * Top-squared b f j (c * val v))
+    (y ≤ share * most-in b f j (nat 8 * t)) × (IsFinite v → (nat 1000000000 ≤ c * val v) ⊎ (y * y ≤ share * share * Top-squared b f j (c * val v)))
 
 -- Their speeds: the acceleration is at most the limit, or a number as above.
 abbrev pub Speed-free : (u w t : ℚ) → (Rate : ℚ → Type 0) → ℚ → Type 0
@@ -117,6 +117,60 @@ abbrev pub Speed-close : (u w b f j t : ℚ) → (Rate : ℚ → Type 0) → ℚ
 Speed-close u w b f j t Rate y =
     ((g : ℚ) × Rate g × (y ≤ share * most-in u w g (nat 8 * t)))
     ⊎ ((s g : ℚ) × ((s ≡ size u) ⊎ (s ≡ size w)) × ((g ≡ size b) ⊎ (g ≡ size f)) × (nat 2 * j * y ≤ share * (nat 2 * j * s + g * g)))
+
+-- ---- What the program computes of these
+
+-- A number from 0 on, up to 2¹⁰⁰.
+abbrev pub Modest : Float → Type 0
+Modest x = IsFinite x × (𝟘 ≤ val x) × (val x ≤ nat (2 ^ 100))
+
+-- One of either sign.
+abbrev pub Ordinary : Float → Type 0
+Ordinary x = IsFinite x × (size (val x) ≤ nat (2 ^ 45))
+
+-- x is at most y, up to rounding.
+abbrev pub Up-to : ℚ → ℚ → Type 0
+Up-to x y = x ≤ y + (1 // (2 ^ 45)) * y + 1 // (2 ^ 900)
+
+-- A limit that is missing, or one as the planner takes it.
+abbrev pub Allowed : Float → Type 0
+Allowed x = Limit x ⊎ (x ≡ inf false)
+
+abbrev pub Reaches : (x y most t r : Float) → Type 0
+Reaches x y most t r =
+    let z = most-in (val x) (val y) (val most) (val t) in
+    IsFinite r × (𝟘 ≤ val r) × Up-to z (val r) × Up-to (val r) z
+
+abbrev pub Climbs : (x y j v t r : Float) → Type 0
+Climbs x y j v t r =
+    let z = most-in (val x) (val y) (val j) (val t) in
+    let s = Top-squared (val x) (val y) (val j) (val v) in
+    IsFinite r × (𝟘 ≤ val r) × (Up-to z (val r) ⊎ (Limit v × (s ≤ val r * val r)))
+    × Up-to (val r) z × (Limit v → val r * val r ≤ (1000003 // 1000000) * s)
+
+abbrev pub Turning-up : (u w b f j r : Float) → Type 0
+Turning-up u w b f j r =
+    IsFinite r × (𝟘 ≤ val r)
+    × ((s g : ℚ) × ((s ≡ size (val u)) ⊎ (s ≡ size (val w))) × ((g ≡ size (val b)) ⊎ (g ≡ size (val f)))
+       × Up-to (nat 2 * val j * val r) (nat 2 * val j * s + g * g))
+
+-- y does for a motion that stays below `need`.
+abbrev pub Does : (x y need : Float) → Type 0
+Does x y need = (IsFinite x × (val y ≡ val x)) ⊎ (val need + (1 // (2 ^ 31)) * val need ≤ val y + 1 // (2 ^ 900))
+
+-- y is not far above what a motion reaches.
+abbrev pub Tight : (y far : Float) → Type 0
+Tight y far = (val y ≤ 1 // 1000000) ⊎ (val y ≤ (10000011 // 10000000) * val far + 1 // (2 ^ 900))
+
+-- y is no more than the limit x.
+abbrev pub Under : (x y : Float) → Type 0
+Under x y = (x ≡ inf false) ⊎ (IsFinite x × (val y ≤ val x))
+
+-- y is the limit x times c, or it counts as missing.
+abbrev pub Shrinks : (c : ℚ) → (x y : Float) → Type 0
+Shrinks c x y =
+    (IsFinite x × Limit y × (val y ≡ c * val x))
+    ⊎ ((y ≡ inf false) × ((x ≡ inf false) ⊎ (IsFinite x × (nat 1000000000 ≤ c * val x))))
 
 abbrev pub Limited : Float → ℚ → ℚ → Type 0
 Limited x c g = IsFinite x × (g ≡ c * val x)

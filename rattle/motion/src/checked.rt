@@ -20,7 +20,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Allowed, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use inf, lt as less };
 ghost { from std.Bool use cond };
@@ -122,13 +122,16 @@ pub fn unit_below(t: f64) -> f64
 #[total]
 fn missing(x: f64) -> bool
     ensures { result ≡ true → to_bits x ≡ specs.infinity }
+    ensures back { result ≡ false → ¬ (to_bits x ≡ specs.infinity) }
 {
     x.to_bits() == INFINITY
 }
 
 // The largest size of what changes at most at the rate `most`, from x to y in the time t.
 #[total]
-fn reach(x: f64, y: f64, most: f64, t: f64) -> f64 {
+fn reach(x: f64, y: f64, most: f64, t: f64) -> f64
+    ensures { Ordinary x → Ordinary y → Modest most → Modest t → Reaches x y most t result }
+{
     0.5 * (x.abs() + y.abs() + most * t)
 }
 
@@ -148,7 +151,9 @@ pub fn most(x: f64, y: f64) -> f64
 
 // What the acceleration can reach under the jerk limit j in the time t, and where the speed stays within v, which may be missing.
 #[total]
-fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64 {
+fn climb(x: f64, y: f64, j: f64, v: f64, t: f64) -> f64
+    ensures { Ordinary x → Ordinary y → Clause.Limit j → Allowed v → Modest t → Climbs x y j v t result }
+{
     let far = reach(x, y, j, t);
     if missing(v) { far } else { least(far, (2.0 * j * v + x * x + y * y).sqrt() * ROOM) }
 }
@@ -193,21 +198,27 @@ fn raises(x: f64, y: f64) -> bool {
 // The limit `x`, which may be missing, or a lower one that nothing up to `need` passes. The planner measures its errors against the limits, so
 // that a motion far below them is planned under limits of its own size.
 #[total]
-fn instead(x: f64, need: f64) -> f64 {
+fn instead(x: f64, need: f64) -> f64
+    ensures { Allowed x → IsFinite result → Under x result }
+{
     let own = need * ROOM;
     least(x, least(if own < 0.000001 { 0.000001 } else { own }, TOP))
 }
 
 // Whether the limit y does in place of x for a motion that stays below `need`, with room for the rounding of that.
 #[total]
-fn does(x: f64, y: f64, need: f64) -> bool {
+fn does(x: f64, y: f64, need: f64) -> bool
+    ensures { result ≡ true → IsFinite y → Modest need → Does x y need }
+{
     y == x || need * 1.000000001 <= y
 }
 
 // Whether the limit y that stood in for a missing one is past all that a motion reaches in 8 times its time. The errors of the table are measured
 // against a stand-in as against a limit, so an answer counts only if its own is not such a one.
 #[total]
-fn loose(x: f64, y: f64, far: f64) -> bool {
+fn loose(x: f64, y: f64, far: f64) -> bool
+    ensures { result ≡ false → x ≡ inf false → IsFinite y → Modest far → Tight y far }
+{
     missing(x) && y > least(if far * ROOM < 0.000001 { 0.000001 } else { far * ROOM }, TOP)
 }
 
@@ -231,7 +242,12 @@ fn guessed(start: &State, target: &State, l: &Given) -> f64 {
 
 // The planner asks that the speed limit holds where the acceleration of an end is brought to 0 as well.
 #[total]
-fn turning(start: &State, target: &State, j: f64) -> f64 {
+fn turning(start: &State, target: &State, j: f64) -> f64
+    ensures {
+        Ordinary start.now.v → Ordinary start.now.a → Ordinary target.now.v → Ordinary target.now.a → Clause.Limit j
+            → Turning_up start.now.v target.now.v start.now.a target.now.a j result
+    }
+{
     let speed = most(start.v.abs(), target.v.abs());
     let bend = most(start.a.abs(), target.a.abs());
     if missing(j) { speed } else { speed + bend * bend / (2.0 * j) }
