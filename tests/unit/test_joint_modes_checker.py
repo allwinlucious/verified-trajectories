@@ -173,6 +173,10 @@ class States(unittest.TestCase):
         for others, pace in ((joints, {"min_duration": 1.0}), (joints, {"cycle": 0.5}), (joints * 9, {}), ([joints[0], joints[0]._replace(j_max=math.inf)], {}),
                              ([joints[0], joints[0]._replace(v_min=-2.0)], {}), ([joints[0], joints[0]._replace(control="velocity")], {})):
             self.assertEqual(checker.sure(others, pace, 4.0), 4.0)
+        for others in (dict(v_max=0), dict(a_max=0), dict(j_max=0), dict(a_max=math.inf, j_max=math.inf)):
+            self.assertEqual(checker.sure([joints[0]._replace(**others)] * 2, {}, 4.0), 4.0)
+        # Lower limits that say the same as the upper ones change nothing.
+        self.assertLess(checker.sure([joints[0]._replace(v_min=-1, a_min=-1)] * 2, {}, 4.0), 4.0)
 
     @needs_library
     def test_a_shorter_duration(self):

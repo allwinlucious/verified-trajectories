@@ -51,7 +51,7 @@ pub fn sized(x: f64) -> f64
 // The positions as they are, or from the start on where one of them is past the sizes that the planner reads or below them. Two that are nearer
 // to each other than any motion goes have an exact difference there.
 #[total]
-pub fn placed(from: f64, to: f64) -> (f64, f64)
+fn placed(from: f64, to: f64) -> (f64, f64)
     ensures way { IsFinite from → IsFinite to → IsFinite result.1 → Placed from to result.0 result.1 }
 {
     if from.abs() < HUGE && to.abs() < HUGE && !faint(from) && !faint(to) {
@@ -63,7 +63,7 @@ pub fn placed(from: f64, to: f64) -> (f64, f64)
 
 // Whether something is smaller than what the planner reads, and not 0.
 #[total]
-fn faint(x: f64) -> bool {
+pub fn faint(x: f64) -> bool {
     x != 0.0 && x.abs() < TINY
 }
 
@@ -112,7 +112,7 @@ fn least(x: f64, y: f64) -> f64 {
 }
 
 #[total]
-fn most(x: f64, y: f64) -> f64 {
+pub fn most(x: f64, y: f64) -> f64 {
     if x < y { y } else { x }
 }
 
@@ -147,7 +147,7 @@ fn up(x: f64) -> f64 {
 
 // Whether a limit is missing or in the range of the planner. Where another takes its place, nothing else looks at it.
 #[total]
-fn fits(x: f64) -> bool {
+pub fn fits(x: f64) -> bool {
     missing(x) || (x >= 0.000001 && x < 1000000000.0)
 }
 
@@ -164,12 +164,11 @@ pub fn topmost(x: f64) -> bool {
     x > 999999998.0 && !missing(x)
 }
 
-/// Whether the target's speed is the limit itself and its acceleration, too small for the planner to see, asks for more than that at the end.
-/// `check` refuses such a target.
+/// Whether the target has a speed or an acceleration that is too small for the planner to see. With it the target can ask for more than the limits
+/// allow, which `check` refuses.
 #[total]
 pub fn grazes(input: &Input) -> bool {
-    let (v, a) = (input.target.v, input.target.a);
-    faint(a) && v.abs() == input.limits.v_max && (v < 0.0) == (a > 0.0)
+    faint(input.target.v) || faint(input.target.a)
 }
 
 // The limit `x`, which may be missing, or a lower one that nothing up to `need` passes. The planner measures its errors against the limits, so
@@ -390,7 +389,7 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
                     t *= 0.5;
                 }
                 finer += 1;
-                unit = f64::from_bits(t.to_bits() & INFINITY);
+                unit = unit_below(t);
                 continue;
             }
             Err(_) => 7000.0,

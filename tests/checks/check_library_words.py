@@ -189,6 +189,33 @@ def beside_ramp(rng, least, most):
     return ([] if far <= row else [f"{v0, vf, d, a} ends {float(far/row)} times the row off the target"]), rate != Fraction(a)
 
 
+def faint_group(rng):
+    """None if no motion was found. Else what is wrong with a group under a jerk limit whose accelerations are far below 1e-60, or whose whole motion is that small: it begins and ends
+    with those that were asked for, and can be sampled all along."""
+    small = lambda least, most: rng.choice((-1, 0, 1))*10**rng.uniform(least, most)
+    whole = rng.random() < 0.5
+    joints = [motion.Joint((0, 0, small(-307.9, -290)), (0, 0, small(-307.9, -290)), 1, 1, 10**rng.uniform(0, 8.9)) if whole else
+              motion.Joint((0, 0, small(-300, -61)), (rng.uniform(-2, 2), 0, small(-300, -61)), 1, 1, 10**rng.uniform(0, 2)) for _ in range(rng.randint(1, 3))]
+    try:
+        plans = motion.plan_joints(joints)
+    except motion.TrajectoryDuration:
+        return None
+    except motion.Error as error:
+        return [f"{joints}: {type(error).__name__}"]
+    wrong = []
+    for joint, plan in zip(joints, plans):
+        lasts = answer(lambda: plan.duration)
+        if isinstance(lasts, str):
+            wrong.append(f"{joints}: the duration is {lasts}")
+            continue
+        got = [answer(lambda: plan.sample(t)) for t in (0.0, lasts/3, lasts*0.7, lasts, 2*lasts)]
+        if any(isinstance(state, str) for state in got):
+            wrong.append(f"{joints}: sampled as {got}")
+        elif len(joints) > 1 and (got[0].a, got[4].a) != (joint.current[2], joint.target[2]):
+            wrong.append(f"{joints}: accelerations {got[0].a}, {got[4].a}")
+    return wrong
+
+
 def check():
     failures = []
     checked = 0
@@ -274,6 +301,17 @@ def check():
             raised += other
             expect("a plan next to a jump", wrong)
         expect(f"plans next to a jump from {least} to {most}", [] if raised > 100 else [f"only {raised} are under raised limits"])
+
+    groups = [faint_group(rng) for _ in range(1500)]
+    for wrong in groups:
+        expect("faint accelerations", wrong or [])
+    expect("faint accelerations", [] if groups.count(None) <= 15 else [f"{groups.count(None)} of 1500 groups have no answer"])
+    # What is too small for the planner to see still counts for the rules: 2 j v + a^2 is past 2 j v_max.
+    for v, a in ((1e-65, -1.0), (-1e-65, 1.0)):
+        joint = motion.Joint((0, 0, 0), (1, v, a), 1, 1, 0.5)
+        for name, call in (("plan", lambda: motion.plan(*joint[:5])), ("plan_joints", lambda: motion.plan_joints([joint]*2))):
+            got = answer(call)
+            expect(f"{name} to a speed {v}", [] if got == "InvalidInput" else [f"{got!r}"])
 
     for failure in failures:
         print(failure)
