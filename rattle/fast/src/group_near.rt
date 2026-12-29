@@ -485,43 +485,77 @@ const SHARE: f64 = 0.751;
 const ROUNDS: u32 = 64;
 
 /// Whether the joint has no motion that ends within three quarters of its errors at any time from `from` to `to`, both of them included, in
-/// seconds. It goes back from `to` piece by piece.
+/// seconds.
 pub fn shut<level l>(s: &Sums, from: f64, to: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Seconds from × specs.Seconds to }
-    ensures shut { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Shuts q from to }
+    requires { specs.Held s.now }
+{
+    back(s, from, to) <= from
+}
+
+/// How the piece past the moments at which the speed fits is cut, as a part of what is left of it: the errors matter most next to them.
+const PARTS: [f64; 4] = [0.0, 0.1, 0.5, 0.9];
+
+/// The time from which on until `to` the joint surely has no such motion, at least `from`: more than `to` if it may have one there. It goes
+/// back from `to` piece by piece.
+pub fn back<level l>(s: &Sums, from: f64, to: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Held s.now }
 {
     let (first, mut last) = (by(by(from, s.jerk), 0.9999999999999991), by(by(to, s.jerk), 1.0000000000000009));
     // Products of times so close to 0 would lose more than their share.
     let first = if first < 2.0194839173657902e-28 { 0.0 } else { first };
     // The change of the acceleration alone takes as long.
     let ramp = by(size(minus(s.a0, s.af)), 0.9999999999999991);
+    let [past, before] = fitting(s);
+    let none = 2.0 * to + 1.0;
+    let mut sure = none;
     let mut round = 0;
     while round < ROUNDS {
         if last < ramp {
-            return true;
+            return from;
         }
         if last < 2.0194839173657902e-28 || arrives(s, last) {
-            return false;
+            return sure;
         }
         let mut start = last;
-        for share in PIECES {
-            let from = max(first, by(share, last));
+        for i in 0..9 {
+            let to = if i == 0 {
+                0.0
+            } else if last > past {
+                if i < 5 { past + PARTS[i - 1] * (last - past) } else { by(PIECES[i - 3], last) }
+            } else if last > before {
+                if i == 1 { before } else { last }
+            } else if i < 6 {
+                by(PIECES[i], last)
+            } else {
+                last
+            };
+            let from = max(first, to);
             if (from < last) && !arrives(s, from) && closed(s, from, last) {
                 start = from;
                 break;
             }
         }
         if !(start < last) {
-            return false;
+            return sure;
         }
         if start <= first {
-            return true;
+            return from;
         }
         last = start;
+        sure = by(by(last, 1.0000000000000018), 1.0 / s.jerk);
         round += 1;
     }
-    false
+    sure
+}
+
+/// The times just past and just before those at which a motion with one peak may have the speed of the target.
+fn fitting(s: &Sums) -> [f64; 2] {
+    let at = gained_at(s, 0.0)[0].abs();
+    let (speed, _) = rooms(s, at, at, SHARE);
+    let [a, b, c, d, ..] = gained_at(s, 1.01 * speed);
+    [1.000000000001 * max(max(a, b), max(c, d)), 0.999999999999 * min(min(a, b), min(c, d))]
 }
 
 /// Whether doubles already show a motion to the target of this time, well between the two furthest ones: then the joint is not shut there.
@@ -602,6 +636,52 @@ pub fn unbeaten<level l>(all: &[Known; MOST], n: usize, hard: usize, time: f64) 
             return false;
         }
         from = best;
+        round += 1;
+    }
+    false
+}
+
+/// The same by the few questions that are nearly always enough, or no. It goes back from `time`: a joint that is shut there is so from some
+/// time on, and before that another one is. `own`: a guess of the least time of each joint.
+pub fn surely<level l>(all: &[Known; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64) -> bool
+    where l >= 1, logic l
+{
+    let mut last = reach(time);
+    if last <= 0.0 {
+        return true;
+    }
+    let mut whom = n;
+    let mut round = 0;
+    while round < MOST {
+        let was = whom;
+        // Those that arrive last at first.
+        let mut asked = [false; MOST];
+        for j in 0..n {
+            let mut i = n;
+            for k in 0..n {
+                if !asked[k] && ((i == n) || (own[k] > own[i])) {
+                    i = k;
+                }
+            }
+            if (round == 0) & (j == 0) {
+                i = hard;
+            }
+            asked[i] = true;
+            if i == was {
+                continue;
+            }
+            let start = back(&all[i].s, 0.0, last);
+            if start <= 0.0 {
+                return true;
+            }
+            if start < last {
+                (last, whom) = (start, i);
+                break;
+            }
+        }
+        if whom == was {
+            return false;
+        }
         round += 1;
     }
     false
@@ -955,6 +1035,20 @@ fn own(s: &Sums, f: &Firsts, time: f64, span: f64) -> Option<Move> {
     None
 }
 
+/// A motion of the joint in this time, without a list of its arrivals.
+pub fn some(s: &Sums, time: f64) -> Option<Move> {
+    let x = Near { s: *s };
+    if let Some(q) = x.lands(time) {
+        return Some(q);
+    }
+    if !fair(time) {
+        return None;
+    }
+    let span = spanned(s, time);
+    let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
+    mixed_closely(s, time, span, need).or_else(|| waved(s, time, span))
+}
+
 impl Near {
     pub fn new(s: &Sums) -> Near
         ensures { result.s ≡ s.now }
@@ -1007,6 +1101,16 @@ impl Comes for Near {
         !(time > 0.0) || never(&self.s, spanned(&self.s, time))
     }
 
+    fn leaps(&self, time: f64, list: &Firsts) -> f64 {
+        let past = by(time, 1.000000001);
+        let mut next = f64::INFINITY;
+        for x in &list.all[..list.n] {
+            if (x.time > past) & (x.time < next) {
+                next = x.time;
+            }
+        }
+        if (next < f64::INFINITY) && shut(&self.s, time, by(next, 0.999999999999)) { next } else { time }
+    }
     fn next(&self, time: f64, list: &Firsts) -> (f64, bool) {
         let mut next = (f64::INFINITY, false);
         for x in &list.all[..list.n] {

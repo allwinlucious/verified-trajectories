@@ -62,11 +62,6 @@ pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
         return Err(k.at.why);
     }
     let ramp = k.at.ends == 2;
-    // A single ramp to the target is the shortest motion of all, and so is that of the first level.
-    let clear = if ramp { true } else if k.at.ends != 0 { single_gone(&k.s, 0.0) } else { gone(&k.s, 0.0) };
-    if !clear {
-        return Err(why::SHORT);
-    }
     let found = if ramp {
         Some(ramp_time(&k.v))
     } else if k.at.ends != 0 {
@@ -84,14 +79,6 @@ pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
         return Err(why::ROOT);
     };
     k.time = time;
-    // Next to a short motion, or where what is allowed is worth more than the tolerance on the time, the search looks at all of them.
-    if k.at.ends == 0 {
-        if beside(&k.s, true) || steep(&k.s, &k.v, &row(k)) {
-            return Err(why::SHORT);
-        }
-    } else if !ramp && !briefest(&k.s, &row(k), time.high - (k.v.b - k.v.f), true) {
-        return Err(why::SHORT);
-    }
     match if ramp { one_ramp(&k.s, &k.v) } else { seconds(&k.s, &k.v, time) } {
         Some(t) => Ok(t),
         None => Err(why::COVER),
@@ -151,9 +138,6 @@ fn next<level l>(k: &mut Known, m: &Mix, time: f64, span: f64) -> Result<f64, u3
     if at.ends != 0 {
         return Err(why::LATER);
     }
-    if !gone(&k.s, span) {
-        return Err(why::SHORT_LATER);
-    }
     let mut root = guess(&v, k.s.speed.high, &at);
     let mut found = later_least(&k.s, &v, &at, &root);
     if found.is_none() {
@@ -167,9 +151,6 @@ fn next<level l>(k: &mut Known, m: &Mix, time: f64, span: f64) -> Result<f64, u3
     k.at = at;
     k.root = root;
     k.time = least;
-    if beside(&k.s, true) || steep(&k.s, &k.v, &row(k)) {
-        return Err(why::SHORT_LATER);
-    }
     match seconds(&k.s, &v, least) {
         Some(t) => Ok(t),
         None => Err(why::COVER),
@@ -292,13 +273,24 @@ pub fn join<level l>(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Res
             return Ok(None);
         }
     }
-    // It may still arrive in this time where rounding or the errors that are allowed are more than what it misses.
-    if !never(&k.s, span) {
-        return Err(why::SHORT_LATER);
-    }
     match next(k, &m, time, span) {
         Ok(later) => if later > time { Ok(Some(later)) } else { Err(why::BLOCKED) },
         Err(code) => Err(code),
+    }
+}
+
+/// Where a joint that cannot arrive in this time arrives next, or 0 if that is not known.
+pub fn after(k: &Known, time: f64) -> f64 {
+    let span = spanned(&k.s, time);
+    let need = max(2.0 * need(k.s.u.high, k.s.w.high, k.s.d2.high, span), max(k.s.a0.abs(), k.s.af.abs()));
+    let (m, _) = gentle(&whole(&k.s, span), around(&k.s, span), need, k.s.cap, k.s.speed.high);
+    if m.fit != 0 {
+        return 0.0;
+    }
+    let mut k = *k;
+    match next(&mut k, &m, time, span) {
+        Ok(later) => if later > time { later } else { 0.0 },
+        Err(_) => 0.0,
     }
 }
 

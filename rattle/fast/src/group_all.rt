@@ -5,9 +5,10 @@
 
 use pairs::exact::Pair;
 
-use crate::group::{EMPTY, Known, certify, join, judge_joint, known, lands, own_time};
+use crate::group::{EMPTY, Known, after, certify, join, judge_joint, known, lands, own_time};
 use crate::group_check::{Move, NO_ROW, fair};
-use crate::group_near::unbeaten;
+const NO_MOVE: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
+use crate::group_near::{some, surely as sure, unbeaten};
 use crate::pace::{Pace, SOON};
 use crate::search::{hardly, sooner, surely};
 use crate::waiting;
@@ -109,7 +110,15 @@ fn quickly<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, 
             return Err(if time > 7000.000001 { why::LONG } else { why::CHECK });
         }
         match moves(joint, own, n, time, out)? {
-            None => return Ok((time, hard)),
+            None => {
+                let mut hard = hard;
+                for i in 0..n {
+                    if own[i] == time {
+                        hard = i;
+                    }
+                }
+                return Ok((time, hard));
+            }
             Some(later) => {
                 *near = true;
                 time = later;
@@ -118,6 +127,63 @@ fn quickly<level l>(joint: &mut [Known; MOST], own: &mut [f64; MOST], n: usize, 
         round += 1;
     }
     Err(why::BLOCKED)
+}
+
+/// A hair later than a guess of an arrival, by half of what an answer may be later, all joints more surely land.
+const HAIR: f64 = 1.000000000001819;
+
+/// The first joint without a motion in this time, those that arrive last asked first, or n.
+fn stops(joint: &[Known; MOST], own: &[f64; MOST], n: usize, time: f64, out: &mut [Move]) -> usize {
+    for early in [false, true] {
+        for i in 0..n {
+            if (own[i] < time) == early {
+                match some(&joint[i].s, time) {
+                    Some(q) => out[i] = q,
+                    None => return i,
+                }
+            }
+        }
+    }
+    n
+}
+
+/// The least of the guesses, from the largest down, at which all joints have a motion, or else the next time after the largest. 0 if that is
+/// not found. `time`: the answer that is known, or 0.
+fn guessed(joint: &[Known; MOST], own: &[f64; MOST], n: usize, time: f64, out: &mut [Move]) -> f64 {
+    let mut best = time;
+    let mut other = [NO_MOVE; MOST];
+    let mut below = if time > 0.0 { time * 0.99999999999 } else { f64::INFINITY };
+    for _ in 0..n {
+        let mut top = 0.0;
+        for k in 0..n {
+            if (own[k] < below) & (own[k] > top) {
+                top = own[k];
+            }
+        }
+        if top == 0.0 {
+            return best;
+        }
+        below = top * 0.99999999999;
+        let mut late = top * HAIR;
+        let mut who = stops(joint, own, n, late, &mut other);
+        let mut round = 0;
+        while (best == 0.0) & (who < n) & (round < 4) {
+            late = after(&joint[who], late) * HAIR;
+            if late == 0.0 {
+                return best;
+            }
+            who = stops(joint, own, n, late, &mut other);
+            round += 1;
+        }
+        if who < n {
+            return best;
+        }
+        best = late;
+        for i in 0..n {
+            out[i] = other[i];
+        }
+    }
+    best
 }
 
 /// The quick way, and where that cannot tell or goes past a shorter motion that ends near the targets, the search.
@@ -136,13 +202,20 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
     read(joints, &mut joint, &mut own, near)?;
     match quickly(&mut joint, &mut own, n, out, near) {
         Ok((time, hard)) => {
-            if unbeaten(&joint, n, hard, time) {
-                return Ok(time);
+            let less = guessed(&joint, &own, n, time, out);
+            if (less == time || landed(&joint, n, less, out)) && sure(&joint, &own, n, hard, less) {
+                *near = *near | (less < time);
+                return Ok(less);
             }
         }
         Err(code) => {
             if code == why::LONG {
                 return Err(code);
+            }
+            *near = true;
+            let time = guessed(&joint, &own, n, 0.0, out);
+            if (time > 0.0) && landed(&joint, n, time, out) && sure(&joint, &own, n, 0, time) {
+                return Ok(time);
             }
         }
     }
@@ -150,8 +223,8 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
     read(joints, &mut joint, &mut own, near)?;
     *near = true;
     let waits = [waiting::NONE; MOST];
-    let (time, _) = waiting::group(joints, &waits[..n], &SOON, 0.0, 7000.0, out)?;
-    if landed(&joint, n, time, out) && unbeaten(&joint, n, 0, time) { Ok(time) } else { Err(why::CHECK) }
+    let (time, _) = waiting::sought(joints, &waits[..n], &SOON, 0.0, 7000.0, out)?;
+    if landed(&joint, n, time, out) && (sure(&joint, &own, n, 0, time) || unbeaten(&joint, n, 0, time)) { Ok(time) } else { Err(why::CHECK) }
 }
 
 /// Whether these motions take the joints to their targets in the time.
