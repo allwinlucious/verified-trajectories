@@ -89,7 +89,7 @@ The exact optimum is 89/60 s. There is also a C API: the same example in [C++](e
 ## Status
 
 Work in progress. One joint works from any state, to a position, a velocity or a stop. Several joints, at rest or
-already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it; limits that differ by direction are refused today. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
+already moving, arrive together. A joint that starts outside its limits first gets back within them, and joints on a line do so along it; limits may differ by direction, but in a group not yet for velocity control or on a line. There are no waypoints and no position limits. [docs/trust.md](docs/trust.md) lists what is proved today, and
 open work is in the [issues](https://github.com/allwinlucious/verified-trajectories/issues).
 
 ## Performance
