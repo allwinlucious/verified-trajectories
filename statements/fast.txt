@@ -92,11 +92,11 @@ pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_raised_group(joints: &[Joint], out: &mut [Move], tries: &mut u32)
   -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_paced_group(joints: &[Joint], out: &mut [Move], least: f64, cycle:
-  f64, cycles: &mut f64) -> u32
+  f64, cycles: &mut f64, tries: &mut u32) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_paced_plain_group(joints: &[Joint], out: &mut [Ramps], least: f64,
-  cycle: f64, cycles: &mut f64) -> u32
+  cycle: f64, cycles: &mut f64, tries: &mut u32) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &mut [Ramps
-  ], least: f64, cycle: f64, cycles: &mut f64) -> u32
+  ], least: f64, cycle: f64, cycles: &mut f64, tries: &mut u32) -> u32
 #[unsafe(no_mangle)] pub extern "C" fn fast_unbeaten(input: &Request, time: f64) -> u32
 
 == rattle/fast/src/group.rt
@@ -159,7 +159,7 @@ pub fn judge_joint(joint: &Joint, own: &Move, q: &Move) -> u32
 use pairs::exact::Pair;
 use crate::group::{ EMPTY, Known, certify, join, judge_joint, known, own_time };
 use crate::group_check::{ Move, NO_ROW, fair };
-use crate::search::{ Pace, SOON };
+use crate::search::{ Pace, SOON, sooner, surely };
 use crate::waiting;
 use crate::plain::{ Joint, MOST, next_to };
 use crate::raise::saves;
@@ -168,7 +168,8 @@ use crate::why;
 pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Move], cycles: &mut f64
   ) -> u32
   where l >= 1, logic l
-pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64) -> u32
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64, tries: &mut u32)
+  -> u32
   where l >= 1, logic l
 pub fn plan_group<level l>(joints: &[Joint], out: &mut [Move]) -> u32
   where l >= 1, logic l
@@ -452,7 +453,9 @@ use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
-use crate::search::{ Comes, Pace, search };
+use crate::raise::{ raised, saves };
+use crate::raise_all::under_way;
+use crate::search::{ Comes, Pace, search, sooner };
 use crate::waiting::timed;
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub enum Either { Jerk(Move), Plain(Turn), }
@@ -473,9 +476,9 @@ impl Comes for Near {
   fn next(&self, time: f64, list: &Lists) ->(f64, bool)
 }
 #[inline(never)] pub fn plan(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut
-  f64) -> u32
-#[inline(never)] pub fn plan_many(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], out: &mut [
-  Either], cycles: &mut f64) -> u32
+  f64, tries: &mut u32) -> u32
+#[inline(never)] pub fn plan_many(joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], other: &mut
+  [Either], out: &mut [Either], cycles: &mut f64, tries: &mut u32,) -> u32
 pub fn jerky(x: &Either) -> Move
 pub fn turning(x: &Either) -> Turn
 
@@ -822,13 +825,14 @@ use crate::plain_check::{ Plain, accept };
 use crate::plain_joint::{ Turn, blocked, certify, speed, strays };
 use crate::raise::saves;
 use crate::raise_all::{ under_way, widen };
-use crate::search::{ Pace, SOON };
+use crate::search::{ Pace, SOON, sooner, surely };
 use crate::waiting;
 use crate::why;
 pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Turn], cycles: &mut f64
   ) -> u32
   where l >= 1, logic l
-pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64) -> u32
+pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Turn], cycles: &mut f64, tries: &mut u32)
+  -> u32
   where l >= 1, logic l
 pub fn plan_group<level l>(joints: &[Joint], out: &mut [Turn]) -> u32
   where l >= 1, logic l
@@ -985,9 +989,12 @@ pub const SOON: Pace =
   Pace { least: 0.0, cycle: 0.0 };
 impl Pace {
   pub fn fair(&self) -> bool
+  pub fn from(&self, time: f64) ->(f64, f64)
 }
-#[inline(never)] pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, lists
-  : &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)>
+#[inline(always)] pub fn surely(first: f64) -> f64
+#[inline(always)] pub fn sooner(slow: f64) -> f64
+#[inline(never)] pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, until
+  : f64, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)>
 
 == rattle/fast/src/short.rt
 #![dialect(Rust)]
@@ -1056,10 +1063,10 @@ use crate::why;
 pub const NONE: Pair =
   Pair { high: 0.0, low: 0.0 };
 pub fn timed(waits: &[Pair], n: usize) -> bool
-#[inline(never)] pub fn group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, out: &mut [Move]) ->
-  Result<(f64, f64), u32>
-#[inline(never)] pub fn plain_group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, out: &mut [Turn
-  ]) -> Result<(f64, f64), u32>
+#[inline(never)] pub fn group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64, out: &mut
+  [Move]) -> Result<(f64, f64), u32>
+#[inline(never)] pub fn plain_group(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64, out
+  : &mut [Turn]) -> Result<(f64, f64), u32>
 
 == rattle/fast/src/why.rt
 #![dialect(Rust)]
