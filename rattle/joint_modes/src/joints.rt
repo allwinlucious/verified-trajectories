@@ -526,6 +526,24 @@ fn waiting(joints: &[Joint], waits: &[Pair]) -> Vec<Pair>
     out
 }
 
+// The motions of the group.
+#[total]
+fn group_found<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<(u64, Vec<Motion>), Fault>
+    where l >= 1, logic l
+    requires { length waits.now ≡ length (specs.members joints.now) }
+    ensures { specs.Group-found joints.now waits.now pace result }
+{
+    if free(pace) && at_once(waits) {
+        if all_fit(joints, true) {
+            return from_rest(joints, true);
+        }
+        if all_fit(joints, false) {
+            return from_rest(joints, false);
+        }
+    }
+    moving(joints, waits, pace)
+}
+
 /// The motions, without a look at what the joints do after their own ends. The motion of each joint begins after its time in `waits`.
 #[total]
 pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
@@ -543,15 +561,7 @@ pub fn motions<level l>(joints: &[Joint], waits: &[Pair], pace: Pace) -> Result<
             Err(fault) => Err(fault),
         };
     }
-    let resting = free(pace) && at_once(&waits);
-    let found = if resting && all_fit(joints, true) {
-        from_rest(joints, true)
-    } else if resting && all_fit(joints, false) {
-        from_rest(joints, false)
-    } else {
-        moving(joints, &waits, pace)
-    };
-    match found {
+    match group_found(joints, &waits, pace) {
         Ok((cycles, moved)) => match deal(joints, &moved) {
             Some(motions) => Ok(Plan { cycles, motions }),
             // The first joint that has none is named.
