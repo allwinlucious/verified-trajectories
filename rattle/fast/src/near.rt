@@ -908,35 +908,79 @@ struct Look {
     haze: f64,
 }
 
+/// The peak and its hold gain `gain`. `first` and `last` are the times of the first and of the last ramp, and `rest` what follows the first.
+#[derive(Copy, Clone, Drop)]
+struct Arc {
+    gain: f64,
+    first: f64,
+    rest: f64,
+    last: f64,
+}
+
+#[inline(always)]
+fn arc(o: &Bow, t: f64) -> Arc
+    requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures sizes { specs.Arc-sized result }
+    ensures near { specs.Bow-fair o.now (specs.val t) → specs.Arc-near o.now (specs.val t) result }
+{
+    let all = plus(t, plus(o.b, o.f));
+    let (before, after) = (minus(o.cap, o.b), minus(o.cap, o.f));
+    // The hold, from what the ramps to the limit leave: next to 0 it loses no more than a share of the time.
+    let hold = minus(t, plus(before, after));
+    if hold > 0.0 {
+        return Arc { gain: product(o.cap, minus(all, o.cap)), first: before, rest: plus(hold, after), last: after };
+    }
+    let (half, off) = (product(0.5, all), minus(o.b, o.f));
+    let last = product(0.5, plus(t, off));
+    Arc { gain: product(half, half), first: product(0.5, minus(t, off)), rest: last, last }
+}
+
+/// What the accelerations add to twice the way in the time t, whose square is `square`.
+#[inline(always)]
+fn bend(o: &Bow, t: f64, square: f64, a: &Arc) -> f64
+    requires { specs.Bow-sized o.now × specs.Moment t × specs.Squared t square × specs.Arc-sized a.now }
+    ensures sizes { specs.Upto 260 result }
+    ensures near { specs.Bow-fair o.now (specs.val t) → specs.Arc-near o.now (specs.val t) a.now → specs.Bends o.now (specs.val t) result }
+{
+    let cubes = difference(product(a.first, sum(square, sum(product(t, a.rest), product(a.rest, a.rest)))), product(a.last, product(a.last, a.last)));
+    sum(product(o.b, square), product(0.3333333333333333, cubes))
+}
+
+/// More than the rounding of the speed, from the sizes of its terms, and what products next to 0 lose. No peak is above the limit, so a long
+/// hold gains no more than that for each second.
+#[inline(always)]
+fn hair(o: &Bow, t: f64) -> f64
+    requires { specs.Bow-sized o.now × specs.Moment t }
+    ensures hair { specs.Hair o.now (specs.val t) result }
+{
+    let long = sum(t, sum(size(o.b), size(o.f)));
+    sum(product(3.552713678800501e-15, sum(sum(size(o.u), size(o.w)), product(long, smaller(long, o.cap)))), 1e-190)
+}
+
+/// The same for the place.
+#[inline(always)]
+fn mist(o: &Bow, t: f64, square: f64, run: f64) -> f64
+    requires { specs.Bow-sized o.now × specs.Moment t × specs.Squared t square × specs.Upto 160 run }
+    ensures mist { specs.Mist o.now (specs.val t) run result }
+{
+    let bent = product(square, sum(size(o.b), smaller(product(1.5, t), product(3.0, o.cap))));
+    sum(product(5.329070518200751e-15, sum(sum(size(o.way), size(run)), bent)), 1e-190)
+}
+
 #[inline(always)]
 fn look<level l>(o: &Bow, t: f64) -> Look
     where l >= 1, logic l
     requires { specs.Bow-sized o.now × specs.Moment t }
     ensures looks { (q : _) (down : _) → specs.Sound q → specs.Bowed q down o.now → specs.From-ramp q (specs.val t) → specs.Looks q down (specs.val t) result }
 {
-    let all = sum(t, sum(o.b, o.f));
-    let half = product(0.5, all);
-    let off = minus(o.b, o.f);
-    // The first ramp, what follows it, and the last ramp.
-    let (gain, first, rest, last) = if half > o.cap {
-        let last = minus(o.cap, o.f);
-        (product(o.cap, difference(all, o.cap)), minus(o.cap, o.b), sum(difference(all, product(2.0, o.cap)), last), last)
-    } else {
-        let last = product(0.5, sum(t, off));
-        (product(half, half), product(0.5, difference(t, off)), last, last)
-    };
-    let fast = difference(gain, o.gain);
+    let a = arc(o, t);
     let square = product(t, t);
-    let cubes = difference(product(first, sum(square, sum(product(t, rest), product(rest, rest)))), product(last, product(last, last)));
-    let bend = sum(product(o.b, square), product(0.3333333333333333, cubes));
     let run = product(product(2.0, o.u), t);
-    let past = sum(difference(run, o.way), bend);
-    let pace = sum(product(2.0, sum(o.w, fast)), product(last, last));
-    // The sizes of the terms, and what products next to 0 lose. No peak is above the limit, so a long hold gains no more than that for each second.
-    let long = sum(t, sum(size(o.b), size(o.f)));
-    let hair = sum(product(3.552713678800501e-15, sum(sum(size(o.u), size(o.w)), product(long, smaller(long, o.cap)))), 1e-190);
-    let mist = sum(product(5.329070518200751e-15, sum(sum(size(o.way), size(run)), product(square, sum(size(o.b), smaller(product(1.5, t), product(3.0, o.cap)))))), 1e-190);
-    Look { fast, past, pace, hair, mist, haze: product(4.0, hair) }
+    let fast = difference(a.gain, o.gain);
+    let past = sum(difference(run, o.way), bend(o, t, square, &a));
+    let pace = sum(product(2.0, sum(o.w, fast)), product(a.last, a.last));
+    let hair = hair(o, t);
+    Look { fast, past, pace, hair, mist: mist(o, t, square, run), haze: product(4.0, hair) }
 }
 
 /// Whether the target is surely faster than this motion by more than `may`.
