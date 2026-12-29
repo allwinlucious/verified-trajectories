@@ -1,0 +1,236 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Dealing ⦃this_target : ThisTarget⦄ where
+
+-- The motions of all joints from those of the group and those beside it, and the waits of the group.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.fast.specs.Paced use unwaited
+from Rattle.joint_modes.crate.needs use
+    joints-deal-in_bounds-moved-goal, joints-deal-loop-i-preserved-goal, joints-deal-overflow_add-m-goal, joints-deal-returns-goal, joints-dealt-in_bounds-moved-goal, joints-dealt-loop-i-preserved-goal, joints-dealt-overflow_add-m-goal, joints-dealt-returns-goal, joints-no_waits-loop-i-preserved-goal, joints-waiting-loop-i-preserved-goal, joints-waiting-returns-goal
+from Rattle.joint_modes.specs use Alone, Alone-as, Beside, Besides, dealt, endless, grouped, members, waiting
+from Rattle.joint_modes.specs.Lemmas.Lists use dealt-in, dealt-out, drop-at, drop-end, members-in, members-out, some-at, some-inside
+from Rattle.joint_modes.types use joints-Joint, motion-Motion, Own
+from Rattle.motion.types use sample-Trajectory
+from Rattle.pairs.specs use Pair
+from RattleGenerated.Prelude use Bool, List, Ok, Some, [], drop, false, length, true, ℕ, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- deal
+
+-- One joint of the group more is done, or one beside it.
+in-group : (js : List joints-Joint) (i : ℕ) (j : joints-Joint) → get_elem? js i ≡ Some j → grouped j ≡ true
+    → length (members (drop i js)) ≡ suc (length (members (drop (suc i) js)))
+in-group js i j at is = ap (λ xs. length (members xs)) (drop-at js i j at) ∙ ap length (members-in j (drop (suc i) js) is)
+
+pub joints-deal-in_bounds-moved {𝓁} : joints-deal-in_bounds-moved-goal {𝓁}
+joints-deal-in_bounds-moved k =
+    let is : grouped k.element-joints.value ≡ true = sym k.grouped-member.ensures.value ∙ k.if-member.is in
+    let count = in-group k.args.joints.now k.loop-i.i k.element-joints.value k.element-joints.is is in
+    omega only (count, k.loop-i.invariant.2)
+
+pub joints-deal-overflow_add-m {𝓁} : joints-deal-overflow_add-m-goal {𝓁}
+joints-deal-overflow_add-m k =
+    let inside = some-inside k.args.moved.now k.loop-i.m k.element-moved.value k.element-moved.is in
+    omega only (inside, k.ranges.moved-length)
+
+pub joints-deal-returns {𝓁} : joints-deal-returns-goal {𝓁}
+joints-deal-returns k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let end : drop i js ≡ [] = drop-end _ i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    let (all, beside, is) = k.loop-i.invariant.3 [] (subst (λ xs. Besides xs []) (sym end) (record { lower = tt })) in
+    (all, beside, sym (append-nil k.loop-i.out) ∙ ap (λ xs. k.loop-i.out ++ dealt xs [] (drop k.loop-i.m k.args.moved.now)) (sym end) ∙ is)
+
+pub joints-deal-loop-i-preserved {𝓁} : joints-deal-loop-i-preserved-goal {𝓁}
+joints-deal-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let m = k.loop-i.m in
+    let js = k.args.joints.now in
+    let moved = k.args.moved.now in
+    let inv = k.loop-i.invariant in
+    let j = k.element-joints.value in
+    let js-is = drop-at js i j k.element-joints.is in
+    let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let Done : ℕ → ℕ → List motion-Motion → Type 1 = λ n u out.
+        (n ≤ length js) × (u ≤ length moved) × (length moved - u ≡ length (members (drop n js)))
+        × ((own : List motion-Motion) → Besides (drop n js) own
+           → (all : List motion-Motion) × Besides js all × (out ++ dealt (drop n js) own (drop u moved) ≡ dealt js all moved)) in
+    -- The answer x of this joint before those of the rest.
+    let with : (g : Bool) (x : motion-Motion) (own : List motion-Motion) → cond {2} g (endless j.input ≡ true → (tr : sample-Trajectory) × Alone j (Ok tr)) (Alone-as j x)
+              → grouped j ≡ g → Besides (drop (suc i) js) own → Besides (drop i js) (x ∷ own) =
+          λ g x own one g-is rest. subst (λ xs. Besides xs (x ∷ own)) (sym js-is)
+            (subst (λ b. cond {2} b (endless j.input ≡ true → (tr : sample-Trajectory) × Alone j (Ok tr)) (Alone-as j x)) (sym g-is) one, rest) in
+    subst (λ n. Done n k.if-member.m k.if-member.out) (sym next)
+      (elim k.if-member.branch [
+        | inl w ↦
+          let is : grouped j ≡ true = sym k.grouped-member.ensures.value ∙ w.if-member.is in
+          let x = w.element-moved.value in
+          let moved-is = drop-at moved m x w.element-moved.is in
+          let count = in-group js i j k.element-joints.is is in
+          let kept : k.after-if-not-member.out ≡ k.loop-i.out = elim k.after-if-not-member.branch [
+              | inl y ↦ elim y.if-not-member-in-Ok.branch [
+                  | inl z ↦ absurd (grind_qf only (z.if-not-member-in-Ok.is, w.if-member.is))
+                  | inr z ↦ y.out-is ∙ z.out-is
+                ]
+              | inr y ↦ y.out-is
+            ] in
+          let own-if : endless j.input ≡ true → (tr : sample-Trajectory) × Alone j (Ok tr) = λ e. elim k.after-if-not-member.branch [
+              | inl y ↦ (y.in-Ok.field-0, subst (Alone j) y.in-Ok.is y.alone.ensures.value)
+              | inr y ↦ absurd (grind_qf only (y.endless.ensures.value, y.if-endless.is, e))
+            ] in
+          let m-next : k.if-member.m ≡ suc m = w.m-is ∙ grind_qf only (w.m.is) in
+          subst (λ u. Done (suc i) u k.if-member.out) (sym m-next)
+            (inside, omega only (count, inv.2), omega only (count, inv.2),
+             λ own rest.
+               let (all, beside, same) = inv.3 (x ∷ own) (with true x own own-if is rest) in
+               (all, beside,
+                ap (λ out. out ++ dealt (drop (suc i) js) own (drop (suc m) moved)) (w.out-is ∙ w.push-then-member.ensures.value ∙ ap (λ o. o ++ [ x ]) kept)
+                ∙ append_assoc k.loop-i.out [ x ] _
+                ∙ ap (λ xs. k.loop-i.out ++ xs)
+                    (sym (ap (λ xs. dealt xs (x ∷ own) (drop m moved)) js-is
+                          ∙ ap (λ xs. dealt (j ∷ drop (suc i) js) (x ∷ own) xs) moved-is
+                          ∙ dealt-in j _ x x _ _ is))
+                ∙ same))
+        | inr w ↦
+          let is : grouped j ≡ false = sym k.grouped-member.ensures.value ∙ w.if-member.is in
+          let one : (tr : sample-Trajectory) × Alone j (Ok tr) × (k.after-if-not-member.out ≡ k.loop-i.out ++ [ Own tr ]) = elim k.after-if-not-member.branch [
+              | inl y ↦ elim y.if-not-member-in-Ok.branch [
+                  | inl z ↦ (y.in-Ok.field-0, subst (Alone j) y.in-Ok.is y.alone.ensures.value, y.out-is ∙ z.out-is ∙ z.push.ensures.value)
+                  | inr z ↦ absurd (grind_qf only (z.if-not-member-in-Ok.is, w.if-member.is))
+                ]
+              | inr y ↦ absurd (grind_qf only (y.if-not-member.is, w.if-member.is))
+            ] in
+          let x = Own one.0 in
+          subst (λ u. Done (suc i) u k.if-member.out) (sym w.m-is)
+            (inside, inv.1, inv.2 ∙ ap (λ xs. length (members xs)) js-is ∙ ap length (members-out j (drop (suc i) js) is),
+             λ own rest.
+               let (all, beside, same) = inv.3 (x ∷ own) (with false x own one.1 is rest) in
+               (all, beside,
+                ap (λ out. out ++ dealt (drop (suc i) js) own (drop m moved)) (w.out-is ∙ one.2)
+                ∙ append_assoc k.loop-i.out [ x ] _
+                ∙ ap (λ xs. k.loop-i.out ++ xs)
+                    (sym (ap (λ xs. dealt xs (x ∷ own) (drop m moved)) js-is ∙ dealt-out j _ x _ _ is))
+                ∙ same))
+      ])
+
+-- ---- dealt
+
+pub joints-dealt-in_bounds-moved {𝓁} : joints-dealt-in_bounds-moved-goal {𝓁}
+joints-dealt-in_bounds-moved k =
+    let is : grouped k.element-joints.value ≡ true = sym k.grouped.ensures.value ∙ k.if-grouped.is in
+    let count = in-group k.args.joints.now k.loop-i.i k.element-joints.value k.element-joints.is is in
+    omega only (count, k.loop-i.invariant.2)
+
+pub joints-dealt-overflow_add-m {𝓁} : joints-dealt-overflow_add-m-goal {𝓁}
+joints-dealt-overflow_add-m k =
+    let inside = some-inside k.args.moved.now k.loop-i.m k.element-moved.value k.element-moved.is in
+    omega only (inside, k.ranges.moved-length)
+
+pub joints-dealt-returns {𝓁} : joints-dealt-returns-goal {𝓁}
+joints-dealt-returns k =
+    let i = k.loop-i.i in
+    let end : drop i k.args.joints.now ≡ [] = drop-end _ i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    sym (append-nil k.loop-i.out)
+    ∙ ap (λ js. k.loop-i.out ++ dealt js (drop i k.args.own.now) (drop k.loop-i.m k.args.moved.now)) (sym end) ∙ k.loop-i.invariant.3
+
+pub joints-dealt-loop-i-preserved {𝓁} : joints-dealt-loop-i-preserved-goal {𝓁}
+joints-dealt-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let m = k.loop-i.m in
+    let js = k.args.joints.now in
+    let own = k.args.own.now in
+    let moved = k.args.moved.now in
+    let inv = k.loop-i.invariant in
+    let j = k.element-joints.value in
+    let js-is = drop-at js i j k.element-joints.is in
+    let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let place = some-at own i (omega only (inside, k.requires.0)) in
+    let Done = λ (n u : ℕ) (out : List _).
+        (n ≤ length js) × (u ≤ length moved) × (length moved - u ≡ length (members (drop n js)))
+        × (out ++ dealt (drop n js) (drop n own) (drop u moved) ≡ dealt js own moved) in
+    subst (λ n. Done n k.if-grouped.m k.if-grouped.out) (sym next)
+      (elim k.if-grouped.branch [
+        | inl w ↦
+          let is : grouped j ≡ true = grind_qf only (w.if-grouped.is, k.grouped.ensures.value) in
+          let tr = w.element-moved.value in
+          let moved-is = drop-at moved m tr w.element-moved.is in
+          let count = in-group js i j k.element-joints.is is in
+          let m-next : k.if-grouped.m ≡ suc m = w.m-is ∙ grind_qf only (w.m.is) in
+          subst (λ u. Done (suc i) u k.if-grouped.out) (sym m-next)
+            (inside, omega only (count, inv.2), omega only (count, inv.2),
+             ap (λ out. out ++ dealt (drop (suc i) js) (drop (suc i) own) (drop (suc m) moved)) (w.out-is ∙ w.push.ensures.value)
+             ∙ append_assoc k.loop-i.out [ tr ] _
+             ∙ ap (λ xs. k.loop-i.out ++ xs)
+                 (sym (ap (λ xs. dealt xs (drop i own) (drop m moved)) js-is
+                       ∙ ap (λ xs. dealt (j ∷ drop (suc i) js) xs (drop m moved)) (drop-at own i place.0 place.1)
+                       ∙ ap (λ xs. dealt (j ∷ drop (suc i) js) (place.0 ∷ drop (suc i) own) xs) moved-is
+                       ∙ dealt-in j _ (place.0) tr _ _ is))
+             ∙ inv.3)
+        | inr w ↦
+          let is : grouped j ≡ false = grind_qf only (w.if-grouped.is, k.grouped.ensures.value) in
+          let tr = w.element-own.value in
+          subst (λ u. Done (suc i) u k.if-grouped.out) (sym w.m-is)
+            (inside, inv.1, inv.2 ∙ ap (λ xs. length (members xs)) js-is ∙ ap length (members-out j (drop (suc i) js) is),
+             ap (λ out. out ++ dealt (drop (suc i) js) (drop (suc i) own) (drop m moved)) (w.out-is ∙ w.push-else-grouped.ensures.value)
+             ∙ append_assoc k.loop-i.out [ tr ] _
+             ∙ ap (λ xs. k.loop-i.out ++ xs)
+                 (sym (ap (λ xs. dealt xs (drop i own) (drop m moved)) js-is
+                       ∙ ap (λ xs. dealt (j ∷ drop (suc i) js) xs (drop m moved)) (drop-at own i tr w.element-own.is)
+                       ∙ dealt-out j _ tr _ _ is))
+             ∙ inv.3)
+      ])
+
+-- ---- The waits
+
+pub joints-waiting-returns {𝓁} : joints-waiting-returns-goal {𝓁}
+joints-waiting-returns k =
+    let i = k.loop-i.i in
+    let end : drop i k.args.joints.now ≡ [] = drop-end _ i (omega only (k.loop-i-test.is, k.len-2.ensures.value)) in
+    sym (append-nil k.loop-i.out) ∙ ap (λ js. k.loop-i.out ++ waiting js (drop i k.args.waits.now)) (sym end) ∙ k.loop-i.invariant.1
+
+pub joints-waiting-loop-i-preserved {𝓁} : joints-waiting-loop-i-preserved-goal {𝓁}
+joints-waiting-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let js = k.args.joints.now in
+    let ws = k.args.waits.now in
+    let j = k.element-joints.value in
+    let inside : suc i ≤ length js = omega only (k.loop-i-test.is, k.len-2.ensures.value) in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    let place = some-at ws i (omega only (inside, k.requires)) in
+    let split : (w : Pair) → get_elem? ws i ≡ Some w → waiting (drop i js) (drop i ws) ≡ waiting (j ∷ drop (suc i) js) (w ∷ drop (suc i) ws) =
+          λ w at. ap (λ xs. waiting xs (drop i ws)) (drop-at js i j k.element-joints.is) ∙ ap (waiting (j ∷ drop (suc i) js)) (drop-at ws i w at) in
+    subst (λ n. (n ≤ length js) × (k.if-grouped.out ++ waiting (drop n js) (drop n ws) ≡ waiting js ws)) (sym next)
+      (inside, elim k.if-grouped.branch [
+        | inl w ↦
+          let x = w.element-waits.value in
+          let is : grouped j ≡ true = sym k.grouped.ensures.value ∙ w.if-grouped.is in
+          ap (λ out. out ++ waiting (drop (suc i) js) (drop (suc i) ws)) (w.out-is ∙ w.push.ensures.value)
+          ∙ append_assoc k.loop-i.out [ x ] _
+          ∙ ap (λ xs. k.loop-i.out ++ xs)
+              (sym (split x w.element-waits.is ∙ ap (λ b. cond b (x ∷ waiting (drop (suc i) js) (drop (suc i) ws)) (waiting (drop (suc i) js) (drop (suc i) ws))) is))
+          ∙ k.loop-i.invariant.1
+        | inr w ↦
+          let is : grouped j ≡ false = sym k.grouped.ensures.value ∙ w.if-grouped.is in
+          ap (λ out. out ++ waiting (drop (suc i) js) (drop (suc i) ws)) w.out-is
+          ∙ ap (λ xs. k.loop-i.out ++ xs)
+              (sym (split place.0 place.1 ∙ ap (λ b. cond b (place.0 ∷ waiting (drop (suc i) js) (drop (suc i) ws)) (waiting (drop (suc i) js) (drop (suc i) ws))) is))
+          ∙ k.loop-i.invariant.1
+      ])
+
+one-more : (n : ℕ) → unwaited n ++ [ (from_bits 0, from_bits 0) ] ≡ unwaited (suc n)
+unfolding native.List.replicate
+one-more zero = refl
+one-more (suc n) = ap (λ xs. (from_bits 0, from_bits 0) ∷ xs) (one-more n)
+
+pub joints-no_waits-loop-i-preserved {𝓁} : joints-no_waits-loop-i-preserved-goal {𝓁}
+joints-no_waits-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let next : k.i.result ≡ suc i = grind_qf only (k.i.is) in
+    subst (λ n. (n ≤ k.args.n) × (k.borrow-push.new ≡ unwaited n)) (sym next)
+      (omega only (k.loop-i-test.is), k.push.ensures.value ∙ ap (λ xs. xs ++ [ (from_bits 0, from_bits 0) ]) k.loop-i.invariant.1 ∙ one-more i)
