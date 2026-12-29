@@ -1,18 +1,19 @@
 #![dialect(Rattle)]
 
-// Infinite and zero limits. rattle/unlimited says what such a request asks for and has its answer proved the fastest under
-// the real limits; here its answers become trajectories of the rows that `sample` and all other functions read already.
-// See "a missing limit is no limit" and "a zero limit holds still" in spec/motion.md.
+// Infinite and zero limits, and the motions that no planner is asked for: see "a missing limit is no limit" and "a zero limit holds still" in
+// spec/motion.md.
 
-use ramps::input::{finite, limit, limit_counted, within};
-use ramps::nat::{at_most, decode};
-use unlimited::plan::{Answer, Error as Refusal, leap, position, trapezoid, velocity_counted};
+use ramps::input::{limit, within};
+use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
 
 use crate::input::{Control, Error, Input};
-use crate::plan::{INFINITY, near, relaxed, settled, zero};
-use crate::sample::Trajectory;
+use crate::plan::{INFINITY, near, relaxed, settled};
+use crate::reason::check;
+use crate::sample::{Trajectory, rounded};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs.Sides use sided as sided_as };
+ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
 
@@ -32,12 +33,10 @@ fn nought(l: u64) -> bool
 }
 
 #[total]
-pub(crate) fn usual(l: u64, work: &mut u64) -> bool
+pub(crate) fn usual(l: u64) -> bool
     ensures { result ≡ specs.usual l }
-    ensures steps { work.new ≤ work.old + 95 }
-    ensures grows { work.old ≤ work.new }
 {
-    limit_counted(l, work)
+    limit(l)
 }
 
 /// Whether a limit is one that `plan` serves: infinite, zero, or in [1e-6, 1e9).
@@ -45,18 +44,7 @@ pub(crate) fn usual(l: u64, work: &mut u64) -> bool
 pub fn served(l: u64) -> bool
     ensures { result ≡ specs.served l }
 {
-    let mut work = 0;
-    served_counted(l, &mut work)
-}
-
-/// The same, and adds the steps of its exact numbers to `work`.
-#[total]
-pub(crate) fn served_counted(l: u64, work: &mut u64) -> bool
-    ensures { result ≡ specs.served l }
-    ensures steps { work.new ≤ work.old + 95 }
-    ensures grows { work.old ≤ work.new }
-{
-    special(l) || usual(l, work)
+    special(l) || usual(l)
 }
 
 /// Whether a limit that is read is infinite or zero, and all of them are served. Usual limits cost a few comparisons of words here.
@@ -64,23 +52,12 @@ pub(crate) fn served_counted(l: u64, work: &mut u64) -> bool
 pub fn extended(input: &Input) -> bool
     ensures { result ≡ specs.extended input.now }
 {
-    let mut work = 0;
-    extended_counted(input, &mut work)
-}
-
-/// The same, and adds the steps of its exact numbers to `work`: with a usual acceleration and jerk limit there are none in velocity control.
-#[total]
-pub(crate) fn extended_counted(input: &Input, work: &mut u64) -> bool
-    ensures { result ≡ specs.extended input.now }
-    ensures steps { input.now.control ≡ types.Velocity → work.new ≤ work.old + 190 }
-    ensures grows { work.old ≤ work.new }
-{
     let v = input.limits.v_max.to_bits();
     let a = input.limits.a_max.to_bits();
     let j = input.limits.j_max.to_bits();
     match input.control {
-        Control::Position => (special(v) || (special(a) || nought(j))) && (served_counted(v, work) && (served_counted(a, work) && served_counted(j, work))),
-        Control::Velocity => (special(a) || nought(j)) && (served_counted(a, work) && served_counted(j, work)),
+        Control::Position => (special(v) || (special(a) || nought(j))) && (served(v) && (served(a) && served(j))),
+        Control::Velocity => (special(a) || nought(j)) && (served(a) && served(j)),
     }
 }
 
@@ -96,14 +73,6 @@ pub fn frozen(input: &Input) -> bool
         Control::Position => nought(v) || (nought(a) || nought(j)),
         Control::Velocity => nought(a) || nought(j),
     }
-}
-
-// The limit l, raised to |x| when the state x is past it by at most 10⁻¹² of it.
-#[total]
-fn loosened(x: u64, l: u64) -> u64
-    ensures { specs.Loosened x l result }
-{
-    if l == INFINITY { INFINITY } else { relaxed(x, l) }
 }
 
 /// The speed limit that applies.
@@ -130,225 +99,181 @@ pub(crate) fn kept(x: u64, y: u64, l: u64) -> bool
     l == INFINITY || (within(x, l) && near(y, l))
 }
 
+// The time |g| / |r| in seconds, rounded toward 0, as a word, or None if it is more than 7000 s.
 #[total]
-fn fitting(input: &Input) -> bool
-    ensures { result ≡ true → specs.Fitting input.now }
-    ensures back { result ≡ false → ¬ (specs.Fitting input.now) }
+fn passing(g: &D, r: &D) -> Option<u64>
+    requires { (g.now.1 ≤ 3000) × (r.now.1 ≤ 3000) }
+    requires some { ¬ (r.now.0 ≡ Q0) }
+    ensures { specs.Passing g.now.0 r.now.0 result }
 {
-    if frozen(input) {
-        return true;
+    let none = constant(0, 0);
+    let g = if at_most(&none, g) { plus(g, &none) } else { sub(&none, g) };
+    let r = if at_most(&none, r) { plus(r, &none) } else { sub(&none, r) };
+    if !at_most(&g, &times(&constant(7000, 0), &r)) {
+        return None;
     }
+    rounded(&g, &r).0
+}
+
+#[total]
+fn same(x: &D, y: &D) -> bool
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result ≡ true → x.now.0 ≡ y.now.0 }
+    ensures back { result ≡ false → ¬ (x.now.0 ≡ y.now.0) }
+{
+    at_most(x, y) && at_most(y, x)
+}
+
+#[total]
+fn positive(x: &D) -> bool
+    requires { x.now.1 ≤ 100000 }
+    ensures { result ≡ true → Q0 ≺ x.now.0 }
+    ensures back { result ≡ false → x.now.0 ≼ Q0 }
+{
+    !at_most(x, &constant(0, 0))
+}
+
+// The motion that keeps the acceleration and, but for that, the speed `v` for the time `t`, a word: up to then nothing else changes.
+#[total]
+fn steady(input: &Input, v: u64, t: u64) -> Trajectory
+    ensures { result ≡ specs.steady-on input.now v t }
+{
     let jerked = input.limits.j_max.to_bits() != INFINITY;
-    let speeds = kept(input.target.v.to_bits(), input.current.v.to_bits(), input.limits.v_max.to_bits());
-    let rates = kept(input.target.a.to_bits(), input.current.a.to_bits(), input.limits.a_max.to_bits());
-    match input.control {
-        Control::Position => speeds && (!jerked || rates),
-        Control::Velocity => !jerked || rates,
+    let a0 = if jerked { input.current.a.to_bits() } else { 0 };
+    let (row, pf) = match input.control {
+        Control::Position => (if jerked { 4 } else { 2 }, input.target.p.to_bits()),
+        Control::Velocity => (if jerked { 1 } else { 0 }, 0),
+    };
+    Trajectory {
+        row, flip: 0, p0: input.current.p.to_bits(), v0: v, a0, pf, vf: input.target.v.to_bits(), af: input.target.a.to_bits(), j: ONE, lim: 0,
+        w0: 0, w1: t, w2: 0, w3: 0, w4: 0,
     }
 }
 
+// Whether the state x is within the limit l, which may be missing, without any room.
 #[total]
-fn told(e: Refusal) -> Error
-    ensures { result ≡ specs.told e }
+fn inside(x: u64, l: u64) -> bool
+    ensures { result ≡ true → specs.Unless-infinite l (specs.Within x l) }
+    ensures back { result ≡ false → ¬ (specs.Unless-infinite l (specs.Within x l)) }
 {
-    match e {
-        Refusal::InvalidInput => Error::InvalidInput,
-        Refusal::LimitRange => Error::LimitRange,
-        Refusal::NoMotion => Error::NoMotion,
-        Refusal::Unbounded => Error::Unbounded,
-        Refusal::TrajectoryDuration => Error::TrajectoryDuration,
-        Refusal::WithoutJerk => Error::InvalidInput,
-    }
+    l == INFINITY || within(x, l)
 }
 
-// Neither the acceleration nor the jerk has a limit.
+// With a zero limit. The acceleration never changes, and there is at most one motion: the state that goes on as it is reaches the target.
 #[total]
-fn leaping<level l>(input: &Input, speed: u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.target.p) × specs.Finite (to_bits input.now.target.v) }
-    ensures { specs.Leapt input.now speed result }
+fn held(input: &Input) -> Result<Trajectory, Error>
+    requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.current.v) × specs.Finite (to_bits input.now.target.v) }
+    ensures { specs.Held input.now result }
 {
-    if speed == INFINITY {
-        return Err(Error::Unbounded);
+    let placed = match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    };
+    let none = constant(0, 0);
+    let (v0, vf) = (input.current.v.to_bits(), input.target.v.to_bits());
+    let jerked = input.limits.j_max.to_bits() != INFINITY;
+    let (a0, af) = if jerked { (input.current.a.to_bits(), input.target.a.to_bits()) } else { (0, 0) };
+    let (v, a) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits());
+    let b = decode(a0);
+    if !same(&b, &decode(af)) || !inside(a0, a) || (placed && !(inside(v0, v) && inside(vf, v))) {
+        return Err(Error::NoMotion);
     }
-    if !limit(speed) {
+    let gain = difference(&decode(vf), &decode(v0));
+    let way = if placed { difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())) } else { constant(0, 0) };
+    let level = same(&gain, &none);
+    if level && same(&way, &none) {
+        return Ok(steady(input, v0, 0));
+    }
+    // What changes, and at which rate.
+    let flat = same(&b, &none);
+    let (g, r, rate) = if flat { (way, decode(v0), v0) } else { (gain, b, a0) };
+    if (placed && nought(v)) || (flat && !level) || !positive(&times(&g, &r)) || (placed && !flat && !joined(input)) {
+        return Err(Error::NoMotion);
+    }
+    if !limit(rate % 9223372036854775808) {
         return Err(Error::LimitRange);
     }
-    let p0 = input.current.p.to_bits();
-    let pf = input.target.p.to_bits();
-    let vf = input.target.v.to_bits();
-    let af = input.target.a.to_bits();
-    match leap(p0, pf, vf, speed) {
-        Some(q) => Ok(Trajectory {
-            row: 2, flip: 0, p0, v0: q.0, a0: 0, pf, vf, af, j: ONE, lim: 0, w0: 0, w1: q.1, w2: 0, w3: 0, w4: 0,
-        }),
+    match passing(&g, &r) {
+        Some(t) => Ok(steady(input, v0, t)),
         None => Err(Error::TrajectoryDuration),
     }
 }
 
-// Position control without a jerk limit.
+// Whether the way and the speeds fit together at one acceleration: 2 a d = vf² - v0².
 #[total]
-fn sliding<level l>(input: &Input) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    ensures { specs.OpenedAt types.Position true input.now result }
+fn joined(input: &Input) -> bool
+    ensures { result ≡ true → specs.Joined input.now }
+    ensures back { result ≡ false → ¬ (specs.Joined input.now) }
 {
-    let p0 = input.current.p.to_bits();
-    let v0 = input.current.v.to_bits();
-    let pf = input.target.p.to_bits();
-    let vf = input.target.v.to_bits();
-    let af = input.target.a.to_bits();
-    let a = input.limits.a_max.to_bits();
-    let speed = speeding(input);
-    match trapezoid(p0, pf, v0, vf, af, speed, a) {
-        Ok(Answer::Still) => Ok(Trajectory {
-            row: 2, flip: 0, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-        }),
-        Ok(Answer::Steady(t)) => Ok(Trajectory {
-            row: 2, flip: 0, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: 0, w0: 0, w1: t, w2: 0, w3: 0, w4: 0,
-        }),
-        Ok(Answer::Moving((q, _))) => {
-            let flip: u32 = if q.3 { 1 } else { 0 };
-            Ok(Trajectory {
-                row: 2, flip, p0, v0, a0: 0, pf, vf, af, j: ONE, lim: a, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0,
-            })
-        }
-        Err(e) => match e {
-            Refusal::Unbounded => leaping(input, speed),
-            Refusal::InvalidInput => Err(Error::InvalidInput),
-            Refusal::LimitRange => Err(Error::LimitRange),
-            Refusal::NoMotion => Err(Error::NoMotion),
-            Refusal::TrajectoryDuration => Err(Error::TrajectoryDuration),
-            Refusal::WithoutJerk => Err(Error::InvalidInput),
-        },
+    let (v, w) = (decode(input.current.v.to_bits()), decode(input.target.v.to_bits()));
+    let d = difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits()));
+    same(&times(&constant(2, 0), &times(&decode(input.current.a.to_bits()), &d)), &sub(&times(&w, &w), &times(&v, &v)))
+}
+
+// With neither an acceleration nor a jerk limit the speed may jump. There is a shortest motion only at a speed limit, or where nothing is to do.
+#[total]
+fn leaping(input: &Input) -> Result<Trajectory, Error>
+    requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.current.v) × specs.Finite (to_bits input.now.target.v) }
+    ensures { specs.Leapt input.now result }
+{
+    let (v0, vf) = (input.current.v.to_bits(), input.target.v.to_bits());
+    let level = same(&decode(v0), &decode(vf));
+    let d = match input.control {
+        Control::Position => difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())),
+        Control::Velocity => return if level { Ok(steady(input, v0, 0)) } else { Err(Error::Unbounded) },
+    };
+    let none = constant(0, 0);
+    let still = same(&d, &none);
+    if still && level {
+        return Ok(steady(input, v0, 0));
+    }
+    let v = speeding(input);
+    if v == INFINITY {
+        return Err(Error::Unbounded);
+    }
+    if !limit(v) {
+        return Err(Error::LimitRange);
+    }
+    if still {
+        return Ok(steady(input, vf, 0));
+    }
+    let top = decode(v);
+    match passing(&d, &top) {
+        Some(t) => Ok(steady(input, if positive(&d) { v } else { v + 9223372036854775808 }, t)),
+        None => Err(Error::TrajectoryDuration),
     }
 }
 
-// Velocity control with a jerk limit.
+/// The answer to an input that no planner is asked for: with a zero limit, or without an acceleration and a jerk limit.
 #[total]
-fn turning<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
+pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires { specs.Finite (specs.p0_of input.now) }
-    requires room { tried.old ≤ 1000 }
-    ensures opened { specs.OpenedAt types.Velocity false input.now result }
-    ensures steps { tried.new ≤ tried.old + 837 }
-    ensures onward { tried.old ≤ tried.new }
-{
-    let p0 = input.current.p.to_bits();
-    let v0 = input.current.v.to_bits();
-    let a0 = input.current.a.to_bits();
-    let vf = input.target.v.to_bits();
-    let af = input.target.a.to_bits();
-    let j = input.limits.j_max.to_bits();
-    let cap = loosened(a0, input.limits.a_max.to_bits());
-    match velocity_counted(v0, a0, vf, af, cap, j, tried) {
-        Ok(Answer::Still) => Ok(Trajectory {
-            row: 1, flip: 0, p0, v0, a0, pf: 0, vf, af, j: ONE, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-        }),
-        Ok(Answer::Steady(t)) => Ok(Trajectory {
-            row: 1, flip: 0, p0, v0, a0, pf: 0, vf, af, j: ONE, lim: 0, w0: 0, w1: t, w2: 0, w3: 0, w4: 0,
-        }),
-        Ok(Answer::Moving((q, _))) => {
-            let flip: u32 = if q.3 { 1 } else { 0 };
-            Ok(Trajectory { row: 1, flip, p0, v0, a0, pf: 0, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 })
-        }
-        Err(e) => Err(told(e)),
-    }
-}
-
-// Position control with a jerk limit.
-#[total]
-fn bending<level l>(input: &Input) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    ensures { specs.OpenedAt types.Position false input.now result }
-{
-    let p0 = input.current.p.to_bits();
-    let v0 = input.current.v.to_bits();
-    let a0 = input.current.a.to_bits();
-    let pf = input.target.p.to_bits();
-    let vf = input.target.v.to_bits();
-    let af = input.target.a.to_bits();
-    let j = input.limits.j_max.to_bits();
-    let speed = speeding(input);
-    let acc = loosened(a0, input.limits.a_max.to_bits());
-    match position(p0, pf, v0, a0, vf, af, speed, acc, j) {
-        Ok(Answer::Still) => Ok(Trajectory {
-            row: 4, flip: 0, p0, v0, a0, pf, vf, af, j: ONE, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-        }),
-        Ok(Answer::Steady(t)) => Ok(Trajectory {
-            row: 4, flip: 0, p0, v0, a0, pf, vf, af, j: ONE, lim: 0, w0: 0, w1: t, w2: 0, w3: 0, w4: 0,
-        }),
-        Ok(Answer::Moving((down, q, _, _))) => {
-            let flip: u32 = if down { 1 } else { 0 };
-            Ok(Trajectory { row: 3, flip, p0, v0, a0, pf, vf, af, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: q.3, w4: q.4 })
-        }
-        Err(e) => Err(told(e)),
-    }
-}
-
-#[total]
-fn jump_fits(input: &Input) -> bool
-    ensures { result ≡ true → specs.JumpAsked input.now }
-    ensures back { result ≡ false → ¬ (specs.JumpAsked input.now) }
-{
-    finite(input.current.p.to_bits()) && finite(input.current.v.to_bits()) && finite(input.target.v.to_bits())
-        && zero(input.target.a.to_bits())
-}
-
-#[total]
-fn unchanged(input: &Input) -> bool
-    ensures { result ≡ true → specs.Unchanged input.now }
-    ensures back { result ≡ false → ¬ (specs.Unchanged input.now) }
-{
-    let (from, to) = (decode(input.current.v.to_bits()), decode(input.target.v.to_bits()));
-    at_most(&from, &to) && at_most(&to, &from)
-}
-
-// Velocity control without a jerk limit, where the velocity never changes or jumps.
-#[total]
-fn jumping<level l>(input: &Input) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires { (specs.special (to_bits input.now.limits.a_max) ≡ true) }
-    ensures { specs.Jumping input.now result }
-{
-    if !jump_fits(input) {
-        return Err(Error::InvalidInput);
-    }
-    if unchanged(input) {
-        let p0 = input.current.p.to_bits();
-        let v0 = input.current.v.to_bits();
-        let vf = input.target.v.to_bits();
-        let af = input.target.a.to_bits();
-        return Ok(Trajectory {
-            row: 0, flip: 0, p0, v0, a0: 0, pf: 0, vf, af, j: ONE, lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-        });
-    }
-    if input.limits.a_max.to_bits() == INFINITY { Err(Error::Unbounded) } else { Err(Error::NoMotion) }
-}
-
-/// The answer to an input with an infinite or a zero limit. For velocity control `tried` grows by the words that the searches tried, without those of enclosures that did not tell.
-#[total]
-pub(crate) fn opened<level l>(input: &Input, tried: &mut u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires { specs.extended input.now ≡ true }
-    requires room { tried.old ≤ 1000 }
+    requires { sided_as input.now ≡ false }
+    requires open { specs.extended input.now ≡ true }
     ensures opened { specs.Opened input.now result }
-    ensures steps { input.now.control ≡ types.Velocity → tried.new ≤ tried.old + 837 }
-    ensures onward { tried.old ≤ tried.new }
 {
-    if !fitting(input) {
+    if check(input).is_some() {
         return Err(Error::InvalidInput);
     }
-    let unlimited = input.limits.j_max.to_bits() == INFINITY;
-    match input.control {
-        Control::Position => if unlimited { sliding(input) } else { bending(input) },
-        Control::Velocity => {
-            if !finite(input.current.p.to_bits()) {
-                Err(Error::InvalidInput)
-            } else if unlimited {
-                jumping(input)
-            } else {
-                turning(input, tried)
-            }
-        }
+    if frozen(input) { held(input) } else { leaping(input) }
+}
+
+/// Velocity control without a jerk limit: one ramp at the acceleration limit.
+#[total]
+pub(crate) fn ramp<level l>(input: &Input) -> Result<Trajectory, Error>
+    where l >= 1, logic l
+    requires { sided_as input.now ≡ false }
+    requires asked { (input.now.control ≡ types.Velocity) × (to_bits input.now.limits.j_max ≡ specs.infinity) × (specs.extended input.now ≡ false) }
+    ensures row { specs.VelocityPlain input.now result }
+{
+    if check(input).is_some() {
+        return Err(Error::InvalidInput);
+    }
+    let a = input.limits.a_max.to_bits();
+    let gain = difference(&decode(input.target.v.to_bits()), &decode(input.current.v.to_bits()));
+    let up = at_most(&constant(0, 0), &gain);
+    match passing(&gain, &decode(a)) {
+        Some(t) => Ok(Trajectory { w0: if up { a } else { a + 9223372036854775808 }, ..steady(input, input.current.v.to_bits(), t) }),
+        None => Err(Error::TrajectoryDuration),
     }
 }

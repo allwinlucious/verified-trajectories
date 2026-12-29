@@ -1,15 +1,15 @@
-#![dialect(Rattle)]
+#![dialect(Rust)]
 
 // A group whose joints may have to stay on a line. "Moving on one line" in spec/motion.md says in words what `arrange` promises.
 
-use crate::ask::{ask, placed};
-use crate::steady::inert;
-use crate::group::{Pace, Plan, questions, together};
+use crate::group::{Fault as Refusal, Pace, Plan, refused, together, unfit};
+use crate::steady::{inert, placed};
 use motion::axes::near;
-use motion::input::{Control, Error as Refusal, Input, Limits, State};
+use motion::input::{Error as Why, Input, Limits, State};
 use motion::reason::check;
 use motion::sample::rounded;
 use motion::sides::{rate_low, sided, speed_low};
+use pairs::exact::Pair;
 use ramps::nat::{D, at_most, constant, decode, plus, sub, times};
 use shared_motion::sample::Shared;
 
@@ -575,8 +575,8 @@ pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference,
     requires { specs.Second members.now (Some first) }
     ensures { specs.Referred members.now result }
 {
-    if let Err(i) = questions(&inputs(members)) {
-        return Err(Fault { error: Error::InvalidInput, joint: Some(i) });
+    if let Some(f) = refused(&inputs(members)) {
+        return Err(told(f));
     }
     let (some, one) = eligible(members, first);
     let (c, n) = match leader(members, some, one) {
@@ -586,8 +586,8 @@ pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference,
     let r = members[n].input;
     let asked = limited(members, c, &r);
     // Only the reference has changed, and every joint had a question before.
-    if let None = ask(&asked) {
-        if doubtful(&asked) {
+    if unfit(&asked).is_some() {
+        if sided(&asked) || doubtful(&asked) {
             return Err(Fault { error: Error::LimitRange, joint: None });
         }
         return Err(Fault { error: Error::Line, joint: Some(n) });
@@ -595,45 +595,69 @@ pub fn reference<level l>(members: &[Member], first: usize) -> Result<Reference,
     Ok(Reference { c, n, own: r, asked })
 }
 
-// Several joints on the line, one of them `first`.
 #[total]
-fn straight<level l>(members: &[Member], first: usize, pace: Pace) -> Result<Plan, Fault>
-    where l >= 1, logic l
-    requires { specs.Second members.now (Some first) }
-    ensures { specs.Arranged members.now pace result }
-{
-    let r = match reference(members, first) {
-        Ok(r) => r,
-        Err(f) => return Err(f),
+fn told(f: Refusal) -> Fault {
+    let error = match f.error {
+        Why::TrajectoryDuration => Error::TrajectoryDuration,
+        Why::LimitRange => Error::LimitRange,
+        // `together` has no other error.
+        _ => Error::InvalidInput,
     };
-    match together(&after(r.asked, members), pace) {
-        Ok(plan) => Ok(Plan { cycles: plan.cycles, duration: plan.duration, motions: woven(members, r.c, &r.own, &plan.motions) }),
-        Err(f) => match f.error {
-            Refusal::TrajectoryDuration => Err(Fault { error: Error::TrajectoryDuration, joint: None }),
-            Refusal::LimitRange => Err(Fault { error: Error::LimitRange, joint: None }),
-            // Every joint has a question, so it is the group. `together` has no other error.
-            _ => Err(Fault { error: Error::InvalidInput, joint: None }),
-        },
-    }
+    Fault { error, joint: f.joint }
 }
 
-/// The motions of the group, or why there are none.
+// The first joint on the line that starts at another time than joint n.
 #[total]
-pub fn arrange<level l>(members: &[Member], pace: Pace) -> Result<Plan, Fault>
+fn apart(members: &[Member], waits: &[Pair], n: usize) -> Option<usize>
+    requires { length waits.now ≡ length members.now }
+{
+    let mut i = 0;
+    while i < members.len() {
+        if members[i].line && !(waits[i].high == waits[n].high && waits[i].low == waits[n].low) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// The wait `front`, and those of the joints off the line.
+#[total]
+fn behind(front: Pair, members: &[Member], waits: &[Pair]) -> Vec<Pair>
+    requires { length waits.now ≡ length members.now }
+{
+    let mut out = Vec::with_capacity(members.len());
+    out.push(front);
+    let mut i = 0;
+    while i < members.len() {
+        if !members[i].line {
+            out.push(waits[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The motions of the group, or why there are none. Each joint starts after its time in `waits`, those on the line at one time.
+#[total]
+pub fn arrange<level l>(members: &[Member], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
     where l >= 1, logic l
+    requires { length waits.now ≡ length members.now }
     ensures { specs.Arranged members.now pace result }
 {
-    if let Some(i) = second(members) {
-        return straight(members, i, pace);
-    }
-    match together(&inputs(members), pace) {
-        Ok(plan) => Ok(plan),
-        Err(f) => match f.error {
-            Refusal::InvalidInput => Err(Fault { error: Error::InvalidInput, joint: f.joint }),
-            Refusal::TrajectoryDuration => Err(Fault { error: Error::TrajectoryDuration, joint: f.joint }),
-            Refusal::LimitRange => Err(Fault { error: Error::LimitRange, joint: f.joint }),
-            // `together` has no other error.
-            _ => Err(Fault { error: Error::InvalidInput, joint: None }),
+    let first = match second(members) {
+        Some(first) => first,
+        None => return match together(&inputs(members), waits, pace) {
+            Ok(plan) => Ok(plan),
+            Err(f) => Err(told(f)),
         },
+    };
+    let r = reference(members, first)?;
+    if let Some(i) = apart(members, waits, r.n) {
+        return Err(Fault { error: Error::Line, joint: Some(i) });
+    }
+    match together(&after(r.asked, members), &behind(waits[r.n], members, waits), pace) {
+        Ok(plan) => Ok(Plan { cycles: plan.cycles, duration: plan.duration, motions: woven(members, r.c, &r.own, &plan.motions) }),
+        Err(f) => Err(Fault { error: told(f).error, joint: None }),
     }
 }
