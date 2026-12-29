@@ -1,16 +1,18 @@
 # Performance: how long a call takes, and how accurate the answers are
 
-Times first, then [accuracy](#the-eight-binaries-over-their-whole-input-range) next to Ruckig, an independent time-optimal trajectory
-generator.
+Times first, then what differs from Ruckig, an independent time-optimal trajectory generator.
+
+**The tables of the library are from before the planner in floating point.** They were measured on 2026-12-27 with exact planners, which are gone. A plan, a stop and an
+`update` that plans take a fraction of these times now; [a job of CI](#measuring-again) compares every change with `main`. Samples and cycles that follow a motion
+are as they were.
 
 | Call | Library | Ruckig |
 |---|---:|---:|
-| [Closed-form solvers](#the-solver-alone), the solver alone | 6.7–31 ns | 29–144 ns |
 | [`plan`](#plan) for one joint with a jerk limit, by kind of start and end | 0.34–7.03 µs | 0.11–0.36 µs |
 | The same for seven joints that arrive together | 8.29–222 µs | 1.40–4.83 µs |
 | [A control cycle](#the-control-loop) that follows a motion, one joint / seven | 0.76 / 34.4 µs | 0.045 / 0.092 µs |
 
-**The closed-form solvers alone are faster than Ruckig. Every call of the library in the tables next to Ruckig is slower:** with a jerk
+**Every call of the library in these tables is slower than Ruckig:** with a jerk
 limit a `plan` takes 3 to 7 times as long from rest to rest and 19 to 55 times from a state in motion. Without one, joints that arrive
 together take 237 to 539 times as long, and a sample of seven joints that share a motion about 1,000 times. These are times on ordinary
 generated cases. None is a bound: [what the numbers do not show](#what-the-numbers-do-not-show).
@@ -20,8 +22,7 @@ generated cases. None is a bound: [what the numbers do not show](#what-the-numbe
 Measured on 2026-12-27 on an AMD Ryzen 7 9850X3D (8 cores, 16 threads), Linux 6.6 under WSL2, in Docker, on one core of a machine that
 was otherwise idle. Everything is x86-64 without emulation, and other machines are named where their numbers are.
 
-- **The library and the binaries** are built and proved from `rattle/` at commit `efbc2609` with Rattle `3237c14`:
-  `velocity` `3c7a857cf831`, `position` `f66d328a9694`, `position_jerk` `0c15b071215b`, `brake` `2c48d290beec`, `velocity_state` `faa2ff9a9df2`, `position_jerk_general` `fbf9f5cb8e4e`. The library is the one in the package `motion-0.1.0-linux-x86_64.tar.gz` (`17f30be9ce16`) that
+- **The library** is the one in the package `motion-0.1.0-linux-x86_64.tar.gz` (`17f30be9ce16`) that
   [`release.py`](../packaging/release.py) built at `e6e4481a`, where `rattle/` is the same, with every proof made anew: `libmotion.so` `84d97d1ac082`.
 - **Ruckig** is commit `4b30fdc917360740092b6a07baa263876d9ba15d`, built with `-std=c++17 -O3 -DNDEBUG`: in
   [the harness](../tests/ruckig/harness.cpp) (`0ce712c91970`) by g++ 12, next to the library by g++ 13.3.
@@ -181,163 +182,9 @@ On inputs chosen there `plan` took two to three times as long as on ordinary one
 
 From Python, `motion.plan` takes 3.14 µs for a move from rest to rest, and `sample` 1.29 µs. Nearly all of the first is the wrapper.
 
-## The closed-form solvers and Ruckig
-
-These time the programs of single solvers, not the library: each solves one fixed one-axis problem and returns a few numbers, while Ruckig's
-`calculate` is a general solver for arbitrary states and many axes and fills a `Trajectory<1>`. The same problems take
-longer through the library: [by kind of motion](#by-kind-of-motion).
-
-The cases are `tests/checks/cases.py PROGRAM -n 20000`, seed 1; 7 alternating rounds ([raw times](data/benchmark-native.json)). Every answer of
-the binaries passes its strict checker, and Ruckig's durations agree with the least time but for
-[the known differences](#known-differences-that-the-checks-accept).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/benchmark-dark.png">
-  <img src="media/benchmark-light.png" alt="Three bar charts. Solver-only time and end-to-end time of five verified binaries are below Ruckig's. End-to-end time, text included, of two of the three moving-state binaries is below Ruckig's, of the one with a jerk limit above">
-</picture>
-
-### The solver alone
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/speed-dark.png">
-  <img src="media/speed-light.png" width="800" alt="Bar chart of the time per call of five closed-form solvers, proved binary against Ruckig, in nanoseconds: change of speed 6.7 against 29, move from rest to rest 13 against 55, change of speed with a jerk limit 14 against 59, move from rest to rest with a jerk limit 31 against 144, emergency stop 26 against 61">
-</picture>
-
-All cases are read first; only the solver calls are timed, 50 passes over the cases. Where either program
-rejects a case, only the cases both solve are timed.
-
-| Program | Cases | Binary [ns/call] | Ruckig [ns/call] | Binary / Ruckig |
-|---|---:|---:|---:|---:|
-| Velocity (acc-limited) | 49,633 | 6.7 (6.6–6.9) | 28.8 (28.3–29.4) | 0.23× |
-| Position (acc-limited) | 20,057 | 12.5 (12.4–13.8) | 55.4 (54.2–56.3) | 0.23× |
-| Velocity (jerk-limited) | 20,057 | 14.3 (14.1–14.6) | 59.1 (58.3–60.3) | 0.24× |
-| Position (7-phase) | 20,069 | 30.7 (30.6–30.9) | 144.1 (143.7–145.5) | 0.21× |
-| Braking (optimal stop) | 20,000 | 25.7 (25.6–29.7) | 61.3 (59.7–66.1) | 0.42× |
-
-The stop, over more kinds of input ([raw times](data/stop-next-to-ruckig.json)), 9 rounds, ns a call:
-
-| Inputs | Stop | Ruckig |
-|---|---:|---:|
-| Ordinary limits | 28.0 (27.8–28.8) | 61.2 (59.6–63.0) |
-| In the first ramp of a stop | 17.5 (17.4–17.8) | 60.5 (59.4–60.7) |
-| In its hold, at full deceleration | 20.6 (20.4–28.6) | 61.9 (59.8–62.6) |
-| In its last ramp | 24.6 (24.5–25.4) | 48.1 (47.4–49.0) |
-| Random, whole range | 4,043 (4,020–4,066) | refuses 219 of 6,000 |
-
-Over the whole range the inputs whose acceptance needs exact arithmetic dominate the average.
-
-### End to end, with text input and output
-
-For the first five binaries this mostly times parsing and printing, not the solvers. The last three have no timer of their own. Text costs
-Ruckig's harness about 2.3 µs a case and the binaries about 0.8, so these rows **do not compare the solvers**: without text Ruckig is the
-faster one for moving states, [as the library's calls show](#plan).
-
-| Program | Cases | Binary [µs/case] | Ruckig [µs/case] | Binary / Ruckig |
-|---|---:|---:|---:|---:|
-| Velocity (acc-limited) | 49,633 | 0.79 (0.78–0.81) | 2.41 (2.39–2.57) | 0.33× |
-| Position (acc-limited) | 20,057 | 0.82 (0.82–0.82) | 2.14 (2.13–2.16) | 0.38× |
-| Velocity (jerk-limited) | 20,057 | 0.88 (0.84–0.88) | 2.37 (2.29–2.41) | 0.37× |
-| Position (7-phase) | 20,069 | 0.89 (0.89–0.92) | 2.42 (2.41–2.52) | 0.37× |
-| Braking (optimal stop) | 20,000 | 1.14 (1.14–1.19) | 2.37 (2.36–2.40) | 0.48× |
-| Velocity from any state | 20,310 | 1.99 (1.98–2.05) | 2.77 (2.75–2.78) | 0.72× |
-| Position from any state | 20,352 | 2.09 (2.09–2.10) | 2.46 (2.44–2.47) | 0.85× |
-| Position, jerk limit, any states | 20,019 | 4.11 (4.10–4.17) | 3.53 (3.50–3.58) | 1.16× |
-
-### Refusals and startup
-
-| Program | Cases | Binary solved / refused | Ruckig solved / refused | Both solve | Startup [ms], binary / Ruckig |
-|---|---:|---:|---:|---:|---:|
-| Velocity (acc-limited) | 81,079 | 49,633 / 31,446 | 67,906 / 13,173 | 49,633 | 0.23 / 0.58 |
-| Position (acc-limited) | 20,063 | 20,057 / 6 | 20,063 / 0 | 20,057 | 0.24 / 0.59 |
-| Velocity (jerk-limited) | 20,063 | 20,057 / 6 | 20,063 / 0 | 20,057 | 0.24 / 0.59 |
-| Position (7-phase) | 20,090 | 20,069 / 21 | 20,090 / 0 | 20,069 | 0.24 / 0.57 |
-| Braking (optimal stop) | 20,000 | 20,000 / 0 | 20,000 / 0 | 20,000 | 0.24 / 0.59 |
-
-For moving states the binaries solve every case, and Ruckig all but 19 of the 20,352 for position without a jerk limit.
-The binaries refuse durations above `7e3 s`, and `velocity` also refuses a `with_duration` request that no profile
-meets; Ruckig returns a longer profile for those.
-
-## The eight binaries over their whole input range
-
-The tests use Ruckig as a test oracle, through its public API ([harness](../tests/ruckig/)), at
-[the commit named above](#the-closed-form-solvers-and-ruckig). The reference for every duration is `T*`, the optimum of the specs, not Ruckig's answer.
-
-[`tools/ruckig_range.sh`](../tools/ruckig_range.sh) gives the same inputs to each binary and to Ruckig: the cases that
-continuous integration gives Ruckig, random cases over the whole accepted range (limits in `[1e-6, 1e9)`, durations up
-to `7e3 s`) and boundary cases. Only inputs that the binary answers with a profile are compared: **409,270 cases**, of
-which Ruckig answers 398,807. Every binary answer passes its strict checker first. Binaries and Ruckig were both built
-for x86-64. First run under emulation on an Apple Silicon Mac; a native run on 2026-12-24 gave the same numbers. The guaranteed stop was compared again later that day, under emulation, when it
-began to accept every state that can stop. All its inputs now cover those states too. Raw results: [ruckig-range.json](data/ruckig-range.json),
-[ruckig-replay.json](data/ruckig-replay.json).
-
-### Durations
-
-Errors are in units of `2^-52 · T*`. "Longer" and "shorter" count Ruckig durations that differ from `T*` by more than
-`1e-8 · max(1 s, T*)`; no binary duration does.
-
-| Problem | Cases | Ruckig gives no answer | Binary, worst error | Median error, binary / Ruckig (random cases) | Ruckig longer | Ruckig shorter |
-|---|---:|---:|---:|---:|---:|---:|
-| Velocity | 92,544 | 673 | 0.93 | 0.18 / 0.18 | 0 | 0 |
-| Position, rest to rest | 33,457 | 357 | 0.94 | 0.19 / 0.23 | 0 | 0 |
-| Velocity, jerk limit | 42,602 | 558 | 1.19 | 0.19 / 0.17 | 0 | 0 |
-| Position, jerk limit, rest to rest | 44,068 | 671 | 1.26 | 0.17 / 0.44 | 0 | 829 |
-| Guaranteed stop | 46,224 | 353 | **4.78** | 0.10 / 0.26 | 0 | 35 |
-| Velocity, any state | 53,579 | 3,859 | 1.00 | 0.35 / 0.30 | 12 | 1,086 |
-| Position, any state | 45,212 | 2,010 | 0.99 | 0.35 / 0.31 | 19 | 1,396 |
-| Position, jerk limit, moving states | 51,584 | 1,982 | 0.98 | 0.30 / 0.34 | 993 | 1,366 |
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="media/ruckig-range-dark.png">
-  <img src="media/ruckig-range-light.png" alt="Median and 99th percentile duration error of the verified binaries and of Ruckig on random inputs, on a log scale: binaries stay within a few units, Ruckig reaches 100 percent of the optimum at the 99th percentile on four problems">
-</picture>
-
-Redraw with `docker compose run --rm py python tools/benchmark.py ruckig`.
-
-### End states and limits
-
-The comparison above judges Ruckig's end state by the floating-point values Ruckig reports. To compare like with like,
-[`tools/ruckig_replay.py`](../tools/ruckig_replay.py) replays Ruckig's returned phases in exact arithmetic, as the
-checkers do for the binaries. It uses the public Python package (0.19.4), which is not the pinned commit, and keeps only
-the cases where both give the same duration bit for bit, up to 7,000 s: **398,322 cases**. On native x86-64
-the two agree on every such case; the earlier run on an ARM Mac had to leave out 10,592, and the later one of the
-stops 14. An end state "misses" if it
-is more than `1e-8 · max(1, |target|)` from the target.
-
-| Problem | End misses, binary | End misses, Ruckig | Worst miss, binary | Worst miss, Ruckig | Ruckig past a limit by more than 1e-9 of it |
-|---|---:|---:|---:|---:|---:|
-| Velocity | 20 | 20 | 5.3e-8 | 4.2e-8 | 0 |
-| Position, rest to rest | 0 | 0 | — | — | 0 |
-| Velocity, jerk limit | 0 | 0 | — | — | 2 |
-| Position, jerk limit, rest to rest | 0 | 0 | — | — | 0 |
-| Guaranteed stop | 26 | 48 | 3.4e-8 | 1.8e-7 | 0 |
-| Velocity, any state | **138** | 78 | 2.1e-4 | 2.0e-4 | 56 |
-| Position, any state | **143** | 48 | **6.7e-5** | 9.3e-6 | 7 |
-| Position, jerk limit, moving states | **33** | 21 | 1.9e-4 | 1.4e-4 | 60 |
-
-The binaries' limit excesses are bounded by their proofs (at most `10·2^-53` of the limit). Ruckig's largest here is
-`1e-6` of the limit.
-
-## Where the binaries are worse
-
-- **Braking durations, the slowest percent.** The stop binary is typically nearer to `T*` than Ruckig (median 0.10 units
-  against 0.26 on random cases, 0.24 against 0.28 on the CI cases), but its 99th percentile is higher (1.31 against
-  1.02, and 1.64 against 1.11): the stop must also keep the limits and the bound on its duration exactly, which can cost
-  a unit or two. All of this is tiny (under `1.1e-15` relative); the binary's worst, 4.78, is within its proved 8.
-  Ruckig's worst on the CI cases is 5.4. In the last ramp of a stop, about half the states make the binary round its
-  times downward, which costs about 4 units.
-- **End states at large limits.** Where Ruckig answers too, the three binaries for moving states end away from the target
-  more often, and for position from any state much farther (table above). Over every case the binaries answer, including
-  those Ruckig cannot, the worst misses are `7.1e-8` (stop, which misses in 81 of 46,224 cases), `7.4e-4` (velocity), `1.4e-3` (position, any state),
-  `1.6e-3` (velocity, any state) and `2.1e-3` (position, moving states). All are within the proved tolerances, which
-  are relative to the limits: at limits near `1e9` and moves near `7e3 s`, rounding the phase times to binary64 costs
-  that much. On the CI cases neither side misses at all.
-- **Long moves.** The binaries refuse motions longer than `7e3 s`. Ruckig documents the same range but often returns a
-  profile beyond it; those inputs are not compared.
-- **Position, jerk limit, moving states.** These rows are of a binary that is gone since 2026-12-26: `position_jerk_general`
-  answers the same inputs, with a proved end error of `2⁻⁴³` of the speed limit times the duration instead of `2⁻⁴⁹`.
-- **Speed of the library:** [every call that was timed](#the-library-next-to-ruckig) takes longer than Ruckig's.
-
 ## Where Ruckig differs from the spec
+
+In a run of 2026-12-24 over the whole input range, on the inputs of `tests/random/range_test.py`, judged by the least time of the specs:
 
 - **No answer.** 10,325 inputs get `ErrorExecutionTimeCalculation` and 125 `ErrorSynchronizationCalculation`. Most have
   magnitudes far from ordinary robotics, but not all: 61 have every nonzero number between `0.001` and `10,000`. Some
@@ -509,10 +356,7 @@ A stretch outside the limits that is shorter than a thousandth of the time passe
 
 The modes of several joints are compared [above](#the-modes-of-several-joints).
 
-The comparisons from any state, each with its known differences, are [above](#known-differences-that-the-checks-accept). The verified binary for the general case
-(`position_jerk_general`) is newer than the tables above and not in them. On CI's 20,019 generated cases its durations are
-within 1.88 ulp of the optimum and Ruckig's within 10.4, except for one case of identical states, where Ruckig takes 4 s and
-the optimum is 0. The wide range has not been compared.
+The comparisons from any state, each with its known differences, are [above](#known-differences-that-the-checks-accept).
 
 **Blends through a corner.** The local Community build solves state-to-state motions and has no corner
 blend or local intermediate-waypoint support. Community waypoint requests require the optional cloud API,
@@ -546,20 +390,6 @@ such as that the inputs of the velocity spec allowed durations of `2e12` s where
 Timings need an x86-64 Linux host; under x86-64 emulation on a Mac the binaries are slowed and Ruckig need not be, so
 such times do not compare the two. Rattle is built [as described here](reproduce.md#the-rattle-binaries). Nothing else may run meanwhile.
 
-- **The binaries next to Ruckig:** [`tools/bench_job.sh`](../tools/bench_job.sh), with Docker, builds the harness and the
-  binaries and writes `build/benchmark-native.json` and `build/benchmark-{light,dark}.png`. By hand:
-
-  ```sh
-  python tools/benchmark.py --native --ruckig ruckig-harness --bin-dir bins \
-    -n 20000 --seed 1 --runs 7 --reps 50 --json benchmark-native.json --plot benchmark-light.png
-  ```
-
-- **The stop,** with the cases of `python tests/random/range_test.py corpus brake ci` (or `wide`) in a file:
-
-  ```sh
-  python3 tools/solver_timing.py --out times.json --cases ci=ci.txt:100 --cases wide=wide.txt:4 stop=brake-bin ruckig=ruckig-harness
-  ```
-
 - **The library next to Ruckig:** it times the package that `release.py` left in `build/release`, with the commit that `release.py`
   recorded, and refuses one built from a tree with changes. It fetches Ruckig, stays on one core, and writes nothing if other work
   disturbs a run five times.
@@ -589,4 +419,3 @@ such times do not compare the two. Rattle is built [as described here](reproduce
   about time, its threat model excludes timing, and memory and stack can still run out.
 - **Not the whole input range.** Most tables are of ordinary generated cases.
 - **One machine each.** Numbers from different machines do not compare.
-- **Not equal work.** Against Ruckig, the binaries solve narrower problems, and end-to-end times are partly text.

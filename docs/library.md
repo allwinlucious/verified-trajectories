@@ -589,10 +589,10 @@ where they could arrive early enough. Three joints took 0.02 ms without and 0.06
 
 [The specification](../spec/motion.md) says what every call promises, which contract or theorem stands behind it,
 [by how much a motion may miss its limits and its target](../spec/motion.md#11-all-tolerances), and [what is not proved](../spec/motion.md#12-what-is-not-proved).
-For a motion of `plan` these are the contract `safe` of [`plan`](../rattle/motion/src/plan.rt), spelled out in [`specs.Raise.Safe`](../rattle/motion/specs/Raise.antt), for
-the limits and the end, and the contract of the solver that answers for the least time ([which bound](trust.md#how-close-to-the-least-time)). The other contracts are in
-[`outside`](../rattle/outside/specs/Lib.antt) for a start outside the limits, [`joint_modes`](../rattle/joint_modes/specs/Lib.antt), [`group_motion`](../rattle/group_motion/) and
-[`multi_axis`](../rattle/multi_axis/) for several joints, and [`outside_joints`](../rattle/outside_joints/specs/Lib.antt) for several that start outside.
+For a motion of `plan` these are the contract `safe` of [`plan`](../rattle/motion/src/plan.rt), spelled out in [`specs.Answer.Safe`](../rattle/motion/specs/Answer.antt), for
+the limits and the end, and the contract of [the planner](../rattle/fast/specs/Clause.antt) for the least time. The other contracts are in
+[`outside`](../rattle/outside/specs/Lib.antt) for a start outside the limits, [`joint_modes`](../rattle/joint_modes/specs/Lib.antt) and [`group_motion`](../rattle/group_motion/)
+for several joints, and [`outside_joints`](../rattle/outside_joints/specs/Lib.antt) for several that start outside.
 
 The jerk limit is proved for the exact acceleration until the motion ends, and not stated for the differences of rounded samples.
 
@@ -616,7 +616,7 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
   ([which ones](../spec/motion.md#promise-a-missing-limit-is-no-limit)). A finite limit from 1e9 on is refused as invalid: write infinity for no limit.
 - **Some states and targets close to the speed limit are refused** although a motion exists
   ([which ones](../spec/motion.md#what-is-accepted)). Velocity control has no speed limit.
-- **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](trust.md#how-close-to-the-target)
+- **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](../spec/motion.md#11-all-tolerances)
   follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
 - **No running time is proved, only [a number of steps](../spec/motion.md#promise-the-work-is-bounded), and not for every call:** none for a call that plans, none for a stop under limits that differ by direction or with some infinite and zero limits, and none for the loop for several joints as a
   whole. How long calls take is [measured](performance.md).
