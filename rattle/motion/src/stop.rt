@@ -2,16 +2,17 @@
 
 // The protective stop: the fastest change to rest in velocity control. From a state within the limits it stays within all of them.
 
-use ramps::input::within;
+use ramps::input::{finite, within};
 use ramps::nat::{at_most, constant, decode, plus, times};
 
 use crate::extended::usual;
 use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::plan;
+use crate::reason::turns;
 use crate::sample::Trajectory;
 use crate::sides::speed_allowed;
 
-ghost { from Rattle.motion.specs.Stop use Halts, Stops, halt as halted };
+ghost { from Rattle.motion.specs.Stop use Halts, Inside, Stops, halt as halted };
 
 /// The input that asks for rest: velocity control to velocity 0 and acceleration 0.
 #[total]
@@ -40,9 +41,21 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
         return Err(Error::InvalidInput);
     }
     match plan(&halt(state, limits)) {
-        Ok(tr) => Ok(if tr.row == 1 && within(tr.a0, limits.a_max.to_bits()) { brief(kept(tr, limits.a_max.to_bits()), limits) } else { tr }),
+        Ok(tr) => Ok(if tr.row == 1 && inside(state, limits) { brief(kept(tr, limits.a_max.to_bits()), limits) } else { tr }),
         Err(error) => Err(error),
     }
+}
+
+// Whether the state is within the limits, also once its acceleration is taken away.
+#[total]
+fn inside(state: &State, limits: &Limits) -> bool
+    ensures { result ≡ true → Inside state.now limits.now }
+    ensures back { result ≡ false → ¬ (Inside state.now limits.now) }
+{
+    let (v0, a0) = (state.v.to_bits(), state.a.to_bits());
+    let (v, a, j) = (limits.v_max.to_bits(), limits.a_max.to_bits(), limits.j_max.to_bits());
+    finite(state.p.to_bits()) && finite(v0) && finite(a0) && usual(v) && usual(a) && usual(j) && within(v0, v) && within(a0, a)
+        && turns(&decode(v0), &decode(a0), &decode(v), &decode(j))
 }
 
 // Whether the first ramp of a stop with a jerk limit passes the limit `a`, exactly.
@@ -74,13 +87,9 @@ fn long(tr: &Trajectory, l: &Limits) -> bool {
     !at_most(&times(&time, &times(&a, &j)), &bound)
 }
 
-// The same stop, whose longest phase is some numbers shorter where the rounding passes that time. From a state past the speed limit it can take
-// longer, and stays.
+// The same stop, whose longest phase is some numbers shorter where the rounding passes that time.
 #[total]
 fn brief(tr: Trajectory, l: &Limits) -> Trajectory {
-    if !usual(l.v_max.to_bits()) || !usual(l.a_max.to_bits()) {
-        return tr;
-    }
     let mut out = tr;
     let mut left: u32 = 16;
     while left > 0 {

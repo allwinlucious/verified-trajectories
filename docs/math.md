@@ -751,6 +751,18 @@ only makes it say no. The durations are sums of two floats, since next to a tie 
 **Proved:** in AnTT, one step in [`PlainShut`](../rattle/fast/proofs/PlainShut.antt) and the chain of steps in
 [`PlainSooner`](../rattle/fast/proofs/PlainSooner.antt).
 
+**With a jerk limit** one such question costs more, and a no costs most. So the program goes the other way, back from the longest duration in
+question: a joint that is blocked there is so from some duration on, and from there another joint takes over, until the start is reached.
+Two or three joints are enough as a rule, since only a few of them hold the others up. The joint asked first is one whose own fastest
+motion ends just there. Only where that chain breaks, every possible first arrival is gone through from 0 on.
+
+The durations that are tested are guesses again: where several joints arrive at about once, or where the speeds of the late ones fit just
+when the others arrive. And before a group is planned once more under limits raised by a hair, it is asked by the same chain whether that
+can be shorter at all.
+
+**Proved:** in AnTT the chain in [`GroupSurely`](../rattle/fast/proofs/GroupSurely.antt), and that a joint is blocked where it says so in
+[`GroupShut`](../rattle/fast/proofs/GroupShut.antt).
+
 ### Next to a tie, with a jerk limit
 
 For one joint the full test looks at the corners of the window around the target and at the motions with one peak (chapter 3). Far from every
