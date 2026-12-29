@@ -1,0 +1,298 @@
+#![dialect(Rust)]
+
+//! Whether no motion within the limits of each direction ends near the target before a time. Units: the jerk limit is 1.
+//!
+//! Seen in one direction, a motion that ends near the target in the time t is no further than the furthest that ends with the fastest speed
+//! allowed there, or, if t is too short for that speed, than the motion with one peak. If all these fall short, no motion ends there. How far they
+//! get is a polynomial of half the time that a motion with both ramps in full would take, or of a peak: one for each choice of the peaks that are held.
+
+use pairs::exact::Pair;
+
+use crate::counted::{Counted, NOTHING, Needs, Quadratic, Quartic, clear, float, less, minus, negative, sum, times};
+use crate::twice::max;
+
+/// One direction of a request: the speeds and the accelerations at the ends, the way, the limits of the first and of the last peak and of the speed,
+/// and what a motion may miss of the target's speed and, for each second, of its place.
+#[derive(Copy, Clone, Drop)]
+pub struct Toward {
+    pub u: Counted,
+    pub b: f64,
+    pub w: Counted,
+    pub f: f64,
+    pub d: Counted,
+    pub first: f64,
+    pub last: f64,
+    pub top: Counted,
+    pub may: f64,
+}
+
+/// The other direction, under its limits.
+#[total]
+pub fn opposite(v: &Toward, first: f64, last: f64, top: Counted) -> Toward {
+    Toward { u: minus(v.u), b: -v.b, w: minus(v.w), f: -v.f, d: minus(v.d), first, last, top, may: v.may }
+}
+
+/// What the cases need of a direction. `left` and `right` are the speeds at the ends without their accelerations, the target's with what it may
+/// miss, `gap` what the second is larger, `wide` their sum and twice what may be missed. `goal` is twice the area that a level has to cover, `spare`
+/// and `rest` are how far the speed limit is above the two.
+#[derive(Copy, Clone, Drop)]
+struct Read {
+    left: Counted,
+    right: Counted,
+    gap: Counted,
+    wide: Counted,
+    goal: Counted,
+    spare: Counted,
+    rest: Counted,
+}
+
+const THIRD: Counted = Counted { high: 0.3333333333333333, low: 1.850371707708594e-17, off: 1.1e-33 };
+
+#[total]
+fn read(v: &Toward) -> Read {
+    let (half, two, b, f, may) = (float(0.5), float(2.0), float(v.b), float(v.f), float(v.may));
+    let (b2, f2) = (times(b, b), times(f, f));
+    let (left, right) = (less(v.u, times(half, b2)), less(sum(v.w, may), times(half, f2)));
+    let more = times(two, may);
+    let ends = sum(v.d, less(times(left, b), times(right, f)));
+    let cubes = times(THIRD, less(times(b2, b), times(f2, f)));
+    Read {
+        left,
+        right,
+        gap: less(right, left),
+        wide: sum(sum(left, right), more),
+        goal: less(sum(times(two, ends), cubes), times(more, less(f, b))),
+        spare: less(v.top, left),
+        rest: less(v.top, right),
+    }
+}
+
+const HAIR: f64 = 1e-15;
+
+/// The two places where x² + 2 h x - s is 0, moved apart or together by a hair.
+#[inline(always)]
+#[total]
+fn around(h: f64, s: f64, apart: bool) -> (f64, f64) {
+    let g = max(h.mul_add(h, s), 0.0).sqrt();
+    let hair = if apart { HAIR } else { -HAIR } * (h.abs() + g);
+    (-h - g - hair, -h + g + hair)
+}
+
+/// Where a x² - 2 h x + s is 0.
+#[inline(always)]
+#[total]
+fn zeros(a: f64, h: f64, s: f64) -> (f64, f64) {
+    let g = max(h * h - a * s, 0.0).sqrt();
+    ((h - g) / a, (h + g) / a)
+}
+
+const ONE: Counted = Counted { high: 1.0, low: 0.0, off: 0.0 };
+const NONE: Counted = Counted { high: 0.0, low: 0.0, off: 0.0 };
+/// Never below 0.
+const ALWAYS: Quadratic = Quadratic { c2: NONE, c1: NONE, c0: ONE };
+
+/// The motions with neither peak held: x is half of their time with both ramps in full.
+#[total]
+fn free(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
+    let (two, b, f) = (float(2.0), float(v.b), float(v.f));
+    let c = r.gap;
+    let q = Quartic { c4: ONE, c3: NONE, c2: times(float(4.0), r.wide), c1: minus(times(two, r.goal)), c0: minus(times(c, c)) };
+    let needs = Needs {
+        one: Quadratic { c2: minus(ONE), c1: times(two, float(v.first)), c0: minus(c) },
+        two: Quadratic { c2: minus(ONE), c1: times(two, float(v.last)), c0: c },
+        three: Quadratic { c2: ONE, c1: times(two, f), c0: minus(c) },
+        four: Quadratic { c2: ONE, c1: minus(times(two, b)), c0: c },
+    };
+    // From this time on the speed limit is reached.
+    let full = (max(r.spare.high, 0.0).sqrt() + max(r.rest.high, 0.0).sqrt()) * (1.0 + 4.0 * HAIR);
+    let to = if (full < xb) && (full > 0.0) && reached(c, r.spare, full) { full } else { xb };
+    let (a1, a2) = around(-v.first, -c.high, true);
+    let (n1, n2) = around(-v.last, c.high, true);
+    let (g1, g2) = around(v.f, c.high, false);
+    let (s1, s2) = around(-v.b, -c.high, false);
+    let bend = max(-0.6666666666666666 * r.wide.high, 0.0).sqrt();
+    clear(&q, &needs, &[a1, a2, n1, n2, g1, g2, s1, s2, bend, crest(r.wide.high, r.goal.high, bend)], xa, to)
+}
+
+/// Whether at x both peaks are above 0 and the speed between them is at the limit.
+#[total]
+fn reached(c: Counted, spare: Counted, x: f64) -> bool {
+    let x = float(x);
+    let square = times(x, x);
+    let all = sum(square, c);
+    negative(minus(all)) && negative(less(c, square)) && negative(less(times(times(float(4.0), spare), square), times(all, all)))
+}
+
+/// Where the way of `free` turns before `bend`, if it does.
+#[total]
+fn crest(wide: f64, goal: f64, bend: f64) -> f64 {
+    let (mut x, mut y) = (0.0, bend);
+    for _ in 0..50 {
+        let m = 0.5 * (x + y);
+        if (4.0 * m * m + 8.0 * wide) * m - 2.0 * goal > 0.0 { x = m } else { y = m }
+    }
+    x
+}
+
+/// The motions with one of the two peaks held, at its limit `cap`: x is that and the other peak, whose limit is `other`, and that is no less than
+/// `end`. `c` and `spare` are read from the side of the other peak.
+#[total]
+fn held(cap: f64, other: f64, end: f64, c: Counted, spare: Counted, r: &Read, xa: f64, xb: f64) -> bool {
+    let a = float(cap);
+    let (a2, twice) = (times(a, a), times(float(2.0), a));
+    let q = Quartic { c4: ONE, c3: minus(twice), c2: sum(a2, sum(r.wide, c)), c1: NONE, c0: less(times(c, less(r.wide, a2)), times(a, r.goal)) };
+    let needs = Needs {
+        one: Quadratic { c2: ONE, c1: NONE, c0: less(c, times(twice, float(xa))) },
+        two: Quadratic { c2: minus(ONE), c1: NONE, c0: less(times(twice, float(xb)), c) },
+        three: Quadratic { c2: ONE, c1: minus(twice), c0: c },
+        four: ALWAYS,
+    };
+    let from = max((cap - end) * (1.0 - HAIR), 0.0);
+    if (from != 0.0) && !negative(less(float(from), less(a, float(end)))) {
+        return false;
+    }
+    let most = (cap + other) * (1.0 + HAIR);
+    let full = cap + max(spare.high, 0.0).sqrt() * (1.0 + 4.0 * HAIR);
+    let past = less(float(full), a);
+    let to = if (full < most) && (full >= cap) && negative(less(spare, times(past, past))) {
+        full
+    } else if negative(less(sum(a, float(other)), float(most))) {
+        most
+    } else {
+        return false;
+    };
+    let (_, e) = around(0.0, 2.0 * cap * xa - c.high, false);
+    let (_, l) = around(0.0, 2.0 * cap * xb - c.high, true);
+    let (r1, r2) = around(-cap, -c.high, false);
+    let k = cap * cap + r.wide.high + c.high;
+    let (t1, t2) = zeros(2.0, 1.5 * cap, k);
+    let (i1, i2) = zeros(6.0, 3.0 * cap, k);
+    clear(&q, &needs, &[e, l, r1, r2, t1, t2, i1, i2], from, to)
+}
+
+/// The motions with both peaks held: x is by how much the speed between them is above the least at which the first is held.
+#[total]
+fn both(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
+    let (a, n, two, may) = (float(v.first), float(v.last), float(2.0), float(v.may));
+    let (a2, n2, all, pair) = (times(a, a), times(n, n), sum(a, n), times(a, n));
+    let m = sum(r.left, a2);
+    // How long both holds are is a line in x: all x + from + pair all = 2 pair (half of the time).
+    let line = less(times(n, a2), times(a, less(r.gap, a2)));
+    let from = less(sum(r.gap, n2), a2);
+    let to = less(r.spare, a2);
+    let c1 = times(all, sum(pair, times(two, may)));
+    let ends = sum(times(times(r.left, n), less(a2, r.left)), times(times(r.right, a), less(n2, r.right)));
+    let ways = less(times(pair, all), sum(times(r.left, n), times(r.right, a)));
+    let c0 = less(sum(ends, times(times(two, may), ways)), times(pair, r.goal));
+    let q = Quartic { c4: NONE, c3: NONE, c2: all, c1: sum(times(times(two, all), m), c1), c0: sum(times(m, sum(times(all, m), c1)), c0) };
+    let lasts = |x: f64| times(pair, less(times(two, float(x)), all));
+    let needs = Needs {
+        one: Quadratic { c2: NONE, c1: all, c0: less(line, lasts(xa)) },
+        two: Quadratic { c2: NONE, c1: minus(all), c0: less(lasts(xb), line) },
+        three: ALWAYS,
+        four: ALWAYS,
+    };
+    let size = r.gap.high.abs() + v.first * v.first + v.last * v.last;
+    let up = |x: f64| x + 4.0 * HAIR * (x.abs() + size);
+    let least = max(-up(-from.high), 0.0);
+    if (least != 0.0) && !negative(less(float(least), from)) {
+        return false;
+    }
+    let most = up(to.high);
+    if !negative(less(to, float(most))) {
+        return false;
+    }
+    let end = (v.first * v.last * (2.0 * xb - v.first - v.last) - line.high) / (v.first + v.last);
+    clear(&q, &needs, &[up(end)], least, most)
+}
+
+/// A time that the peak and its hold surely take that gain the speed `gain`: 0 if that is below 0.
+#[total]
+fn least(gain: Counted, cap: f64) -> f64 {
+    let high = max(gain.high, 0.0);
+    let time = if high > cap * cap { cap + high / cap } else { 2.0 * high.sqrt() } * (1.0 - 4.0 * HAIR);
+    let (t, a) = (float(time), float(cap));
+    if time <= 0.0 {
+        return 0.0;
+    }
+    let square = times(a, a);
+    let short = negative(less(times(t, t), times(float(4.0), gain)));
+    let held = negative(less(square, gain)) && negative(less(times(t, a), sum(square, gain)));
+    if short || held { time } else { 0.0 }
+}
+
+/// The motions that go on at the speed limit.
+#[total]
+fn on(v: &Toward, r: &Read, xb: f64) -> bool {
+    let (t1, t2) = (float(least(r.spare, v.first)), float(least(r.rest, v.last)));
+    let (two, long) = (float(2.0), times(float(2.0), float(xb)));
+    let way = times(times(two, sum(v.top, float(v.may))), long);
+    negative(less(less(way, sum(times(r.spare, t1), times(r.rest, t2))), r.goal)) || negative(less(long, sum(t1, t2)))
+}
+
+/// The motions with one peak that are too slow for the fastest speed allowed at the end, and not for the slowest: without a hold, and with one.
+#[total]
+fn single(v: &Toward, r: &Read, xa: f64, xb: f64) -> bool {
+    let (two, a, b, f, may) = (float(2.0), float(v.first), float(v.b), float(v.f), float(v.may));
+    let (b2, f2, lag) = (times(b, b), times(f, f), less(f, b));
+    let fast = sum(r.gap, f2);
+    let slow = less(fast, times(two, may));
+    let pace = less(times(two, sum(v.u, may)), b2);
+    let cubes = times(THIRD, less(times(b2, b), times(f2, f)));
+    let rest = less(less(times(pace, lag), cubes), times(two, v.d));
+    let two_f = times(two, f);
+    let q = Quartic { c4: NONE, c3: two, c2: times(float(4.0), f), c1: times(two, sum(f2, pace)), c0: rest };
+    let needs = Needs {
+        one: Quadratic { c2: ONE, c1: two_f, c0: less(f2, slow) },
+        two: Quadratic { c2: minus(ONE), c1: minus(two_f), c0: less(fast, f2) },
+        three: Quadratic { c2: NONE, c1: minus(ONE), c0: less(a, f) },
+        four: ALWAYS,
+    };
+    let (m1, m2) = around(v.f, slow.high - v.f * v.f, false);
+    let (w1, w2) = around(v.f, fast.high - v.f * v.f, true);
+    let hair = HAIR * (v.first + v.f.abs());
+    if !clear(&q, &needs, &[m1, m2, w1, w2, v.first - v.f + hair], xa, xb) {
+        return false;
+    }
+    let base = less(two_f, a);
+    let gains = times(two, a);
+    let q = Quartic { c4: NONE, c3: NONE, c2: times(float(4.0), a), c1: times(two, sum(pace, times(a, base))), c0: rest };
+    let needs = Needs {
+        one: Quadratic { c2: NONE, c1: gains, c0: less(times(a, base), slow) },
+        two: Quadratic { c2: NONE, c1: minus(gains), c0: less(fast, times(a, base)) },
+        three: Quadratic { c2: NONE, c1: ONE, c0: less(f, a) },
+        four: ALWAYS,
+    };
+    let at = |s: f64| 0.5 * (s / v.first + v.first) - v.f;
+    clear(&q, &needs, &[at(slow.high) - 4.0 * hair, at(fast.high) + 4.0 * hair, v.first - v.f - 4.0 * hair], xa, xb)
+}
+
+/// Whether surely all motions that take between `soon` and `late` fall short in this direction.
+#[total]
+fn falls_short(v: &Toward, soon: f64, late: f64) -> bool {
+    let shift = 0.5 * (v.b - v.f);
+    let hair = 4.0 * HAIR * (soon + late + v.b.abs() + v.f.abs());
+    let (xa, xb) = (max(0.5 * soon + shift - hair, 0.0), 0.5 * late + shift + hair);
+    let (two, lag) = (float(2.0), less(float(v.f), float(v.b)));
+    if (xa != 0.0) && !negative(sum(times(two, float(xa)), less(lag, float(soon)))) || !negative(less(float(late), sum(times(two, float(xb)), lag))) {
+        return false;
+    }
+    let r = read(v);
+    free(v, &r, xa, xb) && held(v.first, v.last, v.f, r.gap, r.rest, &r, xa, xb) && held(v.last, v.first, -v.b, minus(r.gap), r.spare, &r, xa, xb)
+        && both(v, &r, xa, xb) && on(v, &r, xb) && single(v, &r, xa, xb)
+}
+
+/// Whether surely no motion that is over before `time` ends near the target, from its two directions: the first is the one in which the answer goes.
+#[total]
+pub fn unmet(one: &Toward, other: &Toward, time: f64) -> bool {
+    let soon = (one.b - one.f).abs();
+    if time <= soon {
+        return true;
+    }
+    if falls_short(one, soon, time) || falls_short(other, soon, time) {
+        return true;
+    }
+    // Before and after the time at which the motion with one peak is slowest, or fastest.
+    let turn = (one.b + one.f).abs();
+    (turn > soon) && (turn < time) && (falls_short(one, soon, turn) || falls_short(other, soon, turn)) && (falls_short(one, turn, time) || falls_short(other, turn, time))
+}

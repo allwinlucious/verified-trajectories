@@ -1,0 +1,173 @@
+-- If all the cases fall short in one direction, no motion ends near the target.
+from RattleGenerated.Prelude use ThisTarget
+mod SidedNever ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Motions.Crosses use split
+from Rattle.fast.crate.proofs.SidedFurthest use asks, Below, no_further, no_further_on, one_peak
+from Rattle.fast.specs.LeastTime.Motion use Motion
+from Rattle.fast.specs.Lemmas.LeastTime.Compete use times_nonneg
+from Rattle.fast.specs.Lemmas.LeastTime.Level use concave
+from Rattle.fast.specs.Lemmas.LeastTime.Mirror use negate, negated
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use classical
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use classical
+from Rattle.fast.specs.Short use Aim, All-short, cubes-of, Fair-aim, four, gap-of, Gains-in, goal-of, left-of, On-short, right-of, two, wide-of
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Analysis.Sqrt use sqrt, sqrt-mul-sqrt_of_nonneg, sqrt_nonneg
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use inv, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use mul-inv, ≤_antisymm, ≤_of_<, ≤_of_not-lt, ≤_of_not-≤
+from reals.Field.Strict use inv-pos
+from reals.Solver.Order use mul_cancel, square_nonneg, ≤_of_squares
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- One over a number, a root, and a peak that gains a speed
+
+over : (x : ℝ) → (x ≤ 𝟘 → ⊥) → ((i : ℝ) → x * i ≡ 𝟙 → 𝟘 ≤ i → ⊥) → ⊥
+over x some each = split (𝟘 < x)
+    (λ xp. each (inv x (inr xp)) (mul-inv x (inr xp)) (≤_of_< _ _ (inv-pos x (inr xp) xp)))
+    (λ none. some (≤_of_not-lt _ _ none))
+
+other : (x y : ℝ) → (x ≤ y → ⊥) → y ≤ x
+other x y none = ≤_of_not-≤ _ _ none
+
+gains : (A G : ℝ) → (A ≤ 𝟘 → ⊥) → 𝟘 ≤ G → ((T : ℝ) → Gains-in A G T → ⊥) → ⊥
+gains A G a0 G0 each =
+    let A0 = other _ _ a0 in
+    split (G ≤ A * A)
+      (λ free.
+        let p = sqrt G in
+        let p0 = sqrt_nonneg G in
+        let pp : p * p ≡ G = sqrt-mul-sqrt_of_nonneg G G0 in
+        each (p + p + 𝟘) (p, 𝟘, p0, ≤_of_squares ℝ_algebra _ _ A0 (lin (free & of_≡ pp) (reify atom) unfold follows in tt), ≤_refl _, ring (reify atom) (unfold alike in tt),
+          to_≡ (lin (of_≡ pp) (reify atom) unfold follows in tt), refl))
+      (λ held. over A a0 (λ i ai i0.
+        let h = (G - A * A) * i in
+        let h0 : 𝟘 ≤ h = times_nonneg _ _ (lin (other _ _ held) (reify atom) unfold follows in tt) i0 in
+        each (A + A + h) (A, h, A0, ≤_refl _, h0, refl, to_≡ (lin (multiple (G - A * A) (of_≡ ai)) (reify atom) unfold follows in tt), refl)))
+
+-- It is no less than what a start can shed.
+past_start : (e A G p h : ℝ) → e ≤ A → 𝟘 ≤ p → 𝟘 ≤ h → A * h ≡ p * h → p * (p + h) ≡ G → (𝟘 ≤ e → e * e ≤ G) → e ≤ p
+past_start e A G p h eA p0 h0 full is fits =
+    classical (𝟘 ≤ e) e p
+      (λ e0. classical (h ≤ 𝟘) e p
+        (λ none. ≤_of_squares ℝ_algebra e p p0 (lin (fits e0 & of_≡ is & none ✕ p0) (reify atom) unfold follows in tt))
+        (λ some. ≤_trans _ _ _ eA (mul_cancel ℝ_algebra A p h some (lin (of_≡ full) (reify atom) unfold follows in tt))))
+      (λ less. ≤_trans _ _ _ (other _ _ less) p0)
+
+-- The time to gain a speed grows with it.
+sooner : (A G1 G2 T1 T2 : ℝ) → (A ≤ 𝟘 → ⊥) → Gains-in A G1 T1 → Gains-in A G2 T2 → G1 ≤ G2 → T1 ≤ T2
+sooner A G1 G2 T1 T2 a0 (p1, h1, p0, pa, h0, full, is, T_is) (p2, h2, q0, qa, k0, full', is', T_is') less =
+    let c = concave A p2 h2 p1 h1 qa h0 full in
+    let by_p : p2 * (T1 - T2) ≤ 𝟘 = lin (c & less & of_≡ is & of_≡ is' & multiple p2 (of_≡ T_is) & multiple p2 (of_≡ T_is')) (reify atom) unfold follows in tt in
+    classical (p2 ≤ 𝟘) T1 T2
+      (λ none.
+        let e : p2 ≡ 𝟘 = ≤_antisymm _ _ none q0 in
+        let nothing : (h : ℝ) → A * h ≡ 𝟘 → h ≤ 𝟘 = λ h z. mul_cancel ℝ_algebra h 𝟘 A a0 (lin (of_≡ z) (reify atom) unfold follows in tt) in
+        let k : h2 ≤ 𝟘 = nothing h2 (to_≡ (lin (of_≡ full' & multiple h2 (of_≡ e)) (reify atom) unfold follows in tt)) in
+        let sq : p1 * p1 ≤ 𝟘 = lin (less & of_≡ is & of_≡ is' & multiple (p2 + h2) (of_≡ e) & p0 ✕ h0) (reify atom) unfold follows in tt in
+        let q : p1 ≤ 𝟘 = ≤_of_squares ℝ_algebra p1 𝟘 (≤_refl _) (lin sq (reify atom) unfold follows in tt) in
+        let e1 : p1 ≡ 𝟘 = ≤_antisymm _ _ q p0 in
+        let k1 : h1 ≤ 𝟘 = nothing h1 (to_≡ (lin (of_≡ full & multiple h1 (of_≡ e1)) (reify atom) unfold follows in tt)) in
+        lin (of_≡ T_is & of_≡ T_is' & q & k1 & q0 & k0) (reify atom) unfold follows in tt)
+      (λ some. mul_cancel ℝ_algebra T1 T2 p2 some (lin by_p (reify atom) unfold follows in tt))
+
+-- The peak of the motion with one peak that would take the time of the ramps to P and back.
+peak_for : (P A : ℝ) → ((p h : ℝ) → p ≤ A → 𝟘 ≤ h → A * h ≡ p * h → P + P ≡ p + p + h
+      → ((P ≤ A) × (p * (p + h) ≡ P * P)) ⊎ ((A ≤ P) × (p * (p + h) ≡ A * (two * P - A))) → ((x : ℝ) → x ≤ A → x ≤ P → x ≤ p) → ⊥) → ⊥
+peak_for P A each = split (P ≤ A)
+    (λ free. each P 𝟘 free (≤_refl _) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (inl (free, ring (reify atom) (unfold alike in tt))) (λ x xa xp. xp))
+    (λ held. let over_ = other _ _ held in
+      each A (two * (P - A)) (≤_refl _) (lin over_ (reify atom) unfold follows in tt) refl (ring (reify atom) (unfold alike in tt)) (inr (over_, ring (reify atom) (unfold alike in tt))) (λ x xa xp. xa))
+
+-- ---- A motion that ends near the target
+
+mod _ (σ : Aim) (fair : Fair-aim σ) (d' w' V A t : ℝ) (path : Motion d' σ.u σ.b w' σ.f V A 𝟙 t)
+      (top : Below path.0 t σ.a) (low : Below (λ s. neg (path.0 s)) t σ.n) (slow : Below path.1 t σ.v)
+      (fast_end : w' ≤ σ.w + σ.m) (slow_end : σ.w - σ.m ≤ w') (near : σ.d - σ.m * t ≤ d') where
+
+  abbrev b : ℝ
+  b = σ.b
+  abbrev f : ℝ
+  f = σ.f
+  abbrev a : ℝ
+  a = σ.a
+  abbrev n : ℝ
+  n = σ.n
+  abbrev l : ℝ
+  l = left-of σ
+  abbrev r : ℝ
+  r = right-of σ
+  abbrev c : ℝ
+  c = gap-of σ
+  abbrev W : ℝ
+  W = σ.w + σ.m
+
+  a0 : σ.a ≤ 𝟘 → ⊥
+  a0 = fair.0
+  n0 : σ.n ≤ 𝟘 → ⊥
+  n0 = fair.1
+
+  -- Half of the time with both ramps in full.
+  abbrev x : ℝ
+  x = ½ * (t + b - f)
+
+  t_is : t ≡ two * x + f - b
+  t_is = ring (reify atom) (unfold alike in tt)
+
+  steep : (f - b ≤ t) × (b - f ≤ t)
+  steep =
+      let it = path.10 𝟘 t (≤_refl _) path.3 (≤_refl _) in
+      (lin (it.1 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt, lin (it.0 & of_≡ path.4 & of_≡ path.5) (reify atom) unfold follows in tt)
+
+  x0 : 𝟘 ≤ x
+  x0 = lin steep.0 (reify atom) unfold follows in tt
+
+  xb : b - f ≤ x
+  xb = lin (steep.1) (reify atom) unfold follows in tt
+
+  -- What a level that is as long has to cover.
+  covers : goal-of σ - four * σ.m * x ≤ asks d' σ.u b w' f V A t path a n σ.v top low slow W fast_end
+  covers = lin near (reify atom) unfold follows in tt
+
+  -- The slowest motions of this time are not too fast,
+  loss : (two * b * x - x * x ≤ c) × (n ≤ x - b → b * b - n * (two * (x - b) - n) ≤ c)
+  loss =
+      let turned = negate d' σ.u b w' f V A 𝟙 t path in
+      let low' : Below turned.0 t n = λ s s0 st. lin (low s s0 st & of_≡ (negated d' σ.u b w' f V A 𝟙 t path s)) (reify atom) unfold follows in tt in
+      let by_peak = λ (p h : ℝ) (bp : neg b ≤ p) (fp : neg f ≤ p) (h0 : 𝟘 ≤ h) (full : n * h ≡ p * h) (time : t ≡ p - neg b + h + (p - neg f)).
+            (one_peak (neg d') (neg σ.u) (neg b) (neg w') (neg f) V A t turned n low' p h bp fp h0 full time).0 in
+      let P = x - b in
+      let bn : neg b ≤ n = lin fair.3 (reify atom) unfold follows in tt in
+      let fn : neg f ≤ n = lin fair.5 (reify atom) unfold follows in tt in
+      let P1 : neg b ≤ P = lin x0 (reify atom) unfold follows in tt in
+      let P2 : neg f ≤ P = lin xb (reify atom) unfold follows in tt in
+      let held : n ≤ P → b * b - n * (two * P - n) ≤ c = λ over_.
+            lin (by_peak n (two * (P - n)) bn fn (lin over_ (reify atom) unfold follows in tt) refl (ring (reify atom) (unfold alike in tt)) & fast_end) (reify atom) unfold follows in tt in
+      (classical (P ≤ n) _ _
+        (λ free. lin (by_peak P 𝟘 P1 P2 (≤_refl _) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) & fast_end) (reify atom) unfold follows in tt)
+        (λ no. let over_ = other _ _ no in lin (held over_ & square_nonneg ℝ_algebra (P - n)) (reify atom) unfold follows in tt),
+       held)
+
+  -- At the limit of the speed.
+  cruising : (xe : ℝ) → x ≤ xe → On-short σ xe → (p h z k : ℝ) → 𝟘 ≤ p → p ≤ a → 𝟘 ≤ h → 𝟘 ≤ z → z ≤ n → 𝟘 ≤ k → a * h ≡ p * h → n * k ≡ z * k
+      → σ.v ≤ l + p * (p + h) → l + p * (p + h) ≡ r + z * (z + k) → two * x ≡ p + p + h + (z + z + k) → ⊥
+  cruising xe late none p h z k p0 pa h0 z0 zn k0 fh fk fast same time =
+      let G1 = σ.v - l in
+      let G2 = σ.v - r in
+      let g1 : 𝟘 ≤ G1 = lin (fair.9 & square_nonneg ℝ_algebra b) (reify atom) unfold follows in tt in
+      let g2 : 𝟘 ≤ G2 = lin (fair.10 & square_nonneg ℝ_algebra f) (reify atom) unfold follows in tt in
+      gains a G1 a0 g1 (λ T1 one. gains n G2 n0 g2 (λ T2 two_.
+        let (p1, h1, q0, qa, k1, full, is, T_is) = one in
+        let (z1, h2, r0, ra, k2, full', is', T_is') = two_ in
+        let s1 = sooner a G1 _ T1 _ a0 one (p, h, p0, pa, h0, fh, refl, refl) (lin fast (reify atom) unfold follows in tt) in
+        let s2 = sooner n G2 _ T2 _ n0 two_ (z, k, z0, zn, k0, fk, refl, refl) (lin (fast & of_≡ same) (reify atom) unfold follows in tt) in
+        let long : T1 + T2 ≤ two * x = lin (s1 & s2 & of_≡ time) (reify atom) unfold follows in tt in
+        let bp = past_start b a G1 p1 h1 fair.2 q0 k1 full is (λ b0. lin (fair.7 b0) (reify atom) unfold follows in tt) in
+        let fz = past_start (neg f) n G2 z1 h2 (lin fair.5 (reify atom) unfold follows in tt) r0 k2 full' is' (λ f0. lin (fair.8 (lin f0 (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) in
+        let most = no_further_on d' σ.u b w' f V A t path a n σ.v top low slow W fast_end p1 h1 z1 h2 (two * x - (T1 + T2)) bp fz q0 r0 k1 k2 (lin long (reify atom) unfold follows in tt) full full'
+              (to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ is') (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ T_is & of_≡ T_is') (reify atom) unfold follows in tt)) in
+        none x T1 T2 late g1 g2 one two_ long
+          (lin (covers & most & multiple (σ.v + l) (of_≡ T_is) & multiple (σ.v + r) (of_≡ T_is')) (reify atom) unfold follows in tt)))
