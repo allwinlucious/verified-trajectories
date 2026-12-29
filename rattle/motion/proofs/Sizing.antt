@@ -1,0 +1,221 @@
+-- Limits of the size of a motion: `sizing`.
+from RattleGenerated.Prelude use ThisTarget
+mod Sizing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Ieee use Float, binary64, inf, lt, of_bits
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.FloatOps use lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use sizes
+from Rattle.motion.crate.proofs.Reaching use square-nonneg
+from Rattle.motion.specs.Seen use Allowed, Climbs, Does, Limited, Modest, most-in, Ordinary, Rate-close, Rate-free, Reaches, share, Shrinks, Speed-close, Speed-free, Stands, Tight, Top-squared, Turning-up, Under, Up-to
+from Rattle.pairs.specs use part, size
+from native.Rat use mul_nonneg, stable, total
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ≤_dec
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- What of the errors of a computed bound and of a test does not count, for a limit from 10⁻⁶ on.
+past : (y n z : ℚ) → 1 // 1000001 ≤ y → 𝟘 ≤ n → z ≤ n + part 43 * n + part 880 → n + (1 // (2 ^ 31)) * n ≤ y + 1 // (2 ^ 900) → z ≤ y
+past y n z low n0 near room = elim (≤_dec n (1 // 10000000)) [
+    | inl small ↦ lin (small & low & near) (reify atom) unfold follows in tt
+    | inr large ↦ lin (total _ _ large & near & room) (reify atom) unfold follows in tt
+  ]
+
+-- y is at most `far`, up to 1.1·10⁻⁶ of it.
+near-to : (y n : ℚ) → 1 // 1000001 ≤ y → y ≤ (10000011 // 10000000) * n + 1 // (2 ^ 900) → (9 // 10000000 ≤ n) × (y ≤ (1000001101 // 1000000000) * n)
+near-to y n low tight =
+    let some : 9 // 10000000 ≤ n = lin (low & tight) (reify atom) unfold follows in tt in
+    (some, lin (some & tight) (reify atom) unfold follows in tt)
+
+squares : (x y : ℚ) → 𝟘 ≤ x → x ≤ y → x * x ≤ y * y
+squares x y x0 up =
+    let y0 : 𝟘 ≤ y = lin (x0 & up) (reify atom) unfold follows in tt in
+    lin (up ✕ x0 & up ✕ y0) (reify atom) unfold follows in tt
+
+LO : 1 // 1000001 ≤ 4722366482869645 // 4722366482869645213696
+unfolding computes
+LO = tt
+
+low-of : (y : Float) → Limit y → 1 // 1000001 ≤ val y
+low-of y L = lin (L.1 & LO) (reify atom) unfold follows in tt
+
+not-both : (x : Float) → IsFinite x → x ≡ inf false → ⊥
+not-both x X e = subst IsFinite e X
+
+-- 8 t as the program has it.
+abbrev Eightfold : ℚ → ℚ → Type 0
+Eightfold t t8 = (𝟘 ≤ t) × (t ≤ nat 7000) × (𝟘 ≤ t8) × (t8 ≤ nat 8 * t + part 49 * t + part 1000)
+
+-- ---- The accelerations, from b to f under the jerk limit j and the speed limit v, which is c times the given one, or missing.
+
+mod _ (b f j v given-v : Float) (c : ℚ) (B : Ordinary b) (F' : Ordinary f) (J : Limit j) (V : Shrinks c given-v v) (given-a a : Float) (r : ℚ) (A : Shrinks r given-a a)
+      (t t8 : Float) (T' : Eightfold (val t) (val t8)) where
+  j0 : 𝟘 ≤ val j
+  j0 = lin J.1 (reify atom) unfold follows in tt
+
+  j-most : val j ≤ nat 1000000000
+  j-most = lin J.2 (reify atom) unfold follows in tt
+
+  abbrev Free : ℚ → Type 0
+  Free = Rate-free (val b) (val f) (val j) (val t) given-v c
+
+  abbrev Close : ℚ → Type 0
+  Close = Rate-close (val b) (val f) (val j) (val t) given-v c
+
+  abbrev z8 : ℚ
+  z8 = most-in (val b) (val f) (val j) (nat 8 * val t)
+
+  -- What reaches the computed bound in the time t is free.
+  free-rate : (n : Float) → Climbs b f j v t n → (z : ℚ) → val n ≤ z
+      → (most-in (val b) (val f) (val j) (val t) ≤ val n + (1 // (2 ^ 45)) * val n + 1 // (2 ^ 900) → most-in (val b) (val f) (val j) (val t) ≤ z)
+      → Free z
+  free-rate n (_, n0, up, _, _) z over far = elim up [
+      | inl near ↦ inl (far near)
+      | inr (L, top) ↦ elim V [
+        | inl (X, _, is) ↦ inr (X, lin (n0 & over) (reify atom) unfold follows in tt,
+            subst (λ w. Top-squared (val b) (val f) (val j) w ≤ z * z) is (lin (top & squares _ _ n0 over) (reify atom) unfold follows in tt))
+        | inr (e, _) ↦ absurd (not-both v L.0 e)
+      ]
+    ]
+
+  -- Where `under` finds no limit there is none that counts.
+  either : {Near : Type 0} (cap : Float) → Under a cap → (a ≡ inf false → Near)
+      → (IsFinite given-a × (val cap ≤ r * val given-a)) ⊎ (((given-a ≡ inf false) ⊎ (IsFinite given-a × (nat 1000000000 ≤ r * val given-a))) × Near)
+  either cap (inl none) near = elim A [
+      | inl (_, L, _) ↦ absurd (not-both a L.0 none)
+      | inr (_, reason) ↦ inr (reason, near none)
+    ]
+  either cap (inr (X, less)) near = elim A [
+      | inl (G, _, e) ↦ inl (G, lin (less & e) (reify atom) unfold follows in tt)
+      | inr (e, _) ↦ absurd (not-both a X e)
+    ]
+
+  hard-most : (hard : Float) → Climbs b f j v t8 hard → val hard ≤ z8 + part 43 * z8 + part 890
+  hard-most hard (_, _, _, down, _) =
+      lin (down & T'.3 ✕ j0 & T'.0 ✕ j0 & j-most & (sizes (val b)).2 & (sizes (val f)).2) (reify atom) unfold follows in tt
+
+  squared : (hard : Float) → Climbs b f j v t8 hard → (g : ℚ) → g * g ≤ (1000002203 // 1000000000) * (val hard * val hard)
+      → IsFinite given-v → (nat 1000000000 ≤ c * val given-v) ⊎ (g * g ≤ share * share * Top-squared (val b) (val f) (val j) (c * val given-v))
+  squared hard (_, _, _, _, top) g less X = elim V [
+      | inl (_, L, is) ↦ inr (subst (λ w. g * g ≤ share * share * Top-squared (val b) (val f) (val j) w) is
+          (lin (top L & less & square-nonneg (val hard)) (reify atom) unfold follows in tt))
+      | inr (_, reason) ↦ elim reason [
+        | inl e ↦ absurd (not-both given-v X e)
+        | inr (_, far) ↦ inl far
+      ]
+    ]
+
+  close-rate : (cap hard : Float) → Limit cap → Climbs b f j v t8 hard → Tight cap hard → (val cap ≤ 1 // 1000000) ⊎ Close (val cap)
+  close-rate cap hard C H (inl small) = inl small
+  close-rate cap hard C H (inr tight) =
+      let (some, less) = near-to _ _ (low-of cap C) tight in
+      let c0 : 𝟘 ≤ val cap = lin (low-of cap C) (reify atom) unfold follows in tt in
+      inr (lin (some & less & hard-most hard H) (reify atom) unfold follows in tt,
+        squared hard H (val cap) (lin (squares _ _ c0 less & square-nonneg (val hard)) (reify atom) unfold follows in tt))
+
+  rate : (cap need hard : Float) → Limit cap → Under a cap → Does a cap need → Climbs b f j v t need → Climbs b f j v t8 hard → (a ≡ inf false → Tight cap hard)
+      → Stands given-a r cap Free Close
+  rate cap need hard C under does N H tight = elim does [
+      | inl (X, is) ↦ elim A [
+        | inl (G, _, e) ↦ inl (G, is ∙ e)
+        | inr (e, _) ↦ absurd (not-both a X e)
+      ]
+      | inr room ↦
+        let n0 = N.1 in
+        let over = past _ _ (val need) (low-of cap C) n0 (lin n0 (reify atom) unfold follows in tt) room in
+        inr (free-rate need N (val cap) over (λ near. past _ _ _ (low-of cap C) n0 (lin (near & n0) (reify atom) unfold follows in tt) room),
+          either cap under (λ none. close-rate cap hard C H (tight none)))
+    ]
+
+  -- An acceleration that is close, for a bound that can be as good as 0.
+  close-by : (hard : Float) → Climbs b f j v t8 hard → (g : ℚ) × Close g × (𝟘 ≤ g) × (val hard ≤ g + part 800)
+  close-by hard H = elim (≤_dec (part 850) z8) [
+      | inl some ↦ (val hard, (lin (hard-most hard H & some) (reify atom) unfold follows in tt,
+          squared hard H (val hard) (lin (square-nonneg (val hard)) (reify atom) unfold follows in tt)), H.1, lin tt (reify atom) unfold follows in tt)
+      | inr none ↦ (𝟘, (lin ((sizes (val b)).2 & (sizes (val f)).2 & j0 ✕ T'.0) (reify atom) unfold follows in tt,
+          squared hard H 𝟘 (lin (square-nonneg (val hard)) (reify atom) unfold follows in tt)), lin tt (reify atom) unfold follows in tt,
+          lin (hard-most hard H & total _ _ none) (reify atom) unfold follows in tt)
+    ]
+
+  close-most : (g : ℚ) → Close g → g ≤ nat (2 ^ 60)
+  close-most g (less, _) = lin (less & B.1 & F'.1 & T'.1 ✕ j0 & j-most) (reify atom) unfold follows in tt
+
+  -- ---- The speeds, from u to w: v is their limit.
+  mod _ (u w : Float) (U : Ordinary u) (W : Ordinary w) where
+    abbrev Rate : ℚ → Type 0
+    Rate g = Limited given-a r g ⊎ Free g
+
+    abbrev Rate' : ℚ → Type 0
+    Rate' g = Limited given-a r g ⊎ Close g
+
+    -- The acceleration that the program takes: the bound, or the limit.
+    abbrev Taken : Float → Float → Type 0
+    Taken bound g = (g ≡ bound) ⊎ ((g ≡ a) × IsFinite a)
+
+    given-rate : IsFinite a → Limited given-a r (val a)
+    given-rate X = elim A [ | inl (G, _, e) ↦ (G, e) | inr (e, _) ↦ absurd (not-both a X e) ]
+
+    a-most : IsFinite a → (𝟘 ≤ val a) × (val a ≤ nat 1000000000)
+    a-most X = elim A [ | inl (_, L, _) ↦ (lin L.1 (reify atom) unfold follows in tt, lin L.2 (reify atom) unfold follows in tt) | inr (e, _) ↦ absurd (not-both a X e) ]
+
+    speed-free : (cap need g reached : Float) → Limit cap → Climbs b f j v t need → Taken need g → Reaches u w g t reached
+        → val reached + (1 // (2 ^ 31)) * val reached ≤ val cap + 1 // (2 ^ 900) → Speed-free (val u) (val w) (val t) Rate (val cap)
+    speed-free cap need g reached C N (inr (is, X)) (_, r0, up, _) room =
+        (val a, inl (given-rate X), past _ _ _ (low-of cap C) r0
+          (subst (λ g. most-in (val u) (val w) g (val t) ≤ val reached + part 43 * val reached + part 880) (ap val is) (lin (up & r0) (reify atom) unfold follows in tt)) room)
+    speed-free cap need g reached C N (inl is) (_, r0, up, _) room =
+        let n = val need in
+        let up' = subst (λ g. most-in (val u) (val w) g (val t) ≤ val reached + (1 // (2 ^ 45)) * val reached + 1 // (2 ^ 900)) (ap val is) up in
+        let n0 = N.1 in
+        let nt = mul_nonneg _ _ n0 T'.0 in
+        (n + (1 // (2 ^ 45)) * n + 1 // (2 ^ 900), inr (free-rate need N _ (lin n0 (reify atom) unfold follows in tt) (λ near. near)),
+          past _ _ _ (low-of cap C) r0 (lin (up' & r0 & nt & T'.0 & T'.1 & (sizes (val u)).2 & (sizes (val w)).2) (reify atom) unfold follows in tt) room)
+
+    speed-close : (cap hard g reached turn far : Float) → Limit cap → Climbs b f j v t8 hard → Taken hard g → Reaches u w g t8 reached → Turning-up u w b f j turn
+        → (far ≡ turn) ⊎ (far ≡ reached) → Tight cap far
+        → (val cap ≤ 1 // 1000000) ⊎ Speed-close (val u) (val w) (val b) (val f) (val j) (val t) Rate' (val cap)
+    speed-close cap hard g reached turn far C H taken (_, _, _, down) (_, _, (s, h, s-is, h-is, most)) which (inl small) = inl small
+    speed-close cap hard g reached turn far C H taken (_, _, _, down) (_, _, (s, h, s-is, h-is, most)) (inl is) (inr tight) =
+        let (some, less) = near-to _ _ (low-of cap C) tight in
+        let e = ap val is in
+        inr (inr (s, h, s-is, h-is, lin (less ✕ j0 & some ✕ j0 & some ✕ J.1 & J.1 & some & multiple (val j) e & e & most) (reify atom) unfold follows in tt))
+    speed-close cap hard g reached turn far C H taken (_, _, _, down) (_, _, (s, h, s-is, h-is, most)) (inr is) (inr tight) =
+        let (some, less) = near-to _ _ (low-of cap C) tight in
+        let e = ap val is in
+        let ends = (sizes (val u)).2 & (sizes (val w)).2 in
+        inr (inl (elim taken [
+          | inr (g-is, X) ↦
+            let (a0, a1) = a-most X in
+            (val a, inl (given-rate X), lin (less & some & e & down & multiple (val t8) (ap val g-is) & T'.3 ✕ a0 & T'.0 ✕ a0 & a1 & ends) (reify atom) unfold follows in tt)
+          | inl g-is ↦
+            let (z, close, z0, over) = close-by hard H in
+            (z, inr close, lin (less & some & e & down & multiple (val t8) (ap val g-is) & over ✕ T'.2 & T'.3 ✕ z0 & T'.0 ✕ z0 & close-most z close & T'.3 & T'.1 & T'.0 & ends) (reify atom) unfold follows in tt)
+        ]))
+
+    speed : (cap need hard g g8 r1 r8 turn far : Float) → Limit cap → Under v cap → Does v cap r1 → Climbs b f j v t need → Climbs b f j v t8 hard
+        → Taken need g → Taken hard g8 → Reaches u w g t r1 → Reaches u w g8 t8 r8 → Turning-up u w b f j turn → (far ≡ turn) ⊎ (far ≡ r8)
+        → (v ≡ inf false → Tight cap far)
+        → Stands given-v c cap (Speed-free (val u) (val w) (val t) Rate) (Speed-close (val u) (val w) (val b) (val f) (val j) (val t) Rate')
+    speed cap need hard g g8 r1 r8 turn far C under does N H taken taken8 R1 R8 turned which tight = elim does [
+        | inl (X, is) ↦ elim V [
+          | inl (G, _, e) ↦ inl (G, is ∙ e)
+          | inr (e, _) ↦ absurd (not-both v X e)
+        ]
+        | inr room ↦ inr (speed-free cap need g r1 C N taken R1 room, elim under [
+            | inl none ↦ elim V [
+              | inl (_, L, _) ↦ absurd (not-both v L.0 none)
+              | inr (_, reason) ↦ inr (reason, speed-close cap hard g8 r8 turn far C H taken8 R8 turned which (tight none))
+            ]
+            | inr (X, less) ↦ elim V [
+              | inl (G, _, e) ↦ inl (G, lin (less & e) (reify atom) unfold follows in tt)
+              | inr (e, _) ↦ absurd (not-both v X e)
+            ]
+          ])
+      ]
