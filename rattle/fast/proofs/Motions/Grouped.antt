@@ -2,6 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Grouped ⦃this_target : ThisTarget⦄ where
 
+from RattleGenerated.Prelude use Bool, false, true
 from Rattle.fast.crate.proofs.Motions.Along use compare, known_inv
 from Rattle.fast.crate.proofs.Motions.Crosses use
     known_mul, known_neg, known_rat, Rational, split, Tame, tame_add, tame_id, tame_known, tame_max, tame_mul, tame_neg
@@ -9,7 +10,7 @@ from Rattle.fast.crate.proofs.Motions.InUnits use keeps, listed_from
 from Rattle.fast.crate.proofs.Motions.Swept use share, smaller
 from Rattle.fast.specs.Clause use Ask, Keeps-at, Window
 from Rattle.fast.specs.Goals.Listed use
-    Able, Allowed, Edges, Ends-in, Keeps, Listed-group, Misses-by, Moves-between, Peak, Shut, Shut-group, Takes-to, Target, Unlisted-from, Unlisted-group
+    Able, Allowed, Edges, Ends-in, Enters, Enters-group, Keeps, Listed-group, Misses-by, Moves-between, Peak, Shut, Shut-group, Takes-to, Target, Unlisted-from, Unlisted-group
 from Rattle.fast.specs.Group use Needs-in, Within
 from Rattle.fast.specs.Lemmas.Levels use sized
 from Rattle.fast.specs.One use part
@@ -356,27 +357,36 @@ mod _ (W : Window) (q : Ask) (θ : ℚ) (able : Able q) (target : Target q q.w) 
 
     lists : (T : ℝ) → Unlisted-group W q θ o T → Unlisted-from q edges o T
     lists T (one, two, peaks) =
-        (λ s os m. ≤_of_not-lt _ _ (λ early.
+        (λ s os m most. ≤_of_not-lt _ _ (λ early.
            let (_, _, speeds, places) = facts s os in
            within_edges s (edges.near s) (edges.fast s) os (speeds, ≤_refl _, ≤_refl _, places) (λ ok.
              not-lt_of_≤ _ _ (one s _ _ os ok (λ x' y' other. let e = outside s x' y' os other in
-               (lin e.1 (reify atom) unfold follows in tt, lin e.2 (reify atom) unfold follows in tt)) (misses s _ _ m)) early)),
-         λ s os m. ≤_of_not-lt _ _ (λ early.
+               (lin e.1 (reify atom) unfold follows in tt, lin e.2 (reify atom) unfold follows in tt)) (misses s _ _ m)
+               (λ x' m'. lin (most (d + x') (subst (λ z. Takes-to q s (d + x') z) (missed w (edges.fast s)) m')) (reify atom) unfold follows in tt)) early)),
+         λ s os m least. ≤_of_not-lt _ _ (λ early.
            let (_, _, speeds, places) = facts s os in
            within_edges s (edges.far s) (edges.slow s) os (≤_refl _, speeds, places, ≤_refl _) (λ ok.
              not-lt_of_≤ _ _ (two s _ _ os ok (λ x' y' other. let e = outside s x' y' os other in
-               (lin e.0 (reify atom) unfold follows in tt, lin e.3 (reify atom) unfold follows in tt)) (misses s _ _ m)) early)),
-         λ down p h s x y os peak ends. ≤_of_not-lt _ _ (λ early.
+               (lin e.0 (reify atom) unfold follows in tt, lin e.3 (reify atom) unfold follows in tt)) (misses s _ _ m)
+               (λ x' m'. lin (least (d + x') (subst (λ z. Takes-to q s (d + x') z) (missed w (edges.slow s)) m')) (reify atom) unfold follows in tt)) early)),
+         λ down p h s x y os peak ends enters. ≤_of_not-lt _ _ (λ early.
            within_edges s x y os ends (λ ok.
              not-lt_of_≤ _ _ (peaks down p h s (x - d) (y - w) os
-               (subst (λ z. Peak q down p h s z (w + (y - w))) (sym (missed d x)) (subst (λ z. Peak q down p h s x z) (sym (missed w y)) peak)) ok) early)))
+               (subst (λ z. Peak q down p h s z (w + (y - w))) (sym (missed d x)) (subst (λ z. Peak q down p h s x z) (sym (missed w y)) peak)) ok (entered down s x y os enters)) early)))
+      where
+        entered : (down : Bool) (s x y : ℝ) → o ≤ s → Enters q edges down s x y → Enters-group W q θ down s (x - d) (y - w)
+        entered down s x y os (inl ramp) = inl ramp
+        entered false s x y os (inr (inl is)) = inr (inl (λ x' y' other. lin ((outside s x' y' os other).0 & of_≡ is) (reify atom) unfold follows in tt))
+        entered false s x y os (inr (inr is)) = inr (inr (λ x' y' other. lin ((outside s x' y' os other).2 & of_≡ is) (reify atom) unfold follows in tt))
+        entered true s x y os (inr (inl is)) = inr (inl (λ x' y' other. lin ((outside s x' y' os other).1 & of_≡ is) (reify atom) unfold follows in tt))
+        entered true s x y os (inr (inr is)) = inr (inr (λ x' y' other. lin ((outside s x' y' os other).3 & of_≡ is) (reify atom) unfold follows in tt))
 
     by_fourth : (T : ℝ) → Shut-group W q θ o → Unlisted-group W q θ o T
         → (s x y : ℝ) → o ≤ s → Misses-by q s x y → Within W q θ s x y → T ≤ s
     by_fourth T shut unlisted s x y os path within =
         let limits = path.9 s path.3 (≤_refl _) in
         let small : abs (w + y) ≤ real q.v = abs_le _ _ (lin (limits.2 & of_≡ path.7) (reify atom) unfold follows in tt) (lin (limits.3 & of_≡ path.7) (reify atom) unfold follows in tt) in
-        listed_from q edges o T able moves (shuts shut) (lists T unlisted) (d + x) (w + y) s os path (outside s x y os (within, small))
+        listed_from q edges o T able (λ s' os' _. moves s' os') (shuts shut) (lists T unlisted) (d + x) (w + y) s os path (outside s x y os (within, small))
 
   -- ---- The fourth case
 
