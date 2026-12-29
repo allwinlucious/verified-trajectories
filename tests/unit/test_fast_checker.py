@@ -158,9 +158,10 @@ class FastChecker(unittest.TestCase):
             answer = right()
             answer.words[at] = wrong
             self.assertTrue(faulty(given, None, answer, False), at)
-        answer = right()
-        answer.way[2] = 1.0
-        self.assertTrue(faulty(given, None, answer, False))
+        for wrong in (1.0, -0.0):
+            answer = right()
+            answer.way[2] = wrong
+            self.assertTrue(faulty(given, None, answer, False), wrong)
 
     def test_repairs_what_is_left_of_a_motion(self):
         start = (0.0, 1.0, 2.0 ** -52, 6.0, 1.0, 0.0, 2.0, 1.0, 1.0)

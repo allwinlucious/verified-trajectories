@@ -212,7 +212,7 @@ def lasts(r, phases):
 
 def packed(given, r):
     """Whether a motion of one joint is written as the library reads it: the row of phases, the request, and no way back before it."""
-    return (r.row, r.lead, r.down) == (3, 0, 0) and r.flip <= 1 and tuple(r.words[:8]) == (*given[:6], given[8], 0.0) and not any(r.way)
+    return (r.row, r.lead, r.down) == (3, 0, 0) and r.flip <= 1 and tuple(r.words[:8]) == (*given[:6], given[8], 0.0) and not any(bytes(r.way))
 
 
 def faulty(given, q, r, group):

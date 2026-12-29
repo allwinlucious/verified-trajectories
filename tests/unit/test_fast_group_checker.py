@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fast_group import CLAUSE, INF, Planner, Ramps, along, joint, lifted, main, most_refused, move, nearest, off, read_cases
+from check_fast_group import CLAUSE, INF, Joint, Move, Planner, Ramps, along, joint, lifted, main, most_refused, move, nearest, off, read_cases
 
 
 class FastGroupChecker(unittest.TestCase):
@@ -95,6 +95,13 @@ class FastGroupChecker(unittest.TestCase):
             planner.library = SimpleNamespace(fast_judge_group=lambda *asked: said, fast_judge_plain_group=lambda *asked: said)
             for jerk in (True, False):
                 self.assertEqual(planner.judge([], [], jerk), said)
+
+    def test_the_judge_is_told_how_many_answers_there_are(self):
+        planner = object.__new__(Planner)
+        planner.library = SimpleNamespace(fast_judge_group=lambda joints, n, answers, m: 0 if n.value == m.value else 256)
+        joints = (Joint * 1)(joint([0, 0, 0, 0, 0, 0, 1, 1, 1]))
+        self.assertEqual(planner.judge(joints, (Move * 0)(), True), 256)
+        self.assertEqual(planner.judge(joints, (Move * 1)(), True), 0)
 
     def test_kept_wrong_answers(self):
         cases = list(read_cases())

@@ -87,8 +87,7 @@ class Planner:
         self.library = ctypes.CDLL(str(Path(path).resolve()))
 
     def call(self, name, joints, answers, *more):
-        n = ctypes.c_size_t(len(joints))
-        return getattr(self.library, name)(joints, n, answers, n, *more)
+        return getattr(self.library, name)(joints, ctypes.c_size_t(len(joints)), answers, ctypes.c_size_t(len(answers)), *more)
 
     def plan(self, joints, jerk, raised=True):
         """The answer. `raised`: also under limits raised by a hair; then `self.raised` says whether it is one under these."""
