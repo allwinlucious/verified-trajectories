@@ -11,7 +11,7 @@ use pairs::pair::{above, add, below, exactly, multiply, subtract};
 
 use crate::group::{Known, apart_at, spanned, whole_at};
 use crate::group_answer::{Fixed, gentle, mix, need, settle, settled};
-use crate::group_check::{Move, around, coasts, direction, fair, glides, lasting, one_ramp, onwards, rests, room, run, seconds, stays, strays_alone, strays_closely, waits, waits_behind, waits_past, whole};
+use crate::group_check::{Move, around, coasts, direction, fair, glides, inverse, lasting, one_ramp, onwards, rests, room, run, seconds, stays, strays_alone, strays_closely, waits, waits_behind, waits_past, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::near::{Bow, CORNERS, EDGE, Look, Peaks, ahead, arc, balanced, behind, bend, beside, bow, cruises, early, gain, held, lasts_until, later, made, missing, moved, polish, pulse, sharp, short_of, slight, slower, stretches, taken, toward};
 use crate::plain_group_near::reach;
@@ -24,8 +24,30 @@ use crate::twice::{max, min, neg, scale, times};
 // ---- The test
 
 /// Four times what the speeds at the ends lack of the way in the time t, for each second, and a little more.
-fn lacks(s: &Sums, speeds: f64, t: f64) -> f64 {
-    by(4.000000001, sum(size(subtract(s.d2, multiply(add(s.u, s.w), exactly(t))).high), by(1e-15, by(speeds, t)))) / t
+fn lacks<level l>(s: &Sums, speeds: f64, t: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Asked t × specs.Adds s.now speeds }
+    ensures lacks { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Lacks q (specs.val t) result }
+{
+    let way = size(subtract(s.d2, multiply(add(s.u, s.w), exactly(t))).high);
+    size(by(by(4.000000001, sum(way, by(1e-15, by(speeds, t)))), inverse(t)))
+}
+
+/// The acceleration that the errors are counted in, times the time, at every time between two: at most the limit, one at an end, twice the
+/// change of the speed, or four times what the speeds at the ends lack of the way for each second. The last is greatest at one of the two times.
+fn counted<level l>(s: &Sums, speeds: f64, from: f64, to: f64) -> f64
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Adds s.now speeds × specs.Since from × specs.Asked to }
+    ensures sized { specs.Counting-up result }
+    ensures counts { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Counts-over q from to result }
+{
+    let most = by(s.cap, to);
+    if !(from > 0.0) {
+        return most;
+    }
+    let ends = by(larger(size(s.a0), size(s.af)), to);
+    let change = by(2.000000001, size(subtract(s.w, s.u).high));
+    smaller(most, larger(larger(ends, change), larger(lacks(s, speeds, from), lacks(s, speeds, to))))
 }
 
 /// What a motion that counts against an answer may miss of the speed, and of the way for each second, at every time between two: the share
@@ -37,14 +59,11 @@ fn rooms<level l>(s: &Sums, from: f64, to: f64, part: f64) -> (f64, f64)
     ensures covers { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Covers-all q from to result.0 result.1 }
 {
     let speeds = sum(size(s.u.high), size(s.w.high));
-    // The acceleration that the errors are counted in, times the time: at most the limit, one at an end, twice the change of the speed, or
-    // four times what the speeds at the ends lack of the way for each second. The last is greatest at one of the two times.
-    let ends = larger(by(larger(size(s.a0), size(s.af)), to), by(2.000000001, size(subtract(s.w, s.u).high)));
-    let most = by(s.cap, to);
-    let count = if from > 0.0 { smaller(most, larger(ends, larger(lacks(s, speeds, from), lacks(s, speeds, to)))) } else { most };
-    // The corners are requests in pairs, which lose a 2^-103rd of the speeds.
-    let speed = sum(by(by(1.1368683772161603e-13, part), smaller(count, s.speed.high)), by(7.888609052210118e-31, speeds)); // 2^-43 and 2^-100
-    let way = by(part, smaller(sum(by(2.2737367544323206e-13, count), by(8.881784197001252e-16, speeds)), by(2.2737367544323206e-13, s.speed.high)));
+    let count = counted(s, speeds, from, to);
+    // 2^-43 and 2^-98, 2^-42 and 2^-50, and more than what products next to 0 lose.
+    // The corners are requests in pairs, which lose up to a 2^-99th of the speeds.
+    let speed = sum(by(by(1.1368683772161603e-13, part), smaller(count, s.speed.high)), sum(by(3.2e-30, speeds), 1e-270));
+    let way = by(part, smaller(sum(by(2.2737367544323206e-13, count), sum(by(8.881784197001252e-16, speeds), 1e-270)), by(2.2737367544323206e-13, s.speed.high)));
     (speed, way)
 }
 
@@ -372,7 +391,7 @@ fn passes<level l>(s: &Sums, speed: f64, pace: f64, from: f64, to: f64) -> bool
     requires { specs.Held-by specs.Edge s.now speed pace × specs.Between-times from to }
     ensures after {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Edge q speed pace
-        → (down : _) × specs.After-edge q speed pace down from to
+        → specs.Passes-edge q speed pace from to
     }
 {
     before(s, speed, pace, to) || gets_open(s, false, speed, pace, from, to) || gets_open(s, true, speed, pace, from, to)
