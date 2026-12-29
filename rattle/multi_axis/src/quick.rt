@@ -1,0 +1,123 @@
+#![dialect(Rust)]
+
+// `solve::together` in twice the digits of a double. Every comparison that picks a word has an error of less than a share of 2⁻⁹⁷, and one
+// that is closer than that is left to the exact numbers of solve.rt: then there is no answer here.
+
+use position_jerk::motion::{fastest, Profile};
+
+use crate::guess::{jerk, loosen, noise, span, stretch, times, two_sum, Twice};
+use crate::solve::Joint;
+
+// Below these the last digits of a product could be lost.
+const SHORT: f64 = 1e-120;
+
+const REST: Profile = Profile { r: 0.0, h: 0.0, c: 0.0, k: 0.0 };
+
+// Whether x * a <= b, if that is sure.
+#[inline(always)]
+#[total]
+fn under(x: f64, a: Twice, b: Twice) -> Option<bool> {
+    let p = x * a.0;
+    let low = x.mul_add(a.0, -p) + x * a.1;
+    let left = (b.0 - p) + (b.1 - low);
+    if left > noise(b.0) { Some(true) } else if left < -noise(b.0) { Some(false) } else { None }
+}
+
+// Whether that holds for x and not for the next number.
+#[inline(always)]
+#[total]
+fn last_under(x: f64, a: Twice, b: Twice) -> Option<(bool, bool)> {
+    match (under(x, a, b), under(f64::from_bits(x.to_bits().wrapping_add(1)), a, b)) {
+        (Some(here), Some(next)) => Some((here, next)),
+        _ => None,
+    }
+}
+
+// The largest jerk for these times under the limits of q that does not pass its target.
+#[inline(always)]
+#[total]
+fn strongest(r: f64, h: f64, c: f64, m: f64, q: &Joint) -> Option<f64> {
+    let k = f64::from_bits(jerk(r, h, c, m, q.v_max, q.a_max, q.j_max));
+    let rise = times((r, 0.0), two_sum(r, h));
+    let both = two_sum(r + r, h);
+    let all = two_sum(both.0, c);
+    let whole = times(rise, two_sum(all.0, all.1 + both.1));
+    let a = last_under(k, (r, 0.0), loosen(q.a_max))?;
+    let v = last_under(k, rise, loosen(q.v_max))?;
+    let d = last_under(k, whole, (m, 0.0))?;
+    if k > 0.0 && k <= q.j_max && a.0 && v.0 && d.0 && !(k < q.j_max && a.1 && v.1 && d.1) { Some(k) } else { None }
+}
+
+// The least number that is at least x * to / own.
+#[inline(always)]
+#[total]
+fn stretched(x: f64, to: Twice, own: Twice) -> Option<f64> {
+    if x == 0.0 {
+        return Some(0.0);
+    }
+    let w = stretch(x, to, own);
+    if x < SHORT || w == 0 {
+        return None;
+    }
+    let y = f64::from_bits(w);
+    let b = times((x, 0.0), to);
+    if under(y, own, b) == Some(false) && under(f64::from_bits(w - 1), own, b) == Some(true) { Some(y) } else { None }
+}
+
+#[total]
+fn slowed(p: &Profile, q: &Joint, to: Twice) -> Option<Profile> {
+    let m = q.distance.abs();
+    if m == 0.0 {
+        return Some(REST);
+    }
+    let own = span(p.r, p.h, p.c);
+    let gap = (to.0 - own.0) + (to.1 - own.1);
+    let (r, h, c) = if gap == 0.0 {
+        (p.r, p.h, p.c)
+    } else {
+        (stretched(p.r, to, own)?, stretched(p.h, to, own)?, stretched(p.c, to, own)?)
+    };
+    let k = strongest(r, h, c, m, q)?;
+    Some(Profile { r, h, c, k: if q.distance < 0.0 { -k } else { k } })
+}
+
+/// The answer of `solve::together`, if every comparison is sure.
+#[total]
+pub fn together<level l>(joints: &[Joint]) -> Option<Vec<Profile>>
+    where l >= 1, logic l
+    ensures { (ps : _) → result ≡ Some ps → specs.together_of joints.now ≡ Ok ps }
+{
+    if joints.len() == 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(joints.len());
+    let mut to = (0.0, 0.0);
+    let mut longest = REST;
+    for q in joints {
+        let m = q.distance.abs();
+        if !((m == 0.0 || (SHORT <= m && m <= 7e12)) && 1e-6 <= q.v_max && q.v_max < 1e9 && 1e-6 <= q.a_max && q.a_max < 1e9
+            && 1e-6 <= q.j_max && q.j_max < 1e9) {
+            return None;
+        }
+        match fastest(m, q.v_max, q.a_max, q.j_max) {
+            Err(_) => return None,
+            Ok(p) => {
+                let t = span(p.r, p.h, p.c);
+                let more = (t.0 - to.0) + (t.1 - to.1);
+                if more > noise(t.0) {
+                    to = t;
+                    longest = p;
+                } else if more >= -noise(t.0) && !(p.r == longest.r && p.h == longest.h && p.c == longest.c) {
+                    return None;
+                }
+                out.push(p);
+            }
+        }
+    }
+    let mut i = 0;
+    while i < joints.len() {
+        out[i] = slowed(&out[i], &joints[i], to)?;
+        i += 1;
+    }
+    Some(out)
+}
