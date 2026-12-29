@@ -3,12 +3,14 @@
 //! Next to a tie: motions that may answer, of which the shortest that lands does.
 
 use pairs::exact::{Pair, two_prod, two_sum};
-use pairs::pair::{add, exactly, multiply, subtract};
+use pairs::filter::{difference, product, sum};
+use pairs::once::{by, double, minus, more, opposite, size, smaller};
+use pairs::pair::{above, add, below, exactly, multiply, subtract};
 
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::one_answer::{added, closer, guess, length, words};
-use crate::one_check::{CRUISE, KEEPS, Root, Stretch, errors, faults, gap, closely, least, missed, past, roughly, stretch, stretch_to, turned, PAST};
-use crate::twice::{max, min, times};
+use crate::one_check::{CRUISE, FIRST, KEEPS, Limits, PAST, Root, State, Stretch, accept, bounded, ends, errors, faults, gap, least, missed, past, stretch, stretch_to, turned};
+use crate::twice::{max, min, scale, sqr, times};
 
 /// A motion that lands, in the reading `v`.
 #[derive(Copy, Clone, Drop)]
@@ -83,14 +85,16 @@ fn level(s: &Sums, v: &View, y: f64) -> Row {
     Row { p, z: y, h, k: 0.0, c: 0.0 }
 }
 
-/// The single ramp, and at its larger end so much more that the way is right: the speed is then off by less than doubles tell.
+/// The single ramp, and at its larger end so much more that the way is right: the speed is then off by less than doubles tell. What a double is
+/// too coarse to say of the peak is a hold.
 pub fn pulse(s: &Sums, v: &View) -> Row {
     let p = max(v.b, v.f);
     let row = Row { p, z: -v.f, h: 0.0, k: 0.0, c: 0.0 };
     let (_, way) = missed(s, v, &row, max(p - v.b, p - v.f));
     let sign = if v.down { -1.0 } else { 1.0 };
     let speed = sign * if v.back == (v.b >= v.f) { s.w.high } else { s.u.high };
-    Row { p: p + max(-0.5 * way / speed, 0.0), ..row }
+    let more = max(-way / speed, 0.0);
+    if more <= 1e-12 * p.abs() { Row { h: more, ..row } } else { Row { p: p + 0.5 * more, ..row } }
 }
 
 /// Whether a motion of one peak may end within the row: only those may be over before the ends of a motion with two peaks. In
@@ -342,10 +346,32 @@ pub fn fastest(s: &Sums, v: View, at: &Stretch) -> Option<Found> {
     Some(Found { v, row: words(&v, s.speed.high, &root, time), time, root })
 }
 
-/// Whether the motion lands and no motion that ends near the target is shorter.
+/// The time that these words take, in the measure of `least`.
 #[inline(always)]
-pub fn right(s: &Sums, x: &Found) -> bool {
-    faults(s, &x.v, x.time, &x.row, true) == 0 && unbeaten(s, lasting(x))
+pub fn summed(q: &Row) -> Pair {
+    add(add(two_sum(2.0 * q.p, 2.0 * q.z), two_sum(q.h, q.k)), exactly(q.c))
+}
+
+/// How long a motion lasts, times the jerk limit, from its time in the measure of `least`.
+#[inline(always)]
+pub fn span(v: &View, time: Pair) -> f64 {
+    subtract(time, two_sum(v.b, -v.f)).high
+}
+
+/// Whether the motion of these words lands, in the reading `v` and with this time, and no motion that ends near the target is shorter.
+#[inline(always)]
+pub fn right(s: &Sums, v: &View, time: Pair, row: &Row) -> bool {
+    faults(s, v, time, row, true) == 0 && unbeaten(s, span(v, time))
+}
+
+/// Whether these words answer the request, `down` if their first peak is below 0.
+pub fn check(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> bool {
+    let Ok(s) = accept(start, target, limits, false) else {
+        return false;
+    };
+    let v = view(&s, down);
+    let row = turned(v.back, q);
+    bounded(&row) && right(&s, &v, summed(&row), &row)
 }
 
 /// The fastest motion to a corner, with its time proved: a doubt gives none, and a first level that ends within the row of the corner may be
@@ -597,44 +623,80 @@ pub fn list(s: &Sums) -> Option<Found> {
     best
 }
 
-/// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of the row.
-fn room(s: &Sums, part: f64) -> f64 {
-    let size = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high;
-    1.1368683772161603e-13 * part * min(size, s.speed.high)
+/// The time in question for an answer that lasts `time`, both times the jerk limit: a motion that takes no less is not shorter by more
+/// than the tolerance.
+#[inline(always)]
+fn reach(s: &Sums, time: f64) -> f64 {
+    by(minus(time, by(9.094938344111902e-13, s.jerk)), 0.9999999999963762)
 }
 
-/// The request that a motion to a corner answers, seen by someone who moves at the speed `by` the other way: the start is faster by that, the
-/// target by that and by as much again, where it can keep the limits with it.
-fn corner(s: &Sums, by: f64) -> Sums {
-    let u = add(s.u, exactly(by));
-    let w = add(s.w, exactly(by + held(s, by)));
-    let speed = add(s.speed, exactly(by.abs() + 4e-15 * s.speed.high));
+/// What a motion that counts against an answer may miss of the speed, and of the way for each second: the share `part` of the row.
+#[inline(always)]
+fn room(s: &Sums, part: f64) -> f64 {
+    let size = sum(sum(size(s.u.high), size(s.w.high)), sum(s.q0.high, s.q1.high));
+    by(by(1.1368683772161603e-13, part), smaller(size, s.speed.high))
+}
+
+/// The request that a motion to a corner answers, seen by someone who moves at the speed `off` the other way: the start is faster by that, the
+/// target by that and by as much again, where it can keep the limits with it. `top` is the speed limit there.
+fn corner(s: &Sums, off: f64, top: Pair) -> Sums {
+    let u = add(s.u, exactly(off));
+    let w = add(s.w, exactly(off + held(s, off)));
     let mass = u.high.abs() + w.high.abs() + 0.5 * s.q0.high + 0.5 * s.q1.high;
     let size = 2.0f64.mul_add(s.d2.high.abs(), 3.0 * mass * (s.a0.abs() + s.af.abs()));
-    Sums { u, w, speed, mass, size, room: 0.0, ..*s }
+    Sums { u, w, speed: top, mass, size, room: 0.0, ..*s }
 }
 
-/// Whether surely no motion answers the request before `time`, times the jerk limit: the furthest motion that lasts as long falls short of the
-/// target, and with it all before.
-fn before(t: &Sums, time: f64) -> bool {
+/// Whether surely no motion to a corner is over before `time`, times the jerk limit.
+fn before(s: &Sums, off: f64, time: f64) -> bool {
+    // A motion within the limit of the speed is one within a higher limit too, and then fewer cases are left.
+    let open = corner(s, off, two_prod(1073741824.0, s.jerk));
+    short_of(&open, time) || slower(&open, time) || cruises(&corner(s, off, add(s.speed, exactly(off.abs() + 4e-15 * s.speed.high))), time)
+}
+
+/// Whether the furthest motion that lasts as long falls short of the target, and with it all before.
+#[inline(always)]
+fn short_of(t: &Sums, time: f64) -> bool {
     let (v, at) = stretch_to(t, false, PAST);
     if (at.why != 0) | (at.ends != 0) {
         return false;
     }
-    let w = sharp(t, &v);
-    let y = lasts_for(&w, time);
+    let y = lasts_for(&sharp(t, &v), time);
     let y = if y < at.from { at.from } else { y };
-    if (y <= 0.0) | (y.mul_add(y, v.r) <= t.speed.high * 0.9999999999999) && y <= v.cap {
-        return (!at.shut | (y <= at.to)) && long_enough(&w, y, time) && short(t, &v, y);
+    (y <= v.cap) && (!at.shut | (y <= at.to)) && long_enough(t, &v, y, time) && short(t, &v, y)
+}
+
+/// Whether no motion to the target's speed and acceleration is over before, wherever it ends.
+#[inline(never)]
+fn slower(t: &Sums, time: f64) -> bool {
+    let (v, at) = stretch_to(t, false, FIRST);
+    if (at.why != 0) | (at.ends == 0) {
+        return false;
     }
-    // Both peaks are held, or it goes on at the speed limit: then the time is known at once.
-    let root = Root { kind: CRUISE, x: t.speed.high };
-    let found = least(t, &v, &at, &root);
-    let found = if found.is_some() { found } else { least(t, &v, &at, &guess(&v, t.speed.high, &at)) };
-    match found {
-        Some(found) => found.high - (v.b - v.f) >= time,
+    match ends(t, &v, &at) {
+        Some(first) => lasts_until(first, &v, time),
         None => false,
     }
+}
+
+/// Whether the fastest motion is not over before, where it goes on at the speed limit.
+#[inline(never)]
+fn cruises(t: &Sums, time: f64) -> bool {
+    let (v, at) = stretch_to(t, false, PAST);
+    if (at.why != 0) | (at.ends != 0) {
+        return false;
+    }
+    let cruise = least(t, &v, &at, &Root { kind: CRUISE, x: t.speed.high });
+    match if cruise.is_some() { cruise } else { least(t, &v, &at, &guess(&v, t.speed.high, &at)) } {
+        Some(found) => lasts_until(found, &v, time),
+        None => false,
+    }
+}
+
+/// Whether a time in the measure of `least` is surely not before `time`.
+#[inline(always)]
+fn lasts_until(x: Pair, v: &View, time: f64) -> bool {
+    above(subtract(x, two_sum(v.b, -v.f)), by(time, 1.0000000000000009))
 }
 
 /// The last peak of the furthest motion that lasts a hair more than `time`, with a hold at most at the first peak.
@@ -648,12 +710,17 @@ fn lasts_for(v: &View, time: f64) -> f64 {
     if quarter + over > v.cap { max(v.cap.mul_add(all, -v.e), 0.0).sqrt() - v.cap } else { quarter - over }
 }
 
-/// Whether the level y lasts as long as `time`.
+/// Whether the level y surely lasts as long as `time`: what the time leaves for the first peak and its hold gains no more speed than they do.
 #[inline(always)]
-fn long_enough(v: &View, y: f64, time: f64) -> bool {
-    let (p, h) = peak(v, y);
-    let long = 2.0 * (p + y) + h - (v.b - v.f);
-    long - 8.881784197001252e-16 * (p + y.abs() + h + v.b.abs() + v.f.abs()) >= time
+fn long_enough(t: &Sums, v: &View, y: f64, time: f64) -> bool {
+    let all = sum(sum(time, size(y)), sum(size(v.b), size(v.f)));
+    let first = more(add(two_sum(time, -2.0 * y), two_sum(v.b, -v.f)), by(1.2621774483536189e-29, all));
+    if !above(first, 0.0) {
+        return true;
+    }
+    let gain = if above(first, double(v.cap)) { times(more(first, -v.cap), v.cap) } else { scale(multiply(first, first), 0.25) };
+    let hair = by(2.0194839173657902e-28, sum(t.mass, by(all, all)));
+    above(subtract(add(exact(t, v).e, sqr(y)), gain), hair)
 }
 
 #[inline(always)]
@@ -662,81 +729,144 @@ fn short(t: &Sums, v: &View, y: f64) -> bool {
     sure & (x > 0.0)
 }
 
-/// The motion with one peak, forwards in the direction of `v`: above both ends, held for `h`.
-#[inline(always)]
-fn turn(v: &View, p: f64, h: f64) -> Row {
-    if v.back { Row { p: v.b, z: p, h: 0.0, k: h, c: 0.0 } } else { Row { p, z: -v.f, h, k: 0.0, c: 0.0 } }
+/// The motions with one peak in one direction. `gain` is what the peak p and its hold h have to gain for the target's speed, p (p + h), and
+/// `way` twice the way.
+#[derive(Copy, Clone, Drop)]
+struct Bow {
+    u: f64,
+    w: f64,
+    b: f64,
+    f: f64,
+    cap: f64,
+    gain: f64,
+    way: f64,
 }
 
-/// Such motions, from the lowest peak to the highest, or from the shortest hold to the longest.
+#[inline(always)]
+fn bow(s: &Sums, down: bool) -> Bow {
+    let change = subtract(s.w, s.u).high;
+    let squares = sum(product(0.5, s.q0.high), product(0.5, s.q1.high));
+    if down {
+        Bow { u: -s.u.high, w: -s.w.high, b: -s.a0, f: -s.af, cap: s.cap, gain: difference(squares, change), way: -s.d2.high }
+    } else {
+        Bow { u: s.u.high, w: s.w.high, b: s.a0, f: s.af, cap: s.cap, gain: sum(squares, change), way: s.d2.high }
+    }
+}
+
+/// How the one of these motions ends that lasts a time: by how much it is faster than the target, twice how far it is past it, and how fast
+/// that grows with the time. `hair` is more than the rounding of the first, `mist` more than that of the second, and `haze` than that of the third.
+#[derive(Copy, Clone, Drop)]
+struct Look {
+    fast: f64,
+    past: f64,
+    pace: f64,
+    hair: f64,
+    mist: f64,
+    haze: f64,
+}
+
+#[inline(always)]
+fn look(o: &Bow, t: f64) -> Look {
+    let all = sum(t, sum(o.b, o.f));
+    let half = product(0.5, all);
+    let off = difference(o.b, o.f);
+    // The first ramp, what follows it, and the last ramp.
+    let (gain, first, rest, last) = if half > o.cap {
+        let last = difference(o.cap, o.f);
+        (product(o.cap, difference(all, o.cap)), difference(o.cap, o.b), sum(difference(all, product(2.0, o.cap)), last), last)
+    } else {
+        let last = product(0.5, sum(t, off));
+        (product(half, half), product(0.5, difference(t, off)), last, last)
+    };
+    let fast = difference(gain, o.gain);
+    let square = product(t, t);
+    let cubes = difference(product(first, sum(square, sum(product(t, rest), product(rest, rest)))), product(last, product(last, last)));
+    let bend = sum(product(o.b, square), product(0.3333333333333333, cubes));
+    let run = product(product(2.0, o.u), t);
+    let past = sum(difference(run, o.way), bend);
+    let pace = sum(product(2.0, sum(o.w, fast)), product(last, last));
+    // The sizes of the terms.
+    let long = sum(t, sum(size(o.b), size(o.f)));
+    let hair = product(3.552713678800501e-15, sum(sum(size(o.u), size(o.w)), product(long, long)));
+    let mist = product(5.329070518200751e-15, sum(sum(size(o.way), size(run)), product(square, sum(size(o.b), product(1.5, t)))));
+    Look { fast, past, pace, hair, mist, haze: product(4.0, hair) }
+}
+
+/// Such motions from one time on to another. With `rising` their peaks are from 0 on, else up to 0.
 #[derive(Copy, Clone, Drop)]
 struct Peaks {
-    low: f64,
-    high: f64,
-    /// The peak is the acceleration limit, and these are holds.
-    held: bool,
+    from: f64,
+    to: f64,
+    rising: bool,
 }
 
-/// Whether none of these motions ends within `may` for each second of the target.
-#[inline(always)]
-fn apart(s: &Sums, v: &View, x: &Peaks, may: f64, close: bool) -> bool {
-    let (p, h) = if x.held { (s.cap, x.low) } else { (x.low, 0.0) };
-    let (q, k) = if x.held { (s.cap, x.high) } else { (x.high, 0.0) };
-    let (b, f) = if v.back { (-v.f, -v.b) } else { (v.b, v.f) };
-    let (first, last) = ((p - b) + h + (p - f), (q - b) + k + (q - f));
-    let (one, two) = (turn(v, p, h), turn(v, q, k));
-    let (x, y) = if close {
-        (closely(s, v, &one, first), closely(s, v, &two, last))
-    } else {
-        (roughly(s, v, &one, first, p * (p + h) + f * f), roughly(s, v, &two, last, q * (q + k) + f * f))
-    };
-    let sign = if v.down { -1.0 } else { 1.0 };
-    let to = sign * s.w.high;
-    let long = last - first;
-    let bent = if p < 0.0 { f.abs() * long * long } else { 0.0 };
-    let wide = 2.0 * may;
-    // Twice the way is a convex function of the time, but for `bent`, and it grows with twice the speed `to` + (p - f)^2 / 2.
-    let short = (x.way + x.lag + wide * first + bent < 0.0) & (y.way + y.lag + wide * last + bent < 0.0);
-    let (g, d) = (x.way - x.lag - wide * first - bent, y.way - y.lag - wide * last - bent);
-    let (rise, fall) = (2.0 * (to - may) + (p - f) * (p - f) - wide, 2.0 * (to + may) + (q - f) * (q - f) - wide);
-    short | (g > 0.0) & (g + rise * long > 0.0) | (d > 0.0) & (d - fall * long > 0.0)
+/// Whether none of these motions that is shorter than `time` ends within `may` of the target's speed and, for each second, of its place. `from`
+/// and `to` are guesses of the first and the last that ends within that of the speed.
+fn apart(o: &Bow, x: &Peaks, time: f64, may: f64) -> bool {
+    let (first, last) = (look(o, x.from), look(o, x.to));
+    let sum0 = two_sum(o.b, o.f);
+    // The peak is from 0 on where the time is no less than this.
+    let level = opposite(sum0);
+    let least = two_sum(max(o.b, o.f), -min(o.b, o.f));
+    let (after0, after1) = (!above(level, x.from), !above(level, x.to));
+    let slow = |y: &Look| y.fast + may + y.hair;
+    let quick = |y: &Look| y.fast - may - y.hair;
+    let starts = !below(least, x.from) | if x.rising { !below(level, x.from) | (after0 & (slow(&first) <= 0.0)) } else { !after0 & (quick(&first) >= 0.0) };
+    let stops = (x.to >= time) | if x.rising { after1 & (quick(&last) >= 0.0) } else { after1 | (slow(&last) <= 0.0) };
+    // From the first on the speed changes one way only.
+    if starts & ((x.from >= time) | if x.rising { (after0 & (quick(&first) > 0.0)) | (-o.gain - may - first.hair > 0.0) } else { slow(&first) < 0.0 }) {
+        return true;
+    }
+    if !starts | !stops {
+        return false;
+    }
+    let long = difference(x.to, x.from);
+    // From 0 on the way is a convex function of the time, and below only up to this. A guess may be a little before the first of them.
+    let slip = 8.881784197001252e-16 * (size(o.b) + size(o.f));
+    let bent = if after0 { 0.0 } else if above(two_sum(2.0 * max(o.b, o.f), -min(o.b, o.f)), x.from + slip) { return false } else { product(product(2.0, size(o.f) + slip), product(long, long)) };
+    let wide = 2.0000000000000004 * may;
+    let short = |y: &Look, t: f64| y.past + y.mist + wide * t + bent < 0.0;
+    let far = |y: &Look, t: f64| y.past - y.mist - wide * t - bent;
+    let (one, two) = (far(&first, x.from), far(&last, x.to));
+    (short(&first, x.from) & short(&last, x.to))
+        | ((one > 0.0) & (one > -1.000000001 * (min(first.pace - first.haze - wide, 0.0) * long)))
+        | ((two > 0.0) & (two > 1.000000001 * (max(last.pace + last.haze + wide, 0.0) * long)))
 }
 
+/// The sum of the two, which is above 0, rounded down or up.
 #[inline(always)]
-fn none_of(s: &Sums, v: &View, x: &Peaks, may: f64) -> bool {
-    (x.low > x.high) || apart(s, v, x, may, false) || apart(s, v, x, may, true)
+fn toward(x: f64, y: f64, up: bool) -> f64 {
+    let all = two_sum(x, y);
+    let word = all.high.to_bits();
+    if !(all.high > 0.0) | (all.low == 0.0) | ((all.low > 0.0) != up) {
+        return all.high;
+    }
+    f64::from_bits(if up { word.wrapping_add(1) } else { word.wrapping_sub(1) })
 }
 
 /// Whether no motion with one peak in the direction `down` that is shorter than `time` ends within `may` of the target.
 fn unpeaked(s: &Sums, down: bool, time: f64, may: f64) -> bool {
-    let v = view(s, down);
-    let sign = if down { -1.0 } else { 1.0 };
-    let (b, f) = (sign * s.a0, sign * s.af);
-    let square = sign * subtract(s.w, s.u).high + 0.5 * s.q0.high + 0.5 * s.q1.high;
-    // What the peak and its hold gain, up to the rounding of the square.
-    let (least, most) = (square - 1.05 * may, square + 1.05 * may);
-    let ends = max(b, f);
-    let from = max(ends, 0.0);
-    if (most < 0.0) | (most < from * from * 0.999999999999999) {
-        return (ends >= 0.0) | (most < 0.0) || none_of(s, &v, &low(least, most, ends, time, b, f), may);
+    let o = bow(s, down);
+    let ends = o.b + o.f;
+    let whole = |x: f64| if x > o.cap * o.cap { x / o.cap + o.cap } else { 2.0 * max(x, 0.0).sqrt() };
+    let wide = 3e-15 * (o.b.abs() + o.f.abs());
+    // A hair more than `look` counts for the rounding.
+    let long = (whole(o.gain) - ends).abs() + o.b.abs() + o.f.abs();
+    let edge = 1.01 * may + 4e-15 * (o.u.abs() + o.w.abs() + long * long);
+    let (least, most) = (whole(o.gain - edge), whole(o.gain + edge));
+    // The first of them, or the number before.
+    let single = toward(max(o.b, o.f), -min(o.b, o.f), false);
+    let floor = max(single, toward(-o.b, -o.f, false));
+    let from = max(least - ends - wide, floor);
+    if !apart(&o, &Peaks { from, to: max(min(most - ends + wide, time), from), rising: true }, time, may) {
+        return false;
     }
-    // The highest peak that the time leaves.
-    let end = 0.5 * (time + b + f);
-    let end = end + 4.440892098500626e-16 * (end.abs() + b.abs() + f.abs());
-    let root = |x: f64| if x > 0.0 { x.sqrt() } else { 0.0 };
-    let free = Peaks { low: max(from, root(least) * 0.999999999999999), high: min(min(end, s.cap), root(most) * 1.000000000000001), held: false };
-    let hold = |x: f64| x / s.cap - s.cap;
-    let long = 2.0 * (end - s.cap);
-    let held = Peaks { low: max(0.0, hold(least) - 1e-15 * (hold(least).abs() + s.cap)), high: min(long, hold(most) + 1e-15 * (hold(most).abs() + s.cap)), held: true };
-    none_of(s, &v, &free, may) && ((most < s.cap * s.cap) || none_of(s, &v, &held, may)) && ((ends >= 0.0) || none_of(s, &v, &low(least, most, ends, time, b, f), may))
-}
-
-/// The peaks below 0, which only are there if both ends are below 0: the speed at the end falls as they rise.
-fn low(least: f64, most: f64, ends: f64, time: f64, b: f64, f: f64) -> Peaks {
-    let end = 0.5 * (time + b + f);
-    let end = end + 4.440892098500626e-16 * (end.abs() + b.abs() + f.abs());
-    let root = |x: f64| if x > 0.0 { x.sqrt() } else { 0.0 };
-    Peaks { low: max(ends, -root(most) * 1.000000000000001), high: min(min(end, 0.0), -root(least) * 0.999999999999999), held: false }
+    if max(o.b, o.f) >= 0.0 {
+        return true;
+    }
+    let from = max(single, -most - ends - wide);
+    let to = min(min(-least - ends + wide, time), toward(-o.b, -o.f, true));
+    apart(&o, &Peaks { from, to: max(to, from), rising: false }, time, may)
 }
 
 const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
@@ -745,9 +875,9 @@ const SIZES: [f64; 3] = [0.751, 0.775, 0.8];
 /// limit. The ends that motions of one time reach are a convex set, and those within the errors a rectangle: the two first meet at one of two
 /// corners, or on an edge, where the motion has one peak.
 pub fn unbeaten(s: &Sums, time: f64) -> bool {
-    let time = (time - 9.0949470177e-13 * s.jerk) * 0.99999999999636202;
+    let time = reach(s, time);
     // The change of the acceleration alone takes as long.
-    if time <= (s.a0 - s.af).abs() {
+    if time <= size(s.a0 - s.af) {
         return true;
     }
     // Larger errors than counted only make this harder, and next to a tie one size may be in doubt where another is not.
@@ -762,5 +892,5 @@ pub fn unbeaten(s: &Sums, time: f64) -> bool {
 /// The same for the errors `may` of the speed, and as much of the way for each second.
 #[inline(always)]
 fn surely(s: &Sums, time: f64, may: f64) -> bool {
-    before(&corner(s, may), time) && before(&corner(s, -may), time) && unpeaked(s, false, time, may) && unpeaked(s, true, time, may)
+    before(s, may, time) && before(s, -may, time) && unpeaked(s, false, time, may) && unpeaked(s, true, time, may)
 }
