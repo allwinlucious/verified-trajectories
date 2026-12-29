@@ -3,7 +3,7 @@
 //! Joints for which the quick way cannot tell: the least time at which all of them land. A joint that does not land asks
 //! for the next time at which it may arrive first, and the others are asked again.
 
-use pairs::exact::{Pair, two_sum};
+use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::pair::{add, exactly};
 
 pub trait Comes {
@@ -15,7 +15,7 @@ pub trait Comes {
     fn lands(&self, time: f64) -> Option<Self::Answer>;
     /// One of the list, or next to one.
     fn lands_first(&self, time: f64, list: &Self::List) -> Option<Self::Answer>;
-    /// Whether the joint surely has no motion to its target itself in this time, by more than rounding.
+    /// Whether the joint surely has no motion to its target in this time, by more than rounding.
     fn never(&self, time: f64) -> bool;
     /// The least time of the list past `time`, infinity if there is none, and whether that motion ends near the target.
     fn next(&self, time: f64, list: &Self::List) -> (f64, bool);
@@ -66,18 +66,67 @@ pub fn lasts(time: f64, wait: Pair) -> f64 {
     }
 }
 
-/// `hard`: the joint that is asked first.
+/// When the joints may arrive: not before `least`, and after a whole number of cycles if `cycle` is not 0.
+#[derive(Copy, Clone, Drop)]
+pub struct Pace {
+    pub least: f64,
+    pub cycle: f64,
+}
+
+pub const SOON: Pace = Pace { least: 0.0, cycle: 0.0 };
+
+/// The time after k cycles, rounded up.
+fn after(k: f64, cycle: f64) -> f64 {
+    let x = two_prod(k, cycle);
+    if x.low > 0.0 { f64::from_bits(x.high.to_bits() + 1) } else { x.high }
+}
+
+/// Whether k cycles are over before `time`.
+fn short(k: f64, cycle: f64, time: f64) -> bool {
+    let x = two_prod(k, cycle);
+    (x.high < time) | ((x.high == time) & (x.low < 0.0))
+}
+
+impl Pace {
+    /// Whether these are settings that a group can keep to: more cycles than 2^53 are not counted.
+    pub fn fair(&self) -> bool {
+        (self.least >= 0.0) & (self.least < f64::INFINITY) & (self.cycle >= 0.0) & (self.cycle < f64::INFINITY)
+            & ((self.cycle == 0.0) | (self.cycle >= 1e-12))
+    }
+
+    /// The first time from `time` on at which the joints may arrive, and its cycles.
+    fn from(&self, time: f64) -> (f64, f64) {
+        let time = f64::max(time, self.least);
+        if self.cycle == 0.0 {
+            return (time, 0.0);
+        }
+        let mut k = (time / self.cycle).ceil();
+        while (k > 0.0) && !short(k - 1.0, self.cycle, time) {
+            k -= 1.0;
+        }
+        while short(k, self.cycle, time) {
+            k += 1.0;
+        }
+        (after(k, self.cycle), k)
+    }
+}
+
+/// The least time that all joints can take and the pace allows, and its cycles. `hard`: the joint that is asked first. `first`: no time
+/// before it is one for all.
 #[inline(never)]
-pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<f64> {
+pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, pace: &Pace, first: f64, lists: &mut [A::List; 2], out: &mut [A::Answer]) -> Option<(f64, f64)> {
     let n = all.len();
     // The joints whose lists those are: only a joint that stops the others needs one, and two may stop each other in turn.
     let mut whose = [n; 2];
     let mut last = 0;
     let mut hard = hard;
-    let mut time = 0.0;
+    let mut time = first;
     for w in waits {
         time = f64::max(time, ends(0.0, *w));
     }
+    let (mut time, mut cycles) = pace.from(time);
+    // How often in a row only the next cycle was tried.
+    let mut tries = 0;
     // The time at which the joint `whom` may arrive first, from which on `time` is counted.
     let (mut from, mut whom) = (time, n);
     let mut done = 0;
@@ -107,16 +156,27 @@ pub fn search<A: Comes>(all: &[A], waits: &[Pair], hard: usize, lists: &mut [A::
         // A joint that does not land may miss it by rounding alone, so the next time is a little later before it is that of another motion.
         let (next, ends_near) = all[i].next(own, &lists[last]);
         let next = if next < f64::INFINITY { f64::max(ends(next, waits[i]), f64::from_bits(time.to_bits() + 1)) } else { next };
-        let late = if (i != whom) && all[i].never(own) { f64::INFINITY } else { later(from, time) };
-        if (next < late) & ends_near {
-            (from, whom) = (next, i);
+        let vain = (i != whom) && all[i].never(own);
+        if pace.cycle > 0.0 {
+            // Only whole cycles count, so where rounding may be why it does not land the next one is tried.
+            tries = if vain | (tries >= 8) { 0 } else { tries + 1 };
+            let from = if tries > 0 { f64::from_bits(time.to_bits() + 1) } else { next };
+            if !(from < f64::INFINITY) {
+                return None;
+            }
+            (time, cycles) = pace.from(from);
+        } else {
+            let late = if vain { f64::INFINITY } else { later(from, time) };
+            if (next < late) & ends_near {
+                (from, whom) = (next, i);
+            }
+            time = f64::min(next, late);
         }
-        time = f64::min(next, late);
-        if !(time < f64::INFINITY) {
+        if !(time <= 7000.0) {
             return None;
         }
         hard = i;
         done = 0;
     }
-    if time <= 7000.0 { Some(time) } else { None }
+    if time <= 7000.0 { Some((time, cycles)) } else { None }
 }

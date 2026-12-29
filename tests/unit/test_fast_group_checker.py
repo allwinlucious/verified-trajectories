@@ -91,7 +91,7 @@ class FastGroupChecker(unittest.TestCase):
     def test_kept_wrong_answers(self):
         cases = list(read_cases())
         self.assertGreaterEqual(len(cases), 161)
-        for fault, _, joints, wrong, _ in cases:
+        for fault, _, joints, wrong in cases:
             self.assertIn(fault, CLAUSE)
             self.assertEqual(len(joints), len(wrong))
 

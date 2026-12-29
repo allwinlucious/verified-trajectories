@@ -10,7 +10,7 @@ use pairs::pair::{add, multiply, sqrt, subtract};
 use crate::level::{Exact, Row, Sums, View, exact, view};
 use crate::one_check::{Stretch, WINDOW, broken, gap, past, turned, windows};
 use crate::plain_joint::{cover, not_less};
-use crate::twice::{max, min, over, plus, scale, times};
+use crate::twice::{max, min, neg, over, plus, scale, times};
 
 /// `high` in the joint's direction with the weight `mix`, `low` in the other with the rest. `apart`: the accelerations
 /// at both ends are taken away first and last, and the two motions are what lies between.
@@ -115,15 +115,18 @@ pub fn needed(s: &Sums, span: f64) -> f64
     }
     ensures covers { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Above-ends q (specs.val result) }
 {
-    let (u, w, d2) = (s.u.high, s.w.high, s.d2.high);
     let ends = larger(size(s.a0), size(s.af));
     if !(span > 0.0) {
         return ends;
     }
     let each = inverse(span);
-    let speeds = sum(size(u), size(w));
-    let turn = clear(minus(size(minus(w, u)), by(8.881784197001252e-16, speeds)));
-    let way = clear(minus(size(minus(d2, by(sum(u, w), span))), by(8.881784197001252e-16, sum(size(d2), by(speeds, span)))));
+    let speeds = sum(size(s.u.high), size(s.w.high));
+    // In twice the digits: where a joint goes on at speed for a moment, what is allowed is less than what doubles lose of these.
+    let turn = subtract(s.w, s.u).high;
+    let turn = clear(minus(size(turn), by(1.262177448353619e-29, speeds))); // 2^-96
+    let way = subtract(s.d2, times(add(s.u, s.w), span)).high;
+    let lost = sum(by(1.1102230246251568e-16, by(speeds, span)), by(1.262177448353619e-29, size(s.d2.high))); // the span is rounded once: 2^-53
+    let way = clear(minus(size(way), lost));
     let most = larger(by(by(1.9999999999, turn), each), by(by(by(3.9999999999, way), each), each));
     smaller(s.cap, larger(ends, most))
 }
@@ -396,6 +399,62 @@ pub fn lasting(s: &Sums, time: f64, b: f64, f: f64) -> Pair
 pub const NO_ROW: Row = Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 };
 const ZERO: Pair = Pair { high: 0.0, low: 0.0 };
 
+/// A row that is run from its start in twice the digits, beside a joint that goes on at the start's speed: so every number is as small as the motion.
+#[derive(Copy, Clone, Drop)]
+pub struct Run {
+    /// What it misses of the target's speed, and of twice the way.
+    pub off: Pair,
+    pub way: Pair,
+    /// By how much the speed is past the start's between the two halves.
+    top: Pair,
+}
+
+/// The change of the speed and twice the way beside the start's speed.
+#[derive(Copy, Clone, Drop)]
+struct Gone {
+    speed: Pair,
+    way: Pair,
+}
+
+/// On for the time t, in which the acceleration goes from a to b.
+#[inline(always)]
+fn on(x: &Gone, t: Pair, a: f64, b: f64) -> Gone {
+    let far = add(scale(x.speed, 2.0), multiply(t, over(plus(two_sum(a, a), b), 3.0)));
+    Gone { speed: add(x.speed, scale(multiply(t, two_sum(a, b)), 0.5)), way: add(x.way, multiply(t, far)) }
+}
+
+/// u and w exactly alike differ by nothing, which `subtract` does not say.
+#[inline(always)]
+fn alike(s: &Sums) -> bool {
+    (s.u.high == s.w.high) & (s.u.low == s.w.low)
+}
+
+/// `q` in the direction `down`, as it stands in the answer, in the time `all` in the units of the check. Of two holds of one length the first is
+/// what the others leave of the time.
+#[inline(always)]
+pub fn run(s: &Sums, down: bool, q: &Row, all: Pair) -> Run {
+    let (b, f) = if down { (-s.a0, -s.af) } else { (s.a0, s.af) };
+    let kind = kind(q);
+    let (first, last) = (two_sum(q.p, -b), two_sum(q.z, f));
+    let rest = subtract(subtract(subtract(all, first), last), two_sum(q.p, q.z));
+    let left = subtract(rest, two_sum(if kind == 0 { 0.0 } else { q.h }, if kind == 2 { 0.0 } else { q.k }));
+    let h = if kind == 0 { left } else { Pair { high: q.h, low: 0.0 } };
+    let k = if kind == 2 { left } else { Pair { high: q.k, low: 0.0 } };
+    let x = on(&on(&Gone { speed: ZERO, way: ZERO }, first, b, q.p), h, q.p, q.p);
+    let (x, top) = if kind == 1 {
+        let x = on(&x, Pair { high: q.p, low: 0.0 }, q.p, 0.0);
+        (on(&on(&x, left, 0.0, 0.0), Pair { high: q.z, low: 0.0 }, 0.0, -q.z), x.speed)
+    } else {
+        // Its greatest speed is where the acceleration is 0.
+        (on(&x, two_sum(q.p, q.z), q.p, -q.z), add(x.speed, scale(two_prod(q.p, q.p), 0.5)))
+    };
+    let x = on(&on(&x, k, -q.z, -q.z), last, -q.z, f);
+    let apart = if alike(s) { ZERO } else { subtract(s.w, s.u) };
+    let far = subtract(s.d2, multiply(scale(s.u, 2.0), all));
+    let (apart, far) = if down { (neg(apart), neg(far)) } else { (apart, far) };
+    Run { off: subtract(x.speed, apart), way: subtract(x.way, far), top }
+}
+
 #[derive(Copy, Clone, Drop)]
 pub struct Halves {
     first: Pair,
@@ -462,17 +521,16 @@ fn single(s: &Sums, v: &View, time: f64, whole: f64, q: &Row) -> bool
         & (minus(x.high, y.high) <= by(1.4210854715202004e-14, whole))
 }
 
-/// Whether twice the digits are enough: what they may lose of the speed and of twice the way is far below what is allowed. Where the ramps
-/// at the ends last much longer than the motion, the terms of the way are much larger than the way.
+/// Whether twice the digits are enough: what they may lose of the speed and of twice the way is far below what is allowed. `peaks`: of the row,
+/// in size.
 #[inline(always)]
 #[total]
-fn enough(s: &Sums, peaks: f64, whole: f64, may: f64, far: f64) -> bool
-    requires { specs.Amount 210 s.now.mass × specs.Amount 400 s.now.size × specs.Amount 210 peaks × specs.Amount 110 whole × specs.Amount 110 may × specs.IsFinite far }
-    ensures enough { result ≡ true → specs.Enough s.now peaks whole may far }
-{
-    let speeds = sum(s.mass, by(peaks, whole));
-    let ways = sum(by(sum(by(speeds, whole), s.size), 4.1359030627651384e-25), by(by(may, whole), 9.094947017729282e-13)); // 2^-81, 2^-40
-    (by(speeds, 1.2924697071141057e-26) <= may) & (ways <= far) & (1e-150 <= far) // 2^-86
+fn enough(s: &Sums, peaks: f64, span: f64, may: f64, far: f64) -> bool {
+    let speeds = sum(size(s.u.high), size(s.w.high));
+    let gained = by(by(sum(peaks, sum(size(s.a0), size(s.af))), span), 1.2924697071141057e-26); // 2^-86
+    let lost = sum(if alike(s) { 0.0 } else { by(speeds, 5.048709793414476e-29) }, gained); // 2^-94
+    let ways = sum(by(sum(by(speeds, span), size(s.d2.high)), 8.077935669463161e-28), by(gained, span)); // 2^-90
+    (lost <= may) & (sum(ways, by(by(may, span), 9.094947017729282e-13)) <= far) & (1e-150 <= far) // 2^-40
 }
 
 /// The peaks of a row in size.
@@ -496,10 +554,9 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     let row = turned(v.back, if v.down { &q.low } else { &q.high });
     let fine = fitting(&row, v.b, v.f, s.cap);
     let row = if fine { row } else { NO_ROW };
-    let e = exact(s, v);
-    let x = halves(&e, &row, lasting(s, time, v.b, v.f), v.back);
-    let (speed, way) = misses(&e, &x, v.b, v.f, v.back);
-    let top = if v.back { x.n } else { x.m };
+    let x = run(s, v.down, &turned(v.back, &row), two_prod(time, s.jerk));
+    let (speed, way) = (x.off, x.way);
+    let top = add(x.top, if v.down { neg(s.u) } else { s.u });
     let (may, far) = room(s, span, 0.0);
     let whole = around(s, span);
     let a = follow(&row, v.l, v.r, v.b, v.f, span, whole, s.cap, s.speed.high);
@@ -508,7 +565,7 @@ pub fn strays_alone<level l>(s: &Sums, v: &View, time: f64, span: f64, q: &Move)
     broken(
         (a.lasts | alone) & (q.time == time) & (q.apart == 0),
         (speed.high.abs() <= may) & (TINY <= may),
-        (way.high.abs() <= far) & enough(s, peaked(&row), whole, may, far),
+        (way.high.abs() <= far) & enough(s, peaked(&row), span, may, far),
         fine & ((a.keeps & below) | alone) & (q.mix == if v.down { 0.0 } else { 1.0 }),
     )
 }
@@ -533,9 +590,9 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
 {
     let fine = fitting(&q.high, s.a0, s.af, s.cap) & fitting(&q.low, -s.a0, -s.af, s.cap) & mixes(q);
     let (high, low, mix) = if fine { (q.high, q.low, q.mix) } else { (NO_ROW, NO_ROW, 0.0) };
-    let (e, g) = (onwards(s, false), onwards(s, true));
-    let (v, x) = misses(&e, &halves(&e, &high, lasting(s, time, s.a0, s.af), false), s.a0, s.af, false);
-    let (w, y) = misses(&g, &halves(&g, &low, lasting(s, time, -s.a0, -s.af), false), -s.a0, -s.af, false);
+    let all = two_prod(time, s.jerk);
+    let Run { off: v, way: x, .. } = run(s, false, &high, all);
+    let Run { off: w, way: y, .. } = run(s, true, &low, all);
     let (may, far) = room(s, span, 0.0);
     let whole = around(s, span);
     let a = follow(&q.high, t.l, t.r, t.b, t.f, t.span, whole, s.cap, s.speed.high);
@@ -544,7 +601,7 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
     broken(
         a.lasts & c.lasts & (q.time == time) & (q.apart == 0),
         (v.high.abs() <= may) & (w.high.abs() <= may) & (TINY <= may),
-        (miss.high.abs() <= far) & enough(s, sum(peaked(&high), peaked(&low)), whole, may, far),
+        (miss.high.abs() <= far) & enough(s, sum(peaked(&high), peaked(&low)), span, may, far),
         a.keeps & c.keeps & fine,
     )
 }
@@ -555,7 +612,7 @@ pub fn strays_closely<level l>(s: &Sums, t: &Task, time: f64, span: f64, q: &Mov
 pub fn fair(time: f64) -> bool
     ensures time { result ≡ true → specs.Is-time time × specs.Fair time }
 {
-    (time == 0.0) | ((time >= 1e-60) & (time < 6999.0))
+    (time == 0.0) | ((time >= 1e-60) & (time <= 7000.0))
 }
 
 /// Whether the joint is at rest at its target.
