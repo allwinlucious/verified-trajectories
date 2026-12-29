@@ -4,7 +4,7 @@
 
 use pairs::exact::Pair;
 
-use crate::group::{EMPTY, known};
+use crate::group::{EMPTY, Known, asked, roughly};
 use crate::group_check::{Move, NO_ROW};
 use crate::group_near;
 use crate::plain::{self, Joint, MOST};
@@ -15,7 +15,7 @@ use crate::plain_joint::Turn;
 use crate::raise::{raised, saves};
 use crate::raise_all::under_way;
 use crate::pace::Pace;
-use crate::search::{Checks, Comes, arrivals, sooner};
+use crate::search::{Checks, Comes, arrivals, led, sooner};
 use crate::waiting::{at_once, timed};
 use crate::why;
 
@@ -103,9 +103,72 @@ impl Comes for Near {
     }
 }
 
+/// What is known of the fastest motion of a joint of either kind.
+#[derive(Copy, Clone, Drop)]
+pub enum Best {
+    Own(Known),
+    /// Without a jerk limit nothing has to be known.
+    Any,
+}
+
 impl<level l> Checks<l> for Near where l >= 1 {
+    type Best = Best;
     ghost holds = { specs.Asks-either };
     ghost says = { λ m. m };
+    ghost knows = { specs.Knows-either };
+
+    #[inline(always)]
+    #[total]
+    fn about(&self) -> f64 {
+        match self {
+            Near::With(x) => x.about(),
+            Near::Without(x) => x.about(),
+        }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn alone(&self) -> Option<(f64, Best, bool)> {
+        match self {
+            Near::With(x) => {
+                let (time, k, near) = x.alone()?;
+                Some((time, Best::Own(k), near))
+            }
+            Near::Without(x) => {
+                let (time, _, near) = x.alone()?;
+                Some((time, Best::Any, near))
+            }
+        }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn joins(&self, best: &Best, time: f64) -> Option<Either> {
+        match (self, best) {
+            (Near::With(x), Best::Own(k)) => x.joins(k, time).map(|q| Either::Jerk(q)),
+            (Near::Without(x), _) => x.comes(time).map(|q| Either::Plain(q)),
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn comes(&self, time: f64) -> Option<Either> {
+        match self {
+            Near::With(x) => x.comes(time).map(|q| Either::Jerk(q)),
+            Near::Without(x) => x.comes(time).map(|q| Either::Plain(q)),
+        }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn bars(&self, best: &Best, to: f64) -> bool {
+        match (self, best) {
+            (Near::With(x), Best::Own(k)) => x.bars(k, to),
+            (Near::Without(x), _) => x.bars(&(), to),
+            _ => false,
+        }
+    }
 
     #[total]
     fn again(&self, time: f64, answer: &Either) -> Option<Either> {
@@ -163,18 +226,19 @@ pub fn plan_many<level l>(
     if other.len() != out.len() {
         return why::INPUT;
     }
-    let (slow, k) = match together(joints, waits, pace, 7000.0, false, all, out) {
+    let mut near = false;
+    let (slow, k) = match together(joints, waits, pace, 7000.0, false, all, &mut near, out) {
         Ok(found) => found,
         Err(code) => return if (code == why::DONE) | (code == 2) | (code == 6) { why::REFUSED } else { code },
     };
     *cycles = k;
     let until = sooner(slow);
     // A group that waits for a way back gets no raised limits.
-    if !at_once(waits) || (pace.from(0.0).0 > until) || !under_way(joints) {
+    if !near || !at_once(waits) || (pace.from(0.0).0 > until) || !under_way(joints) {
         return why::DONE;
     }
     *tries = 1;
-    if let Ok((quick, k)) = together(joints, waits, pace, until, true, all, other) {
+    if let Ok((quick, k)) = together(joints, waits, pace, until, true, all, &mut near, other) {
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;
@@ -186,7 +250,7 @@ pub fn plan_many<level l>(
 
 /// `raise`: under limits raised by a hair.
 #[total]
-fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, raise: bool, all: &mut [Near], out: &mut [Either]) -> Result<(f64, f64), u32>
+fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, raise: bool, all: &mut [Near], near: &mut bool, out: &mut [Either]) -> Result<(f64, f64), u32>
     where l >= 1, logic l
     ensures group { (r : _) → result ≡ Ok r → specs.Mixed-under raise (λ wide. specs.Mixed-on specs.table pace.now waits.now wide out.new r.0 r.1) joints.now }
     ensures same { length out.new ≡ length out.old }
@@ -199,9 +263,9 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
     for i in 0..n {
         let q = if raise { raised(&joints[i]).ok_or(why::INPUT)? } else { joints[i] };
         let own = if q.limits.j_max < f64::INFINITY {
-            let (k, own) = known(&q)?;
-            all[i] = Near::With(group_near::Near::new(&k.s));
-            own
+            let s = asked(&q)?;
+            all[i] = Near::With(group_near::Near::new(&s));
+            roughly(&s)
         } else {
             if (q.mode != 0) | (q.control != 0) {
                 return Err(why::INPUT);
@@ -215,6 +279,11 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
             (hard, last) = (i, ends);
         }
     }
+    if let Some((time, none, tie)) = led(all, waits, pace, out) {
+        *near = tie;
+        return Ok((time, none));
+    }
+    *near = true;
     let mut lists = [Lists { jerk: group_near::EMPTY, plain: plain_group_near::EMPTY }; 2];
     arrivals(all, waits, hard, pace, 0.0, until, &mut lists, out).ok_or(if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK })
 }

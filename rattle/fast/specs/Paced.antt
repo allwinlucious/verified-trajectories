@@ -7,12 +7,13 @@ from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, false, length, List, Some, true, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window
-from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, Reaches, Read, Saves, Under-way, Wants, Widened
+from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, Lands-window, NoLater, Reaches, Read, Saves, Under-way, Wants, Widened
+from Rattle.fast.specs.GroupSteps use Fresh
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Plain use request, Sane
 from Rattle.fast.specs.PlainClause use Plain-Ask
 from Rattle.fast.specs.PlainGroup use Plain-Drives-with, Plain-Reaches, Plain-Wants
-from Rattle.fast.types use group_check-Move, group_near-Near, mixed-Either, mixed-Near, Jerk, Plain, With, Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
+from Rattle.fast.types use Any, group-Known, Own, mixed-Best, group_check-Move, group_near-Near, mixed-Either, mixed-Near, Jerk, Plain, With, Without, plain_group_near-Near, plain-Joint, plain_joint-Turn, pace-Pace
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.fast.specs.LeastTime.Contract use real
 from reals.Dedekind use ℝ
@@ -47,9 +48,12 @@ Arrives-on pace t c = (k : ℕ) × IsFinite c × (val c ≡ nat k) × On-pace pa
 abbrev pub Left-for : List Pair → ℕ → Float → Float → Type 0
 Left-for waits i t d = (w : Pair) × (get_elem? waits i ≡ Some w) × Last-until (val t ⊟ exact w) d
 
+abbrev pub no-wait : Pair
+no-wait = (from_bits 0, from_bits 0)
+
 -- Joints that may all start at once.
 abbrev pub unwaited : ℕ → List Pair
-unwaited n = replicate n (from_bits 0, from_bits 0)
+unwaited n = replicate n no-wait
 
 -- The arrival at s leaves each of the first n joints time for a motion that ends within three quarters of its errors.
 abbrev pub All-reach : {Q : Type 0} → (ℝ → Q → Type 1) → List Pair → ℕ → (ℕ → Q) → Float → Type 1
@@ -257,6 +261,36 @@ Passed q wait t In = (s d : Float) → Binary64 s → val t ≼ val s → In s �
 abbrev pub Driven-on : {M : Type 0} → (M → mixed-Either) → List Pair → ℕ → (ℕ → Kind) → Float → List M → Type 1
 Driven-on {M = M} S waits n q t out =
     (i : ℕ) (m : M) → i <ℕ n → get_elem? out i ≡ Some m → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Mixed-Drives table d (q i) (S m)
+
+abbrev pub Left-exactly : List Pair → ℕ → Float → Float → Type 0
+Left-exactly waits i t d = Left-for waits i t d × (get_elem? waits i ≡ Some no-wait → d ≡ t)
+
+-- The same but for the joint `top`, and without a wait an answer lasts as long as all.
+abbrev pub Driven-beside : {M : Type 0} → (M → mixed-Either) → List Pair → ℕ → ℕ → (ℕ → Kind) → Float → List M → Type 1
+Driven-beside {M = M} S waits n top q t out =
+    (i : ℕ) (m : M) → i <ℕ n → ¬ (i ≡ top) → get_elem? out i ≡ Some m → (d : Float) × Lift {0, 1} (Left-exactly waits i t d) × Mixed-Drives table d (q i) (S m)
+
+-- What is known of a joint fits its request.
+abbrev pub Knows-jerk : Kind → group-Known → Type 1
+Knows-jerk (Jerky q) k = Fresh q k
+Knows-jerk (Smooth _) _ = Lift ⊥
+
+-- Without a jerk limit nothing has to be known.
+abbrev pub Knows-smooth : Kind → Type 1
+Knows-smooth _ = Lift ⊤
+
+abbrev pub Knows-either : Kind → mixed-Best → Type 1
+Knows-either q (Own k) = Knows-jerk q k
+Knows-either (Jerky _) Any = Lift ⊥
+Knows-either (Smooth _) Any = Lift ⊤
+
+abbrev pub Never-until : Kind → Float → Type 1
+Never-until q t = (s : ℝ) → real Q.𝟘 ≤ s → s ≤ real (val t) → ¬ (Mixed-Reaches table s q)
+
+-- All take the time t, and in no time that is shorter by more than the tolerance has each a motion that counts.
+abbrev pub Arrive-at-once : {M : Type 0} → (M → mixed-Either) → ℕ → (ℕ → Kind) → List M → Float → Type 1
+Arrive-at-once {M = M} S n q out t =
+    ((i : ℕ) (m : M) → i <ℕ n → get_elem? out i ≡ Some m → Mixed-Drives table t (q i) (S m)) × NoLater (Mixed-Reaches table) n q (real (val t))
 
 abbrev pub Arrive-on : {M : Type 0} → (M → mixed-Either) → pace-Pace → List Pair → ℕ → (ℕ → Kind) → List M → (t c : Float) → Type 1
 Arrive-on S pace waits n q out t c = Is-time t × Arrives-on pace t c × Driven-on S waits n q t out × Unbeaten-on pace waits n q t
