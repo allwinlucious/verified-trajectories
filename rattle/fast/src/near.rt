@@ -122,6 +122,7 @@ pub fn pulse(s: &Sums, v: &View) -> Row {
 /// either direction the peak follows from the target's speed, up to the row for the speed; what that moves the time by moves the
 /// way at no more than the speeds of the motion.
 #[inline(always)]
+#[total]
 pub fn beside(s: &Sums, group: bool) -> bool {
     if s.mass == 0.0 {
         return false;
@@ -131,6 +132,7 @@ pub fn beside(s: &Sums, group: bool) -> bool {
 
 /// The same with the peak above both ends, or below both.
 #[inline(always)]
+#[total]
 fn single(s: &Sums, sign: f64, group: bool) -> bool {
     let (b, f) = (sign * s.a0, sign * s.af);
     let square = sign * (s.w.high - s.u.high) + 0.5 * (b * b + f * f);
@@ -317,36 +319,38 @@ pub fn balanced(s: &Sums, v: &View, group: bool) -> [Option<Row>; 6]
 }
 
 /// The request with a target moved by these parts of what is allowed.
+#[total]
 pub fn moved(s: &Sums, speed: f64, way: f64) -> Sums {
     let w = together(s.w, alone(speed));
     Sums { w, d2: together(s.d2, alone(way)), mass: s.mass + speed.abs(), size: s.size + way.abs(), ..*s }
 }
 
-/// The same with the speed as far as the target can keep the limits with it, a hair inside of them for rounding. None if a number is then too
-/// small or too large for the check.
+/// The same with the speed as far as the target can keep the limits with it, a hair inside of them for rounding. `top` is the limit of the speed
+/// there. None if a number is then too small or too large for the check.
 #[total]
-fn aimed<level l>(s: &Sums, by_speed: f64, way: f64) -> Option<Sums>
+pub fn aimed<level l>(s: &Sums, by_speed: f64, way: f64, top: Pair) -> Option<Sums>
     where l >= 1, logic l
-    requires { specs.Held s.now }
+    requires { specs.Held s.now × specs.Limit-near s.now top }
     ensures held { (t : _) → result ≡ Some t → specs.Held t }
 {
-    let speed = inside(s, by_speed, 0.9999999999999956 * s.speed.high);
+    let speed = inside(s, by_speed, 0.9999999999999956 * top.high);
     if !((speed.abs() <= 1e60) & (way.abs() <= 1e90)) {
         return None;
     }
     let (w, d2) = (if speed == 0.0 { s.w } else { more(s.w, speed) }, more(s.d2, way));
-    let (top, half) = (by(0.9999999999999978, s.speed.high), by(0.5, s.q1.high));
+    let (most, half) = (by(0.9999999999999978, top.high), by(0.5, s.q1.high));
     let settled = if s.af < 0.0 { plus(w.high, half) } else { minus(w.high, half) };
     let square = by(s.jerk, s.jerk);
     let far = size(d2.high);
-    if (speed != 0.0) & !((size(w.high) <= top) & (size(settled) <= top)) | (far > by(6.4e60, square)) | (d2.high != 0.0) & (far < by(1e-75, square)) {
+    if (speed != 0.0) & !((size(w.high) <= most) & (size(settled) <= most)) | (far > by(6.4e60, square)) | (d2.high != 0.0) & (far < by(1e-75, square)) {
         return None;
     }
-    made(s, s.u, w, d2, s.speed)
+    made(s, s.u, w, d2, top)
 }
 
 /// How much sooner a motion of these words might end that uses what is allowed.
 #[inline(always)]
+#[total]
 pub fn gain(v: &View, q: &Row, may: f64, twice: f64) -> f64 {
     let (t1, t2) = (2.0 * q.p + q.h, 2.0 * q.z + q.k);
     let (m, n) = (q.p * (q.p + q.h) + v.l, q.z * (q.z + q.k) + v.r);
@@ -373,6 +377,7 @@ const PARTS: [f64; 5] = [0.9333333333333333, 0.9, 0.8666666666666667, 0.83333333
 pub const CORNERS: [(f64, f64); 4] = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
 
 /// The target's speed moved by `by`, as far as the target can keep the limits with it.
+#[total]
 pub fn held(s: &Sums, by: f64) -> f64 {
     inside(s, by, s.speed.high)
 }
@@ -463,6 +468,7 @@ pub fn right_from<level l>(s: &Sums, v: &View, time: Pair, row: &Row, seen: &Vie
 }
 
 /// Whether these words answer the request, `down` if their first peak is below 0.
+#[total]
 pub fn check<level l>(start: &State, target: &State, limits: &Limits, down: bool, q: &Row) -> bool
     where l >= 1, logic l
     ensures lands { result ≡ true → specs.Answers-land specs.table start.now target.now limits.now down q.now }
@@ -649,6 +655,7 @@ fn soonest(s: &Sums) -> f64 {
 }
 
 /// Whether no motion to a speed that is allowed is shorter by more than the tolerance on the time than this first level, which lasts `long`.
+#[total]
 pub fn briefest(s: &Sums, row: &Row, long: f64, group: bool) -> bool {
     let (may, _) = errors(s, row.p.mul_add(row.p + row.h, row.z * row.z), long, group);
     let bound = min(soonest(&moved(s, may, 0.0)), soonest(&moved(s, -may, 0.0)));
@@ -685,7 +692,7 @@ pub fn list<level l>(s: &Sums) -> Option<Found>
             let mut time = long;
             for _ in 0..3 {
                 let (may, twice) = errors(s, 0.0, time, false);
-                let Some(t) = aimed(s, part * speed * may, part * way * twice) else {
+                let Some(t) = aimed(s, part * speed * may, part * way * twice, s.speed) else {
                     break;
                 };
                 let bound = soonest(&t);
@@ -899,7 +906,7 @@ pub fn lasts_until<level l>(t: &Sums, v: &View, x: Pair, time: f64) -> bool
     requires { specs.Seen t.now v.now × specs.Normal x × specs.Asked time }
     ensures lasts {
         result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q t.now → specs.Sees q v.now
-        → (T : _) → specs.Counted q v.now x T → specs.Ramped q T → specs.Reached (specs.val time) T
+        → (T : _) → specs.Counted q v.now x T → specs.Ramped-with q time T → specs.Reached (specs.val time) T
     }
 {
     // So that nothing below overflows.

@@ -2,9 +2,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod GroupAll ⦃this_target : ThisTarget⦄ where
 
-from native.List use get_elem?, length-take_of_le, replicate, set
+from native.List use get_elem?, length-replicate, length-take_of_le, replicate, set
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_take, has_some
 from Rattle.fast.crate.needs use
+    group_near-impl-Comes-for-Near-lands-spanned-span-requires-goal,
+    group_near-impl-Comes-for-Near-lands-glides-requires-goal,
+    group_near-impl-Comes-for-Near-lands-apart_at-requires-goal,
+    group_near-impl-Comes-for-Near-lands-or_else-requires-whole_at-requires-goal,
+    group_near-impl-Comes-for-Near-never-spanned-requires-goal,
+    waiting-group-arrivals-requires-clause-known-goal,
     group_near-alone-returns-clause-alone-goal,
     group_near-impl-Checks-for-Near-again-lands-requires-goal,
     group_near-impl-Checks-for-Near-shut-shut-requires-goal,
@@ -13,8 +19,9 @@ from Rattle.fast.crate.needs use
     c-fast_shut-shut-requires-goal,
     c-fast_group_unbeaten-loop-i-preserved-goal,
     c-fast_group_unbeaten-unbeaten-requires-goal,
-    waiting-group-loop-i-preserved-goal,
+    waiting-placed-loop-i-preserved-goal,
     waiting-group-arrivals-requires-clause-held-goal,
+    waiting-sought-search-requires-clause-known-goal,
     waiting-group-returns-clause-group-goal,
     group_all-on_pace-returns-clause-group-goal,
     group_all-on_pace-returns-then-cycle-least-clause-group-goal,
@@ -46,11 +53,20 @@ from Rattle.fast.crate.needs use
     group_all-landed-lands-requires-goal,
     group_all-landed-loop-i-preserved-goal,
     group_all-together-quickly-requires-goal,
-    group_all-together-unbeaten-requires-goal,
-    group_all-together-returns-then-unbeaten-clause-group-goal,
-    group_all-together-landed-requires-goal,
-    group_all-together-unbeaten-then-landed-requires-goal,
-    group_all-together-returns-clause-group-goal,
+    group_all-searched-landed-requires-goal,
+    group_all-together-guessed-requires-goal,
+    group_all-together-guessed-in-Ok-requires-goal,
+    group_all-together-guessed-in-Err-requires-goal,
+    group_all-together-surely-requires-goal,
+    group_all-together-hidden-requires-goal,
+    group_all-searched-surely-requires-goal,
+    group_all-searched-unbeaten-requires-goal,
+    group_all-together-returns-in-Some-2-clause-group-goal,
+    group_all-together-returns-in-Some-3-clause-group-goal,
+    group_all-together-returns-in-Some-clause-group-goal,
+    group_all-together-returns-then-surely-clause-group-goal,
+    group_all-searched-returns-clause-group-goal,
+    group_all-sooner_at_all-surely-requires-goal,
     group_all-read-loop-i-preserved-goal
 from Rattle.fast.crate.proofs.PlainGroup use alike, asked_yes, err-not-ok, found, in-time, in_replicate, length_set, limit_is, ok-injective, nothing as no_wait, nothing_is as no_wait_is, one_more, subst2, take_front, take_replicate, triple-injective, unpaced
 from Rattle.fast.crate.proofs.PlainBase use and_true, most, none
@@ -58,14 +74,14 @@ from Rattle.fast.crate.proofs.PlainSooner use span_of
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs use
     All-finite, All-read, Arrive-together, Driven-by, Drives, Each-kept, Each-known, Each-seen, Fresh, Knows, Reads,
-    Is-time, Not-beaten, Plain-Span, Seconds, Same-joint, table
+    Fair, Is-time, Paced-at, Spans, Not-beaten, Plain-Span, Seconds, Same-joint, table
 from Rattle.fast.specs.Clause use Ask
 from Rattle.fast.specs.Group use Drives-with, Lands-window, Reaches, Read, Wants
 from Rattle.fast.specs.Paced use Asks-jerk, Each-near, Group-Answers-on, Group-on, Held-each, Jerky, Kind, Smooth, unwaited
-from Rattle.fast.specs.One use Held, Holds, Sees
-from Rattle.fast.types use group-Known, group_check-Move, group_near-Near, pace-Pace, plain-Joint
+from Rattle.fast.specs.One use Held, Holds, Sees, Sound
+from Rattle.fast.types use group-Known, group_check-Move, group_near-Near, level-Sums, pace-Pace, plain-Joint
 from Rattle.pairs.specs use exact, Pair
-from RattleGenerated.Prelude use drop, ◌++◌, eqb, false, ltb, not, ◌||◌, length, List, None, Ok, Option, Result, Some, take, ℕ, ◌+◌, ◌%◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, drop, ◌++◌, eqb, false, ltb, not, true, ◌||◌, length, List, None, Ok, Option, Result, Some, take, ℕ, ◌+◌, ◌%◌, ◌<◌, ◌≡◌, ◌≤◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use val
 from RattleFloats.Solve.Rat use atom, follows, lin
@@ -74,6 +90,7 @@ from std.Logic use inl, inr, Lift
 from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌
 use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ
 
 ok-inj : {A : Type 0} {a b : A} → (let x : Result A ℕ = Ok a in x) ≡ Ok b → a ≡ b
 ok-inj is = grind only (is)
@@ -279,67 +296,177 @@ group_all-together-quickly-requires k =
     let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
     let read = k.read.ensures.reads k.in_ok-read.is in
     let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
-    (k.borrow-led-2.length ∙ sym k.len.ensures.value ∙ same, some, few, λ i s below s-is. (ask joints k.borrow-read.new read i, known i s below s-is))
+    (sym k.len.ensures.value ∙ same, some, few, λ i s below s-is. (ask joints k.borrow-read.new read i, known i s below s-is))
 
-pub group_all-together-unbeaten-requires {𝓁} : group_all-together-unbeaten-requires-goal {𝓁}
-group_all-together-unbeaten-requires k =
-    let joints = k.args.joints.now in
-    let n = k.len-n.ensures.value in
-    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
-    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is (k.read.ensures.reads k.in_ok-read.is) k.ranges-returned-joint.joint-length in
-    let (time, below, _) = k.quickly.ensures.driven k.in-Ok.field-0 (ask joints k.borrow-read.new (k.read.ensures.reads k.in_ok-read.is)) k.in-Ok.is known in
-    (below, few, k.quickly.ensures.still k.in-Ok.field-0 k.in-Ok.is, time)
 
-pub group_all-together-returns-then-unbeaten-clause-group {𝓁} : group_all-together-returns-then-unbeaten-clause-group-goal {𝓁}
-group_all-together-returns-then-unbeaten-clause-group k t is =
+
+pub group_all-searched-landed-requires {𝓁} : group_all-searched-landed-requires-goal {𝓁}
+group_all-searched-landed-requires k =
     let joints = k.args.joints.now in
     let n = k.len-n.ensures.value in
     let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
     let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    (k.borrow-sought.length ∙ sym k.len.ensures.value ∙ same, few, λ i s below s-is. (ask joints k.borrow-read.new read i, known i s below s-is))
+
+
+-- The front of a list is as long as it says.
+taken : {A : Type 0} (all : List A) (n : ℕ) (some : List A) → some ≡ take n all → n ≤ length all → length some ≡ n
+taken all n some is room = ap length is ∙ length-take_of_le n all room
+
+pub group_all-together-guessed-requires {𝓁} : group_all-together-guessed-requires-goal {𝓁}
+group_all-together-guessed-requires k =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    (taken _ k.len-n.result k.index.result.old k.index.ensures.value.0 (subst (λ m. k.len-n.result ≤ m) (sym (length-replicate 16 _)) few), some, few, k.quickly.ensures.still k.in-Ok.field-0 k.in-Ok.is)
+
+pub group_all-together-guessed-in-Ok-requires {𝓁} : group_all-together-guessed-in-Ok-requires-goal {𝓁}
+group_all-together-guessed-in-Ok-requires k =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    (k.borrow-quickly-4.length ∙ sym k.len.ensures.value ∙ same, some, few, k.quickly.ensures.still k.in-Ok.field-0 k.in-Ok.is)
+
+pub group_all-together-guessed-in-Err-requires {𝓁} : group_all-together-guessed-in-Err-requires-goal {𝓁}
+group_all-together-guessed-in-Err-requires k =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    (k.borrow-quickly-4.length ∙ sym k.len.ensures.value ∙ same, some, few, λ i s below s-is. (ask joints k.borrow-read.new read i, known i s below s-is))
+
+pub group_all-together-hidden-requires {𝓁} : group_all-together-hidden-requires-goal {𝓁}
+group_all-together-hidden-requires k =
+    let (_, few, _) = group_facts k.args.joints.now k.len-n.result k.len.result k.len-n.ensures.value k.if-n-len.is in
+    (few, k.quickly.ensures.still k.in-Ok.field-0 k.in-Ok.is)
+
+pub group_all-together-surely-requires {𝓁} : group_all-together-surely-requires-goal {𝓁}
+group_all-together-surely-requires k =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    let (time, below, _) = k.quickly.ensures.driven k.in-Ok.field-0 (ask joints k.borrow-read.new read) k.in-Ok.is known in
+    (below, few, k.quickly.ensures.still k.in-Ok.field-0 k.in-Ok.is, time)
+
+pub group_all-searched-surely-requires {𝓁} : group_all-searched-surely-requires-goal {𝓁}
+group_all-searched-surely-requires k =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    (some, few, (λ i s below s-is. (ask joints k.borrow-read.new read i, known i s below s-is)), (k.landed.ensures.driven (ask joints k.borrow-read.new read) k.if-landed.is known).0)
+
+pub group_all-searched-unbeaten-requires {𝓁} : group_all-searched-unbeaten-requires-goal {𝓁}
+group_all-searched-unbeaten-requires k =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    (some, few, (λ i s below s-is. (ask joints k.borrow-read.new read i, known i s below s-is)), (k.landed.ensures.driven (ask joints k.borrow-read.new read) k.if-landed.is known).0)
+
+pub group_all-together-returns-in-Some-2-clause-group {𝓁} : group_all-together-returns-in-Some-2-clause-group-goal {𝓁}
+group_all-together-returns-in-Some-2-clause-group k t is =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
     let q = ask joints k.borrow-read.new read in
     let wants = wanted joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    let (time, driven, sure) = k.guessed-in-Ok.ensures.driven k.in-Some-guessed.field-0 q k.in-Some-guessed.is (k.quickly.ensures.seen k.in-Ok.field-0 q k.in-Ok.is known) in
+    let long : length k.args.out.new ≡ length joints = ap length k.end-out ∙ k.borrow-guessed.length ∙ k.borrow-quickly-4.length ∙ sym k.len.ensures.value ∙ same ∙ n in
+    subst (Arrive-together table joints k.args.out.new) (ok-injective is)
+      (together joints k.args.out.new k.len-n.result n some long k.in-Some-guessed.field-0 time q wants (subst (Driven-by q k.len-n.result k.in-Some-guessed.field-0) (sym k.end-out) driven) sure)
+
+pub group_all-together-returns-in-Some-3-clause-group {𝓁} : group_all-together-returns-in-Some-3-clause-group-goal {𝓁}
+group_all-together-returns-in-Some-3-clause-group k t is =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
     let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    let q = ask joints k.borrow-read.new read in
+    let wants = wanted joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    let (time, driven, sure) = k.guessed-in-Err.ensures.driven k.in-Some-guessed-2.field-0 q k.in-Some-guessed-2.is known in
+    let long : length k.args.out.new ≡ length joints = ap length k.end-out ∙ k.borrow-guessed-in-Err.length ∙ k.borrow-quickly-4.length ∙ sym k.len.ensures.value ∙ same ∙ n in
+    subst (Arrive-together table joints k.args.out.new) (ok-injective is)
+      (together joints k.args.out.new k.len-n.result n some long k.in-Some-guessed-2.field-0 time q wants (subst (Driven-by q k.len-n.result k.in-Some-guessed-2.field-0) (sym k.end-out) driven) sure)
+
+pub group_all-together-returns-in-Some-clause-group {𝓁} : group_all-together-returns-in-Some-clause-group-goal {𝓁}
+group_all-together-returns-in-Some-clause-group k t is =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    let q = ask joints k.borrow-read.new read in
+    let wants = wanted joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    let (time, driven, sure) = k.guessed.ensures.driven k.in-Some.field-0 q k.in-Some.is (k.quickly.ensures.seen k.in-Ok.field-0 q k.in-Ok.is known) in
+    let size : length k.borrow.new ≡ length k.borrow-quickly-4.new =
+        k.borrow.length ∙ taken _ k.len-n.result k.index.result.old k.index.ensures.value.0 (subst (λ m. k.len-n.result ≤ m) (sym (length-replicate 16 _)) few)
+        ∙ sym (k.borrow-quickly-4.length ∙ sym k.len.ensures.value ∙ same) in
+    let copied : k.args.out.new ≡ k.borrow.new =
+        k.end-out ∙ k.copy.ensures.copied ∙ ap (take (length k.borrow-quickly-4.new)) (k.index.ensures.value.1 ∙ ap (λ xs. xs ++ drop k.len-n.result _) k.end-value) ∙ take_front k.borrow.new _ _ (sym size) in
+    let long : length k.args.out.new ≡ length joints = ap length k.end-out ∙ k.borrow-copy.length ∙ k.borrow-quickly-4.length ∙ sym k.len.ensures.value ∙ same ∙ n in
+    subst (Arrive-together table joints k.args.out.new) (ok-injective is)
+      (together joints k.args.out.new k.len-n.result n some long k.in-Some.field-0 time q wants (subst (Driven-by q k.len-n.result k.in-Some.field-0) (sym copied) driven) sure)
+
+pub group_all-together-returns-then-surely-clause-group {𝓁} : group_all-together-returns-then-surely-clause-group-goal {𝓁}
+group_all-together-returns-then-surely-clause-group k t is =
+    let joints = k.args.joints.now in
+    let n = k.len-n.ensures.value in
+    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
+    let read = k.read.ensures.reads k.in_ok-read.is in
+    let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+    let q = ask joints k.borrow-read.new read in
+    let wants = wanted joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
     let (time, _, driven) = k.quickly.ensures.driven k.in-Ok.field-0 q k.in-Ok.is known in
-    let sure = k.unbeaten.ensures.unbeaten k.if-unbeaten.is q (k.quickly.ensures.seen k.in-Ok.field-0 q k.in-Ok.is known) in
-    let long : length k.args.out.new ≡ length joints = ap length k.end-out ∙ k.borrow-quickly-4.length ∙ k.borrow-led-2.length ∙ sym k.len.ensures.value ∙ same ∙ n in
+    let sure = k.surely.ensures.unbeaten k.if-surely.is q (k.quickly.ensures.seen k.in-Ok.field-0 q k.in-Ok.is known) in
+    let long : length k.args.out.new ≡ length joints = ap length k.end-out ∙ k.borrow-quickly-4.length ∙ sym k.len.ensures.value ∙ same ∙ n in
     subst (Arrive-together table joints k.args.out.new) (ok-injective is)
       (together joints k.args.out.new k.len-n.result n some long k.in-Ok.field-0.0 time q wants (subst (Driven-by q k.len-n.result k.in-Ok.field-0.0) (sym k.end-out) driven) sure)
 
-pub group_all-together-landed-requires {𝓁} : group_all-together-landed-requires-goal {𝓁}
-group_all-together-landed-requires k =
-    let joints = k.args.joints.now in
-    let n = k.len-n.ensures.value in
-    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
-    let read = k.read-2.ensures.reads k.in_ok-read-2.is in
-    let known = first joints k.borrow-read-4.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint-3.joint-length in
-    (k.borrow-group.length ∙ k.borrow-quickly-4.length ∙ k.borrow-led-2.length ∙ sym k.len.ensures.value ∙ same, few, λ i s below s-is. (ask joints k.borrow-read-4.new read i, known i s below s-is))
-
-pub group_all-together-unbeaten-then-landed-requires {𝓁} : group_all-together-unbeaten-then-landed-requires-goal {𝓁}
-group_all-together-unbeaten-then-landed-requires k =
-    let joints = k.args.joints.now in
-    let n = k.len-n.ensures.value in
-    let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
-    let read = k.read-2.ensures.reads k.in_ok-read-2.is in
-    let known = first joints k.borrow-read-4.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint-3.joint-length in
-    (some, few, (λ i s below s-is. (ask joints k.borrow-read-4.new read i, known i s below s-is)), (k.landed.ensures.driven (ask joints k.borrow-read-4.new read) k.if-landed.is known).0)
-
-pub group_all-together-returns-clause-group {𝓁} : group_all-together-returns-clause-group-goal {𝓁}
-group_all-together-returns-clause-group k t is = elim k.after-if-landed.branch [
+pub group_all-searched-returns-clause-group {𝓁} : group_all-searched-returns-clause-group-goal {𝓁}
+group_all-searched-returns-clause-group k t is = elim k.after-if-landed.branch [
   | inl way ↦
       let joints = k.args.joints.now in
       let n = k.len-n.ensures.value in
       let (some, few, same) = group_facts joints k.len-n.result k.len.result n k.if-n-len.is in
-      let read = k.read-2.ensures.reads k.in_ok-read-2.is in
-      let q = ask joints k.borrow-read-4.new read in
-      let wants = wanted joints k.borrow-read-4.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint-3.joint-length in
-      let known = first joints k.borrow-read-4.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint-3.joint-length in
+      let read = k.read.ensures.reads k.in_ok-read.is in
+      let q = ask joints k.borrow-read.new read in
+      let wants = wanted joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
+      let known = first joints k.borrow-read.new k.len-n.result k.len.result n k.if-n-len.is read k.ranges-returned-joint.joint-length in
       let (time, driven) = k.landed.ensures.driven q way.if-landed.is known in
-      let sure = way.unbeaten-then-landed.ensures.unbeaten way.if-unbeaten-then-landed.is q known in
-      let long : length k.args.out.new ≡ length joints = ap length k.end-out ∙ k.borrow-landed.length ∙ k.borrow-group.length ∙ k.borrow-quickly-4.length ∙ k.borrow-led-2.length ∙ sym k.len.ensures.value ∙ same ∙ n in
-      subst (Arrive-together table joints k.args.out.new) (ok-injective (sym way.value-is ∙ is))
-        (together joints k.args.out.new k.len-n.result n some long k.in_ok-time.field-0.0 time q wants (subst (Driven-by q k.len-n.result k.in_ok-time.field-0.0) (sym k.end-out) driven) sure)
+      let long : length k.args.out.new ≡ length joints = ap length k.end-out ∙ k.borrow-landed.length ∙ k.borrow-sought.length ∙ sym k.len.ensures.value ∙ same ∙ n in
+      let done : Not-beaten q k.len-n.result k.in_ok-time.field-0 → Arrive-together table joints k.args.out.new k.in_ok-time.field-0 = λ sure.
+          together joints k.args.out.new k.len-n.result n some long k.in_ok-time.field-0 time q wants (subst (Driven-by q k.len-n.result k.in_ok-time.field-0) (sym k.end-out) driven) sure in
+      elim way.after-if-surely.branch [
+        | inl one ↦ subst (Arrive-together table joints k.args.out.new) (ok-injective (sym way.value-is ∙ is)) (done (way.surely.ensures.unbeaten one.if-surely.is q known))
+        | inr two ↦ subst (Arrive-together table joints k.args.out.new) (ok-injective (sym way.value-is ∙ is)) (done (two.unbeaten.ensures.unbeaten two.if-unbeaten.is q known))
+      ]
   | inr way ↦ absurd (err-not-ok (sym way.value-is ∙ is))
 ]
+
+-- What a test of a time leaves of the other two.
+counts : (n : ℕ) (b : Bool) → ((eqb n 0) || (ltb 16 n)) || (not b) ≡ false → (0 < n) × (n ≤ 16) × (b ≡ true) × (((eqb n 0) || (ltb 16 n)) || (not (eqb n n)) ≡ false)
+counts n b tests = (grind only (tests), grind only (tests), grind only (tests), grind (tests))
+
+pub group_all-sooner_at_all-surely-requires {𝓁} : group_all-sooner_at_all-surely-requires-goal {𝓁}
+group_all-sooner_at_all-surely-requires k =
+    let n = k.args.n in
+    let (some, few, good, tests) = counts n k.fair.result k.if-n-fair.is in
+    let wide = k.index-2.result.now in
+    let room : length k.borrow-widen.new ≡ 16 = k.widen.ensures.same ∙ k.ranges.joints-length in
+    let long : n ≡ length wide = sym (taken k.borrow-widen.new n wide k.index-2.ensures.value (subst (λ m. n ≤ m) (sym room) few)) in
+    let read = k.read.ensures.reads k.in-Ok.is in
+    let known = first wide k.borrow-read.new n n long tests read k.ranges-returned-joint.joint-length in
+    (some, few, (λ i s below s-is. (ask wide k.borrow-read.new read i, known i s below s-is)), (k.fair.ensures.time good).0)
 
 pub group_all-plan_group-returns-clause-answers {𝓁} : group_all-plan_group-returns-clause-answers-goal {𝓁}
 group_all-plan_group-returns-clause-answers k zero-is = elim k.match-together.branch [
@@ -372,10 +499,10 @@ group_all-plan_group_raised-returns-clause-answers k _ =
     let joints = k.args.joints.now in
     let n = k.len-n.ensures.value in
     let slow = k.in-Ok.field-0 in
-    let quick = k.in-Ok-together.field-0 in
+    let quick = k.in-Ok-searched.field-0 in
     let first = k.together.ensures.group slow k.in-Ok.is in
     let few = k.together.ensures.few slow k.in-Ok.is in
-    let good = k.together-2.ensures.group quick k.in-Ok-together.is in
+    let good = k.searched.ensures.group quick k.in-Ok-searched.is in
     let raised = k.index.result.now in
     let picked : raised ≡ take k.len-n.result k.borrow-widen.new = k.index.ensures.value in
     let room : k.len-n.result ≤ length k.borrow-widen.new = omega only (n, few, k.ranges-returned-wide.wide-length) in
@@ -421,8 +548,8 @@ group_all-copy-returns-clause-copied k =
 
 -- ---- On a pace, after waits
 
-pub waiting-group-loop-i-preserved {𝓁} : waiting-group-loop-i-preserved-goal {𝓁}
-waiting-group-loop-i-preserved k =
+pub waiting-placed-loop-i-preserved {𝓁} : waiting-placed-loop-i-preserved-goal {𝓁}
+waiting-placed-loop-i-preserved k =
     let (hard, old) = k.loop-i.invariant in
     let (q, wants, ((o, sound, holds, _), _)) = k.known-k.ensures.knows k.in_ok-k.field-0 k.in_ok-k.is in
     let more = one_more (λ i (y : group_near-Near). (x : plain-Joint) → get_elem? k.args.joints.now i ≡ Some x → (q : Ask) × Wants x q × Asks-jerk (Jerky q) y) k.loop-i.all k.loop-i.i k.new-all.result
@@ -430,6 +557,9 @@ waiting-group-loop-i-preserved k =
         (λ x x-is. (q, subst (λ x. Wants x q) (some-injective _ _ (sym k.element-joints.is ∙ x-is)) wants, (o, sound, subst (Holds o q) (sym k.new-all.ensures.value) holds))) in
     (elim k.if-ends-last.branch [ inl way ↦ subst (λ h. h < k.len-n.result) (sym way.hard-is) k.loop-i-test.is | inr way ↦ subst (λ h. h < k.len-n.result) (sym way.hard-is) hard ],
      λ i x y less x-is y-is. more i y (let few = k.check_bound-2.ensures.value in let step : (k.loop-i.i + 1) % address_space k.target ≡ k.loop-i.i + 1 = grind (few, k.wide_words) in subst (λ n. i < n) step less) y-is x x-is)
+
+up_to : {n m : ℕ} → n ≡ m → n ≤ m
+up_to is = omega only is
 
 -- The requests that the taken part of a list stands for.
 mod _ (joints : List plain-Joint) (all near : List group_near-Near) (n m : ℕ) (n-is : n ≡ length joints) (end : n ≤ m) (near-is : near ≡ take n all) (room : n ≤ length all) (held : Each-near joints all m) where
@@ -473,8 +603,8 @@ mod _ (joints : List plain-Joint) (all near : List group_near-Near) (n m : ℕ) 
 
 pub waiting-group-arrivals-requires-clause-held {𝓁} : waiting-group-arrivals-requires-clause-held-goal {𝓁}
 waiting-group-arrivals-requires-clause-held k =
-    ((λ i. Jerky (near_ask k.args.joints.now k.loop-i.all k.checked_subslice.result.now k.len-n.result k.loop-i.i k.len-n.ensures.value k.loop-i-test.is k.checked_subslice.ensures.picks k.checked_subslice.ensures.fits k.loop-i.invariant.1 i)),
-     near_stands k.args.joints.now k.loop-i.all k.checked_subslice.result.now k.len-n.result k.loop-i.i k.len-n.ensures.value k.loop-i-test.is k.checked_subslice.ensures.picks k.checked_subslice.ensures.fits k.loop-i.invariant.1)
+    ((λ i. Jerky (near_ask k.args.joints.now k.borrow-placed.new k.checked_subslice.result.now k.len-n.result (length k.args.joints.now) k.len-n.ensures.value (up_to k.len-n.ensures.value) k.checked_subslice.ensures.picks k.checked_subslice.ensures.fits (k.placed-hard.ensures.placed _ k.in_ok-hard.is).1 i)),
+     near_stands k.args.joints.now k.borrow-placed.new k.checked_subslice.result.now k.len-n.result (length k.args.joints.now) k.len-n.ensures.value (up_to k.len-n.ensures.value) k.checked_subslice.ensures.picks k.checked_subslice.ensures.fits (k.placed-hard.ensures.placed _ k.in_ok-hard.is).1)
 
 pub waiting-group-returns-clause-group {𝓁} : waiting-group-returns-clause-group-goal {𝓁}
 waiting-group-returns-clause-group k r is =
@@ -484,17 +614,18 @@ waiting-group-returns-clause-group k r is =
     let n-is = k.len-n.ensures.value in
     let near-is = k.checked_subslice.ensures.picks in
     let fits = k.checked_subslice.ensures.fits in
-    let held = k.loop-i.invariant.1 in
-    let long : length near ≡ length joints = near_long joints k.loop-i.all near n k.loop-i.i n-is k.loop-i-test.is near-is fits held ∙ n-is in
+    let held = (k.placed-hard.ensures.placed _ k.in_ok-hard.is).1 in
+    let end = up_to n-is in
+    let long : length near ≡ length joints = near_long joints k.borrow-placed.new near n (length joints) n-is end near-is fits held ∙ n-is in
     let (some, few, m, o) = k.asked.ensures.long (asked_yes _ _ k.if-asked-fair.is) in
     let out = k.borrow-arrivals-2.new in
     let sized : length out ≡ length joints = k.borrow-arrivals-2.length ∙ sym k.len.ensures.value ∙ m in
-    let q = near_ask joints k.loop-i.all near n k.loop-i.i n-is k.loop-i-test.is near-is fits held in
+    let q = near_ask joints k.borrow-placed.new near n (length joints) n-is end near-is fits held in
     let (time, on, driven, last) = k.arrivals.ensures.arrive r (found _ _ r (sym k.ok_or.ensures.value ∙ is)) (λ i. Jerky (q i))
-        (near_stands joints k.loop-i.all near n k.loop-i.i n-is k.loop-i-test.is near-is fits held) in
+        (near_stands joints k.borrow-placed.new near n (length joints) n-is end near-is fits held) in
     subst (λ out. Group-on table k.args.pace.now k.args.waits.now joints out r.0 r.1) (sym k.end-out)
       (some, o, sized, time, on,
-       (q, near_wants joints k.loop-i.all near n k.loop-i.i n-is k.loop-i-test.is near-is fits held,
+       (q, near_wants joints k.borrow-placed.new near n (length joints) n-is end near-is fits held,
         (λ i m m-is. let (d, left, drives) = driven i m (let below = at_bound out i m-is in omega only (below, long, sized)) m-is in (d, left, drives)),
         λ s j s-time s-on all. last s j s-time s-on (λ i below. let (d, left, reach) = all i (omega only (below, long)) in (d, left, reach))))
 
@@ -614,7 +745,7 @@ group_near-alone-returns-clause-alone k r is = elim k.if-low-high.branch [
   | inr way ↦ absurd (grind only (way.value-is, is))
 ]
 
-held_of : (q : Kind) (x : group_near-Near) → Asks-jerk q x → Held x.s
+pub held_of : (q : Kind) (x : group_near-Near) → Asks-jerk q x → Held x.s
 held_of (Jerky q) x (o, sound, holds) = (o, q, sound, holds)
 held_of (Smooth _) x bad = absurd bad
 
@@ -642,3 +773,32 @@ group_near-impl-Checks-for-Near-opens-returns k r is = elim k.if-until-from.bran
       subst Plain-Span (some-injective _ _ (sym way.value-is ∙ is)) (span_of _ _ way.exactly.ensures.number low (lin top (reify atom) unfold follows in tt))
   | inr way ↦ absurd (grind only (way.value-is, is))
 ]
+
+-- ---- One joint, as the search asks it
+
+pub group_near-impl-Comes-for-Near-lands-spanned-span-requires {𝓁} : group_near-impl-Comes-for-Near-lands-spanned-span-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-lands-spanned-span-requires k = (k.requires.0, (k.fair.ensures.time k.if-not-fair.is).0)
+
+pub paced_at : (s : level-Sums) (time span : Float) → Held s → Is-time time × Fair time
+    → ((o : ℚ) (q : Ask) → Sound q → Holds o q s → Is-time time → Fair time → Spans q time span) → Paced-at s time span
+paced_at s time span (o, q, sound, holds) (short, fair) spans = (o, q, sound, holds, short, fair, spans o q sound holds short fair)
+
+pub group_near-impl-Comes-for-Near-lands-glides-requires {𝓁} : group_near-impl-Comes-for-Near-lands-glides-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-lands-glides-requires k = paced_at k.args.self.now.s k.args.time k.spanned-span.result k.requires.0 (k.fair.ensures.time k.if-not-fair.is) k.spanned-span.ensures.spans
+
+pub group_near-impl-Comes-for-Near-lands-apart_at-requires {𝓁} : group_near-impl-Comes-for-Near-lands-apart_at-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-lands-apart_at-requires k = paced_at k.args.self.now.s k.args.time k.spanned-span.result k.requires.0 (k.fair.ensures.time k.if-not-fair.is) k.spanned-span.ensures.spans
+
+pub group_near-impl-Comes-for-Near-lands-or_else-requires-whole_at-requires {𝓁} : group_near-impl-Comes-for-Near-lands-or_else-requires-whole_at-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-lands-or_else-requires-whole_at-requires k _ = record { lower = λ _. paced_at k.args.self.now.s k.args.time k.spanned-span.result k.requires.0 (k.fair.ensures.time k.if-not-fair.is) k.spanned-span.ensures.spans }
+
+pub group_near-impl-Comes-for-Near-never-spanned-requires {𝓁} : group_near-impl-Comes-for-Near-never-spanned-requires-goal {𝓁}
+group_near-impl-Comes-for-Near-never-spanned-requires k = (k.requires.0, (k.fair.ensures.time k.if-not-fair.is).0)
+
+pub waiting-group-arrivals-requires-clause-known {𝓁} : waiting-group-arrivals-requires-clause-known-goal {𝓁}
+waiting-group-arrivals-requires-clause-known k i y y-is =
+    held_of (Jerky (near_ask k.args.joints.now k.borrow-placed.new k.checked_subslice.result.now k.len-n.result (length k.args.joints.now) k.len-n.ensures.value (up_to k.len-n.ensures.value) k.checked_subslice.ensures.picks k.checked_subslice.ensures.fits (k.placed-hard.ensures.placed _ k.in_ok-hard.is).1 i)) y (near_stands k.args.joints.now k.borrow-placed.new k.checked_subslice.result.now k.len-n.result (length k.args.joints.now) k.len-n.ensures.value (up_to k.len-n.ensures.value) k.checked_subslice.ensures.picks k.checked_subslice.ensures.fits (k.placed-hard.ensures.placed _ k.in_ok-hard.is).1 i y y-is)
+
+pub waiting-sought-search-requires-clause-known {𝓁} : waiting-sought-search-requires-clause-known-goal {𝓁}
+waiting-sought-search-requires-clause-known k i y y-is =
+    held_of (Jerky (near_ask k.args.joints.now k.borrow-placed.new k.checked_subslice-2.result.now k.len-n.result (length k.args.joints.now) k.len-n.ensures.value (up_to k.len-n.ensures.value) k.checked_subslice-2.ensures.picks k.checked_subslice-2.ensures.fits (k.placed-hard.ensures.placed _ k.in_ok-hard.is).1 i)) y (near_stands k.args.joints.now k.borrow-placed.new k.checked_subslice-2.result.now k.len-n.result (length k.args.joints.now) k.len-n.ensures.value (up_to k.len-n.ensures.value) k.checked_subslice-2.ensures.picks k.checked_subslice-2.ensures.fits (k.placed-hard.ensures.placed _ k.in_ok-hard.is).1 i y y-is)

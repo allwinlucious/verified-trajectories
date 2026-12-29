@@ -1,0 +1,328 @@
+-- The search, as decisions about rationals. The program computes these functions, and
+-- the proofs show what they decide about the real problem. Each test is the sign of
+-- q + s sqrt(w). Here l and r are the end velocities with their accelerations removed,
+-- l ≤ r, and w is what the target displacement asks of the area.
+from reals.Rational.Rat use ℚ, 𝟘, leb, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌
+from std.Bool use Bool, cond, false, not, true
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+
+abbrev pub either : Bool → Bool → Bool
+either x y = cond x true y
+
+abbrev pub also : Bool → Bool → Bool
+also x y = cond x y false
+
+-- Whether 0 ≤ q + s sqrt(w), for w ≥ 0.
+abbrev pub atleast : ℚ → ℚ → ℚ → Bool
+atleast q s w =
+    cond (leb 𝟘 q)
+      (cond (leb 𝟘 s) true (leb (s * s * w) (q * q)))
+      (cond (leb 𝟘 s) (leb (q * q) (s * s * w)) false)
+
+-- The area at the level y reaches w, without holds.
+abbrev pub ramp_ge : ℚ → ℚ → ℚ → ℚ → Bool
+ramp_ge w l r y =
+    let m = r + y * y in
+    atleast ((m + r) * y - w) (m + l) (r - l + y * y)
+
+-- 2a times the area when the peak is held at a.
+abbrev pub held_area : ℚ → ℚ → ℚ → ℚ → ℚ
+held_area l r a y =
+    (l + r + y * y) * (a * a + (r - l) + y * y) + (2 // 1) * a * y * (r + r + y * y)
+
+-- 2a times the area when both accelerations are held, for y ≥ a.
+abbrev pub flat_area : ℚ → ℚ → ℚ → ℚ → ℚ
+flat_area l r a y =
+    let m = r + a * y in
+    (m + l) * (a * a + (r - l) + a * y) + (m + r) * a * (a + y)
+
+abbrev pub twice : ℚ → ℚ → ℚ
+twice a w = (2 // 1) * a * w
+
+abbrev pub area_ge : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+area_ge w l r a y =
+    cond (leb y a)
+      (cond (leb (r - l + y * y) (a * a)) (ramp_ge w l r y) (leb (twice a w) (held_area l r a y)))
+      (leb (twice a w) (flat_area l r a y))
+
+-- The area at the level s sqrt(g), where the peak is p without a hold.
+abbrev pub edge_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+edge_ge w l r p s g =
+    let m = r + g in
+    atleast ((m + l) * p - w) (s * (m + r)) g
+
+-- Whether the area has turned at the level y ≤ 0, with and without a hold.
+abbrev pub held_past : ℚ → ℚ → ℚ → Bool
+held_past r a y = either (leb (y * y + (1 // 2) * a * y + r) 𝟘) (leb 𝟘 ((4 // 1) * y + a))
+
+abbrev pub held_past_edge : ℚ → ℚ → ℚ → Bool
+held_past_edge r a g =
+    either (atleast (neg (g + r)) ((1 // 2) * a) g) (atleast a (neg (4 // 1)) g)
+
+abbrev pub ramp_past : ℚ → ℚ → ℚ → Bool
+ramp_past l r y =
+    let g = r - l + y * y in
+    either (atleast (neg (r + y * y)) (neg ((1 // 2) * y)) g) (atleast (g + y * y) ((4 // 1) * y) g)
+
+abbrev pub ramp_past_edge : ℚ → ℚ → ℚ → Bool
+ramp_past_edge r p g =
+    either (atleast (neg (r + g)) ((1 // 2) * p) g) (atleast (p * p + g) (neg ((4 // 1) * p)) g)
+
+-- Whether the area at its turning point reaches w.
+abbrev pub held_top : ℚ → ℚ → ℚ → ℚ → Bool
+held_top w l r a =
+    let d = (1 // 16) * a * a - r in
+    also (leb 𝟘 d)
+      (atleast
+        ((1 // 32) * (a * a * a * a + (32 // 1) * a * a * l + (8 // 1) * a * a * r - (32 // 1) * l * l) - twice a w)
+        ((2 // 1) * a * d) d)
+
+abbrev pub ramp_top : ℚ → ℚ → ℚ → Bool
+ramp_top w l r =
+    let s = l + r in
+    let n = (4 // 1) * s * s - (3 // 1) * (r - l) * (r - l) in
+    also (leb s 𝟘) (also (leb 𝟘 n) (also (leb w 𝟘)
+      (atleast ((27 // 1) * w * w + (32 // 1) * s * s * s - (6 // 1) * s * n) n n)))
+
+abbrev pub junction : ℚ → ℚ → ℚ → ℚ
+junction l r a = a * a - (r - l)
+
+abbrev pub hollow : ℚ → ℚ → ℚ → ℚ
+hollow l r b = b * b - (r - l)
+
+-- Whether levels strictly between ± sqrt(hollow) would need a peak below b.
+abbrev pub hill : ℚ → ℚ → ℚ → Bool
+hill l r b = cond (leb b 𝟘) false (cond (leb (hollow l r b) 𝟘) false true)
+
+-- Whether the levels start at -f. Otherwise they start at sqrt(hollow).
+abbrev pub low_start : ℚ → ℚ → ℚ → ℚ → Bool
+low_start l r b f = cond (hill l r b) (leb (hollow l r b) (f * f)) true
+
+-- The levels from -f < 0 whose peak is held at a: up to the junction
+-- -sqrt(a^2 - (r - l)) below which the peak is held, or up to 0.
+abbrev pub held_early : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+held_early w l r a f =
+    let j = junction l r a in
+    also (not (held_past r a (neg f)))
+      (also (cond (leb j 𝟘) true (held_past_edge r a j)) (held_top w l r a))
+
+abbrev pub held_end : ℚ → ℚ → ℚ → ℚ → Bool
+held_end w l r a =
+    let j = junction l r a in
+    cond (leb j 𝟘) (leb (twice a w) (held_area l r a 𝟘)) (edge_ge w l r a (neg (1 // 1)) j)
+
+-- Whether the peak is held at the first level.
+abbrev pub starts_held : ℚ → ℚ → ℚ → ℚ → Bool
+starts_held l r a f = not (leb (r - l + f * f) (a * a))
+
+-- The levels up to 0, or up to -sqrt(hollow), whose peak is below a.
+abbrev pub ramp_early : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+ramp_early w l r a b f =
+    also (not (leb (r - l) 𝟘))
+      (also (not (cond (starts_held l r a f) (ramp_past_edge r a (junction l r a)) (ramp_past l r (neg f))))
+        (also (cond (hill l r b) (ramp_past_edge r b (hollow l r b)) true) (ramp_top w l r)))
+
+abbrev pub ramp_end : ℚ → ℚ → ℚ → ℚ → Bool
+ramp_end w l r b =
+    cond (hill l r b) (edge_ge w l r b (neg (1 // 1)) (hollow l r b)) (ramp_ge w l r 𝟘)
+
+-- Where the first level that reaches w lies, when the first one does not reach it:
+-- 0 nowhere before the excluded levels, 2 at or above 0, 3 and 4 below the junction,
+-- 5 and 6 above it. 4 and 6 say that the area turns back after reaching w.
+abbrev pub pick : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℕ
+pick w l r a b f =
+    cond (either (not (low_start l r b f)) (leb f 𝟘)) 2
+      (cond (also (starts_held l r a f) (held_early w l r a f)) 4
+        (cond (also (starts_held l r a f) (held_end w l r a)) 3
+          (cond (leb (junction l r a) 𝟘) 2
+            (cond (ramp_early w l r a b f) 6
+              (cond (ramp_end w l r b) 5
+                (cond (hill l r b) 0 2))))))
+
+abbrev pub fast : ℚ → ℚ → ℚ → ℚ → Bool
+fast v r a y = leb v (cond (leb y a) (r + y * y) (r + a * y))
+
+abbrev pub above : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+above l r b f y =
+    also (leb 𝟘 y) (also (leb (neg f) y) (either (not (hill l r b)) (leb (hollow l r b) (y * y))))
+
+abbrev pub reach_high : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+reach_high w l r v a b f y =
+    also (above l r b f y) (either (fast v r a y) (area_ge w l r a y))
+
+-- Below 0 a test on a segment has one shape: the level is in it, and it is past the
+-- segment's end, reaches w, or is past the turn when the area turns after reaching w.
+abbrev pub within : Bool → Bool → Bool → Bool → Bool → Bool
+within turned inside after hit past = also inside (either after (either hit (also turned past)))
+
+abbrev pub ramp_inside : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+ramp_inside l r a f y = also (leb (neg f) y) (either (leb 𝟘 y) (leb (y * y) (junction l r a)))
+
+abbrev pub held_after : ℚ → ℚ → ℚ → ℚ → Bool
+held_after l r a y = either (leb 𝟘 y) (leb (y * y) (junction l r a))
+
+abbrev pub ramp_after : ℚ → ℚ → ℚ → ℚ → Bool
+ramp_after l r b y = either (leb 𝟘 y) (also (hill l r b) (leb (y * y) (hollow l r b)))
+
+abbrev pub reach_held : Bool → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+reach_held turned w l r a f y =
+    within turned (leb (neg f) y) (held_after l r a y) (leb (twice a w) (held_area l r a y)) (held_past r a y)
+
+abbrev pub reach_ramp : Bool → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+reach_ramp turned w l r a b f y =
+    within turned (ramp_inside l r a f y) (ramp_after l r b y) (ramp_ge w l r y) (ramp_past l r y)
+
+-- One direction of the problem: what is asked of the area, the two end velocities with
+-- their accelerations removed, and the first and last acceleration.
+abbrev pub Side : Type 0
+Side = ℚ × ℚ × ℚ × ℚ × ℚ
+
+abbrev pub side : ℚ → ℚ → ℚ → ℚ → ℚ → Side
+side d u b w f =
+    let l = u - (1 // 2) * b * b in
+    let r = w - (1 // 2) * f * f in
+    (d + l * b - r * f + (1 // 6) * (b * b * b - f * f * f), l, r, b, f)
+
+-- Whether the side has to be read backwards.
+abbrev pub back : ℚ → ℚ → ℚ → Bool
+back l r b = cond (leb r l) (not (also (leb l r) (leb 𝟘 b))) false
+
+abbrev pub oriented : Side → Side
+oriented s = cond (back s.1 s.2 s.3) (s.0, s.2, s.1, neg s.4, neg s.3) s
+
+-- What is asked of the area with every sign changed.
+abbrev pub asked_other : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+asked_other w l r b f = b * (l + l + b * b) - f * (r + r + f * f) - w
+
+-- The other direction: every sign changed, and read backwards where it has to be.
+abbrev pub other : Side → Side
+other s =
+    let q = asked_other s.0 s.1 s.2 s.3 s.4 in
+    let m = neg (s.1 + s.3 * s.3) in
+    let n = neg (s.2 + s.4 * s.4) in
+    cond (back m n (neg s.3)) (q, n, m, s.4, s.3) (q, m, n, neg s.3, neg s.4)
+
+-- Whether the area reaches w at the upper end of the excluded levels, and at the first level.
+abbrev pub gap_ge : ℚ → ℚ → ℚ → ℚ → Bool
+gap_ge w l r b = edge_ge w l r b (1 // 1) (hollow l r b)
+
+abbrev pub start_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+start_ge w l r a b f = cond (low_start l r b f) (area_ge w l r a (neg f)) (gap_ge w l r b)
+
+-- The search from the side s, with t the other one: the side, false for s, and the mode.
+-- Mode 1 is the first level itself and 7 the upper end of the excluded levels.
+abbrev pub resume : ℕ → Side → Side → Bool × ℕ
+resume n s t =
+    cond (eqb n 0)
+      (cond (gap_ge s.0 s.1 s.2 s.3) (cond (gap_ge t.0 t.1 t.2 t.3) (false, 7) (true, 2)) (false, 2))
+      (false, n)
+
+abbrev pub follow : ℚ → Side → Side → Bool × ℕ
+follow a s t = resume (pick s.0 s.1 s.2 a s.3 s.4) s t
+
+abbrev pub swap : Bool × ℕ → Bool × ℕ
+swap x = (not x.0, x.1)
+
+unfoldable pub decide : ℚ → Side → Side → Bool × ℕ
+decide a s t =
+    cond (start_ge s.0 s.1 s.2 a s.3 s.4)
+      (cond (start_ge t.0 t.1 t.2 a t.3 t.4)
+        (false, cond (low_start s.1 s.2 s.3 s.4) 1 7)
+        (swap (follow a t s)))
+      (follow a s t)
+
+-- The question asked of a level y in each mode. The answers change once, at the level sought.
+abbrev pub ask : ℕ → Side → ℚ → ℚ → ℚ → Bool
+ask n s v a y =
+    cond (eqb n 1) (leb (neg s.4) y)
+      (cond (eqb n 2) (reach_high s.0 s.1 s.2 v a s.3 s.4 y)
+        (cond (eqb n 7) (above s.1 s.2 s.3 s.4 y)
+          (cond (ltb n 5) (reach_held (eqb n 4) s.0 s.1 s.2 a s.4 y)
+            (reach_ramp (eqb n 6) s.0 s.1 s.2 a s.3 s.4 y))))
+
+-- Where the levels of a mode start.
+abbrev pub base : ℕ → Side → ℚ
+base n s = cond (eqb n 2) 𝟘 (cond (eqb n 7) 𝟘 (neg s.4))
+
+-- Whether 0 ≤ q - s sqrt(g) - t sqrt(h), for s, t, g, h ≥ 0.
+abbrev pub two_ge : ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+two_ge q s g t h =
+    also (leb 𝟘 q) (atleast (q * q - s * s * g - t * t * h) (neg ((2 // 1) * s * t)) (g * h))
+
+-- 2a g R(g) for the time R(g) of a ramp that gains g: a rational part and a multiple of sqrt(g).
+abbrev pub gain_flat : ℚ → ℚ → ℚ
+gain_flat a g = cond (leb g (a * a)) 𝟘 (g * a * a + g * g)
+
+abbrev pub gain_root : ℚ → ℚ → ℚ
+gain_root a g = cond (leb g (a * a)) ((2 // 1) * a * g) 𝟘
+
+-- Whether the ramps to the speed v and a cruise at v cover w within the time s.
+abbrev pub cruise_ge : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → Bool
+cruise_ge w l r v a s =
+    two_ge (twice a (v * s - w) - gain_flat a (v - l) - gain_flat a (v - r))
+      (gain_root a (v - l)) (v - l) (gain_root a (v - r)) (v - r)
+
+-- What `ask` says at a level, from what is known of the level: whether it is at least -f, at
+-- least 0, outside the excluded levels, and fast, and whether its area reaches w; whether the
+-- cruise covers w; whether it is above the excluded levels below 0, whether its peak is
+-- not held, and whether the area has turned.
+abbrev pub answer : ℕ → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool
+answer n start up far quick hit run near loose past =
+    cond (eqb n 1) start
+      (cond (eqb n 2) (also start (also up (also far (cond quick run hit))))
+        (cond (eqb n 7) (also start (also up far))
+          (cond (ltb n 5)
+            (also start (either up (either loose (either hit (also (eqb n 4) past)))))
+            (also start (either up (also loose (either near (either hit (also (eqb n 6) past)))))))))
+
+-- Whether the least time of the mode n on the side s is at most t.
+-- The time of the level alone is τ = t - f + b.
+abbrev pub arrive_flat : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_flat n s v a τ q =
+    let m = s.2 + (1 // 2) * q - a * a in
+    answer n true true true (leb v m)
+      (leb (twice a s.0 + s.1 * s.1 + s.2 * s.2) ((2 // 1) * m * m + a * a * (m + m + s.1 + s.2)))
+      (cruise_ge s.0 s.1 s.2 v a τ) false false false
+
+abbrev pub arrive_held : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_held n s v a τ q =
+    let up = leb (a * a) q in
+    answer n (leb ((a - s.4) * (a - s.4)) q) up true
+      (also up (atleast (q + a * a - (v - s.2)) (neg ((2 // 1) * a)) q))
+      (atleast (q * q + (a * a + s.2 + s.2) * q + s.2 * s.2 - (a * a * (s.2 - s.1) + s.1 * s.1 + twice a s.0))
+        (neg ((2 // 1) * a * q)) q)
+      (cruise_ge s.0 s.1 s.2 v a τ) false false
+      (either (atleast (neg (q + (1 // 2) * (a * a) + s.2)) ((3 // 2) * a) q) (leb ((9 // 1) * (a * a)) ((16 // 1) * q)))
+
+abbrev pub arrive_ramp : ℕ → Side → ℚ → ℚ → ℚ → ℚ → Bool
+arrive_ramp n s v a τ x =
+    let c = s.2 - s.1 in
+    let e = x * x - c in
+    let u = x * x + c in
+    let sum = (4 // 1) * (s.1 + s.2) * (x * x) in
+    let quart = (x * x) * (x * x) in
+    let over = not (hill s.1 s.2 s.3) in
+    let edge = (2 // 1) * s.3 * x in
+    answer n (leb (neg ((2 // 1) * s.4 * x)) e) (leb 𝟘 e) (either over (leb edge u))
+      (also (leb 𝟘 e) (leb ((4 // 1) * (x * x) * (v - s.2)) (e * e)))
+      (leb ((4 // 1) * s.0 * x + c * c) (quart + sum))
+      (cruise_ge s.0 s.1 s.2 v a τ)
+      (also (not over) (leb u edge)) true
+      (either (leb ((3 // 1) * quart + sum + c * c) 𝟘) (leb (c * c) ((3 // 1) * quart)))
+
+-- At the level 0, whose time is 0 when r = l.
+abbrev pub arrive_still : ℕ → Side → ℚ → ℚ → Bool
+arrive_still n s v a =
+    let over = not (hill s.1 s.2 s.3) in
+    answer n (leb 𝟘 s.4) true over (leb v s.2) (leb s.0 𝟘) (cruise_ge s.0 s.1 s.2 v a 𝟘) (not over) true false
+
+unfoldable pub arrive : ℕ → Side → ℚ → ℚ → ℚ → Bool
+arrive n s v a t =
+    let τ = t - s.4 + s.3 in
+    let c = s.2 - s.1 in
+    let x = (1 // 2) * τ in
+    let q = a * τ - c in
+    cond (leb τ 𝟘) (also (leb 𝟘 τ) (also (leb c 𝟘) (arrive_still n s v a)))
+      (cond (leb (x * x + c) ((2 // 1) * a * x)) (arrive_ramp n s v a τ x)
+        (cond (leb q ((4 // 1) * (a * a))) (also (leb 𝟘 q) (arrive_held n s v a τ q)) (arrive_flat n s v a τ q)))
