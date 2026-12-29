@@ -1,0 +1,339 @@
+-- The words keep the limits of each direction, over the reals. Someone who moves along sees the motion between limits of one size: at one speed
+-- the upper limit is the larger one, at another the lower. So each of the two is that of the words under one limit.
+from RattleGenerated.Prelude use ThisTarget
+mod SidedStays ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Motions.Seat use above_or_below
+from Rattle.fast.crate.proofs.Rows.Driven use Acts, Joins, Lasts, Ways
+from Rattle.fast.crate.proofs.Rows.Driving use Bears, moves
+use Rattle.position_jerk_directional.specs.Motion as D
+from Rattle.position_jerk_general.specs.Contract use Arrives, phases, real, signed, slack, total
+from Rattle.position_jerk_general.specs.Lemmas.Attain use Calm
+from Rattle.position_jerk_general.specs.Lemmas.Home use small
+from Rattle.position_jerk_general.specs.Lemmas.Radical use leb_false, leb_true, which
+from Rattle.position_jerk_general.specs.Lemmas.Settle use displacement, start_speed
+from Rattle.position_jerk_general.specs.Motion use distance, Follows, speed
+from Rattle.position_jerk_general.specs.Solve use value, Words
+from RattleFloats.Proofs.Real use of_abs_le, ℝ_algebra
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.FieldLaws use not-lt_of_≤, ≤_antisymm
+from reals.Rational.Rat use leb, ◌//◌, 𝟘 as Q0
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Phases as jerks of 1, 0 and -1 with the accelerations that they change
+
+abbrev made : (j i : ℝ) → List (ℝ × ℝ) → List (ℝ × ℝ)
+made j i [] = []
+made j i ((K, T) ∷ us) = (K * j, i * T) ∷ made j i us
+
+-- The speed, times the jerk limit, and the acceleration after them.
+abbrev gone : ℝ → ℝ → List (ℝ × ℝ) → ℝ × ℝ
+gone U b [] = (U, b)
+gone U b ((K, T) ∷ us) = gone (U + b * T + ½ * K * T * T) (b + K * T) us
+
+-- No phase is negative.
+abbrev Forth : List (ℝ × ℝ) → Type 0
+Forth [] = 𝟘 {R = ℝ} ≤ 𝟘
+Forth ((K, T) ∷ us) = (𝟘 ≤ T) × Forth us
+
+-- The accelerations between the phases are within n and p.
+abbrev Knots : (n p b : ℝ) → List (ℝ × ℝ) → Type 0
+Knots n p b [] = 𝟘 {R = ℝ} ≤ 𝟘
+Knots n p b ((K, T) ∷ us) = (n ≤ b) × (b ≤ p) × (n ≤ b + K * T) × (b + K * T ≤ p) × Knots n p (b + K * T) us
+
+mod _ (j i : ℝ) (j0 : 𝟘 ≤ j) (ji : j * i ≡ 𝟙) where
+
+  gain : (u b K T : ℝ) → j * speed u b (K * j) (i * T) ≡ j * u + b * T + ½ * K * T * T
+  gain u b K T = to_≡ (lin (multiple (b * T + ½ * K * T * T * (j * i + 𝟙)) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  turn : (b K T : ℝ) → b + K * j * (i * T) ≡ b + K * T
+  turn b K T = to_≡ (lin (multiple (K * T) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+  length : (T : ℝ) → 𝟘 ≤ i * T → 𝟘 ≤ T
+  length T t0 = lin (j0 ✕ t0 & multiple T (of_≡ ji)) (reify atom) unfold follows in tt
+
+  outcome : (v a : ℝ) (us : List (ℝ × ℝ)) (x u b U B : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → j * u ≡ U → b ≡ B → Follows v a (made j i us) x u b End
+      → Forth us × ((x' u' b' : ℝ) × End x' u' b' × (j * u' ≡ (gone U B us).0) × (b' ≡ (gone U B us).1))
+  outcome v a [] x u b U B End eu eb end = (O.≤_refl ℝ_algebra 𝟘, (x, u, b, end, eu, eb))
+  outcome v a ((K, T) ∷ us) x u b U B End eu eb (held, rest) =
+      let e1 : j * speed u b (K * j) (i * T) ≡ U + B * T + ½ * K * T * T = to_≡ (lin (of_≡ (gain u b K T) & of_≡ eu & multiple T (of_≡ eb)) (reify atom) unfold follows in tt) in
+      let e2 : b + K * j * (i * T) ≡ B + K * T = to_≡ (lin (of_≡ (turn b K T) & of_≡ eb) (reify atom) unfold follows in tt) in
+      let (forth, more) = outcome v a us _ _ _ _ _ End e1 e2 rest in
+      ((length T held.0, forth), more)
+
+  -- An acceleration between those of its phase.
+  between : (n p b k s t : ℝ) → 𝟘 ≤ s → s ≤ t → n ≤ b → b ≤ p → n ≤ b + k * t → b + k * t ≤ p → (n ≤ b + k * s) × (b + k * s ≤ p)
+  between n p b k s t s0 st b1 b2 c1 c2 =
+      let g : 𝟘 ≤ t - s = lin st (reify atom) unfold follows in tt in
+      (O.≤_cases ℝ_algebra 𝟘 k (λ up. lin (b1 & up ✕ s0) (reify atom) unfold follows in tt) (λ dn. lin (c1 & dn ✕ st) (reify atom) unfold follows in tt),
+       O.≤_cases ℝ_algebra 𝟘 k (λ up. lin (c2 & up ✕ st) (reify atom) unfold follows in tt) (λ dn. lin (b2 & dn ✕ s0) (reify atom) unfold follows in tt))
+
+  -- What two that move along see of the speed.
+  joined : (v a lo hi n p c c' f : ℝ) (End End' : ℝ → ℝ → ℝ → Type 1) → (lo ≤ c' - v) → (v + c ≤ hi) → ((x u b : ℝ) → End x u b → b ≡ f) → (us : List (ℝ × ℝ)) (x x' z u y y' b B : ℝ)
+      → y ≡ u - c → y' ≡ u - c' → b ≡ B → Knots n p B us
+      → Follows v a (made j i us) x y b End → Follows v a (made j i us) x' y' b End' → D.Follows lo hi n p (made j i us) z u b (λ _ _ b'. b' ≡ f)
+  joined v a lo hi n p c c' f End End' low high ends [] x x' z u y y' b B ey ey' eb knots one two = ends _ _ _ one
+  joined v a lo hi n p c c' f End End' low high ends ((K, T) ∷ us) x x' z u y y' b B ey ey' eb (n1, p1, n2, p2, knots) (held, one) (held', two) =
+      let e2 : b + K * j * (i * T) ≡ B + K * T = to_≡ (lin (of_≡ (turn b K T) & of_≡ eb) (reify atom) unfold follows in tt) in
+      ((held.0, λ s s0 st.
+          let (a1, a2) = between n p b (K * j) s (i * T) s0 st (lin (n1 & of_≡ eb) (reify atom) unfold follows in tt) (lin (p1 & of_≡ eb) (reify atom) unfold follows in tt)
+            (lin (n2 & of_≡ e2) (reify atom) unfold follows in tt) (lin (p2 & of_≡ e2) (reify atom) unfold follows in tt) in
+          let (_, _, _, h) = held.1 s s0 st in
+          let (_, _, l, _) = held'.1 s s0 st in
+          (a1, a2, lin (l & low & of_≡ ey') (reify atom) unfold follows in tt, lin (h & high & of_≡ ey) (reify atom) unfold follows in tt)),
+       joined v a lo hi n p c c' f End End' low high ends us _ _ _ _ _ _ _ _ (to_≡ (lin (of_≡ ey) (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ ey') (reify atom) unfold follows in tt)) e2 knots one two)
+
+-- The phases of the words.
+abbrev sign : Bool → ℝ
+sign false = 𝟙
+sign true = neg 𝟙
+
+abbrev two_falls : Bool → (β φ P Z H K C : ℝ) → List (ℝ × ℝ)
+two_falls t β φ P Z H K C = (sign t, P - β) ∷ (𝟘, H) ∷ (neg (sign t), P) ∷ (𝟘, C) ∷ (neg (sign t), Z) ∷ (𝟘, K) ∷ (sign t, Z + φ) ∷ []
+
+abbrev one_fall : Bool → (β φ P Z H K : ℝ) → List (ℝ × ℝ)
+one_fall t β φ P Z H K = (sign t, P - β) ∷ (𝟘, H) ∷ (neg (sign t), P + Z) ∷ (𝟘, K) ∷ (sign t, Z + φ) ∷ []
+
+cons_same : {x x' y y' : ℝ} {p q : List (ℝ × ℝ)} → x ≡ x' → y ≡ y' → p ≡ q → (x, y) ∷ p ≡ (x', y') ∷ q
+cons_same ex ey ep n = (ex n, ey n) ∷ ep n
+
+listed : (t : Bool) (β φ P Z H K C j i : ℝ) (e : Bool)
+    → cond e ((signed t j, i * (P - β)) ∷ (𝟘, i * H) ∷ (neg (signed t j), i * (P + Z)) ∷ (𝟘, i * K) ∷ (signed t j, i * (Z + φ)) ∷ [])
+        ((signed t j, i * (P - β)) ∷ (𝟘, i * H) ∷ (neg (signed t j), i * P) ∷ (𝟘, i * C) ∷ (neg (signed t j), i * Z) ∷ (𝟘, i * K) ∷ (signed t j, i * (Z + φ)) ∷ [])
+      ≡ made j i (cond e (one_fall t β φ P Z H K) (two_falls t β φ P Z H K C))
+listed t β φ P Z H K C j i e = by e
+  where
+    up : (t : Bool) → signed t j ≡ sign t * j
+    up false = ring (reify atom) (unfold alike in tt)
+    up true = ring (reify atom) (unfold alike in tt)
+    fall : (t : Bool) → neg (signed t j) ≡ neg (sign t) * j
+    fall false = ring (reify atom) (unfold alike in tt)
+    fall true = ring (reify atom) (unfold alike in tt)
+    none : 𝟘 ≡ 𝟘 * j
+    none = ring (reify atom) (unfold alike in tt)
+    by : (e : Bool) → cond e ((signed t j, i * (P - β)) ∷ (𝟘, i * H) ∷ (neg (signed t j), i * (P + Z)) ∷ (𝟘, i * K) ∷ (signed t j, i * (Z + φ)) ∷ [])
+        ((signed t j, i * (P - β)) ∷ (𝟘, i * H) ∷ (neg (signed t j), i * P) ∷ (𝟘, i * C) ∷ (neg (signed t j), i * Z) ∷ (𝟘, i * K) ∷ (signed t j, i * (Z + φ)) ∷ [])
+      ≡ made j i (cond e (one_fall t β φ P Z H K) (two_falls t β φ P Z H K C))
+    by true = cons_same (up t) refl (cons_same none refl (cons_same (fall t) refl (cons_same none refl (cons_same (up t) refl refl))))
+    by false = cons_same (up t) refl (cons_same none refl (cons_same (fall t) refl (cons_same none refl (cons_same (fall t) refl (cons_same none refl (cons_same (up t) refl refl))))))
+
+listed_in : (t : Bool) (x : Words) (b f j i : ℝ) (e : Bool) → leb (value x.4) Q0 ≡ e
+    → phases t x b f j i ≡ made j i (cond e (one_fall t (signed t b) (signed t f) (real (value x.0)) (real (value x.1)) (real (value x.2)) (real (value x.3)))
+        (two_falls t (signed t b) (signed t f) (real (value x.0)) (real (value x.1)) (real (value x.2)) (real (value x.3)) (real (value x.4))))
+listed_in t x b f j i e is = rw is (listed t (signed t b) (signed t f) (real (value x.0)) (real (value x.1)) (real (value x.2)) (real (value x.3)) (real (value x.4)) j i e)
+
+-- ---- Words that are a motion within wide limits
+
+mod _ (d u b w f v a j i : ℝ) (j0 : 𝟘 ≤ j) (i0 : 𝟘 ≤ i) (ji : j * i ≡ 𝟙) (v0 : 𝟘 ≤ v) (x : Words) (t : Bool) where
+  abbrev P : ℝ
+  P = real (value x.0)
+  abbrev Z : ℝ
+  Z = real (value x.1)
+  abbrev H : ℝ
+  H = real (value x.2)
+  abbrev K : ℝ
+  K = real (value x.3)
+  abbrev C : ℝ
+  C = real (value x.4)
+  abbrev β : ℝ
+  β = signed t b
+  abbrev φ : ℝ
+  φ = signed t f
+  abbrev U : ℝ
+  U = signed t (j * u)
+  abbrev W : ℝ
+  W = signed t (j * w)
+  abbrev l : ℝ
+  l = U - ½ * β * β
+  abbrev r : ℝ
+  r = W - ½ * φ * φ
+  abbrev more : ℝ
+  more = slack * (j * v)
+
+  -- What the words must be for that.
+  pub record Facts : Type 1 where
+    pub bP : β ≤ P
+    pub PZ : 𝟘 ≤ P + Z
+    pub fZ : neg φ ≤ Z
+    pub H0 : 𝟘 ≤ H
+    pub K0 : 𝟘 ≤ K
+    pub cruise : (C ≡ 𝟘) ⊎ ((𝟘 ≤ P) × (𝟘 ≤ Z))
+    pub speed_ : abs (Joins l r P Z H K) ≤ more
+
+  missed : (y e : ℝ) → abs (y - w) ≤ slack * v → e ≡ signed t (j * (y - w)) → abs e ≤ more
+  missed y e near is =
+      let (n1, n2) = of_abs_le _ _ near in
+      let h1 : neg more ≤ j * (y - w) = lin (n1 ✕ j0 & n2 ✕ j0) (reify atom) unfold follows in tt in
+      let h2 : j * (y - w) ≤ more = lin (n1 ✕ j0 & n2 ✕ j0) (reify atom) unfold follows in tt in
+      by t is h1 h2
+    where
+      by : (t : Bool) → e ≡ signed t (j * (y - w)) → neg more ≤ j * (y - w) → j * (y - w) ≤ more → abs e ≤ more
+      by false is h1 h2 = O.abs-≤ ℝ_algebra _ _ (lin (h2 & of_≡ is) (reify atom) unfold follows in tt) (lin (h1 & of_≡ is) (reify atom) unfold follows in tt)
+      by true is h1 h2 = O.abs-≤ ℝ_algebra _ _ (lin (h1 & of_≡ is) (reify atom) unfold follows in tt) (lin (h2 & of_≡ is) (reify atom) unfold follows in tt)
+
+  facts : (T : ℝ) → 𝟘 ≤ C → Follows (v + slack * v) a (phases t x b f j i) 𝟘 u b (Arrives d w f v i T) → Facts
+  facts T c0 wide = elim (which (leb (value x.4) Q0)) [
+      | inl e ↦
+        let C0 : C ≡ 𝟘 = ≤_antisymm _ _ (lin (leb_true _ _ e) (reify atom) unfold follows in tt) c0 in
+        let (forth, (_, y, _, end, y_is, _)) = outcome j i j0 ji (v + slack * v) a (one_fall t β φ P Z H K) 𝟘 u b (j * u) b (Arrives d w f v i T) refl refl (subst (λ ps. Follows (v + slack * v) a ps 𝟘 u b (Arrives d w f v i T)) (listed_in t x b f j i true e) wide) in
+        let (h0, (h1, (h2, (h3, (h4, _))))) = forth in
+        record {
+          bP = lin h0 (reify atom) unfold follows in tt; PZ = h2; fZ = lin h4 (reify atom) unfold follows in tt; H0 = h1; K0 = h3; cruise = inl C0;
+          speed_ = missed y _ end.1 (straight t y y_is)
+        }
+      | inr e ↦
+        let (forth, (_, y, _, end, y_is, _)) = outcome j i j0 ji (v + slack * v) a (two_falls t β φ P Z H K C) 𝟘 u b (j * u) b (Arrives d w f v i T) refl refl (subst (λ ps. Follows (v + slack * v) a ps 𝟘 u b (Arrives d w f v i T)) (listed_in t x b f j i false e) wide) in
+        let (h0, (h1, (h2, (h3, (h4, (h5, (h6, _))))))) = forth in
+        record {
+          bP = lin h0 (reify atom) unfold follows in tt; PZ = lin (h2 & h4) (reify atom) unfold follows in tt; fZ = lin h6 (reify atom) unfold follows in tt; H0 = h1; K0 = h5; cruise = inr (h2, h4);
+          speed_ = missed y _ end.1 (cruised t y y_is)
+        }
+    ]
+    where
+      straight : (t : Bool) (y : ℝ) → j * y ≡ (gone (j * u) b (one_fall t (signed t b) (signed t f) P Z H K)).0
+          → Joins (signed t (j * u) - ½ * signed t b * signed t b) (signed t (j * w) - ½ * signed t f * signed t f) P Z H K ≡ signed t (j * (y - w))
+      straight false y is = to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt)
+      straight true y is = to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt)
+      cruised : (t : Bool) (y : ℝ) → j * y ≡ (gone (j * u) b (two_falls t (signed t b) (signed t f) P Z H K C)).0
+          → Joins (signed t (j * u) - ½ * signed t b * signed t b) (signed t (j * w) - ½ * signed t f * signed t f) P Z H K ≡ signed t (j * (y - w))
+      cruised false y is = to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt)
+      cruised true y is = to_≡ (lin (of_≡ is) (reify atom) unfold follows in tt)
+
+  -- The motion that someone sees who moves at the speed c, between limits that are v above it and below.
+  mod _ (F : Facts) (C0 : 𝟘 ≤ C) (hi lo : ℝ) (Pa : P ≤ a) (Za : Z ≤ a) (βa : (neg a ≤ β) × (β ≤ a)) (φa : (neg a ≤ φ) × (φ ≤ a)) (sb : (β ≤ 𝟘) ⊎ (𝟘 ≤ β)) (sf : (φ ≤ 𝟘) ⊎ (𝟘 ≤ φ))
+        (U_ : (neg (j * lo) ≤ U) × (U ≤ j * hi)) (W_ : (neg (j * lo) ≤ W) × (W ≤ j * hi))
+        (Ub : (𝟘 ≤ β → U + ½ * β * β ≤ j * hi) × (β ≤ 𝟘 → neg U + ½ * β * β ≤ j * lo)) (Wf : (φ ≤ 𝟘 → W + ½ * φ * φ ≤ j * hi) × (𝟘 ≤ φ → neg W + ½ * φ * φ ≤ j * lo))
+        (top : 𝟘 ≤ P → 𝟘 ≤ Z → l + P * (P + H) ≤ j * hi + more) where
+
+    mod _ (c : ℝ) (low : neg (j * v) ≤ neg (j * lo) - signed t (j * c)) (high : j * hi - signed t (j * c) ≤ j * v) where
+      abbrev G : ℝ
+      G = signed t (j * c)
+      more0 : 𝟘 ≤ more
+      more0 = lin (j0 ✕ v0) (reify atom) unfold follows in tt
+      abbrev miss : ℝ
+      miss = Ways (l - G) (r - G) 𝟘 P Z H K C + rat (2 // 1) * (Joins (l - G) (r - G) P Z H K * Acts φ Z K C)
+
+      bears : Bears (l - G) (r - G) β φ miss (j * v) more a P Z H K C
+      bears = record {
+          bP = F.bP; Pa = Pa; PZ = F.PZ; fZ = F.fZ; Za = Za; H0 = F.H0; K0 = F.K0; C0 = C0;
+          shape = elim (above_or_below (value x.0)) [
+            | inl p ↦ inr (inr p)
+            | inr p ↦ elim (above_or_below (value x.1)) [ | inl z ↦ inr (inl z) | inr z ↦ inl (p, z) ]
+          ];
+          cruise = F.cruise; top = λ p z. lin (top p z & high) (reify atom) unfold follows in tt; s0 = more0;
+          speed = subst (λ y. abs y ≤ more) (ring (reify atom) (unfold alike in tt)) F.speed_;
+          way =
+            let T0 : 𝟘 ≤ Lasts β φ P Z H K C + small = lin (F.bP & F.H0 & F.PZ & C0 & F.K0 & F.fZ) (reify atom) unfold follows in tt in
+            let right = more0 ✕ T0 in
+            O.abs-≤ ℝ_algebra _ _ (lin right (reify atom) unfold follows in tt) (lin right (reify atom) unfold follows in tt);
+        }
+
+      first : Calm (start_speed (l - G) β) β (j * v) a
+      first = (βa.0, βa.1, lin (U_.0 & low) (reify atom) unfold follows in tt, lin (U_.1 & high) (reify atom) unfold follows in tt,
+          λ b0. lin (Ub.1 b0 & low) (reify atom) unfold follows in tt, λ b0. lin (Ub.0 b0 & high) (reify atom) unfold follows in tt)
+      last : Calm (start_speed (r - G) φ) (neg φ) (j * v) a
+      last = (lin φa.1 (reify atom) unfold follows in tt, lin φa.0 (reify atom) unfold follows in tt, lin (W_.0 & low) (reify atom) unfold follows in tt, lin (W_.1 & high) (reify atom) unfold follows in tt,
+          λ f0. lin (Wf.1 (lin f0 (reify atom) unfold follows in tt) & low) (reify atom) unfold follows in tt, λ f0. lin (Wf.0 (lin f0 (reify atom) unfold follows in tt) & high) (reify atom) unfold follows in tt)
+
+      abbrev far : ℝ
+      far = displacement (½ * miss) (l - G) (r - G) β φ
+
+      slower : (t : Bool) (y : ℝ) → signed t (j * y) - signed t (j * c) ≡ signed t (j * (y - c))
+      slower false y = ring (reify atom) (unfold alike in tt)
+      slower true y = ring (reify atom) (unfold alike in tt)
+      placed : (t : Bool) (y : ℝ) → y ≡ signed t (j * j * (i * i * signed t y))
+      placed false y = to_≡ (lin (multiple (neg y * (j * i + 𝟙)) (of_≡ ji)) (reify atom) unfold follows in tt)
+      placed true y = to_≡ (lin (multiple (neg y * (j * i + 𝟙)) (of_≡ ji)) (reify atom) unfold follows in tt)
+
+      pub framed : Follows (v + slack * v) a (phases t x b f j i) 𝟘 (u - c) b (Arrives (i * i * signed t far) (w - c) f v i (i * total t x b f))
+      framed = moves (i * i * signed t far) (u - c) b (w - c) f v a j i j0 i0 ji v0 x t (l - G) (r - G) β φ miss refl refl
+          (to_≡ (lin (of_≡ (slower t u)) (reify atom) unfold follows in tt)) (to_≡ (lin (of_≡ (slower t w)) (reify atom) unfold follows in tt)) (placed t far) bears first last sb sf
+
+    -- The limits of the request, from those of the direction.
+    mod _ (first last : ℝ) (hv : hi ≤ v) (lv : lo ≤ v) (β1 : (neg last ≤ β) × (β ≤ first)) (φ1 : (neg last ≤ φ) × (φ ≤ first)) (P1 : P ≤ first) (Z1 : Z ≤ last) (f0 : 𝟘 ≤ first) (l0 : 𝟘 ≤ last) where
+      abbrev Stays : Bool → Type 1
+      Stays t = D.Follows (neg (cond t hi lo + slack * v)) (cond t lo hi + slack * v) (neg (cond t first last)) (cond t last first) (phases t x b f j i) 𝟘 u b (λ _ _ b'. b' ≡ f)
+
+      -- The accelerations change between those at the ends, the peaks and 0.
+      knots : (t e : Bool) → ((e ≡ true) ⊎ ((𝟘 ≤ P) × (𝟘 ≤ Z))) → (neg last ≤ signed t b) × (signed t b ≤ first) → (neg last ≤ signed t f) × (signed t f ≤ first)
+          → Knots (neg (cond t first last)) (cond t last first) b (cond e (one_fall t (signed t b) (signed t f) P Z H K) (two_falls t (signed t b) (signed t f) P Z H K C))
+      knots t e case (b1, b2) (f1, f2) =
+          let z2 : neg last ≤ P = lin (F.PZ & Z1) (reify atom) unfold follows in tt in
+          let p2 : neg Z ≤ first = lin (F.PZ & P1) (reify atom) unfold follows in tt in
+          by t e case b1 b2 f1 f2 z2 p2
+        where
+          by : (t e : Bool) → ((e ≡ true) ⊎ ((𝟘 ≤ P) × (𝟘 ≤ Z))) → neg last ≤ signed t b → signed t b ≤ first → neg last ≤ signed t f → signed t f ≤ first → neg last ≤ P → neg Z ≤ first
+              → Knots (neg (cond t first last)) (cond t last first) b (cond e (one_fall t (signed t b) (signed t f) P Z H K) (two_falls t (signed t b) (signed t f) P Z H K C))
+          by false true _ b1 b2 f1 f2 z2 p2 =
+              (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               O.≤_refl ℝ_algebra 𝟘)))))
+          by false false _ b1 b2 f1 f2 z2 p2 =
+              (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               O.≤_refl ℝ_algebra 𝟘)))))))
+          by true true _ b1 b2 f1 f2 z2 p2 =
+              (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               O.≤_refl ℝ_algebra 𝟘)))))
+          by true false _ b1 b2 f1 f2 z2 p2 =
+              (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               (lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt, lin (b1 & b2 & f1 & f2 & z2 & p2 & P1 & Z1 & f0 & l0) (reify atom) unfold follows in tt,
+               O.≤_refl ℝ_algebra 𝟘)))))))
+      -- The speed c of the two that move along.
+      abbrev above : Bool → ℝ
+      above t = cond t lo hi - v
+      abbrev under : Bool → ℝ
+      under t = v - cond t hi lo
+
+      seen_above : (t : Bool) → (neg (j * v) ≤ neg (j * lo) - signed t (j * above t)) × (j * hi - signed t (j * above t) ≤ j * v)
+      seen_above false = (lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt, lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt)
+      seen_above true = (lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt, lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt)
+      seen_under : (t : Bool) → (neg (j * v) ≤ neg (j * lo) - signed t (j * under t)) × (j * hi - signed t (j * under t) ≤ j * v)
+      seen_under false = (lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt, lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt)
+      seen_under true = (lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt, lin (hv ✕ j0 & lv ✕ j0) (reify atom) unfold follows in tt)
+
+      pub stays : Stays t
+      stays = elim (which (leb (value x.4) Q0)) [
+          | inl e ↦ both true e (inl refl)
+          | inr e ↦ both false e (inr (two_peaks e))
+        ]
+        where
+          two_peaks : leb (value x.4) Q0 ≡ false → (𝟘 ≤ P) × (𝟘 ≤ Z)
+          two_peaks e = elim F.cruise [ | inl c0 ↦ absurd (not-lt_of_≤ _ _ (lin (of_≡ c0) (reify atom) unfold follows in tt) (leb_false _ _ e)) | inr both_ ↦ both_ ]
+          both : (e : Bool) → leb (value x.4) Q0 ≡ e → ((e ≡ true) ⊎ ((𝟘 ≤ P) × (𝟘 ≤ Z))) → Stays t
+          both e is case =
+              let ps = listed_in t x b f j i e is in
+              let us = cond e (one_fall t β φ P Z H K) (two_falls t β φ P Z H K C) in
+              let (a1, a2) = seen_above t in
+              let (u1, u2) = seen_under t in
+              let E1 = Arrives (i * i * signed t (far (above t) a1 a2)) (w - above t) f v i (i * total t x b f) in
+              let E2 = Arrives (i * i * signed t (far (under t) u1 u2)) (w - under t) f v i (i * total t x b f) in
+              let one = subst (λ ps. Follows (v + slack * v) a ps 𝟘 (u - above t) b E1) ps (framed (above t) a1 a2) in
+              let two = subst (λ ps. Follows (v + slack * v) a ps 𝟘 (u - under t) b E2) ps (framed (under t) u1 u2) in
+              subst (λ ps. D.Follows (neg (cond t hi lo + slack * v)) (cond t lo hi + slack * v) (neg (cond t first last)) (cond t last first) ps 𝟘 u b (λ _ _ b'. b' ≡ f)) (sym ps)
+                (joined j i j0 ji (v + slack * v) a _ _ _ _ (above t) (under t) f E1 E2 (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (λ _ _ _ end. end.2) us
+                  𝟘 𝟘 𝟘 u (u - above t) (u - under t) b b refl refl refl (knots t e case β1 φ1) one two)
