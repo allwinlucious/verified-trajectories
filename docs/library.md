@@ -474,7 +474,7 @@ for k in range(1, arm.cycles + 1):
     states = [joint.sample(t) for joint in arm]
 ```
 
-A joint without a jerk limit in a group that arrives as soon as it can may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is its greatest speed on the way and `T` the duration: the only
+A joint without a jerk limit in a group may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is its greatest speed on the way and `T` the duration: the only
 short common time can lie between two binary64 numbers.
 
 The duration is the whole number of cycles rounded up to a binary64 number, so it can be one rounding step more than `cycles * cycle` in Python or C. The count

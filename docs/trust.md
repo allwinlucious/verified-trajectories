@@ -162,7 +162,7 @@ The [tests](reproduce.md) check the returned answers, which is evidence, not pro
 **Joints of a group without a jerk limit, in the planner in doubles.** Each may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is the
 greatest speed on its way and `T` the common time ([contract](../rattle/fast/specs/PlainGroup.antt), [why this much](math.md#next-to-a-tie-without-a-jerk-limit)).
 The speed at the end is that of the target exactly, and one joint alone may still miss up to twice as much. An example: a joint goes from rest to rest in 2 s and at most at 1 m/s. It may miss
-its target by about `1.8·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`. The library plans such groups by it where they arrive as soon as they can.
+its target by about `1.8·10⁻¹⁵ m`. A position of 1 m is itself only stored in steps of `2.2·10⁻¹⁶ m`. The library plans such groups by it.
 
 ### Two acceleration limits of very different size
 
@@ -322,7 +322,7 @@ A proof shows that the code meets a statement, not that the statement is the rig
   time `plan` may answer a displacement a rounding away (`Aside` of
   [`position_jerk_general`](../statements/position_jerk_general.txt)). No running time is proved.
 - **What `plan` promises rests on contracts that are not proved yet.** [`rattle/fast`](../rattle/fast/src/lib.rt) answers in floating point and checks each answer once. It plans one
-  joint by position, and by velocity under a jerk limit, and up to 16 joints that arrive together as soon as they can, all by position and all with a jerk limit or all without. No other planner
+  joint by position, and by velocity under a jerk limit, and joints that arrive together by position, with a jerk limit or without, as soon as they can, after a minimum duration or after whole cycles. No other planner
   runs behind it: where it finds no answer, the call is refused. For one joint it is proved what such a refusal says (`Unfound` of
   [`motion`](../statements/motion.txt)): `InvalidInput` if and only if the request breaks a rule. `TrajectoryDuration` and `LimitRange` do not say there that no motion exists; how rarely one is missed is
   tested ([`check_late_replans.py`](../tests/checks/check_late_replans.py)). For groups the contract still says that none exists. The functions that call it have the contracts of the calls themselves, whose goals are open: `jerk`, `plain` and `velocity` of
@@ -333,8 +333,8 @@ A proof shows that the code meets a statement, not that the statement is the rig
   shorter by more than the tolerance on the time (`Right` and `Plain-Right`). It does not cover numbers below 1e-60, which the planner takes for 0, a limit that stands in for a missing or a far higher
   one, and tiny motions that are planned in finer units. With a missing limit and for groups the contract still describes the answers of the exact solvers, which this planner does not
   give to the last digit. These goals cannot be closed before the contracts are restated, and nothing is proved there.
-  [The exact model](../tests/random/stress_library.py) tests the answers. Joints from rest to rest under a jerk limit, on a line, with limits per direction, of mixed kinds, more than 16, and with a minimum duration or whole
-  cycles are still planned by the exact solvers, and so are a way back and a stop.
+  [The exact model](../tests/random/stress_library.py) tests the answers. What `plan_axes` plans, joints of a group by velocity, with a limit of zero or whose speed jumps, and limits per direction
+  are still planned by the exact solvers, and so are a way back and a stop.
 - **That a loop which plans in every cycle arrives is a theorem beside the contracts.** No contract of `replan` says it. `arrives` proves it from
   the contract alone: in [`motion`](../rattle/motion/proofs/Arrives.antt) for motions without a way back, and in
   [`outside`](../rattle/outside/proofs/Arrives.antt), whose `replan` the library calls, for all, with the way back counted in the time left.

@@ -332,8 +332,8 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  * rounding. Otherwise the call is refused with MOTION_NO_LINE. Limits may be INFINITY or 0 in a
  * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint
  * if another one cannot. The speed of a joint with neither a_max nor j_max jumps, as in motion_plan, but not on a line. Position control
- * without any limit is MOTION_UNBOUNDED in a group, also in the target state. A joint without a jerk limit in a group that arrives as soon as
- * it can may miss the position of its target by 8 * 2^-53 * s * T, where s is its greatest speed on the way and T the duration. MOTION_LIMIT_RANGE is
+ * without any limit is MOTION_UNBOUNDED in a group, also in the target state. A joint without a jerk limit in a group
+ * may miss the position of its target by 8 * 2^-53 * s * T, where s is its greatest speed on the way and T the duration. MOTION_LIMIT_RANGE is
  * also for a group that might be faster with 1e9 or more where there is no limit, and whose other joints do not need the time by
  * themselves. Joints on a line get it, without the name of a joint, also if they might need that much to have a motion there,
  * or if none of them has an acceleration or a jerk limit.

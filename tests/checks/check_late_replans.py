@@ -48,7 +48,7 @@ MOVES, GROUPS, JOBS = 3200, 600, 4
 ON_THE_WAY = (.1, .3, .5, .7, .9)
 ROOM = 1 + Q(1, 10**12)
 DETOUR = 1 + 2.**-10
-JERK = 16  # the word of the jerk limit in the motion of a joint of a group
+JERK = 16  # the word of the jerk limit in the motion of a joint of a group, or of the acceleration limit without one
 
 
 def one_joint(rng, library, count):
@@ -90,6 +90,27 @@ def due(rng, library, count):
     d = float((Q(vf)**2 - Q(v0)**2)/(2*Q(a))*(1 - Q(10**rng.uniform(-14, -12.8))))
     joint = motion.Joint((0., v0, 0.), (d, vf, 0.), rng.choice((3., math.inf, 999999998., model.ROOMY)), a, math.inf, control="position", mode="time")
     yield from anew(rng, library, ("position", *joint.current, *joint.target, joint.v_max, joint.a_max, joint.j_max), joint, count)
+
+
+def due_in_a_group(rng, library, count):
+    """The same with a second joint from rest to rest, which has a jerk limit or none. The states of the raised motion are starts under the limits as given."""
+    a, v0, vf = rng.uniform(.5, 5), rng.uniform(.1, 1), rng.uniform(1.1, 2)
+    d = float((Q(vf)**2 - Q(v0)**2)/(2*Q(a))*(1 - Q(10**rng.uniform(-14, -13))))
+    late = motion.Joint((0., v0, 0.), (d, vf, 0.), 3., a, math.inf)
+    joints = [late, motion.Joint((0., 0., 0.), (rng.uniform(1e-9, 1e-6), 0., 0.), 20., 20., rng.choice((300., math.inf)))]
+    moves = modes.attempt(lambda: motion.plan_joints(joints))
+    if isinstance(moves, str):
+        yield f"{moves}: {joints}"
+        return
+    k, took = moves[0]._raw.words[JERK] - word(a), moves[0].duration
+    count["groups at a lone ramp"] += 1
+    count["groups at a lone ramp, raised"] += k > 0
+    count["groups at a lone ramp, detour"] += took > 1.1*(vf - v0)/a
+    if not 0 <= k <= model.CAP:
+        yield f"a group is raised by {k}: {joints}"
+    if k > 0:
+        case = ("position", *late.current, *late.target, 3., a, math.inf)
+        yield from accepted(rng, library, case, lambda t: tuple(moves[0].sample(t)), took, count, "a group")
 
 
 def rates(rng, library, count):
@@ -368,7 +389,7 @@ def no_longer(library, count, name, time, case):
         yield f"{name}: longer than the motion of {float(time)} s: {case}"
 
 
-NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "groups with a raise due, raised",
+NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "groups at a lone ramp, raised",
           "states of a raised motion of one joint", "states of a raised motion of a group")
 
 # The largest share of each that may take a detour, about twice what other seeds gave, or get no answer.
@@ -378,7 +399,7 @@ LIMITS = {"one joint, jerk limit, detour": .0025, "one joint, no jerk limit, det
           "beside the shortest motion, by the positions, detour": .03,
           "one joint, jerk limit, no answer": .0001, "one joint, no jerk limit, no answer": .0001,
           "seven joints, jerk limit, no answer": .001, "seven joints, no jerk limit, no answer": .001,
-          "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01}
+          "at a lone ramp, detour": .01, "near displacement 0, detour": .01, "at another jump, detour": .001, "groups with a raise due, detour": .01, "groups at a lone ramp, detour": .01}
 
 
 def part(seed):
@@ -388,6 +409,7 @@ def part(seed):
         problems += at_an_end(rng, library, count)
     for _ in range(60):
         problems += due(rng, library, count)
+        problems += due_in_a_group(rng, library, count)
     for _ in range(4000):
         problems += beside_a_ramp(rng, library, count)
         problems += beside_the_shortest(rng, library, count)

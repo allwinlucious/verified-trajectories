@@ -417,9 +417,7 @@ def sure(asked, last):
     tolerance of 2⁻³⁸ of the time and 2⁻⁴⁰ s."""
     even = lambda low, high: not low or low == -high
     still = lambda j: 0 in ((j.a_max, j.v_max) if j.j_max == math.inf else (j.a_max, j.v_max, j.j_max))
-    quick = (len(asked) <= 16
-             and all(j.control == "position" and even(j.v_min, j.v_max) and even(j.a_min, j.a_max) and not still(j) and min(j.a_max, j.j_max) < math.inf for j in asked)
-             and len({j.j_max == math.inf for j in asked}) == 1)
+    quick = all(j.control == "position" and even(j.v_min, j.v_max) and even(j.a_min, j.a_max) and not still(j) and min(j.a_max, j.j_max) < math.inf for j in asked)
     return max(float((Fraction(last) - Fraction(1, 2**40)) / (1 + Fraction(1, 2**38))), 0.0) if quick else last
 
 

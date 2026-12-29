@@ -438,7 +438,7 @@ def axes():
                     require(motion.shortest_times([0, 1], [1, 1], *limits)[1] == 0, limits)
                     continue
                 require(times == [motion.plan((0, 0, 0), (1, 0, 0), *one).duration for one in zip(*limits)], limits, times)
-                require(got[0].duration == got[1].duration and abs(got[0].duration / max(times) - 1) < 1e-14, limits, got)
+                require(got[0].duration == got[1].duration and max(times)*(1 - 1e-14) <= got[0].duration <= max(times)*(1 + 2**-38) + 2**-40, limits, got)
     for column, value, rule in ((2, -1.0, 4), (3, NAN, 5), (1, NAN, 10)):  # a wrong value beside an infinite limit
         call = [[0, 0], [1, 1], [INF, 1], [1, 1], [1, 1]]
         call[column][1] = value
