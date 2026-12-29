@@ -138,7 +138,7 @@ What you should check yourself are the [spec](spec/motion.md) and the [contracts
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
 Python wrappers, which are tested but not proved. Rattle code in three crates is built without proofs:
 `tests/programs/cycle_cost`, a test that counts memory requests, `rattle/fast`, an experiment with a faster planner, and `rattle/fast/any`,
-which measures it and alone uses its target `//fast:fast.unproved`. The proofs of `//fast`, the same code with its contracts, are not finished;
+which measures it and alone uses its target `//fast:fast.unproved`. `//fast` is the same code with its contracts and proofs, which CI does not check;
 only the wrong programs in `tests/attacks` use it. None of them is part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
