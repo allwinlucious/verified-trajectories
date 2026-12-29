@@ -241,17 +241,30 @@ class FastChecker(unittest.TestCase):
         self.assertEqual(said((1.5, 1.5), 3, .5), "wrong")
 
     def test_a_planner_that_is_done_too_early_or_too_late_misses_the_first_time(self):
-        for late, missed in ((0.0, False), (-1e-6, True), (1e-6, True)):
-            def paced(planner, asked, least, cycle, waits=None, late=late):
+        for late, more, second, missed in ((0.0, 0, 1.0, False), (-1e-6, 0, 1.0, True), (1e-6, 0, 1.0, True), (0.0, 1, 1.0, True), (0.0, -1, 1.0, True), (0.0, 0, .25, True)):
+            def paced(planner, asked, least, cycle, waits=None, late=late, more=more, second=second):
                 if waits:
                     count = next(x[3] for x in check_fast.STAYING if x[:3] == (waits[0], least, cycle)) + (late > 0) - (late < 0)
                     times = [check_fast.down(F(up(count * F(cycle))) - sum(map(F, w))) for w in waits]
                     return 0, [(check_fast.joint(x), Ramps(t, 0, 0, t, 0)) for x, t in zip(asked, times)], count
                 time = next(x[2] for x in check_fast.ALLOWED if x[:2] == (least, cycle))
-                return (0, [(None, Ramps(time + late, 0, 0, 0, 0))], 0) if time else (check_fast.TOO_LONG, [], 0)
+                if not time:
+                    return check_fast.TOO_LONG, [], 0
+                return 0, [(None, Ramps(t, 0, 0, 0, 0)) for t in (time + late, (time + late) * second)], (round(time / cycle) if cycle else 0) + more
 
             with patch("check_fast.paced", paced), redirect_stdout(StringIO()):
                 self.assertEqual(check_fast.allowed_times(SimpleNamespace(raised=False)), missed)
+
+    def test_the_least_time_between_two_states_at_rest_is_not_asked_of_the_planner(self):
+        for x, time in (((*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, INF), 2), ((*PLAIN[:3], 4.0, 0.0, 0.0, 2.0, 1.0, INF), 4), ((*PLAIN[:3], 2.0, 0.0, 0.0, 2.0, 1.0, 1.0), 4),
+                        ((*PLAIN[:3], -6.0, 0.0, 0.0, 2.0, 1.0, 1.0), 6), ((*PLAIN[:3], .25, 0.0, 0.0, 2.0, 1.0, 1.0), 2)):
+            self.assertTrue(time <= check_fast.rest_to_rest(x) <= time * (1 + 1e-11), x)
+        for jerk in (True, False, None):
+            for pace in check_fast.PACES:
+                asked, least, cycle, time, waits = check_fast.resting(random.Random(7), jerk, 3, pace)
+                self.assertGreaterEqual(time, max(check_fast.rest_to_rest(x) for x in asked))
+                with patch.object(check_fast, "paced", lambda *_: (9, [], -1.0)):
+                    self.assertEqual(on_pace(None, asked, least, cycle, time, waits), ("refused", None))
 
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):

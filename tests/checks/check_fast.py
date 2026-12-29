@@ -638,9 +638,10 @@ def allowed_times(planner):
     for jerks in ((1.0, 1.0), (INF, INF), (1.0, INF)):
         asked = [(0.0, 0.0, 0.0, 2.0 if j < INF else 4.0, 0.0, 0.0, 2.0, 1.0, j) for j in jerks]
         for least, cycle, time in ALLOWED:
-            code, answers, _ = paced(planner, asked, least, cycle)
+            code, answers, cycles = paced(planner, asked, least, cycle)
             right = not code and allowed(F(time)) >= F(answers[0][1].time) >= max(2 * F(time) - allowed(F(time)), F(least)) if time else code == TOO_LONG
-            right = right and (not time or on_pace(planner, asked, least, cycle, F(time))[0] == "right")
+            if time:
+                right = right and len({r.time for _, r in answers}) == 1 and cycles == whole(least, cycle, 4.0)[1]
             if not right:
                 failed += 1
                 print(f"FAIL from {least} s on in cycles of {cycle} s: {code or answers[0][1].time}, not {time or TOO_LONG}")
