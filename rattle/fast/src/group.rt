@@ -9,7 +9,7 @@ use crate::group_answer::{Mix, gentle, moved, need, settled};
 use crate::group_check::{
     Move, NO_ROW, Task, around, coasts, direction, fair, glides, middle, one_ramp, ramp_time, rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole,
 };
-use crate::group_near::{never, steep};
+use crate::group_near::{along, some, soonest, never, steep};
 use crate::near::{beside, briefest};
 use crate::level::{Row, Sums, View, view};
 use crate::one_answer::{closer, guess, length, words, words_of_level};
@@ -64,11 +64,6 @@ pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
         return Err(k.at.why);
     }
     let ramp = k.at.ends == 2;
-    // A single ramp to the target is the shortest motion of all, and so is that of the first level.
-    let clear = if ramp { true } else if k.at.ends != 0 { single_gone(&k.s, 0.0) } else { gone(&k.s, 0.0) };
-    if !clear {
-        return Err(why::SHORT);
-    }
     let found = if ramp {
         Some(ramp_time(&k.v))
     } else if k.at.ends != 0 {
@@ -86,14 +81,6 @@ pub fn certify<level l>(k: &mut Known) -> Result<f64, u32>
         return Err(why::ROOT);
     };
     k.time = time;
-    // Next to a short motion, or where what is allowed is worth more than the tolerance on the time, the search looks at all of them.
-    if k.at.ends == 0 {
-        if beside(&k.s, true) || steep(&k.s, &k.v, &row(k)) {
-            return Err(why::SHORT);
-        }
-    } else if !ramp && !briefest(&k.s, &row(k), time.high - (k.v.b - k.v.f), true) {
-        return Err(why::SHORT);
-    }
     match if ramp { one_ramp(&k.s, &k.v) } else { seconds(&k.s, &k.v, time) } {
         Some(t) => Ok(t),
         None => Err(why::COVER),
@@ -156,9 +143,6 @@ fn next<level l>(k: &mut Known, m: &Mix, time: f64, span: f64) -> Result<f64, u3
     if at.ends != 0 {
         return Err(why::LATER);
     }
-    if !gone(&k.s, span) {
-        return Err(why::SHORT_LATER);
-    }
     let mut root = guess(&v, k.s.speed.high, &at);
     let mut found = later_least(&k.s, &v, &at, &root);
     if found.is_none() {
@@ -172,9 +156,6 @@ fn next<level l>(k: &mut Known, m: &Mix, time: f64, span: f64) -> Result<f64, u3
     k.at = at;
     k.root = root;
     k.time = least;
-    if beside(&k.s, true) || steep(&k.s, &k.v, &row(k)) {
-        return Err(why::SHORT_LATER);
-    }
     match seconds(&k.s, &v, least) {
         Some(t) => Ok(t),
         None => Err(why::COVER),
@@ -301,14 +282,32 @@ pub fn join<level l>(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Res
             return Ok(None);
         }
     }
-    // It may still arrive in this time where rounding or the errors that are allowed are more than what it misses.
-    if !never(&k.s, span) {
-        return Err(why::SHORT_LATER);
-    }
     match next(k, &m, time, span) {
         Ok(later) => if later > time { Ok(Some(later)) } else { Err(why::BLOCKED) },
         Err(code) => Err(code),
     }
+}
+
+/// The least time of the joint to what is allowed next to its target, along its own fastest motion, or 0.
+#[total]
+pub fn corner_time(k: &Known) -> f64
+    requires { specs.Held k.now.s }
+{
+    if (k.at.why != 0) | (k.at.ends != 0) {
+        return 0.0;
+    }
+    soonest(&k.s, k.v.down, &k.at, &row(k))
+}
+
+/// A motion of the joint in this time, also its own fastest one if that takes `own`, about as long.
+#[total]
+pub fn near_at(k: &Known, own: f64, time: f64) -> Option<Move>
+    requires { specs.Held k.now.s }
+{
+    if let Some(q) = some(&k.s, time) {
+        return Some(q);
+    }
+    if (k.at.why == 0) & (k.at.ends == 0) & ((own - time).abs() <= 1e-9 * time) { along(&k.s, k.v.down, &k.at, &row(k), time) } else { None }
 }
 
 /// `apart` and the mix of the two furthest motions, each as `join` tries them.
