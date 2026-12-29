@@ -5,10 +5,9 @@
 
 use pairs::exact::Pair;
 
-use crate::group::{EMPTY, Known, asked, certify, join, judge_joint, known, lands, own_time};
+use crate::group::{EMPTY, asked, judge_joint};
 use crate::group_check::{Move, NO_ROW, fair};
 use crate::gaps::met;
-use crate::group_near::{surely as sure, unbeaten};
 use crate::pace::{Pace, SOON};
 use crate::search::{hardly, sooner, surely};
 use crate::waiting;
@@ -16,24 +15,6 @@ use crate::plain::{Joint, MOST};
 use crate::raise::saves;
 use crate::raise_all::{under_way, widen};
 use crate::why;
-
-/// What each joint is asked for, and a guess of its least time.
-#[total]
-fn read<level l>(joints: &[Joint], joint: &mut [Known; MOST], own: &mut [f64; MOST], near: &mut bool) -> Result<(), u32>
-    where l >= 1, logic l
-    requires { length joints.now ≤ 16 }
-    ensures reads { result ≡ Ok tt → specs.All-read joints.now joint.new (length joints.now) }
-{
-    let mut i = 0;
-    while i < joints.len() {
-        let (k, guess) = known(&joints[i])?;
-        *near = *near | k.at.near;
-        own[i] = guess;
-        joint[i] = k;
-        i += 1;
-    }
-    Ok(())
-}
 
 /// The least time of one joint where that is the group's, else the first time that is in no gap.
 #[total]
@@ -136,12 +117,8 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
     if !widen(joints, &mut wide) {
         return why::DONE;
     }
-    if !sooner_at_all(&wide, n, until) {
-        return why::DONE;
-    }
     let mut other = [out[0]; MOST];
-    let waits = [waiting::NONE; MOST];
-    if let Ok((quick, k)) = waiting::group(&wide[..n], &waits[..n], pace, start, until, &mut other[..n]) {
+    if let Ok((quick, k)) = raised_on(&wide[..n], pace, until, &mut other[..n]) {
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;
@@ -151,26 +128,20 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
     why::DONE
 }
 
-/// Whether the joints may arrive together before this time, asked before they are planned for it: mostly they surely do not. The limits are
-/// raised by one more hair for it, so that this also counts what ends near a target by more than `unbeaten` counts.
+/// The answer that `pace` allows under raised limits, if one arrives until `until`.
 #[total]
-fn sooner_at_all<level l>(joints: &[Joint; MOST], n: usize, time: f64) -> bool
+fn raised_on<level l>(joints: &[Joint], pace: &Pace, until: f64, out: &mut [Move]) -> Result<(f64, f64), u32>
     where l >= 1, logic l
+    requires { (length out.old ≡ length joints.now) × (length joints.now ≤ 16) }
+    ensures group { (r : _) → result ≡ Ok r → specs.Group-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now out.new r.0 r.1 }
+    ensures same { length out.new ≡ length out.old }
 {
-    if (n == 0) | (n > MOST) | !fair(time) {
-        return true;
+    let first = all_meet(joints, until, out)?;
+    if pace.fair() & (pace.cycle == 0.0) & (pace.least <= first) {
+        return Ok((first, 0.0));
     }
-    let mut wide = *joints;
-    if !widen(&joints[..n], &mut wide) {
-        return true;
-    }
-    let mut joint = [EMPTY; MOST];
-    let mut own = [0.0; MOST];
-    let mut near = false;
-    match read(&wide[..n], &mut joint, &mut own, &mut near) {
-        Ok(_) => !sure(&joint, &own, n, 0, time),
-        Err(_) => true,
-    }
+    let waits = [waiting::NONE; MOST];
+    waiting::group(joints, &waits[..joints.len()], pace, surely(first), until, out)
 }
 
 /// The reason of a refusal, which is never the word for an answer, nor one of the library's words 2 and 6, which deny that there is a motion.
