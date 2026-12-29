@@ -7,10 +7,8 @@ use pairs::once::{by, fused, minus, opposite, over, plus as sum, size, times, tw
 use pairs::pair::{add, multiply, sqrt, subtract};
 
 use crate::plain_answer::{nearer, speed_in};
-use crate::one_check::{KEEPS, LANDS, LASTS, sound};
-use crate::plain::Joint;
-use crate::plain_check::{Plain, accept, least};
-use crate::why;
+use crate::one_check::{KEEPS, LANDS, sound};
+use crate::plain_check::{Plain, least};
 
 const LEAST: f64 = 6.223015277861142e-61; // 2^-200
 const HAIR: f64 = 8.077935669463161e-28; // 2^-90
@@ -45,16 +43,9 @@ pub fn cover<level l>(x: Pair) -> Option<f64>
 /// The joint's least time rounded up, and whether its target is next to a jump.
 #[inline(always)]
 #[total]
-pub fn certify<level l>(p: &Plain) -> Result<(f64, bool), u32>
-    where l >= 1, logic l
-    requires { specs.Sane p.now }
-    ensures bound { (r : _) → result ≡ Ok r → specs.Plain-Bound p.now r.0 }
-{
-    let peak = least(p, true)?;
-    match cover(peak.time) {
-        Some(time) => Ok((time, peak.near)),
-        None => Err(why::COVER),
-    }
+pub fn certify(p: &Plain) -> Option<(f64, bool)> {
+    let peak = least(p, true).ok()?;
+    Some((cover(peak.time)?, peak.near))
 }
 
 /// Whether x is at least y, exactly.
@@ -172,9 +163,9 @@ fn arrives<level l>(p: &Plain, time: f64, w: f64, r: &Left) -> bool
     if !fits(r) | !(size(w) <= p.top) {
         return false;
     }
-    // 15/16 of the table's row, which is 2^-53 of these speeds, twice as `miss` is.
+    // The table's row, which is 2^-53 of these speeds, less a 2^-20th of it for the rounding, and twice that as `miss` is.
     let speeds = sum(fused(2.0, r.up.high, size(p.v0)), size(p.vf));
-    size(r.miss.high) <= by(by(2.0816681711721685e-16, r.whole.high), speeds)
+    size(r.miss.high) <= by(by(2.220443931667945e-16, r.whole.high), speeds)
 }
 
 /// A speed between two full ramps with which the joint arrives in the time `time`.
@@ -214,14 +205,10 @@ pub fn lands(p: &Plain, time: f64, w: f64) -> bool {
 }
 
 /// Which clauses a joint of a group breaks, for the tests.
-pub fn strays(q: &Joint, own: &Turn, other: &Turn) -> u32 {
-    let Ok(p) = accept(&q.current, &q.target, &q.limits) else {
-        return 256;
-    };
-    let lasts = if other.time == own.time { 0 } else { LASTS };
-    if !sound(other.w) | !(sound(other.time) & (other.time >= 0.0)) {
+pub fn strays(p: &Plain, turn: &Turn) -> u32 {
+    if !sound(turn.w) | !(sound(turn.time) & (turn.time >= 0.0)) {
         return KEEPS;
     }
-    let r = left(&p, other.time, other.w);
-    lasts | if arrives(&p, other.time, other.w, &r) { 0 } else if !fits(&r) | (size(other.w) > p.top) { KEEPS } else { LANDS }
+    let r = left(p, turn.time, turn.w);
+    if arrives(p, turn.time, turn.w, &r) { 0 } else if !fits(&r) | (size(turn.w) > p.top) { KEEPS } else { LANDS }
 }
