@@ -276,45 +276,74 @@ fn inside(input: &Input) -> bool
     s.a.abs() <= l.a_max && (s.v + 0.5 * s.a * s.a.abs() / l.j_max).abs() <= 0.999999999999 * l.v_max
 }
 
+/// The way back of joint i.
+#[inline(always)]
+#[total]
+pub fn lead_of(leads: &Option<[Lead; MOST]>, i: usize) -> Lead
+    requires { i < 16 }
+{
+    match leads {
+        Some(all) => all[i],
+        None => none(),
+    }
+}
+
+// The group from where the ways back end.
+#[inline(never)]
+#[total]
+fn begun<level l>(inputs: &[Input], leads: &[Lead; MOST], pace: Pace) -> Option<Group>
+    where l >= 1, logic l
+{
+    let mut begins = [NONE; MOST];
+    let mut i = 0;
+    while i < inputs.len() {
+        // Joints that end apart by a rounding, and go on with an acceleration: whether one passes its speed limit is asked with their motions.
+        if inputs[i].target.a != 0.0 {
+            return None;
+        }
+        begins[i] = begin(&leads[i]);
+        i += 1;
+    }
+    quick::plan_late(inputs, &begins, pace).ok()
+}
+
 /// What `plan_joints_at` finds for joints with the mode `Time` that are all `plain`, straight from the planner of a group. A joint that starts
-/// outside its limits gets back first: `leads` has that way, and the joint then begins where it ends. None for a group from rest to rest, and
+/// outside its limits gets back first: `leads` has these ways, if there is one, and the joint then begins where it ends. None for a group from rest to rest, and
 /// where that planner has no answer.
 #[total]
-pub fn direct<level l>(inputs: &mut [Input], leads: &mut [Lead], pace: Pace) -> Option<Group>
+pub fn direct<level l>(inputs: &mut [Input], leads: &mut Option<[Lead; MOST]>, pace: Pace) -> Option<Group>
     where l >= 1, logic l
-    requires { specs.All-direct inputs.old × (length leads.old ≡ length inputs.old) }
+    requires { specs.All-direct inputs.old × (leads.old ≡ None) }
     ensures { (p : _) → result ≡ Some p → specs.Went-direct inputs.old pace p leads.new }
-    ensures same { length leads.new ≡ length leads.old }
 {
     let n = inputs.len();
     if n < 2 || n > MOST {
         return None;
     }
-    let mut begins = [NONE; MOST];
-    let (mut late, mut moves, mut drifting) = (false, !free(pace), false);
+    let mut moves = !free(pace);
     let mut i = 0;
     while i < n {
-        let q = inputs[i];
-        leads[i] = none();
-        drifting = drifting || q.target.a != 0.0;
-        if !inside(&q) && outside(&q) {
-            let (lead, current) = back(&q).ok()?;
+        if !inside(&inputs[i]) && outside(&inputs[i]) {
+            let (lead, current) = back(&inputs[i]).ok()?;
             inputs[i].current = current;
             if stands(&inputs[i]) {
                 return None;
             }
-            leads[i] = lead;
-            begins[i] = begin(&lead);
-            late = true;
+            let mut all = leads.unwrap_or([none(); MOST]);
+            all[i] = lead;
+            *leads = Some(all);
+            moves = true;
         }
-        moves = moves || !resting(&q);
+        moves = moves || !resting(&inputs[i]);
         i += 1;
     }
-    // Joints that end apart by a rounding, and go on with an acceleration: whether one passes its speed limit is asked with their motions.
-    if !moves || (late && drifting) || !quick::quick(inputs) {
+    if !moves || !quick::quick(inputs) {
         return None;
     }
-    if late { quick::plan_late(inputs, &begins, pace).ok() } else { quick::plan(inputs, pace).ok() }
+    match leads {
+        None => quick::plan(inputs, pace).ok(),
+        Some(all) => begun(inputs, all, pace),
+    }
 }
 
 #[total]
@@ -341,12 +370,12 @@ fn directly<level l>(joints: &[Joint], pace: Pace) -> Option<Plan>
         inputs[i] = joints[i].input;
         i += 1;
     }
-    let mut leads = [none(); MOST];
-    let plan = direct(&mut inputs[..n], &mut leads[..n], pace)?;
+    let mut leads = None;
+    let plan = direct(&mut inputs[..n], &mut leads, pace)?;
     let mut motions = Vec::with_capacity(n);
     let mut i = 0;
     while i < n {
-        motions.push(Motion { main: Main::Shared(plan.motions[i]), lead: leads[i] });
+        motions.push(Motion { main: Main::Shared(plan.motions[i]), lead: lead_of(&leads, i) });
         i += 1;
     }
     Some(Plan { cycles: plan.cycles, motions })
