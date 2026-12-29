@@ -277,6 +277,12 @@ class FastChecker(unittest.TestCase):
                 return on_pace(SimpleNamespace(raised=False), [PLAIN, PLAIN], 0.0, cycle, whole(0.0, cycle, check_fast.rest_time([PLAIN, PLAIN]))[0])[0]
 
         self.assertEqual([said(math.nextafter(.5, 0), count) for count in (4, 5)], ["right", "longer"])
+        # A motion may end exactly on the row, with the speed limit held and without.
+        for way, v, time in ((3 + 6 * 2.0 ** -51, 1.0, 4), (1 + 6 * 2.0 ** -52, 2.0, 2)):
+            x = (*PLAIN[:3], way, 0.0, 0.0, v, 1.0, INF)
+            self.assertTrue(check_fast.reaches(x, float(time)))
+            self.assertFalse(check_fast.reaches(x, math.nextafter(time, 0)))
+            self.assertEqual(whole(0.0, .5, check_fast.rest_time([x, x]))[1], 2 * time)
         for jerk in (True, False, None):
             for pace in check_fast.PACES:
                 asked, least, cycle, time, waits = check_fast.resting(random.Random(7), jerk, 3, pace)
