@@ -7,10 +7,9 @@ from RattleGenerated.Prelude use
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use value, exact, initial, Finite, Given, Limit, Scale, Beyond, State3, infinity, six-jj, sign
 from Rattle.motion.specs use Sampled as Sampled-main
-from Rattle.motion.specs.Answer use Always, TOP, Planned as Planned-main
+from Rattle.motion.specs.Answer use Always, Planned-even, Planned as Planned-main
 from Rattle.motion.specs.Jerk use Over, Under, Rated, Turning
 from Rattle.motion.specs.Lemmas.Limits use limit-low
-from Rattle.motion.specs.Lemmas.Raise use loose
 from Rattle.motion.specs.Lemmas.Once use one-word, here-same, product-number
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Words use either, high, negated, zero-word
@@ -18,15 +17,15 @@ from Rattle.motion.specs.Lemmas.Asked use Agree, FitAsk, agree, still-always, st
 from Rattle.motion.specs.Reason use unlimited
 from Rattle.motion.specs.Lemmas.Facts use differ, which
 from Rattle.motion.specs.Replan use Pace, here, is-position, product, same, unlimited as free, Replanned as Replanned-main
-from Rattle.motion.specs.Stop use Halts, Halts-even, Halts-sided, Stops, halt
-from Rattle.motion.specs.Sides use Directed, Speed-allowed, even, sided
+from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Sides use Directed, Sided, Speed-allowed, even, sided
 from Rattle.motion.types use input-Control, Position, Velocity, input-Error, input-Input, input-Limits, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, replan-Held as Main-held
 from Rattle.outside.crate.needs use
     parts-later-prove-goal, jerk-jerk-turning-sign-requires-clause-later-goal, jerk-jerk-returns-goal, replan-holdable-not_nan_mul-time-goal,
     replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
     replan-replan-returns-goal, replan-replan-returns-in_default-goal, replan-replan-returns-in-None-goal, stop-stop-returns-goal, stop-stop-returns-in-Ok-clause-safe-goal
 from Rattle.outside.crate.proofs.Words use weak, minus-is
-from Rattle.outside.specs use
+from Rattle.outside.specs use TOP,
     Eased, Holdable, JerksOn, Jerks, Later, NotShorter, Out, Parted, Planned, Reached, Replanned, Rides, RidesAt, Safe, Sampled, Shorter, Slow-back, Still-kept, Stopped, a-word, begins,
     facing, led, onward, onward-time, steered, stood, v-word
 from Rattle.outside.types use parts-Lead, parts-Motion, replan-Held
@@ -191,28 +190,18 @@ jerk-jerk-returns k =
 
 -- ---- The stop
 
--- A stop keeps to what `Always` says, whichever limits it is given.
-halts-always : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Halts s l (Ok tr) → Always (halt s l) tr
-halts-always s l tr h = elim (which (even l)) [
-    | inl yes' ↦
-      let same' : sided (halt s l) ≡ false = grind_qf only (yes') in
-      loose (halt s l) tr same' (subst (λ b. cond b (Halts-even s l tr) (Halts-sided s l tr)) yes' h).0
-    | inr no' ↦ (subst (λ b. cond b (Halts-even s l tr) (Halts-sided s l tr)) no' h).0
-  ]
-
-halts-directed : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Halts s l (Ok tr) → Directed (halt s l) tr
-halts-directed s l tr h uneven = elim (which (even l)) [
-    | inl yes' ↦
-      let same' : sided (halt s l) ≡ false = grind_qf only (yes') in
-      absurd (false≢true (sym same' ∙ uneven))
-    | inr no' ↦ ((subst (λ b. cond b (Halts-even s l tr) (Halts-sided s l tr)) no' h).1, λ is. absurd (grind_qf only (is)))
-  ]
+-- No stop is answered where a limit that is read differs by direction.
+stops-even : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Stops s l (Ok tr) → Directed (halt s l) tr
+stops-even s l tr (_, (found, plan, _)) uneven =
+    absurd (subst (λ b. cond b (Sided (halt s l) (Ok found)) (Planned-even (halt s l) (Ok found))) uneven plan).lower
 
 pub stop-stop-returns-in-Ok-clause-safe {𝓁} : stop-stop-returns-in-Ok-clause-safe-goal {𝓁}
 stop-stop-returns-in-Ok-clause-safe k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
     let zero' : k.none.result.kind ≡ 0 = ap (λ l. l.kind) k.none.ensures.value in
-    (halts-always k.args.state.now k.args.limits.now k.in-Ok.field-0 (subst (Halts k.args.state.now k.args.limits.now) k.in-Ok.is k.stop.ensures.safe), (λ some. absurd (some zero')), (λ some. absurd (some zero')),
-     halts-directed k.args.state.now k.args.limits.now k.in-Ok.field-0 (subst (Halts k.args.state.now k.args.limits.now) k.in-Ok.is k.stop.ensures.safe))
+    ((subst (Halts s l) k.in-Ok.is k.stop.ensures.safe).0, (λ some. absurd (some zero')), (λ some. absurd (some zero')),
+     stops-even s l k.in-Ok.field-0 (subst (Stops s l) k.in-Ok.is k.stop.ensures.stops))
 
 pub stop-stop-returns {𝓁} : stop-stop-returns-goal {𝓁}
 stop-stop-returns k =

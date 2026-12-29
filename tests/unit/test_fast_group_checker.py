@@ -8,7 +8,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_fast_group import CLAUSE, INF, Joint, Move, Planner, Ramps, along, joint, lifted, main, most_refused, move, nearest, off, read_cases
+import check_fast_group
+from check_fast_group import CLAUSE, INF, Joint, Move, Planner, Ramps, along, joint, kept, lifted, main, most_refused, move, nearest, off, read_cases
 
 
 class FastGroupChecker(unittest.TestCase):
@@ -104,11 +105,17 @@ class FastGroupChecker(unittest.TestCase):
         self.assertEqual(planner.judge(joints, (Move * 1)(), True), 0)
 
     def test_kept_wrong_answers(self):
-        cases = list(read_cases())
-        self.assertGreaterEqual(len(cases), 161)
+        cases = kept()
+        self.assertEqual(len(cases), len(list(read_cases())))
         for fault, _, joints, wrong in cases:
             self.assertIn(fault, CLAUSE)
             self.assertEqual(len(joints), len(wrong))
+
+    def test_lost_wrong_answers_are_no_pass(self):
+        lines = check_fast_group.CASES.read_text().splitlines()
+        for left in (["# none"], [x for x in lines if "OVER-LIMIT" not in x] + lines[-1:], lines[:-1]):
+            with patch.object(check_fast_group, "CASES", SimpleNamespace(read_text=lambda: "\n".join(left), name="cases")), self.assertRaisesRegex(SystemExit, "belong there"):
+                kept()
 
 
 if __name__ == "__main__":
