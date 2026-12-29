@@ -168,7 +168,7 @@ class FastChecker(unittest.TestCase):
         rng = random.Random(5)
         for jerk, n in ((True, 2), (False, 3), (None, 3), (None, 20)):
             for pace in PACES:
-                asked, least, cycle, time = allowing(rng, "at a tie", jerk, n, pace)
+                asked, least, cycle, time, _ = allowing(rng, "at a tie", jerk, n, pace)
                 self.assertEqual(len(asked), n)
                 self.assertEqual((least > 0, cycle > 0), (pace != "cycles", pace != "a duration"))
                 self.assertLessEqual(least, time)

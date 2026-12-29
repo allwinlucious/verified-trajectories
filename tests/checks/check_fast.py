@@ -404,9 +404,9 @@ def without_jerk(rng, kind, time, group):
     return phases and (given, phases)
 
 
-def gathered(rng, kind, jerk, n):
+def gathered(rng, kind, jerk, n, group=None):
     """Joints with a motion of each that all take the same time. The first joint is next to a tie. Without a `jerk` that says it, some have a jerk limit."""
-    group = n > 1 or jerk is None
+    group = n > 1 or jerk is None if group is None else group
     pick = lambda: (with_jerk if jerk or jerk is None and rng.random() < .5 else without_jerk)
     while True:
         found = pick()(rng, kind, None, group)
@@ -504,6 +504,7 @@ def restarted(planner, rng, jerk, n, far=False):
 
 PACES = ("a duration", "cycles", "both")
 WAITING = "waits at rest"
+LATER = "after waits"
 NAMES = {True: "jerk limit", False: "no jerk limit", None: "both kinds"}
 MANY = 16  # more joints than this need memory of the caller
 
@@ -514,15 +515,15 @@ def whole(least, cycle):
     return (count * F(cycle), count) if cycle else (F(least), 0)
 
 
-def paced(planner, asked, least, cycle):
+def paced(planner, asked, least, cycle, waits=None):
     """The code, the answers as in `planned`, and the number of cycles; `planner.raised` says whether the answers are under raised limits."""
     n, cycles, tries = len(asked), ctypes.c_double(-1), ctypes.c_uint32()
     joints = (Joint * n)(*map(joint, asked))
     more = ctypes.c_double(least), ctypes.c_double(cycle), ctypes.byref(cycles), ctypes.byref(tries)
     kinds = {x[8] < INF for x in asked}
-    if len(kinds) > 1 or n > MANY:
-        moves, turns = (Move * n)(), (Ramps * n)()
-        code = planner.call("fast_mixed_group", joints, moves, turns, ctypes.c_size_t(n), *more)
+    if len(kinds) > 1 or n > MANY or waits:
+        moves, turns, before = (Move * n)(), (Ramps * n)(), (ctypes.c_double * (2 * n))(*(x for w in waits or [(0.0, 0.0)] * n for x in w))
+        code = planner.call("fast_mixed_group", joints, moves, turns, ctypes.c_size_t(n), before, ctypes.c_size_t(2 * n), *more)
         planner.raised = tries.value == 2
         return code, [(q, m if x[8] < INF else r) for x, q, m, r in zip(asked, joints, moves, turns)], cycles.value
     answers = ((Move if kinds == {True} else Ramps) * n)()
@@ -540,18 +541,46 @@ def longer(given, phases, time):
     return found if found and ends(given, found, True) else None
 
 
+def parts_of(x):
+    """The number as two floats, as near as they get."""
+    high = float(x)
+    return high, float(x - F(high))
+
+
+def paces(rng, pace, time):
+    """A cycle that ends at about the time, or 0, the time of the arrival after whole cycles of it, and a least duration."""
+    cycle = up(time / rng.choice((1, 2, 3, rng.randint(1, 3000)))) if pace != PACES[0] else 0.0
+    time = F(up(whole(up(time), cycle)[0])) if cycle else time
+    return cycle, time, 0.0 if pace == PACES[1] else math.nextafter(float(time * F(rng.choice((1, .5, rng.random())))), 0)
+
+
+def down(x):
+    """The last float that is not above x."""
+    y = float(x)
+    return y if F(y) <= x else math.nextafter(y, -INF)
+
+
+def late(rng, jerk, time):
+    """A joint that waits and then has a motion to its target until the arrival, and for how long it waits. The motion lasts a float."""
+    while True:
+        (given, phases), = gathered(rng, KINDS[0], jerk, 1, True)
+        own = sum(length for length, _ in phases)
+        wait = parts_of(time - own - own / 2 ** 50)
+        if own < time and longer(given, phases, F(down(time - sum(map(F, wait))))):
+            return given, wait
+
+
 def allowing(rng, kind, jerk, n, pace):
-    """A request, a least duration and a cycle, and a time that both allow in which each joint has a motion."""
+    """A request, a least duration and a cycle, a time that both allow in which each joint has a motion, and how long each waits before it, or None."""
+    if kind == LATER:
+        cycle, time, least = paces(rng, pace, F(spread(rng, -2, .9)))  # a float, as each arrival is
+        asked, waits = zip(*(late(rng, jerk, time) for _ in range(n)))
+        return list(asked), least, cycle, time, list(waits)
     while True:
         found = gathered(rng, kind, jerk, n)
-        time = sum(length for length, _ in found[0][1])
-        cycle = up(time / rng.choice((1, 2, 3, rng.randint(1, 3000)))) if pace != PACES[0] else 0.0
-        if cycle and cycle < 1e-9:
-            continue
-        time, _ = whole(up(time), cycle) if cycle else (time, 0)
-        if all(longer(given, phases, time) for given, phases in found):
-            least = 0.0 if pace == PACES[1] else math.nextafter(float(time * F(rng.choice((1, .5, rng.random())))), 0)
-            return [given for given, _ in found], least, cycle, time
+        cycle, time, least = paces(rng, pace, sum(length for length, _ in found[0][1]))
+        if (not cycle or cycle >= 1e-9) and all(longer(given, phases, time) for given, phases in found):
+            return [given for given, _ in found], least, cycle, time, None
 
 
 def resting(planner, rng, jerk, n, pace):
@@ -561,13 +590,13 @@ def resting(planner, rng, jerk, n, pace):
         asked = [tuple(fresh(rng, "from rest to rest", x, i == 0)) for i, x in enumerate(kinds)]
         code, answers, _ = paced(planner, asked, 0.0, 0.0)
         if code:
-            return asked, 0.0, 0.0, F(0)
+            return asked, 0.0, 0.0, F(0), None
         fastest = answers[0][1].time
         least = 0.0 if pace == PACES[1] else fastest * rng.choice((rng.random(), 1 + rng.random(), spread(rng, 0, 2)))
         cycle = rng.choice((1e-3, 5e-4, .01, rng.random(), fastest / 3)) if pace != PACES[0] else 0.0
         time, _ = whole(max(least, fastest), cycle)
         if time < LONGEST:
-            return asked, least, cycle, time
+            return asked, least, cycle, time, None
 
 
 # A duration and a cycle for two joints that take 4 s, and the time of their arrival, or None if the code has to be that for more than 7000 s.
@@ -591,18 +620,27 @@ def allowed_times(planner):
     return bool(failed)
 
 
-def on_pace(planner, asked, least, cycle, time):
+def on_pace(planner, asked, least, cycle, time, waits=None):
     """As `judged`, for a group that may arrive only when that is allowed."""
-    code, answers, cycles = paced(planner, asked, least, cycle)
+    code, answers, cycles = paced(planner, asked, least, cycle, waits)
     if code:
         return "refused", None
     if planner.raised:
         answers = [(lifted(q), r) for q, r in answers]
         asked = [(*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max) for x, (q, _) in zip(asked, answers)]
-    if len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, True) for x, (q, r) in zip(asked, answers)):
+    if any(faulty(x, q, r, True) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
-    longest = F(answers[0][1].time)
     exact = F(cycles) * F(cycle)
+    if waits:
+        # Each joint ends on the last float that is not past the arrival, which is known only with a cycle; else the latest of the ends counts.
+        over = [sum(map(F, w)) + F(r.time) for w, (_, r) in zip(waits, answers)]
+        longest = F(up(exact)) if cycle else F(up(max(over)))
+        if any(end > longest or end - sum(map(F, w)) + math.ulp(r.time) * F(2 if cycle else 3) <= longest - sum(map(F, w)) for end, w, (_, r) in zip(over, waits, answers)):
+            return "wrong", None
+    else:
+        longest = F(answers[0][1].time)
+        if len({r.time.hex() for _, r in answers}) > 1:
+            return "wrong", None
     if (longest != up(exact) or cycles != int(cycles) or exact < least or exact > LONGEST) if cycle else longest < least or longest > LONGEST:
         return "wrong", longest
     return ("longer" if longest > allowed(time) else "right"), longest
@@ -620,12 +658,12 @@ def block(name, path, kind, jerk, n, count):
     counts, worst = Counter(), []
     for _ in range(count if isinstance(kind, tuple) else 0):
         what, pace = kind
-        asked, least, cycle, time = resting(planner, rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
-        said, longest = on_pace(planner, asked, least, cycle, time)
+        asked, least, cycle, time, waits = resting(planner, rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
+        said, longest = on_pace(planner, asked, least, cycle, time, waits)
         counts[said] += 1
         if said != "right":
             late = said == "longer"
-            worst.append((float(longest / time) if late else 0.0, float(longest - time) if late else 0.0, (least, cycle, asked), float(time)))
+            worst.append((float(longest / time) if late else 0.0, float(longest - time) if late else 0.0, (least, cycle, waits, asked), float(time)))
     for _ in range(0 if isinstance(kind, tuple) else count):
         asked, time = restarted(planner, rng, jerk, n, kind != "restarted") if kind.startswith("restarted") else around(rng, kind, jerk, n)
         if time is None:
@@ -707,10 +745,10 @@ def main():
     failed |= ending(Planner(sys.argv[1]), 20 * count, seed)
     # The room for rounded positions is only in the row of one joint with a jerk limit.
     rows = [(kind, jerk, n) for jerk in (True, False) for kind in KINDS for n in JOINTS if kind != KINDS[-1] or jerk and n == 1]
-    # A quarter as many of each of the kinds with a pace. A tiny move takes less than any cycle.
-    rows += [((kind, pace), jerk, n) for jerk in (True, False, None) for kind in (*KINDS[:2], "tiny move", WAITING) for pace in PACES[:1 if kind == "tiny move" else 3]
+    # Fewer of the kinds with a pace, which are many or slow to draw. A tiny move takes less than any cycle.
+    rows += [((kind, pace), jerk, n) for jerk in (True, False, None) for kind in (*KINDS[:2], "tiny move", WAITING, LATER) for pace in PACES[:1 if kind == "tiny move" else 3]
              for n in ((2, 7) if jerk is not None else (2, 7, MANY + 8))]
-    counted = [max(count // 4, 1) if isinstance(kind, tuple) else count for kind, _, _ in rows]
+    counted = [max(count // (16 if kind[0] == LATER else 4), 1) if isinstance(kind, tuple) else count for kind, _, _ in rows]
     parts = [[min(BLOCK, most - at) for at in range(0, most, BLOCK)] for most in counted]
     found = each(block, [(f"{seed} {kind} {jerk} {n} {i}", sys.argv[1], kind, jerk, n, part) for (kind, jerk, n), of in zip(rows, parts) for i, part in enumerate(of)], 1)
     for (kind, jerk, n), of, count in zip(rows, parts, counted):

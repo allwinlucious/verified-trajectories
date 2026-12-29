@@ -7,6 +7,8 @@ use std::mem::MaybeUninit;
 use pairs::exact::two_sum;
 use pairs::pair::{add, exactly};
 
+use pairs::exact::Pair;
+
 use crate::group_all;
 use crate::group_check::Move;
 use crate::level::Row;
@@ -246,20 +248,25 @@ pub extern "C" fn fast_paced_plain_group(joints: &[Joint], out: &mut [Ramps], le
     if code == why::DONE { ramps_under(joints, *tries, &turns, out) } else { code }
 }
 
-/// Joints of both kinds, at most 256: `out` has the motions of those with a jerk limit, and `plain` of the others.
+/// Joints of both kinds, at most 256: `out` has the motions of those with a jerk limit, and `plain` of the others. `waits`: the two parts of
+/// each joint's time before it may start.
 #[unsafe(no_mangle)]
-pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &mut [Ramps], least: f64, cycle: f64, cycles: &mut f64, tries: &mut u32) -> u32 {
+pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &mut [Ramps], waits: &[f64], least: f64, cycle: f64, cycles: &mut f64, tries: &mut u32) -> u32 {
     let n = joints.len();
-    if (n > 256) | (out.len() != n) | (plain.len() != n) {
+    if (n > 256) | (out.len() != n) | (plain.len() != n) | (waits.len() != 2 * n) {
         return why::INPUT;
     }
     let mut found = [NOTHING; 256];
     let pace = Pace { least, cycle };
+    let mut wait = [NONE; 256];
+    for i in 0..n {
+        wait[i] = Pair { high: waits[2 * i], low: waits[2 * i + 1] };
+    }
     let code = if n <= 16 {
-        mixed::plan(joints, &[NONE; 16][..n], &pace, &mut found[..n], cycles, tries)
+        mixed::plan(joints, &wait[..n], &pace, &mut found[..n], cycles, tries)
     } else {
         let (mut all, mut other) = ([mixed::nobody(); 256], [NOTHING; 256]);
-        mixed::plan_many(joints, &[NONE; 256][..n], &pace, &mut all[..n], &mut other[..n], &mut found[..n], cycles, tries)
+        mixed::plan_many(joints, &wait[..n], &pace, &mut all[..n], &mut other[..n], &mut found[..n], cycles, tries)
     };
     if code != why::DONE {
         return code;
