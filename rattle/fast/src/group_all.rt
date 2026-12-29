@@ -197,73 +197,137 @@ fn tied(joint: &[Known; MOST], own: &[f64; MOST], n: usize, time: f64) -> f64 {
     0.0
 }
 
-/// What the search finds next to this time, by a 2^-33rd of it at most, or 0.
-fn about(joints: &[Joint], time: f64, out: &mut [Move]) -> f64 {
-    let waits = [waiting::NONE; MOST];
-    match waiting::sought(joints, &waits[..joints.len()], &SOON, time * 0.9999999999, time * 1.0000000001, out) {
-        Ok((t, _)) => t,
-        Err(_) => 0.0,
+/// The last moment well before `time` at which the speeds of all joints fit that arrive after the first cluster, if that is next to it, or 0.
+fn hidden(joint: &[Known; MOST], own: &[f64; MOST], n: usize, time: f64) -> f64 {
+    let mut first = f64::INFINITY;
+    for k in 0..n {
+        first = min(first, own[k]);
     }
+    let mut top = first;
+    for k in 0..n {
+        if (own[k] <= 1.1 * first) & (own[k] > top) {
+            top = own[k];
+        }
+    }
+    let mut last = 0.0;
+    for k in 0..n {
+        if own[k] > top {
+            let [a, b] = fits(&joint[k].s);
+            let mut x = 0.0;
+            for y in [a, b] {
+                if ((y - top).abs() <= 0.1 * top) & (y > x) {
+                    x = y;
+                }
+            }
+            if x == 0.0 {
+                return 0.0;
+            }
+            if x > last {
+                last = x;
+            }
+        }
+    }
+    if (last >= top) & (last < 0.99 * time) { last } else { 0.0 }
 }
 
-/// An answer that is `sure`, from the guesses that are at hand, or 0. `time`: what `quickly` has found, with the motions in `out`, or 0.
-fn guessed(joints: &[Joint], joint: &[Known; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64, out: &mut [Move]) -> f64 {
-    let mut whose = 0;
+/// The time at about which most joints arrive, two at least, or 0.
+fn shared(own: &[f64; MOST], n: usize) -> f64 {
+    let (mut time, mut most) = (0.0, 1);
     for k in 0..n {
-        if own[k] > own[whose] {
-            whose = k;
+        let mut like = 0;
+        for j in 0..n {
+            if (own[j] - own[k]).abs() <= 1e-11 * own[k] {
+                like += 1;
+            }
+        }
+        if (like > most) | ((like == most) & (like > 1) & (own[k] > time)) {
+            (time, most) = (own[k], like);
+        }
+    }
+    time
+}
+
+/// What the search finds next to this time, by a 2^-33rd of it at most, or 0.
+fn about(joints: &[Joint], time: f64, out: &mut [Move]) -> f64
+    ensures same { length out.new ≡ length out.old }
+{
+    if time == 0.0 {
+        return 0.0;
+    }
+    // A move that hardly lasts is moved by the errors as a whole.
+    let around = if time > 1e-6 { time } else { 0.0 };
+    waiting::sought(joints, &SOON, time * 0.9999999999, time * 1.0000000001, around, out).unwrap_or(0.0)
+}
+
+/// How many guesses there are: one before the quick answer is tested, two after it, and four without one.
+const GUESSES: usize = 7;
+
+/// The guess `which` of the time at which all joints meet, with their motions, or 0. `first`: when each joint arrives alone; `own`: the same
+/// after `quickly`, which goes on to later arrivals. `time`: what that has found, or 0.
+fn guess(joints: &[Joint], joint: &[Known; MOST], first: &[f64; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64, which: usize, out: &mut [Move]) -> f64
+    ensures same { length out.new ≡ length out.old }
+{
+    let mut last = 0;
+    for k in 0..n {
+        if own[k] > own[last] {
+            last = k;
         }
     }
     let mut who = hard;
-    let mut other = [NO_MOVE; MOST];
-    let mut least = 0.0;
-    if time > 0.0 {
+    match which {
         // Where all may meet much earlier, the quick answer is hardly the one.
-        let early = tied(joint, own, n, time);
-        if early > 0.0 {
-            least = about(joints, early, &mut other[..n]);
-        }
-        if (least == 0.0) && sure(joint, own, n, hard, time) {
-            return time;
-        }
-        if least == 0.0 {
+        0 => about(joints, tied(joint, own, n, time), out),
+        1 => about(joints, hidden(joint, first, n, time), out),
+        2 => {
             let corner = corner_time(&joint[hard]);
-            if (corner > 0.99 * time) & (corner < time) {
-                least = meet_near(joint, own, n, corner, &mut who, &mut other[..n]);
-            }
+            if (corner > 0.99 * time) & (corner < time) { meet_near(joint, own, n, corner, &mut who, out) } else { 0.0 }
         }
-        // The joint that arrives last may do so once before, about when its speed fits.
-        for x in fits(&joint[whose].s) {
-            if (least == 0.0) & (x > 0.0) & (x < 0.99 * time) {
-                least = about(joints, x, &mut other[..n]);
-            }
+        // Where most arrive about at once alone, that is the time, if `quickly` has gone on to long detours from there.
+        3 => {
+            let time = shared(first, n);
+            if time < 0.99 * own[last] { about(joints, time, out) } else { 0.0 }
         }
-    } else {
-        // Next to the largest guess, or at the next time of the joint that has no motion then.
-        let mut time = own[whose];
-        least = meet_near(joint, own, n, time, &mut who, &mut other[..n]);
-        let early = tied(joint, own, n, f64::INFINITY);
-        if (least == 0.0) & (early > 0.0) {
-            least = about(joints, early, &mut other[..n]);
-        }
-        let mut steps = 0;
-        while (least == 0.0) & (steps < 4) {
-            time = after(&joint[who], time * LATE[3]);
-            if time == 0.0 {
-                break;
+        4 => meet_near(joint, own, n, own[last], &mut who, out),
+        5 => about(joints, tied(joint, own, n, f64::INFINITY), out),
+        // Past the largest one the next time of the joint that has no motion then.
+        _ => {
+            let mut time = own[last];
+            for _ in 0..4 {
+                if meet(joint, own, n, time * LATE[3], &mut who, out) {
+                    return 0.0;
+                }
+                time = after(&joint[who], time * LATE[3]);
+                if time == 0.0 {
+                    return 0.0;
+                }
+                let least = meet_near(joint, own, n, time, &mut who, out);
+                if least > 0.0 {
+                    return least;
+                }
             }
-            whose = who;
-            least = meet_near(joint, own, n, time, &mut who, &mut other[..n]);
-            steps += 1;
+            0.0
         }
     }
-    if (least > 0.0) && landed(joint, n, least, &mut other[..n]) && sure(joint, own, n, whose, least) {
-        for i in 0..n {
-            out[i] = other[i];
+}
+
+/// The first of the guesses `from` to `to` that is an answer.
+fn guessed<level l>(
+    joints: &[Joint], joint: &[Known; MOST], first: &[f64; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64, from: usize, to: usize, out: &mut [Move],
+) -> Option<f64>
+    where l >= 1, logic l
+    requires { (length out.old ≡ n) × (0 < n) × (n ≤ 16) × specs.Each-seen joint.now n }
+    ensures driven { (t : _) (q : _) → result ≡ Some t → specs.Each-known q joint.now n → specs.Is-time t × specs.Driven-by q n t out.new × specs.Not-beaten q n t }
+    ensures same { length out.new ≡ length out.old }
+{
+    let mut which = from;
+    while which < to {
+        let time = guess(joints, joint, first, own, n, hard, time, which, out);
+        if (time > 0.0) && landed(joint, n, time, out) && sure(joint, own, n, 0, time) {
+            return Some(time);
         }
-        return least;
+        which += 1;
     }
-    0.0
+    None
 }
 
 /// The quick way, and where that cannot tell or goes past a shorter motion that ends near the targets, the search.
@@ -280,21 +344,29 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
     let mut joint = [EMPTY; MOST];
     let mut own = [0.0; MOST];
     read(joints, &mut joint, &mut own, near)?;
+    let first = own;
     match quickly(&mut joint, &mut own, n, out, near) {
         Ok((time, hard)) => {
-            let least = guessed(joints, &joint, &own, n, hard, time, out);
-            if least > 0.0 {
-                *near = *near | (least < time);
-                return Ok(least);
+            let mut other = [NO_MOVE; MOST];
+            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 0, 1, &mut other[..n]) {
+                copy(&other, out);
+                *near = true;
+                return Ok(early);
+            }
+            if sure(&joint, &own, n, hard, time) {
+                return Ok(time);
+            }
+            if let Some(early) = guessed(joints, &joint, &first, &own, n, hard, time, 1, 3, out) {
+                *near = true;
+                return Ok(early);
             }
         }
         Err(code) => {
             if code == why::LONG {
                 return Err(code);
             }
-            let time = guessed(joints, &joint, &own, n, 0, 0.0, out);
-            if time > 0.0 {
-                *near = true;
+            *near = true;
+            if let Some(time) = guessed(joints, &joint, &first, &own, n, 0, 0.0, 3, GUESSES, out) {
                 return Ok(time);
             }
         }
@@ -302,8 +374,7 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
     // The quick way may have stopped anywhere.
     read(joints, &mut joint, &mut own, near)?;
     *near = true;
-    let waits = [waiting::NONE; MOST];
-    let (time, _) = waiting::sought(joints, &waits[..n], &SOON, 0.0, 7000.0, out)?;
+    let time = waiting::sought(joints, &SOON, 0.0, 7000.0, 0.0, out)?;
     if landed(&joint, n, time, out) && (sure(&joint, &own, n, 0, time) || unbeaten(&joint, n, 0, time)) { Ok(time) } else { Err(why::CHECK) }
 }
 

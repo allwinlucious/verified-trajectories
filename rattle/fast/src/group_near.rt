@@ -486,7 +486,8 @@ const ROUNDS: u32 = 64;
 /// seconds.
 pub fn shut<level l>(s: &Sums, from: f64, to: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Held s.now }
+    requires { specs.Held s.now × specs.Seconds from × specs.Seconds to }
+    ensures shut { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Shuts q from to }
 {
     back(s, from, to) <= from
 }
@@ -500,7 +501,9 @@ const ENDS: [f64; 3] = [1e-2, 1e-4, 1e-7];
 /// back from `to` piece by piece.
 pub fn back<level l>(s: &Sums, from: f64, to: f64) -> f64
     where l >= 1, logic l
-    requires { specs.Held s.now }
+    requires { specs.Held s.now × specs.Seconds from × specs.Seconds to }
+    ensures time { specs.IsFinite result × specs.Not-after from result }
+    ensures shut { specs.Earlier to result ⊎ ((o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Shuts q result to) }
 {
     let (first, mut last) = (by(by(from, s.jerk), 0.9999999999999991), by(by(to, s.jerk), 1.0000000000000009));
     // Products of times so close to 0 would lose more than their share.
@@ -650,6 +653,8 @@ pub fn unbeaten<level l>(all: &[Known; MOST], n: usize, hard: usize, time: f64) 
 /// time on, and before that another one is. `own`: a guess of the least time of each joint.
 pub fn surely<level l>(all: &[Known; MOST], own: &[f64; MOST], n: usize, hard: usize, time: f64) -> bool
     where l >= 1, logic l
+    requires { (hard < n) × (n ≤ 16) × specs.Each-seen all.now n × specs.Is-time time }
+    ensures unbeaten { result ≡ true → (q : _) → specs.Each-known q all.now n → specs.Not-beaten q n time }
 {
     let mut last = reach(time);
     if last <= 0.0 {
@@ -668,8 +673,17 @@ pub fn surely<level l>(all: &[Known; MOST], own: &[f64; MOST], n: usize, hard: u
                     i = k;
                 }
             }
-            if (round == 0) & (j == 0) {
-                i = hard;
+            if j == 0 {
+                // Before all these one that arrives just then.
+                let mut close = 1e-9 * last;
+                for k in 0..n {
+                    if (own[k] - last).abs() < close {
+                        (i, close) = (k, (own[k] - last).abs());
+                    }
+                }
+                if (round == 0) & (close == 1e-9 * last) {
+                    i = hard;
+                }
             }
             asked[i] = true;
             if i == was {
@@ -717,10 +731,14 @@ pub struct Near {
 pub struct Firsts {
     all: [First; EACH],
     n: usize,
+    /// If not 0: only what may arrive near this time is asked for.
+    pub around: f64,
 }
 
 const NONE: First = First { row: Row { p: 0.0, z: 0.0, h: 0.0, k: 0.0, c: 0.0 }, time: 0.0, down: false, near: false };
-pub const EMPTY: Firsts = Firsts { all: [NONE; EACH], n: 0 };
+/// How near, as a part of the time: the errors move an arrival by less, unless the whole move is hardly more than they are.
+const CLOSE: f64 = 1e-3;
+pub const EMPTY: Firsts = Firsts { all: [NONE; EACH], n: 0, around: 0.0 };
 
 /// The time in seconds of these words, rounded up.
 fn over(s: &Sums, v: &View, time: Pair) -> f64 {
@@ -1001,6 +1019,9 @@ fn firsts(s: &Sums, f: &mut Firsts) {
                 time = least(s, &v, &at, &root);
             }
             let sum = time.unwrap_or(exactly(length(&v, speed, &root)));
+            if (f.around > 0.0) && time.is_some() && ((over(s, &v, sum) - f.around).abs() > CLOSE * f.around) {
+                continue;
+            }
             let row = words(&v, speed, &root, sum);
             f.all(s, &e, &v, row, true, Some(sum));
             // Also where they are hardly sooner: joints may only just meet.
