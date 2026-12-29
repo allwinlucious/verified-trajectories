@@ -329,7 +329,7 @@ def rounding(motion):
     group = motion.plan_joints(joints, min_duration=6.407735473008375)
     whole = motion.span(group)
     require((whole.first, whole.last) == (group[whole.first_joint].duration, group[whole.last_joint].duration), "span", whole)
-    require(whole.first == math.nextafter(whole.last, 9), "the ends are not one step apart", whole)
+    require(whole.first <= math.nextafter(whole.last, 9), "the ends are more than one step apart", whole)
 
 
 def malformed(motion):

@@ -1,36 +1,30 @@
 -- What `times.shortest_times` promises: the time that each joint would need alone.
 from RattleFloats.Ieee use Float
-from RattleFloats.Value use val
 from RattleGenerated.Prelude use
-    ◌∷◌, ◌≡◌, ◌<◌, ◌%◌, Bool, Err, List, Ok, Result, Some, [], Lift, length, ℕ, ⊤
-from Prim.Native.Nat use ◌^◌
-from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use Toward
+    ◌∷◌, ◌≡◌, ◌<◌, Bool, Err, List, Ok, Result, Some, [], Lift, length, ℕ, ⊤
+from Rattle.core.specs.Numbers.F64 use abs, from_bits
+from Rattle.motion.specs use Lasts
 from Rattle.motion.specs.Axes use Planned
 from Rattle.motion.specs.Reason use All-hold, gap
-from Rattle.motion.types use axes-Axis, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
-from Rattle.position_jerk.specs use Fastest
-from Rattle.position_jerk.types use TrajectoryDuration as Long
+from Rattle.motion.specs.Raise use Planned-even
+from Rattle.motion.types use axes-Axis, input-Error, input-Input, InvalidInput, Position, TrajectoryDuration, sample-Trajectory
 from native.List use get_elem?
-from reals.Rational.Rat use ℚ, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌
 
--- The size of the binary64 difference target - start, which is within 2⁻⁵¹ of the exact one for an accepted joint.
-abbrev pub size : axes-Axis → Float
-size a = from_bits (to_bits (gap a) % 9223372036854775808)
+-- The request of one joint by itself: from rest at 0 to rest at the binary64 difference of its positions, which is within 2⁻⁵¹ of the exact
+-- one for an accepted joint.
+abbrev pub alone : axes-Axis → input-Input
+alone a = record {
+  control = Position;
+  current = record { p = from_bits 0; v = from_bits 0; a = from_bits 0 };
+  target = record { p = abs (gap a); v = from_bits 0; a = from_bits 0 };
+  limits = record { v_max = a.limits.v_max; a_max = a.limits.a_max; j_max = a.limits.j_max; v_min = from_bits 0; a_min = from_bits 0 };
+}
 
--- The duration 4r + 2h + c of a profile.
-abbrev pub lasting : Float × Float × Float × Float → ℚ
-lasting p = (4 // 1) ⊠ val p.0 ⊞ (2 // 1) ⊠ val p.1 ⊞ val p.2
-
--- The time of one joint alone: the duration of position_jerk's fastest move, whose contract bounds it against the least
--- time of all motions, relative to that time. It is exact and then rounded toward zero to a float. A refusal is for a
--- least time above 7000 s.
+-- The time of one joint alone: the duration of what `plan` answers to that, rounded toward zero to a float. A refusal is one of `plan`.
 abbrev pub Own : axes-Axis → Result Float input-Error → Type 1
-Own a (Ok out) =
-    (p : Float × Float × Float × Float) × Fastest (size a) a.limits.v_max a.limits.a_max a.limits.j_max (Ok p)
-    × (w : ℕ) × Toward w (1 // (2 ^ 0)) (lasting p) × (out ≡ from_bits w)
+Own a (Ok out) = (tr : sample-Trajectory) × Planned-even (alone a) (Ok tr) × Lasts tr (Ok out)
 Own a (Err InvalidInput) = Lift ⊥
-Own a (Err TrajectoryDuration) = Fastest (size a) a.limits.v_max a.limits.a_max a.limits.j_max (Err Long)
+Own a (Err TrajectoryDuration) = (e : input-Error) × Planned-even (alone a) (Err e)
 Own a (Err _) = Lift ⊥
 
 abbrev pub Owns : List axes-Axis → List Float → Type 1

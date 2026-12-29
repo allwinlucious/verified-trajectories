@@ -7,10 +7,12 @@ pub mod Axes
 pub mod Jerk
 pub mod Rate
 pub mod Reason
+pub mod Rules
 pub mod Times
 pub mod Stop
 pub mod Swept
 pub mod Sides
+pub mod Seen
 
 -- What `plan`, `sample` and `duration` of the motion library promise. Everything here is over
 -- the rationals: each binary64 word stands for its exact value.
@@ -36,8 +38,15 @@ from Rattle.velocity.types use motion-Error, InvalidInput as VBad, TrajectoryDur
 from Rattle.velocity_state.specs use Answer as VelocityStateAnswer, Exact as VelocityStateExact, Bounds, SafeAt, FastestAt, RefusedAt, WordsAt as PlainWords
 from Rattle.velocity_state.types use check-Error as vs-Error, InvalidInput as SBad, TrajectoryDuration as SLong
 from Rattle.ramps.specs use scale, Jump, Rounding
-from Rattle.position_jerk_general.specs use AnswerBetween, FindsBetween, Words, between, jumps
+from Rattle.position_jerk_general.specs use Turns, AnswerBetween, FindsBetween, Words, between, jumps
 from Rattle.position_jerk_general.types use check-Error as pj-Error, InvalidInput as GBad, TrajectoryDuration as GLong
+from Rattle.position_jerk_general.specs use Rest as Admitted
+from Rattle.position_jerk_general.specs.Contract use Safe as Motion-safe, real
+from Rattle.pairs.specs use part
+from Rattle.fast.specs.Clause use Ask, Right, table
+from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Right
+from Rattle.fast.specs.Way use Near-speed
+from Rattle.fast.types use plain_check-Ramps
 from Rattle.position.specs use Between
 from Rattle.position.types use motion-Error as po-Error, InvalidInput as TBad, TrajectoryDuration as TLong
 from Rattle.position_jerk.specs use Answer as RestAnswer, Arrives as RestArrives
@@ -636,8 +645,64 @@ PositionRest i m down (Err InvalidInput) = RestSolved i m (Err RBad)
 PositionRest i m down (Err TrajectoryDuration) = RestSolved i m (Err RLong)
 PositionRest i m down (Err _) = Lift ⊥
 
+-- ---- The answer that was found in floating point and checked. It is the motion that no other to the target's speed and acceleration
+-- beats, wherever that ends, if it lands on the target up to the errors of the table; else the fastest one to the target. A request
+-- that the check doesn't take has no such answer, and then the solvers above answer.
+
+-- The request, with the limits that count.
+abbrev pub jerk-ask : input-Input → ℕ → ℕ → Ask
+jerk-ask i speed acc = record {
+  d = displacement i;
+  u = value (to_bits i.current.v); b = value (to_bits i.current.a);
+  w = value (to_bits i.target.v); f = value (to_bits i.target.a);
+  v = value speed; a = value acc; j = value (to_bits i.limits.j_max);
+}
+
+-- The size of both positions together, of which the row for a target next to a jump allows a share.
+abbrev pub positions : input-Input → ℚ
+positions i = scale (to_bits i.current.p) (to_bits i.target.p)
+
+abbrev pub QuickJerk : input-Input → Result sample-Trajectory input-Error → Type 1
+QuickJerk i (Ok tr) =
+    PositionJerkAsked i
+    × ((speed : ℕ) × (acc : ℕ) × Effective i speed acc
+       × ((down : Bool) × (p : ℕ) × (z : ℕ) × (h : ℕ) × (k : ℕ) × (c : ℕ)
+          × (Finite (to_bits i.current.p) × Finite (to_bits i.target.p)
+             × Admitted (to_bits i.current.v) (to_bits i.current.a) (to_bits i.target.v) (to_bits i.target.a) speed acc (to_bits i.limits.j_max))
+          × Right table (positions i) (jerk-ask i speed acc) (down, (p, z, h, k, c))
+          × Holds tr 3 (flag down) (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a)
+              (to_bits i.target.p) (to_bits i.target.v) (to_bits i.target.a) (to_bits i.limits.j_max) 0 p z h k c))
+QuickJerk i (Err _) = Lift ⊥
+
+-- The words of 999999999 and of the largest number below 1e9. Every limit is below 1e9 also as it counts for the start: it is at most the first
+-- one, or the start is within the second.
+abbrev pub Clear-plain : input-Input → Type 0
+Clear-plain i = (to_bits i.limits.v_max ≤ 4741671816358002688) ⊎ Within (to_bits i.current.v) 4741671816366391295
+
+abbrev pub Clear-jerk : input-Input → Type 0
+Clear-jerk i =
+    ((to_bits i.limits.v_max ≤ 4741671816358002688) × (to_bits i.limits.a_max ≤ 4741671816358002688))
+    ⊎ (Within (to_bits i.current.v) 4741671816366391295 × Within (to_bits i.current.a) 4741671816366391295
+       × Turns (value (to_bits i.current.v)) (value (to_bits i.current.a)) (value 4741671816366391295) (value (to_bits i.limits.j_max)))
+
+abbrev pub plain-ask : input-Input → ℕ → Plain-Ask
+plain-ask i cap = record {
+  d = displacement i; u = value (to_bits i.current.v); w = value (to_bits i.target.v);
+  v = value cap; a = value (to_bits i.limits.a_max);
+}
+
+-- q holds the three times and the speed between the ramps. Its end speed is off by a share of the limit itself.
+abbrev pub QuickPlain : input-Input → Result sample-Trajectory input-Error → Type 1
+QuickPlain i (Ok tr) =
+    (cap : ℕ) × PositionAsked i cap
+    × ((q : plain_check-Ramps) × (down : Bool) × (T (fits binary64 q.t1) × T (fits binary64 q.t2) × T (fits binary64 q.t3))
+       × Plain-Right table (plain-ask i cap) down q × Near-speed (plain-ask i cap) down q
+       × Holds tr 2 (flag down) (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p)
+           (to_bits i.target.v) (to_bits i.target.a) one (to_bits i.limits.a_max) (to_bits q.t1) (to_bits q.t2) (to_bits q.t3) 0 0)
+QuickPlain i (Err _) = Lift ⊥
+
 -- ---- What `plan` answers. The control and the jerk limit choose the contract; where a
--- special solver covers the input, its answer is one of the alternatives.
+-- special solver covers the input, or the check of the planner in floating point takes it, that answer is one of the alternatives.
 
 abbrev pub AtRest : input-Input → Type 0
 AtRest i = Zero (to_bits i.current.v) × Zero (to_bits i.target.v) × Zero (to_bits i.target.a)
@@ -665,8 +730,8 @@ OverRest i r =
 abbrev pub PlannedAt : input-Control → Bool → input-Input → Result sample-Trajectory input-Error → Type 1
 PlannedAt Velocity true i r = VelocityPlain i r
 PlannedAt Velocity false i r = ◌⊎◌ {1, 1} (VelocityJerk i r) (VelocitySwept i r)
-PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (OverTrapezoid i r)
-PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (OverRest i r)
+PlannedAt Position true i r = ◌⊎◌ {1, 1} (PositionPlain i r) (◌⊎◌ {1, 1} (OverTrapezoid i r) (QuickPlain i r))
+PlannedAt Position false i r = ◌⊎◌ {1, 1} (PositionJerk i r) (◌⊎◌ {1, 1} (OverRest i r) (QuickJerk i r))
 
 -- ---- Infinite and zero limits.
 
@@ -1057,9 +1122,13 @@ PlainCounts i e =
     Counts (Jump (displacement i) e (v-start i) (v-target i) (a-limit i)) (displacement i) e
         (scale (to_bits i.current.p) (to_bits i.target.p))
 
+-- With a jerk limit, of a joint that starts or ends in motion, the end need not be next to a jump.
+abbrev pub Stirs : input-Input → Type 0
+Stirs i = ¬ ((v-start i ≡ Q0) × (a-start i ≡ Q0) × (v-target i ≡ Q0) × (a-target i ≡ Q0))
+
 abbrev pub GeneralCounts : input-Input → ℚ → ℚ → Type 0
 GeneralCounts i acc e =
-    Counts (jumps (displacement i) e (v-start i) (a-start i) (v-target i) (a-target i) acc (j-limit i) ≡ true) (displacement i) e
+    Counts (Stirs i ⊎ (jumps (displacement i) e (v-start i) (a-start i) (v-target i) (a-target i) acc (j-limit i) ≡ true)) (displacement i) e
         (scale (to_bits i.current.p) (to_bits i.target.p))
 
 -- ---- What each route keeps to, under its solver's own tolerances. Those that are relative to a limit say nothing of

@@ -36,6 +36,8 @@ BLOCK = 25
 LEAST_KNOWN = .2
 # No answer may take more, in s.
 LONGEST = 7000
+# The code for a request that no answer was found for (`CHECK` of rattle/fast/src/why.rt). Any other one is wrong for a request with a known motion.
+NO_ANSWER = 9
 # For each joint p0 v0 a0 pf vf af v a j, and the known motion: a row p z h k c with its direction, or without a jerk limit the levels of the speed.
 FIXED = (
     ("a speed lower by a tenth of the table ends at the target",
@@ -303,7 +305,7 @@ def judged(planner, asked, time):
     """What is wrong with the answer to a request whose joints all have a motion of the time: a word, and the time of the answer."""
     code, answers = planned(planner, asked)
     if code:
-        return "refused", None
+        return ("refused" if code == NO_ANSWER else "wrong"), None
     if len(asked) > 1 and len({r.time.hex() for _, r in answers}) > 1 or any(faulty(x, q, r, len(asked) > 1) for x, (q, r) in zip(asked, answers)):
         return "wrong", None
     longest = max(lasts(r, steps(x, q, r)) for x, (q, r) in zip(asked, answers))
@@ -829,7 +831,7 @@ def on_pace(planner, asked, least, cycle, time, waits=None):
     """As `judged`, for a group that may arrive only when that is allowed."""
     code, answers, cycles = paced(planner, asked, least, cycle, waits)
     if code:
-        return "refused", None
+        return ("refused" if code == NO_ANSWER else "wrong"), None
     if planner.raised:
         answers = [(lifted(q), r) for q, r in answers]
         asked = [(*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max) for x, (q, _) in zip(asked, answers)]

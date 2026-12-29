@@ -440,7 +440,7 @@ def turns(rng, met, count=240):
 
 def raised(rng, met, starts):
     """Targets that a sample on the way has: the main part may need limits raised by a hair, and the way back never does."""
-    for control, start, target, v_max, a_max, j in rng.sample(starts, 2400):
+    for control, start, target, v_max, a_max, j in rng.sample(starts, 2400) * 4:
         if j == INF:
             continue
         ask = dict(v_max=v_max, a_max=a_max, j_max=j, control=control)

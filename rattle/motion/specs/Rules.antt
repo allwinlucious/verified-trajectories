@@ -1,0 +1,122 @@
+-- What `plan` asks of one joint, rule by rule, where its limits are the same in both directions.
+from RattleGenerated.Prelude use Bool, eqb, false, true, ℕ, ⊤, ◌%◌, ◌≡◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use
+    value, extended, frozen, served, Finite, Limit, Near, Within, Zero, Relaxed, Settled, Speeding, Unless-infinite, infinity
+from Rattle.motion.types use
+    input-Control, input-Input, Position, Velocity, reason-Rule,
+    Control, Line, Joints, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity,
+    CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration, Distance, TargetNotHeld, TargetPastSpeed,
+    TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
+from Rattle.position_jerk_general.specs use Turns
+from reals.Rational.Rat use ℚ, ◌//◌, neg as qneg, ◌<◌ as ◌≺◌
+from std.Bool use cond
+
+abbrev pub unlimited : input-Input → Bool
+unlimited i = eqb (to_bits i.limits.j_max) infinity
+
+-- What is asked under position control alone, and with or without a jerk limit alone.
+abbrev pub Placed : input-Control → Type 0 → Type 0
+Placed c P = elim c [ Position ↦ P | Velocity ↦ ⊤ ]
+
+abbrev pub Jerking : Bool → Type 0 → Type 0
+Jerking u P = cond u ⊤ P
+
+abbrev pub Jumping : Bool → Type 0 → Type 0
+Jumping u P = cond u P ⊤
+
+-- The speed limit r that applies: the given one, raised by `plan` to a current state that is past it by at most a
+-- relative 10⁻¹².
+abbrev pub Applies : Bool → input-Input → ℕ → Type 0
+Applies u i r =
+    cond u
+      (Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) r)
+      ((cap : ℕ) × Relaxed (to_bits i.current.v) (to_bits i.limits.v_max) cap
+        × Settled (to_bits i.current.v) (to_bits i.current.a) (to_bits i.limits.v_max) (to_bits i.limits.j_max) cap r)
+
+-- r is that limit wherever it is asked for: under position control with a jerk limit that is one, or without.
+abbrev pub Raised : input-Input → ℕ → Type 0
+Raised i r =
+    i.control ≡ Position → Jerking (unlimited i) (Limit (to_bits i.limits.j_max)) → Applies (unlimited i) i r
+
+-- |x| < 1e9
+abbrev pub Moderate : ℕ → Type 0
+Moderate x = value (x % 9223372036854775808) ≺ 1000000000 // 1
+
+-- What is asked of the current speed: to be within the given limit, or past it by at most a relative 10⁻¹².
+abbrev pub Keeping : input-Input → Type 0
+Keeping i = Moderate (to_bits i.current.v) × Near (to_bits i.current.v) (to_bits i.limits.v_max)
+
+-- The acceleration b can be taken away from the speed s within the limit that applies.
+abbrev pub SettlesAt : Bool → input-Input → ℚ → ℚ → Type 0
+SettlesAt u i s b =
+    (r : ℕ) × Applies u i r × Limit r × Turns s b (value r) (value (to_bits i.limits.j_max))
+
+abbrev pub Settles : input-Input → ℚ → ℚ → Type 0
+Settles i s b = SettlesAt (unlimited i) i s b
+
+-- What each rule asks of an input with usual limits under the control c, without a jerk limit if u.
+abbrev pub HoldsAt : input-Control → Bool → input-Input → reason-Rule → Type 0
+HoldsAt c u i Control = ⊤
+HoldsAt c u i Line = ⊤
+HoldsAt c u i Joints = ⊤
+HoldsAt c u i SpeedLimit = Placed c (Limit (to_bits i.limits.v_max))
+HoldsAt c u i AccelerationLimit = Limit (to_bits i.limits.a_max)
+HoldsAt c u i JerkLimit = Jerking u (Limit (to_bits i.limits.j_max))
+HoldsAt c u i CurrentPosition = Finite (to_bits i.current.p)
+HoldsAt c u i CurrentVelocity = Finite (to_bits i.current.v)
+HoldsAt c u i CurrentAcceleration = Jerking u (Finite (to_bits i.current.a))
+HoldsAt c u i TargetPosition = Placed c (Finite (to_bits i.target.p))
+HoldsAt c u i TargetVelocity = Finite (to_bits i.target.v)
+HoldsAt c u i TargetAcceleration = Finite (to_bits i.target.a)
+HoldsAt c u i Distance = ⊤
+HoldsAt c u i TargetNotHeld = Jumping u (Zero (to_bits i.target.a))
+HoldsAt c u i TargetPastSpeed = Placed c (Within (to_bits i.target.v) (to_bits i.limits.v_max))
+HoldsAt c u i TargetPastAcceleration = Jerking u (Within (to_bits i.target.a) (to_bits i.limits.a_max))
+HoldsAt c u i CurrentPastSpeed = Placed c (Keeping i)
+HoldsAt c u i CurrentPastAcceleration =
+    Jerking u ((r : ℕ) × Relaxed (to_bits i.current.a) (to_bits i.limits.a_max) r × Limit r
+               × Within (to_bits i.current.a) r)
+HoldsAt c u i NoStop =
+    Placed c (Jerking u (SettlesAt u i (value (to_bits i.current.v)) (value (to_bits i.current.a))))
+HoldsAt c u i TargetUnreachable =
+    Placed c (Jerking u (SettlesAt u i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a)))))
+
+-- ---- With an infinite or a zero limit (`extended`).
+
+-- With a zero limit a state past a limit is not refused as invalid: there is no motion from it.
+abbrev pub Unfrozen : input-Input → Type 0 → Type 0
+Unfrozen i P = cond (frozen i) ⊤ P
+
+-- The acceleration b can be taken away from the speed s within the speed limit that applies, if there is one.
+abbrev pub Escapes : input-Input → ℚ → ℚ → Type 0
+Escapes i s b = (r : ℕ) × Speeding i r × Unless-infinite r (Turns s b (value r) (value (to_bits i.limits.j_max)))
+
+-- What each rule after those of the limits asks then. The numbers, and a target that can be held, are asked as before. A current
+-- state below a limit that is there need not be below 1e9: that is `LimitRange`, not invalid.
+abbrev pub HoldsOpen : input-Control → Bool → input-Input → reason-Rule → Type 0
+HoldsOpen c u i TargetPastSpeed =
+    Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.target.v) (to_bits i.limits.v_max))))
+HoldsOpen c u i TargetPastAcceleration =
+    Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Within (to_bits i.target.a) (to_bits i.limits.a_max))))
+HoldsOpen c u i CurrentPastSpeed =
+    Unfrozen i (Placed c (Unless-infinite (to_bits i.limits.v_max) (Near (to_bits i.current.v) (to_bits i.limits.v_max))))
+HoldsOpen c u i CurrentPastAcceleration =
+    Unfrozen i (Jerking u (Unless-infinite (to_bits i.limits.a_max) (Near (to_bits i.current.a) (to_bits i.limits.a_max))))
+HoldsOpen c u i NoStop =
+    Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.current.v)) (value (to_bits i.current.a)))))
+HoldsOpen c u i TargetUnreachable =
+    Unfrozen i (Placed c (Jerking u (Escapes i (value (to_bits i.target.v)) (qneg (value (to_bits i.target.a))))))
+HoldsOpen c u i s = HoldsAt c u i s
+
+-- ---- All inputs. Every limit that is read has to be one that is served.
+
+abbrev pub HoldsFor : Bool → input-Input → reason-Rule → Type 0
+HoldsFor e i SpeedLimit = Placed i.control (served (to_bits i.limits.v_max) ≡ true)
+HoldsFor e i AccelerationLimit = served (to_bits i.limits.a_max) ≡ true
+HoldsFor e i JerkLimit = served (to_bits i.limits.j_max) ≡ true
+HoldsFor true i s = HoldsOpen i.control (unlimited i) i s
+HoldsFor false i s = HoldsAt i.control (unlimited i) i s
+
+abbrev pub HoldsEven : input-Input → reason-Rule → Type 0
+HoldsEven i = HoldsFor (extended i) i

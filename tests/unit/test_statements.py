@@ -120,7 +120,7 @@ class Lock(unittest.TestCase):
                           "velocity")
 
     def test_dropped_library_claim(self):
-        self.assert_fails("rattle/motion/src/plan.rt", "    ensures planned { specs.Planned input.now result }\n", "",
+        self.assert_fails("rattle/motion/src/plan.rt", "    ensures planned { Planned input.now result }\n", "",
                           "motion")
 
     def test_edited_spec_definition(self):

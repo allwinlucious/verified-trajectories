@@ -380,6 +380,14 @@ class FastChecker(unittest.TestCase):
                     patch.object(check_fast, "paced", lambda *_: (0, [(None, Ramps(time, 0, 0, 0, 0))] * 2, 3)):
                 self.assertEqual(check_fast.allowed_times(SimpleNamespace(raised=False)), missed)
 
+    def test_only_the_code_for_no_answer_counts_as_a_refusal(self):
+        x = (*PLAIN[:3], 1.0, 0.0, 0.0, 2.0, 1.0, 1.0)
+        for code in (check_fast.NO_ANSWER, 1, 3, 0xffffffff):
+            with patch.object(check_fast, "planned", lambda *_: (code, [])), patch.object(check_fast, "paced", lambda *_: (code, [], 0)):
+                said = "refused" if code == check_fast.NO_ANSWER else "wrong"
+                self.assertEqual(check_fast.judged(None, [x], F(4)), (said, None))
+                self.assertEqual(on_pace(None, [x], 0.0, 0.0, F(4)), (said, None))
+
     def test_no_requests_is_no_pass(self):
         for count in ("0", "-1"):
             with patch.object(sys, "argv", ["", "no library", count]), self.assertRaisesRegex(SystemExit, "REQUESTS"):

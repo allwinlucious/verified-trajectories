@@ -56,7 +56,7 @@ class TrajectoryDuration(Error):
     """The fastest motion takes more than 7000 s, under the limits that the solver was given.
 
     Those are the caller's, or for a current state past one, that limit raised by about a relative
-    1e-12.
+    1e-12. Or, rarely, no motion was found that passes the library's own check, although there is one.
     """
 
 
@@ -236,7 +236,7 @@ def _call(name, *arguments):
 
 _ERRORS = {
     1: (InvalidInput, "a value is not finite or outside the accepted range"),
-    2: (TrajectoryDuration, "the fastest motion takes more than 7000 s"),
+    2: (TrajectoryDuration, "the fastest motion takes more than 7000 s, or none was found"),
     3: (NoLine, "its speeds, accelerations and way are not in one ratio to those of the other joints on the line, or no motion on "
         "the line is within the limits of all"),
     4: (SpeedLimit, "after its own end it would pass v_max before the last joint ends"),
@@ -537,7 +537,7 @@ def plan(current, target, v_max, a_max, j_max=math.inf, control="position", v_mi
     InvalidInput, as a value outside the accepted range does. That error says which rule is broken and by what.
 
     If `current` and `target` are both in motion, a rounding error of `current` can need a long detour. Where that saves one, the
-    limits are raised by a hair, no further than it takes, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
+    limits may be raised by a hair, and speed, acceleration and jerk pass them by at most a relative 1e-12 in all. Nothing is
     raised for a `current` more than about 2.3e-13 (relative) past a limit, with a limit of 0, or in position control with a finite v_max above 999999999: give math.inf if no speed limit is meant. In every cycle use
     `replan` or a controller: each plan on the way uses up some of that room.
 

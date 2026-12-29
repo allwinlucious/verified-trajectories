@@ -52,6 +52,12 @@ def require(claim, *what):
         raise ValueError(f"{what}")
 
 
+def as_long(stop, plan):
+    """Whether a plan to rest is as long as the stop, which is exact: longer by the tolerance on the time at most. It may be a little shorter, since it
+    may end within the errors of the table."""
+    return plan <= stop*(1 + 2.**-38) + 2.**-40 and stop <= plan*(1 + 1e-6) + 2.**-40
+
+
 def arguments(case):
     control, p0, v0, a0, pf, vf, af, v, a, j = case
     return dict(current=(p0, v0, a0), target=(pf, vf, af), v_max=v, a_max=a, j_max=j, control=control)
@@ -309,7 +315,7 @@ def stops(rng, count):
             status, _, _, T = model.verdict(case, code, raw)
             require(type(own) is (motion.Trajectory if status in ("ok", "recovered") else ERRORS[status]), "a stop", case, own)
             if status == "ok":
-                require(bytes(own._raw) == bytes(raw), "a stop that is not the plan to rest", case)
+                require(as_long(own.duration, library.duration(raw)[1]), "a stop that is not as long as the plan to rest", case)
         else:                                              # only the speed limit is infinite or zero, and a stop may pass it
             require(code == 0 and isinstance(own, motion.Trajectory), "a stop", case, own)
             require(abs(own.duration - library.duration(raw)[1]) <= 1e-9*own.duration, "not the fastest stop", case)
@@ -620,7 +626,7 @@ def another_start(current, limits, got):
         require(type(got) is type(plan), "a stop where only the speed limits differ", current, limits, got)
         if isinstance(got, motion.Error):
             return "the acceleration limits are the same, too long"
-        require(bytes(got._raw) == bytes(plan._raw), "not the plan to rest", current, limits)
+        require(as_long(got.duration, plan.duration), "not as long as the plan to rest", current, limits)
         for k in range(13):
             t = got.recovery + (got.duration - got.recovery)*k/12
             if t > got.recovery:

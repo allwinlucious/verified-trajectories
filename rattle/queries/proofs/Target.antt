@@ -21,6 +21,7 @@ use Rattle.motion.specs as P
 use Rattle.motion.specs.Raise as R
 from Rattle.motion.specs.Sides use Route-keeps, Sided, Within-sides, sided
 from Rattle.motion.specs.Lemmas.Kinds use same-extended
+from Rattle.motion.specs.Lemmas.Raise use turned-row
 from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
 use Rattle.unlimited.specs as U
 from Rattle.unlimited.specs.Lemmas.Kinds use position-here, position-line, rate-moves, trapezoid-rate
@@ -153,10 +154,12 @@ Worded i tr = (tr.p0 ≡ to_bits i.current.p) × (tr.v0 ≡ to_bits i.current.v)
 
 worded : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → P.PlannedAt Position b i (Ok tr) → Worded i tr
 worded true i tr (inl (cap, _, (r, h, s, down, _, _, _, w))) = (w.2, w.3, w.5, w.6)
-worded true i tr (inr (m, down, _, _, (t, r, k, _, _, w), _, _)) = (w.2, w.3, w.5, w.6)
+worded true i tr (inr (inr (cap, _, (q, down, _, _, _, w)))) = (w.2, w.3, w.5, w.6)
+worded true i tr (inr (inl (m, down, _, _, (t, r, k, _, _, w), _, _))) = (w.2, w.3, w.5, w.6)
+worded false i tr (inr (inr (_, (speed, acc, _, (down, p, z, h, k, c, _, _, w))))) = (w.2, w.3, w.5, w.6)
 worded false i tr (inl (_, (speed, acc, _, (down, p, z, h, k, c, _, w)))) = (w.2, w.3, w.5, w.6)
-worded false i tr (inr (m, down, _, _, _, _, (r, h, c, k, _, _, inl (_, w)), _)) = (w.2, w.3, w.5, w.6)
-worded false i tr (inr (m, down, _, _, _, _, (r, h, c, k, _, _, inr (_, w)), _)) = (w.2, w.3, w.5, w.6)
+worded false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inl (_, w)), _))) = (w.2, w.3, w.5, w.6)
+worded false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inr (_, w)), _))) = (w.2, w.3, w.5, w.6)
 
 far-is : (i : input-Input) (tr : sample-Trajectory) → Worded i tr → mag (p-target i ⊟ p-start i) ≡ distance tr
 far-is i tr w = λ n. mag (value (sym w.2 n) ⊟ value (sym w.0 n))
@@ -350,8 +353,12 @@ issued-near tr small (inl (i, planned', safe)) rest long = elim (which (sided i)
     let keeps : P.KeepsFor (P.extended i) i tr ⊎ ((k : ℕ) × P.KeepsFor (P.extended i) (R.lifted k i) tr) =
         elim both.1.0 [ | inl k ↦ inl k.0 | inr (n, _, _, k, _, _) ↦ inr (n, k) ] in
     elim planned [
-      | inl kept ↦ by-solve (P.extended i) i i tr small safe.0.0 rest refl refl refl kept.0 keeps
-      | inr (_, (_, _, (k, _, _, direct, _, _, _))) ↦
+      | inl (inr (inl turned)) ↦ absurd (other-row tr 1 (turned-row i tr turned) refl refl rest)
+      | inl (inr (inr none')) ↦ absurd none'.lower
+      | inr (_, (_, _, (k, _, _, inr (inl turned), _, _))) ↦ absurd (other-row tr 1 (turned-row (R.lifted k i) tr turned) refl refl rest)
+      | inr (_, (_, _, (k, _, _, inr (inr none'), _, _))) ↦ absurd none'.lower
+      | inl (inl kept) ↦ by-solve (P.extended i) i i tr small safe.0.0 rest refl refl refl kept keeps
+      | inr (_, (_, _, (k, _, _, inl direct, _, _))) ↦
         by-solve (P.extended i) i (R.lifted k i) tr small safe.0.0 rest refl refl refl
           (subst (λ e. P.PlannedFor e (R.lifted k i) (Ok tr)) (same-extended k i) direct) keeps
     ]
@@ -405,17 +412,21 @@ arriving tr best scale glide flip' w0 w2 b0 near way =
 none-is : {x : ℕ} → value x ≡ Q0 → U.Zero x
 none-is e = lin e (reify atom) unfold follows in tt
 
+held-back : (i : input-Input) (tr : sample-Trajectory) → P.Limit (to_bits i.limits.a_max) → tr.lim ≡ to_bits i.limits.a_max → Glides tr → ⊥
+held-back i tr some' is g =
+    let low = limit-low (to_bits i.limits.a_max) some' in
+    let nil = zero-of (to_bits i.limits.a_max) omega (subst Zero is g.2) in
+    absurd (limit-pos (to_bits i.limits.a_max) some' (lin nil (reify atom) unfold follows in tt))
+
 -- The solver's own motion has a limit of the acceleration that is not zero.
 position-glide : (b : Bool) (i : input-Input) (tr : sample-Trajectory) → P.PlannedAt Position b i (Ok tr) → Glides tr → ⊥
+position-glide false i tr (inr (inr (_, (speed, acc, _, (down, p, z, h, k, c, _, _, w))))) g = unlike tr 3 w.0 refl g
 position-glide false i tr (inl (_, (speed, acc, _, (down, p, z, h, k, c, _, w)))) g = unlike tr 3 w.0 refl g
-position-glide false i tr (inr (m, down, _, _, _, _, (r, h, c, k, _, _, inl (_, w)), _)) g = unlike tr 4 w.0 refl g
-position-glide false i tr (inr (m, down, _, _, _, _, (r, h, c, k, _, _, inr (_, w)), _)) g = unlike tr 4 w.0 refl g
-position-glide true i tr (inr (m, down, _, _, (t, r, k', _, _, w), _, _)) g = unlike tr 5 w.0 refl g
-position-glide true i tr (inl (cap, asked, (r, h, s, down, _, _, _, w))) g =
-    let some' = asked.6.1 in
-    let low = limit-low (to_bits i.limits.a_max) some' in
-    let nil = zero-of (to_bits i.limits.a_max) omega (subst Zero w.9 g.2) in
-    absurd (limit-pos (to_bits i.limits.a_max) some' (lin nil (reify atom) unfold follows in tt))
+position-glide false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inl (_, w)), _))) g = unlike tr 4 w.0 refl g
+position-glide false i tr (inr (inl (m, down, _, _, _, _, (r, h, c, k, _, _, inr (_, w)), _))) g = unlike tr 4 w.0 refl g
+position-glide true i tr (inr (inl (m, down, _, _, (t, r, k', _, _, w), _, _))) g = unlike tr 5 w.0 refl g
+position-glide true i tr (inl (cap, asked, (r, h, s, down, _, _, _, w))) g = held-back i tr asked.6.1 w.9 g
+position-glide true i tr (inr (inr (cap, asked, (q, down, _, _, _, w)))) g = held-back i tr asked.6.1 w.9 g
 
 -- The rows that the route keeps to leave only position control without a jerk limit.
 planned-glide : (c c' : input-Control) (b b' : Bool) (i u : input-Input) (tr : sample-Trajectory) → c ≡ c'
@@ -504,8 +515,12 @@ glide-near tr small (inl (i, planned', safe)) g long = elim (which (sided i)) [
     let keeps : P.KeepsFor (P.extended i) i tr ⊎ ((k : ℕ) × P.KeepsFor (P.extended i) (R.lifted k i) tr) =
         elim both.1.0 [ | inl k ↦ inl k.0 | inr (n, _, _, k, _, _) ↦ inr (n, k) ] in
     elim planned [
-      | inl kept ↦ solved-glide (P.extended i) i i tr small safe.0.0 g long kept.0 refl keeps
-      | inr (_, (_, _, (k, _, _, direct, _, _, _))) ↦
+      | inl (inr (inl turned)) ↦ absurd (unlike tr 1 (turned-row i tr turned) refl (glides tr g))
+      | inl (inr (inr none')) ↦ absurd none'.lower
+      | inr (_, (_, _, (k, _, _, inr (inl turned), _, _))) ↦ absurd (unlike tr 1 (turned-row (R.lifted k i) tr turned) refl (glides tr g))
+      | inr (_, (_, _, (k, _, _, inr (inr none'), _, _))) ↦ absurd none'.lower
+      | inl (inl kept) ↦ solved-glide (P.extended i) i i tr small safe.0.0 g long kept refl keeps
+      | inr (_, (_, _, (k, _, _, inl direct, _, _))) ↦
         solved-glide (P.extended i) i (R.lifted k i) tr small safe.0.0 g long
           (subst (λ e. P.PlannedFor e (R.lifted k i) (Ok tr)) (same-extended k i) direct) refl keeps
     ]
