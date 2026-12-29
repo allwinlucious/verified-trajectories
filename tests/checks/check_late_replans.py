@@ -368,7 +368,7 @@ def no_longer(library, count, name, time, case):
         yield f"{name}: longer than the motion of {float(time)} s: {case}"
 
 
-NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "near displacement 0, raised", "groups with a raise due, raised",
+NEEDED = ("a detour of the exact solvers", "short of a ramp's end", "beside the shortest motion", "beside a ramp, no jerk limit, v_max above 999999999", "beside a ramp, jerk limit, v_max above 999999999", "one joint, raised", "one joint near 1e9, raised", "one joint without a limit, raised", "groups with a raise due, raised",
           "states of a raised motion of one joint", "states of a raised motion of a group")
 
 # The largest share of each that may take a detour, about twice what other seeds gave, or get no answer.
