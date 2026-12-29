@@ -188,7 +188,8 @@ def raise_of_a_group(rng, library, late, count):
     if model.limit(late.j_max*1.001) is False:
         return
     # 5e-13 past its limit, which `plan` accepts. It can take any longer time too, since it can stop on the way.
-    far = motion.Joint((0., 1e-6*(1 + 5e-13), 0.), (1e-12, 0., 0.), 1e-6, 20.) if rng.random() < .5 else None
+    # Without a limit of the acceleration the group is one for the exact planner.
+    far = motion.Joint((0., 1e-6*(1 + 5e-13), 0.), (1e-12, 0., 0.), 1e-6, rng.choice((20., math.inf))) if rng.random() < .7 else None
     moves = modes.attempt(lambda: motion.plan_joints(joints + [far]*(far is not None)))
     if isinstance(moves, str):
         yield f"{moves}: {joints}, {far}"
