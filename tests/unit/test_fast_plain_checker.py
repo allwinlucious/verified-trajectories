@@ -3,8 +3,10 @@ import sys
 import unittest
 from fractions import Fraction as F
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
+import check_fast_plain
 from check_fast_plain import Ramps, clauses, read_cases, request, soonest
 
 
@@ -15,6 +17,11 @@ class FastPlainChecker(unittest.TestCase):
         self.assertEqual(clauses(self.rest, Ramps(2.0, 1.0, 1.0, 0.0, 1.0)), set())
         self.assertEqual(clauses(request(0.0, 0.0, 8.0, 0.0, 2.0, 1.0), Ramps(6.0, 2.0, 2.0, 2.0, 2.0)), set())
         self.assertEqual(clauses(request(1.0, 0.0, 0.0, 0.0, 2.0, 1.0), Ramps(2.0, -1.0, 1.0, 0.0, 1.0)), set())
+
+    def test_no_requests_is_no_pass(self):
+        for count in ("0", "-1"):
+            with patch.object(sys, "argv", ["", "no library", count]), patch("ctypes.CDLL"), self.assertRaisesRegex(SystemExit, "REQUESTS"):
+                check_fast_plain.main()
 
     def test_silly_answers(self):
         self.assertEqual(clauses(self.rest, Ramps(0.0, 0.0, 0.0, 0.0, 0.0)), {"lands"})

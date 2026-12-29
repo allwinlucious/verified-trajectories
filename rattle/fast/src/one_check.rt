@@ -219,6 +219,7 @@ pub fn accept(start: &State, target: &State, limits: &Limits, once: bool) -> Res
 const NARROW: f64 = 5.684341886080802e-14; // 2^-44
 const NEXT: f64 = 1.8189894035458565e-12; // 2^-39
 const GAP: f64 = 3.2e-14; // `Marks` alone takes 1.6e-14
+const STEPS: u32 = 60;
 
 /// The target less the way of a level, both doubled, and whether its sign is certain. `at_gap`: the level is an end of
 /// the gap, where the first peak is b.
@@ -482,6 +483,53 @@ fn crest<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool
     (if q > end { q } else { -1.0 }, sure & (((q - end).abs() - hair) * root > 1e-13 * s.mass * q))
 }
 
+/// The same in twice the digits, where rounding may decide in doubles. From 0 to f the waiting speed is a convex function of q that curves
+/// at least as much as q^2 / 2: Newton's rule comes down from f to its last root, and between a q where it is next to 0 and that root the way
+/// changes by less than `far` counts.
+#[inline(never)]
+fn crest_closely<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
+    where l >= 1, logic l
+    requires { specs.Seen s.now v.now × specs.Upto 240 end × specs.Upto 240 f }
+    ensures sized { specs.Upto 240 result.0 }
+    ensures turns {
+        (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q v.now)
+        → (y1 : _) (lens : _) → specs.Ends v.now end hair y1 lens → specs.Lasts-at v.now f → result.1 ≡ true
+        → specs.IsFinite result.0 × specs.Turns q (specs.Side-of q v.now) y1 lens (specs.val result.0)
+    }
+{
+    if !sound(f) {
+        return (-1.0, false);
+    }
+    let x = exact(s, v);
+    let mut q = f;
+    for i in 0..STEPS {
+        let square = add(x.e, sqr(q));
+        let p = if square.high > v.cap * v.cap { Pair { high: v.cap, low: 0.0 } } else { sqrt(square) };
+        let at = subtract(add(x.r, sqr(q)), scale(times(p, q), 0.5));
+        let off = 1e-28 * (s.mass + q * q);
+        let slope = 2.0 * q - 0.5 * if square.high > v.cap * v.cap { v.cap } else { p.high + q * (q / p.high) };
+        // Below q the waiting speed is no less than this line.
+        let flat = 1e-15 * (q + v.cap);
+        if (i == 0) & ((at.high < -off) | (slope < -flat)) {
+            return (-1.0, true);
+        }
+        let next = q - (at.high - off) / slope;
+        if (at.high > off) & if slope > flat { next + flat < end - hair } else { at.high > off + flat * q } {
+            return (-1.0, true);
+        }
+        if (at.high.abs() > off) & (slope > flat) & (next > 0.0) & (next < q) {
+            q = next;
+            continue;
+        }
+        let miss = at.high.abs() + off;
+        let sure = (slope >= -flat) & (32.0 * miss * miss.sqrt() <= 2e-22 * (s.size + s.mass * (v.cap + v.e / v.cap)));
+        // Not the first level itself.
+        let q = min(q, f * 0.9999999999999998);
+        return (q, sure & (q - end > hair) & (q > 0.0));
+    }
+    (-1.0, false)
+}
+
 /// The same, or -1 where the way of every level up to 0 is surely shorter than the target's.
 #[inline(always)]
 fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
@@ -495,10 +543,13 @@ fn turn<level l>(s: &Sums, v: &View, end: f64, hair: f64, f: f64) -> (f64, bool)
     }
 {
     let (q, sure) = crest(s, v, end, hair, f);
+    if sure {
+        return (q, true);
+    }
     // A turn that is not certain, but at a level next to 0.
     let small = v.r.abs() + v.e + 1e-14 * s.mass;
     // No waiting level gets further than the first term, and the second is for what x2 may be off by.
-    if !sure && v.x2 > 5.0 * small * (small.sqrt() + small / v.cap) + 1e-14 * s.size { (-1.0, true) } else { (q, sure) }
+    if v.x2 > 5.0 * small * (small.sqrt() + small / v.cap) + 1e-14 * s.size { (-1.0, true) } else { crest_closely(s, v, end, hair, f) }
 }
 
 /// Whether x is not next to 0: a turn is off by a share of 1e-9 at most, and the way there by less than this.
