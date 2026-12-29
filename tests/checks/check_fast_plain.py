@@ -184,6 +184,8 @@ def read_cases():
 def main():
     library = ctypes.CDLL(str(Path(sys.argv[1]).resolve()))
     count, seed = [int(x) for x in sys.argv[2:4]] + [20000, 1][len(sys.argv) - 2:]
+    if count < 1:
+        sys.exit("REQUESTS has to be at least 1")
     rng = random.Random(seed)
     failed = False
 
