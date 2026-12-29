@@ -1,22 +1,33 @@
 #![dialect(Rattle)]
 
-// Joints that each begin at their own time and arrive at one: `group_motion::group::together` over `durations::late`. A joint without a
+// Joints that each begin at their own time and arrive at one: by the planner of `group_motion::quick` where it takes them, and otherwise
+// `group_motion::group::together` over `durations::late`. A joint without a
 // speed or acceleration limit has a number for it, and one with a zero limit goes on as it is.
 
 use durations::step::{Joint as Asked, Motion as Found};
 use group_motion::ask::write;
 use group_motion::group::{Pace, chosen, proper, questions};
 use group_motion::line::{Error, Fault};
+use group_motion::quick;
 use group_motion::steady::{Date, dates, inert};
 use group_motion::wide::{floor, narrow, wide};
 use durations::{late::{Late, arrive}, plan::Error as Unmet};
-use motion::input::Input;
+use motion::input::{Error as Refused, Input};
 use outside::parts::Lead;
+use pairs::exact::{Pair, two_sum};
 use shared_motion::sample::Shared;
 
 ghost { from Rattle.group_motion.specs use Asks, All-dated as All_dated, Proper };
 ghost { from Rattle.group_motion.types use At, Any };
 ghost { from Rattle.outside_joints.specs.Meet use Askeds, Barred, Unbarred, First-delayed as First_delayed, Forced, Kept, Met, None-delayed as None_delayed, Spare, Writes, counting, grid-of as grid_of, lated, least-of as least_of };
+
+pub const NONE: Pair = Pair { high: 0.0, low: 0.0 };
+
+/// When the main part begins, as the exact sum of the two times.
+#[total]
+pub fn begin(lead: &Lead) -> Pair {
+    two_sum(f64::from_bits(lead.d1), f64::from_bits(lead.d2))
+}
 
 // 7000 s.
 const LAST: u64 = 4664418596095524864;
@@ -219,6 +230,25 @@ pub fn meet<level l>(inputs: &[Input], leads: &[Lead], pace: Pace) -> Result<(u6
     requires { length leads.now ≡ length inputs.now }
     ensures { Met inputs.now leads.now pace result }
 {
+    if quick::quick(inputs) {
+        let mut begins = [NONE; quick::MOST];
+        let mut i = 0;
+        while i < inputs.len() {
+            begins[i] = begin(&leads[i]);
+            i += 1;
+        }
+        return match quick::plan_late(inputs, &begins, pace) {
+            Ok(plan) => Ok((plan.cycles, plan.motions)),
+            Err(f) => {
+                let error = match f.error {
+                    Refused::InvalidInput => Error::InvalidInput,
+                    Refused::LimitRange => Error::LimitRange,
+                    _ => Error::TrajectoryDuration,
+                };
+                Err(Fault { error, joint: f.joint })
+            },
+        };
+    }
     let asked = match questions(inputs) {
         Ok(asked) => asked,
         Err(i) => return Err(Fault { error: Error::InvalidInput, joint: Some(i) }),

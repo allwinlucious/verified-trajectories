@@ -3,18 +3,20 @@
 //! Joints that arrive together of which some may have a jerk limit and some none, also more of them than the other files take.
 
 use pairs::exact::Pair;
+use pairs::pair::exactly;
 
-use crate::group::{EMPTY, known};
-use crate::group_check::{Move, NO_ROW};
-use crate::group_near;
+use crate::group::{EMPTY, Known, arrives_in, asked, certify, join, known, known_of, roughly};
+use crate::group_check::{Move, NO_ROW, fair};
+use crate::group_near::{self, shut_from};
+use crate::level::Sums;
 use crate::plain::{self, Joint, MOST};
 use crate::plain_answer::guess;
-use crate::plain_check;
-use crate::plain_group_near;
-use crate::plain_joint::Turn;
+use crate::plain_check::{self, Plain};
+use crate::plain_group_near::{self, reach};
+use crate::plain_joint::{self, Turn, speed};
 use crate::raise::{raised, saves};
 use crate::raise_all::under_way;
-use crate::pace::Pace;
+use crate::pace::{Pace, ends, lasts};
 use crate::search::{Checks, Comes, arrivals, sooner};
 use crate::waiting::{at_once, timed};
 use crate::why;
@@ -31,6 +33,7 @@ pub fn nobody() -> Near {
     Near::With(group_near::Near::new(&EMPTY.s))
 }
 
+const NOWHERE: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
 pub const NOTHING: Either = Either::Plain(Turn { time: 0.0, w: 0.0 });
 
 /// One joint while it is planned.
@@ -115,25 +118,175 @@ impl<level l> Checks<l> for Near where l >= 1 {
     }
 }
 
-/// As `plan_waiting` of `group_all` and `plain_group`, for at most 16 joints of both kinds; without waits as `plan_paced`.
+/// What a joint is asked for, by its kind.
+#[derive(Copy, Clone, Drop)]
+enum Asks {
+    Jerk(Sums),
+    Plain(Plain),
+}
+
+/// The joint's request, and about how long it takes.
+#[inline(always)]
+fn asks<level l>(q: &Joint) -> Option<(Asks, f64)>
+    where l >= 1, logic l
+{
+    if q.limits.j_max < f64::INFINITY {
+        let s = asked(q).ok()?;
+        return Some((Asks::Jerk(s), roughly(&s)));
+    }
+    if (q.mode != 0) | (q.control != 0) {
+        return None;
+    }
+    let p = plain_check::accept(&q.current, &q.target, &q.limits).ok()?;
+    Some((Asks::Plain(p), guess(&p)))
+}
+
+/// A motion of the joint for the time `own`, where the first tries do.
+#[inline(always)]
+fn comes_in<level l>(x: &Asks, own: f64, out: &mut Either) -> bool
+    where l >= 1, logic l
+{
+    match x {
+        Asks::Jerk(s) => {
+            let mut q = NOWHERE;
+            if !fair(own) || !arrives_in(s, own, &mut q) {
+                return false;
+            }
+            *out = Either::Jerk(q);
+        }
+        Asks::Plain(p) => match speed(p, own) {
+            Some(w) => *out = Either::Plain(Turn { time: own, w }),
+            None => return false,
+        },
+    }
+    true
+}
+
+/// The first time at which the joint `x`, which waits for `wait`, arrives by itself, and its motion: only if no motion next to its target
+/// is shorter. With whether the target is next to a jump.
+#[inline(always)]
+fn sets<level l>(x: &Asks, wait: Pair, out: &mut Either) -> Option<(f64, Known, bool)>
+    where l >= 1, logic l
+{
+    match x {
+        Asks::Jerk(s) => {
+            let (mut k, _) = known_of(*s);
+            let time = ends(certify(&mut k).ok()?, wait);
+            let own = lasts(time, wait)?;
+            let mut q = NOWHERE;
+            if !fair(own) || !matches!(join(&mut k, own, true, &mut q), Ok(None)) {
+                return None;
+            }
+            *out = Either::Jerk(q);
+            Some((time, k, k.at.near))
+        }
+        Asks::Plain(p) => {
+            let (least, near) = plain_joint::certify(p)?;
+            let time = ends(least, wait);
+            let own = lasts(time, wait)?;
+            *out = Either::Plain(Turn { time: own, w: speed(p, own)? });
+            Some((time, EMPTY, near))
+        }
+    }
+}
+
+/// `led` of `group_all` for joints of both kinds that may wait: the least time of one joint after its wait, where the others arrive in it too
+/// and the joint surely has no motion that lets it arrive before. With its cycles, which are 0, and whether its target is next to a jump.
+fn led<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either]) -> Option<(f64, f64, bool)>
+    where l >= 1, logic l
+    requires { (length waits.now ≡ length joints.now) × (length out.old ≡ length joints.now) × (0 < length joints.now) × (length joints.now ≤ 16) }
+    ensures group { (r : _) → result ≡ Some r → specs.Mixed-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
+    ensures same { length out.new ≡ length out.old }
+{
+    let n = joints.len();
+    let mut all = [Asks::Jerk(EMPTY.s); MOST];
+    let mut most = -1.0;
+    let mut top = 0;
+    let mut i = 0;
+    while i < n {
+        let (x, about) = asks(&joints[i])?;
+        all[i] = x;
+        let about = about + waits[i].high;
+        if about > most {
+            most = about;
+            top = i;
+        }
+        i += 1;
+    }
+    let mut least = 0.0;
+    let mut round = 0;
+    while round < 3 {
+        let (time, k, near) = sets(&all[top], waits[top], &mut out[top])?;
+        if !(time > least) | !(time <= 7000.0) {
+            return None;
+        }
+        let mut late = n;
+        let mut i = 0;
+        while i < n {
+            if i != top {
+                match lasts(time, waits[i]) {
+                    Some(own) if comes_in(&all[i], own, &mut out[i]) => (),
+                    _ => {
+                        late = i;
+                        break;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if late == n {
+            if !(pace.least <= time) {
+                return None;
+            }
+            let last = reach(time);
+            if last <= 0.0 {
+                return Some((time, 0.0, near));
+            }
+            let last = lasts(last, waits[top])?;
+            let shut = match &all[top] {
+                Asks::Jerk(_) => shut_from(&k, last),
+                Asks::Plain(p) => plain_group_near::shut(p, exactly(0.0), exactly(last)),
+            };
+            return if shut { Some((time, 0.0, near)) } else { None };
+        }
+        least = time;
+        top = late;
+        round += 1;
+    }
+    None
+}
+
+/// As `plan_waiting` of `group_all` and `plain_group`, for at most 16 joints of both kinds; without waits as `plan_paced`. `time`: when they
+/// arrive.
 #[inline(never)]
-pub fn plan<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut f64, tries: &mut u32) -> u32
+pub fn plan<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out: &mut [Either], cycles: &mut f64, time: &mut f64, tries: &mut u32) -> u32
     where l >= 1, logic l
     ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
     ensures declines { result ≢ 0 → specs.Declines result }
 {
     let n = joints.len();
-    if n > MOST {
+    if (n == 0) | (n > MOST) | (out.len() != n) | !timed(waits, n) | !pace.fair() {
         return why::INPUT;
     }
+    if pace.cycle == 0.0 {
+        if let Some((first, none, near)) = led(joints, waits, pace, out) {
+            if !near || !at_once(waits) || !under_way(joints) {
+                *cycles = none;
+                *time = first;
+                *tries = 0;
+                return why::DONE;
+            }
+        }
+    }
     let (mut all, mut other) = ([nobody(); MOST], [NOTHING; MOST]);
-    plan_many(joints, waits, pace, &mut all[..n], &mut other[..n], out, cycles, tries)
+    plan_many(joints, waits, pace, &mut all[..n], &mut other[..n], out, cycles, time, tries)
 }
 
 /// The same for any number of joints, with one place for each in `all` and in `other`.
 #[inline(never)]
 pub fn plan_many<level l>(
-    joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], other: &mut [Either], out: &mut [Either], cycles: &mut f64, tries: &mut u32,
+    joints: &[Joint], waits: &[Pair], pace: &Pace, all: &mut [Near], other: &mut [Either], out: &mut [Either], cycles: &mut f64, time: &mut f64,
+    tries: &mut u32,
 ) -> u32
     where l >= 1, logic l
     ensures answers { result ≡ 0 → specs.Mixed-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
@@ -148,6 +301,7 @@ pub fn plan_many<level l>(
         Err(code) => return if (code == why::DONE) | (code == 2) | (code == 6) { why::REFUSED } else { code },
     };
     *cycles = k;
+    *time = slow;
     let until = sooner(slow);
     // A group that waits for a way back gets no raised limits.
     if !at_once(waits) || (pace.from(0.0).0 > until) || !under_way(joints) {
@@ -158,6 +312,7 @@ pub fn plan_many<level l>(
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;
+            *time = quick;
             out.copy_from_slice(other);
         }
     }

@@ -1,15 +1,17 @@
 #![dialect(Rust)]
 
-// A group of one kind by the planner in floating point (`rattle/fast`), which checks each of its answers once: position control, all
-// joints with a jerk limit or all without, at most 16 of them, at any pace. A missing limit is replaced by a finite one that no
-// motion of the common time can reach.
+// A group by the planner in floating point (`rattle/fast`), which checks each of its answers once: position control, at most 16 joints,
+// each with a jerk limit or without, at any pace, and each from a time of its own on. A missing limit is replaced by a finite one that
+// no motion of the common time can reach.
 
 use fast::group_all;
 use fast::group_check::{Move, NO_ROW};
 use fast::level::Row as Lengths;
 use fast::one_check::{Limits, State};
-use fast::pace::Pace as Beat;
-use fast::plain::{Joint as Asked, MOST};
+use fast::mixed::{self, Either, NOTHING};
+use fast::pace::{Pace as Beat, lasts};
+pub use fast::plain::MOST;
+use fast::plain::Joint as Asked;
 use fast::plain_group;
 use fast::plain_joint::Turn;
 use fast::raise_all::widen;
@@ -21,7 +23,7 @@ use motion::checked::{about, brief, faint, fits, given, grazes, most, over, plac
 use motion::input::{Error, Input, Limits as Given};
 use motion::sides::sided;
 use moving_axes_general::solve as jerky;
-use pairs::exact::Pair;
+use pairs::exact::{Pair, two_sum};
 use shared_motion::build::{blend, position_plain};
 use shared_motion::sample::{Shared, formed};
 
@@ -31,6 +33,13 @@ use crate::steady::inert;
 
 const INFINITY: u64 = 9218868437227405312;
 
+// Whether the joint has no jerk limit.
+#[total]
+#[inline(always)]
+fn bare(input: &Input) -> bool {
+    input.limits.j_max.to_bits() == INFINITY
+}
+
 /// Whether the planner in floating point takes the group.
 #[total]
 pub fn quick(inputs: &[Input]) -> bool
@@ -39,12 +48,10 @@ pub fn quick(inputs: &[Input]) -> bool
     if inputs.len() == 0 || inputs.len() > MOST {
         return false;
     }
-    let free = inputs[0].limits.j_max.to_bits() == INFINITY;
     let mut i = 0;
     while i < inputs.len() {
         let q = &inputs[i];
-        if !placed(q) || sided(q) || inert(q) || (q.limits.j_max.to_bits() == INFINITY) != free
-            || (free && q.limits.a_max.to_bits() == INFINITY) {
+        if !placed(q) || sided(q) || inert(q) || (bare(q) && q.limits.a_max.to_bits() == INFINITY) {
             return false;
         }
         i += 1;
@@ -54,7 +61,8 @@ pub fn quick(inputs: &[Input]) -> bool
 
 // The joint in units of `unit` of the time (`motion::checked::shrunk`), under these limits.
 #[total]
-fn asked(input: &Input, l: &Given, free: bool, unit: f64) -> Asked {
+fn asked(input: &Input, l: &Given, unit: f64) -> Asked {
+    let free = bare(input);
     let n = if free { 1 } else { 2 };
     let (from, to) = moved(input.current.p, input.target.p, unit, n + 1);
     let speed = |v: f64| sized(over(v, unit, n));
@@ -69,12 +77,12 @@ fn asked(input: &Input, l: &Given, free: bool, unit: f64) -> Asked {
 
 // The unit for a group: 1 s, but where the motions of all its joints, and the times that the pace names, are too small for the planner in it.
 #[total]
-fn unit_of(inputs: &[Input], free: bool, named: f64) -> f64 {
+fn unit_of(inputs: &[Input], named: f64) -> f64 {
     let mut most = named;
     let mut i = 0;
     while i < inputs.len() {
         let (s, e) = (&inputs[i].current, &inputs[i].target);
-        let rates = if free { (0.0, 0.0) } else { (s.a, e.a) };
+        let rates = if bare(&inputs[i]) { (0.0, 0.0) } else { (s.a, e.a) };
         match brief(e.p - s.p, (s.v, e.v), rates, &inputs[i].limits) {
             None => return 1.0,
             Some(t) => {
@@ -111,6 +119,9 @@ fn unused(b: f64, f: f64, down: bool) -> Row {
 // takes up to 4 of its lengths, and a hold gives the rest.
 #[total]
 fn left_out(input: &Input, unit: f64) -> f64 {
+    if bare(input) {
+        return 0.0;
+    }
     let (b, f) = (input.current.a, input.target.a);
     let (b, f) = (if faint(b / unit) { b.abs() } else { 0.0 }, if faint(f / unit) { f.abs() } else { 0.0 });
     4.0 * (b + f) / input.limits.j_max
@@ -203,11 +214,13 @@ struct When {
     beat: Beat,
     waits: [Pair; MOST],
     late: bool,
+    // Whether all of it is for the planner of both kinds, and each motion lasts from the time on at which its joint begins.
+    both: bool,
 }
 
 // Joints of which one is not at its target arrive after one cycle at least, also where the planner leaves their motions out.
 #[total]
-fn when(inputs: &[Input], pace: Pace, free: bool, unit: f64) -> When {
+fn when(inputs: &[Input], begins: &[Pair], pace: Pace, free: bool, both: bool, unit: f64) -> When {
     let mut waits = [NONE; MOST];
     let mut late = false;
     let beat = match pace {
@@ -227,10 +240,10 @@ fn when(inputs: &[Input], pace: Pace, free: bool, unit: f64) -> When {
             let mut i = 0;
             while i < inputs.len() && i < MOST {
                 let (s, e) = (&inputs[i].current, &inputs[i].target);
-                if !(s.p == e.p && s.v == e.v && (free || s.a == e.a)) {
+                if !(s.p == e.p && s.v == e.v && (bare(&inputs[i]) || s.a == e.a)) {
                     least = most(least, c);
                 }
-                let own = if free { 0.0 } else { left_out(&inputs[i], unit) };
+                let own = left_out(&inputs[i], unit);
                 late = late || own > 0.0;
                 waits[i] = Pair { high: own / unit, low: 0.0 };
                 i += 1;
@@ -238,7 +251,32 @@ fn when(inputs: &[Input], pace: Pace, free: bool, unit: f64) -> When {
             Beat { least: least / unit, cycle: c / unit }
         }
     };
-    When { beat, waits, late }
+    if both {
+        let mut i = 0;
+        while i < inputs.len() && i < MOST && i < begins.len() {
+            let own = left_out(&inputs[i], unit) / unit;
+            let start = Pair { high: begins[i].high / unit, low: begins[i].low / unit };
+            waits[i] = if own > 0.0 { two_sum(start.high, start.low + own) } else { start };
+            i += 1;
+        }
+    }
+    When { beat, waits, late, both }
+}
+
+// The answer of the planner of both kinds.
+fn planned(joints: &[Asked], when: &When, out: &mut Found, time: &mut f64, tries: &mut u32) -> u32 {
+    let n = joints.len();
+    let mut each = [NOTHING; MOST];
+    let code = mixed::plan(joints, &when.waits[..n], &when.beat, &mut each[..n], &mut out.cycles, time, tries);
+    let mut i = 0;
+    while i < n {
+        match &each[i] {
+            Either::Jerk(m) => out.moves[i] = *m,
+            Either::Plain(m) => out.turns[i] = *m,
+        }
+        i += 1;
+    }
+    code
 }
 
 // Plans the joints, once more under limits that hold their starts where one is past a limit by no more than is accepted, and leaves in
@@ -247,7 +285,10 @@ fn solved(inputs: &[Input], joints: &mut [Asked; MOST], n: usize, free: bool, wh
     let mut again = false;
     loop {
         let mut tries = 0;
-        let code = if free {
+        let mut time = 0.0;
+        let code = if when.both {
+            planned(&joints[..n], when, out, &mut time, &mut tries)
+        } else if free {
             plain_group::plan_paced(&joints[..n], &when.beat, &mut out.turns[..n], &mut out.cycles, &mut tries)
         } else if when.late {
             group_all::plan_waiting(&joints[..n], &when.waits[..n], &when.beat, &mut out.moves[..n], &mut out.cycles)
@@ -259,7 +300,7 @@ fn solved(inputs: &[Input], joints: &mut [Asked; MOST], n: usize, free: bool, wh
                 let own = *joints;
                 widen(&own[..n], joints);
             }
-            return Ok(if when.late { when.beat.from(out.moves[0].time).0 } else if free { out.turns[0].time } else { out.moves[0].time });
+            return Ok(if when.both { time } else if when.late { when.beat.from(out.moves[0].time).0 } else if free { out.turns[0].time } else { out.moves[0].time });
         }
         if code != why::START || again || questions(inputs).is_err() {
             return Err(code);
@@ -291,18 +332,20 @@ fn nothing() -> Found {
 }
 
 #[total]
-fn written(inputs: &[Input], joints: &[Asked; MOST], free: bool, cycles: bool, time: f64, unit: f64, found: &Found) -> Plan
+fn written(inputs: &[Input], begins: &[Pair], joints: &[Asked; MOST], free: bool, both: bool, cycles: bool, time: f64, unit: f64, found: &Found) -> Option<Plan>
     requires { length inputs.now ≤ 16 }
-    ensures { length result.motions ≡ length inputs.now }
+    ensures { (p : _) → result ≡ Some p → length p.motions ≡ length inputs.now }
 {
-    let time = lasting(inputs, free, cycles, time, unit);
+    let time = if both { time * unit } else { lasting(inputs, free, cycles, time, unit) };
     let mut motions = Vec::with_capacity(inputs.len());
     let mut i = 0;
     while i < inputs.len() {
-        motions.push(if free { turned(&inputs[i], &joints[i], &found.turns[i], time, unit) } else { smooth(&inputs[i], &joints[i], &found.moves[i], time, unit) });
+        // What the time leaves to a joint that begins later.
+        let own = if both { lasts(time, begins[i])? } else { time };
+        motions.push(if bare(&inputs[i]) { turned(&inputs[i], &joints[i], &found.turns[i], own, unit) } else { smooth(&inputs[i], &joints[i], &found.moves[i], own, unit) });
         i += 1;
     }
-    Plan { cycles: if cycles { found.cycles as u64 } else { 0 }, duration: time.to_bits(), motions }
+    Some(Plan { cycles: if cycles { found.cycles as u64 } else { 0 }, duration: time.to_bits(), motions })
 }
 
 /// The answer for a group that `quick` takes at this pace.
@@ -312,8 +355,32 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
     requires { (0 < length inputs.now) × (length inputs.now ≤ 16) }
     ensures { specs.Together inputs.now pace result }
 {
+    let free = bare(&inputs[0]);
+    let mut both = false;
+    for input in inputs {
+        both = both || bare(input) != free;
+    }
+    plan_from(inputs, &[NONE; MOST], both, pace)
+}
+
+/// The same for joints that each begin at their own time: all arrive at one time, `duration`, and the motion of each lasts for the largest
+/// number that is not above what that leaves it.
+#[total]
+pub fn plan_late<level l>(inputs: &[Input], begins: &[Pair; MOST], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    requires { (0 < length inputs.now) × (length inputs.now ≤ 16) }
+{
+    plan_from(inputs, begins, true, pace)
+}
+
+// `both`: whether the planner of both kinds is asked, which has to be where one joint begins later or the kinds differ.
+#[total]
+fn plan_from<level l>(inputs: &[Input], begins: &[Pair; MOST], both: bool, pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    requires { (0 < length inputs.now) × (length inputs.now ≤ 16) }
+{
     let n = inputs.len();
-    let free = inputs[0].limits.j_max.to_bits() == INFINITY;
+    let free = bare(&inputs[0]);
     if !proper(pace) {
         return Err(match questions(inputs) {
             Err(i) => Fault { error: Error::InvalidInput, joint: Some(i) },
@@ -325,20 +392,28 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
         Pace::AtLeast(m) => (m, false),
         Pace::Cycles((c, _)) => (c, true),
     };
-    let unit = unit_of(inputs, free, named);
-    let when = when(inputs, pace, free, unit);
+    let mut start = 0.0;
+    if both {
+        let mut i = 0;
+        while i < n {
+            start = most(start, begins[i].high);
+            i += 1;
+        }
+    }
+    let unit = unit_of(inputs, most(named, start));
+    let when = when(inputs, begins, pace, free, both, unit);
     let first = shrunk(&inputs[0].limits, unit);
-    let mut plain = [asked(&inputs[0], &first, free, unit); MOST];
+    let mut plain = [asked(&inputs[0], &first, unit); MOST];
     let mut t = most(when.beat.least, when.beat.cycle);
     let mut open = false;
     let mut high = false;
     let mut i = 0;
     while i < n {
         let l = shrunk(&inputs[i].limits, unit);
-        let q = asked(&inputs[i], &l, free, unit);
+        let q = asked(&inputs[i], &l, unit);
         plain[i] = q;
         open = open || l.v_max.to_bits() == INFINITY || l.a_max.to_bits() == INFINITY;
-        high = high || !fits(inputs[i].limits.v_max) || !fits(inputs[i].limits.a_max) || topmost(inputs[i].limits.v_max) || topmost(inputs[i].limits.a_max) || (!free && grazes(&inputs[i]));
+        high = high || !fits(inputs[i].limits.v_max) || !fits(inputs[i].limits.a_max) || topmost(inputs[i].limits.v_max) || topmost(inputs[i].limits.a_max) || (!bare(&inputs[i]) && grazes(&inputs[i]));
         i += 1;
     }
     if high {
@@ -348,9 +423,13 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
     }
     let mut found = nothing();
     if !open {
-        return match solved(inputs, &mut plain, n, free, &when, &mut found) {
-            Ok(time) => Ok(written(inputs, &plain, free, cycles, time, unit, &found)),
-            Err(_) => Err(match questions(inputs) {
+        let done = match solved(inputs, &mut plain, n, free, &when, &mut found) {
+            Ok(time) => written(inputs, begins, &plain, free, both, cycles, time, unit, &found),
+            Err(_) => None,
+        };
+        return match done {
+            Some(plan) => Ok(plan),
+            None => Err(match questions(inputs) {
                 Err(i) => Fault { error: Error::InvalidInput, joint: Some(i) },
                 Ok(_) => Fault { error: Error::TrajectoryDuration, joint: None },
             }),
@@ -360,7 +439,7 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
     let mut i = 0;
     while i < n {
         limits[i] = shrunk(&inputs[i].limits, unit);
-        t = most(t, about(&plain[i].current, &plain[i].target, &limits[i]));
+        t = most(t, about(&plain[i].current, &plain[i].target, &limits[i]) + when.waits[i].high);
         i += 1;
     }
     let mut left: u32 = 3;
@@ -383,20 +462,24 @@ pub fn plan<level l>(inputs: &[Input], pace: Pace) -> Result<Plan, Fault>
         t = match solved(inputs, &mut joints, n, free, &when, &mut found) {
             Ok(time) => {
                 let mut rest = own;
+                let mut then = when;
                 let (mut held, mut near) = (0, true);
                 let mut i = 0;
                 while i < n {
                     let (a, b) = serves(&own[i].current, &own[i].target, &limits[i], &own[i].limits, time);
                     if a {
                         rest[held] = own[i];
+                        then.waits[held] = when.waits[i];
                         held += 1;
                     }
                     near = near && b;
                     i += 1;
                 }
-                if held == n || (top && held > 0 && alone(inputs, &mut rest, held, free, &when, time)) {
+                if held == n || (top && held > 0 && alone(inputs, &mut rest, held, free, &then, time)) {
                     if near {
-                        return Ok(written(inputs, &joints, free, cycles, time, unit, &found));
+                        if let Some(plan) = written(inputs, begins, &joints, free, both, cycles, time, unit, &found) {
+                            return Ok(plan);
+                        }
                     }
                 }
                 time
