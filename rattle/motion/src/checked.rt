@@ -20,7 +20,7 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
+ghost { from Rattle.motion.specs.Seen use Allowed, Dropped, Said-peak as Said_peak, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use inf, lt as less };
 ghost { from std.Bool use cond };
@@ -72,7 +72,9 @@ fn placed(from: f64, to: f64) -> (f64, f64)
 
 // Whether something is smaller than what the planner reads, and not 0.
 #[total]
-pub fn faint(x: f64) -> bool {
+pub fn faint(x: f64) -> bool
+    ensures { result ≡ true → IsFinite x × Dropped (val x) }
+{
     x != 0.0 && x.abs() < TINY
 }
 
@@ -202,7 +204,7 @@ fn raises(x: f64, y: f64) -> bool {
 // that a motion far below them is planned under limits of its own size.
 #[total]
 fn instead(x: f64, need: f64) -> f64
-    ensures { Allowed x → IsFinite result → Under x result }
+    ensures { Allowed x → Clause.Limit result × Under x result }
 {
     let own = need * ROOM;
     least(x, least(if own < 0.000001 { 0.000001 } else { own }, TOP))
@@ -311,7 +313,18 @@ fn refusal<level l>(input: &Input, free: bool) -> Error
     }
 }
 
-// In units of `unit`. An acceleration that the planner took for 0 can be past a peak of the answer: then it is that peak.
+// A peak x of the answer in units of `unit`, next to the acceleration `beside` of an end. If the planner took that for 0, it can be past the peak: then
+// it is the peak.
+#[total]
+fn peak(x: f64, unit: f64, beside: f64) -> f64
+    ensures {
+        (k : ℕ) → Halved unit k → IsFinite x → size (val x) ≼ (2 ^ 60) // 1
+            → Said_peak (val unit) (whole (2 ^ k)) x (val beside) (to_bits result)
+    }
+{
+    if faint(beside / unit) { most(x * unit, beside) } else { x * unit }
+}
+
 #[total]
 fn smooth<level l>(input: &Input, q: &one::Plan, unit: f64) -> Trajectory
     where l >= 1, logic l
@@ -323,13 +336,11 @@ fn smooth<level l>(input: &Input, q: &one::Plan, unit: f64) -> Trajectory
     let (p, z, h, k) = if q.back { (q.row.z, q.row.p, q.row.k, q.row.h) } else { (q.row.p, q.row.z, q.row.h, q.row.k) };
     let (a0, af) = (input.current.a, input.target.a);
     let (b, f) = if q.down { (-a0, -af) } else { (a0, af) };
-    let p = if faint(b / unit) { most(p * unit, b) } else { p * unit };
-    let z = if faint(f / unit) { most(z * unit, -f) } else { z * unit };
     Trajectory {
         row: 3, flip: if q.down { 1 } else { 0 },
         p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: a0.to_bits(),
         pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: af.to_bits(), j: q.jerk.to_bits(), lim: 0,
-        w0: p.to_bits(), w1: z.to_bits(), w2: (h * unit).to_bits(), w3: (k * unit).to_bits(), w4: (q.row.c * unit).to_bits(),
+        w0: peak(p, unit, b).to_bits(), w1: peak(z, unit, -f).to_bits(), w2: (h * unit).to_bits(), w3: (k * unit).to_bits(), w4: (q.row.c * unit).to_bits(),
     }
 }
 
