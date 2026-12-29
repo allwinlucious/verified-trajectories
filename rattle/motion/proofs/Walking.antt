@@ -6,18 +6,22 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌<◌ as ◌<ℕ◌, ◌≤�
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleGenerated.Prelude use Ok
 from Rattle.motion.crate.needs use
-    curve-state-exactly_steps-requires-goal, curve-state-returns-goal, curve-state-returns-then-is_some-goal,
-    curve-state-steps-found-requires-goal, curve-steps-add-rest-requires-goal, curve-steps-advance-requires-goal,
+    curve-moment-exactly_steps-requires-goal, curve-moment-steps-found-requires-goal, curve-steps-add-rest-requires-goal, curve-steps-advance-requires-goal,
     curve-steps-advance-x-requires-goal, curve-steps-after-requires-goal, curve-steps-allowance-unsure-requires-goal,
     curve-steps-loop-i-init-goal, curve-steps-loop-i-preserved-goal, curve-steps-reach-requires-goal, curve-steps-reached-requires-goal,
     curve-steps-returns-clause-rests-goal, curve-steps-returns-goal, curve-steps-returns-then-below-2-clause-rests-goal,
     curve-steps-returns-then-below-clause-rests-goal, curve-steps-returns-then-below-goal, curve-steps-times-all-requires-goal
 from Rattle.motion.crate.proofs.Curve use read, read_limit
+from Rattle.motion.crate.proofs.Quick use going as going_on, over, timed_within
+from Rattle.motion.crate.proofs.Rate use before, turning-in, turning-over
+from Rattle.motion.specs.Jerk use Turning
 from Rattle.motion.specs.Lemmas.Curving use Blurred, clear, early, late, positive_part, rest_error, rest_fits, rest_near, roomy
 from Rattle.motion.crate.proofs.Enclosed use at_start, held, part_phase, past_end, remaining, starts, whole_phase
 from Rattle.motion.specs.Lemmas.Settling use at_most, none_is, nonneg_abs
 from Rattle.motion.specs.Lemmas.Settling use bounded, float_within, nonneg_product, reached_in, wider, wider_float
 from Rattle.motion.specs.Lemmas.Rounding use scaled_toward
+from Rattle.motion.specs use Scale
+from Rattle.motion.specs.Quick use Slight
 from Rattle.motion.specs use
     Finite, Forward, Given, Proper, Sampled, State3, Toward, advance, exact as moved, length-of, phase, sign, six-jj, state-is, value,
     velocity_row, walked
@@ -25,7 +29,7 @@ from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
 from Rattle.motion.specs.Lemmas.Rounding use cancel
 from Rattle.motion.specs.Lemmas.Words use nonneg
 from Rattle.motion.specs.Quick use
-    Curve, Curved, Ended, Left, Paced, Phased, Placed, Roomy, Rounds, Settled, Slight, Smooth, Sped, bend, gone, pace, passed_by, span,
+    Curve, Curved, Ended, Left, Paced, Phased, Placed, Roomy, Rounds, Settled, Smooth, Timed, Sped, bend, gone, pace, passed_by, span,
     swing
 from Rattle.motion.types use curve-Walk, input-State, sample-Trajectory
 from Rattle.pairs.specs use Allowed, Close, Holding, Normal, Pair, SumNear, Upto, Within, part, power
@@ -75,13 +79,6 @@ passed_most tr up zero n is =
 passed_most tr up (suc d) n is =
     let one : 𝟘 ≤ (phase tr n).0 = up n omega in
     lin (passed_most tr up d (suc n) omega & one) (reify atom) unfold follows in tt
-
--- The time, as a float and as a word.
-timely : (t : Float) → T (F.fits binary64 t) → to_bits t ≤ℕ 4877398396442247168 → Upto 60 t × (val t ≡ value (to_bits t))
-timely t held low =
-    let small : to_bits t <ℕ 2 ^ 64 = omega only low in
-    let slight : Slight (to_bits t) = omega only low in
-    read t (to_bits t) (sym (of_bits-to_bits binary64 t held)) small slight
 
 nothing : Upto 60 (of_bits binary64 0)
 nothing = (tt, both _ _ (lin none_is (reify atom) unfold follows in tt) (lin none_is (reify atom) unfold follows in tt))
@@ -415,27 +412,34 @@ place_most tr t i x left sure moved' up J1 a J2 U1 (small, (X, W, Q, (_, _, ((_,
     let JJ = nonneg_product J J (lin J1 (reify atom) unfold follows in tt) (lin J1 (reify atom) unfold follows in tt) in
     bounded _ _ _ _ near (lin (most & nonneg_product _ _ E1 m0 & m0 & size' & JJ) (reify atom) unfold follows in tt)
 
+-- The lengths of the walk and of the jerk's proofs are the same.
+lengths : (tr : sample-Trajectory) (i : ℕ) → before tr i ≡ passed_by tr i
+lengths tr zero = refl
+lengths tr (suc i) = ap (λ x. x + (phase tr i).0) (lengths tr i)
+
+reached_by : (tr : sample-Trajectory) (i : ℕ) {u : ℚ} → passed_by tr i ≤ u → before tr i ≤ u
+reached_by tr i le = lin (le & lengths tr i) (reify atom) unfold follows in tt
+
 -- ---- The goals of steps
 
--- What the words of the motion and of the time say.
-mod _ (tr : sample-Trajectory) (t j a : Float) (held' : T (F.fits binary64 t)) (known : (to_bits t ≤ℕ 4877398396442247168) × Smooth tr)
+-- What the words of the motion say, and the time t of at most top.
+mod _ (tr : sample-Trajectory) (t : Pair) (top j a : Float) (timed : Timed 60 t top) (smooth : Smooth tr)
     (j_is : j ≡ from_bits tr.j) (a_is : a ≡ from_bits tr.a0) (a_low : tr.a0 <ℕ 2 ^ 64) where
   abbrev Said : Type 0
-  Said = Upto 60 t × (𝟘 ≤ val t) × (val t ≡ value (to_bits t)) × Upto 60 j × (val j ≡ value tr.j) × (part 60 ≤ value tr.j)
-      × Upto 60 a × (val a ≡ value tr.a0) × (𝟘 ≤ value tr.j * val t) × (value tr.j * val t ≤ value tr.j * power 60) × (value tr.j * val t ≤ power 120)
+  Said = Upto 60 top × (𝟘 ≤ number t) × (number t ≤ val top) × Upto 60 j × (val j ≡ value tr.j) × (part 60 ≤ value tr.j)
+      × Upto 60 a × (val a ≡ value tr.a0) × (𝟘 ≤ value tr.j * number t) × (value tr.j * number t ≤ value tr.j * power 60)
+      × (value tr.j * number t ≤ power 120) × (value tr.j * number t ≤ value tr.j * val top)
 
   said : Said
   said =
-      let smooth = known.1 in
-      let (tu, t_is) = timely t held' known.0 in
-      let unsigned : to_bits t <ℕ 2 ^ 63 = omega only (known.0) in
-      let t0 : 𝟘 ≤ val t = subst (λ z. 𝟘 ≤ z) (sym t_is) (nonneg (to_bits t) unsigned) in
+      let (_, t0, t1, tu) = timed in
       let ((ju, jv), J1) = read_limit j tr.j j_is smooth.1 smooth.2 in
       let (au, av) = read a tr.a0 a_is a_low smooth.5 in
       let J0 : 𝟘 ≤ value tr.j = lin J1 (reify atom) unfold follows in tt in
-      let (u0, u1, u2) = whole_size (value tr.j) (val t) J0 (lin (sizes (val j) & ju.1 & jv) (reify atom) unfold follows in tt) t0
-          (lin (sizes (val t) & tu.1) (reify atom) unfold follows in tt) in
-      (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2)
+      let (u0, u1, u2) = whole_size (value tr.j) (number t) J0 (lin (sizes (val j) & ju.1 & jv) (reify atom) unfold follows in tt) t0
+          (lin (t1 & sizes (val top) & tu.1) (reify atom) unfold follows in tt) in
+      let room : 𝟘 ≤ val top - number t = lin t1 (reify atom) unfold follows in tt in
+      (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, lin (J0 ✕ room) (reify atom) unfold follows in tt)
 
 carried : (tr : sample-Trajectory) (t : ℚ) (i i' : ℕ) (x x' : curve-Walk) (left left' : Pair) (sure sure' m m' : Bool)
     → i' ≡ N.◌+◌ i 1 → x' ≡ x → left' ≡ left → sure' ≡ sure → m' ≡ m → Going tr t (N.◌+◌ i 1) x left sure m → Going tr t i' x' left' sure' m'
@@ -462,9 +466,9 @@ resting tr t i x left z r sure moved' len b d e jerk empty up small U0 ((length,
       (lin before (reify atom) unfold follows in tt) (lin (passed_up tr up i omega) (reify atom) unfold follows in tt) (up i omega) off length turned flag near on
 
 -- A joint that has come to rest is past each of its phases.
-settled_fits : (tr : sample-Trajectory) (t : ℚ) (i : ℕ) (len : Pair) (b : Bool) (jerk : ℕ) {empty : Bool} → Forward tr → i <ℕ 7 → 𝟘 ≤ value tr.j * t
-    → Phased tr i len b jerk empty → empty ≡ false → Settled tr t → (phase tr i).0 + (part 80 * (value tr.j * t) + part 160) ≤ value tr.j * t - passed_by tr i
-settled_fits tr t i len b jerk up small U0 (_, _, _, _, holds) is (_, _, _, how) =
+settled_fits : (tr : sample-Trajectory) (t top : ℚ) (i : ℕ) (len : Pair) (b : Bool) (jerk : ℕ) {empty : Bool} → Forward tr → i <ℕ 7 → 𝟘 ≤ value tr.j * t
+    → Phased tr i len b jerk empty → empty ≡ false → Settled tr t top → (phase tr i).0 + (part 80 * (value tr.j * top) + part 160) ≤ value tr.j * t - passed_by tr i
+settled_fits tr t top i len b jerk up small U0 (_, _, _, _, holds) is (_, _, _, how) =
     let sum_is : length-of tr ≡ passed_by tr 7 = ring (reify atom) unfold alike in tt in
     elim how [
       | inl (_, over) ↦
@@ -480,92 +484,92 @@ blurred_by U r b z j t U0 none is (low, high, back) (least, most) =
     let zero_is : abs (val z) ≡ 𝟘 = ap abs none ∙ O.abs_of_nonneg ℚ_algebra 𝟘 (lin tt (reify atom) unfold follows in tt) in
     (lin (least & back & is & zero_is & U0 & low) (reify atom) unfold follows in tt, lin (most & high & is & zero_is & U0) (reify atom) unfold follows in tt)
 
-blur_is : (U : ℚ) (e : Bool) (b unsure : Float) → (((e ≡ true) × (b ≡ of_bits binary64 0)) ⊎ (b ≡ unsure))
-    → (part 90 * U + part 172 ≤ val unsure) × (val unsure ≤ part 86 * U + part 168) → Blurred U e (val b)
-blur_is U e b unsure (inl (sure, is)) _ = inl (sure, ap val is ∙ none_is)
-blur_is U e b unsure (inr is) (low, high) = inr (lin (low & ap val is) (reify atom) unfold follows in tt, lin (high & ap val is) (reify atom) unfold follows in tt)
+blur_is : (U V : ℚ) → U ≤ V → (e : Bool) (b unsure : Float) → (((e ≡ true) × (b ≡ of_bits binary64 0)) ⊎ (b ≡ unsure))
+    → (part 90 * V + part 172 ≤ val unsure) × (val unsure ≤ part 86 * V + part 168) → Blurred U V e (val b)
+blur_is U V le e b unsure (inl (sure, is)) _ = inl (sure, ap val is ∙ none_is)
+blur_is U V le e b unsure (inr is) (low, high) = inr (lin (low & le & ap val is) (reify atom) unfold follows in tt, lin (high & ap val is) (reify atom) unfold follows in tt)
 
 pub curve-steps-times-all-requires {𝓁} : curve-steps-times-all-requires-goal {𝓁}
 curve-steps-times-all-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
-    (float_within 60 490 _ _ k.float.ensures.number tu (lin tt (reify atom) unfold follows in tt), wider_float 60 490 _ (lin tt (reify atom) unfold follows in tt) ju)
+    (timed_within 60 490 _ _ k.requires.3 (lin tt (reify atom) unfold follows in tt), wider_float 60 490 _ (lin tt (reify atom) unfold follows in tt) ju)
 
 pub curve-steps-reach-requires {𝓁} : curve-steps-reach-requires-goal {𝓁}
 curve-steps-reach-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     (wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) nothing, wider_float 60 400 _ (lin tt (reify atom) unfold follows in tt) ju, wider_float 60 100 _ (lin tt (reify atom) unfold follows in tt) tu)
 
 pub curve-steps-allowance-unsure-requires {𝓁} : curve-steps-allowance-unsure-requires-goal {𝓁}
 curve-steps-allowance-unsure-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let r = reached_in 60 60 60 122 _ _ _ _ nothing ju tu k.reach.ensures.size (lin tt (reify atom) unfold follows in tt) in
     (wider_float 122 600 _ (lin tt (reify atom) unfold follows in tt) r.0, r.1)
 
 pub curve-steps-loop-i-init {𝓁} : curve-steps-loop-i-init-goal {𝓁}
 curve-steps-loop-i-init k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let (normal, near) = k.times-all.ensures.near in
-    let U = value k.args.tr.now.j * val k.args.t in
-    let is : number k.float.result.at * val k.from_bits-j.result ≡ U = lin (multiple (val k.from_bits-j.result) k.float.ensures.number.1 & multiple (val k.args.t) jv) (reify atom) unfold follows in tt in
-    let size' : abs (number k.float.result.at * val k.from_bits-j.result) ≡ U = ap abs is ∙ O.abs_of_nonneg ℚ_algebra U u0 in
-    begin k.args.tr.now (val k.args.t) _ _ _ _ u0 k.float-2.ensures.number (ap val k.from_bits.ensures.value ∙ av) k.float-3.ensures.number k.float-4.ensures.number
+    let U = value k.args.tr.now.j * number k.args.t in
+    let is : number k.args.t * val k.from_bits-j.result ≡ U = lin (multiple (number k.args.t) jv) (reify atom) unfold follows in tt in
+    let size' : abs (number k.args.t * val k.from_bits-j.result) ≡ U = ap abs is ∙ O.abs_of_nonneg ℚ_algebra U u0 in
+    begin k.args.tr.now (number k.args.t) _ _ _ _ u0 k.float.ensures.number (ap val k.from_bits.ensures.value ∙ av) k.float-2.ensures.number k.float-3.ensures.number
       (normal, bounded_by _ _ _ _ _ near is (lin size' (reify atom) unfold follows in tt), λ on. (k.times-all.ensures.sure on).1 ∙ is)
 
 pub curve-steps-add-rest-requires {𝓁} : curve-steps-add-rest-requires-goal {𝓁}
 curve-steps-add-rest-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
     let len : Within 125 k.leg-p.result.len.at = (phase'.0.0.0, bounded _ _ _ _ phase'.0.0.1 (lin (phase'.0.1 & nonneg_abs (phase k.args.tr.now k.loop-i.i).0) (reify atom) unfold follows in tt)) in
     (wider 125 998 _ (lin tt (reify atom) unfold follows in tt) within.1, wider 125 998 _ (lin tt (reify atom) unfold follows in tt) (k.negative.ensures.number.0, lin (ap abs k.negative.ensures.number.1 & O.abs-neg ℚ_algebra (number k.leg-p.result.len.at) & len.1) (reify atom) unfold follows in tt))
 
 pub curve-steps-advance-requires {𝓁} : curve-steps-advance-requires-goal {𝓁}
 curve-steps-advance-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
     (within.0, within.1)
 
 pub curve-steps-advance-x-requires {𝓁} : curve-steps-advance-x-requires-goal {𝓁}
 curve-steps-advance-x-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
     let len : Within 125 k.leg-p.result.len.at = (phase'.0.0.0, bounded _ _ _ _ phase'.0.0.1 (lin (phase'.0.1 & nonneg_abs (phase k.args.tr.now k.loop-i.i).0) (reify atom) unfold follows in tt)) in
     (within.0, len)
 
 pub curve-steps-reached-requires {𝓁} : curve-steps-reached-requires-goal {𝓁}
 curve-steps-reached-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
     let small = k.loop-i-test.is in
     let a0 = nonneg_abs (value k.args.tr.now.a0) in
-    (k.requires.0, k.requires.1, k.requires.2.1, tu, t0,
+    (k.requires.0, k.requires.1, k.requires.2.1, k.requires.3,
       roomy _ _ _ k.advance.result _ _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin (a0 & u0) (reify atom) unfold follows in tt) (lin (ap abs av & au.1 & u2) (reify atom) unfold follows in tt) (lin u0 (reify atom) unfold follows in tt) (lin u2 (reify atom) unfold follows in tt)
-        (halted k.args.tr.now (val k.args.t) k.loop-i.i k.loop-i.x k.advance.result k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved k.leg-p.result.jerk
+        (halted k.args.tr.now (number k.args.t) k.loop-i.i k.loop-i.x k.advance.result k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved k.leg-p.result.jerk
           up small u0 going k.advance.ensures.value))
 
 pub curve-steps-returns-then-below {𝓁} : curve-steps-returns-then-below-goal {𝓁}
 curve-steps-returns-then-below k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
-    let U = value k.args.tr.now.j * val k.args.t in
+    let U = value k.args.tr.now.j * number k.args.t in
     let small = k.loop-i-test.is in
     let i0 : 𝟘 ≤ nat k.loop-i.i = nat_mono 0 k.loop-i.i omega in
     let i6 : nat k.loop-i.i ≤ nat 6 = nat_mono k.loop-i.i 6 omega in
@@ -574,29 +578,36 @@ curve-steps-returns-then-below k =
     let s0 = passed_up k.args.tr.now up k.loop-i.i omega in
     let L1 : U - passed_by k.args.tr.now k.loop-i.i ≤ U = lin s0 (reify atom) unfold follows in tt in
     let l0 = up k.loop-i.i omega in
-    let off = resting k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going k.negative.ensures.number k.negative.ensures.flag
+    let off = resting k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going k.negative.ensures.number k.negative.ensures.flag
         k.add-rest.ensures.near k.add-rest.ensures.sure in
-    let U_is : abs (val k.from_bits-j.result) * abs (val k.args.t) ≡ U =
-      sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.t) jv) ∙ O.abs_of_nonneg ℚ_algebra U u0 in
-    let unsure = blurred_by U _ _ (of_bits binary64 0) k.from_bits-j.result k.args.t u0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
-    let blur = blur_is U k.add-rest.result.sure k.if-sure.blur _ (elim k.if-sure.branch [
+    let V = value k.args.tr.now.j * val k.args.span in
+    let V0 : 𝟘 ≤ V = lin (u0 & uv) (reify atom) unfold follows in tt in
+    let U_is : abs (val k.from_bits-j.result) * abs (val k.args.span) ≡ V =
+      sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.span) jv) ∙ O.abs_of_nonneg ℚ_algebra V V0 in
+    let unsure = blurred_by V _ _ (of_bits binary64 0) k.from_bits-j.result k.args.span V0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
+    let blur = blur_is U V uv k.add-rest.result.sure k.if-sure.blur _ (elim k.if-sure.branch [
         | inl way ↦ inl (way.if-sure.is, way.blur-is)
         | inr way ↦ inr way.blur-is
       ]) unsure in
-    let beyond' = early _ U _ _ _ _ _ n0 n1 u0 L1 l0 off blur (subst (λ z. number k.add-rest.result.at < z) k.negated.ensures.number.1 (k.below.ensures.exact.0 k.if-below.is)) in
-    λ out is. subst (λ z. Given out k.args.tr.now (moved k.args.tr.now z)) t_is
-      (stopping k.args.tr.now out (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ J1 small phase' going beyond'
-        (halted k.args.tr.now (val k.args.t) k.loop-i.i k.loop-i.x k.advance.result k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved k.leg-p.result.jerk
-          up small u0 going k.advance.ensures.value) (k.reached.ensures.value out is))
+    let beyond' = early _ U V _ _ _ _ _ n0 n1 u0 uv L1 l0 off blur (subst (λ z. number k.add-rest.result.at < z) k.negated.ensures.number.1 (k.below.ensures.exact.0 k.if-below.is)) in
+    λ out is.
+      let (found, jerk_is, off') = k.told.ensures.value out is in
+      (k.requires.1, stopping k.args.tr.now out.state (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ J1 small phase' going beyond'
+        (halted k.args.tr.now (number k.args.t) k.loop-i.i k.loop-i.x k.advance.result k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved k.leg-p.result.jerk
+          up small u0 going k.advance.ensures.value) (k.reached.ensures.value out.state found),
+        subst (Turning k.args.tr.now (number k.args.t)) (sym (jerk_is ∙ phase'.1))
+          (turning-in k.args.tr.now (number k.args.t) k.loop-i.i (k.requires.1, t0) up small (reached_by k.args.tr.now k.loop-i.i going.2.1)
+            (λ back. beyond' (lin (back & lengths k.args.tr.now k.loop-i.i) (reify atom) unfold follows in tt))),
+        going_on off' (λ back. beyond' (lin (back & lengths k.args.tr.now 7 & passed_most k.args.tr.now up (N.◌-◌ 6 k.loop-i.i) (N.◌+◌ k.loop-i.i 1) omega & passed_on k.args.tr.now k.loop-i.i) (reify atom) unfold follows in tt)))
 
 pub curve-steps-returns-then-below-clause-rests {𝓁} : curve-steps-returns-then-below-clause-rests-goal {𝓁}
 curve-steps-returns-then-below-clause-rests k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
-    let U = value k.args.tr.now.j * val k.args.t in
+    let U = value k.args.tr.now.j * number k.args.t in
     let small = k.loop-i-test.is in
     let i0 : 𝟘 ≤ nat k.loop-i.i = nat_mono 0 k.loop-i.i omega in
     let i6 : nat k.loop-i.i ≤ nat 6 = nat_mono k.loop-i.i 6 omega in
@@ -605,29 +616,30 @@ curve-steps-returns-then-below-clause-rests k =
     let s0 = passed_up k.args.tr.now up k.loop-i.i omega in
     let L1 : U - passed_by k.args.tr.now k.loop-i.i ≤ U = lin s0 (reify atom) unfold follows in tt in
     let l0 = up k.loop-i.i omega in
-    let off = resting k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going k.negative.ensures.number k.negative.ensures.flag
+    let off = resting k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going k.negative.ensures.number k.negative.ensures.flag
         k.add-rest.ensures.near k.add-rest.ensures.sure in
-    let U_is : abs (val k.from_bits-j.result) * abs (val k.args.t) ≡ U =
-      sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.t) jv) ∙ O.abs_of_nonneg ℚ_algebra U u0 in
-    let unsure = blurred_by U _ _ (of_bits binary64 0) k.from_bits-j.result k.args.t u0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
-    let blur = blur_is U k.add-rest.result.sure k.if-sure.blur _ (elim k.if-sure.branch [
+    let V = value k.args.tr.now.j * val k.args.span in
+    let V0 : 𝟘 ≤ V = lin (u0 & uv) (reify atom) unfold follows in tt in
+    let U_is : abs (val k.from_bits-j.result) * abs (val k.args.span) ≡ V =
+      sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.span) jv) ∙ O.abs_of_nonneg ℚ_algebra V V0 in
+    let unsure = blurred_by V _ _ (of_bits binary64 0) k.from_bits-j.result k.args.span V0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
+    let blur = blur_is U V uv k.add-rest.result.sure k.if-sure.blur _ (elim k.if-sure.branch [
         | inl way ↦ inl (way.if-sure.is, way.blur-is)
         | inr way ↦ inr way.blur-is
       ]) unsure in
-    let beyond' = early _ U _ _ _ _ _ n0 n1 u0 L1 l0 off blur (subst (λ z. number k.add-rest.result.at < z) k.negated.ensures.number.1 (k.below.ensures.exact.0 k.if-below.is)) in
-    λ settled'.
-    let settled = subst (λ z. Settled k.args.tr.now z) (sym t_is) settled' in
-    let fits = settled_fits k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ up small u0 phase' k.if-not-empty.is settled in
-    absurd (beyond' (lin (fits & u0) (reify atom) unfold follows in tt))
+    let beyond' = early _ U V _ _ _ _ _ n0 n1 u0 uv L1 l0 off blur (subst (λ z. number k.add-rest.result.at < z) k.negated.ensures.number.1 (k.below.ensures.exact.0 k.if-below.is)) in
+    λ settled.
+    let fits = settled_fits k.args.tr.now (number k.args.t) (val k.args.span) k.loop-i.i _ _ _ up small u0 phase' k.if-not-empty.is settled in
+    absurd (beyond' (lin (fits & V0) (reify atom) unfold follows in tt))
 
 pub curve-steps-returns-then-below-2-clause-rests {𝓁} : curve-steps-returns-then-below-2-clause-rests-goal {𝓁}
 curve-steps-returns-then-below-2-clause-rests k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
-    let U = value k.args.tr.now.j * val k.args.t in
+    let U = value k.args.tr.now.j * number k.args.t in
     let small = k.loop-i-test.is in
     let i0 : 𝟘 ≤ nat k.loop-i.i = nat_mono 0 k.loop-i.i omega in
     let i6 : nat k.loop-i.i ≤ nat 6 = nat_mono k.loop-i.i 6 omega in
@@ -636,31 +648,32 @@ curve-steps-returns-then-below-2-clause-rests k =
     let s0 = passed_up k.args.tr.now up k.loop-i.i omega in
     let L1 : U - passed_by k.args.tr.now k.loop-i.i ≤ U = lin s0 (reify atom) unfold follows in tt in
     let l0 = up k.loop-i.i omega in
-    let off = resting k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going k.negative.ensures.number k.negative.ensures.flag
+    let off = resting k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going k.negative.ensures.number k.negative.ensures.flag
         k.add-rest.ensures.near k.add-rest.ensures.sure in
-    let U_is : abs (val k.from_bits-j.result) * abs (val k.args.t) ≡ U =
-      sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.t) jv) ∙ O.abs_of_nonneg ℚ_algebra U u0 in
-    let unsure = blurred_by U _ _ (of_bits binary64 0) k.from_bits-j.result k.args.t u0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
-    let blur = blur_is U k.add-rest.result.sure k.if-sure.blur _ (elim k.if-sure.branch [
+    let V = value k.args.tr.now.j * val k.args.span in
+    let V0 : 𝟘 ≤ V = lin (u0 & uv) (reify atom) unfold follows in tt in
+    let U_is : abs (val k.from_bits-j.result) * abs (val k.args.span) ≡ V =
+      sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.span) jv) ∙ O.abs_of_nonneg ℚ_algebra V V0 in
+    let unsure = blurred_by V _ _ (of_bits binary64 0) k.from_bits-j.result k.args.span V0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
+    let blur = blur_is U V uv k.add-rest.result.sure k.if-sure.blur _ (elim k.if-sure.branch [
         | inl way ↦ inl (way.if-sure.is, way.blur-is)
         | inr way ↦ inr way.blur-is
       ]) unsure in
     let less = k.below-then-not-empty.ensures.exact.0 k.if-below-then-not-empty.is in
-    λ settled'.
-    let settled = subst (λ z. Settled k.args.tr.now z) (sym t_is) settled' in
-    let fits = settled_fits k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ up small u0 phase' k.if-not-empty.is settled in
-    absurd (clear _ U _ _ _ _ _ n0 n1 u0 L1 l0 off blur (lin fits (reify atom) unfold follows in tt) less)
+    λ settled.
+    let fits = settled_fits k.args.tr.now (number k.args.t) (val k.args.span) k.loop-i.i _ _ _ up small u0 phase' k.if-not-empty.is settled in
+    absurd (clear _ U V _ _ _ _ _ n0 n1 u0 uv L1 l0 off blur (lin fits (reify atom) unfold follows in tt) less)
 
 pub curve-steps-loop-i-preserved {𝓁} : curve-steps-loop-i-preserved-goal {𝓁}
 curve-steps-loop-i-preserved k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
     let phase' = k.leg-p.ensures.value in
     elim k.if-not-empty.branch [
       | inl way ↦
-          let U = value k.args.tr.now.j * val k.args.t in
+          let U = value k.args.tr.now.j * number k.args.t in
           let small = k.loop-i-test.is in
           let i0 : 𝟘 ≤ nat k.loop-i.i = nat_mono 0 k.loop-i.i omega in
           let i6 : nat k.loop-i.i ≤ nat 6 = nat_mono k.loop-i.i 6 omega in
@@ -669,82 +682,76 @@ curve-steps-loop-i-preserved k =
           let s0 = passed_up k.args.tr.now up k.loop-i.i omega in
           let L1 : U - passed_by k.args.tr.now k.loop-i.i ≤ U = lin s0 (reify atom) unfold follows in tt in
           let l0 = up k.loop-i.i omega in
-          let off = resting k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going way.negative.ensures.number way.negative.ensures.flag
+          let off = resting k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' going way.negative.ensures.number way.negative.ensures.flag
               way.add-rest.ensures.near way.add-rest.ensures.sure in
-          let U_is : abs (val k.from_bits-j.result) * abs (val k.args.t) ≡ U =
-            sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.t) jv) ∙ O.abs_of_nonneg ℚ_algebra U u0 in
-          let unsure = blurred_by U _ _ (of_bits binary64 0) k.from_bits-j.result k.args.t u0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
-          let blur = blur_is U way.add-rest.result.sure way.if-sure.blur _ (elim way.if-sure.branch [
+          let V = value k.args.tr.now.j * val k.args.span in
+    let V0 : 𝟘 ≤ V = lin (u0 & uv) (reify atom) unfold follows in tt in
+    let U_is : abs (val k.from_bits-j.result) * abs (val k.args.span) ≡ V =
+            sym (O.abs-mul ℚ_algebra _ _) ∙ ap abs (ap (λ z. z * val k.args.span) jv) ∙ O.abs_of_nonneg ℚ_algebra V V0 in
+          let unsure = blurred_by V _ _ (of_bits binary64 0) k.from_bits-j.result k.args.span V0 none_is U_is k.reach.ensures.close (k.allowance-unsure.ensures.most.1 refl) in
+          let blur = blur_is U V uv way.add-rest.result.sure way.if-sure.blur _ (elim way.if-sure.branch [
               | inl way ↦ inl (way.if-sure.is, way.blur-is)
               | inr way ↦ inr way.blur-is
             ]) unsure in
-          let fits = late _ U _ _ _ _ _ n0 n1 u0 L1 l0 off blur (λ less. false≢true (sym way.if-below-then-not-empty.is ∙ way.below-then-not-empty.ensures.exact.1 less)) in
-          carried k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ k.i.is way.x-is (ap (λ w. w.at) way.left-is) (ap (λ w. w.sure) way.left-is) way.moved-is
-            (through k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' way.if-not-empty.is going fits off way.advance-x.ensures.value)
+          let fits = late _ U V _ _ _ _ _ n0 n1 u0 uv L1 l0 off blur (λ less. false≢true (sym way.if-below-then-not-empty.is ∙ way.below-then-not-empty.ensures.exact.1 less)) in
+          carried k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ k.i.is way.x-is (ap (λ w. w.at) way.left-is) (ap (λ w. w.sure) way.left-is) way.moved-is
+            (through k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ _ _ up small u0 phase' way.if-not-empty.is going fits off way.advance-x.ensures.value)
       | inr way ↦
-          carried k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ k.i.is way.x-is (ap (λ w. w.at) way.left-is) (ap (λ w. w.sure) way.left-is) way.moved-is
-            (over_none k.args.tr.now (val k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ up k.loop-i-test.is u0 phase' way.if-not-empty.is going)
+          carried k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ _ k.i.is way.x-is (ap (λ w. w.at) way.left-is) (ap (λ w. w.sure) way.left-is) way.moved-is
+            (over_none k.args.tr.now (number k.args.t) k.loop-i.i _ _ _ _ _ _ _ _ up k.loop-i-test.is u0 phase' way.if-not-empty.is going)
     ]
 
 pub curve-steps-after-requires {𝓁} : curve-steps-after-requires-goal {𝓁}
 curve-steps-after-requires k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
-    (k.requires.0, k.requires.1, k.requires.2.1, tu, t0, within.0, within.1.0, lin (within.2 & u1 & J1) (reify atom) unfold follows in tt, place_most k.args.tr.now (val k.args.t) _ _ _ _ _ up J1 (lin (ap abs av & au.1) (reify atom) unfold follows in tt) (lin (sizes (val k.from_bits-j.result) & jv & ju.1) (reify atom) unfold follows in tt) u1 going)
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    (k.requires.0, k.requires.1, k.requires.2.1, k.requires.3, within.0, within.1.0, lin (within.2 & u1 & J1) (reify atom) unfold follows in tt, place_most k.args.tr.now (number k.args.t) _ _ _ _ _ up J1 (lin (ap abs av & au.1) (reify atom) unfold follows in tt) (lin (sizes (val k.from_bits-j.result) & jv & ju.1) (reify atom) unfold follows in tt) u1 going)
 
 pub curve-steps-returns {𝓁} : curve-steps-returns-goal {𝓁}
 curve-steps-returns k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
-    λ out is. subst (λ z. Given out k.args.tr.now (moved k.args.tr.now z)) t_is
-      (let seven : k.loop-i.i ≡ 7 = omega only (going.0, k.loop-i-test.is) in
-        let (_, (X, W, Q, curve, walk, stays), left', _) = subst (λ i. Going k.args.tr.now (val k.args.t) i k.loop-i.x k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved) seven going in
-        ending_state k.args.tr.now out (val k.args.t) 7 X W Q J1 omega omega walk (k.after.ensures.value out is _ X W Q ((lin tt (reify atom) unfold follows in tt), (lin tt (reify atom) unfold follows in tt)) curve left' stays))
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    λ out is.
+      let (found, jerk_is, on') = k.told-2.ensures.value out is in
+      let last : k.loop-i.i ≡ 7 = omega only (going.0, k.loop-i-test.is) in
+      let past : passed_by k.args.tr.now 7 ≤ value k.args.tr.now.j * number k.args.t = (subst (λ i. passed_by k.args.tr.now i ≤ value k.args.tr.now.j * number k.args.t) last going.2.1) in
+      (k.requires.1, let seven : k.loop-i.i ≡ 7 = omega only (going.0, k.loop-i-test.is) in
+        let (_, (X, W, Q, curve, walk, stays), left', _) = subst (λ i. Going k.args.tr.now (number k.args.t) i k.loop-i.x k.loop-i.left.at k.loop-i.left.sure k.loop-i.moved) seven going in
+        ending_state k.args.tr.now out.state (number k.args.t) 7 X W Q J1 omega omega walk (k.after.ensures.value out.state found _ X W Q ((lin tt (reify atom) unfold follows in tt), (lin tt (reify atom) unfold follows in tt)) curve left' stays),
+        subst (Turning k.args.tr.now (number k.args.t)) (sym jerk_is) (turning-over k.args.tr.now (number k.args.t) (k.requires.1, t0) up (lin (past & lengths k.args.tr.now 7) (reify atom) unfold follows in tt)),
+        over on' (lin (past & lengths k.args.tr.now 7) (reify atom) unfold follows in tt))
 
 pub curve-steps-returns-clause-rests {𝓁} : curve-steps-returns-clause-rests-goal {𝓁}
 curve-steps-returns-clause-rests k =
-    let (tu, t0, t_is, ju, jv, J1, au, av, u0, u1, u2) = said k.args.tr.now k.args.t k.from_bits-j.result (from_bits k.args.tr.now.a0) k.ranges.t.0 k.requires.2 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
+    let (tu, t0, t1, ju, jv, J1, au, av, u0, u1, u2, uv) = said k.args.tr.now k.args.t k.args.span k.from_bits-j.result (from_bits k.args.tr.now.a0) k.requires.3 k.requires.2.1 k.from_bits-j.ensures.value refl k.ranges.tr-a0 in
     let up = k.requires.0.1 k.requires.1 in
     let going = k.loop-i.invariant in
-    let within = going_within k.args.tr.now (val k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
-    λ settled'.
-    let (vf, af, on, how) = subst (λ z. Settled k.args.tr.now z) (sym t_is) settled' in
+    let within = going_within k.args.tr.now (number k.args.t) _ _ _ _ _ up (lin (ap abs av & au.1) (reify atom) unfold follows in tt) u0 u2 going in
+    λ (vf, af, on, how).
     let sum_is : length-of k.args.tr.now ≡ passed_by k.args.tr.now 7 = ring (reify atom) unfold alike in tt in
-    k.after.ensures.rests on vf af (elim how [ | inl (row, _) ↦ inl row | inr (row, none) ↦ inr (going.3 row (sym sum_is ∙ none)) ])
+    λ none'. k.after.ensures.rests on vf af (elim how [ | inl (row, _) ↦ inl row | inr (row, none) ↦ inr (going.3 row (sym sum_is ∙ none)) ]) (k.told-2.ensures.rests none')
 
--- ---- The goals of state
+-- ---- The goals of moment
 
-scaled : (tr : sample-Trajectory) (n : ℕ) → Curved tr n → 𝟘 < value tr.j
-scaled tr n known =
+curved : (tr : sample-Trajectory) (t : Pair) (top : Float) → Proper tr → T (F.fits binary64 top) → Curved tr (to_bits top) → Timed 1000 t top
+    → Proper tr × Scale tr × Curved tr (to_bits top) × Timed 60 t top
+curved tr t top proper held' known (normal, up, most, _) =
+    let small : to_bits top <ℕ 2 ^ 64 = omega only (known.0) in
+    let slight : Slight (to_bits top) = omega only (known.0) in
     let smooth = known.1 in
-    positive_part (value tr.j) (read_limit (from_bits tr.j) tr.j refl smooth.1 smooth.2).1
+    (proper, positive_part (value tr.j) (read_limit (from_bits tr.j) tr.j refl smooth.1 smooth.2).1, known,
+      (normal, up, most, (read top (to_bits top) (sym (of_bits-to_bits binary64 top held')) small slight).0))
 
-sampled : (tr : sample-Trajectory) (t : Float) (out : input-State) → Proper tr → Curved tr (to_bits t) → Given out tr (moved tr (value (to_bits t)))
-    → Sampled tr t (Ok out)
-sampled tr t out proper known given =
-    let small : to_bits t ≤ℕ 4877398396442247168 = known.0 in
-    let finite : Finite (to_bits t) = omega only small in
-    let unsigned : to_bits t <ℕ 2 ^ 63 = omega only small in
-    ((finite, nonneg (to_bits t) unsigned), scaled tr _ known, given, proper)
+pub curve-moment-steps-found-requires {𝓁} : curve-moment-steps-found-requires-goal {𝓁}
+curve-moment-steps-found-requires k =
+    curved k.args.tr.now k.args.t k.args.span k.requires.0 k.ranges.span.0
+      (subst (λ n. Curved k.args.tr.now n) k.to_bits.ensures.value (k.plain.ensures.value.0 k.if-not-plain.is)) k.requires.1
 
-pub curve-state-steps-found-requires {𝓁} : curve-state-steps-found-requires-goal {𝓁}
-curve-state-steps-found-requires k =
-    let known = (subst (λ n. Curved k.args.tr.now n) k.to_bits.ensures.value (k.plain.ensures.value.0 k.if-not-plain.is)) in
-    (k.requires, scaled k.args.tr.now (to_bits k.args.t) known, known)
-
-pub curve-state-exactly_steps-requires {𝓁} : curve-state-exactly_steps-requires-goal {𝓁}
-curve-state-exactly_steps-requires k =
-    let known = (subst (λ n. Curved k.args.tr.now n) k.to_bits.ensures.value (k.plain.ensures.value.0 k.if-not-plain.is)) in
-    (k.requires, scaled k.args.tr.now (to_bits k.args.t) known, known)
-
-pub curve-state-returns-then-is_some {𝓁} : curve-state-returns-then-is_some-goal {𝓁}
-curve-state-returns-then-is_some k = λ out is.
-    sampled k.args.tr.now k.args.t out k.requires (subst (λ n. Curved k.args.tr.now n) k.to_bits.ensures.value (k.plain.ensures.value.0 k.if-not-plain.is)) (k.steps-found.ensures.value out is)
-
-pub curve-state-returns {𝓁} : curve-state-returns-goal {𝓁}
-curve-state-returns k = λ out is.
-    sampled k.args.tr.now k.args.t out k.requires (subst (λ n. Curved k.args.tr.now n) k.to_bits.ensures.value (k.plain.ensures.value.0 k.if-not-plain.is)) (k.exactly_steps.ensures.value out is)
+pub curve-moment-exactly_steps-requires {𝓁} : curve-moment-exactly_steps-requires-goal {𝓁}
+curve-moment-exactly_steps-requires k =
+    curved k.args.tr.now k.args.t k.args.span k.requires.0 k.ranges.span.0
+      (subst (λ n. Curved k.args.tr.now n) k.to_bits.ensures.value (k.plain.ensures.value.0 k.if-not-plain.is)) k.requires.1

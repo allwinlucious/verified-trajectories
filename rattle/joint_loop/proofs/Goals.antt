@@ -3,8 +3,8 @@ mod Goals ⦃this_target : ThisTarget⦄ where
 
 -- One cycle of one motion, and what holds of a whole controller after a call.
 from Rattle.joint_loop.crate.needs use
-    several-advance-returns-goal, several-advance-returns-in-Err-goal, several-advance-later-requires-goal, several-advance-sample-requires-goal,
-    several-advance-jerk-requires-goal, several-advance-returns-clause-within-goal, several-advance-returns-clause-arrives-goal
+    several-advance-returns-goal, several-advance-returns-in-Err-goal, several-advance-later-requires-goal, several-advance-command-requires-goal,
+    several-advance-returns-clause-within-goal, several-advance-returns-clause-arrives-goal
 from Rattle.controller.specs use Paced, Told
 from Rattle.controller.types use control-Mode, control-Output, Following, Stopping
 from Rattle.core.specs.Numbers.F64 use to_bits
@@ -115,29 +115,17 @@ woven-fit now group (x ∷ hs) (j ∷ js) trs old fits all n h less at =
 pub several-advance-later-requires {𝓁} : several-advance-later-requires-goal {𝓁}
 several-advance-later-requires k = fine k.args.cycle k.ranges.cycle.0 k.requires
 
-pub several-advance-sample-requires {𝓁} : several-advance-sample-requires-goal {𝓁}
-several-advance-sample-requires k = fine k.args.cycle k.ranges.cycle.0 k.requires
-
--- What the sample of the next cycle says, at the time that this cycle comes to.
-seen : (whole : Bool) (m : motion-Motion) (n n' : clock-Clock) (δ : Float) (s : input-State) (r : Result input-State input-Error)
-    → n ≡ n' → r ≡ Ok s → Seen whole m n δ r → (t : ℚ) × Placed whole m (on n' δ) t × Instant whole m n δ t × StateOn m t (Ok s)
-seen whole m n n' δ s r next is (t, at, h) = (t, subst (λ x. Placed whole m (on x δ) t) next at, at, subst (StateOn m t) is h)
-
-pub several-advance-jerk-requires {𝓁} : several-advance-jerk-requires-goal {𝓁}
-several-advance-jerk-requires k =
-    let h = k.args.h.now in
-    let n = k.in-Some.field-0 in
-    let (t, _, at, state) = seen k.args.whole h.motion n n k.args.cycle k.in-Ok.field-0 k.sample.result.0 refl k.in-Ok.is k.sample.ensures.exact in
-    (fine k.args.cycle k.ranges.cycle.0 k.requires, (k.in-Ok.field-0, (t, at, state)))
+pub several-advance-command-requires {𝓁} : several-advance-command-requires-goal {𝓁}
+several-advance-command-requires k = fine k.args.cycle k.ranges.cycle.0 k.requires
 
 pub several-advance-returns-in-Err {𝓁} : several-advance-returns-in-Err-goal {𝓁}
 several-advance-returns-in-Err k =
     let h = k.args.h.now in
     let δ = k.args.cycle in
     let next = subst (Later δ h.clock) k.in-Some.is k.later.ensures.value in
-    let (t, at, state) = k.sample.ensures.exact in
+    let (t, at, state) = k.command.ensures.refused k.in-Err.field-0 k.in-Err.is in
     inr (t, subst (λ x. Placed k.args.whole h.motion (on x δ) t) next.1 at,
-         only-refused h.motion t k.in-Err.field-0 (subst (StateOn h.motion t) k.in-Err.is state))
+         only-refused h.motion t k.in-Err.field-0 state)
   where
     main-refused : (m : Main) (t : ℚ) (e : input-Error) → StateAt m t (Err e) → StateAt m t (Err Refused)
     main-refused (Own tr) t Refused h = h
@@ -160,14 +148,13 @@ pub several-advance-returns {𝓁} : several-advance-returns-goal {𝓁}
 several-advance-returns k =
     let h = k.args.h.now in
     let δ = k.args.cycle in
-    let n = k.in-Some.field-0 in
     let next = subst (Later δ h.clock) k.in-Some.is k.later.ensures.value in
-    let (t, placed, at, state) = seen k.args.whole h.motion n _ δ k.in-Ok.field-0 k.sample.result.0 next.1 k.in-Ok.is k.sample.ensures.exact in
+    let ((t, at, state), reads) = k.command.ensures.value k.in-Ok.field-0 k.in-Ok.is in
+    let (_, _, over, under, turn) = reads t at in
     (next.0,
-     ((t, placed, (state, (λ e. k.ended-finished.ensures.value e t at), (λ e. k.ended-finished.ensures.back e t at), k.jerk.ensures.exact t at)),
-      grind_qf),
+     ((t, subst (λ x. Placed k.args.whole h.motion (on x δ) t) next.1 at, (state, over, under, turn)), grind_qf),
      subst (λ m. Told (on m δ) k.stamp.result) next.1 k.stamp.ensures.value,
-     (λ i. record { joint = (onward δ h k.in-Ok.field-0).joint; motion = h.motion; clock = next.1 i; }),
+     (λ i. record { joint = (onward δ h k.in-Ok.field-0.0).joint; motion = h.motion; clock = next.1 i; }),
      subst (λ m. on m δ ≡ had δ h ⊞ value (to_bits δ)) next.1 next.2, cycle-pos δ (fine δ k.ranges.cycle.0 k.requires))
 
 begun-at : (δ : Float) (whole : Bool) (h : several-Held) (n : clock-Clock) (t : ℚ) → Regular δ → on n δ ≡ had δ h ⊞ value (to_bits δ)
@@ -180,9 +167,10 @@ several-advance-returns-clause-within k t at =
     let n = k.in-Some.field-0 in
     let next = subst (Later k.args.cycle h.clock) k.in-Some.is k.later.ensures.value in
     let past = begun-at k.args.cycle k.args.whole h n t (fine k.args.cycle k.ranges.cycle.0 k.requires) next.2 at in
+    let (state, reads) = k.command.ensures.value k.in-Ok.field-0 k.in-Ok.is in
     (past,
-     subst (BoundsOn h.motion t) k.in-Ok.is (k.sample.ensures.bounds t at),
-     seen-ways k.args.whole h.motion n k.args.cycle t k.in-Ok.field-0 past at (subst (Seen k.args.whole h.motion n k.args.cycle) k.in-Ok.is k.sample.ensures.exact))
+     (reads t at).0,
+     seen-ways k.args.whole h.motion n k.args.cycle t k.in-Ok.field-0.0 past at state)
 
 ends-on : (i : input-Input) (m : Main) → Keeps-motion i m → Ends-on i m
 ends-on i (Own tr) h = h.0.4
@@ -193,13 +181,13 @@ several-advance-returns-clause-arrives k keeps done past =
     let h = k.args.h.now in
     let n = k.in-Some.field-0 in
     let next = subst (Later k.args.cycle h.clock) k.in-Some.is k.later.ensures.value in
-    let (t, placed, at, _) = seen k.args.whole h.motion n _ k.args.cycle k.in-Ok.field-0 k.sample.result.0 next.1 k.in-Ok.is k.sample.ensures.exact in
-    let arrives = subst (ArrivesOn h.motion t) k.in-Ok.is (k.sample.ensures.arrives t at) in
+    let ((t, at, _), reads) = k.command.ensures.value k.in-Ok.field-0 k.in-Ok.is in
+    let (_, arrives, over, _, _) = reads t at in
     arrives h.joint.input
       (k.ranges.h-joint-input-target-p.0, k.ranges.h-joint-input-target-v.0, k.ranges.h-joint-input-target-a.0)
       (ends-on h.joint.input h.motion.main keeps)
-      (begun-at k.args.cycle k.args.whole h n t (fine k.args.cycle k.ranges.cycle.0 k.requires) next.2 at) (past t placed)
-      (k.ended-finished.ensures.value done t at)
+      (begun-at k.args.cycle k.args.whole h n t (fine k.args.cycle k.ranges.cycle.0 k.requires) next.2 at) (past t (subst (λ x. Placed k.args.whole h.motion (on x k.args.cycle) t) next.1 at))
+      (over done)
 
 -- Every place of the answer is what the loop says of it.
 did : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held) → Did-at δ whole fresh a b c

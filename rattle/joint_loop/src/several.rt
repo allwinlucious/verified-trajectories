@@ -14,7 +14,7 @@ use motion::sample::Trajectory;
 use motion::stop::halt;
 use outside::parts::none;
 use outside::stop::stop;
-use outside_joints::clock::{ended, jerk, sample};
+use outside_joints::clock::command;
 use outside_joints::motion::Motion;
 
 use crate::places::{Ask, Keep, Place, Tell};
@@ -125,15 +125,12 @@ pub fn advance(h: &Held, cycle: f64, whole: bool, fresh: bool) -> Option<(contro
         Some(clock) => clock,
         None => return None,
     };
-    let state = match sample(&h.motion, &clock, cycle, whole).0 {
-        Ok(state) => state,
+    let (state, finished, jerk) = match command(&h.motion, &clock, cycle, whole).0 {
+        Ok(found) => found,
         Err(_) => return None,
     };
-    // Nobody asks for the steps here.
-    let mut work = 0;
-    let finished = ended(&h.motion, &clock, cycle, whole, &mut work);
     let new = fresh && h.clock.count == 0 && h.clock.passed == 0;
-    let answer = control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk: jerk(&h.motion, &clock, cycle, whole, &mut work) };
+    let answer = control::Output { state, finished, new_calculation: new, time: stamp(&clock, cycle), jerk };
     let i = h.joint.input;
     let input = Input { control: i.control, current: state, target: i.target, limits: i.limits };
     Some((answer, Held { joint: Joint { mode: h.joint.mode, input }, motion: h.motion, clock }))
