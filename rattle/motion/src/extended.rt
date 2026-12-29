@@ -8,11 +8,10 @@ use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
 
 use crate::input::{Control, Error, Input};
 use crate::plan::{INFINITY, near, relaxed, settled};
-use crate::reason::check;
 use crate::sample::{Trajectory, rounded};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Sides use sided as sided_as };
+ghost { from Rattle.motion.specs.Special use Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
@@ -104,7 +103,7 @@ pub(crate) fn kept(x: u64, y: u64, l: u64) -> bool
 fn passing(g: &D, r: &D) -> Option<u64>
     requires { (g.now.1 ≤ 3000) × (r.now.1 ≤ 3000) }
     requires some { ¬ (r.now.0 ≡ Q0) }
-    ensures { specs.Passing g.now.0 r.now.0 result }
+    ensures { Passing g.now.0 r.now.0 result }
 {
     let none = constant(0, 0);
     let g = if at_most(&none, g) { plus(g, &none) } else { sub(&none, g) };
@@ -136,7 +135,7 @@ fn positive(x: &D) -> bool
 // The motion that keeps the acceleration and, but for that, the speed `v` for the time `t`, a word: up to then nothing else changes.
 #[total]
 fn steady(input: &Input, v: u64, t: u64) -> Trajectory
-    ensures { result ≡ specs.steady-on input.now v t }
+    ensures { result ≡ steady_on input.now v t }
 {
     let jerked = input.limits.j_max.to_bits() != INFINITY;
     let a0 = if jerked { input.current.a.to_bits() } else { 0 };
@@ -159,35 +158,76 @@ fn inside(x: u64, l: u64) -> bool
     l == INFINITY || within(x, l)
 }
 
+// The acceleration that counts at the start: without a jerk limit it may jump, and then to 0 alone.
+#[total]
+fn bent(input: &Input) -> u64
+    ensures { result ≡ bent_of input.now }
+{
+    if input.limits.j_max.to_bits() == INFINITY { 0 } else { input.current.a.to_bits() }
+}
+
+#[total]
+fn by_position(input: &Input) -> bool
+    ensures { result ≡ true → input.now.control ≡ types.Position }
+    ensures back { result ≡ false → input.now.control ≡ types.Velocity }
+{
+    match input.control {
+        Control::Position => true,
+        Control::Velocity => false,
+    }
+}
+
+// Whether the target has the acceleration of the start, and both are within the limits.
+#[total]
+fn stays(input: &Input) -> bool
+    ensures { result ≡ true → Stays input.now }
+    ensures back { result ≡ false → ¬ (Stays input.now) }
+{
+    let v = input.limits.v_max.to_bits();
+    if input.limits.j_max.to_bits() != INFINITY && !same(&decode(input.current.a.to_bits()), &decode(input.target.a.to_bits())) {
+        return false;
+    }
+    if !inside(bent(input), input.limits.a_max.to_bits()) {
+        return false;
+    }
+    !by_position(input) || (inside(input.current.v.to_bits(), v) && inside(input.target.v.to_bits(), v))
+}
+
+#[total]
+fn way(input: &Input) -> D
+    ensures { result.0 ≡ to_go input.now.control input.now }
+    ensures size { result.1 ≤ 1074 }
+    ensures limbs { result.2 ≤ 18 }
+{
+    match input.control {
+        Control::Position => difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())),
+        Control::Velocity => constant(0, 0),
+    }
+}
+
 // With a zero limit. The acceleration never changes, and there is at most one motion: the state that goes on as it is reaches the target.
 #[total]
 fn held(input: &Input) -> Result<Trajectory, Error>
     requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.current.v) × specs.Finite (to_bits input.now.target.v) }
-    ensures { specs.Held input.now result }
+    ensures { Held input.now result }
 {
-    let placed = match input.control {
-        Control::Position => true,
-        Control::Velocity => false,
-    };
-    let none = constant(0, 0);
-    let (v0, vf) = (input.current.v.to_bits(), input.target.v.to_bits());
-    let jerked = input.limits.j_max.to_bits() != INFINITY;
-    let (a0, af) = if jerked { (input.current.a.to_bits(), input.target.a.to_bits()) } else { (0, 0) };
-    let (v, a) = (input.limits.v_max.to_bits(), input.limits.a_max.to_bits());
-    let b = decode(a0);
-    if !same(&b, &decode(af)) || !inside(a0, a) || (placed && !(inside(v0, v) && inside(vf, v))) {
+    if !stays(input) {
         return Err(Error::NoMotion);
     }
-    let gain = difference(&decode(vf), &decode(v0));
-    let way = if placed { difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits())) } else { constant(0, 0) };
+    let none = constant(0, 0);
+    let placed = by_position(input);
+    let (a0, v0) = (bent(input), input.current.v.to_bits());
+    let b = decode(a0);
+    let gain = difference(&decode(input.target.v.to_bits()), &decode(v0));
+    let far = way(input);
     let level = same(&gain, &none);
-    if level && same(&way, &none) {
+    if level && same(&far, &none) {
         return Ok(steady(input, v0, 0));
     }
     // What changes, and at which rate.
     let flat = same(&b, &none);
-    let (g, r, rate) = if flat { (way, decode(v0), v0) } else { (gain, b, a0) };
-    if (placed && nought(v)) || (flat && !level) || !positive(&times(&g, &r)) || (placed && !flat && !joined(input)) {
+    let (g, r, rate) = if flat { (far, decode(v0), v0) } else { (gain, b, a0) };
+    if (placed && nought(input.limits.v_max.to_bits())) || (flat && !level) || !positive(&times(&g, &r)) || (placed && !flat && !joined(input)) {
         return Err(Error::NoMotion);
     }
     if !limit(rate % 9223372036854775808) {
@@ -202,8 +242,8 @@ fn held(input: &Input) -> Result<Trajectory, Error>
 // Whether the way and the speeds fit together at one acceleration: 2 a d = vf² - v0².
 #[total]
 fn joined(input: &Input) -> bool
-    ensures { result ≡ true → specs.Joined input.now }
-    ensures back { result ≡ false → ¬ (specs.Joined input.now) }
+    ensures { result ≡ true → Joined input.now }
+    ensures back { result ≡ false → ¬ (Joined input.now) }
 {
     let (v, w) = (decode(input.current.v.to_bits()), decode(input.target.v.to_bits()));
     let d = difference(&decode(input.target.p.to_bits()), &decode(input.current.p.to_bits()));
@@ -213,8 +253,9 @@ fn joined(input: &Input) -> bool
 // With neither an acceleration nor a jerk limit the speed may jump. There is a shortest motion only at a speed limit, or where nothing is to do.
 #[total]
 fn leaping(input: &Input) -> Result<Trajectory, Error>
+    requires free { to_bits input.now.limits.j_max ≡ specs.infinity }
     requires { specs.Finite (to_bits input.now.current.p) × specs.Finite (to_bits input.now.current.v) × specs.Finite (to_bits input.now.target.v) }
-    ensures { specs.Leapt input.now result }
+    ensures { Leapt input.now result }
 {
     let (v0, vf) = (input.current.v.to_bits(), input.target.v.to_bits());
     let level = same(&decode(v0), &decode(vf));
@@ -248,13 +289,11 @@ fn leaping(input: &Input) -> Result<Trajectory, Error>
 #[total]
 pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires { sided_as input.now ≡ false }
+    requires { Keeps_rules input.now }
     requires open { specs.extended input.now ≡ true }
-    ensures opened { specs.Opened input.now result }
+    requires free { specs.frozen input.now ≡ false → to_bits input.now.limits.j_max ≡ specs.infinity }
+    ensures opened { Opened input.now result }
 {
-    if check(input).is_some() {
-        return Err(Error::InvalidInput);
-    }
     if frozen(input) { held(input) } else { leaping(input) }
 }
 
@@ -262,13 +301,10 @@ pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
 #[total]
 pub(crate) fn ramp<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    requires { sided_as input.now ≡ false }
+    requires { Keeps_rules input.now }
     requires asked { (input.now.control ≡ types.Velocity) × (to_bits input.now.limits.j_max ≡ specs.infinity) × (specs.extended input.now ≡ false) }
-    ensures row { specs.VelocityPlain input.now result }
+    ensures row { Ramped input.now result }
 {
-    if check(input).is_some() {
-        return Err(Error::InvalidInput);
-    }
     let a = input.limits.a_max.to_bits();
     let gain = difference(&decode(input.target.v.to_bits()), &decode(input.current.v.to_bits()));
     let up = at_most(&constant(0, 0), &gain);
