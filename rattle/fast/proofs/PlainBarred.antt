@@ -1,0 +1,277 @@
+-- A joint of a group has no motion that ends near its target between two times, from inequalities at these two alone: the bounds on the way
+-- are convex in the time. On real numbers, for a joint whose first ramp goes up.
+mod PlainBarred where
+
+from Rattle.velocity_state.specs.Lemmas.Motion use bound
+from Rattle.velocity_state.specs.Motion use Changes
+from RattleFloats.Proofs.Real use of_abs_le, stable, total, ≤_antisymm, ≤_refl, ≤_trans, ◌<◌
+from RattleFloats.Solve.Real use atom, follows, lin, multiple, of_≡, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from Rattle.fast.crate.proofs.PlainShorter use four, two
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Solver.Order use abs_of_nonneg, abs_of_nonpos, mul_cancel, square_nonneg
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+either : (x y : ℝ) → (x ≤ y → ⊥) → (y ≤ x → ⊥) → ⊥
+either x y one other = one (stable x y (λ no. other (total x y no)))
+
+-- A convex function that is below X at both ends of an interval is below it between them.
+between : (A B C X e p q t : ℝ) → 𝟘 ≤ A → 𝟘 < e → p ≤ t → t ≤ q → A * (p * p) + B * p + C + e ≤ X → A * (q * q) + B * q + C + e ≤ X
+    → X ≤ A * (t * t) + B * t + C → ⊥
+between A B C X e p q t A0 e0 pt tq first last far =
+    let e1 = total _ _ e0 in
+    let pt0 : 𝟘 ≤ t - p = lin pt (reify atom) unfold follows in tt in
+    let tq0 : 𝟘 ≤ q - t = lin tq (reify atom) unfold follows in tt in
+    let pq0 : 𝟘 ≤ q - p = lin (pt & tq) (reify atom) unfold follows in tt in
+    let one : 𝟘 ≤ (q - t) * (t - p) = lin (tq0 ✕ pt0) (reify atom) unfold follows in tt in
+    let wide : 𝟘 ≤ (q - t) * (t - p) * (q - p) = lin (one ✕ pq0) (reify atom) unfold follows in tt in
+    let bow : 𝟘 ≤ A * ((q - t) * (t - p) * (q - p)) = lin (A0 ✕ wide) (reify atom) unfold follows in tt in
+    let flat : (q - p) * e ≤ 𝟘 * e = lin (tq0 ✕ first & pt0 ✕ last & bow & pq0 ✕ far) (reify atom) unfold follows in tt in
+    let same : q ≤ p = lin (mul_cancel ℝ_algebra (q - p) 𝟘 e e0 flat) (reify atom) unfold follows in tt in
+    let t_is : t ≡ p = ≤_antisymm t p (lin (tq & same) (reify atom) unfold follows in tt) pt in
+    let far : X ≤ A * (p * p) + B * p + C = subst (λ z. X ≤ A * (z * z) + B * z + C) t_is far in
+    e0 (lin (far & first) (reify atom) unfold follows in tt)
+
+-- A speed that goes z past both ends makes room for a longer error, but loses more of the way, up to the square of what may be missed.
+dip : (ends k k' r g z : ℝ) → 𝟘 ≤ k → 𝟘 ≤ ends → 𝟘 ≤ r → 𝟘 ≤ z → 𝟘 ≤ g - two z → k * k ≤ k' - k → k ≤ ½
+    → k * ((ends + two (r + z)) * (r + g)) - four (z * (g - z)) ≤ k' * ((ends + two r) * (r + g))
+dip ends k k' r g z k0 ends0 r0 z0 h0 more small =
+    let g0 : 𝟘 ≤ g = lin (h0 & z0) (reify atom) unfold follows in tt in
+    let p0 : 𝟘 ≤ r + g = lin (r0 & g0) (reify atom) unfold follows in tt in
+    let kp : 𝟘 ≤ k * (r + g) = lin (k0 ✕ p0) (reify atom) unfold follows in tt in
+    let kk = square_nonneg ℝ_algebra k in
+    let k1 : 𝟘 ≤ k' - k - k * k = lin more (reify atom) unfold follows in tt in
+    let ends_p : 𝟘 ≤ ends * (r + g) = lin (ends0 ✕ p0) (reify atom) unfold follows in tt in
+    let r_p : 𝟘 ≤ r * (r + g) = lin (r0 ✕ p0) (reify atom) unfold follows in tt in
+    stable _ _ (λ no. either (k * (r + g)) g
+      (λ it. let it0 : 𝟘 ≤ g - k * (r + g) = lin it (reify atom) unfold follows in tt in
+        no (lin (z0 ✕ it0 & z0 ✕ h0 & k1 ✕ ends_p & kk ✕ ends_p & k1 ✕ r_p & kk ✕ r_p) (reify atom) unfold follows in tt))
+      (λ it.
+        let it0 : 𝟘 ≤ k * (r + g) - g = lin it (reify atom) unfold follows in tt in
+        let half : 𝟘 ≤ ½ - k = lin small (reify atom) unfold follows in tt in
+        let long : 𝟘 ≤ two r - (r + g) = lin (it & half ✕ p0) (reify atom) unfold follows in tt in
+        let long_p : 𝟘 ≤ (r + g) * (two r - (r + g)) = lin (p0 ✕ long) (reify atom) unfold follows in tt in
+        no (lin (kp ✕ h0 & kp ✕ it0 & kk ✕ long_p & z0 ✕ h0 & z0 ✕ z0 & k1 ✕ ends_p & kk ✕ ends_p & k1 ✕ r_p) (reify atom) unfold follows in tt)))
+
+-- All speeds: the start U and the end E, the limit V, the higher end M and the lower one m, r between them, and `ends` the sizes of both.
+-- g is the time beside the one ramp, by the acceleration, and all ways are four times as long. k and k' are what a motion may miss, by the
+-- speeds and the time.
+mod _ (U E V M m r ends k k' : ℝ) where
+  -- Over a peak, without the limit and under it, and without a peak.
+  abbrev pub free : ℝ → ℝ
+  free g = g * (g + four M) + k * ((ends + (g + two (M - U))) * (r + g))
+
+  abbrev pub held : ℝ → ℝ
+  held g = four (g * V - (V - M) * (V - M)) + k * ((ends + two (V - U)) * (r + g))
+
+  abbrev pub level : ℝ → ℝ
+  level g = four (m * g) + k' * ((ends + two r) * (r + g))
+
+  abbrev pub Ends : Type 1
+  Ends = ((M ≡ E) × (m ≡ U) × (r ≡ E - U)) ⊎ ((M ≡ U) × (m ≡ E) × (r ≡ U - E))
+
+  -- The target is out of reach at g.
+  abbrev pub Out : (X e g : ℝ) → Type 0
+  Out X e g = (level g + e ≤ X) × ((free g + e ≤ X) ⊎ ((two (V - M) ≤ g) × (held g + e ≤ X)))
+
+  -- What a motion that ends near the target would need.
+  abbrev pub Gets : (X g : ℝ) → Type 0
+  Gets X g = (X ≤ level g) ⊎ ((X ≤ free g) × (two (V - M) ≤ g → X ≤ held g))
+
+  mod _ (k0 : 𝟘 ≤ k) (ends0 : 𝟘 ≤ ends) (V0 : 𝟘 ≤ V) (UV : U ≤ V) (MV : M ≤ V) (r0 : 𝟘 ≤ r) where
+    grows : (p q : ℝ) → p ≤ q → held p ≤ held q
+    grows p q pq =
+        let speeds : 𝟘 ≤ ends + two (V - U) = lin (ends0 & UV) (reify atom) unfold follows in tt in
+        let allowed : 𝟘 ≤ k * (ends + two (V - U)) = lin (k0 ✕ speeds) (reify atom) unfold follows in tt in
+        lin (V0 ✕ pq & allowed ✕ pq) (reify atom) unfold follows in tt
+
+    pub barred : (X e p q g : ℝ) → 𝟘 < e → p ≤ g → g ≤ q → Out X e p → Out X e q → Gets X g → ⊥
+    barred X e p q g e0 pg gq (flat_p, over_p) (flat_q, over_q) = elim [
+      | inl near ↦ between 𝟘 (four m + k' * (ends + two r)) (k' * ((ends + two r) * r)) X e p q g (≤_refl 𝟘) e0 pg gq
+          (lin flat_p (reify atom) unfold follows in tt) (lin flat_q (reify atom) unfold follows in tt) (lin near (reify atom) unfold follows in tt)
+      | inr (over, under) ↦
+          let bow : (y : ℝ) → g ≤ y → free p + e ≤ X → free y + e ≤ X → ⊥ =
+            λ y gy one other. between (𝟙 + k) (four M + k * (ends + two (M - U) + r)) (k * ((ends + two (M - U)) * r)) X e p y g (lin k0 (reify atom) unfold follows in tt) e0 pg gy
+              (lin one (reify atom) unfold follows in tt) (lin other (reify atom) unfold follows in tt) (lin over (reify atom) unfold follows in tt) in
+          let less : (y : ℝ) → two (V - M) ≤ y → held y ≤ free y =
+            λ y wide.
+              let square = square_nonneg ℝ_algebra (y - two (V - M)) in
+              let past : 𝟘 ≤ y - two (V - M) = lin wide (reify atom) unfold follows in tt in
+              let time : 𝟘 ≤ r + y = lin (r0 & MV & wide) (reify atom) unfold follows in tt in
+              let more : 𝟘 ≤ (y - two (V - M)) * (r + y) = lin (past ✕ time) (reify atom) unfold follows in tt in
+              lin (square & k0 ✕ more) (reify atom) unfold follows in tt in
+          let z = two (V - M) in
+          elim over_q [
+            | inl at_q ↦ elim over_p [
+              | inl at_p ↦ bow q gq at_p at_q
+              | inr (wide, _) ↦ e0 (lin (under (≤_trans _ _ _ wide pg) & grows g q gq & less q (≤_trans _ _ _ wide (≤_trans _ _ _ pg gq)) & at_q) (reify atom) unfold follows in tt)
+            ]
+            | inr (wide_q, at_q) ↦ either z g
+                (λ zg. e0 (lin (under zg & grows g q gq & at_q) (reify atom) unfold follows in tt))
+                (λ gz.
+                  let at_z : free z + e ≤ X = lin (grows z q wide_q & at_q) (reify atom) unfold follows in tt in
+                  elim over_p [
+                    | inl at_p ↦ bow z gz at_p at_z
+                    | inr (wide, _) ↦ e0 (lin (under (≤_trans _ _ _ wide pg) & grows g q gq & at_q) (reify atom) unfold follows in tt)
+                  ])
+          ]
+    ]
+
+  -- ---- The motions of a time s
+
+  mod _ (k0 : 𝟘 ≤ k) (ends0 : 𝟘 ≤ ends) (UV : U ≤ V) (MV : M ≤ V) (sides : Ends) (r0 : 𝟘 ≤ r) (d a ia s x : ℝ) (a0 : 𝟘 < a) (inverse : a * ia ≡ 𝟙) where
+    -- Four times how far the target is past the end of the one ramp, and what the time leaves beside that ramp.
+    abbrev pub past : ℝ
+    past = four (a * d) - two (r * (U + E))
+
+    abbrev left : ℝ
+    left = a * s - r
+
+    a1 : 𝟘 ≤ a
+    a1 = total _ _ a0
+
+    mod _ (path : Changes (d + x) U E V a s) where
+      pub long : 𝟘 ≤ a * s - r
+      long =
+          let it = path.6 𝟘 s (≤_refl 𝟘) path.2 (≤_refl s) in
+          elim sides [
+            | inl (_, _, is) ↦ lin (it.3 & of_≡ path.3 & of_≡ path.4 & of_≡ is) (reify atom) unfold follows in tt
+            | inr (_, _, is) ↦ lin (it.2 & of_≡ path.3 & of_≡ path.4 & of_≡ is) (reify atom) unfold follows in tt
+          ]
+
+      -- A motion of any kind that misses the target by no more than the speeds at the ends allow. c is four times that, for each second.
+      pub any : four (neg (a * x)) ≤ k * (ends * (a * s)) → Gets past left
+      any miss =
+          let top = ½ * (a * s + U + E) in
+          let turn : 𝟘 ≤ left + two (M - U) = elim sides [
+            | inl (is, _, is_r) ↦ lin (long & r0 & of_≡ is & of_≡ is_r) (reify atom) unfold follows in tt
+            | inr (is, _, _) ↦ lin (long & of_≡ is) (reify atom) unfold follows in tt
+          ] in
+          let time : 𝟘 ≤ a * s = lin (long & r0) (reify atom) unfold follows in tt in
+          let some : 𝟘 ≤ (left + two (M - U)) * (a * s) = lin (turn ✕ time) (reify atom) unfold follows in tt in
+          let room : 𝟘 ≤ V - U = lin UV (reify atom) unfold follows in tt in
+          let some_held : 𝟘 ≤ (V - U) * (a * s) = lin (room ✕ time) (reify atom) unfold follows in tt in
+          let UM : U ≤ M = elim sides [ inl (is, _, is_r) ↦ lin (r0 & of_≡ is & of_≡ is_r) (reify atom) unfold follows in tt | inr (is, _, _) ↦ lin (of_≡ is) (reify atom) unfold follows in tt ] in
+          let EM : E ≤ M = elim sides [ inl (is, _, _) ↦ lin (of_≡ is) (reify atom) unfold follows in tt | inr (is, _, is_r) ↦ lin (r0 & of_≡ is & of_≡ is_r) (reify atom) unfold follows in tt ] in
+          let low : (U ≤ top) × (E ≤ top) = elim sides [
+            | inl (is, _, is_r) ↦ (lin (long & r0 & of_≡ is_r) (reify atom) unfold follows in tt, lin (long & r0 & of_≡ is_r) (reify atom) unfold follows in tt)
+            | inr (is, _, is_r) ↦ (lin (long & r0 & of_≡ is_r) (reify atom) unfold follows in tt, lin (long & r0 & of_≡ is_r) (reify atom) unfold follows in tt)
+          ] in
+          let it = bound (d + x) U E V V a ia a0 inverse s top path low.0 low.1 (lin tt (reify atom) unfold follows in tt) in
+          inr (elim sides [
+              | inl (is, _, is_r) ↦ let some = rw (is, is_r) at some in rw (is, is_r) (lin (it & miss & k0 ✕ some) (reify atom) unfold follows in tt)
+              | inr (is, _, is_r) ↦ let some = rw (is, is_r) at some in rw (is, is_r) (lin (it & miss & k0 ✕ some) (reify atom) unfold follows in tt)
+            ],
+            λ wide.
+              let UV2 : V + V ≤ a * s + U + E = elim sides [
+                | inl (is, _, is_r) ↦ lin (wide & of_≡ is & of_≡ is_r) (reify atom) unfold follows in tt
+                | inr (is, _, is_r) ↦ lin (wide & of_≡ is & of_≡ is_r) (reify atom) unfold follows in tt
+              ] in
+              let it = bound (d + x) U E V V a ia a0 inverse s V path UV (≤_trans _ _ _ EM MV) UV2 in
+              elim sides [
+                | inl (is, _, is_r) ↦ rw (is, is_r) (lin (it & miss & k0 ✕ some_held) (reify atom) unfold follows in tt)
+                | inr (is, _, is_r) ↦ rw (is, is_r) (lin (it & miss & k0 ✕ some_held) (reify atom) unfold follows in tt)
+              ])
+
+    -- A motion over the speed w, at the full acceleration before and after it.
+    mod _ (w t1 t2 t3 : ℝ) (wV : w ≤ V) (first : a * t1 ≡ abs (w - U)) (last : a * t3 ≡ abs (w - E)) (t20 : 𝟘 ≤ t2) (all : t1 + t2 + t3 ≡ s)
+          (way : ½ * ((U + w) * t1 + (w + E) * t3) + w * t2 ≡ d + x) where
+      whole : (y z : ℝ) → a * t1 ≡ y → a * t3 ≡ z → (𝟘 ≤ a * s - y - z) × (four (a * d) + four (a * x) ≡ two ((U + w) * y + (w + E) * z) + four (w * (a * s - y - z)))
+      whole y z one other =
+          let rest : a * t2 ≡ a * s - y - z = to_≡ (lin (multiple a (of_≡ all) & of_≡ one & of_≡ other) (reify atom) unfold follows in tt) in
+          (lin (a1 ✕ t20 & of_≡ rest) (reify atom) unfold follows in tt,
+            to_≡ (lin (multiple (four a) (of_≡ way) & multiple (two (U + w)) (of_≡ one) & multiple (two (w + E)) (of_≡ other) & multiple (four w) (of_≡ rest)) (reify atom) unfold follows in tt))
+
+      pub over : k * k ≤ k' - k → k ≤ ½ → four (neg (a * x)) ≤ k * ((ends + two (abs (w - U))) * (a * s)) → (Gets past left → ⊥) → ⊥
+      over more small miss not =
+          let S0 : (y z : ℝ) → 𝟘 ≤ y → 𝟘 ≤ z → 𝟘 ≤ a * s - y - z → 𝟘 ≤ a * s = λ y z y0 z0 h. lin (y0 & z0 & h) (reify atom) unfold follows in tt in
+          let above : U ≤ w → E ≤ w → ⊥ = λ Uw Ew.
+            let y0 : 𝟘 ≤ w - U = lin Uw (reify atom) unfold follows in tt in
+            let z0 : 𝟘 ≤ w - E = lin Ew (reify atom) unfold follows in tt in
+            let y_is = abs_of_nonneg ℝ_algebra (w - U) y0 in
+            let (h0, is) = whole _ _ (first ∙ y_is) (last ∙ abs_of_nonneg ℝ_algebra (w - E) z0) in
+            let miss = rw y_is at miss in
+            let p0 = S0 _ _ y0 z0 h0 in
+            let square = square_nonneg ℝ_algebra (a * s - (w - U) - (w - E)) in
+            let slack = h0 ✕ p0 in
+            let under : 𝟘 ≤ V - w = lin wV (reify atom) unfold follows in tt in
+            let under_h = under ✕ h0 in
+            let under_p = under ✕ p0 in
+            not (elim sides [
+              | inl (M_is, _, r_is) ↦ rw (M_is, r_is) (inr (
+                  lin (miss & of_≡ is & square & k0 ✕ slack) (reify atom) unfold follows in tt,
+                  λ wide. let wide0 : 𝟘 ≤ a * s - (E - U) - two (V - E) = lin wide (reify atom) unfold follows in tt in
+                    lin (miss & of_≡ is & under ✕ wide0 & under_h & k0 ✕ under_p) (reify atom) unfold follows in tt))
+              | inr (M_is, _, r_is) ↦ rw (M_is, r_is) (inr (
+                  lin (miss & of_≡ is & square & k0 ✕ slack) (reify atom) unfold follows in tt,
+                  λ wide. let wide0 : 𝟘 ≤ a * s - (U - E) - two (V - U) = lin wide (reify atom) unfold follows in tt in
+                    lin (miss & of_≡ is & under ✕ wide0 & under_h & k0 ✕ under_p) (reify atom) unfold follows in tt))
+            ]) in
+          let rising : U ≤ w → w ≤ E → ⊥ = λ Uw wE.
+            let y0 : 𝟘 ≤ w - U = lin Uw (reify atom) unfold follows in tt in
+            let z0 : w - E ≤ 𝟘 = lin wE (reify atom) unfold follows in tt in
+            let y_is = abs_of_nonneg ℝ_algebra (w - U) y0 in
+            let (h0, is) = whole _ _ (first ∙ y_is) (last ∙ abs_of_nonpos ℝ_algebra (w - E) z0) in
+            let miss = rw y_is at miss in
+            elim sides [
+              | inr (_, _, r_is) ↦ above Uw (lin (Uw & r0 & of_≡ r_is) (reify atom) unfold follows in tt)
+              | inl (M_is, _, r_is) ↦
+                  let g0 : 𝟘 ≤ a * s - (E - U) = lin h0 (reify atom) unfold follows in tt in
+                  let r1 : 𝟘 ≤ E - U = lin (r0 & of_≡ r_is) (reify atom) unfold follows in tt in
+                  let p0 : 𝟘 ≤ a * s = lin (g0 & r1) (reify atom) unfold follows in tt in
+                  let up : 𝟘 ≤ E - w = lin wE (reify atom) unfold follows in tt in
+                  let top : 𝟘 ≤ V - E = lin (MV & of_≡ M_is) (reify atom) unfold follows in tt in
+                  let under : 𝟘 ≤ V - w = lin wV (reify atom) unfold follows in tt in
+                  not (rw (M_is, r_is) (inr (
+                    lin (miss & of_≡ is & up ✕ g0 & g0 ✕ g0 & k0 ✕ (up ✕ p0) & k0 ✕ (g0 ✕ p0)) (reify atom) unfold follows in tt,
+                    λ wide. let wide0 : 𝟘 ≤ a * s - (E - U) - two (V - E) = lin wide (reify atom) unfold follows in tt in
+                      lin (miss & of_≡ is & under ✕ wide0 & top ✕ up & top ✕ top & k0 ✕ (under ✕ p0)) (reify atom) unfold follows in tt)))
+            ] in
+          let falling : w ≤ U → E ≤ w → ⊥ = λ wU Ew.
+            let y0 : w - U ≤ 𝟘 = lin wU (reify atom) unfold follows in tt in
+            let z0 : 𝟘 ≤ w - E = lin Ew (reify atom) unfold follows in tt in
+            let y_is = abs_of_nonpos ℝ_algebra (w - U) y0 in
+            let (h0, is) = whole _ _ (first ∙ y_is) (last ∙ abs_of_nonneg ℝ_algebra (w - E) z0) in
+            let miss = rw y_is at miss in
+            elim sides [
+              | inl (_, _, r_is) ↦ above (lin (Ew & r0 & of_≡ r_is) (reify atom) unfold follows in tt) Ew
+              | inr (M_is, m_is, r_is) ↦
+                  let g0 : 𝟘 ≤ a * s - (U - E) = lin h0 (reify atom) unfold follows in tt in
+                  let r1 : 𝟘 ≤ U - E = lin (r0 & of_≡ r_is) (reify atom) unfold follows in tt in
+                  let p0 : 𝟘 ≤ a * s = lin (g0 & r1) (reify atom) unfold follows in tt in
+                  let up : 𝟘 ≤ U - w = lin wU (reify atom) unfold follows in tt in
+                  let low : 𝟘 ≤ w - E = lin Ew (reify atom) unfold follows in tt in
+                  let top : 𝟘 ≤ V - U = lin UV (reify atom) unfold follows in tt in
+                  let k1 : 𝟘 ≤ k' - k = lin (more & square_nonneg ℝ_algebra k) (reify atom) unfold follows in tt in
+                  let speeds : 𝟘 ≤ ends + two (U - E) = lin (ends0 & r1) (reify atom) unfold follows in tt in
+                  either (k * (a * s)) (two (a * s - (U - E)))
+                    (λ it. let it0 : 𝟘 ≤ two (a * s - (U - E)) - k * (a * s) = lin it (reify atom) unfold follows in tt in
+                      not (rw (M_is, r_is) (inr (
+                        lin (miss & of_≡ is & up ✕ it0 & g0 ✕ g0 & k0 ✕ (g0 ✕ p0)) (reify atom) unfold follows in tt,
+                        λ wide. let wide0 : 𝟘 ≤ a * s - (U - E) - two (V - U) = lin wide (reify atom) unfold follows in tt in
+                          lin (miss & of_≡ is & up ✕ it0 & top ✕ wide0 & top ✕ g0 & top ✕ top & k0 ✕ (top ✕ p0)) (reify atom) unfold follows in tt))))
+                    (λ it. let it0 : 𝟘 ≤ k * (a * s) - two (a * s - (U - E)) = lin it (reify atom) unfold follows in tt in
+                      not (rw (m_is, r_is) (inl (lin (miss & of_≡ is & low ✕ it0 & k1 ✕ (speeds ✕ p0)) (reify atom) unfold follows in tt))))
+            ] in
+          let below : w ≤ U → w ≤ E → ⊥ = λ wU wE.
+            let y0 : w - U ≤ 𝟘 = lin wU (reify atom) unfold follows in tt in
+            let z0 : w - E ≤ 𝟘 = lin wE (reify atom) unfold follows in tt in
+            let y_is = abs_of_nonpos ℝ_algebra (w - U) y0 in
+            let (h0, is) = whole _ _ (first ∙ y_is) (last ∙ abs_of_nonpos ℝ_algebra (w - E) z0) in
+            let miss = rw y_is at miss in
+            not (elim sides [
+              | inl (_, m_is, r_is) ↦
+                  let r1 : 𝟘 ≤ E - U = lin (r0 & of_≡ r_is) (reify atom) unfold follows in tt in
+                  let it = dip ends k k' (E - U) (a * s - (E - U)) (U - w) k0 ends0 r1 (lin wU (reify atom) unfold follows in tt) (lin h0 (reify atom) unfold follows in tt) more small in
+                  let p0 : 𝟘 ≤ a * s = lin (y0 & z0 & h0) (reify atom) unfold follows in tt in
+                  rw (m_is, r_is) (inl (lin (miss & of_≡ is & it & k0 ✕ (r1 ✕ p0)) (reify atom) unfold follows in tt))
+              | inr (_, m_is, r_is) ↦
+                  let r1 : 𝟘 ≤ U - E = lin (r0 & of_≡ r_is) (reify atom) unfold follows in tt in
+                  let it = dip ends k k' (U - E) (a * s - (U - E)) (E - w) k0 ends0 r1 (lin wE (reify atom) unfold follows in tt) (lin h0 (reify atom) unfold follows in tt) more small in
+                  rw (m_is, r_is) (inl (lin (miss & of_≡ is & it) (reify atom) unfold follows in tt))
+            ]) in
+          either U w
+            (λ Uw. either E w (λ Ew. above Uw Ew) (λ wE. rising Uw wE))
+            (λ wU. either E w (λ Ew. falling wU Ew) (λ wE. below wU wE))
