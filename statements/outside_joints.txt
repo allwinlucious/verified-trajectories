@@ -21,7 +21,7 @@ deps = [
 
 == rattle/outside_joints/src/clock.rt
 #![dialect(Rattle)]
-use joint_modes::clock::{ self as within, Clock, near_time, paired, reading_at, time };
+use joint_modes::clock::{ self as within, Clock, near_time, paired, reading_at, readings, time };
 use joint_modes::motion::{ Motion as Main, rate };
 use motion::input::{ Error, State };
 use motion::rate::jerk_at;
@@ -43,8 +43,8 @@ ghost { from Rattle.ramps.specs use Each, counted as at_least };
 ghost { from Rattle.joint_modes.types use Own, Shared };
 ghost { from Rattle.pairs.specs use Normal, Within, exact };
 ghost
-  { from Rattle.outside_joints.specs.Clock use Instant, JerkOn, Moved, Reads, Seen, Shown, Slid, ending, sampling,
-  state-of as state_of, turning }
+  { from Rattle.outside_joints.specs.Clock use Beside, Instant, JerkOn, Moved, Reads, Seen, Shown, Slid, ending,
+  sampling, state-of as state_of, turning }
   ;
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 #[total] pub fn sample(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<State, Error>, u64, u64,
@@ -71,8 +71,12 @@ ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌+◌ as ◌⊞◌, ◌-◌
   ensures only { (r : _) → ((t : _) → Instant whole m.now clock.now cycle t → JerkOn m.now t r) → r ≡ result }
   ensures steps { work.new ≤ work.old + turning m.now }
   ensures least { at_least work.old 4 ≤ work.new }
-#[total] pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State, bool, f64), Error
-  >, u64, u64, u64)
+#[inline(always)] #[total] pub fn commands(m1: &Motion, m2: &Motion, m3: &Motion, m4: &Motion, clock: &Clock,
+  cycle: f64) -> [Option<(State, bool, f64)>; 4]
+  requires { Regular cycle }
+  ensures { Beside [m1.now, m2.now, m3.now, m4.now] clock.now cycle result }
+#[inline(always)] #[total] pub fn command(m: &Motion, clock: &Clock, cycle: f64, whole: bool) ->(Result<(State
+  , bool, f64), Error>, u64, u64, u64)
   requires { Regular cycle }
   ensures { (out : _) → result.0 ≡ Ok out → Reads whole m.now clock.now cycle out }
   ensures refused { (e : _) → result.0 ≡ Err e → Seen whole m.now clock.now cycle (Err e) }
@@ -182,13 +186,14 @@ ghost { from Rattle.motion.specs use value };
 
 == rattle/outside_joints/src/motion.rt
 #![dialect(Rattle)]
-use joint_modes::clock::{ Clock, since };
+use joint_modes::clock::{ Clock, since, state_at };
 use joint_modes::joints::{ Joint, drifts, outruns };
 use joint_modes::motion::{ self as main, Motion as Main, rate, span };
 use motion::input::{ Error, State };
 use motion::sample;
 use outside::parts::{ self, Lead, led, start };
-use pairs::pair::below;
+use pairs::exact::Pair;
+use pairs::pair::{ above, below };
 use ramps::fixed::{ F, at_most, blank, set_decode, set_difference, set_plus };
 use ramps::input::finite;
 use ramps::near::{ self, N };
@@ -196,10 +201,12 @@ use ramps::nat::{ D, constant, decode, plus, sub, times };
 use shared_motion::near::state;
 use shared_motion::quick;
 use shared_motion::sample::{ self as shared, Shared };
-ghost { from Rattle.joint_modes.specs.Clock use on };
+ghost { from Rattle.joint_modes.specs.Clock use Since, StateAt, on };
+ghost { from Rattle.pairs.specs use exact };
 ghost { from Rattle.outside_joints.specs.Span use whole as length_of };
 ghost { from Rattle.ramps.specs use Each };
 ghost { from Rattle.motion.specs use value };
+ghost { from Rattle.motion.specs.Quick use Timed };
 ghost { from Rattle.outside.specs use begins };
 ghost { from reals.Rational.Rat use 𝟘 as qzero, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌ };
 #[derive(Copy, Clone, Drop)] pub struct Motion { pub main: Main, pub lead: Lead, }
@@ -465,8 +472,9 @@ Followed d i None =
 
 == rattle/outside_joints/specs/Clock.antt
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, Some, false, true, ℕ, cond, eqb, ◌+◌, ◌-◌, ◌≡◌, ◌≢◌,
-  ◌⊎◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use List, Option, Bool, Err, Ok, Result, Some, false, true, ℕ, cond, eqb, ◌+◌, ◌-◌
+  , ◌≡◌, ◌≢◌, ◌⊎◌
 use Rattle.joint_modes.specs.Clock as C
 use Rattle.joint_modes.specs.Jerk as J
 from Rattle.joint_modes.types use clock-Clock, motion-Motion as Main, Own, Shared
@@ -531,6 +539,13 @@ Reads whole m c δ out =
   × (out.1 ≡ true → EndedOn m t)
   × (out.1 ≡ false → UnderwayOn m t)
   × JerkOn m t out.2)
+abbrev pub Beside : List Move → clock-Clock → Float → List (Option (input-State
+  × Bool
+  × Float)) → Type 0
+Beside ms c δ told =
+  (i : ℕ) (m : Move) (out : input-State
+  × Bool
+  × Float) → get_elem? ms i ≡ Some m → get_elem? told i ≡ Some (Some out) → Reads false m c δ out
 abbrev pub state-of : Result (input-State
   × Bool
   × Float) input-Error → Result input-State input-Error

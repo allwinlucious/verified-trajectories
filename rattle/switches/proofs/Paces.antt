@@ -1,0 +1,170 @@
+-- The exact state of a motion without a jerk limit, from its two switches.
+from Prim.Native.Nat use ℕ
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
+use Rattle.motion.specs as M
+use Rattle.shared_motion.specs as S
+from Rattle.shared_motion.specs use Fills, Phase, State3, at as states, begun, coded, differ, exact, going, level, lifted, negative, own, reference, sign, signed, square, up, value
+from Rattle.shared_motion.specs.Jerk use driven, jolt
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.switches.crate.proofs.Model use once
+from Rattle.switches.crate.proofs.Walks use cut-above, cut-below
+from Rattle.switches.specs use Tells, cut
+from Rattle.switches.specs.Speed use falls, gap, push-at, speed-at, square-at
+from Rattle.pairs.specs.Lemmas.Sizes use sizes
+from RattleFloats.Proofs.Held use abs_cases
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from native.Bool use eqb
+from native.Rat use leb→≤, total
+from reals.Rational.Rat use ◌//◌, ℚ, abs, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub last-is : (g : ℚ) → signed (negative g) g ≡ abs g
+last-is g = elim (abs_cases g) [
+  | inl (up', is) ↦ ap (λ b. signed (not b) g) (leb_yes 𝟘 g up') ∙ sym is
+  | inr (down, is) ↦ elim (which (leb 𝟘 g)) [
+      | inl e ↦ ap (λ b. signed (not b) g) e ∙ (lin (down & leb→≤ 𝟘 g (of_path _ e) & is) (reify atom) unfold follows in tt)
+      | inr e ↦ ap (λ b. signed (not b) g) e ∙ sym is
+    ]
+]
+
+abbrev pub phases : Bool → (x L W : ℚ) → ℕ → List Phase
+phases d x L W c = (x, up d) ∷ (W - (x + L), 0) ∷ (L, c) ∷ []
+
+rising : (d : Bool) → sign (up d) ≡ signed d (nat 1)
+rising true = refl
+rising false = refl
+
+code-is : (d : Bool) (g : ℚ) → sign (cond (differ (negative g) d) 1 2) ≡ signed (falls d g) (nat 1)
+code-is d g = go (differ (negative g) d)
+  where
+    go : (b : Bool) → sign (cond b 1 2) ≡ signed (not b) (nat 1)
+    go true = refl
+    go false = refl
+
+times-sign : (b : Bool) (x : ℚ) → signed b (nat 1) * x ≡ signed b x
+times-sign true x = (ring (reify atom) (unfold alike in tt))
+times-sign false x = (ring (reify atom) (unfold alike in tt))
+
+-- The place, the speed and the sign of the rate at the length S.
+abbrev pub Walked : (d f gone late : Bool) → (x L W S u v : ℚ) → ℕ → Type 0
+Walked d f gone late x L W S u v c =
+    ((states (phases d x L W c) S (u, v, 𝟘)).0.0 ≡ speed-at d f gone late u x L S W)
+    × ((states (phases d x L W c) S (u, v, 𝟘)).0.1 ≡ v + u * S + (1 // 2) * square-at d f x L S W)
+    × ((k : ℚ) → sign (coded (phases d x L W c) S) * k ≡ push-at d f gone late k)
+
+to-third : {A : Type 0} (a b c : Bool) (p q r s : A) → a ≡ false → b ≡ false → c ≡ true → cond a p (cond b q (cond c r s)) ≡ r
+to-third a b c p q r s x y z = ap (λ a. cond a p (cond b q (cond c r s))) x ∙ ap (λ b. cond b q (cond c r s)) y ∙ ap (λ c. cond c r s) z
+
+to-second : {A : Type 0} (a b : Bool) (p q r : A) → a ≡ false → b ≡ true → cond a p (cond b q r) ≡ q
+to-second a b p q r x y = ap (λ a. cond a p (cond b q r)) x ∙ ap (λ b. cond b q r) y
+
+to-code : (a b c : Bool) (p q r : ℕ) → a ≡ true → b ≡ true → c ≡ false → cond a (cond b (cond c 0 q) r) p ≡ q
+to-code a b c p q r x y z = ap (λ a. cond a (cond b (cond c 0 q) r) p) x ∙ ap (λ b. cond b (cond c 0 q) r) y ∙ ap (λ c. cond c 0 q) z
+
+to-none : (a b : Bool) (p q : ℕ) → a ≡ true → b ≡ false → cond a (cond b q 0) p ≡ 0
+to-none a b p q x y = ap (λ a. cond a (cond b q 0) p) x ∙ ap (λ b. cond b q 0) y
+
+square-is : (d f : Bool) (x L S W k m c1 c2 : ℚ) → k ≡ signed d (nat 1) → m ≡ signed f (nat 1) → cut (S - x) ≡ c1 → cut (L - (W - S)) ≡ c2
+    → square-at d f x L S W ≡ k * (S * S - c1 * c1) + m * (c2 * c2)
+square-is d f x L S W k m c1 c2 ks ms e1 e2 =
+    ap₂ (λ a b. signed d (S * S - a * a) + signed f (b * b)) e1 e2
+    ∙ ap₂ (λ a b. a + b) (sym (ap (λ z. z * (S * S - c1 * c1)) ks ∙ times-sign d _)) (sym (ap (λ z. z * (c2 * c2)) ms ∙ times-sign f _))
+
+walked : (d f gone late : Bool) (x L W S u v : ℚ) (c : ℕ) → sign c ≡ signed f (nat 1) → 𝟘 ≤ x → 𝟘 ≤ L → x + L ≤ W → 𝟘 ≤ S → S < W
+    → Tells gone (S - x) → Tells late (L - (W - S)) → Walked d f gone late x L W S u v c
+walked d f gone late x L W S u v c c-is x0 L0 fit S0 SW (inl (g, past)) (inl (l, begun')) =
+    let k = sign (up d) in
+    let m = sign c in
+    let r = W - (x + L) in
+    let q = L - (W - S) in
+    let state = to-third {A = State3 × ℕ} (leb S x) (leb (S - x) r) (leb (S - x - r) L) (M.advance k S (u, v, 𝟘), up d) (M.advance 𝟘 (S - x) (M.advance k x (u, v, 𝟘)), 0)
+          (M.advance m (S - x - r) (M.advance 𝟘 r (M.advance k x (u, v, 𝟘))), c) (M.advance m L (M.advance 𝟘 r (M.advance k x (u, v, 𝟘))), 0)
+          (leb_no S x (λ back. past (lin (back) (reify atom) unfold follows in tt))) (leb_no (S - x) r (λ back. begun' (lin (back) (reify atom) unfold follows in tt))) (leb_yes _ L (lin (total _ _ SW) (reify atom) unfold follows in tt)) in
+    let code = to-code (leb x S) (leb r (S - x)) (leb L (S - x - r)) (up d) c 0
+          (leb_yes x S (lin (total _ _ past) (reify atom) unfold follows in tt)) (leb_yes _ _ (lin (total _ _ begun') (reify atom) unfold follows in tt)) (leb_no L _ (λ back. SW (lin (back) (reify atom) unfold follows in tt))) in
+    let kx : k * x ≡ signed d x = ap (λ z. z * x) (rising d) ∙ times-sign d x in
+    let mq : m * q ≡ signed f q = ap (λ z. z * q) c-is ∙ times-sign f q in
+    let sq = square-is d f x L S W k m (S - x) q (rising d) c-is (cut-above _ past) (cut-above _ begun') in
+    (ap (λ z. z.0.0) state ∙ (lin (kx & mq) (reify atom) unfold follows in tt) ∙ sym (ap₂ (λ g l. speed-at d f g l u x L S W) g l),
+      ap (λ z. z.0.1) state ∙ (lin (sq) (reify atom) unfold follows in tt),
+      λ k. ap (λ c. sign c * k) code ∙ ap (λ z. z * k) c-is ∙ times-sign f k ∙ sym (ap₂ (λ g l. push-at d f g l k) g l))
+walked d f gone late x L W S u v c c-is x0 L0 fit S0 SW (inl (g, past)) (inr (l, waits)) =
+    let k = sign (up d) in
+    let m = sign c in
+    let r = W - (x + L) in
+    let state = to-second {A = State3 × ℕ} (leb S x) (leb (S - x) r) (M.advance k S (u, v, 𝟘), up d) (M.advance 𝟘 (S - x) (M.advance k x (u, v, 𝟘)), 0)
+          (cond (leb (S - x - r) L) (M.advance m (S - x - r) (M.advance 𝟘 r (M.advance k x (u, v, 𝟘))), c) (M.advance m L (M.advance 𝟘 r (M.advance k x (u, v, 𝟘))), 0))
+          (leb_no S x (λ back. past (lin (back) (reify atom) unfold follows in tt))) (leb_yes (S - x) r (lin (total _ _ waits) (reify atom) unfold follows in tt)) in
+    let code = to-none (leb x S) (leb r (S - x)) (up d) (cond (leb L (S - x - r)) 0 c) (leb_yes x S (lin (total _ _ past) (reify atom) unfold follows in tt)) (leb_no r (S - x) (λ back. waits (lin (back) (reify atom) unfold follows in tt))) in
+    let kx : k * x ≡ signed d x = ap (λ z. z * x) (rising d) ∙ times-sign d x in
+    let sq = square-is d f x L S W k m (S - x) 𝟘 (rising d) c-is (cut-above _ past) (cut-below _ (total _ _ waits)) in
+    (ap (λ z. z.0.0) state ∙ (lin (kx) (reify atom) unfold follows in tt) ∙ sym (ap₂ (λ g l. speed-at d f g l u x L S W) g l),
+      ap (λ z. z.0.1) state ∙ (lin (sq) (reify atom) unfold follows in tt),
+      λ k. ap (λ c. sign c * k) code ∙ (ring (reify atom) (unfold alike in tt)) ∙ sym (ap₂ (λ g l. push-at d f g l k) g l))
+walked d f gone late x L W S u v c c-is x0 L0 fit S0 SW (inr (g, before)) (inl (l, begun')) = absurd (before (lin (total _ _ begun' & fit) (reify atom) unfold follows in tt))
+walked d f gone late x L W S u v c c-is x0 L0 fit S0 SW (inr (g, before)) (inr (l, waits)) =
+    let k = sign (up d) in
+    let m = sign c in
+    let e1 = leb_yes S x (lin (total _ _ before) (reify atom) unfold follows in tt) in
+    let e2 = leb_no x S (λ back. before (lin (back) (reify atom) unfold follows in tt)) in
+    let kS : k * S ≡ signed d S = ap (λ z. z * S) (rising d) ∙ times-sign d S in
+    let sq = square-is d f x L S W k m 𝟘 𝟘 (rising d) c-is (cut-below _ (total _ _ before)) (cut-below _ (total _ _ waits)) in
+    let state : states (phases d x L W c) S (u, v, 𝟘) ≡ (M.advance k S (u, v, 𝟘), up d) = ap (λ b. cond b (M.advance k S (u, v, 𝟘), up d) (states ((W - (x + L), 0) ∷ (L, c) ∷ []) (S - x) (M.advance k x (u, v, 𝟘)))) e1 in
+    (ap (λ z. z.0.0) state ∙ (lin (kS) (reify atom) unfold follows in tt) ∙ sym (ap₂ (λ g l. speed-at d f g l u x L S W) g l),
+      ap (λ z. z.0.1) state ∙ (lin (sq) (reify atom) unfold follows in tt),
+      λ k. ap (λ b. sign (cond b (coded ((W - (x + L), 0) ∷ (L, c) ∷ []) (S - x)) (up d)) * k) e2 ∙ ap (λ z. z * k) (rising d) ∙ times-sign d k ∙ sym (ap₂ (λ g l. push-at d f g l k) g l))
+
+pub filled : (d : Bool) (x u w W : ℚ) → 𝟘 ≤ x → x + abs (gap d x u w) ≤ W → Fills W (level d x u w W)
+filled d x u w W x0 fit =
+    let g = gap d x u w in
+    let l = last-is g in
+    let g0 : 𝟘 ≤ abs g = (sizes g).2 in
+    ((x0, ((lin (fit & l) (reify atom) unfold follows in tt), (subst (λ y. 𝟘 ≤ y) (sym l) g0, tt))), (ring (reify atom) (unfold alike in tt)))
+
+inside : (m : sample-Shared) (T : ℚ) → m.kind ≡ 2 → 𝟘 < T → T < value m.t → exact m T ≡ own m (S.sped m (value m.j * T))
+inside m T kind up' before =
+    ap (λ c. cond c (begun m T) (going m T)) (leb_no T 𝟘 up')
+    ∙ ap (λ c. cond c (M.advance 𝟘 (value m.j * (T - value m.t)) (S.arrived m)) (own m (reference m (value m.j * T)))) (leb_no (value m.t) T before)
+    ∙ ap (λ k. own m (cond (eqb k 0) (S.blended m (value m.j * T)) (cond (eqb k 1) (S.levelled m (value m.j * T))
+        (cond (eqb k 2) (S.sped m (value m.j * T)) (cond (eqb k 3) (S.pulled m (value m.j * T)) (S.gliding m (value m.j * T))))))) kind
+
+pub paced : (m : sample-Shared) (gone late : Bool) (T i : ℚ) → m.kind ≡ 2 → value m.num ≡ nat 1 → value m.den ≡ nat 1 → 𝟘 < value m.j → 𝟘 < T → T < value m.t
+    → value m.j * i ≡ nat 1
+    → let d = S.is-down m in let x = value m.l0 in let u = value m.rv in let G = gap d x u (value m.rvf) in let f = falls d G in
+      let s = value m.j * T in let W = S.whole m in
+      𝟘 ≤ x → x + abs G ≤ W → s < W → Tells gone (s - x) → Tells late (abs G - (W - s))
+    → ((exact m T).0 ≡ push-at d f gone late (value m.j)) × ((exact m T).1 ≡ value m.j * speed-at d f gone late u x (abs G) s W)
+      × ((exact m T).2 ≡ square m * (value m.p0 + u * T + (1 // 2) * (square-at d f x (abs G) s W * i)))
+paced m gone late T i kind num den j0 T0 before one x0 fit SW g l =
+    let J = value m.j in
+    let d = S.is-down m in
+    let x = value m.l0 in
+    let u = value m.rv in
+    let G = gap d x u (value m.rvf) in
+    let f = falls d G in
+    let s = J * T in
+    let W = S.whole m in
+    let c = cond (differ (negative G) d) 1 2 in
+    let L = signed (negative G) G in
+    let is = last-is G in
+    let S0 : 𝟘 ≤ s = (lin (total _ _ j0 ✕ total _ _ T0) (reify atom) unfold follows in tt) in
+    let (a, v, k) = subst (λ L. Walked d f gone late x L W s u (J * value m.rp) c) (sym is) (walked d f gone late x (abs G) W s u (J * value m.rp) c (code-is d G) x0 (sizes G).2 fit S0 SW g l) in
+    let V = square-at d f x (abs G) s W in
+    let there = inside m T kind T0 before in
+    (ap (λ x. x.0) there ∙ once _ _ num ∙ k J ∙ ap (λ L. push-at d f gone late J) is,
+      ap (λ x. x.1) there ∙ once _ _ num ∙ ap (λ y. J * y) (a ∙ ap (λ L. speed-at d f gone late u x L s W) is),
+      ap (λ x. x.2) there ∙ ap₂ (λ d n. d * (square m * value m.p0) + n * ((S.sped m s).2 - square m * value m.rp)) den num
+        ∙ ap₂ (λ x y. x + y) (once (nat 1) _ refl) (once (nat 1) _ refl)
+        ∙ ap (λ y. square m * value m.p0 + ((6 // 1) * (J * y) - square m * value m.rp)) (v ∙ ap (λ L. J * value m.rp + u * s + (1 // 2) * square-at d f x L s W) is)
+        ∙ (lin (multiple (nat 3 * (J * V)) one) (reify atom) unfold follows in tt))
+
+pub still : (m : sample-Shared) (T : ℚ) → m.kind ≡ 2 → value m.num ≡ nat 1 → T < value m.t → jolt m T ≡ 𝟘
+still m T kind num before =
+    let J = value m.j in
+    let s = J * T in
+    ap (λ b. cond b 𝟘 (value m.num * driven m s)) (leb_no (value m.t) T before) ∙ once _ _ num
+    ∙ ap (λ k. cond (eqb k 0) (S.mixed (value m.weight) (sign (coded (S.low m) s) * J) (sign (coded (S.high m) s) * J))
+        (cond (eqb k 1) (sign (coded (level (S.is-down m) (value m.l0) (value m.ra) (value m.raf) (S.whole m)) s) * J) 𝟘)) kind

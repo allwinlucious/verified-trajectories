@@ -1,0 +1,535 @@
+-- The exact state of a joint's own motion with a jerk limit is a walk over the phases of one row.
+use Prim.Native.Nat as N
+from Prim.Native.Nat use suc, zero, ℕ
+use Rattle.motion.specs as M
+from Rattle.motion.specs use Scale, State3, Walk, advance, exact, initial, length-of, phase, sign, signed, step, value, walked
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
+from Rattle.motion.types use sample-Trajectory
+from Rattle.shared_motion.specs use Onward, Phase, at, coded, first, last, lengths, ramps, row
+from Rattle.switches.specs.Group use Goes, lasts
+from Rattle.switches.specs.Own use cube-of, square-of
+from Rattle.shared_motion.specs.Lemmas.Switches use same3
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from Rattle.motion.specs.Jerk use Turning
+from native.Rat use computes, leb→≤, mul-pos, total, ≤_antisymm
+from reals.Rational.Rat use ◌//◌, ℚ, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from native.Bool use eqb
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- ---- The walk that stops, phase by phase
+
+plain : Phase → M.Phase
+plain p = (p.0, false, 𝟘, p.1)
+
+abbrev stepped : List Phase → Walk → Walk
+stepped [] w = w
+stepped (p ∷ ps) w = stepped ps (step (p.0, false, 𝟘, p.1) w)
+
+past : (x y : ℚ) → leb x y ≡ false → y < x
+past x y no' le = false≢true (sym no' ∙ leb_yes x y le)
+
+stays : (ps : List Phase) (x : State3 × ℚ) → stepped ps (x, true) ≡ (x, true)
+stays [] x = refl
+stays (p ∷ ps) x = stays ps x
+
+at-start : (ps : List Phase) (x : State3) → Onward ps → (at ps 𝟘 x).0 ≡ x
+at-start [] x on = refl
+at-start (p ∷ ps) x on =
+    ap (λ b. (cond b (advance (sign p.1) 𝟘 x, p.1) (at ps (𝟘 - p.0) (advance (sign p.1) p.0 x))).0) (leb_yes 𝟘 p.0 on.0)
+    ∙ same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+pub stops : (ps : List Phase) (s : ℚ) (x : State3) → Onward ps → 𝟘 ≤ s → s < lengths ps
+    → ((stepped ps ((x, s), false)).1 ≡ true) × ((stepped ps ((x, s), false)).0.0 ≡ (at ps s x).0)
+stops [] s x on s0 end = absurd (end s0)
+stops (p ∷ ps) s x on s0 end = elim (which (leb p.0 s)) [
+    | inl over ↦
+        let after = leb→≤ p.0 s (of_path _ over) in
+        let y = advance (sign p.1) p.0 x in
+        let next = stops ps (s - p.0) y on.1 (lin (after) (reify atom) unfold follows in tt) (λ back. end (lin (back) (reify atom) unfold follows in tt)) in
+        let moved = ap (λ b. stepped ps (M.passed (p.0, false, 𝟘, p.1) x s b)) over in
+        let same : (at ps (s - p.0) y).0 ≡ (at (p ∷ ps) s x).0 = elim (which (leb s p.0)) [
+            | inl le ↦
+                let is : s ≡ p.0 = ≤_antisymm _ _ (leb→≤ s p.0 (of_path _ le)) after in
+                let none : s - p.0 ≡ 𝟘 = (lin (is) (reify atom) unfold follows in tt) in
+                ap (λ r. (at ps r y).0) none ∙ at-start ps y on.1 ∙ ap (λ r. advance (sign p.1) r x) (sym is)
+                  ∙ sym (ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at ps (s - p.0) y)).0) le)
+            | inr gt ↦ sym (ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at ps (s - p.0) y)).0) gt)
+          ] in
+        (ap (λ w. w.1) moved ∙ next.0, ap (λ w. w.0.0) moved ∙ next.1 ∙ same)
+    | inr under ↦
+        let short = past p.0 s under in
+        let here = ap (λ b. stepped ps (M.passed (p.0, false, 𝟘, p.1) x s b)) under ∙ stays ps (advance (sign p.1) s x, s) in
+        (ap (λ w. w.1) here, ap (λ w. w.0.0) here
+          ∙ sym (ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at ps (s - p.0) (advance (sign p.1) p.0 x))).0) (leb_yes s p.0 (lin (short) (reify atom) unfold follows in tt))))
+  ]
+
+-- ---- The seven phases of a motion
+
+abbrev pub part-of : sample-Trajectory → ℕ → Phase
+part-of tr i = ((phase tr i).0, (phase tr i).3)
+
+abbrev pub seven : sample-Trajectory → List Phase
+seven tr = part-of tr 0 ∷ part-of tr 1 ∷ part-of tr 2 ∷ part-of tr 3 ∷ part-of tr 4 ∷ part-of tr 5 ∷ part-of tr 6 ∷ []
+
+-- No phase sets the acceleration.
+abbrev pub Turning-only : sample-Trajectory → Type 0
+Turning-only tr = (i : ℕ) → (phase tr i).1 ≡ false
+
+enters : (p : M.Phase) (w : Walk) → p.1 ≡ false → step p w ≡ step (p.0, false, 𝟘, p.3) w
+enters p w is = ap (λ b. step (p.0, b, p.2, p.3) w) is ∙ refl
+
+pub walked-is : (tr : sample-Trajectory) (t : ℚ) → Turning-only tr → walked tr t ≡ stepped (seven tr) ((initial tr, value tr.j * t), false)
+walked-is tr t only =
+    let e = λ (i : ℕ) (w : Walk). enters (phase tr i) w (only i) in
+    let q = λ (i : ℕ) (w : Walk). step ((phase tr i).0, false, 𝟘, (phase tr i).3) w in
+    let w0 : Walk = ((initial tr, value tr.j * t), false) in
+    let s1 = e 0 w0 in
+    let s2 = ap (step (phase tr 1)) s1 ∙ e 1 (q 0 w0) in
+    let s3 = ap (step (phase tr 2)) s2 ∙ e 2 (q 1 (q 0 w0)) in
+    let s4 = ap (step (phase tr 3)) s3 ∙ e 3 (q 2 (q 1 (q 0 w0))) in
+    let s5 = ap (step (phase tr 4)) s4 ∙ e 4 (q 3 (q 2 (q 1 (q 0 w0)))) in
+    let s6 = ap (step (phase tr 5)) s5 ∙ e 5 (q 4 (q 3 (q 2 (q 1 (q 0 w0))))) in
+    ap (step (phase tr 6)) s6 ∙ e 6 (q 5 (q 4 (q 3 (q 2 (q 1 (q 0 w0))))))
+
+pub all-of : (tr : sample-Trajectory) → lengths (seven tr) ≡ length-of tr
+all-of tr = (ring (reify atom) (unfold alike in tt))
+
+pub exact-is : (tr : sample-Trajectory) (t : ℚ) → Turning-only tr → Onward (seven tr) → 𝟘 ≤ value tr.j * t → value tr.j * t < length-of tr
+    → exact tr t ≡ (at (seven tr) (value tr.j * t) (initial tr)).0
+exact-is tr t only on s0 end =
+    let found = stops (seven tr) (value tr.j * t) (initial tr) on s0 (subst (λ l. value tr.j * t < l) (sym (all-of tr)) end) in
+    ap (M.concluded tr t) (walked-is tr t only)
+    ∙ ap (λ b. cond b (stepped (seven tr) ((initial tr, value tr.j * t), false)).0.0 (M.after tr t (stepped (seven tr) ((initial tr, value tr.j * t), false)) (leb (value tr.j * t) 𝟘))) found.0
+    ∙ found.1
+
+-- ---- Lengths in another unit
+
+abbrev pub grown : ℚ → State3 → State3
+grown u x = (u * x.0, u * u * x.1, u * u * u * x.2)
+
+abbrev pub longer : ℚ → List Phase → List Phase
+longer u [] = []
+longer u (p ∷ ps) = (u * p.0, p.1) ∷ longer u ps
+
+advance-grown : (u k l : ℚ) (x : State3) → advance k (u * l) (grown u x) ≡ grown u (advance k l x)
+advance-grown u k l x = same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+-- A scale does not change an order.
+order : (u i x y : ℚ) → 𝟘 ≤ u → 𝟘 ≤ i → u * i ≡ nat 1 → leb (u * x) (u * y) ≡ leb x y
+order u i x y u0 i0 one = elim (which (leb x y)) [
+    | inl le ↦ let h : 𝟘 ≤ y - x = (lin (leb→≤ x y (of_path _ le)) (reify atom) unfold follows in tt) in leb_yes _ _ (lin (u0 ✕ h) (reify atom) unfold follows in tt) ∙ sym le
+    | inr gt ↦ leb_no (u * x) (u * y) (λ back. (let h : 𝟘 ≤ u * y - u * x = (lin (back) (reify atom) unfold follows in tt) in past x y gt (lin (i0 ✕ h & multiple x one & multiple y one) (reify atom) unfold follows in tt))) ∙ sym gt
+  ]
+
+pub at-longer : (u i : ℚ) (ps : List Phase) (s : ℚ) (x : State3) → 𝟘 ≤ u → 𝟘 ≤ i → u * i ≡ nat 1 → (at (longer u ps) (u * s) (grown u x)).0 ≡ grown u (at ps s x).0
+at-longer u i [] s x u0 i0 one = refl
+at-longer u i (p ∷ ps) s x u0 i0 one =
+    let k = sign p.1 in
+    let rest : (at (longer u ps) (u * s - u * p.0) (advance k (u * p.0) (grown u x))).0 ≡ grown u (at ps (s - p.0) (advance k p.0 x)).0 =
+      ap (λ r. (at (longer u ps) r (advance k (u * p.0) (grown u x))).0) (let it : u * s - u * p.0 ≡ u * (s - p.0) = (ring (reify atom) (unfold alike in tt)) in it)
+      ∙ ap (λ y. (at (longer u ps) (u * (s - p.0)) y).0) (advance-grown u k p.0 x) ∙ at-longer u i ps (s - p.0) (advance k p.0 x) u0 i0 one in
+    ap (λ b. (cond b (advance k (u * s) (grown u x), p.1) (at (longer u ps) (u * s - u * p.0) (advance k (u * p.0) (grown u x)))).0) (order u i s p.0 u0 i0 one)
+    ∙ each (leb s p.0) (advance-grown u k s x) rest
+  where
+    each : (b : Bool) {A B C D : State3 × ℕ} → A.0 ≡ grown u B.0 → C.0 ≡ grown u D.0 → (cond b A C).0 ≡ grown u (cond b B D).0
+    each true l r = l
+    each false l r = r
+
+pub coded-longer : (u i : ℚ) (ps : List Phase) (s : ℚ) → 𝟘 ≤ u → 𝟘 ≤ i → u * i ≡ nat 1 → coded (longer u ps) (u * s) ≡ coded ps s
+coded-longer u i [] s u0 i0 one = refl
+coded-longer u i (p ∷ ps) s u0 i0 one =
+    ap (λ b. cond b (coded (longer u ps) (u * s - u * p.0)) p.1) (order u i p.0 s u0 i0 one)
+    ∙ ap (λ c. cond (leb p.0 s) c p.1) (ap (coded (longer u ps)) (let it : u * s - u * p.0 ≡ u * (s - p.0) = (ring (reify atom) (unfold alike in tt)) in it) ∙ coded-longer u i ps (s - p.0) u0 i0 one)
+
+-- ---- The row of a motion
+
+abbrev pub falling : sample-Trajectory → Bool
+falling tr = eqb tr.flip 1
+
+-- Rows 3 and 4: whether both ramps back are one, and the length of the hold between them or before them.
+abbrev pub merged : sample-Trajectory → Bool
+merged tr = cond (eqb tr.row 3) (leb (value tr.w4) 𝟘) false
+
+abbrev pub sort-of : sample-Trajectory → ℕ
+sort-of tr = cond (merged tr) 0 1
+
+abbrev pub wait-of : sample-Trajectory → ℚ
+wait-of tr = cond (eqb tr.row 3) (cond (merged tr) (value tr.w2) (value tr.w4)) (value tr.w2)
+
+abbrev pub Lengths : Type 0
+Lengths = ℚ × ℚ × ℚ × ℚ
+
+-- The words p, z, h and k.
+abbrev pub words-of : sample-Trajectory → Lengths
+words-of tr =
+    cond (eqb tr.row 3) (value tr.w0, value tr.w1, cond (merged tr) 𝟘 (value tr.w2), value tr.w3) (value tr.w0, value tr.w3, value tr.w1, value tr.w4)
+
+abbrev pub sum-of : (down : Bool) → Lengths → (b f hold : ℚ) → ℚ
+sum-of down x b f hold = (first down x.0 b + x.2 + (x.0 + x.1) + x.3 + last down x.1 f) + hold
+
+abbrev pub row-of : sample-Trajectory → ℚ → List Phase
+row-of tr w = let x = words-of tr in ramps (falling tr) (sort-of tr) x.0 x.1 x.2 x.3 (value tr.a0) (value tr.af) w
+
+abbrev pub whole-of : sample-Trajectory → ℚ
+whole-of tr = sum-of (falling tr) (words-of tr) (value tr.a0) (value tr.af) (wait-of tr)
+
+abbrev pub unit-of : sample-Trajectory → ℚ
+unit-of tr = cond (eqb tr.row 3) (nat 1) (value tr.j)
+
+abbrev pub tail-of : sample-Trajectory → List Phase
+tail-of tr = cond (merged tr) ((𝟘, 0) ∷ (𝟘, 0) ∷ []) []
+
+-- The rows that are read here. In row 4 the accelerations at the ends are 0.
+abbrev pub Read : sample-Trajectory → Type 0
+Read tr = (tr.row ≡ 3) ⊎ ((tr.row ≡ 4) × (value tr.a0 ≡ 𝟘) × (value tr.af ≡ 𝟘))
+
+same7 : (c : List Phase) (a0 a1 a2 a3 a4 a5 a6 b0 b1 b2 b3 b4 b5 b6 : ℚ) (k0 k1 k2 k3 k4 k5 k6 : ℕ) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3 → a4 ≡ b4 → a5 ≡ b5 → a6 ≡ b6
+    → (a0, k0) ∷ (a1, k1) ∷ (a2, k2) ∷ (a3, k3) ∷ (a4, k4) ∷ (a5, k5) ∷ (a6, k6) ∷ c ≡ (b0, k0) ∷ (b1, k1) ∷ (b2, k2) ∷ (b3, k3) ∷ (b4, k4) ∷ (b5, k5) ∷ (b6, k6) ∷ c
+same7 c a0 a1 a2 a3 a4 a5 a6 b0 b1 b2 b3 b4 b5 b6 k0 k1 k2 k3 k4 k5 k6 e0 e1 e2 e3 e4 e5 e6 =
+    λ i. (e0 i, k0) ∷ (e1 i, k1) ∷ (e2 i, k2) ∷ (e3 i, k3) ∷ (e4 i, k4) ∷ (e5 i, k5) ∷ (e6 i, k6) ∷ c
+
+-- The phases with the tests of the row, of its sign and of its last hold as arguments.
+abbrev pub general : (m : Bool) (d : Bool) (a0 af w0 w1 w2 w3 w4 : ℚ) → List Phase
+general m d a0 af w0 w1 w2 w3 w4 =
+    let up = cond d 2 1 in let back = cond d 1 2 in
+    (w0 - signed d a0, up) ∷ (w2, 0) ∷ cond m
+      ((w0 + w1, back) ∷ (w3, 0) ∷ (w1 + signed d af, up) ∷ (𝟘, 0) ∷ (𝟘, 0) ∷ [])
+      ((w0, back) ∷ (w4, 0) ∷ (w1, back) ∷ (w3, 0) ∷ (w1 + signed d af, up) ∷ [])
+
+general-is : (m d : Bool) (a0 af w0 w1 w2 w3 w4 : ℚ)
+    → let x : Lengths = (w0, w1, cond m 𝟘 w2, w3) in
+      general m d a0 af w0 w1 w2 w3 w4
+      ≡ longer (nat 1) (ramps d (cond m 0 1) w0 w1 (cond m 𝟘 w2) w3 a0 af (sum-of d x a0 af (cond m w2 w4))) ++ cond m ((𝟘, 0) ∷ (𝟘, 0) ∷ []) []
+general-is true d a0 af w0 w1 w2 w3 w4 = same7 [] _ _ _ _ _ _ _ _ _ _ _ _ _ _ (cond d 2 1) 0 (cond d 1 2) 0 (cond d 2 1) 0 0 (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+general-is false d a0 af w0 w1 w2 w3 w4 = same7 [] _ _ _ _ _ _ _ _ _ _ _ _ _ _ (cond d 2 1) 0 (cond d 1 2) 0 (cond d 1 2) 0 (cond d 2 1) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+symmetric-is : (d : Bool) (j a0 af w0 w1 w2 w3 w4 : ℚ) → a0 ≡ 𝟘 → af ≡ 𝟘
+    → let up = cond d 2 1 in let back = cond d 1 2 in
+      (j * w0, up) ∷ (j * w1, 0) ∷ (j * w0, back) ∷ (j * w2, 0) ∷ (j * w3, back) ∷ (j * w4, 0) ∷ (j * w3, up) ∷ []
+      ≡ longer j (ramps d 1 w0 w3 w1 w4 a0 af (sum-of d (w0, w3, w1, w4) a0 af w2)) ++ []
+symmetric-is d j a0 af w0 w1 w2 w3 w4 none none' =
+    let e : signed d a0 ≡ 𝟘 = ap (signed d) none ∙ still d in
+    let e' : signed d af ≡ 𝟘 = ap (signed d) none' ∙ still d in
+    same7 [] _ _ _ _ _ _ _ _ _ _ _ _ _ _ (cond d 2 1) 0 (cond d 1 2) 0 (cond d 1 2) 0 (cond d 2 1)
+      ((ring (reify atom) (unfold alike in tt)) ∙ ap (λ x. j * (w0 - x)) (sym e)) refl refl (ring (reify atom) (unfold alike in tt)) refl refl ((ring (reify atom) (unfold alike in tt)) ∙ ap (λ x. j * (w3 + x)) (sym e'))
+  where
+    still : (d : Bool) → signed d 𝟘 ≡ 𝟘
+    still true = (ring (reify atom) (unfold alike in tt))
+    still false = refl
+
+abbrev at-row : sample-Trajectory → ℕ → sample-Trajectory
+at-row tr r = record tr { row = r }
+
+-- Row 3 with its last test as an argument.
+abbrev spread : sample-Trajectory → Bool → List Phase
+spread tr m =
+    let g = λ (i : ℕ). cond m (M.joined tr i) (M.cruising tr i) in
+    (value tr.w0 - signed (falling tr) (value tr.a0), cond (falling tr) 2 1) ∷ (value tr.w2, 0) ∷ ((g 2).0, (g 2).3) ∷ ((g 3).0, (g 3).3)
+      ∷ ((g 4).0, (g 4).3) ∷ ((g 5).0, (g 5).3) ∷ ((g 6).0, (g 6).3) ∷ []
+
+spread-is : (tr : sample-Trajectory) (m : Bool)
+    → spread tr m ≡ general m (falling tr) (value tr.a0) (value tr.af) (value tr.w0) (value tr.w1) (value tr.w2) (value tr.w3) (value tr.w4)
+spread-is tr true = refl
+spread-is tr false = refl
+
+abbrev pub Rowed : sample-Trajectory → Type 0
+Rowed tr = seven tr ≡ longer (unit-of tr) (row-of tr (whole-of tr)) ++ tail-of tr
+
+row-three : (tr : sample-Trajectory) → Rowed (at-row tr 3)
+row-three tr =
+    let m = leb (value tr.w4) 𝟘 in
+    let first : seven (at-row tr 3) ≡ spread tr m = refl in
+    first ∙ spread-is tr m ∙ general-is m (falling tr) (value tr.a0) (value tr.af) (value tr.w0) (value tr.w1) (value tr.w2) (value tr.w3) (value tr.w4)
+
+row-four : (tr : sample-Trajectory) → value tr.a0 ≡ 𝟘 → value tr.af ≡ 𝟘 → Rowed (at-row tr 4)
+row-four tr none none' =
+    symmetric-is (falling tr) (value tr.j) (value tr.a0) (value tr.af) (value tr.w0) (value tr.w1) (value tr.w2) (value tr.w3) (value tr.w4) none none'
+
+pub seven-is : (tr : sample-Trajectory) → Read tr → Rowed tr
+seven-is tr (inl three) = subst (λ r. Rowed (at-row tr r)) (sym three) (row-three tr)
+seven-is tr (inr (four, none, none')) = subst (λ r. Rowed (at-row tr r)) (sym four) (row-four tr none none')
+
+-- ---- Before the end of a list, whatever follows it
+
+pub at-front : (ps qs : List Phase) (s : ℚ) (x : State3) → Onward ps → 𝟘 ≤ s → s < lengths ps → (at (ps ++ qs) s x).0 ≡ (at ps s x).0
+at-front [] qs s x on s0 end = absurd (end s0)
+at-front (p ∷ ps) qs s x on s0 end = elim (which (leb s p.0)) [
+    | inl le ↦ ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at (ps ++ qs) (s - p.0) (advance (sign p.1) p.0 x))).0) le
+        ∙ sym (ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at ps (s - p.0) (advance (sign p.1) p.0 x))).0) le)
+    | inr gt ↦
+        let more = past s p.0 gt in
+        ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at (ps ++ qs) (s - p.0) (advance (sign p.1) p.0 x))).0) gt
+        ∙ at-front ps qs (s - p.0) (advance (sign p.1) p.0 x) on.1 (lin (total _ _ more) (reify atom) unfold follows in tt) (λ back. end (lin (back) (reify atom) unfold follows in tt))
+        ∙ sym (ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at ps (s - p.0) (advance (sign p.1) p.0 x))).0) gt)
+  ]
+
+pub coded-front : (ps qs : List Phase) (s : ℚ) → s < lengths ps → 𝟘 ≤ s → coded (ps ++ qs) s ≡ coded ps s
+coded-front [] qs s end s0 = absurd (end s0)
+coded-front (p ∷ ps) qs s end s0 = elim (which (leb p.0 s)) [
+    | inl le ↦
+        let after = leb→≤ p.0 s (of_path _ le) in
+        ap (λ c. cond (leb p.0 s) c p.1) (coded-front ps qs (s - p.0) (λ back. end (lin (back) (reify atom) unfold follows in tt)) (lin (after) (reify atom) unfold follows in tt))
+    | inr gt ↦ ap (λ b. cond b (coded (ps ++ qs) (s - p.0)) p.1) gt ∙ sym (ap (λ b. cond b (coded ps (s - p.0)) p.1) gt)
+  ]
+
+pub onward-longer : (u : ℚ) (ps : List Phase) → 𝟘 ≤ u → Onward ps → Onward (longer u ps)
+onward-longer u [] u0 on = tt
+onward-longer u (p ∷ ps) u0 on = ((lin (u0 ✕ on.0) (reify atom) unfold follows in tt), onward-longer u ps u0 on.1)
+
+pub lengths-longer : (u : ℚ) (ps : List Phase) → lengths (longer u ps) ≡ u * lengths ps
+lengths-longer u [] = (ring (reify atom) (unfold alike in tt))
+lengths-longer u (p ∷ ps) = ap (λ l. u * p.0 + l) (lengths-longer u ps) ∙ (ring (reify atom) (unfold alike in tt))
+
+onward-both : (ps qs : List Phase) → Onward ps → Onward qs → Onward (ps ++ qs)
+onward-both [] qs on on' = on'
+onward-both (p ∷ ps) qs on on' = (on.0, onward-both ps qs on.1 on')
+
+lengths-both : (ps qs : List Phase) → lengths (ps ++ qs) ≡ lengths ps + lengths qs
+lengths-both [] qs = (ring (reify atom) (unfold alike in tt))
+lengths-both (p ∷ ps) qs = ap (λ l. p.0 + l) (lengths-both ps qs) ∙ (ring (reify atom) (unfold alike in tt))
+
+some : (ps : List Phase) → Onward ps → 𝟘 ≤ lengths ps
+some [] on = (lin (tt) (reify atom) unfold follows in tt)
+some (p ∷ ps) on = (lin (on.0 & some ps on.1) (reify atom) unfold follows in tt)
+
+tail-onward : (m : Bool) → Onward (cond m ((𝟘, 0) ∷ (𝟘, 0) ∷ []) [])
+tail-onward true = ((lin (tt) (reify atom) unfold follows in tt), ((lin (tt) (reify atom) unfold follows in tt), tt))
+tail-onward false = tt
+
+tail-none : (m : Bool) → lengths (cond m ((𝟘, 0) ∷ (𝟘, 0) ∷ []) []) ≡ 𝟘
+tail-none true = (ring (reify atom) (unfold alike in tt))
+tail-none false = refl
+
+-- ---- The acceleration right after a time is a line
+
+next-is : (p : Phase) (ps : List Phase) (s : ℚ) (x : State3) → Onward ps → p.0 ≤ s → (at (p ∷ ps) s x).0 ≡ (at ps (s - p.0) (advance (sign p.1) p.0 x)).0
+next-is p ps s x on after = elim (which (leb s p.0)) [
+    | inl le ↦
+        let y = advance (sign p.1) p.0 x in
+        let is : s ≡ p.0 = ≤_antisymm _ _ (leb→≤ s p.0 (of_path _ le)) after in
+        let none : s - p.0 ≡ 𝟘 = (lin (is) (reify atom) unfold follows in tt) in
+        ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at ps (s - p.0) y)).0) le ∙ ap (λ r. advance (sign p.1) r x) is
+          ∙ sym (ap (λ r. (at ps r y).0) none ∙ at-start ps y on)
+    | inr gt ↦ ap (λ b. (cond b (advance (sign p.1) s x, p.1) (at ps (s - p.0) (advance (sign p.1) p.0 x))).0) gt
+  ]
+
+abbrev pub Line : List Phase → ℚ → State3 → Type 0
+Line ps s x =
+    (δ : ℚ) × (𝟘 < δ) × (s + δ ≤ lengths ps)
+    × ((τ : ℚ) → 𝟘 ≤ τ → τ < δ → (at ps (s + τ) x).0.0 ≡ (at ps s x).0.0 + sign (coded ps s) * τ)
+
+pub line : (ps : List Phase) (s : ℚ) (x : State3) → Onward ps → 𝟘 ≤ s → s < lengths ps → Line ps s x
+line [] s x on s0 end = absurd (end s0)
+line (p ∷ ps) s x on s0 end = elim (which (leb p.0 s)) [
+    | inl le ↦
+        let after = leb→≤ p.0 s (of_path _ le) in
+        let y = advance (sign p.1) p.0 x in
+        let (δ, d0, fit, is) = line ps (s - p.0) y on.1 (lin (after) (reify atom) unfold follows in tt) (λ back. end (lin (back) (reify atom) unfold follows in tt)) in
+        (δ, d0, (lin (fit) (reify atom) unfold follows in tt), λ τ t0 small.
+          let left : (s + τ) - p.0 ≡ (s - p.0) + τ = (ring (reify atom) (unfold alike in tt)) in
+          ap (λ z. z.0) (next-is p ps (s + τ) x on.1 (lin (after & t0) (reify atom) unfold follows in tt)) ∙ ap (λ r. (at ps r y).0.0) left ∙ is τ t0 small
+            ∙ ap (λ a. a + sign (coded ps (s - p.0)) * τ) (ap (λ z. z.0) (sym (next-is p ps s x on.1 after)))
+            ∙ ap (λ c. (at (p ∷ ps) s x).0.0 + sign c * τ) (sym (ap (λ b. cond b (coded ps (s - p.0)) p.1) le)))
+    | inr gt ↦
+        let ahead = past p.0 s gt in
+        (p.0 - s, λ back. ahead (lin (back) (reify atom) unfold follows in tt), (lin (some ps on.1) (reify atom) unfold follows in tt), λ τ t0 small.
+          let y = advance (sign p.1) p.0 x in
+          let here = λ (r : ℚ) (it : r ≤ p.0). ap (λ b. (cond b (advance (sign p.1) r x, p.1) (at ps (r - p.0) y)).0.0) (leb_yes r p.0 it) in
+          here (s + τ) (lin (total _ _ small) (reify atom) unfold follows in tt) ∙ (ring (reify atom) (unfold alike in tt)) ∙ ap (λ c. (x.0 + sign p.1 * s) + sign c * τ) (sym (ap (λ b. cond b (coded ps (s - p.0)) p.1) gt))
+            ∙ ap (λ a. a + sign (coded (p ∷ ps) s) * τ) (sym (here s (lin (total _ _ ahead) (reify atom) unfold follows in tt))))
+  ]
+
+-- ---- The motion from its row
+
+abbrev pub Whole : (d : Bool) (n : ℕ) → Lengths → (b f S W A Q K R : ℚ) → Type 0
+Whole d n x b f S W A Q K R = Goes d false n x.0 x.1 x.2 x.3 b f S W A Q K R
+
+row-ramps : (m d : Bool) (p z h k b f w : ℚ) → row d (cond m 0 1) p z h k b f w ≡ ramps d (cond m 0 1) p z h k b f w
+row-ramps true d p z h k b f w = refl
+row-ramps false d p z h k b f w = refl
+
+-- 1 and 1 / j, or j and 1: what a length is in σ and what σ is in lengths, and the factors of the speed and of the place.
+abbrev pub back-of : sample-Trajectory → ℚ → ℚ
+back-of tr i = cond (eqb tr.row 3) (nat 1) i
+
+abbrev pub speed-factor : sample-Trajectory → ℚ → ℚ
+speed-factor tr i = cond (eqb tr.row 3) i (value tr.j)
+
+abbrev pub place-factor : sample-Trajectory → ℚ → ℚ
+place-factor tr i = cond (eqb tr.row 3) (i * i) (value tr.j)
+
+-- The start in the unit of the row.
+abbrev start-of : (i j a v p : ℚ) → State3
+start-of i j a v p = (a, j * v * (i * i), nat 6 * (j * j * p) * (i * i * i))
+
+starts-general : (j a v p : ℚ) → (a, j * v, nat 6 * (j * j * p)) ≡ grown (nat 1) (start-of (nat 1) j a v p)
+starts-general j a v p = same3 _ _ (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
+
+power-one : (j i x : ℚ) → j * i ≡ nat 1 → j * i * x ≡ x
+power-one j i x one = ap (λ o. o * x) one ∙ (ring (reify atom) (unfold alike in tt))
+
+starts-symmetric : (i j a v p : ℚ) → j * i ≡ nat 1 → a ≡ 𝟘 → (a, j * v, nat 6 * (j * j * p)) ≡ grown j (start-of i j a v p)
+starts-symmetric i j a v p one none =
+    let o = λ (x : ℚ). sym (power-one j i x one) in
+    same3 _ _ (none ∙ (ring (reify atom) (unfold alike in tt)) ∙ ap (λ a. j * a) (sym none))
+      (o (j * v) ∙ ap (λ x. j * i * x) (o (j * v)) ∙ (ring (reify atom) (unfold alike in tt)))
+      (o (nat 6 * (j * j * p)) ∙ ap (λ x. j * i * x) (o (nat 6 * (j * j * p)) ∙ ap (λ x. j * i * x) (o (nat 6 * (j * j * p)))) ∙ (ring (reify atom) (unfold alike in tt)))
+
+abbrev pub Reads : sample-Trajectory → (T S : ℚ) → Type 0
+Reads tr T S = S ≡ cond (eqb tr.row 3) (value tr.j) (nat 1) * T
+
+-- The three numbers of a state in the unit u of a row, for the lengths S = T j / u.
+speeds-general : (j i v b S T X : ℚ) → j * i ≡ nat 1 → S ≡ j * T
+    → nat 1 * nat 1 * (j * v * (nat 1 * nat 1) + b * S + (1 // 2) * X) ≡ j * (v + (1 // 2) * ((nat 2 * (b * S) + X) * i))
+speeds-general j i v b S T X one is = sym ((ring (reify atom) (unfold alike in tt)) ∙ ap (λ o. j * v + (1 // 2) * (nat 2 * (b * S) + X) * o) one ∙ (ring (reify atom) (unfold alike in tt)))
+
+speeds-symmetric : (j i v b S X : ℚ) → j * i ≡ nat 1
+    → j * j * (j * v * (i * i) + b * S + (1 // 2) * X) ≡ j * (v + (1 // 2) * ((nat 2 * (b * S) + X) * j))
+speeds-symmetric j i v b S X one = (ring (reify atom) (unfold alike in tt)) ∙ ap (λ o. j * v * (o * o) + j * j * (b * S + (1 // 2) * X)) one ∙ (ring (reify atom) (unfold alike in tt))
+
+places-general : (j i v p b S T X : ℚ) → j * i ≡ nat 1 → S ≡ j * T
+    → nat 1 * nat 1 * nat 1 * (nat 6 * (j * j * p) * (nat 1 * nat 1 * nat 1) + nat 6 * (j * v * (nat 1 * nat 1) * S) + nat 3 * (b * (S * S)) + X)
+      ≡ nat 6 * (j * j) * (p + v * T + (1 // 6) * ((nat 3 * (b * (S * S)) + X) * (i * i)))
+places-general j i v p b S T X one is =
+    let start : nat 1 * nat 1 * nat 1 * (nat 6 * (j * j * p) * (nat 1 * nat 1 * nat 1) + nat 6 * (j * v * (nat 1 * nat 1) * S) + nat 3 * (b * (S * S)) + X)
+          ≡ nat 6 * (j * j * p) + nat 6 * (j * v * S) + nat 3 * (b * (S * S)) + X = (ring (reify atom) (unfold alike in tt)) in
+    start ∙ ap (λ s. nat 6 * (j * j * p) + nat 6 * (j * v * s) + nat 3 * (b * (S * S)) + X) is
+      ∙ sym ((ring (reify atom) (unfold alike in tt)) ∙ ap (λ o. nat 6 * (j * j * p) + nat 6 * (j * v * (j * T)) + (nat 3 * (b * (S * S)) + X) * (o * o)) one ∙ (ring (reify atom) (unfold alike in tt)))
+
+places-symmetric : (j i v p b S X : ℚ) → j * i ≡ nat 1
+    → j * j * j * (nat 6 * (j * j * p) * (i * i * i) + nat 6 * (j * v * (i * i) * S) + nat 3 * (b * (S * S)) + X)
+      ≡ nat 6 * (j * j) * (p + v * S + (1 // 6) * ((nat 3 * (b * (S * S)) + X) * j))
+places-symmetric j i v p b S X one =
+    (ring (reify atom) (unfold alike in tt)) ∙ ap (λ o. nat 6 * (j * j * p) * (o * o * o) + nat 6 * (j * j * v * S) * (o * o) + j * j * j * (nat 3 * (b * (S * S)) + X)) one ∙ (ring (reify atom) (unfold alike in tt))
+
+-- What is known of a motion at the time T before its end, from its row at the length S.
+abbrev pub Known : sample-Trajectory → (i T S Q K A R : ℚ) → Type 0
+Known tr i T S Q K A R =
+    let d = falling tr in let a = value tr.a0 in let j = value tr.j in
+    ((exact tr T).0 ≡ unit-of tr * signed d A)
+    × ((exact tr T).1 ≡ j * (value tr.v0 + (1 // 2) * (square-of d a S Q * speed-factor tr i)))
+    × ((exact tr T).2 ≡ nat 6 * (j * j) * (value tr.p0 + value tr.v0 * T + (1 // 6) * (cube-of d a S K * place-factor tr i)))
+    × (sign (coded (seven tr) (j * T)) ≡ signed d R)
+    × Onward (seven tr) × (𝟘 ≤ j * T) × (j * T < length-of tr)
+
+unsquare : (d : Bool) (b S Q : ℚ) → nat 2 * (b * S) + signed d (S * S + Q) ≡ square-of d b S Q
+unsquare d b S Q = refl
+
+abbrev Modelled : sample-Trajectory → Type 0
+Modelled tr =
+    (i T S A Q K R : ℚ) → value tr.j * i ≡ nat 1 → 𝟘 ≤ i → 𝟘 < value tr.j → Turning-only tr → Reads tr T S → 𝟘 ≤ S → S < whole-of tr
+    → Whole (falling tr) (sort-of tr) (words-of tr) (value tr.a0) (value tr.af) S (whole-of tr) A Q K R → Known tr i T S Q K A R
+
+-- The same for a scale u and the start x of the row in it.
+modelled : (tr : sample-Trajectory) (u r T S A Q K R v q : ℚ) → Rowed tr → u ≡ unit-of tr → u * r ≡ nat 1 → 𝟘 ≤ u → 𝟘 ≤ r → 𝟘 < u
+    → initial tr ≡ grown u (value tr.a0, v, q) → value tr.j * T ≡ u * S → Turning-only tr → 𝟘 ≤ S → S < whole-of tr
+    → Whole (falling tr) (sort-of tr) (words-of tr) (value tr.a0) (value tr.af) S (whole-of tr) A Q K R
+    → let d = falling tr in let a = value tr.a0 in
+      (exact tr T ≡ grown u (signed d A, v + a * S + (1 // 2) * signed d (S * S + Q), q + nat 6 * (v * S) + nat 3 * (a * (S * S)) + signed d (S * S * S + K)))
+      × (sign (coded (seven tr) (value tr.j * T)) ≡ signed d R) × Onward (seven tr) × (𝟘 ≤ value tr.j * T) × (value tr.j * T < length-of tr)
+modelled tr u r T S A Q K R v q rowed u-is ur u0 r0 up starts is only S0 SW (fill, _, A0, state, turning, _) =
+    let d = falling tr in
+    let a = value tr.a0 in
+    let W = whole-of tr in
+    let x = words-of tr in
+    let ps = row-of tr W in
+    let same : row d (sort-of tr) x.0 x.1 x.2 x.3 a (value tr.af) W ≡ ps = row-ramps (merged tr) d x.0 x.1 x.2 x.3 a (value tr.af) W in
+    let (on, long) = subst (λ (l : List Phase). Onward l × (lengths l ≡ W)) same fill in
+    let front = longer u ps in
+    let whole' : seven tr ≡ front ++ tail-of tr = subst (λ u. seven tr ≡ longer u ps ++ tail-of tr) (sym u-is) rowed in
+    let on' = onward-longer u ps u0 on in
+    let long' : lengths front ≡ u * W = lengths-longer u ps ∙ ap (λ l. u * l) long in
+    let s0 : 𝟘 ≤ u * S = (lin (u0 ✕ S0) (reify atom) unfold follows in tt) in
+    let uS : u * S < u * W = λ back. (let gap : 𝟘 ≤ u * S - u * W = (lin (back) (reify atom) unfold follows in tt) in SW (lin (r0 ✕ gap & multiple S ur & multiple W ur) (reify atom) unfold follows in tt)) in
+    let end : u * S < lengths front = subst (λ l. u * S < l) (sym long') uS in
+    let onward : Onward (seven tr) = subst Onward (sym whole') (onward-both front (tail-of tr) on' (tail-onward (merged tr))) in
+    let total' : length-of tr ≡ u * W =
+      sym (all-of tr) ∙ ap lengths whole' ∙ lengths-both front (tail-of tr) ∙ ap (λ l. lengths front + l) (tail-none (merged tr)) ∙ (ring (reify atom) (unfold alike in tt)) ∙ long' in
+    let j0 : 𝟘 ≤ value tr.j * T = subst (λ z. 𝟘 ≤ z) (sym is) s0 in
+    let ends : value tr.j * T < length-of tr = subst₂ (λ y z. y < z) (sym is) (sym total') uS in
+    let x0 : State3 = (a, v, q) in
+    let step2 : (at (seven tr) (value tr.j * T) (initial tr)).0 ≡ (at (front ++ tail-of tr) (u * S) (grown u x0)).0 =
+      λ n. (at (whole' n) (is n) (starts n)).0 in
+    let st = state v q in
+    let there : (at ps S x0).0 ≡ lasts d x0 (S - 𝟘) A0 Q K = ap (λ (l : List Phase). (at l S x0).0) (sym same) ∙ st.0 in
+    let none : S - 𝟘 ≡ S = (ring (reify atom) (unfold alike in tt)) in
+    let shape : lasts d x0 (S - 𝟘) A0 Q K
+          ≡ (signed d A, v + a * S + (1 // 2) * signed d (S * S + Q), q + nat 6 * (v * S) + nat 3 * (a * (S * S)) + signed d (S * S * S + K)) =
+      same3 _ _ st.1 (ap (λ s. v + a * s + (1 // 2) * signed d (s * s + Q)) none)
+        (ap (λ s. q + nat 6 * (v * s) + nat 3 * (a * (s * s)) + signed d (s * s * s + K)) none) in
+    let moved = exact-is tr T only onward j0 ends ∙ step2 ∙ at-front front (tail-of tr) (u * S) (grown u x0) on' s0 end
+          ∙ at-longer u r ps S x0 u0 r0 ur ∙ ap (grown u) (there ∙ shape) in
+    let code : coded (seven tr) (value tr.j * T) ≡ coded ps S =
+      (λ n. coded (whole' n) (is n)) ∙ coded-front front (tail-of tr) (u * S) end s0 ∙ coded-longer u r ps S u0 r0 ur in
+    (moved, ap sign (code ∙ ap (λ (l : List Phase). coded l S) (sym same)) ∙ turning, onward, j0, ends)
+
+model-general : (tr : sample-Trajectory) → Modelled (at-row tr 3)
+model-general tr i T S A Q K R ji i0 up only is S0 SW goes =
+    let j = value tr.j in
+    let unit : nat 1 * nat 1 ≡ nat 1 = (ring (reify atom) (unfold alike in tt)) in
+    let x = start-of (nat 1) j (value tr.a0) (value tr.v0) (value tr.p0) in
+    let found = modelled (at-row tr 3) (nat 1) (nat 1) T S A Q K R x.1 x.2 (seven-is (at-row tr 3) (inl refl)) refl unit (lin (tt) (reify atom) unfold follows in tt) (lin (tt) (reify atom) unfold follows in tt) (lin (tt) (reify atom) unfold follows in tt)
+          (starts-general j (value tr.a0) (value tr.v0) (value tr.p0)) (sym is ∙ (ring (reify atom) (unfold alike in tt))) only S0 SW goes in
+    let d = falling tr in
+    let e = found.0 in
+    (ap (λ s. s.0) e, ap (λ s. s.1) e ∙ speeds-general j i (value tr.v0) (value tr.a0) S T (signed d (S * S + Q)) ji is,
+      ap (λ s. s.2) e ∙ places-general j i (value tr.v0) (value tr.p0) (value tr.a0) S T (signed d (S * S * S + K)) ji is, found.1, found.2, found.3, found.4)
+
+model-symmetric : (tr : sample-Trajectory) → value tr.a0 ≡ 𝟘 → value tr.af ≡ 𝟘 → Modelled (at-row tr 4)
+model-symmetric tr none none' i T S A Q K R ji i0 up only is S0 SW goes =
+    let j = value tr.j in
+    let x = start-of i j (value tr.a0) (value tr.v0) (value tr.p0) in
+    let same : S ≡ T = is ∙ (ring (reify atom) (unfold alike in tt)) in
+    let found = modelled (at-row tr 4) j i T S A Q K R x.1 x.2 (seven-is (at-row tr 4) (inr (refl, none, none'))) refl ji (total _ _ up) i0 up
+          (starts-symmetric i j (value tr.a0) (value tr.v0) (value tr.p0) ji none) (ap (λ t. j * t) (sym same)) only S0 SW goes in
+    let d = falling tr in
+    let e = found.0 in
+    (ap (λ s. s.0) e, ap (λ s. s.1) e ∙ speeds-symmetric j i (value tr.v0) (value tr.a0) S (signed d (S * S + Q)) ji,
+      ap (λ s. s.2) e ∙ places-symmetric j i (value tr.v0) (value tr.p0) (value tr.a0) S (signed d (S * S * S + K)) ji
+        ∙ ap (λ t. nat 6 * (j * j) * (value tr.p0 + value tr.v0 * t + (1 // 6) * (cube-of d (value tr.a0) S K * j))) same, found.1, found.2, found.3, found.4)
+
+pub model : (tr : sample-Trajectory) → Read tr → Modelled tr
+model tr (inl three) = subst (λ r. Modelled (at-row tr r)) (sym three) (model-general tr)
+model tr (inr (four, none, none')) = subst (λ r. Modelled (at-row tr r)) (sym four) (model-symmetric tr none none')
+
+only-three : (tr : sample-Trajectory) → Turning-only (at-row tr 3)
+only-three tr i = grind_qf
+
+only-four : (tr : sample-Trajectory) → Turning-only (at-row tr 4)
+only-four tr i = grind_qf
+
+pub turning-only : (tr : sample-Trajectory) → Read tr → Turning-only tr
+turning-only tr (inl three) = subst (λ r. Turning-only (at-row tr r)) (sym three) (only-three tr)
+turning-only tr (inr (four, _, _)) = subst (λ r. Turning-only (at-row tr r)) (sym four) (only-four tr)
+
+-- ---- What a loop is told
+
+pub forward : (tr : sample-Trajectory) → Onward (seven tr) → M.Forward tr
+forward tr (a, (b, (c, (d, (e, (f, (g, _))))))) zero _ = a
+forward tr (a, (b, (c, (d, (e, (f, (g, _))))))) (suc zero) _ = b
+forward tr (a, (b, (c, (d, (e, (f, (g, _))))))) (suc (suc zero)) _ = c
+forward tr (a, (b, (c, (d, (e, (f, (g, _))))))) (suc (suc (suc zero))) _ = d
+forward tr (a, (b, (c, (d, (e, (f, (g, _))))))) (suc (suc (suc (suc zero)))) _ = e
+forward tr (a, (b, (c, (d, (e, (f, (g, _))))))) (suc (suc (suc (suc (suc zero))))) _ = f
+forward tr (a, (b, (c, (d, (e, (f, (g, _))))))) (suc (suc (suc (suc (suc (suc zero)))))) _ = g
+forward tr on (suc (suc (suc (suc (suc (suc (suc n))))))) few = absurd omega
+
+pub turns : (tr : sample-Trajectory) (i T : ℚ) (k : ℕ) → value tr.j * i ≡ nat 1 → 𝟘 ≤ i → 𝟘 < i → 𝟘 < value tr.j → Turning-only tr → Onward (seven tr)
+    → 𝟘 ≤ value tr.j * T → value tr.j * T < length-of tr → sign k ≡ sign (coded (seven tr) (value tr.j * T)) → Turning tr T k
+turns tr i T k ji i0 ip up only on s0 end code =
+    let j = value tr.j in
+    let j0 = total _ _ up in
+    let s = j * T in
+    let (δ, d0, fit, is) = line (seven tr) s (initial tr) on s0 (subst (λ l. s < l) (sym (all-of tr)) end) in
+    inl (δ * i, mul-pos _ _ d0 ip, λ τ t0 small.
+      let near : j * τ < δ = λ back. small (lin (i0 ✕ back & multiple τ ji) (reify atom) unfold follows in tt) in
+      let moved : j * (T + τ) ≡ s + j * τ = (ring (reify atom) (unfold alike in tt)) in
+      let more = j0 ✕ t0 in
+      let there : 𝟘 ≤ j * (T + τ) = (lin (s0 & more) (reify atom) unfold follows in tt) in
+      let before : j * (T + τ) < length-of tr = λ back. near (lin (back & fit & all-of tr) (reify atom) unfold follows in tt) in
+      let here = exact-is tr T only on s0 end in
+      ap (λ z. z.0) (exact-is tr (T + τ) only on there before) ∙ ap (λ r. (at (seven tr) r (initial tr)).0.0) moved ∙ is (j * τ) (lin (more) (reify atom) unfold follows in tt) near
+        ∙ ap (λ a. a + sign (coded (seven tr) s) * (j * τ)) (ap (λ z. z.0) (sym here)) ∙ ap (λ c. (exact tr T).0 + c * (j * τ)) (sym code) ∙ (ring (reify atom) (unfold alike in tt)))

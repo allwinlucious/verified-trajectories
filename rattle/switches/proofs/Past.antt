@@ -1,0 +1,124 @@
+-- The length since a switch, in a lane.
+from RattleGenerated.Prelude use ThisTarget
+mod Past ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊛◌, ◌≤◌ as ◌≦◌, ◌^◌
+from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path, to_path, which
+from Rattle.pairs.specs use Pair, exact, part, power
+from Rattle.pairs.specs.Lemmas.Sizes use both, sizes
+from Rattle.switches.crate.needs use lanes-past-returns-goal
+from Rattle.switches.crate.proofs.Pairs use none_is, nothing
+from Rattle.switches.crate.proofs.Rounding use yes, zero
+from Rattle.switches.crate.proofs.Steps use high_size, inside, low_size, nonneg
+from Rattle.switches.crate.proofs.Walks use cut-above, cut-below
+from Rattle.switches.specs use Few, Several, Stands, at, cut, lane, on, single
+from RattleFloats.Ieee use Float, lt
+from RattleFloats.Proofs.Compare use lt_iff
+from RattleFloats.Proofs.Held use abs_cases
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from native.Nat use mul-le-mul
+from native.Rat use leb→≤, total
+from reals.Rational.Rat use ℚ, abs, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, false≢true, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- The float w tells the sign of X where it is further from 0 than b.
+sided : (w x X e b : ℚ) → abs (w - x) ≤ part 53 * abs x → abs (x - X) ≤ e → nat 2 * e ≤ b → b < abs w
+    → ((𝟘 < w) × (𝟘 < X)) ⊎ ((w < 𝟘) × (X < 𝟘))
+sided w x X e b W E B far =
+    let w-near = inside _ _ W in
+    let x-near = inside _ _ E in
+    let e0 : 𝟘 ≤ e = ≤_trans _ _ _ (sizes (x - X)).2 E in
+    let clash : abs w ≤ b → ⊥ = far in
+    elim (abs_cases w) [
+      | inl (up, is) ↦ elim (abs_cases x) [
+          | inl (x0, xs) ↦
+              inl ((λ back. clash (lin (is & back & e0 & B) (reify atom) unfold follows in tt)),
+                (λ back. clash (lin (is & back & e0 & B & w-near & x-near & xs) (reify atom) unfold follows in tt)))
+          | inr (x0, xs) ↦ absurd (clash (lin (is & e0 & B & w-near & xs & x0) (reify atom) unfold follows in tt))
+        ]
+      | inr (down, is) ↦ elim (abs_cases x) [
+          | inl (x0, xs) ↦ absurd (clash (lin (is & e0 & B & w-near & xs & x0) (reify atom) unfold follows in tt))
+          | inr (x0, xs) ↦
+              inr ((λ back. clash (lin (is & back & e0 & B) (reify atom) unfold follows in tt)),
+                (λ back. clash (lin (is & back & e0 & B & w-near & x-near & xs) (reify atom) unfold follows in tt)))
+        ]
+    ]
+
+pub none_stands : (l e : ℕ) (s : ℚ) → 𝟘 ≤ s → Few l → Several e → Stands l e (single nothing) 𝟘 s
+none_stands l e s S L E =
+    let a = nonneg l ✕ S in
+    let b = nonneg e ✕ S in
+    let z = none_is in
+    (tt, tt, both _ _ (lin S (reify atom) unfold follows in tt) (lin S (reify atom) unfold follows in tt),
+      both _ _ (lin (a & z) (reify atom) unfold follows in tt) (lin (a & z) (reify atom) unfold follows in tt),
+      both _ _ (lin (b & z) (reify atom) unfold follows in tt) (lin (b & z) (reify atom) unfold follows in tt), L, E)
+
+-- What is taken past a switch.
+since_stands : (l e : ℕ) (x : Pair) (X s : ℚ) (gone : Bool) → Stands l e x X s
+    → ((gone ≡ true) × (𝟘 < X)) ⊎ ((gone ≡ false) × (X < 𝟘)) → Stands l e (cond gone x (single nothing)) (cut X) s
+since_stands l e x X s gone sx way = elim way [
+  | inl (g, up) ↦ subst₂ (λ y Y. Stands l e y Y s) (sym (ap (λ b. cond b x (single nothing)) g)) (sym (cut-above X up)) sx
+  | inr (g, down) ↦
+      subst₂ (λ y Y. Stands l e y Y s) (sym (ap (λ b. cond b x (single nothing)) g))
+        (sym (cut-below X (lin down (reify atom) unfold follows in tt)))
+        (none_stands l e s (high_size l e x X s sx).1 sx.5 sx.6)
+]
+
+few_square : (l e : ℕ) → l ≦ 200 → e ≦ 400 → Several (e ⊕ e ⊕ l ⊛ l ⊕ l ⊕ l ⊕ 3)
+few_square l e L E = let m = mul-le-mul L L in omega
+
+sure-lt : (a b : Float) → IsFinite a → IsFinite b → val a < val b → lt a b ≡ true
+sure-lt a b A B less = to_path (lt a b) ((lt_iff a b A B).1 less)
+
+sure-not : (a b : Float) → IsFinite a → IsFinite b → val b ≤ val a → lt a b ≡ false
+sure-not a b A B more = elim (which (lt a b)) [
+  | inl e ↦ absurd (yes a b A B e more)
+  | inr e ↦ e
+]
+
+pub lanes-past-returns {𝓁} : lanes-past-returns-goal {𝓁}
+lanes-past-returns k i below l e X s L E (least, most) sx bf wide sure =
+    let sx' = subst (λ z. Stands l e (lane z i) X s) k.fields_of-x.is sx in
+    let p : Pair = (at k.fields_of-x.high i, at k.fields_of-x.low i) in
+    let (xh, S) = high_size l e p X s sx' in
+    let xl = low_size l e p X s sx' in
+    let big : power 220 * nat 2 ≤ power 1000 = lin tt (reify atom) unfold follows in tt in
+    let (W, _, lost) = k.sum-whole.ensures.value i below
+          (sx'.0, lin (xh & most & S & big) (reify atom) unfold follows in tt) (sx'.1, lin (xl & most & S & big) (reify atom) unfold follows in tt) in
+    let (F, is) = k.size.ensures.value i below W in
+    let far = yes _ _ bf F (sym (k.below.ensures.value i below) ∙ sure) in
+    let way = sided (val (at k.sum-whole.result i)) (exact p) X (nat e * part 100 * s) (val (at k.args.blur i)) lost sx'.4 wide
+          (subst (λ z. val (at k.args.blur i) < z) is far) in
+    let gone-is : on k.below-gone.result i ≡ lt nothing (at k.sum-whole.result i) =
+      k.below-gone.ensures.value i below ∙ ap (λ z. lt z (at k.sum-whole.result i)) (k.all.ensures.value i below) in
+    let told : ((on k.below-gone.result i ≡ true) × (𝟘 < X)) ⊎ ((on k.below-gone.result i ≡ false) × (X < 𝟘)) = elim way [
+      | inl (up, X0) ↦ inl (gone-is ∙ sure-lt nothing (at k.sum-whole.result i) tt W (subst (λ z. z < val (at k.sum-whole.result i)) (sym zero) up), X0)
+      | inr (down, X0) ↦
+          inr (gone-is ∙ sure-not nothing (at k.sum-whole.result i) tt W (subst (λ z. val (at k.sum-whole.result i) ≤ z) (sym zero) (lin down (reify atom) unfold follows in tt)), X0)
+    ] in
+    let since : Stands l e (lane k.choose-since.result i) (cut X) s =
+      subst (λ y. Stands l e y (cut X) s)
+        (sym (
+          k.choose-since.ensures.value i below
+          ∙ ap (λ y. cond (on k.below-gone.result i) (lane k.args.x i) y)
+              (k.exactly.ensures.value i below ∙ ap single (k.all-2.ensures.value i below))))
+        (since_stands l e (lane k.args.x i) X s _ sx told) in
+    let zero' : 𝟘 ≤ power 220 = lin tt (reify atom) unfold follows in tt in
+    let base : 𝟘 ≤ part 200 = lin tt (reify atom) unfold follows in tt in
+    let ss : part 200 * part 200 ≤ s * s = O.mul_mono₂ ℚ_algebra _ _ _ _ base base least least in
+    let ss' : s * s ≤ power 220 * power 220 = O.mul_mono₂ ℚ_algebra _ _ _ _ S S most most in
+    let ss0 : 𝟘 ≤ s * s = lin (S ✕ S) (reify atom) unfold follows in tt in
+    let base' : 𝟘 ≤ part 200 * part 200 = lin tt (reify atom) unfold follows in tt in
+    let sss : part 200 * part 200 * part 200 ≤ s * s * s = O.mul_mono₂ ℚ_algebra _ _ _ _ base' base ss least in
+    let sss' : s * s * s ≤ power 220 * power 220 * power 220 = O.mul_mono₂ ℚ_algebra _ _ _ _ ss0 S ss' most in
+    let one = k.times-square.ensures.value i below l e l e (cut X) (cut X) s s
+          (lin ss (reify atom) unfold follows in tt) (lin ss' (reify atom) unfold follows in tt) (omega only L) (few_square l e L E) since since in
+    (told, one, λ n f n-is f-is small.
+      subst₂ (λ n f. Stands n f (lane k.times.result i) (cut X * cut X * cut X) (s * s * s)) (sym n-is) (sym f-is)
+        (k.times.ensures.value i below (l ⊕ l ⊕ 2) (e ⊕ e ⊕ l ⊛ l ⊕ l ⊕ l ⊕ 3) l e (cut X * cut X) (cut X) (s * s) s
+          (lin sss (reify atom) unfold follows in tt) (lin sss' (reify atom) unfold follows in tt) (omega only L) (subst Several f-is small) one since))

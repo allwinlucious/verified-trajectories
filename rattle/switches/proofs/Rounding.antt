@@ -1,0 +1,175 @@
+-- Rounding toward zero in a lane.
+from RattleGenerated.Prelude use ThisTarget
+mod Rounding ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌%◌, ◌^◌, ◌<◌ as ◌≪◌
+from Rattle.motion.specs use Toward, value
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Round use own-word
+from Rattle.motion.specs.Lemmas.Words use value-of_bits, value-to_bits, zero-of, zero-word
+from Rattle.motion.specs.Lemmas.Asked use word-same
+from Rattle.pairs.specs use exact, part, power
+from Rattle.pairs.specs.Lemmas.Sizes use both, sizes, times
+from Rattle.switches.crate.needs use lanes-toward_zero-returns-goal
+from Rattle.switches.crate.proofs.Pairs use nothing
+from Rattle.switches.crate.proofs.Rounds use cleared-of, few, shrink, told
+from Rattle.switches.crate.proofs.Steps use inside
+from Rattle.switches.specs use Adds, Is, at, differ, lane, on
+from RattleFloats.Ieee use Float, binary64, eq, lt, of_bits, to_bits
+from RattleFloats.Proofs.Compare use eq_iff, lt_iff
+from RattleFloats.Proofs.ErrorFree use Good, Held-two^
+from RattleFloats.Proofs.Held use fl_stays
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from RattleTriples.Tests use T
+from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_trans
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub zero : val nothing ≡ 𝟘
+zero = val-zero _ _
+
+pub yes : (a b : Float) → IsFinite a → IsFinite b → lt a b ≡ true → val a < val b
+yes a b A B is = (lt_iff a b A B).0 (subst T (sym is) tt)
+
+pub no : (a b : Float) → IsFinite a → IsFinite b → lt a b ≡ false → val b ≤ val a
+no a b A B is =
+    let back : ¬ (val a < val b) = λ less. subst T is ((lt_iff a b A B).1 less) in
+    lin back (reify atom) unfold follows in tt
+
+pub same : (a b : Float) → IsFinite a → IsFinite b → eq a b ≡ true → val a ≡ val b
+same a b A B is = (eq_iff a b A B).0 (subst T (sym is) tt)
+
+other : (a b : Float) → IsFinite a → IsFinite b → eq a b ≡ false → ¬ (val a ≡ val b)
+other a b A B is e = subst T is ((eq_iff a b A B).1 e)
+
+two : (a b c d : Bool) → (a && b) || (c && d) ≡ true → ((a ≡ true) × (b ≡ true)) ⊎ ((c ≡ true) × (d ≡ true))
+two true true _ _ _ = inl (refl, refl)
+two true false true true _ = inr (refl, refl)
+two false _ true true _ = inr (refl, refl)
+two false _ false _ is = absurd (false≢true is)
+two false _ true false is = absurd (false≢true is)
+two true false false _ is = absurd (false≢true is)
+two true false true false is = absurd (false≢true is)
+
+-- Where the two signs differ, the float next to h.
+turns : (d o : Bool) (near h : Float) (hs : ℚ) → val near ≡ hs
+    → val (cond (differ d o) near h) ≡ cond d (cond o (val h) hs) (cond o hs (val h))
+turns true true _ _ _ _ = refl
+turns true false _ _ _ is = is
+turns false true _ _ _ is = is
+turns false false _ _ _ _ = refl
+
+-- The first float h, the second one l, their sizes, and what the program picks.
+rounds : (h l off near sl sh lim r : Float) → Good h → IsFinite l → Good r → IsFinite off → IsFinite near
+    → IsFinite sl × (val sl ≡ abs (val l)) → IsFinite sh × (val sh ≡ abs (val h)) → IsFinite lim × (part 990 ≤ val lim)
+    → abs (val h) ≤ power 990 → val h ≡ fl binary64 (val h + val l) → val near ≡ fl binary64 (val h * shrink)
+    → r ≡ cond (eq l nothing) (cond (eq h nothing) nothing h) (cond (differ (lt h nothing) (lt l nothing)) near h)
+    → (lt off sl && lt lim sh) || (eq l nothing && eq off nothing) ≡ true
+    → (q : ℚ) → abs (val h + val l - q) ≤ val off → Toward (to_bits binary64 r) (nat 1) q
+rounds h l off near sl sh lim r H L R OF N (SL, sl-is) (SH, sh-is) (LIM, lim-is) small normal near-is r-is sure q close =
+    elim (two _ _ _ _ sure) [
+      | inl (a, b) ↦
+          let less : val off < abs (val l) = subst (λ z. val off < z) sl-is (yes _ _ OF SL a) in
+          let large : part 990 ≤ abs (val h) =
+            lin (lim-is & sh-is & yes _ _ LIM SH b) (reify atom) unfold follows in tt in
+          let off0 : 𝟘 ≤ val off = ≤_trans _ _ _ (sizes (val h + val l - q)).2 close in
+          let nonzero : ¬ (val l ≡ 𝟘) = λ e.
+            less (lin (ap abs e & O.abs_of_nonneg ℚ_algebra 𝟘 (O.≤_refl ℚ_algebra 𝟘) & off0) (reify atom) unfold follows in tt) in
+          let apart : eq l nothing ≡ false = elim (which (eq l nothing)) [
+            | inl e ↦ absurd (nonzero (same l nothing L tt e ∙ zero))
+            | inr e ↦ e
+          ] in
+          let way : ((lt h nothing ≡ true) × (val h < 𝟘)) ⊎ ((lt h nothing ≡ false) × (𝟘 ≤ val h)) = elim (which (lt h nothing)) [
+            | inl e ↦ inl (e, subst (λ z. val h < z) zero (yes h nothing H.0 tt e))
+            | inr e ↦ inr (e, subst (λ z. z ≤ val h) zero (no h nothing H.0 tt e))
+          ] in
+          let part' : ((lt l nothing ≡ true) × (val l < 𝟘)) ⊎ ((lt l nothing ≡ false) × (𝟘 < val l)) = elim (which (lt l nothing)) [
+            | inl e ↦ inl (e, subst (λ z. val l < z) zero (yes l nothing L tt e))
+            | inr e ↦
+                let up : 𝟘 ≤ val l = subst (λ z. z ≤ val l) zero (no l nothing L tt e) in
+                inr (e, λ back. nonzero (≤_antisymm _ _ back up))
+          ] in
+          let picks : r ≡ cond (differ (lt h nothing) (lt l nothing)) near h = r-is ∙ ap (λ b. cond b (cond (eq h nothing) nothing h) (cond (differ (lt h nothing) (lt l nothing)) near h)) apart in
+          told h l r q (val off) _ _ H R way part' normal close less large small (ap val picks ∙ turns _ _ near h _ near-is)
+      | inr (a, b) ↦ 
+          let none : val l ≡ 𝟘 = same l nothing L tt a ∙ zero in
+          let sharp : val off ≡ 𝟘 = same off nothing OF tt b ∙ zero in
+          let s = inside _ _ close in
+          let is' : q ≡ val h = ≤_antisymm _ _
+                (lin (s & none & sharp) (reify atom) unfold follows in tt) (lin (s & none & sharp) (reify atom) unfold follows in tt) in
+          let w = to_bits binary64 h in
+          let W = to_bits-lt binary64 h H.1 in
+          let word : value w ≡ val h = value-to_bits h H.0 H.1 in
+          let first : r ≡ cond (eq h nothing) nothing h = r-is ∙ ap (λ b. cond b (cond (eq h nothing) nothing h) (cond (differ (lt h nothing) (lt l nothing)) near h)) a in
+          own-word w (w % 9223372036854775808) (val h) q W refl (few h H small) word is' (to_bits binary64 r)
+            (elim (which (eq h nothing)) [
+              | inl e ↦
+                  let h0 : value w ≡ value 0 = word ∙ same h nothing H.0 tt e ∙ zero ∙ sym zero-word in
+                  let n0 : w % 9223372036854775808 ≡ 0 = elim (word-same w 0 W omega h0) [
+                    | inl z ↦ ap (λ x. x % 9223372036854775808) z
+                    | inr (z, _) ↦ cleared-of w z
+                  ] in
+                  inl (n0, ap (to_bits binary64) (first ∙ ap (λ b. cond b nothing h) e))
+              | inr e ↦
+                  inr (λ z. other h nothing H.0 tt e (sym word ∙ zero-of w W z ∙ sym zero),
+                    ap (to_bits binary64) (first ∙ ap (λ b. cond b nothing h) e))
+            ])
+    ]
+
+constant : IsFinite (of_bits binary64 4607182418800017407) × (val (of_bits binary64 4607182418800017407) ≡ shrink)
+constant = (tt, value-of_bits 4607182418800017407 omega tt ∙ ring (reify atom) (unfold alike in tt))
+
+least : IsFinite (of_bits binary64 418002527998569348) × (part 990 ≤ val (of_bits binary64 418002527998569348))
+least = (tt, rw (value-of_bits 418002527998569348 omega tt) (lin tt (reify atom) unfold follows in tt))
+
+one : abs shrink ≤ nat 1
+one = both _ _ (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+
+chosen : (e z d : Bool) (near h : Float) → IsFinite h → IsFinite near → IsFinite (cond e (cond z nothing h) (cond d near h))
+chosen true true _ _ _ _ _ = tt
+chosen true false _ _ _ H _ = H
+chosen false _ true _ _ _ N = N
+chosen false _ false _ _ H _ = H
+
+pub lanes-toward_zero-returns {𝓁} : lanes-toward_zero-returns-goal {𝓁}
+lanes-toward_zero-returns k i below sure (hf, hs) (lf, ls) off-f q close =
+    let x = k.ranges-fields_of-x-2 in
+    let h = at k.fields_of-x-2.high i in
+    let l = at k.fields_of-x-2.low i in
+    let z = k.all-zero.ensures.value i below in
+    let twice : power 900 + power 900 ≤ power 901 = lin tt (reify atom) unfold follows in tt in
+    let upto : power 900 ≤ power 1000 = lin tt (reify atom) unfold follows in tt in
+    let sum = subst (λ v. Adds (at k.args.x.0 i) (at k.args.x.1 i) (lane v i)) k.fields_of-x-2.is
+          (subst (λ v. Adds (at v.0 i) (at v.1 i) (lane k.two_sum-x.result i)) (sym k.fields_of-x.is) (k.two_sum-x.ensures.value i below)) in
+    let ((H, L, normal), whole) = sum (hf, ≤_trans _ _ _ hs upto) (lf, ≤_trans _ _ _ ls upto) in
+    let small : abs (val h) ≤ power 990 =
+      let sum-size : abs (val h + val l) ≤ power 901 =
+        both _ _ (lin (whole & inside _ _ hs & inside _ _ ls & twice) (reify atom) unfold follows in tt)
+          (lin (whole & inside _ _ hs & inside _ _ ls & twice) (reify atom) unfold follows in tt) in
+      rw normal (≤_trans _ _ _ (fl_stays binary64 (power 901) _ (Held-two^ 901) sum-size) (lin tt (reify atom) unfold follows in tt)) in
+    let c-is : IsFinite (at k.all.result i) × (val (at k.all.result i) ≡ shrink) = subst (λ c. IsFinite c × (val c ≡ shrink)) (sym (k.all.ensures.value i below)) constant in
+    let lim : IsFinite (at k.all-2.result i) × (part 990 ≤ val (at k.all-2.result i)) = subst (λ c. IsFinite c × (part 990 ≤ val c)) (sym (k.all-2.ensures.value i below)) least in
+    let near = k.product-near.ensures.value i below H c-is.0 (rw c-is.1 (≤_trans _ _ _ (times _ _ _ _ small one)
+          (lin tt (reify atom) unfold follows in tt))) in
+    let r-is : at k.pick-2.result i ≡ cond (eq l nothing) (cond (eq h nothing) nothing h) (cond (differ (lt h nothing) (lt l nothing)) (at k.product-near.result i) h) =
+      k.pick-2.ensures.value i below ∙ rw (
+          k.equal-none.ensures.value i below, k.pick-first.ensures.value i below, k.equal.ensures.value i below,
+          k.pick.ensures.value i below, k.differ-back.ensures.value i below, k.below.ensures.value i below, k.below-2.ensures.value i below,
+          z) refl in
+    let bit : on k.either.result i
+          ≡ (lt (at k.args.off i) (at k.size.result i) && lt (at k.all-2.result i) (at k.size-2.result i)) || (eq l nothing && eq (at k.args.off i) nothing) =
+      k.either.ensures.value i below ∙ rw (
+          k.both-told.ensures.value i below, k.both.ensures.value i below, k.below-3.ensures.value i below, k.below-4.ensures.value i below,
+          k.equal-none.ensures.value i below, k.equal-2.ensures.value i below, z) refl in
+    let sure' = sym bit ∙ sure in
+    let R : Good (at k.pick-2.result i) = (subst IsFinite (sym r-is) (chosen _ _ _ _ h H near.0), (k.pick-2.range-lanes i below).0) in
+    (rounds h l (at k.args.off i) (at k.product-near.result i) (at k.size.result i) (at k.size-2.result i) (at k.all-2.result i) _
+        (H, (x.x-high-lanes i below).0) L R off-f near.0 (k.size.ensures.value i below L) (k.size-2.ensures.value i below H) lim small normal
+        (near.1 ∙ ap (λ z. fl binary64 (val h * z)) c-is.1) r-is sure' q (subst (λ z. abs (z - q) ≤ val (at k.args.off i)) (sym whole) close),
+      sym (of_bits-to_bits binary64 _ R.1))
