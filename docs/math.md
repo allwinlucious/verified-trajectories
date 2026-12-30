@@ -217,7 +217,8 @@ last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak 
 `J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
 that are nearly the given ones. Which case it is, a product tells: with no hold and no cruise a motion goes at most `2 m³/J²`
 far, with `m` the smaller of `A` and `√(v_max J)`. Only then a cube root is needed. Where `p` is held at `A`, `x = A + J h` solves
-`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`.
+`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`. A limit that is
+missing gets a number that no motion as short as the answer reaches, from a guess of its time that is never too short.
 
 <div align="center">
 <picture>
@@ -1008,6 +1009,29 @@ if the bound does not tell one of its comparisons, or if its guess is not the wo
 
 **The accepted limits are at least `10⁻⁶`,** although the theorems need only positive ones: the proofs divide by them,
 and bound each quotient and each rounding error with it.
+
+### One joint by a formula, without a test of its own
+
+A test of an answer costs more than the answer. Three kinds of requests by position need none.
+
+- **From rest to rest,** in plain floats ([`one.rt`](../rattle/fast/src/one.rt), [`plain.rt`](../rattle/fast/src/plain.rt)). The words are those of
+  chapter 3: a cube root or a square root, a quotient, and what is left of the way for the cruise. Every step adds terms of one sign or takes away less
+  than it keeps, so the end is off by a few units of `2⁻⁵³` of the way. With a jerk limit the table allows a share of `2⁻⁴³`, and
+  without one 8 units, of which 1 to 2 are used. Nothing jumps between two states at rest, and only motions to the very target count as shorter.
+- **Without a jerk limit, far from the one ramp.** Pairs of floats give the speed `w` between the ramps, and each word is rounded once: the first
+  ramp, then the last one from the first, then the hold from both, and the duration as their sum. So no two roundings add up.
+- **Back to a target behind the start, at the same speed at both ends.** Until the time `T = 4v/a` of the turn, a motion of the time `s` ends at least
+  `s·v·(1 − s/T)` ahead, and the errors are some units of `2⁻⁵³` of `s·v`. So nothing shorter counts, however near the target is.
+
+**When the second kind may be used.** Another motion may end beside the target, by `3m` in the speed and `12mT` in the place, in units of `2⁻⁵³` and with `m` the
+larger speed at the ends. That changes `w²` by at most `m(3m + 12aT)`, and so the time by twice that over `w·a`. If `w` is small, a hair at
+the end is worth a lot of time: a joint that overshoots its target a little turns there almost at rest. The time may be off by `2⁻³⁸` of it and `2⁻⁴⁰` s,
+which gives the condition `m(6m + 24aT + 3w) ≤ w(2¹⁵aT + 2¹³a)`. Where it fails, and next to the end of the one ramp, an answer is tested as before.
+So is one that reaches the speed limit and has a hold of 0: the rounding may have hidden that the target asks for a little less than that speed.
+
+**Proved** without a jerk limit, for all three: `right` in [`PlainRest.antt`](../rattle/fast/proofs/PlainRest.antt), and
+`plain-sure-returns-clause-good` in [`PlainSureRight.antt`](../rattle/fast/proofs/PlainSureRight.antt) from the time (`PlainSureTime.no_later`) and the end
+(`PlainSureLands.lands`). From rest to rest with a jerk limit the formula is tested, not proved yet.
 
 ### An error is a share of the motion
 
