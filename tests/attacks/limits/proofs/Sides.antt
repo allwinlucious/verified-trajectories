@@ -10,16 +10,19 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use value, concluded, exact, infinity, initial, length-of, Jerks, over, passed, phase, sign, step, Size
 from Rattle.motion.specs use general_phase, position_phase, swept_phase, symmetric_phase, trapezoid_phase, velocity_phase, ramp_phase, jerking, Phase
 from Rattle.motion.specs.Answer use Jerk-exact, Planned, Planned-even, Safe, Safe-even
-from Rattle.motion.specs.Apart use Keeps-sided, Sided
+from Rattle.motion.specs.Apart use Held-sides, Keeps-sided, Sided
 from Rattle.motion.specs.Lemmas.Aims use refused-as
 from Rattle.motion.specs.Lemmas.Facts use leb_no, which
 from Rattle.motion.specs.Replan use Replanned
+from Rattle.motion.specs.Seen use settled-speed, Sided-raised
 from Rattle.motion.specs.Sides use Directed, Rates-in, Within-sides, a-low, a-room, a-sides, even, larger, low, matches, more, sided, sided-at
 from Rattle.attack_limits.crate.needs use sides-upper_stop-returns-clause-stops-goal
 from Rattle.motion.specs.Stop use Halts, halt, Inside, Stops
+from Rattle.fast.types use one_check-Limits, one_check-State
 from Rattle.motion.types use input-Input, input-Limits, input-State, InvalidInput, Velocity, replan-Held, sample-Trajectory
+from RattleFloats.Value use val
 from native.Rat use ≤_antisymm
-from reals.Rational.Rat use computes, ℚ, neg, 𝟘, ◌//◌, ◌≤◌, ◌<◌, ◌*◌, ◌+◌, ◌-◌
+from reals.Rational.Rat use computes, nat as whole, ℚ, neg, 𝟘, ◌//◌, ◌≤◌, ◌<◌, ◌*◌, ◌+◌, ◌-◌
 from std.Bool use not
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
@@ -182,3 +185,21 @@ hasty-stop-refused s l tr h (inr apart) safe = unraised l tr h (safe.2 apart).1
 pub hasty-rest-refused : (held : replan-Held) (k : ℕ) (δ : Float) (now : input-Input) → Hasty now.limits held.trajectory → Safe held.input (Ok held.trajectory)
     → Jerk-exact held.input held.trajectory → Replanned held k δ now (Ok None) → ⊥
 hasty-rest-refused held k δ now h safe exact' kept = unraised now.limits held.trajectory h ((kept.3 safe).2 exact' h.1)
+
+-- ---- The limit of one direction and the size of the other
+
+-- The start needs no higher limit of the speed upwards, with its acceleration and without it.
+abbrev pub Rides-in : one_check-State → one_check-Limits → Type 0
+Rides-in s l = (val s.v ≤ val l.v_max) × (settled-speed (val s.v) (val s.a) (val l.j_max) ≤ whole 2 * (val l.j_max * val l.v_max))
+
+-- So no motion of `plan`, and none of a group, is one under a higher limit, however large the limit downwards is.
+pub lent-refused : (s : one_check-State) (l m : one_check-Limits) → Rides-in s l → val l.v_max < val m.v_max → (m ≡ l) ⊎ Sided-raised s l m → ⊥
+lent-refused s l m _ more (inl e) = more (lin (ap (λ m. val m.v_max) e) (reify atom) unfold follows in tt)
+lent-refused s l m (own, left) more (inr ((_, how), _, _, _, _, _)) = elim how [
+    | inl e ↦ more (lin e (reify atom) unfold follows in tt)
+    | inr (inl e) ↦ more (lin (e & own) (reify atom) unfold follows in tt)
+    | inr (inr (_, past, _)) ↦ past left
+  ]
+
+pub lent-plan-refused : (s : one_check-State) (l m : one_check-Limits) → Rides-in s l → val l.v_max < val m.v_max → Held-sides s l m → ⊥
+lent-plan-refused s l m inside more held = lent-refused s l m inside more held.3
