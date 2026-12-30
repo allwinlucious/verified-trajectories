@@ -46,7 +46,9 @@ pub trait Checks<level l> where l >= 1, logic l {
         ensures { result ≡ true → (q : _) → holds q self.now → specs.Shut-from q from to };
     /// A motion of this time.
     fn moves(&self, time: f64) -> Option<Self::Answer>
-        requires { ((q : _) × holds q self.now) × specs.Plain-Time time     /// About how long the joint takes by itself.
+        requires { ((q : _) × holds q self.now) × specs.Plain-Time time }
+        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → specs.Mixed-Drives specs.table time q (says m) };
+    /// About how long the joint takes by itself.
     fn about(&self) -> f64
         requires { (q : _) × holds q self.now };
     /// Its own least time, what is known of that motion, and whether its target is next to a jump.
@@ -65,8 +67,6 @@ pub trait Checks<level l> where l >= 1, logic l {
     fn bars(&self, best: &Self::Best, to: f64) -> bool
         requires { ((q : _) × holds q self.now × knows q best.now) × specs.Plain-Time to }
         ensures { result ≡ true → (q : _) → holds q self.now → knows q best.now → specs.Never-until q to };
-}
-        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → specs.Mixed-Drives specs.table time q (says m) };
 }
 
 /// How many steps there are at most: a joint shuts at most twice for each of four reasons, and there are at most 256.
@@ -160,7 +160,7 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
     if (whole | (reach(time) <= 0.0)) && moves(all, waits, time, out) && last(all, waits, &step, time) { Ok((time, cycles)) } else { Err(why::CHECK) }
 }
 
-/// The time from which on the next step has to say why nothing arrives, once this one that led to `time` is proved: `time`, or up to eight
+/// The time from which on the next step has to say why nothing arrives, once this one that led to `time` is proved: `time`, or a few
 /// numbers before. What a joint without a jerk limit may miss can be less than its way in the time between two numbers.
 #[total]
 fn passed<level l, A: Checks>(all: &[A], waits: &[Pair], x: &Step, pace: &Pace, time: f64) -> Option<f64>
@@ -177,13 +177,13 @@ fn passed<level l, A: Checks>(all: &[A], waits: &[Pair], x: &Step, pace: &Pace, 
         return None;
     }
     let mut less = 1;
-    while less <= 8 {
+    while less <= 32768 {
         let at = f64::from_bits(time.to_bits() - less);
         let to = min(x.to, lasts(at, waits[x.joint])?);
         if (to >= x.from) && joint.shut(&x.reason, x.from, to) {
             return Some(at);
         }
-        less *= 2;
+        less *= 8;
     }
     None
 }

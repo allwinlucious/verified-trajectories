@@ -6,7 +6,7 @@
 use pairs::once::{by, larger, minus, plus};
 
 use crate::group::{lands, spanned};
-use crate::group_answer::{Sides, Tops, between, gently, moved, need};
+use crate::group_answer::{Sides, gently, moved, need};
 use crate::group_check::{Move, around, coasts, fair, glides, one_ramp, rests, rides, stays, strays, strays_closely, whole};
 use crate::group_near::{mixed_closely, waved};
 use crate::level::{Row, view};
@@ -89,6 +89,18 @@ fn arrivals(x: &Sided, out: &mut Firsts)
     // The ramp from the one acceleration to the other.
     out.times[ALL - 2] = one_ramp(&x.wide, &view(&x.wide, false)).unwrap_or(f64::INFINITY);
     out.times[ALL - 1] = one_ramp(&x.wide, &view(&x.wide, true)).unwrap_or(f64::INFINITY);
+}
+
+/// The first of them past `time`.
+#[total]
+fn after(list: &Firsts, time: f64) -> f64 {
+    let mut next = f64::INFINITY;
+    for t in list.times {
+        if (t > time) & (t < next) {
+            next = t;
+        }
+    }
+    next
 }
 
 /// Whether both rows of the mix keep the limits of their directions.
@@ -218,6 +230,36 @@ fn beside(x: &Sided, time: f64) -> Option<Move>
     }
 }
 
+#[total]
+fn opens(x: &Sided, time: f64) -> bool
+    requires { specs.Sided-Held x.now }
+{
+    found(x, time).is_some() || beside(x, time).is_some()
+}
+
+/// What a tiny motion may miss lets it arrive before each of the list: when it opens after `from`, at `to` at the latest.
+#[total]
+fn first_open(x: &Sided, from: f64, to: f64) -> f64
+    requires { specs.Sided-Held x.now }
+{
+    if !opens(x, 0.99999999999 * to) {
+        return to;
+    }
+    let (mut low, mut high) = (from, to);
+    for _ in 0..60 {
+        if high - low <= 1e-12 * high {
+            break;
+        }
+        let t = low + 0.5 * (high - low);
+        if opens(x, t) {
+            high = t;
+        } else {
+            low = t;
+        }
+    }
+    high
+}
+
 impl<level l> Checks<l> for Near where l >= 1 {
     type Answer = Move;
     type Best = ();
@@ -240,21 +282,30 @@ impl<level l> Checks<l> for Near where l >= 1 {
     #[total]
     fn gap(&self, time: f64) -> Option<(Reason, f64)> {
         let x = &self.x;
-        if found(x, time).is_some() || beside(x, time).is_some() {
+        if opens(x, time) {
             return None;
         }
         let mut list = EMPTY;
         arrivals(x, &mut list);
-        let mut next = f64::INFINITY;
-        for t in list.times {
-            for late in [1.0, 1.000000000000001, 1.00000000000001, 1.0000000000001, 1.000000000001, 1.00000000001] {
-                let t = late * t;
-                if (t > time) & (t < next) {
-                    next = t;
-                }
+        // The time that is asked for may be such an arrival itself.
+        let (mut from, mut next) = (time, time);
+        for _ in 0..ALL {
+            if !(next < f64::INFINITY) {
+                break;
             }
+            // Between two numbers there may be no speed that lands, but there is a little later.
+            let mut late = 0;
+            while late <= 65536 {
+                let t = f64::from_bits(next.to_bits().wrapping_add(late));
+                if (t > time) && opens(x, t) {
+                    return Some((Reason { sign: 0.0, speed: false }, first_open(x, from, t)));
+                }
+                late = if late == 0 { 1 } else { 2 * late };
+            }
+            from = next;
+            next = after(&list, from);
         }
-        Some((Reason { sign: 0.0, speed: false }, next))
+        Some((Reason { sign: 0.0, speed: false }, f64::INFINITY))
     }
 
     #[total]
@@ -264,7 +315,25 @@ impl<level l> Checks<l> for Near where l >= 1 {
 
     #[total]
     fn shut(&self, _: &Reason, from: f64, to: f64) -> bool {
-        shut(&self.x, from, to)
+        let x = &self.x;
+        if shut(x, from, to) {
+            return true;
+        }
+        // In pieces, each until just before the next arrival.
+        let mut list = EMPTY;
+        arrivals(x, &mut list);
+        let mut at = from;
+        for _ in 0..ALL {
+            let until = f64::min(0.9999999999927 * after(&list, 1.00000000001 * at), to);
+            if !(until > at) || !shut(x, at, until) {
+                return false;
+            }
+            if (until >= to) || shut(x, until, to) {
+                return true;
+            }
+            at = until;
+        }
+        false
     }
 
     #[total]
