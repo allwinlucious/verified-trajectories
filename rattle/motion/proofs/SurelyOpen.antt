@@ -1,0 +1,247 @@
+-- The goals of `surely_open`: a request under a jerk limit where the limit of the speed or that of the acceleration is missing.
+from RattleGenerated.Prelude use ThisTarget
+mod SurelyOpen ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌ as ◌<ℕ◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use sizes
+from Rattle.fast.specs.LeastTime.Contract use Turns
+from Rattle.motion.crate.needs use reason-surely_open-inside-requires-goal, reason-surely_open-inside-then-inside-requires-goal, reason-surely_open-returns-goal
+from Rattle.motion.crate.proofs.SurelyGoals use at-most, is-number, jerking-of, jumping-of, not-zero, placed-of, served-of, word-limit
+from Rattle.motion.crate.proofs.Units use endless-is
+from Rattle.motion.specs use extended, Finite, frozen, infinity, Limit as Word-limit, Speeding, Unless-infinite, value, Within, zero?
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Formed use Fit, good-finite
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-pos
+from Rattle.motion.specs.Lemmas.Raise use settled-size
+from Rattle.motion.specs.Lemmas.Ruled use frozen-is
+from Rattle.motion.specs.Lemmas.Served use limit-ends, not-endless, word-is
+from Rattle.motion.specs.Lemmas.Uneven use neg-finite
+from Rattle.motion.specs.Lemmas.Words use value-to_bits
+from Rattle.motion.specs.Rules use Escapes, HoldsEven, HoldsFor, HoldsOpen, Unfrozen, unlimited
+from Rattle.motion.types use AccelerationLimit, Control, CurrentAcceleration, CurrentPastAcceleration, CurrentPastSpeed, CurrentPosition, CurrentVelocity, Distance, input-Input, JerkLimit, Joints, Line, NoStop, Position, reason-Rule, SpeedLimit, TargetAcceleration, TargetNotHeld, TargetPastAcceleration, TargetPastSpeed, TargetPosition, TargetUnreachable, TargetVelocity
+from Rattle.pairs.specs use size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float, of_bits
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, eqb, false, true, ⊤, ◌≡◌, ◌⊎◌
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- What the program finds of a request.
+abbrev pub Eased : input-Input → Type 0
+Eased i =
+    let l = i.limits in
+    (IsFinite i.current.p × IsFinite i.target.p × IsFinite i.current.v × IsFinite i.target.v × IsFinite i.current.a × IsFinite i.target.a)
+    × Limit l.j_max × ((to_bits l.v_max ≡ infinity) ⊎ (to_bits l.a_max ≡ infinity))
+    × ((to_bits l.v_max ≡ infinity)
+       ⊎ (Limit l.v_max × (size (val i.current.v) ≤ val l.v_max) × (size (val i.target.v) ≤ val l.v_max)
+          × Turns (val i.current.v) (val i.current.a) (val l.v_max) (val l.j_max) × Turns (val i.target.v) (neg (val i.target.a)) (val l.v_max) (val l.j_max)))
+    × ((to_bits l.a_max ≡ infinity) ⊎ (Limit l.a_max × (size (val i.current.a) ≤ val l.a_max) × (size (val i.target.a) ≤ val l.a_max)))
+
+eased : (i : input-Input) → Fit i → i.control ≡ Position → Eased i → (s : reason-Rule) → HoldsEven i s
+eased i fit is ((P, Q, V, E, B, C), LJ, some, speeds, rates) s = subst (λ b. HoldsFor b i s) (sym open') (rules s)
+  where
+    v : ℕ
+    v = to_bits i.limits.v_max
+    a : ℕ
+    a = to_bits i.limits.a_max
+    j : ℕ
+    j = to_bits i.limits.j_max
+    J : Word-limit j
+    J = word-limit _ fit.8 LJ
+    j-ends : eqb j infinity ≡ false
+    j-ends = not-endless j (limit-ends j J)
+    kind-of : (l : ℕ) (x : Float) → to_bits x ≡ l → T (F.fits binary64 x) → (l ≡ infinity) ⊎ Limit x → (Rattle.motion.specs.served l ≡ true) × (zero? l ≡ false)
+    kind-of l x e fx (inl none) = (ap Rattle.motion.specs.served none, ap zero? none)
+    kind-of l x e fx (inr L) = let w = subst Word-limit e (word-limit x fx L) in (served-of l w, not-zero l w)
+    v-kind : (Rattle.motion.specs.served v ≡ true) × (zero? v ≡ false)
+    v-kind = kind-of v i.limits.v_max refl fit.6 (elim speeds [ | inl e ↦ inl e | inr h ↦ inr h.0 ])
+    a-kind : (Rattle.motion.specs.served a ≡ true) × (zero? a ≡ false)
+    a-kind = kind-of a i.limits.a_max refl fit.7 (elim rates [ | inl e ↦ inl e | inr h ↦ inr h.0 ])
+    v-ends : (eqb v infinity ≡ true) ⊎ (eqb a infinity ≡ true)
+    v-ends = elim some [ | inl e ↦ inl (ap (λ n. eqb n infinity) e) | inr e ↦ inr (ap (λ n. eqb n infinity) e) ]
+    open' : extended i ≡ true
+    open' = ap (λ c. Rattle.motion.specs.extended-at c v a j) is ∙ elim v-ends [
+        | inl e ↦ grind_qf only (e, v-kind.0, a-kind.0, served-of j J)
+        | inr e ↦ grind_qf only (e, v-kind.0, a-kind.0, served-of j J)
+      ]
+    thawed : frozen i ≡ false
+    thawed = frozen-is i Position is ∙ grind_qf only (v-kind.1, a-kind.1, not-zero j J)
+    warm : (P : Type 0) → P → Unfrozen i P
+    warm P h = subst (λ b. cond b ⊤ P) (sym thawed) h
+    unless : (l : ℕ) (P : Type 0) → (l ≡ infinity) ⊎ P → Unless-infinite l P
+    unless l P (inl e) = subst (λ b. cond b ⊤ P) (sym (ap (λ n. eqb n infinity) e)) tt
+    unless l P (inr h) = of (eqb l infinity)
+      where
+        of : (b : Bool) → cond b ⊤ P
+        of true = tt
+        of false = h
+    finite : (x : Float) → IsFinite x → T (F.fits binary64 x) → Finite (to_bits x)
+    finite x X held = good-finite x X held
+    inside : (x l : Float) → IsFinite x → T (F.fits binary64 x) → T (F.fits binary64 l) → Limit l → size (val x) ≤ val l → Within (to_bits x) (to_bits l)
+    inside x l X fx fl L h =
+        let (hi, lo, _) = sizes (val x) in
+        let x-is = value-to_bits x X fx in
+        let l-is = value-to_bits l L.0 fl in
+        (lin (lo & h & x-is & l-is) (reify atom) unfold follows in tt, lin (hi & h & x-is & l-is) (reify atom) unfold follows in tt, finite x X fx, finite l L.0 fl)
+    turned : (sv sa : Float) (b c : ℚ) → IsFinite sv → T (F.fits binary64 sv) → b ≡ c → Limit i.limits.v_max → Turns (val sv) b (val i.limits.v_max) (val i.limits.j_max)
+        → Turns (value (to_bits sv)) c (value v) (value j)
+    turned sv sa b c SV fv same L h =
+        subst₂ (λ x y. Turns x y (value v) (value j)) (sym (value-to_bits sv SV fv)) same
+          (subst₂ (λ x y. Turns (val sv) b x y) (sym (value-to_bits _ L.0 fit.6)) (sym (value-to_bits _ LJ.0 fit.8)) h)
+    start-is : val i.current.a ≡ value (to_bits i.current.a)
+    start-is = sym (value-to_bits _ B fit.2)
+    leaves : (s b : ℚ) → (v ≡ infinity) ⊎ (Limit i.limits.v_max × Turns s b (value v) (value j)) → Escapes i s b
+    leaves s b (inl none) =
+        (infinity, subst (λ e. cond e (infinity ≡ infinity) ((cap : ℕ) × Rattle.motion.specs.Relaxed (to_bits i.current.v) v cap
+              × ((Word-limit j × Rattle.motion.specs.Settled (to_bits i.current.v) (to_bits i.current.a) v j cap infinity) ⊎ ((Word-limit j → ⊥) × (infinity ≡ cap)))))
+            (sym (ap (λ n. eqb n infinity) none)) refl, tt)
+    leaves s b (inr (L, turns)) = elim speeds [
+        | inl none ↦ absurd (false≢true (sym (not-endless v (limit-ends v (word-limit _ fit.6 L))) ∙ ap (λ n. eqb n infinity) none))
+        | inr (_, small, _, own, _) ↦
+          let W = inside _ _ V fit.1 fit.6 L small in
+          let J0 = total _ _ (limit-pos _ J) in
+          let mine = turned i.current.v i.current.a _ _ V fit.1 start-is L own in
+          let least = settled-size (to_bits i.current.v) (to_bits i.current.a) j (value v) J0 (W.0, W.1) mine in
+          (v, subst (λ e. cond e (v ≡ infinity) ((cap : ℕ) × Rattle.motion.specs.Relaxed (to_bits i.current.v) v cap
+                × ((Word-limit j × Rattle.motion.specs.Settled (to_bits i.current.v) (to_bits i.current.a) v j cap v) ⊎ ((Word-limit j → ⊥) × (v ≡ cap)))))
+              (sym (not-endless v (limit-ends v (word-limit _ fit.6 L))))
+              (v, inl (W, refl), inl (J, inr ((λ raise. raise.0 (lin least (reify atom) unfold follows in tt)), refl))),
+           unless v _ (inr turns))
+      ]
+    stop : Escapes i (value (to_bits i.current.v)) (value (to_bits i.current.a))
+    stop = leaves _ _ (elim speeds [
+        | inl e ↦ inl e
+        | inr (L, _, _, x, _) ↦ inr (L, turned i.current.v i.current.a _ _ V fit.1 start-is L x)
+      ])
+    arrive : Escapes i (value (to_bits i.target.v)) (neg (value (to_bits i.target.a)))
+    arrive = leaves _ _ (elim speeds [
+        | inl e ↦ inl e
+        | inr (L, _, _, _, x) ↦ inr (L, turned i.target.v i.target.a _ _ E fit.4 (ap neg (sym (value-to_bits _ C fit.5))) L x)
+      ])
+    rules : (s : reason-Rule) → HoldsFor true i s
+    rules = elim [
+        | Control ↦ tt
+        | Line ↦ tt
+        | Joints ↦ tt
+        | SpeedLimit ↦ placed-of _ _ (λ _. v-kind.0)
+        | AccelerationLimit ↦ a-kind.0
+        | JerkLimit ↦ served-of j J
+        | CurrentPosition ↦ finite _ P fit.0
+        | CurrentVelocity ↦ finite _ V fit.1
+        | CurrentAcceleration ↦ jerking-of _ _ (λ _. finite _ B fit.2)
+        | TargetPosition ↦ placed-of _ _ (λ _. finite _ Q fit.3)
+        | TargetVelocity ↦ finite _ E fit.4
+        | TargetAcceleration ↦ finite _ C fit.5
+        | Distance ↦ tt
+        | TargetNotHeld ↦ jumping-of _ _ (λ e. absurd (false≢true (sym j-ends ∙ e)))
+        | TargetPastSpeed ↦ warm _ (placed-of _ _ (λ _. unless v _ (elim speeds [ | inl e ↦ inl e | inr (L, _, x, _, _) ↦ inr (inside _ _ E fit.4 fit.6 L x) ])))
+        | TargetPastAcceleration ↦ warm _ (jerking-of _ _ (λ _. unless a _ (elim rates [ | inl e ↦ inl e | inr (L, _, x) ↦ inr (inside _ _ C fit.5 fit.7 L x) ])))
+        | CurrentPastSpeed ↦ warm _ (placed-of _ _ (λ _. unless v _ (elim speeds [ | inl e ↦ inl e | inr (L, x, _, _, _) ↦ inr (inl (inside _ _ V fit.1 fit.6 L x)) ])))
+        | CurrentPastAcceleration ↦ warm _ (jerking-of _ _ (λ _. unless a _ (elim rates [ | inl e ↦ inl e | inr (L, x, _) ↦ inr (inl (inside _ _ B fit.2 fit.7 L x)) ])))
+        | NoStop ↦ warm _ (placed-of _ _ (λ _. jerking-of (unlimited i) _ (λ _. stop)))
+        | TargetUnreachable ↦ warm _ (placed-of _ _ (λ _. jerking-of (unlimited i) _ (λ _. arrive)))
+      ]
+
+-- The number in place of a missing limit of the acceleration.
+PLENTY : Float
+PLENTY = of_bits binary64 4741671816358002688
+
+plenty : Limit PLENTY
+unfolding PLENTY
+plenty = (tt, unfold val computes in tt, unfold val computes in λ back. back)
+
+pub reason-surely_open-inside-requires {𝓁} : reason-surely_open-inside-requires-goal {𝓁}
+unfolding PLENTY
+reason-surely_open-inside-requires k = (speed, rate, k.usual-2.ensures.value k.if-not-usual.is)
+  where
+    speed : Limit k.args.input.now.limits.v_max
+    speed = elim k.after-if-fast-2.branch [ | inl w ↦ absurd (false≢true (sym k.if-fast-3.is ∙ w.if-fast-2.is)) | inr w ↦ w.usual.ensures.value w.if-usual.is ]
+    rate : Limit k.if-sharp-3.rate
+    rate = elim k.if-sharp-3.branch [
+        | inl w ↦ subst Limit (sym w.rate-is) plenty
+        | inr w ↦ subst Limit (sym w.rate-is) (elim k.after-if-sharp.branch [
+            | inl q ↦ absurd (false≢true (sym w.if-sharp-3.is ∙ q.if-sharp-2.is))
+            | inr q ↦ q.usual-else-sharp.ensures.value q.if-usual-else-sharp.is
+          ])
+      ]
+
+pub reason-surely_open-inside-then-inside-requires {𝓁} : reason-surely_open-inside-then-inside-requires-goal {𝓁}
+unfolding PLENTY
+reason-surely_open-inside-then-inside-requires k = (speed, rate, k.usual-2.ensures.value k.if-not-usual.is)
+  where
+    speed : Limit k.args.input.now.limits.v_max
+    speed = elim k.after-if-fast-2.branch [ | inl w ↦ absurd (false≢true (sym k.if-fast-3.is ∙ w.if-fast-2.is)) | inr w ↦ w.usual.ensures.value w.if-usual.is ]
+    rate : Limit k.if-sharp-3.rate
+    rate = elim k.if-sharp-3.branch [
+        | inl w ↦ subst Limit (sym w.rate-is) plenty
+        | inr w ↦ subst Limit (sym w.rate-is) (elim k.after-if-sharp.branch [
+            | inl q ↦ absurd (false≢true (sym w.if-sharp-3.is ∙ q.if-sharp-2.is))
+            | inr q ↦ q.usual-else-sharp.ensures.value q.if-usual-else-sharp.is
+          ])
+      ]
+
+pub reason-surely_open-returns {𝓁} : reason-surely_open-returns-goal {𝓁}
+unfolding PLENTY
+reason-surely_open-returns k said s =
+    let i = k.args.input.now in
+    let l = i.limits in
+    let r = k.ranges in
+    let fit : Fit i =
+        (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+         r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0) in
+    let is : i.control ≡ Position = elim k.match-control.branch [ | inl w ↦ w.in-Position.is | inr w ↦ absurd (false≢true (sym k.if-velocity.is ∙ w.velocity-is)) ] in
+    let v-none : k.fast.result ≡ true → to_bits l.v_max ≡ infinity = λ e. sym k.to_bits.ensures.value ∙ word-is _ _ (sym k.fast.is ∙ e) in
+    let a-none : k.sharp.result ≡ true → to_bits l.a_max ≡ infinity = λ e. sym k.to_bits-2.ensures.value ∙ word-is _ _ (sym k.sharp.is ∙ e) in
+    let some : (to_bits l.v_max ≡ infinity) ⊎ (to_bits l.a_max ≡ infinity) =
+        elim k.after-if-fast.branch [ | inl w ↦ inl (v-none w.if-fast.is) | inr w ↦ inr (a-none w.if-sharp.is) ] in
+    let P = is-number _ (sym k.is_finite.ensures.value ∙ k.if-not-is_finite.is) in
+    let Q = is-number _ (sym k.is_finite-else-not-is_finite.ensures.value ∙ k.if-not-is_finite-else-not-is_finite.is) in
+    let J = k.usual-2.ensures.value k.if-not-usual.is in
+    let rate : Limit k.if-sharp-3.rate × ((to_bits l.a_max ≡ infinity) ⊎ (Limit l.a_max × (k.if-sharp-3.rate ≡ l.a_max))) = elim k.if-sharp-3.branch [
+        | inl w ↦ (subst Limit (sym w.rate-is) plenty, inl (a-none w.if-sharp-3.is))
+        | inr w ↦ elim k.after-if-sharp.branch [
+            | inl q ↦ absurd (false≢true (sym w.if-sharp-3.is ∙ q.if-sharp-2.is))
+            | inr q ↦ let L = q.usual-else-sharp.ensures.value q.if-usual-else-sharp.is in (subst Limit (sym w.rate-is) L, inr (L, w.rate-is))
+          ]
+      ] in
+    let rates : size (val i.current.a) ≤ val k.if-sharp-3.rate → size (val i.target.a) ≤ val k.if-sharp-3.rate
+            → (to_bits l.a_max ≡ infinity) ⊎ (Limit l.a_max × (size (val i.current.a) ≤ val l.a_max) × (size (val i.target.a) ≤ val l.a_max)) = λ x y. elim rate.1 [
+        | inl none ↦ inl none
+        | inr (L, e) ↦ inr (L, subst (λ z. size (val i.current.a) ≤ val z) e x, subst (λ z. size (val i.target.a) ≤ val z) e y)
+      ] in
+    let yes' = said in
+    elim k.if-fast-3.branch [
+      | inl w ↦ elim w.after-if-is_finite.branch [
+          | inr x ↦ absurd (false≢true (sym x.value-is ∙ sym w.value-is ∙ yes'))
+          | inl x ↦
+            let V = is-number _ (sym w.is_finite-then-fast.ensures.value ∙ x.if-is_finite.is) in
+            let E = is-number _ (sym x.is_finite-then-is_finite.ensures.value ∙ x.if-is_finite-then-is_finite.is) in
+            let (B, small) = at-most _ _ _ rate.0 x.abs.ensures.value x.if-abs-rate.is in
+            let (C, small') = at-most _ _ _ rate.0 x.abs-then-abs-rate.ensures.value x.if-abs-rate-then-abs-rate.is in
+            eased i fit is ((P, Q, V, E, B, C), J, some, inl (v-none w.if-fast-3.is), rates small small') s
+        ]
+      | inr w ↦ elim w.after-if-inside.branch [
+          | inr x ↦ absurd (false≢true (sym x.value-is ∙ sym w.value-is ∙ yes'))
+          | inl x ↦
+            let L : Limit l.v_max = elim k.after-if-fast-2.branch [ | inl q ↦ absurd (false≢true (sym w.if-fast-3.is ∙ q.if-fast-2.is)) | inr q ↦ q.usual.ensures.value q.if-usual.is ] in
+            let a = w.inside.ensures.value x.if-inside.is in
+            let b = x.inside-then-inside.ensures.value x.if-inside-then-inside.is in
+            let C = neg-finite i.target.a b.3 in
+            let turned = (neg_val i.target.a C).1 in
+            let small : size (val i.target.a) ≤ val k.if-sharp-3.rate = lin (b.1 & ap size turned & O.abs-neg ℚ_algebra (val i.target.a)) (reify atom) unfold follows in tt in
+            eased i fit is ((P, Q, a.2, b.2, a.3, C), J, some,
+              inr (L, a.0, b.0, a.4, subst (λ z. Turns (val i.target.v) z (val l.v_max) (val l.j_max)) turned b.4), rates a.1 small) s
+        ]
+    ]
