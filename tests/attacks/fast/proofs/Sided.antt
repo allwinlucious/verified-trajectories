@@ -1,0 +1,369 @@
+-- Each wrong answer under limits that differ by direction against the contract of the planner, at one request.
+from RattleGenerated.Prelude use ThisTarget
+mod Sided ⦃this_target : ThisTarget⦄ where
+
+from Rattle.attack_fast.crate.needs use
+    sided-idle-returns-clause-refused-goal,
+    sided-idle_jerk-returns-clause-refused-goal,
+    sided-other_rate-returns-clause-refused-goal,
+    sided-other_rate_jerk-returns-clause-refused-goal,
+    sided-other_speed-returns-clause-refused-goal,
+    sided-other_speed_group-returns-clause-refused-goal,
+    sided-other_speed_jerk-returns-clause-refused-goal
+from Rattle.attack_fast.specs use below, climb, deep, far, flying, further, half, harder-down, lasting, minus-one, near, one, onward, Refused-sided, Refused-sided-jerk, rest, slower-down, slower-down-jerk, slower-up, softer-down-jerk, two, zero
+from Rattle.attack_fast.specs.Lemmas.Requests use one_is, two_is, word, zero_is
+from Rattle.attack_fast.specs.Lemmas.Short use same
+from Rattle.attack_fast.specs.Lemmas.Table use keeps, no_miss
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Counts, later, ten12, words
+use Rattle.fast.specs.Directed as D
+from Rattle.fast.specs.Group use course, kind
+from Rattle.fast.specs.LeastTime.Contract use phases, real, signed, total
+from Rattle.fast.specs.LeastTime.Solve use value
+from Rattle.fast.specs.Sided use Sided-Planned-jerk
+from Prim.Native.Nat use ℕ
+from Rattle.fast.specs.PlainSided use Below, Equal-limits, Moves, Sided-Planned
+from Rattle.fast.types use level-Row, one_check-Limits, one_check-State, one-Plan, plain-Plan, plain_check-Ramps
+from Rattle.pairs.specs use part, size
+use Rattle.ramps.specs as R
+from RattleFloats.Ieee use binary64, Float
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.Compare use eq_iff
+from RattleFloats.Proofs.Real use rat_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RR
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use [], Bool, eqb, false, List, not, true, ◌∷◌
+from RattleIeee.Bits use of_bits
+from native.Rat.Dec use T
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Bool use false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Numbers
+
+down_is : val minus-one ≡ neg (nat 1)
+down_is = unfold val computes in refl
+
+same_as : (x y : Float) → IsFinite x → IsFinite y → F.eq x y ≡ true → val x ≡ val y
+same_as x y X Y is = (eq_iff x y X Y).0 (subst T (sym is) tt)
+
+-- Of a size that the limit allows, the limit counts.
+counted : (x r c : ℚ) → x ≤ r → Counts x r c → c ≡ r
+counted x r c under (inl (_, is)) = is
+counted x r c under (inr ((past, _), _)) = absurd (lin (past & under) (reify atom) unfold follows in tt)
+
+-- A limit down that is given.
+given : (least most : Float) (x y : ℚ) → val least ≡ neg y → nat 0 ≤ y - (1 // 4) → Below least most x → x ≡ y
+given least most x y is y0 (_, inl (none, _)) = absurd (lin (none & is & y0) (reify atom) unfold follows in tt)
+given least most x y is y0 (_, inr (down, _, _)) = lin (down & is) (reify atom) unfold follows in tt
+
+no_speeds : Equal-limits slower-down → ⊥
+no_speeds (inl it, _) = lin (same_as minus-one zero tt tt it & down_is & zero_is) (reify atom) unfold follows in tt
+no_speeds (inr it, _) = lin (same_as minus-one (F.neg two) tt tt it & down_is & two_down) (reify atom) unfold follows in tt where
+  two_down : val (F.neg two) ≡ neg (nat 2)
+  two_down = unfold val computes in refl
+
+abbrev neg-two : Float
+neg-two = of_bits binary64 13835058055282163712
+
+neg_two_is : val neg-two ≡ neg (nat 2)
+neg_two_is = unfold val computes in refl
+
+no_rates : Equal-limits harder-down → ⊥
+no_rates (_, inl it) = lin (same_as neg-two zero tt tt it & neg_two_is & zero_is) (reify atom) unfold follows in tt
+no_rates (_, inr it) = lin (same_as neg-two (F.neg one) tt tt it & neg_two_is & one_down) (reify atom) unfold follows in tt where
+  one_down : val (F.neg one) ≡ neg (nat 1)
+  one_down = unfold val computes in refl
+
+moved : (s t : one_check-State) (l : one_check-Limits) (r : plain-Plan) {s' t' : one_check-State} {l' : one_check-Limits}
+    → s ≡ s' → t ≡ t' → l ≡ l' → Sided-Planned s t l r → Sided-Planned s' t' l' r
+moved s t l r {s'} {t'} {l'} s_is t_is l_is it = subst (λ z. Sided-Planned s' t' z r) l_is (subst (λ z. Sided-Planned s' z l r) t_is (subst (λ z. Sided-Planned z t l r) s_is it))
+
+-- ---- A motion at one speed
+
+-- An inequality at every instant between x and y holds at the middle.
+steady : (t U : ℝ) → D.Primitive t (λ _. U) (λ s. C.◌*◌ U s)
+steady t U x y x0 xy yt w m b under =
+    let half = C.½ in
+    let mid = C.◌*◌ half (C.◌+◌ x y) in
+    let at = under mid (RR.lin xy (reify RR.atom) unfold RR.follows in tt) (RR.lin xy (reify RR.atom) unfold RR.follows in tt) in
+    let apart : C.◌≤◌ C.𝟘 (C.◌-◌ y x) = RR.lin xy (reify RR.atom) unfold RR.follows in tt in
+    RR.lin (RR.◌✕◌ apart at) (reify RR.atom) unfold RR.follows in tt
+
+cruise : (d u w n a i o t : ℝ) → u ≡ C.𝟙 → w ≡ C.𝟙 → d ≡ t → C.◌≤◌ C.𝟘 t → C.◌≤◌ C.𝟘 n → C.◌≤◌ C.𝟙 a → C.◌≤◌ C.𝟘 i → C.◌≤◌ C.𝟘 o → Moves d u w n a i o t
+cruise d u w n a i o t u_is w_is d_is t0 n0 a1 i0 o0 =
+    ((λ _. C.𝟙), (λ s. C.◌*◌ C.𝟙 s), t0, sym u_is, sym w_is, RR.to_≡ (RR.lin (RR.of_≡ d_is) (reify RR.atom) unfold RR.follows in tt),
+     λ x y x0 xy yt.
+       let apart : C.◌≤◌ C.𝟘 (C.◌-◌ y x) = RR.lin xy (reify RR.atom) unfold RR.follows in tt in
+       (RR.lin n0 (reify RR.atom) unfold RR.follows in tt, a1, RR.lin (RR.◌✕◌ o0 apart) (reify RR.atom) unfold RR.follows in tt, RR.lin (RR.◌✕◌ i0 apart) (reify RR.atom) unfold RR.follows in tt, λ w m b under. steady t C.𝟙 x y x0 xy yt w m b (λ s xs sy. RR.lin (under s xs sy) (reify RR.atom) unfold RR.follows in tt)))
+
+-- ---- Without a jerk limit
+
+pub sided-other_speed-returns-clause-refused {𝓁} : sided-other_speed-returns-clause-refused-goal {𝓁}
+sided-other_speed-returns-clause-refused k = λ s_is t_is l_is it.
+    let r : plain-Plan = record { ramps = record { time = of_bits binary64 4616189618054758400; w = neg-two; t1 = two; t2 = zero; t3 = two; }; down = true; rate = one; } in
+    elim (moved _ _ _ r s_is t_is l_is it) [
+      | inl (same, _) ↦ no_speeds same
+      | inr (q, (_, _, _, _, (_, u, _), (dn, given_dn, _, counts), _, _), ((_, _, low, _, _, _, _, _), _), _) ↦
+          let dn_is = given _ _ dn (nat 1) down_is (unfold computes in tt) given_dn in
+          let own = counted _ _ q.down (lin (u & zero_is & dn_is) (reify atom) unfold follows in tt) counts in
+          lin (low.0 & own & dn_is & neg_two_is) (reify atom) unfold follows in tt
+    ]
+
+pub sided-other_rate-returns-clause-refused {𝓁} : sided-other_rate-returns-clause-refused-goal {𝓁}
+sided-other_rate-returns-clause-refused k = λ s_is t_is l_is it.
+    let r : plain-Plan = record { ramps = record { time = two; w = one; t1 = one; t2 = zero; t3 = one; }; down = false; rate = one; } in
+    elim (moved _ _ _ r s_is t_is l_is it) [
+      | inl (same, _) ↦ no_rates same
+      | inr (q, (_, _, fall, rise, (d, u, w), _, _, _), ((_, _, _, _, _, _, near, _), _), _) ↦
+          let fall_is = given _ _ q.fall (nat 2) neg_two_is (unfold computes in tt) fall in
+          let u0 = u ∙ zero_is in
+          let w0 = w ∙ zero_is in
+          let end = (near (nat 1) (rw u0 (unfold computes in tt)) (rw (u0, rise, one_is) (unfold computes in tt)) (rw w0 (unfold computes in tt))).1 in
+          let off : nat 1 ≤ size (q.u + q.rise * val one - q.fall * val one - q.w) = rw (u0, w0, rise, fall_is, one_is) (unfold computes in tt) in
+          lin (end & off) (reify atom) unfold follows in tt
+    ]
+
+pub sided-idle-returns-clause-refused {𝓁} : sided-idle-returns-clause-refused-goal {𝓁}
+sided-idle-returns-clause-refused k = λ s_is t_is l_is it.
+    let r : plain-Plan = record { ramps = record { time = of_bits binary64 4612811918334230528; w = zero; t1 = half; t2 = one; t3 = one; }; down = true; rate = one; } in
+    elim (moved _ _ _ r s_is t_is l_is it) [
+      | inl (same, _) ↦ no_rates same
+      | inr (q, (_, _, fall, rise, (d, u, w), (dn, given_dn, _, counts-down), _, counts), (_, unbeaten), _) ↦
+          let fall_is = given _ _ q.fall (nat 2) neg_two_is (unfold computes in tt) fall in
+          let dn_is = given _ _ dn (nat 2) neg_two_is (unfold computes in tt) given_dn in
+          let u1 = u ∙ one_is in
+          let w1 = w ∙ one_is in
+          let low = counted _ _ q.down (lin (u1 & dn_is) (reify atom) unfold follows in tt) counts-down ∙ dn_is in
+          let high = counted _ _ q.up (lin (u1 & two_is) (reify atom) unfold follows in tt) counts ∙ two_is in
+          let place : val onward.p ≡ 3 // 4 = same _ _ (unfold val computes in (tt, tt)) in
+          let way : q.d ≡ 3 // 4 = lin (d & place & zero_is) (reify atom) unfold follows in tt in
+          let R : (x y : ℚ) → x ≡ y → real x ≡ real y = λ x y is. ap real is in
+          let motion : Moves (C.◌+◌ (real q.d) C.𝟘) (real q.u) (C.◌+◌ (real q.w) C.𝟘) (real q.down) (real q.up) (real q.rise) (real q.fall) (real (3 // 4)) =
+            cruise _ _ _ _ _ _ _ _ (RR.to_≡ (RR.lin (RR.of_≡ (R _ _ u1)) (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin (RR.of_≡ (R _ _ w1)) (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin (RR.of_≡ (R _ _ way)) (reify RR.atom) unfold RR.follows in tt))
+              (RR.lin tt (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.of_≡ (R _ _ low)) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.of_≡ (R _ _ high)) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.of_≡ (R _ _ (rise ∙ one_is))) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.of_≡ (R _ _ fall_is)) (reify RR.atom) unfold RR.follows in tt) in
+          let T_is : val (of_bits binary64 4612811918334230528) ≡ 5 // 2 = unfold val computes in refl in
+          let far : (n : ℕ) (x : ℚ) → 𝟘 ≤ (3 // 4) * (part n * x) → C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (real ((3 // 4) * (part n * x))) (real (3 // 4))) =
+            λ n x up. RR.lin (RR.◌&◌ (no_miss (3 // 4) 𝟘 (unfold computes in tt)) (rat_mono _ _ up)) (reify RR.atom) unfold RR.follows in tt in
+          let most : C.◌≤◌ (real (5 // 2)) (later (real (3 // 4))) = subst (λ x. C.◌≤◌ (real x) (later (real (3 // 4)))) T_is
+            (unbeaten C.𝟘 C.𝟘 (real (3 // 4)) motion
+              (no_miss (3 // 4) _ (rw (u1, w1) (unfold computes in tt)), far 49 _ (rw (u1, w1) (unfold computes in tt)), far 50 _ (rw (low, high) (unfold computes in tt)))) in
+          RR.lin most (reify RR.atom) unfold RR.follows in tt
+    ]
+
+-- ---- With a jerk limit
+
+gliding : (d u b w f lo hi n p j : ℝ) → d ≡ real (5 // 2) → u ≡ C.𝟙 → b ≡ C.𝟘 → w ≡ C.𝟙 → f ≡ C.𝟘 → C.◌≤◌ lo C.𝟙 → C.◌≤◌ C.𝟙 hi → C.◌≤◌ n C.𝟘 → C.◌≤◌ C.𝟘 p → C.◌≤◌ C.𝟘 j
+    → D.Motion d u b w f lo hi n p j (real (5 // 2))
+gliding d u b w f lo hi n p j d_is u_is b_is w_is f_is lo1 hi1 n0 p0 j0 =
+    ((λ _. C.𝟘), (λ _. C.𝟙), (λ s. C.◌*◌ C.𝟙 s), RR.lin tt (reify RR.atom) unfold RR.follows in tt, sym b_is, sym f_is, sym u_is, sym w_is, RR.to_≡ (RR.lin (RR.of_≡ d_is) (reify RR.atom) unfold RR.follows in tt),
+     (λ s s0 st. (n0, p0, lo1, hi1)),
+     (λ s q s0 sq qt. let apart : C.◌≤◌ C.𝟘 (C.◌-◌ q s) = RR.lin sq (reify RR.atom) unfold RR.follows in tt in (RR.lin (RR.◌✕◌ j0 apart) (reify RR.atom) unfold RR.follows in tt, RR.lin (RR.◌✕◌ j0 apart) (reify RR.atom) unfold RR.follows in tt)),
+     (λ x y x0 xy yt w m b under. RR.lin (steady _ C.𝟘 x y x0 xy yt w m b under) (reify RR.atom) unfold RR.follows in tt),
+     steady _ C.𝟙)
+
+moved-jerk : (s t : one_check-State) (l : one_check-Limits) (r : one-Plan) {s' t' : one_check-State} {l' : one_check-Limits}
+    → s ≡ s' → t ≡ t' → l ≡ l' → Sided-Planned-jerk s t l r → Sided-Planned-jerk s' t' l' r
+moved-jerk s t l r {s'} {t'} {l'} s_is t_is l_is it =
+    subst (λ z. Sided-Planned-jerk s' t' z r) l_is (subst (λ z. Sided-Planned-jerk s' z l r) t_is (subst (λ z. Sided-Planned-jerk z t l r) s_is it))
+
+no_speeds-jerk : Equal-limits slower-down-jerk → ⊥
+no_speeds-jerk same = no_speeds same
+
+half_down : val softer-down-jerk.a_min ≡ neg (1 // 2)
+half_down = same _ _ (unfold val computes in (tt, tt))
+
+no_rates-jerk : Equal-limits softer-down-jerk → ⊥
+no_rates-jerk (_, inl it) = lin (same_as softer-down-jerk.a_min zero tt tt it & half_down & zero_is) (reify atom) unfold follows in tt
+no_rates-jerk (_, inr it) = lin (same_as softer-down-jerk.a_min (F.neg one) tt tt it & half_down & one_down) (reify atom) unfold follows in tt where
+  one_down : val (F.neg one) ≡ neg (nat 1)
+  one_down = unfold val computes in refl
+
+subst2 : {A B : Type 0} (P : A → B → Type 1) {a a' : A} {b b' : B} → a ≡ a' → b ≡ b' → P a b → P a' b'
+subst2 P {a' = a'} {b = b} a_is b_is it = subst (P a') b_is (subst (λ x. P x b) a_is it)
+
+-- A limit that counts for a start is hardly more than the given one.
+hardly : (c x : ℚ) → ten12 * x ≤ (ten12 + 1 // 1) * c → 𝟘 ≤ c → c ≤ nat 2 → x ≤ c + 1 // 100
+hardly c x top c0 c2 = lin (top & c0 & c2) (reify atom) unfold follows in tt
+
+ones : value (to_bits one) ≡ nat 1
+ones = word 4607182418800017408 (nat 1) omega (unfold value computes in (tt, tt))
+
+noughts : value (to_bits zero) ≡ 𝟘
+noughts = word 0 𝟘 omega (unfold value computes in (tt, tt))
+
+halves : value (to_bits half) ≡ 1 // 2
+halves = word 4602678819172646912 (1 // 2) omega (unfold value computes in (tt, tt))
+
+-- The phases of the words 1, 1, 1, 1 and 0 from rest to rest, down if t.
+abbrev rising : (t : Bool) → List (ℝ × ℝ)
+rising t =
+    let β = signed t (real 𝟘) in
+    let J = signed t (real (nat 1)) in
+    let i = C.𝟙 in
+    let P = real (nat 1) in
+    (J, C.◌*◌ i (C.◌-◌ P β)) ∷ (C.𝟘, C.◌*◌ i P) ∷ (C.neg J, C.◌*◌ i (C.◌+◌ P P)) ∷ (C.𝟘, C.◌*◌ i P) ∷ (J, C.◌*◌ i (C.◌+◌ P β)) ∷ []
+
+-- The same without the holds.
+abbrev peaking : (t : Bool) → List (ℝ × ℝ)
+peaking t =
+    let β = signed t (real 𝟘) in
+    let J = signed t (real (nat 1)) in
+    let i = C.𝟙 in
+    let P = real (nat 1) in
+    (J, C.◌*◌ i (C.◌-◌ P β)) ∷ (C.𝟘, C.◌*◌ i (real 𝟘)) ∷ (C.neg J, C.◌*◌ i (C.◌+◌ P P)) ∷ (C.𝟘, C.◌*◌ i (real 𝟘)) ∷ (J, C.◌*◌ i (C.◌+◌ P β)) ∷ []
+
+rows : (t : Bool) (b f j : ℚ) → b ≡ 𝟘 → f ≡ 𝟘 → j ≡ nat 1
+    → phases t (words (record { p = one; z = one; h = one; k = one; c = zero; })) (real b) (real f) (real j) C.𝟙 ≡ rising t
+rows t b f j b_is f_is j_is = rw (ones, noughts, b_is, f_is, j_is) (unfold computes in refl)
+
+short_rows : (t : Bool) (b f j : ℚ) → b ≡ 𝟘 → f ≡ 𝟘 → j ≡ nat 1
+    → phases t (words (record { p = one; z = one; h = zero; k = zero; c = zero; })) (real b) (real f) (real j) C.𝟙 ≡ peaking t
+short_rows t b f j b_is f_is j_is = rw (ones, noughts, b_is, f_is, j_is) (unfold computes in refl)
+
+real_is : (x y : ℚ) → x ≡ y → real x ≡ real y
+real_is x y is = ap real is
+
+unit : (j : ℚ) → j ≡ nat 1 → C.◌*◌ (real j) C.𝟙 ≡ C.𝟙
+unit j is = RR.to_≡ (RR.lin (RR.of_≡ (real_is _ _ is)) (reify RR.atom) unfold RR.follows in tt)
+
+-- The motion is at the speed 2 in its middle.
+rushed : (lo hi n p : ℝ) (t : Bool) (E : ℝ → ℝ → ℝ → Type 1) → D.Follows lo hi n p (rising t) C.𝟘 (real 𝟘) (real 𝟘) E
+    → (C.◌≤◌ (real (neg (3 // 2))) lo × (t ≡ true)) ⊎ (C.◌≤◌ hi (real (3 // 2)) × (t ≡ false)) → ⊥
+rushed lo hi n p true E run (inl (room, _)) = RR.lin (RR.◌&◌ ((run.1.1.0.1 C.𝟙 (RR.lin tt (reify RR.atom) unfold RR.follows in tt) (RR.lin tt (reify RR.atom) unfold RR.follows in tt)).2) room) (reify RR.atom) unfold RR.follows in tt
+rushed lo hi n p true E run (inr (_, bad)) = absurd (false≢true (sym bad))
+rushed lo hi n p false E run (inl (_, bad)) = absurd (false≢true bad)
+rushed lo hi n p false E run (inr (room, _)) = RR.lin (RR.◌&◌ ((run.1.1.0.1 C.𝟙 (RR.lin tt (reify RR.atom) unfold RR.follows in tt) (RR.lin tt (reify RR.atom) unfold RR.follows in tt)).3) room) (reify RR.atom) unfold RR.follows in tt
+
+pub sided-other_speed_jerk-returns-clause-refused {𝓁} : sided-other_speed_jerk-returns-clause-refused-goal {𝓁}
+sided-other_speed_jerk-returns-clause-refused k = λ s_is t_is l_is it.
+    let row : level-Row = record { p = one; z = one; h = one; k = one; c = zero; } in
+    let r : one-Plan = record { down = true; back = false; row = row; time = lasting; near = false; jerk = one; } in
+    elim (moved-jerk _ _ _ r s_is t_is l_is it) [
+      | inl (same, _) ↦ no_speeds-jerk same
+      | inr (q, l, (dn, _, _, given_dn, _, _, u, b, _, f, j, (_, _, larger), _, _, _, _, _, (_, _, _, up-top, _, _), (_, _, _, low-top, _, _), _, _, _, _), (_, stays, _, _, _)) ↦
+          let u0 = u ∙ zero_is in
+          let b0 = b ∙ zero_is in
+          let f0 = f ∙ zero_is in
+          let j1 = j ∙ one_is in
+          let dn1 = given _ _ dn (nat 1) down_is (unfold computes in tt) given_dn in
+          let down_top = hardly dn l.down low-top (lin dn1 (reify atom) unfold follows in tt) (lin dn1 (reify atom) unfold follows in tt) in
+          let up_top = hardly (nat 2) l.up (subst (λ x. ten12 * l.up ≤ (ten12 + 1 // 1) * x) two_is up-top) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) in
+          let wide : q.v ≤ nat 3 = elim larger [ inl is ↦ lin (is & up_top) (reify atom) unfold follows in tt | inr is ↦ lin (is & down_top & dn1) (reify atom) unfold follows in tt ] in
+          let slow : l.down ≤ 11 // 10 = lin (down_top & dn1) (reify atom) unfold follows in tt in
+          let more : part 43 * q.v ≤ 1 // 4 = lin wide (reify atom) unfold follows in tt in
+          let run = subst (λ ps. D.Follows (C.neg (C.◌+◌ (real l.down) (real (part 43 * q.v)))) (C.◌+◌ (real l.up) (real (part 43 * q.v))) (C.neg (real l.fall)) (real l.rise) ps C.𝟘 (real q.u) (real q.b) (λ _ _ b'. b' ≡ real q.f))
+            (rows true q.b q.f q.j b0 f0 j1) (stays C.𝟙 (unit q.j j1)) in
+          rushed (C.neg (C.◌+◌ (real l.down) (real (part 43 * q.v)))) (C.◌+◌ (real l.up) (real (part 43 * q.v))) (C.neg (real l.fall)) (real l.rise) true (λ _ _ b'. b' ≡ real q.f) (subst2 (λ u b. D.Follows (C.neg (C.◌+◌ (real l.down) (real (part 43 * q.v)))) (C.◌+◌ (real l.up) (real (part 43 * q.v))) (C.neg (real l.fall)) (real l.rise) (rising true) C.𝟘 (real u) (real b) (λ _ _ b'. b' ≡ real q.f)) u0 b0 run)
+            (inl (RR.lin (RR.◌&◌ (rat_mono _ _ slow) (rat_mono _ _ more)) (reify RR.atom) unfold RR.follows in tt, refl))
+    ]
+
+pub sided-other_rate_jerk-returns-clause-refused {𝓁} : sided-other_rate_jerk-returns-clause-refused-goal {𝓁}
+sided-other_rate_jerk-returns-clause-refused k = λ s_is t_is l_is it.
+    let row : level-Row = record { p = one; z = one; h = zero; k = zero; c = zero; } in
+    let r : one-Plan = record { down = false; back = false; row = row; time = of_bits binary64 4616189618054758400; near = false; jerk = one; } in
+    elim (moved-jerk _ _ _ r s_is t_is l_is it) [
+      | inl (same, _) ↦ no_rates-jerk same
+      | inr (q, l, (_, fall, _, _, given_fall, _, u, b, _, f, j, _, _, _, counts, _, _, _, _, _, _, _, _), (_, stays, _, _, _)) ↦
+          let b0 = b ∙ zero_is in
+          let j1 = j ∙ one_is in
+          let half_is = given _ _ fall (1 // 2) half_down (unfold computes in tt) given_fall in
+          let own = counted _ _ l.fall (lin (b0 & half_is) (reify atom) unfold follows in tt) counts ∙ half_is in
+          let run = subst (λ ps. D.Follows (C.neg (C.◌+◌ (real l.down) (real (part 43 * q.v)))) (C.◌+◌ (real l.up) (real (part 43 * q.v))) (C.neg (real l.fall)) (real l.rise) ps C.𝟘 (real q.u) (real q.b) (λ _ _ b'. b' ≡ real q.f))
+            (short_rows false q.b q.f q.j b0 (f ∙ zero_is) j1) (stays C.𝟙 (unit q.j j1)) in
+          let low = (run.1.1.0.1 (real (nat 2)) (RR.lin tt (reify RR.atom) unfold RR.follows in tt) (RR.lin tt (reify RR.atom) unfold RR.follows in tt)).0 in
+          RR.lin (RR.◌&◌ low (RR.◌&◌ (RR.of_≡ (real_is _ _ own)) (RR.of_≡ (real_is _ _ b0)))) (reify RR.atom) unfold RR.follows in tt
+    ]
+
+pub sided-idle_jerk-returns-clause-refused {𝓁} : sided-idle_jerk-returns-clause-refused-goal {𝓁}
+sided-idle_jerk-returns-clause-refused k = λ s_is t_is l_is it.
+    let row : level-Row = record { p = half; z = half; h = zero; k = zero; c = one; } in
+    let r : one-Plan = record { down = true; back = false; row = row; time = of_bits binary64 4613937818241073152; near = false; jerk = one; } in
+    elim (moved-jerk _ _ _ r s_is t_is l_is it) [
+      | inl (same, _) ↦ no_speeds-jerk same
+      | inr (q, l, (dn, fall, _, given_dn, given_fall, d, u, b, w, f, j, (up_v, _, _), _, rises, falls, _, _, (_, up-counts, up_c, _, _, _), (_, low-counts, low_c, _, _, _), _, _, _, _), (_, _, (T, lasts, _, unbeaten), _, _)) ↦
+          let u1 = u ∙ one_is in
+          let b0 = b ∙ zero_is in
+          let w1 = w ∙ one_is in
+          let f0 = f ∙ zero_is in
+          let j1 = j ∙ one_is in
+          let place : val further.p ≡ 5 // 2 = same _ _ (unfold val computes in (tt, tt)) in
+          let way : q.d ≡ 5 // 2 = lin (d & place & zero_is) (reify atom) unfold follows in tt in
+          let dn1 = given _ _ dn (nat 1) down_is (unfold computes in tt) given_dn in
+          let fall1 = given _ _ fall (nat 1) down_is (unfold computes in tt) given_fall in
+          let up1 : nat 1 ≤ l.up = lin (up_c & counted _ _ _ (lin (u1 & two_is) (reify atom) unfold follows in tt) up-counts & two_is) (reify atom) unfold follows in tt in
+          let low1 : nat 1 ≤ l.down = lin (low_c & counted _ _ _ (lin (u1 & dn1) (reify atom) unfold follows in tt) low-counts & dn1) (reify atom) unfold follows in tt in
+          let rise1 : l.rise ≡ nat 1 = counted _ _ _ (lin (b0 & one_is) (reify atom) unfold follows in tt) rises ∙ one_is in
+          let less1 : l.fall ≡ nat 1 = counted _ _ _ (lin (b0 & fall1) (reify atom) unfold follows in tt) falls ∙ fall1 in
+          let motion : D.Motion (C.◌+◌ (real q.d) C.𝟘) (real q.u) (real q.b) (C.◌+◌ (real q.w) C.𝟘) (real q.f) (C.neg (real l.down)) (real l.up) (C.neg (real l.fall)) (real l.rise) (real q.j) (real (5 // 2)) =
+            gliding _ _ _ _ _ _ _ _ _ _ (RR.to_≡ (RR.lin (RR.of_≡ (real_is _ _ way)) (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin (RR.of_≡ (real_is _ _ u1)) (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin (RR.of_≡ (real_is _ _ b0)) (reify RR.atom) unfold RR.follows in tt))
+              (RR.to_≡ (RR.lin (RR.of_≡ (real_is _ _ w1)) (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin (RR.of_≡ (real_is _ _ f0)) (reify RR.atom) unfold RR.follows in tt)) (RR.lin (rat_mono _ _ low1) (reify RR.atom) unfold RR.follows in tt) (RR.lin (rat_mono _ _ up1) (reify RR.atom) unfold RR.follows in tt)
+              (RR.lin (RR.of_≡ (real_is _ _ less1)) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.of_≡ (real_is _ _ rise1)) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.of_≡ (real_is _ _ j1)) (reify RR.atom) unfold RR.follows in tt) in
+          let top : (x : ℚ) → nat 1 ≤ x → C.◌≤◌ (C.◌+◌ (C.◌*◌ (real (2 // 1 * nat 1)) (C.◌+◌ (real (nat 1)) C.𝟘)) (real (𝟘 * 𝟘))) (real (2 // 1 * nat 1 * x)) =
+            λ x x1. RR.lin (rat_mono (nat 2) (2 // 1 * nat 1 * x) (lin x1 (reify atom) unfold follows in tt)) (reify RR.atom) unfold RR.follows in tt in
+          let still : (x : ℚ) → nat 1 ≤ x → C.◌≤◌ (C.◌+◌ (C.neg (C.◌*◌ (real (2 // 1 * nat 1)) (C.◌+◌ (real (nat 1)) C.𝟘))) (real (𝟘 * 𝟘))) (real (2 // 1 * nat 1 * x)) =
+            λ x x1. RR.lin (rat_mono (nat 2) (2 // 1 * nat 1 * x) (lin x1 (reify atom) unfold follows in tt)) (reify RR.atom) unfold RR.follows in tt in
+          let own : R.size (2 // 1 * q.j * nat 1 - q.f * R.size q.f) ≤ 2 // 1 * q.j * q.v =
+            let there : R.size (2 // 1 * nat 1 * nat 1 - 𝟘 * R.size 𝟘) ≤ nat 2 = unfold computes in tt in
+            let rest : nat 2 ≤ 2 // 1 * nat 1 * q.v = lin (up_v & up1) (reify atom) unfold follows in tt in
+            rw (j1, f0) (lin (there & rest) (reify atom) unfold follows in tt) in
+          let near : (x : ℚ) → nat 1 ≤ x → C.◌≤◌ (C.abs C.𝟘) (real ((3 // 4) * (part 39 * x))) = λ x x1. no_miss (3 // 4) _ (lin x1 (reify atom) unfold follows in tt) in
+          let along : (x : ℚ) → nat 1 ≤ x → C.◌≤◌ (C.abs C.𝟘) (C.◌*◌ (real ((3 // 4) * (part 39 * x))) (real (5 // 2))) =
+            λ x x1.
+              let up : 𝟘 ≤ (3 // 4) * (part 39 * x) = lin x1 (reify atom) unfold follows in tt in
+              RR.lin (RR.◌&◌ (no_miss (3 // 4) 𝟘 (unfold computes in tt)) (rat_mono _ _ up)) (reify RR.atom) unfold RR.follows in tt in
+          let most = unbeaten C.𝟘 C.𝟘 (real (5 // 2)) motion (λ _. rw (j1, w1, f0) (top l.up up1)) (λ _. rw (j1, w1, f0) (still l.down low1))
+            (keeps q (nat 1) C.𝟘 (RR.to_≡ (RR.lin (RR.of_≡ (real_is _ _ w1)) (reify RR.atom) unfold RR.follows in tt)) own,
+             inr (no_miss (3 // 4) _ (unfold computes in tt)), inr (no_miss (3 // 4) _ (unfold computes in tt), no_miss (3 // 4) _ (rw way (unfold computes in tt))))
+            (near l.up up1, near l.down low1, along l.up up1, along l.down low1) in
+          let sum : total true (words row) (real q.b) (real q.f) ≡ total true (words row) (real 𝟘) (real 𝟘) = rw (b0, f0) refl in
+          let three : total true (words row) (real 𝟘) (real 𝟘) ≡ real (nat 3) = rw (halves, noughts, ones) (RR.to_≡ (RR.lin tt (reify RR.atom) unfold RR.follows in tt)) in
+          RR.lin (RR.◌&◌ most (RR.◌&◌ (RR.of_≡ (lasts ∙ sum ∙ three)) (RR.multiple T (RR.of_≡ (real_is _ _ j1))))) (reify RR.atom) unfold RR.follows in tt
+    ]
+
+-- ---- In a group
+
+abbrev lifted : level-Row
+lifted = record { p = one; z = one; h = one; k = one; c = zero; }
+
+-- What the row leaves of the time is its first hold.
+left_first : kind lifted ≡ 0
+left_first = unfold val computes in refl
+
+no_time : value 0 ≡ 𝟘
+no_time = same _ _ (unfold value computes in (tt, tt))
+
+-- The sum of the other lengths is 5.
+abbrev rest_of : ℝ
+rest_of =
+    let P = real (nat 1) in
+    C.◌-◌ (C.◌*◌ (real (nat 1)) (real (nat 6))) (C.◌+◌ (C.◌+◌ (C.◌+◌ (C.◌+◌ (C.◌-◌ P (real 𝟘)) (real 𝟘)) (C.◌+◌ P P)) P) (C.◌+◌ P (real 𝟘)))
+
+rest_is : rest_of ≡ real (nat 1)
+rest_is = RR.to_≡ (RR.lin tt (reify RR.atom) unfold RR.follows in tt)
+
+abbrev spread : ℝ → List (ℝ × ℝ)
+spread L =
+    let P = real (nat 1) in
+    let i = C.𝟙 in
+    (P, C.◌*◌ i (C.◌-◌ P (real 𝟘))) ∷ (C.𝟘, C.◌*◌ i L) ∷ (C.neg P, C.◌*◌ i (C.◌+◌ P P)) ∷ (C.𝟘, C.◌*◌ i P) ∷ (P, C.◌*◌ i (C.◌+◌ P (real 𝟘))) ∷ []
+
+lifts : course climb (val lasting) (not (eqb 0 0)) false lifted C.𝟙 ≡ rising false
+lifts = rows-of ∙ ap spread rest_is where
+  six : val lasting ≡ nat 6
+  six = same _ _ (unfold val computes in (tt, tt))
+  rows-of : course climb (val lasting) (not (eqb 0 0)) false lifted C.𝟙 ≡ spread rest_of
+  rows-of = rw (left_first, six, ones, no_time) refl
+
+pub sided-other_speed_group-returns-clause-refused {𝓁} : sided-other_speed_group-returns-clause-refused-goal {𝓁}
+sided-other_speed_group-returns-clause-refused k = λ kept. elim (kept C.𝟙 (unit _ refl)).1 [
+  | inl none ↦ RR.lin (RR.◌&◌ (RR.of_≡ (real_is _ _ one_is)) (RR.of_≡ none)) (reify RR.atom) unfold RR.follows in tt
+  | inr run ↦ rushed (C.neg (C.◌+◌ (real slower-up.down) (real (part 43 * climb.v)))) (C.◌+◌ (real slower-up.up) (real (part 43 * climb.v))) (C.neg (real slower-up.fall)) (real slower-up.rise) false (λ _ _ b. b ≡ real climb.f)
+      (subst (λ ps. D.Follows (C.neg (C.◌+◌ (real slower-up.down) (real (part 43 * climb.v)))) (C.◌+◌ (real slower-up.up) (real (part 43 * climb.v))) (C.neg (real slower-up.fall)) (real slower-up.rise) ps C.𝟘 (real climb.u) (real climb.b) (λ _ _ b. b ≡ real climb.f)) lifts run)
+      (inr (RR.lin (rat_mono (part 43 * nat 2) (1 // 4) (unfold computes in tt)) (reify RR.atom) unfold RR.follows in tt, refl))
+]

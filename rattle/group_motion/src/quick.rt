@@ -18,8 +18,9 @@ use fast::plain_joint::Turn;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
-use motion::checked::{self, Units, about, brief, brought, faint, given, most, peak, serves, shrunk, told, topped, unit_below, wider};
+use motion::checked::{self, Units, about, brief, brought, faint, given, given_sides, most, peak, serves, serves_sides, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
+use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
 use shared_motion::build::{blend, position_plain, velocity_jerk};
 use shared_motion::joint::{Level, Row, Smooth};
@@ -59,7 +60,7 @@ pub fn seen(input: &Input) -> Input
     let (s, e, l) = (&input.current, &input.target, &input.limits);
     Input {
         control: Control::Position, current: At { p: s.v, v: s.a, a: 0.0 }, target: At { p: e.v, v: e.a, a: 0.0 },
-        limits: Given { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 },
+        limits: Given { v_max: l.a_max, a_max: l.j_max, j_max: f64::INFINITY, v_min: if sided(input) { l.a_min } else { 0.0 }, a_min: 0.0 },
     }
 }
 
@@ -87,7 +88,7 @@ fn asked(input: &Input, l: &Given, unit: f64) -> Asked {
     };
     Asked {
         mode: 0, control: 0, current, target,
-        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: 0.0, a_min: 0.0 },
+        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min },
     }
 }
 
@@ -141,7 +142,8 @@ fn left_out(input: &Input, unit: f64) -> f64 {
     4.0 * (b + f) / input.limits.j_max
 }
 
-// The lengths in seconds. An acceleration that the planner took for 0 can be past a peak of the row: then it is that peak.
+// The lengths in seconds, for a row that goes from the acceleration b to f. One that the planner took for 0 can be past a peak of the row: then it is
+// that peak.
 #[total]
 fn lengths(r: &Lengths, b: f64, f: f64, down: bool, unit: f64) -> Lengths {
     let (b, f) = if down { (-b, -f) } else { (b, f) };
@@ -151,8 +153,9 @@ fn lengths(r: &Lengths, b: f64, f: f64, down: bool, unit: f64) -> Lengths {
 #[total]
 fn smooth(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64) -> Shared {
     let (b, f, apart) = (input.current.a, input.target.a, m.apart != 0);
-    let low = if m.mix < 1.0 { row(&lengths(&m.low, b, f, true, unit), apart) } else { unused(b, f, true) };
-    let high = if m.mix > 0.0 { row(&lengths(&m.high, b, f, false, unit), apart) } else { unused(b, f, false) };
+    let (from, to) = if apart { (0.0, 0.0) } else { (b, f) };
+    let low = if m.mix < 1.0 { row(&lengths(&m.low, from, to, true, unit), apart) } else { unused(b, f, true) };
+    let high = if m.mix > 0.0 { row(&lengths(&m.high, from, to, false, unit), apart) } else { unused(b, f, false) };
     let cap = m.cap * unit;
     let joint = Smooth {
         d: ((q.target.p - q.current.p) * unit * unit * unit).to_bits(), u: input.current.v.to_bits(), b: b.to_bits(), w: input.target.v.to_bits(),
@@ -200,13 +203,14 @@ enum Kind {
 fn kind_of(joints: &[Asking], late: bool) -> Kind
     ensures { specs.Room result (length joints.now) }
 {
-    let (mut with, mut without) = (false, false);
+    let (mut with, mut without, mut uneven) = (false, false, false);
     let mut i = 0;
     while i < joints.len() {
         if loose(&joints[i].input) { without = true; } else { with = true; }
+        uneven = uneven || sided(&joints[i].input);
         i += 1;
     }
-    if joints.len() > MOST || (without && (with || late)) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
+    if joints.len() > MOST || uneven || (without && (with || late)) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
 }
 
 // The answers of the planner, in the one of the three places that is for the kind of the group.
@@ -223,6 +227,30 @@ const STILL: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_
 #[total]
 fn nothing() -> Answers {
     Answers { cycles: 0.0, turns: [Turn { time: 0.0, w: 0.0 }; MOST], moves: [STILL; MOST], any: Vec::new() }
+}
+
+// Whether a limit is missing in the units of the planner.
+#[total]
+fn without(l: &Given) -> bool {
+    !(l.v_max < f64::INFINITY && l.a_max < f64::INFINITY && l.v_min > -f64::INFINITY && l.a_min > -f64::INFINITY)
+}
+
+// Whether the limits of the directions are two, as `seen` and `asked` give them.
+#[total]
+fn apart(l: &Given) -> bool {
+    l.v_min != 0.0 || l.a_min != 0.0
+}
+
+// The limits of the joint, with a finite one that no motion of the time t reaches for each that is missing.
+#[total]
+fn stand_ins(q: &Asked, l: &Given, t: f64) -> Limits {
+    if apart(l) { given_sides(&q.current, &q.target, l, t) } else { given(&q.current, &q.target, l, t) }
+}
+
+// Whether those of q do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
+#[total]
+fn served(q: &Asked, l: &Given, t: f64) -> (bool, bool) {
+    if apart(l) { serves_sides(&q.current, &q.target, l, &q.limits, t) } else { serves(&q.current, &q.target, l, &q.limits, t) }
 }
 
 // The time of the joint's own motion.
@@ -367,7 +395,8 @@ fn solved(joints: &mut [Asked], kind: Kind, when: &When, out: &mut Answers) -> R
         }
         let mut i = 0;
         while i < joints.len() {
-            joints[i].limits = wider(&joints[i].current, &joints[i].limits);
+            let l = &joints[i].limits;
+            joints[i].limits = if l.v_min == 0.0 { wider(&joints[i].current, l) } else { wider_sides(&joints[i].current, l) };
             i += 1;
         }
         again = true;
@@ -424,9 +453,9 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
     let mut i = 0;
     while i < n {
         let own = &asked_by[i].input;
-        let l = shrunk(&own.limits, unit);
+        let l = if sided(own) { shrunk_sides(&own.limits, unit) } else { shrunk(&Given { v_min: 0.0, a_min: 0.0, ..own.limits }, unit) };
         let q = asked(own, &l, unit);
-        open = open || l.v_max.to_bits() == INFINITY || l.a_max.to_bits() == INFINITY;
+        open = open || without(&l);
         t = most(t, about(&q.current, &q.target, &l));
         limits.push(l);
         plain.push(q);
@@ -441,7 +470,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
         let mut endless = None;
         let mut i = 0;
         while open && i < n {
-            joints[i].limits = given(&plain[i].current, &plain[i].target, &limits[i], t);
+            joints[i].limits = stand_ins(&plain[i], &limits[i], t);
             top = top || topped(&limits[i], &joints[i].limits);
             if endless.is_none() && topped(&asked_by[i].input.limits, &joints[i].limits) {
                 endless = Some(asked_by[i].place);
@@ -457,7 +486,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
                 let mut near = true;
                 let mut i = 0;
                 while open && i < n {
-                    let (a, b) = serves(&first[i].current, &first[i].target, &limits[i], &first[i].limits, time);
+                    let (a, b) = served(&first[i], &limits[i], time);
                     if a {
                         rest.push(first[i]);
                         waits.push(when.waits[i]);

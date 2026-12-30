@@ -3,18 +3,19 @@ from RattleGenerated.Prelude use ThisTarget
 mod Common ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ◌^◌
-from RattleGenerated.Prelude use Bool, leb, List, None, Ok, Err, Option, Some, [], Lift, cond, eqb, drop, false, inl, inr, length, not, true, ℕ, ◌+◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌++◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, leb, List, None, Ok, Err, Option, Some, [], Lift, cond, eqb, drop, ◌&&◌, false, inl, inr, length, not, true, ℕ, ◌+◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use table
 from Rattle.fast.specs.Group use Binary64, lift, lift-jerk, TOP, wide
-from Rattle.fast.specs.Paced use Jerky, Kind, Mixed-Drives, Mixed-Wants, Smooth, First-from, On-pace
+from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Drives, Mixed-Wants, Smooth, Uneven, First-from, On-pace
 from Rattle.fast.types use pace-Pace
-from Rattle.group_motion.crate.proofs.Found use asked-at, elem-at, all-asked, or-yes, seen-moving, seen-placed
+from Rattle.group_motion.crate.proofs.Found use asked-at, by-speed, elem-at, all-asked, or-yes, seen-moving, seen-placed
 from Rattle.group_motion.crate.proofs.Pace use word-number, short-finite, up-of
 from Rattle.fast.types use Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, plain-Joint
 from Rattle.group_motion.specs.Asked use Scaled-by, Of-kind, Held, Sees-by
-from Rattle.group_motion.specs.Seen use Limits-jerk, Limits-plain, plainly
-from Rattle.motion.specs.Seen use Sees-jerk, Sees-plain
+from Rattle.group_motion.specs.Seen use If, Limits-jerk, Limits-jerk-even, Limits-jerk-sided, Limits-plain, lower-of, plainly
+from Rattle.motion.specs.Seen use rate as rate-of, Sees-jerk, Sees-plain, Speed-close, Speed-free, Stands
+from Rattle.motion.specs.Sides use low, matches, sided, sided-at
 from Rattle.motion.specs use infinity
 from Rattle.group_motion.specs use over, firsts-of, seconds-of, Used, Answer-for, Planned-by, inert, is-placed, ramps, placed, planned, seen, Allows, askings, Beat-from, Common, counted, last, lasting, Proper, Up
 from Rattle.group_motion.types use quick-Asking, quick-Found, AtLeast, Cycles, Fastest, group-Pace
@@ -26,7 +27,7 @@ from Rattle.motion.specs.Lemmas.Facts use which
 from std.Bool use false≢true, ◌||◌
 from Rattle.pairs.specs use Pair
 use RattleFloats.Ieee as F
-from RattleFloats.Ieee use binary64, Float, inf
+from RattleFloats.Ieee use binary64, Float, inf, neg
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use val
 from RattleTriples.Tests use T
@@ -67,13 +68,38 @@ Limits-of : Bool → input-Input → (r : ℚ) → one_check-State → one_check
 Limits-of full i r s e t l = cond (plainly i) (Limits-plain full i r s e t l) (Limits-jerk full i r s e t l)
 
 -- By speed with a jerk limit it is the same request.
+sided-speed : (i : input-Input) → i.control ≡ Velocity → sided (by-speed i) ≡ sided i
+sided-speed i moving = pick (sided i) (ap (λ c. sided-at c i.limits) moving)
+  where
+    alone : (b : Bool) → true ≡ not b → not (b && true) ≡ true
+    alone true e = sym e
+    alone false e = refl
+    pick : (b : Bool) → b ≡ sided-at Velocity i.limits
+        → not (matches (to_bits i.limits.a_max) (to_bits (cond b i.limits.a_min (from_bits 0))) && matches (to_bits i.limits.j_max) (to_bits (from_bits 0))) ≡ b
+    pick true e = alone _ e
+    pick false e = refl
+
+lower-speed : (i : input-Input) → i.control ≡ Velocity → sided i ≡ true → lower-of Position (by-speed i).limits ≡ lower-of i.control i.limits
+lower-speed i moving differ = ap (λ b. from_bits (low (to_bits i.limits.a_max) (to_bits (cond b i.limits.a_min (from_bits 0))))) differ ∙ sym (ap (λ c. lower-of c i.limits) moving)
+
 seen-by-speed : (i : input-Input) → placed i ≡ false → eqb (to_bits i.limits.j_max) infinity ≡ false → (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full (seen i) r t x
-    → (x.mode ≡ 0) × (x.control ≡ 0) × ((l : one_check-Limits) × Held x.current l x.limits × Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l)
+    → (x.mode ≡ 0) × (x.control ≡ 0) × ((l : one_check-Limits) × Held (sided i) x.current l x.limits × Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l)
 seen-by-speed i moving some full r t x h =
     let control-is : i.control ≡ Velocity = pick i.control moving in
     let (m, c, (l, held, (sees, limits))) = subst (λ i. Sees-by full i r t x) (seen-moving i moving) h in
-    (m, c, (l, held, rw control-is sees, rw control-is limits))
+    (m, c, (l, subst (λ b. Held b x.current l x.limits) (sided-speed i control-is) held, rw control-is sees,
+      (limits.0, limits.1, rw control-is limits.2, rw control-is limits.3, lower (sided i) refl control-is l (subst (λ b. Lower-limit b (lower-of Position (by-speed i).limits) l) (sided-speed i control-is)
+        (subst (λ a. Lower-at a (sided (by-speed i)) (lower-of Position (by-speed i).limits) l) (sym (ap (λ c. val (rate-of c i.limits)) control-is)) limits.4)))))
   where
+    Lower-at : ℚ → Bool → Float → one_check-Limits → Type 0
+    Lower-at a b low l =
+        cond b (Stands low r (neg l.v_min) (If full (Speed-free (val x.current.v) (val x.target.v) t (λ g. g ≡ a)))
+            (Speed-close (val x.current.v) (val x.target.v) 𝟘 𝟘 𝟘 t (λ g. g ≡ a))) (val l.v_min ≡ 𝟘)
+    Lower-limit : Bool → Float → one_check-Limits → Type 0
+    Lower-limit = Lower-at (val (rate-of i.control i.limits))
+    lower : (b : Bool) → sided i ≡ b → i.control ≡ Velocity → (l : one_check-Limits) → Lower-limit b (lower-of Position (by-speed i).limits) l → Lower-limit b (lower-of i.control i.limits) l
+    lower true differ control-is l h = subst (λ x. Lower-limit true x l) (lower-speed i control-is differ) h
+    lower false differ control-is l h = h
     pick : (c : input-Control) → is-placed c ≡ false → c ≡ Velocity
     pick Position e = absurd (false≢true (sym e))
     pick Velocity e = refl
@@ -114,15 +140,21 @@ or-yes-too false = refl
 jerk-seen : (i : input-Input) (full : Bool) (r t : ℚ) (x : plain-Joint) → Sees-by full i r t x
     → (plainly i ≡ true → x.limits.j_max ≡ inf false) × (plainly i ≡ false → x.limits.j_max ≡ inf false → ⊥)
 jerk-seen i full r t x (_, _, (l, held, both)) =
-    let same : x.limits.j_max ≡ l.j_max = elim held [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.2 ] in
+    let same : x.limits.j_max ≡ l.j_max = kept (sided i) held in
     pick same (plainly i) refl both
   where
+    kept : (b : Bool) → Held b x.current l x.limits → x.limits.j_max ≡ l.j_max
+    kept true h = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.4 ]
+    kept false h = elim h [ | inl e ↦ ap (λ l. l.j_max) e | inr h ↦ h.2 ]
+    its-own : (b : Bool) → cond b (Limits-jerk-sided full i r x.current x.target t l) (Limits-jerk-even full i r x.current x.target t l) → l.j_max ≡ i.limits.j_max
+    its-own true h = h.0
+    its-own false h = h.0
     pick : x.limits.j_max ≡ l.j_max → (b : Bool) → plainly i ≡ b
         → cond b (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l)
         → (b ≡ true → x.limits.j_max ≡ inf false) × (b ≡ false → x.limits.j_max ≡ inf false → ⊥)
     pick same true p h = (λ _. same ∙ h.1.0, λ e. absurd (false≢true (sym e)))
     pick same false p h = (λ e. absurd (false≢true e), λ _ top.
-        let j : i.limits.j_max ≡ inf false = sym h.1.0 ∙ sym same ∙ top in
+        let j : i.limits.j_max ≡ inf false = sym (its-own (sided i) h.1) ∙ sym same ∙ top in
         false≢true (sym p ∙ ap (λ j. not (placed i) || eqb (to_bits j) infinity) j ∙ or-yes-too (not (placed i))))
 
 -- Raising the limits by a hair changes neither the states nor whether there is a jerk limit.
@@ -152,8 +184,12 @@ wide-jerk x = (λ e. ap lift-jerk e, λ e. pick (which (eqb (to_bits x.limits.j_
 kind-of : (i : input-Input) (m : mixed-Either) (q : Kind) (y : plain-Joint) (d : Float) → Mixed-Wants y q → Mixed-Drives table d q m
     → (plainly i ≡ true → y.limits.j_max ≡ inf false) × (plainly i ≡ false → y.limits.j_max ≡ inf false → ⊥) → Of-kind i m
 kind-of i (Jerk m) (Jerky q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ absurd (wants.0 (free p)) | inr p ↦ p ]
+kind-of i (Jerk m) (Uneven q l) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ absurd (wants.0 (free p)) | inr p ↦ p ]
+kind-of i (Jerk m) (Leaning q) y d wants drives h = absurd drives.lower
 kind-of i (Jerk m) (Smooth q) y d wants drives h = absurd drives.lower
 kind-of i (Plain m) (Jerky q) y d wants drives h = absurd drives.lower
+kind-of i (Plain m) (Uneven q l) y d wants drives h = absurd drives.lower
+kind-of i (Plain m) (Leaning q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ p | inr p ↦ absurd (some p wants.0) ]
 kind-of i (Plain m) (Smooth q) y d wants drives (free, some) = elim (which (plainly i)) [ | inl p ↦ p | inr p ↦ absurd (some p wants.0) ]
 
 first-at : (fs : List quick-Found) (n : ℕ) (f : quick-Found) → get_elem? fs n ≡ Some f → get_elem? (firsts-of fs) n ≡ Some f.asked

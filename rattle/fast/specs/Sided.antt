@@ -5,12 +5,12 @@ from RattleFloats.Ieee use binary64, Float, of_bits
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, cond, false, true, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, Counts, Finite, Lands, later, Limit, places, speeds, table, ten12, Window, Within, words
-from Rattle.fast.specs.Near use forwards, Lasts-as, Planned, Roomy, row-lasts, Stands-for
+from Rattle.fast.specs.Near use forwards, Lasts-as, Misses-by, Planned, row-lasts, Stands-for
 from Rattle.fast.specs.One use back-row, Holds, part, Side, side, Sound
 from Rattle.fast.specs.PlainSided use Below, Equal-limits
 from Rattle.fast.specs.Short use Aim, turned-aim
 from Rattle.fast.types use level-Row, level-View, one-Plan, one_check-Limits, one_check-State, sided-Sided
-from Rattle.pairs.specs use OneOf, Up
+from Rattle.pairs.specs use OneOf, size as amount, Up
 use Rattle.fast.specs.Directed as D
 from Rattle.fast.specs.LeastTime.Contract use longest, phases, real, total
 from Rattle.fast.specs.LeastTime.Solve use Words
@@ -18,7 +18,7 @@ from Rattle.ramps.specs use size
 from RattleGenerated.Prelude use ◌⊎◌
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
-from reals.Field.CompleteField use neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌≤◌
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌≤◌
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use ℚ, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
@@ -137,13 +137,20 @@ abbrev pub Sided-Motion : Ask → Bounds → (d w s : ℝ) → Type 1
 Sided-Motion q l d w s =
     D.Motion d (real q.u) (real q.b) w (real q.f) (neg (real l.down)) (real l.up) (neg (real l.fall)) (real l.rise) (real q.j) s
 
+-- How near the end of a motion has to be, besides `Within`, to count as shorter: an error counts by at most 16 times the smaller limit of the
+-- speed, as at that speed more of it would be worth more time than an answer may be longer (`later`).
+abbrev pub Slight : Bounds → (θ : ℚ) → (s x y : ℝ) → Type 0
+Slight l θ s x y =
+    (abs y ≤ real (θ ⊠ (part 39 ⊠ l.up))) × (abs y ≤ real (θ ⊠ (part 39 ⊠ l.down)))
+    × (abs x ≤ real (θ ⊠ (part 39 ⊠ l.up)) * s) × (abs x ≤ real (θ ⊠ (part 39 ⊠ l.down)) * s)
+
 -- As `NoLater` for these motions. An end that the target could not keep the limits at does not count, as there.
 abbrev pub Sided-NoLater-jerk : Window → Ask → Bounds → ℝ → Type 1
 Sided-NoLater-jerk W q l T =
     (x y s : ℝ) → Sided-Motion q l (real q.d + x) (real q.w + y) s
     → (real q.f ≤ 𝟘 → real ((2 // 1) ⊠ q.j) * (real q.w + y) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.up))
     → (𝟘 ≤ real q.f → neg (real ((2 // 1) ⊠ q.j) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.down))
-    → Within W q (3 // 4) s x y → T ≤ later s
+    → Within W q (3 // 4) s x y → Slight l (3 // 4) s x y → T ≤ later s
 
 abbrev pub Sided-Unbeaten-by : Ask → Bounds → Float → Type 1
 Sided-Unbeaten-by q l t = (T : ℝ) → 𝟘 ≤ T → Stands-for q t T → Sided-NoLater-jerk table q l T
@@ -182,8 +189,15 @@ Sided-Planned-jerk start target limits p =
 -- ---- The steps
 
 -- The numbers are those of a sound request that has m for its errors.
+-- m, a speed times the jerk limit, is a little more than three quarters of one of the errors of which none may be passed: that of `Within`, and those
+-- of `Slight`.
+abbrev pub Slight-by : Ask → Bounds → Float → Type 0
+Slight-by q l m =
+    Misses-by m
+    × ((B : ℚ) × (Q.𝟘 ≼ B) × ((B ≡ part 43 ⊠ speeds q) ⊎ ((B ≡ part 39 ⊠ l.up) ⊎ (B ≡ part 39 ⊠ l.down))) × (((3 // 4) ⊞ part 12) ⊠ (B ⊠ q.j) ≼ val m))
+
 abbrev pub Sided-Held-with : sided-Sided → Float → Type 0
-Sided-Held-with x m = (o : ℚ) × (q : Ask) × Sound q × Holds o q x.wide × Sided-Fits q x × Roomy q m
+Sided-Held-with x m = (o : ℚ) × (q : Ask) × Sound q × Holds o q x.wide × Sided-Fits q x × Slight-by q (bounds x) m
 
 -- No motion within the limits of each direction that ends within three quarters of the errors is over before T, times the jerk limit.
 abbrev pub Sided-Unmatched : Ask → Bounds → ℝ → Type 1
@@ -191,4 +205,21 @@ Sided-Unmatched q l T =
     (x y s : ℝ) → Sided-Motion q l (real q.d + x) (real q.w + y) s
     → (real q.f ≤ 𝟘 → real ((2 // 1) ⊠ q.j) * (real q.w + y) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.up))
     → (𝟘 ≤ real q.f → neg (real ((2 // 1) ⊠ q.j) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real ((2 // 1) ⊠ q.j ⊠ l.down))
-    → Within table q (3 // 4) s x y → T ≤ real q.j * s
+    → Within table q (3 // 4) s x y → Slight l (3 // 4) s x y → T ≤ real q.j * s
+
+-- No such motion takes from `soon` to `late`, times the jerk limit.
+abbrev pub Sided-Misses : Ask → Bounds → (soon late : Float) → Type 1
+Sided-Misses q l soon late =
+    (x y s : ℝ) → Sided-Motion q l (real q.d + x) (real q.w + y) s → Within table q (3 // 4) s x y → Slight l (3 // 4) s x y
+    → real (val soon) ≤ real q.j * s → real q.j * s ≤ real (val late) → ⊥
+
+-- The time t in seconds, times the jerk limit j, rounded down and rounded up.
+abbrev pub Sided-Begins : (t j r : Float) → Type 0
+Sided-Begins t j r = IsFinite r × (val r ≼ val t ⊠ val j)
+
+abbrev pub Sided-Stops : (t j r : Float) → Type 0
+Sided-Stops t j r = IsFinite r × (val t ⊠ val j ≼ val r)
+
+-- With a jerk of at most 1 the acceleration takes that long from b to f.
+abbrev pub Quickest : (b f r : Float) → Type 0
+Quickest b f r = IsFinite r × (val r ≼ amount (val b ⊟ val f))
