@@ -620,5 +620,5 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
   ([which ones](../spec/motion.md#what-is-accepted)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](../spec/motion.md#11-all-tolerances)
   follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
-- **No running time is proved, only [a number of steps](../spec/motion.md#promise-the-work-is-bounded), and not for every call:** none for a call that plans, none for a stop under limits that differ by direction or with some infinite and zero limits, and none for the loop for several joints as a
+- **No running time is proved, only [a number of steps](../spec/motion.md#promise-the-work-is-bounded), and not for every call:** none for a call that plans, none for a stop with some infinite and zero limits or from an acceleration past its limit, and none for the loop for several joints as a
   whole. How long calls take is [measured](performance.md).
