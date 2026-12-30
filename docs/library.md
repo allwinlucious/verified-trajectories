@@ -54,7 +54,7 @@ The library keeps nothing between calls. [What is accepted](../spec/motion.md#wh
 **Python:**
 
 `plan(current, target, v_max, a_max, j_max=math.inf, control="position")` returns a `Trajectory`. It raises
-`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second one says that the fastest motion takes more than 7000 s or, rarely, that none was found; a joint with an infinite or a zero limit has
+`motion.InvalidInput` or `motion.TrajectoryDuration`, both subclasses of `motion.Error`. The second one says that no motion of at most 7000 s was found: every motion takes longer or, rarely, the library [missed one](../spec/motion.md#2-inputs-limits-and-errors); a joint with an infinite or a zero limit has
 [three more](#a-joint-without-a-limit-or-with-a-limit-of-zero).
 `plan_axes(start, target, v_max, a_max, j_max, line=False)` plans any number of joints from rest to rest and returns one
 `Trajectory` for each; every argument but `line` has one number for each joint.
@@ -196,7 +196,7 @@ Three errors belong to these limits, in C++ `no_motion`, `unbounded` and `limit_
 |---|---|---|
 | `NoMotion` | `MOTION_NO_MOTION` | A limit is zero, and no motion of any duration keeps to the limits. |
 | `Unbounded` | `MOTION_UNBOUNDED` | Neither the acceleration nor the jerk is limited, and no speed limit gives a shortest time either: in position control because `v_max` is infinite too, in velocity control because it reads none. One can always be shorter. A joint in the target state gets 0 s, but in a group position control without any limit is `Unbounded` there too. |
-| `LimitRange` | `MOTION_LIMIT_RANGE` | The fastest motion might need a speed or acceleration from 1e9 on where there is no limit; or a zero limit keeps a speed or acceleration that is not from 1e-6 to below 1e9. In a group such a joint in its target state, which alone gets 0 s, is `InvalidInput` instead, if its acceleration is not 0 and below 1e-6, or its speed or acceleration is from 1e9 on. |
+| `LimitRange` | `MOTION_LIMIT_RANGE` | No motion was found that needs only speeds and accelerations below 1e9 where there is no limit; or a zero limit keeps a speed or acceleration that is not from 1e-6 to below 1e9. In a group such a joint in its target state, which alone gets 0 s, is `InvalidInput` instead, if its acceleration is not 0 and below 1e-6, or its speed or acceleration is from 1e9 on. |
 
 With a zero limit whether there is a motion is decided exactly, without rounding. A target or a state that was computed with a rounding error can therefore be `NoMotion`.
 While the target and the limits stay the same, a loop that calls `replan` with the rounded state of each cycle goes on with the motion that it has, and so does a controller.

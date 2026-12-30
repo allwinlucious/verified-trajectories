@@ -49,9 +49,9 @@ extern "C" {
 /* What the functions return. On anything but MOTION_OK the output is left as it was. */
 #define MOTION_OK 0
 #define MOTION_INVALID_INPUT 1
-/* The fastest motion takes more than 7000 s, under the limits that the solver was given: these, or
- * for a current state past one, that limit raised by about a relative 1e-12. Or, rarely, no motion was found that
- * passes the library's own check, although there is one. */
+/* The request keeps every rule, and no motion of at most 7000 s was found. If all limits are given and every motion takes longer, this is
+ * always the answer. It can also be the answer although there is one that is short enough: the library checks each motion that it
+ * finds, and returns none that does not pass. That is rare. */
 #define MOTION_TRAJECTORY_DURATION 2
 /* motion_plan_joints and motion_joints_controller.h only: several joints have to stay on a line, and one is not on
  * it, or no motion there is within the limits of all. */
@@ -65,7 +65,7 @@ extern "C" {
 /* Neither the acceleration nor the jerk is limited, and no speed limit gives a shortest time: v_max is INFINITY too, or the
  * control is MOTION_VELOCITY, which reads none. */
 #define MOTION_UNBOUNDED 7
-/* The fastest motion might need 1e9 or more where there is no limit; or what a limit of 0 keeps as it is, a speed or an
+/* The request keeps every rule, and no motion was found that needs only numbers below 1e9 where there is no limit; or what a limit of 0 keeps as it is, a speed or an
  * acceleration, is not from 1e-6 to below 1e9 in size. */
 #define MOTION_LIMIT_RANGE 8
 /* From every function: this thread rounds other than to nearest, or flushes subnormal numbers to zero (flush-to-zero, denormals-are-zero),
