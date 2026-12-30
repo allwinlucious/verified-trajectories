@@ -1,20 +1,24 @@
 // Trial, not proved: joints with a speed limit V and an acceleration limit A, without a jerk limit, by formulas alone.
 //
-// One joint, from the speed v0 to the speed vf over the way d. With lo <= hi the two speeds and dv = hi - lo:
-//     m = A d - (hi + lo) dv / 2      what is left of the way, times A, after the one ramp from v0 to vf
-// m >= 0: speed up past hi. m < 0: the same after turning all signs around. The top w has  w^2 = hi^2 + m,  or it is V.
+// One joint, from the speed v0 to the speed vf over the way d, with lo <= hi the two speeds and dv = hi - lo. Two numbers tell all:
+//     m = A d - (hi + lo) dv / 2      what is left of the way after the one ramp from v0 to vf, times A
+//     z = A T - dv                    what is left of the time T after that ramp, times A
 //
-// In a given time T, with z = A T - dv, the time (times A) that the one ramp leaves:
-//     lo z <= m <= hi z     one ramp, broken by a cruise at m / z
-//     m > hi z              a top at hi + x,     x^2 - z x + (m - hi z) = 0
-//     m < lo z              a bottom at lo - x,  x^2 - z x + (lo z - m) = 0
-// T is possible if x is real and the cruise is within V. With 0 < lo and 0 <= m < lo^2 the times with
-//     (z - 2 lo)^2 < 4 (lo^2 - m)
-// are blocked, and no others from the least time on: the joint is too fast to stop before the target.
+// With all of z spent on going down and up again a joint gets least far, and the target is behind that by
+//     z^2 - 4 lo z + 4 m >= 0,        and mirrored    z^2 + 4 hi z - 4 m >= 0        for the target not to be out of reach.
+// So each direction blocks the times between the two roots of one parabola, and no others (past the speed limit the later root is that
+// of a straight line). An error of k (dv + z) of the way changes only the numbers of the parabola. The least time of one joint or
+// of many is the first one that is not shorter than a ramp and not blocked.
+//
+// In a time that is not blocked the speed between the two ramps is
+//     m / z                                                  if it lies between lo and hi,
+//     hi + x  with  x^2 - z x + (m - hi z) = 0               if m > hi z,
+//     lo - x  with  x^2 - z x + (lo z - m) = 0               if m < lo z.
 #pragma once
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace bang {
 
@@ -22,138 +26,151 @@ enum Code : uint32_t { OK = 0, INVALID = 1, TOO_LONG = 2 };
 
 struct Request { double p0, v0, pf, vf, V, A; };
 
-// Up to four phases: the way back into V, ramp, cruise, ramp.
-struct Motion { double T, lead, t1, tc, t3, a0, a1, a3; };
-
 constexpr double U = 0x1p-53, LONGEST = 7000, HAIR = 1 + 1e-12;
 
-// ---- As the textbook writes it: nothing about ties, ranges or starts outside. ----
+// ---- One joint as the textbook writes it: nothing about ties, ranges or starts outside. ----
 
-inline double textbook(const Request &r, Motion &o) {
+struct Ramps { double T, w, t1, t2, t3; };
+
+inline double textbook(const Request &r, Ramps &o) {
     double d = r.pf - r.p0, sign = 2 * r.A * d >= (r.v0 + r.vf) * std::fabs(r.vf - r.v0) ? 1 : -1;
-    double a = sign * r.A, w = std::sqrt((r.v0 * r.v0 + r.vf * r.vf) * 0.5 + a * d), tc = 0;
+    double a = sign * r.A, w = std::sqrt((r.v0 * r.v0 + r.vf * r.vf) * 0.5 + a * d), t2 = 0;
     if (w > r.V) {
-        tc = (w * w - r.V * r.V) / (r.A * r.V);
+        t2 = (w * w - r.V * r.V) / (r.A * r.V);
         w = r.V;
     }
     w *= sign;
-    o = {0, 0, (w - r.v0) / a, tc, (w - r.vf) / a, 0, a, -a};
-    return o.T = o.t1 + tc + o.t3;
+    double t1 = (w - r.v0) / a, t3 = (w - r.vf) / a;
+    o = {t1 + t2 + t3, w, t1, t2, t3};
+    return o.T;
 }
 
-// ---- With care for rounding. ----
+// ---- One joint or many, with care for rounding. ----
 
-inline bool from_to(double x, double low, double end) { return x >= low && x < end; }  // false for a NaN
+// The answer for a joint. After `lead`, on which it brakes into the speed limit, its speed is w, kept within what the rate A allows after the
+// start and before the end:  min(max(w, v0 - A t), v0 + A t), and that kept the same way around vf + A (T - t) and vf - A (T - t).
+// So it keeps V and A for every word w with |w| <= V, and ends at the speed vf exactly: no test is needed for that.
+struct Motion { double T, lead, w, A, vf; };
+
+// The way may be missed by 32 units of 2^-53 of the greatest speed times the duration. The formulas aim at half of that, which is
+// more than the 6 units within which a shorter motion counts, by more than what they lose themselves.
+constexpr double AIM = 16 * U;
+
+inline bool in(double x, double low, double end) { return (x >= low) & (x < end); }  // false for a NaN
 
 inline bool valid(const Request &r) {
-    return from_to(r.V, 1e-6, 1e9) & from_to(r.A, 1e-6, 1e9) & (std::fabs(r.vf) <= r.V) & (std::fabs(r.v0) < 0x1p1000) &
-           (std::fabs(r.p0) < 0x1p1000) & (std::fabs(r.pf) < 0x1p1000);
+    return in(r.V, 1e-6, 1e9) & in(r.A, 1e-6, 1e9) & (std::fabs(r.vf) <= r.V) & (std::fabs(r.v0) < 0x1p300) & (std::fabs(r.p0) < 0x1p300) &
+           (std::fabs(r.pf) < 0x1p300);
 }
 
-// What the least time, the blocked times and the motion in a given time have in common.
-struct Reduced { double d, v0, V, A, lead, hi, lo, dv, m; };
+struct Joint {
+    double A, each, V, v0, vf, lead, hi, lo, dv, m, first;
+    double from[2], to[2];  // the blocked times
+};
 
-inline Reduced reduce(const Request &r) {
-    Reduced s;
-    s.A = r.A, s.V = r.V, s.d = r.pf - r.p0, s.v0 = r.v0, s.lead = 0;
-    double speed = std::fabs(r.v0);
+// Where z^2 - 4 e z + 4 n is negative by more than what the aim forgives. e is the slower speed of the ends in this direction, n what is left of the way.
+inline void block(Joint &j, double e, double n, double k, int i) {
+    double b = e - k, c = n + k * j.dv, g = b * b - c;
+    j.from[i] = j.to[i] = 0;
+    if (!(g > 0) || (b <= 0 && c >= 0)) return;
+    double r = std::sqrt(g), low = -INFINITY, high;
+    if (b > 0) {
+        if (c >= 0) low = 2 * c / (b + r);
+        high = 2 * (b + r);
+    } else high = -2 * c / (r - b);
+    if (r > j.V) high = 2 * (e + j.V) + (g - j.V * j.V) / j.V;
+    j.from[i] = j.lead + (j.dv + low) * j.each;
+    j.to[i] = j.lead + (j.dv + high) * j.each;
+}
+
+inline Joint read(const Request &r) {
+    Joint j;
+    j.A = r.A, j.each = 1 / r.A, j.V = r.V, j.v0 = r.v0, j.vf = r.vf, j.lead = 0;
+    double d = r.pf - r.p0, speed = std::fabs(r.v0);
     if (speed > r.V) {
-        if (speed <= r.V * HAIR) s.V = speed;  // a small excess counts as within
+        if (speed <= r.V * HAIR) j.V = speed;  // a small excess counts as within
         else {
-            s.lead = (speed - r.V) / r.A;
-            s.v0 = std::copysign(r.V, r.v0);
-            s.d -= (r.v0 + s.v0) * 0.5 * s.lead;
+            j.lead = (speed - r.V) * j.each;
+            j.v0 = std::copysign(r.V, r.v0);
+            d -= (r.v0 + j.v0) * 0.5 * j.lead;
         }
     }
-    s.hi = s.v0 > r.vf ? s.v0 : r.vf, s.lo = s.v0 > r.vf ? r.vf : s.v0;
-    s.dv = s.hi - s.lo;
-    s.m = r.A * s.d - (s.hi + s.lo) * 0.5 * s.dv;
-    return s;
+    j.hi = std::fmax(j.v0, r.vf), j.lo = std::fmin(j.v0, r.vf), j.dv = j.hi - j.lo;
+    j.m = std::fma(r.A, d, -(j.hi + j.lo) * 0.5 * j.dv);
+    j.first = j.lead + j.dv * j.each * (1 + 4 * U);  // no less than the ramp
+    double k = AIM * std::fmax(std::fabs(j.hi), std::fabs(j.lo));
+    block(j, j.lo, j.m, k, 0);
+    block(j, -j.hi, -j.m, k, 1);
+    return j;
 }
 
-// The shortfall (times A) that the errors at the end allow for the one ramp: 14 u of the greater speed over its time.
-inline double slack(const Reduced &s) { return 14 * U * std::fmax(std::fabs(s.hi), std::fabs(s.lo)) * s.dv; }
+// The first time from `T` on that is not blocked. Each step leaves an interval for good, so there are at most 2 n.
+inline double first_free(const Joint *j, size_t n, double T) {
+    for (size_t i = 0; i < n; i++) T = std::fmax(T, j[i].first);
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t i = 0; i < n; i++)
+            for (int k = 0; k < 2; k++)
+                if ((T > j[i].from[k]) & (T < j[i].to[k])) T = j[i].to[k], again = true;
+    }
+    return T;
+}
 
-// The least time. `sign`, `extra` and `cruise` are the motion: extra is the time of the shorter of its two ramps.
-struct Least { double T, sign, extra, cruise, ramp; };
+inline double level(const Joint &j, double T) {
+    double z = std::fmax(std::fma(j.A, T - j.lead, -j.dv), 0), up = j.m - j.hi * z, down = j.lo * z - j.m, w;
+    if (up > 0 || down > 0) {
+        double g = up > 0 ? up : down, h = z * z - 4 * g, x = h > 0 ? 2 * g / (z + std::sqrt(h)) : 0.5 * z;
+        w = up > 0 ? j.hi + x : j.lo - x;
+    } else w = z > 0 ? j.m / z : j.lo;
+    return std::fmin(std::fmax(w, -j.V), j.V);
+}
 
-inline Least least(const Reduced &s, double vf) {
-    double up = s.m >= 0, hi = up ? s.hi : -s.lo, m = std::fabs(s.m);
-    double ramp = s.dv / s.A;
-    Least o{0, up ? 1.0 : -1.0, 0, 0, ramp};
-    if (hi < 0) {  // the least time jumps here: a hair of a shortfall is not worth turning round for
-        double top = std::fmax(std::fabs(s.hi), std::fabs(s.lo));
-        double cut = std::fmin(std::fmin(3.5 * U * top, s.dv), m / std::fabs(vf));  // ending at a speed a hair off
-        if (m - cut * std::fabs(vf) <= 14 * U * top * (s.dv - cut)) {
-            o.ramp = (s.dv - cut) / s.A;
-            o.T = s.lead + o.ramp;
-            return o;
+// The 1024th number after a limit, by which the specification lets limits be raised.
+inline double raised(double x) {
+    uint64_t bits;
+    std::memcpy(&bits, &x, 8);
+    bits += 1024;
+    std::memcpy(&x, &bits, 8);
+    return x;
+}
+
+// Next to a jump of the least time a hair decides on a detour. The specification saves it for one joint by an end speed that is a few units
+// off, and for joints that start and end in motion by raised limits. So the same formulas are asked again, for a request a hair away.
+inline double saved(const Request *r, size_t n, Joint *j, double T, double least) {
+    bool starts = false, ends = false;
+    for (size_t i = 0; i < n; i++) starts |= r[i].v0 != 0, ends |= r[i].vf != 0;
+    if (!(starts & ends)) return T;
+    for (int more = n == 1 ? 0 : 1; more < 2; more++) {
+        for (size_t i = 0; i < n; i++) {
+            Request q = r[i];
+            if (n == 1) {
+                double cut = std::fmin(3 * U * std::fmax(std::fabs(q.v0), std::fabs(q.vf)), std::fabs(q.vf - q.v0));
+                q.vf += q.vf > q.v0 ? -cut : cut;
+            }
+            if (more && std::fabs(q.v0) <= raised(q.V)) q.V = raised(q.V), q.A = raised(q.A);
+            j[i] = read(q);
         }
+        double t = first_free(j, n, least);
+        if (t * (1 + 0x1p-10) <= T) return t;
     }
-    double room = (s.V - hi) * (s.V + hi);
-    if (m <= room) {
-        double w = std::sqrt(hi * hi + m);
-        o.extra = hi > 0 ? m / (s.A * (w + hi)) : (w - hi) / s.A;
-    } else {
-        o.extra = (s.V - hi) / s.A;
-        o.cruise = (m - room) / (s.A * s.V);
-    }
-    o.T = s.lead + ramp + 2 * o.extra + o.cruise;
-    return o;
+    for (size_t i = 0; i < n; i++) j[i] = read(r[i]);
+    return T;
 }
 
-inline Code plan(const Request &r, Motion &o) {
-    if (!valid(r)) return INVALID;
-    Reduced s = reduce(r);
-    Least l = least(s, r.vf);
-    if (!(l.T <= LONGEST)) return TOO_LONG;
-    double a = l.sign * s.A, back = std::copysign(s.A, -r.v0);
-    // The longer ramp is the first one if the motion turns from the far speed.
-    bool first = (l.sign > 0) == (s.v0 < r.vf);
-    o = {l.T, s.lead, first ? l.extra + l.ramp : l.extra, l.cruise, first ? l.extra : l.extra + l.ramp, back, a, -a};
-    return OK;
-}
-
-// The blocked times of a joint, from `from` to `to`; none if from >= to.
-struct Gap { double from, to; };
-
-inline Gap gap(const Reduced &s) {
-    double lo = s.lo > 0 ? s.lo : s.hi < 0 ? -s.hi : 0, m = s.lo > 0 ? s.m : -s.m;
-    double r2 = lo * lo - m - slack(s);
-    if (!(lo > 0 && r2 > 0)) return {0, 0};
-    double r = std::sqrt(r2), t = s.lead + (s.dv + 2 * lo) / s.A, half = 2 * r / s.A;
-    return {t - half, t + half};
-}
-
-// The motion that takes the time T, which is possible.
-inline void in_time(const Reduced &s, const Request &r, double T, Motion &o) {
-    double z = s.A * (T - s.lead) - s.dv, top = s.m - s.hi * z, bottom = s.lo * z - s.m, w;
-    if (z < 0) z = 0;
-    if (top > 0 || bottom > 0) {
-        double g = top > 0 ? top : bottom, x = 2 * g / (z + std::sqrt(std::fmax(z * z - 4 * g, 0)));
-        w = top > 0 ? s.hi + x : s.lo - x;
-        w = std::fmin(std::fmax(w, -s.V), s.V);
-    } else w = z > 0 ? s.m / z : s.lo;
-    double t1 = std::fabs(w - s.v0) / s.A, t3 = std::fabs(r.vf - w) / s.A;
-    o = {T, s.lead, t1, T - s.lead - t1 - t3, t3, std::copysign(s.A, -r.v0), std::copysign(s.A, w - s.v0), std::copysign(s.A, r.vf - w)};
-}
-
-// n joints that arrive together: the largest least time, and past every blocked time that it falls into.
-// Each move to the end of a gap is for good, so there are at most n of them.
-inline Code together(const Request *r, size_t n, Reduced *s, Gap *g, Motion *o) {
-    double T = 0;
-    bool any = false;
+// n joints that arrive together, not before `least`. `j` is room for n.
+inline Code plan(const Request *r, size_t n, Joint *j, Motion *o, double least = 0) {
+    bool good = true, jumps = false;
+    for (size_t i = 0; i < n; i++) good &= valid(r[i]);
+    if (!good) return INVALID;
     for (size_t i = 0; i < n; i++) {
-        if (!valid(r[i])) return INVALID;
-        s[i] = reduce(r[i]);
-        g[i] = gap(s[i]);
-        any |= g[i].from < g[i].to;
-        T = std::fmax(T, least(s[i], r[i].vf).T);
+        j[i] = read(r[i]);
+        jumps |= (j[i].lo > 0) & (j[i].from[0] < j[i].to[0]);
+        jumps |= (j[i].hi < 0) & (j[i].from[1] < j[i].to[1]);
     }
-    for (size_t i = 0, calm = 0; any && calm < n; i = i + 1 == n ? 0 : i + 1, calm++)
-        if (T > g[i].from && T < g[i].to) T = g[i].to, calm = 0;
+    double T = first_free(j, n, least);
+    if (jumps) T = saved(r, n, j, T, least);
     if (!(T <= LONGEST)) return TOO_LONG;
-    for (size_t i = 0; i < n; i++) in_time(s[i], r[i], T, o[i]);
+    for (size_t i = 0; i < n; i++) o[i] = {T, j[i].lead, level(j[i], T), j[i].A, j[i].vf};
     return OK;
 }
 
