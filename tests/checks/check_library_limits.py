@@ -570,33 +570,34 @@ def directed(c):
     require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), got)
     fast, hard = applying(c)
     (p0, v0, a0), (pf, vf, af), j = c["current"], c["target"], c["j_max"]
-    raw = getattr(got, "_raw", None)
-    if placed:
-        case = (Q(pf) - Q(p0), v0, a0, vf, af, float(-fast[1]), float(fast[0]), float(-hard[1]), float(hard[0]), j)
-        words = [position.TOO_LONG] + ["0"]*6
-        if raw is not None:
-            require(raw.row == 3 and raw.lead == 0, "not the solver's row")
-            words = ["ok", -1.0 if raw.flip else 1.0, *map(motion_number, raw.words[8:])]
-        position.check_line(case, words, size=abs(Q(p0)) + abs(Q(pf)))
-    else:
-        case = (v0, a0, vf, af, float(-hard[1]), float(hard[0]), j)
-        velocity.check_line("", case, velocity_words(raw, case), 8)
-    if raw is None:
+    lo, hi, n, p = map(float, (-fast[1], fast[0], -hard[1], hard[0]))
+    asks = ("sided", (Q(pf) - Q(p0), v0, a0, vf, af, lo, hi, n, p, j)) if placed else ("band", (v0, vf, a0, af, n, p, j))
+    quickest(asks, got)
+    if not isinstance(got, motion.Trajectory):
         return f"{c['control']} too long"
     samples(c, got)
+    lands(c, got)
     return c["control"]
 
 
-def motion_number(word):
-    return struct.unpack("<d", struct.pack("<Q", word))[0]
+def quickest(asks, got):
+    """Raises ValueError if a motion is possible that is shorter by more than the tolerance, or one where there is no answer."""
+    if isinstance(got, motion.TrajectoryDuration):
+        require(durations.possible_from([asks], Q(0), Q(6999)) is None, "refused, but a motion takes at most 6999 s", asks)
+    else:
+        require(durations.possible_from([asks], Q(0), sooner(got.duration)) is None, "a shorter motion is possible", asks, got.duration)
 
 
-def velocity_words(raw, case):
-    if raw is None:
-        return [velocity.TOO_LONG] + ["0"]*6
-    require(raw.row == 1 and raw.lead == 0, "not the solver's row")
-    fields = [*map(motion_number, raw.words[8:11]), -case[-1] if raw.flip else case[-1]]
-    return ["ok", *fields, *velocity.replay(case, fields)[3]]
+def lands(c, got):
+    """Raises ValueError if the motion does not end at its target up to a share of what its limits reach in its time."""
+    fast, hard = map(max, sizes(c))
+    last, (pf, vf, af), (p0, v0, _) = got.duration*(1 - 2**-52), c["target"], c["current"]
+    end, room = got.sample(last), Q(1, 10**13)             # the sample lies up to two steps of the time before the end
+    require(abs(Q(end.a) - Q(af)) <= 100*room*hard + Q(c["j_max"])*Q(last)/2**50, "not at the target acceleration", c, end)
+    placed = c["control"] == "position"
+    require(abs(Q(end.v) - Q(vf)) <= room*(fast if placed else hard*Q(last) + abs(Q(v0)) + abs(Q(vf))) + Q(2)**-1070, "not at the target speed", c, end)
+    if placed:
+        require(abs(Q(end.p) - Q(pf)) <= room*(fast*Q(last) + abs(Q(p0)) + abs(Q(pf))) + Q(2)**-1070, "not at the target position", c, end)
 
 
 def samples(c, trajectory, count=12):
@@ -659,7 +660,7 @@ def starts_past(count, seed):
 
 
 def directed_stops(count, seed):
-    """The stop, by the exact check of its solver, and that the controller's is the same."""
+    """The stop, that none is shorter by more than the tolerance, and that the controller's is the same."""
     seen = Counter()
     for _, (v0, a0, v_lo, v_hi, lo, hi, j) in [*velocity.stop_cases(count, seed), *starts_past(count//5, seed)]:
         limits = dict(v_max=v_hi, a_max=hi, j_max=j, v_min=v_lo, a_min=lo)
@@ -676,11 +677,12 @@ def directed_stops(count, seed):
         ranged = all(rules.is_limit(x) for x in (-v_lo, v_hi, -lo, hi, j))
         if inside or (ranged and lo != -hi and velocity.valid(move)):
             require(isinstance(got, (motion.Trajectory, motion.TrajectoryDuration)), case, got)
-            row = velocity_words(getattr(got, "_raw", None), move)
-            if inside:
-                velocity.check_stop("", case, row, 8)
-            else:                                          # no stop keeps to the limits: the fastest change to rest
-                velocity.check_line("", move, row, 8)
+            quickest(("band", (v0, 0.0, a0, 0.0, lo, hi, j)), got)
+            if isinstance(got, motion.Trajectory):
+                c = dict(limits, current=(1.0, v0, a0), target=(NAN, 0.0, 0.0), control="velocity")
+                lands(c, got)
+                for t in moments(got):
+                    within(dict(c, control="position" if inside else "velocity"), got.sample(t), inside)
             status = "a stop within the limits" if inside else "a change to rest"
         elif not ranged or not (math.isfinite(v0) and math.isfinite(a0)):
             require(type(got) is motion.InvalidInput, case, got)
