@@ -371,7 +371,7 @@ def judged_stop(v, a, up, down, low, high, j, words):
     two = one + top*t1
     end = two + (top*top - last*last)/(2*j)
     turns = [one - top*abs(top)/(2*j) if top < 0 else one, end + last*abs(last)/(2*j)] + ([v - a*a/(2*j)] if a < 0 < top else [])
-    size = abs(a) + abs(top) + Q(1, 2**20) if up == down == Q(VAST) else max(up, down)
+    size = abs(a) + abs(top) + Q(1, 2**20) if up == down == MOST else max(up, down)
     whole, trace = t0 + t1 + t2, size/2**1000
     if not all(-down <= x <= up for x in (top, last)):
         yield "the acceleration"
@@ -379,6 +379,9 @@ def judged_stop(v, a, up, down, low, high, j, words):
         yield "the speed"
     if abs(last) > 4*size/2**53 + trace or abs(end) > 8*size*whole/2**53 + trace:
         yield "the end"
+    own = max(abs(a), abs(top))
+    if abs(last) > 4*own/2**53 + Q(1, 2**1040) or abs(end) > 16*own*whole/2**53 + (own + whole + 1)/2**500:
+        yield "the end, next to its own size"
     if longer_than(v, a, up, j, whole):
         yield "the time"
 
@@ -388,17 +391,58 @@ def eased(x, limit, other):
     return x if limit < x and x*10**12 <= limit*10**12 + max(limit, other) else limit
 
 
-VAST = math.nextafter(1e9, 0)
+VAST = math.nextafter(1e9, 0)     # the largest limit
+MOST = Q(10**9)                   # stands in for a limit that is not there
+
+
+def toward(x):
+    """x rounded toward 0."""
+    y = float(x)
+    return math.nextafter(y, 0.0) if abs(Q(y)) > abs(x) else y
+
+
+def shed(v, a, limit, j):
+    """The time in which an acceleration past its limit is back at it, and the speed and the acceleration then. The way back takes this time rounded toward 0,
+    and its end is rounded toward 0 as well, so there is one state."""
+    v, a, limit, j, sign = Q(v), Q(a), Q(limit), Q(j), 1 if a > 0 else -1
+    lead = (abs(a) - limit)/j
+    t = Q(toward(lead))
+    return lead, (toward(v + a*t - sign*j*t*t/2), sign*min(toward(abs(a) - j*t), float(limit)))
+
+
+def too_long(v, a, limit, j):
+    """Whether the least stop from this end of a way back takes more than 7000 s."""
+    v, a, limit, j = Q(v), Q(a), Q(limit), Q(j)
+    v, a = (-v, -a) if 2*j*v + a*abs(a) > 0 else (v, a)
+    return not longer_than(v, a, limit, j, Q(7000)) and sum(least_stop(v, a, limit, limit, j)) > 7000
+
+
+def led(got, v, a, limit, j, lead, then, case):
+    """The motion begins with that way back, and all of it takes both parts."""
+    words = struct.unpack("<5d", struct.pack("<5Q", *(tuple(got._raw.words)[i] for i in (1, 2, 8, 9, 10))))
+    u, size = Q(1, 2**53), abs(Q(a)) + Q(limit)
+    require(got.sample(0.0) == (0.0, v, a), "another start", case)
+    require(lead <= Q(got.recovery) + 4*u*lead and Q(got.recovery) <= lead*(1 + 8*u) + Q(1, 2**1070), "the way back takes another time", case, got.recovery, float(lead))
+    least = lead + sum(map(Q, words[2:]))
+    require(abs(Q(got.duration) - least) <= 8*u*least, "the parts do not add up", case, got.duration, float(least))
+    require(words[:2] == then, "the stop starts from another state", case, words, then)
+    for k in (1, 2, 3):
+        t = got.recovery*k/4
+        require(abs(Q(got.sample(t).a) - Q(a) + Q(j)*Q(t)*(1 if a > 0 else -1)) <= 8*u*size, "the way back is not at the full jerk", case, t)
 
 
 def exact_stops(rng, count):
     """Stops from the edges of what can stop within the limits, equal or per direction and up to 10^15 times apart, from an acceleration that is past
     them by a rounding, and without a limit of the acceleration: each is answered, with the words of the formula, which breaks nothing. From one that
     is farther past, that is the stop after the way back."""
-    seen = Counter()
+    seen, changes = Counter(), 0
     limit = lambda: rng.choice((1e-6, 1e-3, 1.0, 3.0, 1e3, VAST, 10**rng.uniform(-6, 8.99), 10**rng.uniform(-1, 2)))
     # Below: the least stop of the first takes just 7000 s, and the rounding of its first ramp must not make it longer.
-    given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0))]
+    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last four have a way back of about one second, three of them with a stop of 7000 s after it.
+    given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0)), ("free", (-VAST, 0.0, 1e9 - 1, 1e9 - 1, INF, INF, VAST)),
+             ("free", (-math.nextafter(VAST, 0), 0.0, 1e9 - 1, 1e9 - 1, INF, INF, math.nextafter(VAST, 0))), ("free", (-2e9, 0.0, 1.0, 1.0, INF, INF, 5e8)),
+             ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0, 1e4, 1e4, 1.0, 1.0, 1.0)),
+             ("far", (6996.0, 1.9999999999999998, 1e4, 1e4, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0000000000000004, 1e4, 1e4, 1.0, 1.0, 1.0))]
     while seen.total() < count:
         kind, case = given.pop() if given else (rng.choice(("within", "within", "within", "past", "far", "free")), None)
         if case is None:
@@ -430,21 +474,37 @@ def exact_stops(rng, count):
         elif case is None:
             v = rng.choice((-1, 1))*10**rng.uniform(-6, 12)
         below = {} if (v_lo, lo) == (v_hi, hi) else dict(v_min=-v_lo, a_min=-lo)
-        got = attempt(lambda: motion.stop((0.0, v, a), v_hi, hi, j, **below))
-        case = (kind, v, a, v_lo, v_hi, lo, hi, j)
+        # Half of them are changes to another speed, by `plan`. The start moves with the end, so what is left of the gap has its rounding.
+        end = 0.0
+        if kind != "far" and given == [] and rng.random() < 0.5:
+            end = rng.choice((-1, 1))*rng.choice((abs(v), 10**rng.uniform(-6, 9), 10**rng.uniform(-300, 0)))
+            if rng.random() < 0.2:
+                v = -a*abs(a)/(2*j)     # there taking the acceleration away leads next to the target
+            v += end
+        case = (kind, v, a, end, v_lo, v_hi, lo, hi, j)
+        if end:
+            changes += 1
+            got = attempt(lambda: motion.plan((0.0, v, a), (0.0, end, 0.0), v_hi, hi, j, control="velocity", **below))
+            require(not isinstance(got, motion.Trajectory) or got.sample(got.duration + 1.0)[1:] == (end, 0.0), "another end", case)
+        else:
+            got = attempt(lambda: motion.stop((0.0, v, a), v_hi, hi, j, **below))
         if kind == "far":
-            # The words of the stop start where the way back has ended.
+            lead, then = shed(v, a, hi, j)
             if not isinstance(got, motion.Trajectory):
                 require(type(got) is motion.TrajectoryDuration, case, got)
+                require(lead > 7000 or too_long(*then, Q(hi), Q(j)), "a stop after a way back is refused, but one takes at most 7000 s", case)
                 seen["too long"] += 1
                 continue
+            # The words of the stop start where the way back has ended.
+            led(got, v, a, hi, j, lead, then, case)
             v, a = struct.unpack("<2d", struct.pack("<2Q", *tuple(got._raw.words)[1:3]))
             require(abs(a) <= hi, "a stop starts past its limit", case, a)
-        most, least = (VAST, VAST) if kind == "free" else (eased(Q(a), Q(hi), Q(lo)), eased(-Q(a), Q(lo), Q(hi)))
-        turned = 2*Q(j)*Q(v) + Q(a)*abs(Q(a)) > 0
-        start = (-Q(v), -Q(a), Q(least), Q(most)) if turned else (Q(v), Q(a), Q(most), Q(least))
+        most, least = (MOST, MOST) if kind == "free" else (eased(Q(a), Q(hi), Q(lo)), eased(-Q(a), Q(lo), Q(hi)))
+        gap = Q(v) - Q(end)
+        turned = 2*Q(j)*gap + Q(a)*abs(Q(a)) > 0
+        start = (-gap, -Q(a), Q(least), Q(most)) if turned else (gap, Q(a), Q(most), Q(least))
         words = least_stop(*start, Q(j))
-        if kind == "free" and start[1] + Q(j)*words[0] >= Q(VAST)*(1 - Q(1, 2**40)):
+        if kind == "free" and start[1]**2/2 - Q(j)*start[0] >= MOST**2:
             require(type(got) is motion.LimitRange, "a stop that needs more than any number for a limit", case, got)
             seen["too much"] += 1
             continue
@@ -456,11 +516,20 @@ def exact_stops(rng, count):
         require(isinstance(got, motion.Trajectory), "a stop is refused", case, got)
         found = tuple(struct.unpack("<3d", struct.pack("<3Q", *tuple(got._raw.words)[8:11])))
         require(tuple(map(Q, found)) == words, "not the stop of the formula", case, found)
-        speeds = (None, None) if kind != "within" else (v_hi, v_lo) if turned else (v_lo, v_hi)
+        if end:
+            # One that ends beside the target, within the errors next to its own size, is not shorter by more than a share of 10^-7, and 2*10^-15
+            # for each time that one limit of the acceleration is the other.
+            whole, own = sum(words), max(abs(start[1]), abs(start[1] + Q(j)*words[0]))
+            share = Q(1, 10**7) + Q(2, 10**15)*max(start[2:])/min(start[2:])
+            for miss in (-1, 1):
+                beside = start[0] + miss*16*own*whole/2**53
+                least = least_stop(beside, *start[1:], Q(j)) if 2*Q(j)*beside + start[1]*abs(start[1]) <= 0 else least_stop(-beside, -start[1], start[3], start[2], Q(j))
+                require(whole*(1 - share) <= sum(least) + Q(1, 2**40), "a motion beside the target is much shorter", case, float(whole), float(sum(least)))
+        speeds = (None, None) if kind != "within" or end else (v_hi, v_lo) if turned else (v_lo, v_hi)
         broken = list(judged_stop(*start, *speeds, Q(j), words))
         require(not broken, "a stop breaks", broken, case)
         seen[{"within": "limits per direction" if below else "equal limits", "past": "past a limit by a rounding", "far": "after a way back", "free": "no limit of the acceleration"}[kind]] += 1
-    require(len(seen) == 7, "a kind of stop was not met", seen)
+    require(len(seen) == 7 and changes > count/4, "a kind of stop was not met", seen, changes)
     # The judge sees a stop that is an ulp too long, too short to come to rest, and pushed past the limit.
     start, wide = (Q(-1), Q(0), Q(2), Q(2)), (Q(4), Q(4), Q(10))
     good = least_stop(*start, Q(10))
@@ -973,17 +1042,6 @@ def asked(one):
     return "sided", (pf - p0, v0, a0, vf, af, lo, hi, n, p, j)
 
 
-def nearer(kind, q, duration):
-    """What `asked` gives, with room for rounding in the limits and with the target as much nearer as the errors at the end allow (spec/motion.md, "All
-    tolerances"). A motion that ends there may be that much shorter than every one that ends on the target."""
-    limits = 5 if kind == "sided" else 3
-    ends, most = list(q[:-limits]), [float(x)*(1 + 1e-12) for x in q[-limits:]]
-    if kind == "sided":
-        off = Q(2)**-42*max(map(abs, map(Q, q[5:7])))*Q(duration)
-        ends[0] = max(Q(ends[0]) - off, 0) if ends[0] > 0 else min(Q(ends[0]) + off, 0)
-    return kind, (*ends, *most)
-
-
 def sooner(duration):
     """The latest duration that is shorter by the tolerance on the time."""
     return (Q(duration) - Q(2)**-40)/(1 + Q(2)**-38)
@@ -1100,8 +1158,9 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         require(early is None, "a shorter duration is possible", T, early and float(early))
         if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
-            eased = [nearer(kind, q, T) for kind, q in wants]
-            require(durations.possible_from(eased, max(low, start), Q(T)) is not None or durations.possible_from(eased, Q(T), Q(T)) is not None, "not possible", T)
+            eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
+            # The motions that are compared may end off the target by their errors, so the first that ends on it can be later by the tolerance.
+            require(durations.possible_from(eased, max(low, start), Q(T)*(1 + Q(1, 2**38)) + Q(1, 2**40)) is not None, "not possible", T)
     for i, (one, got) in enumerate(zip(joints, plan)):
         c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
         if not got.duration:

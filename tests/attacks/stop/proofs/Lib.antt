@@ -7,26 +7,23 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
-from RattleGenerated.Prelude use Bool, Err, false, None, Ok, Option, Result, Some, true, ℕ, ◌<◌, ◌≡◌, ◌+◌ as ◌+ₙ◌
+from RattleGenerated.Prelude use Bool, Err, false, None, Ok, Option, Result, Some, true, ℕ, ◌<◌, ◌≡◌
 from Rattle.attack_stop.specs use Before, Found, with
 from Rattle.motion.specs use value
-from Rattle.attack_stop.crate.needs use other-signed_zero-returns-clause-before-goal, other-stalled-returns-clause-before-goal
+from Rattle.attack_stop.crate.needs use other-signed_zero-returns-clause-before-goal, other-planned-returns-goal, other-stalled-returns-clause-before-goal
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs.Braking use Floor, gap, Lengths, most-rate, needed, Pushed, settling, start-rate
-from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low
-from Rattle.motion.specs.Lemmas.OneStop use one-answer
-from Rattle.motion.specs.Lemmas.Words use close, nonneg, tiny, tiny-pos
+from Rattle.motion.specs.Answer use calm, Kept, Planned
+from Rattle.motion.specs.Braking use Lengths, most-rate, needed, Pushed, Served, settling, start-rate
+from Rattle.motion.specs.Lemmas.OneStop use one-answer, one-change, ramps-first
+from Rattle.motion.specs.Sides use a-low
 from Rattle.motion.specs.Stop use Inside, still, Stoppable, Stops
-from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory
+from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory
 from native.Rat use total
 from std.Bool use cond
 from std.Logic use inl, inr
 from reals.Rational.Rat use leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from std.Option use none-ne-some, some-injective
-from std.Path use ap, refl, subst, sym, ◌∙◌
-
-tiny-small : tiny ≤ 1 // (2 ^ 300)
-tiny-small = lin tt (reify atom) unfold follows in tt
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 none : value 0 ≡ 𝟘
 none = zero-// (2 ^ 1074)
@@ -39,6 +36,20 @@ replaced : (s : input-State) (l : input-Limits) (old tr new : sample-Trajectory)
     → value w0 + value w1 + value w2 ≤ value old.w0 + value old.w1 + value old.w2 → Before s l new
 replaced s l old tr new w0 w1 w2 (speed, planned, row, _) h made is less =
     subst (Before s l) (sym made ∙ is) (speed, (old, planned, inr (h, row, less, refl)))
+
+pub other-planned-returns {𝓁} : other-planned-returns-goal {𝓁}
+other-planned-returns k tr said = elim k.match-plan.branch [
+    | inr w ↦ absurd (none-ne-some tr (sym w.value-is ∙ said))
+    | inl w ↦ elim w.after-if-row-eq1.branch [
+      | inr x ↦ absurd (none-ne-some tr (sym (w.value-is ∙ x.value-is) ∙ said))
+      | inl x ↦
+        let old = w.in-Ok.field-0 in
+        subst (Found k.args.state.now k.args.limits.now) (some-injective old tr (sym (w.value-is ∙ x.value-is) ∙ said))
+          (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, subst₂ Planned k.halt.ensures.value w.in-Ok.is k.plan.ensures.planned, x.if-row-eq1.is,
+           lin (x.at_most.ensures.value x.if-at_most.is & x.constant.ensures.value & w.plus-time.ensures.value & w.plus.ensures.value & w.decode.ensures.value & w.decode-in-Ok.ensures.value & w.decode-in-Ok-2.ensures.value)
+             (reify atom) unfold follows in tt)
+    ]
+  ]
 
 pub other-stalled-returns-clause-before {𝓁} : other-stalled-returns-clause-before-goal {𝓁}
 other-stalled-returns-clause-before k tr h said = elim k.match-planned.branch [
@@ -99,35 +110,11 @@ stalled-refused s l tr (_, (_, (low, _, lj), _)) flat fast at-once (inr (_, inl 
         let v0 : 𝟘 ≤ v - nat 1 = lin fast (reify atom) unfold follows in tt in
         lin (j0 ✕ v0 & lj.0) (reify atom) unfold follows in tt
 
-    trace : tiny * j ≤ 1 // (2 ^ 200)
-    trace =
-        let gap : 𝟘 ≤ nat 1000000000 - j = lin (total _ _ lj.1) (reify atom) unfold follows in tt in
-        lin (total _ _ tiny-pos ✕ gap & tiny-small) (reify atom) unfold follows in tt
-
-    first : value 1 ≤ tiny + tiny
-    first = lin (close 0 omega & none & total _ _ tiny-pos) (reify atom) unfold follows in tt
-
     by : (down : Bool) → Pushed down (settling s still l) → Lengths (start-rate down s) j (needed down s still l) (most-rate down l) p w0 w1 w2 → ⊥
     by false slow _ = absurd (lin (slow & pushed & faster) (reify atom) unfold follows in tt)
-    by true _ ((_, peak), ramp, _, _) =
-        let zero : w0 ≡ 0 = sym (ap (λ x. x.w0) is) ∙ at-once in
-        let short : value p ≤ 1 // (2 ^ 190) = elim (subst (Floor (value p - neg b) j) zero ramp).3 [
-          | inl e ↦ absurd (omega only (e))
-          | inr h ↦
-            let j0 : 𝟘 ≤ j = lin lj.0 (reify atom) unfold follows in tt in
-            let gap : 𝟘 ≤ tiny + tiny - value 1 = lin first (reify atom) unfold follows in tt in
-            lin (total _ _ h & flat & gap ✕ j0 & trace) (reify atom) unfold follows in tt
-        ] in
-        elim peak [
-          | inl e ↦ absurd (lin (ap value e & short & low.0) (reify atom) unfold follows in tt)
-          | inr (under, h) ↦
-            let end = limit-finite _ low in
-            let end' = limit-low _ low in
-            let N0 : 𝟘 ≤ value (p +ₙ 1) = nonneg (p +ₙ 1) omega in
-            let N : value (p +ₙ 1) ≤ 1 // (2 ^ 100) = lin (close p omega & short & tiny-small) (reify atom) unfold follows in tt in
-            let gap : 𝟘 ≤ 1 // (2 ^ 100) - value (p +ₙ 1) = lin N (reify atom) unfold follows in tt in
-            absurd (lin (total _ _ h & gap ✕ N0 & gap & faster & multiple b flat) (reify atom) unfold follows in tt)
-        ]
+    by true _ lengths =
+        ramps-first (start-rate true s) j (needed true s still l) (a-low l) p w0 w1 w2 (lin flat (reify atom) unfold follows in tt) (lin lj.0 (reify atom) unfold follows in tt) (total _ _ lj.1) low
+          (lin (faster & none & multiple b flat) (reify atom) unfold follows in tt) lengths (sym (ap (λ x. x.w0) is) ∙ at-once)
 
 -- No phase is -0.0.
 pub signed-zero-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Stoppable s l → tr.w1 ≡ 9223372036854775808 → Stops s l (Ok tr) → ⊥
@@ -140,3 +127,7 @@ signed-zero-refused s l tr ready zero (inr (_, inl (_, (down, p, w0, w1, w2, (_,
 -- And no other answer than that of `stop` is allowed, from any state.
 pub others-refused : (s : input-State) (l : input-Limits) (r other : Result sample-Trajectory input-Error) → to_bits s.a < 2 ^ 64 → Stops s l r → ¬ (r ≡ other) → Stops s l other → ⊥
 others-refused s l r other range said differ allowed = differ (one-answer s l r other range said allowed)
+
+-- The same of a change to another speed by `plan`, for a request that keeps the rules and that the formula serves.
+pub changes-refused : (i : input-Input) (r other : Result sample-Trajectory input-Error) → Kept i → calm i ≡ true → Served i.current i.limits → Planned i r → ¬ (r ≡ other) → Planned i other → ⊥
+changes-refused i r other kept is served said differ allowed = differ (one-change i r other kept is served said allowed)
