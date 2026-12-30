@@ -71,7 +71,7 @@ pub fn second(members: &[Member]) -> Option<usize>
 pub fn inputs(members: &[Member]) -> Vec<Input>
     ensures { result ≡ specs.inputs members.now }
 {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(members.len());
     for member in members {
         out.push(member.input);
     }
@@ -704,6 +704,19 @@ fn behind(front: Pair, members: &[Member], waits: &[Pair]) -> Vec<Pair>
     out
 }
 
+/// The motions of joints of which no two are on the line, or why there are none. Each starts after its time in `waits`.
+#[total]
+pub fn abreast<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
+    where l >= 1, logic l
+    requires { length waits.now ≡ length inputs.now }
+    ensures { specs.Abreast inputs.now waits.now pace result }
+{
+    match together(inputs, waits, pace) {
+        Ok(plan) => Ok(plan),
+        Err(f) => Err(told(f)),
+    }
+}
+
 /// The motions of the group, or why there are none. Each joint starts after its time in `waits`, those on the line at one time.
 #[total]
 pub fn arrange<level l>(members: &[Member], waits: &[Pair], pace: Pace) -> Result<Plan, Fault>
@@ -713,10 +726,7 @@ pub fn arrange<level l>(members: &[Member], waits: &[Pair], pace: Pace) -> Resul
 {
     let first = match second(members) {
         Some(first) => first,
-        None => return match together(&inputs(members), waits, pace) {
-            Ok(plan) => Ok(plan),
-            Err(f) => Err(told(f)),
-        },
+        None => return abreast(&inputs(members), waits, pace),
     };
     let r = reference(members, first)?;
     if let Some(i) = apart(members, waits, r.n) {

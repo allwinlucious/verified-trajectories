@@ -11,7 +11,7 @@ use joint_modes::settle::settle;
 use motion::input::{Control, Input, Limits, State};
 use motion::sample::{self as alone, Trajectory};
 use outside::parts::Lead;
-use outside_joints::joints::plan_joints_at;
+use outside_joints::joints::plan_parts;
 use outside_joints::motion::{Motion, duration, recovery, sample};
 use shared_motion::sample::{self as shared, Shared};
 use switches::{moment, own};
@@ -21,9 +21,10 @@ use crate::settings::default_settings;
 use crate::{FLOAT_SETTINGS, INVALID_INPUT, OK, code as code_of};
 
 ghost { from Rattle.joint_loop.specs.Places use mapped };
+ghost { from Rattle.outside_joints.specs use joined, lead-of as lead_of };
 ghost { from Rattle.motion_ffi.specs.Online use Read };
 ghost { from Rattle.motion_ffi.specs.Axes use no-main as no_own };
-ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, Soon, Unfound, is-no-group as is_no_group, is-no-own as is_no_own, motion-in as motion_in, pack, pace-of as pace_of, settings-meant as settings_meant, unpack, none as no_setting, Reads-all as Reads_all, joint-code as joint_code, asked-joint as asked_joint, place };
+ghost { from Rattle.motion_ffi.specs.Joints use Chosen, unpack-main as unpack_main, flags, no-group as no_group, Answers, Durations, Recoveries, JointsCall, Samples, Soon, Unfound, is-no-group as is_no_group, is-no-own as is_no_own, motion-in as motion_in, pack, pace-of as pace_of, settings-meant as settings_meant, unpack, none as no_setting, Read-so as Read_so, joint-code as joint_code, asked-joint as asked_joint, place };
 
 /// `motion_joint`: `mode` is one of MOTION_TIME to MOTION_ALL_IF_MOVING, and `control` as in `motion_input`.
 #[derive(Copy, Clone, Drop)]
@@ -152,14 +153,33 @@ pub(crate) fn motion_of(it: &Move) -> Option<Motion>
     }
 }
 
+// Written where it stays: a motion that is put together elsewhere and then copied at once holds the processor up.
 #[total]
-fn hand_over(motions: &[Motion], out: &mut [MaybeUninit<Move>])
-    requires { length out.old ≡ length motions.now }
-    ensures { out.new ≡ mapped (λ m. Some (pack m)) motions.now }
+#[inline(always)]
+fn put(main: &Main, leads: &[Lead], i: usize, room: &mut MaybeUninit<Move>)
+    ensures { room.new ≡ Some (pack (record { main = main.now; lead = lead_of leads.now i; })) }
+{
+    let to = room.write(Move { shared: 0, spare: 0, own: NO_OWN, group: NO_GROUP, lead: NO_LEAD });
+    match main {
+        Main::Own(own) => to.own = *own,
+        Main::Shared(group) => {
+            to.shared = 1;
+            to.group = *group;
+        }
+    }
+    if i < leads.len() {
+        to.lead = leads[i];
+    }
+}
+
+#[total]
+fn hand_over(mains: &[Main], leads: &[Lead], out: &mut [MaybeUninit<Move>])
+    requires { length out.old ≡ length mains.now }
+    ensures { out.new ≡ mapped (λ m. Some (pack m)) (joined mains.now leads.now) }
 {
     let mut i = 0;
-    while i < motions.len() {
-        out[i] = MaybeUninit::new(packed(motions[i]));
+    while i < mains.len() {
+        put(&mains[i], leads, i, &mut out[i]);
         i += 1;
     }
 }
@@ -251,21 +271,23 @@ pub(crate) fn joint_of(entry: &Entry) -> Option<Joint>
     Some(Joint { mode, input: Input { control, current: entry.current, target: entry.target, limits: entry.limits } })
 }
 
-// The joints that the entries ask for, or the place of the first entry that asks for none.
+// The joints that the entries ask for, and whether one has the mode that is a choice, or the place of the first entry that asks for none.
 #[total]
-fn read(entries: &[Entry]) -> Result<Vec<Joint>, usize>
-    ensures { Reads_all entries.now result }
+fn read(entries: &[Entry]) -> Result<(Vec<Joint>, bool), usize>
+    ensures { Read_so entries.now result }
 {
     let mut joints = Vec::with_capacity(entries.len());
+    let mut choice = false;
     let mut i = 0;
     while i < entries.len() {
         match joint_of(&entries[i]) {
             Some(joint) => joints.push(joint),
             None => return Err(i),
         }
+        choice = choice || entries[i].mode == ALL_IF_MOVING;
         i += 1;
     }
-    Ok(joints)
+    Ok((joints, choice))
 }
 
 // Which entries have the mode that is a choice.
@@ -285,12 +307,13 @@ fn choices(entries: &[Entry]) -> Vec<bool>
 fn chosen(entries: &[Entry]) -> Result<Vec<Joint>, usize>
     ensures { Chosen entries.now result }
 {
-    let mut joints = match read(entries) {
-        Ok(joints) => joints,
+    let (mut joints, choice) = match read(entries) {
+        Ok(both) => both,
         Err(i) => return Err(i),
     };
-    let all = choices(entries);
-    settle(&mut joints, &all);
+    if choice {
+        settle(&mut joints, &choices(entries));
+    }
     Ok(joints)
 }
 
@@ -307,10 +330,10 @@ fn answer<level l>(entries: &[Entry], settings: Option<&Settings>, out: &mut [Ma
         Ok(joints) => joints,
         Err(i) => return Err((INVALID_INPUT, place_of(Some(i)))),
     };
-    match plan_joints_at(&joints, pace(settings)) {
-        Ok(plan) => {
-            hand_over(&plan.motions, out);
-            Ok(plan.cycles)
+    match plan_parts(&joints, pace(settings)) {
+        Ok(found) => {
+            hand_over(&found.mains, &found.leads, out);
+            Ok(found.cycles)
         }
         Err(Fault { error, joint }) => Err((code(error), place_of(joint))),
     }
