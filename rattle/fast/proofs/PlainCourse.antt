@@ -14,23 +14,22 @@ from Rattle.fast.crate.needs use
     plain_near-gain-fused-2-requires-goal, plain_near-gain-fused-requires-goal, plain_near-gain-plus-requires-goal, plain_near-gain-returns-clause-gain-goal,
     plain_near-hair-by-requires-goal, plain_near-hair-fused-2-requires-goal, plain_near-hair-fused-requires-goal, plain_near-hair-returns-clause-hair-goal
 from Rattle.fast.crate.proofs.PlainBase use Word, bits, both, parts, plain, sizes, u
-from Rattle.fast.crate.proofs.PlainFaults use top_sizes
 from Rattle.fast.crate.proofs.PlainNear use c4, constant, fastest, four, larger_top
 from Rattle.fast.crate.proofs.PlainSide use bounds, grown, times
 from Rattle.fast.crate.proofs.PlainWords use shrunk, sum_size
-from Rattle.fast.specs.Plain use Plain-Extra, Plain-Under, Sane, fast, free-way, held-way
+from Rattle.fast.specs.Plain use Plain-Extra, Plain-Limit, Plain-Under, Sane, fast, held-way
 from Rattle.fast.types use plain_check-Plain
-from Rattle.pairs.specs use IsSum, Normal, Pair, SumNear, Upto, Within, exact, part, power, size
+from Rattle.pairs.specs use IsSum, Pair, Within, exact, part, power, size
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float
 from RattleFloats.Proofs.ErrorFree use Good-neg
-from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
 from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm
 use reals.Solver.Order as O
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 
 pub turned : {x : Float} → IsFinite x → Word x → IsFinite (F.neg x) × (val (F.neg x) ≡ neg (val x))
 turned {x} X w = let (N, is) = Good-neg x (X, w) in (N.0, is)
@@ -65,7 +64,7 @@ two = unfold val computes in refl
 -- ---- The way under the limit and without it
 
 -- g is by how much the time is longer than the ramp's, l what the limit v is above the higher end m.
-record Given (p : plain_check-Plain) (m : ℚ) (g f l : ℚ) : Type 0 where
+record Given (p : plain_check-Plain) (v m : ℚ) (g f l : ℚ) : Type 0 where
   far : part 101 ≤ f
   far_top : f ≤ power 47
   extra : size g ≤ nat 2 * f
@@ -73,75 +72,82 @@ record Given (p : plain_check-Plain) (m : ℚ) (g f l : ℚ) : Type 0 where
   limit0 : 𝟘 ≤ val p.top
   size_m : size m ≤ fast p
   size_f : fast p ≤ val p.top
-  is : l ≡ val p.top - m
+  low : 𝟘 ≤ v
+  high : v ≤ val p.top
+  is : l ≡ v - m
   left0 : 𝟘 ≤ l
   left_top : l ≤ nat 2 * val p.top
 
-given : (p : plain_check-Plain) → Sane p → (m far : Float) (g l : Pair) → Word m → Plain-Under p m → Plain-Extra g far → IsSum p.top (F.neg m) l
-    → fast p ≤ val p.top → Given p (val m) (exact g) (val far) (exact l)
-given p S m far g l M (M', mf) (_, _, low, high, near) (_, is) top =
-    let left : exact l ≡ val p.top - val m = is ∙ ap (λ z. val p.top + z) (turned M' M).1 in
+given : (p : plain_check-Plain) → Sane p → {v : Float} (m far : Float) (g l : Pair) → Word m → Plain-Under p m → Plain-Extra g far → Plain-Limit p v m → IsSum v (F.neg m) l
+    → fast p ≤ val p.top → Given p (val v) (val m) (exact g) (val far) (exact l)
+given p S {v} m far g l M (M', mf) (_, _, low, high, near) (_, over, v0, v1) (_, is) top =
+    let left : exact l ≡ val v - val m = is ∙ ap (λ z. val v + z) (turned M' M).1 in
     record {
-      far = low; far_top = high; extra = near; limit = S.1.0.1; limit0 = lin S.1.0.0 (reify atom) unfold follows in tt; size_m = mf; size_f = top; is = left;
-      left0 = lin (left & mf & top & sizes (val m)) (reify atom) unfold follows in tt; left_top = lin (left & mf & top & sizes (val m)) (reify atom) unfold follows in tt;
+      far = low; far_top = high; extra = near; limit = S.1.0.1; limit0 = lin S.1.0.0 (reify atom) unfold follows in tt; size_m = mf; size_f = top; low = v0; high = v1; is = left;
+      left0 = lin (left & over) (reify atom) unfold follows in tt; left_top = lin (left & v1 & mf & top & sizes (val m)) (reify atom) unfold follows in tt;
     }
 
 pub fast_top : (p : plain_check-Plain) → Sane p → fast p ≤ val p.top
 fast_top p S = larger_top (size (val p.v0)) (size (val p.vf)) (val p.top) S.2 S.3
 
+-- The limit of the request itself.
+pub own_limit : (p : plain_check-Plain) → Sane p → {m : Float} → Plain-Under p m → Plain-Limit p p.top m
+own_limit p S {m} (_, m1) =
+    (S.0.2, lin (sizes (val m) & m1 & fast_top p S) (reify atom) unfold follows in tt, lin S.1.0.0 (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+
 pub plain_near-course-two_sum-left-requires {𝓁} : plain_near-course-two_sum-left-requires-goal {𝓁}
 plain_near-course-two_sum-left-requires k =
-    let (S, (M, m1), _) = k.requires in
+    let (S, (M, m1), _) = k.requires.unnamed-1 in
     let (N, is) = turned M k.ranges.top.0 in
-    ((S.0.2, lin (plain (val k.args.p.now.top) (lin S.1.0.0 (reify atom) unfold follows in tt) & S.1.0.1) (reify atom) unfold follows in tt),
+    ((let (L, _, v0, v1) = k.requires.limit in (L, lin (plain (val k.args.limit) v0 & v1 & S.1.0.1) (reify atom) unfold follows in tt)),
       (N, lin (ap size is & size_neg (val k.args.top) & m1 & fast_top k.args.p.now S & S.1.0.1) (reify atom) unfold follows in tt))
 
 pub plain_near-course-twofold-requires {𝓁} : plain_near-course-twofold-requires-goal {𝓁}
 plain_near-course-twofold-requires k =
-    let (S, M, E) = k.requires in
-    let g = given k.args.p.now S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.two_sum-left.ensures.sum (fast_top k.args.p.now S) in
+    let (S, M, E) = k.requires.unnamed-1 in
+    let g = given k.args.p.now S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.requires.limit k.two_sum-left.ensures.sum (fast_top k.args.p.now S) in
     (k.two_sum-left.ensures.sum.0, lin (plain _ g.left0 & g.left_top & g.limit) (reify atom) unfold follows in tt)
 
 pub plain_near-course-subtract-requires {𝓁} : plain_near-course-subtract-requires-goal {𝓁}
 plain_near-course-subtract-requires k =
-    let (S, M, E) = k.requires in
-    let g = given k.args.p.now S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.two_sum-left.ensures.sum (fast_top k.args.p.now S) in
+    let (S, M, E) = k.requires.unnamed-1 in
+    let g = given k.args.p.now S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.requires.limit k.two_sum-left.ensures.sum (fast_top k.args.p.now S) in
     ((E.0, lin (g.extra & g.far_top) (reify atom) unfold follows in tt),
       (k.twofold.ensures.number.0, lin (ap size k.twofold.ensures.number.1 & sum_size _ _ _ _ (O.≤_refl ℚ_algebra (size (exact k.two_sum-left.result))) (O.≤_refl ℚ_algebra (size (exact k.two_sum-left.result)))
         & plain _ g.left0 & g.left_top & g.limit) (reify atom) unfold follows in tt))
 
 pub plain_near-course-by-requires {𝓁} : plain_near-course-by-requires-goal {𝓁}
 plain_near-course-by-requires k =
-    let (_, _, (_, X, low, high, _)) = k.requires in
+    let (_, _, (_, X, low, high, _)) = k.requires.unnamed-1 in
     (tt, X, lin (times (val tiny) (val k.args.far) (nat 1) (power 47) (lin (plain (val tiny) (lin tiny_is.0 (reify atom) unfold follows in tt) & tiny_is.1) (reify atom) unfold follows in tt) (lin (plain (val k.args.far) (lin low (reify atom) unfold follows in tt) & high) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
 
 pub plain_near-course-times-requires {𝓁} : plain_near-course-times-requires-goal {𝓁}
 plain_near-course-times-requires k =
-    let (S, _, E) = k.requires in
-    ((E.0, lin (E.4 & E.3) (reify atom) unfold follows in tt), (S.0.2, lin (plain (val k.args.p.now.top) (lin S.1.0.0 (reify atom) unfold follows in tt) & S.1.0.1) (reify atom) unfold follows in tt))
+    let (S, _, E) = k.requires.unnamed-1 in
+    ((E.0, lin (E.4 & E.3) (reify atom) unfold follows in tt), (let (L, _, v0, v1) = k.requires.limit in (L, lin (plain (val k.args.limit) v0 & v1 & S.1.0.1) (reify atom) unfold follows in tt)))
 
 pub plain_near-course-multiply-requires {𝓁} : plain_near-course-multiply-requires-goal {𝓁}
 plain_near-course-multiply-requires k =
-    let (S, M, E) = k.requires in
-    let g = given k.args.p.now S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.two_sum-left.ensures.sum (fast_top k.args.p.now S) in
+    let (S, M, E) = k.requires.unnamed-1 in
+    let g = given k.args.p.now S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.requires.limit k.two_sum-left.ensures.sum (fast_top k.args.p.now S) in
     let it : Within 490 k.two_sum-left.result = (k.two_sum-left.ensures.sum.0, lin (plain _ g.left0 & g.left_top & g.limit) (reify atom) unfold follows in tt) in
     (it, it)
 
 -- Under the limit: h is g times the limit, q the square of what is left, s their difference and r four times that.
-held_near : (g f l v h q s r : ℚ) → 𝟘 ≤ f → size g ≤ nat 2 * f → 𝟘 ≤ v → 𝟘 ≤ l → l ≤ nat 2 * v → l ≤ nat 2 * f
+held_near : (g f l v w h q s r : ℚ) → 𝟘 ≤ f → size g ≤ nat 2 * f → 𝟘 ≤ v → v ≤ w → 𝟘 ≤ l → l ≤ nat 2 * w → l ≤ nat 2 * f
     → size (h - g * v) ≤ part 100 * size (g * v) + part 1000 → size (q - l * l) ≤ part 100 * size (l * l) + part 1000
     → size (s - (h + neg q)) ≤ part 100 * (size h + size (neg q)) → size (r - s * nat 4) ≤ part 100 * size (s * nat 4) + part 1000
-    → (size h ≤ nat 3 * (f * v) + part 990) × (size q ≤ nat 5 * (f * v) + part 990) × (size s ≤ nat 9 * (f * v) + part 980)
-      × (size (r - nat 4 * (g * v - l * l)) ≤ part 95 * (f * (nat 8 * v)) + part 990)
-held_near g f l v h q s r f0 g1 v0 l0 lv lf hn qn sn rn =
-    let fv : 𝟘 ≤ f * v = lin (f0 ✕ v0) (reify atom) unfold follows in tt in
-    let gv : size (g * v) ≤ nat 2 * (f * v) = lin (times g v (nat 2 * f) v g1 (lin (plain v v0) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
-    let ll : size (l * l) ≤ nat 4 * (f * v) = lin (plain (l * l) (lin (l0 ✕ l0) (reify atom) unfold follows in tt) & l0 ✕ lf & f0 ✕ lv) (reify atom) unfold follows in tt in
-    let h1 : size h ≤ nat 3 * (f * v) + part 990 = lin (grown _ _ _ hn & gv & fv) (reify atom) unfold follows in tt in
-    let q1 : size q ≤ nat 5 * (f * v) + part 990 = lin (grown _ _ _ qn & ll & fv) (reify atom) unfold follows in tt in
+    → (size h ≤ nat 3 * (f * w) + part 990) × (size q ≤ nat 5 * (f * w) + part 990) × (size s ≤ nat 9 * (f * w) + part 980)
+      × (size (r - nat 4 * (g * v - l * l)) ≤ part 95 * (f * (nat 8 * w)) + part 990)
+held_near g f l v w h q s r f0 g1 v0 vw l0 lv lf hn qn sn rn =
+    let fv : 𝟘 ≤ f * w = lin (f0 ✕ v0 & f0 ✕ vw) (reify atom) unfold follows in tt in
+    let gv : size (g * v) ≤ nat 2 * (f * w) = lin (times g v (nat 2 * f) w g1 (lin (plain v v0 & vw) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+    let ll : size (l * l) ≤ nat 4 * (f * w) = lin (plain (l * l) (lin (l0 ✕ l0) (reify atom) unfold follows in tt) & l0 ✕ lf & f0 ✕ lv) (reify atom) unfold follows in tt in
+    let h1 : size h ≤ nat 3 * (f * w) + part 990 = lin (grown _ _ _ hn & gv & fv) (reify atom) unfold follows in tt in
+    let q1 : size q ≤ nat 5 * (f * w) + part 990 = lin (grown _ _ _ qn & ll & fv) (reify atom) unfold follows in tt in
     let n1 = size_neg q in
     let sum : size (h + neg q) ≤ size h + size q = lin (sum_size h (neg q) _ _ (O.≤_refl ℚ_algebra _) (O.≤_refl ℚ_algebra _) & n1) (reify atom) unfold follows in tt in
-    let s1 : size s ≤ nat 9 * (f * v) + part 980 = lin (grown _ _ _ sn & sum & n1 & h1 & q1 & fv) (reify atom) unfold follows in tt in
+    let s1 : size s ≤ nat 9 * (f * w) + part 980 = lin (grown _ _ _ sn & sum & n1 & h1 & q1 & fv) (reify atom) unfold follows in tt in
     let four_s : size (s * nat 4) ≤ nat 4 * size s = both _ _ (lin (sizes s) (reify atom) unfold follows in tt) (lin (sizes s) (reify atom) unfold follows in tt) in
     let facts = hn & qn & sn & rn & gv & ll & h1 & q1 & n1 & s1 & four_s & fv & sizes (h - g * v) & sizes (q - l * l) & sizes (s - (h + neg q)) & sizes (r - s * nat 4) in
     (h1, q1, s1, both _ _ (lin facts (reify atom) unfold follows in tt) (lin facts (reify atom) unfold follows in tt))
@@ -155,65 +161,65 @@ capped g f l d t f0 g1 l0 dn tn over =
     let facts = dn & ll & tn & low & sizes (d - (g + neg (l + l))) & sizes (t - part 90 * f) & over & f0 & g1 & sizes g in
     lin facts (reify atom) unfold follows in tt
 
-record Capped (p : plain_check-Plain) (m : ℚ) (g f l : ℚ) (h q s r : ℚ) : Type 0 where
+record Capped (p : plain_check-Plain) (v m : ℚ) (g f l : ℚ) (h q s r : ℚ) : Type 0 where
   wide : nat 2 * l + part 92 * f ≤ g
   first : size h ≤ power 100
   second : size q ≤ power 100
   third : size s ≤ power 100
-  near : size (r - held-way g m (val p.top)) ≤ part 95 * (f * (nat 8 * val p.top)) + part 990
+  near : size (r - held-way g m v) ≤ part 95 * (f * (nat 8 * val p.top)) + part 990
 
-under : (p : plain_check-Plain) (m : ℚ) (far t : Float) (g l w d h q s : Pair) → Given p m (exact g) (val far) (exact l) → (over : val t < exact d)
+under : (p : plain_check-Plain) (v m : ℚ) (far t : Float) (g l w d h q s : Pair) → Given p v m (exact g) (val far) (exact l) → (over : val t < exact d)
     → exact w ≡ exact l + exact l → size (exact d - (exact g + neg (exact w))) ≤ part 100 * (size (exact g) + size (neg (exact w)))
     → size (val t - val tiny * val far) ≤ u * size (val tiny * val far) + part 1075
-    → size (exact h - exact g * val p.top) ≤ part 100 * size (exact g * val p.top) + part 1000
+    → size (exact h - exact g * v) ≤ part 100 * size (exact g * v) + part 1000
     → size (exact q - exact l * exact l) ≤ part 100 * size (exact l * exact l) + part 1000
     → size (exact s - (exact h + neg (exact q))) ≤ part 100 * (size (exact h) + size (neg (exact q)))
-    → (r : ℚ) → size (r - exact s * nat 4) ≤ part 100 * size (exact s * nat 4) + part 1000 → Capped p m (exact g) (val far) (exact l) (exact h) (exact q) (exact s) r
-under p m far t g l w d h q s G over w_is dn tn hn qn sn r rn =
+    → (r : ℚ) → size (r - exact s * nat 4) ≤ part 100 * size (exact s * nat 4) + part 1000 → Capped p v m (exact g) (val far) (exact l) (exact h) (exact q) (exact s) r
+under p v m far t g l w d h q s G over w_is dn tn hn qn sn r rn =
     let f0 : 𝟘 ≤ val far = lin G.far (reify atom) unfold follows in tt in
     let dn = subst (λ z. size (exact d - (exact g + neg z)) ≤ part 100 * (size (exact g) + size (neg z))) w_is dn in
     let is : val tiny ≡ part 90 = unfold val computes in refl in
     let tn = subst (λ z. size (val t - z * val far) ≤ u * size (z * val far) + part 1075) is tn in
     let wide = capped _ _ _ _ _ G.far G.extra G.left0 dn tn over in
-    let (a, b, c, e) = held_near _ (val far) _ (val p.top) _ _ _ r f0 G.extra G.limit0 G.left0 G.left_top (lin (wide & G.extra & sizes (exact g) & f0) (reify atom) unfold follows in tt) hn qn sn rn in
+    let (a, b, c, e) = held_near _ (val far) _ v (val p.top) _ _ _ r f0 G.extra G.low G.high G.left0 G.left_top (lin (wide & G.extra & sizes (exact g) & f0) (reify atom) unfold follows in tt) hn qn sn rn in
     let fv : val far * val p.top ≤ power 77 = lin (f0 ✕ G.limit & G.far_top) (reify atom) unfold follows in tt in
     record {
       wide = wide; first = lin (a & fv) (reify atom) unfold follows in tt; second = lin (b & fv) (reify atom) unfold follows in tt; third = lin (c & fv) (reify atom) unfold follows in tt;
-      near = subst (λ z. size (r - nat 4 * (exact g * val p.top - z * z)) ≤ part 95 * (val far * (nat 8 * val p.top)) + part 990) G.is e;
+      near = subst (λ z. size (r - nat 4 * (exact g * v - z * z)) ≤ part 95 * (val far * (nat 8 * val p.top)) + part 990) G.is e;
     }
 
 pub plain_near-course-subtract-then-above-requires {𝓁} : plain_near-course-subtract-then-above-requires-goal {𝓁}
 plain_near-course-subtract-then-above-requires k =
-    let (S, M, E) = k.requires in
+    let (S, M, E) = k.requires.unnamed-1 in
     let p = k.args.p.now in
-    let g = given p S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.two_sum-left.ensures.sum (fast_top p S) in
+    let g = given p S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.requires.limit k.two_sum-left.ensures.sum (fast_top p S) in
     let l = exact k.two_sum-left.result in
-        let first : size (exact k.args.extra * val p.top) ≤ power 80 = lin (times (exact k.args.extra) (val p.top) (power 48) (power 30) (lin (g.extra & g.far_top) (reify atom) unfold follows in tt) (lin (plain _ g.limit0 & g.limit) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
+        let first : size (exact k.args.extra * val k.args.limit) ≤ power 80 = lin (times (exact k.args.extra) (val k.args.limit) (power 48) (power 30) (lin (g.extra & g.far_top) (reify atom) unfold follows in tt) (lin (plain _ g.low & g.high & g.limit) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
     let square : size (l * l) ≤ power 80 = lin (times l l (power 31) (power 31) (lin (plain l g.left0 & g.left_top & g.limit) (reify atom) unfold follows in tt) (lin (plain l g.left0 & g.left_top & g.limit) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt in
     ((k.times.ensures.near.0, lin (grown _ _ _ k.times.ensures.near.1 & first) (reify atom) unfold follows in tt), (k.multiply.ensures.near.0, lin (grown _ _ _ k.multiply.ensures.near.1 & square) (reify atom) unfold follows in tt))
 
 pub plain_near-course-times-then-above-requires {𝓁} : plain_near-course-times-then-above-requires-goal {𝓁}
 plain_near-course-times-then-above-requires k =
-    let (S, M, E) = k.requires in
+    let (S, M, E) = k.requires.unnamed-1 in
     let p = k.args.p.now in
-    let g = given p S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.two_sum-left.ensures.sum (fast_top p S) in
-    let c = under p (val k.args.top) k.args.far k.by.result k.args.extra k.two_sum-left.result k.twofold.result k.subtract.result k.times.result k.multiply.result k.subtract-then-above.result g
+    let g = given p S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.requires.limit k.two_sum-left.ensures.sum (fast_top p S) in
+    let c = under p (val k.args.limit) (val k.args.top) k.args.far k.by.result k.args.extra k.two_sum-left.result k.twofold.result k.subtract.result k.times.result k.multiply.result k.subtract-then-above.result g
         (k.above.ensures.exact.0 k.if-above.is) k.twofold.ensures.number.1 k.subtract.ensures.near.1 k.by.ensures.close.1 k.times.ensures.near.1 k.multiply.ensures.near.1 k.subtract-then-above.ensures.near.1
         (exact k.subtract-then-above.result * nat 4) (lin (exactly_none (exact k.subtract-then-above.result * nat 4) & sizes (exact k.subtract-then-above.result * nat 4)) (reify atom) unfold follows in tt) in
     ((k.subtract-then-above.ensures.near.0, lin c.third (reify atom) unfold follows in tt), (tt, lin (ap size four & plain (nat 4) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
 
 pub plain_near-course-by-then-above-requires {𝓁} : plain_near-course-by-then-above-requires-goal {𝓁}
 plain_near-course-by-then-above-requires k =
-    let S = k.requires.0 in
+    let S = k.requires.unnamed-1.0 in
     (tt, S.0.2, lin (times (val (bits 4620693217682128896)) (val k.args.p.now.top) (nat 8) (power 30) (lin (ap size eight & plain (nat 8) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) (lin (plain (val k.args.p.now.top) (lin S.1.0.0 (reify atom) unfold follows in tt) & S.1.0.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
 
 pub plain_near-course-returns-then-above-clause-course {𝓁} : plain_near-course-returns-then-above-clause-course-goal {𝓁}
 plain_near-course-returns-then-above-clause-course k =
-    let (S, M, E) = k.requires in
+    let (S, M, E) = k.requires.unnamed-1 in
     let p = k.args.p.now in
-    let g = given p S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.two_sum-left.ensures.sum (fast_top p S) in
+    let g = given p S k.args.top k.args.far k.args.extra k.two_sum-left.result k.ranges.top.0 M E k.requires.limit k.two_sum-left.ensures.sum (fast_top p S) in
     let last = subst (λ z. size (exact k.times-then-above.result - exact k.subtract-then-above.result * z) ≤ part 100 * size (exact k.subtract-then-above.result * z) + part 1000) four k.times-then-above.ensures.near.1 in
-    let c = under p (val k.args.top) k.args.far k.by.result k.args.extra k.two_sum-left.result k.twofold.result k.subtract.result k.times.result k.multiply.result k.subtract-then-above.result g
+    let c = under p (val k.args.limit) (val k.args.top) k.args.far k.by.result k.args.extra k.two_sum-left.result k.twofold.result k.subtract.result k.times.result k.multiply.result k.subtract-then-above.result g
         (k.above.ensures.exact.0 k.if-above.is) k.twofold.ensures.number.1 k.subtract.ensures.near.1 k.by.ensures.close.1 k.times.ensures.near.1 k.multiply.ensures.near.1 k.subtract-then-above.ensures.near.1
         (exact k.times-then-above.result) last in
     let scale = constant {c = bits 4620693217682128896} {x = p.top} {r = k.by-then-above.result} (nat 8) eight k.by-then-above.ensures.close in
@@ -223,12 +229,12 @@ plain_near-course-returns-then-above-clause-course k =
 
 pub plain_near-course-double-requires {𝓁} : plain_near-course-double-requires-goal {𝓁}
 plain_near-course-double-requires k =
-    let (S, (M, m1), _) = k.requires in
+    let (S, (M, m1), _) = k.requires.unnamed-1 in
     (M, lin (m1 & fast_top k.args.p.now S & S.1.0.1) (reify atom) unfold follows in tt)
 
 pub plain_near-course-double-2-requires {𝓁} : plain_near-course-double-2-requires-goal {𝓁}
 plain_near-course-double-2-requires k =
-    let (S, (M, m1), _) = k.requires in
+    let (S, (M, m1), _) = k.requires.unnamed-1 in
     let (D, is) = k.double.ensures.number in
     (D, lin (ap size is & sum_size _ _ _ _ m1 m1 & fast_top k.args.p.now S & S.1.0.1) (reify atom) unfold follows in tt)
 
@@ -238,7 +244,7 @@ fourfold m a b one more = lin (one & more) (reify atom) unfold follows in tt
 
 pub plain_near-course-more-requires {𝓁} : plain_near-course-more-requires-goal {𝓁}
 plain_near-course-more-requires k =
-    let (S, (M, m1), E) = k.requires in
+    let (S, (M, m1), E) = k.requires.unnamed-1 in
     let (D, is) = k.double-2.ensures.number in
     let b = fourfold _ _ _ k.double.ensures.number.1 is in
     ((E.0, lin (E.4 & E.3) (reify atom) unfold follows in tt), (D, lin (ap size b & times (nat 4) (val k.args.top) (nat 4) (power 30) (lin (plain (nat 4) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) (lin (m1 & fast_top k.args.p.now S & S.1.0.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt))
@@ -261,7 +267,7 @@ free_near g f m n e r f0 n0 g1 m1 en rn =
 
 pub plain_near-course-multiply-2-requires {𝓁} : plain_near-course-multiply-2-requires-goal {𝓁}
 plain_near-course-multiply-2-requires k =
-    let (S, (M, m1), E) = k.requires in
+    let (S, (M, m1), E) = k.requires.unnamed-1 in
     let p = k.args.p.now in
     let b = fourfold _ _ _ k.double.ensures.number.1 k.double-2.ensures.number.1 in
     let near = subst (λ z. size (exact k.more.result - (exact k.args.extra + z)) ≤ part 100 * (size (exact k.args.extra) + size z)) b k.more.ensures.near.1 in
@@ -272,7 +278,7 @@ plain_near-course-multiply-2-requires k =
 
 pub plain_near-course-by-2-requires {𝓁} : plain_near-course-by-2-requires-goal {𝓁}
 plain_near-course-by-2-requires k =
-    let S = k.requires.0 in
+    let S = k.requires.unnamed-1.0 in
     let m = fastest k.args.p.now S _ _ _ k.size.ensures.number k.size-2.ensures.number k.larger.ensures.one k.larger.ensures.most in
     (tt, m.has.0, lin (times (val c4) (val k.larger.result) (nat 4) (power 30) (lin (ap size four & plain (nat 4) (lin tt (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt) (lin (plain (val k.larger.result) m.nonneg & m.is & m.top & m.limit.1) (reify atom) unfold follows in tt)) (reify atom) unfold follows in tt)
 
@@ -287,7 +293,7 @@ wide_scale f n x r f0 n0 f1 n1 xn rn some =
 
 pub plain_near-course-plus-requires {𝓁} : plain_near-course-plus-requires-goal {𝓁}
 plain_near-course-plus-requires k =
-    let (S, _, E) = k.requires in
+    let (S, _, E) = k.requires.unnamed-1 in
     let m = fastest k.args.p.now S _ _ _ k.size.ensures.number k.size-2.ensures.number k.larger.ensures.one k.larger.ensures.most in
     let near = constant {c = c4} {x = k.larger.result} {r = k.by-2.result} (nat 4) four k.by-2.ensures.close in
     let (top, _, _) = wide_scale (val k.args.far) (val k.larger.result) (val k.by-2.result) (val k.args.far + val k.by-2.result) (lin E.2 (reify atom) unfold follows in tt) m.nonneg E.3 (lin (m.is & m.top & m.limit.1) (reify atom) unfold follows in tt) near
@@ -296,7 +302,7 @@ plain_near-course-plus-requires k =
 
 pub plain_near-course-returns-clause-course {𝓁} : plain_near-course-returns-clause-course-goal {𝓁}
 plain_near-course-returns-clause-course k =
-    let (S, (M, m1), E) = k.requires in
+    let (S, (M, m1), E) = k.requires.unnamed-1 in
     let p = k.args.p.now in
     let m = fastest p S _ _ _ k.size.ensures.number k.size-2.ensures.number k.larger.ensures.one k.larger.ensures.most in
     let near = constant {c = c4} {x = k.larger.result} {r = k.by-2.result} (nat 4) four k.by-2.ensures.close in

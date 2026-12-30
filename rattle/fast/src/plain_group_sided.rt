@@ -1,0 +1,98 @@
+#![dialect(Rust)]
+
+//! A joint of a group without a jerk limit whose limits of the speed differ by direction, as in velocity control under a jerk limit. Its motions are
+//! those of `plain_group_near` under the larger limit, as far as they keep both.
+
+use pairs::once::larger;
+use pairs::pair::exactly;
+
+use crate::one_check::{Limits, State};
+use crate::plain_answer::guess;
+use crate::plain_check::{self, Plain};
+use crate::plain_group_near::{landing, opening, quickest, shut_within, straight};
+use crate::plain_joint::Turn;
+use crate::plain_sided;
+use crate::search::{Checks, Reason};
+use crate::why;
+
+/// The request under the larger limit, and the limits that count, each a size.
+#[derive(Copy, Clone, Drop)]
+pub struct Near {
+    pub p: Plain,
+    pub up: f64,
+    pub down: f64,
+}
+
+/// The acceleration has one limit for both directions.
+#[total]
+pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Near, u32>
+    ensures asked { (x : _) → result ≡ Ok x → specs.Leaning-Accepted start.now target.now limits.now x }
+    ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
+{
+    let q = plain_sided::accept(start, target, limits)?;
+    if q.rise != q.fall {
+        return Err(why::INPUT);
+    }
+    let p = plain_check::accept(start, target, &Limits { v_max: larger(q.up, q.down), v_min: 0.0, a_min: 0.0, ..*limits })?;
+    Ok(Near { p, up: q.up, down: q.down })
+}
+
+impl<level l> Checks<l> for Near where l >= 1 {
+    type Answer = Turn;
+    type Best = ();
+    ghost holds = { specs.Asks-leaning };
+    ghost says = { λ m. specs.turned m };
+    ghost knows = { λ q _. specs.Knows-smooth q };
+
+    #[inline(always)]
+    #[total]
+    fn about(&self) -> f64 {
+        guess(&self.p)
+    }
+
+    #[total]
+    fn alone(&self) -> Option<(f64, (), bool)> {
+        None
+    }
+
+    #[total]
+    fn joins(&self, _: &(), _: f64) -> Option<Turn> {
+        None
+    }
+
+    #[total]
+    fn comes(&self, time: f64) -> Option<Turn> {
+        Checks::moves(self, time)
+    }
+
+    #[total]
+    fn bars(&self, _: &(), _: f64) -> bool {
+        false
+    }
+
+    #[total]
+    fn least(&self) -> f64 {
+        quickest(&self.p, self.up, self.down)
+    }
+
+    #[total]
+    fn gap(&self, time: f64) -> Option<(Reason, f64)> {
+        let to = opening(&self.p, self.up, self.down, time)?;
+        Some((Reason { sign: 0.0, speed: false }, to))
+    }
+
+    #[total]
+    fn easy(&self, time: f64) -> bool {
+        straight(&self.p, self.up, self.down, time)
+    }
+
+    #[total]
+    fn shut(&self, _: &Reason, from: f64, to: f64) -> bool {
+        shut_within(&self.p, self.up, self.down, exactly(from), exactly(to))
+    }
+
+    #[total]
+    fn moves(&self, time: f64) -> Option<Turn> {
+        landing(&self.p, self.up, self.down, time)
+    }
+}

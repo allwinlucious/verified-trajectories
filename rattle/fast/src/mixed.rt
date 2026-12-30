@@ -10,6 +10,7 @@ use crate::group_check::{Move, NO_MOVE};
 use crate::plain::{self, Joint, MOST};
 use crate::plain_check;
 use crate::plain_group_near;
+use crate::plain_group_sided;
 use crate::plain_joint::Turn;
 use crate::plain_sided::equal;
 use crate::raise::{raised, saves};
@@ -44,6 +45,8 @@ pub enum Near {
     Without(plain_group_near::Near),
     /// With a jerk limit, and with limits that differ by direction.
     Sided(sided_group::Near),
+    /// The same without a jerk limit, for the speed alone.
+    Turning(plain_group_sided::Near),
 }
 
 /// What is known of the fastest motion of a joint of either kind.
@@ -68,6 +71,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
             Near::With(x) => x.about(),
             Near::Without(x) => x.about(),
             Near::Sided(x) => x.about(),
+            Near::Turning(x) => x.about(),
         }
     }
 
@@ -83,7 +87,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
                 let (time, _, near) = x.alone()?;
                 Some((time, Best::Any, near))
             }
-            Near::Sided(_) => None,
+            Near::Sided(_) | Near::Turning(_) => None,
         }
     }
 
@@ -104,6 +108,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
             Near::With(x) => x.comes(time).map(|q| Either::Jerk(q)),
             Near::Without(x) => x.comes(time).map(|q| Either::Plain(q)),
             Near::Sided(x) => x.comes(time).map(|q| Either::Jerk(q)),
+            Near::Turning(x) => x.comes(time).map(|q| Either::Plain(q)),
         }
     }
 
@@ -123,6 +128,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
             Near::With(x) => x.least(),
             Near::Without(x) => x.least(),
             Near::Sided(x) => x.least(),
+            Near::Turning(x) => x.least(),
         }
     }
 
@@ -132,6 +138,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
             Near::With(x) => x.gap(time),
             Near::Without(x) => x.gap(time),
             Near::Sided(x) => x.gap(time),
+            Near::Turning(x) => x.gap(time),
         }
     }
 
@@ -141,6 +148,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
             Near::With(x) => x.easy(time),
             Near::Without(x) => x.easy(time),
             Near::Sided(x) => x.easy(time),
+            Near::Turning(x) => x.easy(time),
         }
     }
 
@@ -150,6 +158,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
             Near::With(x) => Checks::shut(x, reason, from, to),
             Near::Without(x) => Checks::shut(x, reason, from, to),
             Near::Sided(x) => Checks::shut(x, reason, from, to),
+            Near::Turning(x) => Checks::shut(x, reason, from, to),
         }
     }
 
@@ -159,6 +168,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
             Near::With(x) => x.moves(time).map(|q| Either::Jerk(q)),
             Near::Without(x) => x.moves(time).map(|q| Either::Plain(q)),
             Near::Sided(x) => x.moves(time).map(|q| Either::Jerk(q)),
+            Near::Turning(x) => x.moves(time).map(|q| Either::Plain(q)),
         }
     }
 }
@@ -233,7 +243,11 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
             if (q.mode != 0) | (q.control != 0) {
                 return Err(why::INPUT);
             }
-            Near::Sided(sided_group::Near::new(&sided::accept(&q.current, &q.target, &q.limits)?))
+            if q.limits.j_max < f64::INFINITY {
+                Near::Sided(sided_group::Near::new(&sided::accept(&q.current, &q.target, &q.limits)?))
+            } else {
+                Near::Turning(plain_group_sided::accept(&q.current, &q.target, &q.limits)?)
+            }
         } else if q.limits.j_max < f64::INFINITY {
             Near::With(gaps::Near::new(&asked(&q)?))
         } else {

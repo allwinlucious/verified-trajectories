@@ -13,7 +13,8 @@ from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-
 from Rattle.group_motion.specs.Steady use On-time
 from Rattle.group_motion.types use group-Fault, group-Pace, quick-Asking, quick-Found
 from Rattle.motion.specs use infinity, value
-from Rattle.motion.specs.Seen use Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.motion.specs.Seen use Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Sided-raised, Speed-raised
+from Rattle.motion.specs.Sides use sided
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, LimitRange, Position, Velocity, TrajectoryDuration
 from Rattle.pairs.specs use Pair
@@ -29,7 +30,7 @@ seen i =
       control = Position;
       current = record { p = i.current.v; v = i.current.a; a = from_bits 0; };
       target = record { p = i.target.v; v = i.target.a; a = from_bits 0; };
-      limits = record { v_max = i.limits.a_max; a_max = i.limits.j_max; j_max = from_bits infinity; v_min = from_bits 0; a_min = from_bits 0; };
+      limits = record { v_max = i.limits.a_max; a_max = i.limits.j_max; j_max = from_bits infinity; v_min = cond (sided i) i.limits.a_min (from_bits 0); a_min = from_bits 0; };
     })
 
 -- The planned joints of a group from place k on.
@@ -41,8 +42,9 @@ askings k (i ∷ is) (w ∷ ws) = cond (planned i) (record { input = seen i; pla
 -- ---- What the planner is asked
 
 -- The limits m are l, or those that the start needs.
-abbrev pub Held : one_check-State → one_check-Limits → one_check-Limits → Type 0
-Held s l m =
+abbrev pub Held : (differ : Bool) → one_check-State → one_check-Limits → one_check-Limits → Type 0
+Held true s l m = (m ≡ l) ⊎ Sided-raised s l m
+Held false s l m =
     (m ≡ l)
     ⊎ (Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
        × (m.j_max ≡ l.j_max) × (m.v_min ≡ l.v_min) × (m.a_min ≡ l.a_min))
@@ -50,7 +52,7 @@ Held s l m =
 abbrev pub Sees-by : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees-by full i r t x =
     (x.mode ≡ 0) × (x.control ≡ 0)
-    × ((l : one_check-Limits) × Held x.current l x.limits
+    × ((l : one_check-Limits) × Held (sided i) x.current l x.limits
        × cond (plainly i)
            (Sees-plain i r (1 // 1) x.current x.target × Limits-plain full i r x.current x.target t l)
            (Sees-jerk i r x.current x.target × Limits-jerk full i r x.current x.target t l))
