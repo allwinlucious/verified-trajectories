@@ -23,27 +23,29 @@ from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.group_motion.crate.needs use
     group-even-rounded-requires-clause-positive-goal, group-floor-quotient-requires-clause-low-goal, group-passed-after-requires-goal, group-proper-returns-goal,
     group-proper-returns-clause-back-goal, group-whole-returns-goal, group-chosen-returns-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
-    line-way-returns-goal, 
-from Rattle.group_motion.specs use is-placed, placed, Coasts, inert, level, ramps, Sound, Taken
+    line-way-returns-goal, quick-waiting-two_sum-requires-goal, quick-waiting-plus-requires-goal
+from Rattle.group_motion.specs use alike as same-word, is-placed, placed, Coasts, inert, level, ramps, Sound, Taken
 from Rattle.group_motion.specs.Pace use Counts, Allows, last, lasting, Proper, Up
 from Rattle.fast.specs.Paced use ended, First-from
-from Rattle.motion.specs use frozen, frozen-at, Finite, infinity, served, special, usual, value, zero?
+from Rattle.motion.specs use Limit, frozen, frozen-at, Finite, infinity, served, special, usual, value, zero?
+from Rattle.motion.specs.Lemmas.Raise use limit-range
+from Rattle.motion.specs.Lemmas.Facts use differ, which
 from Rattle.motion.specs.Lemmas.Kinds use none-of, one-of, usual-limit, word-is
 from Rattle.motion.specs.Reason use HoldsEven, Placed
-from Rattle.motion.specs.Sides use HoldsSided, sided
+from Rattle.motion.specs.Sides use HoldsSided, sided, v-low
 from Rattle.group_motion.types use Cycles
-from Rattle.motion.types use input-Control, input-Input, reason-Rule, AccelerationLimit, Position, SpeedLimit, Velocity
+from Rattle.motion.types use input-Control, input-Input, reason-Rule, AccelerationLimit, JerkLimit, Position, SpeedLimit, Velocity
 from Rattle.motion.specs.Replan use Pace as Cycle
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is, finite-word
 from Rattle.motion.specs.Lemmas.Words use mag-neg, mag-nonneg, mag-pos, value-of_bits, value-to_bits, strict
 from Rattle.pairs.specs use part, power
-from RattleGenerated.Prelude use cond, eqb, leb, ◌%◌, ◌/◌, ◌+◌, ◌-◌ as ◌∸◌, ◌⊎◌, not, ℕ, ◌&&◌, ◌≢◌, Bool, false, true, inl, inr, ◌≡◌, ◌≤◌ as ◌≤ₙ◌
+from RattleGenerated.Prelude use cond, eqb, leb, ◌%◌, ◌/◌, ◌+◌, ◌-◌ as ◌∸◌, ◌⊎◌, not, ℕ, ◌&&◌, ◌||◌, ◌≢◌, Bool, false, true, inl, inr, ◌≡◌, ◌≤◌ as ◌≤ₙ◌
 from reals.Rational.Rat use ℚ, abs as size, computes, nat, neg, 𝟘, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
 from reals.Rational.RatLaws use ℚ_algebra
 use reals.Solver.Order as O
 from std.Bool use false≢true
 from std.Option use none-ne-some, some-injective
-from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, transport, ◌∙◌
 
 zero-is : 0 // (2 ^ 0) ≡ 𝟘
 zero-is = refl
@@ -188,10 +190,49 @@ some-limit l is finite some = elim (one-of (special l) (usual l) is) [
       (lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
   ]
 
+-- What `Taken` says of a joint that has to go somewhere.
+pub goes : (i : input-Input) → (not (sided i) && inert i) ≡ false → Taken i ≡ (Sound i × (ramps i ≡ true → level i ≢ infinity))
+goes i e = ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) e
+
+pub ruled-of : (i : input-Input) → Taken i → inert i ≡ false → Sound i × (ramps i ≡ true → level i ≢ infinity)
+ruled-of i taken moves = transport (goes i (ap (λ b. not (sided i) && b) moves ∙ and-false (not (sided i)))) taken
+
+-- A joint whose limits differ has all of them, none is 0, and it goes at more than one rate.
+pub sided-of : (i : input-Input) → Taken i → sided i ≡ true → (inert i ≡ false) × (ramps i ≡ false) × ((s : reason-Rule) → HoldsSided i.control i s)
+sided-of i taken apart = (still, ap (λ b. cond b (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) j.0, rules)
+  where
+    rules : (s : reason-Rule) → HoldsSided i.control i s
+    rules s = subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) apart ((transport (goes i (ap (λ b. not b && inert i) apart)) taken).0 s)
+    usual-one : (l : ℕ) → Limit l → (eqb l infinity ≡ false) × (zero? l ≡ false)
+    usual-one l h = let r = limit-range l h in (differ _ _ (λ e. omega only (e, r)), differ _ _ (λ e. omega only (e, r)))
+    a : (eqb (to_bits i.limits.a_max) infinity ≡ false) × (zero? (to_bits i.limits.a_max) ≡ false)
+    a = usual-one _ (rules AccelerationLimit).0
+    j : (eqb (to_bits i.limits.j_max) infinity ≡ false) × (zero? (to_bits i.limits.j_max) ≡ false)
+    j = usual-one _ (rules JerkLimit)
+    thaws : (c : input-Control) (v x y : ℕ) → Placed c (zero? v ≡ false) → zero? x ≡ false → zero? y ≡ false → frozen-at c v x y ≡ false
+    thaws Position v x y V X Y = ap₂ ◌||◌ V (ap₂ ◌||◌ X Y)
+    thaws Velocity v x y V X Y = ap₂ ◌||◌ X Y
+    speed : (c : input-Control) → Placed c (Limit (to_bits i.limits.v_max) × Limit (v-low i.limits)) → Placed c (zero? (to_bits i.limits.v_max) ≡ false)
+    speed Position h = (usual-one _ h.0).1
+    speed Velocity h = tt
+    still : inert i ≡ false
+    still = ap₂ ◌||◌ (thaws i.control _ _ _ (speed i.control (rules SpeedLimit)) a.1 j.1)
+      (ap (λ b. not (placed i) && (b && (eqb (to_bits i.limits.j_max) infinity && same-word (to_bits i.current.v) (to_bits i.target.v)))) a.0 ∙ and-false (not (placed i)))
+
+pub coasts-of : (i : input-Input) → Taken i → inert i ≡ true → Coasts i
+coasts-of i taken on = elim (which (sided i)) [
+    | inl differ ↦ absurd (false≢true (sym (sided-of i taken differ).0 ∙ on))
+    | inr even ↦ transport (ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not b && inert i) even ∙ on)) taken
+  ]
+
+-- One at one rate has the same limits in both directions.
+pub even-ramp : (i : input-Input) → Taken i → ramps i ≡ true → sided i ≡ false
+even-ramp i taken ramp = elim (which (sided i)) [ | inl differ ↦ absurd (false≢true (sym (sided-of i taken differ).1 ∙ ramp)) | inr even ↦ even ]
+
 pub level-some : (i : input-Input) → Taken i → inert i ≡ false → ramps i ≡ true → (𝟘 < value (level i)) × (value (level i) ≤ 1000000000 // 1)
-level-some i (fits, even) moves ramp =
-    let it : Sound i × (ramps i ≡ true → level i ≢ infinity) =
-      subst (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not (sided i) && b) moves ∙ and-false (not (sided i))) fits in
+level-some i taken moves ramp =
+    let even = even-ramp i taken ramp in
+    let it = ruled-of i taken moves in
     let rules : (s : reason-Rule) → HoldsEven i s = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even (it.0 s) in
     pick i.control refl (rules SpeedLimit) (rules AccelerationLimit) (it.1 ramp) (none-of _ _ moves).0
   where

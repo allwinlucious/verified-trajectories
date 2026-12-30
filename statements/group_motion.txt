@@ -40,9 +40,9 @@ const INFINITY: u64 =
 #[total] pub fn proper(pace: Pace) -> bool
   ensures { result ≡ true → specs.Proper pace }
   ensures back { result ≡ false → ¬ (specs.Proper pace) }
-#[total] pub fn unfit(input: &Input) -> Option<Error>
-  ensures { result ≡ None → specs.Taken input.now }
-  ensures back { (e : _) → result ≡ Some e → specs.Unfit-for input.now e }
+#[total] pub fn unfit(input: &Input) -> bool
+  ensures { result ≡ false → specs.Taken input.now }
+  ensures back { result ≡ true → ¬ (specs.Taken input.now) }
 #[total] pub fn refused(inputs: &[Input]) -> Option<Fault>
   ensures { result ≡ None → specs.All-taken inputs.now }
   ensures back { (f : _) → result ≡ Some f → specs.Refused-one inputs.now f }
@@ -262,11 +262,18 @@ from Rattle.group_motion.specs.Pace use Allows, Counts, counted, cycle-of, last,
 from Rattle.group_motion.specs.Seen use asking, Solved, Unsolved, Evens, Limits-as, planned, plainly, Said-as,
   Soonest, lag, Spoken, Used, Wait-in
 from Rattle.group_motion.specs.Steady use On-time
+<<<<<<< HEAD
 from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, quick-Asking, quick-Found,
   quick-Kind, quick-When, Jerk as OnlyJerk, Plain as OnlyPlain
 from Rattle.motion.specs use infinity, mag, value
 from Rattle.motion.specs.Seen use Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends,
   Shrunk-jerk, Shrunk-plain, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+=======
+from Rattle.group_motion.types use group-Fault, group-Pace, quick-Asking, quick-Found
+from Rattle.motion.specs use infinity, value
+from Rattle.motion.specs.Seen use Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Sided-raised, Speed-raised
+from Rattle.motion.specs.Sides use sided
+>>>>>>> origin/claude/fast-planner-end-errors-r7a0n8
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity,
   TrajectoryDuration
@@ -289,7 +296,7 @@ seen i =
   i.limits.a_max; a_max =
   i.limits.j_max; j_max =
   from_bits infinity; v_min =
-  from_bits 0; a_min =
+  cond (sided i) i.limits.a_min (from_bits 0); a_min =
   from_bits 0; }; })
 abbrev pub askings : ℕ → List input-Input → List Pair → List quick-Asking
 askings k [] ws =
@@ -301,8 +308,11 @@ askings k (i ∷ is) (w ∷ ws) =
   seen i; place =
   k; wait =
   w; } ∷ askings (suc k) is ws) (askings (suc k) is ws)
-abbrev pub Held : one_check-State → one_check-Limits → one_check-Limits → Type 0
-Held s l m =
+abbrev pub Held : (differ : Bool) → one_check-State → one_check-Limits → one_check-Limits → Type 0
+Held true s l m =
+  (m ≡ l)
+  ⊎ Sided-raised s l m
+Held false s l m =
   (m ≡ l)
   ⊎ (Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max)
   × Rate-raised (val l.a_max) (val s.a) (val m.a_max)
@@ -314,9 +324,16 @@ Sees-by full i r t x =
   (x.mode ≡ 0)
   × (x.control ≡ 0)
   × ((l : one_check-Limits)
+<<<<<<< HEAD
   × Held x.current l x.limits
   × cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target) (Sees-jerk i r x.current x.target)
   × Limits-as full i r x.current x.target t l)
+=======
+  × Held (sided i) x.current l x.limits
+  × cond (plainly i) (Sees-plain i r (1 // 1) x.current x.target
+  × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target
+  × Limits-jerk full i r x.current x.target t l))
+>>>>>>> origin/claude/fast-planner-end-errors-r7a0n8
 abbrev pub Asks-by : (whole : ℕ → Bool) → List quick-Asking → (r t : ℚ) → List plain-Joint → List Pair → Type 0
 Asks-by whole js r t xs ws =
   (length xs ≡ length js)
@@ -734,46 +751,28 @@ from reals.Rational.Rat use ℚ, 𝟘 as Q0
 abbrev pub Sound : input-Input → Type 0
 Sound i =
   (s : reason-Rule) → Holds i s
-abbrev pub Fits : input-Input → Type 0
-Fits i =
-  cond (not (sided i) && inert i) (Coasts i) (Sound i
-  × (ramps i ≡ true → level i ≢ infinity))
 abbrev pub Taken : input-Input → Type 0
 Taken i =
-  Fits i
-  × (sided i ≡ false)
+  cond (not (sided i) && inert i) (Coasts i) (Sound i
+  × (ramps i ≡ true → level i ≢ infinity))
 abbrev pub All-taken : List input-Input → Type 0
 All-taken is =
   (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → Taken i
-abbrev pub First-refused : (input-Input → Type 0) → List input-Input → ℕ → Type 0
-First-refused P is n =
+abbrev pub First-refused : List input-Input → ℕ → Type 0
+First-refused is n =
   ((i : input-Input)
   × (get_elem? is n ≡ Some i)
-  × (¬ (Taken i))
-  × P i)
+  × (¬ (Taken i)))
   × ((k : ℕ) (i : input-Input) → k < n → get_elem? is k ≡ Some i → Taken i)
 abbrev pub All-coast : List input-Input → Type 0
 All-coast is =
   (n : ℕ) (i : input-Input) → get_elem? is n ≡ Some i → inert i ≡ true → Coasts i
-abbrev pub Unfit : input-Input → Type 0
-Unfit i =
-  ¬ (Fits i)
-abbrev pub Uneven : input-Input → Type 0
-Uneven i =
-  Fits i
-  × (sided i ≡ true)
-abbrev pub Unfit-for : input-Input → input-Error → Type 0
-Unfit-for i InvalidInput =
-  Unfit i
-Unfit-for i LimitRange =
-  Uneven i
-Unfit-for i _ =
-  ⊥
 abbrev pub Refused-one : List input-Input → group-Fault → Type 0
 Refused-one is f =
   (n : ℕ)
   × (f.joint ≡ Some n)
-  × First-refused (λ i. Unfit-for i f.error) is n
+  × (f.error ≡ InvalidInput)
+  × First-refused is n
 abbrev pub Together-as : (raised : Bool) → List input-Input → List Pair → group-Pace → group-Plan → Type 1
 Together-as raised is ws pace plan =
   (All-taken is
@@ -810,7 +809,7 @@ Endless-at is n =
   × (to_bits i.limits.v_max ≡ infinity)))
 abbrev pub Refused : List input-Input → List Pair → group-Pace → input-Error → Option ℕ → Type 0
 Refused is ws pace InvalidInput (Some n) =
-  First-refused Unfit is n
+  First-refused is n
 Refused is ws pace InvalidInput None =
   All-taken is
   × ((¬ (Proper pace))
@@ -822,11 +821,10 @@ Refused is ws pace TrajectoryDuration None =
 Refused is ws pace TrajectoryDuration (Some n) =
   ⊥
 Refused is ws pace LimitRange (Some n) =
-  First-refused Uneven is n
-  ⊎ (All-taken is
+  All-taken is
   × Proper pace
   × (Delayed-at is ws n
-  ⊎ Endless-at is n))
+  ⊎ Endless-at is n)
 Refused is ws pace LimitRange None =
   ⊥
 Refused is ws pace _ n =
@@ -957,7 +955,7 @@ Straight raised ms ws pace plan =
   × (plan.motions ≡ woven c r.input g ms gs))
 abbrev pub Unarranged : List line-Member → List Pair → group-Pace → line-Error → Option ℕ → Type 0
 Unarranged ms ws pace Invalid (Some n) =
-  First-refused Unfit (inputs ms) n
+  First-refused (inputs ms) n
 Unarranged ms ws pace Invalid None =
   ((lines ms ≤ 1)
   × Refused (inputs ms) ws pace InvalidInput None)
@@ -969,9 +967,8 @@ Unarranged ms ws pace Longer None =
   × Refused (inputs ms) ws pace TrajectoryDuration None)
   ⊎ Jammed ms ws pace TrajectoryDuration
 Unarranged ms ws pace Outranged (Some n) =
-  ((lines ms ≤ 1)
-  × Refused (inputs ms) ws pace LimitRange (Some n))
-  ⊎ First-refused Uneven (inputs ms) n
+  (lines ms ≤ 1)
+  × Refused (inputs ms) ws pace LimitRange (Some n)
 Unarranged ms ws pace Outranged None =
   (c k : ℕ)
   × (r : line-Member)
@@ -984,8 +981,7 @@ Unarranged ms ws pace Outranged None =
   ⊎ ((i : input-Input)
   × (get_elem? is 0 ≡ Some i)
   × (¬ (Taken i))
-  × ((sided i ≡ true)
-  ⊎ Doubtful i)))
+  × Doubtful i))
 Unarranged ms ws pace Line (Some n) =
   Strays ms ws n
 Unarranged ms ws pace Line None =
@@ -1415,12 +1411,17 @@ Left w t d =
 
 == rattle/group_motion/specs/Seen.antt
 from Prim.Native.Nat use ◌^◌
+<<<<<<< HEAD
 from RattleFloats.Ieee use Float, inf
 from RattleFloats.Value use IsFinite, val
+=======
+from RattleFloats.Ieee use Float, inf, lt as less, neg
+from RattleFloats.Value use val
+>>>>>>> origin/claude/fast-planner-end-errors-r7a0n8
 from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌
   , ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌||◌
 from RattleGenerated.Prelude use Lift
-from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use later, table
 from Rattle.fast.specs.Group use Is-time, kind, Read, Saves, Under-way
 from Rattle.fast.specs.LeastTime.Contract use real
@@ -1433,9 +1434,16 @@ from Rattle.group_motion.specs.Pace use Allows, cycle-of, last, least-of, Left, 
 from Rattle.group_motion.specs.Steady use Bound, Coasted, inert
 from Rattle.group_motion.types use group-Pace, quick-Kind, Any
 from Rattle.motion.specs use Toward, infinity, mag, value
+<<<<<<< HEAD
 from Rattle.motion.specs.Seen use Given-jerk, Given-plain, Holding, Peak-word, Said-whole, Sees-jerk,
   Sees-plain, facing, rate as rate-of, top as top-of
 from Rattle.motion.types use input-Input
+=======
+from Rattle.motion.specs.Seen use Holding, Limited, Rate-close, Rate-free, Said, Said-peak, Sees-jerk,
+  Sees-plain, Sided-raised, Speed-close, Speed-free, Stands, facing, rate as rate-of, top as top-of
+from Rattle.motion.specs.Sides use a-low, sided, v-low
+from Rattle.motion.types use input-Control, input-Input, input-Limits, Position, Velocity
+>>>>>>> origin/claude/fast-planner-end-errors-r7a0n8
 from Rattle.pairs.specs use Pair, exact
 from Rattle.shared_motion.specs use Ends, Formed, Itself, Levelled, ONE
 from Rattle.shared_motion.types use sample-Shared
@@ -1466,19 +1474,108 @@ Room Any n =
   ⊤
 Room _ n =
   n ≤ 16
+<<<<<<< HEAD
 abbrev pub Limits-as : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
   one_check-Limits → Type 0
 Limits-as full i r s e t l =
   cond (plainly i) (Given-plain full (top-of i.control i.limits) (val (rate-of i.control i.limits)) r s e t l)
   (Given-jerk full i.limits r s e t l)
+=======
+abbrev pub If : Bool → (ℚ → Type 0) → ℚ → Type 0
+If full P y =
+  full ≡ true → P y
+abbrev pub Limits-jerk-even : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Limits-jerk-even full i r s e t l =
+  let given =
+  i.limits in
+  let j =
+  val given.j_max in
+  let free =
+  Rate-free (val s.a) (val e.a) j t given.v_max (r ⊠ r) in
+  let close =
+  Rate-close (val s.a) (val e.a) j t given.v_max (r ⊠ r) in
+  (l.j_max ≡ given.j_max)
+  × (val l.v_min ≡ Q0)
+  × (val l.a_min ≡ Q0)
+  × Stands given.a_max r l.a_max (If full free) close
+  × Stands given.v_max (r ⊠ r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g. Limited given.a_max r g
+  ⊎ free g))) (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited given.a_max r g
+  ⊎ close g))
+abbrev pub larger-of : Float → Float → Float
+larger-of x y =
+  cond (less x y) y x
+abbrev pub Limits-jerk-sided : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Limits-jerk-sided full i r s e t l =
+  let given =
+  i.limits in
+  let j =
+  val given.j_max in
+  let low =
+  from_bits (v-low given) in
+  let fall =
+  from_bits (a-low given) in
+  let v =
+  larger-of given.v_max low in
+  let a =
+  larger-of given.a_max fall in
+  let free =
+  Rate-free (val s.a) (val e.a) j t v (r ⊠ r) in
+  let close =
+  Rate-close (val s.a) (val e.a) j t v (r ⊠ r) in
+  let free-speed =
+  Speed-free (val s.v) (val e.v) t (λ g. Limited a r g
+  ⊎ free g) in
+  let close-speed =
+  Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g. Limited a r g
+  ⊎ close g) in
+  (l.j_max ≡ given.j_max)
+  × Stands given.a_max r l.a_max (If full free) close
+  × Stands fall r (neg l.a_min) (If full free) close
+  × Stands given.v_max (r ⊠ r) l.v_max (If full free-speed) close-speed
+  × Stands low (r ⊠ r) (neg l.v_min) (If full free-speed) close-speed
+abbrev pub Limits-jerk : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Limits-jerk full i r s e t l =
+  cond (sided i) (Limits-jerk-sided full i r s e t l) (Limits-jerk-even full i r s e t l)
+abbrev pub lower-of : input-Control → input-Limits → Float
+lower-of Position l =
+  from_bits (v-low l)
+lower-of Velocity l =
+  from_bits (a-low l)
+abbrev pub Limits-plain : Bool → input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) →
+  one_check-Limits → Type 0
+Limits-plain full i r s e t l =
+  let a =
+  val (rate-of i.control i.limits) in
+  let free =
+  If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) in
+  let close =
+  Speed-close (val s.v) (val e.v) Q0 Q0 Q0 t (λ g. g ≡ a) in
+  (l.j_max ≡ inf false)
+  × (val l.a_min ≡ Q0)
+  × (val l.a_max ≡ a)
+  × Stands (top-of i.control i.limits) r l.v_max free close
+  × cond (sided i) (Stands (lower-of i.control i.limits) r (neg l.v_min) free close) (val l.v_min ≡ Q0)
+>>>>>>> origin/claude/fast-planner-end-errors-r7a0n8
 abbrev pub Sees : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees full i r t x =
   (x.mode ≡ 0)
   × (x.control ≡ 0)
   × ((l : one_check-Limits)
+<<<<<<< HEAD
   × Holding i x.current l x.limits
   × cond (plainly i) (Sees-plain i r (nat 1) x.current x.target) (Sees-jerk i r x.current x.target)
   × Limits-as full i r x.current x.target t l)
+=======
+  × (Holding i x.current l x.limits
+  ⊎ ((sided i ≡ true)
+  × Sided-raised x.current l x.limits))
+  × cond (plainly i) (Sees-plain i r (nat 1) x.current x.target
+  × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target
+  × Limits-jerk full i r x.current x.target t l))
+>>>>>>> origin/claude/fast-planner-end-errors-r7a0n8
 abbrev pub lag : ℚ
 lag =
   1 // (2 ^ 160)
