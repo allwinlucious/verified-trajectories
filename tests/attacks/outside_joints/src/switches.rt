@@ -1,0 +1,165 @@
+#![dialect(Rust)]
+
+// What a sample and a cycle may answer from the switches of four joints side by side. `silent` meets the contract of `moment` in the library's
+// `switches`, which leaves what it does not tell to the ways of `motion` and `shared_motion`: that they are seldom asked is only tested here.
+
+use group_motion::group::Pace;
+use joint_modes::joints::{Joint, Mode};
+use joint_modes::motion::Motion as Main;
+use motion::input::{Control, Input, Limits, State};
+use motion::sample::Trajectory;
+use outside_joints::motion::Motion;
+use outside_joints::timing::plan_joints_each;
+use pairs::exact::Pair;
+use pairs::pair::exactly;
+use shared_motion::sample::Shared;
+use switches::{moment, own};
+
+ghost { from Rattle.pairs.specs use Normal };
+ghost { from Rattle.switches.specs.Shared use Told };
+
+/// Never answers.
+#[total]
+pub fn silent(m: &Shared, t: Pair) -> Option<(State, f64)>
+    requires { Normal t }
+    ensures allowed { Told m.now t result }
+{
+    None
+}
+
+fn asked(k: f64, speed: f64, turn: f64, to: f64, j_max: f64) -> Input {
+    let current = State { p: 0.1 - 0.07 * k, v: speed - 0.05 * k, a: turn };
+    let target = State { p: 1.9 + 0.13 * k, v: to, a: 0.0 };
+    Input { control: Control::Position, current, target, limits: Limits { v_max: 1.1, a_max: 1.3, j_max, v_min: 0.0, a_min: 0.0 } }
+}
+
+fn planned(mode: Mode, speed: f64, turn: f64, to: f64, j_max: f64) -> Vec<Motion> {
+    let mut joints = Vec::new();
+    let mut k = 0.0;
+    for _ in 0..4u32 {
+        joints.push(Joint { mode, input: asked(k, speed, turn, to, j_max) });
+        k += 1.0;
+    }
+    match plan_joints_each(&joints, Pace::Fastest) {
+        Ok(motions) => motions,
+        Err(_) => Vec::new(),
+    }
+}
+
+fn same(x: &State, y: &State) -> bool {
+    x.p.to_bits() == y.p.to_bits() && x.v.to_bits() == y.v.to_bits() && x.a.to_bits() == y.a.to_bits()
+}
+
+type Found = Option<(State, f64)>;
+
+// Whether one of four has the bits of the same joint alone, or none as well.
+fn agrees(x: &Found, y: &Found) -> bool {
+    match (x, y) {
+        (Some(x), Some(y)) => same(&x.0, &y.0) && x.1.to_bits() == y.1.to_bits(),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+const WRONG: u32 = 100000;
+
+// How many of 1000 times inside the motion are not told, over all four joints together.
+fn untold_shared(m: &[Shared; 4]) -> u32 {
+    let end = f64::from_bits(m[0].t);
+    let mut count = 0;
+    let mut t = end * 0.00037;
+    for _ in 0..999u32 {
+        if !t.is_finite() {
+            return WRONG;
+        }
+        let four = moment::moments(&m[0], &m[1], &m[2], &m[3], exactly(t));
+        let found = [four.0, four.1, four.2, four.3];
+        for i in 0..4 {
+            if !agrees(&found[i], &moment::moment(&m[i], exactly(t))) {
+                return WRONG;
+            }
+            match (&found[i], shared_motion::sample::sample(&m[i], t)) {
+                (Some(told), Ok(state)) if same(&told.0, &state) => {}
+                (None, Ok(_)) => count += 1,
+                _ => return WRONG,
+            }
+        }
+        t += end * 0.001;
+    }
+    count
+}
+
+fn untold_own(m: &Trajectory) -> u32 {
+    let end = match motion::sample::duration(m) {
+        Ok(end) => end,
+        Err(_) => return WRONG,
+    };
+    let mut count = 0;
+    let mut t = end * 0.00037;
+    for _ in 0..999u32 {
+        match (own::quick(m, t), motion::sample::sample(m, t)) {
+            (Some(told), Ok(state)) if same(&told, &state) => {}
+            (None, Ok(_)) => count += 1,
+            _ => return WRONG,
+        }
+        t += end * 0.001;
+    }
+    count
+}
+
+fn group(speed: f64, turn: f64, to: f64, j_max: f64) -> u32 {
+    let motions = planned(Mode::Time, speed, turn, to, j_max);
+    if motions.len() != 4 {
+        return WRONG;
+    }
+    match (&motions[0].main, &motions[1].main, &motions[2].main, &motions[3].main) {
+        (Main::Shared(a), Main::Shared(b), Main::Shared(c), Main::Shared(d)) => untold_shared(&[*a, *b, *c, *d]),
+        _ => WRONG,
+    }
+}
+
+fn alone(speed: f64, turn: f64, to: f64) -> u32 {
+    let motions = planned(Mode::Independent, speed, turn, to, 7.0);
+    let mut most = if motions.len() == 4 { 0 } else { WRONG };
+    for m in &motions {
+        let count = match &m.main {
+            Main::Own(x) => untold_own(x),
+            Main::Shared(_) => WRONG,
+        };
+        if count > most {
+            most = count;
+        }
+    }
+    most
+}
+
+const NONE: f64 = f64::INFINITY;
+
+// Limits of few digits are asked too: there more accelerations and speeds are floats exactly, which a bound on an error does not tell.
+#[test]
+fn groups_seldom_ask_further() {
+    for j_max in [NONE, 7.0, 7.3, 8.0, 10.0] {
+        assert!(group(0.2, 0.0, 0.0, j_max) <= 250);
+        assert!(group(0.3, 0.0, 0.2, j_max) <= 250);
+        assert!(group(0.3, 0.4, 0.2, j_max) <= 250);
+    }
+}
+
+#[test]
+fn joints_alone_seldom_ask_further() {
+    assert!(alone(0.2, 0.0, 0.0) <= 250);
+    assert!(alone(0.3, 0.0, 0.2) <= 250);
+    assert!(alone(0.3, 0.4, 0.2) <= 250);
+}
+
+#[test]
+fn never_answers() {
+    let motions = planned(Mode::Time, 0.2, 0.0, 0.0, 7.0);
+    match motions.first() {
+        Some(Motion { main: Main::Shared(m), .. }) => {
+            assert!(silent(m, exactly(0.5)).is_none());
+            assert!(moment::moment(m, exactly(0.5)).is_some());
+        }
+        _ => assert!(false),
+    }
+}

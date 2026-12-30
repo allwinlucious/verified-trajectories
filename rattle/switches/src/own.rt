@@ -228,6 +228,24 @@ pub fn moments(m1: &Trajectory, m2: &Trajectory, m3: &Trajectory, m4: &Trajector
     (part(&x, 0), part(&x, 1), part(&x, 2), part(&x, 3))
 }
 
+#[inline(always)]
+#[total]
+fn word(x: u64) -> f64x4 {
+    all(f64::from_bits(x))
+}
+
+// Whether the motion seems to go on at the time `t`. This saves the way through the four lanes, which refuse a later time.
+#[inline(always)]
+#[total]
+fn underway(m: &Trajectory, t: f64) -> bool {
+    let (z, h) = if m.row == 3 { (m.w1, m.w3) } else { (m.w3, m.w1) };
+    let ramps = word(m.w0) + word(z);
+    let (b, f) = if m.flip == 1 { (m.af, m.a0) } else { (m.a0, m.af) };
+    let whole = ramps + ramps + word(m.w2) + word(h) + word(m.w4) + (word(f) - word(b));
+    let length = if m.row == 3 { word(m.j) * all(t) } else { all(t) };
+    length.simd_lt(whole).all()
+}
+
 /// What a joint does at a time that is a pair of floats, before the end of its motion.
 #[inline(always)]
 #[total]
@@ -235,7 +253,7 @@ pub fn moment(m: &Trajectory, t: Pair) -> Option<Moment>
     requires { Normal t }
     ensures { Told m.now (exact t) result }
 {
-    if !ready(m, t) {
+    if !ready(m, t) || !underway(m, t.high) {
         return None;
     }
     one(m, t)
@@ -247,7 +265,7 @@ pub fn moment(m: &Trajectory, t: Pair) -> Option<Moment>
 pub fn quick(m: &Trajectory, t: f64) -> Option<State>
     ensures { Some_of result λ out. Sampled m.now t (Ok out) × Proper m.now }
 {
-    if !taken(m) || !during(t) {
+    if !taken(m) || !during(t) || !underway(m, t) {
         return None;
     }
     Some(one(m, alone(t))?.state)

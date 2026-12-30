@@ -4,11 +4,11 @@ mod Group ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊛◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌^◌
 from Rattle.motion.specs.Lemmas.Words use value-of_bits
-from Rattle.pairs.specs use Pair, Upto, exact, part, power
-from Rattle.pairs.specs.Lemmas.Sizes use both, sizes, times
+from Rattle.pairs.specs use IsSum, Pair, Upto, exact, part, power
+from Rattle.pairs.specs.Lemmas.Sizes use both, off, sizes, times
 from Rattle.switches.crate.needs use
     group-between-returns-goal, group-bounds-returns-goal, group-joined-returns-goal, group-leaning-returns-goal, group-moved-returns-goal,
-    group-one_row-returns-goal, group-same-returns-goal, group-turning-returns-goal
+    group-one_row-returns-goal, group-same-returns-goal, group-turning-returns-goal, group-weighted-returns-goal
 from Rattle.switches.crate.proofs.Blends use blend-is, blend-level, blend-turns
 from Rattle.switches.crate.proofs.Heights use height-is
 from Rattle.switches.crate.proofs.Masks use inside4
@@ -22,7 +22,7 @@ from Rattle.core.specs.Numbers.Simd use bools, replicate, zip_with
 from Rattle.motion.specs.Lemmas.Facts use leb_yes, of_path, which
 from Rattle.shared_motion.specs use height, signed
 from Rattle.switches.crate.proofs.Walks use Fit as Walk
-from Rattle.switches.specs use Added, Blurs, both-sides, Flags, Tell, height as level, over, passed, rate, Held-by, Is, Lost, Lost_product, Stands, at, count, lane, on, opposite, single
+from Rattle.switches.specs use Added, Blurs, both-sides, Flags, Tell, height as level, over, passed, rate, Held-by, Is, Lost, Lost_product, Multiplies, Stands, at, count, lane, on, opposite, single
 from Rattle.switches.specs.Group use Goes, Inside, Rowed, Sign, Sorted, before, begins, behind, cubes, inner, squares, waits
 from Rattle.shared_motion.specs.Lemmas.Switches use cubed, since, squared
 from RattleFloats.Ieee use Float, binary64, eq, fits, lt, neg as negated, of_bits
@@ -213,6 +213,16 @@ known-one P E true o m x y z r is m-is px py pz = let it = px refl in (subst P (
 known-one P E false true m x y z r is m-is px py pz = let it = py refl in (subst P (sym is) it.0, λ _. subst E (sym is) it.1)
 known-one P E false false m x y z r is m-is px py pz = (subst P (sym is) pz, λ yes'. absurd (false≢true (sym m-is ∙ yes')))
 
+-- The same with one more.
+known-more : (P E : Pair → Type 0) (a o m : Bool) (x z r : Pair) → r ≡ cond a x z → m ≡ a || o → (a ≡ true → P x × E x) → P z × (o ≡ true → E z)
+    → P r × (m ≡ true → E r)
+known-more P E true o m x z r is m-is px pz = let it = px refl in (subst P (sym is) it.0, λ _. subst E (sym is) it.1)
+known-more P E false o m x z r is m-is px pz = (subst P (sym is) pz.0, λ yes'. subst E (sym is) (pz.1 (sym m-is ∙ yes')))
+
+or-false : (a : Bool) → (a || false) ≡ a
+or-false true = refl
+or-false false = refl
+
 -- A rate times the limit is a float.
 turned-limit : (r j x : Float) → T (fits binary64 j) → IsFinite r → IsFinite j → Sign (val r) → 𝟘 ≤ val j → val j ≤ power 100 → Lost_product r j x
     → IsFinite x × (val x ≡ val r * val j) × (abs (val r * val j) ≤ val j)
@@ -251,6 +261,99 @@ either-way : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true
 either-way true b is = inl refl
 either-way false b is = inr is
 
+-- A part of a number is no larger than it.
+weighed-size : (c h m : ℚ) → 𝟘 ≤ c → c ≤ nat 1 → abs h ≤ m → abs (c * h) ≤ m
+weighed-size c h m c0 c1 it =
+    let (a, b) = inside _ _ it in
+    let a' : 𝟘 ≤ m - h = lin (a) (reify atom) unfold follows in tt in
+    let b' : 𝟘 ≤ m + h = lin (b) (reify atom) unfold follows in tt in
+    let o : 𝟘 ≤ nat 1 - c = lin (c1) (reify atom) unfold follows in tt in
+    let m0 : 𝟘 ≤ m = lin (a & b) (reify atom) unfold follows in tt in
+    both _ _ (lin (a' ✕ c0 & o ✕ m0) (reify atom) unfold follows in tt) (lin (b' ✕ c0 & o ✕ m0) (reify atom) unfold follows in tt)
+
+bound-is : IsFinite (of_bits binary64 553942754166571008) × (val (of_bits binary64 553942754166571008) ≡ part 900)
+bound-is = (tt, value-of_bits 553942754166571008 omega tt ∙ ring (reify atom) (unfold alike in tt))
+
+-- The size of a number is within the size of another one and what they differ by.
+size-of : (x y : ℚ) → abs x ≤ abs y + abs (x - y)
+size-of x y =
+    let (a, b, _) = sizes y in
+    let (c, d, _) = sizes (x - y) in
+    both _ _ (lin (a & b & c & d) (reify atom) unfold follows in tt) (lin (a & b & c & d) (reify atom) unfold follows in tt)
+
+pub group-weighted-returns {𝓁} : group-weighted-returns-goal {𝓁}
+group-weighted-returns k i below W least most (C, c0, c1) U D u1 d1 known =
+    let c = val (at k.args.c i) in
+    let u = val (at k.args.up i) in
+    let d = val (at k.args.down i) in
+    let hs = at k.fields_of-both_up.high i in
+    let W0 : 𝟘 ≤ W = lin (least) (reify atom) unfold follows in tt in
+    let edge : power 210 * nat 100 ≤ power 900 = lin tt (reify atom) unfold follows in tt in
+    let wide = λ (x : ℚ) (it : abs x ≤ nat 90 * W). let r : abs x ≤ power 1000 = ≤_trans _ _ _ it (lin (most & edge) (reify atom) unfold follows in tt) in r in
+    let zeroed = λ (x : Float) (F : IsFinite x) (it : eq x (at k.all-zero.result i) ≡ true).
+      same x (of_bits binary64 0) F tt (sym (ap (eq x) (k.all-zero.ensures.value i below)) ∙ it) ∙ nought in
+    let told = sym (k.both-2.ensures.value i below) ∙ known in
+    let plain = sym (k.either-plain.ensures.value i below) ∙ first-of _ _ told in
+    let zeros = sym (k.both.ensures.value i below) ∙ second-of _ _ told in
+    -- up + down is a float.
+    let ((H, L, hv), hl) = subst (λ z. IsSum (at k.args.up i) (at k.args.down i) (lane z i)) k.fields_of-both_up.is
+          (k.two_sum-both_up.ensures.value i below (U, wide _ (≤_trans _ _ _ u1 (lin (W0) (reify atom) unfold follows in tt))) (D, wide _ (≤_trans _ _ _ d1 (lin (W0) (reify atom) unfold follows in tt)))) in
+    let l0 = zeroed _ L (sym (k.equal-3.ensures.value i below) ∙ first-of _ _ zeros) in
+    let h-is : val hs ≡ u + d = lin (hl & l0) (reify atom) unfold follows in tt in
+    let (ua, ub) = inside _ _ u1 in
+    let (da, db) = inside _ _ d1 in
+    let hs4 : abs (val hs) ≤ nat 4 * W = both _ _ (lin (h-is & ua & da) (reify atom) unfold follows in tt) (lin (h-is & ub & db) (reify atom) unfold follows in tt) in
+    -- c (up + down)
+    let ch4 = weighed-size c (val hs) (nat 4 * W) c0 c1 hs4 in
+    let ch = wide _ (≤_trans _ _ _ ch4 (lin (W0) (reify atom) unfold follows in tt)) in
+    let share = subst (λ z. Multiplies (at k.args.c i) hs (lane z i)) k.fields_of-share.is (k.two_prod-share.ensures.value i below) C H ch in
+    let big : (c * val hs ≡ 𝟘) ⊎ (part 968 ≤ abs (c * val hs)) = elim (either-way _ _ plain) [
+        | inl none ↦ inl (elim (either-way _ _ (sym (k.either.ensures.value i below) ∙ none)) [
+            | inl e ↦ let z = zeroed _ H (sym (k.equal.ensures.value i below) ∙ e) in lin (multiple c z) (reify atom) unfold follows in tt
+            | inr e ↦ let z = zeroed _ C (sym (k.equal-2.ensures.value i below) ∙ e) in lin (multiple (val hs) z) (reify atom) unfold follows in tt
+          ])
+        | inr some ↦
+          let (P0, _, near, _) = share in
+          let (N, n) = k.size.ensures.value i below P0 in
+          let (B, b) = number 553942754166571008 (part 900) _ (k.all.ensures.value i below) bound-is in
+          let more' = total _ _ (yes _ _ B N (sym (k.below.ensures.value i below) ∙ some)) in
+          inr (lin (more' & n & b & near & sizes (c * val hs) & size-of (val (at k.fields_of-share.high i)) (c * val hs)) (reify atom) unfold follows in tt)
+      ] in
+    let whole = subst (λ z. exact (lane z i) ≡ c * val hs) k.fields_of-share.is (k.two_prod-share.ensures.doubles i below C H ch big) in
+    let (P, Q, near, _) = share in
+    let (na, nb) = inside _ _ near in
+    let (ca, cb) = inside _ _ ch4 in
+    let p5 : abs (val (at k.fields_of-share.high i)) ≤ nat 5 * W =
+      both _ _ (lin (na & nb & ch4 & ca & cb & least) (reify atom) unfold follows in tt) (lin (na & nb & ch4 & ca & cb & least) (reify atom) unfold follows in tt) in
+    let (pa, pb) = inside _ _ p5 in
+    let (M, m) = subst (λ x. IsFinite x × (val x ≡ neg d)) (sym (k.turned.ensures.value i below)) (neg_val (at k.args.down i) D) in
+    let m2 : abs (val (at k.turned.result i)) ≤ nat 2 * W = both _ _ (lin (m & da & db) (reify atom) unfold follows in tt) (lin (m & da & db) (reify atom) unfold follows in tt) in
+    -- less down
+    let ((F, G, fv), fl') = subst (λ z. IsSum (at k.fields_of-share.high i) (at k.turned.result i) (lane z i)) k.fields_of-first.is
+          (k.two_sum-first.ensures.value i below (P, wide _ (≤_trans _ _ _ p5 (lin (W0) (reify atom) unfold follows in tt))) (M, wide _ (≤_trans _ _ _ m2 (lin (W0) (reify atom) unfold follows in tt)))) in
+    let sum7 : abs (exact (lane (k.fields_of-first.high, k.fields_of-first.low) i)) ≤ nat 7 * W =
+      both _ _ (lin (fl' & m & pa & pb & da & db) (reify atom) unfold follows in tt) (lin (fl' & m & pa & pb & da & db) (reify atom) unfold follows in tt) in
+    let (ga, gb) = inside _ _ (off (exact (lane (k.fields_of-first.high, k.fields_of-first.low) i))) in
+    let g1 : abs (val (at k.fields_of-first.low i)) ≤ part 50 * W =
+      both _ _ (lin (ga & gb & fv & sum7 & least) (reify atom) unfold follows in tt) (lin (ga & gb & fv & sum7 & least) (reify atom) unfold follows in tt) in
+    let q1 : abs (val (at k.fields_of-share.low i)) ≤ part 49 * W =
+      both _ _ (lin (whole & na & nb & ch4 & least) (reify atom) unfold follows in tt) (lin (whole & na & nb & ch4 & least) (reify atom) unfold follows in tt) in
+    let (g1a, g1b) = inside _ _ g1 in
+    let (q1a, q1b) = inside _ _ q1 in
+    -- and the two small floats
+    let ((E, Z, _), el) = subst (λ z. IsSum (at k.fields_of-first.low i) (at k.fields_of-share.low i) (lane z i)) k.fields_of-last.is
+          (k.two_sum-last.ensures.value i below (G, wide _ (≤_trans _ _ _ g1 (lin (W0) (reify atom) unfold follows in tt))) (Q, wide _ (≤_trans _ _ _ q1 (lin (W0) (reify atom) unfold follows in tt)))) in
+    let z0 = zeroed _ Z (sym (k.equal-4.ensures.value i below) ∙ second-of _ _ zeros) in
+    let is : val (at k.fields_of-first.high i) + val (at k.fields_of-last.high i) ≡ c * u + (c - nat 1) * d =
+      lin (el & z0 & fl' & m & whole & multiple c h-is) (reify atom) unfold follows in tt in
+    let up4 = weighed-size c u (nat 2 * W) c0 c1 u1 in
+    let down4 = weighed-size (nat 1 - c) d (nat 2 * W) (lin (c1) (reify atom) unfold follows in tt) (lin (c0) (reify atom) unfold follows in tt) d1 in
+    let (xa, xb) = inside _ _ up4 in
+    let (ya, yb) = inside _ _ down4 in
+    ((F, E, both _ _ (lin (xa & yb) (reify atom) unfold follows in tt) (lin (xb & ya) (reify atom) unfold follows in tt),
+        both _ _ (lin (el & z0 & g1a & q1a & W0) (reify atom) unfold follows in tt) (lin (el & z0 & g1b & q1b & W0) (reify atom) unfold follows in tt),
+        both _ _ (lin (is) (reify atom) unfold follows in tt) (lin (is) (reify atom) unfold follows in tt), omega, omega), is)
+
 pub group-turning-returns {𝓁} : group-turning-returns-goal {𝓁}
 group-turning-returns k i below D U sd su (C, c0, c1) o (J, j0, j1) =
     let c = val (at k.args.c i) in
@@ -260,33 +363,25 @@ group-turning-returns k i below D U sd su (C, c0, c1) o (J, j0, j1) =
     let X = (c * u + (c - nat 1) * d) * j in
     let jp : 𝟘 ≤ j = lin (j0) (reify atom) unfold follows in tt in
     let fit = (k.ranges.j-lanes i below).0 in
-    let minus = subst (λ x. IsFinite x × (val x ≡ neg d)) (sym (k.turned.ensures.value i below)) (neg_val (at k.args.down i) D) in
-    let minus2 = subst (λ x. IsFinite x × (val x ≡ neg d)) (sym (k.turned-2.ensures.value i below)) (neg_val (at k.args.down i) D) in
+    let edge : power 100 ≤ power 210 = lin tt (reify atom) unfold follows in tt in
+    let edge2 : part 190 * nat 2 ≤ part 60 = lin tt (reify atom) unfold follows in tt in
+    let half : nat 2 * ((1 // 2) * j) ≡ j = ring (reify atom) (unfold alike in tt) in
     let (A, a, a1) = turned-limit _ _ _ fit U J su jp j1 (k.product.ensures.value i below) in
-    let (B, b, b1) = turned-limit _ _ _ fit minus2.0 J (subst Sign (sym minus2.1) (minus-sign d sd)) jp j1 (k.product-2.ensures.value i below) in
-    let one' = subst (λ x. IsFinite x × (val x ≡ nat 1)) (sym (k.all.ensures.value i below)) one-is in
-    let none = subst (λ x. IsFinite x × (val x ≡ 𝟘)) (sym (k.all-2.ensures.value i below)) (tt, nought) in
-    let known = λ (x : Float) (q : ℚ) (F : IsFinite x) (is : val x ≡ q) (small : abs q ≤ j) (same' : q ≡ X).
-      let there : Stands 10 26 (single x) X (nat 2 * j) × (exact (single x) ≡ X) =
-        (as-is 10 26 _ _ _ _ _ (is ∙ same') refl (float_stands 10 26 x (nat 2 * j) omega omega F (rw is (≤_trans _ _ _ small (lin (jp) (reify atom) unfold follows in tt)))),
-          lin (is & same' & nought) (reify atom) unfold follows in tt) in there in
+    let (B, b, b1) = turned-limit _ _ _ fit D J sd jp j1 (k.product-2.ensures.value i below) in
+    let sized = λ (x : Float) (q : ℚ) (is : val x ≡ q) (small : abs q ≤ j). let r : abs (val x) ≤ nat 2 * ((1 // 2) * j) = subst₂ (λ q w. abs q ≤ w) (sym is) (sym half) small in r in
     let mixed = as-is 10 26 _ _ X _ (nat 2 * j) (ring (reify atom) (unfold alike in tt)) (ring (reify atom) (unfold alike in tt))
-          (product 8 15 0 0 10 26 _ _ _ (c * u + (c - nat 1) * d) j (nat 2 * nat 1) j (k.scaled-mixed.ensures.value i below) (lin (j0) (reify atom) unfold follows in tt) (lin (j1 & jp) (reify atom) unfold follows in tt) omega omega omega omega
+          (product 8 15 0 0 10 26 _ _ _ (c * u + (c - nat 1) * d) j (nat 2 * nat 1) j (k.scaled.ensures.value i below) (lin (j0) (reify atom) unfold follows in tt) (lin (j1 & jp) (reify atom) unfold follows in tt) omega omega omega omega
             (k.weighed.ensures.value i below 0 0 u d (nat 1) omega omega (lin (tt) (reify atom) unfold follows in tt) (lin (tt) (reify atom) unfold follows in tt) (C, c0, c1) o
               (subst (λ r. Stands 0 0 r u (nat 1)) (sym (k.exactly.ensures.value i below)) (float_stands 0 0 _ _ omega omega U (unit-size u su)))
               (subst (λ r. Stands 0 0 r d (nat 1)) (sym (k.exactly-2.ensures.value i below)) (float_stands 0 0 _ _ omega omega D (unit-size d sd))) 8 15 refl refl)
             (float_stands 0 0 _ _ omega omega J (both _ _ (lin (jp) (reify atom) unfold follows in tt) (lin (jp) (reify atom) unfold follows in tt)))) in
-    known-one (λ r. Stands 10 26 r X (nat 2 * j)) (λ r. exact r ≡ X) _ _ _ _ _ _ _ (k.choose-2.ensures.value i below ∙ ap (cond (on k.either-alone.result i) (lane k.exactly-3.result i)) (k.choose.ensures.value i below))
-      (k.either.ensures.value i below)
-      (λ yes'. subst (λ r. Stands 10 26 r X (nat 2 * j) × (exact r ≡ X)) (sym (k.exactly-3.ensures.value i below))
-        (known _ _ A a a1 (elim (either-way _ _ (sym (k.either-alone.ensures.value i below) ∙ yes')) [
-          | inl e ↦ let is = same _ _ U minus.0 (sym (k.equal.ensures.value i below) ∙ e) ∙ minus.1 in lin (multiple j is & multiple (c * j) is) (reify atom) unfold follows in tt
-          | inr e ↦ let is = same _ _ C one'.0 (sym (k.equal-2.ensures.value i below) ∙ e) ∙ one'.1 in lin (multiple (u * j) is & multiple (d * j) is) (reify atom) unfold follows in tt
-        ])))
-      (λ yes'. subst (λ r. Stands 10 26 r X (nat 2 * j) × (exact r ≡ X)) (sym (k.exactly-4.ensures.value i below))
-        (let is = same _ _ C none.0 (sym (k.equal-other.ensures.value i below) ∙ yes') ∙ none.1 in
-          known _ _ B b b1 (lin (multiple j minus2.1 & multiple (u * j) is & multiple (d * j) is) (reify atom) unfold follows in tt)))
-      mixed
+    known-more (λ r. Stands 10 26 r X (nat 2 * j)) (λ r. exact r ≡ X) _ false _ _ _ _ (k.choose.ensures.value i below) (sym (or-false _))
+      (λ sure.
+        let (st, is) = k.weighted-turn.ensures.value i below ((1 // 2) * j) (lin (j0 & edge2) (reify atom) unfold follows in tt) (lin (j1 & edge & jp) (reify atom) unfold follows in tt) (C, c0, c1) A B
+              (sized _ _ a a1) (sized _ _ b b1) sure in
+        let e : c * val (at k.product.result i) + (c - nat 1) * val (at k.product-2.result i) ≡ X = lin (multiple c a & multiple c b & b) (reify atom) unfold follows in tt in
+        (weaken 1 0 10 26 _ _ _ _ omega omega omega omega (O.≤_refl ℚ_algebra _) (as-is 1 0 _ _ _ _ _ e (ring (reify atom) (unfold alike in tt)) st), is ∙ e))
+      (mixed, λ (no' : false ≡ true). absurd (false≢true no'))
 
 pub group-leaning-returns {𝓁} : group-leaning-returns-goal {𝓁}
 group-leaning-returns k i below Ad Au W least most (C, c0, c1) o ad au fd fu =
@@ -300,39 +395,43 @@ group-leaning-returns k i below Ad Au W least most (C, c0, c1) o ad au fd fu =
     let fu' = λ (yes' : on k.args.up.flat i ≡ true). subst (λ z. exact (lane z i) ≡ Au) U.is (fu yes') in
     let fd' = λ (yes' : on k.args.down.flat i ≡ true). subst (λ z. exact (lane z i) ≡ Ad) N.is (fd yes') in
     let one' = subst (λ x. IsFinite x × (val x ≡ nat 1)) (sym (k.all.ensures.value i below)) one-is in
-    let none = subst (λ x. IsFinite x × (val x ≡ 𝟘)) (sym (k.all-2.ensures.value i below)) (tt, nought) in
+    let zeroed = λ (x : Float) (F : IsFinite x) (it : eq x (at k.all-zero.result i) ≡ true).
+      same x (of_bits binary64 0) F tt (sym (ap (eq x) (k.all-zero.ensures.value i below)) ∙ it) ∙ nought in
     let edge : power 210 * nat 100 ≤ power 700 = lin tt (reify atom) unfold follows in tt in
     let P = λ (r : Pair). Stands 188 1155 r X (nat 4 * W) in
     let known = λ (r : Pair) (q : ℚ) (st : Stands 90 300 r q (nat 2 * W)) (is : exact r ≡ q) (same' : q ≡ X).
       let there : P r × (exact r ≡ X) = (weaken 90 300 188 1155 _ _ _ _ omega omega omega omega (lin (W0) (reify atom) unfold follows in tt) (as-is 90 300 _ _ _ _ _ same' refl st), is ∙ same') in there in
     let mixed = as-is 188 1155 _ _ _ _ _ refl (ring (reify atom) (unfold alike in tt))
           (k.weighed.ensures.value i below 90 300 Au Ad (nat 2 * W) omega omega (lin (least) (reify atom) unfold follows in tt) (lin (most & edge) (reify atom) unfold follows in tt) (C, c0, c1) o au ad 188 1155 refl refl) in
-    known-one P (λ r. exact r ≡ X) _ _ _ _ _ _ _
-      (k.choose-2.ensures.value i below ∙ ap (cond (on k.both-alone.result i) (lane k.args.up.a i)) (k.choose.ensures.value i below)) (k.either-2.ensures.value i below)
+    known-more P (λ r. exact r ≡ X) _ _ _ _ _ _ (k.choose-3.ensures.value i below) (k.either-2.ensures.value i below)
       (λ yes'.
-        let all = sym (k.both-alone.ensures.value i below) ∙ yes' in
-        let up-is = fu (first-of _ _ all) in
-        known _ _ au up-is (elim (either-way _ _ (sym (k.either.ensures.value i below) ∙ second-of _ _ all)) [
-          | inl e ↦ let is = same _ _ C one'.0 (sym (k.equal-3.ensures.value i below) ∙ e) ∙ one'.1 in lin (multiple Au is & multiple Ad is) (reify atom) unfold follows in tt
-          | inr e ↦
-            let two = sym (k.both.ensures.value i below) ∙ e in
-            let opp = sym (k.both-opposite.ensures.value i below) ∙ second-of _ _ two in
-            let (H, h) = subst (λ x. IsFinite x × (val x ≡ neg (val (at N.high i)))) (sym (k.turned.ensures.value i below)) (neg_val (at N.high i) ad'.0) in
-            let (L, l) = subst (λ x. IsFinite x × (val x ≡ neg (val (at N.low i)))) (sym (k.turned-2.ensures.value i below)) (neg_val (at N.low i) ad'.1) in
-            let high = same _ _ au'.0 H (sym (k.equal.ensures.value i below) ∙ first-of _ _ opp) ∙ h in
-            let low = same _ _ au'.1 L (sym (k.equal-2.ensures.value i below) ∙ second-of _ _ opp) ∙ l in
-            let is : Au ≡ neg Ad = lin (high & low & fu' (first-of _ _ all) & fd' (first-of _ _ two)) (reify atom) unfold follows in tt in
-            lin (is & multiple c is) (reify atom) unfold follows in tt
-        ]))
-      (λ yes'.
-        let all = sym (k.both-other.ensures.value i below) ∙ yes' in
-        let is = same _ _ C none.0 (sym (k.equal-4.ensures.value i below) ∙ second-of _ _ all) ∙ none.1 in
-        let (H, h) = neg_val (at k.args.down.a.0 i) ad.0 in
-        let (L, l) = neg_val (at k.args.down.a.1 i) ad.1 in
-        subst (λ r. P r × (exact r ≡ X)) (sym (k.negated.ensures.value i below))
-          (known _ (neg Ad) (opposite_stands 90 300 _ Ad (nat 2 * W) ad) (lin (h & l & fd (first-of _ _ all)) (reify atom) unfold follows in tt)
-            (lin (multiple Au is & multiple Ad is) (reify atom) unfold follows in tt)))
-      mixed
+        let all = sym (k.both-even.ensures.value i below) ∙ yes' in
+        let flats = sym (k.both.ensures.value i below) ∙ first-of _ _ all in
+        let rest' = sym (k.both-2.ensures.value i below) ∙ second-of _ _ all in
+        let lows = sym (k.both-floats.ensures.value i below) ∙ first-of _ _ rest' in
+        let ul = zeroed _ au'.1 (sym (k.equal.ensures.value i below) ∙ first-of _ _ lows) in
+        let dl = zeroed _ ad'.1 (sym (k.equal-2.ensures.value i below) ∙ second-of _ _ lows) in
+        let uh : val (at U.high i) ≡ Au = lin (fu' (first-of _ _ flats) & ul) (reify atom) unfold follows in tt in
+        let dh : val (at N.high i) ≡ Ad = lin (fd' (second-of _ _ flats) & dl) (reify atom) unfold follows in tt in
+        let (st, is) = k.weighted-level.ensures.value i below W least most (C, c0, c1) au'.0 ad'.0
+              (subst (λ q. abs q ≤ nat 2 * W) (sym uh) au.2) (subst (λ q. abs q ≤ nat 2 * W) (sym dh) ad.2) (second-of _ _ rest') in
+        let e : c * val (at U.high i) + (c - nat 1) * val (at N.high i) ≡ X = lin (multiple c uh & multiple c dh & dh) (reify atom) unfold follows in tt in
+        (weaken 1 0 188 1155 _ _ _ _ omega omega omega omega (O.≤_refl ℚ_algebra _) (as-is 1 0 _ _ _ _ _ e refl st), is ∙ e))
+      (known-one P (λ r. exact r ≡ X) _ _ _ _ _ _ _
+        (k.choose-2.ensures.value i below ∙ ap (cond (on k.both-alone.result i) (lane k.args.up.a i)) (k.choose.ensures.value i below)) (k.either.ensures.value i below)
+        (λ yes'.
+          let all = sym (k.both-alone.ensures.value i below) ∙ yes' in
+          let is = same _ _ C one'.0 (sym (k.equal-3.ensures.value i below) ∙ second-of _ _ all) ∙ one'.1 in
+          known _ _ au (fu (first-of _ _ all)) (lin (multiple Au is & multiple Ad is) (reify atom) unfold follows in tt))
+        (λ yes'.
+          let all = sym (k.both-other.ensures.value i below) ∙ yes' in
+          let is = zeroed _ C (sym (k.equal-4.ensures.value i below) ∙ second-of _ _ all) in
+          let (H, h) = neg_val (at k.args.down.a.0 i) ad.0 in
+          let (L, l) = neg_val (at k.args.down.a.1 i) ad.1 in
+          subst (λ r. P r × (exact r ≡ X)) (sym (k.negated.ensures.value i below))
+            (known _ (neg Ad) (opposite_stands 90 300 _ Ad (nat 2 * W) ad) (lin (h & l & fd (first-of _ _ all)) (reify atom) unfold follows in tt)
+              (lin (multiple Au is & multiple Ad is) (reify atom) unfold follows in tt)))
+        mixed)
 
 pub group-between-returns {𝓁} : group-between-returns-goal {𝓁}
 group-between-returns k i below told S W least most (B, b) (F, f) s rest (G, g0, g1) =

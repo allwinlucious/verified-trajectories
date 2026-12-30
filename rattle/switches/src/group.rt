@@ -6,13 +6,13 @@ use std::simd::prelude::*;
 
 use pairs::exact::Pair;
 
-use crate::lanes::{Pair4, all, choose, exactly, more, negated, plus, scaled, times};
+use crate::lanes::{Pair4, all, choose, exactly, more, negated, plus, scaled, times, two_prod, two_sum};
 use crate::masks::{below, both, either, equal, pick, product, size, sum, turned};
 use crate::parts::{Start, first_ramps, from_start, inverse, sixth, timed, weighed};
 use crate::row::{Added, Row, added};
 
 ghost { from Rattle.switches.specs use Each, Wide, at, count, lane, on };
-ghost { from Rattle.switches.specs.Group use Between, Grows, Joins, Leans, Moves, Rowed, Sorted, Turns };
+ghost { from Rattle.switches.specs.Group use Between, Grows, Joins, Leans, Moves, Rowed, Sorted, Turns, Weighted };
 
 /// Whether a row stands between a ramp that takes the first acceleration away and one that builds the last one up, and whether the hold that
 /// is left is the first or the last one.
@@ -117,7 +117,24 @@ pub fn bounds(j: f64x4, end: f64x4, b: f64x4, v0: f64x4, p0: f64x4) -> Bounds
     Bounds { push, fast, far: sum(size(p0), product(fast, long)) }
 }
 
-/// The acceleration, and where it is known without an error: on a hold where one row counts or both say the same.
+/// `c up + (c - 1) down` as `c (up + down) - down`, and where nothing of it is lost.
+#[inline(always)]
+#[total]
+pub fn weighted(up: f64x4, down: f64x4, c: f64x4) -> (Pair4, mask64x4)
+    ensures { Each λ i. Weighted (at up i) (at down i) (at c i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let zero = all(0.0);
+    let both_up = two_sum(up, down);
+    let share = two_prod(c, both_up.high);
+    let first = two_sum(share.high, turned(down));
+    let last = two_sum(first.low, share.low);
+    // 2^-900.
+    let plain = either(either(equal(both_up.high, zero), equal(c, zero)), below(all(1.1830521861667747e-271), size(share.high)));
+    (Pair4 { high: first.high, low: last.high }, both(plain, both(equal(both_up.low, zero), equal(last.low, zero))))
+}
+
+/// The acceleration, and where it is known without an error: on a hold where one row counts, or both are on one and nothing is lost.
 #[inline(always)]
 #[total]
 pub fn leaning(down: Added, up: Added, c: f64x4, o: Pair4) -> (Pair4, mask64x4)
@@ -125,21 +142,22 @@ pub fn leaning(down: Added, up: Added, c: f64x4, o: Pair4) -> (Pair4, mask64x4)
     ensures { Each λ i. Leans (lane down.a i) (on down.flat i) (lane up.a i) (on up.flat i) (at c i) (lane o i) (lane result.0 i) (on result.1 i) }
     ensures wide { Wide result.1 }
 {
-    let opposite = both(equal(up.a.high, turned(down.a.high)), equal(up.a.low, turned(down.a.low)));
-    let alone = both(up.flat, either(equal(c, all(1.0)), both(down.flat, opposite)));
-    let other = both(down.flat, equal(c, all(0.0)));
-    (choose(alone, up.a, choose(other, negated(down.a), weighed(up.a, down.a, c, o))), either(alone, other))
+    let zero = all(0.0);
+    let (level, sure) = weighted(up.a.high, down.a.high, c);
+    let floats = both(equal(up.a.low, zero), equal(down.a.low, zero));
+    let even = both(both(up.flat, down.flat), both(floats, sure));
+    let alone = both(up.flat, equal(c, all(1.0)));
+    let other = both(down.flat, equal(c, zero));
+    (choose(even, level, choose(alone, up.a, choose(other, negated(down.a), weighed(up.a, down.a, c, o)))), either(even, either(alone, other)))
 }
 
-/// The jerk, and where it is known without an error: where one row counts or the rates are opposite.
+/// The jerk, and where it is known without an error.
 #[inline(always)]
 #[total]
 pub fn turning(down: f64x4, up: f64x4, c: f64x4, o: Pair4, j: f64x4) -> (Pair4, mask64x4)
     ensures { Each λ i. Turns (at down i) (at up i) (at c i) (lane o i) (at j i) (lane result.0 i) (on result.1 i) }
     ensures wide { Wide result.1 }
 {
-    let alone = either(equal(up, turned(down)), equal(c, all(1.0)));
-    let other = equal(c, all(0.0));
-    let mixed = scaled(weighed(exactly(up), exactly(down), c, o), j);
-    (choose(alone, exactly(product(up, j)), choose(other, exactly(product(turned(down), j)), mixed)), either(alone, other))
+    let (turn, sure) = weighted(product(up, j), product(down, j), c);
+    (choose(sure, turn, scaled(weighed(exactly(up), exactly(down), c, o), j)), sure)
 }
