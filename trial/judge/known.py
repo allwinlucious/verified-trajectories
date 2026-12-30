@@ -175,4 +175,5 @@ def main():
                 print("   #", k, f"{size:.3g}", float(time), [tuple(y.hex() for y in x) for x in asked[:2]] if len(asked) < 3 else "group", file=sys.stderr)
 
 
-main()
+if __name__ == "__main__":
+    main()
