@@ -138,7 +138,7 @@ formalization of the same mathematics.
   the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
   other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
   adapter from the two to a slice is trusted too.
-- **Two crates are built without their proofs** (`proved = False`), both outside the library and in no release: [the measurements of the planner](../rattle/fast/any/BUILD.bazel),
+- **Two crates are built without their proofs** (`proved = False`), both outside the library and in no release: [the planner by itself, from any start](../tests/programs/fast_any/BUILD.bazel), for its checks,
   and the test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the
   requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
   an allocator is not written. What it prints is a test result, not a theorem.
