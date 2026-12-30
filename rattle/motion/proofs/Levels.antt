@@ -22,7 +22,7 @@ from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
 from RattleFloats.Proofs.Fractions use //_same
 from Rattle.motion.specs.Lemmas.Words use mag-of, mono, value-of_bits, value-to_bits
 from Rattle.motion.specs.Seen use Speed-close, Speed-free, A-little, Speed-raised, Dropped, Holding, Limits-plain, place, Plainly, Ramp-words, rate, Reads, Said, speed, Stands, top, Unit, Worded
-from Rattle.motion.types use input-Input
+from Rattle.motion.types use input-Control, input-Input, sample-Trajectory
 from Rattle.pairs.specs use part, size
 from Rattle.motion.crate.proofs.Floats use from-abs
 from reals.Rational.RatLaws use ℚ_algebra
@@ -85,9 +85,8 @@ scaled-size g x b g0 h =
     (lin (g0 ✕ lo) (reify atom) unfold follows in tt, lin (g0 ✕ hi) (reify atom) unfold follows in tt)
 
 -- What the request asks, in the numbers that its answer is about.
-abbrev pub Bounded : input-Input → ℚ → Type 0
-Bounded i M =
-    let c = i.control in
+abbrev pub Bounded : input-Control → input-Input → ℚ → Type 0
+Bounded c i M =
     (size (val (speed c i.current)) ≤ M) × (value (to_bits (top c i.limits)) ≤ M) × (part 20 ≤ M) × (𝟘 ≤ value (to_bits (rate c i.limits)))
     × T (fits binary64 (top c i.limits)) × T (fits binary64 (rate c i.limits)) × IsFinite (rate c i.limits)
 
@@ -95,12 +94,12 @@ abbrev pub over-by : ℚ → ℚ
 over-by M = M + part 41 * M
 
 -- The rate w and the times w0, w1, w2 of the words, from the speed x0 of the request.
-abbrev pub Levelled : input-Input → ℚ → (down : Bool) → (w0 w1 w2 w : ℕ) → Type 0
-Levelled i M down w0 w1 w2 w =
-    let x0 = val (speed i.control i.current) in
+abbrev pub Levelled : input-Control → input-Input → ℚ → (down : Bool) → (w0 w1 w2 w : ℕ) → Type 0
+Levelled c i M down w0 w1 w2 w =
+    let x0 = val (speed c i.current) in
     let A = value w in
     (𝟘 ≤ value w0) × (𝟘 ≤ value w1) × (𝟘 ≤ value w2) × (value w0 + value w1 + value w2 ≤ nat 7001) × (𝟘 < A) × (A ≤ nat 1000000000)
-    × (A ≤ value (to_bits (rate i.control i.limits)) + part 42 * value (to_bits (rate i.control i.limits)))
+    × (A ≤ value (to_bits (rate c i.limits)) + part 42 * value (to_bits (rate c i.limits)))
     × Size (x0 + signed down A * value w0) (over-by M) × Size (x0 + signed down A * value w0 - signed down A * value w2) (over-by M)
 
 none-less : 𝟘 ≤ 𝟘
@@ -118,7 +117,7 @@ inverse u r one u0 back =
     let r0 : 𝟘 ≤ 𝟘 - r = lin back (reify atom) unfold follows in tt in
     lin (one & u0' ✕ r0) (reify atom) unfold follows in tt
 
-vast : nat 2000000000 ≤ value (to_bits (inf false))
+pub vast : nat 2000000000 ≤ value (to_bits (inf false))
 vast =
     let is : value 4746175415993761792 ≡ nat 2000000000 = mag-of 4746175415993761792 omega ∙ //_same _ _ _ _ (pow_pos 22) (pow_pos 0) omega in
     lin (mono 4746175415993761792 infinity omega omega & is) (reify atom) unfold follows in tt
@@ -179,6 +178,9 @@ held-top g M l u b m j g0 M0 none lM uM (_, inl h) = little g M l m g0 lM h
 held-top g M l u b m j g0 M0 none lM uM (_, inr (inl h)) = little g M (size u) m g0 uM h
 held-top g M l u b m j g0 M0 none lM uM (_, inr (inr (fin, _))) = absurd (subst IsFinite none fin)
 
+abbrev pub Ramping : input-Control → input-Input → sample-Trajectory → ℚ → Type 0
+Ramping c i tr M = (down : Bool) × (w0 w1 w2 w : ℕ) × Levelled c i M down w0 w1 w2 w × Ramp-words c i w w0 w1 w2 tr down
+
 turned : (down : Bool) (c A : ℚ) → toward down (c * A) ≡ c * signed down A
 turned true c A = ring (reify atom) (unfold alike in tt)
 turned false c A = refl
@@ -200,8 +202,7 @@ below-held : {i : input-Input} (l m : one_check-Limits) (s : one_check-State) �
 below-held l m s (inl e) = lin (ap (λ x. val x.v_max) e) (reify atom) unfold follows in tt
 below-held l m s (inr (_, (le, _), _, _, _, _)) = le
 
-pub levels : (i : input-Input) (tr : Rattle.motion.types.sample-Trajectory) (M : ℚ) → Bounded i M → Plainly i tr
-    → (down : Bool) × (w0 w1 w2 w : ℕ) × Levelled i M down w0 w1 w2 w × Ramp-words i.control i w w0 w1 w2 tr down
+pub levels : (i : input-Input) (tr : sample-Trajectory) (M : ℚ) → Bounded i.control i M → Plainly i tr → Ramping i.control i tr M
 levels i tr M (x-in, v-in, m-in, a-in, v-fits, a-fits, a-fin)
        (u, r, c, d, s, e, l, q, ((ur, ku), u2), ((cd, kc), c1), (_, _, S, E, still), (j-is, _, _, a-is, stands), (m, worded, holding, planned, brief, (w0, w1, w2, w, W0, W1, W2, W-is, (T0, T1', T2'), hold))) =
     let (l', ((ask, asks, ((((_, B0, B1, B2), short, _, p-in, e-in, _, _), _), _)), _, rate-is), lv, la, LV, LA) = under-limits s e m q worded planned in
@@ -274,3 +275,6 @@ levels i tr M (x-in, v-in, m-in, a-in, v-fits, a-fits, a-fin)
         (lin (last-is & F.0 & v-most & off.0 & O0.0 & O2.1 & m-in) (reify atom) unfold follows in tt, lin (last-is & F.1 & v-most & off.1 & O0.1 & O2.0 & m-in) (reify atom) unfold follows in tt) in
     let long : value w0 + value w1 + value w2 ≤ nat 7001 = lin (brief & T1.1 & T2.1 & T3.1 & T1.0 & T2.0 & T3.0) (reify atom) unfold follows in tt in
     (q.down, w0, w1, w2, w, (T0, T1', T2', long, A0, A1, A-most, first, last), hold)
+
+pub levels-at : (c : input-Control) (i : input-Input) (tr : sample-Trajectory) (M : ℚ) → i.control ≡ c → Bounded c i M → Plainly i tr → Ramping c i tr M
+levels-at c i tr M is bounds p = subst (λ c. Ramping c i tr M) is (levels i tr M (subst (λ c. Bounded c i M) (sym is) bounds) p)
