@@ -6,7 +6,9 @@ Each request is drawn around a motion that is known, mostly next to a tie: where
 hits it can be a long detour. `ends` follows the known motion in fractions: it has to keep the limits as given, and to end within `SHARE` of the table.
 Only "restarted far away" counts a motion that needs the room for rounded positions: the statements promise nothing there, so only this test asks for it.
 Then the answer may last its time s, 2⁻³⁸ of it and 2⁻⁴⁰ s more, and nothing beyond. In some requests the joints may arrive only from a time on, after whole
-cycles, or both: s is then a time that this allows, and answers under limits raised by a hair count too. So that a short wrong answer does not count as
+cycles, or both: s is then a time that this allows, and answers under limits raised by a hair count too. One joint is
+asked once more with these limits, and how often only they have an answer is bounded for each kind but groups that may arrive at any time, which
+check_fast_group.py asks. So that a short wrong answer does not count as
 a right one, `faulty` follows each answer in fractions too. The program is only asked for its answers, never whether they are right. The requests of `FIXED` are always asked.
 Of one joint with a jerk limit a few requests may go without an answer, at most `most_refused` of the share in `UNANSWERED`. Beside the kinds next to ties it is asked
 the ones of `DRAWN`, whose motions have round phases: there two motions meet, a joint starts with the speed 0 at the acceleration limit or ends like that, or the greatest speed is the limit itself.
@@ -23,7 +25,7 @@ from decimal import Decimal, localcontext
 from fractions import Fraction as F
 
 import check_fast_plain as one
-from check_fast_group import INF, KINDS as ORDINARY, Joint, Move, Planner, Ramps, fresh, joint, lifted, most_refused, off, phases_of, ride
+from check_fast_group import INF, KINDS as ORDINARY, RESCUED, Joint, Move, Planner, Ramps, fresh, joint, lifted, most_refused, off, phases_of, ride
 from parallel import each
 
 SHARE = F(3, 4)
@@ -255,6 +257,27 @@ def planned(planner, asked):
     r = Motion() if jerk else Ramps()
     code = (planner.library.fast_plan if jerk else planner.library.fast_plain)(ctypes.byref(q), ctypes.byref(r))
     return code, [(q, r)]
+
+
+def once_more(planner, x):
+    """What one joint gets that is also asked under limits raised by a hair: a word, and whether none was found under the limits as given."""
+    jerk = x[8] < INF
+    q = one.Request(0, one.State(*x[:3]), one.State(*x[3:6]), one.Limits(*x[6:9], 0.0, 0.0))
+    r, tries = Motion() if jerk else Ramps(), ctypes.c_uint32()
+    code = (planner.library.fast_raised_plan if jerk else planner.library.fast_raised_plain)(ctypes.byref(q), ctypes.byref(r), ctypes.byref(tries))
+    if code:
+        return "refused" if code == NO_ANSWER else "wrong", False
+    first, ((_, own),) = planned(planner, [x])
+    if tries.value in (2, 3):
+        q = lifted(joint(x))
+        y = (*x[:6], q.limits.v_max, q.limits.a_max, q.limits.j_max)
+    else:
+        q, y = joint(x), x
+    if (tries.value == 3) != (first != 0) or faulty(y, q, r, False):
+        return "wrong", False
+    if tries.value == 2 and lasts(r, steps(y, q, r)) * (1 + F(1, 2 ** 11)) > lasts(own, steps(x, joint(x), own)):
+        return "wrong", False
+    return "right", tries.value == 3
 
 
 def finite(r):
@@ -678,7 +701,8 @@ def whole(least, cycle, end=0.0):
 
 
 def paced(planner, asked, least, cycle, waits=None):
-    """The code, the answers as in `planned`, and the number of cycles; `planner.raised` says whether the answers are under raised limits."""
+    """The code, the answers as in `planned`, and the number of cycles; `planner.raised` says whether the answers are under raised limits,
+    and `planner.only_raised` whether none was found under those as given."""
     n, cycles, tries = len(asked), ctypes.c_double(-1), ctypes.c_uint32()
     joints = (Joint * n)(*map(joint, asked))
     more = ctypes.c_double(least), ctypes.c_double(cycle), ctypes.byref(cycles), ctypes.byref(tries)
@@ -686,11 +710,11 @@ def paced(planner, asked, least, cycle, waits=None):
     if len(kinds) > 1 or n > MANY or waits:
         moves, turns, before = (Move * n)(), (Ramps * n)(), (ctypes.c_double * (2 * n))(*(x for w in waits or [(0.0, 0.0)] * n for x in w))
         code = planner.call("fast_mixed_group", joints, moves, turns, ctypes.c_size_t(n), before, ctypes.c_size_t(2 * n), *more)
-        planner.raised = tries.value in (2, 3)
+        planner.raised, planner.only_raised = tries.value in (2, 3), tries.value == 3
         return code, [(q, m if x[8] < INF else r) for x, q, m, r in zip(asked, joints, moves, turns)], cycles.value
     answers = ((Move if kinds == {True} else Ramps) * n)()
     code = planner.call("fast_paced_group" if kinds == {True} else "fast_paced_plain_group", joints, answers, *more)
-    planner.raised = tries.value in (2, 3)
+    planner.raised, planner.only_raised = tries.value in (2, 3), tries.value == 3
     return code, list(zip(joints, answers)), cycles.value
 
 
@@ -887,6 +911,7 @@ def block(name, path, kind, jerk, n, count):
         asked, least, cycle, time, waits = resting(rng, jerk, n, pace) if what == WAITING else allowing(rng, what, jerk, n, pace)
         said, longest = on_pace(planner, asked, least, cycle, time, waits)
         counts[said] += 1
+        counts["only raised"] += said != "refused" and planner.only_raised
         if said != "right":
             late = said == "longer"
             worst.append((float(longest / time) if late else 0.0, float(longest - time) if late else 0.0, (least, cycle, waits, asked), float(time)))
@@ -896,6 +921,10 @@ def block(name, path, kind, jerk, n, count):
             counts["unknown"] += 1
             continue
         said, longest = judged(planner, asked, time)
+        if n == 1:
+            also, only = once_more(planner, asked[0])
+            counts["only raised"] += only
+            said = "wrong" if also == "wrong" else said
         counts[said] += 1
         if said == "longer":
             worst.append((float(longest / time), float(longest - time), asked, float(time)))
@@ -1047,12 +1076,15 @@ def main():
             worst += longest
         known = count - counts["unknown"]
         most = most_unanswered(kind, jerk, n, known)
-        bad = counts["right"] + min(counts["refused"], most) < known or known < LEAST_KNOWN * count
+        # That only raised limits have an answer has to stay an exception.
+        rescued = int(most_refused(RESCUED, known))
+        bad = counts["right"] + min(counts["refused"], most) < known or known < LEAST_KNOWN * count or counts["only raised"] > rescued
         failed |= bad
         longer = [x for x in worst if x[0]]
         print(f"{'FAIL' if bad else 'ok':5}{NAMES[jerk]:14}{', '.join(kind) if isinstance(kind, tuple) else kind:32}{n:2} joint{'s' if n > 1 else ' '} {known} of {count} with a known motion, "
               f"{counts['longer']} answers longer" + (f", up to {max(x[0] for x in longer):.3g} times and {max(x[1] for x in longer):.3g} s" if longer else "")
-              + f", {counts['refused']} without an answer{f', at most {most}' if most else ''}, {counts['wrong']} wrong", flush=True)
+              + f", {counts['refused']} without an answer{f', at most {most}' if most else ''}, {counts['wrong']} wrong, "
+              f"{counts['only raised']} only under raised limits, at most {rescued}", flush=True)
         if worst:
             times, _, asked, time = max(worst, key=lambda x: x[0])
             print(f"       {'the longest' if times else 'one without a right answer'}, where {time!r} s is enough: {asked}")
