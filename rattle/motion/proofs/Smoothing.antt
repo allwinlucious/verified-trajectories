@@ -10,7 +10,7 @@ from RattleFloats.Proofs.ErrorFree use canonicalize_finite, Good
 from RattleFloats.Proofs.Exact use fl-val, fl_of_Multiple, Multiple, Short, val_steps
 from RattleFloats.Proofs.FloatOps use abs_val, InRange, lt_iff, mul_val
 from RattleFloats.Proofs.Patterns use Good_in_range
-from RattleFloats.Proofs.Rounding use fl_error_in_binade, fl_mono, reach, step-add, step_mono
+from RattleFloats.Proofs.Rounding use fl-neg, fl_error_in_binade, fl_mono, reach, step-add, step_mono
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Support.Numbers use pow_mono, pow_pos
 from RattleFloats.Value use fl, IsFinite, step, val
@@ -26,15 +26,15 @@ from Rattle.motion.crate.proofs.Reaching use greater
 from Rattle.motion.crate.proofs.Seen use below, least, no-more
 from Rattle.motion.crate.proofs.Units use step-up
 from Rattle.motion.crate.proofs.Wider use from-T, is-true
-from Rattle.motion.specs use flag, Size, value
+from Rattle.motion.specs use flag, signed, Size, value
 from Rattle.motion.specs.Lemmas.FiniteWords use ample-room, finite-is, huge, size-finite
-from Rattle.motion.specs.Lemmas.Landed use few
+from Rattle.motion.specs.Lemmas.Landed use few, Onwards, onwards
 from Rattle.fast.specs use Planned, Planned-raised
 from Rattle.fast.specs.Clause use words
 from Rattle.fast.specs.Near use forwards
 from Rattle.fast.specs use back-row
 from Rattle.fast.types use level-Row, one-Plan, one_check-Limits, one_check-State
-from Rattle.motion.specs.Seen use facing, Dropped, Halved, Words-jerk, Said, Said-peak
+from Rattle.motion.specs.Seen use facing, Dropped, Halved, Onward, Peak-word, Reads, Words-jerk, Said, Said-peak
 from Rattle.pairs.specs use part, power, size
 from native.Rat use nat_mono, stable, total
 from Rattle.fast.specs.LeastTime.Contract use real, total as total'
@@ -44,6 +44,7 @@ from reals.Field.CompleteField use abs as abs', rat, ◌*◌ as ◌*'◌, ◌+�
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.FieldLaws use rat-mul
 from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+use reals.Solver.Order as O
 from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
@@ -168,34 +169,39 @@ product-word k x unit r x-fits u-fits r-fits (small', U, one') X is =
 
 pub checked-brought-returns {𝓁} : checked-brought-returns-goal {𝓁}
 checked-brought-returns known k halved X =
-    (product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 known.mul.range.0 halved X known.mul.ensures.value).2
+    let h = product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 known.mul.range.0 halved X known.mul.ensures.value in
+    (word _ (h.0, known.mul.range.0) ∙ h.1, h.2)
 
 pub checked-peak-returns {𝓁} : checked-peak-returns-goal {𝓁}
-checked-peak-returns known k halved X = elim known.if-faint.branch [
-    | inr w ↦ inl (subst (λ r. Said (val known.args.unit) known.args.x (to_bits r)) (sym w.value-is)
-        (product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 w.mul-else-faint.range.0 halved X w.mul-else-faint.ensures.value).2)
-    | inl w ↦
-      let (D, small) = known.faint.ensures.value w.if-faint.is in
-      let (B, scaled') = step-up k known.args.beside known.args.unit known.div.result known.ranges.beside.0 known.ranges.unit.0 halved known.div.ensures.value D in
-      let (M, m-is, said) = product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 w.mul.range.0 halved X w.mul.ensures.value in
-      let q = val known.args.x * val known.args.unit in
-      let b = val known.args.beside in
-      subst (λ r. Said-peak (val known.args.unit) (nat (2 ^ k)) known.args.x b (to_bits r)) (sym (w.value-is ∙ w.most.ensures.value))
-        (larger w.mul.result known.args.beside (lt w.mul.result known.args.beside) refl
-          {A = λ r. Said (val known.args.unit) known.args.x (to_bits r)} {B = λ r. Dropped (nat (2 ^ k) * b) × (value (to_bits r) ≡ b) × (val known.args.unit * val known.args.x ≤ b)} said
-          (λ less. (subst Dropped scaled' small, word _ (B, known.ranges.beside.0),
-            elim (≤_dec q b) [
-              | inl it ↦ lin it (reify atom) unfold follows in tt
-              | inr no' ↦
-                let up = fl_mono binary64 b q (total _ _ no') in
-                let same = fl-val binary64 known.args.beside known.ranges.beside.0 B in
-                absurd ((lt_iff _ _ M B).0 (is-true less) (lin (up & same & m-is) (reify atom) unfold follows in tt))
-            ])))
-  ]
+checked-peak-returns known k halved X B =
+    let (M, m-is, said) = product-word k _ _ _ known.ranges.x.0 known.ranges.unit.0 known.mul.range.0 halved X known.mul.ensures.value in
+    let m-word = word _ (M, known.mul.range.0) ∙ m-is in
+    let b-word = word _ (B, known.ranges.beside.0) in
+    subst (λ r. Peak-word u' x' b (to_bits r)) (sym known.most.ensures.value)
+      (larger (lt known.mul.result known.args.beside) refl M B m-is m-word b-word said)
   where
-    larger : (m b : Float) (o : Bool) → lt m b ≡ o → {A B : Float → Type 0} → A m → (lt m b ≡ true → B b) → A (cond o b m) ⊎ B (cond o b m)
-    larger m b true less a f = inr (f less)
-    larger m b false less a f = inl a
+    x' : Float
+    x' = known.args.x
+    u' : ℚ
+    u' = val known.args.unit
+    b : ℚ
+    b = val known.args.beside
+    larger : (o : Bool) → lt known.mul.result known.args.beside ≡ o → IsFinite known.mul.result → IsFinite known.args.beside → val known.mul.result ≡ fl binary64 (val x' * u')
+        → value (to_bits known.mul.result) ≡ fl binary64 (val x' * u') → value (to_bits known.args.beside) ≡ b → Said u' x' (to_bits known.mul.result)
+        → Peak-word u' x' b (to_bits (cond o known.args.beside known.mul.result))
+    larger true less M B m-is m-word b-word said =
+        let up = (lt_iff _ _ M B).0 (is-true less) in
+        (lin b-word (reify atom) unfold follows in tt, lin (b-word & up & m-is) (reify atom) unfold follows in tt,
+         inr (b-word, elim (≤_dec (val x' * u') b) [
+           | inl it ↦ lin it (reify atom) unfold follows in tt
+           | inr no' ↦
+             let more = fl_mono binary64 b (val x' * u') (total _ _ no') in
+             let same = fl-val binary64 known.args.beside known.ranges.beside.0 B in
+             absurd (up (lin (more & same & m-is) (reify atom) unfold follows in tt))
+         ]))
+    larger false not-less M B m-is m-word b-word said =
+        let down : b ≤ val known.mul.result = stable _ _ (λ up. false≢true (sym not-less ∙ from-T _ ((lt_iff _ _ M B).1 up))) in
+        (lin (m-word & m-is & down) (reify atom) unfold follows in tt, lin m-word (reify atom) unfold follows in tt, inl said)
 
 -- The words of the planner's row are numbers up to 2⁶⁰.
 abbrev pub Moderately : Float → Type 0
@@ -254,8 +260,68 @@ turned-by : (down : Bool) (x b : Float) → T (F.fits binary64 x) → ((down ≡
 turned-by down x b fits (inl (d, is)) = ap val is ∙ minus x fits ∙ ap (λ d. facing d (val x)) (sym d)
 turned-by down x b fits (inr (d, is)) = ap val is ∙ ap (λ d. facing d (val x)) (sym d)
 
+-- ---- No phase runs backward
+
+pub halved-low : (unit : Float) (k : ℕ) → Halved unit k → 𝟘 ≤ val unit
+halved-low unit k (_, _, one') = total _ _ (λ down.
+    let k0 : 𝟘 ≤ nat (2 ^ k) = lin (nat_mono 1 (2 ^ k) (pow_pos k)) (reify atom) unfold follows in tt in
+    no-one (lin (one' & k0 ✕ down) (reify atom) unfold follows in tt))
+  where
+    no-one : nat 1 ≤ 𝟘 → ⊥
+    no-one h = lin h (reify atom) unfold follows in tt
+
+row-onwards : (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → Planned-raised s e l q → Onwards (signed q.down (val s.a)) (signed q.down (val e.a)) (words (forwards q))
+row-onwards s e l q (inl ((ask, asks, right), _, _)) =
+    let pos : 𝟘 < ask.j = lin (asks.14 & asks.4.1) (reify atom) unfold follows in tt in
+    subst₂ (λ b f. Onwards (signed q.down b) (signed q.down f) (words (forwards q))) asks.11 asks.13 (onwards ask _ q.down _ pos right)
+row-onwards s e l q (inr (_, wide, _, _, _, _, ((ask, asks, right), _, _), _)) =
+    let pos : 𝟘 < ask.j = lin (asks.14 & asks.4.1) (reify atom) unfold follows in tt in
+    subst₂ (λ b f. Onwards (signed q.down b) (signed q.down f) (words (forwards q))) asks.11 asks.13 (onwards ask _ q.down _ pos right)
+
+-- Rounded, what is no less than none stays so.
+fl-none : fl binary64 𝟘 ≡ 𝟘
+fl-none =
+    let same : neg 𝟘 ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+    lin (ap (fl binary64) same & fl-neg binary64 𝟘) (reify atom) unfold follows in tt
+
+pub kept-low : (x u' : ℚ) → 𝟘 ≤ x → 𝟘 ≤ u' → 𝟘 ≤ fl binary64 (x * u')
+kept-low x u' x0 u0 = lin (fl_mono binary64 𝟘 (x * u') (lin (x0 ✕ u0) (reify atom) unfold follows in tt) & fl-none) (reify atom) unfold follows in tt
+
+both-low : (x y u' : ℚ) → 𝟘 ≤ x + y → 𝟘 ≤ u' → 𝟘 ≤ fl binary64 (x * u') + fl binary64 (y * u')
+both-low x y u' xy u0 =
+    lin (fl_mono binary64 (neg (y * u')) (x * u') (lin (xy ✕ u0) (reify atom) unfold follows in tt) & fl-neg binary64 (y * u')) (reify atom) unfold follows in tt
+
+Seen-as : (r x y : ℚ) → Type 0
+Seen-as r x y = (y ≡ r * x) ⊎ (Dropped (r * x) × (y ≡ 𝟘))
+
+other-way : (r x y : ℚ) → Seen-as r x y → Seen-as r (𝟘 - x) (𝟘 - y)
+unfolding Seen-as
+other-way r x y (inl is) = inl (lin is (reify atom) unfold follows in tt)
+other-way r x y (inr (small, none)) =
+    let turned : r * (𝟘 - x) ≡ neg (r * x) = ring (reify atom) (unfold alike in tt) in
+    inr (lin (small & ap abs turned & O.abs-neg ℚ_algebra (r * x)) (reify atom) unfold follows in tt, lin none (reify atom) unfold follows in tt)
+
+faced : (down : Bool) (r x y : ℚ) → Seen-as r x y → Seen-as r (facing down x) (signed down y)
+faced true r x y h = subst (Seen-as r (𝟘 - x)) (ring (reify atom) (unfold alike in tt)) (other-way r x y h)
+faced false r x y h = h
+
+still-finite : (x : Float) → IsFinite x → IsFinite (F.neg x)
+still-finite (fin _ _ _) h = tt
+still-finite (inf _) h = h
+still-finite (nan _ _ _) h = h
+
+-- What the program takes for a peak is what the planner answers: the acceleration beside it only where the planner takes that for 0.
+peaked : (u' r : ℚ) (x : Float) (b b' : ℚ) (w : ℕ) → u' * r ≡ nat 1 → 𝟘 ≤ u' → Peak-word u' x b w → Seen-as r b b' → b' ≤ val x → Said-peak u' r x b w
+unfolding Seen-as
+peaked u' r x b b' w one' u0 (_, _, inl said) reads up = inl said
+peaked u' r x b b' w one' u0 (_, _, inr (is, low)) (inr (small, _)) up = inr (small, is, low)
+peaked u' r x b b' w one' u0 (_, _, inr (is, low)) (inl same) up =
+    let more : b ≤ u' * val x = lin (up ✕ u0 & multiple u' same & multiple b one') (reify atom) unfold follows in tt in
+    inl (both _ _ (lin (is & low & more) (reify atom) unfold follows in tt) (lin (is & low & more) (reify atom) unfold follows in tt))
+
 pub checked-smooth-returns {𝓁} : checked-smooth-returns-goal {𝓁}
-checked-smooth-returns known k s e l halved sees planned = 
+unfolding Seen-as
+checked-smooth-returns known k s e l halved A0 AF sees planned =
     let q = known.args.q.now in
     let i = known.args.input.now in
     let n = known.if-back in
@@ -284,16 +350,56 @@ checked-smooth-returns known k s e l halved sees planned =
         | inl w ↦ inl (w.if-down.is, w.value-field-0-is, w.value-field-1-is)
         | inr w ↦ inr (w.if-down.is, w.value-field-0-is, w.value-field-1-is)
       ]) in
-    let P' = known.peak.ensures.value k halved (back _ _ row.0 few'.0).0 in
-    let Z' = known.peak-2.ensures.value k halved (back _ _ row.1 few'.1).0 in
-    let H' = known.brought.ensures.value k halved (back _ _ row.2 few'.2).0 in
-    let K' = known.brought-2.ensures.value k halved (back _ _ row.3 few'.3).0 in
-    let C' = known.brought-3.ensures.value k halved (back _ _ row.4 few'.4).0 in
-    (to_bits known.peak.result, to_bits known.peak-2.result, to_bits known.brought.result, to_bits known.brought-2.result, to_bits known.brought-3.result,
-     subst₂ (λ x b. Said-peak u' r x b (to_bits known.peak.result)) row.0 b-is P',
-     subst₂ (λ x b. Said-peak u' r x b (to_bits known.peak-2.result)) row.1 (minus _ known.ranges-f.f.0 ∙ ap (λ z. 𝟘 - z) f-is) Z',
-     subst (λ x. Said u' x (to_bits known.brought.result)) row.2 H', subst (λ x. Said u' x (to_bits known.brought-2.result)) row.3 K',
-     subst (λ x. Said u' x (to_bits known.brought-3.result)) row.4 C',
+    let ends : IsFinite known.if-down.value-field-0 × IsFinite known.if-down.value-field-1 = elim known.if-down.branch [
+        | inl w ↦ (subst IsFinite (sym w.value-field-0-is) (still-finite _ A0), subst IsFinite (sym w.value-field-1-is) (still-finite _ AF))
+        | inr w ↦ (subst IsFinite (sym w.value-field-0-is) A0, subst IsFinite (sym w.value-field-1-is) AF)
+      ] in
+    let P' = known.peak.ensures.value k halved (back _ _ row.0 few'.0).0 ends.0 in
+    let Z' = known.peak-2.ensures.value k halved (back _ _ row.1 few'.1).0 (still-finite _ ends.1) in
+    let H' = product-word k _ _ _ known.ranges-h.h.0 u-fits known.mul.range.0 halved (back _ _ row.2 few'.2).0 known.mul.ensures.value in
+    let K' = product-word k _ _ _ known.ranges-k.k.0 u-fits known.mul-2.range.0 halved (back _ _ row.3 few'.3).0 known.mul-2.ensures.value in
+    let C' = product-word k _ _ _ known.ranges.q-row-c.0 u-fits known.mul-3.range.0 halved (back _ _ row.4 few'.4).0 known.mul-3.ensures.value in
+    let W = forwards q in
+    let β = facing q.down (val i.current.a) in
+    let φ = facing q.down (val i.target.a) in
+    let w0 = to_bits known.peak.result in
+    let w1 = to_bits known.peak-2.result in
+    let P2 : Peak-word u' W.p β w0 = subst₂ (λ x b. Peak-word u' x b w0) row.0 b-is P' in
+    let Z2 : Peak-word u' W.z (𝟘 - φ) w1 = subst₂ (λ x b. Peak-word u' x b w1) row.1 (minus _ known.ranges-f.f.0 ∙ ap (λ z. 𝟘 - z) f-is) Z' in
+    let as-word = λ (x y : Float) (e : x ≡ y) (r : Float) (fits : T (F.fits binary64 r)) (h : IsFinite r × (val r ≡ fl binary64 (val x * u')) × Said u' x (to_bits r)).
+          let it : (value (to_bits r) ≡ fl binary64 (val y * u')) × Said u' y (to_bits r) = (word r (h.0, fits) ∙ h.1 ∙ ap (λ x. fl binary64 (val x * u')) e, subst (λ x. Said u' x (to_bits r)) e h.2) in it in
+    let H2 = as-word _ _ row.2 _ known.mul.range.0 H' in
+    let K2 = as-word _ _ row.3 _ known.mul-2.range.0 K' in
+    let C2 = as-word _ _ row.4 _ known.mul-3.range.0 C' in
+    let valued = λ (x : Float) (x' : Float) (e : x' ≡ x) (fits : T (F.fits binary64 x')) (h : Moderately x). word x (h.0, fits' _ _ e fits) in
+    let vp = valued _ _ row.0 known.ranges-p.p.0 few'.0 in
+    let vz = valued _ _ row.1 known.ranges-z.z.0 few'.1 in
+    let vh = valued _ _ row.2 known.ranges-h.h.0 few'.2 in
+    let vk = valued _ _ row.3 known.ranges-k.k.0 few'.3 in
+    let vc = valued _ _ row.4 known.ranges.q-row-c.0 few'.4 in
+    let N = row-onwards s e l q planned in
+    let r1 = nat_mono 1 (2 ^ k) (pow_pos k) in
+    let u0 : 𝟘 ≤ u' = halved-low known.args.unit k halved in
+    let one' : u' * r ≡ nat 1 = halved.2 in
+    let onward : Onward β φ w0 w1 (to_bits known.mul.result) (to_bits known.mul-2.result) (to_bits known.mul-3.result) =
+          (P2.0, lin (P2.1 & Z2.1 & both-low (val W.p) (val W.z) u' (lin (N.2 & vp & vz) (reify atom) unfold follows in tt) u0) (reify atom) unfold follows in tt, Z2.0,
+           lin (H2.0 & kept-low (val W.h) u' (lin (N.1 & vh) (reify atom) unfold follows in tt) u0) (reify atom) unfold follows in tt,
+           lin (K2.0 & kept-low (val W.k) u' (lin (N.3 & vk) (reify atom) unfold follows in tt) u0) (reify atom) unfold follows in tt,
+           lin (C2.0 & kept-low (val W.c) u' (lin (N.5 & vc) (reify atom) unfold follows in tt) u0) (reify atom) unfold follows in tt,
+           elim N.6 [
+             | inl none ↦
+               let c0 : 𝟘 ≤ 𝟘 - val W.c = lin (none & vc) (reify atom) unfold follows in tt in
+               inl (lin (C2.0 & fl_mono binary64 (val W.c * u') 𝟘 (lin (c0 ✕ u0) (reify atom) unfold follows in tt) & fl-none) (reify atom) unfold follows in tt)
+             | inr (P0, Z0) ↦ inr (lin (P2.1 & kept-low (val W.p) u' (lin (P0 & vp) (reify atom) unfold follows in tt) u0) (reify atom) unfold follows in tt,
+                 lin (Z2.1 & kept-low (val W.z) u' (lin (Z0 & vz) (reify atom) unfold follows in tt) u0) (reify atom) unfold follows in tt)
+           ]) in
+    let seen-start : Seen-as r (val i.current.a) (val s.a) = sees.4.1 in
+    let seen-end : Seen-as r (val i.target.a) (val e.a) = sees.5.1 in
+    let zφ : Seen-as r (𝟘 - φ) (𝟘 - signed q.down (val e.a)) = other-way _ _ _ (faced q.down _ _ _ seen-end) in
+    (w0, w1, to_bits known.mul.result, to_bits known.mul-2.result, to_bits known.mul-3.result,
+     peaked u' r W.p β (signed q.down (val s.a)) w0 one' u0 P2 (faced q.down _ _ _ seen-start) (lin (N.0 & vp) (reify atom) unfold follows in tt),
+     peaked u' r W.z (𝟘 - φ) (𝟘 - signed q.down (val e.a)) w1 one' u0 Z2 zφ (lin (N.4 & vz) (reify atom) unfold follows in tt),
+     H2.1, K2.1, C2.1, onward,
      (refl, elim known.if-down-2.branch [
         | inl w ↦ w.value-is ∙ ap flag (sym w.if-down-2.is)
         | inr w ↦ w.value-is ∙ ap flag (sym w.if-down-2.is)
