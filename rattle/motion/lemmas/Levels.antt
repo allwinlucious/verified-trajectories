@@ -12,7 +12,7 @@ from Rattle.fast.specs use Contained, lift, Plain-Planned, Plain-Planned-raised,
 from Rattle.fast.specs.Group use TOP
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs.Lemmas.Floats use plain, product, sizes, triangle
-from Rattle.fast.specs.PlainClause use ended, lasted, Plain-Ask, reached, toward
+from Rattle.fast.specs.PlainClause use ended, lasted, Plain-Ask, Plain-Asks, reached, toward
 from Rattle.fast.types use one_check-Limits, one_check-State, plain-Plan
 from Rattle.motion.specs.Lemmas.Formed use Fit
 from Rattle.motion.specs use Finite, infinity, signed, Size, value, Limit as Word-limit
@@ -202,6 +202,37 @@ below-held : {i : input-Input} (l m : one_check-Limits) (s : one_check-State) �
 below-held l m s (inl e) = lin (ap (λ x. val x.v_max) e) (reify atom) unfold follows in tt
 below-held l m s (inr (_, (le, _), _, _, _, _)) = le
 
+-- What counts for the planner of a joint at one rate, in units of which 1 has g for the speed: no more than M, up to what a start may be past a limit, and the rate
+-- of the request.
+pub counted-plain : (i : input-Input) (M g r c : ℚ) (s e : one_check-State) (l m l' : one_check-Limits) (ask : Plain-Ask) {Free Close' : ℚ → Type 0} → Bounded i.control i M
+    → g * (r * c) ≡ nat 1 → 𝟘 ≤ g → g ≤ nat 2 → Reads (r * c * val (speed i.control i.current)) s.v → val s.a ≡ 𝟘 → l.j_max ≡ inf false → val l.a_max ≡ c * val (rate i.control i.limits)
+    → Stands (top i.control i.limits) (r * c) l.v_max Free Close' → Holding i s l m → val l'.v_max ≤ val m.v_max + part 42 * val m.v_max → Limit m.v_max → Limit m.a_max
+    → Plain-Asks s e l' ask
+    → (val m.a_max ≡ c * val (rate i.control i.limits)) × (g * ask.v ≤ (M + part 46 * M) + part 42 * (M + part 46 * M)) × Size (g * val s.v) M × Size (val (speed i.control i.current) - g * val s.v) (2 // (10 ^ 60))
+counted-plain i M g r c s e l m l' ask {Free} {Close'} (x-in, v-in, m-in, a-in, v-fits, a-fits, a-fin) back g0 g2 S still j-is a-is stands holding lv LV LA asks =
+    let x0 = val (speed i.control i.current) in
+    let ma-is : val m.a_max ≡ c * val (rate i.control i.limits) = elim holding [
+        | inl e ↦ ap (λ x. val x.a_max) e ∙ a-is
+        | inr (_, _, (_, inl e), _, _, _) ↦ e ∙ a-is
+        | inr (_, _, (_, inr e), _, _, _) ↦ absurd (positive (val m.a_max) LA.1 (lin (e & ap size still & plain 𝟘 none-less) (reify atom) unfold follows in tt))
+      ] in
+    let M0 : 𝟘 ≤ M = lin m-in (reify atom) unfold follows in tt in
+    let (start-in, off) = read-back g (r * c) x0 M s.v back g0 g2 M0 (from-abs x0 M x-in) S in
+    let size-in : g * size (val s.v) ≤ M = times-size g _ _ g0 start-in in
+    let lv-cap : val l.v_max ≤ nat 1000000000 = lin (total _ _ LV.2 & below-held l m s holding) (reify atom) unfold follows in tt in
+    let lv-in : g * val l.v_max ≤ M = stood _ g (r * c) M _ {Free = Free}
+            {Close = λ y. (y ≤ 1 // 1000000) ⊎ Close' y} back g0 g2 v-fits v-in lv-cap stands in
+    let mv-in : g * val m.v_max ≤ M + part 46 * M = elim holding [
+        | inl e ↦ lin (multiple g (ap (λ x. val x.v_max) e) & lv-in & M0) (reify atom) unfold follows in tt
+        | inr (_, raised, _, _, _, _) ↦ held-top g M _ _ _ _ l.j_max g0 M0 j-is lv-in size-in raised
+      ] in
+    let v-gap : 𝟘 ≤ val m.v_max + part 42 * val m.v_max - val l'.v_max = lin lv (reify atom) unfold follows in tt in
+    let v-most : g * ask.v ≤ (M + part 46 * M) + part 42 * (M + part 46 * M) = elim asks.5 [
+        | inl (_, is) ↦ lin (multiple g is & g0 ✕ v-gap & mv-in) (reify atom) unfold follows in tt
+        | inr (_, is) ↦ lin (multiple g is & multiple g (ap size asks.4.1) & size-in & M0) (reify atom) unfold follows in tt
+      ] in
+    (ma-is, v-most, start-in, off)
+
 pub levels : (i : input-Input) (tr : sample-Trajectory) (M : ℚ) → Bounded i.control i M → Plainly i tr → Ramping i.control i tr M
 levels i tr M (x-in, v-in, m-in, a-in, v-fits, a-fits, a-fin)
        (u, r, c, d, s, e, l, q, ((ur, ku), u2), ((cd, kc), c1), (_, _, S, E, still), (j-is, _, _, a-is, stands), (m, worded, holding, planned, brief, (w0, w1, w2, w, W0, W1, W2, W-is, (T0, T1', T2'), hold))) =
@@ -218,11 +249,10 @@ levels i tr M (x-in, v-in, m-in, a-in, v-fits, a-fits, a-fin)
     let back : g * (r * c) ≡ nat 1 = lin (multiple (d * c) ur & cd) (reify atom) unfold follows in tt in
     -- the limits
     let L' = asks.1 in
-    let ma-is : val m.a_max ≡ c * val (rate i.control i.limits) = elim holding [
-        | inl e ↦ ap (λ x. val x.a_max) e ∙ a-is
-        | inr (_, _, (_, inl e), _, _, _) ↦ e ∙ a-is
-        | inr (_, _, (_, inr e), _, _, _) ↦ absurd (positive (val m.a_max) LA.1 (lin (e & ap size still & plain 𝟘 none-less) (reify atom) unfold follows in tt))
-      ] in
+    let M0 : 𝟘 ≤ M = lin m-in (reify atom) unfold follows in tt in
+    let (ma-is, v-most, start-in, off) = counted-plain i M g r c s e l m l' ask {Free = Speed-free (val s.v) (val e.v) (val q.ramps.time) (λ g. g ≡ c * val (rate i.control i.limits))}
+          {Close' = Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) (val q.ramps.time) (λ g. g ≡ c * val (rate i.control i.limits))}
+          (x-in, v-in, m-in, a-in, v-fits, a-fits, a-fin) back g0 g2 S still j-is a-is stands holding lv LV LA asks in
     let A = value w in
     let cA : c * A ≡ ask.a = W-is ∙ ap val rate-is ∙ sym asks.4.3 in
     let A-back : A ≡ d * ask.a = lin (multiple d cA & multiple A cd) (reify atom) unfold follows in tt in
@@ -238,21 +268,6 @@ levels i tr M (x-in, v-in, m-in, a-in, v-fits, a-fits, a-fin)
     let A-most : A ≤ value (to_bits (rate i.control i.limits)) + part 42 * value (to_bits (rate i.control i.limits)) =
         lin (d0 ✕ gap & multiple (value (to_bits (rate i.control i.limits)) + part 42 * value (to_bits (rate i.control i.limits)) - A) cd) (reify atom) unfold follows in tt in
     -- the speeds
-    let M0 : 𝟘 ≤ M = lin m-in (reify atom) unfold follows in tt in
-    let (start-in, off) = read-back g (r * c) x0 M s.v back g0 g2 M0 (from-abs x0 M x-in) S in
-    let size-in : g * size (val s.v) ≤ M = times-size g _ _ g0 start-in in
-    let lv-cap : val l.v_max ≤ nat 1000000000 = lin (total _ _ LV.2 & below-held l m s holding) (reify atom) unfold follows in tt in
-    let lv-in : g * val l.v_max ≤ M = stood _ g (r * c) M _ {Free = Speed-free (val s.v) (val e.v) (val q.ramps.time) (λ g. g ≡ c * val (rate i.control i.limits))}
-            {Close = λ y. (y ≤ 1 // 1000000) ⊎ Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) (val q.ramps.time) (λ g. g ≡ c * val (rate i.control i.limits)) y} back g0 g2 v-fits v-in lv-cap stands in
-    let mv-in : g * val m.v_max ≤ M + part 46 * M = elim holding [
-        | inl e ↦ lin (multiple g (ap (λ x. val x.v_max) e) & lv-in & M0) (reify atom) unfold follows in tt
-        | inr (_, raised, _, _, _, _) ↦ held-top g M _ _ _ _ l.j_max g0 M0 j-is lv-in size-in raised
-      ] in
-    let v-gap : 𝟘 ≤ val m.v_max + part 42 * val m.v_max - val l'.v_max = lin lv (reify atom) unfold follows in tt in
-    let v-most : g * ask.v ≤ (M + part 46 * M) + part 42 * (M + part 46 * M) = elim asks.5 [
-        | inl (_, is) ↦ lin (multiple g is & g0 ✕ v-gap & mv-in) (reify atom) unfold follows in tt
-        | inr (_, is) ↦ lin (multiple g is & multiple g (ap size asks.4.1) & size-in & M0) (reify atom) unfold follows in tt
-      ] in
     let P = scaled-size g _ _ g0 p-in in
     let F = scaled-size g _ _ g0 e-in in
     let σ = signed q.down A in

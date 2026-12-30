@@ -290,6 +290,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
 | motion | `src/plan.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | the same search on the numbers of the heap: `decode`, `times`, `at_most`. Only `plan` between moving states runs it, at most once |
+| motion | `src/braking.rt` | `root` | recursion | 1 | `left`: 63 | at most 63 halvings, 4 next to a good guess | `decode`, one square, one `at_most` on exact numbers. For the peak of a stop |
 | motion | `src/axes.rt` | `plan_axes` | loop | 1 | `left` | at most 4 | the motions of all joints written, in `rows` |
 | motion | `src/axes.rt` | `each` | loop | 1 | `length axes - i` | `n` | the plan of one joint |
 | motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked |
@@ -337,6 +338,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/quick.rt` | `searched` | loop | 1 | the joints left | `n` | one place filled |
 | group_motion | `src/quick.rt` | `solved` | loop | 1 | the joints left | `n` | two limits widened, in floats |
 | group_motion | `src/quick.rt` | `tried` | loop | 2 | the joints left | `n` each | three places filled; one sum of floats |
+| group_motion | `src/quick.rt` | `longest_left` | loop | 1 | the joints left | `n` | a few operations on floats |
 | group_motion | `src/quick.rt` | `kind_of` | loop | 1 | the joints left | `n` | one compare |
 | group_motion | `src/quick.rt` | `when` | loop | 1 | the joints left | `n` | three divisions, in floats |
 | group_motion | `src/quick.rt` | `filled` | loop | 1 | the joints left | `n` | two limits in place of missing ones, in floats |

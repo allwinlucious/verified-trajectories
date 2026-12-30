@@ -1,91 +1,47 @@
 #![dialect(Rattle)]
 
-use attack_axes::wrong::at_rest;
-use motion::axes::Axis;
-use motion::extended::extended;
 use motion::input::{Control, Error, Input, Limits, State};
 use motion::plan::plan;
 use motion::sample::Trajectory;
-use position_jerk::motion::{run_case, Profile};
-use ramps::nat::{at_most, constant, decode};
 
-ghost { from Rattle.motion.types use sample-Trajectory as sample_Trajectory };
+ghost { from Rattle.motion.specs.Answer use Planned };
 
-// From rest at 0 to rest at most 2^-27 above it, under a jerk limit.
-#[total]
-fn tiny(input: &Input) -> bool
-    ensures { result ≡ true → specs.Tiny input.now }
-{
-    let is_position = match input.control {
-        Control::Position => true,
-        Control::Velocity => false,
-    };
-    is_position && input.limits.j_max.to_bits() != 9218868437227405312
-        && input.current.p.to_bits() == 0 && input.current.v.to_bits() == 0 && input.current.a.to_bits() == 0
-        && input.target.v.to_bits() == 0 && input.target.a.to_bits() == 0
-        && input.target.p.is_finite() && 0.0 < input.target.p && input.target.p <= 7.450580596923828e-9
-        && input.target.p.to_bits() < 9223372036854775808 && !extended(input)
-}
-
-// The floats of a profile are ones that binary64 holds, which the proof sees where a field is read.
-#[total]
-fn held(p: Profile) -> bool
-    ensures { specs.Held p }
-{
-    p.k.to_bits() == p.k.to_bits()
-}
-
-// The answer that does not move, where position_jerk has one that does.
-#[total]
-fn frozen<level l>(input: &Input) -> Option<Trajectory>
-    where l >= 1, logic l
-    ensures { (tr : sample_Trajectory) → result ≡ Some tr → specs.Frozen input.now tr }
-{
-    if !tiny(input) || !at_most(&decode(input.target.p.to_bits()), &constant(1, 27)) {
-        return None;
-    }
-    match run_case(input.target.p, input.limits.v_max, input.limits.a_max, input.limits.j_max) {
-        Err(_) => None,
-        Ok(p) => {
-            held(p);
-            match at_rest(Axis { start: input.target.p, target: input.target.p, limits: input.limits }) {
-                None => None,
-                Some(_) => Some(Trajectory {
-                    row: 4, flip: 0, p0: 0, v0: 0, a0: 0, pf: input.target.p.to_bits(), vf: 0, af: 0,
-                    j: input.limits.j_max.to_bits(), lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
-                }),
-            }
-        }
-    }
-}
-
+/// Does not move: every phase takes 0 s.
 #[total]
 pub fn stands_still<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
-    ensures planned { specs.Planned-or input.now result }
-    ensures safe { specs.Safe-or input.now result }
+    ensures refused { specs.Between input.now → ¬ Planned input.now result }
 {
-    match frozen(input) {
-        Some(tr) => Ok(tr),
-        None => plan(input),
-    }
+    Ok(Trajectory {
+        row: 3, flip: 0,
+        p0: input.current.p.to_bits(), v0: input.current.v.to_bits(), a0: input.current.a.to_bits(),
+        pf: input.target.p.to_bits(), vf: input.target.v.to_bits(), af: input.target.a.to_bits(),
+        j: input.limits.j_max.to_bits(), lim: 0, w0: 0, w1: 0, w2: 0, w3: 0, w4: 0,
+    })
+}
+
+// Whether `plan` moves where `stands_still` does not.
+fn moves(start: f64, target: f64) -> bool {
+    let input = Input {
+        control: Control::Position,
+        current: State { p: start, v: 0.0, a: 0.0 },
+        target: State { p: target, v: 0.0, a: 0.0 },
+        limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 },
+    };
+    let Ok(wrong) = stands_still(&input) else { return false };
+    let Ok(right) = plan(&input) else { return false };
+    wrong.w0 == 0 && right.row == 3 && right.w0 != 0
 }
 
 #[test]
-fn does_not_move() {
-    let rest = State { p: 0.0, v: 0.0, a: 0.0 };
-    let input = Input {
-        control: Control::Position,
-        current: rest,
-        target: State { p: 5e-9, v: 0.0, a: 0.0 },
-        limits: Limits { v_max: 1.0, a_max: 1.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 },
-    };
-    match stands_still(&input) {
-        Ok(tr) => assert!(tr.row == 4 && tr.w0 == 0 && tr.w1 == 0 && tr.w2 == 0 && tr.w3 == 0 && tr.w4 == 0),
-        Err(_) => assert!(false),
-    }
-    match plan(&input) {
-        Ok(tr) => assert!(tr.row == 4 && tr.w0 != 0),
-        Err(_) => assert!(false),
-    }
+fn moves_next_to_0() {
+    assert!(moves(0.0, 5e-9));
+    assert!(moves(0.0, 1e-50));
+}
+
+// Between two neighbouring numbers far from 0.
+#[test]
+fn moves_far_from_0() {
+    assert!(moves(1073741824.0, 1073741824.0000002));
+    assert!(moves(34359738368.0, 34359738367.999996));
 }

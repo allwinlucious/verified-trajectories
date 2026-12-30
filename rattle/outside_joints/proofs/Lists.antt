@@ -4,15 +4,17 @@ mod Lists ⦃this_target : ThisTarget⦄ where
 -- The lists of joints, ways back, questions and motions go side by side.
 from Prim.Native.Nat use suc, zero as nought
 use Rattle.joint_modes.specs as J
-from Rattle.joint_modes.specs.Lemmas.Lists use none-some
-from Rattle.joint_modes.specs.Lemmas.Slower use one
+from Rattle.joint_modes.specs.Lemmas.Elsewhere use motion-on
+from Rattle.joint_modes.specs.Lemmas.Lists use none-some, some-at, some-inside
+from Rattle.joint_modes.specs.Lemmas.Slower use Stored, one
 from Rattle.joint_modes.types use joints-Joint, joints-Mode, motion-Motion as Main, IfNecessary, Independent, Line, Off, Own, Shared, Time
 from Rattle.motion.specs use value
 from Rattle.motion.types use input-Input, input-State, sample-Trajectory
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
-from Rattle.outside_joints.specs use All-keep, All-slow, Keeps, offset, unled
-from Rattle.outside_joints.types use motion-Motion
+from Rattle.outside_joints.specs use All-keep, All-slow, Keeps, Leaves-at, Readied, Readies, Started, Started-on, Starts, from-state, joined, lined, offset, spent, unled
+from Rattle.outside_joints.specs.Lemmas.Starts use slow
+from Rattle.outside_joints.types use line-Drawn, motion-Motion
 from Rattle.shared_motion.types use sample-Shared
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleGenerated.Prelude use
@@ -46,6 +48,48 @@ unridden i l is some = absurd (some (ap (λ x. x.kind) is))
 
 unmoved : (l : parts-Lead) → l ≡ O.none → (tr : sample-Trajectory) → O.Keeps (Ok (record { main = tr; lead = l }))
 unmoved l is tr = λ some. absurd (some (ap (λ x. x.kind) is))
+
+-- What a motion keeps does not depend on where it starts.
+back-to : (j : joints-Joint) (s : input-State) (m : Main) → (j.mode ≡ Off → ⊥) → J.Keeps (from-state j s) m → J.Keeps j m
+back-to j s m on h = at j.mode on h
+  where
+    at : (o : joints-Mode) → (o ≡ Off → ⊥) → J.Keeps-as o (O.restarted j.input s) m → J.Keeps-as o j.input m
+    at Off on h = absurd (on refl)
+    at Time on h = motion-on (O.restarted j.input s) j.input.current m h
+    at Line on h = motion-on (O.restarted j.input s) j.input.current m h
+    at IfNecessary on h = motion-on (O.restarted j.input s) j.input.current m h
+    at Independent on h = motion-on (O.restarted j.input s) j.input.current m h
+
+one-keeps : (j r : joints-Joint) (l : parts-Lead) (m : Main) → Readied j (Ok (r, l)) → J.Keeps r m → Keeps j (record { main = m; lead = l })
+one-keeps j r l m (inl h) k = (subst (λ x. J.Keeps x m) h.lower.1 k, unmoved l h.lower.2, unridden j.input l h.lower.2)
+one-keeps j r l m (inr (strays, (s, _, h))) k =
+    (back-to j s m (λ off. false≢true (ap Rattle.outside_joints.specs.not-off (sym off) ∙ strays.lower.0)) (subst (λ x. J.Keeps x m) h.lower.1 k), h.lower.0.1, λ _. h.lower.0.2)
+
+-- A joint on the line that follows the one that leads.
+one-follows : (d : line-Drawn) (j r : joints-Joint) (l : parts-Lead) (m : Main) → lined j ≡ true → Started-on d j (Ok (r, l)) → J.Keeps r m → Keeps j (record { main = m; lead = l })
+one-follows d j r l m on (s, (_, _, _, _, _, _, _, carried), is) k =
+    (back-to j s m (λ off. false≢true (sym (off-line j off) ∙ on)) (subst (λ x. J.Keeps x m) is k), carried.1, λ _. carried.2)
+  where
+    off-line : (j : joints-Joint) → j.mode ≡ Off → lined j ≡ false
+    off-line j off = ap (λ o. J.grouped-as o j.input && J.is-line o) off
+
+starts-keep : (o : Option line-Drawn) (js rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main) → Starts o js rs ls → J.All-keep rs ms → All-keep js (joined ms ls)
+starts-keep o [] [] [] [] h k = tt
+starts-keep o [] [] [] (m ∷ ms) h k = absurd k
+starts-keep o [] [] (l ∷ ls) ms h k = absurd h.lower
+starts-keep o [] (r ∷ rs) ls ms h k = absurd h.lower
+starts-keep o (j ∷ js) [] ls ms h k = absurd h.lower
+starts-keep o (j ∷ js) (r ∷ rs) [] ms h k = absurd h.lower
+starts-keep o (j ∷ js) (r ∷ rs) (l ∷ ls) [] h k = absurd k
+starts-keep o (j ∷ js) (r ∷ rs) (l ∷ ls) (m ∷ ms) h k = (one o h.0, starts-keep o js rs ls ms h.1 k.1)
+  where
+    one : (o : Option line-Drawn) → Started o j (Ok (r, l)) → Keeps j (record { main = m; lead = l })
+    one None h = one-keeps j r l m h k.0
+    one (Some d) (inl h) = one-follows d j r l m h.lower.0 h.lower.1 k.0
+    one (Some d) (inr h) = one-keeps j r l m h.1 k.0
+
+pub gone-keep : (js rs : List joints-Joint) (ls : List parts-Lead) (ms : List Main) → Readies js rs ls → J.All-keep rs ms → All-keep js (joined ms ls)
+gone-keep js rs ls ms h k = starts-keep h.0 js rs ls ms h.2 k
 
 pub unled-keep : (js : List joints-Joint) (ms : List Main) → J.All-keep js ms → All-keep js (unled ms)
 unled-keep [] [] k = tt
@@ -85,6 +129,19 @@ watched-keeps j m w h = at j.mode w h
     at Line w h = h
     at IfNecessary w h = h
     at Independent w h = h
+
+begun : (l : parts-Lead) (t : ℚ) → spent 𝟘 l ⊞ t ≡ t ⊟ offset l
+begun l t = ring (reify atom) (unfold alike in tt)
+
+pub slow-all : (js : List joints-Joint) (ms : List motion-Motion) → ((n : ℕ) (j : joints-Joint) → get_elem? js n ≡ Some j → Stored j.input.target.a) → All-keep js ms → ((n : ℕ) → ¬ (Leaves-at js ms n)) → All-slow js ms
+slow-all js ms fits keep none n i j m last aj am al w = λ t t0 inside.
+    let other = some-at js i (subst (λ k. i < k) (keep-length js ms keep) (some-inside ms i last al)) in
+    let positive = rate-keeps other.0 last.main (keep-at js ms keep i other.0 last other.1 al).0 in
+    subst (J.Slow-at j.input m.main) (begun m.lead t)
+      (slow j m 𝟘 last 𝟘 (fits n j aj) (watched-keeps j m.main w (keep-at js ms keep n j m aj am).0) (watched-on j w) w positive
+        (λ leaves. none n (i, j, m, last, aj, am, al, leaves)) t
+        (subst (λ x. 𝟘 ≺ x) (sym (begun m.lead t)) (λ back. t0 (lin back (reify atom) (unfold follows in tt))))
+        (subst (λ x. value (J.rate last.main) ⊠ x ≼ J.span last.main) (sym (begun last.lead t)) inside))
 
 -- The motions of joint_modes begin at once.
 unled-at : (ms : List Main) (n : ℕ) (m : motion-Motion) → get_elem? (unled ms) n ≡ Some m → (get_elem? ms n ≡ Some m.main) × (m.lead ≡ O.none)

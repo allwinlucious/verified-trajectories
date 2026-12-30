@@ -1,0 +1,126 @@
+#![dialect(Rattle)]
+
+// The least stop under a jerk limit by its formula, from an acceleration within its limits. Every length is rounded down from exact numbers, so the
+// stop passes no limit for its rounding, and none that ends at rest is shorter. There is nothing to check afterwards.
+
+use ramps::nat::{at_most_counted, constant_counted, copy_counted, decode_counted, minus_counted, plus_counted, sub_counted, times_counted, D};
+
+use crate::checked::root_guess;
+use crate::input::{Error, Limits, State};
+use crate::plan::{below, product, INFINITY};
+use crate::sample::Trajectory;
+use crate::sides::rate_low;
+use crate::stop::together;
+
+ghost { from Rattle.motion.specs use value };
+ghost { from Rattle.motion.specs.Braking use Braked, Floor, held-rate as held_rate, Lengths, Peak, Slowable, Squares, Startable };
+ghost { from reals.Rational.Rat use nat, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ , ◌≤◌ as ◌≼◌ };
+
+// Whether twice the square of the word is at most x.
+#[total]
+fn squares(w: u64, x: &D, work: &mut u64) -> bool
+    requires { x.now.1 ≤ 10000 }
+    ensures { result ≡ true → Squares w x.now.0 }
+    ensures back { result ≡ false → ¬ (Squares w x.now.0) }
+    ensures steps { x.now.2 ≤ 40 → work.new ≤ work.old + 2100 }
+    ensures grows { work.old ≤ work.new }
+{
+    let n = decode_counted(w, work);
+    at_most_counted(&times_counted(&constant_counted(2, 0, work), &times_counted(&n, &n, work), work), x, work)
+}
+
+// The last word in [lo, hi) with twice its square at most x.
+#[total]
+fn root(x: &D, lo: u64, hi: u64, left: u32, work: &mut u64) -> u64
+    requires { (lo < hi) × (hi ≤ 9218868437227405312) × (hi - lo ≤ 2 ^ left) × (x.now.1 ≤ 10000) }
+    requires low { Squares lo x.now.0 }
+    requires high { ¬ (Squares hi x.now.0) }
+    ensures { (result < hi) × Squares result x.now.0 × ¬ (Squares (result + 1) x.now.0) }
+    ensures steps { x.now.2 ≤ 40 → work.new ≤ work.old + 2100 * left }
+    ensures grows { work.old ≤ work.new }
+{
+    if hi == lo + 1 {
+        return lo;
+    }
+    let mid = lo + (hi - lo + 1) / 2;
+    if squares(mid, x, work) { root(x, mid, hi, left - 1, work) } else { root(x, lo, mid, left - 1, work) }
+}
+
+// The peak: the limit `top`, or the largest number below it whose square is not too large. It is looked for next to the guess first.
+#[total]
+fn peak(x: &D, top: u64, guess: u64, work: &mut u64) -> u64
+    requires { (0 < top) × (top < 9218868437227405312) × (x.now.1 ≤ 10000) }
+    requires zero { Squares 0 x.now.0 }
+    ensures { Peak top x.now.0 result }
+    ensures steps { x.now.2 ≤ 40 → work.new ≤ work.old + 141000 }
+    ensures grows { work.old ≤ work.new }
+{
+    if squares(top, x, work) {
+        return top;
+    }
+    let lo = if guess > 8 && guess - 8 < top && squares(guess - 8, x, work) { guess - 8 } else { 0 };
+    let hi = if guess < top && guess + 8 < top && lo < guess + 8 && !squares(guess + 8, x, work) { guess + 8 } else { top };
+    root(x, lo, hi, 63, work)
+}
+
+/// The stop from a state whose acceleration is within its limits. There is always one, and this is the least one, up to the rounding of its lengths.
+/// An error says that it takes more than 7000 s. `work` gets its steps.
+#[total]
+pub(crate) fn braked(state: &State, limits: &Limits, work: &mut u64) -> Result<Trajectory, Error>
+    requires { Slowable state.now limits.now }
+    ensures { Braked state.now limits.now result }
+    ensures grows { work.old ≤ work.new }
+{
+    let (v0, a0, j0) = (state.v.to_bits(), state.a.to_bits(), limits.j_max.to_bits());
+    let (v, a, j) = (decode_counted(v0, work), decode_counted(a0, work), decode_counted(j0, work));
+    let (zero, two) = (constant_counted(0, 0, work), constant_counted(2, 0, work));
+    let speed = product(&product(&two, &j, work), &v, work);
+    let square = product(&a, &a, work);
+    let settled = if at_most_counted(&zero, &a, work) { plus_counted(&speed, &square, work) } else { sub_counted(&speed, &square, work) };
+    let down = !at_most_counted(&settled, &zero, work);
+    let guess = root_guess(state.v, state.a, limits.j_max, down);
+    let (flip, (_, w0, w1, w2)) = if !down {
+        (0, lengths(&a, &j, &sub_counted(&square, &speed, work), limits.a_max.to_bits(), guess, work))
+    } else {
+        (1, lengths(&minus_counted(a, work), &j, &plus_counted(&square, &speed, work), rate_low(limits), guess, work))
+    };
+    let time = together(w0, w1, w2, work);
+    if !at_most_counted(&time, &constant_counted(7000, 0, work), work) {
+        return Err(Error::TrajectoryDuration);
+    }
+    Ok(Trajectory { row: 1, flip, p0: state.p.to_bits(), v0, a0, pf: 0, vf: 0, af: 0, j: j0, lim: 0, w0, w1, w2, w3: 0, w4: 0 })
+}
+
+// The peak and the three lengths, for the acceleration a at the start, the jerk j and the word `top` of the limit.
+#[total]
+fn lengths(a: &D, j: &D, x: &D, top: u64, guess: u64, work: &mut u64) -> (u64, u64, u64, u64)
+    requires { (0 < top) × (top < 9218868437227405312) × (a.now.1 ≤ 1074) × (j.now.1 ≤ 1074) × (x.now.1 ≤ 5000) }
+    requires start { Startable a.now.0 j.now.0 x.now.0 top }
+    ensures { Lengths a.now.0 j.now.0 x.now.0 top result.0 result.1 result.2 result.3 }
+    ensures grows { work.old ≤ work.new }
+{
+    let p = peak(x, top, guess, work);
+    let w0 = below(&sub_counted(&decode_counted(p, work), a, work), j, 0, INFINITY, work).0;
+    let q = plus_counted(a, &product(&decode_counted(w0, work), j, work), work);
+    let w1 = if p == top { hold(a, x, j, &q, top, work) } else { 0 };
+    let w2 = if at_most_counted(&constant_counted(0, 0, work), &q, work) { below(&q, j, 0, INFINITY, work).0 } else { 0 };
+    (p, w0, w1, w2)
+}
+
+// How long the peak is held.
+#[total]
+fn hold(a: &D, x: &D, j: &D, q: &D, top: u64, work: &mut u64) -> u64
+    requires { (a.now.1 ≤ 1074) × (x.now.1 ≤ 5000) × (j.now.1 ≤ 1074) × (q.now.1 ≤ 3222) }
+    requires room { nat 2 ⊠ (held_rate a.now.0 (value top) q.now.0 ⊠ held_rate a.now.0 (value top) q.now.0) ≼ x.now.0 }
+    ensures {
+        Floor (x.now.0 ⊟ nat 2 ⊠ (held_rate a.now.0 (value top) q.now.0 ⊠ held_rate a.now.0 (value top) q.now.0))
+            (nat 2 ⊠ held_rate a.now.0 (value top) q.now.0 ⊠ j.now.0) result
+    }
+    ensures grows { work.old ≤ work.new }
+{
+    let limit = decode_counted(top, work);
+    let r = if at_most_counted(&minus_counted(copy_counted(&limit, work), work), a, work) { limit } else { copy_counted(q, work) };
+    let two = constant_counted(2, 0, work);
+    let twice = product(&two, &r, work);
+    below(&sub_counted(x, &product(&twice, &r, work), work), &product(&twice, j, work), 0, INFINITY, work).0
+}
