@@ -1,0 +1,71 @@
+-- A stop whose lengths are rounded down keeps the limits: a ramp from the acceleration b to a peak q, a hold and a ramp to e. All numbers are
+-- times the jerk limit, in the direction of the first ramp: S is twice the speed at the start, y how long the peak is held, lo and hi twice the
+-- limits of the speed. D is twice what the speed has to gain until the acceleration is 0 again.
+from Rattle.motion.specs.Lemmas.Path use cancel
+from Rattle.motion.specs.Sides use Inside as Between
+from Rattle.motion.specs.Stop use Between-speeds
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use ◌≡◌, ◌⊎◌
+from native.Rat use total, ≤_dec
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+
+abbrev pub gains : (b S : ℚ) → ℚ
+gains b S = b * b - S
+
+-- The hold is as long as it would have to be at the acceleration r: at the limit r, or at the peak itself.
+pub not-past : (q r y D : ℚ) → 𝟘 ≤ q → q ≤ r → 𝟘 < r → nat 2 * (y * r) ≤ D - nat 2 * (r * r) → 𝟘 ≤ y → nat 2 * (q * q) + nat 2 * (q * y) ≤ D
+not-past q r y D q0 qr r0 hold y0 =
+    let gap : 𝟘 ≤ r - q = lin qr (reify atom) unfold follows in tt in
+    let left : 𝟘 ≤ D - nat 2 * (r * r) - nat 2 * (y * r) = lin hold (reify atom) unfold follows in tt in
+    let R0 = total _ _ r0 in
+    let D0 : 𝟘 ≤ D = lin (left & y0 ✕ R0 & R0 ✕ R0) (reify atom) unfold follows in tt in
+    cancel _ _ r r0 (lin (q0 ✕ left & gap ✕ D0 & (gap ✕ q0) ✕ R0) (reify atom) unfold follows in tt)
+
+-- Without a hold.
+pub not-over : (q p D : ℚ) → 𝟘 ≤ q → q ≤ p → nat 2 * (p * p) ≤ D → nat 2 * (q * q) + nat 2 * (q * 𝟘) ≤ D
+not-over q p D q0 qp top =
+    let gap : 𝟘 ≤ p - q = lin qp (reify atom) unfold follows in tt in
+    lin (top & gap ✕ gap & gap ✕ q0) (reify atom) unfold follows in tt
+
+-- What the rounding down gives. A peak below 0 is one that the rounding of a long first ramp leaves: then the stop is that ramp alone.
+abbrev pub Lowered : (b S q y e lo : ℚ) → Type 0
+Lowered b S q y e lo =
+    (b ≤ q) × (𝟘 ≤ y)
+    × (((𝟘 ≤ q) × (nat 2 * (q * q) + nat 2 * (q * y) ≤ gains b S) × (𝟘 ≤ e) × (e ≤ q) × ((nat 2 * e ≤ q) ⊎ (gains b S ≤ lo)))
+       ⊎ ((q ≤ 𝟘) × (nat 2 * (q * q) ≤ b * b) × (y ≡ 𝟘) × (e ≡ q)))
+
+pub speeds-kept : (b S q y e lo hi : ℚ) → 𝟘 ≤ lo → 𝟘 ≤ hi → Between S lo hi → (b ≤ 𝟘 → neg lo ≤ S - b * b) → Lowered b S q y e lo
+    → (let first = S + (q - b) * (b + q) in
+       let second = first + nat 2 * (q * y) in
+       Between-speeds e first second (second + (q - e) * (q + e)) (lo, hi))
+speeds-kept b S q y e lo hi lo0 hi0 (s-low, s-high) turn (bq, y0, inr (down, less, none, same)) =
+    let b0 : b ≤ 𝟘 = lin (bq & down) (reify atom) unfold follows in tt in
+    let t = turn b0 in
+    let down' : 𝟘 ≤ neg q = lin down (reify atom) unfold follows in tt in
+    let further : 𝟘 ≤ q - b = lin bq (reify atom) unfold follows in tt in
+    let held : q * y ≡ 𝟘 = lin (multiple q none) (reify atom) unfold follows in tt in
+    let left : e * e ≡ q * q = lin (multiple (e + q) same) (reify atom) unfold follows in tt in
+    let Q : 𝟘 ≤ q * q = lin (down' ✕ down') (reify atom) unfold follows in tt in
+    let B : q * q ≤ b * b = lin (further ✕ further & further ✕ down') (reify atom) unfold follows in tt in
+    ((lin (t & Q) (reify atom) unfold follows in tt, lin (s-high & B) (reify atom) unfold follows in tt),
+     (lin (t & Q & held) (reify atom) unfold follows in tt, lin (s-high & B & held) (reify atom) unfold follows in tt),
+     (lin (t & Q & held & left) (reify atom) unfold follows in tt, lin (s-high & less & held & left) (reify atom) unfold follows in tt),
+     (lin (t & held & left) (reify atom) unfold follows in tt, lin (s-high & B & Q & held & left) (reify atom) unfold follows in tt))
+speeds-kept b S q y e lo hi lo0 hi0 (s-low, s-high) turn (bq, y0, inl (q0, past, e0, eq, small)) =
+    let further : 𝟘 ≤ q - b = lin bq (reify atom) unfold follows in tt in
+    let more : 𝟘 ≤ q - e = lin eq (reify atom) unfold follows in tt in
+    let Q = q0 ✕ q0 in
+    let Y = q0 ✕ y0 in
+    let low : neg lo ≤ S + (q - b) * (b + q) = elim (≤_dec b 𝟘) [
+          | inl under ↦ lin (turn under & Q) (reify atom) unfold follows in tt
+          | inr above ↦ lin (s-low & further ✕ total _ _ above & further ✕ q0) (reify atom) unfold follows in tt
+        ] in
+    let end : neg lo ≤ S + (q - b) * (b + q) + nat 2 * (q * y) + (q - e) * (q + e) - e * e = elim small [
+          | inl half ↦ let h : 𝟘 ≤ q - nat 2 * e = lin half (reify atom) unfold follows in tt in lin (low & Y & h ✕ q0 & h ✕ e0 & Q & e0 ✕ q0) (reify atom) unfold follows in tt
+          | inr few ↦ lin (few & Y & more ✕ q0 & more ✕ e0) (reify atom) unfold follows in tt
+        ] in
+    ((low, lin (past & hi0 & Q & Y) (reify atom) unfold follows in tt),
+     (lin (low & Y) (reify atom) unfold follows in tt, lin (past & hi0 & Q) (reify atom) unfold follows in tt),
+     (lin (low & Y & Q) (reify atom) unfold follows in tt, lin (past & hi0) (reify atom) unfold follows in tt),
+     (end, lin (past & hi0 & e0 ✕ e0) (reify atom) unfold follows in tt))
