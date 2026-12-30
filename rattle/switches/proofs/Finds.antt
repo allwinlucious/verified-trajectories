@@ -2,33 +2,32 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Finds ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌≤◌ as ◌≦◌, ◌<◌ as ◌≪◌, ◌^◌, ◌%◌
+from Prim.Native.Nat use ℕ, ◌≤◌ as ◌≦◌, ◌<◌ as ◌≪◌, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use Finite, Toward
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Lemmas.Rounding use scaled_toward
 from Rattle.motion.specs.Lemmas.Settling use loaded_in
 from Rattle.motion.specs.Lemmas.Words use mono, nonneg, value-one
-from Rattle.motion.types use input-State
-from Rattle.pairs.specs use IsFinite, Pair, Upto, exact, part, power, val
+from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
 from Rattle.pairs.specs.Lemmas.Sizes use both, sizes
-from Rattle.shared_motion.specs use Fills, Formed, Rows-fill, exact as state, high, low, square, value, whole
-from Rattle.shared_motion.specs.Jerk use JerkAt, Worded, jolt
+from Rattle.shared_motion.specs use Fills, Formed, Rows-fill, at as states, coded, exact as state, row, sign, signed, square, value, whole
+from Rattle.shared_motion.specs.Jerk use Worded, jolt
 from Rattle.shared_motion.specs.Lemmas.JerkLimit use jerk-under
 from Rattle.shared_motion.specs.Lemmas.Slopes use drives
 from Rattle.shared_motion.types use sample-Shared
-from Rattle.switches.crate.proofs.Model use jolt-is, model
+from Rattle.switches.crate.proofs.Model use jolt-is, model, nil, weighed, weightless
 from Rattle.switches.crate.proofs.Pairs use nothing
 from Rattle.switches.crate.proofs.Rounding use zero as nought
 from Rattle.switches.crate.proofs.Steps use high_size, inside, low_size
-from Rattle.switches.specs use Blurs, Held-by, Rounds, Stands, single
-from Rattle.switches.specs.Group use Between, Goes, Grows, Inside, Joins, Leans, Moves, Rowed, Sign, Turns, cubes, squares
+from Rattle.switches.specs use Blurs, Rounds, Stands
+from Rattle.switches.specs.Group use Between, Goes, Grows, Inside, Joins, Leans, Moves, Rowed, Sign, Turns, begins, cubes, lasts, squares, waits
 from Rattle.switches.specs.Parts use Allows, Begins, Limit, Rest_of, Weight
 from Rattle.switches.specs.Shared use Finds, Small, Taken, Timely
 from RattleFloats.Ieee use Float, of_bits, binary64
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from native.Rat use computes, inv-pos, mul-inv_of_pos, total
-from reals.Rational.Rat use ◌//◌, ℚ, abs, inv, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use ◌//◌, ℚ, abs, inv, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_trans
 use reals.Solver.Order as O
 from std.Bool use Bool, cond, false, false≢true, true
@@ -77,11 +76,36 @@ rounded known l e x X s o off r st top exact' off-is O' enough it =
         it' (subst IsFinite (sym is) O') X (subst (λ z. abs (exact x - X) ≤ val z) (sym is) (≤_trans _ _ _ st.4 enough))
     ]
 
+-- What a row with the weight w adds: its state is made of A0, Q and K, its acceleration is A and its rate R.
+abbrev pub Counts : (w : ℚ) (down far : Bool) (n : ℕ) (p z h k b f S W A Q K R : ℚ) → Type 0
+Counts w down far n p z h k b f S W A Q K R =
+    let ps = row down n p z h k b f W in
+    Fills W ps × (A0 : ℚ) × ((v q : ℚ) → (weighed w (states ps S (b, v, q)).0 ≡ weighed w (lasts down (begins far (b, v, q)) (S - waits far b) A0 Q K))
+        × ((begins far (b, v, q)).0 + signed down (S - waits far b + A0) ≡ signed down A))
+      × (w * sign (coded ps S) ≡ w * signed down R)
+
+-- The gain that ends at A.
+some-gain : (down far : Bool) (b v q r A : ℚ) → (begins far (b, v, q)).0 + signed down (r + (A - r - signed down (cond far 𝟘 b))) ≡ signed down A
+some-gain true true b v q r A = (ring (reify atom) (unfold alike in tt))
+some-gain true false b v q r A = (ring (reify atom) (unfold alike in tt))
+some-gain false true b v q r A = (ring (reify atom) (unfold alike in tt))
+some-gain false false b v q r A = (ring (reify atom) (unfold alike in tt))
+
+-- A row whose sort is not `far` has no weight.
+pub counts : (w : ℚ) (down own far : Bool) (n : ℕ) (p z h k b f S W A Q K R : ℚ) → (own ≡ far) ⊎ (w ≡ 𝟘) → (far ≡ true → Inside b f S W)
+    → Fills W (row down n p z h k b f W) → ((own ≡ true → Inside b f S W) → Goes down own n p z h k b f S W A Q K R) → Counts w down far n p z h k b f S W A Q K R
+counts w down own far n p z h k b f S W A Q K R (inl same) inner fill goes =
+    let (_, _, A0, state, turn, _) = goes (λ y. inner (sym same ∙ y)) in
+    subst (λ far. Counts w down far n p z h k b f S W A Q K R) same (fill, A0, λ v q. (ap (weighed w) (state v q).0, (state v q).1), ap (λ x. w * x) turn)
+counts w down own far n p z h k b f S W A Q K R (inr none) inner fill goes =
+    let r = S - waits far b in
+    (fill, A - r - signed down (cond far 𝟘 b), λ v q. (weightless w _ _ none, some-gain down far b v q r A), ap (λ w. w * _) none ∙ nil _ _ ∙ sym (ap (λ w. w * _) none))
+
 -- The numbers of a row are those of the words.
-goes-as : (down far : Bool) (n : ℕ) (p z h k b f S W p' z' h' k' b' f' S' W' A Q K R : ℚ) → p ≡ p' → z ≡ z' → h ≡ h' → k ≡ k' → b ≡ b' → f ≡ f' → S ≡ S' → W ≡ W'
-    → Goes down far n p z h k b f S W A Q K R → Goes down far n p' z' h' k' b' f' S' W' A Q K R
-goes-as down far n p z h k b f S W p' z' h' k' b' f' S' W' A Q K R ep ez eh ek eb ef eS eW it =
-    subst (λ (T : Type 0). T) (λ i. Goes down far n (ep i) (ez i) (eh i) (ek i) (eb i) (ef i) (eS i) (eW i) A Q K R) it
+pub counts-as : (down far : Bool) (n : ℕ) (w p z h k b f S W w' p' z' h' k' b' f' S' W' A Q K R : ℚ) → w ≡ w' → p ≡ p' → z ≡ z' → h ≡ h' → k ≡ k' → b ≡ b' → f ≡ f' → S ≡ S' → W ≡ W'
+    → Counts w down far n p z h k b f S W A Q K R → Counts w' down far n p' z' h' k' b' f' S' W' A Q K R
+counts-as down far n w p z h k b f S W w' p' z' h' k' b' f' S' W' A Q K R ew ep ez eh ek eb ef eS eW it =
+    subst (λ (T : Type 0). T) (λ i. Counts (ew i) down far n (ep i) (ez i) (eh i) (ek i) (eb i) (ef i) (eS i) (eW i) A Q K R) it
 
 pub formed : (m : sample-Shared) → Taken m → m.kind ≦ 4 → Finite m.l0 → (m.kind ≡ 0 → m.l0 ≦ 5) → 𝟘 < value m.j → 𝟘 < value m.den → 𝟘 ≤ value m.t
     → Rows-fill m.kind m → Formed m
@@ -119,7 +143,7 @@ closing m t v p a jk Vx Px Ax Kx taken kind few one' j0 T0 fills (v1, v2) (p1, p
     let line = drives m T j0' T0 in
     (form, λ out op ov oa. (to_bits p, to_bits v, to_bits a, wp, wv, wa, op ∙ p2, ov ∙ v2, oa ∙ a2), (word, line, jerk-under m T jk d0' T0 word line))
 
-pub finds : (m : sample-Shared) (t : Pair) (J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P : Float) (s rest : Pair) (most blur edge : Float) (far far2 : Bool)
+pub finds : (m : sample-Shared) (t : Pair) (J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P : Float) (s rest : Pair) (most blur edge : Float) (far far1 far2 : Bool)
     (ad qd kd : Pair) (rd : Float) (fd : Bool) (au qu ku : Pair) (ru : Float) (fu : Bool) (o qq kk spd plc lean trn : Pair) (push fast way : Float) (kn sr : Bool)
     (ov op oa oj fa fj v p a jk : Float)
     → Ranged m → J ≡ from_bits m.j → E ≡ from_bits m.t → B ≡ from_bits m.ra → F ≡ from_bits m.raf
@@ -128,16 +152,16 @@ pub finds : (m : sample-Shared) (t : Pair) (J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V 
     → C ≡ from_bits m.weight → V ≡ from_bits m.rv → P ≡ from_bits m.p0
     → Timely t → Taken m → m.kind ≡ 0 → m.l0 ≦ 5 → exact t < value m.t
     → Begins J E t s rest most blur edge
-    → Rowed true far m.l0 P1 Z1 H1 K1 B F s rest most blur ad qd kd rd fd → Rowed false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu
-    → far2 ≡ far → (far ≡ true → Between B F s rest edge)
+    → Rowed true far1 m.l0 P1 Z1 H1 K1 B F s rest most blur ad qd kd rd fd → Rowed false far2 m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu
+    → (far1 ≡ far) ⊎ (IsFinite C → val C ≡ nat 1) → (far2 ≡ far) ⊎ (IsFinite C → val C ≡ 𝟘) → (far ≡ true → Between B F s rest edge)
     → Rest_of C o → Joins far qd kd qu ku C o B s qq kk → Moves qq kk J V P t spd plc → Grows J E B V P push fast way
     → Leans ad fd au fu C o lean kn → Turns rd ru C o J trn sr
     → Allows fast ov → Rounds spd ov v → Allows way op → Rounds plc op p → Allows push oa → fa ≡ cond kn (of_bits binary64 0) oa → Rounds lean fa a
     → Allows J oj → fj ≡ cond sr (of_bits binary64 0) oj → Rounds trn fj jk → Finds m t p v a jk
 unfolding nothing
-finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far far2 ad qd kd rd fd au qu ku ru fu o qq kk spd plc lean trn push fast way kn sr
+finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far far1 far2 ad qd kd rd fd au qu ku ru fu o qq kk spd plc lean trn push fast way kn sr
     ov op oa oj fa fj v p a jk range eJ eE eB eF e1 e2 e3 e4 e5 e6 e7 e8 eC eV eP (time, late) taken kind few before
-    begins low-row high-row same between rests joins moves grows leans turns allow-v round-v allow-p round-p allow-a fa-is round-a allow-j fj-is round-j =
+    begins low-row high-row low-same high-same between rests joins moves grows leans turns allow-v round-v allow-p round-p allow-a fa-is round-a allow-j fj-is round-j =
     let ((sa, sb, sc, sd, se, sf), h0, _, t-top, j-low, j-top, weight, num-is, den-is) = taken in
     let T = exact t in
     let (JF, jm, jv) = read J m.j eJ range.0 sb.3 in
@@ -202,18 +226,21 @@ finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far far2 a
     let (st, rs, (MF, ms), (UF, us, _), (GF, g0, g1)) = begins T time late limit limit' te in
     let inner = λ (yes' : far ≡ true). between yes' S W least' most' (BF, held B bm) (FF, held F fm) st rs (GF, g0, g1) in
     let blurs : Blurs W blur = (least', most', UF, us) in
-    let (Ad, Qd, Kd, Rd, down, sad, sqd, skd, RDF, rdv, xd) =
-      low-row S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few inner in
-    let (Au, Qu, Ku, Ru, up', sau, squ, sku, RUF, ruv, xu) =
-      subst (λ far. Rowed false far m.h0 P2 Z2 H2 K2 B F s rest most blur au qu ku ru fu) same high-row
-        S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0 inner in
+    let (Ad, Qd, Kd, Rd, fill-d', bW, sign-d, goes-d, sad, sqd, skd, RDF, rdv, xd) =
+      low-row S W blurs (P1F, held P1 p1m) (Z1F, held Z1 z1m) (H1F, held H1 h1m) (K1F, held K1 k1m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs few in
+    let (Au, Qu, Ku, Ru, fill-u', _, sign-u, goes-u, sau, squ, sku, RUF, ruv, xu) =
+      high-row S W blurs (P2F, held P2 p2m) (Z2F, held Z2 z2m) (H2F, held H2 h2m) (K2F, held K2 k2m) (BF, held B bm) (FF, held F fm) MF ms S0 SW st rs h0 in
     let S-is : S ≡ value m.j * T = ap (λ j. j * T) jv in
     let W-is : W ≡ whole m = ap (λ j. j * val E) jv ∙ ap (λ e. value m.j * e) ev in
-    let (fill-d, bW, Ad0, state-d, turn-d, sign-d) = goes-as true far m.l0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ad Qd Kd Rd p1v z1v h1v k1v bv fv S-is W-is down in
-    let (fill-u, _, Au0, state-u, turn-u, sign-u) = goes-as false far m.h0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Au Qu Ku Ru p2v z2v h2v k2v bv fv S-is W-is up' in
+    let low-none : (far1 ≡ far) ⊎ (1 // 1 - val C ≡ 𝟘) = elim low-same [ inl same ↦ inl same | inr one ↦ inr (lin (one CF) (reify atom) unfold follows in tt) ] in
+    let high-none : (far2 ≡ far) ⊎ (val C ≡ 𝟘) = elim high-same [ inl same ↦ inl same | inr none ↦ inr (none CF) ] in
+    let (fill-d, Ad0, state-d, turn-d) = counts-as true far m.l0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ad Qd Kd Rd (ap (λ c. 1 // 1 - c) cv) p1v z1v h1v k1v bv fv S-is W-is
+          (counts (1 // 1 - val C) true far1 far m.l0 _ _ _ _ _ _ S W Ad Qd Kd Rd low-none inner fill-d' goes-d) in
+    let (fill-u, Au0, state-u, turn-u) = counts-as false far m.h0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Au Qu Ku Ru cv p2v z2v h2v k2v bv fv S-is W-is
+          (counts (val C) false far2 far m.h0 _ _ _ _ _ _ S W Au Qu Ku Ru high-none inner fill-u' goes-u) in
     let weight' : Weight C = (CF, c0, c1) in
     let rest' = rests weight' in
-    let (sq, sk) = joins S W Qd Kd Qu Ku least' most' weight' rest' BF down.1 S0 sw st sqd skd squ sku in
+    let (sq, sk) = joins S W Qd Kd Qu Ku least' most' weight' rest' BF bW S0 sw st sqd skd squ sku in
     let Q = squares far (val C) (val B) S Qd Qu in
     let K = cubes far (val C) (val B) S Kd Ku in
     let (sv, sp) = moves Q K W (val E) T limit refl e0 e1' (VF, vm) (PF, pm) time T0 te sq sk in
@@ -227,7 +254,7 @@ finds m t J E B F P1 Z1 H1 K1 P2 Z2 H2 K2 C V P s rest most blur edge far far2 a
     let (OA, oa0, _, _) = allow-a A1 (lin (push0 & W0 & b0) (reify atom) unfold follows in tt) (≤_trans _ _ _ push1 top3) in
     let (OJ, oj0, _, _) = allow-j JF J0 (≤_trans _ _ _ j1 top1) in
     let (la, xa) = leans Ad Au W least' most' weight' rest' sad sau xd xu in
-    let (lj, xj) = turns RDF RUF (subst (λ r. Sign r) (sym rdv) down.5) (subst (λ r. Sign r) (sym ruv) up'.5) weight' rest' limit in
+    let (lj, xj) = turns RDF RUF (subst (λ r. Sign r) (sym rdv) sign-d) (subst (λ r. Sign r) (sym ruv) sign-u) weight' rest' limit in
     let edge3 : power 100 * power 100 * power 100 * power 100 * nat 100 ≤ power 800 = (lin (tt) (reify atom) unfold follows in tt) in
     let edge4 : power 100 * nat 100 ≤ power 800 = (lin (tt) (reify atom) unfold follows in tt) in
     let edge5 : power 100 * power 100 * nat 100 ≤ power 800 = (lin (tt) (reify atom) unfold follows in tt) in

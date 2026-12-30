@@ -389,7 +389,7 @@ typedef struct {
  * for a group that is at its targets at once. The duration is cycles * cycle rounded up to a double, so it can be one rounding step more
  * than that product in C. Count the cycles, and read the last state at the duration:
  *     for (uint64_t k = 1; k <= cycles; k++)
- *         motion_move_sample(&out[i], k < cycles ? k * cycle : duration, &state);
+ *         motion_moves_sample(out, count, k < cycles ? k * cycle : duration, states, count);
  * A loop "while (k * cycle < duration)" runs one cycle more for about half of all numbers.
  *
  * It is proved that each planned joint in MOTION_POSITION keeps to v_max, within a relative 2e-12, from the end
@@ -418,6 +418,12 @@ uint32_t motion_plan_joints(const motion_joint *MOTION_RESTRICT joints, size_t c
 uint32_t motion_move_sample(const motion_move *MOTION_RESTRICT move, double t, motion_state *MOTION_RESTRICT out);
 uint32_t motion_move_duration(const motion_move *MOTION_RESTRICT move, double *MOTION_RESTRICT seconds);
 uint32_t motion_move_recovery(const motion_move *MOTION_RESTRICT move, double *MOTION_RESTRICT seconds);
+
+/* The states of all joints of a plan at the time t, in order: for each joint the state and the errors of motion_move_sample. For
+ * several joints in motion this mostly takes less time than one call for each. Without joints, or with an out_count that is not count, the answer is MOTION_INVALID_INPUT and nothing is written. If a
+ * joint has an error, the call returns that of the first such joint: the joints before it have their states, and the other places are as
+ * they were. */
+uint32_t motion_moves_sample(const motion_move *MOTION_RESTRICT moves, size_t count, double t, motion_state *MOTION_RESTRICT out, size_t out_count);
 
 /* The jerk from the time t >= 0 on, as motion_jerk, for one of several joints. In a moving group it is rounded toward zero:
  * there it is a mix of two motions, scaled on a line, and changes where either of them switches. On the way back into the limits it is that
