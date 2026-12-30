@@ -526,8 +526,8 @@ On the way to a target in motion the limits may be raised by a hair to avoid a d
 
 - `v_max` (in position control), `a_max` and `j_max` are each replaced by the 1024th binary64 number after it, or the last one below
   `10⁹`. That is a share of at most `2⁻⁴² ≈ 2.3·10⁻¹³`. A missing limit stays missing.
-- This is done only if there is an answer under the limits as given, the start is within the raised limits, its settled speed included,
-  and the motion under them is shorter by a factor of at least `1 + 2⁻¹⁰`.
+- This is done only if the start is within the raised limits, its settled speed included. And either the motion under them is shorter than
+  the answer under the limits as given by a factor of at least `1 + 2⁻¹⁰`, or no motion was found under the limits as given.
 - A joint starts in motion if `v0` is not 0 or, with a jerk limit, `a0` is not 0. Without a jerk limit `a0` does not count, because
   it is not read. The same holds for the target.
 - It is never done from rest or to rest, with a zero limit, where limits differ by direction (chapter 9), or in position control with a
@@ -541,10 +541,11 @@ motion and some joint, the same or another, has a target in motion. Then the lim
 one that itself starts or ends at rest**. These keep theirs: a joint whose start is outside the raised limits, one with a finite `v_max`
 above `999999999`, one whose limits differ by direction, and one with a zero limit.
 
-- **Contract:** `motion plan: planned` (`Smooth-by`), `motion plan: safe` (`Jerk-kept`); `fast one::plan_raised` (`Planned-raised`),
+- **Contract:** `motion plan: planned` (`Smooth-by`), `motion plan: safe` (`Jerk-kept`); `fast one::plan_raised` (`Planned-after`),
   `fast mixed::plan_many` (`Answered-on`, `Raised-joint`).
-- **Tested, not proved:** that the raise is made where it saves a detour, and that the states of such a motion are accepted again as a
-  start.
+- **Tested, not proved:** that the raise is made where it saves a detour, that limits are raised without an answer under those given only in
+  rare cases, and that the states of such a motion are accepted again as a start. The planner tells the second in the word `tries`; the
+  library does not.
 
 ### Example
 
@@ -1720,7 +1721,9 @@ p0|` and `Δv = |vf − v0|`, exactly.
   and in the rows of a group the one without `V`. So without a speed limit one joint with a jerk limit misses its target by at most
   `2⁻⁴³·q·T` and what the rounding of the positions adds. The reason: a limit that nobody gave refuses no request. If a number stood in for it
   here, it would have to be small to say anything, and then a short, slow motion far from 0 would be refused, whose positions are rounded by more
-  than that. Example: at positions of about 1 m and speeds of 7 mm/s the largest miss seen was `8·10⁻¹⁵ m`.
+  than that. Example: at positions of about 1 m and speeds of 7 mm/s the largest miss seen was `8·10⁻¹⁵ m`. Under a very soft jerk limit `q`
+  is large, since `a0²/j_max` is: from 0 m/s to 2 m/s over 2 m, with 1 m/s² at both ends and `j_max = 10⁻⁶ m/s³`, the motion ends `4·10⁻⁷ m/s`
+  and `8·10⁻⁷ m` off, as it does under a speed limit of `10⁸ m/s`.
 - `s` is the largest speed of this motion where two of its phases meet and at the target; in velocity control the largest
   acceleration. For `first_time_at` and in a group it is the greatest speed of the motion, or
   by velocity the greatest acceleration.
