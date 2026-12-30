@@ -4,16 +4,18 @@ mod Solving ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Numbers.F64 use from_bits
-from Rattle.fast.specs.Paced use Leaning, Uneven, Jerky, Kind, Mixed-Wants, Smooth
+from Rattle.fast.specs.Paced use Leaning, One-number, Uneven, Jerky, Kind, Mixed-Wants, Smooth
 from Rattle.fast.types use one_check-Limits, one_check-State, plain-Joint
 from Rattle.fast.specs.Clause use Limit
 from Rattle.group_motion.crate.needs use quick-alone-returns-goal, quick-solved-loop-i-init-goal, quick-solved-loop-i-preserved-goal, quick-solved-returns-clause-held-goal
 from Rattle.group_motion.crate.proofs.Pace use below
 from Rattle.group_motion.crate.proofs.Straight use within
-from Rattle.group_motion.crate.proofs.Times use last-or
+from Rattle.group_motion.crate.proofs.Even use zero-float
+from Rattle.group_motion.crate.proofs.Times use last-or, same-val
 from Rattle.group_motion.specs use Held-as
 from Rattle.group_motion.specs.Asked use All-limits, Held, two
 from Rattle.group_motion.crate.proofs.Standing use no-inf, ordinary
+from Rattle.motion.specs.Lemmas.Allowing use opposite
 from Rattle.motion.specs.Seen use Ordinary, Serves-both, Taken-both, Rate-raised, Sided-raised, Speed-raised
 from RattleFloats.Ieee use binary64, Float, fin, inf, nan
 use RattleFloats.Ieee as F
@@ -48,9 +50,9 @@ start-in x m q wants =
     ((V, λ J. (more (no-inf m.j_max J.0)).2), jerk q wants)
   where
     jerk : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Limit m.j_max ⊎ (m.j_max ≡ inf false)
-    jerk (Jerky q) (_, wants) = inl wants.2.4
+    jerk (Jerky q) (_, wants, _) = inl wants.2.4
     jerk (Uneven q l) (_, _, _, asks, _) = inl asks.2.4
-    jerk (Smooth q) (none, _) = inr none
+    jerk (Smooth q) (none, _, _) = inr none
     jerk (Leaning q) (none, _, _, _, _, _) = inr none
 
 -- The limits of `wider` are those that the start needs, in one direction or in both.
@@ -74,9 +76,9 @@ held x m raised free (j, v, a) q wants =
     ]
   where
     both-limits : (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → Limit m.v_max × Limit m.a_max
-    both-limits (Jerky q) (_, wants) = (wants.2.2, wants.2.3)
+    both-limits (Jerky q) (_, wants, _) = (wants.2.2, wants.2.3)
     both-limits (Uneven q l) (_, _, _, asks, _) = (asks.2.2, asks.2.3)
-    both-limits (Smooth q) (_, wants) = (wants.2.1.0, wants.2.1.1)
+    both-limits (Smooth q) (_, wants, _) = (wants.2.1.0, wants.2.1.1)
     both-limits (Leaning q) (_, _, _, asks, _, _) = (asks.1.0, asks.1.1)
 
 abbrev with-limits : plain-Joint → one_check-Limits → plain-Joint
@@ -100,11 +102,19 @@ held-sides x m finite j raised q wants (V, V', A, A') =
     low : {lo hi : Float} {x : ℚ} → Limit hi → Below lo hi x → 𝟘 - val lo ≤ nat 1000000000
     low L (_, inl (e, _)) = lin e (reify atom) unfold follows in tt
     low L (_, inr (is, _, top)) = lin (is & top) (reify atom) unfold follows in tt
+    evenly : {lo hi : Float} → Limit hi → ((F.eq lo (from_bits 0) ≡ true) ⊎ (F.eq lo (F.neg hi) ≡ true)) ⊎ (val lo ≡ 𝟘) → 𝟘 - val lo ≤ nat 1000000000
+    evenly {lo = lo} L (inl (inl zero-low)) = lin (same-val lo (from_bits 0) zero-low & zero-float) (reify atom) unfold follows in tt
+    evenly {lo = lo} {hi = hi} L (inl (inr low)) = lin (same-val lo (F.neg hi) low & opposite hi & total _ _ L.2) (reify atom) unfold follows in tt
+    evenly L (inr e) = lin e (reify atom) unfold follows in tt
+    each : (l : one_check-Limits) → One-number l → (((F.eq l.v_min (from_bits 0) ≡ true) ⊎ (F.eq l.v_min (F.neg l.v_max) ≡ true)) ⊎ (val l.v_min ≡ 𝟘))
+        × (((F.eq l.a_min (from_bits 0) ≡ true) ⊎ (F.eq l.a_min (F.neg l.a_max) ≡ true)) ⊎ (val l.a_min ≡ 𝟘))
+    each l (inl (v, a)) = (inl v, inl a)
+    each l (inr (v, a)) = (inr v, inr a)
     tops : (q : Kind) → Mixed-Wants (with-limits x m) q
         → (val m.v_max ≤ nat 1000000000) × (𝟘 - val m.v_min ≤ nat 1000000000) × (val m.a_max ≤ nat 1000000000) × (𝟘 - val m.a_min ≤ nat 1000000000)
-    tops (Jerky q) (_, (_, _, asks)) = (less asks.2, none _ asks.5, less asks.3, none _ asks.6)
+    tops (Jerky q) (_, (_, _, asks), same) = (less asks.2, evenly asks.2 (each m same).0, less asks.3, evenly asks.3 (each m same).1)
     tops (Uneven q l) (_, _, _, asks, _) = (less asks.2.2, low asks.2.2 asks.3, less asks.2.3, low asks.2.3 asks.4)
-    tops (Smooth q) (_, (_, _, asks)) = (less asks.1.0, none _ asks.2.0.1, less asks.1.1, none _ asks.2.1.1)
+    tops (Smooth q) (_, (_, _, asks), same) = (less asks.1.0, evenly asks.1.0 (each m same).0, less asks.1.1, evenly asks.1.1 (each m same).1)
     tops (Leaning q) (_, _, _, asks, _, _) = (less asks.1.0, low asks.1.0 asks.5.1, less asks.1.1, low asks.1.1 asks.2)
 
 pub quick-solved-loop-i-init {𝓁} : quick-solved-loop-i-init-goal {𝓁}
