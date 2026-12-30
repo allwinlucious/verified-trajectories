@@ -1,6 +1,7 @@
 -- When a group may arrive. "Not before the minimum duration" and "whole cycles" in spec/motion.md.
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use ⊤, Option, None, Some, ℕ, ◌-◌ as ◌∸◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Paced use Last-until
@@ -36,6 +37,10 @@ lasting k c = (k // 1) ⊠ value c
 abbrev pub Up : ℚ → ℕ → Type 0
 Up x t = (t ≤ last) × (x ≼ value t) × ((t ≡ 0) ⊎ (x ≼ value (t ∸ 1) → ⊥))
 
+-- The float c is the number k.
+abbrev pub Counts : Float → ℕ → Type 0
+Counts c k = (k ≤ 2 ^ 53) × IsFinite c × (val c ≡ k // 1)
+
 -- The numbers of the pace are in range.
 abbrev pub Proper : group-Pace → Type 0
 Proper Fastest = ⊤
@@ -59,16 +64,17 @@ counted Fastest k = 0
 counted (AtLeast m) k = 0
 counted (Cycles c) k = k
 
+-- When k cycles are over, exactly. Without cycles it is the arrival s itself.
+abbrev pub over : group-Pace → (k s : ℕ) → ℚ
+over Fastest k s = value s
+over (AtLeast m) k s = value s
+over (Cycles (c, m)) k s = lasting k (to_bits c)
+
 -- The pace allows the time t, as k cycles. Without cycles k is 0.
 abbrev pub Allows : group-Pace → ℕ → ℕ → Type 0
 Allows Fastest k t = k ≡ 0
 Allows (AtLeast m) k t = (k ≡ 0) × (value (to_bits m) ≼ value t)
 Allows (Cycles (c, m)) k t = (value (to_bits m) ≼ lasting k (to_bits c)) × Up (lasting k (to_bits c)) t
-
--- The fewest such cycles.
-abbrev pub Chosen : group-Pace → ℕ → Option ℕ → Type 0
-Chosen pace t (Some k) = Allows pace k t × ((n : ℕ) → n < k → Allows pace n t → ⊥)
-Chosen pace t None = (k : ℕ) → Allows pace k t → ⊥
 
 -- A joint that starts after the wait w has the duration d until the common time t: the last binary64 number that is no more than what is left.
 abbrev pub Left : Pair → (t d : ℕ) → Type 0

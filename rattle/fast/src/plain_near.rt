@@ -54,13 +54,14 @@ pub fn beyond(p: &Plain, ramp: Pair, ends: Pair) -> Pair
     subtract(times(p.ad, 4.0), twofold(multiply(ramp, ends)))
 }
 
-/// How far a motion comes past that end, in the same units, if it lasts longer than the ramp by `extra` and `top` is the higher speed
-/// at its ends, and what the sizes of its terms are over `far`.
+/// How far a motion comes past that end, in the same units, if it lasts longer than the ramp by `extra`, `limit` is that of its speed and `top` the
+/// higher speed at its ends, and what the sizes of its terms are over `far`.
 #[inline(always)]
 #[total]
 pub fn course(p: &Plain, limit: f64, top: f64, extra: Pair, far: f64) -> (Pair, f64)
     requires { specs.Sane p.now × specs.Plain-Under p.now top × specs.Plain-Extra extra far }
-    ensures course { specs.Plain-Course p.now top extra far result }
+    requires limit { specs.Plain-Limit p.now limit top }
+    ensures course { specs.Plain-Course p.now limit top extra far result }
 {
     let left = two_sum(limit, -top);
     if above(subtract(extra, twofold(left)), by(8.077935669463161e-28, far)) {
@@ -273,13 +274,13 @@ fn lands<level l>(p: &Plain, down: bool, q: &Ramps) -> Option<Ramps>
     if right(p, down, &q) { Some(q) } else { None }
 }
 
-/// The first of a few motions that end near the target and are right: ramps, then motions to points near a corner of the errors.
+/// The first of a few motions that end near the target and are right, and whether its first ramp goes down: ramps, then motions to points near a corner of the errors.
 #[inline(never)]
 #[total]
-pub fn any<level l>(p: &Plain) -> Result<Ramps, u32>
+pub fn any<level l>(p: &Plain) -> Result<(Ramps, bool), u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
-    ensures right { (r : _) → result ≡ Ok r → (down : _) × specs.Plain-Good p.now down r }
+    ensures right { (r : _) → result ≡ Ok r → specs.Plain-Good p.now r.1 r.0 }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     let most = p.v0.abs().max(p.vf.abs());
@@ -290,7 +291,7 @@ pub fn any<level l>(p: &Plain) -> Result<Ramps, u32>
     // Rounding the time of a long ramp takes up to one unit of the room for the speed.
     for whole in [ramp, added(ramp, joined(0.0, -2.625 * unit)), added(ramp, joined(0.0, -3.5 * unit)), crossing(p)] {
         if let Some(q) = lands(p, falls, &single(p, whole)) {
-            return Ok(q);
+            return Ok((q, falls));
         }
     }
     let past = added(scaled(p.ad, 2.0), scaled(product(ramp, joined(p.v0, p.vf)), -1.0));
@@ -301,7 +302,7 @@ pub fn any<level l>(p: &Plain) -> Result<Ramps, u32>
             return Err(why::LONG);
         }
         if let Some(q) = lands(p, !up, &q) {
-            return Ok(q);
+            return Ok((q, !up));
         }
     }
     Err(why::CHECK)

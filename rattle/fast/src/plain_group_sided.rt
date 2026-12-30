@@ -3,10 +3,14 @@
 //! A joint of a group without a jerk limit whose limits of the speed differ by direction, as in velocity control under a jerk limit. Its motions are
 //! those of `plain_group_near` under the larger limit, as far as they keep both.
 
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use 𝟘, ◌+◌ as ◌⊞◌, ◌≤◌ as ◌≼◌ };
+
 use pairs::exact::Pair;
 use pairs::once::larger;
 
 use crate::one_check::{Limits, State};
+use crate::plain_answer::guess;
 use crate::plain_check::{self, Plain, counts};
 use crate::plain_group_near::{Firsts, firsts, landing, opens, shut_within};
 use crate::plain_joint::{Turn, lands};
@@ -40,7 +44,9 @@ pub fn accept(start: &State, target: &State, limits: &Limits) -> Result<Near, u3
 impl Near {
     #[inline(always)]
     #[total]
-    fn keeps(&self, w: f64) -> bool {
+    fn keeps(&self, w: f64) -> bool
+        ensures { result ≡ true → IsFinite self.now.up → IsFinite self.now.down → IsFinite w → (𝟘 ≼ val w ⊞ val self.now.down) × (val w ≼ val self.now.up) }
+    {
         (w <= self.up) & (-w <= self.down)
     }
 }
@@ -82,8 +88,37 @@ impl Comes for Near {
 }
 
 impl<level l> Checks<l> for Near where l >= 1 {
-    ghost holds = { specs.Asks-smooth };
+    type Best = ();
+    ghost holds = { specs.Asks-leaning };
     ghost says = { λ m. specs.turned m };
+    ghost knows = { λ q _. specs.Knows-smooth q };
+
+    #[inline(always)]
+    #[total]
+    fn about(&self) -> f64 {
+        guess(&self.p)
+    }
+
+    #[total]
+    fn alone(&self) -> Option<(f64, (), bool)> {
+        None
+    }
+
+    #[total]
+    fn joins(&self, _: &(), _: f64) -> Option<Turn> {
+        None
+    }
+
+    #[total]
+    fn comes(&self, time: f64) -> Option<Turn> {
+        let q = self.lands(time)?;
+        Checks::again(self, time, &q)
+    }
+
+    #[total]
+    fn bars(&self, _: &(), _: f64) -> bool {
+        false
+    }
 
     #[total]
     fn again(&self, time: f64, turn: &Turn) -> Option<Turn> {
