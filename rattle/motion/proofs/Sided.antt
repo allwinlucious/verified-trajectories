@@ -20,6 +20,7 @@ from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State
 from Rattle.motion.crate.needs use
     checked-turned-returns-clause-found-goal, checked-uneven-returns-in-Ok-goal, checked-uneven-turned-requires-goal,
     checked-sizing_sides-returns-goal, checked-sizing_sides-turned-q-requires-goal
+from Rattle.motion.specs.Lemmas.Uneven use Read-sides, equal-finite, nought, reads-sides
 from Rattle.motion.specs.Lemmas.Floats use word
 from Rattle.motion.crate.proofs.Reaching use greater
 from Rattle.motion.specs.Lemmas.Allowing use halved-most
@@ -49,19 +50,6 @@ from reals.Rational.RatLaws use ≤_dec
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌
-
-pub nought : val (of_bits binary64 0) ≡ 𝟘
-nought = unfold val computes in refl
-
--- What equals a number is one.
-pub equal-finite : (x y : Float) → IsFinite y → eq x y ≡ true → IsFinite x × (val x ≡ val y)
-equal-finite (fin s m e) y Y h = (tt, (eq_iff (fin s m e) y tt Y).0 (is-true h))
-equal-finite (inf _) (fin _ _ _) _ h = absurd (false≢true h)
-equal-finite (inf _) (inf _) Y _ = absurd Y
-equal-finite (inf _) (nan _ _ _) Y _ = absurd Y
-equal-finite (nan _ _ _) (fin _ _ _) _ h = absurd (false≢true h)
-equal-finite (nan _ _ _) (inf _) Y _ = absurd Y
-equal-finite (nan _ _ _) (nan _ _ _) Y _ = absurd Y
 
 -- The lower limit is none, or no further from 0 than 10⁹.
 pub low-top : (lo hi : Float) → Limit hi → (eq lo (of_bits binary64 0) ≡ true) ⊎ (eq lo (fneg hi) ≡ true) → IsFinite lo × (𝟘 - val lo ≤ nat 1000000000)
@@ -114,77 +102,6 @@ ends-sides s e m q (inr (ask, _, asks, (_, _, _, _, (time, _)))) =
      (E.2, same _ _ asks.9 (both _ _ (lin (asks.15 & am) (reify atom) unfold follows in tt) (lin (asks.16 & al) (reify atom) unfold follows in tt))), time)
 
 -- ---- The limits of a request
-
-never : part 21 ≤ 𝟘 → ⊥
-never h = lin h (reify atom) unfold follows in tt
-
-is-false : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
-is-false true h = absurd (h refl)
-is-false false _ = refl
-
--- The limit down as the program reads it is the one that the rules read in the word.
-pub low-limit : (lo hi : Float) → T (fits binary64 lo) → T (fits binary64 hi) → Word-limit (to_bits hi) → Word-limit (low (to_bits hi) (to_bits lo))
-    → Limit (other-limit lo hi) × (val (other-limit lo hi) ≡ value (low (to_bits hi) (to_bits lo)))
-low-limit lo hi f g H L = of (zero? (to_bits lo)) refl L
-  where
-    w : ℕ
-    w = to_bits lo
-    small : w <ℕ 2 ^ 64
-    small = to_bits-lt binary64 lo f
-    hi-is : Limit hi × (val hi ≡ value (to_bits hi))
-    hi-is = let U = as-limit hi g H in (U, sym (word hi (U.0, g)))
-    of : (b : Bool) → zero? w ≡ b → Word-limit (cond b (to_bits hi) (w -ℕ sign-bit))
-        → Limit (other-limit lo hi) × (val (other-limit lo hi) ≡ value (cond b (to_bits hi) (w -ℕ sign-bit)))
-    of true none _ =
-        let e : w % (2 ^ 63) ≡ 0 = word-is _ _ none in
-        let N = finite-is lo f (omega only (e)) in
-        let v : val lo ≡ 𝟘 = sym (word lo (N, f)) ∙ zero-of w small e in
-        let same : eq lo (of_bits binary64 0) ≡ true = from-T _ ((eq_iff lo (of_bits binary64 0) N tt).1 (v ∙ sym nought)) in
-        subst (λ b. Limit (cond b hi (fneg lo)) × (val (cond b hi (fneg lo)) ≡ value (to_bits hi))) (sym same) hi-is
-    of false some L =
-        let l = w -ℕ sign-bit in
-        let up : 2 ^ 63 ≤ℕ w = elim (either (2 ^ 63) w) [
-            | inl it ↦ it
-            | inr under ↦
-              let gone : w -ℕ sign-bit ≡ 0 = omega only (under) in
-              absurd (never (lin (L.0 & ap value gone & zero-word) (reify atom) unfold follows in tt))
-          ] in
-        let l-small : l <ℕ 2 ^ 63 = omega only (up, small) in
-        let back : l +ℕ 2 ^ 63 ≡ w = omega only (up) in
-        let v : value w ≡ neg (value l) = ap value (sym back) ∙ negated l l-small in
-        let N = finite-is lo f (size-finite w (nat 1000000000) (lin (v & total _ _ L.1) (reify atom) unfold follows in tt) (lin (v & L.0) (reify atom) unfold follows in tt) limit-room) in
-        let lo-is : val lo ≡ neg (value l) = sym (word lo (N, f)) ∙ v in
-        let (M, m-is) = neg_val lo N in
-        let not-same : eq lo (of_bits binary64 0) ≡ false = is-false _ (λ h.
-              never (lin ((eq_iff lo (of_bits binary64 0) N tt).0 (is-true h) & nought & lo-is & L.0) (reify atom) unfold follows in tt)) in
-        let v' : val (fneg lo) ≡ value l = lin (m-is & lo-is) (reify atom) unfold follows in tt in
-        subst (λ b. Limit (cond b hi (fneg lo)) × (val (cond b hi (fneg lo)) ≡ value l)) (sym not-same)
-          ((M, lin (v' & L.0) (reify atom) unfold follows in tt, subst (λ x. x < nat 1000000000) (sym v') L.1), v')
-
--- What the rules say of the numbers of a request by position.
-abbrev pub Read-sides : input-Input → Type 0
-Read-sides i =
-    let l = i.limits in
-    (Limit l.v_max × Limit (low-speed l) × Limit l.a_max × Limit (low-rate l) × Limit l.j_max)
-    × (IsFinite i.current.p × IsFinite i.target.p) × (IsFinite i.current.a × IsFinite i.target.a)
-
--- What they say by velocity.
-pub reads-rates : (i : input-Input) → Keeps-sided i → T (fits binary64 i.limits.a_max) → T (fits binary64 i.limits.a_min) → T (fits binary64 i.limits.j_max)
-    → Limit i.limits.a_max × Limit (low-rate i.limits) × Limit i.limits.j_max
-reads-rates i rules r rl j =
-    let A = rules AccelerationLimit in
-    (as-limit _ r A.0, (low-limit _ _ rl r A.0 A.1).0, as-limit _ j (rules JerkLimit))
-
-pub reads-sides : (i : input-Input) → Keeps-sided i → i.control ≡ Position
-    → T (fits binary64 i.current.p) × T (fits binary64 i.target.p) × T (fits binary64 i.current.a) × T (fits binary64 i.target.a)
-    → T (fits binary64 i.limits.v_max) × T (fits binary64 i.limits.v_min) × T (fits binary64 i.limits.a_max) × T (fits binary64 i.limits.a_min) × T (fits binary64 i.limits.j_max)
-    → Read-sides i
-reads-sides i rules by-place (p, pf, a, af) (v, vl, r, rl, j) =
-    let V = subst (λ c. Placed c (Word-limit (to_bits i.limits.v_max) × Word-limit (v-low i.limits))) by-place (rules SpeedLimit) in
-    let A = rules AccelerationLimit in
-    let P = subst (λ c. Placed c (Finite (to_bits i.target.p))) by-place (rules TargetPosition) in
-    ((as-limit _ v V.0, (low-limit _ _ vl v V.0 V.1).0, as-limit _ r A.0, (low-limit _ _ rl r A.0 A.1).0, as-limit _ j (rules JerkLimit)),
-     (finite-is _ p (rules CurrentPosition), finite-is _ pf P), (finite-is _ a (rules CurrentAcceleration), finite-is _ af (rules TargetAcceleration)))
 
 -- A number below 0 for a limit down.
 pub turned-limit : (x : Float) → Limit x → Limit (fneg (fneg x)) × (val (fneg (fneg x)) ≡ val x)
