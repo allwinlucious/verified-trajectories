@@ -585,7 +585,10 @@ A detour is a new motion that takes longer than the rest of the old one by more 
 
 **`plan` in every cycle uses up the room**, because each new state is rounded again. In 541 of 1,000 random loops of 1 ms to a target in motion the joint then arrived late, half of these by more
 than 5.8 s; with `replan` in none. The controllers keep their motion by themselves. To a target at rest none of 1,000 loops was late. Use `replan`, `Controller` or
-`JointsController`: they keep the rest of the motion instead.
+`JointController` (`JointsController` in C++): they keep the rest of the motion instead.
+
+**`plan_joints` in every cycle does not arrive at a target in motion:** in 997 random loops of seven joints and 1 ms none was there after four times the
+duration of its first plan. To targets at rest none was late. There is no `replan` for several joints: use `JointController`.
 
 On the way to a target in motion a `plan` took 0.5 µs (median; 1 µs for 99 of 100), and 1 to 2 µs where the limits were raised, 30 µs for 99 of 100. Joints together are planned a second time only
 where they could arrive early enough. Three joints took 0.02 ms without and 0.06 ms with a jerk limit, six 0.03 and 0.11 ms, and about twice as long where the limits were raised (2026-12-28, one PC, through Python).

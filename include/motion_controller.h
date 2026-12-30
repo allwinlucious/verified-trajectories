@@ -16,7 +16,10 @@
  *     stop from another thread, set an atomic flag there, and let the thread that calls update look
  *     at it before each update and call motion_controller_stop itself; or hold one lock around every
  *     call.
- * Initialized memory of any content is safe to pass: the call answers or refuses. */
+ * Initialized memory of any content is safe to pass: the call answers or refuses.
+ *
+ * THE SIZE OF motion_controller BELONGS TO THE VERSION OF THE LIBRARY, and no call can check it. Compile with the header that came with the
+ * library in use: with a smaller struct from another version the library writes past its end. */
 #ifndef MOTION_CONTROLLER_H
 #define MOTION_CONTROLLER_H
 

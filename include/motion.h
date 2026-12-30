@@ -402,6 +402,10 @@ typedef struct {
  * its limits, and the others are raised all the same. A limit of 0 stays 0, and the other limits of its joint are raised. Speed and
  * acceleration then pass the limits by at most a relative 1e-12 in all, or 2e-12 for a joint with MOTION_LINE, for one that starts more than
  * about 2.3e-13 past a limit, and for one that goes on as it is because a limit is 0 or, in MOTION_VELOCITY, a_max and j_max are INFINITY.
+ *
+ * Do not call this in every cycle from the rounded states of the last plan: joints whose targets are in motion may then never arrive.
+ * Keep the plan and sample it, or use the controller of motion_joints_controller.h.
+ *
  * Between the start and the end of the motion of a moving group, both left out, the acceleration of a joint changes no faster than j_max
  * allows, or than j_max allows within a relative 1e-12 if the limits were raised. That is proved.
  *

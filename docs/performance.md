@@ -3,8 +3,8 @@
 Times first, then what differs from Ruckig, an independent time-optimal trajectory generator.
 
 **The tables of the library are from before the planner in floating point.** They were measured on 2026-12-27 with exact planners, which are gone. A plan, a stop and an
-`update` that plans take a fraction of these times now; [a job of CI](#measuring-again) compares every change with `main`. Samples and cycles that follow a motion
-are as they were.
+`update` that plans take a fraction of these times now; [a job of CI](#measuring-again) compares every change with `main`. Samples are as
+they were. A cycle that follows a motion of one joint takes 18 to 32 % more instructions than then, about 0.05 µs, since the loop for several joints runs it too.
 
 | Call | Library | Ruckig |
 |---|---:|---:|
