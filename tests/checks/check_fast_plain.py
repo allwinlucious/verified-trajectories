@@ -97,6 +97,12 @@ def soonest(d, u, w, speeds, rates, share):
     up = 1 if beside > 0 else -1
     found = [root(F(s, 2) * a, u + up * rooms[1], d, sign) for sign in (1, -1)]
     ramps = [x for x in found if x is not None and decimal(first) <= x <= decimal(last)]
+    # Speeds that differ by less than the error admit a ramp away from the target's speed too.
+    if abs(w - u) < rooms[0]:
+        (top, _), (a, _) = (speeds, rates) if s == -1 else (speeds[::-1], rates[::-1])
+        last = min(rooms[0] - abs(w - u), top + s * u) / a
+        found = [root(F(-s, 2) * a, u + up * rooms[1], d, sign) for sign in (1, -1)]
+        ramps += [x for x in found if x is not None and 0 <= x <= decimal(last)]
     # Then one over a peak or a dip, to the nearest corner of the errors.
     (top, _), (a, b) = (speeds, rates) if up == 1 else (speeds[::-1], rates[::-1])
     start, end, way = up * u, min(up * w + rooms[0], top), up * d
