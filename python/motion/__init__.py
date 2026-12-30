@@ -221,7 +221,21 @@ def _load():
             raise ImportError(f"{library._name} is not the library of this package: it has no {name}. Both have to come from the same build")
         function.argtypes = arguments
         function.restype = ctypes.c_uint32
+    _raise("motion_controller_init", _refuse_other_controller(library))
     return library
+
+
+def _refuse_other_controller(library):
+    """Raises ImportError if the controller of the library has another size than the one here, and else returns what the call that shows it answers.
+    The library writes a whole controller, which ends in a number that is 0, so the last byte that changes is the last one of it."""
+    from .controller import _Controller
+    room = (ctypes.c_ubyte * (16 * ctypes.sizeof(_Controller)))(*[255] * (16 * ctypes.sizeof(_Controller)))
+    code = library.motion_controller_init(ctypes.byref(room), 1.0)
+    size = len(bytes(room).rstrip(b"\xff"))
+    if code == 0 and size != ctypes.sizeof(_Controller):
+        raise ImportError(f"{library._name} is not the library of this package: its controller has {size} bytes, and here it has "
+                          f"{ctypes.sizeof(_Controller)}. Both have to come from the same build")
+    return code
 
 
 _library = None
