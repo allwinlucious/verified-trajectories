@@ -162,8 +162,10 @@ fn beside(p: &Plain, all: f64) -> Side
     let least = fused(8.470329472543003e-22, all, 3.522101828684134e-133);
     let sure = size(off) > least;
     // Back to a target behind the start at the speed of the start: every shorter motion ends ahead of it by far more than the errors, however near it is.
-    let behind = (p.v0 == p.vf) & (((off < 0.0) & (p.v0 > 0.0)) | ((off > 0.0) & (p.v0 < 0.0)));
-    Side { up: off > 0.0, direct, near: !behind, why: if sure | behind { 0 } else { why::EDGE } }
+    if (p.v0 == p.vf) & (((p.d.high < 0.0) & (p.v0 > 0.0)) | ((p.d.high > 0.0) & (p.v0 < 0.0))) {
+        return Side { up: p.v0 < 0.0, direct, near: false, why: 0 };
+    }
+    Side { up: off > 0.0, direct, near: true, why: if sure { 0 } else { why::EDGE } }
 }
 
 /// The one ramp from v0 to vf.
@@ -191,7 +193,7 @@ fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
 #[total]
 fn peak<level l>(p: &Plain, up: bool, near: bool) -> Result<Peak, u32>
     where l >= 1, logic l
-    requires { specs.Sane p.now × specs.Past (specs.request p.now) up }
+    requires { specs.Sane p.now × (specs.Past (specs.request p.now) up ⊎ specs.Backwards (specs.request p.now) up) }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
 {
     let (ad, back) = if up { (p.ad, two_sum(-p.v0, -p.vf)) } else { (opposite(p.ad), two_sum(p.v0, p.vf)) };

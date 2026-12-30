@@ -22,9 +22,9 @@ from Rattle.fast.crate.proofs.PlainBase use Open, Word, and_true, bits, both, mo
 from Rattle.fast.crate.proofs.PlainLeast use fastest, mirrored
 from Rattle.fast.crate.proofs.PlainRamp use limit_upto, undo
 from Rattle.fast.crate.proofs.PlainSide use bounds, grown, times
-from Rattle.fast.crate.proofs.PlainTime use Between, Beyond, Kept, all, by_limit, by_root, enough, peak
+from Rattle.fast.crate.proofs.PlainTime use Between, Beyond, Kept, all, away_all, by_limit, by_root, enough, peak
 from Rattle.fast.crate.proofs.PlainWords use size_product, sum_size
-from Rattle.fast.specs.Plain use Past, Plain-Timed, Sane, Sizes, half, request
+from Rattle.fast.specs.Plain use Backwards, Past, Plain-Timed, Sane, Sizes, half, request
 from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Fastest
 from Rattle.fast.types use plain_check-Plain
 from Rattle.pairs.specs use IsProduct, IsSum, Normal, OverNear, Pair, RootNear, SumNear, exact, part, power, size
@@ -55,7 +55,7 @@ flat = O.abs-neg ℚ_algebra
 
 past_up : (q : Plain-Ask) → Past q true → Beyond q.u q.w (q.a * q.d)
 past_up q past = elim (≤_dec q.u q.w) [
-    | inl rise ↦ inr (rise, lin (past ((1 // 2) * (q.w * q.w - q.u * q.u)) (inl (rise, refl))) (reify atom) unfold follows in tt)
+    | inl rise ↦ inr (inl (rise, lin (past ((1 // 2) * (q.w * q.w - q.u * q.u)) (inl (rise, refl))) (reify atom) unfold follows in tt))
     | inr fall ↦
         let fall : q.w ≤ q.u = lin fall (reify atom) unfold follows in tt in
         inl (fall, lin (past (𝟘 - (1 // 2) * (q.w * q.w - q.u * q.u)) (inr (fall, refl))) (reify atom) unfold follows in tt)
@@ -68,8 +68,17 @@ past_down q past =
       | inl rise ↦ inl (lin rise (reify atom) unfold follows in tt, lin (past ((1 // 2) * (q.w * q.w - q.u * q.u)) (inl (rise, refl)) & same) (reify atom) unfold follows in tt)
       | inr fall ↦
           let fall : q.w ≤ q.u = lin fall (reify atom) unfold follows in tt in
-          inr (lin fall (reify atom) unfold follows in tt, lin (past (𝟘 - (1 // 2) * (q.w * q.w - q.u * q.u)) (inr (fall, refl)) & same) (reify atom) unfold follows in tt)
+          inr (inl (lin fall (reify atom) unfold follows in tt, lin (past (𝟘 - (1 // 2) * (q.w * q.w - q.u * q.u)) (inr (fall, refl)) & same) (reify atom) unfold follows in tt))
     ]
+
+faced_up : (q : Plain-Ask) → Past q true ⊎ Backwards q true → Beyond q.u q.w (q.a * q.d)
+faced_up q (inl past) = past_up q past
+faced_up q (inr (same, (way, below))) = inr (inr (same, below, way))
+
+faced_down : (q : Plain-Ask) → Past q false ⊎ Backwards q false → Beyond (neg q.u) (neg q.w) (neg (q.a * q.d))
+faced_down q (inl past) = past_down q past
+faced_down q (inr (same, (way, above))) =
+    inr (inr (ap neg same, lin above (reify atom) unfold follows in tt, lin way (reify atom) unfold follows in tt))
 
 -- D is the way and B what the speeds at the ends take from the sum of the peak, both computed.
 record Facing (q : Plain-Ask) (D B : Pair) : Type 1 where
@@ -89,7 +98,7 @@ record Facing (q : Plain-Ask) (D B : Pair) : Type 1 where
   B_is : exact B ≡ neg (b + c)
   answers : (T : ℝ) → IsLeast (real d) (real b) (real c) (real q.v) (real q.a) T → Plain-Fastest q T
 
-facing : (p : plain_check-Plain) → Sane p → (up : Bool) → Past (request p) up → Word p.v0 → Word p.vf → (D B : Pair)
+facing : (p : plain_check-Plain) → Sane p → (up : Bool) → Past (request p) up ⊎ Backwards (request p) up → Word p.v0 → Word p.vf → (D B : Pair)
     → ((up ≡ true) × (D ≡ p.ad) × IsSum (F.neg p.v0) (F.neg p.vf) B)
       ⊎ ((up ≡ false) × (Normal D × (exact D ≡ neg (exact p.ad))) × IsSum p.v0 p.vf B)
     → Facing (request p) D B
@@ -99,7 +108,7 @@ facing p s up past V W D B it =
     let last : Sizes p.vf = (s.0.1, s.1.3) in
     elim it [
       | inl (up_is, D_is, (B_normal, B_is)) ↦ record {
-          b = q.u; c = q.w; z = q.a * q.d; d = q.d; way = refl; beyond = past_up q (subst (Past q) up_is past);
+          b = q.u; c = q.w; z = q.a * q.d; d = q.d; way = refl; beyond = faced_up q (subst (λ z. Past q z ⊎ Backwards q z) up_is past);
           b_top = s.2; c_top = s.3; halves = refl; way_size = refl;
           D_normal = subst Normal (sym D_is) s.5.0; D_near = subst (λ z. size (exact z - q.a * q.d) ≤ part 99 * size (q.a * q.d) + part 1000) (sym D_is) s.5.1;
           B_normal = B_normal; B_is = lin (B_is & (turned first V).1 & (turned last W).1) (reify atom) unfold follows in tt;
@@ -107,7 +116,7 @@ facing p s up past V W D B it =
         }
       | inr (down_is, (D_normal, D_is), (B_normal, B_is)) ↦ record {
           b = neg q.u; c = neg q.w; z = neg (q.a * q.d); d = neg q.d; way = ring (reify atom) unfold alike in tt;
-          beyond = past_down q (subst (Past q) down_is past);
+          beyond = faced_down q (subst (λ z. Past q z ⊎ Backwards q z) down_is past);
           b_top = lin (flat q.u & s.2) (reify atom) unfold follows in tt; c_top = lin (flat q.w & s.3) (reify atom) unfold follows in tt; halves = ring (reify atom) unfold alike in tt; way_size = flat (q.a * q.d);
           D_normal = D_normal;
           D_near =
@@ -155,7 +164,11 @@ summed p s {D} {B} {G} f (_, near) =
     let top : size (peak f.b f.c f.z) ≤ all f.b f.c f.z = both _ _ (lin (h0 & sizes f.z) (reify atom) unfold follows in tt) (lin (h0 & sizes f.z) (reify atom) unfold follows in tt) in
     record {
       near = is; low = low; high = high; g_top = lin (grown (exact G) _ _ is & top & high) (reify atom) unfold follows in tt;
-      nonneg = elim f.beyond [ inl (_, it) ↦ lin (it & low & square f.b) (reify atom) unfold follows in tt | inr (_, it) ↦ lin (it & low & square f.c) (reify atom) unfold follows in tt ];
+      nonneg = elim f.beyond [
+        | inl (_, it) ↦ lin (it & low & square f.b) (reify atom) unfold follows in tt
+        | inr (inl (_, it)) ↦ lin (it & low & square f.c) (reify atom) unfold follows in tt
+        | inr (inr it) ↦ lin (away_all f.b f.c f.z it & low) (reify atom) unfold follows in tt
+      ];
     }
 
 -- The limit of the speed and its square.
@@ -359,7 +372,11 @@ settled q f low high g P W sum kind P_low kept =
           let kept = subst (λ z. Kept z W f.b f.c) P_is kept in
           let main = enough f.b f.c f.z w W f.beyond kept wn w_low in
           let ww : part 404 ≤ w * w = lin (O.mul_mono₂ ℚ_algebra (part 202) w (part 202) w (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) w_low w_low) (reify atom) unfold follows in tt in
-          let more : part 72 * o ≤ G = elim f.beyond [ inl (_, it) ↦ lin (it & square f.b) (reify atom) unfold follows in tt | inr (_, it) ↦ lin (it & square f.c) (reify atom) unfold follows in tt ] in
+          let more : part 72 * o ≤ G = elim f.beyond [
+            | inl (_, it) ↦ lin (it & square f.b) (reify atom) unfold follows in tt
+            | inr (inl (_, it)) ↦ lin (it & square f.c) (reify atom) unfold follows in tt
+            | inr (inr it) ↦ lin (away_all f.b f.c f.z it & sum.low) (reify atom) unfold follows in tt
+          ] in
           let Ww : part 35 * (nat 1 - part 40) * (w * w) ≤ W * w = lin (w0 ✕ kept.1) (reify atom) unfold follows in tt in
           subst (λ z. Between z G v ((15 // 16) * part 58 * W)) (sym P_is)
             (by_root G v w W e1 w0 v0 W0 wn (lin (near g0 & below & sizes (w * w - g) & G_top & facts & sum.low & sizes f.z) (reify atom) unfold follows in tt)
