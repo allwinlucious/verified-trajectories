@@ -245,9 +245,8 @@ whose new target is refused in the control loop can pass the old input again, an
 controller for several joints also has room for the cycle that is being computed (chapter 6); that part may change, and means
 nothing between two calls.
 
-- **Contract:** `controller update: updated`, `controller protective_stop: stopped`, `controller set_cycle`, `joint_loop update:
-  left`, `joint_loop protective_stop: left`, `joint_loop set_cycle: left` (`Left`), and in C `ffi motion_plan`, `ffi
-  motion_plan_joints`, `ffi motion_controller_update`, `ffi motion_joints_controller_update`.
+- **Contract:** `joint_loop update: left`, `joint_loop protective_stop: left`, `joint_loop set_cycle: left` (`Left`), and in C
+  `ffi motion_plan`, `ffi motion_plan_joints`, `ffi motion_controller_update`, `ffi motion_joints_controller_update`.
 
 ### Promise: valid input is not refused
 
@@ -1017,7 +1016,7 @@ from the expected one. **Expected** is what the motion was planned for, with the
 that are not read are not compared. In every other case it follows the motion that it has. When it plans, the answer has all
 promises of `plan` or `plan_joints`; with a timing, one joint that has to move is planned as a group of one (chapter 5).
 
-- **Contract:** `controller update: updated` (`Asked`); `joint_loop update` (`Updated`).
+- **Contract:** `joint_loop update` (`Updated`).
 
 ### Promise: the state at the exact time
 
@@ -1027,9 +1026,9 @@ motion. `time` never goes back on one motion.
 `update` answers `InvalidInput` when a joint has followed one plan for `2⁵³` cycles, which is 285 years at 1 µs, or when its state
 is too large for binary64. With several joints the error names such a joint.
 
-- **Contract:** `controller update: updated` (`Followed`); `joint_loop update` (`Followed`).
-- **Theorem:** `one-motion` in [Loop.antt](../rattle/controller/proofs/Loop.antt) for one joint, and `one-motion` in
-  [Runs.antt](../rattle/joint_loop/proofs/Runs.antt) for each of several, over any number of cycles.
+- **Contract:** `joint_loop update` (`Followed`).
+- **Theorem:** `one-motion` in [Runs.antt](../rattle/joint_loop/proofs/Runs.antt), for each of one or several joints, over any number of
+  cycles.
 
 ### Promise: finished means arrived
 
@@ -1043,7 +1042,7 @@ between the two parts (chapter 4). From the next cycle on it holds.
 With several joints each has its own `finished`, and the answer has one for all. A joint that is `Off` counts as finished from its
 first cycle on, also while it moves.
 
-- **Contract:** `controller update: updated, arrives`; `joint_loop update` (`Followed`, `Arrived`).
+- **Contract:** `joint_loop update` (`Followed`, `Arrived`).
 
 ### Promise: a minimum duration and whole cycles in the loop
 
@@ -1067,11 +1066,11 @@ minimum duration* and *whole cycles* say.
   joint that has to move cannot meet the timing, for example a minimum above 7000 s, the answer is `TrajectoryDuration`: with its
   name if it waits for no other, without a name if the group cannot.
 
-- **Contract:** `controller update: updated` (`Asked`, `Followed`); `joint_loop update` (`Uncalculated`, `Goes`);
+- **Contract:** `joint_loop update` (`Uncalculated`, `Goes`);
   `joint_modes plan_joints_each: planned, bounded, kept` (`Apart`, `Unspread`); `joint_modes clock::read`
   (`snapped`).
 - **Theorem:** the end in the planned cycle, for one joint over the whole loop: `ends-in-its-cycle` in
-  [Whole.antt](../rattle/controller/proofs/Whole.antt).
+  [Ends.antt](../rattle/joint_loop/proofs/Ends.antt).
 - **Tested, not proved:** the same for every motion of a group over a whole loop.
 
 ### Promise: the cycle time may change
@@ -1084,7 +1083,7 @@ that is set changes nothing.
 gone on for `2⁵⁶` s. Once the cycle time has changed, so does the `update` that would reach that time. The `2⁵³` cycles of a
 motion are counted on across a change.
 
-- **Contract:** `controller set_cycle` (`Recycled`); `joint_loop set_cycle` (`Recycled`); `ffi motion_controller_set_cycle`,
+- **Contract:** `joint_loop set_cycle` (`Recycled`); `ffi motion_controller_set_cycle`,
   `ffi motion_joints_controller_set_cycle`.
 
 ### Promise: every command within the limits
@@ -1099,7 +1098,7 @@ parts, which chapter 4 puts within the limits.
 
 This holds for a controller that `controller` made and only these calls have changed.
 
-- **Contract:** `controller update: sound, bounded`; `joint_loop update` (`Sound`, `Limited`, `Within`).
+- **Contract:** `joint_loop update` (`Sound`, `Limited`, `Within`).
 
 ### Promise: passing the state back is enough
 
@@ -1107,9 +1106,8 @@ If the caller passes every commanded state back and changes nothing else, there 
 commands are its states at the times `t`, also if the cycle time changes on the way. The joint is `finished` in the first cycle
 with `t ≥ T`. (No number that is compared may be a NaN.)
 
-- **Theorem:** for one joint `passed-back` in [Passed.antt](../rattle/controller/proofs/Passed.antt) and `passed-back-arrives` in
-  [Arrived.antt](../rattle/controller/proofs/Arrived.antt); for several `one-calculation` and `from-the-plan` in
-  [Passed.antt](../rattle/joint_loop/proofs/Passed.antt).
+- **Theorem:** for one or several joints `one-calculation` and `from-the-plan` in [Passed.antt](../rattle/joint_loop/proofs/Passed.antt), and
+  `passed-back-arrives` in [Ends.antt](../rattle/joint_loop/proofs/Ends.antt).
 
 ### Promise: each joint keeps its own motion
 
@@ -1197,7 +1195,7 @@ The same holds for a `stop` from a signal handler that interrupts the `update`, 
 handler:** a `set_cycle` or a `release` there can be lost or make the `update` fail.
 This is tested, not proved, as no proof covers the Python code.
 
-- **Contract:** `controller update: updated`; `joint_loop update` (`Updated`); `ffi motion_controller_update`,
+- **Contract:** `joint_loop update` (`Updated`); `ffi motion_controller_update`,
   `ffi motion_joints_controller_update`.
 
 ### Promise: a stop within the limits
@@ -1214,7 +1212,7 @@ joint that still speeds up reaches at least `|v| + a²/(2·j_max)` on any stop.
 
 - **Lean:** `Brake.exists_stop_iff` (a stop within the limits exists exactly from the states within them), `Recovery.exists_stop`
   (from every state within them one exists, limits per direction).
-- **Contract:** `motion stop: stops` (`Braked`), `motion stop: safe`; `controller protective_stop: stopped, sound`;
+- **Contract:** `motion stop: stops` (`Braked`), `motion stop: safe`;
   `joint_loop protective_stop` (`Stopped`, `Sound`).
 - **Theorem:** `stop-keeps` in [Runs.antt](../rattle/joint_loop/proofs/Runs.antt), for several joints in every cycle until the
   release.
@@ -1253,7 +1251,7 @@ When its phases end, a stop from a state within the limits misses rest by at mos
 table](#11-all-tolerances) say, next to the limits and next to the stop itself. From then on the commanded velocity and
 acceleration are exactly 0, for a stop from any state.
 
-- **Contract:** `motion stop: safe` (`Exactly`, `Always`); `controller update: arrives`.
+- **Contract:** `motion stop: safe` (`Exactly`, `Always`); `joint_loop update` (`Arrived`).
 
 ### Promise: every joint stops
 
@@ -1279,7 +1277,7 @@ names the first that cannot.
 
 `v_max` may be `∞` or 0 too: a stop may pass it.
 
-- **Contract:** `motion stop: stops`; `outside stop` (`Stopped`); `controller protective_stop: stopped`; `joint_loop
+- **Contract:** `motion stop: stops`; `outside stop` (`Stopped`); `joint_loop
   protective_stop` (`Stopped`).
 
 ### After the stop
@@ -1362,8 +1360,8 @@ On a way back it is `j_max` or `−j_max` and then 0, and without a jerk limit 0
 Each `update` of a controller answers with it for the time `t` of its state. It holds until the next switch, which can come before
 the next cycle. For a motion planned with a timing it is rounded as for a joint in a group.
 
-- **Contract:** `motion jerk: exact, bounds, ends`; `outside jerk` (`Jerks`); `joint_modes jerk::jerk` (`Under`); `controller update:
-  updated` (`Followed`); `joint_loop update` (`Followed`); `ffi motion_jerk`, `ffi motion_move_jerk`.
+- **Contract:** `motion jerk: exact, bounds, ends`; `outside jerk` (`Jerks`); `joint_modes jerk::jerk` (`Under`);
+  `joint_loop update` (`Goes`); `ffi motion_jerk`, `ffi motion_move_jerk`.
 
 ### Promise: the extremes enclose the motion
 
@@ -1479,7 +1477,7 @@ like all others. [What is refused](#what-is-refused-with-limits-per-direction) i
 
 - **Contract:** `motion plan: planned` (`Sided`), `motion plan: safe` (`Within-sides`); `fast sided::plan` (`Sided-Planned-jerk`: `Slight`),
   `fast plain_sided::plan` (`Sided-Planned`); `motion check: checked, agrees`
-  (`HoldsSided`); `joint_modes plan_joints: kept` (`Sides-shared`); `controller update: sound, bounded` (`WaysOn`);
+  (`HoldsSided`); `joint_modes plan_joints: kept` (`Sides-shared`);
   `joint_loop update` (`Limited`).
 - **Theorem:** a program that never looks at the lower limits does not meet the contract:
   [Sides.antt](../tests/attacks/limits/proofs/Sides.antt).
@@ -1555,7 +1553,7 @@ If the two limits of the acceleration differ, an acceleration past one of them b
 `InvalidInput`, and a refused stop does not stop.
 
 - **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Brakeable`, `Within-sides`, `Rests`), `motion stop:
-  soonest` (`Soonest`); `controller protective_stop: stopped, sound`; `joint_loop protective_stop` (`Stopped`, `Sound`).
+  soonest` (`Soonest`); `joint_loop protective_stop` (`Stopped`, `Sound`).
 - **Theorem:** `stop-keeps-each` in [Runs.antt](../rattle/joint_loop/proofs/Runs.antt), for several joints in every cycle until the
   release.
 
@@ -1582,16 +1580,17 @@ This is proved where the contract of a function admits one answer only:
 | `check`, `check_axes` | proved: theorem |
 | `jerk` | proved for the number, also with a way back: theorem; the sign of a jerk of 0 is open for one joint |
 | `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, `span` | proved: theorem |
-| `controller`, `release`, `set_cycle`, an `update` that follows a motion (one joint) | proved: contract |
+| `controller`, `release`, and an `update` that follows a motion, for one or several joints | proved: contract, and for `update` a theorem. If it is refused, which joint the error names is tested, where several have no next cycle |
 | `stop`, and `protective_stop` | proved from every state, also for a refusal: contract; a stop depends on the state commanded last and these limits, on nothing else |
 | `plan` by velocity with a jerk limit and an acceleration limit that are not 0, from within the limits to a speed that is held | proved, also for a refusal: theorem |
 | `plan` otherwise, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
-| the controller for several joints, but for its stop | a new one and `release` proved: contract; the others tested |
+| `set_cycle` of a controller | proved for one joint: contract; for several tested |
 
-- **Contract:** `motion sample: only`, `motion duration: only`, `outside_joints command: only`, `controller
-  update: only`; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `ffi motion_joints_controller_init` (`InitCall`),
-  `joint_loop release`; `outside stop: only`, `controller protective_stop: only`, `joint_loop protective_stop`.
-- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
+- **Contract:** `motion sample: only`, `motion duration: only`, `outside_joints command: only`;
+  `ffi motion_controller_init`, `ffi motion_joints_controller_init` (`InitCall`), `joint_loop release`, `controller set_cycle`; `outside stop: only`,
+  `joint_loop protective_stop` (`Halts`).
+- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `updated-one` in
+  [OneCycle.antt](../rattle/joint_loop/lemmas/OneCycle.antt), for `update`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
   for a joint in a group or alone; `call-one` and `moves-one` in [Called.antt](../tests/attacks/joint_loop/proofs/Called.antt), for
   `motion_move_sample` and `motion_moves_sample`, also with a way back; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
@@ -1642,7 +1641,7 @@ The numbers are proved of the count that the function named below returns. That 
 the source; tests ask for the exact count of some calls. For the controller for several joints each joint keeps to these limits,
 but no clause adds them up.
 
-- **Contract:** `controller follow_counted: most, limbs, steps`; `joint_modes read: most, limbs, steps`;
+- **Contract:** `outside_joints clock::command: most, limbs, steps`; `joint_modes read: most, limbs, steps`;
   `motion stop_counted: work, ready, nearly,
   open, free, least`.
 
