@@ -745,6 +745,8 @@ One joint alone starts with the duration of the one ramp from speed to speed, le
 away and the speed hardly changes, the errors hide there on which side it is. But if both end speeds lead away from the target, the joint has
 to turn first. With `m` as the smaller size of the two speeds that takes `m/a` or longer, and a joint cannot be back by then. So the first
 of the two durations is `m/a` there ([`PlainShorter`](../rattle/fast/proofs/PlainShorter.antt)).
+With limits that differ by direction the joint has to reach a speed above 0, but for the errors, whenever the target is ahead: the ramps up to it and
+down from it are the first duration, if that is the later one ([`PlainSides`](../rattle/fast/proofs/PlainSides.antt)).
 
 **How large the errors have to be.** With `u = 2⁻⁵³`, the time `T` and the greatest speed `s` on the way, a joint may miss the position of its
 target by `8 u s T`. A motion counts against an answer if it ends within three quarters of that, `6 u s T`. The time of such a motion is a
