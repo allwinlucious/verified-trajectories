@@ -1,20 +1,20 @@
 -- What the stop promises: it is what `plan` answers to the request for rest, or no longer than that, and from a state within the limits
 -- it stays within them.
-from RattleGenerated.Prelude use Err, Ok, Result, eqb, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌
+from RattleGenerated.Prelude use Err, Ok, Result, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌⊎◌, ◌<◌
 from Prim.Native.Nat use ◌^◌
 from std.Bool use cond
 from RattleFloats.Ieee use Float, binary64, of_bits
 from RattleFloats.Value use underflow_error, unit_error, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.LeastTime.Contract use Turns
-from reals.Rational.Rat use ℚ, abs, leb, nat, ◌/◌, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, abs, leb, nat, neg, ◌/◌, ◌//◌, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
 from Rattle.motion.types use
     Velocity, input-Input, input-Error, InvalidInput, input-State, input-Limits, sample-Trajectory
 from Rattle.motion.specs use
     value, Finite, Limit, Within, Accelerates, Speeds, Lasting, Ends-a, Ends-v, Size, full, initial, phase, signed
-from Rattle.motion.specs.Answer use Always, Planned
-from Rattle.motion.specs.Sides use Speed-allowed, Within-sides, even, sided
+from Rattle.motion.specs.Answer use Always, Planned, Safe
+from Rattle.motion.specs.Sides use Inside as Between, Speed-allowed, Speeds-in, even, v-low
 
 abbrev pub zero : Float
 zero = of_bits binary64 0
@@ -54,7 +54,7 @@ Repaired s l old new =
           }))
 
 -- Velocity control does not read the speed limits, so a stop checks them itself. It may pass them, so one that is the same in both directions may be
--- zero or missing too.
+-- zero or missing too. Limits of the acceleration that differ by direction no planner takes yet, and `plan` says so.
 abbrev pub Stops : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
 Stops s l (Ok tr) = Speed-allowed l × ((found : sample-Trajectory) × Planned (halt s l) (Ok found) × Repaired s l found tr)
 Stops s l (Err InvalidInput) = ◌⊎◌ {0, 1} (¬ (Speed-allowed l)) (Speed-allowed l × Planned (halt s l) (Err InvalidInput))
@@ -84,12 +84,24 @@ Exactly s l tr =
     × Ends-a tr Q0 (nat 12 ⊠ unit_error binary64 ⊠ own-acceleration s tr ⊞ nat 4 ⊠ underflow_error binary64 ⊠ val l.j_max)
     × Ends-v tr Q0 (nat 75 ⊠ unit_error binary64 ⊠ own-speed s l ⊞ nat 4 ⊠ underflow_error binary64)
 
+-- The speed u is between -l and h, and so is the one that is left once the acceleration b is taken away at the jerk j.
+abbrev pub Calms : (u b l h j : ℚ) → Type 0
+Calms u b l h j =
+    let two = nat 2 ⊠ j in
+    Between u l h × (Q0 ≼ b → two ⊠ u ⊞ b ⊠ b ≼ two ⊠ h) × (b ≼ Q0 → neg (two ⊠ l) ≼ two ⊠ u ⊟ b ⊠ b)
+
+-- A stop from the state can keep to both speed limits, and no limit is infinite or 0.
+abbrev pub Inside-sides : input-State → input-Limits → Type 0
+Inside-sides s l =
+    (Limit (to_bits l.v_max) × Limit (v-low l) × Limit (to_bits l.a_max) × Limit (to_bits l.j_max))
+    × Calms (value (to_bits s.v)) (value (to_bits s.a)) (value (v-low l)) (value (to_bits l.v_max)) (value (to_bits l.j_max))
+
 -- Every stop keeps to what `plan` promises for the input that asks for rest: in particular it
--- holds v = 0 and a = 0 from its end on. Where the limits of the acceleration differ by direction, it keeps each of them.
+-- holds v = 0 and a = 0 from its end on. Where a limit differs by direction, the speed keeps to both of its limits exactly.
 abbrev pub Halts : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
 Halts s l (Ok tr) =
     Always (halt s l) tr × (even l ≡ true → Inside s l → Exactly s l tr)
-    × (sided (halt s l) ≡ true → Within-sides (halt s l) tr)
+    × (even l ≡ false → Safe (halt s l) (Ok tr) × (Inside-sides s l → Speeds-in tr (value (v-low l)) (value (to_bits l.v_max))))
 Halts s l (Err e) = ⊤
 
 -- ---- What the program asks of such phases.
@@ -123,6 +135,19 @@ last-at tr w0 w1 w2 = second-at tr w0 w1 ⊞ value tr.j ⊠ value w2 ⊠ (peak-a
 abbrev pub Under-limits : (peak end first second last a v : ℚ) → Type 0
 Under-limits peak end first second last a v =
     Size peak a × Size end a × Size first v × Size second v × Size (last ⊞ end ⊠ end) v × Size (last ⊟ end ⊠ end) v
+
+-- The same for two limits of the speed, `low` below 0 and `up` above it, as the first ramp sees them: they change places where it goes down.
+abbrev pub Swept : (first second last end low up : ℚ) → Type 0
+Swept first second last end low up = Between first low up × Between second low up × (neg low ≼ last) × (last ⊞ end ⊠ end ≼ up)
+
+abbrev pub Steady : sample-Trajectory → input-Limits → Type 0
+Steady tr l =
+    let twice = nat 2 ⊠ value (to_bits l.j_max) in
+    let low = twice ⊠ value (v-low l) in
+    let up = twice ⊠ value (to_bits l.v_max) in
+    let down = eqb tr.flip 1 in
+    (Plain-word tr.w0 × Plain-word tr.w1 × Plain-word tr.w2) × (tr.j ≡ to_bits l.j_max)
+    × Swept (first-at tr tr.w0) (second-at tr tr.w0 tr.w1) (last-at tr tr.w0 tr.w1 tr.w2) (end-at tr tr.w0 tr.w2) (cond down up low) (cond down low up)
 
 -- The share k of a limit, and a trace of it, or of 1 next to a small one.
 abbrev pub Slack : ℚ → ℚ → ℚ

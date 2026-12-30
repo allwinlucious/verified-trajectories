@@ -11,14 +11,14 @@ use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::{INFINITY, plan, product};
 use crate::reason::{acceleration_within_counted, turns_counted};
 use crate::sample::Trajectory;
-use crate::sides::{even, speed_allowed};
+use crate::sides::{even, speed_allowed, speed_low};
 
 ghost { from Rattle.motion.specs use Size, value };
 ghost { from Rattle.motion.specs.Sides use even as even_as };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs.Answer use Planned, Safe };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
-ghost { from Rattle.motion.specs.Stop use At-rest as At_rest, Fine, Halts, Inside, Ordinary, Slack, Stops, Under-limits as Under_limits, halt as halted };
+ghost { from Rattle.motion.specs.Stop use At-rest as At_rest, Fine, Halts, Inside, Inside-sides as Inside_sides, Ordinary, Slack, Steady, Stops, Under-limits as Under_limits, halt as halted };
 ghost { from Rattle.motion.specs.Stop use start-at as start_at, peak-at as peak_at, end-at as end_at, speed-at as speed_at, first-at as first_at, second-at as second_at, last-at as last_at };
 ghost { from reals.Rational.Rat use abs, ◌+◌ as ◌⊞◌ };
 
@@ -66,7 +66,10 @@ pub fn stop_counted<level l>(state: &State, limits: &Limits, work: &mut u64) -> 
         return Err(Error::InvalidInput);
     }
     let tr = slowed(state, limits, work)?;
-    if limits.j_max.to_bits() == INFINITY || tr.row != 1 || !even(limits) || !inside(state, limits, work) || fine(&tr, tr.w0, tr.w1, tr.w2, limits, work) {
+    if !even(limits) {
+        return if between(state, limits, work) && !steady(&tr, limits, work) { Err(Error::TrajectoryDuration) } else { Ok(tr) };
+    }
+    if limits.j_max.to_bits() == INFINITY || tr.row != 1 || !inside(state, limits, work) || fine(&tr, tr.w0, tr.w1, tr.w2, limits, work) {
         return Ok(tr);
     }
     let (w0, w1, w2) = trimmed(&tr, limits, work);
@@ -122,6 +125,31 @@ fn inside(state: &State, limits: &Limits, work: &mut u64) -> bool
     finite(state.p.to_bits()) && finite(v0) && finite(a0) && usual_counted(v, work) && usual_counted(a, work) && usual_counted(j, work)
         && within_counted(v0, v, work) && within_counted(a0, a, work)
         && turns_counted(&decode_counted(v0, work), &decode_counted(a0, work), &decode_counted(v, work), &decode_counted(j, work), work)
+}
+
+// Whether a stop from the state can keep to both speed limits, with no limit that is infinite or 0.
+#[total]
+fn between(state: &State, limits: &Limits, work: &mut u64) -> bool
+    ensures { result ≡ true → Inside_sides state.now limits.now }
+    ensures back { result ≡ false → ¬ (Inside_sides state.now limits.now) }
+    ensures grows { work.old ≤ work.new }
+{
+    let below = speed_low(limits);
+    if !usual_counted(limits.v_max.to_bits(), work) || !usual_counted(below, work) || !usual_counted(limits.a_max.to_bits(), work) || !usual_counted(limits.j_max.to_bits(), work) {
+        return false;
+    }
+    let (v, a, j) = (decode_counted(state.v.to_bits(), work), decode_counted(state.a.to_bits(), work), decode_counted(limits.j_max.to_bits(), work));
+    let (least, most) = (minus_counted(decode_counted(below, work), work), decode_counted(limits.v_max.to_bits(), work));
+    if !at_most_counted(&least, &v, work) || !at_most_counted(&v, &most, work) {
+        return false;
+    }
+    let twice = product(&constant_counted(2, 0, work), &j, work);
+    let (speed, square) = (product(&twice, &v, work), product(&a, &a, work));
+    if at_most_counted(&constant_counted(0, 0, work), &a, work) {
+        at_most_counted(&plus_counted(&speed, &square, work), &product(&twice, &most, work), work)
+    } else {
+        at_most_counted(&product(&twice, &least, work), &sub_counted(&speed, &square, work), work)
+    }
 }
 
 // The course of a stop in exact numbers, in the direction of its first ramp: the acceleration at the start, at its peak and at the end, and
@@ -266,6 +294,24 @@ fn fine(tr: &Trajectory, w0: u64, w1: u64, w2: u64, l: &Limits, work: &mut u64) 
     at_most_counted(&time, &constant_counted(7000, 0, work), work) && at_most_counted(&time, &together(tr.w0, tr.w1, tr.w2, work), work)
         && at_most_counted(&product(&time, &product(&a, &j, work), work), &most, work)
         && within_limits(&c, &a, &product(&twice, &v, work), work) && rests(&c, &a, &v, &j, &twice, work)
+}
+
+// Whether the speed of `tr` keeps to the limit of each direction, if it does at the start and once the acceleration there is taken away.
+#[total]
+fn steady(tr: &Trajectory, l: &Limits, work: &mut u64) -> bool
+    ensures { result ≡ true → Steady tr.now l.now }
+    ensures grows { work.old ≤ work.new }
+{
+    if tr.w0 >= 9223372036854775808 || tr.w1 >= 9223372036854775808 || tr.w2 >= 9223372036854775808 || tr.j != l.j_max.to_bits() {
+        return false;
+    }
+    let twice = product(&constant_counted(2, 0, work), &decode_counted(l.j_max.to_bits(), work), work);
+    let (below, above) = (product(&twice, &decode_counted(speed_low(l), work), work), product(&twice, &decode_counted(l.v_max.to_bits(), work), work));
+    let (low, up) = if tr.flip == 1 { (above, below) } else { (below, above) };
+    let least = minus_counted(low, work);
+    let c = course(tr, tr.w0, tr.w1, tr.w2, work);
+    at_most_counted(&least, &c.first, work) && at_most_counted(&c.first, &up, work) && at_most_counted(&least, &c.second, work) && at_most_counted(&c.second, &up, work)
+        && at_most_counted(&least, &c.last, work) && at_most_counted(&plus_counted(&c.last, &product(&c.end, &c.end, work), work), &up, work)
 }
 
 // Lengths of the three phases without what rounding takes past the limits: the first ramp a number or two shorter where its peak passes the
