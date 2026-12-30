@@ -6,6 +6,7 @@ from Rattle.motion.specs use
     value, mag, Size, State3, advance, initial, target, exact, length-of, Toward, infinity, overflow, Sampled, Given,
     Time, Scale, six-jj, Accelerates, Speeds, Unramped, At-place, Moved-on, Holds-exact, Holds-target, a-target,
     v-target, p-target, velocity_row
+from Rattle.motion.specs.Sides use Inside, Rates-in, Speeds-in
 from Rattle.motion.types use sample-Trajectory, input-Input, input-State, input-Control, Position, Velocity
 from Rattle.motion.specs.Lemmas.Facts use which, of_path, leb_yes
 from std.Bool use cond, false≢true
@@ -14,7 +15,7 @@ from Rattle.motion.specs.Lemmas.Words use
 pub from Rattle.motion.specs.Lemmas.Rounding use reads
 pub from Rattle.motion.specs.Lemmas.Left use end-time
 from Rattle.motion.crate.proofs.Path use
-    phases, Lengths, Along, run, sum, length-is, exact-inside, exact-after, accelerates, speeds, toward-exact,
+    phases, Lengths, Along, run, sum, length-is, exact-inside, exact-after, rates-in, speeds-in, toward-exact,
     read-word, word-bits, one, one-pos, mag-within
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from RattleFloats.Ieee use Float, binary64, fits
@@ -29,53 +30,67 @@ from std.Path use ap, refl, subst, sym, ◌∙◌
 scale-nonneg : (tr : sample-Trajectory) → Scale tr → Q0 ≼ value tr.j
 scale-nonneg tr h = total (value tr.j) Q0 h
 
--- The acceleration stays within A.
+-- No bound that a number and its negative keep is below 0.
+low-size : (x b : ℚ) → Size x b → Q0 ≼ b
+low-size x b h = lin (h.0 & h.1) (reify atom) unfold follows in tt
+
+-- The acceleration stays within [-l, h].
+pub rates : (tr : sample-Trajectory) (l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Scale tr
+    → Along (λ s. Inside s.0 l h) (phases tr) (initial tr)
+    → Inside (value tr.a0) l h → Inside (value tr.af) l h → Rates-in tr l h
+rates tr l h l0 h0 scale along start end =
+    rates-in tr l h l0 h0 λ t later.
+        let j0 = scale-nonneg tr scale in
+        let σ0 : Q0 ≼ value tr.j ⊠ t = lin (j0 ✕ later) (reify atom) unfold follows in tt in
+        exact-inside (λ s. Inside s.0 l h) tr t σ0 along start λ m _ _.
+            let same : (advance Q0 m (target tr (run (phases tr) (initial tr)))).0 ≡ value tr.af =
+                ring (reify atom) (unfold alike in tt) in
+            subst (λ a. Inside a l h) (sym same) end
+
 pub accelerations : (tr : sample-Trajectory) (A : ℚ) → Scale tr
     → Along (λ s. Size s.0 A) (phases tr) (initial tr)
     → Size (value tr.a0) A → Size (value tr.af) A → Accelerates tr A
-accelerations tr A scale along start end =
-    accelerates tr A λ t later.
-        let j0 = scale-nonneg tr scale in
-        let σ0 : Q0 ≼ value tr.j ⊠ t = lin (j0 ✕ later) (reify atom) unfold follows in tt in
-        exact-inside (λ s. Size s.0 A) tr t σ0 along start λ l _ _.
-            let same : (advance Q0 l (target tr (run (phases tr) (initial tr)))).0 ≡ value tr.af =
-                ring (reify atom) (unfold alike in tt) in
-            subst (λ a. Size a A) (sym same) end
+accelerations tr A scale along start end = let A0 = low-size _ A start in rates tr A A A0 A0 scale along start end
 
--- The velocity stays within V until the motion ends, and after it when the target has no
+-- The velocity stays within [-l, h] until the motion ends, and after it when the target has no
 -- acceleration.
-pub velocities : (tr : sample-Trajectory) (V : ℚ) → Scale tr
-    → Along (λ s. Size s.1 (value tr.j ⊠ V)) (phases tr) (initial tr)
-    → Size (value tr.v0) V → Size (value tr.vf) V → Speeds tr V
-velocities tr V scale along start end =
-    speeds tr V λ t later still.
+pub flows : (tr : sample-Trajectory) (l h : ℚ) → Q0 ≼ l → Q0 ≼ h → Scale tr
+    → Along (λ s. Inside s.1 (value tr.j ⊠ l) (value tr.j ⊠ h)) (phases tr) (initial tr)
+    → Inside (value tr.v0) l h → Inside (value tr.vf) l h → Speeds-in tr l h
+flows tr l h l0 h0 scale along start end =
+    speeds-in tr l h l0 h0 λ t later still.
         let j = value tr.j in
         let j0 = scale-nonneg tr scale in
         let σ0 : Q0 ≼ j ⊠ t = lin (j0 ✕ later) (reify atom) unfold follows in tt in
-        let low : Q0 ≼ V ⊞ value tr.vf = lin end.0 (reify atom) unfold follows in tt in
-        let high : Q0 ≼ V ⊟ value tr.vf = lin end.1 (reify atom) unfold follows in tt in
-        let held : Size (j ⊠ value tr.vf) (j ⊠ V) =
+        let low : Q0 ≼ l ⊞ value tr.vf = lin end.0 (reify atom) unfold follows in tt in
+        let high : Q0 ≼ h ⊟ value tr.vf = lin end.1 (reify atom) unfold follows in tt in
+        let held : Inside (j ⊠ value tr.vf) (j ⊠ l) (j ⊠ h) =
             (lin (j0 ✕ low) (reify atom) unfold follows in tt, lin (j0 ✕ high) (reify atom) unfold follows in tt) in
-        let first : Size (initial tr).1 (j ⊠ V) =
-            let low' : Q0 ≼ V ⊞ value tr.v0 = lin start.0 (reify atom) unfold follows in tt in
-            let high' : Q0 ≼ V ⊟ value tr.v0 = lin start.1 (reify atom) unfold follows in tt in
+        let first : Inside (initial tr).1 (j ⊠ l) (j ⊠ h) =
+            let low' : Q0 ≼ l ⊞ value tr.v0 = lin start.0 (reify atom) unfold follows in tt in
+            let high' : Q0 ≼ h ⊟ value tr.v0 = lin start.1 (reify atom) unfold follows in tt in
             (lin (j0 ✕ low') (reify atom) unfold follows in tt, lin (j0 ✕ high') (reify atom) unfold follows in tt) in
-        exact-inside (λ s. Size s.1 (j ⊠ V)) tr t σ0 along first λ l some rest.
-            let moved : (advance Q0 l (target tr (run (phases tr) (initial tr)))).1
-                    ≡ j ⊠ value tr.vf ⊞ value tr.af ⊠ l =
+        exact-inside (λ s. Inside s.1 (j ⊠ l) (j ⊠ h)) tr t σ0 along first λ m some rest.
+            let moved : (advance Q0 m (target tr (run (phases tr) (initial tr)))).1
+                    ≡ j ⊠ value tr.vf ⊞ value tr.af ⊠ m =
                 ring (reify atom) (unfold alike in tt) in
-            let none : value tr.af ⊠ l ≡ Q0 =
+            let none : value tr.af ⊠ m ≡ Q0 =
                 elim still [
                   | inl within ↦
                     let short : j ⊠ t ≼ sum (phases tr) = subst (λ z. j ⊠ t ≼ z) (length-is tr) within in
-                    let zero : l ≡ Q0 =
+                    let zero : m ≡ Q0 =
                         ≤_antisymm _ _ (lin (rest & short) (reify atom) unfold follows in tt) some in
                     ap (λ x. value tr.af ⊠ x) zero ∙ ring (reify atom) (unfold alike in tt)
-                  | inr flat ↦ ap (λ x. x ⊠ l) flat ∙ ring (reify atom) (unfold alike in tt)
+                  | inr flat ↦ ap (λ x. x ⊠ m) flat ∙ ring (reify atom) (unfold alike in tt)
                 ] in
-            let same : (advance Q0 l (target tr (run (phases tr) (initial tr)))).1 ≡ j ⊠ value tr.vf =
+            let same : (advance Q0 m (target tr (run (phases tr) (initial tr)))).1 ≡ j ⊠ value tr.vf =
                 moved ∙ ap (λ x. j ⊠ value tr.vf ⊞ x) none ∙ ring (reify atom) (unfold alike in tt) in
-            subst (λ w. Size w (j ⊠ V)) (sym same) held
+            subst (λ w. Inside w (j ⊠ l) (j ⊠ h)) (sym same) held
+
+pub velocities : (tr : sample-Trajectory) (V : ℚ) → Scale tr
+    → Along (λ s. Size s.1 (value tr.j ⊠ V)) (phases tr) (initial tr)
+    → Size (value tr.v0) V → Size (value tr.vf) V → Speeds tr V
+velocities tr V scale along start end = let V0 = low-size _ V start in flows tr V V V0 V0 scale along start end
 
 -- ---- From the end on.
 

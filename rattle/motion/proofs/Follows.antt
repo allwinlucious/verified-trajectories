@@ -6,6 +6,8 @@ from Prim.Native.Nat use ◌^◌
 from Rattle.motion.specs use Size, Phase, State3, advance, sign, enter, full
 from Rattle.motion.crate.proofs.Path use Along, Lengths, Jerky, run, cancel, stills, idle, idle-run, idle-lengths, idle-jerky
 from Rattle.motion.crate.proofs.Reals use radd, rsub, rmul, rneg, down-to
+-- `Follows-in` has limits of the speed and of the acceleration for each direction.
+from Rattle.fast.specs.Directed use Follows as Follows-in, Held as Held-in
 from Rattle.fast.specs.LeastTime.Motion use Follows, speed, distance
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
@@ -15,16 +17,6 @@ from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike, ◌&◌, ◌✕
 from native.Rat use total
 from reals.Rational.Rat use ℚ, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Path use ap, refl, subst, sym, ◌∙◌
-
--- `Follows` with limits of the speed and of the acceleration in each direction.
-abbrev pub Held-in : (lo hi n p u b k t : ℝ) → Type 1
-Held-in lo hi n p u b k t =
-    (𝟘 ≤ t) × ((s : ℝ) → 𝟘 ≤ s → s ≤ t → (n ≤ b + k * s) × (b + k * s ≤ p) × (lo ≤ speed u b k s) × (speed u b k s ≤ hi))
-
-abbrev pub Follows-in : (lo hi n p : ℝ) → List (ℝ × ℝ) → ℝ → ℝ → ℝ → (ℝ → ℝ → ℝ → Type 1) → Type 1
-Follows-in lo hi n p [] x u b End = End x u b
-Follows-in lo hi n p ((k, t) ∷ ps) x u b End =
-    Held-in lo hi n p u b k t × Follows-in lo hi n p ps (x + distance u b k t) (speed u b k t) (b + k * t) End
 
 same : (a : ℚ) → ◌≡◌ {A = ℝ} (rat a) (rat a)
 same a = refl
@@ -195,6 +187,13 @@ both-ways : (v a : ℝ) (rs : List (ℝ × ℝ)) (x u b : ℝ) (End : ℝ → �
 both-ways v a [] x u b End h = h
 both-ways v a (r ∷ rs) x u b End h = (h.0, both-ways v a rs _ _ _ End h.1)
 
+-- The same with numbers for the limits.
+pub each-way : (V A : ℚ) (rs : List (ℝ × ℝ)) (x u b : ℝ) (End : ℝ → ℝ → ℝ → Type 1)
+    → Follows (rat V) (rat A) rs x u b End → Follows-in (rat (qneg V)) (rat V) (rat (qneg A)) (rat A) rs x u b End
+each-way V A rs x u b End f =
+    subst (λ y. Follows-in y (rat V) (rat (qneg A)) (rat A) rs x u b End) (rneg (same V))
+        (subst (λ y. Follows-in (neg (rat V)) (rat V) y (rat A) rs x u b End) (rneg (same A)) (both-ways (rat V) (rat A) rs x u b End f))
+
 -- A state in the box is one of the sizes.
 boxed-size : (J A V : ℚ) (s : State3) → Boxed (qneg A) A (J ⊠ qneg V) (J ⊠ V) s → Bounded A (J ⊠ V) s
 boxed-size J A V s b =
@@ -211,10 +210,7 @@ pub follow : (J I p0 A V : ℚ) → Q0 ≺ I → J ⊠ I ≡ 1 // 1
     → Result J p0 A V I ps (state-of J p0 x u a) End
 follow J I p0 A V ipos one ps rs m x u a bound End f =
     let s0 = state-of J p0 x u a in
-    let wide : Follows-in (rat (qneg V)) (rat V) (rat (qneg A)) (rat A) rs (rat x) (rat u) (rat a) End =
-        subst (λ y. Follows-in y (rat V) (rat (qneg A)) (rat A) rs (rat x) (rat u) (rat a) End) (rneg (same V))
-            (subst (λ y. Follows-in (neg (rat V)) (rat V) y (rat A) rs (rat x) (rat u) (rat a) End) (rneg (same A))
-                (both-ways (rat V) (rat A) rs (rat x) (rat u) (rat a) End f)) in
+    let wide = each-way V A rs (rat x) (rat u) (rat a) End f in
     let start : Boxed (qneg A) A (J ⊠ qneg V) (J ⊠ V) s0 =
         (bound.0, (lin (bound.1.0) (reify atom) unfold follows in tt, bound.1.1)) in
     let found = follow-in J I p0 (qneg A) A (qneg V) V ipos one ps rs m x u a start End wide in

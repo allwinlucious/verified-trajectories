@@ -14,14 +14,16 @@ from Rattle.group_motion.crate.proofs.Times use last-or
 from Rattle.group_motion.specs use Held-as
 from Rattle.group_motion.specs.Asked use All-limits, Held, two
 from Rattle.group_motion.crate.proofs.Standing use no-inf, ordinary
-from Rattle.motion.specs.Seen use Ordinary, Rate-raised, Sided-raised, Speed-raised
+from Rattle.motion.specs.Seen use Ordinary, Serves-both, Taken-both, Rate-raised, Sided-raised, Speed-raised
 from RattleFloats.Ieee use binary64, Float, fin, inf, nan
 use RattleFloats.Ieee as F
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, List, None, Some, [], false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?, set
-from reals.Rational.Rat use computes, 𝟘, ◌≤◌
+from native.Rat use total
+from Rattle.fast.specs.PlainSided use Below
+from reals.Rational.Rat use computes, nat, ℚ, 𝟘, ◌-◌, ◌≤◌
 from std.Bool use false≢true, true≢false
 from std.Logic use inl, inr
 from std.Option use none-ne-some, some-injective
@@ -77,17 +79,33 @@ held x m raised free (j, v, a) q wants =
     both-limits (Smooth q) (_, wants) = (wants.2.1.0, wants.2.1.1)
     both-limits (Leaning q) (_, _, _, asks, _, _) = (asks.1.0, asks.1.1)
 
-held-sides : (x : plain-Joint) (m : one_check-Limits)
-    → (Ordinary x.current.v → (Limit x.limits.j_max → Ordinary x.current.a) → Limit x.limits.v_max → Limit (F.neg x.limits.v_min) → Limit x.limits.a_max → Limit (F.neg x.limits.a_min)
-       → Limit x.limits.j_max ⊎ (x.limits.j_max ≡ inf false) → Sided-raised x.current x.limits m)
-    → m.j_max ≡ x.limits.j_max
-    → (q : Kind) → Mixed-Wants (record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = m; }) q → All-limits x.limits → Held true x.current x.limits m
-held-sides x m raised j q wants (V, V', A, A') =
-    let ((S, rate), jerk) = start-in x m q wants in
-    inr (raised S (λ J. rate (subst Limit (sym j) J)) V V' A A' (subst (λ j. Limit j ⊎ (j ≡ inf false)) j jerk))
-
 abbrev with-limits : plain-Joint → one_check-Limits → plain-Joint
 with-limits e m = record { mode = e.mode; control = e.control; current = e.current; target = e.target; limits = m; }
+
+held-sides : (x : plain-Joint) (m : one_check-Limits)
+    → (Serves-both x.limits → Ordinary x.current.v → (Limit x.limits.j_max → Ordinary x.current.a) → IsFinite m.v_max × IsFinite m.v_min × IsFinite m.a_max × IsFinite m.a_min)
+    → m.j_max ≡ x.limits.j_max
+    → (Serves-both x.limits → Taken-both m → IsFinite x.current.v → (Limit x.limits.j_max → IsFinite x.current.a) → Sided-raised x.current x.limits m)
+    → (q : Kind) → Mixed-Wants (with-limits x m) q → All-limits x.limits → Held true x.current x.limits m
+held-sides x m finite j raised q wants (V, V', A, A') =
+    let ((S, rate), jerk) = start-in x m q wants in
+    let serves : Serves-both x.limits = (V, V', A, A', subst (λ j. Limit j ⊎ (j ≡ inf false)) j jerk) in
+    let rate' : Limit x.limits.j_max → Ordinary x.current.a = λ J. rate (subst Limit (sym j) J) in
+    inr (raised serves (finite serves S rate', (tops q wants).0, (tops q wants).1, (tops q wants).2, (tops q wants).3) S.0 (λ J. (rate' J).0))
+  where
+    none : (x : ℚ) → x ≡ 𝟘 → 𝟘 - x ≤ nat 1000000000
+    none x e = lin e (reify atom) unfold follows in tt
+    less : {x : Float} → Limit x → val x ≤ nat 1000000000
+    less L = total _ _ L.2
+    low : {lo hi : Float} {x : ℚ} → Limit hi → Below lo hi x → 𝟘 - val lo ≤ nat 1000000000
+    low L (_, inl (e, _)) = lin e (reify atom) unfold follows in tt
+    low L (_, inr (is, _, top)) = lin (is & top) (reify atom) unfold follows in tt
+    tops : (q : Kind) → Mixed-Wants (with-limits x m) q
+        → (val m.v_max ≤ nat 1000000000) × (𝟘 - val m.v_min ≤ nat 1000000000) × (val m.a_max ≤ nat 1000000000) × (𝟘 - val m.a_min ≤ nat 1000000000)
+    tops (Jerky q) (_, (_, _, asks)) = (less asks.2, none _ asks.5, less asks.3, none _ asks.6)
+    tops (Uneven q l) (_, _, _, asks, _) = (less asks.2.2, low asks.2.2 asks.3, less asks.2.3, low asks.2.3 asks.4)
+    tops (Smooth q) (_, (_, _, asks)) = (less asks.1.0, none _ asks.2.0.1, less asks.1.1, none _ asks.2.1.1)
+    tops (Leaning q) (_, _, _, asks, _, _) = (less asks.1.0, low asks.1.0 asks.5.1, less asks.1.1, low asks.1.1 asks.2)
 
 pub quick-solved-loop-i-init {𝓁} : quick-solved-loop-i-init-goal {𝓁}
 quick-solved-loop-i-init k = (omega, λ n x y at-x at-y. (λ bad. absurd (omega only (bad)), λ _. some-injective _ _ (sym at-y ∙ at-x)))
@@ -107,7 +125,7 @@ quick-solved-loop-i-preserved k =
                   let apart : two e.limits.v_min ≡ true = sym k.apart.ensures.value ∙ w.if-apart.is in
                   let asks = subst (λ m. Mixed-Wants (with-limits e m) q) w.value-is wants in
                   subst₂ (λ b m. Held b e.current e.limits m) (sym apart) (sym w.value-is)
-                    (held-sides e w.wider_sides-limits.result w.wider_sides-limits.ensures.value w.wider_sides-limits.ensures.others q asks (all apart))
+                    (held-sides e w.wider_sides-limits.result w.wider_sides-limits.ensures.finite w.wider_sides-limits.ensures.others w.wider_sides-limits.ensures.raised q asks (all apart))
                 | inr w ↦ λ _.
                   let apart : two e.limits.v_min ≡ false = sym k.apart.ensures.value ∙ w.if-apart.is in
                   let asks = subst (λ m. Mixed-Wants (with-limits e m) q) w.value-is wants in
