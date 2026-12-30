@@ -56,7 +56,8 @@ class TrajectoryDuration(Error):
     """The request keeps every rule, and no motion of at most 7000 s was found.
 
     If all limits are given and every motion takes longer, this is always the answer. It can also be the answer although there is one that
-    is short enough: the library checks each motion that it finds, and returns none that does not pass. That is rare.
+    is short enough: the library checks each motion that it finds, and returns none that does not pass. That is rare. A stop from an acceleration
+    within finite limits is never missed.
     """
 
 

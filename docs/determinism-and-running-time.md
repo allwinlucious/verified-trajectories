@@ -9,8 +9,8 @@ bounds, and what has no bound. Measured times are on [the page on performance](p
 control cycle that follows its motion. The planner has a contract with an allowance, so for a plan and some stops equal bits are tested
 ([`tests/checks/check_repeat.py`](../tests/checks/check_repeat.py)). The number of probes is in the contracts of the searches of `recovery`, `ramps` and `motion`. For one call for one joint, `follow_counted`,
 [a cycle that follows its motion](#the-work-of-a-following-cycle), the number of steps has a limit in the contract. Such a cycle computes in buffers of 340 limbs, on numbers of
-at most 260, or 336 with a timing, and asks for no memory, which is [tested](#the-allocator-counted). All of it is in contracts that are proved, but for
-[one open goal of `outside`](trust.md#what-is-proved-crate-by-crate). The other counts below are read from the code and from a model of the search rule
+at most 260, or 336 with a timing, and asks for no memory, which is [tested](#the-allocator-counted). All of it is in contracts that are
+[proved](trust.md#what-is-proved-crate-by-crate). The other counts below are read from the code and from a model of the search rule
 ([`tests/checks/search_probes.py`](../tests/checks/search_probes.py)).
 
 The functions meant are the public ones of the library:

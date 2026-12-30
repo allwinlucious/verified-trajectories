@@ -20,10 +20,7 @@ outside the repository, is on the
 | [`ffi`](../rattle/ffi/) | the C interface: each C function gives the library's answer |
 | [`ramps`](../rattle/ramps/), [`pairs`](../rattle/pairs/) | exact numbers, and sums and products of floats without error |
 
-**Proved today:** all of them but `outside`, with all their goals. **Open in `outside`:** that a stop has only one answer (`only`), in four places. The contract of the
-planner allows more than one, so this holds for the stops that have [a formula](../spec/motion.md#promise-the-shortest-stop) and not yet for the others. Until it is settled
-`bazel build //outside` fails, `bazel run //outside:outside.dev` names the open goals, and [`.github/rattle_proofs.sh`](../.github/rattle_proofs.sh) refuses it.
-The crates over it (`outside_joints`, `controller`, `joint_loop`, `ffi`) have no open goal of their own, but they call it.
+**Proved today:** all of them, with all their goals. Not every promise is one of them: what is only tested is in [chapter 12](../spec/motion.md#12-what-is-not-proved) of the specification.
 
 What the planner promises of an answer ([its contract](../rattle/fast/specs/Clause.antt), [beside the theorems](lean-to-antt.md)):
 
@@ -138,7 +135,7 @@ formalization of the same mathematics.
   the caller: so many elements are there, and together they are no larger than `isize` holds. **A null array with a length
   other than 0 cannot be checked by the function**, and neither Python nor C++ passes one. The step of Rattle's
   adapter from the two to a slice is trusted too.
-- **Two crates are built without their proofs** (`proved = False`), both outside the library and in no release: [the measurements of the planner](../rattle/fast/any/BUILD.bazel),
+- **Two crates are built without their proofs** (`proved = False`), both outside the library and in no release: [the planner by itself, from any start](../tests/programs/fast_any/BUILD.bazel), for its checks,
   and the test program [`tests/programs/cycle_cost`](../tests/programs/cycle_cost/BUILD.bazel), which counts the
   requests for memory of a control cycle. Its allocator wraps the heap of Rattle's library, and the proof that the wrapper is
   an allocator is not written. What it prints is a test result, not a theorem.

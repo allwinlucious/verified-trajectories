@@ -1,6 +1,7 @@
 """Checks one joint with a jerk limit and limits of its own for each direction, of the fast planner.
 
-    python3 tests/checks/check_fast_sided.py bazel-bin/fast/any/any_shared [REQUESTS] [SEED]
+    tests/programs/build.sh
+    python3 tests/checks/check_fast_sided.py build/fast_any_shared [REQUESTS] [SEED]
 
 Every answer is followed in fractions: it has to keep the four limits and to end within the errors of the table. Some requests are drawn at random.
 The others are drawn around a motion that is known and ends within three quarters of the errors: no answer may be longer than that one by more than a 2⁻³⁸th of its time and 2⁻⁴⁰ s, also where the fastest motion to
