@@ -14,6 +14,7 @@ use crate::group_check::{Move, NO_MOVE, fair, one_ramp, rests, strays_alone, str
 use crate::group_near::{shut_from, some};
 use crate::level::{Row, Sums, view};
 use crate::one_check::turned;
+use crate::plain_group_near::reach;
 use crate::search::{Checks, Reason};
 use crate::twice::{max, min};
 
@@ -32,6 +33,11 @@ struct Seen {
     under: f64,
     ends: f64,
     jerk: f64,
+    /// For a joint alone, what its errors are counted from besides the motion, and the least one of the way. Else -1 and 0.
+    size: f64,
+    room: f64,
+    /// The share of what is allowed that the search counts.
+    aim: f64,
 }
 
 #[total]
@@ -53,6 +59,9 @@ fn seen(s: &Sums) -> Seen
         under: add(s.speed, half).high,
         ends: s.u.high.abs() + s.w.high.abs(),
         jerk: s.jerk,
+        size: -1.0,
+        room: 0.0,
+        aim: AIM,
     }
 }
 
@@ -70,6 +79,8 @@ struct Far {
     /// The errors that were counted: of the speed, and twice that of the way.
     may: f64,
     room: f64,
+    /// Which share of what is allowed that is.
+    aim: f64,
 }
 
 /// What the end may miss of the speed, and of the way for each second.
@@ -149,7 +160,7 @@ fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64, form
     let slope = if cruise > 0.0 { 2.0 * (own + top) } else { 2.0 * (own - 0.5 * (change + b0 * b0) + p * (p + h)) + p * z };
     // The fastest end is another one at the next time.
     let slope = if clipped & !formal { slope + p * (p + z) } else { slope };
-    Far { row: Row { p, z, h, k, c: cruise }, over, slope, slow: lacks - most - may, peak, held, may, room: 2.0 * pace * span }
+    Far { row: Row { p, z, h, k, c: cruise }, over, slope, slow: lacks - most - may, peak, held, may, room: 2.0 * pace * span, aim: AIM }
 }
 
 /// The peaks and holds of this length and change of the speed, up to the limits.
@@ -192,7 +203,16 @@ const HIGH: f64 = 0.92;
 fn far(q: &Seen, sign: f64, time: f64) -> Far {
     let left = left(q, time);
     let (may, pace) = windows(q, time * q.jerk, left);
-    furthest(q, sign, time, left, AIM * may, AIM * pace, false)
+    let x = furthest(q, sign, time, left, AIM * may, AIM * pace, false);
+    if q.size < 0.0 {
+        return x;
+    }
+    // Alone the errors are counted from the motion.
+    let (row, span) = (&x.row, time * q.jerk);
+    let gained = row.p * (row.p + row.h) + row.z * (row.z + row.k);
+    let may = 1.1368683772161603e-13 * min(q.size + gained, q.speed);
+    let pace = max(may, 0.5 * min(q.room / span, 2.2737367544323206e-13 * q.speed));
+    Far { aim: q.aim, ..furthest(q, sign, time, left, q.aim * may, q.aim * pace, false) }
 }
 
 impl Far {
@@ -200,13 +220,13 @@ impl Far {
     #[inline(always)]
     #[total]
     fn short(&self) -> f64 {
-        -AIM * self.over / self.room
+        -self.aim * self.over / self.room
     }
 
     #[inline(always)]
     #[total]
     fn slowly(&self) -> f64 {
-        AIM * (1.0 + self.slow / self.may)
+        self.aim * (1.0 + self.slow / self.may)
     }
 }
 
@@ -519,6 +539,39 @@ pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
     shut(&seen(s), &Reason { sign, speed }, from, to)
 }
 
+/// The first motions of one joint alone, one in each direction, if `aim` is the share of what it is allowed alone that counts. Nothing is
+/// proved of them.
+#[inline(never)]
+#[total]
+pub fn first(s: &Sums, aim: f64) -> Option<[Row; 2]>
+    requires { specs.Held s.now }
+{
+    let mut x = Near::new(s);
+    x.q.size = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high;
+    x.q.room = s.room;
+    x.q.aim = aim;
+    // Far less than what an answer may miss. From next to 0 the search would run out of steps.
+    let mut time = max(Checks::least(&x), 1e-15);
+    for _ in 0..64 {
+        if !(time <= 7000.0) {
+            return None;
+        }
+        let Some((_, to)) = Checks::gap(&x, time) else {
+            let row = |sign: f64| {
+                let q = far(&x.q, sign, time).row;
+                // An end that is as much too fast as allowed may lie past what the last ramp still gets to within the limit of the speed.
+                Row { p: max(q.p, sign * s.a0), z: max(q.z, -sign * s.af), ..q }
+            };
+            return Some([row(1.0), row(-1.0)]);
+        };
+        if !(to > time) {
+            return None;
+        }
+        time = to;
+    }
+    None
+}
+
 /// One joint of a group.
 #[derive(Copy, Clone, Drop)]
 pub struct Near {
@@ -599,10 +652,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
         if rests(&self.s) | ((time == 0.0) & (q.b == q.f) & (q.change == 0.0) & (q.d2.high == 0.0)) {
             return None;
         }
-        let left = left(q, time);
-        let (may, pace) = windows(q, time * q.jerk, left);
-        let up = furthest(q, 1.0, time, left, AIM * may, AIM * pace, false);
-        let down = furthest(q, -1.0, time, left, AIM * may, AIM * pace, false);
+        let (up, down) = (far(q, 1.0, time), far(q, -1.0, time));
         let mut found = None;
         for (sign, x) in [(1.0, &up), (-1.0, &down)] {
             if x.slowly() > HIGH {

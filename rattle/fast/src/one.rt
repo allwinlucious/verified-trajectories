@@ -6,7 +6,8 @@ use pairs::exact::Pair;
 use pairs::once::{size, smaller};
 
 use crate::level::{Row, Sums, View, view};
-use crate::near::{Found, fastest, list, right_from, span, summed, unbeaten};
+use crate::gaps::first;
+use crate::near::{Found, NONE, balanced, fastest, pulse, right_from, span, summed, unbeaten};
 use crate::one_answer::{guess, length};
 use crate::one_check::{LASTS, Limits, State, Stretch, accept, bounded, faults, onward, stretch, turned};
 use crate::plain::Joint;
@@ -40,7 +41,7 @@ pub fn done<level l>(s: &Sums, v: &View, time: Pair, row: &Row, near: bool) -> P
 /// The plan of a motion that the search found, if that answers. `at` is the stretch of the request in the reading `seen`.
 #[inline(always)]
 #[total]
-fn answer<level l>(s: &Sums, x: &Found, seen: &View, at: &Stretch) -> Option<Plan>
+fn answer<level l>(s: &Sums, x: &Found, seen: &View, at: &Stretch, close: bool) -> Option<Plan>
     where l >= 1, logic l
     requires {
         specs.Held s.now
@@ -54,7 +55,7 @@ fn answer<level l>(s: &Sums, x: &Found, seen: &View, at: &Stretch) -> Option<Pla
         return None;
     }
     let time = summed(&row);
-    if right_from(s, &v, time, &row, seen, at) { Some(done(s, &v, time, &row, at.near)) } else { None }
+    if right_from(s, &v, time, &row, seen, at, close) { Some(done(s, &v, time, &row, at.near)) } else { None }
 }
 
 /// From rest to rest the level 0 is the first and does not reach the target. Then nothing may be missed, and this is the fastest motion.
@@ -90,13 +91,38 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     }
     let (v, at) = stretch(&s, false);
     if let Some(x) = fastest(&s, v, &at) {
-        if let Some(p) = answer(&s, &x, &v, &at) {
+        if let Some(p) = answer(&s, &x, &v, &at, false) {
             return Ok(p);
         }
     }
-    if let Some(x) = list(&s) {
-        if let Some(p) = answer(&s, &x, &v, &at) {
-            return Ok(p);
+    let answers = |rows: Option<[Row; 2]>| {
+        let rows = rows?;
+        for down in [false, true] {
+            let v = view(&s, down);
+            let row = turned(v.back, &rows[down as usize]);
+            let x = Found { v, row, time: summed(&row), root: NONE };
+            if let Some(p) = answer(&s, &x, &v, &at, true) {
+                return Some(p);
+            }
+        }
+        None
+    };
+    // It may only just get there, so first nearly all counts that the check allows. A motion that is over at once gets a peak that is as good
+    // as exact, and then counts what surely passes the check.
+    let short = |down: bool| {
+        let v = view(&s, down);
+        turned(v.back, &pulse(&s, &v))
+    };
+    if let Some(p) = answers(first(&s, 0.9)).or_else(|| answers(Some([short(false), short(true)]))).or_else(|| answers(first(&s, 0.84))) {
+        return Ok(p);
+    }
+    for down in [false, true] {
+        let v = view(&s, down);
+        for row in balanced(&s, &v, false).into_iter().flatten() {
+            let x = Found { v, row, time: summed(&row), root: NONE };
+            if let Some(p) = answer(&s, &x, &v, &at, true) {
+                return Ok(p);
+            }
         }
     }
     let whole = length(&v, s.speed.high, &guess(&v, s.speed.high, &at)) - (v.b - v.f);
@@ -133,6 +159,6 @@ pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row
         return 128;
     }
     let time = summed(&q);
-    let late = if unbeaten(&s, span(&s, &v, time)) { 0 } else { LASTS };
+    let late = if unbeaten(&s, span(&s, &v, time), true) { 0 } else { LASTS };
     late | faults(&s, &v, time, &q, true)
 }
