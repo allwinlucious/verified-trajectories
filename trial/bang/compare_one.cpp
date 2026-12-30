@@ -1,7 +1,8 @@
 // The one program of one.hpp next to the library and Ruckig.
 //     compare_one LIB answers|time|show JOINTS KIND CASES SEED     KIND: rest, moving, through, accel (all accelerations at the start and the end), tie,
 // stiff and soft (the jerk limit over many powers of ten), same (accelerations of one sign, where the speed has a gap of its own); with a
-//     compare_one LIB limit CASES SEED                      limit of the jerk, or with "free" in front none
+//     compare_one LIB limit CASES SEED                      limit of the jerk, or with "free" in front none, and with "sided" other limits downwards
+//     compare_one LIB speed CASES SEED                      control of the speed
 // answers also follows each motion through its phases in 113 bits: how far it misses the target and passes the limits.
 #include <dlfcn.h>
 #include <quadmath.h>
@@ -39,14 +40,18 @@ struct Draw {
     Ask joint(std::string kind) {
         bool free = kind.rfind("free", 0) == 0;
         if (free) kind = kind.substr(4);
+        bool sided = kind.rfind("sided", 0) == 0;  // other limits downwards
+        if (sided) kind = kind.substr(5);
         for (;;) {
             Ask q{};
             q.V = in(.5, 3), q.A = in(1, 10), q.e = free ? 0 : 1 / in(5, 100), q.p0 = in(-3, 3), q.pf = in(-3, 3);
+            q.low = q.V, q.down = q.A;
+            if (sided) q.low *= in(.3, 2), q.down *= in(.3, 2);
             if (kind != "rest") q.v0 = in(-.8, .8) * q.V;
             if (kind != "rest" && kind != "moving") q.vf = in(-.8, .8) * q.V;
             if (kind == "accel") q.a0 = in(-.8, .8) * q.A, q.af = in(-.8, .8) * q.A;
             if (kind == "stiff") q.e = std::pow(10, in(-8.9, -2)), q.a0 = in(-.8, .8) * q.A * (random() & 1), q.af = in(-.8, .8) * q.A * (random() & 1);
-            if (kind == "soft") q.e = std::pow(10, in(-1, 2)), q.A = in(1, 1000), q.a0 = in(-1, 1) * std::sqrt(q.V / q.e), q.af = in(-1, 1) * std::sqrt(q.V / q.e);
+            if (kind == "soft") q.e = std::pow(10, in(-1, 2)), q.A = q.down = in(1, 1000), q.a0 = in(-1, 1) * std::sqrt(q.V / q.e), q.af = in(-1, 1) * std::sqrt(q.V / q.e);
             if (kind == "soft" && std::fmax(std::fabs(q.a0), std::fabs(q.af)) > q.A) continue;
             if (kind == "same") {  // equal signs of the accelerations, and a small change of the speed: the speed itself has a gap there
                 q.a0 = in(.1, 1) * q.A * (random() & 1 ? 1 : -1), q.af = in(.1, 1) * std::copysign(q.A, q.a0);
@@ -57,8 +62,8 @@ struct Draw {
                 double T = one::soonest(q);
                 q.pf = q.p0 + (q.v0 + q.vf) / 2 * T * (1 + (in(-1, 1) > 0 ? 1 : -1) * std::pow(10, in(-9, -3)));
             }
-            double s = std::fabs(q.v0 + q.a0 * std::fabs(q.a0) * q.e / 2), r = std::fabs(q.vf - q.af * std::fabs(q.af) * q.e / 2);
-            if (s < q.V && r < q.V && std::fabs(q.v0) <= q.V && std::fabs(q.vf) <= q.V) return q;
+            double s = q.v0 + q.a0 * std::fabs(q.a0) * q.e / 2, r = q.vf - q.af * std::fabs(q.af) * q.e / 2;
+            if (s < q.V && r < q.V && s > -q.low && r > -q.low && q.v0 < q.V && q.vf < q.V && q.v0 > -q.low && q.vf > -q.low && q.a0 >= -q.down && q.af >= -q.down) return q;
         }
     }
 };
@@ -67,28 +72,29 @@ static motion_joint told(const Ask &q) {
     motion_joint j{};
     j.mode = MOTION_TIME, j.control = MOTION_POSITION, j.current = {q.p0, q.v0, q.a0}, j.target = {q.pf, q.vf, q.af};
     j.limits.v_max = q.V, j.limits.a_max = q.A, j.limits.j_max = q.e > 0 ? 1 / q.e : INFINITY;
+    if (q.low != q.V || q.down != q.A) j.limits.v_min = -q.low, j.limits.a_min = -q.down;
     return j;
 }
 
 // The furthest motion through its phases, in 113 bits: end position, end speed, the greatest speed and acceleration, and the shortest phase.
 struct End { Q p, v, fast, steep, least; };
 static End follow(const Ask &q, const one::Shape &m, double g, double T) {
-    Q e = q.e, a0 = g * q.a0, af = g * q.af, A = q.A, up = m.p, down = m.z, t = 0, p = 0, v = (Q)g * q.v0;
+    Q e = q.e, a0 = g * q.a0, af = g * q.af, A = g > 0 ? q.A : q.down, B = g > 0 ? q.down : q.A, up = m.p, down = m.z, t = 0, p = 0, v = (Q)g * q.v0;
     End r{0, 0, 0, 0, 1};
-    r.fast = fabsq(v);
     // How long p and -z are held follows from the end speed and the time. If the speed limit is reached, a hold at that speed is between them.
-    bool level = m.w >= q.V * (1 - 1e-15) && m.p > 0 && m.z > 0;
+    const Q V = g > 0 ? q.V : q.low;
+    bool level = m.w >= V * (1 - (Q)1e-15) && m.p > 0 && m.z > 0;
     Q h1, h2, c = 0, ramps = ((up - a0) + (up + down) + (af + down)) * e, D = (Q)g * (q.vf - (Q)q.v0) - (up * up - down * down + (af * af - a0 * a0) / 2) * e;
     if (level) {
-        h1 = up > 0 ? (q.V - v - (up * up - a0 * a0 / 2) * e) / up : 0;
-        h2 = down > 0 ? (q.V - (Q)g * q.vf - (down * down - af * af / 2) * e) / down : 0;
+        h1 = up > 0 ? (V - v - (up * up - a0 * a0 / 2) * e) / up : 0;
+        h2 = down > 0 ? (V - (Q)g * q.vf - (down * down - af * af / 2) * e) / down : 0;
         c = T - ramps - h1 - h2;
     } else {
         Q hold = T - ramps;
-        if (up < A && down < A) h1 = h2 = 0;
+        if (up < A && down < B) h1 = h2 = 0;
         else if (up < A) h1 = 0, h2 = hold;
-        else if (down < A) h2 = 0, h1 = hold;
-        else h1 = (hold + D / A) / 2, h2 = (hold - D / A) / 2;
+        else if (down < B) h2 = 0, h1 = hold;
+        else h1 = (hold * B + D) / (A + B), h2 = hold - h1;
     }
     Q J = e > 0 ? 1 / e : 0, a = a0;
     auto go = [&](Q len, Q j) {
@@ -96,7 +102,7 @@ static End follow(const Ask &q, const one::Shape &m, double g, double T) {
         p += v * len + a * len * len / 2 + j * len * len * len / 6;
         v += a * len + j * len * len / 2;
         a += j * len, t += len;
-        r.fast = fmaxq(r.fast, fabsq(v)), r.steep = fmaxq(r.steep, fabsq(a));
+        r.fast = fmaxq(r.fast, fmaxq(v / V, -v / (g > 0 ? q.low : q.V))), r.steep = fmaxq(r.steep, fmaxq(a / A, -a / B));
     };
     go((up - a0) * e, J), a = up, go(h1, 0);
     if (up > 0 && down > 0) go(up * e, -J), a = 0, go(c, 0), go(down * e, -J);
@@ -123,6 +129,10 @@ template <size_t N> static int run(const std::string &what, const std::string &k
             x.current_position[k] = q.p0, x.current_velocity[k] = q.v0, x.current_acceleration[k] = q.a0;
             x.target_position[k] = q.pf, x.target_velocity[k] = q.vf, x.target_acceleration[k] = q.af;
             x.max_velocity[k] = q.V, x.max_acceleration[k] = q.A, x.max_jerk[k] = joints.back().limits.j_max;
+            if (kind.find("sided") != kind.npos) {
+                if (!k) x.min_velocity.emplace(), x.min_acceleration.emplace();
+                (*x.min_velocity)[k] = -q.low, (*x.min_acceleration)[k] = -q.down;
+            }
         }
         theirs.push_back(x);
     }
@@ -168,7 +178,7 @@ template <size_t N> static int run(const std::string &what, const std::string &k
                 End a = follow(q[k], shapes[k][0], 1, F), b = follow(q[k], shapes[k][1], -1, F);
                 Q x = share[k], p = x * a.p + (1 - x) * b.p, v = x * a.v + (1 - x) * b.v;
                 double m = (double)(fabsq(p - ((Q)q[k].pf - q[k].p0)) / (q[k].V * F)), w = (double)(fabsq(v - q[k].vf) / q[k].V);
-                miss = std::max({miss, m, w}), fast = std::max(fast, (double)(fmaxq(a.fast, b.fast) / q[k].V - 1)), steep = std::max(steep, (double)(fmaxq(a.steep, b.steep) / q[k].A - 1));
+                miss = std::max({miss, m, w}), fast = std::max(fast, (double)(fmaxq(a.fast, b.fast) - 1)), steep = std::max(steep, (double)(fmaxq(a.steep, b.steep) - 1));
                 if (what == "show" && (a.least < -1e-9 || b.least < -1e-9))
                     std::printf("phase %.3g %.3g share %.3g T %.17g L %.17g p %.6g z %.6g w %.6g | %.6g %.6g %.6g\n   {%.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g, %.17g}\n", (double)a.least, (double)b.least, share[k], F, L, shapes[k][0].p, shapes[k][0].z, shapes[k][0].w,
                                 shapes[k][1].p, shapes[k][1].z, shapes[k][1].w, q[k].p0, q[k].v0, q[k].a0, q[k].pf, q[k].vf, q[k].af, q[k].V, q[k].A, q[k].e);
@@ -189,6 +199,49 @@ template <size_t N> static int run(const std::string &what, const std::string &k
     std::printf("%zu %-12s %zu | refused: library %zu one %zu halving %zu ruckig %zu | one against library: longer %zu, shorter %zu, else within %.0e; formulas and halving apart %zu | "
                 "misses by %.0e of V T (%zu past 1e-11), past V by %.0e, past A by %.0e, a phase of %.0e s | ruckig longer %zu\n",
                 N, kind.c_str(), n, none[0], none[1], none[2], none[3], longer, shorter, off, apart, miss, bad, fast, steep, -back, theirs_longer);
+    return 0;
+}
+
+// Control of the speed with a jerk limit by bang.hpp, the program for the position without one, a derivative lower: one joint and seven. The stop is the row
+// with the target 0. And by the formula of `soonest` for one joint, also without a jerk limit.
+static int speed(size_t n, uint64_t seed) {
+    Draw draw{std::mt19937_64(seed)};
+    for (std::string kind : {"accel", "same", "stop", "stiff", "freethrough"})
+        for (size_t N : {1, 7}) {
+            size_t refused[2] = {}, longer = 0, shorter = 0, formula = 0, seen = 0;
+            double off = 0;
+            for (size_t i = 0; i < n; ++i) {
+                Ask q[7]{};
+                bang::Request r[7];
+                motion_joint j[7];
+                for (size_t k = 0; k < N; ++k) {
+                    q[k] = draw.joint(kind == "stop" ? "accel" : kind);
+                    if (kind == "stop") q[k].vf = q[k].af = 0;
+                    r[k] = {q[k].v0, q[k].a0, q[k].vf, q[k].af, q[k].A, 1 / q[k].e};
+                    j[k] = told(q[k]), j[k].control = MOTION_VELOCITY;
+                }
+                bang::Joint room[7];
+                bang::Motion o[7];
+                double L = -1, T = -1, F = one::soonest(q[0]);
+                motion_trajectory t;
+                motion_move m[7];
+                motion_span span;
+                motion_input in{j[0].control, j[0].current, j[0].target, j[0].limits};
+                if (N == 1 ? !plan_one(&in, &t) && !duration(&t, &L) : !plan_all(j, N, nullptr, m, N, nullptr, nullptr) && !durations(m, N, &span)) L = N == 1 ? L : span.last;
+                if (kind == "freethrough") {
+                    T = 0;
+                    for (size_t k = 0; k < N; ++k) T = std::fmax(T, one::soonest(q[k]));
+                } else if (bang::plan(r, N, room, o) == bang::OK) T = o[0].T;
+                refused[0] += L < 0, refused[1] += T < 0;
+                if (L < 0 || T < 0) continue;
+                ++seen, formula += N == 1 && std::fabs(F - L) > 1e-9 * L;
+                if (std::fabs(T - L) > 1e-9 * L) ++(T > L ? longer : shorter);
+                else off = std::max(off, std::fabs(T - L) / std::max(L, 1e-9));
+            }
+            std::printf("speed, %-11s %zu joints %zu | refused: library %zu trial %zu | longer %zu, shorter %zu, else within %.0e", kind.c_str(), N, seen, refused[0], refused[1], longer, shorter, off);
+            if (N == 1) std::printf(" | the formula alone apart %zu", formula);
+            std::printf("\n");
+        }
     return 0;
 }
 
@@ -237,6 +290,7 @@ int main(int argc, char **a) {
     if (!h) return std::fprintf(stderr, "compare_one LIB answers|time|show JOINTS KIND CASES SEED, or LIB limit CASES SEED\n"), 1;
     plan_one = (decltype(plan_one))dlsym(h, "motion_plan"), duration = (decltype(duration))dlsym(h, "motion_duration");
     plan_all = (decltype(plan_all))dlsym(h, "motion_plan_joints"), durations = (decltype(durations))dlsym(h, "motion_moves_duration");
+    if (!std::strcmp(a[2], "speed")) return speed(std::atol(a[3]), std::atol(a[4]));
     if (!std::strcmp(a[2], "limit")) return limit(std::atol(a[3]), std::atol(a[4]));
     return (std::atoi(a[3]) == 1 ? run<1> : run<7>)(a[2], a[4], std::atol(a[5]), std::atol(a[6]));
 }

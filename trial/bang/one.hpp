@@ -17,31 +17,32 @@
 
 namespace one {
 
-struct Ask { double p0, v0, a0, pf, vf, af, V, A, e; };
+struct Ask { double p0, v0, a0, pf, vf, af, V, A, e, low = V, down = A; };  // low, down: the limits V and A in the other direction
 
-struct Side { double v, f, d, s, V, A, e, k, a0, af; };  // seen in one direction, t = T + s
+struct Side { double v, f, d, s, V, A, B, e, a0, af; };  // seen in one direction, t = T + s; A, B: how fast the speed may grow and fall
 
 struct Shape { double p, z, w, t1, t, over; bool gained; };  // t1: the time up to the speed w; over: how much farther than the target; gained: whether the end speed is
 
-inline double tau(double x, double A, double e, double k) { return x >= k ? x / A + A * e : 2 * std::sqrt(std::fmax(x, 0) * e); }
+inline double tau(double x, double A, double e) { return x >= A * A * e ? x / A + A * e : 2 * std::sqrt(std::fmax(x, 0) * e); }
 
 inline Side side(const Ask &q, double g) {
     double a = g * q.a0, b = g * q.af, v = g * q.v0, f = g * q.vf, e = q.e;
-    return {v - a * a * e / 2, f - b * b * e / 2, g * (q.pf - q.p0) + (v * a - f * b) * e + (b * b * b - a * a * a) * e * e / 3, (a - b) * e, q.V, q.A, e, q.A * q.A * e, a, b};
+    return {v - a * a * e / 2, f - b * b * e / 2, g * (q.pf - q.p0) + (v * a - f * b) * e + (b * b * b - a * a * a) * e * e / 3, (a - b) * e, g > 0 ? q.V : q.low, g > 0 ? q.A : q.down, g > 0 ? q.down : q.A, e, a, b};
 }
 
 inline Shape furthest(const Side &q, double T) {
-    double t = T + q.s, D = q.f - q.v, X = q.A * t - D, Y = q.A * t + D, p = q.A, z = q.A, x, t1;
-    if ((X >= 4 * q.k) & (Y >= 4 * q.k)) x = (Y - 2 * q.k) / 2, t1 = x / q.A + q.A * q.e;
+    double t = T + q.s, D = q.f - q.v, p = q.A, z = q.B, x, t1;
+    x = ((t - (q.A + q.B) * q.e) * q.B + D) * q.A / (q.A + q.B);  // both accelerations are held
+    if ((x >= q.A * q.A * q.e) & (x - D >= q.B * q.B * q.e)) t1 = x / q.A + q.A * q.e;
     else if (q.e == 0 || t <= 0) return {0, 0, 0, 0, t, 0, false};
     else {
         double sum = t / (2 * q.e), less = 2 * D / t;
         p = (sum + less) / 2, z = (sum - less) / 2;
-        if (p > q.A || z > q.A) {  // one of them is held at the limit
-            const double first = std::sqrt(std::fmax(Y, 0) / q.e) - q.A, last = std::sqrt(std::fmax(X, 0) / q.e) - q.A;
-            if ((p > q.A) & (last <= q.A)) p = q.A, z = last;
-            else if (first <= q.A) z = q.A, p = first;
-            else p = q.A, z = q.A;
+        if (p > q.A || z > q.B) {  // one of them is held
+            const double first = std::sqrt(std::fmax(q.B * t + D, 0) / q.e) - q.B, last = std::sqrt(std::fmax(q.A * t - D, 0) / q.e) - q.A;
+            if ((p > q.A) & (last <= q.B)) p = q.A, z = last;
+            else if (first <= q.A) z = q.B, p = first;
+            else p = q.A, z = q.B;
         }
         if (p < q.A) x = p * p * q.e, t1 = 2 * p * q.e;
         else x = D + z * z * q.e, t1 = t - 2 * z * q.e;
@@ -51,9 +52,9 @@ inline Shape furthest(const Side &q, double T) {
     double w = q.v + x;
     if ((w > q.V) & (p > 0) & (z > 0)) {
         double up = q.V - q.v, down = q.V - q.f, t3;
-        t1 = tau(up, q.A, q.e, q.k), t3 = tau(down, q.A, q.e, q.k);
-        if (up < q.k) p = std::sqrt(std::fmax(up, 0) / q.e);
-        if (down < q.k) z = std::sqrt(std::fmax(down, 0) / q.e);
+        t1 = tau(up, q.A, q.e), t3 = tau(down, q.B, q.e);
+        if (up < q.A * q.A * q.e) p = std::sqrt(std::fmax(up, 0) / q.e);
+        if (down < q.B * q.B * q.e) z = std::sqrt(std::fmax(down, 0) / q.e);
         return {p, z, q.V, t1, t, q.V * t - (up * t1 + down * t3) / 2 - q.d, true};
     }
     return {p, z, w, t1, t, (q.v + w) / 2 * t1 + (w + q.f) / 2 * (t - t1) - q.d, true};
@@ -62,7 +63,7 @@ inline Shape furthest(const Side &q, double T) {
 // The least time in which the speed and the acceleration change, a problem one derivative lower.
 inline double soonest(const Ask &q) {
     double D = q.vf - q.v0, sum = q.a0 + q.af, g = 2 * D >= sum * std::fabs(q.af - q.a0) * q.e ? 1 : -1;
-    return tau(g * D + (q.a0 * q.a0 + q.af * q.af) / 2 * q.e, q.A, q.e, q.A * q.A * q.e) - g * sum * q.e;
+    return tau(g * D + (q.a0 * q.a0 + q.af * q.af) / 2 * q.e, g > 0 ? q.A : q.down, q.e) - g * sum * q.e;
 }
 
 struct One { Side side[2]; double from[2], to[2], first, room; };  // from, to: the times in which the speed cannot be gained
@@ -71,6 +72,9 @@ inline One read(const Ask &q) {
     One o{{side(q, 1), side(q, -1)}, {0, 0}, {0, 0}, soonest(q) * (1 + 4 * bang::U), q.e > 0 ? 0x1p-46 : bang::AIM};
     if (q.a0 * q.af * q.e > 0) {  // a derivative lower: the acceleration limit is that of the speed, 1 / e that of the acceleration
         bang::Joint j = bang::read({q.v0, q.a0, q.vf, q.af, q.A, 1 / q.e});
+        const double k = bang::AIM * std::fmax(std::fabs(j.hi), std::fabs(j.lo));
+        j.V = q.down, bang::block(j, j.lo, j.m, k, 0);
+        j.V = q.A, bang::block(j, -j.hi, -j.m, k, 1);
         for (int i = 0; i < 2; i++) o.from[i] = j.from[i], o.to[i] = j.to[i];
     }
     return o;
@@ -107,11 +111,12 @@ template <bool formulas> inline double opening(const One &o, const Side &q, doub
         }
     }
     if (formulas && high == 0) {
-        double up = q.V - q.v, down = q.V - q.f, t1 = tau(up, q.A, q.e, q.k), t3 = tau(down, q.A, q.e, q.k), t = (q.d + (up * t1 + down * t3) / 2) / q.V;
+        double up = q.V - q.v, down = q.V - q.f, t1 = tau(up, q.A, q.e), t3 = tau(down, q.B, q.e), t = (q.d + (up * t1 + down * t3) / 2) / q.V;
         if (t >= t1 + t3) high = t - q.s;
-        else {
-            double R = q.A * q.d + (q.v * q.v + q.f * q.f - q.k * (q.v + q.f)) / 2, h = q.k * q.k / 4 + R, w = std::sqrt(std::fmax(h, 0)) - q.k / 2;
-            if ((h >= 0) & (w - q.v >= q.k) & (w - q.f >= q.k)) high = (2 * w - q.v - q.f) / q.A + 2 * q.A * q.e - q.s;
+        else {  // both accelerations are held: c w^2 + 2 h w = 2 R
+            double a = 1 / q.A, b = 1 / q.B, c = a + b, h = (q.A + q.B) * q.e / 2;
+            double R = 2 * q.d + q.v * q.v * a + q.f * q.f * b - (q.A * q.v + q.B * q.f) * q.e, g = h * h + c * R, w = (std::sqrt(std::fmax(g, 0)) - h) / c;
+            if ((g >= 0) & (w - q.v >= q.A * q.A * q.e) & (w - q.f >= q.B * q.B * q.e)) high = (w - q.v) * a + (w - q.f) * b + 2 * h - q.s;
         }
         if (high > T) return high;
     }
