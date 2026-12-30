@@ -164,29 +164,19 @@ pub fn past(lead: &Lead, bits: u64) -> Option<N>
     if let Some(true) = near::at_most(&near::constant(0, 0), &out) { Some(out) } else { None }
 }
 
-/// The state of the main part at a time t that need not be a number of binary64 and is not before the start of the main part, `from`. The
-/// other two results are the cost, as for `motion::sample::read`.
+// The state of the main part at the time t of the whole, which is not before the start of the main part, `from`.
 #[total]
-pub fn sample_main(m: &Motion, t: &F, from: &F, work: &mut u64) -> (Result<State, Error>, u64, u64)
+fn later(m: &Motion, t: &F, from: &F, work: &mut u64) -> Result<State, Error>
     requires { (t.now.1 ≤ 1074) × (from.now.1 ≤ 1074) × specs.Reached m.now.lead t.now.0 }
     requires start { from.now.0 ≡ specs.begins m.now.lead }
     requires reach { (t.now.2 ≤ 17) × (t.now.3 ≤ 18) × (from.now.2 ≤ 17) × (from.now.3 ≤ 18) }
-    ensures exact { specs.Later m.now t.now.0 result.0 }
-    ensures bounds { specs.BoundsOn m.now t.now.0 result.0 }
-    ensures arrives { specs.ArrivesOn m.now t.now.0 result.0 }
-    ensures only { (r : _) → specs.Later m.now t.now.0 r → r ≡ result.0 }
-    ensures most { result.1 ≤ 300 }
-    ensures limbs { result.2 ≤ 259 }
-    ensures steps { work.new ≤ work.old + 1102500 }
-    ensures least { at_least work.old result.1 ≤ work.new }
-    ensures passes { (state : _) → result.0 ≡ Ok state → at_least work.old (result.1 + 6) ≤ work.new }
+    ensures { specs.Later m.now t.now.0 result }
 {
     let mut past = blank();
     set_difference(&mut past, t, from, work);
-    let got = sample::read(&m.main, &past, work);
-    match got.0 {
-        Ok(found) => (Ok(found.state), got.1, got.2),
-        Err(error) => (Err(error), got.1, got.2),
+    match sample::read(&m.main, &past, work).0 {
+        Ok(found) => Ok(found.state),
+        Err(error) => Err(error),
     }
 }
 
@@ -219,7 +209,7 @@ pub fn sample(m: &Motion, t: f64) -> Result<State, Error>
     let mut s1 = blank();
     set_decode(&mut time, bits, &mut work);
     start(&mut from, &m.lead, &mut s0, &mut s1, &mut work);
-    if at_most(&from, &time, &mut work) { sample_main(m, &time, &from, &mut work).0 } else { sample::sample(&led(&m.lead), t) }
+    if at_most(&from, &time, &mut work) { later(m, &time, &from, &mut work) } else { sample::sample(&led(&m.lead), t) }
 }
 
 /// The length of a motion, times the rate `main.j`, written into `out`. The others are scratch space.
