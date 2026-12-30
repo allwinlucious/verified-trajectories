@@ -513,16 +513,22 @@ pub fn shut<level l>(q: &Seen, x: &Reason, from: f64, to: f64) -> bool
 /// The errors at every time between these two: the acceleration that they are counted in is greatest at one of them.
 #[inline(always)]
 #[total]
-fn counted(q: &Seen, from: f64, to: f64) -> (f64, f64) {
+fn counted(q: &Seen, sign: f64, from: f64, to: f64) -> (f64, f64) {
     let (a, b) = (windows(q, from * q.jerk, left(q, from)), windows(q, to * q.jerk, left(q, to)));
     let (may, pace) = (max(a.0, b.0), max(a.1, b.1));
-    if q.counts < 0.0 { (SHARE * may, SHARE * pace) } else { (1.002 * q.counts + 0.013 * may, 1.002 * q.counts + 0.013 * pace) }
+    if q.counts < 0.0 {
+        return (SHARE * may, SHARE * pace);
+    }
+    // For the roundings, which are those of the speeds in this direction: the limit of the other one may be far larger.
+    let top = min(if sign > 0.0 { q.above } else { q.under }.abs(), q.caps(sign).0 * to * q.jerk);
+    let most = 1.1368683772161603e-13 * (q.ends + q.b * q.b + q.f * q.f + top);
+    (1.002 * q.counts + 0.013 * min(may, most), 1.002 * q.counts + 0.013 * min(pace, 2.0 * most))
 }
 
 /// Whether the fastest end is too slow at all times between these two: what it gains first falls and then rises with the time.
 #[total]
 fn slow(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
-    let (may, pace) = counted(q, from, to);
+    let (may, pace) = counted(q, sign, from, to);
     let lacks = |t: f64| furthest(q, sign, t, left(q, t), may, pace, true).slow > 0.0;
     lacks(from) && lacks(to)
 }
@@ -560,7 +566,7 @@ fn bends(q: &Seen, sign: f64, change: f64) -> f64 {
 /// from `bend` on once more.
 #[total]
 fn short(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
-    let (may, pace) = counted(q, from, to);
+    let (may, pace) = counted(q, sign, from, to);
     let (b, f, change) = (sign * q.b, sign * q.f, sign * q.change + may);
     let gain = change + 0.5 * (b * b + f * f);
     let (first, last) = clip(change, gain, b, f, q.caps(sign).0);

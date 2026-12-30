@@ -234,7 +234,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/search.rt` | `led` | loop | 3 | the joints left, the rounds left and the range | `n`, then at most 3 rounds with up to `n` inside | one compare, and one joint planned alone with one `beside` |
 | fast | `src/search.rt` | `meet` | loop | 4 | the rounds left, and the ranges | at most 2048 steps to the first common time, each with `n` joints asked and up to `n` steps tried | one `gap`, and one `shut` for each step that is tried, in floats |
 | fast | `src/search.rt` | `moves` | loop | 1 | the range | `n` | one motion of a given time with its check, in floats |
-| fast | `src/search.rt` | `passed` | loop | 1 | the size of the step back, and the halvings | at most 17 | one `shut`, in floats |
+| fast | `src/search.rt` | `passed` | loop | 1 | the size of the step back, and the halvings | at most 23 | one `shut`, in floats |
 | fast | `src/waiting.rt` | `at_once` | loop | 1 | the joints left | `n` | two compares |
 | fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint read |
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
