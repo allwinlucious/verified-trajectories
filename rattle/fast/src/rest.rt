@@ -1,0 +1,128 @@
+#![dialect(Rust)]
+
+//! One joint from rest to rest: the words of the fastest motion, by their formula. They need no check.
+
+use pairs::once::{by, double, larger, minus, plus, size, smaller};
+
+use crate::level::Row;
+
+/// 2^630 and 2^-210: the shortest ways keep their digits.
+const UP: f64 = 4.455508415646675e189;
+const DOWN: f64 = 6.077163357286271e-64;
+
+/// A quotient.
+#[inline(always)]
+#[total]
+fn share(x: f64, y: f64) -> f64
+    requires { specs.Spread 510 200 x × specs.Spread 45 100 y }
+    ensures share { specs.Shared x y result }
+{
+    x / y
+}
+
+#[inline(always)]
+#[total]
+fn root(x: f64) -> f64
+    requires { specs.Spread 100 150 x }
+    ensures root { specs.Root-by x result }
+{
+    x.sqrt()
+}
+
+/// The peak of a motion that reaches no limit but that of the jerk.
+#[inline(always)]
+#[total]
+fn free(way: f64, square: f64) -> f64
+    requires { specs.IsFinite way × specs.Spread 1074 43 way × specs.Spread 41 61 square }
+    ensures free { specs.Cubed way square result }
+{
+    let half = by(0.5, by(by(way, UP), square));
+    by(half.cbrt_nearest(), DOWN)
+}
+
+/// The peak `p`, held for `h`, on both sides of a cruise.
+#[inline(always)]
+#[total]
+fn alike(p: f64, h: f64, c: f64) -> Row
+    ensures row { result ≡ specs.alike-row p h c }
+{
+    Row { p, z: p, h, k: h, c }
+}
+
+/// `x` over `y`, or 0.
+#[inline(always)]
+#[total]
+fn past(x: f64, y: f64) -> f64
+    requires { specs.Upto 401 x × specs.Upto 401 y }
+    ensures past { specs.Over-by x y result }
+{
+    larger(minus(x, y), 0.0)
+}
+
+/// The limit of the speed is reached, and that of the acceleration is not.
+#[inline(always)]
+#[total]
+fn cruising(whole: f64, top: f64, fast: f64) -> Row
+    requires { specs.Rest-cruises whole top fast }
+    ensures rested { specs.Rests-under whole top fast result }
+{
+    alike(fast, 0.0, past(share(whole, top), double(fast)))
+}
+
+/// The limit of the acceleration is reached.
+#[inline(always)]
+#[total]
+fn held(whole: f64, top: f64, a: f64) -> Row
+    requires { specs.Rest-held whole top a }
+    ensures rested { specs.Rests-by whole top a result }
+{
+    let q = share(whole, a);
+    // The peak and its hold, x: x (x + a) = q.
+    let x = minus(root(plus(q, by(0.25, by(a, a)))), by(0.5, a));
+    if by(a, x) <= top {
+        return alike(a, past(x, a), 0.0);
+    }
+    let most = share(top, a);
+    alike(a, past(most, a), past(share(whole, top), plus(a, most)))
+}
+
+/// The words of the fastest motion over the way `d`.
+#[total]
+pub fn rest(d: f64, v: f64, a: f64, j: f64) -> Row
+    requires { specs.Rest-way d × specs.Rest-limits v a j }
+    ensures rested { specs.Rest-words d v a j result }
+{
+    let way = size(d);
+    let square = by(j, j);
+    let whole = by(way, square);
+    let top = by(v, j);
+    let fast = root(top);
+    // As far as this goes a motion with no hold, no cruise and the smaller limit as its peak.
+    let peak = smaller(fast, a);
+    if whole <= by(double(peak), by(peak, peak)) {
+        return alike(smaller(free(way, square), peak), 0.0, 0.0);
+    }
+    if fast <= a { cruising(whole, top, fast) } else { held(whole, top, a) }
+}
+
+/// How long the words last, times the jerk limit.
+#[inline(always)]
+#[total]
+fn whole(r: &Row) -> f64
+    requires { specs.Rest-row r.now }
+    ensures whole { specs.Rest-lasts r.now result }
+{
+    plus(by(4.0, r.p), plus(double(r.h), r.c))
+}
+
+/// Their time, if that is surely no more than the longest one.
+#[inline(always)]
+#[total]
+pub fn time(r: &Row, j: f64) -> Option<f64>
+    requires { specs.Rest-row r.now × specs.Spread 20 30 j }
+    ensures time { (t : _) → result ≡ Some t → specs.Rest-time r.now j t }
+    ensures late { result ≡ None → specs.Rest-long r.now j }
+{
+    let all = whole(r);
+    if all <= by(6999.99999999998, j) { Some(share(all, j)) } else { None }
+}

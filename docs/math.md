@@ -213,6 +213,13 @@ A program returns it as four numbers: ramps of length `r`, holds `h`, a cruise `
 last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak acceleration is `k r`, the peak speed
 `k r (r + h)`, the distance `k r (r + h)(2r + h + c)`, and the time `4r + 2h + c`.
 
+[`rest.rt`](../rattle/fast/src/rest.rt) of `fast` calculates the peak acceleration `p = k r` and the times multiplied by
+`J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
+that are nearly the given ones. Which case it is, a product tells: with no hold and no cruise a motion goes at most `2 m³/J²`
+far, with `m` the smaller of `A` and `√(v_max J)`. Only then a cube root is needed. Where `p` is held at `A`, `x = A + J h` solves
+`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`. A limit that is
+missing gets a number that no motion as short as the answer reaches, from a guess of its time that is never too short.
+
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../examples/media/fastest-dark.gif">
@@ -632,7 +639,8 @@ Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
 [specification](../spec/motion.md#promise-a-start-next-to-a-jump). The planner tries once more under raised limits only where its search met such a jump, and keeps that
-answer if it is shorter by a factor of `1 + 2⁻¹⁰`.
+answer if it is shorter by a factor of `1 + 2⁻¹⁰`, or where it found nothing under the limits as given: there a rounded state on the way can leave
+no motion that ends within the errors.
 
 That the short motion is found wherever it is allowed is tested.
 

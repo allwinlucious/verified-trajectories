@@ -101,6 +101,7 @@ use crate::sample::Trajectory;
 ghost { from Rattle.core.specs.Numbers.F64 use from_bits, to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
+ghost { from Rattle.motion.specs.Late use as-given as as_given, Late, Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
 ghost
   { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told
@@ -128,8 +129,8 @@ ghost
 ghost { from std.Bool use cond };
 ghost { from RattleFloats.Value use fl, IsFinite, val };
 ghost
-  { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised,
-  Is-time as Is_time, Sided-Planned as Sided_Planned, Sided-Planned-jerk as Sided_Planned_jerk }
+  { from Rattle.fast.specs use Plain-Planned-found as Plain_Planned_found, Planned-found as Planned_found, Is-time
+  as Is_time, Sided-Planned as Sided_Planned, Sided-Planned-jerk as Sided_Planned_jerk }
   ;
 ghost { from Rattle.fast.specs.PlainClause use lasted };
 ghost { from Rattle.fast.specs.PlainSided use other-limit as other_limit };
@@ -236,6 +237,7 @@ const ONE: u64 =
   × (specs.extended input.now ≡ true → specs.frozen input.now ≡ false) }
   requires even { sided_as input.now ≡ false }
   ensures { Searched input.now result }
+  ensures late { Refused_late input.now result }
 #[derive(Copy, Clone, Drop)] struct Sized { motion: Trajectory, time: f64, fits: bool, }
 #[derive(Copy, Clone, Drop)] pub struct Units { pub time: f64, pub length: f64, }
 #[total] pub fn told(start: &State, target: &State, by: Units) ->(State, State)
@@ -608,6 +610,7 @@ use crate::sample::{ Trajectory, probe };
 use crate::sides::sided;
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
+ghost { from Rattle.motion.specs.Late use Refused-late as Refused_late };
 ghost { from Rattle.motion.specs.Answer use Planned, Planned-even as Planned_even, Safe };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
 ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
@@ -652,12 +655,14 @@ pub(crate) const INFINITY: u64 =
   where l >= 1, logic l
   ensures planned { Planned input.now result }
   ensures safe { Safe input.now result }
+  ensures late { Refused_late input.now result }
 #[total] pub(crate) fn plan_even<level l>(input: &Input) -> Result<Trajectory, Error>
   where l >= 1, logic l
   requires { sided_as input.now ≡ false }
   requires rules { Keeps_rules input.now }
   ensures planned { Planned_even input.now result }
   ensures safe { Safe input.now result }
+  ensures late { Refused_late input.now result }
 
 == rattle/motion/src/quick.rt
 #![dialect(Rattle)]
@@ -1952,6 +1957,39 @@ Later tr t =
   Scale tr
   × (Q0 ≼ t)
 
+== rattle/motion/specs/Late.antt
+from RattleGenerated.Prelude use Err, false, Lift, Ok, Result, ⊤
+from RattleFloats.Ieee use binary64, Float, of_bits
+from Rattle.fast.specs use Rest-late
+from Rattle.fast.types use one_check-Limits, one_check-State
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.types use input-Control, input-Error, input-Input, input-Limits, input-State, Position,
+  sample-Trajectory
+from std.Path use ◌≡◌
+abbrev pub as-given : input-State → one_check-State
+as-given s =
+  record { p =
+  s.p; v =
+  s.v; a =
+  s.a }
+abbrev pub even-limits : input-Limits → one_check-Limits
+even-limits l =
+  record { v_max =
+  l.v_max; a_max =
+  l.a_max; j_max =
+  l.j_max; v_min =
+  of_bits binary64 0; a_min =
+  of_bits binary64 0 }
+abbrev pub Late : input-Input → Type 1
+Late i =
+  Rest-late (as-given i.current) (as-given i.target) (even-limits i.limits)
+abbrev pub Refused-late : input-Input → Result sample-Trajectory input-Error → Type 1
+Refused-late i (Ok _) =
+  Lift ⊤
+Refused-late i (Err _) =
+  Keeps-rules i → i.control ≡ Position → sided i ≡ false → Late i
+
 == rattle/motion/specs/Lemmas.antt
 pub mod Facts
 pub mod Words
@@ -2018,6 +2056,7 @@ pub mod Braking
 pub mod Sides
 pub mod Seen
 pub mod Apart
+pub mod Late
 pub mod Special
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Option, Result, Some, None, eqb, false, true, ltb, leb as
   leb-n, ℕ, ⊤, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌⊎◌, ◌/◌
@@ -3495,7 +3534,7 @@ from RattleFloats.Ieee use Float, binary64, eq, fits, inf, lt, neg, of_bits, wit
 from RattleFloats.Value use fl, IsFinite, val
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.PlainSided use other-limit
-from Rattle.fast.specs use Plain-Planned-raised, Planned-raised
+from Rattle.fast.specs use Plain-Planned-found, Planned-found
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs.PlainClause use lasted
 from Rattle.fast.specs.Near use forwards
@@ -4070,7 +4109,7 @@ Smooth-by i start target l q =
   (m : one_check-Limits)
   × Worded m
   × Holding i start l m
-  × Planned-raised start target m q
+  × Planned-found start target m q
 abbrev pub Smooth : input-Input → sample-Trajectory → Type 1
 Smooth i tr =
   (u r : ℚ)
@@ -4170,7 +4209,7 @@ Ramped-by i u c s e l q tr =
   (m : one_check-Limits)
   × Worded m
   × Holding i s l m
-  × Plain-Planned-raised s e m q
+  × Plain-Planned-found s e m q
   × (u * lasted q.ramps ≤ nat 7000)
   × Words-plain i u c q tr
 abbrev pub Plainly : input-Input → sample-Trajectory → Type 1

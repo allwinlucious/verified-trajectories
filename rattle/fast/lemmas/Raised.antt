@@ -1,0 +1,111 @@
+-- Joints under limits raised by a hair: what is known of them under the raised limits is known under those given.
+from Prim.Native.Nat use ◌+◌, ◌≤◌ as ◌≤ₙ◌, ℕ
+from RattleFloats.Ieee use binary64, Float, inf
+from RattleFloats.Value use IsFinite, val
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Group use lift, lift-jerk, Liftable, Told, TOP, wide, Widened
+from Rattle.fast.specs.Near use Planned, Planned-after, Planned-found, Planned-late, Planned-raised
+from Rattle.fast.specs.Paced use Raised-joint
+from Rattle.fast.specs.Plain use Plain-Planned, Plain-Planned-after, Plain-Planned-found, Plain-Planned-late, Plain-Planned-raised
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan
+from RattleGenerated.Prelude use Bool, cond, eqb, false, leb, true, ◌≡◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from reals.Rational.Rat use 𝟘
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+which : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+which true = inl refl
+which false = inr refl
+
+no-more : (m : ℕ) → cond (leb m TOP) m TOP ≤ₙ TOP
+no-more m = elim (which (leb m TOP)) [
+    | inl b ↦ rw b (leb-low m TOP b)
+    | inr b ↦ rw b omega
+  ]
+  where
+    leb-low : (m n : ℕ) → leb m n ≡ true → m ≤ₙ n
+    leb-low m n b = grind_qf
+
+lift-number : (x : Float) → lift x ≡ inf false → ⊥
+lift-number x e =
+    let n = cond (leb (to_bits x + 1024) TOP) (to_bits x + 1024) TOP in
+    let small : n ≤ₙ 4741671816366391295 = no-more (to_bits x + 1024) in
+    let is : n ≡ 9218868437227405312 = sym (to_bits-of_bits binary64 n (omega (small))) ∙ ap to_bits e in
+    absurd (omega (small, is))
+
+pub wide-jerk : (x : plain-Joint) → (x.limits.j_max ≡ inf false → (wide x).limits.j_max ≡ inf false) × ((wide x).limits.j_max ≡ inf false → x.limits.j_max ≡ inf false)
+wide-jerk x = (λ e. ap lift-jerk e, λ e. pick (which (eqb (to_bits x.limits.j_max) (to_bits (inf false)))) e)
+  where
+    pick : (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ true) ⊎ (eqb (to_bits x.limits.j_max) (to_bits (inf false)) ≡ false) → lift-jerk x.limits.j_max ≡ inf false → x.limits.j_max ≡ inf false
+    pick (inl b) e = ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e
+    pick (inr b) e = absurd (lift-number x.limits.j_max (ap (λ b. cond b x.limits.j_max (lift x.limits.j_max)) (sym b) ∙ e))
+
+
+-- The states of the joint are numbers as far as they are read.
+abbrev pub Both-told : plain-Joint → Type 0
+Both-told x = Told x.limits x.current.v x.current.a × Told x.limits x.target.v x.target.a
+
+pub widened-told : (x y : plain-Joint) → Widened x y → Both-told y → Both-told x
+widened-told x y (inr (_, is)) told = subst Both-told is told
+widened-told x y (inl (_, _, is)) told =
+    let ((v, a), (w, f)) = subst Both-told is told in
+    let jerk : (x.limits.j_max ≡ inf false → ⊥) → (wide x).limits.j_max ≡ inf false → ⊥ = λ some none. some ((wide-jerk x).1 none) in
+    ((v, λ some. a (jerk some)), (w, λ some. f (jerk some)))
+
+pub raised-told : (x y : plain-Joint) → Raised-joint x y → Both-told y → Both-told x
+raised-told x y (inl (inl (wider, _))) told = widened-told _ y wider told
+raised-told x y (inl (inr (wider, _, _))) told = widened-told x y wider told
+raised-told x y (inr (_, is)) told = subst Both-told is told
+
+-- One number for both directions stays one.
+pub widened-even : (x y : plain-Joint) → Widened x y → (val y.limits.v_min ≡ 𝟘) × (val y.limits.a_min ≡ 𝟘) → (val x.limits.v_min ≡ 𝟘) × (val x.limits.a_min ≡ 𝟘)
+widened-even x y (inr (_, is)) low = subst (λ y. (val y.limits.v_min ≡ 𝟘) × (val y.limits.a_min ≡ 𝟘)) is low
+widened-even x y (inl (_, _, is)) low = subst (λ y. (val y.limits.v_min ≡ 𝟘) × (val y.limits.a_min ≡ 𝟘)) is low
+
+-- A state told under the raised limits, where the raised joint has the ends of the given one.
+pub same-ends : {x y : plain-Joint} → Widened x y → Told y.limits x.current.v x.current.a × Told y.limits x.target.v x.target.a → Both-told y
+same-ends {x} {y} (inl (_, _, is)) told = subst (λ (z : plain-Joint). Told z.limits z.current.v z.current.a × Told z.limits z.target.v z.target.a) (sym is)
+    (subst (λ (z : plain-Joint). Told z.limits x.current.v x.current.a × Told z.limits x.target.v x.target.a) is told)
+same-ends {x} {y} (inr (_, is)) told = subst (λ (z : plain-Joint). Told z.limits z.current.v z.current.a × Told z.limits z.target.v z.target.a) (sym is)
+    (subst (λ (z : plain-Joint). Told z.limits x.current.v x.current.a × Told z.limits x.target.v x.target.a) is told)
+
+-- What the number of tries tells may be forgotten.
+pub any-tries : (s t : one_check-State) (l : one_check-Limits) (n : ℕ) (p : one-Plan) → Planned-after s t l n p → Planned-found s t l p
+any-tries s t l n p done = at (eqb n 3) done
+  where
+    at : (b : Bool) → cond b (Planned-late s t l p) (Planned-raised s t l p) → Planned-found s t l p
+    at true late = inr late
+    at false raised = inl raised
+
+pub any-plain-tries : (s t : one_check-State) (l : one_check-Limits) (n : ℕ) (p : plain-Plan) → Plain-Planned-after s t l n p → Plain-Planned-found s t l p
+any-plain-tries s t l n p done = at (eqb n 3) done
+  where
+    at : (b : Bool) → cond b (Plain-Planned-late s t l p) (Plain-Planned-raised s t l p) → Plain-Planned-found s t l p
+    at true late = inr late
+    at false raised = inl raised
+
+-- However it was found, it is an answer under some limits.
+pub planned-under : (s t : one_check-State) (l : one_check-Limits) (p : one-Plan) → Planned-found s t l p → (m : one_check-Limits) × Planned s t m p
+planned-under s t l p (inl (inl planned)) = (l, planned)
+planned-under s t l p (inl (inr (_, wide, _, _, _, _, planned, _))) = (wide.limits, planned)
+planned-under s t l p (inr (wide, _, _, _, _, planned)) = (wide.limits, planned)
+
+pub plain-under : (s t : one_check-State) (l : one_check-Limits) (p : plain-Plan) → Plain-Planned-found s t l p → (m : one_check-Limits) × Plain-Planned s t m p
+plain-under s t l p (inl (inl planned)) = (l, planned)
+plain-under s t l p (inl (inr (_, wide, _, _, _, _, planned, _))) = (wide.limits, planned)
+plain-under s t l p (inr (wide, _, _, _, _, planned)) = (wide.limits, planned)
+
+never-finite : (x : Float) → x ≡ inf false → IsFinite x → ⊥
+never-finite x is X = subst IsFinite is X
+
+-- The raise gives no jerk limit and takes none away.
+pub still-jerky : (x y : plain-Joint) → Widened x y → Liftable x.limits → Limit y.limits.j_max → Limit x.limits.j_max
+still-jerky x y widened (_, _, inr some) L = some
+still-jerky x y (inl (_, _, is)) (_, _, inl none) L = absurd (never-finite _ (ap (λ x. x.limits.j_max) is ∙ (wide-jerk x).0 none) L.0)
+still-jerky x y (inr (_, is)) (_, _, inl none) L = absurd (never-finite _ (ap (λ x. x.limits.j_max) is ∙ none) L.0)
+
+pub never-jerky : (x y : plain-Joint) → Widened x y → Limit x.limits.j_max → y.limits.j_max ≡ inf false → ⊥
+never-jerky x y (inl (_, _, is)) L none = never-finite _ ((wide-jerk x).1 (sym (ap (λ x. x.limits.j_max) is) ∙ none)) L.0
+never-jerky x y (inr (_, is)) L none = never-finite _ (sym (ap (λ x. x.limits.j_max) is) ∙ none) L.0
