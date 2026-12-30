@@ -1,0 +1,98 @@
+-- Four joints without a jerk limit, lane by lane.
+from RattleGenerated.Prelude use ThisTarget
+mod Paced ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌ as ◌≪◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.shared_motion.types use sample-Shared
+use Rattle.shared_motion.specs as S
+from Rattle.switches.crate.needs use speed-early-returns-goal, speed-one-returns-goal, speed-states-returns-goal
+from Rattle.switches.crate.proofs.Rows use first-of, second-of
+from Rattle.switches.crate.proofs.Shared use every, field
+from Rattle.switches.crate.proofs.Sped use Ranged, sped-finds
+from Rattle.switches.specs use Held-by, Rounds, at, count, lane, on, single
+from Rattle.switches.specs.Shared use Finds, nth
+from Rattle.switches.specs.Speed use Early
+from Rattle.shared_motion.specs use signed
+from Rattle.pairs.specs use Pair, exact, power
+from Rattle.pairs.specs.Lemmas.Sizes use both
+from Rattle.switches.crate.proofs.Rounding use zero as nought
+from RattleFloats.Solve.Rat use atom, follows, lin
+from Rattle.switches.crate.proofs.Firsts use first-speed
+from Rattle.switches.crate.proofs.Own use one-rate
+from Rattle.switches.crate.proofs.Parts use number, one-is
+from reals.Rational.Rat use nat, ◌*◌
+from RattleFloats.Value use val
+from RattleFloats.Ieee use Float
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- The place is the one read before the first switch, or the other.
+placed-by : (fresh : Bool) (x near far : Pair) (y near-off far-off : Float) (P : Pair → Float → Type 0) → x ≡ cond fresh near far → y ≡ cond fresh near-off far-off
+    → P near near-off → ((x ≡ far) × (y ≡ far-off)) ⊎ ((fresh ≡ true) × P x y)
+placed-by true _ _ _ _ _ _ P xs ys it = inr (refl, subst₂ P (sym xs) (sym ys) it)
+placed-by false _ _ _ _ _ _ _ xs ys _ = inl (xs, ys)
+
+pub speed-states-returns {𝓁} : speed-states-returns-goal {𝓁}
+speed-states-returns k timely i below taken kind first before told =
+    let a = k.args.m1.now in
+    let b = k.args.m2.now in
+    let c = k.args.m3.now in
+    let d = k.args.m4.now in
+    let r = k.ranges in
+    let m = nth a b c d i in
+    let word = λ (x : List Float) (g : sample-Shared → ℕ) (is : at x i ≡ from_bits (nth (g a) (g b) (g c) (g d) i)).
+      let it : at x i ≡ from_bits (g m) = is ∙ ap from_bits (field g a b c d i) in it in
+    let all = sym (k.both-4.ensures.value i below) ∙ told in
+    let left = sym (k.both.ensures.value i below) ∙ first-of _ _ all in
+    let right = sym (k.both-3.ensures.value i below) ∙ second-of _ _ all in
+    let vp = sym (k.both-2.ensures.value i below) ∙ first-of _ _ right in
+    let down : on k.same-down.result i ≡ S.is-down m =
+      k.same-down.ensures.value i below ∙ ap (λ n. eqb n 1) (k.words.ensures.value i below ∙ field (λ m. m.down) a b c d i) in
+    let nought = k.all-zero.ensures.value i below in
+    let ranged = every Ranged a b c d 
+          (r.m1-j, r.m1-t, r.m1-rv, r.m1-rvf, r.m1-l0, r.m1-p0)
+          (r.m2-j, r.m2-t, r.m2-rv, r.m2-rvf, r.m2-l0, r.m2-p0)
+          (r.m3-j, r.m3-t, r.m3-rv, r.m3-rvf, r.m3-l0, r.m3-p0)
+          (r.m4-j, r.m4-t, r.m4-rv, r.m4-rvf, r.m4-l0, r.m4-p0) i in
+    let placed : ((lane k.if-any.value-field-0 i ≡ lane k.reached-far.result.0 i) × (at k.if-any.value-field-1 i ≡ at k.reached-far.result.1 i))
+          ⊎ ((on k.pace-g.result.fresh i ≡ true) × Early (on k.same-down.result i) (at k.four.result i) (at k.four-3.result i) (at k.four-6.result i) k.args.t (lane k.if-any.value-field-0 i) (at k.if-any.value-field-1 i)) =
+      elim k.if-any.branch [
+        | inl way ↦ placed-by (on k.pace-g.result.fresh i) _ _ _ _ _ _ (Early (on k.same-down.result i) (at k.four.result i) (at k.four-3.result i) (at k.four-6.result i) k.args.t)
+          (ap (λ z. lane z i) way.value-field-0-is ∙ way.choose.ensures.value i below) (ap (λ z. at z i) way.value-field-1-is ∙ way.pick.ensures.value i below)
+          (way.early-near.ensures.value i below)
+        | inr way ↦ inl (ap (λ z. lane z i) way.value-field-0-is, ap (λ z. at z i) way.value-field-1-is)
+      ] in
+    subst (λ z. Finds m k.args.t (at k.toward_zero-p.result.0 i) (at k.toward_zero-v.result.0 i) (at k.toward_zero-a.result.0 i) z) (sym nought)
+      (sped-finds m k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ down ranged
+        (word k.four.result (λ m. m.j) (k.four.ensures.value i below)) (word k.four-2.result (λ m. m.t) (k.four-2.ensures.value i below))
+        (word k.four-3.result (λ m. m.rv) (k.four-3.ensures.value i below)) (word k.four-4.result (λ m. m.rvf) (k.four-4.ensures.value i below))
+        (word k.four-5.result (λ m. m.l0) (k.four-5.ensures.value i below)) (word k.four-6.result (λ m. m.p0) (k.four-6.ensures.value i below))
+        timely taken kind first before (k.begun-x.ensures.value i below) (k.sharpened-s.ensures.value i below)
+        (k.last-l.ensures.value i below) (first-of _ _ left)
+        (k.pace-g.ensures.value i below) (second-of _ _ left)
+        (k.reached-far.ensures.value i below) placed
+        (k.pick-2.ensures.value i below ∙ ap (λ z. cond (on k.pace-g.result.known i) z (at k.last-l.result.blur i)) nought)
+        (k.toward_zero-v.ensures.value i below (first-of _ _ vp)) (k.toward_zero-p.ensures.value i below (second-of _ _ vp))
+        (subst (λ z. Rounds (single (at k.pace-g.result.a i)) z (at k.toward_zero-a.result.0 i)) nought
+          (subst (λ y. Rounds y (at k.all-zero.result i) (at k.toward_zero-a.result.0 i)) (k.exactly.ensures.value i below)
+            (k.toward_zero-a.ensures.value i below (second-of _ _ right)))))
+
+pub speed-early-returns {𝓁} : speed-early-returns-goal {𝓁}
+speed-early-returns k i below limit U P timed =
+    let d = on k.args.down i in
+    let T = exact k.args.t in
+    let one = at k.all-one.result i in
+    let (st, unit) = one-rate d (lane k.exactly.result i) _ one (number 4607182418800017408 (nat 1) _ (k.all-one.ensures.value i below) one-is) (k.exactly.ensures.value i below)
+          (k.pick.ensures.value i below ∙ ap (λ z. cond d z one) (k.turned.ensures.value i below)) in
+    let (gs, gx) = k.gained-gain.ensures.value i below (signed d (nat 1)) T st (λ _. unit) limit timed refl in
+    first-speed _ k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ T limit U P (subst (Held-by (power 100)) (sym (k.all.ensures.value i below)) (tt, both _ _ (lin (nought) (reify atom) unfold follows in tt) (lin (nought) (reify atom) unfold follows in tt))) timed gs gx (k.soon-way.ensures.value i below) (k.soon-way.ensures.most i below) (k.off.ensures.value i below)
+
+pub speed-one-returns {𝓁} : speed-one-returns-goal {𝓁}
+speed-one-returns k =
+    let (taken, kind, few, timely, before) = k.requires in
+    k.part.ensures.value k.args.m.now k.args.t (k.states.ensures.value timely 0 omega taken kind few before)
+

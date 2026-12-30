@@ -1,0 +1,119 @@
+#![dialect(Rattle)]
+
+//! What the state of a motion is put together from: its length j·t, the parts that do not depend on the row's switches, and bounds on what the
+//! numbers are off by.
+
+use std::simd::StdFloat;
+use std::simd::prelude::*;
+
+use pairs::exact::Pair;
+
+use crate::lanes::{Pair4, all, choose, exactly, less, more, plus, scaled, times, two_prod, two_sum};
+use crate::masks::{pick, product, size, sum, turned};
+
+ghost { from Rattle.switches.specs use Each, Products, Stands, at, lane, on, single };
+ghost { from Rattle.switches.specs.Parts use Allows, Begins, Inverts, Rest_of, Sixth, Starts_at, Twice, Weighs };
+
+/// 1 / 6.
+#[inline(always)]
+#[total]
+pub fn sixth() -> Pair4
+    ensures { Each λ i. Sixth (lane result i) }
+{
+    Pair4 { high: all(0.16666666666666666), low: all(9.25185853854297e-18) }
+}
+
+/// `1 / j`.
+#[inline(always)]
+#[total]
+pub fn inverse(j: f64x4) -> Pair4
+    ensures { Each λ i. Inverts (at j i) (lane result i) }
+{
+    let high = all(1.0) / j;
+    Pair4 { high, low: product((-high).mul_add(j, all(1.0)), high) }
+}
+
+/// `x * t`.
+#[inline(always)]
+#[total]
+pub fn timed(x: f64x4, t: Pair) -> Pair4
+    ensures { Each λ i. Products (single (at x i)) t (lane result i) }
+{
+    let y = two_prod(x, all(t.high));
+    Pair4 { high: y.high, low: x.mul_add(all(t.low), y.low) }
+}
+
+/// More than what a number is off by whose terms have the size `size`: 2^-80 times that, and 2^-160 for the least ones.
+#[inline(always)]
+#[total]
+pub fn off(size: f64x4) -> f64x4
+    ensures { Each λ i. Allows (at size i) (at result i) }
+{
+    size.mul_add(all(8.271806125530277e-25), all(6.842277657836021e-49))
+}
+
+/// `c - 1`.
+#[inline(always)]
+#[total]
+pub fn less_one(c: f64x4) -> Pair4
+    ensures { Each λ i. Rest_of (at c i) (lane result i) }
+{
+    two_sum(c, all(-1.0))
+}
+
+/// `c up + (c - 1) down`, where `o` is `c - 1`.
+#[inline(always)]
+#[total]
+pub fn weighed(up: Pair4, down: Pair4, c: f64x4, o: Pair4) -> Pair4
+    ensures { Each λ i. Weighs (lane up i) (lane down i) (at c i) (lane o i) (lane result i) }
+{
+    plus(scaled(up, c), times(down, o))
+}
+
+/// The length `s` since the start, `rest` that until the end, `most` a little less than the whole, `blur` more than what the lengths are off
+/// by, and `edge` more than what tells them apart from a float.
+#[derive(Copy, Clone, Drop)]
+pub struct Start {
+    pub s: Pair4,
+    pub rest: Pair4,
+    pub most: f64x4,
+    pub blur: f64x4,
+    pub edge: f64x4,
+}
+
+#[inline(always)]
+#[total]
+pub fn begun(j: f64x4, end: f64x4, t: Pair) -> Start
+    ensures { Each λ i. Begins (at j i) (at end i) t (lane result.s i) (lane result.rest i) (at result.most i) (at result.blur i) (at result.edge i) }
+{
+    let s = timed(j, t);
+    let whole = two_prod(j, end);
+    Start {
+        s,
+        rest: less(whole, s),
+        most: product(whole.high, all(0.999999999992724)),
+        blur: off(whole.high),
+        edge: product(whole.high, all(9.094947017729282e-13)),
+    }
+}
+
+/// What the acceleration b at the start adds to the squares and the cubes. Between two ramps, `far`, it is gone after the length `first`.
+#[inline(always)]
+#[total]
+pub fn from_start(far: mask64x4, b: f64x4, first: f64x4, s: Pair4) -> (Pair4, Pair4)
+    ensures { Each λ i. Starts_at (on far i) (at b i) (at first i) (lane s i) (lane result.0 i) (lane result.1 i) }
+{
+    let gain = scaled(choose(far, exactly(first), s), b);
+    let run = more(scaled(s, all(3.0)), pick(far, turned(first), all(0.0)));
+    (scaled(gain, pick(far, all(1.0), all(2.0))), times(gain, run))
+}
+
+/// The squares and the cubes of the first ramps of two rows with the weights c and 1 - c, the length x after they begin: 2 c - 1 of x² and x³.
+#[inline(always)]
+#[total]
+pub fn first_ramps(x: Pair4, c: f64x4, o: Pair4) -> (Pair4, Pair4)
+    ensures { Each λ i. Twice (lane x i) (at c i) (lane o i) (lane result.0 i) (lane result.1 i) }
+{
+    let square = times(times(x, x), more(o, c));
+    (square, times(square, x))
+}

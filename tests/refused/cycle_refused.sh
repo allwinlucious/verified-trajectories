@@ -1,7 +1,8 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
 # At the end, the same for the searches and the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
-# of rattle/shared_motion, and the start of the main part in rattle/outside.
+# of rattle/shared_motion, the start of the main part in rattle/outside, the first ramp in rattle/switches, and a place without a motion in
+# rattle/joint_loop.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -345,11 +346,28 @@ refused "a time before the end on enclosures taken for the end" "clock-clear-ret
 refused "a time on enclosures before the main part" "motion-past-returns" src/motion.rt \
   "    if let Some(true) = near::at_most(&near::constant(0, 0), &out) { Some(out) } else { None }" "    Some(out)"
 
-refused "a time on pairs of floats before the main part" "motion-sample-moment-requires" src/motion.rt \
+refused "a time on pairs of floats before the main part" "motion-sample-start_at-found-requires" src/motion.rt \
   "        if below(time, 0.0) {
             return sample::sample(&led(&m.lead), t);
         }
-" ""
+        let found" "        let found"
+
+# ---- rattle/switches. After its first switch the place of a motion is not that of its first ramp, and a row that begins with the ramp of an
+# acceleration does not begin with the next one.
+next_package switches
+
+refused "the place of the first ramp after that ramp" "speed-pace-returns" src/speed.rt \
+  "fresh: unless(either(front.gone, end.gone))" "fresh: unless(end.gone)"
+refused "the second ramp of a row from its start" "shared-states-returns" src/shared.rt \
+  "either(unless(low.far), equal(b, zero))" "either(unless(low.far), low.far)"
+
+# ---- rattle/joint_loop. The comparison of the requests does not see that a place keeps no motion, and `Refused` names no joint for one.
+next_package joint_loop
+
+refused "a place without a motion that names a joint" "several-serve-returns-then-not-legible" src/several.rt \
+  "            if !legible(places, n) {
+                return Err(UNNAMED);" "            if !legible(places, n) {
+                return Err(Fault { error: Error::InvalidInput, joint: Some(0) });"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 55 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 60 ]

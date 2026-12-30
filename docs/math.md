@@ -949,6 +949,34 @@ the end, but not past the end, is first moved to the end. If one of the three is
 rows as it is, and two rows with the same exact acceleration have it in the mix too. In a joint that sets the arrival time of its group these hold for
 many cycles in a row. The proofs are in [`Clock.antt`](../rattle/joint_modes/proofs/Clock.antt) of `joint_modes`.
 
+**Before that walk, a state strictly inside a motion is summed over its switches,** which needs no walk and does the same steps for every
+motion, so four joints are read side by side. The rate of a row changes at a switch `s_k` by `c_k`. With `x_k = max(0, s − s_k)` for the
+length `s = j·t` the row adds `Σ c_k·x_k` to the acceleration, `Σ c_k·x_k²` to `2·j` times the speed and `Σ c_k·x_k³` to `6·j²` times
+the position. The three switches before the hold that is left over are counted from the start and the three after it from the end, so no
+two large sums cancel. The bound is `2⁻⁸⁰` of the size of the largest term, for all steps at once. A joint is told if no word is negative, no
+switch is within the bound and each number rounds to one word. Otherwise the walk above decides for that joint. An
+acceleration on a hold and a jerk are often a binary64 number exactly, above all with limits of few digits, and no bound tells those. So
+for the weight `c` they are computed as `c·(up + down) − down`, each step with what it loses, and are known if that is 0. For a joint of a
+group with a jerk limit whose row takes the first acceleration away at the start and builds the last one up at the end, this holds only
+between these two ramps. Joints under velocity control, on a line at another scale or without a jerk limit on a motion of their own always take the walk.
+Before its first switch a motion is one polynomial: with the rate `r` of the first ramp the acceleration is `b + r·j·t`, and so on. There that is
+taken instead of the sum. Its bound is a part of what the numbers are by then and not of the whole motion, so it also tells in the first
+milliseconds after a start from rest, which are all that a loop asks for if it plans in every cycle. A row of a group that would first take an
+acceleration away begins with its next ramp if there is none. Without a jerk limit the speed is on a ramp, and the place is the polynomial that the speed is with one. The product `j·t` of two floats is a pair
+exactly. So where `r` is 1 or −1, the acceleration there is known without an error, and without a jerk limit the speed on a first ramp from rest.
+The bound does not tell a speed or a place that is a float exactly. There that happens where the limits have few digits and the time is a whole number of
+parts `2⁻ⁿ` of a second, as in a cycle of `2⁻¹⁵ s`: without a jerk limit the place `t²/2` is one each time, and the walk decides nearly all of these states.
+After a way back the time counts from the start of the main part, for a sample and for a cycle.
+The walk needs fewer steps for one joint than the sum does. So a joint's own motion takes the walk alone in the `sample` of one joint, in the cycles
+of its controller, and in a cycle for several joints where the four lanes did not tell. A joint that was planned with a least duration or for whole cycles follows a
+motion of a group, also alone, and its controller asks the switches first. So does `sample_cycle` of `joint_modes`, for both kinds. For a motion of a group without a way back the C function
+`motion_move_sample` asks them and then walks by itself, and `sample` of `outside_joints`, which it calls only on a motion with a way back, walks without asking them. Four joints are read
+side by side only if their motions began in the same cycle, are of one kind and have no way back, and the settings of the loop ask for no whole cycles. Else a
+cycle asks for each joint of a group by itself.
+Words up to `2¹⁰⁰` in size are read this way, and `j` from `2⁻⁶⁰`, at times from `2⁻⁵⁹` s on. For a joint of a group the duration is at most `2⁵⁰` s
+and the time before the end by more than a part of `10⁻¹³` of it. For a joint's own motion the duration is between `2⁻⁵⁰` and `2¹⁰⁰` s. The proofs are in [`Group.antt`](../rattle/switches/proofs/Group.antt), [`Rows.antt`](../rattle/switches/proofs/Rows.antt), [`Start.antt`](../rattle/switches/proofs/Start.antt) and [`Finds.antt`](../rattle/switches/proofs/Finds.antt)
+of `switches`, and for motions of one joint in [`Ones.antt`](../rattle/switches/proofs/Ones.antt).
+
 **On a motion with a way back** the main part begins at the sum of two binary64 numbers, and the time since then is a difference of two pairs.
 Both are taken only if nothing is lost, so the pair that the main part is walked to is the time itself. Before that time the way back is walked
 as a motion of its own. A sample, a jerk and a cycle do the same. The proofs are in [`Paired.antt`](../rattle/outside/proofs/Paired.antt) of

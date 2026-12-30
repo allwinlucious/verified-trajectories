@@ -1,0 +1,280 @@
+#![dialect(Rattle)]
+
+//! Joints that follow a motion of their own with a jerk limit, strictly between the start and the end. The seven phases are one row, turned
+//! for a motion that begins downward: in row 3 with lengths j·t, and in row 4 with times.
+
+use std::simd::prelude::*;
+
+use motion::input::State;
+use motion::quick::Moment;
+use motion::sample::Trajectory;
+use pairs::exact::Pair;
+use pairs::pair::exactly as alone;
+
+use crate::group::{Lengths, bounds, same};
+use crate::lanes::{Pair4, all, choose, exactly, less, more, negated, plus, scaled, times, toward_zero, two_prod, two_sum};
+use crate::masks::{below, both, either, equal, pick, product, size, turned, unless};
+use crate::parts::{from_start, inverse, off, sixth, timed};
+use crate::row::{Added, Row, added};
+use crate::shared::{Four, four, small, words};
+use crate::start::{Way, chosen, gained, soon};
+
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.motion.specs use Proper, Sampled as Sampled };
+ghost { from Rattle.pairs.specs use Normal, exact };
+ghost { from Rattle.ramps.specs use Each as Some_of };
+ghost { from Rattle.switches.specs use Each, Wide, at, lane, on };
+ghost { from Rattle.switches.specs.Own use Arranges, Bends, Carries, During, Finds, Follows, Leans, Spans, Taken, Timely, Told };
+ghost { from Rattle.switches.specs.Shared use nth };
+
+const SIGNLESS: u64 = 9223372036854775807;
+// The words of 2^100 and 2^-60.
+const BIG: u64 = 5057542381537067008;
+const LEAST: u64 = 4336966441157787648;
+
+/// The words that are read here: every one is looked at, also those that the state does not use.
+#[inline(always)]
+#[total]
+pub fn taken(m: &Trajectory) -> bool
+    ensures { result ≡ true → Taken m.now }
+{
+    (m.row == 3 || m.row == 4 && m.a0 & SIGNLESS == 0 && m.af & SIGNLESS == 0) && m.flip <= 1 && LEAST <= m.j && m.j <= BIG
+        && small(m.p0, m.v0, m.a0, m.pf) && small(m.vf, m.af, m.j, m.lim) && small(m.w0, m.w1, m.w2, m.w3) && small(m.w4, m.w4, m.w4, m.w4)
+}
+
+/// Whether a time is one that is read here.
+#[inline(always)]
+#[total]
+pub fn during(t: f64) -> bool
+    ensures { result ≡ true → During t }
+{
+    1.734723475976807e-18 <= t && t <= 1.2676506002282294e30
+}
+
+/// The ramps back and the holds of a row, `hold` the one that is left. It is the first one for `early`, where the ramps back are one.
+#[derive(Copy, Clone, Drop)]
+pub struct Set {
+    pub r: Lengths,
+    pub hold: f64x4,
+    pub early: mask64x4,
+}
+
+#[inline(always)]
+#[total]
+fn arranged(general: mask64x4, w0: f64x4, w1: f64x4, w2: f64x4, w3: f64x4, w4: f64x4) -> Set
+    requires { Wide general }
+    ensures { Each λ i. Arranges (on general i) (at w0 i) (at w1 i) (at w2 i) (at w3 i) (at w4 i) (at result.r.p i, at result.r.z i, at result.r.h i, at result.r.k i, at result.hold i) (on result.early i) }
+    ensures wide { Wide result.early }
+{
+    let zero = all(0.0);
+    let early = both(general, unless(below(zero, w4)));
+    let r = Lengths { p: w0, z: pick(general, w1, w3), h: pick(early, zero, pick(general, w2, w1)), k: pick(general, w3, w4) };
+    Set { r, hold: pick(early, w2, pick(general, w4, w2)), early }
+}
+
+/// The length of the whole.
+#[inline(always)]
+#[total]
+fn spanned(r: Lengths, first: f64x4, last: f64x4, hold: f64x4) -> Pair4
+    ensures { Each λ i. Spans (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at first i) (at last i) (at hold i) (lane result i) }
+{
+    let ends = plus(two_sum(r.p, first), two_sum(r.z, last));
+    let whole = more(plus(ends, plus(two_sum(r.h, r.k), two_sum(r.p, r.z))), hold);
+    two_sum(whole.high, whole.low)
+}
+
+/// What the row adds at the length `s`, and the length of the whole. The hold that is left is not negative, so the row lasts as long.
+#[inline(always)]
+#[total]
+fn follows(down: mask64x4, x: Set, b: f64x4, f: f64x4, s: Pair4) -> (Added, f64x4)
+    requires { Wide down × Wide x.early }
+    ensures { Each λ i. on result.0.told i ≡ true → Follows (on down i) (on x.early i) (at x.r.p i, at x.r.z i, at x.r.h i, at x.r.k i, at x.hold i) (at b i) (at f i) (lane s i) (lane result.0.a i) (lane result.0.square i) (lane result.0.cube i) (at result.0.rate i) (on result.0.flat i) (on result.0.fresh i) (at result.1 i) }
+    ensures wide { Wide result.0.told × Wide result.0.flat × Wide result.0.fresh }
+{
+    let zero = all(0.0);
+    let (first, last) = (pick(down, b, turned(b)), pick(down, turned(f), f));
+    let whole = spanned(x.r, first, last, x.hold);
+    let rest = less(whole, s);
+    let row = Row { p: x.r.p, z: x.r.z, h: x.r.h, k: x.r.k, first, last, early: x.early, late: below(zero, zero) };
+    let g = added(row, s, rest, product(whole.high, all(2.0)), off(whole.high));
+    let inside = both(unless(below(x.hold, zero)), below(product(whole.high, all(9.094947017729282e-13)), rest.high));
+    (Added { a: g.a, square: g.square, cube: g.cube, rate: g.rate, told: both(g.told, inside), flat: g.flat, fresh: g.fresh }, whole.high)
+}
+
+#[inline(always)]
+#[total]
+fn turn(mask: mask64x4, x: Pair4) -> Pair4
+    ensures { Each λ i. lane result i ≡ cond (on mask i) (specs.opposite (lane x i)) (lane x i) }
+{
+    choose(mask, negated(x), x)
+}
+
+/// The squares and the cubes with those of the start and of the first ramp.
+#[inline(always)]
+#[total]
+fn bent(down: mask64x4, b: f64x4, s: Pair4, square: Pair4, cube: Pair4) -> (Pair4, Pair4)
+    ensures { Each λ i. Bends (on down i) (at b i) (lane s i) (lane square i) (lane cube i) (lane result.0 i) (lane result.1 i) }
+{
+    let zero = all(0.0);
+    let start = from_start(below(zero, zero), b, zero, s);
+    let s2 = times(s, s);
+    (plus(start.0, turn(down, plus(s2, square))), plus(start.1, turn(down, plus(times(s2, s), cube))))
+}
+
+/// The speed and the place at the time t, where `r` is 1 / j.
+#[inline(always)]
+#[total]
+fn carried(general: mask64x4, j: f64x4, r: Pair4, square: Pair4, cube: Pair4, v0: f64x4, p0: f64x4, t: Pair) -> (Pair4, Pair4)
+    ensures { Each λ i. Carries (on general i) (at j i) (lane r i) (lane square i) (lane cube i) (at v0 i) (at p0 i) t (lane result.0 i) (lane result.1 i) }
+{
+    let own = exactly(j);
+    let speed = more(scaled(times(square, choose(general, r, own)), all(0.5)), v0);
+    let gain = times(times(cube, choose(general, times(r, r), own)), sixth());
+    (speed, more(plus(timed(v0, t), gain), p0))
+}
+
+/// The acceleration, and where it is known without an error: on a hold whose level is no pair, and whose product with j is one.
+#[inline(always)]
+#[total]
+fn leaned(general: mask64x4, down: mask64x4, a: Pair4, flat: mask64x4, j: f64x4) -> (Pair4, mask64x4)
+    requires { Wide general × Wide flat }
+    ensures { Each λ i. Leans (on general i) (on down i) (lane a i) (on flat i) (at j i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let zero = all(0.0);
+    let x = turn(down, a);
+    // 2^-900.
+    let plain = both(equal(x.low, zero), either(equal(x.high, zero), below(all(1.1830521861667747e-271), size(x.high))));
+    let times_j = choose(plain, two_prod(x.high, j), scaled(x, j));
+    (choose(general, x, times_j), both(flat, either(general, plain)))
+}
+
+/// The states of four joints at the time t, with the signs of their jerks. The rest is left to `motion`.
+#[inline(never)]
+#[total]
+pub fn states(m1: &Trajectory, m2: &Trajectory, m3: &Trajectory, m4: &Trajectory, t: Pair) -> Four
+    ensures { Timely t → Each λ i. let m = nth m1.now m2.now m3.now m4.now i in Taken m → on result.told i ≡ true → Finds m (exact t) (at result.p i) (at result.v i) (at result.a i) (at result.jerk i) }
+    ensures wide { Wide result.told }
+{
+    let (zero, one) = (all(0.0), all(1.0));
+    let general = same(words(m1.row as u64, m2.row as u64, m3.row as u64, m4.row as u64), 3);
+    let down = same(words(m1.flip as u64, m2.flip as u64, m3.flip as u64, m4.flip as u64), 1);
+    let j = four(m1.j, m2.j, m3.j, m4.j);
+    let (b, f) = (four(m1.a0, m2.a0, m3.a0, m4.a0), four(m1.af, m2.af, m3.af, m4.af));
+    let (v0, p0) = (four(m1.v0, m2.v0, m3.v0, m4.v0), four(m1.p0, m2.p0, m3.p0, m4.p0));
+    let (w0, w1) = (four(m1.w0, m2.w0, m3.w0, m4.w0), four(m1.w1, m2.w1, m3.w1, m4.w1));
+    let (w2, w3) = (four(m1.w2, m2.w2, m3.w2, m4.w2), four(m1.w3, m2.w3, m3.w3, m4.w3));
+    let w4 = four(m1.w4, m2.w4, m3.w4, m4.w4);
+    let s = timed(pick(general, j, one), t);
+    let (row, whole) = follows(down, arranged(general, w0, w1, w2, w3, w4), b, f, s);
+    let (square, cube) = bent(down, b, s, row.square, row.cube);
+    let r = inverse(j);
+    let (speed, place) = carried(general, j, r, square, cube, v0, p0, t);
+    let (lean, known) = leaned(general, down, row.a, row.flat, j);
+    let end = pick(general, product(whole, r.high), whole);
+    let long = Way { lean, known, speed, place, most: bounds(j, end, b, v0, p0) };
+    let way = if row.fresh.any() {
+        let every = below(zero, one);
+        let (gain, sure) = gained(exactly(pick(down, turned(one), one)), every, j, t);
+        chosen(row.fresh, soon(gain, sure, j, b, v0, p0, t), long)
+    } else {
+        long
+    };
+    let (v, v_told) = toward_zero(way.speed, off(way.most.fast));
+    let (p, p_told) = toward_zero(way.place, off(way.most.far));
+    let (a, a_told) = toward_zero(way.lean, pick(way.known, zero, off(way.most.push)));
+    // 2^-50 and 2^100.
+    let usual = both(below(all(8.881784197001252e-16), end), below(end, all(1.2676506002282294e30)));
+    Four { p, v, a, jerk: pick(down, turned(row.rate), row.rate), told: both(both(row.told, usual), both(both(v_told, p_told), a_told)) }
+}
+
+// What one of four lanes tells.
+#[inline(always)]
+#[total]
+fn part(x: &Four, i: usize) -> Option<Moment>
+    requires { i < 4 }
+    ensures { (m : _) (t : _) → (on x.now.told i ≡ true → Finds m t (at x.now.p i) (at x.now.v i) (at x.now.a i) (at x.now.jerk i)) → Told m t result }
+{
+    if !x.told.test(i) {
+        return None;
+    }
+    let turn = x.jerk[i];
+    let jerk = if turn > 0.0 { 1 } else if turn < 0.0 { 2 } else { 0 };
+    Some(Moment { state: State { p: x.p[i], v: x.v[i], a: x.a[i] }, jerk, ended: false })
+}
+
+/// What one joint does.
+#[inline(always)]
+#[total]
+pub fn one(m: &Trajectory, t: Pair) -> Option<Moment>
+    requires { Taken m.now × Timely t }
+    ensures { Told m.now (exact t) result }
+{
+    part(&states(m, m, m, m, t), 0)
+}
+
+#[inline(always)]
+#[total]
+fn ready(m: &Trajectory, t: Pair) -> bool
+    requires { Normal t }
+    ensures { result ≡ true → Taken m.now × Timely t }
+{
+    taken(m) && during(t.high)
+}
+
+/// The same for four joints side by side.
+#[inline(always)]
+#[total]
+pub fn moments(m1: &Trajectory, m2: &Trajectory, m3: &Trajectory, m4: &Trajectory, t: Pair) -> (Option<Moment>, Option<Moment>, Option<Moment>, Option<Moment>)
+    requires { Normal t }
+    ensures { Told m1.now (exact t) result.0 × Told m2.now (exact t) result.1 × Told m3.now (exact t) result.2 × Told m4.now (exact t) result.3 }
+{
+    if !ready(m1, t) || !ready(m2, t) || !ready(m3, t) || !ready(m4, t) {
+        return (None, None, None, None);
+    }
+    let x = states(m1, m2, m3, m4, t);
+    (part(&x, 0), part(&x, 1), part(&x, 2), part(&x, 3))
+}
+
+#[inline(always)]
+#[total]
+fn word(x: u64) -> f64x4 {
+    all(f64::from_bits(x))
+}
+
+// Whether the motion seems to go on at the time `t`. This saves the way through the four lanes, which refuse a later time.
+#[inline(always)]
+#[total]
+fn underway(m: &Trajectory, t: f64) -> bool {
+    let (z, h) = if m.row == 3 { (m.w1, m.w3) } else { (m.w3, m.w1) };
+    let ramps = word(m.w0) + word(z);
+    let (b, f) = if m.flip == 1 { (m.af, m.a0) } else { (m.a0, m.af) };
+    let whole = ramps + ramps + word(m.w2) + word(h) + word(m.w4) + (word(f) - word(b));
+    let length = if m.row == 3 { word(m.j) * all(t) } else { all(t) };
+    length.simd_lt(whole).all()
+}
+
+/// What a joint does at a time that is a pair of floats, before the end of its motion.
+#[inline(always)]
+#[total]
+pub fn moment(m: &Trajectory, t: Pair) -> Option<Moment>
+    requires { Normal t }
+    ensures { Told m.now (exact t) result }
+{
+    if !ready(m, t) || !underway(m, t.high) {
+        return None;
+    }
+    one(m, t)
+}
+
+/// The state at a float.
+#[inline(always)]
+#[total]
+pub fn quick(m: &Trajectory, t: f64) -> Option<State>
+    ensures { Some_of result λ out. Sampled m.now t (Ok out) × Proper m.now }
+{
+    if !taken(m) || !during(t) || !underway(m, t) {
+        return None;
+    }
+    Some(one(m, alone(t))?.state)
+}

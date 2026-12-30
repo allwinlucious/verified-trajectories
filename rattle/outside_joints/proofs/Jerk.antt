@@ -9,6 +9,9 @@ from Rattle.motion.specs.Lemmas.Facts use of_path
 from Rattle.motion.types use input-Error, input-State
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
+from Rattle.joint_modes.specs.Clock use StateAt
+from Rattle.joint_modes.types use Own, Shared, motion-Motion as Main
+from Rattle.outside_joints.crate.proofs.Clock use state-own
 from Rattle.outside_joints.specs use Sampled
 from Rattle.outside_joints.specs.Jerk use Jerked
 from Rattle.ramps.specs use Known
@@ -21,7 +24,7 @@ from RattleGenerated.Prelude use Bool, None, Ok, Option, Result, Some, true, ◌
 from Rattle.outside_joints.crate.needs use
     jerk-later-jerk_at-requires-clause-unnamed-1-goal, jerk-jerk-returns-in-Some-goal, motion-past-returns-goal, motion-sample-returns-in-Some-goal,
     jerk-jerk-turn-requires-goal, jerk-jerk-jerk_of-requires-goal, jerk-jerk-returns-in-Some-2-goal, jerk-jerk-returns-then-below-goal,
-    motion-sample-moment-requires-goal, motion-sample-returns-in-Some-2-goal, motion-sample-returns-then-below-goal
+    motion-sample-main_at-found-requires-goal, motion-sample-start_at-found-requires-goal, motion-sample-returns-in-Some-2-goal, motion-sample-returns-then-below-goal
 from Rattle.pairs.specs use Pair, exact
 from Rattle.shared_motion.specs.Quick use Shows, veer
 from RattleFloats.Proofs.FloatOps use val-zero
@@ -75,9 +78,9 @@ motion-sample-returns-in-Some-2 k =
     let time = k.past.ensures.value _ k.in-Some-past.is in
     let bits = ap (λ b. value b ⊟ O.begins l) k.to_bits-bits.ensures.value in
     let fine = subst M.Finite k.to_bits-bits.ensures.value (k.finite.ensures.value k.if-not-finite.is) in
-    subst (λ x. Sampled x l k.args.t s) (sym k.in-Shared.is)
+    subst (λ x. Sampled x l k.args.t s) (sym k.in-Shared-main.is)
       (inr (k.if-kind-eq0.is, inr ((fine, k.formed.ensures.value k.if-not-formed.is),
-        inl (reached l _ _ time.0 (time.1 ∙ bits), subst (λ u. Read k.in-Shared.field-0 u s) (time.1 ∙ bits) (k.state.ensures.value _ k.in-Some-state.is)))))
+        inl (reached l _ _ time.0 (time.1 ∙ bits), subst (λ u. Read k.in-Shared-main.field-0 u s) (time.1 ∙ bits) (k.state.ensures.value _ k.in-Some-state.is)))))
 
 pub jerk-jerk-returns-in-Some-2 {𝓁} : jerk-jerk-returns-in-Some-2-goal {𝓁}
 jerk-jerk-returns-in-Some-2 k =
@@ -103,30 +106,43 @@ begun l t p b z zero is told off =
 back-to : (l : parts-Lead) (t : ℚ) (p : Pair) (z : ℚ) → z ≡ Q0 → exact p ≡ t ⊟ O.begins l → exact p ≺ z → t ≺ O.begins l
 back-to l t p z zero is less back = less (lin (back & is & zero) (reify atom) unfold follows in tt)
 
-pub motion-sample-moment-requires {𝓁} : motion-sample-moment-requires-goal {𝓁}
-motion-sample-moment-requires k =
+-- What the way back gives before the main part, and the main part from its start on.
+before-main : (m : Main) (l : parts-Lead) (t : Float) (r : Result input-State input-Error) → l.kind ≢ 0 → O.Readable l t → value (to_bits t) ≺ O.begins l
+    → M.Sampled (O.led l) t r → Sampled m l t r
+before-main (Own tr) l t r some fine before is = inr (some, inr (fine, inr (before, is)))
+before-main (Shared x) l t r some fine before is = inr (some, inr (fine, inr (before, is)))
+
+in-main : (m : Main) (l : parts-Lead) (t : Float) (r : Result input-State input-Error) → l.kind ≢ 0 → O.Readable l t → O.Reached l (value (to_bits t))
+    → StateAt m (value (to_bits t) ⊟ O.begins l) r → Sampled m l t r
+in-main (Own tr) l t r some fine reached is = inr (some, inr (fine, inl (reached, state-own tr l _ r is)))
+in-main (Shared x) l t r some fine reached is = inr (some, inr (fine, inl (reached, is)))
+
+pub motion-sample-main_at-found-requires {𝓁} : motion-sample-main_at-found-requires-goal {𝓁}
+motion-sample-main_at-found-requires k =
+    ((k.passed.ensures.value _ k.in-Some.is).0.0, refl, subst (λ z. z ≺ exact k.in-Some.field-0) (val-zero _ _) (k.above.ensures.exact.0 k.if-above.is))
+
+pub motion-sample-start_at-found-requires {𝓁} : motion-sample-start_at-found-requires-goal {𝓁}
+motion-sample-start_at-found-requires k =
     let ((normal, is), most, up, _) = k.passed.ensures.value _ k.in-Some.is in
     (normal, (begun k.args.m.now.lead _ _ _ _ (val-zero _ _) is k.below.ensures.exact k.if-below.is).0, most, up)
 
 pub motion-sample-returns-then-below {𝓁} : motion-sample-returns-then-below-goal {𝓁}
 motion-sample-returns-then-below k =
     let l = k.args.m.now.lead in
-    let r = k.sample-then-below.result in
     let ((_, is), _, _, (finite, _)) = k.passed.ensures.value _ k.in-Some.is in
-    let before = back-to l _ _ _ (val-zero _ _) is (k.below.ensures.exact.0 k.if-below.is) in
-    subst (λ x. Sampled x l k.args.t r) (sym k.in-Shared.is)
-      (inr (k.if-kind-eq0.is, inr ((finite, k.formed.ensures.value k.if-not-formed.is),
-        inr (before, subst (λ l. M.Sampled l k.args.t r) k.led.ensures.value k.sample-then-below.ensures.exact))))
+    before-main _ l _ _ k.if-kind-eq0.is (finite, k.formed.ensures.value k.if-not-formed.is)
+      (back-to l _ _ _ (val-zero _ _) is (k.below.ensures.exact.0 k.if-below.is))
+      (subst (λ l. M.Sampled l k.args.t k.sample-then-below.result) k.led.ensures.value k.sample-then-below.ensures.exact)
 
 pub motion-sample-returns-in-Some {𝓁} : motion-sample-returns-in-Some-goal {𝓁}
 motion-sample-returns-in-Some k =
     let l = k.args.m.now.lead in
-    let s : Result input-State input-Error = Ok k.in-Some-moment.field-0.state in
     let ((_, is), _, _, (finite, _)) = k.passed.ensures.value _ k.in-Some.is in
-    let reached = (begun l _ _ _ _ (val-zero _ _) is k.below.ensures.exact k.if-below.is).1 in
-    subst (λ x. Sampled x l k.args.t s) (sym k.in-Shared.is)
-      (inr (k.if-kind-eq0.is, inr ((finite, k.formed.ensures.value k.if-not-formed.is),
-        inl (reached, subst (λ u. Read k.in-Shared.field-0 u s) is (k.moment.ensures.value _ k.in-Some-moment.is).1.0))))
+    in-main _ l _ _ k.if-kind-eq0.is (finite, k.formed.ensures.value k.if-not-formed.is) (begun l _ _ _ _ (val-zero _ _) is k.below.ensures.exact k.if-below.is).1
+      (subst (λ u. StateAt k.args.m.now.main u (Ok k.in-Some-found.field-0)) is (elim k.if-above.branch [
+          | inl way ↦ way.main_at-found.ensures.value _ (sym way.found-is ∙ k.in-Some-found.is)
+          | inr way ↦ way.start_at-found.ensures.value _ (sym way.found-is ∙ k.in-Some-found.is)
+        ]))
 
 pub jerk-jerk-turn-requires {𝓁} : jerk-jerk-turn-requires-goal {𝓁}
 jerk-jerk-turn-requires k =

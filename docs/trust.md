@@ -13,6 +13,7 @@ outside the repository, is on the
 | [`recovery`](../rattle/recovery/) | the [fastest way back](../spec/motion.md#promise-the-way-back-is-the-shortest-of-its-kind) inside the limits from a state outside them |
 | [`motion`](../rattle/motion/) | the library for one joint: `plan`, `plan_axes`, `stop`, `sample`, `duration`, the reason of a refusal |
 | [`shared_motion`](../rattle/shared_motion/), [`group_motion`](../rattle/group_motion/) | a joint of a group at a time, and all joints of a group together |
+| [`switches`](../rattle/switches/) | the state of four joints side by side at a time, from pairs of floats, where these tell it |
 | [`joint_modes`](../rattle/joint_modes/) | several joints with a mode each |
 | [`outside`](../rattle/outside/), [`outside_joints`](../rattle/outside_joints/) | a start [outside the limits](../spec/motion.md#4-starting-outside-the-limits), for one joint and for several |
 | [`controller`](../rattle/controller/), [`joint_loop`](../rattle/joint_loop/) | the control loop and the protective stop, for one joint and for several |
