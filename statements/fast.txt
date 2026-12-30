@@ -175,6 +175,10 @@ use crate::search::{ Checks, Reason };
 use crate::twice::{ max, min };
 #[derive(Copy, Clone, Drop)] struct Seen { both: Pair, d2: Pair, change: f64, b: f64, f: f64, cap: f64, speed:
   f64, above: f64, under: f64, ends: f64, jerk: f64, }
+#[total] pub fn shortest<level l>(s: &Sums) -> f64
+  where l >= 1, logic l
+  requires { specs.Held s.now }
+  ensures least { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Takes-from q result }
 #[derive(Copy, Clone, Drop)] struct Far { row: Row, over: f64, slope: f64, slow: f64, peak: f64, held: bool,
   may: f64, room: f64, }
 const HIGH: f64 =
@@ -1799,6 +1803,7 @@ pub fn judge(start: &State, target: &State, limits: &Limits, down: bool, q: &Row
 == rattle/fast/src/sided_group.rt
 #![dialect(Rust)]
 use pairs::once::{ by, larger, minus, plus };
+use crate::gaps::shortest;
 use crate::group::{ lands, spanned };
 use crate::group_answer::{ Sides, gently, moved, need };
 use crate::group_check::{ Move, around, coasts, fair, glides, one_ramp, rests, rides, stays, strays,
@@ -26917,15 +26922,15 @@ pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, a
   , Moves-on, Leaves-room, lesser, levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by
   , Reads, Rides-by, Rounds, Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
 pub mod Paced
-pub from Rattle.fast.specs.Paced use after-wait, Arrive-on, Barred-on, Gone-until, No-shorter, Cycled, Stepped
-  , Step-timed, Timed-step, Guessed, Chosen, Sure-chosen, Sure-last, Sure-step, Asks-either, Asks-jerk,
-  Asks-sided, Asks-smooth, At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on, Mixed-on,
-  Mixed-under, Driven-on, Held-each, Known-either, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches, Never-from
-  , Raised-joint, Sided-Keeps-mix, Sided-Reaches, Sided-Shuts, Smooth, Uneven, turned, Passed, Shut-from,
-  Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on, Last-until,
-  less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on, Too-soon,
-  unwaited, up-to, Waited, Arrive-at-once, no-wait, Driven-beside, Knows-either, Knows-jerk, Knows-uneven,
-  Knows-smooth, Never-until, Asks-leaning, Leaning, leaning, Leaning-Accepted, Leaning-Drives
+pub from Rattle.fast.specs.Paced use after-wait, Arrive-on, Barred-on, Gone-until, No-shorter, Takes-from,
+  Cycled, Stepped, Step-timed, Timed-step, Guessed, Chosen, Sure-chosen, Sure-last, Sure-step, Asks-either,
+  Asks-jerk, Asks-sided, Asks-smooth, At-once, before, Cycles, Each-either, Each-is, Each-near, Group-on,
+  Mixed-on, Mixed-under, Driven-on, Held-each, Known-either, jerked, Jerky, Kind, Mixed-Drives, Mixed-Reaches,
+  Never-from, Raised-joint, Sided-Keeps-mix, Sided-Reaches, Sided-Shuts, Smooth, Uneven, turned, Passed,
+  Shut-from, Unbeaten-on, ended, Exactly-is, Fair-pace, First-from, First-on, Following, Group-Answers-on,
+  Last-until, less-wait, Mixed-Answers-on, No-later, Not-long, Ordinary, Plain-Group-Answers-on, Plain-Group-on
+  , Too-soon, unwaited, up-to, Waited, Arrive-at-once, no-wait, Driven-beside, Knows-either, Knows-jerk,
+  Knows-uneven, Knows-smooth, Never-until, Asks-leaning, Leaning, leaning, Leaning-Accepted, Leaning-Drives
 pub mod Way
 pub from Rattle.fast.specs.Way use Near-speed, Plain-Brief, Plain-short, Plain-Taken, Plain-Worded, Stored,
   Worded, Worded-ask, Worded-plan, Worded-short
@@ -27972,7 +27977,7 @@ from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌�
 from native.Bool use eqb
 from std.Bool use not
 use reals.Rational.Rat as Q
-from reals.Rational.Rat use ℚ, nat, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, nat, ◌//◌, ◌/◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 from std.Logic use Lift, ◌⊎◌
 abbrev pub First-from : ℚ → Float → Type 0
 First-from x t =
@@ -28374,6 +28379,12 @@ Barred-on pace waits n q t =
 abbrev pub No-shorter : Kind → Float → Type 1
 No-shorter q r =
   (s : Float) → Binary64 s → Q.𝟘 ≼ val s → Mixed-Reaches table (real (val s)) q → val r ≼ val s
+abbrev pub Takes-from : Ask → Float → Type 1
+Takes-from q r =
+  (s : Float) (x y : ℝ) → Binary64 s → Q.𝟘 ≼ val s → D.Motion (real q.d + x) (real q.u) (real q.b) (real q.w +
+  y) (real q.f) (neg (real q.v)) (real q.v) (neg (real q.a)) (real q.a) (real q.j) (real (val s)) → abs y ≤
+  real (part 43 ⊠ q.a ⊠ val s ⊞ part 43 ⊠ (size q.u ⊞ size q.w ⊞ ((q.b ⊠ q.b ⊞ q.f ⊠ q.f) / q.j))) → abs x ≤
+  real (part 42 ⊠ q.v ⊠ val s) → val r ≼ val s
 abbrev pub In-step : search-Step → Float → Type 0
 In-step x d =
   (val x.from ≼ val d)
