@@ -19,7 +19,7 @@ first command downloads into `build/rattle-src` ([what it trusts](reproduce.md#t
 ```sh
 tools/fetch_rattle.sh
 docker compose run --rm rattle sh -c 'cd rattle && bazel --host_jvm_args=-Xmx3g build --local_resources=memory=5000 \
-    //motion //controller //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
+    //motion //ffi:motion_ffi //ffi:motion_shared && install -D -m 755 bazel-bin/ffi/motion_shared ../build/libmotion.so'
 ```
 
 ## Call it
@@ -45,7 +45,7 @@ docker compose -f examples/docker-compose.yml run --rm library examples/library/
   [`include/motion_joints_controller.h`](../include/motion_joints_controller.h) for that of several joints, or
   [`include/motion_queries.h`](../include/motion_queries.h) for [questions about a motion](#how-far-a-motion-goes-and-when-it-is-at-a-position), and link the shared library.
 - **Rust:** the same C interface, with its structs and functions declared by hand, as the example does. Code written
-  in Rattle depends on `//motion`, `//controller` or `//joint_loop` instead.
+  in Rattle depends on `//motion` or `//joint_loop` instead.
 
 ## The functions
 

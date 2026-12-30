@@ -1580,17 +1580,16 @@ This is proved where the contract of a function admits one answer only:
 | `check`, `check_axes` | proved: theorem |
 | `jerk` | proved for the number, also with a way back: theorem; the sign of a jerk of 0 is open for one joint |
 | `extrema`, `first_time_at`, `first_time_at_speed`, `phases`, `span` | proved: theorem |
-| `controller`, `release`, and an `update` that follows a motion, for one or several joints | proved: contract, and for `update` a theorem. If it is refused, which joint the error names is tested, where several have no next cycle |
+| `controller`, `release`, `set_cycle`, and an `update` that follows a motion, for one or several joints | proved: contract, and for `set_cycle` and `update` a theorem. If an `update` is refused, which joint the error names is tested, where several have no next cycle |
 | `stop`, and `protective_stop` | proved from every state, also for a refusal: contract; a stop depends on the state commanded last and these limits, on nothing else |
 | `plan` by velocity with a jerk limit and an acceleration limit that are not 0, from within the limits to a speed that is held | proved, also for a refusal: theorem |
 | `plan` otherwise, `replan`, `plan_axes`, `plan_joints`, an `update` that plans, `shortest_times` | tested |
-| `set_cycle` of a controller | proved for one joint: contract; for several tested |
 
 - **Contract:** `motion sample: only`, `motion duration: only`, `outside_joints command: only`;
-  `ffi motion_controller_init`, `ffi motion_joints_controller_init` (`InitCall`), `joint_loop release`, `controller set_cycle`; `outside stop: only`,
+  `ffi motion_controller_init`, `ffi motion_joints_controller_init` (`InitCall`), `joint_loop release`; `outside stop: only`,
   `joint_loop protective_stop` (`Halts`).
-- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `updated-one` in
-  [OneCycle.antt](../rattle/joint_loop/lemmas/OneCycle.antt), for `update`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
+- **Theorem:** `one-change` in [OneStop.antt](../rattle/outside/lemmas/OneStop.antt), for `plan`; `updated-one` and `recycled-one` in
+  [OneCycle.antt](../rattle/joint_loop/lemmas/OneCycle.antt), for `update` and `set_cycle`; `sample-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
   for a joint in a group or alone; `call-one` and `moves-one` in [Called.antt](../tests/attacks/joint_loop/proofs/Called.antt), for
   `motion_move_sample` and `motion_moves_sample`, also with a way back; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
@@ -1792,7 +1791,7 @@ A promise that is not in this list has a proof behind it, named under its headin
 - For several joints over a whole loop: that with whole cycles every motion of a group ends in its planned cycle, and that a joint
   of a group keeps its motion while joints outside of the group change. Each single cycle is proved (chapter 6).
 - That `first_time_at` finds the target position at the end, for the kinds of motion that chapter 8 names.
-- Equal bits of the calls that plan, but for a change of the speed, and of `set_cycle` for several joints (chapter 10), and that equal limits given as `v_min` and `a_min` change none
+- Equal bits of the calls that plan, but for a change of the speed (chapter 10), and that equal limits given as `v_min` and `a_min` change none
   (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
 - That a stop which comes while an `update` of the Python loop runs is kept (chapter 7).
