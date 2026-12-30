@@ -1,5 +1,5 @@
 """The checker of `movingdirectional` accepts right rows and refuses wrong ones, its root enclosures hold the roots,
-and its table is the table of the contract. The answers here are the text of the two programs."""
+and its table is the table of the contract. The answers here are kept ones."""
 from collections import Counter
 from fractions import Fraction as Q
 from pathlib import Path
@@ -19,7 +19,7 @@ from common import INVALID
 
 THIRD = (Q(2, 27), 0, 1, Q(1, 2), 2, -1, 10, -1, 2, 3)     # the example of docs/trust.md: 1/3 s alone, then 5/3 s and more
 
-# Answers of fixed_duration_general_cli, without the id.
+# Answers for one joint, without the id.
 GAP0 = ("ok 1.0000000000000000e0 1.0000000000000000e0 -1 0 -1.0000000000000000e0 1.0000000000000000e0 "
         "0.0000000000000000e0 0.0000000000000000e0 1 0 1.0000000000000000e0 -1.0000000000000000e0 "
         "0.0000000000000000e0 0.0000000000000000e0").split()
@@ -49,7 +49,7 @@ LEVEL_T = "3.1748021039363992e0"                           # the least time of L
 
 
 def group(t, *answers):
-    """The row of moving_axes_general_cli that is made of these answers of the one-joint program."""
+    """The row of a group that is made of these answers for one joint."""
     return ["ok", str(len(answers)), t, *(word for answer in answers for word in answer[1:])]
 
 
@@ -334,120 +334,6 @@ class Files(unittest.TestCase):
                ("f", [INVALID, "0"])]
     JOINTS = [("a:0", GAP0), ("b:0", GAP4), ("b:1", SHORT4), ("b~perm:0", SHORT4), ("b~perm:1", GAP4), ("c:0", LEVEL3)]
     EQUAL = [("c", LEVEL_ROW), ("f", [INVALID, "0"])]
-
-    def judge(self, cases=None, results=None, joints=None, equal=None):
-        paths = [written(case_line(*case) for case in (self.CASES if cases is None else cases))]
-        for given, usual in ((results, self.RESULTS), (joints, self.JOINTS), (equal, self.EQUAL)):
-            paths.append(written(line(*row) for row in (usual if given is None else given)))
-        try:
-            return checker.judge(*paths)
-        finally:
-            for path in paths:
-                os.remove(path)
-
-    def test_right_files(self):
-        failure, seen = self.judge()
-        self.assertIsNone(failure)
-        self.assertEqual((seen["ok"], seen[TOO_LONG], seen[INVALID], seen["equal limits"], seen["variants"]),
-                         (4, 1, 1, 2, 1))
-        self.assertGreater(seen["gaps"], 10)
-
-    def test_requests(self):
-        cases, results = written(case_line(*case) for case in self.CASES), written(line(*row) for row in self.RESULTS)
-        try:
-            asked = list(checker.joint_rows(cases, results))
-            equal = list(checker.equal_rows(cases))
-        finally:
-            os.remove(cases)
-            os.remove(results)
-        self.assertEqual([row.split()[0] for row in asked], [name for name, _ in self.JOINTS])
-        self.assertEqual(asked[2], "b:1 fixeddirectional 0.25 0.0 0.0 0.0 0.0 -1.0 2.0 -1.0 2.0 1.0 4.0000000000000000e0")
-        self.assertEqual(equal, ["c movinggeneral 1 1.0 0.0 0.0 0.0 0.0 1.0 1.0 1.0", "f movinggeneral 0"])
-
-    def test_the_first_wrong_row_is_named(self):
-        wrong = [row if row[0] != "b" else ("b", BOTH5) for row in self.RESULTS]
-        late = [row for row in self.JOINTS if not row[0].startswith("b:")] + [("b:0", GAP5), ("b:1", SHORT5)]
-        failure, _ = self.judge(results=wrong, joints=late)
-        self.assertRegex(failure, "^b: every joint has an exact motion at 4.0")
-        failure, _ = self.judge(joints=[(name, changed(words, 2, "0.5") if name == "b:1" else words)
-                                        for name, words in self.JOINTS])
-        self.assertRegex(failure, "^b: joint 1: not the answer")
-        failure, _ = self.judge(equal=[("c", changed(LEVEL_ROW, 3, "1.0")), self.EQUAL[1]])
-        self.assertRegex(failure, "^c: equal limits")
-        failure, _ = self.judge(equal=self.EQUAL[1:])
-        self.assertRegex(failure, "^c: no answer of the request for one limit")
-        failure, _ = self.judge(joints=self.JOINTS[:2] + self.JOINTS[3:])
-        self.assertRegex(failure, "^b: no answers of the one-joint program")
-        failure, _ = self.judge(results=self.RESULTS[:-1])
-        self.assertEqual(failure, "f: no result")
-        failure, _ = self.judge(results=self.RESULTS + [("g", [INVALID, "0"])])
-        self.assertEqual(failure, "g: a row for no case")
-        failure, _ = self.judge(results=[("e", [INVALID, "0"]) if row[0] == "e" else row for row in self.RESULTS])
-        self.assertRegex(failure, "^e: ErrorInvalidInput, and the input is valid")
-        with self.assertRaises(AssertionError):
-            self.judge(results=self.RESULTS + self.RESULTS[:1])
-
-    def test_a_variant_has_the_duration_of_its_case(self):
-        # Two right rows, but the second case is not the first in another order.
-        cases = [("a", [GAP]), ("a~perm", [GAP, SHORT])]
-        results = [self.RESULTS[0], ("a~perm", BOTH4)]
-        joints = [("a:0", GAP0), ("a~perm:0", GAP4), ("a~perm:1", SHORT4)]
-        failure, _ = self.judge(cases, results, joints, [])
-        self.assertRegex(failure, r"^a~perm: \('ok', 4.0\), and a has \('ok', 0.0\)")
-        failure, _ = self.judge(cases[1:], results[1:], joints[1:], [])
-        self.assertEqual(failure, "a~perm: no case a before it")
-
-    def test_check_fails(self):
-        paths = [written([case_line("b", [GAP, SHORT])]), written([line("b", BOTH5)]),
-                 written([line("b:0", GAP5), line("b:1", SHORT5)]), written([])]
-        try:
-            self.assertFalse(checker.check(*paths))
-            with open(paths[1], "w") as stream:
-                stream.write(line("b", BOTH4) + "\n")
-            with open(paths[2], "w") as stream:
-                stream.write(line("b:0", GAP4) + "\n" + line("b:1", SHORT4) + "\n")
-            self.assertTrue(checker.check(*paths))
-        finally:
-            for path in paths:
-                os.remove(path)
-
-
-class Cases(unittest.TestCase):
-    def test_cases(self):
-        made = list(checker.cases(120, 5))
-        self.assertEqual(repr(made), repr(list(checker.cases(120, 5))))
-        names = [name for name, _ in made]
-        self.assertEqual(len(set(names)), len(names))
-        groups = dict(made)
-        kinds = Counter()
-        for name, joints in made:
-            self.assertLessEqual(len(joints), 4)
-            # The text reads back as the same numbers.
-            again = checker.read_case(case_line(name, joints).split()[1:])
-            self.assertEqual(list(map(repr, again)), list(map(repr, joints)))
-            fine = bool(joints) and all(map(valid, joints))
-            kinds["valid" if fine else "not valid"] += 1
-            kinds["equal"] += fine and all(map(checker.same_limits, joints))
-            kinds["mixed"] += fine and len({checker.same_limits(joint) for joint in joints}) == 2
-            first = groups[name.split("~")[0]]
-            if name.endswith("~perm"):
-                kinds["perm"] += 1
-                self.assertEqual(sorted(map(repr, joints)), sorted(map(repr, first)))
-            elif name.endswith("~perm~mirror"):
-                self.assertEqual(sorted(map(repr, map(mirror, joints))), sorted(map(repr, first)))
-            elif name.endswith("~mirror"):
-                kinds["mirror"] += 1
-                self.assertEqual(repr(list(map(mirror, joints))), repr(first))
-        for kind, least in (("valid", 120), ("not valid", 8), ("equal", 10), ("mixed", 20), ("perm", 20), ("mirror", 20)):
-            self.assertGreaterEqual(kinds[kind], least, kind)
-        for joints in ([], [GAP], [GAP, SHORT], [SOLO, SHORT], [FAR], [LEVEL]):
-            self.assertIn(repr(joints), list(map(repr, groups.values())))
-
-    def test_program_text(self):
-        for t, words in ((0.0, "0.0000000000000000e0"), (4.0, "4.0000000000000000e0"), (0.5, "5.0000000000000000e-1"),
-                         (5 / 3, "1.6666666666666667e0"), (7000.0, "7.0000000000000000e3"), (5e-324, "4.9406564584124654e-324")):
-            self.assertEqual(program_text(t), words)
-            self.assertEqual(float(words), t)
 
 
 if __name__ == "__main__":

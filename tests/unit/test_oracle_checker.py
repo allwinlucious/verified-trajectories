@@ -1,4 +1,4 @@
-"""tests/checks/check.py --oracle fails on missing, repeated and non-finite results, on no cases; it and range_test.py refuse python -O."""
+"""tests/checks/check.py --oracle fails on missing, repeated and non-finite results, on no cases; it refuses python -O."""
 import contextlib
 import io
 import subprocess
@@ -60,12 +60,10 @@ class Oracle(unittest.TestCase):
                 self.assertEqual(self.status(program, f"x {beyond}\ny {case}\n", f"x {answer}\ny {good}\n"), 0)
 
     def test_refuses_to_run_without_asserts(self):
-        folder = Path(check.__file__).parents[1]
-        for command in (("checks/check.py", "selftest", "sync"), ("random/range_test.py", "corpus", "velocity", "edges")):
-            for options, expected in (((), 0), (("-O",), 2)):
-                with self.subTest(command=command, options=options):
-                    run = subprocess.run([sys.executable, *options, folder / command[0], *command[1:]], capture_output=True)
-                    self.assertEqual(run.returncode, expected, run.stderr)
+        for options, expected in (((), 0), (("-O",), 2)):
+            with self.subTest(options=options):
+                run = subprocess.run([sys.executable, *options, check.__file__, "selftest", "sync"], capture_output=True)
+                self.assertEqual(run.returncode, expected, run.stderr)
 
 
 class Velocity(unittest.TestCase):

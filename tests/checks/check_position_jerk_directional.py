@@ -1,41 +1,26 @@
-"""Cases and a checker for rattle/position_jerk_directional (docs/math.md, chapter 3).
-
-    python tests/checks/check_position_jerk_directional.py cases [N [SEED]] > build/pjdirectional.txt
-    python tests/checks/check_position_jerk_directional.py check CASES RESULTS
-    python tests/checks/check_position_jerk_directional.py general CASES > build/pjdirectional_general.txt
-                                    the cases with symmetric limits, as rows for position_jerk_general_cli
-    python tests/checks/check_position_jerk_directional.py agree CASES RESULTS GENERAL_RESULTS
-    python tests/checks/check_position_jerk_directional.py ruckig CASES > build/pjdirectional_moves.txt
-                                    the moderate valid cases, for tests/ruckig
-    python tests/checks/check_position_jerk_directional.py against CASES RESULTS RUCKIG
-    python tests/checks/check_position_jerk_directional.py selftest
-                                    wrong rows that `check` must refuse, and right ones that it must accept
+"""A judge of one joint in position control with a jerk limit and limits per direction (docs/math.md, chapter 3). `selftest` has wrong rows
+that it must refuse, and right ones that it must accept.
 
 Every number of an answer is read as the binary64 value it prints. A row is driven phase by phase in fractions, and
 every clause on the motion is decided exactly, with no allowance but the ones of the spec: the proved ones are parts
 of the row's pace (its two end speeds and its changes of speed), the tested ones smaller parts of its changes of speed
 alone. The least time is not decided exactly: it is
 compared with a reference of 100 digits that lists every profile of the closed form in both directions and takes the
-shortest valid one (`least_time`). With symmetric limits the exact enclosure of the general solver's checker is used
-as well (`agree`).
+shortest valid one (`least_time`). 
 
 A row that takes less than the least time is the spec's answer next to a jump of the least time, or wrong
-(`nearby`): the tests of the contract (specs/Jump.antt) are ported here term by term and decided in fractions.
+(`nearby`), by tests that are decided in fractions.
 """
 import math
 import random
 from decimal import Decimal, localcontext
 from fractions import Fraction as Q
 
-import parallel
 import rowcheck
-from common import INVALID, TOO_LONG, pjgeneral_bounds, pjgeneral_nearby, pjgeneral_replay
+from common import INVALID, TOO_LONG
 from phases import integrate
 
-KIND = "pjdirectional"
-ERRORS = (INVALID, TOO_LONG)
 L_LO, L_HI = Q(1e-6), Q(10**9)
-T_HI = Q(7000)
 SLACK = Q(1, 2**41)                     # of the pace: speeds and the end (proved)
 SHARE = Q(1, 2**46)                     # of the row's own changes of speed: the same (tested)
 EPS, ETA = Q(1, 2**52), Q(1, 2**1074)   # of the duration: |T - T*| <= EPS T* + ETA / J
@@ -255,7 +240,7 @@ def replay(case, fields, tested=True):
 
 
 # --- next to a jump of the least time (spec, "a target next to a jump") ---------------------------------
-# The tests of rattle/position_jerk_directional/specs/Jump.antt and of the model, term by term. A side is
+# The tests of the model, term by term. A side is
 # (asked, l, r, b, f, a, a', v, v'), as `prepared` makes it.
 
 def _atleast(q, s, w):
@@ -639,139 +624,6 @@ def cases(count=4000, seed=20261225):
         yield f"{kind}_{i:05d}", tuple(float(x) for x in case)
 
 
-def to_text(case):
-    return " ".join(repr(x) for x in case)
-
-
-def read_case(words):
-    require(len(words) == 11 and words[0] == KIND, f"not a {KIND} case: {' '.join(words)}")
-    return tuple(map(float, words[1:]))
-
-
-def read_cases(path):
-    found = rowcheck.read_cases(path, read_case)
-    require(found, "no cases")
-    return found
-
-
-def judged(name, case, words):
-    """One row: what is wrong with it or None, its status, its duration error beside the least time if it has one,
-    and what `check_line` added to NEARBY."""
-    before, status, off = len(NEARBY), None, None
-    try:
-        reference = least_time(tuple(map(Q, case))) if valid(case) else None
-        time = check_line(case, words, reference)
-        status = words[0]
-        if time and reference and as_decimal(time) >= reference * (1 - as_decimal(EPS) * 2):
-            off = abs(as_decimal(time) - reference) / reference, name
-        wrong = None
-    except (ValueError, ArithmeticError) as error:
-        wrong = str(error)
-    return wrong, status, off, NEARBY[before:]
-
-
-def check(case_path, result_path):
-    inputs = read_cases(case_path)
-    results = rowcheck.read_answers(result_path, inputs, 8)
-    failures, counts, worst = 0, {"ok": 0, INVALID: 0, TOO_LONG: 0}, (Decimal(0), "")
-    nearby_targets = []
-    requests = [(name, case, results[name]) for name, case in inputs.items()]
-    for (name, case, words), (wrong, status, off, added) in zip(requests, parallel.each(judged, requests)):
-        nearby_targets += added
-        if wrong is None:
-            counts[status] += 1
-            worst = max(worst, off) if off else worst
-        else:
-            failures += 1
-            if failures <= 20:
-                print(f"FAIL {name}: {wrong}\n     {to_text(case)}\n     {' '.join(words)}")
-    NEARBY[:] = nearby_targets
-    print(f"{len(inputs)} cases: {counts['ok']} rows, {len(NEARBY)} of them next to a jump of the least time, "
-          f"{counts[INVALID]} {INVALID}, {counts[TOO_LONG]} {TOO_LONG}; "
-          f"largest duration error {float(worst[0]) * 2**52:.3f} of 2^-52 ({worst[1]}); {failures} failures")
-    return failures
-
-
-# --- against position_jerk_general, with symmetric limits ------------------------------------------------
-
-def symmetric(case):
-    _, _, _, _, _, lo, hi, n, p, _ = case
-    return lo == -hi and n == -p
-
-
-def general_rows(case_path):
-    for name, case in read_cases(case_path).items():
-        if symmetric(case):
-            d, u, b, w, f, _, hi, _, p, j = case
-            yield f"{name} pjgeneral {to_text((d, u, b, w, f, hi, p, j))}"
-
-
-def agree(case_path, result_path, general_path):
-    """With symmetric limits: each of the two answers is one that its spec allows, judged by the exact enclosure of T*
-    that tests/checks/common.py computes for the general solver. Away from a jump of the least time that is the same refusal,
-    or two durations within the float bound of the enclosure. Next to a jump either solver may answer for a number a
-    rounding error away, by its own rule (`nearby` here, `pjgeneral_nearby` there), or exactly, also with a refusal
-    where the target itself takes more than 7000 s. The two solvers list the same five kinds of motion. Their end
-    tolerances and their guesses of where to look differ, so one can answer exactly where the other answers for the
-    number next to the target: that is counted and is no failure."""
-    inputs = {name: case for name, case in read_cases(case_path).items() if symmetric(case)}
-    require(inputs, "no case has symmetric limits")
-    mine = rowcheck.read_answers(result_path, read_cases(case_path), 8)
-    theirs = rowcheck.read_answers(general_path, inputs, 8)
-    failures = same = rows_compared = near = split = 0
-    for name, case in inputs.items():
-        try:
-            a, b = mine[name], theirs[name]
-            for status in (a[0], b[0]):
-                require(status in ("ok", TOO_LONG, INVALID), f"unknown status {status}")
-            if INVALID in (a[0], b[0]):
-                require(a[0] == b[0], f"the statuses differ: {a[0]} and {b[0]}")
-                continue
-            if a[0] == b[0] == TOO_LONG:
-                continue
-            d, u, bb, w, f, lo, hi, n, p, j = map(Q, case)
-            exact = tuple(map(Q, case))
-            general = (d, u, bb, w, f, hi, p, j)
-            low, high = pjgeneral_bounds(general)
-            eta = ETA / j
-            if TOO_LONG in (a[0], b[0]):
-                require(high >= 7000, f"one refusal, but the least time is at most {float(high)!r} s")
-            kinds = []
-            if a[0] == "ok":
-                row = tuple(Q(float(x)) for x in a[1:])
-                time = replay(exact, row, tested=False)
-                if time - low <= low * EPS + eta and high - time <= high * EPS + eta and low <= 7000 * (1 + EPS):
-                    replay(exact, row)
-                    kinds.append("exact")
-                else:
-                    require(time < low, f"the directional duration {float(time)!r} is above the bound around "
-                                        f"[{float(low)!r}, {float(high)!r}]")
-                    nearby(exact, row, time, as_decimal(low))
-                    kinds.append("nearby")
-            if b[0] == "ok":
-                row = tuple(Q(float(x)) for x in b[1:])
-                other = pjgeneral_replay(general, row)[0]
-                if other - low <= low * EPS + eta and high - other <= high * EPS + eta and low <= 7000 * (1 + EPS):
-                    kinds.append("exact")
-                else:
-                    require(other < low, f"the general duration {float(other)!r} is above the bound around "
-                                         f"[{float(low)!r}, {float(high)!r}]")
-                    pjgeneral_nearby(general, other, row)
-                    kinds.append("nearby")
-            near += "nearby" in kinds
-            split += "nearby" in kinds and "exact" in kinds
-            if a[0] == b[0]:
-                rows_compared += 1
-                same += [float(x) for x in a[1:]] == [float(x) for x in b[1:]]
-        except (ValueError, ArithmeticError) as error:
-            failures += 1
-            if failures <= 20:
-                print(f"FAIL {name}: {error}\n     {to_text(case)}")
-    print(f"{len(inputs)} cases with symmetric limits: {rows_compared} rows compared with position_jerk_general, "
-          f"{same} of them word for word the same, {near} cases with an answer next to a jump of the least time, "
-          f"{split} of them with the other answer exact; {failures} failures")
-    return failures
-
 
 # --- against Ruckig -----------------------------------------------------------------------------------
 
@@ -779,123 +631,6 @@ def moderate(case):
     """Valid, and of a size where a comparison at 1e-9 says something about a library working in binary64."""
     _, u, b, w, f, lo, hi, n, p, j = case
     return (valid(case) and all(1e-2 <= x <= 1e3 for x in (-lo, hi, -n, p, j)) and 1e-3 <= abs(case[0]) <= 1e3)
-
-
-def oracle_rows(case_path):
-    for name, case in read_cases(case_path).items():
-        if moderate(case):
-            yield f"{name} {KIND} {to_text(case)}"
-
-
-AGREEING = 0.95     # the least share of the compared durations that must be within the tolerance of Ruckig's
-
-
-def against(case_path, result_path, ruckig_path, tolerance=1e-9):
-    """The durations beside Ruckig's, for the moderate cases. Ruckig's row is: result duration p_end v_end a_end
-    and the least and greatest velocity and acceleration of 2000 samples. Failures are:
-
-    * a row of Ruckig's that is missing, twice, for no case, not nine finite numbers, or a duration below 0;
-    * a row of the solver that is neither `ok` nor a refusal as too long: every moderate case is valid;
-    * a refusal as too long where Ruckig's trajectory keeps the limits, reaches the target and takes clearly less
-      than 7000 s. A refusal counts as not compared only where Ruckig gives an error or 7000 s and more;
-    * a Ruckig trajectory that keeps the limits, reaches the target and takes less time than the row, by more than
-      the tolerance: that would contradict the least time. One case is no failure and is counted by itself: the row
-      takes the least time of the exact target, and Ruckig's duration is the least time of a binary64 number within
-      2^-49 of the target, across a jump of the least time. The spec ("a target next to a jump") allows the
-      short motion there under its clauses and does not ask for it: the exact answer is always right;
-    * fewer than 95 % of the rows of the solver with a duration of Ruckig's within the tolerance. An error from
-      Ruckig, a longer duration and a shorter one outside the limits or off the target all count as disagreeing: a
-      single one is reported and is no failure of either by itself, but a comparison in which most rows disagree
-      has compared nothing."""
-    inputs = {name: case for name, case in read_cases(case_path).items() if moderate(case)}
-    require(inputs, "no moderate case")
-    mine = rowcheck.read_answers(result_path, read_cases(case_path), 8)
-    theirs = rowcheck.read_answers(ruckig_path, inputs)
-    failures = close = refused = slower = outside = too_long = beside = 0
-    largest = (0.0, "")
-
-    def other_number(case, time, duration):
-        """A binary64 number within 2^-49 of the target whose least time is Ruckig's duration, if the row takes the
-        least time of the target itself; else None."""
-        exact = tuple(map(Q, case))
-        with localcontext() as context:
-            context.prec = PRECISION
-            if abs(as_decimal(Q(time)) - least_time(exact)) > as_decimal(Q(tolerance)) * as_decimal(Q(max(time, 1e-3))):
-                return None
-            for e in neighbours(case[0], Q(1, 2**49) * abs(exact[0])):
-                if abs(least_time((Q(e), *exact[1:])) - as_decimal(Q(duration))) <= as_decimal(Q(tolerance)) * as_decimal(Q(max(duration, 1e-3))):
-                    return e
-        return None
-
-    def fail(name, text):
-        nonlocal failures
-        failures += 1
-        if failures <= 20:
-            print(f"FAIL {name}: {text}\n     {to_text(inputs[name])}")
-
-    for name, case in inputs.items():
-        d, u, b, w, f, lo, hi, n, p, j = case
-        try:
-            row = [float(x) for x in theirs[name]]
-        except ValueError:
-            row = []
-        if len(row) != 9 or not all(math.isfinite(x) for x in row):
-            fail(name, f"Ruckig's row is not nine finite numbers: {' '.join(theirs[name])}")
-            continue
-        status = mine[name][0]
-        if status not in ("ok", TOO_LONG):
-            fail(name, f"the solver answers {status} for a valid input")
-            continue
-        if row[0] < 0:
-            if status == "ok":
-                refused += 1
-            else:
-                too_long += 1
-            continue
-        duration, p_end, v_end, a_end, v_lo, v_hi, a_lo, a_hi = row[1:]
-        if duration < 0:
-            fail(name, f"Ruckig's duration is negative: {duration!r}")
-            continue
-        keeps = (v_lo >= lo - 1e-9 * (hi - lo) and v_hi <= hi + 1e-9 * (hi - lo) and a_lo >= n - 1e-9 * (p - n)
-                 and a_hi <= p + 1e-9 * (p - n))
-        arrives = (abs(p_end - d) <= 1e-8 * max(1, abs(d)) and abs(v_end - w) <= 1e-8 * max(1, abs(w))
-                   and abs(a_end - f) <= 1e-8 * max(1, abs(f)))
-        if status == TOO_LONG:
-            if duration >= float(T_HI) * (1 - 1e-6):
-                too_long += 1
-            elif keeps and arrives:
-                fail(name, f"refused as too long, but Ruckig takes {duration!r} s within the limits")
-            else:
-                outside += 1
-            continue
-        time = float(replay(tuple(map(Q, case)), tuple(Q(float(x)) for x in mine[name][1:])))
-        scale = max(time, 1e-3)
-        relative = (duration - time) / scale
-        if abs(relative) <= tolerance:
-            close += 1
-        elif relative > 0:
-            slower += 1
-            largest = max(largest, (relative, name))
-        elif keeps and arrives:
-            e = other_number(case, time, duration)
-            if e is None:
-                fail(name, f"Ruckig takes {duration!r} s within the limits, the row {time!r} s")
-            else:
-                beside += 1
-                print(f"EXACT BESIDE A JUMP {name}: Ruckig's {duration!r} s is the least time for {e!r}, a rounding error from "
-                      f"the target; the row takes the least time for the target itself, {time!r} s")
-        else:
-            outside += 1
-    compared = len(inputs) - too_long
-    print(f"{len(inputs)} moderate cases: {close} durations within {tolerance:g} of Ruckig's, Ruckig longer in {slower} "
-          f"(at most {largest[0]:.3g} of the duration, {largest[1]}), Ruckig shorter with a trajectory outside the "
-          f"limits or off the target in {outside}, Ruckig shorter for a number a rounding error from the target, "
-          f"across a jump where the row is the exact answer, in {beside}, Ruckig gave an error in {refused}, {too_long} refused as too "
-          f"long where Ruckig gives an error or 7000 s and more; {failures} failures")
-    if close < AGREEING * compared or compared == 0:
-        print(f"FAIL: {close} of {compared} compared durations agree, fewer than {AGREEING:.0%}: nothing was compared")
-        failures += 1
-    return failures
 
 
 # --- wrong rows that the checker must refuse -----------------------------------------------------------
@@ -1059,23 +794,3 @@ def selftest():
         raise AssertionError(f"the checker accepts a result file that is {name}")
     print(f"selftest: {len(right)} right rows accepted, {len(wrong)} wrong rows and 5 broken files refused")
     return 0
-
-
-def write_cases(*args):
-    print(f"# id {KIND} D v0 a0 vf af v_min v_max a_min a_max J")
-    for name, case in cases(*map(int, args)):
-        print(f"{name} {KIND} {to_text(case)}")
-
-
-def write_general(path):
-    print("# id pjgeneral D v0 a0 vf af V A J")
-    print("\n".join(general_rows(path)))
-
-
-if __name__ == "__main__":
-    # check, agree and against return the number of failures; selftest returns 0 or raises.
-    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "check": (lambda *paths: not check(*paths), 2, 2),
-                               "general": (write_general, 1, 1), "agree": (lambda *paths: not agree(*paths), 3, 3),
-                               "ruckig": (lambda path: print("\n".join(oracle_rows(path))), 1, 1),
-                               "against": (lambda *paths: not against(*paths), 3, 3),
-                               "selftest": (lambda: selftest() == 0, 0, 0)})

@@ -980,7 +980,7 @@ private lemma tr_phases {r h : ℝ} (ha : 0 < aMax) (hj : 0 < jMax) (hr : 0 ≤ 
 
 /-- **The least time from the phase lengths.** An S-curve with jerk phases `r`, holds `h` and a cruise `c`
 takes `4 r + 2 h + c`. That is the least time if it holds only at the acceleration limit and cruises only at
-the velocity limit. This is the statement that `rattle/position_jerk` uses. -/
+the velocity limit. -/
 theorem phases_isLeast {r h c : ℝ} (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
     (hr : 0 ≤ r) (hh : 0 ≤ h) (hc : 0 ≤ c)
     (hra : jMax * r ≤ aMax) (hhold : h * (aMax - jMax * r) = 0)
@@ -1075,7 +1075,7 @@ theorem Moves.travels (hj : 0 ≤ jMax) (h : Moves D vMax aMax jMax T a) :
   · have h := abs_le.1 (h.jerk r ⟨hr, hrs.trans hs⟩ s ⟨hr.trans hrs, hs⟩)
     rwa [abs_of_nonneg (sub_nonneg.2 hrs)] at h
 
-/-- **`phases_isLeast` without an integral.** The statement that `rattle/position_jerk` can take from Lean
+/-- **`phases_isLeast` without an integral.** A proof can take this statement from Lean
 once its motion is said by the order alone. -/
 theorem travels_isLeast {r h c : ℝ} (hv : 0 < vMax) (ha : 0 < aMax) (hj : 0 < jMax)
     (hr : 0 ≤ r) (hh : 0 ≤ h) (hc : 0 ≤ c)

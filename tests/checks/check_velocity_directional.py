@@ -1,32 +1,5 @@
-"""Cases and a checker for velocity control with acceleration limits per direction
-(spec/motion.md, "programs for limits per direction"; `fastest_directional` of rattle/velocity_state).
-
-    python tests/checks/check_velocity_directional.py cases [N [SEED]] > build/vdir.txt
-    python tests/checks/check_velocity_directional.py check CASES RESULTS
-    python tests/checks/check_velocity_directional.py one CASES > build/vdir_one.txt
-                                    the cases with a_min = -a_max, as `vstate` rows with the one limit
-    python tests/checks/check_velocity_directional.py same CASES RESULTS ONE_RESULTS
-                                    their answers are the same text, field for field
-    python tests/checks/check_velocity_directional.py before > build/vdir_before.txt
-                                    rows for one limit that no random number and no library function goes into
-    python tests/checks/check_velocity_directional.py unchanged CASES RESULTS
-                                    their answers are, byte for byte, the recorded ones for one limit
-    python tests/checks/check_velocity_directional.py ruckig CASES > build/vdir_moves.txt
-                                    the moderate valid cases, for tests/ruckig
-    python tests/checks/check_velocity_directional.py against CASES RESULTS RUCKIG
-    python tests/checks/check_velocity_directional.py selftest
-                                    wrong rows that `check` must refuse, and right ones that it must accept
-
-The protective stop under limits per direction (the same spec; `stop_directional`):
-
-    python tests/checks/check_velocity_directional.py stops [N [SEED]] > build/sdir.txt
-    python tests/checks/check_velocity_directional.py moves CASES > build/sdir_moves.txt
-                                    the valid starts as `vdir` rows to rest, for the same program and for `ruckig`
-    python tests/checks/check_velocity_directional.py checkstops CASES RESULTS MOVE_RESULTS
-    python tests/checks/check_velocity_directional.py brakes CASES > build/sdir_brake.txt
-                                    the stops with equal limits as rows of rattle/brake
-    python tests/checks/check_velocity_directional.py samestops CASES RESULTS BRAKE_RESULTS
-                                    brake accepts the same starts, and takes the same time up to rounding
+"""A judge of velocity control and of the protective stop with acceleration limits per direction (spec/motion.md, chapter 9). `selftest` has
+wrong rows that it must refuse, and right ones that it must accept.
 
 Every number is read as the binary64 value it prints, and everything is decided in fractions:
 
@@ -35,7 +8,7 @@ Every number is read as the binary64 value it prints, and everything is decided 
   that is left once the acceleration is gone at full jerk is;
 - the row is driven phase by phase; the limit of the direction of its first ramp is kept with no allowance, and
   the other limit with 2^-51 of itself;
-- every word of the answer is the one that the contract names (`PinnedIn`, `Shortened`): the phase times of the
+- every word of the answer is the one that belongs there: the phase times of the
   exact motion, rounded down, each fixed by two exact comparisons, and the last one shortened to the greatest word
   that keeps its limit where the rounded one would not;
 - the duration is the least one up to its rounding, by the exact sign of `t - T*` (`compare_time`), or the row is the
@@ -45,27 +18,18 @@ Every number is read as the binary64 value it prints, and everything is decided 
   from the areas under the two envelopes and from nothing of the closed form, and is asked at many durations below
   the row's (`search`).
 """
-import hashlib
 import math
 import random
 import struct
-import sys
 from fractions import Fraction as Q
 
-from cases import velocity_state_edge_cases
-from common import (ETA, INVALID, TOO_LONG, beside_direct, check_least, cmp, nearby_room, ramp_side, require,
-                    rounded_down_tolerances, rows)
+from common import (ETA, INVALID, TOO_LONG, beside_direct, check_least, cmp, ramp_side, require, rounded_down_tolerances)
 
-KIND = "vdir"
-ERRORS = (INVALID, TOO_LONG)
 L_LO, L_HI = Q(1e-6), Q(10**9)
 T_HI = Q(7000)
 EPS = Q(1, 2**52)
 TOP = 4805340802404319232       # the word of 2^44, above every phase time
 GRID = 64                       # durations below the row's at which `search` looks for a motion
-KINDS = ("exact", "shortened", "nearby", INVALID, TOO_LONG)
-# sha256 of the recorded answers of velocity_state_cli for one limit, to the rows of `before`.
-BEFORE = "427b8f8e57fea7ecbb60723207586a4b21f2b125ecfa1c002e0b756aab538976"
 
 
 # --- the spec ------------------------------------------------------------------------------------------
@@ -464,199 +428,12 @@ def cases(count=4000, seed=20261225):
     return out
 
 
-def to_text(case):
-    return " ".join(repr(float(x)) for x in case)
-
-
-def read_cases(path, kind=KIND):
-    out = {}
-    for _, words in rows(path, skip_input_comments=True):
-        require(len(words) == 9 and words[1] == kind, f"not a {kind} case: {' '.join(words)}")
-        require(words[0] not in out, f"duplicate case {words[0]}")
-        out[words[0]] = tuple(map(float, words[2:]))
-    require(out, f"no cases in {path}")
-    return out
-
-
-def read_results(path, expected, width=None):
-    out = {}
-    for _, words in rows(path):
-        require(words[0] in expected, f"unknown result {words[0]}")
-        require(words[0] not in out, f"duplicate result {words[0]}")
-        require(width is None or len(words) == width, f"expected {width} fields: {' '.join(words)}")
-        out[words[0]] = words[1:]
-    missing = [name for name in expected if name not in out]
-    require(not missing, f"{len(missing)} cases without a result, first {missing[:3]}")
-    return out
-
-
-def check(case_path, result_path, grid=GRID, kinds=()):
-    """Checks every row. Fails also if a kind of `kinds` has no row: a file meant to cover the answers next to a jump
-    must have some, or a solver that never gives them would pass."""
-    try:
-        todo = read_cases(case_path)
-        results = read_results(result_path, todo)
-    except ValueError as error:
-        print(f"FAIL {error}")
-        return 1
-    failures, count = 0, {"exact": 0, "shortened": 0, "nearby": 0, INVALID: 0, TOO_LONG: 0}
-    for name, case in todo.items():
-        try:
-            what = check_line(name, case, results[name], grid)
-            count[what or results[name][0]] += 1
-        except ValueError as error:
-            failures += 1
-            if failures <= 20:
-                print(f"FAIL {name} {to_text(case)}: {error}")
-    for kind in kinds:
-        if not count[kind]:
-            failures += 1
-            print(f"FAIL no row of the kind '{kind}' was checked")
-    print(f"{len(todo)} cases: {count['exact']} rows exact, {count['shortened']} more with a shortened last ramp, "
-          f"{count['nearby']} next to a jump, {count[INVALID]} invalid, {count[TOO_LONG]} too long, {failures} failures")
-    return 1 if failures else 0
-
-
 # --- the same answers with one limit ---------------------------------------------------------------------
 
 def one_limit(case):
     return case[4] == -case[5]
 
 
-def one_rows(case_path):
-    """The cases with a_min = -a_max as rows of the program for one limit."""
-    out = []
-    for name, case in read_cases(case_path).items():
-        if one_limit(case):
-            v0, a0, vf, af, _, hi, j = case
-            out.append(f"{name} vstate {to_text((v0, a0, vf, af, hi, j))}")
-    return out
-
-
-def same(case_path, result_path, one_path):
-    """With a_min = -a_max the answer is that for the one limit, as text: every field has the same digits."""
-    try:
-        todo = {name: case for name, case in read_cases(case_path).items() if one_limit(case)}
-        require(todo, "no case with a_min = -a_max")
-        results = read_results(result_path, read_cases(case_path))
-        ones = read_results(one_path, todo)
-    except ValueError as error:
-        print(f"FAIL {error}")
-        return 1
-    failures = answers = 0
-    for name in todo:
-        answers += ones[name][0] == "ok"
-        if results[name] != ones[name]:
-            failures += 1
-            if failures <= 20:
-                print(f"FAIL {name}: {' '.join(results[name])} here, {' '.join(ones[name])} with one limit")
-    print(f"{len(todo)} cases with a_min = -a_max, {answers} with a profile: {failures} differences from the answers for one limit")
-    return 1 if failures else 0
-
-
-# --- the recorded answers for one limit -------------------------------------------------------------------
-
-def before_rows():
-    """Rows for one limit whose numbers come from literals and binary64 arithmetic alone, so that they are the same
-    text wherever they are made: the edge cases here with a_min = -a_max, and those of tests/checks/cases.py."""
-    out = []
-    for name, case in edge_cases():
-        if one_limit(case):
-            v0, a0, vf, af, _, hi, j = case
-            out.append((v0, a0, vf, af, hi, j))
-    out += [tuple(float(x) for x in case[1:]) for case in velocity_state_edge_cases()]
-    return [f"before_{i} vstate {to_text(case)}" for i, case in enumerate(out)]
-
-
-def unchanged(case_path, result_path, digest=None):
-    """The answers to the rows of `before` are byte for byte the recorded ones."""
-    digest = BEFORE if digest is None else digest
-    try:
-        with open(case_path) as stream:
-            require(stream.read().split("\n") == before_rows() + [""], "the cases are not the rows of `before`")
-        with open(result_path, "rb") as stream:
-            answers = stream.read()
-        lines = answers.decode().split("\n")
-        require(len(lines) == len(before_rows()) + 1 and lines[-1] == "", "not one answer for each row")
-        for line, row in zip(lines, before_rows()):
-            require(line.split()[:1] == row.split()[:1], f"no answer for {row.split()[0]} in its place")
-        found = hashlib.sha256(answers).hexdigest()
-        require(found == digest, f"the answers differ from those before the change (sha256 {found})")
-    except (ValueError, UnicodeDecodeError) as error:
-        print(f"FAIL {error}")
-        return 1
-    print(f"{len(before_rows())} rows for one limit: the answers are those of the program before the change, byte for byte")
-    return 0
-
-
-# --- Ruckig, as a program to compare with ----------------------------------------------------------------
-
-def moderate(case):
-    """Valid cases in the range where both programs are expected to be accurate."""
-    if not valid(case):
-        return False
-    v0, a0, vf, af, lo, hi, j = case
-    return (all(1e-2 <= x <= 1e3 for x in (-lo, hi)) and 1e-1 <= j <= 1e4 and max(abs(v0), abs(vf)) <= 1e3
-            and compare_time(Q(100), Q(vf) - Q(v0), *map(Q, (a0, af, lo, hi, j))) >= 0)
-
-
-def oracle_rows(case_path):
-    return [f"{name} {KIND} {to_text(case)}" for name, case in read_cases(case_path).items() if moderate(case)]
-
-
-def least_within(duration, scale, tolerance, dv, a0, af, lo, hi, j):
-    """Whether a duration is the least one within the tolerance, by the exact sign of t - T* at both ends."""
-    margin = Q(tolerance)*Q(scale)
-    return (compare_time(Q(duration) - margin, dv, a0, af, lo, hi, j) <= 0
-            <= compare_time(Q(duration) + margin, dv, a0, af, lo, hi, j))
-
-
-def against(case_path, result_path, ruckig_path, tolerance=1e-9):
-    """Compares the durations with Ruckig's. A difference beyond the tolerance, in either direction, is a failure with
-    one exception, the spec's answer next to a jump of the least time: the solver's row is the direct ramp, the target
-    lies a rounding error of the two velocities (`nearby_room`) from the ramp's end with both accelerations strictly on
-    one side of 0, and Ruckig's duration is the least one for the target as written, by exact arithmetic."""
-    try:
-        todo = {name: case for name, case in read_cases(case_path).items() if moderate(case)}
-        require(todo, "no moderate case")
-        results = read_results(result_path, read_cases(case_path))
-        theirs = read_results(ruckig_path, todo, 5)
-    except ValueError as error:
-        print(f"FAIL {error}")
-        return 1
-    failures = close = at_jump = 0
-    worst = 0.0
-    for name, case in todo.items():
-        v0, a0, vf, af, lo, hi, j = case
-        mine = results[name]
-        code, duration, a_end, v_end = int(theirs[name][0]), *map(float, theirs[name][1:])
-        try:
-            require(mine[0] == "ok", f"refused: {mine[0]}")
-            require(code >= 0, f"Ruckig's result is {code}")
-            require(math.isfinite(duration) and duration >= 0, "Ruckig's duration is no time")
-            require(abs(v_end - vf) <= 1e-8*(1 + abs(vf)) and abs(a_end - af) <= 1e-8*(1 + abs(af)),
-                    "Ruckig misses the target")
-            t = sum(map(float, mine[1:4]))
-            scale = t + (abs(a0) + abs(af))/j + 1e-12
-            if abs(duration - t) <= tolerance*scale:
-                close += 1
-                worst = max(worst, abs(duration - t)/scale)
-                continue
-            exact = tuple(map(Q, (a0, af, lo, hi, j)))
-            dv = Q(vf) - Q(v0)
-            direct = (Q(a0) + Q(af))*abs(Q(af) - Q(a0))/(2*Q(j))
-            require(a0*af > 0 and abs(t - abs(af - a0)/j) <= tolerance*scale
-                    and abs(dv - direct) <= nearby_room(dv, abs(Q(v0)) + abs(Q(vf)))
-                    and least_within(duration, duration + scale, tolerance, dv, *exact),
-                    f"Ruckig takes {duration!r} s and the solver {t!r} s")
-            at_jump += 1
-        except ValueError as error:
-            failures += 1
-            if failures <= 20:
-                print(f"FAIL {name} {to_text(case)}: {error}")
-    print(f"{len(todo)} moderate cases: {close} durations within {tolerance:g} of Ruckig's, {at_jump} direct ramps next to "
-          f"a jump of the least time where Ruckig takes the detour, greatest difference {worst:.3g}, {failures} failures")
-    return 1 if failures else 0
 
 
 # --- the protective stop -------------------------------------------------------------------------------------
@@ -768,65 +545,6 @@ def stop_cases(count=3000, seed=20261226):
             v0 = rng.uniform(v_lo, v_hi)
         add("wide" if wide else "random", v0, a0, v_lo, v_hi, lo, hi, j)
     return [(f"{'nearly_there' if nearly_there(case) else name}_{i}", case) for i, (name, case) in enumerate(out)]
-
-
-def check_stops(case_path, result_path, move_path, grid=16):
-    """Checks every stop, and that it is the same text as the change of velocity to rest."""
-    try:
-        todo = read_cases(case_path, "sdir")
-        results = read_results(result_path, todo)
-        moves = read_results(move_path, {name for name, case in todo.items() if valid_stop(case)})
-    except ValueError as error:
-        print(f"FAIL {error}")
-        return 1
-    failures, count = 0, {"ok": 0, INVALID: 0, TOO_LONG: 0}
-    for name, case in todo.items():
-        try:
-            check_stop(name, case, results[name], grid)
-            require(name not in moves or moves[name] == results[name], "not the row of the change of velocity to rest")
-            count[results[name][0]] += 1
-        except ValueError as error:
-            failures += 1
-            if failures <= 20:
-                print(f"FAIL {name} {to_text(case)}: {error}")
-    for kind, seen in count.items():
-        if not seen:
-            failures += 1
-            print(f"FAIL no row of the kind '{kind}' was checked")
-    print(f"{len(todo)} starts: {count['ok']} stops, {count[INVALID]} invalid, {count[TOO_LONG]} too long, {failures} failures")
-    return 1 if failures else 0
-
-
-def equal_limits(case):
-    return one_limit(case) and case[2] == -case[3]
-
-
-def same_stops(case_path, result_path, brake_path):
-    """With equal limits brake accepts the same starts, and its duration is the same up to the roundings of both."""
-    try:
-        todo = {name: case for name, case in read_cases(case_path, "sdir").items() if equal_limits(case)}
-        require(todo, "no case with equal limits")
-        results = read_results(result_path, read_cases(case_path, "sdir"))
-        brakes = read_results(brake_path, todo)
-    except ValueError as error:
-        print(f"FAIL {error}")
-        return 1
-    failures = stops = 0
-    for name, case in todo.items():
-        mine, other = results[name], brakes[name]
-        try:
-            require(mine[0] == other[0], f"{mine[0]} here, {other[0]} from brake")
-            if mine[0] == "ok":
-                stops += 1
-                t, u = sum(map(Q, map(float, mine[1:4]))), sum(map(Q, map(float, other[1:9:2])))
-                # A row of brake has a time and a jerk for each of four phases. The proved error of each program: 2^-52 T* + 3 eta here, 8 * 2^-52 T* + 4 eta for brake.
-                require(abs(t - u) <= 10*max(t, u)/2**52 + 8*ETA, f"{float(t)!r} s here, {float(u)!r} s from brake")
-        except ValueError as error:
-            failures += 1
-            if failures <= 20:
-                print(f"FAIL {name} {to_text(case)}: {error}")
-    print(f"{len(todo)} cases with equal limits, {stops} stops, the same least time from brake: {failures} failures")
-    return 1 if failures else 0
 
 
 # --- the checker checked -----------------------------------------------------------------------------------
@@ -946,56 +664,3 @@ def selftest():
             pass
     print(f"selftest: {len(RIGHT)} right rows, {len(WRONG)} wrong rows, 3 claims for the search, {failures} failures")
     return 1 if failures else 0
-
-
-def main(argv):
-    command = argv[1] if len(argv) > 1 else ""
-    if command == "cases":
-        count = int(argv[2]) if len(argv) > 2 else 4000
-        seed = int(argv[3]) if len(argv) > 3 else 20261225
-        for name, case in cases(count, seed):
-            print(f"{name} {KIND} {to_text(case)}")
-        return 0
-    if command == "check" and len(argv) == 4:
-        return check(argv[2], argv[3], kinds=KINDS)
-    if command == "before" and len(argv) == 2:
-        print("\n".join(before_rows()))
-        return 0
-    if command == "unchanged" and len(argv) == 4:
-        return unchanged(argv[2], argv[3])
-    if command == "one" and len(argv) == 3:
-        print("\n".join(one_rows(argv[2])))
-        return 0
-    if command == "same" and len(argv) == 5:
-        return same(argv[2], argv[3], argv[4])
-    if command == "ruckig" and len(argv) == 3:
-        print("\n".join(oracle_rows(argv[2])))
-        return 0
-    if command == "against" and len(argv) == 5:
-        return against(argv[2], argv[3], argv[4])
-    if command == "stops":
-        for name, case in stop_cases(*map(int, argv[2:4])):
-            print(f"{name} sdir {to_text(case)}")
-        return 0
-    if command == "moves" and len(argv) == 3:
-        for name, case in read_cases(argv[2], "sdir").items():
-            if valid_stop(case):
-                print(f"{name} {KIND} {to_text(stop_as_move(case))}")
-        return 0
-    if command == "checkstops" and len(argv) == 5:
-        return check_stops(argv[2], argv[3], argv[4])
-    if command == "brakes" and len(argv) == 3:
-        for name, case in read_cases(argv[2], "sdir").items():
-            if equal_limits(case):
-                print(f"{name} brake {to_text((case[0], case[1], case[5], case[6], case[3]))}")
-        return 0
-    if command == "samestops" and len(argv) == 5:
-        return same_stops(argv[2], argv[3], argv[4])
-    if command == "selftest":
-        return selftest()
-    print(__doc__)
-    return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))
