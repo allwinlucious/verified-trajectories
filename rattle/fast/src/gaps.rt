@@ -452,22 +452,20 @@ fn short(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
     let gain = change + 0.5 * (b * b + f * f);
     let (p, h) = change_by(max(gain, 0.0), q.cap);
     let (first, last) = ((-2.0 * p - b - f) / q.jerk, (2.0 * p + h - b - f) / q.jerk);
-    let (turn, other) = (turn(q, sign, change), (-b - 0.3333333333333333 * f) / q.jerk);
     let mut at = from;
-    for _ in 0..5 {
+    for _ in 0..3 {
         let clipped = (gain > 0.0) & (at >= first) & (at < last);
         let mut next = to;
-        for t in [first, last, turn, other] {
+        for t in [first, last] {
             if t > at {
                 next = min(next, t);
             }
         }
-        let bent = at < if clipped { other } else { turn };
         let over = |t: f64| {
             let y = furthest(q, sign, t, left(q, t), may, pace, !clipped);
             (y.over + 2.0 * pace * next * q.jerk, y.slope * q.jerk)
         };
-        if !(if bent { rises_below(over, at, next) } else { (over(at).0 < 0.0) && (over(next).0 < 0.0) }) {
+        if !stays_below(over, at, next) {
             return false;
         }
         if next >= to {
@@ -478,22 +476,32 @@ fn short(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
     false
 }
 
-/// Whether a concave function, given with its slope, is below 0 from one time to the other: it is below each of its tangents.
+/// Whether a function that is first concave and then convex, given with its slope, is below 0 from one time to the other. Each step goes no
+/// further than the tangent is below 0. The concave part is below its tangents, and the convex one is at most the larger of its two ends:
+/// so nothing depends on where the one becomes the other.
 #[inline(always)]
 #[total]
-fn rises_below(over: impl Fn(f64) -> (f64, f64) + Drop, from: f64, to: f64) -> bool {
+fn stays_below(over: impl Fn(f64) -> (f64, f64) + Drop, from: f64, to: f64) -> bool {
     let mut t = from;
     for _ in 0..16 {
         let (y, slope) = over(t);
         if !(y < 0.0) {
             return false;
         }
-        if (slope <= 0.0) | (t >= to) {
+        if t >= to {
             return true;
         }
-        t = min(t - 0.999999999 * y / slope, to);
+        t = if slope <= 0.0 { to } else { min(t - 0.999999999 * y / slope, to) };
     }
     false
+}
+
+/// `shut` alone, for the measurements.
+#[total]
+pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
+    requires { specs.Held s.now × specs.Seconds from × specs.Seconds to }
+{
+    shut(&seen(s), &Reason { sign, speed }, from, to)
 }
 
 /// One joint of a group.
