@@ -42,7 +42,7 @@ CYCLES = 160  # of the controller within a motion; half as many again after its 
 FORGED = 600
 GROUPS = 200
 SHARED = 1500
-STOPPING = 2  # _Controller.mode during a protective stop: `update` then follows whatever its input
+STOPPING = 2  # _Head.mode during a protective stop: `update` then follows whatever its input
 
 
 def dense_job(library, c, stops):
@@ -111,8 +111,9 @@ def forged_job(library, row, flip, words, time, count, cycle):
         record.call(library.motion_jerk(ctypes.byref(forged), 0.0, ctypes.byref(jerk)), jerk)
         zero = motion._State(0.0, 0.0, 0.0)
         own = motion._Move(0, 0, (ctypes.c_uint64 * 41)(row | flip << 32, *words))
-        memory = online._Controller(cycle=cycle, count=count, mode=STOPPING, current=zero, target=zero,
-                                    limits=motion._Limits(1.0, 1.0, 1.0), motion=own)
+        joint = motion._Joint(current=zero, target=zero, limits=motion._Limits(1.0, 1.0, 1.0))
+        memory = online._Controller(online._Head(cycle=cycle, mode=STOPPING, size=1),
+                                    (online._Place * 1)(online._Place(now=online._Held(joint=joint, motion=own, count=count))))
         for _ in range(5):
             out = room(online._Output)
             record.call(library.motion_controller_update(
