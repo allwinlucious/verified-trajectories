@@ -5,14 +5,15 @@ from Rattle.fast.specs.Group use Widened
 from Rattle.fast.specs.Clause use table, Window
 from Rattle.fast.specs.Paced use Last-until, Jerky, Kind, Leaning, Smooth, Uneven, Mixed-Drives, Mixed-Wants, Raised-joint
 from Rattle.fast.specs.PlainSided use Equal-limits
-from Rattle.fast.types use mixed-Either, plain-Joint
+from Rattle.fast.types use Jerk, Plain, mixed-Either, plain-Joint
 from Rattle.group_motion.specs use Arrives, asking, Coasted, Evenly, Evens, inert, last, Left, level, Motions, On-time, firsts, planned, seconds, Solved, Together-as, Used, placed, ramps, Said-as, Sees, start, Taken
 from Rattle.group_motion.specs.Lemmas.Taken use coasts-of, level-some, not-true, ruled-of, sided-of, even-ramp
 from Rattle.group_motion.specs.Lines use is-placed
 from Rattle.joint_modes.specs use Accelerates, is-position, Keeps-shared, Sides-shared, Speeds
-from Rattle.joint_modes.specs.Lemmas.AtOneRate use glide-rates, ramp-rates
+from Rattle.joint_modes.specs.Lemmas.AtOneRate use glide-rates, ramp-rates, rates-loose, speeds-loose
+from Rattle.joint_modes.specs.Lemmas.Capped use end-of-range
 from Rattle.joint_modes.specs.Lemmas.Coast use coasted-rates, coasted-speeds, serves-jerk
-from Rattle.joint_modes.specs.Lemmas.Planned use Beside-of, Bounded-as, control-of, Ended, ended-of, even-planned, lows-some, Lasting, placed-by, sided-planned, target-of
+from Rattle.joint_modes.specs.Lemmas.Planned use At-place, At-speed, Below-end, Beside-of, Bounded-as, control-of, Ended, ended-of, even-planned, lows-some, Lasting, placed-by, sided-planned, target-of
 from Rattle.joint_modes.specs.Lemmas.Origin use Not-early
 from Rattle.joint_modes.specs.Lemmas.Costing use astray
 from Rattle.joint_modes.specs.Lemmas.Lasting use lasting
@@ -78,10 +79,10 @@ ramps-then a b h k = grind_qf only (h, k)
 
 -- What a joint of a group keeps, and the closer bound of its speed for the joints that follow it on a line.
 abbrev pub Closely : input-Input → sample-Shared → Type 0
-Closely i m = Keeps-shared i m × (sided i ≡ true → i.control ≡ Position → Speeds-close i m)
+Closely i m = Keeps-shared i m × (sided i ≡ true → i.control ≡ Position → Speeds-close i m) × (sided i ≡ false → Below-end i m) × S.Itself m
 
-even-closely : (i : input-Input) (m : sample-Shared) → sided i ≡ false → Keeps-shared i m → Closely i m
-even-closely i m even keeps = (keeps, λ uneven _. absurd (false≢true (sym even ∙ uneven)))
+even-closely : (i : input-Input) (m : sample-Shared) → sided i ≡ false → S.Itself m → Keeps-shared i m × Below-end i m → Closely i m
+even-closely i m even itself (keeps, below) = (keeps, (λ uneven _. absurd (false≢true (sym even ∙ uneven))), (λ _. below), itself)
 
 -- ---- A joint that is planned
 
@@ -91,9 +92,9 @@ Known u r t a (y, e) =
     (full : Bool) × (x : plain-Joint) × (k k' : Kind) × (W : Window) × (T : _) × (s : ℚ) × Sees full a.0 r s x × Worded x.limits × ((y ≡ x) ⊎ Raised-joint x y)
     × Mixed-Wants x k × Mixed-Wants y k' × Mixed-Drives W T k' e × ((d : ℕ) → Left a.1 t d → Lasting u d T)
 
-kept-by : (i : input-Input) (m : sample-Shared) → S.Formed m → Bounded-as i m → Ended i m → (i.control ≡ Position → Rooms i × Size (v-target i) (v-room i)) → Closely i m
-kept-by i m formed (pulled, sped, sides, jerks) (at, af, vf, four) room =
-    ((formed, pulled, (λ p. let is = control-of i.control true (placed-by i.control p) in (sped p, (room is).0.0, (room is).1, (at p).0, (at p).1)), af, vf, (λ k. absurd (four k)), (λ uneven. (sides uneven).0), jerks), λ uneven. (sides uneven).1)
+kept-by : (i : input-Input) (m : sample-Shared) → S.Formed m → Bounded-as i m × (sided i ≡ false → Below-end i m) → S.Itself m → Ended i m → (i.control ≡ Position → Rooms i × Size (v-target i) (v-room i)) → Closely i m
+kept-by i m formed ((pulled, sped, sides, jerks), below) itself (at, af, vf, four) room =
+    ((formed, pulled, (λ p. let is = control-of i.control true (placed-by i.control p) in (sped p, (room is).0.0, (room is).1, (at p).0, (at p).1)), af, vf, (λ k. absurd (four k)), (λ uneven. (sides uneven).0), jerks), (λ uneven. (sides uneven).1), below, itself)
 
 -- Without a jerk limit the target has no acceleration.
 at-rest : (i : input-Input) → Fit i → Taken i → inert i ≡ false → unlimited i ≡ true → value 0 ≡ a-target i
@@ -110,14 +111,21 @@ at-rest i fit taken moves free = elim (which (sided i)) [
     none true h = subst (λ u. Jumping u (Zero (to_bits i.target.a))) free h
     none false h = subst (λ u. Jumping u (Zero (to_bits i.target.a))) free h
 
+own-of : (i : input-Input) (u r : ℚ) (d : ℕ) (y : plain-Joint) (e : mixed-Either) (m : sample-Shared) → Said-as u r i d (y, e) m → S.Itself m
+own-of i u r d y (Jerk mv) m (_, said) = said.4
+own-of i u r d y (Plain mv) m (_, (l, _, level)) = elim (which (placed i)) [
+    | inl there ↦ (subst (λ b. cond b (At-place i d y l m) (At-speed i d y l m)) there level).0.5
+    | inr moving ↦ (subst (λ b. cond b (At-place i d y l m) (At-speed i d y l m)) moving level).0.5
+  ]
+
 planned-kept : (i : input-Input) (w : Pair) (u r : ℚ) (t d : ℕ) (q : plain-Joint × mixed-Either) (m : sample-Shared) → Fit i → Lows i → Taken i → planned i ≡ true → Unit u r → u ≤ nat 1
     → Known u r t (i, w) q → Left w t d → Said-as u r i d q m → S.Formed m → Closely i m
 planned-kept i w u r t d (y, e) m fit lows taken plans unit u1 (full, x, k, k', W, T, s, sees, worded, beside, wants, wants', drives, lasts) left said formed =
     kept-by i m formed (elim (which (sided i)) [
-        | inl uneven ↦ sided-planned full i d x k' W T e m u r s fit lows taken uneven unit u1 sees worded (subst (λ y. Mixed-Wants y k') (same uneven) wants') drives (lasts d left)
-              (subst (λ y. Said-as u r i d (y, e) m) (same uneven) said) formed
-        | inr even ↦ even-planned full i d x y k k' W T e m u r s fit taken plans even unit u1 sees worded near wants wants' drives (lasts d left) said formed
-      ]) (ended-of i u r d y e m (λ there plain. at-rest i fit taken moves (ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) (sym there) ∙ plain)) said)
+        | inl uneven ↦ (sided-planned full i d x k' W T e m u r s fit lows taken uneven unit u1 sees worded (subst (λ y. Mixed-Wants y k') (same uneven) wants') drives (lasts d left)
+              (subst (λ y. Said-as u r i d (y, e) m) (same uneven) said) formed, λ even. absurd (false≢true (sym even ∙ uneven)))
+        | inr even ↦ let b = even-planned full i d x y k k' W T e m u r s fit taken plans even unit u1 sees worded near wants wants' drives (lasts d left) said formed in (b.0, λ _. b.1)
+      ]) (own-of i u r d y e m said) (ended-of i u r d y e m (λ there plain. at-rest i fit taken moves (ap (λ b. not b || eqb (to_bits i.limits.j_max) infinity) (sym there) ∙ plain)) said)
       (λ is. within-room i is (target-of i fit taken moves is))
   where
     moves : inert i ≡ false
@@ -144,24 +152,32 @@ planned-kept i w u r t d (y, e) m fit lows taken plans unit u1 (full, x, k, k', 
 coasting-even : (i : input-Input) → Taken i → inert i ≡ true → sided i ≡ false
 coasting-even i taken still = elim (which (sided i)) [ | inl uneven ↦ absurd (false≢true (sym (sided-of i taken uneven).0 ∙ still)) | inr even ↦ even ]
 
-coasting-kept : (i : input-Input) (d t : ℕ) (m : sample-Shared) → Taken i → inert i ≡ true → t ≤ₙ last → value d ≤ value t → Arrives t i → Coasted i d m → Keeps-shared i m
+coasting-kept : (i : input-Input) (d t : ℕ) (m : sample-Shared) → Taken i → inert i ≡ true → t ≤ₙ last → value d ≤ value t → Arrives t i → Coasted i d m → Keeps-shared i m × Below-end i m
 coasting-kept i d t m taken still short early arrives h =
     let even = coasting-even i taken still in
     let formed = h.6 in
-    (formed, subst (Accelerates (Shared m)) (a-even i even) (coasted-rates i d m h),
+    let (within, below) = coasted-rates i d m h in
+    ((formed, subst (Accelerates (Shared m)) (a-even i even) within,
      (λ p.
        let there = placed-by i.control p in
-       let (speeds, V0, goal) = coasted-speeds i d t m short early there arrives h in
+       let (speeds, V0, goal) = (coasted-speeds i d t m short early there arrives h).0 in
        (subst (Speeds (Shared m)) (v-even i even) speeds, subst (λ r. 𝟘 ≤ r) (v-even i even) (lin V0 (reify atom) unfold follows in tt), subst (Size (v-target i)) (v-even i even) goal,
         h.4 ∙ there, ap value (h.1.3 ∙ ap (λ b. cond b (to_bits i.target.p) 0) there))),
      ap value h.1.5, ap value h.1.4, (λ four. absurd (omega only (four, h.3.1))), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
      λ _.
        let J0 = served-low _ h.0.0.0.4 (serves-jerk i h.0.0) in
-       constant-keeps d (to_bits i.current.p) (to_bits i.current.v) (start i) m _ h.5 h.2 (total _ _ formed.9) (lin J0 (reify atom) unfold follows in tt))
+       constant-keeps d (to_bits i.current.p) (to_bits i.current.v) (start i) m _ h.5 h.2 (total _ _ formed.9) (lin J0 (reify atom) unfold follows in tt)),
+     (below, λ is. (coasted-speeds i d t m short early (ap is-placed is) arrives h).1))
 
 -- ---- A joint at one rate
 
-even-kept : (i : input-Input) (d : ℕ) (m : sample-Shared) → Fit i → Taken i → inert i ≡ false → ramps i ≡ true → 𝟘 ≤ value d → S.Formed m → Evenly i d m → Keeps-shared i m
+one-rate-own : (i : input-Input) (d : ℕ) (m : sample-Shared) → Evenly i d m → S.Itself m
+one-rate-own i d m h = elim (which (placed i)) [
+    | inl there ↦ (subst (λ b. cond b (Glides i d m (h.1.0, h.1.1)) (Pulls i d m (h.1.0, h.1.1))) there h.1.6).0.5
+    | inr moving ↦ (subst (λ b. cond b (Glides i d m (h.1.0, h.1.1)) (Pulls i d m (h.1.0, h.1.1))) moving h.1.6).0.5
+  ]
+
+even-kept : (i : input-Input) (d : ℕ) (m : sample-Shared) → Fit i → Taken i → inert i ≡ false → ramps i ≡ true → 𝟘 ≤ value d → S.Formed m → Evenly i d m → Keeps-shared i m × Below-end i m
 even-kept i d m fit taken moves ramp d0 formed h =
     let even = even-ramp i taken ramp in
     let rules : Keeps-rules i = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken moves).0 s) in
@@ -175,18 +191,26 @@ even-kept i d m fit taken moves ramp d0 formed h =
         let V0 = v-low-of i fit rules is in
         let thawed : frozen i ≡ false = (none-of _ _ moves).0 in
         let goal = target-in i fit rules thawed is in
-        let (pulled, sped) = glide-rates i d m there d0 A0 V0 (lin (goal.0 & V0) (reify atom) unfold follows in tt, lin (goal.1 & V0) (reify atom) unfold follows in tt) formed h in
+        let (pulled, sped) = glide-rates i d m (a-limit i) there d0 A0 V0 (lin (goal.0 & V0) (reify atom) unfold follows in tt, lin (goal.1 & V0) (reify atom) unfold follows in tt) formed h in
         let (levelled, ends) = subst (λ b. cond b (Glides i d m (h.1.0, h.1.1)) (Pulls i d m (h.1.0, h.1.1))) there h.1.6 in
         let (room, size) = within-room i is (target-of i fit taken moves is) in
-        (formed, subst (Accelerates (Shared m)) (a-even i even) pulled,
+        let end0 : 𝟘 ≤ end-of-range = lin tt (reify atom) unfold follows in tt in
+        let calm = (glide-rates i d m end-of-range there d0 end0 V0 (lin (goal.0 & V0) (reify atom) unfold follows in tt, lin (goal.1 & V0) (reify atom) unfold follows in tt) formed h).0 in
+        ((formed, subst (Accelerates (Shared m)) (a-even i even) pulled,
          (λ _. (subst (Speeds (Shared m)) (v-even i even) sped, room.0, size, ap (λ k. cond (eqb k 0) true (cond (eqb k 2) true (eqb k 4))) levelled.0, ap value ends.3)),
          ap value ends.5 ∙ rest, ap value ends.4,
-         (λ _. (word-is-of _ _ (second-true (placed i) _ there wide), word-is-of _ _ free)), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks)
+         (λ _. (word-is-of _ _ (second-true (placed i) _ there wide), word-is-of _ _ free)), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks),
+         (calm, λ _. speeds-loose m _ _ formed (lin (rated there) (reify atom) unfold follows in tt) sped))
       | inr moving ↦
         let (levelled, ends) = subst (λ b. cond b (Glides i d m (h.1.0, h.1.1)) (Pulls i d m (h.1.0, h.1.1))) moving h.1.6 in
-        (formed, subst (Accelerates (Shared m)) (a-even i even) (ramp-rates i d m moving d0 A0 formed h), (λ p. absurd (false≢true (sym moving ∙ placed-by i.control p))),
-         ap value ends.5 ∙ rest, ap value ends.4, (λ four. absurd (omega only (levelled.0, four))), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks)
+        let goes = ramp-rates i d m moving d0 A0 formed h in
+        ((formed, subst (Accelerates (Shared m)) (a-even i even) goes, (λ p. absurd (false≢true (sym moving ∙ placed-by i.control p))),
+         ap value ends.5 ∙ rest, ap value ends.4, (λ four. absurd (omega only (levelled.0, four))), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks),
+         (rates-loose m _ _ (total _ _ formed.9) (lin (rated moving) (reify atom) unfold follows in tt) goes, λ is. absurd (false≢true (sym moving ∙ ap is-placed is))))
     ]
+  where
+    rated : {b : Bool} → placed i ≡ b → value (cond b (to_bits i.limits.v_max) (to_bits i.limits.a_max)) ≤ end-of-range
+    rated at = subst (λ b. value (cond b (to_bits i.limits.v_max) (to_bits i.limits.a_max)) ≤ end-of-range) at (level-some i taken moves ramp).1
 
 -- ---- All of them
 
@@ -226,8 +250,8 @@ walk u r t (i ∷ is) (w ∷ ws) found (m ∷ ms) unit u1 short words early each
     len : (𝟘 ≤ value d) × (value d ≤ value t) × (value d ≡ val (from_bits d))
     len = left-in w t d early.0 left
     other : (b : Bool) → inert i ≡ b → planned i ≡ false → cond b (Coasted i d m) (Evenly i d m) → Closely i m
-    other true still _ h = even-closely i m (coasting-even i taken still) (coasting-kept i d t m taken still short len.1 ((each 0 i refl).1 still) h)
-    other false moves plans h = let ramp = ramps-then _ _ moves plans in even-closely i m (even-ramp i taken ramp) (even-kept i d m words.0.0 taken moves ramp len.0 formed h)
+    other true still _ h = even-closely i m (coasting-even i taken still) h.3.0 (coasting-kept i d t m taken still short len.1 ((each 0 i refl).1 still) h)
+    other false moves plans h = let ramp = ramps-then _ _ moves plans in even-closely i m (even-ramp i taken ramp) (one-rate-own i d m h) (even-kept i d m words.0.0 taken moves ramp len.0 formed h)
     step : (b : Bool) → planned i ≡ b
         → ((found : List (plain-Joint × mixed-Either)) → ((n : ℕ) (a : input-Input × Pair) (q : plain-Joint × mixed-Either) → get_elem? (asking is ws) n ≡ Some a → get_elem? found n ≡ Some q → Known u r t a q)
             → Motions u r t is ws found ms → All-kept is ms)

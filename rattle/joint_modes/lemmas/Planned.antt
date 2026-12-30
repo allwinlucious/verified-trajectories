@@ -15,6 +15,8 @@ from Rattle.group_motion.specs.Pace use Left
 from Rattle.group_motion.specs.Seen use All-limits, Limits-jerk, Limits-plain, lower-of, plainly, Said-as, Sees
 from Rattle.joint_modes.specs use Accelerates, is-position, Keeps-shared, Sides-shared, Speeds, target-limit, Target-within
 from Rattle.joint_modes.specs.Lemmas.Costing use astray
+from Rattle.joint_modes.specs.Lemmas.AtOneRate use rates-loose
+from Rattle.joint_modes.specs.Lemmas.Capped use end-of-range
 from Rattle.joint_modes.specs.Lemmas.Jerky use jerky-keeps
 from Rattle.joint_modes.specs.Lemmas.Lasting use lasting
 from Rattle.joint_modes.specs.Lemmas.PlainKept use position-keeps, velocity-keeps
@@ -185,10 +187,10 @@ rate-some i h = by i.control h
 abbrev pub Ended : input-Input → sample-Shared → Type 0
 Ended i m = (is-position i.control ≡ true → (S.has-target m ≡ true) × (value m.pf ≡ p-target i)) × (value m.af ≡ a-target i) × (value m.vf ≡ v-target i) × (m.kind ≢ 4)
 
-abbrev At-place : input-Input → ℕ → plain-Joint → Bool × ℕ → sample-Shared → Type 0
+abbrev pub At-place : input-Input → ℕ → plain-Joint → Bool × ℕ → sample-Shared → Type 0
 At-place i d y l m = S.Levelled 2 d (to_bits y.limits.a_max) l m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 (to_bits i.target.p) (to_bits i.target.v) 0
 
-abbrev At-speed : input-Input → ℕ → plain-Joint → Bool × ℕ → sample-Shared → Type 0
+abbrev pub At-speed : input-Input → ℕ → plain-Joint → Bool × ℕ → sample-Shared → Type 0
 At-speed i d y l m = S.Levelled 1 d (to_bits y.limits.a_max) l m × S.Ends m (to_bits i.current.p) (to_bits i.current.v) (to_bits i.current.a) 0 (to_bits i.target.v) (to_bits i.target.a)
 
 pub ended-of : (i : input-Input) (u r : ℚ) (d : ℕ) (y : plain-Joint) (e : mixed-Either) (m : sample-Shared) → (placed i ≡ true → plainly i ≡ true → value 0 ≡ a-target i) → Said-as u r i d (y, e) m → Ended i m
@@ -204,6 +206,9 @@ ended-of i u r d y (Plain q) m none (plain, (l, _, level)) = elim (which (placed
       let (levelled, ends) = subst (λ b. cond b (At-place i d y l m) (At-speed i d y l m)) free level in
       (λ at. absurd (false≢true (sym free ∙ placed-by i.control at)), ap value ends.5, ap value ends.4, λ four. omega only (levelled.0, four))
   ]
+
+abbrev pub Below-end : input-Input → sample-Shared → Type 0
+Below-end i m = Accelerates (Shared m) (over 2 (10 ^ 12) end-of-range) × (i.control ≡ Position → Speeds (Shared m) (over 2 (10 ^ 12) end-of-range))
 
 abbrev pub Bounded-as : input-Input → sample-Shared → Type 0
 Bounded-as i m =
@@ -297,7 +302,7 @@ walks u d T m J j-is t-is J0 lasts = lin (multiple (value m.t) j-is & multiple J
 
 pub even-planned : (full : Bool) (i : input-Input) (d : ℕ) (x y : plain-Joint) (k k' : Kind) (W : Window) (T : Float) (e : mixed-Either) (m : sample-Shared) (u r t : ℚ)
     → Fit i → Taken i → planned i ≡ true → sided i ≡ false → Unit u r → u ≤ nat 1 → Sees full i r t x → Worded x.limits → Beside-of x y → Mixed-Wants x k → Mixed-Wants y k' → Mixed-Drives W T k' e
-    → Lasting u d T → Said-as u r i d (y, e) m → S.Formed m → Bounded-as i m
+    → Lasting u d T → Said-as u r i d (y, e) m → S.Formed m → Bounded-as i m × Below-end i m
 even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees worded beside asked wants drives lasts said formed = by k' e wants drives said
   where
     not-both : inert i ≡ false
@@ -316,7 +321,7 @@ even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees w
     ends = same-ends x y beside
     words : Worded y.limits
     words = still-worded x y worded beside
-    by : (k' : Kind) (e : mixed-Either) → Mixed-Wants y k' → Mixed-Drives W T k' e → Said-as u r i d (y, e) m → Bounded-as i m
+    by : (k' : Kind) (e : mixed-Either) → Mixed-Wants y k' → Mixed-Drives W T k' e → Said-as u r i d (y, e) m → Bounded-as i m × Below-end i m
     by (Jerky q) (Plain _) wants drives said = absurd drives.lower
     by (Smooth q) (Jerk _) wants drives said = absurd drives.lower
     by (Uneven q l) (Plain _) wants drives said = absurd drives.lower
@@ -340,9 +345,9 @@ even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees w
         let ((pulled, sped), capped) = jerky-keeps full i d x y q mv m u r t 𝟘 T (Lands-window W) fit rules thawed is some limJ jerky even unit u1 sees (tops.0, tops.1, LJ) up ends words.2 wants T0 drives said formed long
               (subst (λ w. In (astray q.j (u * (q.j * val T))) (w - u * (q.j * val T))) (sym (ap (λ t. value m.j * value t) said.2 ∙ ap (λ j. j * value d) j-word)) (off q.j j0)) in
         let j-i : val x.limits.j_max ≡ j-limit i = ap val jx ∙ sym (word i.limits.j_max (finite-is _ fit.8 (limit-finite _ limJ), fit.8)) in
-        (subst (Accelerates (Shared m)) (a-even i even) pulled, (λ _. subst (Speeds (Shared m)) (v-even i even) sped), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
+        ((subst (Accelerates (Shared m)) (a-even i even) pulled, (λ _. subst (Speeds (Shared m)) (v-even i even) sped), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
          (λ _. jerk-kept i m formed said.4 (λ _. (lin (ap value said.6.0 & said.6.1 & drives.1.1) (reify atom) unfold follows in tt, lin (ap value said.6.0 & said.6.1 & drives.1.2) (reify atom) unfold follows in tt))
-           (λ two. omega only (said.0, two)) (total _ _ (limit-pos _ limJ)) (lin (j-word & wants.2.14 & up.3 & j-i) (reify atom) unfold follows in tt)))
+           (λ two. omega only (said.0, two)) (total _ _ (limit-pos _ limJ)) (lin (j-word & wants.2.14 & up.3 & j-i) (reify atom) unfold follows in tt))), (capped.0, λ _. capped.1))
     by (Smooth q) (Plain mv) (_, wants) drives (plain, said) = elim (which (placed i)) [
         | inl there ↦
           let is : i.control ≡ Position = control-of i.control true there in
@@ -351,7 +356,8 @@ even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees w
                 ap (λ b. not b || eqb (to_bits i.limits.a_max) infinity) (sym there) ∙ ap (λ b. cond b (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) (sym free) ∙ not-ramps in
           let limA : Limit-word (to_bits i.limits.a_max) = some-limit _ (rules AccelerationLimit) a-some (rate-some i thawed) in
           let (pulled, sped, capped) = position-keeps full i d x y q mv m u r t T (Plain-Place W) fit rules thawed is free limA plain even unit u1 sees worded (tops.0, tops.1) up ends words.1 wants drives said formed in
-          (subst (Accelerates (Shared m)) (a-even i even) pulled, (λ _. subst (Speeds (Shared m)) (v-even i even) sped), (λ uneven. absurd (false≢true (sym even ∙ uneven))), (λ some. absurd (false≢true (sym some ∙ free))))
+          ((subst (Accelerates (Shared m)) (a-even i even) pulled, (λ _. subst (Speeds (Shared m)) (v-even i even) sped), (λ uneven. absurd (false≢true (sym even ∙ uneven))), (λ some. absurd (false≢true (sym some ∙ free)))),
+           (rates-loose m _ _ (total _ _ formed.9) (lin (total _ _ limA.1) (reify atom) unfold follows in tt) pulled, λ _. capped))
         | inr moving ↦
           let is : i.control ≡ Velocity = control-of i.control false moving in
           let some : unlimited i ≡ false = no-ramp i moving not-ramps in
@@ -359,8 +365,8 @@ even-planned full i d x y k k' W T e m u r t fit taken plans even unit u1 sees w
           let (pulled, rate-in, capped) = velocity-keeps full i d x y q mv m u r t T (Plain-Place W) fit rules thawed is some limJ plain even unit u1 sees (tops.0, tops.1) up ends words.1 wants drives said formed in
           let (l, _, level) = said in
           let (levelled, _) = subst (λ b. cond b (At-place i d y l m) (At-speed i d y l m)) moving level in
-          (subst (Accelerates (Shared m)) (a-even i even) pulled, (λ at. absurd (false≢true (sym moving ∙ placed-by i.control at))), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
-           (λ _. jerk-kept i m formed levelled.5 (λ zero'. absurd (omega only (levelled.0, zero'))) (λ two. omega only (levelled.0, two)) (total _ _ (limit-pos _ limJ)) rate-in))
+          ((subst (Accelerates (Shared m)) (a-even i even) pulled, (λ at. absurd (false≢true (sym moving ∙ placed-by i.control at))), (λ uneven. absurd (false≢true (sym even ∙ uneven))),
+           (λ _. jerk-kept i m formed levelled.5 (λ zero'. absurd (omega only (levelled.0, zero'))) (λ two. omega only (levelled.0, two)) (total _ _ (limit-pos _ limJ)) rate-in)), (capped, λ at. absurd (velocity-not i.control is at)))
       ]
       where
         up : Higher x.limits y.limits

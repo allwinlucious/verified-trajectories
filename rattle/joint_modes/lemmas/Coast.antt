@@ -11,6 +11,7 @@ from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.group_motion.specs use Arrives, bare, Coasted, Coasts, F, full, In-step, is-placed, last, placed, Ranged, start
 from Rattle.joint_modes.specs use Accelerates, Speeds
 from Rattle.joint_modes.specs.Lemmas.Slower use one
+from Rattle.joint_modes.specs.Lemmas.Capped use end-of-range
 from Rattle.joint_modes.specs.Lemmas.Throughout use rates-throughout, speeds-throughout
 from Rattle.joint_modes.types use Shared
 from Rattle.motion.specs use extended-at, infinity, Near, over, served, special, usual, Within, zero?
@@ -282,28 +283,30 @@ coasting i t m σ (_, _, t-is, (itself, _), _, const, form, _) σ0 σ1 =
     no-one : 1 // 1 ≼ Q0 → ⊥
     no-one h = lin h (reify atom) unfold follows in tt
 
-pub coasted-rates : (i : input-Input) (t : ℕ) (m : sample-Shared) → Coasted i t m → Accelerates (Shared m) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))
+coasted-within : (i : input-Input) (t : ℕ) (m : sample-Shared) (A : ℚ) → value (to_bits (full i.limits.a_max)) ≼ A → Q0 ≼ A → Coasted i t m → Accelerates (Shared m) (over 2 (10 ^ 12) A)
+coasted-within i t m A up A0 h =
+    let r = h.0.0 in
+    let near = wide _ _ (over 2 (10 ^ 12) A) (near-size (start i) (to_bits (full i.limits.a_max)) r.9) (lin (A0 & up) (reify atom) unfold follows in tt) in
+    let end = subst (λ x. Size x (over 2 (10 ^ 12) A)) (r.8 ∙ sym (ap value h.1.5)) near in
+    rates-throughout m _ h.6 h.3.0 end (λ σ s0 s1. let c = coasting i t m σ h s0 s1 in subst (λ x. Size x (over 2 (10 ^ 12) A)) (sym c.3) near)
+
+-- Within its limit, and without one below the end of the range.
+pub coasted-rates : (i : input-Input) (t : ℕ) (m : sample-Shared) → Coasted i t m
+    → Accelerates (Shared m) (over 2 (10 ^ 12) (value (to_bits i.limits.a_max))) × Accelerates (Shared m) (over 2 (10 ^ 12) end-of-range)
 coasted-rates i t m h =
     let r = h.0.0 in
-    let up = full-low i.limits.a_max in
-    let A0 = served-low _ r.0.2 (serves-pull i r) in
-    let near = wide _ _ (over 2 (10 ^ 12) (value (to_bits i.limits.a_max))) (near-size (start i) (to_bits (full i.limits.a_max)) r.9)
-          (lin (A0 & up) (reify atom) unfold follows in tt) in
-    let end = subst (λ x. Size x (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) (r.8 ∙ sym (ap value h.1.5)) near in
-    rates-throughout m _ h.6 h.3.0 end (λ σ s0 s1. let c = coasting i t m σ h s0 s1 in subst (λ x. Size x (over 2 (10 ^ 12) (value (to_bits i.limits.a_max)))) (sym c.3) near)
+    let bar = served-bar i.limits.a_max r.0.2 (serves-pull i r) in
+    (coasted-within i t m _ (full-low i.limits.a_max) (lin (bar.0 & full-low i.limits.a_max) (reify atom) unfold follows in tt) h, coasted-within i t m _ bar.1 (lin tt (reify atom) unfold follows in tt) h)
 
-pub coasted-speeds : (i : input-Input) (d t : ℕ) (m : sample-Shared) → t ≤ₙ last → value d ≼ value t → placed i ≡ true → Arrives t i → Coasted i d m
-    → Speeds (Shared m) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))
-      × (Q0 ≼ value (to_bits i.limits.v_max)) × Size (value (to_bits i.target.v)) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))
-coasted-speeds i d t m small early at (T, meets, step) h =
+paced-within : (i : input-Input) (d t : ℕ) (m : sample-Shared) (V : ℚ) → value (to_bits (full i.limits.v_max)) ≼ V → Q0 ≼ V → t ≤ₙ last → value d ≼ value t → placed i ≡ true → Arrives t i → Coasted i d m
+    → Speeds (Shared m) (over 2 (10 ^ 12) V) × Size (value (to_bits i.target.v)) (over 2 (10 ^ 12) V)
+paced-within i d t m V up V0 small early at (T, meets, step) h =
     let r = h.0.0 in
     let v = value (to_bits i.current.v) in
     let w = value (to_bits i.target.v) in
     let a = value (start i) in
-    let room = over 2 (10 ^ 12) (value (to_bits i.limits.v_max)) in
+    let room = over 2 (10 ^ 12) V in
     let bar = served-bar i.limits.v_max r.0.1 (serves-speed i at r) in
-    let V0 = bar.0 in
-    let up = full-low i.limits.v_max in
     let n = r.10 at in
     let vs = near-size _ _ n.0 in
     let ws = near-size _ _ n.1 in
@@ -317,7 +320,18 @@ coasted-speeds i d t m small early at (T, meets, step) h =
          let s' : Size (v ⊞ a ⊠ τ) room = wide _ _ _ s (lin (V0 & up) (reify atom) unfold follows in tt) in
          subst (λ x. Size x (value m.j ⊠ room)) (sym is)
            (lin (j0 ✕ gap s'.0) (reify atom) unfold follows in tt, lin (j0 ✕ gap s'.1) (reify atom) unfold follows in tt)),
-     lin (V0 & up) (reify atom) unfold follows in tt, ws')
+     ws')
   where
     gap : {x y : ℚ} → x ≼ y → Q0 ≼ y ⊟ x
     gap h = lin h (reify atom) unfold follows in tt
+
+pub coasted-speeds : (i : input-Input) (d t : ℕ) (m : sample-Shared) → t ≤ₙ last → value d ≼ value t → placed i ≡ true → Arrives t i → Coasted i d m
+    → (Speeds (Shared m) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))
+       × (Q0 ≼ value (to_bits i.limits.v_max)) × Size (value (to_bits i.target.v)) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max))))
+      × Speeds (Shared m) (over 2 (10 ^ 12) end-of-range)
+coasted-speeds i d t m small early at arrives h =
+    let r = h.0.0 in
+    let bar = served-bar i.limits.v_max r.0.1 (serves-speed i at r) in
+    let V0 : Q0 ≼ value (to_bits i.limits.v_max) = lin (bar.0 & full-low i.limits.v_max) (reify atom) unfold follows in tt in
+    let (speeds, goal) = paced-within i d t m _ (full-low i.limits.v_max) V0 small early at arrives h in
+    ((speeds, V0, goal), (paced-within i d t m _ bar.1 (lin tt (reify atom) unfold follows in tt) small early at arrives h).0)
