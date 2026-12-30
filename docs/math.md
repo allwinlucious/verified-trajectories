@@ -948,7 +948,7 @@ close to 0 that its last digit is finer than the bound.
 before the walk, and a sample from its end on or at its start looks at them too. Under position control without a jerk limit
 the first phase may last longer than the motion. Then the joint has one acceleration, and no other length is looked at. Every
 word is read, also those that the kind of the motion does not use: a motion that is not well formed has no answer here, and
-is refused as before. The walk is the one above, over one level, or over two rows with up to nine phases whose results are mixed by the
+is refused as before. The walk is the one above, over one level, or over two rows with up to seven phases whose results are mixed by the
 weight. Position control without a jerk limit walks with the speed in the place of the acceleration. A joint without
 a jerk limit under velocity control, and one whose speed jumps, have one phase. What the walk adds is multiplied by the joint's
 scale `num/den`, and its start is added last. Next to a switch, within the error of the lengths, there is no answer. The

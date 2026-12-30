@@ -282,11 +282,11 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | joint_loop | `src/several.rt` | `set_cycle` | loop | 1 | `size - i` | `n`, or up to the first joint whose time does not fit | the exact time on one motion, in two words, one copy of a joint and its motion |
 | recovery | `src/solve.rt` | `search` | recursion | 1 | `hi - lo`: `4.8·10^18`; **93 probes, in the contract** | 85 probes | `decode`, `times`, `plus`, one or two `at_most`, with `root` a square: exact numbers of sizes up to 20000 |
 | outside | `src/back.rt` | `root` | recursion | 1 | `hi - lo`: at most `2.3·10^17`, the words from 1e-6 to the acceleration limit | at most 58 probes, not in the contract | `decode`, one square, one `at_most` on exact numbers. Only from a start outside, in a narrow speed range |
-| shared_motion | `src/quick.rt` | `walk` | loop | 1 | the phases left | 9 | one phase on pairs of floats: constant work, no allocation; run at most four times in a call, for two rows and two passes |
+| shared_motion | `src/quick.rt` | `walk` | loop | 1 | the phases left | 7 | one phase on pairs of floats: constant work, no allocation; run at most four times in a call, for two rows and two passes |
 | shared_motion | `src/quick.rt` | `through` | loop | 1 | the phases left | 3 | the same over a whole level; run at most twice in a call |
-| shared_motion | `src/sample.rt` | `fills` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one compare and one difference on exact numbers, in buffers that it is lent |
-| shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 9, by the contract** | 9 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
-| shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 9, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
+| shared_motion | `src/sample.rt` | `fills` | recursion | 1 | `length ps - i`; **at most 7, by the contract** | 7 | one compare and one difference on exact numbers, in buffers that it is lent |
+| shared_motion | `src/sample.rt` | `walk` | recursion | 1 | `length ps - i`; **at most 7, by the contract** | 7 | one phase on exact numbers of at most 262 limbs, in buffers that it is lent |
+| shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 7, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
 | group_motion | `src/group.rt` | `refused` | loop | 1 | the joints left | `n`, or up to the first joint that the group cannot have | exact comparisons |
 | group_motion | `src/group.rt` | `floor` | loop | 1 | the joints left | `n` | for a joint at one rate, one exact quotient rounded up, a search of 88 probes |
 | group_motion | `src/group.rt` | `together` | loop | 2 | the joints left | `n` each | one copy; one motion written |
@@ -354,7 +354,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | queries | `src/leg.rt` | `speeds` | loop | 1 | the legs left | 7 for one joint, 18 for a joint of a group | three products, one `push` |
 | queries | `src/phases.rt` | `listed` | loop | 1 | the legs left | 7 (18 for a joint of a group) | six roundings, one `push` |
 | queries | `src/shared.rt` | `gathered` | loop | 1 | the phases left | 9: a row has at most 9 phases | one copy of a number to the heap, one `push` |
-| queries | `src/shared.rt` | `weave` | recursion | 1 | `count` | 18: two rows of at most 9 phases, and each pass ends one | one compare, one `sub`, one `mix`, one `push` |
+| queries | `src/shared.rt` | `weave` | recursion | 1 | `count` | at most 14 passes of 18: two rows of at most 7 phases, and each pass ends one | one compare, one `sub`, one `mix`, one `push` |
 | queries | `src/shared.rt` | `ruled` | loop | 1 | the phases left | 3 | one product, one `push` |
 | queries | `src/shared.rt` | `pushed` | loop | 1 | the phases left | 3 | two products, one `push` |
 | queries | `src/shared.rt` | `staged` | loop | 1 | the stages left | 18 | one `enter`: the state after a phase, one `push` |
@@ -536,7 +536,7 @@ enclosure of the exact product, the seven phases, three searches, which all run)
 comparison cannot tell does it compute on exact numbers: the walk through the phases and three more searches. Six
 searches of at most 100 words. `ended` runs no search on either path, but for the end of a motion with a way back in whole cycles, nor does the jerk of a motion planned without a timing.
 
-**A motion planned with a timing is a shared one**, as in a group (`shared_motion`). It has enclosures too (`near::state`, `near::jerk`), also after a way back: a cycle walks the at most nine phases
+**A motion planned with a timing is a shared one**, as in a group (`shared_motion`). It has enclosures too (`near::state`, `near::jerk`), also after a way back: a cycle walks the at most seven phases
 of one or two rows on them and runs three searches for the state and one for the jerk, whose words `follow_counted` does not count. Where they cannot tell, it does the same on exact numbers.
 
 **Every exact number of the cycle is in a buffer of 340 limbs** (`ramps::buffer`, `ramps::fixed`), and an operation writes its result into a number that the caller lends, because
