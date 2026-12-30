@@ -354,10 +354,34 @@ pub extern "C" fn motion_plan_joints<level l>(
     status
 }
 
-// The state on a motion without a way back, asked before the motion is copied out of the caller's words. A motion that has a state is a good one.
+// The state on a motion without a way back by the walk over its phases, from the caller's words. A motion that has a state is a good one.
 #[inline(always)]
 #[total]
-fn soon(one: &Move, t: f64) -> Option<State>
+pub(crate) fn walked(one: &Move, t: f64) -> Option<State>
+    ensures { elim result [ Some state ↦ Soon (unpack one.now) t state | None ↦ Unfound (unpack one.now) t ] }
+{
+    if one.lead.kind != 0 || !tidy(&one.lead) {
+        return None;
+    }
+    if one.shared == 0 {
+        return match alone::sample(&one.own, t) {
+            Ok(state) => Some(state),
+            Err(_) => None,
+        };
+    }
+    if one.shared != 1 {
+        return None;
+    }
+    match shared::sample(&one.group, t) {
+        Ok(state) => Some(state),
+        Err(_) => None,
+    }
+}
+
+// The same, but the switches are asked before the walk.
+#[inline(always)]
+#[total]
+pub(crate) fn soon(one: &Move, t: f64) -> Option<State>
     ensures { elim result [ Some state ↦ Soon (unpack one.now) t state | None ↦ Unfound (unpack one.now) t ] }
 {
     if one.lead.kind != 0 || !tidy(&one.lead) {
@@ -367,20 +391,35 @@ fn soon(one: &Move, t: f64) -> Option<State>
         if let Some(state) = own::quick(&one.own, t) {
             return Some(state);
         }
-        return match alone::sample(&one.own, t) {
-            Ok(state) => Some(state),
-            Err(_) => None,
-        };
+    } else if one.shared == 1 {
+        if let Some((state, _)) = moment::quick(&one.group, t) {
+            return Some(state);
+        }
     }
-    if one.shared != 1 {
-        return None;
+    walked(one, t)
+}
+
+// The same after `walked` has found nothing, written to `out`, or the number of the error.
+#[total]
+pub(crate) fn read_into(one: &Move, t: f64, out: &mut MaybeUninit<State>) -> u32
+    requires { Unfound (unpack one.now) t }
+    ensures { Samples (unpack one.now) t out.old out.new result }
+{
+    let Some(motion) = unpacked(one) else {
+        return INVALID_INPUT;
+    };
+    if !good_main(&motion.main) {
+        return INVALID_INPUT;
     }
-    if let Some((state, _)) = moment::quick(&one.group, t) {
-        return Some(state);
+    if motion.lead.kind == 0 {
+        return INVALID_INPUT; // The walk has refused the time.
     }
-    match shared::sample(&one.group, t) {
-        Ok(state) => Some(state),
-        Err(_) => None,
+    match sample(&motion, t) {
+        Ok(state) => {
+            *out = MaybeUninit::new(state);
+            OK
+        }
+        Err(error) => code_of(error),
     }
 }
 
@@ -407,22 +446,7 @@ pub extern "C" fn motion_move_sample(one: Option<&Move>, t: f64, out: Option<&mu
         *out = MaybeUninit::new(state);
         return OK;
     }
-    let Some(motion) = unpacked(one) else {
-        return INVALID_INPUT;
-    };
-    if !good_main(&motion.main) {
-        return INVALID_INPUT;
-    }
-    if motion.lead.kind == 0 {
-        return INVALID_INPUT; // The walk above has refused the time.
-    }
-    match sample(&motion, t) {
-        Ok(state) => {
-            *out = MaybeUninit::new(state);
-            OK
-        }
-        Err(error) => code_of(error),
-    }
+    read_into(one, t, out)
 }
 
 #[total]

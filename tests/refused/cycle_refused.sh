@@ -1,8 +1,8 @@
 #!/bin/bash
 # The contracts of a following cycle in rattle/motion against wrong programs: tests/refused/cycle_refused.sh
-# At the end, the same for the searches and the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
-# of rattle/shared_motion, the start of the main part in rattle/outside, the first ramp in rattle/switches, and a place without a motion in
-# rattle/joint_loop.
+# At the end, the same for the search of rattle/recovery, the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
+# of rattle/shared_motion, the start of the main part in rattle/outside, the first ramp in rattle/switches, a place without a motion in
+# rattle/joint_loop, and the states of all joints in rattle/ffi.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -18,7 +18,7 @@ work_on_a_copy cycle motion
 failures=0 trials=0
 
 trial_run() {
-  $bazel run ${OPTIONS:-} ${BUILD_OPTIONS:-} "//$package:$package.dev" > "$keep/log" 2>&1 9>&-
+  $bazel run ${OPTIONS:-} ${BUILD_OPTIONS:-} "//$package:${package/#ffi/motion_ffi}.dev" > "$keep/log" 2>&1 9>&-
 }
 
 # change FILE OLD NEW: replaces OLD, which must occur exactly once.
@@ -154,38 +154,25 @@ refused "a bound of 87 words for every bracket" "sample-search-returns-clause-mo
 refused "a step that grows fourfold" "sample-probe-returns" src/sample.rt \
   "{ step * 8 } else { step }" "{ step * 4 } else { step }"
 
-# ---- The answers of a cycle on enclosures. No clause has an allowance: the time is the exact product.
-# The rounded product is another time than count · cycle for most counts.
-refused "a cycle at the rounded time" "near-state_at-returns" src/near.rt \
-  "    given(tr, &moment(count, bits))" \
-  "    given(tr, &decode(((count as f64) * cycle).to_bits()))"
-# At count 0 the time is 0 whatever the sign of the cycle time, and SampledCycle allows no state for a
-# negative one.
-refused "a cycle that takes a negative cycle time" "near-state_at-returns" src/near.rt \
-  "    match at_most(&zero(), &decode(bits)) {
-        Some(true) => {}
-        _ => return (None, 0),
+# ---- The answers at an exact time, on enclosures and on exact numbers. No clause has an allowance.
+refused "a state on enclosures of words with a phase of negative length" "near-state_at-returns" src/near.rt \
+  "    if !wellformed(tr) {
+        return (None, 0);
     }
-    given(tr, &moment(count, bits))" "    given(tr, &moment(count, bits))"
-# A motion whose last phase is not empty has not ended when the first six are over.
-refused "an end that leaves out the last phase" "near-ended-returns" src/near.rt \
-  "    at_most(&t6, &left)
-}" "    at_most(&t5, &left)
-}"
-# Where the enclosures do not tell, the motion may still be underway.
-refused "an end that says yes where the enclosures do not tell" "cycles-ended_counted-returns" src/cycles.rt \
+    given(tr, t)" "    given(tr, t)"
+# The sum of the phase lengths is the duration times the jerk.
+refused "an end at that sum taken for a time" "near-ended-returns" src/near.rt \
+  "    at_most(&sum, &times(&j, t))" "    at_most(&sum, t)"
+refused "an end that says yes at any time" "sample-ended-returns" src/sample.rt \
   "    at_most(&total, &left, work)
 }" "    let _ = at_most(&total, &left, work);
     true
 }"
-# The state at the start is not the state at count · cycle: a cycle that stands still.
-refused "an exact cycle that stands still at the start" "cycles-read" src/cycles.rt \
-  "    moment(&mut time, count, bits, &mut s1, &mut s2, work);" "    moment(&mut time, 0, bits, &mut s1, &mut s2, work);"
 # The exact numbers are written into numbers that the caller lends. The scale of the position, 6 j², written
 # into the number that the search then takes as its scratch space, leaves the scale of the acceleration, 1,
 # where the search reads it.
-refused "an exact cycle that writes the scale of the position into the wrong number" "cycles-" src/cycles.rt \
-  "    set_times(&mut y, s2, s1, work);" "    set_times(&mut m, s2, s1, work);"
+refused "an exact cycle that writes the scale of the position into the wrong number" "sample-read" src/sample.rt \
+  "    set_times(&mut y, &s2, &s1, work);" "    set_times(&mut m, &s2, &s1, work);"
 
 # ---- The duration, on enclosures first. Its published clause `exact` (specs.Lasts) has no allowance either.
 # A motion whose last phase is not empty lasts longer than its first six phases.
@@ -213,10 +200,6 @@ refused "an exact sum of phase lengths that takes the sixth phase twice and leav
   "    phase(&mut len, &mut acc, tr, 6, &mut s0, &mut s1, &mut s2, &mut s3, work);" \
   "    phase(&mut len, &mut acc, tr, 5, &mut s0, &mut s1, &mut s2, &mut s3, work);"
 
-# ---- The counts of a cycle from below. `passes` asks for a step for each word reported and for each of the seven phases.
-refused "a counted cycle that reports 0 for everything" "cycles-sample_cycle_counted-returns-clause-passes" src/cycles.rt \
-  "    (state, tried, longest, work)" "    (state, 0, 0, 0)"
-
 # ---- What is no trajectory. `sample` refuses words with a phase of negative length (specs.Proper).
 refused "a sample that takes words with a phase of negative length" "sample-wellformed-returns" src/sample.rt \
   "    tr.j == 0 || tr.j >= SIGN || forward(tr)" "    let _ = forward(tr);
@@ -225,10 +208,7 @@ refused "a sample that takes words with a phase of negative length" "sample-well
 # ---- What the bounds of the counted cycle do not say. `most` and `limbs` say "at most": they bind the numbers
 # from above only, and `passes` binds the steps from below only as far as the words reported. That the numbers are the work is
 # read from the bodies (docs/determinism-and-running-time.md).
-change src/cycles.rt "    (state, tried, longest, work)" "    (state, 0, 0, 7)" || failures=$((failures + 1))
-accepted "a counted cycle that reports 0 words, a length of 0 and 7 steps"
-change src/cycles.rt "    let tried = before + got_a.1 + got_v.1 + got_p.1;" \
-  "    let tried = before + got_v.1 + got_p.1;" || failures=$((failures + 1))
+change src/sample.rt "    let tried = got_a.1 + got_v.1 + got_p.1;" "    let tried = got_v.1 + got_p.1;" || failures=$((failures + 1))
 accepted "an exact cycle that leaves out the words of one search"
 
 # `stopped` names no word: the comparison claims nothing where it does not tell. A search that gave up after 20 words
@@ -282,31 +262,25 @@ refused "a jerk on enclosures after the end" "near-jolted-returns" src/near.rt \
 refused "a motion on enclosures whose rows are not looked at" "near-formed-returns" src/near.rt \
   "    if let Some(_) = runs(m, &j) { true } else { false }" "    true"
 
-# ---- The counted search of rattle/ramps: its number is specs.probes of the word returned, and at most 93.
-next_package ramps
+# ---- The counted search of rattle/recovery: its number is specs.probes of the word returned, and at most 93.
+next_package recovery
 
-refused "a search of ramps that does not add one per probe" "motion-search-returns-clause-count" src/motion.rt \
+refused "a search of recovery that does not add one per probe" "solve-search-returns-clause-count" src/solve.rt \
   "    (rest.0, rest.1 + 1)" "    (rest.0, rest.1)"
-refused "a search of ramps that reports 0 probes" "motion-search-returns-clause-count" src/motion.rt \
+refused "a search of recovery that reports 0 probes" "solve-search-returns-clause-count" src/solve.rt \
   "    (rest.0, rest.1 + 1)" "    (rest.0, 0)"
 # A bracket of one word takes no probe.
-refused "a search of ramps that reports a probe where it made none" "motion-search-returns" src/motion.rt \
+refused "a search of recovery that reports a probe where it made none" "solve-search-returns" src/solve.rt \
   "if hi == lo + 1 { return (lo, 0); }" "if hi == lo + 1 { return (lo, 1); }"
 # 85 probes occur (tests/checks/search_probes.py), so 84 is false.
-refused "a bound of 84 probes for every bracket" "motion-search-returns-clause-most" src/motion.rt \
+refused "a bound of 84 probes for every bracket" "solve-search-returns-clause-most" src/solve.rt \
   "    ensures most { result.1 ≤ 93 }" "    ensures most { result.1 ≤ 84 }"
-refused "a step of ramps that grows fourfold" "motion-pick-returns" src/motion.rt \
+refused "a step of recovery that grows fourfold" "solve-pick-returns" src/solve.rt \
   "{ step * 8 } else { step }" "{ step * 4 } else { step }"
-refused "a probe next to the lower end in place of the midpoint" "motion-pick-returns" src/motion.rt \
+refused "a probe next to the lower end in place of the midpoint" "solve-pick-returns" src/solve.rt \
   "if step < hi - lo { (lo + step, wider) } else { ((lo + hi) / 2, step) }" \
   "if step < hi - lo { (lo + step, wider) } else { (lo + 1, step) }"
-# Where a comparison of enclosures does not tell, the word can be too low as well as too high.
-refused "a search on enclosures that takes a word that they cannot tell for too high" "near_motion-search-returns" src/near_motion.rt \
-  "        None => (None, 0),
-    };
-    (rest.0, rest.1 + 1)" "        None => search(x, y, q, root, lo, mid, guess, next.1),
-    };
-    (rest.0, rest.1 + 1)"
+next_package ramps
 # The first constant is the least word of a limit. The word below it is none.
 refused "a limit just below 1e-6" "input-limit_counted-returns" src/input.rt \
   "4517329193108106637 <= x" "4517329193108106636 <= x"
@@ -314,12 +288,24 @@ refused "a limit just below 1e-6" "input-limit_counted-returns" src/input.rt \
 # ---- The clock of rattle/joint_modes. The last of a whole number of cycles is at the end of a motion, whose duration is rounded up.
 next_package joint_modes
 
-refused "a last cycle on enclosures at its own time" "clock-near_place-returns" src/clock.rt \
+refused "a last cycle on enclosures at its own time" "clock-near_snap-returns" src/clock.rt \
   "    if near::at_most(&at, &end)? { Some(end) } else { Some(at) }" "    Some(at)"
 
+# The rounded product is another time than count · cycle for most counts.
+refused "a cycle at the rounded time" "clock-near_time-returns" src/clock.rt \
+  "near::times(&near::constant(clock.count, 0), &near::decode(cycle.to_bits()))" "near::decode(((clock.count as f64) * cycle).to_bits())"
+# The state at the start is not the state at count · cycle: a cycle that stands still.
+refused "an exact cycle that stands still at the start" "clock-time-returns" src/clock.rt \
+  "        set_constant(s0, clock.count, 0, work);" "        set_constant(s0, 0, 0, work);"
+# `passes` asks for a step for each word reported and for six more.
+refused "a counted cycle that reports 0 for everything" "clock-sample-returns-clause-passes" src/clock.rt \
+  "    (got.0, tried + got.1, got.2, work)" "    (got.0, 0, 0, 0)"
+change src/clock.rt "    (got.0, tried + got.1, got.2, work)" "    (got.0, 0, 0, 6)" || failures=$((failures + 1))
+sed -i 's/(sym w.got-field-0-is)/(sym (ap (λ p. p.0) w.got-is))/' "$package/proofs/Clock.antt"
+accepted "a counted cycle that reports 0 words, a length of 0 and 6 steps"
 # Three cycles are not two.
-refused "a sample one cycle early" "clock-cycled-returns" src/clock.rt \
-  "paired(&Clock { count, passed: 0 }, cycle)?" "paired(&Clock { count: if count == 3 { 2 } else { count }, passed: 0 }, cycle)?"
+refused "a sample one cycle early" "clock-reading-returns" src/clock.rt \
+  "reading_at(m, paired(clock, cycle)?, whole)" "reading_at(m, paired(&Clock { count: if clock.count == 3 { 2 } else { clock.count }, passed: clock.passed }, cycle)?, whole)"
 
 # ---- The mix of two rows by the weight, where it needs no rounding.
 next_package shared_motion
@@ -359,7 +345,9 @@ next_package switches
 refused "the place of the first ramp after that ramp" "speed-pace-returns" src/speed.rt \
   "fresh: unless(either(front.gone, end.gone))" "fresh: unless(end.gone)"
 refused "the second ramp of a row from its start" "shared-states-returns" src/shared.rt \
-  "either(unless(low.far), equal(b, zero))" "either(unless(low.far), low.far)"
+  "either(unless(far), equal(b, zero))" "either(unless(far), far)"
+refused "the sort of the row that does not count" "shared-states-returns" src/shared.rt \
+  "either(both(one, high.far), both(unless(one), low.far))" "low.far"
 
 # ---- rattle/joint_loop. The comparison of the requests does not see that a place keeps no motion, and `Refused` names no joint for one.
 next_package joint_loop
@@ -369,5 +357,18 @@ refused "a place without a motion that names a joint" "several-serve-returns-the
                 return Err(UNNAMED);" "            if !legible(places, n) {
                 return Err(Fault { error: Error::InvalidInput, joint: Some(0) });"
 
+# ---- The states of all joints of a plan in rattle/ffi: each place has the state of its own joint, a joint with an error ends the call, and an output
+# of another length is refused.
+next_package ffi
+
+refused "the states of two joints exchanged" "samples-four-returns" src/samples.rt \
+  "moment::quicks(&m1.group, &m2.group," "moment::quicks(&m2.group, &m1.group,"
+refused "a joint with an error passed over" "samples-motion_moves_sample-loop-i-preserved" src/samples.rt \
+  "                if status != OK {" "                if status != OK && i == n {"
+refused "an output of another length that is no error" "samples-motion_moves_sample-returns" src/samples.rt \
+  "    if n == 0 || out.len() != n {
+        return INVALID_INPUT;" "    if n == 0 || out.len() != n {
+        return OK;"
+
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 60 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 65 ]

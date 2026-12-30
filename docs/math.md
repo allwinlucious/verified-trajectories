@@ -985,7 +985,7 @@ parts `2⁻ⁿ` of a second, as in a cycle of `2⁻¹⁵ s`: without a jerk limi
 After a way back the time counts from the start of the main part, for a sample and for a cycle.
 The walk needs fewer steps for one joint than the sum does. So a joint's own motion takes the walk alone in the `sample` of one joint, in the cycles
 of its controller, and in a cycle for several joints where the four lanes did not tell. A joint that was planned with a least duration or for whole cycles follows a
-motion of a group, also alone, and its controller asks the switches first. So does `sample_cycle` of `joint_modes`, for both kinds. For a motion of a group without a way back the C function
+motion of a group, also alone, and its controller asks the switches first. For a motion of a group without a way back the C function
 `motion_move_sample` asks them and then walks by itself, and `sample` of `outside_joints`, which it calls only on a motion with a way back, walks without asking them. Four joints are read
 side by side only if their motions began in the same cycle, are of one kind and have no way back, and the settings of the loop ask for no whole cycles. Else a
 cycle asks for each joint of a group by itself.

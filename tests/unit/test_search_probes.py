@@ -1,4 +1,4 @@
-"""The probe counts of the search rule, by a model, and the model against the counted search of rattle/ramps."""
+"""The probe counts of the search rule, by a model, and the model against the counted search of rattle/recovery."""
 import re
 import sys
 import unittest
@@ -7,13 +7,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import search_probes
 
-SHIPPED = Path(__file__).resolve().parents[2] / "rattle" / "ramps" / "src" / "motion.rt"
+SHIPPED = Path(__file__).resolve().parents[2] / "rattle" / "recovery" / "src" / "solve.rt"
 
 
 class Model(unittest.TestCase):
     def test_the_worst_cases_of_the_table(self):
         found = [search_probes.worst(width, rule)[0] for _, width, rule in search_probes.RANGES]
-        self.assertEqual(found, [85, 88, 84, 84, 78])
+        self.assertEqual(found, [85, 88])
 
     def test_the_model_agrees_with_every_answer_and_guess_on_small_brackets(self):
         for rule in ((8, 64), (2, 32), (8, 8)):
@@ -35,7 +35,7 @@ class Model(unittest.TestCase):
 
 
 class Shipped(unittest.TestCase):
-    """The model against the search of rattle/ramps, which is proved."""
+    """The model against the search of rattle/recovery, which is proved."""
 
     def test_the_proved_bound_is_above_the_worst_case_and_close(self):
         worst = search_probes.worst(search_probes.word(2.0 ** 44), search_probes.EIGHTFOLD)[0]
@@ -49,7 +49,7 @@ class Shipped(unittest.TestCase):
         self.assertIn("if step < 576460752303423488 { step * 8 } else { step }", text)
         self.assertEqual(search_probes.EIGHTFOLD, (8, 576460752303423488))
         self.assertIn("let top = 4805340802404319232;", text)
-        self.assertIn("search(b, j, m, false, 0, top, guess.0, 1, work)", text)
+        self.assertIn("search(n, j, a, false, 0, top, guess.0, 1)", text)
         self.assertEqual(search_probes.word(2.0 ** 44), 4805340802404319232)
 
 

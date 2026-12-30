@@ -1,16 +1,21 @@
 -- What the contract of the C calls in include/motion_joints_controller.h refuses, for every program, every memory and every request.
 from RattleFloats.Ieee use Float
-from RattleGenerated.Prelude use Err, List, Ok, Option, Result, Some, length, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, length, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.controller.types use control-Mode, Idle, Following, Stopping, Released
 from Rattle.joint_loop.specs use Output
 from Rattle.joint_loop.specs.Places use Left, nows
 from Rattle.joint_loop.types use several-Head
 from Rattle.joint_modes.types use joints-Fault
 from Rattle.motion.types use input-Limits
-from Rattle.motion_ffi.specs.JointsOnline use CycleCall, Goes-well, Halted, Put, Refuses, Serves, Spot, Unserved, UpdateCall, decoded, standing, stored
+from Rattle.motion_ffi.specs.JointsOnline use CycleCall, Goes-well, Halted, InitCall, Put, Refuses, Serves, Spot, Unserved, UpdateCall, decoded, fresh-place, standing, stored
 from Rattle.motion_ffi.specs.Online use mode-code
 from Rattle.motion_ffi.types use joints-Entry, joints-Settings, joints_online-Cell, joints_online-Flags, joints_online-Head, online-Cycle
+from Prim.Native.Nat use suc, zero
+from Rattle.joint_modes.types use joints-Error, InvalidInput, Line as NoLine, LimitRange, NoMotion, SpeedLimit, TrajectoryDuration, Unbounded
+from Rattle.motion_ffi.specs.Joints use joint-code
+from native.List use get_elem?, replicate
 from std.Logic use inl, inr
+from std.Option use some-injective
 from std.Path use ap, refl, sym, ◌∙◌
 
 -- ---- An error changes nothing.
@@ -84,3 +89,28 @@ pub cycle-call-keeps : (old after : joints_online-Head) (xs ys : List joints_onl
 cycle-call-keeps old after xs ys δ status (inl h) bad = (h.2, h.3)
 cycle-call-keeps old after xs ys δ status (inr (c, c', Ok x, _, _, _, _, _, s)) bad = absurd (bad s)
 cycle-call-keeps old after xs ys δ status (inr (c, c', Err f, is, is', left, _, _, _)) bad = (is' ∙ ap stored left.0 ∙ sym is, left.1)
+
+-- ---- A new controller.
+
+no-code : (e : joints-Error) → ¬ (0 ≡ joint-code e)
+no-code InvalidInput = omega
+no-code TrajectoryDuration = omega
+no-code NoLine = omega
+no-code SpeedLimit = omega
+no-code NoMotion = omega
+no-code Unbounded = omega
+no-code LimitRange = omega
+
+one-fresh : (k n : ℕ) (x : Option Spot) → get_elem? (replicate k (Some fresh-place)) n ≡ Some x → x ≡ Some fresh-place
+unfolding replicate
+one-fresh zero n x at = absurd (grind (at))
+one-fresh (suc k) zero x at = sym (some-injective _ _ at)
+one-fresh (suc k) (suc n) x at = one-fresh k n x at
+
+-- After status 0 a new controller has the same bits in every place, also in one that no joint uses yet.
+pub new-place-fresh : (old new : Option joints_online-Head) (ps ps' : List (Option Spot)) (δ : Float) (n : ℕ) (x : Option Spot)
+    → InitCall (Some (old, new)) ps ps' δ 0 → get_elem? ps' n ≡ Some x → x ≡ Some fresh-place
+new-place-fresh old new ps ps' δ n x (inl (_, bad, _, _)) at = absurd omega
+new-place-fresh old new ps ps' δ n x (inr (_, (Err f, _, (bad, _, _)))) at = absurd (no-code f.error bad)
+new-place-fresh old new ps ps' δ n x (inr (_, (Ok c, _, (_, _, made)))) at =
+    one-fresh (length ps) n x (sym (ap (λ y. get_elem? y n) made) ∙ at)
