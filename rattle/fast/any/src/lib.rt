@@ -7,9 +7,10 @@ pub mod way;
 
 use std::mem::MaybeUninit;
 
-use fast::c::{Motion, Request, ramps, told};
+use fast::c::{Motion, Request, packed, ramps, told};
 use fast::group_all;
 use fast::group_check::Move;
+use fast::level::Row;
 use fast::one::{self, Plan};
 use fast::one_check::{Limits, State};
 use fast::plain::{self, Joint};
@@ -17,7 +18,8 @@ use fast::plain_check::Ramps;
 use fast::plain_group;
 use fast::plain_joint::Turn;
 use fast::raise_all::widen;
-use fast::search::SOON;
+use fast::pace::SOON;
+use fast::sided;
 use fast::waiting::NONE;
 use fast::why;
 use pairs::exact::Pair;
@@ -176,6 +178,31 @@ pub extern "C" fn fast_any_plain_group(joints: &[Joint], out: &mut [Ramps], back
         backs[i] = back_of(&ways[i]);
     }
     ramps(&from[..n], &turns, out)
+}
+
+/// One joint with a jerk limit under limits that may differ by direction, from a start within them.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_sided(input: &Request, out: &mut MaybeUninit<Motion>) -> u32 {
+    if input.control != 0 {
+        return why::INPUT;
+    }
+    match sided::plan(&input.current, &input.target, &input.limits) {
+        Ok(q) => {
+            *out = MaybeUninit::new(told(&input.current, &input.target, &q));
+            why::DONE
+        }
+        Err(code) => code,
+    }
+}
+
+/// Which clauses an answer under limits that may differ by direction breaks, as `fast_judge` tells.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_judge_sided(input: &Request, q: &Motion) -> u32 {
+    if !packed(input, q) {
+        return 128;
+    }
+    let w = q.words;
+    sided::judge(&input.current, &input.target, &input.limits, q.flip != 0, &Row { p: w[8], z: w[9], h: w[10], k: w[11], c: w[12] })
 }
 
 #[global_allocator]

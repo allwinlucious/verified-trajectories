@@ -1,0 +1,77 @@
+-- A request with limits of its own for each direction, seen from the other one.
+mod SidedTurned where
+
+from Rattle.fast.crate.proofs.PlainSides use mirrored
+from Rattle.fast.specs.PlainClause use larger
+from Rattle.fast.specs.PlainSided use fastest, highest, Sided-Ask, Sided-Cleared, Sided-Moves, Sided-turned, Sided-Within, Slack
+from Rattle.pairs.specs use size
+from Rattle.fast.specs.LeastTime.Contract use real
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat-add
+use RattleFloats.Solve.Rat as R
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, to_≡, ◌&◌
+from RattleGenerated.Prelude use Bool, cond, false, true
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, ◌+◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use ℚ, leb, ◌≤◌ as ◌≼◌
+from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
+from Rattle.ramps.specs.Lemmas.Search use leb-of, leb-true
+use reals.Solver.Order as O
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+by_order : (b : Bool) (x y : ℚ) → leb x y ≡ b → (x ≼ cond b y x) × (y ≼ cond b y x)
+by_order true x y is = (leb-of x y is, O.≤_refl ℚ_algebra y)
+by_order false x y is =
+    (O.≤_refl ℚ_algebra x, elim (≤_dec y x) [ inl it ↦ it | inr it ↦ absurd (false≢true (sym is ∙ leb-true x y (R.lin it (reify R.atom) unfold R.follows in tt))) ])
+
+pub above : (x y : ℚ) → (x ≼ larger x y) × (y ≼ larger x y)
+above x y = by_order (leb x y) x y refl
+
+pick : (b : Bool) (x y z : ℚ) → x ≼ z → y ≼ z → cond b y x ≼ z
+pick true x y z one two = two
+pick false x y z one two = one
+
+-- What is no less than two numbers is no less than the larger.
+pub covers : (x y z : ℚ) → x ≼ z → y ≼ z → larger x y ≼ z
+covers x y z one two = pick (leb x y) x y z one two
+
+swapped : (x y : ℚ) → larger y x ≡ larger x y
+swapped x y = ≤_antisymm _ _ (covers y x _ (above x y).1 (above x y).0) (covers x y _ (above y x).1 (above y x).0)
+
+opposite : (x : ℚ) → size (Q.neg x) ≡ size x
+opposite x = O.abs-neg ℚ_algebra x
+
+fastest_is : (q : Sided-Ask) → fastest (Sided-turned true q) ≡ fastest q
+fastest_is q = ap₂ larger (opposite q.u) (opposite q.w)
+
+highest_is : (q : Sided-Ask) → highest (Sided-turned true q) ≡ highest q
+highest_is q = swapped q.up q.down
+
+pub slack_turned : (flip : Bool) (q : Sided-Ask) (speed place : ℚ) → Slack q speed place → Slack (Sided-turned flip q) speed place
+slack_turned false q speed place it = it
+slack_turned true q speed place it = rw (fastest_is q, highest_is q) it
+
+negated : (x : ℚ) → real (Q.neg x) ≡ neg (real x)
+negated x =
+    let zero : Q.◌+◌ x (Q.neg x) ≡ Q.𝟘 = R.ring (reify R.atom) unfold R.alike in tt in
+    to_≡ (lin (of_≡ (sym (rat-add x (Q.neg x)) ∙ ap real zero)) (reify atom) unfold follows in tt)
+
+moves : (q : Sided-Ask) (s x y : ℝ) → Sided-Moves q s x y → Sided-Moves (Sided-turned true q) s (neg x) (neg y)
+moves q s x y path =
+    mirrored _ _ _ _ _ _ _ _ _ _ _
+      (to_≡ (lin (of_≡ (negated q.d)) (reify atom) unfold follows in tt)) (negated q.u) (to_≡ (lin (of_≡ (negated q.w)) (reify atom) unfold follows in tt)) path
+
+flipped : (x v : ℝ) → abs x ≤ v → abs (neg x) ≤ v
+flipped x v it =
+    let (low, high) = of_abs_le x v it in
+    abs_le (neg x) v (lin high (reify atom) unfold follows in tt) (lin low (reify atom) unfold follows in tt)
+
+within : (q : Sided-Ask) (θ : ℚ) (s x y : ℝ) → Sided-Within q θ s x y → Sided-Within (Sided-turned true q) θ s (neg x) (neg y)
+within q θ s x y (speed, own, limit) = rw (fastest_is q, highest_is q) (flipped y _ speed, flipped x _ own, flipped x _ limit)
+
+pub cleared_turned : (flip : Bool) (q : Sided-Ask) (T : ℚ) → Sided-Cleared (Sided-turned flip q) T → Sided-Cleared q T
+cleared_turned false q T it x y s path near = it x y s path near
+cleared_turned true q T it x y s path near = it (neg x) (neg y) s (moves q s x y path) (within q _ s x y near)

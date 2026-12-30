@@ -1,0 +1,102 @@
+-- The request for rest from a state within the limits keeps all rules, so it is refused only if no motion was found.
+from RattleGenerated.Prelude use Bool, Err, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌<◌
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use Limit, Within, Zero, extended, frozen, infinity, served, value, zero?
+from Rattle.motion.specs.Answer use Planned, Planned-even, Searched, Unfound, special, without
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.Kinds use limit-usual, or-true
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Words use zero-of
+from Rattle.motion.specs.Rules use HoldsFor, unlimited
+from Rattle.motion.specs.Sides use Sided, even, sided
+from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
+from Rattle.motion.specs.Stop use Inside, halt, still
+from Rattle.motion.types use
+    input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, Control, Line, Joints,
+    SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration,
+    Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleGenerated.Prelude use Lift, ◌&&◌, ◌||◌, eqb
+from native.Rat use total
+from reals.Rational.Rat use 𝟘
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+some-word : (w : ℕ) → Limit w → zero? w ≡ false
+some-word w h = elim (which (zero? w)) [
+  | inr n ↦ n
+  | inl y ↦ absurd (limit-pos w h (lin (zero-of w (omega (limit-low w h)) (grind_qf only (y))) (reify atom) unfold follows in tt))
+]
+
+finite-word : (w : ℕ) → Limit w → eqb w infinity ≡ false
+finite-word w h = differ w infinity (λ is. absurd (omega only (limit-finite w h, limit-low w h, is)))
+
+pub halt-usual : (s : input-State) (l : input-Limits) → Inside s l → extended (halt s l) ≡ false
+halt-usual s l h =
+    let a = to_bits l.a_max in
+    let j = to_bits l.j_max in
+    (λ n. ((finite-word a h.1.1 n || some-word a h.1.1 n) || some-word j h.1.2 n) && (served a && served j))
+
+or-none : {P : Type 0} (b : Bool) → P → cond b ⊤ P
+or-none true h = tt
+or-none false h = h
+
+pub halt-ruled : (s : input-State) (l : input-Limits) → Inside s l → Keeps-rules (halt s l)
+halt-ruled s l h r = subst (λ e. HoldsFor e (halt s l) r) (sym (halt-usual s l h)) (kept r)
+  where
+    both : (b : Bool) → cond b (Zero (to_bits still.a)) ⊤
+    both true = omega
+    both false = tt
+
+    small : Within (to_bits still.a) (to_bits l.a_max)
+    small =
+        let nil : value (to_bits still.a) ≡ 𝟘 = zero-// (2 ^ 1074) in
+        let a0 = limit-pos _ h.1.1 in
+        (lin (nil & total _ _ a0) (reify atom) unfold follows in tt, lin (nil & total _ _ a0) (reify atom) unfold follows in tt, omega, limit-finite _ h.1.1)
+
+    kept : (r : reason-Rule) → HoldsFor false (halt s l) r
+    kept Control = tt
+    kept Line = tt
+    kept Joints = tt
+    kept SpeedLimit = tt
+    kept AccelerationLimit = or-true _ _ (limit-usual _ h.1.1)
+    kept JerkLimit = or-true _ _ (limit-usual _ h.1.2)
+    kept CurrentPosition = h.0.0
+    kept CurrentVelocity = h.0.1
+    kept CurrentAcceleration = or-none (unlimited (halt s l)) h.0.2
+    kept TargetPosition = tt
+    kept TargetVelocity = omega
+    kept TargetAcceleration = omega
+    kept Distance = tt
+    kept TargetNotHeld = both (unlimited (halt s l))
+    kept TargetPastSpeed = tt
+    kept TargetPastAcceleration = or-none (unlimited (halt s l)) small
+    kept CurrentPastSpeed = tt
+    kept CurrentPastAcceleration = or-none (unlimited (halt s l)) (to_bits l.a_max, inl (h.3, refl), h.1.1, h.3)
+    kept NoStop = tt
+    kept TargetUnreachable = tt
+
+-- With equal limits it goes to the planner, so the error is the one for a motion that was not found.
+pub halt-refused : (s : input-State) (l : input-Limits) (e : input-Error) → even l ≡ true → Inside s l → Planned (halt s l) (Err e) → e ≡ TrajectoryDuration
+halt-refused s l e same h plan =
+    let i = halt s l in
+    let plan = subst (λ b. cond b (Sided i (Err e)) (Planned-even i (Err e))) level plan in
+    let plan = subst (λ b. cond b (Lift (Opened i (Err e))) (cond (without i) (Lift (Ramped i (Err e))) (Searched i (Err e)))) plain plan in
+    named e (subst (λ b. cond b (Lift (Ramped i (Err e))) (Searched i (Err e))) (finite-word _ h.1.2) plan).lower
+  where
+    level : sided (halt s l) ≡ false
+    level = grind_qf only (same)
+
+    plain : special (halt s l) ≡ false
+    plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (halt-usual s l h)
+
+    named : (e : input-Error) → Unfound (halt s l) e → e ≡ TrajectoryDuration
+    named InvalidInput bad = absurd (bad (halt-ruled s l h))
+    named TrajectoryDuration h = refl
+    named LimitRange (_, inl (bad, _)) = absurd (grind_qf only (bad))
+    named LimitRange (_, inr none') = absurd (false≢true (sym (finite-word _ h.1.1) ∙ grind_qf only (none')))
+    named NoMotion h = absurd h
+    named Unbounded h = absurd h
