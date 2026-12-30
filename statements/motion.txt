@@ -16,21 +16,45 @@ deps = [
 
 == rattle/motion/src/axes.rt
 #![dialect(Rust)]
-use pairs::exact::two_sum;
 use ramps::input::finite;
 use ramps::nat::{ at_most, constant, decode, minus, sub, times };
-use crate::checked::{ self, least, most };
+use crate::checked::{ self, least, most, over };
 use crate::input::{ Control, Error, Input, Limits, State };
 use crate::reason::check_axes;
-use crate::sample::Trajectory;
-ghost { from Rattle.motion.specs.Axes use Near, Planned };
+use crate::sample::{ duration, Trajectory };
+ghost { from Rattle.fast.specs use part };
+ghost { use Rattle.fast.specs.Clause as Clause };
+ghost { from Rattle.motion.specs use Size, over as more_than };
+ghost
+  { from Rattle.motion.specs.Axes use All-hold as All_hold, Asked, Fits-in as Fits_in, Keeps, Near, gap as
+  difference, On-line as On_line, Planned, Rows, Safe, Slowest-each as Slowest_each, Slowest-line as
+  Slowest_line, Spelled, Takes, Times-alone as Times_alone }
+  ;
+ghost { from Rattle.motion.types use reason-Rule as Which };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat as whole, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌-◌ as ◌⊟◌ };
 #[derive(Copy, Clone, Drop)] #[repr(C)] pub struct Axis { pub start: f64, pub target: f64, pub limits: Limits,
   }
 #[total] pub fn near(d: u64, start: u64, target: u64) -> bool
   ensures { result ≡ true → Near d start target }
   ensures back { result ≡ false → ¬ (Near d start target) }
-#[total] pub(crate) fn alone<level l>(d: f64, limits: &Limits) -> Result<Trajectory, Error>
+#[total] pub(crate) fn gap(axis: &Axis) -> f64
+  requires { (s : Which) → Keeps axis.now s }
+  ensures
+    { (result ≡ difference axis.now)
+  × IsFinite result
+  × Clause.Limit axis.now.limits.v_max
+  × Clause.Limit axis.now.limits.a_max
+  × Clause.Limit axis.now.limits.j_max }
+#[total] pub(crate) fn alone<level l>(d: f64, limits: &Limits) -> Result<(Trajectory, f64), Error>
   where l >= 1, logic l
+  requires
+    { IsFinite d
+  × Clause.Limit limits.now.v_max
+  × Clause.Limit limits.now.a_max
+  × Clause.Limit limits.now.j_max }
+  ensures { Times_alone d limits.now result }
+#[derive(Copy, Clone, Drop)] pub struct Lengths { pub ramp: f64, pub hold: f64, pub cruise: f64, }
 #[total] pub fn plan_axes<level l>(axes: &[Axis], line: bool) -> Result<Vec<Trajectory>, Error>
   where l >= 1, logic l
   ensures planned { Planned axes.now line result }
@@ -933,10 +957,9 @@ use crate::sample::{ Trajectory, summed, wellformed };
 
 == rattle/motion/src/times.rt
 #![dialect(Rattle)]
-use crate::axes::{ Axis, alone };
+use crate::axes::{ Axis, alone, gap };
 use crate::input::Error;
 use crate::reason::check_axes;
-use crate::sample::duration;
 ghost { from Rattle.motion.specs.Reason use Keeps };
 ghost { from Rattle.motion.specs.Times use Alone, Own, Alike };
 ghost { from Rattle.motion.types use reason-Rule as Which };
@@ -1064,15 +1087,16 @@ from Rattle.motion.specs use value, Finite, Limit, Size, over, Accelerates, Spee
   v-target, p-target
 from Rattle.motion.specs.Answer use Planned-even
 from Rattle.motion.specs.Sides use blamed, matches
-from Rattle.motion.types use axes-Axis, input-Input, input-Limits, Position, input-Error, InvalidInput,
-  TrajectoryDuration, sample-Trajectory, reason-Rule, SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition
-  , TargetPosition, Distance
+from Rattle.motion.types use axes-Axis, axes-Lengths, input-Input, input-Limits, Position, input-Error,
+  InvalidInput, TrajectoryDuration, sample-Trajectory, reason-Rule, SpeedLimit, AccelerationLimit, JerkLimit,
+  CurrentPosition, TargetPosition, Distance
 from native.List use get_elem?
 from Rattle.pairs.specs use part
-from RattleFloats.Value use val
+from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Some
 from std.Bool use cond
-from reals.Rational.Rat use ℚ, leb, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, leb, nat, 𝟘 as Q0, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as
+  ◌⊟◌
 abbrev pub Near : ℕ → ℕ → ℕ → Type 0
 Near d start target =
   (d < 18446744073709551616)
@@ -1137,10 +1161,6 @@ Own-time d l t =
 abbrev pub own-time : axes-Axis → Float → Type 1
 own-time a =
   Own-time (abs (gap a)) a.limits
-abbrev pub Refused : Float → input-Limits → Type 1
-Refused d l =
-  (e : input-Error)
-  × Planned-even (resting d l) (Err e)
 abbrev pub Among-gaps : List axes-Axis → Float → Type 0
 Among-gaps as' d =
   ((i : ℕ)
@@ -1171,18 +1191,48 @@ Slowest as' true t =
   × Among-gaps as' d
   × Shared as' d l
   × Own-time d l t
-abbrev pub Too-slow : List axes-Axis → Bool → Type 1
-Too-slow as' false =
-  (i : ℕ)
-  × (a : axes-Axis)
-  × (get_elem? as' i ≡ Some a)
-  × Refused (abs (gap a)) a.limits
-Too-slow as' true =
-  (d : Float)
-  × (l : input-Limits)
-  × Among-gaps as' d
-  × Shared as' d l
-  × Refused d l
+abbrev pub Times-alone : Float → input-Limits → Result (sample-Trajectory
+  × Float) input-Error → Type 1
+Times-alone d l (Ok (tr, t)) =
+  Own-time (abs d) l t
+Times-alone d l (Err TrajectoryDuration) =
+  Lift ⊤
+Times-alone d l (Err _) =
+  Lift ⊥
+abbrev pub Slowest-line : List axes-Axis → Result (axes-Lengths
+  × Float) input-Error → Type 1
+Slowest-line as' (Ok (_, t)) =
+  Slowest as' true t
+Slowest-line as' (Err TrajectoryDuration) =
+  Lift ⊤
+Slowest-line as' (Err _) =
+  Lift ⊥
+abbrev pub Slowest-each : List axes-Axis → Result (List axes-Lengths
+  × Float) input-Error → Type 1
+Slowest-each as' (Ok (ls, t)) =
+  (length ls ≡ length as')
+  × Slowest as' false t
+Slowest-each as' (Err TrajectoryDuration) =
+  Lift ⊤
+Slowest-each as' (Err _) =
+  Lift ⊥
+abbrev pub gone : (j r h c : ℚ) → ℚ
+gone j r h c =
+  j ⊠ r ⊠ (r ⊞ h) ⊠ (nat 2 ⊠ r ⊞ h ⊞ c)
+abbrev pub Fits-in : (d r h c : Float) → input-Limits → Float → Type 0
+Fits-in d r h c l j =
+  (IsFinite j
+  × (Q0 ≺ val j)
+  × (val j ≼ val l.j_max))
+  × (IsFinite r
+  × (Q0 ≼ val r))
+  × (IsFinite h
+  × (Q0 ≼ val h))
+  × (IsFinite c
+  × (Q0 ≼ val c))
+  × (val j ⊠ val r ≼ over 5 (2 ^ 53) (val l.a_max))
+  × (val j ⊠ val r ⊠ (val r ⊞ val h) ≼ over 5 (2 ^ 53) (val l.v_max))
+  × Size (gone (val j) (val r) (val h) (val c) ⊟ val d) ((20 // (2 ^ 53)) ⊠ val d ⊞ (3 // 2) ⊠ part 1035)
 abbrev pub alone : axes-Axis → input-Input
 alone a =
   record { control =
@@ -1226,6 +1276,13 @@ Safe a tr =
   × Wellformed tr
   × Timely tr
   × Named a tr
+abbrev pub Spelled : axes-Axis → (r h c : Float) → sample-Trajectory → Type 0
+Spelled a r h c tr =
+  (1 // (2 ^ 1034) ≼ mag (value (to_bits (gap a)))) → (tr.w0 ≡ to_bits r)
+  × (tr.w1 ≡ to_bits h)
+  × (tr.w2 ≡ to_bits c)
+  × (tr.w3 ≡ to_bits r)
+  × (tr.w4 ≡ to_bits h)
 abbrev pub Takes : Float → axes-Axis → sample-Trajectory → Type 0
 Takes t a tr =
   (s : Float)
@@ -1266,8 +1323,7 @@ Planned as' line (Ok trs) =
 Planned as' line (Err InvalidInput) =
   Lift (¬ (Asked as'))
 Planned as' line (Err TrajectoryDuration) =
-  Asked as'
-  × Too-slow as' line
+  Lift (Asked as')
 Planned as' line (Err _) =
   Lift ⊥
 
@@ -3851,15 +3907,14 @@ Halts s l (Err e) =
 == rattle/motion/specs/Times.antt
 from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use ◌∷◌, ◌≡◌, ◌<◌, Bool, Err, List, Ok, Result, Some, [], Lift, length, ℕ, ⊤
-from Rattle.core.specs.Numbers.F64 use abs
-from Rattle.motion.specs.Axes use All-hold, Planned, Refused, gap, own-time
+from Rattle.motion.specs.Axes use All-hold, Planned, gap, own-time
 from Rattle.motion.types use axes-Axis, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory
 from native.List use get_elem?
 abbrev pub Own : axes-Axis → Result Float input-Error → Type 1
 Own a (Ok out) =
   own-time a out
 Own a (Err TrajectoryDuration) =
-  Refused (abs (gap a)) a.limits
+  Lift ⊤
 Own a (Err _) =
   Lift ⊥
 abbrev pub Owns : List axes-Axis → List Float → Type 1
