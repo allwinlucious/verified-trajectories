@@ -11,9 +11,11 @@ use crate::plan::{below, product, INFINITY};
 use crate::sample::Trajectory;
 use crate::sides::rate_low;
 use crate::stop::together;
+use crate::swift;
 
 ghost { from Rattle.motion.specs use flag, value };
 ghost { from Rattle.motion.specs.Braking use Braked, Brakes, Floor, Lengths, Peak, Rests, Rests-free as Rests_free, Settles, Slowable, Soonest, Soonest-free as Soonest_free, Squares, Startable };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use nat, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌ , ◌≤◌ as ◌≼◌ };
 
 // Whether twice the square of the word is at most x.
@@ -79,6 +81,9 @@ pub(crate) fn braked<level l>(state: &State, end: &State, limits: &Limits, free:
     ensures steps { work.new ≤ work.old + 1050000 }
     ensures grows { work.old ≤ work.new }
 {
+    if let Some((down, w0, w1, w2)) = swift::course(state, end, limits, free) {
+        return Ok(words(state, end, limits, if down { 1 } else { 0 }, w0, w1, w2));
+    }
     let (flip, p, w0, w1, w2) = course(state, end, limits, work);
     let top = if flip == 0 { limits.a_max.to_bits() } else { rate_low(limits) };
     if free && p == top {
@@ -88,8 +93,15 @@ pub(crate) fn braked<level l>(state: &State, end: &State, limits: &Limits, free:
     if !at_most_counted(&time, &constant_counted(7000, 0, work), work) {
         return Err(Error::TrajectoryDuration);
     }
+    Ok(words(state, end, limits, flip, w0, w1, w2))
+}
+
+#[total]
+fn words(state: &State, end: &State, limits: &Limits, flip: u32, w0: u64, w1: u64, w2: u64) -> Trajectory
+    ensures { result ≡ record { row = 1; flip = flip; p0 = to_bits state.now.p; v0 = to_bits state.now.v; a0 = to_bits state.now.a; pf = 0; vf = to_bits end.now.v; af = to_bits end.now.a; j = to_bits limits.now.j_max; lim = 0; w0 = w0; w1 = w1; w2 = w2; w3 = 0; w4 = 0; } }
+{
     let (p0, v0, a0) = (state.p.to_bits(), state.v.to_bits(), state.a.to_bits());
-    Ok(Trajectory { row: 1, flip, p0, v0, a0, pf: 0, vf: end.v.to_bits(), af: end.a.to_bits(), j: limits.j_max.to_bits(), lim: 0, w0, w1, w2, w3: 0, w4: 0 })
+    Trajectory { row: 1, flip, p0, v0, a0, pf: 0, vf: end.v.to_bits(), af: end.a.to_bits(), j: limits.j_max.to_bits(), lim: 0, w0, w1, w2, w3: 0, w4: 0 }
 }
 
 // Which way the acceleration goes first, 1 for down, its peak and the three lengths.
