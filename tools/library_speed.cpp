@@ -6,9 +6,9 @@
 //     library_speed RUNS REPS < cases       a case: KIND CONTROL p v a  p v a  v_max a_max j_max
 // Prints for each kind, in one row per run: KIND CASES plan_ns sample_ns, and once: KIND slowest_plan_ns
 // (the slowest case, each case at its fastest of the runs, so that interruptions do not count).
-//     library_speed (plan | sample | samples | follow | replan) JOINTS (rest | moving | through | own | short | short-moving) (jerk | nojerk) ROUNDS CASES SEED
+//     library_speed (plan | speed | sample | samples | follow | replan) JOINTS (rest | moving | through | own | short | short-moving) (jerk | nojerk) ROUNDS CASES SEED
 // is the only call of a build with -DWITHOUT_RUCKIG, for two versions of the library on the same moves. It prints one JSON object with
-// the time per call in each round and a digest of each answer. `samples` reads all joints, 4 or 7, in one call; `own` is in motion, each joint by itself.
+// the time per call in each round and a digest of each answer. `speed` plans a change of the speed. `samples` reads all joints, 4 or 7, in one call; `own` is in motion, each joint by itself.
 // `short` and `short-moving` are loops of the first millisecond with a short cycle, from rest and from a start in motion. With 0 rounds it makes one that callgrind counts (--collect-atstart=no).
 #include <algorithm>
 #include <array>
@@ -155,7 +155,7 @@ template <size_t N> struct Versions : Moves<N> {
         return ok;
     }
 
-    void plan_or_sample(bool sample, bool all, const std::string &start, bool jerk, bool last, size_t cases) {
+    void plan_or_sample(bool sample, bool all, bool speed, const std::string &start, bool jerk, bool last, size_t cases) {
         auto plan = [&](size_t i) {
             return N == 1 ? motion_plan(&inputs[i], &singles[i])
                           : motion_plan_joints(moves[i].data(), N, nullptr, plans[i].data(), N, nullptr, nullptr);
@@ -163,7 +163,9 @@ template <size_t N> struct Versions : Moves<N> {
         if (moves.empty()) {
             singles.resize(cases), plans.resize(cases), states.resize(cases);
             for (size_t i = 0; i < cases; ++i) {
-                moves.push_back(this->joints(start, jerk)), inputs.push_back(this->single(moves[i][0]));
+                moves.push_back(this->joints(start, jerk));
+                if (speed) for (motion_joint &q : moves[i]) q.control = MOTION_VELOCITY, q.target.v = this->draw(-1, 1) * q.limits.v_max;
+                inputs.push_back(this->single(moves[i][0]));
                 motion_span span{};
                 if (plan(i) == MOTION_OK && (N == 1 ? motion_duration(&singles[i], &span.last)
                                                     : motion_moves_duration(plans[i].data(), N, &span)) != MOTION_OK)
@@ -235,7 +237,7 @@ template <size_t N> struct Versions : Moves<N> {
             ns = 0, calls = refused = 0;
             if (what != "follow" && what != "replan") {
                 if (round < 0) this->random.seed(seed);
-                plan_or_sample(what != "plan", what == "samples", start, jerk, last, cases);
+                plan_or_sample(what != "plan" && what != "speed", what == "samples", what == "speed", start, jerk, last, cases);
             } else {
                 this->random.seed(seed);
                 loop(what == "replan", start == "moving", start == "short-moving" ? "moving" : "rest", jerk,
