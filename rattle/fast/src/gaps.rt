@@ -816,29 +816,35 @@ fn rowed<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -
 {
     let (b, f) = (q.b, q.f);
     // Whether one peak ends fast enough at any time: it does so least where it is 0.
-    let any = sign * q.change + 0.5 * (b * b + f * f) + end + GRAIN * (q.change.abs() + b * b + f * f + end) <= 0.0;
-    if !(any || can(q, sign, from, end, true) || can(q, sign, to, end, false)) {
+    let squares = b * b + f * f;
+    // What the two speeds and accelerations are known to.
+    let spare = 1.262177448353619e-29 * (q.ends + squares);
+    let asked = end + (GRAIN * end + spare);
+    let any = sign * q.change + 0.5 * squares + asked + GRAIN * (q.change.abs() + squares) <= 0.0;
+    if !(any || can(q, sign, from, asked, true) || can(q, sign, to, asked, false)) {
         return false;
     }
+    let aim = end + 2.0 * spare;
     let mut t = from;
     for _ in 0..16 {
         let x = course(q, sign, t);
-        let (p, h) = aimed(&x, end);
+        let (p, h) = aimed(&x, aim);
         if !usable(&x, p, h) {
             return false;
         }
         let r = past(q, sign, t, &x, p, h, end);
-        if !(r.z + x.f >= -200.0 * x.span) {
+        if !(r.z >= -x.f - 50.0 * x.span) {
             return false;
         }
         // By how much this row ends faster than asked for, and how much less of the time the first peak of the one that does not has.
         let gap = r.more - r.less - (x.change + end + 0.5 * (x.b * x.b - x.f * x.f));
-        let less = (gap + GRAIN * r.wide) / (p + r.z);
-        if !((gap >= 1.25 * GRAIN * r.wide) & (p + x.down >= 1.125 * less) & (p + r.z >= 1.4210854715202004e-14 * r.long)) {
+        let less = (gap + (GRAIN * r.wide + spare)) / (p + r.z);
+        let grain = GRAIN * r.long;
+        if !((gap >= 1.25 * GRAIN * r.wide + (spare + grain * grain)) & (p + x.down >= 1.125 * less) & (p + r.z >= 32.0 * grain)) {
             return false;
         }
         // Its peaks are off by no more than that.
-        let turned = 5.0 * less * ((p + x.mean).abs() + (r.z - x.mean).abs() + less);
+        let turned = 5.125 * less * ((p + x.mean).abs() + (r.z - x.mean).abs() + less);
         let y = r.over + far;
         let slope = (r.slope + turned) * q.jerk;
         if !(y < 0.0) {
@@ -855,8 +861,11 @@ fn rowed<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -
 /// Whether the first half of a row is a peak within the limit, held only there and not far below the acceleration at the start.
 #[inline(always)]
 #[total]
-fn usable(x: &Course, p: f64, h: f64) -> bool {
-    (p <= x.up) & (h >= 0.0) & (h <= 1e16) & ((h == 0.0) | (p == x.up)) & (p - x.b >= -200.0 * x.span) & (x.b.abs() + x.f.abs() <= 3.1 * x.span)
+fn usable(x: &Course, p: f64, h: f64) -> bool
+    requires { specs.Coursed x.now }
+    ensures usable { result ≡ true → specs.Usable x.now p h }
+{
+    (x.span > 0.0) & (p <= x.up) & (h >= 0.0) & (h <= 1e16) & ((h == 0.0) | (p == x.up)) & (p >= x.b - 50.0 * x.span) & (x.b.abs() + x.f.abs() <= 3.1 * x.span)
 }
 
 /// The first peak and hold of the furthest motion with an end that is this much faster than the target, or a little more.
