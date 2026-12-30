@@ -123,16 +123,17 @@ So the contract does not name Lean's minimum. With `x` and `y` of 0 a motion of 
 takes at most a `2⁻³⁸`th and `2⁻⁴⁰ s` longer. It can take much less, where the least time jumps next to the target. The planner may also
 decline a request: the code it gives then says nothing about the motions there are.
 
-[rattle/fast/src/one.rt:175-178](../rattle/fast/src/one.rt#L175-L178)
+[rattle/fast/src/one.rt:193-196](../rattle/fast/src/one.rt#L193-L196)
 
 ```rt
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
     where l >= 1, logic l
-    ensures planned { (p : _) → result ≡ Ok p → specs.Planned-raised start.now target.now limits.now p }
+    ensures planned { (p : _) → result ≡ Ok p → specs.Planned-after start.now target.now limits.now tries.new p }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 ```
 
-`Planned-raised` is `Answers` with the duration of the row, or, next to a jump and where that saves enough, the same under limits that are raised by a hair.
+`Planned-after` is `Answers` with the duration of the row, or, next to a jump, the same under limits that are raised by a hair, where that saves enough or
+nothing was found under the limits as given.
 
 ## Without a jerk limit
 

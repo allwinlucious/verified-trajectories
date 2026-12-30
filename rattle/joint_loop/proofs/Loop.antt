@@ -10,7 +10,8 @@ from Rattle.controller.specs use Paced, alike
 from Rattle.controller.types use control-Mode, control-Output, Following, Idle, Released, Stopping
 from Rattle.joint_loop.crate.needs use
     several-plan-calculate-requires-goal, several-plan-put-requires-goal, several-plan-returns-goal, several-follow-returns-in-None-goal,
-    several-follow-returns-else-held-goal, several-held_at-returns-goal, several-follow-loop-i-init-goal, several-follow-loop-i-preserved-goal, several-update-returns-then-size-len-goal,
+    several-follow-returns-else-held-goal, several-follow_one-returns-else-held_at-goal, several-follow_one-returns-in-None-goal,
+    several-follow_one-returns-goal, several-follow_one-returns-clause-now-goal, several-held_at-returns-goal, several-follow-loop-i-init-goal, several-follow-loop-i-preserved-goal, several-update-returns-then-size-len-goal,
     several-update-returns-then-stopping-goal, several-update-returns-then-stopping-clause-left-goal, several-serve-returns-then-n-len-goal,
     several-serve-returns-in-None-goal, several-serve-returns-then-not-legible-goal, several-serve-returns-then-same-goal, several-serve-returns-then-same-clause-left-goal,
     several-serve-returns-in-Err-2-goal, several-serve-returns-goal, several-serve-returns-clause-left-goal
@@ -257,6 +258,86 @@ several-follow-loop-i-preserved g k =
     set-twice [] (suc i) x y = refl
     set-twice (z ∷ xs) nought x y = refl
     set-twice (z ∷ xs) (suc i) x y = ap (λ ys. z ∷ ys) (set-twice xs i x y)
+
+-- One motion by itself.
+
+head-of : {X : Type 0} (xs : List X) → 0 < length xs → (x : X) × (get_elem? xs 0 ≡ Some x)
+head-of [] some = absurd omega
+head-of (x ∷ xs) some = (x, refl)
+
+-- The place that is there, after the two writes.
+written : {S A : Type 0} (ps : List (places-Place S A)) (p p2 : places-Place S A) (x : S) (a : A) → get_elem? ps 0 ≡ Some p
+    → get_elem? (set ps 0 (record { now = p.now; next = x; answer = p.answer; })) 0 ≡ Some p2
+    → set (set ps 0 (record { now = p.now; next = x; answer = p.answer; })) 0 (record { now = p2.now; next = p2.next; answer = a; })
+      ≡ record { now = p.now; next = x; answer = a; } ∷ drop 1 ps
+written [] p p2 x a is is2 = absurd (none-some is)
+  where
+    none-some : {X : Type 0} {y : X} → None ≡ Some y → ⊥
+    none-some e = false≢true (ap (λ o. elim o [ None ↦ false | Some z ↦ true ]) e)
+written (q ∷ ps) p p2 x a is is2 =
+    ap (λ r. record { now = r.now; next = r.next; answer = a; } ∷ ps) (sym (some-injective _ _ is2))
+
+first-legible : {S : Type 0} (kept : S → Option several-Held) (xs : List S) (x : S) (h : several-Held) → get_elem? xs 0 ≡ Some x → kept x ≡ Some h
+    → Legible kept 1 xs
+first-legible kept xs x h at is nought y less at' = (h, ap kept (some-injective _ _ (sym at' ∙ at)) ∙ is)
+first-legible kept xs x h at is (suc i) y less at' = absurd omega
+
+went-one : {S A : Type 0} (kept : S → Option several-Held) (told : control-Output → A) (δ : Float) (whole fresh : Bool) (src : List S) (x y : S)
+    (next : List S) (out : List A) (h h' : several-Held) (o : control-Output)
+    → Paced δ → get_elem? src 0 ≡ Some x → kept x ≡ Some h → kept y ≡ Some h' → Did δ whole fresh h o h'
+    → Turns kept told δ whole fresh 1 src (y ∷ next) (told o ∷ out) (Ok o.finished)
+went-one kept told δ whole fresh src x y next out h h' o paced at is is' did =
+    (paced, omega, first-legible kept src x h at is, first-legible kept (y ∷ next) y h' refl is',
+     ([ o ], refl, refl, sym (and-true o.finished), here))
+  where
+    and-true : (b : Bool) → (b && true) ≡ b
+    and-true true = refl
+    and-true false = refl
+    here : (i : ℕ) → i < 1
+        → Did-at δ whole fresh (get_elem? (shown kept src) i) (get_elem? [ o ] i) (get_elem? (shown kept (y ∷ next)) i)
+    here nought less = subst₂ (λ a b. Did-at δ whole fresh a (Some o) b) (sym (held-at kept src 0 x h at is))
+        (sym (held-at kept (y ∷ next) 0 y h' refl is')) did
+    here (suc i) less = absurd omega
+
+pub several-follow_one-returns-else-held_at {𝓁} : several-follow_one-returns-else-held_at-goal {𝓁}
+several-follow_one-returns-else-held_at g k =
+    let first = head-of (source k.args.planned k.args.places.old)
+        (subst (λ n. 0 < n) (sym (source-length k.args.planned k.args.places.old)) k.requires.unnamed-1) in
+    (refl, inl (refl, inr (0, first.0, omega, first.1, sym (k.held_at-one.ensures.value first.0 first.1) ∙ k.in-None.is)))
+
+pub several-follow_one-returns-in-None {𝓁} : several-follow_one-returns-in-None-goal {𝓁}
+several-follow_one-returns-in-None g k =
+    let first = head-of (source k.args.planned k.args.places.old)
+        (subst (λ n. 0 < n) (sym (source-length k.args.planned k.args.places.old)) k.requires.unnamed-1) in
+    (refl, inr (0, k.in-Some.field-0, refl, omega,
+                held-at g.S-Keep.kept _ 0 first.0 k.in-Some.field-0 first.1 (sym (k.held_at-one.ensures.value first.0 first.1) ∙ k.in-Some.is),
+                (rw k.in-None-advance.is at k.advance.ensures.value)))
+
+pub several-follow_one-returns {𝓁} : several-follow_one-returns-goal {𝓁}
+several-follow_one-returns g k =
+    let ps = k.args.places.old in
+    let src = source k.args.planned ps in
+    let first = head-of src (subst (λ n. 0 < n) (sym (source-length k.args.planned ps)) k.requires.unnamed-1) in
+    let is = k.end-places ∙ written ps k.element-places.value k.element-places-2.value k.keep-next.result k.tell-answer.result
+        k.element-places.is k.element-places-2.is in
+    let o = k.in-Some-advance.field-0.0 in
+    subst (λ new. Turns g.S-Keep.kept g.A-Tell.told k.args.cycle k.args.whole k.args.planned 1 src (nexts new) (replies new) (Ok o.finished)) (sym is)
+      (subst (λ a. Turns g.S-Keep.kept g.A-Tell.told k.args.cycle k.args.whole k.args.planned 1 src
+               (k.keep-next.result ∷ nexts (drop 1 ps)) (a ∷ replies (drop 1 ps)) (Ok o.finished)) (sym k.tell-answer.ensures.value)
+        (went-one g.S-Keep.kept g.A-Tell.told k.args.cycle k.args.whole k.args.planned src first.0 k.keep-next.result (nexts (drop 1 ps)) (replies (drop 1 ps)) k.in-Some.field-0
+          k.in-Some-advance.field-0.1 o k.requires.paced first.1 (sym (k.held_at-one.ensures.value first.0 first.1) ∙ k.in-Some.is)
+          k.keep-next.ensures.value
+          ((rw k.in-Some-advance.is at k.advance.ensures.value), (rw k.in-Some-advance.is at k.advance.ensures.within),
+           (rw k.in-Some-advance.is at k.advance.ensures.arrives))))
+
+pub several-follow_one-returns-clause-now {𝓁} : several-follow_one-returns-clause-now-goal {𝓁}
+several-follow_one-returns-clause-now g k =
+    ap nows (k.end-places ∙ written k.args.places.old k.element-places.value k.element-places-2.value k.keep-next.result k.tell-answer.result
+      k.element-places.is k.element-places-2.is) ∙ again k.args.places.old k.element-places.value k.element-places.is
+  where
+    again : {S A : Type 0} (ps : List (places-Place S A)) (p : places-Place S A) → get_elem? ps 0 ≡ Some p → p.now ∷ nows (drop 1 ps) ≡ nows ps
+    again [] p is = absurd (false≢true (ap (λ o. elim o [ None ↦ false | Some z ↦ true ]) is))
+    again (q ∷ ps) p is = ap (λ r. r.now ∷ nows ps) (sym (some-injective _ _ is))
 
 -- ---- `update`.
 
