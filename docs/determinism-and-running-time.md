@@ -247,7 +247,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/plain_group_near.rt` | `arrives` | recursion | 1 | none | 1: it asks the functions `speed` and `lands`, and a method `lands` asks it | one speed for a given time, in floats |
 | fast | `src/plain_group_near.rt` | `firsts` | loop | 3 | the range | 3, each with 2 and 2 inside | one arrival, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `lands` | recursion | 1 | none | 1: the method asks `arrives`, which asks the function of the same name | one check, in floats |
-| fast | `src/plain_group_near.rt` | `landing` | recursion | 1 | none | 1: it asks `arrives` and the function `lands` of another file, whose name a method has that asks it | one speed for a given time, with its check, in floats |
+| fast | `src/plain_group_near.rt` | `landing` | recursion | 1 | none | 1: it asks `arrives`, which asks a function `lands`, and a method of that name asks it | one speed for a given time, in floats |
 | fast | `src/plain_group_near.rt` | `after` | loop | 1 | the range | 48 | two compares |
 | fast | `src/plain_group_near.rt` | `opens` | recursion | 1 | none | 1: the method asks the function of the same name | five arrivals, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one test, in pairs of floats |
