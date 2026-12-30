@@ -1,361 +1,223 @@
 -- What `Planned` refuses: a raise without need, one that saves too little, and one above the cap.
-from RattleGenerated.Prelude use Bool, Err, List, Ok, [], cond, Result, eqb, false, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
-from Rattle.attack_late.specs use Marked, Marked-first, Unjerked, Unmoved, lifted-all
+from Prim.Native.Nat use ◌^◌
+from Rattle.attack_late.specs use lifted, Low, Marked, Rests, Saving, Unjerked, up
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.motion.specs use PlannedAt, PlannedFor, extended, sign-bit, Zero, infinity, Planned as Direct
-from Rattle.motion.specs.Lemmas.Kinds use same-extended, same-frozen
-from Rattle.motion.specs.Lemmas.Raise use limit-is, placed-direct, placed-solved, still-limited
+from Rattle.fast.specs use Planned as Row-Planned, Plain-Planned
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Group use lift, lift-jerk, Moves, TOP, Widened
+from Rattle.fast.types use one-Plan, one_check-Limits, one_check-State, plain-Joint, plain-Plan
+from Rattle.motion.specs use extended-at, frozen, infinity, value
+from Rattle.motion.specs.Answer use Found-at, Planned, Planned-even, ramping, Searched, special, without
+from Rattle.motion.specs.Apart use Sided
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
-from Rattle.motion.specs.Answer use TOP, Planned, Planned-even, Saves, Under-way, lift, limit-word, lifted, starts, up-to
-from Rattle.motion.specs.Sides use Sided, sided, sided-at
-from Rattle.motion.types use Position, InvalidInput, input-Error, input-Input, sample-Trajectory
-from Rattle.group_motion.specs use Arranged as Exact, Asked, Asks, Coasted, Coasting, JointV, MotionV, Parted, Posed, Valid, Writes, Written, Wrote, inert, inputs, lines, stood
-from Rattle.group_motion.specs.Raise use Arranged, Lifts, Saves as Saves-all, Under-way as Moves-on, lifted-one, some-starts
-from Rattle.group_motion.types use group-Pace, group-Plan, line-Fault, line-Member
-from Rattle.durations.types use Jerky, Level, Mix, Plain, Skew, Uneven
-from Rattle.shared_motion.specs use Spanned, Ends, Formed, KeepsPositionPlain, KeepsVelocityJerk, Levelled
-from Rattle.shared_motion.types use sample-Shared
-from RattleFloats.Ieee use Float
-from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
-from std.Bool use false≢true, not
+from Rattle.motion.specs.Lemmas.Words use strict, value-of_bits, value-to_bits, zero-word
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from native.Rat use total
+from Rattle.motion.specs.Seen use Plainly, Ramp-words, rate, Reads, Smooth, speed
+from Rattle.motion.specs.Sides use matches, sided, sided-at
+from Rattle.motion.specs.Special use Opened, Ramped
+from Rattle.motion.types use Position, input-Control, input-Input, input-State, sample-Trajectory
+from RattleFloats.Ieee use binary64, Float, inf
+use RattleFloats.Ieee as F
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Lift, Ok, eqb, false, leb, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleTriples.Tests use T
+from reals.Rational.Rat use abs, ℚ, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌
+use reals.Solver.Order as O
+from reals.Rational.RatLaws use ℚ_algebra
+from std.Bool use cond, false≢true, not
 from std.Logic use inl, inr
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
--- The inputs of `Marked`, wherever the limit lies.
-abbrev Jerked : input-Input → Type 0
-Jerked i = (i.control ≡ Position) × (¬ (to_bits i.limits.j_max ≡ infinity)) × (¬ (Zero (to_bits i.current.a) × Zero (to_bits i.target.a))) × (extended i ≡ false)
-    × Zero (to_bits i.limits.v_min) × Zero (to_bits i.limits.a_min)
+-- ---- Words
 
--- A motion of one solve carries the jerk limit of that solve, which is a limit.
-one-solve : (i : input-Input) (tr : sample-Trajectory) → Jerked i → Direct i (Ok tr) → (tr.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
-one-solve i tr m h =
-    by (subst (λ b. PlannedAt Position b i (Ok tr)) ((eqb-eq-false_iff _ _).1 m.1)
-         (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) infinity) i (Ok tr)) m.0 (subst (λ b. PlannedFor b i (Ok tr)) m.3 h)))
+pub raised-word : (k : ℕ) (x : Float) → k ≤ 4096 → Low x → to_bits (up k x) ≡ to_bits x + k
+raised-word k x small (some, room) =
+    let on : (ltb 0 (to_bits x) && leb (to_bits x + k) TOP) ≡ true = grind_qf only (some, room, small) in
+    ap (λ b. to_bits (cond b (from_bits (to_bits x + k)) x)) on ∙ word-bits (to_bits x + k) (omega only (room, small))
+
+-- Different words of positive numbers are different numbers.
+apart : (m n : ℕ) → m < n → n < 2 ^ 63 → value m ≡ value n → ⊥
+apart m n less small is = strict m n less small (lin is (reify atom) unfold follows in tt)
+
+pub lift-word : (x : Float) (w : ℕ) → to_bits x ≡ w → w + 1024 ≤ TOP → lift-jerk x ≡ from_bits (w + 1024)
+lift-word x w is room =
+    let free : eqb (to_bits x) (to_bits (inf false)) ≡ false = grind_qf only (is, room) in
+    let low : leb (to_bits x + 1024) TOP ≡ true = grind_qf only (is, room) in
+    ap (λ b. cond b x (lift x)) free ∙ ap (λ b. from_bits (cond b (to_bits x + 1024) TOP)) low ∙ ap (λ w. from_bits (w + 1024)) is
+
+numbered : (x : Float) → Q0 ≺ val x → IsFinite x
+numbered (F.fin s m e) some = tt
+numbered (F.inf s) some = absurd (some (lin none (reify atom) unfold follows in tt))
   where
-    by : PlannedAt Position false i (Ok tr) → (tr.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
-    by (inl (asked, (speed, acc, _, (down, p, z, h, k, c, _, holds)))) = (holds.8, limit-is _ asked.2)
-    by (inr (inl h)) = absurd (m.2 h.2)
-    by (inr (inr (asked, (speed, acc, _, (down, p, z, h, k, c, _, _, holds))))) = (holds.8, limit-is _ asked.2)
-
-whole-raise : (k : ℕ) (x : Float) → to_bits x + k ≤ TOP → limit-word (to_bits x) ≡ true → to_bits (lift k x) ≡ to_bits x + k
-whole-raise k x room e =
-    let is : up-to k (to_bits x) ≡ to_bits x + k = grind_qf only (room) in
-    ap (λ b. to_bits (cond b (from_bits (up-to k (to_bits x))) x)) e ∙ ap (λ w. to_bits (from_bits w)) is ∙ word-bits (to_bits x + k) (omega only (room))
-
--- The inputs of `Unjerked`, wherever the limit lies.
-abbrev Unjerked-any : input-Input → Type 0
-Unjerked-any i = (i.control ≡ Position) × (to_bits i.limits.j_max ≡ infinity) × Zero (to_bits i.current.v) × (¬ (Zero (to_bits i.target.v)))
-    × (extended i ≡ false) × Zero (to_bits i.limits.v_min) × Zero (to_bits i.limits.a_min)
-
--- What is a limit after a raise was one before, and was raised by k where that is still below 1e9.
-raised-word : (k : ℕ) (x : Float) → to_bits x + k ≤ TOP → limit-word (to_bits (lift k x)) ≡ true → (to_bits (lift k x) ≡ to_bits x + k) × (limit-word (to_bits x) ≡ true)
-raised-word k x room h = by (limit-word (to_bits x)) refl
+    none : val (F.inf s) ≡ Q0
+    none = unfold val in refl
+numbered (F.nan s q p) some = absurd (some (lin none (reify atom) unfold follows in tt))
   where
-    by : (b : Bool) → limit-word (to_bits x) ≡ b → (to_bits (lift k x) ≡ to_bits x + k) × (limit-word (to_bits x) ≡ true)
-    by true e = (whole-raise k x room e, e)
-    by false e =
-        let same : lift k x ≡ x = ap (λ b. cond b (from_bits (up-to k (to_bits x))) x) e in
-        absurd (false≢true (sym e ∙ ap (λ y. limit-word (to_bits y)) (sym same) ∙ h))
+    none : val (F.nan s q p) ≡ Q0
+    none = unfold val in refl
 
-still-finite : (k : ℕ) (x : Float) → ¬ (to_bits x ≡ infinity) → ¬ (to_bits (lift k x) ≡ infinity)
-still-finite k x some is = some ((eqb-eq-true_iff _ _).0 (sym (still-limited k x) ∙ (eqb-eq-true_iff _ _).1 is))
+abbrev Bounded : Float → Type 0
+Bounded x = (0 < to_bits x) × (to_bits x ≤ TOP)
 
-jerked-on : (k : ℕ) (i : input-Input) → Jerked i → Jerked (lifted k i)
-jerked-on k i m = (m.0, still-finite k i.limits.j_max m.1, m.2, same-extended k i ∙ m.3, refl, refl)
-
--- The jerk limit, raised by at most n, stays below 1e9.
-abbrev Room : ℕ → Float → Type 0
-Room n x = to_bits x + n ≤ TOP
-
--- A raise by m takes at most m of the room, also of what is no limit.
-room-on : (m n : ℕ) (x : Float) → Room (m + n) x → Room n (lift m x)
-room-on m n x room = by (limit-word (to_bits x)) refl
+pub usual : (i : input-Input) → (i.control ≡ Position) → Bounded i.limits.v_max → Bounded i.limits.a_max → (to_bits i.limits.v_min ≡ 0) → (to_bits i.limits.a_min ≡ 0)
+    → (0 < to_bits i.limits.j_max) × (to_bits i.limits.j_max < 2 ^ 63) → (sided i ≡ false) × (special i ≡ false)
+usual i at v a v0 a0 j =
+    ((λ n. sided-at (at n) i.limits) ∙ (λ n. not (matches (to_bits i.limits.v_max) (v0 n) && matches (to_bits i.limits.a_max) (a0 n))),
+     ap (λ b. b && cond (frozen i) true (without i && eqb (to_bits i.limits.a_max) infinity)) ((λ n. extended-at (at n) (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) ∙ none))
   where
-    by : (b : Bool) → limit-word (to_bits x) ≡ b → Room n (lift m x)
-    by true e = omega only (whole-raise m x (omega only (room)) e, room)
-    by false e =
-        let same : to_bits (lift m x) ≡ to_bits x = ap (λ b. to_bits (cond b (from_bits (up-to m (to_bits x))) x)) e in
-        omega only (same, room)
+    none : extended-at Position (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ false
+    none = grind_qf only (v, a, j)
 
--- So an answer of `plan` shows how far the limits were raised.
-abbrev Raised-by : input-Input → sample-Trajectory → ℕ → Type 1
-Raised-by i tr k =
-    Under-way i × (1 ≤ k) × (k ≤ 1024) × (tr.j ≡ to_bits i.limits.j_max + k)
-    × ((slow : Result sample-Trajectory input-Error) × Direct i slow × Direct (lifted k i) (Ok tr) × Saves slow tr)
+-- What `Planned` says of such a request: the planner found it.
+found : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → (sided i ≡ false) × (special i ≡ false) → Planned i (Ok tr) → Found-at Position (without i) i tr
+found i tr at (same, usual) plan =
+    let even = subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) same plan in
+    let plain = subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (ramping i.control i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) usual even in
+    subst (λ c. Found-at c (without i) i tr) at (subst (λ c. cond (ramping c i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) at plain).1
 
-even-of : (i : input-Input) → i.control ≡ Position → Zero (to_bits i.limits.v_min) → Zero (to_bits i.limits.a_min) → sided i ≡ false
-even-of i at v a =
-    let z : (n : ℕ) → n % 9223372036854775808 ≡ 0 → eqb (n % 9223372036854775808) 0 ≡ true = λ n h. grind_qf only (h) in
-    ap (λ c. sided-at c i.limits) at
-    ∙ ap₂ (λ a b. not ((a || (ltb (to_bits i.limits.v_max) sign-bit && eqb (to_bits i.limits.v_min) (to_bits i.limits.v_max + sign-bit)))
-        && (b || (ltb (to_bits i.limits.a_max) sign-bit && eqb (to_bits i.limits.a_min) (to_bits i.limits.a_max + sign-bit)))))
-        (z _ v) (z _ a)
+-- ---- With a jerk limit
 
-shown : (i : input-Input) (tr : sample-Trajectory) → Jerked i → Room 1024 i.limits.j_max → Planned i (Ok tr)
-    → (limit-word (to_bits i.limits.j_max) ≡ true)
-      × ◌⊎◌ {0, 1} (tr.j ≡ to_bits i.limits.j_max) ((k : ℕ) × Raised-by i tr k)
-shown i tr m room h = by (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) (even-of i m.0 m.4 m.5) h)
-  where
-    by : Planned-even i (Ok tr) → (limit-word (to_bits i.limits.j_max) ≡ true)
-        × ◌⊎◌ {0, 1} (tr.j ≡ to_bits i.limits.j_max) ((k : ℕ) × Raised-by i tr k)
-    by (inl h) = let o = one-solve i tr m (placed-direct i _ m.0 h) in (o.1, inl o.0)
-    by (inr (way, (slow, first, (k, some, small, second, saves, _)))) =
-        let d = placed-solved i slow m.0 first in
-        let quick = placed-direct (lifted k i) tr m.0 second in
-        let o = one-solve (lifted k i) tr (jerked-on k i m) quick in
-        let w = raised-word k i.limits.j_max (omega only (room, small)) o.1 in
-        (w.1, inr (k, (way, some, small, o.0 ∙ w.0, (slow, d, quick, saves))))
+pub nothing : (k x : ℚ) (y : Float) → x ≡ Q0 → Reads (k ⊠ x) y → val y ≡ Q0
+nothing k x y none (_, inl is) = is ∙ ap (λ x. k ⊠ x) none ∙ ring (reify atom) (unfold alike in tt)
+nothing k x y none (_, inr (_, is)) = is
 
-near' : (i : input-Input) → Marked i → Jerked i × Room 1024 i.limits.j_max
-near' i m = ((m.0, m.1, m.2, m.4, m.5, m.6), omega only (m.3))
+abbrev pub Under-way : input-Input → Type 0
+Under-way i = (¬ (Rests i i.current)) × (¬ (Rests i i.target))
 
--- A plan for limits raised twice shows at least both raises.
-pub at-least : (m n : ℕ) (i : input-Input) (tr : sample-Trajectory) → m + n ≤ 2048 → Marked i → Planned (lifted n (lifted m i)) (Ok tr)
-    → to_bits i.limits.j_max + m + n ≤ tr.j
-at-least m n i tr small mark h =
-    let x = i.limits.j_max in
-    let room-n : Room (n + 1024) (lift m x) = room-on m (n + 1024) x (omega only (mark.3, small)) in
-    let s = shown (lifted n (lifted m i)) tr (jerked-on n (lifted m i) (jerked-on m i (near' i mark).0)) (room-on n 1024 (lift m x) room-n) h in
-    let one' = raised-word n (lift m x) (omega only (room-n)) s.0 in
-    let two = raised-word m x (omega only (mark.3, small)) one'.1 in
-    elim s.1 [ | inl k ↦ omega only (k, one'.0, two.0) | inr k ↦ omega only (k.1.3, one'.0, two.0) ]
-
--- ---- The three.
-
--- Nothing is raised from rest, nor to rest.
-pub needless : (i : input-Input) (tr : sample-Trajectory) → Marked i → ¬ (Under-way i) → to_bits i.limits.j_max + 1 ≤ tr.j → ¬ (Planned i (Ok tr))
-needless i tr m never up h =
-    elim (shown i tr (near' i m).0 (near' i m).1 h).1 [ | inl k ↦ absurd (omega only (k, up)) | inr k ↦ never k.1.0 ]
-
--- Nor beyond the cap.
-pub above : (i : input-Input) (tr : sample-Trajectory) → Marked i → to_bits i.limits.j_max + 1025 ≤ tr.j → ¬ (Planned i (Ok tr))
-above i tr m up h =
-    elim (shown i tr (near' i m).0 (near' i m).1 h).1 [ | inl k ↦ absurd (omega only (k, up)) | inr k ↦ absurd (omega only (k.1.3, k.1.2, up)) ]
-
--- Nor by k where that saves too little.
-pub vain : (k : ℕ) (i : input-Input) (tr : sample-Trajectory) → Marked i → 1 ≤ k → tr.j ≡ to_bits i.limits.j_max + k
-    → ((slow : Result sample-Trajectory input-Error) → (quick : sample-Trajectory) → Direct i slow → Direct (lifted k i) (Ok quick) → ¬ (Saves slow quick))
-    → ¬ (Planned i (Ok tr))
-vain k i tr m some is less h =
-    elim (shown i tr (near' i m).0 (near' i m).1 h).1 [
-      | inl q ↦ absurd (omega only (q, is, some))
-      | inr q ↦
-        let same : q.0 ≡ k = omega only (q.1.3, is) in
-        let (slow, d, quick, saves) = q.1.4 in
-        less slow tr d (subst (λ n. Direct (lifted n i) (Ok tr)) same quick) saves
+-- A motion shows the jerk limit w of the request, or the one 1024 numbers above it if the joint moves at both ends and that saves enough.
+shown : (i : input-Input) (tr : sample-Trajectory) (w : ℕ) → T (F.fits binary64 i.limits.j_max) → to_bits i.limits.j_max ≡ w → w + 1024 ≤ TOP → Smooth i tr
+    → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Saving i tr)
+shown i tr w fit word room
+    (u, r, s, e, l, q, unit, sees, limits, (m, _, holding, plan), (_, _, _, _, _, _, _, _, _, _, _, (fj, _), holds)) =
+    elim plan [
+      | inl h ↦ inl (given h)
+      | inr (first, wide, slow, moves-s, moves-e, widened, quick, saves) ↦ elim widened [
+          | inr (_, same) ↦ inl (given (subst (λ x. Row-Planned s e x.limits q) same quick))
+          | inl (_, _, up') ↦
+            let is : wide.limits.j_max ≡ from_bits (w + 1024) = ap (λ x. x.limits.j_max) up' ∙ lift-word m.j_max w (ap (λ x. to_bits x) j-is ∙ word) room in
+            let fin : IsFinite (from_bits (w + 1024)) = subst IsFinite is quick.0.1.4.0 in
+            inr ((goes i.current s.v s.a sees.2 sees.4 moves-s, goes i.target e.v e.a sees.3 sees.5 moves-e),
+                 carried quick ∙ ap val is ∙ value-of_bits (w + 1024) (omega only (room)) fin,
+                 (u, r, s, e, m, wide.limits, first, q, unit, sees, j-is, slow, quick, saves, holds.8))
+        ]
     ]
+  where
+    j-is : m.j_max ≡ i.limits.j_max
+    j-is = elim holding [ | inl same ↦ ap (λ x. x.j_max) same | inr (_, _, _, same, _, _) ↦ same ] ∙ limits.0
+    carried : {l' : one_check-Limits} → Row-Planned s e l' q → value tr.j ≡ val l'.j_max
+    carried {l'} ((_, asks, _), is, _) =
+        let some : Q0 ≺ val q.jerk = λ low. lin (is & asks.4.1 & low) (reify atom) unfold follows in tt in
+        ap value holds.8 ∙ value-to_bits q.jerk (numbered q.jerk some) fj ∙ is
+    given : Row-Planned s e m q → value tr.j ≡ value w
+    given h =
+        let fin : IsFinite i.limits.j_max = subst IsFinite j-is h.0.1.4.0 in
+        carried h ∙ ap val j-is ∙ sym (value-to_bits i.limits.j_max fin fit) ∙ ap value word
+    goes : (x : input-State) (v a : Float) → Reads (r ⊠ r ⊠ val x.v) v → Reads (r ⊠ val x.a) a → Moves m v a → ¬ (Rests i x)
+    goes x v a rv ra (inl moves) (v0, _) = moves (nothing (r ⊠ r) _ v v0 rv)
+    goes x v a rv ra (inr (_, moves)) (_, inl a0) = moves (nothing r _ a a0 ra)
+    goes x v a rv ra (inr (_, moves)) (_, inr (_, none)) = absurd (omega only (none, word, room))
+
+-- Such a request stays one under limits k numbers higher.
+pub marked-on : (k : ℕ) (i : input-Input) → k ≤ 2048 → Marked i
+    → (to_bits (lifted k i).limits.j_max ≡ to_bits i.limits.j_max + k) × (sided (lifted k i) ≡ false) × (special (lifted k i) ≡ false)
+marked-on k i small (at, (v, a, j), _, _) =
+    let V = raised-word k i.limits.v_max (omega only (small)) v in
+    let A = raised-word k i.limits.a_max (omega only (small)) a in
+    let J = raised-word k i.limits.j_max (omega only (small)) j in
+    let zero : to_bits (from_bits 0) ≡ 0 = word-bits 0 omega in
+    let S = usual (lifted k i) at (some V v) (some A a) zero zero (omega only (J, j, small), omega only (J, j, small)) in
+    (J, S.0, S.1)
+  where
+    some : {x y : Float} → to_bits y ≡ to_bits x + k → Low x → Bounded y
+    some is low = omega only (is, low, small)
+
+both : (i : input-Input) (tr : sample-Trajectory) (w : ℕ) → i.control ≡ Position → (sided i ≡ false) × (special i ≡ false) → T (F.fits binary64 i.limits.j_max)
+    → to_bits i.limits.j_max ≡ w → w + 1024 ≤ TOP → Planned i (Ok tr) → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Saving i tr)
+both i tr w at usual fit word room plan =
+    let free : without i ≡ false = grind_qf only (word, room) in
+    shown i tr w fit word room (subst (λ b. Found-at Position b i tr) free (found i tr at usual plan))
+
+-- A raise by k is not an answer to the request itself, unless it is one that the contract allows.
+pub beyond : (k : ℕ) (i : input-Input) (tr : sample-Trajectory) → 1 ≤ k → k ≤ 2048 → Marked i → T (F.fits binary64 i.limits.j_max) → T (F.fits binary64 (lifted k i).limits.j_max)
+    → Planned (lifted k i) (Ok tr) → Planned i (Ok tr) → Under-way i × (k ≡ 1024) × Saving i tr
+beyond k i tr some small mark fit fit' wide own =
+    let w = to_bits i.limits.j_max in
+    let (J, S0, S1) = marked-on k i small mark in
+    let room : w + 4096 ≤ TOP = mark.1.2.1 in
+    let own' = both i tr w mark.0 (usual i mark.0 (omega only (mark.1.0)) (omega only (mark.1.1)) mark.2 mark.3 (omega only (mark.1.2))) fit refl (omega only (room)) own in
+    let wide' = both (lifted k i) tr (w + k) mark.0 (S0, S1) fit' J (omega only (room, small)) wide in
+    elim own' [
+      | inl a ↦ absurd (elim wide' [
+          | inl b ↦ apart w (w + k) (omega only (some)) (omega only (room, small)) (sym a ∙ b)
+          | inr (_, b, _) ↦ apart w (w + k + 1024) omega (omega only (room, small)) (sym a ∙ b)
+        ])
+      | inr (moves, a, saves) ↦ elim wide' [
+          | inl b ↦ (moves, elim (order k 1024) [
+              | inl less ↦ absurd (apart (w + k) (w + 1024) (omega only (less)) (omega only (room)) (sym b ∙ a))
+              | inr (inl is) ↦ is
+              | inr (inr more) ↦ absurd (apart (w + 1024) (w + k) (omega only (more)) (omega only (room, small)) (sym a ∙ b))
+            ], saves)
+          | inr (_, b, _) ↦ absurd (apart (w + 1024) (w + k + 1024) (omega only (some)) (omega only (room, small)) (sym a ∙ b))
+        ]
+    ]
+  where
+    order : (a b : ℕ) → (a < b) ⊎ ((a ≡ b) ⊎ (b < a))
+    order a b = omega
 
 -- ---- Without a jerk limit
 
--- A joint at the speed 0 does not start in motion, whatever acceleration is given for it.
-still-start : (i : input-Input) → Zero (to_bits i.current.v) → (to_bits i.limits.j_max ≡ infinity) ⊎ Zero (to_bits i.current.a) → starts i ≡ false
-still-start i v (inl free) =
-    let a : eqb (to_bits i.limits.j_max) infinity ≡ true = (eqb-eq-true_iff _ _).1 free in
-    grind_qf only (v, a)
-still-start i v (inr a) = grind_qf only (v, a)
-
-unjerked-on : (k : ℕ) (i : input-Input) → Unjerked-any i → Unjerked-any (lifted k i)
-unjerked-on k i m =
-    (m.0, (eqb-eq-true_iff _ _).0 (still-limited k i.limits.j_max ∙ (eqb-eq-true_iff _ _).1 m.1), m.2, m.3, same-extended k i ∙ m.4, refl, refl)
-
--- Its motion carries the acceleration limit as given.
-as-given : (i : input-Input) (tr : sample-Trajectory) → Unjerked-any i → Planned i (Ok tr)
-    → (tr.lim ≡ to_bits i.limits.a_max) × (limit-word (to_bits i.limits.a_max) ≡ true)
-as-given i tr m h = by (subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) (even-of i m.0 m.5 m.6) h)
+-- A motion from rest shows the acceleration limit of the request, whatever is said of an acceleration at its start.
+as-given : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → T (F.fits binary64 i.limits.a_max) → Bounded i.limits.a_max → val i.current.v ≡ Q0 → Plainly i tr
+    → value tr.lim ≡ value (to_bits i.limits.a_max)
+as-given i tr at fit low rest
+    (u, r, c, d, s, e, l, q, _, ((c-d, _), c1), sees, limits, (m, _, holding, plan, _, (w0, w1, w2, w, _, _, _, same, _, words))) =
+    elim plan [ | inl h ↦ given h | inr (_, _, _, moves, _, _, _, _) ↦ absurd (still moves) ]
   where
-    solve : PlannedAt Position true i (Ok tr) → (tr.lim ≡ to_bits i.limits.a_max) × (limit-word (to_bits i.limits.a_max) ≡ true)
-    solve (inl (cap, asked, (r, h, s, down, _, _, _, holds))) = (holds.9, limit-is _ asked.6.1)
-    solve (inr (inl h)) = absurd (m.3 h.2.1)
-    solve (inr (inr (cap, asked, (q, down, _, _, _, holds)))) = (holds.9, limit-is _ asked.6.1)
-    by : Planned-even i (Ok tr) → (tr.lim ≡ to_bits i.limits.a_max) × (limit-word (to_bits i.limits.a_max) ≡ true)
-    by (inl h) =
-        solve (subst (λ b. PlannedAt Position b i (Ok tr)) ((eqb-eq-true_iff _ _).1 m.1)
-          (subst (λ c. PlannedAt c (eqb (to_bits i.limits.j_max) infinity) i (Ok tr)) m.0 (subst (λ b. PlannedFor b i (Ok tr)) m.4 (placed-direct i _ m.0 h))))
-    by (inr h) = absurd (false≢true (sym (still-start i m.2 (inl m.1)) ∙ h.0.0))
+    x : Float
+    x = i.limits.a_max
+    v0 : val s.v ≡ Q0
+    v0 = nothing (r ⊠ c) _ s.v (ap (λ c. val (speed c i.current)) at ∙ rest) sees.2
+    still : Moves m s.v s.a → ⊥
+    still (inl moves) = moves v0
+    still (inr (_, moves)) = moves sees.4
+    x-is : value (to_bits x) ≡ val x
+    x-is =
+        let F' : to_bits x % (2 ^ 63) < 9218868437227405312 = omega only (low) in
+        value-to_bits x (finite-is x fit F') fit
+    some : Q0 ≺ val x
+    some = λ none. strict 0 (to_bits x) (omega only (low)) (omega only (low)) (lin (none & x-is & zero-word) (reify atom) unfold follows in tt)
+    size-0 : abs Q0 ≼ Q0
+    size-0 = O.abs-≤ ℚ_algebra Q0 Q0 (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+    given : Plain-Planned s e m q → value tr.lim ≡ value (to_bits x)
+    given (_, _, rate-is) =
+        let l-is : val l.a_max ≡ c ⊠ val x = limits.3 ∙ ap (λ k. c ⊠ val (rate k i.limits)) at in
+        let m-is : val m.a_max ≡ c ⊠ val x = elim holding [
+            | inl is ↦ ap (λ l. val l.a_max) is ∙ l-is
+            | inr (_, _, (_, inl is), _, _, _) ↦ is ∙ l-is
+            | inr (_, _, (more, inr is), _, _, _) ↦ absurd (some (lin (more & is & l-is & ap abs sees.4 & size-0 & c1 ✕ total _ _ some & total _ _ some) (reify atom) unfold follows in tt))
+          ] in
+        let word-is : tr.lim ≡ w = (subst (λ k. Ramp-words k i w w0 w1 w2 tr q.down) at words).9 in
+        let all : c ⊠ value w ≡ c ⊠ val x = same ∙ ap val rate-is ∙ m-is in
+        let level : value w ≡ val x = lin (multiple d all & multiple (value w) c-d & multiple (val x) c-d) (reify atom) unfold follows in tt in
+        ap value word-is ∙ level ∙ sym x-is
 
-pub unread : (i : input-Input) (tr : sample-Trajectory) → Unjerked i → Planned (lifted 1 i) (Ok tr) → ¬ (Planned i (Ok tr))
-unread i tr m raised h =
+-- So a raise from rest is no answer, though an acceleration is given that is not read.
+pub unread : (i : input-Input) (tr : sample-Trajectory) → Unjerked i → val i.current.v ≡ Q0 → T (F.fits binary64 i.limits.a_max) → T (F.fits binary64 (lifted 1 i).limits.a_max)
+    → Planned (lifted 1 i) (Ok tr) → Planned i (Ok tr) → ⊥
+unread i tr (at, (v, a, j), v0, a0) rest fit fit' wide own =
     let x = i.limits.a_max in
-    let any : Unjerked-any i = (m.0, m.1, m.2, m.3, m.5, m.6, m.7) in
-    let own = as-given i tr any h in
-    let up = as-given (lifted 1 i) tr (unjerked-on 1 i any) raised in
-    let by-one = raised-word 1 x (omega only (m.4)) up.1 in
-    omega only (own.0, up.0, by-one.0)
-
--- ---- For a group.
-
-pub unmoved : (ms : List line-Member) → Unmoved ms → some-starts ms ≡ false
-unmoved [] h = refl
-unmoved (m ∷ ms) h = ap₂ (λ a b. a || b) (still-start m.input h.0.0 h.0.1) (unmoved ms h.1)
-
--- The jerk limit of the first joint, and the one that its motion carries.
-abbrev pub given : List line-Member → ℕ
-given [] = 0
-given (m ∷ ms) = to_bits m.input.limits.j_max
-
-abbrev pub first-of : List sample-Shared → ℕ
-first-of [] = 0
-first-of (g ∷ gs) = g.j
-
-abbrev pub first : group-Plan → ℕ
-first p = first-of p.motions
-
-abbrev Jerked-first : List line-Member → Type 0
-Jerked-first [] = ⊥
-Jerked-first (m ∷ ms) = (lines (m ∷ ms) ≤ 1) × (¬ (to_bits m.input.limits.j_max ≡ infinity)) × (inert m.input ≡ false)
-
-same-inert : (k : ℕ) (i : input-Input) → inert (lifted k i) ≡ inert i
-same-inert k i = grind_qf only (same-frozen k i, still-limited k i.limits.a_max, still-limited k i.limits.j_max)
-
-written-rate : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → ¬ (to_bits i.limits.j_max ≡ infinity) → Posed (stood i) q → Valid q → Wrote i t q p g
-    → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
-written-rate i t (Uneven q) p g some h ok wr = absurd h
-written-rate i t (Skew q) p g some h ok wr = absurd h
-written-rate i t (Jerky (d, u, b, w, f, v, a, j)) (Level p) g some h ok wr = absurd wr
-written-rate i t (Plain (true, p, q, u, w, l, r)) (Mix x) g some h ok wr = absurd wr
-written-rate i t (Plain (false, p, q, u, w, l, r)) (Mix x) g some h ok wr = absurd wr
-written-rate i t (Jerky (d, u, b, w, f, v, a, j)) (Mix (c, part, low, high)) g some h ok wr =
-    (wr.0.3 ∙ h.11, subst (λ n. limit-word n ≡ true) h.11 (limit-is j ok.10))
-written-rate i t (Plain (true, p, q, u, w, l, r)) (Level x) g some h ok wr = absurd (some h.1.0)
-written-rate i t (Plain (false, p, q, u, w, l, r)) (Level x) g some (fin, inl h) ok wr = absurd (some h.1.0)
-written-rate i t (Plain (false, p, q, u, w, l, r)) (Level x) g some (fin, inr h) ok wr =
-    let wr' = subst (λ b. cond b
-          (Levelled 2 t r x g × Ends g p u 9223372036854775808 q w 0 × KeepsPositionPlain t (false, p, q, u, w, l, r) x g × Formed g × Spanned g)
-          (Levelled 1 t r x g × Ends g (to_bits i.current.p) p u 0 q w × KeepsVelocityJerk t (false, p, q, u, w, l, r) x g × Formed g × Spanned g)) h.0 wr in
-    (wr'.0.3 ∙ h.7, subst (λ n. limit-word n ≡ true) h.7 (limit-is r ok.3))
-
--- The same where the limits differ by direction.
-parted-rate : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → Parted i q → Wrote i t q p g
-    → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
-parted-rate i t (Jerky q) p g h wr = absurd h
-parted-rate i t (Plain q) p g h wr = absurd h
-parted-rate i t (Uneven q) (Level x) g h wr = absurd wr
-parted-rate i t (Skew q) (Mix x) g h wr = absurd wr
-parted-rate i t (Uneven (d, u, b, w, f, lo, hi, n, p, j)) (Mix (c, part, low, high)) g h wr = (wr.0.3 ∙ h.12, limit-is _ h.3.2.2)
-parted-rate i t (Skew (g', p, q, u, w, a, r, l)) (Level x) g h wr = (wr.0.3 ∙ h.10, limit-is _ h.2.2)
-
-asked-rate : (i : input-Input) (t : ℕ) (q : JointV) (p : MotionV) (g : sample-Shared) → (¬ (to_bits i.limits.j_max ≡ infinity)) × (inert i ≡ false) → Asked i q → Valid q → Wrote i t q p g
-    → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
-asked-rate i t q p g some h ok wr = pick (sided i) h
+    let V = raised-word 1 i.limits.v_max omega v in
+    let A = raised-word 1 x omega a in
+    let far : (ltb 0 (to_bits i.limits.j_max) && leb (to_bits i.limits.j_max + 1) TOP) ≡ false = grind_qf only (j) in
+    let J : to_bits (up 1 i.limits.j_max) ≡ infinity = ap (λ b. to_bits (cond b (from_bits (to_bits i.limits.j_max + 1)) i.limits.j_max)) far ∙ j in
+    let zero : to_bits (from_bits 0) ≡ 0 = word-bits 0 omega in
+    let one' = as-given i tr at fit (omega only (a)) rest (plainly i at (omega only (v)) (omega only (a)) j v0 a0 own) in
+    let two = as-given (lifted 1 i) tr at fit' (omega only (A, a)) rest (plainly (lifted 1 i) at (omega only (V, v)) (omega only (A, a)) J zero zero wide) in
+    apart (to_bits x) (to_bits x + 1) omega (omega only (a)) (sym one' ∙ two ∙ ap value A)
   where
-    pick : (b : Bool) → cond b (Parted i q) (cond (inert i) (Coasting i q) (Posed (stood i) q)) → (g.j ≡ to_bits i.limits.j_max) × (limit-word (to_bits i.limits.j_max) ≡ true)
-    pick true h = parted-rate i t q p g h wr
-    pick false h = written-rate i t q p g some.0 (subst (λ b. cond b (Coasting i q) (Posed (stood i) q)) some.1 h) ok wr
-
-first-rate : (t : ℕ) (m : line-Member) (ms : List line-Member) (qs : List JointV) (ps : List MotionV) (gs : List sample-Shared) → (¬ (to_bits m.input.limits.j_max ≡ infinity)) × (inert m.input ≡ false)
-    → Asks (inputs (m ∷ ms)) qs → Writes t (inputs (m ∷ ms)) qs ps gs
-    → (first-of gs ≡ to_bits m.input.limits.j_max) × (limit-word (to_bits m.input.limits.j_max) ≡ true)
-first-rate t m ms [] ps gs some h w = absurd h
-first-rate t m ms (q ∷ qs) [] gs some h w = absurd w
-first-rate t m ms (q ∷ qs) (p ∷ ps) [] some h w = absurd w
-first-rate t m ms (q ∷ qs) (p ∷ ps) (g ∷ gs) some h w =
-    asked-rate m.input t q p g some h.0.0 h.0.1
-      (subst (λ b. cond b (Coasted m.input t g) (Wrote m.input t q p g)) some.1 w.0)
-
-one-group : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Jerked-first ms → Exact ms pace (Ok p)
-    → (first p ≡ given ms) × (limit-word (given ms) ≡ true)
-one-group [] pace p m h = absurd m
-one-group (m ∷ ms) pace p mark (inl (_, (qs, ps, k, n, asks, _, _, writes, _, _))) = first-rate p.duration m ms qs ps p.motions (mark.1, mark.2) asks writes
-one-group (m ∷ ms) pace p mark (inr (c, n, r, is, q, rest)) = absurd (omega only (mark.0, q.0))
-
-same-lines : (k : ℕ) (ms : List line-Member) → lines (lifted-all k ms) ≡ lines ms
-same-lines k [] = refl
-same-lines k (m ∷ ms) = ap (λ n. cond m.line 1 0 + n) (same-lines k ms)
-
-first-on : (k : ℕ) (ms : List line-Member) → Jerked-first ms → Jerked-first (lifted-all k ms)
-first-on k [] m = m
-first-on k (m ∷ ms) mark = (subst (λ n. n ≤ 1) (sym (same-lines k (m ∷ ms))) mark.0, still-finite k m.input.limits.j_max mark.1, same-inert k m.input ∙ mark.2)
-
-abbrev Room-first : ℕ → List line-Member → Type 0
-Room-first n ms = given ms + n ≤ TOP
-
-given-word : (k : ℕ) (ms : List line-Member) → Jerked-first ms → Room-first k ms → limit-word (given (lifted-all k ms)) ≡ true
-    → (given (lifted-all k ms) ≡ given ms + k) × (limit-word (given ms) ≡ true)
-given-word k [] m room h = absurd m
-given-word k (m ∷ ms) mark room h = raised-word k m.input.limits.j_max room h
-
-given-room : (m n : ℕ) (ms : List line-Member) → Jerked-first ms → Room-first (m + n) ms → Room-first n (lifted-all m ms)
-given-room m n [] mark room = absurd mark
-given-room m n (x ∷ ms) mark room = room-on m n x.input.limits.j_max room
-
-abbrev Raised-group : List line-Member → group-Pace → group-Plan → ℕ → Type 1
-Raised-group ms pace p k =
-    Moves-on ms × (1 ≤ k) × (k ≤ 1024) × (first p ≡ given ms + k)
-    × ((slow : Result group-Plan line-Fault) × Exact ms pace slow
-       × ((ls : List line-Member) × Lifts k ms ls × Exact ls pace (Ok p)) × Saves-all slow p)
-
-lifts-lines : (k : ℕ) (ms ls : List line-Member) → Lifts k ms ls → lines ls ≡ lines ms
-lifts-lines k [] [] w = refl
-lifts-lines k [] (l ∷ ls) w = absurd w
-lifts-lines k (m ∷ ms) [] w = absurd w
-lifts-lines k (m ∷ ms) (l ∷ ls) w =
-    let line : l.line ≡ m.line = elim w.0 [ inl up ↦ ap (λ x. x.line) up.2 | inr as-was ↦ ap (λ x. x.line) as-was.1 ] in
-    ap (λ n. cond l.line 1 0 + n) (lifts-lines k ms ls w.1) ∙ ap (λ b. cond b 1 0 + lines ms) line
-
--- The first joint is raised as far as the group, or not at all.
-first-lifted : (k : ℕ) (ms ls : List line-Member) → Jerked-first ms → Lifts k ms ls
-    → Jerked-first ls × ((given ls ≡ given (lifted-all k ms)) ⊎ (given ls ≡ given ms))
-first-lifted k [] ls mark w = absurd mark
-first-lifted k (m ∷ ms) [] mark w = absurd w
-first-lifted k (m ∷ ms) (l ∷ ls) mark w =
-    let few : lines (l ∷ ls) ≤ 1 = subst (λ n. n ≤ 1) (sym (lifts-lines k (m ∷ ms) (l ∷ ls) w)) mark.0 in
-    let word : line-Member → ℕ = λ x. to_bits x.input.limits.j_max in
-    elim w.0 [
-      | inl up ↦ ((few, (λ e. still-finite k m.input.limits.j_max mark.1 (sym (ap word up.2) ∙ e)), ap (λ x. inert x.input) up.2 ∙ same-inert k m.input ∙ mark.2), inl (ap word up.2))
-      | inr as-was ↦ ((few, (λ e. mark.1 (sym (ap word as-was.1) ∙ e)), ap (λ x. inert x.input) as-was.1 ∙ mark.2), inr (ap word as-was.1))
-    ]
-
-all-shown : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Jerked-first ms → Room-first 1024 ms → Arranged ms pace (Ok p)
-    → (limit-word (given ms) ≡ true) × ◌⊎◌ {0, 1} (first p ≡ given ms) ((k : ℕ) × Raised-group ms pace p k)
-all-shown ms pace p m room (inl h) = let o = one-group ms pace p m h in (o.1, inl o.0)
-all-shown ms pace p m room (inr (way, (slow, d, (k, some, small, (ls, up, quick), saves)))) =
-    let f = first-lifted k ms ls m up in
-    let o = one-group ls pace p f.0 quick in
-    elim f.1 [
-      | inl is ↦
-        let w = given-word k ms m (omega only (room, small)) (ap limit-word (sym is) ∙ o.1) in
-        (w.1, inr (k, (way, some, small, o.0 ∙ is ∙ w.0, (slow, d, (ls, up, quick), saves))))
-      | inr same ↦ (ap limit-word (sym same) ∙ o.1, inl (o.0 ∙ same))
-    ]
-
-marked-near : (ms : List line-Member) → Marked-first ms → Jerked-first ms × Room-first 4096 ms
-marked-near [] m = absurd m
-marked-near (x ∷ ms) m = ((m.0, m.1, m.3), m.2)
-
-pub all-at-least : (m n : ℕ) (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → m + n ≤ 2048 → Marked-first ms
-    → Arranged (lifted-all n (lifted-all m ms)) pace (Ok p) → given ms + m + n ≤ first p
-all-at-least m n ms pace p small mark h =
-    let c = marked-near ms mark in
-    let once = first-on m ms c.0 in
-    let room-n : Room-first (n + 1024) (lifted-all m ms) = given-room m (n + 1024) ms c.0 (omega only (c.1, small)) in
-    let s = all-shown (lifted-all n (lifted-all m ms)) pace p (first-on n (lifted-all m ms) once) (given-room n 1024 (lifted-all m ms) once room-n) h in
-    let one' = given-word n (lifted-all m ms) once (omega only (room-n)) s.0 in
-    let two = given-word m ms c.0 (omega only (c.1, small)) one'.1 in
-    elim s.1 [ | inl k ↦ omega only (k, one'.0, two.0) | inr k ↦ omega only (k.1.3, one'.0, two.0) ]
-
-abbrev Seen : List line-Member → group-Pace → group-Plan → Type 1
-Seen ms pace p = ◌⊎◌ {0, 1} (first p ≡ given ms) ((k : ℕ) × Raised-group ms pace p k)
-
-seen : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Marked-first ms → Arranged ms pace (Ok p) → Seen ms pace p
-seen ms pace p m h = let c = marked-near ms m in (all-shown ms pace p c.0 (omega only (c.1)) h).1
-
-pub all-needless : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Marked-first ms → ¬ (Moves-on ms) → given ms + 1 ≤ first p
-    → ¬ (Arranged ms pace (Ok p))
-all-needless ms pace p m never up h = elim (seen ms pace p m h) [ | inl k ↦ absurd (omega only (k, up)) | inr k ↦ never k.1.0 ]
-
-pub all-above : (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Marked-first ms → given ms + 1025 ≤ first p → ¬ (Arranged ms pace (Ok p))
-all-above ms pace p m up h =
-    elim (seen ms pace p m h) [ | inl k ↦ absurd (omega only (k, up)) | inr k ↦ absurd (omega only (k.1.3, k.1.2, up)) ]
-
-pub all-vain : (k : ℕ) (ms : List line-Member) (pace : group-Pace) (p : group-Plan) → Marked-first ms → 1 ≤ k → first p ≡ given ms + k
-    → ((slow : Result group-Plan line-Fault) → (quick : group-Plan) → (ls : List line-Member) → Lifts k ms ls
-        → Exact ms pace slow → Exact ls pace (Ok quick) → ¬ (Saves-all slow quick))
-    → ¬ (Arranged ms pace (Ok p))
-all-vain k ms pace p m some is less h =
-    elim (seen ms pace p m h) [
-      | inl q ↦ absurd (omega only (q, is, some))
-      | inr q ↦
-        let same : q.0 ≡ k = omega only (q.1.3, is) in
-        let (slow, d, (ls, up, quick), saves) = q.1.4 in
-        less slow p ls (subst (λ n. Lifts n ms ls) same up) d quick saves
-    ]
+    plainly : (i : input-Input) → i.control ≡ Position → Bounded i.limits.v_max → Bounded i.limits.a_max → to_bits i.limits.j_max ≡ infinity → to_bits i.limits.v_min ≡ 0
+        → to_bits i.limits.a_min ≡ 0 → Planned i (Ok tr) → Plainly i tr
+    plainly i at v a j v0 a0 plan =
+        subst (λ b. Found-at Position b i tr) (ap (λ j. eqb j infinity) j) (found i tr at (usual i at v a v0 a0 (omega only (j), omega only (j))) plan)
