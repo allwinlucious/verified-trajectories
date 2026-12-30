@@ -3,8 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.motion.crate.given use checked-briefly-given, checked-jerk-given, checked-slid-given, checked-slid_sides-given, checked-uneven-given
 from Rattle.motion.crate.given use
-    axes-plan_axes-given, axes-stretched-given, curve-steps-given, jerk-turning-given, near-at-given, near-below-size-type, reason-broken-given, reason-broken_sided-given,
-    reason-broken_axis-given, reason-check_axes-given, sample-search-size-type, stop-brief-given, stop-kept-given, times-shortest_times-given
+    axes-common-given, axes-each-given, axes-plan_axes-given, axes-rows-given, axes-stretched-given, curve-steps-given, jerk-turning-given, near-at-given, near-below-size-type, reason-broken-given, reason-broken_sided-given,
+    reason-broken_axis-given, reason-check_axes-given, sample-search-size-type, stop-trimmed-given, times-shortest_times-given
 from Rattle.motion.crate.proofs.Enclosed use held, remaining
 from Rattle.motion.crate.proofs.Rate use Ahead
 from Rattle.motion.specs use counted, value, velocity_row, walked
@@ -13,10 +13,16 @@ from Rattle.motion.specs.Quick use Curve, Left, pace, passed_by, span
 from Rattle.pairs.specs use exact, part
 from Rattle.motion.specs.Reason use All-hold, Before, HoldsEven, HoldsSided, Keeps
 from Rattle.motion.specs.Times use Owns
-from Rattle.motion.types use axes-Axis
-from RattleGenerated.Prelude use List, Lift, Ok, ◌^◌, ◌⊎◌, ◌/◌, false, true, length, take, ℕ, ◌-◌, ◌*◌, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌ as ◌≤ₙ◌
+from Rattle.motion.types use axes-Axis, axes-Lengths, input-Limits, sample-Trajectory
+from Rattle.motion.specs.Axes use Among-gaps, gap, own-time, Rows, Shares, Spelled
+use Rattle.fast.specs.Clause as Clause
+from native.List use get_elem?
+from Rattle.core.specs.Numbers.F64 use abs
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, Lift, Ok, Some, [], ⊤, ◌∷◌, ◌≢◌, ◌<◌ as ◌<ₙ◌, ◌^◌, ◌⊎◌, ◌/◌, false, true, length, take, ℕ, ◌-◌, ◌*◌, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌ as ◌≤ₙ◌
 from RattleOwnership.References use RefValue
-from reals.Rational.Rat use nat, ℚ, 𝟘, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌≤◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌
 
 abbrev pub sample-search-size {𝓁} : sample-search-size-type {𝓁}
 sample-search-size _ _ _ _ lo hi _ _ _ = hi - lo
@@ -61,12 +67,60 @@ jerk-turning = record {
   loop-i-measure = λ now. 7 - now.i;
 }
 
+abbrev pub Limited : input-Limits → Type 0
+Limited l = Clause.Limit l.v_max × Clause.Limit l.a_max × Clause.Limit l.j_max
+
+-- One of the joints has the way `way` and the limits l, and none of the first i has a longer one.
+abbrev pub Farthest : List axes-Axis → ℕ → Float → input-Limits → Type 0
+Farthest as' i way l =
+    (IsFinite way × (𝟘 ≤ val way) × Limited l)
+    × ((k : ℕ) × (a : axes-Axis) × (get_elem? as' k ≡ Some a) × (way ≡ abs (gap a)) × (l ≡ a.limits))
+    × ((k : ℕ) (a : axes-Axis) → k <ₙ i → get_elem? as' k ≡ Some a → val (abs (gap a)) ≤ val way)
+
+-- The limits l for the way `way` keep the first i joints within theirs.
+abbrev pub Shared-by : List axes-Axis → ℕ → Float → input-Limits → Type 0
+Shared-by as' i way l =
+    Limited l
+    × ((k : ℕ) (a : axes-Axis) → k <ₙ i → get_elem? as' k ≡ Some a
+       → Shares way a l.v_max a.limits.v_max × Shares way a l.a_max a.limits.a_max × Shares way a l.j_max a.limits.j_max)
+
+abbrev pub axes-common {𝓁} : axes-common-given {𝓁, _}
+axes-common = record {
+  loop-i = λ now. (now.i ≤ₙ length now.axes.now) × Farthest now.axes.now now.i now.way now.all;
+  loop-i-measure = λ now. length now.axes - now.i;
+  loop-i-2 = λ now. (now.i ≤ₙ length now.axes.now) × (IsFinite now.way × (𝟘 ≤ val now.way) × (abs now.way ≡ now.way)) × Among-gaps now.axes.now now.way × Shared-by now.axes.now now.i now.way now.all;
+  loop-i-2-measure = λ now. length now.axes - now.i;
+}
+
+-- One of the first i joints takes the time t alone, and none of them takes longer.
+abbrev pub Slowest-of : List axes-Axis → ℕ → Float → Type 1
+Slowest-of as' i t =
+    ((k : ℕ) × (a : axes-Axis) × (get_elem? as' k ≡ Some a) × own-time a t)
+    × ((k : ℕ) (a : axes-Axis) → k <ₙ i → get_elem? as' k ≡ Some a → (s : Float) × own-time a s × (val s ≤ val t))
+
+abbrev pub axes-each {𝓁} : axes-each-given {𝓁, _}
+axes-each = record {
+  loop-i = λ now. (now.i ≤ₙ length now.axes.now) × (length now.own ≡ now.i) × ((now.i ≢ 0) → Slowest-of now.axes.now now.i now.last);
+  loop-i-measure = λ now. length now.axes - now.i;
+}
+
+-- All rows have the phases l.
+abbrev pub All-spelled : axes-Lengths → List axes-Axis → List sample-Trajectory → Type 0
+All-spelled l [] [] = ⊤
+All-spelled l (a ∷ as') (tr ∷ trs) = Spelled a l.ramp l.hold l.cruise tr × All-spelled l as' trs
+All-spelled l _ _ = ⊥
+
+abbrev pub axes-rows {𝓁} : axes-rows-given {𝓁, _}
+axes-rows = record {
+  loop-i = λ now. (now.i ≤ₙ length now.axes.now) × Rows now.time (take now.i now.axes.now) now.out
+    × ((l : axes-Lengths) → now.one ≡ Some l → All-spelled l (take now.i now.axes.now) now.out);
+  loop-i-measure = λ now. length now.axes - now.i;
+}
+
 abbrev pub axes-plan_axes {𝓁} : axes-plan_axes-given {𝓁, _}
 axes-plan_axes = record {
-  loop-i = λ now. now.i ≤ₙ length now.axes.now;
-  loop-i-measure = λ now. length now.axes - now.i;
-  loop-i-2 = λ now. now.i ≤ₙ length now.axes.now;
-  loop-i-2-measure = λ now. length now.axes - now.i;
+  loop-left = λ now. now.left ≤ₙ 4;
+  loop-left-measure = λ now. now.left;
 }
 
 abbrev pub axes-stretched {𝓁} : axes-stretched-given {𝓁, _}
@@ -75,16 +129,12 @@ axes-stretched = record {
   loop-left-measure = λ now. now.left;
 }
 
-abbrev pub stop-kept {𝓁} : stop-kept-given {𝓁, _}
-stop-kept = record {
-  loop-left = λ now. now.left ≤ₙ 4;
+abbrev pub stop-trimmed {𝓁} : stop-trimmed-given {𝓁, _}
+stop-trimmed = record {
+  loop-left = λ now. (now.left ≤ₙ 4) × (now.a.1 ≤ₙ 1074) × (now.v.1 ≤ₙ 1074) × (now.j.1 ≤ₙ 1074) × (now.start.1 ≤ₙ 1074);
   loop-left-measure = λ now. now.left;
-}
-
-abbrev pub stop-brief {𝓁} : stop-brief-given {𝓁, _}
-stop-brief = record {
-  loop-left = λ now. now.left ≤ₙ 16;
-  loop-left-measure = λ now. now.left;
+  loop-left-2 = λ now. (now.left ≤ₙ 16) × (now.rate.1 ≤ₙ 4096) × (now.most.1 ≤ₙ 8192);
+  loop-left-2-measure = λ now. now.left;
 }
 
 -- The rules before the number k hold.

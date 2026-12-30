@@ -1,47 +1,24 @@
--- Two weaker clauses `Stops` of motion's stop: one does not name brake's profile, the other does not name the
--- solver of a stop from no acceleration.
-from RattleGenerated.Prelude use Err, Ok, Result, ◌≡◌, ◌⊎◌
-from Rattle.brake.specs use
-    Profile, WithinLimits, Duration, Rest, Optimal, Shaped, Stopped, FullJerk, Long, Finite as Sized, answered
-from Rattle.brake.types use TrajectoryDuration as BLong
-from Rattle.motion.specs use Planned
-from Rattle.motion.specs.Stop use Braked, Carried, Inside, Limited, halt
-from Rattle.motion.types use
-    input-Error, InvalidInput, TrajectoryDuration, input-State, input-Limits, sample-Trajectory
+-- What the contract of the stop said of the phases before.
+from RattleGenerated.Prelude use Ok, ℕ, ◌≡◌, ◌⊎◌
+from reals.Rational.Rat use 𝟘, ◌+◌, ◌≤◌
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Answer use Planned
+from Rattle.motion.specs.Sides use Speed-allowed
+from Rattle.motion.specs.Stop use Inside, halt
+from Rattle.motion.types use input-Limits, input-State, sample-Trajectory
 
-abbrev pub BrakedBefore : input-State → input-Limits → Profile → Type 1
-BrakedBefore s l q =
-    Sized q × WithinLimits s.v s.a l.v_max l.a_max l.j_max q
-    × Duration s.v s.a l.v_max l.a_max l.j_max q
-    × Rest s.v s.a l.v_max l.a_max q
-    × Shaped l.j_max q
-    × Optimal s.v s.a l.v_max l.a_max l.j_max q
-    × Stopped s.v s.a l.j_max q
-    × FullJerk l.j_max q
+abbrev pub with : sample-Trajectory → (w0 w1 w2 : ℕ) → sample-Trajectory
+with tr w0 w1 w2 = record {
+  row = 1; flip = tr.flip; p0 = tr.p0; v0 = tr.v0; a0 = tr.a0; pf = tr.pf; vf = tr.vf; af = tr.af; j = tr.j; lim = tr.lim; w0 = w0; w1 = w1; w2 = w2; w3 = tr.w3; w4 = tr.w4;
+}
 
-abbrev pub StopsBefore : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-StopsBefore s l (Ok tr) =
-    Limited l
-    × ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × BrakedBefore s l q × Carried s l q tr))
-        ((¬ (Inside s l)) × Planned (halt s l) (Ok tr))
-StopsBefore s l (Err InvalidInput) =
-    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput))
-StopsBefore s l (Err TrajectoryDuration) =
-    Limited l
-    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max)
-        ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration))
--- The errors of infinite and zero limits came later.
-StopsBefore s l (Err e) = Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err e)
+abbrev pub Found : input-State → input-Limits → sample-Trajectory → Type 1
+Found s l tr = Speed-allowed l × Planned (halt s l) (Ok tr) × (tr.row ≡ 1) × (𝟘 ≤ value tr.w0 + value tr.w1 + value tr.w2)
 
-abbrev pub StopsOpen : input-State → input-Limits → Result sample-Trajectory input-Error → Type 1
-StopsOpen s l (Ok tr) =
-    Limited l
-    × ◌⊎◌ {1, 1} (Inside s l × ((q : Profile) × Braked s l q × Carried s l q tr))
-        ((¬ (Inside s l)) × Planned (halt s l) (Ok tr))
-StopsOpen s l (Err InvalidInput) =
-    ◌⊎◌ {0, 1} (¬ (Limited l)) (Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err InvalidInput))
-StopsOpen s l (Err TrajectoryDuration) =
-    Limited l
-    × ◌⊎◌ {1, 1} (Inside s l × Long s.v s.a l.v_max l.a_max l.j_max × (answered s.v s.a l.v_max l.a_max l.j_max ≡ Err BLong))
-        ((¬ (Inside s l)) × Planned (halt s l) (Err TrajectoryDuration))
-StopsOpen s l (Err e) = Limited l × (¬ (Inside s l)) × Planned (halt s l) (Err e)
+abbrev pub Before : input-State → input-Limits → sample-Trajectory → Type 1
+Before s l new =
+    Speed-allowed l
+    × ((old : sample-Trajectory) × Planned (halt s l) (Ok old)
+       × ((new ≡ old)
+          ⊎ (Inside s l × (old.row ≡ 1) × (value new.w0 + value new.w1 + value new.w2 ≤ value old.w0 + value old.w1 + value old.w2)
+             × (new ≡ with old new.w0 new.w1 new.w2))))

@@ -19,6 +19,10 @@ ghost { from Rattle.fast.specs.LeastTime.Contract use Turns };
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use neg as qneg };
 ghost { from std.Bool use cond };
+ghost { use Rattle.fast.specs.Clause as Clause };
+ghost { from Rattle.pairs.specs use size };
+ghost { from RattleFloats.Value use IsFinite, val };
+ghost { from reals.Rational.Rat use nat as whole, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 
 /// What an input can break, in the order in which it is checked. `Control` and `Line` can only be wrong in C, where
 /// they are numbers; `Joints` and `Distance` belong to `check_axes`.
@@ -376,6 +380,25 @@ fn broken(input: &Input) -> Option<Rule>
     None
 }
 
+// A limit as most inputs have it.
+#[total]
+fn usual(x: f64) -> bool
+    ensures { result ≡ true → Clause.Limit x }
+{
+    x >= 0.000001 && x < 1000000000.0
+}
+
+// Whether a state is within the limits, and the speed that is left without its acceleration too, by more than rounding can hide.
+#[total]
+fn inside(s: &State, v: f64, a: f64, j: f64) -> bool
+    requires { Clause.Limit v × Clause.Limit a × Clause.Limit j }
+    ensures {
+        result ≡ true → (size (val s.now.v) ≼ val v) × (size (val s.now.a) ≼ val a) × IsFinite s.now.v × IsFinite s.now.a × (whole 2 ⊠ val j ⊠ size (val s.now.v) ⊞ val s.now.a ⊠ val s.now.a ≼ whole 2 ⊠ val j ⊠ val v)
+    }
+{
+    s.v.abs() <= v && s.a.abs() <= a && (2.0 * j * s.v.abs() + s.a * s.a) * 1.000000001 <= 2.0 * j * v
+}
+
 // Whether all is clearly within usual limits. Most inputs are, and then no exact number is needed.
 #[total]
 fn surely(input: &Input) -> bool
@@ -383,21 +406,19 @@ fn surely(input: &Input) -> bool
     ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
 {
     let (s, e, l) = (&input.current, &input.target, &input.limits);
-    let usual = |x: f64| x >= 0.000001 && x < 1000000000.0;
-    let position = match input.control {
-        Control::Position => true,
-        Control::Velocity => false,
-    };
-    let (free, v, a, j) = (l.j_max == f64::INFINITY, l.v_max, l.a_max, l.j_max);
-    if !s.p.is_finite() || !usual(a) || !(free || usual(j)) || (position && !(usual(v) && e.p.is_finite())) {
+    let (v, a, j) = (l.v_max, l.a_max, l.j_max);
+    let free = j.to_bits() == INFINITY;
+    if !s.p.is_finite() || !s.v.is_finite() || !e.v.is_finite() || !usual(a) || !(free || usual(j)) {
         return false;
     }
-    if free {
-        return s.v.is_finite() && e.v.is_finite() && e.a == 0.0 && (!position || (s.v.abs() <= v && e.v.abs() <= v));
+    match input.control {
+        Control::Position => {
+            e.p.is_finite()
+                && usual(v)
+                && if free { e.a == 0.0 && s.v.abs() <= v && e.v.abs() <= v } else { inside(s, v, a, j) && inside(e, v, a, j) }
+        }
+        Control::Velocity => if free { e.a == 0.0 } else { s.a.abs() <= a && e.a.abs() <= a },
     }
-    let top = 2.0 * j * v;
-    let within = |s: &State| s.v.is_finite() && s.a.abs() <= a && (!position || (2.0 * j * s.v.abs() + s.a * s.a) * 1.000000001 <= top);
-    within(s) && within(e)
 }
 
 /// Why `plan` refuses this input as invalid: the first rule that it breaks. None means that `plan` does not. The other errors
