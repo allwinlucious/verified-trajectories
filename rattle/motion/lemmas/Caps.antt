@@ -78,6 +78,26 @@ lifted-jerk x held L = of (eqb (to_bits x) (to_bits (inf false)))
     of true = (lin tt (reify atom) unfold follows in tt, lin x0 (reify atom) unfold follows in tt)
     of false = (lift-least x held L, lift-most x held L)
 
+-- Limits that are hardly larger.
+abbrev pub Higher : one_check-Limits → one_check-Limits → Type 0
+Higher m l =
+    (val l.v_max ≤ val m.v_max + part 42 * val m.v_max) × (val l.a_max ≤ val m.a_max + part 42 * val m.a_max)
+    × (val m.j_max ≤ val l.j_max) × (val l.j_max ≤ val m.j_max + part 42 * val m.j_max)
+
+pub higher-self : (m : one_check-Limits) → Limit m.v_max → Limit m.a_max → Limit m.j_max → Higher m m
+higher-self m V A J =
+    (lin V.1 (reify atom) unfold follows in tt, lin A.1 (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt, lin J.1 (reify atom) unfold follows in tt)
+
+pub higher-wide : (x y : Rattle.fast.types.plain-Joint) → Worded x.limits → Limit x.limits.v_max → Limit x.limits.a_max → Limit x.limits.j_max → Rattle.fast.specs.Widened x y
+    → Higher x.limits y.limits
+higher-wide x y worded V A J (inl (_, _, is)) =
+    let j = lifted-jerk x.limits.j_max worded.2 J in
+    let e = ap (λ x. val x.limits.j_max) is in
+    (lin (ap (λ x. val x.limits.v_max) is & lift-most x.limits.v_max worded.0 V) (reify atom) unfold follows in tt,
+     lin (ap (λ x. val x.limits.a_max) is & lift-most x.limits.a_max worded.1 A) (reify atom) unfold follows in tt,
+     lin (e & j.0) (reify atom) unfold follows in tt, lin (e & j.1) (reify atom) unfold follows in tt)
+higher-wide x y worded V A J (inr (_, is)) = subst (λ y. Higher x.limits y.limits) (sym is) (higher-self x.limits V A J)
+
 -- An answer is one under limits that are hardly larger.
 abbrev pub Under : one_check-State → one_check-State → one_check-Limits → one-Plan → Type 1
 Under s e m q =
@@ -86,28 +106,10 @@ Under s e m q =
 
 pub under : (s e : one_check-State) (m : one_check-Limits) (q : one-Plan) → Worded m → Planned-raised s e m q → Under s e m q
 under s e m q worded (inl ((ask, asks, right), jerk, time)) =
-    let v0 : 𝟘 ≤ val m.v_max = lin asks.2.1 (reify atom) unfold follows in tt in
-    let a0 : 𝟘 ≤ val m.a_max = lin asks.3.1 (reify atom) unfold follows in tt in
-    let j0 : 𝟘 ≤ val m.j_max = lin asks.4.1 (reify atom) unfold follows in tt in
-    (m, ((ask, asks, right), jerk, time), lin v0 (reify atom) unfold follows in tt, lin a0 (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt,
-     lin j0 (reify atom) unfold follows in tt, asks.2, asks.3, asks.4)
+    let (v, a, j, j') = higher-self m asks.2 asks.3 asks.4 in
+    (m, ((ask, asks, right), jerk, time), v, a, j, j', asks.2, asks.3, asks.4)
 under s e m q worded (inr (first, wide, ((_, asks, _), _, _), _, _, widened, planned, _)) =
-    let v0 : 𝟘 ≤ val m.v_max = lin asks.2.1 (reify atom) unfold follows in tt in
-    let a0 : 𝟘 ≤ val m.a_max = lin asks.3.1 (reify atom) unfold follows in tt in
-    let j0 : 𝟘 ≤ val m.j_max = lin asks.4.1 (reify atom) unfold follows in tt in
-    let (v, a, j, j') : (val wide.limits.v_max ≤ val m.v_max + part 42 * val m.v_max) × (val wide.limits.a_max ≤ val m.a_max + part 42 * val m.a_max)
-          × (val m.j_max ≤ val wide.limits.j_max) × (val wide.limits.j_max ≤ val m.j_max + part 42 * val m.j_max) = elim widened [
-        | inl (_, _, is) ↦
-          let J = lifted-jerk m.j_max worded.2 asks.4 in
-          let e = ap (λ x. val x.limits.j_max) is in
-          (lin (ap (λ x. val x.limits.v_max) is & lift-most m.v_max worded.0 asks.2) (reify atom) unfold follows in tt,
-           lin (ap (λ x. val x.limits.a_max) is & lift-most m.a_max worded.1 asks.3) (reify atom) unfold follows in tt,
-           lin (e & J.0) (reify atom) unfold follows in tt, lin (e & J.1) (reify atom) unfold follows in tt)
-        | inr (_, is) ↦
-          let e = ap (λ x. val x.limits.j_max) is in
-          (lin (ap (λ x. val x.limits.v_max) is & v0) (reify atom) unfold follows in tt, lin (ap (λ x. val x.limits.a_max) is & a0) (reify atom) unfold follows in tt,
-           lin e (reify atom) unfold follows in tt, lin (e & j0) (reify atom) unfold follows in tt)
-      ] in
+    let (v, a, j, j') = higher-wide _ wide worded asks.2 asks.3 asks.4 widened in
     (wide.limits, planned, v, a, j, j', asks.2, asks.3, asks.4)
 
 -- ---- The acceleration
