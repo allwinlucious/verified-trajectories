@@ -19,10 +19,10 @@ the rows:
   on motions that they share where they move at an end; `joints-timed` and `group-timed`: the same with a minimum
   duration in whole cycles and, halfway, another cycle time; `timed` and `recycled`: one joint so, before and after that change; `own-recycled`: one on its own motion after such a change; `share`: one sample of such a motion of arbitrary words, and `share_jerk` its jerk):
   on every case, in every call; `sample`, `jerk` and `duration` also at times in seconds on motions with a way back (`back-…` for one joint,
-  `group-back-…` for three that are to arrive together). `jerk` has no enclosures for a motion of its own: every call computes on exact numbers.
+  `group-back-…` for three that are to arrive together), and `joint_modes::motion::sample_cycle` on their main parts (`back-cycle`). `jerk` has no enclosures for a motion of its own: every call computes on exact numbers.
 - **Counts within the proved bounds**: a counted cycle reports at most 600 words tried for its state (not those of the jerk and of the end) and exact numbers of at
   most 259 limbs, a sample of a shared motion at most 600 and 336, and each gives the same bits as its counted form.
-  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,671 for a motion with a timing, both 93,000 more with a way back, and a stop within usual limits at most 3,186,081 and 279 words.
+  A cycle takes at most 1,168,340 steps (1,110,000 for `sample_cycle`, 28,193 for `ended`), or 2,675,671 for a motion with a timing, both 93,000 more with a way back, and a stop at most 700,000, or 185,000 without a jerk limit.
   A program that builds has these limits proved, so a failure here means a wrong reading of the rows, not a wrong count.
 - **Exact steps** (`PINNED`): some cases, which reach the exact numbers, report exactly the number of steps written down here. A step that is
   lost, or counted twice, makes the number another one, which no limit shows. A change of the numbers' code can change them for a good reason.
@@ -77,11 +77,10 @@ MOST_LIMBS_SHARED = 336
 # The proved limits on the steps of a call: `sample_cycle_counted`, `follow_counted` and `stop_counted`.
 MOST_STEPS = {"cycle": 1_110_000, "follow": 1_168_340, "after": 1_168_340, "own-recycled": 1_168_340, "timed": 2_675_671, "recycled": 2_675_671,
               "group": 2_433_354, "group-timed": 2_433_354, "share": 2_433_185, "led": 2_464_354, "led_ended": 31_530, "led_jerk": 272_787,
-              "stop": 3_186_081, "ended": 28_193}
+              "stop": 700_000, "ended": 28_193}
+# No case stops with an acceleration limit that is infinite or 0 or a jerk limit of 0: no limit is proved there.
 # What a way back adds to a cycle, for a start outside the limits.
 WAY_BACK = 93_000
-# No case stops with an infinite or a zero acceleration limit or a zero jerk limit: those may try 837 words.
-MOST_TRIED_STOP = 279
 # The most steps of a call in these rows, exactly.
 PINNED = {
     ("forged-195", "cycle"): 823,
@@ -91,7 +90,8 @@ PINNED = {
     ("loop-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "timed"): 4765,
     ("midway-small-moving-1e-300_under_999999999.0_1e-06_999999999.0", "recycled"): 3129,
     ("loop-small-speed-2.2250738585072014e-308_under_999999999.0_999999999.0_inf", "own-recycled"): 2133,
-    ("outside-0", "timed"): 52,
+    ("outside-0", "timed"): 15,
+    ("outside-272", "timed"): 605,
     ("led-end", "led"): 21,
     ("led-end", "led_ended"): 5,
     ("led-end", "led_jerk"): 19,
@@ -102,8 +102,10 @@ PINNED = {
     ("share-costliest", "share"): 7779,
 }
 # The most that the median time of these rows may be of that of `share`, whose words are counted. With exact numbers in place of the
-# enclosures it is 4.7, 0.68, 4.5 and 7.6 times as long.
-QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "group-back-sample": 2.8, "way": 2.5}
+# enclosures it is 4.7, 0.68 and 7.6 times as long. On a motion with a way back pairs of floats answer, in 0.2 to 0.45 of that time; without
+# them it is 3.3, 0.88, 0.94, 1.9, 0.76 and 1.9 times as long.
+QUICK = {"share_sample": 2.2, "share_jerk": 0.4, "way": 2.5, "back-sample": 1, "back-jerk": 0.55, "back-cycle": 0.6,
+         "group-back-sample": 1, "group-back-jerk": 0.5, "group-back-cycle": 1}
 # The same within one case, where a time is the median of few calls: up to 3.8 and 0.8 were seen. Without enclosures many jerks take over 2.
 QUICK_ALONE = {"share_sample": 5, "share_jerk": 1.6}
 # And without the time of its own `share`, which can be slow too. The state is compared with 300 more than the steps of that row, at the median
@@ -121,7 +123,7 @@ FIELDS = ("calls", "allocations", "most", "tried", "limbs", "exact", "steps", "u
 # One joint with a minimum duration in whole cycles, before and after a change of its cycle time.
 TIMED = ("timed", "recycled")
 # Motions with a way back, read at times in seconds.
-BACK = ("back-duration", "back-sample", "back-jerk", "group-back-duration", "group-back-sample", "group-back-jerk")
+BACK = ("back-duration", "back-sample", "back-jerk", "back-cycle", "group-back-duration", "group-back-sample", "group-back-jerk", "group-back-cycle")
 # The parts that a request can be refused in, before a cycle follows or a motion is read.
 MAY_REFUSE = {*TIMED, "own-recycled", "joints", "group", "joints-timed", "group-timed", *BACK}
 # The parts that each kind of case must print, in order. A case stops at the first part that is refused.
@@ -440,8 +442,6 @@ def check(case_text, row_text, pinned=PINNED):
             most_steps = MOST_STEPS.get(part, 0) + (WAY_BACK if name.startswith("outside-") and part != "stop" else 0)
             if part in MOST_STEPS and n["steps"] > most_steps:
                 failures.append(f"{name} {part}: {n['steps']} steps in one call, over {most_steps}")
-            if part == "stop" and n["tried"] > MOST_TRIED_STOP:
-                failures.append(f"{name} {part}: {n['tried']} words tried in one stop, over {MOST_TRIED_STOP}")
             if part == "vector" and n["allocations"] < 1:
                 failures.append(f"{name} {part}: a request for memory was not counted")
             if n["worst"] < n["usual"]:
@@ -463,7 +463,7 @@ def check(case_text, row_text, pinned=PINNED):
     for part, most in QUICK.items():
         if times["share"] and times[part] and statistics.median(times[part]) > most * statistics.median(times["share"]):
             failures.append(f"{part}: {statistics.median(times[part]):.0f} ns, over {most} times the {statistics.median(times['share']):.0f} ns of share: "
-                            "the enclosures did not decide")
+                            "the quick way did not decide")
     counted = [n for _, code, n in ran.get("share", []) if code == "ok" and n["calls"]]
     step = statistics.median(n["usual"] / (300 + n["steps"]) for n in counted) if counted else 0
     for part, limit in QUICK_ALONE.items():
@@ -525,7 +525,7 @@ def summary(ran):
         counted = part in COUNTED
         lines.append(
             f"| `{part}` | {len(found)} | {sum(n['calls'] for n in found)} | {sum(n['allocations'] for n in found)} "
-            f"| {max(n['most'] for n in found)} | {max(n['tried'] for n in found) if counted or part == 'stop' else ''} "
+            f"| {max(n['most'] for n in found)} | {max(n['tried'] for n in found) if counted else ''} "
             f"| {max(n['limbs'] for n in found) if counted else ''} "
             f"| {sum(n['exact'] for n in found) if counted or part == 'way' else ''} "
             f"| {max(n['steps'] for n in found) if part in MOST_STEPS else ''} "

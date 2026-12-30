@@ -15,24 +15,25 @@ from RattleFloats.Value use fl, IsFinite, val
 from RattleGenerated.Prelude use Bool, Ok, false, true, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleTriples.Tests use T
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.fast.specs use Is-time, Plain-Planned, Plain-Planned-raised
+from Rattle.fast.specs use Is-time, Plain-Planned, Plain-Planned-raised, Sided-Planned
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs.PlainClause use lasted, Words
 from Rattle.fast.specs.Lemmas.Floats use both, operand, plain, product, settled, sizes, wide
 from Rattle.fast.types use one_check-Limits, one_check-State, plain-Plan
 from Rattle.motion.crate.needs use
     checked-sliding-slid-requires-clause-units-goal, checked-sliding-slid-then-a-lt-requires-clause-units-goal, checked-sliding-slid-then-v-ge-requires-clause-units-goal,
-    checked-plain-sliding-requires-clause-asks-goal, checked-velocity-sliding-requires-clause-asks-goal,
+    checked-plain-sliding-requires-clause-asks-goal, checked-velocity_counted-sliding-requires-clause-asks-goal,
     checked-paced-returns-goal, checked-told-returns-goal, checked-ramped-returns-goal, checked-ramps_in-returns-clause-found-goal, checked-ramps-returns-clause-found-goal
-from Rattle.motion.crate.proofs.Floats use word
+from Rattle.motion.specs.Lemmas.Floats use word
 from Rattle.motion.crate.proofs.Places use is-exact, reads
-from Rattle.motion.crate.proofs.Sizing use halved-most, ok-injective, reads-request, zero-is, reads-velocity, there
+from Rattle.motion.crate.proofs.Sizing use ok-injective, reads-request, zero-is, reads-velocity, there
+from Rattle.motion.specs.Lemmas.Allowing use halved-most
 from Rattle.motion.crate.proofs.Smoothing use brought-whole, halved-low, kept-low, product-word
 from Rattle.motion.crate.proofs.Units use one-unit
 from Rattle.motion.crate.proofs.Wider use from-T, is-true
 from Rattle.motion.specs use extended, flag, infinity, value, Limit as Word-limit
-from Rattle.motion.crate.proofs.Ruled use usual-limits
-from Rattle.motion.crate.proofs.Served use endless-not
+from Rattle.motion.specs.Lemmas.Ruled use usual-limits
+from Rattle.motion.specs.Lemmas.Served use endless-not
 from Rattle.motion.specs.Lemmas.Facts use which
 from Rattle.motion.specs.Seen use place, rate, speed, top, Halved, In-units, Reads, Said, scaled, Ramp-words, Told, Way, Words-plain
 from Rattle.motion.types use AccelerationLimit, JerkLimit, Position, SpeedLimit, Velocity
@@ -68,6 +69,10 @@ checked-told-returns known r k units halved P V W =
 pub Sound : plain-Plan → Type 0
 Sound q = Words q.ramps × (lasted q.ramps ≤ nat 7000) × Limit q.rate × Is-time q.ramps.time
 
+plain-sound : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned s e l q → Sound q
+unfolding Sound
+plain-sound s e l q ((_, asks, ((keeps, _), _)), time, rate) = (keeps.0, keeps.1, subst Limit (sym rate) asks.1.1, time)
+
 pub sound : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned-raised s e l q → Sound q
 unfolding Sound
 sound s e l q (inl ((_, asks, ((keeps, _), _)), time, rate)) = (keeps.0, keeps.1, subst Limit (sym rate) asks.1.1, time)
@@ -99,11 +104,19 @@ rate-word k x unit y halved fx fu fy L is =
     let whole = brought-whole k x (val unit) halved.0 fx L.0 halved.2 (lin L.1 (reify atom) unfold follows in tt) in
     lin (multiple (nat (2 ^ k)) (word y (Y, fy) ∙ y-is ∙ whole) & multiple (val x) halved.2) (reify atom) unfold follows in tt
 
+pub sound-sides : (s e : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Sided-Planned s e l q → Words q.ramps × (lasted q.ramps ≤ nat 7000) × Limit q.rate
+unfolding Sound
+sound-sides s e l q (inl (_, planned)) = let S = plain-sound s e _ q planned in (S.0, S.1, S.2)
+sound-sides s e l q (inr (_, asks, (lands, _), rate)) = (lands.0, lands.1, subst Limit (sym rate) asks.1.1)
+
 pub checked-ramped-returns {𝓁} : checked-ramped-returns-goal {𝓁}
 unfolding Sound
 checked-ramped-returns known r k s e l units halved planned =
     let q = known.args.q.now in
-    let (((_, _, T1, T2, T3), t1, t2, t3), long, L, _) = sound s e l q planned in
+    let (((_, _, T1, T2, T3), t1, t2, t3), long, L) : Words q.ramps × (lasted q.ramps ≤ nat 7000) × Limit q.rate = elim planned [
+        | inl p ↦ let S = sound s e l q p in (S.0, S.1, S.2)
+        | inr p ↦ sound-sides s e l q p
+      ] in
     let fu = known.ranges.by-time.0 in
     let flip-is : known.if-down.flip ≡ flag q.down = elim known.if-down.branch [
         | inl w ↦ w.flip-is ∙ ap flag (sym w.if-down.is)
@@ -148,7 +161,7 @@ checked-ramps_in-returns-clause-found known r k o units halved is =
       ] in
     subst (λ (o : _). (q : plain-Plan) × (o.1 ≡ q.ramps.time) × Plain-Planned-raised known.args.start.now known.args.target.now known.args.limits.now q
               × (time * lasted q.ramps ≤ nat 7000) × Words-plain known.args.input.now time (nat (2 ^ k)) q o.0) (ok-injective _ _ _ refl is)
-      (q, refl, planned, short, known.ramped.ensures.value r k _ _ _ units halved planned)
+      (q, refl, planned, short, known.ramped.ensures.value r k _ _ _ units halved (inl planned))
   where
     one-is : val (of_bits binary64 4607182418800017408) ≡ 1 // 1
     one-is = unfold val computes in refl
@@ -179,10 +192,10 @@ checked-sliding-slid-requires-clause-units known =
     let k1 = nat_mono 1 (2 ^ k) (pow_pos k) in
     (nat (2 ^ k), 0, (inl (k, halved, refl), one-unit, lin L.2 (reify atom) unfold follows in tt, λ _. inl (lin k1 (reify atom) unfold follows in tt)))
 
-two-unit : In-units (of_bits binary64 4611686018427387904) (1 // 2)
+pub two-unit : In-units (of_bits binary64 4611686018427387904) (1 // 2)
 two-unit = inr (tt, (unfold val computes in refl), refl)
 
-half-unit : Halved (of_bits binary64 4602678819172646912) 1
+pub half-unit : Halved (of_bits binary64 4602678819172646912) 1
 half-unit = (omega, tt, (let is : val (of_bits binary64 4602678819172646912) ≡ 1 // 2 = unfold val computes in refl in lin is (reify atom) unfold follows in tt))
 
 pub checked-sliding-slid-then-a-lt-requires-clause-units {𝓁} : checked-sliding-slid-then-a-lt-requires-clause-units-goal {𝓁}
@@ -219,8 +232,8 @@ checked-plain-sliding-requires-clause-asks known =
     (subst (λ c. (i.current.p ≡ place c i.current) × (i.target.p ≡ place c i.target) × (i.current.v ≡ speed c i.current) × (i.target.v ≡ speed c i.target)
          × (i.limits.v_max ≡ top c i.limits) × (i.limits.a_max ≡ rate c i.limits)) (sym control) (refl, refl, refl, refl, refl, refl), V, there _ A some, λ _. none)
 
-pub checked-velocity-sliding-requires-clause-asks {𝓁} : checked-velocity-sliding-requires-clause-asks-goal {𝓁}
-checked-velocity-sliding-requires-clause-asks known =
+pub checked-velocity_counted-sliding-requires-clause-asks {𝓁} : checked-velocity_counted-sliding-requires-clause-asks-goal {𝓁}
+checked-velocity_counted-sliding-requires-clause-asks known =
     let i = known.args.input.now in
     let (control, some, thawed) = known.requires.asked in
     let (A, J) = reads-velocity i known.requires.rules control thawed known.ranges.input-limits-a_max.0 known.ranges.input-limits-j_max.0 in

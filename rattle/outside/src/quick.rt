@@ -13,9 +13,11 @@ use recovery::close::{Close, at_most, longest, minus, parts, plus, sub, times, w
 use recovery::guess::{quotient, rooted};
 
 use crate::parts::Lead;
+use crate::plain::{reachable, roughly_fine};
 
 const INFINITY: u64 = 9218868437227405312;
 const SIGN: u64 = 9223372036854775808;
+const HALF: u64 = 4602678819172646912;
 const ONE: u64 = 4607182418800017408;
 const TWO: u64 = 4611686018427387904;
 const THREE: u64 = 4613937818241073152;
@@ -40,6 +42,22 @@ fn floored(m: &Close, y: &Close) -> Option<u64>
     Some(r)
 }
 
+// q rounded toward zero.
+#[total]
+#[inline(always)]
+fn rounded(q: &Close) -> Option<u64>
+    ensures { Each result λ w. Toward w (specs.value types.quick-ONE) q.now }
+{
+    let down = !at_most(&zero(), q)?;
+    let m = if down { minus(q) } else { sub(q, &zero()) };
+    let (high, low) = parts(&m);
+    let r = if low < 0.0 && high > 0.0 { high.to_bits().wrapping_sub(1) } else { high.to_bits() };
+    if r >= INFINITY - 1 || !at_most(&word(r), &m)? || at_most(&word(r + 1), &m)? {
+        return None;
+    }
+    Some(if down && r > 0 { r + SIGN } else { r })
+}
+
 // q / y rounded toward zero.
 #[total]
 #[inline(always)]
@@ -60,6 +78,9 @@ pub fn usable(a: u64, v: u64, j: u64) -> Option<u64>
     requires { specs.Limit a × specs.Limit v × specs.Limit j }
     ensures { Each result (specs.Usable a v j) }
 {
+    if reachable(a, v, j) {
+        return Some(a);
+    }
     let room = times(&word(FOUR), &times(&word(j), &word(v)));
     let x = word(a);
     if at_most(&times(&x, &x), &room)? {
@@ -114,6 +135,9 @@ pub fn fine(input: &Input, lead: &Lead, acc: u64) -> Option<bool>
     ensures { result ≡ Some true → specs.Fine input.now acc lead.now }
     ensures back { result ≡ Some false → ¬ (specs.Fine input.now acc lead.now) }
 {
+    if roughly_fine(input, lead, acc) {
+        return Some(true);
+    }
     let v = input.limits.v_max.to_bits();
     let rate = word(lead.rate);
     if let Control::Velocity = input.control {
@@ -168,7 +192,7 @@ pub fn settle(v: u64, a: u64, l: u64, j: u64) -> Option<u64>
     Some(if r < SIGN { r + SIGN } else { r - SIGN })
 }
 
-// The end of a ramp and a hold, of twice the speed and six times the position.
+// The end of a ramp and a hold, from six times the position.
 #[total]
 #[inline(always)]
 fn ramped(tr: &Trajectory) -> Option<(u64, u64, u64)>
@@ -183,32 +207,35 @@ fn ramped(tr: &Trajectory) -> Option<(u64, u64, u64)>
     let three = word(THREE);
     let gain = times(&j, &d1);
     let a = if tr.flip == 1 { sub(&a0, &gain) } else { plus(&a0, &gain) };
+    let half = word(HALF);
     let both = plus(&a0, &a);
     let first = plus(&times(&two, &word(tr.v0)), &times(&d1, &both));
     let held = times(&a, &d2);
-    let twice = plus(&first, &times(&two, &held));
+    let speed = plus(&times(&half, &first), &held);
     let start = times(&word(SIX), &word(tr.p0));
     let slope = plus(&times(&word(SIX), &word(tr.v0)), &times(&d1, &plus(&both, &a0)));
     let turn = plus(&start, &times(&d1, &slope));
     let place = plus(&turn, &times(&times(&three, &d2), &plus(&first, &held)));
-    Some((toward(&place, &word(SIX))?, toward(&twice, &two)?, toward(&a, &word(ONE))?))
+    Some((toward(&place, &word(SIX))?, rounded(&speed)?, rounded(&a)?))
 }
 
-// The end of one phase at the acceleration w0, of twice the position.
+// The end of one phase at the acceleration w0.
 #[total]
 #[inline(always)]
 fn steady(tr: &Trajectory) -> Option<(u64, u64, u64)>
     requires { (tr.now.row ≡ 0) × (tr.now.j ≡ 4607182418800017408) }
     ensures { Each result λ e. specs.Ends-at tr.now (Some e) }
 {
+    // -0 is given back as 0.
+    if tr.w0 >= INFINITY && (tr.w0 <= SIGN || tr.w0 >= SIGN + INFINITY) {
+        return None;
+    }
     let a = word(tr.w0);
     let v0 = word(tr.v0);
     let d = word(tr.w1);
-    let two = word(TWO);
-    let one = word(ONE);
     let v = plus(&v0, &times(&a, &d));
-    let place = plus(&times(&two, &word(tr.p0)), &times(&d, &plus(&v0, &v)));
-    Some((toward(&place, &two)?, toward(&v, &one)?, toward(&a, &one)?))
+    let place = plus(&word(tr.p0), &times(&times(&word(HALF), &d), &plus(&v0, &v)));
+    Some((rounded(&place)?, rounded(&v)?, tr.w0))
 }
 
 #[total]

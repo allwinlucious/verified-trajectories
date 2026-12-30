@@ -2,30 +2,42 @@ from RattleGenerated.Prelude use ThisTarget
 mod Waiting ⦃this_target : ThisTarget⦄ where
 
 -- What refuses the wrong answers of src/waiting.rt.
-from Prim.Native.Nat use suc, zero as nought
+from Prim.Native.Nat use suc, zero as nought, ◌^◌, ◌≤◌ as ◌≤ₙ◌
 from Rattle.attack_outside_joints.crate.needs use
     waiting-impatient-returns-goal, waiting-unfollowed-returns-then-is_none-goal, waiting-unfollowed-rounded-requires-clause-positive-goal
 from Rattle.attack_outside_joints.specs use At-some-waits
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.group_motion.specs use bare, den, num
+from Rattle.group_motion.specs use Apart-at, Arranged, bare, den, num, First-refused, inputs, lines, Proper, Refused
+from Rattle.fast.specs.Group use Binary64
 from Rattle.group_motion.specs.Lines use key, part
-from Rattle.joint_modes.specs use unwaited
+from Rattle.group_motion.specs.Pace use Left
+from Rattle.outside.specs use Upward
+from RattleFloats.Support.Numbers use pow_mono, pow_pos
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-of_bits
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from RattleFloats.Proofs.Fractions use //_mono
+from Rattle.group_motion.types use AtLeast, Cycles, Fastest, group-Pace, group-Plan, line-Error, line-Member, InvalidInput as Unfit, LimitRange as Outranged, Line as Unlined, TrajectoryDuration as Overlong
+from Rattle.joint_modes.specs use Fails, Motions-at, Place, Stuck-at, Unplanned, boundless-at, crowd, free, lonely, no-group, unwaited, waiting
+from Rattle.joint_modes.types use joints-Error, joints-Joint, joints-Plan, InvalidInput as Invalid
+from Rattle.motion.specs.Lemmas.Facts use to_path
 from Rattle.motion.specs use Rounded, value
 from Rattle.motion.specs.Lemmas.Rounding use toward-one
-from Rattle.motion.specs.Lemmas.Words use strict, value-one, zero-word
-from Rattle.motion.types use input-Input
+from Rattle.motion.specs.Lemmas.Words use either, mono, next, shift, strict, value-of_bits, value-one, zero-word
+from Rattle.motion.types use input-Input, InvalidInput, TrajectoryDuration
 use Rattle.outside.specs as O
 from Rattle.outside.types use parts-Lead
 from Rattle.outside_joints.specs use Waited
 from Rattle.outside_joints.specs.Aligned use Shares, Shifted, Unfollowed, follower
 from Rattle.outside_joints.types use line-Drawn
-from Rattle.pairs.specs use exact
+from Rattle.pairs.specs use exact, Pair
+from RattleFloats.Ieee use binary64, eq
+from RattleFloats.Proofs.Compare use eq_iff
 from RattleFloats.Proofs.FloatOps use val-zero
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
-from RattleFloats.Value use val
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?, replicate
-from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌<◌ as ◌≺◌
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌
 from std.Bool use false≢true
 from std.Logic use inl, inr
 from std.Option use some-injective
@@ -57,6 +69,103 @@ no-start-at-once [] n l at long h = absurd (grind (at))
 no-start-at-once (x ∷ ls) nought l at long h =
     absurd (lin (long & ap O.begins (some-injective _ _ at) & h.0.1 & no-wait) (reify atom) unfold follows in tt)
 no-start-at-once (x ∷ ls) (suc n) l at long h = no-start-at-once ls n l at long h.1
+
+-- ---- Settings out of range, and groups that wait
+
+free-in-range : (pace : group-Pace) → free pace ≡ true → Proper pace
+free-in-range Fastest is = tt
+free-in-range (AtLeast m) is = absurd (false≢true is)
+free-in-range (Cycles c) is = absurd (false≢true is)
+
+arranged-in-range : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (g : group-Plan) → Arranged ms ws pace (Ok g) → Proper pace
+arranged-in-range ms ws pace g (_, inl (_, ((_, proper, _), _, _, _, _))) = proper
+arranged-in-range ms ws pace g (_, inr (_, _, _, _, _, _, _, _, (_, _, ((_, proper, _), _, _, _, _), _))) = proper
+
+-- Joints that arrive together, after waits or without, have no motion for a minimum duration or a cycle that is none.
+pub motions-in-range : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (p : joints-Plan) → Motions-at js ws pace p → lonely js pace ≡ false → Proper pace
+motions-in-range js ws pace p (inl (alone, _, _)) some = absurd (false≢true (sym some ∙ alone))
+motions-in-range js ws pace p (inr (_, _, _, inl (is, _))) some = free-in-range pace is
+motions-in-range js ws pace p (inr (_, _, _, inr (_, (g, arranged, _, _)))) some = arranged-in-range _ _ pace g arranged
+
+-- Nor are they said to need more than 7000 s for it.
+pub too-long-in-range : (is : List input-Input) (ws : List Pair) (pace : group-Pace) → Refused is ws pace TrajectoryDuration None → Proper pace
+too-long-in-range is ws pace h = h.1
+
+-- A group with joints is no invalid input for a setting in range, however long its joints wait.
+pub no-invalid-group : (is : List input-Input) (ws : List Pair) (pace : group-Pace) → Proper pace → 0 < length is → ¬ (Refused is ws pace InvalidInput None)
+no-invalid-group is ws pace proper some (_, inl off) = off proper
+no-invalid-group is ws pace proper some (_, inr none) = absurd (grind (some, none))
+
+-- Nor is a joint named for its line if no other one has to stay on it.
+pub no-split-alone : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (n : Option ℕ) → lines ms ≤ₙ 1 → ¬ (Arranged ms ws pace (Err (record { error = Unlined; joint = n })))
+no-split-alone ms ws pace None few h = h.lower
+no-split-alone ms ws pace (Some n) few h = omega only (few, h.lower.0)
+
+-- Without a line a setting out of range has one error, unless a joint has one of its own: that of the setting, or that of a joint which the group does not take.
+abbrev Named-by-setting : List joints-Joint → joints-Error → Option ℕ → Type 1
+Named-by-setting js e n =
+    ◌⊎◌ {1, 0} (Fails js e n)
+      (((e ≡ Invalid) × (n ≡ None)) ⊎ ((m k : ℕ) × (n ≡ Some m) × Place js k m × First-refused (inputs (crowd js)) k))
+
+pub setting-is-named : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (e : joints-Error) (n : Option ℕ) → ¬ (Proper pace) → lines (crowd js) ≤ₙ 1
+    → Stuck-at js ws pace e n → Named-by-setting js e n
+setting-is-named js ws pace e n out few (inl h) = inr (inl (h.lower.1, h.lower.2))
+setting-is-named js ws pace e n out few (inr (inl fails)) = inl fails
+setting-is-named js ws pace e n out few (inr (inr (_, _, inl (_, _, _, is, _)))) = absurd (out (free-in-range pace is))
+setting-is-named js ws pace e n out few (inr (inr (_, _, inr h))) = go n h.lower.0 h.lower.1 h.lower.3
+  where
+    many : {A : Type 1} → 1 < lines (crowd js) → A
+    many two = absurd (omega only (few, two))
+    go : (n : Option ℕ) (e' : line-Error) → e ≡ no-group (boundless-at js n) e' → Unplanned js (waiting js ws) pace e' n → Named-by-setting js e n
+    go None Unfit is h = inr (inl (is, refl))
+    go None Overlong is (inl (_, (_, proper, _))) = absurd (out proper)
+    go None Overlong is (inr (_, _, _, _, _, (two, _, _, _, _), _, _)) = many two
+    go None Outranged is (_, _, _, _, (two, _, _, _, _), _) = many two
+    go None Unlined is h = absurd h
+    go (Some m) Unfit is (k, place, first) = inr (inr (m, k, refl, place, first))
+    go (Some m) Overlong is (k, place, h) = absurd h
+    go (Some m) Outranged is (k, place, (_, (_, proper, _))) = absurd (out proper)
+    go (Some m) Unlined is (k, place, (two, _, _)) = many two
+
+-- A joint that begins after the wait w has what w leaves of the common time t for its main part, the largest number d. What the wait and that part take
+-- together is t again, rounded up: every joint has the same duration, the same word.
+pub one-duration : (w : Pair) (t d s : ℕ) → 𝟘 ≤ exact w → t < 9218868437227405312 → d < 9218868437227405311 → Left w t d → Upward (exact w ⊞ value d) (Some s) → s ≡ t
+one-duration w t d s w0 t-fits d-fits (_, (_, _, most, largest)) (s-fits, above, first) =
+    let value-d = val-is d (omega only (d-fits)) in
+    let under : exact w ⊞ value d ≤ value t = lin (most & value-d) (reify atom) unfold follows in tt in
+    elim (either (t + 1) s) [
+      | inl past ↦ absurd (first t (omega only (past)) under)
+      | inr within ↦ elim (either (s + 1) t) [
+          | inl short ↦
+            let d≤s : d ≤ₙ s = elim (either d s) [
+                  | inl it ↦ it
+                  | inr more ↦ absurd (strict s d more (omega only (d-fits)) (lin (above & w0) (reify atom) unfold follows in tt))
+                ] in
+            let steps : 2 ^ shift d // (2 ^ 1074) ≤ 2 ^ shift s // (2 ^ 1074) =
+                  //_mono (2 ^ shift d) (2 ^ shift s) (2 ^ 1074) (pow_mono {i = shift d} {j = shift s} (omega (d≤s))) in
+            let room : value (d + 1) ≤ value t ⊟ exact w =
+                  lin (next d (omega only (d-fits)) & next s (omega only (s-fits)) & steps & mono (s + 1) t short (omega only (t-fits)) & above) (reify atom) unfold follows in tt in
+            let more = largest (from_bits (d + 1)) (binary64-is (d + 1) (omega only (d-fits))) (lin (room & val-is (d + 1) (omega only (d-fits))) (reify atom) unfold follows in tt) in
+            absurd (strict d (d + 1) omega (omega only (d-fits)) (lin (more & value-d & val-is (d + 1) (omega only (d-fits))) (reify atom) unfold follows in tt))
+          | inr at-least ↦ omega only (within, at-least)
+        ]
+    ]
+  where
+    finite : (n : ℕ) → n < 9218868437227405312 → IsFinite (from_bits n)
+    finite n fits = finite-is (from_bits n) (of_bits-fits _ n) (let is = to_bits-of_bits binary64 n (omega only (fits)) in omega only (is, fits))
+    val-is : (n : ℕ) → n < 9218868437227405312 → val (from_bits n) ≡ value n
+    val-is n fits = value-of_bits n (omega only (fits)) (finite n fits)
+    binary64-is : (n : ℕ) → n < 9218868437227405312 → Binary64 (from_bits n)
+    binary64-is n fits = (finite n fits, of_bits-fits _ n)
+
+-- No joint is named for beginning at another time than its line if it waits as long.
+pub no-split-at-one-time : (ms : List line-Member) (ws : List Pair) (n k : ℕ) (w : Pair) → IsFinite w.0 → IsFinite w.1
+    → get_elem? ws n ≡ Some w → get_elem? ws k ≡ Some w → ¬ (Apart-at ms ws n k)
+no-split-at-one-time ms ws n k w f g at-n at-k (_, v, x, _, _, there, here, differ) =
+    let v-is : v ≡ w = some-injective _ _ (sym there ∙ at-k) in
+    let x-is : x ≡ w = some-injective _ _ (sym here ∙ at-n) in
+    differ (subst₂ (λ v x. (eq v.0 x.0 ≡ true) × (eq v.1 x.1 ≡ true)) (sym v-is) (sym x-is)
+      (to_path _ ((eq_iff _ _ f f).1 refl), to_path _ ((eq_iff _ _ g g).1 refl)))
 
 -- ---- `unfollowed`
 

@@ -1,115 +1,73 @@
 #![dialect(Rattle)]
 
-use attack_brake::wrong::signed_zero as signed;
-use brake::motion::Profile;
-use motion::extended::extended;
-use motion::input::{Error, Limits, State};
-use motion::sample::Trajectory;
 use motion::cycles::{ended_counted, sample_cycle_counted};
+use motion::input::{Limits, State};
+use motion::plan::plan;
+use motion::sample::Trajectory;
+use motion::sides::speed_allowed;
 use motion::stop::{halt, stop, stop_counted};
-use ramps::fixed::{at_most, blank, set_decode};
-use ramps::input::{finite, limit};
+use ramps::fixed::{self, blank, set_decode};
+use ramps::nat::{at_most, constant, decode, plus};
 
-ghost { from Rattle.motion.specs.Stop use Carried, Counted, Halts, Inside, Ordinary, Stops };
-ghost { from Rattle.motion.specs.Sides use even as even_as };
-ghost { from Rattle.ramps.specs use counted as at_least };
+ghost { from Rattle.motion.specs.Stop use Inside };
 
-const INFINITY: u64 = 9218868437227405312;
+// The planner's stop with a jerk limit, whose phases together take 0 s or more.
+#[total]
+fn planned<level l>(state: &State, limits: &Limits) -> Option<Trajectory>
+    where l >= 1, logic l
+    ensures { (tr : _) → result ≡ Some tr → specs.Found state.now limits.now tr }
+{
+    if !speed_allowed(limits) {
+        return None;
+    }
+    match plan(&halt(state, limits)) {
+        Ok(tr) => {
+            let time = plus(&plus(&decode(tr.w0), &decode(tr.w1)), &decode(tr.w2));
+            if tr.row == 1 && at_most(&constant(0, 0), &time) { Some(tr) } else { None }
+        }
+        Err(_) => None,
+    }
+}
 
 #[total]
-fn braking(state: &State, limits: &Limits, q: &Profile) -> Trajectory
-    ensures { Carried state.now limits.now q.now result }
+fn with(tr: Trajectory, w0: u64, w1: u64, w2: u64) -> Trajectory
+    ensures { result ≡ specs.with tr w0 w1 w2 }
 {
-    let flip: u32 = if q.j1 < 0.0 { 1 } else { 0 };
     Trajectory {
-        row: 1, flip, p0: state.p.to_bits(), v0: state.v.to_bits(), a0: state.a.to_bits(), pf: 0, vf: 0, af: 0,
-        j: limits.j_max.to_bits(), lim: 0,
-        w0: q.d1.to_bits(), w1: q.d2.to_bits(), w2: q.d3.to_bits(), w3: 0, w4: 0,
+        row: 1, flip: tr.flip, p0: tr.p0, v0: tr.v0, a0: tr.a0, pf: tr.pf, vf: tr.vf, af: tr.af, j: tr.j, lim: tr.lim, w0, w1, w2, w3: tr.w3, w4: tr.w4,
     }
 }
 
-/// The stop, but a hold time of 0.0 becomes -0.0.
+/// The stop, but all of its phases take 0 s.
 #[total]
-pub fn signed_zero<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
+pub fn stalled<level l>(state: &State, limits: &Limits) -> Option<Trajectory>
     where l >= 1, logic l
-    ensures before { even_as limits.now ≡ true → specs.StopsBefore state.now limits.now result }
+    ensures before { (tr : _) → Inside state.now limits.now → result ≡ Some tr → specs.Before state.now limits.now tr }
 {
-    if limit(limits.v_max.to_bits()) && finite(state.p.to_bits()) {
-        if let Ok(q) = signed(state.v, state.a, limits.v_max, limits.a_max, limits.j_max) {
-            return Ok(braking(state, limits, &q));
-        }
-    }
-    stop(state, limits)
-}
-
-/// The stop, but by velocity_state from an acceleration of 0 outside the limits.
-#[total]
-pub fn ramp<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    ensures open { even_as limits.now ≡ true → specs.StopsOpen state.now limits.now result }
-{
-    let p0 = state.p.to_bits();
-    let v0 = state.v.to_bits();
-    let a = limits.a_max.to_bits();
-    let j = limits.j_max.to_bits();
-    if !limit(limits.v_max.to_bits()) || !finite(p0) || !limit(a) || state.a.to_bits() != 0 || j == INFINITY {
-        return stop(state, limits);
-    }
-    if extended(&halt(state, limits)) {
-        return stop(state, limits);
-    }
-    match brake::motion::stop(state.v, state.a, limits.v_max, limits.a_max, limits.j_max) {
-        Err(brake::motion::Error::InvalidInput) => {}
-        _ => return stop(state, limits),
-    }
-    match velocity_state::check::fastest(v0, 0, 0, 0, a, j) {
-        Ok(q) => {
-            let flip: u32 = if q.3 { 1 } else { 0 };
-            Ok(Trajectory { row: 1, flip, p0, v0, a0: 0, pf: 0, vf: 0, af: 0, j, lim: 0, w0: q.0, w1: q.1, w2: q.2, w3: 0, w4: 0 })
-        }
-        Err(_) => stop(state, limits),
+    match planned(state, limits) {
+        Some(tr) => Some(with(tr, 0, 0, 0)),
+        None => None,
     }
 }
 
-/// The stop, with the clauses of `stop_counted` but `tries`, and nothing is added to `tried` and `work`: it loses the counts.
+/// The stop, but a hold of 0.0 becomes -0.0.
 #[total]
-pub fn uncounted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
+pub fn signed_zero<level l>(state: &State, limits: &Limits) -> Option<Trajectory>
     where l >= 1, logic l
-    requires room { tried.old ≤ 1000 }
-    ensures stops { Stops state.now limits.now result }
-    ensures safe { Halts state.now limits.now result }
-    ensures steps { tried.new ≤ tried.old + 837 }
-    ensures none { Inside state.now limits.now → tried.new ≡ tried.old }
-    ensures counted { Counted state.now limits.now → tried.new ≡ tried.old }
-    ensures work { work.new ≤ work.old + 1929220 }
-    ensures lost { (tried.new ≡ tried.old) × (work.new ≡ work.old) }
+    ensures before { (tr : _) → Inside state.now limits.now → result ≡ Some tr → specs.Before state.now limits.now tr }
 {
-    stop(state, limits)
+    match planned(state, limits) {
+        Some(tr) => if tr.w1 == 0 { Some(with(tr, tr.w0, 9223372036854775808, tr.w2)) } else { None },
+        None => None,
+    }
 }
 
-/// The stop, with the clauses of `stop_counted` of today, but it reports at most 2 words tried and as many steps: it loses the rest.
-#[total]
-pub fn undercounted<level l>(state: &State, limits: &Limits, tried: &mut u64, work: &mut u64) -> Result<Trajectory, Error>
-    where l >= 1, logic l
-    requires room { tried.old ≤ 1000 }
-    ensures stops { Stops state.now limits.now result }
-    ensures safe { Halts state.now limits.now result }
-    ensures steps { tried.new ≤ tried.old + 837 }
-    ensures none { even_as limits.now ≡ true → Inside state.now limits.now → tried.new ≡ tried.old }
-    ensures counted { Ordinary limits.now → Counted state.now limits.now → tried.new ≡ tried.old }
-    ensures single { Ordinary limits.now → tried.new ≤ tried.old + 279 }
-    ensures work { Ordinary limits.now → work.new ≤ work.old + 3186081 }
-    ensures searchless { Ordinary limits.now → Counted state.now limits.now → work.new ≤ work.old + 1857203 }
-    ensures least { at_least work.old (tried.new - tried.old) ≤ work.new }
-    ensures tries { (q : _) → Ordinary limits.now → result ≡ Ok q → Counted state.now limits.now ⊎ (tried.old + 2 ≤ tried.new) }
-{
-    let mut all = 0;
-    let mut steps = 0;
-    let answer = stop_counted(state, limits, &mut all, &mut steps);
-    let some = if all > 2 { 2 } else { all };
-    *tried += some;
-    *work = work.saturating_add(some);
-    answer
+#[test]
+fn goes_on() {
+    let state = State { p: 0.0, v: 2.0, a: 0.0 };
+    let limits = Limits { v_max: 10.0, a_max: 6.0, j_max: 10.0, v_min: -5.0, a_min: -5.0 };
+    assert!(matches!(stop(&state, &limits), Ok(t) if t.w0 != 0));
+    assert!(matches!(stalled(&state, &limits), Some(t) if t.w0 == 0 && t.w1 == 0 && t.w2 == 0));
 }
 
 #[test]
@@ -117,79 +75,7 @@ fn gives_other_bits() {
     let state = State { p: 0.0, v: 1.0, a: 0.0 };
     let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 };
     assert!(matches!(stop(&state, &limits), Ok(t) if t.w1 == 0));
-    assert!(matches!(signed_zero(&state, &limits), Ok(t) if t.w1 == 9223372036854775808));
-}
-
-#[test]
-fn takes_the_other_row() {
-    let state = State { p: 0.0, v: 6.0, a: 0.0 };
-    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 };
-    assert!(matches!(stop(&state, &limits), Ok(t) if t.row == 6));
-    assert!(matches!(ramp(&state, &limits), Ok(t) if t.row == 1));
-}
-
-// The steps of the exact numbers of a stop.
-fn steps(v: f64, a: f64, v_max: f64, a_max: f64, j_max: f64) -> u64 {
-    let mut tried = 0;
-    let mut work = 0;
-    let _ = stop_counted(&State { p: 0.0, v, a }, &Limits { v_max, a_max, j_max, v_min: 0.0, a_min: 0.0 }, &mut tried, &mut work);
-    work
-}
-
-#[test]
-fn counts_its_steps() {
-    // The float tests settle most stops, within the limits and outside them: the only step is the check of v_max.
-    assert_eq!(steps(1.0, 1.0, 5.0, 10.0, 1.0), 1);
-    assert_eq!(steps(6.0, 0.0, 5.0, 10.0, 1.0), 1);
-    // One stop for each exact comparison: the speed is just within the limit once the acceleration is gone, the stop lasts
-    // 7000 s (its phases are compared too), it is too slow for the float tests, and the S-curve of position takes 7000 s.
-    assert_eq!(steps(4.5, 1.0, 5.0, 10.0, 1.0), 268);
-    assert_eq!(steps(6.0, 0.0, 6.0, 1e-3, 1e-6), 22170);
-    assert_eq!(steps(1e-250, 0.0, 5.0, 10.0, 1.0), 23438);
-    assert_eq!(steps(6.0, 0.0, 5.0, 1e-3, 1e-6), 1617);
-}
-
-#[test]
-fn counts_the_checks_of_the_limits() {
-    // A limit that is refused at once: v_max, then the jerk limit.
-    assert_eq!(steps(1.0, 1.0, 1e9, 10.0, 1.0), 1);
-    assert_eq!(steps(1.0, 1.0, 5.0, 10.0, 1e-7), 7);
-    // An acceleration past its limit: too far, so that the stop is refused, and by at most 10⁻¹² of it, so that the limit is raised to it.
-    assert_eq!(steps(6.0, 20.0, 5.0, 10.0, 1.0), 32);
-    assert_eq!(steps(6.0, 10.000000000001, 5.0, 10.0, 1.0), 47);
-}
-
-fn probes(v: f64, a: f64) -> u64 {
-    let state = State { p: 0.0, v, a };
-    let limits = Limits { v_max: 5.0, a_max: 10.0, j_max: 1.0, v_min: 0.0, a_min: 0.0 };
-    let mut tried = 0;
-    assert!(stop_counted(&state, &limits, &mut tried, &mut 0).is_ok());
-    let mut lost = 0;
-    assert!(uncounted(&state, &limits, &mut lost, &mut 0).is_ok());
-    assert!(lost == 0);
-    let mut few = 0;
-    let mut steps = 0;
-    assert!(undercounted(&state, &limits, &mut few, &mut steps).is_ok());
-    assert!(few == if tried > 2 { 2 } else { tried } && steps == few);
-    tried
-}
-
-#[test]
-fn counts_its_searches() {
-    // Within the limits, and from an acceleration of 0: no search.
-    assert!(probes(1.0, 1.0) == 0);
-    assert!(probes(6.0, 0.0) == 0);
-    // Outside them, one stop for each of the three cases of a solve: a single ramp, two ramps, and two
-    // ramps with a hold between them. From an acceleration of 1e-20 the enclosures do not tell, and the exact numbers search again. The numbers are those of today's guesses, so a better guess changes them.
-    assert!(probes(-8.0, 4.0) == 3);
-    assert!(probes(6.0, 1.0) == 4);
-    assert!(probes(600.0, 1.0) == 6);
-    assert!(probes(600.0, 1e-20) == 6);
-    // And all their steps: a step that is lost in ramps changes these.
-    assert_eq!(steps(-8.0, 4.0, 5.0, 10.0, 1.0), 21);
-    assert_eq!(steps(6.0, 1.0, 5.0, 10.0, 1.0), 22);
-    assert_eq!(steps(600.0, 1.0, 5.0, 10.0, 1.0), 24);
-    assert_eq!(steps(600.0, 1e-20, 5.0, 10.0, 1.0), 251);
+    assert!(matches!(signed_zero(&state, &limits), Some(t) if t.w1 == 9223372036854775808));
 }
 
 // What a cycle reports: the words tried, the length of its longest number, and the steps.
@@ -231,6 +117,23 @@ fn counts_the_steps_of_a_cycle() {
 }
 
 #[test]
+fn counts_the_steps_of_a_stop() {
+    // The limits on these steps are proved, but a step that is lost, or counted twice, only shows in the exact number: with a jerk limit from within
+    // the limits, where the stop is checked, from outside, where it is not, and without a jerk limit, where words are tried.
+    let sure = Limits { v_max: 2.0, a_max: 1.0, j_max: 4.0, v_min: 0.0, a_min: 0.0 };
+    let free = Limits { v_max: 2.0, a_max: 0.7, j_max: f64::from_bits(9218868437227405312), v_min: 0.0, a_min: 0.0 };
+    let mut work = 0;
+    assert!(stop_counted(&State { p: 0.0, v: 1.0, a: 0.5 }, &sure, &mut work).is_ok());
+    assert_eq!(work, 511);
+    work = 0;
+    assert!(stop_counted(&State { p: 0.0, v: 3.0, a: 0.5 }, &sure, &mut work).is_ok());
+    assert_eq!(work, 11);
+    work = 0;
+    assert!(stop_counted(&State { p: 0.0, v: 1.0 / 3.0, a: 0.0 }, &free, &mut work).is_ok());
+    assert_eq!(work, 69);
+}
+
+#[test]
 fn counts_a_comparison_of_two_signs() {
     // Is 1 at most -1? A positive number is at most a negative one only if both are 0, so its limbs are looked at. In the cycles
     // above that comparison only meets zeros, which have none.
@@ -239,6 +142,6 @@ fn counts_a_comparison_of_two_signs() {
     set_decode(&mut one, (1.0f64).to_bits(), &mut 0);
     set_decode(&mut other, (-1.0f64).to_bits(), &mut 0);
     let mut work = 0;
-    assert!(!at_most(&one, &other, &mut work));
+    assert!(!fixed::at_most(&one, &other, &mut work));
     assert_eq!(work, 2);
 }

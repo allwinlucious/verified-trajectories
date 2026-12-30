@@ -4,7 +4,8 @@
 -- The planner's units are U seconds, in which its jerk limit is the number J of seconds. A phase has the rate k of ±1 or 0, the length t for the planner and l for the
 -- words, in σ = J times seconds. A state is the acceleration a and w, J times the speed.
 from Rattle.fast.specs.LeastTime.Contract use real
-from Rattle.fast.specs.LeastTime.Motion use distance, Follows, Held, speed
+from Rattle.fast.specs.LeastTime.Motion use distance, speed
+from Rattle.fast.specs.Directed use Follows, Held
 from Rattle.motion.specs.Lemmas.Facts use which
 from RattleFloats.Proofs.Real use rat-sub, rat_mono, rat_reflects
 from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, of_≡ as rof, ◌&◌ as ◌&r◌
@@ -65,8 +66,9 @@ product : (x X y Y : ℚ) → In X x → 𝟘 ≤ X → 𝟘 ≤ y → y ≤ Y �
 product x X y Y h X0 y0 more = let p = part-of X x y Y h X0 y0 more in (lin p.0 (reify atom) unfold follows in tt, lin p.1 (reify atom) unfold follows in tt)
 
 -- What `Held` says, of rational numbers.
-abbrev Held-at : (V A u b k t : ℚ) → Type 0
-Held-at V A u b k t = (𝟘 ≤ t) × ((s : ℚ) → 𝟘 ≤ s → s ≤ t → In A (b + k * s) × In V (u + b * s + (1 // 2) * k * s * s))
+abbrev pub Held-at : (L H N P u b k t : ℚ) → Type 0
+Held-at L H N P u b k t =
+    (𝟘 ≤ t) × ((s : ℚ) → 𝟘 ≤ s → s ≤ t → ((N ≤ b + k * s) × (b + k * s ≤ P)) × ((L ≤ u + b * s + (1 // 2) * k * s * s) × (u + b * s + (1 // 2) * k * s * s ≤ H)))
 
 radd : {x y : ℝ} {a b : ℚ} → x ≡ real a → y ≡ real b → R.◌+◌ x y ≡ real (a + b)
 radd {x} {y} {a} {b} h k = (λ n. R.◌+◌ (h n) (k n)) ∙ sym (rat-add a b)
@@ -77,26 +79,24 @@ rmul {x} {y} {a} {b} h k = (λ n. R.◌*◌ (h n) (k n)) ∙ sym (rat-mul a b)
 abbrev same : (a : ℚ) → ◌≡◌ {A = ℝ} (real a) (real a)
 same a = refl
 
-rate-is : (b k s : ℚ) → R.◌+◌ (real b) (R.◌*◌ (real k) (real s)) ≡ real (b + k * s)
+pub rate-is : (b k s : ℚ) → R.◌+◌ (real b) (R.◌*◌ (real k) (real s)) ≡ real (b + k * s)
 rate-is b k s = radd (same b) (rmul (same k) (same s))
 
-speed-is : (u b k s : ℚ) → speed (real u) (real b) (real k) (real s) ≡ real (u + b * s + (1 // 2) * k * s * s)
+pub speed-is : (u b k s : ℚ) → speed (real u) (real b) (real k) (real s) ≡ real (u + b * s + (1 // 2) * k * s * s)
 speed-is u b k s = radd (radd (same u) (rmul (same b) (same s))) (rmul (rmul (rmul (same (1 // 2)) (same k)) (same s)) (same s))
 
-below-real : (x : ℝ) (q b : ℚ) → x ≡ real q → R.◌≤◌ (R.neg (real b)) x → R.◌≤◌ x (real b) → In b q
-below-real x q b is lo hi =
-    let from : R.◌≤◌ (R.neg (real b)) (real q) = subst (λ y. R.◌≤◌ (R.neg (real b)) y) is lo in
-    let lo' : R.◌≤◌ (real (𝟘 - b)) (real q) = rlin (from &r rof (rat-sub 𝟘 b)) (reify ratom) unfold rfollows in tt in
-    (rat_reflects (𝟘 - b) q lo', rat_reflects q b (subst (λ y. R.◌≤◌ y (real b)) is hi))
+below-real : (x : ℝ) (q l h : ℚ) → x ≡ real q → R.◌≤◌ (real l) x → R.◌≤◌ x (real h) → (l ≤ q) × (q ≤ h)
+below-real x q l h is lo hi = (rat_reflects l q (subst (λ y. R.◌≤◌ (real l) y) is lo), rat_reflects q h (subst (λ y. R.◌≤◌ y (real h)) is hi))
 
-held-at : (V A u b k t : ℚ) → Held (real V) (real A) (real u) (real b) (real k) (real t) → Held-at V A u b k t
-held-at V A u b k t (t0, on) =
+pub held-at : (L H N P u b k t : ℚ) → Held (real L) (real H) (real N) (real P) (real u) (real b) (real k) (real t) → Held-at L H N P u b k t
+held-at L H N P u b k t (t0, on) =
     (rat_reflects 𝟘 t t0, λ s s0 st.
        let h = on (real s) (rat_mono 𝟘 s s0) (rat_mono s t st) in
-       (below-real _ _ A (rate-is b k s) h.0 h.1, below-real _ _ V (speed-is u b k s) h.2 h.3))
+       (below-real _ _ N P (rate-is b k s) h.0 h.1, below-real _ _ L H (speed-is u b k s) h.2 h.3))
 
-abbrev pub Limits : (J U A V E F : ℚ) → Two → Type 0
-Limits J U A V E F y = In (U * A + E) y.0 × In (J * U * U * V + F) y.1
+-- The planner's acceleration is in [N, P] and its speed in [L, H].
+abbrev pub Limits : (J U N P L H E F : ℚ) → Two → Type 0
+Limits J U N P L H E F y = ((U * N - E ≤ y.0) × (y.0 ≤ U * P + E)) × ((J * U * U * L - F ≤ y.1) × (y.1 ≤ J * U * U * H + F))
 
 -- The state after the planner's phase, as the words have it.
 abbrev Off : (J U α β u b : ℚ) → Two → Type 0
@@ -153,23 +153,23 @@ short-of J U α β u b k t l K d z e y α0 less gap l0 K0 kK zz d0 cost (off, sl
      (lin (slow.0 & p.0 & ran.1 & cost) (reify atom) unfold follows in tt, lin (slow.1 & p.1 & ran.0 & cost) (reify atom) unfold follows in tt))
 
 -- A number next to one that is within a limit.
-limited : (c B x y m G : ℚ) → 𝟘 ≤ c → In B x → In m (y - c * x) → m ≤ G → In (c * B + G) y
-limited c B x y m G c0 (lo, hi) (lo', hi') more =
+limited : (c l h x y m G : ℚ) → 𝟘 ≤ c → (l ≤ x) × (x ≤ h) → In m (y - c * x) → m ≤ G → (c * l - G ≤ y) × (y ≤ c * h + G)
+limited c l h x y m G c0 (lo, hi) (lo', hi') more =
     (lin (c0 ✕ lo & lo' & more) (reify atom) unfold follows in tt, lin (c0 ✕ hi & hi' & more) (reify atom) unfold follows in tt)
 
-pub beside : (J U A V E F : ℚ) → 𝟘 < J → 𝟘 < U → (ps : List Entry) (α β : ℚ) → 𝟘 ≤ α → (x : ℝ) (u b : ℚ) (y : Two) (End : ℝ → ℝ → ℝ → Type 1)
-    → Off J U α β u b y → Close J U E F α β ps y → Follows (real V) (real A) (planned J ps) x (real u) (real b) End → Along (Limits J U A V E F) ps y
-beside J U A V E F jp up [] α β α0 x u b y End off close f = tt
-beside J U A V E F jp up ((k, t, l) ∷ ps) α β α0 x u b y End off (l0, (K, d, z, e, kK, K0, d0, gap, zz, cost, e0, rest)) (h, f) =
+pub beside : (J U N P L H E F : ℚ) → 𝟘 < J → 𝟘 < U → (ps : List Entry) (α β : ℚ) → 𝟘 ≤ α → (x : ℝ) (u b : ℚ) (y : Two) (End : ℝ → ℝ → ℝ → Type 1)
+    → Off J U α β u b y → Close J U E F α β ps y → Follows (real L) (real H) (real N) (real P) (planned J ps) x (real u) (real b) End → Along (Limits J U N P L H E F) ps y
+beside J U N P L H E F jp up [] α β α0 x u b y End off close f = tt
+beside J U N P L H E F jp up ((k, t, l) ∷ ps) α β α0 x u b y End off (l0, (K, d, z, e, kK, K0, d0, gap, zz, cost, e0, rest)) (h, f) =
     let J0 : 𝟘 ≤ J = total _ _ jp in
     let U0 : 𝟘 ≤ U = total _ _ up in
     let JU0 : 𝟘 ≤ J * U = lin (J0 ✕ U0) (reify atom) unfold follows in tt in
     let JUU0 : 𝟘 ≤ J * U * U = lin (JU0 ✕ U0) (reify atom) unfold follows in tt in
-    let (t0, on) = held-at V A u b (k * J) t h in
+    let (t0, on) = held-at L H N P u b (k * J) t h in
     let Kd : 𝟘 ≤ K * d = lin (K0 ✕ d0) (reify atom) unfold follows in tt in
     let α1 : 𝟘 ≤ α + K * d = lin (α0 & Kd) (reify atom) unfold follows in tt in
     let (αE, βF) = grows J U E F (α + K * d) (β + α * l + e) ps (step k l y) α1 rest in
-    let at : (s : ℚ) → 𝟘 ≤ s → s ≤ l → Limits J U A V E F (step k s y) = λ s s0 sl. elim (≤_dec s (J * U * t)) [
+    let at : (s : ℚ) → 𝟘 ≤ s → s ≤ l → Limits J U N P L H E F (step k s y) = λ s s0 sl. elim (≤_dec s (J * U * t)) [
           | inl inside ↦
             let I = inv (J * U) in
             let JUp : 𝟘 < J * U = positive J U jp up in
@@ -180,14 +180,14 @@ beside J U A V E F jp up ((k, t, l) ∷ ps) α β α0 x u b y End off (l0, (K, d
             let r0 : 𝟘 ≤ r = lin (s0 ✕ I0) (reify atom) unfold follows in tt in
             let rt : r ≤ t = lin ((inside ✕ I0) & multiple t one) (reify atom) unfold follows in tt in
             let D = during J U α β u b k r l y J0 U0 α0 r0 (lin (is & sl) (reify atom) unfold follows in tt) off in
-            let H = on r r0 rt in
-            subst (λ s. Limits J U A V E F (step k s y)) is
-              (limited U A _ _ α E U0 H.0 D.0 (lin (αE & Kd) (reify atom) unfold follows in tt),
-               limited (J * U * U) V _ _ (β + α * l) F JUU0 H.1 D.1 (lin (βF & e0) (reify atom) unfold follows in tt))
+            let K = on r r0 rt in
+            subst (λ s. Limits J U N P L H E F (step k s y)) is
+              (limited U N P _ _ α E U0 K.0 D.0 (lin (αE & Kd) (reify atom) unfold follows in tt),
+               limited (J * U * U) L H _ _ (β + α * l) F JUU0 K.1 D.1 (lin (βF & e0) (reify atom) unfold follows in tt))
           | inr no' ↦
             let D = beyond J U α β u b k t l s K d z e y J0 U0 α0 t0 (total _ _ no') sl gap.1 K0 kK zz d0 cost off in
-            let H = on t t0 (lin tt (reify atom) unfold follows in tt) in
-            (limited U A _ _ _ E U0 H.0 D.0 αE, limited (J * U * U) V _ _ _ F JUU0 H.1 D.1 βF)
+            let K = on t t0 (lin tt (reify atom) unfold follows in tt) in
+            (limited U N P _ _ _ E U0 K.0 D.0 αE, limited (J * U * U) L H _ _ _ F JUU0 K.1 D.1 βF)
         ] in
     let next : Off J U (α + K * d) (β + α * l + e) (u + b * t + (1 // 2) * (k * J) * t * t) (b + k * J * t) (step k l y) = elim (≤_dec (J * U * t) l) [
           | inl past ↦ beyond J U α β u b k t l l K d z e y J0 U0 α0 t0 past (lin tt (reify atom) unfold follows in tt) gap.1 K0 kK zz d0 cost off
@@ -195,9 +195,9 @@ beside J U A V E F jp up ((k, t, l) ∷ ps) α β α0 x u b y End off (l0, (K, d
         ] in
     let x' = R.◌+◌ x (distance (real u) (real b) (real (k * J)) (real t)) in
     let b' = b + k * J * t in
-    (at, beside J U A V E F jp up ps _ _ α1 x' _ b' (step k l y) End next rest
-       (subst (λ v. Follows (real V) (real A) (planned J ps) x' v (real b') End) (speed-is u b (k * J) t)
-         (subst (λ v. Follows (real V) (real A) (planned J ps) x' (speed (real u) (real b) (real (k * J)) (real t)) v End) (rate-is b (k * J) t) f)))
+    (at, beside J U N P L H E F jp up ps _ _ α1 x' _ b' (step k l y) End next rest
+       (subst (λ v. Follows (real L) (real H) (real N) (real P) (planned J ps) x' v (real b') End) (speed-is u b (k * J) t)
+         (subst (λ v. Follows (real L) (real H) (real N) (real P) (planned J ps) x' (speed (real u) (real b) (real (k * J)) (real t)) v End) (rate-is b (k * J) t) f)))
   where
     positive : (J U : ℚ) → 𝟘 < J → 𝟘 < U → 𝟘 < J * U
     positive J U a b = native.Rat.mul-pos J U a b

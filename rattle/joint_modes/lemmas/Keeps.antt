@@ -1,0 +1,267 @@
+-- Every joint of an answer keeps to what `plan` promises for its input, also one that arrives with others.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.group_motion.specs use inputs
+from Rattle.group_motion.types use group-Pace
+from Rattle.joint_modes.specs use
+    All-keep, Alone, Alone-as, AloneAs, Alones, Beside, Besides, Fastest, Keeps, Keeps-as, Keeps-motion, Keeps-own, Keeps-shared, Motions-at, Planned, Target-within, axis,
+    crowd, dealt, unwaited, endless, fits as fits-line, grouped, grouped-as, head-or, is-position, member, members, on-line, owns, resting, shares, tail, target-limit, together, waiting, zero
+from Rattle.joint_modes.specs.Lemmas.Line use All-shared, arranged-kept
+from Rattle.joint_modes.specs.Lemmas.Lists use crowd-in, crowd-out, members-in, members-out
+from Rattle.joint_modes.specs.Lemmas.Origin use Not-early, at-once-early, waiting-early
+from Rattle.joint_modes.specs.Lemmas.Slower use at-position, is-zero, zero-float
+from Rattle.joint_modes.specs.Lemmas.Speed use Stored-all, crowd-stored
+from Rattle.joint_modes.specs.Timing use Apart, Timed, by-itself, single, single-as
+from Rattle.joint_modes.types use IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Joint, joints-Mode, joints-Plan, motion-Motion
+from Rattle.motion.specs use
+    Accelerates, At-place, Holds-exact, Holds-target, Moved-on, Sampled, Scale, Size, Speeds, Zero, a-limit, a-target, exact, frozen, j-limit, length-of, over, p-target, six-jj,
+    v-limit, v-target, value
+from Rattle.motion.specs.Answer use Planned as Solved, Planned-even, Safe-even
+from Rattle.motion.specs.Apart use Found-sides, Sided
+from Rattle.motion.specs.Axes use Planned as PlannedAxes, Rows, Safe
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Formed use Fit
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Raise use a-even, loose-jerks, v-even
+from Rattle.motion.specs.Lemmas.Uneven use Lows
+from Rattle.motion.specs.Sides use HoldsSided, Inside, Within-sides, sided, v-low
+from Rattle.motion.types use
+    Position, SpeedLimit, TargetPastSpeed, axes-Axis, input-Control, input-Input, input-State, sample-Trajectory
+from Rattle.pairs.specs use Pair
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Fractions use zero-//
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, List, Ok, [], false, length, true, ℕ, ⊤, ◌&&◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Rat use total
+from reals.Rational.Rat use ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond, false≢true, not
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- A motion of a joint by itself
+
+-- It holds the target acceleration, and takes a target velocity within the limits, or with a zero limit within 2·10⁻¹² of it.
+fastest-target : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → Fastest i (Ok tr) → (value tr.af ≡ a-target i) × Target-within i
+fastest-target i tr position (solved, (always, more')) = elim (which (sided i)) [
+    | inl uneven ↦
+      let row = subst (λ b. cond {2} b (Sided i (Ok tr)) (Planned-even i (Ok tr))) uneven solved in
+      let rules = row.0 in
+      let words = subst (λ c. Found-sides c i tr) position row.1 in
+      let V = subst (λ c. HoldsSided c i SpeedLimit) position (rules SpeedLimit) in
+      let G = subst (λ c. HoldsSided c i TargetPastSpeed) position (rules TargetPastSpeed) in
+      (ap value words.12.12.7,
+       subst (λ b. cond b ((𝟘 ≤ value (v-low i.limits)) × (𝟘 ≤ v-limit i) × Inside (v-target i) (value (v-low i.limits)) (v-limit i)) ((𝟘 ≤ v-limit i) × Size (v-target i) (target-limit i))) (sym uneven)
+         (total _ _ (limit-pos _ V.1), total _ _ (limit-pos _ V.0), (G.0, G.1)))
+    | inr even ↦
+      let aim = (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) even more').0 in
+      let w = aim.1 position in
+      (ap value aim.0,
+       subst (λ b. cond b ((𝟘 ≤ value (v-low i.limits)) × (𝟘 ≤ v-limit i) × Inside (v-target i) (value (v-low i.limits)) (v-limit i)) ((𝟘 ≤ v-limit i) × Size (v-target i) (target-limit i))) (sym even)
+         (low (frozen i) w, w))
+  ]
+  where
+    low : (b : Bool) → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i)) → 𝟘 ≤ v-limit i
+    low true w = lin (w.0 & w.1) (reify atom) (unfold follows in tt)
+    low false w = lin (w.0 & w.1) (reify atom) (unfold follows in tt)
+
+fastest-keeps : (i : input-Input) (tr : sample-Trajectory) → Fastest i (Ok tr) → Keeps-own i tr
+fastest-keeps i tr f =
+    (f.1.0, λ position. let aim = fastest-target i tr (at-position i.control position) f in (aim.0, inr aim.1),
+     λ uneven. (subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) uneven f.1.1).0)
+
+alone-keeps : (j : joints-Joint) (tr : sample-Trajectory) → Alone j (Ok tr) → Keeps j (Own tr)
+alone-keeps j tr h = at j.mode h
+  where
+    at : (o : joints-Mode) → AloneAs o j.input (Ok tr) → Keeps-as o j.input (Own tr)
+    at Off f = f.lower
+    at Time f = fastest-keeps j.input tr f
+    at Line f = fastest-keeps j.input tr f
+    at IfNecessary f = fastest-keeps j.input tr f
+    at Independent f = fastest-keeps j.input tr f
+
+alones-keep : (js : List joints-Joint) (ms : List motion-Motion) → Alones js ms → All-keep js ms
+alones-keep [] [] h = tt
+alones-keep [] (_ ∷ _) h = absurd h.lower
+alones-keep (_ ∷ _) [] h = absurd h.lower
+alones-keep (_ ∷ _) (Shared m ∷ ms) h = absurd h.lower
+alones-keep (j ∷ js) (Own tr ∷ ms) h = (alone-keeps j tr h.0, alones-keep js ms h.1)
+
+-- ---- A joint of a group from rest to rest
+
+wide : (x A B : ℚ) → Size x A → A ≤ B → Size x B
+wide x A B s more = (lin (s.0 & more) (reify atom) (unfold follows in tt), lin (s.1 & more) (reify atom) (unfold follows in tt))
+
+-- The bound holds at the time 0, so it is not negative.
+from-zero : (x k V : ℚ) → 𝟘 < k → Size x (k * over 5 (2 ^ 53) V) → 𝟘 ≤ V
+from-zero x k V kp s =
+    let c0 : 𝟘 < k * (1 // 1 + 5 // (2 ^ 53)) = λ no. kp (lin (no & total _ _ kp) (reify atom) (unfold follows in tt)) in
+    O.mul_cancel ℚ_algebra 𝟘 V _ c0 (lin (s.0 & s.1) (reify atom) (unfold follows in tt))
+
+accelerates : (tr : sample-Trajectory) (A : ℚ) → Accelerates tr (over 5 (2 ^ 53) A) → Accelerates tr (over 2 (10 ^ 12) A)
+accelerates tr A h =
+    let s = h.0 𝟘 (lin tt (reify atom) (unfold follows in tt)) in
+    let one : 𝟘 < 1 // 1 = λ no. lin no (reify atom) (unfold follows in tt) in
+    let A0 : 𝟘 ≤ A = from-zero (exact tr 𝟘).0 (1 // 1) A one
+          (lin s.0 (reify atom) (unfold follows in tt), lin s.1 (reify atom) (unfold follows in tt)) in
+    let more : over 5 (2 ^ 53) A ≤ over 2 (10 ^ 12) A = lin A0 (reify atom) (unfold follows in tt) in
+    (λ t t0. wide _ _ _ (h.0 t t0) more, λ t out sampled. wide _ _ _ (h.1 t out sampled) more)
+
+speeds : (tr : sample-Trajectory) (V : ℚ) → Scale tr → value tr.af ≡ 𝟘 → Speeds tr (over 5 (2 ^ 53) V) → Speeds tr (over 2 (10 ^ 12) V)
+speeds tr V jp still h =
+    let V0 : 𝟘 ≤ V = from-zero _ (value tr.j) V jp (h.0 𝟘 (lin tt (reify atom) (unfold follows in tt)) (inr still)) in
+    let more : over 5 (2 ^ 53) V ≤ over 2 (10 ^ 12) V = lin V0 (reify atom) (unfold follows in tt) in
+    (λ t t0 u. wide _ _ _ (h.0 t t0 u) (lin (total _ _ jp ✕ V0) (reify atom) (unfold follows in tt)),
+     λ t out sampled u. wide _ _ _ (h.1 t out sampled u) more)
+
+-- What the end of a motion reads, for the numbers of a target in position control.
+abbrev Held-at : ℚ → ℚ → ℚ → sample-Trajectory → Type 0
+Held-at p v a tr =
+    ((t τ : ℚ) → 𝟘 < value tr.j * t → length-of tr ≤ value tr.j * t → value tr.j * τ ≡ value tr.j * t - length-of tr
+     → ((exact tr t).0 ≡ a) × ((exact tr t).1 ≡ value tr.j * (v + a * τ))
+       × ((exact tr t).2 ≡ six-jj tr * (p + v * τ + (1 // (2 ^ 1)) * (a * (τ * τ)))))
+    × ((t : Float) (out : input-State) → Sampled tr t (Ok out) → 𝟘 < value (to_bits t)
+       → length-of tr ≤ value tr.j * value (to_bits t)
+       → (value (to_bits out.a) ≡ a)
+         × (a ≡ 𝟘 → (value (to_bits out.v) ≡ v) × (v ≡ 𝟘 → value (to_bits out.p) ≡ p)))
+
+both-at : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position → Held-at (p-target i) (v-target i) (a-target i) tr → Holds-exact i tr × Holds-target i tr
+both-at i tr position h =
+    ((λ t τ start done at.
+        let e = h.0 t τ start done at in
+        (e.0, e.1, subst (λ c. Moved-on c i tr τ (exact tr t).2) (sym position) e.2)),
+     (λ t out sampled start done.
+        let e = h.1 t out sampled start done in
+        (e.0, λ none. ((e.1 none).0, λ rest.
+            subst (λ c. At-place c (value (to_bits out.p)) (p-target i)) (sym position) ((e.1 none).1 rest)))))
+
+parts : (a b c d e f g h : Bool) → (a && ((b && (c && (d && e))) && (f && (g && not h)))) ≡ true → (a ≡ true) × (d ≡ true) × (e ≡ true) × (h ≡ false)
+parts a b c d e f g h r = grind_qf only r
+
+nothing : value (to_bits (from_bits 0)) ≡ 𝟘
+nothing = zero-// (2 ^ 1074)
+
+axis-keeps : (i : input-Input) (tr : sample-Trajectory) → Fit i → resting i ≡ true → Safe (axis i) tr → Keeps-own i tr
+axis-keeps i tr fit rest (jp, acc, speed, jerk, _, _, _, holds, target, formed, timely, named) =
+    let q = parts _ _ _ _ _ _ _ _ rest in
+    let even = q.3 in
+    let position = at-position i.control q.0 in
+    let still : value tr.af ≡ 𝟘 = ap value named.6 ∙ zero-// (2 ^ 1074) in
+    let v-is : v-target i ≡ 𝟘 = zero-float _ fit.4 (is-zero _ q.1) in
+    let a-is : a-target i ≡ 𝟘 = zero-float _ fit.5 (is-zero _ q.2) in
+    let ends : Held-at (p-target i) (v-target i) (a-target i) tr =
+        subst (λ a. Held-at (p-target i) (v-target i) a tr) (nothing ∙ sym a-is)
+          (subst (λ v. Held-at (p-target i) v (value (to_bits (from_bits 0))) tr) (nothing ∙ sym v-is) (holds, target)) in
+    let both = both-at i tr position ends in
+    ((jp, subst (Accelerates tr) (a-even i even) (accelerates tr _ acc), (λ _. subst (Speeds tr) (v-even i even) (speeds tr _ jp still speed)), (λ some. loose-jerks tr _ jerk), both.0, both.1, formed, timely),
+     (λ _. (still ∙ sym a-is, inl (is-zero _ q.2))), λ uneven. absurd (false≢true (sym even ∙ uneven)))
+
+-- A joint of a group is one that is planned.
+of-group : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → grouped-as o i ≡ true → Keeps-motion i m → Keeps-as o i m
+of-group Off i m h k = absurd (false≢true h)
+of-group Independent i m h k = k
+of-group Time i m h k = k
+of-group Line i m h k = k
+of-group IfNecessary i m h k = k
+
+rests : (b r l : Bool) → b ≡ true → cond b (r && l) true ≡ true → r ≡ true
+rests b r l a h = grind_qf only (a, h)
+
+rests-all : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+rests-all x y h = grind_qf only h
+
+-- ---- All joints
+
+-- The motions of the group, in the order of its joints.
+abbrev Of-group : List joints-Joint → List motion-Motion → Type 0
+Of-group [] [] = ⊤
+Of-group [] (m ∷ ms) = ⊥
+Of-group (i ∷ is) [] = ⊥
+Of-group (i ∷ is) (m ∷ ms) = Keeps-motion i.input m × Of-group is ms
+
+-- The joints of the group.
+abbrev among : List joints-Joint → List joints-Joint
+among [] = []
+among (j ∷ js) = cond (grouped j) (j ∷ among js) (among js)
+
+dealt-keep : (js : List joints-Joint) (own moved : List motion-Motion) → Besides js own → Of-group (among js) moved → All-keep js (dealt js own moved)
+dealt-keep [] own moved h k = tt
+dealt-keep (j ∷ js) [] moved h k = absurd h.lower
+dealt-keep (j ∷ js) (m ∷ own) moved h k = step (grouped j) refl moved (λ rest. dealt-keep js own rest h.1) h.0 k
+  where
+    alone-as : (m : motion-Motion) → Alone-as j m → Keeps j m
+    alone-as (Own tr) h = alone-keeps j tr h
+    alone-as (Shared x) h = absurd h.lower
+
+    step : (b : Bool) → grouped j ≡ b → (moved : List motion-Motion) → ((rest : List motion-Motion) → Of-group (among js) rest → All-keep js (dealt js own rest))
+        → cond {2} b (endless j.input ≡ true → (tr : sample-Trajectory) × Alone j (Ok tr)) (Alone-as j m)
+        → Of-group (cond b (j ∷ among js) (among js)) moved
+        → All-keep (j ∷ js) (cond b (head-or m moved) m ∷ dealt js own (cond b (tail moved) moved))
+    step true is [] go a k = absurd k
+    step true is (x ∷ moved) go a k = (of-group j.mode j.input x is k.0, go moved k.1)
+    step false is moved go a k = (alone-as m a, go moved k)
+
+rows-kept : (line : Bool) (js : List joints-Joint) (t : Float) (trs : List sample-Trajectory) → Stored-all js → together line js ≡ true → Rows t (members js) trs → Of-group (among js) (owns trs)
+rows-kept line [] t [] fits all h = tt
+rows-kept line [] t (_ ∷ _) fits all h = absurd h
+rows-kept line (j ∷ js) t trs fits all h =
+    let both = rests-all (cond (grouped j) (fits-line line j) true) (together line js) all in
+    elim (which (grouped j)) [
+      | inl is ↦ subst (λ b. Of-group (cond b (j ∷ among js) (among js)) (owns trs)) (sym is)
+          (one trs (rests (grouped j) (resting j.input) (cond line (on-line j) (not (on-line j))) is both.0) (rows-kept line js t) both.1 (subst (λ xs. Rows t xs trs) (members-in j js is) h))
+      | inr out ↦ subst (λ b. Of-group (cond b (j ∷ among js) (among js)) (owns trs)) (sym out)
+          (rows-kept line js t trs fits.1 both.1 (subst (λ xs. Rows t xs trs) (members-out j js out) h))
+    ]
+  where
+    one : (trs : List sample-Trajectory) → resting j.input ≡ true → ((trs : List sample-Trajectory) → Stored-all js → together line js ≡ true → Rows t (members js) trs → Of-group (among js) (owns trs))
+        → together line js ≡ true → Rows t (axis j.input ∷ members js) trs → Of-group (j ∷ among js) (owns trs)
+    one [] rest go all h = absurd h
+    one (tr ∷ trs) rest go all h = (axis-keeps j.input tr fits.0.0 rest h.0.0, go trs fits.1 all h.1)
+
+shared-kept : (js : List joints-Joint) (gs : List sample-Shared) → All-shared (inputs (crowd js)) gs → Of-group (among js) (shares gs)
+shared-kept [] [] h = tt
+shared-kept [] (_ ∷ _) h = absurd h
+shared-kept (j ∷ js) gs h = elim (which (grouped j)) [
+    | inl is ↦ subst (λ b. Of-group (cond b (j ∷ among js) (among js)) (shares gs)) (sym is) (one gs (shared-kept js) (subst (λ ms. All-shared (inputs ms) gs) (crowd-in j js is) h))
+    | inr out ↦ subst (λ b. Of-group (cond b (j ∷ among js) (among js)) (shares gs)) (sym out) (shared-kept js gs (subst (λ ms. All-shared (inputs ms) gs) (crowd-out j js out) h))
+  ]
+  where
+    one : (gs : List sample-Shared) → ((gs : List sample-Shared) → All-shared (inputs (crowd js)) gs → Of-group (among js) (shares gs))
+        → All-shared (j.input ∷ inputs (crowd js)) gs → Of-group (j ∷ among js) (shares gs)
+    one [] go h = absurd h
+    one (g ∷ gs) go h = (h.0, go gs h.1)
+
+pub motions-keep : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (p : joints-Plan) → Stored-all js → Not-early ws → Motions-at js ws pace p → All-keep js p.motions
+motions-keep js ws pace p fits early (inl h) = alones-keep js p.motions h.2
+motions-keep js ws pace p fits early (inr (own, h, _, inl (_, (line, all, (moved, (_, (t, _, rows, _)), _, is))))) =
+    subst (λ xs. All-keep js xs) (sym is) (dealt-keep js own (owns moved) h (rows-kept line js t moved fits all rows))
+motions-keep js ws pace p fits early (inr (own, h, _, inr (_, (g, (raised, arranged), _, is)))) =
+    subst (λ xs. All-keep js xs) (sym is)
+      (dealt-keep js own (shares g.motions) h (shared-kept js g.motions (arranged-kept raised (crowd js) (waiting js ws) pace g (crowd-stored js fits) (waiting-early js ws early) arranged)))
+
+-- ---- With a timing
+
+timed-keeps : (i : input-Input) (pace : group-Pace) (m : motion-Motion) → Fit i × Lows i → Timed i pace (Ok m) → Keeps-motion i m
+timed-keeps i pace m fits (p, (moves, _), is) =
+    (subst (All-keep (by-itself i)) is (motions-keep (by-itself i) (unwaited 1) pace p (fits, tt) (at-once-early 1) moves)).0
+
+of-single : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → single-as o i ≡ true → Keeps-motion i m → Keeps-as o i m
+of-single Off i m h k = absurd (false≢true h)
+of-single Independent i m h k = k
+of-single Time i m h k = k
+of-single Line i m h k = k
+of-single IfNecessary i m h k = k
+
+pub apart-keep : (js : List joints-Joint) (pace : group-Pace) (ms ns : List motion-Motion) → Stored-all js → All-keep js ms → Apart js pace ms ns → All-keep js ns
+apart-keep [] pace [] [] fits h a = tt
+apart-keep [] pace [] (_ ∷ _) fits h a = absurd a.lower
+apart-keep [] pace (_ ∷ _) ns fits h a = absurd a.lower
+apart-keep (_ ∷ _) pace [] ns fits h a = absurd a.lower
+apart-keep (_ ∷ _) pace (_ ∷ _) [] fits h a = absurd a.lower
+apart-keep (j ∷ js) pace (m ∷ ms) (n ∷ ns) fits h (one, rest) =
+    (elim one [
+       | inl (is, timed) ↦ of-single j.mode j.input n (rests-all (single-as j.mode j.input) (not (grouped j)) is).0 (timed-keeps j.input pace n fits.0 timed)
+       | inr (_, same) ↦ subst (Keeps j) (sym same) h.0
+     ], apart-keep js pace ms ns fits.1 h.1 rest)

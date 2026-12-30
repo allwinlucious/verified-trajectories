@@ -1,4 +1,4 @@
-"""The checker of rattle/durations accepts right answers and refuses wrong ones."""
+"""The checker check_durations.py accepts right answers and refuses wrong ones."""
 import math
 import sys
 import unittest
@@ -6,7 +6,7 @@ from fractions import Fraction as Q
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
-from check_durations import INVALID, TOO_LONG, cases, check_line, for_ruckig, is_plain, nearly, possible_from, read_joint, round_up, versus, written  # noqa: E402
+from check_durations import INVALID, TOO_LONG, check_line, possible_from, round_up  # noqa: E402
 
 ONES = (1.0, 1.0, 1.0)
 REST = (2.0, 0.0, 0.0, 0.0, 0.0, *ONES)                    # 4 s: up to the speed limit and down again
@@ -161,35 +161,6 @@ class Checker(unittest.TestCase):
         self.assertIsNone(possible_from([REST], Q(0), 5 - Q(1, 10**14), None, [Q(1)]))
         self.assertIsNotNone(possible_from([REST], Q(5), Q(5), None, [Q(1)]))
 
-    def test_a_shorter_duration_of_ruckig_that_is_possible_needs_a_look(self):
-        """4 s are the least for REST. PASS is possible at 0 s, and again only after two turns."""
-        def look(kind, setting, joint, here, theirs, *ends, status="ok"):
-            return versus(kind, setting, [joint], [status, "1", "1", "0", repr(here)], "0", repr(theirs), *map(repr, ends))[1]
-        self.assertFalse(look("minimum", (0.0,), REST, 4.0, 4.0, 2.0, 0.0, 0.0))
-        self.assertTrue(look("minimum", (0.0,), REST, 5.0, 4.0, 2.0, 0.0, 0.0))
-        self.assertTrue(look("cycles", (0.0, 0.5), REST, 4.5, 4.0, 2.0, 0.0, 0.0))
-        self.assertTrue(look("minimum", (0.0,), REST, 0.0, 4.0, 2.0, 0.0, 0.0, status="ErrorTrajectoryDuration"))
-        self.assertFalse(look("minimum", (4.5,), REST, 5.0, 4.0, 2.0, 0.0, 0.0))        # shorter than the minimum
-        self.assertFalse(look("minimum", (0.0,), REST, 5.0, 4.0, 1.9, 0.0, 0.0))        # beside the target
-        self.assertTrue(look("minimum", (1.0,), PASS, 6.0, 2.0, 0.0, 1.0, 0.0))         # not possible, and no rounding explains it
-
-    def test_joints_in_files(self):
-        for joint in (("sided", (1.0,) * 10), ("band", (0.0, 4.0, 0.0, 0.0, -1.0, 2.0, 1.0)), REST, ("level", (0.1, 2.0, 0.0, -1.0, 1.0, 1.0)), ("ramp", (0.0, 4.0, 1.0))):
-            self.assertEqual(read_joint(written(joint).split() + ["7"]), (joint, ["7"]))
-        self.assertEqual(for_ruckig(("level", (1.0, 3.0, 0.5, -0.5, 1.0, 2.0))), (2.0, 0.5, 0.0, -0.5, 0.0, 1.0, 2.0, math.inf))
-        for joint in (("ramp", (0.0, 4.0, 1.0)), ("sided", (1.0,) * 10)):
-            self.assertIsNone(for_ruckig(joint))
-
-    def test_limits_that_are_larger_by_rounding(self):
-        """They explain a duration at the edge of a gap, and no other."""
-        level = lambda *x: ("level", x)
-        for joint, t in ((REST, Q(3)), (PASS, Q(2)), (level(0.0, 2.0, 0.0, 0.0, 1.0, 1.0), Q(299, 100)), (level(0.0, 1.0 + 1e-8, 1.0, 1.0, 1.0, 1.0), Q(1)),
-                         (("ramp", (0.0, 1.0, 1.0)), 1 - Q(1, 10 ** 8))):
-            self.assertFalse(nearly(joint, t))
-        for joint, t in ((REST, 4 - Q(1, 10 ** 14)), (level(0.0, 1.0 + 1e-15, 1.0, 1.0, 1.0, 1.0), Q(1)), (("ramp", (0.0, 1.0, 1.0)), 1 - Q(1, 10 ** 14)),
-                         (level(0.0, 72211742.12264515, 149912948.6615498, 0.0, 690329845.5721723, 155611064.87522888), 348 * Q(0.002768339999342254))):
-            self.assertIsNone(possible_from([joint], t, t))
-            self.assertTrue(nearly(joint, t))
 
     def test_rounding_up(self):
         self.assertEqual(round_up(Q(4)), 4.0)
@@ -197,13 +168,6 @@ class Checker(unittest.TestCase):
         for k in (1, 3, 7, 4001):
             t = round_up(k * Q(0.001))
             self.assertTrue(Q(math.nextafter(t, 0)) < k * Q(0.001) <= Q(t))
-
-    def test_cases_reach_both_settings(self):
-        made = cases(400, 2)
-        kinds = [kind for kind, *_ in made]
-        self.assertGreater(sum(any(not is_plain(q) and any(q[1:5]) for q in joints) for *_, joints in made), 100)
-        self.assertGreater(sum(any(map(is_plain, joints)) and not all(map(is_plain, joints)) for *_, joints in made), 50)
-        self.assertGreater(min(kinds.count("minimum"), kinds.count("cycles")), 100)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,7 @@
 
     MOTION_LIBRARY=build/libmotion.so python tests/checks/check_axes.py
 
-The profiles are those of rattle/multi_axis, which tests/checks/check_multi_axis.py checks exactly. This looks at what the
-library adds: each joint starts at its start, ends at rest on its target, keeps its limits in between, and all of them
+Each joint starts at its start, ends at rest on its target, keeps its limits in between, and all of them
 take one time, on one line if asked. The end error is measured by the joint's own distance, however short that is, as
 `Arrived` in rattle/motion/specs/Axes.antt says: a joint may not be left standing because another one goes far.
 """

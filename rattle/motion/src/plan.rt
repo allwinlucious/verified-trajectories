@@ -2,8 +2,8 @@
 
 // Which way a request is answered, and the exact comparisons that decide what counts as within a limit.
 
-use ramps::input::within;
-use ramps::nat::{D, at_most, constant, decode, lead, minus, plus, sub, times};
+use ramps::input::{within, within_counted};
+use ramps::nat::{D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, lead, minus, minus_counted, plus, sub, times, times_counted};
 
 use crate::checked;
 use crate::extended::{extended, frozen, opened, ramp};
@@ -17,6 +17,7 @@ ghost { from Rattle.ramps.specs.Search use Fits as Measured, left, probes };
 
 ghost { from Rattle.motion.specs.Answer use Planned, Planned-even as Planned_even, Safe };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
+ghost { from reals.Rational.Rat use ◌*◌ as ◌⊠◌ };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 
 pub(crate) const INFINITY: u64 = 9218868437227405312;
@@ -29,18 +30,34 @@ pub fn zero(x: u64) -> bool
     x % 9223372036854775808 == 0
 }
 
+/// x y, and adds its steps to `work`.
+#[total]
+pub(crate) fn product(x: &D, y: &D, work: &mut u64) -> D
+    requires { x.now.1 + y.now.1 < 2 ^ 64 }
+    ensures { result.0 ≡ x.now.0 ⊠ y.now.0 }
+    ensures size { result.1 ≡ x.now.1 + y.now.1 }
+    ensures limbs { result.2 ≤ x.now.2 + y.now.2 }
+    ensures steps { x.now.2 ≤ 40 → y.now.2 ≤ 40 → work.new ≤ work.old + 6881 }
+    ensures long { x.now.2 ≤ 40 → y.now.2 ≤ 80 → work.new ≤ work.old + 13521 }
+    ensures grows { work.old ≤ work.new }
+{
+    times_counted(x, y, work)
+}
+
 // |x| ≤ a (1 + 10⁻¹²), compared exactly.
 #[total]
-fn tolerated(x: u64, a: u64) -> bool
+fn tolerated(x: u64, a: u64, work: &mut u64) -> bool
     ensures { result ≡ true → specs.Tolerated x a }
     ensures back { result ≡ false → ¬ (specs.Tolerated x a) }
+    ensures steps { work.new ≤ work.old + 14000 }
+    ensures grows { work.old ≤ work.new }
 {
-    let scaled = times(&decode(x), &constant(1000000000000, 0));
-    let bound = times(&decode(a), &constant(1000000000001, 0));
-    if !at_most(&scaled, &bound) {
+    let scaled = product(&decode_counted(x, work), &constant_counted(1000000000000, 0, work), work);
+    let bound = product(&decode_counted(a, work), &constant_counted(1000000000001, 0, work), work);
+    if !at_most_counted(&scaled, &bound, work) {
         return false;
     }
-    at_most(&minus(bound), &scaled)
+    at_most_counted(&minus_counted(bound, work), &scaled, work)
 }
 
 // Whether the state x is in [-a, a] or past it by at most 10⁻¹² of a.
@@ -49,7 +66,7 @@ pub fn near(x: u64, a: u64) -> bool
     ensures { result ≡ true → specs.Near x a }
     ensures back { result ≡ false → ¬ (specs.Near x a) }
 {
-    if within(x, a) { true } else { tolerated(x, a) }
+    if within(x, a) { true } else { tolerated(x, a, &mut 0) }
 }
 
 // The limit a, raised to |x| when the state x is past it by at most 10⁻¹² of it.
@@ -57,9 +74,20 @@ pub fn near(x: u64, a: u64) -> bool
 pub fn relaxed(x: u64, a: u64) -> u64
     ensures { specs.Relaxed x a result }
 {
-    if within(x, a) {
+    let mut work = 0;
+    relaxed_counted(x, a, &mut work)
+}
+
+/// `relaxed`, and adds its steps to `work`.
+#[total]
+pub(crate) fn relaxed_counted(x: u64, a: u64, work: &mut u64) -> u64
+    ensures { specs.Relaxed x a result }
+    ensures steps { work.new ≤ work.old + 14154 }
+    ensures grows { work.old ≤ work.new }
+{
+    if within_counted(x, a, work) {
         a
-    } else if tolerated(x, a) {
+    } else if tolerated(x, a, work) {
         x % 9223372036854775808
     } else {
         a
@@ -71,7 +99,7 @@ pub fn relaxed(x: u64, a: u64) -> u64
 // The last word in [lo, hi) whose number times y is at most m, and the number of words tried, counted by the
 // same rule and with the same bound as in sample.rt.
 #[total]
-fn search(m: &D, y: &D, guess: u64, step: u64, lo: u64, hi: u64) -> (u64, u64)
+fn search(m: &D, y: &D, guess: u64, step: u64, lo: u64, hi: u64, work: &mut u64) -> (u64, u64)
     requires { (lo < hi) × (hi ≤ specs.infinity) × (0 < step) × (step ≤ specs.infinity) }
     requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
     requires low { specs.Fits lo y.now.0 m.now.0 }
@@ -79,30 +107,34 @@ fn search(m: &D, y: &D, guess: u64, step: u64, lo: u64, hi: u64) -> (u64, u64)
     ensures count { (fuel : ℕ) → hi - lo ≤ fuel → result.1 ≡ probes fuel lo hi guess step result.0 }
     ensures probes { (n k : ℕ) → Measured lo hi step n k → result.1 ≤ left lo hi guess step n k }
     ensures most { result.1 ≤ 100 }
+    ensures steps { m.now.2 ≤ 40 → y.now.2 ≤ 20 → work.new ≤ work.old + 1750 * result.1 }
+    ensures grows { work.old ≤ work.new }
 {
     if hi == lo + 1 {
         return (lo, 0);
     }
     let next = probe(lo, hi, guess, step);
     let mid = next.0;
-    let rest = if at_most(&times(&decode(mid), y), m) {
-        search(m, y, guess, next.1, mid, hi)
+    let rest = if at_most_counted(&times_counted(&decode_counted(mid, work), y, work), m, work) {
+        search(m, y, guess, next.1, mid, hi, work)
     } else {
-        search(m, y, guess, next.1, lo, mid)
+        search(m, y, guess, next.1, lo, mid, work)
     };
     (rest.0, rest.1 + 1)
 }
 
 // The same word, found from a guess, and the number of words tried.
 #[total]
-pub(crate) fn below(m: &D, y: &D, lo: u64, hi: u64) -> (u64, u64)
+pub(crate) fn below(m: &D, y: &D, lo: u64, hi: u64, work: &mut u64) -> (u64, u64)
     requires { (lo < hi) × (hi ≤ 9218868437227405312) }
     requires sizes { (m.now.1 ≤ 2251799813685248) × (y.now.1 ≤ 10000) }
     requires low { specs.Fits lo y.now.0 m.now.0 }
     ensures { specs.Under m.now.0 y.now.0 lo hi result.0 }
     ensures most { result.1 ≤ 100 }
+    ensures steps { m.now.2 ≤ 40 → y.now.2 ≤ 20 → work.new ≤ work.old + 175000 }
+    ensures grows { work.old ≤ work.new }
 {
-    search(m, y, crate::guess::quotient(lead(m), lead(y)), 1, lo, hi)
+    search(m, y, crate::guess::quotient(lead(m), lead(y)), 1, lo, hi, work)
 }
 
 // The limit `cur`, raised to the settled speed |v0 + a0 |a0| / (2 j)|, rounded up, when the
@@ -122,7 +154,7 @@ pub fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
     let past = !at_most(&m, &times(&decode(cur), &two));
     let bound = times(&times(&two, &decode(v)), &constant(1000000000001, 0));
     if past && at_most(&times(&m, &constant(1000000000000, 0)), &bound) {
-        let r = below(&m, &two, 0, INFINITY).0;
+        let r = below(&m, &two, 0, INFINITY, &mut 0).0;
         if at_most(&m, &times(&decode(r), &two)) { r } else { r + 1 }
     } else {
         cur
@@ -130,7 +162,7 @@ pub fn settled(v0: u64, a0: u64, v: u64, j: u64, cur: u64) -> u64
 }
 
 /// The fastest motion for this input, or why there is none. An answered motion, sampled at any time, stays within the limits
-/// and ends on the target (`Safe` in specs/Raise.antt). Where a start in motion misses a limit by its rounding, so that a target in
+/// and ends on the target (`Safe` in specs/Answer.antt). Where a start in motion misses a limit by its rounding, so that a target in
 /// motion could only be reached by a detour, the limits may be raised by a hair, a relative 2^-42 at most.
 /// Nothing is raised with a limit of zero, with a finite `v_max` above 999999999 in position control, or from a start that passes
 /// a limit by more than about 2.3e-13 of it, the speed that is left without the acceleration included, or with limits that differ by direction.
@@ -168,7 +200,7 @@ pub(crate) fn plan_even<level l>(input: &Input) -> Result<Trajectory, Error>
         return opened(input);
     }
     match input.control {
-        Control::Velocity => if without { ramp(input) } else { checked::velocity(input) },
+        Control::Velocity => if without { ramp(input, &mut 0) } else { checked::velocity(input) },
         Control::Position => if without { checked::plain(input) } else { checked::jerk(input) },
     }
 }

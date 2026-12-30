@@ -1,0 +1,782 @@
+-- A joint on the line has the motion of the reference times num/den. The limits of the reference are the least shares of those of all, so the joint keeps its own.
+from Prim.Native.Nat use suc, zero as nought, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.group_motion.specs use
+    Arranged-as, head-or, inputs, other-waits, others, tail, Together-as, woven,
+    AllOn, bare, cap, copied, den, downward, facing, far, flip, given, inert, jerky, key, leads, Least, marked, num, OnLine, opened, opened-pull, part, placed, scaled, Share, some-jerky, start, Taken, upward, way
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
+from Rattle.group_motion.specs.Lemmas.Taken use coasts-of, ruled-of, sided-of
+from Rattle.group_motion.specs.Lines use is-placed
+from Rattle.joint_modes.specs use Accelerates, is-position, Keeps-shared, Rates-shared, Speeds, Speeds-shared
+from Rattle.joint_modes.specs.Lemmas.Capped use end-of-range
+from Rattle.joint_modes.specs.Lemmas.Coast use size-bare, serves-jerk, serves-pull, serves-speed
+from Rattle.joint_modes.specs.Lemmas.Kept use All-kept, All-words, Closely, together-kept
+from Rattle.joint_modes.specs.Lemmas.Origin use Not-early
+from Rattle.joint_modes.specs.Lemmas.UnevenKept use rates-both, speeds-both, speeds-wide
+from Rattle.joint_modes.specs.Lemmas.Planned use control-of, placed-by
+from Rattle.joint_modes.specs.Lemmas.Ready use ready-of, even-rates, even-speeds, Fine, Ready, v-near
+from Rattle.joint_modes.specs.Lemmas.Throughout use rates-along, rates-out, speeds-along, speeds-out
+from Rattle.joint_modes.types use Shared
+from Rattle.motion.specs.Lemmas.Calm use at-place
+from Rattle.motion.specs.Lemmas.Allowing use kinds
+from Rattle.motion.specs.Rules use HoldsEven
+from Rattle.motion.specs.Special use Keeps-rules
+use Rattle.shared_motion.specs as S
+from Rattle.motion.specs use j-limit, over, served, Size, v-target, Finite, infinity, Limit, mag, overflow, Rounded, value, zero?
+from Rattle.motion.specs.Lemmas.Facts use differ, which
+from Rattle.motion.specs.Lemmas.Formed use Fit
+from Rattle.motion.specs.Lemmas.Limits use limit-pos
+from Rattle.motion.specs.Lemmas.Raise use a-even, v-even, larger-left, larger-right, limit-range
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs.Lemmas.Uneven use Lows
+from Rattle.shared_motion.specs.Lemmas.JerkLimit use followed-keeps
+from Rattle.pairs.specs use exact, Pair
+from Rattle.motion.specs.Lemmas.Words use mag-of, zero-of, mag-pos, mono, negated, nonneg, strict, value-one, zero-word
+from Rattle.motion.specs.Sides use a-low, a-most, a-sides, v-room, HoldsSided, sided, v-low, v-most, Inside, larger, low, more
+from Rattle.motion.types use AccelerationLimit, input-Input, JerkLimit, Position, SpeedLimit
+from Rattle.shared_motion.specs use Formed, ONE
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Fractions use //_same
+from RattleFloats.Support.Numbers use pow_pos
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use ⊤, Bool, List, None, Some, [], cond, eqb, false, inl, inr, ltb, min, true, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌&&◌, ◌||◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, to_bits-lt
+from native.List use get_elem?
+from native.Rat use total
+from reals.Rational.Rat use ℚ, computes, leb as qleb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use false≢true, not
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+-- The room beside the larger limit w.
+abbrev hair : ℚ → ℚ
+hair w = more 2 (10 ^ 12) w
+
+-- ---- Words
+
+-- A finite number, as a word.
+abbrev pub Word : ℕ → Type 0
+Word x = Finite x × (x <ₙ 2 ^ 64)
+
+either-way : (P : ℕ → Type 0) (b : Bool) (x y : ℕ) → P x → P y → P (cond b x y)
+either-way P true x y p q = p
+either-way P false x y p q = q
+
+one-word : Word ONE
+one-word = (omega, omega)
+
+zero-is : Word 0
+zero-is = (omega, omega)
+
+flip-word : (x : ℕ) → Word x → Word (flip x)
+flip-word x h = (omega (h.0, h.1), omega)
+
+-- The parts of a joint with a valid question.
+abbrev pub Words : input-Input → Type 0
+Words i = Word (to_bits i.current.v) × Word (to_bits i.target.v) × Word (start i) × Word (to_bits i.target.a) × Word (way i) × Word (given i)
+
+part-word : (c : ℕ) (i : input-Input) → Words i → Word (part c i)
+part-word c i h =
+    either-way Word (eqb c 0) _ _ h.0 (either-way Word (eqb c 1) _ _ h.1 (either-way Word (eqb c 2) _ _ h.3 (either-way Word (eqb c 3) _ _ h.2 (either-way Word (eqb c 5) _ _ h.5 h.4))))
+
+given-word : (i : input-Input) → to_bits i.current.a <ₙ 2 ^ 64 → Word (given i)
+given-word i s = pick (ltb (bare (to_bits i.current.a)) infinity) refl
+  where
+    pick : (b : Bool) → ltb (bare (to_bits i.current.a)) infinity ≡ b → Word (cond b (to_bits i.current.a) 0)
+    pick true e = (grind (e), s)
+    pick false e = zero-is
+
+num-word : (c : ℕ) (r i : input-Input) → Words i → Word (num c r i)
+num-word c r i h =
+    let p = part-word (key c r i) i h in
+    either-way Word (eqb (bare (part (key c r i) r)) 0) _ _ one-word (either-way Word (ltb (part (key c r i) r) 9223372036854775808) _ _ p (flip-word _ p))
+
+bare-word : (x : ℕ) → Finite x → Word (bare x)
+bare-word x h = (omega (h), omega)
+
+den-word : (c : ℕ) (r i : input-Input) → Words r → Word (den c r i) × (Q0 ≺ value (den c r i))
+den-word c r i h = pick (eqb (bare (part (key c r i) r)) 0) refl
+  where
+    pick : (b : Bool) → eqb (bare (part (key c r i) r)) 0 ≡ b → Word (den c r i) × (Q0 ≺ value (den c r i))
+    pick true e =
+        subst (λ x. Word x × (Q0 ≺ value x)) (sym (ap (λ b. cond b ONE (bare (part (key c r i) r))) e))
+          (one-word, subst (λ x. Q0 ≺ x) (sym value-one) (λ no. lin no (reify atom) unfold follows in tt))
+    pick false e =
+        let some : 0 <ₙ bare (part (key c r i) r) = grind (e) in
+        subst (λ x. Word x × (Q0 ≺ value x)) (sym (ap (λ b. cond b ONE (bare (part (key c r i) r))) e))
+          (bare-word _ (part-word (key c r i) r h).0, subst (λ x. x ≺ value (bare (part (key c r i) r))) zero-word (strict 0 (bare (part (key c r i) r)) some omega))
+
+
+-- ---- The limits of the reference
+
+abbrev Shared-out : Bool → ℕ → ℕ → input-Input → line-Member → ℕ → Type 0
+Shared-out e k c r m w = (a : ℕ) × Share (cap (facing (num c r m.input) e) k m.input) (num c r m.input) (den c r m.input) a × (w ≤ₙ a)
+
+least-in : (d : Bool) (k c : ℕ) (r : input-Input) (ms : List line-Member) (w : ℕ) → Least d k c r ms w → (n : ℕ) (m : line-Member) → get_elem? ms n ≡ Some m → m.line ≡ true
+    → Shared-out d k c r m w
+least-in d k c r [] w h n m at on = absurd (grind (at))
+least-in d k c r (x ∷ ms) w h n m at on = go (λ w' l n at. least-in d k c r ms w' l n m at on) x.line refl h n at
+  where
+    go : ((w' : ℕ) → Least d k c r ms w' → (n : ℕ) → get_elem? ms n ≡ Some m → Shared-out d k c r m w') → (b : Bool) → x.line ≡ b
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r x.input) d) k x.input) (num c r x.input) (den c r x.input) a × Least d k c r ms b' × (w ≡ min a b')) (Least d k c r ms w)
+        → (n : ℕ) → get_elem? (x ∷ ms) n ≡ Some m → Shared-out d k c r m w
+    go rec true e (a, b', s, l, is) nought at = subst (λ y. Shared-out d k c r y w) (some-injective _ _ at) (a, s, grind (is))
+    go rec true e (a, b', s, l, is) (suc n) at =
+        let i = rec b' l n at in
+        let up = i.2 in
+        (i.0, i.1, grind (is, up))
+    go rec false e l nought at = absurd (false≢true (sym e ∙ ap (λ y. y.line) (some-injective _ _ at) ∙ on))
+    go rec false e l (suc n) at = rec w l n at
+
+pub least-small : (d : Bool) (k c : ℕ) (r : input-Input) (ms : List line-Member) (w : ℕ) → Least d k c r ms w → w ≤ₙ infinity
+least-small d k c r [] w h = omega (h)
+least-small d k c r (x ∷ ms) w h = go (least-small d k c r ms) x.line h
+  where
+    go : ((w' : ℕ) → Least d k c r ms w' → w' ≤ₙ infinity) → (b : Bool)
+        → cond b ((a : ℕ) × (b' : ℕ) × Share (cap (facing (num c r x.input) d) k x.input) (num c r x.input) (den c r x.input) a × Least d k c r ms b' × (w ≡ min a b')) (Least d k c r ms w)
+        → w ≤ₙ infinity
+    go rec true (a, b', s, l, is) = let up = rec b' l in grind (is, up)
+    go rec false l = rec w l
+
+
+room-enough : 1000000000 // 1 ≼ overflow
+unfolding computes
+room-enough = tt
+
+-- The reference at the speed V' makes this joint at most as fast as its limit l.
+follower-limit : (l n d a w : ℕ) → l ≢ infinity → Q0 ≼ value l → Q0 ≺ value d → Share l n d a → w ≤ₙ a → (Q0 ≼ value w) × (value w ≼ 1000000000 // 1) → value (bare n) ⊠ value w ≼ value d ⊠ value l
+follower-limit l n d a w fin l0 dp (inl (inl e, _)) up lw = absurd (fin e)
+follower-limit l n d a w fin l0 dp (inl (inr z, _)) up lw =
+    let none : value (bare n) ≡ Q0 = ap value z ∙ zero-word in
+    lin (RattleFloats.Solve.Rat.multiple (value w) none & (total _ _ dp ✕ l0)) (reify atom) unfold follows in tt
+follower-limit l n d a w fin l0 dp (inr (_, some, (None, h, e))) up lw =
+    let q0 : Q0 ≼ value l ⊠ value d = lin (total _ _ dp ✕ l0) (reify atom) unfold follows in tt in
+    let n0 = nonneg (bare n) omega in
+    let is = mag-pos _ q0 in
+    let w1 : value w ≼ overflow = lin (lw.1 & room-enough) (reify atom) unfold follows in tt in
+    lin (h & is & (n0 ✕ w1)) (reify atom) unfold follows in tt
+follower-limit l n d a w fin l0 dp (inr (_, some, (Some x, h, e))) up lw =
+    let q0 : Q0 ≼ value l ⊠ value d = lin (total _ _ dp ✕ l0) (reify atom) unfold follows in tt in
+    let n0 = nonneg (bare n) omega in
+    let is = mag-pos _ q0 in
+    let word : x ≡ h.0 = elim h.5 [ | inl p ↦ p.1 | inr p ↦ absurd (p.0 q0) ] in
+    let small : h.0 <ₙ 2 ^ 63 = let t = h.1 in omega (t) in
+    let le : w ≤ₙ h.0 = omega (up, e, word) in
+    let w1 = mono w h.0 le small in
+    lin (h.2 & is & (n0 ✕ w1)) (reify atom) unfold follows in tt
+
+
+words : (i : input-Input) → Fit i → Fine i → Word (way i) → Words i
+words i fit f w =
+    ((f.1, to_bits-lt binary64 _ fit.1), (f.2, to_bits-lt binary64 _ fit.4), (f.3, either-way (λ x. x <ₙ 2 ^ 64) (eqb (to_bits i.limits.j_max) infinity) _ _ zero-is.1 (to_bits-lt binary64 _ fit.2)),
+     (f.4, to_bits-lt binary64 _ fit.5), w, given-word i (to_bits-lt binary64 _ fit.2))
+
+-- The way of a joint that is on the line.
+way-word : (c : ℕ) (r i : input-Input) → OnLine c r i → Word (way i)
+way-word c r i h = pick (placed i) refl
+  where
+    pick : (b : Bool) → placed i ≡ b → Word (way i)
+    pick true e = let n = (h.5 e).0 in (n.1, n.0)
+    pick false e = subst Word (sym (grind (e))) zero-is
+
+goal-word : (c : ℕ) (r i : input-Input) → OnLine c r i → Finite (cond (placed i) (to_bits i.target.p) 0)
+goal-word c r i h = pick (placed i) refl
+  where
+    pick : (b : Bool) → placed i ≡ b → Finite (cond b (to_bits i.target.p) 0)
+    pick true e = (h.5 e).0.3
+    pick false e = zero-is.0
+
+-- The word that a follower has for its acceleration at the start is finite: a zero, or that of the joint.
+marked-finite : (i : input-Input) → Finite (start i) → Finite (marked i)
+marked-finite i given = pick (eqb (to_bits i.limits.j_max) infinity) given
+  where
+    other : (c : Bool) → Finite (to_bits i.current.a) → Finite (cond c 0 (to_bits i.current.a))
+    other true _ = omega
+    other false a = a
+    pick : (b : Bool) → Finite (cond b 0 (to_bits i.current.a))
+        → Finite (cond b 9223372036854775808 (cond (eqb (to_bits i.current.a) 9223372036854775808) 0 (to_bits i.current.a)))
+    pick true _ = omega
+    pick false a = other (eqb (to_bits i.current.a) 9223372036854775808) a
+
+copied-formed : (c : ℕ) (r i : input-Input) (g : sample-Shared) → Fit i → Fine i → Words r → OnLine c r i → Formed g → Formed (copied c r i g)
+copied-formed c r i g s f wr on h =
+    let w = words i s f (way-word c r i on) in
+    let d = den-word c r i wr in
+    (h.0, (f.0, f.1, marked-finite i f.3, goal-word c r i on), (f.2, f.4, h.2.2, h.2.3), h.3, h.4, h.5, (h.6.0, h.6.1, h.6.2, (num-word c r i w).0), d.0.0, h.8, d.1, h.10, h.11)
+
+
+le-trans : {x y z : ℕ} → x ≤ₙ y → y ≤ₙ z → x ≤ₙ z
+le-trans h k = omega (h, k)
+
+far-pos : (w : ℕ) → Q0 ≼ value w → Q0 ≼ value (far w)
+far-pos w h = pick (eqb w infinity)
+  where
+    pick : (b : Bool) → Q0 ≼ value (cond b 9218868437227405311 w)
+    pick true = nonneg 9218868437227405311 omega
+    pick false = h
+
+-- The bounds l down and h up of a number of the reference, with the room of the larger w, at the ratio n / d: they are the bounds of a joint whose limits L and H
+-- allow the reference that much, and with a negative ratio the one down comes from the one up.
+abbrev turn : Bool → ℚ → ℚ
+turn up x = cond up x (qneg x)
+
+abbrev Allowed : (up : Bool) → (N d l h w L H W : ℚ) → Type 0
+Allowed up N d l h w L H W = (N ⊠ l ≼ d ⊠ cond up L H) × (N ⊠ h ≼ d ⊠ cond up H L) × (N ⊠ w ≼ d ⊠ W)
+
+turns : (up : Bool) (N d l h w L H W x : ℚ) → Q0 ≼ N → Allowed up N d l h w L H W → Inside x (l ⊞ hair w) (h ⊞ hair w)
+    → Inside (turn up N ⊠ x) (d ⊠ (L ⊞ hair W)) (d ⊠ (H ⊞ hair W))
+turns true N d l h w L H W x N0 a k = (lin (N0 ✕ k.0 & a.0 & a.2) (reify atom) unfold follows in tt, lin (N0 ✕ k.1 & a.1 & a.2) (reify atom) unfold follows in tt)
+turns false N d l h w L H W x N0 a k = (lin (N0 ✕ k.1 & a.1 & a.2) (reify atom) unfold follows in tt, lin (N0 ✕ k.0 & a.0 & a.2) (reify atom) unfold follows in tt)
+
+-- The number of a word, from its size.
+turned-bare : (n : ℕ) → n <ₙ 2 ^ 64 → value n ≡ turn (ltb n 9223372036854775808) (value (bare n))
+turned-bare n h = pick (ltb n 9223372036854775808) refl
+  where
+    pick : (b : Bool) → ltb n 9223372036854775808 ≡ b → value n ≡ turn b (value (bare n))
+    pick true e = let low' : n <ₙ 9223372036854775808 = grind (e) in ap value (omega (low'))
+    pick false e =
+        let high : 9223372036854775808 ≤ₙ n = grind (e) in
+        ap value (omega (high, h)) ∙ negated (bare n) omega
+
+
+top-of : (N d x y L H : ℚ) (up : Bool) → Q0 ≼ N → Q0 ≼ d → N ⊠ x ≼ d ⊠ cond up L H → N ⊠ y ≼ d ⊠ cond up H L → N ⊠ larger y x ≼ d ⊠ larger H L
+top-of N d x y L H up N0 d0 a b = pick (qleb y x) up a b
+  where
+    hw : H ≼ larger H L
+    hw = larger-left H L
+    lw : L ≼ larger H L
+    lw = larger-right H L
+    pick : (c up : Bool) → N ⊠ x ≼ d ⊠ cond up L H → N ⊠ y ≼ d ⊠ cond up H L → N ⊠ cond c x y ≼ d ⊠ larger H L
+    pick true true a b = lin (a & d0 ✕ lw) (reify atom) unfold follows in tt
+    pick true false a b = lin (a & d0 ✕ hw) (reify atom) unfold follows in tt
+    pick false true a b = lin (b & d0 ✕ hw) (reify atom) unfold follows in tt
+    pick false false a b = lin (b & d0 ✕ lw) (reify atom) unfold follows in tt
+
+far-finite : (w : ℕ) → far w ≢ infinity
+far-finite w = pick (eqb w infinity) refl
+  where
+    pick : (b : Bool) → eqb w infinity ≡ b → cond b 9218868437227405311 w ≢ infinity
+    pick true e h = omega (h)
+    pick false e h = grind (e, h)
+
+far-low : (w : ℕ) → value (far w) ≼ value w
+far-low w = pick (eqb w infinity) refl
+  where
+    pick : (b : Bool) → eqb w infinity ≡ b → value (cond b 9218868437227405311 w) ≼ value w
+    pick true e =
+        let is : w ≡ infinity = grind (e) in
+        subst (λ x. value 9218868437227405311 ≼ value x) (sym is) (mono 9218868437227405311 infinity omega omega)
+    pick false e = lin tt (reify atom) unfold follows in tt
+
+-- The shares of a joint with the limits L and H in the least limits l and h of the line, as `turns` wants them.
+allowed : (n d l h L H a b x y : ℕ) → Q0 ≺ value d → Q0 ≼ value L → Q0 ≼ value H
+    → Share (far (cond (facing n true) L H)) n d a → l ≤ₙ a → Share (far (cond (facing n false) L H)) n d b → h ≤ₙ b
+    → x ≤ₙ l → y ≤ₙ h → (Q0 ≼ value x) × (value x ≼ 1000000000 // 1) → (Q0 ≼ value y) × (value y ≼ 1000000000 // 1)
+    → Allowed (ltb n 9223372036854775808) (value (bare n)) (value d) (value x) (value y) (larger (value y) (value x)) (value L) (value H) (larger (value H) (value L))
+allowed n d l h L H a b x y dp L0 H0 sa la sb hb xl yh x1 y1 = go (ltb n 9223372036854775808) sa sb
+  where
+    d0 : Q0 ≼ value d
+    d0 = total _ _ dp
+    N0 : Q0 ≼ value (bare n)
+    N0 = nonneg (bare n) omega
+    each : (w e z : ℕ) → Q0 ≼ value w → Share (far w) n d e → z ≤ₙ e → (Q0 ≼ value z) × (value z ≼ 1000000000 // 1) → value (bare n) ⊠ value z ≼ value d ⊠ value w
+    each w e z w0 s up z1 =
+        let k = follower-limit (far w) n d e z (far-finite w) (far-pos w w0) dp s up z1 in
+        lin (k & d0 ✕ far-low w) (reify atom) unfold follows in tt
+    go : (up : Bool) → Share (far (cond (cond up true false) L H)) n d a → Share (far (cond (cond up false true) L H)) n d b
+        → Allowed up (value (bare n)) (value d) (value x) (value y) (larger (value y) (value x)) (value L) (value H) (larger (value H) (value L))
+    go true sa sb =
+        let p = each L a x L0 sa (le-trans xl la) x1 in
+        let q = each H b y H0 sb (le-trans yh hb) y1 in
+        (p, q, top-of _ _ _ _ _ _ true N0 d0 p q)
+    go false sa sb =
+        let p = each H a x H0 sa (le-trans xl la) x1 in
+        let q = each L b y L0 sb (le-trans yh hb) y1 in
+        (p, q, top-of _ _ _ _ _ _ false N0 d0 p q)
+
+
+-- ---- The words of its limits
+
+
+
+-- The limits of the reference are made from two sizes h and l by f, which leaves out a size from 10⁹ on or keeps it. So a missing limit is no less than 10⁹.
+abbrev Opens : (ℕ → ℕ) → ℕ → Type 0
+Opens f x = (f x ≤ₙ infinity) × (cond (eqb (f x) infinity) 4741671816366391296 (f x) ≤ₙ x)
+
+bits-of : (w : ℕ) → w ≤ₙ infinity → to_bits (from_bits w) ≡ w
+bits-of w h = word-bits w omega
+
+word-of : (h l : ℕ) → h ≤ₙ infinity → to_bits (from_bits (upward h l)) ≡ upward h l
+word-of h l s = bits-of (upward h l) (either-way (λ x. x ≤ₙ infinity) (eqb l 0) 0 h omega s)
+
+low-word : (h l : ℕ) → l ≤ₙ infinity → to_bits (from_bits (downward h l)) ≡ downward h l
+low-word h l s = word-bits (downward h l) (either-way (λ x. x <ₙ 2 ^ 64) (eqb l h || eqb l 0) 0 (l + 9223372036854775808) omega (omega (s)))
+
+above-low : (x : ℕ) → x ≢ 0 → x ≤ₙ infinity → zero? (x + 9223372036854775808) ≡ false
+above-low x some small = let rest : (x + 9223372036854775808) % 9223372036854775808 ≢ 0 = λ e. some (omega (small, e)) in grind (rest)
+
+opened-small : (v : ℕ) → v ≤ₙ infinity → Opens opened v
+opened-small v s = pick (ltb v 4741671816366391296) refl
+  where
+    pick : (b : Bool) → ltb v 4741671816366391296 ≡ b → (cond b v infinity ≤ₙ infinity) × (cond (eqb (cond b v infinity) infinity) 4741671816366391296 (cond b v infinity) ≤ₙ v)
+    pick true e = let low' : v <ₙ 4741671816366391296 = grind (e) in (s, subst (λ b. cond b 4741671816366391296 v ≤ₙ v) (sym (differ v infinity (λ is. omega (is, low')))) omega)
+    pick false e = (omega, grind (e))
+
+pull-small : (a j : ℕ) → a ≤ₙ infinity → Opens (λ x. opened-pull x j) a
+pull-small a j s = pick (eqb j infinity) (opened-small a s)
+  where
+    kept : (c : Bool) → eqb a infinity ≡ c → (cond c 9218868437227405311 a ≤ₙ infinity) × (cond (eqb (cond c 9218868437227405311 a) infinity) 4741671816366391296 (cond c 9218868437227405311 a) ≤ₙ a)
+    kept true e = let top : a ≡ infinity = grind (e) in (omega, omega (top))
+    kept false e = (s, subst (λ b. cond b 4741671816366391296 a ≤ₙ a) (sym e) omega)
+    pick : (c : Bool) → Opens opened a → (cond c (far a) (opened a) ≤ₙ infinity) × (cond (eqb (cond c (far a) (opened a)) infinity) 4741671816366391296 (cond c (far a) (opened a)) ≤ₙ a)
+    pick true _ = kept (eqb a infinity) refl
+    pick false o = o
+
+-- The reference has a limit for its acceleration or its jerk.
+held-pull : (a b j : ℕ) → a ≤ₙ infinity → j ≤ₙ infinity → to_bits (from_bits (upward (opened-pull a j) (opened-pull b j))) ≡ infinity → to_bits (from_bits j) ≡ infinity → ⊥
+held-pull a b j sa sj ea ej =
+    let is-j : j ≡ infinity = sym (bits-of j sj) ∙ ej in
+    let up = sym (word-of (opened-pull a j) (opened-pull b j) (pull-small a j sa).0) ∙ ea in
+    let far-is : opened-pull a j ≡ far a = grind_qf only (is-j) in
+    pick (eqb (opened-pull b j) 0) up far-is (far-finite a)
+  where
+    pick : (c : Bool) → cond c 0 (opened-pull a j) ≡ infinity → opened-pull a j ≡ far a → far a ≢ infinity → ⊥
+    pick true e f n = absurd (omega (e))
+    pick false e f n = n (sym f ∙ e)
+
+-- One limit for both directions is that of both sizes, or 0.
+one-limit : (f : ℕ → ℕ) (h l : ℕ) → Opens f h → Opens f l → low (to_bits (from_bits (upward (f h) (f l)))) (to_bits (from_bits (downward (f h) (f l)))) ≡ to_bits (from_bits (upward (f h) (f l)))
+    → let w = to_bits (from_bits (upward (f h) (f l))) in (cond (eqb w infinity) 4741671816366391296 w ≤ₙ h) × (cond (eqb w infinity) 4741671816366391296 w ≤ₙ l)
+one-limit f h l oh ol m =
+    let m' : low (upward (f h) (f l)) (downward (f h) (f l)) ≡ upward (f h) (f l) = subst₂ (λ x y. low x y ≡ x) (word-of (f h) (f l) oh.0) (low-word (f h) (f l) ol.0) m in
+    subst (λ w. (cond (eqb w infinity) 4741671816366391296 w ≤ₙ h) × (cond (eqb w infinity) 4741671816366391296 w ≤ₙ l)) (sym (word-of (f h) (f l) oh.0))
+      (pick (eqb (f l) 0) refl (eqb (f l) (f h)) refl m')
+  where
+    pick : (b : Bool) → eqb (f l) 0 ≡ b → (c : Bool) → eqb (f l) (f h) ≡ c → low (cond b 0 (f h)) (cond (c || b) 0 (f l + 9223372036854775808)) ≡ cond b 0 (f h)
+        → (cond (eqb (cond b 0 (f h)) infinity) 4741671816366391296 (cond b 0 (f h)) ≤ₙ h) × (cond (eqb (cond b 0 (f h)) infinity) 4741671816366391296 (cond b 0 (f h)) ≤ₙ l)
+    pick true e c e' m = (omega, omega)
+    pick false e true e' m = let is : f l ≡ f h = grind (e') in (oh.1, subst (λ w. cond (eqb w infinity) 4741671816366391296 w ≤ₙ l) is ol.1)
+    pick false e false e' m =
+        let on : zero? (f l + 9223372036854775808) ≡ false = above-low (f l) (grind (e)) ol.0 in
+        let down : low (f h) (f l + 9223372036854775808) ≡ f l = ap (λ b. cond b (f h) (f l + 9223372036854775808 - 9223372036854775808)) on ∙ omega in
+        absurd (apart (sym down ∙ m) e')
+      where
+        apart : f l ≡ f h → eqb (f l) (f h) ≡ false → ⊥
+        apart is e = grind (is, e)
+
+-- Two limits in the range of the solvers.
+two-limits : (f : ℕ → ℕ) (h l : ℕ) → Opens f h → Opens f l → let y = to_bits (from_bits (upward (f h) (f l))) in let x = low y (to_bits (from_bits (downward (f h) (f l)))) in Limit y → Limit x → (y ≤ₙ h) × (x ≤ₙ l)
+two-limits f h l oh ol ly lx =
+    let y-is = word-of (f h) (f l) oh.0 in
+    let x-is : low (to_bits (from_bits (upward (f h) (f l)))) (to_bits (from_bits (downward (f h) (f l)))) ≡ low (upward (f h) (f l)) (downward (f h) (f l)) = ap₂ low y-is (low-word (f h) (f l) ol.0) in
+    subst₂ (λ y x. (y ≤ₙ h) × (x ≤ₙ l)) (sym y-is) (sym x-is) (pick (eqb (f l) 0) refl (eqb (f l) (f h)) refl (subst Limit y-is ly) (subst Limit x-is lx))
+  where
+    kept : (w : ℕ) → Opens f w → Limit (f w) → f w ≤ₙ w
+    kept w o lw = let range = limit-range _ lw in subst (λ b. cond b 4741671816366391296 (f w) ≤ₙ w) (differ _ _ (λ e. omega only (e, range))) o.1
+    pick : (b : Bool) → eqb (f l) 0 ≡ b → (c : Bool) → eqb (f l) (f h) ≡ c → Limit (cond b 0 (f h)) → Limit (low (cond b 0 (f h)) (cond (c || b) 0 (f l + 9223372036854775808)))
+        → (cond b 0 (f h) ≤ₙ h) × (low (cond b 0 (f h)) (cond (c || b) 0 (f l + 9223372036854775808)) ≤ₙ l)
+    pick true e c e' ly lx = absurd (limit-pos 0 ly (lin zero-word (reify atom) unfold follows in tt))
+    pick false e true e' ly lx = let is : f l ≡ f h = grind (e') in (kept h oh ly, subst (λ w. w ≤ₙ l) is (kept l ol (subst Limit (sym is) ly)))
+    pick false e false e' ly lx =
+        let on : zero? (f l + 9223372036854775808) ≡ false = above-low (f l) (grind (e)) ol.0 in
+        let down : low (f h) (f l + 9223372036854775808) ≡ f l = ap (λ b. cond b (f h) (f l + 9223372036854775808 - 9223372036854775808)) on ∙ omega in
+        (kept h oh ly, subst (λ w. w ≤ₙ l) (sym down) (kept l ol (subst Limit down lx)))
+
+-- ---- What the reference keeps
+
+-- Its bounds l down and h up in its own numbers, with the room of the larger one.
+abbrev Pulls : sample-Shared → (l h w : ℚ) → Type 0
+Pulls g l h w = (t : ℚ) → Q0 ≺ t → t ≺ value g.t → Inside (S.reference g (value g.j ⊠ t)).0 (l ⊞ hair w) (h ⊞ hair w)
+
+abbrev Paces : sample-Shared → (l h w : ℚ) → Type 0
+Paces g l h w = (t : ℚ) → Q0 ≺ t → t ≺ value g.t → Inside (S.reference g (value g.j ⊠ t)).1 (value g.j ⊠ (l ⊞ hair w)) (value g.j ⊠ (h ⊞ hair w))
+
+-- They are words x down and y up, which are no more than l and h.
+abbrev Under : (l h : ℕ) → ((x y w : ℚ) → Type 0) → Type 0
+Under l h P =
+    (x : ℕ) × (y : ℕ) × (x ≤ₙ l) × (y ≤ₙ h) × ((Q0 ≼ value x) × (value x ≼ 1000000000 // 1)) × ((Q0 ≼ value y) × (value y ≼ 1000000000 // 1))
+    × P (value x) (value y) (larger (value y) (value x))
+
+abbrev Ahead : (at : Bool) → (v l a b : ℕ) → sample-Shared → Type 0
+Ahead at v l a b g = Under b a (Pulls g) × (at ≡ true → Under l v (Paces g))
+
+range-of : (x : ℕ) → Limit x → (Q0 ≼ value x) × (value x ≼ 1000000000 // 1)
+range-of x l = (total _ _ (limit-pos x l), total _ _ l.1)
+
+last-word : value 4741671816366391296 ≡ end-of-range
+last-word = mag-of 4741671816366391296 omega ∙ //_same _ _ _ _ (pow_pos 23) (pow_pos 0) omega
+
+-- What stands for a limit that is served.
+top-word : (w : ℕ) → w <ₙ 2 ^ 64 → served w ≡ true → (Q0 ≼ value (cond (eqb w infinity) 4741671816366391296 w)) × (value (cond (eqb w infinity) 4741671816366391296 w) ≼ 1000000000 // 1)
+top-word w fit ok = pick (eqb w infinity) refl
+  where
+    pick : (b : Bool) → eqb w infinity ≡ b → (Q0 ≼ value (cond b 4741671816366391296 w)) × (value (cond b 4741671816366391296 w) ≼ 1000000000 // 1)
+    pick true e = (lin last-word (reify atom) unfold follows in tt, lin last-word (reify atom) unfold follows in tt)
+    pick false e = elim (kinds w ok) [
+        | inl top ↦ absurd (false≢true (sym e ∙ ap (λ w. eqb w infinity) top))
+        | inr (inl none) ↦ (lin (zero-of w fit none) (reify atom) unfold follows in tt, lin (zero-of w fit none) (reify atom) unfold follows in tt)
+        | inr (inr l) ↦ range-of w l
+      ]
+
+-- The bound of one limit that is served, or 10⁹ for a missing one.
+one-top : (w : ℕ) (P : ℚ → Type 0) → P (over 2 (10 ^ 12) (value w)) → P (over 2 (10 ^ 12) end-of-range) → value 4741671816366391296 ≡ end-of-range → P (over 2 (10 ^ 12) (value (cond (eqb w infinity) 4741671816366391296 w)))
+one-top w P given none is = pick (eqb w infinity)
+  where
+    pick : (b : Bool) → P (over 2 (10 ^ 12) (value (cond b 4741671816366391296 w)))
+    pick true = subst (λ x. P (over 2 (10 ^ 12) x)) (sym is) none
+    pick false = given
+
+served-limits : (i : input-Input) → Fit i → Taken i → sided i ≡ false → (served (to_bits i.limits.a_max) ≡ true) × (i.control ≡ Position → served (to_bits i.limits.v_max) ≡ true) × (served (to_bits i.limits.j_max) ≡ true)
+served-limits i fit taken even = pick (inert i) refl
+  where
+    pick : (b : Bool) → inert i ≡ b → (served (to_bits i.limits.a_max) ≡ true) × (i.control ≡ Position → served (to_bits i.limits.v_max) ≡ true) × (served (to_bits i.limits.j_max) ≡ true)
+    pick true still = let r = (coasts-of i taken still).0 in (serves-pull i r, (λ is. serves-speed i (ap is-placed is) r), serves-jerk i r)
+    pick false moves =
+        let all : Keeps-rules i = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken moves).0 s) in
+        (all AccelerationLimit, (λ is. at-place i _ is (all SpeedLimit)), all JerkLimit)
+
+ahead : (r : input-Input) (v l a b j : ℕ) (g : sample-Shared) → v ≤ₙ infinity → l ≤ₙ infinity → a ≤ₙ infinity → b ≤ₙ infinity
+    → let i = scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j in Fit i → Taken i → Closely i g → Ahead (placed i) v l a b g
+ahead r v l a b j g sv sl sa sb fit taken (keeps, close, below, itself) = elim (which (sided i)) [
+    | inl uneven ↦
+      let rules = (sided-of i taken uneven).2 in
+      let A = rules AccelerationLimit in
+      let small = two-limits pull a b oa ob A.0 A.1 in
+      ((a-low i.limits, to_bits i.limits.a_max, small.1, small.0, range-of _ A.1, range-of _ A.0, rates-out g _ _ itself (keeps.6 uneven).0.1),
+       λ there.
+         let is = control-of i.control true there in
+         let V = subst (λ c. HoldsSided c i SpeedLimit) is (rules SpeedLimit) in
+         let small = two-limits opened v l ov ol V.0 V.1 in
+         (v-low i.limits, to_bits i.limits.v_max, small.1, small.0, range-of _ V.1, range-of _ V.0, speeds-out g _ _ itself (close uneven is)))
+    | inr even ↦
+      let serves = served-limits i fit taken even in
+      let end = below even in
+      let A = top-word _ (to_bits-lt binary64 _ fit.7) serves.0 in
+      let small = one-limit pull a b oa ob (even-rates i even) in
+      let rates = one-top (to_bits i.limits.a_max) (λ x. Accelerates (Shared g) x) (subst (Accelerates (Shared g)) (sym (a-even i even)) keeps.1) end.0 last-word in
+      ((stands (to_bits i.limits.a_max), stands (to_bits i.limits.a_max), small.1, small.0, A, A, λ t t0 t1. flat _ _ (rates-out g _ _ itself rates t t0 t1)),
+       λ there.
+         let is = control-of i.control true there in
+         let V = top-word _ (to_bits-lt binary64 _ fit.6) (serves.1 is) in
+         let small = one-limit opened v l ov ol (even-speeds i is even) in
+         let j0 : Q0 ≼ value g.j = total _ _ keeps.0.8 in
+         let speeds = one-top (to_bits i.limits.v_max) (λ x. Speeds (Shared g) x) (subst (Speeds (Shared g)) (sym (v-even i even)) (keeps.2 (ap is-position is)).0) (end.1 is) last-word in
+         (stands (to_bits i.limits.v_max), stands (to_bits i.limits.v_max), small.1, small.0, V, V, λ t t0 t1. flat-by _ _ _ j0 (speeds-out g _ _ itself speeds t t0 t1)))
+  ]
+  where
+    i : input-Input
+    i = scaled r (opened v) (opened l) (opened-pull a j) (opened-pull b j) j
+    pull : ℕ → ℕ
+    pull x = opened-pull x j
+    stands : ℕ → ℕ
+    stands w = cond (eqb w infinity) 4741671816366391296 w
+    ov : Opens opened v
+    ov = opened-small v sv
+    ol : Opens opened l
+    ol = opened-small l sl
+    oa : Opens pull a
+    oa = pull-small a j sa
+    ob : Opens pull b
+    ob = pull-small b j sb
+    flat : (x V : ℚ) → Inside x (over 2 (10 ^ 12) V) (over 2 (10 ^ 12) V) → Inside x (V ⊞ hair (larger V V)) (V ⊞ hair (larger V V))
+    flat x V k = let up = larger-left V V in (lin (k.0 & up) (reify atom) unfold follows in tt, lin (k.1 & up) (reify atom) unfold follows in tt)
+    flat-by : (x V J : ℚ) → Q0 ≼ J → Inside x (J ⊠ over 2 (10 ^ 12) V) (J ⊠ over 2 (10 ^ 12) V) → Inside x (J ⊠ (V ⊞ hair (larger V V))) (J ⊠ (V ⊞ hair (larger V V)))
+    flat-by x V J j0 k = let up = larger-left V V in (lin (k.0 & j0 ✕ up) (reify atom) unfold follows in tt, lin (k.1 & j0 ✕ up) (reify atom) unfold follows in tt)
+
+-- ---- What a joint keeps that follows it
+
+behind : (c v l a b k : ℕ) (r i : input-Input) (ms : List line-Member) (m : line-Member) (g : sample-Shared) (at : Bool) → Least false 0 c r ms v → Least true 0 c r ms l
+    → Least false 1 c r ms a → Least true 1 c r ms b → get_elem? ms k ≡ Some m → m.line ≡ true → m.input ≡ i → num c r i <ₙ 2 ^ 64 → Q0 ≺ value (den c r i)
+    → placed i ≡ at → Ready i → Ahead at v l a b g → Formed (copied c r i g)
+    → Rates-shared (copied c r i g) (a-sides i.limits).0 (a-sides i.limits).1 × (placed i ≡ true → Speeds-shared (copied c r i g) (v-near i.limits).0 (v-near i.limits).1)
+behind c v l a b k r i ms m g at lv ll la lb is-m on it nw dp same ready lead form =
+    (rates-along o _ _ form ready.1.2 (λ t t0 t1.
+       let (x, y, xl, yh, x1, y1, keeps) = lead.0 in
+       let down = least-in true 1 c r ms b lb k m is-m on in
+       let up = least-in false 1 c r ms a la k m is-m on in
+       let al = allowed N D b a (a-low i.limits) (to_bits i.limits.a_max) down.0 up.0 x y dp ready.1.0 ready.1.1
+             (subst (λ z. Share (cap (facing (num c r z) true) 1 z) (num c r z) (den c r z) down.0) it down.1) down.2
+             (subst (λ z. Share (cap (facing (num c r z) false) 1 z) (num c r z) (den c r z) up.0) it up.1) up.2 xl yh x1 y1 in
+       let k' = turns U (value (bare N)) (value D) _ _ _ _ _ _ _ N0 al (keeps t t0 t1) in
+       subst (λ z. Inside (z ⊠ (S.reference g (value g.j ⊠ t)).0) (value D ⊠ (a-sides i.limits).0) (value D ⊠ (a-sides i.limits).1)) (sym (turned-bare N nw)) k'),
+     λ here. speeds-along o _ _ form (ready.2 here).2 (λ t t0 t1.
+       let (x, y, xl, yh, x1, y1, keeps) = lead.1 (sym same ∙ here) in
+       let down = least-in true 0 c r ms l ll k m is-m on in
+       let up = least-in false 0 c r ms v lv k m is-m on in
+       let speed : (e : Bool) → cap e 0 i ≡ far (cond e (v-low i.limits) (to_bits i.limits.v_max)) =
+             λ e. ap (λ b. cond b (far (cond e (v-low i.limits) (to_bits i.limits.v_max))) infinity) here in
+       let r1 = ready.2 here in
+       let al = allowed N D l v (v-low i.limits) (to_bits i.limits.v_max) down.0 up.0 x y dp r1.0 r1.1
+             (subst (λ z. Share z N D down.0) (speed (facing N true)) (subst (λ z. Share (cap (facing (num c r z) true) 0 z) (num c r z) (den c r z) down.0) it down.1)) down.2
+             (subst (λ z. Share z N D up.0) (speed (facing N false)) (subst (λ z. Share (cap (facing (num c r z) false) 0 z) (num c r z) (den c r z) up.0) it up.1)) up.2 xl yh x1 y1 in
+       let u = (S.reference g (value g.j ⊠ t)).1 in
+       let J = value g.j in
+       let wide' : Allowed U (value (bare N)) (value D) (J ⊠ value x) (J ⊠ value y) (J ⊠ larger (value y) (value x)) (J ⊠ value (v-low i.limits)) (J ⊠ value (to_bits i.limits.v_max))
+                     (J ⊠ v-most i.limits) = longer U _ _ _ _ _ _ _ _ J j0 al in
+       let keeps' = keeps t t0 t1 in
+       let k' = turns U (value (bare N)) (value D) _ _ _ _ _ _ u N0 wide'
+             (lin keeps'.0 (reify atom) unfold follows in tt, lin keeps'.1 (reify atom) unfold follows in tt) in
+       subst (λ z. Inside (z ⊠ u) (value D ⊠ J ⊠ (v-near i.limits).0) (value D ⊠ J ⊠ (v-near i.limits).1)) (sym (turned-bare N nw))
+         (lin k'.0 (reify atom) unfold follows in tt, lin k'.1 (reify atom) unfold follows in tt)))
+  where
+    o : sample-Shared
+    o = copied c r i g
+    N : ℕ
+    N = num c r i
+    D : ℕ
+    D = den c r i
+    U : Bool
+    U = ltb N 9223372036854775808
+    N0 : Q0 ≼ value (bare N)
+    N0 = nonneg (bare N) omega
+    j0 : Q0 ≼ value g.j
+    j0 = total _ _ form.8
+    longer : (up : Bool) (N d l h w L H W J : ℚ) → Q0 ≼ J → Allowed up N d l h w L H W → Allowed up N d (J ⊠ l) (J ⊠ h) (J ⊠ w) (J ⊠ L) (J ⊠ H) (J ⊠ W)
+    longer true N d l h w L H W J J0 a =
+        (lin (J0 ✕ a.0) (reify atom) unfold follows in tt, lin (J0 ✕ a.1) (reify atom) unfold follows in tt, lin (J0 ✕ a.2) (reify atom) unfold follows in tt)
+    longer false N d l h w L H W J J0 a =
+        (lin (J0 ✕ a.0) (reify atom) unfold follows in tt, lin (J0 ✕ a.1) (reify atom) unfold follows in tt, lin (J0 ✕ a.2) (reify atom) unfold follows in tt)
+
+-- ---- The jerk of a joint on the line
+
+-- Some joint on the line has a jerk limit, so the reference has one.
+some-on : (ms : List line-Member) (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → jerky m.input ≡ true → some-jerky ms ≡ true
+some-on [] k m at on j = absurd (grind (at))
+some-on (x ∷ ms) nought m at on j =
+    let own : (x.line && jerky x.input) ≡ true = subst (λ y. (y.line && jerky y.input) ≡ true) (sym (some-injective _ _ at)) (λ n. on n && j n) in
+    λ n. own n || some-jerky ms
+some-on (x ∷ ms) (suc k) m at on j = let rest = some-on ms k m at on j in grind_qf only (rest)
+
+leader-jerky : (b : Bool) (r : line-Member) → leads b r ≡ true → b ≡ true → jerky r.input ≡ true
+leader-jerky b r h e = grind_qf only (h, e)
+
+-- The ratio of the reference to itself is 1.
+own-ratio : (x : ℕ) → bare (cond (eqb (bare x) 0) ONE (cond (ltb x 9223372036854775808) x (flip x))) ≡ cond (eqb (bare x) 0) ONE (bare x)
+own-ratio x = pick (eqb (bare x) 0) (ltb x 9223372036854775808)
+  where
+    pick : (b c : Bool) → bare (cond b ONE (cond c x (flip x))) ≡ cond b ONE (bare x)
+    pick true c = omega
+    pick false true = omega
+    pick false false = omega
+
+past-billion : 1000000001 // 1 ≼ overflow
+unfolding computes
+past-billion = tt
+
+-- What a limit allows a reference with the ratio 1 is a number.
+share-finite : (l n d a : ℕ) → l ≢ infinity → (Q0 ≼ value l) × (value l ≼ 1000000000 // 1) → value (bare n) ≡ value d → Q0 ≺ value d → Share l n d a → a <ₙ infinity
+share-finite l n d a some range one dp (inl (inl e, _)) = absurd (some e)
+share-finite l n d a some range one dp (inl (inr z, _)) =
+    let none : value (bare n) ≡ Q0 = ap value z ∙ zero-word in
+    absurd (dp (lin (none & one) (reify atom) unfold follows in tt))
+share-finite l n d a some range one dp (inr (_, _, (None, h, e))) =
+    let d0 = total _ _ dp in
+    let q0 : Q0 ≼ value l ⊠ value d = lin (d0 ✕ range.0) (reify atom) unfold follows in tt in
+    let is = mag-pos _ q0 in
+    absurd (dp (lin (h & is & multiple overflow one & d0 ✕ range.1 & d0 ✕ past-billion) (reify atom) unfold follows in tt))
+share-finite l n d a some range one dp (inr (_, _, (Some x, h, e))) =
+    let q0 : Q0 ≼ value l ⊠ value d = lin (total _ _ dp ✕ range.0) (reify atom) unfold follows in tt in
+    let word : x ≡ h.0 = elim h.5 [ | inl p ↦ p.1 | inr p ↦ absurd (p.0 q0) ] in
+    let small = h.1 in
+    omega (e, word, small)
+
+served-jerk : (i : input-Input) → Fit i → Taken i → to_bits i.limits.j_max ≢ infinity → (Q0 ≼ value (to_bits i.limits.j_max)) × (value (to_bits i.limits.j_max) ≼ 1000000000 // 1)
+served-jerk i fit taken some = elim (which (sided i)) [
+    | inl uneven ↦ range-of _ ((sided-of i taken uneven).2 JerkLimit)
+    | inr even ↦
+      subst (λ b. (Q0 ≼ value (cond b 4741671816366391296 (to_bits i.limits.j_max))) × (value (cond b 4741671816366391296 (to_bits i.limits.j_max)) ≼ 1000000000 // 1)) (differ _ _ some)
+        (top-word _ (to_bits-lt binary64 _ fit.8) (served-limits i fit taken even).2)
+  ]
+
+-- What such bounds and its own target give for a joint that follows.
+follower : (c : ℕ) (r i : input-Input) (g : sample-Shared) → placed i ≡ placed r → g.kind ≢ 4 → (placed r ≡ true → S.has-target g ≡ true) → Formed (copied c r i g)
+    → (Q0 ≼ value (a-low i.limits)) × (Q0 ≼ value (to_bits i.limits.a_max)) → (placed i ≡ true → (Q0 ≼ value (v-low i.limits)) × (Q0 ≼ value (to_bits i.limits.v_max)) × Inside (v-target i) (v-near i.limits).0 (v-near i.limits).1)
+    → Rates-shared (copied c r i g) (a-sides i.limits).0 (a-sides i.limits).1 × (placed i ≡ true → Speeds-shared (copied c r i g) (v-near i.limits).0 (v-near i.limits).1)
+    → (eqb (to_bits i.limits.j_max) infinity ≡ false → S.Jerks-shared (copied c r i g) (over 1 (10 ^ 12) (j-limit i))) → Keeps-shared i (copied c r i g)
+follower c r i g same four target form (al0, ah0) speeds0 (rates, speeds) jerks = elim (which (sided i)) [
+    | inl uneven ↦
+      (form, rates-both i o uneven d0 rates,
+       (λ p.
+         let there = placed-by i.control p in
+         let (vl0, vh0, aim) = speeds0 there in
+         let W0 : Q0 ≼ v-most i.limits = lin (larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits)) & vh0) (reify atom) unfold follows in tt in
+         let room : v-most i.limits ⊞ more 2 (10 ^ 11) (v-most i.limits) ≡ v-room i =
+               sym (ap (λ b. cond b (v-most i.limits ⊞ more 2 (10 ^ 11) (v-most i.limits)) (over 2 (10 ^ 12) (value (to_bits i.limits.v_max)))) uneven) in
+         let up = larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits)) in
+         let up' = larger-right (value (to_bits i.limits.v_max)) (value (v-low i.limits)) in
+         (speeds-both i o uneven d0 j0 (speeds-wide i o d0 j0 W0 (speeds there)), subst (λ x. Q0 ≼ x) room (lin W0 (reify atom) unfold follows in tt),
+          subst (Size (v-target i)) room (lin (aim.0 & up' & W0) (reify atom) unfold follows in tt, lin (aim.1 & up & W0) (reify atom) unfold follows in tt),
+          target (sym same ∙ there), goal there)),
+       refl, refl, (λ k. absurd (four k)),
+       (λ _.
+         let A0 : Q0 ≼ a-most i.limits = lin (larger-left (value (to_bits i.limits.a_max)) (value (a-low i.limits)) & ah0) (reify atom) unfold follows in tt in
+         (((lin (al0 & A0) (reify atom) unfold follows in tt, lin (ah0 & A0) (reify atom) unfold follows in tt), rates),
+          λ is.
+            let there = ap is-placed is in
+            let (vl0, vh0, _) = speeds0 there in
+            let W0 : Q0 ≼ v-most i.limits = lin (larger-left (value (to_bits i.limits.v_max)) (value (v-low i.limits)) & vh0) (reify atom) unfold follows in tt in
+            ((lin (vl0 & W0) (reify atom) unfold follows in tt, lin (vh0 & W0) (reify atom) unfold follows in tt), speeds-wide i o d0 j0 W0 (speeds there)))),
+       jerks)
+    | inr even ↦
+      (form, subst (Accelerates (Shared o)) (a-even i even) (λ t t0. level _ _ _ _ d0 ah0 (ap value (even-rates i even)) (rates t t0)),
+       (λ p.
+         let there = placed-by i.control p in
+         let is = control-of i.control true there in
+         let (vl0, vh0, aim) = speeds0 there in
+         let same = ap value (even-speeds i is even) in
+         let dj : Q0 ≼ value o.den ⊠ value o.j = lin (d0 ✕ j0) (reify atom) unfold follows in tt in
+         let aim' = level (v-target i) _ _ (1 // 1) (lin tt (reify atom) unfold follows in tt) vh0 same (lin aim.0 (reify atom) unfold follows in tt, lin aim.1 (reify atom) unfold follows in tt) in
+         (subst (Speeds (Shared o)) (v-even i even) (λ t t0 un. level _ _ _ _ dj vh0 same (speeds there t t0 un)), subst (λ x. Q0 ≼ x) (v-even i even) (lin vh0 (reify atom) unfold follows in tt),
+          subst (Size (v-target i)) (v-even i even) (lin aim'.0 (reify atom) unfold follows in tt, lin aim'.1 (reify atom) unfold follows in tt), target (sym same' ∙ there), goal there)),
+       refl, refl, (λ k. absurd (four k)), (λ uneven. absurd (false≢true (sym even ∙ uneven))), jerks)
+  ]
+  where
+    o : sample-Shared
+    o = copied c r i g
+    same' : placed i ≡ placed r
+    same' = same
+    d0 : Q0 ≼ value (den c r i)
+    d0 = total _ _ form.9
+    j0 : Q0 ≼ value g.j
+    j0 = total _ _ form.8
+    goal : placed i ≡ true → value (copied c r i g).pf ≡ value (to_bits i.target.p)
+    goal at = ap (λ b. value (cond b (to_bits i.target.p) 0)) at
+    top-as : (x y B : ℚ) → x ≼ B → y ≼ B → larger x y ≼ B
+    top-as x y B a b = pick (qleb x y)
+      where
+        pick : (c : Bool) → cond c y x ≼ B
+        pick true = b
+        pick false = a
+    -- The bounds of both directions say for one limit what its room does.
+    level : (x V L d : ℚ) → Q0 ≼ d → Q0 ≼ V → L ≡ V → Inside x (d ⊠ (L ⊞ hair (larger V L))) (d ⊠ (V ⊞ hair (larger V L))) → Size x (d ⊠ over 2 (10 ^ 12) V)
+    level x V L d d0 V0 same k =
+        let top' = top-as V L V (lin tt (reify atom) unfold follows in tt) (lin same (reify atom) unfold follows in tt) in
+        let below : L ≼ V = lin same (reify atom) unfold follows in tt in
+        (lin (k.0 & d0 ✕ top' & d0 ✕ below) (reify atom) unfold follows in tt, lin (k.1 & d0 ✕ top') (reify atom) unfold follows in tt)
+
+-- The motion of the reference keeps a jerk limit within the least one, so its copy keeps that of the joint.
+copied-eased : (c j k : ℕ) (r i : input-Input) (ms : List line-Member) (m : line-Member) (g : sample-Shared) → Least false 2 c r ms j → get_elem? ms k ≡ Some m → m.line ≡ true
+    → m.input ≡ i → num c r i <ₙ 2 ^ 64 → Q0 ≺ value (den c r i) → to_bits i.limits.j_max ≢ infinity → Q0 ≼ value (to_bits i.limits.j_max)
+    → (Q0 ≼ value j) × (value j ≼ 1000000000 // 1) → (g.num ≡ ONE) × (g.den ≡ ONE) → S.Jerks-shared g (over 1 (10 ^ 12) (value j)) → S.Jerks-shared (copied c r i g) (over 1 (10 ^ 12) (value (to_bits i.limits.j_max)))
+copied-eased c j k r i ms m g lj at on it nw dp some J0 range ones keeps =
+    let up = least-in false 2 c r ms j lj k m at on in
+    let share = subst (λ z. Share (to_bits z.limits.j_max) (num c r z) (den c r z) up.0) it up.1 in
+    let less = follower-limit (to_bits i.limits.j_max) (num c r i) (den c r i) up.0 j some J0 dp share up.2 range in
+    followed-keeps g (copied c r i g) (value (bare (num c r i))) (over 1 (10 ^ 12) (value j)) (over 1 (10 ^ 12) (value (to_bits i.limits.j_max))) (λ l. refl) (refl, refl) ones (size-bare _ nw)
+      (lin less (reify atom) unfold follows in tt) keeps
+
+-- Every joint on the line, with the motion of the reference at its ratio.
+pub copies-kept : (c n : ℕ) (r : line-Member) (ms : List line-Member) (v l a b j : ℕ) → Least false 0 c r.input ms v → Least true 0 c r.input ms l → Least false 1 c r.input ms a → Least true 1 c r.input ms b
+    → Least false 2 c r.input ms j → get_elem? ms n ≡ Some r → AllOn ms c r.input → leads (some-jerky ms) r ≡ true
+    → ((k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → Fit m.input × Taken m.input) → (g : sample-Shared)
+    → let i = scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j in Fit i → Taken i → Closely i g
+    → (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → Keeps-shared m.input (copied c r.input m.input g)
+copies-kept c n r ms v l a b j lv ll la lb lj at all leading each g fit taken close = λ k m at' on'.
+    let keeps = close.0 in
+    let on : r.line ≡ true = grind (leading) in
+    let (fr, tr) = each n r at in
+    let wr = words r.input fr (ready-of r.input fr tr).0 (way-word c r.input r.input (all n r at on)) in
+    let lead = ahead r.input v l a b j g (least-small false 0 c r.input ms v lv) (least-small true 0 c r.input ms l ll) (least-small false 1 c r.input ms a la) (least-small true 1 c r.input ms b lb) fit taken close in
+    let (fm, tm) = each k m at' in
+    let o = all k m at' on' in
+    let ready = ready-of m.input fm tm in
+    let form = copied-formed c r.input m.input g fm ready.0 wr o keeps.0 in
+    let d = den-word c r.input m.input wr in
+    let nw = (num-word c r.input m.input (words m.input fm ready.0 (way-word c r.input m.input o))).1 in
+    let near = behind c v l a b k r.input m.input ms m g (placed r.input) lv ll la lb at' on' refl nw d.1 o.0 ready lead form in
+    let js = least-small false 2 c r.input ms j lj in
+    follower c r.input m.input g o.0 (λ four. let e = keeps.5 four in held-pull a b j (least-small false 1 c r.input ms a la) js e.0 e.1) (λ there. (keeps.2 (ap is-position (control-of r.input.control true there))).3) form
+      (ready.1.0, ready.1.1) ready.2 near
+      (λ limited.
+        let some : to_bits m.input.limits.j_max ≢ infinity = λ e. false≢true (sym limited ∙ ap (λ w. eqb w infinity) e) in
+        let J0 = (served-jerk m.input fm tm some).0 in
+        let own-limited : jerky r.input ≡ true = leader-jerky _ r leading (some-on ms k m at' on' (ap not limited)) in
+        let own-some : to_bits r.input.limits.j_max ≢ infinity = λ e. let far' : eqb (to_bits r.input.limits.j_max) infinity ≡ true = grind (e) in
+              absurd (false≢true (sym (ap not far') ∙ own-limited)) in
+        let own = least-in false 2 c r.input ms j lj n r at on in
+        let dr = den-word c r.input r.input wr in
+        let j-real : j <ₙ infinity = let top' = share-finite _ _ _ own.0 own-some (served-jerk r.input fr tr own-some) (ap value (own-ratio _)) dr.1 own.1 in
+              let le = own.2 in omega (top', le) in
+        let word : to_bits (from_bits j) ≡ j = word-bits j (omega (j-real)) in
+        let apart : to_bits (from_bits j) ≢ infinity = λ e. omega (word, e, j-real) in
+        let range = subst (λ w. (Q0 ≼ value w) × (value w ≼ 1000000000 // 1)) word (served-jerk (scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j) fit taken apart) in
+        copied-eased c j k r.input m.input ms m g lj at' on' refl nw d.1 some J0 range (close.3.5, close.3.6) (subst (λ w. S.Jerks-shared g (over 1 (10 ^ 12) (value w))) word (keeps.7 (differ _ _ apart))))
+
+-- ---- All joints
+
+abbrev pub All-shared : List input-Input → List sample-Shared → Type 0
+All-shared [] [] = ⊤
+All-shared [] (m ∷ ms) = ⊥
+All-shared (i ∷ is) [] = ⊥
+All-shared (i ∷ is) (m ∷ ms) = Keeps-shared i m × All-shared is ms
+
+pub plainly-kept : (is : List input-Input) (ms : List sample-Shared) → All-kept is ms → All-shared is ms
+plainly-kept [] [] h = tt
+plainly-kept [] (m ∷ ms) h = absurd h
+plainly-kept (i ∷ is) [] h = absurd h
+plainly-kept (i ∷ is) (m ∷ ms) (h, hs) = (h.0, plainly-kept is ms hs)
+
+woven-kept : (c : ℕ) (r : input-Input) (g : sample-Shared) (ms : List line-Member) (gs : List sample-Shared)
+    → ((k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → m.line ≡ true → Keeps-shared m.input (copied c r m.input g)) → All-kept (others ms) gs → All-shared (inputs ms) (woven c r g ms gs)
+woven-kept c r g [] gs on off = tt
+woven-kept c r g (m ∷ ms) gs on off = pick (λ gs. woven-kept c r g ms gs (λ k x at. on (suc k) x at)) m.line refl gs off
+  where
+    pick : ((gs : List sample-Shared) → All-kept (others ms) gs → All-shared (inputs ms) (woven c r g ms gs)) → (b : Bool) → m.line ≡ b → (gs : List sample-Shared) → All-kept (cond b (others ms) (m.input ∷ others ms)) gs
+        → All-shared (m.input ∷ inputs ms) (cond b (copied c r m.input g ∷ woven c r g ms gs) (head-or g gs ∷ woven c r g ms (tail gs)))
+    pick rec true e gs off = (on nought m refl e, rec gs off)
+    pick rec false e [] off = absurd off
+    pick rec false e (x ∷ gs) (h, off) = (h.0, rec gs off)
+
+-- The words of the joints are those of floats, and so are those of the joints that are asked for.
+others-words : (ms : List line-Member) → All-words (inputs ms) → All-words (others ms)
+others-words [] h = tt
+others-words (m ∷ ms) (h, hs) = pick m.line (others-words ms hs)
+  where
+    pick : (b : Bool) → All-words (others ms) → All-words (cond b (others ms) (m.input ∷ others ms))
+    pick true rest = rest
+    pick false rest = (h, rest)
+
+word-at : (ms : List line-Member) → All-words (inputs ms) → (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → Fit m.input
+word-at [] h k m at = absurd (none-ne-some _ at)
+word-at (x ∷ ms) (h, hs) nought m at = subst (λ m. Fit m.input) (some-injective _ _ at) h.0
+word-at (x ∷ ms) (h, hs) (suc k) m at = word-at ms hs k m at
+
+input-at : (ms : List line-Member) (k : ℕ) (m : line-Member) → get_elem? ms k ≡ Some m → get_elem? (inputs ms) k ≡ Some m.input
+input-at [] k m at = absurd (none-ne-some _ at)
+input-at (x ∷ ms) nought m at = ap (λ m. Some m.input) (some-injective _ _ at)
+input-at (x ∷ ms) (suc k) m at = input-at ms k m at
+
+scaled-words : (r : input-Input) (v l a b j : ℕ) → Fit r → Fit (scaled r v l a b j) × Lows (scaled r v l a b j)
+scaled-words r v l a b j f =
+    ((f.0, f.1, of_bits-fits binary64 (start r), f.3, f.4, f.5, of_bits-fits binary64 (upward v l), of_bits-fits binary64 (upward a b), of_bits-fits binary64 j),
+     (of_bits-fits binary64 (downward v l), of_bits-fits binary64 (downward a b)))
+
+early-others : (ms : List line-Member) (ws : List Pair) → Not-early ws → Not-early (other-waits ms ws)
+early-others [] ws h = tt
+early-others (m ∷ ms) [] h = tt
+early-others (m ∷ ms) (w ∷ ws) (h, hs) = pick m.line (early-others ms ws hs)
+  where
+    pick : (b : Bool) → Not-early (other-waits ms ws) → Not-early (cond b (other-waits ms ws) (w ∷ other-waits ms ws))
+    pick true rest = rest
+    pick false rest = (h, rest)
+
+early-at : (ws : List Pair) (n : ℕ) (w : Pair) → Not-early ws → get_elem? ws n ≡ Some w → Q0 ≼ exact w
+early-at [] n w h at = absurd (none-ne-some _ at)
+early-at (x ∷ ws) nought w (h, hs) at = subst (λ w. Q0 ≼ exact w) (some-injective _ _ at) h
+early-at (x ∷ ws) (suc n) w (h, hs) at = early-at ws n w hs at
+
+pub arranged-kept : (raised : Bool) (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (plan : group-Plan) → All-words (inputs ms) → Not-early ws → Arranged-as raised ms ws pace plan → All-shared (inputs ms) plan.motions
+arranged-kept raised ms ws pace plan fits early (inl (_, together)) = plainly-kept _ _ (together-kept raised (inputs ms) ws pace plan fits early together)
+arranged-kept raised ms ws pace plan fits early (inr (c, n, r, is, w, (_, all-taken, leads', all-on, (i, (v, l, a, b, j, lv, ll, la, lb, lj, i-is), is-is)), at-w, _, (g, gs, together, woven-is))) =
+    let at = leads'.0.0 in
+    let f = word-at ms fits n r at in
+    let I = scaled r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j in
+    let list : is ≡ I ∷ others ms = is-is ∙ ap (λ i. i ∷ others ms) i-is in
+    let new-words = scaled-words r.input (opened v) (opened l) (opened-pull a j) (opened-pull b j) j f in
+    let small : group-Plan = record { cycles = plan.cycles; duration = plan.duration; motions = g ∷ gs } in
+    let together' = subst (λ is. Together-as raised is (Rattle.group_motion.specs.behind w ms ws) pace small) list together in
+    let (first, rest) = together-kept raised (I ∷ others ms) (Rattle.group_motion.specs.behind w ms ws) pace small (new-words, others-words ms fits) (early-at ws n w early at-w, early-others ms ws early) together' in
+    subst (All-shared (inputs ms)) (sym woven-is)
+      (woven-kept c r.input g ms gs
+        (copies-kept c n r ms v l a b j lv ll la lb lj at all-on leads'.0.1 (λ k m at. (word-at ms fits k m at, all-taken k m.input (input-at ms k m at))) g new-words.0 (together'.0.0 0 I refl) first) rest)

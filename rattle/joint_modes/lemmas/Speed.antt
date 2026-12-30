@@ -1,0 +1,84 @@
+-- The floats of the joints are ones that binary64 holds; and a joint that keeps to its speed limit when it ends and when the last joint ends keeps to it
+-- in between.
+from Prim.Native.Nat use suc, zero as nought
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.group_motion.specs use inputs
+from Rattle.joint_modes.specs use
+    All-keep, All-slow, Keeps, Keeps-as, Keeps-motion, Leaves-one, None-leaves, Overruns, Slow, Slow-until, crowd, grouped, is-position, member, rate, span, watched, watched-as, zero
+from Rattle.joint_modes.specs.Lemmas.Kept use All-words
+from Rattle.joint_modes.specs.Lemmas.Lists use crowd-in, crowd-out
+from Rattle.joint_modes.specs.Lemmas.Slower use one, slow as slow-by
+from Rattle.joint_modes.types use IfNecessary, Independent, Line, Off, Own, Shared, Time, joints-Joint, joints-Mode, motion-Motion
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.Formed use Fit
+from Rattle.motion.specs.Lemmas.Uneven use Lows
+from Rattle.motion.types use input-Input, sample-Trajectory
+from RattleFloats.Solve.Rat use atom, follows, lin
+from RattleGenerated.Prelude use Bool, List, Some, [], false, true, ℕ, ⊤, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+from reals.Rational.Rat use 𝟘, ◌<◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym
+
+abbrev pub Stored-all : List joints-Joint → Type 0
+Stored-all [] = ⊤
+Stored-all (j ∷ js) = (Fit j.input × Lows j.input) × Stored-all js
+
+pub stored-all : (js : List joints-Joint) → ((i : ℕ) (j : joints-Joint) → get_elem? js i ≡ Some j → Fit j.input × Lows j.input) → Stored-all js
+stored-all [] h = tt
+stored-all (j ∷ js) h = (h nought j refl, stored-all js (λ i x at. h (suc i) x at))
+
+pub crowd-stored : (js : List joints-Joint) → Stored-all js → All-words (inputs (crowd js))
+crowd-stored [] h = tt
+crowd-stored (j ∷ js) h = elim (which (grouped j)) [
+    | inl is ↦ subst (λ ms. All-words (inputs ms)) (sym (crowd-in j js is)) (h.0, crowd-stored js h.1)
+    | inr out ↦ subst (λ ms. All-words (inputs ms)) (sym (crowd-out j js out)) (crowd-stored js h.1)
+  ]
+
+-- ---- The speed limit until the last joint has ended
+
+abbrev Rates : List motion-Motion → Type 0
+Rates [] = ⊤
+Rates (m ∷ ms) = (𝟘 < value (rate m)) × Rates ms
+
+kept-rate : (i : input-Input) (m : motion-Motion) → Keeps-motion i m → 𝟘 < value (rate m)
+kept-rate i (Own tr) h = h.0.0
+kept-rate i (Shared m) h = subst (λ x. 𝟘 < x) (sym one) (λ no. lin no (reify atom) (unfold follows in tt))
+
+one-rate : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → Keeps-as o i m → 𝟘 < value (rate m)
+one-rate Off i (Own tr) h = h.3
+one-rate Off i (Shared m) h = absurd h
+one-rate Time i m h = kept-rate i m h
+one-rate Line i m h = kept-rate i m h
+one-rate IfNecessary i m h = kept-rate i m h
+one-rate Independent i m h = kept-rate i m h
+
+rates : (js : List joints-Joint) (ms : List motion-Motion) → All-keep js ms → Rates ms
+rates [] [] h = tt
+rates [] (_ ∷ _) h = absurd h
+rates (_ ∷ _) [] h = absurd h
+rates (j ∷ js) (m ∷ ms) h = (one-rate j.mode j.input m h.0, rates js ms h.1)
+
+watched-keeps : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → Keeps-as o i m → watched-as o i ≡ true → Keeps-motion i m × (is-position i.control ≡ true)
+watched-keeps Off i m h w = absurd (false≢true w)
+watched-keeps Time i m h w = (h, w)
+watched-keeps Line i m h w = (h, w)
+watched-keeps IfNecessary i m h w = (h, w)
+watched-keeps Independent i m h w = (h, w)
+
+slow : (j : joints-Joint) (m : motion-Motion) (all : List motion-Motion) → Fit j.input → Keeps j m → Rates all → ¬ (Leaves-one j m all) → Slow j m all
+slow j m [] fit h r not = tt
+slow j m (last ∷ rest) fit h r not =
+    (λ w. let k = watched-keeps j.mode j.input m h w in slow-by j.input m (value (rate last)) (span last) fit.5 k.0 k.1 r.0 (λ some o. not (inl (w, some, o))),
+     slow j m rest fit h r.1 (λ l. not (inr l)))
+
+slow-each : (js : List joints-Joint) (ms all : List motion-Motion) → Stored-all js → All-keep js ms → Rates all → None-leaves js ms all → All-slow js ms all
+slow-each [] [] all fits h r not = tt
+slow-each [] (_ ∷ _) all fits h r not = absurd h
+slow-each (_ ∷ _) [] all fits h r not = absurd h
+slow-each (j ∷ js) (m ∷ ms) all fits h r not = (slow j m all fits.0.0 h.0 r (λ l. not (inl l)), slow-each js ms all fits.1 h.1 r (λ l. not (inr l)))
+
+pub all-slow : (js : List joints-Joint) (ms : List motion-Motion) → Stored-all js → All-keep js ms → None-leaves js ms ms → All-slow js ms ms
+all-slow js ms fits h not = slow-each js ms ms fits h (rates js ms h) not

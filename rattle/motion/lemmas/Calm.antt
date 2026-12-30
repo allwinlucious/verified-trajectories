@@ -1,0 +1,425 @@
+-- What the motions keep to that no planner is asked for: at one acceleration all the way, and by velocity on one ramp.
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Ieee use binary64, fits
+from RattleFloats.Value use IsFinite
+from RattleTriples.Tests use T
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleGenerated.Prelude use Bool, Err, eqb, ℕ, Ok, Result, Some, ⊤, [], ◌%◌, ◌∷◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs.Lemmas.Finish use accelerations, holds-exact, holds-target, wider, wider-accelerates, wider-speeds
+from Rattle.motion.specs.Lemmas.Flat use All-flat, between, constant, Kept
+from Rattle.motion.specs.Lemmas.Formed use built, Fit, one-finite, still-finite, zero-finite
+from Rattle.motion.specs.Lemmas.Path use Along, at-row, idle, idle-lengths, Lengths, length-is, phases, stills, sum, timely-by
+from Rattle.motion.specs.Lemmas.Ruled use some-speed
+from Rattle.motion.specs.Lemmas.Served use asked, kinds
+from Rattle.motion.specs use
+    a-limit, a-start, a-target, Accelerates, advance, change, displacement, enter, Finite, frozen, full, Holds-exact, Holds-target, infinity, initial, j-limit, Jerks, length-of, Limit, mag, one, over, Relaxed,
+    sign-bit, Size, Speeding, Speeds, State3, Scale, Settled, Timely, Toward, Unless-infinite, v-limit, v-start, v-target, value, velocity_row, p-target, Wellformed, Within, Zero, zero?
+from Rattle.motion.specs.Answer use Always, Contained, Hair, Jerk-exact, Safe, Safe-even, without
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is, room, room-small, size-finite
+from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Raise use a-even, mag-size, v-even
+from Rattle.motion.specs.Lemmas.Raised use relaxed-bound, relaxed-nonneg
+from Rattle.motion.specs.Lemmas.Words use cleared, mag-low, mag-neg, mag-pos, mono, negated, nonneg, value-one, zero-of, zero-word
+from Rattle.motion.specs.Rules use HoldsFor, Jumping, Placed, unlimited
+from Rattle.motion.specs.Sides use a-room, sided, v-room, Within-sides
+from Rattle.motion.specs.Special use bent, carried, Going, Held, Keeps-rules, leaping, Leapt, Opened, Passing, Ramped, ramped, signed-limit, steady-on
+from Rattle.motion.types use
+    AccelerationLimit, CurrentAcceleration, CurrentPosition, CurrentVelocity, input-Control, input-Error, input-Input, JerkLimit, Position, reason-Rule, sample-Trajectory, SpeedLimit, TargetAcceleration, TargetNotHeld,
+    TargetPastSpeed, TargetPosition, TargetVelocity, Velocity
+from native.Rat use total, ≤_dec
+from reals.Rational.Rat use leb, neg as qneg, ℚ, 𝟘 as Q0, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌
+from std.Bool use cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- What `Safe` asks, from bounds without their room
+
+abbrev pub Within-all : input-Input → sample-Trajectory → (A V J : ℚ) → Type 0
+Within-all i tr A V J =
+    Scale tr × Accelerates tr A × (i.control ≡ Position → Speeds tr V) × (without i ≡ false → Jerks tr J)
+    × Holds-exact i tr × Holds-target i tr × Wellformed tr × Timely tr
+
+pub wider-jerks : (tr : sample-Trajectory) (J J' : ℚ) → J ≼ J' → Jerks tr J → Jerks tr J'
+wider-jerks tr J J' le h s t s0 st under =
+    let gap : Q0 ≼ J' ⊟ J = lin le (reify atom) unfold follows in tt in
+    let len : Q0 ≼ t ⊟ s = lin st (reify atom) unfold follows in tt in
+    wider _ _ _ (h s t s0 st under) (lin (gap ✕ len) (reify atom) unfold follows in tt)
+
+pub always : (i : input-Input) (tr : sample-Trajectory) (A V J : ℚ) → sided i ≡ false → Within-all i tr A V J
+    → A ≼ over 2 (10 ^ 12) (a-limit i) → (i.control ≡ Position → V ≼ over 2 (10 ^ 12) (v-limit i)) → J ≼ over 1 (10 ^ 12) (j-limit i) → Always i tr
+always i tr A V J even (scale, acc, speed, jerk, held, there, formed, timely) la lv lj =
+    (scale,
+     subst (Accelerates tr) (a-even i even) (wider-accelerates tr _ _ acc la),
+     (λ is. subst (Speeds tr) (v-even i even) (wider-speeds tr _ _ scale (speed is) (lv is))),
+     (λ some. wider-jerks tr _ _ lj (jerk some)), held, there, formed, timely)
+
+pub even-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Always i tr → Safe-even i tr → Safe i (Ok tr)
+even-safe i tr even a s = (a, subst (λ b. cond b (Within-sides i tr) (Safe-even i tr)) (sym even) s)
+
+-- ---- The limits as numbers
+
+far : Q0 ≼ value infinity
+far = nonneg infinity omega
+
+pub served-low : (l : ℕ) → l < 2 ^ 64 → Rattle.motion.specs.served l ≡ true → Q0 ≼ value l
+served-low l fl s = elim (kinds l s) [
+    | inl e ↦ subst (λ n. Q0 ≼ value n) (sym e) far
+    | inr (inl z) ↦ lin (zero-of l fl z) (reify atom) unfold follows in tt
+    | inr (inr h) ↦ total _ _ (limit-pos l h)
+  ]
+
+-- A finite number is below an infinite limit.
+pub within-any : (x l : ℕ) → x < 2 ^ 64 → Finite x → Unless-infinite l (Within x l) → Size (value x) (value l)
+within-any x l small fin h = elim (which (eqb l infinity)) [
+    | inl e ↦ subst (λ n. Size (value x) (value n)) (sym (Rattle.motion.specs.Lemmas.Served.word-is _ _ e))
+        (mag-size _ _ (lin (cleared x small & mono (x % 2 ^ 63) infinity omega omega) (reify atom) unfold follows in tt))
+    | inr e ↦ let w = subst (λ b. cond b ⊤ (Within x l)) e h in (w.0, w.1)
+  ]
+
+pub at-place : (i : input-Input) (P : Type 0) → i.control ≡ Position → Placed i.control P → P
+at-place i P is h = subst (λ c. Placed c P) is h
+
+-- What the rules say of the numbers, whichever kind the limits are of.
+pub finite-target : (i : input-Input) → Keeps-rules i → Finite (to_bits i.target.v) × Finite (to_bits i.current.p) × Finite (to_bits i.current.v)
+finite-target i all = (of (Rattle.motion.specs.extended i) (all TargetVelocity), of2 (Rattle.motion.specs.extended i) (all CurrentPosition), of3 (Rattle.motion.specs.extended i) (all CurrentVelocity))
+  where
+    of : (b : Bool) → HoldsFor b i TargetVelocity → Finite (to_bits i.target.v)
+    of true h = h
+    of false h = h
+    of2 : (b : Bool) → HoldsFor b i CurrentPosition → Finite (to_bits i.current.p)
+    of2 true h = h
+    of2 false h = h
+    of3 : (b : Bool) → HoldsFor b i CurrentVelocity → Finite (to_bits i.current.v)
+    of3 true h = h
+    of3 false h = h
+
+pub target-in : (i : input-Input) → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → Size (v-target i) (v-limit i)
+target-in i fit all some is =
+    within-any _ _ (to_bits-lt binary64 _ fit.4) (finite-target i all).0 (of (Rattle.motion.specs.extended i) (all TargetPastSpeed))
+  where
+    of : (b : Bool) → HoldsFor b i TargetPastSpeed → Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.target.v) (to_bits i.limits.v_max))
+    of true h = at-place i _ is (subst (λ b. cond b ⊤ (Placed i.control (Unless-infinite (to_bits i.limits.v_max) (Within (to_bits i.target.v) (to_bits i.limits.v_max))))) some h)
+    of false h = Rattle.motion.specs.Lemmas.Served.asks _ _ (λ _. at-place i _ is h)
+
+-- ---- One acceleration all the way
+
+pub one-is : value one ≡ 1 // 1
+one-is = value-one
+
+abbrev bent-as : Bool → ℕ → ℕ
+bent-as u a = cond u 0 a
+
+-- The words of `steady-on`, for a known control, with or without a jerk limit.
+abbrev words : input-Control → Bool → (p0 v a pf vf af t : ℕ) → sample-Trajectory
+words c u p0 v a pf vf af t = record {
+  row = Rattle.motion.specs.Special.rows c u; flip = 0; p0 = p0; v0 = v; a0 = bent-as u a; pf = pf; vf = vf; af = af; j = one; lim = 0;
+  w0 = 0; w1 = t; w2 = 0; w3 = 0; w4 = 0;
+}
+
+pub z0 : value 0 ≡ Q0
+z0 = zero-word
+
+flat-words : (c : input-Control) (u : Bool) (p0 v a pf vf af t : ℕ) → Q0 ≼ value t
+    → All-flat (value (bent-as u a)) (phases (words c u p0 v a pf vf af t)) × (sum (phases (words c u p0 v a pf vf af t)) ≡ value t)
+flat-words Position true p0 v a pf vf af t t0 =
+    let n0 : Q0 ≼ value 0 = lin z0 (reify atom) unfold follows in tt in
+    let o : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    let turned : qneg (value 0) ≡ value 0 = lin z0 (reify atom) unfold follows in tt in
+    (((refl, inl refl, n0), ((sym z0, inl refl, t0), ((turned, inl refl, n0), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), tt))))))),
+     lin z0 (reify atom) unfold follows in tt)
+flat-words Position false p0 v a pf vf af t t0 =
+    let none : value one ⊠ value 0 ≡ Q0 = lin (multiple (value one) z0) (reify atom) unfold follows in tt in
+    let n0 : Q0 ≼ value one ⊠ value 0 = lin none (reify atom) unfold follows in tt in
+    let long : value one ⊠ value t ≡ value t = lin (multiple (value t) one-is) (reify atom) unfold follows in tt in
+    (((refl, inr none, n0), ((refl, inl refl, lin (long & t0) (reify atom) unfold follows in tt), ((refl, inr none, n0), ((refl, inl refl, n0), ((refl, inr none, n0), ((refl, inl refl, n0), ((refl, inr none, n0), tt))))))),
+     lin (none & long) (reify atom) unfold follows in tt)
+flat-words Velocity true p0 v a pf vf af t t0 =
+    let o : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    (((refl, inl refl, t0), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), tt))))))),
+     lin tt (reify atom) unfold follows in tt)
+flat-words Velocity false p0 v a pf vf af t t0 =
+    let none : value one ⊠ value 0 ≡ Q0 = lin (multiple (value one) z0) (reify atom) unfold follows in tt in
+    let n0 : Q0 ≼ value one ⊠ value 0 = lin none (reify atom) unfold follows in tt in
+    let o : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    let long : value one ⊠ value t ≡ value t = lin (multiple (value t) one-is) (reify atom) unfold follows in tt in
+    (((refl, inr none, n0), ((refl, inl refl, lin (long & t0) (reify atom) unfold follows in tt), ((refl, inr none, n0), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), ((refl, inl refl, o), tt))))))),
+     lin (none & long) (reify atom) unfold follows in tt)
+
+-- The other numbers of a request that keeps the rules.
+pub finite-bent : (i : input-Input) → Keeps-rules i → Finite (bent i)
+finite-bent i all = of (Rattle.motion.specs.extended i) (unlimited i) (all CurrentAcceleration) refl
+  where
+    pick : (u : Bool) → Rattle.motion.specs.Rules.Jerking u (Finite (to_bits i.current.a)) → Finite (cond u 0 (to_bits i.current.a))
+    pick true h = zero-finite
+    pick false h = h
+    of : (b u : Bool) → HoldsFor b i CurrentAcceleration → u ≡ unlimited i → Finite (cond u 0 (to_bits i.current.a))
+    of true u h is = pick u (subst (λ u. Rattle.motion.specs.Rules.Jerking u (Finite (to_bits i.current.a))) (sym is) h)
+    of false u h is = pick u (subst (λ u. Rattle.motion.specs.Rules.Jerking u (Finite (to_bits i.current.a))) (sym is) h)
+
+pub finite-acceleration : (i : input-Input) → Keeps-rules i → Finite (to_bits i.target.a)
+finite-acceleration i all = of (Rattle.motion.specs.extended i) (all TargetAcceleration)
+  where
+    of : (b : Bool) → HoldsFor b i TargetAcceleration → Finite (to_bits i.target.a)
+    of true h = h
+    of false h = h
+
+-- The accelerations of a request with a jerk limit are numbers.
+pub finite-rates : (i : input-Input) → Keeps-rules i → unlimited i ≡ false → T (fits binary64 i.current.a) → T (fits binary64 i.target.a) → IsFinite i.current.a × IsFinite i.target.a
+finite-rates i all u fa ff = (finite-is _ fa (subst (λ u. Finite (cond u 0 (to_bits i.current.a))) u (finite-bent i all)), finite-is _ ff (finite-acceleration i all))
+
+pub finite-end : (i : input-Input) → Keeps-rules i → Finite (Rattle.motion.specs.Special.ends-at i i.control)
+finite-end i all = of (Rattle.motion.specs.extended i) (all TargetPosition)
+  where
+    pick : (c : input-Control) → Placed c (Finite (to_bits i.target.p)) → Finite (Rattle.motion.specs.Special.ends-at i c)
+    pick Position h = h
+    pick Velocity h = zero-finite
+    of : (b : Bool) → HoldsFor b i TargetPosition → Finite (Rattle.motion.specs.Special.ends-at i i.control)
+    of true h = pick i.control h
+    of false h = pick i.control h
+
+pub finite-time : (w : ℕ) (T : ℚ) → Q0 ≼ value w → value w ≼ T → T ≼ 7001 // 1 → Finite w
+finite-time w T low high most = size-finite w room (lin low (reify atom) unfold follows in tt) (lin (high & most) (reify atom) unfold follows in tt) room-small
+
+-- A motion of this kind for the time t.
+calm : (i : input-Input) (v t : ℕ) → sided i ≡ false → Fit i → Keeps-rules i → Finite v → Q0 ≼ value t → value t ≼ 7000 // 1
+    → carried i ≡ a-target i → Size (carried i) (over 1 (10 ^ 12) (a-limit i))
+    → (i.control ≡ Position → Size (value v) (over 1 (10 ^ 12) (v-limit i)) × Size (value v ⊞ carried i ⊠ value t) (over 1 (10 ^ 12) (v-limit i)) × Size (v-target i) (over 1 (10 ^ 12) (v-limit i))
+         × (frozen i ≡ false → Size (v-target i) (v-limit i)) × (Q0 ≼ v-limit i))
+    → Safe i (Ok (steady-on i v t))
+calm i v t even fit all fv t0 short same small speeds =
+    let tr = steady-on i v t in
+    let (flat, long) = flat-words i.control (unlimited i) (to_bits i.current.p) v (to_bits i.current.a) (Rattle.motion.specs.Special.ends-at i i.control) (to_bits i.target.v) (to_bits i.target.a) t t0 in
+    let A = over 1 (10 ^ 12) (a-limit i) in
+    let V = over 1 (10 ^ 12) (v-limit i) in
+    let A0 : Q0 ≼ a-limit i = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit) in
+    let J0 : Q0 ≼ j-limit i = served-low _ (to_bits-lt binary64 _ fit.8) (all JerkLimit) in
+    let kept = constant i tr (value t) A V fit one-is flat long (lin short (reify atom) unfold follows in tt) refl refl same (placed i.control refl) small
+          (λ is. let s = speeds is in (s.0, s.1, s.2)) in
+    let (scale, acc, speed, jerk, held, there, timely, _, _) = kept in
+    let fine = finite-target i all in
+    let formed : Wellformed tr = (row i.control (unlimited i), omega, fine.1, fv, finite-bent i all, finite-end i all, fine.0, finite-acceleration i all, one-finite, zero-finite, zero-finite,
+          finite-time t _ t0 short (lin tt (reify atom) unfold follows in tt), zero-finite, zero-finite, zero-finite) in
+    let whole : Within-all i tr A V (j-limit i) = (scale, acc, speed, (λ _. jerk _ J0), held, there, formed, timely) in
+    even-safe i tr even
+      (always i tr A V (j-limit i) even whole (lin A0 (reify atom) unfold follows in tt) (λ is. lin (speeds is).4 (reify atom) unfold follows in tt) (lin J0 (reify atom) unfold follows in tt))
+      ((refl, λ is. aim (frozen i) (speeds is).2 (speeds is).3 (speeds is).4), inl (λ _. jerk _ J0), λ _ _. (acc, speed))
+  where
+    aim : (b : Bool) → Size (v-target i) (over 1 (10 ^ 12) (v-limit i)) → (b ≡ false → Size (v-target i) (v-limit i)) → Q0 ≼ v-limit i → Size (v-target i) (cond b (over 2 (10 ^ 12) (v-limit i)) (v-limit i))
+    aim true h at v0 = wider _ _ _ h (lin v0 (reify atom) unfold follows in tt)
+    aim false h at v0 = at refl
+    row : (c : input-Control) (u : Bool) → Rattle.motion.specs.Special.rows c u ≤ 6
+    row Position true = omega
+    row Position false = omega
+    row Velocity true = omega
+    row Velocity false = omega
+    placed : (c : input-Control) → i.control ≡ c → i.control ≡ Position → (velocity_row (Rattle.motion.specs.Special.rows i.control (unlimited i)) ≡ false) × (value (Rattle.motion.specs.Special.ends-at i i.control) ≡ p-target i)
+    placed c _ is = (ap (λ c. velocity_row (Rattle.motion.specs.Special.rows c (unlimited i))) is ∙ of (unlimited i), ap (λ c. value (Rattle.motion.specs.Special.ends-at i c)) is)
+      where
+        of : (u : Bool) → velocity_row (Rattle.motion.specs.Special.rows Position u) ≡ false
+        of true = refl
+        of false = refl
+
+-- ---- The answers of `opened`
+
+-- A state and a target within a limit, up to a rounding of the state.
+both-any : (x y l : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → Finite x → Finite y → Rattle.motion.specs.Special.Both-within x y l
+    → Size (value x) (over 1 (10 ^ 12) (value l)) × Size (value y) (over 1 (10 ^ 12) (value l))
+both-any x y l sx sy fx fy h = elim (which (eqb l infinity)) [
+    | inl e ↦
+      let free : (P : Type 0) → Unless-infinite l P = λ P. subst (λ b. cond b ⊤ P) (sym e) tt in
+      let L0 : Q0 ≼ value l = subst (λ n. Q0 ≼ value n) (sym (Rattle.motion.specs.Lemmas.Served.word-is _ _ e)) far in
+      let grow : value l ≼ over 1 (10 ^ 12) (value l) = lin L0 (reify atom) unfold follows in tt in
+      (wider _ _ _ (within-any x l sx fx (free _)) grow, wider _ _ _ (within-any y l sy fy (free _)) grow)
+    | inr e ↦
+      let (r, relaxed, first, last) = subst (λ b. cond b ⊤ ((r : ℕ) × Relaxed x l r × Within x r × Within y r)) e h in
+      let r0 : Q0 ≼ value r = lin (first.0 & first.1) (reify atom) unfold follows in tt in
+      let less = relaxed-bound x l r sx r0 relaxed in
+      (wider _ _ _ (first.0, first.1) less, wider _ _ _ (last.0, last.1) less)
+  ]
+
+-- What `Toward` says of a word for a number from 0 on.
+toward-low : (w : ℕ) (y q : ℚ) → Toward w y q → Q0 ≼ q → w < sign-bit → (Q0 ≼ value w) × (value w ⊠ y ≼ q)
+toward-low w y q (m, small, fits, _, _, sign) q0 word = elim sign [
+    | inl (_, is) ↦ (nonneg w word, lin (subst (λ n. value n ⊠ y ≼ mag q) (sym is) fits & mag-pos q q0) (reify atom) unfold follows in tt)
+    | inr (down, _) ↦ absurd (down q0)
+  ]
+
+-- A target acceleration is none without a jerk limit, and so is the one that the start brings.
+pub no-jerk-ends : (i : input-Input) → Fit i → Keeps-rules i → (unlimited i ≡ false → a-start i ≡ a-target i) → carried i ≡ a-target i
+no-jerk-ends i fit all same = elim (which (unlimited i)) [
+    | inl u ↦ ap (λ b. value (cond b 0 (to_bits i.current.a))) u ∙ z0 ∙ sym (zero-of _ (to_bits-lt binary64 _ fit.5) (none u))
+    | inr u ↦ ap (λ b. value (cond b 0 (to_bits i.current.a))) u ∙ same u
+  ]
+  where
+    none : unlimited i ≡ true → Zero (to_bits i.target.a)
+    none u = of (Rattle.motion.specs.extended i) (all TargetNotHeld)
+      where
+        of : (b : Bool) → HoldsFor b i TargetNotHeld → Zero (to_bits i.target.a)
+        of true h = subst (λ u. Jumping u (Zero (to_bits i.target.a))) u h
+        of false h = subst (λ u. Jumping u (Zero (to_bits i.target.a))) u h
+
+pub v-low : (i : input-Input) → Fit i → Keeps-rules i → i.control ≡ Position → Q0 ≼ v-limit i
+v-low i fit all is = served-low _ (to_bits-lt binary64 _ fit.6) (at-place i _ is (all SpeedLimit))
+
+held-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → frozen i ≡ true → Fit i → Keeps-rules i → Held i (Ok tr) → Safe i (Ok tr)
+held-safe i tr even cold fit all (T, ((T0, still, pull, meets, place, _), _), short, (w, to, word, is)) =
+    let (w0, up) = toward-low w (1 // 1) T to T0 word in
+    let less : value w ≼ T = lin up (reify atom) unfold follows in tt in
+    let fine = finite-target i all in
+    let a-in = (both-any _ _ _ (bent-small (unlimited i)) (bent-small (unlimited i)) (finite-bent i all) (finite-bent i all) pull).0 in
+    subst (λ tr. Safe i (Ok tr)) (sym is) (calm i (to_bits i.current.v) w even fit all fine.2 w0 (lin (less & short) (reify atom) unfold follows in tt)
+      (no-jerk-ends i fit all still) a-in
+      (λ is.
+        let V0 = v-low i fit all is in
+        let (first, last) = both-any _ _ _ (to_bits-lt binary64 _ fit.1) (to_bits-lt binary64 _ fit.4) fine.2 fine.0 (subst (λ c. Rattle.motion.specs.Special.Placed-at c i T) is place).0 in
+        (first, between (v-start i) (carried i) (value w) T (over 1 (10 ^ 12) (v-limit i)) w0 less first (subst (λ x. Size x (over 1 (10 ^ 12) (v-limit i))) (sym meets) last), last,
+         (λ warm. absurd (false≢true (sym warm ∙ cold))), V0)))
+  where
+    bent-small : (u : Bool) → cond u 0 (to_bits i.current.a) < 2 ^ 64
+    bent-small true = omega
+    bent-small false = to_bits-lt binary64 _ fit.2
+
+-- The speed limit that applies without a jerk limit, where it is a usual one.
+speeding-low : (i : input-Input) (s : ℕ) → Fit i → Keeps-rules i → i.control ≡ Position → unlimited i ≡ true → Speeding i s → Limit s
+    → value s ≼ over 1 (10 ^ 12) (v-limit i)
+speeding-low i s fit all is u h lim = elim (which (eqb v infinity)) [
+    | inl e ↦ absurd (Rattle.motion.specs.Lemmas.Served.endless-not (subst Limit (subst (λ b. cond b (s ≡ infinity) Rest) e h) lim))
+    | inr e ↦
+      let (cap, relaxed, rest) = subst (λ b. cond b (s ≡ infinity) Rest) e h in
+      let same : s ≡ cap = elim rest [
+          | inl settled ↦ absurd (Rattle.motion.specs.Lemmas.Served.limit-ends _ settled.0 (Rattle.motion.specs.Lemmas.Served.word-is _ _ u))
+          | inr plain' ↦ plain'.1
+        ] in
+      relaxed-bound (to_bits i.current.v) v s (to_bits-lt binary64 _ fit.1) (total _ _ (limit-pos s lim)) (subst (Relaxed (to_bits i.current.v) v) (sym same) relaxed)
+  ]
+  where
+    v : ℕ
+    v = to_bits i.limits.v_max
+    Rest : Type 0
+    Rest = (cap : ℕ) × Relaxed (to_bits i.current.v) v cap
+        × ((Limit (to_bits i.limits.j_max) × Settled (to_bits i.current.v) (to_bits i.current.a) v (to_bits i.limits.j_max) cap s)
+           ⊎ ((¬ (Limit (to_bits i.limits.j_max))) × (s ≡ cap)))
+
+leapt-safe : (i : input-Input) (tr : sample-Trajectory) → sided i ≡ false → Fit i → Keeps-rules i → frozen i ≡ false → unlimited i ≡ true → Leapt i (Ok tr) → Safe i (Ok tr)
+leapt-safe i tr even fit all thawed u h = elim h [
+    | inl (there, is) ↦
+      let v-is : i.control ≡ Position → v-start i ≡ v-target i = λ is. (subst (λ c. Rattle.motion.specs.Special.Already-at c i) is there).1 in
+      subst (λ tr. Safe i (Ok tr)) (sym is) (on (to_bits i.current.v) 0 fine.2 (lin z0 (reify atom) unfold follows in tt) (lin z0 (reify atom) unfold follows in tt)
+        (λ is. subst (λ x. Size x V) (sym (v-is is)) (wide-target is)))
+    | inr (_, control, (s, applies, lim, (w, (to, word, brief), is))) ↦
+      let S0 = limit-pos s lim in
+      let S-is = mag-pos (value s) (total _ _ S0) in
+      let gone0 = mag-low (displacement i) in
+      let (w0, up) = toward-low w _ _ to gone0 word in
+      let less : value w ≼ 7000 // 1 = Rattle.motion.specs.Lemmas.Limits.cancel _ _ _ S0 (lin (up & multiple (value w) S-is & brief & S-is) (reify atom) unfold follows in tt) in
+      let top = speeding-low i s fit all control u applies lim in
+      let (fin, size) = leap (leb (displacement i) Q0) (leb Q0 (displacement i)) s lim top in
+      subst (λ tr. Safe i (Ok tr)) (sym is) (on (leaping i s) w fin w0 less (λ is. size (wide-target is)))
+  ]
+  where
+    fine : Finite (to_bits i.target.v) × Finite (to_bits i.current.p) × Finite (to_bits i.current.v)
+    fine = finite-target i all
+    V : ℚ
+    V = over 1 (10 ^ 12) (v-limit i)
+    wide-target : i.control ≡ Position → Size (v-target i) V
+    wide-target is = wider _ _ _ (target-in i fit all thawed is) (lin (v-low i fit all is) (reify atom) unfold follows in tt)
+    none : carried i ≡ Q0
+    none = ap (λ b. value (cond b 0 (to_bits i.current.a))) u ∙ z0
+    on : (v t : ℕ) → Finite v → Q0 ≼ value t → value t ≼ 7000 // 1 → (i.control ≡ Position → Size (value v) V) → Safe i (Ok (steady-on i v t))
+    on v t fv t0 brief small =
+        let A0 = served-low _ (to_bits-lt binary64 _ fit.7) (all AccelerationLimit) in
+        calm i v t even fit all fv t0 brief (no-jerk-ends i fit all (λ e. absurd (false≢true (sym e ∙ u))))
+          (lin (none & A0) (reify atom) unfold follows in tt, lin (none & A0) (reify atom) unfold follows in tt)
+          (λ is.
+            let S = small is in
+            let same : value v ⊞ carried i ⊠ value t ≡ value v = lin (multiple (value t) none) (reify atom) unfold follows in tt in
+            (S, subst (λ x. Size x V) (sym same) S, wide-target is, (λ _. target-in i fit all thawed is), v-low i fit all is))
+    leap : (a b : Bool) (s : ℕ) → Limit s → value s ≼ V → Finite (cond a (cond b (to_bits i.target.v) (s + sign-bit)) s)
+        × (Size (v-target i) V → Size (value (cond a (cond b (to_bits i.target.v) (s + sign-bit)) s)) V)
+    leap true true s lim top = (fine.0, λ h. h)
+    leap true false s lim top =
+        let low = limit-low s lim in
+        let is = negated s low in
+        let s0 = total _ _ (limit-pos s lim) in
+        (omega only (limit-finite s lim, low), λ _. (lin (is & top) (reify atom) unfold follows in tt, lin (is & s0 & top) (reify atom) unfold follows in tt))
+    leap false b s lim top =
+        let s0 = total _ _ (limit-pos s lim) in
+        (limit-finite s lim, λ _. (lin (s0 & top) (reify atom) unfold follows in tt, lin top (reify atom) unfold follows in tt))
+
+pub opened-safe : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Fit i → (frozen i ≡ false → unlimited i ≡ true) → Opened i r → Safe i r
+opened-safe i (Err e) even fit free h = tt
+opened-safe i (Ok tr) even fit free (inl (_, no')) = absurd (Rattle.motion.specs.Lemmas.Ruled.ok-not tr _ no')
+opened-safe i (Ok tr) even fit free (inr (all, h)) = elim (which (frozen i)) [
+    | inl e ↦ held-safe i tr even e fit all (subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) e h)
+    | inr e ↦ leapt-safe i tr even fit all e (free e) (subst (λ b. cond b (Held i (Ok tr)) (Leapt i (Ok tr))) e h)
+  ]
+
+-- ---- One ramp, by velocity
+
+pub nothing : (1 // 1) ≼ Q0 → ⊥
+nothing h = lin h (reify atom) unfold follows in tt
+
+pub ramped-safe : (i : input-Input) (r : Result sample-Trajectory input-Error) → sided i ≡ false → Fit i → i.control ≡ Velocity → unlimited i ≡ true
+    → Limit (to_bits i.limits.a_max) → Ramped i r → Safe i r
+ramped-safe i (Err e) even fit control u lim h = tt
+ramped-safe i (Ok tr) even fit control u lim (all, (w, (to, word, brief), is)) = subst (λ tr. Safe i (Ok tr)) (sym is) kept
+  where
+    tr' : sample-Trajectory
+    tr' = ramped i w
+    A : ℚ
+    A = a-limit i
+    P0 : Q0 ≺ A
+    P0 = limit-pos _ lim
+    A0 : Q0 ≼ A
+    A0 = total _ _ P0
+    J0 : Q0 ≼ j-limit i
+    J0 = served-low _ (to_bits-lt binary64 _ fit.8) (all JerkLimit)
+    time : (Q0 ≼ value w) × (value w ≼ 7000 // 1)
+    time =
+        let (w0, up) = toward-low w _ _ to (mag-low (change i)) word in
+        let is = mag-pos A A0 in
+        (w0, Rattle.motion.specs.Lemmas.Limits.cancel _ _ _ P0 (lin (up & multiple (value w) is & brief & is) (reify atom) unfold follows in tt))
+    rate : (b : Bool) → Finite (cond b (to_bits i.limits.a_max) (to_bits i.limits.a_max + sign-bit)) × Size (value (cond b (to_bits i.limits.a_max) (to_bits i.limits.a_max + sign-bit))) A
+    rate true = (limit-finite _ lim, (lin A0 (reify atom) unfold follows in tt, lin A0 (reify atom) unfold follows in tt))
+    rate false =
+        let low = limit-low _ lim in
+        let is = negated _ low in
+        (omega only (limit-finite _ lim, low), (lin is (reify atom) unfold follows in tt, lin (is & A0) (reify atom) unfold follows in tt))
+    n0 : Size (value 0) A
+    n0 = (lin (z0 & A0) (reify atom) unfold follows in tt, lin (z0 & A0) (reify atom) unfold follows in tt)
+    none : value (to_bits i.target.a) ≡ Q0
+    none = sym (no-jerk-ends i fit all (λ e. absurd (false≢true (sym e ∙ u)))) ∙ ap (λ b. value (cond b 0 (to_bits i.current.a))) u ∙ z0
+    scale : Scale tr'
+    scale back = nothing (lin (back & one-is) (reify atom) unfold follows in tt)
+    lengths : Lengths (phases tr')
+    lengths = (time.0, idle-lengths 6)
+    along : Along (λ s. Size s.0 A) (phases tr') (initial tr')
+    along =
+        let R = (rate (leb Q0 (change i))).1 in
+        let at : (l : ℚ) → Size (value (signed-limit i) ⊞ Q0 ⊠ l) A = λ l. (lin R.0 (reify atom) unfold follows in tt, lin R.1 (reify atom) unfold follows in tt) in
+        ((λ l _ _. at l), idle (λ s. Size s.0 A) 6 (full (Rattle.motion.specs.phase tr' 0) (initial tr')) (at (value w)))
+    held : Holds-exact i tr'
+    held = holds-exact i tr' scale lengths refl refl (λ p. absurd (apart (sym control ∙ p)))
+      where
+        apart : Velocity ≡ Position → ⊥
+        apart e = subst (λ c. elim c [ Position ↦ ⊥ | Velocity ↦ ⊤ ]) e tt
+    timely : Timely tr'
+    timely = timely-by tr' lengths (lin (time.1 & multiple (7001 // 1) one-is) (reify atom) unfold follows in tt)
+    fine : Finite (to_bits i.target.v) × Finite (to_bits i.current.p) × Finite (to_bits i.current.v)
+    fine = finite-target i all
+    not-position : i.control ≡ Position → ⊥
+    not-position p = subst (λ c. elim c [ Position ↦ ⊥ | Velocity ↦ ⊤ ]) (sym control ∙ p) tt
+    acc : Accelerates tr' A
+    acc = accelerations tr' A scale along n0 (lin (none & A0) (reify atom) unfold follows in tt, lin (none & A0) (reify atom) unfold follows in tt)
+    whole : Within-all i tr' A Q0 (j-limit i)
+    whole = (scale, acc, (λ p. absurd (not-position p)), (λ e. absurd (false≢true (sym e ∙ u))), held, holds-target i tr' scale held fit.3 fit.4 fit.5,
+        (omega, omega, fine.1, fine.2, zero-finite, zero-finite, fine.0, finite-acceleration i all, one-finite, zero-finite, (rate (leb Q0 (change i))).0,
+         finite-time w _ time.0 time.1 (lin tt (reify atom) unfold follows in tt), zero-finite, zero-finite, zero-finite), timely)
+    kept : Safe i (Ok tr')
+    kept = even-safe i tr' even
+        (always i tr' A Q0 (j-limit i) even whole (lin A0 (reify atom) unfold follows in tt) (λ p. absurd (not-position p)) (lin J0 (reify atom) unfold follows in tt))
+        ((refl, λ p. absurd (not-position p)), inl (λ e. absurd (false≢true (sym e ∙ u))),
+         λ _ _. (wider-accelerates tr' _ _ acc (lin A0 (reify atom) unfold follows in tt), λ p. absurd (not-position p)))

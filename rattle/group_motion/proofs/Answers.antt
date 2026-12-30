@@ -1,0 +1,150 @@
+-- What the planner answers for any joints, and the time that it is for.
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Group use Saves, Under-way
+from Rattle.fast.specs.Paced use Raised-joint
+from Rattle.fast.specs.Paced use
+    Answered-on, Group-Answers-on, Group-on, Jerky, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, Plain-Group-Answers-on, Plain-Group-on, Smooth, unwaited
+from Rattle.fast.types use group_check-Move, Jerk, mixed-Either, pace-Pace, Plain, plain-Joint, plain_joint-Turn
+from Rattle.group_motion.crate.needs use quick-searched-returns-goal
+from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.specs use Answers-at, Searched, Waits-fit
+from Rattle.group_motion.specs.Asked use Waits-for
+from Rattle.group_motion.types use Any, Jerk as OnlyJerk, Plain as OnlyPlain, quick-Answers, quick-Kind, quick-When
+from Rattle.pairs.specs use exact, Pair
+from RattleFloats.Ieee use Float, inf
+from RattleFloats.Value use IsFinite
+from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, drop, eqb, false, length, true, ℕ, ◌≡◌, ◌<◌ as ◌<ₙ◌, ◌++◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from reals.Rational.Rat use 𝟘
+from std.Bool use false≢true, true≢false
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- Lists
+
+each : {A B : Type 0} → (A → B) → List A → List B
+each f [] = []
+each f (x ∷ xs) = f x ∷ each f xs
+
+each-length : {A B : Type 0} (f : A → B) (xs : List A) → length (each f xs) ≡ length xs
+unfolding each
+each-length f [] = refl
+each-length f (x ∷ xs) = ap suc (each-length f xs)
+
+each-at : {A B : Type 0} (f : A → B) (xs : List A) (i : ℕ) (y : B) → get_elem? (each f xs) i ≡ Some y → (x : A) × (get_elem? xs i ≡ Some x) × (y ≡ f x)
+unfolding each
+each-at f [] i y h = absurd (none-ne-some _ h)
+each-at f (x ∷ xs) zero y h = (x, refl, sym (some-injective _ _ h))
+each-at f (x ∷ xs) (suc i) y h = each-at f xs i y h
+
+in-front : {A : Type 0} (xs ys : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → get_elem? (xs ++ ys) i ≡ Some x
+in-front [] ys i x h = absurd (none-ne-some _ h)
+in-front (z ∷ zs) ys zero x h = h
+in-front (z ∷ zs) ys (suc i) x h = in-front zs ys i x h
+
+-- ---- One kind is a case of both
+
+no-inf : (x : Float) → IsFinite x → x ≡ inf false → ⊥
+no-inf x X e = subst IsFinite e X
+
+jerk-is : (pace : pace-Pace) (ws : List Pair) (js : List plain-Joint) (ms : List group_check-Move) (t c : Float) → Group-on table pace ws js ms t c → Mixed-on table pace ws js (each Jerk ms) t c
+jerk-is pace ws js ms t c (some, lw, lm, time, on, (q, reads, drives, last)) =
+    (some, lw, each-length Jerk ms ∙ lm, time, on,
+     ((λ i. Jerky (q i)), (λ i x at. (no-inf x.limits.j_max (reads i x at).2.4.0, reads i x at)),
+      (λ i m at. let (x, at-x, is) = each-at Jerk ms i m at in let (d, left, drive) = drives i x at-x in (d, left, subst (λ m. Mixed-Drives table d (Jerky (q i)) m) (sym is) drive)),
+      last))
+
+plain-is : (pace : pace-Pace) (ws : List Pair) (js : List plain-Joint) (ms : List plain_joint-Turn) (t c : Float) → Plain-Group-on table pace ws js ms t c → Mixed-on table pace ws js (each Plain ms) t c
+plain-is pace ws js ms t c (some, lw, lm, time, on, (q, reads, drives, last)) =
+    (some, lw, each-length Plain ms ∙ lm, time, on,
+     ((λ i. Smooth (q i)), (λ i x at. ((reads i x at).2.1.2, reads i x at)),
+      (λ i m at. let (x, at-x, is) = each-at Plain ms i m at in let (d, left, drive) = drives i x at-x in (d, left, subst (λ m. Mixed-Drives table d (Smooth (q i)) m) (sym is) drive)),
+      last))
+
+-- So is what it answers after its tries.
+abbrev pub Branch : {M : Type 0} → (List plain-Joint → List M → (t c : Float) → Type 1) → List Pair → List plain-Joint → List M → Float → Bool → Type 1
+Branch {M = M} Good ws js ms c raise =
+    cond raise
+      (((i : ℕ) (w : Pair) → get_elem? ws i ≡ Some w → exact w ≡ 𝟘)
+       × ((first : List M) × (t t' c' : Float) × (raised : List plain-Joint) × Good js first t c' × Under-way js
+          × (length raised ≡ length js)
+          × ((i : ℕ) (x y : plain-Joint) → get_elem? js i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y)
+          × Good raised ms t' c × Saves t t'))
+      ((t : Float) × Good js ms t c)
+
+as-either : {M : Type 0} (f : M → mixed-Either) (Good : List plain-Joint → List M → (t c : Float) → Type 1) (pace : pace-Pace) (ws : List Pair)
+    → ((js : List plain-Joint) (ms : List M) (t c : Float) → Good js ms t c → Mixed-on table pace ws js (each f ms) t c)
+    → (js : List plain-Joint) (ms : List M) (c : Float) (raise : Bool) → Branch Good ws js ms c raise → Branch (Mixed-on table pace ws) ws js (each f ms) c raise
+as-either f Good pace ws turn js ms c true (none, (first, t, t', c', raised, good, under, many, wide, better, saves)) =
+    (none, (each f first, t, t', c', raised, turn js first t c' good, under, many, wide, turn raised ms t' c better, saves))
+as-either f Good pace ws turn js ms c false (t, good) = (t, turn js ms t c good)
+
+waits-none : (w : quick-When) (kind : quick-Kind) (n : ℕ) → Waits-fit w kind n → w.late ≡ false → Waits-for w (unwaited n)
+waits-none w kind n fit no-late = inr (no-late, ap unwaited (sym fit.0))
+
+-- The planner's moves are the first ones of the array.
+pub quick-searched-returns {𝓁} : quick-searched-returns-goal {𝓁}
+quick-searched-returns k done =
+    let w = k.args.when.now in
+    let js = k.args.joints.now in
+    let n = length js in
+    let fit = k.requires.1 in
+    let tries = k.match-kind.tries in
+    let c = k.match-kind.out-cycles in
+    let Goal : quick-Answers → Type 1 = λ out. Searched w k.args.kind js out tries in
+    subst Goal (sym k.end-out) (elim k.match-kind.branch [
+      | inl v ↦
+        let ms = v.borrow.new in
+        let ok = v.plan_paced-code.ensures.answers (sym v.code-is ∙ done) in
+        let no-late = fit.4 v.in-Plain.is in
+        let put : k.match-kind.out-turns ≡ ms ++ drop k.len-n.result k.args.out.old.turns =
+              v.out-turns-is ∙ v.checked_subslice.ensures.picks.1 ∙ ap (λ xs. xs ++ drop k.len-n.result k.args.out.old.turns) v.end-value in
+        (unwaited n, waits-none w k.args.kind n fit no-late,
+         (each Plain ms,
+          (λ i m at. let (x, at-x, is) = each-at Plain ms i m at in
+            subst (λ kind. Answers-at kind (record { cycles = c; turns = k.match-kind.out-turns; moves = k.match-kind.out-moves; any = k.match-kind.out-any; }) i m) (sym v.in-Plain.is)
+              (x, ap (λ xs. get_elem? xs i) put ∙ in-front ms (drop k.len-n.result k.args.out.old.turns) i x at-x, is)),
+          subst₂ (λ c tries. Mixed-Answers-on table w.beat (unwaited n) js (each Plain ms) c tries) (sym v.out-cycles-is) (sym v.tries-is)
+            (as-either Plain (Plain-Group-on table w.beat (unwaited n)) w.beat (unwaited n) (plain-is w.beat (unwaited n)) js ms v.borrow-plan_paced.new (eqb v.borrow-plan_paced-in-Plain.new 2) ok)))
+      | inr (inl v) ↦ elim v.if-late.branch [
+        | inl u ↦
+          let ms = u.borrow.new in
+          let ws = u.deref.result.now in
+          let ok = u.plan_waiting-code.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
+          let put : k.match-kind.out-moves ≡ ms ++ drop k.len-n.result k.args.out.old.moves =
+                v.out-moves-is ∙ u.out-moves-is ∙ u.checked_subslice-then-late.ensures.picks.1 ∙ ap (λ xs. xs ++ drop k.len-n.result k.args.out.old.moves) u.end-value in
+          (ws, inl u.deref.ensures.value,
+           (each Jerk ms, in-moves k.match-kind.out-turns k.match-kind.out-any k.args.kind c ms (drop k.len-n.result k.args.out.old.moves) k.match-kind.out-moves put v.in-Jerk.is,
+            subst₂ (λ c tries. Mixed-Answers-on table w.beat ws js (each Jerk ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
+              (as-either Jerk (Group-on table w.beat ws) w.beat ws (jerk-is w.beat ws) js ms u.borrow-plan_waiting.new false ok)))
+        | inr u ↦
+          let ms = u.borrow.new in
+          let ok = u.plan_paced-code-else-late.ensures.answers (sym (v.code-is ∙ u.code-is) ∙ done) in
+          let put : k.match-kind.out-moves ≡ ms ++ drop k.len-n.result k.args.out.old.moves =
+                v.out-moves-is ∙ u.out-moves-is ∙ u.checked_subslice-else-late.ensures.picks.1 ∙ ap (λ xs. xs ++ drop k.len-n.result k.args.out.old.moves) u.end-value in
+          (unwaited n, waits-none w k.args.kind n fit u.if-late.is,
+           (each Jerk ms, in-moves k.match-kind.out-turns k.match-kind.out-any k.args.kind c ms (drop k.len-n.result k.args.out.old.moves) k.match-kind.out-moves put v.in-Jerk.is,
+            subst₂ (λ c tries. Mixed-Answers-on table w.beat (unwaited n) js (each Jerk ms) c tries) (sym (v.out-cycles-is ∙ u.out-cycles-is)) (sym (v.tries-is ∙ u.tries-is))
+              (as-either Jerk (Group-on table w.beat (unwaited n)) w.beat (unwaited n) (jerk-is w.beat (unwaited n)) js ms u.borrow-plan_paced-else-late.new (eqb u.borrow-plan_paced-else-late-2.new 2) ok)))
+      ]
+      | inr (inr v) ↦
+        let ms = v.deref_mut-in-Any-2.result.new in
+        let ok = v.plan_many-code.ensures.answers (sym v.code-is ∙ done) in
+        (v.deref-in-Any.result.now, inl v.deref-in-Any.ensures.value,
+         (ms,
+          (λ i m at. subst (λ kind. Answers-at kind (record { cycles = c; turns = k.match-kind.out-turns; moves = k.match-kind.out-moves; any = k.match-kind.out-any; }) i m) (sym v.in-Any.is)
+              (ap (λ xs. get_elem? xs i) (v.out-any-is ∙ sym v.deref_mut-in-Any-2.ensures.after) ∙ at)),
+          subst₂ (λ c tries. Mixed-Answers-on table w.beat v.deref-in-Any.result.now js ms c tries) (sym v.out-cycles-is) (sym v.tries-is) ok))
+    ])
+  where
+    in-moves : (turns : List plain_joint-Turn) (any : List mixed-Either) (kind : quick-Kind) (c : Float) (ms rest all : List group_check-Move) → all ≡ ms ++ rest → kind ≡ OnlyJerk
+        → (i : ℕ) (m : mixed-Either) → get_elem? (each Jerk ms) i ≡ Some m → Answers-at kind (record { cycles = c; turns = turns; moves = all; any = any; }) i m
+    in-moves turns any kind c ms rest all put is i m at =
+        let (x, at-x, m-is) = each-at Jerk ms i m at in
+        subst (λ kind. Answers-at kind (record { cycles = c; turns = turns; moves = all; any = any; }) i m) (sym is) (x, ap (λ xs. get_elem? xs i) put ∙ in-front ms rest i x at-x, m-is)

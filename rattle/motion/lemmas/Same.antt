@@ -1,0 +1,191 @@
+-- One condition in its several forms: on the word of a float, on its value, and as a comparison of floats. And what
+-- plan's limits determine: the limit that applies to a state is one number. Nothing here cites a goal.
+pub from Rattle.motion.specs.Lemmas.Limits use limit-pos, limit-low, limit-finite, relaxed-one, relaxed-some, twice-pos, settled-one, settled-up, settled-some
+use RattleFloats.Ieee as F
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from RattleGenerated.Prelude use ℕ, ◌-◌, ◌%◌, ◌≤◌, ◌<◌, ◌≡◌
+from RattleFloats.Ieee use Float, binary64, fits, le
+from RattleFloats.Value use IsFinite, val
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value, mag, Finite, Limit, Within, Zero, Near, Relaxed, Raise, settling, infinity
+from Rattle.motion.specs.Reason use Moderate
+from Rattle.fast.specs.LeastTime.Contract use Turns
+from Rattle.motion.specs.Lemmas.Facts use which, of_path, leb_yes
+from Rattle.motion.specs.Lemmas.Floats use word
+from Rattle.motion.specs.Lemmas.Words use cleared, either, nonneg, strict, mag-pos, mag-neg, zero-of
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from Prim.Native.Nat use ◌^◌
+from native.Rat use leb→≤, total, ≤_dec
+from reals.Rational.Rat use
+    ℚ, computes, leb, neg as qneg, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from std.Bool use cond, false, false≢true, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub Fits : Float → Type 0
+Fits x = T (fits binary64 x)
+
+-- ---- Finite numbers and limits.
+
+pub lo : Float
+lo = F.of_bits binary64 4517329193108106637
+
+pub hi : Float
+hi = F.of_bits binary64 4741671816366391296
+
+lowest : val lo ≡ 4722366482869645 // 4722366482869645213696
+unfolding val computes lo
+lowest = refl
+
+highest : val hi ≡ 1000000000 // 1
+unfolding val computes hi
+highest = refl
+
+-- A limit as a float with a value.
+abbrev pub Valued : Float → Type 0
+Valued x = IsFinite x × (val lo ≼ val x) × (val x ≺ val hi)
+
+pub limit-valued : (x : Float) → Fits x → Limit (to_bits x) → Valued x
+limit-valued x fit h =
+    let f = finite-is x fit (limit-finite (to_bits x) h) in
+    let is = word x (f, fit) in
+    (f, lin (h.0 & is & lowest) (reify atom) unfold follows in tt,
+     λ back. h.1 (lin (back & is & highest) (reify atom) unfold follows in tt))
+
+pub valued-limit : (x : Float) → Fits x → Valued x → Limit (to_bits x)
+valued-limit x fit h =
+    let is = word x (h.0, fit) in
+    (lin (h.1 & is & lowest) (reify atom) unfold follows in tt,
+     λ back. h.2 (lin (back & is & highest) (reify atom) unfold follows in tt))
+
+-- ---- The limit that applies.
+
+-- A word of the value of a finite one is finite.
+pub finite-same : (r r' : ℕ) → r < 2 ^ 63 → value r ≡ value r' → Finite r' → r' < 2 ^ 63 → Finite r
+finite-same r r' low is fin low' = elim (either infinity r) [
+    | inl top ↦
+      absurd (strict r' r (omega only (top, fin, low')) low (lin is (reify atom) unfold follows in tt))
+    | inr below' ↦ omega only (below', low)
+  ]
+
+flat : ℚ → ℚ → ℚ → ℚ
+flat j u b =
+    let lead = (2 // (2 ^ 0)) ⊠ j ⊠ u in
+    let square = b ⊠ b in
+    mag (cond (leb Q0 b) (lead ⊞ square) (lead ⊟ square))
+
+flat-none : (j u b : ℚ) → u ≡ Q0 → b ≡ Q0 → flat j u b ≡ Q0
+unfolding flat
+flat-none j u b e f =
+    let z : Q0 ≼ Q0 = lin tt (reify atom) unfold follows in tt in
+    let lead = (2 // (2 ^ 0)) ⊠ j ⊠ Q0 in
+    ap (λ x. flat j x b) e ∙ ap (λ x. flat j Q0 x) f
+    ∙ ap (λ t. mag (cond t (lead ⊞ Q0 ⊠ Q0) (lead ⊟ Q0 ⊠ Q0))) (leb_yes Q0 Q0 z)
+    ∙ ap mag (ring (reify atom) (unfold alike in tt)) ∙ mag-pos Q0 z
+
+-- A state at rest raises nothing.
+pub no-raise : (v0 a0 v j cur : ℕ) → v0 < 2 ^ 64 → a0 < 2 ^ 64 → Zero v0 → Zero a0 → Limit j → cur < 2 ^ 63
+    → ¬ (Raise v0 a0 v j cur)
+unfolding flat leb
+no-raise v0 a0 v j cur fv fa zv za lim low raise =
+    let y0 : Q0 ≼ (2 // (2 ^ 0)) ⊠ value j = total _ Q0 (twice-pos j lim) in
+    let none' : settling v0 a0 j ≡ Q0 =
+        flat-none (value j) (value v0) (value a0) (zero-of v0 fv zv) (zero-of a0 fa za) in
+    raise.0 (lin (none' & nonneg cur low ✕ y0) (reify atom) unfold follows in tt)
+
+-- ---- Sizes.
+
+pub zero-within : (x a : ℕ) → x < 2 ^ 64 → Zero x → Limit a → Within x a
+zero-within x a fx zx lim =
+    let is = zero-of x fx zx in
+    let pos = total (value a) Q0 (limit-pos a lim) in
+    (lin (is & pos) (reify atom) unfold follows in tt, lin (is & pos) (reify atom) unfold follows in tt,
+     Rattle.motion.specs.Lemmas.Formed.still-finite x zx, limit-finite a lim)
+
+pub within-mag : (x a : ℕ) → x < 2 ^ 64 → Within x a → value (x % 9223372036854775808) ≼ value a
+within-mag x a fx h =
+    subst (λ m. m ≼ value a) (sym (cleared x fx)) (Rattle.motion.specs.Lemmas.Path.mag-within (value x) (value a) (h.0, h.1))
+
+pub moderate-of : (x a : ℕ) → x < 2 ^ 64 → Within x a → Limit a → Moderate x
+moderate-of x a fx h lim back = lim.1 (lin (back & within-mag x a fx h) (reify atom) unfold follows in tt)
+
+mag-bounds : (x b : ℚ) → mag x ≼ b → (qneg b ≼ x) × (x ≼ b)
+mag-bounds x b h = elim (which (leb Q0 x)) [
+    | inl yes' ↦
+      let up : Q0 ≼ x = leb→≤ Q0 x (of_path (leb Q0 x) yes') in
+      let is = mag-pos x up in
+      (lin (h & is & up) (reify atom) unfold follows in tt, lin (h & is) (reify atom) unfold follows in tt)
+    | inr no' ↦
+      let down : x ≼ Q0 = total Q0 x (λ back. false≢true (sym no' ∙ leb_yes Q0 x back)) in
+      let is = mag-neg x (qneg x) (ring (reify atom) (unfold alike in tt)) (lin down (reify atom) unfold follows in tt) in
+      (lin (h & is) (reify atom) unfold follows in tt, lin (h & is & down) (reify atom) unfold follows in tt)
+  ]
+
+-- A state that is not within a limit is larger than it.
+past : (x a : ℕ) → x < 2 ^ 64 → Limit a → Finite x → ¬ (Within x a) → value a ≼ value (x % 9223372036854775808)
+past x a fx lim fin out =
+    total (value (x % 9223372036854775808)) (value a) (λ le'.
+      let b = mag-bounds (value x) (value a) (subst (λ m. m ≼ value a) (cleared x fx) le') in
+      out (b.0, b.1, fin, limit-finite a lim))
+
+-- The relaxed limit is not below the given one.
+pub relaxed-up : (x a r : ℕ) → x < 2 ^ 64 → Limit a → Finite x → Relaxed x a r → value a ≼ value r
+relaxed-up x a r fx lim fin h = elim h [
+    | inl p ↦ lin (ap value p.1) (reify atom) unfold follows in tt
+    | inr q ↦ elim q [
+      | inl s ↦ subst (λ n. value a ≼ value n) (sym s.2) (past x a fx lim fin s.0)
+      | inr s ↦ lin (ap value s.2) (reify atom) unfold follows in tt
+    ]
+  ]
+
+-- The relaxed limit of a moderate state is a limit.
+pub relaxed-limit : (x a r : ℕ) → x < 2 ^ 64 → Limit a → Finite x → Moderate x → Relaxed x a r → Limit r
+relaxed-limit x a r fx lim fin mod' h =
+    let up = relaxed-up x a r fx lim fin h in
+    elim h [
+      | inl p ↦ subst Limit (sym p.1) lim
+      | inr q ↦ elim q [
+        | inl s ↦ (lin (lim.0 & up) (reify atom) unfold follows in tt, subst (λ n. value n ≺ 1000000000 // 1) (sym s.2) mod')
+        | inr s ↦ subst Limit (sym s.2) lim
+      ]
+    ]
+
+-- A state is within the relaxed limit exactly when it is within the given one or past it by a relative 10⁻¹².
+pub relaxed-near : (x a r : ℕ) → Relaxed x a r → Within x r → Near x a
+relaxed-near x a r h w = elim h [
+    | inl p ↦ inl p.0
+    | inr q ↦ elim q [ inl s ↦ inr s.1 | inr s ↦ absurd (s.0 (subst (λ n. Within x n) s.2 w)) ]
+  ]
+
+pub relaxed-of : (x a : ℕ) → Finite x → Finite a → Near x a → (r : ℕ) × Relaxed x a r
+relaxed-of x a fx fa near = elim near [
+    | inl w ↦ (a, inl (w, refl))
+    | inr t ↦ elim (≤_dec (qneg (value a)) (value x)) [
+      | inr out ↦ (x % 9223372036854775808, inr (inl ((λ w. out w.0), t, refl)))
+      | inl low ↦ elim (≤_dec (value x) (value a)) [
+        | inl high' ↦ (a, inl ((low, high', fx, fa), refl))
+        | inr out ↦ (x % 9223372036854775808, inr (inl ((λ w. out w.1), t, refl)))
+      ]
+    ]
+  ]
+
+pub near-relaxed : (x a r : ℕ) → x < 2 ^ 64 → Finite x → Finite r → Near x a → Relaxed x a r → Within x r
+near-relaxed x a r fx fin finr near h = elim h [
+    | inl p ↦ subst (λ n. Within x n) (sym p.1) p.0
+    | inr q ↦ elim q [
+      | inl s ↦
+        let b = mag-bounds (value x) (value r)
+            (lin (sym (cleared x fx) ∙ ap value (sym s.2)) (reify atom) unfold follows in tt) in
+        (b.0, b.1, fin, finr)
+      | inr s ↦ elim near [ inl w ↦ absurd (s.0 w) | inr t ↦ absurd (s.1 t) ]
+    ]
+  ]
+
+-- ---- Taking the acceleration away.
+
+pub turns-still : (u b v j : ℚ) → b ≡ Q0 → Q0 ≺ j → qneg v ≼ u → u ≼ v → Turns u b v j
+turns-still u b v j none pos low high' =
+    let j0 : Q0 ≼ j = total j Q0 pos in
+    subst (λ x. Turns u x v j) (sym none)
+      ((λ _. lin (high' ✕ j0) (reify atom) unfold follows in tt), (λ _. lin (low ✕ j0) (reify atom) unfold follows in tt))

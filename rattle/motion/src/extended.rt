@@ -3,15 +3,15 @@
 // Infinite and zero limits, and the motions that no planner is asked for: see "a missing limit is no limit" and "a zero limit holds still" in
 // spec/motion.md.
 
-use ramps::input::{limit, within};
-use ramps::nat::{D, at_most, constant, decode, difference, plus, sub, times};
+use ramps::input::{limit, limit_counted, within};
+use ramps::nat::{D, at_most, at_most_counted, constant, constant_counted, decode, decode_counted, difference, plus, plus_counted, sub, sub_counted, times, times_counted};
 
 use crate::input::{Control, Error, Input};
 use crate::plan::{INFINITY, near, relaxed, settled};
-use crate::sample::{Trajectory, rounded};
+use crate::sample::{Trajectory, rounded_counted};
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
-ghost { from Rattle.motion.specs.Special use Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
+ghost { from Rattle.motion.specs.Special use Both-within as Both_within, Held, Joined, Stays, bent as bent_of, to-go as to_go, Keeps-rules as Keeps_rules, Leapt, Opened, Passing, Ramped, steady-on as steady_on };
 ghost { from reals.Rational.Rat use 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌ };
 
 const ONE: u64 = 4607182418800017408;
@@ -35,7 +35,18 @@ fn nought(l: u64) -> bool
 pub(crate) fn usual(l: u64) -> bool
     ensures { result ≡ specs.usual l }
 {
-    limit(l)
+    let mut work = 0;
+    usual_counted(l, &mut work)
+}
+
+/// `usual`, and adds its step to `work`.
+#[total]
+pub(crate) fn usual_counted(l: u64, work: &mut u64) -> bool
+    ensures { result ≡ specs.usual l }
+    ensures steps { work.new ≤ work.old + 95 }
+    ensures least { specs.counted work.old 1 ≤ work.new }
+{
+    limit_counted(l, work)
 }
 
 /// Whether a limit is one that `plan` serves: infinite, zero, or in [1e-6, 1e9).
@@ -100,18 +111,20 @@ pub(crate) fn kept(x: u64, y: u64, l: u64) -> bool
 
 // The time |g| / |r| in seconds, rounded toward 0, as a word, or None if it is more than 7000 s.
 #[total]
-fn passing(g: &D, r: &D) -> Option<u64>
+fn passing(g: &D, r: &D, work: &mut u64) -> Option<u64>
     requires { (g.now.1 ≤ 3000) × (r.now.1 ≤ 3000) }
     requires some { ¬ (r.now.0 ≡ Q0) }
     ensures { Passing g.now.0 r.now.0 result }
+    ensures steps { g.now.2 ≤ 20 → r.now.2 ≤ 18 → work.new ≤ work.old + 180000 }
+    ensures grows { work.old ≤ work.new }
 {
-    let none = constant(0, 0);
-    let g = if at_most(&none, g) { plus(g, &none) } else { sub(&none, g) };
-    let r = if at_most(&none, r) { plus(r, &none) } else { sub(&none, r) };
-    if !at_most(&g, &times(&constant(7000, 0), &r)) {
+    let none = constant_counted(0, 0, work);
+    let g = if at_most_counted(&none, g, work) { plus_counted(g, &none, work) } else { sub_counted(&none, g, work) };
+    let r = if at_most_counted(&none, r, work) { plus_counted(r, &none, work) } else { sub_counted(&none, r, work) };
+    if !at_most_counted(&g, &times_counted(&constant_counted(7000, 0, work), &r, work), work) {
         return None;
     }
-    rounded(&g, &r).0
+    rounded_counted(&g, &r, work).0
 }
 
 #[total]
@@ -149,13 +162,17 @@ fn steady(input: &Input, v: u64, t: u64) -> Trajectory
     }
 }
 
-// Whether the state x is within the limit l, which may be missing, without any room.
+// Whether the state x and the target y are within the limit l, which may be missing, or within x where that is past it by a rounding.
 #[total]
-fn inside(x: u64, l: u64) -> bool
-    ensures { result ≡ true → specs.Unless-infinite l (specs.Within x l) }
-    ensures back { result ≡ false → ¬ (specs.Unless-infinite l (specs.Within x l)) }
+fn inside(x: u64, y: u64, l: u64) -> bool
+    ensures { result ≡ true → Both_within x y l }
+    ensures back { result ≡ false → ¬ (Both_within x y l) }
 {
-    l == INFINITY || within(x, l)
+    if l == INFINITY {
+        return true;
+    }
+    let r = relaxed(x, l);
+    within(x, r) && within(y, r)
 }
 
 // The acceleration that counts at the start: without a jerk limit it may jump, and then to 0 alone.
@@ -187,10 +204,11 @@ fn stays(input: &Input) -> bool
     if input.limits.j_max.to_bits() != INFINITY && !same(&decode(input.current.a.to_bits()), &decode(input.target.a.to_bits())) {
         return false;
     }
-    if !inside(bent(input), input.limits.a_max.to_bits()) {
+    let b = bent(input);
+    if !inside(b, b, input.limits.a_max.to_bits()) {
         return false;
     }
-    !by_position(input) || (inside(input.current.v.to_bits(), v) && inside(input.target.v.to_bits(), v))
+    !by_position(input) || inside(input.current.v.to_bits(), input.target.v.to_bits(), v)
 }
 
 #[total]
@@ -233,7 +251,7 @@ fn held(input: &Input) -> Result<Trajectory, Error>
     if !limit(rate % 9223372036854775808) {
         return Err(Error::LimitRange);
     }
-    match passing(&g, &r) {
+    match passing(&g, &r, &mut 0) {
         Some(t) => Ok(steady(input, v0, t)),
         None => Err(Error::TrajectoryDuration),
     }
@@ -279,7 +297,7 @@ fn leaping(input: &Input) -> Result<Trajectory, Error>
         return Ok(steady(input, vf, 0));
     }
     let top = decode(v);
-    match passing(&d, &top) {
+    match passing(&d, &top, &mut 0) {
         Some(t) => Ok(steady(input, if positive(&d) { v } else { v + 9223372036854775808 }, t)),
         None => Err(Error::TrajectoryDuration),
     }
@@ -297,18 +315,20 @@ pub(crate) fn opened<level l>(input: &Input) -> Result<Trajectory, Error>
     if frozen(input) { held(input) } else { leaping(input) }
 }
 
-/// Velocity control without a jerk limit: one ramp at the acceleration limit.
+/// Velocity control without a jerk limit: one ramp at the acceleration limit. `work` gets its steps.
 #[total]
-pub(crate) fn ramp<level l>(input: &Input) -> Result<Trajectory, Error>
+pub(crate) fn ramp<level l>(input: &Input, work: &mut u64) -> Result<Trajectory, Error>
     where l >= 1, logic l
     requires { Keeps_rules input.now }
     requires asked { (input.now.control ≡ types.Velocity) × (to_bits input.now.limits.j_max ≡ specs.infinity) × (specs.extended input.now ≡ false) }
     ensures row { Ramped input.now result }
+    ensures steps { work.new ≤ work.old + 180300 }
+    ensures grows { work.old ≤ work.new }
 {
     let a = input.limits.a_max.to_bits();
-    let gain = difference(&decode(input.target.v.to_bits()), &decode(input.current.v.to_bits()));
-    let up = at_most(&constant(0, 0), &gain);
-    match passing(&gain, &decode(a)) {
+    let gain = sub_counted(&decode_counted(input.target.v.to_bits(), work), &decode_counted(input.current.v.to_bits(), work), work);
+    let up = at_most_counted(&constant_counted(0, 0, work), &gain, work);
+    match passing(&gain, &decode_counted(a, work), work) {
         Some(t) => Ok(Trajectory { w0: if up { a } else { a + 9223372036854775808 }, ..steady(input, input.current.v.to_bits(), t) }),
         None => Err(Error::TrajectoryDuration),
     }

@@ -1,19 +1,7 @@
-"""Cases and an exact checker for `movingdirectional`: several joints with limits per direction in the first
-duration that all of them can do (rattle/moving_axes_general, spec/motion.md, chapter 9).
+"""An exact judge of several joints with limits per direction in the first duration that all of them can do (spec/motion.md, chapter 9).
 
-    python tests/checks/check_moving_directional.py cases [N [SEED]] > build/moving_directional.txt
-    python tests/checks/check_moving_directional.py joints CASES RESULTS > build/moving_directional_joints.txt
-    python tests/checks/check_moving_directional.py equal CASES > build/moving_directional_equal.txt
-    python tests/checks/check_moving_directional.py check CASES RESULTS JOINT_RESULTS EQUAL_RESULTS
-
-RESULTS is what moving_axes_general_cli says of CASES. `joints` writes one `fixeddirectional` request for each joint
-of each case that was answered `ok` or `ErrorUndecided`, at the duration of that answer, and JOINT_RESULTS is what
-fixed_duration_general_cli says of them. `equal` writes the cases whose joints all have the same limit in both
-directions as `movinggeneral` requests, and EQUAL_RESULTS is what moving_axes_general_cli says of those. The checker
-runs no program.
-
-"A joint has an exact motion at T" means that the table in the contract (`exact_side` of rattle/fixed_duration_general/specs/DirectionalTable.antt) has a number other than 0 for
-both directions, at exactly this T and exactly the target, with no allowance. `check` requires of each answer:
+"A joint has an exact motion at T" means that the table of lean/Trajectories/DirectionalTable.lean has a number other than 0 for
+both directions, at exactly this T and exactly the target, with no allowance. `check_line` requires of each answer:
 
 * `ok n T ...`: T is a binary64 number in [0, 7000]; the text of each joint is, byte for byte, the answer of the
   one-joint program for that joint at T, and that answer is `ok`; and no binary64 number in [0, T) has an exact
@@ -25,8 +13,6 @@ both directions, at exactly this T and exactly the target, with no allowance. `c
   one-joint program has no answer for joint i at T. Its answer there has to be `ErrorUndecided`.
 * `ErrorInvalidInput 0`: exactly when there is no joint, or some joint is not valid input for the one-joint program.
 * If every joint has the same limit in both directions, the row is the row of the `movinggeneral` request.
-* A case whose id ends in `~perm` or `~mirror` is the case of the id before it with the joints in another order, or
-  with every joint mirrored. It has to get the same kind of answer and the same T.
 
 Not required: that no earlier duration is answered `ok` by the one-joint program, which has an allowance; and that
 a joint with the same limit in both directions has an exact motion at the T of the answer.
@@ -47,16 +33,13 @@ between them at their midpoint: no root is there, so that one value speaks for a
 motion at one of these points, a common duration is earlier than T. Nothing of the program's own search is used.
 """
 import math
-import random
 import struct
 from collections import Counter
 from fractions import Fraction as Q
 from functools import lru_cache
 
-import check_fixed_directional as single
-import rowcheck
-from check_position_jerk_directional import mirror, valid
-from common import INVALID, rows
+from check_position_jerk_directional import valid
+from common import INVALID
 
 KIND = "movingdirectional"
 TOO_LONG = "ErrorTrajectoryDuration"
@@ -516,7 +499,6 @@ def check_line(joints, words, answers=None, reference=None, seen=None):
 # --- cases -----------------------------------------------------------------------------------------------
 
 GAP = (0., 0., 1., 0., 1., -2., 4., -1., 2., 1.)           # durations: 0 s, and 4 s and more
-THIRD = (2 / 27, 0., 1., .5, 2., -1., 10., -1., 2., 3.)    # the example of docs/trust.md with D rounded: no motion at 1/3 s, 5/3 s and more
 ALONE = (.5, 1., 0., 2.5, 9., -1., 10., -9., 10., 27.)     # 1/3 s alone, which is no binary64 number, then 0.8816 s and more
 SHORT = (.25, 0., 0., 0., 0., -1., 2., -1., 2., 1.)        # from rest to rest, 2 s and more
 LEVEL = (1., 0., 0., 0., 0., -1., 1., -1., 1., 1.)         # equal limits, 3.17 s and more
@@ -525,187 +507,14 @@ SOLO = (2., 0., 3., 4.5, 6., -3., 30., -3., 6., 3.)        # 1 s alone, then 5 s
 FAR = (1e13, 0., 0., 0., 0., -2., 1., -1., 2., 1.)         # more than 7000 s
 
 
-def level_joint(rng):
-    """A valid joint with the same limit in both directions."""
-    while True:
-        v, a, j = (rng.choice((2. ** rng.randint(-3, 3), 2. ** rng.uniform(-3, 3))) for _ in range(3))
-        joint = (rng.uniform(-1, 1) * v * rng.choice((.1, 1., 4.)), *(rng.choice((0., rng.uniform(-x, x)))
-                                                                    for x in (v, a, v, a)), -v, v, -a, a, j)
-        if valid(joint):
-            return joint
-
-
-def plain_joint(rng):
-    """A valid joint with limits of moderate size, different in each direction."""
-    while True:
-        lo, hi, n, p, j = (rng.choice((2. ** rng.randint(-2, 2), rng.uniform(.25, 4))) for _ in range(5))
-        joint = (rng.uniform(-lo, hi) * rng.choice((.1, 1., 4.)), rng.choice((0., rng.uniform(-lo, hi))),
-                 rng.choice((0., rng.uniform(-n, p))), rng.choice((0., rng.uniform(-lo, hi))),
-                 rng.choice((0., rng.uniform(-n, p))), -lo, hi, -n, p, j)
-        if valid(joint):
-            return joint
-
-
-def cases(n=600, seed=11):
-    """(id, joints). `~perm` and `~mirror` after an id mark the same group in another order and mirrored."""
-    rng = random.Random(seed)
-    pool = [case[:10] for case in single.cases(max(n // 2, 50), seed) if valid(case[:10])]
-    waiting = [(0., 0., 1., 0., 1., -2., 4., -1., 2., 1.), (0., 0., -1., 0., -1., -4., 2., -2., 1., 1.)]
-    by_hand = [
-        [], [GAP], [THIRD], [SHORT], [LEVEL], [STILL], [FAR],
-        [GAP, SHORT], [GAP, LEVEL], [GAP, STILL], [GAP, THIRD], [THIRD, SHORT], [THIRD, LEVEL], [THIRD, STILL],
-        [GAP, SHORT, LEVEL, THIRD], [GAP, GAP], waiting, [SHORT, FAR], [LEVEL, LEVEL],
-        [LEVEL, (-.5, 0., .5, 0., 0., -2., 2., -1., 1., 2.)], [(0., 0., .5, 0., .5, -1., 1., -1., 1., 1.), LEVEL],
-        # Not valid: a NaN, a limit of the wrong sign, a state outside its limits, and each beside a valid joint.
-        [(math.nan, *SHORT[1:])], [(*SHORT[:5], 1., 2., -1., 2., 1.)], [(*SHORT[:7], 1., 2., 1.)],
-        [(.25, 3., 0., 0., 0., -1., 2., -1., 2., 1.)], [(.25, 0., 0., 0., 2.5, -1., 2., -1., 2., 1.)],
-        [SHORT, (.25, 0., 0., 0., 0., -1., 2., -1., 2., math.inf)], [(.25, 0., 0., 0., 0., -1., 2., -1., 2., 0.), LEVEL],
-        [LEVEL, (1., 0., 0., 0., 0., -1., 1., -1., 1., 1e9)], [(1., 2., 0., 0., 0., -1., 1., -1., 1., 1.)],
-        # A duration that stands alone and is a binary64 number: the answer alone, and passed over beside a joint
-        # that needs longer.
-        [SOLO], [SOLO, STILL], [SOLO, SHORT], [SOLO, GAP], [SOLO, LEVEL, SHORT],
-        # One that is no binary64 number: no request has it, so it is passed over also where the joint is alone.
-        [ALONE], [ALONE, STILL], [ALONE, SHORT], [ALONE, GAP], [ALONE, LEVEL], [ALONE, SOLO], [ALONE, THIRD, SHORT],
-    ]
-    count = 0
-
-    def named(joints, variants):
-        nonlocal count
-        name = f"d{count}"
-        count += 1
-        yield name, joints
-        if variants and joints:
-            yield name + "~mirror", [mirror(joint) for joint in joints]
-            if len(joints) > 1:
-                yield name + "~perm", joints[1:] + joints[:1]
-                if len(joints) > 2:
-                    yield name + "~perm~mirror", [mirror(joint) for joint in reversed(joints)]
-
-    for joints in by_hand:
-        yield from named(joints, True)
-    while count < n:
-        size = rng.choice((1, 2, 2, 3, 3, 4))
-        kind = rng.random()
-        if kind < .15:
-            joints = [level_joint(rng) for _ in range(size)]
-        elif kind < .3:
-            # A joint whose durations have a gap, beside joints of moderate limits.
-            joints = [rng.choice((GAP, mirror(GAP), THIRD))] + [rng.choice((plain_joint, level_joint))(rng)
-                                                                for _ in range(size - 1)]
-            rng.shuffle(joints)
-        elif kind < .6:
-            joints = [rng.choice((plain_joint, plain_joint, level_joint))(rng) for _ in range(size)]
-        else:
-            joints = [rng.choice((lambda _: rng.choice(pool), lambda _: rng.choice(pool), plain_joint, level_joint))(rng)
-                      for _ in range(size)]
-        yield from named(joints, count % 4 == 0)
-
-
 def text(numbers):
     return " ".join(map(repr, numbers))
 
 
-def write_cases(*args):
-    for name, joints in cases(*map(int, args)):
-        print(f"{name} {KIND} {len(joints)} {text(x for joint in joints for x in joint)}".rstrip())
-
-
 # --- files -----------------------------------------------------------------------------------------------
-
-def read_case(words):
-    kind, count, *numbers = words
-    values = list(map(float, numbers))
-    assert kind == KIND and len(values) == 10 * int(count), "bad case"
-    return [tuple(values[i:i + 10]) for i in range(0, len(values), 10)]
-
-
-def read_cases(path):
-    return rowcheck.read_cases(path, read_case)
-
-
-def read_results(path):
-    found = {}
-    for lineno, (name, *words) in rows(path):
-        assert name not in found, f"{path}:{lineno}: repeated row {name}"
-        found[name] = words
-    return found
 
 
 def program_text(t):
     """A duration as the program prints it, `{:.16e}`: it reads back as the same binary64 number."""
     digits, exponent = f"{t:.16e}".split("e")
     return f"{digits}e{int(exponent)}"
-
-
-def joint_rows(case_path, result_path):
-    """A `fixeddirectional` request for each joint of each case that has a duration in its row."""
-    results = read_results(result_path)
-    for name, joints in read_cases(case_path).items():
-        words = results.get(name, [])
-        if len(words) < 3 or words[0] not in ("ok", UNDECIDED):
-            continue
-        try:
-            t = duration(words[2])
-        except (ValueError, AssertionError):
-            continue
-        for i, joint in enumerate(joints):
-            yield f"{name}:{i} {single.KIND} {text(joint)} {program_text(t)}"
-
-
-def equal_rows(case_path):
-    """The cases whose joints all have the same limit in both directions, as `movinggeneral` requests."""
-    for name, joints in read_cases(case_path).items():
-        if all(map(same_limits, joints)):
-            numbers = text(x for joint in joints for x in (*joint[:5], joint[6], joint[8], joint[9]))
-            yield f"{name} movinggeneral {len(joints)} {numbers}".rstrip()
-
-
-def judge(case_path, result_path, joint_path, equal_path):
-    """The first failure as a string, or None, and the counts."""
-    cases_, results = read_cases(case_path), read_results(result_path)
-    singles, references = read_results(joint_path), read_results(equal_path)
-    seen, ends = Counter(), {}
-    if not cases_:
-        return "no cases", seen
-    for name in results:
-        if name not in cases_:
-            return f"{name}: a row for no case", seen
-    for name, joints in cases_.items():
-        if name not in results:
-            return f"{name}: no result", seen
-        words = results[name]
-        answers = [singles.get(f"{name}:{i}") for i in range(len(joints))]
-        try:
-            status = check_line(joints, words, None if None in answers else answers, references.get(name), seen)
-        except rowcheck.WRONG as error:
-            return f"{name}: {error}", seen
-        seen[status] += 1
-        ends[name] = status, (float(words[2]) if status in ("ok", UNDECIDED) else None)
-        first = name.split("~")[0]
-        if first != name:
-            if first not in ends:
-                return f"{name}: no case {first} before it", seen
-            if ends[name] != ends[first]:
-                return f"{name}: {ends[name]}, and {first} has {ends[first]}", seen
-            seen["variants"] += 1
-    return None, seen
-
-
-def check(case_path, result_path, joint_path, equal_path):
-    failure, seen = judge(case_path, result_path, joint_path, equal_path)
-    print(f"{seen['ok']} answered, {seen[TOO_LONG]} too long, {seen[UNDECIDED]} undecided, {seen[INVALID]} invalid, "
-          f"{seen['equal limits']} with equal limits the same as movinggeneral, {seen['variants']} permuted or "
-          f"mirrored with the same duration; {seen['gaps']} gaps and {seen['marks']} marks examined")
-    if failure:
-        print(f"FAIL {failure}")
-    return failure is None
-
-
-def write(lines):
-    for line in lines:
-        print(line)
-
-
-if __name__ == "__main__":
-    rowcheck.command(__doc__, {"cases": (write_cases, 0, 2), "joints": (lambda *a: write(joint_rows(*a)), 2, 2),
-                               "equal": (lambda *a: write(equal_rows(*a)), 1, 1), "check": (check, 4, 4)})

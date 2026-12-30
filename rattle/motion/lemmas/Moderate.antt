@@ -1,0 +1,143 @@
+-- What the planner proves of its row in words: no phase runs backward, and the words are no larger than its time allows.
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌<◌ as ◌<ℕ◌, ◌≤◌ as ◌≤ℕ◌
+use Prim.Native.Nat as N
+from RattleFloats.Ieee use Float, binary64, canonicalize, fin, inf, lt, nan, of_bits, rounded, with_sign
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite, Good
+from RattleFloats.Proofs.Exact use fl-val, fl_of_Multiple, Multiple, Short, val_steps
+from RattleFloats.Proofs.FloatOps use abs_val, InRange, lt_iff, mul_val
+from RattleFloats.Proofs.Patterns use Good_in_range
+from RattleFloats.Proofs.Rounding use fl-neg, fl_error_in_binade, fl_mono, reach, step-add, step_mono
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use pow_mono, pow_pos
+from RattleFloats.Value use fl, IsFinite, step, val
+from RattleGenerated.Prelude use Bool, false, true, ◌≡◌, ◌⊎◌
+from RattleSep.Proofs.Floats use rounded_same
+from RattleSep.Proofs.Ieee.Fits use mul-fits
+from RattleTriples.Tests use T
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Lemmas.Floats use operand, settled, wide, both, divided, multiplied, plain, product, sizes, u
+from Rattle.motion.specs.Lemmas.Floats use negated, word
+from Rattle.motion.specs use flag, signed, Size, value
+from Rattle.motion.specs.Lemmas.FiniteWords use ample-room, finite-is, huge, size-finite
+from Rattle.motion.specs.Lemmas.Landed use few, Onwards, onwards
+from Rattle.fast.specs use Planned, Planned-raised, Sided-Answers-jerk, Sided-Planned-jerk
+from Rattle.fast.specs.Clause use Ask, Counts, Lands, table, words
+from Rattle.fast.specs.Near use forwards
+from Rattle.fast.specs.PlainSided use Below
+from Rattle.fast.specs use back-row
+from Rattle.fast.types use level-Row, one-Plan, one_check-Limits, one_check-State
+from Rattle.motion.specs.Seen use Row-worded, facing, Dropped, Halved, Onward, Peak-word, Reads, Words-jerk, Said, Said-peak
+from Rattle.pairs.specs use part, power, size
+from native.Rat use nat_mono, stable, total
+from Rattle.fast.specs.LeastTime.Contract use real, total as total'
+from RattleFloats.Proofs.Real use of_abs_le, rat_mono
+from RattleFloats.Solve.Real use atom as ratom, follows as rfollows, lin as rlin, of_≡ as rof, ◌&◌ as ◌&r◌
+from reals.Field.CompleteField use abs as abs', rat, ◌*◌ as ◌*'◌, ◌+◌ as ◌+'◌, ◌-◌ as ◌-'◌, ◌≤◌ as ◌≤'◌
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.FieldLaws use rat-mul
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+use reals.Solver.Order as O
+from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+from Rattle.motion.specs.Lemmas.Caps use agrees
+
+-- The words of the planner's row are numbers up to 2⁶⁰.
+abbrev pub Moderately : Float → Type 0
+Moderately x = IsFinite x × (size (val x) ≤ nat (2 ^ 60))
+
+abbrev Fit : level-Row → Type 0
+Fit r = T (F.fits binary64 r.p) × T (F.fits binary64 r.z) × T (F.fits binary64 r.h) × T (F.fits binary64 r.k) × T (F.fits binary64 r.c)
+
+abbrev pub Row-moderate : level-Row → Type 0
+Row-moderate r = Moderately r.p × Moderately r.z × Moderately r.h × Moderately r.k × Moderately r.c
+
+moderate-word : (x : Float) (m : ℚ) → T (F.fits binary64 x) → Size (value (to_bits x)) m → m ≤ nat (2 ^ 45) → Moderately x
+moderate-word x m fits (lo, hi) small =
+    let F' = size-finite (to_bits x) m lo hi (lin (small & ample-room) (reify atom) unfold follows in tt) in
+    let X = finite-is x fits F' in
+    (X, subst (λ y. size y ≤ nat (2 ^ 60)) (word x (X, fits))
+      (both _ _ (lin (hi & small) (reify atom) unfold follows in tt) (lin (lo & small) (reify atom) unfold follows in tt)))
+
+abbrev Lasting : Ask → one-Plan → Type 0
+Lasting ask q =
+    let all = total' q.down (words (forwards q)) (real ask.b) (real ask.f) in
+    abs' (real (val q.time) *' real ask.j -' all) ≤' rat (part 48) *' all +' rat (part 1000)
+
+moderate-row : (ask : Ask) (o : ℚ) (q : one-Plan) → 𝟘 < ask.j → size ask.b ≤ nat (2 ^ 44) → size ask.f ≤ nat (2 ^ 44) → Lands table o ask (q.down, words (forwards q))
+    → val q.time * ask.j ≤ nat 7000000000000 → Lasting ask q → Fit (forwards q) → Row-moderate (forwards q)
+moderate-row ask o q pos bm fm lands whole near (fp, fz, fh, fk, fc) =
+    let short = rlin ((of_abs_le _ _ near).0 &r rof (rat-mul (val q.time) ask.j) &r rat_mono _ _ whole) (reify ratom) unfold rfollows in tt in
+    let all = few ask o (nat (2 ^ 44)) q.down (words (forwards q)) pos bm fm lands short in
+    (moderate-word _ _ fp all.0 small, moderate-word _ _ fz all.1 small, moderate-word _ _ fh all.2 less, moderate-word _ _ fk all.3 less, moderate-word _ _ fc all.4 less)
+  where
+    small : nat (2 ^ 44) + nat (2 ^ 44) ≤ nat (2 ^ 45)
+    small = lin tt (reify atom) unfold follows in tt
+    less : nat (2 ^ 44) ≤ nat (2 ^ 45)
+    less = lin tt (reify atom) unfold follows in tt
+
+row-moderate : (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → Planned s e l q → Fit (forwards q) → Row-moderate (forwards q)
+row-moderate s e l q ((ask, asks, right), _, ((_, t0, t-most), near)) fit =
+    let j-is = asks.14 in
+    let pos : 𝟘 < ask.j = lin (j-is & asks.4.1) (reify atom) unfold follows in tt in
+    let am : val l.a_max ≤ nat 1000000000 = lin asks.3.2 (reify atom) unfold follows in tt in
+    let bm : size ask.b ≤ nat (2 ^ 44) = elim asks.15 [
+        | inl (it, _) ↦ lin (it & am & agrees ask.b) (reify atom) unfold follows in tt
+        | inr ((_, it), _) ↦ lin (it & am & agrees ask.b) (reify atom) unfold follows in tt
+      ] in
+    let fm : size ask.f ≤ nat (2 ^ 44) = lin (ap abs asks.13 & asks.8 & am & agrees (val e.a)) (reify atom) unfold follows in tt in
+    let whole : val q.time * ask.j ≤ nat 7000000000000 = lin (t0 ✕ total _ _ asks.4.2 & t-most & multiple (val q.time) j-is) (reify atom) unfold follows in tt in
+    let near' : Lasting ask q = subst₂ (λ b f. abs' (real (val q.time) *' real ask.j -' total' q.down (words (forwards q)) (real b) (real f))
+              ≤' rat (part 48) *' total' q.down (words (forwards q)) (real b) (real f) +' rat (part 1000)) (sym asks.11) (sym asks.13)
+            (subst (λ j. abs' (real (val q.time) *' real j -' total' q.down (words (forwards q)) (real (val s.a)) (real (val e.a)))
+              ≤' rat (part 48) *' total' q.down (words (forwards q)) (real (val s.a)) (real (val e.a)) +' rat (part 1000)) (sym j-is) near) in
+    moderate-row ask _ q pos bm fm right.0 whole near' fit
+
+-- With a limit for each direction. The larger of the two is up to 10⁹.
+pub sided-ends : (x r c r' c' : ℚ) → r ≤ nat 1000000000 → r' ≤ nat 1000000000 → Counts x r c → Counts (neg x) r' c' → size x ≤ nat (2 ^ 31)
+sided-ends x r c r' c' top top' up down = both _ _ (one x r c top up) (one (neg x) r' c' top' down)
+  where
+    one : (x r c : ℚ) → r ≤ nat 1000000000 → Counts x r c → x ≤ nat (2 ^ 31)
+    one x r c top (inl (it, _)) = lin (it & top) (reify atom) unfold follows in tt
+    one x r c top (inr ((_, it), _)) = lin (it & top) (reify atom) unfold follows in tt
+
+pub below-top : (lo hi : Float) (x : ℚ) → val hi ≤ nat 1000000000 → Below lo hi x → x ≤ nat 1000000000
+below-top lo hi x top (_, inl (_, is)) = lin (is & top) (reify atom) unfold follows in tt
+below-top lo hi x top (_, inr (_, _, it)) = it
+
+sided-moderate : (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → Sided-Answers-jerk s e l q → Fit (forwards q) → Row-moderate (forwards q)
+sided-moderate s e l q (ask, _, asks, (lands, _, _, _, ((_, t0, t-most), near))) fit =
+    let j-is = asks.10 in
+    let pos : 𝟘 < ask.j = lin (j-is & asks.2.4.1) (reify atom) unfold follows in tt in
+    let am : val l.a_max ≤ nat 1000000000 = lin asks.2.3.2 (reify atom) unfold follows in tt in
+    let low = below-top _ _ _ am asks.4 in
+    moderate-row ask _ q pos (lin (sided-ends _ _ _ _ _ am low asks.13 asks.14) (reify atom) unfold follows in tt)
+      (both _ _ (lin (asks.15 & am) (reify atom) unfold follows in tt) (lin (asks.16 & low) (reify atom) unfold follows in tt)) lands
+      (lin (t0 ✕ total _ _ asks.2.4.2 & t-most & multiple (val q.time) j-is) (reify atom) unfold follows in tt) near fit
+
+pub raised-moderate : (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → Planned-raised s e l q → Fit (forwards q) → Row-moderate (forwards q)
+raised-moderate s e l q (inl planned) = row-moderate s e l q planned
+raised-moderate s e l q (inr (_, wide, _, _, _, _, planned, _)) = row-moderate s e wide.limits q planned
+
+pub planned-moderate : (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → Planned-raised s e l q ⊎ Sided-Planned-jerk s e l q → Fit (forwards q) → Row-moderate (forwards q)
+planned-moderate s e l q (inl planned) = raised-moderate s e l q planned
+planned-moderate s e l q (inr (inl (_, planned))) = row-moderate s e _ q planned
+planned-moderate s e l q (inr (inr answers)) = sided-moderate s e l q answers
+
+pub row-onwards : (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → Planned-raised s e l q → Onwards (signed q.down (val s.a)) (signed q.down (val e.a)) (words (forwards q))
+row-onwards s e l q (inl ((ask, asks, right), _, _)) =
+    let pos : 𝟘 < ask.j = lin (asks.14 & asks.4.1) (reify atom) unfold follows in tt in
+    subst₂ (λ b f. Onwards (signed q.down b) (signed q.down f) (words (forwards q))) asks.11 asks.13 (onwards ask _ q.down _ pos right.0)
+row-onwards s e l q (inr (_, wide, _, _, _, _, ((ask, asks, right), _, _), _)) =
+    let pos : 𝟘 < ask.j = lin (asks.14 & asks.4.1) (reify atom) unfold follows in tt in
+    subst₂ (λ b f. Onwards (signed q.down b) (signed q.down f) (words (forwards q))) asks.11 asks.13 (onwards ask _ q.down _ pos right.0)
+
+pub planned-onwards : (s e : one_check-State) (l : one_check-Limits) (q : one-Plan) → Planned-raised s e l q ⊎ Sided-Planned-jerk s e l q
+    → Onwards (signed q.down (val s.a)) (signed q.down (val e.a)) (words (forwards q))
+planned-onwards s e l q (inl planned) = row-onwards s e l q planned
+planned-onwards s e l q (inr (inl (_, planned))) = row-onwards s e _ q (inl planned)
+planned-onwards s e l q (inr (inr (ask, _, asks, (lands, _, _, _, _)))) =
+    let pos : 𝟘 < ask.j = lin (asks.10 & asks.2.4.1) (reify atom) unfold follows in tt in
+    subst₂ (λ b f. Onwards (signed q.down b) (signed q.down f) (words (forwards q))) asks.7 asks.9 (onwards ask _ q.down _ pos lands)

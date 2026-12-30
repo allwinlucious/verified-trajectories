@@ -12,17 +12,19 @@ from Rattle.group_motion.crate.needs use group-together-loop-i-2-init-goal
 from Rattle.group_motion.crate.proofs.Common use no-ramp, within, allowed-late, allows-of, answers, counted-is, on-pace-of, sees-seen, val-is
 from Rattle.group_motion.crate.proofs.Dates use arrives-any
 from Rattle.group_motion.crate.proofs.Found use all-asked, elem-at, seen-moving, seen-placed
-from Rattle.group_motion.crate.proofs.Pace use from-T, ruled-of, short-finite, word-number
+from Rattle.group_motion.crate.proofs.Pace use from-T, short-finite, word-number
+from Rattle.group_motion.specs.Lemmas.Taken use ruled-of
 from Rattle.group_motion.specs use
     Quick, Motions, Answer-for, Bound, Said-in, placed, Coasts, inert, level, ramps, Sound, Taken, All-dated, All-taken, Allows, asking, askings, Beat-from, Beats, Asks, Common, counted, cycles-of, Evens, firsts, firsts-of, last, On-time, over, pairs, planned, Planned-by, Proper,
     seconds, seconds-of, seen, Sees, Solved, Soon, Unsolved, Used, Spoken
-from Rattle.group_motion.specs.Seen use All-there, Wait-in
+from Rattle.group_motion.specs.Seen use All-limits, All-there, Wait-in
 from Rattle.group_motion.specs.Asked use Scaled-by, All-still, Asks-by, Beat-in, Held, Sees-by
 from Rattle.group_motion.types use AtLeast, group-Pace, quick-Asking, quick-Found, steady-Date, Any, At
 from Rattle.motion.specs use value
 from Rattle.motion.types use input-Input
 from Rattle.motion.specs use infinity
 from Rattle.motion.specs.Lemmas.Words use mono, nonneg
+from Rattle.motion.specs.Lemmas.Allowing use halved-most
 from Rattle.motion.specs.Seen use Holding, Sided-raised, Unit
 from Rattle.motion.specs.Reason use HoldsEven
 from Rattle.motion.specs.Special use Keeps-rules
@@ -94,7 +96,7 @@ both-at k (i ∷ is) (w ∷ ws) n a h = pick (λ n h. both-at (suc k) is ws n a 
 -- ---- What the planner is asked
 
 -- The rules hold for a joint that is planned.
-ruled : (i : input-Input) → Taken i → planned i ≡ true → sided i ≡ false → Keeps-rules i
+pub ruled : (i : input-Input) → Taken i → planned i ≡ true → sided i ≡ false → Keeps-rules i
 ruled i taken p even s =
     let still : inert i ≡ false = (none-of _ _ (not_true _ p)).0 in
     subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even ((ruled-of i taken still).0 s)
@@ -103,9 +105,9 @@ sees-of : (i : input-Input) → (sided i ≡ false → Keeps-rules i) → (full 
 sees-of i rules full r t x (m, c, (l, held, both)) =
     (m, c, (l, pick (sided i) refl held, both))
   where
-    pick : (b : Bool) → sided i ≡ b → Held b x.current l x.limits → Holding i x.current l x.limits ⊎ ((sided i ≡ true) × Sided-raised x.current l x.limits)
-    pick true differ held = elim held [ | inl e ↦ inl (inl e) | inr h ↦ inr (differ, h) ]
-    pick false even held = inl (elim held [ | inl e ↦ inl e | inr h ↦ inr (rules even, h.0, h.1, h.2, h.3, h.4) ])
+    pick : (b : Bool) → sided i ≡ b → Held b x.current l x.limits → cond b (All-limits l × ((x.limits ≡ l) ⊎ Sided-raised x.current l x.limits)) (Holding i x.current l x.limits)
+    pick true differ held = held
+    pick false even held = elim held [ | inl e ↦ inl e | inr h ↦ inr (rules even, h.0, h.1, h.2, h.3, h.4) ]
 
 asks-of : (whole : ℕ → Bool) (is : List input-Input) (ws : List Pair) (r t : ℚ) (xs : List plain-Joint) (ws' : List Pair) → All-taken is
     → Asks-by whole (askings 0 is ws) r t xs ws' → Asks whole (asking is ws) r t xs ws'
@@ -197,8 +199,8 @@ firsts-many : (fs : List quick-Found) → length (firsts-of fs) ≡ length fs
 firsts-many [] = refl
 firsts-many (f ∷ fs) = ap suc (firsts-many fs)
 
-unit-of : (unit : Float) (r : ℚ) → Scaled-by unit r → Unit (val unit) r
-unit-of unit r (k, (_, _, one), is) = (lin (one & ap (λ r. val unit * r) is) (reify atom) unfold follows in tt, (k, inr is))
+unit-of : (unit : Float) (r : ℚ) → Scaled-by unit r → Unit (val unit) r × (val unit ≤ 1 // 1)
+unit-of unit r (k, halved, is) = ((lin (halved.2 & ap (λ r. val unit * r) is) (reify atom) unfold follows in tt, (k, inr is)), halved-most unit k halved)
 
 pub common-of : (is : List input-Input) (ws : List Pair) (pace sent-as : group-Pace) (only : Option (Float × ℕ)) (first : Float) (sent : pace-Pace) (time : Float) (k : ℕ) (found : List quick-Found)
     → All-taken is → Proper pace → Soon is ws first → Beat-from sent-as first sent → Fixed is pace sent-as only time → On-pace sent k time → T (F.fits binary64 time) → to_bits time ≤ₙ last
@@ -239,19 +241,19 @@ common-of is ws pace sent-as only first sent time k found taken ok soon from fix
             let on' = on-pace-of pace first sent n s ok (subst (λ p. Beat-from p first sent) h.lower.1 from) s-short allows (lin (soon.1 m m-short even & below) (reify atom) unfold follows in tt) in
             lin (least (from_bits s) n on' (lin (s-is & nonneg s (omega (s-short))) (reify atom) unfold follows in tt) & s-is & val-is time held short) (reify atom) unfold follows in tt })
       ]
-    answer : (u r : ℚ) × Unit u r × Said-in u r found
+    answer : (u r : ℚ) × (Unit u r × (u ≤ 1 // 1)) × Said-in u r found
        × ((raised : Bool)
           × cond {2} (eqb (length (asking is ws)) 0) (Lift {0, 1} (raised ≡ false) × Unsolved is ws pace (to_bits time))
               (Solved raised is ws pace u r (to_bits time) (pairs found)))
     answer = elim told [
-        | inl h ↦ (nat 1, nat 1, (ring (reify atom) (unfold alike in tt), (0, inl refl)), λ n f at. absurd (none-ne-some _ (sym (ap (λ l. get_elem? l n) h.lower.0) ∙ at)),
+        | inl h ↦ (nat 1, nat 1, ((ring (reify atom) (unfold alike in tt), (0, inl refl)), lin tt (reify atom) unfold follows in tt), λ n f at. absurd (none-ne-some _ (sym (ap (λ l. get_elem? l n) h.lower.0) ∙ at)),
             (false, choose-none _ (sym (as-many 0 is ws) ∙ ap length h.lower.1) (record { lower = refl }, nothing h.lower.2)))
-        | inr (unit, r, units, same, fits, _, (raised, whole, beat, xs, ws', T, c, beat-in, asks, used, mixed, soonest, spoken)) ↦
+        | inr (unit, r, units, same, fits, _, (raised, whole, beat, xs, ws', T, c, beat-in, asks, used, mixed, soonest, worded, spoken)) ↦
           (val unit, r, unit-of unit r units, λ n f at. (ap val (same n f at), subst (λ u. Scaled-by u r) (sym (same n f at)) units),
             (raised, choose-some (length (asking is ws)) (omega (mixed.0, firsts-many found, fits, as-many 0 is ws))
               (whole, beat, xs, ws', T, c, beats-of is ws pace sent-as only first sent r beat time k taken soon from fixed on held short beat-in,
                asks-of whole is ws r (val T) xs ws' taken asks, subst (λ l. Used raised beat ws' xs l T) (sym (firsts-is found)) used,
-               subst₂ (λ a b. Mixed-on table beat ws' a b T c) (sym (firsts-is found)) (sym (seconds-is found)) mixed, soonest, spoken)))
+               subst₂ (λ a b. Mixed-on table beat ws' a b T c) (sym (firsts-is found)) (sym (seconds-is found)) mixed, soonest, worded, spoken)))
       ]
 
 all-same : {t t' : Float} {k k' : ℕ} {f f' : List quick-Found} → t ≡ t' → k ≡ k' → f ≡ f' → ◌≡◌ {A = Float × ℕ × List quick-Found} (t, k, f) (t', k', f')
@@ -306,7 +308,7 @@ group-together-loop-i-2-init k =
           let time-is : time ≡ x.from-t.result.0 = x.value-field-0-is in
           let z = x.from-t.result.0 in
           let in-time : F.le z (from_bits 4664418596095524864) ≡ true = up-to-last time z time-is held short in
-          let (_, _, (n, _, n-is, on), least) = x.from-t.ensures.first in-time in
+          let ((_, _, (n, _, _, n-is, on)), _, least) = x.from-t.ensures.first in-time in
           let count = x.whole.ensures.value _ x.in-Some-whole.is in
           let k-is : n ≡ cycles = sym (one-count _ _ n count.2 n-is) ∙ sym x.value-field-1-is in
           (subst₂ (λ n t. On-pace sent n t) k-is (sym time-is) on,

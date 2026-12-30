@@ -15,7 +15,7 @@ use outside_joints::joints::plan_joints_at;
 use outside_joints::motion::{self as led, Motion as Led};
 use joint_modes::clock::Clock;
 use joint_modes::joints::{Error as JointError, Joint, Mode};
-use joint_modes::motion::Motion;
+use joint_modes::motion::{Motion, sample_cycle as sample_joint};
 use joint_modes::timing::{LEAST_TIME, Timing};
 use motion::cycles::{ended, ended_counted, sample_cycle, sample_cycle_counted};
 use motion::input::{Control, Error, Input, Limits, State};
@@ -269,13 +269,15 @@ fn own_recycled(id: &str, cycle: f64, first: &Input, steps: u64) {
 
 /// The duration, `samples` samples and as many jerks of each motion, at times in seconds: half of them on the way back, the others from its
 /// end to twice the duration. A motion without a way back is reported as `within`.
-fn led_motions(id: &str, parts: [&str; 3], motions: &Vec<Led>, samples: u64) {
+fn led_motions(id: &str, parts: [&str; 4], motions: &Vec<Led>, samples: u64) {
     let calls = motions.len() * samples as usize;
     let mut lasts = meter(motions.len());
     let mut states = meter(calls);
     let mut jerks = meter(calls);
-    let mut codes = ["ok"; 3];
-    let half = samples / 2;
+    let mut cycles = meter(calls);
+    let mut codes = ["ok"; 4];
+    // A fourth on the way back, so that the median is a time of the main part.
+    let half = samples / 4;
     let mut k = 0;
     while k < motions.len() {
         let one = &motions[k];
@@ -294,7 +296,7 @@ fn led_motions(id: &str, parts: [&str; 3], motions: &Vec<Led>, samples: u64) {
             Err(_) => 0.0,
         };
         if one.lead.kind == 0 || !(back > 0.0) {
-            codes = ["within"; 3];
+            codes = ["within"; 4];
         }
         let mut i = 0;
         while i < samples {
@@ -315,6 +317,12 @@ fn led_motions(id: &str, parts: [&str; 3], motions: &Vec<Led>, samples: u64) {
             if let Err(error) = answer {
                 codes[2] = name(error);
             }
+            let from = before();
+            let answer = sample_joint(&one.main, i + 1, 1.5 * (total - back) / (samples as f64));
+            after(&mut cycles, from);
+            if let Err(error) = answer {
+                codes[3] = name(error);
+            }
             i += 1;
         }
         k += 1;
@@ -322,6 +330,7 @@ fn led_motions(id: &str, parts: [&str; 3], motions: &Vec<Led>, samples: u64) {
     row(id, parts[0], codes[0], &mut lasts);
     row(id, parts[1], codes[1], &mut states);
     row(id, parts[2], codes[2], &mut jerks);
+    row(id, parts[3], codes[3], &mut cycles);
 }
 
 /// The words of a shared motion, from the field `at` on: its kind, `down` and 26 words.
@@ -578,7 +587,7 @@ pub fn lines() {
             // id kind input(10) samples: a start outside the limits, for one joint and for three that arrive together.
             let request = input(&fields, 2);
             let samples = word(&fields, 12);
-            let parts = ["back-duration", "back-sample", "back-jerk"];
+            let parts = ["back-duration", "back-sample", "back-jerk", "back-cycle"];
             match outside::plan::plan(&request) {
                 Ok(one) => {
                     let mut motions: Vec<Led> = Vec::with_capacity(1);
@@ -591,7 +600,7 @@ pub fn lines() {
                     }
                 }
             }
-            let parts = ["group-back-duration", "group-back-sample", "group-back-jerk"];
+            let parts = ["group-back-duration", "group-back-sample", "group-back-jerk", "group-back-cycle"];
             match plan_joints_at(&three(&request), Pace::Fastest) {
                 Ok(plan) => led_motions(id, parts, &plan.motions, samples),
                 Err(fault) => {
@@ -804,10 +813,9 @@ pub fn lines() {
                 let from = before();
                 let answer = stop(&from_state, &within);
                 after(&mut m, from);
-                let mut tried = 0;
                 let mut work = 0;
-                let again = stop_counted(&from_state, &within, &mut tried, &mut work);
-                counted(&mut m, tried, 0, work);
+                let again = stop_counted(&from_state, &within, &mut work);
+                counted(&mut m, 0, 0, work);
                 match (answer, again) {
                     (Ok(x), Ok(y)) => {
                         if !same_motion(&x, &y) {

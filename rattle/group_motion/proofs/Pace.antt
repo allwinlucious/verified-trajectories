@@ -24,6 +24,7 @@ from Rattle.group_motion.crate.needs use
     group-even-rounded-requires-clause-positive-goal, group-floor-quotient-requires-clause-low-goal, group-passed-after-requires-goal, group-proper-returns-goal,
     group-proper-returns-clause-back-goal, group-whole-returns-goal, group-chosen-returns-goal, group-size-returns-goal, group-floor-quotient-requires-clause-some-goal, group-floor-quotient-requires-clause-positive-goal,
     line-way-returns-goal, quick-waiting-two_sum-requires-goal, quick-waiting-plus-requires-goal
+from Rattle.group_motion.specs.Lemmas.Taken use level-some
 from Rattle.group_motion.specs use alike as same-word, is-placed, placed, Coasts, inert, level, ramps, Sound, Taken
 from Rattle.group_motion.specs.Pace use Counts, Allows, last, lasting, Proper, Up
 from Rattle.fast.specs.Paced use ended, First-from
@@ -86,17 +87,14 @@ pub from-T : {b : Bool} → T b → b ≡ true
 from-T {b = true} _ = refl
 from-T {b = false} h = absurd h
 
-pub and-false : (b : Bool) → (b && false) ≡ false
-and-false true = refl
-and-false false = refl
 
 no : val (of_bits binary64 0) ≡ 𝟘
 no = unfold val computes in refl
 
-below : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ true → val x ≤ val y
+pub below : (x y : Float) → IsFinite x → IsFinite y → F.le x y ≡ true → val x ≤ val y
 below x y X Y h = (le_iff x y X Y).0 (is-true h)
 
-under : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ true → val x < val y
+pub under : (x y : Float) → IsFinite x → IsFinite y → F.lt x y ≡ true → val x < val y
 under x y X Y h = (lt_iff x y X Y).0 (is-true h)
 
 -- What is above 0 is no NaN; it can be ∞, which is read as a large number.
@@ -176,78 +174,6 @@ group-proper-returns-clause-back k no it = elim k.match-pace.branch [
       ]
   ]
 
--- ---- The rate of a joint that the group takes
-
--- A limit that is served, and neither infinite nor 0, is above 0.
-some-limit : (l : ℕ) → served l ≡ true → l ≢ infinity → zero? l ≡ false → (𝟘 < value l) × (value l ≤ 1000000000 // 1)
-some-limit l is finite some = elim (one-of (special l) (usual l) is) [
-    | inl odd ↦ elim (one-of (eqb l infinity) (zero? l) odd) [
-        | inl top ↦ absurd (finite (word-is l infinity top))
-        | inr none ↦ absurd (not-both none some)
-      ]
-    | inr it ↦
-      let (low, high) = usual-limit l it in
-      (lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
-  ]
-
--- What `Taken` says of a joint that has to go somewhere.
-pub goes : (i : input-Input) → (not (sided i) && inert i) ≡ false → Taken i ≡ (Sound i × (ramps i ≡ true → level i ≢ infinity))
-goes i e = ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) e
-
-pub ruled-of : (i : input-Input) → Taken i → inert i ≡ false → Sound i × (ramps i ≡ true → level i ≢ infinity)
-ruled-of i taken moves = transport (goes i (ap (λ b. not (sided i) && b) moves ∙ and-false (not (sided i)))) taken
-
--- A joint whose limits differ has all of them, none is 0, and it goes at more than one rate.
-pub sided-of : (i : input-Input) → Taken i → sided i ≡ true → (inert i ≡ false) × (ramps i ≡ false) × ((s : reason-Rule) → HoldsSided i.control i s)
-sided-of i taken apart = (still, ap (λ b. cond b (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false) j.0, rules)
-  where
-    rules : (s : reason-Rule) → HoldsSided i.control i s
-    rules s = subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) apart ((transport (goes i (ap (λ b. not b && inert i) apart)) taken).0 s)
-    usual-one : (l : ℕ) → Limit l → (eqb l infinity ≡ false) × (zero? l ≡ false)
-    usual-one l h = let r = limit-range l h in (differ _ _ (λ e. omega only (e, r)), differ _ _ (λ e. omega only (e, r)))
-    a : (eqb (to_bits i.limits.a_max) infinity ≡ false) × (zero? (to_bits i.limits.a_max) ≡ false)
-    a = usual-one _ (rules AccelerationLimit).0
-    j : (eqb (to_bits i.limits.j_max) infinity ≡ false) × (zero? (to_bits i.limits.j_max) ≡ false)
-    j = usual-one _ (rules JerkLimit)
-    thaws : (c : input-Control) (v x y : ℕ) → Placed c (zero? v ≡ false) → zero? x ≡ false → zero? y ≡ false → frozen-at c v x y ≡ false
-    thaws Position v x y V X Y = ap₂ ◌||◌ V (ap₂ ◌||◌ X Y)
-    thaws Velocity v x y V X Y = ap₂ ◌||◌ X Y
-    speed : (c : input-Control) → Placed c (Limit (to_bits i.limits.v_max) × Limit (v-low i.limits)) → Placed c (zero? (to_bits i.limits.v_max) ≡ false)
-    speed Position h = (usual-one _ h.0).1
-    speed Velocity h = tt
-    still : inert i ≡ false
-    still = ap₂ ◌||◌ (thaws i.control _ _ _ (speed i.control (rules SpeedLimit)) a.1 j.1)
-      (ap (λ b. not (placed i) && (b && (eqb (to_bits i.limits.j_max) infinity && same-word (to_bits i.current.v) (to_bits i.target.v)))) a.0 ∙ and-false (not (placed i)))
-
-pub coasts-of : (i : input-Input) → Taken i → inert i ≡ true → Coasts i
-coasts-of i taken on = elim (which (sided i)) [
-    | inl differ ↦ absurd (false≢true (sym (sided-of i taken differ).0 ∙ on))
-    | inr even ↦ transport (ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) (ap (λ b. not b && inert i) even ∙ on)) taken
-  ]
-
--- One at one rate has the same limits in both directions.
-pub even-ramp : (i : input-Input) → Taken i → ramps i ≡ true → sided i ≡ false
-even-ramp i taken ramp = elim (which (sided i)) [ | inl differ ↦ absurd (false≢true (sym (sided-of i taken differ).1 ∙ ramp)) | inr even ↦ even ]
-
-pub level-some : (i : input-Input) → Taken i → inert i ≡ false → ramps i ≡ true → (𝟘 < value (level i)) × (value (level i) ≤ 1000000000 // 1)
-level-some i taken moves ramp =
-    let even = even-ramp i taken ramp in
-    let it = ruled-of i taken moves in
-    let rules : (s : reason-Rule) → HoldsEven i s = λ s. subst (λ b. cond b (HoldsSided i.control i s) (HoldsEven i s)) even (it.0 s) in
-    pick i.control refl (rules SpeedLimit) (rules AccelerationLimit) (it.1 ramp) (none-of _ _ moves).0
-  where
-    pick : (c : input-Control) → i.control ≡ c → Placed i.control (served (to_bits i.limits.v_max) ≡ true) → served (to_bits i.limits.a_max) ≡ true
-        → level i ≢ infinity → frozen i ≡ false → (𝟘 < value (level i)) × (value (level i) ≤ 1000000000 // 1)
-    pick Position e v a finite thaw =
-        let is : level i ≡ to_bits i.limits.v_max = ap (λ c. cond (is-placed c) (to_bits i.limits.v_max) (to_bits i.limits.a_max)) e in
-        let frozen-is = ap (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) e in
-        subst (λ l. (𝟘 < value l) × (value l ≤ 1000000000 // 1)) (sym is)
-          (some-limit _ (subst (λ c. Placed c (served (to_bits i.limits.v_max) ≡ true)) e v) (λ h. finite (is ∙ h)) (none-of _ _ (sym frozen-is ∙ thaw)).0)
-    pick Velocity e v a finite thaw =
-        let is : level i ≡ to_bits i.limits.a_max = ap (λ c. cond (is-placed c) (to_bits i.limits.v_max) (to_bits i.limits.a_max)) e in
-        let frozen-is = ap (λ c. frozen-at c (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) e in
-        subst (λ l. (𝟘 < value l) × (value l ≤ 1000000000 // 1)) (sym is) (some-limit _ a (λ h. finite (is ∙ h)) (none-of _ _ (sym frozen-is ∙ thaw)).0)
-
 pub group-floor-quotient-requires-clause-some {𝓁} : group-floor-quotient-requires-clause-some-goal {𝓁}
 group-floor-quotient-requires-clause-some k none =
     let i = k.element-inputs.value in
@@ -292,49 +218,6 @@ wide = unfold computes in tt
 
 wider : nat 8000 ≤ power 1000
 wider = unfold computes in tt
-
--- What is waited for more is at most a second.
-more-is : (x : Float) → F.lt (of_bits binary64 0) x ≡ true → F.le x (of_bits binary64 4607182418800017408) ≡ true → IsFinite x × (𝟘 ≤ val x) × (val x ≤ nat 1)
-more-is x low high =
-    let X = number x low high in
-    (X, lin (under (of_bits binary64 0) x tt X low & no) (reify atom) unfold follows in tt,
-     lin (below x (of_bits binary64 4607182418800017408) X tt high & one-is) (reify atom) unfold follows in tt)
-  where
-    number : (x : Float) → F.lt (of_bits binary64 0) x ≡ true → F.le x (of_bits binary64 4607182418800017408) ≡ true → IsFinite x
-    number (fin _ _ _) _ _ = tt
-    number (inf false) _ h = absurd (false≢true h)
-    number (inf true) h _ = absurd (false≢true h)
-    number (nan _ _ _) h _ = absurd (false≢true h)
-
--- A wait of at most 7000 s, and its second float.
-wait-is : (h l a b : Float) → a ≡ F.with_sign false h → b ≡ F.with_sign false l → F.le a (of_bits binary64 4664418596095524864) ≡ true → F.le b (of_bits binary64 4607182418800017408) ≡ true
-    → (IsFinite h × (size (val h) ≤ nat 7000)) × (IsFinite l × (size (val l) ≤ nat 1))
-wait-is h l a b a-is b-is h-most l-most =
-    let (H, high) = small h a (of_bits binary64 4664418596095524864) a-is tt h-most in
-    let (L, low) = small l b (of_bits binary64 4607182418800017408) b-is tt l-most in
-    ((H, lin (high & seven) (reify atom) unfold follows in tt), (L, lin (low & one-is) (reify atom) unfold follows in tt))
-
-pub quick-waiting-two_sum-requires {𝓁} : quick-waiting-two_sum-requires-goal {𝓁}
-quick-waiting-two_sum-requires k = elim k.after-if-abs-le.branch [
-    | inl w ↦
-      let ((H, h-most), _) = wait-is _ _ _ _ k.abs.ensures.value w.abs-then-abs-le.ensures.value w.if-abs-le.is w.if-abs-le-then-abs-le.is in
-      let (M, low, high) = more-is k.left_out-more.result k.if-more-gt0.is k.if-more-le.is in
-      ((H, lin (h-most & wider) (reify atom) unfold follows in tt),
-       (M, O.abs-≤ ℚ_algebra _ _ (lin (high & wider) (reify atom) unfold follows in tt) (lin (low & wider) (reify atom) unfold follows in tt)))
-    | inr w ↦ absurd (not-both k.if-not-near.is w.near-is)
-  ]
-
-pub quick-waiting-plus-requires {𝓁} : quick-waiting-plus-requires-goal {𝓁}
-quick-waiting-plus-requires k = elim k.after-if-abs-le.branch [
-    | inl w ↦
-      let ((_, h-most), (L, l-most)) = wait-is _ _ _ _ k.abs.ensures.value w.abs-then-abs-le.ensures.value w.if-abs-le.is w.if-abs-le-then-abs-le.is in
-      let (M, low, high) = more-is k.left_out-more.result k.if-more-gt0.is k.if-more-le.is in
-      let (N, is) = k.two_sum.ensures.sum in
-      let s = sizes (val k.fields_of-joint-wait.high) in
-      ((N, O.abs-≤ ℚ_algebra _ _ (lin (is & s.0 & h-most & high & wide) (reify atom) unfold follows in tt) (lin (is & s.1 & h-most & low & wide) (reify atom) unfold follows in tt)),
-       (L, lin (l-most & wide) (reify atom) unfold follows in tt))
-    | inr w ↦ absurd (not-both k.if-not-near.is w.near-is)
-  ]
 
 -- ---- The way of a joint, rounded
 

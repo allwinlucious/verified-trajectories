@@ -1,0 +1,206 @@
+-- The hold of a planned row that is left for the duration is held so low that it would change the speed by no more than some multiples of the limit in the whole duration.
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Directed use Follows
+from Rattle.fast.specs.FixedTime.Contract use phases
+from Rattle.fast.specs.Group use closing, named, opening, taken
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.Lemmas.Floats use plain, product, sizes
+from Rattle.fast.specs.One use turned
+from Rattle.fast.types use level-Row
+from Rattle.group_motion.specs.Seen use Read-row
+from Rattle.joint_modes.specs.Lemmas.Riding use build-up, down-to, height-is, around, around-planned, between-time, held-at, mid, mid-planned, One
+from Rattle.joint_modes.specs.Lemmas.Rode use first-word, second-word
+from Rattle.joint_modes.specs.Lemmas.Swept use first-held, first-low, first-peaks, gap, hair, low-peak, mixed, Peaks, second-held, second-low, second-peaks, Stretch, sweeping, Sweeps, timed
+from Rattle.motion.specs use signed, value
+from Rattle.motion.specs.Lemmas.Beside use In, planned
+from Rattle.motion.specs.Lemmas.Caps use agrees
+from Rattle.motion.specs.Lemmas.Nearby use back, way
+from Rattle.motion.specs.Lemmas.Reals use rmul
+from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.pairs.specs use part
+from Rattle.ramps.specs use size
+use Rattle.shared_motion.specs as S
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, cond, eqb, false, List, true, ℕ, [], ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.Rat use total
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as R
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+square-size : (x : ℚ) → abs x * abs x ≡ x * x
+square-size x = sym (product x x) ∙ plain (x * x) (lin (mixed x 𝟘).0 (reify atom) unfold follows in tt)
+
+-- The height of the hold that is left: over the whole duration τ, and its square.
+abbrev pub Low : (C h τ : ℚ) → Type 0
+Low C h τ = (h * τ ≤ (90 // 1) * C + part 700) × (h * h ≤ (8 // 1) * C) × (𝟘 ≤ h)
+
+-- `Leaves` of the row with the number n, for the time τ and the accelerations b and f at its ends; the hair is that of the whole duration.
+abbrev pub Longer : (n : ℕ) (t : Bool) (τ b f ε : ℚ) → level-Row → Type 0
+Longer n t τ b f ε r = (n ≡ 1) ⊎ (named r n ≤ τ + signed t b - signed t f - taken r n + ε)
+
+pub low-by : (n : ℕ) (t : Bool) (C b f τ e : ℚ) (B F : ℚ) (r : level-Row) → One n → Read-row r → 𝟘 ≤ e → e ≤ abs B + abs F → B * B ≤ (4 // 1) * C → (n ≡ 1) ⊎ (F * F ≤ (10 // 1) * C)
+    → b * b ≤ (4 // 1) * C
+    → (n ≡ 0 → Sweeps C (first-held t b f (value (to_bits r.p)) (value (to_bits r.z)) (second-word 0 r) τ) b)
+    → (n ≡ 2 → Sweeps C (second-held t b f (value (to_bits r.p)) (value (to_bits r.z)) (first-word 2 r) τ) b)
+    → Longer n t τ b f (hair (τ + e) B F) r → Low C (held-at n (value (to_bits r.p)) (value (to_bits r.z))) (τ + e)
+low-by n t C b f τ e B F r one (rp, rz, rh, rk, _) e0 ends BB FF bb first second longer = elim one [
+    | inl is ↦ subst (λ n. Low C (held-at n p z) (τ + e)) (sym is)
+        (lin (BB & (mixed B B).0) (reify atom) unfold follows in tt, lin (BB & (mixed B B).0) (reify atom) unfold follows in tt, lin tt (reify atom) unfold follows in tt)
+    | inr (inl is) ↦
+      let go = first is in
+      let (s0, _, (s1, _, (s2, _, (s3, _, (s4, _, _))))) = go in
+      let τ0 : 𝟘 ≤ τ = lin (s0 & s1 & s2 & s3 & s4) (reify atom) unfold follows in tt in
+      let ff : F * F ≤ (10 // 1) * C = elim FF [ | inl other ↦ absurd (omega only (is, other)) | inr it ↦ it ] in
+      let ε0 : 𝟘 ≤ hair (τ + e) B F = lin (τ0 & e0 & sizes B & sizes F) (reify atom) unfold follows in tt in
+      let more : second-word 0 r ≤ τ - ((p - signed t b) + 𝟘 + (p + z) + second-word 0 r + (z + signed t f)) + hair (τ + e) B F = elim longer [
+            | inl other ↦ absurd (omega only (is, other))
+            | inr said ↦ let it = subst (λ n. named r n ≤ τ + signed t b - signed t f - taken r n + hair (τ + e) B F) is said in lin (it & rp & rz & rk) (reify atom) unfold follows in tt
+          ] in
+      let peaks = first-peaks t C b f p z _ τ bb go in
+      subst (λ n. Low C (held-at n p z) (τ + e)) (sym is)
+        (low-peak C B F p τ e BB ff (lin (peaks.0 & bb & (mixed b b).0) (reify atom) unfold follows in tt) τ0 (first-low t C b f p z _ τ _ ε0 bb go more) e0 ends,
+         lin (square-size p & peaks.0 & bb & (mixed b b).0) (reify atom) unfold follows in tt, (sizes p).2)
+    | inr (inr is) ↦
+      let go = second is in
+      let (s0, _, (s1, _, (s2, _, (s3, _, (s4, _, _))))) = go in
+      let τ0 : 𝟘 ≤ τ = lin (s0 & s1 & s2 & s3 & s4) (reify atom) unfold follows in tt in
+      let ff : F * F ≤ (10 // 1) * C = elim FF [ | inl other ↦ absurd (omega only (is, other)) | inr it ↦ it ] in
+      let ε0 : 𝟘 ≤ hair (τ + e) B F = lin (τ0 & e0 & sizes B & sizes F) (reify atom) unfold follows in tt in
+      let more : first-word 2 r ≤ τ - ((p - signed t b) + first-word 2 r + (p + z) + 𝟘 + (z + signed t f)) + hair (τ + e) B F = elim longer [
+            | inl other ↦ absurd (omega only (is, other))
+            | inr said ↦ let it = subst (λ n. named r n ≤ τ + signed t b - signed t f - taken r n + hair (τ + e) B F) is said in lin (it & rp & rz & rh) (reify atom) unfold follows in tt
+          ] in
+      let peaks = second-peaks t C b f p z _ τ bb go in
+      subst (λ n. Low C (held-at n p z) (τ + e)) (sym is)
+        (low-peak C B F z τ e BB ff peaks.1 τ0 (second-low t C b f p z _ τ _ ε0 bb go more) e0 ends, lin (square-size z & peaks.1) (reify atom) unfold follows in tt, (sizes z).2)
+  ]
+  where
+    p : ℚ
+    p = value (to_bits r.p)
+    z : ℚ
+    z = value (to_bits r.z)
+
+-- ---- From the planner's course
+
+first-list : (t : Bool) (J I b f p z k τ B Φ P Z H K s : ℚ) (ps : List Stretch)
+    → planned J (mid 0 t I b f p z (value 0) k τ B Φ P Z H K s ++ timed I ps) ≡ planned J (timed I (first-held t b f p z k τ ++ ps))
+first-list t J I b f p z k τ B Φ P Z H K s ps = ap (λ h. planned J (mid 0 t I b f p z h k τ B Φ P Z H K s ++ timed I ps)) zero-word
+
+second-list : (t : Bool) (J I b f p z h τ B Φ P Z H K s : ℚ) (ps : List Stretch)
+    → planned J (mid 2 t I b f p z h (value 0) τ B Φ P Z H K s ++ timed I ps) ≡ planned J (timed I (second-held t b f p z h τ ++ ps))
+second-list t J I b f p z h τ B Φ P Z H K s ps = ap (λ k. planned J (mid 2 t I b f p z h k τ B Φ P Z H K s ++ timed I ps)) zero-word
+
+front : (C : ℚ) (ls ps : List Stretch) (b : ℚ) → Sweeps C (ls ++ ps) b → Sweeps C ls b
+front C [] ps b h = tt
+front C ((k, l) ∷ ls) ps b (l0, v, h) = (l0, v, front C ls ps (b + k * l) h)
+
+-- The acceleration after all stretches.
+abbrev pub ended : List Stretch → ℚ → ℚ
+ended [] b = b
+ended ((k, l) ∷ ls) b = ended ls (b + k * l)
+
+last-of : (C : ℚ) (ls ps : List Stretch) (b : ℚ) → Sweeps C (ls ++ ps) b → Sweeps C ps (ended ls b)
+last-of C [] ps b h = h
+last-of C ((k, l) ∷ ls) ps b (_, _, h) = last-of C ls ps (b + k * l) h
+
+at-first : (t : Bool) (p z k τ : ℚ) → ended (first-held t 𝟘 𝟘 p z k τ) 𝟘 ≡ 𝟘
+at-first true p z k τ = ring (reify atom) (unfold alike in tt)
+at-first false p z k τ = ring (reify atom) (unfold alike in tt)
+
+at-second : (t : Bool) (p z h τ : ℚ) → ended (second-held t 𝟘 𝟘 p z h τ) 𝟘 ≡ 𝟘
+at-second true p z h τ = ring (reify atom) (unfold alike in tt)
+at-second false p z h τ = ring (reify atom) (unfold alike in tt)
+
+-- The last ramp, from 0 to f.
+last-square : (C f : ℚ) (c : Bool) (ls : List Stretch) → Sweeps C (ls ++ ((way c, abs f) ∷ [])) 𝟘 → way c * abs f ≡ f → ended ls 𝟘 ≡ 𝟘 → f * f ≤ (10 // 1) * C
+last-square C f c ls h up at =
+    let (_, v, _) = subst (Sweeps C ((way c, abs f) ∷ [])) at (last-of C ls _ 𝟘 h) in
+    of c up v
+  where
+    of : (c : Bool) → way c * abs f ≡ f → In C (𝟘 * abs f + (1 // 2) * (way c * (abs f * abs f))) → f * f ≤ (10 // 1) * C
+    of true e v = lin (v.0 & v.1 & square-size f & (mixed f f).0) (reify atom) unfold follows in tt
+    of false e v = lin (v.0 & v.1 & square-size f & (mixed f f).0) (reify atom) unfold follows in tt
+
+-- A row that takes its accelerations away in its own ramps.
+pub low-whole : (n : ℕ) (t : Bool) (I T L H N P v : ℚ) (q : Ask) (r : level-Row) (x : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → One n → 𝟘 < q.j → q.j * I ≡ 1 // 1 → Read-row r
+    → q.b * q.b ≤ (4 // 1) * (q.j * (H - L)) → Longer n t (q.j * T) q.b q.f (hair (q.j * T + 𝟘) q.b q.f) r
+    → Follows (real L) (real H) (real N) (real P)
+        (phases t (n, to_bits r.p, to_bits r.z, cond (eqb n 0) 0 (to_bits r.h), cond (eqb n 2) 0 (to_bits r.k)) (real q.b) (real q.f) (real q.j) (real I) (real T)) x (real v) (real q.b) End
+    → Low (q.j * (H - L)) (held-at n (value (to_bits r.p)) (value (to_bits r.z))) (q.j * T + 𝟘)
+low-whole n t I T L H N P v q r x End one jp ji reads bb longer go =
+    let J = q.j in
+    let J0 : 𝟘 ≤ J = total _ _ jp in
+    let C = J * (H - L) in
+    let on : Follows (real L) (real H) (real N) (real P) (planned J (mid n t I q.b q.f p z (first-word n r) (second-word n r) (J * T) 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘)) x (real v) (real q.b) End =
+          subst (λ ps. Follows (real L) (real H) (real N) (real P) ps x (real v) (real q.b) End) (mid-planned n t _ _ _ _ J I q.b q.f (J * T) 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 (real T) one (rmul refl refl)) go in
+    let first : n ≡ 0 → Sweeps C (first-held t q.b q.f p z (second-word 0 r) (J * T)) q.b = λ is.
+          sweeping J I L H N P (first-held t q.b q.f p z (second-word 0 r) (J * T)) x v q.b End J0 ji
+            (subst (λ ps. Follows (real L) (real H) (real N) (real P) ps x (real v) (real q.b) End) (first-list t J I q.b q.f p z (second-word 0 r) (J * T) 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 [])
+              (subst (λ n. Follows (real L) (real H) (real N) (real P) (planned J (mid n t I q.b q.f p z (first-word n r) (second-word n r) (J * T) 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘)) x (real v) (real q.b) End) is on)) in
+    let second : n ≡ 2 → Sweeps C (second-held t q.b q.f p z (first-word 2 r) (J * T)) q.b = λ is.
+          sweeping J I L H N P (second-held t q.b q.f p z (first-word 2 r) (J * T)) x v q.b End J0 ji
+            (subst (λ ps. Follows (real L) (real H) (real N) (real P) ps x (real v) (real q.b) End) (second-list t J I q.b q.f p z (first-word 2 r) (J * T) 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 [])
+              (subst (λ n. Follows (real L) (real H) (real N) (real P) (planned J (mid n t I q.b q.f p z (first-word n r) (second-word n r) (J * T) 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘)) x (real v) (real q.b) End) is on)) in
+    let ff : (n ≡ 1) ⊎ (q.f * q.f ≤ (10 // 1) * C) = elim one [
+          | inl is ↦ inl is
+          | inr (inl is) ↦ inr (first-peaks t C q.b q.f p z _ (J * T) bb (first is)).2
+          | inr (inr is) ↦ inr (second-peaks t C q.b q.f p z _ (J * T) bb (second is)).2
+        ] in
+    low-by n t C q.b q.f (J * T) 𝟘 q.b q.f r one reads (lin tt (reify atom) unfold follows in tt)
+      (lin (sizes q.b & sizes q.f) (reify atom) unfold follows in tt) bb ff bb first second longer
+  where
+    p : ℚ
+    p = value (to_bits r.p)
+    z : ℚ
+    z = value (to_bits r.z)
+
+-- One whose accelerations are taken away before and built up after it.
+pub low-apart : (n : ℕ) (t : Bool) (I T L H N P v : ℚ) (q : Ask) (r : level-Row) (x : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → One n → 𝟘 < q.j → q.j * I ≡ 1 // 1 → Read-row r
+    → q.b * q.b ≤ (4 // 1) * (q.j * (H - L)) → Longer n t (q.j * T - (abs q.b + abs q.f)) 𝟘 𝟘 (hair (q.j * T - (abs q.b + abs q.f) + (abs q.b + abs q.f)) q.b q.f) r
+    → Follows (real L) (real H) (real N) (real P)
+        (opening q.b (real q.j) (real I)
+          ++ (phases t (n, to_bits r.p, to_bits r.z, cond (eqb n 0) 0 (to_bits r.h), cond (eqb n 2) 0 (to_bits r.k)) R.𝟘 R.𝟘 (real q.j) (real I)
+                (R.◌-◌ (real T) (R.◌*◌ (real I) (R.◌+◌ (R.abs (real q.b)) (R.abs (real q.f)))))
+              ++ closing q.f (real q.j) (real I))) x (real v) (real q.b) End
+    → Low (q.j * (H - L)) (held-at n (value (to_bits r.p)) (value (to_bits r.z))) (q.j * T - (abs q.b + abs q.f) + (abs q.b + abs q.f))
+low-apart n t I T L H N P v q r x End one jp ji reads bb longer go =
+    let J = q.j in
+    let J0 : 𝟘 ≤ J = total _ _ jp in
+    let C = J * (H - L) in
+    let τ = J * T - (abs q.b + abs q.f) in
+    let kb = back (S.negative q.b) in
+    let kf = way (S.negative q.f) in
+    let ms = mid n t I 𝟘 𝟘 p z (first-word n r) (second-word n r) τ 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 in
+    let ends : List Stretch = (kf, abs q.f) ∷ [] in
+    let on : Follows (real L) (real H) (real N) (real P) (planned J (around I q.b q.f q.b q.f ms)) x (real v) (real q.b) End =
+          around-planned J I q.b q.f q.b q.f (real L) (real H) (real N) (real P) ms x (real v) End (inr refl) (inr refl)
+            (subst (λ ps. Follows (real L) (real H) (real N) (real P) (opening q.b (real J) (real I) ++ (ps ++ closing q.f (real J) (real I))) x (real v) (real q.b) End)
+              (mid-planned n t _ _ _ _ J I 𝟘 𝟘 τ 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 _ one (between-time J I T q.b q.f ji)) go) in
+    let first : n ≡ 0 → Sweeps C ((kb, abs q.b) ∷ (first-held t 𝟘 𝟘 p z (second-word 0 r) τ ++ ends)) q.b = λ is.
+          sweeping J I L H N P ((kb, abs q.b) ∷ (first-held t 𝟘 𝟘 p z (second-word 0 r) τ ++ ends)) x v q.b End J0 ji
+            (subst (λ ps. Follows (real L) (real H) (real N) (real P) ((real (kb * J), real (I * abs q.b)) ∷ ps) x (real v) (real q.b) End) (first-list t J I 𝟘 𝟘 p z (second-word 0 r) τ 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 ends)
+              (subst (λ n. Follows (real L) (real H) (real N) (real P) (planned J (around I q.b q.f q.b q.f (mid n t I 𝟘 𝟘 p z (first-word n r) (second-word n r) τ 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘))) x (real v) (real q.b) End) is on)) in
+    let second : n ≡ 2 → Sweeps C ((kb, abs q.b) ∷ (second-held t 𝟘 𝟘 p z (first-word 2 r) τ ++ ends)) q.b = λ is.
+          sweeping J I L H N P ((kb, abs q.b) ∷ (second-held t 𝟘 𝟘 p z (first-word 2 r) τ ++ ends)) x v q.b End J0 ji
+            (subst (λ ps. Follows (real L) (real H) (real N) (real P) ((real (kb * J), real (I * abs q.b)) ∷ ps) x (real v) (real q.b) End) (second-list t J I 𝟘 𝟘 p z (first-word 2 r) τ 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 ends)
+              (subst (λ n. Follows (real L) (real H) (real N) (real P) (planned J (around I q.b q.f q.b q.f (mid n t I 𝟘 𝟘 p z (first-word n r) (second-word n r) τ 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘 𝟘))) x (real v) (real q.b) End) is on)) in
+    let zero : q.b + kb * abs q.b ≡ 𝟘 = ap (λ y. q.b + kb * y) (sym (height-is q.b)) ∙ down-to q.b in
+    let up : kf * abs q.f ≡ q.f = ap (λ y. kf * y) (sym (height-is q.f)) ∙ build-up q.f in
+    let ff : (n ≡ 1) ⊎ (q.f * q.f ≤ (10 // 1) * C) = elim one [
+          | inl is ↦ inl is
+          | inr (inl is) ↦ let (_, _, go) = first is in inr (last-square C q.f (S.negative q.f) (first-held t 𝟘 𝟘 p z (second-word 0 r) τ) (subst (Sweeps C (first-held t 𝟘 𝟘 p z (second-word 0 r) τ ++ ends)) zero go) up (at-first t p z (second-word 0 r) τ))
+          | inr (inr is) ↦ let (_, _, go) = second is in inr (last-square C q.f (S.negative q.f) (second-held t 𝟘 𝟘 p z (first-word 2 r) τ) (subst (Sweeps C (second-held t 𝟘 𝟘 p z (first-word 2 r) τ ++ ends)) zero go) up (at-second t p z (first-word 2 r) τ))
+        ] in
+    low-by n t C 𝟘 𝟘 τ (abs q.b + abs q.f) q.b q.f r one reads (lin (sizes q.b & sizes q.f) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) bb ff
+      (lin (bb & (mixed q.b q.b).0) (reify atom) unfold follows in tt)
+      (λ is. let (_, _, go) = first is in front C (first-held t 𝟘 𝟘 p z (second-word 0 r) τ) ends 𝟘 (subst (Sweeps C (first-held t 𝟘 𝟘 p z (second-word 0 r) τ ++ ends)) zero go)) (λ is. let (_, _, go) = second is in front C (second-held t 𝟘 𝟘 p z (first-word 2 r) τ) ends 𝟘 (subst (Sweeps C (second-held t 𝟘 𝟘 p z (first-word 2 r) τ ++ ends)) zero go)) longer
+  where
+    p : ℚ
+    p = value (to_bits r.p)
+    z : ℚ
+    z = value (to_bits r.z)

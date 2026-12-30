@@ -1,0 +1,222 @@
+-- The same for a group: the motion of its first joint shows the raise.
+from Prim.Native.Nat use suc, zero
+from Rattle.attack_late.crate.proofs.Refused use lift-word, marked-on, nothing, raised-word, usual
+from Rattle.attack_late.specs use All-rest, lifted, Low, lifted-all, Marked, Marked-first, Rests, Saving-all
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Group use lift-jerk, Moves, TOP, Under-way
+from Rattle.fast.specs.Paced use Raised-joint
+from Rattle.fast.types use Jerk, Plain, mixed-Either, one_check-Limits, pace-Pace, plain-Joint
+from Rattle.group_motion.specs use Arranged, inputs, lines, Together-as
+from Rattle.group_motion.specs.Lines use is-placed, placed
+from Rattle.group_motion.specs.Seen use All-limits, asking, Asks, Evenly, firsts, Limits-jerk, Limits-plain, Motions, plainly, planned, ramps, Said-as, Sees, Solved, Unsolved, Used
+from Rattle.group_motion.specs.Steady use alike, Coasted, idle, inert
+from Rattle.group_motion.types use group-Pace, group-Plan, line-Member
+from Rattle.motion.specs use frozen, frozen-at, infinity
+from Rattle.motion.specs.Seen use Given-jerk, Given-jerk-sides, Holding, Sees-jerk, Sees-plain, Sided-raised, speed
+from Rattle.motion.specs.Sides use a-low, sided, v-low
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.types use Position, Velocity, input-Control, input-Input
+from Rattle.pairs.specs use Pair
+from Rattle.shared_motion.types use sample-Shared
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use Bool, Lift, List, None, Ok, Option, Some, [], cond, eqb, false, length, not, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, nat, 𝟘 as Q0, ◌*◌ as ◌⊠◌
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- The jerk limit of the first joint, and the one that its motion carries.
+abbrev pub given : List line-Member → ℕ
+given [] = 0
+given (m ∷ ms) = to_bits m.input.limits.j_max
+
+abbrev first-of : List sample-Shared → ℕ
+first-of [] = 0
+first-of (g ∷ gs) = g.j
+
+abbrev pub first : group-Plan → ℕ
+first p = first-of p.motions
+
+-- ---- A joint at rest does not move for the planner
+
+resting : (whole : Bool) (i : input-Input) (r t : ℚ) (x : plain-Joint) → Sees whole i r t x → Rests i i.current → Moves x.limits x.current.v x.current.a → ⊥
+resting whole i r t x (_, _, (l, _, sees)) (v0, a0) = by (plainly i) refl sees
+  where
+    by : (b : Bool) → plainly i ≡ b → cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain whole i r x.current x.target t l) (Sees-jerk i r x.current x.target × Limits-jerk whole i r x.current x.target t l) → Moves x.limits x.current.v x.current.a → ⊥
+    by true is (told, _) (inl moves) = moves (nothing (r ⊠ nat 1) _ x.current.v (pace i.control refl) told.2)
+      where
+        pace : (c : input-Control) → i.control ≡ c → val (speed i.control i.current) ≡ Q0
+        pace Position at = ap (λ c. val (speed c i.current)) at ∙ v0
+        pace Velocity at = elim a0 [
+            | inl a0 ↦ ap (λ c. val (speed c i.current)) at ∙ a0
+            | inr (place, _) ↦ absurd (grind_qf only (at, place))
+          ]
+    by true is (told, _) (inr (_, moves)) = moves told.4
+    by false is (told, _) (inl moves) = moves (nothing (r ⊠ r) _ x.current.v v0 told.2)
+    by false is (told, _) (inr (_, moves)) = elim a0 [
+        | inl a0 ↦ moves (nothing r _ x.current.a a0 told.4)
+        | inr (_, none) ↦ absurd (grind_qf only (is, none))
+      ]
+
+same-some : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
+same-some a b h = ap (λ o. elim o [ Some x ↦ x | None ↦ a ]) h
+
+-- The planned joints are some of the group.
+rest-of : (ms : List line-Member) (ws : List Pair) (n : ℕ) (a : input-Input × Pair) → get_elem? (asking (inputs ms) ws) n ≡ Some a → All-rest ms → Rests a.0 a.0.current
+rest-of [] ws n a at rest = absurd (none-in n a at)
+  where
+    none-in : (n : ℕ) (a : input-Input × Pair) → get_elem? {A = input-Input × Pair} [] n ≡ Some a → ⊥
+    none-in n a at = grind_qf only (at)
+rest-of (m ∷ ms) [] n a at rest = absurd (grind_qf only (at))
+rest-of (m ∷ ms) (w ∷ ws) n a at rest = by (λ n at. rest-of ms ws n a at rest.1) (planned m.input) n at
+  where
+    by : ((n : ℕ) → get_elem? (asking (inputs ms) ws) n ≡ Some a → Rests a.0 a.0.current) → (b : Bool) (n : ℕ) → get_elem? (cond b ((m.input, w) ∷ asking (inputs ms) ws) (asking (inputs ms) ws)) n ≡ Some a → Rests a.0 a.0.current
+    by more false n at = more n at
+    by more true zero at = subst (λ a. Rests a.0 a.0.current) (same-some _ _ at) rest.0
+    by more true (suc n) at = more n at
+
+-- A list has something at every place that a list as long has.
+there : {A B : Type 0} (xs : List A) (ys : List B) (n : ℕ) (x : A) → length ys ≡ length xs → get_elem? xs n ≡ Some x → (y : B) × (get_elem? ys n ≡ Some y)
+there [] ys n x same at = absurd (grind_qf only (at))
+there (x' ∷ xs) [] n x same at = absurd (omega only (same))
+there (x' ∷ xs) (y ∷ ys) zero x same at = (y, refl)
+there (x' ∷ xs) (y ∷ ys) (suc n) x same at = there xs ys n x (omega only (same)) at
+
+-- A group at rest is not under way for the planner.
+halted : (ms : List line-Member) (ws ws' : List Pair) (whole : ℕ → Bool) (r t : ℚ) (xs : List plain-Joint) → All-rest ms → Asks whole (asking (inputs ms) ws) r t xs ws' → Under-way xs → ⊥
+halted ms ws ws' whole r t xs rest (long, long', each) ((n, x, at, moves), _) =
+    let (a, at-a) = there xs (asking (inputs ms) ws) n x (sym long) at in
+    let (w, at-w) = there xs ws' n x (long' ∙ sym long) at in
+    resting (whole n) a.0 r t x (each n a x w at-a at at-w).0 (rest-of ms ws n a at-a rest) moves
+
+-- ---- The first joint
+
+no-nought : (n : ℕ) → eqb (suc n) 0 ≡ false
+no-nought n = grind_qf
+
+-- A request for the first joint has its jerk limit, and one under raised limits has that or the one 1024 numbers above it.
+asked-for : (whole : Bool) (i : input-Input) (r t : ℚ) (x : plain-Joint) → plainly i ≡ false → sided i ≡ false → Sees whole i r t x → x.limits.j_max ≡ i.limits.j_max
+asked-for whole i r t x plain same (_, _, (l, held, sees)) =
+    let limits = (subst (λ b. cond b (Sees-plain i r (nat 1) x.current x.target × Limits-plain whole i r x.current x.target t l)
+                    (Sees-jerk i r x.current x.target × Limits-jerk whole i r x.current x.target t l)) plain sees).1 in
+    let l-is : l.j_max ≡ i.limits.j_max =
+      (subst (λ b. cond b (Given-jerk-sides whole i.limits (from_bits (v-low i.limits)) (from_bits (a-low i.limits)) r x.current x.target t l)
+        (Given-jerk whole i.limits r x.current x.target t l)) same limits).0 in
+    let kept = subst (λ b. cond b (All-limits l × ((x.limits ≡ l) ⊎ Sided-raised x.current l x.limits)) (Holding i x.current l x.limits)) same held in
+    elim kept [ | inl is ↦ ap (λ l. l.j_max) is | inr (_, _, _, is, _, _) ↦ is ] ∙ l-is
+
+wider : (x y : plain-Joint) (w : ℕ) → to_bits x.limits.j_max ≡ w → w + 1024 ≤ TOP → Raised-joint x y → (to_bits y.limits.j_max ≡ w) ⊎ (to_bits y.limits.j_max ≡ w + 1024)
+wider x y w is room (inr (_, same)) = inl (ap (λ x. to_bits x.limits.j_max) same ∙ is)
+wider x y w is room (inl (inr (_, same), _)) = inl (ap (λ x. to_bits x.limits.j_max) same ∙ is)
+wider x y w is room (inl (inl (_, _, up), _)) =
+    inr (ap (λ x. to_bits x.limits.j_max) up ∙ ap (λ x. to_bits x) (lift-word x.limits.j_max w is room) ∙ word-bits (w + 1024) (omega only (room)))
+
+-- What the motion of the first joint shows: the jerk limit w, or the one 1024 numbers above it in a group that is under way and gets an answer under raised limits.
+abbrev Seen : List line-Member → List Pair → group-Pace → group-Plan → ℕ → Type 1
+Seen ms ws pace p w = ◌⊎◌ {0, 1} (first p ≡ w) ((¬ (All-rest ms)) × (first p ≡ w + 1024) × Saving-all ms ws pace p)
+
+seen : (m : line-Member) (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (p : group-Plan) (w : ℕ) → lines (m ∷ ms) ≤ 1
+    → (planned m.input ≡ true) × (plainly m.input ≡ false) × (sided m.input ≡ false) → to_bits m.input.limits.j_max ≡ w → w + 1024 ≤ TOP
+    → Arranged (m ∷ ms) ws pace (Ok p) → Seen (m ∷ ms) ws pace p w
+seen m ms ws pace p w one _ is room (_, inr (_, _, _, _, _, (more, _, _, _, _), _, _, _)) = absurd (omega only (one, more))
+seen m ms ws pace p w one (plan, plain, same) is room (raised, inl (_, together)) = by ws together
+  where
+    i : input-Input
+    i = m.input
+    js : List Pair → Pair → List (input-Input × Pair)
+    js ws wait = asking (inputs (m ∷ ms)) (wait ∷ ws)
+    js-is : (ws : List Pair) (wait : Pair) → js ws wait ≡ (i, wait) ∷ asking (inputs ms) ws
+    js-is ws wait = ap (λ b. cond b ((i, wait) ∷ asking (inputs ms) ws) (asking (inputs ms) ws)) plan
+
+    -- The planner's request for the first joint, and the motion.
+    said : (u r : ℚ) (ws : List Pair) (wait : Pair) (found : List (plain-Joint × mixed-Either)) (gs : List sample-Shared) → Motions u r p.duration (inputs (m ∷ ms)) (wait ∷ ws) found gs
+        → (q : plain-Joint) × (rest : List plain-Joint) × (firsts found ≡ q ∷ rest) × (first-of gs ≡ to_bits q.limits.j_max)
+    said u r ws wait found [] h = absurd h
+    said u r ws wait found (g ∷ gs) (d, _, _, rest) =
+        let (q, others, is, words, _) = subst (λ b. cond b
+              ((q : plain-Joint × mixed-Either) × (rest : List (plain-Joint × mixed-Either)) × (found ≡ q ∷ rest) × Said-as u r i d q g
+                × Motions u r p.duration (inputs ms) ws rest gs)
+              (cond (inert i) (Coasted i d g) (Evenly i d g) × Motions u r p.duration (inputs ms) ws found gs)) plan rest in
+        (q.0, firsts others, ap firsts is, shows q words)
+      where
+        shows : (q : plain-Joint × mixed-Either) → Said-as u r i d q g → g.j ≡ to_bits q.0.limits.j_max
+        shows (x, Jerk q) h = h.1.3
+        shows (x, Plain q) h = absurd (false≢true (sym plain ∙ h.0))
+
+    close : (ws : List Pair) (wait : Pair) → Together-as raised (inputs (m ∷ ms)) (wait ∷ ws) pace p → (b : Bool) → raised ≡ b
+        → (beat : pace-Pace) (ws' : List Pair) (xs qs : List plain-Joint) (T : Float) (q x : plain-Joint) → get_elem? xs 0 ≡ Some x → get_elem? qs 0 ≡ Some q
+        → first p ≡ to_bits q.limits.j_max → to_bits x.limits.j_max ≡ w → Used b beat ws' xs qs T → (All-rest (m ∷ ms) → Under-way xs → ⊥) → Seen (m ∷ ms) (wait ∷ ws) pace p w
+    close ws wait h false _ beat ws' xs qs T q x at-x at-q shown known used _ =
+        let one : q ≡ x = same-some q x (sym at-q ∙ ap (λ qs. get_elem? qs 0) used.lower ∙ at-x) in
+        inl (shown ∙ ap (λ x. to_bits x.limits.j_max) one ∙ known)
+    close ws wait h true up beat ws' xs qs T q x at-x at-q shown known (_, moves, _, each, _) still =
+        elim (wider x q w known room (each 0 x q at-x at-q)) [
+          | inl low ↦ inl (shown ∙ low)
+          | inr high ↦ inr ((λ rest. still rest moves), shown ∙ high, subst (λ b. Together-as b (inputs (m ∷ ms)) (wait ∷ ws) pace p) up h)
+        ]
+
+    by : (ws : List Pair) → Together-as raised (inputs (m ∷ ms)) ws pace p → Seen (m ∷ ms) ws pace p w
+    by [] h = absurd h.4.4
+    by (wait ∷ ws) h =
+        let (u, r, found, _, motions, solved) = h.4 in
+        let (q, rest, found-is, shown) = said u r ws wait found p.motions motions in
+        let some : eqb (length (js ws wait)) 0 ≡ false = ap (λ js. eqb (length js) 0) (js-is ws wait) ∙ no-nought (length (asking (inputs ms) ws)) in
+        let (whole, beat, xs, ws', T, c, _, asks, used, _, _, _, _) = subst (λ b. cond {2} b (Lift {0, 1} (raised ≡ false) × Unsolved (inputs (m ∷ ms)) (wait ∷ ws) pace p.duration)
+              (Solved raised (inputs (m ∷ ms)) (wait ∷ ws) pace u r p.duration found)) some solved in
+        let at-j : get_elem? (js ws wait) 0 ≡ Some (i, wait) = ap (λ js. get_elem? js 0) (js-is ws wait) in
+        let (x, at-x) = there (js ws wait) xs 0 (i, wait) asks.0 at-j in
+        let (v, at-v) = there (js ws wait) ws' 0 (i, wait) asks.1 at-j in
+        let known : to_bits x.limits.j_max ≡ w =
+          ap (λ x. to_bits x) (asked-for (whole 0) i r (val T) x plain same (asks.2 0 (i, wait) x v at-j at-x at-v).0) ∙ is in
+        let at-q : get_elem? (firsts found) 0 ≡ Some q = ap (λ qs. get_elem? qs 0) found-is in
+        close ws wait h raised refl beat ws' xs (firsts found) T q x at-x at-q shown known used
+          (λ rest go. halted (m ∷ ms) (wait ∷ ws) ws' whole r (val T) xs rest asks go)
+
+-- ---- Limits k numbers higher
+
+same-lines : (k : ℕ) (ms : List line-Member) → lines (lifted-all k ms) ≡ lines ms
+same-lines k [] = refl
+same-lines k (m ∷ ms) = ap (λ n. cond m.line 1 0 + n) (same-lines k ms)
+
+pub same-length : (k : ℕ) (ms : List line-Member) → length (lifted-all k ms) ≡ length ms
+same-length k [] = refl
+same-length k (m ∷ ms) = ap suc (same-length k ms)
+
+kind : (i : input-Input) → i.control ≡ Position → (0 < to_bits i.limits.v_max) × (to_bits i.limits.v_max ≤ TOP) → (0 < to_bits i.limits.a_max) × (to_bits i.limits.a_max ≤ TOP)
+    → (0 < to_bits i.limits.j_max) × (to_bits i.limits.j_max ≤ TOP) → (planned i ≡ true) × (plainly i ≡ false)
+kind i at v a j =
+    let ice : frozen i ≡ false = (λ n. frozen-at (at n) (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max)) ∙ warm in
+    let free : eqb (to_bits i.limits.j_max) infinity ≡ false = grind_qf only (j) in
+    let set : placed i ≡ true = ap is-placed at in
+    ((λ n. not ((ice n || (not (set n) && (eqb (to_bits i.limits.a_max) infinity && (eqb (to_bits i.limits.j_max) infinity && alike (to_bits i.current.v) (to_bits i.target.v)))))
+        || cond (free n) (not (placed i) || eqb (to_bits i.limits.a_max) infinity) false)),
+     λ n. not (set n) || free n)
+  where
+    warm : frozen-at Position (to_bits i.limits.v_max) (to_bits i.limits.a_max) (to_bits i.limits.j_max) ≡ false
+    warm = grind_qf only (v, a, j)
+
+-- A raise by k is not an answer to the request itself, unless it is one that the contract allows.
+pub all-beyond : (k : ℕ) (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (p : group-Plan) → 1 ≤ k → k ≤ 2048 → Marked-first ms
+    → Arranged (lifted-all k ms) ws pace (Ok p) → Arranged ms ws pace (Ok p) → (¬ (All-rest ms)) × (k ≡ 1024) × Saving-all ms ws pace p
+all-beyond k [] ws pace p some small mark wide own = absurd mark
+all-beyond k (m ∷ ms) ws pace p some small (one, mark) wide own =
+    let i = m.input in
+    let w = to_bits i.limits.j_max in
+    let room : w + 4096 ≤ TOP = mark.1.2.1 in
+    let high = λ (x : Float) (low : Low x). raised-word k x (omega only (small)) low in
+    let (J, S, _) = marked-on k i small mark in
+    let up = lifted k i in
+    let own-kind = kind i mark.0 (omega only (mark.1.0)) (omega only (mark.1.1)) (omega only (mark.1.2)) in
+    let up-kind = kind up mark.0 (omega only (high i.limits.v_max mark.1.0, mark.1.0, small)) (omega only (high i.limits.a_max mark.1.1, mark.1.1, small)) (omega only (J, mark.1.2, small)) in
+    let same = (usual i mark.0 (omega only (mark.1.0)) (omega only (mark.1.1)) mark.2 mark.3 (omega only (mark.1.2))).0 in
+    let own' = seen m ms ws pace p w one (own-kind.0, own-kind.1, same) refl (omega only (room)) own in
+    let wide' = seen (record { input = lifted k i; line = m.line; }) (lifted-all k ms) ws pace p (w + k) (subst (λ n. n ≤ 1) (sym (same-lines k (m ∷ ms))) one) (up-kind.0, up-kind.1, S) J (omega only (room, small)) wide in
+    elim own' [
+      | inl a ↦ absurd (elim wide' [ | inl b ↦ omega only (a, b, some) | inr (_, b, _) ↦ omega only (a, b, some) ])
+      | inr (moves, a, saves) ↦ elim wide' [
+          | inl b ↦ (moves, omega only (a, b), saves)
+          | inr (_, b, _) ↦ absurd (omega only (a, b, some))
+        ]
+    ]

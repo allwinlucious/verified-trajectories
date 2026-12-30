@@ -35,9 +35,8 @@ What the planner promises of an answer ([its contract](../rattle/fast/specs/Clau
 It may also find no answer, and what it says then is no more than that. How rarely that happens is tested
 ([`stress_library.py`](../tests/random/stress_library.py), [`check_late_replans.py`](../tests/checks/check_late_replans.py)).
 
-With limits that differ by direction the planner promises the same, each limit in its own direction, for one joint ([contract](../rattle/fast/specs/Sided.antt)) and for joints with a
-jerk limit in a group by position ([contract](../rattle/fast/specs/Paced.antt)). There an error of the speed counts by at most 16 times the smaller of the two speed limits. In a group
-velocity control and joints on a line are refused with `LimitRange` if a limit differs.
+With limits that differ by direction the planner promises the same, each limit in its own direction, for one joint ([contract](../rattle/fast/specs/Sided.antt)) and for joints in a
+group ([contract](../rattle/fast/specs/Paced.antt)). For one joint and with a jerk limit an error of the speed counts there by at most 16 times that of the smaller of the two speed limits.
 
 **Joints of a group without a jerk limit.** Each may miss the position of its target by `8·2⁻⁵³·s·T`, where `s` is the greatest speed on its way and
 `T` the common time ([contract](../rattle/fast/specs/PlainGroup.antt), [why this much](math.md#next-to-a-tie-without-a-jerk-limit)).
@@ -148,7 +147,7 @@ formalization of the same mathematics.
 - Two choices after a start outside the limits: which joint leads a line if no joint that can lead starts outside its own limits, and the sign of
   a speed of 0 in the state between the way back and the main part.
 - For an `update` of the loop for several joints: which joint is named if several would pass their speed limit after their ends.
-- That the shorter motion next to a jump of the least time is found: the contract allows it and does not ask for it.
+- That a motion is found where one exists, and that the limits are raised by a hair where that saves a detour: the contracts allow both and do not ask for it.
 
 ## The machine that runs it
 

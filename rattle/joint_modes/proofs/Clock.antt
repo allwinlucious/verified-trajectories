@@ -2,6 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod Clock ⦃this_target : ThisTarget⦄ where
 
 -- The time on a motion, and a motion at an exact time: src/clock.rt.
+use RattleFloats.Ieee as Ieee
+from RattleFloats.Support.Numbers use pow_pos
+from native.Rat use nat-mul
+from Rattle.joint_modes.crate.needs use clock-counted-two_sum-requires-goal
+from Rattle.joint_modes.crate.needs use clock-counted-returns-goal
+from RattleFloats.Ieee use of_bits
+from RattleFloats.Proofs.Patterns use of_bits_power
+from RattleFloats.Proofs.ErrorFree use Good, mul_good
+from RattleFloats.Proofs.Exact use Multiple, Short, fl_of_Multiple
+from RattleFloats.Proofs.Rounding use step_pos
+from RattleFloats.Value use step
+from native.Rat use nat-add
+from RattleFloats.Solve.Rat use multiple
+from RattleFloats.Value use fl
 from native.Rat use nat_mono
 from native.Rat use computes
 from Prim.Native.Nat use suc, ◌^◌
@@ -17,8 +31,10 @@ from Rattle.joint_modes.crate.needs use
     clock-jerk_shared-jerk_at-requires-clause-unnamed-1-goal, clock-paired-two_prod-requires-goal, clock-paired-returns-goal, clock-reach-returns-goal,
     clock-snap_pair-returns-then-not-above-goal, clock-snap_pair-returns-then-t-eq0-goal, clock-snap_pair-returns-goal, clock-reading_shared-snap_pair-at-requires-goal,
     clock-reading_shared-reach-requires-goal, clock-reading_shared-moment-found-requires-goal, clock-reading_shared-jerk_of-requires-goal,
-    clock-reading_shared-returns-goal, clock-reading-reach-requires-goal, clock-reading-reading-requires-goal,
-    clock-reading-reading_shared-requires-goal, clock-reading-returns-goal
+    clock-reading_shared-returns-goal, clock-reading_at-reach-requires-goal, clock-reading_at-reading-requires-goal, clock-reading_at-returns-goal,
+    clock-reading_at-reading_shared-requires-goal, clock-reading-reading_at-requires-goal, clock-reading-returns-goal,
+    clock-cycled-paired-requires-goal, clock-cycled-returns-goal, clock-cycled-returns-clause-bounds-goal, clock-cycled-state_at-requires-goal, clock-state_at-reach-span-requires-goal,
+    clock-state_at-reading-requires-goal, clock-state_at-moment-requires-goal, clock-state_at-returns-goal
 from Rattle.joint_modes.crate.proofs.Cycles use shared-arrives-at, shared-bounds-at
 from Rattle.joint_modes.specs use Accelerates, Keeps-motion
 from Rattle.joint_modes.specs.Clock use
@@ -27,7 +43,8 @@ from Rattle.joint_modes.specs.Jerk use Answers, JerkAt, Readable
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.motion.specs.Lemmas.Rounding use word-bits
 from Rattle.motion.specs.Lemmas.Settling use loaded_in, wider_float
-from Rattle.motion.specs.Lemmas.Words use zero-word
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg, zero-word
+from native.Rat use ≤_trans
 from Rattle.motion.specs.Quick use Timed
 from Rattle.motion.specs.Rate use Answers as Answers-own
 from Rattle.pairs.specs use HasProduct, Normal, Pair, Upto, exact as number, part, power
@@ -426,6 +443,63 @@ size_of n d some few low high =
     (lin (is & floor & low) (reify atom) (unfold follows in tt), lin (is & roof & high) (reify atom) (unfold follows in tt),
      λ back. lin (back & floor & low) (reify atom) (unfold follows in tt))
 
+-- A count below 2^53 times a power of 2 loses nothing.
+shifted : (n j : ℕ) (c : Float) → n < 2 ^ 53 → Good c → val c ≡ step binary64 j → nat n ⊠ val c ≼ nat (2 ^ 1000)
+    → IsFinite (Ieee.mul binary64 (of_int binary64 (pos n)) c) × (val (Ieee.mul binary64 (of_int binary64 (pos n)) c) ≡ nat n ⊠ val c)
+shifted n j c few C is most =
+    let (good, n_is) = of_int_exact (pos n) (omega only few) in
+    let whole : Multiple binary64 j (nat n ⊠ val c) = (n, 0, lin (multiple (nat n) is) (reify atom) (unfold follows in tt)) in
+    let up : Q0 ≼ nat n ⊠ val c = lin (nat_mono 0 n omega ✕ (let least : Q0 ≼ val c = native.Rat.total _ _ (subst (λ z. Q0 ≺ z) (sym is) (step_pos binary64 j)) in least)) (reify atom) (unfold follows in tt) in
+    let size : abs (nat n ⊠ val c) ≡ nat n ⊠ val c = O.abs_of_nonneg ℚ_algebra _ up in
+    let least : Q0 ≺ step binary64 j = step_pos binary64 j in
+    let more : nat n ⊞ nat 1 ≼ nat (2 ^ 53) = subst (λ z. z ≼ nat (2 ^ 53)) (nat-add n 1) (nat_mono (n + 1) (2 ^ 53) (omega only few)) in
+    let below : nat n ⊠ val c ≺ nat (2 ^ 53) ⊠ step binary64 j =
+          lin (multiple (nat n) is & more ✕ native.Rat.total _ _ least & least) (reify atom) (unfold follows in tt) in
+    let short : Short binary64 j (nat n ⊠ val c) = subst (λ z. z ≺ nat (2 ^ 53) ⊠ step binary64 j) (sym size) below in
+    let same : val (of_int binary64 (pos n)) ⊠ val c ≡ nat n ⊠ val c = ap (λ z. z ⊠ val c) n_is in
+    let (fine, product) = mul_good _ c good C (subst (λ z. abs z ≼ nat (2 ^ 1020)) (sym same) (lin (size & most) (reify atom) (unfold follows in tt))) in
+    (fine.0, product ∙ ap (fl binary64) same ∙ fl_of_Multiple binary64 j _ whole short)
+
+-- 2^-19 and 2^-72 are steps.
+tall : Good (of_bits binary64 4521614025879977984) × (val (of_bits binary64 4521614025879977984) ≡ step binary64 1055) × (step binary64 1055 ≡ part 19)
+tall = let it = of_bits_power 1004 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 1074) omega, //_same _ _ _ _ (pow_pos 1074) (pow_pos 19) omega)
+
+fine : Good (of_bits binary64 4282923245629341696) × (val (of_bits binary64 4282923245629341696) ≡ step binary64 1002) × (step binary64 1002 ≡ part 72)
+fine = let it = of_bits_power 951 omega omega in (it.0, it.1 ∙ //_same _ _ _ _ (pow_pos 1023) (pow_pos 1074) omega, //_same _ _ _ _ (pow_pos 1074) (pow_pos 72) omega)
+
+parted : (n j e : ℕ) (c : Float) → n < 2 ^ 53 → Good c × (val c ≡ step binary64 j) × (step binary64 j ≡ part e) → part e ≼ nat 1
+    → Upto 1000 (Ieee.mul binary64 (of_int binary64 (pos n)) c) × (val (Ieee.mul binary64 (of_int binary64 (pos n)) c) ≡ nat n ⊠ part e)
+parted n j e c few (C, is, small) one =
+    let up : Q0 ≼ part e = native.Rat.total _ _ (subst (λ z. Q0 ≺ z) small (step_pos binary64 j)) in
+    let c_is : val c ≡ part e = is ∙ small in
+    let some : Q0 ≼ nat n = nat_mono 0 n omega in
+    let most : nat n ≼ nat (2 ^ 53) = nat_mono n (2 ^ 53) (omega only few) in
+    let low : nat n ⊠ part e ≼ nat (2 ^ 53) = lin (most & one ✕ some) (reify atom) (unfold follows in tt) in
+    let (finite, value) = shifted n j c few C is (lin (low & multiple (nat n) c_is) (reify atom) (unfold follows in tt)) in
+    let value' = value ∙ ap (λ z. nat n ⊠ z) c_is in
+    let size : abs (nat n ⊠ part e) ≡ nat n ⊠ part e = O.abs_of_nonneg ℚ_algebra _ (lin (some ✕ up) (reify atom) (unfold follows in tt)) in
+    ((finite, subst (λ z. abs z ≼ power 1000) (sym value') (lin (size & low) (reify atom) (unfold follows in tt))), value')
+
+pub clock-counted-two_sum-requires {𝓁} : clock-counted-two_sum-requires-goal {𝓁}
+clock-counted-two_sum-requires k =
+    ((parted k.high.result 1055 19 _ (omega only k.if-high-ge9007199254740992.is) tall (lin tt (reify atom) (unfold follows in tt))).0,
+     (parted k.low.result 1002 72 _ (omega only k.low.is) fine (lin tt (reify atom) (unfold follows in tt))).0)
+
+pub clock-counted-returns {𝓁} : clock-counted-returns-goal {𝓁}
+clock-counted-returns k = λ at is.
+    let n = k.args.ticks in
+    let high = k.high.result in
+    let low = k.low.result in
+    let (normal, total) = k.two_sum.ensures.sum in
+    let a = (parted high 1055 19 _ (omega only k.if-high-ge9007199254740992.is) tall (lin tt (reify atom) (unfold follows in tt))).1 in
+    let b = (parted low 1002 72 _ (omega only k.low.is) fine (lin tt (reify atom) (unfold follows in tt))).1 in
+    let split : n ≡ high * 2 ^ 53 + low = omega only (k.high.is, k.low.is) in
+    let sum : nat n ≡ nat high ⊠ nat (2 ^ 53) ⊞ nat low = ap nat split ∙ nat-add _ _ ∙ ap (λ z. z ⊞ nat low) (nat-mul high (2 ^ 53)) in
+    let tick_is : tick n ≡ nat n ⊠ part 72 = sym (nat-mul-// n 1 (2 ^ 72) ∙ ap (λ z. z // (2 ^ 72)) (let one : n * 1 ≡ n = omega in one)) in
+    let time : number k.two_sum.result ≡ tick n = lin (total & a & b & tick_is & sum) (reify atom) (unfold follows in tt) in
+    let some : nat 1 ≼ nat n = nat_mono 1 n (omega only k.requires) in
+    subst (Since (tick n)) (some-injective _ _ is) (normal, time, λ back. lin (tick_is & back & some) (reify atom) (unfold follows in tt))
+
 pub clock-paired-two_prod-requires {𝓁} : clock-paired-two_prod-requires-goal {𝓁}
 clock-paired-two_prod-requires k =
     let n = k.args.clock.now.count in
@@ -560,28 +634,115 @@ clock-reading_shared-returns ghosts k = λ out is.
     subst (Answers (Shared m) t) (some-injective _ _ is)
       (shared-reading m t k.in_ok-found.field-0 _ since.2 does' (k.jerk_of.ensures.value _ k.in_ok-jerk_of.is))
 
-pub clock-reading-reach-requires {𝓁} : clock-reading-reach-requires-goal {𝓁}
-clock-reading-reach-requires k = k.paired-at.ensures.value _ k.in_ok-at.is
+pub clock-reading_at-reach-requires {𝓁} : clock-reading_at-reach-requires-goal {𝓁}
+clock-reading_at-reach-requires k = k.requires
 
-pub clock-reading-reading-requires {𝓁} : clock-reading-reading-requires-goal {𝓁}
-clock-reading-reading-requires k = k.reach.ensures.value _ k.in_ok-reach.is
+pub clock-reading_at-reading-requires {𝓁} : clock-reading_at-reading-requires-goal {𝓁}
+clock-reading_at-reading-requires k = k.reach.ensures.value _ k.in_ok-reach.is
 
-pub clock-reading-reading_shared-requires {𝓁} : clock-reading-reading_shared-requires-goal {𝓁}
-clock-reading-reading_shared-requires k = k.paired-at.ensures.value _ k.in_ok-at.is
+pub clock-reading_at-reading_shared-requires {𝓁} : clock-reading_at-reading_shared-requires-goal {𝓁}
+clock-reading_at-reading_shared-requires k = k.requires
 
 own-answers : (tr : sample-Trajectory) (t : ℚ) (out : _) → Answers-own tr t out → Answers (Own tr) t out
 own-answers tr t out (state, kept, aimed, tells, turns) = (state, λ _. kept, aimed, tells.0, tells.1, turns)
 
-pub clock-reading-returns {𝓁} : clock-reading-returns-goal {𝓁}
-clock-reading-returns k = λ out is.
-    let c = k.args.clock.now in
-    let δ = k.args.cycle in
-    let time = (k.paired-at.ensures.value _ k.in_ok-at.is).1 in
+pub clock-reading_at-returns {𝓁} : clock-reading_at-returns-goal {𝓁}
+clock-reading_at-returns k = λ out is.
+    let whole = k.args.whole in
+    let t = number k.args.at in
     elim k.match-m.branch [
       | inl w ↦
-        subst (λ m. Answers m (instant k.args.whole m c δ) out) (sym w.in-Own.is)
-          (own-answers w.in-Own.field-0 (on c δ) out (subst (λ z. Answers-own w.in-Own.field-0 z out) time (w.reading.ensures.value out (sym w.value-is ∙ is))))
+        subst (λ m. Answers m (snap whole m t) out) (sym w.in-Own.is)
+          (own-answers w.in-Own.field-0 t out (w.reading.ensures.value out (sym w.value-is ∙ is)))
       | inr w ↦
-        subst (λ m. Answers m (instant k.args.whole m c δ) out) (sym w.in-Shared.is)
+        subst (λ m. Answers m (snap whole m t) out) (sym w.in-Shared.is)
           (w.reading_shared.ensures.value out (sym w.value-is ∙ is))
     ]
+
+pub clock-reading-reading_at-requires {𝓁} : clock-reading-reading_at-requires-goal {𝓁}
+clock-reading-reading_at-requires k =
+    let (normal, _, some) = k.paired.ensures.value _ k.in_ok-paired.is in
+    let time = (k.paired.ensures.value _ k.in_ok-paired.is).1 in
+    (normal, refl, subst (λ z. Q0 ≺ z) (sym time) some)
+
+pub clock-reading-returns {𝓁} : clock-reading-returns-goal {𝓁}
+clock-reading-returns k = λ out is.
+    let time = (k.paired.ensures.value _ k.in_ok-paired.is).1 in
+    subst (λ t. Answers k.args.m.now (snap k.args.whole k.args.m.now t) out) time (k.reading_at.ensures.value out is)
+
+-- ---- A sample at k·δ
+
+shortest : 4722366482869645 // (2 ^ 72) ≼ value 4517329193108106637
+unfolding computes
+shortest = tt
+
+longest : value 4652007308841189376 ≼ 1000 // (2 ^ 0)
+unfolding computes
+longest = tt
+
+ten : value 4652007308841189376 ≼ power 10
+unfolding computes
+ten = tt
+
+paced : (δ : Float) → T (fits binary64 δ) → 4517329193108106637 ≤ to_bits δ → to_bits δ ≤ 4652007308841189376 → Regular δ
+paced δ fit low high =
+    let (up, _) = loaded_in 10 4652007308841189376 ten omega δ (to_bits δ) (sym (of_bits-to_bits binary64 δ fit)) omega omega in
+    let finite : M.Finite (to_bits δ) = omega only high in
+    (≤_trans _ _ _ shortest (mono 4517329193108106637 (to_bits δ) low omega), ≤_trans _ _ _ (mono (to_bits δ) 4652007308841189376 high omega) longest,
+     (finite, nonneg (to_bits δ) (omega only high)), up.0)
+
+pub clock-cycled-paired-requires {𝓁} : clock-cycled-paired-requires-goal {𝓁}
+clock-cycled-paired-requires k =
+    paced k.args.cycle k.ranges.cycle.0 (omega only (k.to_bits-bits.ensures.value, k.if-bits-lt4517329193108106637.is)) (omega only (k.to_bits-bits.ensures.value, k.if-bits-gt4652007308841189376.is))
+
+own-answers-state : (tr : sample-Trajectory) (t : ℚ) (out : _) → Answers-own tr t out
+    → StateAt (Own tr) t (Ok out.0) × BoundsAt (Own tr) t (Ok out.0) × ArrivesAt (Own tr) t (Ok out.0)
+own-answers-state tr t out (state, kept, aimed, _, _) = (state, λ _. kept, aimed)
+
+pub clock-state_at-reach-span-requires {𝓁} : clock-state_at-reach-span-requires-goal {𝓁}
+clock-state_at-reach-span-requires k = k.requires
+
+pub clock-state_at-reading-requires {𝓁} : clock-state_at-reading-requires-goal {𝓁}
+clock-state_at-reading-requires k = k.reach-span.ensures.value _ k.in_ok-span.is
+
+pub clock-state_at-moment-requires {𝓁} : clock-state_at-moment-requires-goal {𝓁}
+clock-state_at-moment-requires k = k.reach-span.ensures.value _ k.in_ok-span.is
+
+pub clock-state_at-returns {𝓁} : clock-state_at-returns-goal {𝓁}
+clock-state_at-returns k = λ out is.
+    let t = number k.args.at in
+    elim k.match-m.branch [
+      | inl w ↦
+        let same = some-injective _ _ (sym w.value-is ∙ is) in
+        subst (λ m. StateAt m t (Ok out) × BoundsAt m t (Ok out) × ArrivesAt m t (Ok out)) (sym w.in-Own.is)
+          (subst (λ z. StateAt (Own w.in-Own.field-0) t (Ok z) × BoundsAt (Own w.in-Own.field-0) t (Ok z) × ArrivesAt (Own w.in-Own.field-0) t (Ok z)) same
+            (own-answers-state w.in-Own.field-0 t _ (w.reading.ensures.value _ w.in_ok-reading.is)))
+      | inr w ↦
+        let m = w.in-Shared.field-0 in
+        let same = some-injective _ _ (sym w.value-is ∙ is) in
+        let read = (w.moment.ensures.value _ w.in_ok-moment.is).1.0 in
+        subst (λ m. StateAt m t (Ok out) × BoundsAt m t (Ok out) × ArrivesAt m t (Ok out)) (sym w.in-Shared.is)
+          (subst (λ z. StateAt (Shared m) t (Ok z) × BoundsAt (Shared m) t (Ok z) × ArrivesAt (Shared m) t (Ok z)) same
+            (read, shared-bounds-at m t (Ok w.in_ok-moment.field-0.state) read, shared-arrives-at m t (Ok w.in_ok-moment.field-0.state) read))
+    ]
+
+pub clock-cycled-state_at-requires {𝓁} : clock-cycled-state_at-requires-goal {𝓁}
+clock-cycled-state_at-requires k =
+    let (normal, is, some) = k.paired.ensures.value _ k.in_ok-paired.is in
+    (normal, refl, subst (λ z. Q0 ≺ z) (sym is) some)
+
+pub clock-cycled-returns {𝓁} : clock-cycled-returns-goal {𝓁}
+clock-cycled-returns k = λ out got.
+    let m = k.args.m.now in
+    let δ = k.args.cycle in
+    let regular = paced δ k.ranges.cycle.0 (omega only (k.to_bits-bits.ensures.value, k.if-bits-lt4517329193108106637.is)) (omega only (k.to_bits-bits.ensures.value, k.if-bits-gt4652007308841189376.is)) in
+    let (_, is, some) = k.paired.ensures.value _ k.in_ok-paired.is in
+    let time = is ∙ on-count (record { count = k.args.count; passed = 0 }) δ refl in
+    (regular, subst (λ z. Q0 ≺ z) (sym is ∙ time) some, subst (λ z. StateAt m z (Ok out)) time (k.state_at.ensures.value out got).0)
+
+pub clock-cycled-returns-clause-bounds {𝓁} : clock-cycled-returns-clause-bounds-goal {𝓁}
+clock-cycled-returns-clause-bounds k = λ out got.
+    let m = k.args.m.now in
+    let time = (k.paired.ensures.value _ k.in_ok-paired.is).1 ∙ on-count (record { count = k.args.count; passed = 0 }) k.args.cycle refl in
+    let (_, bounds, arrives) = k.state_at.ensures.value out got in
+    subst (λ z. BoundsAt m z (Ok out) × ArrivesAt m z (Ok out)) time (bounds, arrives)
