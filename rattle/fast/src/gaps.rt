@@ -7,7 +7,7 @@
 use pairs::exact::Pair;
 use pairs::exact::two_prod;
 use pairs::once;
-use pairs::once::{by, twofold};
+use pairs::once::{by, minus, plus, twofold};
 use pairs::pair::{add, multiply, subtract};
 
 use crate::group::{Known, arrives_in, certify, join, known_of, lands, roughly, spanned};
@@ -51,9 +51,9 @@ fn seen(s: &Sums) -> Seen
         f: s.af,
         cap: s.cap,
         speed: s.speed.high,
-        above: once::by(0.5, subtract(limits, both).high),
-        under: once::by(0.5, add(limits, both).high),
-        ends: once::plus(once::size(s.u.high), once::size(s.w.high)),
+        above: by(0.5, subtract(limits, both).high),
+        under: by(0.5, add(limits, both).high),
+        ends: plus(once::size(s.u.high), once::size(s.w.high)),
         jerk: s.jerk,
     }
 }
@@ -487,42 +487,66 @@ struct Course {
     size: f64,
 }
 
+/// A number as it is seen in the direction.
 #[inline(always)]
 #[total]
-fn course(q: &Seen, sign: f64, time: f64) -> Course {
-    let span = time * q.jerk;
-    let (b, f) = (sign * q.b, sign * q.f);
-    let mean = if (b * f > 0.0) & (min(b.abs(), f.abs()) > span) { 0.5 * (b + f) } else { 0.0 };
-    let (b, f, change) = (b - mean, f - mean, sign * q.change - mean * span);
-    let size = b * b + f * f + change.abs() + mean.abs() * span;
-    Course { span, mean, b, f, up: q.cap - mean, down: q.cap + mean, change, size }
+fn facing(sign: f64, x: f64) -> f64
+    requires { specs.One-way sign × specs.IsFinite x }
+    ensures facing { specs.IsFinite result × (specs.val result ≡ specs.faced sign (specs.val x)) }
+{
+    if sign > 0.0 { x } else { -x }
+}
+
+#[inline(always)]
+#[total]
+fn course(q: &Seen, sign: f64, time: f64) -> Course
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely time }
+    ensures course { specs.Course-of q.now sign time result }
+{
+    let span = by(time, q.jerk);
+    let (b, f) = (facing(sign, q.b), facing(sign, q.f));
+    let one_side = ((b > 0.0) & (f > 0.0)) | ((b < 0.0) & (f < 0.0));
+    let mean = if one_side & (min(once::size(b), once::size(f)) > span) { by(0.5, plus(b, f)) } else { 0.0 };
+    let (b, f, change) = (minus(b, mean), minus(f, mean), minus(facing(sign, q.change), by(mean, span)));
+    let size = plus(plus(plus(by(b, b), by(f, f)), once::size(change)), by(once::size(mean), span));
+    Course { span, mean, b, f, up: minus(q.cap, mean), down: plus(q.cap, mean), change, size }
 }
 
 /// The least peak and hold of a motion that ends fastest and gets furthest.
 #[inline(always)]
 #[total]
-fn one_peak(x: &Course) -> (f64, f64) {
-    let p = 0.5 * (x.span + (x.b + x.f));
-    if p > x.up { (x.up, 2.0 * (p - x.up)) } else { (p, 0.0) }
+fn one_peak(x: &Course) -> (f64, f64)
+    requires { specs.Coursed x.now }
+    ensures peak { specs.Peak-of x.now result.0 result.1 }
+{
+    let p = by(0.5, plus(x.span, plus(x.b, x.f)));
+    if p > x.up { (x.up, by(2.0, minus(p, x.up))) } else { (p, 0.0) }
 }
 
 /// By how much the end with one peak is faster than the target, and by how much that may be wrong.
 #[inline(always)]
 #[total]
-fn gained(x: &Course) -> (f64, f64) {
+fn gained(x: &Course) -> (f64, f64)
+    requires { specs.Coursed x.now }
+    ensures gained { (q : _) (sign : _) (time : _) → specs.Course-of q sign time x.now → specs.Gained-by q sign time result.0 result.1 }
+{
     let (p, h) = one_peak(x);
-    let more = p * (p + h);
-    (more - x.change - 0.5 * (x.b * x.b + x.f * x.f), GRAIN * (more.abs() + x.size))
+    let more = by(p, plus(p, h));
+    (minus(minus(more, x.change), by(0.5, plus(by(x.b, x.b), by(x.f, x.f)))), by(GRAIN, plus(once::size(more), x.size)))
 }
 
-const GRAIN: f64 = 8.881784197001252e-16;
+/// 2^-49.
+const GRAIN: f64 = 1.7763568394002505e-15;
 
 /// Whether no motion of the time ends as fast as the target, but for this.
 #[inline(always)]
 #[total]
-fn lacks(q: &Seen, sign: f64, time: f64, may: f64) -> bool {
+fn lacks(q: &Seen, sign: f64, time: f64, may: f64) -> bool
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely time × specs.Upto 100 may }
+    ensures lacks { result ≡ true → specs.Lacks-by q.now sign time may }
+{
     let (more, off) = gained(&course(q, sign, time));
-    more + off < -may
+    plus(more, off) < -may
 }
 
 /// Whether the fastest end is too slow at all times between these two: what it gains first falls and then rises with the time.
