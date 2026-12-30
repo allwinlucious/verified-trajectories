@@ -1,7 +1,8 @@
 // The trial of bang.hpp next to the library, through its C interface, and next to Ruckig, through its public C++ interface: the same seeded requests.
 //     compare LIB answers JOINTS KIND CASES SEED    how far the durations differ, and what a judge in 113 bits says of both
 //     compare LIB time    JOINTS KIND CASES SEED    ns a call, the smallest of 30 rounds that alternate
-//     compare LIB count WHO JOINTS KIND CASES SEED  one round of trial, library, textbook, read or ruckig, for callgrind --collect-atstart=no
+//     compare LIB count WHO JOINTS KIND CASES SEED  one round of trial, front, library, textbook, ruckig or none, for callgrind --collect-atstart=no
+//     compare LIB records JOINTS KIND CASES SEED    how far states on the records of front.hpp and of the library, both sampled by the library, differ
 //     compare LIB show    JOINTS KIND CASES SEED    prints the requests with the largest difference
 // KIND: rest, moving (to rest), through (to a moving target), sampled and onward (on such a motion already), tie (one joint next to a jump), ties (all),
 // speed (one joint outside), all (all outside), halved (moving, then all limits halved), and the hard ones: wide (limits, speeds and ways over many
@@ -21,7 +22,7 @@
 #include <vector>
 
 #include "bang.hpp"
-#include "motion.h"
+#include "front.hpp"
 #ifdef RUCKIG
 #include <ruckig/ruckig.hpp>
 #endif
@@ -257,6 +258,13 @@ template <size_t N> __attribute__((noinline)) static double by_trial(const Cases
     return bang::plan(&c.asked[N * i], N, rooms, motions) == bang::OK ? motions[0].T : -1;
 }
 
+static motion_move fronts[16];
+static motion_trajectory fronted;
+template <size_t N> __attribute__((noinline)) static uint32_t by_front(const Cases<N> &c, size_t i) {
+    if (N == 1) return bang::front(&c.inputs[i], &fronted);
+    return bang::front(&c.joints[N * i], N, fronts, nullptr, nullptr);
+}
+
 static bang::Ramps ramps;
 __attribute__((noinline)) static double by_book(const Request &r) { return bang::textbook(r, ramps); }
 
@@ -290,17 +298,19 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
         for (size_t i = 0; i < n; ++i) {
             if (who == "library") by_library(lib, c, i, false);
             if (who == "trial") by_trial(c, i);
+            if (who == "front") by_front(c, i);
 #ifdef RUCKIG
             if (who == "ruckig") theirs.ask(i);
 #endif
         }
-        const int k = who == "library" ? 0 : who == "trial" ? 1 : who == "textbook" ? 2 : who == "ruckig" ? 3 : 4;
+        const int k = who == "library" ? 0 : who == "trial" ? 1 : who == "textbook" ? 2 : who == "ruckig" ? 3 : who == "front" ? 5 : 4;
         double sum = 0;
         for (size_t i = 0; i < n; ++i) {
             CALLGRIND_TOGGLE_COLLECT;
             if (k == 0) by_library(lib, c, i, false);
             else if (k == 1) by_trial(c, i);
             else if (k == 2) sum += by_book(c.asked[N * i]);
+            else if (k == 5) by_front(c, i);
 #ifdef RUCKIG
             else if (k == 3) theirs.ask(i);
 #endif
@@ -310,10 +320,10 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
         return 0;
     }
     if (what == "time") {
-        double best[4] = {1e300, 1e300, 1e300, 1e300};
+        double best[5] = {1e300, 1e300, 1e300, 1e300, 1e300};
         const int again = std::max<int>(1, 4000 / (int)n);
         for (int round = 0; round < 30; ++round)
-            for (int k = 0; k < 4; ++k) {
+            for (int k = 0; k < 5; ++k) {
                 double sum = 0, start = now();
                 for (int a = 0; a < again; ++a)
                     for (size_t i = 0; i < n; ++i) {
@@ -322,14 +332,37 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
 #ifdef RUCKIG
                         if (k == 2) sum += theirs.ask(i);
 #endif
+                        if (k == 4) sum += by_front(c, i);
                         if (k == 3 && N == 1) sum += by_book(c.asked[i]);
                     }
                 best[k] = std::min(best[k], (now() - start) / (n * again));
                 sink = sum;
             }
-        std::printf("%zu %-8s library %7.1f  trial %6.1f  ruckig %6.1f", N, kind.c_str(), best[0], best[1], best[2]);
+        std::printf("%zu %-8s library %7.1f  trial %6.1f  front %6.1f  ruckig %6.1f", N, kind.c_str(), best[0], best[1], best[4], best[2]);
         if (N == 1) std::printf("  textbook %5.1f", best[3]);
         std::printf(" ns\n");
+        return 0;
+    }
+    if (what == "records") {
+        size_t seen = 0, refused = 0, apart = 0;
+        double p = 0, v = 0;
+        for (size_t i = 0; i < n; ++i) {
+            double L = by_library(lib, c, i, true), F = -1;
+            if (by_front(c, i)) continue;
+            motion_span span;
+            if (N == 1 ? lib.duration(&fronted, &F) : lib.all(fronts, N, &span)) { ++refused; continue; }
+            if (N > 1) F = span.last;
+            if (L < 0 || std::fabs(F - L) > 1e-12 * L) { ++apart; continue; }
+            ++seen;
+            for (int k = 0; k <= 16; ++k) {
+                motion_state a[N], b[N];
+                double t = std::min(F, L) * k / 16;
+                if (N == 1 ? lib.one(&trajectory, t, a) || lib.one(&fronted, t, b) : lib.sample(moves, N, t, a, N) || lib.sample(fronts, N, t, b, N)) { ++refused; break; }
+                for (size_t x = 0; x < N; ++x) p = std::max(p, std::fabs(a[x].p - b[x].p)), v = std::max(v, std::fabs(a[x].v - b[x].v));
+            }
+        }
+        std::printf("%zu %-8s %zu | records compared %zu, refused by the library's functions %zu, duration differs %zu | positions differ by up to %.0e, speeds by up to %.0e\n",
+                    N, kind.c_str(), n, seen, refused, apart, p, v);
         return 0;
     }
     // Later than the judge allows: more than 2^-38 of the time and 2^-40 s after a common time at which each misses by 6 units at most.
@@ -386,7 +419,7 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
 }
 
 int main(int argc, char **a) {
-    if (argc < 7) return std::fprintf(stderr, "compare LIB answers|time|show|count [WHO] JOINTS KIND CASES SEED\n"), 1;
+    if (argc < 7) return std::fprintf(stderr, "compare LIB answers|time|records|show|count [WHO] JOINTS KIND CASES SEED\n"), 1;
     Library lib(a[1]);
     std::string what = a[2], who = what == "count" ? a[3] : "";
     char **b = a + (what == "count" ? 4 : 3);
