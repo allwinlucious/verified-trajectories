@@ -1,5 +1,5 @@
 -- The request for rest from a state within the limits keeps all rules, so it is refused only if no motion was found.
-from RattleGenerated.Prelude use Bool, Err, false, Ok, Result, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌<◌
+from RattleGenerated.Prelude use Bool, Err, false, Ok, Result, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌<◌, ◌-◌ as ◌-ₙ◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use Finite, Limit, Relaxed, Within, Zero, extended, frozen, infinity, served, value, zero?
 from Rattle.motion.specs.Answer use Planned, Planned-even, Searched, Unfound, special, without
@@ -9,9 +9,9 @@ from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low, limit-pos
 from Rattle.motion.specs.Lemmas.Words use zero-of
 from Rattle.motion.specs.Rules use HoldsFor, unlimited
 from Rattle.motion.specs.Apart use Sided
-from Rattle.motion.specs.Sides use even, sided
+from Rattle.motion.specs.Sides use a-low, even, Inside as Between, low, matches, sided
 from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
-from Rattle.motion.specs.Stop use Inside, halt, still
+from Rattle.motion.specs.Stop use halt, Inside, still, Stoppable
 from Rattle.motion.specs.Seen use Plainly, Ramp-words
 from Rattle.motion.types use
     sample-Trajectory, Velocity, input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, Control, Line, Joints,
@@ -110,57 +110,6 @@ pub halt-ruled : (s : input-State) (l : input-Limits) → Inside s l → Keeps-r
 halt-ruled s l h = halt-rules s l h.1.1 h.1.2
     (h.0.0, h.0.1, or-none (unlimited (halt s l)) h.0.2, or-none (unlimited (halt s l)) (to_bits l.a_max, inl (h.3, refl), h.1.1, h.3))
 
--- With equal limits it goes to the planner, so the error is the one for a motion that was not found.
-pub halt-refused : (s : input-State) (l : input-Limits) (e : input-Error) → even l ≡ true → Inside s l → Planned (halt s l) (Err e) → e ≡ TrajectoryDuration
-halt-refused s l e same h plan =
-    let i = halt s l in
-    let plan = subst (λ b. cond b (Sided i (Err e)) (Planned-even i (Err e))) level plan in
-    let plan = subst (λ b. cond b (Lift (Opened i (Err e))) (cond (without i) (Lift (Ramped i (Err e))) (Searched i (Err e)))) plain plan in
-    named e (subst (λ b. cond b (Lift (Ramped i (Err e))) (Searched i (Err e))) (finite-word _ h.1.2) plan).lower
-  where
-    level : sided (halt s l) ≡ false
-    level = grind_qf only (same)
-
-    plain : special (halt s l) ≡ false
-    plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (halt-usual s l h)
-
-    named : (e : input-Error) → Unfound (halt s l) e → e ≡ TrajectoryDuration
-    named InvalidInput bad = absurd (bad (halt-ruled s l h))
-    named TrajectoryDuration h = refl
-    named LimitRange (_, inl (bad, _)) = absurd (grind_qf only (bad))
-    named LimitRange (_, inr none') = absurd (false≢true (sym (finite-word _ h.1.1) ∙ grind_qf only (none')))
-    named NoMotion h = absurd h
-    named Unbounded h = absurd h
-
--- What the planner found for it.
-pub halt-found : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → even l ≡ true → Inside s l → Planned (halt s l) (Ok tr) → Plainly (halt s l) tr
-halt-found s l tr same h plan =
-    let i = halt s l in
-    let plan = subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) level plan in
-    let plan = subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (without i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) plain plan in
-    (subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) (finite-word _ h.1.2) plan).1
-  where
-    level : sided (halt s l) ≡ false
-    level = grind_qf only (same)
-
-    plain : special (halt s l) ≡ false
-    plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (halt-usual s l h)
-
--- That no motion was found is an answer to it.
-pub halt-none : (s : input-State) (l : input-Limits) → even l ≡ true → Inside s l → Planned (halt s l) (Err TrajectoryDuration)
-halt-none s l same h =
-    let i = halt s l in
-    let r : Result sample-Trajectory input-Error = Err TrajectoryDuration in
-    subst (λ b. cond b (Sided i r) (Planned-even i r)) (sym level)
-      (subst (λ b. cond b (Lift (Opened i r)) (cond (without i) (Lift (Ramped i r)) (Searched i r))) (sym plain)
-        (subst (λ b. cond b (Lift (Ramped i r)) (Searched i r)) (sym (finite-word _ h.1.2)) (record { lower = halt-ruled s l h })))
-  where
-    level : sided (halt s l) ≡ false
-    level = grind_qf only (same)
-
-    plain : special (halt s l) ≡ false
-    plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (halt-usual s l h)
-
 -- ---- With limits that are neither infinite nor 0, from any state
 
 pub halt-even : (l : input-Limits) (s : input-State) → even l ≡ true → sided (halt s l) ≡ false
@@ -229,25 +178,26 @@ searched-from s l r la lj plan =
     plain : special (halt s l) ≡ false
     plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (any-usual s l la lj)
 
--- Where there is a motion, that none was found is an answer too.
-pub halt-lost : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Limit (to_bits l.a_max) → Limit (to_bits l.j_max) → Planned (halt s l) (Ok tr)
-    → Planned (halt s l) (Err TrajectoryDuration)
-halt-lost s l tr la lj plan = by (sided (halt s l)) plan
-  where
-    by : (b : Bool) → cond b (Sided (halt s l) (Ok tr)) (Planned-even (halt s l) (Ok tr)) → cond b (Sided (halt s l) (Err TrajectoryDuration)) (Planned-even (halt s l) (Err TrajectoryDuration))
-    by true h = record { lower = h.0 }
-    by false h = halt-searched s l _ la lj (record { lower = (searched-from s l _ la lj h).0 })
-
 -- Its words are three ramps.
 abbrev pub Halt-words : input-State → input-Limits → sample-Trajectory → Type 0
 Halt-words s l tr =
     (down : Bool) × (w w0 w1 w2 : ℕ) × (𝟘 ≤ value w0) × (𝟘 ≤ value w1) × (𝟘 ≤ value w2) × Ramp-words Velocity (halt s l) w w0 w1 w2 tr down
 
-pub halt-words : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Limit (to_bits l.a_max) → Limit (to_bits l.j_max) → Planned (halt s l) (Ok tr) → Halt-words s l tr
-halt-words s l tr la lj plan = by (sided (halt s l)) plan
+-- ---- From within the limits the formula serves
+
+-- Equal limits are the same word.
+pub low-same : (hi lo : ℕ) (b : Bool) → zero? lo ≡ b → matches hi lo ≡ true → low hi lo ≡ hi
+low-same hi lo true z e = ap (λ b. cond b hi (lo -ₙ 9223372036854775808)) z
+low-same hi lo false z e = ap (λ b. cond b hi (lo -ₙ 9223372036854775808)) z ∙ grind_qf
+
+pub same-low : (l : input-Limits) → even l ≡ true → a-low l ≡ to_bits l.a_max
+same-low l e = low-same (to_bits l.a_max) (to_bits l.a_min) (zero? (to_bits l.a_min)) refl (both (matches (to_bits l.v_max) (to_bits l.v_min)) (matches (to_bits l.a_max) (to_bits l.a_min)) e)
   where
-    by : (b : Bool) → cond b (Sided (halt s l) (Ok tr)) (Planned-even (halt s l) (Ok tr)) → Halt-words s l tr
-    by true (_, (_, _, _, _, _, _, _, _, q, _, _, _, _, _, _, _, (w0, w1, w2, w, _, _, _, _, (T0, T1, T2), hold))) = (q.down, w, w0, w1, w2, T0, T1, T2, hold)
-    by false h =
-        let (_, (_, _, _, _, _, _, _, q, _, _, _, _, (_, _, _, _, _, (w0, w1, w2, w, _, _, _, _, (T0, T1, T2), hold)))) = searched-from s l _ la lj h in
-        (q.down, w, w0, w1, w2, T0, T1, T2, hold)
+    both : (x y : Bool) → (x && y) ≡ true → y ≡ true
+    both true y e = e
+    both false y e = absurd (false≢true e)
+
+pub inside-stoppable : (s : input-State) (l : input-Limits) → even l ≡ true → Inside s l → Stoppable s l
+inside-stoppable s l same ((fp, fv, fa), (_, la, lj), _, (wl, wh, _, _), _) =
+    let low = sym (same-low l same) in
+    (fp, ((fv, fa), (subst Limit low la, la, lj), subst (λ w. Between (value (to_bits s.a)) (value w) (value (to_bits l.a_max))) low (wl, wh)))
