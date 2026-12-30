@@ -1193,7 +1193,7 @@ acceleration `a0`:
 | Limits and start | The stop |
 |---|---|
 | `a_max` and `j_max` finite and above 0, `a0` within its limit | the shortest of all |
-| the same, `a0` past its limit by at most `10⁻¹²` of the larger of the two limits | the shortest of all under the limit `\|a0\|` on that side |
+| the same, `a0` past its limit by at most `10⁻¹²` of the larger of the two limits | the shortest of all under the limit `\|a0\|` on that side. No limit goes up to `10⁹`, so an `\|a0\|` of that size counts as farther past |
 | the same, `a0` farther past its limit, and that limit is the same in both directions | the acceleration goes back to the limit at the rate `j_max`, which nothing does faster (chapter 4); then the shortest stop from there |
 | `a0` farther past its limit, and the two limits differ | none: `InvalidInput` ([chapter 9](#promise-a-stop-under-limits-per-direction)) |
 | `a_max = ∞` | the shortest of all, under any limit of the acceleration. It holds no peak |
