@@ -15,7 +15,7 @@ from collections import Counter
 from fractions import Fraction as F
 from pathlib import Path
 
-from check_fast import Motion
+from check_fast import NO_ANSWER, Motion
 from check_fast_plain import MOST_REFUSED, Limits, Request, State
 
 DRAWN = ("from rest to rest", "to rest", "no acceleration", "at a speed limit", "any states")
@@ -151,7 +151,7 @@ def main():
         for q, time in requests:
             code, r = answer(q)
             if code:
-                said["no answer"] += 1
+                said["no answer" if code == NO_ANSWER else f"status {code}"] += 1
                 continue
             broken = fault(q, r)
             if broken:

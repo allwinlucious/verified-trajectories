@@ -2,7 +2,8 @@
 pub mod Lemmas
 pub mod Cycling
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleTriples.Tests use T
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use
     ⊤, Bool, Err, None, Ok, Option, Result, Some, eqb, false, leb, ltb, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, Lift
@@ -15,7 +16,8 @@ from Rattle.motion.specs use Sampled as Sampled-main, Fit-target, Holds-exact, A
 from Rattle.motion.specs.Answer use Always, Jerk-on, Planned as Planned-main, Safe as Safe-main
 from Rattle.motion.specs.Jerk use Bounded, Jerked, Over, Rated, Still, Under
 from Rattle.motion.specs.Replan use Pace, aims, elapsed, here, product, same, Replanned as Replanned-main, unlimited as free
-from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Stop use Halts, Stoppable, Stops, halt, still
+from Rattle.motion.specs.Braking use Soonest as Least
 from Rattle.motion.specs.Sides use Directed, Speed-allowed, sided
 from Rattle.motion.specs.Reason use First, Holds, number, unlimited
 from Rattle.motion.types use
@@ -600,16 +602,28 @@ Jerks m t r =
 
 -- ---- The stop
 
--- The stop of motion, or the recovery and the fastest change to rest if the start is outside. From any other start motion's answer is
--- the one that the contract admits, also a refusal. An infinite or a zero speed limit is one that motion's stop takes.
+-- The numbers of a state are numbers of binary64.
+abbrev pub Fit-state : input-State → Type 0
+Fit-state s = T (fits binary64 s.p) × T (fits binary64 s.v) × T (fits binary64 s.a)
+
+-- The way back, and then the stop of motion from the state s' in which it ends. No stop from there is shorter.
+abbrev pub Caught : input-State → input-Limits → Result parts-Motion input-Error → Type 1
+Caught s l (Ok m) =
+    (s' : input-State) × Returned (halt s l) (Ok (m.lead, s')) × Lift {0, 1} (Fit-state s')
+    × Stops s' l (Ok m.main) × Lift {0, 1} (Halts s' l (Ok m.main)) × (Stoppable s' l → Least s' still l (Ok m.main))
+Caught s l (Err e) =
+    ◌⊎◌ {1, 1} (Returned (halt s l) (Err e))
+      ((w : parts-Lead × input-State) × Returned (halt s l) (Ok w) × Lift {0, 1} (Fit-state w.1)
+       × Stops w.1 l (Err e) × (Stoppable w.1 l → Least w.1 still l (Err e)))
+
+-- The stop of motion, or the way back and then a stop, if the start is outside. An infinite or a zero speed limit is one that motion's stop takes.
 abbrev pub Stopped : input-State → input-Limits → Result parts-Motion input-Error → Type 1
 Stopped s l (Ok m) =
     ◌⊎◌ {1, 1} (Lift {0, 1} (m.lead ≡ none) × Stops s l (Ok m.main) × Lift {0, 1} (Halts s l (Ok m.main)))
-      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Planned (halt s l) (Ok m)
-       × Lift {0, 1} (Safe (halt s l) (Ok m)))
+      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Caught s l (Ok m))
 Stopped s l (Err e) =
     ◌⊎◌ {1, 1} (Stops s l (Err e) × Lift {0, 1} (((e ≡ InvalidInput) → ⊥) ⊎ ((¬ Speed-allowed l) ⊎ (¬ (Out (halt s l))))))
-      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Planned (halt s l) (Err e))
+      (Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l)) × Caught s l (Err e))
 
 -- ---- A plan in every cycle
 

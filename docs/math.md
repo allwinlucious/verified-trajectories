@@ -664,9 +664,8 @@ least one. The program takes the formula in exact numbers and rounds `p` and eac
 no hold sheds more speed than there is, so nothing has to be checked afterwards, and the time is never longer than the least one. What is lost is
 a little of the change of speed, which is less than the end may miss.
 
-One case needs care. If the start is farther from 0 than the limit `P` of the push, on the other side, which takes limits per direction, the first
-ramp is so long that its rounding counts next to `P`. The ramp then ends at some `r` a little below `P`, and the hold is calculated at `r`, not at
-`P`. So the end is as good as before, and the hold is longer by at most the share `2⁻⁵⁰·|a0|/P`.
+The hold is computed as if the first ramp had reached `p` exactly. So its rounding cannot make the stop longer, and it costs the end no more than
+the other roundings do, also where that ramp starts far on the other side of 0.
 
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
 the largest bound), `Recovery.exists_stop`.
