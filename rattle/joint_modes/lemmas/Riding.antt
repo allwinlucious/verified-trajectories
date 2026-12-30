@@ -6,7 +6,11 @@ from Rattle.motion.specs.Lemmas.Beside use Along, Entry, In, planned, step, Two
 from Rattle.motion.specs.Lemmas.Reals use radd, rmul, rsub
 from Rattle.motion.specs.Lemmas.Nearby use same as as-is, back, five, jerk-down, jerk-up, less, muls, none, plus, seven, turned, way
 from Rattle.motion.specs.Lemmas.RowLeft use cruise-left, first-left, left-of, second-left
-from Rattle.motion.specs.Lemmas.Loose use Rough
+from Rattle.motion.specs.Lemmas.Loose use idle-phase, Rough
+from Rattle.fast.specs.Group use closing, opening
+from Rattle.fast.specs.Directed use Follows
+from RattleFloats.Proofs.Sizes use rat-abs
+from RattleFloats.Solve.Real use ℝ_algebra
 from Rattle.fast.specs.Lemmas.Floats use both, plain, product, sizes
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path
 use Rattle.shared_motion.specs as S
@@ -17,7 +21,7 @@ from native.Rat use leb→≤, total
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as R
-from reals.Rational.Rat use abs, leb, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.Rat use abs, leb, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from reals.Rational.RatLaws use ℚ_algebra, ≤_dec
 use reals.Solver.Order as O
 from std.Bool use false≢true, not
@@ -250,3 +254,41 @@ around-agree n t I b f B Φ P Z H K s es h =
 planned-both : (J : ℚ) (es es' : List Entry) → planned J (es ++ es') ≡ planned J es ++ planned J es'
 planned-both J [] es' = refl
 planned-both J ((k, t, l) ∷ es) es' = λ i. (real (k * J), real t) ∷ planned-both J es es' i
+
+-- ---- The planner's course as phases with these words beside them
+
+idle-last : (L H N P k k' t : ℝ) (ps : List (ℝ × ℝ)) (x u b : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → t ≡ R.𝟘
+    → Follows L H N P (ps ++ ((k, t) ∷ [])) x u b End → Follows L H N P (ps ++ ((k', t) ∷ [])) x u b End
+idle-last L H N P k k' t [] x u b End is f = idle-phase L H N P k k' t [] x u b End is f
+idle-last L H N P k k' t ((j, l) ∷ ps) x u b End is (h, f) = (h, idle-last L H N P k k' t ps _ _ _ End is f)
+
+-- An acceleration has the same sign for the planner, or it took it for 0.
+abbrev pub Same-way : (b B : ℚ) → Type 0
+Same-way b B = (b ≡ 𝟘) ⊎ (S.negative b ≡ S.negative B)
+
+pub around-planned : (J I b f B Φ : ℚ) (L H N P : ℝ) (es : List Entry) (x u : ℝ) (End : ℝ → ℝ → ℝ → Type 1) → Same-way b B → Same-way f Φ
+    → Follows L H N P (opening b (real J) (real I) ++ (planned J es ++ closing f (real J) (real I))) x u (real b) End → Follows L H N P (planned J (around I b f B Φ es)) x u (real b) End
+around-planned J I b f B Φ L H N P es x u End sb sf go =
+    let at-b : Follows L H N P ((real (back (S.negative b) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative f) * J), real (I * abs f)) ∷ []))) x u (real b) End =
+          subst (λ ps. Follows L H N P ps x u (real b) End)
+            (λ m. (jerk-down (S.negative b) J m, long b m) ∷ (planned J es ++ ((jerk-up (S.negative f) J m, long f m) ∷ []))) go in
+    let at-B : Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative f) * J), real (I * abs f)) ∷ []))) x u (real b) End = elim sb [
+          | inl z ↦ idle-phase L H N P _ _ _ _ x u (real b) End (idle b z) at-b
+          | inr is ↦ subst (λ c. Follows L H N P ((real (back c * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative f) * J), real (I * abs f)) ∷ []))) x u (real b) End) is at-b
+        ] in
+    let whole : Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way (S.negative Φ) * J), real (I * abs f)) ∷ []))) x u (real b) End = elim sf [
+          | inl z ↦ idle-last L H N P _ _ _ ((real (back (S.negative B) * J), real (I * abs b)) ∷ planned J es) x u (real b) End (idle f z) at-B
+          | inr is ↦ subst (λ c. Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ (planned J es ++ ((real (way c * J), real (I * abs f)) ∷ []))) x u (real b) End) is at-B
+        ] in
+    subst (λ ps. Follows L H N P ((real (back (S.negative B) * J), real (I * abs b)) ∷ ps) x u (real b) End) (sym (planned-both J es _)) whole
+  where
+    long : (b : ℚ) → R.◌*◌ (real I) (R.abs (real b)) ≡ real (I * abs b)
+    long b = ap (R.◌*◌ (real I)) (sym (rat-abs ℝ_algebra b)) ∙ muls I (abs b)
+    idle : (b : ℚ) → b ≡ 𝟘 → real (I * abs b) ≡ R.𝟘
+    idle b z = ap real (lin (multiple I (ap abs z ∙ plain 𝟘 (lin tt (reify atom) unfold follows in tt))) (reify atom) unfold follows in tt)
+
+-- The time that is left between the ramps at both ends, times the jerk limit.
+pub between-time : (J I T b f : ℚ) → J * I ≡ 1 // 1
+    → R.◌*◌ (real J) (R.◌-◌ (real T) (R.◌*◌ (real I) (R.◌+◌ (R.abs (real b)) (R.abs (real f))))) ≡ real (J * T - (abs b + abs f))
+between-time J I T b f one =
+    ap (R.◌*◌ (real J)) (rsub refl (rmul refl (radd (sym (rat-abs ℝ_algebra b)) (sym (rat-abs ℝ_algebra f))))) ∙ rmul refl refl ∙ ap real (lin (multiple (neg (abs b + abs f)) one) (reify atom) unfold follows in tt)
