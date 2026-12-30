@@ -8,7 +8,7 @@ from Rattle.fast.crate.needs use
     one-plan-fastest-quick-requires-goal, one-plan-resting-requires-goal, one-plan-returns-in-Some-2-clause-planned-goal,
     one-plan-returns-in-Some-3-clause-planned-goal, one-plan-returns-in-Some-clause-planned-goal, one-plan-stretch-v-requires-goal, one-plan-closer-root-requires-goal, one-plan-balanced-requires-goal, one-plan-summed-requires-goal, one-plan-two_sum-requires-goal, one-plan-subtract-requires-goal, one-plan-two_prod-requires-goal, one-plan-subtract-then-bounded-requires-goal, one-plan-above-requires-goal, one_check-stretch-returns-clause-sees-goal,
     one-resting-done-requires-goal, one-resting-known-12, one-resting-fastest-x-requires-goal, one-resting-onward-v-requires-goal, one-resting-returns-clause-answers-goal, one-resting-size-requires-goal,
-    one-plan_raised-returns-clause-planned-goal
+    one-only_raised-returns-goal, one-plan_raised-returns-in-Some-clause-planned-goal, one-plan_raised-returns-clause-planned-goal
 from Rattle.fast.crate.proofs.Check use jerk_pos, lands
 from Rattle.fast.crate.proofs.GroupJoint use none_some
 from Rattle.fast.crate.proofs.GroupLeaves use empty, ends
@@ -31,7 +31,8 @@ from Rattle.fast.crate.proofs.PlainPlan use apart
 from Rattle.fast.specs.Clause use Ask, Asks-for, NoLater, places, Right, smaller, speeds, table, words
 from Rattle.fast.specs.Group use Told
 from Rattle.fast.specs.Lemmas.Floats use divided, divided_low, product
-from Rattle.fast.specs.Near use Answered, Done, forwards, Lasts-as, Planned, Planned-raised, row-lasts, Time-of
+from Rattle.fast.specs.Lemmas.Raised use same-ends, widened-told
+from Rattle.fast.specs.Near use alone, Answered, Done, forwards, Lasts-as, Planned, Planned-after, Planned-late, Planned-raised, row-lasts, Time-of
 from Rattle.fast.specs.Lemmas.Rising use limited
 from Rattle.fast.specs.One use Accepted, back-row, doubled, Enters, Follows, Goes, Held, Holds, Level-of, Located, Ordered, Quickest, Sees, side, Side-of, Sound, Timed, turned
 from Rattle.fast.types use level-Row, level-Sums, level-View, one-Plan, one_check-Limits, one_check-State, one_check-Stretch
@@ -58,7 +59,7 @@ use reals.Solver.Order as O
 from reals.Rational.RatLaws use ℚ_algebra, ≤_antisymm, ≤_dec
 from std.Logic use ◌⊎◌
 from std.Bool use false≢true, true≢false, ◌&&◌
-from std.Option use some-injective
+from std.Option use none-ne-some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub one-answer-right_from-requires {𝓁} : one-answer-right_from-requires-goal {𝓁}
@@ -307,19 +308,39 @@ finite_ends s t l p ((_, asks, _), _, _) =
     let last = asks.1 in
     ((first.1, λ _. first.2), (last.1, λ _. last.2))
 
+pub one-only_raised-returns {𝓁} : one-only_raised-returns-goal {𝓁}
+one-only_raised-returns k p is = elim k.match-plan.branch [
+      | inr way ↦ absurd (none-ne-some p (sym way.value-is ∙ is))
+      | inl way ↦
+        let s = k.args.start.now in
+        let t = k.args.target.now in
+        let l = k.args.limits.now in
+        let wide = k.in_ok-wide.field-0 in
+        let widened = k.raised-wide.ensures.widened wide k.in_ok-wide.is in
+        let good = k.plan.ensures.planned way.in-Ok.field-0 way.in-Ok.is in
+        let (first, last) = widened-told (alone s t l) wide widened (same-ends widened (finite_ends s t wide.limits way.in-Ok.field-0 good)) in
+        subst (Planned-late s t l) (some-injective _ _ (sym way.value-is ∙ is))
+          (wide, k.raised-wide.ensures.limits wide k.in_ok-wide.is, k.moves.ensures.moves k.if-not-moves.is first, k.moves-else-not-moves.ensures.moves k.if-not-moves-else-not-moves.is last, widened, good)
+    ]
+
+pub one-plan_raised-returns-in-Some-clause-planned {𝓁} : one-plan_raised-returns-in-Some-clause-planned-goal {𝓁}
+one-plan_raised-returns-in-Some-clause-planned k r is =
+    subst (λ tries. Planned-after k.args.start.now k.args.target.now k.args.limits.now tries r) (sym k.end-tries)
+      (subst (Planned-late k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) (k.only_raised.ensures.value k.in-Some.field-0 k.in-Some.is))
+
 pub one-plan_raised-returns-clause-planned {𝓁} : one-plan_raised-returns-clause-planned-goal {𝓁}
 one-plan_raised-returns-clause-planned k r is =
     let s = k.args.start.now in
     let t = k.args.target.now in
     let l = k.args.limits.now in
-    let good = k.plan-q.ensures.planned k.in_ok-q.field-0 k.in_ok-q.is in
-    let (first, last) = finite_ends s t l k.in_ok-q.field-0 good in
-    subst (Planned-raised s t l) (ok_same _ r is) (elim k.if-saves.branch [
+    let good = k.plan.ensures.planned k.in-Ok.field-0 k.in-Ok.is in
+    let (first, last) = finite_ends s t l k.in-Ok.field-0 good in
+    subst (λ tries. Planned-after s t l tries r) (sym k.end-tries) (subst (Planned-raised s t l) (ok_same _ r is) (elim k.if-saves.branch [
       | inr way ↦ subst (Planned-raised s t l) (sym way.value-is) (inl good)
-      | inl way ↦ subst (Planned-raised s t l) (sym way.value-is) (inr (k.in_ok-q.field-0, k.in-Some.field-0, good,
+      | inl way ↦ subst (Planned-raised s t l) (sym way.value-is) (inr (k.in-Ok.field-0, k.in-Some-raised.field-0, good,
           k.moves.ensures.moves k.if-not-moves.is first, k.moves-else-not-moves.ensures.moves k.if-not-moves-else-not-moves.is last,
-          k.raised-wide.ensures.widened k.in-Some.field-0 k.in-Some.is, k.plan-r.ensures.planned k.in-Ok.field-0 k.in-Ok.is, k.saves.ensures.saves way.if-saves.is))
-    ])
+          k.raised-wide.ensures.widened k.in-Some-raised.field-0 k.in-Some-raised.is, k.plan-r.ensures.planned k.in-Ok-plan.field-0 k.in-Ok-plan.is, k.saves.ensures.saves way.if-saves.is))
+    ]))
 
 pub one-judge-span-requires {𝓁} : one-judge-span-requires-goal {𝓁}
 one-judge-span-requires k =

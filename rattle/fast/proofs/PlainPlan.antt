@@ -7,6 +7,8 @@ from Rattle.fast.crate.needs use
     plain-judge-faults-requires-goal,
     plain-judge-unbeaten-requires-goal,
     plain-plan-returns-clause-answers-goal,
+    plain-only_raised-returns-goal,
+    plain-plan_raised-returns-in-Some-clause-answers-goal,
     plain-plan_raised-returns-clause-answers-goal,
     plain-plan_raised-returns-else-plan-clause-answers-goal,
     plain-plan_raised-returns-else-raised-clause-answers-goal,
@@ -15,14 +17,16 @@ from Rattle.fast.crate.proofs.PlainAccept use ok_same
 from Rattle.fast.crate.proofs.PlainBase use and_true, bits, less
 from Rattle.fast.specs.Clause use table
 from Rattle.fast.specs.Group use Told
-from Rattle.fast.specs.Plain use Plain-Accepted, Plain-Good, Plain-Planned, Plain-Planned-raised, request
+from Rattle.fast.specs.Lemmas.Raised use same-ends, widened-told
+from Rattle.fast.specs.Plain use Plain-Accepted, Plain-Good, alone, Plain-Planned, Plain-Planned-after, Plain-Planned-late, Plain-Planned-raised, request
 from Rattle.fast.specs.PlainClause use Plain-Asks
-from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Plain, plain_check-Ramps
+from Rattle.fast.types use one_check-Limits, one_check-State, plain-Plan, plain_check-Plain, plain_check-Ramps
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
 from RattleFloats.Value use val
 from RattleGenerated.Prelude use Bool, Err, false, Ok, Result, true, ⊤
 from reals.Rational.Rat use computes, nat, ◌≤◌
 from std.Logic use inl, inr
+from std.Option use none-ne-some, some-injective
 from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub is_ok : {A E : Type 0} → Result A E → Type 0
@@ -57,17 +61,40 @@ plain-plan-returns-clause-answers k r is =
 pub plain-plan_raised-returns-else-plan-clause-answers {𝓁} : plain-plan_raised-returns-else-plan-clause-answers-goal {𝓁}
 plain-plan_raised-returns-else-plan-clause-answers k r is =
     let good = answered k.args.start.now k.args.target.now k.args.limits.now k.in-Ok.field-0 k.in-Ok-planned.field-0.0 k.in-Ok-planned.field-0.1 (k.accept.ensures.asked k.in-Ok.field-0 k.in-Ok.is) (k.planned.ensures.right k.in-Ok-planned.field-0 k.in-Ok-planned.is) in
-    inl (subst (Plain-Planned k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) good)
+    subst (λ tries. Plain-Planned-after k.args.start.now k.args.target.now k.args.limits.now tries r) (sym k.end-tries) (inl (subst (Plain-Planned k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) good))
 
 pub plain-plan_raised-returns-else-raised-clause-answers {𝓁} : plain-plan_raised-returns-else-raised-clause-answers-goal {𝓁}
 plain-plan_raised-returns-else-raised-clause-answers k r is =
     let good = answered k.args.start.now k.args.target.now k.args.limits.now k.in-Ok.field-0 k.in-Ok-planned.field-0.0 k.in-Ok-planned.field-0.1 (k.accept.ensures.asked k.in-Ok.field-0 k.in-Ok.is) (k.planned.ensures.right k.in-Ok-planned.field-0 k.in-Ok-planned.is) in
-    inl (subst (Plain-Planned k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) good)
+    subst (λ tries. Plain-Planned-after k.args.start.now k.args.target.now k.args.limits.now tries r) (sym k.end-tries) (inl (subst (Plain-Planned k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) good))
 
 pub plain-plan_raised-returns-then-not-moves-clause-answers {𝓁} : plain-plan_raised-returns-then-not-moves-clause-answers-goal {𝓁}
 plain-plan_raised-returns-then-not-moves-clause-answers k r is =
     let good = answered k.args.start.now k.args.target.now k.args.limits.now k.in-Ok.field-0 k.in-Ok-planned.field-0.0 k.in-Ok-planned.field-0.1 (k.accept.ensures.asked k.in-Ok.field-0 k.in-Ok.is) (k.planned.ensures.right k.in-Ok-planned.field-0 k.in-Ok-planned.is) in
-    inl (subst (Plain-Planned k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) good)
+    subst (λ tries. Plain-Planned-after k.args.start.now k.args.target.now k.args.limits.now tries r) (sym k.end-tries) (inl (subst (Plain-Planned k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) good))
+
+planned_ends : (s t : one_check-State) (l : one_check-Limits) (q : plain-Plan) → Plain-Planned s t l q → Told l s.v s.a × Told l t.v t.a
+planned_ends s t l q ((_, ((_, v, _, w), (_, _, free), (_, _, f), _, _, _), _), _, _) = ((v, λ jerk. absurd (jerk free)), (w, λ _. f.0))
+
+pub plain-only_raised-returns {𝓁} : plain-only_raised-returns-goal {𝓁}
+plain-only_raised-returns k p is = elim k.match-plan.branch [
+      | inr way ↦ absurd (none-ne-some p (sym way.value-is ∙ is))
+      | inl way ↦
+        let s = k.args.start.now in
+        let t = k.args.target.now in
+        let l = k.args.limits.now in
+        let wide = k.in_ok-wide.field-0 in
+        let widened = k.raised-wide.ensures.widened wide k.in_ok-wide.is in
+        let good = k.plan.ensures.answers way.in-Ok.field-0 way.in-Ok.is in
+        let (first, last) = widened-told (alone s t l) wide widened (same-ends widened (planned_ends s t wide.limits way.in-Ok.field-0 good)) in
+        subst (Plain-Planned-late s t l) (some-injective _ _ (sym way.value-is ∙ is))
+          (wide, k.raised-wide.ensures.limits wide k.in_ok-wide.is, k.moves.ensures.moves k.if-not-moves.is first, k.moves-else-not-moves.ensures.moves k.if-not-moves-else-not-moves.is last, widened, good)
+    ]
+
+pub plain-plan_raised-returns-in-Some-clause-answers {𝓁} : plain-plan_raised-returns-in-Some-clause-answers-goal {𝓁}
+plain-plan_raised-returns-in-Some-clause-answers k r is =
+    subst (λ tries. Plain-Planned-after k.args.start.now k.args.target.now k.args.limits.now tries r) (sym k.end-tries)
+      (subst (Plain-Planned-late k.args.start.now k.args.target.now k.args.limits.now) (ok_same _ r is) (k.only_raised.ensures.value k.in-Some.field-0 k.in-Some.is))
 
 pub plain-plan_raised-returns-clause-answers {𝓁} : plain-plan_raised-returns-clause-answers-goal {𝓁}
 plain-plan_raised-returns-clause-answers k r is =
@@ -77,12 +104,12 @@ plain-plan_raised-returns-clause-answers k r is =
     let p = k.in-Ok.field-0 in
     let accepted = k.accept.ensures.asked p k.in-Ok.is in
     let good = answered k.args.start.now k.args.target.now k.args.limits.now p k.in-Ok-planned.field-0.0 k.in-Ok-planned.field-0.1 accepted (k.planned.ensures.right k.in-Ok-planned.field-0 k.in-Ok-planned.is) in
-    subst (Plain-Planned-raised s t l) (ok_same _ r is) (elim k.if-saves.branch [
+    subst (λ tries. Plain-Planned-after s t l tries r) (sym k.end-tries) (subst (Plain-Planned-raised s t l) (ok_same _ r is) (elim k.if-saves.branch [
       | inr way ↦ subst (Plain-Planned-raised s t l) (sym way.value-is) (inl good)
-      | inl way ↦ subst (Plain-Planned-raised s t l) (sym way.value-is) (inr (record { ramps = k.in-Ok-planned.field-0.0; down = k.in-Ok-planned.field-0.1; rate = l.a_max }, k.in-Some.field-0, good,
+      | inl way ↦ subst (Plain-Planned-raised s t l) (sym way.value-is) (inr (record { ramps = k.in-Ok-planned.field-0.0; down = k.in-Ok-planned.field-0.1; rate = l.a_max }, k.in-Some-raised.field-0, good,
           k.moves.ensures.moves k.if-not-moves.is (finite_start s t l p accepted), k.moves-else-not-moves.ensures.moves k.if-not-moves-else-not-moves.is (finite_end s t l p accepted),
-          k.raised-wide.ensures.widened k.in-Some.field-0 k.in-Some.is, k.plan-r.ensures.answers k.in-Ok-plan.field-0 k.in-Ok-plan.is, k.saves.ensures.saves way.if-saves.is))
-    ])
+          k.raised-wide.ensures.widened k.in-Some-raised.field-0 k.in-Some-raised.is, k.plan-r.ensures.answers k.in-Ok-plan.field-0 k.in-Ok-plan.is, k.saves.ensures.saves way.if-saves.is))
+    ]))
 
 latest : val (bits 4664418596094476288) ≤ nat 7000
 latest = unfold val computes in tt
