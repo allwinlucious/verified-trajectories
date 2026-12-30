@@ -62,7 +62,7 @@ def dense_job(library, c, stops):
             record.call(library.motion_jerk(ctypes.byref(raw), t, ctypes.byref(jerk)), jerk)
         cycle = min(1e3, max(1e-6, seconds.value / CYCLES))
         memory = room(online._Controller)
-        record.call(library.motion_controller_init_0_2(ctypes.byref(memory), cycle), memory)
+        record.call(library.motion_controller_init(ctypes.byref(memory), cycle), memory)
         state = c["current"]
         for k in range(CYCLES + CYCLES // 2):
             if stops and k == CYCLES // 2:

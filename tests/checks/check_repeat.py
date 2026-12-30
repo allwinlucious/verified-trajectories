@@ -160,7 +160,7 @@ def controller_job(library, c, cycle, changed, stop_limits):
     def run():
         record = Record()
         memory = room(online._Controller)
-        record.call(library.motion_controller_init_0_2(ctypes.byref(memory), cycle), memory)
+        record.call(library.motion_controller_init(ctypes.byref(memory), cycle), memory)
         state = c["current"]
         for k in range(40):
             arguments = dict(c, current=state)
@@ -462,7 +462,7 @@ def one_answer(library, made, rng):
     loops = len(record.codes)
     for least, whole in ((0.0, 0), (0.7, 1)):
         memory, now = online._Controller(), type(made).from_buffer_copy(made)
-        record.call(library.motion_controller_init_0_2(ctypes.byref(memory), 2.0 ** -7))
+        record.call(library.motion_controller_init(ctypes.byref(memory), 2.0 ** -7))
         for k in range(12):
             if k == 9:
                 record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.place[0].now.motion)

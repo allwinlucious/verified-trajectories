@@ -24,7 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOTION_VERSION "0.2.0"
+#define MOTION_VERSION "0.1.0"
 
 /* restrict is a keyword of C since C99. GCC and Clang take __restrict in C89 too; for other C89 compilers
  * nothing is said to the compiler, and the rule that the pointers must not overlap stays. */
@@ -167,7 +167,6 @@ typedef struct {
  * from its rounded sample may never reach a target that moves: the least time jumps, and a state a
  * rounding error away can need a detour. Such a loop calls motion_replan instead.
  *
- * The motion may take 2^-38 of its least time and 2^-40 s longer than that: 4.5 ps for a move of 1 s.
  * The least time jumps at some targets, so that a rounding error can cost a detour. The answer is compared with every motion that ends within
  * three quarters of the errors of the table in spec/motion.md, so a short motion that ends that near is not passed over for a detour. The
  * limits may be raised by a hair to save one.
@@ -328,8 +327,7 @@ uint32_t motion_shortest_times(const motion_axis *MOTION_RESTRICT axes, size_t c
  *
  * The joints with MOTION_TIME or MOTION_LINE, and those with MOTION_TIME_IF_NECESSARY that have to arrive moving, are
  * one group. A joint that is at rest at its target already stays there and is not part of it. The group arrives together in the
- * least time in which it can, up to 2^-38 of that time and 2^-40 s: at 4 s, 15.5 ps more. A group of one joint takes its own fastest
- * motion, with the same room. Several joints with MOTION_LINE that
+ * least time in which it can. A group of one joint takes its own fastest motion. Several joints with MOTION_LINE that
  * start or arrive moving need states on one line: the same control, and speeds, accelerations and ways in one ratio, up to
  * rounding. Otherwise the call is refused with MOTION_NO_LINE. Limits may be INFINITY or 0 in a
  * group too. A limit of 0 can leave a joint one duration only: the group takes it, or gets MOTION_TRAJECTORY_DURATION without a joint

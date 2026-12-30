@@ -1384,24 +1384,6 @@ print(motion.plan((0, 0, 0), (1, 0, 0), 1, 1).duration)
 """, MOTION_LIBRARY="/nowhere/libmotion.so", GOOD=str(FOUND))
         self.assertEqual(run.stdout.split(), ["True", "2.0"], run.stderr)
 
-    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
-    def test_a_library_with_another_controller(self):
-        """Its struct has another size, so the name of the function that writes a whole one is another too: no caller of either finds the other's."""
-        with self.assertRaises(AttributeError):
-            motion._library.motion_controller_init
-        names = {name for header in (ROOT/"include").glob("*.h") for name in re.findall(r"^uint32_t (motion_\w+)\(", header.read_text(), re.M)}
-        with tempfile.TemporaryDirectory() as work:
-            source = Path(work)/"old.c"
-            source.write_text("".join(f"unsigned {name}(void) {{ return 0; }}\n" for name in sorted(names)))
-            subprocess.run(["gcc", "-shared", "-fPIC", str(source), "-o", f"{work}/libmotion.so"], check=True)
-            run = python("""import motion
-try:
-    motion.Controller(0.001)
-except ImportError as error:
-    print(error)
-""", MOTION_LIBRARY=f"{work}/libmotion.so")
-        self.assertIn("libmotion.so is not the library of motion", run.stdout, run.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

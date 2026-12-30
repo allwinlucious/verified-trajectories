@@ -19,9 +19,7 @@
  * Initialized memory of any content is safe to pass: the call answers or refuses.
  *
  * THE SIZE OF motion_controller BELONGS TO THE VERSION OF THE LIBRARY, and no call can check it. Compile with the header that came with the
- * library in use: with a smaller struct from another version the library writes past its end. So the library has motion_controller_init
- * under a name that changes with the struct, and a program with another struct does not find it. A program that does not use this header
- * calls that name. */
+ * library in use: with a smaller struct from another version the library writes past its end. */
 #ifndef MOTION_CONTROLLER_H
 #define MOTION_CONTROLLER_H
 
@@ -76,7 +74,6 @@ typedef struct {
 } motion_controller;
 
 /* A controller for a cycle time in seconds, from 1e-6 to 1e3. */
-#define motion_controller_init motion_controller_init_0_2
 uint32_t motion_controller_init(motion_controller *controller, double cycle);
 
 /* One cycle. The first call plans from input->current. Pass the commanded state back as
