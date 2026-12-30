@@ -4,7 +4,9 @@
 //     compare LIB count WHO JOINTS KIND CASES SEED  one round of trial, library, textbook, read or ruckig, for callgrind --collect-atstart=no
 //     compare LIB show    JOINTS KIND CASES SEED    prints the requests with the largest difference
 // KIND: rest, moving (to rest), through (to a moving target), sampled and onward (on such a motion already), tie (one joint next to a jump), ties (all),
-// speed (one joint outside), all (all outside), halved (moving, then all limits halved).
+// speed (one joint outside), all (all outside), halved (moving, then all limits halved), and the hard ones: wide (limits, speeds and ways over many
+// powers of ten), stop (a target a hair from where braking ends), limit (a peak a hair from the speed limit), short (ways and changes near nothing),
+// far (outside by up to 10^9 times the limit).
 #include <dlfcn.h>
 #include <quadmath.h>
 #include <valgrind/callgrind.h>
@@ -150,6 +152,34 @@ struct Draw {
             return r;
         }
     }
+    double power(double low, double high) { return std::pow(10, in(low, high)); }
+    Request hard(const std::string &kind) {
+        Request r = joint(random() & 1, random() & 1);
+        double hair = random() % 8 ? sign() * power(-17, -8) : 0;
+        if (kind == "wide") {
+            r.V = power(-5.9, 8.9), r.A = power(-5.9, 8.9), r.v0 = random() % 3 ? sign() * r.V * power(-9, 0) : 0, r.vf = random() % 3 ? sign() * r.V * power(-9, 0) : 0;
+            if (random() % 4 == 0) r.vf = std::fmax(-r.V, std::fmin(r.V, r.v0 * (1 + sign() * power(-16, 0))));
+            r.p0 = random() & 1 ? sign() * power(-9, 9) : 0;
+            double one = (r.v0 + r.vf) * std::fabs(r.vf - r.v0) / (2 * r.A);
+            r.pf = r.p0 + (random() & 1 ? sign() * power(-12, 9) : one * (1 + sign() * power(-17, 0)));
+        }
+        if (kind == "stop") {
+            if (r.v0 == 0 && r.vf == 0) r.v0 = r.V * in(-1, 1);
+            r.pf = r.p0 + (r.v0 * std::fabs(r.v0) + (r.vf * r.v0 >= 0 ? 1 : -1) * r.vf * std::fabs(r.vf)) / (2 * r.A) * (1 + hair);
+        }
+        if (kind == "limit") {
+            double s = sign();
+            r.pf = r.p0 + s * (r.V * r.V - (r.v0 * r.v0 + r.vf * r.vf) / 2) / r.A * (1 + hair);
+            if (random() % 4 == 0) r.v0 = s * r.V * (1 - power(-16, -8));
+        }
+        if (kind == "short") {
+            double size = power(-15, -3);
+            r.vf = std::fmax(-r.V, std::fmin(r.V, r.v0 + sign() * size * r.A * in(0, 2) * (random() & 1)));
+            r.pf = r.p0 + r.v0 * size * in(0, 2) + sign() * r.A * size * size * (random() & 1);
+        }
+        if (kind == "far") r.v0 = sign() * r.V * power(0, 3 + 6 * (double)(random() & 1));
+        return r;
+    }
     void out(Request &r) { r.v0 = sign() * r.V * (1 + std::pow(10, in(-6, 0))); }
 };
 
@@ -173,6 +203,7 @@ template <size_t N> struct Cases {
             bool way = kind == "sampled" || kind == "onward";
             for (auto &x : r) x = kind == "ties" ? draw.tie() : draw.joint(kind != "rest", kind == "through" || kind == "onward" || kind == "tie");
             if (kind == "tie") r[draw.random() % N] = draw.tie();
+            if (kind == "wide" || kind == "stop" || kind == "limit" || kind == "short" || kind == "far") for (auto &x : r) x = draw.hard(kind);
             if (kind == "speed") draw.out(r[draw.random() % N]);
             if (kind == "all") for (auto &x : r) draw.out(x);
             if (kind == "halved") for (auto &x : r) x.V /= 2, x.A /= 2;
@@ -226,6 +257,9 @@ template <size_t N> __attribute__((noinline)) static double by_trial(const Cases
     return bang::plan(&c.asked[N * i], N, rooms, motions) == bang::OK ? motions[0].T : -1;
 }
 
+static bang::Ramps ramps;
+__attribute__((noinline)) static double by_book(const Request &r) { return bang::textbook(r, ramps); }
+
 #ifdef RUCKIG
 template <size_t N> struct Theirs {
     ruckig::Ruckig<N> otg;
@@ -253,7 +287,6 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
     Theirs<N> theirs(c);
 #endif
     if (what == "count") {
-        bang::Ramps ramps;
         for (size_t i = 0; i < n; ++i) {
             if (who == "library") by_library(lib, c, i, false);
             if (who == "trial") by_trial(c, i);
@@ -261,21 +294,23 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
             if (who == "ruckig") theirs.ask(i);
 #endif
         }
-        CALLGRIND_TOGGLE_COLLECT;
+        const int k = who == "library" ? 0 : who == "trial" ? 1 : who == "textbook" ? 2 : who == "ruckig" ? 3 : 4;
+        double sum = 0;
         for (size_t i = 0; i < n; ++i) {
-            if (who == "library") by_library(lib, c, i, false);
-            else if (who == "trial") by_trial(c, i);
-            else if (who == "textbook") sink = bang::textbook(c.asked[N * i], ramps);
+            CALLGRIND_TOGGLE_COLLECT;
+            if (k == 0) by_library(lib, c, i, false);
+            else if (k == 1) by_trial(c, i);
+            else if (k == 2) sum += by_book(c.asked[N * i]);
 #ifdef RUCKIG
-            else if (who == "ruckig") theirs.ask(i);
+            else if (k == 3) theirs.ask(i);
 #endif
+            CALLGRIND_TOGGLE_COLLECT;
         }
-        CALLGRIND_TOGGLE_COLLECT;
+        sink = sum;
         return 0;
     }
     if (what == "time") {
         double best[4] = {1e300, 1e300, 1e300, 1e300};
-        bang::Ramps ramps;
         const int again = std::max<int>(1, 4000 / (int)n);
         for (int round = 0; round < 30; ++round)
             for (int k = 0; k < 4; ++k) {
@@ -287,7 +322,7 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
 #ifdef RUCKIG
                         if (k == 2) sum += theirs.ask(i);
 #endif
-                        if (k == 3 && N == 1) sum += bang::textbook(c.asked[i], ramps);
+                        if (k == 3 && N == 1) sum += by_book(c.asked[i]);
                     }
                 best[k] = std::min(best[k], (now() - start) / (n * again));
                 sink = sum;
@@ -298,13 +333,14 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
         return 0;
     }
     // Later than the judge allows: more than 2^-38 of the time and 2^-40 s after a common time at which each misses by 6 units at most.
-    size_t refused[3] = {}, both = 0, same = 0, near = 0, longer = 0, shorter = 0, late[2] = {}, broken = 0, other = 0;
+    size_t refused[3] = {}, only[2] = {}, both = 0, same = 0, near = 0, longer = 0, shorter = 0, late[2] = {}, broken = 0, other = 0;
     double most = 0, wide = 0;
     std::vector<std::pair<double, size_t>> odd;
     for (size_t i = 0; i < n; ++i) {
         const Request *r = &c.asked[N * i];
         double L = by_library(lib, c, i, true), T = by_trial(c, i);
-        refused[0] += L < 0, refused[1] += T < 0;
+        refused[0] += L < 0, refused[1] += T < 0, only[0] += L < 0 && T >= 0, only[1] += T < 0 && L >= 0;
+        if (what == "show" && (L < 0) != (T < 0)) odd.push_back({1e9, i});
 #ifdef RUCKIG
         double R = theirs.ask(i);
         refused[2] += R < 0;
@@ -330,12 +366,12 @@ template <size_t N> static int run(const Library &lib, const std::string &what, 
         else if (std::fabs(T - L) <= 0x1p-38 * L + 0x1p-40) ++near, wide = std::max(wide, std::fabs(by));
         else ++(by > 0 ? longer : shorter), odd.push_back({std::fabs(by), i});
     }
-    std::printf("%zu %-8s %zu | refused: library %zu trial %zu ruckig %zu | same bits %zu, near %zu (by up to %.0e), trial longer %zu, shorter %zu | later than allowed: library %zu trial %zu | "
+    std::printf("%zu %-8s %zu | refused: library %zu (alone %zu) trial %zu (alone %zu) ruckig %zu | same bits %zu, near %zu (by up to %.0e), trial longer %zu, shorter %zu | later than allowed: library %zu trial %zu | "
                 "trial misses by up to %.1f units, breaks %zu | ruckig longer %zu\n",
-                N, kind.c_str(), n, refused[0], refused[1], refused[2], same, near, wide, longer, shorter, late[0], late[1], most, broken, other);
+                N, kind.c_str(), n, refused[0], only[0], refused[1], only[1], refused[2], same, near, wide, longer, shorter, late[0], late[1], most, broken, other);
     if (what == "show") {
         std::sort(odd.rbegin(), odd.rend());
-        for (size_t q = 0; q < odd.size() && q < 5; ++q) {
+        for (size_t q = 0; q < odd.size() && q < 40; ++q) {
             size_t i = odd[q].second;
             double L = by_library(lib, c, i, true), T = by_trial(c, i);
             std::printf("library %.17g trial %.17g\n", L, T);
@@ -354,6 +390,6 @@ int main(int argc, char **a) {
     Library lib(a[1]);
     std::string what = a[2], who = what == "count" ? a[3] : "";
     char **b = a + (what == "count" ? 4 : 3);
-    auto go = std::atoi(b[0]) == 1 ? run<1> : std::atoi(b[0]) == 2 ? run<2> : run<7>;
+    auto go = std::atoi(b[0]) == 1 ? run<1> : std::atoi(b[0]) == 2 ? run<2> : std::atoi(b[0]) == 3 ? run<3> : run<7>;
     return go(lib, what, who, b[1], std::atol(b[2]), std::atol(b[3]));
 }

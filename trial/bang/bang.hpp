@@ -65,6 +65,7 @@ inline bool valid(const Request &r) {
 
 struct Joint {
     double A, each, V, v0, vf, lead, hi, lo, dv, m, first;
+    double hair;  // the time in which the speed changes by 8 units of the greater of its ends
     double from[2], to[2];  // the blocked times
 };
 
@@ -73,11 +74,9 @@ inline void block(Joint &j, double e, double n, double k, int i) {
     double b = e - k, c = n + k * j.dv, g = b * b - c;
     j.from[i] = j.to[i] = 0;
     if (!(g > 0) || (b <= 0 && c >= 0)) return;
-    double r = std::sqrt(g), low = -INFINITY, high;
-    if (b > 0) {
-        if (c >= 0) low = 2 * c / (b + r);
-        high = 2 * (b + r);
-    } else high = -2 * c / (r - b);
+    double r = std::sqrt(g), low, high;
+    if (b > 0) low = 2 * c / (b + r), high = 2 * (b + r);  // low is below 0 if the ramp alone is too long
+    else low = 2 * (b - r), high = -2 * c / (r - b);
     if (r > j.V) high = 2 * (e + j.V) + (g - j.V * j.V) / j.V;
     j.from[i] = j.lead + (j.dv + low) * j.each;
     j.to[i] = j.lead + (j.dv + high) * j.each;
@@ -99,19 +98,22 @@ inline Joint read(const Request &r) {
     j.m = std::fma(r.A, d, -(j.hi + j.lo) * 0.5 * j.dv);
     j.first = j.lead + j.dv * j.each * (1 + 4 * U);  // no less than the ramp
     double k = AIM * std::fmax(std::fabs(j.hi), std::fabs(j.lo));
+    j.hair = 0.5 * k * j.each;
     block(j, j.lo, j.m, k, 0);
     block(j, -j.hi, -j.m, k, 1);
     return j;
 }
 
-// The first time from `T` on that is not blocked. Each step leaves an interval for good, so there are at most 2 n.
-inline double first_free(const Joint *j, size_t n, double T) {
+// The first time from `T` on that is not blocked. Each step leaves an interval for good, so there are at most 2 n. `near`: the time was blocked only
+// by a hair, where the interval begins: by less than what raised limits, where they
+// save a 2^-10th of the time, or an end speed that is a few units off can move that beginning.
+inline double first_free(const Joint *j, size_t n, double T, bool &near) {
     for (size_t i = 0; i < n; i++) T = std::fmax(T, j[i].first);
     for (bool again = true; again;) {
         again = false;
         for (size_t i = 0; i < n; i++)
             for (int k = 0; k < 2; k++)
-                if ((T > j[i].from[k]) & (T < j[i].to[k])) T = j[i].to[k], again = true;
+                if ((T > j[i].from[k]) & (T < j[i].to[k])) near |= T - j[i].from[k] <= 0x1p-28 * T + j[i].hair, T = j[i].to[k], again = true;
     }
     return T;
 }
@@ -134,41 +136,48 @@ inline double raised(double x) {
     return x;
 }
 
-// Next to a jump of the least time a hair decides on a detour. The specification saves it for one joint by an end speed that is a few units
-// off, and for joints that start and end in motion by raised limits. So the same formulas are asked again, for a request a hair away.
-inline double saved(const Request *r, size_t n, Joint *j, double T, double least) {
-    bool starts = false, ends = false;
+// Where a hair decides on much time the same formulas are asked again, for a request a hair away. For one joint alone the end speed may be off by
+// a few units: nearer to the start's, which can save a detour, or nearer to 0, which matters where the joint turns almost at rest. And joints that
+// start and end in motion may have their limits raised, if that saves a 2^-10th of the time.
+[[gnu::noinline, gnu::cold]] inline double saved(const Request *r, size_t n, Joint *j, double T, double least) {
+    bool starts = false, ends = false, near;
     for (size_t i = 0; i < n; i++) starts |= r[i].v0 != 0, ends |= r[i].vf != 0;
-    if (!(starts & ends)) return T;
-    for (int more = n == 1 ? 0 : 1; more < 2; more++) {
+    double best = T;
+    for (int k = 0; k < 6; k++) {
+        const int way = k % 3;  // the end speed: as it is, nearer to the start's, nearer to 0
+        const bool more = k > 2;
+        if (k == 0 || (way && n > 1) || (more && !(starts & ends))) continue;
+        Joint room[16], *q = room;
         for (size_t i = 0; i < n; i++) {
-            Request q = r[i];
-            if (n == 1) {
-                double cut = std::fmin(3 * U * std::fmax(std::fabs(q.v0), std::fabs(q.vf)), std::fabs(q.vf - q.v0));
-                q.vf += q.vf > q.v0 ? -cut : cut;
+            Request x = r[i];
+            if (way) {
+                double cut = 3 * U * std::fmax(std::fabs(x.v0), std::fabs(x.vf)), to = way == 1 ? x.v0 : 0;
+                x.vf = std::fabs(x.vf - to) <= cut ? to : x.vf + (x.vf > to ? -cut : cut);
             }
-            if (more && std::fabs(q.v0) <= raised(q.V)) q.V = raised(q.V), q.A = raised(q.A);
-            j[i] = read(q);
+            if (more && std::fabs(x.v0) <= raised(x.V)) x.V = raised(x.V), x.A = raised(x.A);
+            q[i] = read(x);
         }
-        double t = first_free(j, n, least);
-        if (t * (1 + 0x1p-10) <= T) return t;
+        double t = first_free(q, n, least, near);
+        if (more ? t * (1 + 0x1p-10) <= best : t < best) {
+            best = t;
+            for (size_t i = 0; i < n; i++) j[i] = q[i];
+        }
     }
-    for (size_t i = 0; i < n; i++) j[i] = read(r[i]);
-    return T;
+    return best;
 }
 
 // n joints that arrive together, not before `least`. `j` is room for n.
-inline Code plan(const Request *r, size_t n, Joint *j, Motion *o, double least = 0) {
-    bool good = true, jumps = false;
+inline Code plan(const Request *r, size_t n, Joint *j, Motion *o, double least = 0) {  // n <= 16
+    bool good = true, near = false;
     for (size_t i = 0; i < n; i++) good &= valid(r[i]);
     if (!good) return INVALID;
-    for (size_t i = 0; i < n; i++) {
-        j[i] = read(r[i]);
-        jumps |= (j[i].lo > 0) & (j[i].from[0] < j[i].to[0]);
-        jumps |= (j[i].hi < 0) & (j[i].from[1] < j[i].to[1]);
+    for (size_t i = 0; i < n; i++) j[i] = read(r[i]);
+    double T = first_free(j, n, least, near);
+    if (n == 1 && !near) {
+        double e = std::fmax(std::fabs(j->v0), std::fabs(j->vf));
+        near = (T > j->first) & (std::fabs(level(*j, T)) * j->A < 0x1p-10 * e * std::fabs(j->vf));  // 4 units of the speed are 2^-40 s
     }
-    double T = first_free(j, n, least);
-    if (jumps) T = saved(r, n, j, T, least);
+    if (near) T = saved(r, n, j, T, least);
     if (!(T <= LONGEST)) return TOO_LONG;
     for (size_t i = 0; i < n; i++) o[i] = {T, j[i].lead, level(j[i], T), j[i].A, j[i].vf};
     return OK;
