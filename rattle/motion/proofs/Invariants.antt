@@ -19,7 +19,7 @@ use Rattle.fast.specs.Clause as Clause
 from native.List use get_elem?
 from Rattle.core.specs.Numbers.F64 use abs
 from RattleFloats.Ieee use Float
-from RattleFloats.Value use val
+from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use List, Lift, Ok, Some, [], ⊤, ◌∷◌, ◌≢◌, ◌<◌ as ◌<ₙ◌, ◌^◌, ◌⊎◌, ◌/◌, false, true, length, take, ℕ, ◌-◌, ◌*◌, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌ as ◌≤ₙ◌
 from RattleOwnership.References use RefValue
 from reals.Rational.Rat use nat, ℚ, 𝟘, ◌≤◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌
@@ -67,16 +67,20 @@ jerk-turning = record {
   loop-i-measure = λ now. 7 - now.i;
 }
 
+abbrev pub Limited : input-Limits → Type 0
+Limited l = Clause.Limit l.v_max × Clause.Limit l.a_max × Clause.Limit l.j_max
+
 -- One of the joints has the way `way` and the limits l, and none of the first i has a longer one.
 abbrev pub Farthest : List axes-Axis → ℕ → Float → input-Limits → Type 0
 Farthest as' i way l =
-    ((k : ℕ) × (a : axes-Axis) × (get_elem? as' k ≡ Some a) × (way ≡ abs (gap a)) × (l ≡ a.limits))
+    (IsFinite way × (𝟘 ≤ val way) × Limited l)
+    × ((k : ℕ) × (a : axes-Axis) × (get_elem? as' k ≡ Some a) × (way ≡ abs (gap a)) × (l ≡ a.limits))
     × ((k : ℕ) (a : axes-Axis) → k <ₙ i → get_elem? as' k ≡ Some a → val (abs (gap a)) ≤ val way)
 
 -- The limits l for the way `way` keep the first i joints within theirs.
 abbrev pub Shared-by : List axes-Axis → ℕ → Float → input-Limits → Type 0
 Shared-by as' i way l =
-    (Clause.Limit l.v_max × Clause.Limit l.a_max × Clause.Limit l.j_max)
+    Limited l
     × ((k : ℕ) (a : axes-Axis) → k <ₙ i → get_elem? as' k ≡ Some a
        → Shares way a l.v_max a.limits.v_max × Shares way a l.a_max a.limits.a_max × Shares way a l.j_max a.limits.j_max)
 
@@ -84,7 +88,7 @@ abbrev pub axes-common {𝓁} : axes-common-given {𝓁, _}
 axes-common = record {
   loop-i = λ now. (now.i ≤ₙ length now.axes.now) × Farthest now.axes.now now.i now.way now.all;
   loop-i-measure = λ now. length now.axes - now.i;
-  loop-i-2 = λ now. (now.i ≤ₙ length now.axes.now) × Among-gaps now.axes.now now.way × Shared-by now.axes.now now.i now.way now.all;
+  loop-i-2 = λ now. (now.i ≤ₙ length now.axes.now) × (IsFinite now.way × (𝟘 ≤ val now.way) × (abs now.way ≡ now.way)) × Among-gaps now.axes.now now.way × Shared-by now.axes.now now.i now.way now.all;
   loop-i-2-measure = λ now. length now.axes - now.i;
 }
 
