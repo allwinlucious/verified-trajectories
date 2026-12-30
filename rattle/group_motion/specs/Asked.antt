@@ -62,12 +62,16 @@ Asks-by whole js r t xs ws =
     × ((n : ℕ) (a : quick-Asking) (x : plain-Joint) (w : Pair)
        → get_elem? js n ≡ Some a → get_elem? xs n ≡ Some x → get_elem? ws n ≡ Some w → Sees-by (whole n) a.input r t x × Wait-in r a.wait w)
 
+abbrev pub Still : quick-Asking → Type 0
+Still a =
+    (val a.input.current.p ≡ val a.input.target.p) × (val a.input.current.v ≡ val a.input.target.v)
+      × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
+
 -- The target of every joint is the state that it starts in.
 abbrev pub All-still : List quick-Asking → Type 0
 All-still js =
     (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a
-    → (val a.input.current.p ≡ val a.input.target.p) × (val a.input.current.v ≡ val a.input.target.v)
-      × (eqb (to_bits a.input.limits.j_max) infinity ≡ false → val a.input.current.a ≡ val a.input.target.a)
+    → Still a
 
 -- The pace in units allows every arrival that is not before the least time and after whole cycles, but for one after 0 cycles of joints that are not at their targets, and it
 -- cannot tell times below 2⁻⁹¹ from each other.
@@ -82,6 +86,7 @@ abbrev pub Ready : input-Input → Type 0
 Ready i =
     (placed i ≡ true) × IsFinite i.current.p × IsFinite i.target.p × Allowed i.limits.v_max × Allowed i.limits.a_max
     × (Limit i.limits.j_max ⊎ ((i.limits.j_max ≡ inf false) × Limit i.limits.a_max))
+    × IsFinite i.current.v × IsFinite i.target.v × (eqb (to_bits i.limits.j_max) infinity ≡ false → IsFinite i.current.a × IsFinite i.target.a)
 
 abbrev pub All-ready : List quick-Asking → Type 0
 All-ready js = (n : ℕ) (a : quick-Asking) → get_elem? js n ≡ Some a → Ready a.input
@@ -107,6 +112,21 @@ abbrev pub Waits-longer : Pair → Pair → Type 0
 Waits-longer w w' =
     (IsFinite w'.0 × IsFinite w'.1 × (mag (val w'.0) ≼ 8000 // 1) × (mag (val w'.1) ≼ 8000 // 1)) × (Q0 ≼ exact w)
     × (exact w ≼ exact w' ⊠ (((2 ^ 99) + 1) // (2 ^ 99))) × (exact w' ≼ exact w ⊠ (((2 ^ 99) + 1) // (2 ^ 99)) ⊞ lag)
+
+-- The waits of the first joints, in these units.
+abbrev pub Waited : List quick-Asking → Float → List Pair → (late : Bool) → Type 0
+Waited js unit ws late =
+    (n k : ℕ) (a : quick-Asking) (x : Pair) → get_elem? js n ≡ Some a → get_elem? ws n ≡ Some x → Halved unit k
+    → Wait-in ((2 ^ k) // 1) a.wait x × (late ≡ false → (exact x ≡ Q0) × (exact a.wait ≡ Q0))
+
+-- The target of each of the first m joints is the state that it starts in.
+abbrev pub Stays : List quick-Asking → ℕ → Type 0
+Stays js m =
+    (n : ℕ) (a : quick-Asking) → n < m → get_elem? js n ≡ Some a
+    → Still a
+
+abbrev pub Moving : List quick-Asking → Type 0
+Moving js = (n : ℕ) × (a : quick-Asking) × (get_elem? js n ≡ Some a) × (Still a → ⊥)
 
 -- When the group may arrive and how long each joint waits, in units of which 1 s has r. If none is late, none waits.
 abbrev pub When-in : List quick-Asking → pace-Pace → (r : ℚ) → quick-When → Type 0
