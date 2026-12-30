@@ -1,0 +1,198 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Moves ⦃this_target : ThisTarget⦄ where
+
+-- Which function answers for the group, and what its answer or its error says of all joints.
+from Prim.Native.Nat use suc, zero
+from Rattle.group_motion.specs use Arranged, inputs, Unarranged
+from Rattle.group_motion.types use group-Pace, line-Error, line-Member, InvalidInput as Unfitting, TrajectoryDuration as Longer, LimitRange as Outranged, Line as Unlined
+from Rattle.joint_modes.crate.needs use
+    joints-motions-deal-requires-goal, joints-motions-dealt-requires-goal, joints-motions-group_found-requires-goal, joints-motions-returns-goal, joints-motions-returns-then-len-eq1-goal, joints-moving-arrange-requires-goal, joints-moving-place-requires-goal
+from Rattle.joint_modes.specs use
+    Alone, Alones, Besides, EachAlone, Fails, Goes, Group-found, Lonely, Motions-at, Moved-at, Unplanned, boundless-at, crowd, dealt, Dealt, endless, free, grouped, lonely, members, owns, shares, waiting
+from Rattle.joint_modes.specs.Lemmas.Lists use alones-length, crowd-length, members-in, members-out
+from Rattle.joint_modes.specs.Lemmas.Origin use arranged-length, owns-length, rows-length, shares-length
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, joints-Plan, motion-Motion, Own, Shared
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.types use input-Input
+from Rattle.pairs.specs use Pair
+from RattleGenerated.Prelude use
+    Bool, eqb, Err, false, length, List, None, Ok, Some, [], true, ℕ, ◌&&◌, ◌||◌, ◌<◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?
+from std.Bool use cond, false≢true, not
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- The group in any state of motion
+
+waited-length : (js : List joints-Joint) (ws : List Pair) → length ws ≡ length js → length (waiting js ws) ≡ length (members js)
+waited-length [] ws h = refl
+waited-length (j ∷ js) [] h = absurd omega
+waited-length (j ∷ js) (w ∷ ws) h =
+    let rest = waited-length js ws omega in
+    elim (which (grouped j)) [
+      | inl y ↦ ap (λ b. length (cond b (w ∷ waiting js ws) (waiting js ws))) y ∙ ap suc rest ∙ sym (ap length (members-in j js y))
+      | inr n ↦ ap (λ b. length (cond b (w ∷ waiting js ws) (waiting js ws))) n ∙ rest ∙ sym (ap length (members-out j js n))
+    ]
+
+abbrev There : List line-Member → ℕ → Type 0
+There ms n = (m : line-Member) × (get_elem? ms n ≡ Some m)
+
+there : (ms : List line-Member) (n : ℕ) (i : input-Input) → get_elem? (inputs ms) n ≡ Some i → There ms n
+there [] n i at = absurd (grind (at))
+there (m ∷ ms) zero i at = (m, refl)
+there (m ∷ ms) (suc n) i at = there ms n i at
+
+-- A joint that the group names is one of it.
+named : (ms : List line-Member) (ws : List Pair) (pace : group-Pace) (e : line-Error) (n : ℕ) → Unarranged ms ws pace e (Some n) → There ms n
+named ms ws pace Unfitting n ((i, at, _, _), _) = there ms n i at
+named ms ws pace Longer n h = absurd h
+named ms ws pace Outranged n (inl (_, inl ((i, at, _, _), _))) = there ms n i at
+named ms ws pace Outranged n (inl (_, inr (_, _, inl (i, _, at, _, _, _)))) = there ms n i at
+named ms ws pace Outranged n (inl (_, inr (_, _, inr (i, at, _, _)))) = there ms n i at
+named ms ws pace Outranged n (inr ((i, at, _, _), _)) = there ms n i at
+named ms ws pace Unlined n (_, _, inl ((_, _, _, _, _, _, (m, at, _, _)), _, _)) = (m, at)
+named ms ws pace Unlined n (_, _, inr (_, k, r, _, (_, _, (large, _, _), _, _), inl (same, _))) = (r, ap (get_elem? ms) same ∙ large.0)
+named ms ws pace Unlined n (_, _, inr (_, _, _, _, _, inr (m, _, _, at, _, _, _, _))) = (m, at)
+
+pub joints-moving-arrange-requires {𝓁} : joints-moving-arrange-requires-goal {𝓁}
+joints-moving-arrange-requires k =
+    let same : k.deref.result.now ≡ crowd k.args.joints.now = grind (k.deref.ensures.value, k.crowd.ensures.value) in
+    k.requires ∙ sym (crowd-length k.args.joints.now) ∙ sym (ap length same)
+
+pub joints-moving-place-requires {𝓁} : joints-moving-place-requires-goal {𝓁}
+joints-moving-place-requires k =
+    let js = k.args.joints.now in
+    let f = k.in-Err.field-0 in
+    let ws = k.args.waits.now in
+    let same : k.deref.result.now ≡ crowd js = grind (k.deref.ensures.value, k.crowd.ensures.value) in
+    let h = subst (λ x. Arranged x ws k.args.pace (Err f)) same (subst (Arranged k.deref.result.now ws k.args.pace) k.in-Err.is k.arrange.ensures.value) in
+    named (crowd js) ws k.args.pace f.error k.in-Some.field-0 (subst (Unarranged (crowd js) ws k.args.pace f.error) k.in-Some.is h.lower)
+
+-- ---- All joints
+
+found-length : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (r : ℕ × List motion-Motion) → Group-found js ws pace (Ok r)
+    → length r.1 ≡ length (members js)
+found-length js ws pace r (inl (_, (_, _, (moved, (_, (t, _, rows, _)), _, is)))) = ap length is ∙ owns-length moved ∙ rows-length t (members js) moved rows
+found-length js ws pace r (inr (_, (g, arranged, _, is))) =
+    ap length is ∙ shares-length g.motions ∙ arranged-length (crowd js) ws pace g arranged ∙ crowd-length js
+
+besides-all : (js : List joints-Joint) (own : List motion-Motion) → Alones js own → Besides js own
+besides-all [] [] h = h
+besides-all [] (_ ∷ _) h = absurd h.lower
+besides-all (j ∷ js) [] h = absurd h.lower
+besides-all (j ∷ js) (Shared m ∷ own) h = absurd h.lower
+besides-all (j ∷ js) (Own tr ∷ own) h = (one (grouped j), besides-all js own h.1)
+  where
+    one : (b : Bool) → cond {2} b (endless j.input ≡ true → (tr : _) × Alone j (Ok tr)) (Alone j (Ok tr))
+    one true = λ _. (tr, h.0)
+    one false = h.0
+
+-- The motions of all joints from those of the group.
+arrived : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (own : List motion-Motion) (r : ℕ × List motion-Motion) (ms : List motion-Motion)
+    → lonely js pace ≡ false → Besides js own → Group-found js (waiting js ws) pace (Ok r) → ms ≡ dealt js own r.1
+    → Motions-at js ws pace (record { cycles = r.0; motions = ms })
+arrived js ws pace own r ms crowded beside (inl (free', (line, fit, (moved, planned, none, is)))) same =
+    inr (own, beside, crowded, inl (free', (line, fit, (moved, planned, none, same ∙ ap (dealt js own) is))))
+arrived js ws pace own r ms crowded beside (inr (goes, (g, arranged, count, is))) same =
+    inr (own, beside, crowded, inr (goes, (g, arranged, count, same ∙ ap (dealt js own) is)))
+
+refused : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (own : List motion-Motion) (f : joints-Fault)
+    → lonely js pace ≡ false → Alones js own → Group-found js (waiting js ws) pace (Err f) → Moved-at js ws pace (Err f)
+refused js ws pace own f crowded all (inl (free', (line, fit, (e, is, none, planned)))) =
+    inr (inr ((own, all), crowded, inl (e, is, none, free', (line, fit, planned))))
+refused js ws pace own f crowded all (inr (goes, h)) =
+    let (e, is, why) = h.lower in
+    inr (inr ((own, all), crowded, inr (record { lower = (e, is, goes, why) })))
+
+failed : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (f : joints-Fault) → Fails js f.error f.joint → Moved-at js ws pace (Err f)
+failed js ws pace f h = inr (inl h)
+
+pub joints-motions-group_found-requires {𝓁} : joints-motions-group_found-requires-goal {𝓁}
+joints-motions-group_found-requires k =
+    let same : k.deref.result.now ≡ waiting k.args.joints.now k.args.waits.now = grind (k.deref.ensures.value, k.waiting-waits.ensures.value) in
+    ap length same ∙ waited-length k.args.joints.now k.args.waits.now k.requires
+
+-- The motions of the group are as many as its joints.
+moved-length : (js : List joints-Joint) (gs : List Pair) (pace : group-Pace) (r : ℕ × List motion-Motion) (ms : List motion-Motion) → ms ≡ r.1
+    → Group-found js gs pace (Ok r) → length ms ≡ length (members js)
+moved-length js gs pace r ms same found = ap length same ∙ found-length js gs pace r found
+
+pub joints-motions-deal-requires {𝓁} : joints-motions-deal-requires-goal {𝓁}
+joints-motions-deal-requires k =
+    moved-length k.args.joints.now k.deref.result.now k.args.pace k.in-Ok-group_found.field-0 _ (grind (k.deref-in-Ok.ensures.value))
+      (subst (Group-found k.args.joints.now k.deref.result.now k.args.pace) k.in-Ok-group_found.is k.group_found.ensures.value)
+
+pub joints-motions-dealt-requires {𝓁} : joints-motions-dealt-requires-goal {𝓁}
+joints-motions-dealt-requires k =
+    let js = k.args.joints.now in
+    let own : k.deref-in-Ok-2.result.now ≡ k.in-Ok-each_alone.field-0 = grind (k.deref-in-Ok-2.ensures.value) in
+    (ap length own ∙ alones-length js _ (subst (EachAlone js) k.in-Ok-each_alone.is k.each_alone-in-None.ensures.value),
+     moved-length js k.deref.result.now k.args.pace k.in-Ok-group_found.field-0 _ (grind (k.deref-in-Ok-3.ensures.value))
+       (subst (Group-found js k.deref.result.now k.args.pace) k.in-Ok-group_found.is k.group_found.ensures.value))
+
+pub joints-motions-returns-then-len-eq1 {𝓁} : joints-motions-returns-then-len-eq1-goal {𝓁}
+joints-motions-returns-then-len-eq1 k =
+    let js = k.args.joints.now in
+    let ws = k.args.waits.now in
+    let pace = k.args.pace in
+    let count : length k.waiting-waits.result ≡ length (members js) = ap length k.waiting-waits.ensures.value ∙ waited-length js ws k.requires in
+    let alone : lonely js pace ≡ true = elim k.after-if-len-eq0-2.branch [
+        | inl w ↦
+          let none : length (members js) ≡ 0 = sym count ∙ sym k.len-2.ensures.value ∙ w.if-len-eq0-2.is in
+          ap (λ n. eqb n 0 || (free pace && eqb n 1)) none
+        | inr w ↦
+          let one : length (members js) ≡ 1 = sym count ∙ sym w.len-then-free.ensures.value ∙ w.if-len-eq1.is in
+          ap (λ n. eqb n 0 || (free pace && eqb n 1)) one ∙ ap (λ b. b && true) (sym w.free.ensures.value ∙ w.if-free.is)
+      ] in
+    elim k.match-each_alone.branch [
+      | inl w ↦ subst (Moved-at js ws pace) (sym w.value-is)
+          (inl (alone, refl, subst (EachAlone js) w.in-Ok.is k.each_alone.ensures.value))
+      | inr w ↦ subst (Moved-at js ws pace) (sym w.value-is)
+          (failed js ws pace w.in-Err.field-0 (subst (EachAlone js) w.in-Err.is k.each_alone.ensures.value))
+    ]
+
+pub joints-motions-returns {𝓁} : joints-motions-returns-goal {𝓁}
+joints-motions-returns k =
+    let js = k.args.joints.now in
+    let ws = k.args.waits.now in
+    let pace = k.args.pace in
+    let count : length k.waiting-waits.result ≡ length (members js) = ap length k.waiting-waits.ensures.value ∙ waited-length js ws k.requires in
+    let some : ¬ (length (members js) ≡ 0) = λ none. k.if-len-eq0-2.is (k.len-2.ensures.value ∙ count ∙ none) in
+    let crowded : lonely js pace ≡ false = elim k.not-then-free.branch [
+        | inl w ↦ let f : free pace ≡ false = sym k.free.ensures.value ∙ w.if-free.is in grind_qf only (some, f)
+        | inr w ↦
+          let more : ¬ (length (members js) ≡ 1) = λ one. w.if-len-eq1.is (w.len-then-free.ensures.value ∙ count ∙ one) in
+          grind_qf only (some, more)
+      ] in
+    let gs : k.deref.result.now ≡ waiting js ws = grind (k.deref.ensures.value, k.waiting-waits.ensures.value) in
+    let found : Group-found js (waiting js ws) pace k.group_found.result = subst (λ x. Group-found js x pace k.group_found.result) gs k.group_found.ensures.value in
+    (elim k.match-group_found.branch [
+        | inl w ↦
+          let r = w.in-Ok-group_found.field-0 in
+          let moved : w.deref-in-Ok.result.now ≡ r.1 = grind (w.deref-in-Ok.ensures.value) in
+          let ok = subst (Group-found js (waiting js ws) pace) w.in-Ok-group_found.is found in
+          elim w.match-deal.branch [
+            | inl x ↦
+              let (own, beside, is) = subst (Dealt js w.deref-in-Ok.result.now) x.in-Some.is w.deal.ensures.value in
+              subst (Moved-at js ws pace) (sym (w.value-2-is ∙ x.value-is)) (arrived js ws pace own r x.in-Some.field-0 crowded beside ok (is ∙ ap (dealt js own) moved))
+            | inr x ↦ elim x.match-each_alone-in-None.branch [
+                | inl y ↦
+                  let own = y.in-Ok-each_alone.field-0 in
+                  let all = subst (EachAlone js) y.in-Ok-each_alone.is x.each_alone-in-None.ensures.value in
+                  let own-is : y.deref-in-Ok-2.result.now ≡ own = grind (y.deref-in-Ok-2.ensures.value) in
+                  let moved' : y.deref-in-Ok-3.result.now ≡ r.1 = grind (y.deref-in-Ok-3.ensures.value) in
+                  subst (Moved-at js ws pace) (sym (w.value-2-is ∙ x.value-is ∙ y.value-is))
+                    (arrived js ws pace own r y.dealt.result crowded (besides-all js own all) ok
+                      (y.dealt.ensures.value ∙ ap (λ o. dealt js o y.deref-in-Ok-3.result.now) own-is ∙ ap (dealt js own) moved'))
+                | inr y ↦ subst (Moved-at js ws pace) (sym (w.value-2-is ∙ x.value-is ∙ y.value-is))
+                    (failed js ws pace y.in-Err-each_alone.field-0 (subst (EachAlone js) y.in-Err-each_alone.is x.each_alone-in-None.ensures.value))
+              ]
+          ]
+        | inr w ↦ elim w.match-each_alone-in-Err.branch [
+            | inl y ↦ subst (Moved-at js ws pace) (sym (w.value-2-is ∙ y.value-is))
+                (refused js ws pace _ w.in-Err-group_found.field-0 crowded (subst (EachAlone js) y.in-Ok-each_alone-2.is w.each_alone-in-Err.ensures.value)
+                  (subst (Group-found js (waiting js ws) pace) w.in-Err-group_found.is found))
+            | inr y ↦ subst (Moved-at js ws pace) (sym (w.value-2-is ∙ y.value-is))
+                (failed js ws pace y.in-Err-each_alone-2.field-0 (subst (EachAlone js) y.in-Err-each_alone-2.is w.each_alone-in-Err.ensures.value))
+          ]
+      ])
