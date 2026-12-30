@@ -1,0 +1,73 @@
+-- What a joint may miss by itself, and the row of its group.
+from RattleGenerated.Prelude use ThisTarget
+mod OwnEnds ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.PlainBase use bits
+from Rattle.fast.specs use Beyond, Drives, Drives-own, Lands-own, Needs, Own, Sound
+from Rattle.fast.specs.Clause use Ask
+from Rattle.fast.specs.Group use Drives-with, Lands, Lands-wide, Rides, State
+from Rattle.fast.specs.LeastTime.Contract use real, slack
+from Rattle.fast.specs.FixedTime.Contract use Small
+from Rattle.fast.types use group_check-Move
+from Rattle.pairs.specs use part
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RL
+from RattleFloats.Proofs.Real use rat_mono
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use List
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+use reals.Solver.Order as O
+from reals.Rational.Rat use computes, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from reals.Rational.RatLaws use ℚ_algebra
+from std.Logic use inl, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+further : {z : ℝ} (x y : ℚ) → C.◌≤◌ (C.abs z) (real x) → x ≤ y → C.◌≤◌ (C.abs z) (real y)
+further x y near le = RL.lin (RL.◌&◌ near (rat_mono x y le)) (reify RL.atom) unfold RL.follows in tt
+
+-- A motion with another end.
+pub with_end : {E E' : Ask → (T P : ℚ) → (x u : ℝ) → Type 0} (t : Float) (q : Ask) (m : group_check-Move)
+    → ((P : ℚ) → Needs q (val t) P → (x u : ℝ) → E q (val t) P x u → E' q (val t) P x u) → Drives-with E t q m → Drives-with E' t q m
+with_end t q m to (time, mix, low, high, (P, needs, all)) = (time, mix, low, high, (P, needs, λ i ji.
+    let (rl, rh, keeps, ends) = all i ji in
+    (rl, rh, keeps, λ x u b at. let (b-is, lands) = ends x u b at in (b-is, to P needs x u lands))))
+
+-- With nothing of its own it is the row.
+none_own : (q : Ask) → Sound q → (T own P : ℚ) → 𝟘 ≤ T → own ≡ 𝟘 → (x u : ℝ) → Lands-own own q T P x u → Lands q T P x u
+none_own q sound T own P T0 none x u (P', (_, more), (s1, s2, w1, w2)) =
+    let positive : 𝟘 < q.j = lin sound.2.0 (reify atom) unfold follows in tt in
+    let less : P' * T ≤ P * T = O.mul_cancel ℚ_algebra (P' * T) (P * T) q.j positive (lin (more & none) (reify atom) unfold follows in tt) in
+    let gap : 𝟘 ≤ P * T - P' * T = lin less (reify atom) unfold follows in tt in
+    (further _ _ s1 (lin less (reify atom) unfold follows in tt), s2, further _ _ w1 (lin (gap ✕ T0) (reify atom) unfold follows in tt), w2)
+
+pub to_row : (t own : Float) (q : Ask) (m : group_check-Move) → Sound q → 𝟘 ≤ val t → val own ≡ 𝟘 → Drives-own own t q m → Drives t q m
+to_row t own q m sound T0 none = with_end {E = Lands-own (val own)} {E' = Lands} t q m (λ P _ x u lands. none_own q sound (val t) (val own) P T0 none x u lands)
+
+pub to_wide : (t own : Float) (q : Ask) (m : group_check-Move) → Drives-own own t q m → Drives-with Lands-wide t q m
+to_wide t own q m = with_end {E = Lands-own (val own)} {E' = Lands-wide} t q m (λ P _ x u (_, _, (_, s2, _, w2)). (s2, w2))
+
+pub from_row : (t own : Float) (q : Ask) (m : group_check-Move) → 𝟘 ≤ val own → Drives t q m → Drives-own own t q m
+from_row t own q m own0 = with_end {E = Lands} {E' = Lands-own (val own)} t q m (λ P _ x u lands. (P, (O.≤_refl ℚ_algebra P, lin own0 (reify atom) unfold follows in tt), lands))
+
+-- The motions of a proof for the larger acceleration.
+pub own_rest : (q : Ask) (T P' P own m : ℚ) (ps qs : ℝ → List (ℝ × ℝ)) → Beyond q T P' own P
+    → ((i : ℝ) → C.◌*◌ (real q.j) i ≡ C.𝟙
+        → ((real m ≡ C.𝟙) ⊎ Rides q T (ps i)) × ((real m ≡ C.𝟘) ⊎ Rides q T (qs i))
+          × ((s x u b : ℝ) → State (real m) (ps i) (qs i) q s x u b → Small (real q.a) b × Small (C.◌+◌ (real q.v) (C.◌*◌ slack (real q.v))) u)
+          × ((x u b : ℝ) → State (real m) (ps i) (qs i) q (real T) x u b → (b ≡ real q.f) × Lands q T P x u))
+    → (i : ℝ) → C.◌*◌ (real q.j) i ≡ C.𝟙
+    → ((real m ≡ C.𝟙) ⊎ Rides q T (ps i)) × ((real m ≡ C.𝟘) ⊎ Rides q T (qs i))
+      × ((s x u b : ℝ) → State (real m) (ps i) (qs i) q s x u b → Small (real q.a) b × Small (C.◌+◌ (real q.v) (C.◌*◌ slack (real q.v))) u)
+      × ((x u b : ℝ) → State (real m) (ps i) (qs i) q (real T) x u b → (b ≡ real q.f) × Lands-own own q T P' x u)
+own_rest q T P' P own m ps qs over all i ji =
+    let (rl, rh, keeps, ends) = all i ji in
+    (rl, rh, keeps, λ x u b at. let (b-is, lands) = ends x u b at in (b-is, (P, over, lands)))
+
+pub own_zero : Own (bits 0)
+own_zero = ((tt, unfold val computes in tt), unfold val computes in tt, inl (unfold val computes in refl))
+
+pub zero_is : val (bits 0) ≡ 𝟘
+zero_is = unfold val computes in refl
