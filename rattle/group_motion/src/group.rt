@@ -207,28 +207,42 @@ pub(crate) fn whole(c: f64) -> Option<u64>
     if k <= 9007199254740992 && k as f64 == c { Some(k) } else { None }
 }
 
-/// The cycles with which the pace allows a joint that arrives only in the step that ends at t: they end in that step, too. None if there are none, or
-/// they are not found.
+/// The cycles with which the pace allows a joint that arrives only in the step that ends at t: they end in that step, too. None if there are none.
 #[total]
 pub fn chosen(pace: Pace, t: f64) -> Option<u64>
     requires { specs.Proper pace × (to_bits t ≤ specs.last) }
     ensures { (k : _) → result ≡ Some k → specs.Allows pace k (to_bits t) }
+    ensures none { result ≡ None → (k : ℕ) → ¬ (specs.Allows pace k (to_bits t)) }
 {
     match pace {
         Pace::Fastest => Some(0),
         Pace::AtLeast(m) => if m <= t { Some(0) } else { None },
         Pace::Cycles((c, m)) => {
-            // The last cycle that ends by t: the quotient is off by less than one.
-            let near = (t / c).round() as u64;
-            let past = !at_most(&times(&constant(near, 0), &decode(c.to_bits())), &decode(t.to_bits()));
-            let k = if past && near > 0 { near - 1 } else { near };
-            let end = times(&constant(k, 0), &decode(c.to_bits()));
-            match passed(k, c) {
-                Some(first) => if m <= t && first == t && at_most(&decode(m.to_bits()), &end) { Some(k) } else { None },
-                None => None,
-            }
+            // The last cycle that ends by t. If any cycle that is late enough ends in the step, this one does.
+            let k = ended(t, c);
+            if after(k, c) == t && at_most(&decode(m.to_bits()), &times(&constant(k, 0), &decode(c.to_bits()))) { Some(k) } else { None }
         }
     }
+}
+
+// How many cycles are over at t, exactly.
+#[total]
+fn ended(t: f64, cycle: f64) -> u64
+    requires { (to_bits t ≤ specs.last) × specs.Cycle (to_bits cycle) }
+    ensures { result < 2 ^ 33 }
+    ensures over { specs.Over-at result (to_bits cycle) (to_bits t) }
+{
+    let mut low: u64 = 0;
+    let mut high: u64 = 8589934592;
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if after(middle, cycle) <= t {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    low
 }
 
 /// All joints arrive at once, after exactly the same time. Each starts after its time in `waits`.
@@ -278,7 +292,7 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
     let beat = quick::beat(pace, first);
     let mut answers = quick::nothing();
     let (time, cycles, found) = if asked.len() == 0 {
-        let (t, c) = beat.from(0.0);
+        let (t, c) = beat.from(first);
         match whole(c) {
             Some(k) => (t, k, None),
             None => return Err(late),
