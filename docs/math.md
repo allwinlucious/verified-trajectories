@@ -213,6 +213,11 @@ A program returns it as four numbers: ramps of length `r`, holds `h`, a cruise `
 last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak acceleration is `k r`, the peak speed
 `k r (r + h)`, the distance `k r (r + h)(2r + h + c)`, and the time `4r + 2h + c`.
 
+[`rest.rt`](../rattle/fast/src/rest.rt) of `fast` calculates the peak acceleration `p = k r` and the times multiplied by
+`J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
+that are nearly the given ones. Where `p` is held at `A`, `x = A + J h` solves `x (x + A) = q` for `q = D J²/A`. It is
+calculated as `x = 2 q / (A + √(A² + 4 q))`, in which nothing cancels.
+
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../examples/media/fastest-dark.gif">

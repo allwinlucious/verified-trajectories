@@ -11,7 +11,7 @@ from Rattle.fast.specs.GroupSteps use Fair
 from Rattle.fast.specs.Plain use Plain-Time
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Fits, Sided-Motion, Slight, Slight-by
-from Rattle.fast.types use gaps-Course, gaps-Seen, level-Sums, sided-Sided
+from Rattle.fast.types use gaps-Course, gaps-Past, gaps-Seen, level-Sums, sided-Sided
 from Rattle.pairs.specs use exact, Normal, part, power, size, Upto
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.LeastTime.Motion use Motion
@@ -240,3 +240,74 @@ abbrev pub Stays-any : gaps-Seen → (s far from to : Float) → Type 1
 Stays-any v s far from to =
     (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
     (T X w : ℝ) → real (val from) ≤ T → T ≤ real (val to) → Run q l s (real q.j * T) X w → Falls q s far (real q.j * T) X
+
+-- ---- A row of phases at one time: up to the peak p, held for h, down to a last peak z below 0, held for k, and up to the end
+
+-- Nothing is held but at a peak that is not below 0.
+abbrev pub Held-up : (p h : Float) → Type 0
+Held-up p h = Upto 50 p × Upto 54 h × ((val h ≡ Q.𝟘) ⊎ ((Q.𝟘 ≼ val p) × (Q.neg (part 1000) ≼ val h)))
+
+-- How long its first half takes, with a jerk of 1, and what is left for the last one.
+abbrev pub first-half : (p h : Float) → ℚ
+first-half p h = val p ⊞ val p ⊞ val h
+
+abbrev pub last-half : gaps-Course → (p h : Float) → ℚ
+last-half x p h = val x.span ⊞ val x.b ⊟ val x.f ⊟ first-half p h
+
+abbrev pub gained-by : (p h : Float) → ℚ
+gained-by p h = val p ⊠ (val p ⊞ val h)
+
+-- Twice its way past half of what the two speeds cover, where its end is faster than the target by e.
+abbrev pub way-past : gaps-Course → (p h : Float) → (e : ℚ) → ℚ
+way-past x p h e =
+    let b = val x.b in
+    let f = val x.f in
+    let M = gained-by p h in
+    (M ⊟ b ⊠ b) ⊠ first-half p h ⊞ (M ⊞ e ⊟ (1 // 2) ⊠ (b ⊠ b ⊞ f ⊠ f)) ⊠ last-half x p h ⊟ val x.change ⊠ (first-half p h ⊟ (b ⊞ f))
+    ⊞ ((e ⊞ e) ⊠ f ⊞ (2 // 3) ⊠ (b ⊠ b ⊠ b ⊟ f ⊠ f ⊠ f))
+
+-- The speeds that the roundings are counted in.
+abbrev pub weight : gaps-Course → (p h : Float) → (e : ℚ) → ℚ
+weight x p h e = size (gained-by p h) ⊞ val x.b ⊠ val x.b ⊞ val x.f ⊠ val x.f ⊞ size (val x.change) ⊞ size e ⊞ size (val x.mean) ⊠ val x.span
+
+abbrev pub lasting : gaps-Course → (p h : Float) → ℚ
+lasting x p h = val x.span ⊞ size (first-half p h) ⊞ size (last-half x p h) ⊞ size (val x.b) ⊞ size (val x.f)
+
+-- What is kept beside the roundings of `past`, for those of the numbers that it gets.
+abbrev pub spared : gaps-Course → (p h : Float) → (e : ℚ) → ℚ
+spared x p h e =
+    ((39 // 10) ⊠ size (first-half p h) ⊞ (19 // 10) ⊠ size (last-half x p h) ⊞ (129 // 10) ⊠ val x.span ⊞ (9 // 10) ⊠ (size (val x.b) ⊞ size (val x.f))) ⊠ weight x p h e
+
+-- The last peak and its hold: together as long as is left, but for roundings of the time.
+abbrev pub Last-peak : gaps-Course → (p h : Float) → (z k : ℚ) → Type 0
+Last-peak x p h z k =
+    (z ≼ val x.down) × (Q.𝟘 ≼ k) × ((k ≡ Q.𝟘) ⊎ (z ≡ val x.down)) × (size (z ⊞ z ⊞ k ⊟ last-half x p h) ≼ part 50 ⊠ lasting x p h ⊞ part 800)
+
+abbrev pub Past-of : gaps-Seen → (s t : Float) → gaps-Course → (p h end : Float) → gaps-Past → Type 0
+Past-of v s t x p h end r =
+    (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
+    let D = faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) in
+    let own = faced s (q.u ⊠ q.j ⊞ q.w ⊠ q.j) in
+    let T = val t ⊠ q.j in
+    let slack = (5 // 4) ⊠ part 89 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) in
+    let e = val end in
+    (z k : ℚ) × Last-peak x p h z k × (IsFinite r.z × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900))
+    × (IsFinite r.over × (way-past x p h e ⊞ part 53 ⊠ spared x p h e ⊞ part 603 ≼ val r.over ⊞ (D ⊟ own ⊠ T) ⊞ slack ⊠ T))
+    × (IsFinite r.more × IsFinite r.less × IsFinite r.size × IsFinite r.wide)
+
+-- How fast that grows with the time.
+abbrev pub rate-past : gaps-Course → (own : ℚ) → (p h : Float) → (z : ℚ) → ℚ
+rate-past x own p h z =
+    let P = val p ⊞ val h in
+    own ⊟ val x.change ⊟ val x.b ⊠ val x.b ⊞ val p ⊠ ((2 // 1) ⊠ P ⊞ z) ⊞ val x.mean ⊠ (first-half p h ⊞ P ⊞ z ⊟ (2 // 1) ⊠ val x.b ⊟ val x.span)
+
+-- What is kept beside the roundings of the rate.
+abbrev pub spared-rate : gaps-Course → (own : ℚ) → (p h : Float) → (e : ℚ) → ℚ
+spared-rate x own p h e = size own ⊞ weight x p h e ⊞ (size (val x.mean) ⊞ size (val p)) ⊠ lasting x p h
+
+abbrev pub Past-rate : gaps-Seen → (s : Float) → gaps-Course → (p h end : Float) → gaps-Past → Type 0
+Past-rate v s x p h end r =
+    (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
+    let own = faced s (q.u ⊠ q.j ⊞ q.w ⊠ q.j) in
+    (z k : ℚ) × Last-peak x p h z k × (IsFinite r.z × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900))
+    × (IsFinite r.slope × (rate-past x own p h z ⊞ part 39 ⊠ spared-rate x own p h (val end) ≼ val r.slope ⊞ part 96 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 680))
