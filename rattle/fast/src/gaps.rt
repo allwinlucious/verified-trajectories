@@ -725,6 +725,8 @@ struct Past {
     more: f64,
     less: f64,
     size: f64,
+    /// The size with what a rounding of the time changes the second one by.
+    wide: f64,
 }
 
 /// The row with this peak and hold. The end is `end` faster than the target.
@@ -749,7 +751,7 @@ fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64) ->
     let over = gains - change * (first - (b + f)) + ends - way;
     let own = sign * q.both.high;
     let slope = own - change - bb + p * (2.0 * (p + h) + z) + mean * (first + (p + h) + z - 2.0 * b - span);
-    Past { over: over + (WIDE * (long * size + way.abs()) + TINY), slope: slope + STEEP * (own.abs() + size), z, more, less, size }
+    Past { over: over + (WIDE * (long * size + way.abs()) + TINY), slope: slope + STEEP * (own.abs() + size), z, more, less, size, wide: size + 0.25 * z.abs() * long }
 }
 
 /// Until when a way that is `y` past its target, less than 0, and grows at most so fast surely stays there.
@@ -809,9 +811,9 @@ fn rowed<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -
         let r = past(q, sign, t, &x, p, h, end);
         // By how much this row ends faster than asked for, and how much less of the time the first peak of the one that does not has.
         let gap = r.more - r.less - (x.change + end + 0.5 * (x.b * x.b - x.f * x.f));
-        let less = (gap + GRAIN * r.size) / (p + r.z);
+        let less = (gap + GRAIN * r.wide) / (p + r.z);
         let near = 6.6e-16 * (x.span + x.b.abs() + x.f.abs());
-        if !((gap >= 1.25 * GRAIN * r.size) & (p + x.down >= less) & (r.z + x.f >= near) & (p + r.z > 0.0)) {
+        if !((gap >= 1.25 * GRAIN * r.wide) & (p + x.down >= less) & (r.z + x.f >= near) & (p + r.z > 0.0)) {
             return false;
         }
         // Its peaks are off by no more than that.
@@ -837,7 +839,8 @@ fn aimed(x: &Course, may: f64) -> (f64, f64) {
     let e = x.change + may + 0.5 * (x.b * x.b - x.f * x.f);
     // What the roundings of this row are worth.
     let (p, z, h, k) = peaks(sum, e, x.up, x.down);
-    let e = e + 1.6 * GRAIN * ((p * (p + h)).abs() + (z * (z + k)).abs() + x.size);
+    let long = x.span + (p + p + h).abs() + (z + z + k).abs() + (x.b.abs() + x.f.abs());
+    let e = e + 1.6 * GRAIN * ((p * (p + h)).abs() + (z * (z + k)).abs() + 0.25 * z.abs() * long + x.size);
     let (p, _, h, _) = peaks(sum, e, x.up, x.down);
     (p, h)
 }
@@ -940,7 +943,7 @@ fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
     let long = x.span + (x.b - x.f);
     let miss = 32.0 * GRAIN * (min(long * long, 4.0 * min(down * long, q.speed)) + x.size);
     let low = miss - (x.down * long + x.change + 0.5 * (x.b * x.b - x.f * x.f));
-    let (end, early) = if low <= 2.0 * (may + miss) {
+    let (end, early) = if low <= 64.0 * (may + miss) {
         (max(end, low), 0.0)
     } else {
         (end, ((20.0 * GRAIN * x.size - (sign * q.change + 0.5 * (b * b - f * f))) / down - (b - f)) / q.jerk)
