@@ -221,12 +221,13 @@ fn better<level l>(x: &Sided, v: &View, row: Row, best: Option<Found>) -> Option
     if lands(x, v, time, &row) { Some(new) } else { best }
 }
 
-/// The words of the solver, whose numbers are rounded down, made to end at the target that is asked for.
+/// The words of the search made to end at the target itself.
 #[total]
-fn closer<level l>(x: &Sided, t: &Sums, down: bool, row: &Row, best: Option<Found>) -> Option<Found>
+fn closer<level l>(x: &Sided, down: bool, row: &Row) -> Option<Found>
     where l >= 1, logic l
-    requires { specs.Sided-Held x.now × specs.Held t.now }
+    requires { specs.Sided-Held x.now }
 {
+    let t = &x.wide;
     let v = sharp(t, &view(t, down));
     let e: Exact = exact(t, &v);
     let row = turned(v.back, row);
@@ -239,13 +240,9 @@ fn closer<level l>(x: &Sided, t: &Sums, down: bool, row: &Row, best: Option<Foun
     let q = if cruises { row } else { Row { c: 0.0, ..row } };
     // A peak at the limit is held, and what it lacks is time.
     let q = Row { h: if (q.p >= first) & (q.h == 0.0) { 1e-300 } else { q.h }, k: if (q.z >= last) & (q.k == 0.0) { 1e-300 } else { q.k }, ..q };
-    let found = better(x, &own, polish(&e, &v, &q, true), None);
-    let found = if found.is_none() { better(x, &own, row, better(x, &own, polish(&e, &v, &row, true), None)) } else { found };
-    match (found, best) {
-        (Some(new), Some(old)) => Some(if near::lasting(&old) <= near::lasting(&new) { old } else { new }),
-        (Some(new), None) => Some(new),
-        (None, best) => best,
-    }
+    // Where a hold ends or begins on the way to the target the polishing stops too early, at a row that may land all the same.
+    let near = |a: Found| if near::off(&e, &a.row).2 <= 0.03 * may(x, 0.75) * a.time.high { Some(a) } else { None };
+    better(x, &own, polish(&e, &v, &q, true), None).and_then(near).or_else(|| better(x, &own, polish(&e, &v, &row, true), None).and_then(near))
 }
 
 /// The plan of a motion that the search found, if that answers: the one test that every answer passes.
@@ -286,22 +283,28 @@ fn apart<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     let x = accept(start, target, limits)?;
-    let to = |down: bool, row: &Row| closer(&x, &x.wide, down, row, None).and_then(|a| answer(&x, &a, false));
+    let to = |down: bool, row: &Row| closer(&x, down, row).and_then(|a| answer(&x, &a, false));
     let beside = |down: bool, row: &Row| {
         let v = view(&x.wide, down);
         better(&x, &v, turned(v.back, row), None).and_then(|a| answer(&x, &a, true))
     };
-    let rows = first_sided(&x, 0.9).ok_or(why::LONG)?;
+    let rows = first_sided(&x, 0.87).ok_or(why::LONG)?;
     // The motion to the target itself, else next to a jump the one that ends beside it, as `one::plan` has them.
     if let Some(p) = to(false, &rows[0]).or_else(|| to(true, &rows[1])) {
         return Ok(p);
+    }
+    // With very uneven limits the two are as far apart as the tolerance of the time. Then the one that takes a tenth of the errors is still near both.
+    if let Some(rows) = first_sided(&x, 0.1) {
+        if let Some(p) = to(false, &rows[0]).or_else(|| to(true, &rows[1])).or_else(|| beside(false, &rows[0])).or_else(|| beside(true, &rows[1])) {
+            return Ok(p);
+        }
     }
     let short = |down: bool| {
         let v = view(&x.wide, down);
         turned(v.back, &pulse(&x.wide, &v))
     };
     let both = |rows: &[Row; 2]| beside(false, &rows[0]).or_else(|| beside(true, &rows[1]));
-    if let Some(p) = both(&rows).or_else(|| both(&[short(false), short(true)])).or_else(|| both(&first_sided(&x, 0.84)?)) {
+    if let Some(p) = both(&rows).or_else(|| both(&first_sided(&x, 0.9)?)).or_else(|| both(&[short(false), short(true)])).or_else(|| both(&first_sided(&x, 0.84)?)) {
         return Ok(p);
     }
     Err(why::CHECK)
