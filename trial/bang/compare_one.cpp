@@ -330,6 +330,54 @@ static int speed(size_t n, uint64_t seed) {
     return 0;
 }
 
+// Seven joints on a line, next to one joint with the tightest limits, and in a group with others that are on none.
+static int lines(size_t n, uint64_t seed) {
+    constexpr size_t N = 7;
+    Draw draw{std::mt19937_64(seed)};
+    for (std::string kind : {"rest", "moving", "through", "accel", "soft", "tie", "back", "sidedaccel", "freethrough", "freetie"})
+        for (size_t on : {N, (size_t)3}) {
+            size_t refused[2] = {}, longer = 0, shorter = 0;
+            double off = 0;
+            for (size_t i = 0; i < n; ++i) {
+                Ask q[N]{}, asked[N]{};
+                double u[N];
+                const Ask first = draw.joint(kind);
+                size_t leads = 0;
+                for (size_t k = 0; k < N; ++k) {
+                    q[k] = draw.joint(kind);
+                    if (k >= on) continue;
+                    u[k] = k ? draw.in(-1, 1) : 1;  // the first has the largest numbers, so it leads
+                    if (k && kind != "back") q[k].V *= draw.in(.5, 3), q[k].low = q[k].V, q[k].A *= draw.in(.5, 3), q[k].down = q[k].A;
+                    if (k && kind == "sidedaccel") q[k].low *= draw.in(.3, 2), q[k].down *= draw.in(.3, 2);
+                    q[k].p0 = u[k] * first.p0, q[k].v0 = u[k] * first.v0, q[k].a0 = u[k] * first.a0, q[k].pf = u[k] * first.pf, q[k].vf = u[k] * first.vf, q[k].af = u[k] * first.af;
+                    if (!k) q[k] = first;
+                    // Wide enough for the states: only the line is asked here.
+                    const double c = std::fabs(u[k]), fast = c * std::fmax(std::fabs(first.v0) + first.a0 * first.a0 * q[k].e / 2, std::fabs(first.vf) + first.af * first.af * q[k].e / 2);
+                    if (k) q[k].V = std::fmax(q[k].V, 1.1 * fast + c * first.V), q[k].low = std::fmax(q[k].low, 1.1 * fast + c * first.low), q[k].A = std::fmax(q[k].A, c * std::fmax(first.A, 1.01 * std::fmax(std::fabs(first.a0), std::fabs(first.af)))), q[k].down = std::fmax(q[k].down, q[k].A), q[k].e *= std::fmin(1, first.e > 0 ? first.e / std::fmax(q[k].e * c, 1e-300) : 1) * draw.in(.8, 1);
+                }
+                motion_joint j[N];
+                for (size_t k = 0; k < N; ++k) j[k] = told(q[k]), j[k].mode = k < on ? MOTION_LINE : MOTION_TIME;
+                size_t m = 0;
+                asked[m++] = one::line(q, u, on, leads);
+                for (size_t k = on; k < N; ++k) asked[m++] = q[k];
+                for (size_t k = 0; k < m; ++k) one::get_back(asked[k]);
+                motion_move out[N];
+                motion_span span;
+                const double L = !plan_all(j, N, nullptr, out, N, nullptr, nullptr) && !durations(out, N, &span) ? span.last : -1;
+                one::One room[N];
+                one::Shape shapes[N][2];
+                double share[N];
+                const double T = one::plan<true>(asked, m, room, shapes, share);
+                refused[0] += L < 0, refused[1] += T < 0;
+                if (L < 0 || T < 0) continue;
+                if (std::fabs(T - L) > 1e-9 * L) ++(T > L ? longer : shorter);
+                else off = std::max(off, std::fabs(T - L) / std::max(L, 1e-9));
+            }
+            std::printf("line, %-11s %zu of %zu joints on it, %zu | refused: library %zu trial %zu | longer %zu, shorter %zu, else within %.0e\n", kind.c_str(), on, N, n, refused[0], refused[1], longer, shorter, off);
+        }
+    return 0;
+}
+
 // The least time while the jerk limit grows, with the library: does it fall, and does it go to that without the limit?
 static int limit(size_t n, uint64_t seed) {
     Draw draw{std::mt19937_64(seed)};
@@ -372,10 +420,11 @@ static int limit(size_t n, uint64_t seed) {
 
 int main(int argc, char **a) {
     void *h = argc > 4 ? dlopen(a[1], RTLD_NOW) : nullptr;
-    if (!h) return std::fprintf(stderr, "compare_one LIB answers|time|show JOINTS KIND CASES SEED, or LIB limit CASES SEED\n"), 1;
+    if (!h) return std::fprintf(stderr, "compare_one LIB answers|time|show JOINTS KIND CASES SEED, or LIB speed|line|limit CASES SEED\n"), 1;
     plan_one = (decltype(plan_one))dlsym(h, "motion_plan"), duration = (decltype(duration))dlsym(h, "motion_duration");
     plan_all = (decltype(plan_all))dlsym(h, "motion_plan_joints"), durations = (decltype(durations))dlsym(h, "motion_moves_duration"), sample = (decltype(sample))dlsym(h, "motion_sample");
     if (!std::strcmp(a[2], "speed")) return speed(std::atol(a[3]), std::atol(a[4]));
+    if (!std::strcmp(a[2], "line")) return lines(std::atol(a[3]), std::atol(a[4]));
     if (!std::strcmp(a[2], "limit")) return limit(std::atol(a[3]), std::atol(a[4]));
     return (std::atoi(a[3]) == 1 ? run<1> : run<7>)(a[2], a[4], std::atol(a[5]), std::atol(a[6]));
 }
