@@ -583,7 +583,8 @@ So `plan`, `plan_joints` and the loops do this:
 A detour is a new motion that takes longer than the rest of the old one by more than 0.1 %. The rule may leave one, and
 [a test](../tests/checks/check_late_replans.py) has a fixed limit for how many.
 
-**`plan` in every cycle uses up the room**, because each new state is rounded again, and then a joint can still arrive late. Use `replan`, `Controller` or
+**`plan` in every cycle uses up the room**, because each new state is rounded again. In 541 of 1,000 random loops of 1 ms to a target in motion the joint then arrived late, half of these by more
+than 5.8 s; with `replan` in none. The controllers keep their motion by themselves. To a target at rest none of 1,000 loops was late. Use `replan`, `Controller` or
 `JointsController`: they keep the rest of the motion instead.
 
 On the way to a target in motion a `plan` took 0.5 µs (median; 1 µs for 99 of 100), and 1 to 2 µs where the limits were raised, 30 µs for 99 of 100. Joints together are planned a second time only
