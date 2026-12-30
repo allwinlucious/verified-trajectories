@@ -178,8 +178,12 @@ template <size_t N> static int run(const std::string &what, const std::string &k
         theirs.push_back(x);
     }
     ready = all;
+    const double raise = std::getenv("RAISE") ? std::atof(std::getenv("RAISE")) * 0x1p-42 : 0;  // as a share of what the spec grants
     auto prepare = [&](size_t i) {
-        for (size_t k = 0; k < N; ++k) ready[N * i + k] = all[N * i + k], one::get_back(ready[N * i + k]);
+        for (size_t k = 0; k < N; ++k) {
+            ready[N * i + k] = raise > 0 ? one::raised(all[N * i + k], raise) : all[N * i + k];
+            one::get_back(ready[N * i + k]);
+        }
         return &ready[N * i];
     };
     motion_joints_settings asked{0, 0};

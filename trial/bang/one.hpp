@@ -50,8 +50,11 @@ inline Shape furthest(const Side &q, double T) {
     else {
         double sum = t / (2 * q.e), less = 2 * D / t;
         p = (sum + less) / 2, z = (sum - less) / 2;
-        if (z < -q.b) z = -q.b, p = sum - z;  // only by a rounding, if the ramp from a to b is all there is time for
-        if (p < q.a) p = q.a, z = sum - p;
+        if ((z < -q.b) | (p < q.a)) {  // the ramp from a to b is all there is time for, and the speed at the end what it gives
+            if (z < -q.b) z = -q.b, p = sum - z;
+            if (p < q.a) p = q.a, z = sum - p;
+            D = (p - z) * sum * q.e;
+        }
         if (p > q.A || z > q.B) {  // one of them is held
             const double first = std::sqrt(std::fmax(q.B * t + D, 0) / q.e) - q.B, last = std::sqrt(std::fmax(q.A * t - D, 0) / q.e) - q.A;
             if ((p > q.A) & (last <= q.B)) p = q.A, z = last, falls = 4 * z < -p;
@@ -69,7 +72,7 @@ inline Shape furthest(const Side &q, double T) {
         if (down < q.B * q.B * q.e) z = std::sqrt(std::fmax(down, 0) / q.e);
         return {p, z, q.V, t1, t, q.V * t - (up * t1 + down * t3) / 2 - q.d, false};
     }
-    return {p, z, w, t1, t, (q.v + w) / 2 * t1 + (w + q.f) / 2 * (t - t1) - q.d, falls};
+    return {p, z, w, t1, t, (q.v + w) / 2 * t1 + (w + q.v + D) / 2 * (t - t1) - q.d, falls};
 }
 
 inline double rate(const Side &q, const Shape &m) { return m.w + (q.e > 0 ? m.p * m.z * q.e / 2 : 0) + q.r; }
@@ -218,6 +221,12 @@ inline Way get_back(Ask &q) {
     q.p0 += g * ((v + v1) / 2 * t1 + (a - b) * t1 * t1 / 12 + (v1 + w) / 2 * t2);
     q.v0 = g * w, q.a0 = q.e == 0 ? 0 : g * b, q.lead += t1 + t2;
     return {t1, t2};
+}
+
+// The same request under limits greater by a share, as the spec grants it to a start next to a jump of the least time.
+inline Ask raised(Ask q, double share) {
+    q.V *= 1 + share, q.low *= 1 + share, q.A *= 1 + share, q.down *= 1 + share, q.e *= 1 - share;
+    return q;
 }
 
 // Joints on a line are one joint with the tightest limits, each divided by the ratio u to it. e = 1 / J makes the tightest jerk limit the greatest e.
