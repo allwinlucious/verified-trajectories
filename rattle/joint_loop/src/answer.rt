@@ -1,9 +1,10 @@
 #![dialect(Rattle)]
 
 // What one cycle of the control loop answers for a joint, when a request is the one that is held, and the time in an answer. The loop itself
-// is in the crate joint_loop, for one joint and for several. The durations and the change of the cycle time are in chapter 6 of spec/motion.md.
+// is in several.rt, for one joint and for several. The durations and the change of the cycle time are in chapter 6 of spec/motion.md.
 
 ghost { from Rattle.joint_modes.specs.Clock use on };
+ghost { use Rattle.joint_loop.specs.Answer as A };
 
 use joint_modes::clock::Clock;
 use joint_modes::timing::Timing;
@@ -43,7 +44,7 @@ pub struct Output {
 
 #[total]
 fn is_position(control: Control) -> bool
-    ensures { result ≡ specs.is-position control }
+    ensures { result ≡ A.is-position control }
 {
     match control {
         Control::Position => true,
@@ -53,7 +54,7 @@ fn is_position(control: Control) -> bool
 
 #[total]
 fn is_unlimited(j_max: f64) -> bool
-    ensures { result ≡ specs.unlimited j_max }
+    ensures { result ≡ A.unlimited j_max }
 {
     j_max.to_bits() == 9218868437227405312
 }
@@ -61,7 +62,7 @@ fn is_unlimited(j_max: f64) -> bool
 /// Whether two inputs ask the same: every field that is not ignored is equal as a number.
 #[total]
 pub fn same(x: &Input, y: &Input) -> bool
-    ensures { result ≡ specs.same x.now y.now }
+    ensures { result ≡ A.same x.now y.now }
 {
     let position = is_position(x.control);
     let unlimited = is_unlimited(x.limits.j_max);
@@ -82,7 +83,7 @@ pub fn same(x: &Input, y: &Input) -> bool
 /// Whether two timings are the same: equal as numbers, and both in whole cycles or both not.
 #[total]
 pub fn alike(x: &Timing, y: &Timing) -> bool
-    ensures { result ≡ specs.alike x.now y.now }
+    ensures { result ≡ A.alike x.now y.now }
 {
     x.least == y.least && x.whole == y.whole
 }
@@ -90,8 +91,8 @@ pub fn alike(x: &Timing, y: &Timing) -> bool
 /// Whether a cycle time is from 1e-6 to 1e3 seconds.
 #[total]
 pub fn paced(cycle: f64) -> bool
-    ensures { result ≡ true → specs.Paced cycle }
-    ensures back { result ≡ false → ¬ (specs.Paced cycle) }
+    ensures { result ≡ true → A.Paced cycle }
+    ensures back { result ≡ false → ¬ (A.Paced cycle) }
 {
     1e-6 <= cycle && cycle <= 1e3
 }
@@ -99,9 +100,9 @@ pub fn paced(cycle: f64) -> bool
 /// The time of cycle `count`, rounded to nearest.
 #[total]
 pub fn seconds(count: u64, cycle: f64) -> f64
-    requires { specs.Paced cycle }
+    requires { A.Paced cycle }
     requires few { count ≤ 9007199254740992 }
-    ensures { specs.Clock count cycle result }
+    ensures { A.Clock count cycle result }
 {
     (count as f64) * cycle
 }
@@ -113,9 +114,9 @@ const TICK: f64 = 2.1175823681357508e-22;
 /// back. The number of ticks is rounded once, and the product with a power of two is exact.
 #[total]
 pub fn stamp(clock: &Clock, cycle: f64) -> f64
-    requires { specs.Paced cycle }
+    requires { A.Paced cycle }
     requires few { clock.now.passed ≡ 0 → (0 < clock.now.count) × (clock.now.count ≤ 9007199254740992) }
-    ensures { specs.Told (on clock.now cycle) result }
+    ensures { A.Told (on clock.now cycle) result }
 {
     if clock.passed == 0 {
         return seconds(clock.count, cycle);

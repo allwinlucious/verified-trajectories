@@ -4,12 +4,12 @@ from RattleFloats.Ieee use Float
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], drop, eqb, false, length, take, true, ℕ, ⊤,
     ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌++◌, ◌&&◌, ◌||◌, ◌⊎◌
-from Rattle.controller.types use control-Mode, control-Output, Idle, Following, Stopping, Released
+from Rattle.joint_loop.types use answer-Mode, answer-Output, Idle, Following, Stopping, Released
 from Rattle.joint_loop.specs use
     Arrived, Brakes-at, Calculated, Commanded, Controller, Output, Each, is-off, First-leaves, Followed, Goes, Goes-at, Halted, Leaves-at, Stepped, Stopped, Uncalculated, Updated, UpdatedAs, Updates,
     Recycled, Turns-at, all-finished, all-unchanged, asked, begun, coming, current, follows, head-or, is-following, keeps, onward, placed, places, stays, tail,
     turned, unnamed, woven
-from Rattle.controller.specs use Paced, alike
+from Rattle.joint_loop.specs.Answer use Paced, alike
 from Rattle.group_motion.types use group-Pace
 from Rattle.joint_modes.specs.Clock use on, stepped
 from Rattle.joint_modes.specs.Timing use Timely, pace-of, single
@@ -54,9 +54,9 @@ stop-error-keeps old new ls f h = h.0
 
 -- ---- A joint that keeps its motion.
 
-pub went : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held) → Goes-at δ whole fresh a b c
+pub went : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option answer-Output) (c : Option several-Held) → Goes-at δ whole fresh a b c
     → (h : several-Held) → a ≡ Some h
-    → (o : control-Output) × (next : several-Held) × (b ≡ Some o) × (c ≡ Some next) × Goes δ whole fresh h o next
+    → (o : answer-Output) × (next : several-Held) × (b ≡ Some o) × (c ≡ Some next) × Goes δ whole fresh h o next
 went δ whole fresh (Some x) (Some o) (Some next) g h at = (o, next, refl, refl, subst (λ y. Goes δ whole fresh y o next) (some-injective _ _ at) g)
 went δ whole fresh None b c g h at = absurd g
 went δ whole fresh (Some x) None c g h at = absurd g
@@ -196,13 +196,13 @@ no-fresh-count δ h = kept (eqb h.clock.passed 0)
     kept false = refl
 
 -- The time in an answer is the number that the exact time on the joint's motion rounds to, to nearest, also after a change of the cycle time.
-pub no-other-rounding : (δ : Float) (whole fresh : Bool) (h : several-Held) (o : control-Output) (next : several-Held) → Goes δ whole fresh h o next
+pub no-other-rounding : (δ : Float) (whole fresh : Bool) (h : several-Held) (o : answer-Output) (next : several-Held) → Goes δ whole fresh h o next
     → o.time ≡ round_rat binary64 (on h.clock δ ⊞ value (to_bits δ))
 no-other-rounding δ whole fresh h o next g = g.2.2 ∙ ap (round_rat binary64) g.4
 
 -- The jerk in an answer is that from the exact time on: no other number is allowed, such as the jerk at the count times the new cycle time, at
 -- the rounded time, or one cycle before.
-pub no-other-jerk : (δ : Float) (whole fresh : Bool) (h : several-Held) (o o' : control-Output) (next next' : several-Held)
+pub no-other-jerk : (δ : Float) (whole fresh : Bool) (h : several-Held) (o o' : answer-Output) (next next' : several-Held)
     → Goes δ whole fresh h o next → Goes δ whole fresh h o' next' → o.jerk ≡ o'.jerk
 no-other-jerk δ whole fresh h o o' next next' g g' =
     let (t, at, says) = g.1.0 in
@@ -308,7 +308,7 @@ later-joint-refused old new ls f m n h l less named at at' none (_, inr (k, _, _
 
 -- ---- The answer of the call.
 
-all-of : (os : List control-Output) (n k : ℕ) (o : control-Output) → all-finished (take k os) ≡ true → n < k → get_elem? os n ≡ Some o
+all-of : (os : List answer-Output) (n k : ℕ) (o : answer-Output) → all-finished (take k os) ≡ true → n < k → get_elem? os n ≡ Some o
     → o.finished ≡ true
 all-of [] n k o all less at = absurd (grind (at))
 all-of (x ∷ os) n nought o all less at = absurd omega
@@ -318,7 +318,7 @@ all-of (x ∷ os) (suc n) (suc k) o all less at = all-of os n k o (grind_qf only
 -- The call does not say that all have finished while one has not, and every joint that is held has an answer.
 pub no-early-end : (c new : Controller) (fresh : Bool) (out : Output) (n : ℕ) (h : several-Held)
     → Followed c fresh (Ok (out, new)) → n < c.size → get_elem? c.held n ≡ Some h → out.finished ≡ true
-    → (o : control-Output) × (get_elem? out.joints n ≡ Some o) × (o.finished ≡ true)
+    → (o : answer-Output) × (get_elem? out.joints n ≡ Some o) × (o.finished ≡ true)
 no-early-end c new fresh out n h f less at all =
     let g = went _ _ _ _ _ _ (f.1 n less) h at in
     (g.0, g.2, all-of out.joints n c.size g.0 (sym f.3 ∙ all) less g.2)
@@ -329,13 +329,13 @@ no-early-end c new fresh out n h f less at all =
 -- stands still, runs ahead or takes the motion of another one.
 pub on-its-motion : (c new : Controller) (fresh : Bool) (out : Output) (n : ℕ) (h : several-Held)
     → Followed c fresh (Ok (out, new)) → n < c.size → get_elem? c.held n ≡ Some h
-    → (o : control-Output) × (get_elem? out.joints n ≡ Some o)
+    → (o : answer-Output) × (get_elem? out.joints n ≡ Some o)
       × ((t : ℚ) × Placed c.timing.whole h.motion (coming c.cycle h) t × StateOn h.motion t (Ok o.state))
 on-its-motion c new fresh out n h f less at =
     let g = went _ _ _ _ _ _ (f.1 n less) h at in (g.0, g.2, (g.4.1.0.0, g.4.1.0.1, g.4.1.0.2.0))
 
 -- A joint that has finished is at its target, also at the end of a motion that it shares and after a way back.
-pub no-false-arrival : (c : Controller) (out : Output) (n : ℕ) (h : several-Held) (o : control-Output)
+pub no-false-arrival : (c : Controller) (out : Output) (n : ℕ) (h : several-Held) (o : answer-Output)
     → Each c (Ok out) (Arrived c) → n < c.size → get_elem? c.held n ≡ Some h → get_elem? out.joints n ≡ Some o
     → is-off h.joint.mode ≡ false → o.finished ≡ true → ((t : ℚ) → Commanded c.cycle c.timing.whole h t → Past h.motion.lead t)
     → At-target h.joint.input o.state
