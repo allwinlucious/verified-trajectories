@@ -6,11 +6,11 @@ answer only, what a step is and how a number of steps becomes a theorem, every l
 bounds, and what has no bound. Measured times are on [the page on performance](performance.md#the-control-loop).
 
 **Where it stands.** One answer for each input, not for the counters of steps, is in the contracts of `recovery`, of `sample`, `duration` and `sample_cycle` of `motion`, and of a
-control cycle that follows its motion. The planner has a contract with an allowance, so for a plan and a stop equal bits are tested
+control cycle that follows its motion. The planner has a contract with an allowance, so for a plan and some stops equal bits are tested
 ([`tests/checks/check_repeat.py`](../tests/checks/check_repeat.py)). The number of probes is in the contracts of the searches of `recovery`, `ramps` and `motion`. For one call for one joint, `follow_counted`,
 [a cycle that follows its motion](#the-work-of-a-following-cycle), the number of steps has a limit in the contract. Such a cycle computes in buffers of 340 limbs, on numbers of
-at most 260, or 336 with a timing, and asks for no memory, which is [tested](#the-allocator-counted). `recovery` and `ramps` are proved; what is said of `motion` and the crates over it is in their contracts,
-and [their proofs are being written again](trust.md#what-is-proved-crate-by-crate). The other counts below are read from the code and from a model of the search rule
+at most 260, or 336 with a timing, and asks for no memory, which is [tested](#the-allocator-counted). All of it is in contracts that are proved, but for
+[one open goal of `outside`](trust.md#what-is-proved-crate-by-crate). The other counts below are read from the code and from a model of the search rule
 ([`tests/checks/search_probes.py`](../tests/checks/search_probes.py)).
 
 The functions meant are the public ones of the library:
@@ -65,7 +65,7 @@ have none.
 |---|---|---|
 | recovery | proved: `exact` on `recover`. The guesses of `src/guess.rt` have no contract and cannot reach the result: `quick` checks each before it answers, or gives no answer, and then `search` runs | proved: at most 93 probes in each search, counted by the shipped `search`; that `recover` runs at most two is read from the code. The work in each probe has no proved bound: the limb loops of `ramps` |
 | fast | open: its contracts have an allowance, so more than one answer meets them. It uses floats only, no table, clock or random number | no recursion; every loop has a fixed or a counted range. No number is reported |
-| motion | proved for `sample`, `duration` and `sample_cycle` (`only`), and for `check` and `check_axes` in [an attack package](../tests/attacks/reasons/src/only.rt). The contract of `jerk` admits one number there, not one word (one word for a joint of a group, in [another](../tests/attacks/queries/src/one_jerk.rt)), and that of `shortest_times` leaves a rounding. `plan`, `plan_axes` and `stop` are open: they rest on the planner | proved for `sample`, `duration` and `sample_cycle`: at most 100 probes in each search, on enclosures (`below` in `src/near.rt`) and on exact numbers (`search` in `src/sample.rt`), and at most 600 in one call (the clauses `most` of the private `read`; 100 for `duration`). A search that finds its word returns the count of the probe rule (`count`); for one that ends because an enclosure cannot tell, the count is that of some word (`stopped`), so in effect only the limit is stated. A probe on enclosures has no loop; an exact probe works on numbers of bounded length (the clauses `reach`): at most 260 limbs, in buffers. `stop` of this crate, which plans no way back: no search within limits that are equal in both directions, and at most 279 probes in a call elsewhere under such limits, or 837 with an infinite or a zero acceleration limit, a zero jerk limit, or limits per direction (the clauses `none` and `steps` of `stop_counted`; that an answer by search adds 2 or more is proved, `tries`; that each search adds its whole count is read from the code). Without such a limit all its exact numbers together have [a limit](../spec/motion.md#promise-the-work-is-bounded) (`work`, and `searchless` where no search runs), with one no clause limits them. A cycle (`sample_cycle_counted`) has one too (`steps`). For `plan` and `plan_axes` no clause gives a number |
+| motion | proved for `sample`, `duration` and `sample_cycle` (`only`), and for `check` and `check_axes` in [an attack package](../tests/attacks/reasons/src/only.rt). The contract of `jerk` admits one number there, not one word (one word for a joint of a group, in [another](../tests/attacks/queries/src/one_jerk.rt)), and that of `shortest_times` leaves a rounding. `stop` names every word of its answer from an acceleration within its limits, if `a_max` and `j_max` are finite and above 0 (`Braked`). `plan`, `plan_axes` and the other stops are open: they rest on the planner | proved for `sample`, `duration` and `sample_cycle`: at most 100 probes in each search, on enclosures (`below` in `src/near.rt`) and on exact numbers (`search` in `src/sample.rt`), and at most 600 in one call (the clauses `most` of the private `read`; 100 for `duration`). A search that finds its word returns the count of the probe rule (`count`); for one that ends because an enclosure cannot tell, the count is that of some word (`stopped`), so in effect only the limit is stated. A probe on enclosures has no loop; an exact probe works on numbers of bounded length (the clauses `reach`): at most 260 limbs, in buffers. `stop` of this crate, which plans no way back: no search within limits that are equal in both directions, and at most 279 probes in a call elsewhere under such limits, or 837 with an infinite or a zero acceleration limit, a zero jerk limit, or limits per direction (the clauses `none` and `steps` of `stop_counted`; that an answer by search adds 2 or more is proved, `tries`; that each search adds its whole count is read from the code). Without such a limit all its exact numbers together have [a limit](../spec/motion.md#promise-the-work-is-bounded) (`work`, and `searchless` where no search runs), with one no clause limits them. A cycle (`sample_cycle_counted`) has one too (`steps`). For `plan` and `plan_axes` no clause gives a number |
 | outside | without a way back the answers are those of `motion`. The way back is one: `exact` of `recover`, or one length (`one-way-back` in [an attack package](../tests/attacks/outside/proofs/Lib.antt)), and one acceleration limit (the clause `Usable`). The state between the parts is one, also the sign of a speed of 0 (`Moved`, [`one-state`](../tests/attacks/outside/proofs/Between.antt)). The main part from there rests on `plan`: open | as `motion`, `recover` and one search (`root`, below), read from the code: no bound on the whole |
 | controller | proved for `controller` (every field named), `release`, and an `update` that follows (`only`). An `update` that plans and `protective_stop` rest on `plan`: open | a cycle that follows calls `command` of `outside_joints::clock`, which reads everything from pairs of floats or else calls `sample`, `ended` and `jerk`, once each: **[a limit on the steps](../spec/motion.md#promise-the-work-is-bounded) is proved**, one for a motion of its own, one for a motion planned with a timing, and more with a way back (`steps` of `follow_counted`). The searches for the state in `sample` try at most 600 words, also from a start outside (the clause `most`), and `follow_counted` returns this number. `ended` has no search and `jerk` has none on a way back and for a motion planned without a timing, but for the end below; for one with a timing it rounds by one search on enclosures and, where they cannot tell, one on exact numbers, each of at most 100 words (proved for the search), whose words are not in that number and whose steps are. For a motion with a way back in whole cycles, `sample`, `ended` and `jerk` can each run one more exact search, for its end rounded up: at most 100 words each, proved, also only in the steps. So a cycle tries at most 600 words, 800 with a timing, or 900 with a way back in whole cycles: these sums are read from the code. `protective_stop` calls `stop` once (read from the code): where that does not start outside, with the limits of `stop`; from outside it plans, which has none |
 | joint_loop | a new `controller` (`Makes`) and `release`: the contract names every field. `protective_stop` calls `stop` once for each joint. For it, `update` and `set_cycle` none is proved | a cycle that follows has no number: the parts for one joint have one, and nothing adds them up over the joints |
@@ -76,8 +76,9 @@ The samples and durations of `joint_modes` admit one result too, for a motion of
 
 ### Stops
 
-A stop should be one motion for each state and limits, since it is what a robot does when something went wrong. It is a plan to rest: the program has no choice in it, so
-two calls on one processor give the same bits. No contract says so. From an acceleration past its limit the joint
+A stop should be one motion for each state and limits, since it is what a robot does when something went wrong. From an acceleration within its limits, and with a finite
+jerk limit, its contract names every word of it (`Braked`), so there is one answer. Every other stop is a plan to rest: the program has no choice in it
+either, but no contract says so. From an acceleration past its limit the joint
 [gets back first](../spec/motion.md#4-starting-outside-the-limits).
 
 No theorem of the pinned version of Rattle says that a program without choices is a function, and a statement about two runs can be written only as a program that makes both calls, or as a
@@ -290,7 +291,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | motion | `src/near.rt` | `below` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved, and the count also where it stops without a word** | `decode`, `sub`, `times`, `at_most` on enclosures: constant work |
 | motion | `src/sample.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | `fits`: `decode`, `times`, `at_most` on numbers of at most 2, 69 and 260 limbs, in buffers that the search is lent |
 | motion | `src/plan.rt` | `search` | recursion | 1 | `hi - lo`: `9.2·10^18` | 88 probes; **100 proved** | the same search on the numbers of the heap: `decode`, `times`, `at_most`. Only `plan` between moving states runs it, at most once |
-| motion | `src/braking.rt` | `root` | recursion | 1 | `left`: 63 | at most 63 halvings, 4 next to a good guess | `decode`, one square, one `at_most` on exact numbers. For the peak of a stop |
+| motion | `src/braking.rt` | `root` | recursion | 1 | `left`: 63 | at most 63 halvings, 4 next to a good guess | `decode`, one square, one `at_most` on exact numbers. For the peak of a stop. The three lengths are searches of `src/plan.rt`, of at most 100 numbers each. A stop takes at most 1,100,000 steps, one without a jerk limit at most 185,000, in the contract of `stop_counted` |
 | motion | `src/axes.rt` | `plan_axes` | loop | 1 | `left` | at most 4 | the motions of all joints written, in `rows` |
 | motion | `src/axes.rt` | `each` | loop | 1 | `length axes - i` | `n` | the plan of one joint |
 | motion | `src/axes.rt` | `rows` | loop | 1 | `length axes - i` | `n` | one motion written and checked |
@@ -438,7 +439,7 @@ library reaches from a start outside the limits, and 100 per search of `sample`,
 | `sample_cycle` | as `sample`. **Proved: at most 600 words in a call**, reported by `sample_cycle_counted` | as `sample`, **[a limit on all steps](../spec/motion.md#promise-the-work-is-bounded) is proved**; the longest exact result has **at most 259 limbs, proved** |
 | `jerk` | none | one walk on pairs of floats, in one pass or two; where those cannot tell, seven phase lengths and a comparison for each, on exact numbers in buffers; nothing allocates |
 | `ended` | none | on enclosures: seven phase lengths, two products, one comparison; where that cannot tell, the same on exact numbers in buffers |
-| `stop` | none | as `plan`; then one loop of at most 4 and one of at most 16 on exact numbers, for the last bits of its phases |
+| `stop` | none | with a jerk limit one search for the peak and three for the lengths, on exact numbers; from an acceleration past its limit, and without a jerk limit, as `plan` |
 | `plan_axes`, `n` joints | none | `plan` for each joint, or for one on a line; loops over the joints, and one of at most 8 in floats for each |
 | `plan_joints`, `n` joints | none | the float loops of `fast` for the group; loops over the joints, and one over all pairs of joints with an exact comparison. If the group is refused, `plan` for each joint, to name the reason |
 | `extrema`, `move_extrema` | 4 on exact numbers, by halving (63) | loops over the phases, 7 for a trajectory and at most 18 for a joint of a group, exact and allocating |
@@ -497,7 +498,7 @@ Read from the code:
   nothing that allocates**, in [a proved number of steps](../spec/motion.md#promise-the-work-is-bounded). With a timing it is at most eight without a way back: six for the state and two that round the jerk, half of them on enclosures and the other half only where those cannot tell. A motion with a way back in whole cycles can also need its end rounded up, one search in each of `sample`, `ended` and `jerk`. That runs only where the enclosures do not tell the time, and then the main part is read on exact numbers alone: seven searches, or on the way back itself, whose state asks the enclosures and whose jerk has no search, nine. `control::follow_counted` returns
   the words of the state's searches and the length of its longest result; it does not count the words of the searches for the jerk and for the end, only their steps, in the number of steps of the whole cycle. When it plans, it runs `plan`
   first, which is not covered.
-- `stop` is a plan to rest, and then shortens a phase by some numbers where its rounding would pass a limit.
+- `stop` works out its peak and its three lengths from exact numbers and rounds each down. From an acceleration past its limit, and without a jerk limit, it is a plan to rest.
 - `plan_axes` is linear in the number of joints.
 - `plan_joints` gives the whole group to the planner. Its own loops are over the joints, and one is over all pairs of them.
 - With a joint that starts outside its limits `plan_joints` first asks as before, then finds each way back, and then plans the main parts to one common time.
@@ -605,7 +606,7 @@ followed by [`rattle/outside_joints/src/clock.rt`](../rattle/outside_joints/src/
 for the end of the whole rounded up, which only a motion in whole cycles needs. The rest up to 31,000 is for the times of the main part, which can be one limb longer.
 
 The limits come from the lengths of the numbers alone and hold for every trajectory of finite words. In [the test](#the-allocator-counted) a
-following cycle took at most 2,091 steps, or 4,765 with a timing, and a sample of arbitrary words at most 6,449, or 7,779 for a shared motion.
+following cycle took at most 2,091 steps, or 3,130 with a timing, and a sample of arbitrary words at most 6,449, or 7,779 for a shared motion.
 
 ### What these clauses do not say
 
@@ -667,7 +668,7 @@ of `queries`, whose legs are handed out in vectors.
 - **The planner in floats.** Every loop of `fast` has a range or a counter, as the table shows, and no number is given for a whole call.
 - **Several joints.** `plan_axes` and the planner for several joints are linear in a length that only `ffi` bounds, and no one
   number is given for a cycle of the loop for several joints.
-- **Stops.** A stop is a plan, and no number is given for its steps.
+- **Some stops.** With an infinite or zero limit, or with a way back, a stop is a plan, and no number is given for its steps.
 - **Time.** No bound in seconds is given.
 
 Open work is in [the issue on the work of a call](https://github.com/allwinlucious/verified-trajectories/issues/161).

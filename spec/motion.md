@@ -1180,7 +1180,7 @@ joint that still speeds up reaches at least `|v| + a²/(2·j_max)` on any stop.
 
 - **Lean:** `Brake.exists_stop_iff` (a stop within the limits exists exactly from the states within them), `Recovery.exists_stop`
   (from every state within them one exists, limits per direction).
-- **Contract:** `motion stop: stops, safe`; `motion braked` (`Braked`); `controller protective_stop: stopped, sound`;
+- **Contract:** `motion stop: stops` (`Braked`), `motion stop: safe`; `controller protective_stop: stopped, sound`;
   `joint_loop protective_stop` (`Stopped`, `Sound`).
 - **Theorem:** `stop-keeps` in [Runs.antt](../rattle/joint_loop/proofs/Runs.antt), for several joints in every cycle until the
   release.
@@ -1199,7 +1199,7 @@ What it misses instead is the end, by the rows of the next promise.
 Every other stop has the least time of velocity control, as in chapter 3, after a way back if there is one.
 
 - **Lean:** `Brake.optimal_stop`; for limits per direction the bound on the duration in `Recovery.exists_stop`.
-- **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Exactly`); `motion braked: least` (`Soonest`).
+- **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Exactly`), `motion stop: soonest` (`Soonest`).
 
 ### Promise: at rest at the end
 
@@ -1508,8 +1508,8 @@ that is no more than the `2⁻³⁸` of every plan.
 If the two limits of the acceleration differ, an acceleration past one of them by more than the small room above is refused as
 `InvalidInput`, and a refused stop does not stop.
 
-- **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Brakeable`, `Within-sides`); `motion braked: least, rests`
-  (`Soonest`, `Rests`); `controller protective_stop: stopped, sound`; `joint_loop protective_stop` (`Stopped`, `Sound`).
+- **Contract:** `motion stop: stops` (`Stops`), `motion stop: safe` (`Halts`: `Brakeable`, `Within-sides`, `Rests`), `motion stop:
+  soonest` (`Soonest`); `controller protective_stop: stopped, sound`; `joint_loop protective_stop` (`Stopped`, `Sound`).
 - **Theorem:** `stop-keeps-each` in [Runs.antt](../rattle/joint_loop/proofs/Runs.antt), for several joints in every cycle until the
   release.
 
@@ -1567,8 +1567,9 @@ tried** in searches, and the length of the longest exact number, in **words** of
 | the same two for a motion with a way back | 93,000 more | 600 | as above |
 | a sample at a cycle, one joint | 1,110,000 | 600 | 259 |
 | a sample at a cycle, a joint in a group in motion | 2,433,185 | 600 | 336 |
-| a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back | 700,000 | none | |
-| the same without a jerk limit | 185,000 | 100 | |
+| a `stop` under equal limits where neither `a_max` nor `j_max` is `∞` or 0, from any state without a way back | 1,100,000 | in the steps | |
+| a `stop` under limits per direction, from an acceleration within them | 1,100,000 | in the steps | |
+| a `stop` without a jerk limit, under equal limits where `a_max` is neither `∞` nor 0 | 185,000 | 100 | |
 | any other `stop` without a way back | none | none | |
 | a `stop` with a way back, and every call that plans | none | none | |
 
@@ -1584,10 +1585,10 @@ the call looks at the limits and the state again, and plans a way back if there 
 `TrajectoryDuration`, so does the call, at once.
 
 The planner itself computes in floating point, without exact numbers and without a loop over words. What is counted of a stop are the exact
-numbers that its lengths come from.
+numbers that its lengths come from, with all the numbers that are tried for them.
 
 These are bounds for every content of the memory, and far above what occurs: a cycle that follows a planned motion took at most
-4,765 steps in the tests, and a stop at most 1,080. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
+3,130 steps in the tests, and a stop at most 1,784 in 120,000 random ones. No step has a time in seconds; [times](../docs/performance.md#the-control-loop) are measured. A call
 that plans can take longer than a control cycle of 1 ms.
 
 The numbers are proved of the count that the function named below returns. That this count has every step of the call is read from
@@ -1595,7 +1596,7 @@ the source; tests ask for the exact count of some calls. For the controller for 
 but no clause adds them up.
 
 - **Contract:** `controller follow_counted: most, limbs, steps`; `motion sample_cycle_counted: most, limbs, steps`;
-  `shared_motion sample_cycle_counted: most, limbs, steps`; `motion stop_counted: work, free, least`.
+  `shared_motion sample_cycle_counted: most, limbs, steps`; `motion stop_counted: work, ready, free, least`.
 
 ### Promise: no memory while following
 
