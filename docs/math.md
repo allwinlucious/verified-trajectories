@@ -632,7 +632,8 @@ Near `10⁹` the raise stops, since no limit from there on is accepted.
 
 **Why the raise seldom costs a second solve.** One joint may get a raise only under the conditions of the
 [specification](../spec/motion.md#promise-a-start-next-to-a-jump). The planner tries once more under raised limits only where its search met such a jump, and keeps that
-answer if it is shorter by a factor of `1 + 2⁻¹⁰`.
+answer if it is shorter by a factor of `1 + 2⁻¹⁰`, or where it found nothing under the limits as given: there a rounded state on the way can leave
+no motion that ends within the errors.
 
 That the short motion is found wherever it is allowed is tested.
 
