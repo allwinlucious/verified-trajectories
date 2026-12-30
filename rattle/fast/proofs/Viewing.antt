@@ -7,6 +7,7 @@ from Rattle.fast.crate.needs use
     gaps-seen-by-requires-goal, gaps-seen-add-requires-goal, gaps-seen-by-2-requires-goal, gaps-seen-plus-requires-goal, gaps-seen-returns-clause-viewed-goal,
     gaps-impl-Checks-for-Near-gap-left-left-requires-goal, gaps-impl-Checks-for-Near-gap-gains-requires-goal, gaps-impl-Checks-for-Near-gap-gets_there-requires-goal, gaps-impl-Checks-for-Near-easy-far-requires-goal, gaps-impl-Checks-for-Near-easy-far-2-requires-goal, gaps-impl-Checks-for-Near-shut-shut-requires-goal, gaps-closed-shut-requires-goal,
     gaps-shut-loop-x-init-goal, gaps-shut-slow-part-requires-goal, gaps-shut-short-part-requires-goal, gaps-shut-returns-then-next-to-clause-shut-goal, gaps-shut-loop-x-preserved-goal,
+    gaps-counted-by-requires-goal, gaps-counted-by-2-requires-goal, gaps-counted-by-first-requires-goal, gaps-counted-by-last-requires-goal, gaps-counted-rooms-may-requires-goal, gaps-counted-larger-requires-goal, gaps-counted-returns-clause-rooms-goal,
     c-fast_shut-closed-requires-goal, gaps-timely-returns-clause-time-goal, gaps-timely-returns-clause-all-goal, gaps-left-returns-then-not-timely-clause-left-goal,
     gaps-left-two_prod-requires-goal, gaps-left-multiply-requires-goal, gaps-left-subtract-requires-goal, gaps-left-returns-clause-left-goal
 from Rattle.fast.crate.proofs.GroupBase use finite_in, same_size, to_true
@@ -15,7 +16,7 @@ from Rattle.fast.crate.proofs.GroupPairs use added, first_in, In, multiplied, ne
 from Rattle.fast.crate.proofs.GroupWindow use float_near, sizes_top
 from Rattle.fast.crate.proofs.NearCheck use high_bound
 from Rattle.fast.crate.proofs.NearCorners use speed_top, way_top
-from Rattle.fast.crate.proofs.PlainBase use and_true, bits, both, most, no, none, or_true, parts, plain, same, sizes, triangle, u, Word
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, both, most, no, none, not_less, or_true, parts, plain, same, sizes, triangle, u, Word
 from Rattle.fast.crate.proofs.PlainFaults use finite_same
 from Rattle.fast.crate.proofs.PlainNear use lossless
 from Rattle.fast.crate.proofs.PlainSide use grown, times
@@ -24,23 +25,29 @@ from Rattle.fast.specs.Clause use Ask, table
 from Rattle.fast.specs.Group use Reaches
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.One use Held, Holds, Sound
-from Rattle.fast.specs.GroupGaps use Barred, Barred-before, One-way, Ready, Timely, Viewed
+from Rattle.fast.specs.GroupNear use lessened, Not-after, Part, Since
+from Rattle.fast.specs.GroupSteps use speeds-of
+from Rattle.fast.specs.Near use Asked
+from Rattle.fast.specs.GroupGaps use Barred, Barred-before, Covers-between, One-way, Ready, Rooms-over, Timely, Viewed
 from Rattle.fast.specs.Paced use Asks-jerk, Jerky, Kind, Leaning, Smooth, Uneven
 from Rattle.fast.types use gaps-Near, gaps-Seen, level-Sums
 from Rattle.pairs.specs use exact, HasProduct, IsProduct, Lossless, Normal, Once, Pair, part, power, ProductNear, Rounds, size, SumNear, Within
 use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float
 from RattleFloats.Proofs.FloatOps use eq_iff, le_iff
+use RattleFloats.Solve.Real as RL
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 use reals.Field.CompleteField as C
 from reals.Field.FieldLaws use not-lt_of_≤, ≤_of_<, ≤_of_not-lt
-from RattleFloats.Proofs.Real use rat_mono, ≤_trans
+from RattleFloats.Proofs.Real use rat-mul, rat_mono, ≤_trans
 from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use ≤_antisymm
 from std.Bool use Bool, false, not, false≢true, true, ◌&&◌, ◌||◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- The sizes of the pairs
@@ -421,6 +428,18 @@ ready_of x (Smooth _, none_) = absurd none_
 ready_of x (Uneven _ _, none_) = absurd none_
 ready_of x (Leaning _, none_) = absurd none_
 
+pub held_of : (x : gaps-Near) → (k : Kind) × Asks-jerk k x → Held x.s
+held_of x (Jerky q, ((o, sound, holds), _)) = (o, q, sound, holds)
+held_of x (Smooth _, none_) = absurd none_
+held_of x (Uneven _ _, none_) = absurd none_
+held_of x (Leaning _, none_) = absurd none_
+
+pub view_of : (x : gaps-Near) → (k : Kind) × Asks-jerk k x → Viewed x.s x.q
+view_of x (Jerky q, (_, view)) = view
+view_of x (Smooth _, none_) = absurd none_
+view_of x (Uneven _ _, none_) = absurd none_
+view_of x (Leaning _, none_) = absurd none_
+
 pub gaps-impl-Checks-for-Near-gap-left-left-requires {𝓁} : gaps-impl-Checks-for-Near-gap-left-left-requires-goal {𝓁}
 gaps-impl-Checks-for-Near-gap-left-left-requires k = ready_of _ k.requires
 
@@ -437,12 +456,12 @@ pub gaps-impl-Checks-for-Near-easy-far-2-requires {𝓁} : gaps-impl-Checks-for-
 gaps-impl-Checks-for-Near-easy-far-2-requires k = ready_of _ k.requires
 
 pub gaps-impl-Checks-for-Near-shut-shut-requires {𝓁} : gaps-impl-Checks-for-Near-shut-shut-requires-goal {𝓁}
-gaps-impl-Checks-for-Near-shut-shut-requires k = let (asks, from, to) = k.requires in (ready_of _ asks, from, to)
+gaps-impl-Checks-for-Near-shut-shut-requires k = let (asks, from, to) = k.requires in (held_of _ asks, view_of _ asks, from, to)
 
 pub gaps-closed-shut-requires {𝓁} : gaps-closed-shut-requires-goal {𝓁}
 gaps-closed-shut-requires k =
     let (one, two) = and_true _ _ k.if-timely-timely.is in
-    ((k.args.s.now, k.requires, k.seen.ensures.viewed), (k.timely.ensures.time one).0, (k.timely-2.ensures.time two).0)
+    (k.requires, k.seen.ensures.viewed, (k.timely.ensures.time one).0, (k.timely-2.ensures.time two).0)
 
 -- ---- The pieces of a step
 
@@ -460,42 +479,255 @@ way_is s is = go (F.eq s (bits 4607182418800017408)) (F.eq s (bits 1383055445565
   go false false _ _ bad = absurd (false≢true (sym bad))
 
 -- What is shut before `at` and from there to `next` is so before `next`, and at it.
-onto : {q : gaps-Seen} {from at next : Float} → Barred-before q from at → Barred q at next
-    → (s : level-Sums) (o : ℚ) (a : Ask) → Viewed s q → Sound a → Holds o a s → (T : ℝ) → C.◌≤◌ (real (val from)) T → C.◌≤◌ T (real (val next)) → Reaches table T a → ⊥
-onto before_ piece s o a view sound holds T low_ high_ reach =
-    piece s o a view sound holds T (≤_of_not-lt _ _ (λ less. before_ s o a view sound holds T low_ less reach)) high_ reach
+onto : (s : level-Sums) {from at next : Float} → Barred-before s from at → Barred s at next
+    → (o : ℚ) (a : Ask) → Sound a → Holds o a s → (T : ℝ) → C.◌≤◌ (real (val from)) T → C.◌≤◌ T (real (val next)) → Reaches table T a → ⊥
+onto s before_ piece o a sound holds T low_ high_ reach =
+    piece o a sound holds T (≤_of_not-lt _ _ (λ less. before_ o a sound holds T low_ less reach)) high_ reach
 
 pub gaps-shut-loop-x-init {𝓁} : gaps-shut-loop-x-init-goal {𝓁}
-gaps-shut-loop-x-init k = (k.requires.1.0, λ s o a view sound holds T low_ less _. not-lt_of_≤ _ _ low_ less)
+gaps-shut-loop-x-init k = (k.requires.2.0, λ o a sound holds T low_ less _. not-lt_of_≤ _ _ low_ less)
 
 pub gaps-shut-slow-part-requires {𝓁} : gaps-shut-slow-part-requires-goal {𝓁}
-gaps-shut-slow-part-requires k = (k.requires.0, way_is _ k.if-sign-sign.is)
+gaps-shut-slow-part-requires k = (k.requires.0, k.requires.1, way_is _ k.if-sign-sign.is)
 
 pub gaps-shut-short-part-requires {𝓁} : gaps-shut-short-part-requires-goal {𝓁}
-gaps-shut-short-part-requires k = (k.requires.0, way_is _ k.if-sign-sign.is)
+gaps-shut-short-part-requires k = (k.requires.0, k.requires.1, way_is _ k.if-sign-sign.is)
 
 pub gaps-shut-returns-then-next-to-clause-shut {𝓁} : gaps-shut-returns-then-next-to-clause-shut-goal {𝓁}
-gaps-shut-returns-then-next-to-clause-shut k _ s o a view sound holds T low_ high_ reach =
-    let (((N, _, _), _), piece) : Timely k.loop-x.next × Barred k.args.q.now k.loop-x.at k.loop-x.next = elim k.if-speed.branch [
+gaps-shut-returns-then-next-to-clause-shut k _ o a sound holds T low_ high_ reach =
+    let (((N, _, _), _), piece) : Timely k.loop-x.next × Barred k.args.s.now k.loop-x.at k.loop-x.next = elim k.if-speed.branch [
           | inl way ↦ way.slow-part.ensures.barred (sym way.part-is ∙ k.if-part.is)
           | inr way ↦ way.short-part.ensures.barred (sym way.part-is ∙ k.if-part.is)
         ] in
-    let up = most _ _ k.requires.2.0 N k.if-next-to.is in
-    onto k.loop-x.invariant.1 piece s o a view sound holds T low_ (≤_trans _ _ _ high_ (rat_mono _ _ up)) reach
+    let up = most _ _ k.requires.3.0 N k.if-next-to.is in
+    onto k.args.s.now k.loop-x.invariant.1 piece o a sound holds T low_ (≤_trans _ _ _ high_ (rat_mono _ _ up)) reach
 
 pub gaps-shut-loop-x-preserved {𝓁} : gaps-shut-loop-x-preserved-goal {𝓁}
 gaps-shut-loop-x-preserved k = elim k.if-part-2.branch [
       | inl after_ ↦
-        let (time, piece) : Timely k.loop-x.next × Barred k.args.q.now k.loop-x.at k.loop-x.next = elim k.if-speed.branch [
+        let (time, piece) : Timely k.loop-x.next × Barred k.args.s.now k.loop-x.at k.loop-x.next = elim k.if-speed.branch [
               | inl way ↦ way.slow-part.ensures.barred (sym way.part-is ∙ after_.if-part-2.is)
               | inr way ↦ way.short-part.ensures.barred (sym way.part-is ∙ after_.if-part-2.is)
             ] in
-        subst (λ x. IsFinite x × Barred-before k.args.q.now k.args.from x) (sym after_.at-is)
-          (time.0.0, λ s o a view sound holds T low_ less reach. onto k.loop-x.invariant.1 piece s o a view sound holds T low_ (≤_of_< _ _ less) reach)
-      | inr same_ ↦ subst (λ x. IsFinite x × Barred-before k.args.q.now k.args.from x) (sym same_.at-is) k.loop-x.invariant
+        subst (λ x. IsFinite x × Barred-before k.args.s.now k.args.from x) (sym after_.at-is)
+          (time.0.0, λ o a sound holds T low_ less reach. onto k.args.s.now k.loop-x.invariant.1 piece o a sound holds T low_ (≤_of_< _ _ less) reach)
+      | inr same_ ↦ subst (λ x. IsFinite x × Barred-before k.args.s.now k.args.from x) (sym same_.at-is) k.loop-x.invariant
     ]
 
 pub c-fast_shut-closed-requires {𝓁} : c-fast_shut-closed-requires-goal {𝓁}
 c-fast_shut-closed-requires k =
     let (q, _, sound, holds) = k.accept.ensures.asked _ k.in-Ok.is in
     (_, q, sound, holds)
+
+-- ---- The errors of every time between two
+
+share_part : Part (bits 4604939626185586901)
+share_part = (tt, unfold val computes in tt, unfold val computes in tt)
+
+abbrev shrink : Float
+shrink = bits 4607182418800017392
+
+abbrev grow : Float
+grow = bits 4607182418800017412
+
+abbrev tiny_time : Float
+tiny_time = bits 4197354852709302272
+
+shrink_is : val shrink ≡ 562949953421311 // 562949953421312
+shrink_is = unfold val computes in refl
+
+grow_is : val grow ≡ 1125899906842625 // 1125899906842624
+grow_is = unfold val computes in refl
+
+tiny_is : val tiny_time ≡ part 91
+tiny_is = unfold val computes in refl
+
+-- A product with a float next to 1, for a time in the units of the check.
+mod _ (t : Float) (j : Float) (timely : Timely t) (J : IsFinite j) (j0 : part 20 ≤ val j) (j1 : val j ≤ power 30) where
+
+  tj : ℚ
+  tj = val t * val j
+
+  t0 : 𝟘 ≤ val t
+  t0 = timely.0.1
+
+  jj : 𝟘 ≤ val j
+  jj = lin j0 (reify atom) unfold follows in tt
+
+  tj0 : 𝟘 ≤ val t * val j
+  tj0 = lin (t0 ✕ jj) (reify atom) unfold follows in tt
+
+  tj_top : val t * val j ≤ power 43
+  tj_top =
+      let a : 𝟘 ≤ power 13 - val t = lin timely.0.2 (reify atom) unfold follows in tt in
+      let b : 𝟘 ≤ power 30 - val j = lin j1 (reify atom) unfold follows in tt in
+      lin (a ✕ jj & b) (reify atom) unfold follows in tt
+
+  tj_some : (val t * val j ≡ 𝟘) ⊎ (part 220 ≤ val t * val j)
+  tj_some = elim timely.1 [
+      | inl none_ ↦ inl (lin (multiple (val j) none_) (reify atom) unfold follows in tt)
+      | inr some_ ↦
+        let a : 𝟘 ≤ val t - part 200 = lin some_ (reify atom) unfold follows in tt in
+        let b : 𝟘 ≤ val j - part 20 = lin j0 (reify atom) unfold follows in tt in
+        inr (lin (a ✕ b & some_ & j0) (reify atom) unfold follows in tt)
+    ]
+
+  pub can_time : HasProduct t j
+  can_time = (timely.0.0, J, lin (plain (val t * val j) tj0 & tj_top) (reify atom) unfold follows in tt)
+
+  mod _ (r : Float) (near : Lossless t j → Once (val t * val j) r) where
+
+    pub close_to : Once (val t * val j) r
+    close_to = near (elim tj_some [ inl is ↦ inl is | inr more ↦ lossless t j (lin more (reify atom) unfold follows in tt) ])
+
+    low_r : (nat 1 - part 53) * (val t * val j) ≤ val r
+    low_r = lin (close_to.1 & plain (val t * val j) tj0 & sizes (val r - val t * val j)) (reify atom) unfold follows in tt
+
+    high_r : val r ≤ (nat 1 + part 53) * (val t * val j)
+    high_r = lin (close_to.1 & plain (val t * val j) tj0 & sizes (val r - val t * val j)) (reify atom) unfold follows in tt
+
+    r0 : 𝟘 ≤ val r
+    r0 = lin (low_r & tj0) (reify atom) unfold follows in tt
+
+    can_near : (c : Float) → IsFinite c → 𝟘 ≤ val c → val c ≤ nat 2 → HasProduct r c
+    can_near c C_ c0 c1 =
+        let a : 𝟘 ≤ power 44 - val r = lin (high_r & tj_top & tj0) (reify atom) unfold follows in tt in
+        let b : 𝟘 ≤ nat 2 - val c = lin c1 (reify atom) unfold follows in tt in
+        (close_to.0, C_, lin (plain (val r * val c) (lin (r0 ✕ c0) (reify atom) unfold follows in tt) & a ✕ c0 & b) (reify atom) unfold follows in tt)
+
+    mod _ (c y : Float) (c0 : (1 // 2) ≤ val c) (near' : Lossless r c → Once (val r * val c) y) where
+
+      p0 : 𝟘 ≤ val r * val c
+      p0 = lin (r0 ✕ half_up) (reify atom) unfold follows in tt where
+        half_up : 𝟘 ≤ val c
+        half_up = lin c0 (reify atom) unfold follows in tt
+
+      second : Once (val r * val c) y
+      second = near' (elim tj_some [
+          | inl is ↦
+            let r_ : val r ≡ 𝟘 = ≤_antisymm (val r) 𝟘 (lin (high_r & is) (reify atom) unfold follows in tt) r0 in
+            inl (lin (multiple (val c) r_) (reify atom) unfold follows in tt)
+          | inr more ↦
+            let c' : 𝟘 ≤ val c - (1 // 2) = lin c0 (reify atom) unfold follows in tt in
+            lossless r c (lin (r0 ✕ c' & low_r & more) (reify atom) unfold follows in tt)
+        ])
+
+      -- Below the time for the first of them, above it for the last.
+      under_time : val c ≡ 562949953421311 // 562949953421312 → (val y ≤ val t * val j) × (𝟘 ≤ val y)
+      under_time is =
+          let s = second.1 & plain (val r * val c) p0 & sizes (val y - val r * val c) & multiple (val r) is & r0 in
+          (lin (s & high_r & tj0) (reify atom) unfold follows in tt, lin s (reify atom) unfold follows in tt)
+
+      over_time : val c ≡ 1125899906842625 // 1125899906842624 → (val t * val j ≤ val y) × (val y ≤ power 44)
+      over_time is =
+          let s = second.1 & plain (val r * val c) p0 & sizes (val y - val r * val c) & multiple (val r) is & r0 in
+          (lin (s & low_r & tj0) (reify atom) unfold follows in tt, lin (s & high_r & tj_top & tj0) (reify atom) unfold follows in tt)
+
+jerk_float : (s : level-Sums) → Held s → IsFinite s.jerk × (part 20 ≤ val s.jerk) × (val s.jerk ≤ power 30)
+jerk_float s (o, q, sound, holds) =
+    (holds.9.0, lin (holds.9.1 & sound.2.0) (reify atom) unfold follows in tt, lin (holds.9.1 & sound.2.1) (reify atom) unfold follows in tt)
+
+pub gaps-counted-by-requires {𝓁} : gaps-counted-by-requires-goal {𝓁}
+gaps-counted-by-requires k =
+    let (held, from, _, _) = k.requires in
+    let (J, a, b) = jerk_float k.args.s.now held in can_time k.args.from k.args.s.now.jerk from J a b
+
+pub gaps-counted-by-2-requires {𝓁} : gaps-counted-by-2-requires-goal {𝓁}
+gaps-counted-by-2-requires k =
+    let (held, _, to, _) = k.requires in
+    let (J, a, b) = jerk_float k.args.s.now held in can_time k.args.to k.args.s.now.jerk to J a b
+
+pub gaps-counted-by-first-requires {𝓁} : gaps-counted-by-first-requires-goal {𝓁}
+gaps-counted-by-first-requires k =
+    let (held, from, _, _) = k.requires in
+    let (J, a, b) = jerk_float k.args.s.now held in
+    can_near k.args.from k.args.s.now.jerk from J a b k.by.result k.by.ensures.near shrink tt (unfold val computes in tt) (unfold val computes in tt)
+
+pub gaps-counted-by-last-requires {𝓁} : gaps-counted-by-last-requires-goal {𝓁}
+gaps-counted-by-last-requires k =
+    let (held, _, to, _) = k.requires in
+    let (J, a, b) = jerk_float k.args.s.now held in
+    can_near k.args.to k.args.s.now.jerk to J a b k.by-2.result k.by-2.ensures.near grow tt (unfold val computes in tt) (unfold val computes in tt)
+
+-- The two ends as `rooms` takes them. v is the first one, or 0 where that is next to 0.
+clocks : (s : level-Sums) (from to : Float) → Held s → Timely from → Timely to → Not-after from to → (r x r' y v : Float)
+    → (Lossless from s.jerk → Once (val from * val s.jerk) r) → (Lossless r shrink → Once (val r * val shrink) x)
+    → (Lossless to s.jerk → Once (val to * val s.jerk) r') → (Lossless r' grow → Once (val r' * val grow) y)
+    → F.lt y tiny_time ≡ false → (v ≡ bits 0) ⊎ ((F.lt x tiny_time ≡ false) × (v ≡ x))
+    → Since v × (val v ≤ val from * val s.jerk) × Asked y × (val to * val s.jerk ≤ val y) × Not-after v y
+clocks s from to held from_ to_ order r x r' y v r_by x_by r'_by y_by last which =
+    let (J, a, b) = jerk_float s held in
+    let j = s.jerk in
+    let h1 : (1 // 2) ≤ val shrink = unfold val computes in tt in
+    let h2 : (1 // 2) ≤ val grow = unfold val computes in tt in
+    let X = (second from j from_ J a b r r_by shrink x h1 x_by).0 in
+    let Y = (second to j to_ J a b r' r'_by grow y h2 y_by).0 in
+    let (x1, x0) = under_time from j from_ J a b r r_by shrink x h1 x_by shrink_is in
+    let (y1, y2) = over_time to j to_ J a b r' r'_by grow y h2 y_by grow_is in
+    let j0 : 𝟘 ≤ val j = lin a (reify atom) unfold follows in tt in
+    let f0 : 𝟘 ≤ val from * val j = lin (from_.0.1 ✕ j0) (reify atom) unfold follows in tt in
+    let later : 𝟘 ≤ val to - val from = lin order (reify atom) unfold follows in tt in
+    let y_low = not_less y tiny_time Y tt last in
+    let Y_ : Asked y = (Y, lin (y_low & tiny_is) (reify atom) unfold follows in tt, lin y2 (reify atom) unfold follows in tt) in
+    elim which [
+      | inl is ↦ subst (λ v. Since v × (val v ≤ val from * val j) × Asked y × (val to * val j ≤ val y) × Not-after v y) (sym is)
+          (inl (tt, no), lin (no & f0) (reify atom) unfold follows in tt, Y_, y1, lin (no & y_low & tiny_is) (reify atom) unfold follows in tt)
+      | inr (some_, is) ↦ subst (λ v. Since v × (val v ≤ val from * val j) × Asked y × (val to * val j ≤ val y) × Not-after v y) (sym is)
+          (inr (X, lin (not_less x tiny_time X tt some_ & tiny_is) (reify atom) unfold follows in tt, lin (x1 & y1 & y2 & later ✕ j0) (reify atom) unfold follows in tt),
+           x1, Y_, y1, lin (x1 & y1 & later ✕ j0) (reify atom) unfold follows in tt)
+    ]
+
+pub gaps-counted-rooms-may-requires {𝓁} : gaps-counted-rooms-may-requires-goal {𝓁}
+gaps-counted-rooms-may-requires k = let (since, _, asked, _, order) = 
+    clocks k.args.s.now k.args.from k.args.to k.requires.0 k.requires.1 k.requires.2 k.requires.3 k.by.result k.by-first.result k.by-2.result k.by-last.result k.if-first-lt.value
+          k.by.ensures.near k.by-first.ensures.near k.by-2.ensures.near k.by-last.ensures.near k.if-last-lt.is
+          (elim k.if-first-lt.branch [ inl way ↦ inl way.value-is | inr way ↦ inr (way.if-first-lt.is, way.value-is) ]) in
+    (k.requires.0, share_part, since, asked, order)
+
+least_room : val (bits 824158731808800768) ≡ part 840
+least_room = unfold val computes in refl
+
+-- A time in seconds, in the units of the check.
+in_units : (x y j : ℚ) (s : ℝ) → 𝟘 ≤ j → (x ≤ y * j → C.◌≤◌ (real y) s → C.◌≤◌ (real x) (C.◌*◌ (real j) s)) × (y * j ≤ x → C.◌≤◌ s (real y) → C.◌≤◌ (C.◌*◌ (real j) s) (real x))
+in_units x y j s j0 =
+    let J0 : C.◌≤◌ C.𝟘 (real j) = rat_mono 𝟘 j j0 in
+    (λ le low_.
+       let gap : C.◌≤◌ C.𝟘 (C.◌-◌ s (real y)) = RL.lin low_ (reify RL.atom) unfold RL.follows in tt in
+       RL.lin (RL.◌&◌ (rat_mono _ _ le) (RL.◌&◌ (RL.of_≡ (rat-mul y j)) (RL.◌✕◌ J0 gap))) (reify RL.atom) unfold RL.follows in tt,
+     λ le high_.
+       let gap : C.◌≤◌ C.𝟘 (C.◌-◌ (real y) s) = RL.lin high_ (reify RL.atom) unfold RL.follows in tt in
+       RL.lin (RL.◌&◌ (rat_mono _ _ le) (RL.◌&◌ (RL.of_≡ (rat-mul y j)) (RL.◌✕◌ J0 gap))) (reify RL.atom) unfold RL.follows in tt)
+
+pub gaps-counted-returns-clause-rooms {𝓁} : gaps-counted-returns-clause-rooms-goal {𝓁}
+gaps-counted-returns-clause-rooms k r is o q sound holds =
+    let (_, first_, _, last_, _) = clocks k.args.s.now k.args.from k.args.to k.requires.0 k.requires.1 k.requires.2 k.requires.3 k.by.result k.by-first.result k.by-2.result k.by-last.result k.if-first-lt.value
+          k.by.ensures.near k.by-first.ensures.near k.by-2.ensures.near k.by-last.ensures.near k.if-last-lt.is
+          (elim k.if-first-lt.branch [ inl way ↦ inl way.value-is | inr way ↦ inr (way.if-first-lt.is, way.value-is) ]) in
+    let sj : val k.args.s.now.jerk ≡ q.j = holds.9.1 in
+    let j0 : 𝟘 ≤ q.j = lin sound.2.0 (reify atom) unfold follows in tt in
+    let first' : val k.if-first-lt.value ≤ val k.args.from * q.j = subst (λ y. val k.if-first-lt.value ≤ val k.args.from * y) sj first_ in
+    let last' : val k.args.to * q.j ≤ val k.by-last.result = subst (λ y. val k.args.to * y ≤ val k.by-last.result) sj last_ in
+    let (r0, p0, (S_, P_, s_top, p_top, both_)) = k.rooms-may.ensures.sizes o q sound holds in
+    let may = k.rooms-may.result.0 in
+    let pace = k.rooms-may.result.1 in
+    let more = k.larger.result in
+    let (V0, _) = limit_low q sound in
+    let (up, floor_) = k.larger.ensures.most in
+    let M_ : IsFinite more = elim k.larger.ensures.one [ inl is ↦ subst IsFinite (sym is) S_ | inr is ↦ subst IsFinite (sym is) tt ] in
+    let low_ : part 840 ≤ val more = lin (floor_ & least_room) (reify atom) unfold follows in tt in
+    let more0 : 𝟘 ≤ val more = lin low_ (reify atom) unfold follows in tt in
+    let top : size (val more) ≤ (7 // 8) * (part 43 * (q.v * q.j)) = elim k.larger.ensures.one [
+          | inl is ↦ lin (ap (λ x. size (val x)) is & s_top) (reify atom) unfold follows in tt
+          | inr is ↦ lin (ap (λ x. size (val x)) is & plain (val (bits 824158731808800768)) (lin least_room (reify atom) unfold follows in tt) & least_room & V0) (reify atom) unfold follows in tt
+        ] in
+    let ratio : size (val pace) ≤ (9 // 4) * size (val more) + part 50 * speeds-of q = lin (both_ & up & plain (val more) more0 & plain (val may) r0) (reify atom) unfold follows in tt in
+    let wider_ : lessened q may ≤ lessened q more = lin up (reify atom) unfold follows in tt in
+    subst (λ r. Rooms-over q r.0 r.1 × Covers-between q k.args.from k.args.to r.0 r.1) (some-injective _ _ is)
+      ((low_, p0, (M_, P_, top, p_top, ratio)), λ s x y low1 high1 ends.
+        let (keeps, y_, x_) = k.rooms-may.ensures.covers o q sound holds s x y ((in_units _ _ _ s j0).0 first' low1) ((in_units _ _ _ s j0).1 last' high1) ends in
+        (keeps, RL.lin (RL.◌&◌ y_ (rat_mono _ _ wider_)) (reify RL.atom) unfold RL.follows in tt, x_))
+
+pub gaps-counted-larger-requires {𝓁} : gaps-counted-larger-requires-goal {𝓁}
+gaps-counted-larger-requires k =
+    let (o, q, sound, holds) = k.requires.0 in
+    ((k.rooms-may.ensures.sizes o q sound holds).2.0, tt)
