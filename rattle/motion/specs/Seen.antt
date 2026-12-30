@@ -132,9 +132,6 @@ Speed-close u w b f j t Rate y =
 abbrev pub Modest : Float → Type 0
 Modest x = IsFinite x × (𝟘 ≤ val x) × (val x ≤ nat (2 ^ 100))
 
-abbrev pub Fair : Float → Type 0
-Fair x = IsFinite x × (size (val x) ≤ nat (2 ^ 200))
-
 -- One of either sign.
 abbrev pub Ordinary : Float → Type 0
 Ordinary x = IsFinite x × (size (val x) ≤ nat (2 ^ 31))
@@ -220,44 +217,42 @@ Speed-raised l u b j m =
 abbrev pub Rate-raised : (l b m : ℚ) → Type 0
 Rate-raised l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ size b))
 
--- y is x or above it by the rounding of numbers up to R.
-abbrev pub A-bit : (R y x : ℚ) → Type 0
-A-bit R y x = y ≤ x + (1 // (2 ^ 46)) * R
+-- Twice the jerk limit j times the speed u that is left when the acceleration b is taken away.
+abbrev pub settled-speed : (u b j : ℚ) → ℚ
+settled-speed u b j = nat 2 * (j * u) + b * size b
 
--- As `Speed-raised` and `Rate-raised` for the limit l of one direction, that of the positive numbers: the start counts only with its sign. What is
--- rounded can be as large as the limit `other` of the other direction.
-abbrev pub Speed-raised-up : (l other u b : ℚ) → (j : Float) → ℚ → Type 0
-Speed-raised-up l other u b j m =
-    let R = l + other + size u + m in
-    (l ≤ m) × (A-bit R m l ⊎ (A-bit R m u ⊎ (IsFinite j × A-bit (nat 2 * (val j * R)) (nat 2 * (val j * m)) (nat 2 * (val j * u) + b * size b))))
+-- As `Speed-raised` and `Rate-raised` for the limit l of one direction, that of the positive numbers: the start counts only with its sign, and a
+-- limit that it is within stays as it is. A raised one is what the start needs and a 2⁻⁴⁶th of that, however large the limit of the other direction is.
+abbrev pub Speed-raised-up : (l u b : ℚ) → (j : Float) → ℚ → Type 0
+Speed-raised-up l u b j m =
+    let left = settled-speed u b (val j) in
+    (l ≤ m) × ((m ≡ l) ⊎ ((m ≡ u) ⊎ (IsFinite j × (nat 2 * (val j * l) < left) × (nat 2 * (val j * m) ≤ left + (1 // (2 ^ 46)) * left))))
 
 abbrev pub Rate-raised-up : (l b m : ℚ) → Type 0
 Rate-raised-up l b m = (l ≤ m) × ((m ≡ l) ⊎ (m ≡ b))
 
--- The start is within the limits m: its speed, and by the rounding of numbers what is left of it without its acceleration.
+-- The start is within the limits m: its speed, and what is left of it without its acceleration.
 abbrev pub Holds-start : one_check-State → one_check-Limits → Type 0
 Holds-start s m =
     let up = val m.v_max in
     let down = 𝟘 - val m.v_min in
     let j = val m.j_max in
-    let left = nat 2 * (j * val s.v) + val s.a * size (val s.a) in
-    let R = nat 2 * (j * (up + down)) in
-    (val s.v ≤ up) × (𝟘 - val s.v ≤ down) × (IsFinite m.j_max → A-bit R left (nat 2 * (j * up)) × A-bit R (𝟘 - left) (nat 2 * (j * down)))
+    let left = settled-speed (val s.v) (val s.a) j in
+    (val s.v ≤ up) × (𝟘 - val s.v ≤ down) × (IsFinite m.j_max → (left ≤ nat 2 * (j * up)) × (𝟘 - left ≤ nat 2 * (j * down)))
 
 -- The limits m of a request whose limits differ by direction are l, or those that its start needs.
 abbrev pub Sided-raised : one_check-State → one_check-Limits → one_check-Limits → Type 0
 Sided-raised s l m =
-    let up = val l.v_max in
-    let down = 𝟘 - val l.v_min in
-    Speed-raised-up up down (val s.v) (val s.a) l.j_max (val m.v_max) × Speed-raised-up down up (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
+    Speed-raised-up (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max) × Speed-raised-up (𝟘 - val l.v_min) (𝟘 - val s.v) (𝟘 - val s.a) l.j_max (𝟘 - val m.v_min)
     × Rate-raised-up (val l.a_max) (val s.a) (val m.a_max) × Rate-raised-up (𝟘 - val l.a_min) (𝟘 - val s.a) (𝟘 - val m.a_min)
     × (m.j_max ≡ l.j_max) × Holds-start s m
 
--- What the program takes for the limit l: that, the speed x of the start or the speed y that is left, with what y is off by.
-abbrev pub Lifted-to : (x y l lost r : ℚ) → Type 0
-Lifted-to x y l lost r =
-    let e = (34 // (2 ^ 52)) * r in
-    (r ≤ l + e) ⊎ ((r ≤ x + e) ⊎ ((r ≤ y + lost + e) × (y ≤ r + e)))
+-- What the program takes for the limit l and a start at the speed u and the acceleration b, under the jerk limit j: what that needs, up to a share.
+abbrev pub Lifted-to : (share u b l j r : ℚ) → Type 0
+Lifted-to share u b l j r =
+    let left = settled-speed u b j in
+    (l ≤ r) × (u ≤ r) × (left ≤ nat 2 * (j * r))
+    × ((r ≡ l) ⊎ ((r ≡ u) ⊎ ((nat 2 * (j * l) < left) × (nat 2 * (j * r) ≤ left + share * left))))
 
 -- The planner serves the limits of both directions.
 abbrev pub Serves-both : one_check-Limits → Type 0
