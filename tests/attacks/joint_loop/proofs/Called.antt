@@ -1,0 +1,132 @@
+-- The contract of the C function `motion_moves_sample` admits one answer: the status, and every place of the output with its bits. The one of
+-- `motion_move_sample` does too, for any words and any time, so for each joint the two write the same.
+from Prim.Native.Nat use suc, zero
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, [], length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.attack_joint_modes.specs.Lemmas.Samples use sample-one, shared-clash, shared-one
+from Rattle.joint_modes.types use motion-Motion as Main, Own, Shared
+from Rattle.motion.specs.Lemmas.Once use state-one
+from Rattle.motion.specs.Lemmas.Words use either
+from Rattle.motion.types use
+    input-Error, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded
+from Rattle.motion_ffi.specs use Given
+from Rattle.motion_ffi.specs.Joints use Samples, unpack
+from Rattle.motion_ffi.specs.Samples use Sampled-at, SamplesCall, Upto
+from Rattle.motion_ffi.types use joints-Move
+use Rattle.outside.specs as O
+from Rattle.outside.types use parts-Lead
+from Rattle.outside_joints.specs use Read, Sampled
+from Rattle.outside_joints.types use motion-Motion
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs use value
+from Rattle.shared_motion.types use sample-Shared
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, ◌-◌ as ◌⊟◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- One state for a joint, on the way back and after it
+
+read-one : (m : sample-Shared) (t : ℚ) (r s : Result input-State input-Error) → Read m t r → Read m t s → r ≡ s
+read-one m t (Ok a) (Ok b) x y = ap Ok (shared-one m t a b x y)
+read-one m t (Ok a) (Err InvalidInput) x y = absurd (shared-clash ⊤ m t a (tt, x) (inr y))
+read-one m t (Err InvalidInput) (Ok b) x y = absurd (shared-clash ⊤ m t b (tt, y) (inr x))
+read-one m t (Err InvalidInput) (Err InvalidInput) x y = refl
+read-one m t (Err TrajectoryDuration) s x y = absurd x
+read-one m t (Err NoMotion) s x y = absurd x
+read-one m t (Err Unbounded) s x y = absurd x
+read-one m t (Err LimitRange) s x y = absurd x
+read-one m t r (Err TrajectoryDuration) x y = absurd y
+read-one m t r (Err NoMotion) x y = absurd y
+read-one m t r (Err Unbounded) x y = absurd y
+read-one m t r (Err LimitRange) x y = absurd y
+
+pub sampled-one : (m : Main) (l : parts-Lead) (t : Float) (r s : Result input-State input-Error) → Sampled m l t r → Sampled m l t s → r ≡ s
+sampled-one (Own tr) l t r s (inl a) (inl b) = sample-one (Own tr) t r s a.1 b.1
+sampled-one (Own tr) l t r s (inl a) (inr b) = absurd (b.0 a.0)
+sampled-one (Own tr) l t r s (inr a) (inl b) = absurd (a.0 b.0)
+sampled-one (Own tr) l t r s (inr (_, inl a)) (inr (_, inl b)) = a.1 ∙ sym b.1
+sampled-one (Own tr) l t r s (inr (_, inl a)) (inr (_, inr b)) = absurd (a.0 b.0)
+sampled-one (Own tr) l t r s (inr (_, inr a)) (inr (_, inl b)) = absurd (b.0 a.0)
+sampled-one (Own tr) l t r s (inr (_, inr (_, inl a))) (inr (_, inr (_, inl b))) = state-one tr _ r s a.1 b.1
+sampled-one (Own tr) l t r s (inr (_, inr (_, inl a))) (inr (_, inr (_, inr b))) = absurd (b.0 a.0)
+sampled-one (Own tr) l t r s (inr (_, inr (_, inr a))) (inr (_, inr (_, inl b))) = absurd (a.0 b.0)
+sampled-one (Own tr) l t r s (inr (_, inr (_, inr a))) (inr (_, inr (_, inr b))) = sample-one (Own (O.led l)) t r s a.1 b.1
+sampled-one (Shared x) l t r s (inl a) (inl b) = sample-one (Shared x) t r s a.1 b.1
+sampled-one (Shared x) l t r s (inl a) (inr b) = absurd (b.0 a.0)
+sampled-one (Shared x) l t r s (inr a) (inl b) = absurd (a.0 b.0)
+sampled-one (Shared x) l t r s (inr (_, inl a)) (inr (_, inl b)) = a.1 ∙ sym b.1
+sampled-one (Shared x) l t r s (inr (_, inl a)) (inr (_, inr b)) = absurd (a.0 b.0)
+sampled-one (Shared x) l t r s (inr (_, inr a)) (inr (_, inl b)) = absurd (b.0 a.0)
+sampled-one (Shared x) l t r s (inr (_, inr (_, inl a))) (inr (_, inr (_, inl b))) = read-one x (value (to_bits t) ⊟ O.begins l) r s a.1 b.1
+sampled-one (Shared x) l t r s (inr (_, inr (_, inl a))) (inr (_, inr (_, inr b))) = absurd (b.0 a.0)
+sampled-one (Shared x) l t r s (inr (_, inr (_, inr a))) (inr (_, inr (_, inl b))) = absurd (a.0 b.0)
+sampled-one (Shared x) l t r s (inr (_, inr (_, inr a))) (inr (_, inr (_, inr b))) = sample-one (Own (O.led l)) t r s a.1 b.1
+
+-- ---- `motion_move_sample`
+
+given-one : (r : Result input-State input-Error) (old a b : Option input-State) (m n : ℕ) → Given r old a m → Given r old b n → (m ≡ n) × (a ≡ b)
+given-one (Ok x) old a b m n p q = (p.0 ∙ sym q.0, p.1 ∙ sym q.1)
+given-one (Err e) old a b m n p q = (p.0 ∙ sym q.0, p.1 ∙ sym q.1)
+
+pub call-one : (x : Option motion-Motion) (t : Float) (old a b : Option input-State) (m n : ℕ) → Samples x t old a m → Samples x t old b n → (m ≡ n) × (a ≡ b)
+call-one None t old a b m n p q = (p.0 ∙ sym q.0, p.1 ∙ sym q.1)
+call-one (Some x) t old a b m n (inl p) (inl q) = (p.1 ∙ sym q.1, p.2 ∙ sym q.2)
+call-one (Some x) t old a b m n (inl p) (inr q) = absurd (p.0 q.0)
+call-one (Some x) t old a b m n (inr p) (inl q) = absurd (q.0 p.0)
+call-one (Some x) t old a b m n (inr (_, (r, sr, gr))) (inr (_, (s, ss, gs))) =
+    given-one s old a b m n (subst (λ r. Given r old a m) (sampled-one x.main x.lead t r s sr ss) gr) gs
+
+-- ---- `motion_moves_sample`
+
+place-one : (ms : List joints-Move) (t : Float) (old a b : List (Option input-State)) (i m n : ℕ) → Sampled-at ms t old a i m → Sampled-at ms t old b i n
+    → (m ≡ n) × (get_elem? a i ≡ get_elem? b i)
+place-one ms t old a b i m n (x, u, v, x-is, u-is, v-is, p) (y, w, z, y-is, w-is, z-is, q) =
+    let same = some-injective _ _ (sym y-is ∙ x-is) in
+    let before = some-injective _ _ (sym w-is ∙ u-is) in
+    let q' = subst (λ y. Samples (unpack y) t u z n) same (subst (λ w. Samples (unpack y) t w z n) before q) in
+    let one = call-one (unpack x) t u v z m n p q' in
+    (one.0, v-is ∙ ap Some one.1 ∙ sym z-is)
+
+-- Two lists of one length with the same entries are the same.
+entries : (a b : List (Option input-State)) → length a ≡ length b → ((i : ℕ) → get_elem? a i ≡ get_elem? b i) → a ≡ b
+entries [] [] size each = refl
+entries [] (y ∷ b) size each = absurd omega
+entries (x ∷ a) [] size each = absurd omega
+entries (x ∷ a) (y ∷ b) size each =
+    let head = some-injective _ _ (each zero) in
+    let tail = entries a b omega (λ i. each (suc i)) in
+    λ i. head i ∷ tail i
+
+upto-one : (ms : List joints-Move) (t : Float) (old a b : List (Option input-State)) (n : ℕ) → Upto ms t old a n → Upto ms t old b n → a ≡ b
+upto-one ms t old a b n x y =
+    entries a b (x.0 ∙ sym y.0) (λ i. elim (either n i) [
+      | inl past ↦ x.2 i past ∙ sym (y.2 i past)
+      | inr before ↦ (place-one ms t old a b i 0 0 (x.1 i before) (y.1 i before)).1
+    ])
+
+pub moves-one : (ms : List joints-Move) (t : Float) (old a b : List (Option input-State)) (m n : ℕ) → SamplesCall ms t old a m → SamplesCall ms t old b n
+    → (m ≡ n) × (a ≡ b)
+moves-one ms t old a b m n (inl x) (inl y) = (x.1 ∙ sym y.1, x.2 ∙ sym y.2)
+moves-one ms t old a b m n (inl (inl none, _, _)) (inr y) = absurd (omega only (none, y.0))
+moves-one ms t old a b m n (inl (inr other, _, _)) (inr y) = absurd (other y.1)
+moves-one ms t old a b m n (inr x) (inl (inl none, _, _)) = absurd (omega only (none, x.0))
+moves-one ms t old a b m n (inr x) (inl (inr other, _, _)) = absurd (other x.1)
+moves-one ms t old a b m n (inr (_, _, inl x)) (inr (_, _, inl y)) = (x.0 ∙ sym y.0, upto-one ms t old a b (length ms) x.1 y.1)
+moves-one ms t old a b m n (inr (_, _, inl x)) (inr (_, _, inr (k, inside, bad, _, at))) =
+    absurd (bad (sym (place-one ms t old a b k 0 n (x.1.1 k inside) at).0))
+moves-one ms t old a b m n (inr (_, _, inr (k, inside, bad, _, at))) (inr (_, _, inl y)) =
+    absurd (bad (place-one ms t old a b k m 0 at (y.1.1 k inside)).0)
+moves-one ms t old a b m n (inr (_, _, inr (k, _, bad, x, at))) (inr (_, _, inr (l, _, bad', y, at'))) =
+    elim (either (suc k) l) [
+      | inl less ↦ absurd (bad (place-one ms t old a b k m 0 at (y.1 k less)).0)
+      | inr low ↦ elim (either (suc l) k) [
+          | inl less ↦ absurd (bad' (sym (place-one ms t old a b l 0 n (x.1 l less) at').0))
+          | inr high ↦
+            let same : k ≡ l = omega only (low, high) in
+            let x' = subst (Upto ms t old a) same x in
+            let there = subst (λ k. Sampled-at ms t old a k m) same at in
+            ((place-one ms t old a b l m n there at').0, upto-one ms t old a b l x' y)
+        ]
+    ]

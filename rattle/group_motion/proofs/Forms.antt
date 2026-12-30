@@ -186,12 +186,11 @@ quick-spare-returns known made (U, u-most) W (G, g-most) (Wh, whole-most) = elim
 -- What the contract says of a joint with a jerk limit, as far as the words are concerned. A row counts where the motion has a part of it.
 abbrev pub Course : plain-Joint → group_check-Move → Float → Ask → Type 1
 Course x m d q =
-    let apart = not (eqb m.apart 0) in
     (IsFinite x.current.a × IsFinite x.target.a × Limit x.limits.j_max) × ((q.b ≡ val x.current.a) × (q.f ≡ val x.target.a) × (q.j ≡ val x.limits.j_max))
     × (m.time ≡ d) × (IsFinite m.mix × (𝟘 ≤ val m.mix) × (val m.mix ≤ nat 1))
     × (val m.mix < nat 1 → Finite-row m.low) × (𝟘 < val m.mix → Finite-row m.high)
     × ((i : ℝ) → real q.j *r i ≡ C.𝟙
-       → (val m.mix < nat 1 → Timed (course q (val d) apart true m.low i)) × (𝟘 < val m.mix → Timed (course q (val d) apart false m.high i)))
+       → (val m.mix < nat 1 → Timed (course q (val d) true m.low i)) × (𝟘 < val m.mix → Timed (course q (val d) false m.high i)))
 
 pub course-of : (x : plain-Joint) (m : group_check-Move) → Driven-jerk x m → (d : Float) × (q : Ask) × Course x m d q
 course-of x m driven = go driven
@@ -213,13 +212,13 @@ course-of x m driven = go driven
     go (Leaning q, d, _, drives) = absurd drives.lower
 
 -- A row that the planner uses, in words.
-used : (q : Ask) (T s : ℚ) (apart down : Bool) (r : level-Row) (i : ℝ) (w : Row) → 𝟘 < q.j → real q.j *r i ≡ C.𝟙 → s ≡ q.j * T → Read-row r
-    → (Past-ends apart down q.b q.f r → Row-exact apart r w) → Timed (course q T apart down r i)
+used : (q : Ask) (T s : ℚ) (down : Bool) (r : level-Row) (i : ℝ) (w : Row) → 𝟘 < q.j → real q.j *r i ≡ C.𝟙 → s ≡ q.j * T → Read-row r
+    → (Past-ends down q.b q.f r → Row-exact r w) → Timed (course q T down r i)
     → Worded-row w × Fills s (row down w.0 (value w.1) (value w.2) (value w.3) (value w.4) q.b q.f s)
-used q T s apart down r i w up one s-is (p-in, z-in, h-in, k-in, _) exact t =
-    let (fills, _, first, second) = filled q T s apart down r i up one s-is (unsaid r) t in
+used q T s down r i w up one s-is (p-in, z-in, h-in, k-in, _) exact t =
+    let (fills, _, first, second) = filled q T s down r i up one s-is (unsaid r) t in
     let (n, p, z, h, k, words') = exact (lin (first & p-in) (reify atom) unfold follows in tt, lin (second & z-in) (reify atom) unfold follows in tt) in
-    let n-few : w.0 ≤ₙ 5 = subst (λ n. n ≤ₙ 5) (sym n) (top apart (kind r) (few r).0) in
+    let n-few : w.0 ≤ₙ 5 = subst (λ n. n ≤ₙ 5) (sym n) (top (kind r) (few r).0) in
     let number = sym n in
     let first-is = p-in ∙ sym p in
     let second-is = z-in ∙ sym z in
@@ -229,9 +228,8 @@ used q T s apart down r i w up one s-is (p-in, z-in, h-in, k-in, _) exact t =
     ((n-few, words'.0, words'.1, words'.2, words'.3),
      transport (λ r. at (number r) (first-is r) (second-is r) (hold-is r) (last-is r)) fills)
   where
-    top : (a : Bool) (n : ℕ) → ltb n 3 ≡ true → cond a (n +ℕ 3) n ≤ₙ 5
-    top true n e = grind
-    top false n e = grind
+    top : (n : ℕ) → ltb n 3 ≡ true → n ≤ₙ 5
+    top n e = grind
     left-in : (b : Bool) (x : Float) → value (to_bits x) ≡ val x → value (cond b 0 (to_bits x)) ≡ cond b 𝟘 (val x)
     left-in true x e = zero-word
     left-in false x e = e
@@ -269,7 +267,6 @@ quick-smooth-returns-clause-formed known k out so made (_, U, _) worded' plain-n
         let (free, jerk) = none-of _ _ plain-not in
         let on : placed i ≡ true = not_false _ free in
         let ((B0, E0, J), (b-is, f-is, j-is), time-is, (M, mix0, mix1), low-in, high-in, rides) = course' in
-        let apart = not (eqb m.apart 0) in
         let equal = λ (a b : Float) (A : IsFinite a) (B : IsFinite b) (e : F.eq a b ≡ true). let it : val a ≡ val b = (eq_iff a b A B).0 (sure _ e) in it in
         let B = finite-is _ known.ranges.input-current-a.0 (worded'.2 jerk) in
         let E = finite-is _ known.ranges.input-target-a.0 worded'.5 in
@@ -293,16 +290,16 @@ quick-smooth-returns-clause-formed known k out so made (_, U, _) worded' plain-n
         let one = mul-inv (real q.j) pos in
         let (down-rides, up-rides) = rides i' one in
         let room : abs (q.b - q.f) ≤ s = elim (≤_dec (nat 1) (val m.mix)) [
-            | inl full ↦ (filled q (val d) s apart false m.high i' up' one s-is (unsaid m.high) (up-rides (λ back. lin (back & full) (reify atom) unfold follows in tt))).1
-            | inr part ↦ (filled q (val d) s apart true m.low i' up' one s-is (unsaid m.low) (down-rides part)).1
+            | inl full ↦ (filled q (val d) s false m.high i' up' one s-is (unsaid m.high) (up-rides (λ back. lin (back & full) (reify atom) unfold follows in tt))).1
+            | inr part ↦ (filled q (val d) s true m.low i' up' one s-is (unsaid m.low) (down-rides part)).1
           ] in
         let Side = λ (down : Bool) (w : Row). Worded-row w × Fills s (row down w.0 (value w.1) (value w.2) (value w.3) (value w.4) q.b q.f s) in
         let lower : Side true known.if-mix-lt.low = elim known.if-mix-lt.branch [
             | inl w ↦
               let less : val m.mix < nat 1 = λ back. (lt_iff m.mix (of_bits binary64 4607182418800017408) M tt).0 (sure _ w.if-mix-lt.is) (lin (back & one-float) (reify atom) unfold follows in tt) in
               let (_, _, _, _, _, read) = w.row-low.ensures.value 0 halved B E (low-in less) in
-              subst (Side true) (sym w.low-is) (used q (val d) s apart true m.low i' w.row-low.result up' one s-is read
-                (λ past. w.row-low.ensures.exact halved B E (low-in less) (subst₂ (λ b f. Past-ends apart true b f m.low) b-of f-of past)) (down-rides less))
+              subst (Side true) (sym w.low-is) (used q (val d) s true m.low i' w.row-low.result up' one s-is read
+                (λ past. w.row-low.ensures.exact halved B E (low-in less) (subst₂ (λ b f. Past-ends true b f m.low) b-of f-of past)) (down-rides less))
             | inr w ↦ subst (Side true) (sym w.low-is) (idle true w.unused-low.result q.b q.f s
                 (subst₂ (λ b f. Ramp-only true b f w.unused-low.result) (sym b-of) (sym f-of) (w.unused-low.ensures.value B E)) room)
           ] in
@@ -310,8 +307,8 @@ quick-smooth-returns-clause-formed known k out so made (_, U, _) worded' plain-n
             | inl w ↦
               let some : 𝟘 < val m.mix = λ back. (lt_iff (of_bits binary64 0) m.mix tt M).0 (sure _ w.if-mix-gt0.is) (lin (back & zero-float) (reify atom) unfold follows in tt) in
               let (_, _, _, _, _, read) = w.row-high.ensures.value 0 halved B E (high-in some) in
-              subst (Side false) (sym w.high-is) (used q (val d) s apart false m.high i' w.row-high.result up' one s-is read
-                (λ past. w.row-high.ensures.exact halved B E (high-in some) (subst₂ (λ b f. Past-ends apart false b f m.high) b-of f-of past)) (up-rides some))
+              subst (Side false) (sym w.high-is) (used q (val d) s false m.high i' w.row-high.result up' one s-is read
+                (λ past. w.row-high.ensures.exact halved B E (high-in some) (subst₂ (λ b f. Past-ends false b f m.high) b-of f-of past)) (up-rides some))
             | inr w ↦ subst (Side false) (sym w.high-is) (idle false w.unused-high.result q.b q.f s
                 (subst₂ (λ b f. Ramp-only false b f w.unused-high.result) (sym b-of) (sym f-of) (w.unused-high.ensures.value B E)) room)
           ] in

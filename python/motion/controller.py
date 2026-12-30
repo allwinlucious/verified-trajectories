@@ -16,7 +16,7 @@ import math
 import threading
 from typing import NamedTuple
 
-from . import (InvalidInput, State, Trajectory, _call, _explained_start, _explained_stop, _Input, _Limits, _limits, _Move, _number, _State, _state,
+from . import (InvalidInput, State, Trajectory, _call, _explained_start, _explained_stop, _Input, _Joint, _Limits, _limits, _Move, _number, _State, _state,
                _Trajectory, _request, _wrong)
 
 __all__ = ["Controller", "Output", "stop"]
@@ -30,23 +30,34 @@ class Output(NamedTuple):
     jerk: float  # of the motion from the time of this state on
 
 
-class _Controller(ctypes.Structure):
-    _fields_ = [("cycle", ctypes.c_double), ("count", ctypes.c_uint64), ("passed_low", ctypes.c_uint64),
-                ("passed_high", ctypes.c_uint64), ("least", ctypes.c_double), ("whole", ctypes.c_uint64), ("mode", ctypes.c_uint32),
-                ("control", ctypes.c_uint32), ("current", _State), ("target", _State), ("limits", _Limits),
-                ("motion", _Move)]
-
-
 class _Timing(ctypes.Structure):
     _fields_ = [("min_duration", ctypes.c_double), ("whole_cycles", ctypes.c_uint64)]
 
 
-_IDLE, _STOPPING = 0, 2  # _Controller.mode before the first motion, and during a protective stop
+_IDLE, _STOPPING = 0, 2  # _Head.mode before the first motion, and during a protective stop
 
 
 class _Output(ctypes.Structure):
     _fields_ = [("state", _State), ("time", ctypes.c_double), ("finished", ctypes.c_uint32),
                 ("new_calculation", ctypes.c_uint32), ("jerk", ctypes.c_double)]
+
+
+class _Held(ctypes.Structure):
+    _fields_ = [("joint", _Joint), ("motion", _Move), ("count", ctypes.c_uint64),
+                ("passed_low", ctypes.c_uint64), ("passed_high", ctypes.c_uint64)]
+
+
+class _Head(ctypes.Structure):
+    _fields_ = [("cycle", ctypes.c_double), ("mode", ctypes.c_uint64), ("size", ctypes.c_uint64),
+                ("least", ctypes.c_double), ("whole", ctypes.c_uint64)]
+
+
+class _Place(ctypes.Structure):
+    _fields_ = [("now", _Held), ("next", _Held), ("answer", _Output)]
+
+
+class _Controller(ctypes.Structure):
+    _fields_ = [("head", _Head), ("place", _Place * 1)]
 
 
 def _timing(min_duration, whole_cycles):
@@ -102,16 +113,16 @@ class Controller(_Locked):
         out = _Output()
         while True:
             request = timing = None  # a null pointer, with which only a stop goes on
-            if self._raw.mode != _STOPPING:
+            if self._raw.head.mode != _STOPPING:
                 try:
                     request = _request(current, target, v_max, a_max, j_max, control, v_min, a_min)
                     timing = _timing(min_duration, whole_cycles)
                 except Exception:
-                    if self._raw.mode != _STOPPING:
+                    if self._raw.head.mode != _STOPPING:
                         raise
                     request = timing = None
             with self._lock:
-                if request is None and self._raw.mode != _STOPPING:
+                if request is None and self._raw.head.mode != _STOPPING:
                     continue  # another thread has released it since: now the input counts
                 try:
                     if timing is None or not (timing.min_duration or timing.whole_cycles):
@@ -149,8 +160,8 @@ class Controller(_Locked):
             try:
                 _call("motion_controller_stop", ctypes.byref(self._raw), ctypes.byref(limits))
             except InvalidInput as error:
-                explained = _explained_stop(error, self._raw.current, limits)
-                if explained is error and self._raw.mode == _IDLE:  # nothing is wrong with the limits
+                explained = _explained_stop(error, self._raw.place[0].now.joint.current, limits)
+                if explained is error and self._raw.head.mode == _IDLE:  # nothing is wrong with the limits
                     raise InvalidInput("motion_controller_stop: no state was commanded yet, so there is nothing to stop. "
                                        "Call update first") from None
                 raise explained from None

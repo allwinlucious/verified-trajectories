@@ -459,6 +459,31 @@ fn surely(input: &Input) -> bool
     }
 }
 
+// `surely` under a jerk limit where a limit of the speed or of the acceleration is missing.
+#[total]
+fn surely_open(input: &Input) -> bool
+    ensures { result ≡ true → (s : Which) → HoldsEven input.now s }
+{
+    let (s, e, l) = (&input.current, &input.target, &input.limits);
+    let (v, a, j) = (l.v_max, l.a_max, l.j_max);
+    let fast = v.to_bits() == INFINITY;
+    let sharp = a.to_bits() == INFINITY;
+    let velocity = match input.control {
+        Control::Position => false,
+        Control::Velocity => true,
+    };
+    if velocity || !(fast || sharp) || !(fast || usual(v)) || !(sharp || usual(a)) || !usual(j) || !s.p.is_finite() || !e.p.is_finite() {
+        return false;
+    }
+    // A number that is larger than the accelerations of most requests.
+    let rate = if sharp { 999999999.0 } else { a };
+    if fast {
+        s.v.is_finite() && e.v.is_finite() && s.a.abs() <= rate && e.a.abs() <= rate
+    } else {
+        inside(s.v, s.a, v, rate, j) && inside(e.v, -e.a, v, rate, j)
+    }
+}
+
 // Whether the number is between the limits, whose sizes these are.
 #[inline(always)]
 #[total]
@@ -521,6 +546,8 @@ pub fn check<level l>(input: &Input) -> Option<Reason>
     let found = if sided(input) {
         if surely_sided(input) { None } else { broken_sided(input) }
     } else if surely(input) {
+        None
+    } else if surely_open(input) {
         None
     } else {
         broken(input)

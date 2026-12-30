@@ -446,6 +446,12 @@ static void sizes() {
         const std::vector<double> before = sp;
         const auto broken = all.sample(2, sp, sv, sa);
         CHECK(broken.error() == Error::invalid_input && broken.joint() == size - 1 && sp == before);
+        for (const std::size_t place : {std::size_t(62), std::size_t(5), std::size_t(0)}) {  // the first joint with an error is named
+            all.joints[place].shared = 2;
+            const auto earlier = all.sample(2, sp, sv, sa);
+            CHECK(earlier.error() == Error::invalid_input && earlier.joint() == place && sp == before);
+        }
+        CHECK(all.sample(-1, sp, sv, sa).joint() == 0 && sp == before);
     }
     motion::JointsController controller = motion::JointsController::create(.001, 5).value();
     const auto output = controller.update(joints).value();

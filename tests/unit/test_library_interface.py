@@ -100,6 +100,11 @@ int main(void) {
 """
 
 
+def head_of(raw):
+    """The head of a controller for one joint or for several."""
+    return getattr(raw, "head", raw)
+
+
 def number(word):
     return struct.unpack("d", struct.pack("Q", word))[0]
 
@@ -362,7 +367,7 @@ class CInterface(unittest.TestCase):
                 for _ in range(500):
                     stop()
                     time.sleep(0.0002)  # some updates later
-                    lost += controller._raw.mode != 2
+                    lost += head_of(controller._raw).mode != 2
                     controller.release()
                     time.sleep(0.0002)
             finally:
@@ -594,6 +599,7 @@ class CInterface(unittest.TestCase):
         nothing is written. Afterwards it gets its usual answer."""
         c = ctypes.CDLL(None)
         rng = random.Random(505)
+        before = model.SEEN["rescued"]
         written = bytes(motion._Trajectory(model.MARK, model.MARK, (ctypes.c_uint64 * 13)(*[model.MARK]*13), model.MARK, model.MARK))
         for mode in (0x400, 0x800, 0xc00):
             for case in model.draw(rng, 200):
@@ -605,6 +611,7 @@ class CInterface(unittest.TestCase):
                         c.fesetround(0)
                     self.assertEqual((code, bytes(raw)), (9, written))
                     model.check_case(self.library, case, rng)
+        model.few_rescued(model.SEEN["rescued"] - before, 600)
 
     @unittest.expectedFailure
     def test_a_call_that_gets_no_memory_returns(self):
@@ -633,7 +640,7 @@ class Header(unittest.TestCase):
 
     def test_every_standard_and_the_layout(self):
         # Every ctypes copy of a struct, and every struct of the headers has one. motion_input is _Input, and these have other names:
-        names = {"JointsHead": "joints_controller._Head", "JointHeld": "joints_controller._Held", "JointPlace": "joints_controller._Place",
+        names = {"JointsHead": "controller._Head", "JointHeld": "controller._Held", "JointPlace": "controller._Place",
                  "JointsFlags": "joints_controller._Flags", "JointsSettings": "_Settings", "PhaseList": "queries._Phases"}
         names = {f"motion.{python}": c for c, python in names.items()}
         kinds = {}
@@ -737,7 +744,7 @@ class FloatSettings(unittest.TestCase):
         self.assertEqual([bytes(controller._raw) for controller in controllers], before)
         for call in calls:
             call()
-        self.assertNotIn(2, (braking._raw.mode, all_braking._raw.mode))  # released, so the refused releases had something to do
+        self.assertNotIn(2, (braking._raw.head.mode, all_braking._raw.mode))  # released, so the refused releases had something to do
 
     def test_the_settings_come_before_wrong_arguments(self):
         """Also before those that the wrapper refuses without the library, and a motion with a way back, which the questions refuse."""
@@ -932,7 +939,7 @@ class StopDuringAnUpdate(unittest.TestCase):
                 with self.subTest(joints=len(next_joints), instruction=place):
                     if succeeded:
                         kept += 1
-                        self.assertEqual(controller._raw.mode, 2)
+                        self.assertEqual(head_of(controller._raw).mode, 2)
                         states = [controller.update(None).joints[0].state for _ in range(3)]
                         self.assertLess(states[2].v, states[0].v)
                 place += 1
@@ -1003,7 +1010,7 @@ class StopDuringAnUpdate(unittest.TestCase):
                 slow = Slow(stop)
                 controller.set_cycle(slow)
                 self.assertFalse(slow.held_up)
-                self.assertEqual((controller._raw.mode, controller._raw.cycle), (2, .002))
+                self.assertEqual((head_of(controller._raw).mode, head_of(controller._raw).cycle), (2, .002))
 
     def test_a_cycle_time_whose_reading_adds_a_joint_counts_for_the_larger_controller(self):
         controller, joints, _ = self.moving()

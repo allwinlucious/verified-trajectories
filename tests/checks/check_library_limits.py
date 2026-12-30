@@ -254,7 +254,7 @@ def changes():
         error = attempt(lambda: controller.update(state, **given | change))
         require(type(error) is kind and bytes(controller._raw) == held, change, error)
     require(not controller.update(state, **given).new_calculation, "an error made it forget")
-    state = motion.State(*[getattr(controller._raw.current, x) for x in "pva"])
+    state = motion.State(*[getattr(controller._raw.place[0].now.joint.current, x) for x in "pva"])
     out = controller.update(state, **given | dict(v_max=4))
     require(out.new_calculation, "a lower limit is ignored")
     top = 0
@@ -322,7 +322,7 @@ def stops(rng, count):
             require(abs(own.duration - library.duration(raw)[1]) <= 1e-9*own.duration, "not the fastest stop", case)
             status = "ok, the speed limit alone"
         controller = motion.Controller(0.01)
-        controller._raw.mode, controller._raw.current = 1, motion._State(*state)
+        commanded(controller, motion._State(*state))
         before = bytes(controller._raw)
         through = attempt(lambda: controller.stop(*limits))
         require(isinstance(through, motion.Error) == isinstance(own, motion.Error), "the controller's stop", case, through)
@@ -330,6 +330,12 @@ def stops(rng, count):
         seen[status] += 1
     require(all(seen[x] for x in ("ok", "ok, the speed limit alone", layer.STUCK, layer.OPEN)), "a kind of stop was not met", seen)
     return seen
+
+
+def commanded(controller, state):
+    """As if this state were the last one commanded."""
+    head, place = controller._raw.head, controller._raw.place[0]
+    head.mode, head.size, place.now.joint.current = 1, 1, state
 
 
 def largest(holds):
@@ -892,7 +898,7 @@ def directed_stops(count, seed):
         else:                                              # past an acceleration limit, or one limit only differs
             status = another_start((1.0, v0, a0), limits, got)
         controller = motion.Controller(0.01)
-        controller._raw.mode, controller._raw.current = 1, motion._State(1.0, v0, a0)
+        commanded(controller, motion._State(1.0, v0, a0))
         through = attempt(lambda: controller.stop(**limits))
         require(type(through) is type(got) if isinstance(got, motion.Error) else through is None, "the controller's stop", case, through)
         seen[status] += 1

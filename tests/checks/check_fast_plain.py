@@ -39,7 +39,7 @@ ANSWERED = (
     (0.0, 2000.0, 6000000.0 - 10 * 2.0**-30, 4000.0, 6000.0, 1.0),
     (1e-22, 1 / 3, 9.999999999999999e-23, 1 / 3, 1.0, 1.0),
     (-1.2067128158354301e-12, 1 / 3, -1.2067128158354306e-12, 1 / 3, 1.0, 1.0),
-    # A speed that is a quarter of a unit below the limit, between ends just below it.
+    # This one asks for a speed that is a quarter of a unit below the limit, between ends just below it.
     (0.0, 1.3814887864912146, 0.00011311094642991467, 1.3818475766942515, 1.3824095054038119, 18.115350345064538),
 )
 CASES = Path(__file__).with_name("fast_plain_wrong.txt")

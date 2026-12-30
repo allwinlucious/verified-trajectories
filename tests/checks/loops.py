@@ -55,6 +55,8 @@ def functions(text):
             if first is None and (inside or CLAUSE.match(line)):
                 line = raw[j]
                 inside += line.count("{") - line.count("}")
+                if not inside and line.rstrip().endswith("};"):
+                    break  # a declaration without a body, in a trait
             else:
                 if first is None and "{" in line:
                     first = j

@@ -4,17 +4,16 @@ pub mod Timing
 pub mod Settle
 pub mod Lemmas
 pub mod Jerk
-from Prim.Native.Nat use suc, zero as nought, ◌^◌
+from Prim.Native.Nat use ◌^◌
 from RattleFloats.Ieee use Float
-from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use
     Bool, Err, Lift, List, None, Ok, Option, Result, Some, [], eqb, false, length, true, ℕ, ⊤,
     ◌%◌, ◌&&◌, ◌||◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌, ◌++◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use
-    value, Finite, Zero, Size, Scale, State3, Timely, Wellformed, Holds, exact, length-of, one, infinity, over, six-jj, a-limit, j-limit, v-limit, v-target,
-    a-target, p-target, p-start, v-start, moment, At-place, Fit-target, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
-    SampledCycle as SampledCycleOwn, Lasts as LastsOwn, extended, frozen
+    value, Finite, Zero, Size, Scale, Timely, Wellformed, exact, length-of, one, infinity, over, six-jj, j-limit, v-limit, v-target,
+    a-target, p-target, p-start, v-start, At-place, Accelerates as AcceleratesOwn, Speeds as SpeedsOwn, Sampled as SampledOwn,
+    Lasts as LastsOwn, extended, frozen
 from Rattle.motion.specs.Sides use Directed, Inside, Positive, a-room, a-sides, sided, v-low, v-room, v-sides
 from Rattle.motion.specs.Answer use Always, Planned as Solved, Safe
 pub from Rattle.fast.specs.Paced use At-once, unwaited
@@ -27,7 +26,9 @@ from Rattle.motion.types use
 from Rattle.joint_modes.types use
     joints-Fault, joints-Joint, joints-Mode, Time, IfNecessary, Line, Independent, Off, joints-Error, InvalidInput, TrajectoryDuration,
     Line as NoLine, SpeedLimit, NoMotion, Unbounded, LimitRange, joints-Plan, motion-Motion, Own, Shared
-from Rattle.group_motion.types use group-Pace, Fastest as Soonest, AtLeast, Cycles, group-Plan, line-Member, line-Error, line-Fault, InvalidInput as Refused-group, TrajectoryDuration as Longer-group, LimitRange as Ranged-group, Line as Unlined
+from Rattle.group_motion.types use
+    group-Pace, Fastest as Soonest, AtLeast, Cycles, group-Plan, line-Member, line-Error, InvalidInput as Refused-group,
+    TrajectoryDuration as Longer-group, LimitRange as Ranged-group, Line as Unlined
 from Rattle.shared_motion.types use sample-Shared
 use Rattle.shared_motion.specs as S
 from reals.Rational.Rat use ℚ, 𝟘 as Q0, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
@@ -39,10 +40,6 @@ from std.Bool use cond, not
 abbrev pub Sampled : motion-Motion → Float → Result input-State input-Error → Type 0
 Sampled (Own tr) t r = SampledOwn tr t r
 Sampled (Shared m) t r = S.Sampled m t r
-
-abbrev pub SampledCycle : motion-Motion → ℕ → Float → Result input-State input-Error → Type 0
-SampledCycle (Own tr) k cycle r = SampledCycleOwn tr k cycle r
-SampledCycle (Shared m) k cycle r = S.SampledCycle m k cycle r
 
 -- A motion in a group lasts exactly as long as its number says.
 abbrev pub LastsShared : sample-Shared → Result Float input-Error → Type 0
@@ -75,13 +72,6 @@ rate (Shared m) = S.ONE
 abbrev pub end-pull : motion-Motion → ℚ
 end-pull (Own tr) = value tr.af
 end-pull (Shared m) = value m.af
-
--- The time k·δ is at or past the end of the motion, or before it.
-abbrev pub Ended : motion-Motion → ℕ → Float → Type 0
-Ended m k cycle = span m ≼ value (rate m) ⊠ moment k (to_bits cycle)
-
-abbrev pub Underway : motion-Motion → ℕ → Float → Type 0
-Underway m k cycle = value (rate m) ⊠ moment k (to_bits cycle) ≺ span m
 
 -- The motion has not ended, or it holds a constant speed from its end on.
 abbrev pub Unramped : motion-Motion → ℚ → Type 0
@@ -511,11 +501,6 @@ abbrev pub Planned : List joints-Joint → group-Pace → Result joints-Plan joi
 Planned js pace (Ok p) = Motions js pace p × None-leaves js p.motions p.motions
 Planned js pace (Err f) = Refusal js pace f.error f.joint
 
--- The same with the shortest duration, without the number of cycles.
-abbrev pub Planned-fastest : List joints-Joint → Result (List motion-Motion) joints-Fault → Type 1
-Planned-fastest js (Ok ms) = (k : ℕ) × Planned js Soonest (Ok (record { cycles = k; motions = ms }))
-Planned-fastest js (Err f) = Planned js Soonest (Err f)
-
 -- ---- The speed until the last joint has ended.
 
 -- |v| ≤ v_max (1 + 2·10⁻¹²) at the time t, or next to limits that differ by direction the bound of `plan` on the larger one.
@@ -542,10 +527,6 @@ All-slow (j ∷ js) (m ∷ ms) all = Slow j m all × All-slow js ms all
 abbrev pub Bounded : List joints-Joint → Result joints-Plan joints-Fault → Type 0
 Bounded js (Ok p) = All-slow js p.motions p.motions
 Bounded js (Err f) = ⊤
-
-abbrev pub Bounded-fastest : List joints-Joint → Result (List motion-Motion) joints-Fault → Type 0
-Bounded-fastest js (Ok ms) = All-slow js ms ms
-Bounded-fastest js (Err f) = ⊤
 
 -- ---- Each joint by itself.
 
@@ -627,10 +608,6 @@ abbrev pub Kept : List joints-Joint → Result joints-Plan joints-Fault → Type
 Kept js (Ok p) = All-keep js p.motions
 Kept js (Err f) = ⊤
 
-abbrev pub Kept-fastest : List joints-Joint → Result (List motion-Motion) joints-Fault → Type 0
-Kept-fastest js (Ok ms) = All-keep js ms
-Kept-fastest js (Err f) = ⊤
-
 -- ---- The jerk limit without room, of the joints that arrive together in motion.
 
 -- For a joint with a motion of its own `plan` says it.
@@ -653,18 +630,6 @@ Exact js pace ms = ◌⊎◌ {0, 1} (All-exact js ms) (By-raise js pace ms)
 
 -- ---- One control cycle of a motion.
 
--- The time k·δ lies after the start.
-abbrev pub Started : ℕ → Float → Type 0
-Started k cycle = (0 < k) × IsFinite cycle × (Q0 ≺ val cycle)
-
--- A sample at k·δ is within every bound that the motion keeps to.
-abbrev pub CycleBounds : motion-Motion → ℕ → Float → Result input-State input-Error → Type 0
-CycleBounds m k cycle (Ok out) =
-    Started k cycle
-    → ((A : ℚ) → Accelerates m A → Size (value (to_bits out.a)) A)
-      × ((V : ℚ) → Speeds m V → Unramped m (moment k (to_bits cycle)) → Size (value (to_bits out.v)) V)
-CycleBounds m k cycle (Err e) = ⊤
-
 -- The state is the target: the target acceleration; with none, the target velocity; and at rest, in position control, the target position.
 abbrev pub At-target : input-Input → input-State → Type 0
 At-target i out =
@@ -672,9 +637,3 @@ At-target i out =
     × (a-target i ≡ Q0
        → (value (to_bits out.v) ≡ v-target i)
          × (v-target i ≡ Q0 → At-place i.control (value (to_bits out.p)) (p-target i)))
-
--- A sample at k·δ, at or past the end, is the target of the request that the motion was planned for.
-abbrev pub CycleArrives : motion-Motion → ℕ → Float → Result input-State input-Error → Type 0
-CycleArrives m k cycle (Ok out) =
-    (i : input-Input) → Fit-target i → Keeps-motion i m → Started k cycle → Ended m k cycle → At-target i out
-CycleArrives m k cycle (Err e) = ⊤

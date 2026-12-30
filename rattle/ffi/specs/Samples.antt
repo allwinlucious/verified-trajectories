@@ -1,0 +1,41 @@
+-- What `motion_moves_sample` promises: for each joint what `motion_move_sample` gives, up to the first one with an error.
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?
+from Rattle.motion.types use input-State
+from Rattle.motion_ffi.specs.Joints use Samples, Soon, unpack
+from Rattle.motion_ffi.types use joints-Move
+from RattleFloats.Ieee use Float
+
+-- What place i holds after the call for the joint there, which has the status `status`.
+abbrev pub Sampled-at : List joints-Move → Float → (old new : List (Option input-State)) → ℕ → ℕ → Type 0
+Sampled-at ms t old new i status =
+    (m : joints-Move) × (before : Option input-State) × (after : Option input-State)
+    × (get_elem? ms i ≡ Some m) × (get_elem? old i ≡ Some before) × (get_elem? new i ≡ Some after) × Samples (unpack m) t before after status
+
+-- The joints before joint n have their states, and the places from there on are as they were.
+abbrev pub Upto : List joints-Move → Float → (old new : List (Option input-State)) → ℕ → Type 0
+Upto ms t old new n =
+    (length new ≡ length old) × ((i : ℕ) → i < n → Sampled-at ms t old new i 0) × ((i : ℕ) → n ≤ i → get_elem? new i ≡ get_elem? old i)
+
+-- No joints, or an output of another length, is refused. Otherwise every joint has its state, or joint n is the first one with an error, and the status is its error.
+abbrev pub SamplesCall : List joints-Move → Float → (old new : List (Option input-State)) → ℕ → Type 0
+SamplesCall ms t old new status =
+    (((length ms ≡ 0) ⊎ (length old ≢ length ms)) × (status ≡ 1) × (new ≡ old))
+    ⊎ ((0 < length ms) × (length old ≡ length ms)
+       × (((status ≡ 0) × Upto ms t old new (length ms))
+          ⊎ ((n : ℕ) × (n < length ms) × (status ≢ 0) × Upto ms t old new n × Sampled-at ms t old new n status)))
+
+-- A state that is told is the state of the joint.
+abbrev pub Early : joints-Move → Float → Option input-State → Type 0
+Early m t None = ⊤
+Early m t (Some state) = Soon (unpack m) t state
+
+abbrev pub Four : (a b c d : joints-Move) → Float → List (Option input-State) → Type 0
+Four a b c d t told =
+    (x y z w : Option input-State)
+    × (told ≡ x ∷ y ∷ z ∷ w ∷ []) × Early a t x × Early b t y × Early c t z × Early d t w
+
+-- What is told and not yet written: the entry k + j is for joint i + j.
+abbrev pub Ready : List joints-Move → Float → (i k : ℕ) → List (Option input-State) → Type 0
+Ready ms t i k told =
+    (j : ℕ) (m : joints-Move) (found : Option input-State) → k + j < 4 → get_elem? ms (i + j) ≡ Some m → get_elem? told (k + j) ≡ Some found → Early m t found

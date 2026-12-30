@@ -44,6 +44,7 @@ static struct {
     motion_output joints_output[3];
     motion_joints_flags flags;
     motion_state state;
+    motion_state states[3];
     motion_reason reason;
     double times[3];
     motion_range range;
@@ -68,6 +69,7 @@ static uint32_t joint;
     T(motion_shortest_times, (axes, 3, m.times, 3), (NULL, 0, NULL, 0)) \
     T(motion_plan_joints, (joints, 3, &settings, m.moves, 3, &m.cycles, &joint), (NULL, 0, NULL, NULL, 0, NULL, NULL)) \
     T(motion_move_sample, (&moves[0], 0.3, &m.state), (NULL, 0.3, NULL)) \
+    T(motion_moves_sample, (moves, 3, 0.3, m.states, 3), (NULL, 0, 0.3, NULL, 0)) \
     T(motion_move_duration, (&moves[0], &m.seconds), (NULL, NULL)) \
     T(motion_move_recovery, (&moves[0], &m.seconds), (NULL, NULL)) \
     T(motion_move_jerk, (&moves[0], 0.3, &m.seconds), (NULL, 0.3, NULL)) \

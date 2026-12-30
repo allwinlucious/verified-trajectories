@@ -20,7 +20,7 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
-from std.Bool use cond
+from std.Bool use Bool, cond
 from reals.Rational.Rat use leb, nat, ℚ, ◌<◌ as ◌≺◌, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
 
 abbrev pub Off-by : ℕ → ℚ → ℚ → ℚ → Type 0
@@ -172,7 +172,7 @@ Course-of v s t x =
     let S = size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) in
     Rounds-to T x.span × (IsFinite x.mean × (Q.neg (last-cap s l) ≼ m) × (m ≼ first-cap s l))
     × Rounds-to (faced s q.b ⊟ m) x.b × Rounds-to (faced s q.f ⊟ m) x.f × Rounds-to (first-cap s l ⊟ m) x.up × Rounds-to (last-cap s l ⊞ m) x.down
-    × (IsFinite x.change × (size (val x.change ⊟ (D ⊟ m ⊠ T)) ≼ part 53 ⊠ ((5 // 1) ⊠ size (val x.change) ⊞ (5 // 1) ⊠ (size m ⊠ T)) ⊞ (5 // 4) ⊠ part 100 ⊠ S ⊞ part 1000))
+    × (IsFinite x.change × (size (val x.change ⊟ (D ⊟ m ⊠ T)) ≼ part 53 ⊠ ((31 // 10) ⊠ size (val x.change) ⊞ (17 // 4) ⊠ (size m ⊠ T)) ⊞ (5 // 4) ⊠ part 100 ⊠ S ⊞ part 1000))
     × (IsFinite x.size × (size (val x.size ⊟ (val x.b ⊠ val x.b ⊞ val x.f ⊠ val x.f ⊞ size (val x.change) ⊞ size m ⊠ T))
         ≼ part 50 ⊠ (val x.b ⊠ val x.b ⊞ val x.f ⊠ val x.f ⊞ size (val x.change) ⊞ size m ⊠ T) ⊞ part 1000))
 
@@ -211,6 +211,19 @@ Lacks-by v s t may =
     (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
     gain-at q l s t ⊞ ((1 // 1) ⊟ part 52) ⊠ val may ≼ (3 // 2) ⊠ part 100 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 899
 
+-- The same as `gain-at` for a time in units of the jerk.
+abbrev pub gain-in : Ask → Bounds → (s : Float) → (T : ℚ) → ℚ
+gain-in q l s T =
+    let b = faced s q.b in
+    let f = faced s q.f in
+    ended-by (first-cap s l) ((1 // 2) ⊠ (T ⊞ (b ⊞ f))) b f (faced s (q.w ⊠ q.j ⊟ q.u ⊠ q.j))
+
+-- One peak alone ends faster than the target by `may` at all times from this one on, or at all up to it, but for roundings.
+abbrev pub Ends-over : gaps-Seen → (s t may : Float) → (later : Bool) → Type 0
+Ends-over v s t may later =
+    (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (T : ℚ) → cond later (val t ⊠ q.j ≼ T) (T ≼ val t ⊠ q.j) →
+    ((1 // 1) ⊟ part 52) ⊠ val may ≼ gain-in q l s T ⊞ part 100 ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f) ⊞ (3 // 2) ⊠ part 100 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 899
+
 -- ---- The way from one time to another
 
 abbrev pub top-speed : Float → Bounds → ℚ
@@ -244,6 +257,23 @@ abbrev pub Stays-any : gaps-Seen → (s far from to : Float) → Type 1
 Stays-any v s far from to =
     (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
     (T X w : ℝ) → real (val from) ≤ T → T ≤ real (val to) → Run q l s (real q.j * T) X w → Falls q s far (real q.j * T) X
+
+-- In this time the acceleration cannot change from the one of the start to that of the end.
+abbrev pub Ramp-below : gaps-Seen → (r : Float) → Type 0
+Ramp-below v r = Timely r × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → val r ⊠ q.j ≼ size (q.b ⊟ q.f))
+
+-- r is `may`, or no less than what the limit of the speed leaves above the target.
+abbrev pub End-over : gaps-Seen → (s may r : Float) → Type 0
+End-over v s may r =
+    Upto 100 r × At-least-0 r
+    × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (val r ≡ val may) ⊎ (top-speed s l ⊠ q.j ≼ faced s (q.w ⊠ q.j) ⊞ val r))
+
+-- r is no less than twice what may be missed of the way up to the time t, with room for what the numbers of the joint say of it.
+abbrev pub Way-over : gaps-Seen → (pace t r : Float) → Type 0
+Way-over v pace t r =
+    At-least-0 r
+    × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
+        ((2 // 1) ⊠ ((1 // 1) ⊟ part 40) ⊠ val pace ⊞ part 82 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j))) ⊠ (val t ⊠ q.j) ≼ val r)
 
 -- ---- A row of phases at one time: up to the peak p, held for h, down to a last peak z below 0, held for k, and up to the end
 
@@ -297,7 +327,7 @@ Past-of v s t x p h end r =
     let e = val end in
     (z k : ℚ) × Last-peak x p h z k × (IsFinite r.z × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900))
     × (Upto 288 r.over × (way-past x p h e ⊞ part 53 ⊠ spared x p h e ⊞ part 603 ≼ val r.over ⊞ (D ⊟ own ⊠ T) ⊞ slack ⊠ T))
-    × (IsFinite r.more × IsFinite r.less × IsFinite r.size × IsFinite r.wide)
+    × (IsFinite r.more × IsFinite r.less × IsFinite r.long × IsFinite r.wide)
 
 -- How fast that grows with the time.
 abbrev pub rate-past : gaps-Course → (own : ℚ) → (p h : Float) → (z : ℚ) → ℚ
@@ -339,6 +369,19 @@ way-in u b f a t = way-with u b f (peak-in b f a t) (hold-in b f a t)
 
 abbrev pub rate-in : (u b f a t : ℚ) → ℚ
 rate-in u b f a t = rate-with u b f (peak-in b f a t) (hold-in b f a t)
+
+-- What the two halves of the row change the speed by, and the numbers that the errors of this are counted in.
+abbrev pub Past-gap : gaps-Seen → (s t : Float) → gaps-Course → (p h end : Float) → gaps-Past → Type 0
+Past-gap v s t x p h end r =
+    (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l →
+    let M = gained-by p h in
+    let Λ = lasting x p h in
+    (z k : ℚ) × ((z ≼ val x.down) × (Q.𝟘 ≼ k) × ((k ≡ Q.𝟘) ⊎ (z ≡ val x.down)) × (size (z ⊞ z ⊞ k ⊟ last-half x p h) ≼ (17 // 8) ⊠ part 53 ⊠ Λ ⊞ part 800))
+    × (Upto 61 r.z × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900))
+    × (Upto 110 r.more × (size (val r.more ⊟ M) ≼ (17 // 8) ⊠ part 53 ⊠ size M ⊞ part 800))
+    × (Upto 126 r.less × (size (val r.less ⊟ z ⊠ (z ⊞ k)) ≼ (33 // 4) ⊠ part 53 ⊠ size (z ⊠ (z ⊞ k)) ⊞ part 750))
+    × (Upto 64 r.long × (((1 // 1) ⊟ part 44) ⊠ Λ ≼ val r.long ⊞ part 750) × (val r.long ≼ ((1 // 1) ⊞ part 44) ⊠ Λ ⊞ part 750))
+    × (Upto 130 r.wide × (((1 // 1) ⊟ part 43) ⊠ (weight x p h (val end) ⊞ size (z ⊠ (z ⊞ k)) ⊞ (1 // 4) ⊠ size z ⊠ Λ) ≼ val r.wide ⊞ part 670))
 
 -- The next time of a search in which a way that is y past its target, less than 0, and grows at most so fast surely stays there.
 abbrev pub Next-time : (t y slope to r : Float) → Type 0
