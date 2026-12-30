@@ -229,6 +229,50 @@ Sees-jerk i r s e =
     × Reads (r * r * val i.current.v) s.v × Reads (r * r * val i.target.v) e.v
     × Reads (r * val i.current.a) s.a × Reads (r * val i.target.a) e.a
 
+-- What a number that stands in for a missing limit has to be is asked only if it holds in full.
+abbrev pub If : Bool → (ℚ → Type 0) → ℚ → Type 0
+If full P y = full ≡ true → P y
+
+-- The limits l for motions of the time t under the limits g, in units. If `full`, no motion of that time comes to a number that stands in for a limit.
+abbrev pub Given-jerk : Bool → input-Limits → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Given-jerk full g r s e t l =
+    let j = val g.j_max in
+    let free = Rate-free (val s.a) (val e.a) j t g.v_max (r * r) in
+    let close = Rate-close (val s.a) (val e.a) j t g.v_max (r * r) in
+    (l.j_max ≡ g.j_max) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘)
+    × Stands g.a_max r l.a_max (If full free) close
+    × Stands g.v_max (r * r) l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g'. Limited g.a_max r g' ⊎ free g')))
+        (Speed-close (val s.v) (val e.v) (val s.a) (val e.a) j t (λ g'. Limited g.a_max r g' ⊎ close g'))
+
+-- Without a jerk limit, at the rate a and with the speed limit v, which may be missing.
+abbrev pub Given-plain : Bool → (v : Float) → (a r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
+Given-plain full v a r s e t l =
+    (l.j_max ≡ inf false) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘) × (val l.a_max ≡ a)
+    × Stands v r l.v_max (If full (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a))) (Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a))
+
+-- The numbers y for limits x that may be missing.
+abbrev pub Instead : input-Limits → one_check-Limits → Type 0
+Instead x y =
+    ((IsFinite x.v_max × (y.v_max ≡ x.v_max)) ⊎ (x.v_max ≡ inf false)) × ((IsFinite x.a_max × (y.a_max ≡ x.a_max)) ⊎ (x.a_max ≡ inf false))
+    × (y.j_max ≡ x.j_max) × (val y.v_min ≡ 𝟘) × (val y.a_min ≡ 𝟘) × Limit y.v_max × Limit y.a_max
+
+abbrev pub Ordinary-ends : one_check-State → one_check-State → Type 0
+Ordinary-ends s e = Ordinary s.v × Ordinary e.v × Ordinary s.a × Ordinary e.a
+
+-- The larger one v of a `turn` and of the speed that the rate a leads to in the time t.
+abbrev pub Reached-speed : one_check-State → one_check-State → (a turn t v : Float) → Type 0
+Reached-speed s e a turn t v = (r : Float) × Reaches s.v e.v a t r × (val r ≤ val v) × ((v ≡ turn) ⊎ (v ≡ r)) × Modest v
+
+-- The largest rate a and the largest speed v of motions of the time t.
+abbrev pub Reached-jerk : one_check-State → one_check-State → input-Limits → Float → Float × Float → Type 0
+Reached-jerk s e l t (a, v) =
+    (n turn : Float) × Climbs s.a e.a l.j_max l.v_max t n × ((a ≡ n) ⊎ ((a ≡ l.a_max) × IsFinite l.a_max)) × Modest a
+    × Turning-up s.v e.v s.a e.a l.j_max turn × Reached-speed s e a turn t v
+
+abbrev pub Reached-plain : one_check-State → one_check-State → input-Limits → Float → Float × Float → Type 0
+Reached-plain s e l t (a, v) =
+    (a ≡ l.a_max) × ((turn : Float) × ((val turn ≡ size (val s.v)) ⊎ (val turn ≡ size (val e.v))) × Reached-speed s e a turn t v)
+
 -- The limits l for a motion of the time t, in units.
 abbrev pub Limits-jerk : input-Input → (r : ℚ) → one_check-State → one_check-State → (t : ℚ) → one_check-Limits → Type 0
 Limits-jerk i r s e t l =
@@ -332,7 +376,7 @@ abbrev pub Limits-plain : input-Input → (r c : ℚ) → one_check-State → on
 Limits-plain i r c s e t l =
     let a = c * val (rate i.control i.limits) in
     (l.j_max ≡ inf false) × (val l.v_min ≡ 𝟘) × (val l.a_min ≡ 𝟘) × (val l.a_max ≡ a)
-    × Stands (top i.control i.limits) (r * c) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) (Speed-close (val s.v) (val e.v) 𝟘 𝟘 𝟘 t (λ g. g ≡ a))
+    × Stands (top i.control i.limits) (r * c) l.v_max (Speed-free (val s.v) (val e.v) t (λ g. g ≡ a)) (Speed-close (val s.v) (val e.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a))
 
 abbrev pub Ramp-words : input-Control → input-Input → (w w0 w1 w2 : ℕ) → sample-Trajectory → Bool → Type 0
 Ramp-words Position i w w0 w1 w2 tr down =
