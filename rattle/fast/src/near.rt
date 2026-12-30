@@ -1005,6 +1005,23 @@ pub struct Peaks {
     pub rising: bool,
 }
 
+/// Whether the two motions, and so all between, end short of the place of the target, or one so far beyond that the others do too.
+#[inline(always)]
+#[total]
+fn clear_of<level l>(x: &Peaks, first: &Look, last: &Look, wide: f64, bent: f64, back: f64, on: f64, long: f64) -> bool
+    where l >= 1, logic l
+    requires {
+        specs.Look-sized first.now × specs.Look-sized last.now × specs.Moment x.now.from × specs.Moment x.now.to × specs.Wide-by wide × specs.Bend bent
+        × specs.Upto 300 back × specs.Upto 300 on × specs.Moment long
+    }
+    ensures clear {
+        result ≡ true → (specs.Early first.now x.now.from wide bent × specs.Early last.now x.now.to wide bent)
+        ⊎ (specs.Later first.now x.now.from wide bent back long ⊎ specs.Later last.now x.now.to wide bent on long)
+    }
+{
+    (early(first, x.from, wide, bent) & early(last, x.to, wide, bent)) | later(first, x.from, wide, bent, back, long) | later(last, x.to, wide, bent, on, long)
+}
+
 /// Whether none of these motions that is shorter than `time` ends within `may` of the target's speed and, for each second, of its place. `from`
 /// and `to` are guesses of the first and the last that ends within that of the speed.
 #[total]
@@ -1041,10 +1058,8 @@ fn apart<level l>(o: &Bow, x: &Peaks, time: f64, may: f64, close: bool) -> bool
     let bent = if after0 | (sum(x.from, sum(o.b, product(0.3333333333333333, o.f))) > slip) { 0.0 } else { size(product(product(2.000001, sum(size(o.f), slip)), product(long, long))) };
     let wide = size(by(2.000000000004, may));
     let (back, on) = (difference(sum(first.haze, wide), first.pace), sum(sum(last.pace, last.haze), wide));
-    let off = |first: &Look, last: &Look| (early(first, x.from, wide, bent) & early(last, x.to, wide, bent))
-        | later(first, x.from, wide, bent, back, long)
-        | later(last, x.to, wide, bent, on, long);
-    off(&first, &last) || close && off(&closely(o, x.from, &first), &closely(o, x.to, &last))
+    clear_of(x, &first, &last, wide, bent, back, on, long)
+        || close && clear_of(x, &closely(o, x.from, &first), &closely(o, x.to, &last), wide, bent, back, on, long)
 }
 
 /// The sum of the two, which is above 0, rounded down or up.
