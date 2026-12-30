@@ -5,9 +5,10 @@
 use pairs::exact::Pair;
 use pairs::pair::exactly;
 
-use crate::group::{EMPTY, Known, arrives_in, asked, certify, join, known, known_of, roughly};
-use crate::group_check::{Move, NO_ROW, fair};
-use crate::group_near::{self, shut_from};
+use crate::gaps;
+use crate::group::{EMPTY, Known, arrives_in, asked, certify, join, known_of, roughly};
+use crate::group_check::{Move, NO_MOVE, fair};
+use crate::group_near::shut_from;
 use crate::level::Sums;
 use crate::plain::{self, Joint, MOST};
 use crate::plain_answer::guess;
@@ -17,7 +18,7 @@ use crate::plain_joint::{self, Turn, speed};
 use crate::raise::{raised, saves};
 use crate::raise_all::under_way;
 use crate::pace::{Pace, ends, lasts};
-use crate::search::{Checks, Comes, arrivals, sooner};
+use crate::search::{Gaps, Reason, meet, sooner};
 use crate::waiting::{at_once, timed};
 use crate::why;
 
@@ -31,107 +32,61 @@ pub enum Either {
 /// What the caller's memory may start with.
 #[total]
 pub fn nobody() -> Near {
-    Near::With(group_near::Near::new(&EMPTY.s))
+    Near::With(gaps::Near::new(&EMPTY.s))
 }
 
-const NOWHERE: Move = Move { time: 0.0, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 };
 pub const NOTHING: Either = Either::Plain(Turn { time: 0.0, w: 0.0 });
 
 /// One joint while it is planned.
 #[derive(Copy, Clone, Drop)]
 pub enum Near {
     /// With a jerk limit.
-    With(group_near::Near),
+    With(gaps::Near),
     Without(plain_group_near::Near),
 }
 
-/// The list of a joint of either kind, of which only its own is filled.
-#[derive(Copy, Clone, Drop)]
-pub struct Lists {
-    jerk: group_near::Firsts,
-    plain: plain_group_near::Firsts,
-}
-
-impl Comes for Near {
+impl<level l> Gaps<l> for Near where l >= 1 {
     type Answer = Either;
-    type List = Lists;
-    ghost known = { specs.Known-either };
-
-    #[total]
-    fn list(&self, out: &mut Lists) {
-        match self {
-            Near::With(x) => x.list(&mut out.jerk),
-            Near::Without(x) => x.list(&mut out.plain),
-        }
-    }
-
-    #[total]
-    fn lands(&self, time: f64) -> Option<Either> {
-        match self {
-            Near::With(x) => x.lands(time).map(|q| Either::Jerk(q)),
-            Near::Without(x) => x.lands(time).map(|q| Either::Plain(q)),
-        }
-    }
-
-    #[total]
-    fn lands_first(&self, time: f64, list: &Lists) -> Option<Either> {
-        match self {
-            Near::With(x) => x.lands_first(time, &list.jerk).map(|q| Either::Jerk(q)),
-            Near::Without(x) => x.lands_first(time, &list.plain).map(|q| Either::Plain(q)),
-        }
-    }
-
-    #[total]
-    fn never(&self, time: f64) -> bool {
-        match self {
-            Near::With(x) => x.never(time),
-            Near::Without(x) => x.never(time),
-        }
-    }
-
-    #[total]
-    fn leaps(&self, time: f64, list: &Lists) -> f64 {
-        match self {
-            Near::With(x) => x.leaps(time, &list.jerk),
-            Near::Without(x) => x.leaps(time, &list.plain),
-        }
-    }
-
-    #[total]
-    fn next(&self, time: f64, list: &Lists) -> (f64, bool) {
-        match self {
-            Near::With(x) => x.next(time, &list.jerk),
-            Near::Without(x) => x.next(time, &list.plain),
-        }
-    }
-}
-
-impl<level l> Checks<l> for Near where l >= 1 {
     ghost holds = { specs.Asks-either };
     ghost says = { λ m. m };
 
     #[total]
-    fn again(&self, time: f64, answer: &Either) -> Option<Either> {
-        match (self, answer) {
-            (Near::With(x), Either::Jerk(q)) => x.again(time, q).map(|q| Either::Jerk(q)),
-            (Near::Without(x), Either::Plain(q)) => x.again(time, q).map(|q| Either::Plain(q)),
-            _ => None,
+    fn least(&self) -> f64 {
+        match self {
+            Near::With(x) => x.least(),
+            Near::Without(x) => x.least(),
         }
     }
 
     #[total]
-    fn shut(&self, from: Pair, to: Pair) -> bool {
+    fn gap(&self, time: f64) -> Option<(Reason, f64)> {
         match self {
-            Near::With(x) => Checks::shut(x, from, to),
-            Near::Without(x) => Checks::shut(x, from, to),
+            Near::With(x) => x.gap(time),
+            Near::Without(x) => x.gap(time),
         }
     }
 
     #[total]
-    fn opens(&self, from: Pair) -> Option<Pair> {
+    fn easy(&self, time: f64) -> bool {
         match self {
-            Near::With(x) => Checks::opens(x, from),
-            Near::Without(x) => Checks::opens(x, from),
+            Near::With(x) => x.easy(time),
+            Near::Without(x) => x.easy(time),
+        }
+    }
+
+    #[total]
+    fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool {
+        match self {
+            Near::With(x) => Gaps::shut(x, reason, from, to),
+            Near::Without(x) => Gaps::shut(x, reason, from, to),
+        }
+    }
+
+    #[total]
+    fn moves(&self, time: f64) -> Option<Either> {
+        match self {
+            Near::With(x) => x.moves(time).map(|q| Either::Jerk(q)),
+            Near::Without(x) => x.moves(time).map(|q| Either::Plain(q)),
         }
     }
 }
@@ -166,7 +121,7 @@ fn comes_in<level l>(x: &Asks, own: f64, out: &mut Either) -> bool
 {
     match x {
         Asks::Jerk(s) => {
-            let mut q = NOWHERE;
+            let mut q = NO_MOVE;
             if !fair(own) || !arrives_in(s, own, &mut q) {
                 return false;
             }
@@ -191,7 +146,7 @@ fn sets<level l>(x: &Asks, wait: Pair, out: &mut Either) -> Option<(f64, Known, 
             let (mut k, _) = known_of(*s);
             let time = ends(certify(&mut k).ok()?, wait);
             let own = lasts(time, wait)?;
-            let mut q = NOWHERE;
+            let mut q = NO_MOVE;
             if !fair(own) || !matches!(join(&mut k, own, true, &mut q), Ok(None)) {
                 return None;
             }
@@ -350,28 +305,18 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
     if !timed(waits, n) | (n == 0) | (all.len() != n) | (out.len() != n) | !pace.fair() {
         return Err(why::INPUT);
     }
-    let (mut hard, mut last) = (0, -1.0);
     for i in 0..n {
         let q = if raise { raised(&joints[i]).ok_or(why::INPUT)? } else { joints[i] };
-        let own = if q.limits.j_max < f64::INFINITY {
-            let (k, own) = known(&q)?;
-            all[i] = Near::With(group_near::Near::new(&k.s));
-            own
+        all[i] = if q.limits.j_max < f64::INFINITY {
+            Near::With(gaps::Near::new(&asked(&q)?))
         } else {
             if (q.mode != 0) | (q.control != 0) {
                 return Err(why::INPUT);
             }
-            let p = plain_check::accept(&q.current, &q.target, &q.limits)?;
-            all[i] = Near::Without(plain_group_near::Near::new(&p));
-            guess(&p)
+            Near::Without(plain_group_near::Near::new(&plain_check::accept(&q.current, &q.target, &q.limits)?))
         };
-        let ends = own + waits[i].high;
-        if ends > last {
-            (hard, last) = (i, ends);
-        }
     }
-    let mut lists = [Lists { jerk: group_near::EMPTY, plain: plain_group_near::EMPTY }; 2];
-    arrivals(all, waits, hard, pace, 0.0, until, &mut lists, out).ok_or(if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK })
+    meet(all, waits, pace, until, out)
 }
 
 /// The motion as `Move`, where the joint has a jerk limit.
@@ -379,7 +324,7 @@ fn together<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, 
 pub fn jerky(x: &Either) -> Move {
     match x {
         Either::Jerk(q) => *q,
-        Either::Plain(q) => Move { time: q.time, cap: 0.0, mix: 0.0, low: NO_ROW, high: NO_ROW, apart: 0, kinds: 0 },
+        Either::Plain(q) => Move { time: q.time, ..NO_MOVE },
     }
 }
 

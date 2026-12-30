@@ -4,16 +4,15 @@
 
 use pairs::exact::Pair;
 
-use crate::group::{EMPTY, known};
+use crate::gaps;
+use crate::group::{EMPTY, asked as sums};
 use crate::group_check::Move;
-use crate::group_near;
 use crate::plain::{self, Joint, MOST};
-use crate::plain_answer::guess;
 use crate::plain_check;
 use crate::plain_group_near;
 use crate::plain_joint::Turn;
 use crate::pace::Pace;
-use crate::search::arrivals;
+use crate::search::meet;
 use crate::why;
 
 pub const NONE: Pair = Pair { high: 0.0, low: 0.0 };
@@ -54,37 +53,11 @@ fn asked(joints: &[Joint], waits: &[Pair], out: usize) -> bool
     (n > 0) & (n <= MOST) & (out == n) & timed(waits, n)
 }
 
-/// These joints with a jerk limit, and which of them arrives last on its own, and when.
-#[total]
-fn placed<level l>(joints: &[Joint], waits: &[Pair], all: &mut [group_near::Near; MOST]) -> Result<(usize, f64), u32>
-    where l >= 1, logic l
-    requires { (0 < length joints.now) × (length joints.now ≤ 16) × (length waits.now ≡ length joints.now) }
-    ensures placed { (r : _) → result ≡ Ok r → (r.0 < length joints.now) × specs.Each-near joints.now all.new (length joints.now) }
-{
-    let n = joints.len();
-    let (mut hard, mut last) = (0, -1.0);
-    for i in 0..n {
-        let (k, own) = known(&joints[i])?;
-        all[i] = group_near::Near::new(&k.s);
-        let ends = own + waits[i].high;
-        if ends > last {
-            (hard, last) = (i, ends);
-        }
-    }
-    Ok((hard, last))
-}
-
-#[total]
-fn refusal(pace: &Pace, last: f64) -> u32 {
-    if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK }
-}
-
 /// Joints with a jerk limit, each within its limits when its time in `waits` is over: how long all take together, and in `out` the
-/// motion of each from then on; and the whole number of cycles in that time. `first`: no earlier time is one for all. `until`: later ones do not
-/// count.
+/// motion of each from then on; and the whole number of cycles in that time. `until`: later ones do not count.
 #[inline(never)]
 #[total]
-pub fn group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64, out: &mut [Move]) -> Result<(f64, f64), u32>
+pub fn group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, out: &mut [Move]) -> Result<(f64, f64), u32>
     where l >= 1, logic l
     ensures group { (r : _) → result ≡ Ok r → specs.Group-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
     ensures few { (r : _) → result ≡ Ok r → length joints.now ≤ 16 }
@@ -94,16 +67,17 @@ pub fn group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64,
         return Err(why::INPUT);
     }
     let n = joints.len();
-    let mut all = [group_near::Near::new(&EMPTY.s); MOST];
-    let (hard, last) = placed(joints, waits, &mut all)?;
-    let mut lists = [group_near::EMPTY; 2];
-    arrivals(&all[..n], waits, hard, pace, first, until, &mut lists, out).ok_or(refusal(pace, last))
+    let mut all = [gaps::Near::new(&EMPTY.s); MOST];
+    for i in 0..n {
+        all[i] = gaps::Near::new(&sums(&joints[i])?);
+    }
+    meet(&all[..n], waits, pace, until, out)
 }
 
 /// The same without a jerk limit.
 #[inline(never)]
 #[total]
-pub fn plain_group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first: f64, until: f64, out: &mut [Turn]) -> Result<(f64, f64), u32>
+pub fn plain_group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, until: f64, out: &mut [Turn]) -> Result<(f64, f64), u32>
     where l >= 1, logic l
     ensures group { (r : _) → result ≡ Ok r → specs.Plain-Group-on specs.table pace.now waits.now joints.now out.new r.0 r.1 }
     ensures few { (r : _) → result ≡ Ok r → length joints.now ≤ 16 }
@@ -114,19 +88,12 @@ pub fn plain_group<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, first
     }
     let n = joints.len();
     let mut all = [plain_group_near::Near::new(&plain::EMPTY); MOST];
-    let (mut hard, mut last) = (0, -1.0);
     for i in 0..n {
         let q = &joints[i];
         if (q.mode != 0) | (q.control != 0) {
             return Err(why::INPUT);
         }
-        let p = plain_check::accept(&q.current, &q.target, &q.limits)?;
-        all[i] = plain_group_near::Near::new(&p);
-        let ends = guess(&p) + waits[i].high;
-        if ends > last {
-            (hard, last) = (i, ends);
-        }
+        all[i] = plain_group_near::Near::new(&plain_check::accept(&q.current, &q.target, &q.limits)?);
     }
-    let mut lists = [plain_group_near::EMPTY; 2];
-    arrivals(&all[..n], waits, hard, pace, first, until, &mut lists, out).ok_or(if pace.from(last).0 > 7000.0 { why::LONG } else { why::CHECK })
+    meet(&all[..n], waits, pace, until, out)
 }

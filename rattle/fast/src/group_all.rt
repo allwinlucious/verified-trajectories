@@ -7,12 +7,11 @@ use pairs::exact::Pair;
 
 use crate::group::{EMPTY, arrives_in, asked, certify, join, judge_joint, known, known_of, roughly};
 use crate::group_check::{Move, NO_ROW, fair};
-use crate::gaps::met;
 use crate::group_near::shut_from;
 use crate::level::Sums;
 use crate::plain_group_near::reach;
-use crate::pace::Pace;
-use crate::search::{hardly, sooner, surely};
+use crate::pace::{Pace, SOON};
+use crate::search::{hardly, sooner};
 use crate::waiting;
 use crate::plain::{Joint, MOST};
 use crate::raise::saves;
@@ -92,23 +91,8 @@ fn together<level l>(joints: &[Joint], out: &mut [Move], near: &mut bool) -> Res
         return Ok(time);
     }
     *near = true;
-    all_meet(joints, 7000.0, out)
-}
-
-/// The first time at which all meet, by their gaps, up to a time.
-#[total]
-fn all_meet<level l>(joints: &[Joint], until: f64, out: &mut [Move]) -> Result<f64, u32>
-    where l >= 1, logic l
-    requires { (length out.old ≡ length joints.now) × (length joints.now ≤ 16) }
-    ensures group { (t : _) → result ≡ Ok t → specs.Arrive-together specs.table joints.now out.new t }
-    ensures same { length out.new ≡ length out.old }
-{
-    let n = joints.len();
-    let mut sums = [EMPTY.s; MOST];
-    for i in 0..n {
-        sums[i] = asked(&joints[i])?;
-    }
-    met(&sums, n, until, out)
+    let waits = [waiting::NONE; MOST];
+    Ok(waiting::group(joints, &waits[..n], &SOON, 7000.0, out)?.0)
 }
 
 /// Joints of which each starts only after its time in `waits`, with the state and the limits that count from then on, and that arrive at
@@ -119,7 +103,7 @@ pub fn plan_waiting<level l>(joints: &[Joint], waits: &[Pair], pace: &Pace, out:
     ensures answers { result ≡ 0 → specs.Group-Answers-on specs.table pace.now waits.now joints.now out.new cycles.new }
     ensures declines { result ≢ 0 → specs.Declines result }
 {
-    match waiting::group(joints, waits, pace, 0.0, 7000.0, out) {
+    match waiting::group(joints, waits, pace, 7000.0, out) {
         Ok((_, k)) => {
             *cycles = k;
             why::DONE
@@ -144,7 +128,7 @@ fn on_pace<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], near: &mut 
         return Ok((first, 0.0, first));
     }
     let waits = [waiting::NONE; MOST];
-    let (time, k) = waiting::group(joints, &waits[..joints.len()], pace, surely(first), 7000.0, out)?;
+    let (time, k) = waiting::group(joints, &waits[..joints.len()], pace, 7000.0, out)?;
     Ok((time, k, first))
 }
 
@@ -176,7 +160,8 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
         return why::DONE;
     }
     let mut other = [out[0]; MOST];
-    if let Ok((quick, k)) = raised_on(&wide[..n], pace, until, &mut other[..n]) {
+    let waits = [waiting::NONE; MOST];
+    if let Ok((quick, k)) = waiting::group(&wide[..n], &waits[..n], pace, until, &mut other[..n]) {
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;
@@ -184,22 +169,6 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
         }
     }
     why::DONE
-}
-
-/// The answer that `pace` allows under raised limits, if one arrives until `until`.
-#[total]
-fn raised_on<level l>(joints: &[Joint], pace: &Pace, until: f64, out: &mut [Move]) -> Result<(f64, f64), u32>
-    where l >= 1, logic l
-    requires { (length out.old ≡ length joints.now) × (length joints.now ≤ 16) }
-    ensures group { (r : _) → result ≡ Ok r → specs.Group-on specs.table pace.now (specs.unwaited (length joints.now)) joints.now out.new r.0 r.1 }
-    ensures same { length out.new ≡ length out.old }
-{
-    let first = all_meet(joints, until, out)?;
-    if pace.fair() & (pace.cycle == 0.0) & (pace.least <= first) {
-        return Ok((first, 0.0));
-    }
-    let waits = [waiting::NONE; MOST];
-    waiting::group(joints, &waits[..joints.len()], pace, surely(first), until, out)
 }
 
 /// The reason of a refusal, which is never the word for an answer, nor one of the library's words 2 and 6, which deny that there is a motion.
@@ -247,8 +216,9 @@ pub fn plan_group_raised<level l>(joints: &[Joint], out: &mut [Move], tries: &mu
         return why::DONE;
     }
     let mut other = [out[0]; MOST];
-    let quick = match all_meet(&wide[..n], sooner(slow), &mut other[..n]) {
-        Ok(time) => time,
+    let waits = [waiting::NONE; MOST];
+    let quick = match waiting::group(&wide[..n], &waits[..n], &SOON, sooner(slow), &mut other[..n]) {
+        Ok((time, _)) => time,
         Err(_) => return why::DONE,
     };
     if saves(slow, quick) {
