@@ -1,16 +1,16 @@
 -- The motions that a group in motion shares end as one, at a time that keeps to the setting, for every program that meets the contract of
--- `plan_joints_at`. A group from rest to rest gets motions of its joints' own from `plan_axes`: `one-end` says nothing of their durations.
+-- `plan_joints_at`, and a group in which a joint waits is planned with that wait. A group from rest to rest gets motions of its joints' own from `plan_axes`: `one-end` says nothing of their durations.
 from Prim.Native.Nat use suc, zero as nought
 from RattleGenerated.Prelude use Bool, Err, Lift, List, None, Ok, Option, Some, [], cond, false, inl, inr, length, true, ℕ, ⊤, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.Paced use no-wait
 from Rattle.fast.types use mixed-Either, plain-Joint
 from Rattle.group_motion.specs use
-    Allows, Arranged-as, Motions, Together-as, Up, behind, copied, counted, head-or as head-of, inputs, last, lasting, other-waits, tail as rest-of, woven
+    at-start, inert, Allows, Arranged-as, Motions, Together-as, Up, behind, copied, counted, head-or as head-of, inputs, last, lasting, other-waits, tail as rest-of, woven
 from Rattle.group_motion.types use AtLeast, Cycles, Fastest as Soonest, group-Pace, group-Plan, line-Member
 from Rattle.joint_modes.specs use Alones, Alone-as, Besides, Planned, crowd, dealt, endless, grouped, head-or, members, owns, shares, tail, unwaited, waiting
 use Rattle.joint_modes.specs as J
-from Rattle.joint_modes.specs.Lemmas.Lists use crowd-length
+from Rattle.joint_modes.specs.Lemmas.Lists use crowd-length, some-inside
 from Rattle.joint_modes.specs.Lemmas.Origin use arranged-length, members-more, more, owns-length, rows-length, shares-length
 from Rattle.joint_modes.specs.Lemmas.Whole use first-lasts, left-same, no-wait as waits-nothing
 from Rattle.joint_modes.types use joints-Joint, joints-Plan, motion-Motion, Own as Single, Shared
@@ -20,6 +20,7 @@ from Rattle.pairs.specs use Pair, exact
 from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?, replicate
 from reals.Rational.Rat use ℚ, 𝟘, ◌≤◌ as ◌≼◌
+from std.Bool use false≢true
 from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -154,7 +155,7 @@ lasting-dealt t (j ∷ js) (x ∷ own) moved h n k = go (grouped j) moved (λ re
 pub one-end : (js : List joints-Joint) (pace : group-Pace) (p : joints-Plan) → Planned js pace (Ok p)
     → ((t : ℚ) → Lasting-all t p.motions) ⊎ ((t : ℕ) × Lasting-all (value t) p.motions × Obeys pace p.cycles t)
 one-end js pace p (inl few, _) = inl (λ t. own-shares-none t js p.motions few.2)
-one-end js pace p (inr (own, beside, _, inl (_, (line, _, (moved, (_, (end, _, planned, _)), _, is)))), _) =
+one-end js pace p (inr (own, beside, _, inl (_, _, (line, _, (moved, (_, (end, _, planned, _)), _, is)))), _) =
     inl (λ t. subst (Lasting-all t) (sym is)
       (lasting-dealt t js own (owns moved) beside (owns-length moved ∙ rows-length end (members js) moved planned) (none-shared t moved)))
 one-end js pace p (inr (own, beside, _, inr (_, (g, (raised, h), counts, is))), _) =
@@ -162,6 +163,20 @@ one-end js pace p (inr (own, beside, _, inr (_, (g, (raised, h), counts, is))), 
     let size = shares-length g.motions ∙ arranged-length _ _ pace g (raised, h) ∙ crowd-length js in
     inr (g.duration, subst (Lasting-all (value g.duration)) (sym is) (lasting-dealt _ js own (shares g.motions) beside size (same-shares _ g.motions s.0)),
          subst (λ k. Obeys pace k g.duration) (sym counts) s.1)
+
+-- Where a joint of the group waits, the answer is that of the group with its waits, and never the one of `plan_axes`, which knows no waits.
+pub waits-are-kept : (js : List joints-Joint) (ws : List Pair) (pace : group-Pace) (p : joints-Plan) (n : ℕ) (w : Pair) → J.lonely js pace ≡ false
+    → get_elem? (waiting js ws) n ≡ Some w → ¬ (exact w ≡ 𝟘) → J.Motions-at js ws pace p
+    → (own : List motion-Motion) × J.Travelled js ws own pace p
+waits-are-kept js ws pace p n w several at waits (inl (alone, _, _)) = absurd (false≢true (sym several ∙ alone))
+waits-are-kept js ws pace p n w several at waits (inr (own, _, _, inl (_, once, _))) = absurd (waits (once n w (some-inside (waiting js ws) n w at) at))
+waits-are-kept js ws pace p n w several at waits (inr (own, _, _, inr (_, plan))) = (own, plan)
+
+-- A joint that goes on as it is gets no motion after a wait, not even after one that only the second float of the pair says.
+pub goes-on-at-once : (raised : Bool) (is : List input-Input) (ws : List Pair) (pace : group-Pace) (g : group-Plan) (n : ℕ) (i : input-Input) (w : Pair)
+    → get_elem? is n ≡ Some i → inert i ≡ true → get_elem? ws n ≡ Some w → at-start w ≡ false → ¬ (Together-as raised is ws pace g)
+goes-on-at-once raised is ws pace g n i w at still at-w late (_, _, _, (_, starts), _) =
+    false≢true (sym late ∙ starts n i w (some-inside is n i at) (at, still) at-w)
 
 at-place : (t : ℚ) (ms : List motion-Motion) (n : ℕ) (x : sample-Shared) → Lasting-all t ms → get_elem? ms n ≡ Some (Shared x) → value x.t ≡ t
 at-place t [] n x h at = absurd (grind (at))

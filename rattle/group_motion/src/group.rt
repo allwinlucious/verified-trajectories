@@ -5,7 +5,6 @@
 // are, only say when the others may arrive.
 
 use fast::pace::{Pace as Beat, after, ends, lasts};
-use fast::waiting::NONE;
 use motion::input::{Error, Input};
 use motion::reason::check;
 use motion::replan::paced;
@@ -213,7 +212,10 @@ pub fn chosen(pace: Pace, t: f64) -> Option<u64>
         Pace::Fastest => Some(0),
         Pace::AtLeast(m) => if m <= t { Some(0) } else { None },
         Pace::Cycles((c, m)) => {
-            let k = (t / c).round() as u64;
+            // The last cycle that ends by t: the quotient is off by less than one.
+            let near = (t / c).round() as u64;
+            let past = !at_most(&times(&constant(near, 0), &decode(c.to_bits())), &decode(t.to_bits()));
+            let k = if past && near > 0 { near - 1 } else { near };
             let end = times(&constant(k, 0), &decode(c.to_bits()));
             match passed(k, c) {
                 Some(first) => if m <= t && first == t && at_most(&decode(m.to_bits()), &end) { Some(k) } else { None },
@@ -241,7 +243,8 @@ pub fn together<level l>(inputs: &[Input], waits: &[Pair], pace: Pace) -> Result
     let mut i = 0;
     while i < inputs.len() {
         if inert(&inputs[i]) {
-            if waits[i].high != 0.0 {
+            let wait = waits[i];
+            if !((wait.high == 0.0) & (wait.low == 0.0)) {
                 return Err(Fault { error: Error::LimitRange, joint: Some(i) });
             }
         } else if !ramps(&inputs[i]) {
