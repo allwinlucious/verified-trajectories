@@ -10,7 +10,7 @@ from Rattle.fast.specs.PlainClause use
 from Rattle.fast.types use one_check-Limits, one_check-State, plain_check-Peak, plain_check-Plain, plain_check-Ramps, plain_check-Side, plain_near-Rooms, plain-Joint, plain-Plan
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size, Within
 from reals.Dedekind use ℝ
-from reals.Rational.Rat use ℚ, 𝟘, nat, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use ℚ, 𝟘, nat, neg, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
 from std.Bool use cond
 from std.Logic use ◌⊎◌
 
@@ -66,11 +66,14 @@ Ramp q r =
     ((q.u ≤ q.w) × (r ≡ x)) ⊎ ((q.w ≤ q.u) × (r ≡ 𝟘 - x))
 
 -- The target is past the end of that ramp in the direction of the first ramp, by more than a part of the terms.
-abbrev pub Past : Plain-Ask → Bool → Type 0
-Past q up =
+abbrev pub Gap : ℚ → Plain-Ask → Bool → Type 0
+Gap n q up =
     let ad = q.a * q.d in
-    let least = part 72 * (half q + size ad) in
+    let least = n * (half q + size ad) in
     (r : ℚ) → Ramp q r → cond up (least < ad - r) (least < r - ad)
+
+abbrev pub Past : Plain-Ask → Bool → Type 0
+Past = Gap (part 72)
 
 -- The target is behind the start, and the speed at both ends the same. Then the first ramp goes against that speed, however short the way is.
 abbrev pub Backwards : Plain-Ask → Bool → Type 0
@@ -78,6 +81,47 @@ Backwards q up = (q.u ≡ q.w) × cond up ((𝟘 < q.a * q.d) × (q.u ≤ 𝟘))
 
 abbrev pub Plain-Sides : plain_check-Plain → plain_check-Side → Type 0
 Plain-Sides p s = s.direct ≡ false → s.why ≡ 0 → Past (request p) s.up ⊎ Backwards (request p) s.up
+
+-- Far from the end of the one ramp the errors of the pairs do not count.
+abbrev pub Far : Plain-Ask → Bool → Type 0
+Far q up = Gap ((15 // 16) * part 40) q up ⊎ Backwards q up
+
+abbrev pub Plain-Far : plain_check-Plain → plain_check-Side → Type 0
+Plain-Far p s = s.direct ≡ false → s.near ≡ false → Far (request p) s.up
+
+-- All speeds together.
+abbrev pub spread : (b c w : ℚ) → ℚ
+spread b c w = w + size b + size c
+
+-- The speeds b and c at the ends, w the one between the ramps, v its limit, and P the time with the two speeds back in it, all times multiplied by the
+-- acceleration and turned so that the first ramp goes up. g is what w * w is without a hold.
+pub record Peaked (b c w v g P : ℚ) : Type 0 where
+  pub w0 : 𝟘 ≤ w
+  pub w_top : w ≤ (nat 1 + part 80) * v
+  pub b_top : size b ≤ v
+  pub c_top : size c ≤ v
+  pub b_up : b ≤ w
+  pub c_up : c ≤ w
+  pub long : (9 // 8) * part 42 * spread b c w ≤ P - b - c
+  pub line : size (P * w - (g + w * w)) ≤ part 97 * (w * (P - b - c) + nat 4 * (spread b c w * spread b c w))
+
+-- The same for the way d at the acceleration a in the time t. twice is no more than the sum of the two sides of the exact peak.
+pub record Plain-Shape (b c d w v a t : ℚ) : Type 0 where
+  pub P : ℚ
+  pub twice : ℚ
+  pub peaked : Peaked b c w v ((1 // 2) * (b * b + c * c) + a * d) P
+  pub kind : (P ≡ w + w) ⊎ (w ≡ v)
+  pub time : size (a * t - (P - b - c)) ≤ part 97 * (P - b - c + spread b c w)
+  pub least : ((twice ≤ 𝟘) ⊎ (twice * twice ≤ nat 4 * ((1 // 2) * (b * b + c * c) + a * d)))
+      ⊎ ((v * v ≤ (1 // 2) * (b * b + c * c) + a * d) × (twice * v ≤ (1 // 2) * (b * b + c * c) + a * d + v * v))
+  pub half_of : w + w ≤ (nat 1 + part 30) * twice
+  pub close : P ≤ twice + part 57 * (P - b - c)
+
+abbrev pub Plain-Shaped : plain_check-Plain → plain_check-Peak → Type 0
+Plain-Shaped p k =
+    let q = request p in
+    let turn : ℚ → ℚ = λ x. cond k.down (neg x) x in
+    k.direct ≡ false → k.near ≡ false → Normal k.w × Plain-Shape (turn q.u) (turn q.w) (turn q.d) (turn (exact k.w)) q.v q.a (exact k.time)
 
 abbrev pub Plain-Timed : plain_check-Plain → plain_check-Peak → Type 1
 Plain-Timed p k =

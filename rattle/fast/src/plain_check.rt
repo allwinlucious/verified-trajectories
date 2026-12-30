@@ -134,6 +134,7 @@ pub struct Side {
 fn side(p: &Plain) -> Side
     requires { specs.Sane p.now }
     ensures past { specs.Plain-Sides p.now result }
+    ensures far { specs.Plain-Far p.now result }
 {
     let first = by(halve(p.v0), p.v0);
     let last = by(halve(p.vf), p.vf);
@@ -141,7 +142,7 @@ fn side(p: &Plain) -> Side
     let all = sum(size(p.ad.high), p.half.high);
     // 2^-47 and 2^-440.
     if size(far) > fused(7.105427357601002e-15, all, 3.522101828684134e-133) {
-        return Side { up: far > 0.0, direct: false, near: size(far) <= 1.8189894035458565e-12 * all, why: 0 };
+        return Side { up: far > 0.0, direct: false, near: size(far) <= by(1.8189894035458565e-12, all), why: 0 };
     }
     beside(p, all)
 }
@@ -152,6 +153,7 @@ fn side(p: &Plain) -> Side
 fn beside(p: &Plain, all: f64) -> Side
     requires { specs.Sane p.now × specs.Terms p.now all }
     ensures past { specs.Plain-Sides p.now result }
+    ensures far { specs.Plain-Far p.now result }
 {
     let first = two_prod(halve(p.v0), p.v0);
     let last = two_prod(halve(p.vf), p.vf);
@@ -175,6 +177,7 @@ fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+    ensures shaped { (k : _) → result ≡ Ok k → specs.Plain-Shaped p.now k }
 {
     let down = p.vf < p.v0;
     let change = if down { two_sum(p.v0, -p.vf) } else { two_sum(p.vf, -p.v0) };
@@ -193,8 +196,9 @@ fn ramp<level l>(p: &Plain) -> Result<Peak, u32>
 #[total]
 fn peak<level l>(p: &Plain, up: bool, near: bool) -> Result<Peak, u32>
     where l >= 1, logic l
-    requires { specs.Sane p.now × (specs.Past (specs.request p.now) up ⊎ specs.Backwards (specs.request p.now) up) }
+    requires { specs.Sane p.now × (specs.Past (specs.request p.now) up ⊎ specs.Backwards (specs.request p.now) up) × (near ≡ false → specs.Far (specs.request p.now) up) }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+    ensures shaped { (k : _) → result ≡ Ok k → specs.Plain-Shaped p.now k }
 {
     let (ad, back) = if up { (p.ad, two_sum(-p.v0, -p.vf)) } else { (opposite(p.ad), two_sum(p.v0, p.vf)) };
     let g = add(p.half, ad);
@@ -220,6 +224,7 @@ pub fn least<level l>(p: &Plain) -> Result<Peak, u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
     ensures timed { (k : _) → result ≡ Ok k → specs.Plain-Timed p.now k }
+    ensures shaped { (k : _) → result ≡ Ok k → specs.Plain-Shaped p.now k }
 {
     let at = side(p);
     if at.direct {
