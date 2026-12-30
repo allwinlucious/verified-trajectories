@@ -445,13 +445,13 @@ def one_answer(library, made, rng):
         record.call(library.motion_controller_init(ctypes.byref(memory), 2.0 ** -7))
         for k in range(12):
             if k == 9:
-                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.motion)
+                record.call(library.motion_controller_stop(ctypes.byref(memory), ctypes.byref(limits)), memory.place[0].now.motion)
             out, timing, asked = room(online._Output), online._Timing(least, whole), junk(rng, now)
-            if rng and memory.mode == online._STOPPING:  # then nothing is read
+            if rng and memory.head.mode == online._STOPPING:  # then nothing is read
                 ctypes.memmove(ctypes.byref(asked), rng.randbytes(ctypes.sizeof(asked)), ctypes.sizeof(asked))
                 timing = online._Timing(math.nan, rng.getrandbits(64))
             code = library.motion_controller_update_timed(ctypes.byref(memory), ctypes.byref(asked), ctypes.byref(timing), ctypes.byref(out))
-            if record.call(code, out, memory.motion) == 0 and memory.mode != online._STOPPING:
+            if record.call(code, out, memory.place[0].now.motion) == 0 and memory.head.mode != online._STOPPING:
                 now.current = out.state
     return *record.done(), planned, not any(record.codes[loops:])
 

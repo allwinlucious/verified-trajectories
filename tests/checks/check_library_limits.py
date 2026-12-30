@@ -973,6 +973,17 @@ def asked(one):
     return "sided", (pf - p0, v0, a0, vf, af, lo, hi, n, p, j)
 
 
+def nearer(kind, q, duration):
+    """What `asked` gives, with room for rounding in the limits and with the target as much nearer as the errors at the end allow (spec/motion.md, "All
+    tolerances"). A motion that ends there may be that much shorter than every one that ends on the target."""
+    limits = 5 if kind == "sided" else 3
+    ends, most = list(q[:-limits]), [float(x)*(1 + 1e-12) for x in q[-limits:]]
+    if kind == "sided":
+        off = Q(2)**-42*max(map(abs, map(Q, q[5:7])))*Q(duration)
+        ends[0] = max(Q(ends[0]) - off, 0) if ends[0] > 0 else min(Q(ends[0]) + off, 0)
+    return kind, (*ends, *most)
+
+
 def sooner(duration):
     """The latest duration that is shorter by the tolerance on the time."""
     return (Q(duration) - Q(2)**-40)/(1 + Q(2)**-38)
@@ -1089,7 +1100,7 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         require(early is None, "a shorter duration is possible", T, early and float(early))
         if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
-            eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
+            eased = [nearer(kind, q, T) for kind, q in wants]
             require(durations.possible_from(eased, max(low, start), Q(T)) is not None or durations.possible_from(eased, Q(T), Q(T)) is not None, "not possible", T)
     for i, (one, got) in enumerate(zip(joints, plan)):
         c = dict(zip(("current", "target", "v_max", "a_max", "j_max", "control", "mode", "v_min", "a_min"), one))
