@@ -83,6 +83,10 @@ FIXED = (
       ((0.0, 256.0, 0.0, 1901036.7635090423, 302.7300415039032, (7000 - 2.0 ** -32) / 2 ** 19, 1024.0, (7000 - 2.0 ** -32) / 2 ** 19, 2.0 ** -19),
        1, (0.0, 0.0, 0.0, 0.0, 2.0 ** -51)))),
     ("a motion of exactly 7000 s", (((0.0, 0.0, 0.0, 6998.0, 0.0, 0.0, 1.0, 1.0, 1.0), 1, (1.0, 1.0, 0.0, 0.0, 6996.0)),)),
+    ("two joints from a rounding below the acceleration limit, which the speed limit lets arrive only after a gap",
+     tuple(((-17.10497416157964 * s, 0.4923465435292089 * s, 0.003277318463194941 * s, -1.6940333496827469 * s, -0.3833939592092752 * s, 0.0,
+             0.5859861875132154, 0.003277318463194942, 62.75003646168306), s,
+            (0.003277318463194942, 0.003277318463194942, 54.27501002113334, 16821.86831062241, 0.0)) for s in (1, -1))),
 )
 
 # Requests of one joint, rows p z h k c for them, and whether these take at most `LONGEST`: a joint that passes at 1 m/s through 7000 m, one whose
