@@ -595,7 +595,7 @@ def lands(c, got):
     end, room = got.sample(last), Q(1, 10**13)             # the sample lies up to two steps of the time before the end
     require(abs(Q(end.a) - Q(af)) <= 100*room*hard + Q(c["j_max"])*Q(last)/2**50, "not at the target acceleration", c, end)
     placed = c["control"] == "position"
-    require(abs(Q(end.v) - Q(vf)) <= room*(fast if placed else hard*Q(last) + abs(Q(v0)) + abs(Q(vf))) + Q(2)**-1070, "not at the target speed", c, end)
+    require(abs(Q(end.v) - Q(vf)) <= room*(fast if placed else hard*Q(last) + abs(Q(v0)) + abs(Q(vf))) + abs(Q(af))*Q(last)/2**50 + Q(2)**-1070, "not at the target speed", c, end)
     if placed:
         require(abs(Q(end.p) - Q(pf)) <= room*(fast*Q(last) + abs(Q(p0)) + abs(Q(pf))) + Q(2)**-1070, "not at the target position", c, end)
 
