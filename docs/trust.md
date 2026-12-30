@@ -51,8 +51,8 @@ A proof shows that the code meets a statement, not that the statement is the rig
 - **Definitions from outside the repository.** The contracts speak of real numbers, integrals, continuity and binary64
   values as defined in Rattle's libraries at the commit pinned in
   [`rattle.yml`](../.github/workflows/rattle.yml). The Lean theorems use Mathlib's.
-- **One stop from outside the limits.** For a stop from a start that is outside the limits given for it, or with limits that differ
-  by direction, that the contract of `outside` has only one result is not proved (`Straight` of
+- **One stop from outside the limits.** For a stop from an acceleration outside the limits given for it, or without a finite limit above 0 for the
+  acceleration or the jerk, that the contract of `outside` has only one result is not proved (`Straight` of
   [`joint_loop`](../statements/joint_loop.txt)).
 - **What the statements leave open.** A motion "ends on the target" only [within a stated allowance](../spec/motion.md#11-all-tolerances), which can
   exceed a very small move of a joint that is moving at the start or the end. The planner states the limits at every instant. The library's `plan`, from a start
