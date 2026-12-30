@@ -7,6 +7,7 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.Clause use Counts
 from Rattle.fast.specs.Group use Finite-row
 from Rattle.fast.specs.Lemmas.Floats use both, sizes
+from Rattle.fast.specs.PlainSided use Below
 from Rattle.fast.specs.Paced use Jerky, Kind, Leaning, Mixed-Drives, Mixed-Wants, Smooth, Uneven
 from Rattle.fast.specs.Clause use table
 from Rattle.fast.types use group_check-Move, Jerk, Plain, plain_joint-Turn
@@ -32,7 +33,7 @@ from RattleFloats.Support.Numbers use pow_pos
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, eqb, false, not, true, ℕ, ⊤, ◌&&◌, ◌≢◌, ◌≡◌, ◌||◌, ◌⊎◌
 from native.Rat use ≤_dec, nat_mono, total
-from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
 from std.Bool use cond, false≢true
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
@@ -94,11 +95,15 @@ read-size r x y r1 (Y, inr (small, zero)) h =
     larger r x _ r1 (lin tt (reify atom) unfold follows in tt)
       (lin (subst (λ z. abs z < 1 // (10 ^ 60)) (alone r x) small) (reify atom) unfold follows in tt)
 
-counted-small : (x l c : ℚ) → Counts (abs x) l c → l < 1000000000 // 1 → (abs x ≤ (2 ^ 40) // 1) × (c ≤ (2 ^ 40) // 1)
+counted-small : (x l c : ℚ) → Counts x l c → l ≤ 1000000000 // 1 → (x ≤ (2 ^ 40) // 1) × (c ≤ (2 ^ 40) // 1)
 counted-small x l c (inl (low, is)) small = (lin (low & small) (reify atom) unfold follows in tt, lin (is & small) (reify atom) unfold follows in tt)
 counted-small x l c (inr ((past, near), is)) small =
-    let up : abs x ≤ (2 ^ 40) // 1 = lin (near & small) (reify atom) unfold follows in tt in
+    let up : x ≤ (2 ^ 40) // 1 = lin (near & small) (reify atom) unfold follows in tt in
     (up, lin (is & up) (reify atom) unfold follows in tt)
+
+below-small : (low high : Float) (b : ℚ) → Below low high b → val high ≤ 1000000000 // 1 → b ≤ 1000000000 // 1
+below-small low high b (_, inl (_, is)) small = lin (is & small) (reify atom) unfold follows in tt
+below-small low high b (_, inr (_, _, most)) small = lin most (reify atom) unfold follows in tt
 
 pub quick-write-returns {𝓁} : quick-write-returns-goal {𝓁}
 quick-write-returns known r _ =
@@ -174,8 +179,17 @@ quick-write-returns known r _ =
         → Middling m.w × (abs (val known.args.found.now.asked.current.v) ≤ (2 ^ 40) // 1)
     smoothly (Jerky q) m w h = absurd h.lower
     smoothly (Uneven q l) m w h = absurd h.lower
+    smoothly (Leaning q) m (_, _, _, asks, _, _) h =
+        let (_, limits, _, _, numbers, (down, below, _, falls), _, rises) = asks in
+        let (ahead, top) = counted-small q.u _ q.up rises (total _ _ limits.0.2) in
+        let (back, low) = counted-small (neg q.u) down q.down falls (below-small _ _ down below (total _ _ limits.0.2)) in
+        let w = val m.w in
+        let size : abs w ≤ (2 ^ 40) // 1 =
+              both _ _ (lin (h.1.1 & top) (reify atom) unfold follows in tt) (lin (h.1.0 & low) (reify atom) unfold follows in tt) in
+        ((h.0.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is w) (lin size (reify atom) unfold follows in tt)),
+         subst (λ x. abs x ≤ (2 ^ 40) // 1) numbers.1 (both _ _ ahead back))
     smoothly (Smooth q) m (_, (_, _, asks)) h =
         let (_, limits, _, _, numbers, counts) = asks in
-        let (from, top) = counted-small q.u _ q.v counts limits.0.2 in
+        let (from, top) = counted-small (abs q.u) _ q.v counts (total _ _ limits.0.2) in
         ((h.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is (val m.w)) (lin (h.lower.2 & top) (reify atom) unfold follows in tt)),
          subst (λ x. abs x ≤ (2 ^ 40) // 1) numbers.1 from)

@@ -247,8 +247,10 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/plain_group_near.rt` | `arrives` | recursion | 1 | none | 1: it asks the functions `speed` and `lands`, and a method `lands` asks it | one speed for a given time, in floats |
 | fast | `src/plain_group_near.rt` | `firsts` | loop | 3 | the range | 3, each with 2 and 2 inside | one arrival, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `lands` | recursion | 1 | none | 1: the method asks `arrives`, which asks the function of the same name | one check, in floats |
-| fast | `src/plain_group_near.rt` | `next` | loop | 1 | the range | 48 | two compares |
+| fast | `src/plain_group_near.rt` | `after` | loop | 1 | the range | 48 | two compares |
+| fast | `src/plain_group_near.rt` | `landing` | recursion | 1 | none | 1: the method asks the function of the same name | one speed in a given time, with its check, in floats |
 | fast | `src/plain_group_near.rt` | `opens` | recursion | 1 | none | 1: the method asks the function of the same name | five arrivals, in pairs of floats |
+| fast | `src/plain_group_sided.rt` | `opens` | recursion | 1 | none | 1: the method asks the function of the same name | five arrivals, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one test, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `opens` | loop | 1 | the range | 5 | two compares, in pairs of floats |
 | fast | `src/plain_group_near.rt` | `take` | loop | 1 | the range | at most 3 | one write into the buffer |
@@ -331,7 +333,8 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | group_motion | `src/group.rt` | `floor` | loop | 1 | the joints left | `n` | for a joint at one rate, one exact quotient rounded up, a search of 88 probes |
 | group_motion | `src/group.rt` | `together` | loop | 2 | the joints left | `n` each | one copy; one motion written |
 | group_motion | `src/quick.rt` | `turned` | loop | 1 | `left` | at most 4 | one motion written and checked |
-| group_motion | `src/quick.rt` | `solved` | loop | 3 | `again`, and the joints left | at most 2, with up to `n` in all in each | one plan of the group, in floats |
+| group_motion | `src/quick.rt` | `searched` | loop | 1 | the joints left | `n` | one place filled |
+| group_motion | `src/quick.rt` | `solved` | loop | 1 | the joints left | `n` | two limits widened, in floats |
 | group_motion | `src/quick.rt` | `tried` | loop | 2 | the joints left | `n` each | three places filled; one sum of floats |
 | group_motion | `src/quick.rt` | `kind_of` | loop | 1 | the joints left | `n` | one compare |
 | group_motion | `src/quick.rt` | `when` | loop | 1 | the joints left | `n` | three divisions, in floats |
