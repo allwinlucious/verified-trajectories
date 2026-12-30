@@ -5,10 +5,10 @@ from Rattle.group_motion.specs use inputs
 from Rattle.group_motion.types use group-Pace
 from Rattle.joint_modes.specs use
     All-keep, Alone, Alone-as, AloneAs, Alones, Beside, Besides, Fastest, Keeps, Keeps-as, Keeps-motion, Keeps-own, Keeps-shared, Motions-at, Planned, Target-within, axis,
-    crowd, dealt, endless, fits as fits-line, grouped, grouped-as, head-or, is-position, member, members, on-line, owns, resting, shares, tail, target-limit, together, waiting, zero
+    crowd, dealt, unwaited, endless, fits as fits-line, grouped, grouped-as, head-or, is-position, member, members, on-line, owns, resting, shares, tail, target-limit, together, waiting, zero
 from Rattle.joint_modes.specs.Lemmas.Line use All-shared, arranged-kept
 from Rattle.joint_modes.specs.Lemmas.Lists use crowd-in, crowd-out, members-in, members-out
-from Rattle.joint_modes.specs.Lemmas.Origin use Not-early, waiting-early
+from Rattle.joint_modes.specs.Lemmas.Origin use Not-early, at-once-early, waiting-early
 from Rattle.joint_modes.specs.Lemmas.Slower use at-position, is-zero, zero-float
 from Rattle.joint_modes.specs.Lemmas.Speed use Stored-all, crowd-stored
 from Rattle.joint_modes.specs.Timing use Apart, Timed, by-itself, single, single-as
@@ -240,3 +240,28 @@ motions-keep js ws pace p fits early (inr (own, h, _, inl (_, (line, all, (moved
 motions-keep js ws pace p fits early (inr (own, h, _, inr (_, (g, (raised, arranged), _, is)))) =
     subst (λ xs. All-keep js xs) (sym is)
       (dealt-keep js own (shares g.motions) h (shared-kept js g.motions (arranged-kept raised (crowd js) (waiting js ws) pace g (crowd-stored js fits) (waiting-early js ws early) arranged)))
+
+-- ---- With a timing
+
+timed-keeps : (i : input-Input) (pace : group-Pace) (m : motion-Motion) → Fit i × Lows i → Timed i pace (Ok m) → Keeps-motion i m
+timed-keeps i pace m fits (p, (moves, _), is) =
+    (subst (All-keep (by-itself i)) is (motions-keep (by-itself i) (unwaited 1) pace p (fits, tt) (at-once-early 1) moves)).0
+
+of-single : (o : joints-Mode) (i : input-Input) (m : motion-Motion) → single-as o i ≡ true → Keeps-motion i m → Keeps-as o i m
+of-single Off i m h k = absurd (false≢true h)
+of-single Independent i m h k = k
+of-single Time i m h k = k
+of-single Line i m h k = k
+of-single IfNecessary i m h k = k
+
+pub apart-keep : (js : List joints-Joint) (pace : group-Pace) (ms ns : List motion-Motion) → Stored-all js → All-keep js ms → Apart js pace ms ns → All-keep js ns
+apart-keep [] pace [] [] fits h a = tt
+apart-keep [] pace [] (_ ∷ _) fits h a = absurd a.lower
+apart-keep [] pace (_ ∷ _) ns fits h a = absurd a.lower
+apart-keep (_ ∷ _) pace [] ns fits h a = absurd a.lower
+apart-keep (_ ∷ _) pace (_ ∷ _) [] fits h a = absurd a.lower
+apart-keep (j ∷ js) pace (m ∷ ms) (n ∷ ns) fits h (one, rest) =
+    (elim one [
+       | inl (is, timed) ↦ of-single j.mode j.input n (rests-all (single-as j.mode j.input) (not (grouped j)) is).0 (timed-keeps j.input pace n fits.0 timed)
+       | inr (_, same) ↦ subst (Keeps j) (sym same) h.0
+     ], apart-keep js pace ms ns fits.1 h.1 rest)
