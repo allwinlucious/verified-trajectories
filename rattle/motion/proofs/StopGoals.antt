@@ -1,0 +1,168 @@
+-- The goals of src/stop.rt.
+from RattleGenerated.Prelude use ThisTarget
+mod StopGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleGenerated.Prelude use Bool, Err, false, Result, true, ◌≡◌
+from Rattle.motion.crate.needs use stop-few-returns-goal, stop-stop-returns-then-not-inside-clause-stops-goal, stop-stop-returns-then-not-inside-clause-safe-goal, stop-stop-returns-then-not-fine-clause-stops-goal, stop-stop-returns-clause-stops-goal, stop-stop-returns-clause-safe-goal,
+    stop-inside-returns-goal, stop-inside-returns-clause-back-goal, stop-size-returns-goal, stop-sized-returns-goal
+from Rattle.motion.crate.proofs.Floats use from-abs
+from Rattle.motion.specs use Finite, Limit, Size, usual, value, Within
+from Rattle.fast.specs.LeastTime.Contract use Turns
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes
+from Rattle.motion.specs.Lemmas.Kinds use limit-usual, usual-limit
+from Rattle.motion.crate.proofs.Stopping use refits, row-of
+from Rattle.motion.specs.Answer use Planned, Safe
+from Rattle.motion.specs.Lemmas.Halting use halt-found, halt-none
+from Rattle.motion.specs.Sides use Speed-allowed
+from Rattle.motion.specs.Stop use halt, Halts, Stops
+from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, NoMotion, sample-Trajectory, TrajectoryDuration, Unbounded
+from native.Rat use total
+from reals.Rational.Rat use abs, leb, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as O
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
+
+turned : (u b v j u' b' v' j' : ℚ) → u ≡ u' → b ≡ b' → v ≡ v' → j ≡ j' → Turns u b v j → Turns u' b' v' j'
+turned u b v j u' b' v' j' eu eb ev ej = subst₂ (λ (x y : ℚ × ℚ). Turns x.0 x.1 y.0 y.1) (λ n. (eu n, eb n)) (λ n. (ev n, ej n))
+
+pub stop-sized-returns {𝓁} : stop-sized-returns-goal {𝓁}
+stop-sized-returns k said = elim k.after-if-at_most.branch [
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ said))
+    | inl w ↦
+      let up = k.at_most.ensures.value w.if-at_most.is in
+      let low = w.at_most-then-at_most.ensures.value w.if-at_most-then-at_most.is in
+      let is = w.minus.ensures.value ∙ ap neg w.copy.ensures.value in
+      (lin (low & is) (reify atom) unfold follows in tt, up)
+  ]
+
+pub stop-size-returns {𝓁} : stop-size-returns-goal {𝓁}
+stop-size-returns k = elim k.if-at_most.branch [
+    | inl w ↦
+      let up = k.at_most.ensures.value w.if-at_most.is in
+      ap (λ d. d.0) w.value-is ∙ w.copy.ensures.value ∙ sym (O.abs_of_nonneg ℚ_algebra _ (lin (up & k.constant.ensures.value) (reify atom) unfold follows in tt))
+    | inr w ↦
+      let low = total _ _ (k.at_most.ensures.back w.if-at_most.is) in
+      ap (λ d. d.0) w.value-is ∙ w.minus.ensures.value ∙ ap neg w.copy-else-at_most.ensures.value ∙ sym (O.abs_of_nonpos ℚ_algebra _ (lin (low & k.constant.ensures.value) (reify atom) unfold follows in tt))
+  ]
+
+pub stop-few-returns {𝓁} : stop-few-returns-goal {𝓁}
+stop-few-returns k =
+    let l = k.args.limit.now.0 in
+    k.plus.ensures.value ∙ ap₂ (λ x y. x + y) (k.times.ensures.value)
+      (k.times-2.ensures.value ∙ ap₂ (λ x y. x * y) k.constant.ensures.value (elim k.if-at_most.branch [
+        | inl w ↦
+          let low : l ≤ nat 1 = lin (k.at_most.ensures.value w.if-at_most.is & k.constant-one.ensures.value) (reify atom) unfold follows in tt in
+          ap (λ d. d.0) w.most-is ∙ k.constant-one.ensures.value ∙ sym (ap (λ b. cond b (nat 1) l) (leb_yes _ _ low))
+        | inr w ↦
+          let high = k.at_most.ensures.back w.if-at_most.is in
+          ap (λ d. d.0) w.most-is ∙ w.copy-most.ensures.value ∙ sym (ap (λ b. cond b (nat 1) l) (leb_no _ _ (λ le. high (lin (le & k.constant-one.ensures.value) (reify atom) unfold follows in tt))))
+      ]))
+
+pub stop-inside-returns {𝓁} : stop-inside-returns-goal {𝓁}
+stop-inside-returns k said = elim k.after-if-finite.branch [
+    | inr w ↦ absurd (false≢true (sym w.value-is ∙ said))
+    | inl w ↦
+      ((subst Finite k.to_bits-6.ensures.value (k.finite.ensures.value w.if-finite.is), subst Finite k.to_bits.ensures.value (w.finite-then-finite.ensures.value w.if-finite-then-finite.is),
+        subst Finite k.to_bits-2.ensures.value (w.finite-then-finite-2.ensures.value w.if-finite-then-finite-2.is)),
+       (subst Limit k.to_bits-3.ensures.value (usual-limit _ (sym w.usual.ensures.value ∙ w.if-usual.is)), subst Limit k.to_bits-4.ensures.value (usual-limit _ (sym w.usual-then-usual.ensures.value ∙ w.if-usual-then-usual.is)),
+        subst Limit k.to_bits-5.ensures.value (usual-limit _ (sym w.usual-then-usual-2.ensures.value ∙ w.if-usual-then-usual-2.is))),
+       subst₂ Within k.to_bits.ensures.value k.to_bits-3.ensures.value (w.within.ensures.value w.if-within.is),
+       subst₂ Within k.to_bits-2.ensures.value k.to_bits-4.ensures.value (w.within-then-within.ensures.value w.if-within-then-within.is),
+       turned _ _ _ _ _ _ _ _ (w.decode.ensures.value ∙ ap value k.to_bits.ensures.value) (w.decode-then-within.ensures.value ∙ ap value k.to_bits-2.ensures.value)
+         (w.decode-then-within-2.ensures.value ∙ ap value k.to_bits-3.ensures.value) (w.decode-then-within-3.ensures.value ∙ ap value k.to_bits-5.ensures.value) (w.turns.ensures.value w.if-turns.is))
+  ]
+
+pub stop-inside-returns-clause-back {𝓁} : stop-inside-returns-clause-back-goal {𝓁}
+stop-inside-returns-clause-back k said ((fp, fv, fa), (lv, la, lj), wv, wa, turns) = elim k.after-if-finite.branch [
+    | inl w ↦ absurd (false≢true (sym said ∙ w.value-is))
+    | inr w ↦ elim w.not-then-finite.branch [
+      | inl x ↦ k.finite.ensures.back x.if-finite.is (subst Finite (sym k.to_bits-6.ensures.value) fp)
+      | inr w ↦ elim w [
+      | inl x ↦ x.finite-then-finite.ensures.back x.if-finite-then-finite.is (subst Finite (sym k.to_bits.ensures.value) fv)
+      | inr w ↦ elim w [
+      | inl x ↦ x.finite-then-finite-2.ensures.back x.if-finite-then-finite-2.is (subst Finite (sym k.to_bits-2.ensures.value) fa)
+      | inr w ↦ elim w [
+      | inl x ↦ absurd (false≢true (sym x.if-usual.is ∙ x.usual.ensures.value ∙ limit-usual _ (subst Limit (sym k.to_bits-3.ensures.value) lv)))
+      | inr w ↦ elim w [
+      | inl x ↦ absurd (false≢true (sym x.if-usual-then-usual.is ∙ x.usual-then-usual.ensures.value ∙ limit-usual _ (subst Limit (sym k.to_bits-4.ensures.value) la)))
+      | inr w ↦ elim w [
+      | inl x ↦ absurd (false≢true (sym x.if-usual-then-usual-2.is ∙ x.usual-then-usual-2.ensures.value ∙ limit-usual _ (subst Limit (sym k.to_bits-5.ensures.value) lj)))
+      | inr w ↦ elim w [
+      | inl x ↦ x.within.ensures.back x.if-within.is (subst₂ Within (sym k.to_bits.ensures.value) (sym k.to_bits-3.ensures.value) wv)
+      | inr w ↦ elim w [
+      | inl x ↦ x.within-then-within.ensures.back x.if-within-then-within.is (subst₂ Within (sym k.to_bits-2.ensures.value) (sym k.to_bits-4.ensures.value) wa)
+      | inr x ↦ x.turns.ensures.back x.if-turns.is
+          (turned _ _ _ _ _ _ _ _ (sym (x.decode.ensures.value ∙ ap value k.to_bits.ensures.value)) (sym (x.decode-then-within.ensures.value ∙ ap value k.to_bits-2.ensures.value))
+            (sym (x.decode-then-within-2.ensures.value ∙ ap value k.to_bits-3.ensures.value)) (sym (x.decode-then-within-3.ensures.value ∙ ap value k.to_bits-5.ensures.value)) turns)
+      ] ] ] ] ] ] ] ]
+  ]
+
+-- ---- The stop
+
+asked : (i j : input-Input) (r r' : Result sample-Trajectory input-Error) → i ≡ j → r ≡ r' → Planned i r → Planned j r'
+asked i j r r' ei er = subst₂ Planned ei er
+
+pub stop-stop-returns-then-not-inside-clause-stops {𝓁} : stop-stop-returns-then-not-inside-clause-stops-goal {𝓁}
+stop-stop-returns-then-not-inside-clause-stops k =
+    (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, (k.in-Ok.field-0, asked _ _ _ _ k.halt.ensures.value k.in-Ok.is k.plan.ensures.planned, inl refl))
+
+pub stop-stop-returns-then-not-inside-clause-safe {𝓁} : stop-stop-returns-then-not-inside-clause-safe-goal {𝓁}
+stop-stop-returns-then-not-inside-clause-safe k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let tr = k.in-Ok.field-0 in
+    let safe = subst₂ (λ i r. Safe i r) k.halt.ensures.value k.in-Ok.is k.plan.ensures.safe in
+    (safe.0, λ same h. absurd (elim k.after-if-row-ne1-in-Ok.branch [
+      | inl w ↦ elim w.after-if-row-ne1-in-Ok-2.branch [
+        | inl w ↦ w.if-row-ne1.is (row-of s l tr (halt-found s l tr same h (asked _ _ _ _ k.halt.ensures.value k.in-Ok.is k.plan.ensures.planned)))
+        | inr w ↦ false≢true (sym w.if-not-even.is ∙ w.even.ensures.value ∙ same)
+      ]
+      | inr w ↦ w.inside.ensures.back w.if-not-inside.is h
+    ]))
+
+pub stop-stop-returns-then-not-fine-clause-stops {𝓁} : stop-stop-returns-then-not-fine-clause-stops-goal {𝓁}
+stop-stop-returns-then-not-fine-clause-stops k =
+    (k.speed_allowed.ensures.value k.if-not-speed_allowed.is,
+     halt-none k.args.state.now k.args.limits.now (sym k.even.ensures.value ∙ k.if-not-even.is) (k.inside.ensures.value k.if-not-inside.is))
+
+pub stop-stop-returns-clause-stops {𝓁} : stop-stop-returns-clause-stops-goal {𝓁}
+stop-stop-returns-clause-stops k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let speed = k.speed_allowed.ensures.value k.if-not-speed_allowed.is in
+    elim k.match-plan.branch [
+      | inl w ↦
+        let fine = w.fine.ensures.value w.if-not-fine.is in
+        subst (Stops s l) (sym w.value-is)
+          (speed, (w.in-Ok.field-0, asked _ _ _ _ k.halt.ensures.value w.in-Ok.is k.plan.ensures.planned,
+            inr (w.inside.ensures.value w.if-not-inside.is, sym w.even.ensures.value ∙ w.if-not-even.is, w.if-row-ne1.is, fine.0, fine.3, refl)))
+      | inr w ↦ subst (Stops s l) (sym w.value-is)
+          (refused s l w.in-Err.field-0 speed (asked _ _ _ _ k.halt.ensures.value w.in-Err.is k.plan.ensures.planned))
+    ]
+  where
+    refused : (s : input-State) (l : input-Limits) (e : input-Error) → Speed-allowed l → Planned (halt s l) (Err e) → Stops s l (Err e)
+    refused s l InvalidInput speed h = inr (speed, h)
+    refused s l NoMotion speed h = (speed, h)
+    refused s l Unbounded speed h = (speed, h)
+    refused s l LimitRange speed h = (speed, h)
+    refused s l TrajectoryDuration speed h = (speed, h)
+
+pub stop-stop-returns-clause-safe {𝓁} : stop-stop-returns-clause-safe-goal {𝓁}
+stop-stop-returns-clause-safe k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    elim k.match-plan.branch [
+      | inl w ↦
+        let fine = w.fine.ensures.value w.if-not-fine.is in
+        let same = sym w.even.ensures.value ∙ w.if-not-even.is in
+        let h = w.inside.ensures.value w.if-not-inside.is in
+        let R = k.ranges in
+        let done = refits s l R.state-p.0 R.state-v.0 R.state-a.0 R.limits-v_max.0 R.limits-a_max.0 R.limits-j_max.0 h same w.in-Ok.field-0 _ _ _
+              (halt-found s l w.in-Ok.field-0 same h (asked _ _ _ _ k.halt.ensures.value w.in-Ok.is k.plan.ensures.planned)) fine in
+        subst (Halts s l) (sym w.value-is) (done.0, λ _ _. done.1)
+      | inr w ↦ subst (Halts s l) (sym w.value-is) tt
+    ]

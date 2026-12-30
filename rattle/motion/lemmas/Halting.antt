@@ -1,5 +1,5 @@
 -- The request for rest from a state within the limits keeps all rules, so it is refused only if no motion was found.
-from RattleGenerated.Prelude use Bool, Err, false, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌<◌
+from RattleGenerated.Prelude use Bool, Err, false, Ok, Result, true, ℕ, ⊤, ◌%◌, ◌≡◌, ◌<◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.specs use Limit, Within, Zero, extended, frozen, infinity, served, value, zero?
 from Rattle.motion.specs.Answer use Planned, Planned-even, Searched, Unfound, special, without
@@ -11,8 +11,9 @@ from Rattle.motion.specs.Rules use HoldsFor, unlimited
 from Rattle.motion.specs.Sides use Sided, even, sided
 from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
 from Rattle.motion.specs.Stop use Inside, halt, still
+from Rattle.motion.specs.Seen use Plainly
 from Rattle.motion.types use
-    input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, Control, Line, Joints,
+    sample-Trajectory,    input-Error, input-Input, input-Limits, input-State, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, reason-Rule, Control, Line, Joints,
     SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, TargetPosition, TargetVelocity, TargetAcceleration,
     Distance, TargetNotHeld, TargetPastSpeed, TargetPastAcceleration, CurrentPastSpeed, CurrentPastAcceleration, NoStop, TargetUnreachable
 from Prim.Native.Nat use ◌^◌
@@ -100,3 +101,32 @@ halt-refused s l e same h plan =
     named LimitRange (_, inr none') = absurd (false≢true (sym (finite-word _ h.1.1) ∙ grind_qf only (none')))
     named NoMotion h = absurd h
     named Unbounded h = absurd h
+
+-- What the planner found for it.
+pub halt-found : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → even l ≡ true → Inside s l → Planned (halt s l) (Ok tr) → Plainly (halt s l) tr
+halt-found s l tr same h plan =
+    let i = halt s l in
+    let plan = subst (λ b. cond b (Sided i (Ok tr)) (Planned-even i (Ok tr))) level plan in
+    let plan = subst (λ b. cond b (Lift (Opened i (Ok tr))) (cond (without i) (Lift (Ramped i (Ok tr))) (Searched i (Ok tr)))) plain plan in
+    (subst (λ b. cond b (Lift (Ramped i (Ok tr))) (Searched i (Ok tr))) (finite-word _ h.1.2) plan).1
+  where
+    level : sided (halt s l) ≡ false
+    level = grind_qf only (same)
+
+    plain : special (halt s l) ≡ false
+    plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (halt-usual s l h)
+
+-- That no motion was found is an answer to it.
+pub halt-none : (s : input-State) (l : input-Limits) → even l ≡ true → Inside s l → Planned (halt s l) (Err TrajectoryDuration)
+halt-none s l same h =
+    let i = halt s l in
+    let r : Result sample-Trajectory input-Error = Err TrajectoryDuration in
+    subst (λ b. cond b (Sided i r) (Planned-even i r)) (sym level)
+      (subst (λ b. cond b (Lift (Opened i r)) (cond (without i) (Lift (Ramped i r)) (Searched i r))) (sym plain)
+        (subst (λ b. cond b (Lift (Ramped i r)) (Searched i r)) (sym (finite-word _ h.1.2)) (record { lower = halt-ruled s l h })))
+  where
+    level : sided (halt s l) ≡ false
+    level = grind_qf only (same)
+
+    plain : special (halt s l) ≡ false
+    plain = ap (λ b. b && cond (frozen (halt s l)) true (without (halt s l) && eqb (to_bits l.a_max) infinity)) (halt-usual s l h)
