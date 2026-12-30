@@ -30,9 +30,22 @@ class Ramp:
         return motion.State(self.start + (k * (2 - p) if back else k * p), k * v, -k * a if back else k * a)
 
 
-def move(*ways):
-    return dict(start=[0.0] * len(ways), target=list(ways), line=False, v_max=[1e13] * len(ways),
-                a_max=[1e13] * len(ways), j_max=[1e13] * len(ways))
+class Slow(Ramp):
+    """The same way in `factor` times the time, so with less of each limit."""
+
+    def __init__(self, start, target, factor):
+        super().__init__(start, target)
+        self.factor, self.duration = factor, 4.0 * factor
+
+    def sample(self, t):
+        x = Ramp(self.start, self.target).sample(t / self.factor)
+        return motion.State(x.p, x.v / self.factor, x.a / self.factor**2)
+
+
+def move(*ways, line=False):
+    """Limits under which each joint needs the 4 s of a `Ramp`."""
+    most = [abs(d) / 2 or 1.0 for d in ways]
+    return dict(start=[0.0] * len(ways), target=list(ways), line=line, v_max=most, a_max=most, j_max=most)
 
 
 class AxesChecker(unittest.TestCase):
@@ -50,6 +63,16 @@ class AxesChecker(unittest.TestCase):
         for share in (0.0, 0.99, 1 - 1e-12):
             found = check_axes.problems(move(6e12, 0.02), [Ramp(0.0, 6e12), Ramp(0.0, 0.02, share)])
             self.assertEqual(found, ["joint 1 does not arrive at 0.02 by itself"])
+
+    def test_refuses_a_time_that_is_not_the_least(self):
+        """Each plan keeps every limit and arrives."""
+        for line in (False, True):
+            for ways in ((2.0,), (2.0, 2.0), (0.02, 6e12), (1.0, 0.0)):
+                for factor in (2.0, 1 + 2.0**-36):
+                    planned = [Slow(0.0, d, factor) if d else Ramp(0.0, d, duration=0.0) for d in ways]
+                    self.assertEqual(check_axes.problems(move(*ways, line=line), planned), [f"{4 * factor} s is longer than the least time"])
+        one = dict(move(2.0, 2.0), v_max=[2.0, 0.5])  # the second needs longer, and nothing but its speed limit would tell
+        self.assertIn("4.0 s is shorter than the least time", check_axes.problems(one, [Ramp(0.0, 2.0)] * 2))
 
     def test_a_distance_below_the_least_jerk_may_be_left_out(self):
         d = 2.0**-1040
