@@ -15,8 +15,8 @@ from Rattle.motion.specs use Scale, Size, Zero, a-start, a-target, displacement,
 use Rattle.motion.specs as P
 use Rattle.motion.specs.Answer as R
 from Rattle.motion.specs.Seen use Plainly
-from Rattle.motion.specs.Apart use Found-sides, Sided
 from Rattle.motion.specs.Braking use Braked, Formed, nearby, vast
+from Rattle.motion.specs.Apart use Found-sides, Sided
 from Rattle.motion.specs.Seen use Ramp-words
 from Rattle.motion.specs.Sides use sided
 from Rattle.motion.specs.Special use Going, Held, Leapt, Opened, Placed-at, Ramped, bent, steady-on
@@ -28,7 +28,7 @@ from Rattle.motion.specs.Lemmas.Kinds use both
 from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
 from Rattle.motion.specs.Lemmas.Pulled use pulled
 from Rattle.motion.specs.Lemmas.Words use cleared, mag-neg, mag-nonneg, mag-pos, negated, value-one, zero-of, zero-word
-from Rattle.motion.types use Distance, Position, Velocity, axes-Axis, input-Control, input-Error, input-Input, input-Limits, input-State, sample-Trajectory
+from Rattle.motion.types use Distance, Position, Velocity, axes-Axis, input-Control, input-Error, input-Input, input-Limits, sample-Trajectory
 from Rattle.queries.crate.needs use first-allowed-returns-goal, first-first_time_at-returns-clause-hits-goal, joint-motion_first_time_at-returns-clause-hits-goal
 from Rattle.queries.crate.proofs.Answers use six-jj-pos
 from Rattle.queries.crate.proofs.Facts use leb_no, leb_yes, which
@@ -324,6 +324,18 @@ found-sides-not Velocity i tr con (_, _, _, _, _, _, _, _, q, _, _, _, _, _, _, 
 abbrev Small : sample-Trajectory → Type 0
 Small tr = (tr.v0 < 2 ^ 64) × (tr.a0 < 2 ^ 64) × (tr.lim < 2 ^ 64)
 
+-- A change of the speed by its formula has the row 1.
+formed-not : (i : input-Input) (tr : sample-Trajectory) → Formed i.current i.target i.limits (Ok tr) → Asked-of tr → ⊥
+formed-not i tr h asked = any h
+  where
+    of : (m : input-Limits) (free : Bool) → Braked free i.current i.target m (Ok tr) → ⊥
+    of m free (_, _, _, _, _, _, _, _, e) = neither tr 1 (ap (λ t. t.row) e) refl refl refl asked
+    any : Formed i.current i.target i.limits (Ok tr) → ⊥
+    any (inl (_, h)) = of i.limits false h
+    any (inr (_, inl (_, inl (_, h)))) = of (vast i.limits) true h
+    any (inr (_, inl (_, inr (_, bad)))) = absurd (subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) bad tt)
+    any (inr (_, inr (_, _, h))) = of (nearby i.current i.limits) false h
+
 sought-near : (i : input-Input) (tr : sample-Trajectory) → Small tr → R.Sought i (Ok tr) → Asked-of tr → Near tr
 sought-near i tr (sv, sa, sl) h asked = elim (which (sided i)) [
   | inl uneven ↦ absurd (found-sides-not i.control i tr refl (subst (λ b. cond b (Sided i (Ok tr)) (R.Planned-even i (Ok tr))) uneven h).1 asked)
@@ -353,17 +365,8 @@ sought-near i tr (sv, sa, sl) h asked = elim (which (sided i)) [
     ]
 ]
 
-braked-not : (free : Bool) (s e : input-State) (l : input-Limits) (tr : sample-Trajectory) → Braked free s e l (Ok tr) → Asked-of tr → ⊥
-braked-not free s e l tr (_, _, _, _, _, _, _, _, is) asked = neither tr 1 (ap (λ x. x.row) is) refl refl refl asked
-
-formed-not : (s e : input-State) (l : input-Limits) (tr : sample-Trajectory) → Formed s e l (Ok tr) → Asked-of tr → ⊥
-formed-not s e l tr (inl (_, h)) = braked-not false s e l tr h
-formed-not s e l tr (inr (_, inl (_, inl (_, h)))) = braked-not true s e (vast l) tr h
-formed-not s e l tr (inr (_, inl (_, inr (_, bad)))) = absurd (ok-not tr _ bad)
-formed-not s e l tr (inr (_, inr (_, _, h))) = braked-not false s e (nearby s l) tr h
-
 planned-near : (i : input-Input) (tr : sample-Trajectory) → Small tr → R.Planned i (Ok tr) → Asked-of tr → Near tr
-planned-near i tr small (inl (_, h)) asked = absurd (formed-not i.current i.target i.limits tr h asked)
+planned-near i tr small (inl (_, h)) asked = absurd (formed-not i tr h asked)
 planned-near i tr small (inr (_, h)) asked = sought-near i tr small h asked
 
 -- ---- What `plan_axes` answers

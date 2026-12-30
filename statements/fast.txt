@@ -111,7 +111,7 @@ use crate::twice::{ max, min };
 use pairs::exact::Pair;
 use pairs::exact::two_prod;
 use pairs::once;
-use pairs::once::{ by, larger, minus, plus, twofold };
+use pairs::once::{ by, larger, minus, plus, smaller, twofold };
 use pairs::pair::{ add, multiply, subtract };
 use crate::group::{ Known, alone, arrives_in, certify, known_of, lands, roughly, spanned };
 use crate::group_answer::settle;
@@ -159,6 +159,7 @@ const TINY: f64 =
   2.4099198651028841e - 181;
 #[derive(Copy, Clone, Drop)] struct Past { over: f64, slope: f64, z: f64, more: f64, less: f64, size: f64, wide
   : f64, }
+#[derive(Copy, Clone, Drop)] struct Level { one: f64, two: f64, end: f64, first: f64, last: f64, }
 #[total] pub fn gap(s: &Sums, q: &Seen, time: f64) -> Option<(Reason, f64)>
   requires { specs.Ready q.now }
 #[total] pub fn easy(s: &Sums, q: &Seen, time: f64) -> bool
@@ -21969,8 +21970,23 @@ fl_none =
   tt in
   lin (fl-neg binary64 𝟘 & ap (fl binary64) same_) (reify atom) unfold follows in
   tt
-root_any : (x r : Float) → Good x → 𝟘 ≤ val x → abs (val x) ≤ power 158 → canonicalize r ≡ F.sqrt binary64 x →
-  Good r
+pub root_none : (x r : Float) → Good x → val x ≡ 𝟘 → canonicalize r ≡ F.sqrt binary64 x → Good r
+  × (val r ≡ 𝟘)
+root_none x r X none is =
+  let t_is : root_to_round (val x) ≡ 𝟘 =
+  ap root_to_round none ∙ root_to_round-zero in
+  let (finite, value) =
+  sqrt_val binary64 x X.0 (lin none (reify atom) unfold follows in
+  tt) (in_range _ (lin (ap abs t_is & plain 𝟘 (lin tt (reify atom) unfold follows in
+  tt) & wide) (reify atom) unfold follows in
+  tt)) in
+  let (good, v) =
+  subst (λ z. Good z
+  × (val z ≡ fl binary64 (root_to_round (val x)))) (sym (settled r _ is (finite, sqrt-fits binary64 x))) ((
+  finite, sqrt-fits binary64 x), value) in
+  (good, v ∙ ap (fl binary64) t_is ∙ fl_none)
+pub root_any : (x r : Float) → Good x → 𝟘 ≤ val x → abs (val x) ≤ power 158 → canonicalize r ≡ F.sqrt binary64
+  x → Good r
   × (𝟘 ≤ val r)
   × (abs (val r) ≤ power 80)
 root_any x r X x0 most is =
@@ -21985,22 +22001,10 @@ root_any x r X x0 most is =
   tt) (lin (ap (λ z. z * z) (plain (val r) r0) & near.below & most & sizes (val x)) (reify atom) unfold follows
   in
   tt))
-  | inl low ↦ let none : val x ≡ 𝟘 =
-  lin (low & x0) (reify atom) unfold follows in
-  tt in
-  let t_is : root_to_round (val x) ≡ 𝟘 =
-  ap root_to_round none ∙ root_to_round-zero in
-  let (finite, value) =
-  sqrt_val binary64 x X.0 x0 (in_range _ (lin (ap abs t_is & plain 𝟘 (lin tt (reify atom) unfold follows in
-  tt) & wide) (reify atom) unfold follows in
-  tt)) in
-  let (good, v) =
-  subst (λ z. Good z
-  × (val z ≡ fl binary64 (root_to_round (val x)))) (sym (settled r _ is (finite, sqrt-fits binary64 x))) ((
-  finite, sqrt-fits binary64 x), value) in
-  let r_is : val r ≡ 𝟘 =
-  v ∙ ap (fl binary64) t_is ∙ fl_none in
-  (good, lin r_is (reify atom) unfold follows in
+  | inl low ↦ let (R, r_is) =
+  root_none x r X (lin (low & x0) (reify atom) unfold follows in
+  tt) is in
+  (R, lin r_is (reify atom) unfold follows in
   tt, lin (ap abs r_is & plain 𝟘 (lin tt (reify atom) unfold follows in
   tt)) (reify atom) unfold follows in
   tt)]
@@ -25556,7 +25560,7 @@ from Rattle.fast.specs.GroupSteps use Fair
 from Rattle.fast.specs.Plain use Plain-Time
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Fits, Sided-Motion, Slight, Slight-by
-from Rattle.fast.types use gaps-Course, gaps-Past, gaps-Seen, level-Sums, sided-Sided
+from Rattle.fast.types use gaps-Course, gaps-Level, gaps-Past, gaps-Seen, level-Sums, sided-Sided
 from Rattle.pairs.specs use exact, Normal, part, power, size, Upto
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.LeastTime.Motion use Motion
@@ -25565,11 +25569,14 @@ from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 use reals.Rational.Rat as Q
-from std.Bool use cond
+from std.Bool use Bool, cond
 from reals.Rational.Rat use leb, nat, ℚ, ◌<◌ as ◌≺◌, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌
 abbrev pub Off-by : ℕ → ℚ → ℚ → ℚ → Type 0
 Off-by n s y x =
   size (x ⊟ y) ≼ part n ⊠ s
+abbrev pub Spares : ℚ → ℚ → ℚ → Type 0
+Spares s y x =
+  size (x ⊟ y) ≼ (9 // 8) ⊠ part 52 ⊠ size y ⊞ part 98 ⊠ s ⊞ part 900
 abbrev pub zero : Float
 zero =
   of_bits binary64 0
@@ -25627,9 +25634,9 @@ Looks-at v q l =
   × (IsFinite v.speed
   × Off-by 52 V V (val v.speed))
   × (IsFinite v.above
-  × Off-by 50 V (l.up ⊠ q.j ⊟ half) (val v.above))
+  × Spares (size U ⊞ size W) (l.up ⊠ q.j ⊟ half) (val v.above))
   × (IsFinite v.under
-  × Off-by 50 V (l.down ⊠ q.j ⊞ half) (val v.under))
+  × Spares (size U ⊞ size W) (l.down ⊠ q.j ⊞ half) (val v.under))
   × (IsFinite v.ends
   × Off-by 50 (size U ⊞ size W) (size U ⊞ size W) (val v.ends))
   × (IsFinite v.rise
@@ -25825,6 +25832,18 @@ abbrev pub Lacks-by : gaps-Seen → (s t may : Float) → Type 0
 Lacks-by v s t may =
   (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → gain-at q l s t ⊞ ((1 // 1) ⊟ part 52) ⊠ val
   may ≼ (3 // 2) ⊠ part 100 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 899
+abbrev pub gain-in : Ask → Bounds → (s : Float) → (T : ℚ) → ℚ
+gain-in q l s T =
+  let b =
+  faced s q.b in
+  let f =
+  faced s q.f in
+  ended-by (first-cap s l) ((1 // 2) ⊠ (T ⊞ (b ⊞ f))) b f (faced s (q.w ⊠ q.j ⊟ q.u ⊠ q.j))
+abbrev pub Ends-over : gaps-Seen → (s t may : Float) → (later : Bool) → Type 0
+Ends-over v s t may later =
+  (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (T : ℚ) → cond later (val t ⊠ q.j ≼ T) (T ≼
+  val t ⊠ q.j) → ((1 // 1) ⊟ part 52) ⊠ val may ≼ gain-in q l s T ⊞ part 100 ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f) ⊞ (3 //
+  2) ⊠ part 100 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 899
 abbrev pub top-speed : Float → Bounds → ℚ
 top-speed s l =
   cond (leb Q.𝟘 (val s)) l.up l.down
@@ -25853,6 +25872,21 @@ abbrev pub Stays-any : gaps-Seen → (s far from to : Float) → Type 1
 Stays-any v s far from to =
   (q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (T X w : ℝ) → real (val from) ≤ T → T ≤ real
   (val to) → Run q l s (real q.j * T) X w → Falls q s far (real q.j * T) X
+abbrev pub Ramp-below : gaps-Seen → (r : Float) → Type 0
+Ramp-below v r =
+  Timely r
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → val r ⊠ q.j ≼ size (q.b ⊟ q.f))
+abbrev pub End-over : gaps-Seen → (s may r : Float) → Type 0
+End-over v s may r =
+  Upto 100 r
+  × At-least-0 r
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (val r ≡ val may)
+  ⊎ (top-speed s l ⊠ q.j ≼ faced s (q.w ⊠ q.j) ⊞ val r))
+abbrev pub Way-over : gaps-Seen → (pace t r : Float) → Type 0
+Way-over v pace t r =
+  At-least-0 r
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → ((2 // 1) ⊠ ((1 // 1) ⊟ part 40) ⊠ val
+  pace ⊞ part 82 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j))) ⊠ (val t ⊠ q.j) ≼ val r)
 abbrev pub Held-up : (p h : Float) → Type 0
 Held-up p h =
   Upto 50 p
@@ -25913,7 +25947,7 @@ Past-of v s t x p h end r =
   × Last-peak x p h z k
   × (IsFinite r.z
   × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900))
-  × (IsFinite r.over
+  × (Upto 288 r.over
   × (way-past x p h e ⊞ part 53 ⊠ spared x p h e ⊞ part 603 ≼ val r.over ⊞ (D ⊟ own ⊠ T) ⊞ slack ⊠ T))
   × (IsFinite r.more
   × IsFinite r.less
@@ -25936,9 +25970,171 @@ Past-rate v s x p h end r =
   × Last-peak x p h z k
   × (IsFinite r.z
   × (size (val r.z ⊟ z) ≼ part 52 ⊠ size z ⊞ part 900))
-  × (IsFinite r.slope
+  × (Upto 134 r.slope
   × (rate-past x own p h z ⊞ part 39 ⊠ spared-rate x own p h (val end) ≼ val r.slope ⊞ part 96 ⊠ (size (q.u ⊠
   q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 680))
+abbrev pub peak-in : (b f a t : ℚ) → ℚ
+peak-in b f a t =
+  let c =
+  (1 // 2) ⊠ (t ⊞ (b ⊞ f)) in
+  cond (leb a c) a c
+abbrev pub hold-in : (b f a t : ℚ) → ℚ
+hold-in b f a t =
+  let c =
+  (1 // 2) ⊠ (t ⊞ (b ⊞ f)) in
+  cond (leb a c) ((2 // 1) ⊠ (c ⊟ a)) Q.𝟘
+abbrev pub way-with : (u b f p h : ℚ) → ℚ
+way-with u b f p h =
+  let M =
+  p ⊠ (p ⊞ h) in
+  (2 // 1) ⊠ u ⊠ (p ⊞ p ⊞ h ⊟ (b ⊞ f)) ⊞ (M ⊟ b ⊠ b) ⊠ (p ⊞ p ⊞ h) ⊟ (2 // 1) ⊠ f ⊠ (M ⊟ (1 // 2) ⊠ (b ⊠ b ⊞ f
+  ⊠ f)) ⊞ (2 // 3) ⊠ (b ⊠ b ⊠ b ⊟ f ⊠ f ⊠ f)
+abbrev pub rate-with : (u b f p h : ℚ) → ℚ
+rate-with u b f p h =
+  (2 // 1) ⊠ u ⊟ b ⊠ b ⊞ (2 // 1) ⊠ (p ⊠ (p ⊞ h)) ⊞ p ⊠ p ⊟ (2 // 1) ⊠ (p ⊠ f)
+abbrev pub way-in : (u b f a t : ℚ) → ℚ
+way-in u b f a t =
+  way-with u b f (peak-in b f a t) (hold-in b f a t)
+abbrev pub rate-in : (u b f a t : ℚ) → ℚ
+rate-in u b f a t =
+  rate-with u b f (peak-in b f a t) (hold-in b f a t)
+abbrev pub Next-time : (t y slope to r : Float) → Type 0
+Next-time t y slope to r =
+  Timely t → Timely to → val t ≼ val to → Upto 300 y → val y ≼ Q.𝟘 → Upto 170 slope → Timely r
+  × (val t ≼ val r)
+  × (val r ≼ val to)
+  × ((val slope ≼ Q.𝟘)
+  ⊎ (val slope ⊠ (val r ⊟ val t) ≼ ((1 // 1) ⊟ part 35) ⊠ Q.neg (val y) ⊞ part 700))
+abbrev pub Peak-below : Ask → Bounds → (s far t : Float) → Type 0
+Peak-below q l s far t =
+  let T =
+  val t ⊠ q.j in
+  way-in (faced s (q.u ⊠ q.j)) (faced s q.b) (faced s q.f) (first-cap s l) T ⊞ val far ⊞ part 610 ≼ faced s ((
+  2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊞ part 88 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊠ T
+abbrev pub Falls-to : Ask → (s far : Float) → (t X : ℝ) → Type 0
+Falls-to q s far t X =
+  X + X ≤ real (faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊟ val far ⊟ part 610) + real (part 88 ⊠ (size (q.u ⊠ q.j
+  ) ⊞ size (q.w ⊠ q.j))) * t
+abbrev pub Short-until : gaps-Seen → (s far from to t : Float) → Type 1
+Short-until v s far from to t =
+  Timely t
+  × (val from ≼ val t)
+  × (val t ≼ val to)
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (size (q.b ⊟ q.f) ≼ ((1 // 1) ⊞ part 20)
+  ⊠ (val from ⊠ q.j))
+  × (Peak-below q l s far t → (T X w : ℝ) → real (val from) ≤ T → T ≤ real (val t) → Run q l s (real q.j * T) X
+  w → Falls-to q s far (real q.j * T) X))
+abbrev pub A-cap : Float → Type 0
+A-cap cap =
+  IsFinite cap
+  × (part 20 ≼ val cap)
+  × (val cap ≼ power 30)
+abbrev pub Within-change : (x cap : Float) → ℚ → Type 0
+Within-change x cap least =
+  (least ≼ val cap)
+  × (Q.𝟘 ≼ least → least ⊠ least ≼ (nat 1 ⊞ (9 // 8) ⊠ part 52) ⊠ val x)
+abbrev pub Takes-up : (x cap : Float) → ℚ → Float → Type 0
+Takes-up x cap least r =
+  Upto 92 r
+  × ((val r ≡ Q.𝟘)
+  ⊎ (part 540 ≼ val r))
+  × ((p h : ℚ)
+  × (least ≼ p)
+  × (Q.𝟘 ≼ p)
+  × (p ≼ val cap)
+  × (Q.𝟘 ≼ h)
+  × ((h ≡ Q.𝟘)
+  ⊎ (p ≡ val cap))
+  × (p ⊠ (p ⊞ h) ≼ (nat 1 ⊞ part 50) ⊠ val x)
+  × (p ⊞ p ⊞ h ≼ (nat 1 ⊞ (7 // 8) ⊠ part 51) ⊠ val r)
+  × (val r ≼ (nat 1 ⊞ part 50) ⊠ (p ⊞ p ⊞ h)))
+abbrev pub room-up : Ask → Bounds → Float → ℚ
+room-up q l s =
+  top-speed s l ⊠ q.j ⊟ faced s (q.u ⊠ q.j)
+abbrev pub room-down : Ask → Bounds → Float → ℚ
+room-down q l s =
+  top-speed s l ⊠ q.j ⊟ faced s (q.w ⊠ q.j)
+abbrev pub level-off : Ask → Bounds → Float → ℚ
+level-off q l s =
+  part 50 ⊠ (room-up q l s ⊞ room-down q l s) ⊞ part 51 ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f) ⊞ part 96 ⊠ (size (q.u ⊠ q.j
+  ) ⊞ size (q.w ⊠ q.j)) ⊞ part 830
+abbrev pub falling : ℚ → ℚ
+falling f =
+  cond (leb Q.𝟘 f) Q.𝟘 ((1 // 2) ⊠ (f ⊠ f))
+abbrev pub Changes-by : Ask → Bounds → (s end one two e : Float) → Type 0
+Changes-by q l s end one two e =
+  let P =
+  room-up q l s in
+  let R =
+  room-down q l s in
+  let b =
+  faced s q.b in
+  let f =
+  faced s q.f in
+  let m =
+  level-off q l s in
+  (IsFinite one
+  × (Q.𝟘 ≼ val one)
+  × ((Q.𝟘 ≼ b → b ⊠ b ≼ P ⊞ (1 // 2) ⊠ (b ⊠ b)) → val one ≼ P ⊞ (1 // 2) ⊠ (b ⊠ b) ⊞ m))
+  × (IsFinite e
+  × (val e ≼ val end)
+  × (val e ≼ R ⊟ falling f ⊞ m)
+  × ((val end ≼ val e)
+  ⊎ (R ⊟ falling f ≼ val e ⊞ m)))
+  × (IsFinite two
+  × (Q.𝟘 ≼ val two)
+  × (val two ≼ R ⊟ val e ⊞ (1 // 2) ⊠ (f ⊠ f) ⊞ m))
+abbrev pub Changes : gaps-Seen → (s end one two e : Float) → Type 0
+Changes v s end one two e =
+  Upto 70 one
+  × Upto 70 two
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → Changes-by q l s end one two e
+  × (Q.𝟘 ≼ faced s q.b → faced s q.b ⊠ faced s q.b ≼ (nat 1 ⊞ (9 // 8) ⊠ part 52) ⊠ val one)
+  × (Q.𝟘 ≼ Q.neg (faced s q.f) → faced s q.f ⊠ faced s q.f ≼ (nat 1 ⊞ (9 // 8) ⊠ part 52) ⊠ val two))
+abbrev pub Level-of : gaps-Seen → (s end : Float) → gaps-Level → Type 0
+Level-of v s end x =
+  Upto 70 x.one
+  × Upto 70 x.two
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → Changes-by q l s end x.one x.two x.end
+  × ((cap : Float)
+  × (val cap ≡ first-cap s l)
+  × Takes-up x.one cap (faced s q.b) x.first)
+  × ((cap : Float)
+  × (val cap ≡ last-cap s l)
+  × Takes-up x.two cap (Q.neg (faced s q.f)) x.last))
+abbrev pub Some-time : Float → Type 0
+Some-time r =
+  Upto 92 r
+  × (Q.𝟘 ≼ val r)
+abbrev pub At-level : gaps-Seen → Float → gaps-Level → Float → Type 0
+At-level v s x r =
+  IsFinite r
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → (t : Float) → IsFinite t → Q.𝟘 ≼ val t →
+  val r ≼ val t → (nat 1 ⊞ part 51) ⊠ (val x.first ⊞ val x.last) ≼ val t ⊠ q.j ⊞ faced s q.b ⊟ faced s q.f ⊞
+  part 900)
+abbrev pub level-way : Ask → Bounds → Float → gaps-Level → ℚ → ℚ
+level-way q l s x T =
+  let P =
+  room-up q l s in
+  let R =
+  room-down q l s in
+  let b =
+  faced s q.b in
+  let f =
+  faced s q.f in
+  (P ⊞ R) ⊠ (T ⊞ b ⊟ f) ⊟ val x.one ⊠ val x.first ⊟ val x.two ⊠ val x.last ⊞ (P ⊟ R) ⊠ b ⊞ (P ⊟ R ⊞ (2 // 1) ⊠
+  val x.end) ⊠ f ⊞ (2 // 3) ⊠ (b ⊠ b ⊠ b ⊟ f ⊠ f ⊠ f)
+abbrev pub Over-level : gaps-Seen → (s t : Float) → gaps-Level → Float → Type 0
+Over-level v s t x r =
+  Upto 290 r
+  × ((q : Ask) (l : Bounds) → Sound q → Limits q l → Looks-at v q l → let T =
+  val t ⊠ q.j in
+  let speeds =
+  size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) in
+  size q.b ≼ T → size q.f ≼ T → val x.one ≼ room-up q l s ⊞ (1 // 2) ⊠ (q.b ⊠ q.b) ⊞ level-off q l s → val
+  x.first ⊞ val x.last ≼ (5 // 2) ⊠ T → level-way q l s x T ⊞ T ⊠ (part 45 ⊠ (room-up q l s ⊞ room-down q l s)
+  ⊞ part 46 ⊠ (q.b ⊠ q.b ⊞ q.f ⊠ q.f)) ⊞ part 700 ≼ val r ⊞ faced s ((2 // 1) ⊠ q.d ⊠ (q.j ⊠ q.j)) ⊟ (faced s (
+  q.u ⊠ q.j) ⊞ faced s (q.w ⊠ q.j)) ⊠ T ⊞ (3 // 4) ⊠ part 88 ⊠ speeds ⊠ T)
 
 == rattle/fast/specs/GroupNear.antt
 from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌, ◌^◌
@@ -27513,10 +27709,10 @@ pub from Rattle.fast.specs.Near use Alike, all-of, Arc-near, Arc-sized, bend-of,
   Cornered, Done, Early, Falls-short, fast-at, first-by, forwards, Follows-any, From-ramp, gain-of, Good,
   last-by, Lasted, Later, Leads-by, less-by, Lasts-as, less-of, Limit-near, Limits-hold, Look-sized, Looks,
   Misses-by, Modest, Moment, Narrow, needs, Outlasts, Held-with, Over-corner, Raise, pace-at, past-at, peak-of
-  , Planned, Planned-raised, Planned-late, Planned-found, Planned-after, Ramped, Ramped-with, Reach, Reached,
-  Rises, Roomy, row-lasts, seen-from, Share-of, Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by,
-  Unbeaten-by, Unmatched, Unpeaked, Unpeaked-in, way-by, Wide-by, wider, Bowed-under, Held-under, Bent-near,
-  Legs, Units
+  , Planned, Planned-raised, Ramped, Ramped-with, Reach, Reached, Rises, Roomy, row-lasts, seen-from, Share-of
+  , Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unpeaked, Unpeaked-in
+  , way-by, Wide-by, wider, Bowed-under, Held-under, Bent-near, Legs, Units, Planned-late, Planned-found,
+  Planned-after
 pub mod Rest
 pub from Rattle.fast.specs.Rest use alike-row, Cubed, Like, Over-by, Rest-asked, Rest-cruises, Rest-held,
   rest-lasts, Rest-lasts, Rest-late, Rest-limits, Rest-long, Rest-row, Rest-time, Rest-way, Rest-words,
@@ -27538,9 +27734,10 @@ pub mod Short
 pub mod GroupGaps
 pub from Rattle.fast.specs.GroupGaps use both-ways, Arrives, Ends-near, over-counts, Over-counts, Room-over,
   Caps-of, first-cap, last-cap, Limits, Looks-at, Standing, Stands, top-speed, Viewed-sided, zero, Held-up,
-  Past-of, Past-rate, Stays-any, Stays-short, Small-room, At-least-0, Barred, Barred-before, Course-of, Coursed
-  , Covers-between, faced, gain-at, ended-by, Gained-by, In-caps, Lacks-by, Left-at, Off-by, Peak-of, Rounds-to
-  , One-way, Ready, Rooms-over, Timely, Viewed
+  Past-of, Past-rate, Next-time, Short-until, Stays-any, Stays-short, Small-room, At-least-0, Barred,
+  Barred-before, Course-of, Coursed, Covers-between, faced, gain-at, ended-by, Gained-by, In-caps, Lacks-by,
+  Left-at, Off-by, Peak-of, Rounds-to, One-way, Ready, Rooms-over, Timely, Viewed, A-cap, Changes, Some-time,
+  Level-of, Over-level, At-level, Takes-up, Within-change, Ramp-below, End-over, Way-over, Ends-over, gain-in
 
 == rattle/fast/specs/Near.antt
 from Prim.Native.Nat use ◌^◌, ℕ
