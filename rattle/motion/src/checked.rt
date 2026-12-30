@@ -434,6 +434,9 @@ pub(crate) fn jerk<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let (start, target) = seen(input, 1.0);
     let (v, a, j) = (input.limits.v_max, input.limits.a_max, input.limits.j_max);
+    if let Some(q) = one::resting(&start, &target, &Limits { v_max: v, a_max: a, j_max: j, v_min: 0.0, a_min: 0.0 }) {
+        return Ok(smooth(input, &q, 1.0));
+    }
     if !raises(input.current.v, v) || !raises(input.current.a, a) {
         return Err(refusal(input, true));
     }
@@ -652,6 +655,10 @@ pub fn told(start: &State, target: &State, by: Units) -> (State, State)
             → Told r (whole (2 ^ k)) start.now target.now result.0 result.1
     }
 {
+    if by.time == 1.0 && by.length == 1.0 {
+        let (from, to) = placed(start.p, target.p);
+        return (State { p: from, v: sized(start.v), a: 0.0 }, State { p: to, v: sized(target.v), a: target.a });
+    }
     let (from, to) = placed_in(over(start.p, by.length, 1), over(target.p, by.length, 1), by.time, 2);
     (State { p: from, v: paced(start.v, by), a: 0.0 }, State { p: to, v: paced(target.v, by), a: target.a })
 }
@@ -696,7 +703,7 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
     let free = missing(v);
     let (start, target) = told(start, target, by);
     let (v, a) = (counted(over(over(v, by.length, 1), by.time, 1)), over(a, by.length, 1));
-    if !missing(v) && target.v != 0.0 {
+    if !missing(v) {
         if let Ok((tr, _)) = ramps(input, &start, &target, &Limits { v_max: v, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 }, by) {
             return Ok(tr);
         }
@@ -734,7 +741,28 @@ pub(crate) fn plain<level l>(input: &Input) -> Result<Trajectory, Error>
 {
     let start = State { p: input.current.p, v: input.current.v, a: 0.0 };
     let target = State { p: input.target.p, v: input.target.v, a: input.target.a };
+    let limits = Limits { v_max: input.limits.v_max, a_max: input.limits.a_max, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
+    if let Some(q) = plain::resting(&start, &target, &limits) {
+        return Ok(ramped(input, &q, Units { time: 1.0, length: 1.0 }));
+    }
+    if let Some(motion) = readily(input, &start, &target, &limits) {
+        return Ok(motion);
+    }
     sliding(input, &start, &target, input.limits.v_max, input.limits.a_max)
+}
+
+// A request with all its limits, not of a very short motion, if the planner reads its numbers as they are.
+#[total]
+fn readily<level l>(input: &Input, start: &State, target: &State, limits: &Limits) -> Option<Trajectory>
+    where l >= 1, logic l
+{
+    if missing(limits.v_max) || !((target.p - start.p).abs() + (start.v.abs() + target.v.abs()) >= 0.000000001) {
+        return None;
+    }
+    match plain::plan_raised(start, target, limits, &mut 0) {
+        Ok(q) => Some(ramped(input, &q, Units { time: 1.0, length: 1.0 })),
+        Err(_) => None,
+    }
 }
 
 // Velocity control under a jerk limit: the speed is the place, the acceleration the speed, and the jerk limit the acceleration limit.

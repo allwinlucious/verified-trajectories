@@ -12,7 +12,9 @@ use crate::near::{balanced, fastest, pulse, right_from, span, summed, unbeaten};
 use crate::one_answer::{closer, guess, length, words};
 use crate::one_check::{LASTS, Limits, State, Stretch, accept, bounded, faults, onward, stretch, turned};
 use crate::plain::Joint;
+use crate::plain_check::{LATEST, range, sized};
 use crate::raise;
+use crate::twice::{max, min};
 use crate::why;
 
 /// A motion in the reading in which its hold at the first peak comes first: read backwards in time if `back`.
@@ -89,23 +91,35 @@ fn short(s: &Sums, down: bool) -> Row {
     turned(v.back, &pulse(s, &v))
 }
 
-/// From rest to rest the level 0 is the first and does not reach the target. Then nothing may be missed, and this is the fastest motion.
+/// From rest to rest by its formula, in plain floats: what the table allows is a thousand times what they lose, and nothing jumps there. The peak is a cube root,
+/// or the limit of the acceleration with a hold that is a square root, or what the limit of the speed leaves with a cruise.
 #[inline(always)]
 #[total]
-fn resting<level l>(s: &Sums) -> Option<Plan>
+pub fn resting<level l>(start: &State, target: &State, limits: &Limits) -> Option<Plan>
     where l >= 1, logic l
-    requires { specs.Held s.now }
-    ensures answers { (p : _) → result ≡ Some p → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Answered o q p }
+    ensures answers { (p : _) → result ≡ Some p → specs.Planned start.now target.now limits.now p }
 {
-    if !((s.u.high == 0.0) & (s.w.high == 0.0) & (s.a0 == 0.0) & (s.af == 0.0) & (s.d2.high != 0.0)) {
+    let (v, a, j) = (limits.v_max, limits.a_max, limits.j_max);
+    let d = target.p - start.p;
+    if !((start.v == 0.0) & (start.a == 0.0) & (target.v == 0.0) & (target.a == 0.0) & (limits.v_min == 0.0) & (limits.a_min == 0.0))
+        || !(range(v) & range(a) & range(j) & sized(start.p) & sized(target.p) & sized(d) & (d != 0.0))
+    {
         return None;
     }
-    let (v, at) = onward(s, view(s, s.d2.high < 0.0), 0.0, false);
-    if at.why != 0 {
-        return None;
-    }
-    let x = fastest(s, v, &at)?;
-    if (size(x.time.high) <= 1e90) && faults(s, &v, x.time, &x.row, false) == 0 { Some(done(s, &v, x.time, &x.row, false)) } else { None }
+    let (way, top, square) = (d.abs() * (j * j), v * j, a * a);
+    let (p, h) = if way <= 2.0 * square * a {
+        (min((0.5 * way).cbrt_nearest(), a), 0.0)
+    } else {
+        (a, max((way / a + 0.25 * square).sqrt() - 1.5 * a, 0.0))
+    };
+    let row = if p * (p + h) <= top {
+        Row { p, z: p, h, k: h, c: 0.0 }
+    } else {
+        let (p, h) = if top <= square { (min(top.sqrt(), a), 0.0) } else { (a, max(top / a - a, 0.0)) };
+        Row { p, z: p, h, k: h, c: max(way / top - (2.0 * p + h), 0.0) }
+    };
+    let time = (4.0 * row.p + 2.0 * row.h + row.c) / j;
+    if time < LATEST { Some(Plan { down: d < 0.0, back: false, row, time, near: false, jerk: j }) } else { None }
 }
 
 /// The motion of one joint. `near::check` says yes to it.
@@ -116,10 +130,10 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     ensures planned { (p : _) → result ≡ Ok p → specs.Planned start.now target.now limits.now p }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
-    let s = accept(start, target, limits, false)?;
-    if let Some(p) = resting(&s) {
+    if let Some(p) = resting(start, target, limits) {
         return Ok(p);
     }
+    let s = accept(start, target, limits, false)?;
     let (v, at) = stretch(&s, false);
     let quick = fastest(&s, v, &at);
     if let Some(x) = &quick {
