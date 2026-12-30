@@ -686,11 +686,11 @@ def paced(planner, asked, least, cycle, waits=None):
     if len(kinds) > 1 or n > MANY or waits:
         moves, turns, before = (Move * n)(), (Ramps * n)(), (ctypes.c_double * (2 * n))(*(x for w in waits or [(0.0, 0.0)] * n for x in w))
         code = planner.call("fast_mixed_group", joints, moves, turns, ctypes.c_size_t(n), before, ctypes.c_size_t(2 * n), *more)
-        planner.raised = tries.value == 2
+        planner.raised = tries.value in (2, 3)
         return code, [(q, m if x[8] < INF else r) for x, q, m, r in zip(asked, joints, moves, turns)], cycles.value
     answers = ((Move if kinds == {True} else Ramps) * n)()
     code = planner.call("fast_paced_group" if kinds == {True} else "fast_paced_plain_group", joints, answers, *more)
-    planner.raised = tries.value == 2
+    planner.raised = tries.value in (2, 3)
     return code, list(zip(joints, answers)), cycles.value
 
 

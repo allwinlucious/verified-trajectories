@@ -1,11 +1,25 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Plan ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, false, true, ℕ, ◌≡◌, ◌⊎◌, ◌+◌, ◌-◌
-from Rattle.motion.crate.needs use plan-settled-returns-goal
+from RattleGenerated.Prelude use Bool, Err, false, Lift, None, Option, Result, Some, true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌+◌, ◌-◌
+from Rattle.motion.types use input-Error, input-Input, InvalidInput, reason-Reason, reason-Rule, sample-Trajectory, TargetVelocity
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.specs.Answer use calm, Kept, Planned, Planned-even, ramping, Safe, Searched, special
+from Rattle.motion.specs.Apart use Keeps-sided, Sided
+from Rattle.motion.specs.Braking use Settles, steer
+from Rattle.motion.specs.Reason use Checked, Holds, HoldsEven, HoldsSided
+from Rattle.motion.specs.Rules use HoldsFor
+from Rattle.motion.specs.Sides use sided
+from Rattle.motion.specs.Special use Keeps-rules, Opened, Ramped
+from Rattle.motion.specs.Lemmas.Aims use all-kept, calmly
+from Rattle.motion.crate.proofs.Chosen use broken-of
+from Rattle.motion.crate.proofs.StopGoals use formed-safe
+from RattleSep.Proofs.Ieee.Bits use to_bits-lt
+from RattleFloats.Ieee use binary64
+from Rattle.motion.crate.needs use plan-settled-returns-goal, plan-plan-returns-then-is_some-clause-planned-goal, plan-plan-formed-requires-goal, plan-plan-returns-in-Some-clause-safe-goal, plan-plan-returns-in-Some-clause-least-goal
 from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, not_false, not_true
 from Rattle.motion.crate.proofs.Numbers use value_zero
-from Rattle.motion.specs use value, mag, Raise, Settled, settling
+from Rattle.motion.specs use extended, Finite, value, mag, Raise, Settled, settling
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use atom, follows, lin, ring, alike
 from native.Rat use total, ≤_antisymm
@@ -149,3 +163,76 @@ plan-settled-returns k =
             ] in
         subst (λ v. Settled a.v0 a.a0 a.v a.j a.cur v) (sym n.value-is) (inr (kept, refl))
     ]
+
+-- ---- The answer of `plan`
+
+-- A request by velocity to a speed that is held asks for what the formula can give.
+settling-end : (i : input-Input) → ((s : reason-Rule) → Holds i s) → calm i ≡ true → Settles i.target
+settling-end i all is = (by (sided i) refl (all TargetVelocity), (calmly i is).1)
+  where
+    even' : (e : Bool) → HoldsFor e i TargetVelocity → Finite (to_bits i.target.v)
+    even' true h = h
+    even' false h = h
+    by : (b : Bool) → sided i ≡ b → cond b (HoldsSided i.control i TargetVelocity) (HoldsEven i TargetVelocity) → Finite (to_bits i.target.v)
+    by true _ h = h
+    by false _ h = even' (extended i) h
+
+kept-by : (i : input-Input) → ((s : reason-Rule) → Holds i s) → Kept i
+kept-by i all = by (sided i) all
+  where
+    by : (b : Bool) → ((s : reason-Rule) → cond b (HoldsSided i.control i s) (HoldsEven i s)) → cond b (Keeps-sided i) (Keeps-rules i)
+    by true h = h
+    by false h = h
+
+-- No rule is broken if `check` names none.
+fine : (i : input-Input) (o : Option reason-Reason) (b : Bool) → Checked i o → (b ≡ false → o ≡ None) → b ≡ false → (s : reason-Rule) → Holds i s
+fine i o b h none is = subst (Checked i) (none is) h
+
+broken : (i : input-Input) (o : Option reason-Reason) → Checked i o → o ≢ None → ¬ (Kept i)
+broken i None h some all = some refl
+broken i (Some r) h some all = broken-of i r h (all-kept i all)
+
+refused : (i : input-Input) → ¬ (Kept i) → Planned i (Err InvalidInput)
+refused i bad = inr ((λ h. bad h.0.0), by (sided i) refl)
+  where
+    by : (b : Bool) → sided i ≡ b → cond b (Sided i (Err InvalidInput)) (Planned-even i (Err InvalidInput))
+    by true is = record { lower = λ all. bad (subst (λ b. cond b (Keeps-sided i) (Keeps-rules i)) (sym is) all) }
+    by false is = even' (special i) (ramping i.control i)
+      where
+        rules : ¬ (Keeps-rules i)
+        rules all = bad (subst (λ b. cond b (Keeps-sided i) (Keeps-rules i)) (sym is) all)
+        even' : (s r : Bool) → cond s (Lift (Opened i (Err InvalidInput))) (cond r (Lift (Ramped i (Err InvalidInput))) (Searched i (Err InvalidInput)))
+        even' true r = record { lower = inl (rules, refl) }
+        even' false true = record { lower = rules }
+        even' false false = record { lower = rules }
+
+-- The formula answers for the request itself.
+steered-safe : (i : input-Input) (r : Result sample-Trajectory input-Error) → calm i ≡ true → Safe (steer i.current i.target i.limits) r → Safe i r
+steered-safe i r is = subst (λ i. Safe i r) (λ n. record { control = sym (calmly i is).0 n; current = i.current; target = i.target; limits = i.limits; })
+
+option-some : (o : Option reason-Reason) (b : Bool) → b ≡ (elim o [ Some _ ↦ true | None ↦ false ]) → (b ≡ true → o ≢ None) × (b ≡ false → o ≡ None)
+option-some None b is = ((λ on. absurd (false≢true (sym is ∙ on))), λ _. refl)
+option-some (Some r) b is = ((λ _ no. subst (λ (o : Option reason-Reason). elim o [ Some _ ↦ ⊤ | None ↦ ⊥ ]) no tt), λ off. absurd (false≢true (sym off ∙ is)))
+
+pub plan-plan-returns-then-is_some-clause-planned {𝓁} : plan-plan-returns-then-is_some-clause-planned-goal {𝓁}
+plan-plan-returns-then-is_some-clause-planned k =
+    refused k.args.input.now (broken k.args.input.now _ k.check.ensures.checked ((option-some _ _ k.is_some.ensures.value).0 k.if-is_some.is))
+
+pub plan-plan-formed-requires {𝓁} : plan-plan-formed-requires-goal {𝓁}
+plan-plan-formed-requires k =
+    settling-end k.args.input.now (fine k.args.input.now _ _ k.check.ensures.checked (option-some _ _ k.is_some.ensures.value).1 k.if-is_some.is) (sym k.calm.ensures.value ∙ k.if-calm.is)
+
+pub plan-plan-returns-in-Some-clause-safe {𝓁} : plan-plan-returns-in-Some-clause-safe-goal {𝓁}
+plan-plan-returns-in-Some-clause-safe k =
+    let i = k.args.input.now in
+    let r = k.ranges in
+    let is : calm i ≡ true = sym k.calm.ensures.value ∙ k.if-calm.is in
+    steered-safe i _ is (formed-safe i.current i.target i.limits _
+      (r.input-current-p.0, r.input-current-v.0, r.input-current-a.0, r.input-target-p.0, r.input-target-v.0, r.input-target-a.0,
+       r.input-limits-v_max.0, r.input-limits-a_max.0, r.input-limits-j_max.0)
+      (to_bits-lt binary64 i.target.a r.input-target-a.0)
+      (settling-end i (fine i _ _ k.check.ensures.checked (option-some _ _ k.is_some.ensures.value).1 k.if-is_some.is) is)
+      (k.formed.ensures.value _ k.in-Some.is))
+
+pub plan-plan-returns-in-Some-clause-least {𝓁} : plan-plan-returns-in-Some-clause-least-goal {𝓁}
+plan-plan-returns-in-Some-clause-least k _ _ = k.formed.ensures.least _ k.in-Some.is

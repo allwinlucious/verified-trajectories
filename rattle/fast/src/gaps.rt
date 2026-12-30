@@ -760,8 +760,15 @@ fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64) ->
 /// Until when a way that is `y` past its target, less than 0, and grows at most so fast surely stays there.
 #[inline(always)]
 #[total]
-fn until(t: f64, y: f64, slope: f64, to: f64) -> f64 {
-    if slope <= 0.0 { to } else { min(t - 0.999999999 * y / slope, to) }
+fn until(t: f64, y: f64, slope: f64, to: f64) -> f64
+    ensures step { specs.Next-time t y slope to result }
+{
+    if slope <= 0.0 {
+        return to;
+    }
+    let next = min(t - 0.999999999 * y / slope, to);
+    // Next to t the rounding of the time can be more than the step.
+    if (t <= next) & (next <= to) & timely(next) & (slope * (next - t) <= -0.9999999995 * y) { next } else { t }
 }
 
 /// Whether the motion with one peak falls short by more than `far` from one time to the other: no motion of the same time gets further. Each
@@ -774,6 +781,10 @@ fn peaked<level l>(q: &Seen, sign: f64, far: f64, from: f64, to: f64) -> bool
     requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room far }
     ensures falls { result ≡ true → specs.Stays-any q.now sign far from to }
 {
+    // The time is enough for the change of the acceleration, but for a little.
+    if by(by(from, q.jerk), 1.0000001) < once::size(minus(q.b, q.f)) {
+        return false;
+    }
     let mut t = from;
     for _ in 0..16 {
         let x = course(q, sign, t);
@@ -781,7 +792,7 @@ fn peaked<level l>(q: &Seen, sign: f64, far: f64, from: f64, to: f64) -> bool
         let r = past(q, sign, t, &x, p, h, 0.0);
         let y = r.over + far;
         let slope = (r.slope + (p + x.mean) * (p + r.z)) * q.jerk;
-        if !((y < 0.0) & (slope < f64::INFINITY)) {
+        if !(y < 0.0) {
             return false;
         }
         if t >= to {
@@ -856,22 +867,65 @@ fn can(q: &Seen, sign: f64, time: f64, may: f64, side: f64) -> bool {
     (more - off >= may) & (side * (one_peak(&x).0 + x.mean) >= 0.0)
 }
 
-/// The time in which the speed changes by this from one acceleration of 0 to the next.
+/// How long a change of the speed takes with a peak up to the limit, with a jerk of 1.
 #[inline(always)]
 #[total]
-fn changing(x: f64, cap: f64) -> f64 {
-    if x > cap * cap { x / cap + cap } else { 2.0 * x.sqrt() }
+fn changing(x: f64, cap: f64) -> f64
+    requires { specs.At-least-0 x × specs.Upto 70 x × specs.A-cap cap }
+    ensures takes { (least : _) → specs.Within-change x cap least → specs.Takes-up x cap least result }
+{
+    if x > cap * cap { x / cap + cap } else { once::double(x.sqrt()) }
 }
 
-/// What the speed is to change by up to its limit, from the start and to an end that is `end` faster than the target.
+/// A motion at the limit of the speed: what the speed is to change by up to the limit and from it, and how long both take.
+#[derive(Copy, Clone, Drop)]
+struct Level {
+    one: f64,
+    two: f64,
+    /// By how much its end is faster than the target.
+    end: f64,
+    first: f64,
+    last: f64,
+}
+
+/// How much the speed changes up to the limit and from it, where the end is `end` faster than the target, or as much as a motion can end that
+/// keeps the limit. The last number is how much faster it is.
 #[inline(always)]
 #[total]
-fn to_limit(q: &Seen, sign: f64, end: f64) -> (f64, f64)
+fn changes(q: &Seen, sign: f64, end: f64) -> (f64, f64, f64)
     requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
+    ensures changes { specs.Changes q.now sign end result.0 result.1 result.2 }
 {
-    let change = facing(sign, q.change);
+    let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
     let top = if sign > 0.0 { q.above } else { q.under };
-    (max(top + 0.5 * (change + q.b * q.b), 0.0), max(top - 0.5 * change - end + 0.5 * (q.f * q.f), 0.0))
+    let (bb, ff) = (b * b, f * f);
+    let over = top - 0.5 * change;
+    let (most, least) = if f < 0.0 { (over - 0.5 * ff, ff + FLOOR) } else { (over, 0.0) };
+    let end = min(end, most);
+    let one = max(top + 0.5 * (change + bb), if b > 0.0 { bb + FLOOR } else { 0.0 });
+    let two = max(over - end + 0.5 * ff, least);
+    (one, two, end)
+}
+
+#[inline(always)]
+#[total]
+fn to_limit(q: &Seen, sign: f64, end: f64) -> Level
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
+    ensures level { specs.Level-of q.now sign end result }
+{
+    let (one, two, end) = changes(q, sign, end);
+    let (up, down) = q.caps(sign);
+    Level { one, two, end, first: changing(one, up), last: changing(two, down) }
+}
+
+/// From when on a motion has the time for both changes.
+#[inline(always)]
+#[total]
+fn reached(q: &Seen, sign: f64, x: &Level) -> f64
+    requires { specs.Ready q.now × specs.One-way sign × specs.Some-time x.now.first × specs.Some-time x.now.last }
+    ensures from { specs.At-level q.now sign x.now result }
+{
+    max((x.first + x.last) * 1.0000000000000009 - (facing(sign, q.b) - facing(sign, q.f)), 0.0) * 1.0000000000000009 / q.jerk
 }
 
 /// From when on the furthest motion with this end gets to the limit of the speed.
@@ -880,12 +934,29 @@ fn to_limit(q: &Seen, sign: f64, end: f64) -> (f64, f64)
 fn cruising(q: &Seen, sign: f64, end: f64) -> f64
     requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
 {
-    let (one, two) = to_limit(q, sign, end);
-    let (first, last) = q.caps(sign);
-    max((changing(one, first) + changing(two, last)) * 1.0000000000000009 - (facing(sign, q.b) - facing(sign, q.f)), 0.0) * 1.0000000000000009 / q.jerk
+    reached(q, sign, &to_limit(q, sign, end))
 }
 
-/// Whether a motion with a cruise falls short by more than `far`: its way grows with the time, so the last one decides.
+/// Twice how far the motion at the limit gets past the target in the time, with room for the roundings and for those of the level.
+#[inline(always)]
+#[total]
+fn over_level(q: &Seen, sign: f64, time: f64, x: &Level) -> f64
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely time × (end : _) × specs.Small-room end × specs.Level-of q.now sign end x.now }
+    ensures over { specs.Over-level q.now sign time x.now result }
+{
+    let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
+    let top = if sign > 0.0 { q.above } else { q.under };
+    // How much less way the two changes make than the limit all the time, twice.
+    let lost = x.one * x.first + x.two * x.last;
+    let span = time * q.jerk;
+    let (bb, ff) = (b * b, f * f);
+    let ends = 0.6666666666666666 * (ff * f - bb * b) - change * b - (change + 2.0 * x.end) * f;
+    let way = sign * left(q, time);
+    let size = 4.0 * top + bb + ff;
+    2.0 * top * (span + (b - f)) - lost - (way + ends) + (16.0 * WIDE * (span * size + way.abs()) + TINY)
+}
+
+/// The same once that motion is at the limit of the speed.
 #[inline(always)]
 #[total]
 fn cruised<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -> bool
@@ -893,18 +964,8 @@ fn cruised<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64)
     requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room end × specs.Small-room far }
     ensures falls { result ≡ true → specs.Stays-short q.now sign end far from to }
 {
-    let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
-    let top = if sign > 0.0 { q.above } else { q.under };
-    let (one, two) = to_limit(q, sign, end);
-    let (up, down) = q.caps(sign);
-    let (first, last) = (changing(one, up), changing(two, down));
-    // How much less way the two changes make than the limit all the time, twice.
-    let lost = one * first + two * last;
-    let span = to * q.jerk;
-    let ends = -change * b - 0.6666666666666666 * (b * b * b) - (change + 2.0 * end) * f + 0.6666666666666666 * (f * f * f);
-    let way = sign * left(q, to);
-    let size = 4.0 * top + b * b + f * f + change.abs();
-    (from >= cruising(q, sign, end)) & (2.0 * top * (span + (b - f)) - lost - (way + ends) + WIDE * (span * size + way.abs()) + far < 0.0)
+    let x = to_limit(q, sign, end);
+    (from >= reached(q, sign, &x)) & (over_level(q, sign, to, &x) + far < 0.0)
 }
 
 /// Whether the furthest motion falls short at all times between these two. Its end is as fast as it may be but between two times, and there it

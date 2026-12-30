@@ -76,8 +76,30 @@ pub fn on_pace<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], near: &
     Ok((time, k, first))
 }
 
-/// The same without waits, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th.
-/// `tries`: 0, or 1 if the raised limits were tried, 2 if the answer is under them.
+/// The motions under limits raised by a hair, for joints of which some starts and some arrives in motion: when they arrive, and their cycles.
+#[inline(never)]
+#[total]
+fn raised<level l>(joints: &[Joint], pace: &Pace, until: f64, out: &mut [Move]) -> Option<(f64, f64)>
+    where l >= 1, logic l
+    ensures { (r : _) → result ≡ Some r → specs.Raised-on (specs.Group-on specs.table pace.now (specs.unwaited (length joints.now))) joints.now out.new r.0 r.1 }
+{
+    let n = joints.len();
+    if (n == 0) | (n > MOST) || !under_way(joints) {
+        return None;
+    }
+    let mut wide = [joints[0]; MOST];
+    if !widen(joints, &mut wide) {
+        return None;
+    }
+    let waits = [waiting::NONE; MOST];
+    match waiting::group(&wide[..n], &waits[..n], pace, until, out) {
+        Ok(r) => Some(r),
+        Err(_) => None,
+    }
+}
+
+/// The same without waits, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th or nothing was found.
+/// `tries`: 0, or 1 if raised limits could save enough, 2 if the answer is under them, 3 if it is and there was no other.
 #[total]
 pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64, tries: &mut u32) -> u32
     where l >= 1, logic l
@@ -90,23 +112,26 @@ pub fn plan_paced<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycl
     let mut near = false;
     let (slow, k, first) = match on_pace(joints, pace, out, &mut near) {
         Ok(found) => found,
-        Err(code) => return refused(code),
+        Err(code) => {
+            if (code == why::LONG) | (code == why::CHECK) {
+                if let Some((_, k)) = raised(joints, pace, 7000.0, out) {
+                    *tries = 3;
+                    *cycles = k;
+                    return why::DONE;
+                }
+            }
+            return refused(code);
+        }
     };
     *cycles = k;
     let until = sooner(slow);
     let start = if near { 0.0 } else { hardly(first) };
-    if (pace.from(start).0 > until) || !under_way(joints) {
+    if pace.from(start).0 > until {
         return why::DONE;
     }
     *tries = 1;
-    let n = joints.len();
-    let mut wide = [joints[0]; MOST];
-    if !widen(joints, &mut wide) {
-        return why::DONE;
-    }
     let mut other = [out[0]; MOST];
-    let waits = [waiting::NONE; MOST];
-    if let Ok((quick, k)) = waiting::group(&wide[..n], &waits[..n], pace, until, &mut other[..n]) {
+    if let Some((quick, k)) = raised(joints, pace, until, &mut other[..joints.len()]) {
         if saves(slow, quick) {
             *tries = 2;
             *cycles = k;

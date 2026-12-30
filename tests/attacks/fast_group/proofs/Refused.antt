@@ -26,19 +26,21 @@ from Rattle.attack_fast_group.crate.needs use
 from Rattle.attack_fast_group.specs use at-once, promised, promised-jerk, unwaited, beside, farther, both-beside, both-far, both-farther, both-jerk, both-near, both-ramps, both-tight, four, free, near-and-farther, near-and-still, nearly, one, past-one, ramp-near, table, three, tight, to, two, zero
 from Rattle.attack_fast.specs use backwards, close-by, tight-limits
 from Rattle.attack_fast.specs.Lemmas.Ramps use plus_none, ramping, stopping
+use Rattle.attack_fast.specs.Lemmas.Requests as A
 from Rattle.attack_fast.specs.Lemmas.Requests use counted, exact-numbers, one_is, two_is, word, zero_is
 from Rattle.attack_fast.specs.Lemmas.Short use quickest, quickest-time, quickest-way, same
+from Rattle.attack_fast.specs.Lemmas.Wider use wider-changes, wider-reaches, with-limits
 from Rattle.attack_fast.specs.Lemmas.Table use keeps, no_miss, none_of
-from Rattle.fast.specs use Is-time, Moves, Saves, Under-way
-from Rattle.fast.specs.Clause use Ask, Asks, In-place, later, settled
+from Rattle.fast.specs use Is-time, Moves, Under-way
+from Rattle.fast.specs.Clause use Ask, Asks, Counts, In-place, later, settled
 use Rattle.ramps.specs as R
-from Rattle.fast.specs.Group use Binary64, Drives-with, Lands-window, Reaches, Read, Wants
-from Rattle.fast.specs.Paced use Answered-on, Plain-Place, Together-on
+from Rattle.fast.specs.Group use Binary64, Drives-with, even, Lands-window, Reaches, Read, Wants, wide
+from Rattle.fast.specs.Paced use Answered-on, Plain-Place, Raised-joint, Together-on
 from Rattle.fast.specs.LeastTime.Motion use distance, Motion, Piece, speed
 from Rattle.fast.specs.Lemmas.LeastTime.Pieces use single
 from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks
 from Rattle.fast.specs.PlainGroup use Plain-Drives, Plain-Drives-with, Plain-Reaches, Plain-Wants
-from Rattle.fast.types use group_check-Move, level-Row, plain-Joint, plain_joint-Turn
+from Rattle.fast.types use group_check-Move, level-Row, one_check-Limits, one_check-State, plain-Joint, plain_joint-Turn
 from Rattle.pairs.specs use exact, Pair, part, size
 from Rattle.fast.specs.FixedTime.Contract use At
 from Rattle.core.specs.Numbers.F64 use to_bits
@@ -46,7 +48,7 @@ from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.LeastTime.Solve use value
 from Rattle.fast.specs.SpeedOnly.Motion use Changes
 from RattleFloats.Ieee use Float, binary64, sub
-from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat_mono, rat_nonneg, rat-mul, rat_reflects
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat_mono, rat_nonneg, rat-add, rat-mul, rat_reflects
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 use RattleFloats.Solve.Real as RR
 from RattleFloats.Value use IsFinite, val
@@ -133,11 +135,14 @@ eased Want Reach Drive n joints out t c n-is (_, _, _, time, (k, _, _, on), (q, 
           let nothing = no_wait n i w there in
           (s, record { lower = (w, there, (S, s-time.1, lin nothing (reify atom) unfold follows in tt, λ y _ under. lin (under & nothing) (reify atom) unfold follows in tt)) }, subst (λ x. Reach (real x) (q i)) (sym is) (each i less))))))
 
--- The answer under the limits as given, or one under raised limits with the one that it shortens.
+-- The answer under the limits as given, or one under raised limits: there too nobody arrives earlier.
+abbrev Raised-good : {M : Type 0} → (List plain-Joint → List M → Float → Type 1) → List plain-Joint → List M → Type 1
+Raised-good Fine joints out =
+    (raised : List plain-Joint) × Under-way joints × (length raised ≡ length joints)
+    × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Raised-joint x y) × ((t : Float) × Fine raised out t)
+
 abbrev Either-good : {M : Type 0} → (List plain-Joint → List M → Float → Type 1) → List plain-Joint → List M → Type 1
-Either-good {M = M} Fine joints out =
-    ((t : Float) × Fine joints out t)
-    ⊎ ((first : List M) × (t t' : Float) × (raised : List plain-Joint) × Fine joints first t × Under-way joints × (length raised ≡ length joints) × Fine raised out t' × Saves t t')
+Either-good Fine joints out = ((t : Float) × Fine joints out t) ⊎ Raised-good Fine joints out
 
 chosen : {X Y : Type 1} (b : Bool) → cond b X Y → X ⊎ Y
 chosen true it = inl it
@@ -146,9 +151,11 @@ chosen false it = inr it
 settle : {Q M : Type 0} (Want : plain-Joint → Q → Type 0) (Reach : ℝ → Q → Type 1) (Drive : Float → Q → M → Type 1) (joints : List plain-Joint) (out : List M)
     → (c : Float) × (tries : ℕ) × Answered-on (Together-on Want Reach Drive at-once (unwaited (length joints))) (unwaited (length joints)) joints out c tries → Either-good (Good Want Reach Drive) joints out
 settle Want Reach Drive joints out (c, tries, it) = elim (chosen (eqb tries 2) it) [
-    | inr (t, good) ↦ inl (t, eased Want Reach Drive (length joints) joints out t c refl good)
-    | inl (_, (first, t, t', c', raised, good, under, many, _, best, saves)) ↦
-        inr (first, t, t', raised, eased Want Reach Drive (length joints) joints first t c' refl good, under, many, eased Want Reach Drive (length joints) raised out t' c (sym many) best, saves)
+    | inl (_, (_, _, t, _, raised, _, under, many, each, best, _)) ↦ inr (raised, under, many, each, (t, eased Want Reach Drive (length joints) raised out t c (sym many) best))
+    | inr rest ↦ elim (chosen (eqb tries 3) rest) [
+        | inl (_, (t, (raised, under, many, each, best))) ↦ inr (raised, under, many, each, (t, eased Want Reach Drive (length joints) raised out t c (sym many) best))
+        | inr (t, good) ↦ inl (t, eased Want Reach Drive (length joints) joints out t c refl good)
+      ]
   ]
 
 abbrev Plain-Good : List plain-Joint → List plain_joint-Turn → Float → Type 1
@@ -164,7 +171,7 @@ given-jerk : (joints given' : List plain-Joint) (out : List group_check-Move) �
 given-jerk joints given' out is it = settle Wants (Reaches table) (Drives-with (Lands-window table)) given' out (subst (λ j. promised-jerk j out) is it)
 
 only : {M : Type 0} → (Fine : List plain-Joint → List M → Float → Type 1) (j j' p p' : Float) (out : List M) → Either-good Fine (to j p ∷ to j' p' ∷ []) out → (t : Float) × Fine (to j p ∷ to j' p' ∷ []) out t
-only Fine j j' p p' out it = elim it [ inl good ↦ good | inr (_, _, _, _, _, under, _, _, _) ↦ absurd (rests j j' p p' under) ]
+only Fine j j' p p' out it = elim it [ inl good ↦ good | inr (_, under, _, _, _) ↦ absurd (rests j j' p p' under) ]
 
 -- ---- A request as numbers, and what its answer covers
 
@@ -344,49 +351,86 @@ half_is = same _ _ (unfold val computes in (tt, tt))
 nearly_is : val nearly ≡ 6755399441055743 // 4503599627370496
 nearly_is = unfold val computes in refl
 
--- The ramp ends within three quarters of the errors of the joint, and lasts 1.
+-- The ramp of 1 s from the speed 1 to 2 ends within three quarters of the errors of the joint, under all limits that allow it.
+one_ramp : (q : Plain-Ask) (miss : ℚ) → q.d + miss ≡ 3 // 2 → 𝟘 ≤ miss → miss ≤ 5 // 4503599627370496 → q.u ≡ nat 1 → q.w ≡ nat 2 → nat 3 ≤ q.v → nat 1 ≤ q.a → Plain-Reaches table (real (nat 1)) q
+one_ramp q miss d' miss0 miss1 u' w' v' a' =
+    let X = real miss in
+    let one = RR.of_≡ (ap real u') in
+    let ends = RR.◌&◌ (RR.of_≡ (ap real d')) (RR.◌&◌ (RR.of_≡ (rat-add q.d miss)) (RR.◌&◌ one (RR.◌&◌ (RR.of_≡ (ap real w')) (rat_mono _ _ v')))) in
+    let sizes_are : nat 2 ≤ max (size q.u) (size q.w) = lin (known q.w (nat 2) w' (lin tt (reify atom) unfold follows in tt) & O.≤-max_right ℚ_algebra (size q.u) (size q.w)) (reify atom) unfold follows in tt in
+    let allowed : miss ≤ (3 // 4) * part 53 * (nat 8 * max (size q.u) (size q.w)) = lin (sizes_are & miss1) (reify atom) unfold follows in tt in
+    let facts = RR.◌&◌ (rat_mono _ _ miss0) (RR.◌&◌ (rat_mono _ _ allowed) (RR.of_≡ (rat-mul ((3 // 4) * part 53) (nat 8 * max (size q.u) (size q.w))))) in
+    (X, wider-changes _ _ _ (real q.v) (real (nat 1)) _ _ _ (RR.lin tt (reify RR.atom) unfold RR.follows in tt) (rat_mono _ _ a')
+        (ramping (C.◌+◌ (real q.d) X) _ _ _ _ (real (nat 1)) refl (RR.to_≡ (RR.lin ends (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin ends (reify RR.atom) unfold RR.follows in tt))
+          (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin tt (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt)),
+     inl (abs_le _ _ (RR.lin facts (reify RR.atom) unfold RR.follows in tt) (RR.lin facts (reify RR.atom) unfold RR.follows in tt)))
+
+-- The speed limit counts where the start is within it.
+speed_counts : (u r v : ℚ) → u ≡ nat 1 → nat 3 ≤ r → Counts (size u) r v → nat 3 ≤ v
+speed_counts u r v u' r3 (inl (_, is)) = lin (is & r3) (reify atom) unfold follows in tt
+speed_counts u r v u' r3 (inr ((past, _), _)) = absurd (lin (past & known u (nat 1) u' (lin tt (reify atom) unfold follows in tt) & r3) (reify atom) unfold follows in tt)
+
 ramp_counts : (q : Plain-Ask) → Plain-Wants beside q → Plain-Reaches table (real (nat 1)) q
 ramp_counts q (_, _, (_, _, _, _, (d, u, w, a), counts)) =
-    let d' : q.d ≡ (6755399441055743 // 4503599627370496) = lin (d & zero_is & nearly_is) (reify atom) unfold follows in tt in
-    let u' : q.u ≡ nat 1 = u ∙ one_is in
-    let w' : q.w ≡ nat 2 = w ∙ two_is in
-    let v' : q.v ≡ nat 3 =
-      elim counts [ inl (_, is) ↦ is ∙ three_is | inr ((past, _), _) ↦ absurd (lin (past & known q.u (nat 1) u' (lin tt (reify atom) unfold follows in tt) & three_is) (reify atom) unfold follows in tt) ] in
-    let X = real (1 // 4503599627370496) in
-    let one = RR.of_≡ (ap real u') in
-    let ends = RR.◌&◌ (RR.of_≡ (ap real d')) (RR.◌&◌ one (RR.◌&◌ (RR.of_≡ (ap real w')) (RR.of_≡ (ap real v')))) in
-    let sizes_are : nat 2 ≤ max (size q.u) (size q.w) = lin (known q.w (nat 2) w' (lin tt (reify atom) unfold follows in tt) & O.≤-max_right ℚ_algebra (size q.u) (size q.w)) (reify atom) unfold follows in tt in
-    let allowed : (5 // 4503599627370496) ≤ (3 // 4) * part 53 * (nat 8 * max (size q.u) (size q.w)) = lin (sizes_are) (reify atom) unfold follows in tt in
-    let facts = RR.◌&◌ ends (RR.◌&◌ (rat_mono _ _ allowed) (RR.of_≡ (rat-mul ((3 // 4) * part 53) (nat 8 * max (size q.u) (size q.w))))) in
-    (X, ramping (C.◌+◌ (real q.d) X) _ _ _ _ (real (nat 1)) (ap real (a ∙ one_is)) (RR.to_≡ (RR.lin ends (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin ends (reify RR.atom) unfold RR.follows in tt))
-      (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt),
-     inl (abs_le _ _ (RR.lin facts (reify RR.atom) unfold RR.follows in tt) (RR.lin facts (reify RR.atom) unfold RR.follows in tt)))
+    one_ramp q (1 // 4503599627370496) (lin (d & zero_is & nearly_is) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+      (u ∙ one_is) (w ∙ two_is) (speed_counts _ _ _ (u ∙ one_is) (lin three_is (reify atom) unfold follows in tt) counts) (lin (a & one_is) (reify atom) unfold follows in tt)
 
 farther_counts : (q : Plain-Ask) → Plain-Wants farther q → Plain-Reaches table (real (nat 1)) q
 farther_counts q (_, _, (_, _, _, _, (d, u, w, a), counts)) =
-    let d' : q.d ≡ (6755399441055739 // 4503599627370496) = lin (d & near_is & half_is) (reify atom) unfold follows in tt in
-    let u' : q.u ≡ nat 1 = u ∙ one_is in
-    let w' : q.w ≡ nat 2 = w ∙ two_is in
-    let v' : q.v ≡ nat 3 =
-      elim counts [ inl (_, is) ↦ is ∙ three_is | inr ((past, _), _) ↦ absurd (lin (past & known q.u (nat 1) u' (lin tt (reify atom) unfold follows in tt) & three_is) (reify atom) unfold follows in tt) ] in
-    let X = real (5 // 4503599627370496) in
-    let one = RR.of_≡ (ap real u') in
-    let ends = RR.◌&◌ (RR.of_≡ (ap real d')) (RR.◌&◌ one (RR.◌&◌ (RR.of_≡ (ap real w')) (RR.of_≡ (ap real v')))) in
-    let sizes_are : nat 2 ≤ max (size q.u) (size q.w) = lin (known q.w (nat 2) w' (lin tt (reify atom) unfold follows in tt) & O.≤-max_right ℚ_algebra (size q.u) (size q.w)) (reify atom) unfold follows in tt in
-    let allowed : (5 // 4503599627370496) ≤ (3 // 4) * part 53 * (nat 8 * max (size q.u) (size q.w)) = lin (sizes_are) (reify atom) unfold follows in tt in
-    let facts = RR.◌&◌ ends (RR.◌&◌ (rat_mono _ _ allowed) (RR.of_≡ (rat-mul ((3 // 4) * part 53) (nat 8 * max (size q.u) (size q.w))))) in
-    (X, ramping (C.◌+◌ (real q.d) X) _ _ _ _ (real (nat 1)) (ap real (a ∙ one_is)) (RR.to_≡ (RR.lin ends (reify RR.atom) unfold RR.follows in tt)) (RR.to_≡ (RR.lin ends (reify RR.atom) unfold RR.follows in tt))
-      (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt) (RR.lin ends (reify RR.atom) unfold RR.follows in tt),
-     inl (abs_le _ _ (RR.lin facts (reify RR.atom) unfold RR.follows in tt) (RR.lin facts (reify RR.atom) unfold RR.follows in tt)))
+    one_ramp q (5 // 4503599627370496) (lin (d & near_is & half_is) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+      (u ∙ one_is) (w ∙ two_is) (speed_counts _ _ _ (u ∙ one_is) (lin three_is (reify atom) unfold follows in tt) counts) (lin (a & one_is) (reify atom) unfold follows in tt)
+
+-- Under the raised limits it counts as well.
+wide_3 : nat 3 ≤ val (wide beside).limits.v_max
+wide_3 = unfold val computes in tt
+
+wide_1 : nat 1 ≤ val (wide beside).limits.a_max
+wide_1 = unfold val computes in tt
+
+wide_ramp_counts : (q : Plain-Ask) → Plain-Wants (wide beside) q → Plain-Reaches table (real (nat 1)) q
+wide_ramp_counts q (_, _, (_, _, _, _, (d, u, w, a), counts)) =
+    one_ramp q (1 // 4503599627370496) (lin (d & zero_is & nearly_is) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+      (u ∙ one_is) (w ∙ two_is) (speed_counts _ _ _ (u ∙ one_is) wide_3 counts) (lin (a & wide_1) (reify atom) unfold follows in tt)
+
+wide_farther_counts : (q : Plain-Ask) → Plain-Wants (wide farther) q → Plain-Reaches table (real (nat 1)) q
+wide_farther_counts q (_, _, (_, _, _, _, (d, u, w, a), counts)) =
+    one_ramp q (5 // 4503599627370496) (lin (d & near_is & half_is) (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt)
+      (u ∙ one_is) (w ∙ two_is) (speed_counts _ _ _ (u ∙ one_is) wide_3 counts) (lin (a & wide_1) (reify atom) unfold follows in tt)
+
+-- A raised joint is the joint itself or the one with all limits raised.
+raised_as : (P : plain-Joint → Type 1) (x y : plain-Joint) → even x ≡ x → Raised-joint x y → P x → P (wide x) → P y
+raised_as P x y evens (inl (inl (inl (_, _, is), _))) own high = subst P (sym (is ∙ ap wide evens)) high
+raised_as P x y evens (inl (inl (inr (_, is), _))) own high = subst P (sym (is ∙ evens)) own
+raised_as P x y evens (inl (inr (inl (_, _, is), _, _))) own high = subst P (sym is) high
+raised_as P x y evens (inl (inr (inr (_, is), _, _))) own high = subst P (sym is) own
+raised_as P x y evens (inr (_, is)) own high = subst P (sym is) own
+
+-- Of two joints that are the same each is raised or not.
+two_raised : (P : plain-Joint → Type 1) (x : plain-Joint) (raised : List plain-Joint) → even x ≡ x → length raised ≡ 2
+    → ((i : ℕ) (a b : plain-Joint) → get_elem? (x ∷ x ∷ []) i ≡ Some a → get_elem? raised i ≡ Some b → Raised-joint a b) → P x → P (wide x)
+    → (i : ℕ) (y : plain-Joint) → get_elem? raised i ≡ Some y → P y
+two_raised P x raised evens size each own high none y at = raised_as P x y evens (each none x y refl at) own high
+two_raised P x raised evens size each own high (suc none) y at = raised_as P x y evens (each (suc none) x y refl at) own high
+two_raised P x (_ ∷ _ ∷ []) evens size each own high (suc (suc i)) y at = absurd (none-ne-some _ at)
+two_raised P x (_ ∷ _ ∷ _ ∷ _) evens size each own high (suc (suc i)) y at = absurd (omega only (size))
+two_raised P x (_ ∷ []) evens size each own high (suc (suc i)) y at = absurd (omega only (size))
+two_raised P x [] evens size each own high (suc (suc i)) y at = absurd (omega only (size))
 
 most_two : (t : ℚ) → C.◌≤◌ (real t) (later (real (nat 1))) → t ≤ nat 2
 most_two t most = rat_reflects _ _ (RR.lin most (reify RR.atom) unfold RR.follows in tt)
 
--- So no common time is much more than 1.
-within : (m : List plain_joint-Turn) (t : Float) → Plain-Good both-beside m t → val t ≤ nat 2
+there : {A : Type 0} (xs : List A) (i : ℕ) → N.◌<◌ i (length xs) → (x : A) × (get_elem? xs i ≡ Some x)
+there [] i below = absurd (omega only (below))
+there (x ∷ xs) none below = (x, refl)
+there (x ∷ xs) (suc i) below = there xs i (omega only (below))
+
+-- So no common time of two such joints is much more than 1, whatever their limits are.
+within : (joints : List plain-Joint) (m : List plain_joint-Turn) (t : Float) → length joints ≡ 2
+    → ((i : ℕ) (y : plain-Joint) → get_elem? joints i ≡ Some y → (q : Plain-Ask) → Plain-Wants y q → Plain-Reaches table (real (nat 1)) q) → Plain-Good joints m t → val t ≤ nat 2
 unfolding RattleFloats.Ieee.fits
-within m t (_, (q, read, _, unbeaten)) =
-    most_two (val t) (unbeaten one (nat 1) (tt, tt) (tt, lin one_is (reify atom) unfold follows in tt, lin one_is (reify atom) unfold follows in tt) one_is (both (real (nat 1)) q (ramp_counts (q 0) (read 0 _ refl)) (ramp_counts (q 1) (read 1 _ refl))))
+within joints m t many counts (_, (q, read, _, unbeaten)) =
+    most_two (val t) (unbeaten one (nat 1) (tt, tt) (tt, lin one_is (reify atom) unfold follows in tt, lin one_is (reify atom) unfold follows in tt) one_is
+      (λ i below. let (y, at) = there joints i below in counts i y at (q i) (read i y at)))
 
 -- The ramp of 1 s lies between 0 and 2 s.
 pub plain-all_shut-returns-clause-refused {𝓁} : plain-all_shut-returns-clause-refused-goal {𝓁}
@@ -402,39 +446,33 @@ plain-first_wins-returns-clause-refused k wants time-is =
       let it = most_two (val k.args.time) (none-before (real (nat 1)) (λ i below. ramp_counts _ (wants i below))) in
       lin (it & ap val time-is & five_is) (reify atom) unfold follows in tt)
 
--- Neither the answer under the given limits nor, before a raise, the one that the raise shortens.
+-- Neither an answer under the given limits nor one under raised limits takes that long.
+five_seconds : (x : plain-Joint) (m : plain_joint-Turn) → even x ≡ x → ((q : Plain-Ask) → Plain-Wants x q → Plain-Reaches table (real (nat 1)) q) → ((q : Plain-Ask) → Plain-Wants (wide x) q → Plain-Reaches table (real (nat 1)) q)
+    → val m.time ≡ nat 5 → Either-good Plain-Good (x ∷ x ∷ []) (m ∷ m ∷ []) → ⊥
+five_seconds x m evens own high five (inl (t, good)) =
+    let (_, (_, _, driven, _)) = good in
+    let (_, (_, same), drives) = driven 0 m refl in
+    lin (within (x ∷ x ∷ []) (m ∷ m ∷ []) t refl (both_own own) good & ap val drives.lower.0 & same & five) (reify atom) unfold follows in tt
+  where
+    both_own : ((q : Plain-Ask) → Plain-Wants x q → Plain-Reaches table (real (nat 1)) q) → (i : ℕ) (y : plain-Joint) → get_elem? (x ∷ x ∷ []) i ≡ Some y
+        → (q : Plain-Ask) → Plain-Wants y q → Plain-Reaches table (real (nat 1)) q
+    both_own own none y at = subst (λ y. (q : Plain-Ask) → Plain-Wants y q → Plain-Reaches table (real (nat 1)) q) (some-injective _ _ at) own
+    both_own own (suc none) y at = subst (λ y. (q : Plain-Ask) → Plain-Wants y q → Plain-Reaches table (real (nat 1)) q) (some-injective _ _ at) own
+    both_own own (suc (suc i)) y at = absurd (none-ne-some _ at)
+five_seconds x m evens own high five (inr (raised, _, many, each, (t, good))) =
+    let (_, (_, _, driven, _)) = good in
+    let (_, (_, same), drives) = driven 0 m refl in
+    lin (within raised (m ∷ m ∷ []) t many (two_raised (λ y. (q : Plain-Ask) → Plain-Wants y q → Plain-Reaches table (real (nat 1)) q) x raised evens many each own high) good & ap val drives.lower.0 & same & five) (reify atom) unfold follows in tt
+
 pub plain-detour-returns-clause-refused {𝓁} : plain-detour-returns-clause-refused-goal {𝓁}
 plain-detour-returns-clause-refused k is it =
-    let five = of_bits binary64 4617315517961601024 in
-    let m = turn five (of_bits binary64 13830554455654793216) in
-    elim (given-plain _ _ (m ∷ m ∷ []) is it) [
-      | inl (t, good) ↦
-          let (_, (_, _, driven, _)) = good in
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (within (m ∷ m ∷ []) t good & ap val drives.lower.0 & same & five_is) (reify atom) unfold follows in tt
-      | inr (first, t, t', _, good, _, _, (_, (_, _, driven, _)), saves) ↦
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (within first t good & saves & ap val drives.lower.0 & same & five_is) (reify atom) unfold follows in tt
-    ]
-
-within_farther : (m : List plain_joint-Turn) (t : Float) → Plain-Good both-farther m t → val t ≤ nat 2
-unfolding RattleFloats.Ieee.fits
-within_farther m t (_, (q, read, _, unbeaten)) =
-    most_two (val t) (unbeaten one (nat 1) (tt, tt) (tt, lin one_is (reify atom) unfold follows in tt, lin one_is (reify atom) unfold follows in tt) one_is (both (real (nat 1)) q (farther_counts (q 0) (read 0 _ refl)) (farther_counts (q 1) (read 1 _ refl))))
+    let m = turn (of_bits binary64 4617315517961601024) (of_bits binary64 13830554455654793216) in
+    five_seconds beside m refl ramp_counts wide_ramp_counts five_is (given-plain _ _ (m ∷ m ∷ []) is it)
 
 pub plain-detour_farther-returns-clause-refused {𝓁} : plain-detour_farther-returns-clause-refused-goal {𝓁}
 plain-detour_farther-returns-clause-refused k is it =
-    let five = of_bits binary64 4617315517961601024 in
-    let m = turn five (of_bits binary64 13830554455654793216) in
-    elim (given-plain _ _ (m ∷ m ∷ []) is it) [
-      | inl (t, good) ↦
-          let (_, (_, _, driven, _)) = good in
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (within_farther (m ∷ m ∷ []) t good & ap val drives.lower.0 & same & five_is) (reify atom) unfold follows in tt
-      | inr (first, t, t', _, good, _, _, (_, (_, _, driven, _)), saves) ↦
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (within_farther first t good & saves & ap val drives.lower.0 & same & five_is) (reify atom) unfold follows in tt
-    ]
+    let m = turn (of_bits binary64 4617315517961601024) (of_bits binary64 13830554455654793216) in
+    five_seconds farther m refl farther_counts wide_farther_counts five_is (given-plain _ _ (m ∷ m ∷ []) is it)
 
 -- ---- The same with a jerk limit
 
@@ -471,9 +509,8 @@ numbers q (_, _, _, _, _, _, _, _, _, d, u, b, w, f, j, counts, (c, speed, settl
     }
 
 -- The ramp ends within three quarters of the errors of the joint, and lasts 1.
-jerk_ramp_counts : (q : Ask) → Wants ramp-near q → Reaches table (real (nat 1)) q
-jerk_ramp_counts q (_, _, asks) =
-    let N = numbers q asks in
+jerk_ramp : (q : Ask) → Numbers q → Reaches table (real (nat 1)) q
+jerk_ramp q N =
     let facts = RR.◌&◌ (RR.of_≡ (ap real N.d)) (RR.◌&◌ (RR.of_≡ (ap real N.u)) (RR.◌&◌ (RR.of_≡ (ap real N.b)) (RR.◌&◌ (RR.of_≡ (ap real N.w))
         (RR.◌&◌ (RR.of_≡ (ap real N.f)) (RR.◌&◌ (rat_mono _ _ N.v) (RR.◌&◌ (RR.of_≡ (ap real N.a)) (RR.of_≡ (ap real N.j)))))))) in
     let T = real (nat 1) in
@@ -498,16 +535,75 @@ jerk_ramp_counts q (_, _, asks) =
       inl (abs_le _ _ (RR.lin (RR.◌&◌ facts (rat_mono _ _ row)) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.◌&◌ facts (rat_mono _ _ row)) (reify RR.atom) unfold RR.follows in tt),
            abs_le _ _ (RR.lin (RR.◌&◌ facts (rat_mono _ _ top)) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.◌&◌ facts (rat_mono _ _ top)) (reify RR.atom) unfold RR.follows in tt))))
 
+jerk_ramp_counts : (q : Ask) → Wants ramp-near q → Reaches table (real (nat 1)) q
+jerk_ramp_counts q (_, _, asks) = jerk_ramp q (numbers q asks)
+
+none_size : {r : ℚ} → 𝟘 ≤ r → R.size 𝟘 ≤ r
+none_size r0 = lin (small & r0) (reify atom) unfold follows in tt
+  where
+    small : R.size 𝟘 ≤ 𝟘
+    small = unfold computes in tt
+
+-- What limits of a joint without an acceleration at the start are asked for, where its speed is within them.
+asked_limits : (d : ℚ) (s e : one_check-State) (l : one_check-Limits) (q : Ask) → Asks d s e l q → val s.a ≡ 𝟘 → R.size (val s.v) ≤ val l.v_max → 𝟘 ≤ val l.a_max
+    → settled (val s.v) 𝟘 (val l.j_max) ≤ (2 // 1) * val l.j_max * val l.v_max → (q.v ≡ val l.v_max) × (q.a ≡ val l.a_max) × (q.j ≡ val l.j_max)
+asked_limits d s e l q (_, _, _, _, _, _, _, _, _, _, u, b, _, _, j, counts, (c, speed, settles), _) rest within a0 slow =
+    let c-is = counted _ _ c (subst (λ u. R.size u ≤ val l.v_max) (sym u) within) speed in
+    let b0 = b ∙ rest in
+    let slow' : settled q.u q.b q.j ≤ (2 // 1) * q.j * c = rw (u, b0, j, c-is) slow in
+    (elim settles [ | inl (_, is) ↦ is ∙ c-is | inr (past, _, _, _, _) ↦ absurd (lin (past & slow') (reify atom) unfold follows in tt) ],
+     counted _ _ q.a (subst (λ b. R.size b ≤ val l.a_max) (sym b0) (none_size a0)) counts, j)
+
+-- A motion of q counts for a request with the same ends and wider limits.
+same_ends_reach : (T : ℝ) (q q' : Ask) → 𝟘 ≤ q.j → q'.d ≡ q.d → q'.u ≡ q.u → q'.b ≡ q.b → q'.w ≡ q.w → q'.f ≡ q.f → q.v ≤ q'.v → q.a ≤ q'.a → q.j ≤ q'.j
+    → Reaches table T q → Reaches table T q'
+same_ends_reach T q q' j0 D U B W F V A J reach =
+    subst (Reaches table T) (λ i. record { d = sym D i; u = sym U i; b = sym B i; w = sym W i; f = sym F i; v = q'.v; a = q'.a; j = q'.j })
+      (wider-reaches table T q q'.v q'.a q'.j j0 V A J reach)
+
+wide_jerk_ramp_counts : (q : Ask) → Wants (wide ramp-near) q → Reaches table (real (nat 1)) q
+wide_jerk_ramp_counts q (_, _, asks) =
+    let (v, a, j) = asked_limits _ ramp-near.current ramp-near.target (wide ramp-near).limits q asks zero_is (unfold val computes in tt) (unfold val computes in tt) (unfold val computes in tt) in
+    let (_, _, _, _, _, _, _, _, _, d, u, b, w, f, _, _, _, _) = asks in
+    let q0 : Ask = record { d = 6755399441055743 // 4503599627370496; u = nat 1; b = 𝟘; w = 5 // 2; f = nat 3; v = nat 4; a = nat 3; j = nat 3 } in
+    let high_v : nat 4 ≤ val (wide ramp-near).limits.v_max = unfold val computes in tt in
+    let high_a : nat 3 ≤ val (wide ramp-near).limits.a_max = unfold val computes in tt in
+    let high_j : nat 3 ≤ val (wide ramp-near).limits.j_max = unfold val computes in tt in
+    same_ends_reach (real (nat 1)) q0 q (lin tt (reify atom) unfold follows in tt) (d ∙ way_is) (u ∙ one_is) (b ∙ zero_is) (w ∙ faster_is) (f ∙ three_is)
+      (lin (v & high_v) (reify atom) unfold follows in tt) (lin (a & high_a) (reify atom) unfold follows in tt) (lin (j & high_j) (reify atom) unfold follows in tt)
+      (jerk_ramp q0 (record { d = refl; u = refl; b = refl; w = refl; f = refl; v = lin tt (reify atom) unfold follows in tt; a = refl; j = refl }))
+
 each : (T : ℝ) (q : ℕ → Ask) → Reaches table T (q 0) → Reaches table T (q 1) → (i : ℕ) → N.◌<◌ i 2 → Reaches table T (q i)
 each T q A B none _ = A
 each T q A B (suc none) _ = B
 each T q A B (suc (suc i)) below = absurd omega
 
--- So no common time is much more than 1, and neither is that of an answer that a raise shortens.
-jerk_within : (m : List group_check-Move) (t : Float) → Jerk-Good both-ramps m t → val t ≤ nat 2
-unfolding RattleFloats.Ieee.fits
-jerk_within m t (_, (q, read, _, unbeaten)) =
-    most_two (val t) (unbeaten one (nat 1) (tt, tt) (tt, lin one_is (reify atom) unfold follows in tt, lin one_is (reify atom) unfold follows in tt) one_is (each (real (nat 1)) q (jerk_ramp_counts (q 0) (read 0 _ refl)) (jerk_ramp_counts (q 1) (read 1 _ refl))))
+-- So no common time of two such joints is much more than 1, whatever their limits are.
+jerk_within : (T : Float) (r : ℚ) (T-is : val T ≡ r) → Binary64 T → IsFinite T → 𝟘 ≤ r → r ≤ nat 1 → (joints : List plain-Joint) (m : List group_check-Move) (t : Float)
+    → ((i : ℕ) (y : plain-Joint) → get_elem? joints i ≡ Some y → (q : Ask) → Wants y q → Reaches table (real r) q) → Jerk-Good joints m t → val t ≤ nat 2
+jerk_within T r T-is held finite r0 r1 joints m t counts (_, (q, read, _, unbeaten)) =
+    let most = unbeaten T r held (finite, lin (T-is & r0) (reify atom) unfold follows in tt, lin (T-is & r1) (reify atom) unfold follows in tt) T-is (λ i below. let (y, at) = there joints i below in counts i y at (q i) (read i y at)) in
+    most_two (val t) (RR.lin (RR.◌&◌ most (rat_mono _ _ r1)) (reify RR.atom) unfold RR.follows in tt)
+
+-- An answer of two such joints that takes long is refused, under the given limits and under raised ones.
+long_moves : (T : Float) (r : ℚ) (T-is : val T ≡ r) → Binary64 T → IsFinite T → 𝟘 ≤ r → r ≤ nat 1 → (x : plain-Joint) (m : group_check-Move) → even x ≡ x
+    → ((q : Ask) → Wants x q → Reaches table (real r) q) → ((q : Ask) → Wants (wide x) q → Reaches table (real r) q) → nat 8 ≤ val m.time → Either-good Jerk-Good (x ∷ x ∷ []) (m ∷ m ∷ []) → ⊥
+long_moves T r T-is held finite r0 r1 x m evens own high long it = elim it [
+    | inl (t, good) ↦ late (x ∷ x ∷ []) t good (λ i y at. both_own i y at)
+    | inr (raised, _, many, each, (t, good)) ↦ late raised t good (two_raised Counts-in x raised evens many each own high)
+  ]
+  where
+    Counts-in : plain-Joint → Type 1
+    Counts-in y = (q : Ask) → Wants y q → Reaches table (real r) q
+    late : (joints : List plain-Joint) (t : Float) → Jerk-Good joints (m ∷ m ∷ []) t → ((i : ℕ) (y : plain-Joint) → get_elem? joints i ≡ Some y → Counts-in y) → ⊥
+    late joints t good counts =
+        let (_, (_, _, driven, _)) = good in
+        let (_, (_, same), drives) = driven 0 m refl in
+        lin (jerk_within T r T-is held finite r0 r1 joints (m ∷ m ∷ []) t counts good & ap val drives.0 & same & long) (reify atom) unfold follows in tt
+    both_own : (i : ℕ) (y : plain-Joint) → get_elem? (x ∷ x ∷ []) i ≡ Some y → Counts-in y
+    both_own none y at = subst Counts-in (some-injective _ _ at) own
+    both_own (suc none) y at = subst Counts-in (some-injective _ _ at) own
+    both_own (suc (suc i)) y at = absurd (none-ne-some _ at)
 
 -- The ramp of 1 s lies between 0 and 2 s.
 pub jerk-all_shut_jerk-returns-clause-refused {𝓁} : jerk-all_shut_jerk-returns-clause-refused-goal {𝓁}
@@ -530,23 +626,22 @@ jerk-first_wins_jerk-returns-clause-refused k q wants time-is =
       lin (it & ap val time-is & five_is) (reify atom) unfold follows in tt)
 
 pub jerk-detour_jerk-returns-clause-refused {𝓁} : jerk-detour_jerk-returns-clause-refused-goal {𝓁}
+unfolding RattleFloats.Ieee.fits
 jerk-detour_jerk-returns-clause-refused k is it =
     let m = move eight in
-    elim (given-jerk _ _ (m ∷ m ∷ []) is it) [
-      | inl (t, good) ↦
-          let (_, (_, _, driven, _)) = good in
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (jerk_within (m ∷ m ∷ []) t good & ap val drives.0 & same & eight_is) (reify atom) unfold follows in tt
-      | inr (first, t, t', _, good, _, _, (_, (_, _, driven, _)), saves) ↦
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (jerk_within first t good & saves & ap val drives.0 & same & eight_is) (reify atom) unfold follows in tt
-    ]
+    long_moves one (nat 1) one_is (tt, tt) tt (lin tt (reify atom) unfold follows in tt) (lin tt (reify atom) unfold follows in tt) ramp-near m refl jerk_ramp_counts wide_jerk_ramp_counts
+      (lin eight_is (reify atom) unfold follows in tt) (given-jerk _ _ (m ∷ m ∷ []) is it)
 
 -- ---- The target that is reached exactly in 0.017 s
 
-tight_reached : (q : Ask) → Wants tight q → Reaches table quickest-time q
-tight_reached q (_, _, asks) =
-    let N = exact-numbers _ (same _ _ (unfold val computes in (tt, tt))) q asks in
+abbrev Tight : Ask → Type 0
+Tight q = A.Numbers q (neg (8783164895793643 // 288230376151711744)) (neg (8235779389462137 // 4503599627370496)) (neg (4117839086572833 // 2251799813685248)) (neg (7523029464419773 // 288230376151711744)) (8694184543862713 // 4503599627370496) (3398289811321825 // 4503599627370496) (4571704019063707 // 1125899906842624)
+
+tight_way : val (sub binary64 tight.target.p tight.current.p) ≡ neg (8783164895793643 // 288230376151711744)
+tight_way = same _ _ (unfold val computes in (tt, tt))
+
+tight_reached : (q : Ask) → Tight q → Reaches table quickest-time q
+tight_reached q N =
     let D = RR.of_≡ (ap real N.d) in
     let W = RR.of_≡ (ap real N.w) in
     let x = C.◌-◌ quickest-way (real q.d) in
@@ -582,29 +677,33 @@ quick_is = same _ _ (unfold val computes in (tt, tt))
 quick_sum : quickest-time ≡ real (4803093559864373 // 288230376151711744)
 quick_sum = RR.to_≡ (RR.lin tt (reify RR.atom) unfold RR.follows in tt)
 
-tight_within : (m : List group_check-Move) (t : Float) → Jerk-Good both-tight m t → val t ≤ nat 2
-unfolding RattleFloats.Ieee.fits
-tight_within m t (_, (q, read, _, unbeaten)) =
-    let most = unbeaten quick-float (4803093559864373 // 288230376151711744) (tt, tt) (tt, lin quick_is (reify atom) unfold follows in tt, lin quick_is (reify atom) unfold follows in tt) quick_is
-          (each _ q (subst (λ T. Reaches table T (q 0)) quick_sum (tight_reached (q 0) (read 0 _ refl))) (subst (λ T. Reaches table T (q 1)) quick_sum (tight_reached (q 1) (read 1 _ refl)))) in
-    most_two (val t) (RR.lin most (reify RR.atom) unfold RR.follows in tt)
+tight_counts : (q : Ask) → Wants tight q → Reaches table (real (4803093559864373 // 288230376151711744)) q
+tight_counts q (_, _, asks) = subst (λ T. Reaches table T q) quick_sum (tight_reached q (exact-numbers _ tight_way q asks))
+
+wide_tight_counts : (q : Ask) → Wants (wide tight) q → Reaches table (real (4803093559864373 // 288230376151711744)) q
+wide_tight_counts q (_, _, asks) =
+    let (v, a, j) = asked_limits _ tight.current tight.target (wide tight).limits q asks zero_is (unfold val computes in tt) (unfold val computes in tt) (unfold val computes in tt) in
+    let (_, _, _, _, _, _, _, _, _, d, u, b, w, f, _, _, _, _) = asks in
+    let q0 : Ask = record {
+          d = neg (8783164895793643 // 288230376151711744); u = neg (8235779389462137 // 4503599627370496); b = 𝟘; w = neg (4117839086572833 // 2251799813685248);
+          f = neg (7523029464419773 // 288230376151711744); v = 8694184543862713 // 4503599627370496; a = 3398289811321825 // 4503599627370496; j = 4571704019063707 // 1125899906842624 } in
+    let high_v : q0.v ≤ val (wide tight).limits.v_max = unfold val computes in tt in
+    let high_a : q0.a ≤ val (wide tight).limits.a_max = unfold val computes in tt in
+    let high_j : q0.j ≤ val (wide tight).limits.j_max = unfold val computes in tt in
+    same_ends_reach (real (4803093559864373 // 288230376151711744)) q0 q (unfold computes in tt) (d ∙ tight_way) (u ∙ (unfold val computes in refl)) (b ∙ zero_is) (w ∙ (unfold val computes in refl)) (f ∙ (unfold val computes in refl))
+      (lin (v & high_v) (reify atom) unfold follows in tt) (lin (a & high_a) (reify atom) unfold follows in tt) (lin (j & high_j) (reify atom) unfold follows in tt)
+      (subst (λ T. Reaches table T q0) quick_sum (tight_reached q0 (record { d = refl; u = refl; b = refl; w = refl; f = refl; v = refl; a = refl; j = refl })))
 
 pub jerk-detour_exact-returns-clause-refused {𝓁} : jerk-detour_exact-returns-clause-refused-goal {𝓁}
+unfolding RattleFloats.Ieee.fits
 jerk-detour_exact-returns-clause-refused k is it =
     let long = of_bits binary64 4621840025928953201 in
     let edge = of_bits binary64 4604971799167920066 in
     let row : level-Row = record { p = edge; z = edge; h = of_bits binary64 4626007912843926352; k = of_bits binary64 4626008005864315748; c = zero } in
     let m : group_check-Move = record { time = long; cap = edge; mix = one; low = row; high = row; kinds = 0 } in
     let ten : nat 10 ≤ val long = unfold val computes in tt in
-    elim (given-jerk _ _ (m ∷ m ∷ []) is it) [
-      | inl (t, good) ↦
-          let (_, (_, _, driven, _)) = good in
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (tight_within (m ∷ m ∷ []) t good & ap val drives.0 & same & ten) (reify atom) unfold follows in tt
-      | inr (first, t, t', _, good, _, _, (_, (_, _, driven, _)), saves) ↦
-          let (_, (_, same), drives) = driven 0 m refl in
-          lin (tight_within first t good & saves & ap val drives.0 & same & ten) (reify atom) unfold follows in tt
-    ]
+    long_moves quick-float (4803093559864373 // 288230376151711744) quick_is (tt, tt) tt (unfold computes in tt) (unfold computes in tt) tight m refl tight_counts wide_tight_counts
+      (lin ten (reify atom) unfold follows in tt) (given-jerk _ _ (m ∷ m ∷ []) is it)
 
 -- ---- No time at all
 
