@@ -1,0 +1,117 @@
+-- Motions that go on to the state and the clock that a cycle has written beside them.
+from Prim.Native.Nat use suc, zero as nought
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.controller.types use control-Output
+from Rattle.joint_loop.crate.proofs.Memory use held-at
+from Rattle.joint_loop.specs use gone
+from Rattle.joint_loop.specs.Cycle use Did-at
+from Rattle.joint_loop.specs.Places use Legible, Onto, Runs, Turns, beyond, gone-to, nexts, nows, replies, shown
+from Rattle.joint_loop.types use places-Place, several-Held
+from Rattle.joint_modes.types use clock-Clock, joints-Fault
+from Rattle.motion.types use input-State
+from native.List use get_elem?
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+nothing : {X : Type 0} {x : X} → None ≡ Some x → ⊥
+nothing is = false≢true (ap (λ o. elim o [ None ↦ false | Some _ ↦ true ]) is)
+
+-- What a motion goes on to, from the motion.
+pub from-held : (a : Option several-Held) (at : input-State × clock-Clock) (h : several-Held) → gone-to a at ≡ Some h
+    → (h0 : several-Held) × (a ≡ Some h0) × (h ≡ gone h0 at.0 at.1)
+from-held (Some h0) at h is = (h0, refl, sym (some-injective _ _ is))
+from-held None at h is = absurd (nothing is)
+
+mod _ {S : Type 0} (kept : S → Option several-Held) (last : S → input-State × clock-Clock) where
+
+  pub beyond-at : (src next : List S) (i : ℕ) (x y : S) → get_elem? src i ≡ Some x → get_elem? next i ≡ Some y
+      → beyond kept last (get_elem? src i) (get_elem? next i) ≡ gone-to (kept x) (last y)
+  beyond-at src next i x y at at' = ap₂ (beyond kept last) at at'
+
+  -- One motion more has gone on.
+  pub onto-more : (i m : ℕ) (src next xs next' xs' : List S) → m ≡ suc i → ((n : ℕ) → n < i → get_elem? next' n ≡ get_elem? next n)
+      → ((n : ℕ) → n < i → get_elem? xs' n ≡ get_elem? xs n) → Onto kept last i src next xs
+      → ((h : several-Held) → beyond kept last (get_elem? src i) (get_elem? next' i) ≡ Some h
+         → (x : S) × (get_elem? xs' i ≡ Some x) × (kept x ≡ Some h))
+      → Onto kept last m src next' xs'
+  onto-more i m src next xs next' xs' step same same' all here n h less is =
+      let cases : (n < i) ⊎ (n ≡ i) = omega only (less, step) in
+      elim cases [
+        | inl before ↦
+          let (x, at, keeps) = all n h before (ap (beyond kept last (get_elem? src n)) (sym (same n before)) ∙ is) in
+          (x, same' n before ∙ at, keeps)
+        | inr at ↦
+          subst (λ j. (x : S) × (get_elem? xs' j ≡ Some x) × (kept x ≡ Some h)) (sym at)
+            (here h (subst (λ j. beyond kept last (get_elem? src j) (get_elem? next' j) ≡ Some h) at is))
+      ]
+
+  some-third : (δ : Float) (whole fresh : Bool) (a : Option several-Held) (b : Option control-Output) (c : Option several-Held) → Did-at δ whole fresh a b c
+      → (h : several-Held) × (c ≡ Some h)
+  some-third δ whole fresh (Some x) (Some o) (Some h) did = (h, refl)
+  some-third δ whole fresh None b c did = absurd did
+  some-third δ whole fresh (Some x) None c did = absurd did
+  some-third δ whole fresh (Some x) (Some o) None did = absurd did
+
+  -- Where the motions have gone on in xs, the cycle has written them there.
+  pub ran : {A : Type 0} (told : control-Output → A) (δ : Float) (whole fresh : Bool) (n : ℕ) (src next xs : List S) (out : List A) (r : Result Bool joints-Fault)
+      → Runs kept last told δ whole fresh n src next out r → ((fin : Bool) → r ≡ Ok fin → Onto kept last n src next xs)
+      → Turns kept told δ whole fresh n src xs out r
+  ran told δ whole fresh n src next xs out (Err f) runs onto = runs
+  ran {A} told δ whole fresh n src next xs out (Ok fin) (paced, some, legible, (os, size, told-is, fin-is, did)) onto =
+      (paced, some, legible, there, (os, size, told-is, fin-is, there-did))
+    where
+      at : (i : ℕ) → i < n → (h : several-Held) × (beyond kept last (get_elem? src i) (get_elem? next i) ≡ Some h)
+          × ((x : S) × (get_elem? xs i ≡ Some x) × (kept x ≡ Some h))
+      at i less = let (h, is) = some-third δ whole fresh _ _ _ (did i less) in (h, is, onto fin refl i h less is)
+
+      there : Legible kept n xs
+      there i y less at' =
+          let (h, _, (x, here, keeps)) = at i less in (h, ap kept (some-injective _ _ (sym at' ∙ here)) ∙ keeps)
+
+      there-did : (i : ℕ) → i < n → Did-at δ whole fresh (get_elem? (shown kept src) i) (get_elem? os i) (get_elem? (shown kept xs) i)
+      there-did i less =
+          let (h, is, (x, here, keeps)) = at i less in
+          subst (Did-at δ whole fresh (get_elem? (shown kept src) i) (get_elem? os i)) (is ∙ sym (held-at kept xs i x h here keeps)) (did i less)
+
+-- ---- Places with other motions beside those held.
+
+abbrev pub both : {S A : Type 0} → List S → List S → List A → List (places-Place S A)
+both (x ∷ xs) (y ∷ ys) (z ∷ zs) = record { now = x; next = y; answer = z; } ∷ both xs ys zs
+both _ _ _ = []
+
+pub both-is : {S A : Type 0} (xs ys : List S) (zs : List A) → length ys ≡ length xs → length zs ≡ length xs
+    → (nows (both xs ys zs) ≡ xs) × (nexts (both xs ys zs) ≡ ys) × (replies (both xs ys zs) ≡ zs) × (length (both xs ys zs) ≡ length xs)
+both-is [] [] [] a b = (refl, refl, refl, refl)
+both-is [] (y ∷ ys) zs a b = absurd omega
+both-is [] [] (z ∷ zs) a b = absurd omega
+both-is (x ∷ xs) [] zs a b = absurd omega
+both-is (x ∷ xs) (y ∷ ys) [] a b = absurd omega
+both-is (x ∷ xs) (y ∷ ys) (z ∷ zs) a b =
+    let (p, q, r, s) = both-is xs ys zs omega omega in
+    (ap (λ v. x ∷ v) p, ap (λ v. y ∷ v) q, ap (λ v. z ∷ v) r, ap suc s)
+
+abbrev nothing-of : (X : Type 0) → List X
+nothing-of X = []
+
+-- A list that is another one from n on.
+pub pieced : {X : Type 0} (n : ℕ) (xs ys : List X) → length ys ≡ length xs → ((i : ℕ) → n ≤ i → get_elem? ys i ≡ get_elem? xs i) → ys ≡ take n ys ++ drop n xs
+pieced n [] [] long rest = nil n
+  where
+    nil : {X : Type 0} (n : ℕ) → [] ≡ take n (nothing-of X) ++ drop n (nothing-of X)
+    nil nought = refl
+    nil (suc n) = refl
+pieced n [] (y ∷ ys) long rest = absurd omega
+pieced n (x ∷ xs) [] long rest = absurd omega
+pieced nought (x ∷ xs) (y ∷ ys) long rest =
+    ap₂ (λ a b. a ∷ b) (some-injective _ _ (rest 0 omega)) (pieced nought xs ys omega (λ i least. rest (suc i) omega) ∙ front xs ys)
+  where
+    front : {X : Type 0} (xs ys : List X) → take 0 ys ++ drop 0 xs ≡ xs
+    front [] [] = refl
+    front [] (y ∷ ys) = refl
+    front (x ∷ xs) [] = refl
+    front (x ∷ xs) (y ∷ ys) = refl
+pieced (suc n) (x ∷ xs) (y ∷ ys) long rest = ap (λ b. y ∷ b) (pieced n xs ys omega (λ i least. rest (suc i) omega))
