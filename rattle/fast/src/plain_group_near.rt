@@ -3,15 +3,17 @@
 //! Joints without a jerk limit that arrive together, near a tie: whether a time at which each has a motion that ends within the
 //! errors of the table is shorter than an answer, proved, and when a joint opens that cannot arrive.
 
-use pairs::exact::{Pair, two_sum};
+use pairs::exact::{Pair, two_prod, two_sum};
 use pairs::once::{by, double, fused, larger, minus, opposite, size, smaller, times};
 use pairs::pair::{above, below, exactly, subtract};
 
 use crate::plain_answer::guess;
 use crate::plain_check::Plain;
-use crate::plain_joint::{certify, Turn, lands, speed, up as raised};
+use crate::pace::{next, some};
+use crate::plain_joint::{certify, Turn, lands, not_less, speed, up as raised};
 use crate::plain_near::{added, beyond, course, hair, joined, product, quotient, root, scaled};
 use crate::search::{Checks, Reason};
+use crate::twice::max;
 
 // ---- The test
 
@@ -232,14 +234,28 @@ fn there(p: &Plain) -> bool {
     (p.v0 == p.vf) & (p.d.high == 0.0)
 }
 
+/// The first number in which the speed can change as it has to, or 0 where that is not sure.
+#[total]
+fn ramped(p: &Plain) -> f64
+    requires { specs.Sane p.now }
+    ensures ramped { specs.Ramp-first p.now result }
+{
+    let change = two_sum(p.v0.max(p.vf), -p.v0.min(p.vf));
+    let time = raised(quotient(change, one(p.a)));
+    let before = f64::from_bits(time.to_bits().wrapping_sub(1));
+    if some(before) && (next(before) == time) && !not_less(two_prod(before, p.a), change) { time } else { 0.0 }
+}
+
 /// A time that no motion is shorter than: that of the one ramp, or what the way takes at the limit.
 #[total]
-pub fn quickest(p: &Plain, up: f64, down: f64) -> f64 {
+pub fn quickest(p: &Plain, up: f64, down: f64) -> f64
+    requires { specs.Sane p.now }
+{
     if !(p.a > 0.0) {
         return if there(p) { 0.0 } else { f64::INFINITY };
     }
     let way = if p.d.high == 0.0 { 0.0 } else { 0.999 * p.d.high.abs() / if p.d.high > 0.0 { up } else { down } };
-    raised(quotient(joined(p.v0.max(p.vf), -p.v0.min(p.vf)), one(p.a))).max(way)
+    max(ramped(p), way)
 }
 
 /// If the joint is shut at `time`, when it opens: where a motion gets to the target that misses a share of its errors, or the target itself.

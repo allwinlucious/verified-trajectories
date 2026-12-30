@@ -4,7 +4,7 @@ from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ℕ, ◌≤◌ as ◌≤ℕ◌, 
 from native.List use get_elem?, replicate
 from RattleFloats.Ieee use Float, inf, le
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, false, length, List, Some, true, ⊤, ◌≡◌
+from RattleGenerated.Prelude use Bool, false, length, List, None, Option, Some, true, ⊤, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window, Within
 use Rattle.fast.specs.Directed as D
@@ -12,14 +12,14 @@ from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, course, Lands-w
 from Rattle.fast.specs.GroupSteps use Fresh
 from Rattle.fast.specs.GroupGaps use Viewed
 from Rattle.fast.specs.One use Held, Holds, Sound
-from Rattle.fast.specs.Plain use request, Sane
+from Rattle.fast.specs.Plain use Plain-Time, request, Sane
 from Rattle.fast.specs.PlainClause use larger, Plain-Ask
 from Rattle.fast.specs.PlainSided use Equal-limits, Sided-Ask, Sided-Asks
 from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Asks-jerk, Sided-Fits, Sided-Held, Sided-Motion, Slight
 from Rattle.fast.specs.PlainGroup use Leaning-Fits, Leaning-Reaches, Plain-Drives-with, Plain-Reaches, Plain-Wants
 from Rattle.fast.types use
     Any, group-Known, Own, mixed-Best, group_check-Move, gaps-Near, mixed-Either, mixed-Near, Jerk, Plain, Sided, sided_group-Near, Turning, With, Without,
-    one_check-Limits, one_check-State, plain_group_near-Near, plain_group_sided-Near, plain-Joint, plain_joint-Turn, pace-Pace
+    one_check-Limits, one_check-State, plain_group_near-Near, plain_group_sided-Near, plain-Joint, plain_joint-Turn, pace-Pace, search-Step
 from Rattle.pairs.specs use exact, Normal, Pair, part, power, size
 from Rattle.fast.specs.LeastTime.Contract use real
 from reals.Dedekind use ℝ
@@ -230,10 +230,14 @@ Exactly-is x r = Normal x × (exact x ≡ r)
 abbrev pub Too-soon : pace-Pace → ℕ → Float → Type 0
 Too-soon pace k t = (nat k ⊠ val pace.cycle ≺ val pace.least) ⊎ ((s : Float) × First-from (nat k ⊠ val pace.cycle) s × (val s ≺ val t))
 
+-- An arrival at t after c cycles, of a pace whose cycles can be counted.
+abbrev pub Cycled : pace-Pace → (t c : Float) → Type 0
+Cycled pace t c = Is-time t × Fair-pace pace × ((k : ℕ) × (k ≤ℕ 2 ^ 53) × IsFinite c × (val c ≡ nat k) × On-pace pace k t)
+
 -- If t is a time, it is the first arrival from x on, after c cycles.
 abbrev pub First-on : pace-Pace → Float → (t c : Float) → Type 0
 First-on pace x t c = le t (from_bits 4664418596095524864) ≡ true →
-    Is-time t × (IsFinite x → val x ≼ val t) × Arrives-on pace t c
+    Cycled pace t c × (IsFinite x → val x ≼ val t)
     × ((s : Float) (k : ℕ) → IsFinite x → On-pace pace k s → val x ≼ val s → val t ≼ val s)
 
 abbrev pub Waited : Pair → Type 0
@@ -327,6 +331,29 @@ Unbeaten-on pace waits n q time = NoLater-on (Mixed-Reaches table) pace waits n 
 abbrev pub Barred-on : pace-Pace → List Pair → ℕ → (ℕ → Kind) → Float → Type 1
 Barred-on pace waits n q t = (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≺ val t → All-reach (Mixed-Reaches table) waits n q s → ⊥
 
+-- No motion that counts takes a float before r.
+abbrev pub No-shorter : Kind → Float → Type 1
+No-shorter q r = (s : Float) → Binary64 s → Q.𝟘 ≼ val s → Mixed-Reaches table (real (val s)) q → val r ≼ val s
+
+-- The time d is in the step x.
+abbrev pub In-step : search-Step → Float → Type 0
+In-step x d = (val x.from ≼ val d) × (val d ≼ val x.to)
+
+-- Each arrival before t that counts for all joints is in the step, with what it leaves its joint, and in none if there is no step.
+abbrev pub Stepped : pace-Pace → List Pair → ℕ → (ℕ → Kind) → Option search-Step → Float → Type 1
+Stepped pace waits n q step t =
+    (s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≺ val t → All-reach (Mixed-Reaches table) waits n q s
+    → (x : search-Step) × Lift {0, 1} ((step ≡ Some x) × (x.joint <ℕ n) × ((d : Float) → Left-for waits x.joint s d → In-step x d))
+
+-- No arrival before t counts for the joint of the step, of those that are in it.
+abbrev pub Gone-until : List Pair → (ℕ → Kind) → search-Step → Float → Type 1
+Gone-until waits q x t =
+    (s d : Float) → Binary64 s → val s ≺ val t → Left-for waits x.joint s d → In-step x d → Mixed-Reaches table (real (val d)) (q x.joint) → ⊥
+
+abbrev pub Step-timed : Option search-Step → Type 0
+Step-timed None = ⊤
+Step-timed (Some x) = Plain-Time x.from × Plain-Time x.to
+
 abbrev pub up-to : Float → Float → Type 0
 up-to t s = val s ≼ val t
 
@@ -339,6 +366,14 @@ Never-from q t t' = (s : ℝ) → real (exact t) ≤ s → s ≤ real (exact t')
 -- The same between two floats.
 abbrev pub Shut-from : Kind → (t t' : Float) → Type 1
 Shut-from q t t' = (s : ℝ) → real (val t) ≤ s → s ≤ real (val t') → ¬ (Mixed-Reaches table s q)
+
+-- Where the time `sure` is after the first of the step, no motion that counts takes a time up to it.
+abbrev pub Sure-step : (ℕ → Kind) → search-Step → Type 1
+Sure-step q x = val x.from ≺ val x.sure → Shut-from (q x.joint) x.from x.sure
+
+abbrev pub Sure-last : (ℕ → Kind) → Option search-Step → Type 1
+Sure-last _ None = Lift {0, 1} ⊤
+Sure-last q (Some x) = Sure-step q x
 
 -- The joint has no motion in what its wait leaves of an arrival from t on, if In holds of that.
 abbrev pub Passed : Kind → Pair → Float → (Float → Type 0) → Type 1
