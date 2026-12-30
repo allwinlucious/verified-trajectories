@@ -338,16 +338,16 @@ refused "a time on pairs of floats before the main part" "motion-sample-start_at
         }
         let found" "        let found"
 
-# ---- rattle/switches. After its first switch the place of a motion is not that of its first ramp, and a row that begins with the ramp of an
-# acceleration does not begin with the next one.
+# ---- rattle/switches. After its first switch the place of a motion is not that of its first ramp, and only
+# a row that does not count may be past its own.
 next_package switches
 
 refused "the place of the first ramp after that ramp" "speed-pace-returns" src/speed.rt \
   "fresh: unless(either(front.gone, end.gone))" "fresh: unless(end.gone)"
-refused "the second ramp of a row from its start" "shared-states-returns" src/shared.rt \
-  "either(unless(far), equal(b, zero))" "either(unless(far), far)"
-refused "the sort of the row that does not count" "shared-states-returns" src/shared.rt \
-  "either(both(one, high.far), both(unless(one), low.far))" "low.far"
+refused "a row that counts, after its first ramp" "shared-states-returns" src/shared.rt \
+  "either(down.fresh, equal(c, all(1.0)))" "either(down.fresh, equal(c, all(0.0)))"
+refused "the sort of the other row" "shared-states-returns" src/shared.rt \
+  "sorted(words(m1.h0, m2.h0, m3.h0, m4.h0))" "sorted(words(m1.l0, m2.l0, m3.l0, m4.l0))"
 
 # ---- rattle/joint_loop. The comparison of the requests does not see that a place keeps no motion, and `Refused` names no joint for one.
 next_package joint_loop

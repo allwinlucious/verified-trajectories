@@ -2,7 +2,7 @@
 from Rattle.motion.specs.Lemmas.Facts use leb_no
 use Rattle.motion.specs as M
 use Rattle.shared_motion.specs as S
-from Rattle.shared_motion.specs use at as states, begins as opening, begun, blended, coded, exact, going, high, low, mix, own, reference, sign, signed, square, value
+from Rattle.shared_motion.specs use State3, at as states, begins as opening, begun, blended, coded, exact, going, high, low, mix, own, reference, sign, signed, square, value
 from Rattle.shared_motion.specs.Jerk use driven, jolt
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.switches.specs.Start use place-at, speed-at
@@ -11,6 +11,7 @@ from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&�
 from native.Bool use eqb
 from reals.Rational.Rat use ◌//◌, ℚ, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌
 from std.Bool use cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, ◌∙◌, ◌≡◌
 
 pub once : (n x : ℚ) → n ≡ nat 1 → n * x ≡ x
@@ -69,10 +70,27 @@ jolt-is m T Rd Ru kind num before down-is up-is =
         (cond (eqb k 1) (sign (coded (S.level (S.is-down m) (value m.l0) (value m.ra) (value m.raf) (S.whole m)) s) * J) 𝟘)) kind
     ∙ (ring (reify atom) (unfold alike in tt)) ∙ ap₂ (λ x y. (((1 // 1) - c) * x + c * y) * J) down-is up-is ∙ ring (reify atom) (unfold alike in tt)
 
--- On the first ramp both rows are at one phase, and the mix of the two is one as well.
+-- With the weight 1 or 0 only one row counts.
+lone : (c : ℚ) (x x' y y' : State3) → (x ≡ x') ⊎ (c ≡ nat 1) → (y ≡ y') ⊎ (c ≡ 𝟘) → mix c x y ≡ mix c x' y'
+lone c x x' y y' ex ey = first ex ∙ second ey
+  where
+    first : (x ≡ x') ⊎ (c ≡ nat 1) → mix c x y ≡ mix c x' y
+    first (inl is) = ap (λ x. mix c x y) is
+    first (inr one) = λ i. (left x.0 x'.0 y.0 i, left x.1 x'.1 y.1 i, left x.2 x'.2 y.2 i)
+      where
+        left : (p q r : ℚ) → ((1 // 1) - c) * p + c * r ≡ ((1 // 1) - c) * q + c * r
+        left p q r = lin (multiple (p - q) one) (reify atom) unfold follows in tt
+    second : (y ≡ y') ⊎ (c ≡ 𝟘) → mix c x' y ≡ mix c x' y'
+    second (inl is) = ap (λ y. mix c x' y) is
+    second (inr none) = λ i. (right x'.0 y.0 y'.0 i, right x'.1 y.1 y'.1 i, right x'.2 y.2 y'.2 i)
+      where
+        right : (r p q : ℚ) → ((1 // 1) - c) * r + c * p ≡ ((1 // 1) - c) * r + c * q
+        right r p q = lin (multiple (p - q) none) (reify atom) unfold follows in tt
+
+-- On the first ramp each row that counts is at one phase, and the mix of the two is one as well.
 pub first-model : (m : sample-Shared) (T Kd Ku R : ℚ) → m.kind ≡ 0 → value m.num ≡ nat 1 → value m.den ≡ nat 1 → 𝟘 < T → T < value m.t
-    → (states (low m) (value m.j * T) (opening m)).0 ≡ M.advance Kd (value m.j * T) (opening m)
-    → (states (high m) (value m.j * T) (opening m)).0 ≡ M.advance Ku (value m.j * T) (opening m)
+    → ((states (low m) (value m.j * T) (opening m)).0 ≡ M.advance Kd (value m.j * T) (opening m)) ⊎ (value m.weight ≡ nat 1)
+    → ((states (high m) (value m.j * T) (opening m)).0 ≡ M.advance Ku (value m.j * T) (opening m)) ⊎ (value m.weight ≡ 𝟘)
     → R ≡ value m.weight * Ku + (nat 1 - value m.weight) * Kd
     → let G = R * (value m.j * T) in
       ((exact m T).0 ≡ value m.ra + G) × ((exact m T).1 ≡ value m.j * speed-at (value m.rv) (value m.ra) G T)
@@ -84,7 +102,7 @@ first-model m T Kd Ku R kind num den up before down-is up-is rate =
     let c = value m.weight in
     let x = opening m in
     let X = mix c (M.advance Kd S x) (M.advance Ku S x) in
-    let is : exact m T ≡ own m X = inside m T kind up before ∙ ap₂ (λ x y. own m (mix c x y)) down-is up-is in
+    let is : exact m T ≡ own m X = inside m T kind up before ∙ ap (own m) (lone c _ _ _ _ down-is up-is) in
     (ap (λ x. x.0) is ∙ once _ _ num ∙ lin (multiple S rate) (reify atom) unfold follows in tt,
       ap (λ x. x.1) is ∙ once _ _ num ∙ lin (multiple (S * S) rate) (reify atom) unfold follows in tt,
       ap (λ x. x.2) is ∙ ap₂ (λ d n. d * (square m * value m.p0) + n * (X.2 - square m * value m.rp)) den num ∙ lin (multiple (S * S * S) rate) (reify atom) unfold follows in tt)
