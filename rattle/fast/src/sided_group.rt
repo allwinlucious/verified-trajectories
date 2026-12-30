@@ -3,7 +3,7 @@
 //! A joint of a group whose limits differ by direction, with a jerk limit. Its motions of a given time are the mixes of the furthest one in each
 //! direction, each within the limits of its own; a mix keeps what both keep. What has to be proved is `again` and `shut`.
 
-use pairs::once::{by, larger, minus, plus};
+use pairs::once::{by, larger, minus, plus, rounded, smaller};
 
 use crate::gaps::shortest;
 use crate::group::{lands, spanned};
@@ -104,6 +104,18 @@ fn after(list: &Firsts, time: f64) -> f64 {
     next
 }
 
+/// A limit of the speed, times the jerk limit, with a room that is a share of the larger one: the words of a row are rounded, and so is the speed that
+/// they reach, by a share of the speeds at its ends. Those can be as large as the other limit.
+#[inline(always)]
+#[total]
+fn room(x: &Sided, top: f64) -> f64
+    requires { specs.Sided-Held x.now × specs.Upto 30 top × specs.At-most specs.nought (specs.val top) }
+    ensures room { specs.Sided-Room x.now top result }
+{
+    let most = rounded(x.wide.speed);
+    smaller(plus(by(top, x.jerk), by(most, 2.8e-14)), most)
+}
+
 /// Whether both rows of the mix keep the limits of their directions.
 #[total]
 fn keeps<level l>(x: &Sided, time: f64, span: f64, q: &Move) -> bool
@@ -113,8 +125,8 @@ fn keeps<level l>(x: &Sided, time: f64, span: f64, q: &Move) -> bool
 {
     let s = &x.wide;
     (q.apart == 0)
-        && ((q.mix == 1.0) || rides(s, true, time, span, &q.low, x.fall, x.rise, by(x.down, x.jerk)))
-        && ((q.mix == 0.0) || rides(s, false, time, span, &q.high, x.rise, x.fall, by(x.up, x.jerk)))
+        && ((q.mix == 1.0) || rides(s, true, time, span, &q.low, x.fall, x.rise, room(x, x.down)))
+        && ((q.mix == 0.0) || rides(s, false, time, span, &q.high, x.rise, x.fall, room(x, x.up)))
 }
 
 /// The limits, times the jerk limit those of the speed.
@@ -160,7 +172,7 @@ fn misses<level l>(x: &Sided, from: f64, to: f64, may: f64) -> bool
 #[inline(always)]
 #[total]
 fn begins(x: &Sided, t: f64) -> f64
-    requires { specs.Sided-Held x.now × specs.Seconds t }
+    requires { specs.Sided-Held x.now × specs.Plain-Time t }
     ensures before { specs.Sided-Begins t x.now.jerk result }
 {
     minus(by(by(t, x.jerk), 0.999999999999999), 1e-290)
@@ -170,7 +182,7 @@ fn begins(x: &Sided, t: f64) -> f64
 #[inline(always)]
 #[total]
 fn stops(x: &Sided, t: f64) -> f64
-    requires { specs.Sided-Held x.now × specs.Seconds t }
+    requires { specs.Sided-Held x.now × specs.Plain-Time t }
     ensures after { specs.Sided-Stops t x.now.jerk result }
 {
     plus(by(by(t, x.jerk), 1.000000000000001), 1e-290)
@@ -180,7 +192,7 @@ fn stops(x: &Sided, t: f64) -> f64
 #[total]
 fn shut<level l>(x: &Sided, from: f64, to: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Sided-Held x.now × specs.Seconds from × specs.Seconds to }
+    requires { specs.Sided-Held x.now × specs.Plain-Time from × specs.Plain-Time to }
     ensures shut { result ≡ true → (o : _) (q : _) → specs.Sound q → specs.Holds o q x.now.wide → specs.Sided-Fits q x.now → specs.Sided-Shuts q (specs.bounds x.now) from to }
 {
     let (soon, late) = (larger(begins(x, from), quickest(x.wide.a0, x.wide.af)), stops(x, to));
@@ -206,7 +218,10 @@ fn found(x: &Sided, time: f64) -> Option<Move>
         return if same { Some(Move { time, cap: s.a0.abs(), mix: 1.0, low: row, high: row, apart: 0, kinds: 2 }) } else { None };
     }
     let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-    made(x, time, span, need).or_else(|| made(x, time, span, s.cap))
+    match made(x, time, span, need) {
+        Some(q) => Some(q),
+        None => made(x, time, span, s.cap),
+    }
 }
 
 /// The same next to a time at which the joint opens.
@@ -319,7 +334,8 @@ impl<level l> Checks<l> for Near where l >= 1 {
         arrivals(x, &mut list);
         let mut at = from;
         for _ in 0..ALL {
-            let until = f64::min(0.9999999999927 * after(&list, 1.00000000001 * at), to);
+            let next = 0.9999999999927 * after(&list, 1.00000000001 * at);
+            let until = if next < to { next } else { to };
             if !(until > at) || !shut(x, at, until) {
                 return false;
             }
@@ -334,7 +350,10 @@ impl<level l> Checks<l> for Near where l >= 1 {
     #[total]
     fn moves(&self, time: f64) -> Option<Move> {
         let x = &self.x;
-        let mut q = found(x, time).or_else(|| beside(x, time))?;
+        let mut q = match found(x, time) {
+            Some(q) => q,
+            None => beside(x, time)?,
+        };
         if fair(time) && lands(&x.wide, time, &mut q) && keeps(x, time, spanned(&x.wide, time), &q) { Some(q) } else { None }
     }
 
