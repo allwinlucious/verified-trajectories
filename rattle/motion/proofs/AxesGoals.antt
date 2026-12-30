@@ -1,0 +1,400 @@
+-- The goals of src/axes.rt about joints.
+from RattleGenerated.Prelude use ThisTarget
+mod AxesGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌, ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌
+from Rattle.core.specs.Numbers.F64 use abs, from_bits, to_bits
+from Rattle.fast.specs.Clause use Limit
+from Rattle.fast.specs.Lemmas.Floats use operand, plain, settled, sizes
+from Rattle.motion.crate.needs use
+    axes-row-fitted-jerk-requires-goal, axes-row-returns-goal,
+    axes-gap-returns-goal, axes-alone-jerk-requires-clause-rules-goal, axes-alone-jerk-requires-clause-asked-goal, axes-alone-returns-goal
+from Rattle.motion.crate.proofs.Floats use abs-mag, word
+from Rattle.motion.crate.proofs.Knots use way
+from Rattle.motion.crate.proofs.Path use at-row, length-is, sum
+from Rattle.motion.crate.proofs.Rest use core
+from Rattle.motion.crate.proofs.Formed use Fit, good-finite
+from Rattle.motion.crate.proofs.SurelyGoals use Asked, calm, usual-extended, word-limit
+from Rattle.motion.crate.proofs.Wider use from-T, is-true, size-of
+from Rattle.motion.specs.Lemmas.Rounding use word-bits
+from Rattle.motion.specs use Ends-p, flag, mag, over, Scale, Size, extended, Finite, infinity, Lasts, length-of, Limit as Word-limit, value
+from Rattle.motion.specs.Answer use Planned-even, Searched, special
+from Rattle.motion.specs.Axes use Fits-in, Near, Spelled, alone, gone, own-reach, Safe, Takes, gap, Keeps, resting, Times-alone
+from Rattle.motion.specs.Lemmas.Facts use which
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from Rattle.motion.specs.Lemmas.Limits use limit-finite
+from Rattle.motion.specs.Lemmas.Raise use limit-range
+from Rattle.motion.specs.Lemmas.Words use either, mag-pos, mono, nonneg, value-to_bits
+from Rattle.motion.specs.Rules use unlimited
+from Rattle.motion.specs.Special use Keeps-rules
+from Rattle.motion.types use axes-Axis, CurrentPosition, Distance, TargetPosition, SpeedLimit, AccelerationLimit, JerkLimit, input-Error, input-Limits, InvalidInput, reason-Rule, sample-Trajectory, TrajectoryDuration
+from Rattle.pairs.specs use part, size
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, canonicalize, fin, Float, inf, nan, rounded, with_sign
+from RattleFloats.Proofs.ErrorFree use Good, sub-fits
+from RattleFloats.Proofs.FloatOps use eq_iff, le_iff, lt_iff
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use ◌%◌, Bool, Lift, ◌&&◌, eqb, Err, false, Ok, Result, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from native.Rat use total
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false≢true
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+-- ---- A joint
+
+-- A limit of the request as a number.
+limit-of : (x : Float) → T (F.fits binary64 x) → Word-limit (to_bits x) → Limit x
+limit-of x held L =
+    let X = finite-is x held (limit-finite _ L) in
+    let is = value-to_bits x X held in
+    (X, lin (L.0 & is) (reify atom) unfold follows in tt, λ back. L.1 (lin (back & is) (reify atom) unfold follows in tt))
+
+pub axes-gap-returns {𝓁} : axes-gap-returns-goal {𝓁}
+axes-gap-returns k =
+    let a = k.args.axis.now in
+    let g = k.ranges in
+    let all = k.requires in
+    let S : Good a.start = (finite-is _ g.axis-start.0 (all CurrentPosition), g.axis-start.0) in
+    let E : Good a.target = (finite-is _ g.axis-target.0 (all TargetPosition), g.axis-target.0) in
+    let D : Good (gap a) = (finite-is _ (sub-fits binary64 a.target a.start) (all Distance).1, sub-fits binary64 a.target a.start) in
+    let is : k.sub.result ≡ gap a = settled _ _ (k.sub.ensures.value ∙ ap₂ (F.sub binary64) (operand a.target E) (operand a.start S)) D in
+    (is, subst IsFinite (sym is) D.0, limit-of _ g.axis-limits-v_max.0 (all SpeedLimit).0, limit-of _ g.axis-limits-a_max.0 (all AccelerationLimit).0, limit-of _ g.axis-limits-j_max.0 (all JerkLimit))
+
+-- ---- One joint alone
+
+abbrev Limited : input-Limits → Type 0
+Limited l = Limit l.v_max × Limit l.a_max × Limit l.j_max
+
+abbrev Held : input-Limits → Type 0
+Held l = T (F.fits binary64 l.v_max) × T (F.fits binary64 l.a_max) × T (F.fits binary64 l.j_max)
+
+rest-rules : (d : Float) (l : input-Limits) → IsFinite d → T (F.fits binary64 d) → Limited l → Held l → Keeps-rules (resting d l) × (extended (resting d l) ≡ false) × (unlimited (resting d l) ≡ false)
+unfolding F.fits
+rest-rules d l D held (V, A, J) (hv, ha, hj) =
+    let i = resting d l in
+    let LJ = word-limit l.j_max hj J in
+    let bounded : unlimited i ≡ false = elim (which (unlimited i)) [
+          | inl e ↦ absurd (not-infinite (to_bits l.j_max) LJ e)
+          | inr e ↦ e
+        ] in
+    let v0 : 𝟘 ≤ val l.v_max = lin V.1 (reify atom) unfold follows in tt in
+    let a0 : 𝟘 ≤ val l.a_max = lin A.1 (reify atom) unfold follows in tt in
+    let j0 : 𝟘 ≤ val l.j_max = lin J.1 (reify atom) unfold follows in tt in
+    let z : val (from_bits 0) ≡ 𝟘 = unfold val reals.Rational.Rat.computes in refl in
+    let s : size (val (from_bits 0)) ≡ 𝟘 = ap size z ∙ plain 𝟘 (lin tt (reify atom) unfold follows in tt) in
+    let turn : nat 2 * val l.j_max * size (val (from_bits 0)) + val (from_bits 0) * val (from_bits 0) ≤ nat 2 * val l.j_max * val l.v_max =
+          lin (multiple (nat 2 * val l.j_max) s & multiple (val (from_bits 0)) z & z & j0 ✕ v0) (reify atom) unfold follows in tt in
+    let vs : size (val (from_bits 0)) ≤ val l.v_max = lin (s & v0) (reify atom) unfold follows in tt in
+    let as' : size (val (from_bits 0)) ≤ val l.a_max = lin (s & a0) (reify atom) unfold follows in tt in
+    let fit : Fit i = (tt, tt, tt, held, tt, tt, hv, ha, hj) in
+    let quiet : Asked false i = (LJ, as', as', tt, tt, λ _. ((vs, as', tt, tt, turn), (vs, as', tt, tt, turn))) in
+    (calm i fit tt tt tt A (λ _. (D, V)) (subst (λ b. Asked b i) (sym bounded) quiet),
+     usual-extended Rattle.motion.types.Position (to_bits l.v_max) (to_bits l.a_max) (to_bits l.j_max) (λ _. word-limit _ hv V) (word-limit _ ha A) (inr LJ), bounded)
+  where
+    not-infinite : (w : ℕ) → Word-limit w → eqb w infinity ≡ true → ⊥
+    not-infinite w L e = let r = limit-range w L in omega only (r, Rattle.motion.crate.proofs.Served.word-is w infinity e)
+
+abs-good : (d r : Float) → r ≡ abs d → IsFinite d → IsFinite r
+abs-good d r is D = (size-of d r D is).0
+
+pub axes-alone-jerk-requires-clause-rules {𝓁} : axes-alone-jerk-requires-clause-rules-goal {𝓁}
+axes-alone-jerk-requires-clause-rules k =
+    let g = k.ranges in
+    (rest-rules k.abs.result k.args.limits.now (abs-good _ _ k.abs.ensures.value k.requires.0) k.abs.range.0 (k.requires.1, k.requires.2, k.requires.3) (g.limits-v_max.0, g.limits-a_max.0, g.limits-j_max.0)).0
+
+pub axes-alone-jerk-requires-clause-asked {𝓁} : axes-alone-jerk-requires-clause-asked-goal {𝓁}
+axes-alone-jerk-requires-clause-asked k =
+    let g = k.ranges in
+    let r = rest-rules k.abs.result k.args.limits.now (abs-good _ _ k.abs.ensures.value k.requires.0) k.abs.range.0 (k.requires.1, k.requires.2, k.requires.3) (g.limits-v_max.0, g.limits-a_max.0, g.limits-j_max.0) in
+    let j = limit-range _ (word-limit k.args.limits.now.j_max g.limits-j_max.0 k.requires.3) in
+    (refl, (λ e. omega only (j, e)), λ on. absurd (false≢true (sym r.1 ∙ on)))
+
+-- What the planner answers to a request without a limit of 0 is the plan.
+planned-of : (d : Float) (l : input-Limits) (r : Result sample-Trajectory input-Error) → extended (resting d l) ≡ false → Searched (resting d l) r → Planned-even (resting d l) r
+planned-of d l r off h =
+    let i = resting d l in
+    let plain-kind : special i ≡ false =
+          ap (λ b. b && cond (Rattle.motion.specs.frozen i) true (Rattle.motion.specs.Answer.without i && eqb (to_bits i.limits.a_max) infinity)) off in
+    subst (λ b. cond b (Lift (Rattle.motion.specs.Special.Opened i r)) (Searched i r)) (sym plain-kind) h
+
+pub axes-alone-returns {𝓁} : axes-alone-returns-goal {𝓁}
+axes-alone-returns k =
+    let g = k.ranges in
+    let l = k.args.limits.now in
+    let r = rest-rules k.abs.result l (abs-good _ _ k.abs.ensures.value k.requires.0) k.abs.range.0 (k.requires.1, k.requires.2, k.requires.3) (g.limits-v_max.0, g.limits-a_max.0, g.limits-j_max.0) in
+    elim k.match-duration.branch [
+      | inl w ↦
+        let tr = k.in-Ok.field-0 in
+        let planned = planned-of k.abs.result l (Ok tr) r.1 (subst (Searched (resting k.abs.result l)) k.in-Ok.is k.jerk.ensures.value) in
+        subst (Times-alone k.args.d l) (sym w.value-is)
+          (subst (λ d. Rattle.motion.specs.Axes.Own-time d l w.in-Ok-duration.field-0) k.abs.ensures.value
+            (tr, planned, subst (Lasts tr) w.in-Ok-duration.is k.duration.ensures.exact))
+      | inr w ↦ subst (Times-alone k.args.d l) (sym w.value-is) (record { lower = tt })
+    ]
+
+-- ---- One row
+
+pub axes-row-fitted-jerk-requires {𝓁} : axes-row-fitted-jerk-requires-goal {𝓁}
+axes-row-fitted-jerk-requires k =
+    let (_, D, V, A, J) = k.gap-d.ensures.value in
+    let (X, is) = size-of k.gap-d.result k.abs-then-moves.result D k.abs-then-moves.ensures.value in
+    (X, lin (is & (sizes (val k.gap-d.result)).2) (reify atom) unfold follows in tt, V, A, J)
+
+-- The time s that `duration` gives for phases of the length L together.
+END : ℕ
+END = 4664419695607152640
+
+end-is : value END ≡ 7001 // 1
+unfolding END
+end-is = ap value (sym (word-bits END omega)) ∙ value-to_bits (from_bits END) tt (of_bits-fits binary64 END) ∙ (unfold val reals.Rational.Rat.computes in refl)
+
+pub time-of : (tr : sample-Trajectory) (s : Float) → 𝟘 ≤ length-of tr → Lasts tr (Ok s)
+    → IsFinite s × (𝟘 ≤ val s) × (val s ≤ nat 7001 - part 20 → length-of tr ≤ value tr.j * nat 7001)
+unfolding END
+time-of tr s L0 (scale, (w, (m, under, fits', next, _, sides), is), proper) =
+    let w-is : w ≡ m = elim sides [
+          | inl (_, e) ↦ e
+          | inr (neg', _) ↦ absurd (neg' L0)
+        ] in
+    let s-is : s ≡ from_bits m = is ∙ ap from_bits w-is in
+    let bits : to_bits (from_bits m) ≡ m = word-bits m (omega only (under)) in
+    let fine : Finite (to_bits (from_bits m)) = subst Finite (sym bits) (let r : m % 9223372036854775808 <ℕ 9218868437227405312 = omega only (under) in r) in
+    let S : IsFinite (from_bits m) = finite-is _ (of_bits-fits binary64 m) fine in
+    let v : val (from_bits m) ≡ value m = sym (value-to_bits _ S (of_bits-fits binary64 m)) ∙ ap value bits in
+    let J0 : 𝟘 ≤ value tr.j = total _ _ scale in
+    let mag-is = mag-pos (length-of tr) L0 in
+    (subst IsFinite (sym s-is) S, lin (ap val s-is & v & nonneg m (omega only (under))) (reify atom) unfold follows in tt,
+     λ low.
+       let below : m <ℕ END = elim (either END m) [
+             | inr it ↦ it
+             | inl over' ↦ absurd (nothing (lin (mono END m (omega only (over')) (omega only (under)) & end-is & v & ap val s-is & low) (reify atom) unfold follows in tt))
+           ] in
+       elim next [
+         | inl e ↦ absurd (omega only (e, below))
+         | inr more ↦
+           let top : value (m +ℕ 1) ≤ nat 7001 = lin (mono (m +ℕ 1) END (omega only (below)) omega & end-is) (reify atom) unfold follows in tt in
+           let g : 𝟘 ≤ nat 7001 - value (m +ℕ 1) = lin top (reify atom) unfold follows in tt in
+           lin (total _ _ more & mag-is & g ✕ J0) (reify atom) unfold follows in tt
+       ])
+  where
+    nothing : (1 // 1) ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+
+turn : (down : Bool) (x : ℚ) → way down * (way down * x) ≡ x
+turn true x = ring (reify atom) (unfold alike in tt)
+turn false x = ring (reify atom) (unfold alike in tt)
+
+-- The row of a joint with the phases r, h, c at the jerk j, which end at most `off` from its target, and in at most 7001 s.
+rowed : (a : axes-Axis) (down : Bool) (j r h c : Float) (tr : sample-Trajectory)
+    → T (F.fits binary64 a.start) → T (F.fits binary64 a.target) → Held a.limits → Limited a.limits → Finite (to_bits a.start) → Finite (to_bits a.target)
+    → tr ≡ record { row = 4; flip = flag down; p0 = to_bits a.start; v0 = 0; a0 = 0; pf = to_bits a.target; vf = 0; af = 0; j = to_bits j; lim = 0;
+                    w0 = to_bits r; w1 = to_bits h; w2 = to_bits c; w3 = to_bits r; w4 = to_bits h; }
+    → Good j → 𝟘 < val j → val j ≤ val a.limits.j_max → Good r → 𝟘 ≤ val r → Good h → 𝟘 ≤ val h → Good c → 𝟘 ≤ val c
+    → val j * val r ≤ over 5 (2 ^ 53) (val a.limits.a_max) → val j * val r * (val r + val h) ≤ over 5 (2 ^ 53) (val a.limits.v_max)
+    → (D off : ℚ) → 𝟘 ≤ D → way down * D ≡ value (to_bits a.target) - value (to_bits a.start) → Size (gone (val j) (val r) (val h) (val c) - D) off
+    → off ≤ own-reach (mag (value (to_bits (gap a)))) → (s : Float) → Lasts tr (Ok s) → (val s ≤ nat 7001 - part 20) → Safe a tr
+rowed a down j r h c tr fs ft (fv, fa, fj) (LV, LA, LJ) As At is J J1 Jm R R0 H' H0 C C0 peak-a peak-v D off D0 move near' room s lasts low =
+    let i = alone a in
+    let none : to_bits (from_bits 0) ≡ 0 = word-bits 0 omega in
+    let rest : Rattle.motion.specs.Zero (to_bits (from_bits 0)) = subst Rattle.motion.specs.Zero (sym none) refl in
+    let zf : T (F.fits binary64 (from_bits 0)) = of_bits-fits binary64 0 in
+    let fit : Fit i = (fs, zf, zf, ft, zf, zf, fv, fa, fj) in
+    let wj = word j J in
+    let wr = word r R in
+    let wh = word h H' in
+    let wc = word c C in
+    let v-is : value (to_bits a.limits.v_max) ≡ val a.limits.v_max = word _ (LV.0, fv) in
+    let a-is : value (to_bits a.limits.a_max) ≡ val a.limits.a_max = word _ (LA.0, fa) in
+    let j-is : value (to_bits a.limits.j_max) ≡ val a.limits.j_max = word _ (LJ.0, fj) in
+    let row' = ap (λ (t : sample-Trajectory). t.row) is in
+    let e0 : value tr.w0 ≡ val r = ap (λ (t : sample-Trajectory). value t.w0) is ∙ wr in
+    let e1 : value tr.w1 ≡ val h = ap (λ (t : sample-Trajectory). value t.w1) is ∙ wh in
+    let e2 : value tr.w2 ≡ val c = ap (λ (t : sample-Trajectory). value t.w2) is ∙ wc in
+    let e3 : value tr.w3 ≡ val r = ap (λ (t : sample-Trajectory). value t.w3) is ∙ wr in
+    let e4 : value tr.w4 ≡ val h = ap (λ (t : sample-Trajectory). value t.w4) is ∙ wh in
+    let ej : value tr.j ≡ val j = ap (λ (t : sample-Trajectory). value t.j) is ∙ wj in
+    let sum-is : length-of tr ≡ value tr.j * (value tr.w0 + value tr.w1 + value tr.w0 + value tr.w2 + value tr.w3 + value tr.w4 + value tr.w3) =
+          length-is tr ∙ ap sum (at-row tr 4 row') ∙ ring (reify atom) (unfold alike in tt) in
+    let S4 = (nat 4 * val r + nat 2 * val h + val c) in
+    let len : length-of tr ≡ val j * S4 =
+          sum-is ∙ (λ n. ej n * (e0 n + e1 n + e0 n + e2 n + e3 n + e4 n + e3 n)) ∙ ring (reify atom) (unfold alike in tt) in
+    let J0 : 𝟘 ≤ val j = total _ _ J1 in
+    let S0 : 𝟘 ≤ S4 = lin (R0 & H0 & C0) (reify atom) unfold follows in tt in
+    let L0 : 𝟘 ≤ length-of tr = lin (len & J0 ✕ S0) (reify atom) unfold follows in tt in
+    let soon = (time-of tr s L0 lasts).2 low in
+    let short : S4 ≤ nat 7001 = Rattle.motion.specs.Lemmas.Limits.cancel S4 (nat 7001) (val j) J1 (lin (soon & len & multiple (nat 7001) ej) (reify atom) unfold follows in tt) in
+    let k = core i tr fit refl (rest, rest) rest rest (val j) (val r) (val h) (val c) D off down J1 R0 H0 C0 D0 (lin (Jm & j-is) (reify atom) unfold follows in tt) (lin (peak-a & a-is) (reify atom) unfold follows in tt) (lin (peak-v & v-is) (reify atom) unfold follows in tt)
+          (lin (a-is & LA.1) (reify atom) unfold follows in tt) (lin (v-is & LV.1) (reify atom) unfold follows in tt) move near' row' (ap (λ (t : sample-Trajectory). t.flip) is) (ap (λ (t : sample-Trajectory). t.p0) is)
+          (ap (λ (t : sample-Trajectory). t.v0) is ∙ sym none) (ap (λ (t : sample-Trajectory). t.a0) is ∙ sym none) (ap (λ (t : sample-Trajectory). t.pf) is)
+          (ap (λ (t : sample-Trajectory). t.vf) is ∙ sym none) (ap (λ (t : sample-Trajectory). t.af) is ∙ sym none) ej e0 e1 e2 e3 e4 (lin short (reify atom) unfold follows in tt) in
+    (k.6, k.0, k.1, k.2, k.3, k.4, wider-end tr (value (to_bits a.target)) off _ k.6 room k.5, k.7, k.8, lasts.2.0, k.9,
+     (row', ap (λ (t : sample-Trajectory). t.p0) is, ap (λ (t : sample-Trajectory). t.pf) is, ap (λ (t : sample-Trajectory). t.v0) is, ap (λ (t : sample-Trajectory). t.a0) is,
+      ap (λ (t : sample-Trajectory). t.vf) is, ap (λ (t : sample-Trajectory). t.af) is, ap (λ (t : sample-Trajectory). t.lim) is))
+  where
+    wider-end : (tr : sample-Trajectory) (p t t' : ℚ) → Scale tr → t ≤ t' → Ends-p tr p t → Ends-p tr p t'
+    wider-end tr p t t' scale le (lo, hi) =
+        let j0 : 𝟘 ≤ value tr.j = total _ _ scale in
+        let g : 𝟘 ≤ t' - t = lin le (reify atom) unfold follows in tt in
+        (lin (lo & j0 ✕ j0 ✕ g) (reify atom) unfold follows in tt, lin (hi & j0 ✕ j0 ✕ g) (reify atom) unfold follows in tt)
+
+LEAST : Float
+LEAST = F.of_bits binary64 1099511627776
+
+least-is : val LEAST ≡ part 1034
+unfolding LEAST
+least-is = unfold val reals.Rational.Rat.computes in refl
+
+ZERO : Float
+ZERO = F.of_bits binary64 0
+
+zero-is : val ZERO ≡ 𝟘
+unfolding ZERO
+zero-is = unfold val reals.Rational.Rat.computes in refl
+
+-- The way of the joint in the direction that the sign of its gap tells.
+abbrev Directed : axes-Axis → Bool → ℚ → Type 0
+Directed a down D =
+    (𝟘 ≤ D) × (way down * D ≡ value (to_bits a.target) - value (to_bits a.start)) × (D ≤ (nat 1 + part 51) * size (val (gap a))) × ((nat 1 - part 51) * size (val (gap a)) ≤ D)
+
+directed : (a : axes-Axis) (d : Float) → d ≡ gap a → IsFinite d → Near (to_bits (gap a)) (to_bits a.start) (to_bits a.target)
+    → (down : Bool) → F.lt d ZERO ≡ down → (D : ℚ) × Directed a down D
+unfolding ZERO
+directed a d is D near' down sign = go down sign
+  where
+    g : Float
+    g = gap a
+    G : IsFinite g
+    G = subst IsFinite is D
+    m : ℚ
+    m = value (to_bits a.target) - value (to_bits a.start)
+    g-is : value (to_bits g) ≡ val g
+    g-is = word g (G, sub-fits binary64 a.target a.start)
+    size-is : value (to_bits g % 9223372036854775808) ≡ size (val g)
+    size-is = Rattle.motion.specs.Lemmas.Words.cleared (to_bits g) near'.0 ∙ ap mag g-is ∙ sym (abs-mag (val g))
+    lo : neg (size (val g) * part 51) ≤ val g - m
+    lo = lin (near'.4.0 & g-is & multiple (part 51) size-is) (reify atom) unfold follows in tt
+    hi : val g - m ≤ size (val g) * part 51
+    hi = lin (near'.4.1 & g-is & multiple (part 51) size-is) (reify atom) unfold follows in tt
+    go : (down : Bool) → F.lt d ZERO ≡ down → (D : ℚ) × Directed a down D
+    go true h =
+        let below : val g ≤ 𝟘 = lin (total _ _ ((lt_iff d ZERO D tt).0 (is-true h)) & ap val is & zero-is) (reify atom) unfold follows in tt in
+        let p : size (val g) ≡ neg (val g) = sym (reals.Solver.Order.abs-neg reals.Rational.RatLaws.ℚ_algebra (val g)) ∙ plain (neg (val g)) (lin below (reify atom) unfold follows in tt) in
+        (neg m, (lin (lo & p & below) (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt), lin (hi & p & below) (reify atom) unfold follows in tt, lin (lo & p & below) (reify atom) unfold follows in tt))
+    go false h =
+        let above : 𝟘 ≤ val g = lin (native.Rat.stable (val ZERO) (val d) (λ no'. false≢true (sym h ∙ from-T _ ((lt_iff d ZERO D tt).1 no'))) & ap val is & zero-is) (reify atom) unfold follows in tt in
+        let p = plain (val g) above in
+        (m, (lin (hi & p & above) (reify atom) unfold follows in tt, ring (reify atom) (unfold alike in tt), lin (lo & p & above) (reify atom) unfold follows in tt, lin (hi & p & above) (reify atom) unfold follows in tt))
+
+pub lengthy : (tr : sample-Trajectory) (s : Float) → Lasts tr (Ok s) → 𝟘 ≤ length-of tr
+lengthy tr s (scale, _, (_, forward)) =
+    let f = forward scale in
+    lin (f 0 omega & f 1 omega & f 2 omega & f 3 omega & f 4 omega & f 5 omega & f 6 omega) (reify atom) unfold follows in tt
+
+-- What the numbers of the row have to be.
+abbrev Fitting : axes-Axis → ℚ → (j r h c : Float) → Type 0
+Fitting a D j r h c =
+    (Good j × (𝟘 < val j) × (val j ≤ val a.limits.j_max)) × (Good r × (𝟘 ≤ val r)) × (Good h × (𝟘 ≤ val h)) × (Good c × (𝟘 ≤ val c))
+    × (val j * val r ≤ over 5 (2 ^ 53) (val a.limits.a_max)) × (val j * val r * (val r + val h) ≤ over 5 (2 ^ 53) (val a.limits.v_max))
+    × Size (gone (val j) (val r) (val h) (val c) - D) (own-reach (mag (value (to_bits (gap a)))))
+
+pub axes-row-returns {𝓁} : axes-row-returns-goal {𝓁}
+unfolding LEAST ZERO
+axes-row-returns k tr said =
+    let a = k.args.axis.now in
+    let g = k.ranges in
+    let all = k.requires in
+    let (d-is, Df, LV, LA, LJ) = k.gap-d.ensures.value in
+    let fits' : Held a.limits = (g.axis-limits-v_max.0, g.axis-limits-a_max.0, g.axis-limits-j_max.0) in
+    let gf : T (F.fits binary64 (gap a)) = sub-fits binary64 a.target a.start in
+    let G : IsFinite (gap a) = subst IsFinite d-is Df in
+    let mag-is : mag (value (to_bits (gap a))) ≡ size (val (gap a)) = ap mag (word (gap a) (G, gf)) ∙ sym (abs-mag (val (gap a))) in
+    let (down, flip-is, sign) : (b : Bool) × (k.if-d-lt0.value ≡ flag b) × (F.lt k.gap-d.result ZERO ≡ b) = elim k.if-d-lt0.branch [
+          | inl w ↦ (true, w.value-is, w.if-d-lt0.is)
+          | inr w ↦ (false, w.value-is, w.if-d-lt0.is)
+        ] in
+    let (D, (D0, move, D1, D2)) = directed a k.gap-d.result d-is Df (all Distance) down sign in
+    let (X, x-is) = size-of k.gap-d.result k.abs.result Df k.abs.ensures.value in
+    let x-is' : val k.abs.result ≡ size (val (gap a)) = x-is ∙ ap (λ x. size (val x)) d-is in
+    let ge = le_iff LEAST k.abs.result tt X in
+    let ramp = k.if-moves-2.l-ramp in
+    let hold = k.if-moves-2.l-hold in
+    let cruise = k.if-moves-2.l-cruise in
+    let jerk = k.if-moves.jerk in
+    let rf = k.ranges-l-ramp.value.0 in
+    let hf = k.ranges-l-hold.value.0 in
+    let cf = k.ranges-l-cruise.value.0 in
+    let jf = k.ranges-if-moves.jerk.0 in
+    let row : sample-Trajectory = record { row = 4; flip = flag down; p0 = to_bits a.start; v0 = 0; a0 = 0; pf = to_bits a.target; vf = 0; af = 0; j = to_bits jerk; lim = 0;
+                       w0 = to_bits ramp; w1 = to_bits hold; w2 = to_bits cruise; w3 = to_bits ramp; w4 = to_bits hold; } in
+    let made : sample-Trajectory = record { row = 4; flip = k.if-d-lt0.value; p0 = k.to_bits-4.result; v0 = 0; a0 = 0; pf = k.to_bits-5.result; vf = 0; af = 0; j = k.to_bits-6.result; lim = 0;
+                       w0 = k.to_bits.result; w1 = k.to_bits-2.result; w2 = k.to_bits-3.result; w3 = k.to_bits.result; w4 = k.to_bits-2.result; } in
+    let made-is : made ≡ row = λ n. record { row = 4; flip = flip-is n; p0 = k.to_bits-4.ensures.value n; v0 = 0; a0 = 0; pf = k.to_bits-5.ensures.value n; vf = 0; af = 0; j = k.to_bits-6.ensures.value n; lim = 0;
+                       w0 = k.to_bits.ensures.value n; w1 = k.to_bits-2.ensures.value n; w2 = k.to_bits-3.ensures.value n; w3 = k.to_bits.ensures.value n; w4 = k.to_bits-2.ensures.value n; } in
+    elim k.after-match-duration.branch [
+      | inr w ↦ absurd (std.Option.none-ne-some tr (sym w.value-is ∙ said))
+      | inl w ↦
+        let is : made ≡ tr = std.Option.some-injective _ _ (sym w.value-is ∙ said) in
+        let s = w.in-Ok.field-0 in
+        let lasts : Lasts tr (Ok s) = subst (λ t. Lasts t (Ok s)) is (subst (Lasts made) w.in-Ok.is k.duration.ensures.exact) in
+        let (Sf, s0, _) = time-of tr s (lengthy tr s lasts) lasts in
+        let safe : Fitting a D jerk ramp hold cruise → val s ≤ nat 7001 - part 20 → Safe a tr = λ f low.
+              rowed a down jerk ramp hold cruise tr g.axis-start.0 g.axis-target.0 fits' (LV, LA, LJ) (all CurrentPosition) (all TargetPosition) (sym is ∙ made-is)
+                f.0.0 f.0.1 f.0.2 f.1.0 f.1.1 f.2.0 f.2.1 f.3.0 f.3.1 f.4 f.5 D _ D0 move f.6 (lin tt (reify atom) unfold follows in tt) s lasts low in
+        elim w.if-moves-in-Ok.branch [
+          | inl m ↦
+            let on = m.if-moves-in-Ok.is in
+            let (T', near', low) = m.timely.ensures.value Sf s0 (sym m.value-is ∙ w.if-timely.is) in
+            elim k.if-moves.branch [
+              | inr x ↦ absurd (false≢true (sym x.if-moves.is ∙ on))
+              | inl x ↦ elim k.if-moves-2.branch [
+                | inr y ↦ absurd (false≢true (sym y.if-moves-2.is ∙ on))
+                | inl y ↦
+                  let (Y, y-is) = size-of k.gap-d.result x.abs-then-moves.result Df x.abs-then-moves.ensures.value in
+                  let y-is' : val x.abs-then-moves.result ≡ size (val (gap a)) = y-is ∙ ap (λ x. size (val x)) d-is in
+                  let f0 = x.fitted-jerk.ensures.value _ x.in_ok-jerk.is in
+                  let f : Fits-in x.abs-then-moves.result ramp hold cruise a.limits jerk = rw (y.l-ramp-is, y.l-hold-is, y.l-cruise-is, x.jerk-is) f0 in
+                  let ((Jf, J1, Jm), (Rf, R0), (Hf, H0), (Cf, C0), pa, pv, way') = f in
+                  let end : Size (gone (val jerk) (val ramp) (val hold) (val cruise) - D) (own-reach (mag (value (to_bits (gap a))))) =
+                        (lin (way'.0 & D1 & D2 & y-is' & mag-is & (sizes (val (gap a))).2) (reify atom) unfold follows in tt, lin (way'.1 & D1 & D2 & y-is' & mag-is & (sizes (val (gap a))).2) (reify atom) unfold follows in tt) in
+                  (safe ((((Jf, jf), J1, Jm), ((Rf, rf), R0), ((Hf, hf), H0), ((Cf, cf), C0), pa, pv, end)) low,
+                   (s, lasts, inl near'),
+                   λ _. rw (sym y.l-ramp-is, sym y.l-hold-is, sym y.l-cruise-is) (spelled (sym is ∙ made-is)))
+              ]
+            ]
+          | inr m ↦
+            let off = m.if-moves-in-Ok.is in
+            let s-is : val s ≡ 𝟘 = (eq_iff s ZERO Sf tt).0 (is-true (sym m.value-is ∙ w.if-timely.is)) ∙ zero-is in
+            let small : ¬ (part 1034 ≤ size (val (gap a))) = λ far.
+                  false≢true (sym off ∙ k.moves.is ∙ from-T _ (ge.1 (lin (far & x-is' & least-is) (reify atom) unfold follows in tt))) in
+            let small' : size (val (gap a)) ≤ part 1034 = total _ _ small in
+            elim k.if-moves.branch [
+              | inl x ↦ absurd (false≢true (sym off ∙ x.if-moves.is))
+              | inr x ↦ elim k.if-moves-2.branch [
+                | inl y ↦ absurd (false≢true (sym off ∙ y.if-moves-2.is))
+                | inr y ↦
+                  let er : val ramp ≡ 𝟘 = ap val y.l-ramp-is ∙ zero-is in
+                  let eh : val hold ≡ 𝟘 = ap val y.l-hold-is ∙ zero-is in
+                  let ec : val cruise ≡ 𝟘 = ap val y.l-cruise-is ∙ zero-is in
+                  let ej : val jerk ≡ val a.limits.j_max = ap val x.jerk-is in
+                  let still : gone (val jerk) (val ramp) (val hold) (val cruise) ≡ 𝟘 = rw (er, eh, ec) (ring (reify atom) (unfold alike in tt)) in
+                  let end : Size (gone (val jerk) (val ramp) (val hold) (val cruise) - D) (own-reach (mag (value (to_bits (gap a))))) =
+                        (lin (still & D1 & small' & mag-is & (sizes (val (gap a))).2) (reify atom) unfold follows in tt, lin (still & D0 & mag-is & (sizes (val (gap a))).2) (reify atom) unfold follows in tt) in
+                  let pa : val jerk * val ramp ≤ over 5 (2 ^ 53) (val a.limits.a_max) = lin (multiple (val jerk) er & LA.1) (reify atom) unfold follows in tt in
+                  let pv : val jerk * val ramp * (val ramp + val hold) ≤ over 5 (2 ^ 53) (val a.limits.v_max) = lin (multiple (val jerk * (val ramp + val hold)) er & LV.1) (reify atom) unfold follows in tt in
+                  (safe (((subst IsFinite (sym x.jerk-is) LJ.0, jf), (λ back. nothing (lin (back & ej & LJ.1) (reify atom) unfold follows in tt)), lin ej (reify atom) unfold follows in tt),
+                         ((subst IsFinite (sym y.l-ramp-is) tt, rf), lin er (reify atom) unfold follows in tt), ((subst IsFinite (sym y.l-hold-is) tt, hf), lin eh (reify atom) unfold follows in tt), ((subst IsFinite (sym y.l-cruise-is) tt, cf), lin ec (reify atom) unfold follows in tt), pa, pv, end) (lin s-is (reify atom) unfold follows in tt),
+                   (s, lasts, inr (s-is, lin (small' & mag-is) (reify atom) unfold follows in tt)),
+                   λ far. absurd (small (lin (far & mag-is) (reify atom) unfold follows in tt)))
+              ]
+            ]
+        ]
+    ]
+  where
+    nothing : (1 // 1) ≤ 𝟘 → ⊥
+    nothing h = lin h (reify atom) unfold follows in tt
+    spelled : {tr row' : sample-Trajectory} → tr ≡ row' → (tr.w0 ≡ row'.w0) × (tr.w1 ≡ row'.w1) × (tr.w2 ≡ row'.w2) × (tr.w3 ≡ row'.w3) × (tr.w4 ≡ row'.w4)
+    spelled e = (ap (λ (t : sample-Trajectory). t.w0) e, ap (λ (t : sample-Trajectory). t.w1) e, ap (λ (t : sample-Trajectory). t.w2) e, ap (λ (t : sample-Trajectory). t.w3) e, ap (λ (t : sample-Trajectory). t.w4) e)

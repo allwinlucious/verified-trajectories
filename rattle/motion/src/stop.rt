@@ -3,16 +3,19 @@
 // The protective stop: the fastest change to rest in velocity control. From a state within the limits it stays within all of them.
 
 use ramps::input::{finite, within};
-use ramps::nat::{at_most, constant, decode, plus, times};
+use ramps::nat::{at_most, constant, copy, decode, minus, plus, sub, times, D};
 
 use crate::extended::usual;
 use crate::input::{Control, Error, Input, Limits, State};
 use crate::plan::plan;
 use crate::reason::turns;
 use crate::sample::Trajectory;
-use crate::sides::{matches, speed_allowed};
+use crate::sides::{even, speed_allowed};
 
-ghost { from Rattle.motion.specs.Stop use Halts, Inside, Stops, halt as halted };
+ghost { from Rattle.motion.specs use Size, value };
+ghost { from Rattle.motion.specs.Stop use At-rest as At_rest, Fine, Halts, Inside, Slack, Stops, Under-limits as Under_limits, halt as halted };
+ghost { from Rattle.motion.specs.Stop use start-at as start_at, peak-at as peak_at, end-at as end_at, speed-at as speed_at, first-at as first_at, second-at as second_at, last-at as last_at };
+ghost { from reals.Rational.Rat use abs, ◌+◌ as ◌⊞◌ };
 
 /// The input that asks for rest: velocity control to velocity 0 and acceleration 0.
 #[total]
@@ -41,7 +44,19 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Trajectory, Error
         return Err(Error::InvalidInput);
     }
     match plan(&halt(state, limits)) {
-        Ok(tr) => Ok(if tr.row == 1 && matches(limits.a_max.to_bits(), limits.a_min.to_bits()) && inside(state, limits) { brief(kept(tr, limits.a_max.to_bits()), limits) } else { tr }),
+        Ok(tr) => {
+            if tr.row != 1 || !even(limits) || !inside(state, limits) {
+                return Ok(tr);
+            }
+            let (w0, w1, w2) = trimmed(&tr, limits);
+            if !fine(&tr, w0, w1, w2, limits) {
+                return Err(Error::TrajectoryDuration);
+            }
+            Ok(Trajectory {
+                row: 1, flip: tr.flip, p0: tr.p0, v0: tr.v0, a0: tr.a0, pf: tr.pf, vf: tr.vf, af: tr.af, j: tr.j, lim: tr.lim, w0, w1, w2,
+                w3: tr.w3, w4: tr.w4,
+            })
+        }
         Err(error) => Err(error),
     }
 }
@@ -58,52 +73,147 @@ fn inside(state: &State, limits: &Limits) -> bool
         && turns(&decode(v0), &decode(a0), &decode(v), &decode(j))
 }
 
-// Whether the first ramp of a stop with a jerk limit passes the limit `a`, exactly.
-#[total]
-fn passes(tr: &Trajectory, a: u64) -> bool {
-    let change = times(&decode(tr.j), &decode(tr.w0));
-    let start = decode(tr.a0);
-    if tr.flip == 1 { !at_most(&change, &plus(&start, &decode(a))) } else { !at_most(&plus(&start, &change), &decode(a)) }
+// The course of a stop in exact numbers, in the direction of its first ramp: the acceleration at the start, at its peak and at the end, and
+// twice the speed at the start and at the three later knots, times the jerk.
+#[derive(Drop)]
+struct Course {
+    start: D,
+    peak: D,
+    end: D,
+    speed: D,
+    first: D,
+    second: D,
+    last: D,
 }
 
-// The same stop, whose first ramp is a number or two shorter where its rounding passes the acceleration limit.
+// The course of `tr` with other lengths of the phases.
 #[total]
-fn kept(tr: Trajectory, a: u64) -> Trajectory {
-    let mut tr = tr;
+fn course(tr: &Trajectory, w0: u64, w1: u64, w2: u64) -> Course
+    ensures { result.start.0 ≡ start_at tr.now }
+    ensures peak { result.peak.0 ≡ peak_at tr.now w0 }
+    ensures end { result.end.0 ≡ end_at tr.now w0 w2 }
+    ensures speed { result.speed.0 ≡ speed_at tr.now }
+    ensures first { result.first.0 ≡ first_at tr.now w0 }
+    ensures second { result.second.0 ≡ second_at tr.now w0 w1 }
+    ensures last { result.last.0 ≡ last_at tr.now w0 w1 w2 }
+    ensures sizes { (result.start.1 ≤ 4096) × (result.peak.1 ≤ 4096) × (result.end.1 ≤ 8192) × (result.speed.1 ≤ 4096) × (result.first.1 ≤ 16384) × (result.second.1 ≤ 32768) × (result.last.1 ≤ 65536) }
+{
+    let (j, two) = (decode(tr.j), constant(2, 0));
+    let (a, v) = (decode(tr.a0), decode(tr.v0));
+    let (start, v) = if tr.flip == 1 { (minus(a), minus(v)) } else { (a, v) };
+    let (x, y, z) = (times(&j, &decode(w0)), times(&j, &decode(w1)), times(&j, &decode(w2)));
+    let peak = plus(&start, &x);
+    let end = sub(&peak, &z);
+    let speed = times(&two, &times(&j, &v));
+    let first = plus(&speed, &times(&x, &plus(&start, &peak)));
+    let second = plus(&first, &times(&two, &times(&peak, &y)));
+    let last = plus(&second, &times(&z, &plus(&peak, &end)));
+    Course { start, peak, end, speed, first, second, last }
+}
+
+// Whether |x| <= b.
+#[total]
+fn sized(x: &D, b: &D) -> bool
+    requires { (x.now.1 ≤ 1048576) × (b.now.1 ≤ 1048576) }
+    ensures { result ≡ true → Size x.now.0 b.now.0 }
+{
+    at_most(x, b) && at_most(&minus(copy(x)), b)
+}
+
+#[total]
+fn size(x: &D) -> D
+    requires { x.now.1 ≤ 1048576 }
+    ensures { result.0 ≡ abs x.now.0 }
+    ensures sizes { result.1 ≡ x.now.1 }
+{
+    if at_most(&constant(0, 0), x) { copy(x) } else { minus(copy(x)) }
+}
+
+// Whether the stop never passes the limits, exactly.
+#[total]
+fn within_limits(c: &Course, a: &D, v: &D) -> bool
+    requires { (c.now.peak.1 ≤ 4096) × (c.now.end.1 ≤ 8192) × (c.now.first.1 ≤ 16384) × (c.now.second.1 ≤ 32768) × (c.now.last.1 ≤ 65536) × (a.now.1 ≤ 4096) × (v.now.1 ≤ 4096) }
+    ensures { result ≡ true → Under_limits c.now.peak.0 c.now.end.0 c.now.first.0 c.now.second.0 c.now.last.0 a.now.0 v.now.0 }
+{
+    sized(&c.peak, a) && sized(&c.end, a) && sized(&c.first, v) && sized(&c.second, v) && sized(&plus(&c.last, &times(&c.end, &c.end)), v)
+        && sized(&sub(&c.last, &times(&c.end, &c.end)), v)
+}
+
+// Whether it ends at rest up to a few units in the last place of the limits, and of its own acceleration and speed. `twice` is twice the jerk.
+#[total]
+fn rests(c: &Course, a: &D, v: &D, j: &D, twice: &D) -> bool
+    requires { (c.now.start.1 ≤ 4096) × (c.now.peak.1 ≤ 4096) × (c.now.end.1 ≤ 8192) × (c.now.speed.1 ≤ 4096) × (c.now.last.1 ≤ 65536) × (a.now.1 ≤ 4096) × (v.now.1 ≤ 4096) × (j.now.1 ≤ 4096) × (twice.now.1 ≤ 4096) }
+    ensures { result ≡ true → At_rest c.now.start.0 c.now.peak.0 c.now.end.0 c.now.speed.0 c.now.last.0 a.now.0 v.now.0 j.now.0 twice.now.0 }
+{
+    let own = plus(&times(&constant(12, 53), &plus(&size(&c.start), &size(&c.peak))), &times(&constant(4, 1075), j));
+    let own_speed = plus(&times(&constant(75, 53), &plus(&size(&c.speed), &times(&c.start, &c.start))), &times(&constant(4, 1075), twice));
+    sized(&c.end, &own) && sized(&c.last, &own_speed) && sized(&c.end, &few(&constant(22, 53), a)) && sized(&c.last, &times(twice, &few(&constant(75, 53), v)))
+}
+
+// The share k of a limit, and a trace of it, or of 1 next to a small one.
+#[total]
+fn few(k: &D, limit: &D) -> D
+    requires { (k.now.1 ≤ 4096) × (limit.now.1 ≤ 4096) }
+    ensures { result.0 ≡ Slack k.now.0 limit.now.0 }
+    ensures sizes { result.1 ≤ 16384 }
+{
+    let one = constant(1, 0);
+    let most = if at_most(limit, &one) { one } else { copy(limit) };
+    plus(&times(k, limit), &times(&constant(4, 1075), &most))
+}
+
+#[total]
+fn together(w0: u64, w1: u64, w2: u64) -> D
+    ensures { result.0 ≡ value w0 ⊞ value w1 ⊞ value w2 }
+    ensures sizes { result.1 ≤ 4096 }
+{
+    plus(&plus(&decode(w0), &decode(w1)), &decode(w2))
+}
+
+// Whether the stop `tr`, with these lengths of its three phases, keeps to all that is promised of a stop from a state within the limits.
+#[total]
+fn fine(tr: &Trajectory, w0: u64, w1: u64, w2: u64, l: &Limits) -> bool
+    ensures { result ≡ true → Fine tr.now w0 w1 w2 l.now }
+{
+    if w0 >= 9223372036854775808 || w1 >= 9223372036854775808 || w2 >= 9223372036854775808 || tr.j != l.j_max.to_bits() {
+        return false;
+    }
+    let (a, v, j) = (decode(l.a_max.to_bits()), decode(l.v_max.to_bits()), decode(l.j_max.to_bits()));
+    let two = constant(2, 0);
+    let time = together(w0, w1, w2);
+    let twice = times(&two, &j);
+    at_most(&time, &constant(7000, 0)) && at_most(&time, &together(tr.w0, tr.w1, tr.w2))
+        && at_most(&times(&time, &times(&a, &j)), &plus(&times(&v, &j), &times(&two, &times(&a, &a))))
+        && {
+            let c = course(tr, w0, w1, w2);
+            within_limits(&c, &a, &times(&twice, &v)) && rests(&c, &a, &v, &j, &twice)
+        }
+}
+
+// Lengths of the three phases without what rounding takes past the limits: the first ramp a number or two shorter where its peak passes the
+// acceleration limit, and the longest phase some numbers shorter where all take longer than v / a + 2 a / j.
+#[total]
+fn trimmed(tr: &Trajectory, l: &Limits) -> (u64, u64, u64) {
+    let (a, v, j) = (decode(l.a_max.to_bits()), decode(l.v_max.to_bits()), decode(tr.j));
+    let start = if tr.flip == 1 { minus(decode(tr.a0)) } else { decode(tr.a0) };
+    let (mut w0, mut w1, mut w2) = (tr.w0, tr.w1, tr.w2);
     let mut left: u32 = 4;
-    while left > 0 && tr.w0 > 0 && passes(&tr, a) {
-        tr.w0 -= 1;
+    while left > 0 && w0 > 0 && !at_most(&plus(&start, &times(&j, &decode(w0))), &a) {
+        w0 -= 1;
         left -= 1;
     }
-    tr
-}
-
-// Whether a stop with a jerk limit takes longer than v / a + 2 a / j, exactly: no stop from a state within the limits needs more.
-#[total]
-fn long(tr: &Trajectory, l: &Limits) -> bool {
-    let (a, j) = (decode(l.a_max.to_bits()), decode(l.j_max.to_bits()));
-    let time = plus(&plus(&decode(tr.w0), &decode(tr.w1)), &decode(tr.w2));
-    let bound = plus(&times(&decode(l.v_max.to_bits()), &j), &times(&constant(2, 0), &times(&a, &a)));
-    !at_most(&times(&time, &times(&a, &j)), &bound)
-}
-
-// The same stop, whose longest phase is some numbers shorter where the rounding passes that time.
-#[total]
-fn brief(tr: Trajectory, l: &Limits) -> Trajectory {
-    let mut out = tr;
+    let most = plus(&times(&v, &j), &times(&constant(2, 0), &times(&a, &a)));
+    let rate = times(&a, &j);
     let mut left: u32 = 16;
-    while left > 0 {
-        if !long(&out, l) {
-            return out;
-        }
-        if out.w1 >= out.w0 && out.w1 >= out.w2 && out.w1 > 0 {
-            out.w1 -= 1;
-        } else if out.w0 >= out.w2 && out.w0 > 0 {
-            out.w0 -= 1;
-        } else if out.w2 > 0 {
-            out.w2 -= 1;
+    while left > 0 && !at_most(&times(&together(w0, w1, w2), &rate), &most) {
+        if w1 >= w0 && w1 >= w2 && w1 > 0 {
+            w1 -= 1;
+        } else if w0 >= w2 && w0 > 0 {
+            w0 -= 1;
+        } else if w2 > 0 {
+            w2 -= 1;
         }
         left -= 1;
     }
-    tr
+    (w0, w1, w2)
 }

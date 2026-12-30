@@ -10,14 +10,14 @@ from Rattle.motion.specs use
 from Rattle.motion.specs.Answer use Planned-even
 from Rattle.motion.specs.Sides use blamed, matches
 from Rattle.motion.types use
-    axes-Axis, input-Input, input-Limits, Position, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory, reason-Rule,
+    axes-Axis, axes-Lengths, input-Input, input-Limits, Position, input-Error, InvalidInput, TrajectoryDuration, sample-Trajectory, reason-Rule,
     SpeedLimit, AccelerationLimit, JerkLimit, CurrentPosition, TargetPosition, Distance
 from native.List use get_elem?
 from Rattle.pairs.specs use part
-from RattleFloats.Value use val
+from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Some
 from std.Bool use cond
-from reals.Rational.Rat use ℚ, leb, nat, 𝟘 as Q0, ◌//◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
+from reals.Rational.Rat use ℚ, leb, nat, 𝟘 as Q0, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌
 
 -- ---- What is asked.
 
@@ -66,9 +66,6 @@ Own-time d l t = (tr : sample-Trajectory) × Planned-even (resting d l) (Ok tr) 
 abbrev pub own-time : axes-Axis → Float → Type 1
 own-time a = Own-time (abs (gap a)) a.limits
 
-abbrev pub Refused : Float → input-Limits → Type 1
-Refused d l = (e : input-Error) × Planned-even (resting d l) (Err e)
-
 -- On a line all have the times of one: they take the shares of the longest distance that their own are. l are limits for this one that keep every joint
 -- within its own, up to 3·2⁻⁵³ of them.
 abbrev pub Among-gaps : List axes-Axis → Float → Type 0
@@ -91,9 +88,34 @@ Slowest as' false t =
     × ((i : ℕ) (a : axes-Axis) → get_elem? as' i ≡ Some a → (s : Float) × own-time a s × (val s ≼ val t))
 Slowest as' true t = (d : Float) × (l : input-Limits) × Among-gaps as' d × Shared as' d l × Own-time d l t
 
-abbrev pub Too-slow : List axes-Axis → Bool → Type 1
-Too-slow as' false = (i : ℕ) × (a : axes-Axis) × (get_elem? as' i ≡ Some a) × Refused (abs (gap a)) a.limits
-Too-slow as' true = (d : Float) × (l : input-Limits) × Among-gaps as' d × Shared as' d l × Refused d l
+-- ---- What the program finds first
+
+-- The motion of a joint alone and its time.
+abbrev pub Times-alone : Float → input-Limits → Result (sample-Trajectory × Float) input-Error → Type 1
+Times-alone d l (Ok (tr, t)) = Own-time (abs d) l t
+Times-alone d l (Err TrajectoryDuration) = Lift ⊤
+Times-alone d l (Err _) = Lift ⊥
+
+abbrev pub Slowest-line : List axes-Axis → Result (axes-Lengths × Float) input-Error → Type 1
+Slowest-line as' (Ok (_, t)) = Slowest as' true t
+Slowest-line as' (Err TrajectoryDuration) = Lift ⊤
+Slowest-line as' (Err _) = Lift ⊥
+
+abbrev pub Slowest-each : List axes-Axis → Result (List axes-Lengths × Float) input-Error → Type 1
+Slowest-each as' (Ok (ls, t)) = (length ls ≡ length as') × Slowest as' false t
+Slowest-each as' (Err TrajectoryDuration) = Lift ⊤
+Slowest-each as' (Err _) = Lift ⊥
+
+-- A ramp r, a hold h and a cruise c take the way d under the jerk j, within the limits.
+abbrev pub gone : (j r h c : ℚ) → ℚ
+gone j r h c = j ⊠ r ⊠ (r ⊞ h) ⊠ (nat 2 ⊠ r ⊞ h ⊞ c)
+
+abbrev pub Fits-in : (d r h c : Float) → input-Limits → Float → Type 0
+Fits-in d r h c l j =
+    (IsFinite j × (Q0 ≺ val j) × (val j ≼ val l.j_max))
+    × (IsFinite r × (Q0 ≼ val r)) × (IsFinite h × (Q0 ≼ val h)) × (IsFinite c × (Q0 ≼ val c))
+    × (val j ⊠ val r ≼ over 5 (2 ^ 53) (val l.a_max)) × (val j ⊠ val r ⊠ (val r ⊞ val h) ≼ over 5 (2 ^ 53) (val l.v_max))
+    × Size (gone (val j) (val r) (val h) (val c) ⊟ val d) ((20 // (2 ^ 53)) ⊠ val d ⊞ (3 // 2) ⊠ part 1035)
 
 -- ---- What each trajectory keeps to.
 
@@ -125,6 +147,12 @@ Safe a tr =
     × Ends-a tr (a-target i) Q0 × Ends-v tr (v-target i) Q0 × Ends-p tr (p-target i) (own-reach (mag (value (to_bits (gap a)))))
     × Holds-exact i tr × Holds-target i tr × Wellformed tr × Timely tr × Named a tr
 
+-- The words of the phases, of a joint that goes 2⁻¹⁰³⁴ or more.
+abbrev pub Spelled : axes-Axis → (r h c : Float) → sample-Trajectory → Type 0
+Spelled a r h c tr =
+    (1 // (2 ^ 1034) ≼ mag (value (to_bits (gap a))))
+    → (tr.w0 ≡ to_bits r) × (tr.w1 ≡ to_bits h) × (tr.w2 ≡ to_bits c) × (tr.w3 ≡ to_bits r) × (tr.w4 ≡ to_bits h)
+
 -- It takes the time t, up to a 2⁻⁴⁰th, by which phases may be made longer where a limit is passed by its rounding. A joint with nowhere to go, or with
 -- less than a jerk can tell, stays.
 abbrev pub Takes : Float → axes-Axis → sample-Trajectory → Type 0
@@ -153,5 +181,6 @@ abbrev pub Planned : List axes-Axis → Bool → Result (List sample-Trajectory)
 Planned as' line (Ok trs) =
     Asked as' × ((t : Float) × Slowest as' line t × Rows t as' trs × On-line line as' trs)
 Planned as' line (Err InvalidInput) = Lift (¬ (Asked as'))
-Planned as' line (Err TrajectoryDuration) = Asked as' × Too-slow as' line
+-- No motions of at most 7000 s were found, as for one joint: it does not say that there are none.
+Planned as' line (Err TrajectoryDuration) = Lift (Asked as')
 Planned as' line (Err _) = Lift ⊥
