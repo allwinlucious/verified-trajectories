@@ -1,0 +1,216 @@
+-- Joints at one rate: the earliest time that they allow, their motion, and the pace that the others get.
+from RattleGenerated.Prelude use ThisTarget
+mod Even ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, inl, inr, length, not, true, ℕ, ◌+◌, ◌-◌ as ◌∸◌, ◌<◌ as ◌<ₙ◌, ◌≡◌, ◌≤◌ as ◌≤ₙ◌, ◌⊎◌
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Paced use after-wait, No-later
+from Rattle.group_motion.crate.needs use
+    group-floor-loop-i-init-goal, group-floor-loop-i-preserved-goal, group-even-returns-goal, group-together-even-motion-requires-clause-slow-goal, quick-beat-returns-goal
+from Rattle.group_motion.crate.proofs.Common use val-is
+from Rattle.group_motion.crate.proofs.Pace use level-some, short-finite, word-number
+from Rattle.group_motion.specs use placed, Least-duration, Beat-from, change, Enough, Evenly, Evens, First, last, Left, level, Proper, Quotient, Soon
+from Rattle.group_motion.types use group-Pace, steady-Date, At
+from Rattle.motion.specs use Rounded, Toward, overflow, mag, value
+from Rattle.motion.specs.Lemmas.Words use either, high, mono, nonneg, mag-nonneg, mag-pos, value-to_bits, zero-word
+from Rattle.motion.specs.Lemmas.Facts use not_false, not_true
+from Rattle.shared_motion.specs use Ends, Levelled, ONE
+from Rattle.motion.types use input-Input
+from Rattle.pairs.specs use exact, Pair
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use binary64, Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleFloats.Proofs.FloatOps use lt_iff
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from RattleTriples.Tests use T
+from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
+from native.Rat use stable
+from native.List use get_elem?
+from reals.Rational.Rat use ℚ, 𝟘, nat, computes, ◌*◌, ◌+◌ as ◌⊞◌, ◌//◌, ◌≤◌, ◌<◌
+from std.Bool use false≢true
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+-- ---- The earliest time
+
+-- A duration that is enough is no shorter than the first number that is.
+long-enough : (g r : ℚ) (t d : ℕ) → 𝟘 ≤ g → 𝟘 ≤ r → Quotient g r (At t) → g ≤ r * value d → 𝟘 ≤ value d → d <ₙ 2 ^ 63 ⊎ (value d ≡ 𝟘) → value t ≤ value d
+long-enough g r t d g0 r0 (short, _, before) enough d0 size = elim before [
+    | inl none ↦ lin (ap value none & zero-word & d0) (reify atom) unfold follows in tt
+    | inr not-yet ↦ elim size [
+        | inl small ↦ elim (either t d) [
+            | inl far ↦ mono t d far small
+            | inr near ↦ absurd (not-yet (lin (mono d (t ∸ 1) (omega (near)) (omega (short)) ✕ r0 & enough) (reify atom) unfold follows in tt))
+          ]
+        | inr nil ↦ absurd (not-yet (lin (nonneg (t ∸ 1) (omega (short)) ✕ r0 & enough & ap (λ z. r * z) nil) (reify atom) unfold follows in tt))
+      ]
+  ]
+
+left-value : (w : Pair) (s d : ℕ) → Left w s d → (𝟘 ≤ value d) × (value d ⊞ exact w ≤ value s) × (d <ₙ 2 ^ 63 ⊎ (value d ≡ 𝟘))
+left-value w s d (same, (D, low, high-d, _)) =
+    let is : value d ≡ val (from_bits d) = ap value same ∙ value-to_bits (from_bits d) D.0 D.1 in
+    (lin (is & low) (reify atom) unfold follows in tt, lin (is & high-d) (reify atom) unfold follows in tt, elim (either (2 ^ 63) d) [
+      | inl up ↦ inr (lin (high d up & is & low) (reify atom) unfold follows in tt)
+      | inr down ↦ inl down
+    ])
+
+pub group-floor-loop-i-init {𝓁} : group-floor-loop-i-init-goal {𝓁}
+group-floor-loop-i-init k =
+    let none : val (F.of_bits binary64 0) ≡ 𝟘 = unfold val computes in refl in
+    (omega, ((tt, lin none (reify atom) unfold follows in tt), λ s short even. lin (none & nonneg s (omega (short))) (reify atom) unfold follows in tt))
+
+pub group-floor-loop-i-preserved {𝓁} : group-floor-loop-i-preserved-goal {𝓁}
+group-floor-loop-i-preserved k =
+    let (_, (first, least)) = k.loop-i.invariant in
+    let is = k.args.inputs.now in
+    let ws = k.args.waits.now in
+    let next : k.i.result ≤ₙ length is = omega (k.loop-i-test.is, k.len.ensures.value, k.i.is) in
+    let same : k.after-if-not-inert.least ≡ k.loop-i.least → (k.i.result ≤ₙ length is) × Soon is ws k.after-if-not-inert.least = λ e. (next, subst (Soon is ws) (sym e) (first, least)) in
+    elim k.after-if-not-inert.branch [
+      | inr x ↦ same x.least-is
+      | inl x ↦ elim x.if-end-least.branch [
+          | inr y ↦ same (x.least-is ∙ y.least-is)
+          | inl y ↦
+            let i = k.element-inputs.value in
+            let w = x.element-waits.value in
+            let still = sym k.inert.ensures.value ∙ x.if-not-inert.is in
+            let ramp = sym x.ramps.ensures.value ∙ x.if-ramps.is in
+            let (up, _) = level-some i (k.requires.taken k.loop-i.i i k.element-inputs.is) still ramp in
+            let t = x.in-At.field-0 in
+            let when : Quotient (mag (change i)) (value (level i)) (At t) =
+              subst₂ (λ g r. Quotient g r (At t)) (x.size.ensures.value.0 ∙ ap mag x.gain.ensures.value.0) (x.decode.ensures.value ∙ ap value x.rate.ensures.value)
+                (subst (Quotient x.size.result.0 x.decode.result.0) x.in-At.is x.quotient.ensures.value) in
+            let t-is : val x.from_bits.result ≡ value t = ap val x.from_bits.ensures.value ∙ (word-number t when.0).1 in
+            let (E_, low, before) = x.ends-end.ensures.ends in
+            (next, subst (Soon is ws) (sym (x.least-is ∙ y.least-is)) ((E_.0, low), λ s short even.
+              let (d, left, enough) = even k.loop-i.i i w k.element-inputs.is x.element-waits.is still ramp in
+              let (d0, in-time, small) = left-value w s d left in
+              let (N, s-is) = word-number s short in
+              let longer = long-enough (mag (change i)) (value (level i)) t d (mag-nonneg (change i)) (lin up (reify atom) unfold follows in tt) when enough d0 small in
+              lin (before (from_bits s) (N, of_bits-fits binary64 s) (lin (s-is & nonneg s (omega (short))) (reify atom) unfold follows in tt)
+                (lin (t-is & longer & in-time & s-is) (reify atom) unfold follows in tt) & s-is) (reify atom) unfold follows in tt))
+        ]
+    ]
+
+pub zero-float : val (F.of_bits binary64 0) ≡ 𝟘
+zero-float = unfold val computes in refl
+
+no-more : (t : Float) → IsFinite t → F.lt (F.of_bits binary64 0) t ≡ false → val t ≤ 𝟘
+no-more t E_ b = stable _ _ (λ back. subst T b ((lt_iff (F.of_bits binary64 0) t tt E_).1 (lin (zero-float & back) (reify atom) unfold follows in tt)))
+
+absurd-above : (t : Float) → IsFinite t → F.lt (F.of_bits binary64 0) t ≡ true → val t ≤ 𝟘 → ⊥
+absurd-above t E_ b h = lin ((lt_iff (F.of_bits binary64 0) t tt E_).0 (subst T (sym b) tt) & zero-float & h) (reify atom) unfold follows in tt
+
+toward-some : (y q : ℚ) (o : Option ℕ) → 𝟘 < y → q ≤ (1000000000 // 1) * y → 𝟘 ≤ q → Rounded y q o → Toward (elim o [ Some v ↦ v | None ↦ 0 ]) y q
+toward-some y q (Some w) positive most q0 h = h
+toward-some y q None positive most q0 h =
+    let far : 1000000000 // 1 < overflow = λ back. lin back (reify atom) unfold follows in tt in
+    absurd (lin (h & most & mag-pos q q0 & far ✕ positive) (reify atom) unfold follows in tt)
+
+pub group-even-returns {𝓁} : group-even-returns-goal {𝓁}
+group-even-returns k =
+    let i = k.args.input.now in
+    let t = k.args.t in
+    let short = k.requires.enough.1 in
+    let enough = k.requires.enough.0 in
+    let t-is = val-is t k.ranges.t.0 short in
+    let E_ = finite-is t k.ranges.t.0 (short-finite _ short) in
+    let zero-is : k.constant.result.0 ≡ 𝟘 = k.constant.ensures.value in
+    let gain-is = k.gain-g.ensures.value.0 in
+    let up : k.down.result ≡ false → 𝟘 ≤ change i = λ e.
+      lin (k.at_most.ensures.value (not_false _ (sym k.down.is ∙ e)) & zero-is & gain-is) (reify atom) unfold follows in tt in
+    let down : k.down.result ≡ true → change i < 𝟘 = λ e.
+      lin (k.at_most.ensures.back (not_true _ (sym k.down.is ∙ e)) & zero-is & gain-is) (reify atom) unfold follows in tt in
+    let some : 𝟘 < value (to_bits t) → Toward k.if-t-gt0.level (value (to_bits t)) (mag (change i)) = λ positive. elim k.if-t-gt0.branch [
+        | inl w ↦
+          let y-is : w.decode.result.0 ≡ value (to_bits t) = w.decode.ensures.value ∙ ap value w.to_bits.ensures.value in
+          let q-is : w.size.result.0 ≡ mag (change i) = w.size.ensures.value.0 ∙ ap mag gain-is in
+          subst (λ l. Toward l (value (to_bits t)) (mag (change i))) (sym (w.level-is ∙ w.unwrap_or-level.ensures.chooses))
+            (toward-some _ _ w.rounded.result.0 positive (lin (enough & k.requires.slow ✕ positive) (reify atom) unfold follows in tt) (mag-nonneg (change i))
+              (subst₂ (λ y q. Rounded y q w.rounded.result.0) y-is q-is w.rounded.ensures.value))
+        | inr w ↦ absurd (positive (lin (t-is & no-more t E_ w.if-t-gt0.is) (reify atom) unfold follows in tt))
+      ] in
+    let none : value (to_bits t) ≡ 𝟘 → k.if-t-gt0.level ≡ 0 = λ nil. elim k.if-t-gt0.branch [
+        | inl w ↦ absurd (absurd-above t E_ w.if-t-gt0.is (lin (t-is & nil) (reify atom) unfold follows in tt))
+        | inr w ↦ w.level-is
+      ] in
+    let from-is : (b : Bool) → placed i ≡ b → cond b (Levelled 4 (to_bits t) ONE (k.down.result, k.if-t-gt0.level) k.if-placed-2.value
+          × Ends k.if-placed-2.value (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0)
+        (Levelled 3 (to_bits t) ONE (k.down.result, k.if-t-gt0.level) k.if-placed-2.value
+          × Ends k.if-placed-2.value (to_bits i.current.p) (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0) = λ b is. elim k.if-placed-2.branch [
+        | inl w ↦
+          let on : placed i ≡ true = sym k.placed-2.ensures.value ∙ w.if-placed-2.is in
+          let (from, to) = ends on in
+          subst (λ b. cond b _ _) (sym on ∙ is) (
+            subst₂ (λ t m. Levelled 4 t ONE (k.down.result, k.if-t-gt0.level) m) w.to_bits-then-placed.ensures.value (sym w.value-is) w.position_jumps.ensures.words,
+            subst (λ m. Ends m (to_bits i.current.p) (to_bits i.current.v) 0 (to_bits i.target.p) (to_bits i.target.v) 0) (sym w.value-is)
+              (subst₂ (λ v e. Ends w.position_jumps.result (to_bits i.current.p) v 0 (to_bits i.target.p) e 0) w.to_bits-then-placed-2.ensures.value w.to_bits-then-placed-3.ensures.value
+                (subst₂ (λ p e. Ends w.position_jumps.result p w.to_bits-then-placed-2.result 0 e w.to_bits-then-placed-3.result 0) from to w.position_jumps.ensures.ends)))
+        | inr w ↦
+          let no-place : placed i ≡ false = sym k.placed-2.ensures.value ∙ w.if-placed-2.is in
+          let (from, to) = moving no-place in
+          subst (λ b. cond b _ _) (sym no-place ∙ is) (
+            subst₂ (λ t m. Levelled 3 t ONE (k.down.result, k.if-t-gt0.level) m) w.to_bits-else-placed-2.ensures.value (sym w.value-is) w.velocity_plain.ensures.words,
+            subst₂ (λ m p. Ends m p (to_bits i.current.v) 9223372036854775808 0 (to_bits i.target.v) 0) (sym w.value-is) w.to_bits-else-placed.ensures.value
+              (subst₂ (λ v e. Ends w.velocity_plain.result w.to_bits-else-placed.result v 9223372036854775808 0 e 0) from to w.velocity_plain.ensures.ends))
+      ] in
+    let words = from-is (placed i) refl in
+    (enough, (k.down.result, k.if-t-gt0.level, down, up, some, none, words))
+  where
+    ends : placed k.args.input.now ≡ true → (k.to_bits-2.result ≡ to_bits k.args.input.now.current.p) × (k.to_bits-3.result ≡ to_bits k.args.input.now.target.p)
+    ends on = elim k.if-placed.branch [
+        | inl w ↦ (k.to_bits-2.ensures.value ∙ ap to_bits w.value-field-0-is, k.to_bits-3.ensures.value ∙ ap to_bits w.value-field-1-is)
+        | inr w ↦ absurd (false≢true (sym w.if-placed.is ∙ k.placed.ensures.value ∙ on))
+      ]
+    moving : placed k.args.input.now ≡ false → (k.to_bits-2.result ≡ to_bits k.args.input.now.current.v) × (k.to_bits-3.result ≡ to_bits k.args.input.now.target.v)
+    moving no-place = elim k.if-placed.branch [
+        | inl w ↦ absurd (false≢true (sym no-place ∙ sym k.placed.ensures.value ∙ w.if-placed.is))
+        | inr w ↦ (k.to_bits-2.ensures.value ∙ ap to_bits w.value-field-0-is, k.to_bits-3.ensures.value ∙ ap to_bits w.value-field-1-is)
+      ]
+
+pub group-together-even-motion-requires-clause-slow {𝓁} : group-together-even-motion-requires-clause-slow-goal {𝓁}
+group-together-even-motion-requires-clause-slow k =
+    (level-some k.element-inputs.value (k.refused.ensures.value k.in-None.is k.loop-i-2.i k.element-inputs.value k.element-inputs.is)
+      (sym k.inert-2.ensures.value ∙ k.if-inert-2.is) (sym k.ramps-else-inert.ensures.value ∙ k.if-ramps.is)).1
+
+-- The later of a minimum duration and the first time of the others.
+later-of : (m first x : Float) → x ≡ cond (F.lt m first) first m → T (F.fits binary64 m) → Least-duration (to_bits m) → First first
+    → IsFinite x × (𝟘 ≤ val x) × (value (to_bits m) ≤ val x) × (val first ≤ val x) × ((val x ≡ value (to_bits m)) ⊎ (val x ≡ val first))
+later-of m first x is held (finite, low) (E_, first0) = pick (F.lt m first) refl
+  where
+    M : IsFinite m
+    M = finite-is m held finite
+    m-is : value (to_bits m) ≡ val m
+    m-is = value-to_bits m M held
+    pick : (b : Bool) → F.lt m first ≡ b → IsFinite x × (𝟘 ≤ val x) × (value (to_bits m) ≤ val x) × (val first ≤ val x) × ((val x ≡ value (to_bits m)) ⊎ (val x ≡ val first))
+    pick true b =
+        let e : x ≡ first = is ∙ ap (λ b. cond b first m) b in
+        let after = (lt_iff m first M E_).0 (subst T (sym b) tt) in
+        (subst IsFinite (sym e) E_, lin (ap val e & first0) (reify atom) unfold follows in tt, lin (ap val e & after & m-is) (reify atom) unfold follows in tt,
+         lin (ap val e) (reify atom) unfold follows in tt, inr (ap val e))
+    pick false b =
+        let e : x ≡ m = is ∙ ap (λ b. cond b first m) b in
+        (subst IsFinite (sym e) M, lin (ap val e & m-is & low) (reify atom) unfold follows in tt, lin (ap val e & m-is) (reify atom) unfold follows in tt,
+         stable _ _ (λ back. subst T b ((lt_iff m first M E_).1 (λ up. back (lin (up & ap val e) (reify atom) unfold follows in tt)))), inl (ap val e ∙ sym m-is))
+
+pub quick-beat-returns {𝓁} : quick-beat-returns-goal {𝓁}
+quick-beat-returns k = elim k.match-pace.branch [
+    | inl w ↦ subst₂ (λ p b. Beat-from p k.args.first b) (sym w.in-Fastest.is) (sym w.value-is)
+        (first.0, first.1, first.1, lin tt (reify atom) unfold follows in tt, inr refl, tt, none)
+    | inr (inl w) ↦
+      let long = subst Proper w.in-AtLeast.is k.requires.0 in
+      let (X, a, b, c, d) = later-of w.in-AtLeast.field-0 k.args.first w.most.result w.most.ensures.value w.ranges-m.m.0 long first in
+      subst₂ (λ p b. Beat-from p k.args.first b) (sym w.in-AtLeast.is) (sym w.value-is) (X, a, b, c, d, tt, none)
+    | inr (inr w) ↦
+      let (long, cycle) = subst Proper w.in-Cycles.is k.requires.0 in
+      let (X, a, b, c, d) = later-of w.in-Cycles.field-0.1 k.args.first w.most-in-Cycles.result w.most-in-Cycles.ensures.value w.ranges-m.m.0 long first in
+      let C = finite-is w.in-Cycles.field-0.0 w.ranges-c.c.0 cycle.0 in
+      subst₂ (λ p b. Beat-from p k.args.first b) (sym w.in-Cycles.is) (sym w.value-is)
+        (X, a, b, c, d, C, sym (value-to_bits w.in-Cycles.field-0.0 C w.ranges-c.c.0))
+  ]
+  where
+    first : First k.args.first
+    first = k.requires.1
+    none : val (F.of_bits binary64 0) ≡ 𝟘
+    none = unfold val computes in refl

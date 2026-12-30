@@ -9,7 +9,9 @@ use pairs::filter::{difference, product, sum as total};
 use pairs::once::{by, double, larger, minus, more, opposite, plus as sum, size, smaller};
 use pairs::pair::{above, add, below, exactly, multiply, subtract};
 
-use crate::group::{Known, apart_at, lands, spanned, whole_at};
+use crate::clear::clear;
+use crate::guesses::NO_MOVE;
+use crate::group::{arrives_in, certify, join, known_of, roughly, Known, apart_at, lands, spanned, whole_at};
 use crate::group_answer::{Fixed, gentle, mix, need, settle, settled};
 use crate::group_check::{Move, around, coasts, direction, fair, fitting, glides, inverse, lasting, one_ramp, onwards, rests, room, run, seconds, stays, strays_alone, strays_closely, waits, waits_behind, waits_past, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
@@ -653,6 +655,22 @@ fn fits_near(s: &Sums) -> [f64; 4]
     let at = gained_at(s, 0.0)[0].abs();
     let [a, b, c, d, ..] = gained_at(s, 0.76 * errors(s, 0.0, at, true).0);
     [0.999999999999 * min(a, b), 1.000000000001 * max(a, b), 0.999999999999 * min(c, d), 1.000000000001 * max(c, d)]
+}
+
+/// Whether the joint has none up to `to`, by one look at what is known of its fastest motion.
+#[inline(always)]
+#[total]
+pub fn shut_from<level l>(k: &Known, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Seen k.now.s k.now.v × specs.Seconds to }
+    ensures shut { result ≡ true → (q : _) → specs.Fresh q k.now → (from : _) → specs.At-most specs.nought (specs.val from) → specs.Shuts q from to }
+{
+    let last = by(by(to, k.s.jerk), 1.0000000000000009);
+    if (k.at.why != 0) | (last < 2.0194839173657902e-28) {
+        return false;
+    }
+    let (speed, pace) = rooms(&k.s, 0.0, last, SHARE);
+    clear(&k.s, &k.v, &k.at, last, speed, pace)
 }
 
 /// Whether doubles already show a motion to the target of this time, well between the two furthest ones: then the joint is not shut there.
@@ -1419,8 +1437,50 @@ fn alone(t: Pair) -> Option<f64>
 }
 
 impl<level l> Checks<l> for Near where l >= 1 {
+    type Best = Known;
     ghost holds = { specs.Asks-jerk };
     ghost says = { λ m. specs.jerked m };
+    ghost knows = { specs.Knows-jerk };
+
+    #[inline(always)]
+    #[total]
+    fn about(&self) -> f64 {
+        roughly(&self.s)
+    }
+
+    #[inline(always)]
+    #[total]
+    fn alone(&self) -> Option<(f64, Known, bool)> {
+        let (mut k, _) = known_of(self.s);
+        let time = certify(&mut k).ok()?;
+        Some((time, k, k.at.near))
+    }
+
+    #[inline(always)]
+    #[total]
+    fn joins(&self, best: &Known, time: f64) -> Option<Move> {
+        if !fair(time) {
+            return None;
+        }
+        let (mut k, mut q) = (*best, NO_MOVE);
+        match join(&mut k, time, true, &mut q) {
+            Ok(None) => Some(q),
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn comes(&self, time: f64) -> Option<Move> {
+        let mut q = NO_MOVE;
+        if fair(time) && arrives_in(&self.s, time, &mut q) { Some(q) } else { None }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn bars(&self, best: &Known, to: f64) -> bool {
+        ((to >= 0.0) & (to <= 7000.0)) && (shut_from(best, to) || shut(&self.s, 0.0, to))
+    }
 
     #[total]
     fn again(&self, time: f64, answer: &Move) -> Option<Move> {

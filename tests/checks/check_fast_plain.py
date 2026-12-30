@@ -60,8 +60,16 @@ class Ramps(ctypes.Structure):
     _fields_ = [(n, ctypes.c_double) for n in ("time", "w", "t1", "t2", "t3")]
 
 
-def request(p0, v0, pf, vf, v, a):
-    return Request(0, State(p0, v0, 0.0), State(pf, vf, 0.0), Limits(v, a, float("inf"), 0.0, 0.0))
+def request(p0, v0, pf, vf, v, a, down=0.0, fall=0.0):
+    """The last two are the limits of the speed and the acceleration down, 0 for those up."""
+    return Request(0, State(p0, v0, 0.0), State(pf, vf, 0.0), Limits(v, a, float("inf"), -down, -fall))
+
+
+def asked(q):
+    """The way, the speeds at its ends, and the limits that count for its start: of the speed and the acceleration, each up and down."""
+    u, w, limits = F(q.current.v), F(q.target.v), q.limits
+    speeds = max(F(limits.v_max), u), max(F(-limits.v_min or limits.v_max), -u)
+    return F(q.target.p) - F(q.current.p), u, w, speeds, (F(limits.a_max), F(-limits.a_min or limits.a_max))
 
 
 def decimal(x):
@@ -69,37 +77,52 @@ def decimal(x):
 
 
 def root(a, b, c, sign):
-    """A time P with a P^2 + b P = c."""
+    """A time t with a t^2 + b t = c."""
     square = b * b + 4 * a * c
     return None if square < 0 else (-decimal(b) + sign * decimal(square).sqrt()) / decimal(2 * a)
 
 
-def soonest(d, u, w, v, a, share):
+def soonest(d, u, w, speeds, rates, share):
     """The least time of a motion that ends within the share of the errors: `Plain-Within` with the table. The speed and the way may be off by the
-    first and by the second of `rooms` for each second. All times are multiplied by a."""
+    first and by the second of `rooms` for each second."""
     most = max(abs(u), abs(w))
-    rooms = share * 4 * UNIT * most, share * min(16 * most, 8 * v) * UNIT
-    ramp, s = abs(w - u), 1 if w >= u else -1
+    rooms = share * 4 * UNIT * most, share * min(16 * most, 8 * max(speeds)) * UNIT
+    s = 1 if w >= u else -1
+    (top, _), (a, _) = (speeds, rates) if s == 1 else (speeds[::-1], rates[::-1])
     # A single ramp comes first. It may end before the target's speed or behind it.
-    first, last = max(ramp - rooms[0], F(0)), min(ramp + rooms[0], v - s * u)
-    beside = a * d - first * u - s * first**2 / 2
+    first, last = max(abs(w - u) - rooms[0], F(0)) / a, min(abs(w - u) + rooms[0], top - s * u) / a
+    beside = d - first * u - s * a * first**2 / 2
     if abs(beside) <= rooms[1] * first:
-        return decimal(first / a)
+        return decimal(first)
     up = 1 if beside > 0 else -1
-    found = [root(F(s, 2), u + up * rooms[1], a * d, sign) for sign in (1, -1)]
-    # Then one over a peak or a dip, to the nearest corner of the errors.
-    start, end, way = up * u, min(up * w + rooms[0], v), up * a * d
-    square = way + (start**2 + end**2) / 2
-    peak = root(F(1, 4), (start + end) / 2 + rooms[1], way + (end - start) ** 2 / 4, 1)
-    if peak is not None and peak + decimal(start + end) > decimal(2 * v):
-        peak = decimal((square + v * v - v * (start + end)) / (v + rooms[1]))
+    found = [root(F(s, 2) * a, u + up * rooms[1], d, sign) for sign in (1, -1)]
     ramps = [x for x in found if x is not None and decimal(first) <= x <= decimal(last)]
-    return min([*ramps, *([peak] if peak is not None else [])]) / decimal(a)
+    # Then one over a peak or a dip, to the nearest corner of the errors.
+    (top, _), (a, b) = (speeds, rates) if up == 1 else (speeds[::-1], rates[::-1])
+    start, end, way = up * u, min(up * w + rooms[0], top), up * d
+    half = (1 / a + 1 / b) / 2
+    peak = root(half, 2 * half * rooms[1], way + start**2 / (2 * a) + end**2 / (2 * b) + rooms[1] * (start / a + end / b), 1)
+    if peak is not None and peak >= decimal(max(start, end)):
+        if peak > decimal(top):
+            ramps.append(decimal((way + (top - start) ** 2 / (2 * a) + (top - end) ** 2 / (2 * b)) / (top + rooms[1])))
+        else:
+            ramps.append((peak - decimal(start)) / decimal(a) + (peak - decimal(end)) / decimal(b))
+    return min(ramps)
 
 
 def later(time):
     """By how much an answer may be later than another motion."""
     return time * (1 + decimal(F(1, 2**38))) + decimal(F(1, 2**40))
+
+
+def upwards(q, r):
+    """1 if the first ramp goes up, else -1: a ramp of no time may be taken for either, so the one that ends nearer to the target's speed."""
+    w, u, vf = F(r.w), F(q.current.v), F(q.target.v)
+    rise, fall = asked(q)[4]
+    if (q.limits.v_min, q.limits.a_min) == (0.0, 0.0):
+        return 1 if w - u >= vf - w else -1
+    return min((1, -1), key=lambda s: abs(u + s * (F(r.t1) * (rise if s == 1 else fall) - F(r.t3) * (fall if s == 1 else rise)) - vf)
+               + abs(u + s * F(r.t1) * (rise if s == 1 else fall) - w))
 
 
 def clauses(q, r):
@@ -108,35 +131,34 @@ def clauses(q, r):
     if not all(abs(x) < float("inf") for x in numbers):
         return {"keeps"}
     time, w, t1, t2, t3 = map(F, numbers)
-    u, vf, a = F(q.current.v), F(q.target.v), F(q.limits.a_max)
-    d, v = F(q.target.p) - F(q.current.p), max(F(q.limits.v_max), abs(u))
-    s = 1 if w - u >= vf - w else -1
+    d, u, vf, speeds, rates = asked(q)
+    s = upwards(q, r)
+    a, b = rates if s == 1 else rates[::-1]
     peak = u + s * a * t1
-    end = peak - s * a * t3
+    end = peak - s * b * t3
     way = (u + peak) / 2 * t1 + peak * t2 + (peak + end) / 2 * t3
     total, most = t1 + t2 + t3, max(abs(u), abs(vf), abs(peak))
     broken = set()
-    if min(t1, t2, t3) < 0 or total > 7000 or abs(w) > v or max(abs(peak), abs(end)) > (1 + 4 * UNIT) * v:
+    if min(t1, t2, t3) < 0 or total > 7000 or not -speeds[1] <= w <= speeds[0] or any(not -(1 + 4 * UNIT) * speeds[1] <= x <= (1 + 4 * UNIT) * speeds[0] for x in (peak, end)):
         broken.add("keeps")
     if max(abs(w - peak), abs(end - vf)) > 4 * UNIT * most:
         broken.add("joins")
-    if abs(way - d) > min(8 * v, 16 * most) * UNIT * total:
+    if abs(way - d) > min(8 * max(speeds), 16 * most) * UNIT * total:
         broken.add("lands")
-    if abs(total - time) > 2 * UNIT * time or decimal(time) > later(soonest(d, u, vf, v, a, F(3, 4))):
+    if abs(total - time) > 2 * UNIT * time or decimal(time) > later(soonest(d, u, vf, speeds, rates, F(3, 4))):
         broken.add("lasts")
     return broken
 
 
 def too_long(q):
     """Whether no motion that ends within three quarters of the errors takes 7000 s or less."""
-    u, vf = F(q.current.v), F(q.target.v)
-    d, v = F(q.target.p) - F(q.current.p), max(F(q.limits.v_max), abs(u))
-    return soonest(d, u, vf, v, F(q.limits.a_max), F(3, 4)) > 7000
+    return soonest(*asked(q), F(3, 4)) > 7000
 
 
 def admits(library, q, r):
     """What the proved check says, for the first ramp up and down."""
-    return [library.fast_check_plain(ctypes.byref(q), down, ctypes.byref(r)) == 1 for down in (0, 1)]
+    check = library.fast_check_plain if (q.limits.v_min, q.limits.a_min) == (0.0, 0.0) else library.fast_check_sided
+    return [check(ctypes.byref(q), down, ctypes.byref(r)) == 1 for down in (0, 1)]
 
 
 def fresh(rng, kind):
@@ -170,16 +192,42 @@ def fresh(rng, kind):
     return p0, v0, pf, vf, v, a
 
 
+def changed(rng, r):
+    """The answer with one or two of its numbers off by a little: by some units, or by up to a 2^-36th for a time that is only too long."""
+    numbers = {n: getattr(r, n) for n, _ in Ramps._fields_}
+    for n in rng.sample(list(numbers), rng.choice((1, 2))):
+        numbers[n] *= 1 + rng.choice((-1, 1)) * 2.0 ** rng.uniform(-53, -36)
+    if rng.random() < .3:
+        numbers["time"] = numbers["t1"] + numbers["t2"] + numbers["t3"]
+    return Ramps(**numbers)
+
+
+def sided(rng, given):
+    """The same request with limits of their own down: a little or far from those up, or for one of the two alone."""
+    p0, v0, pf, vf, v, a = given
+    far = rng.choice((.01, .3, 1.0))
+    down, fall = (x * 10 ** rng.uniform(-far, far) if rng.random() < .8 else x for x in (v, a))
+    v0, vf = (max(x, -down) if x > -v or rng.random() < .5 else -down for x in (v0, vf))
+    if rng.random() < .1:
+        # Next to the end of the one ramp, by a few times the errors.
+        ramp = abs(F(vf) - F(v0)) / F(a if vf >= v0 else fall)
+        row = min(16 * max(abs(v0), abs(vf)), 8 * max(v, down)) * UNIT
+        p0, pf = 0.0, float(ramp * ((F(v0) + F(vf)) / 2 + F(rng.uniform(-3, 3)) * F(row)))
+    return p0, v0, pf, vf, v, a, down, fall
+
+
 def restarted(given, r, t):
     """The request from the state at the time t of its answer."""
-    p0, v0, pf, vf, v, a = given
-    s = 1 if r.w - v0 >= vf - r.w else -1
+    p0, v0, pf, vf, v, a = given[:6]
+    down, fall = given[6:] or (v, a)
+    s = upwards(request(*given), r)
+    a, b = (a, fall) if s == 1 else (fall, a)
     x = min(t, r.t1)
     p, u = p0 + v0 * x + s * a * x * x / 2, v0 + s * a * x
     x = min(max(t - r.t1, 0.0), r.t2)
     p += u * x
     x = max(t - r.t1 - r.t2, 0.0)
-    return p + u * x - s * a * x * x / 2, max(-v, min(v, u - s * a * x)), pf, vf, v, a
+    return p + u * x - s * b * x * x / 2, max(-down, min(v, u - s * b * x)), *given[2:]
 
 
 KINDS = ("through", "to rest", "from rest to rest", "short", "tiny way", "at the limits", "wide limits", "next to a tie", "beside the target", "restarted")
@@ -236,11 +284,14 @@ def main():
             failed = True
             print("no right answer to", given, code)
 
-    for kind in KINDS:
+    for kind in [*KINDS, *(f"{kind}, sided" for kind in KINDS)]:
+        kind, apart = kind.removesuffix(", sided"), kind.endswith(", sided")
         long = 0
         refused, wrong = Counter(), Counter()
         for _ in range(count):
             given = fresh(rng, "through" if kind == "restarted" else kind)
+            if apart:
+                given = sided(rng, given)
             r = Ramps()
             if kind == "restarted":
                 if library.fast_plain(ctypes.byref(request(*given)), ctypes.byref(r)):
@@ -257,15 +308,23 @@ def main():
                 continue
             for clause in clauses(q, r):
                 wrong[clause] += 1
-            if library.fast_judge_plain(ctypes.byref(q), ctypes.byref(r)):
+            if not apart and library.fast_judge_plain(ctypes.byref(q), ctypes.byref(r)):
                 wrong["not judged alike"] += 1
-            if not admits(library, q, r)[r.w - q.current.v < q.target.v - r.w]:
+            if not admits(library, q, r)[upwards(q, r) < 0]:
                 wrong["not admitted"] += 1
-        asked = count - long
-        share = sum(refused.values()) / max(asked, 1)
-        bad = share > MOST_REFUSED or bool(wrong) or 2 * asked <= count
+            if apart:
+                other = changed(rng, r)
+                if any(admits(library, q, other)) and clauses(q, other):
+                    wrong["a wrong one admitted"] += 1
+            elif len(given) == 6:
+                own = Ramps()
+                library.fast_plain(ctypes.byref(request(*given, *given[4:])), ctypes.byref(own))
+                if bytes(own) != bytes(r):
+                    wrong["other bits for equal limits"] += 1
+        share = sum(refused.values()) / max(count - long, 1)
+        bad = share > MOST_REFUSED or bool(wrong) or 2 * (count - long) <= count
         failed |= bad
-        print(f"{'FAIL' if bad else 'ok':5}{kind:20}{asked} requests of 7000 s or less, {100 * share:.3f} % without an answer, wrong: {dict(wrong)}")
+        print(f"{'FAIL' if bad else 'ok':5}{kind + (', sided' if apart else ''):27}{count - long} requests of 7000 s or less, {100 * share:.3f} % without an answer, wrong: {dict(wrong)}")
     return failed
 
 

@@ -17,6 +17,7 @@ use crate::plain_group;
 use crate::plain::Joint;
 use crate::plain_check::{Ramps, accept, check};
 use crate::plain_joint::Turn;
+use crate::plain_sided;
 use crate::plain_near::{added, joined};
 use crate::plain_answer::words_in;
 use crate::raise_all::widen;
@@ -78,7 +79,7 @@ pub extern "C" fn fast_plain(input: &Request, out: &mut MaybeUninit<Ramps>) -> u
     if input.control != 0 {
         return why::INPUT;
     }
-    match plain::plan(&input.current, &input.target, &input.limits) {
+    match plain_sided::plan(&input.current, &input.target, &input.limits) {
         Ok(q) => {
             *out = MaybeUninit::new(q);
             why::DONE
@@ -116,7 +117,7 @@ pub extern "C" fn fast_group(joints: &[Joint], out: &mut [Move]) -> u32 {
 }
 
 /// Whether an answer is packed as `told` packs one to this request.
-fn packed(input: &Request, q: &Motion) -> bool {
+pub fn packed(input: &Request, q: &Motion) -> bool {
     let (s, t, w, x) = (&input.current, &input.target, q.words, q.way);
     (q.row == 3) & (q.flip <= 1) & (q.lead == 0) & (q.down == 0)
         & (w[0] == s.p) & (w[1] == s.v) & (w[2] == s.a) & (w[3] == t.p) & (w[4] == t.v) & (w[5] == t.a) & (w[6] == input.limits.j_max) & (w[7] == 0.0)
@@ -148,6 +149,15 @@ pub extern "C" fn fast_faults(input: &Request, q: &Motion, high: f64, low: f64) 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_judge_plain(input: &Request, q: &Ramps) -> u32 {
     plain::judge(&input.current, &input.target, &input.limits, q)
+}
+
+/// Whether `plain_sided::right` says yes to the words, 1 for yes. It is asked for equal limits as well.
+#[unsafe(no_mangle)]
+pub extern "C" fn fast_check_sided(input: &Request, down: u32, q: &Ramps) -> u32 {
+    match plain_sided::accept(&input.current, &input.target, &input.limits) {
+        Ok(p) => if (input.control == 0) && plain_sided::right(&p, down != 0, q) { 1 } else { 0 },
+        Err(_) => 0,
+    }
 }
 
 /// Whether `plain_check::check` says yes to the words, 1 for yes.
@@ -209,7 +219,7 @@ pub extern "C" fn fast_raised_plain(input: &Request, out: &mut MaybeUninit<Ramps
     }
     match plain::plan_raised(&input.current, &input.target, &input.limits, tries) {
         Ok(q) => {
-            *out = MaybeUninit::new(q);
+            *out = MaybeUninit::new(q.ramps);
             why::DONE
         }
         Err(code) => code,

@@ -45,8 +45,12 @@ const BESIDE: f64 = 1.000000000001819;
 
 /// A joint whose answers are checked, against each request that it may stand for.
 pub trait Checks<level l>: Comes where l >= 1, logic l {
+    /// What is known of the joint's own fastest motion.
+    type Best;
     ghost holds: { specs.Kind → Self → Type 0 };
     ghost says: { Self-Answer → Either };
+    /// What is known fits the request.
+    ghost knows: { specs.Kind → Self-Best → Type 1 };
 
     /// The answer once more for the time `time`, if it lands.
     fn again(&self, time: f64, answer: &Self::Answer) -> Option<Self::Answer>
@@ -56,6 +60,25 @@ pub trait Checks<level l>: Comes where l >= 1, logic l {
     fn shut(&self, from: Pair, to: Pair) -> bool
         requires { ((q : _) × holds q self.now) × specs.Plain-Span from × specs.Plain-Span to }
         ensures { result ≡ true → (q : _) → holds q self.now → specs.Never-from q from to };
+    /// About how long the joint takes by itself.
+    fn about(&self) -> f64
+        requires { (q : _) × holds q self.now };
+    /// Its own least time, what is known of that motion, and whether its target is next to a jump.
+    fn alone(&self) -> Option<(f64, Self::Best, bool)>
+        requires { (q : _) × holds q self.now }
+        ensures { (r : _) → result ≡ Some r → (q : _) → holds q self.now → knows q r.1 };
+    /// That motion in this time.
+    fn joins(&self, best: &Self::Best, time: f64) -> Option<Self::Answer>
+        requires { ((q : _) × holds q self.now × knows q best.now) × specs.Plain-Time time }
+        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → knows q best.now → specs.Mixed-Drives specs.table time q (says m) };
+    /// A motion that takes this time, where the first tries find one.
+    fn comes(&self, time: f64) -> Option<Self::Answer>
+        requires { ((q : _) × holds q self.now) × specs.Plain-Time time }
+        ensures { (m : _) → result ≡ Some m → (q : _) → holds q self.now → specs.Mixed-Drives specs.table time q (says m) };
+    /// As `shut` from 0 to `to`, with what is known of the joint.
+    fn bars(&self, best: &Self::Best, to: f64) -> bool
+        requires { ((q : _) × holds q self.now × knows q best.now) × specs.Plain-Time to }
+        ensures { result ≡ true → (q : _) → holds q self.now → knows q best.now → specs.Never-until q to };
     /// A guess until when the joint is shut from `from` on.
     fn opens(&self, from: Pair) -> Option<Pair>
         requires { ((q : _) × holds q self.now) × specs.Plain-Span from }
@@ -256,6 +279,93 @@ pub fn arrivals<level l, A: Checks>(
     let (time, _) = search(all, waits, hard, pace, first, until, lists, out)?;
     let (end, k) = pace.from(time);
     if (end <= 7000.0) && landed(all, waits, end, out) && unbeaten(all, waits, pace, end) { Some((end, k)) } else { None }
+}
+
+/// The least time of one joint after its wait, where that is surely that of all: the others arrive in it, and this one has no motion that lets it
+/// arrive before. Of the others nothing else has to be known. Which joint it is is estimated, and one that is late takes its place, up to three
+/// times. With its cycles, which are 0, and whether its target is next to a jump.
+#[inline(always)]
+#[total]
+pub fn led<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, out: &mut [A::Answer]) -> Option<(f64, f64, bool)>
+    where l >= 1, logic l
+    requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) × (0 < length all.now) × specs.Fair-pace pace.now }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures arrive {
+        (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now
+        → specs.Arrive-on A-Checks.says pace.now waits.now (length all.now) q out.new r.0 r.1
+    }
+    ensures at_once {
+        (r : _) → result ≡ Some r → waits.now ≡ specs.unwaited (length all.now) → (q : _) → specs.Held-each A-Checks.holds q all.now
+        → specs.Arrive-at-once A-Checks.says (length all.now) q out.new r.0
+    }
+    ensures same { length out.new ≡ length out.old }
+{
+    if pace.cycle != 0.0 {
+        return None;
+    }
+    let n = all.len();
+    let (mut most, mut top) = (-1.0, 0);
+    let mut i = 0;
+    while i < n {
+        let about = all[i].about() + waits[i].high;
+        if about > most {
+            (most, top) = (about, i);
+        }
+        i += 1;
+    }
+    let mut least = -1.0;
+    let mut round: usize = 0;
+    while round < 3 {
+        let (time, best, near) = all[top].alone()?;
+        let time = ends(time, waits[top]);
+        if !(time > least) | !(time >= pace.least) | !(time <= 7000.0) {
+            return None;
+        }
+        let own = lasts(time, waits[top])?;
+        let q = all[top].joins(&best, own)?;
+        let late = beside(all, waits, top, time, out);
+        if late >= n {
+            out[top] = q;
+            let last = reach(time);
+            if (last <= 0.0) || all[top].bars(&best, lasts(last, waits[top])?) {
+                return Some((time, 0.0, near));
+            }
+            return None;
+        }
+        least = time;
+        top = late;
+        round += 1;
+    }
+    None
+}
+
+/// The first joint beside `top` that the first tries find no motion for that arrives at `time`, or their number. `out` gets the motions of the others.
+#[inline(always)]
+#[total]
+fn beside<level l, A: Checks>(all: &[A], waits: &[Pair], top: usize, time: f64, out: &mut [A::Answer]) -> usize
+    where l >= 1, logic l
+    requires { (length waits.now ≡ length all.now) × (length out.old ≡ length all.now) }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures driven {
+        length all.now ≤ result → (q : _) → specs.Held-each A-Checks.holds q all.now
+        → specs.Driven-beside A-Checks.says waits.now (length all.now) top q time out.new
+    }
+    ensures same { length out.new ≡ length out.old }
+{
+    let mut i = 0;
+    while i < all.len() {
+        if i != top {
+            let Some(own) = lasts(time, waits[i]) else {
+                return i;
+            };
+            let Some(q) = all[i].comes(own) else {
+                return i;
+            };
+            out[i] = q;
+        }
+        i += 1;
+    }
+    i
 }
 
 /// Whether each joint lands with its answer after what its wait leaves of `time`.

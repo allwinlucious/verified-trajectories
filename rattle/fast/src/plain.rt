@@ -26,23 +26,31 @@ pub struct Joint {
     pub limits: Limits,
 }
 
-/// The words, and whether the target is next to a jump.
+/// The answer: its words, whether its first ramp goes down, and the acceleration of its ramps, which is the limit that it was planned with.
+#[derive(Copy, Clone, Drop)]
+pub struct Plan {
+    pub ramps: Ramps,
+    pub down: bool,
+    pub rate: f64,
+}
+
+/// The words, whether their first ramp goes down, and whether the target is next to a jump.
 #[inline(always)]
 #[total]
-fn planned<level l>(p: &Plain) -> Result<(Ramps, bool), u32>
+fn planned<level l>(p: &Plain) -> Result<(Ramps, bool, bool), u32>
     where l >= 1, logic l
     requires { specs.Sane p.now }
-    ensures right { (r : _) → result ≡ Ok r → (down : _) × specs.Plain-Good p.now down r.0 }
+    ensures right { (r : _) → result ≡ Ok r → specs.Plain-Good p.now r.1 r.0 }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
     if let Ok(peak) = least(p) {
         let q = words(p, &peak);
         if right(p, peak.down, &q) {
-            return Ok((q, peak.near));
+            return Ok((q, peak.down, peak.near));
         }
     }
     match any(p) {
-        Ok(q) => Ok((q, true)),
+        Ok((q, down)) => Ok((q, down, true)),
         Err(code) => Err(code),
     }
 }
@@ -50,7 +58,7 @@ fn planned<level l>(p: &Plain) -> Result<(Ramps, bool), u32>
 /// The motion of one joint. `check` says yes to it.
 #[inline(always)]
 #[total]
-pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Ramps, u32>
+pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<Plan, u32>
     where l >= 1, logic l
     ensures answers { (r : _) → result ≡ Ok r → specs.Plain-Planned start.now target.now limits.now r }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
@@ -60,7 +68,7 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<R
         Err(code) => return Err(code),
     };
     match planned(&p) {
-        Ok((q, _)) => Ok(q),
+        Ok((ramps, down, _)) => Ok(Plan { ramps, down, rate: limits.a_max }),
         Err(code) => Err(code),
     }
 }
@@ -78,7 +86,7 @@ pub const EMPTY: Plain = Plain {
 /// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th.
 /// `tries`: 1 if the raised limits were tried.
 #[total]
-pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Ramps, u32>
+pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
     where l >= 1, logic l
     ensures answers { (r : _) → result ≡ Ok r → specs.Plain-Planned-raised start.now target.now limits.now r }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
@@ -87,10 +95,11 @@ pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, trie
         Ok(p) => p,
         Err(code) => return Err(code),
     };
-    let (q, near) = match planned(&p) {
+    let (ramps, down, near) = match planned(&p) {
         Ok(it) => it,
         Err(code) => return Err(code),
     };
+    let q = Plan { ramps, down, rate: limits.a_max };
     let joint = Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits };
     if !near || !raise::moves(&joint, start) || !raise::moves(&joint, target) {
         return Ok(q);
@@ -98,7 +107,7 @@ pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, trie
     *tries = 1;
     let Some(wide) = raise::raised(&joint) else { return Ok(q) };
     let Ok(r) = plan(start, target, &wide.limits) else { return Ok(q) };
-    Ok(if raise::saves(q.time, r.time) { r } else { q })
+    Ok(if raise::saves(q.ramps.time, r.ramps.time) { r } else { q })
 }
 
 /// Which clauses this answer breaks, for the tests: 256 if the request is refused.
