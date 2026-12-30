@@ -5,6 +5,7 @@
 KIND: a kind of check_fast.py, whose requests are drawn around a motion that is known, or a file of requests."""
 import collections
 import ctypes
+import os
 import random
 import re
 import sys
@@ -21,7 +22,8 @@ class Given(ctypes.Structure):
 
 class Answer(ctypes.Structure):
     _fields_ = [("t1", ctypes.c_double), ("t2", ctypes.c_double), ("pos", ctypes.c_double), ("v", ctypes.c_double), ("a", ctypes.c_double),
-                ("p", ctypes.c_double * 2), ("z", ctypes.c_double * 2), ("w", ctypes.c_double * 2), ("share", ctypes.c_double)]
+                ("p", ctypes.c_double * 2), ("z", ctypes.c_double * 2), ("w", ctypes.c_double * 2), ("share", ctypes.c_double), ("form", ctypes.c_double),
+                *[(name, ctypes.c_double * 2) for name in "x y h k kind A B".split()]]
 
 
 def phases(x, m, side, time):
@@ -49,11 +51,39 @@ def phases(x, m, side, time):
     return [(max(length, F(0)), rate) for length, rate in row]
 
 
+def ramps(x, m, side, time):
+    """The same where the ramps themselves are written: the shorter one tells the other if nothing is held, and the time tells one hold."""
+    s = -1 if side else 1
+    b, f, J = s * F(x[2]), s * F(x[5]), F(x[8])
+    kind, first, last, h, k, cruise = int(m.kind[side]), F(m.x[side]), F(m.y[side]), F(m.h[side]), F(m.k[side]), F(0)
+    if kind & 1:
+        first = F(m.A[side]) - b
+    if kind & 2:
+        last = F(m.B[side]) + f
+    if not kind:
+        whole = (time * J + f - b) / 2
+        first, last = (first, whole - first) if first <= last else (whole - last, last)
+    hold = time - (2 * first + 2 * last + b - f) / J
+    if kind & 4:
+        h, k = h if kind & 1 else F(0), k if kind & 2 else F(0)
+        cruise = hold - h - k
+    else:
+        h, k = {0: (F(0), F(0)), 1: (hold, F(0)), 2: (F(0), hold), 3: (h, hold - h) if h <= k else (hold - k, k)}[kind]
+    p, z = b + first, last - f
+    row = [(first / J, s * J), (h, F(0)), *([(p / J, -s * J), (cruise, F(0)), (z / J, -s * J)] if kind & 4 else [((p + z) / J, -s * J)]), (k, F(0)), (last / J, s * J)]
+    if min(length for length, _ in row) < -time / 2 ** 40:
+        return None
+    return [(max(length, F(0)), rate) for length, rate in row]
+
+
+POSITIONS = os.environ.get("ROW") == "positions"
+
+
 def misses(x, m, time, group):
     """By how many times its rows the joint misses the target, and None if it is no motion within the limits."""
     if m.t1 or m.t2:
         return None
-    ways = [phases(x, m, side, time) for side in (0, 1)]
+    ways = [(ramps if m.form else phases)(x, m, side, time) for side in (0, 1)]
     share = F(m.share)
     if share == 1:
         ways[1] = ways[0]
@@ -73,6 +103,8 @@ def misses(x, m, time, group):
         peak = max((F(q) ** 2 / j for q in (*m.p, *m.z)), default=F(0))
         size = min(v, c.own(u, b, w, f, j) + 2 * peak)
         rows = size / 2 ** 43, min(size * time + 2 ** 43 * c.rounded(x), v * time) / 2 ** 43
+    if POSITIONS:  # the row with the rounding of the positions added
+        rows = rows[0], rows[1] + c.rounded(x)
     return max((m_ / r if r else F(0 if not m_ else 10 ** 30)) for m_, r in zip(reversed(miss), rows)), float(miss[0])
 
 

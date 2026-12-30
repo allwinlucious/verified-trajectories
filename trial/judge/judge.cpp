@@ -34,7 +34,13 @@ static Ends follow(const Given &q, Q v0, Q a0, const Answer &m, int side, Q T) {
     if (down < -f && -f - down < B * 0x1p-30) down = -f;
     const Q ramps = J ? ((up - b) + (up + down) + (f + down)) * e : 0, D = w - u - (up * up - down * down + (f * f - b * b) / 2) * e, hold = T - ramps;
     Ends r{0, 0, fabsq(v0), 0, 1e30Q, 0, 0, 0};
-    if (m.w[side] >= V * (1 - 1e-15Q) && up >= 0 && down >= 0) {  // a cruise at the speed limit; a peak below its limit is not held
+    if (m.form) {  // the ramps are written: the shorter one tells the other if nothing is held, and the time tells one hold
+        const int kind = m.kind[side]; Q x = kind & 1 ? (Q)m.A[side] - b : (Q)m.x[side], y = kind & 2 ? (Q)m.B[side] + f : (Q)m.y[side];
+        if (!kind) { const Q all = (T * J + f - b) / 2; if (x <= y) y = all - x; else x = all - y; }
+        const Q left = T - (2 * x + 2 * y + b - f) * e; up = b + x, down = y - f, h1 = kind & 1 ? (Q)m.h[side] : 0, h2 = kind & 2 ? (Q)m.k[side] : 0;
+        if (kind & 4) c = left - h1 - h2; else if (kind == 1) h1 = left; else if (kind == 2) h2 = left; else if (kind == 3) { if (h1 <= h2) h2 = left - h1; else h1 = left - h2; }
+        if (x < 0) r.least = x * e; if (y < 0) r.least = fminq(r.least, y * e);
+    } else if (m.w[side] >= V * (1 - 1e-15Q) && up >= 0 && down >= 0) {  // a cruise at the speed limit; a peak below its limit is not held
         h1 = up < A ? 0 : (V - u - (up * up - b * b / 2) * e) / up, h2 = down < B ? 0 : (V - w - (down * down - f * f / 2) * e) / down, c = hold - h1 - h2;
     } else if (J && up < A && down < B) h1 = h2 = 0, r.extra = hold;
     else if (up < A) h1 = 0, h2 = hold; else if (down < B) h2 = 0, h1 = hold; else h1 = (hold * B + D) / (A + B), h2 = hold - h1;
@@ -44,7 +50,7 @@ static Ends follow(const Given &q, Q v0, Q a0, const Answer &m, int side, Q T) {
     auto go = [&](Q t, Q j) { r.least = fminq(r.least, t), p += t * (v + t * (a / 2 + t * j / 6)), v += t * (a + t * j / 2), a += j * t; r.lasts += t; look(); };
     look();
     go((up - b) * e, J), a = up, go(h1, 0);
-    if (up >= 0 && down >= 0) go(up * e, -J), a = 0, go(c, 0), go(down * e, -J); else go((up + down) * e, -J);
+    if (m.form ? c != 0 : up >= 0 && down >= 0) go(up * e, -J), a = 0, go(c, 0), go(down * e, -J); else go((up + down) * e, -J);
     a = -down, go(h2, 0), go((f + down) * e, J);
     r.way = g * p, r.speed = g * v, r.size = J ? up * (up + h1 * J) + down * (down + h2 * J) : 0;
     return r;
@@ -53,13 +59,15 @@ static Ends follow(const Given &q, Q v0, Q a0, const Answer &m, int side, Q T) {
 struct Room { Q speed, way; };
 static Room room(const Given &q, bool group, Q T, Q peaks, bool promised = false) {  // the rows of the specification with a jerk limit
     const Q u = fabsq(q.v0), w = fabsq(q.vf), V = std::max(q.V, q.low), A = std::max(q.A, q.down), d = (Q)q.pf - q.p0, own = u + w + (sq(q.a0) + sq(q.af)) / q.J;
+    static const bool more = getenv("ROW") && std::string(getenv("ROW")) == "positions";  // the row with the rounding of the positions added
+    const Q rounding = more && u + w + fabsq(q.a0) + fabsq(q.af) > 0 ? fminq((fabsq(q.p0) + fabsq(q.pf)) * 0x1p-49, fabsq(d) * 0x1p-10) : 0;
     if (group) {
         const Q most = T > 0 ? fminq(A, fmaxq(fmaxq(fabsq(q.a0), fabsq(q.af)), fmaxq(2 * fabsq((Q)q.vf - q.v0) / T, 4 * fabsq(2 * d - ((Q)q.v0 + q.vf) * T) / (T * T)))) : 0;
         const Q s = fminq(most * T + own, V);
-        return {s * 0x1p-43, s * T * 0x1p-42};
+        return {s * 0x1p-43, s * T * 0x1p-42 + rounding};
     }
     const Q s = fminq(V, own + peaks / q.J), far = !promised && u + w + fabsq(q.a0) + fabsq(q.af) > 0 ? fminq((fabsq(q.p0) + fabsq(q.pf)) * 0x1p-49, fabsq(d) * 0x1p-10) : 0;
-    return {s * 0x1p-43, fminq(s * T * 0x1p-43 + far, V * T * 0x1p-43)};
+    return {s * 0x1p-43, fminq(s * T * 0x1p-43 + far, V * T * 0x1p-43) + rounding};
 }
 
 static Q V_(const Given &q) { return std::max(q.V, q.low); }
@@ -106,7 +114,7 @@ template <size_t N> static int run(char **a, const char *cases) {
     std::map<std::string, long> n; std::map<std::string, std::pair<double, std::string>> worst;
     double units = 0, metres = 0, speeds = 0;
     for (int i = 0; i < count; ++i) {
-        auto j = kinds.ask(kind, true); Given q[N]; Answer m[N]; motion_move out[N]; motion_trajectory one; double L = 0;
+        auto j = kinds.ask(kind, true); Given q[N]; Answer m[N]{}; motion_move out[N]; motion_trajectory one; double L = 0;
         for (size_t k = 0; k < N; ++k) { auto &x = j[k]; q[k] = {x.current.p, x.current.v, x.current.a, x.target.p, x.target.v, x.target.a, x.limits.v_max, x.limits.a_max, x.limits.j_max, x.limits.v_min ? -x.limits.v_min : x.limits.v_max, x.limits.a_min ? -x.limits.a_min : x.limits.a_max}; }
         uint32_t code; if (N == 1) { motion_input in{j[0].control, j[0].current, j[0].target, j[0].limits}; code = libs[0].plan(&in, &one); if (!code) libs[0].duration(&one, &L); }
         else { code = libs[0].joints(j.data(), N, 0, out, N, 0, 0); if (!code) for (auto &x : out) { double d; libs[0].move_duration(&x, &d); L = std::max(L, d); } }
@@ -152,7 +160,7 @@ template <size_t N> static int run(char **a, const char *cases) {
     if (getenv("TIMES")) {  // the smallest of 15 rounds, in us for a call
         std::vector<std::array<Given, N>> asked; std::vector<typename Traps<N>::Joints> theirs;
         while (asked.size() < 500) { auto j = kinds.ask(kind, true); std::array<Given, N> q; bool ok = true; for (size_t k = 0; k < N; ++k) { auto &x = j[k]; ok &= x.limits.j_max < INFINITY; q[k] = {x.current.p, x.current.v, x.current.a, x.target.p, x.target.v, x.target.a, x.limits.v_max, x.limits.a_max, x.limits.j_max, x.limits.v_min ? -x.limits.v_min : x.limits.v_max, x.limits.a_min ? -x.limits.a_min : x.limits.a_max}; } if (ok) asked.push_back(q), theirs.push_back(j); }
-        double best[2] = {1e9, 1e9}; Answer m[N]; motion_move o[N]; motion_trajectory t; volatile double sink = 0;
+        double best[2] = {1e9, 1e9}; Answer m[N]{}; motion_move o[N]; motion_trajectory t; volatile double sink = 0;
         for (int round = 0; round < 15; ++round) for (int w = 0; w < 2; ++w) { timespec b, e; clock_gettime(CLOCK_MONOTONIC, &b); for (size_t i = 0; i < asked.size(); ++i) if (w) sink = sink + trial(asked[i].data(), N, 0, 0, m); else if (N == 1) { auto &x = theirs[i][0]; motion_input in{x.control, x.current, x.target, x.limits}; sink = sink + libs[0].plan(&in, &t); } else sink = sink + libs[0].joints(theirs[i].data(), N, 0, o, N, 0, 0); clock_gettime(CLOCK_MONOTONIC, &e); best[w] = std::min(best[w], ((e.tv_sec - b.tv_sec) * 1e6 + (e.tv_nsec - b.tv_nsec) * 1e-3) / asked.size()); }
         printf("%d %-16s library %.3f trial %.3f us\n", (int)N, kind.c_str(), best[0], best[1]);
     }

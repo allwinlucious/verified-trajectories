@@ -120,8 +120,8 @@ inline One read(const Ask &q, bool group, bool positions) {
     for (int i = 0; i < 2; i++) {
         const double g = i ? -1 : 1;
         Side &s = o.side[i] = side(q, g, k);
-        // The least and the greatest speed of a time are reached by going r past both accelerations at the ends: r^2 + 2 M r = G, no further than the limit.
-        const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), G = ((s.vf - s.v0) - (M - m) * (M + m) / 2 * e) / e, root = M * M + G, far = s.A - M;
+        // The speed at the end may be less by k, and s.vf is more by k. The least and the greatest speed of a time are reached by going r past both accelerations at the ends: r^2 + 2 M r = G, no further than the limit.
+        const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), G = ((s.vf - s.v0 - 2 * k) - (M - m) * (M + m) / 2 * e) / e, root = M * M + G, far = s.A - M;
         const auto time = [&](double r) { return (r <= far ? 2 * r + (M - m) : 2 * far + (M - m)) * e + (r <= far ? 0 : (G - far * (2 * M + far)) * e / s.A); };
         if (G > 0) o.first = std::fmax(o.first, time(M >= 0 ? G / (M + std::sqrt(root)) : std::sqrt(root) - M));
         else if (M < 0 && root > 0) o.from = time(-G / (std::sqrt(root) - M)), o.to = time(std::sqrt(root) - M);
