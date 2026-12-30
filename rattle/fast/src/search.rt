@@ -79,9 +79,13 @@ pub fn meet<level l, A: Gaps>(all: &[A], waits: &[Pair], pace: &Pace, until: f64
     for i in 0..n {
         start = max(start, ends(all[i].least(), waits[i]));
     }
-    // No motion is shorter than 1e-60 s but one that takes no time. What is before that is not looked at.
-    let whole = (start == 0.0) | (start >= 1e-60);
-    let (mut time, mut cycles) = pace.from(if whole { start } else { 1e-60 });
+    // Whether nothing arrives before `time`. If that is not sure, an answer has to be so short that it need not be. No motion is shorter
+    // than 1e-60 s but one that takes no time, so an arrival before that is not looked at.
+    let (mut time, mut cycles) = pace.from(start);
+    let mut whole = (time == 0.0) | (time >= 1e-60);
+    if !whole {
+        (time, cycles) = pace.from(1e-60);
+    }
     let mut step = None;
     let (mut done, mut i, mut round) = (0, 0, 0);
     while done < n {
@@ -97,9 +101,20 @@ pub fn meet<level l, A: Gaps>(all: &[A], waits: &[Pair], pace: &Pace, until: f64
         if !(to <= 7000.0) {
             return Err(why::LONG);
         }
-        if (round == STEPS) || !passed(all, &step) {
+        if round == STEPS {
             return Err(why::CHECK);
         }
+        let from = match &step {
+            // The first time is one that is rounded up.
+            None => if own > 1e-60 { f64::from_bits(own.to_bits() - 1) } else { own },
+            Some(x) => match passed(all, waits, x, pace, time) {
+                Some(at) => lasts(at, waits[i]).ok_or(why::CHECK)?,
+                None => {
+                    whole = false;
+                    own
+                }
+            },
+        };
         let (next, k) = pace.from(ends(to, waits[i]));
         if !(next > time) {
             return Err(why::CHECK);
@@ -110,29 +125,44 @@ pub fn meet<level l, A: Gaps>(all: &[A], waits: &[Pair], pace: &Pace, until: f64
         } else {
             to
         };
-        // The first time is one that is rounded up.
-        let from = if (round == 0) & (own > 1e-60) { f64::from_bits(own.to_bits() - 1) } else { own };
         step = Some(Step { joint: i, reason, from, to });
         (time, cycles) = (next, k);
         done = 0;
         round += 1;
     }
     let late = time * BESIDE;
-    if (pace.cycle == 0.0) & (late <= until) && (whole | (reach(late) <= 0.0)) && easy(all, waits, late) && moves(all, waits, late, out) && last(all, waits, &step, late) {
+    if (pace.cycle == 0.0) & (late <= until) && (whole | (reach(late) <= 0.0)) && !easy(all, waits, time) && easy(all, waits, late) && moves(all, waits, late, out) && last(all, waits, &step, late) {
         return Ok((late, 0.0));
     }
     if (whole | (reach(time) <= 0.0)) && moves(all, waits, time, out) && last(all, waits, &step, time) { Ok((time, cycles)) } else { Err(why::CHECK) }
 }
 
-/// Whether the joint is shut in all of this step.
+/// The time from which on the next step has to say why nothing arrives, once this one that led to `time` is proved: `time`, or up to eight
+/// numbers before. What a joint without a jerk limit may miss can be less than its way in the time between two numbers.
 #[total]
-fn passed<level l, A: Gaps>(all: &[A], step: &Option<Step>) -> bool
+fn passed<level l, A: Gaps>(all: &[A], waits: &[Pair], x: &Step, pace: &Pace, time: f64) -> Option<f64>
     where l >= 1, logic l
 {
-    match step {
-        None => true,
-        Some(x) => (x.joint < all.len()) && all[x.joint].shut(&x.reason, x.from, x.to),
+    if (x.joint >= all.len()) | (x.joint >= waits.len()) {
+        return None;
     }
+    let joint = &all[x.joint];
+    if joint.shut(&x.reason, x.from, x.to) {
+        return Some(time);
+    }
+    if !(time > 1e-60) | (pace.cycle > 0.0) {
+        return None;
+    }
+    let mut less = 1;
+    while less <= 8 {
+        let at = f64::from_bits(time.to_bits() - less);
+        let to = min(x.to, lasts(at, waits[x.joint])?);
+        if (to >= x.from) && joint.shut(&x.reason, x.from, to) {
+            return Some(at);
+        }
+        less *= 2;
+    }
+    None
 }
 
 /// The same for the last one, as far as it is before `time` by more than an answer may be later.

@@ -1,5 +1,5 @@
 // steps LIBRARY FAST.. : on ordinary requests (from rest, moving, moving target), the median and mean time in ns of a plan by the library, and by
-// the planner in floating point alone in each FAST (fast_shared of a version), and of its test for shorter motions. One line for each kind.
+// the planner in floating point alone in each FAST (fast_shared of a version), and for one joint of its test for shorter motions. One line for each kind.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -22,7 +22,6 @@ int main(int n, char **a) {
     using Group = uint32_t (*)(const void *, size_t, void *, size_t);
     using GroupRaised = uint32_t (*)(const void *, size_t, void *, size_t, uint32_t *);
     using Test = uint32_t (*)(const void *, double);
-    using GroupTest = uint32_t (*)(const void *, size_t, double);
     double tick; { timespec s, e; clock_gettime(CLOCK_MONOTONIC_RAW, &s); uint64_t c = ticks(); do clock_gettime(CLOCK_MONOTONIC_RAW, &e); while (e.tv_sec == s.tv_sec); tick = (1e9 * (e.tv_sec - s.tv_sec) + e.tv_nsec - s.tv_nsec) / (ticks() - c); }
     alignas(64) static char out[16384], out2[16384];
     for (int J : {1, 7}) for (bool jerk : {true, false}) for (const char *start : {"rest", "moving", "through"}) {
@@ -54,9 +53,8 @@ int main(int n, char **a) {
         for (size_t v = 1; v < h.size(); ++v) {
             if (J == 1) { auto f = get<Raised>(h[v], jerk ? "fast_raised_plan" : "fast_raised_plain"); if (f) calls.push_back({"fast", [&, f](size_t i) { uint32_t t = 0; return !f(inputs[i].data(), out2, &t); }}); }
             else { auto f = get<GroupRaised>(h[v], jerk ? "fast_raised_group" : "fast_raised_plain_group"); if (f) calls.push_back({"fast", [&, f](size_t i) { uint32_t t = 0; return !f(all[i].data(), J, out2, J, &t); }}); }
-            auto t = get<Test>(h[v], "fast_unbeaten"); auto g = get<GroupTest>(h[v], "fast_group_unbeaten");
+            auto t = get<Test>(h[v], "fast_unbeaten");
             if (jerk && J == 1 && t) calls.push_back({"read+test", [&, t](size_t i) { return !t(inputs[i].data(), time[i]); }});
-            if (jerk && J == 7 && g) calls.push_back({"read+test", [&, g](size_t i) { return !g(all[i].data(), J, time[i]); }});
         }
         printf("%d %-6s %-8s", J, jerk ? "jerk" : "-", start);
         for (auto &[name, call] : calls) {
