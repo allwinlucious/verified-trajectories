@@ -24,7 +24,7 @@ rendered in Blender. Planned with [earlier programs](examples/README.md) of this
 
 | Status | What |
 |---|---|
-| Proved | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. |
+| Proved, with open goals | The planner, `rattle/fast`: its motions keep the limits and end at the target, each up to a stated allowance, and no motion that ends a little closer than that is shorter by more than 4·10⁻¹² of its time and 1 ps. It may find no answer. The proof of its new search is not complete: [what is open](docs/trust.md#what-is-proved-crate-by-crate). |
 | Proved | The fastest way back inside the limits from a state outside them (`rattle/recovery`), and the exact numbers below all of it. |
 | Proved | The library over the planner: `plan`, `plan_axes`, `stop`, groups, the control loops, and `sample`. |
 | Proved | A stop from an acceleration within limits that are finite and above 0 is always given, unless it takes more than 7000 s, and for limits that are equal in both directions no stop is shorter. |
@@ -125,7 +125,7 @@ part and the tests. CI checks all proofs after every merge, and on a pull reques
 What you should check yourself are the [spec](spec/motion.md) and the [contracts](statements/): the proofs are only worth as much as what they prove. You also have
 to trust Lean and Rattle themselves (Rattle is a research preview, not meant for production), and the thin C, C++ and
 Python wrappers, which are tested but not proved. One planner in floating point, `rattle/fast`, answers `plan`, `plan_axes`, `stop` and the groups. It checks each of its answers
-once, and nothing plans behind it. It is proved, and so are the crates over it. Two test programs, in `tests/programs`, are built without proofs and are no part of the library. See [docs/trust.md](docs/trust.md).
+once, and nothing plans behind it. **Its new search has open goals,** so `bazel build //fast` fails, and nothing that calls it has a verdict. The crates over it have no open goal of their own. Two test programs, in `tests/programs`, are built without proofs and are no part of the library. See [docs/trust.md](docs/trust.md).
 
 ## License
 

@@ -1,7 +1,7 @@
 -- The gaps of the joints of a group: the times in which one has no motion to its target.
 from Prim.Native.Nat use ℕ, ◌<◌ as ◌<ℕ◌
 from native.List use get_elem?
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use binary64, Float, of_bits
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use List, Some, ◌≡◌
 from Rattle.fast.specs.Clause use Ask, table
@@ -10,8 +10,10 @@ from Rattle.fast.specs.GroupNear use Edge, Inside-by, Shuts
 from Rattle.fast.specs.GroupSteps use Fair
 from Rattle.fast.specs.Plain use Plain-Time
 from Rattle.fast.specs.One use Held, Holds, Sound
-from Rattle.fast.types use gaps-Course, gaps-Seen, level-Sums
+from Rattle.fast.types use gaps-Seen, level-Sums
 from Rattle.pairs.specs use exact, Normal, part, size, Upto
+from Rattle.fast.specs.Sided use bounds, Sided-Fits, Slight-by
+from Rattle.fast.types use sided-Sided
 from Rattle.fast.specs.LeastTime.Contract use real
 from std.Logic use ◌⊎◌
 from reals.Dedekind use ℝ
@@ -23,6 +25,9 @@ from reals.Rational.Rat use leb, nat, ℚ, ◌<◌ as ◌≺◌, ◌//◌, ◌*�
 
 abbrev pub Off-by : ℕ → ℚ → ℚ → ℚ → Type 0
 Off-by n s y x = size (x ⊟ y) ≼ part n ⊠ s
+
+abbrev pub zero : Float
+zero = of_bits binary64 0
 
 -- The joint is seen with the numbers of each request that these sums are of.
 abbrev pub Viewed : level-Sums → gaps-Seen → Type 0
@@ -37,6 +42,7 @@ Viewed s v =
     × (IsFinite v.change × (size (val v.change ⊟ (W ⊟ U)) ≼ part 52 ⊠ size (W ⊟ U) ⊞ (9 // 8) ⊠ part 100 ⊠ (size U ⊞ size W))) × (IsFinite v.speed × Off-by 52 V V (val v.speed))
     × (IsFinite v.above × Off-by 50 V (V ⊟ half) (val v.above)) × (IsFinite v.under × Off-by 50 V (V ⊞ half) (val v.under))
     × (IsFinite v.ends × Off-by 50 (size U ⊞ size W) (size U ⊞ size W) (val v.ends))
+    × (v.rise ≡ s.cap) × (v.fall ≡ s.cap) × (val v.counts ≺ Q.𝟘)
 
 -- What each step may take for granted: a joint seen like this.
 abbrev pub Ready : gaps-Seen → Type 0
@@ -89,32 +95,6 @@ At-least-0 cap = IsFinite cap × (Q.𝟘 ≼ val cap)
 abbrev pub In-caps : Float → Float → Type 0
 In-caps cap m = IsFinite m × (Q.neg (val cap) ≼ val m) × (val m ≼ val cap)
 
--- The numbers are counted from the acceleration m, exactly the float `mean`: 0, or one between the two where these are larger than the time.
-abbrev pub Course-of : gaps-Seen → (s t : Float) → gaps-Course → Type 0
-Course-of v s t x =
-    (i : level-Sums) (o : ℚ) (q : Ask) → Viewed i v → Sound q → Holds o q i →
-    let T = val t ⊠ q.j in
-    let m = val x.mean in
-    let D = faced s (q.w ⊠ q.j ⊟ q.u ⊠ q.j) in
-    let S = size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j) in
-    Rounds-to T x.span × (IsFinite x.mean × (Q.neg q.a ≼ m) × (m ≼ q.a))
-    × Rounds-to (faced s q.b ⊟ m) x.b × Rounds-to (faced s q.f ⊟ m) x.f × Rounds-to (q.a ⊟ m) x.up × Rounds-to (q.a ⊞ m) x.down
-    × (IsFinite x.change × (size (val x.change ⊟ (D ⊟ m ⊠ T)) ≼ part 53 ⊠ ((5 // 1) ⊠ size (val x.change) ⊞ (5 // 1) ⊠ (size m ⊠ T)) ⊞ (5 // 4) ⊠ part 100 ⊠ S ⊞ part 1000))
-    × (IsFinite x.size × (size (val x.size ⊟ (val x.b ⊠ val x.b ⊞ val x.f ⊠ val x.f ⊞ size (val x.change) ⊞ size m ⊠ T))
-        ≼ part 50 ⊠ (val x.b ⊠ val x.b ⊞ val x.f ⊠ val x.f ⊞ size (val x.change) ⊞ size m ⊠ T) ⊞ part 1000))
-
-abbrev pub Coursed : gaps-Course → Type 0
-Coursed x = (q : gaps-Seen) × (s t : Float) × Ready q × One-way s × Timely t × Course-of q s t x
-
--- Half the sum c of the time and the two accelerations is the peak, or what is above the limit is held.
-abbrev pub Peak-of : gaps-Course → (p h : Float) → Type 0
-Peak-of x p h =
-    let B = size (val x.b) ⊞ size (val x.f) in
-    IsFinite p × IsFinite h
-    × (c : ℚ) × (size (c ⊟ (1 // 2) ⊠ (val x.span ⊞ (val x.b ⊞ val x.f))) ≼ part 53 ⊠ ((9 // 4) ⊠ size c ⊞ (5 // 8) ⊠ B) ⊞ part 1000)
-    × (((val p ≡ c) × (val h ≡ Q.𝟘) × (c ≼ val x.up))
-      ⊎ ((val p ≡ val x.up) × (val x.up ≺ c) × (size (val h ⊟ (2 // 1) ⊠ (c ⊟ val x.up)) ≼ (9 // 2) ⊠ part 53 ⊠ (c ⊟ val x.up) ⊞ part 1000)))
-
 -- By how much one peak alone ends faster than the target, times the jerk limit: with full jerk up to `meet`, or held at the limit.
 abbrev pub ended-by : (a meet b f D : ℚ) → ℚ
 ended-by a meet b f D =
@@ -137,3 +117,18 @@ abbrev pub Lacks-by : gaps-Seen → (s t may : Float) → Type 0
 Lacks-by v s t may =
     (i : level-Sums) (o : ℚ) (q : Ask) → Viewed i v → Sound q → Holds o q i →
     gain-at q s t ⊞ ((1 // 1) ⊟ part 52) ⊠ val may ≼ (3 // 2) ⊠ part 100 ⊠ (size (q.u ⊠ q.j) ⊞ size (q.w ⊠ q.j)) ⊞ part 899
+
+-- The same with limits for each direction, and the errors that count against an answer.
+abbrev pub Viewed-sided : sided-Sided → gaps-Seen → Type 0
+Viewed-sided x v =
+    (o : ℚ) (q : Ask) → Sound q → Holds o q x.wide → Sided-Fits q x →
+    let U = q.u ⊠ q.j in
+    let W = q.w ⊠ q.j in
+    let V = q.v ⊠ q.j in
+    let half = (1 // 2) ⊠ (U ⊞ W) in
+    (IsFinite v.b × (val v.b ≡ q.b)) × (IsFinite v.f × (val v.f ≡ q.f)) × (IsFinite v.cap × (val v.cap ≡ q.a)) × (IsFinite v.jerk × (val v.jerk ≡ q.j))
+    × (v.d2 ≡ x.wide.d2) × (Normal v.both × Off-by 98 (size U ⊞ size W) (U ⊞ W) (exact v.both))
+    × (IsFinite v.change × (size (val v.change ⊟ (W ⊟ U)) ≼ part 52 ⊠ size (W ⊟ U) ⊞ (9 // 8) ⊠ part 100 ⊠ (size U ⊞ size W))) × (IsFinite v.speed × Off-by 52 V V (val v.speed))
+    × (IsFinite v.above × Off-by 50 V (val x.up ⊠ q.j ⊟ half) (val v.above)) × (IsFinite v.under × Off-by 50 V (val x.down ⊠ q.j ⊞ half) (val v.under))
+    × (IsFinite v.ends × Off-by 50 (size U ⊞ size W) (size U ⊞ size W) (val v.ends))
+    × (v.rise ≡ x.rise) × (v.fall ≡ x.fall) × Slight-by q (bounds x) v.counts
