@@ -7,7 +7,7 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.fast.specs.Clause use Limit
 from Rattle.fast.specs.Lemmas.Floats use eta, off, Rounds, plain, product, sizes, times, triangle, u
-from Rattle.motion.crate.needs use reason-usual-returns-goal, reason-inside-returns-goal, reason-outward-returns-goal, reason-surely-returns-2-goal, reason-inside-not_nan_mul-j-then-abs-a-goal, reason-inside-not_nan_add-j-goal, reason-inside-not_nan_mul-j-then-abs-a-2-goal, reason-inside-not_nan_mul-j-then-abs-a-4-goal
+from Rattle.motion.crate.needs use reason-surely_axis-returns-goal, reason-usual-returns-goal, reason-inside-returns-goal, reason-outward-returns-goal, reason-surely-returns-2-goal, reason-inside-not_nan_mul-j-then-abs-a-goal, reason-inside-not_nan_add-j-goal, reason-inside-not_nan_mul-j-then-abs-a-2-goal, reason-inside-not_nan_mul-j-then-abs-a-4-goal
 from Rattle.motion.crate.proofs.Reaching use near-up, square-nonneg
 from Rattle.motion.crate.proofs.Wider use from-T, is-true, size-of
 from Rattle.pairs.specs use part, power, size
@@ -17,7 +17,7 @@ from RattleFloats.Proofs.ErrorFree use add_good, Good, mul_good
 from RattleFloats.Proofs.FloatOps use eq_iff, le_iff, lt_iff, neg_val
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, eqb, ◌%◌, ◌||◌, false, true, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, eqb, ◌%◌, ◌&&◌, ◌||◌, false, true, ◌≡◌, ◌⊎◌
 from RattleTriples.Tests use T
 from RattleSep.Proofs.Ieee.Class use NotNan
 from native.Rat use total, ≤_dec
@@ -25,6 +25,7 @@ from reals.Rational.RatLaws use ≤_antisymm, ℚ_algebra
 use reals.Solver.Order as O
 from Rattle.motion.specs.Lemmas.Uneven use neg-finite
 from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from Rattle.motion.specs.Axes use Near
 from Rattle.motion.specs.Lemmas.Formed use Fit, good-finite
 from Rattle.motion.specs use extended, extended-at, Finite, infinity, Limit as Word-limit, mag, value, Within, zero?
 from Rattle.motion.specs.Lemmas.Words use cleared, either, mag-pos, strict, zero-word, value-to_bits
@@ -617,3 +618,40 @@ reason-surely-returns-2 k said s =
             ]) s
         ]
     ]
+
+-- ---- One joint of a joint move
+
+two-of : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+two-of true b h = (refl, h)
+two-of false b h = absurd (false≢true h)
+
+pub reason-surely_axis-returns {𝓁} : reason-surely_axis-returns-goal {𝓁}
+reason-surely_axis-returns k said =
+    let r = k.ranges in
+    let l = k.args.axis.now.limits in
+    let even = two-of _ _ (sym k.even.ensures.value ∙ k.if-not-even.is) in
+    let word : (x : Float) → is_finite x ≡ true → T (F.fits binary64 x) → Finite (to_bits x) = λ x h. good-finite x (is-number x h) in
+    elim [
+        | Control ↦ tt
+        | Line ↦ tt
+        | Joints ↦ tt
+        | SpeedLimit ↦ (word-limit l.v_max r.axis-limits-v_max.0 (k.usual.ensures.value k.if-not-usual.is), even.0)
+        | AccelerationLimit ↦ (word-limit l.a_max r.axis-limits-a_max.0 (k.usual-else-not-usual.ensures.value k.if-not-usual-else-not-usual.is), even.1)
+        | JerkLimit ↦ word-limit l.j_max r.axis-limits-j_max.0 (k.usual-else-not-usual-2.ensures.value k.if-not-usual-else-not-usual-2.is)
+        | CurrentPosition ↦ word _ (sym k.is_finite.ensures.value ∙ k.if-not-is_finite.is) r.axis-start.0
+        | CurrentVelocity ↦ tt
+        | CurrentAcceleration ↦ tt
+        | TargetPosition ↦ word _ (sym k.is_finite-else-not-is_finite.ensures.value ∙ k.if-not-is_finite-else-not-is_finite.is) r.axis-target.0
+        | TargetVelocity ↦ tt
+        | TargetAcceleration ↦ tt
+        | Distance ↦
+          subst₂ (λ d s. Near d s (to_bits k.args.axis.now.target)) k.to_bits.ensures.value k.to_bits-2.ensures.value
+            (subst (Near k.to_bits.result k.to_bits-2.result) k.to_bits-3.ensures.value (k.near.ensures.value said))
+        | TargetNotHeld ↦ tt
+        | TargetPastSpeed ↦ tt
+        | TargetPastAcceleration ↦ tt
+        | CurrentPastSpeed ↦ tt
+        | CurrentPastAcceleration ↦ tt
+        | NoStop ↦ tt
+        | TargetUnreachable ↦ tt
+      ]
