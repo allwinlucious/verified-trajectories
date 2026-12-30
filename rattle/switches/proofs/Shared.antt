@@ -1,0 +1,211 @@
+-- Four joints of a group, lane by lane.
+from RattleGenerated.Prelude use ThisTarget
+mod Shared ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, bit_and, ◌%◌, ◌<◌ as ◌≪◌, ◌≤◌ as ◌≦◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.core.specs.Numbers.Simd use replicate
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg
+from Rattle.pairs.specs use IsFinite, Pair, Upto, exact, part, power, val
+from Rattle.pairs.specs.Lemmas.Sizes use both
+from Rattle.shared_motion.specs use value
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.switches.crate.needs use shared-during-returns-goal, shared-one-returns-goal, shared-small-returns-goal, shared-states-returns-goal
+from Rattle.switches.crate.proofs.Finds use Ranged, fifty, finds, read
+from Rattle.switches.crate.proofs.Rows use first-of, second-of
+from Rattle.switches.crate.proofs.Steps use inside
+from Rattle.switches.specs.Group use Rowed, Sorted
+from Rattle.switches.specs use Each, at, count, differ, on
+from Rattle.switches.specs.Shared use Answers, Finds, Small, Taken, nth
+from native.Bits use bit_and-two-pow-sub-one
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan, of_bits
+use RattleFloats.Ieee as F
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleTriples.Tests use T
+from native.Bool use leb
+from Rattle.motion.types use input-State
+from RattleGenerated.Prelude use None, Option, Some, inl, inr
+from reals.Rational.Rat use ℚ, abs, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Rat use computes, total
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from std.List use List, zip_with, [], ◌∷◌
+from native.List use get_elem?, replicate
+from RattleFloats.Proofs.ErrorFree use mul_good
+from RattleFloats.Proofs.FloatOps use le_iff, lt_iff
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits
+from Rattle.pairs.specs.Lemmas.Sizes use off
+from reals.Rational.RatLaws use ≤_trans
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- One word of one of four motions.
+field : {A : Type 0} (g : sample-Shared → A) (a b c d : sample-Shared) (i : ℕ) → nth (g a) (g b) (g c) (g d) i ≡ g (nth a b c d i)
+field g a b c d zero = refl
+field g a b c d (suc zero) = refl
+field g a b c d (suc (suc zero)) = refl
+field g a b c d (suc (suc (suc i))) = refl
+
+every : (P : sample-Shared → Type 0) (a b c d : sample-Shared) → P a → P b → P c → P d → (i : ℕ) → P (nth a b c d i)
+every P a b c d pa pb pc pd zero = pa
+every P a b c d pa pb pc pd (suc zero) = pb
+every P a b c d pa pb pc pd (suc (suc zero)) = pc
+every P a b c d pa pb pc pd (suc (suc (suc i))) = pd
+
+agree : (a b : Bool) → not (differ a b) ≡ true → b ≡ a
+agree true true is = refl
+agree false false is = refl
+agree true false is = absurd (false≢true is)
+agree false true is = absurd (false≢true is)
+
+then' : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+then' true b is yes' = is
+then' false b is yes' = absurd (false≢true yes')
+
+pub shared-states-returns {𝓁} : shared-states-returns-goal {𝓁}
+shared-states-returns k timely i below taken kind few before told =
+    let a = k.args.m1.now in
+    let b = k.args.m2.now in
+    let c = k.args.m3.now in
+    let d = k.args.m4.now in
+    let r = k.ranges in
+    let word = λ (x : List Float) (g : sample-Shared → ℕ) (is : at x i ≡ from_bits (nth (g a) (g b) (g c) (g d) i)).
+      let it : at x i ≡ from_bits (g (nth a b c d i)) = is ∙ ap from_bits (field g a b c d i) in it in
+    let all = sym (k.both-6.ensures.value i below) ∙ told in
+    let left = sym (k.both-2.ensures.value i below) ∙ first-of _ _ all in
+    let right = sym (k.both-5.ensures.value i below) ∙ second-of _ _ all in
+    let sorts = sym (k.both-sorts.ensures.value i below) ∙ first-of _ _ left in
+    let rows = sym (k.both.ensures.value i below) ∙ second-of _ _ left in
+    let vp = sym (k.both-3.ensures.value i below) ∙ first-of _ _ right in
+    let aj = sym (k.both-4.ensures.value i below) ∙ second-of _ _ right in
+    let same = agree _ _ (sym (k.unless.ensures.value i below ∙ ap not (k.differ.ensures.value i below)) ∙ first-of _ _ sorts) in
+    let near = sym (k.either.ensures.value i below ∙ ap (λ x. x || on k.between.result i) (k.unless-2.ensures.value i below)) ∙ second-of _ _ sorts in
+    let lows : Each λ i. Sorted (nth a b c d i).l0 (on k.sorted-low.result.far i) (on k.sorted-low.result.early i) (on k.sorted-low.result.late i) = λ i below.
+      subst (λ n. Sorted n (on k.sorted-low.result.far i) (on k.sorted-low.result.early i) (on k.sorted-low.result.late i))
+        (k.words.ensures.value i below ∙ field (λ m. m.l0) a b c d i) (k.sorted-low.ensures.value i below) in
+    let highs : Each λ i. Sorted (nth a b c d i).h0 (on k.sorted-high.result.far i) (on k.sorted-high.result.early i) (on k.sorted-high.result.late i) = λ i below.
+      subst (λ n. Sorted n (on k.sorted-high.result.far i) (on k.sorted-high.result.early i) (on k.sorted-high.result.late i))
+        (k.words-2.ensures.value i below ∙ field (λ m. m.h0) a b c d i) (k.sorted-high.ensures.value i below) in
+    let down = k.one_row-down.ensures.value (λ i. (nth a b c d i).l0) lows i below (first-of _ _ rows) in
+    let up = k.one_row-up.ensures.value (λ i. (nth a b c d i).h0) highs i below (second-of _ _ rows) in
+    let ranged = every Ranged a b c d
+          (r.m1-j, r.m1-t, r.m1-ra, r.m1-raf, r.m1-l1, r.m1-l2, r.m1-l3, r.m1-l4, r.m1-h1, r.m1-h2, r.m1-h3, r.m1-h4, r.m1-weight, r.m1-rv, r.m1-p0)
+          (r.m2-j, r.m2-t, r.m2-ra, r.m2-raf, r.m2-l1, r.m2-l2, r.m2-l3, r.m2-l4, r.m2-h1, r.m2-h2, r.m2-h3, r.m2-h4, r.m2-weight, r.m2-rv, r.m2-p0)
+          (r.m3-j, r.m3-t, r.m3-ra, r.m3-raf, r.m3-l1, r.m3-l2, r.m3-l3, r.m3-l4, r.m3-h1, r.m3-h2, r.m3-h3, r.m3-h4, r.m3-weight, r.m3-rv, r.m3-p0)
+          (r.m4-j, r.m4-t, r.m4-ra, r.m4-raf, r.m4-l1, r.m4-l2, r.m4-l3, r.m4-l4, r.m4-h1, r.m4-h2, r.m4-h3, r.m4-h4, r.m4-weight, r.m4-rv, r.m4-p0) i in
+    finds (nth a b c d i) k.args.t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ranged
+      (word k.four.result (λ m. m.j) (k.four.ensures.value i below)) (word k.four-2.result (λ m. m.t) (k.four-2.ensures.value i below))
+      (word k.four-3.result (λ m. m.ra) (k.four-3.ensures.value i below)) (word k.four-4.result (λ m. m.raf) (k.four-4.ensures.value i below))
+      (word k.four-5.result (λ m. m.l1) (k.four-5.ensures.value i below)) (word k.four-6.result (λ m. m.l2) (k.four-6.ensures.value i below))
+      (word k.four-7.result (λ m. m.l3) (k.four-7.ensures.value i below)) (word k.four-8.result (λ m. m.l4) (k.four-8.ensures.value i below))
+      (word k.four-9.result (λ m. m.h1) (k.four-9.ensures.value i below)) (word k.four-10.result (λ m. m.h2) (k.four-10.ensures.value i below))
+      (word k.four-11.result (λ m. m.h3) (k.four-11.ensures.value i below)) (word k.four-12.result (λ m. m.h4) (k.four-12.ensures.value i below))
+      (word k.four-c.result (λ m. m.weight) (k.four-c.ensures.value i below)) (word k.four-13.result (λ m. m.rv) (k.four-13.ensures.value i below))
+      (word k.four-14.result (λ m. m.p0) (k.four-14.ensures.value i below)) timely taken kind few before
+      (k.begun-x.ensures.value i below) down up same (λ far. k.between.ensures.value i below (then' _ _ near far))
+      (k.less_one-o.ensures.value i below) (k.joined-square.ensures.value i below) (k.moved-speed.ensures.value i below) (k.bounds-g.ensures.value i below)
+      (k.leaning-lean.ensures.value i below) (k.turning-turn.ensures.value i below)
+      (k.off.ensures.value i below) (k.toward_zero-v.ensures.value i below (first-of _ _ vp))
+      (k.off-2.ensures.value i below) (k.toward_zero-p.ensures.value i below (second-of _ _ vp))
+      (k.off-3.ensures.value i below) (k.pick.ensures.value i below ∙ ap (λ z. cond (on k.leaning-lean.result.1 i) z (at k.off-3.result i)) (k.all-zero.ensures.value i below))
+      (k.toward_zero-a.ensures.value i below (first-of _ _ aj))
+      (k.off-4.ensures.value i below) (k.pick-2.ensures.value i below ∙ ap (λ z. cond (on k.turning-turn.result.1 i) z (at k.off-4.result i)) (k.all-zero.ensures.value i below))
+      (k.toward_zero-jerk.ensures.value i below (second-of _ _ aj))
+
+-- The size of a word, as `small` compares it.
+sized : (w n : ℕ) → leb (bit_and w 9223372036854775807) n ≡ true → w % 2 ^ 63 ≦ n
+sized w n is = subst (λ x. x ≦ n) (bit_and-two-pow-sub-one 63 w) grind
+
+pub shared-small-returns {𝓁} : shared-small-returns-goal {𝓁}
+unfolding zip_with replicate
+shared-small-returns k told = grind_qf (told, k.all.ensures.value, k.simd_le.ensures.value, k.bitand.ensures.value, k.from_array.ensures.value, k.splat.ensures.value, k.splat-2.ensures.value, sized k.args.a 5057542381537067008, sized k.args.b 5057542381537067008, sized k.args.c 5057542381537067008, sized k.args.d 5057542381537067008)
+
+lane-is : (x : List Float) (v : Float) → get_elem? x 0 ≡ Some v → at x 0 ≡ v
+lane-is (y ∷ x) v is = grind only (is)
+lane-is [] v is = grind only (is)
+
+one_fits : (m : sample-Shared) (t : Pair) (x : Option (input-State × Float)) (p v a jk : Float) → Finds m t p v a jk → x ≡ Some (record { p = p; v = v; a = a }, jk) → Answers m t x
+one_fits m t x p v a jk (form, given, jerk) is = subst (Answers m t) (sym is) (form, given _ refl refl refl, jerk)
+
+none_fits : (m : sample-Shared) (t : Pair) (x : Option (input-State × Float)) → x ≡ None → Answers m t x
+none_fits m t x is = subst (Answers m t) (sym is) tt
+
+pub shared-one-returns {𝓁} : shared-one-returns-goal {𝓁}
+shared-one-returns k =
+    let zero-in : 0 ≪ 4 = omega in
+    let (taken, kind, few, timely, before) = k.requires in
+    elim k.if-test.branch [
+      | inl way ↦ one_fits _ _ _ _ _ _ _
+          (subst (λ (p : Float). Finds k.args.m.now k.args.t p way.index-v.result.now way.index-a.result.now way.index-jerk.result.now) (lane-is _ _ way.index-p.ensures.value)
+            (subst (λ (v : Float). Finds k.args.m.now k.args.t (at k.states-x.result.p 0) v way.index-a.result.now way.index-jerk.result.now) (lane-is _ _ way.index-v.ensures.value)
+              (subst (λ (a : Float). Finds k.args.m.now k.args.t (at k.states-x.result.p 0) (at k.states-x.result.v 0) a way.index-jerk.result.now) (lane-is _ _ way.index-a.ensures.value)
+                (subst (λ (j : Float). Finds k.args.m.now k.args.t (at k.states-x.result.p 0) (at k.states-x.result.v 0) (at k.states-x.result.a 0) j) (lane-is _ _ way.index-jerk.ensures.value)
+                  (k.states-x.ensures.value timely 0 zero-in taken kind few before (sym k.test.ensures.value ∙ way.if-test.is))))))
+          way.value-is
+      | inr way ↦ none_fits _ _ _ way.value-is
+    ]
+
+-- Between two finite floats.
+closed : (c t X : Float) → IsFinite c → IsFinite X → T (F.le c t) → T (F.lt t X) → IsFinite t
+closed c (fin _ _ _) X _ _ _ _ = tt
+closed (fin _ _ _) (inf true) X _ _ low _ = absurd low
+closed (fin _ _ _) (inf false) (fin _ _ _) _ _ _ high = absurd high
+closed (fin _ _ _) (nan _ _ _) X _ _ low _ = absurd low
+closed (fin _ _ _) (inf false) (inf _) _ no' _ _ = absurd no'
+closed (fin _ _ _) (inf false) (nan _ _ _) _ no' _ _ = absurd no'
+closed (inf _) (inf _) X no' _ _ _ = absurd no'
+closed (inf _) (nan _ _ _) X no' _ _ _ = absurd no'
+closed (nan _ _ _) (inf _) X no' _ _ _ = absurd no'
+closed (nan _ _ _) (nan _ _ _) X no' _ _ _ = absurd no'
+
+first : Float
+first = from_bits 4341470040785158144
+
+nearly : Float
+nearly = from_bits 4607182418800016507
+
+-- The two numbers of the program, by their words.
+least-is : part 59 ≤ value 4341470040785158144
+unfolding computes
+least-is = tt
+
+nearly-is : (𝟘 ≤ value 4607182418800016507) × (value 4607182418800016507 ≤ nat 1 - part 44)
+unfolding computes
+nearly-is = (tt, tt)
+
+within : (E k q t : ℚ) → 𝟘 ≤ E → E ≤ power 100 → 𝟘 ≤ k → k ≤ nat 1 - part 44 → abs (q - E * k) ≤ part 53 * abs (E * k) + part 1075 → part 59 ≤ t → t < q
+    → t ≤ E * (nat 1 - part 45)
+within E k q t E0 E1 k0 k1 near low high =
+    let p0 = E0 ✕ k0 in
+    let top = E0 ✕ k1 in
+    let size : abs (E * k) ≤ E * k = (both _ _ (lin (p0) (reify atom) unfold follows in tt) (lin (p0) (reify atom) unfold follows in tt)) in
+    let tiny : part 1075 ≤ part 120 = (lin (tt) (reify atom) unfold follows in tt) in
+    let q1 : q ≤ E * (nat 1 - part 44) + part 53 * E + part 120 = (lin (inside _ _ near & size & top & tiny & E0) (reify atom) unfold follows in tt) in
+    (lin (q1 & total _ _ high & low & E0) (reify atom) unfold follows in tt)
+
+pub shared-during-returns {𝓁} : shared-during-returns-goal {𝓁}
+unfolding first nearly
+shared-during-returns k told =
+    elim k.after-if-t.branch [
+      | inl way ↦
+        let w = k.args.m.now.t in
+        let t = k.args.t in
+        let E = way.from_bits.result in
+        let short : w ≦ 4832362400168542208 = k.requires.3 in
+        let (EF, _, ev) = read E w way.from_bits.ensures.value (omega only (short)) (omega only (short)) in
+        let (cF, _, cv) = read first 4341470040785158144 refl omega omega in
+        let (kF, _, kv) = read nearly 4607182418800016507 refl omega omega in
+        let (k0, k1) = subst (λ x. (𝟘 ≤ x) × (x ≤ nat 1 - part 44)) (sym kv) nearly-is in
+        let E0 : 𝟘 ≤ val E = subst (λ x. 𝟘 ≤ x) (sym ev) (nonneg w (omega only (short))) in
+        let E1 : val E ≤ power 100 = subst (λ x. x ≤ power 100) (sym ev) (lin (mono w 4832362400168542208 short omega & fifty) (reify atom) unfold follows in tt) in
+        let size : abs (val E * val nearly) ≤ power 101 = (both _ _ (lin (E0 ✕ k0 & E0 ✕ k1 & E1 & E0) (reify atom) unfold follows in tt) (lin (E0 ✕ k0 & E0 ✕ k1 & E1 & E0) (reify atom) unfold follows in tt)) in
+        let range : abs (val E * val nearly) ≤ nat (2 ^ 1020) = (lin (size) (reify atom) unfold follows in tt) in
+        let ((XF, _), xv) = mul_good E nearly (EF, subst (λ x. T (F.fits binary64 x)) (sym way.from_bits.ensures.value) (of_bits-fits binary64 w))
+              (kF, of_bits-fits binary64 4607182418800016507) range in
+        let above = T_of_true _ way.if-t.is in
+        let under = T_of_true _ way.if-t-from_bits.is in
+        let tF = closed first t _ cF XF above under in
+        let low : part 59 ≤ val t = ≤_trans _ _ _ (subst (λ x. part 59 ≤ x) (sym cv) least-is) ((le_iff first t cF tF).0 above) in
+        let high = subst (λ x. val t < x) xv ((lt_iff t _ tF XF).0 under) in
+        (tF, low, subst (λ x. val t ≤ x * (nat 1 - part 45)) ev (within (val E) (val nearly) _ (val t) E0 E1 k0 k1 (off (val E * val nearly)) low high))
+      | inr way ↦ absurd (false≢true (sym way.value-is ∙ told))
+    ]
