@@ -61,7 +61,8 @@ inline Shape furthest(const Side &o, double T, double A, double B) {
         p = (sum + less) / 2, z = (sum - less) / 2;
         if (p > A || z > B) {  // one of them is held
             const double first = std::sqrt(std::fmax(B * t + D, 0) / e) - B, last = std::sqrt(std::fmax(A * t - D, 0) / e) - A;
-            if ((p > A) & (last <= B)) p = A, z = last, kind = UP;
+            if ((first >= A) & (last >= B)) p = A, z = B, kind = both / A - A * e > (both - D) / B - B * e ? UP : DOWN;  // both, but for a rounding: the longer hold is the one
+            else if ((p > A) & (last <= B)) p = A, z = last, kind = UP;
             else z = B, p = std::fmin(first, A), kind = DOWN;
         }
         x = kind & UP ? most_x : p - a, y = kind & DOWN ? most_y : z + f;
@@ -285,9 +286,10 @@ inline double plan(const Ask *q, size_t n, One *o, Motion *out, bool positions, 
             if (!shut(o[i], m, T - lead)) continue;
             const double now = T - lead, from = o[i].from;
             double next = opening(o[i], o[i].side[k], now, m);
-            if (now < from && next > from) {  // the times from `from` to `to` have no motion: the last one before them and the first one after them are asked
+            // The times from `from` to `to` have no motion: the last one before them and the first one after them are asked. Just before them the speed at the end changes with the time, and the rate does not say how.
+            if (now < from && next > from * (1 - 0x1p-20)) {
                 const Shape last = furthest(o[i].side[k], from);
-                next = shut(o[i], last, from) ? o[i].to : last.over >= 0 ? between(o[i], o[i].side[k], now, over(o[i], m, now), from, over(o[i], last, from)) : from;
+                next = shut(o[i], last, from) ? next > from ? o[i].to : next : over(o[i], last, from) >= 0 ? between(o[i], o[i].side[k], now, over(o[i], m, now), from, over(o[i], last, from)) : from;
             }
             T = std::fmax(lead + next, std::nextafter(T, INFINITY)), leave();
             break;
