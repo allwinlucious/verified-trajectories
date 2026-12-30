@@ -396,7 +396,7 @@ def shed(v, a, limit, j):
 def too_long(v, a, limit, j):
     """Whether every stop from this end of a way back takes more than 7000 s. A speed that is no binary64 number has been rounded, to one of the two beside it."""
     near = float(v)
-    speeds = [near] if Q(near) == v else [near, math.nextafter(near, -math.inf), math.nextafter(near, math.inf)]
+    speeds = {near, near if Q(near) == v else math.nextafter(near, math.inf if Q(near) < v else -math.inf)}
     pushed = lambda v: (-v, -a) if 2*j*v + a*abs(a) > 0 else (v, a)
     exactly = lambda v: not longer_than(*pushed(v), limit, j, Q(7000)) and sum(least_stop(*pushed(v), limit, limit, j)) > 7000
     return any(exactly(Q(v)) for v in speeds)
@@ -424,10 +424,11 @@ def exact_stops(rng, count):
     seen = Counter()
     limit = lambda: rng.choice((1e-6, 1e-3, 1.0, 3.0, 1e3, VAST, 10**rng.uniform(-6, 8.99), 10**rng.uniform(-1, 2)))
     # Below: the least stop of the first takes just 7000 s, and the rounding of its first ramp must not make it longer.
-    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last two have a way back of one second, the second of them with a stop of just 7000 s after it.
+    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last three have a way back of about one second, two of them with a stop of 7000 s after it.
     given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0)), ("free", (-VAST, 0.0, 1e9 - 1, 1e9 - 1, INF, INF, VAST)),
              ("free", (-math.nextafter(VAST, 0), 0.0, 1e9 - 1, 1e9 - 1, INF, INF, math.nextafter(VAST, 0))), ("free", (-2e9, 0.0, 1.0, 1.0, INF, INF, 5e8)),
-             ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0, 1e4, 1e4, 1.0, 1.0, 1.0))]
+             ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0, 1e4, 1e4, 1.0, 1.0, 1.0)),
+             ("far", (6996.0, 1.9999999999999998, 1e4, 1e4, 1.0, 1.0, 1.0))]
     while seen.total() < count:
         kind, case = given.pop() if given else (rng.choice(("within", "within", "within", "past", "far", "free")), None)
         if case is None:
