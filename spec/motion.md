@@ -1278,12 +1278,15 @@ Rounding toward zero never makes a number larger, so a sample keeps every bound 
 the acceleration jumps, without a jerk limit, a sample has that of the phase that begins.
 
 A joint of a group is sampled in the same way (`move_sample` in C), and so is a motion at the exact product of a count and a cycle
-time.
+time. In C `motion_moves_sample` reads all joints of a plan at one time, because four joints in motion, side by side, mostly take less time
+than four calls. Each joint gets what `move_sample` gives; the call stops at the first joint with an error and returns it, and the places
+from that joint on stay as they were. An empty list, or an output of another length, is refused, and nothing is written.
 
 For a motion with a way back `t` counts from the start of the way back, and `sample` reads the part that `t` is in.
 
 - **Contract:** `motion sample: exact, only` (`Sampled`); `outside sample` (`Sampled`); `motion sample_cycle: exact, bounds,
-  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample_cycle: exact, bounds, arrives`.
+  arrives`; `shared_motion sample: exact` (`exact`, `opened`, `lifted`); `joint_modes sample_cycle: exact, bounds, arrives`;
+  `ffi motion_moves_sample` (`SamplesCall`).
 
 ### Promise: the duration
 
@@ -1667,8 +1670,9 @@ This is proved where the contract of a function admits one answer only:
   update: only`, `controller protective_stop: only`; `joint_loop protective_stop` (`Halts`, `Straight`), whose last clause is the
   one answer; `controller controller` (`Built`), `controller release`, `controller set_cycle`; `joint_loop controller` (`Makes`),
   `joint_loop release`.
-- **Theorem:** `sample-one`, `cycle-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/proofs/Samples.antt),
-  for a joint in a group or alone; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
+- **Theorem:** `sample-one`, `cycle-one` and `duration-one` in [Samples.antt](../tests/attacks/joint_modes/lemmas/Samples.antt),
+  for a joint in a group or alone; `call-one` and `moves-one` in [Called.antt](../tests/attacks/joint_loop/proofs/Called.antt), for
+  `motion_move_sample` and `motion_moves_sample`, also with a way back; `one-sampled` in [LoopGoals.antt](../rattle/outside/proofs/LoopGoals.antt), for a sample of a
   motion with a way back; `check`, `check_axes` and `jerk` in [only.rt](../tests/attacks/reasons/src/only.rt); `one-jerk`, for a
   joint in a group, and `one-number`, for a motion with a way back too, in [Jerks.antt](../tests/attacks/queries/proofs/Jerks.antt); `motion_extrema`, `motion_first_time_at`,
   `motion_first_time_at_speed` and `motion_phases` in [only.rt](../tests/attacks/queries/src/only.rt); `own-one` and `one-span` in

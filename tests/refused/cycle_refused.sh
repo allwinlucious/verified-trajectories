@@ -2,7 +2,7 @@
 # The contracts of a following cycle in rattle/motion, and of the test in its raise.rt, against wrong programs: tests/refused/cycle_refused.sh
 # At the end, the same for the searches and the check of a limit of rattle/ramps, the clocks of rattle/joint_modes and rattle/outside_joints, the mix of two rows
 # of rattle/shared_motion, the start of the main part in rattle/outside, the first ramp in rattle/switches, a place without a motion in
-# rattle/joint_loop, two answers of rattle/velocity and the searches of rattle/fixed_duration_state.
+# rattle/joint_loop, the states of all joints in rattle/ffi, two answers of rattle/velocity and the searches of rattle/fixed_duration_state.
 #
 # Each "refused" trial changes the body of one function, or one bound, to something for which a named clause is
 # false, and expects the proofs of the package to fail at that clause. A proof that fails is not by itself a proof
@@ -18,7 +18,7 @@ work_on_a_copy cycle motion
 failures=0 trials=0
 
 trial_run() {
-  $bazel run ${OPTIONS:-} ${BUILD_OPTIONS:-} "//$package:$package.dev" > "$keep/log" 2>&1 9>&-
+  $bazel run ${OPTIONS:-} ${BUILD_OPTIONS:-} "//$package:${package/#ffi/motion_ffi}.dev" > "$keep/log" 2>&1 9>&-
 }
 
 # change FILE OLD NEW: replaces OLD, which must occur exactly once.
@@ -399,6 +399,19 @@ refused "a place without a motion that names a joint" "several-serve-returns-the
                 return Err(UNNAMED);" "            if !legible(places, n) {
                 return Err(Fault { error: Error::InvalidInput, joint: Some(0) });"
 
+# ---- The states of all joints of a plan in rattle/ffi: each place has the state of its own joint, a joint with an error ends the call, and an output
+# of another length is refused.
+next_package ffi
+
+refused "the states of two joints exchanged" "samples-four-returns" src/samples.rt \
+  "moment::quicks(&m1.group, &m2.group," "moment::quicks(&m2.group, &m1.group,"
+refused "a joint with an error passed over" "samples-motion_moves_sample-loop-i-preserved" src/samples.rt \
+  "                if status != OK {" "                if status != OK && i == n {"
+refused "an output of another length that is no error" "samples-motion_moves_sample-returns" src/samples.rt \
+  "    if n == 0 || out.len() != n {
+        return INVALID_INPUT;" "    if n == 0 || out.len() != n {
+        return OK;"
+
 # ---- rattle/velocity. From 0 to 7001 at acceleration 1 takes too long, so false is wrong; inputs that are accepted
 # are not InvalidInput.
 next_package velocity
@@ -434,4 +447,4 @@ refused "an acceleration on enclosures that may pass the limit" "near-gentle-ret
   "    at_most(&x, &z.r)" "    Some(true)"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 76 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 80 ]

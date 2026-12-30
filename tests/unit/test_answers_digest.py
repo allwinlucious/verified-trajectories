@@ -44,6 +44,16 @@ class Compare(unittest.TestCase):
         self.assert_fails(both + f"stop b\t1\t1\t{B}\n", both, "stop b: only in")
         self.assert_fails(both, both + f"stop b\t1\t1\t{B}\n", "stop b: only in")
 
+    def test_a_function_that_only_the_first_library_misses_is_counted(self):
+        both, none, some = f"plan a\t3\t4\t{A}\n", "moves b\t0\t0\tmissing\n", f"moves b\t1\t3\t{B}\n"
+        failures, summary = self.failures(both + none, both + some)
+        self.assertEqual(failures, [])
+        self.assertIn("1 jobs not compared", summary)
+        self.assert_fails(both + some, both + none, "moves b: its function is missing in")
+        self.assert_fails(both + none, both + none, "moves b: its function is missing in")
+        for line in ("joints 0\t0\t0\tmissing\n", "moves b\t0\t3\tmissing\n"):  # no other job, and only without a call
+            self.assert_fails(both + line, both + line.split("\t")[0] + f"\t1\t3\t{B}\n", "not a line of this tool")
+
     def test_a_job_twice_fails(self):
         text = f"plan a\t3\t4\t{A}\n"
         self.assert_fails(text, text + text, "'plan a' is there twice")
@@ -56,7 +66,7 @@ class Compare(unittest.TestCase):
         self.assert_fails(f"plan a\t3\t4\t{A}\n", "Traceback (most recent call last):\n", "not a line of this tool")
 
     def test_write_gives_one_line_per_job_and_refuses_two_of_a_name(self):
-        jobs = [("one", lambda: (b"x", (0, 1))), ("two", lambda: (b"y", (0,)))]
+        jobs = [("one", lambda: (b"x", (0, 1))), ("two", lambda: (b"y", (0,))), ("none", lambda: None)]
         out = io.StringIO()
         original = answers_digest.jobs
         answers_digest.jobs = lambda library: jobs
@@ -68,7 +78,7 @@ class Compare(unittest.TestCase):
         finally:
             answers_digest.jobs = original
         lines = out.getvalue().splitlines()
-        self.assertEqual([line.split("\t")[:3] for line in lines], [["one", "1", "2"], ["two", "1", "1"]])
+        self.assertEqual([line.split("\t")[:3] for line in lines], [["one", "1", "2"], ["two", "1", "1"], ["none", "0", "0"]])
 
 
 if __name__ == "__main__":
