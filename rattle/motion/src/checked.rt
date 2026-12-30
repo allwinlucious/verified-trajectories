@@ -18,13 +18,15 @@ ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use value };
 ghost { from reals.Rational.Rat use nat as whole, ◌//◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 ghost { from Rattle.motion.specs.Answer use Endless, Searched, Unfound };
-ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to, Serves-both as Serves_both, Sided-raised as Sided_raised };
+ghost { from Rattle.motion.specs.Seen use Allowed, Reads, Asks-plain as Asks_plain, Ramped-by as Ramped_by, Suits, Told, Words-plain as Words_plain, Vast, Dropped, Said, Peak-word as Peak_word, counted as counted_as, Shrunk-jerk as Shrunk_jerk, Shrunk-plain as Shrunk_plain, Smooth, Words-jerk as Words_jerk, Climbs, Does, Modest, Ordinary, Reaches, Tight, Turning-up as Turning_up, Under, Clear, Sees-jerk as Sees_jerk, In-units as In_units, Placed-at as Placed_at, scaled, Halved, Scales, Rate-raised as Rate_raised, Speed-raised as Speed_raised, Lifted, Placed, Read, Read-in as Read_in, Smooth-by as Smooth_by, Fair, Lifted-to as Lifted_to, Serves-both as Serves_both, Taken-both as Taken_both, Sided-raised as Sided_raised };
+ghost { from Rattle.motion.specs.Apart use Held-sides as Held_sides, Keeps-sided as Keeps_sided, Shrunk-sides as Shrunk_sides, Sided, Smooth-sides as Smooth_sides, low-speed as low_speed, low-rate as low_rate };
 ghost { from Rattle.motion.specs.Special use Keeps-rules as Keeps_rules };
 ghost { from RattleFloats.Ieee use binary64, inf, lt as less };
 ghost { from std.Bool use cond };
 ghost { from RattleFloats.Value use fl, IsFinite, val };
-ghost { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised };
+ghost { from Rattle.fast.specs use Plain-Planned-raised as Plain_Planned_raised, Planned-raised as Planned_raised, Sided-Planned-jerk as Sided_Planned_jerk };
 ghost { from Rattle.fast.specs.PlainClause use lasted };
+ghost { from Rattle.fast.specs.PlainSided use other-limit as other_limit };
 ghost { from Rattle.pairs.specs use size };
 ghost { use Rattle.fast.specs.Clause as Clause };
 ghost { from Rattle.motion.specs.Sides use sided as sided_as };
@@ -342,7 +344,8 @@ pub fn peak(x: f64, unit: f64, beside: f64) -> f64
 fn smooth<level l>(input: &Input, q: &one::Plan, unit: f64) -> Trajectory
     where l >= 1, logic l
     ensures {
-        (k : ℕ) (s e : _) (l : _) → Halved unit k → IsFinite input.now.current.a → IsFinite input.now.target.a → Sees_jerk input.now (whole (2 ^ k)) s e → Planned_raised s e l q.now
+        (k : ℕ) (s e : _) (l : _) → Halved unit k → IsFinite input.now.current.a → IsFinite input.now.target.a → Sees_jerk input.now (whole (2 ^ k)) s e
+            → Planned_raised s e l q.now ⊎ Sided_Planned_jerk s e l q.now
             → Words_jerk input.now (val unit) (whole (2 ^ k)) q.now result
     }
 {
@@ -785,15 +788,17 @@ pub fn serves_sides(start: &State, target: &State, l: &Given, used: &Limits, t: 
 
 // The size of a lower limit, for which 0 means the upper one.
 #[total]
-fn below(low: f64, high: f64) -> f64 {
+fn below(low: f64, high: f64) -> f64
+    ensures { result ≡ other_limit low high }
+{
     if low == 0.0 { high } else { -low }
 }
 
 // The limit that counts for the speed x of a start, and for y, which is left without its acceleration and is off by up to `lost`.
 #[total]
 fn lifted(x: f64, y: f64, limit: f64, lost: f64) -> f64
-    ensures over { Clause.Limit result → IsFinite x → IsFinite limit → (val limit ≼ val result) × (val x ≼ val result) }
-    ensures near { Clause.Limit result → IsFinite x → IsFinite limit → Fair y → Modest lost → Lifted_to (val x) (val y) (val limit) (val lost) (val result) }
+    ensures over { IsFinite result → IsFinite x → IsFinite limit → (val limit ≼ val result) × (val x ≼ val result) }
+    ensures near { IsFinite result → IsFinite x → Clause.Limit limit → Fair y → Modest lost → Lifted_to (val x) (val y) (val limit) (val lost) (val result) }
 {
     let own = most(limit, x);
     if y + lost < own { own } else { up(most(own, y + lost)) }
@@ -802,7 +807,7 @@ fn lifted(x: f64, y: f64, limit: f64, lost: f64) -> f64
 /// `wider` for limits that differ: a start that `check` lets pass is past a limit by no more than a hair of the larger one of the two.
 #[total]
 pub fn wider_sides(start: &State, l: &Limits) -> Limits
-    ensures raised { Serves_both l.now → Serves_both result → IsFinite start.now.v → IsFinite start.now.a → Sided_raised start.now l.now result }
+    ensures raised { Serves_both l.now → Taken_both result → IsFinite start.now.v → IsFinite start.now.a → Sided_raised start.now l.now result }
 {
     if l.j_max.to_bits() == INFINITY {
         return Limits { v_max: most(l.v_max, start.v), v_min: -most(-l.v_min, -start.v), ..*l };
@@ -818,7 +823,12 @@ pub fn wider_sides(start: &State, l: &Limits) -> Limits
 
 /// The limits in units of `unit` of the time (`shrunk`), the lower ones too.
 #[total]
-pub fn shrunk_sides(given: &Given, unit: f64) -> Given {
+pub fn shrunk_sides(given: &Given, unit: f64) -> Given
+    ensures {
+        (k : ℕ) → Halved unit k → Allowed given.now.v_max → Allowed given.now.a_max → Allowed (low_speed given.now) → Allowed (low_rate given.now)
+            → given.now.j_max ≢ inf false → Shrunk_sides (whole (2 ^ k)) given.now result
+    }
+{
     let l = shrunk(&Given { v_min: 0.0, a_min: 0.0, ..*given }, unit);
     let low = shrunk(&Given { v_max: below(given.v_min, given.v_max), a_max: below(given.a_min, given.a_max), j_max: given.j_max, v_min: 0.0, a_min: 0.0 }, unit);
     Given { v_min: -low.v_max, a_min: -low.a_max, ..l }
@@ -828,6 +838,10 @@ pub fn shrunk_sides(given: &Given, unit: f64) -> Given {
 #[total]
 fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     where l >= 1, logic l
+    requires rules { Keeps_sided input.now }
+    requires asked { input.now.control ≡ Position }
+    requires unit { (k : ℕ) × Halved unit k }
+    ensures { (q : _) → result ≡ Ok q → q.fits ≡ true → Smooth_sides input.now q.motion }
 {
     let (start, target) = seen(input, unit);
     let l = shrunk_sides(&input.limits, unit);
@@ -852,6 +866,8 @@ fn sizing_sides<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
 #[total]
 fn turned<level l>(start: &State, target: &State, limits: &Limits) -> Result<one::Plan, u32>
     where l >= 1, logic l
+    requires { Serves_both limits.now }
+    ensures found { (q : _) → result ≡ Ok q → (m : _) × Held_sides start.now limits.now m × Sided_Planned_jerk start.now target.now m q }
 {
     match sided::plan(start, target, limits) {
         Err(why::START) => sided::plan(start, target, &wider_sides(start, limits)),
@@ -863,6 +879,9 @@ fn turned<level l>(start: &State, target: &State, limits: &Limits) -> Result<one
 #[total]
 pub(crate) fn uneven<level l>(input: &Input) -> Result<Trajectory, Error>
     where l >= 1, logic l
+    requires rules { Keeps_sided input.now }
+    requires asked { input.now.control ≡ Position }
+    ensures { Sided input.now result }
 {
     let (s, e, l) = (&input.current, &input.target, &input.limits);
     let (low, fall) = (below(l.v_min, l.v_max), below(l.a_min, l.a_max));
