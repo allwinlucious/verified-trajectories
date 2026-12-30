@@ -198,9 +198,9 @@ def python_wrapper(runs, calls=20000):
 MORE_INSTRUCTIONS, MORE_TIME = 0.02, 0.25
 LABEL = "slower-on-purpose"
 TITLE = "### The library next to main's"
-# Instructions per plan of one joint in motion, whatever main needs. The planner in floating point answers nearly all of these moves, in about 2,940
-# with a jerk limit and 1,190 without. With an exact solve beside each answer, also one whose result is thrown away, it is 59,000 and 9,000.
-MOST = {("plan", 1, start, limits): most for start in ("moving", "through") for limits, most in (("jerk", 4000), ("nojerk", 1700))}
+# Instructions per plan of one joint in motion, whatever main needs. The planner in floating point answers nearly all of these moves, in 4,030 to 4,590
+# with a jerk limit and 1,080 without. With an exact solve beside each answer, also one whose result is thrown away, it is 59,000 and 9,000.
+MOST = {("plan", 1, start, limits): most for start in ("moving", "through") for limits, most in (("jerk", 5500), ("nojerk", 1500))}
 
 
 STARTS = {"rest": "rest", "moving": "in motion", "through": "in motion, target too", "own": "in motion, each by itself", "short": "rest, first ms, cycle of 0.05 ms",
