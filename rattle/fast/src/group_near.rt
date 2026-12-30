@@ -12,7 +12,7 @@ use pairs::pair::{above, add, below, exactly, multiply, subtract};
 use crate::clear::clear;
 use crate::guesses::NO_MOVE;
 use crate::group::{arrives_in, certify, join, known_of, roughly, Known, apart_at, lands, spanned, whole_at};
-use crate::group_answer::{Fixed, gentle, mix, need, settle, settled};
+use crate::group_answer::{Sides, gently, Fixed, gentle, mix, need, settle, settled};
 use crate::group_check::{Move, around, coasts, direction, fair, fitting, glides, inverse, lasting, one_ramp, onwards, rests, room, run, seconds, stays, strays_alone, strays_closely, waits, waits_behind, waits_past, whole};
 use crate::level::{Exact, Row, Sums, View, exact, peak, view};
 use crate::near::{Bow, CORNERS, EDGE, Look, Peaks, ahead, aimed, arc, balanced, behind, bend, beside, bow, cruises, early, gain, lasts_until, later, made, missing, polish, pulse, sharp, short_of, slight, slower, stretches, taken, toward};
@@ -971,12 +971,19 @@ fn near_to<level l>(s: &Sums, speed: f64, way: f64) -> Option<Sums>
     aimed(s, speed, way, exactly(by(s.speed.high, 1.0000000000000044)))
 }
 
+/// The limits of the request, the same in both directions.
+#[inline(always)]
+#[total]
+fn both(s: &Sums) -> Sides {
+    Sides { rise: s.cap, fall: s.cap, up: s.speed.high, down: s.speed.high }
+}
+
 /// The speeds at the end that are tried, as parts of the error that is allowed.
 const PARTS: [f64; 5] = [0.0, 0.9, -0.9, 0.45, -0.45];
 
 /// The mix of the two furthest motions, both corrected in twice the digits: with peaks no higher than needed, and then with any.
 #[total]
-fn mixed_closely(s: &Sums, time: f64, span: f64, need: f64) -> Option<Move>
+pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need: f64) -> Option<Move>
     requires { specs.Paced-at s.now time span }
 {
     let t = whole(s, span);
@@ -997,7 +1004,7 @@ fn mixed_closely(s: &Sums, time: f64, span: f64, need: f64) -> Option<Move>
                 continue;
             };
             let aim = whole(&near, span);
-            let (m, cap) = gentle(&aim, long, start, s.cap, s.speed.high);
+            let (m, cap) = gently(&aim, long, start, sides);
             tried[i] = cap >= s.cap;
             // One that ends short of the target by more than that has none beside it that does not.
             let short = |x: &Fixed, to: f64| (x.fit == 1) & (x.way - to < -(far + 7.105427357601002e-15 * (x.wide + to.abs())));
@@ -1036,7 +1043,7 @@ fn mixed_closely(s: &Sums, time: f64, span: f64, need: f64) -> Option<Move>
 /// The mix of the two motions with one peak, between which all others are: next to the shortest time of all, where the speeds of both are the same
 /// but for the errors.
 #[total]
-fn waved(s: &Sums, time: f64, span: f64) -> Option<Move>
+pub(crate) fn waved(s: &Sums, sides: &Sides, time: f64, span: f64) -> Option<Move>
     requires { specs.Paced-at s.now time span }
 {
     let all = two_prod(time, s.jerk);
@@ -1044,7 +1051,8 @@ fn waved(s: &Sums, time: f64, span: f64) -> Option<Move>
     let one = |sign: f64| {
         let (b, f) = (sign * s.a0, sign * s.af);
         let p = 0.5 * (span + (b + f));
-        let (p, h) = if p > s.cap { (s.cap, 2.0 * (p - s.cap)) } else { (p, 0.0) };
+        let cap = if sign > 0.0 { sides.rise } else { sides.fall };
+        let (p, h) = if p > cap { (cap, 2.0 * (p - cap)) } else { (p, 0.0) };
         let (p, h) = held_below(p, h, 2e-15 * long, max(b, f));
         settle(&Row { p, z: -f, h, k: 0.0, c: 0.0 }, sum_of(all, b, f), long, b, f)
     };
@@ -1340,7 +1348,10 @@ pub fn some(s: &Sums, time: f64) -> Option<Move>
     }
     let span = spanned(s, time);
     let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-    waved(s, time, span).or_else(|| mixed_closely(s, time, span, need))
+    {
+        let sides = both(s);
+        waved(s, &sides, time, span).or_else(|| mixed_closely(s, &sides, time, span, need))
+    }
 }
 
 impl Near {
@@ -1393,7 +1404,7 @@ impl Comes for Near {
         }
         let span = spanned(s, time);
         let need = max(2.0 * need(s.u.high, s.w.high, s.d2.high, span), max(s.a0.abs(), s.af.abs()));
-        own(s, list, time, span).or_else(|| waved(s, time, span)).or_else(|| mixed_closely(s, time, span, need))
+        own(s, list, time, span).or_else(|| waved(s, &both(s), time, span)).or_else(|| mixed_closely(s, &both(s), time, span, need))
     }
 
     #[total]
@@ -1430,7 +1441,7 @@ impl Comes for Near {
 /// The time as one number, if it is one that a group may take.
 #[inline(always)]
 #[total]
-fn alone(t: Pair) -> Option<f64>
+pub(crate) fn alone(t: Pair) -> Option<f64>
     ensures alone { (r : _) → result ≡ Some r → specs.Seconds r × (specs.exact t ≡ specs.val r) }
 {
     if (t.low == 0.0) & (t.high >= 0.0) & (t.high <= 7000.0) { Some(t.high) } else { None }

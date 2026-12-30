@@ -18,8 +18,9 @@ use fast::plain_joint::Turn;
 use fast::raise::raised;
 use fast::waiting::NONE;
 use fast::why;
-use motion::checked::{self, Units, about, brief, brought, faint, given, most, peak, serves, shrunk, told, topped, unit_below, wider};
+use motion::checked::{self, Units, about, brief, brought, faint, given, most, peak, serves, shrunk, shrunk_sides, told, topped, unit_below, wider, wider_sides};
 use motion::input::{Control, Error, Input, Limits as Given, State as At};
+use motion::sides::sided;
 use pairs::exact::{Pair, two_sum};
 use shared_motion::build::{blend, position_plain, velocity_jerk};
 use shared_motion::joint::{Level, Row, Smooth};
@@ -87,7 +88,7 @@ fn asked(input: &Input, l: &Given, unit: f64) -> Asked {
     };
     Asked {
         mode: 0, control: 0, current, target,
-        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: 0.0, a_min: 0.0 },
+        limits: Limits { v_max: l.v_max, a_max: l.a_max, j_max: l.j_max, v_min: l.v_min, a_min: l.a_min },
     }
 }
 
@@ -200,13 +201,14 @@ enum Kind {
 fn kind_of(joints: &[Asking], late: bool) -> Kind
     ensures { specs.Room result (length joints.now) }
 {
-    let (mut with, mut without) = (false, false);
+    let (mut with, mut without, mut uneven) = (false, false, false);
     let mut i = 0;
     while i < joints.len() {
         if loose(&joints[i].input) { without = true; } else { with = true; }
+        uneven = uneven || sided(&joints[i].input);
         i += 1;
     }
-    if joints.len() > MOST || (without && (with || late)) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
+    if joints.len() > MOST || uneven || (without && (with || late)) { Kind::Any } else if with { Kind::Jerk } else { Kind::Plain }
 }
 
 // The answers of the planner, in the one of the three places that is for the kind of the group.
@@ -367,7 +369,8 @@ fn solved(joints: &mut [Asked], kind: Kind, when: &When, out: &mut Answers) -> R
         }
         let mut i = 0;
         while i < joints.len() {
-            joints[i].limits = wider(&joints[i].current, &joints[i].limits);
+            let l = &joints[i].limits;
+            joints[i].limits = if l.v_min == 0.0 { wider(&joints[i].current, l) } else { wider_sides(&joints[i].current, l) };
             i += 1;
         }
         again = true;
@@ -424,7 +427,7 @@ pub fn plan<level l>(asked_by: &[Asking], pace: &Beat) -> Result<(f64, u64, Vec<
     let mut i = 0;
     while i < n {
         let own = &asked_by[i].input;
-        let l = shrunk(&own.limits, unit);
+        let l = if sided(own) { shrunk_sides(&own.limits, unit) } else { shrunk(&Given { v_min: 0.0, a_min: 0.0, ..own.limits }, unit) };
         let q = asked(own, &l, unit);
         open = open || l.v_max.to_bits() == INFINITY || l.a_max.to_bits() == INFINITY;
         t = most(t, about(&q.current, &q.target, &l));
