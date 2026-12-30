@@ -8,12 +8,13 @@ ghost { from Rattle.joint_modes.specs.Clock use ArrivesAt, BoundsAt, EndedAt, La
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from Rattle.motion.specs use moment, tick };
 ghost { from Rattle.motion.specs.Quick use Timed };
+ghost { from Rattle.motion.specs.Rate use Answers as OwnAnswers };
 ghost { from Rattle.pairs.specs use exact };
 ghost { from reals.Rational.Rat use ℚ, 𝟘 as qzero, ◌<◌ as ◌≺◌ };
 ghost { from Rattle.ramps.specs use Each, counted as at_least };
 
 use crate::motion::Motion;
-use ::motion::cycles::{ended_counted as ended_cycle, reading as own_reading, sample_cycle_counted};
+use ::motion::cycles::{answer, ended_counted as ended_cycle, reading as plan_reading, sample_cycle_counted};
 use ::motion::input::{Error, State};
 use ::motion::near::instant as near_instant;
 use ::motion::rate;
@@ -29,6 +30,7 @@ use shared_motion::near::state;
 use shared_motion::quick;
 use shared_motion::sample::{Shared, read};
 use switches::moment::moment;
+use switches::own;
 
 // 2^53 cycles: every count up to it is a binary64 number.
 const LAST: u64 = 9007199254740992;
@@ -257,6 +259,19 @@ fn reading_shared(x: &Shared, at: Pair, whole: bool) -> Option<(State, bool, f64
     Some((found.state, found.ended, quick::jerk_of(x, found.turn)?))
 }
 
+// The same for a motion of a joint's own.
+#[inline(always)]
+#[total]
+fn reading_own(x: &Trajectory, at: Pair) -> Option<(State, bool, f64)>
+    requires { Since (exact at) at }
+    ensures { Each result λ out. OwnAnswers x.now (exact at) out }
+{
+    if let Some(found) = own::moment(x, at) {
+        return Some(answer(x, found));
+    }
+    plan_reading(x, at, reach(at)?)
+}
+
 /// What a loop reads at a time that is a pair of floats, with `whole` as for `sample`.
 #[inline(always)]
 #[total]
@@ -265,7 +280,7 @@ pub fn reading_at(m: &Motion, at: Pair, whole: bool) -> Option<(State, bool, f64
     ensures { Each result λ out. Answers m.now (snap whole m.now (exact at)) out }
 {
     match m {
-        Motion::Own(x) => own_reading(x, at, reach(at)?),
+        Motion::Own(x) => reading_own(x, at),
         Motion::Shared(x) => reading_shared(x, at, whole),
     }
 }
@@ -277,14 +292,13 @@ fn state_at(m: &Motion, at: Pair) -> Option<State>
     requires { Since (exact at) at }
     ensures { Each result λ out. StateAt m.now (exact at) (Ok out) × BoundsAt m.now (exact at) (Ok out) × ArrivesAt m.now (exact at) (Ok out) }
 {
-    let span = reach(at)?;
     match m {
-        Motion::Own(x) => Some(own_reading(x, at, span)?.0),
+        Motion::Own(x) => Some(reading_own(x, at)?.0),
         Motion::Shared(x) => {
             if let Some((state, _)) = moment(x, at) {
                 return Some(state);
             }
-            Some(quick::moment(x, at, span)?.state)
+            Some(quick::moment(x, at, reach(at)?)?.state)
         }
     }
 }

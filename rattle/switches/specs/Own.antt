@@ -1,0 +1,124 @@
+-- What src/own.rt promises.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌≤◌ as ◌≦◌
+from Rattle.motion.specs use Proper, length-of, value
+from Rattle.motion.specs.Quick use Does
+from Rattle.motion.types use input-State, quick-Moment, sample-Trajectory
+from Rattle.pairs.specs use IsFinite, Pair, exact, part, power, val
+from Rattle.shared_motion.specs use sign, signed
+from Rattle.switches.specs use Held-by, Stands, Words, fronts, single
+from Rattle.switches.specs.Group use Goes, Sign
+from Rattle.switches.specs.Parts use Limit
+from Rattle.switches.specs.Shared use All-small, Small
+from RattleFloats.Ieee use Float, binary64, neg as negated, of_bits
+from native.Bool use eqb
+from reals.Rational.Rat use ◌//◌, ℚ, abs, inv, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The motions that are read here: row 3, and row 4 without accelerations at the ends.
+abbrev pub Taken : sample-Trajectory → Type 0
+Taken m =
+    (All-small m.p0 m.v0 m.a0 m.pf × All-small m.vf m.af m.j m.lim × All-small m.w0 m.w1 m.w2 m.w3 × Small m.w4)
+    × ((m.row ≡ 3) ⊎ ((m.row ≡ 4) × (m.a0 % 9223372036854775808 ≡ 0) × (m.af % 9223372036854775808 ≡ 0)))
+    × (m.flip ≦ 1) × (4336966441157787648 ≦ m.j) × (m.j ≦ 5057542381537067008)
+
+abbrev pub During : Float → Type 0
+During t = IsFinite t × (part 59 ≤ val t) × (val t ≤ power 100)
+
+abbrev pub Timely : Pair → Type 0
+Timely t = Stands 1 0 t (exact t) (exact t) × (part 60 ≤ exact t) × (exact t ≤ power 101)
+
+-- The ramps back p and z, the holds h and k and the one that is left: in row 3 it is w4 between the ramps back, or w2 before them where w4
+-- makes them one, and in row 4 it is w2.
+abbrev pub Five : Type 0
+Five = Float × Float × Float × Float × Float
+
+abbrev pub none : Float
+none = of_bits binary64 0
+
+abbrev pub merges : Bool → Float → Bool
+merges general w4 = general && leb (val w4) 𝟘
+
+abbrev pub arranged : (general early : Bool) → (w0 w1 w2 w3 w4 : Float) → Five
+arranged general early w0 w1 w2 w3 w4 =
+    (w0, cond general w1 w3, cond early none (cond general w2 w1), cond general w3 w4, cond early w2 (cond general w4 w2))
+
+abbrev pub Arranges : Bool → (w0 w1 w2 w3 w4 : Float) → Five → Bool → Type 0
+Arranges general w0 w1 w2 w3 w4 r early = (r ≡ arranged general early w0 w1 w2 w3 w4) × (IsFinite w4 → early ≡ merges general w4)
+
+abbrev pub lasting : (p z h k first last hold : ℚ) → ℚ
+lasting p z h k first last hold = p + first + (z + last) + (h + k + (p + z)) + hold
+
+abbrev pub reaching : (p z h k first last hold : ℚ) → ℚ
+reaching p z h k first last hold = abs (p + first) + abs (z + last) + (abs (h + k) + abs (p + z)) + abs hold
+
+abbrev pub Spans : (p z h k first last hold : Float) → Pair → Type 0
+Spans p z h k first last hold whole =
+    Held-by (power 100) p → Held-by (power 100) z → Held-by (power 100) h → Held-by (power 100) k → Held-by (power 100) first → Held-by (power 100) last
+    → Held-by (power 100) hold
+    → Stands 1 26 whole (lasting (val p) (val z) (val h) (val k) (val first) (val last) (val hold))
+        (reaching (val p) (val z) (val h) (val k) (val first) (val last) (val hold))
+
+abbrev pub Close-to : ℚ → Float → Type 0
+Close-to W high = IsFinite high × (W * (nat 1 - part 45) ≤ val high) × (val high ≤ W * (nat 1 + part 45))
+
+-- The row at the length S before its end W. The numbers are off by parts of 3 W.
+abbrev pub Follows : (down early : Bool) → (r : Five) → (b f : Float) → (s a square cube : Pair) → Float → Bool → Float → Type 0
+Follows down early (p, z, h, k, hold) b f s a square cube rate flat high =
+    (S : ℚ) → Held-by (power 100) p → Held-by (power 100) z → Held-by (power 100) h → Held-by (power 100) k → Held-by (power 100) hold
+    → Held-by (power 100) b → Held-by (power 100) f → Stands 3 4 s S S → part 130 ≤ S → S ≤ power 205
+    → let W = lasting (val p) (val z) (val h) (val k) (neg (signed down (val b))) (signed down (val f)) (val hold) in
+      (S < W) × (W ≤ power 104)
+      × ((A : ℚ) × (Q : ℚ) × (K : ℚ) × (R : ℚ) × Goes down false (cond early 0 1) (val p) (val z) (val h) (val k) (val b) (val f) S W A Q K R
+        × Stands 90 300 a A (nat 6 * W) × Stands 1100 54000 square Q (nat 54 * (W * W)) × Stands 1700 153000 cube K (nat 162 * (W * W * W))
+        × IsFinite rate × (val rate ≡ R) × (flat ≡ true → exact a ≡ A))
+      × Close-to W high
+
+-- What the squares and the cubes are, with those of the start.
+abbrev pub square-of : Bool → (b S Q : ℚ) → ℚ
+square-of d b S Q = nat 2 * (b * S) + signed d (S * S + Q)
+
+abbrev pub cube-of : Bool → (b S K : ℚ) → ℚ
+cube-of d b S K = nat 3 * (b * (S * S)) + signed d (S * S * S + K)
+
+abbrev pub Bends : Bool → Float → (s q k square cube : Pair) → Type 0
+Bends down b s q k square cube =
+    (S W Q K : ℚ) → part 130 ≤ W → W ≤ power 104 → IsFinite b → abs (val b) ≤ W → abs S ≤ W → Stands 3 4 s S W
+    → Stands 1100 54000 q Q (nat 54 * (W * W)) → Stands 1700 153000 k K (nat 162 * (W * W * W))
+    → Stands 1200 60000 square (square-of down (val b) S Q) (nat 57 * (W * W))
+      × Stands 1800 160000 cube (cube-of down (val b) S K) (nat 167 * (W * W * W))
+
+-- 1 / j and its square for lengths j t, or j for times.
+abbrev pub once : Bool → ℚ → ℚ
+once general J = cond general (inv J) J
+
+abbrev pub twice : Bool → ℚ → ℚ
+twice general J = cond general (inv J * inv J) J
+
+-- The speed and the place, for a motion that takes the time E and adds up to Y to the acceleration.
+abbrev pub Carries : Bool → Float → Pair → (square cube : Pair) → (v0 p0 : Float) → (t speed place : Pair) → Type 0
+Carries general j r square cube v0 p0 t speed place =
+    (Q K W Y E T : ℚ) → Limit j → Stands 1 1 r (inv (val j)) (inv (val j)) → W * W * once general (val j) ≡ Y * E → W * W * W * twice general (val j) ≡ Y * E * E
+    → part 200 ≤ Y → Y ≤ power 210 → part 60 ≤ E → E ≤ power 101 → Held-by (power 100) v0 → Held-by (power 100) p0
+    → Stands 1 0 t T T → 𝟘 ≤ T → T ≤ E → Stands 1200 60000 square Q (nat 57 * (W * W)) → Stands 1800 160000 cube K (nat 167 * (W * W * W))
+    → Stands 1300 70000 speed (val v0 + (1 // 2) * (Q * once general (val j))) (abs (val v0) + nat 29 * (Y * E))
+      × Stands 1900 180000 place (val p0 + val v0 * T + (1 // 6) * (K * twice general (val j)))
+          (abs (val p0) + (abs (val v0) + Y * E) * E + nat 28 * (Y * E * E))
+
+-- The acceleration, and where the pair is that number.
+abbrev pub Leans : (general down : Bool) → Pair → Bool → Float → Pair → Bool → Type 0
+Leans general down a flat j r known =
+    (A s : ℚ) → part 190 ≤ s → s ≤ power 210 → Limit j → Stands 90 300 a A s → (flat ≡ true → exact a ≡ A)
+    → let u = cond general (nat 1) (val j) in
+      Stands 92 400 r (u * signed down A) (u * s) × (known ≡ true → exact r ≡ u * signed down A)
+
+-- The sign of the jerk as a float.
+abbrev pub Signs : ℕ → Float → Type 0
+Signs k jerk = val jerk ≡ sign k
+
+-- What a motion does at a time before its end, for the sign k of the jerk.
+abbrev pub Finds : sample-Trajectory → ℚ → (p v a jerk : Float) → Type 0
+Finds m T p v a jerk =
+    IsFinite jerk × Sign (val jerk) × Proper m × (value m.j * T < length-of m)
+    × ((out : quick-Moment) → out.state.p ≡ p → out.state.v ≡ v → out.state.a ≡ a → out.ended ≡ false → Signs out.jerk jerk → Does m T out)
