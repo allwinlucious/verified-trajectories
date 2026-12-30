@@ -1,30 +1,30 @@
 #![dialect(Rust)]
 
-//! What the measurements call from C.
+//! What the measurements call from C, for a start within the limits.
 
 use std::mem::MaybeUninit;
 
 use pairs::exact::Pair;
 
-use crate::group_all;
-use crate::group_check::Move;
-use crate::level::Row;
-use crate::mixed::{self, NOTHING};
-use crate::one::{Plan, plan};
-use crate::one_check::{LASTS, Limits, State};
-use crate::plain;
-use crate::plain_group;
-use crate::plain_group_sided;
-use crate::plain::Joint;
-use crate::plain_check::{Ramps, accept, check};
-use crate::plain_joint::Turn;
-use crate::plain_sided;
-use crate::plain_near::{added, joined};
-use crate::plain_answer::words_in;
-use crate::raise::{even, raised};
-use crate::pace::{Pace, SOON};
-use crate::waiting::NONE;
-use crate::why;
+use crate::judge;
+use fast::group_all;
+use fast::group_check::Move;
+use fast::level::Row;
+use fast::mixed::{self, NOTHING};
+use fast::one::{Plan, plan};
+use fast::one_check::{LASTS, Limits, State};
+use fast::plain;
+use fast::plain_group;
+use fast::plain_group_sided;
+use fast::plain::Joint;
+use fast::plain_check::{Plain, Ramps, accept, check};
+use fast::plain_joint::Turn;
+use fast::plain_sided;
+use fast::plain_near::{added, joined};
+use fast::raise::{even, raised};
+use fast::pace::{Pace, SOON};
+use fast::waiting::NONE;
+use fast::why;
 
 #[derive(Copy, Clone, Drop)]
 #[repr(C)]
@@ -102,6 +102,13 @@ pub extern "C" fn fast_plain_group(joints: &[Joint], out: &mut [Ramps]) -> u32 {
     }
 }
 
+/// The lengths of the phases of a joint in a group. Tested, not proved: their sum is within a 2^-52th of `time`.
+pub fn words_in(p: &Plain, time: f64, w: f64) -> Ramps {
+    let t1 = (w - p.v0).abs() / p.a;
+    let t3 = (w - p.vf).abs() / p.a;
+    Ramps { time, w, t1, t2: f64::max(time - t1 - t3, 0.0), t3 }
+}
+
 /// The times of the ramps, which the measurements draw the motion from.
 pub fn ramps(joints: &[Joint], turns: &[Turn; 16], out: &mut [Ramps]) -> u32 {
     for i in 0..joints.len() {
@@ -142,24 +149,24 @@ pub extern "C" fn fast_judge(input: &Request, q: &Motion) -> u32 {
         return 128;
     }
     let w = q.words;
-    crate::one::judge(&input.current, &input.target, &input.limits, q.flip != 0, &Row { p: w[8], z: w[9], h: w[10], k: w[11], c: w[12] })
+    judge::one(&input.current, &input.target, &input.limits, q.flip != 0, &Row { p: w[8], z: w[9], h: w[10], k: w[11], c: w[12] })
 }
 
 /// The clauses that words break in the direction of `q`, if they are asked with the time `high + low`. It need not be the least one, and is
 /// given as `least` gives it: times the jerk limit, with b - f of the view added.
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_faults(input: &Request, q: &Motion, high: f64, low: f64) -> u32 {
-    let Ok(s) = crate::one_check::accept(&input.current, &input.target, &input.limits, false) else {
+    let Ok(s) = fast::one_check::accept(&input.current, &input.target, &input.limits, false) else {
         return 256;
     };
-    let v = crate::level::view(&s, q.flip != 0);
+    let v = fast::level::view(&s, q.flip != 0);
     let row = Row { p: q.words[8], z: q.words[9], h: q.words[10], k: q.words[11], c: q.words[12] };
-    crate::one_check::faults(&s, &v, Pair { high, low }, &crate::one_check::turned(v.back, &row), false)
+    fast::one_check::faults(&s, &v, Pair { high, low }, &fast::one_check::turned(v.back, &row), false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_judge_plain(input: &Request, q: &Ramps) -> u32 {
-    plain::judge(&input.current, &input.target, &input.limits, q)
+    judge::plain(&input.current, &input.target, &input.limits, q)
 }
 
 /// Whether `plain_sided::right` says yes to the words, 1 for yes. It is asked for equal limits as well.
@@ -179,7 +186,7 @@ pub extern "C" fn fast_check_plain(input: &Request, down: u32, q: &Ramps) -> u32
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_judge_group(joints: &[Joint], moves: &[Move]) -> u32 {
-    group_all::judge_group(joints, moves)
+    judge::group(joints, moves)
 }
 
 #[unsafe(no_mangle)]
@@ -192,7 +199,7 @@ pub extern "C" fn fast_judge_plain_group(joints: &[Joint], moves: &[Ramps]) -> u
     for i in 0..n {
         turns[i] = Turn { time: moves[i].time, w: moves[i].w };
     }
-    let mut all = plain_group::judge_group(joints, &turns[..n]);
+    let mut all = judge::plain_group(joints, &turns[..n]);
     for i in 0..n {
         let (q, r) = (&joints[i], &moves[i]);
         let Ok(p) = accept(&q.current, &q.target, &q.limits) else {
@@ -214,7 +221,7 @@ pub extern "C" fn fast_raised_plan(input: &Request, out: &mut MaybeUninit<Motion
     if input.control != 0 {
         return why::INPUT;
     }
-    match crate::one::plan_raised(&input.current, &input.target, &input.limits, tries) {
+    match fast::one::plan_raised(&input.current, &input.target, &input.limits, tries) {
         Ok(q) => {
             *out = MaybeUninit::new(told(&input.current, &input.target, &q));
             why::DONE
@@ -329,8 +336,8 @@ pub extern "C" fn fast_mixed_group(joints: &[Joint], out: &mut [Move], plain: &m
 /// 0 if surely no motion near the target is shorter than `time` by more than a 2^-38th of its own and 2^-40 s, 1 if that is not decided: there need not be a shorter one.
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_unbeaten(input: &Request, time: f64) -> u32 {
-    match crate::one_check::accept(&input.current, &input.target, &input.limits, false) {
-        Ok(s) => if crate::near::unbeaten(&s, time * s.jerk, true) { 0 } else { 1 },
+    match fast::one_check::accept(&input.current, &input.target, &input.limits, false) {
+        Ok(s) => if fast::near::unbeaten(&s, time * s.jerk, true) { 0 } else { 1 },
         Err(_) => 256,
     }
 }
@@ -338,8 +345,8 @@ pub extern "C" fn fast_unbeaten(input: &Request, time: f64) -> u32 {
 /// 0 if surely no motion of a time between these two gets to the target: in the direction `sign` it gains too little speed, or it falls short.
 #[unsafe(no_mangle)]
 pub extern "C" fn fast_shut(input: &Request, sign: f64, speed: u32, from: f64, to: f64) -> u32 {
-    match crate::one_check::accept(&input.current, &input.target, &input.limits, false) {
-        Ok(s) => if crate::gaps::closed(&s, sign, speed != 0, from, to) { 0 } else { 1 },
+    match fast::one_check::accept(&input.current, &input.target, &input.limits, false) {
+        Ok(s) => if fast::gaps::closed(&s, sign, speed != 0, from, to) { 0 } else { 1 },
         Err(_) => 256,
     }
 }

@@ -3,7 +3,7 @@
 #
 #   cycle_cost     what a call of the library costs: requests for memory, words tried, lengths, times
 #                  (tests/checks/check_cycle_cost.py)
-#   fast_any       the planner by itself, from any start: a shared library (tests/checks/check_fast_sided.py)
+#   fast_any       the planner by itself: a shared library (tests/checks/check_fast*.py)
 #
 # They are kept out of rattle/, where every target has to be proved (.github/rattle_proofs.sh refuses any
 # other): both are built with `proved = False`. They need the
