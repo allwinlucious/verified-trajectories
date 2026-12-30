@@ -10,8 +10,9 @@ use pairs::pair::{above, below, exactly, subtract};
 use crate::plain_answer::guess;
 use crate::plain_check::Plain;
 use crate::pace::{next, some};
-use crate::plain_joint::{certify, Turn, lands, not_less, speed, up as raised};
-use crate::plain_near::{added, beyond, course, hair, joined, product, quotient, root, scaled};
+use crate::plain_joint::{certify, Turn, hopeless, lands, not_less, speed, up as raised};
+use crate::plain_lanes::opens;
+use crate::plain_near::{added, beyond, course, hair, joined, quotient, scaled};
 use crate::search::{Checks, Reason};
 use crate::twice::max;
 
@@ -145,58 +146,10 @@ pub struct Near {
     ghost sane: { specs.Plain-Real p },
 }
 
-const NONE: Pair = Pair { high: f64::INFINITY, low: 0.0 };
-
 #[inline(always)]
 #[total]
 fn one(x: f64) -> Pair {
     Pair { high: x, low: 0.0 }
-}
-
-/// The two times, by the acceleration, at which the way over a peak is as long as that to the target, if a motion may miss `part` of the row.
-/// With s = 1 the peak is above the speeds at the ends, with s = -1 below them.
-#[total]
-fn crossings(p: &Plain, s: f64, limit: f64, part: f64) -> (Pair, Pair) {
-    let unit = part * 8.881784197001252e-16;
-    let (u, w) = (s * p.v0, s * p.vf);
-    let (low, high) = (u.min(w), u.max(w));
-    let fast = high.max(-low);
-    let ramp = joined(high, -low);
-    let past = added(scaled(p.ad, 4.0 * s), scaled(product(ramp, joined(u, w)), -2.0));
-    // The greatest speed is that of an end, or that of the peak once this is faster.
-    let slow = roots(&past, &ramp, high, unit, fast, 0.0);
-    let quick = roots(&past, &ramp, high, unit, high, 0.5);
-    let turned = 2.0 * (fast - high);
-    let first = if slow.0.high <= turned { slow.0 } else { quick.0 };
-    let second = if slow.1.high <= turned { slow.1 } else { quick.1 };
-    let left = joined(limit, -high);
-    if (second.high > 2.0 * left.high) & (second.high < f64::INFINITY) {
-        // At the limit: 4 (g top - left^2) + 4 unit top (ramp + g) = past.
-        let row = unit * limit.max(fast);
-        let way = added(added(scaled(past, 0.25), product(left, left)), scaled(ramp, -row));
-        return (added(first, ramp), added(quotient(way, joined(limit, row)), ramp));
-    }
-    (added(first, ramp), added(second, ramp))
-}
-
-/// The two solutions, the smaller first, of g (g + 4 high) + 4 unit (speed + more g) (ramp + g) = past, with g the time beside the ramp.
-#[total]
-fn roots(past: &Pair, ramp: &Pair, high: f64, unit: f64, speed: f64, more: f64) -> (Pair, Pair) {
-    let a = joined(1.0, 4.0 * unit * more);
-    let half = added(one(2.0 * high), one(2.0 * unit * (speed + more * ramp.high)));
-    let c = added(*past, one(-4.0 * unit * speed * ramp.high));
-    let square = added(product(half, half), product(a, c));
-    if !(square.high >= 0.0) {
-        return (NONE, NONE);
-    }
-    let r = root(square);
-    if half.high > 0.0 {
-        let sum = added(half, r);
-        (quotient(scaled(sum, -1.0), a), quotient(c, sum))
-    } else {
-        let sum = added(r, scaled(half, -1.0));
-        (if sum.high > 0.0 { quotient(scaled(c, -1.0), sum) } else { NONE }, quotient(sum, a))
-    }
 }
 
 /// A speed with which the joint lands after `time`: that of a motion to the target itself, or of the one that gets farthest in a direction.
@@ -205,6 +158,9 @@ fn roots(past: &Pair, ramp: &Pair, high: f64, unit: f64, speed: f64, more: f64) 
 fn arrives(p: &Plain, limits: (f64, f64), time: f64) -> Option<f64>
     requires { specs.Sane p.now }
 {
+    if hopeless(p, limits, time) {
+        return None;
+    }
     let (up, down) = limits;
     if let Some(w) = speed(p, time) {
         if (w <= up) & (-w <= down) {
@@ -271,7 +227,7 @@ pub fn quickest(p: &Plain, up: f64, down: f64) -> f64
     max(ramped(p), crossed(p, if p.d.high > 0.0 { up } else { down }))
 }
 
-/// If the joint is shut at `time`, when it opens: where a motion gets to the target that misses a share of its errors, or the target itself.
+/// If the joint is shut at `time`, when it opens.
 #[total]
 pub fn opening(p: &Plain, up: f64, down: f64, time: f64) -> Option<f64>
     requires { specs.Sane p.now }
@@ -279,26 +235,7 @@ pub fn opening(p: &Plain, up: f64, down: f64, time: f64) -> Option<f64>
     if (time == 0.0) & there(p) || arrives(p, (up, down), time).is_some() {
         return None;
     }
-    let ramp = joined(p.v0.max(p.vf), -p.v0.min(p.vf));
-    let mut next = f64::INFINITY;
-    for part in [0.875, 0.9296875, 0.0] {
-        for (s, limit) in [(1.0, up), (-1.0, down)] {
-            let (first, second) = crossings(p, s, limit, part);
-            for x in [first, second] {
-                if (x.high >= ramp.high) & (x.high < f64::INFINITY) {
-                    let first = raised(quotient(x, one(p.a)));
-                    // Between two numbers there may be no speed that lands.
-                    for more in 0..3 {
-                        let t = f64::from_bits(first.to_bits().wrapping_add(more));
-                        if (t > time) & (t < next) {
-                            next = t;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Some(next)
+    Some(opens(p, up, down, time))
 }
 
 /// Whether there is a motion of this time to the very target.
