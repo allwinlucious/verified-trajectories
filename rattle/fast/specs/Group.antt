@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌, ℕ
 from native.Bool use eqb, leb as leb-nat
 from native.List use get_elem?
-from RattleFloats.Ieee use Float, inf
+from RattleFloats.Ieee use of_bits, Float, inf
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
@@ -56,12 +56,6 @@ Read Wants joints q = (i : ℕ) (x : plain-Joint) → get_elem? joints i ≡ Som
 abbrev pub Driven : {Q M : Type 0} → (Float → Q → M → Type 1) → ℕ → (ℕ → Q) → Float → List M → Type 1
 Driven {M = M} Drives n q t moves = (i : ℕ) (m : M) → i <ℕ n → get_elem? moves i ≡ Some m → Drives t (q i) m
 
-abbrev pub Together :
-    {Q M : Type 0} → (plain-Joint → Q → Type 0) → (ℝ → Q → Type 1) → (Float → Q → M → Type 1) → List plain-Joint → List M → Float → Type 1
-Together {Q = Q} Wants Reach Drives joints moves t =
-    (0 <ℕ length joints) × (length moves ≡ length joints) × Is-time t
-    × ((q : ℕ → Q) × Read Wants joints q × Driven Drives (length joints) q t moves × NoLater Reach (length joints) q (real (val t)))
-
 -- ---- The second solve
 
 -- The largest number below 10⁹, and the 1024th after x but none past that.
@@ -79,6 +73,11 @@ lifted l = record { v_max = lift l.v_max; a_max = lift l.a_max; j_max = lift-jer
 
 abbrev pub wide : plain-Joint → plain-Joint
 wide x = record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits = lifted x.limits }
+
+-- The joint with one number for both directions: 0 stands for a lower limit that is the upper one.
+abbrev pub even : plain-Joint → plain-Joint
+even x = record { mode = x.mode; control = x.control; current = x.current; target = x.target; limits =
+    record { v_max = x.limits.v_max; a_max = x.limits.a_max; j_max = x.limits.j_max; v_min = of_bits binary64 0; a_min = of_bits binary64 0 } }
 
 abbrev pub Unless-jumps : one_check-Limits → Type 0 → Type 0
 Unless-jumps l P = (l.j_max ≡ inf false) ⊎ P
@@ -109,15 +108,6 @@ Under-way joints =
 -- t' is shorter than t by a factor of at least 1 + 2⁻¹⁰.
 abbrev pub Saves : Float → Float → Type 0
 Saves t t' = nat 1025 ⊠ val t' ≼ nat 1024 ⊠ val t
-
--- The answer under the limits as given, or, where that saves enough, one under the raised limits.
-abbrev pub Answered : {M : Type 0} → (List plain-Joint → List M → Float → Type 1) → List plain-Joint → List M → Type 1
-Answered {M = M} Good joints moves =
-    ((t : Float) × Good joints moves t)
-    ⊎ ((first : List M) × (t t' : Float) × (raised : List plain-Joint) × Good joints first t × Under-way joints
-       × (length raised ≡ length joints)
-       × ((i : ℕ) (x y : plain-Joint) → get_elem? joints i ≡ Some x → get_elem? raised i ≡ Some y → Widened x y)
-       × Good raised moves t' × Saves t t')
 
 -- ---- A joint with a jerk limit
 
@@ -262,12 +252,6 @@ Drives-with End t q m =
 -- For the steps of the check, which know no windows.
 abbrev pub Drives : Float → Ask → group_check-Move → Type 1
 Drives = Drives-with Lands
-
-abbrev pub Group : Window → List plain-Joint → List group_check-Move → Float → Type 1
-Group W = Together Wants (Reaches W) (Drives-with (Lands-window W))
-
-abbrev pub Group-Answers : Window → List plain-Joint → List group_check-Move → Type 1
-Group-Answers W = Answered (Group W)
 
 -- ---- What the steps of the raise promise
 

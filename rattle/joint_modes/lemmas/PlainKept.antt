@@ -1,6 +1,7 @@
 -- A planned joint without a jerk limit, or under velocity control, keeps its limits with the room of `plan`.
 from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.fast.specs.Group use even as evened
 from Rattle.fast.specs.Clause use Counts, Limit
 from Rattle.fast.specs.Lemmas.Floats use sizes
 from Rattle.fast.specs.PlainClause use Plain-Ask, Plain-Asks
@@ -53,7 +54,7 @@ gap h = lin h (reify atom) unfold follows in tt
 
 -- What the planner sees of the joint and the limits of its answer: the speed of the answer is within M up to its rounding, and its rate that of the request.
 pub plain-counted : (whole : Bool) (i : input-Input) (x y : plain-Joint) (ask : Plain-Ask) (u r t M : ℚ) → sided i ≡ false → plainly i ≡ true → Bounded i.control i M
-    → Unit u r → u ≤ nat 1 → Sees whole i r t x → Limit x.limits.v_max × Limit x.limits.a_max → Higher x.limits y.limits → (y.current ≡ x.current) × (y.target ≡ x.target) → Plain-Wants y ask
+    → Unit u r → u ≤ nat 1 → Sees whole i r t x → Limit x.limits.v_max × Limit x.limits.a_max → Higher x.limits y.limits → (y.current ≡ x.current) × (y.target ≡ x.target) → Plain-Wants (evened y) ask
     → (u * ask.v ≤ (M + part 46 * M) + part 42 * (M + part 46 * M)) × (val y.limits.a_max ≤ val (rate i.control i.limits) + part 42 * val (rate i.control i.limits)) × (𝟘 < val y.limits.a_max)
 plain-counted whole i x y ask u r t M even plain bounds unit u1 sees (LV, LA) higher (s-is, e-is) wants =
     let (_, _, (l, held, kinds)) = sees in
@@ -63,12 +64,12 @@ plain-counted whole i x y ask u r t M even plain bounds unit u1 sees (LV, LA) hi
     let v = top i.control i.limits in
     let a = val (rate i.control i.limits) in
     let (j-is, _, _, a-is, stands) = subst (λ b. cond b (Given-plain-sides whole v (lower-of i.control i.limits) a r x.current x.target t l) (Given-plain whole v a r x.current x.target t l)) even given in
-    let asks = subst₂ (λ s e. Plain-Asks s e y.limits ask) s-is e-is wants.2 in
+    let asks = subst₂ (λ s e. Plain-Asks s e (evened y).limits ask) s-is e-is wants.2 in
     let u0 : 𝟘 ≤ u = total _ _ (unit-pos u r unit).0 in
     let one-r : r * nat 1 ≡ r = ring (reify atom) (unfold alike in tt) in
     let Free = If whole (Speed-free (val x.current.v) (val x.target.v) t (λ g. g ≡ a)) in
     let Close = Speed-close (val x.current.v) (val x.target.v) 𝟘 𝟘 (nat 1) t (λ g. g ≡ a) in
-    let (a-same, v-most, _, _) = counted-plain i M u r (nat 1) x.current x.target l x.limits y.limits ask {Free = Free} {Close' = Close} bounds
+    let (a-same, v-most, _, _) = counted-plain i M u r (nat 1) x.current x.target l x.limits (evened y).limits ask {Free = Free} {Close' = Close} bounds
           (lin (unit.0) (reify atom) unfold follows in tt) u0 (lin u1 (reify atom) unfold follows in tt) seen.2 seen.4 j-is (lin a-is (reify atom) unfold follows in tt)
           (subst (λ c. Stands v c l.v_max Free Close) (sym one-r) stands) holding higher.0 LV LA asks in
     (v-most, lin (higher.1 & a-same) (reify atom) unfold follows in tt, λ back. no-one (lin (asks.1.1.1 & back) (reify atom) unfold follows in tt))
@@ -130,10 +131,10 @@ one-rate code j A j0 h = pick (eqb code 1) (eqb code 2)
 
 -- What the planner says of a joint without a jerk limit is below the end of the range, whatever limits the joint has.
 capped-plain : (u r v w : ℚ) (s e : one_check-State) (y : plain-Joint) (ask : Plain-Ask) → Unit u r → u ≤ nat 1 → Reads (r * nat 1 * v) s.v → Reads (r * nat 1 * w) e.v
-    → (y.current ≡ s) × (y.target ≡ e) → Plain-Wants y ask
+    → (y.current ≡ s) × (y.target ≡ e) → Plain-Wants (evened y) ask
     → let M = over 1 (10 ^ 12) end-of-range in (u * ask.v ≤ (M + part 46 * M) + part 42 * (M + part 46 * M)) × Size v M × Size w M
 capped-plain u r v w s e y ask unit u1 from to (s-is, e-is) wants =
-    let asks = subst₂ (λ s e. Plain-Asks s e y.limits ask) s-is e-is wants.2 in
+    let asks = subst₂ (λ s e. Plain-Asks s e (evened y).limits ask) s-is e-is wants.2 in
     let u0 : 𝟘 ≤ u = total _ _ (unit-pos u r unit).0 in
     let u2 : u ≤ nat 2 = lin u1 (reify atom) unfold follows in tt in
     let ur : u * (r * nat 1) ≡ nat 1 = lin unit.0 (reify atom) unfold follows in tt in
@@ -156,7 +157,7 @@ capped-plain u r v w s e y ask unit u1 from to (s-is, e-is) wants =
 pub position-keeps : (whole : Bool) (i : input-Input) (d : ℕ) (x y : plain-Joint) (ask : Plain-Ask) (q : plain_joint-Turn) (m : sample-Shared) (u r t : ℚ) (T : Float) (Place : Plain-Ask → (miss row : ℚ) → Type 0)
     → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Position → unlimited i ≡ true → Limit-word (to_bits i.limits.a_max) → plainly i ≡ true → sided i ≡ false
     → Unit u r → u ≤ nat 1 → Sees whole i r t x → Worded x.limits → Limit x.limits.v_max × Limit x.limits.a_max → Higher x.limits y.limits → (y.current ≡ x.current) × (y.target ≡ x.target)
-    → T' (fits binary64 y.limits.a_max) → Plain-Wants y ask → Plain-Drives-with Place T ask q → Plain-said u i d y q m → S.Formed m
+    → T' (fits binary64 y.limits.a_max) → Plain-Wants (evened y) ask → Plain-Drives-with Place T ask q → Plain-said u i d y q m → S.Formed m
     → Accelerates (Shared m) (over 2 (10 ^ 12) (a-limit i)) × Speeds (Shared m) (over 2 (10 ^ 12) (v-limit i)) × Speeds (Shared m) (over 2 (10 ^ 12) end-of-range)
 position-keeps whole i d x y ask q m u r t T Place fit all thawed is free limA plain even unit u1 sees worded limits higher same a-fits wants drives ((down, x0), said, level) formed =
     let M = over 1 (10 ^ 12) (v-limit i) in
@@ -220,7 +221,7 @@ position-keeps whole i d x y ask q m u r t T Place fit all thawed is free limA p
 pub velocity-keeps : (whole : Bool) (i : input-Input) (d : ℕ) (x y : plain-Joint) (ask : Plain-Ask) (q : plain_joint-Turn) (m : sample-Shared) (u r t : ℚ) (T : Float) (Place : Plain-Ask → (miss row : ℚ) → Type 0)
     → Fit i → Keeps-rules i → frozen i ≡ false → i.control ≡ Velocity → unlimited i ≡ false → Limit-word (to_bits i.limits.j_max) → plainly i ≡ true → sided i ≡ false
     → Unit u r → u ≤ nat 1 → Sees whole i r t x → Limit x.limits.v_max × Limit x.limits.a_max → Higher x.limits y.limits → (y.current ≡ x.current) × (y.target ≡ x.target)
-    → T' (fits binary64 y.limits.a_max) → Plain-Wants y ask → Plain-Drives-with Place T ask q → Plain-said u i d y q m → S.Formed m
+    → T' (fits binary64 y.limits.a_max) → Plain-Wants (evened y) ask → Plain-Drives-with Place T ask q → Plain-said u i d y q m → S.Formed m
     → Accelerates (Shared m) (over 2 (10 ^ 12) (a-limit i)) × (value m.j ≤ j-limit i + part 42 * j-limit i)
       × Accelerates (Shared m) (over 2 (10 ^ 12) end-of-range)
 velocity-keeps whole i d x y ask q m u r t T Place fit all thawed is jerked limJ plain even unit u1 sees limits higher same a-fits wants drives ((down, x0), said, level) formed =
