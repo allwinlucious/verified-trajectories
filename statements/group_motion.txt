@@ -259,8 +259,8 @@ from Rattle.fast.types use group_check-Move, Jerk, Plain, mixed-Either, one_chec
   pace-Pace, plain-Joint, plain_joint-Turn
 from Rattle.group_motion.specs.Lines use placed
 from Rattle.group_motion.specs.Pace use Allows, Counts, counted, cycle-of, last, least-of
-from Rattle.group_motion.specs.Seen use All-worded, asking, Solved, Unsolved, Evens, Limits-jerk, Limits-plain
-  , planned, plainly, Said-as, Soonest, lag, Spoken, Used, Wait-in
+from Rattle.group_motion.specs.Seen use All-limits, All-worded, asking, Solved, Unsolved, Evens, Limits-jerk,
+  Limits-plain, planned, plainly, Said-as, Soonest, lag, Spoken, Used, Wait-in
 from Rattle.group_motion.specs.Steady use On-time
 from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, quick-Asking, quick-Found,
   quick-Kind, quick-When, Jerk as OnlyJerk, Plain as OnlyPlain
@@ -306,8 +306,9 @@ askings k (i ∷ is) (w ∷ ws) =
   w; } ∷ askings (suc k) is ws) (askings (suc k) is ws)
 abbrev pub Held : (differ : Bool) → one_check-State → one_check-Limits → one_check-Limits → Type 0
 Held true s l m =
-  (m ≡ l)
-  ⊎ Sided-raised s l m
+  All-limits l
+  × ((m ≡ l)
+  ⊎ Sided-raised s l m)
 Held false s l m =
   (m ≡ l)
   ⊎ (Speed-raised (val l.v_max) (val s.v) (val s.a) l.j_max (val m.v_max)
@@ -498,12 +499,6 @@ Answered w kind xs out wide t =
 abbrev pub two : (v_min : Float) → Bool
 two v_min =
   not (eq v_min (from_bits 0))
-abbrev pub All-limits : one_check-Limits → Type 0
-All-limits l =
-  Limit l.v_max
-  × Limit (neg l.v_min)
-  × Limit l.a_max
-  × Limit (neg l.a_min)
 abbrev pub Held-as : plain-Joint → plain-Joint → Type 0
 Held-as x y =
   (y.mode ≡ x.mode)
@@ -755,7 +750,11 @@ Common is ws pace cycles time found =
   × cond { 2 } (eqb (length (asking is ws)) 0) (Lift { 0, 1 } (raised ≡ false)
   × Unsolved is ws pace (to_bits time)) (Solved raised is ws pace u r (to_bits time) (pairs found))))
 
+== rattle/group_motion/specs/Lemmas.antt
+pub mod Taken
+
 == rattle/group_motion/specs/Lib.antt
+pub mod Lemmas
 pub mod Lines
 pub mod Pace
 pub mod Steady
@@ -1467,13 +1466,13 @@ Left w t d =
 
 == rattle/group_motion/specs/Seen.antt
 from Prim.Native.Nat use ◌^◌
-from RattleFloats.Ieee use binary64, Float, inf
+from RattleFloats.Ieee use binary64, Float, inf, neg
 from RattleFloats.Value use fl, IsFinite, val
 from RattleGenerated.Prelude use Bool, List, Some, [], cond, eqb, false, length, not, true, ℕ, ⊤, ◌%◌, ◌+◌, ◌<◌
   , ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌||◌
 from RattleGenerated.Prelude use Lift
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
-from Rattle.fast.specs.Clause use later, table
+from Rattle.fast.specs.Clause use later, Limit, table
 from Rattle.fast.specs.Group use Is-time, kind, Read, Saves, Under-way, Widened
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Paced use At-once, Kind, Left-for, Mixed-on, Mixed-Reaches, Mixed-Wants, On-pace,
@@ -1539,14 +1538,20 @@ Limits-plain full i r s e t l =
   val (rate-of i.control i.limits) in
   cond (sided i) (Given-plain-sides full v (lower-of i.control i.limits) a r s e t l) (Given-plain full v a r s
   e t l)
+abbrev pub All-limits : one_check-Limits → Type 0
+All-limits l =
+  Limit l.v_max
+  × Limit (neg l.v_min)
+  × Limit l.a_max
+  × Limit (neg l.a_min)
 abbrev pub Sees : Bool → input-Input → (r t : ℚ) → plain-Joint → Type 0
 Sees full i r t x =
   (x.mode ≡ 0)
   × (x.control ≡ 0)
   × ((l : one_check-Limits)
-  × (Holding i x.current l x.limits
-  ⊎ ((sided i ≡ true)
-  × Sided-raised x.current l x.limits))
+  × cond (sided i) (All-limits l
+  × ((x.limits ≡ l)
+  ⊎ Sided-raised x.current l x.limits)) (Holding i x.current l x.limits)
   × cond (plainly i) (Sees-plain i r (nat 1) x.current x.target
   × Limits-plain full i r x.current x.target t l) (Sees-jerk i r x.current x.target
   × Limits-jerk full i r x.current x.target t l))
