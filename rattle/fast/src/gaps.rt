@@ -1,24 +1,21 @@
 #![dialect(Rust)]
 
-//! The first time at which all joints of a group with a jerk limit meet, by the gaps of each joint: the times in which it has no motion to its
-//! target. In one direction a joint is shut because no motion gains the speed of the target, or because the furthest one falls short of it.
-//! Each time at which some joint is shut is passed at once, up to where this one opens, and the steps from 0 on are the reason why there is
-//! no earlier time.
+//! The gaps of a joint with a jerk limit: the times in which it has no motion to its target. In one direction it is shut because no motion
+//! gains the speed of the target, or because the furthest one falls short of it. Until when that is so is found by Newton's rule, and that it
+//! is so all the time between is tested by the shape of the two functions.
 
 use pairs::exact::Pair;
 use pairs::exact::two_prod;
 use pairs::pair::{add, multiply, subtract};
 
-use crate::group::{arrives_in, lands, spanned};
+use crate::group::{Known, arrives_in, certify, join, known_of, lands, roughly, spanned};
 use crate::group_answer::settle;
-use crate::group_check::{Move, fair, one_ramp, rests, strays_alone, strays_closely, whole};
-use crate::group_near::some;
+use crate::group_check::{Move, NO_MOVE, fair, one_ramp, rests, strays_alone, strays_closely, whole};
+use crate::group_near::{shut_from, some};
 use crate::level::{Row, Sums, view};
 use crate::one_check::turned;
-use crate::plain::MOST;
-use crate::plain_group_near::reach;
+use crate::search::{Checks, Reason};
 use crate::twice::{max, min};
-use crate::why;
 
 /// A joint as someone sees it who moves at the mean of the speeds at both ends.
 #[derive(Copy, Clone, Drop)]
@@ -35,12 +32,6 @@ struct Seen {
     under: f64,
     ends: f64,
     jerk: f64,
-}
-
-#[total]
-fn nobody() -> Seen {
-    let none = Pair { high: 0.0, low: 0.0 };
-    Seen { both: none, d2: none, change: 0.0, b: 0.0, f: 0.0, cap: 0.0, speed: 0.0, above: 0.0, under: 0.0, ends: 0.0, jerk: 1.0 }
 }
 
 #[total]
@@ -350,120 +341,6 @@ fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64 {
     high
 }
 
-/// One step: from `from` to `to` the joint is shut in the direction `sign`, by its speed or by its way.
-#[derive(Copy, Clone, Drop)]
-struct Step {
-    joint: usize,
-    sign: f64,
-    speed: bool,
-    from: f64,
-    to: f64,
-}
-
-/// How many there are at most: each of the four reasons shuts a joint for at most two intervals.
-const STEPS: usize = 8 * MOST;
-
-#[derive(Copy, Clone, Drop)]
-struct Steps {
-    all: [Step; STEPS],
-    n: usize,
-    joints: [Seen; MOST],
-}
-
-#[total]
-fn no_steps() -> Steps {
-    Steps { all: [Step { joint: 0, sign: 0.0, speed: false, from: 0.0, to: 0.0 }; STEPS], n: 0, joints: [nobody(); MOST] }
-}
-
-/// The longest change of an acceleration alone, which no motion of that joint is shorter than, and 0 if it is less than the least time.
-#[total]
-fn ramped<level l>(sums: &[Sums; MOST], n: usize) -> f64
-    where l >= 1, logic l
-    requires { (n ≤ 16) × specs.Each-held sums.now n }
-    ensures alone { (q : _) → specs.Each-asks q sums.now n → specs.Seconds result → specs.Unmet-before q n result }
-{
-    let mut time = 0.0;
-    for i in 0..n {
-        let s = &sums[i];
-        time = max(time, one_ramp(s, &view(s, s.a0 < s.af)).unwrap_or(0.0));
-    }
-    time
-}
-
-/// The first time up to `until` at which no joint is shut, with the steps to it, or infinity.
-#[total]
-fn first<level l>(sums: &[Sums; MOST], n: usize, until: f64, steps: &mut Steps) -> f64
-    where l >= 1, logic l
-    requires { (n ≤ 16) × specs.Each-held sums.now n }
-    ensures viewed { specs.Each-viewed sums.now steps.new.joints n }
-{
-    steps.n = 0;
-    let mut still = true;
-    for i in 0..n {
-        let q = seen(&sums[i]);
-        still = still & (q.b == q.f) & (q.change == 0.0) & (q.d2.high == 0.0);
-        steps.joints[i] = q;
-    }
-    if still {
-        return 0.0;
-    }
-    let mut time = max(ramped(sums, n), 1e-60);
-    let (mut done, mut i) = (0, 0);
-    while done < n {
-        let q = steps.joints[i];
-        let mut found = None;
-        if !rests(&sums[i]) {
-            let left = left(&q, time);
-            let (may, pace) = windows(&q, time * q.jerk, left);
-            let up = furthest(&q, 1.0, time, left, AIM * may, AIM * pace, false);
-            let down = furthest(&q, -1.0, time, left, AIM * may, AIM * pace, false);
-            for (sign, x) in [(1.0, &up), (-1.0, &down)] {
-                if x.slowly() > HIGH {
-                    found = Some((sign, true, gains(&q, sign, time)));
-                }
-            }
-            if found.is_none() {
-                for (sign, x) in [(1.0, &up), (-1.0, &down)] {
-                    if x.short() > HIGH {
-                        found = Some((sign, false, gets_there(&q, sign, time, x)));
-                    }
-                }
-            }
-        }
-        match found {
-            None => {
-                done += 1;
-                i = if i + 1 == n { 0 } else { i + 1 };
-            }
-            Some((sign, speed, to)) => {
-                if !(to <= until) | (steps.n == STEPS) {
-                    return f64::INFINITY;
-                }
-                steps.all[steps.n] = Step { joint: i, sign, speed, from: time, to };
-                steps.n += 1;
-                time = to;
-                done = 0;
-            }
-        }
-    }
-    time
-}
-
-/// Whether no joint is shut in this time either, and each gets to its very target.
-#[total]
-fn open(steps: &Steps, sums: &[Sums; MOST], n: usize, time: f64) -> bool
-    requires { n ≤ 16 }
-{
-    for i in 0..n {
-        let q = &steps.joints[i];
-        let (up, down) = (far(q, 1.0, time), far(q, -1.0, time));
-        if !rests(&sums[i]) && (max(up.slow + up.may, down.slow + down.may) > 0.0) | (min(up.over, down.over) < 0.0) {
-            return false;
-        }
-    }
-    true
-}
-
 /// The change of the acceleration alone.
 #[total]
 fn ramp<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
@@ -494,7 +371,7 @@ fn edge<level l>(s: &Sums, time: f64) -> Option<Move>
             return Some(q);
         }
     }
-    let within = |q: &Row, b: f64, f: f64| settle(&Row { p: max(q.p, b), z: max(q.z, -f), ..*q }, span + (b - f), long, b, f);
+    let within = |q: &Row, b: f64, f: f64| settle(&Row { p: min(max(q.p, b), s.cap), z: min(max(q.z, -f), s.cap), ..*q }, span + (b - f), long, b, f);
     let (high, low) = (within(&up.row, s.a0, s.af), within(&down.row, -s.a0, -s.af));
     let cap = max(max(max(high.p, high.z), max(low.p, low.z)), max(s.a0.abs(), s.af.abs()));
     let q = Move { time, cap, mix, low, high, apart: 0, kinds: 0 };
@@ -509,74 +386,18 @@ fn edge<level l>(s: &Sums, time: f64) -> Option<Move>
     if strays_alone(s, &view(s, mix == 0.0), time, span, &q) == 0 { Some(q) } else { None }
 }
 
-/// A motion of each joint in this time.
-#[total]
-fn moves<level l>(sums: &[Sums; MOST], n: usize, time: f64, out: &mut [Move]) -> bool
-    where l >= 1, logic l
-    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Is-time time × specs.Each-held sums.now n }
-    ensures driven { result ≡ true → (q : _) → specs.Each-asks q sums.now n → specs.Driven-by q n time out.new }
-    ensures same { length out.new ≡ length out.old }
-{
-    if !fair(time) {
-        return false;
-    }
-    for i in 0..n {
-        if !arrives_in(&sums[i], time, &mut out[i]) {
-            match edge(&sums[i], time) {
-                Some(q) => out[i] = q,
-                None => {
-                    out[i] = some(&sums[i], time).unwrap_or(out[i]);
-                    if !lands(&sums[i], time, &mut out[i]) {
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-    true
-}
-
 /// A little more than the three quarters of the errors that count, and than what the roundings of `furthest` are worth beside them.
 const SHARE: f64 = 0.765;
 
-/// Whether no time at which each joint has a motion that ends within three quarters of its errors is shorter than `time` by more than the
-/// tolerance: the steps lead there from the longest ramp without a gap, and at each time of a step its joint is shut.
-#[total]
-fn unbeaten<level l>(steps: &Steps, sums: &[Sums; MOST], n: usize, time: f64) -> bool
-    where l >= 1, logic l
-    requires { (n ≤ 16) × specs.Is-time time × specs.Each-held sums.now n × specs.Each-viewed sums.now steps.now.joints n }
-    ensures unbeaten { result ≡ true → (q : _) → specs.Each-asks q sums.now n → specs.Not-beaten q n time }
-{
-    let last = reach(time);
-    let mut at = ramped(sums, n);
-    let mut i = 0;
-    while (at < last) & (i < steps.n) {
-        let mut x = steps.all[i];
-        if (x.joint >= n) | !(x.from <= max(at, 1e-60)) {
-            return false;
-        }
-        // The first time is a ramp rounded up.
-        if (i == 0) & (x.from > 1e-60) {
-            x.from = before(x.from);
-        }
-        if !shut(&steps.joints[x.joint], &x, min(x.to, last)) {
-            return false;
-        }
-        at = x.to;
-        i += 1;
-    }
-    at >= last
-}
-
-/// Whether the joint is shut in this way from the start of the step until `to`, at once or in pieces: the errors at one end may be larger than
+/// Whether the joint is shut for this reason from `from` to `to`, at once or in pieces: the errors at one end may be larger than
 /// what is spare at the other.
 #[total]
-fn shut<level l>(q: &Seen, x: &Step, to: f64) -> bool
+fn shut<level l>(q: &Seen, x: &Reason, from: f64, to: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Seconds x.now.from × specs.Seconds to }
-    ensures shut { result ≡ true → (s : _) (o : _) (a : _) → specs.Viewed s q.now → specs.Sound a → specs.Holds o a s → specs.Shuts a x.now.from to }
+    requires { specs.Seconds from × specs.Seconds to }
+    ensures shut { result ≡ true → (s : _) (o : _) (a : _) → specs.Viewed s q.now → specs.Sound a → specs.Holds o a s → specs.Shuts a from to }
 {
-    let (mut at, mut next) = (x.from, to);
+    let (mut at, mut next) = (from, to);
     for _ in 0..64 {
         let part = if x.speed { slow(q, x.sign, at, next) } else { short(q, x.sign, at, next) };
         if part && (next >= to) {
@@ -675,27 +496,130 @@ fn rises_below(over: impl Fn(f64) -> (f64, f64) + Drop, from: f64, to: f64) -> b
     false
 }
 
-/// How much later than the first time all joints may arrive to get to their very targets, 1 + 2^-39: half of what an answer may be later.
-const BESIDE: f64 = 1.000000000001819;
+/// One joint of a group.
+#[derive(Copy, Clone, Drop)]
+pub struct Near {
+    s: Sums,
+    q: Seen,
+}
 
-/// The first time up to `until` at which all joints meet, with their motions.
-#[total]
-pub fn met<level l>(sums: &[Sums; MOST], n: usize, until: f64, out: &mut [Move]) -> Result<f64, u32>
-    where l >= 1, logic l
-    requires { (length out.old ≡ n) × (n ≤ 16) × specs.Each-held sums.now n }
-    ensures met {
-        (t : _) (q : _) → result ≡ Ok t → specs.Each-asks q sums.now n → specs.Is-time t × specs.Driven-by q n t out.new × specs.Not-beaten q n t
+impl Near {
+    #[total]
+    pub fn new(s: &Sums) -> Near
+        requires { specs.Held s.now }
+        ensures { (result.s ≡ s.now) × specs.Viewed s.now result.q }
+    {
+        Near { s: *s, q: seen(s) }
     }
-    ensures same { length out.new ≡ length out.old }
-{
-    let mut steps = no_steps();
-    let time = first(sums, n, until, &mut steps);
-    if !(time <= until) {
-        return Err(why::LONG);
+}
+
+impl<level l> Checks<l> for Near where l >= 1 {
+    type Answer = Move;
+    type Best = Known;
+    ghost holds = { specs.Asks-jerk };
+    ghost says = { λ m. specs.jerked m };
+    ghost knows = { specs.Knows-jerk };
+
+    #[inline(always)]
+    #[total]
+    fn about(&self) -> f64 {
+        roughly(&self.s)
     }
-    let late = time * BESIDE;
-    if (late <= until) && open(&steps, sums, n, late) && moves(sums, n, late, out) && unbeaten(&steps, sums, n, late) {
-        return Ok(late);
+
+    #[inline(always)]
+    #[total]
+    fn alone(&self) -> Option<(f64, Known, bool)> {
+        let (mut k, _) = known_of(self.s);
+        let time = certify(&mut k).ok()?;
+        Some((time, k, k.at.near))
     }
-    if moves(sums, n, time, out) && unbeaten(&steps, sums, n, time) { Ok(time) } else { Err(why::CHECK) }
+
+    #[inline(always)]
+    #[total]
+    fn joins(&self, best: &Known, time: f64) -> Option<Move> {
+        if !fair(time) {
+            return None;
+        }
+        let (mut k, mut q) = (*best, NO_MOVE);
+        match join(&mut k, time, true, &mut q) {
+            Ok(None) => Some(q),
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn comes(&self, time: f64) -> Option<Move> {
+        let mut q = NO_MOVE;
+        if fair(time) && arrives_in(&self.s, time, &mut q) { Some(q) } else { None }
+    }
+
+    #[inline(always)]
+    #[total]
+    fn bars(&self, best: &Known, to: f64) -> bool {
+        ((to >= 0.0) & (to <= 7000.0)) && shut_from(best, to)
+    }
+
+    /// The change of the acceleration alone, or what the change of the speed or the way take at the limits.
+    #[total]
+    fn least(&self) -> f64 {
+        let (s, q) = (&self.s, &self.q);
+        let ramp = one_ramp(s, &view(s, s.a0 < s.af)).unwrap_or(0.0);
+        let change = if q.change == 0.0 { 0.0 } else { q.change.abs() / q.cap };
+        let way = if q.d2.high == 0.0 { 0.0 } else { 0.5 * q.d2.high.abs() / q.speed };
+        max(ramp, 0.999 * max(change, way) / q.jerk)
+    }
+
+    #[total]
+    fn gap(&self, time: f64) -> Option<(Reason, f64)> {
+        let q = &self.q;
+        if rests(&self.s) | ((time == 0.0) & (q.b == q.f) & (q.change == 0.0) & (q.d2.high == 0.0)) {
+            return None;
+        }
+        let left = left(q, time);
+        let (may, pace) = windows(q, time * q.jerk, left);
+        let up = furthest(q, 1.0, time, left, AIM * may, AIM * pace, false);
+        let down = furthest(q, -1.0, time, left, AIM * may, AIM * pace, false);
+        let mut found = None;
+        for (sign, x) in [(1.0, &up), (-1.0, &down)] {
+            if x.slowly() > HIGH {
+                found = Some((Reason { sign, speed: true }, gains(q, sign, time)));
+            }
+        }
+        if found.is_none() {
+            for (sign, x) in [(1.0, &up), (-1.0, &down)] {
+                if x.short() > HIGH {
+                    found = Some((Reason { sign, speed: false }, gets_there(q, sign, time, x)));
+                }
+            }
+        }
+        found
+    }
+
+    #[total]
+    fn easy(&self, time: f64) -> bool {
+        let (up, down) = (far(&self.q, 1.0, time), far(&self.q, -1.0, time));
+        rests(&self.s) || !((max(up.slow + up.may, down.slow + down.may) > 0.0) | (min(up.over, down.over) < 0.0))
+    }
+
+    #[total]
+    fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool {
+        shut(&self.q, reason, from, to)
+    }
+
+    #[total]
+    fn moves(&self, time: f64) -> Option<Move> {
+        if !fair(time) {
+            return None;
+        }
+        let mut q = NO_MOVE;
+        if arrives_in(&self.s, time, &mut q) {
+            return Some(q);
+        }
+        if let Some(q) = edge(&self.s, time) {
+            return Some(q);
+        }
+        q = some(&self.s, time).unwrap_or(q);
+        if lands(&self.s, time, &mut q) { Some(q) } else { None }
+    }
 }
