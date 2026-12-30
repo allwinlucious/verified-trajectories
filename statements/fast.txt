@@ -113,7 +113,7 @@ use pairs::exact::two_prod;
 use pairs::once;
 use pairs::once::{ by, larger, minus, plus, twofold };
 use pairs::pair::{ add, multiply, subtract };
-use crate::group::{ Known, arrives_in, certify, join, known_of, lands, roughly, spanned };
+use crate::group::{ Known, alone, arrives_in, certify, known_of, lands, roughly, spanned };
 use crate::group_answer::settle;
 use crate::group_check::{ Move, NO_MOVE, fair, one_ramp, rests, strays_alone, strays_closely, whole };
 use crate::group_near::{ rooms, shut_from, some };
@@ -216,8 +216,8 @@ impl<level l> Checks<l> for Near
 use pairs::exact::Pair;
 use pairs::once::by;
 use crate::group_answer::{ Mix, gentle, moved, need, settled };
-use crate::group_check::{ Move, Task, around, coasts, direction, fair, glides, middle, one_ramp, ramp_time,
-  rests, seconds, stays, strays, strays_alone, strays_closely, waits, waits_in_gap, waits_past, whole, };
+use crate::group_check::{ Move, Task, around, coasts, fair, glides, middle, one_ramp, ramp_time, rests, seconds
+  , stays, strays, strays_alone, strays_closely, whole, };
 use crate::group_near::never;
 use crate::level::{ Row, Sums, View, view };
 use crate::one_answer::{ closer, guess, length, words, words_of_level };
@@ -239,20 +239,19 @@ pub const EMPTY: Known =
   where l >= 1, logic l
   requires { specs.Seen k.old.s k.old.v }
   ensures same { specs.Same-joint k.old k.new }
+#[inline(always)] #[total] pub fn alone<level l>(k: &Known, time: f64, span: f64) -> Option<Move>
+  where l >= 1, logic l
+  requires { specs.Seen k.now.s k.now.v
+  × specs.Paced-at k.now.s time span }
+  ensures drives
+    { (m : _) (o : _) (q : _) → result ≡ Some m → specs.Sound q → specs.Holds o q k.now.s → specs.Is-time time →
+  specs.Fair time → specs.Spans q time span → specs.Drives time q m }
 #[inline(always)] #[total] pub fn spanned(s: &Sums, time: f64) -> f64
   requires { specs.Held s.now
   × specs.Is-time time }
   ensures spans
     { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Is-time time → specs.Fair time → specs.Spans q
   time result }
-#[inline(always)] #[total] pub fn join<level l>(k: &mut Known, time: f64, own: bool, out: &mut Move) -> Result
-  <Option<f64>, u32>
-  where l >= 1, logic l
-  requires { specs.Seen k.old.s k.old.v
-  × specs.Is-time time
-  × specs.Fair time }
-  ensures same { (q : _) → specs.Knows q k.old → specs.Knows q k.new }
-  ensures joined { (q : _) → result ≡ Ok None → specs.Knows q k.old → specs.Drives time q out.new }
 #[inline(always)] #[total] pub fn known<level l>(q: &Joint) -> Result<(Known, f64), u32>
   where l >= 1, logic l
   ensures knows { (r : _) → result ≡ Ok r → specs.Reads q.now r.0 }
@@ -330,8 +329,7 @@ const NONE: Row =
   fit: u32, }
 #[derive(Copy, Clone, Drop)] pub struct Tops { pub first: f64, pub last: f64, pub most: f64, pub speed: f64, }
 #[derive(Copy, Clone, Drop)] pub struct Sides { pub rise: f64, pub fall: f64, pub up: f64, pub down: f64, }
-#[derive(Copy, Clone, Drop)] pub struct Mix { pub high: Fixed, pub low: Fixed, pub mix: f64, pub side: u32, pub
-  fit: u32, }
+#[derive(Copy, Clone, Drop)] pub struct Mix { pub high: Fixed, pub low: Fixed, pub mix: f64, pub fit: u32, }
 #[inline(always)] #[total] pub fn mix(t: &Task, whole: f64, cap: f64, speed: f64, allow: f64) -> Mix
 #[inline(always)] #[total] pub fn between(t: &Task, whole: f64, up: &Tops, down: &Tops, allow: f64) -> Mix
 #[inline(always)] #[total] pub fn gentle(t: &Task, whole: f64, start: f64, most: f64, speed: f64) ->(Mix, f64)
@@ -489,25 +487,6 @@ pub const NO_MOVE: Move =
   ensures alone
     { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now →
   specs.Alone q v.now r }
-#[inline(always)] #[total] pub fn direction<level l>(s: &Sums, down: bool) -> Option<View>
-  where l >= 1, logic l
-  requires { specs.Held s.now }
-  ensures sees
-    { (v : _) → result ≡ Some v → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v
-  × specs.Ordered (specs.Side-of q v) }
-  ensures tied
-    { (v : _) → result ≡ Some v → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Tied (
-  specs.Side-of q v) }
-#[inline(always)] #[total] pub fn waits<level l>(s: &Sums, v: View, y: f64, span: f64) -> Option<(View, Stretch
-  )>
-  where l >= 1, logic l
-  requires { specs.Seen s.now v }
-  ensures awaits
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v →
-  specs.Ordered (specs.Side-of q v) → r.1.why ≡ 0 → specs.Awaits q span r.0 r.1 }
-  ensures sees
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v →
-  specs.Sees q r.0 }
 #[inline(always)] #[total] pub fn cruising<level l>(s: &Sums, v: &View, begin: f64) -> bool
   where l >= 1, logic l
   requires { specs.Seen s.now v.now
@@ -518,34 +497,6 @@ pub const NO_MOVE: Move =
   × specs.Upto 150 begin
   × specs.Amount 100 short }
   ensures holds { result ≡ true → specs.Holding s.now v.now begin short }
-#[inline(always)] #[total] pub fn waits_past<level l>(s: &Sums, v: View, span: f64) -> Option<(View, Stretch)>
-  where l >= 1, logic l
-  requires { specs.Seen s.now v }
-  ensures awaits
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v →
-  specs.Ordered (specs.Side-of q v) → r.1.why ≡ 0 → specs.Awaits q span r.0 r.1 }
-  ensures sees
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v →
-  specs.Sees q r.0 }
-#[inline(always)] #[total] pub fn waits_behind<level l>(s: &Sums, down: bool, span: f64) -> Option<(View,
-  Stretch)>
-  where l >= 1, logic l
-  requires { specs.Held s.now
-  × specs.Upto 60 span
-  × specs.Moves-on span }
-  ensures awaits
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → r.1.why ≡ 0 →
-  specs.Awaits q span r.0 r.1 }
-  ensures sees
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
-#[inline(always)] #[total] pub fn waits_in_gap<level l>(s: &Sums, span: f64) -> Option<(View, Stretch)>
-  where l >= 1, logic l
-  requires { specs.Held s.now }
-  ensures awaits
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → r.1.why ≡ 0 →
-  specs.Awaits q span r.0 r.1 }
-  ensures sees
-    { (r : _) → result ≡ Some r → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q r.0 }
 
 == rattle/fast/src/group_near.rt
 #![dialect(Rust)]
@@ -1917,16 +1868,12 @@ pub const CHECK: u32 =
   9;
 pub const COVER: u32 =
   10;
-pub const BLOCKED: u32 =
-  11;
 pub const REFUSED: u32 =
   12;
 pub const GAP: u32 =
   22;
 pub const LATER: u32 =
   29;
-pub const SLIGHT: u32 =
-  30;
 pub const EDGE: u32 =
   31;
 pub const TINY: u32 =
@@ -26296,11 +26243,10 @@ from Rattle.fast.specs.Clause use Ask, table
 from Rattle.fast.specs.Group use After, Driven, Drives, Drives-with, Is-late, Is-time, kind, Lands, Needs,
   NoLater, Reaches, Wants
 from Rattle.fast.specs.GroupRow use speed-down, speed-up, taken
-from Rattle.fast.specs.One use bulk, Counted, doubled, Holds, Level-of, Located, mass, Near, Ordered, part,
-  Rowed, Sees, Side, side, Side-of, Sound, turned, Within
-from Rattle.fast.specs.Steps use Bounds
+from Rattle.fast.specs.One use bulk, Counted, Holds, Level-of, Located, mass, Near, part, Sees, Side, side,
+  Side-of, Sound, turned
 from Rattle.fast.types use group-Known, group_check-Move, group_check-Task, level-Row, level-Sums, level-View,
-  one_check-Stretch, plain-Joint
+  plain-Joint
 from Rattle.pairs.specs use exact, Normal, Pair, Upto
 from Rattle.fast.specs.LeastTime.Contract use real, signed
 from Rattle.fast.specs.LeastTime.Motion use Motion
@@ -26460,14 +26406,6 @@ Gets-to down X q =
 abbrev pub less-than : Float → ℚ
 less-than span =
   ((1 // 1) ⊟ part 51 ⊟ part 52) ⊠ val span
-abbrev pub Awaits : Ask → Float → level-View → one_check-Stretch → Type 1
-Awaits q span v at =
-  let σ =
-  Side-of q v in
-  Ordered σ
-  × Bounds σ at
-  × (Q.𝟘 ≼ val span → (T p h z k c : ℝ) → Rowed σ T p h z k c → Within at σ z k → doubled σ p h z k c ≡ real
-  σ.x → (X : ℝ) → Gets-to v.down X q → real (less-than span) ≤ real q.j * X → T ≤ real q.j * X)
 abbrev pub At-rest : Ask → Type 0
 At-rest q =
   (q.u ≡ Q.𝟘)
@@ -26606,45 +26544,20 @@ abbrev pub Begins : (cap b f span r : Float) → Type 0
 Begins cap b f span r =
   Upto 150 r
   × (Q.𝟘 ≼ val span → val r ≼ val cap ⊠ (val span ⊟ part 50 ⊠ val span ⊞ val b ⊟ val f) ⊞ part 900)
-abbrev pub Leaves-room : level-Sums → level-View → Float → Type 0
-Leaves-room s v y =
-  (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v → let σ =
-  Side-of q v in
-  Q.𝟘 ≺ σ.b → σ.b ⊠ σ.b ≼ val y ⊠ val y ⊞ (σ.r ⊟ σ.l)
 abbrev pub Over : level-Sums → level-View → (y span : Float) → Type 1
 Over s v y span =
   Q.𝟘 ≼ val span → Q.𝟘 ≼ val y → (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v → let σ =
   Side-of q v in
   (p h : ℝ) → Level-of σ p h (real (val y)) 𝟘 → p + p + h + (real (val y) + real (val y)) + real σ.f - real σ.b
   ≤ real (((1 // 1) ⊟ part 50) ⊠ val span)
-abbrev pub Moves-on : Float → Type 0
-Moves-on span =
-  Q.𝟘 ≺ val span
 abbrev pub Tied : Side → Type 0
 Tied σ =
   (σ.l ≺ σ.r)
   ⊎ ((Q.𝟘 ≼ σ.b)
   ⊎ (Q.𝟘 ≼ σ.f))
-abbrev pub Over-gap : level-Sums → level-View → Float → Type 1
-Over-gap s v span =
-  Q.𝟘 ≼ val span → part 200 ≼ val v.b → (o : ℚ) (q : Ask) → Sound q → Holds o q s → Sees q v → let σ =
-  Side-of q v in
-  (σ.r ⊟ σ.l ≼ σ.b ⊠ σ.b)
-  × ((t : ℝ) → 𝟘 ≤ t → t * t ≡ real σ.b * real σ.b - (real σ.r - real σ.l) → real σ.b + real σ.f - t - t ≤ real
-  (((1 // 1) ⊟ part 50) ⊠ val span))
 abbrev pub lesser : Float → Float → Float
 lesser x y =
   cond (F.le x y) x y
-abbrev pub levels-from : Float → one_check-Stretch
-levels-from x =
-  record { from =
-  x; to =
-  of_bits binary64 13830554455654793216; first =
-  of_bits binary64 0; shut =
-  false; ends =
-  0; why =
-  0; near =
-  false }
 abbrev pub Climbs : (a d g : ℚ) → Type 1
 Climbs a d g =
   (p h : ℝ) → 𝟘 ≤ p → p ≤ real a → 𝟘 ≤ h → real a * h ≡ p * h → p * p + p * h ≤ real d → real a * (p + p + h) ≤
@@ -27431,12 +27344,11 @@ pub from Rattle.fast.specs.PlainGroup use Below, Bent, Not-less, Plain-Arrives, 
 pub from Rattle.fast.specs.GroupRow use Amount, Ample, Around, Counts-in, Doubted, Enough, Fitting, Followed,
   Goes-on, Half, Hits, Lasting-for, loses, Meets, Moderate, One-ramp, Onwards, Peaks, Phased, Row-ran,
   same-speeds, Remains, Share, Stays, Travelled, Vague, Wholly, Words-fit
-pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, apart-of, At-rest, Awaits,
-  Barred-from, Barred-until, Begins, Gets-to, Glides, Lasts-exactly, less-than, Paced-to, Climbing, Cruising,
-  Holding, Cleared, Driven-by, Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Kept-row, Knows
-  , Moves-on, Leaves-room, lesser, levels-from, Lost, Measured, Not-beaten, Over, Over-gap, Paced-at, Paced-by
-  , Reads, Rides-by, Rides-own, Drives-own, Lands-own, Own, Above-0, Once-of, Beyond, Rounds, Same-joint,
-  Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
+pub from Rattle.fast.specs.GroupSteps use Above-ends, All-read, Allows, Alone, apart-of, At-rest, Barred-from,
+  Barred-until, Begins, Gets-to, Glides, Lasts-exactly, less-than, Paced-to, Climbing, Cruising, Holding,
+  Cleared, Driven-by, Each-kept, Each-known, Each-seen, Fair, Fresh, Inverse, Is-ramp, Kept-row, Knows, lesser
+  , Lost, Measured, Not-beaten, Over, Paced-at, Paced-by, Reads, Rides-by, Rides-own, Drives-own, Lands-own,
+  Own, Above-0, Once-of, Beyond, Rounds, Same-joint, Steady-ends, Spans, Tied, Task-of, over-speed, ramp-way
 pub mod Paced
 pub from Rattle.fast.specs.Paced use after-wait, soon, Arrive-on, Barred-on, Gone-until, No-shorter, Cycled,
   Stepped, Step-timed, Timed-step, Guessed, Chosen, Sure-chosen, Sure-last, Sure-step, Asks-either, Asks-jerk,

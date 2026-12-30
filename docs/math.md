@@ -897,8 +897,8 @@ it off again changes the speed by `g²/J`, less what the ends already have, and 
     g² ≤ 2 V J + (a0² + af²)/2.
 
 These bounds, for a guess of the time, are the numbers that stand in. The answer counts only if they also hold for its own time, with room for rounding; else its time is the next guess.
-The errors at the end are measured against the limits, so a number that stands in may not be far above what the motion needs either: it has to be below these bounds for eight times the
-time. A number of `10⁹` or more is no limit that the planner takes. Where the bounds ask for one the answer is the error `LimitRange`, also if a motion needs less: the bounds are not sharp.
+How large such a number is says nothing about the errors at the end: for a missing limit only those next to the size of the motion itself count
+([chapter 11](../spec/motion.md#11-all-tolerances)). A number of `10⁹` or more is no limit that the planner takes. Where the bounds ask for one the answer is the error `LimitRange`, also if a motion needs less: the bounds are not sharp.
 
 ## 7. From real numbers to binary64
 
