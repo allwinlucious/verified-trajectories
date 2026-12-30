@@ -4,14 +4,13 @@ from native.List use get_elem?
 from RattleFloats.Ieee use binary64, Float, of_bits
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use List, Some, ◌≡◌
-from Rattle.fast.specs.Clause use Ask, later, table, Within as Alone
-from Rattle.fast.specs.Group use Within
+from Rattle.fast.specs.Clause use Ask, later, table, Within
 from Rattle.fast.specs.GroupNear use Edge, Inside-by, Shuts
 from Rattle.fast.specs.GroupSteps use Fair
 from Rattle.fast.specs.Near use Stands-for
 from Rattle.fast.specs.Plain use Plain-Time
 from Rattle.fast.specs.One use Held, Holds, Sound
-from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Fits, Sided-Motion, Slight, Slight-by
+from Rattle.fast.specs.Sided use Bounds, bounds, Sided-Fits, Sided-Reaches, Slight, Slight-by
 from Rattle.fast.types use gaps-Course, gaps-Level, gaps-Past, gaps-Seen, level-Sums, sided-Sided
 from Rattle.pairs.specs use exact, Normal, part, power, size, Upto
 from Rattle.fast.specs.LeastTime.Contract use real
@@ -62,9 +61,9 @@ Looks-at v q l =
 
 -- So it is seen for each request that these sums are of, and `counts` says that all that `Within` allows counts.
 abbrev pub Viewed : level-Sums → gaps-Seen → Type 0
-Viewed s v = (o : ℚ) (q : Ask) → Sound q → Holds o q s → Looks-at v q (both-ways q) × (IsFinite v.counts × (val v.counts ≺ Q.𝟘))
+Viewed s v = (o : ℚ) (q : Ask) → Sound q → Holds o q s → Looks-at v q (both-ways q) × Slight-by q (both-ways q) v.counts
 
--- The same with limits for each direction, where it is the errors that count against an answer.
+-- The same with limits for each direction.
 abbrev pub Viewed-sided : sided-Sided → gaps-Seen → Type 0
 Viewed-sided x v = (o : ℚ) (q : Ask) → Sound q → Holds o q x.wide → Sided-Fits q x → Looks-at v q (bounds x) × Slight-by q (bounds x) v.counts
 
@@ -75,8 +74,7 @@ Ready v = (q : Ask) × (l : Bounds) × Sound q × Limits q l × Looks-at v q l
 -- The request that a joint is seen for, with its sums.
 abbrev pub Stands : level-Sums → gaps-Seen → Ask → Bounds → Type 0
 Stands s v q l =
-    (o : ℚ) × Sound q × Holds o q s × Limits q l × Looks-at v q l
-    × (((l ≡ both-ways q) × (IsFinite v.counts × (val v.counts ≺ Q.𝟘))) ⊎ Slight-by q l v.counts)
+    (o : ℚ) × Sound q × Holds o q s × Limits q l × Looks-at v q l × Slight-by q l v.counts
 
 abbrev pub Standing : level-Sums → gaps-Seen → Type 0
 Standing s v = (q : Ask) × (l : Bounds) × Stands s v q l
@@ -96,34 +94,17 @@ Left-at v t r =
 abbrev pub One-way : Float → Type 0
 One-way s = IsFinite s × ((val s ≡ nat 1) ⊎ (val s ≡ Q.neg (nat 1)))
 
--- The end of a motion is as near the target as counts: by the row of a group, or, where the limits differ, by that of one joint alone.
-abbrev pub Ends-near : gaps-Seen → Ask → Bounds → (s x y : ℝ) → Type 1
-Ends-near v q l s x y =
-    ((val v.counts ≺ Q.𝟘) × Within table q (3 // 4) s x y) ⊎ ((Q.𝟘 ≼ val v.counts) × Alone table q (3 // 4) s x y × Slight l (3 // 4) s x y)
-
--- A motion within the limits of each direction that takes the time s and ends so.
-abbrev pub Arrives : gaps-Seen → ℝ → Ask → Bounds → Type 1
-Arrives v s q l =
-    (x y : ℝ) × Sided-Motion q l (real q.d + x) (real q.w + y) s
-    × (real q.f ≤ 𝟘 → real (nat 2 ⊠ q.j) * (real q.w + y) + real (q.f ⊠ q.f) ≤ real (nat 2 ⊠ q.j ⊠ l.up))
-    × (𝟘 ≤ real q.f → neg (real (nat 2 ⊠ q.j) * (real q.w + y)) + real (q.f ⊠ q.f) ≤ real (nat 2 ⊠ q.j ⊠ l.down))
-    × Ends-near v q l s x y
-
--- A joint alone, where the errors that count against an answer are there.
-abbrev pub With-errors : level-Sums → gaps-Seen → Type 0
-With-errors s v = Standing s v × (Q.𝟘 ≼ val v.counts)
-
 -- None is shorter than t, times the jerk limit, by more than the tolerance.
-abbrev pub Unbeaten-seen : gaps-Seen → Ask → Bounds → Float → Type 1
-Unbeaten-seen v q l t = (T : ℝ) → 𝟘 ≤ T → Stands-for q t T → (s : ℝ) → Arrives v s q l → T ≤ later s
+abbrev pub Unbeaten-seen : Ask → Bounds → Float → Type 1
+Unbeaten-seen q l t = (T : ℝ) → 𝟘 ≤ T → Stands-for q t T → (s : ℝ) → Sided-Reaches table s q l → T ≤ later s
 
 -- None takes a time between these two.
 abbrev pub Barred : level-Sums → gaps-Seen → (from to : Float) → Type 1
-Barred s v from to = (q : Ask) (l : Bounds) → Stands s v q l → (T : ℝ) → real (val from) ≤ T → T ≤ real (val to) → Arrives v T q l → ⊥
+Barred s v from to = (q : Ask) (l : Bounds) → Stands s v q l → (T : ℝ) → real (val from) ≤ T → T ≤ real (val to) → Sided-Reaches table T q l → ⊥
 
 -- None takes a time from the first of them on that is before the second.
 abbrev pub Barred-before : level-Sums → gaps-Seen → (from to : Float) → Type 1
-Barred-before s v from to = (q : Ask) (l : Bounds) → Stands s v q l → (T : ℝ) → real (val from) ≤ T → T < real (val to) → Arrives v T q l → ⊥
+Barred-before s v from to = (q : Ask) (l : Bounds) → Stands s v q l → (T : ℝ) → real (val from) ≤ T → T < real (val to) → Sided-Reaches table T q l → ⊥
 
 -- The windows are not large, and that of the speed is not next to 0.
 abbrev pub Rooms-over : (speed pace : Float) → Type 0
@@ -141,9 +122,9 @@ abbrev pub Room-over : (m r : Float) → Type 0
 Room-over m r = Upto 100 r × (part 840 ≼ val r) × Over-counts m r
 
 -- Each motion that takes one of these times and counts ends in the window.
-abbrev pub Covers-between : gaps-Seen → Ask → Bounds → (from to speed pace : Float) → Type 1
-Covers-between v q l from to speed pace =
-    (s x y : ℝ) → real (val from) ≤ s → s ≤ real (val to) → Ends-near v q l s x y → Inside-by q speed pace s x y
+abbrev pub Covers-between : Ask → Bounds → (from to speed pace : Float) → Type 1
+Covers-between q l from to speed pace =
+    (s x y : ℝ) → real (val from) ≤ s → s ≤ real (val to) → Within table q (3 // 4) s x y → Slight l (3 // 4) s x y → Inside-by q speed pace s x y
 
 -- ---- One time in one direction
 

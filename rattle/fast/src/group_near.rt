@@ -12,7 +12,7 @@ use crate::group::{Known, spanned};
 use crate::group_answer::{Sides, gently, Fixed, gentle, mix, need, settle};
 use crate::group_check::{Move, around, fair, fitting, inverse, lasting, onwards, room, run, strays_alone, strays_closely, whole};
 use crate::level::{Exact, Row, Sums, view};
-use crate::near::{aimed, missing, slight};
+use crate::near::{self, COUNTS, aimed, missing, slight};
 use crate::plain_near::joined;
 use crate::one_answer::{alone as as_pair, rest_of, together};
 use crate::one_check::{errors, least};
@@ -20,55 +20,6 @@ use crate::twice::{max, min};
 
 // ---- The test
 
-/// Four times what the speeds at the ends lack of the way in the time t, for each second, and a little more.
-#[total]
-fn lacks<level l>(s: &Sums, speeds: f64, t: f64) -> f64
-    where l >= 1, logic l
-    requires { specs.Held s.now × specs.Asked t × specs.Adds s.now speeds }
-    ensures lacks { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Lacks q (specs.val t) result }
-{
-    let way = size(subtract(s.d2, multiply(add(s.u, s.w), exactly(t))).high);
-    size(by(by(4.000000001, sum(way, by(1e-15, by(speeds, t)))), inverse(t)))
-}
-
-/// The acceleration that the errors are counted in, times the time, at every time between two: at most the limit, one at an end, twice the
-/// change of the speed, or four times what the speeds at the ends lack of the way for each second. The last is greatest at one of the two times.
-#[total]
-fn counted<level l>(s: &Sums, speeds: f64, from: f64, to: f64) -> f64
-    where l >= 1, logic l
-    requires { specs.Held s.now × specs.Adds s.now speeds × specs.Since from × specs.Asked to }
-    ensures sized { specs.Counting-up result }
-    ensures counts { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Counts-over q from to result }
-{
-    let most = by(s.cap, to);
-    if !(from > 0.0) {
-        return most;
-    }
-    let ends = by(larger(size(s.a0), size(s.af)), to);
-    let change = by(2.000000001, size(subtract(s.w, s.u).high));
-    smaller(most, larger(larger(ends, change), larger(lacks(s, speeds, from), lacks(s, speeds, to))))
-}
-
-/// What a motion that counts against an answer may miss of the speed, and of the way for each second, at every time between two: the share
-/// `part` of the row of a group. All times the jerk limit.
-#[total]
-pub(crate) fn rooms<level l>(s: &Sums, from: f64, to: f64, part: f64) -> (f64, f64)
-    where l >= 1, logic l
-    requires { specs.Held s.now × specs.Part part × specs.Since from × specs.Asked to × specs.Not-after from to }
-    ensures sizes { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Rooms q result.0 result.1 }
-    ensures covers { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Covers-all q from to result.0 result.1 }
-{
-    let speeds = sum(size(s.u.high), size(s.w.high));
-    let count = counted(s, speeds, from, to);
-    // 2^-43 and 2^-98, 2^-42 and 2^-50, and more than what products next to 0 lose.
-    // The corners are requests in pairs, which lose up to a 2^-99th of the speeds.
-    let speed = sum(by(by(1.1368683772161603e-13, part), smaller(count, s.speed.high)), sum(by(3.2e-30, speeds), 1e-270));
-    let way = by(part, smaller(sum(by(2.2737367544323206e-13, count), sum(by(8.881784197001252e-16, speeds), 1e-270)), by(2.2737367544323206e-13, s.speed.high)));
-    (speed, way)
-}
-
-/// A little more than the three quarters that count.
-const SHARE: f64 = 0.751;
 /// Whether the joint has none up to `to`, by one look at what is known of its fastest motion.
 #[inline(always)]
 #[total]
@@ -81,8 +32,8 @@ pub fn shut_from<level l>(k: &Known, to: f64) -> bool
     if (k.at.why != 0) | (last < 2.0194839173657902e-28) {
         return false;
     }
-    let (speed, pace) = rooms(&k.s, 0.0, last, SHARE);
-    clear(&k.s, &k.v, &k.at, last, speed, pace)
+    let may = near::room(&k.s, COUNTS);
+    clear(&k.s, &k.v, &k.at, last, may, may)
 }
 
 // ---- The search
@@ -185,7 +136,7 @@ pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need:
     let (over, under) = (lasting(s, time, s.a0, s.af), lasting(s, time, -s.a0, -s.af));
     let (may, twice) = errors(s, 0.0, span, true);
     // What misses by more than the check allows is not shown to it.
-    let (most, far) = room(s, all, span, 0.0);
+    let (most, far) = room(s, all, span);
     let (most, far) = (1.000001 * most, 1.000001 * far);
     let mut tried = [false; 5];
     for start in [need, s.cap] {
@@ -214,7 +165,7 @@ pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need:
                 let off = |x: f64, y: f64| (mix * x - (1.0 - mix) * y).abs() - 1e-15 * (x.abs() + y.abs());
                 if (mix >= 0.0) & (off(v, w) <= most) & (off(a, b) <= far) {
                     let q = Move { time, cap, mix, low, high, kinds: 0 };
-                    if strays_closely(s, &t, time, span, &q, 0.0) == 0 {
+                    if strays_closely(s, &t, time, span, &q) == 0 {
                         return Some(q);
                     }
                 }
@@ -224,7 +175,7 @@ pub(crate) fn mixed_closely(s: &Sums, sides: &Sides, time: f64, span: f64, need:
                 if fit & (off.abs() <= twice) {
                     let cap = max(max(row.p, row.z), max(s.a0.abs(), s.af.abs()));
                     let q = Move { time, cap, mix: if down { 0.0 } else { 1.0 }, low: row, high: row, kinds: 2 };
-                    if strays_alone(s, &view(s, down), time, span, &q, 0.0) == 0 {
+                    if strays_alone(s, &view(s, down), time, span, &q) == 0 {
                         return Some(q);
                     }
                 }

@@ -12,22 +12,22 @@ from Rattle.fast.crate.proofs.GroupBase use finite_in
 from Rattle.fast.crate.proofs.PlainBase use bits, less, most, not_less
 from Rattle.fast.crate.proofs.ShortLoop use end_in, no_ramp, way_in
 from Rattle.fast.crate.proofs.SlowPiece use both_true, room_size
-from Rattle.fast.crate.proofs.Viewing use onto, ready_from
+from Rattle.fast.crate.proofs.SidedCounts use covers_between
+from Rattle.fast.crate.proofs.Viewing use errors_in, onto, ready_from
 from Rattle.fast.specs.Clause use Ask
-from Rattle.fast.specs.GroupGaps use At-least-0, Barred, Barred-before, Covers-between, End-over, Limits, Looks-at, One-way, Ramp-below, Ready, Rooms-over, Small-room, Standing, Stands, Stays-any, Stays-short, Timely, Way-over
+from Rattle.fast.specs.GroupGaps use At-least-0, Barred, Barred-before, Covers-between, End-over, Ramp-below, Rooms-over, Small-room, Stands, Stays-any, Stays-short, Timely, Way-over
 from Rattle.fast.specs.GroupNear use Not-after
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Lemmas.LeastTime.Decide use less_by
-from Rattle.fast.specs.One use Sound
 from Rattle.fast.specs.Sided use Bounds, Sided-Motion
 from Rattle.fast.types use gaps-Seen, level-Sums
-from Rattle.pairs.specs use part, power, Upto
+from Rattle.pairs.specs use power, Upto
 from RattleFloats.Ieee use Float
 use RattleFloats.Ieee as F
-from RattleFloats.Proofs.Real use rat_mono, ≤_refl, ≤_trans
+from RattleFloats.Proofs.Real use rat_mono, ≤_trans
 from RattleFloats.Solve.Real use atom, follows, lin, ◌&◌
 use RattleFloats.Solve.Rat as R
-from RattleFloats.Value use IsFinite, val
+from RattleFloats.Value use val
 from reals.Dedekind use ℝ
 from reals.Dedekind.Real use ℝ_field
 from reals.Field.CompleteField use ◌+◌, ◌<◌, ◌≤◌
@@ -58,14 +58,14 @@ end_room least end (L, low_) is =
     split false b e = absurd (false≢true e)
 
 mod _ (s : level-Sums) (v : gaps-Seen) (sign from to may pace : Float) (rooms_ : Rooms-over may pace)
-      (covers : (q : Ask) (l : Bounds) → Stands s v q l → Covers-between v q l from to may pace) where
+      (covers : (q : Ask) (l : Bounds) → Stands s v q l → Covers-between q l from to may pace) where
 
   -- What falls short of the way from one time to the next bars these times.
   pub barred_by : (least end far at next : Float) → End-over v sign may least → val least ≼ val end → Way-over v pace next far → Not-after from at → Not-after next to
       → Stays-short v sign end far at next ⊎ Stays-any v sign far at next → Barred s v at next
-  barred_by least end far at next over_ wide room after_ before_ stays q l stands T low_ high_ (x, y, path, _, _, near) =
+  barred_by least end far at next over_ wide room after_ before_ stays q l stands T low_ high_ (x, y, path, _, _, near, slight) =
       let (_, sound, _, limits, look, _) = stands in
-      let inside = covers q l stands T x y (≤_trans _ _ _ (rat_mono _ _ after_) low_) (≤_trans _ _ _ high_ (rat_mono _ _ before_)) near in
+      let inside = covers q l stands T x y (≤_trans _ _ _ (rat_mono _ _ after_) low_) (≤_trans _ _ _ high_ (rat_mono _ _ before_)) near slight in
       let run = run_of q l sound limits (real q.d + x) (real q.w + y) T path sign in
       let paces = room_size may pace rooms_ in
       let p0 : Q.𝟘 ≼ val pace = R.lin rooms_.3 (reify R.atom) unfold R.follows in tt in
@@ -90,11 +90,11 @@ gaps-short-counted-may-requires k =
     let (one, two, three) = both_true _ _ _ k.if-not-timely-from.is in
     let a = k.timely.ensures.time one in
     let b = k.timely-2.ensures.time two in
-    (k.requires.0, k.requires.1, a, b, most _ _ a.0.0 b.0.0 three)
+    (ready_from k.args.s.now k.args.q.now k.requires.0, errors_in k.args.s.now k.args.q.now k.requires.0, a, b)
 
 pub gaps-short-end_over-least-requires {𝓁} : gaps-short-end_over-least-requires-goal {𝓁}
 gaps-short-end_over-least-requires k =
-    let size_ = room_size _ _ (k.counted-may.ensures.rooms _ k.in-Some.is).0 in
+    let size_ = room_size _ _ k.counted-may.ensures.over in
     (ready_from k.args.s.now k.args.q.now k.requires.0, k.requires.1, size_.0, size_.1)
 
 pub gaps-short-ramp_below-first-requires {𝓁} : gaps-short-ramp_below-first-requires-goal {𝓁}
@@ -105,7 +105,7 @@ gaps-short-returns-then-first-to-clause-barred k _ =
     let (_, two, _) = both_true _ _ _ k.if-not-timely-from.is in
     let b = k.timely-2.ensures.time two in
     let early = less _ _ b.0.0 k.ramp_below-first.ensures.ramp.0.0.0 k.if-first-to.is in
-    (b, λ q l stands T _ high_ (x, y, path, _, _, _). ramp_bars k.args.s.now k.args.q.now _ k.ramp_below-first.ensures.ramp q l stands T (before T _ _ high_ early) x y path)
+    (b, λ q l stands T _ high_ (x, y, path, _, _, _, _). ramp_bars k.args.s.now k.args.q.now _ k.ramp_below-first.ensures.ramp q l stands T (before T _ _ high_ early) x y path)
 
 pub gaps-short-course-x-requires {𝓁} : gaps-short-course-x-requires-goal {𝓁}
 gaps-short-course-x-requires k =
@@ -128,7 +128,7 @@ gaps-short-loop-at-init k =
       | inl w ↦
         subst (λ z. Timely z × Not-after k.args.from z × Not-after z k.args.to × Barred-before k.args.s.now k.args.q.now k.args.from z) (sym w.start-is)
           (ramp.0, R.lin (less _ _ a.0.0 ramp.0.0.0 w.if-first-from.is) (reify R.atom) unfold R.follows in tt, not_less _ _ b.0.0 ramp.0.0.0 k.if-first-to.is,
-            λ q l stands T _ early (x, y, path, _, _, _). ramp_bars k.args.s.now k.args.q.now _ ramp q l stands T early x y path)
+            λ q l stands T _ early (x, y, path, _, _, _, _). ramp_bars k.args.s.now k.args.q.now _ ramp q l stands T early x y path)
       | inr w ↦
         subst (λ z. Timely z × Not-after k.args.from z × Not-after z k.args.to × Barred-before k.args.s.now k.args.q.now k.args.from z) (sym w.start-is)
           (a, R.lin tt (reify R.atom) unfold R.follows in tt, most _ _ a.0.0 b.0.0 three, λ q l stands T low_ early _. not-lt_of_≤ _ _ low_ early)
@@ -137,7 +137,7 @@ gaps-short-loop-at-init k =
 pub gaps-short-way_over-far-requires {𝓁} : gaps-short-way_over-far-requires-goal {𝓁}
 gaps-short-way_over-far-requires k =
     let (_, two, _) = both_true _ _ _ k.if-not-timely-from.is in
-    let size_ = pace_size _ _ (k.counted-may.ensures.rooms _ k.in-Some.is).0 in
+    let size_ = pace_size _ _ k.counted-may.ensures.over in
     (ready_from k.args.s.now k.args.q.now k.requires.0, k.timely-2.ensures.time two, size_.0, size_.1)
 
 pub gaps-short-cruised-requires {𝓁} : gaps-short-cruised-requires-goal {𝓁}
@@ -151,11 +151,11 @@ pub gaps-short-returns-then-at-cruise-clause-barred {𝓁} : gaps-short-returns-
 gaps-short-returns-then-at-cruise-clause-barred k yes_ = elim k.after-if-far-le.branch [
     | inl way ↦
       let (_, two, _) = both_true _ _ _ k.if-not-timely-from.is in
-      let (rooms_, covers) = k.counted-may.ensures.rooms _ k.in-Some.is in
+      let covers : (q : Ask) (l : Bounds) → Stands k.args.s.now k.args.q.now q l → Covers-between q l k.args.from k.args.to k.counted-may.result.0 k.counted-may.result.1 = λ q l stands. covers_between k.args.s.now k.args.q.now q l k.args.from k.args.to _ _ stands (k.timely.ensures.time (both_true _ _ _ k.if-not-timely-from.is).0).0.1 k.counted-may.ensures.more.0 k.counted-may.ensures.more.1 in
       let (_, after_, _, bars) = k.loop-at.invariant in
       (k.timely-2.ensures.time two,
         onto k.args.s.now k.args.q.now bars
-          (barred_by k.args.s.now k.args.q.now k.args.sign k.args.from k.args.to _ _ rooms_ covers _ _ _ _ _ k.end_over-least.ensures.end
+          (barred_by k.args.s.now k.args.q.now k.args.sign k.args.from k.args.to _ _ k.counted-may.ensures.over covers _ _ _ _ _ k.end_over-least.ensures.end
             (end_room _ _ k.end_over-least.ensures.end.1 k.if-not-end-end.is).1 k.way_over-far.ensures.far after_ (R.lin tt (reify R.atom) unfold R.follows in tt)
             (inl (way.cruised.ensures.falls way.if-cruised.is))))
     | inr way ↦ absurd (false≢true (sym way.value-is ∙ yes_))
@@ -164,7 +164,7 @@ gaps-short-returns-then-at-cruise-clause-barred k yes_ = elim k.after-if-far-le.
 pub gaps-short-way_over-far-2-requires {𝓁} : gaps-short-way_over-far-2-requires-goal {𝓁}
 gaps-short-way_over-far-2-requires k =
     let (one, _, _) = both_true _ _ _ k.if-not-timely-next.is in
-    let size_ = pace_size _ _ (k.counted-may.ensures.rooms _ k.in-Some.is).0 in
+    let size_ = pace_size _ _ k.counted-may.ensures.over in
     (ready_from k.args.s.now k.args.q.now k.requires.0, k.timely-3.ensures.time one, size_.0, size_.1)
 
 pub gaps-short-rowed-requires {𝓁} : gaps-short-rowed-requires-goal {𝓁}
@@ -186,11 +186,11 @@ pub gaps-short-returns-then-next-to-clause-barred {𝓁} : gaps-short-returns-th
 gaps-short-returns-then-next-to-clause-barred k _ =
     let (_, two, _) = both_true _ _ _ k.if-not-timely-from.is in
     let (one, _, three) = both_true _ _ _ k.if-not-timely-next.is in
-    let (rooms_, covers) = k.counted-may.ensures.rooms _ k.in-Some.is in
+    let covers : (q : Ask) (l : Bounds) → Stands k.args.s.now k.args.q.now q l → Covers-between q l k.args.from k.args.to k.counted-may.result.0 k.counted-may.result.1 = λ q l stands. covers_between k.args.s.now k.args.q.now q l k.args.from k.args.to _ _ stands (k.timely.ensures.time (both_true _ _ _ k.if-not-timely-from.is).0).0.1 k.counted-may.ensures.more.0 k.counted-may.ensures.more.1 in
     let (_, after_, _, bars) = k.loop-at.invariant in
     let to_ = k.timely-2.ensures.time two in
     let next_ = k.timely-3.ensures.time one in
-    let piece = barred_by k.args.s.now k.args.q.now k.args.sign k.args.from k.args.to _ _ rooms_ covers _ _ _ _ _ k.end_over-least.ensures.end
+    let piece = barred_by k.args.s.now k.args.q.now k.args.sign k.args.from k.args.to _ _ k.counted-may.ensures.over covers _ _ _ _ _ k.end_over-least.ensures.end
           (end_room _ _ k.end_over-least.ensures.end.1 k.if-not-end-end.is).1 k.way_over-far-2.ensures.far after_ (most _ _ next_.0.0 to_.0.0 three)
           (elim k.not-then-not-peaked.branch [ | inl w ↦ inl (w.rowed.ensures.falls w.if-rowed.is) | inr w ↦ inr (w.peaked.ensures.falls w.if-not-peaked.is) ]) in
     (to_, λ q l stands T low_ high_ reach.
@@ -200,12 +200,12 @@ pub gaps-short-loop-at-preserved {𝓁} : gaps-short-loop-at-preserved-goal {�
 gaps-short-loop-at-preserved k =
     let (_, two, _) = both_true _ _ _ k.if-not-timely-from.is in
     let (one, up, three) = both_true _ _ _ k.if-not-timely-next.is in
-    let (rooms_, covers) = k.counted-may.ensures.rooms _ k.in-Some.is in
+    let covers : (q : Ask) (l : Bounds) → Stands k.args.s.now k.args.q.now q l → Covers-between q l k.args.from k.args.to k.counted-may.result.0 k.counted-may.result.1 = λ q l stands. covers_between k.args.s.now k.args.q.now q l k.args.from k.args.to _ _ stands (k.timely.ensures.time (both_true _ _ _ k.if-not-timely-from.is).0).0.1 k.counted-may.ensures.more.0 k.counted-may.ensures.more.1 in
     let (at_, after_, _, bars) = k.loop-at.invariant in
     let to_ = k.timely-2.ensures.time two in
     let next_ = k.timely-3.ensures.time one in
     let before_ = most _ _ next_.0.0 to_.0.0 three in
-    let piece = barred_by k.args.s.now k.args.q.now k.args.sign k.args.from k.args.to _ _ rooms_ covers _ _ _ _ _ k.end_over-least.ensures.end
+    let piece = barred_by k.args.s.now k.args.q.now k.args.sign k.args.from k.args.to _ _ k.counted-may.ensures.over covers _ _ _ _ _ k.end_over-least.ensures.end
           (end_room _ _ k.end_over-least.ensures.end.1 k.if-not-end-end.is).1 k.way_over-far-2.ensures.far after_ before_
           (elim k.not-then-not-peaked.branch [ | inl w ↦ inl (w.rowed.ensures.falls w.if-rowed.is) | inr w ↦ inr (w.peaked.ensures.falls w.if-not-peaked.is) ]) in
     (next_, R.lin (R.◌&◌ after_ (most _ _ at_.0.0 next_.0.0 up)) (reify R.atom) unfold R.follows in tt, before_,
