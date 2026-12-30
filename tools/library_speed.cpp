@@ -6,9 +6,10 @@
 //     library_speed RUNS REPS < cases       a case: KIND CONTROL p v a  p v a  v_max a_max j_max
 // Prints for each kind, in one row per run: KIND CASES plan_ns sample_ns, and once: KIND slowest_plan_ns
 // (the slowest case, each case at its fastest of the runs, so that interruptions do not count).
-//     library_speed (plan | sample | follow | replan) JOINTS (rest | moving | through | short | short-moving) (jerk | nojerk) ROUNDS CASES SEED
+//     library_speed (plan | sample | samples | follow | replan) JOINTS (rest | moving | through | own | short | short-moving) (jerk | nojerk) ROUNDS CASES SEED
 // is the only call of a build with -DWITHOUT_RUCKIG, for two versions of the library on the same moves. It prints one JSON object with
-// the time per call in each round and a digest of each answer. `short` and `short-moving` are loops with a short cycle, from rest and from a start in motion. With 0 rounds it makes one that callgrind counts (--collect-atstart=no).
+// the time per call in each round and a digest of each answer. `samples` reads all joints, 4 or 7, in one call; `own` is in motion, each joint by itself.
+// `short` and `short-moving` are loops of the first millisecond with a short cycle, from rest and from a start in motion. With 0 rounds it makes one that callgrind counts (--collect-atstart=no).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -43,12 +44,13 @@ template <size_t N> struct Moves {
     std::mt19937_64 random;
     double draw(double low, double high) { return low + (high - low) * ((random() >> 11) * 0x1p-53); }
 
-    std::array<motion_joint, N> joints(const std::string &start, bool jerk) {
+    std::array<motion_joint, N> joints(const std::string &start, bool jerk, double j_max = 0) {  // 0: a random one
         std::array<motion_joint, N> all;
         for (motion_joint &q : all) {
             q = motion_joint{};
-            q.mode = MOTION_TIME, q.control = MOTION_POSITION;
+            q.mode = start == "own" ? MOTION_INDEPENDENT : MOTION_TIME, q.control = MOTION_POSITION;
             q.limits.v_max = draw(0.5, 3), q.limits.a_max = draw(1, 10), q.limits.j_max = draw(10, 100);
+            if (j_max != 0) q.limits.j_max = j_max;
             q.current.p = draw(-3, 3), q.target.p = draw(-3, 3);
             if (start != "rest") do {
                 q.current.v = draw(-.8, .8) * q.limits.v_max;
@@ -103,7 +105,15 @@ template <size_t N> struct Controlled {
 const double CYCLE = 0.005;  // of the control loops, in seconds
 
 #ifdef WITHOUT_RUCKIG
-const double SHORT_CYCLE = 0.00005;  // of those that stay in the first millisecond of a motion
+// The loops that stay in the first millisecond of a motion: the first cycle, which plans, and 19 that follow. All joints have this jerk limit.
+const double SHORT_CYCLE = 0.00005, SHORT_JERK = 7;
+
+#ifdef OF_MAIN  // it may be from before this function: then each joint is a call
+extern "C" uint32_t motion_moves_sample(const motion_move *, size_t, double, motion_state *, size_t) __attribute__((weak));
+static const bool reads_all = motion_moves_sample != nullptr;
+#else
+static const bool reads_all = true;
+#endif
 
 template <size_t N> struct Versions : Moves<N> {
     std::vector<uint64_t> digests;  // of the bits of every answer
@@ -137,14 +147,15 @@ template <size_t N> struct Versions : Moves<N> {
         }
     }
 
-    static bool sampled(const motion_trajectory &one, const std::array<motion_move, N> &plan, double t, std::array<motion_state, N> &s) {
+    static bool sampled(const motion_trajectory &one, const std::array<motion_move, N> &plan, double t, std::array<motion_state, N> &s, bool all = false) {
+        if (all && reads_all) return motion_moves_sample(plan.data(), N, t, s.data(), N) == MOTION_OK;
         if (N == 1) return motion_sample(&one, t, &s[0]) == MOTION_OK;
         bool ok = true;
         for (size_t k = 0; k < N; ++k) ok &= motion_move_sample(&plan[k], t, &s[k]) == MOTION_OK;
         return ok;
     }
 
-    void plan_or_sample(bool sample, const std::string &start, bool jerk, bool last, size_t cases) {
+    void plan_or_sample(bool sample, bool all, const std::string &start, bool jerk, bool last, size_t cases) {
         auto plan = [&](size_t i) {
             return N == 1 ? motion_plan(&inputs[i], &singles[i])
                           : motion_plan_joints(moves[i].data(), N, nullptr, plans[i].data(), N, nullptr, nullptr);
@@ -162,7 +173,7 @@ template <size_t N> struct Versions : Moves<N> {
         }
         size_t errors = 0;
         measure([&] {
-            if (sample) for (size_t i = 0; i < cases; ++i) errors += !sampled(singles[i], plans[i], times[i], states[i]);
+            if (sample) for (size_t i = 0; i < cases; ++i) errors += !sampled(singles[i], plans[i], times[i], states[i], all);
             else for (size_t i = 0; i < cases; ++i) errors += plan(i) != MOTION_OK;
         });
         calls += cases, refused += errors;
@@ -184,9 +195,9 @@ template <size_t N> struct Versions : Moves<N> {
 
     // From rest: the first cycle, which plans, and the 20 that follow it. In motion: the cycles of the loop next to Ruckig, a new target after
     // every 20 that follow.
-    void loop(bool replan, bool moving, const std::string &start, bool jerk, double cycle, bool last, size_t cases) {
+    void loop(bool replan, bool moving, const std::string &start, bool jerk, bool brief, bool last, size_t cases) {
         for (size_t i = 0; i < cases; ++i) {
-            Controlled<N> loop(this->joints(start, jerk), cycle);
+            Controlled<N> loop(this->joints(start, jerk, brief ? SHORT_JERK : 0), brief ? SHORT_CYCLE : CYCLE);
             if (last) digests.push_back(0);
             auto cycles = [&](bool wanted, int count) {
                 std::array<motion_state, 20> states;
@@ -207,7 +218,7 @@ template <size_t N> struct Versions : Moves<N> {
             };
             cycles(replan && !moving, 1);
             for (int part = 0; part < (moving ? 5 : 1); ++part) {
-                cycles(!replan, 20);
+                cycles(!replan, brief ? 19 : 20);
                 if (!moving) continue;
                 for (size_t k = 0; k < N; ++k) loop.aim(k, this->draw(-3, 3));
                 cycles(replan, 1);
@@ -222,13 +233,13 @@ template <size_t N> struct Versions : Moves<N> {
             const int asked = rounds;
             if (round < 0) rounds = 1;
             ns = 0, calls = refused = 0;
-            if (what == "plan" || what == "sample") {
+            if (what != "follow" && what != "replan") {
                 if (round < 0) this->random.seed(seed);
-                plan_or_sample(what == "sample", start, jerk, last, cases);
+                plan_or_sample(what != "plan", what == "samples", start, jerk, last, cases);
             } else {
                 this->random.seed(seed);
                 loop(what == "replan", start == "moving", start == "short-moving" ? "moving" : "rest", jerk,
-                     start.rfind("short", 0) == 0 ? SHORT_CYCLE : CYCLE, last, cases);
+                     start.rfind("short", 0) == 0, last, cases);
             }
             rounds = asked;
             if (round >= 0 && rounds) means.push_back(ns / calls);
@@ -543,7 +554,9 @@ int main(int argc, char **argv) {
     if (argc != 8) return 2;
     time_the_clock();
     const int joints = std::atoi(argv[2]);
+    if (joints == 1 && std::string(argv[1]) == "samples") return 2;  // one joint is a motion_trajectory here
     if (joints == 1) versions<1>(argv);
+    else if (joints == 4) versions<4>(argv);
     else if (joints == 7) versions<7>(argv);
     else return 2;
 }

@@ -122,6 +122,25 @@ def joints_job(library, joints, *settings):
     return run
 
 
+def moves_job(library, joints, *settings):
+    """All joints of a plan in one call of motion_moves_sample, or None if the library is from before this function."""
+    def run():
+        if not hasattr(library, "motion_moves_sample"):
+            return None
+        sample = library.motion_moves_sample
+        sample.restype = ctypes.c_uint32
+        sample.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_double, ctypes.c_void_p, ctypes.c_size_t]
+        record = Record()
+        count = len(joints)
+        raw = room(motion._Move * count)
+        library.motion_plan_joints(motion._requests(joints), count, ctypes.byref(motion._Settings(*settings)), raw, count, None, None)
+        for t in (0.0, 0.3, 1e9):
+            states = room(motion._State * count)
+            record.call(sample(raw, count, t, states, count), states)
+        return record.done()
+    return run
+
+
 def stop_job(library, state, limits):
     def run():
         record = Record()
@@ -263,6 +282,7 @@ def jobs(library):
             out.append((f"axes {i} line {line}", axes_job(library, m, line)))
     for i, joints in enumerate(itertools.chain(check_joint_modes.FIXED, check_joint_modes.calls(rng, 60))):
         out.append((f"joints {i}", joints_job(library, joints)))
+        out.append((f"moves {i}", moves_job(library, joints)))
         if not isinstance(check_joint_modes.expected(joints), set) and i % 3 == 0:
             out.append((f"loop {i}", joint_loop_job(library, joints, 2.0 ** -7, (0.25, 0.0, 0.0))))
     for i in range(40):

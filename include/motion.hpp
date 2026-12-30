@@ -166,12 +166,12 @@ Reason reason(Function function, const In &...in) noexcept {
     return out;
 }
 
-// Writes the states of `size` joints to three containers of that size; `state(i)` is that of joint i.
+// Writes the states of the joints from `first` up to `end` to three containers; `state(i)` is that of joint i.
 template <class Get, class P, class V, class A>
-void write(std::size_t size, Get state, P &p, V &v, A &a) {
+void write(std::size_t first, std::size_t end, Get state, P &p, V &v, A &a) {
     static_assert(std::is_same_v<decltype(at(p, 0)), double &> && std::is_same_v<decltype(at(v, 0)), double &> &&
                   std::is_same_v<decltype(at(a, 0)), double &>, "states are written to containers of double");
-    for (std::size_t i = 0; i < size; i++) {
+    for (std::size_t i = first; i < end; i++) {
         const State one = state(i);
         at(p, i) = one.p;
         at(v, i) = one.v;
@@ -179,22 +179,44 @@ void write(std::size_t size, Get state, P &p, V &v, A &a) {
     }
 }
 
-// All joints of a plan at one time. Every joint is asked before anything is written. Changed floating-point settings are the error of no
-// joint, also if there is none. No memory is taken from the heap: from 65 joints on each state is computed twice instead.
-template <class Plan, class P, class V, class A>
-Status sample(const Plan &plan, double t, P &p, V &v, A &a) {
-    if (plan.size() == 0 && Error(motion_sample(nullptr, t, nullptr)) == Error::float_settings) return Error::float_settings;
-    State states[64];
-    const bool kept = plan.size() <= 64;
-    for (std::size_t i = 0; i < plan.size(); i++) {
-        const Result<State> one = plan[i].sample(t);
-        const Error error = one.error();
-        if (error == Error::float_settings) return error;
-        if (error != Error::none) return {error, i < MOTION_NO_JOINT ? static_cast<std::uint32_t>(i) : MOTION_NO_JOINT};
-        if (kept) states[i] = one.value();
+// Changed floating-point settings are the error of no joint.
+inline Status joint_status(std::uint32_t code, std::size_t joint) {
+    return status(code, Error(code) != Error::float_settings && joint < MOTION_NO_JOINT ? static_cast<std::uint32_t>(joint) : MOTION_NO_JOINT);
+}
+
+// The states of `count` joints from `first` on.
+inline Status read(const std::vector<motion_trajectory> &joints, std::size_t first, std::size_t count, double t, State *out) {
+    for (std::size_t i = 0; i < count; i++) {
+        const std::uint32_t code = motion_sample(&joints[first + i], t, &out[i]);
+        if (code != MOTION_OK) return joint_status(code, first + i);
     }
-    if (!all_have(plan.size(), p, v, a)) return Error::invalid_input;
-    write(plan.size(), [&](std::size_t i) { return kept ? states[i] : plan[i].sample(t).value(); }, p, v, a);
+    return Done{};
+}
+inline Status read(const std::vector<motion_move> &joints, std::size_t first, std::size_t count, double t, State *out) {
+    const std::uint32_t code = motion_moves_sample(&joints[first], count, t, out, count);
+    if (code == MOTION_OK) return Done{};
+    std::size_t i = 0;  // the call does not say which joint: it is the first one with an error
+    while (i + 1 < count && motion_move_sample(&joints[first + i], t, &out[i]) == MOTION_OK) i++;
+    return joint_status(code, first + i);
+}
+
+// All joints of a plan at one time. Every joint is asked before anything is written. Changed floating-point settings are an error also
+// if there is no joint. No memory is taken from the heap: from 65 joints on each state is computed twice instead.
+template <class Joints, class P, class V, class A>
+Status sample(const Joints &joints, double t, P &p, V &v, A &a) {
+    if (joints.empty() && Error(motion_sample(nullptr, t, nullptr)) == Error::float_settings) return Error::float_settings;
+    State states[64];
+    const std::size_t size = joints.size(), most = 64;
+    for (std::size_t first = 0; first < size; first += most) {
+        const Status done = read(joints, first, std::min(most, size - first), t, states);
+        if (!done.ok()) return done;
+    }
+    if (!all_have(size, p, v, a)) return Error::invalid_input;
+    for (std::size_t first = 0; first < size; first += most) {
+        const std::size_t count = std::min(most, size - first);
+        if (size > most) read(joints, first, count, t, states).value();
+        write(first, first + count, [&](std::size_t i) { return states[i - first]; }, p, v, a);
+    }
     return Done{};
 }
 
@@ -298,7 +320,7 @@ struct Trajectories {
     std::size_t size() const { return axes.size(); }
     Trajectory operator[](std::size_t i) const { return {axes[i]}; }  // i < size()
     template <class P, class V, class A>
-    Status sample(double t, P &&p, V &&v, A &&a) const { return detail::sample(*this, t, p, v, a); }
+    Status sample(double t, P &&p, V &&v, A &&a) const { return detail::sample(axes, t, p, v, a); }
 };
 
 inline Result<Trajectories> plan_axes(const Axes &input) {
@@ -336,7 +358,7 @@ struct JointsOutput {
     template <class P, class V, class A>
     Status states(P &&p, V &&v, A &&a) const {
         if (!detail::all_have(count, p, v, a)) return Error::invalid_input;
-        detail::write(count, [this](std::size_t i) { return joints[i].state; }, p, v, a);
+        detail::write(0, count, [this](std::size_t i) { return joints[i].state; }, p, v, a);
         return Done{};
     }
 };
@@ -435,7 +457,7 @@ struct Moves {
     std::size_t size() const { return joints.size(); }
     Move operator[](std::size_t i) const { return {joints[i]}; }  // i < size()
     template <class P, class V, class A>
-    Status sample(double t, P &&p, V &&v, A &&a) const { return detail::sample(*this, t, p, v, a); }
+    Status sample(double t, P &&p, V &&v, A &&a) const { return detail::sample(joints, t, p, v, a); }
     // `last` is the duration of the whole plan; `first` is less where joints arrive separately.
     Result<Span> duration() const { return detail::call(Span{}, motion_moves_duration, joints.data(), joints.size()); }
 };

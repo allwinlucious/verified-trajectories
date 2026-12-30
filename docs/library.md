@@ -83,6 +83,7 @@ in `MOTION_VERSION`, the version.
 | `motion_duration(const motion_trajectory *, double *)` | the duration in seconds |
 | `motion_recovery(const motion_trajectory *, double *)` | the time until which the motion may be past a limit: 0 for a start within them |
 | `motion_move_sample(const motion_move *, double t, motion_state *)`, `motion_move_duration(const motion_move *, double *)`, `motion_move_jerk(const motion_move *, double t, double *)`, `motion_move_recovery(const motion_move *, double *)` | the same for one joint of `motion_plan_joints` |
+| `motion_moves_sample(const motion_move *, size_t count, double t, motion_state *, size_t out_count)` | the states of all joints of a plan at `t`, as `motion_move_sample` gives them, [mostly in less time](performance.md#the-control-loop) than a call for each; it stops at the first joint with an error |
 | `motion_moves_duration(const motion_move *, size_t count, motion_span *)` | how long a whole plan of `motion_plan_joints` takes: when its first and its last joint end, and which these are |
 | `motion_replan(motion_held *, uint64_t count, double cycle, const motion_input *)` | for a loop that plans in every cycle: keeps the rest of the motion held unless a new one is strictly shorter, the input asks for something else, or the state is not on it at `count * cycle`. Start with a zeroed `motion_held`, which only this function writes; `cycle` is the nominal period, not a measured one |
 | `motion_jerk(const motion_trajectory *, double t, double *)` | the jerk from `t >= 0` on |
@@ -143,6 +144,8 @@ for (bool finished = false; !finished;) {
 - **Joints:** their number is known when the program runs. The numbers come from and go to any container with `size()` and
   `[]`: `std::vector`, `std::array`, an Eigen vector. Containers of different sizes are refused as `invalid_input`.
   `JointsController::create(cycle, joints)` takes the memory for this many joints. `update` with more is refused, and its output is a view into the controller, valid until the next successful `update`.
+- **Samples of a plan:** `plan.sample(t, position, velocity, acceleration)` reads all joints at one time, for `motion::plan_joints` with
+  `motion_moves_sample`: one call for up to 64 joints, and for more two calls for each 64, as nothing is written before every joint is asked. An error names the first joint that has one, and nothing is written then. `plan[i].sample(t)` reads one joint.
 - **Questions about a motion** are methods of `motion::Trajectory` and `motion::Move`: `extrema()`, `first_time_at(position, after)`, `first_time_at_speed(speed, after)`
   and `phases()`, as [below](#how-far-a-motion-goes-and-when-it-is-at-a-position).
 - **Other structs** are those of C, with the constants `MOTION_...`. `motion::Replanner` is `motion_replan` with its memory.
@@ -491,7 +494,8 @@ their durations can differ by rounding, so do not compare the two for equality t
 after a start outside the limits and toward zero otherwise. So `first` can even be one rounding step more than `last`, where the two ends are that close. In C this is `motion_moves_duration`, for `motion_plan_joints`, and in
 C++ `Moves::duration()`.
 
-In C the motions of `motion_plan_joints` are read with `motion_move_sample`, `motion_move_duration`, `motion_move_recovery` and `motion_move_jerk`.
+In C the motions of `motion_plan_joints` are read with `motion_move_sample`, `motion_move_duration`, `motion_move_recovery` and `motion_move_jerk`, and
+all of them at one time with `motion_moves_sample`, which C++ calls in `Moves::sample`. Python reads each joint by itself.
 
 ### Once per control cycle
 
