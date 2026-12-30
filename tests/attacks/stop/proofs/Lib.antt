@@ -7,15 +7,16 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ◌^◌
 from RattleFloats.Proofs.Fractions use zero-//
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
-from RattleGenerated.Prelude use Bool, Err, false, None, Ok, Option, Result, Some, true, ℕ, ◌≡◌, ◌+◌ as ◌+ₙ◌
+from RattleGenerated.Prelude use Bool, Err, false, None, Ok, Option, Result, Some, true, ℕ, ◌<◌, ◌≡◌, ◌+◌ as ◌+ₙ◌
 from Rattle.attack_stop.specs use Before, Found, with
 from Rattle.motion.specs use value
 from Rattle.attack_stop.crate.needs use other-signed_zero-returns-clause-before-goal, other-stalled-returns-clause-before-goal
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.specs.Braking use Floor, Lengths, most-rate, needed, Pushed, settling, start-rate
+from Rattle.motion.specs.Braking use Floor, gap, Lengths, most-rate, needed, Pushed, settling, start-rate
 from Rattle.motion.specs.Lemmas.Limits use limit-finite, limit-low
+from Rattle.motion.specs.Lemmas.OneStop use one-answer
 from Rattle.motion.specs.Lemmas.Words use close, nonneg, tiny, tiny-pos
-from Rattle.motion.specs.Stop use Inside, Stoppable, Stops
+from Rattle.motion.specs.Stop use Inside, still, Stoppable, Stops
 from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory
 from native.Rat use total
 from std.Bool use cond
@@ -70,9 +71,9 @@ is-found (Err _) = None
 -- From 1 m/s or more with no acceleration the first ramp is longer than 0 s, also under limits that differ by direction.
 pub stalled-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Stoppable s l → value (to_bits s.a) ≡ 𝟘 → nat 1 ≤ value (to_bits s.v)
     → tr.w0 ≡ 0 → Stops s l (Ok tr) → ⊥
-stalled-refused s l tr ready flat fast still (inl (_, bad)) = absurd (none-ne-some tr (sym (ap is-found bad)))
-stalled-refused s l tr ready flat fast still (inr (_, inr (not, _))) = not ready
-stalled-refused s l tr (_, (_, (low, _, lj), _)) flat fast still (inr (_, inl (_, (down, p, w0, w1, w2, (push, lengths), _, is)))) =
+stalled-refused s l tr ready flat fast at-once (inl (_, bad)) = absurd (none-ne-some tr (sym (ap is-found bad)))
+stalled-refused s l tr ready flat fast at-once (inr (_, inr (not, _))) = not ready
+stalled-refused s l tr (_, (_, (low, _, lj), _)) flat fast at-once (inr (_, inl (_, (down, p, w0, w1, w2, (push, lengths), _, _, is)))) =
     by down push lengths
   where
     v : ℚ
@@ -85,8 +86,8 @@ stalled-refused s l tr (_, (_, (low, _, lj), _)) flat fast still (inr (_, inl (_
     b = value (to_bits s.a)
 
     -- 2j times the speed is not lost in a, which is 0.
-    pushed : settling s l ≡ nat 2 * j * v
-    pushed = plain (leb 𝟘 b)
+    pushed : settling s still l ≡ nat 2 * j * v
+    pushed = ap (λ g. nat 2 * j * g + cond (leb 𝟘 b) (b * b) (neg (b * b))) (lin none (reify atom) unfold follows in tt) ∙ plain (leb 𝟘 b)
       where
         plain : (c : Bool) → nat 2 * j * v + cond c (b * b) (neg (b * b)) ≡ nat 2 * j * v
         plain true = lin (multiple b flat) (reify atom) unfold follows in tt
@@ -106,10 +107,10 @@ stalled-refused s l tr (_, (_, (low, _, lj), _)) flat fast still (inr (_, inl (_
     first : value 1 ≤ tiny + tiny
     first = lin (close 0 omega & none & total _ _ tiny-pos) (reify atom) unfold follows in tt
 
-    by : (down : Bool) → Pushed down (settling s l) → Lengths (start-rate down s) j (needed down s l) (most-rate down l) p w0 w1 w2 → ⊥
+    by : (down : Bool) → Pushed down (settling s still l) → Lengths (start-rate down s) j (needed down s still l) (most-rate down l) p w0 w1 w2 → ⊥
     by false slow _ = absurd (lin (slow & pushed & faster) (reify atom) unfold follows in tt)
     by true _ ((_, peak), ramp, _, _) =
-        let zero : w0 ≡ 0 = sym (ap (λ x. x.w0) is) ∙ still in
+        let zero : w0 ≡ 0 = sym (ap (λ x. x.w0) is) ∙ at-once in
         let short : value p ≤ 1 // (2 ^ 190) = elim (subst (Floor (value p - neg b) j) zero ramp).3 [
           | inl e ↦ absurd (omega only (e))
           | inr h ↦
@@ -132,6 +133,10 @@ stalled-refused s l tr (_, (_, (low, _, lj), _)) flat fast still (inr (_, inl (_
 pub signed-zero-refused : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Stoppable s l → tr.w1 ≡ 9223372036854775808 → Stops s l (Ok tr) → ⊥
 signed-zero-refused s l tr ready zero (inl (_, bad)) = absurd (none-ne-some tr (sym (ap is-found bad)))
 signed-zero-refused s l tr ready zero (inr (_, inr (not, _))) = not ready
-signed-zero-refused s l tr ready zero (inr (_, inl (_, (down, p, w0, w1, w2, (_, lengths), _, is)))) =
+signed-zero-refused s l tr ready zero (inr (_, inl (_, (down, p, w0, w1, w2, (_, lengths), _, _, is)))) =
     let same : w1 ≡ 9223372036854775808 = sym (ap (λ x. x.w1) is) ∙ zero in
     elim lengths.2 [ | inl h ↦ absurd (omega only (h.1, same)) | inr h ↦ absurd (omega only (h.1.1, same)) ]
+
+-- And no other answer than that of `stop` is allowed, from any state.
+pub others-refused : (s : input-State) (l : input-Limits) (r other : Result sample-Trajectory input-Error) → to_bits s.a < 2 ^ 64 → Stops s l r → ¬ (r ≡ other) → Stops s l other → ⊥
+others-refused s l r other range said differ allowed = differ (one-answer s l r other range said allowed)

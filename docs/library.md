@@ -386,7 +386,7 @@ while True:
 - An error leaves the controller as it was. In particular a `stop` that raises does not stop. It raises for a limit
   out of range (`v_max` too), a stop of more than 7000 s, with a jerk limit an acceleration about four billion times `a_max` or more (too far outside, as [above](#a-start-outside-the-limits)), where `a_min` differs from `-a_max` an acceleration past one of the two by more than its [rounding](../spec/motion.md#promise-a-stop-under-limits-per-direction), and before the first `update`. Limits that are
   infinite or zero are taken, but some of them leave no stop: a joint that moves cannot come to rest with `a_max=0` (`NoMotion`), there is no
-  fastest stop with neither `a_max` nor `j_max` (`Unbounded`), and without `a_max` a stop might need 1e9 or more (`LimitRange`).
+  fastest stop with neither `a_max` nor `j_max` (`Unbounded`), and without `a_max` the shortest stop can need an acceleration of 1e9 or more (`LimitRange`).
 
 ### A loop without a controller
 
@@ -620,5 +620,5 @@ passes in. [What no contract covers](trust.md#what-no-contract-covers) lists the
   ([which ones](../spec/motion.md#what-is-accepted)). Velocity control has no speed limit.
 - **Where a motion ends is bounded more loosely than how long it takes.** The [allowance](../spec/motion.md#11-all-tolerances)
   follows the size of the motion. It can exceed a very small distance if the joint is moving at the start or the end.
-- **No running time is proved, only [a number of steps](../spec/motion.md#promise-the-work-is-bounded), and not for every call:** none for a call that plans, none for a stop with some infinite and zero limits or from an acceleration past its limit, and none for the loop for several joints as a
+- **No running time is proved, only [a number of steps](../spec/motion.md#promise-the-work-is-bounded), and not for every call:** none for a call that plans, none for a stop with some infinite and zero limits or with a way back, and none for the loop for several joints as a
   whole. How long calls take is [measured](performance.md).

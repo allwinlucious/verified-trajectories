@@ -7,20 +7,19 @@ use motion::sides::speed_allowed;
 use motion::stop::halt;
 
 use crate::parts::{Motion, none};
-use crate::plan::{outside, plan};
+use crate::plan::{back, outside};
 
-ghost { from Rattle.motion.specs.Stop use Stoppable, Stops, halt as halted };
-ghost { from Rattle.motion.types use InvalidInput };
+ghost { from Rattle.motion.specs.Stop use halt as halted };
 
-/// The stop of `motion::stop`. From an acceleration outside its limit, which that refuses, the acceleration first gets back within it,
-/// and then follows the fastest change to rest. Where the acceleration limits differ by direction it is refused.
+/// The stop of `motion::stop`. From an acceleration outside its limit, which that refuses, the acceleration first gets back within it at the jerk
+/// limit, and then follows the stop from there. Where the acceleration limits differ by direction it is refused. Every state has one answer.
 #[total]
 pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Motion, Error>
     where l >= 1, logic l
     ensures { specs.Stopped state.now limits.now result }
     ensures kept { specs.Keeps result }
     ensures safe { specs.Safe (halted state.now limits.now) result }
-    ensures only { Stoppable state.now limits.now → (r : _) → specs.Stopped state.now limits.now r → r ≡ result }
+    ensures only { (r : _) → specs.Stopped state.now limits.now r → r ≡ result }
 {
     match motion::stop::stop(state, limits) {
         Ok(main) => return Ok(Motion { main, lead: none() }),
@@ -34,5 +33,12 @@ pub fn stop<level l>(state: &State, limits: &Limits) -> Result<Motion, Error>
     if !outside(&input) {
         return Err(Error::InvalidInput);
     }
-    plan(&input)
+    let (lead, landed) = match back(&input) {
+        Ok(way) => way,
+        Err(e) => return Err(e),
+    };
+    match motion::stop::stop(&landed, limits) {
+        Ok(main) => Ok(Motion { main, lead }),
+        Err(e) => Err(e),
+    }
 }

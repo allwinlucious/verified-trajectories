@@ -1,18 +1,31 @@
--- A state within the limits of its acceleration has one stop.
+-- A state has one stop.
 from Prim.Native.Nat use ◌+◌ as ◌+ₙ◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌-◌ as ◌-ₙ◌, ◌^◌
-from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
-from Rattle.motion.specs use Limit, Under, infinity, value
-from Rattle.motion.specs.Braking use Braked, Brakes, Floor, Lengths, Peak, Pushed, Slowable, braking-words, held-rate, most-rate, needed, peak-of, settling, start-rate
-from Rattle.motion.specs.Stop use Stoppable, Stops
-from Rattle.motion.specs.Lemmas.Limits use limit-low
-from Rattle.motion.specs.Lemmas.Words use mono, nonneg
+from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌&&◌, ◌||◌
+from Rattle.motion.specs use change, extended, Finite, frozen, Limit, mag, served, Toward, Under, infinity, v-start, v-target, value, zero?
+from Rattle.motion.specs.Braking use Braked, Brakes, Floor, Lengths, Peak, Pushed, Slowable, braking-words, most-rate, needed, peak-of, settling, start-rate
+from Rattle.motion.specs.Stop use Boundless, Braked-freely, halt, nearby, Nearly-stoppable, Stoppable, Stops, still, vast
+from Rattle.motion.specs.Answer use Planned, Planned-even, Searched, special, without
+from Rattle.motion.specs.Apart use Keeps-sided, Sided
+from Rattle.motion.specs.Rules use HoldsFor, unlimited
+from Rattle.motion.specs.Sides use matches
+from Rattle.motion.specs.Special use First-going, Going, Held, Keeps-rules, Leapt, Opened, Ramped, ramped, steady-on
+from Rattle.motion.specs.Lemmas.Allowing use kinds
+from Rattle.motion.specs.Lemmas.Easing use even-stops, nearly-stops
+from Rattle.motion.specs.Lemmas.Kinds use or-true
+from Rattle.motion.specs.Lemmas.Once use one-word
+from Rattle.motion.specs.Lemmas.Limits use limit-low, limit-pos
+from Rattle.motion.specs.Lemmas.Words use mag-pos, mono, nonneg
 from Rattle.core.specs.Numbers.F64 use to_bits
-from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory
-from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from Rattle.motion.types use
+    input-Control, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, Position, Velocity,
+    reason-Rule, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, CurrentPastAcceleration
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 from native.Rat use total, ≤_dec
-from reals.Rational.Rat use nat, ℚ, 𝟘, ◌+◌, ◌-◌, ◌*◌, ◌<◌ as ◌≺◌, ◌≤◌
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌//◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌ as ◌≺◌, ◌≤◌
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+from RattleFloats.Proofs.Fractions use zero-//
+from std.Bool use false≢true, not
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
 
 later : (m n : ℕ) → (m ≡ n) ⊎ ((m <ₙ n) ⊎ (n <ₙ m))
 later m n = grind_qf
@@ -67,7 +80,7 @@ one-course a j x top p q w0 w1 w2 v0 v1 v2 word (peak, first, hold, last) (peak'
   where
     Hold : ℕ → ℕ → ℕ → Type 0
     Hold w p w0 =
-      let r = held-rate a (value top) (peak-of a j w0) in
+      let r = value top in
       ((p <ₙ top) × (w ≡ 0)) ⊎ ((p ≡ top) × Floor (x - nat 2 * (r * r)) (nat 2 * r * j) w)
     Last : ℕ → ℕ → Type 0
     Last w w0 = ((peak-of a j w0 ≺ 𝟘) × (w ≡ 0)) ⊎ ((𝟘 ≤ peak-of a j w0) × Floor (peak-of a j w0) j w)
@@ -93,35 +106,283 @@ one-push true false u h h' = absurd (h h')
 one-push false true u h h' = absurd (h' h)
 
 -- The way of the push, and how long each phase takes.
-one-brake : (s : input-State) (l : input-Limits) (down down' : Bool) (p w0 w1 w2 q v0 v1 v2 : ℕ) → Slowable s l
-    → Brakes s l down p w0 w1 w2 → Brakes s l down' q v0 v1 v2 → (down ≡ down') × Same w0 w1 w2 v0 v1 v2
-one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow (push, h) (push', h') =
+one-brake : (s e : input-State) (l : input-Limits) (down down' : Bool) (p w0 w1 w2 q v0 v1 v2 : ℕ) → Slowable s l
+    → Brakes s e l down p w0 w1 w2 → Brakes s e l down' q v0 v1 v2 → (down ≡ down') × Same w0 w1 w2 v0 v1 v2
+one-brake s e l down down' p w0 w1 w2 q v0 v1 v2 slow (push, h) (push', h') =
     (is, one-course _ _ _ _ p q w0 w1 w2 v0 v1 v2 (word down) h
-      (subst (λ d. Lengths (start-rate d s) (value (to_bits l.j_max)) (needed d s l) (most-rate d l) q v0 v1 v2) (sym is) h'))
+      (subst (λ d. Lengths (start-rate d s) (value (to_bits l.j_max)) (needed d s e l) (most-rate d l) q v0 v1 v2) (sym is) h'))
   where
     is : down ≡ down'
-    is = one-push down down' (settling s l) push push'
+    is = one-push down down' (settling s e l) push push'
     word : (d : Bool) → most-rate d l <ₙ 2 ^ 63
     word true = limit-low _ slow.1.0
     word false = limit-low _ slow.1.1
 
-pub one-stop : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Slowable s l → Braked s l r → Braked s l r' → r ≡ r'
-one-stop s l (Ok tr) (Ok tr') slow (down, p, w0, w1, w2, h, _, is) (down', q, v0, v1, v2, h', _, is') =
-    let (d, (a, b, c)) = one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
-    ap Ok (is ∙ (λ n. braking-words s l (d n) (a n) (b n) (c n)) ∙ sym is')
-one-stop s l (Err e) (Err e') slow (is, _) (is', _) = ap Err (is ∙ sym is')
-one-stop s l (Ok tr) (Err e) slow (down, p, w0, w1, w2, h, short, _) (_, (down', q, v0, v1, v2, h', long)) =
-    let (_, (a, b, c)) = one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
-    absurd (long (lin (short & ap value a & ap value b & ap value c) (reify atom) unfold follows in tt))
-one-stop s l (Err e) (Ok tr) slow (_, (down, p, w0, w1, w2, h, long)) (down', q, v0, v1, v2, h', short, _) =
-    let (_, (a, b, c)) = one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
-    absurd (long (lin (short & ap value a & ap value b & ap value c) (reify atom) unfold follows in tt))
+one-peaked : (s e : input-State) (l : input-Limits) (down down' : Bool) (p w0 w1 w2 q v0 v1 v2 : ℕ) → Slowable s l
+    → Brakes s e l down p w0 w1 w2 → Brakes s e l down' q v0 v1 v2 → p <ₙ most-rate down l → q ≡ most-rate down' l → ⊥
+one-peaked s e l down down' p w0 w1 w2 q v0 v1 v2 slow (push, (peak, _, _, _)) (push', (peak', _, _, _)) under is =
+    let d = one-push down down' (settling s e l) push push' in
+    let same : p ≡ q = one-peak _ _ p q (word down) peak (subst (λ d. Peak (most-rate d l) (needed d s e l) q) (sym d) peak') in
+    absurd (omega only (under, same, is, ap (λ d. most-rate d l) d))
+  where
+    word : (d : Bool) → most-rate d l <ₙ 2 ^ 63
+    word true = limit-low _ slow.1.0
+    word false = limit-low _ slow.1.1
 
--- Whatever the contract of `stop` admits for such a state is one answer, also a refusal of the speed limits.
-pub one-answer : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Stoppable s l → Stops s l r → Stops s l r' → r ≡ r'
-one-answer s l r r' from_ (inl (_, is)) (inl (_, is')) = is ∙ sym is'
-one-answer s l r r' from_ (inl (never, _)) (inr (fair, _)) = absurd (never fair)
-one-answer s l r r' from_ (inr (fair, _)) (inl (never, _)) = absurd (never fair)
-one-answer s l r r' from_ (inr (_, inl (_, h))) (inr (_, inl (_, h'))) = one-stop s l r r' from_.1 h h'
-one-answer s l r r' from_ (inr (_, inl _)) (inr (_, inr (not_, _))) = absurd (not_ from_)
-one-answer s l r r' from_ (inr (_, inr (not_, _))) (inr _) = absurd (not_ from_)
+pub one-stop : (free : Bool) (s e : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Slowable s l → Braked free s e l r → Braked free s e l r' → r ≡ r'
+one-stop free s e l (Ok tr) (Ok tr') slow (down, p, w0, w1, w2, h, _, _, is) (down', q, v0, v1, v2, h', _, _, is') =
+    let (d, (a, b, c)) = one-brake s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
+    ap Ok (is ∙ (λ n. braking-words s e l (d n) (a n) (b n) (c n)) ∙ sym is')
+one-stop free s e l (Err r) (Err r') slow (inl (is, _)) (inl (is', _)) = ap Err (is ∙ sym is')
+one-stop free s e l (Err r) (Err r') slow (inr (is, _, _)) (inr (is', _, _)) = ap Err (is ∙ sym is')
+one-stop free s e l (Err r) (Err r') slow (inl (_, (down, p, w0, w1, w2, h, under, _))) (inr (_, open_, (down', q, v0, v1, v2, h', top))) =
+    absurd (one-peaked s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' (under open_) top)
+one-stop free s e l (Err r) (Err r') slow (inr (_, open_, (down', q, v0, v1, v2, h', top))) (inl (_, (down, p, w0, w1, w2, h, under, _))) =
+    absurd (one-peaked s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' (under open_) top)
+one-stop free s e l (Ok tr) (Err r) slow (down, p, w0, w1, w2, h, under, short, _) (inl (_, (down', q, v0, v1, v2, h', _, long))) =
+    let (_, (a, b, c)) = one-brake s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
+    absurd (long (lin (short & ap value a & ap value b & ap value c) (reify atom) unfold follows in tt))
+one-stop free s e l (Ok tr) (Err r) slow (down, p, w0, w1, w2, h, under, short, _) (inr (_, open_, (down', q, v0, v1, v2, h', top))) =
+    absurd (one-peaked s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' (under open_) top)
+one-stop free s e l (Err r) (Ok tr) slow (inl (_, (down, p, w0, w1, w2, h, _, long))) (down', q, v0, v1, v2, h', _, short, _) =
+    let (_, (a, b, c)) = one-brake s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
+    absurd (long (lin (short & ap value a & ap value b & ap value c) (reify atom) unfold follows in tt))
+one-stop free s e l (Err r) (Ok tr) slow (inr (_, open_, (down', q, v0, v1, v2, h', top))) (down, p, w0, w1, w2, h, under, _, _) =
+    absurd (one-peaked s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' (under open_) top)
+
+one-free : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Braked-freely s l r → Braked-freely s l r' → r ≡ r'
+one-free s l r r' (inl (slow, h)) (inl (_, h')) = one-stop true s still (vast l) r r' slow h h'
+one-free s l r r' (inl (slow, _)) (inr (not_, _)) = absurd (not_ slow)
+one-free s l r r' (inr (not_, _)) (inl (slow, _)) = absurd (not_ slow)
+one-free s l r r' (inr (_, is)) (inr (_, is')) = is ∙ sym is'
+
+-- ---- With a limit of 0, or without a limit of the acceleration and of the jerk: the state stands already, or there is no stop.
+
+apart : ¬ (◌≡◌ {A = input-Control} Velocity Position)
+apart is = subst here is tt
+  where
+    here : input-Control → Type 0
+    here Velocity = ⊤
+    here Position = ⊥
+
+none-is : value 0 ≡ 𝟘
+none-is = zero-// (2 ^ 1074)
+
+-- Its acceleration counts for nothing: it is that of the target, or may jump there.
+at-once : (s : input-State) (l : input-Limits) (T : ℚ) → Going (halt s l) T → Going (halt s l) 𝟘
+at-once s l T (_, held, within, there, _, _) =
+    (lin tt (reify atom) unfold follows in tt, held, within, lin (there & multiple T (none (unlimited (halt s l)) refl)) (reify atom) unfold follows in tt, tt, (λ p. absurd (apart p)))
+  where
+    none : (u : Bool) → unlimited (halt s l) ≡ u → value (cond u 0 (to_bits s.a)) ≡ 𝟘
+    none true is = none-is
+    none false is = held is ∙ none-is
+
+abbrev Stands : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
+Stands s l r = ((T : ℚ) × First-going (halt s l) T × ((w : ℕ) × Toward w (1 // 1) T × (r ≡ Ok (steady-on (halt s l) (to_bits s.v) w)))) ⊎ (((T : ℚ) → ¬ (Going (halt s l) T)) × (r ≡ Err NoMotion))
+
+stands : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Held (halt s l) r → Stands s l r
+stands s l (Ok tr) (T, first, _, (w, near, _, is)) = inl (T, first, (w, near, ap Ok is))
+stands s l (Err NoMotion) none = inr (none, refl)
+stands s l (Err TrajectoryDuration) (T, (going, least), long) = absurd (long (lin (least 𝟘 (at-once s l T going)) (reify atom) unfold follows in tt))
+stands s l (Err LimitRange) (T, (going, least), long, _) = absurd (long (least 𝟘 (at-once s l T going)))
+stands s l (Err InvalidInput) h = absurd h
+stands s l (Err Unbounded) h = absurd h
+
+one-stand : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Stands s l r → Stands s l r' → r ≡ r'
+one-stand s l r r' (inl (T, (g, least), (w, near, is))) (inl (T', (g', least'), (w', near', is'))) =
+    let same : T ≡ T' = lin (least T' g' & least' T g) (reify atom) unfold follows in tt in
+    is ∙ ap (λ w. Ok (steady-on (halt s l) (to_bits s.v) w)) (one-word w w' (1 // 1) T' (λ back. lin back (reify atom) unfold follows in tt) (subst (Toward w (1 // 1)) same near) near') ∙ sym is'
+one-stand s l r r' (inl (T, (g, _), _)) (inr (none, _)) = absurd (none T g)
+one-stand s l r r' (inr (none, _)) (inl (T, (g, _), _)) = absurd (none T g)
+one-stand s l r r' (inr (_, is)) (inr (_, is')) = is ∙ sym is'
+
+abbrev Leaps : input-State → input-Limits → Result sample-Trajectory input-Error → Type 0
+Leaps s l r =
+    ((v-start (halt s l) ≡ v-target (halt s l)) × (r ≡ Ok (steady-on (halt s l) (to_bits s.v) 0))) ⊎ ((¬ (v-start (halt s l) ≡ v-target (halt s l))) × (r ≡ Err Unbounded))
+
+leaps : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → Leapt (halt s l) r → Leaps s l r
+leaps s l (Ok tr) (inl (there, is)) = inl (there, ap Ok is)
+leaps s l (Ok tr) (inr (_, p, _)) = absurd (apart p)
+leaps s l (Err Unbounded) (not_, _) = inr (not_, refl)
+leaps s l (Err LimitRange) (_, p, _) = absurd (apart p)
+leaps s l (Err TrajectoryDuration) (p, _) = absurd (apart p)
+leaps s l (Err NoMotion) h = absurd h
+leaps s l (Err InvalidInput) h = absurd h
+
+one-leap : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Leaps s l r → Leaps s l r' → r ≡ r'
+one-leap s l r r' (inl (_, is)) (inl (_, is')) = is ∙ sym is'
+one-leap s l r r' (inl (there, _)) (inr (not_, _)) = absurd (not_ there)
+one-leap s l r r' (inr (not_, _)) (inl (there, _)) = absurd (not_ there)
+one-leap s l r r' (inr (_, is)) (inr (_, is')) = is ∙ sym is'
+
+one-open : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Opened (halt s l) r → Opened (halt s l) r' → r ≡ r'
+one-open s l r r' (inl (_, is)) (inl (_, is')) = is ∙ sym is'
+one-open s l r r' (inl (not_, _)) (inr (all, _)) = absurd (not_ all)
+one-open s l r r' (inr (all, _)) (inl (not_, _)) = absurd (not_ all)
+one-open s l r r' (inr (_, h)) (inr (_, h')) = by (frozen (halt s l)) h h'
+  where
+    by : (b : Bool) → cond b (Held (halt s l) r) (Leapt (halt s l) r) → cond b (Held (halt s l) r') (Leapt (halt s l) r') → r ≡ r'
+    by true h h' = one-stand s l r r' (stands s l r h) (stands s l r' h')
+    by false h h' = one-leap s l r r' (leaps s l r h) (leaps s l r' h')
+
+-- ---- Which limits are left
+
+abbrev opening : (inf-a zero-a zero-j serve-a serve-j inf-j : Bool) → Bool
+opening inf-a zero-a zero-j serve-a serve-j inf-j = (((inf-a || zero-a) || zero-j) && (serve-a && serve-j)) && cond (zero-a || zero-j) true (inf-j && inf-a)
+
+with-zero : (x y z u : Bool) → (y || z) ≡ true → opening x y z true true u ≡ true
+with-zero true true z u h = refl
+with-zero false true z u h = refl
+with-zero true false true u h = refl
+with-zero false false true u h = refl
+with-zero x false false u h = absurd (false≢true h)
+
+without-both : (y z : Bool) → opening true y z true true true ≡ true
+without-both true z = refl
+without-both false true = refl
+without-both false false = refl
+
+served-both : (s : input-State) (l : input-Limits) → Keeps-rules (halt s l) → (served (to_bits l.a_max) ≡ true) × (served (to_bits l.j_max) ≡ true)
+served-both s l all = by (extended (halt s l)) all
+  where
+    by : (e : Bool) → ((r : reason-Rule) → HoldsFor e (halt s l) r) → (served (to_bits l.a_max) ≡ true) × (served (to_bits l.j_max) ≡ true)
+    by true all = (all AccelerationLimit, all JerkLimit)
+    by false all = (all AccelerationLimit, all JerkLimit)
+
+state-ruled : (s : input-State) (l : input-Limits) → Keeps-rules (halt s l) → Finite (to_bits s.p) × Finite (to_bits s.v) × cond (unlimited (halt s l)) ⊤ (Finite (to_bits s.a))
+state-ruled s l all = by (extended (halt s l)) all
+  where
+    by : (e : Bool) → ((r : reason-Rule) → HoldsFor e (halt s l) r) → Finite (to_bits s.p) × Finite (to_bits s.v) × cond (unlimited (halt s l)) ⊤ (Finite (to_bits s.a))
+    by true all = (all CurrentPosition, all CurrentVelocity, all CurrentAcceleration)
+    by false all = (all CurrentPosition, all CurrentVelocity, all CurrentAcceleration)
+
+-- Neither is 0, and one of them is there.
+plain-limits : (s : input-State) (l : input-Limits) → special (halt s l) ≡ false → Keeps-rules (halt s l)
+    → ((to_bits l.a_max ≡ infinity) ⊎ Limit (to_bits l.a_max)) × ((to_bits l.j_max ≡ infinity) ⊎ Limit (to_bits l.j_max)) × (to_bits l.a_max ≡ infinity → to_bits l.j_max ≡ infinity → ⊥)
+plain-limits s l plain all =
+    (pick a sa (λ z. with-zero (eqb a infinity) (zero? a) (zero? j) (eqb j infinity) (ap (λ b. b || zero? j) z)),
+     pick j sj (λ z. with-zero (eqb a infinity) (zero? a) (zero? j) (eqb j infinity) (or-true (zero? a) (zero? j) z)),
+     (λ ea ej. never (ap₂ (λ b c. opening b (zero? a) (zero? j) true true c) (same a ea) (same j ej) ∙ without-both (zero? a) (zero? j))))
+  where
+    a : ℕ
+    a = to_bits l.a_max
+    j : ℕ
+    j = to_bits l.j_max
+    sa : served a ≡ true
+    sa = (served-both s l all).0
+    sj : served j ≡ true
+    sj = (served-both s l all).1
+    same : (n : ℕ) → n ≡ infinity → eqb n infinity ≡ true
+    same n e = grind_qf
+    never : ¬ (opening (eqb a infinity) (zero? a) (zero? j) true true (eqb j infinity) ≡ true)
+    never on = false≢true (sym plain ∙ ap₂ (λ b c. opening (eqb a infinity) (zero? a) (zero? j) b c (eqb j infinity)) sa sj ∙ on)
+    pick : (n : ℕ) → served n ≡ true → (zero? n ≡ true → opening (eqb a infinity) (zero? a) (zero? j) true true (eqb j infinity) ≡ true) → (n ≡ infinity) ⊎ Limit n
+    pick n sn on = elim (kinds n sn) [
+        | inl is ↦ inl is
+        | inr (inl z) ↦ absurd (never (on (grind_qf only (z))))
+        | inr (inr h) ↦ inr h
+      ]
+
+-- ---- Without a jerk limit: one ramp.
+
+one-ramp : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → special (halt s l) ≡ false → to_bits l.j_max ≡ infinity
+    → Ramped (halt s l) r → Ramped (halt s l) r' → r ≡ r'
+one-ramp s l (Ok tr) (Ok tr') plain free (all, (w, (near, _, _), is)) (_, (w', (near', _, _), is')) =
+    ap Ok (is ∙ ap (ramped (halt s l)) (one-word w w' (mag (value (to_bits l.a_max))) (mag (change (halt s l))) up near near') ∙ sym is')
+  where
+    up : 𝟘 ≺ mag (value (to_bits l.a_max))
+    up = elim (plain-limits s l plain all).0 [
+        | inl endless ↦ absurd ((plain-limits s l plain all).2 endless free)
+        | inr h ↦ subst (λ x. 𝟘 ≺ x) (sym (mag-pos _ (total _ _ (limit-pos _ h)))) (limit-pos _ h)
+      ]
+one-ramp s l (Ok tr) (Err InvalidInput) plain free (all, _) not_ = absurd (not_ all)
+one-ramp s l (Ok tr) (Err TrajectoryDuration) plain free (_, (w, (_, _, short), _)) (_, long) = absurd (long short)
+one-ramp s l (Err InvalidInput) (Ok tr) plain free not_ (all, _) = absurd (not_ all)
+one-ramp s l (Err TrajectoryDuration) (Ok tr) plain free (_, long) (_, (w, (_, _, short), _)) = absurd (long short)
+one-ramp s l (Err InvalidInput) (Err InvalidInput) plain free h h' = refl
+one-ramp s l (Err TrajectoryDuration) (Err TrajectoryDuration) plain free h h' = refl
+one-ramp s l (Err InvalidInput) (Err TrajectoryDuration) plain free not_ (all, _) = absurd (not_ all)
+one-ramp s l (Err TrajectoryDuration) (Err InvalidInput) plain free (all, _) not_ = absurd (not_ all)
+one-ramp s l (Err NoMotion) r' plain free h h' = absurd h
+one-ramp s l (Err Unbounded) r' plain free h h' = absurd h
+one-ramp s l (Err LimitRange) r' plain free h h' = absurd h
+one-ramp s l (Ok tr) (Err NoMotion) plain free h h' = absurd h'
+one-ramp s l (Ok tr) (Err Unbounded) plain free h h' = absurd h'
+one-ramp s l (Ok tr) (Err LimitRange) plain free h h' = absurd h'
+one-ramp s l (Err InvalidInput) (Err NoMotion) plain free h h' = absurd h'
+one-ramp s l (Err InvalidInput) (Err Unbounded) plain free h h' = absurd h'
+one-ramp s l (Err InvalidInput) (Err LimitRange) plain free h h' = absurd h'
+one-ramp s l (Err TrajectoryDuration) (Err NoMotion) plain free h h' = absurd h'
+one-ramp s l (Err TrajectoryDuration) (Err Unbounded) plain free h h' = absurd h'
+one-ramp s l (Err TrajectoryDuration) (Err LimitRange) plain free h h' = absurd h'
+
+-- ---- With one that the formula does not serve: refused.
+
+refused-sided : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → ¬ (Nearly-stoppable s l) → Sided (halt s l) r → r ≡ Err InvalidInput
+refused-sided s l r not_ h = by r h
+  where
+    never : ¬ (Keeps-sided (halt s l))
+    never all = not_ (all CurrentPosition, all CurrentVelocity, ((all AccelerationLimit).0, (all AccelerationLimit).1, all JerkLimit), all CurrentPastAcceleration)
+    by : (r : Result sample-Trajectory input-Error) → Sided (halt s l) r → r ≡ Err InvalidInput
+    by (Ok tr) (all, _) = absurd (never all)
+    by (Err InvalidInput) h = refl
+    by (Err TrajectoryDuration) (record { lower = all }) = absurd (never all)
+    by (Err NoMotion) (record { lower = h }) = absurd h
+    by (Err Unbounded) (record { lower = h }) = absurd h
+    by (Err LimitRange) (record { lower = h }) = absurd h
+
+refused-searched : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → to_bits s.a <ₙ 2 ^ 64 → matches (to_bits l.a_max) (to_bits l.a_min) ≡ true
+    → special (halt s l) ≡ false → without (halt s l) ≡ false → ¬ (Boundless s l) → ¬ (Nearly-stoppable s l) → Searched (halt s l) r → r ≡ Err InvalidInput
+refused-searched s l r range same plain jerky open_ not_ h = by r h
+  where
+    never : ¬ (Keeps-rules (halt s l))
+    never all =
+        let (a, j, _) = plain-limits s l plain all in
+        elim j [
+          | inl free ↦ false≢true (sym jerky ∙ (grind_qf only (free)))
+          | inr lj ↦ elim a [
+              | inl free ↦ let (fp, fv, fa) = state-ruled s l all in open_ (same, free, lj, fp, fv, subst (λ b. cond b ⊤ (Finite (to_bits s.a))) jerky fa)
+              | inr la ↦ not_ (even-stops s l range same la lj all)
+            ]
+        ]
+    by : (r : Result sample-Trajectory input-Error) → Searched (halt s l) r → r ≡ Err InvalidInput
+    by (Ok tr) (all, _) = absurd (never all)
+    by (Err InvalidInput) h = refl
+    by (Err TrajectoryDuration) (record { lower = all }) = absurd (never all)
+    by (Err LimitRange) (record { lower = (all, _) }) = absurd (never all)
+    by (Err NoMotion) (record { lower = h }) = absurd h
+    by (Err Unbounded) (record { lower = h }) = absurd h
+
+one-left : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → to_bits s.a <ₙ 2 ^ 64 → ¬ (Boundless s l) → ¬ (Nearly-stoppable s l)
+    → Planned (halt s l) r → Planned (halt s l) r' → r ≡ r'
+one-left s l r r' range open_ not_ h h' = by-side (matches (to_bits l.a_max) (to_bits l.a_min)) refl h h'
+  where
+    i : input-Input
+    i = halt s l
+    by-limit : matches (to_bits l.a_max) (to_bits l.a_min) ≡ true → special i ≡ false → (b : Bool) → without i ≡ b
+        → cond b (Lift (Ramped i r)) (Searched i r) → cond b (Lift (Ramped i r')) (Searched i r') → r ≡ r'
+    by-limit same plain true is (record { lower = h }) (record { lower = h' }) = one-ramp s l r r' plain (grind_qf only (is)) h h'
+    by-limit same plain false is h h' = refused-searched s l r range same plain is open_ not_ h ∙ sym (refused-searched s l r' range same plain is open_ not_ h')
+    by-kind : matches (to_bits l.a_max) (to_bits l.a_min) ≡ true → (b : Bool) → special i ≡ b
+        → cond b (Lift (Opened i r)) (cond (without i) (Lift (Ramped i r)) (Searched i r)) → cond b (Lift (Opened i r')) (cond (without i) (Lift (Ramped i r')) (Searched i r')) → r ≡ r'
+    by-kind same true is (record { lower = h }) (record { lower = h' }) = one-open s l r r' h h'
+    by-kind same false is h h' = by-limit same is (without i) refl h h'
+    by-side : (b : Bool) → matches (to_bits l.a_max) (to_bits l.a_min) ≡ b → cond (not b) (Sided i r) (Planned-even i r) → cond (not b) (Sided i r') (Planned-even i r') → r ≡ r'
+    by-side false is h h' = refused-sided s l r not_ h ∙ sym (refused-sided s l r' not_ h')
+    by-side true is h h' = by-kind is (special i) refl h h'
+
+-- Whatever the contract of `stop` admits for a state is one answer, also a refusal.
+pub one-answer : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → to_bits s.a <ₙ 2 ^ 64 → Stops s l r → Stops s l r' → r ≡ r'
+one-answer s l r r' range (inl (_, is)) (inl (_, is')) = is ∙ sym is'
+one-answer s l r r' range (inl (never, _)) (inr (fair, _)) = absurd (never fair)
+one-answer s l r r' range (inr (fair, _)) (inl (never, _)) = absurd (never fair)
+one-answer s l r r' range (inr (_, inl (from_, h))) (inr (_, inl (_, h'))) = one-stop false s still l r r' from_.1 h h'
+one-answer s l r r' range (inr (_, inl (from_, _))) (inr (_, inr (not_, _))) = absurd (not_ from_)
+one-answer s l r r' range (inr (_, inr (not_, _))) (inr (_, inl (from_, _))) = absurd (not_ from_)
+one-answer s l r r' range (inr (_, inr (_, inl (_, h)))) (inr (_, inr (_, inl (_, h')))) = one-free s l r r' h h'
+one-answer s l r r' range (inr (_, inr (_, inl (from_, _)))) (inr (_, inr (_, inr (not_, _)))) = absurd (not_ from_)
+one-answer s l r r' range (inr (_, inr (_, inr (not_, _)))) (inr (_, inr (_, inl (from_, _)))) = absurd (not_ from_)
+one-answer s l r r' range (inr (_, inr (_, inr (_, inl (from_, h))))) (inr (_, inr (_, inr (_, inl (_, h'))))) = one-stop false s still (nearby s l) r r' (nearly-stops s l from_).1 h h'
+one-answer s l r r' range (inr (_, inr (_, inr (_, inl (from_, _))))) (inr (_, inr (_, inr (_, inr (not_, _))))) = absurd (not_ from_)
+one-answer s l r r' range (inr (_, inr (_, inr (_, inr (not_, _))))) (inr (_, inr (_, inr (_, inl (from_, _))))) = absurd (not_ from_)
+one-answer s l r r' range (inr (_, inr (_, inr (open_, inr (not_, h))))) (inr (_, inr (_, inr (_, inr (_, h'))))) = one-left s l r r' range open_ not_ h h'

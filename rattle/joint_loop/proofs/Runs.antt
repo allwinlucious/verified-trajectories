@@ -43,7 +43,7 @@ from Rattle.motion.types use
     Position, Velocity, input-Control, input-Input, input-Limits, input-State, sample-Trajectory
 from native.List use get_elem?
 from reals.Rational.Rat use ℚ, leb, 𝟘 as Q0, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌, ◌+◌ as ◌⊞◌, ◌*◌ as ◌⊠◌
-from std.Bool use Bool-discrete, cond, false≢true
+from std.Bool use Bool-discrete, cond, not, false≢true
 from std.Logic use inl, inr
 from std.Option use some-injective
 from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌
@@ -366,14 +366,17 @@ is-ok (Err _) = ⊥
 at-rest : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Stops s l (Ok tr) → value tr.af ≡ Q0
 unfolding Aimed
 at-rest s l tr (inl (_, bad)) = absurd (subst is-ok bad tt)
-at-rest s l tr (inr (_, inl (_, (_, _, _, _, _, _, _, is)))) = ap (λ x. value x.af) is ∙ zero-// (2 ^ 1074)
-at-rest s l tr (inr (_, inr (_, plan))) = ap value (aimed (sided (halt s l)) (halt s l) tr plan) ∙ zero-// (2 ^ 1074)
+at-rest s l tr (inr (_, inl (_, (_, _, _, _, _, _, _, _, is)))) = ap (λ x. value x.af) is ∙ zero-// (2 ^ 1074)
+at-rest s l tr (inr (_, inr (_, inl (_, inl (_, (_, _, _, _, _, _, _, _, is)))))) = ap (λ x. value x.af) is ∙ zero-// (2 ^ 1074)
+at-rest s l tr (inr (_, inr (_, inl (_, inr (_, bad))))) = absurd (subst is-ok bad tt)
+at-rest s l tr (inr (_, inr (_, inr (_, inl (_, (_, _, _, _, _, _, _, _, is)))))) = ap (λ x. value x.af) is ∙ zero-// (2 ^ 1074)
+at-rest s l tr (inr (_, inr (_, inr (_, inr (_, plan))))) = ap value (aimed (sided (halt s l)) (halt s l) tr plan) ∙ zero-// (2 ^ 1074)
 
 -- From a state within the limits it is the stop of motion.
 straight : (s : input-State) (l : input-Limits) (m : parts-Motion) → even l ≡ true → Inside s l → O.Stopped s l (Ok m)
     → (m.lead ≡ O.none) × (value m.main.af ≡ Q0) × Exactly s l m.main
 straight s l m is inside (inl (none, stops, halts)) = (none.lower, at-rest s l m.main stops, halts.lower.1 is inside)
-straight s l m is inside (inr (_, limit, _, _)) = absurd (not-out s l inside limit.lower.1)
+straight s l m is inside (inr (_, limit, _)) = absurd (not-out s l inside limit.lower.1)
 
 -- A stop was accepted only with a lower limit of the acceleration that is in its range.
 low-ranged : (s : input-State) (l : input-Limits) (tr : sample-Trajectory) → Limit (to_bits l.a_max) → Stops s l (Ok tr) → Limit (a-low l)
@@ -385,7 +388,9 @@ low-ranged s l tr top stops = elim (Bool-discrete (sided (halt s l)) true) [
     by : sided (halt s l) ≡ true → Stops s l (Ok tr) → Limit (a-low l)
     by differ (inl (_, bad)) = absurd (subst is-ok bad tt)
     by differ (inr (_, inl (ready, _))) = ready.1.1.0
-    by differ (inr (_, inr (_, plan))) = ((subst (λ b. cond b (Sided (halt s l) (Ok tr)) (Planned-even (halt s l) (Ok tr))) differ plan).0 AccelerationLimit).1
+    by differ (inr (_, inr (_, inl (open_, _)))) = absurd (false≢true (sym (ap not open_.0) ∙ differ))
+    by differ (inr (_, inr (_, inr (_, inl (near, _))))) = near.2.1
+    by differ (inr (_, inr (_, inr (_, inr (_, plan))))) = ((subst (λ b. cond b (Sided (halt s l) (Ok tr)) (Planned-even (halt s l) (Ok tr))) differ plan).0 AccelerationLimit).1
 
 -- From one from which a stop can keep to limits that differ by direction too.
 straight-each : (s : input-State) (l : input-Limits) (m : parts-Motion) → Finite (to_bits s.p) → Brakeable s l
@@ -393,7 +398,7 @@ straight-each : (s : input-State) (l : input-Limits) (m : parts-Motion) → Fini
     → (m.lead ≡ O.none) × (value m.main.af ≡ Q0) × Halts s l (Ok m.main) × Stoppable s l
 straight-each s l m place can within (inl (none, stops, halts)) =
     (none.lower, at-rest s l m.main stops, halts.lower, (place, (can.0, (low-ranged s l m.main can.1.2 stops, can.1.2, can.1.3), within)))
-straight-each s l m place can within (inr (_, limit, _, _)) = absurd (not-out-each s l place can within limit.lower.1)
+straight-each s l m place can within (inr (_, limit, _)) = absurd (not-out-each s l place can within limit.lower.1)
 
 -- What a sample is within, in every cycle of a stop with no way back.
 Reads-of : sample-Trajectory → input-State → Type 0

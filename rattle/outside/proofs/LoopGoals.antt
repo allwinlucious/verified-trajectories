@@ -17,17 +17,19 @@ from Rattle.motion.specs.Lemmas.Asked use Agree, FitAsk, agree, still-always, st
 from Rattle.motion.specs.Reason use unlimited
 from Rattle.motion.specs.Lemmas.Facts use differ, which
 from Rattle.motion.specs.Replan use Pace, here, is-position, product, same, unlimited as free, Replanned as Replanned-main
-from Rattle.motion.specs.Stop use Halts, Stops, halt
+from Rattle.motion.specs.Stop use Halts, Stops, halt, still
+from Rattle.motion.specs.Braking use Soonest as Least
+from Rattle.outside.crate.proofs.Safe use elsewhere
 from Rattle.motion.specs.Sides use Speed-allowed, even, sided
 from Rattle.motion.specs.Apart use Sided
 from Rattle.motion.types use input-Control, Position, Velocity, input-Error, input-Input, input-Limits, input-State, InvalidInput, TrajectoryDuration, NoMotion, Unbounded, LimitRange, sample-Trajectory, replan-Held as Main-held
 from Rattle.outside.crate.needs use
     parts-later-prove-goal, jerk-jerk-turning-sign-requires-clause-later-goal, jerk-jerk-returns-goal, replan-holdable-not_nan_mul-time-goal,
     replan-holdable-returns-goal, replan-holdable-returns-clause-back-goal, replan-replan-returns-then-kind-eq0-goal,
-    replan-replan-returns-goal, replan-replan-returns-in_default-goal, replan-replan-returns-in-None-goal, stop-stop-returns-goal, stop-stop-returns-in-Ok-goal, stop-stop-returns-in_default-goal, stop-stop-returns-then-not-outside-goal, stop-stop-returns-in-Ok-clause-safe-goal
+    replan-replan-returns-goal, replan-replan-returns-in_default-goal, replan-replan-returns-in-None-goal, stop-stop-returns-goal, stop-stop-returns-in-Err-goal, stop-stop-returns-clause-safe-goal, stop-stop-returns-clause-kept-goal, stop-stop-returns-in-Ok-goal, stop-stop-returns-in_default-goal, stop-stop-returns-then-not-outside-goal, stop-stop-returns-in-Ok-clause-safe-goal
 from Rattle.outside.crate.proofs.Words use weak, minus-is
 from Rattle.outside.specs use TOP,
-    Eased, Holdable, JerksOn, Jerks, Later, NotShorter, Out, Parted, Planned, Reached, Replanned, Rides, RidesAt, Safe, Sampled, Shorter, Slow-back, Still-kept, Stopped, a-word, begins,
+    Eased, Holdable, JerksOn, Jerks, Later, NotShorter, Out, Parted, Planned, Reached, Replanned, Rides, RidesAt, Keeps, Returned, Returning, Fit-state, Safe, Sampled, Shorter, Slow-back, Still-kept, Stopped, a-word, begins,
     facing, led, onward, onward-time, steered, stood, v-word
 from Rattle.outside.types use parts-Lead, parts-Motion, replan-Held
 from RattleFloats.Ieee use Float
@@ -200,20 +202,57 @@ stop-stop-returns-in-Ok-clause-safe k =
     (safe.0, (λ some. absurd (some zero')), (λ some. absurd (some zero')),
      λ uneven. (safe.2 uneven).0)
 
+-- What `stop` knows of a start from which there is a way back.
+abbrev Astray : input-State → input-Limits → Type 1
+Astray s l = Stops s l (Err InvalidInput) × Lift {0, 1} (Speed-allowed l × Out (halt s l))
+
+pub stop-stop-returns-in-Err {𝓁} : stop-stop-returns-in-Err-goal {𝓁}
+stop-stop-returns-in-Err k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    inr (subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops,
+         record { lower = (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is)) },
+         inl (subst₂ Returned k.halt-input.ensures.value k.in-Err-back.is k.back.ensures.value))
+
 pub stop-stop-returns {𝓁} : stop-stop-returns-goal {𝓁}
 stop-stop-returns k =
     let s = k.args.state.now in
     let l = k.args.limits.now in
-    let bad = subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops in
-    let lim = k.speed_allowed.ensures.value k.if-not-speed_allowed.is in
-    let planned = subst (λ i. Planned i k.plan.result) k.halt-input.ensures.value k.plan.ensures.value in
-    let out = subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is) in
-    stopped s l k.plan.result bad (lim, out) planned (subst (λ i. Safe i k.plan.result) k.halt-input.ensures.value k.plan.ensures.safe)
-  where
-    stopped : (s : input-State) (l : input-Limits) (r : Result parts-Motion input-Error) → Stops s l (Err InvalidInput)
-        → Speed-allowed l × Out (halt s l) → Planned (halt s l) r → Safe (halt s l) r → Stopped s l r
-    stopped s l (Ok m) bad lim p safe = inr (bad, record { lower = lim }, p, record { lower = safe })
-    stopped s l (Err e) bad lim p safe = inr (bad, record { lower = lim }, p)
+    let astray : Astray s l =
+          (subst (Stops s l) (k.in-Err.is ∙ ap Err k.in-InvalidInput.is) k.stop.ensures.stops,
+           record { lower = (k.speed_allowed.ensures.value k.if-not-speed_allowed.is, subst Out k.halt-input.ensures.value (k.outside.ensures.value k.if-not-outside.is)) }) in
+    let back' = subst₂ Returned k.halt-input.ensures.value k.in-Ok-back.is k.back.ensures.value in
+    let x = k.in-Ok-back.field-0.1 in
+    let fits' : Fit-state x = (k.ranges-way.way-field-1-p.0, k.ranges-way.way-field-1-v.0, k.ranges-way.way-field-1-a.0) in
+    elim k.match-stop-2.branch [
+      | inl w ↦ subst (Stopped s l) (sym w.value-is)
+          (inr (astray.0, astray.1, (x, back', record { lower = fits' }, subst (Stops x l) w.in-Ok-stop.is k.stop-2.ensures.stops,
+            record { lower = subst (Halts x l) w.in-Ok-stop.is k.stop-2.ensures.safe }, λ ready. subst (Least x still l) w.in-Ok-stop.is (k.stop-2.ensures.soonest astray.1.lower.0 ready))))
+      | inr w ↦ subst (Stopped s l) (sym w.value-is)
+          (inr (astray.0, astray.1, inr (k.in-Ok-back.field-0, back', record { lower = fits' }, subst (Stops x l) w.in-Err-stop.is k.stop-2.ensures.stops,
+            λ ready. subst (Least x still l) w.in-Err-stop.is (k.stop-2.ensures.soonest astray.1.lower.0 ready))))
+    ]
+
+pub stop-stop-returns-clause-safe {𝓁} : stop-stop-returns-clause-safe-goal {𝓁}
+stop-stop-returns-clause-safe k =
+    let s = k.args.state.now in
+    let l = k.args.limits.now in
+    let on-way = subst₂ Returning k.halt-input.ensures.value k.in-Ok-back.is k.back.ensures.kept in
+    let x = k.in-Ok-back.field-0.1 in
+    elim k.match-stop-2.branch [
+      | inl w ↦ subst (Safe (halt s l)) (sym w.value-is)
+          (let safe = subst (Halts x l) w.in-Ok-stop.is k.stop-2.ensures.safe in
+           (elsewhere (halt s l) x w.in-Ok-stop.field-0 safe.0, on-way.1 w.in-Ok-stop.field-0, (λ _. on-way.2), λ uneven. (safe.2 uneven).0))
+      | inr w ↦ subst (Safe (halt s l)) (sym w.value-is) tt
+    ]
+
+pub stop-stop-returns-clause-kept {𝓁} : stop-stop-returns-clause-kept-goal {𝓁}
+stop-stop-returns-clause-kept k =
+    let on-way = subst (Returning k.halt-input.result) k.in-Ok-back.is k.back.ensures.kept in
+    elim k.match-stop-2.branch [
+      | inl w ↦ subst Keeps (sym w.value-is) (on-way.1 w.in-Ok-stop.field-0)
+      | inr w ↦ subst Keeps (sym w.value-is) tt
+    ]
 
 -- What motion answers itself.
 pub stop-stop-returns-in-Ok {𝓁} : stop-stop-returns-in-Ok-goal {𝓁}
