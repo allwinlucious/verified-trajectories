@@ -802,13 +802,16 @@ pub fn toward(q: &F, y: &F, m: &mut F, s0: &mut F, s1: &mut F, s2: &mut F, work:
 
 // The magnitude of a number of the heap.
 #[total]
-fn heap_magnitude(q: &D) -> D
+fn heap_magnitude(q: &D, work: &mut u64) -> D
     requires { q.now.1 ≤ 2251799813685248 }
     ensures { result.0 ≡ specs.mag q.now.0 }
     ensures size { result.1 ≤ q.now.1 }
+    ensures limbs { result.2 ≤ max q.now.2 2 + 1 }
+    ensures steps { q.now.2 ≤ 40 → work.new ≤ work.old + 1000 }
+    ensures grows { work.old ≤ work.new }
 {
-    let zero = nat::constant(0, 0);
-    if nat::at_most(&zero, q) { nat::plus(q, &zero) } else { nat::sub(&zero, q) }
+    let zero = nat::constant_counted(0, 0, work);
+    if nat::at_most_counted(&zero, q, work) { nat::plus_counted(q, &zero, work) } else { nat::sub_counted(&zero, q, work) }
 }
 
 /// `toward` on numbers of the heap of any length, for `group_motion`, which plans: q / y rounded toward zero, as a word, or None where that is beyond the finite numbers. And the number of words tried.
@@ -819,15 +822,29 @@ pub fn rounded(q: &D, y: &D) -> (Option<u64>, u64)
     ensures { specs.Rounded y.now.0 q.now.0 result.0 }
     ensures most { result.1 ≤ 100 }
 {
-    let m = heap_magnitude(q);
+    let mut work = 0;
+    rounded_counted(q, y, &mut work)
+}
+
+/// `rounded`, and adds its steps to `work`.
+#[total]
+pub(crate) fn rounded_counted(q: &D, y: &D, work: &mut u64) -> (Option<u64>, u64)
+    requires { (q.now.1 ≤ 1125899906842624) × (y.now.1 ≤ 10000) }
+    requires positive { specs.Positive y.now.0 }
+    ensures { specs.Rounded y.now.0 q.now.0 result.0 }
+    ensures most { result.1 ≤ 100 }
+    ensures steps { q.now.2 ≤ 30 → y.now.2 ≤ 20 → work.new ≤ work.old + 178500 }
+    ensures grows { work.old ≤ work.new }
+{
+    let m = heap_magnitude(q, work);
     // As in `toward`.
-    let edge = nat::plus(&nat::decode(9218868437227405311), &nat::decode(8975249000899010560));
-    if nat::at_most(&nat::times(&edge, y), &m) {
+    let edge = nat::plus_counted(&nat::decode_counted(9218868437227405311, work), &nat::decode_counted(8975249000899010560, work), work);
+    if nat::at_most_counted(&nat::times_counted(&edge, y, work), &m, work) {
         return (None, 0);
     }
-    let found = crate::plan::below(&m, y, 0, INFINITY);
+    let found = crate::plan::below(&m, y, 0, INFINITY, work);
     let r = found.0;
-    let word = if !nat::at_most(&nat::constant(0, 0), q) && r != 0 { r + 9223372036854775808 } else { r };
+    let word = if !nat::at_most_counted(&nat::constant_counted(0, 0, work), q, work) && r != 0 { r + 9223372036854775808 } else { r };
     (Some(word), found.1)
 }
 
