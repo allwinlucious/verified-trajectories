@@ -116,7 +116,7 @@ static End follow(const Ask &q, const one::Shape &m, double g, double T) {
     End r{0, 0, 0, 0, 1};
     // How long p and -z are held follows from the end speed and the time. If the speed limit is reached, a hold at that speed is between them.
     const Q V = g > 0 ? q.V : q.low;
-    bool level = m.w >= V * (1 - (Q)1e-15) && m.p > 0 && m.z > 0;
+    bool level = m.w >= V * (1 - (Q)1e-15) && m.p >= 0 && m.z >= 0;
     Q h1, h2, c = 0, ramps = ((up - a0) + (up + down) + (af + down)) * e, D = (Q)g * (q.vf - (Q)q.v0) - (up * up - down * down + (af * af - a0 * a0) / 2) * e;
     if (level) {
         h1 = up > 0 ? (V - v - (up * up - a0 * a0 / 2) * e) / up : 0;
@@ -246,7 +246,7 @@ template <size_t N> static int run(const std::string &what, const std::string &k
                 End a = follow(q[k], shapes[k][0], 1, t), b = follow(q[k], shapes[k][1], -1, t);
                 Q x = share[k], p = x * a.p + (1 - x) * b.p, v = x * a.v + (1 - x) * b.v;
                 const double ends = std::fabs(q[k].v0) + std::fabs(q[k].vf) + (q[k].a0 * q[k].a0 + q[k].af * q[k].af) * q[k].e, far = std::fmax(ends, 2 * std::fabs(q[k].pf - q[k].p0) / t);
-                double m = (double)(fabsq(p - ((Q)q[k].pf - q[k].p0)) / (far * t)), w = (double)(fabsq(v - q[k].vf) / far);
+                double m = (double)(fmaxq(fabsq(p - ((Q)q[k].pf - q[k].p0)) - 0x1p-53 * (std::fabs(q[k].p0) + std::fabs(q[k].pf)), 0) / (far * t)), w = (double)(fabsq(v - q[k].vf) / far);
                 if (a.least < -1e-6 * t || b.least < -1e-6 * t) ++odd;
                 miss = std::max({miss, m, w}), fast = std::max(fast, (double)(fmaxq(a.fast, b.fast) - 1)), steep = std::max(steep, (double)(fmaxq(a.steep, b.steep) - 1));
                 if (what == "show" && (a.least < -1e-9 || b.least < -1e-9))

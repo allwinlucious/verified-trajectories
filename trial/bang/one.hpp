@@ -28,15 +28,15 @@ constexpr double U = bang::U;
 // low, down: the limits V and A in the other direction. A limit that is not there is infinite. speed: control of the speed, the place is free.
 struct Ask { double p0, v0, a0, pf, vf, af, V, A, e, low = V, down = A; bool speed = false; double lead = 0; };
 
-struct Side { double v, f, d, s, V, A, B, e, r; };  // seen in one direction, t = T + s; A, B: how fast the speed may grow and fall
+struct Side { double v, f, d, s, V, A, B, e, r, c, a, b; };  // seen in one direction, t = T + s; A, B: how fast the speed may grow and fall; a, b: the accelerations at the ends
 
 struct Shape { double p, z, w, t1, t, over; bool falls; };  // t1: the time up to the speed w; over: how much farther than the target; falls: whether the rate does
 
 inline double tau(double x, double A, double e) { return x >= A * A * e ? x / A + A * e : 2 * std::sqrt(std::fmax(x, 0) * e); }
 
-inline Side side(const Ask &q, double g, double r) {
+inline Side side(const Ask &q, double g, double r, double c) {
     double a = g * q.a0, b = g * q.af, v = g * q.v0, f = g * q.vf, e = q.e;
-    return {v - a * a * e / 2, f - b * b * e / 2, g * (q.pf - q.p0) + (v * a - f * b) * e + (b * b * b - a * a * a) * e * e / 3, (a - b) * e - q.lead, g > 0 ? q.V : q.low, g > 0 ? q.A : q.down, g > 0 ? q.down : q.A, e, r};
+    return {v - a * a * e / 2, f - b * b * e / 2, g * (q.pf - q.p0) + (v * a - f * b) * e + (b * b * b - a * a * a) * e * e / 3, (a - b) * e - q.lead, g > 0 ? q.V : q.low, g > 0 ? q.A : q.down, g > 0 ? q.down : q.A, e, r, c, a, b};
 }
 
 inline Shape furthest(const Side &q, double T) {
@@ -50,6 +50,8 @@ inline Shape furthest(const Side &q, double T) {
     else {
         double sum = t / (2 * q.e), less = 2 * D / t;
         p = (sum + less) / 2, z = (sum - less) / 2;
+        if (z < -q.b) z = -q.b, p = sum - z;  // only by a rounding, if the ramp from a to b is all there is time for
+        if (p < q.a) p = q.a, z = sum - p;
         if (p > q.A || z > q.B) {  // one of them is held
             const double first = std::sqrt(std::fmax(q.B * t + D, 0) / q.e) - q.B, last = std::sqrt(std::fmax(q.A * t - D, 0) / q.e) - q.A;
             if ((p > q.A) & (last <= q.B)) p = q.A, z = last, falls = 4 * z < -p;
@@ -73,18 +75,23 @@ inline Shape furthest(const Side &q, double T) {
 inline double rate(const Side &q, const Shape &m) { return m.w + (q.e > 0 ? m.p * m.z * q.e / 2 : 0) + q.r; }
 
 // The least time in which the speed and the acceleration change, a problem one derivative lower.
-inline double soonest(const Ask &q) {
-    double D = q.vf - q.v0, sum = q.a0 + q.af, g = 2 * D >= sum * std::fabs(q.af - q.a0) * q.e ? 1 : -1;
+inline double soonest(const Ask &q, double k = 0) {  // k: a change of the speed that counts as none
+    double D = q.vf - q.v0, sum = q.a0 + q.af, direct = std::fabs(q.af - q.a0) * q.e;
+    // Next to the change that the ramp from a0 to af makes by itself both directions count, and the one that needs no more than that ramp is the faster.
+    double g = 2 * D - sum * direct >= (sum < 0 ? 2 * k : -2 * k) ? 1 : -1;
     if (q.e == 0 && !(q.A < INFINITY)) return 0;
-    return tau(g * D + (q.a0 * q.a0 + q.af * q.af) / 2 * q.e, g > 0 ? q.A : q.down, q.e) - g * sum * q.e;
+    const double x = g * D + (q.a0 * q.a0 + q.af * q.af) / 2 * q.e;
+    return std::fmax(tau(q.e > 0 && x < k ? 0 : x, g > 0 ? q.A : q.down, q.e) - g * sum * q.e, direct);
 }
 
 struct One { Side side[2]; double from[2], to[2], first, grain, lead; bool speed; };  // from, to: the times in which the speed cannot be gained
 
 // `room`: the share of the speeds at the ends, with what their accelerations add, by which the end may miss the target for each second.
+// With a jerk limit also the rounding of the places as they are given, c.
 inline One read(const Ask &q, double room) {
     const double s = std::fabs(q.v0) + std::fabs(q.vf) + (q.a0 * q.a0 + q.af * q.af) * q.e;
-    One o{{side(q, 1, room * s), side(q, -1, room * s)}, {0, 0}, {0, 0}, q.lead + soonest(q) * (1 + 4 * U), 16 * U * s, q.lead, q.speed};
+    const double c = q.e > 0 ? U * (std::fabs(q.p0) + std::fabs(q.pf)) : 0;
+    One o{{side(q, 1, room * s, c), side(q, -1, room * s, c)}, {0, 0}, {0, 0}, q.lead + soonest(q, 16 * U * s) * (1 + 4 * U), 16 * U * s, q.lead, q.speed};
     if (q.a0 * q.af * q.e > 0) {  // a derivative lower: the acceleration limit is that of the speed, 1 / e that of the acceleration
         bang::Joint j = bang::read({q.v0, q.a0, q.vf, q.af, q.A, 1 / q.e});
         const double k = bang::AIM * std::fmax(std::fabs(j.hi), std::fabs(j.lo));
@@ -95,7 +102,7 @@ inline One read(const Ask &q, double room) {
     return o;
 }
 
-inline double over(const One &o, const Side &q, const Shape &m, double T) { return m.over + q.r * (T - o.lead); }  // with what may be missed
+inline double over(const One &o, const Side &q, const Shape &m, double T) { return m.over + q.r * (T - o.lead) + q.c; }  // with what may be missed
 inline bool shut(const One &o, const Side &q, const Shape &m, double T) { return over(o, q, m, T) < -(o.grain + 16 * U * std::fabs(m.w)) * m.t; }
 
 // The end of the blocked time around T. `formulas` = false: always by halving, as the plainest program does it.
@@ -116,7 +123,7 @@ template <bool formulas> inline double opening(const One &o, const Side &q, doub
         }
     }
     if (formulas && !found) {
-        const double D = q.d + q.r * (q.s + o.lead), V = q.V + q.r, up = q.V - q.v, down = q.V - q.f;
+        const double D = q.d - q.c + q.r * (q.s + o.lead), V = q.V + q.r, up = q.V - q.v, down = q.V - q.f;
         const double t1 = tau(up, q.A, q.e), t3 = tau(down, q.B, q.e), t = (D + (up * t1 + down * t3) / 2) / V;
         if (q.e == 0 && !(q.A < INFINITY)) return D / V - q.s;
         if (t >= t1 + t3) high = t - q.s;
@@ -132,7 +139,7 @@ template <bool formulas> inline double opening(const One &o, const Side &q, doub
     double by = m.falls ? 0 : rate(q, m);
     if (!found) high = low + 0x1p-20 * (T - o.lead) + 0x1p-30;
     if (formulas && !found) {
-        if (by > 0) high = low - over(o, q, m, low) / by;
+        if (by > 0) high = std::fmin(low - over(o, q, m, low) / by, 2 * low - o.lead);  // the rate can be next to 0
         const double t = std::cbrt(32 * q.e * std::fmax(q.d, 0)) - q.s;  // without limits, from rest to rest
         if (t > low && (t < high || !(by > 0))) high = t;
     }

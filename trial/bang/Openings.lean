@@ -495,9 +495,9 @@ private lemma row_of {p z h k : ℝ} (pz : 0 ≤ p+z) (pP : p ≤ P) (zN : z ≤
       have r1 : ramp P (r - r + 0) = (0, 0) := by rw [sub_self, add_zero]; exact r0
       refine ⟨0, by linarith, le_rfl, ?_, ?_⟩
       · unfold LeastTime.time LeastTime.peak LeastTime.hold
-        rw [f0, sub_self, add_zero, r0]; dsimp only; rw [ min_eq_right hP.le, max_eq_left (by linarith)]; ring
+        rw [f0, r1, min_eq_right hP.le, max_eq_left (by linarith)]; ring
       · unfold LeastTime.way LeastTime.peak LeastTime.hold
-        rw [f0, sub_self, add_zero, r0]; dsimp only; rw [ min_eq_right hP.le, max_eq_left (by linarith)]; ring
+        rw [f0, r1, min_eq_right hP.le, max_eq_left (by linarith)]; ring
     · right
       have q (A : ℝ) (hA : 0 < A) : ramp A (r - r) = (0, 0) := by
         rw [sub_self, ramp_low hA (sq_nonneg A), Real.sqrt_zero]
