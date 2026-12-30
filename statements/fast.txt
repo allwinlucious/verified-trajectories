@@ -922,15 +922,16 @@ pub const CORNERS: [(f64, f64); 4] =
 == rattle/fast/src/one.rt
 #![dialect(Rust)]
 use pairs::exact::{ Pair, two_prod, two_sum };
-use pairs::once::{ size, smaller };
+use pairs::once::{ minus, smaller };
 use pairs::pair::{ above, subtract };
 use crate::level::{ Row, Sums, View, view };
 use crate::gaps::first;
 use crate::near::{ balanced, fastest, pulse, right_from, span, summed, unbeaten };
 use crate::one_answer::{ closer, guess, length, words };
-use crate::one_check::{ LASTS, Limits, State, Stretch, accept, bounded, faults, onward, stretch, turned };
+use crate::one_check::{ LASTS, Limits, State, Stretch, accept, bounded, faults, range, stretch, turned };
 use crate::plain::Joint;
 use crate::raise;
+use crate::rest::{ rest, time };
 use crate::why;
 #[derive(Copy, Clone, Drop)] pub struct Plan { pub down: bool, pub back: bool, pub row: Row, pub time: f64, pub
   near: bool, pub jerk: f64, }
@@ -1038,15 +1039,6 @@ const GAP: f64 =
     { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v.now → specs.Ordered (specs.Side-of q
   v.now) → specs.Waits-first (specs.Side-of q v.now) → result ≡ true → specs.Beyond-by (specs.Side-of q v.now)
   (specs.val short) }
-#[inline(always)] #[total] pub fn onward<level l>(s: &Sums, v: View, from: f64, fine: bool) ->(View, Stretch)
-  where l >= 1, logic l
-  requires { specs.Seen s.now v
-  × specs.Upto 240 from }
-  ensures onward
-    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Ordered (specs.Side-of q v) →
-  specs.Enters (specs.Side-of q v) (specs.val from) → result.1.why ≡ 0 → specs.Goes q result.0 result.1 }
-  ensures sees
-    { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Sees q v → specs.Sees q result.0 }
 #[inline(always)] #[total] pub fn errors(s: &Sums, gained: f64, time: f64, group: bool) ->(f64, f64)
 #[inline(always)] #[total] pub fn stretch<level l>(s: &Sums, group: bool) ->(View, Stretch)
   where l >= 1, logic l
@@ -1629,6 +1621,10 @@ use crate::level::Row;
   requires { specs.Rest-way d
   × specs.Rest-limits v a j }
   ensures rested { specs.Rest-words d v a j result }
+#[inline(always)] #[total] pub fn time(r: &Row, j: f64) -> Option<f64>
+  requires { specs.Rest-row r.now
+  × specs.Spread 20 30 j }
+  ensures time { (t : _) → result ≡ Some t → specs.Rest-time r.now j t }
 
 == rattle/fast/src/search.rt
 #![dialect(Rust)]
@@ -27323,8 +27319,9 @@ pub from Rattle.fast.specs.Near use Alike, all-of, Arc-near, Arc-sized, bend-of,
   , Slow-enough, Time-of, speed-by, speeds-of, Stands-for, to-by, Unbeaten-by, Unmatched, Unpeaked, Unpeaked-in
   , way-by, Wide-by, wider, Bowed-under, Held-under, Bent-near, Legs, Units
 pub mod Rest
-pub from Rattle.fast.specs.Rest use alike-row, Cubed, Like, Over-by, Rest-cruises, Rest-held, Rest-limits,
-  Rest-way, Rest-words, Rested-by, Rests-by, Rests-under, Root-by, Shared, Spread
+pub from Rattle.fast.specs.Rest use alike-row, Cubed, Like, Over-by, Rest-asked, Rest-cruises, Rest-held,
+  rest-lasts, Rest-lasts, Rest-limits, Rest-row, Rest-time, Rest-way, Rest-words, Rested-by, Rests-by,
+  Rests-under, Root-by, Shared, Spread
 pub mod GroupNear
 pub from Rattle.fast.specs.GroupNear use Adds, Closed, Counting-up, Counts-over, Covers-all, Cut, Edge, Ended,
   Faster-by, Inside-by, Lacks, Nearly, Not-after, Part, Rooms, Seconds, Shuts, Since, Slower-by, Vacant-before
@@ -30061,7 +30058,9 @@ other-limit least most =
 from Prim.Native.Nat use ℕ, ◌^◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
-from Rattle.fast.types use level-Row
+from Rattle.fast.specs.Clause use Finite, Limit
+from Rattle.fast.specs.Group use Is-time
+from Rattle.fast.types use level-Row, one_check-Limits, one_check-State
 from Rattle.pairs.specs use part, power, Upto
 from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from std.Logic use ◌⊎◌
@@ -30094,7 +30093,7 @@ Rested-by e D V a r =
   × Upto 160 r.c)
   × (r.z ≡ r.p)
   × (r.k ≡ r.h)
-  × (p ≤ 𝟘 → ⊥)
+  × (part 500 ≤ p)
   × (p ≤ a)
   × (𝟘 ≤ h)
   × (a * h ≡ p * h)
@@ -30161,6 +30160,41 @@ Rests-by whole top a r =
 abbrev pub Rests-under : (whole top fast : Float) → level-Row → Type 0
 Rests-under whole top fast r =
   (a : ℚ) → val fast ≤ a → Rested-by (3 // (2 ^ 49)) (val whole) (val top) a r
+abbrev pub Rest-row : level-Row → Type 0
+Rest-row r =
+  (Upto 160 r.p
+  × Upto 160 r.h
+  × Upto 160 r.c)
+  × (part 500 ≤ val r.p)
+  × (𝟘 ≤ val r.h)
+  × (𝟘 ≤ val r.c)
+abbrev pub rest-lasts : level-Row → ℚ
+rest-lasts r =
+  nat 4 * val r.p + nat 2 * val r.h + val r.c
+abbrev pub Rest-lasts : level-Row → Float → Type 0
+Rest-lasts r x =
+  Spread 510 200 x
+  × Like (part 51) (rest-lasts r) (val x)
+abbrev pub Rest-time : level-Row → (j t : Float) → Type 0
+Rest-time r j t =
+  Is-time t
+  × Like (part 50) (rest-lasts r) (val t * val j)
+  × (rest-lasts r ≤ nat 7000 * val j)
+abbrev pub Rest-asked : (start target : one_check-State) → one_check-Limits → Type 0
+Rest-asked start target limits =
+  Finite start
+  × Finite target
+  × Upto 300 start.p
+  × Upto 300 target.p
+  × (val start.v ≡ 𝟘)
+  × (val start.a ≡ 𝟘)
+  × (val target.v ≡ 𝟘)
+  × (val target.a ≡ 𝟘)
+  × Limit limits.v_max
+  × Limit limits.a_max
+  × Limit limits.j_max
+  × (val limits.v_min ≡ 𝟘)
+  × (val limits.a_min ≡ 𝟘)
 
 == rattle/fast/specs/Short.antt
 from Rattle.fast.specs.LeastTime.Motion use Motion
