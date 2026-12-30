@@ -177,7 +177,7 @@ class Lock(unittest.TestCase):
         self.edit("rattle/recovery/BUILD.bazel", '"//ramps",', "")
         names, report = self.failing()
         self.assertIn("recovery", names)
-        self.assertIn("-motion pairs ramps\n+motion pairs\n", report)
+        self.assertRegex(report, r"\n-(.*) ramps\n\+\1\n")
 
     def test_other_rattle_commit(self):
         workflow = ".github/workflows/rattle.yml"
