@@ -40,7 +40,6 @@ from check_outside import least  # noqa: E402
 from motion import Joint  # noqa: E402
 
 CALLS = 3000
-MOST_REORDERED = 0.002  # the most of the answers that another order of the joints may give in other digits: 0 to 2 of 2,600 were seen
 MODES = ("time", "time_if_necessary", "line", "independent", "off")
 CLOSE = 1e-12  # how near the speed test may be to its limit before the rounded durations cannot decide it
 TIMES = 6  # as many as the harness samples
@@ -1087,7 +1086,7 @@ def moving_problems(rng, count=600):
 
 def check(seed=11, count=CALLS):
     rng = random.Random(seed)
-    counts, failures, groups, lines, open_ones, reordered = {}, 0, 0, 0, 0, 0
+    counts, failures, groups, lines, open_ones = {}, 0, 0, 0, 0
     outside = random.Random(seed + 1)
     back = Counter()
     for joints in itertools.chain(FIXED, calls(rng, count)):
@@ -1112,7 +1111,7 @@ def check(seed=11, count=CALLS):
             open_ones += any(map(endless, members))
             if not too_long and any(isinstance(got, motion.GroupTrajectory) != grouped(joint) for joint, got in zip(joints, answer)):
                 wrong.append("a joint outside the group has a motion of the group, or the other way round")
-        # The order of the joints changes the order of the answers, and hardly ever more.
+        # The order of the joints changes nothing but the order of the answers.
         order = list(range(len(joints)))
         rng.shuffle(order)
         again = attempt(lambda: motion.plan_joints([joints[i] for i in order], **pace))
@@ -1125,10 +1124,6 @@ def check(seed=11, count=CALLS):
             if not same and (isinstance(line_back(members), dict) or questions_of(members) is not members and len(line_of(members)[1]) > 1):
                 # Joints that could each be the reference: the first one is, so the last digits may differ.
                 same = all(near(answer[i], t) for i, t in zip(order, again))
-            if not same and all(abs(answer[i].duration - t.duration) <= 2**-38*t.duration + 2**-40 for i, t in zip(order, again)):
-                # The planner tries the joints in their order, so it can end at another place within its tolerance. That answer is judged like the first.
-                same = not problems([joints[i] for i in order], again, pace=pace)
-                reordered += 1
         if not same:
             wrong.append("another order of the joints gets another answer")
         name = answer if isinstance(answer, str) else "planned"
@@ -1146,10 +1141,6 @@ def check(seed=11, count=CALLS):
     print(f"{sum(counts.values())} calls ({', '.join(f'{n} {name}' for name, n in sorted(counts.items()))}), "
           f"{failures} failures. {groups} groups that move or have a setting were checked by themselves, {lines} with joints on a line, "
           f"{open_ones} with a joint without a speed or acceleration limit")
-    print(f"{reordered} calls with other digits for another order of the joints")
-    if reordered > MOST_REORDERED*counts.get("planned", 0):
-        failures += 1
-        print("another order of the joints gives other digits too often")
     print("with a start outside the limits:", ", ".join(f"{n} {name}" for name, n in sorted(back.items())))
     # A cycle out of range is an error of the group as a whole, and nothing without a group.
     for joints, right in (([REST, REST], ("InvalidInput", None)), ([REST._replace(mode="independent")], None)):
