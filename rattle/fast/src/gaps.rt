@@ -19,8 +19,6 @@ use crate::search::{Checks, Reason};
 use crate::sided::{Sided, may};
 use crate::twice::{max, min};
 
-const ZERO: f64 = 0.0;
-
 /// A joint as someone sees it who moves at the mean of the speeds at both ends.
 #[derive(Copy, Clone, Drop)]
 pub struct Seen {
@@ -44,8 +42,8 @@ pub struct Seen {
     room: f64,
     /// The share of what is allowed that the search counts.
     aim: f64,
-    /// For limits that differ, what counts against an answer is not the share of a group: so much of the speed and, for each second, of the way,
-    /// is all of it. Else -1.
+    /// For limits that differ, what a motion that counts against an answer may miss of the speed and, for each second, of the way: that is not the
+    /// share of a group. Else -1.
     pub counts: f64,
 }
 
@@ -90,7 +88,7 @@ pub fn seen_sided(x: &Sided) -> Seen
         fall: x.fall,
         above: subtract(two_prod(x.up, x.jerk), half).high,
         under: add(two_prod(x.down, x.jerk), half).high,
-        counts: may(x, 1.0),
+        counts: may(x, 0.7505),
         ..q
     }
 }
@@ -247,7 +245,7 @@ fn allowed(q: &Seen, span: f64, left: f64) -> (f64, f64) {
     if q.counts < 0.0 {
         return (may, pace);
     }
-    let up = |x: f64| min(max(x, 0.98 * q.counts), 1.01 * x);
+    let up = |x: f64| min(max(x, 1.306 * q.counts), 1.01 * x);
     (up(may), up(pace))
 }
 
@@ -515,7 +513,7 @@ pub fn shut<level l>(q: &Seen, x: &Reason, from: f64, to: f64) -> bool
 fn counted(q: &Seen, from: f64, to: f64) -> (f64, f64) {
     let (a, b) = (windows(q, from * q.jerk, left(q, from)), windows(q, to * q.jerk, left(q, to)));
     let (may, pace) = (max(a.0, b.0), max(a.1, b.1));
-    if q.counts < 0.0 { (SHARE * may, SHARE * pace) } else { (0.752 * q.counts + 0.013 * may, 0.752 * q.counts + 0.013 * pace) }
+    if q.counts < 0.0 { (SHARE * may, SHARE * pace) } else { (1.002 * q.counts + 0.013 * may, 1.002 * q.counts + 0.013 * pace) }
 }
 
 /// Whether the fastest end is too slow at all times between these two: what it gains first falls and then rises with the time.
@@ -620,7 +618,7 @@ pub fn gap(s: &Sums, q: &Seen, time: f64) -> Option<(Reason, f64)> {
     let mut unsure = None;
     for (sign, x) in [(-1.0, &down), (1.0, &up)] {
         if x.slowly() > HIGH {
-            if x.slow + x.may > 0.77 * q.counts {
+            if x.slow + x.may > 1.026 * q.counts {
                 return Some((Reason { sign, speed: true }, gains(q, sign, time)));
             }
             unsure = Some(sign);
@@ -705,7 +703,7 @@ fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
 pub fn barred<level l>(x: &Sided, to: f64) -> bool
     where l >= 1, logic l
     requires { specs.Sided-Held x.now × specs.Seconds to }
-    ensures barred { result ≡ true → (o : _) (a : _) → specs.Sound a → specs.Holds o a x.now.wide → specs.Sided-Fits a x.now → specs.Sided-Shuts a (specs.bounds x.now) types.ZERO to }
+    ensures barred { result ≡ true → (o : _) (a : _) → specs.Sound a → specs.Holds o a x.now.wide → specs.Sided-Fits a x.now → specs.Sided-Shuts a (specs.bounds x.now) specs.zero to }
 {
     let s = &x.wide;
     let q = seen_sided(x);
@@ -752,9 +750,10 @@ pub fn barred<level l>(x: &Sided, to: f64) -> bool
 /// `miss`: what the end may miss of the speed in any time.
 #[inline(always)]
 #[total]
-pub fn least(s: &Sums, miss: f64) -> f64
+pub fn least<level l>(s: &Sums, miss: f64) -> f64
+    where l >= 1, logic l
     requires { specs.Held s.now }
-    ensures shorter { miss ≡ types.ZERO → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.No-shorter (specs.Jerky q) result }
+    ensures shorter { miss ≡ specs.zero → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.No-shorter (specs.Jerky q) result }
     ensures sided { (y : _) (o : _) (q : _) → y.wide ≡ s.now → specs.Sound q → specs.Holds o q y.wide → specs.Sided-Fits q y → specs.Slight-by q (specs.bounds y) miss → specs.No-shorter (specs.Uneven q (specs.bounds y)) result }
 {
     let ramp = one_ramp(s, &view(s, s.a0 < s.af)).unwrap_or(0.0);
@@ -830,7 +829,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
 
     #[total]
     fn least(&self) -> f64 {
-        least(&self.s, ZERO)
+        least(&self.s, 0.0)
     }
 
     #[total]

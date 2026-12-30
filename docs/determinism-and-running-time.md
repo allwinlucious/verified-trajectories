@@ -184,13 +184,15 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/c.rt` | `fast_judge_plain_group` | loop | 2 | the range | `n`, twice | one copy or one compare. Only the measurements call this file |
 | fast | `src/c.rt` | `fast_mixed_group` | loop | 2 | the range | `n`, twice | one copy |
 | fast | `src/c.rt` | `ramps` | loop | 1 | the range | `n` | the times of one motion |
-| fast | `src/counted.rt` | `after` | loop | 1 | the range | at most 10 | one compare |
-| fast | `src/counted.rt` | `clear` | loop | 1 | the range | at most 40 | one stretch, halved until the signs are sure, in pairs of floats |
-| fast | `src/gaps.rt` | `first` | loop | 1 | the range | at most 64 steps | one `gap`, in floats |
+| fast | `src/gaps.rt` | `barred` | loop | 2 | the range, and the size of the step back | at most 16 openings, each with at most 19 steps back | one `gap` and one `shut`, in floats |
+| fast | `src/gaps.rt` | `easy` | recursion | 1 | none | 1: the method asks the function of the same name | one furthest motion in each direction, in floats |
 | fast | `src/gaps.rt` | `gains` | loop | 3 | the range | at most 40, 12 and 52 | one or two furthest motions of a time, in floats |
 | fast | `src/gaps.rt` | `gap` | loop | 2 | the range | 2, twice | one compare |
+| fast | `src/gaps.rt` | `gap` | recursion | 1 | none | 1: the method asks the function of the same name | one `gap`, in floats |
 | fast | `src/gaps.rt` | `gets_there` | loop | 1 | the range | at most 100: each step but the first ones is one of Newton's rule or halves what is left | one furthest motion of a time, in floats |
-| fast | `src/gaps.rt` | `short` | loop | 2 | the range | 3 rounds, and 2 | one point of a curve, in floats |
+| fast | `src/gaps.rt` | `least` | recursion | 1 | none | 1: the method asks the function of the same name | a few operations, in floats |
+| fast | `src/gaps.rt` | `opening` | loop | 1 | the range | at most 64 steps | one `gap`, in floats |
+| fast | `src/gaps.rt` | `short` | loop | 2 | the range | 4 rounds, and 3 | one point of a curve, in floats |
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats |
 | fast | `src/gaps.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one `shut`, in floats |
 | fast | `src/gaps.rt` | `stays_below` | loop | 1 | the range | at most 16 steps of Newton's rule | one point of a curve with its tangent, in floats |
@@ -232,18 +234,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/search.rt` | `led` | loop | 3 | the joints left, the rounds left and the range | `n`, then at most 3 rounds with up to `n` inside | one compare, and one joint planned alone with one `beside` |
 | fast | `src/search.rt` | `meet` | loop | 4 | the rounds left, and the ranges | at most 2048 steps to the first common time, each with `n` joints asked and up to `n` steps tried | one `gap`, and one `shut` for each step that is tried, in floats |
 | fast | `src/search.rt` | `moves` | loop | 1 | the range | `n` | one motion of a given time with its check, in floats |
-| fast | `src/search.rt` | `passed` | loop | 1 | the size of the step back | at most 7 | one `shut`, in floats |
-| fast | `src/sided.rt` | `list` | loop | 6 | the range | 2, each with 2 and 4 inside, then 4 corners with up to 3 shares of at most 3 steps | one motion compared with the best, in floats |
-| fast | `src/sided_group.rt` | `after` | loop | 1 | the range | 74 | two compares |
-| fast | `src/sided_group.rt` | `arrivals` | loop | 7 | the range | 12, then 4 with 12 and 12 with 60 inside, then 3 with 4 inside | one time, or one `all`, in floats |
-| fast | `src/sided_group.rt` | `first_open` | loop | 1 | the range | at most 60 | one furthest motion of a time, in floats |
-| fast | `src/sided_group.rt` | `gap` | loop | 2 | the ranges | the times listed for one joint, each with up to 9 numbers next to it | one furthest motion of a time, in floats |
-| fast | `src/sided_group.rt` | `shut` | loop | 1 | the range | the times listed for one joint, a piece up to each | one test, in floats |
-| fast | `src/sided_group.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | up to three tests, each of up to six crests, in floats |
-| fast | `src/sided_level.rt` | `all` | loop | 2 | the range | 2, each with 5 inside | one `crossing`, in floats |
-| fast | `src/sided_level.rt` | `least` | loop | 2 | the range | 2, each with 5 inside | one `crossing`, in floats |
-| fast | `src/sided_level.rt` | `starts` | loop | 1 | the range | 2 | two rows, in floats |
-| fast | `src/sided_short.rt` | `crest` | loop | 1 | the range | 50 | one halving, in floats |
+| fast | `src/search.rt` | `passed` | loop | 1 | the size of the step back, and the halvings | at most 17 | one `shut`, in floats |
 | fast | `src/waiting.rt` | `at_once` | loop | 1 | the joints left | `n` | two compares |
 | fast | `src/waiting.rt` | `group` | loop | 1 | the range | `n` | one joint read |
 | fast | `src/waiting.rt` | `plain_group` | loop | 1 | the range | `n` | one joint checked, in floats |
