@@ -3,7 +3,8 @@
     MOTION_LIBRARY=build/libmotion.so python tests/checks/check_axes.py
 
 Each joint starts at its start, ends at rest on its target, keeps its limits in between, and all of them
-take one time, on one line if asked. The end error is measured by the joint's own distance, however short that is, as
+take one time, on one line if asked: the least time of the slowest joint, or of the line, which is compared with
+its formula in fractions. The end error is measured by the joint's own distance, however short that is, as
 `Arrived` in rattle/motion/specs/Axes.antt says: a joint may not be left standing because another one goes far.
 """
 import math
@@ -14,6 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 import motion  # noqa: E402
+from check_multi_axis import line as line_of  # noqa: E402
+from common import compare_position_jerk_time  # noqa: E402
 
 MOVES = 400
 SAMPLES = 60
@@ -39,7 +42,7 @@ def move(rng):
 
 
 def short_moves():
-    """Moves that the wrong programs of tests/attacks/axes and tests/attacks/multi_axis leave out, and shorter ones."""
+    """Moves that the wrong programs of tests/attacks/axes leave out, and shorter ones."""
     one = dict(v_max=1.0, a_max=1.0, j_max=1.0)
     fast = dict(v_max=9.9e8, a_max=9.9e8, j_max=9.9e8)
     for joints in ([(1e-8, one)], [(-1e-8, one)], [(0.02, one), (6e12, fast)], [(6e12, fast), (-0.02, one)],
@@ -62,6 +65,24 @@ def missed(trajectory, p0, pf, j):
     return abs(Fraction(trajectory.sample(t).p) - pf) > reach + rest + grain
 
 
+def off_the_least(m, whole):
+    """What is wrong with the time `whole` that all joints take, or None. The least one is that of the slowest joint alone, or of the
+    longest way under the limits of the line (chapter 5 of spec/motion.md). It may be longer by the `duration` of the table in chapter 11 and by
+    the 2^-40th of a joint that does not lead, and shorter only as far as the errors allow, here a 2^-45th."""
+    ways = [(q - p, v, a, j) for p, q, v, a, j in zip(m["start"], m["target"], m["v_max"], m["a_max"], m["j_max"]) if abs(q - p) > 2.0**-1034]
+    if m["line"]:
+        problems = [line_of(ways)] if ways else []
+    else:
+        problems = [(abs(Fraction(d)), Fraction(v), Fraction(a), Fraction(j)) for d, v, a, j in ways]
+    whole = Fraction(whole)
+    late = (whole / (1 + Fraction(1, 2**40)) - Fraction(1, 2**40)) / (1 + Fraction(1, 2**38))
+    if whole and all(compare_position_jerk_time(late, *problem) > 0 for problem in problems):
+        return f"{float(whole)} s is longer than the least time"
+    if any(compare_position_jerk_time(whole * (1 + Fraction(1, 2**45)), *problem) < 0 for problem in problems):
+        return f"{float(whole)} s is shorter than the least time"
+    return None
+
+
 def problems(m, planned):
     wrong = []
     longest = max(abs(q - p) for p, q in zip(m["start"], m["target"]))
@@ -69,6 +90,9 @@ def problems(m, planned):
     lead = max(range(len(planned)), key=lambda i: abs(m["target"][i] - m["start"][i]))
     if len(planned) != len(m["start"]):
         wrong.append(f"{len(planned)} trajectories for {len(m['start'])} joints")
+    off = off_the_least(m, whole)
+    if off:
+        wrong.append(off)
     for i, trajectory in enumerate(planned):
         p0, pf = m["start"][i], m["target"][i]
         v, a, j = m["v_max"][i], m["a_max"][i], m["j_max"][i]
