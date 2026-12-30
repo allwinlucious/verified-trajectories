@@ -4,6 +4,7 @@ They run where the library is: MOTION_LIBRARY, build/libmotion.so or build/bins/
 need gcc and g++ too, as in the image of `docker compose run --rm rattle`."""
 import copy
 import ctypes
+import itertools
 import math
 import os
 import pickle
@@ -466,6 +467,25 @@ class CInterface(unittest.TestCase):
                     self.assertEqual(count, plan.cycles)
                     slow = motion.Joint((0, 0, 0), (1e-3, 0, 0), 1, 1000, 1e6)
                     self.assertEqual(max(count, motion.plan_joints([slow], cycle=cycle).cycles), motion.plan_joints([slow, joint], cycle=cycle).cycles)
+
+    def test_the_order_of_the_joints_does_not_change_the_time(self):
+        """Also where the least time of a joint jumps: of the first two one order took 0.97 s and the other 0.0069 s."""
+        rng = random.Random(3)
+        near = [motion.Joint((0, 0.7332822624354345, -0.6326958080471633), (0.005060304752015687, 0.727, -1.181),
+                             2.9520000000003552, 3.3500000000003554, 79.14800000001136),
+                motion.Joint((0, 0.3044208907939249, 2.3290042439130634), (0.0021611950966737847, 0.319, 1.88),
+                             2.046000000000355, 6.567000000000711, 64.81400000001136)]
+        groups = [near]
+        for _ in range(300):  # the others need the time at which a wait of the first ends, or a few digits beside it
+            v, a, j = (rng.uniform(.3, 3) for _ in range(3))
+            first = motion.Joint((0, rng.uniform(.1, .9) * v, 0), (rng.uniform(.01, .5) * v * v / a, rng.uniform(.1, .9) * v, 0), v, 2 * a, 10 * j)
+            least = motion.plan_joints([first])[0].duration
+            end = motion.plan_joints([first], min_duration=least * rng.uniform(1, 2))[0].duration
+            groups.append([first] + [motion.Joint((0, 0, 0), (end * (1 + rng.randrange(-9, 10) * 2**-53), 0, 0), 1, math.inf, math.inf) for _ in range(2)])
+        for group in groups:
+            with self.subTest(group=group):
+                times = [max(x.duration for x in motion.plan_joints(list(order))) for order in itertools.permutations(group)]
+                self.assertLessEqual(max(times) - min(times), 2**-38 * min(times) + 2**-40)
 
     def test_a_group_so_slight_that_its_two_limits_become_one(self):
         """In the units of so short a time the limits of both directions are the same number, and are written out twice: that is no wrong request."""
