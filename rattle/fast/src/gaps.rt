@@ -657,21 +657,35 @@ pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
 pub fn first(s: &Sums, aim: f64) -> Option<[Row; 2]>
     requires { specs.Held s.now }
 {
-    let mut x = Near::new(s);
-    x.q.size = s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high;
-    x.q.room = s.room;
-    x.q.aim = aim;
+    opening(s, seen(s), aim)
+}
+
+/// The same for limits that differ by direction.
+#[inline(never)]
+#[total]
+pub fn first_sided(x: &Sided, aim: f64) -> Option<[Row; 2]>
+    requires { specs.Sided-Held x.now }
+{
+    opening(&x.wide, seen_sided(x), aim)
+}
+
+#[inline(always)]
+#[total]
+fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
+    requires { specs.Held s.now }
+{
+    let q = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim, ..q };
     // Far less than what an answer may miss. From next to 0 the search would run out of steps.
-    let mut time = max(Checks::least(&x), 1e-15);
+    let mut time = max(least(s), 1e-15);
     for _ in 0..64 {
         if !(time <= 7000.0) {
             return None;
         }
-        let Some((_, to)) = Checks::gap(&x, time) else {
+        let Some((_, to)) = gap(s, &q, time) else {
             let row = |sign: f64| {
-                let q = far(&x.q, sign, time).row;
+                let row = far(&q, sign, time).row;
                 // An end that is as much too fast as allowed may lie past what the last ramp still gets to within the limit of the speed.
-                Row { p: max(q.p, sign * s.a0), z: max(q.z, -sign * s.af), ..q }
+                Row { p: max(row.p, sign * s.a0), z: max(row.z, -sign * s.af), ..row }
             };
             return Some([row(1.0), row(-1.0)]);
         };
@@ -681,6 +695,21 @@ pub fn first(s: &Sums, aim: f64) -> Option<[Row; 2]>
         time = to;
     }
     None
+}
+
+/// A time that no motion is shorter than: the change of the acceleration alone, or what the change of the speed or the way take at the limits.
+#[inline(always)]
+#[total]
+pub fn least(s: &Sums) -> f64
+    requires { specs.Held s.now }
+    ensures shorter { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.No-shorter (specs.Jerky q) result }
+    ensures sided { (y : _) (o : _) (q : _) → y.wide ≡ s.now → specs.Sound q → specs.Holds o q y.wide → specs.Sided-Fits q y → specs.No-shorter (specs.Uneven q (specs.bounds y)) result }
+{
+    let ramp = one_ramp(s, &view(s, s.a0 < s.af)).unwrap_or(0.0);
+    let change = subtract(s.w, s.u).high.abs();
+    let change = if change == 0.0 { 0.0 } else { change / s.cap };
+    let way = if s.d2.high == 0.0 { 0.0 } else { 0.5 * s.d2.high.abs() / s.speed.high };
+    max(ramp, 0.999 * max(change, way) / s.jerk)
 }
 
 /// One joint of a group.
@@ -747,14 +776,9 @@ impl<level l> Checks<l> for Near where l >= 1 {
         ((to >= 0.0) & (to <= 7000.0)) && shut_from(best, to)
     }
 
-    /// The change of the acceleration alone, or what the change of the speed or the way take at the limits.
     #[total]
     fn least(&self) -> f64 {
-        let (s, q) = (&self.s, &self.q);
-        let ramp = one_ramp(s, &view(s, s.a0 < s.af)).unwrap_or(0.0);
-        let change = if q.change == 0.0 { 0.0 } else { q.change.abs() / q.cap };
-        let way = if q.d2.high == 0.0 { 0.0 } else { 0.5 * q.d2.high.abs() / q.speed };
-        max(ramp, 0.999 * max(change, way) / q.jerk)
+        least(&self.s)
     }
 
     #[total]
