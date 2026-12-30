@@ -863,6 +863,9 @@ def plan_joints(joints, min_duration=None, cycle=None):
     `min_duration` and `cycle`, both in seconds, are about the group: it arrives at the first possible time that is not
     before min_duration and, with a cycle, after a whole number of control cycles, `cycles` of the answer.
 
+    Do not call this in every cycle from the states of the last plan: joints whose targets are in motion may then never arrive. Keep the plan and
+    sample it, or use `JointController`.
+
     No joint gets a motion on an error, and the error's `joint` is the place of one that caused it. InvalidInput has a
     `reason` if `plan` refuses that joint. What each mode promises: chapter 5 of spec/motion.md.
     """
