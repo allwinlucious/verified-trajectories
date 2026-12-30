@@ -16,6 +16,7 @@ use crate::group_check::{Move, NO_MOVE, fair, one_ramp, rests, strays_alone, str
 use crate::group_near::{rooms, shut_from, some};
 use crate::level::{Row, Sums, view};
 use crate::one_check::turned;
+use crate::near::{reach, room};
 use crate::search::{Checks, Reason};
 use crate::sided::{Sided, may};
 use crate::twice::{max, min};
@@ -77,6 +78,17 @@ fn seen(s: &Sums) -> Seen
         of: 1.0,
         counts: -1.0,
     }
+}
+
+/// The same for one joint alone, where the errors count: the share `part` of what an answer may miss.
+#[total]
+pub fn seen_alone<level l>(s: &Sums, part: f64) -> Seen
+    where l >= 1, logic l
+    requires { specs.Held s.now × specs.Share-of part }
+    ensures counted { specs.With-errors s.now result }
+    ensures viewed { (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Stands s.now result q (specs.both-ways q) }
+{
+    Seen { counts: room(s, part), ..seen(s) }
 }
 
 /// The same under the limits of each direction.
@@ -1253,18 +1265,36 @@ fn ahead<level l>(s: &Sums, q: &Seen, reason: &Reason, from: f64, opens: f64, to
     None
 }
 
+/// Whether no motion that ends near enough to count, as `q` says, is shorter than `time` by more than the tolerance, times the jerk limit.
+#[total]
+pub fn unbeaten<level l>(s: &Sums, q: &Seen, time: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.With-errors s.now q.now }
+    ensures unbeaten { result ≡ true → (a : _) (b : _) → specs.Stands s.now q.now a b → specs.Unbeaten-seen q.now a b time }
+{
+    if !((time >= 0.0) & (time <= 1e13)) {
+        return false;
+    }
+    let until = reach(s, time);
+    // In seconds, a rounding more at most, so that a motion that takes no less is no shorter than `until` either.
+    let last = until / s.jerk * 1.0000000000000002;
+    if !((last >= 0.0) & (last <= 8000.0)) || !(by(last, s.jerk) >= until) {
+        return false;
+    }
+    // As much of the errors as counts, 0.85 of 0.9, and next to a tie as much as an answer may take.
+    (until <= 0.0) || barred(s, q, last, 0.85) || barred(s, q, last, 1.0)
+}
+
 /// Whether surely no motion of a time up to `to` ends near the target: from one opening of the joint to the next, each for its own reason. The openings
 /// are guesses, with the share `of` of the errors.
 #[inline(never)]
 #[total]
-pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
+fn barred<level l>(s: &Sums, q: &Seen, to: f64, of: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Sided-Held x.now × specs.Seconds to }
-    ensures barred { result ≡ true → (o : _) (a : _) → specs.Sound a → specs.Holds o a x.now.wide → specs.Sided-Fits a x.now → specs.Sided-Shuts a (specs.bounds x.now) specs.zero to }
+    requires { specs.With-errors s.now q.now × specs.Seconds to }
+    ensures barred { result ≡ true → specs.Barred s.now q.now specs.zero to }
 {
-    let s = &x.wide;
-    let q = seen_sided(x);
-    let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..q };
+    let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..*q };
     let first = shortest(s);
     if first > to {
         return true;
@@ -1278,7 +1308,7 @@ pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
         };
         // The guess takes more of the errors than what counts here, so just before the end it may come too early.
         let end = if (opens >= 0.0) & (opens < by(0.999999999, to)) { opens } else { to };
-        if shut(s, &q, &reason, from, end) {
+        if shut(s, q, &reason, from, end) {
             if end >= to {
                 return true;
             }
@@ -1288,7 +1318,7 @@ pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
         if !(opens < to) {
             return false;
         }
-        let Some(at) = ahead(s, &q, &reason, from, opens, to) else {
+        let Some(at) = ahead(s, q, &reason, from, opens, to) else {
             return false;
         };
         (from, time) = (at, opens);
