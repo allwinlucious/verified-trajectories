@@ -284,6 +284,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | shared_motion | `src/jerk.rt` | `turning` | loop | 1 | `n - i` | 7, or up to the phase that holds the time | one compare and one difference on exact numbers, in buffers that it is lent |
 | group_motion | `src/group.rt` | `refused` | loop | 1 | the joints left | `n`, or up to the first joint that the group cannot have | exact comparisons |
 | group_motion | `src/group.rt` | `floor` | loop | 1 | the joints left | `n` | for a joint at one rate, one exact quotient rounded up, a search of 88 probes |
+| group_motion | `src/group.rt` | `ended` | loop | 1 | `high - low` | 33: a search between 0 and 2³³ cycles, only with whole cycles and a joint that one time alone suits | one exact product, rounded up |
 | group_motion | `src/group.rt` | `together` | loop | 2 | the joints left | `n` each | one copy; one motion written |
 | group_motion | `src/quick.rt` | `turned` | loop | 1 | `left` | at most 4 | one motion written and checked |
 | group_motion | `src/quick.rt` | `searched` | loop | 1 | the joints left | `n` | one place filled |

@@ -450,6 +450,23 @@ class CInterface(unittest.TestCase):
                         slight = motion.plan_joints(joints, **pace)[2]
                         self.assertAlmostEqual(slight.sample(slight.duration)[0], size, delta=1e-3*size)
 
+    def test_a_joint_whose_speed_jumps_arrives_in_the_first_cycle_that_is_enough(self):
+        """The end of the cycles is rounded up, and that is when the joint has to be there: three cycles of 100.1 s are a
+        digit less than 300.3 s, and end at 300.3 s."""
+        rng = random.Random(7)
+        cases = [(300.3, 100.1), (7.0, 0.7)] + [(rng.randrange(1, 9000) * cycle, cycle) for cycle in [.001, .002, .7, rng.random()] * 50]
+        for way, cycle in cases:
+            count = 0
+            while model.upward(Fraction(cycle) * count) < way:
+                count = max(count + 1, int(way / cycle) - 2)
+            for joint in (motion.Joint((0, 0, 0), (way, 0, 0), 1, math.inf, math.inf),
+                          motion.Joint((0, 0, 0), (0, way, 0), math.inf, 1, math.inf, control="velocity")):
+                with self.subTest(way=way, cycle=cycle, control=joint.control):
+                    plan = motion.plan_joints([joint], cycle=cycle)
+                    self.assertEqual(count, plan.cycles)
+                    slow = motion.Joint((0, 0, 0), (1e-3, 0, 0), 1, 1000, 1e6)
+                    self.assertEqual(max(count, motion.plan_joints([slow], cycle=cycle).cycles), motion.plan_joints([slow, joint], cycle=cycle).cycles)
+
     def test_a_group_so_slight_that_its_two_limits_become_one(self):
         """In the units of so short a time the limits of both directions are the same number, and are written out twice: that is no wrong request."""
         speed = motion.Joint((0., 0., 0.), (0., 1e-21, 0.), 10., 100., 1., a_min=-50., control="velocity")
