@@ -812,7 +812,8 @@ time, whatever the parts are, and with those of the furthest motion it is its wa
 it likes, `y` and `k` are 0, and the acceleration only has to come back to `f`: then the bound is `L (w + L (f/2 + L/3))` for what follows the first two parts.
 
 **From one time to an earlier one.** Keep `x` and `y`, and let `h`, `k` and `L` get no longer. Then the bound is a convex function of the time. With an end that is free it is one
-but for what the end bends it: at most half of `−f − 2L` times the square of the step, with the shorter `L`, where that is above 0. So if it is below 0 at two times, it is below 0 at every time between. The program
+but for what the end bends it: at most half of `−f − 2L` times the square of the step, with the shorter `L`, where that is above 0. So if it is below 0 at the later time, and at the earlier
+one by more than that bend, it is below 0 at every time between. With an end that is given there is no bend, and below 0 at both is enough. The program
 goes back from the last time of a piece so: it takes the ramps of the furthest motion, shortens the longest of the holds and `L`, and asks for the bound at both times. In
 floats the bound is raised by what all its roundings are worth together, counted in the speeds between the parts.
 
