@@ -13,11 +13,13 @@ use crate::several::Held;
 ghost { from Rattle.controller.types use control-Output as OutputOf };
 ghost { from Rattle.joint_loop.specs use gone };
 ghost { from Rattle.joint_loop.types use several-Held as HeldOf };
-ghost { from Rattle.joint_modes.types use joints-Joint as JointOf };
+ghost { from Rattle.joint_modes.types use clock-Clock as ClockOf, joints-Joint as JointOf };
+ghost { from Rattle.motion.types use input-State as StateOf };
 
 /// Memory that keeps the motion of one joint. It may also hold what is no motion.
 pub trait Keep: Copy + Drop {
     ghost kept: { Self → Option HeldOf };
+    ghost last: { Self → StateOf × ClockOf };
 
     fn held(&self) -> Option<Held>
         ensures { result ≡ kept self.now };
@@ -37,7 +39,12 @@ pub trait Keep: Copy + Drop {
 
     // The motion goes on: another state was commanded last, at another time on the clock.
     fn go(&mut self, state: &State, clock: &Clock)
-        ensures { (h : _) → kept self.old ≡ Some h → kept self.new ≡ Some (gone h state.now clock.now) };
+        ensures { (h : _) → kept self.old ≡ Some h → kept self.new ≡ Some (gone h state.now clock.now) }
+        ensures last { last self.new ≡ (state.now, clock.now) };
+
+    // The state and the clock of the last `go`, also where there is no motion.
+    fn went(&self) -> (State, Clock)
+        ensures { result ≡ last self.now };
 }
 
 /// Memory for the answer of one joint.
@@ -68,6 +75,7 @@ pub struct Place<S, A> {
 
 impl Keep for Held {
     ghost kept = { λ h. Some h };
+    ghost last = { λ h. (h.joint.input.current, h.clock) };
 
     #[total]
     fn held(&self) -> Option<Held> {
@@ -88,6 +96,11 @@ impl Keep for Held {
     fn go(&mut self, state: &State, clock: &Clock) {
         self.joint.input.current = *state;
         self.clock = *clock;
+    }
+
+    #[total]
+    fn went(&self) -> (State, Clock) {
+        (self.joint.input.current, self.clock)
     }
 }
 

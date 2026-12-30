@@ -1,0 +1,135 @@
+-- A controller that has planned nothing refuses a request for the same reason whatever its places hold.
+from RattleGenerated.Prelude use ThisTarget
+mod Idle ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero as nought
+from RattleFloats.Ieee use Float
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, [], drop, false, length, true, Bool, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌++◌, ◌⊎◌
+from Rattle.controller.types use Following, Idle
+from Rattle.joint_loop.crate.proofs.Lists use in-front
+from Rattle.joint_loop.crate.proofs.Passed use plan-length
+from Rattle.joint_loop.crate.proofs.Whole use front-length
+from Rattle.joint_loop.specs use
+    Calculated, Controller, Followed, Leaves-at, Output, Stepped, Uncalculated, Updates, UpdatedAs, Woven, asked, begun, current, placed, places, stays, woven
+from Rattle.joint_loop.types use several-Held
+from Rattle.joint_modes.specs.Timing use pace-of
+from Rattle.joint_modes.types use joints-Fault, joints-Joint, timing-Timing
+from Rattle.outside_joints.specs.Timing use Each as Planned-each
+from Rattle.outside_joints.types use motion-Motion
+from native.List use get_elem?
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌
+
+all-asked : (group : Bool) (hs : List several-Held) (js : List joints-Joint) → length js ≤ length hs → asked false group hs js ≡ js
+all-asked group hs [] room = refl
+all-asked group [] (j ∷ js) room = absurd omega
+all-asked group (h ∷ hs) (j ∷ js) room = ap (λ rest. j ∷ rest) (all-asked group hs js omega)
+
+all-begun : List joints-Joint → List motion-Motion → List several-Held
+all-begun [] ms = []
+all-begun (j ∷ js) [] = []
+all-begun (j ∷ js) (m ∷ ms) = begun j m ∷ all-begun js ms
+
+all-woven : (group : Bool) (hs : List several-Held) (js : List joints-Joint) (ms : List motion-Motion) → length js ≤ length hs → length ms ≡ length js
+    → woven false group hs js ms ≡ all-begun js ms
+unfolding all-begun
+all-woven group hs [] ms room many = refl
+all-woven group [] (j ∷ js) ms room many = absurd omega
+all-woven group (h ∷ hs) (j ∷ js) [] room many = absurd omega
+all-woven group (h ∷ hs) (j ∷ js) (m ∷ ms) room many = ap (λ rest. begun j m ∷ rest) (all-woven group hs js ms omega omega)
+
+many-begun : (js : List joints-Joint) (ms : List motion-Motion) → length ms ≡ length js → length (all-begun js ms) ≡ length js
+unfolding all-begun
+many-begun [] ms many = refl
+many-begun (j ∷ js) [] many = absurd omega
+many-begun (j ∷ js) (m ∷ ms) many = ap suc (many-begun js ms omega)
+
+same-places : (g g' : Bool) (n : ℕ) (hs hs' : List several-Held) (js : List joints-Joint) → length js ≤ length hs → length js ≤ length hs'
+    → places false g n hs js ≡ places false g' n hs' js
+same-places g g' n hs hs' [] room room' = refl
+same-places g g' n [] hs' (j ∷ js) room room' = absurd omega
+same-places g g' n (h ∷ hs) [] (j ∷ js) room room' = absurd omega
+same-places g g' n (h ∷ hs) (h' ∷ hs') (j ∷ js) room room' = ap (λ rest. n ∷ rest) (same-places g g' (n + 1) hs hs' js omega omega)
+
+mod _ (δ : Float) (t t' : timing-Timing) (s s' : ℕ) (hs hs' : List several-Held) (js : List joints-Joint) (w : timing-Timing)
+    (alike : length hs' ≡ length hs) (few : s ≤ length hs) (few' : s' ≤ length hs') where
+
+  abbrev old : Controller
+  old = record { cycle = δ; mode = Idle; timing = t; size = s; held = hs; }
+
+  abbrev other : Controller
+  other = record { cycle = δ; mode = Idle; timing = t'; size = s'; held = hs'; }
+
+  abbrev base-of : Controller → List motion-Motion → Controller
+  base-of c ms = record {
+      cycle = δ; mode = Following; timing = w; size = length js; held = woven false (stays c js) c.held js ms ++ drop (length js) c.held; }
+
+  mod _ (ms : List motion-Motion) (long : length js ≤ length hs) (many : length ms ≡ length js) where
+
+    long' : length js ≤ length hs'
+    long' = omega only (long, alike)
+
+    enough : (c : Controller) → length js ≤ length c.held → length (woven false (stays c js) c.held js ms) ≡ length js
+    enough c room = ap length (all-woven (stays c js) c.held js ms room many) ∙ many-begun js ms many
+
+    -- What the joints asked for are given is the same.
+    same : (n : ℕ) → n < length js → get_elem? (base-of old ms).held n ≡ get_elem? (base-of other ms).held n
+    same n less =
+        in-front _ (drop (length js) hs) n (omega only (less, enough old long))
+        ∙ ap (λ xs. get_elem? xs n) (all-woven (stays old js) hs js ms long many ∙ sym (all-woven (stays other js) hs' js ms long' many))
+        ∙ sym (in-front _ (drop (length js) hs') n (omega only (less, enough other long')))
+
+    roomy : length js ≤ length (base-of old ms).held
+    roomy = omega only (front-length (woven false (stays old js) hs js ms) hs (length js) (enough old long) long, long)
+
+    leaves : (n : ℕ) → Leaves-at δ (length js) (base-of other ms).held n → Leaves-at δ (length js) (base-of old ms).held n
+    leaves n (m, h, last, less, less', at, at', gone) = (m, h, last, less, less', same n less ∙ at, same m less' ∙ at', gone)
+
+    leaves' : (n : ℕ) → Leaves-at δ (length js) (base-of old ms).held n → Leaves-at δ (length js) (base-of other ms).held n
+    leaves' n (m, h, last, less, less', at, at', gone) = (m, h, last, less, less', sym (same n less) ∙ at, sym (same m less') ∙ at', gone)
+
+    followed : (f : joints-Fault) → Followed (base-of old ms) true (Err f) → Followed (base-of other ms) true (Err f)
+    followed f (is, inl (none, unusable)) = (is, inl (none, λ (paced, some, _). unusable (paced, some, roomy)))
+    followed f (is, inr (n, h, named, less, at, halted)) = (is, inr (n, h, named, less, sym (same n less) ∙ at, halted))
+
+  asks : (r : Result (List motion-Motion) joints-Fault) → length js ≤ length hs → Planned-each (asked false (stays old js) hs js) (pace-of w δ) r
+      → Planned-each (asked false (stays other js) hs' js) (pace-of w δ) r
+  asks r long = subst (λ xs. Planned-each xs (pace-of w δ) r)
+      (all-asked (stays old js) hs js long ∙ sym (all-asked (stays other js) hs' js (omega only (long, alike))))
+
+  planned-many : (ms : List motion-Motion) → length js ≤ length hs → Planned-each (asked false (stays old js) hs js) (pace-of w δ) (Ok ms) → length ms ≡ length js
+  planned-many ms long planned = plan-length _ (pace-of w δ) ms planned ∙ ap length (all-asked (stays old js) hs js long)
+
+  uncalculated : (f : joints-Fault) → Uncalculated old js w f → Uncalculated other js w f
+  uncalculated f (inl (inl many, is)) = inl (inl (omega only (many, alike)), is)
+  uncalculated f (inl (inr bad, is)) = inl (inr bad, is)
+  uncalculated f (inr (inl (long, timely, (g, planned, error, joint)))) =
+      let long' : length js ≤ length hs' = omega only (long, alike) in
+      inr (inl (long', timely, (g, asks (Err g) long planned, error,
+        joint ∙ ap (λ ns. placed ns g.joint) (same-places (stays old js) (stays other js) 0 hs hs' js long long'))))
+  uncalculated f (inr (inr (base, n, (long, timely, (ms, planned, base-is)), error, joint, gone))) =
+      let many = planned-many ms long planned in
+      inr (inr (base-of other ms, n, (omega only (long, alike), timely, (ms, asks (Ok ms) long planned, refl)), error, joint,
+        leaves' ms long many n (subst (λ b. Leaves-at δ b.size b.held n) base-is gone)))
+
+  refuses : (f : joints-Fault) (new : Controller) → UpdatedAs false old js w new (Err f) → UpdatedAs false other js w other (Err f)
+  refuses f new (inl (base, ((long, timely, (ms, planned, base-is)), none), (halts, _))) =
+      let many = planned-many ms long planned in
+      inl (base-of other ms,
+           ((omega only (long, alike), timely, (ms, asks (Ok ms) long planned, refl)),
+            λ n gone. subst (λ b. (n : ℕ) → ¬ (Leaves-at δ b.size b.held n)) base-is none n (leaves ms long many n gone)),
+           (followed ms long many f (subst (λ b. Followed b true (Err f)) base-is halts), refl))
+  refuses f new (inr (g, un, is, _)) = inr (g, uncalculated g un, is, refl)
+
+  updates : (f : joints-Fault) (new : Controller) → Updates old js w new (Err f) → Updates other js w other (Err f)
+  updates f new (inl (more, _, _)) = absurd (omega only (more, few))
+  updates f new (inr (_, step)) = inr (few', refuses f new step)
+
+pub idle-refuses : (old other new : Controller) (js : List joints-Joint) (w : timing-Timing) (f : joints-Fault)
+    → old.mode ≡ Idle → other.mode ≡ Idle → other.cycle ≡ old.cycle → length other.held ≡ length old.held
+    → old.size ≤ length old.held → other.size ≤ length other.held → Updates old js w new (Err f) → Updates other js w other (Err f)
+idle-refuses old other new js w f idle idle' pace alike few few' h =
+    subst (λ c. Updates c js w c (Err f))
+      (ap₂ (λ δ m. record { cycle = δ; mode = m; timing = other.timing; size = other.size; held = other.held; }) (sym pace) (sym idle'))
+      (updates old.cycle old.timing other.timing old.size other.size old.held other.held js w alike few few' f new
+        (subst (λ m. Updates (record { cycle = old.cycle; mode = m; timing = old.timing; size = old.size; held = old.held; }) js w new (Err f)) idle h))

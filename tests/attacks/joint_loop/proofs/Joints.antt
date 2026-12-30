@@ -6,17 +6,18 @@ from RattleFloats.Proofs.Rounding use fl_mono
 from RattleFloats.Solve.Rat use atom, follows as follows-from, lin, ◌&◌
 from RattleFloats.Value use val
 from RattleGenerated.Prelude use
-    Bool, Err, List, Ok, Option, None, Some, [], cond, eqb, false, length, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌&&◌, ◌||◌, ◌⊎◌
-from Rattle.attack_joint_loop.crate.proofs.Refused use turn-at, went
+    Bool, Err, List, Ok, Option, None, Some, [], cond, eqb, false, length, take, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌&&◌, ◌||◌, ◌⊎◌
+from Rattle.attack_joint_loop.crate.proofs.Refused use no-lost-timing, turn-at, went
 from Rattle.controller.specs use alike
 from Rattle.controller.types use control-Mode, control-Output, Idle, Following, Stopping, Released
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.specs use
-    Brakes, Built, Commanded, Controller, Goes, Output, Recycled, Stoppable, Stopped, Turns-at, Updates, UpdatedAs, all-unchanged, asked, coming,
+    Brakes, Built, Commanded, Controller, Followed, Goes, Output, Recycled, Stoppable, Stopped, Turns-at, Updates, UpdatedAs, all-finished, all-unchanged, asked, coming,
     current, follows, had, is-following, is-stopping, unchanged, vacant-place
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use passed-on
-from Rattle.joint_modes.specs.Clock use snap
+from Rattle.joint_modes.specs.Clock use snap, stepped
+from Rattle.joint_modes.specs.Timing use Timely
 from Rattle.joint_modes.types use motion-Motion as Main, Own, Shared, TrajectoryDuration, joints-Error, joints-Fault, joints-Joint, timing-Timing
 from Rattle.motion.specs use Limit, served, value
 from Rattle.motion.specs.Lemmas.Halting use inside-stoppable
@@ -26,7 +27,9 @@ from Rattle.motion.specs.Stop use Exactly, Inside, Stops, halt
 from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory, InvalidInput, TrajectoryDuration as TooLong
 use Rattle.outside.specs as O
 from Rattle.outside.specs.Lemmas.Halting use not-out
-from Rattle.outside_joints.specs.Clock use Moved, Slid
+from Rattle.outside_joints.specs use EndedOn, UnderwayOn
+from Rattle.outside_joints.specs.Clock use Moved, Placed, Slid
+from Rattle.outside_joints.specs.Lemmas.Instants use placed-one
 from Rattle.shared_motion.types use sample-Shared
 from native.List use get_elem?
 from native.Rat use total
@@ -103,6 +106,23 @@ no-new-plan old new δ u js w (_, _, _, inr (_, _, mode, timing, size, (each, _)
     by true is =
         let count : old.size ≡ length js = many (is-following old.mode) old.size (length js) (alike old.timing w) is in
         heard old.cycle old.held new.held js (λ n less. each n (subst (λ k. n < k) (sym count) less))
+
+-- While the requests and the timing are those held, nothing is planned: every joint keeps its motion and its request, and the time on it is one cycle
+-- time later. So a minimum duration is not counted down, no cycle is lost, and a way back is not begun again.
+pub no-plan-again : (old new : Controller) (js : List joints-Joint) (w : timing-Timing) (out : Output) → follows old js w ≡ true
+    → Updates old js w new (Ok out)
+    → (out.new_calculation ≡ false) × (new.timing ≡ old.timing) × (new.size ≡ old.size)
+      × ((n : ℕ) (h : several-Held) → n < old.size → get_elem? old.held n ≡ Some h
+         → (o : control-Output) × (next : several-Held) × (get_elem? out.joints n ≡ Some o) × (get_elem? new.held n ≡ Some next)
+           × (o.new_calculation ≡ false) × (next.motion ≡ h.motion) × (next.joint.input.target ≡ h.joint.input.target)
+           × (next.clock ≡ stepped old.cycle h.clock) × (had old.cycle next ≡ had old.cycle h ⊞ value (to_bits old.cycle)))
+no-plan-again old new js w out is (inl bad) = absurd (grind (bad.1))
+no-plan-again old new js w out is (inr (_, step)) =
+    let s = (subst (λ b. UpdatedAs b old js w new (Ok out)) is step).lower in
+    (s.4, s.8, s.7, λ n h less at.
+       let g = went old.cycle old.timing.whole false (get_elem? old.held n) (get_elem? out.joints n) (get_elem? new.held n) (s.1 n less) h at in
+       (g.0, g.1, g.2, g.3, g.4.1.1, ap (λ y. y.motion) g.4.3, ap (λ y. y.joint.input.target) g.4.3, ap (λ y. y.clock) g.4.3,
+        ap (λ y. had old.cycle y) g.4.3 ∙ g.4.4))
 
 -- The time in the answers of a joint does not go down from one call to the next one that follows, also if the cycle time has been changed between them.
 pub no-time-back : (δ δ' : Float) (whole fresh fresh' : Bool) (h next turned last : several-Held) (o o' : control-Output)
@@ -190,3 +210,34 @@ idle-forgets c js w group idle room =
     every hs [] room = refl
     every [] (j ∷ js) room = absurd omega
     every (h ∷ hs) (j ∷ js) room = ap (λ rest. j ∷ rest) (every hs js omega)
+
+-- ---- What a call answers.
+
+-- A joint is said to have finished if its motion has ended at the instant commanded, and else not.
+pub no-early-end-of-one : (δ : Float) (whole fresh : Bool) (h next : several-Held) (o : control-Output) → Goes δ whole fresh h o next → (t : ℚ)
+    → Placed whole h.motion (coming δ h) t → UnderwayOn h.motion t → o.finished ≢ true
+no-early-end-of-one δ whole fresh h next o g t at under done =
+    let (s, there, says) = g.1.0 in
+    absurd (under (subst (λ x. EndedOn h.motion x) (placed-one whole h.motion (coming δ h) s t there at) (says.1 done)))
+
+pub no-late-end : (δ : Float) (whole fresh : Bool) (h next : several-Held) (o : control-Output) → Goes δ whole fresh h o next → (t : ℚ)
+    → Placed whole h.motion (coming δ h) t → EndedOn h.motion t → o.finished ≢ false
+no-late-end δ whole fresh h next o g t at over going =
+    let (s, there, says) = g.1.0 in
+    absurd (subst (λ x. UnderwayOn h.motion x) (placed-one whole h.motion (coming δ h) s t there at) (says.2 going) over)
+
+-- And if every joint has finished, so has the call.
+pub no-late-finish : (c new : Controller) (fresh : Bool) (out : Output) → Followed c fresh (Ok (out, new))
+    → ((n : ℕ) (o : control-Output) → get_elem? out.joints n ≡ Some o → o.finished ≡ true) → out.finished ≡ true
+no-late-finish c new fresh out f all = f.3 ∙ every c.size out.joints all
+  where
+    every : (k : ℕ) (os : List control-Output) → ((n : ℕ) (o : control-Output) → get_elem? os n ≡ Some o → o.finished ≡ true) → all-finished (take k os) ≡ true
+    every nought [] all = refl
+    every nought (o ∷ os) all = refl
+    every (suc k) [] all = refl
+    every (suc k) (o ∷ os) all = ap₂ (λ a b. a && b) (all 0 o refl) (every k os (λ n x at. all (suc n) x at))
+
+-- A timing that is none, such as a negative minimum, gives no answer unless the joints are stopping or follow the motions held.
+pub no-wrong-timing : (old new : Controller) (js : List joints-Joint) (w : timing-Timing) (out : Output) → follows old js w ≡ false
+    → ¬ (Timely w) → ¬ (Updates old js w new (Ok out))
+no-wrong-timing old new js w out plans bad h = bad (no-lost-timing old new js w out plans h).0
