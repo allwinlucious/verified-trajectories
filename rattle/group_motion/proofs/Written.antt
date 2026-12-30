@@ -5,17 +5,23 @@ mod Written ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌^◌
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.fast.specs.Clause use Counts
-from Rattle.fast.specs.Group use Drives-with, Finite-row, Lands-window
+from Rattle.fast.specs.Group use Drives-with, Finite-row, Lands-wide, Lands-window
 from Rattle.fast.specs.Lemmas.Floats use both, sizes
 from Rattle.fast.specs.Paced use Leaning, Uneven, Jerky, Kind, Mixed-Drives, Mixed-Wants, Smooth
+from Rattle.fast.types use plain-Joint
+from Rattle.group_motion.types use quick-Found
 from Rattle.fast.specs.Clause use Ask, table
 from Rattle.fast.types use group_check-Move, Jerk, Plain, plain_joint-Turn
-from Rattle.group_motion.crate.needs use quick-write-returns-goal
+from Rattle.group_motion.crate.needs use quick-write-returns-goal, quick-write-returns-clause-formed-goal
 from Rattle.group_motion.specs.Lemmas.Taken use sided-of
 from Rattle.group_motion.crate.proofs.Start use ruled
 from Rattle.group_motion.crate.proofs.Standing use below-most, both-sides
 from Rattle.group_motion.specs use inert, is-placed, level, Middling, Coasts, placed, plainly, planned, ramps, Said-as, Sound, speed-from, Taken
-from Rattle.group_motion.specs.Asked use Of-kind
+from Rattle.group_motion.specs.Asked use Of-kind, Worded-ends
+from Rattle.group_motion.crate.proofs.Ends use worded
+from Rattle.group_motion.crate.proofs.Forms use course-of
+from Rattle.fast.specs.Clause use Limit
+from Rattle.shared_motion.specs use Formed
 from Rattle.motion.specs use extended, Finite, infinity, mag
 from Rattle.motion.specs.Lemmas.Facts use not_true, which
 from Rattle.motion.specs.Lemmas.FiniteWords use finite-is
@@ -26,7 +32,9 @@ from Rattle.motion.specs.Rules use unlimited
 from Rattle.motion.specs.Seen use Reads, Sees-jerk, Sees-plain, speed
 from Rattle.motion.specs.Sides use sided
 from Rattle.motion.types use CurrentAcceleration, CurrentVelocity, input-Control, input-Input, input-State, Position, reason-Rule, TargetAcceleration, Velocity
-from RattleFloats.Ieee use Float
+from RattleFloats.Ieee use binary64, Float
+use RattleFloats.Ieee as F
+from native.Rat.Dec use T
 use RattleFloats.Solve.Real as RL
 from RattleFloats.Proofs.Real use rat_reflects
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
@@ -34,6 +42,7 @@ from RattleFloats.Support.Numbers use pow_pos
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use Bool, eqb, false, not, true, ℕ, ⊤, ◌&&◌, ◌≢◌, ◌≡◌, ◌||◌, ◌⊎◌
 from native.Rat use ≤_dec, nat_mono, total
+from reals.Dedekind use ℝ
 use reals.Rational.Rat as Q
 from reals.Rational.Rat use abs as size, abs, nat, ℚ, 𝟘, ◌*◌, ◌//◌, ◌≤◌, ◌<◌
 from std.Bool use cond, false≢true
@@ -41,29 +50,6 @@ from std.Logic use inl, inr
 from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
 
 -- ---- The numbers of a planned joint are finite, as far as its kind reads them.
-
-speed-word : (e : Bool) (i : input-Input) → HoldsFor e i CurrentVelocity → Finite (to_bits i.current.v)
-speed-word true i h = h
-speed-word false i h = h
-
-last-word : (e : Bool) (i : input-Input) → HoldsFor e i TargetAcceleration → Finite (to_bits i.target.a)
-last-word true i h = h
-last-word false i h = h
-
-first-word : (e : Bool) (i : input-Input) → unlimited i ≡ false → HoldsFor e i CurrentAcceleration → Finite (to_bits i.current.a)
-first-word true i jerk h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
-first-word false i jerk h = subst (λ u. cond u ⊤ (Finite (to_bits i.current.a))) jerk h
-
-abbrev Words : input-Input → Type 0
-Words i = Finite (to_bits i.current.v) × (unlimited i ≡ false → Finite (to_bits i.current.a)) × Finite (to_bits i.target.a)
-
-words : (i : input-Input) → Taken i → planned i ≡ true → Words i
-words i taken p = elim (which (sided i)) [
-    | inl apart ↦ let rules = (sided-of i taken apart).2 in (rules CurrentVelocity, λ _. rules CurrentAcceleration, rules TargetAcceleration)
-    | inr even ↦
-      let rules = ruled i taken p even in
-      (speed-word (extended i) i (rules CurrentVelocity), λ jerk. first-word (extended i) i jerk (rules CurrentAcceleration), last-word (extended i) i (rules TargetAcceleration))
-  ]
 
 -- By velocity there is a jerk limit, or the joint would go at one rate.
 by-velocity : (i : input-Input) → planned i ≡ true → placed i ≡ false → unlimited i ≡ false
@@ -111,86 +97,94 @@ counted-high : (y r c : ℚ) → Counts y r c → r ≤ nat 1000000000 → (y �
 counted-high y r c (inl (small, is)) few = (lin (small & few) (reify atom) unfold follows in tt, lin (is & few) (reify atom) unfold follows in tt)
 counted-high y r c (inr ((_, small), is)) few = (lin (small & few) (reify atom) unfold follows in tt, lin (is & small & few) (reify atom) unfold follows in tt)
 
+smoothly : (x : plain-Joint) {d : Float} (q : Kind) (m : plain_joint-Turn) → Mixed-Wants x q → Mixed-Drives table d q (Plain m)
+    → Middling m.w × (abs (val x.current.v) ≤ (2 ^ 40) // 1)
+smoothly x (Jerky q) m w h = absurd h.lower
+smoothly x (Uneven q l) m w h = absurd h.lower
+smoothly x (Leaning q) m (none, _, _, asks, _, _) h =
+    let V = asks.1.0 in
+    let (down, below, w-low, count') = asks.5 in
+    let small = below-most (total _ _ V.2) below in
+    let (from, top) = counted-high q.u _ q.up asks.7 (total _ _ V.2) in
+    let (from', top') = counted-high (Q.neg q.u) _ q.down count' small in
+    let size-w : abs (val m.w) ≤ nat 2000000000 = both-sides (val m.w) (nat 2000000000) (lin (h.1.1 & top) (reify atom) unfold follows in tt) (lin (h.1.0 & top') (reify atom) unfold follows in tt) in
+    ((h.0.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is (val m.w)) (lin size-w (reify atom) unfold follows in tt)),
+     lin (subst (λ u. size u ≤ nat (2 ^ 31)) asks.4.1 (both-sides q.u (nat (2 ^ 31)) from from')) (reify atom) unfold follows in tt)
+smoothly x (Smooth q) m (_, (_, _, asks), _) h =
+    let (_, limits, _, _, numbers, counts) = asks in
+    let (from, top) = counted-small q.u _ q.v counts limits.0.2 in
+    ((h.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is (val m.w)) (lin (h.lower.2 & top) (reify atom) unfold follows in tt)),
+     subst (λ x. abs x ≤ (2 ^ 40) // 1) numbers.1 from)
+
+-- What a joint without a jerk limit ends and starts at, as far as its size.
+sized-ends : (i : input-Input) (f : quick-Found) (k : ℕ) (r : ℚ) {d : Float} (q : Kind) (m : plain_joint-Turn) → Taken i → planned i ≡ true → T (F.fits binary64 i.current.v) → T (F.fits binary64 i.current.a)
+    → r ≡ nat (2 ^ k) → plainly i ≡ true → Mixed-Wants f.asked q → Mixed-Drives table d q (Plain m)
+    → cond (plainly i) (Sees-plain i r (1 // 1) f.asked.current f.asked.target) (Sees-jerk i r f.asked.current f.asked.target)
+    → Middling m.w × Middling (speed-from i)
+sized-ends i f k r q m taken plan v-fits a-fits r-is plain-is wants drives sees =
+    let r1 : nat 1 ≤ r = lin (nat_mono 1 (2 ^ k) (pow_pos k) & r-is) (reify atom) unfold follows in tt in
+    let (W, from) = smoothly f.asked q m wants drives in
+    let seen : Sees-plain i r (1 // 1) f.asked.current f.asked.target =
+          subst (λ b. cond b (Sees-plain i r (1 // 1) f.asked.current f.asked.target) (Sees-jerk i r f.asked.current f.asked.target)) plain-is sees in
+    let size-of = read-size r _ _ r1 seen.2 from in
+    let which-is : speed-from i ≡ speed i.control i.current = same-speed i.control i.current in
+    (W, (finite i.control refl, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is _ ∙ sym (ap (λ x. mag (val x)) which-is)) size-of))
+  where
+    hold : Worded-ends i
+    hold = worded i taken (none-of _ _ (not_true _ plan)).0
+    same-speed : (c : input-Control) (s : input-State) → cond (is-placed c) s.v s.a ≡ speed c s
+    same-speed Position s = refl
+    same-speed Velocity s = refl
+    finite : (c : input-Control) → i.control ≡ c → IsFinite (cond (is-placed c) i.current.v i.current.a)
+    finite Position is = finite-is _ v-fits hold.1
+    finite Velocity is = finite-is _ a-fits (hold.2 (by-velocity i plan (ap is-placed is)))
+
 pub quick-write-returns {𝓁} : quick-write-returns-goal {𝓁}
-quick-write-returns known r _ =
+quick-write-returns known out made r _ =
     let i = known.args.input.now in
     let f = known.args.found.now in
     let (kinds, (r, q, d, (k, halved, r-is), wants, drives, sees)) = known.requires.answer in
-    let hold = words i known.requires.taken known.requires.moves in
-    let r1 : nat 1 ≤ r = lin (nat_mono 1 (2 ^ k) (pow_pos k) & r-is) (reify atom) unfold follows in tt in
-    let after : Finite (to_bits i.target.a) = hold.2 in
+    let hold = worded i known.requires.taken (none-of _ _ (not_true _ known.requires.moves)).0 in
+    let after : Finite (to_bits i.target.a) = hold.5 in
     elim known.match-motion.branch [
       | inl w ↦
         let m = w.in-Jerk.field-0 in
         let plain-not : plainly i ≡ false = subst (Of-kind i) w.in-Jerk.is kinds in
         let (on, jerk) = none-of _ _ plain-not in
-        let before : Finite (to_bits i.current.a) = hold.1 jerk in
-        let rows = jerky q m (subst (Mixed-Drives table d q) w.in-Jerk.is drives) in
-        subst₂ (λ m out. Said-as (val f.unit) r i (to_bits known.args.time) (f.asked, m) out) (sym w.in-Jerk.is) (sym w.value-is)
-          (plain-not, w.smooth.ensures.value k halved (finite-is _ known.ranges.input-current-a.0 before) (finite-is _ known.ranges.input-target-a.0 after) rows)
+        let before : Finite (to_bits i.current.a) = hold.2 jerk in
+        let (_, _, (_, _, _, (M, _, _), low, high, _)) = course-of f.asked m (q, d, wants, subst (Mixed-Drives table d q) w.in-Jerk.is drives) in
+        subst (λ m. Said-as (val f.unit) r i (to_bits known.args.time) (f.asked, m) out) (sym w.in-Jerk.is)
+          (plain-not, w.smooth.ensures.value k out (sym w.value-is ∙ made) halved (finite-is _ known.ranges.input-current-a.0 before) (finite-is _ known.ranges.input-target-a.0 after) (M, low, high))
       | inr w ↦
         let m = w.in-Plain.field-0 in
         let plain-is : plainly i ≡ true = subst (Of-kind i) w.in-Plain.is kinds in
-        let (W, from) = smoothly q m wants (subst (Mixed-Drives table d q) w.in-Plain.is drives) in
-        let seen : Sees-plain i r (1 // 1) f.asked.current f.asked.target =
-              subst (λ b. cond b (Sees-plain i r (1 // 1) f.asked.current f.asked.target) (Sees-jerk i r f.asked.current f.asked.target)) plain-is sees in
-        let go : (c : input-Control) → i.control ≡ c → Middling (speed-from i) = λ c is.
-              let size-of = read-size r _ _ r1 seen.2 from in
-              let which-is : speed-from i ≡ speed i.control i.current = same-speed i.control i.current in
-              (finite c is, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is _ ∙ sym (ap (λ x. mag (val x)) which-is)) size-of) in
-        subst₂ (λ m out. Said-as (val f.unit) r i (to_bits known.args.time) (f.asked, m) out) (sym w.in-Plain.is) (sym w.value-is)
-          (plain-is, w.turned.ensures.value k halved W (go i.control refl))
+        let (W, from) = sized-ends i f k r q m known.requires.taken known.requires.moves known.ranges.input-current-v.0 known.ranges.input-current-a.0 r-is plain-is wants
+              (subst (Mixed-Drives table d q) w.in-Plain.is drives) sees in
+        subst (λ m. Said-as (val f.unit) r i (to_bits known.args.time) (f.asked, m) out) (sym w.in-Plain.is)
+          (plain-is, w.turned.ensures.value k out (sym w.value-is ∙ made) halved W from)
+    ]
+
+pub quick-write-returns-clause-formed {𝓁} : quick-write-returns-clause-formed-goal {𝓁}
+quick-write-returns-clause-formed known out made =
+    let i = known.args.input.now in
+    let f = known.args.found.now in
+    let (kinds, (r, q, d, (k, halved, r-is), wants, drives, sees)) = known.requires.answer in
+    let plan = known.requires.moves in
+    let ends = worded i known.requires.taken (none-of _ _ (not_true _ plan)).0 in
+    let short = known.requires.short in
+    elim known.match-motion.branch [
+      | inl w ↦
+        w.smooth.ensures.formed k out (sym w.value-is ∙ made) halved ends (subst (Of-kind i) w.in-Jerk.is kinds)
+          (q, d, wants, subst (Mixed-Drives table d q) w.in-Jerk.is drives) short
+      | inr w ↦
+        let on = subst (Mixed-Drives table d q) w.in-Plain.is drives in
+        let (W, from) = sized-ends i f k r q w.in-Plain.field-0 known.requires.taken plan known.ranges.input-current-v.0 known.ranges.input-current-a.0 r-is
+              (subst (Of-kind i) w.in-Plain.is kinds) wants on sees in
+        w.turned.ensures.formed k out (sym w.value-is ∙ made) halved W from ends (by-velocity i plan) (limited q w.in-Plain.field-0 wants on) short
     ]
   where
-    same-speed : (c : input-Control) (s : input-State) → cond (is-placed c) s.v s.a ≡ speed c s
-    same-speed Position s = refl
-    same-speed Velocity s = refl
-    finite : (c : input-Control) → known.args.input.now.control ≡ c → IsFinite (speed-from known.args.input.now)
-    finite c is =
-        let i = known.args.input.now in
-        let hold = words i known.requires.taken known.requires.moves in
-        subst (λ c. IsFinite (cond (is-placed c) i.current.v i.current.a)) (sym is) (at c is hold)
-      where
-        at : (c : input-Control) → known.args.input.now.control ≡ c → Words known.args.input.now
-            → IsFinite (cond (is-placed c) known.args.input.now.current.v known.args.input.now.current.a)
-        at Position is hold = finite-is _ known.ranges.input-current-v.0 hold.0
-        at Velocity is hold =
-            finite-is _ known.ranges.input-current-a.0
-              (hold.1 (by-velocity known.args.input.now known.requires.moves (ap is-placed is)))
-    rows-of : {d : Float} (q : Ask) (m : group_check-Move) → Drives-with (Lands-window table) d q m
-        → IsFinite m.mix × (val m.mix < nat 1 → Finite-row m.low) × (𝟘 < val m.mix → Finite-row m.high)
-    rows-of q m h =
-        (h.1.0,
-         (λ less. elim h.2 [
-            | inl one ↦ absurd (less (rat_reflects _ _ (RL.lin (RL.of_≡ one) (reify RL.atom) unfold RL.follows in tt)))
-            | inr rows ↦ rows.lower.0
-          ]),
-         (λ some. elim h.3 [
-            | inl none ↦ absurd (some (rat_reflects _ _ (RL.lin (RL.of_≡ none) (reify RL.atom) unfold RL.follows in tt)))
-            | inr rows ↦ rows.lower.0
-          ]))
-    jerky : {d : Float} (q : Kind) (m : group_check-Move) → Mixed-Drives table d q (Jerk m)
-        → IsFinite m.mix × (val m.mix < nat 1 → Finite-row m.low) × (𝟘 < val m.mix → Finite-row m.high)
-    jerky (Jerky q) m h = rows-of q m h
-    jerky (Uneven q l) m h = rows-of q m h.0
-    jerky (Smooth q) m h = absurd h.lower
-    jerky (Leaning q) m h = absurd h.lower
-    smoothly : {d : Float} (q : Kind) (m : plain_joint-Turn) → Mixed-Wants known.args.found.now.asked q → Mixed-Drives table d q (Plain m)
-        → Middling m.w × (abs (val known.args.found.now.asked.current.v) ≤ (2 ^ 40) // 1)
-    smoothly (Jerky q) m w h = absurd h.lower
-    smoothly (Uneven q l) m w h = absurd h.lower
-    smoothly (Leaning q) m (none, _, _, asks, _, _) h =
-        let x = known.args.found.now.asked in
-        let V = asks.1.0 in
-        let (down, below, w-low, count') = asks.5 in
-        let small = below-most (total _ _ V.2) below in
-        let (from, top) = counted-high q.u _ q.up asks.7 (total _ _ V.2) in
-        let (from', top') = counted-high (Q.neg q.u) _ q.down count' small in
-        let size-w : abs (val m.w) ≤ nat 2000000000 = both-sides (val m.w) (nat 2000000000) (lin (h.1.1 & top) (reify atom) unfold follows in tt) (lin (h.1.0 & top') (reify atom) unfold follows in tt) in
-        ((h.0.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is (val m.w)) (lin size-w (reify atom) unfold follows in tt)),
-         lin (subst (λ u. size u ≤ nat (2 ^ 31)) asks.4.1 (both-sides q.u (nat (2 ^ 31)) from from')) (reify atom) unfold follows in tt)
-    smoothly (Smooth q) m (_, (_, _, asks), _) h =
-        let (_, limits, _, _, numbers, counts) = asks in
-        let (from, top) = counted-small q.u _ q.v counts limits.0.2 in
-        ((h.lower.1, subst (λ y. y ≤ (2 ^ 60) // 1) (size_is (val m.w)) (lin (h.lower.2 & top) (reify atom) unfold follows in tt)),
-         subst (λ x. abs x ≤ (2 ^ 40) // 1) numbers.1 from)
+    limited : {d : Float} (q : Kind) (m : plain_joint-Turn) → Mixed-Wants known.args.found.now.asked q → Mixed-Drives table d q (Plain m) → Limit known.args.found.now.asked.limits.a_max
+    limited (Jerky q) m w h = absurd h.lower
+    limited (Uneven q l) m w h = absurd h.lower
+    limited (Leaning q) m (_, _, _, asks, _, _) h = asks.1.1
+    limited (Smooth q) m (_, (_, _, asks), _) h = asks.1.1

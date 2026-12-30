@@ -29,7 +29,9 @@ use crate::group::{Fault, Pace, passed, whole};
 use crate::steady::placed;
 
 ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.fast.specs.Clause use Limit };
 ghost { from Rattle.motion.specs.Seen use Halved };
+ghost { from Rattle.shared_motion.specs use Formed };
 ghost { from RattleFloats.Value use IsFinite, val };
 ghost { from reals.Rational.Rat use nat, ◌//◌, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌ };
 
@@ -138,6 +140,7 @@ fn row(r: &Lengths, apart: bool, b: f64, f: f64, down: bool, unit: f64) -> Row
         (k : ℕ) → Halved unit k → IsFinite b → IsFinite f → specs.Finite-row r.now
             → specs.Row-said (val unit) apart down (val b) (val f) r.now result
     }
+    ensures exact { Halved unit 0 → IsFinite b → IsFinite f → specs.Finite-row r.now → specs.Past-ends apart down (val b) (val f) r.now → specs.Row-exact apart r.now result }
 {
     let (b, f) = if apart { (0.0, 0.0) } else if down { (-b, -f) } else { (b, f) };
     let n: u64 = if r.c > 0.0 || (r.h <= 0.0 && r.k <= 0.0 && r.p >= 0.0 && r.z >= 0.0) { 1 } else if r.k <= r.h { 0 } else { 2 };
@@ -148,7 +151,9 @@ fn row(r: &Lengths, apart: bool, b: f64, f: f64, down: bool, unit: f64) -> Row
 
 // A row for the direction that has no part in the motion: the single ramp from b to f, and then nothing.
 #[total]
-fn unused(b: f64, f: f64, down: bool) -> Row {
+fn unused(b: f64, f: f64, down: bool) -> Row
+    ensures { IsFinite b → IsFinite f → specs.Ramp-only down (val b) (val f) result }
+{
     let (b, f) = if down { (-b, -f) } else { (b, f) };
     (2, if b > f { b } else { f }.to_bits(), (-f).to_bits(), 0, 0)
 }
@@ -165,18 +170,23 @@ fn left_out(input: &Input, unit: f64) -> f64 {
     4.0 * (b + f) / input.limits.j_max
 }
 
+// The row of the planner is that of the motion where its numbers are the words: in seconds, for the time that the planner gave the joint, and with both ends
+// read in full.
 #[total]
-fn smooth(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64) -> Shared
+fn smooth<level l>(input: &Input, q: &Asked, m: &Move, time: f64, unit: f64) -> Option<Shared>
+    where l >= 1, logic l
     ensures {
-        (k : ℕ) → Halved unit k → IsFinite input.now.current.a → IsFinite input.now.target.a
+        (k : ℕ) (r : _) → result ≡ Some r → Halved unit k → IsFinite input.now.current.a → IsFinite input.now.target.a
             → IsFinite m.now.mix × (val m.now.mix ≺ nat 1 → specs.Finite-row m.now.low) × (nat 0 ≺ val m.now.mix → specs.Finite-row m.now.high)
-            → specs.Smooth-said (val unit) input.now (to_bits time) q.now m.now result
+            → specs.Smooth-said (val unit) input.now (to_bits time) q.now m.now r
     }
+    ensures formed { (k : ℕ) (r : _) → result ≡ Some r → Halved unit k → specs.Worded-ends input.now → specs.plainly input.now ≡ false → specs.Driven-jerk q.now m.now → to_bits time ≤ specs.last → Formed r }
 {
     let (s, e, apart) = (&input.current, &input.target, m.apart != 0);
     let low = if m.mix < 1.0 { row(&m.low, apart, s.a, e.a, true, unit) } else { unused(s.a, e.a, true) };
     let high = if m.mix > 0.0 { row(&m.high, apart, s.a, e.a, false, unit) } else { unused(s.a, e.a, false) };
-    blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e))
+    let motion = blend(time.to_bits(), q.limits.j_max.to_bits(), m.mix.to_bits(), low, high, words(s), words(e));
+    if (unit == 1.0 && time.to_bits() == m.time.to_bits() && q.current.a == s.a && q.target.a == e.a) || formed(&motion) { Some(motion) } else { None }
 }
 
 #[total]
@@ -200,27 +210,51 @@ fn level(input: &Input, q: &Asked, time: f64, found: (bool, u64)) -> Shared
     }
 }
 
+const SHARE: f64 = 9.094947017729282e-13; // 2^-40
+const LITTLE: f64 = 2.409919865102884e-181; // 2^-600
+const LARGE: f64 = 1.2676506002282294e30; // 2^100
+
+// Whether a ramp from the speed u by `gap` and one from there to w surely take less than the time in which the speed can change by `whole`: by more than the
+// roundings here.
+#[total]
+fn spare(u: f64, w: f64, gap: f64, whole: f64) -> bool
+    ensures { result ≡ true → specs.Modest u → IsFinite w → specs.Modest gap → specs.Modest whole → specs.Spare (val u) (val w) (val gap) (val whole) }
+{
+    let all = gap.abs() + ((u + gap) - w).abs() + SHARE * (u.abs() + w.abs() + gap.abs() + whole);
+    w.abs() < LARGE && whole > LITTLE && all < whole
+}
+
 // The level is the change of the speed in the first ramp. Where the two ramps fill the duration, their sum may be past it by a rounding: then the
 // level is a word or two lower.
 #[total]
-fn turned(input: &Input, q: &Asked, m: &Turn, time: f64, unit: f64) -> Shared
+fn turned(input: &Input, q: &Asked, m: &Turn, time: f64, unit: f64) -> Option<Shared>
     ensures {
-        (k : ℕ) → Halved unit k → specs.Middling m.now.w → specs.Middling (specs.speed-from input.now)
-            → specs.Plain-said (val unit) input.now (to_bits time) q.now m.now result
+        (k : ℕ) (r : _) → result ≡ Some r → Halved unit k → specs.Middling m.now.w → specs.Middling (specs.speed-from input.now)
+            → specs.Plain-said (val unit) input.now (to_bits time) q.now m.now r
+    }
+    ensures formed {
+        (k : ℕ) (r : _) → result ≡ Some r → Halved unit k → specs.Middling m.now.w → specs.Middling (specs.speed-from input.now) → specs.Worded-ends input.now
+            → (specs.placed input.now ≡ false → specs.unlimited input.now ≡ false) → Limit q.now.limits.a_max → to_bits time ≤ specs.last → Formed r
     }
 {
-    let from = if placed(input) { input.current.v } else { input.current.a };
+    let (from, to) = if placed(input) { (input.current.v, input.target.v) } else { (input.current.a, input.target.a) };
     let gap = brought(m.w, unit) - from;
     let down = gap < 0.0;
     let mut word = gap.abs().to_bits();
     let mut motion = level(input, q, time, (down, word));
+    if spare(from, to, gap, q.limits.a_max * time) {
+        return Some(motion);
+    }
     let mut left: u32 = 4;
-    while left > 0 && word > 0 && !formed(&motion) {
+    while !formed(&motion) {
+        if left == 0 || word == 0 {
+            return None;
+        }
         word -= 1;
         left -= 1;
         motion = level(input, q, time, (down, word));
     }
-    motion
+    Some(motion)
 }
 
 // Who plans the group.
@@ -504,14 +538,17 @@ pub struct Found {
     unit: f64,
 }
 
-/// The motion for `input` that lasts `time` seconds, which is what the pace and the others leave of the common time.
+/// The motion for `input` that lasts `time` seconds, which is what the pace and the others leave of the common time. None if the words, which are rounded,
+/// are no motion.
 #[total]
-pub fn write<level l>(input: &Input, found: &Found, time: f64) -> Shared
+pub fn write<level l>(input: &Input, found: &Found, time: f64) -> Option<Shared>
     where l >= 1, logic l
     requires taken { specs.Taken input.now }
     requires moves { specs.planned input.now ≡ true }
     requires answer { specs.Answer-for input.now found.now }
-    ensures { specs.Written input.now found.now (to_bits time) result }
+    requires short { to_bits time ≤ specs.last }
+    ensures { (m : _) → result ≡ Some m → specs.Written input.now found.now (to_bits time) m }
+    ensures formed { (m : _) → result ≡ Some m → Formed m }
 {
     match &found.motion {
         Either::Jerk(m) => smooth(input, &found.asked, m, time, found.unit),

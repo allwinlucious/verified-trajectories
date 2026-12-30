@@ -2,21 +2,22 @@
 from Prim.Native.Nat use suc, ◌^◌
 from RattleFloats.Ieee use Float, binary64, eq, fits, inf, lt, neg
 from RattleFloats.Value use IsFinite, val
-from RattleGenerated.Prelude use Bool, not, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb, false, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌+◌
+from RattleGenerated.Prelude use ◌-◌ as ◌⊖◌, Bool, not, Err, List, None, Ok, Option, Result, Some, [], Lift, cond, eqb, false, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌+◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs.Clause use Finite, Limit, table
-from Rattle.fast.specs.Group use Binary64, Is-time, Widened
+from Rattle.fast.specs.Group use kind, Binary64, Is-time, Widened
 from RattleTriples.Tests use T
 from Rattle.fast.specs.Paced use ended, First-from, Kind, Mixed-Answers-on, Mixed-Drives, Mixed-on, after-wait, Last-until, less-wait, Mixed-Wants, On-pace, Raised-joint, unwaited
-from Rattle.fast.types use group_check-Move, Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
+from Rattle.fast.types use level-Row, group_check-Move, Jerk, Plain, mixed-Either, one_check-Limits, one_check-State, pace-Pace, plain-Joint, plain_joint-Turn
 from Rattle.group_motion.specs.Lines use placed
 from Rattle.group_motion.specs.Pace use Allows, Counts, counted, cycle-of, last, least-of
 from Rattle.group_motion.specs.Seen use All-limits, All-worded, asking, Solved, Unsolved, Evens, Limits-jerk, Limits-plain, planned, plainly, Said-as, Soonest, lag, Spoken, Used, Wait-in
 from Rattle.group_motion.specs.Steady use On-time
 from Rattle.group_motion.types use Any, group-Fault, group-Pace, quick-Answers, quick-Asking, quick-Found, quick-Kind, quick-When, Jerk as OnlyJerk, Plain as OnlyPlain
 from Rattle.pairs.specs use part
-from Rattle.motion.specs use Size, infinity, mag, value
-from Rattle.motion.specs.Seen use Worded, Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
+from Rattle.motion.specs use Finite as Finite-word, Size, infinity, mag, value
+from Rattle.motion.specs.Rules use unlimited
+from Rattle.motion.specs.Seen use facing, Worded, Allowed-sides, downs, Given-jerk-sides, Given-plain-sides, Instead-sides, Allowed, Given-jerk, Given-plain, Instead, Ordinary, Ordinary-ends, Shrunk-jerk, Shrunk-plain, Sided-raised, Unit, Halved, Rate-raised, Sees-jerk, Sees-plain, Speed-raised
 from Rattle.motion.specs.Sides use a-low, sided, v-low
 from Rattle.shared_motion.types use sample-Shared
 from Rattle.motion.types use input-Control, input-Input, input-Limits, LimitRange, Position, Velocity, TrajectoryDuration
@@ -370,6 +371,43 @@ Answer-for i f =
     Of-kind i f.motion
     × ((r : ℚ) × (q : Kind) × (d : Float) × Scaled-by f.unit r × Mixed-Wants f.asked q × Mixed-Drives table d q f.motion
        × cond (plainly i) (Sees-plain i r (1 // 1) f.asked.current f.asked.target) (Sees-jerk i r f.asked.current f.asked.target))
+
+-- A ramp from u by g and one from there to w take less than W, by more than the rounding of W.
+abbrev pub Spare : (u w g W : ℚ) → Type 0
+Spare u w g W = (1 // (2 ^ 600) ≼ W) × (mag g ⊞ mag (u ⊞ g ⊟ w) ⊞ (1 // (2 ^ 50)) ⊠ W ≼ W)
+
+abbrev pub Modest : Float → Type 0
+Modest x = IsFinite x × (mag (val x) ≼ (2 ^ 100) // 1)
+
+-- What the planner found for a joint with a jerk limit.
+abbrev pub Driven-jerk : plain-Joint → group_check-Move → Type 1
+Driven-jerk x m = (q : Kind) × (d : Float) × Mixed-Wants x q × Mixed-Drives table d q (Jerk m)
+
+-- The peaks are not below the accelerations next to them, which a row between two ramps does not have.
+abbrev pub Past-ends : (apart down : Bool) → (b f : ℚ) → level-Row → Type 0
+Past-ends apart down b f r = (cond apart Q0 (facing down b) ≼ val r.p) × (Q0 ⊟ cond apart Q0 (facing down f) ≼ val r.z)
+
+abbrev pub Four-words : (p z h k : ℕ) → Type 0
+Four-words p z h k = Finite-word p × Finite-word z × Finite-word h × Finite-word k
+
+-- The words are the numbers of the row.
+abbrev pub Row-exact : (apart : Bool) → level-Row → ℕ × ℕ × ℕ × ℕ × ℕ → Type 0
+Row-exact apart r (n, p, z, h, k) =
+    (n ≡ cond apart (kind r + 3) (kind r)) × (value p ≡ val r.p) × (value z ≡ val r.z)
+    × (value h ≡ cond (eqb (kind r) 0) Q0 (val r.h)) × (value k ≡ cond (eqb (kind r) 2) Q0 (val r.k))
+    × Four-words p z h k
+
+-- One ramp from b to f, the way that the direction sees them, and then nothing.
+abbrev pub Ramp-only : (down : Bool) → (b f : ℚ) → ℕ × ℕ × ℕ × ℕ × ℕ → Type 0
+Ramp-only down b f (n, p, z, h, k) =
+    (n ≡ 2) × ((value p ≡ facing down b) ⊎ (value p ≡ facing down f)) × (facing down b ≼ value p) × (facing down f ≼ value p) × (value z ≡ Q0 ⊟ facing down f) × (h ≡ 0) × (k ≡ 0)
+    × Four-words p z h k
+
+-- The numbers of both ends that go into words.
+abbrev pub Worded-ends : input-Input → Type 0
+Worded-ends i =
+    Finite-word (to_bits i.current.p) × Finite-word (to_bits i.current.v) × (unlimited i ≡ false → Finite-word (to_bits i.current.a))
+    × (placed i ≡ true → Finite-word (to_bits i.target.p)) × Finite-word (to_bits i.target.v) × Finite-word (to_bits i.target.a)
 
 -- Its motion for the duration of the word t, in words.
 abbrev pub Written : input-Input → quick-Found → ℕ → sample-Shared → Type 0
