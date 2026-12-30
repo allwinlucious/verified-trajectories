@@ -3,8 +3,10 @@
 //! Without a jerk limit: the answers, trusted for nothing.
 
 use pairs::exact::{Pair, two_prod, two_sum};
+use pairs::once::{by, fused, minus, plus as sum};
 use pairs::pair::{add, multiply, sqrt, subtract};
 
+use crate::group_check::inverse;
 use crate::plain_check::{Peak, Plain, Ramps};
 use crate::twice::{max, min, neg, scale};
 
@@ -20,28 +22,61 @@ pub fn guess(p: &Plain) -> f64 {
     (peaks + sum) / p.a
 }
 
+/// The time of a ramp for `change + more`, corrected once.
+#[inline(always)]
+#[total]
+fn first(change: Pair, more: f64, a: f64, each: f64) -> f64
+    requires { specs.Rated a × specs.Reciprocal a each × specs.Within 300 change × specs.Upto 300 more }
+    ensures near { specs.Plain-First change more a result }
+{
+    let guess = by(change.high, each);
+    let rest = sum(fused(-guess, a, change.high), sum(change.low, more));
+    max(fused(rest, each, guess), 0.0)
+}
+
+/// What the first ramp for `t1` leaves for the last one, if the speed is to change by `change`.
+#[inline(always)]
+#[total]
+fn last(t1: f64, change: Pair, a: f64, each: f64) -> f64
+    requires { specs.Rated a × specs.Reciprocal a each × specs.Within 300 change × specs.Upto 400 t1 }
+    ensures near { specs.Plain-Last t1 change a result }
+{
+    let least = by(change.high, each);
+    let rest = two_sum(t1, -least);
+    let miss = sum(fused(-least, a, change.high), change.low);
+    max(sum(fused(-miss, each, rest.low), rest.high), 0.0)
+}
+
+/// What the ramps leave of the time.
+#[inline(always)]
+#[total]
+fn hold(time: Pair, ramps: Pair) -> f64
+    requires { specs.Within 600 time × specs.Within 600 ramps }
+    ensures near { specs.Plain-Rest time ramps result }
+{
+    let left = two_sum(time.high, -ramps.high);
+    max(sum(left.high, sum(minus(left.low, ramps.low), time.low)), 0.0)
+}
+
 /// The words of the fastest motion past one ramp, each of them rounded once: the last ramp is what the first leaves of the change of the speed, the hold what both
 /// leave of the time, and the duration is their sum.
 #[inline(always)]
 #[total]
-pub fn words(p: &Plain, q: &Peak) -> Ramps {
-    let by = 1.0 / p.a;
+pub fn words(p: &Plain, q: &Peak) -> Ramps
+    requires { specs.Sane p.now × specs.Plain-Pairs q.now }
+    ensures written { specs.Plain-Written p.now q.now result }
+{
+    let each = inverse(p.a);
     let (w, v0, vf) = if q.down { (neg(q.w), -p.v0, -p.vf) } else { (q.w, p.v0, p.vf) };
-    let up = two_sum(w.high, -v0);
-    let first = up.high * by;
-    let t1 = max(((-first).mul_add(p.a, up.high) + (up.low + w.low)).mul_add(by, first), 0.0);
-    let more = two_sum(vf, -v0);
-    let least = more.high * by;
-    let rest = two_sum(t1, -least);
-    let t3 = max((-((-least).mul_add(p.a, more.high) + more.low)).mul_add(by, rest.low) + rest.high, 0.0);
+    let t1 = first(two_sum(w.high, -v0), w.low, p.a, each);
+    let t3 = last(t1, two_sum(vf, -v0), p.a, each);
     let ramps = two_sum(t1, t3);
     if w.high < p.top {
         return Ramps { time: ramps.high, w: q.w.high, t1, t2: 0.0, t3 };
     }
-    let hold = two_sum(q.time.high, -ramps.high);
-    let t2 = max(hold.high + (hold.low - ramps.low + q.time.low), 0.0);
+    let t2 = hold(q.time, ramps);
     let all = two_sum(ramps.high, t2);
-    Ramps { time: all.high + (all.low + ramps.low), w: q.w.high, t1, t2, t3 }
+    Ramps { time: sum(all.high, sum(all.low, ramps.low)), w: q.w.high, t1, t2, t3 }
 }
 
 /// The speed between the ramps of a motion that takes `time`.
