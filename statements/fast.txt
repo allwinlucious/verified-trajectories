@@ -49,6 +49,7 @@ use crate::plain_joint::Turn;
 use crate::plain_sided;
 use crate::plain_near::{ added, joined };
 use crate::plain_answer::words_in;
+use crate::raise::even;
 use crate::raise_all::widen;
 use crate::pace::Pace;
 use crate::waiting::NONE;
@@ -738,7 +739,7 @@ use crate::plain_group_near;
 use crate::plain_group_sided;
 use crate::plain_joint::Turn;
 use crate::plain_sided::equal;
-use crate::raise::{ raised, saves };
+use crate::raise::{ even, raised, saves };
 use crate::raise_all::under_way;
 use crate::pace::Pace;
 use crate::search::{ Checks, Comes, arrivals, led, sooner };
@@ -1726,6 +1727,8 @@ use pairs::exact::two_prod;
 use pairs::once::by;
 use crate::one_check::{ Limits, State, accept, range };
 use crate::plain::Joint;
+#[inline(always)] #[total] pub fn even(q: &Joint) -> Joint
+  ensures even { result ≡ specs.even q.now }
 #[inline(always)] #[total] pub fn raised<level l>(q: &Joint) -> Option<Joint>
   where l >= 1, logic l
   ensures widened { (r : _) → result ≡ Some r → specs.Widened q.now r }
@@ -25063,7 +25066,7 @@ pub mod OtherFirst
 from Prim.Native.Nat use ◌<◌ as ◌<ℕ◌, ◌+◌ as ◌+ℕ◌, ℕ
 from native.Bool use eqb, leb as leb-nat
 from native.List use get_elem?
-from RattleFloats.Ieee use Float, inf
+from RattleFloats.Ieee use of_bits, Float, inf
 from RattleFloats.Value use IsFinite, val
 from RattleGenerated.Prelude use cond, false, length, List, Some, ◌≡◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
@@ -25149,6 +25152,19 @@ wide x =
   x.current; target =
   x.target; limits =
   lifted x.limits }
+abbrev pub even : plain-Joint → plain-Joint
+even x =
+  record { mode =
+  x.mode; control =
+  x.control; current =
+  x.current; target =
+  x.target; limits =
+  record { v_max =
+  x.limits.v_max; a_max =
+  x.limits.a_max; j_max =
+  x.limits.j_max; v_min =
+  of_bits binary64 0; a_min =
+  of_bits binary64 0 } }
 abbrev pub Unless-jumps : one_check-Limits → Type 0 → Type 0
 Unless-jumps l P =
   (l.j_max ≡ inf false)
@@ -27106,9 +27122,9 @@ pub mod Group
 pub mod GroupSteps
 pub mod GroupRow
 pub mod PlainGroup
-pub from Rattle.fast.specs.Group use After, Drives, Needs, Group as Arrive-together, All-finite, All-widened,
-  Contained, Goes-by, Finite-row, Group-Answers, Is-late, Is-time, kind, lift, lifted, Liftable, Moves, Saves,
-  Starts-by, Told, Under-way, Widened
+pub from Rattle.fast.specs.Group use After, Drives, even, Needs, Group as Arrive-together, All-finite,
+  All-widened, Contained, Goes-by, Finite-row, Group-Answers, Is-late, Is-time, kind, lift, lifted, Liftable,
+  Moves, Saves, Starts-by, Told, Under-way, Widened
 pub from Rattle.fast.specs.PlainGroup use Below, Bent, Not-less, Plain-Arrives, Plain-Asked, Plain-Barred,
   Plain-Counts, Plain-Driven, Plain-Faces, Plain-Fits, Plain-Fronts, Leaning-Fits, Leaning-Reaches,
   Leaning-Shut, Plain-Group, Plain-Group-Answers, Plain-Group-Planned, Plain-Group-NoLater, Plain-Held,
@@ -28141,8 +28157,8 @@ from RattleGenerated.Prelude use Bool, cond, eqb, false, length, List, Some, tru
 from Rattle.core.specs.Numbers.F64 use from_bits
 from Rattle.fast.specs.Clause use Ask, In-place, later, table, Window, Within
 use Rattle.fast.specs.Directed as D
-from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, course, Lands-window, NoLater, Reaches, Read,
-  Saves, Under-way, Wants, Widened
+from Rattle.fast.specs.Group use Binary64, Drives-with, Is-time, course, even, Lands-window, NoLater, Reaches,
+  Read, Saves, Under-way, Wants, Widened
 from Rattle.fast.specs.GroupSteps use Fresh
 from Rattle.fast.specs.One use Held, Holds, Sound
 from Rattle.fast.specs.Plain use request, Sane
@@ -28227,10 +28243,11 @@ Together-on { Q =
   × NoLater-on Reach pace waits (length joints) q (real (val t)))
 abbrev pub Raised-joint : plain-Joint → plain-Joint → Type 0
 Raised-joint x y =
-  (Widened x y
-  × (Equal-limits x.limits
-  ⊎ ((val x.limits.v_min ≡ Q.𝟘)
-  × (val x.limits.a_min ≡ Q.𝟘))))
+  ((Widened (even x) y
+  × Equal-limits x.limits)
+  ⊎ (Widened x y
+  × (val x.limits.v_min ≡ Q.𝟘)
+  × (val x.limits.a_min ≡ Q.𝟘)))
   ⊎ ((¬ (Equal-limits x.limits))
   × (y ≡ x))
 abbrev pub Answered-on : { M : Type 0 } → (List plain-Joint → List M → (t c : Float) → Type 1) → List Pair →
@@ -28282,13 +28299,20 @@ freed q =
   q.w; v =
   Q.𝟘; a =
   q.rise }
+abbrev pub One-number : one_check-Limits → Type 0
+One-number l =
+  Equal-limits l
+  ⊎ ((val l.v_min ≡ Q.𝟘)
+  × (val l.a_min ≡ Q.𝟘))
 abbrev pub Mixed-Wants : plain-Joint → Kind → Type 0
 Mixed-Wants x (Jerky q) =
   (¬ (x.limits.j_max ≡ inf false))
-  × Wants x q
+  × Wants (even x) q
+  × One-number x.limits
 Mixed-Wants x (Smooth q) =
   (x.limits.j_max ≡ inf false)
-  × Plain-Wants x q
+  × Plain-Wants (even x) q
+  × One-number x.limits
 Mixed-Wants x (Uneven q l) =
   (¬ (x.limits.j_max ≡ inf false))
   × (x.mode ≡ 0)
