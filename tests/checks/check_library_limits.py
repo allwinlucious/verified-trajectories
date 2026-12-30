@@ -42,6 +42,7 @@ import check_velocity_directional as velocity  # noqa: E402
 import motion  # noqa: E402
 import stress_library as model  # noqa: E402
 from motion import Joint  # noqa: E402
+from motion.queries import Phase  # noqa: E402
 
 INF, NAN = math.inf, math.nan
 ERRORS = {"ErrorInvalidInput": motion.InvalidInput, "ErrorTrajectoryDuration": motion.TrajectoryDuration, layer.STUCK: motion.NoMotion,
@@ -1121,32 +1122,75 @@ def possible_beside(ask, T):
     return any(durations.possible_from([(kind, one)], T, T) is not None for one in near)
 
 
-def lands(one, before, T):
-    """The motion itself, just before its end at T, is off by no more than the table allows a joint of a group whose limits differ by direction. The state before
-    the end is a sample, so the last binary64 step of the time and the rounding of the numbers come on top."""
+def differs(one):
+    """Whether a limit of the joint differs by direction."""
+    return one.v_min != -one.v_max or one.a_min != -one.a_max
+
+
+def lands(one, state, T, most, late=0):
+    """This end of the motion of a joint in a group is off by no more than the table allows. `most` are the greatest speed and acceleration on the way, for the
+    rounding of the numbers, and `late` is the time that is left after the state."""
     kind, q = asked(one)
-    (p, v, a), (pf, vf, af), step = map(Q, before), map(Q, one.target), Q(T) - Q(math.nextafter(T, 0))
+    (p, v, a), (pf, vf, af), T, (fast, hard) = map(Q, state), map(Q, one.target), Q(T), most
     if kind == "sided":
-        size = own_size(q, Q(T))
-        room = size*Q(T)/2**42 + 2*(abs(v) + abs(vf))*step + (abs(Q(one.current[0])) + abs(pf) + size*Q(T))/2**49
-        require(abs(p - pf) <= room, "its own motion ends beside the target", one, before, T, float(abs(p - pf)/room))
+        d, u, b, w, f, lo, hi, n, top, j = map(Q, q)
+        needs = min(max(top, -n), max(abs(b), abs(f), 2*abs(w - u)/T, 4*abs(2*d - (u + w)*T)/T**2))
+        ends = abs(u) + abs(w) + (b*b + f*f)/j
+        size = own_size(q, T) if differs(one) else min(hi, needs*T)
+        room = size*T/2**42 + (0 if differs(one) else min(ends*T/2**50, hi*T/2**42 - size*T/2**42))
+        room += 2*fast*late + (abs(Q(one.current[0])) + abs(pf) + fast*T + hard*T*T)/2**49
+        require(abs(p - pf) <= room, "its own motion ends beside the target", one, state, T, float(abs(p - pf)/room))
         room = size/2**43
     else:
-        room = max(map(abs, map(Q, q[4:6])))*Q(T)/2**50
-    room += 2*(abs(a) + abs(af) + Q(one.j_max)*step)*step + (abs(Q(one.current[1])) + abs(vf) + max(map(abs, map(Q, (one.a_max, one.a_min))))*Q(T))/2**49
-    require(abs(v - vf) <= room, "its own motion ends at another speed", one, before, T, float(abs(v - vf)/room))
+        room = max(map(abs, map(Q, q[4:6])))*T/2**50
+    room += 2*hard*late + (abs(Q(one.current[1])) + abs(vf) + hard*T)/2**49
+    require(abs(v - vf) <= room, "its own motion ends at another speed", one, state, T, float(abs(v - vf)/room))
+
+
+def own_end(one, got, T):
+    """The motion that the joint was given lands: by its phases, followed in fractions from the start as it is, and by its last sample before the end."""
+    p, v, a = map(Q, one.current)
+    fast, hard = abs(v), abs(a)
+    for phase in got.phases():
+        t, j = Q(phase.length), Q(phase.jerk)
+        p, v, a = p + t*(v + t*(a/2 + t*j/6)), v + t*(a + t*j/2), a + t*j
+        hard = max(hard, abs(a))
+        fast = max(fast, abs(v)) + hard*t
+    lands(one, (p, v, a), T, (fast, hard))
+    lands(one, got.sample(math.nextafter(T, 0)), T, (fast, hard), Q(T) - Q(math.nextafter(T, 0)))
 
 
 def beside_its_own_end():
-    """A joint that goes on at 1 m/s, its speed limit, is refused where it ends 7 * 2^-43 m beside its target, though a speed within the eased limit gets there."""
-    for miss, may in ((2.0**-43, True), (7*2.0**-43, False), (-7*2.0**-43, False)):
-        one, before = Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), 1.0, 2.0, 1.0, "position", "free", -0.5, -1.0), math.nextafter(1.0, 0)
-        try:
-            lands(one, (before, 1.0, 0.0), 1.0)
-        except ValueError:
-            require(not may, "a joint within the table is refused", miss)
-        else:
-            require(may, "a joint past the table is taken", miss)
+    """A joint that goes on at 1 m/s, its speed limit, and jumps to its target at the end is refused from 7 * 2^-43 m on, though a speed within the eased limit gets
+    there: beside another joint, with one limit that differs by direction or two, and also if the last sample before the end is the target already."""
+    class Straight:
+        duration = 1.0
+
+        def __init__(self, target, hidden):
+            self.target, self.hidden = motion.State(*target), hidden
+
+        def phases(self):
+            return [Phase(0.0, 1.0, 0.0, 0.0, 1.0, 0.0)]
+
+        def sample(self, t):
+            return self.target if t >= (math.nextafter(1.0, 0) if self.hidden else 1.0) else motion.State(t, 1.0, 0.0)
+
+    ask = motion.plan_joints
+    for low in (-2.0, -1.0):
+        limits = (1.0, 2.0, 1.0, "position", "time", -0.5, low)
+        other = Joint((0.0, 0.0, 0.0), (1/32, 0.0, 0.0), *limits)
+        for miss, hidden, may in ((0.0, False, True), (2.0**-43, False, True), (7*2.0**-43, False, False), (-7*2.0**-43, False, False), (7*2.0**-43, True, False)):
+            one = Joint((0.0, 1.0, 0.0), (1.0 + miss, 1.0, 0.0), *limits)
+            plan = [Straight(one.target, hidden), ask([other], 1.0)[0]]
+            motion.plan_joints = lambda *_: plan  # noqa: B023
+            try:
+                arrive(random.Random(1), [one, other], None, 1.0, None)
+            except ValueError as error:
+                require(not may and "its own motion ends beside" in str(error), "a joint within the table is refused", low, miss, str(error))
+            else:
+                require(may, "a joint past the table is taken", low, miss, hidden)
+            finally:
+                motion.plan_joints = ask
 
 
 def beside_missing(rng, count):
@@ -1258,7 +1302,7 @@ def arrive(rng, joints, ratios, least=None, unit=None):
             require(T >= start, "before the minimum", T)
             early = durations.possible_from(wants, start, sooner(T))
         require(early is None, "a shorter duration is possible", T, early and float(early))
-        if all(one.v_min != -one.v_max and one.a_min != -one.a_max for one in joints):
+        if all(map(differs, joints)):
             low = Q(plan.cycles - 1)*Q(unit) if unit else Q(math.nextafter(T, 0))
             eased = [(kind, tuple(x if i < len(q) - (5 if kind == "sided" else 3) else float(x)*(1 + 1e-12) for i, x in enumerate(q))) for kind, q in wants]
             # Exactly on the targets, or for each joint by itself at this very time to a target that is off by the errors of the table.
@@ -1268,7 +1312,7 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         if not got.duration:
             continue
         end, before = got.sample(T), got.sample(math.nextafter(T, 0))
-        phases, sided = got.phases(), one.v_min != -one.v_max or one.a_min != -one.a_max
+        phases, sided = got.phases(), differs(one)
         ends = [0.0] + [phase.start + phase.length for phase in phases]
         require(all(abs(x - y) <= 1e-12*T for x, y in zip(ends, [phase.start for phase in phases] + [T])), "phases that leave a gap", one, phases)
         # Limits that differ by direction are not raised, and so is no jerk limit beside them.
@@ -1289,8 +1333,8 @@ def arrive(rng, joints, ratios, least=None, unit=None):
         # The duration of a motion that `plan` gives is rounded toward zero, that of a group is exact.
         require(close(end, target) if alone else end == target, "not at the target", one, end)
         require(close(before, end), "jumps to the target", one, before, end)
-        if one.v_min != -one.v_max and one.a_min != -one.a_max and not alone and not ratios:
-            lands(one, before, T)
+        if not alone and not ratios:
+            own_end(one, got, T)
         require(got.sample(0.0) == one.current, "another start", one)
     if ratios:
         for k in range(1, 16):
