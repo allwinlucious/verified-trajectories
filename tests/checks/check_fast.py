@@ -1,6 +1,6 @@
 """Checks that no answer of the fast planner takes much longer than a motion that ends within the errors of the table.
 
-    python3 tests/checks/check_fast.py bazel-bin/fast/fast_shared [short | REQUESTS] [SEED]
+    python3 tests/checks/check_fast.py build/fast_any_shared [short | REQUESTS] [SEED]
 
 Each request is drawn around a motion that is known, mostly next to a tie: where the shortest motion just misses the target, the fastest one that
 hits it can be a long detour. `ends` follows the known motion in fractions: it has to keep the limits as given, and to end within `SHARE` of the table.

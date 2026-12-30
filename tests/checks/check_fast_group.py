@@ -1,6 +1,6 @@
 """Checks joints of the fast planner that arrive together, with and without a jerk limit.
 
-    python3 tests/checks/check_fast_group.py bazel-bin/fast/fast_shared [REQUESTS] [SEED]
+    python3 tests/checks/check_fast_group.py build/fast_any_shared [REQUESTS] [SEED]
 
 The proof says that no answer is wrong, but not of the lengths of the phases that the C interface writes: each answer is also followed to its end.
 No proof says that there is an answer: a planner that never has one keeps the contract. So at most

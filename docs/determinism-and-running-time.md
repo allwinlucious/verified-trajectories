@@ -181,10 +181,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | ramps | `src/near_motion.rt` | `search` | recursion | 1 | `hi - lo`; **93 probes, in the contract**, also where it stops without a word | 85 probes | as `motion.rt`, on enclosures: constant work. It tries the same words |
 | ramps | `src/nat.rt` | `whole` | recursion | 1 | `length m - i` | the limbs of the number, at most 36 for a difference of two binary64 numbers | two products and one sum of enclosures: constant work |
 | ramps | `src/jump.rt` | `ramp_word_counted` | loop | 1 | the range | 8 | `decode`, `times`, `at_most` on exact numbers. Once in a solve that may be next to a jump of the least time |
-| fast | `src/c.rt` | `fast_judge_plain_group` | loop | 2 | the range | `n`, twice | one copy or one compare. Only the measurements call this file |
-| fast | `src/c.rt` | `fast_mixed_group` | loop | 2 | the range | `n`, twice | one copy |
-| fast | `src/c.rt` | `ramps` | loop | 1 | the range | `n` | the times of one motion |
-| fast | `src/c.rt` | `ramps_under` | loop | 1 | the range | `n` | three limits raised by some words. Only the measurements call this file |
 | fast | `src/gaps.rt` | `ahead` | loop | 1 | the range | at most 19 steps back | one `shut`, in floats |
 | fast | `src/gaps.rt` | `barred` | loop | 1 | the range | at most 16 openings | one `gap` and one `ahead`, in floats |
 | fast | `src/gaps.rt` | `easy` | recursion | 1 | none | 1: the method asks the function of the same name | one furthest motion in each direction, in floats |
@@ -199,7 +195,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats |
 | fast | `src/gaps.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one `shut`, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
-| fast | `src/group_all.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
 | fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
 | fast | `src/group_answer.rt` | `gently` | loop | 1 | the range | at most 64 | the same with limits for each direction, in floats |
 | fast | `src/group_near.rt` | `mixed_closely` | loop | 3 | the range | 2, each with up to 5, then 2 | one motion in a given time, with its check, in floats |
@@ -218,7 +213,6 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/pace.rt` | `from` | loop | 1 | the steps left | at most 5, 1 or 2 as a rule: the quotient is off by a rounding | two products and compares, exact |
 | fast | `src/pace.rt` | `lasts` | loop | 1 | the steps left | 2 | one compare, in pairs of floats |
 | fast | `src/plain_group.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
-| fast | `src/plain_group.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
 | fast | `src/plain_group.rt` | `quickly` | loop | 1 | the rounds left | at most `n + 1` | one `turns` |
 | fast | `src/plain_group.rt` | `read` | loop | 1 | the joints left | `n` | one joint checked, in floats |
 | fast | `src/plain_group.rt` | `slowest` | loop | 4 | the range | at most 16 rounds of `2 n` | one compare, and at most `n` certified roots in all, in floats |
