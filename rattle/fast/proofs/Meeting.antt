@@ -1,0 +1,305 @@
+-- What `meet` finds, once each step is checked: each joint lands in time, and no arrival that the pace allows is earlier.
+from RattleGenerated.Prelude use ThisTarget
+mod Meeting ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.needs use
+    search-passed-shut-requires-goal,
+    search-passed-returns-then-shut-clause-passed-goal,
+    search-passed-shut-then-to-from-requires-goal,
+    search-passed-returns-then-shut-2-clause-passed-goal,
+    search-last-reach-last-requires-goal,
+    search-last-returns-then-last-le0-clause-unbeaten-goal,
+    search-last-returns-else-step-clause-unbeaten-goal,
+    search-last-returns-then-lasts-from-clause-unbeaten-goal,
+    search-last-shut-requires-goal,
+    search-last-returns-clause-unbeaten-goal,
+    search-easy-easy-requires-goal,
+    search-moves-moves-requires-goal,
+    search-moves-loop-i-preserved-goal,
+    
+    
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.fast.crate.proofs.Pace use arrival, counted, seven
+from Rattle.fast.crate.proofs.GroupPastYes use finite_between
+from Rattle.fast.crate.proofs.PlainJoint use or_false
+from Rattle.fast.crate.proofs.PlainBase use and_true, bits, less, none, most, no
+from Rattle.fast.crate.proofs.PlainGroup use length_set, one_more, short_time, subst2
+from Rattle.fast.crate.proofs.PlainSooner use in_question, some, span_of
+from Rattle.fast.specs.Clause use table
+from Rattle.fast.specs.Group use Binary64, Is-time
+from Rattle.fast.specs.Paced use Sure-step, Sure-last, All-reach, Arrive-on, Barred-on, Driven-on, Cycles, Fair-pace, Cycled, First-on, First-from, ended, Gone-until, Held-each, In-step, Shut-from, No-shorter, Step-timed, Stepped, Kind, Last-until, Left-for, after-wait, less-wait, No-later, Mixed-Drives, Mixed-Reaches, On-pace, Unbeaten-on
+from Rattle.fast.specs.GroupNear use Not-after
+from Rattle.fast.specs.Plain use Plain-Time
+from Rattle.fast.specs.Steps use Least, Most
+from RattleLanguage.Target use address_space
+from Rattle.fast.specs.PlainGroup use Plain-Asked, Plain-Span
+from Rattle.fast.types use pace-Pace, search-Step
+from Rattle.pairs.specs use Normal, Pair, exact, part
+from Rattle.fast.specs.LeastTime.Contract use real
+from native.List use get_elem?
+use RattleFloats.Ieee as F
+use Prim.Native.Nat as N
+from RattleGenerated.Prelude use pos
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects
+from RattleFloats.Proofs.FloatOps use eq_iff
+from RattleTriples.Tests use T
+use RattleFloats.Solve.Rat as R
+from RattleFloats.Solve.Real use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Result, ◌||◌, ◌&&◌, ◌≤◌ as ◌≤ℕ◌, length, List, Option, Some, true, false, not, ⊤, ℕ, ◌<◌ as ◌<ℕ◌, ◌+◌, ◌%◌, ◌^◌
+from std.Bool use true≢false, false≢true
+from reals.Field.CompleteField use ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Dedekind.Real use ℝ_field
+from reals.Rational.Rat use ℚ, nat, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌-◌ as ◌⊟◌
+from reals.Rational.RatLaws use nat-add, nat_mono, ≤_dec
+from std.Logic use inl, inr, Lift, ◌⊎◌
+from std.Option use some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What a wait leaves of an arrival grows with it.
+later_leaves : (w : Pair) (s t d r : Float) → val s ≼ val t → Last-until (val s ⊟ exact w) d → Last-until (less-wait t w) r → val d ≼ val r
+later_leaves w s t d r up (D, _, under, _) (_, _, _, last) = last d D (R.lin (R.◌&◌ up under) (reify R.atom) unfold R.follows in tt)
+
+-- The wait that is read is the one of the joint.
+of_wait : (waits : List Pair) (i : ℕ) (w : Pair) (s d : Float) → get_elem? waits i ≡ Some w → Left-for waits i s d → Last-until (val s ⊟ exact w) d
+of_wait waits i w s d w-is (w', w'-is, last) = subst (λ w. Last-until (val s ⊟ exact w) d) (some-injective _ _ (sym w'-is ∙ w-is)) last
+
+-- With no arrival up to the last time in question, none is too short.
+unbeaten_by : (pace : pace-Pace) (waits : List Pair) (n : ℕ) (q : ℕ → Kind) (t r : Float) → Plain-Asked t r → F.le r (bits 0) ≡ false
+    → ((s : Float) (k : ℕ) → Is-time s → On-pace pace k s → val s ≼ val r → All-reach (Mixed-Reaches table) waits n q s → ⊥)
+    → Unbeaten-on pace waits n q t
+unbeaten_by pace waits n q t r asked over barred s k time on each =
+    let (_, _, _, covers) = some t r asked over in
+    elim (≤_dec (val s) (val r)) [
+      | inl early ↦ absurd (barred s k time on early each)
+      | inr late ↦ in_question (val t) (val r) (real (val s)) covers (λ under. late (rat_reflects _ _ under))
+    ]
+
+some_of : (o : Option Float) (c : ℕ) (x : Float) → (let r : Result Float ℕ = elim o [ Some v ↦ Ok v | None ↦ Err c ] in r) ≡ Ok x → o ≡ Some x
+some_of (Some v) c x is = ap Some (grind only (is))
+some_of None c x is = absurd (grind only (is))
+
+ok_is : {a b : Float × Float} → (let x : Result (Float × Float) ℕ = Ok a in x) ≡ Ok b → a ≡ b
+ok_is is = grind only (is)
+
+-- An arrival is not before the least time.
+soon : {pace : pace-Pace} {k : ℕ} {t : Float} → On-pace pace k t → val pace.least ≼ val t
+soon (inl (_, _, _, late)) = late
+soon (inr (_, late, (_, from, _))) = R.lin (R.◌&◌ late from) (reify R.atom) unfold R.follows in tt
+
+finite_mid : (a b x : Float) → IsFinite a → IsFinite b → F.lt a x ≡ true → F.le x b ≡ true → IsFinite x
+finite_mid a b (F.fin _ _ _) _ _ _ _ = tt
+finite_mid (F.fin _ _ _) (F.fin _ _ _) (F.inf false) _ _ _ bad = absurd (false≢true bad)
+finite_mid (F.fin _ _ _) (F.fin _ _ _) (F.inf true) _ _ bad _ = absurd (false≢true bad)
+finite_mid (F.fin _ _ _) (F.fin _ _ _) (F.nan _ _ _) _ _ bad _ = absurd (false≢true bad)
+finite_mid (F.fin _ _ _) (F.inf _) _ _ bad _ _ = absurd bad
+finite_mid (F.fin _ _ _) (F.nan _ _ _) _ _ bad _ _ = absurd bad
+finite_mid (F.inf _) _ _ bad _ _ _ = absurd bad
+finite_mid (F.nan _ _ _) _ _ bad _ _ _ = absurd bad
+
+no_less : 0 <ℕ 0 → ⊥
+no_less it = omega only (it)
+
+no_step : {A : Type 0} {x : A} → None ≡ Some x → ⊥
+no_step it = cc only (it)
+
+both_hold : (a b : Bool) → not a || not b ≡ false → (a ≡ true) × (b ≡ true)
+both_hold true true _ = (refl, refl)
+both_hold true false is = absurd (false≢true (sym is))
+both_hold false _ is = absurd (false≢true (sym is))
+
+-- The lesser of a time and one that is not below 0.
+least_time : (x y r : Float) → Least x y r → Plain-Time x → Plain-Time y → Plain-Time r
+least_time x y r least (X, x0, x1) (Y, y0, _) =
+    let (R_, one, low, _) = least X Y in
+    (R_, elim one [ | inl is ↦ R.lin (R.◌&◌ is x0) (reify R.atom) unfold R.follows in tt | inr is ↦ R.lin (R.◌&◌ is y0) (reify R.atom) unfold R.follows in tt ],
+     R.lin (R.◌&◌ low x1) (reify R.atom) unfold R.follows in tt)
+
+and_four : (a b c d : Bool) → a && b && c && d ≡ true → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true)
+and_four a b c d is = grind only (is)
+
+and_five : (a b c d e : Bool) → a && b && c && d && e ≡ true → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true) × (e ≡ true)
+and_five a b c d e is = grind only (is)
+
+-- What is proved up to `sure`, and what from there on, is all that is after `from`.
+through : (q : Kind) (from sure top d : Float) → (val top ≡ val from) ⊎ (val top ≡ val sure) → (val from ≺ val sure → Shut-from q from sure)
+    → (val top ≼ val d → Mixed-Reaches table (real (val d)) q → ⊥) → val from ≼ val d → Mixed-Reaches table (real (val d)) q → ⊥
+through q from sure top d one done rest low reaches = elim (≤_dec (val top) (val d)) [
+    | inl past ↦ rest past reaches
+    | inr early ↦ elim one [
+        | inl is ↦ early (R.lin (R.◌&◌ is low) (reify R.atom) unfold R.follows in tt)
+        | inr is ↦ done (λ back. early (R.lin (R.◌&◌ is (R.◌&◌ back low)) (reify R.atom) unfold R.follows in tt)) (real (val d)) (rat_mono _ _ low)
+            (rat_mono _ _ (R.lin (R.◌&◌ is early) (reify R.atom) unfold R.follows in tt)) reaches ] ]
+
+-- The same where the step is over by then.
+all_done : (q : Kind) (from to sure top d : Float) → (val top ≡ val from) ⊎ (val top ≡ val sure) → (val from ≺ val sure → Shut-from q from sure)
+    → val from ≺ val top → val to ≼ val top → val from ≼ val d → val d ≼ val to → Mixed-Reaches table (real (val d)) q → ⊥
+all_done q from to sure top d one done past over low high reaches = elim one [
+    | inl is ↦ absurd (past (R.lin is (reify R.atom) unfold R.follows in tt))
+    | inr is ↦ done (λ back. past (R.lin (R.◌&◌ is back) (reify R.atom) unfold R.follows in tt)) (real (val d)) (rat_mono _ _ low)
+        (rat_mono _ _ (R.lin (R.◌&◌ is (R.◌&◌ over high)) (reify R.atom) unfold R.follows in tt)) reaches ]
+
+top_time : (from sure top : Float) → Plain-Time from → val sure ≼ Q.nat 7000 → IsFinite sure → Most from sure top → Plain-Time top
+top_time from sure top (F_, f0, f1) s1 S_ most =
+    let (X, one, low, _) = most F_ S_ in
+    (X, R.lin (R.◌&◌ f0 low) (reify R.atom) unfold R.follows in tt, elim one [ | inl is ↦ R.lin (R.◌&◌ is f1) (reify R.atom) unfold R.follows in tt | inr is ↦ R.lin (R.◌&◌ is s1) (reify R.atom) unfold R.follows in tt ])
+
+abbrev Done : (waits : List Pair) (Held : (ℕ → Kind) → Type 0) (x : search-Step) (time r : Float) → Type 1
+Done waits Held x time r = Is-time r × Not-after r time × ((q : ℕ → Kind) → Held q → Gone-until waits q x r)
+
+pub search-passed-shut-requires {𝓁} : search-passed-shut-requires-goal {𝓁}
+search-passed-shut-requires g k =
+    let ((from, to, T_, top), _) = k.requires.unnamed-1 in
+    let (q, held) = k.requires.held in
+    ((q k.args.x.now.joint, held k.args.x.now.joint k.element-all.value k.element-all.is), top_time _ _ _ from top T_ k.max-from.ensures.most, to)
+
+pub search-passed-returns-then-shut-clause-passed {𝓁} : search-passed-returns-then-shut-clause-passed-goal {𝓁}
+search-passed-returns-then-shut-clause-passed g k r is =
+    let ((_, _, _, _), time) = k.requires.unnamed-1 in
+    let x = k.args.x.now in
+    let ((from, _, _), _, S_, _) = k.requires.unnamed-1.0 in
+    let (X, one, _, _) = k.max-from.ensures.most from S_ in
+    subst (Done k.args.waits.now (λ q. Held-each g.A-Checks.holds q k.args.all.now) x k.args.time) (some-injective _ _ is)
+      (time, R.lin tt (reify R.atom) unfold R.follows in tt, λ q held s d _ _ _ (low, high). elim k.after-if-from-from-2.branch [
+        | inl way ↦
+            let (past, over) = and_true _ _ way.if-from-from.is in
+            all_done (q x.joint) x.from x.to x.sure k.max-from.result d one (k.requires.sure q held) (less _ _ from X past) (most _ _ k.requires.unnamed-1.0.1.0 X over) low high
+        | inr way ↦ through (q x.joint) x.from x.sure k.max-from.result d one (k.requires.sure q held) (λ past.
+            way.shut.ensures.value way.if-shut.is (q x.joint) (held x.joint k.element-all.value k.element-all.is) (real (val d)) (rat_mono _ _ past) (rat_mono _ _ high)) low ])
+
+pub search-passed-shut-then-to-from-requires {𝓁} : search-passed-shut-then-to-from-requires-goal {𝓁}
+search-passed-shut-then-to-from-requires g k =
+    let ((from, to, T_, top), _) = k.requires.unnamed-1 in
+    let (q, held) = k.requires.held in
+    ((q k.args.x.now.joint, held k.args.x.now.joint k.element-all.value k.element-all.is), top_time _ _ _ from top T_ k.max-from.ensures.most, least_time _ _ _ k.min-to.ensures.least to (k.lasts.ensures.short _ k.in_ok-lasts.is))
+
+pub search-passed-returns-then-shut-2-clause-passed {𝓁} : search-passed-returns-then-shut-2-clause-passed-goal {𝓁}
+search-passed-returns-then-shut-2-clause-passed g k r is =
+    let (((F_, _, _), (T_, _, _), S_, _), (time, _, time1)) = k.requires.unnamed-1 in
+    let (_, one', _, _) = k.max-from.ensures.most F_ S_ in
+    let at = k.from_bits-at.result in
+    let (O_, _, _) = k.lasts.ensures.short _ k.in_ok-lasts.is in
+    let (_, one, _, _) = k.min-to.ensures.least T_ O_ in
+    let end = k.lasts.ensures.lasts _ k.in_ok-lasts.is in
+    let (low, high) = and_true _ _ k.if-not-at-at.is in
+    let A_ = finite_between at k.args.time time low high in
+    let a0 = most (bits 0) at tt A_ low in
+    let a1 = most at k.args.time A_ time high in
+    subst (Done k.args.waits.now (λ q. Held-each g.A-Checks.holds q k.args.all.now) k.args.x.now k.args.time) (some-injective _ _ is)
+      ((A_, R.lin (R.◌&◌ a0 no) (reify R.atom) unfold R.follows in tt, R.lin (R.◌&◌ a1 time1) (reify R.atom) unfold R.follows in tt), a1, λ q held s d S under left (from, to).
+        let less = later_leaves k.element-waits.value s at d _ (R.lin under (reify R.atom) unfold R.follows in tt) (of_wait k.args.waits.now k.args.x.now.joint _ s d k.element-waits.is left) end in
+        through (q k.args.x.now.joint) k.args.x.now.from k.args.x.now.sure k.max-from.result d one' (k.requires.sure q held) (λ past. k.shut-then-to-from.ensures.value k.if-shut-then-to-from.is (q k.args.x.now.joint) (held k.args.x.now.joint k.element-all.value k.element-all.is) (real (val d)) (rat_mono _ _ past)
+          (rat_mono _ _ (elim one [ | inl is ↦ R.lin (R.◌&◌ is to) (reify R.atom) unfold R.follows in tt | inr is ↦ R.lin (R.◌&◌ is less) (reify R.atom) unfold R.follows in tt ]))) from)
+
+pub search-last-reach-last-requires {𝓁} : search-last-reach-last-requires-goal {𝓁}
+search-last-reach-last-requires g k = short_time _ k.requires.unnamed-1.1
+
+pub search-last-returns-then-last-le0-clause-unbeaten {𝓁} : search-last-returns-then-last-le0-clause-unbeaten-goal {𝓁}
+search-last-returns-then-last-le0-clause-unbeaten g k _ _ _ _ s _ (_, s0, _) _ _ =
+    elim k.reach-last.ensures.reaches [
+      | inl (_, _, early) ↦ (lin (rat_mono _ _ early & rat_mono _ _ s0 & rat_mono Q.𝟘 (part 38) (R.lin tt (reify R.atom) unfold R.follows in tt) ✕ rat_mono _ _ s0) (reify atom) unfold follows in tt)
+      | inr (X, low, _, _) ↦ absurd (R.lin (R.◌&◌ (most k.reach-last.result (bits 0) X tt k.if-last-le0.is) (R.◌&◌ no low)) (reify R.atom) unfold R.follows in tt)
+    ]
+
+pub search-last-returns-else-step-clause-unbeaten {𝓁} : search-last-returns-else-step-clause-unbeaten-goal {𝓁}
+search-last-returns-else-step-clause-unbeaten g k _ q held steps =
+    let last = k.reach-last.result in
+    let (whole, before) = both_hold _ _ k.if-whole-last.is in
+    let (X, _, _, _) = some k.args.late last k.reach-last.ensures.reaches k.if-last-le0.is in
+    let past = less last k.args.time X k.requires.unnamed-1.0.0 before in
+    unbeaten_by k.args.pace.now k.args.waits.now (length k.args.all.now) q k.args.late last k.reach-last.ensures.reaches k.if-last-le0.is
+      (λ s j s-time on early all. let (x, it) = steps whole s j s-time on (λ from. past (R.lin (R.◌&◌ from early) (reify R.atom) unfold R.follows in tt)) all in
+        let (x-is, few, in_it) = it.lower in no_step (sym k.in-None.is ∙ x-is))
+
+pub search-last-returns-then-lasts-from-clause-unbeaten {𝓁} : search-last-returns-then-lasts-from-clause-unbeaten-goal {𝓁}
+search-last-returns-then-lasts-from-clause-unbeaten g k _ q held steps =
+    let last = k.reach-last.result in
+    let (whole, before) = both_hold _ _ k.if-whole-last.is in
+    let (X, _, _, _) = some k.args.late last k.reach-last.ensures.reaches k.if-last-le0.is in
+    let past = less last k.args.time X k.requires.unnamed-1.0.0 before in
+    unbeaten_by k.args.pace.now k.args.waits.now (length k.args.all.now) q k.args.late last k.reach-last.ensures.reaches k.if-last-le0.is
+      (λ s j s-time on early all. let (x, it) = steps whole s j s-time on (λ from. past (R.lin (R.◌&◌ from early) (reify R.atom) unfold R.follows in tt)) all in
+        let (x-is, few, in_it) = it.lower in 
+        let same : x ≡ k.in-Some.field-0 = some-injective _ _ (sym x-is ∙ k.in-Some.is) in
+        let below : k.in-Some.field-0.joint <ℕ length k.args.all.now = subst (λ x. x.joint <ℕ length k.args.all.now) same few in
+        let (d, left, reaches) = all k.in-Some.field-0.joint below in
+        let (from, to) = subst (λ x. (d : Float) → Left-for k.args.waits.now x.joint s d → In-step x d) same in_it d left.lower in
+        let mine = of_wait k.args.waits.now _ _ s d k.element-waits.is left.lower in 
+        let (from_, _, _, _) = subst Step-timed k.in-Some.is k.requires.unnamed-1.2 in
+        let end = k.lasts.ensures.lasts _ k.in-Some-lasts.is in
+        let under = later_leaves k.element-waits.value s last d _ early mine end in
+        less k.in-Some-lasts.field-0 k.in-Some.field-0.from end.0.0 from_.0 k.if-lasts-from.is (R.lin (R.◌&◌ from under) (reify R.atom) unfold R.follows in tt))
+
+pub search-last-shut-requires {𝓁} : search-last-shut-requires-goal {𝓁}
+search-last-shut-requires g k =
+    let (q, held) = k.requires.held in
+    let (from, to, T_, top) = subst Step-timed k.in-Some.is k.requires.unnamed-1.2 in
+    ((q k.in-Some.field-0.joint, held k.in-Some.field-0.joint k.element-all.value k.element-all.is), top_time _ _ _ from top T_ k.max.ensures.most, elim k.after-match-lasts.branch [
+      | inl way ↦ subst Plain-Time (sym way.to-is) (least_time _ _ _ way.min-to.ensures.least to (k.lasts.ensures.short _ way.in-Some-lasts.is))
+      | inr way ↦ subst Plain-Time (sym way.to-is) to
+    ])
+
+pub search-last-returns-clause-unbeaten {𝓁} : search-last-returns-clause-unbeaten-goal {𝓁}
+search-last-returns-clause-unbeaten g k passes q held steps =
+    let last = k.reach-last.result in
+    let x' = k.in-Some.field-0 in
+    let (whole, before) = both_hold _ _ k.if-whole-last.is in
+    let (X, _, _, _) = some k.args.late last k.reach-last.ensures.reaches k.if-last-le0.is in
+    let past = less last k.args.time X k.requires.unnamed-1.0.0 before in
+    let surely : Sure-step q x' = subst (Sure-last q) k.in-Some.is (k.requires.sure q held) in
+    let ((F_, _, _), (T_, _, _), S_, _) = subst Step-timed k.in-Some.is k.requires.unnamed-1.2 in
+    let To : IsFinite k.after-match-lasts.to = elim k.after-match-lasts.branch [
+        | inl way ↦ subst IsFinite (sym way.to-is) (way.min-to.ensures.least T_ (k.lasts.ensures.lasts _ way.in-Some-lasts.is).0.0).0
+        | inr way ↦ subst IsFinite (sym way.to-is) T_ ] in
+    let gone : (d : Float) → val x'.from ≼ val d → val d ≼ val k.after-match-lasts.to → Mixed-Reaches table (real (val d)) (q x'.joint) → ⊥ = λ d low high reaches. elim k.after-if-sure-to.branch [
+        | inr no_ ↦ true≢false (sym passes ∙ no_.value-is)
+        | inl held_ ↦ elim held_.after-if-sure-to-2.branch [
+            | inl way ↦
+                let (after, over) = and_true _ _ way.if-sure-to.is in
+                surely (less _ _ F_ S_ after) (real (val d)) (rat_mono _ _ low) (rat_mono _ _ (R.lin (R.◌&◌ high (most _ _ To S_ over)) (reify R.atom) unfold R.follows in tt)) reaches
+            | inr way ↦
+                let (_, one, _, _) = way.max.ensures.most F_ S_ in
+                through (q x'.joint) x'.from x'.sure way.max.result d one surely (λ after.
+                  way.shut.ensures.value way.if-shut.is (q x'.joint) (held x'.joint way.element-all.value way.element-all.is) (real (val d)) (rat_mono _ _ after) (rat_mono _ _ high)) low reaches ] ] in
+    unbeaten_by k.args.pace.now k.args.waits.now (length k.args.all.now) q k.args.late last k.reach-last.ensures.reaches k.if-last-le0.is
+      (λ s j s-time on early all. let (x, it) = steps whole s j s-time on (λ from. past (R.lin (R.◌&◌ from early) (reify R.atom) unfold R.follows in tt)) all in
+        let (x-is, few, in_it) = it.lower in
+        let same : x ≡ x' = some-injective _ _ (sym x-is ∙ k.in-Some.is) in
+        let below : x'.joint <ℕ length k.args.all.now = subst (λ x. x.joint <ℕ length k.args.all.now) same few in
+        let (d, left, reaches) = all x'.joint below in
+        let (from, to) = subst (λ x. (d : Float) → Left-for k.args.waits.now x.joint s d → In-step x d) same in_it d left.lower in
+        let mine = of_wait k.args.waits.now _ _ s d k.element-waits.is left.lower in
+        gone d from (elim k.after-match-lasts.branch [
+          | inl way ↦
+              let end = k.lasts.ensures.lasts _ way.in-Some-lasts.is in
+              let under = later_leaves k.element-waits.value s last d _ early mine end in
+              let (_, one, _, _) = way.min-to.ensures.least T_ end.0.0 in
+              subst (λ x. val d ≼ val x) (sym way.to-is) (elim one [ | inl is ↦ R.lin (R.◌&◌ is to) (reify R.atom) unfold R.follows in tt | inr is ↦ R.lin (R.◌&◌ is under) (reify R.atom) unfold R.follows in tt ])
+          | inr way ↦ subst (λ x. val d ≼ val x) (sym way.to-is) to ]) reaches)
+
+pub search-easy-easy-requires {𝓁} : search-easy-easy-requires-goal {𝓁}
+search-easy-easy-requires g k =
+    let (q, held) = k.requires.held in (q k.loop-i.i, held k.loop-i.i k.element-all.value k.element-all.is)
+
+pub search-moves-moves-requires {𝓁} : search-moves-moves-requires-goal {𝓁}
+search-moves-moves-requires g k =
+    let (q, held) = k.requires.held in
+    ((q k.loop-i.i, held k.loop-i.i k.element-all.value k.element-all.is), k.lasts-own.ensures.short k.in-Some.field-0 k.in-Some.is)
+
+pub search-moves-loop-i-preserved {𝓁} : search-moves-loop-i-preserved-goal {𝓁}
+search-moves-loop-i-preserved g k =
+    let (long, old) = k.loop-i.invariant in
+    let waits = k.args.waits.now in
+    let t = k.args.time in
+    let own = k.in-Some.field-0 in
+    let new = k.moves.ensures.value k.in-Some-moves.field-0 k.in-Some-moves.is in
+    let S = g.A-Checks.says in
+    let All = λ (q : ℕ → Kind). Held-each g.A-Checks.holds q k.args.all.now in
+    let more = one_more (λ i m. (q : ℕ → Kind) → All q → (d : Float) × Lift {0, 1} (Left-for waits i t d) × Mixed-Drives table d (q i) (S m))
+        k.loop-i.out k.loop-i.i k.in-Some-moves.field-0 (λ i m less is q held. old q held i m less is)
+        (λ q held. (own, record { lower = (k.element-waits.value, k.element-waits.is, k.lasts-own.ensures.lasts own k.in-Some.is) },
+          new (q k.loop-i.i) (held k.loop-i.i k.element-all.value k.element-all.is))) in
+    (length_set _ _ _ ∙ long, λ q held i m less m-is. more i m (let few = k.check_bound-2.ensures.value in let step : (k.loop-i.i + 1) % address_space k.target ≡ k.loop-i.i + 1 = grind (few, k.wide_words) in subst (λ n. i <ℕ n) step less) m-is q held)
+
