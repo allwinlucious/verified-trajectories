@@ -186,15 +186,45 @@ pub fn plan<level l>(start: &State, target: &State, limits: &Limits) -> Result<P
     refused
 }
 
-/// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th.
-/// `tries`: 1 if the raised limits were tried.
+/// The motion under limits raised by a hair, where none was found under those given and the joint starts and arrives in motion.
+#[inline(never)]
+#[total]
+fn only_raised<level l>(start: &State, target: &State, limits: &Limits) -> Option<Plan>
+    where l >= 1, logic l
+    ensures { (p : _) → result ≡ Some p → specs.Planned-late start.now target.now limits.now p }
+{
+    let joint = Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits };
+    if !raise::moves(&joint, start) || !raise::moves(&joint, target) {
+        return None;
+    }
+    let wide = raise::raised(&joint)?;
+    match plan(start, target, &wide.limits) {
+        Ok(p) => Some(p),
+        Err(_) => None,
+    }
+}
+
+/// The same, and next to a jump once more under limits raised by a hair, if that is shorter by a 2^-10th or nothing was found.
+/// `tries`: 0, 1 if the raised limits were tried, 3 if the answer is under them and there was no other.
 #[total]
 pub fn plan_raised<level l>(start: &State, target: &State, limits: &Limits, tries: &mut u32) -> Result<Plan, u32>
     where l >= 1, logic l
-    ensures planned { (p : _) → result ≡ Ok p → specs.Planned-raised start.now target.now limits.now p }
+    ensures planned { (p : _) → result ≡ Ok p → specs.Planned-after start.now target.now limits.now tries.new p }
     ensures declines { (c : _) → result ≡ Err c → specs.Declines c }
 {
-    let q = plan(start, target, limits)?;
+    *tries = 0;
+    let q = match plan(start, target, limits) {
+        Ok(q) => q,
+        Err(code) => {
+            if (code != why::START) & (code != why::INPUT) {
+                if let Some(q) = only_raised(start, target, limits) {
+                    *tries = 3;
+                    return Ok(q);
+                }
+            }
+            return Err(code);
+        }
+    };
     let joint = Joint { mode: 0, control: 0, current: *start, target: *target, limits: *limits };
     if !q.near || !raise::moves(&joint, start) || !raise::moves(&joint, target) {
         return Ok(q);

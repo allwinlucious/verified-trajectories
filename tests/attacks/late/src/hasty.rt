@@ -1,0 +1,46 @@
+#![dialect(Rattle)]
+
+use fast::group_all;
+use fast::group_check::Move;
+use fast::one::{Plan, plan as planned};
+use fast::one_check::{Limits, State};
+use fast::pace::Pace;
+use fast::plain::Joint;
+
+use crate::wrong::up;
+
+ghost { from Rattle.attack_late.specs use Low, higher, Shortens, Shortens-all as Shortens_all };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.fast.specs use Planned-after as Planned_after, Group-Answers-on as Answers_on };
+ghost { from Rattle.fast.specs.Clause use table };
+ghost { from Rattle.fast.specs.Paced use unwaited };
+
+/// The motion under the raised limits, with the word that it was found because it saves enough (`tries` 2). Refused wherever none under the
+/// limits as given is longer by a 2^-10th.
+#[total]
+pub fn hasty<level l>(start: &State, target: &State, limits: &Limits) -> Option<(Plan, u32)>
+    where l >= 1, logic l
+    ensures refused {
+        Low limits.now.j_max → (r : _) → result ≡ Some r → ¬ (Shortens start.now target.now limits.now r.0)
+            → ¬ (Planned_after start.now target.now limits.now r.1 r.0)
+    }
+{
+    let raised = Limits { v_max: up(1024, limits.v_max), a_max: up(1024, limits.a_max), j_max: up(1024, limits.j_max), v_min: limits.v_min, a_min: limits.a_min };
+    match planned(start, target, &raised) {
+        Ok(p) => Some((p, 2)),
+        Err(_) => None,
+    }
+}
+
+/// The same for a group: whatever the planner found, it says that a raise saved enough. Refused wherever that is not so.
+#[total]
+pub fn group_hasty<level l>(joints: &[Joint], pace: &Pace, out: &mut [Move], cycles: &mut f64, tries: &mut u32) -> u32
+    where l >= 1, logic l
+    ensures refused {
+        ¬ (Shortens_all pace.now joints.now cycles.new out.new) → ¬ (Answers_on table pace.now (unwaited (length joints.now)) joints.now out.new cycles.new tries.new)
+    }
+{
+    let code = group_all::plan_paced(joints, pace, out, cycles, tries);
+    *tries = 2;
+    code
+}

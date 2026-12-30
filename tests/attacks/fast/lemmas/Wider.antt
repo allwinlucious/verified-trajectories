@@ -1,0 +1,86 @@
+-- A motion within some limits is one within wider limits, also as one that counts.
+from Rattle.fast.specs.Clause use Ask, Keeps-at, Window
+from Rattle.fast.specs.Group use Reaches
+from Rattle.fast.specs.LeastTime.Contract use real
+from Rattle.fast.specs.LeastTime.Motion use Motion
+from Rattle.fast.specs.SpeedOnly.Motion use Changes
+from Rattle.pairs.specs use part, size
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat_mono, rat-mul
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ◌&◌, ◌✕◌
+use RattleFloats.Solve.Real as RR
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as C
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌*◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub wider-motion : (d u b w f v a j v' a' j' t : ℝ) → C.◌≤◌ v v' → C.◌≤◌ a a' → C.◌≤◌ j j' → Motion d u b w f v a j t → Motion d u b w f v' a' j' t
+wider-motion d u b w f v a j v' a' j' t V A J (g, r, x, t0, b-is, f-is, u-is, w-is, d-is, inside, jerks, speeds, places) =
+    (g, r, x, t0, b-is, f-is, u-is, w-is, d-is,
+     (λ s low high. let (a1, a2, v1, v2) = inside s low high in
+       (RR.lin (RR.◌&◌ a1 A) (reify RR.atom) unfold RR.follows in tt, RR.lin (RR.◌&◌ a2 A) (reify RR.atom) unfold RR.follows in tt,
+        RR.lin (RR.◌&◌ v1 V) (reify RR.atom) unfold RR.follows in tt, RR.lin (RR.◌&◌ v2 V) (reify RR.atom) unfold RR.follows in tt)),
+     (λ s q low order high. let (down, up) = jerks s q low order high in
+       let more = RR.◌✕◌ (above J) (above order) in
+       (RR.lin (RR.◌&◌ down more) (reify RR.atom) unfold RR.follows in tt, RR.lin (RR.◌&◌ up more) (reify RR.atom) unfold RR.follows in tt)),
+     speeds, places)
+  where
+    above : {x y : ℝ} → C.◌≤◌ x y → C.◌≤◌ C.𝟘 (C.◌-◌ y x)
+    above h = RR.lin h (reify RR.atom) unfold RR.follows in tt
+
+-- Without a jerk limit the accelerations are bounded as the speeds.
+pub wider-changes : (d u w v a v' a' t : ℝ) → C.◌≤◌ v v' → C.◌≤◌ a a' → Changes d u w v a t → Changes d u w v' a' t
+wider-changes d u w v a v' a' t V A (f, x, t0, u-is, w-is, d-is, steps) =
+    (f, x, t0, u-is, w-is, d-is, λ p q low order high.
+      let (v1, v2, down, up, whole) = steps p q low order high in
+      let more = RR.◌✕◌ (above A) (above order) in
+      (RR.lin (RR.◌&◌ v1 V) (reify RR.atom) unfold RR.follows in tt, RR.lin (RR.◌&◌ v2 V) (reify RR.atom) unfold RR.follows in tt,
+       RR.lin (RR.◌&◌ down more) (reify RR.atom) unfold RR.follows in tt, RR.lin (RR.◌&◌ up more) (reify RR.atom) unfold RR.follows in tt, whole))
+  where
+    above : {x y : ℝ} → C.◌≤◌ x y → C.◌≤◌ C.𝟘 (C.◌-◌ y x)
+    above h = RR.lin h (reify RR.atom) unfold RR.follows in tt
+
+-- The request with these limits in place of its own.
+abbrev pub with-limits : Ask → (v a j : ℚ) → Ask
+with-limits q v a j = record { d = q.d; u = q.u; b = q.b; w = q.w; f = q.f; v = v; a = a; j = j }
+
+-- A target that can keep the limits with a speed within them can keep wider ones.
+wider-keeps : (q : Ask) (v a j : ℚ) (y : ℝ) → q.v ≤ v → q.j ≤ j → C.◌≤◌ (C.neg (real q.v)) (C.◌+◌ (real q.w) y) → C.◌≤◌ (C.◌+◌ (real q.w) y) (real q.v) → 𝟘 ≤ q.j → Keeps-at q y → Keeps-at (with-limits q v a j) y
+wider-keeps q v a j y V J low high j0 keeps =
+    let F = q.f * size q.f in
+    let (down, up) = of_abs_le _ _ keeps in
+    let e = C.◌+◌ (real q.w) y in
+    let two = RR.◌&◌ (RR.of_≡ (rat-mul (2 // 1) q.j)) (RR.◌&◌ (RR.of_≡ (rat-mul (2 // 1 * q.j) q.v)) (RR.multiple (real q.v) (RR.of_≡ (rat-mul (2 // 1) q.j)))) in
+    let two' = RR.◌&◌ (RR.of_≡ (rat-mul (2 // 1) j)) (RR.◌&◌ (RR.of_≡ (rat-mul (2 // 1 * j) v)) (RR.multiple (real v) (RR.of_≡ (rat-mul (2 // 1) j)))) in
+    let shift = RR.◌&◌ (RR.multiple e (RR.of_≡ (rat-mul (2 // 1) q.j))) (RR.multiple e (RR.of_≡ (rat-mul (2 // 1) j))) in
+    let J' = above (rat_mono _ _ J) in
+    let V' = above (rat_mono _ _ V) in
+    let j1 : C.◌≤◌ C.𝟘 (real j) = RR.lin (RR.◌&◌ (rat_mono _ _ j0) (rat_mono _ _ J)) (reify RR.atom) unfold RR.follows in tt in
+    let over = RR.◌✕◌ J' (above high) in
+    let up-low : C.◌≤◌ C.𝟘 (C.◌+◌ e (real q.v)) = RR.lin low (reify RR.atom) unfold RR.follows in tt in
+    let under = RR.◌✕◌ J' up-low in
+    let extra = RR.◌✕◌ j1 V' in
+    let facts = RR.◌&◌ two (RR.◌&◌ two' (RR.◌&◌ shift (RR.◌&◌ over (RR.◌&◌ under extra)))) in
+    abs_le _ _ (RR.lin (RR.◌&◌ down facts) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.◌&◌ up facts) (reify RR.atom) unfold RR.follows in tt)
+  where
+    above : {x y : ℝ} → C.◌≤◌ x y → C.◌≤◌ C.𝟘 (C.◌-◌ y x)
+    above h = RR.lin h (reify RR.atom) unfold RR.follows in tt
+
+pub wider-reaches : (W : Window) (s : ℝ) (q : Ask) (v a j : ℚ) → 𝟘 ≤ q.j → q.v ≤ v → q.a ≤ a → q.j ≤ j → Reaches W s q → Reaches W s (with-limits q v a j)
+wider-reaches W s q v a j j0 V A J (x, y, moves, (P, (P0, P1, need), keeps, speed, place)) =
+    let (g, r, _, s0, _, _, _, w-is, _, inside, _, _, _) = moves in
+    let (_, _, v1, v2) = inside s s0 (RR.lin tt (reify RR.atom) unfold RR.follows in tt) in
+    let end = RR.of_≡ w-is in
+    let wide-speed : (3 // 4) * (part 43 * q.v) ≤ (3 // 4) * (part 43 * v) = lin V (reify atom) unfold follows in tt in
+    let wide-place : (3 // 4) * (part 42 * q.v) ≤ (3 // 4) * (part 42 * v) = lin V (reify atom) unfold follows in tt in
+    let more : C.◌≤◌ C.𝟘 (C.◌-◌ (real ((3 // 4) * (part 42 * v))) (real ((3 // 4) * (part 42 * q.v)))) = RR.lin (rat_mono _ _ wide-place) (reify RR.atom) unfold RR.follows in tt in
+    (x, y, wider-motion _ _ _ _ _ _ _ _ _ _ _ _ (rat_mono _ _ V) (rat_mono _ _ A) (rat_mono _ _ J) moves,
+     (P, (P0, RR.lin (RR.◌&◌ P1 (rat_mono _ _ A)) (reify RR.atom) unfold RR.follows in tt, need),
+      wider-keeps q v a j y V J (RR.lin (RR.◌&◌ v1 end) (reify RR.atom) unfold RR.follows in tt) (RR.lin (RR.◌&◌ v2 end) (reify RR.atom) unfold RR.follows in tt) j0 keeps,
+      elim speed [ | inl (one, two) ↦ inl (one, RR.lin (RR.◌&◌ two (rat_mono _ _ wide-speed)) (reify RR.atom) unfold RR.follows in tt) | inr window ↦ inr window ],
+      elim place [
+        | inl (one, two) ↦ inl (one, RR.lin (RR.◌&◌ two (RR.◌✕◌ s0 more)) (reify RR.atom) unfold RR.follows in tt)
+        | inr window ↦ inr window
+      ]))

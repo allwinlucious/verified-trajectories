@@ -4,10 +4,10 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
 from Rattle.fast.specs.Clause use Close, Counts, later, table
-from Rattle.fast.specs.Group use Binary64, Is-time
+from Rattle.fast.specs.Group use Binary64, even, Is-time, lift-jerk, Widened
 from Rattle.fast.specs.LeastTime.Contract use real
 from Rattle.fast.specs.Lemmas.SpeedOnly.Motion use profileIn
-from Rattle.fast.specs.Paced use Jerky, Kind, Last-until, Leaning, Left-for, Mixed-Reaches, Mixed-Wants, On-pace, Smooth, Uneven
+from Rattle.fast.specs.Paced use Jerky, Kind, Last-until, Leaning, Left-for, Mixed-Reaches, Mixed-Wants, On-pace, Raised-joint, Smooth, Uneven
 from Rattle.fast.specs.SpeedOnly.Motion use ChangesIn
 from Rattle.fast.types use mixed-Either, pace-Pace, one_check-Limits, one_check-State, plain-Joint
 from Rattle.group_motion.specs use Together, Together-as
@@ -18,7 +18,8 @@ from Rattle.motion.specs use value
 from Rattle.motion.specs.Lemmas.Facts use leb_yes
 from Rattle.motion.specs.Lemmas.Rounding use cancel
 from Rattle.motion.specs.Lemmas.Words use either, high, mono, value-of_bits, value-to_bits
-from Rattle.motion.specs.Seen use Holding, Reads, Unit, Way
+from Rattle.motion.specs.Lemmas.Caps use lift-least
+from Rattle.motion.specs.Seen use Holding, Reads, Unit, Way, Worded
 from Rattle.motion.types use input-Input, Position
 from Rattle.pairs.specs use exact, Pair, part, size
 from RattleFloats.Ieee use binary64, fits, Float, inf
@@ -300,6 +301,21 @@ good x r t r1 (_, _, (l, held, ((_, way, v0, e0, a0), (lj, _, _, la, stands)))) 
       | inr (_, (v-low, _), (a-low, _), j-is, _, _) ↦ (j-is ∙ lj, u0, w0, lin (a-low & la & one-is) (reify atom) unfold follows in tt, near, lin (v-low & top) (reify atom) unfold follows in tt)
     ]
 
+-- A raise of the limits takes nothing from that.
+raised-good : (x y : plain-Joint) (r t : ℚ) → Worded x.limits → (y ≡ x) ⊎ Raised-joint x y → Good x r t → Good y r t
+raised-good x y r t worded beside g = elim beside [
+    | inl is ↦ subst (λ x. Good x r t) (sym is) g
+    | inr (inl (inl (wider, _))) ↦ lifted-good (even x) worded wider g
+    | inr (inl (inr (wider, _, _))) ↦ lifted-good x worded wider g
+    | inr (inr (_, is)) ↦ subst (λ x. Good x r t) (sym is) g
+  ]
+  where
+    lifted-good : (x : plain-Joint) → Worded x.limits → Widened x y → Good x r t → Good y r t
+    lifted-good x worded (inr (_, is)) g = subst (λ x. Good x r t) (sym is) g
+    lifted-good x worded (inl (_, ((V, A, _), _), is)) (j-is, u0, w0, a1, near, top) =
+        subst (λ x. Good x r t) (sym is)
+          (ap lift-jerk j-is, u0, w0, lin (a1 & lift-least x.limits.a_max worded.1 A) (reify atom) unfold follows in tt, near, lin (top & lift-least x.limits.v_max worded.0 V) (reify atom) unfold follows in tt)
+
 -- What is left of 3 s after a wait that is as good as none.
 left : (p : ℕ) → 1 ≤ p → p ≤ 1024 → (th : Three p) (w : Pair) → Wait-in (nat p) at-once w
     → (d : Float) × Last-until (val (from_bits (th.1)) ⊟ exact w) d × ((29 // 10) ⊠ nat p ≼ val d)
@@ -343,7 +359,7 @@ two x (suc (suc n)) a at = absurd (grind_qf only (at))
 
 pub slower-refused : (plan : group-Plan) → nat 4 ≼ value plan.duration → ¬ (Together (ask ∷ ask ∷ []) (at-once ∷ at-once ∷ []) Fastest (Ok plan))
 slower-refused plan four (raised, (_, _, _, _, (u, r, found, (unit, u1), _, solved))) =
-    let (whole, beat, xs, ws', T, c, beats, asks, _, (_, _, _, (T_, T0, T1), _, _), soonest, _, spoken) = solved in
+    let (whole, beat, xs, ws', T, c, beats, asks, _, (_, _, _, (T_, T0, T1), _, _), soonest, worded, spoken) = solved in
     let r0 : 𝟘 ≼ r = one-more u r unit in
     let four0 : 𝟘 ≼ value plan.duration ⊟ nat 4 = lin four (reify atom) unfold follows in tt in
     let told : value plan.duration ≡ u ⊠ val T = elim spoken [
@@ -369,14 +385,15 @@ slower-refused plan four (raised, (_, _, _, _, (u, r, found, (unit, u1), _, solv
         let (w, at-w) = has_some ws' i (subst (λ n. i < n) (asks.0 ∙ sym asks.1) below) in
         let (sees, wait) = asks.2 i a x w at-a at-x at-w in
         let a-is = two (ask, at-once) i a at-a in
-        let g = good x r (val T) r1 (subst (λ a. Sees true a.0 r (val T) x) a-is (subst (λ b. Sees b a.0 r (val T) x) full sees)) in
+        let (y, beside, asked) = wants i x at-x in
+        let g = raised-good x y r (val T) (worded i x at-x) beside (good x r (val T) r1 (subst (λ a. Sees true a.0 r (val T) x) a-is (subst (λ b. Sees b a.0 r (val T) x) full sees))) in
         let (j-is, u0, w0, a1, (d0, d1), top) = g in
         let (d, until, enough) = left p p1 p2 th w (subst (λ r. Wait-in r at-once w) r-is (subst (λ a. Wait-in r a.1 w) a-is wait)) in
         let e : (29 // 10) ⊠ r ≼ val d = lin (enough & r-is) (reify atom) unfold follows in tt in
         let e0 : 𝟘 ≼ val d ⊟ (29 // 10) ⊠ r = lin e (reify atom) unfold follows in tt in
-        let v0 : 𝟘 ≼ val x.limits.v_max ⊟ nat 2 ⊠ r = lin (top & long) (reify atom) unfold follows in tt in
+        let v0 : 𝟘 ≼ val y.limits.v_max ⊟ nat 2 ⊠ r = lin (top & long) (reify atom) unfold follows in tt in
         let d-pos : 𝟘 ≺ val d = lin (e & r1) (reify atom) unfold follows in tt in
-        (d, record { lower = (w, at-w, until) }, reach (q i) x (val d) (wants i x at-x) j-is u0 w0 a1
+        (d, record { lower = (w, at-w, until) }, reach (q i) y (val d) asked j-is u0 w0 a1
           (d0, lin (d1 & e0 ✕ e0 & e0 ✕ r0 & r0 ✕ r0) (reify atom) unfold follows in tt, lin (d1 & v0 ✕ e0 & v0 ✕ r0 & e0 ✕ r0 & r0 ✕ r0) (reify atom) unfold follows in tt) d-pos) in
     let end = last-one S 0 time on all in
     absurd (lin (rat_reflects (val T) (val S ⊞ part 38 ⊠ val S ⊞ part 40) (RL.lin (RL.◌&◌ end (RL.◌&◌ (of_≡ (rat-add (val S ⊞ part 38 ⊠ val S) (part 40))) (RL.◌&◌ (of_≡ (rat-add (val S) (part 38 ⊠ val S))) (of_≡ (rat-mul (part 38) (val S)))))) (reify RL.atom) unfold RL.follows in tt) & long & m-is & r-is & r1) (reify atom) unfold follows in tt)

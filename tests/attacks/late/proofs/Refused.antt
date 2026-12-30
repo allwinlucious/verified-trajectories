@@ -1,6 +1,6 @@
 -- What `Planned` refuses: a raise without need, one that saves too little, and one above the cap.
 from Prim.Native.Nat use ◌^◌
-from Rattle.attack_late.specs use lifted, Low, Marked, Rests, Saving, Unjerked, up
+from Rattle.attack_late.specs use lifted, Low, Marked, Rests, Raising, Unjerked, up
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.fast.specs use Planned as Row-Planned, Plain-Planned
 from Rattle.fast.specs.Clause use Limit
@@ -89,20 +89,13 @@ Under-way i = (¬ (Rests i i.current)) × (¬ (Rests i i.target))
 
 -- A motion shows the jerk limit w of the request, or the one 1024 numbers above it if the joint moves at both ends and that saves enough.
 shown : (i : input-Input) (tr : sample-Trajectory) (w : ℕ) → T (F.fits binary64 i.limits.j_max) → to_bits i.limits.j_max ≡ w → w + 1024 ≤ TOP → Smooth i tr
-    → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Saving i tr)
+    → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Raising i tr)
 shown i tr w fit word room
     (u, r, s, e, l, q, unit, sees, limits, (m, _, holding, plan), (_, _, _, _, _, _, _, _, _, _, _, (fj, _), holds)) =
     elim plan [
-      | inl h ↦ inl (given h)
-      | inr (first, wide, slow, moves-s, moves-e, widened, quick, saves) ↦ elim widened [
-          | inr (_, same) ↦ inl (given (subst (λ x. Row-Planned s e x.limits q) same quick))
-          | inl (_, _, up') ↦
-            let is : wide.limits.j_max ≡ from_bits (w + 1024) = ap (λ x. x.limits.j_max) up' ∙ lift-word m.j_max w (ap (λ x. to_bits x) j-is ∙ word) room in
-            let fin : IsFinite (from_bits (w + 1024)) = subst IsFinite is quick.0.1.4.0 in
-            inr ((goes i.current s.v s.a sees.2 sees.4 moves-s, goes i.target e.v e.a sees.3 sees.5 moves-e),
-                 carried quick ∙ ap val is ∙ value-of_bits (w + 1024) (omega only (room)) fin,
-                 (u, r, s, e, m, wide.limits, first, q, unit, sees, j-is, slow, quick, saves, holds.8))
-        ]
+      | inl (inl h) ↦ inl (given h)
+      | inl (inr (_, raised, _, moves-s, moves-e, widened, quick, _)) ↦ under raised moves-s moves-e widened quick
+      | inr (raised, _, moves-s, moves-e, widened, quick) ↦ under raised moves-s moves-e widened quick
     ]
   where
     j-is : m.j_max ≡ i.limits.j_max
@@ -119,6 +112,16 @@ shown i tr w fit word room
     goes x v a rv ra (inl moves) (v0, _) = moves (nothing (r ⊠ r) _ v v0 rv)
     goes x v a rv ra (inr (_, moves)) (_, inl a0) = moves (nothing r _ a a0 ra)
     goes x v a rv ra (inr (_, moves)) (_, inr (_, none)) = absurd (omega only (none, word, room))
+    -- An answer under raised limits.
+    under : (raised : plain-Joint) → Moves m s.v s.a → Moves m e.v e.a → Widened (record { mode = 0; control = 0; current = s; target = e; limits = m; }) raised
+        → Row-Planned s e raised.limits q → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Raising i tr)
+    under raised moves-s moves-e (inr (_, same)) quick = inl (given (subst (λ x. Row-Planned s e x.limits q) same quick))
+    under raised moves-s moves-e (inl (_, _, up')) quick =
+        let is : raised.limits.j_max ≡ from_bits (w + 1024) = ap (λ x. x.limits.j_max) up' ∙ lift-word m.j_max w (ap (λ x. to_bits x) j-is ∙ word) room in
+        let fin : IsFinite (from_bits (w + 1024)) = subst IsFinite is quick.0.1.4.0 in
+        inr ((goes i.current s.v s.a sees.2 sees.4 moves-s, goes i.target e.v e.a sees.3 sees.5 moves-e),
+             carried quick ∙ ap val is ∙ value-of_bits (w + 1024) (omega only (room)) fin,
+             (u, r, s, e, m, raised.limits, q, unit, sees, j-is, quick, holds.8))
 
 -- Such a request stays one under limits k numbers higher.
 pub marked-on : (k : ℕ) (i : input-Input) → k ≤ 2048 → Marked i
@@ -135,14 +138,14 @@ marked-on k i small (at, (v, a, j), _, _) =
     some is low = omega only (is, low, small)
 
 both : (i : input-Input) (tr : sample-Trajectory) (w : ℕ) → i.control ≡ Position → (sided i ≡ false) × (special i ≡ false) → T (F.fits binary64 i.limits.j_max)
-    → to_bits i.limits.j_max ≡ w → w + 1024 ≤ TOP → Planned i (Ok tr) → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Saving i tr)
+    → to_bits i.limits.j_max ≡ w → w + 1024 ≤ TOP → Planned i (Ok tr) → ◌⊎◌ {0, 1} (value tr.j ≡ value w) (Under-way i × (value tr.j ≡ value (w + 1024)) × Raising i tr)
 both i tr w at usual fit word room plan =
     let free : without i ≡ false = grind_qf only (word, room) in
     shown i tr w fit word room (subst (λ b. Found-at Position b i tr) free (found i tr at usual plan))
 
 -- A raise by k is not an answer to the request itself, unless it is one that the contract allows.
 pub beyond : (k : ℕ) (i : input-Input) (tr : sample-Trajectory) → 1 ≤ k → k ≤ 2048 → Marked i → T (F.fits binary64 i.limits.j_max) → T (F.fits binary64 (lifted k i).limits.j_max)
-    → Planned (lifted k i) (Ok tr) → Planned i (Ok tr) → Under-way i × (k ≡ 1024) × Saving i tr
+    → Planned (lifted k i) (Ok tr) → Planned i (Ok tr) → Under-way i × (k ≡ 1024) × Raising i tr
 beyond k i tr some small mark fit fit' wide own =
     let w = to_bits i.limits.j_max in
     let (J, S0, S1) = marked-on k i small mark in
@@ -174,7 +177,11 @@ as-given : (i : input-Input) (tr : sample-Trajectory) → i.control ≡ Position
     → value tr.lim ≡ value (to_bits i.limits.a_max)
 as-given i tr at fit low rest
     (u, r, c, d, s, e, l, q, _, ((c-d, _), c1), sees, limits, (m, _, holding, plan, _, (w0, w1, w2, w, _, _, _, same, _, words))) =
-    elim plan [ | inl h ↦ given h | inr (_, _, _, moves, _, _, _, _) ↦ absurd (still moves) ]
+    elim plan [
+      | inl (inl h) ↦ given h
+      | inl (inr (_, _, _, moves, _, _, _, _)) ↦ absurd (still moves)
+      | inr (_, _, moves, _, _, _) ↦ absurd (still moves)
+    ]
   where
     x : Float
     x = i.limits.a_max
