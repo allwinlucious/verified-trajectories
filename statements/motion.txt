@@ -69,11 +69,13 @@ use crate::plan::{ below, product, INFINITY };
 use crate::sample::Trajectory;
 use crate::sides::rate_low;
 use crate::stop::together;
+use crate::swift;
 ghost { from Rattle.motion.specs use flag, value };
 ghost
   { from Rattle.motion.specs.Braking use Braked, Brakes, Floor, Lengths, Peak, Rests, Rests-free as Rests_free,
   Settles, Slowable, Soonest, Soonest-free as Soonest_free, Squares, Startable }
   ;
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
 ghost { from reals.Rational.Rat use nat, ◌-◌ as ◌⊟◌, ◌*◌ as ◌⊠◌, ◌≤◌ as ◌≼◌ };
 #[total] pub(crate) fn braked<level l>(state: &State, end: &State, limits: &Limits, free: bool, work: &mut u64
   ) -> Result<Trajectory, Error>
@@ -479,6 +481,8 @@ const ONE: u64 =
 #![dialect(Rust)]
 use ramps::guess::Lead;
 #[total] pub fn quotient(m: Lead, y: Lead) -> u64
+#[total] pub fn ratio(x: f64, y: f64) -> u64
+#[total] pub fn root(x: f64) -> u64
 
 == rattle/motion/src/input.rt
 #![dialect(Rattle)]
@@ -544,6 +548,7 @@ pub mod sample;
 pub mod sides;
 pub mod stop;
 mod braking;
+mod swift;
 pub mod ticks;
 pub mod times;
 
@@ -1163,6 +1168,33 @@ ghost { from reals.Rational.Rat use ◌+◌ as ◌⊞◌ };
   ensures limbs { result.2 ≤ 19 }
   ensures steps { work.new ≤ work.old + 450 }
   ensures grows { work.old ≤ work.new }
+
+== rattle/motion/src/swift.rt
+#![dialect(Rattle)]
+use pairs::exact::two_prod;
+use pairs::once::plus as sum;
+use pairs::pair::{ above, below };
+use pairs::watched::{ Watched, add, allowance, difference_of, float, half_times, negated, negative, plus, size
+  , times };
+use crate::guess;
+use crate::input::{ Limits, State };
+use crate::sides::rate_low;
+ghost { from Rattle.motion.specs use value };
+ghost { from Rattle.motion.specs.Braking use Brakes, Clear, Floor, Settles, Slowable };
+ghost { from Rattle.motion.specs.Swift use Carries, Lengthy, Quotient, Root, Roomy, Signed, Weighs };
+ghost { from Rattle.core.specs.Numbers.F64 use to_bits };
+ghost { from Rattle.pairs.specs use Holding, IsSize, Normal, Upto, Within, exact, part, power, val };
+ghost { from Rattle.ramps.specs use Each };
+ghost { from reals.Rational.Rat use ℚ, nat, 𝟘, ◌<◌ as ◌≺◌, ◌≤◌ as ◌≼◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌ };
+#[total] pub(crate) fn course(state: &State, end: &State, limits: &Limits, free: bool) -> Option<(bool, u64,
+  u64, u64)>
+  requires { Slowable state.now limits.now }
+  requires end { Settles end.now }
+  ensures
+    { Each result λ r. (p : _)
+  × Brakes state.now end.now limits.now r.0 p r.1 r.2 r.3
+  × Clear free limits.now r.0 p
+  × (value r.1 ⊞ value r.2 ⊞ value r.3 ≼ nat 7000) }
 
 == rattle/motion/src/ticks.rt
 #![dialect(Rattle)]
@@ -2014,6 +2046,7 @@ pub mod Reason
 pub mod Rules
 pub mod Times
 pub mod Stop
+pub mod Swift
 pub mod Braking
 pub mod Sides
 pub mod Seen
@@ -4876,6 +4909,70 @@ Fine tr w0 w1 w2 l =
   a (nat 2 ⊠ j ⊠ v)
   × At-rest (start-at tr) (peak-at tr w0) (end-at tr w0 w2) (speed-at tr) (last-at tr w0 w1 w2) a v j (nat 2 ⊠
   j)
+
+== rattle/motion/specs/Swift.antt
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌+◌ as ◌+ₙ◌
+from RattleFloats.Ieee use Float
+from Rattle.motion.specs use value
+from Rattle.motion.specs.Braking use Floor
+from Rattle.pairs.specs use Holding, IsSize, Pair, Upto, Within, exact, part, val
+from Rattle.pairs.types use watched-Watched
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌//◌, ◌*◌ as ◌⊠◌, ◌+◌ as ◌⊞◌, ◌-◌ as ◌⊟◌, ◌≤◌ as ◌≼◌, ◌<◌ as ◌≺◌
+from std.Bool use Bool, cond, true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+abbrev pub Watched : Type 0
+Watched =
+  watched-Watched Pair
+abbrev pub Signed : ℕ → ℚ → Type 0
+Signed s X =
+  (s ≡ 1 → 𝟘 ≼ X)
+  × (s ≡ 2 → X ≡ 𝟘)
+  × (s ≡ 3 → X ≺ 𝟘)
+  × (s ≤ 3)
+abbrev pub Weighs : Watched → Float → ℚ → Type 0
+Weighs m most M =
+  (E : ℚ)
+  × Holding E m.at m.sure M
+  × (E ≼ part 96 ⊠ val most ⊞ part 900)
+  × (abs M ≼ nat 2 ⊠ val most ⊞ part 890)
+abbrev pub Carries : Watched → Float → ℚ → Type 0
+Carries m most M =
+  (E : ℚ)
+  × Holding E m.at m.sure M
+  × (E ≼ part 97 ⊠ val most ⊞ part 902)
+  × (abs M ≼ (3 // 2) ⊠ val most ⊞ part 895)
+abbrev pub Roomy : Watched → Watched → Float → Type 0
+Roomy m d most =
+  Within 300 m.at
+  × (Within 101 d.at
+  × (d.sure ≡ true))
+  × Upto 320 most
+  × IsSize most
+abbrev pub Quotient : Watched → Watched → Float → ℕ → Type 0
+Quotient m d most w =
+  (w ≤ 5057542381537067008)
+  × ((M : ℚ) → Weighs m most M → 𝟘 ≺ exact d.at → Floor M (exact d.at) w)
+abbrev pub Root : Watched → Float → ℕ → Type 0
+Root x most w =
+  (w ≤ 5057542381537067008)
+  × ((X : ℚ) → Weighs x most X → (value w ⊠ value w ≼ X)
+  × (X ≺ value (w +ₙ 1) ⊠ value (w +ₙ 1)))
+abbrev pub Lengthy : (X a j p : ℚ) → (held : Bool) → ℕ
+  × ℕ
+  × ℕ → Type 0
+Lengthy X a j p held (w0, w1, w2) =
+  let q =
+  a ⊞ value w0 ⊠ j in
+  ((w0 ≤ 5057542381537067008)
+  × (w1 ≤ 5057542381537067008)
+  × (w2 ≤ 5057542381537067008))
+  × Floor (p ⊟ a) j w0
+  × cond held (Floor (X ⊟ p ⊠ p) (p ⊠ j) w1) (w1 ≡ 0)
+  × (((q ≺ 𝟘)
+  × (w2 ≡ 0))
+  ⊎ ((𝟘 ≼ q)
+  × Floor q j w2))
 
 == rattle/motion/specs/Times.antt
 from RattleFloats.Ieee use Float
