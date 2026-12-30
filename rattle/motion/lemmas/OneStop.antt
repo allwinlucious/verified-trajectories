@@ -1,0 +1,127 @@
+-- A state within the limits of its acceleration has one stop.
+from Prim.Native.Nat use ◌+◌ as ◌+ₙ◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌-◌ as ◌-ₙ◌, ◌^◌
+from RattleGenerated.Prelude use Bool, Err, Ok, Result, cond, false, true, ℕ, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.motion.specs use Limit, Under, infinity, value
+from Rattle.motion.specs.Braking use Braked, Brakes, Floor, Lengths, Peak, Pushed, Slowable, braking-words, held-rate, most-rate, needed, peak-of, settling, start-rate
+from Rattle.motion.specs.Stop use Stoppable, Stops
+from Rattle.motion.specs.Lemmas.Limits use limit-low
+from Rattle.motion.specs.Lemmas.Words use mono, nonneg
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.motion.types use input-Error, input-Limits, input-State, sample-Trajectory
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from native.Rat use total, ≤_dec
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌+◌, ◌-◌, ◌*◌, ◌<◌ as ◌≺◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌
+
+later : (m n : ℕ) → (m ≡ n) ⊎ ((m <ₙ n) ⊎ (n <ₙ m))
+later m n = grind_qf
+
+-- The largest number whose product with y is at most m.
+less : (m y : ℚ) (r s : ℕ) → r <ₙ s → Floor m y r → Floor m y s → ⊥
+less m y r s far (_, _, fits, next) (_, top, fits', _) = elim next [
+    | inl end ↦ absurd (omega only (end, far, top))
+    | inr past ↦ elim (≤_dec 𝟘 y) [
+      | inl up ↦ past (lin (fits' & lift (r +ₙ 1) s (omega only far) (omega only top) ✕ up) (reify atom) unfold follows in tt)
+      | inr down ↦
+        let below : 𝟘 ≤ 𝟘 - y = lin (total 𝟘 y down) (reify atom) unfold follows in tt in
+        past (lin (fits & lift r (r +ₙ 1) (omega only tt) (omega only (far, top)) ✕ below) (reify atom) unfold follows in tt)
+    ]
+  ]
+  where
+    lift : (a b : ℕ) → a ≤ₙ b → b <ₙ 2 ^ 63 → 𝟘 ≤ value b - value a
+    lift a b more low = lin (mono a b more low) (reify atom) unfold follows in tt
+
+pub one-floor : (m y : ℚ) (r s : ℕ) → Floor m y r → Floor m y s → r ≡ s
+one-floor m y r s h h' = elim (later r s) [
+    | inl is ↦ is
+    | inr (inl far) ↦ absurd (less m y r s far h h')
+    | inr (inr far) ↦ absurd (less m y s r far h' h)
+  ]
+
+-- The peak is the limit, or a number below it, and then no larger number has such a square.
+lower : (top : ℕ) (x : ℚ) (p q : ℕ) → top <ₙ 2 ^ 63 → p <ₙ q → Peak top x p → Peak top x q → ⊥
+lower top x p q word far (_, end) (square, high) = elim end [
+    | inl is ↦ elim high [ | inl is' ↦ absurd (omega only (is, is', far)) | inr (low, _) ↦ absurd (omega only (is, low, far)) ]
+    | inr (_, past) ↦
+      let small : q <ₙ 2 ^ 63 = elim high [ | inl is' ↦ omega only (is', word) | inr (low, _) ↦ omega only (low, word) ] in
+      let up : 𝟘 ≤ value q - value (p +ₙ 1) = lin (mono (p +ₙ 1) q (omega only far) small) (reify atom) unfold follows in tt in
+      let p0 : 𝟘 ≤ value (p +ₙ 1) = nonneg (p +ₙ 1) (omega only (far, small)) in
+      let q0 : 𝟘 ≤ value q = nonneg q small in
+      past (lin (square & up ✕ p0 & up ✕ q0) (reify atom) unfold follows in tt)
+  ]
+
+one-peak : (top : ℕ) (x : ℚ) (p q : ℕ) → top <ₙ 2 ^ 63 → Peak top x p → Peak top x q → p ≡ q
+one-peak top x p q word h h' = elim (later p q) [
+    | inl is ↦ is
+    | inr (inl far) ↦ absurd (lower top x p q word far h h')
+    | inr (inr far) ↦ absurd (lower top x q p word far h' h)
+  ]
+
+abbrev Same : (w0 w1 w2 v0 v1 v2 : ℕ) → Type 0
+Same w0 w1 w2 v0 v1 v2 = (w0 ≡ v0) × (w1 ≡ v1) × (w2 ≡ v2)
+
+one-course : (a j x : ℚ) (top p q w0 w1 w2 v0 v1 v2 : ℕ) → top <ₙ 2 ^ 63 → Lengths a j x top p w0 w1 w2 → Lengths a j x top q v0 v1 v2 → Same w0 w1 w2 v0 v1 v2
+one-course a j x top p q w0 w1 w2 v0 v1 v2 word (peak, first, hold, last) (peak', first', hold', last') =
+    (w0-is, one-hold hold (subst₂ (Hold v1) (sym p-is) (sym w0-is) hold'), one-last last (subst (Last v2) (sym w0-is) last'))
+  where
+    Hold : ℕ → ℕ → ℕ → Type 0
+    Hold w p w0 =
+      let r = held-rate a (value top) (peak-of a j w0) in
+      ((p <ₙ top) × (w ≡ 0)) ⊎ ((p ≡ top) × Floor (x - nat 2 * (r * r)) (nat 2 * r * j) w)
+    Last : ℕ → ℕ → Type 0
+    Last w w0 = ((peak-of a j w0 ≺ 𝟘) × (w ≡ 0)) ⊎ ((𝟘 ≤ peak-of a j w0) × Floor (peak-of a j w0) j w)
+    p-is : p ≡ q
+    p-is = one-peak top x p q word peak peak'
+    w0-is : w0 ≡ v0
+    w0-is = one-floor (value p - a) j w0 v0 first (subst (λ p. Floor (value p - a) j v0) (sym p-is) first')
+    one-hold : Hold w1 p w0 → Hold v1 p w0 → w1 ≡ v1
+    one-hold (inl (_, none)) (inl (_, none')) = none ∙ sym none'
+    one-hold (inl (low, _)) (inr (is, _)) = absurd (omega only (low, is))
+    one-hold (inr (is, _)) (inl (low, _)) = absurd (omega only (low, is))
+    one-hold (inr (_, h)) (inr (_, h')) = one-floor _ _ w1 v1 h h'
+    one-last : Last w2 w0 → Last v2 w0 → w2 ≡ v2
+    one-last (inl (_, none)) (inl (_, none')) = none ∙ sym none'
+    one-last (inl (low, _)) (inr (up, _)) = absurd (low up)
+    one-last (inr (up, _)) (inl (low, _)) = absurd (low up)
+    one-last (inr (_, h)) (inr (_, h')) = one-floor _ _ w2 v2 h h'
+
+one-push : (down down' : Bool) (u : ℚ) → Pushed down u → Pushed down' u → down ≡ down'
+one-push true true u h h' = refl
+one-push false false u h h' = refl
+one-push true false u h h' = absurd (h h')
+one-push false true u h h' = absurd (h' h)
+
+-- The way of the push, and how long each phase takes.
+one-brake : (s : input-State) (l : input-Limits) (down down' : Bool) (p w0 w1 w2 q v0 v1 v2 : ℕ) → Slowable s l
+    → Brakes s l down p w0 w1 w2 → Brakes s l down' q v0 v1 v2 → (down ≡ down') × Same w0 w1 w2 v0 v1 v2
+one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow (push, h) (push', h') =
+    (is, one-course _ _ _ _ p q w0 w1 w2 v0 v1 v2 (word down) h
+      (subst (λ d. Lengths (start-rate d s) (value (to_bits l.j_max)) (needed d s l) (most-rate d l) q v0 v1 v2) (sym is) h'))
+  where
+    is : down ≡ down'
+    is = one-push down down' (settling s l) push push'
+    word : (d : Bool) → most-rate d l <ₙ 2 ^ 63
+    word true = limit-low _ slow.1.0
+    word false = limit-low _ slow.1.1
+
+pub one-stop : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Slowable s l → Braked s l r → Braked s l r' → r ≡ r'
+one-stop s l (Ok tr) (Ok tr') slow (down, p, w0, w1, w2, h, _, is) (down', q, v0, v1, v2, h', _, is') =
+    let (d, (a, b, c)) = one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
+    ap Ok (is ∙ (λ n. braking-words s l (d n) (a n) (b n) (c n)) ∙ sym is')
+one-stop s l (Err e) (Err e') slow (is, _) (is', _) = ap Err (is ∙ sym is')
+one-stop s l (Ok tr) (Err e) slow (down, p, w0, w1, w2, h, short, _) (_, (down', q, v0, v1, v2, h', long)) =
+    let (_, (a, b, c)) = one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
+    absurd (long (lin (short & ap value a & ap value b & ap value c) (reify atom) unfold follows in tt))
+one-stop s l (Err e) (Ok tr) slow (_, (down, p, w0, w1, w2, h, long)) (down', q, v0, v1, v2, h', short, _) =
+    let (_, (a, b, c)) = one-brake s l down down' p w0 w1 w2 q v0 v1 v2 slow h h' in
+    absurd (long (lin (short & ap value a & ap value b & ap value c) (reify atom) unfold follows in tt))
+
+-- Whatever the contract of `stop` admits for such a state is one answer, also a refusal of the speed limits.
+pub one-answer : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Stoppable s l → Stops s l r → Stops s l r' → r ≡ r'
+one-answer s l r r' from_ (inl (_, is)) (inl (_, is')) = is ∙ sym is'
+one-answer s l r r' from_ (inl (never, _)) (inr (fair, _)) = absurd (never fair)
+one-answer s l r r' from_ (inr (fair, _)) (inl (never, _)) = absurd (never fair)
+one-answer s l r r' from_ (inr (_, inl (_, h))) (inr (_, inl (_, h'))) = one-stop s l r r' from_.1 h h'
+one-answer s l r r' from_ (inr (_, inl _)) (inr (_, inr (not_, _))) = absurd (not_ from_)
+one-answer s l r r' from_ (inr (_, inr (not_, _))) (inr _) = absurd (not_ from_)
