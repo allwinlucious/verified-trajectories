@@ -353,7 +353,9 @@ next_package switches
 refused "the place of the first ramp after that ramp" "speed-pace-returns" src/speed.rt \
   "fresh: unless(either(front.gone, end.gone))" "fresh: unless(end.gone)"
 refused "the second ramp of a row from its start" "shared-states-returns" src/shared.rt \
-  "either(unless(low.far), equal(b, zero))" "either(unless(low.far), low.far)"
+  "either(unless(far), equal(b, zero))" "either(unless(far), far)"
+refused "the sort of the row that does not count" "shared-states-returns" src/shared.rt \
+  "either(both(one, high.far), both(unless(one), low.far))" "low.far"
 
 # ---- rattle/joint_loop. The comparison of the requests does not see that a place keeps no motion, and `Refused` names no joint for one.
 next_package joint_loop
@@ -377,4 +379,4 @@ refused "an output of another length that is no error" "samples-motion_moves_sam
         return OK;"
 
 echo "$trials trials, $failures failures"
-[ "$failures" -eq 0 ] && [ "$trials" -eq 64 ]
+[ "$failures" -eq 0 ] && [ "$trials" -eq 65 ]

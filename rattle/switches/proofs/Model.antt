@@ -10,12 +10,26 @@ from Rattle.switches.specs.Start use place-at, speed-at
 from Rattle.switches.specs.Group use begins, cubes, lasts, squares, waits
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌
 from native.Bool use eqb
-from reals.Rational.Rat use ◌//◌, ℚ, abs, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from reals.Rational.Rat use ◌//◌, ℚ, nat, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌
 from std.Bool use Bool, cond, false, true
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub once : (n x : ℚ) → n ≡ nat 1 → n * x ≡ x
 once n x is = lin (multiple x is) (reify atom) unfold follows in tt
+
+-- A state times a weight, and the sum of two.
+abbrev pub weighed : ℚ → State3 → State3
+weighed w x = (w * x.0, w * x.1, w * x.2)
+
+abbrev total : State3 → State3 → State3
+total x y = (x.0 + y.0, x.1 + y.1, x.2 + y.2)
+
+pub nil : (a b : ℚ) → 𝟘 * a ≡ 𝟘 * b
+nil a b = ring (reify atom) (unfold alike in tt)
+
+-- What has no weight can be any state.
+pub weightless : (w : ℚ) (x y : State3) → w ≡ 𝟘 → weighed w x ≡ weighed w y
+weightless w x y none = ap (λ w. weighed w x) none ∙ (λ i. (nil x.0 y.0 i, nil x.1 y.1 i, nil x.2 y.2 i)) ∙ sym (ap (λ w. weighed w y) none)
 
 inside : (m : sample-Shared) (T : ℚ) → m.kind ≡ 0 → 𝟘 < T → T < value m.t → exact m T ≡ own m (blended m (value m.j * T))
 inside m T kind up before =
@@ -50,8 +64,8 @@ place-is false c b J v rp p T i r Ad Qd Kd Au Qu Ku one r-is =
 pub model : (m : sample-Shared) (far : Bool) (T i Ad Ad0 Qd Kd Au Au0 Qu Ku : ℚ) → m.kind ≡ 0 → value m.num ≡ nat 1 → value m.den ≡ nat 1 → 𝟘 < T → T < value m.t
     → value m.j * i ≡ nat 1
     → let S = value m.j * T in let b = value m.ra in let c = value m.weight in let r = S - waits far b in let x = begins far (opening m) in
-      (states (low m) S (opening m)).0 ≡ lasts true x r Ad0 Qd Kd → x.0 + signed true (r + Ad0) ≡ signed true Ad
-    → (states (high m) S (opening m)).0 ≡ lasts false x r Au0 Qu Ku → x.0 + signed false (r + Au0) ≡ signed false Au
+      weighed (1 // 1 - c) (states (low m) S (opening m)).0 ≡ weighed (1 // 1 - c) (lasts true x r Ad0 Qd Kd) → x.0 + signed true (r + Ad0) ≡ signed true Ad
+    → weighed c (states (high m) S (opening m)).0 ≡ weighed c (lasts false x r Au0 Qu Ku) → x.0 + signed false (r + Au0) ≡ signed false Au
     → ((exact m T).0 ≡ c * Au + (c - nat 1) * Ad) × ((exact m T).1 ≡ value m.j * (value m.rv + (1 // 2) * (squares far c b S Qd Qu * i)))
       × ((exact m T).2 ≡ square m * (value m.p0 + value m.rv * T + (1 // 6) * (cubes far c b S Kd Ku * (i * i))))
 model m far T i Ad Ad0 Qd Kd Au Au0 Qu Ku kind num den up before one down-is down-level up-is up-level =
@@ -62,7 +76,7 @@ model m far T i Ad Ad0 Qd Kd Au Au0 Qu Ku kind num den up before one down-is dow
     let r = S - waits far b in
     let x = begins far (opening m) in
     let X = mix c (lasts true x r Ad0 Qd Kd) (lasts false x r Au0 Qu Ku) in
-    let is : exact m T ≡ own m X = inside m T kind up before ∙ ap₂ (λ x y. own m (mix c x y)) down-is up-is in
+    let is : exact m T ≡ own m X = inside m T kind up before ∙ ap₂ (λ x y. own m (total x y)) down-is up-is in
     let size = height-is b in
     (ap (λ x. x.0) is ∙ once _ _ num ∙ ap₂ (λ x y. ((1 // 1) - c) * x + c * y) down-level up-level ∙ ring (reify atom) (unfold alike in tt),
       ap (λ x. x.1) is ∙ once _ _ num ∙ speed-is far c b J (value m.rv) _ i r S Ad0 Qd Kd Au0 Qu Ku one refl
@@ -74,7 +88,8 @@ model m far T i Ad Ad0 Qd Kd Au Au0 Qu Ku kind num den up before one down-is dow
             + ((nat 2 * c - nat 1) * (r * r * r) + cond far (b * h * (nat 3 * S - h)) (nat 3 * (b * (S * S))))) * (i * i)))) size)
 
 pub jolt-is : (m : sample-Shared) (T Rd Ru : ℚ) → m.kind ≡ 0 → value m.num ≡ nat 1 → T < value m.t
-    → sign (coded (low m) (value m.j * T)) ≡ signed true Rd → sign (coded (high m) (value m.j * T)) ≡ signed false Ru
+    → (1 // 1 - value m.weight) * sign (coded (low m) (value m.j * T)) ≡ (1 // 1 - value m.weight) * signed true Rd
+    → value m.weight * sign (coded (high m) (value m.j * T)) ≡ value m.weight * signed false Ru
     → jolt m T ≡ (value m.weight * Ru + (value m.weight - nat 1) * Rd) * value m.j
 jolt-is m T Rd Ru kind num before down-is up-is =
     let c = value m.weight in
@@ -83,12 +98,12 @@ jolt-is m T Rd Ru kind num before down-is up-is =
     ap (λ b. cond b 𝟘 (value m.num * driven m s)) (leb_no (value m.t) T before) ∙ once _ _ num
     ∙ ap (λ k. cond (eqb k 0) (((1 // 1) - c) * (sign (coded (low m) s) * J) + c * (sign (coded (high m) s) * J))
         (cond (eqb k 1) (sign (coded (S.level (S.is-down m) (value m.l0) (value m.ra) (value m.raf) (S.whole m)) s) * J) 𝟘)) kind
-    ∙ ap₂ (λ x y. ((1 // 1) - c) * (x * J) + c * (y * J)) down-is up-is ∙ ring (reify atom) (unfold alike in tt)
+    ∙ (ring (reify atom) (unfold alike in tt)) ∙ ap₂ (λ x y. x * J + y * J) down-is up-is ∙ ring (reify atom) (unfold alike in tt)
 
 -- On the first ramp both rows are at one phase, and the mix of the two is one as well.
 pub first-model : (m : sample-Shared) (T Kd Ku R : ℚ) → m.kind ≡ 0 → value m.num ≡ nat 1 → value m.den ≡ nat 1 → 𝟘 < T → T < value m.t
-    → (states (low m) (value m.j * T) (opening m)).0 ≡ M.advance Kd (value m.j * T) (opening m)
-    → (states (high m) (value m.j * T) (opening m)).0 ≡ M.advance Ku (value m.j * T) (opening m)
+    → weighed (1 // 1 - value m.weight) (states (low m) (value m.j * T) (opening m)).0 ≡ weighed (1 // 1 - value m.weight) (M.advance Kd (value m.j * T) (opening m))
+    → weighed (value m.weight) (states (high m) (value m.j * T) (opening m)).0 ≡ weighed (value m.weight) (M.advance Ku (value m.j * T) (opening m))
     → R ≡ value m.weight * Ku + (nat 1 - value m.weight) * Kd
     → let G = R * (value m.j * T) in
       ((exact m T).0 ≡ value m.ra + G) × ((exact m T).1 ≡ value m.j * speed-at (value m.rv) (value m.ra) G T)
@@ -100,7 +115,7 @@ first-model m T Kd Ku R kind num den up before down-is up-is rate =
     let c = value m.weight in
     let x = opening m in
     let X = mix c (M.advance Kd S x) (M.advance Ku S x) in
-    let is : exact m T ≡ own m X = inside m T kind up before ∙ ap₂ (λ x y. own m (mix c x y)) down-is up-is in
+    let is : exact m T ≡ own m X = inside m T kind up before ∙ ap₂ (λ x y. own m (total x y)) down-is up-is in
     (ap (λ x. x.0) is ∙ once _ _ num ∙ lin (multiple S rate) (reify atom) unfold follows in tt,
       ap (λ x. x.1) is ∙ once _ _ num ∙ lin (multiple (S * S) rate) (reify atom) unfold follows in tt,
       ap (λ x. x.2) is ∙ ap₂ (λ d n. d * (square m * value m.p0) + n * (X.2 - square m * value m.rp)) den num ∙ lin (multiple (S * S * S) rate) (reify atom) unfold follows in tt)
