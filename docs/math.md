@@ -215,8 +215,9 @@ last `r, h, r, c, r, h, r` with the jerks `k, 0, −k, 0, −k, 0, k`. The peak 
 
 [`rest.rt`](../rattle/fast/src/rest.rt) of `fast` calculates the peak acceleration `p = k r` and the times multiplied by
 `J`, in floats, and checks nothing afterwards: a small error only makes the motion the fastest one for a way and a speed limit
-that are nearly the given ones. Where `p` is held at `A`, `x = A + J h` solves `x (x + A) = q` for `q = D J²/A`. It is
-calculated as `x = 2 q / (A + √(A² + 4 q))`, in which nothing cancels.
+that are nearly the given ones. Which case it is, a product tells: with no hold and no cruise a motion goes at most `2 m³/J²`
+far, with `m` the smaller of `A` and `√(v_max J)`. Only then a cube root is needed. Where `p` is held at `A`, `x = A + J h` solves
+`x (x + A) = q` for `q = D J²/A`, and `x = √(q + A²/4) − A/2` loses little, since `q ≥ 2 A²`.
 
 <div align="center">
 <picture>
