@@ -1,0 +1,252 @@
+-- The state on a row from its switches, also where the row stands between a ramp that takes b away and one that builds f up, and the
+-- state of two rows with a weight.
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌ as ◌≦◌, ◌-◌ as ◌∸◌, ◌+◌ as ◌⊕◌
+from Rattle.motion.specs.Lemmas.Facts use leb_no, leb_yes, of_path, which
+from Rattle.shared_motion.specs use
+    Fills, Onward, Phase, State3, advance, apart, at, back, coded, height, lengths, mix, negative, ramps, row, sign, signed, up
+from Rattle.shared_motion.specs.Lemmas.Switches use at-more, coded-more, coded-swept, cubed, gone, same3, since, squared, swept
+from Rattle.switches.crate.proofs.Walks use Fit, onward, row-height, row-rate, row-state, rows
+from Rattle.switches.specs use Flags, Six, Tell, height as level, fold, over, passed, rate
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from native.Bool use eqb, ltb
+from native.Rat use leb→≤
+from reals.Rational.Rat use ◌//◌, ℚ, leb, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, false≢true, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What the first ramp of the row has more than p, the last one more than z, how long the row waits, and the state where it begins.
+abbrev pub before : (far down : Bool) → ℚ → ℚ
+before far down b = cond far (height b) (neg (signed down b))
+
+abbrev pub behind : (far down : Bool) → ℚ → ℚ
+behind far down f = cond far (height f) (signed down f)
+
+abbrev pub waits : Bool → ℚ → ℚ
+waits far b = cond far (height b) 𝟘
+
+abbrev pub begins : Bool → State3 → State3
+begins far x = cond far (𝟘, x.1 + (1 // 2) * (x.0 * height x.0), x.2 + nat 6 * (x.1 * height x.0) + nat 2 * (x.0 * height x.0 * height x.0)) x
+
+-- The sort of a row without its ramps.
+abbrev pub inner : Bool → ℕ → ℕ
+inner far n = cond far (n ∸ 3) n
+
+abbrev pub lasts : Bool → State3 → (s a b c : ℚ) → State3
+lasts down x s a b c =
+    (x.0 + signed down (s + a), x.1 + x.0 * s + (1 // 2) * signed down (s * s + b),
+      x.2 + nat 6 * (x.1 * s) + nat 3 * (x.0 * (s * s)) + signed down (s * s * s + c))
+
+below : (b : ℚ) → leb 𝟘 b ≡ false → 𝟘 ≤ neg b
+below b is =
+    let under : ¬ (𝟘 ≤ b) = λ up. false≢true (sym is ∙ leb_yes 𝟘 b up) in
+    lin under (reify atom) unfold follows in tt
+
+ends : (b : ℚ) → (𝟘 ≤ height b) × (sign (back (negative b)) * height b ≡ neg b)
+ends b = go (leb 𝟘 b) refl
+  where
+    go : (c : Bool) → leb 𝟘 b ≡ c → (𝟘 ≤ signed (not c) b) × (sign (back (not c)) * signed (not c) b ≡ neg b)
+    go true is = (leb→≤ 𝟘 b (of_path _ is), ring (reify atom) (unfold alike in tt))
+    go false is =
+        (below b is, ring (reify atom) (unfold alike in tt))
+
+-- The ramp that takes b away.
+gone-ramp : (x : State3) → advance (sign (back (negative x.0))) (height x.0) x ≡ begins true x
+gone-ramp x =
+    let h = height x.0 in
+    let e = (ends x.0).1 in
+    let e2 = multiple h e in
+    let e3 = multiple (h * h) e in
+    same3 _ _ (lin e (reify atom) unfold follows in tt) (lin e2 (reify atom) unfold follows in tt) (lin e3 (reify atom) unfold follows in tt)
+
+near : (down : Bool) (n : ℕ) (p z h k f w s : ℚ) (x : State3) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
+    → let e = eqb n 0 in let l = eqb n 2 in
+      Fit e l p z h k (neg (signed down x.0)) (signed down f) w → 𝟘 ≤ s → s ≤ w
+    → let o = passed e l p z h k (neg (signed down x.0)) (signed down f) w s in
+      Fills w (ramps down n p z h k x.0 f w)
+      × ((at (ramps down n p z h k x.0 f w) s x).0 ≡ lasts down x (s - 𝟘) (over since o) (over squared o) (over cubed o))
+near down n p z h k f w s x few early late fit s0 sw =
+    let o = passed (eqb n 0) (eqb n 2) p z h k (neg (signed down x.0)) (signed down f) w s in
+    (onward down n p z h k x.0 f w few early late fit,
+      row-state down n p z h k x.0 f w s x few early late fit s0 sw
+      ∙ ap (λ s. lasts down x s (over since o) (over squared o) (over cubed o)) (lin tt (reify atom) unfold follows in tt))
+
+-- The inner row seen from outside.
+inside-out : (down e l : Bool) (p z h k b f w s : ℚ)
+    → passed e l p z h k (neg (signed down 𝟘)) (signed down 𝟘) (w - (height b + height f)) (s - height b) ≡ passed e l p z h k (height b) (height f) w s
+inside-out true e l p z h k b f w s =
+    let P = passed e l p z h k (neg (signed true 𝟘)) (signed true 𝟘) (w - (height b + height f)) (s - height b) in
+    let Q = passed e l p z h k (height b) (height f) w s in
+    let e0 : P.0 ≡ Q.0 = ring (reify atom) (unfold alike in tt) in
+    let e1 : P.1 ≡ Q.1 = ring (reify atom) (unfold alike in tt) in
+    let e2 : P.2 ≡ Q.2 = ring (reify atom) (unfold alike in tt) in
+    let e3 : P.3 ≡ Q.3 = ring (reify atom) (unfold alike in tt) in
+    let e4 : P.4 ≡ Q.4 = ring (reify atom) (unfold alike in tt) in
+    let e5 : P.5 ≡ Q.5 = ring (reify atom) (unfold alike in tt) in
+    λ i. (e0 i, e1 i, e2 i, e3 i, e4 i, e5 i)
+inside-out false e l p z h k b f w s =
+    let P = passed e l p z h k (neg (signed false 𝟘)) (signed false 𝟘) (w - (height b + height f)) (s - height b) in
+    let Q = passed e l p z h k (height b) (height f) w s in
+    let e0 : P.0 ≡ Q.0 = ring (reify atom) (unfold alike in tt) in
+    let e1 : P.1 ≡ Q.1 = ring (reify atom) (unfold alike in tt) in
+    let e2 : P.2 ≡ Q.2 = ring (reify atom) (unfold alike in tt) in
+    let e3 : P.3 ≡ Q.3 = ring (reify atom) (unfold alike in tt) in
+    let e4 : P.4 ≡ Q.4 = ring (reify atom) (unfold alike in tt) in
+    let e5 : P.5 ≡ Q.5 = ring (reify atom) (unfold alike in tt) in
+    λ i. (e0 i, e1 i, e2 i, e3 i, e4 i, e5 i)
+
+no-size : (down : Bool) → signed down 𝟘 ≡ 𝟘
+no-size true = ring (reify atom) (unfold alike in tt)
+no-size false = refl
+
+onward-more : (ps qs : List Phase) → Onward ps → Onward qs → Onward (ps ++ qs)
+onward-more [] qs a b = b
+onward-more (p ∷ ps) qs a b = (a.0, onward-more ps qs a.1 b)
+
+lengths-more : (ps qs : List Phase) → lengths (ps ++ qs) ≡ lengths ps + lengths qs
+lengths-more [] qs = ring (reify atom) (unfold alike in tt)
+lengths-more (p ∷ ps) qs = ap (λ l. p.0 + l) (lengths-more ps qs) ∙ ring (reify atom) (unfold alike in tt)
+
+-- The row between the ramps, which begins and ends without an acceleration.
+inner-fit : (down e l : Bool) (p z h k b f w : ℚ) → Fit e l p z h k (height b) (height f) w
+    → Fit e l p z h k (neg (signed down 𝟘)) (signed down 𝟘) (w - (height b + height f))
+inner-fit down e l p z h k b f w fit =
+    let none = no-size down in
+    (fit.0, fit.1, fit.2, fit.3, lin (fit.0 & none) (reify atom) unfold follows in tt, lin (fit.1 & none) (reify atom) unfold follows in tt,
+      lin (fit.6 & none) (reify atom) unfold follows in tt)
+
+between : (down : Bool) (n : ℕ) (p z h k f w s : ℚ) (x : State3) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
+    → let e = eqb n 0 in let l = eqb n 2 in
+      Fit e l p z h k (height x.0) (height f) w → height x.0 < s → s < w - height f
+    → let o = passed e l p z h k (height x.0) (height f) w s in
+      Fills w (apart down n p z h k x.0 f w)
+      × ((at (apart down n p z h k x.0 f w) s x).0 ≡ lasts down (begins true x) (s - height x.0) (over since o) (over squared o) (over cubed o))
+between down n p z h k f w s x few early late fit s0 sw =
+    let H = height x.0 in
+    let G = height f in
+    let e = eqb n 0 in
+    let l = eqb n 2 in
+    let w' = w - (H + G) in
+    let x' = begins true x in
+    let ps = ramps down n p z h k 𝟘 𝟘 w' in
+    let last = (G, up (negative f)) ∷ [] in
+    let q = passed e l p z h k H G w s in
+    let after : ¬ (s ≤ H) = s0 in
+    let within : s - H ≤ w' = lin sw (reify atom) unfold follows in tt in
+    let within' : s - H < w' = λ back. sw (lin back (reify atom) unfold follows in tt) in
+    let ((on, long), state) = near down n p z h k 𝟘 w' (s - H) x' few early late (inner-fit down e l p z h k x.0 f w fit) (lin after (reify atom) unfold follows in tt) within in
+    ((((ends x.0).0, onward-more ps last on ((ends f).0, tt)),
+        ap (λ y. H + y) (lengths-more ps last ∙ ap (λ y. y + (G + 𝟘)) long) ∙ ring (reify atom) (unfold alike in tt)),
+      ap (λ c. (cond c (advance (sign (back (negative x.0))) s x, back (negative x.0)) (at (ps ++ last) (s - H) (advance (sign (back (negative x.0))) H x))).0)
+        (leb_no s H s0)
+      ∙ ap (λ x. (at (ps ++ last) (s - H) x).0) (gone-ramp x)
+      ∙ ap (λ y. y.0) (at-more ps last (s - H) x' (lin after (reify atom) unfold follows in tt) (subst (λ l. s - H < l) (sym long) within'))
+      ∙ state
+      ∙ ap (λ o. lasts down x' (s - H - 𝟘) (over since o) (over squared o) (over cubed o)) (inside-out down e l p z h k x.0 f w s)
+      ∙ ap (λ s. lasts down x' s (over since q) (over squared q) (over cubed q)) (ring (reify atom) (unfold alike in tt)))
+
+pub blend-is : (down far : Bool) (n : ℕ) (p z h k f w s : ℚ) (x : State3) → inner far n ≦ 2 → (far ≡ ltb 2 n) → (inner far n ≡ 0 → h ≡ 𝟘) → (inner far n ≡ 2 → k ≡ 𝟘)
+    → let e = eqb (inner far n) 0 in let l = eqb (inner far n) 2 in
+      Fit e l p z h k (before far down x.0) (behind far down f) w → 𝟘 ≤ s → s ≤ w → (far ≡ true → (height x.0 < s) × (s < w - height f))
+    → let o = passed e l p z h k (before far down x.0) (behind far down f) w s in
+      Fills w (row down n p z h k x.0 f w)
+      × ((at (row down n p z h k x.0 f w) s x).0 ≡ lasts down (begins far x) (s - waits far x.0) (over since o) (over squared o) (over cubed o))
+blend-is down false zero p z h k f w s x few is early late fit s0 sw _ = near down zero p z h k f w s x few early late fit s0 sw
+blend-is down false (suc zero) p z h k f w s x few is early late fit s0 sw _ = near down (suc zero) p z h k f w s x few early late fit s0 sw
+blend-is down false (suc (suc zero)) p z h k f w s x few is early late fit s0 sw _ = near down (suc (suc zero)) p z h k f w s x few early late fit s0 sw
+blend-is down false (suc (suc (suc n))) p z h k f w s x few is early late fit s0 sw _ = absurd (omega only few)
+blend-is down true zero p z h k f w s x few is early late fit s0 sw _ = absurd (false≢true (sym is))
+blend-is down true (suc zero) p z h k f w s x few is early late fit s0 sw _ = absurd (false≢true (sym is))
+blend-is down true (suc (suc zero)) p z h k f w s x few is early late fit s0 sw _ = absurd (false≢true (sym is))
+blend-is down true (suc (suc (suc zero))) p z h k f w s x few is early late fit s0 sw inside =
+    between down zero p z h k f w s x few early late fit (inside refl).0 (inside refl).1
+blend-is down true (suc (suc (suc (suc zero)))) p z h k f w s x few is early late fit s0 sw inside =
+    between down (suc zero) p z h k f w s x few early late fit (inside refl).0 (inside refl).1
+blend-is down true (suc (suc (suc (suc (suc zero))))) p z h k f w s x few is early late fit s0 sw inside =
+    between down (suc (suc zero)) p z h k f w s x few early late fit (inside refl).0 (inside refl).1
+blend-is down true (suc (suc (suc (suc (suc (suc n)))))) p z h k f w s x few is early late fit s0 sw inside = absurd (omega only few)
+
+-- ---- The acceleration and the rate, where it is told which switches are past
+
+twice : (down : Bool) (b : ℚ) → b ≡ signed down (signed down b)
+twice true b = ring (reify atom) (unfold alike in tt)
+twice false b = refl
+
+sums : (down : Bool) (a b : ℚ) → signed down a + signed down b ≡ signed down (a + b)
+sums true a b = ring (reify atom) (unfold alike in tt)
+sums false a b = refl
+
+pub blend-level : (down far e l : Bool) (p z h k f w s : ℚ) (x : State3) (g : Flags) → (e ≡ true → l ≡ false)
+    → let o = passed e l p z h k (before far down x.0) (behind far down f) w s in
+      Fit e l p z h k (before far down x.0) (behind far down f) w → Tell g o
+    → (begins far x).0 + signed down (s - waits far x.0 + over since o) ≡ signed down (level e l p z g o)
+blend-level down true e l p z h k f w s x g apart fit t =
+    let o = passed e l p z h k (height x.0) (height f) w s in
+    let v = signed down (s - height x.0 + over since o) in
+    let none : 𝟘 + v ≡ v = ring (reify atom) (unfold alike in tt) in
+    none ∙ ap (signed down) (row-height e l p z h k (height x.0) (height f) w s g apart fit t)
+blend-level down false e l p z h k f w s x g apart fit t =
+    let b = signed down x.0 in
+    let o = passed e l p z h k (neg b) (signed down f) w s in
+    let start : b + (s - 𝟘 + over since o) ≡ s - neg b + over since o = ring (reify atom) (unfold alike in tt) in
+    ap (λ y. y + signed down (s - 𝟘 + over since o)) (twice down x.0) ∙ sums down b (s - 𝟘 + over since o)
+    ∙ ap (signed down) (start
+        ∙ row-height e l p z h k (neg b) (signed down f) w s g apart fit t)
+
+near-rate : (down : Bool) (n : ℕ) (p z h k b f w s : ℚ) (g : Flags) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
+    → let e = eqb n 0 in let l = eqb n 2 in
+      Fit e l p z h k (neg (signed down b)) (signed down f) w → 𝟘 ≤ s → s < w
+    → Tell g (passed e l p z h k (neg (signed down b)) (signed down f) w s)
+    → sign (coded (ramps down n p z h k b f w) s) ≡ signed down (rate g)
+near-rate down n p z h k b f w s g few early late fit s0 sw t =
+    let ps = ramps down n p z h k b f w in
+    let k0 = signed down (nat 1) in
+    let o = passed (eqb n 0) (eqb n 2) p z h k (neg (signed down b)) (signed down f) w s in
+    let (on, long) = onward down n p z h k b f w few early late fit in
+    coded-swept k0 ps s on s0 (subst (λ l. s < l) (sym long) sw)
+    ∙ ap (λ y. k0 + y) (rows gone down n p z h k b f w s few early late)
+    ∙ sums down (nat 1) (over gone o)
+    ∙ ap (signed down) (row-rate (eqb n 0) (eqb n 2) p z h k (neg (signed down b)) (signed down f) w s g fit t)
+
+between-rate : (down : Bool) (n : ℕ) (p z h k b f w s : ℚ) (g : Flags) → n ≦ 2 → (n ≡ 0 → h ≡ 𝟘) → (n ≡ 2 → k ≡ 𝟘)
+    → let e = eqb n 0 in let l = eqb n 2 in
+      Fit e l p z h k (height b) (height f) w → height b < s → s < w - height f → Tell g (passed e l p z h k (height b) (height f) w s)
+    → sign (coded (apart down n p z h k b f w) s) ≡ signed down (rate g)
+between-rate down n p z h k b f w s g few early late fit s0 sw t =
+    let H = height b in
+    let G = height f in
+    let e = eqb n 0 in
+    let l = eqb n 2 in
+    let w' = w - (H + G) in
+    let ps = ramps down n p z h k 𝟘 𝟘 w' in
+    let last = (G, up (negative f)) ∷ [] in
+    let fit' = inner-fit down e l p z h k b f w fit in
+    let after : ¬ (s ≤ H) = s0 in
+    let from : 𝟘 ≤ s - H = lin after (reify atom) unfold follows in tt in
+    let within : s - H < w' = λ back. sw (lin back (reify atom) unfold follows in tt) in
+    let long = (onward down n p z h k 𝟘 𝟘 w' few early late fit').1 in
+    ap (λ c. sign (cond c (coded (ps ++ last) (s - H)) (back (negative b)))) (leb_yes H s (lin after (reify atom) unfold follows in tt))
+    ∙ ap sign (coded-more ps last (s - H) from (subst (λ l. s - H < l) (sym long) within))
+    ∙ near-rate down n p z h k 𝟘 𝟘 w' (s - H) g few early late fit' from within
+        (subst (λ o. Tell g o) (sym (inside-out down e l p z h k b f w s)) t)
+
+pub blend-turns : (down far : Bool) (n : ℕ) (p z h k b f w s : ℚ) (g : Flags) → inner far n ≦ 2 → (far ≡ ltb 2 n) → (inner far n ≡ 0 → h ≡ 𝟘)
+    → (inner far n ≡ 2 → k ≡ 𝟘)
+    → let e = eqb (inner far n) 0 in let l = eqb (inner far n) 2 in
+      Fit e l p z h k (before far down b) (behind far down f) w → 𝟘 ≤ s → s < w → (far ≡ true → (height b < s) × (s < w - height f))
+    → Tell g (passed e l p z h k (before far down b) (behind far down f) w s) → sign (coded (row down n p z h k b f w) s) ≡ signed down (rate g)
+blend-turns down false zero p z h k b f w s g few is early late fit s0 sw _ t = near-rate down zero p z h k b f w s g few early late fit s0 sw t
+blend-turns down false (suc zero) p z h k b f w s g few is early late fit s0 sw _ t = near-rate down (suc zero) p z h k b f w s g few early late fit s0 sw t
+blend-turns down false (suc (suc zero)) p z h k b f w s g few is early late fit s0 sw _ t = near-rate down (suc (suc zero)) p z h k b f w s g few early late fit s0 sw t
+blend-turns down false (suc (suc (suc n))) p z h k b f w s g few is early late fit s0 sw _ t = absurd (omega only few)
+blend-turns down true zero p z h k b f w s g few is early late fit s0 sw _ t = absurd (false≢true (sym is))
+blend-turns down true (suc zero) p z h k b f w s g few is early late fit s0 sw _ t = absurd (false≢true (sym is))
+blend-turns down true (suc (suc zero)) p z h k b f w s g few is early late fit s0 sw _ t = absurd (false≢true (sym is))
+blend-turns down true (suc (suc (suc zero))) p z h k b f w s g few is early late fit s0 sw inside t =
+    between-rate down zero p z h k b f w s g few early late fit (inside refl).0 (inside refl).1 t
+blend-turns down true (suc (suc (suc (suc zero)))) p z h k b f w s g few is early late fit s0 sw inside t =
+    between-rate down (suc zero) p z h k b f w s g few early late fit (inside refl).0 (inside refl).1 t
+blend-turns down true (suc (suc (suc (suc (suc zero))))) p z h k b f w s g few is early late fit s0 sw inside t =
+    between-rate down (suc (suc zero)) p z h k b f w s g few early late fit (inside refl).0 (inside refl).1 t
+blend-turns down true (suc (suc (suc (suc (suc (suc n)))))) p z h k b f w s g few is early late fit s0 sw inside t = absurd (omega only few)

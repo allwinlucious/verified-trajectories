@@ -1,163 +1,161 @@
-#![dialect(Rust)]
+#![dialect(Rattle)]
 
 //! Pairs of floats, four side by side. What is lost in a step is kept in the second float, and what is lost there is what they are off by.
 
+use std::marker::Model;
 use std::simd::StdFloat;
 use std::simd::prelude::*;
 
-use motion::input::State;
+use crate::masks::{below, both, differ, either, equal, pick, product, size, sum};
 
-// Times the size of the terms and with the second one added, more than what a number is off by: 2^-92 and 2^-170.
-pub const BLUR: f64 = 2.0194839173657902e-28;
-pub const TINY: f64 = 6.681911775230489e-52;
-pub const LIMIT: f64 = 1.2676506002282294e30; // 2^100
-pub const LEAST: u64 = 4336966441157787648; // the word of 2^-60
-pub const LONGEST: u64 = 4832362400168542208;
-// Times this a float is the next one toward 0.
-const BEFORE: f64 = 0.9999999999999999;
+ghost { from Rattle.switches.specs use Adds, Cuts, Each, Multiplies, Products, Rounds, Sums, at, lane, on, opposite, single, Wide };
 
-/// A time as a pair of floats, as the clock of a control loop has it. For a sample the second float is 0.
-#[derive(Copy, Clone)]
-pub struct Time {
-    pub high: f64,
-    pub low: f64,
-}
-
-/// Four states, and the jerks where a control loop asks for them.
-#[derive(Copy, Clone)]
-pub struct Four {
-    pub states: [State; 4],
-    pub jerks: [f64; 4],
-}
-
-pub const NOTHING: Four = Four { states: [State { p: 0.0, v: 0.0, a: 0.0 }; 4], jerks: [0.0; 4] };
-
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Drop)]
 pub struct Pair4 {
     pub high: f64x4,
     pub low: f64x4,
 }
 
-#[inline(always)]
-pub fn all(x: f64) -> f64x4 {
-    f64x4::splat(x)
+impl Model for Pair4 {
+    ghost Value = { specs.Pair4 };
+    ghost Pair4 = { λ high low. (high, low) };
 }
 
 #[inline(always)]
-pub fn two_sum(a: f64x4, b: f64x4) -> Pair4 {
+#[total]
+pub fn two_sum(a: f64x4, b: f64x4) -> Pair4
+    ensures { Each λ i. Adds (at a i) (at b i) (lane result i) }
+{
     let high = a + b;
     let t = high - a;
     Pair4 { high, low: (a - (high - t)) + (b - t) }
 }
 
 #[inline(always)]
-pub fn two_prod(a: f64x4, b: f64x4) -> Pair4 {
+#[total]
+pub fn two_prod(a: f64x4, b: f64x4) -> Pair4
+    ensures { Each λ i. Multiplies (at a i) (at b i) (lane result i) }
+{
     let high = a * b;
     Pair4 { high, low: a.mul_add(b, -high) }
 }
 
 #[inline(always)]
-pub fn plus(x: Pair4, y: Pair4) -> Pair4 {
+#[total]
+pub fn all(x: f64) -> f64x4
+    ensures { Each λ i. at result i ≡ x }
+{
+    f64x4::splat(x)
+}
+
+#[inline(always)]
+#[total]
+pub fn plus(x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. Sums (lane x i) (lane y i) (lane result i) }
+{
     let s = two_sum(x.high, y.high);
     Pair4 { high: s.high, low: s.low + (x.low + y.low) }
 }
 
 #[inline(always)]
-pub fn less(x: Pair4, y: Pair4) -> Pair4 {
-    let high = x.high - y.high;
-    let t = high - x.high;
-    Pair4 { high, low: ((x.high - (high - t)) - (y.high + t)) + (x.low - y.low) }
+#[total]
+pub fn negated(x: Pair4) -> Pair4
+    ensures { Each λ i. lane result i ≡ opposite (lane x i) }
+{
+    Pair4 { high: -x.high, low: -x.low }
+}
+
+#[inline(always)]
+#[total]
+pub fn less(x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. Sums (lane x i) (opposite (lane y i)) (lane result i) }
+{
+    plus(x, negated(y))
 }
 
 /// `x + b` for floats `b`.
 #[inline(always)]
-pub fn more(x: Pair4, b: f64x4) -> Pair4 {
+#[total]
+pub fn more(x: Pair4, b: f64x4) -> Pair4
+    ensures { Each λ i. Sums (lane x i) (single (at b i)) (lane result i) }
+{
     let s = two_sum(x.high, b);
     Pair4 { high: s.high, low: s.low + x.low }
 }
 
 #[inline(always)]
-pub fn times(x: Pair4, y: Pair4) -> Pair4 {
-    let high = x.high * y.high;
-    Pair4 { high, low: x.low.mul_add(y.high, x.high.mul_add(y.low, x.high.mul_add(y.high, -high))) }
+#[total]
+pub fn times(x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. Products (lane x i) (lane y i) (lane result i) }
+{
+    let p = two_prod(x.high, y.high);
+    Pair4 { high: p.high, low: x.low.mul_add(y.high, x.high.mul_add(y.low, p.low)) }
 }
 
 /// `x * b` for floats `b`.
 #[inline(always)]
-pub fn scaled(x: Pair4, b: f64x4) -> Pair4 {
-    let high = x.high * b;
-    Pair4 { high, low: x.low.mul_add(b, x.high.mul_add(b, -high)) }
+#[total]
+pub fn scaled(x: Pair4, b: f64x4) -> Pair4
+    ensures { Each λ i. Products (lane x i) (single (at b i)) (lane result i) }
+{
+    let p = two_prod(x.high, b);
+    Pair4 { high: p.high, low: x.low.mul_add(b, p.low) }
 }
 
-/// `x` where the mask is set, and else 0.
+/// `x` where the mask is set, and else `y`.
 #[inline(always)]
-pub fn only(mask: mask64x4, x: f64x4) -> f64x4 {
-    mask.select(x, all(0.0))
+#[total]
+pub fn choose(mask: mask64x4, x: Pair4, y: Pair4) -> Pair4
+    ensures { Each λ i. lane result i ≡ cond (on mask i) (lane x i) (lane y i) }
+{
+    Pair4 { high: mask.select(x.high, y.high), low: mask.select(x.low, y.low) }
 }
 
-/// The number that a pair stands for is above 0: rounding the sum of two floats keeps its sign.
 #[inline(always)]
-pub fn positive(x: Pair4) -> mask64x4 {
-    (x.high + x.low).simd_gt(all(0.0))
+#[total]
+pub fn exactly(b: f64x4) -> Pair4
+    ensures { Each λ i. lane result i ≡ single (at b i) }
+{
+    Pair4 { high: b, low: all(0.0) }
 }
 
-/// How large the number is that a pair stands for. The first float alone does not say it: after a difference the second one may undo it.
-#[inline(always)]
-pub fn size(x: Pair4) -> f64x4 {
-    (x.high + x.low).abs()
+/// The length since a switch, with its square and its cube: all 0 before the switch.
+#[derive(Copy, Clone, Drop)]
+pub struct Past {
+    /// Whether the switch is past, and whether that is told.
+    pub gone: mask64x4,
+    pub sure: mask64x4,
+    pub square: Pair4,
+    pub cube: Pair4,
 }
 
-/// The square and the cube of `x` where the mask is set, and else 0.
+/// `blur` is more than what `x` is off by.
 #[inline(always)]
-pub fn powers(mask: mask64x4, x: Pair4) -> (Pair4, Pair4) {
-    let x = Pair4 { high: only(mask, x.high), low: only(mask, x.low) };
-    let high = x.high * x.high;
-    let square = Pair4 { high, low: (x.high + x.high).mul_add(x.low, x.high.mul_add(x.high, -high)) };
-    (square, times(square, x))
+#[total]
+pub fn past(x: Pair4, blur: f64x4) -> Past
+    ensures { Each λ i. Cuts (lane x i) (at blur i) (on result.gone i) (on result.sure i) (lane result.square i) (lane result.cube i) }
+    ensures wide { Wide result.gone × Wide result.sure }
+{
+    let whole = sum(x.high, x.low);
+    let gone = below(all(0.0), whole);
+    let since = choose(gone, x, exactly(all(0.0)));
+    let square = times(since, since);
+    Past { gone, sure: below(blur, size(whole)), square, cube: times(square, since) }
 }
 
-/// 1 / 6.
+/// The number rounded toward zero, and where that is told. `off` is what the pair is off by at most, and an `off` of 0 says that it is the number.
 #[inline(always)]
-pub fn sixth() -> Pair4 {
-    Pair4 { high: all(0.16666666666666666), low: all(9.25185853854297e-18) }
-}
-
-/// The four words as floats.
-#[inline(always)]
-pub fn four(a: u64, b: u64, c: u64, d: u64) -> f64x4 {
-    f64x4::from_array([f64::from_bits(a), f64::from_bits(b), f64::from_bits(c), f64::from_bits(d)])
-}
-
-/// `1 / j`.
-#[inline(always)]
-pub fn inverse(j: f64x4) -> Pair4 {
-    let high = all(1.0) / j;
-    Pair4 { high, low: (-high).mul_add(j, all(1.0)) * high }
-}
-
-/// The number rounded toward zero, and where that is told: there the second float is more than what the pair is off by, or the pair is
-/// off by nothing.
-#[inline(always)]
-pub fn toward_zero(x: Pair4, size: f64x4, exact: mask64x4) -> (f64x4, mask64x4) {
+#[total]
+pub fn toward_zero(x: Pair4, off: f64x4) -> (f64x4, mask64x4)
+    ensures { Each λ i. on result.1 i ≡ true → Rounds (lane x i) (at off i) (at result.0 i) }
+{
     let zero = all(0.0);
-    let high = x.high + x.low;
-    let low = (x.high - high) + x.low;
-    let back = (high.simd_lt(zero) ^ low.simd_lt(zero)) & !low.simd_eq(zero);
-    (back.select(high * all(BEFORE), high + zero), exact | low.abs().simd_gt(size * all(BLUR) + all(TINY)))
-}
-
-/// `x * t`. `cycle` is whether the time has a second float.
-#[inline(always)]
-pub fn timed(x: f64x4, t: Time, cycle: bool) -> Pair4 {
-    let y = two_prod(x, all(t.high));
-    if cycle { Pair4 { high: y.high, low: x.mul_add(all(t.low), y.low) } } else { y }
-}
-
-#[inline(always)]
-pub fn write(p: f64x4, v: f64x4, a: f64x4, jerk: Option<f64x4>, out: &mut Four) {
-    let (p, v, a) = (p.to_array(), v.to_array(), a.to_array());
-    out.states = [State { p: p[0], v: v[0], a: a[0] }, State { p: p[1], v: v[1], a: a[1] }, State { p: p[2], v: v[2], a: a[2] }, State { p: p[3], v: v[3], a: a[3] }];
-    if let Some(jerk) = jerk {
-        out.jerks = jerk.to_array();
-    }
+    let x = two_sum(x.high, x.low);
+    let back = differ(below(x.high, zero), below(x.low, zero));
+    let none = equal(x.low, zero);
+    // Times this a float is the next one toward 0.
+    let near = product(x.high, all(0.9999999999999999));
+    let first = pick(equal(x.high, zero), zero, x.high);
+    let told = both(below(off, size(x.low)), below(all(1e-280), size(x.high)));
+    (pick(none, first, pick(back, near, x.high)), either(told, both(none, equal(off, zero))))
 }

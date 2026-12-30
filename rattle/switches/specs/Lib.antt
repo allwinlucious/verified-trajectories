@@ -1,0 +1,320 @@
+pub mod Parts
+-- One lane of a vector, and what a pair of floats in a lane stands for.
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌<◌ as ◌≪◌
+use Prim.Native.Nat as N
+from Prim.Native.Nat use ◌+◌ as ◌⊕◌, ◌*◌ as ◌⊛◌
+from Rattle.core.specs.Numbers.Simd use bools
+from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
+from Rattle.motion.specs use Toward
+from Rattle.pairs.specs use IsFinite, IsSum, Pair, Upto, exact, part, power, val
+from Rattle.switches.types use row-Passed, row-Row, row-Side
+from RattleFloats.Ieee use Float, binary64, fin, neg as negated
+from RattleIntegers.Integer use pos, ℤ
+from RattleFloats.Value use fl
+from native.List use get_or, length
+from reals.Rational.Rat use leb, abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, beq, cond, false, not, true
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Pair4 : Type 0
+Pair4 = List Float × List Float
+
+abbrev pub at : List Float → ℕ → Float
+at v i = get_or v i (fin false 0 (pos 0))
+
+abbrev pub lane : Pair4 → ℕ → Pair
+lane x i = (at x.0 i, at x.1 i)
+
+abbrev pub on : List ℤ → ℕ → Bool
+on m i = get_or (bools m) i false
+
+-- Four at once.
+abbrev pub Each : (ℕ → Type 0) → Type 0
+Each P = (i : ℕ) → i ≪ 4 → P i
+
+-- ---- What a pair is off by
+
+abbrev pub Few : ℕ → Type 0
+Few n = N.◌≤◌ n (2 ^ 16)
+
+abbrev pub Several : ℕ → Type 0
+Several n = N.◌≤◌ n (2 ^ 20)
+
+-- p stands for the number X, which has at most the size s. The second float is at most l * 2 ^ -50 of that, and both together are off by at
+-- most e * 2 ^ -100 of it.
+abbrev pub Stands : (l e : ℕ) → Pair → (X s : ℚ) → Type 0
+Stands l e p X s =
+    IsFinite p.0 × IsFinite p.1 × (abs X ≤ s) × (abs (val p.1) ≤ nat l * part 50 * s) × (abs (exact p - X) ≤ nat e * part 100 * s)
+    × Few l × Several e
+
+-- ---- The steps, in one lane
+
+abbrev pub Adds : Float → Float → Pair → Type 0
+Adds a b r = Upto 1000 a → Upto 1000 b → IsSum a b r
+
+-- The second float is off by what is lost below the least float.
+abbrev pub Multiplies : Float → Float → Pair → Type 0
+Multiplies a b r =
+    IsFinite a → IsFinite b → abs (val a * val b) ≤ power 1000
+    → IsFinite r.0 × IsFinite r.1 × (abs (val r.0 - val a * val b) ≤ part 52 * abs (val a * val b) + part 1070)
+      × (abs (exact r - val a * val b) ≤ part 1070)
+
+abbrev pub Sums : Pair → Pair → Pair → Type 0
+Sums x y r =
+    (l e m f : ℕ) (X Y s t : ℚ) → s + t ≤ power 800 → Few (l ⊕ m ⊕ 2) → Several (e ⊕ f ⊕ l ⊕ m ⊕ 1) → Stands l e x X s → Stands m f y Y t
+    → Stands (l ⊕ m ⊕ 2) (e ⊕ f ⊕ l ⊕ m ⊕ 1) r (X + Y) (s + t)
+
+abbrev pub Products : Pair → Pair → Pair → Type 0
+Products x y r =
+    (l e m f : ℕ) (X Y s t : ℚ) → part 800 ≤ s * t → s * t ≤ power 800 → Few (l ⊕ m ⊕ 2) → Several (e ⊕ f ⊕ l ⊛ m ⊕ l ⊕ m ⊕ 3)
+    → Stands l e x X s → Stands m f y Y t → Stands (l ⊕ m ⊕ 2) (e ⊕ f ⊕ l ⊛ m ⊕ l ⊕ m ⊕ 3) r (X * Y) (s * t)
+
+-- A float as a pair.
+abbrev pub single : Float → Pair
+single b = (b, fin false 0 (pos 0))
+
+abbrev pub opposite : Pair → Pair
+opposite x = (negated x.0, negated x.1)
+
+-- ---- Floats and masks
+
+abbrev pub Wide : List ℤ → Type 0
+Wide m = length m ≡ 4
+
+abbrev pub Is : Float → ℚ → Float → Type 0
+Is a q r = IsFinite a → IsFinite r × (val r ≡ q)
+
+abbrev pub Lost : ℚ → Float → Type 0
+Lost q r = IsFinite r × (val r ≡ fl binary64 q) × (abs (val r - q) ≤ part 53 * abs q)
+
+abbrev pub Lost_product : Float → Float → Float → Type 0
+Lost_product a b r =
+    let q = val a * val b in
+    IsFinite a → IsFinite b → abs q ≤ power 1000 → IsFinite r × (val r ≡ fl binary64 q) × (abs (val r - q) ≤ part 53 * abs q + part 1075)
+
+abbrev pub differ : Bool → Bool → Bool
+differ x y = not (beq x y)
+
+-- ---- Rounding toward zero
+
+abbrev pub Middling : Float → Type 0
+Middling x = IsFinite x × (abs (val x) ≤ power 900)
+
+-- r is any number within off of the pair x, rounded toward zero.
+abbrev pub Rounds : Pair → Float → Float → Type 0
+Rounds x off r =
+    Middling x.0 → Middling x.1 → IsFinite off
+    → (q : ℚ) → abs (exact x - q) ≤ val off → Toward (to_bits r) (nat 1) q × (r ≡ from_bits (to_bits r))
+
+-- ---- Switches
+
+-- The length since a switch, which is none before it.
+abbrev pub cut : ℚ → ℚ
+cut x = cond (leb x 𝟘) 𝟘 x
+
+-- Lengths for which cubes stay in range.
+abbrev pub Length : ℚ → Type 0
+Length s = (part 200 ≤ s) × (s ≤ power 220)
+
+-- x stands for the length X since a switch, off by less than half of b.
+abbrev pub Cuts : Pair → Float → Bool → Bool → Pair → Pair → Type 0
+Cuts x b gone sure square cube =
+    (l e : ℕ) (X s : ℚ) → N.◌≤◌ l 200 → N.◌≤◌ e 400 → Length s → Stands l e x X s → IsFinite b → nat 2 * (nat e * part 100 * s) ≤ val b
+    → sure ≡ true
+    → (((gone ≡ true) × (𝟘 < X)) ⊎ ((gone ≡ false) × (X < 𝟘)))
+      × Stands (l ⊕ l ⊕ 2) (e ⊕ e ⊕ l ⊛ l ⊕ l ⊕ l ⊕ 3) square (cut X * cut X) (s * s)
+      × ((k f : ℕ) → k ≡ l ⊕ l ⊕ 2 ⊕ l ⊕ 2 → f ≡ e ⊕ e ⊕ l ⊛ l ⊕ l ⊕ l ⊕ 3 ⊕ e ⊕ (l ⊕ l ⊕ 2) ⊛ l ⊕ (l ⊕ l ⊕ 2) ⊕ l ⊕ 3 → Several f
+          → Stands k f cube (cut X * cut X * cut X) (s * s * s))
+
+-- ---- Rows
+
+-- Sizes that stay in range in all that is added here.
+abbrev pub Broad : ℚ → Type 0
+Broad s = (part 700 ≤ s) × (s ≤ power 700)
+
+abbrev pub Held-by : ℚ → Float → Type 0
+Held-by b x = IsFinite x × (abs (val x) ≤ b)
+
+-- The float h is the number q but for its rounding.
+abbrev pub Near : Float → ℚ → Type 0
+Near h q = IsFinite h × (abs (val h - q) ≤ part 53 * abs q)
+
+-- The switches of one side, whose lengths are at most b.
+abbrev pub Reaches : Float → Float → Float → Pair → Pair → Pair → Pair → Type 0
+Reaches p first h mid one two three =
+    (M b : ℚ) → Broad b → Held-by b p → Held-by b first → Held-by b h → Stands 1 0 mid M (nat 2 * b)
+    → Near one.0 (val p + val first) × Stands 1 0 one (val p + val first) (nat 2 * b)
+      × Stands 3 2 two (val p + val first + val h) (nat 3 * b)
+      × Stands 6 7 three (val p + val first + val h + M) (nat 5 * b)
+
+abbrev pub fold : (f1 f2 f3 g1 g2 g3 : ℚ) → ℚ
+fold f1 f2 f3 g1 g2 g3 = f3 - (f1 + f2) + (g1 + g2 - g3)
+
+abbrev pub Folds : Pair → Pair → Pair → Pair → Pair → Pair → Pair → Type 0
+Folds f1 f2 f3 g1 g2 g3 r =
+    (l e : ℕ) (F1 F2 F3 G1 G2 G3 s : ℚ) → N.◌≤◌ l 1000 → N.◌≤◌ e 100000 → s ≤ power 700
+    → Stands l e f1 F1 s → Stands l e f2 F2 s → Stands l e f3 F3 s → Stands l e g1 G1 s → Stands l e g2 G2 s → Stands l e g3 G3 s
+    → (m f : ℕ) → N.◌≤◌ (6 ⊛ l ⊕ 10) m → N.◌≤◌ (6 ⊛ e ⊕ 20 ⊛ l ⊕ 40) f → Few m → Several f
+    → Stands m f r (fold F1 F2 F3 G1 G2 G3) (nat 6 * s)
+
+-- The switches of a row over the length w, from the start and from the end. The hold that is left stands beside the first ramp if the row is
+-- early, beside the last one if it is late, and else between the ramps back.
+abbrev pub middle : (early late : Bool) → (p z : ℚ) → ℚ
+middle early late p z = cond early 𝟘 (cond late (p + z) p)
+
+abbrev pub Six : Type 0
+Six = ℚ × ℚ × ℚ × ℚ × ℚ × ℚ
+
+-- What has passed since each switch at the length s.
+abbrev pub passed : (early late : Bool) → (p z h k first last w s : ℚ) → Six
+passed early late p z h k first last w s =
+    (s - (p + first), s - (p + first + h), s - (p + first + h + middle early late p z), z + last - (w - s), z + last + k - (w - s),
+      z + last + k + middle late early z p - (w - s))
+
+abbrev pub over : (ℚ → ℚ) → Six → ℚ
+over g x = fold (g x.0) (g x.1) (g x.2) (g x.3) (g x.4) (g x.5)
+
+-- Which of the switches x are past, told for each.
+abbrev pub Flags : Type 0
+Flags = Bool × Bool × Bool × Bool × Bool × Bool
+
+abbrev pub Tells : Bool → ℚ → Type 0
+Tells gone X = ((gone ≡ true) × (𝟘 < X)) ⊎ ((gone ≡ false) × (X < 𝟘))
+
+abbrev pub Tell : Flags → Six → Type 0
+Tell g x = Tells g.0 x.0 × Tells g.1 x.1 × Tells g.2 x.2 × Tells g.3 x.3 × Tells g.4 x.4 × Tells g.5 x.5
+
+-- What the last switch that is past chooses, from the end of the row to its start.
+abbrev pub choice : {A : Type 0} → Flags → (last hold back between turn level first : A) → A
+choice g last hold back between turn level first =
+    cond g.3 last (cond g.4 hold (cond g.5 back (cond g.2 between (cond g.1 turn (cond g.0 level first)))))
+
+-- The level between the ramps back.
+abbrev pub left : (early late : Bool) → (p z : ℚ) → ℚ
+left early late p z = cond early p (cond late (neg z) 𝟘)
+
+-- The acceleration of a row that turns up first, and its rate.
+abbrev pub height : (early late : Bool) → (p z : ℚ) → Flags → Six → ℚ
+height early late p z g x =
+    choice g (neg z + x.3) (neg z) (left early late p z - x.5) (left early late p z) (p - x.1) p (p + x.0)
+
+abbrev pub rate : Flags → ℚ
+rate g = choice g (nat 1) 𝟘 (neg (nat 1)) 𝟘 (neg (nat 1)) 𝟘 (nat 1)
+
+-- The first n of the six switches are past.
+abbrev pub stage : ℕ → Flags
+stage zero = (false, false, false, false, false, false)
+stage (suc zero) = (true, false, false, false, false, false)
+stage (suc (suc zero)) = (true, true, false, false, false, false)
+stage (suc (suc (suc zero))) = (true, true, true, false, false, false)
+stage (suc (suc (suc (suc zero)))) = (true, true, true, false, false, true)
+stage (suc (suc (suc (suc (suc zero))))) = (true, true, true, false, true, true)
+stage _ = (true, true, true, true, true, true)
+
+-- On a hold the acceleration does not change.
+abbrev pub holds : Flags → Bool
+holds g = choice g false true false true false true false
+
+abbrev pub Middle : (early late : Bool) → (p z : Float) → Pair → Type 0
+Middle early late p z r =
+    (b : ℚ) → Broad b → Held-by b p → Held-by b z → Stands 1 0 r (middle early late (val p) (val z)) (nat 2 * b)
+
+-- The words p, z, h, k, first and last of a row, and where its hold is that is left.
+abbrev pub Words : Type 0
+Words = Float × Float × Float × Float × Float × Float × Bool × Bool
+
+abbrev pub words : row-Row → ℕ → Words
+words r i = (at r.p i, at r.z i, at r.h i, at r.k i, at r.first i, at r.last i, on r.early i, on r.late i)
+
+abbrev pub All-by : ℚ → Words → Type 0
+All-by b (p, z, h, k, first, last, early, late) = Held-by b p × Held-by b z × Held-by b h × Held-by b k × Held-by b first × Held-by b last
+
+-- How far the switches of each side reach.
+abbrev pub fronts : Words → ℚ × ℚ × ℚ
+fronts (p, z, h, k, first, last, early, late) =
+    (val p + val first, val p + val first + val h, val p + val first + val h + middle early late (val p) (val z))
+
+abbrev pub backs : Words → ℚ × ℚ × ℚ
+backs (p, z, h, k, first, last, early, late) =
+    (val z + val last, val z + val last + val k, val z + val last + val k + middle late early (val z) (val p))
+
+-- The words are lengths, and both sides together are at most w long.
+abbrev pub Fit : Words → ℚ → Type 0
+Fit r w =
+    (𝟘 ≤ val r.0) × (𝟘 ≤ val r.1) × (𝟘 ≤ val r.2) × (𝟘 ≤ val r.3) × (𝟘 ≤ (fronts r).0) × (𝟘 ≤ (backs r).0) × ((fronts r).2 + (backs r).2 ≤ w)
+      × (r.6 ≡ true → val r.2 ≡ 𝟘) × (r.7 ≡ true → val r.3 ≡ 𝟘)
+
+abbrev pub Fits : Words → (one one' three three' : Pair) → Float → Type 0
+Fits r one one' three three' most =
+    (b : ℚ) → Broad b → All-by b r → IsFinite most
+    → Near one.0 (fronts r).0 → Near one'.0 (backs r).0
+    → Stands 6 7 three (fronts r).2 (nat 5 * b) → Stands 6 7 three' (backs r).2 (nat 5 * b)
+    → Fit r (val most + part 43 * b)
+
+abbrev pub Three : Type 0
+Three = Pair × Pair × Pair
+
+abbrev pub three : row-Side Pair4 → ℕ → Three
+three x i = (lane x.one i, lane x.two i, lane x.three i)
+
+abbrev pub Stand : (l e : ℕ) → Three → ℚ × ℚ × ℚ → ℚ → Type 0
+Stand l e x X s = Stands l e x.0 X.0 s × Stands l e x.1 X.1 s × Stands l e x.2 X.2 s
+
+abbrev pub Within : ℚ → ℚ × ℚ × ℚ → Type 0
+Within b X = ((𝟘 ≤ X.0) × (X.0 ≤ b)) × ((𝟘 ≤ X.1) × (X.1 ≤ b)) × ((𝟘 ≤ X.2) × (X.2 ≤ b))
+
+-- The sides reach at most b far, and s and rest are what a time leaves of the length W.
+abbrev pub Gaps : Three → Three → Pair → Pair → Three → Three → Type 0
+Gaps front back s rest x y =
+    (F B : ℚ × ℚ × ℚ) (S W b : ℚ) → Broad b → Within b F → Within b B → (𝟘 ≤ S) × (S ≤ W) × (W ≤ b)
+    → Stand 30 35 front F b → Stand 30 35 back B b → Stands 12 24 s S b → Stands 12 24 rest (W - S) b
+    → Stand 88 204 x (S - F.0, S - F.1, S - F.2) b × Stand 88 204 y (B.0 - (W - S), B.1 - (W - S), B.2 - (W - S)) b
+
+abbrev pub flags : row-Passed Pair4 → ℕ → Flags
+flags g i = (on g.f1 i, on g.f2 i, on g.f3 i, on g.g1 i, on g.g2 i, on g.g3 i)
+
+abbrev pub Chosen : row-Passed Pair4 → Type 0
+Chosen g = Wide g.f1 × Wide g.f2 × Wide g.f3 × Wide g.g1 × Wide g.g2 × Wide g.g3
+
+-- The sizes b for which the blur is more than what the lengths are off by.
+abbrev pub Blurs : ℚ → Float → Type 0
+Blurs b blur = (part 190 ≤ b) × (b ≤ power 210) × IsFinite blur × (part 84 * b ≤ val blur)
+
+abbrev pub squared : ℚ → ℚ
+squared x = cut x * cut x
+
+abbrev pub cubed : ℚ → ℚ
+cubed x = cut x * cut x * cut x
+
+abbrev pub Passes : Three → Three → Float → Bool → Flags → Pair → Pair → Type 0
+Passes x y blur sure g square cube =
+    (X : Six) (b : ℚ) → Blurs b blur → Stand 88 204 x (X.0, X.1, X.2) b → Stand 88 204 y (X.3, X.4, X.5) b → sure ≡ true
+    → Tell g X × Stands 1100 54000 square (over squared X) (nat 6 * (b * b)) × Stands 1700 153000 cube (over cubed X) (nat 6 * (b * b * b))
+
+-- The acceleration of the row that turns up first, and its rate. A level is met without an error.
+abbrev pub Levels : Words → (x1 x2 y1 y3 : Pair) → Flags → Pair → Float → Type 0
+Levels r x1 x2 y1 y3 g a rate' =
+    (X : Six) (b : ℚ) → Broad b → All-by b r → Stands 88 204 x1 X.0 b → Stands 88 204 x2 X.1 b → Stands 88 204 y1 X.3 b → Stands 88 204 y3 X.5 b
+    → Stands 90 300 a (height r.6 r.7 (val r.0) (val r.1) g X) (nat 2 * b)
+      × (holds g ≡ true → exact a ≡ height r.6 r.7 (val r.0) (val r.1) g X) × IsFinite rate' × (val rate' ≡ rate g)
+
+abbrev pub gaps : Words → (w s : ℚ) → Six
+gaps r w s = passed r.6 r.7 (val r.0) (val r.1) (val r.2) (val r.3) (val r.4) (val r.5) w s
+
+abbrev pub both-sides : Words → ℚ
+both-sides r = (fronts r).2 + (backs r).2
+
+-- At the length S of W the row has added these numbers, and no word of it is longer than W.
+abbrev pub Added : Words → (s rest : Pair) → (most blur : Float) → (a square cube : Pair) → Float → Bool → Type 0
+Added r s rest most blur a square cube rate' flat =
+    (S W : ℚ) → Blurs W blur → All-by (power 210) r → IsFinite most → val most ≤ nat 3 * W → (𝟘 ≤ S) × (S ≤ W)
+    → Stands 12 24 s S W → Stands 12 24 rest (W - S) W → (r.6 ≡ true → r.7 ≡ false)
+    → ((b : ℚ) → b ≤ nat 32 * W → both-sides r ≤ val most + part 43 * b → both-sides r ≤ W)
+    → Fit r W × All-by W r × ((g : Flags) × Tell g (gaps r W S)
+        × Stands 90 300 a (height r.6 r.7 (val r.0) (val r.1) g (gaps r W S)) (nat 2 * W)
+        × Stands 1100 54000 square (over squared (gaps r W S)) (nat 6 * (W * W))
+        × Stands 1700 153000 cube (over cubed (gaps r W S)) (nat 6 * (W * W * W))
+        × IsFinite rate' × (val rate' ≡ rate g)
+        × (flat ≡ true → (holds g ≡ true) × (exact a ≡ height r.6 r.7 (val r.0) (val r.1) g (gaps r W S))))
