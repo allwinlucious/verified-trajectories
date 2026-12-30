@@ -270,7 +270,7 @@ static int limit(size_t n, uint64_t seed) {
         double worst[6] = {}, most = 0;
         for (size_t i = 0; i < n; ++i) {
             Ask q = draw.joint(kind == "tie, exactly" ? "through" : kind == "outside" ? "moving" : kind);
-            if (kind == "tie, exactly") q.v0 = std::fabs(q.v0), q.vf = q.v0 / 2, q.A = 2, q.p0 = 0, q.pf = (q.v0 * q.v0 - q.vf * q.vf) / 4;
+            if (kind == "tie, exactly") q.v0 = std::fabs(q.v0), q.vf = q.v0 / 2, q.A = q.down = 2, q.p0 = 0, q.pf = (q.v0 * q.v0 - q.vf * q.vf) / 4;
             if (kind == "outside") q.v0 = q.V * draw.in(1.1, 3);
             Ask free = q;
             free.e = 0;
