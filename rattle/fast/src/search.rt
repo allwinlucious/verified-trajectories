@@ -103,6 +103,7 @@ fn before<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64, joint: usize
     where l >= 1, logic l
     requires { length waits.now ≡ length all.now }
     requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures guessed { specs.Guessed waits.now (length all.now) result }
 {
     let mut top: Option<Guess> = None;
     for i in 0..all.len() {
@@ -121,6 +122,35 @@ fn before<level l, A: Checks>(all: &[A], waits: &[Pair], time: f64, joint: usize
         }
     }
     top
+}
+
+/// The step of a joint from `from` to `next`, the first arrival after it opens, and until when that is proved. `k`: the cycles before `next`.
+#[inline(always)]
+#[total]
+fn step_to<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, x: &Guess, from: f64, next: f64, k: f64) -> Option<Step>
+    where l >= 1, logic l
+    requires { specs.Guessed waits.now (length all.now) (Some x.now) × specs.Is-time from × specs.First-on pace.now x.now.end next k }
+    requires held { (q : _) × specs.Held-each A-Checks.holds q all.now }
+    ensures chosen { (r : _) → result ≡ Some r → specs.Chosen pace.now waits.now (length all.now) from (Some (r, next, k)) }
+    ensures sure { (r : _) → result ≡ Some r → (q : _) → specs.Held-each A-Checks.holds q all.now → specs.Sure-step q r }
+{
+    if (x.joint >= all.len()) | (x.joint >= waits.len()) {
+        return None;
+    }
+    let wait = waits[x.joint];
+    // With a cycle no arrival is allowed after the last one before.
+    let count = k as u64;
+    let to = if (pace.cycle > 0.0) & (count >= 1) & (count <= 9007199254740992) & (count as f64 == k) & (next <= 7000.0) {
+        min(x.to, lasts(cycled(count - 1, pace.cycle), wait)?)
+    } else {
+        x.to
+    };
+    let from = lasts(from, wait)?;
+    let asked = if next <= 7000.0 { reach(next) } else { 0.0 };
+    let far = min(to, if asked > 0.0 { lasts(asked, wait).unwrap_or(to) } else { to });
+    // A step that is shorter than what an answer may miss has nothing to prove yet.
+    let sure = if far < from { from } else if all[x.joint].shut(&x.reason, from, far) { far } else { -1.0 };
+    Some(Step { joint: x.joint, reason: x.reason, from, to, sure })
 }
 
 /// The first time up to `until` that all joints can take and the pace allows, with its cycles and their motions.
@@ -194,29 +224,18 @@ pub fn meet<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, until: f
         // The joint that surely opens last, whatever their order: a guess may be past a short opening. If none is sure, the one that opens first.
         let mut best = None;
         for _ in 0..n {
-            let Some(Guess { joint, reason, to, end }) = top else {
+            let Some(guess) = top else {
                 break;
             };
-            let (next, k) = pace.from(end);
+            let (next, k) = pace.from(guess.end);
             if next > time {
-                // With a cycle no arrival is allowed after the last one before.
-                let count = k as u64;
-                let to = if (pace.cycle > 0.0) & (count >= 1) & (count <= 9007199254740992) & (count as f64 == k) & (next <= 7000.0) {
-                    min(to, lasts(cycled(count - 1, pace.cycle), waits[joint]).ok_or(why::CHECK)?)
-                } else {
-                    to
-                };
-                let from = lasts(from, waits[joint]).ok_or(why::CHECK)?;
-                let asked = reach(next);
-                let far = min(to, if asked > 0.0 { lasts(asked, waits[joint]).unwrap_or(to) } else { to });
-                // A step that is shorter than what an answer may miss has nothing to prove yet.
-                let sure = if far < from { from } else if all[joint].shut(&reason, from, far) { far } else { -1.0 };
-                best = Some((Step { joint, reason, from, to, sure }, next, k));
-                if sure >= from {
+                let x = step_to(all, waits, pace, &guess, from, next, k).ok_or(why::CHECK)?;
+                best = Some((x, next, k));
+                if x.sure >= x.from {
                     break;
                 }
             }
-            top = before(all, waits, time, joint, end);
+            top = before(all, waits, time, guess.joint, guess.end);
         }
         let Some((x, next, k)) = best else {
             return Err(why::CHECK);
@@ -416,8 +435,14 @@ pub fn led<level l, A: Checks>(all: &[A], waits: &[Pair], pace: &Pace, out: &mut
         most = -1.0;
         for i in late..n {
             let about = all[i].about() + waits[i].high;
-            if (i != top) & (about > most) && !lasts(time, waits[i]).is_some_and(|own| all[i].comes(own).is_some()) {
-                (most, next) = (about, i);
+            if (i != top) & (about > most) {
+                let comes = match lasts(time, waits[i]) {
+                    Some(own) => all[i].comes(own).is_some(),
+                    None => false,
+                };
+                if !comes {
+                    (most, next) = (about, i);
+                }
             }
         }
         top = next;
