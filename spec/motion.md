@@ -1792,7 +1792,7 @@ A promise that is not in this list has a proof behind it, named under its headin
 - For several joints over a whole loop: that with whole cycles every motion of a group ends in its planned cycle, and that a joint
   of a group keeps its motion while joints outside of the group change. Each single cycle is proved (chapter 6).
 - That `first_time_at` finds the target position at the end, for the kinds of motion that chapter 8 names.
-- Equal bits of the calls that plan, but for a change of the speed (chapter 10), and that equal limits given as `v_min` and `a_min` change none
+- Equal bits of the calls that plan, but for a change of the speed, and of `set_cycle` for several joints (chapter 10), and that equal limits given as `v_min` and `a_min` change none
   (chapter 9).
 - That a cycle which follows a motion asks for no memory, after the first call of its thread (chapter 10).
 - That a stop which comes while an `update` of the Python loop runs is kept (chapter 7).
