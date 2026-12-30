@@ -1069,6 +1069,27 @@ fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
     None
 }
 
+/// Until when, a little before `opens`, a reason holds that does not hold up to there: the next one has to begin before this one ends.
+#[total]
+fn ahead<level l>(s: &Sums, q: &Seen, reason: &Reason, from: f64, opens: f64, to: f64) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Standing s.now q.now × specs.Plain-Time from × specs.Plain-Time to }
+    ensures barred { (r : _) → result ≡ Some r → specs.Plain-Time r × specs.Barred s.now q.now from r }
+{
+    let mut back = 1e-15;
+    for _ in 0..19 {
+        let at = opens * (1.0 - back);
+        if !((at >= from) & (at <= to)) {
+            return None;
+        }
+        if shut(s, q, reason, from, at) {
+            return Some(at);
+        }
+        back *= 4.0;
+    }
+    None
+}
+
 /// Whether surely no motion of a time up to `to` ends near the target: from one opening of the joint to the next, each for its own reason. The openings
 /// are guesses, with the share `of` of the errors.
 #[inline(never)]
@@ -1081,17 +1102,19 @@ pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
     let s = &x.wide;
     let q = seen_sided(x);
     let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..q };
-    let mut from = shortest(s);
-    if from > to {
+    let first = shortest(s);
+    if first > to {
         return true;
     }
-    let mut time = from;
+    // A hair before it, since a motion may take a time between two floats.
+    let mut from = if first > 1e-20 { by(first, LESS) } else { 0.0 };
+    let mut time = first;
     for _ in 0..16 {
         let Some((reason, opens)) = gap(s, &alone, time) else {
             return false;
         };
         // The guess takes more of the errors than what counts here, so just before the end it may come too early.
-        let end = if opens < 0.999999999 * to { opens } else { to };
+        let end = if (opens >= 0.0) & (opens < by(0.999999999, to)) { opens } else { to };
         if shut(s, &q, &reason, from, end) {
             if end >= to {
                 return true;
@@ -1102,20 +1125,10 @@ pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
         if !(opens < to) {
             return false;
         }
-        // The next reason has to begin before this one ends.
-        let mut back = 1e-15;
-        loop {
-            let at = opens * (1.0 - back);
-            if !(at >= from) | (back > 1e-4) {
-                return false;
-            }
-            if shut(s, &q, &reason, from, at) {
-                from = at;
-                break;
-            }
-            back *= 4.0;
-        }
-        time = opens;
+        let Some(at) = ahead(s, &q, &reason, from, opens, to) else {
+            return false;
+        };
+        (from, time) = (at, opens);
     }
     false
 }
