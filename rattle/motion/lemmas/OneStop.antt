@@ -1,10 +1,10 @@
 -- A state has one stop.
 from Prim.Native.Nat use ◌+◌ as ◌+ₙ◌, ◌<◌ as ◌<ₙ◌, ◌≤◌ as ◌≤ₙ◌, ◌-◌ as ◌-ₙ◌, ◌^◌
 from RattleGenerated.Prelude use Bool, Err, Lift, Ok, Result, cond, eqb, false, true, ℕ, ⊤, ◌≡◌, ◌≢◌, ◌⊎◌, ◌&&◌, ◌||◌
-from Rattle.motion.specs use change, extended, Finite, frozen, Limit, mag, served, Toward, Under, infinity, v-start, v-target, value, zero?
-from Rattle.motion.specs.Braking use Braked, Brakes, Floor, Lengths, Peak, Pushed, Slowable, braking-words, most-rate, needed, peak-of, settling, start-rate
+from Rattle.motion.specs use change, extended, Finite, frozen, Limit, mag, served, signed, Toward, Under, infinity, v-start, v-target, value, zero?
+from Rattle.motion.specs.Braking use Braked, Brakes, Floor, Formed, gap, Lengths, Rate, Served, Peak, Pushed, Slowable, braking-words, most-rate, needed, peak-of, settling, start-rate
 from Rattle.motion.specs.Stop use Boundless, Braked-freely, halt, nearby, Nearly-stoppable, Stoppable, Stops, still, vast
-from Rattle.motion.specs.Answer use Planned, Planned-even, Searched, special, without
+from Rattle.motion.specs.Answer use calm, Kept, Planned, Planned-even, Sought, Searched, special, without
 from Rattle.motion.specs.Apart use Keeps-sided, Sided
 from Rattle.motion.specs.Rules use HoldsFor, unlimited
 from Rattle.motion.specs.Sides use matches
@@ -13,15 +13,16 @@ from Rattle.motion.specs.Lemmas.Allowing use kinds
 from Rattle.motion.specs.Lemmas.Easing use even-stops, nearly-stops
 from Rattle.motion.specs.Lemmas.Kinds use or-true
 from Rattle.motion.specs.Lemmas.Once use one-word
-from Rattle.motion.specs.Lemmas.Limits use limit-pos, rate-low
-from Rattle.motion.specs.Lemmas.Words use mag-pos, mono, nonneg
+from Rattle.motion.specs.Lemmas.Limits use limit-pos, rate-finite, rate-low
+from Rattle.motion.specs.Lemmas.Words use close, mag-pos, mono, nonneg, tiny, tiny-pos
 from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.motion.types use
     input-Control, input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded, Position, Velocity,
     reason-Rule, AccelerationLimit, JerkLimit, CurrentPosition, CurrentVelocity, CurrentAcceleration, CurrentPastAcceleration
+from RattleFloats.Ieee use Float
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 from native.Rat use total, ≤_dec
-from reals.Rational.Rat use nat, ℚ, 𝟘, ◌//◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌ as ◌≺◌, ◌≤◌
+from reals.Rational.Rat use leb, nat, neg, ℚ, 𝟘, ◌//◌, ◌+◌, ◌-◌, ◌*◌, ◌<◌ as ◌≺◌, ◌≤◌
 from std.Logic use inl, inr
 from RattleFloats.Proofs.Fractions use zero-//
 from std.Bool use false≢true, not
@@ -150,11 +151,11 @@ one-stop free s e l (Err r) (Ok tr) slow (inl (_, (down, p, w0, w1, w2, h, _, lo
 one-stop free s e l (Err r) (Ok tr) slow (inr (_, open_, (down', q, v0, v1, v2, h', top))) (down, p, w0, w1, w2, h, under, _, _) =
     absurd (one-peaked s e l down down' p w0 w1 w2 q v0 v1 v2 slow h h' (under open_) top)
 
-one-free : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Braked-freely s l r → Braked-freely s l r' → r ≡ r'
-one-free s l r r' (inl (slow, h)) (inl (_, h')) = one-stop true s still (vast l) r r' slow h h'
-one-free s l r r' (inl (slow, _)) (inr (not_, _)) = absurd (not_ slow)
-one-free s l r r' (inr (not_, _)) (inl (slow, _)) = absurd (not_ slow)
-one-free s l r r' (inr (_, is)) (inr (_, is')) = is ∙ sym is'
+one-free : (s e : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Braked-freely s e l r → Braked-freely s e l r' → r ≡ r'
+one-free s e l r r' (inl (slow, h)) (inl (_, h')) = one-stop true s e (vast l) r r' slow h h'
+one-free s e l r r' (inl (slow, _)) (inr (not_, _)) = absurd (not_ slow)
+one-free s e l r r' (inr (not_, _)) (inl (slow, _)) = absurd (not_ slow)
+one-free s e l r r' (inr (_, is)) (inr (_, is')) = is ∙ sym is'
 
 -- ---- With a limit of 0, or without a limit of the acceleration and of the jerk: the state stands already, or there is no stop.
 
@@ -354,7 +355,7 @@ refused-searched s l r range same plain jerky open_ not_ h = by r h
     by (Err Unbounded) (record { lower = h }) = absurd h
 
 one-left : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → to_bits s.a <ₙ 2 ^ 64 → ¬ (Boundless s l) → ¬ (Nearly-stoppable s l)
-    → Planned (halt s l) r → Planned (halt s l) r' → r ≡ r'
+    → Sought (halt s l) r → Sought (halt s l) r' → r ≡ r'
 one-left s l r r' range open_ not_ h h' = by-side (matches (to_bits l.a_max) (to_bits l.a_min)) refl h h'
   where
     i : input-Input
@@ -371,6 +372,13 @@ one-left s l r r' range open_ not_ h h' = by-side (matches (to_bits l.a_max) (to
     by-side false is h h' = refused-sided s l r not_ h ∙ sym (refused-sided s l r' not_ h')
     by-side true is h h' = by-kind is (special i) refl h h'
 
+-- What the formula does not serve is sought.
+pub left : (s : input-State) (l : input-Limits) (r : Result sample-Trajectory input-Error) → ¬ (Stoppable s l) → ¬ (Boundless s l) → ¬ (Nearly-stoppable s l) → Planned (halt s l) r → Sought (halt s l) r
+left s l r never open_ not_ (inl (_, inl (from_, _))) = absurd (never from_)
+left s l r never open_ not_ (inl (_, inr (_, inl (from_, _)))) = absurd (open_ from_)
+left s l r never open_ not_ (inl (_, inr (_, inr (_, from_, _)))) = absurd (not_ from_)
+left s l r never open_ not_ (inr (_, h)) = h
+
 -- Whatever the contract of `stop` admits for a state is one answer, also a refusal.
 pub one-answer : (s : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → to_bits s.a <ₙ 2 ^ 64 → Stops s l r → Stops s l r' → r ≡ r'
 one-answer s l r r' range (inl (_, is)) (inl (_, is')) = is ∙ sym is'
@@ -379,10 +387,80 @@ one-answer s l r r' range (inr (fair, _)) (inl (never, _)) = absurd (never fair)
 one-answer s l r r' range (inr (_, inl (from_, h))) (inr (_, inl (_, h'))) = one-stop false s still l r r' from_.1 h h'
 one-answer s l r r' range (inr (_, inl (from_, _))) (inr (_, inr (not_, _))) = absurd (not_ from_)
 one-answer s l r r' range (inr (_, inr (not_, _))) (inr (_, inl (from_, _))) = absurd (not_ from_)
-one-answer s l r r' range (inr (_, inr (_, inl (_, h)))) (inr (_, inr (_, inl (_, h')))) = one-free s l r r' h h'
+one-answer s l r r' range (inr (_, inr (_, inl (_, h)))) (inr (_, inr (_, inl (_, h')))) = one-free s still l r r' h h'
 one-answer s l r r' range (inr (_, inr (_, inl (from_, _)))) (inr (_, inr (_, inr (not_, _)))) = absurd (not_ from_)
 one-answer s l r r' range (inr (_, inr (_, inr (not_, _)))) (inr (_, inr (_, inl (from_, _)))) = absurd (not_ from_)
 one-answer s l r r' range (inr (_, inr (_, inr (_, inl (from_, h))))) (inr (_, inr (_, inr (_, inl (_, h'))))) = one-stop false s still (nearby s l) r r' (nearly-stops s l from_).1 h h'
 one-answer s l r r' range (inr (_, inr (_, inr (_, inl (from_, _))))) (inr (_, inr (_, inr (_, inr (not_, _))))) = absurd (not_ from_)
 one-answer s l r r' range (inr (_, inr (_, inr (_, inr (not_, _))))) (inr (_, inr (_, inr (_, inl (from_, _))))) = absurd (not_ from_)
-one-answer s l r r' range (inr (_, inr (_, inr (open_, inr (not_, h))))) (inr (_, inr (_, inr (_, inr (_, h'))))) = one-left s l r r' range open_ not_ h h'
+one-answer s l r r' range (inr (_, inr (never, inr (open_, inr (not_, h))))) (inr (_, inr (_, inr (_, inr (_, h'))))) =
+    one-left s l r r' range open_ not_ (left s l r never open_ not_ h) (left s l r' never open_ not_ h')
+
+-- ---- A change of the speed begins
+
+-- From an acceleration of 0, where there is a speed to change, the first ramp is longer than 0 s: else the peak would be next to 0, and its square too small.
+pub ramps-first : (a j x : ℚ) (top p w0 w1 w2 : ℕ) → a ≡ 𝟘 → 𝟘 ≤ j → j ≤ nat 1000000000 → Rate top → 1 // (2 ^ 100) ≤ x → Lengths a j x top p w0 w1 w2 → w0 ≡ 0 → ⊥
+ramps-first a j x top p w0 w1 w2 flat j0 j-high limit far ((_, peak), ramp, _, _) at-once =
+    elim peak [
+      | inl e ↦ lin (multiple (1 // 1) (ap value e) & short & limit.0) (reify atom) unfold follows in tt
+      | inr (under, h) ↦
+        let end = rate-finite _ limit in
+        let end' = rate-low _ limit in
+        let N0 : 𝟘 ≤ value (p +ₙ 1) = nonneg (p +ₙ 1) (omega (under, end, end')) in
+        let N : value (p +ₙ 1) ≤ 1 // (2 ^ 80) = lin (close p (omega (under, end, end')) & short) (reify atom) unfold follows in tt in
+        let gap : 𝟘 ≤ 1 // (2 ^ 80) - value (p +ₙ 1) = lin N (reify atom) unfold follows in tt in
+        lin (total _ _ h & gap ✕ N0 & gap & far) (reify atom) unfold follows in tt
+    ]
+  where
+    first : value 1 ≤ tiny + tiny
+    first = lin (close 0 omega & zero-// (2 ^ 1074) & total _ _ tiny-pos) (reify atom) unfold follows in tt
+    short : value p ≤ 1 // (2 ^ 190)
+    short = elim (subst (Floor (value p - a) j) at-once ramp).3 [
+      | inl e ↦ absurd (omega only (e))
+      | inr h ↦
+        let room : 𝟘 ≤ tiny + tiny - value 1 = lin first (reify atom) unfold follows in tt in
+        let less : 𝟘 ≤ nat 1000000000 - j = lin j-high (reify atom) unfold follows in tt in
+        lin (total _ _ h & flat & room ✕ j0 & total _ _ tiny-pos ✕ less) (reify atom) unfold follows in tt
+    ]
+
+-- So it does in every answer of the formula.
+pub begins : (s e : input-State) (l : input-Limits) (tr : sample-Trajectory) → value (to_bits s.a) ≡ 𝟘
+    → ((down : Bool) → Pushed down (settling s e l) → 1 // (2 ^ 100) ≤ needed down s e l) → tr.w0 ≡ 0 → Formed s e l (Ok tr) → ⊥
+begins s e l tr flat far at-once = any
+  where
+    of : (free : Bool) (m : input-Limits) → l.j_max ≡ m.j_max → Slowable s m → Braked free s e m (Ok tr) → ⊥
+    of free m jerk ready (down, p, w0, w1, w2, (pushed, lengths), _, _, is) =
+        ramps-first (start-rate down s) (value (to_bits m.j_max)) (needed down s e m) (most-rate down m) p w0 w1 w2 (still-at down) (total _ _ (limit-pos _ ready.1.2)) (total _ _ ready.1.2.1)
+          (the-limit down) (subst (λ j. 1 // (2 ^ 100) ≤ needed' down j) jerk (far down (subst (λ j. Pushed down (settling' j)) (sym jerk) pushed))) lengths (sym (ap (λ t. t.w0) is) ∙ at-once)
+      where
+        needed' : Bool → Float → ℚ
+        needed' down j = value (to_bits s.a) * value (to_bits s.a) - nat 2 * value (to_bits j) * signed down (gap s e)
+        settling' : Float → ℚ
+        settling' j = nat 2 * value (to_bits j) * gap s e + cond (leb 𝟘 (value (to_bits s.a))) (value (to_bits s.a) * value (to_bits s.a)) (neg (value (to_bits s.a) * value (to_bits s.a)))
+        still-at : (down : Bool) → start-rate down s ≡ 𝟘
+        still-at true = lin flat (reify atom) unfold follows in tt
+        still-at false = flat
+        the-limit : (down : Bool) → Rate (most-rate down m)
+        the-limit true = ready.1.0
+        the-limit false = ready.1.1
+    any : Formed s e l (Ok tr) → ⊥
+    any (inl (ready, h)) = of false l refl ready.1 h
+    any (inr (_, inl (_, inl (ready, h)))) = of true (vast l) refl ready h
+    any (inr (_, inl (_, inr (_, bad)))) = subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) bad tt
+    any (inr (_, inr (_, near, h))) = of false (nearby s l) refl (nearly-stops s l near).1 h
+
+-- ---- A request that the formula serves has one answer
+
+one-formed : (s e : input-State) (l : input-Limits) (r r' : Result sample-Trajectory input-Error) → Formed s e l r → Formed s e l r' → r ≡ r'
+one-formed s e l r r' (inl (ready, h)) (inl (_, h')) = one-stop false s e l r r' ready.1 h h'
+one-formed s e l r r' (inl (ready, _)) (inr (never, _)) = absurd (never ready)
+one-formed s e l r r' (inr (never, _)) (inl (ready, _)) = absurd (never ready)
+one-formed s e l r r' (inr (_, inl (_, h))) (inr (_, inl (_, h'))) = one-free s e l r r' h h'
+one-formed s e l r r' (inr (_, inl (open_, _))) (inr (_, inr (never, _, _))) = absurd (never open_)
+one-formed s e l r r' (inr (_, inr (never, _, _))) (inr (_, inl (open_, _))) = absurd (never open_)
+one-formed s e l r r' (inr (_, inr (_, near, h))) (inr (_, inr (_, _, h'))) = one-stop false s e (nearby s l) r r' (nearly-stops s l near).1 h h'
+
+pub one-change : (i : input-Input) (r r' : Result sample-Trajectory input-Error) → Kept i → calm i ≡ true → Served i.current i.limits → Planned i r → Planned i r' → r ≡ r'
+one-change i r r' kept is served (inl (_, h)) (inl (_, h')) = one-formed i.current i.target i.limits r r' h h'
+one-change i r r' kept is served (inr (never, _)) _ = absurd (never ((kept, is), served))
+one-change i r r' kept is served _ (inr (never, _)) = absurd (never ((kept, is), served))

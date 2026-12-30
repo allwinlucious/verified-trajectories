@@ -234,8 +234,8 @@ fn does(x: f64, y: f64, need: f64) -> bool
     y == x || need * 1.000000001 <= y
 }
 
-// Whether the limit y that stood in for a missing one is past all that a motion reaches in 8 times its time. The errors of the table are measured
-// against a stand-in as against a limit, so an answer counts only if its own is not such a one.
+// Whether the limit y that stood in for a missing one is past all that a motion reaches in 8 times its time. With limits that differ by direction the
+// errors are a share of a stand-in as of a limit, so there an answer counts only if its own is not such a one.
 #[total]
 fn loose(x: f64, y: f64, far: f64) -> bool
     ensures { result ≡ false → x ≡ inf false → IsFinite y → Modest far → Tight y far }
@@ -314,22 +314,20 @@ pub fn given(start: &State, target: &State, l: &Given, t: f64) -> Limits
     }
 }
 
-/// Whether those limits do for a motion of the time t, and whether they are none past all that it reaches in 8 times that.
+/// Whether those limits do for a motion of the time t.
 #[total]
-pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -> (bool, bool)
+pub fn serves(start: &State, target: &State, l: &Given, used: &Limits, t: f64) -> bool
     ensures jerk {
         (r : _) (g : _) → Shrunk_jerk r g l.now → Clause.Limit l.now.j_max → Ordinary_ends start.now target.now → Is_time t → Instead l.now used.now
-            → result.1 ≡ true → Given_jerk result.0 g r start.now target.now (val t) used.now
+            → Given_jerk result g r start.now target.now (val t) used.now
     }
     ensures plain {
         (r : _) (g : _) → Shrunk_plain r g l.now → l.now.j_max ≡ inf false → Clause.Limit l.now.a_max → Ordinary start.now.v → Ordinary target.now.v → Is_time t
-            → Instead l.now used.now → result.1 ≡ true → Given_plain result.0 g.v_max (val l.now.a_max) r start.now target.now (val t) used.now
+            → Instead l.now used.now → Given_plain result g.v_max (val l.now.a_max) r start.now target.now (val t) used.now
     }
 {
     let (a, v) = reached(start, target, l, t);
-    let fits = does(l.a_max, used.a_max, a) && does(l.v_max, used.v_max, v);
-    let (a, v) = reached(start, target, l, 8.0 * t);
-    (fits, !loose(l.a_max, used.a_max, a) && !loose(l.v_max, used.v_max, v))
+    does(l.a_max, used.a_max, a) && does(l.v_max, used.v_max, v)
 }
 
 /// Whether the largest number below 1e9 stands in for a missing limit.
@@ -506,8 +504,7 @@ fn open<level l>(input: &Input, from: &State, to: &State) -> Option<Trajectory>
     }
     let limits = given(from, to, l, guessed(from, to, l));
     let q = one::formula(from, to, &limits)?;
-    let (fits, close) = serves(from, to, l, &limits, q.time);
-    if fits && close { Some(smooth(input, &q, 1.0)) } else { None }
+    if serves(from, to, l, &limits, q.time) { Some(smooth(input, &q, 1.0)) } else { None }
 }
 
 // Position control under a jerk limit.
@@ -597,7 +594,7 @@ fn short(input: &Input, turn: f64, t: f64) -> bool {
 struct Sized {
     motion: Trajectory,
     time: f64,
-    // Whether those limits do for its own time, and none that stands in for a missing one is past all that it reaches in 8 times that.
+    // Whether those limits do for its own time. With limits that differ by direction also whether none of them is `loose`.
     fits: bool,
 }
 
@@ -621,10 +618,7 @@ fn sizing<level l>(input: &Input, t: f64, unit: f64) -> Result<Sized, u32>
     let time = q.time;
     let need = climb(start.a, target.a, j, v, time);
     let fits = does(a, cap, need) && does(v, top, reach(start.v, target.v, least(need, a), time));
-    let later = 8.0 * time;
-    let hard = climb(start.a, target.a, j, v, later);
-    let far = most(turn, reach(start.v, target.v, least(hard, a), later));
-    Ok(Sized { motion: smooth(input, &q, unit), time: time * unit, fits: fits && !loose(a, cap, hard) && !loose(v, top, far) })
+    Ok(Sized { motion: smooth(input, &q, unit), time: time * unit, fits })
 }
 
 // A unit of time in which no speed or acceleration of the request is above 1, and in which they change by their own size in at most 1.
@@ -822,7 +816,7 @@ fn slid<level l>(input: &Input, start: &State, target: &State, v: f64, a: f64, b
         let limits = Limits { v_max: top, a_max: a, j_max: f64::INFINITY, v_min: 0.0, a_min: 0.0 };
         t = match ramps(input, &start, &target, &limits, by, work) {
             Ok((tr, time)) => {
-                if does(v, top, reach(start.v, target.v, a, time)) && !loose(v, top, reach(start.v, target.v, a, 8.0 * time)) {
+                if does(v, top, reach(start.v, target.v, a, time)) {
                     return Ok(tr);
                 }
                 time

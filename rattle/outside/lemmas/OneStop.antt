@@ -4,12 +4,15 @@ from RattleGenerated.Prelude use Err, Lift, None, true, Ok, Result, Some, ⊤, �
 from Rattle.core.specs.Numbers.F64 use from_bits, to_bits
 from Rattle.motion.specs use Scale, value, six-jj
 from Rattle.motion.specs.Lemmas.Once use one-word, six-jj-pos
-from Rattle.motion.specs.Lemmas.OneStop use one-answer
+from Rattle.motion.specs.Lemmas.OneStop use one-answer, one-change as change
+from Rattle.motion.specs.Lemmas.Aims use all-kept
+from Rattle.motion.specs.Answer use calm, Kept
+from Rattle.motion.specs.Braking use Served
 from Rattle.motion.specs.Lemmas.Words use mono
 from Rattle.motion.specs.Sides use Speed-allowed
 from Rattle.motion.specs.Stop use Stops, halt
 from Rattle.motion.types use input-Error, input-Input, input-Limits, input-State, sample-Trajectory, InvalidInput, LimitRange, NoMotion, TrajectoryDuration, Unbounded
-from Rattle.outside.specs use Caught, Clamped, Ends-at, Fit-state, Landed, One, Out, Returned, Shed, Stopped, falls, led, none, stood, a-word, acceleration-word, j-word, p-word, speed-word
+from Rattle.outside.specs use Caught, Clamped, Ends-at, Fit-state, Landed, main-of, One, Out, Planned, Planned-main, Returned, Shed, Stopped, falls, led, none, stood, a-word, acceleration-word, j-word, p-word, speed-word
 from Rattle.outside.types use parts-Lead, parts-Motion
 from RattleFloats.Ieee use Float, binary64, fits
 from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
@@ -215,3 +218,31 @@ one-stopped s l r r' fa h h' = elim (kinds s l r h) [
     direct (inl (m, x, _)) (inr (e, y, _, _)) = absurd (subst is-ok (one (Ok m) (Err e) x y) tt)
     direct (inr (e, x, _, _)) (inl (m, y, _)) = absurd (subst is-ok (sym (one (Err e) (Ok m) x y)) tt)
     direct (inr (e, x, _, is)) (inr (e', y, _, is')) = is.lower ∙ ap Err (ap (err-or e) (one (Err e) (Err e') x y)) ∙ sym is'.lower
+
+-- ---- A change of the speed from within the limits
+
+-- There no rule is broken, so there is no way back.
+pub kept-in : (i : input-Input) → Kept i → Out i → ⊥
+kept-in i kept (r, _, (_, broken), _) = broken (all-kept i kept r)
+
+pub one-change : (i : input-Input) (r r' : Result parts-Motion input-Error) → Kept i → calm i ≡ true → Served i.current i.limits → Planned i r → Planned i r' → r ≡ r'
+one-change i r r' kept is served h h' = by r r' h h' (same (main-of r) (main-of r') (main-planned r h) (main-planned r' h'))
+  where
+    same : (a b : Result sample-Trajectory input-Error) → Planned-main i a → Planned-main i b → a ≡ b
+    same a b = change i a b kept is served
+    main-planned : (r : Result parts-Motion input-Error) → Planned i r → Planned-main i (main-of r)
+    main-planned (Ok m) (inl (_, h, _)) = h
+    main-planned (Ok m) (inr (out, _)) = absurd (kept-in i kept out.lower)
+    main-planned (Err e) (inl (h, _)) = h
+    main-planned (Err e) (inr (out, _)) = absurd (kept-in i kept out.lower)
+    by : (r r' : Result parts-Motion input-Error) → Planned i r → Planned i r' → main-of r ≡ main-of r' → r ≡ r'
+    by (Ok m) (Ok m') (inl (none, _, _)) (inl (none', _, _)) is = λ n. Ok (record { main = part m.main (is n); lead = (none.lower ∙ sym none'.lower) n })
+      where
+        part : sample-Trajectory → Result sample-Trajectory input-Error → sample-Trajectory
+        part _ (Ok tr) = tr
+        part d (Err _) = d
+    by (Ok m) (Ok m') (inr (out, _)) _ is = absurd (kept-in i kept out.lower)
+    by (Ok m) (Ok m') _ (inr (out, _)) is = absurd (kept-in i kept out.lower)
+    by (Ok m) (Err e) _ _ is = absurd (subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) is tt)
+    by (Err e) (Ok m) _ _ is = absurd (subst (λ (r : Result sample-Trajectory input-Error). elim r [ Ok _ ↦ ⊤ | Err _ ↦ ⊥ ]) (sym is) tt)
+    by (Err e) (Err e') _ _ is = ap (λ r. Err (elim r [ Ok _ ↦ e | Err x ↦ x ])) is

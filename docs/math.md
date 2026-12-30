@@ -675,6 +675,16 @@ a little of the change of speed, which is less than the end may miss.
 The hold is computed as if the first ramp had reached `p` exactly. So its rounding cannot make the stop longer, and it costs the end no more than
 the other roundings do, also where that ramp starts far on the other side of 0.
 
+**Any other change of the speed to one that is held is the same formula** with `v0 − vf` for `v0`: `D = vf − v0` and still `c = 0`. The program for the
+stop answers it too, so no search is left there. Rounding down has a price where the acceleration alone nearly gives the change: with `w` next to 0
+the peak is `√(j·|w|)`, so a rounding `δ` of the speed can cost the time `2·√(δ/j)`. With `δ = 16u·|a0|²/j` that is `8·√u` of `|a0|/j`, less than
+`10⁻⁷`. It counts only against motions that end beside the target.
+
+**A guess and two signs give each of these numbers.** Division and square root in floating point give a word that is at most a step beside the one asked
+for. The word `w` is the right one for a length `m/d` if `m − w·d ≥ 0` and `m − w'·d < 0` for the next word `w'`, and for `√q` if `q − w² ≥ 0` and
+`q − w'² < 0`. Pairs of floats tell these signs with a bound of their error, and where the bound does not suffice, as at most ties, the exact numbers do.
+Both give the same words, since there is only one that fits.
+
 **Proved:** `Brake.exists_stop`, `Brake.exists_stop_iff`, `Brake.optimal_stop`, `BrakeN.all_stop` (several joints, by
 the largest bound), `Recovery.exists_stop`.
 

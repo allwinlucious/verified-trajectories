@@ -385,6 +385,29 @@ fn same(a: &Clock, b: &Clock) -> bool
     a.count == b.count && a.passed == b.passed
 }
 
+// `follow` for one motion, without the room for four that the walk below fills.
+#[total]
+fn follow_one<S: Keep, A: Tell>(places: &mut [Place<S, A>], planned: bool, cycle: f64, whole: bool) -> Result<bool, Fault>
+    requires { 0 < length places.old }
+    requires paced { Paced cycle }
+    ensures {
+        Turns S-Keep.kept A-Tell.told cycle whole planned 1 (source planned places.old) (nexts places.new) (replies places.new) result
+    }
+    ensures now { nows places.new ≡ nows places.old }
+    ensures room { length places.new ≡ length places.old }
+{
+    let Some(one) = held_at(places, 0, planned) else {
+        return Err(UNNAMED);
+    };
+    let (answer, next) = match advance(&one, None, cycle, whole, planned) {
+        Some(step) => step,
+        None => return Err(Fault { error: Error::InvalidInput, joint: Some(0) }),
+    };
+    places[0].next = S::keep(&next);
+    places[0].answer = A::tell(&answer);
+    Ok(answer.finished)
+}
+
 // One more cycle of the first n motions, from `now` or, after a calculation, from `next`: into `next` and `answer`.
 #[total]
 fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool, cycle: f64, whole: bool) -> Result<bool, Fault>
@@ -397,6 +420,9 @@ fn follow<S: Keep, A: Tell>(places: &mut [Place<S, A>], n: usize, planned: bool,
 {
     if !paced(cycle) || n == 0 {
         return Err(UNNAMED);
+    }
+    if n == 1 {
+        return follow_one(places, planned, cycle, whole);
     }
     let mut finished = true;
     let mut i = 0;
