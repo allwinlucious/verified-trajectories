@@ -432,7 +432,7 @@ def exact_stops(rng, count):
     seen, changes = Counter(), 0
     limit = lambda: rng.choice((1e-6, 1e-3, 1.0, 3.0, 1e3, VAST, 10**rng.uniform(-6, 8.99), 10**rng.uniform(-1, 2)))
     # Below: the least stop of the first takes just 7000 s, and the rounding of its first ramp must not make it longer.
-    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last four have a way back of about one second, three of them with a stop of 7000 s after it.
+    # The peak of the next three is the last number below 10^9, the one before it, and 10^9 itself, and the last four have a way back of about one second, two of them with a stop of 7000 s after it and one with a stop of the number before that.
     given = [("within", (-6999.0, -2.0, 1e4, 1e4, 2.0, 1.0, 5.0)), ("free", (-VAST, 0.0, 1e9 - 1, 1e9 - 1, INF, INF, VAST)),
              ("free", (-math.nextafter(VAST, 0), 0.0, 1e9 - 1, 1e9 - 1, INF, INF, math.nextafter(VAST, 0))), ("free", (-2e9, 0.0, 1.0, 1.0, INF, INF, 5e8)),
              ("far", (1.0, 2.0, 10.0, 10.0, 1.0, 1.0, 1.0)), ("far", (6996.0, 2.0, 1e4, 1e4, 1.0, 1.0, 1.0)),
