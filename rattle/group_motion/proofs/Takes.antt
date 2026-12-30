@@ -6,12 +6,13 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, cond, drop, false, inl, inr, length, not, true, ℕ, ◌&&◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌≤◌, ◌++◌, ◌⊎◌, []
 from Rattle.group_motion.crate.needs use
     group-unfit-returns-then-rate-eq9218868437227405312-clause-back-goal, group-unfit-returns-goal, group-unfit-returns-clause-back-goal,
-    group-refused-returns-in-Some-clause-back-goal, group-refused-returns-goal, line-behind-loop-i-preserved-goal, line-reference-returns-in-Some-goal,
-    line-reference-returns-in-Err-goal, line-reference-returns-then-doubtful-goal, line-reference-returns-then-is_some-goal, line-reference-returns-goal
+    group-refused-returns-then-unfit-clause-back-goal, group-refused-returns-goal, line-behind-loop-i-preserved-goal, line-reference-returns-in-Some-goal,
+    line-reference-returns-in-Err-goal, line-reference-returns-then-doubtful-goal, line-reference-returns-then-unfit-goal, line-reference-returns-goal
 from Rattle.group_motion.crate.proofs.Lists use drop-at
 from Rattle.group_motion.crate.proofs.Straight use within
+from Rattle.group_motion.crate.proofs.Pace use goes
 from Rattle.group_motion.specs use
-    All-taken, AllOn, First-refused, Fits, Coasts, inert, inputs, Leads, level, lines, other-waits, others, Problem, ramps, Referred, Refused-one, Shared-limits, Sound, Taken, told-as, Unarranged, Unfit-for
+    All-taken, AllOn, First-refused, Coasts, inert, inputs, Leads, level, lines, other-waits, others, Problem, ramps, Referred, Refused-one, Shared-limits, Sound, Taken, told-as, Unarranged
 from Rattle.group_motion.types use group-Fault, line-Error, line-Fault, line-Member, InvalidInput as Invalid, LimitRange as Outranged, TrajectoryDuration as Longer
 from Rattle.motion.specs use infinity
 from Rattle.motion.specs.Sides use sided
@@ -23,32 +24,13 @@ from std.List use append_assoc
 from std.Option use some-injective
 from std.Path use ap, refl, subst, transport, sym, ◌∙◌
 
--- What `Fits` says of a joint that has to go somewhere.
-goes : (i : input-Input) → (not (sided i) && inert i) ≡ false → Fits i ≡ (Sound i × (ramps i ≡ true → level i ≢ infinity))
-goes i e = ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) e
-
-stays : (i : input-Input) → sided i ≡ false → inert i ≡ true → Fits i ≡ Coasts i
-stays i e on =
-    ap (λ b. cond (not b && inert i) (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) e
-    ∙ ap (λ b. cond b (Coasts i) (Sound i × (ramps i ≡ true → level i ≢ infinity))) on
-
-same : (i : input-Input) (x y : input-Error) → Unfit-for i x → Some x ≡ Some y → Unfit-for i y
-same i x y h e = subst (Unfit-for i) (some-injective _ _ e) h
-
-none-some : {A : Type 0} (x : A) → None ≡ Some x → ⊥
-none-some x e = grind (e)
-
 moves-on : (a b : Bool) → (a ≡ true) ⊎ ((a ≡ false) × (b ≡ false)) → (not a && b) ≡ false
 moves-on true b h = refl
 moves-on false true h = elim h [ | inl e ↦ absurd (false≢true e) | inr e ↦ e.1 ]
 moves-on false false h = refl
 
-no-rule : {A : Type 0} (o : Option A) (b : Bool) → b ≡ elim o [ Some _ ↦ true | None ↦ false ] → b ≡ false → o ≡ None
-no-rule None b e h = refl
-no-rule (Some r) b e h = absurd (false≢true (sym h ∙ e))
-
 pub group-unfit-returns-then-rate-eq9218868437227405312-clause-back {𝓁} : group-unfit-returns-then-rate-eq9218868437227405312-clause-back-goal {𝓁}
-group-unfit-returns-then-rate-eq9218868437227405312-clause-back k e is = same i InvalidInput e bad is
+group-unfit-returns-then-rate-eq9218868437227405312-clause-back k is = bad
   where
     i : input-Input
     i = k.args.input.now
@@ -60,7 +42,7 @@ group-unfit-returns-then-rate-eq9218868437227405312-clause-back k e is = same i 
     broken : (o : Option reason-Reason) → o ≡ k.check.result → (elim o [ Some _ ↦ true | None ↦ false ]) ≡ true → ¬ (Sound i)
     broken None at some = absurd (false≢true some)
     broken (Some r) at some = λ sound. (subst (Checked i) (sym at) k.check.ensures.checked).0.1 (sound r.rule)
-    bad : ¬ (Fits i)
+    bad : ¬ (Taken i)
     bad fits =
         let f = transport (goes i on) fits in
         elim k.after-if-is_some-2.branch [
@@ -72,25 +54,13 @@ led : (ms : List line-Member) (x : ℕ × ℕ) (r : line-Member) → get_elem? m
     → Leads ms x.0 x.1 r × AllOn ms x.0 r.input
 led ms x r at (m, l, on) = subst (λ m. Leads ms x.0 x.1 m × AllOn ms x.0 m.input) (some-injective _ _ (sym l.0.0 ∙ at)) (l, on)
 
-not-taken : (i : input-Input) (e : input-Error) → Unfit-for i e → ¬ (Taken i)
-not-taken i InvalidInput u t = u t.0
-not-taken i LimitRange u t = false≢true (sym t.1 ∙ u.1)
-not-taken i TrajectoryDuration u t = u
-not-taken i NoMotion u t = u
-not-taken i Unbounded u t = u
-
-some-not-taken : (i : input-Input) (o : Option input-Error) → ((e : input-Error) → o ≡ Some e → Unfit-for i e)
-    → (elim o [ Some _ ↦ true | None ↦ false ]) ≡ true → ¬ (Taken i)
-some-not-taken i None h e = absurd (false≢true e)
-some-not-taken i (Some x) h e = not-taken i x (h x refl)
-
-pub group-refused-returns-in-Some-clause-back {𝓁} : group-refused-returns-in-Some-clause-back-goal {𝓁}
-group-refused-returns-in-Some-clause-back k f e =
+pub group-refused-returns-then-unfit-clause-back {𝓁} : group-refused-returns-then-unfit-clause-back-goal {𝓁}
+group-refused-returns-then-unfit-clause-back k f e =
     let is = k.args.inputs.now in
     let i = k.element-inputs.value in
-    let u = k.unfit.ensures.back k.in-Some.field-0 k.in-Some.is in
+    let u = k.unfit.ensures.back k.if-unfit.is in
     subst (Refused-one is) (some-injective _ _ e)
-      (k.loop-i.i, refl, ((i, k.element-inputs.is, not-taken i k.in-Some.field-0 u, u), k.loop-i.invariant.1))
+      (k.loop-i.i, refl, refl, ((i, k.element-inputs.is, u), k.loop-i.invariant.1))
 
 pub group-refused-returns {𝓁} : group-refused-returns-goal {𝓁}
 group-refused-returns k _ n i at =
@@ -138,14 +108,7 @@ line-reference-returns-in-Some k ws pace =
     let r = subst (λ l. Refused-one l f) (k.deref.ensures.value ∙ k.inputs.ensures.value) (k.refused.ensures.back f k.in-Some.is) in
     let t = k.told.ensures.value in
     subst (λ e. Unarranged ms ws pace e k.told.result.joint) (sym t.0)
-      (subst (Unarranged ms ws pace (told-as f.error)) (sym (t.1 ∙ r.1)) (say f.error r.0 ms ws pace r.2))
-  where
-    say : (e : input-Error) (n : ℕ) (ms : List line-Member) (ws : _) (pace : _) → First-refused (λ i. Unfit-for i e) (inputs ms) n → Unarranged ms ws pace (told-as e) (Some n)
-    say InvalidInput n ms ws pace h = h
-    say LimitRange n ms ws pace h = inr h
-    say TrajectoryDuration n ms ws pace h = absurd h.0.3
-    say NoMotion n ms ws pace h = absurd h.0.3
-    say Unbounded n ms ws pace h = absurd h.0.3
+      (subst (Unarranged ms ws pace (told-as f.error)) (sym (t.1 ∙ r.1)) (subst (λ e. Unarranged ms ws pace (told-as e) (Some r.0)) (sym r.2) r.3))
 
 pub line-reference-returns-in-Err {𝓁} : line-reference-returns-in-Err-goal {𝓁}
 line-reference-returns-in-Err k ws pace =
@@ -159,21 +122,18 @@ line-reference-returns-then-doubtful k ws pace =
     let taken = subst All-taken (k.deref.ensures.value ∙ k.inputs.ensures.value) (k.refused.ensures.value k.in-None.is) in
     (k.in-Ok.field-0.0, k.in-Ok.field-0.1, k.element-members.value, i ∷ others ms,
      (k.requires.0, taken, l.0, l.1, (i, k.limited-asked.ensures.value, refl)),
-     inr (i, refl, some-not-taken i k.unfit.result k.unfit.ensures.back (sym k.is_some.ensures.value ∙ k.if-is_some.is),
-       elim k.after-if-sided-then-is_some.branch [
-         | inl w ↦ inl (sym k.sided.ensures.value ∙ w.if-sided.is)
-         | inr w ↦ inr (w.doubtful.ensures.value w.if-doubtful.is)
-       ]))
+     inr (i, refl, k.unfit.ensures.back k.if-unfit.is,
+       k.doubtful.ensures.value k.if-doubtful.is))
 
-pub line-reference-returns-then-is_some {𝓁} : line-reference-returns-then-is_some-goal {𝓁}
-line-reference-returns-then-is_some k ws pace =
+pub line-reference-returns-then-unfit {𝓁} : line-reference-returns-then-unfit-goal {𝓁}
+line-reference-returns-then-unfit k ws pace =
     let ms = k.args.members.now in
     let i = k.limited-asked.result in
     let l = led ms k.in-Ok.field-0 k.element-members.value k.element-members.is (k.leader.ensures.some k.in-Ok.field-0 k.in-Ok.is) in
     let taken = subst All-taken (k.deref.ensures.value ∙ k.inputs.ensures.value) (k.refused.ensures.value k.in-None.is) in
     (k.requires.0, taken, inr (k.in-Ok.field-0.0, k.in-Ok.field-0.1, k.element-members.value, i ∷ others ms,
       (k.requires.0, taken, l.0, l.1, (i, k.limited-asked.ensures.value, refl)),
-      inl (refl, (i, refl, some-not-taken i k.unfit.result k.unfit.ensures.back (sym k.is_some.ensures.value ∙ k.if-is_some.is), k.doubtful.ensures.back k.if-doubtful.is))))
+      inl (refl, (i, refl, k.unfit.ensures.back k.if-unfit.is, k.doubtful.ensures.back k.if-doubtful.is))))
 
 pub line-reference-returns {𝓁} : line-reference-returns-goal {𝓁}
 line-reference-returns k =
@@ -182,4 +142,4 @@ line-reference-returns k =
     let l = led ms k.in-Ok.field-0 k.element-members.value k.element-members.is (k.leader.ensures.some k.in-Ok.field-0 k.in-Ok.is) in
     let taken = subst All-taken (k.deref.ensures.value ∙ k.inputs.ensures.value) (k.refused.ensures.value k.in-None.is) in
     (k.element-members.value, refl, (k.requires.0, taken, l.0, l.1, (i, k.limited-asked.ensures.value, refl)),
-     k.unfit.ensures.value (no-rule k.unfit.result k.is_some.result k.is_some.ensures.value k.if-is_some.is))
+     k.unfit.ensures.value k.if-unfit.is)
