@@ -1,0 +1,206 @@
+-- Two rows of phases that take as long and start alike, where the jerk limit is 1: the one that ends faster gets further, and its way grows
+-- faster with the time.
+from RattleGenerated.Prelude use ThisTarget
+mod Rows ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast.crate.proofs.Motions.Corner use goes, no_further
+from Rattle.fast.specs.Lemmas.LeastTime.Attain use Calm
+from Rattle.fast.specs.Lemmas.LeastTime.Compete use times_nonneg
+from Rattle.fast.specs.Lemmas.LeastTime.Level use area, high, Level, opposed, rate, time
+from Rattle.fast.specs.Lemmas.LeastTime.Upper use classical
+from RattleFloats.Proofs.Real use ≤_refl, ≤_trans
+from RattleFloats.Solve.Real use alike, atom, follows, lin, multiple, of_≡, ring, to_≡, ℝ_algebra, ◌&◌, ◌✕◌
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, ½, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Field.FieldLaws use ≤_of_<, ≤_of_not-≤
+from reals.Rational.Rat use ◌//◌
+from reals.Solver.Order use mul_cancel, square_nonneg
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+
+-- One half: a peak and its hold.
+mod _ (a p h q i : ℝ) (pa : p ≤ a) (qa : q ≤ a) (h0 : 𝟘 ≤ h) (i0 : 𝟘 ≤ i) (fh : a * h ≡ p * h) (fi : a * i ≡ q * i) (longer : p + p + h ≤ q + q + i) where
+
+  pub peak_up : p ≤ q
+  peak_up = classical (i ≤ 𝟘) _ _
+      (λ none. lin (none & longer & h0) (reify atom) unfold follows in tt)
+      (λ some. ≤_trans _ _ _ pa (mul_cancel ℝ_algebra a q i some (lin (of_≡ fi) (reify atom) unfold follows in tt)))
+
+  pub hold_up : h ≤ i
+  hold_up = classical (h ≤ 𝟘) _ _
+      (λ none. ≤_trans _ _ _ none i0)
+      (λ some.
+        let full : a ≤ p = mul_cancel ℝ_algebra a p h some (lin (of_≡ fh) (reify atom) unfold follows in tt) in
+        lin (full & qa & longer) (reify atom) unfold follows in tt)
+
+  -- The speed gained is a convex function of the time, whose slope is the peak.
+  pub gains_by : (p + q) * (q + q + i - (p + p + h)) ≤ rat (2 // 1) * (q * q + q * i - (p * p + p * h))
+  gains_by =
+      let up : 𝟘 ≤ q - p = lin peak_up (reify atom) unfold follows in tt in
+      lin (up ✕ i0 & up ✕ h0) (reify atom) unfold follows in tt
+
+-- Two levels with the same start and the same time.
+mod _ (l r s a p h z k q i y j : ℝ) (ap_ : 𝟘 < a) (star : Level l r a p h z k) (one : Level l s a q i y j) (lr : l ≤ r) (rs : r ≤ s) (same : time p h z k ≡ time q i y j) where
+
+  p0 : 𝟘 ≤ p
+  p0 = star.0
+
+  q0 : 𝟘 ≤ q
+  q0 = one.0
+
+  zp : neg z ≤ p
+  zp = opposed l r a p h z k lr star
+
+  yq : neg y ≤ q
+  yq = opposed l s a q i y j (≤_trans _ _ _ lr rs) one
+
+  abbrev Δ : ℝ
+  Δ = q + q + i - (p + p + h)
+
+  -- The one that ends faster has the longer first half.
+  pub longer_first : (p + q + z + y ≤ 𝟘 → ⊥) → 𝟘 ≤ Δ
+  longer_first some =
+      let (_, pa, h0, _, za, k0, fh, fk, e) = star in
+      let (_, qa, i0, _, ya, j0, fi, fj, e') = one in
+      classical (𝟘 ≤ Δ) _ _ (λ up. up) (λ no.
+        let back : q + q + i ≤ p + p + h = lin (≤_of_not-≤ _ _ no) (reify atom) unfold follows in tt in
+        let over : z + z + k ≤ y + y + j = lin (back & of_≡ same) (reify atom) unfold follows in tt in
+        let first = gains_by a q i p h qa pa i0 h0 fi fh back in
+        let last = gains_by a z k y j za ya k0 j0 fk fj over in
+        mul_cancel ℝ_algebra _ _ (p + q + z + y) some
+          (lin (first & last & multiple (z + y) (of_≡ same) & rs & of_≡ e & of_≡ e') (reify atom) unfold follows in tt))
+
+  mod _ (Δ0 : 𝟘 ≤ Δ) where
+
+    first_longer : p + p + h ≤ q + q + i
+    first_longer = lin Δ0 (reify atom) unfold follows in tt
+
+    last_shorter : y + y + j ≤ z + z + k
+    last_shorter = lin (Δ0 & of_≡ same) (reify atom) unfold follows in tt
+
+    -- The rate at which the way grows with the time.
+    pub faster : rate r p z k ≤ rate s q y j
+    faster =
+        let (_, pa, h0, _, za, k0, fh, fk, e) = star in
+        let (_, qa, i0, _, ya, j0, fi, fj, e') = one in
+        let pq : 𝟘 ≤ q - p = lin (peak_up a p h q i pa qa h0 i0 fh fi first_longer) (reify atom) unfold follows in tt in
+        let hi = hold_up a p h q i pa qa h0 i0 fh fi first_longer in
+        let jk = hold_up a y j z k ya za j0 k0 fj fk last_shorter in
+        let one_ : 𝟘 ≤ Δ - (q - p) - (q - p) = lin hi (reify atom) unfold follows in tt in
+        let two_ : 𝟘 ≤ Δ - (z - y) - (z - y) = lin (jk & of_≡ same) (reify atom) unfold follows in tt in
+        let first = gains_by a p h q i pa qa h0 i0 fh fi first_longer in
+        let y0 : 𝟘 ≤ q + y = lin yq (reify atom) unfold follows in tt in
+        lin (first & of_≡ e & of_≡ e' & pq ✕ y0 & one_ ✕ q0 & two_ ✕ p0 & Δ0 ✕ p0 & Δ0 ✕ q0) (reify atom) unfold follows in tt
+
+  -- How far each gets, with the speeds at the ends and the last acceleration f.
+  pub further : (f : ℝ) → f ≤ a → neg f ≤ z → neg f ≤ y → area l r p h z k + r * f ≤ area l s q i y j + s * f
+  further f fa fz fy =
+      let w = r + ½ * f * f in
+      let W = s + ½ * f * f in
+      let G = p * p + p * h in
+      let v = l * l + w * w + f * f + G + r * r + 𝟙 in
+      let a0 = ≤_of_< _ _ ap_ in
+      let (_, pa, h0, az, za, k0, fh, fk, e) = star in
+      let G0 : 𝟘 ≤ G = lin (p0 ✕ p0 & p0 ✕ h0) (reify atom) unfold follows in tt in
+      let ls = square_nonneg ℝ_algebra (l - ½) in
+      let lt' = square_nonneg ℝ_algebra (l + ½) in
+      let ws = square_nonneg ℝ_algebra (w - ½) in
+      let wt = square_nonneg ℝ_algebra (w + ½) in
+      let l2 = square_nonneg ℝ_algebra l in
+      let w2 = square_nonneg ℝ_algebra w in
+      let f2 = square_nonneg ℝ_algebra f in
+      let r2 = square_nonneg ℝ_algebra r in
+      let cb : Calm l 𝟘 v a = (lin a0 (reify atom) unfold follows in tt, a0, lin (lt' & w2 & f2 & G0 & r2) (reify atom) unfold follows in tt, lin (ls & w2 & f2 & G0 & r2) (reify atom) unfold follows in tt,
+            λ _. lin (lt' & w2 & f2 & G0 & r2) (reify atom) unfold follows in tt, λ _. lin (ls & w2 & f2 & G0 & r2) (reify atom) unfold follows in tt) in
+      let af : neg a ≤ f = lin (fz & za) (reify atom) unfold follows in tt in
+      let cf : Calm w (neg f) v a = (lin fa (reify atom) unfold follows in tt, lin af (reify atom) unfold follows in tt,
+            lin (wt & l2 & f2 & G0 & r2) (reify atom) unfold follows in tt, lin (ws & l2 & f2 & G0 & r2) (reify atom) unfold follows in tt,
+            λ _. lin (wt & l2 & f2 & G0 & r2) (reify atom) unfold follows in tt, λ _. lin (ws & l2 & f2 & G0 & r2) (reify atom) unfold follows in tt) in
+      let el : l ≡ l - ½ * 𝟘 * 𝟘 = ring (reify atom) (unfold alike in tt) in
+      let er : r ≡ w - ½ * f * f = ring (reify atom) (unfold alike in tt) in
+      let es : s ≡ W - ½ * f * f = ring (reify atom) (unfold alike in tt) in
+      let star' : Level (l - ½ * 𝟘 * 𝟘) (w - ½ * f * f) a p h z k = subst (λ x. Level x (w - ½ * f * f) a p h z k) el (subst (λ x. Level l x a p h z k) er star) in
+      let one' : Level (l - ½ * 𝟘 * 𝟘) (W - ½ * f * f) a q i y j = subst (λ x. Level x (W - ½ * f * f) a q i y j) el (subst (λ x. Level l x a q i y j) es one) in
+      let lr' : l - ½ * 𝟘 * 𝟘 ≤ w - ½ * f * f = lin lr (reify atom) unfold follows in tt in
+      let ls' : l - ½ * 𝟘 * 𝟘 ≤ W - ½ * f * f = lin (lr & rs) (reify atom) unfold follows in tt in
+      let t = time p h z k + f - 𝟘 in
+      let top : high (w - ½ * f * f) z k ≤ v = lin (of_≡ e & ls & w2 & f2 & r2) (reify atom) unfold follows in tt in
+      let by : (neg f ≤ 𝟘) ⊎ (𝟘 ≤ neg f) → area l r p h z k + r * f ≤ area l s q i y j + s * f = λ side.
+            let path = goes l 𝟘 w f v a ap_ lr' cb cf (inl (≤_refl _)) side t p h z k star' p0 fz refl (inr top) in
+            let less = no_further l 𝟘 W f v a _ l w t path 𝟘 (≤_refl _) (lin tt (reify atom) unfold follows in tt) (lin rs (reify atom) unfold follows in tt) t 𝟘 (≤_refl _)
+                  (ring (reify atom) (unfold alike in tt)) q i y j ls' one' q0 fy (to_≡ (lin (of_≡ same) (reify atom) unfold follows in tt)) in
+            lin less (reify atom) unfold follows in tt in
+      classical (𝟘 ≤ f) _ _ (λ up. by (inl (lin up (reify atom) unfold follows in tt))) (λ no. by (inr (lin (≤_of_not-≤ _ _ no) (reify atom) unfold follows in tt)))
+
+-- Two levels with the same end and the same time, of which the second starts faster: read backwards, the end of a motion.
+mod _ (l s r a p h z k q i y j : ℝ) (ap_ : 𝟘 < a) (star : Level l r a p h z k) (one : Level s r a q i y j) (ls : l ≤ s) (sr : s ≤ r) (same : time p h z k ≡ time q i y j) where
+
+  p0' : 𝟘 ≤ p
+  p0' = star.0
+
+  q0' : 𝟘 ≤ q
+  q0' = one.0
+
+  zp' : neg z ≤ p
+  zp' = opposed l r a p h z k (≤_trans _ _ _ ls sr) star
+
+  yq' : neg y ≤ q
+  yq' = opposed s r a q i y j sr one
+
+  abbrev Γ : ℝ
+  Γ = p + p + h - (q + q + i)
+
+  -- By how much the start is faster, by how much longer the last half is.
+  pub start_by : 𝟘 ≤ Γ → (p + q + z + y) * Γ ≤ rat (2 // 1) * (s - l)
+  start_by up =
+      let (_, pa, h0, _, za, k0, fh, fk, e) = star in
+      let (_, qa, i0, _, ya, j0, fi, fj, e') = one in
+      let back : q + q + i ≤ p + p + h = lin up (reify atom) unfold follows in tt in
+      let over : z + z + k ≤ y + y + j = lin (back & of_≡ same) (reify atom) unfold follows in tt in
+      let first = gains_by a q i p h qa pa i0 h0 fi fh back in
+      let last = gains_by a z k y j za ya k0 j0 fk fj over in
+      lin (first & last & multiple (z + y) (of_≡ same) & of_≡ e & of_≡ e') (reify atom) unfold follows in tt
+
+  pub longer_last : (p + q + z + y ≤ 𝟘 → ⊥) → 𝟘 ≤ Γ
+  longer_last some =
+      let (_, pa, h0, _, za, k0, fh, fk, e) = star in
+      let (_, qa, i0, _, ya, j0, fi, fj, e') = one in
+      classical (𝟘 ≤ Γ) _ _ (λ up. up) (λ no.
+        let back : p + p + h ≤ q + q + i = lin (≤_of_not-≤ _ _ no) (reify atom) unfold follows in tt in
+        let over : y + y + j ≤ z + z + k = lin (back & of_≡ same) (reify atom) unfold follows in tt in
+        let first = gains_by a p h q i pa qa h0 i0 fh fi back in
+        let last = gains_by a y j z k ya za j0 k0 fj fk over in
+        mul_cancel ℝ_algebra _ _ (p + q + z + y) some
+          (lin (first & last & multiple (z + y) (of_≡ same) & ls & of_≡ e & of_≡ e') (reify atom) unfold follows in tt))
+
+  -- g bounds the difference, and m what the first peak of the other one may be below 0.
+  pub faster_back : 𝟘 ≤ Γ → (g m : ℝ) → 𝟘 ≤ g → s - l ≤ g * (q + y) → rat (4 // 1) * g ≤ q + y → (q + y ≤ 𝟘 → ⊥) → 𝟘 ≤ m → g - y ≤ m
+      → rate r p z k ≤ rate r q y j + rat (5 // 4) * g * m
+  faster_back Γ0 g m g0 by small some m0 low =
+      let (_, pa, h0, _, za, k0, fh, fk, e) = star in
+      let (_, qa, i0, _, ya, j0, fi, fj, e') = one in
+      let back : q + q + i ≤ p + p + h = lin Γ0 (reify atom) unfold follows in tt in
+      let over : z + z + k ≤ y + y + j = lin (back & of_≡ same) (reify atom) unfold follows in tt in
+      let qp : 𝟘 ≤ p - q = lin (peak_up a q i p h qa pa i0 h0 fi fh back) (reify atom) unfold follows in tt in
+      let zy : 𝟘 ≤ y - z = lin (peak_up a z k y j za ya k0 j0 fk fj over) (reify atom) unfold follows in tt in
+      let ih = hold_up a q i p h qa pa i0 h0 fi fh back in
+      let kj = hold_up a z k y j za ya k0 j0 fk fj over in
+      let near : 𝟘 ≤ Γ - (y - z) - (y - z) = lin (kj & of_≡ same) (reify atom) unfold follows in tt in
+      let last = gains_by a z k y j za ya k0 j0 fk fj over in
+      let σ : 𝟘 ≤ q + y = lin yq' (reify atom) unfold follows in tt in
+      let ρ : 𝟘 ≤ p + z = lin zp' (reify atom) unfold follows in tt in
+      let long = start_by Γ0 in
+      let half : Γ ≤ g + g = mul_cancel ℝ_algebra _ _ (q + y) some (lin (long & by & Γ0 ✕ ρ) (reify atom) unfold follows in tt) in
+      let spare : 𝟘 ≤ q + y - Γ - Γ = lin (half & small) (reify atom) unfold follows in tt in
+      let sum : 𝟘 ≤ p + z - (q + y) + ½ * Γ = lin (qp & near) (reify atom) unfold follows in tt in
+      let tight : rat (7 // 1) * Γ ≤ rat (8 // 1) * g = mul_cancel ℝ_algebra _ _ (q + y) some (lin (long & by & Γ0 ✕ sum & Γ0 ✕ spare) (reify atom) unfold follows in tt) in
+      let bent : 𝟘 ≤ g * m = lin (g0 ✕ m0) (reify atom) unfold follows in tt in
+      let mirrored : 𝟘 ≤ Γ - (p - q) - (p - q) = lin ih (reify atom) unfold follows in tt in
+      classical (𝟘 ≤ z) _ _
+        (λ up. lin (last & multiple (z + y) (of_≡ same) & bent & q0' ✕ zy & up ✕ mirrored & up ✕ Γ0 & zy ✕ Γ0) (reify atom) unfold follows in tt)
+        (λ no.
+          let down : z ≤ 𝟘 = ≤_of_not-≤ _ _ no in
+          let less : 𝟘 ≤ z + y + m + m - g - g + ½ * Γ = lin (near & low) (reify atom) unfold follows in tt in
+          let share : 𝟘 ≤ g - ½ * Γ = lin half (reify atom) unfold follows in tt in
+          lin (last & multiple (z + y) (of_≡ same) & q0' ✕ zy & down ✕ qp & less ✕ Γ0 & share ✕ Γ0 & g0 ✕ Γ0 & tight ✕ m0 & bent) (reify atom) unfold follows in tt)
