@@ -124,15 +124,13 @@ def follow(given, phases):
 
 
 def table(given, time, group, peak=0):
-    """What the end may miss of the speed and of the way after the time: the row for one joint, by sizes that are known before the motion, or that for a
-    joint of a group. Without a jerk limit this one counts the greatest speed on the way, so that between the ramps too."""
+    """What the end of a motion may miss of the speed and of the way after the time, by sizes that are known before the motion. With a jerk limit it is
+    the same for a joint of a group. Without one the row of a group counts the greatest speed on the way, so that between the ramps too."""
     p0, u, b, pf, w, f, v, a = map(F, given[:8])
     if given[8] == INF:
         size = max(abs(u), abs(w))
         return (F(0), 8 * max(size, abs(peak)) * time / 2 ** 53) if group else (size / 2 ** 51, min(v / 2 ** 50, size / 2 ** 49) * time)
-    if group:
-        return row_of_group(u, b, w, f, v, a, pf - p0, time)
-    size = min(v, abs(u) + abs(w) + (b * b + f * f) / F(given[8]))
+    size = min(v, own(u, b, w, f, F(given[8])))
     return size / 2 ** 43, size * time / 2 ** 43
 
 
@@ -183,10 +181,16 @@ def turn(given, phases):
     return min(low, high, key=abs) if low * high > 0 else F(0)
 
 
-def row_of_group(u, b, w, f, v, a, d, time):
-    """The errors of a joint of a group with a jerk limit, counted from an acceleration that the motion needs."""
+def own(u, b, w, f, j):
+    """The speeds that a joint with a jerk limit has to do with, whatever its motion is."""
+    return abs(u) + abs(w) + (b * b + f * f) / j
+
+
+def row_of_group(u, b, w, f, v, a, j, d, time):
+    """The errors of an answer for a joint of a group with a jerk limit, counted from an acceleration that the motion needs and from its own speeds."""
     most = min(a, max(abs(b), abs(f), 2 * abs(w - u) / time, 4 * abs(2 * d - (u + w) * time) / time ** 2)) if time else F(0)
-    return min(most * time, v) / 2 ** 43, min(most * time ** 2 / 2 ** 42 + (abs(u) + abs(w)) * time / 2 ** 50, v * time / 2 ** 42)
+    size = min(most * time + own(u, b, w, f, j), v)
+    return size / 2 ** 43, size * time / 2 ** 42
 
 
 def ends(given, phases, group, room=0):
@@ -329,10 +333,10 @@ def faulty(given, q, r, group):
     (way, speed, acceleration), fastest, hardest, _ = found
     time, d = lasts(r, phases), pf - p0
     if group:
-        rooms = row_of_group(u, b, w, f, v, a, d, time)
+        rooms = row_of_group(u, b, w, f, v, a, j, d, time)
     else:
         p, z, h, k, _ = map(F, r.words[8:])
-        size = min(v, abs(u) + abs(w) + (b * b + f * f + p * (p + h) + z * (z + k)) / j)
+        size = min(v, own(u, b, w, f, j) + (p * (p + h) + z * (z + k)) / j)
         rooms = size / 2 ** 43, min(size * time / 2 ** 43 + rounded(given), v * time / 2 ** 43)
     return fastest > over or hardest > a or acceleration != f or abs(speed - w) > rooms[0] or abs(way - d) > rooms[1]
 
