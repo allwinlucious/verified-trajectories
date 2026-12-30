@@ -18,13 +18,13 @@ namespace gate {
 
 constexpr double U = 0x1p-53, LONGEST = 7000, HAIR = 1 + 0x1p-40;
 #ifndef AIM
-#define AIM 0.8  // the share of the row that the search counts
+#define AIM 0.9  // the share of the row that the search counts
 #endif
 
 struct Ask { double p0, v0, a0, pf, vf, af, V, A, e, low = V, down = A, lead = 0; };
 
-// One direction. v0, vf: vf with what it may be missed by. v, w, d, s: the ends and the target with their ramps drawn back to 0, and the time that this adds.
-struct Side { double v0, vf, way, b, f, V, A, B, e, c, q, brief, v, w, d, s; };
+// One direction. v0, vf: vf with what it may be missed by. v, w, d, s: the ends and the target with their ramps drawn back to 0, the time that this adds. full: from when on the speed at the end can be vf itself.
+struct Side { double v0, vf, way, b, f, V, A, B, e, c, q, brief, v, w, d, s, full; };
 
 enum { FREE, UP = 1, DOWN = 2, CRUISE = 4 };  // which accelerations are held, and whether the speed limit is
 struct Shape { double x, h, k, y; int kind; double over, p, z, speed; bool falls; };  // p, z, speed: the peaks and the speed between them, for the rate
@@ -91,7 +91,12 @@ inline Shape furthest(const Side &o, double T, double A, double B) {
         kind = CRUISE;
         if (up < A * A * e) p = std::sqrt(std::fmax(up, 0) / e), x = p - a, h = 0; else p = A, x = most_x, h = up / A - A * e, kind |= UP;
         if (down < B * B * e) z = std::sqrt(std::fmax(down, 0) / e), y = z + f, k = 0; else z = B, y = most_y, k = down / B - B * e, kind |= DOWN;
-        return {std::fmax(x, 0), h, k, std::fmax(y, 0), kind, o.V * t - (up * first + down * last) / 2 - d, p, z, o.V, false};
+        if ((x < 0) | (y < 0)) {  // a ramp from the speed limit, up to a rounding: the speeds are what the ramps give
+            x = std::fmax(x, 0), y = std::fmax(y, 0), p = x + a, z = y - f;
+            const double t2 = 2 * p * e + h, t4 = 2 * z * e + k, top = v + p * (p * e + h), end = top - z * (z * e + k);
+            return {x, h, k, y, kind, (v + top) / 2 * t2 + top * (t - t2 - t4) + (top + end) / 2 * t4 - d + (end - w) * f * e, p, z, o.V, false};
+        }
+        return {x, h, k, y, kind, o.V * t - (up * first + down * last) / 2 - d, p, z, o.V, false};
     }
     over = (v + speed) / 2 * t1 + (speed + v + D) / 2 * (t - t1) - d;
     falls = kind == FREE ? P * P + 4 * P * Z + Z * Z < 0 : kind == UP ? 4 * Z < -P : kind == DOWN && 4 * P < -Z;
@@ -126,6 +131,8 @@ inline One read(const Ask &q, bool group, bool positions) {
         // The speed at the end may be less by k, and s.vf is more by k. The least and the greatest speed of a time are reached by going r past both accelerations at the ends: r^2 + 2 M r = G, no further than the limit.
         const double M = std::fmax(s.b, s.f), m = std::fmin(s.b, s.f), G = ((s.vf - s.v0 - 2 * k) - (M - m) * (M + m) / 2 * e) / e, root = M * M + G, far = s.A - M;
         const auto time = [&](double r) { return (r <= far ? 2 * r + (M - m) : 2 * far + (M - m)) * e + (r <= far ? 0 : (G - far * (2 * M + far)) * e / s.A); };
+        const double all = G + 2 * k / e, most = M * M + all;
+        s.full = most > 0 && (all > 0 || M < 0) ? time(M >= 0 ? all / (M + std::sqrt(most)) : std::sqrt(most) - M) : 0;
         if (G > 0) o.first = std::fmax(o.first, time(M >= 0 ? G / (M + std::sqrt(root)) : std::sqrt(root) - M));
         else if (M < 0 && root > 0) o.from = time(-G / (std::sqrt(root) - M)), o.to = time(std::sqrt(root) - M);
     }
@@ -133,13 +140,30 @@ inline One read(const Ask &q, bool group, bool positions) {
 }
 
 inline double rate(const Side &q, const Shape &m) { return m.kind & CRUISE ? q.V : m.speed + m.p * m.z * q.e / 2; }
-inline double over(const One &o, const Shape &m, double T) { return m.over >= 0 ? m.over : m.over + o.may(T); }  // with what may be missed
-inline bool shut(const One &o, const Shape &m, double T) { return over(o, m, T) < -16 * U * (std::fabs(m.speed) + o.own) * T; }
+inline double over(const One &o, const Shape &m, double T) { return m.over + o.may(T); }  // with what may be missed
+inline bool shut(const One &o, const Shape &m, double T) { return m.over < 0 && over(o, m, T) < -16 * U * (std::fabs(m.speed) + o.own) * T; }
 
 // The end of the shut time around T; m is the furthest motion of T. Only a guess: the search asks again there.
 inline double opening(const One &o, const Side &q, double T, Shape m) {
     double low = T, high = 0;
     bool found = false;
+    if (T < q.full && q.full - T <= 0x1p-20 * T) {  // the speed at the end still grows with the time, up to `full`, so the rate says nothing
+        const Shape n = furthest(q, q.full);
+        if (over(o, n, q.full) >= 0) {
+            high = q.full;
+            double below = over(o, m, low), above = over(o, n, high);
+            for (int i = 0; i < 60; i++) {  // the way is nearly a line here
+                const double part = below / (below - above);
+                double x = low + (high - low) * part;
+                if (i % 3 == 2 || !(x > low && x < high)) x = (low + high) / 2;
+                if (!(x > low && x < high)) break;
+                const double now = over(o, furthest(q, x), x);
+                if (now >= 0) high = x, above = now; else low = x, below = now;
+            }
+            return high;
+        }
+        low = T = q.full, m = n;
+    }
     for (int i = 0; i < 50 && m.falls; i++) {  // while the rate falls, Newton's rule from the left does not pass the opening
         const double by = rate(q, m);
         if (!(by > 0)) break;  // the way shrinks from here to where the rate grows
@@ -150,7 +174,7 @@ inline double opening(const One &o, const Side &q, double T, Shape m) {
         else { found = true, high = x; break; }
     }
     if (!found) {
-        const double r = o.share * std::fmin(o.own, o.V), d = q.d, V = q.V + r, up = q.V - q.v, down = q.V - q.w, e = q.e;
+        const double r = o.share * std::fmin(o.own, o.V), d = q.d - o.rest, V = q.V + r, up = q.V - q.v, down = q.V - q.w, e = q.e;
         const double t1 = tau(up, q.A, e), t3 = tau(down, q.B, e), t = (d + r * q.s + (up * t1 + down * t3) / 2) / V;
         if (t >= t1 + t3) high = t - q.s;
         else {  // both accelerations are held: c w^2 + 2 h w = R
