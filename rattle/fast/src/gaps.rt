@@ -7,15 +7,15 @@
 use pairs::exact::Pair;
 use pairs::exact::two_prod;
 use pairs::once;
+use pairs::once::{by, larger, minus, plus, twofold};
 use pairs::pair::{add, multiply, subtract};
 
 use crate::group::{Known, arrives_in, certify, join, known_of, lands, roughly, spanned};
 use crate::group_answer::settle;
 use crate::group_check::{Move, NO_MOVE, fair, one_ramp, rests, strays_alone, strays_closely, whole};
-use crate::group_near::{shut_from, some};
+use crate::group_near::{rooms, shut_from, some};
 use crate::level::{Row, Sums, view};
 use crate::one_check::turned;
-use crate::plain_group_near::reach;
 use crate::search::{Checks, Reason};
 use crate::sided::{Sided, may};
 use crate::twice::{max, min};
@@ -56,7 +56,7 @@ fn seen(s: &Sums) -> Seen
     ensures viewed { specs.Viewed s.now result }
 {
     let both = add(s.u, s.w);
-    let half = Pair { high: 0.5 * both.high, low: 0.5 * both.low };
+    let limits = twofold(s.speed);
     Seen {
         both,
         d2: s.d2,
@@ -67,9 +67,9 @@ fn seen(s: &Sums) -> Seen
         speed: s.speed.high,
         rise: s.cap,
         fall: s.cap,
-        above: subtract(s.speed, half).high,
-        under: add(s.speed, half).high,
-        ends: s.u.high.abs() + s.w.high.abs(),
+        above: by(0.5, subtract(limits, both).high),
+        under: by(0.5, add(limits, both).high),
+        ends: plus(once::size(s.u.high), once::size(s.w.high)),
         jerk: s.jerk,
         size: -1.0,
         room: 0.0,
@@ -86,12 +86,12 @@ pub fn seen_sided(x: &Sided) -> Seen
     ensures viewed { specs.Viewed-sided x.now result }
 {
     let q = seen(&x.wide);
-    let half = Pair { high: 0.5 * q.both.high, low: 0.5 * q.both.low };
+    let (up, down) = (twofold(two_prod(x.up, x.jerk)), twofold(two_prod(x.down, x.jerk)));
     Seen {
         rise: x.rise,
         fall: x.fall,
-        above: subtract(two_prod(x.up, x.jerk), half).high,
-        under: add(two_prod(x.down, x.jerk), half).high,
+        above: by(0.5, subtract(up, q.both).high),
+        under: by(0.5, add(down, q.both).high),
         counts: may(x, 0.7505),
         ..q
     }
@@ -101,7 +101,9 @@ impl Seen {
     /// The limits of the first and of the last peak in the direction.
     #[inline(always)]
     #[total]
-    fn caps(&self, sign: f64) -> (f64, f64) {
+    fn caps(&self, sign: f64) -> (f64, f64)
+        ensures caps { specs.Caps-of self.now sign result.0 result.1 }
+    {
         if sign > 0.0 { (self.rise, self.fall) } else { (self.fall, self.rise) }
     }
 }
@@ -137,15 +139,34 @@ fn windows(q: &Seen, span: f64, left: f64) -> (f64, f64) {
 /// Twice the way that the two speeds leave after this time.
 #[inline(always)]
 #[total]
-fn left(q: &Seen, time: f64) -> f64 {
+fn left(q: &Seen, time: f64) -> f64
+    requires { specs.Ready q.now }
+    ensures left { specs.Timely time → specs.Left-at q.now time result }
+{
+    if !timely(time) {
+        return f64::NAN;
+    }
     subtract(q.d2, multiply(q.both, two_prod(time, q.jerk))).high
+}
+
+/// Whether nothing underflows or overflows at this time.
+#[inline(always)]
+#[total]
+fn timely(time: f64) -> bool
+    ensures time { result ≡ true → specs.Timely time }
+    ensures all { specs.Timely time → result ≡ true }
+{
+    // 2^-200.
+    (time == 0.0) | ((time >= 6.223015277861142e-61) & (time <= 8192.0))
 }
 
 /// The motion that gets furthest in the direction `sign` in the time, with the end `may` faster than the target if the time allows it.
 /// `formal`: by the row for that end in any case, for times that allow it: next to the first of them doubles may say that they do not.
 #[inline(always)]
 #[total]
-fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64, formal: bool) -> Far {
+fn furthest(q: &Seen, sign: f64, time: f64, left: f64, may: f64, pace: f64, formal: bool) -> Far
+    requires { specs.Ready q.now }
+{
     let span = time * q.jerk;
     let (b0, f0) = (sign * q.b, sign * q.f);
     let (first, last) = q.caps(sign);
@@ -237,7 +258,6 @@ fn change_by(x: f64, cap: f64) -> (f64, f64) {
 /// The share of the errors that the search counts, between that which counts against an answer, three quarters, and all. An opening is found
 /// once it is between the other two.
 const AIM: f64 = 0.86;
-const LOW: f64 = 0.79;
 const HIGH: f64 = 0.92;
 
 /// The errors that an answer may have, of which the search counts a share. Where more than that counts against one, it is more by as little as
@@ -255,7 +275,9 @@ fn allowed(q: &Seen, span: f64, left: f64) -> (f64, f64) {
 
 #[inline(always)]
 #[total]
-fn far(q: &Seen, sign: f64, time: f64) -> Far {
+fn far(q: &Seen, sign: f64, time: f64) -> Far
+    requires { specs.Ready q.now }
+{
     let left = left(q, time);
     let (may, pace) = allowed(q, time * q.jerk, left);
     let x = furthest(q, sign, time, left, AIM * may, AIM * pace, false);
@@ -288,18 +310,20 @@ impl Far {
 #[inline(always)]
 #[total]
 fn after(t: f64) -> f64 {
-    f64::from_bits(t.to_bits() + 1)
+    f64::from_bits(t.to_bits().wrapping_add(1))
 }
 
 #[inline(always)]
 #[total]
 fn before(t: f64) -> f64 {
-    f64::from_bits(t.to_bits() - 1)
+    f64::from_bits(t.to_bits().wrapping_sub(1))
 }
 
 /// When the joint gains the speed again that it cannot gain at `time`: with one peak, corrected by what that one leaves.
 #[total]
-fn gains(q: &Seen, sign: f64, time: f64) -> f64 {
+fn gains(q: &Seen, sign: f64, time: f64) -> f64
+    requires { specs.Ready q.now }
+{
     let (b, f) = (sign * q.b, sign * q.f);
     let (p, h) = change_by(max(sign * q.change + 0.5 * (b * b + f * f), 0.0), q.caps(sign).0);
     let next = after(time);
@@ -353,7 +377,9 @@ fn gains(q: &Seen, sign: f64, time: f64) -> f64 {
 /// that p^2 + 4 p z + z^2 < 0, or a quarter of the limit if the other one is held. `change`: of the speed, in the direction.
 #[inline(always)]
 #[total]
-fn turn(q: &Seen, sign: f64, change: f64) -> f64 {
+fn turn(q: &Seen, sign: f64, change: f64) -> f64
+    requires { specs.Ready q.now }
+{
     let (b, f) = (sign * q.b, sign * q.f);
     let (first, last) = q.caps(sign);
     let e = change + 0.5 * (b * b - f * f);
@@ -366,7 +392,9 @@ fn turn(q: &Seen, sign: f64, change: f64) -> f64 {
 /// When the furthest motion gets to the target again that falls short at `time`. From the turn on its way is convex, so there is one such
 /// time, and Newton's rule comes down to it from above. Before the turn the rule comes up to it from below.
 #[total]
-fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64 {
+fn gets_there(q: &Seen, sign: f64, time: f64, at: &Far) -> f64
+    requires { specs.Ready q.now }
+{
     let mut turn = turn(q, sign, sign * q.change);
     if turn <= time {
         turn = 0.0;
@@ -435,7 +463,7 @@ fn ramp<level l>(s: &Sums, time: f64, span: f64) -> Option<Move>
 #[total]
 pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
     where l >= 1, logic l
-    requires { specs.Held s.now × specs.Is-time time × specs.Fair time }
+    requires { specs.Held s.now × specs.Is-time time × specs.Fair time × specs.Ready q.now }
     ensures drives { (m : _) → result ≡ Some m → (o : _) (q : _) → specs.Sound q → specs.Holds o q s.now → specs.Drives time q m }
 {
     let (up, down) = (far(q, 1.0, time), far(q, -1.0, time));
@@ -465,26 +493,26 @@ pub fn edge<level l>(s: &Sums, q: &Seen, time: f64) -> Option<Move>
     if strays_alone(s, &view(s, mix == 0.0), time, span, &q) == 0 { Some(q) } else { None }
 }
 
-/// A little more than the three quarters of the errors that count, and than what the roundings of `furthest` are worth beside them.
-const SHARE: f64 = 0.765;
 
 /// Whether the joint is shut for this reason from `from` to `to`, at once or in pieces: the errors at one end may be larger than
 /// what is spare at the other.
 #[total]
-pub fn shut<level l>(q: &Seen, x: &Reason, from: f64, to: f64) -> bool
+pub fn shut<level l>(s: &Sums, q: &Seen, x: &Reason, from: f64, to: f64) -> bool
     where l >= 1, logic l
-    requires { specs.Seconds from × specs.Seconds to }
-    ensures shut { result ≡ true → (s : _) (o : _) (a : _) → specs.Viewed s q.now → specs.Sound a → specs.Holds o a s → specs.Shuts a from to }
-    ensures sided { result ≡ true → (y : _) (o : _) (a : _) → specs.Viewed-sided y q.now → specs.Sound a → specs.Holds o a y.wide → specs.Sided-Fits a y → specs.Sided-Shuts a (specs.bounds y) from to }
+    requires { specs.Standing s.now q.now × specs.Plain-Time from × specs.Plain-Time to }
+    ensures shut { result ≡ true → specs.Barred s.now q.now from to }
 {
+    if (x.sign != 1.0) & (x.sign != -1.0) {
+        return false;
+    }
     let (mut at, mut next) = (from, to);
     for _ in 0..64 {
-        let part = if x.speed { slow(q, x.sign, at, next) } else { short(q, x.sign, at, next) };
+        let part = if x.speed { slow(s, q, x.sign, at, next) } else { short(s, q, x.sign, at, next) };
         if part && (next >= to) {
             return true;
         }
         // No piece helps if it opens at the end.
-        if (at == from) & !part & (next >= to) && !(if x.speed { slow(q, x.sign, to, to) } else { short(q, x.sign, to, to) }) {
+        if (at == from) & !part & (next >= to) && !(if x.speed { slow(s, q, x.sign, to, to) } else { short(s, q, x.sign, to, to) }) {
             return false;
         }
         let long = next - at;
@@ -511,27 +539,165 @@ pub fn shut<level l>(q: &Seen, x: &Reason, from: f64, to: f64) -> bool
     false
 }
 
-/// The errors at every time between these two: the acceleration that they are counted in is greatest at one of them.
+/// A joint in one direction at one time. Where the acceleration cannot change its sign in the time it is counted from about the mean of
+/// both ends: a short motion is lost in the roundings of a large one.
+#[derive(Copy, Clone, Drop)]
+struct Course {
+    span: f64,
+    mean: f64,
+    b: f64,
+    f: f64,
+    up: f64,
+    down: f64,
+    change: f64,
+    /// The speeds that the errors are counted in.
+    size: f64,
+}
+
+/// A number as it is seen in the direction.
 #[inline(always)]
 #[total]
-fn counted(q: &Seen, sign: f64, from: f64, to: f64) -> (f64, f64) {
-    let (a, b) = (windows(q, from * q.jerk, left(q, from)), windows(q, to * q.jerk, left(q, to)));
-    let (may, pace) = (max(a.0, b.0), max(a.1, b.1));
-    if q.counts < 0.0 {
-        return (SHARE * may, SHARE * pace);
-    }
+fn facing(sign: f64, x: f64) -> f64
+    requires { specs.One-way sign × specs.IsFinite x }
+    ensures facing { specs.IsFinite result × (specs.val result ≡ specs.faced sign (specs.val x)) }
+{
+    if sign > 0.0 { x } else { -x }
+}
+
+/// About the mean of two accelerations that are both larger than the time and on one side of 0, or else 0.
+#[inline(always)]
+#[total]
+fn middle(b: f64, f: f64, span: f64, first: f64, last: f64) -> f64
+    requires { specs.Upto 100 b × specs.Upto 100 f × specs.At-least-0 first × specs.At-least-0 last }
+    ensures middle { specs.In-caps first last result }
+{
+    let one_side = ((b > 0.0) & (f > 0.0)) | ((b < 0.0) & (f < 0.0));
+    if one_side & (min(once::size(b), once::size(f)) > span) { max(min(by(0.5, plus(b, f)), first), -last) } else { 0.0 }
+}
+
+#[inline(always)]
+#[total]
+fn course(q: &Seen, sign: f64, time: f64) -> Course
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely time }
+    ensures course { specs.Course-of q.now sign time result }
+{
+    let span = by(time, q.jerk);
+    let (b, f) = (facing(sign, q.b), facing(sign, q.f));
+    let (first, last) = q.caps(sign);
+    let mean = middle(b, f, span, first, last);
+    let (b, f, change) = (minus(b, mean), minus(f, mean), minus(facing(sign, q.change), by(mean, span)));
+    let size = plus(plus(plus(by(b, b), by(f, f)), once::size(change)), by(once::size(mean), span));
+    Course { span, mean, b, f, up: minus(first, mean), down: plus(last, mean), change, size }
+}
+
+/// The least peak and hold of a motion that ends fastest and gets furthest.
+#[inline(always)]
+#[total]
+fn one_peak(x: &Course) -> (f64, f64)
+    requires { specs.Coursed x.now }
+    ensures peak { specs.Peak-of x.now result.0 result.1 }
+{
+    let p = by(0.5, plus(x.span, plus(x.b, x.f)));
+    if p > x.up { (x.up, by(2.0, minus(p, x.up))) } else { (p, 0.0) }
+}
+
+/// By how much the end with one peak is faster than the target, and by how much that may be wrong.
+#[inline(always)]
+#[total]
+fn gained(x: &Course) -> (f64, f64)
+    requires { specs.Coursed x.now }
+    ensures gained { (q : _) (sign : _) (time : _) → specs.Timely time → specs.Course-of q sign time x.now → specs.Gained-by q sign time result.0 result.1 }
+{
+    let (p, h) = one_peak(x);
+    let more = by(p, plus(p, h));
+    (minus(minus(more, x.change), by(0.5, plus(by(x.b, x.b), by(x.f, x.f)))), by(GRAIN, plus(once::size(more), x.size)))
+}
+
+const LOW: f64 = 0.83;
+/// A little more than the three quarters of the errors that count, and than what the roundings of `furthest` are worth beside them.
+const SHARE: f64 = 0.751;
+/// 2^-49.
+const GRAIN: f64 = 1.7763568394002505e-15;
+const WIDE: f64 = 1.7763568394002505e-15;
+const STEEP: f64 = 3.637978807091713e-12;
+const TINY: f64 = 2.4099198651028841e-181;
+const LESS: f64 = 0.9999999999999982;
+
+/// 2^-840, far above what is lost next to the least float.
+const FLOOR: f64 = 1.3639663065038175e-253;
+
+/// A little more than what counts, by a share of x too where that is a number to go by.
+#[inline(always)]
+#[total]
+fn room_over(counts: f64, x: f64) -> f64
+    requires { specs.Misses-by counts }
+    ensures room { specs.Room-over counts result }
+{
+    let more = 0.013 * x;
+    larger(plus(by(1.004, counts), if (more > 0.0) & (more < 1e20) { more } else { 0.0 }), FLOOR)
+}
+
+/// What a motion that counts may miss where the limits of the two directions differ.
+#[inline(always)]
+#[total]
+fn sided_rooms(q: &Seen, sign: f64, from: f64, to: f64) -> (f64, f64)
+    requires { specs.Ready q.now × specs.Misses-by q.now.counts × specs.Timely from × specs.Timely to }
+    ensures over { specs.Rooms-over result.0 result.1 }
+    ensures more { specs.Over-counts q.now.counts result.0 × specs.Over-counts q.now.counts result.1 }
+{
     // For the roundings, which are those of the speeds in this direction: the limit of the other one may be far larger.
-    let top = min(if sign > 0.0 { q.above } else { q.under }.abs(), q.caps(sign).0 * to * q.jerk);
+    let (a, b) = (windows(q, from * q.jerk, left(q, from)), windows(q, to * q.jerk, left(q, to)));
+    let top = min((if sign > 0.0 { q.above } else { q.under }).abs(), q.caps(sign).0 * to * q.jerk);
     let most = 1.1368683772161603e-13 * (q.ends + q.b * q.b + q.f * q.f + top);
-    (1.002 * q.counts + 0.013 * min(may, most), 1.002 * q.counts + 0.013 * min(pace, 2.0 * most))
+    (room_over(q.counts, min(max(a.0, b.0), most)), room_over(q.counts, min(max(a.1, b.1), 2.0 * most)))
+}
+
+/// What a motion that takes a time between these two and counts may miss of the speed, and of the way for each second. None if both are next to 0.
+#[inline(always)]
+#[total]
+fn counted<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> Option<(f64, f64)>
+    where l >= 1, logic l
+    requires { specs.Standing s.now q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to }
+    ensures rooms { (r : _) → result ≡ Some r → specs.Rooms-over r.0 r.1 × ((a : _) (l : _) → specs.Stands s.now q.now a l → specs.Covers-between q.now a l from to r.0 r.1) }
+{
+    if q.counts >= 0.0 {
+        return Some(sided_rooms(q, sign, from, to));
+    }
+    let first = by(by(from, s.jerk), LESS);
+    let last = by(by(to, s.jerk), 1.0000000000000009);
+    // 2^-91.
+    if last < 4.0389678347315804e-28 {
+        return None;
+    }
+    let (may, pace) = rooms(s, if first < 4.0389678347315804e-28 { 0.0 } else { first }, last, SHARE);
+    Some((larger(may, FLOOR), larger(pace, FLOOR)))
+}
+
+/// Whether no motion of the time ends as fast as the target, but for this.
+#[inline(always)]
+#[total]
+fn lacks(q: &Seen, sign: f64, time: f64, may: f64) -> bool
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely time × specs.Upto 100 may × specs.At-least-0 may }
+    ensures lacks { result ≡ true → specs.Lacks-by q.now sign time may }
+{
+    let (more, off) = gained(&course(q, sign, time));
+    plus(more, off) < -may
 }
 
 /// Whether the fastest end is too slow at all times between these two: what it gains first falls and then rises with the time.
 #[total]
-fn slow(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
-    let (may, pace) = counted(q, sign, from, to);
-    let lacks = |t: f64| furthest(q, sign, t, left(q, t), may, pace, true).slow > 0.0;
-    lacks(from) && lacks(to)
+fn slow<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Standing s.now q.now × specs.One-way sign }
+    ensures barred { result ≡ true → specs.Timely to × specs.Barred s.now q.now from to }
+{
+    if !(timely(from) & timely(to) & (from <= to)) {
+        return false;
+    }
+    let Some((may, _)) = counted(s, q, sign, from, to) else {
+        return false;
+    };
+    lacks(q, sign, from, may) && lacks(q, sign, to, may)
 }
 
 /// Between which times, with a jerk of 1, one peak alone cannot gain this change of the speed; `gain`: with the acceleration counted from 0
@@ -539,54 +705,269 @@ fn slow(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
 #[inline(always)]
 #[total]
 fn clip(change: f64, gain: f64, b: f64, f: f64, cap: f64) -> (f64, f64) {
-    let r = max(gain, 0.0).sqrt();
     if gain > cap * cap {
-        return (-2.0 * r - (b + f), (change + 0.5 * ((cap - b) * (cap - b) + (cap - f) * (cap - f))) / cap);
+        return (-(cap + b) - (cap + f), (change + 0.5 * ((cap - b) * (cap - b) + (cap - f) * (cap - f))) / cap);
     }
+    let r = max(gain, 0.0).sqrt();
     let m = 0.5 * (b + f);
     let long = r + m.abs();
     let x = if long > 0.0 { 2.0 * (change + 0.25 * (b - f) * (b - f)) / long } else { 0.0 };
     if m > 0.0 { (-2.0 * r - 2.0 * m, x) } else { (-x, 2.0 * r - 2.0 * m) }
 }
 
-/// When the larger peak gets to its limit, if the other one is then between 0.268 and a quarter of it below 0. In a short time before, the way
-/// of the furthest motion with a fixed end is a convex function already, and then it is a concave one again. Else infinity.
+/// A row of phases that takes a time: how far it gets past the target, twice, and how fast that grows with the time, with room for the roundings.
+#[derive(Copy, Clone, Drop)]
+struct Past {
+    over: f64,
+    slope: f64,
+    z: f64,
+    /// What the two halves change the speed by, and the speeds that their errors are counted in.
+    more: f64,
+    less: f64,
+    size: f64,
+    /// The size with what a rounding of the time changes the second one by.
+    wide: f64,
+}
+
+/// The row with this peak and hold. The end is `end` faster than the target.
 #[inline(always)]
 #[total]
-fn bends(q: &Seen, sign: f64, change: f64) -> f64 {
-    let (b, f) = (sign * q.b, sign * q.f);
+fn past(q: &Seen, sign: f64, time: f64, x: &Course, p: f64, h: f64, end: f64) -> Past
+    requires { specs.Ready q.now }
+{
+    let Course { span, mean, b, f, change, .. } = *x;
+    // The first half and the second one take this long, with a jerk of 1.
+    let first = p + p + h;
+    let rest = span + (b - f) - first;
+    let (z, k) = if 0.5 * rest > x.down { (x.down, rest - (x.down + x.down)) } else { (0.5 * rest, 0.0) };
+    let last = z + z + k;
+    let (more, less) = (p * (p + h), z * (z + k));
+    let (bb, ff) = (b * b, f * f);
+    let gains = (more - bb) * first + (more + end - 0.5 * (bb + ff)) * last;
+    let ends = (end + end) * f + 0.6666666666666666 * (bb * b - ff * f);
+    let way = sign * left(q, time);
+    let long = span + first.abs() + last.abs() + (b.abs() + f.abs());
+    let size = end.abs() + more.abs() + less.abs() + x.size;
+    let over = gains - change * (first - (b + f)) + ends - way;
+    let own = sign * q.both.high;
+    let slope = own - change - bb + p * (2.0 * (p + h) + z) + mean * (first + (p + h) + z - 2.0 * b - span);
+    Past { over: over + (WIDE * (long * size + way.abs()) + TINY), slope: slope + STEEP * (own.abs() + size), z, more, less, size, wide: size + 0.25 * z.abs() * long }
+}
+
+/// Until when a way that is `y` past its target, less than 0, and grows at most so fast surely stays there.
+#[inline(always)]
+#[total]
+fn until(t: f64, y: f64, slope: f64, to: f64) -> f64 {
+    if slope <= 0.0 { to } else { min(t - 0.999999999 * y / slope, to) }
+}
+
+/// Whether the motion with one peak falls short by more than `far` from one time to the other: no motion of the same time gets further. Each
+/// step goes no further than the tangent is below 0. The concave part of the way is below its tangents, and the convex one is at most the
+/// larger of its two ends: so nothing depends on where the one becomes the other.
+#[inline(always)]
+#[total]
+fn peaked<level l>(q: &Seen, sign: f64, far: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room far }
+    ensures falls { result ≡ true → specs.Stays-any q.now sign far from to }
+{
+    let mut t = from;
+    for _ in 0..16 {
+        let x = course(q, sign, t);
+        let (p, h) = one_peak(&x);
+        let r = past(q, sign, t, &x, p, h, 0.0);
+        let y = r.over + far;
+        let slope = (r.slope + (p + x.mean) * (p + r.z)) * q.jerk;
+        if !((y < 0.0) & (slope < f64::INFINITY)) {
+            return false;
+        }
+        if t >= to {
+            return true;
+        }
+        t = until(t, y, slope, to);
+    }
+    false
+}
+
+/// The same for the furthest motion with an end that is at most `end` faster than the target: it is compared with a row that ends a little
+/// faster.
+#[inline(always)]
+#[total]
+fn rowed<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room end × specs.Small-room far }
+    ensures falls { result ≡ true → specs.Stays-short q.now sign end far from to }
+{
+    let (b, f) = (q.b, q.f);
+    // Whether one peak ends fast enough at any time: it does so least where it is 0.
+    let any = sign * q.change + 0.5 * (b * b + f * f) + end + GRAIN * (q.change.abs() + b * b + f * f + end) <= 0.0;
+    if !(any || can(q, sign, from, end, 1.0) || can(q, sign, to, end, -1.0)) {
+        return false;
+    }
+    let mut t = from;
+    for _ in 0..16 {
+        let x = course(q, sign, t);
+        let (p, h) = aimed(&x, end);
+        let r = past(q, sign, t, &x, p, h, end);
+        // By how much this row ends faster than asked for, and how much less of the time the first peak of the one that does not has.
+        let gap = r.more - r.less - (x.change + end + 0.5 * (x.b * x.b - x.f * x.f));
+        let less = (gap + GRAIN * r.wide) / (p + r.z);
+        let near = 6.6e-16 * (x.span + x.b.abs() + x.f.abs());
+        if !((gap >= 1.25 * GRAIN * r.wide) & (p + x.down >= less) & (r.z + x.f >= near) & (p + r.z > 0.0)) {
+            return false;
+        }
+        // Its peaks are off by no more than that.
+        let turned = 5.0 * less * ((p + x.mean).abs() + (r.z - x.mean).abs() + less);
+        let y = r.over + far;
+        let slope = (r.slope + turned) * q.jerk;
+        if !((y < 0.0) & (slope < f64::INFINITY)) {
+            return false;
+        }
+        if t >= to {
+            return true;
+        }
+        t = until(t, y, slope, to);
+    }
+    false
+}
+
+/// The first peak and hold of the furthest motion with an end that is this much faster than the target, or a little more.
+#[inline(always)]
+#[total]
+fn aimed(x: &Course, may: f64) -> (f64, f64) {
+    let sum = x.span + (x.b - x.f);
+    let e = x.change + may + 0.5 * (x.b * x.b - x.f * x.f);
+    // What the roundings of this row are worth.
+    let (p, z, h, k) = peaks(sum, e, x.up, x.down);
+    let long = x.span + (p + p + h).abs() + (z + z + k).abs() + (x.b.abs() + x.f.abs());
+    let e = e + 1.6 * GRAIN * ((p * (p + h)).abs() + (z * (z + k)).abs() + 0.25 * z.abs() * long + x.size);
+    let (p, _, h, _) = peaks(sum, e, x.up, x.down);
+    (p, h)
+}
+
+/// Whether one peak alone ends fast enough at this time and, by the side of its peak, at all later or all earlier ones.
+#[inline(always)]
+#[total]
+fn can(q: &Seen, sign: f64, time: f64, may: f64, side: f64) -> bool {
+    let x = course(q, sign, time);
+    let (more, off) = gained(&x);
+    (more - off >= may) & (side * (one_peak(&x).0 + x.mean) >= 0.0)
+}
+
+/// The time in which the speed changes by this from one acceleration of 0 to the next.
+#[inline(always)]
+#[total]
+fn changing(x: f64, cap: f64) -> f64 {
+    if x > cap * cap { x / cap + cap } else { 2.0 * x.sqrt() }
+}
+
+/// What the speed is to change by up to its limit, from the start and to an end that is `end` faster than the target.
+#[inline(always)]
+#[total]
+fn to_limit(q: &Seen, sign: f64, end: f64) -> (f64, f64)
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
+{
+    let change = facing(sign, q.change);
+    let top = if sign > 0.0 { q.above } else { q.under };
+    (max(top + 0.5 * (change + q.b * q.b), 0.0), max(top - 0.5 * change - end + 0.5 * (q.f * q.f), 0.0))
+}
+
+/// From when on the furthest motion with this end gets to the limit of the speed.
+#[inline(always)]
+#[total]
+fn cruising(q: &Seen, sign: f64, end: f64) -> f64
+    requires { specs.Ready q.now × specs.One-way sign × specs.Small-room end }
+{
+    let (one, two) = to_limit(q, sign, end);
     let (first, last) = q.caps(sign);
-    let e = change + 0.5 * (b * b - f * f);
-    let (e, cap) = (e.abs(), if e > 0.0 { first } else { last });
-    let square = cap * cap;
-    if (e > 0.92 * square) & (e < 0.94 * square) { (2.0 * (cap - (square - e).sqrt()) - b + f) / q.jerk } else { f64::INFINITY }
+    max((changing(one, first) + changing(two, last)) * 1.0000000000000009 - (facing(sign, q.b) - facing(sign, q.f)), 0.0) * 1.0000000000000009 / q.jerk
+}
+
+/// Whether a motion with a cruise falls short by more than `far`: its way grows with the time, so the last one decides.
+#[inline(always)]
+#[total]
+fn cruised<level l>(q: &Seen, sign: f64, end: f64, far: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Ready q.now × specs.One-way sign × specs.Timely from × specs.Timely to × specs.Not-after from to × specs.Small-room end × specs.Small-room far }
+    ensures falls { result ≡ true → specs.Stays-short q.now sign end far from to }
+{
+    let (b, f, change) = (facing(sign, q.b), facing(sign, q.f), facing(sign, q.change));
+    let top = if sign > 0.0 { q.above } else { q.under };
+    let (one, two) = to_limit(q, sign, end);
+    let (up, down) = q.caps(sign);
+    let (first, last) = (changing(one, up), changing(two, down));
+    // How much less way the two changes make than the limit all the time, twice.
+    let lost = one * first + two * last;
+    let span = to * q.jerk;
+    let ends = -change * b - 0.6666666666666666 * (b * b * b) - (change + 2.0 * end) * f + 0.6666666666666666 * (f * f * f);
+    let way = sign * left(q, to);
+    let size = 4.0 * top + b * b + f * f + change.abs();
+    (from >= cruising(q, sign, end)) & (2.0 * top * (span + (b - f)) - lost - (way + ends) + WIDE * (span * size + way.abs()) + far < 0.0)
 }
 
 /// Whether the furthest motion falls short at all times between these two. Its end is as fast as it may be but between two times, and there it
-/// is the fastest that the time allows. In both cases the way is first a concave and then a convex function of the time,
-/// from `bend` on once more.
+/// is the fastest that the time allows. In both cases the way is first a concave and then a convex function of the time.
 #[total]
-fn short(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
-    let (may, pace) = counted(q, sign, from, to);
-    let (b, f, change) = (sign * q.b, sign * q.f, sign * q.change + may);
+fn short<level l>(s: &Sums, q: &Seen, sign: f64, from: f64, to: f64) -> bool
+    where l >= 1, logic l
+    requires { specs.Standing s.now q.now × specs.One-way sign }
+    ensures barred { result ≡ true → specs.Timely to × specs.Barred s.now q.now from to }
+{
+    if !(timely(from) & timely(to) & (from <= to)) {
+        return false;
+    }
+    let Some((may, pace)) = counted(s, q, sign, from, to) else {
+        return false;
+    };
+    let (b, f, change) = (sign * q.b, sign * q.f, sign * q.change + 1.06 * may);
+    // The target could not keep the limit of the speed any faster.
+    let end = min(may, max((if sign > 0.0 { q.above } else { q.under }) - 0.5 * sign * q.change + 2.842170943040401e-14 * q.speed, 0.0));
     let gain = change + 0.5 * (b * b + f * f);
-    let (first, last) = clip(change, gain, b, f, q.caps(sign).0);
+    // The rows that are compared end a little faster.
+    let more = 6.0 * GRAIN * (gain.abs() + change.abs() + b * b + f * f);
+    let (change, gain) = (change + more, gain + more);
+    let (up, down) = q.caps(sign);
+    let (first, last) = clip(change, gain, b, f, up);
     let (first, last) = (first / q.jerk, last / q.jerk);
-    let bend = bends(q, sign, change);
-    let mut at = from;
-    for _ in 0..4 {
-        let clipped = (gain > 0.0) & (at >= first) & (at < last);
+    // Below the time of the ramp from one acceleration to the other there is no motion.
+    let ramp = (b - f).abs() / q.jerk;
+    let steady = ramp * 1.0000000000000009;
+    // Until shortly after it the peaks can be too small beside the roundings.
+    let close = ramp + 9.5367431640625e-7 * (b.abs() + f.abs()) / q.jerk;
+    let mut at = max(from, ramp * LESS);
+    if at > to {
+        return true;
+    }
+    // No first peak is below the limit of the acceleration: until then even the slowest end is faster than asked for.
+    let x = course(q, sign, at);
+    let long = x.span + (x.b - x.f);
+    let miss = 32.0 * GRAIN * (min(long * long, 4.0 * min(down * long, q.speed)) + x.size);
+    let low = miss - (x.down * long + x.change + 0.5 * (x.b * x.b - x.f * x.f));
+    let (end, early) = if low <= 64.0 * (may + miss) {
+        (max(end, low), 0.0)
+    } else {
+        (end, ((20.0 * GRAIN * x.size - (sign * q.change + 0.5 * (b * b - f * f))) / down - (b - f)) / q.jerk)
+    };
+    if !(end >= 0.0) {
+        return false;
+    }
+    let cruise = cruising(q, sign, end);
+    for _ in 0..7 {
+        if at >= cruise {
+            return cruised(q, sign, end, 2.0 * pace * to * q.jerk, at, to);
+        }
         let mut next = to;
-        for t in [first, last, bend] {
+        for t in [steady, close, first, last, early, cruise] {
             if t > at {
                 next = min(next, t);
             }
         }
-        let over = |t: f64| {
-            let y = furthest(q, sign, t, left(q, t), may, pace, !clipped);
-            (y.over + 2.0 * pace * next * q.jerk, y.slope * q.jerk)
-        };
-        if !stays_below(over, at, next) {
+        if !timely(next) {
+            return false;
+        }
+        let far = 2.0 * pace * next * q.jerk;
+        let alone = (at < max(steady, early)) | ((gain > 0.0) & (at >= first) & (at < last));
+        if !(!alone && rowed(q, sign, end, far, at, next)) && !peaked(q, sign, far, at, next) {
             return false;
         }
         if next >= to {
@@ -597,29 +978,11 @@ fn short(q: &Seen, sign: f64, from: f64, to: f64) -> bool {
     false
 }
 
-/// Whether a function that is first concave and then convex, given with its slope, is below 0 from one time to the other. Each step goes no
-/// further than the tangent is below 0. The concave part is below its tangents, and the convex one is at most the larger of its two ends:
-/// so nothing depends on where the one becomes the other.
-#[inline(always)]
-#[total]
-fn stays_below(over: impl Fn(f64) -> (f64, f64) + Drop, from: f64, to: f64) -> bool {
-    let mut t = from;
-    for _ in 0..16 {
-        let (y, slope) = over(t);
-        if !(y < 0.0) {
-            return false;
-        }
-        if t >= to {
-            return true;
-        }
-        t = if slope <= 0.0 { to } else { min(t - 0.999999999 * y / slope, to) };
-    }
-    false
-}
-
 /// If the joint is shut at `time`, the reason, and when it opens; infinity if it does not.
 #[total]
-pub fn gap(s: &Sums, q: &Seen, time: f64) -> Option<(Reason, f64)> {
+pub fn gap(s: &Sums, q: &Seen, time: f64) -> Option<(Reason, f64)>
+    requires { specs.Ready q.now }
+{
     if rests(s) | ((time == 0.0) & (q.b == q.f) & (q.change == 0.0) & (q.d2.high == 0.0)) {
         return None;
     }
@@ -647,7 +1010,9 @@ pub fn gap(s: &Sums, q: &Seen, time: f64) -> Option<(Reason, f64)> {
 
 /// Whether it gets to its very target in this time.
 #[total]
-pub fn easy(s: &Sums, q: &Seen, time: f64) -> bool {
+pub fn easy(s: &Sums, q: &Seen, time: f64) -> bool
+    requires { specs.Ready q.now }
+{
     let (up, down) = (far(q, 1.0, time), far(q, -1.0, time));
     rests(s) || !((max(up.slow + up.may, down.slow + down.may) > 0.0) | (min(up.over, down.over) < 0.0))
 }
@@ -655,9 +1020,9 @@ pub fn easy(s: &Sums, q: &Seen, time: f64) -> bool {
 /// `shut` alone, for the measurements.
 #[total]
 pub fn closed(s: &Sums, sign: f64, speed: bool, from: f64, to: f64) -> bool
-    requires { specs.Held s.now × specs.Seconds from × specs.Seconds to }
+    requires { specs.Held s.now }
 {
-    shut(&seen(s), &Reason { sign, speed }, from, to)
+    (timely(from) & timely(to)) && shut(s, &seen(s), &Reason { sign, speed }, from, to)
 }
 
 /// The first motions of one joint alone, one in each direction, if `aim` is the share of what it is allowed alone that counts. Nothing is
@@ -682,7 +1047,7 @@ pub fn first_sided(x: &Sided, aim: f64) -> Option<[Row; 2]>
 #[inline(always)]
 #[total]
 fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
-    requires { specs.Held s.now }
+    requires { specs.Held s.now × specs.Ready q }
 {
     let q = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim, ..q };
     let start = shortest(s);
@@ -707,6 +1072,27 @@ fn opening(s: &Sums, q: Seen, aim: f64) -> Option<[Row; 2]>
     None
 }
 
+/// Until when, a little before `opens`, a reason holds that does not hold up to there: the next one has to begin before this one ends.
+#[total]
+fn ahead<level l>(s: &Sums, q: &Seen, reason: &Reason, from: f64, opens: f64, to: f64) -> Option<f64>
+    where l >= 1, logic l
+    requires { specs.Standing s.now q.now × specs.Plain-Time from × specs.Plain-Time to }
+    ensures barred { (r : _) → result ≡ Some r → specs.Plain-Time r × specs.Barred s.now q.now from r }
+{
+    let mut back = 1e-15;
+    for _ in 0..19 {
+        let at = opens * (1.0 - back);
+        if !((at >= from) & (at <= to)) {
+            return None;
+        }
+        if shut(s, q, reason, from, at) {
+            return Some(at);
+        }
+        back *= 4.0;
+    }
+    None
+}
+
 /// Whether surely no motion of a time up to `to` ends near the target: from one opening of the joint to the next, each for its own reason. The openings
 /// are guesses, with the share `of` of the errors.
 #[inline(never)]
@@ -719,18 +1105,20 @@ pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
     let s = &x.wide;
     let q = seen_sided(x);
     let alone = Seen { size: s.u.high.abs() + s.w.high.abs() + s.q0.high + s.q1.high, room: s.room, aim: 0.9, of, ..q };
-    let mut from = shortest(s);
-    if from > to {
+    let first = shortest(s);
+    if first > to {
         return true;
     }
-    let mut time = from;
+    // A hair before it, since a motion may take a time between two floats.
+    let mut from = if first > 1e-20 { by(first, LESS) } else { 0.0 };
+    let mut time = first;
     for _ in 0..16 {
         let Some((reason, opens)) = gap(s, &alone, time) else {
             return false;
         };
         // The guess takes more of the errors than what counts here, so just before the end it may come too early.
-        let end = if opens < 0.999999999 * to { opens } else { to };
-        if shut(&q, &reason, from, end) {
+        let end = if (opens >= 0.0) & (opens < by(0.999999999, to)) { opens } else { to };
+        if shut(s, &q, &reason, from, end) {
             if end >= to {
                 return true;
             }
@@ -740,20 +1128,10 @@ pub fn barred<level l>(x: &Sided, to: f64, of: f64) -> bool
         if !(opens < to) {
             return false;
         }
-        // The next reason has to begin before this one ends.
-        let mut back = 1e-15;
-        loop {
-            let at = opens * (1.0 - back);
-            if !(at >= from) | (back > 1e-4) {
-                return false;
-            }
-            if shut(&q, &reason, from, at) {
-                from = at;
-                break;
-            }
-            back *= 4.0;
-        }
-        time = opens;
+        let Some(at) = ahead(s, &q, &reason, from, opens, to) else {
+            return false;
+        };
+        (from, time) = (at, opens);
     }
     false
 }
@@ -857,7 +1235,7 @@ impl<level l> Checks<l> for Near where l >= 1 {
 
     #[total]
     fn shut(&self, reason: &Reason, from: f64, to: f64) -> bool {
-        shut(&self.q, reason, from, to)
+        shut(&self.s, &self.q, reason, from, to)
     }
 
     #[total]

@@ -1,0 +1,172 @@
+#![dialect(Rattle)]
+
+//! What the row of a joint adds. Time is counted as the length s = j·t, and the rate is +1 on the first ramp of the row.
+//!
+//! The rate is constant between the switches s_k of the row and changes there by c_k. With x_k = max(0, s - s_k) the row adds Σ c_k x_k to the
+//! acceleration, Σ c_k x_k² to 2 j times the speed and Σ c_k x_k³ to 6 j² times the place, beside what the first ramp adds, which begins
+//! for all rows at the same time and is not here.
+
+use std::simd::prelude::*;
+
+use crate::lanes::{Pair4, all, choose, exactly, less, more, past, plus, two_sum};
+use crate::masks::{below, both, either, equal, pick, sum, turned, unless};
+
+ghost { from Rattle.switches.specs use Added, Chosen, Each, Fits, flags, Folds, Gaps, Levels, Middle, Passes, Reaches, Signs, Wide, at, lane, on, three, words };
+
+/// The words of a row: the ramps back p and z, the holds h and k, and where the hold is that is left: beside the first ramp, the last
+/// one, or between the ramps back. `first` and `last` are what the first ramp has more than p, and the last one more than z.
+#[derive(Copy, Clone, Drop)]
+pub struct Row {
+    pub p: f64x4,
+    pub z: f64x4,
+    pub h: f64x4,
+    pub k: f64x4,
+    pub first: f64x4,
+    pub last: f64x4,
+    pub early: mask64x4,
+    pub late: mask64x4,
+}
+
+/// The three switches of one side of the row, from the outer end.
+#[derive(Copy, Clone, Drop)]
+pub struct Side {
+    pub one: Pair4,
+    pub two: Pair4,
+    pub three: Pair4,
+}
+
+#[inline(always)]
+#[total]
+pub fn side(p: f64x4, first: f64x4, h: f64x4, mid: Pair4) -> Side
+    ensures { Each λ i. Reaches (at p i) (at first i) (at h i) (lane mid i) (lane result.one i) (lane result.two i) (lane result.three i) }
+{
+    let one = two_sum(p, first);
+    let two = more(one, h);
+    Side { one, two, three: plus(two, mid) }
+}
+
+/// The ramps back on the first side of the hold that is left.
+#[inline(always)]
+#[total]
+pub fn middle(early: mask64x4, late: mask64x4, p: f64x4, z: f64x4) -> Pair4
+    ensures { Each λ i. Middle (on early i) (on late i) (at p i) (at z i) (lane result i) }
+{
+    choose(early, exactly(all(0.0)), choose(late, two_sum(p, z), exactly(p)))
+}
+
+/// The sum over the six switches with the changes of the rate as signs.
+#[inline(always)]
+#[total]
+fn folded(f1: Pair4, f2: Pair4, f3: Pair4, g1: Pair4, g2: Pair4, g3: Pair4) -> Pair4
+    ensures { Each λ i. Folds (lane f1 i) (lane f2 i) (lane f3 i) (lane g1 i) (lane g2 i) (lane g3 i) (lane result i) }
+{
+    plus(less(f3, plus(f1, f2)), less(plus(g1, g2), g3))
+}
+
+/// No word is negative, no hold stands where the one that is left is, and both sides end below `most`.
+#[inline(always)]
+#[total]
+pub fn fits(r: Row, front: Side, back: Side, most: f64x4) -> mask64x4
+    requires { Wide r.early × Wide r.late }
+    ensures { Each λ i. on result i ≡ true → Fits (words r i) (lane front.one i) (lane back.one i) (lane front.three i) (lane back.three i) (at most i) }
+    ensures wide { Wide result }
+{
+    let zero = all(0.0);
+    let some = both(both(unless(below(r.p, zero)), unless(below(r.z, zero))), both(unless(below(r.h, zero)), unless(below(r.k, zero))));
+    let ramps = both(unless(below(front.one.high, zero)), unless(below(back.one.high, zero)));
+    let holds = both(either(unless(r.early), equal(r.h, zero)), either(unless(r.late), equal(r.k, zero)));
+    both(both(some, ramps), both(holds, below(sum(front.three.high, back.three.high), most)))
+}
+
+/// Which switches are past, and the sums of the squares and cubes of the lengths since then. `sure` says that this is told.
+#[derive(Copy, Clone, Drop)]
+pub struct Passed {
+    pub f1: mask64x4,
+    pub f2: mask64x4,
+    pub f3: mask64x4,
+    pub g1: mask64x4,
+    pub g2: mask64x4,
+    pub g3: mask64x4,
+    pub sure: mask64x4,
+    pub square: Pair4,
+    pub cube: Pair4,
+}
+
+/// The lengths since the switches of both sides, for the length s since the start and `rest` until the end.
+#[inline(always)]
+#[total]
+pub fn gaps(front: Side, back: Side, s: Pair4, rest: Pair4) -> (Side, Side)
+    ensures { Each λ i. Gaps (three front i) (three back i) (lane s i) (lane rest i) (three result.0 i) (three result.1 i) }
+{
+    (Side { one: less(s, front.one), two: less(s, front.two), three: less(s, front.three) },
+        Side { one: less(back.one, rest), two: less(back.two, rest), three: less(back.three, rest) })
+}
+
+#[inline(always)]
+#[total]
+pub fn passed(x: Side, y: Side, blur: f64x4) -> Passed
+    ensures { Each λ i. Passes (three x i) (three y i) (at blur i) (on result.sure i) (flags result i) (lane result.square i) (lane result.cube i) }
+    ensures wide { Chosen result × Wide result.sure }
+{
+    let (f1, f2, f3) = (past(x.one, blur), past(x.two, blur), past(x.three, blur));
+    let (g1, g2, g3) = (past(y.one, blur), past(y.two, blur), past(y.three, blur));
+    Passed {
+        f1: f1.gone,
+        f2: f2.gone,
+        f3: f3.gone,
+        g1: g1.gone,
+        g2: g2.gone,
+        g3: g3.gone,
+        sure: both(both(both(f1.sure, f2.sure), f3.sure), both(both(g1.sure, g2.sure), g3.sure)),
+        square: folded(f1.square, f2.square, f3.square, g1.square, g2.square, g3.square),
+        cube: folded(f1.cube, f2.cube, f3.cube, g1.cube, g2.cube, g3.cube),
+    }
+}
+
+/// The acceleration, the squares, the cubes and the rate. `told` says that the words are a row and the time is at no switch, and `flat` that
+/// it is on a hold: the acceleration is then a level without an error. `fresh` says that it is before the first switch.
+#[derive(Copy, Clone, Drop)]
+pub struct Added {
+    pub a: Pair4,
+    pub square: Pair4,
+    pub cube: Pair4,
+    pub rate: f64x4,
+    pub told: mask64x4,
+    pub flat: mask64x4,
+    pub fresh: mask64x4,
+}
+
+/// The acceleration from the first ramp on, and the rate: those of the last switch that is past.
+#[inline(always)]
+#[total]
+pub fn level(r: Row, x: Side, y: Side, g: Passed) -> (Pair4, f64x4)
+    ensures { Each λ i. Levels (words r i) (lane x.one i) (lane x.two i) (lane y.one i) (lane y.three i) (flags g i) (lane result.0 i) (at result.1 i) }
+{
+    let p = exactly(r.p);
+    let z = exactly(turned(r.z));
+    let left = choose(r.early, p, choose(r.late, z, exactly(all(0.0))));
+    let front = choose(g.f3, left, choose(g.f2, less(p, x.two), choose(g.f1, p, plus(p, x.one))));
+    let a = choose(g.g1, plus(z, y.one), choose(g.g2, z, choose(g.g3, less(left, y.three), front)));
+    let (up, none, down) = (all(1.0), all(0.0), all(-1.0));
+    let rate = pick(g.f3, none, pick(g.f2, down, pick(g.f1, none, up)));
+    (a, pick(g.g1, up, pick(g.g2, none, pick(g.g3, down, rate))))
+}
+
+/// `s` is the length since the start, `rest` that until the end, `most` at least what both sides of the row may take, `blur` more than what the
+/// lengths are off by.
+#[inline(always)]
+#[total]
+pub fn added(r: Row, s: Pair4, rest: Pair4, most: f64x4, blur: f64x4) -> Added
+    requires { Wide r.early × Wide r.late }
+    ensures { Each λ i. on result.told i ≡ true → Added (words r i) (lane s i) (lane rest i) (at most i) (at blur i) (lane result.a i) (lane result.square i) (lane result.cube i) (at result.rate i) (on result.flat i) (on result.fresh i) }
+    ensures signs { Each λ i. on result.told i ≡ true → Signs (words r i) (at most i) }
+    ensures wide { Wide result.told × Wide result.flat × Wide result.fresh }
+{
+    let front = side(r.p, r.first, r.h, middle(r.early, r.late, r.p, r.z));
+    let back = side(r.z, r.last, r.k, middle(r.late, r.early, r.z, r.p));
+    let (x, y) = gaps(front, back, s, rest);
+    let g = passed(x, y, blur);
+    let (a, rate) = level(r, x, y, g);
+    let flat = either(either(both(g.f1, unless(g.f2)), both(g.f3, unless(g.g3))), both(g.g2, unless(g.g1)));
+    Added { a, square: g.square, cube: g.cube, rate, told: both(fits(r, front, back, most), g.sure), flat, fresh: unless(g.f1) }
+}

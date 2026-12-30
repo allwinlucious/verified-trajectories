@@ -1,0 +1,53 @@
+-- The motions of a group that are read here, and what their states promise.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌≤◌ as ◌≦◌, ◌<◌ as ◌≪◌
+from Rattle.core.specs.Numbers.F64 use from_bits
+from Rattle.motion.types use input-State
+from Rattle.pairs.specs use IsFinite, Pair, exact, part, val
+from Rattle.shared_motion.specs use Formed, Given, exact as state, value
+from Rattle.shared_motion.specs.Jerk use JerkAt
+from Rattle.shared_motion.types use sample-Shared
+from Rattle.switches.specs use Stands
+from RattleFloats.Ieee use Float
+from reals.Rational.Rat use nat, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from std.Path use ◌≡◌
+
+-- One of four motions.
+abbrev pub nth : {A : Type 0} → (a b c d : A) → ℕ → A
+nth a b c d zero = a
+nth a b c d (suc zero) = b
+nth a b c d (suc (suc zero)) = c
+nth a b c d (suc (suc (suc i))) = d
+
+-- At most 2^100.
+abbrev pub Small : ℕ → Type 0
+Small w = w % 9223372036854775808 ≦ 5057542381537067008
+
+abbrev pub All-small : (a b c d : ℕ) → Type 0
+All-small a b c d = Small a × Small b × Small c × Small d
+
+abbrev pub Taken : sample-Shared → Type 0
+Taken m =
+    (All-small m.p0 m.v0 m.a0 m.pf × All-small m.vf m.af m.t m.j × All-small m.l1 m.l2 m.l3 m.l4 × All-small m.h1 m.h2 m.h3 m.h4
+      × All-small m.rp m.rv m.ra m.rvf × Small m.raf)
+    × (m.h0 ≦ 5) × (m.down ≦ 1) × (m.t ≦ 4832362400168542208) × (4336966441157787648 ≦ m.j) × (m.j ≦ 5057542381537067008)
+    × (m.weight ≦ 4607182418800017408) × (m.num ≡ 4607182418800017408) × (m.den ≡ 4607182418800017408)
+
+-- A time strictly inside the motion, also as a pair whose second float is small.
+abbrev pub During : sample-Shared → Float → Type 0
+During m t = IsFinite t × (part 59 ≤ val t) × (val t ≤ value m.t * (nat 1 - part 45))
+
+abbrev pub Timely : Pair → Type 0
+Timely t = Stands 1 0 t (exact t) (exact t) × (part 60 ≤ exact t)
+
+abbrev pub Finds : sample-Shared → Pair → (p v a jerk : Float) → Type 0
+Finds m t p v a jerk =
+    Formed m × ((out : input-State) → out.p ≡ p → out.v ≡ v → out.a ≡ a → Given m (state m (exact t)) out) × JerkAt m (exact t) jerk
+
+abbrev pub Answers : sample-Shared → Pair → Option (input-State × Float) → Type 0
+Answers m t None = ⊤
+Answers m t (Some (out, jerk)) = Formed m × Given m (state m (exact t)) out × JerkAt m (exact t) jerk
+
+-- What is told of a motion at a time holds, and then the motion has not ended.
+abbrev pub Told : sample-Shared → Pair → Option (input-State × Float) → Type 0
+Told m t found = Answers m t found × ((out : input-State × Float) → found ≡ Some out → exact t < value m.t)

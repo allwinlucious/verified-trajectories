@@ -185,17 +185,19 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/c.rt` | `fast_mixed_group` | loop | 2 | the range | `n`, twice | one copy |
 | fast | `src/c.rt` | `ramps` | loop | 1 | the range | `n` | the times of one motion |
 | fast | `src/c.rt` | `ramps_under` | loop | 1 | the range | `n` | three limits raised by some words. Only the measurements call this file |
-| fast | `src/gaps.rt` | `barred` | loop | 2 | the range, and the size of the step back | at most 16 openings, each with at most 19 steps back | one `gap` and one `shut`, in floats |
+| fast | `src/gaps.rt` | `ahead` | loop | 1 | the range | at most 19 steps back | one `shut`, in floats |
+| fast | `src/gaps.rt` | `barred` | loop | 1 | the range | at most 16 openings | one `gap` and one `ahead`, in floats |
 | fast | `src/gaps.rt` | `easy` | recursion | 1 | none | 1: the method asks the function of the same name | one furthest motion in each direction, in floats |
 | fast | `src/gaps.rt` | `gains` | loop | 3 | the range | at most 40, 12 and 52 | one or two furthest motions of a time, in floats |
 | fast | `src/gaps.rt` | `gap` | loop | 2 | the range | 2, twice | one compare |
 | fast | `src/gaps.rt` | `gap` | recursion | 1 | none | 1: the method asks the function of the same name | one `gap`, in floats |
 | fast | `src/gaps.rt` | `gets_there` | loop | 1 | the range | at most 100: each step but the first ones is one of Newton's rule or halves what is left | one furthest motion of a time, in floats |
 | fast | `src/gaps.rt` | `opening` | loop | 1 | the range | at most 64 steps | one `gap`, in floats |
-| fast | `src/gaps.rt` | `short` | loop | 2 | the range | 4 rounds, and 3 | one point of a curve, in floats |
+| fast | `src/gaps.rt` | `peaked` | loop | 1 | the range | at most 16 steps of Newton's rule | one point of a curve with its tangent, in floats |
+| fast | `src/gaps.rt` | `rowed` | loop | 1 | the range | at most 16 steps of Newton's rule | one point of a curve with its tangent, in floats |
+| fast | `src/gaps.rt` | `short` | loop | 2 | the range | 7 rounds, and 6 each | one point of a curve, in floats |
 | fast | `src/gaps.rt` | `shut` | loop | 1 | the range | at most 64 pieces of a time | one `short`, or one test of the speed, in floats |
 | fast | `src/gaps.rt` | `shut` | recursion | 1 | none | 1: the method asks the function of the same name | one `shut`, in floats |
-| fast | `src/gaps.rt` | `stays_below` | loop | 1 | the range | at most 16 steps of Newton's rule | one point of a curve with its tangent, in floats |
 | fast | `src/group_all.rt` | `copy` | loop | 1 | the joints left | `n` | one copy |
 | fast | `src/group_all.rt` | `judge_group` | loop | 1 | the range | `n` | one check of a joint, in floats |
 | fast | `src/group_answer.rt` | `gentle` | loop | 1 | the range | at most 64 | one motion in a given time under a peak that doubles, in floats |
@@ -231,6 +233,7 @@ code. `n` is the number of joints, `|x|` a length in limbs or words. Probe count
 | fast | `src/search.rt` | `before` | loop | 1 | the range | `n` | one `gap`: what a joint says of a time, in floats |
 | fast | `src/search.rt` | `beside` | loop | 1 | the joints left | `n`, or up to the first joint without a motion | one motion in a given time, with its check, in floats |
 | fast | `src/search.rt` | `easy` | loop | 1 | the range | `n` | one furthest motion in each direction, in floats |
+| fast | `src/search.rt` | `idle` | loop | 1 | `waits.len() - i` | `n`, or up to the first joint with a time of its own | one difference of floats and one compare |
 | fast | `src/search.rt` | `led` | loop | 3 | the joints left, the rounds left and the range | `n`, then at most 3 rounds with up to `n` inside | one compare, and one joint planned alone with one `beside` |
 | fast | `src/search.rt` | `meet` | loop | 4 | the rounds left, and the ranges | at most 2048 steps to the first common time, each with `n` joints asked and up to `n` steps tried | one `gap`, and one `shut` for each step that is tried, in floats |
 | fast | `src/search.rt` | `moves` | loop | 1 | the range | `n` | one motion of a given time with its check, in floats |
@@ -436,6 +439,10 @@ Read from the code:
   none of the other words but `lim` is beyond `2⁶⁰` in size: one pass or two, each a loop of 7 with no search.
 - A sample of a joint of a group that moves takes them first too, for [the words and times named there](math.md#decide-exactly-round-once):
   one pass or two, each with at most two walks over at most 9 phases, with no search.
+- Before these walks `move_sample`, a control cycle that follows a motion of a group, also that of one joint planned with a least duration or for whole cycles, and
+  `sample_cycle` of `joint_modes` sum over [the switches of the motion](math.md#decide-exactly-round-once) for a time
+  strictly inside it, and before its first switch take one polynomial, in a fixed number of float operations with no loop and no search. The cycle for several joints does this for up to four of them at once,
+  also on motions of their own, but not in whole cycles.
 - Otherwise, `sample` runs a loop of 7 and three searches on enclosures. Only when an enclosure comparison cannot tell does
   it run the exact path: about 100 exact operations and three exact searches, on numbers in buffers of 340
   limbs. It calls nothing that allocates.

@@ -1,0 +1,166 @@
+#![dialect(Rattle)]
+
+//! Joints of a group with a jerk limit, strictly between the start and the end.
+
+use std::simd::prelude::*;
+
+use pairs::exact::Pair;
+
+use crate::lanes::{Pair4, all, choose, exactly, more, negated, plus, scaled, times, two_prod, two_sum};
+use crate::masks::{below, both, either, equal, pick, product, size, sum, turned};
+use crate::parts::{Start, first_ramps, from_start, inverse, sixth, timed, weighed};
+use crate::row::{Added, Row, added};
+
+ghost { from Rattle.switches.specs use Each, Wide, at, count, lane, on };
+ghost { from Rattle.switches.specs.Start use Reaches };
+ghost { from Rattle.switches.specs.Group use Between, Grows, Joins, Leans, Moves, Opens, Rowed, Sorted, Turns, Weighted };
+
+/// Whether a row stands between a ramp that takes the first acceleration away and one that builds the last one up, and whether the hold that
+/// is left is the first or the last one.
+#[derive(Copy, Clone, Drop)]
+pub struct Sort {
+    pub far: mask64x4,
+    pub early: mask64x4,
+    pub late: mask64x4,
+}
+
+#[inline(always)]
+#[total]
+pub fn same(n: u64x4, x: u64) -> mask64x4
+    ensures { Each λ i. on result i ≡ eqb (count n i) x }
+    ensures wide { Wide result }
+{
+    n.simd_eq(u64x4::splat(x))
+}
+
+#[inline(always)]
+#[total]
+pub fn sorted(n: u64x4) -> Sort
+    ensures { Each λ i. Sorted (count n i) (on result.far i) (on result.early i) (on result.late i) }
+    ensures wide { Wide result.far × Wide result.early × Wide result.late }
+{
+    let (late, first) = (same(n, 5), same(n, 3));
+    Sort { far: either(either(first, same(n, 4)), late), early: either(same(n, 0), first), late: either(same(n, 2), late) }
+}
+
+/// Whether the time is between the two ramps.
+#[inline(always)]
+#[total]
+pub fn between(b: f64x4, f: f64x4, x: Start) -> mask64x4
+    ensures { Each λ i. on result i ≡ true → Between (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.edge i) }
+    ensures wide { Wide result }
+{
+    both(below(sum(size(b), x.edge), x.s.high), below(sum(size(f), x.edge), x.rest.high))
+}
+
+/// The four lengths of a row.
+#[derive(Copy, Clone, Drop)]
+pub struct Lengths {
+    pub p: f64x4,
+    pub z: f64x4,
+    pub h: f64x4,
+    pub k: f64x4,
+}
+
+/// A row that turns up first between the accelerations b and f, or down first for `down`.
+#[inline(always)]
+#[total]
+pub fn one_row(down: bool, sort: Sort, r: Lengths, b: f64x4, f: f64x4, x: Start) -> Added
+    requires { Wide sort.far × Wide sort.early × Wide sort.late }
+    ensures { (n : ℕ → ℕ) → (Each λ i. Sorted (n i) (on sort.far i) (on sort.early i) (on sort.late i)) → Each λ i. on result.told i ≡ true → Rowed down (on sort.far i) (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (lane result.a i) (lane result.square i) (lane result.cube i) (at result.rate i) (on result.flat i) }
+    ensures opens { (n : ℕ → ℕ) → (Each λ i. Sorted (n i) (on sort.far i) (on sort.early i) (on sort.late i)) → Each λ i. on result.told i ≡ true → Opens down (on sort.far i) (n i) (at r.p i) (at r.z i) (at r.h i) (at r.k i) (at b i) (at f i) (lane x.s i) (lane x.rest i) (at x.most i) (at x.blur i) (on result.fresh i) }
+    ensures wide { Wide result.told × Wide result.flat × Wide result.fresh }
+{
+    let (first, last) = if down { (b, turned(f)) } else { (turned(b), f) };
+    let row = Row { p: r.p, z: r.z, h: r.h, k: r.k, first: pick(sort.far, size(b), first), last: pick(sort.far, size(f), last), early: sort.early, late: sort.late };
+    added(row, x.s, x.rest, x.most, x.blur)
+}
+
+/// The squares and the cubes of the rows that turn down and up first, with the weights 1 - c and c, where `o` is c - 1.
+#[inline(always)]
+#[total]
+pub fn joined(far: mask64x4, down: Added, up: Added, c: f64x4, o: Pair4, b: f64x4, s: Pair4) -> (Pair4, Pair4)
+    ensures { Each λ i. Joins (on far i) (lane down.square i) (lane down.cube i) (lane up.square i) (lane up.cube i) (at c i) (lane o i) (at b i) (lane s i) (lane result.0 i) (lane result.1 i) }
+{
+    let first = size(b);
+    let start = from_start(far, b, first, s);
+    let ramps = first_ramps(more(s, pick(far, turned(first), all(0.0))), c, o);
+    (plus(weighed(up.square, down.square, c, o), plus(ramps.0, start.0)), plus(weighed(up.cube, down.cube, c, o), plus(ramps.1, start.1)))
+}
+
+/// The speed and the place at the time t.
+#[inline(always)]
+#[total]
+pub fn moved(square: Pair4, cube: Pair4, j: f64x4, v0: f64x4, p0: f64x4, t: Pair) -> (Pair4, Pair4)
+    ensures { Each λ i. Moves (lane square i) (lane cube i) (at j i) (at v0 i) (at p0 i) t (lane result.0 i) (lane result.1 i) }
+{
+    let r = inverse(j);
+    let speed = more(scaled(times(square, r), all(0.5)), v0);
+    let gain = times(times(cube, times(r, r)), sixth());
+    (speed, more(plus(timed(v0, t), gain), p0))
+}
+
+/// Bounds on the acceleration, the speed and the place on the way.
+#[derive(Copy, Clone, Drop)]
+pub struct Bounds {
+    pub push: f64x4,
+    pub fast: f64x4,
+    pub far: f64x4,
+}
+
+#[inline(always)]
+#[total]
+pub fn bounds(j: f64x4, end: f64x4, b: f64x4, v0: f64x4, p0: f64x4) -> Bounds
+    ensures { Each λ i. Grows (at j i) (at end i) (at b i) (at v0 i) (at p0 i) (at result.push i) (at result.fast i) (at result.far i) }
+    ensures sharp { Each λ i. Reaches (at j i) (at end i) (at b i) (at v0 i) (at p0 i) (at result.push i) (at result.fast i) (at result.far i) }
+{
+    let long = sum(end, end);
+    let push = sum(size(b), product(j, long));
+    let fast = sum(size(v0), product(push, long));
+    Bounds { push, fast, far: sum(size(p0), product(fast, long)) }
+}
+
+/// `c up + (c - 1) down` as `c (up + down) - down`, and where nothing of it is lost.
+#[inline(always)]
+#[total]
+fn weighted(up: f64x4, down: f64x4, c: f64x4) -> (Pair4, mask64x4)
+    ensures { Each λ i. Weighted (at up i) (at down i) (at c i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let zero = all(0.0);
+    let both_up = two_sum(up, down);
+    let share = two_prod(c, both_up.high);
+    let first = two_sum(share.high, turned(down));
+    let last = two_sum(first.low, share.low);
+    // 2^-900.
+    let plain = either(either(equal(both_up.high, zero), equal(c, zero)), below(all(1.1830521861667747e-271), size(share.high)));
+    (Pair4 { high: first.high, low: last.high }, both(plain, both(equal(both_up.low, zero), equal(last.low, zero))))
+}
+
+/// The acceleration, and where it is known without an error: on a hold where one row counts, or both are on one and nothing is lost.
+#[inline(always)]
+#[total]
+pub fn leaning(down: Added, up: Added, c: f64x4, o: Pair4) -> (Pair4, mask64x4)
+    requires { Wide down.flat × Wide up.flat }
+    ensures { Each λ i. Leans (lane down.a i) (on down.flat i) (lane up.a i) (on up.flat i) (at c i) (lane o i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let zero = all(0.0);
+    let (level, sure) = weighted(up.a.high, down.a.high, c);
+    let floats = both(equal(up.a.low, zero), equal(down.a.low, zero));
+    let even = both(both(up.flat, down.flat), both(floats, sure));
+    let alone = both(up.flat, equal(c, all(1.0)));
+    let other = both(down.flat, equal(c, zero));
+    (choose(even, level, choose(alone, up.a, choose(other, negated(down.a), weighed(up.a, down.a, c, o)))), either(even, either(alone, other)))
+}
+
+/// The jerk, and where it is known without an error.
+#[inline(always)]
+#[total]
+pub fn turning(down: f64x4, up: f64x4, c: f64x4, o: Pair4, j: f64x4) -> (Pair4, mask64x4)
+    ensures { Each λ i. Turns (at down i) (at up i) (at c i) (lane o i) (at j i) (lane result.0 i) (on result.1 i) }
+    ensures wide { Wide result.1 }
+{
+    let (turn, sure) = weighted(product(up, j), product(down, j), c);
+    (choose(sure, turn, scaled(weighed(exactly(up), exactly(down), c, o), j)), sure)
+}

@@ -34,7 +34,8 @@ ghost { from Rattle.controller.types use control-Output as OutputOf };
 ghost { from Rattle.joint_loop.types use several-Held as HeldOf };
 ghost { from Rattle.joint_modes.types use joints-Joint as JointOf };
 pub trait Keep: Copy + Drop { ghost kept: { Self → Option HeldOf }; fn held(&self) -> Option<Held>
-  ensures { result ≡ kept self.now }; fn keep(held: &Held) -> Self
+  ensures { result ≡ kept self.now }; fn request(&self) -> Option<Joint>
+  ensures { (h : _) → kept self.now ≡ Some h → result ≡ Some h.joint }; fn keep(held: &Held) -> Self
   ensures { kept result ≡ Some held.now }; }
 pub trait Tell: Copy + Drop { ghost told: { OutputOf → Self }; fn tell(answer: &Answer) -> Self
   ensures { result ≡ told answer.now }; }
@@ -46,6 +47,7 @@ impl Keep for Held {
   ghost kept =
      { λ h. Some h };
   #[total] fn held(&self) -> Option<Held>
+  #[total] fn request(&self) -> Option<Joint>
   #[total] fn keep(held: &Held) -> Held
 }
 impl Tell for Answer {
@@ -71,13 +73,16 @@ use motion::sample::Trajectory;
 use motion::stop::halt;
 use outside::parts::none;
 use outside::stop::stop;
-use outside_joints::clock::command;
+use outside_joints::clock::{ command, commands };
 use outside_joints::motion::Motion;
 use crate::places::{ Ask, Keep, Place, Tell };
 use crate::slices::calculate;
 ghost { from Rattle.controller.specs use Paced };
 ghost { from Rattle.joint_modes.specs use passed-on as passed };
 ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.joint_modes.specs.Clock use Regular };
+ghost { from Rattle.outside_joints.specs.Clock use Reads, Seen };
+ghost { from Rattle.joint_loop.specs.Cycle use Read-on as Read_on };
 ghost { from Rattle.controller.types use Stopping };
 ghost
   { from Rattle.joint_loop.specs.Places use Broken, Cycles, Halts, Heard, Legible, Left, Makes, Plans, Serves,
@@ -91,8 +96,10 @@ ghost
   ensures { result ≡ specs.unchanged x.now y.now }
 #[total] pub fn keeps(held: &Held, joint: &Joint, now: bool, group: bool) -> bool
   ensures { result ≡ specs.keeps now group held.now joint.now }
-#[total] pub fn advance(h: &Held, cycle: f64, whole: bool, fresh: bool) -> Option<(control::Output, Held)>
+#[total] pub fn advance(h: &Held, told: Option<(State, bool, f64)>, cycle: f64, whole: bool, fresh: bool) ->
+  Option<(control::Output, Held)>
   requires { Paced cycle }
+  requires told { (out : _) → told ≡ Some out → specs.Ahead cycle whole h.now out }
   ensures
     { elim result [Some step ↦ specs.Goes cycle whole fresh h.now step.0 step.1
   | None ↦ specs.Halted cycle whole h.now] }
@@ -155,11 +162,13 @@ ghost { from Rattle.joint_loop.specs.Slices use Calculates, made };
   | Err f ↦ ⊤]) }
 
 == rattle/joint_loop/specs/Cycle.antt
-from RattleGenerated.Prelude use Bool, None, Option, Some, ◌≡◌
+from native.List use get_elem?
+from Rattle.motion.types use input-State
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, ℕ, ◌+◌, ◌<◌, ◌≡◌
 from RattleFloats.Ieee use Float
 from Rattle.controller.types use control-Output
 from Rattle.joint_loop.types use several-Held
-from Rattle.joint_loop.specs use Goes, Lands, Within
+from Rattle.joint_loop.specs use Ahead, Goes, Lands, Within
 abbrev pub Did : Float → Bool → Bool → several-Held → control-Output → several-Held → Type 0
 Did δ whole fresh h o next =
   Goes δ whole fresh h o next
@@ -171,6 +180,16 @@ Did-at δ whole fresh (Some h) (Some o) (Some next) =
   Did δ whole fresh h o next
 Did-at δ whole fresh _ _ _ =
   ⊥
+abbrev pub Read-on : { S : Type 0 } → (S → Option several-Held) → Float → Bool → List S → (n i k : ℕ) → List (
+  Option several-Held) → List (Option (input-State
+  × Bool
+  × Float)) → Type 0
+Read-on { S } kept δ whole src n i k held told =
+  ((m : ℕ) (x : S) → k + m < 4 → i + m < n → get_elem? src (i + m) ≡ Some x → get_elem? held (k + m) ≡ Some (
+  kept x))
+  × ((j : ℕ) (h : several-Held) (out : input-State
+  × Bool
+  × Float) → get_elem? held j ≡ Some (Some h) → get_elem? told j ≡ Some (Some out) → Ahead δ whole h out)
 
 == rattle/joint_loop/specs/Lib.antt
 pub mod Cycle
@@ -189,7 +208,7 @@ from Rattle.core.specs.Numbers.F64 use to_bits
 from Rattle.joint_loop.types use several-Held
 from Rattle.joint_modes.specs use Unramped, At-target, Keeps-motion, Slow-at, grouped, passed-on, rate, span,
   watched
-from Rattle.joint_modes.specs.Clock use Room, held, on, stepped
+from Rattle.joint_modes.specs.Clock use Later, Room, held, on, stepped
 from Rattle.joint_modes.specs.Timing use Timely, pace-of
 from Rattle.joint_modes.types use clock-Clock, timing-Timing, joints-Error, joints-Fault, joints-Joint,
   joints-Mode, Time, IfNecessary, Line, Independent, Off, InvalidInput, SpeedLimit, motion-Motion as Main, Own
@@ -200,7 +219,7 @@ from Rattle.outside.types use parts-Motion
 use Rattle.outside_joints.specs as W
 pub from Rattle.outside_joints.specs use BoundsOn, Covers, Past, StateOn, WaysOn
 from Rattle.motion.specs.Sides use Inside, a-room, a-sides, even, sided, v-room, v-sides
-from Rattle.outside_joints.specs.Clock use Placed
+from Rattle.outside_joints.specs.Clock use Placed, Reads
 from Rattle.outside_joints.specs.Timing use Each as Planned-each
 from Rattle.outside_joints.types use motion-Motion
 from Rattle.shared_motion.specs use Formed
@@ -425,6 +444,11 @@ Goes δ whole fresh h o next =
   × (next ≡ onward δ h o.state)
   × (coming δ h ≡ had δ h ⊞ value (to_bits δ))
   × (Q0 ≺ value (to_bits δ))
+abbrev pub Ahead : Float → Bool → several-Held → (input-State
+  × Bool
+  × Float) → Type 0
+Ahead δ whole h out =
+  (next : clock-Clock) → Later δ h.clock (Some next) → Reads whole h.motion next δ out
 abbrev pub Halted : Float → Bool → several-Held → Type 0
 Halted δ whole h =
   (¬ (Room δ h.clock))
